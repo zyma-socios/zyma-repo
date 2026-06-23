@@ -94,10 +94,12 @@ pnpm dev                 # http://localhost:3000
 
 `packages/db/test/rls.isolation.test.ts` cria duas clínicas, insere um paciente
 em cada e confirma que A não vê B, B não vê A, e que sem tenant é fail-closed.
-Requer DB configurado + RLS aplicado:
+Requer DB configurado + RLS aplicado. Roda só com `RUN_DB_TESTS=1` (senão é
+pulado, para `pnpm test` não falhar sem infra):
 
 ```bash
-pnpm --filter @repo/db test
+pnpm db:migrate && pnpm db:rls
+RUN_DB_TESTS=1 pnpm --filter @repo/db test
 ```
 
 ## Schema & máquina de estados

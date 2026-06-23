@@ -10,34 +10,37 @@ import { forTenant, prisma } from "../src/index";
  *  - sem contexto de tenant, RLS é fail-closed (zero linhas);
  *  - A não consegue gravar uma linha marcada como B (WITH CHECK).
  *
- * Pré-requisitos: DATABASE_URL/DIRECT_URL apontando para o banco e o RLS
- * aplicado (`pnpm db:migrate && pnpm db:rls`). Rode com `pnpm --filter @repo/db test`.
+ * Requer um banco real com o RLS aplicado. Roda só quando RUN_DB_TESTS=1
+ * (senão é pulado, para `pnpm test` não falhar sem infra):
+ *
+ *   pnpm db:migrate && pnpm db:rls
+ *   RUN_DB_TESTS=1 pnpm --filter @repo/db test
  */
 const A = randomUUID();
 const B = randomUUID();
 const NAME_A = `Paciente A ${A.slice(0, 8)}`;
 const NAME_B = `Paciente B ${B.slice(0, 8)}`;
 
-beforeAll(async () => {
-  await prisma.organization.createMany({
-    data: [
-      { id: A, name: "Clínica A", slug: `a-${A.slice(0, 8)}` },
-      { id: B, name: "Clínica B", slug: `b-${B.slice(0, 8)}` },
-    ],
+describe.skipIf(!process.env.RUN_DB_TESTS)("RLS — isolamento por tenant", () => {
+  beforeAll(async () => {
+    await prisma.organization.createMany({
+      data: [
+        { id: A, name: "Clínica A", slug: `a-${A.slice(0, 8)}` },
+        { id: B, name: "Clínica B", slug: `b-${B.slice(0, 8)}` },
+      ],
+    });
+    // Cada insert dentro do próprio contexto de tenant (satisfaz o WITH CHECK).
+    await forTenant(A).patient.create({ data: { tenantId: A, name: NAME_A } });
+    await forTenant(B).patient.create({ data: { tenantId: B, name: NAME_B } });
   });
-  // Cada insert dentro do próprio contexto de tenant (satisfaz o WITH CHECK).
-  await forTenant(A).patient.create({ data: { tenantId: A, name: NAME_A } });
-  await forTenant(B).patient.create({ data: { tenantId: B, name: NAME_B } });
-});
 
-afterAll(async () => {
-  await forTenant(A).patient.deleteMany({});
-  await forTenant(B).patient.deleteMany({});
-  await prisma.organization.deleteMany({ where: { id: { in: [A, B] } } });
-  await prisma.$disconnect();
-});
+  afterAll(async () => {
+    await forTenant(A).patient.deleteMany({});
+    await forTenant(B).patient.deleteMany({});
+    await prisma.organization.deleteMany({ where: { id: { in: [A, B] } } });
+    await prisma.$disconnect();
+  });
 
-describe("RLS — isolamento por tenant", () => {
   it("clínica A só enxerga pacientes de A, nunca de B", async () => {
     const rows = await forTenant(A).patient.findMany();
     expect(rows.length).toBeGreaterThan(0);
