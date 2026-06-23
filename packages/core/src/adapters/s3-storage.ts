@@ -1,0 +1,72 @@
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { PresignedUrlSchema, type PresignedUrl, type PutAudioRequest } from "@repo/contracts";
+import type { StoragePort } from "../ports/storage";
+import { StorageError } from "../errors";
+
+export interface S3StorageOptions {
+  bucket: string;
+  region?: string;
+  /** ARN da chave KMS para SSE-KMS (criptografia em repouso). */
+  kmsKeyArn?: string;
+  /** Permite injetar um client (testes). */
+  client?: S3Client;
+}
+
+const DEFAULT_EXPIRES = 900; // 15 min
+
+/**
+ * Adapter AWS S3 do StoragePort, com SSE-KMS no upload. Gera URLs presigned
+ * (upload pelo navegador, download para o ASR) e apaga o áudio transitório.
+ */
+export class S3StorageAdapter implements StoragePort {
+  private readonly s3: S3Client;
+  private readonly bucket: string;
+  private readonly kmsKeyArn?: string;
+
+  constructor(options: S3StorageOptions) {
+    this.bucket = options.bucket;
+    this.kmsKeyArn = options.kmsKeyArn;
+    this.s3 = options.client ?? new S3Client(options.region ? { region: options.region } : {});
+  }
+
+  async getUploadUrl(request: PutAudioRequest, expiresInSeconds = DEFAULT_EXPIRES): Promise<PresignedUrl> {
+    try {
+      const command = new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: request.key,
+        ContentType: request.contentType,
+        ...(this.kmsKeyArn
+          ? { ServerSideEncryption: "aws:kms" as const, SSEKMSKeyId: this.kmsKeyArn }
+          : {}),
+      });
+      const url = await getSignedUrl(this.s3, command, { expiresIn: expiresInSeconds });
+      return PresignedUrlSchema.parse({ url, expiresIn: expiresInSeconds });
+    } catch (error) {
+      throw new StorageError("Falha ao gerar URL de upload.", { cause: error });
+    }
+  }
+
+  async getDownloadUrl(key: string, expiresInSeconds = DEFAULT_EXPIRES): Promise<PresignedUrl> {
+    try {
+      const command = new GetObjectCommand({ Bucket: this.bucket, Key: key });
+      const url = await getSignedUrl(this.s3, command, { expiresIn: expiresInSeconds });
+      return PresignedUrlSchema.parse({ url, expiresIn: expiresInSeconds });
+    } catch (error) {
+      throw new StorageError("Falha ao gerar URL de download.", { cause: error });
+    }
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    try {
+      await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    } catch (error) {
+      throw new StorageError("Falha ao apagar o objeto.", { cause: error });
+    }
+  }
+}

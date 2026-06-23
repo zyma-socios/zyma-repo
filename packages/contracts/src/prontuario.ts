@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { IdSchema, TenantIdSchema } from "./common";
+import { DraftStateSchema } from "./enums";
+
+/**
+ * Conteúdo clínico estruturado pela IA (formato SOAP adaptado).
+ * É a saída do `LLMPort.structure()`, o campo `structured` do rascunho e,
+ * uma vez aprovado, o `content` imutável do ProntuarioEntry.
+ *
+ * Todos os campos são opcionais porque a IA pode não extrair tudo — a revisão
+ * humana (médico) completa antes de aprovar.
+ */
+export const StructuredProntuarioSchema = z.object({
+  /** Queixa principal (motivo da consulta). */
+  queixaPrincipal: z.string().optional(),
+  /** História da doença atual (HDA / HPI). */
+  historiaDoencaAtual: z.string().optional(),
+  /** Antecedentes pessoais e familiares relevantes. */
+  antecedentes: z.string().optional(),
+  /** Medicações em uso. */
+  medicacoesEmUso: z.array(z.string()).optional(),
+  /** Alergias conhecidas. */
+  alergias: z.array(z.string()).optional(),
+  /** Sinais vitais (texto livre estruturado: PA, FC, Tax, etc.). */
+  sinaisVitais: z.string().optional(),
+  /** Exame físico. */
+  exameFisico: z.string().optional(),
+  /** Hipóteses diagnósticas / avaliação (Assessment). */
+  hipotesesDiagnosticas: z.array(z.string()).optional(),
+  /** Conduta / plano terapêutico (Plan). */
+  conduta: z.string().optional(),
+  /** Prescrições. */
+  prescricoes: z.array(z.string()).optional(),
+  /** Observações livres adicionais. */
+  observacoes: z.string().optional(),
+});
+export type StructuredProntuario = z.infer<typeof StructuredProntuarioSchema>;
+
+export const ProntuarioDraftSchema = z.object({
+  id: IdSchema,
+  tenantId: TenantIdSchema,
+  appointmentId: IdSchema,
+  state: DraftStateSchema,
+  /** Chave do objeto de áudio no S3 (SSE-KMS). */
+  audioKey: z.string().nullable(),
+  /** Transcrição bruta (saída do ASRPort). */
+  transcript: z.string().nullable(),
+  /** Campos estruturados pela IA (saída do LLMPort). */
+  structured: StructuredProntuarioSchema.nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+export type ProntuarioDraft = z.infer<typeof ProntuarioDraftSchema>;
+
+/** O prontuário final — imutável após assinatura/aprovação. */
+export const ProntuarioEntrySchema = z.object({
+  id: IdSchema,
+  tenantId: TenantIdSchema,
+  draftId: IdSchema,
+  content: StructuredProntuarioSchema,
+  signedAt: z.date(),
+});
+export type ProntuarioEntry = z.infer<typeof ProntuarioEntrySchema>;
+
+/* ----------------------------- Inputs / DTOs ----------------------------- */
+
+export const CreateDraftSchema = z.object({
+  appointmentId: IdSchema,
+  audioKey: z.string().min(1).optional(),
+});
+export type CreateDraftInput = z.infer<typeof CreateDraftSchema>;
+
+export const AdvanceDraftSchema = z.object({
+  draftId: IdSchema,
+  to: DraftStateSchema,
+  /** Payload opcional dependendo da transição. */
+  audioKey: z.string().optional(),
+  transcript: z.string().optional(),
+  structured: StructuredProntuarioSchema.optional(),
+});
+export type AdvanceDraftInput = z.infer<typeof AdvanceDraftSchema>;
+
+/** Aprovação humana — gera o ProntuarioEntry imutável. */
+export const ApproveDraftSchema = z.object({
+  draftId: IdSchema,
+  /** Conteúdo final revisado pelo médico (sobrescreve o estruturado pela IA). */
+  content: StructuredProntuarioSchema,
+});
+export type ApproveDraftInput = z.infer<typeof ApproveDraftSchema>;

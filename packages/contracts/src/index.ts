@@ -1,0 +1,16 @@
+/**
+ * @repo/contracts — Schemas Zod nas fronteiras de dados.
+ *
+ * Fonte única de verdade para os formatos que cruzam fronteiras (Server Actions,
+ * workers, ports de integração). Não importa Prisma nem Next — só Zod.
+ */
+export * from "./common";
+export * from "./enums";
+export * from "./clinic";
+export * from "./user";
+export * from "./patient";
+export * from "./appointment";
+export * from "./prontuario";
+export * from "./audit";
+export * from "./consent";
+export * from "./ports";

@@ -1,0 +1,254 @@
+// Schema Prisma multi-tenant — o coração do Sprint 1.
+//
+// Duas camadas convivem aqui:
+//   1. Auth (Better Auth): user/session/account/verification + organization/
+//      member/invitation. Nomes em minúsculo para casar com `@better-auth/cli
+//      generate`. NÃO levam RLS (o login precisa lê-las antes de existir tenant).
+//   2. Domínio (multi-tenant): Patient, Appointment, ProntuarioDraft,
+//      ProntuarioEntry, AuditLog, Consent. TODAS carregam `tenantId` e são
+//      protegidas por Row-Level Security (ver prisma/sql/enable-rls.sql).
+//
+// organization (Better Auth) = Clínica = tenant. O `tenantId` das tabelas de
+// domínio referencia organization.id (isolamento garantido pelo RLS, não por FK,
+// para desacoplar o domínio da camada de auth).
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled (Neon -pooler) — runtime do app
+  directUrl = env("DIRECT_URL")   // direto (não-pooled) — prisma migrate
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+/* ───────────────────────────── Better Auth (auth) ───────────────────────────── */
+
+model user {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // additionalField (Better Auth): registro profissional do médico.
+  crm String?
+
+  sessions    session[]
+  accounts    account[]
+  members     member[]
+  invitations invitation[]
+
+  @@map("user")
+}
+
+model session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Campos do plugin organization — activeOrganizationId É o tenant ativo.
+  activeOrganizationId String?
+  activeTeamId         String?
+
+  user user @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user user @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("account")
+}
+
+model verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+/* ──────────────────── Better Auth — organization plugin ─────────────────────── */
+
+model organization {
+  id        String   @id
+  name      String
+  slug      String   @unique
+  logo      String?
+  metadata  String?
+  createdAt DateTime @default(now())
+
+  // additionalField (clínica): CNPJ.
+  cnpj String?
+
+  members     member[]
+  invitations invitation[]
+
+  @@map("organization")
+}
+
+model member {
+  id             String   @id
+  userId         String
+  organizationId String
+  // Papel RBAC (MEDICO | SECRETARIA | ADMIN). String por exigência do Better
+  // Auth (papéis múltiplos separados por vírgula). Validação em @repo/contracts.
+  role           String
+  createdAt      DateTime @default(now())
+
+  user         user         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@map("member")
+}
+
+model invitation {
+  id             String   @id
+  email          String
+  inviterId      String
+  organizationId String
+  role           String?
+  status         String   @default("pending")
+  teamId         String?
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  inviter      user         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+  organization organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([email])
+  @@map("invitation")
+}
+
+/* ───────────────────────── Domínio (multi-tenant + RLS) ─────────────────────── */
+
+model Patient {
+  id        String    @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  name      String
+  birthDate DateTime?
+  createdAt DateTime  @default(now())
+
+  appointments Appointment[]
+  consents     Consent[]
+
+  @@index([tenantId])
+}
+
+model Appointment {
+  id        String            @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  patientId String
+  doctorId  String // → user.id (camada auth; sem FK para desacoplar)
+  startsAt  DateTime
+  status    AppointmentStatus @default(AGENDADO)
+
+  patient Patient          @relation(fields: [patientId], references: [id])
+  draft   ProntuarioDraft?
+
+  @@index([tenantId])
+  @@index([patientId])
+}
+
+/// Rascunho da IA — máquina de estados (ver @repo/contracts DraftState).
+/// GRAVANDO → TRANSCREVENDO → ESTRUTURANDO → AGUARDANDO_REVISAO → APROVADO
+model ProntuarioDraft {
+  id            String     @id @default(cuid())
+  tenantId      String // → organization.id (RLS)
+  appointmentId String     @unique
+  state         DraftState @default(GRAVANDO)
+  audioKey      String? // chave do áudio no S3
+  transcript    String? // saída do ASRPort
+  structured    Json? // saída do LLMPort (StructuredProntuario)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  appointment Appointment      @relation(fields: [appointmentId], references: [id])
+  entry       ProntuarioEntry?
+
+  @@index([tenantId])
+}
+
+/// Prontuário final — imutável após aprovação (sem updatedAt por design).
+model ProntuarioEntry {
+  id       String   @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  draftId  String   @unique
+  content  Json // versão final, imutável
+  signedAt DateTime @default(now())
+
+  draft ProntuarioDraft @relation(fields: [draftId], references: [id])
+
+  @@index([tenantId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  userId    String?
+  action    String // ex.: "draft.approved", "consent.given"
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, createdAt])
+}
+
+model Consent {
+  id          String   @id @default(cuid())
+  tenantId    String // → organization.id (RLS)
+  patientId   String
+  termVersion String
+  givenAt     DateTime @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([tenantId])
+}
+
+enum AppointmentStatus {
+  AGENDADO
+  CONFIRMADO
+  CONCLUIDO
+  CANCELADO
+}
+
+enum DraftState {
+  GRAVANDO
+  TRANSCREVENDO
+  ESTRUTURANDO
+  AGUARDANDO_REVISAO
+  APROVADO
+}

@@ -1,0 +1,5 @@
+{
+  "extends": "@repo/typescript-config/node-internal.json",
+  "include": ["src", "*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

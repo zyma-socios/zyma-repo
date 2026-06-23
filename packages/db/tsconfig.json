@@ -1,0 +1,8 @@
+{
+  "extends": "@repo/typescript-config/node-internal.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "prisma", "test", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist", "src/generated"]
+}
