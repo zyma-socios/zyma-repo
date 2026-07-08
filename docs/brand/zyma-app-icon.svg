@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img" aria-label="Zyma">
+<path d="M22,0 H78 A22,22 0 0 1 100,22 V78 A22,22 0 0 1 78,100 H22 A22,22 0 0 1 0,78 V22 A22,22 0 0 1 22,0 Z" fill="#006948"/>
+<g transform="translate(17,17) scale(0.66)">
+<path d="M72.3,29.9 A30 30 0 1 0 72.3,70.1" fill="none" stroke="#ffffff" stroke-width="13" stroke-linecap="round"/>
+<circle cx="83" cy="50" r="8.5" fill="#9ff4ca"/>
+</g>
+</svg>
