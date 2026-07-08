@@ -1,0 +1,34 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getSessionCookie } from "better-auth/cookies";
+
+/**
+ * Guard coarse de rota (Next 16 proxy). Só olha a PRESENÇA do cookie de sessão
+ * — rápido e sem DB. A checagem fina (sessão válida? tem clínica?) é feita
+ * server-side nos layouts/páginas: (onboarding)/layout.tsx, dashboard e raiz.
+ */
+const AUTH_ROUTES = ["/login", "/signup", "/forgot-password", "/reset-password"];
+
+export default function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const hasSessionCookie = !!getSessionCookie(request);
+  const isAuthRoute = AUTH_ROUTES.some((r) => pathname.startsWith(r));
+
+  // Logado em tela de auth → app (a raiz decide entre /onboarding e /dashboard).
+  if (hasSessionCookie && isAuthRoute) {
+    return NextResponse.redirect(new URL("/", request.url));
+  }
+
+  // Não logado fora das rotas públicas de auth → login.
+  if (!hasSessionCookie && !isAuthRoute) {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  // Tudo, exceto estáticos, imagens e a própria API de auth.
+  matcher: [
+    "/((?!api/auth|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+  ],
+};

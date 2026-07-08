@@ -42,3 +42,6 @@ yarn-error.log*
 
 # Prisma generated client (default output lives in node_modules)
 **/src/generated/
+
+# Claude Code (config local de permissões — não versionar)
+.claude/settings.local.json

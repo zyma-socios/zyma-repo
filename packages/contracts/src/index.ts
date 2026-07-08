@@ -6,6 +6,7 @@
  */
 export * from "./common";
 export * from "./enums";
+export * from "./auth";
 export * from "./clinic";
 export * from "./user";
 export * from "./patient";

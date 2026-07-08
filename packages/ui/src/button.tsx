@@ -1,20 +1,84 @@
 "use client";
 
-import { ReactNode } from "react";
+import * as React from "react";
+import { Slot } from "@radix-ui/react-slot";
+import { cva, type VariantProps } from "class-variance-authority";
+import { Loader2 } from "lucide-react";
+import { cn } from "./cn";
 
-interface ButtonProps {
-  children: ReactNode;
-  className?: string;
-  appName: string;
+/*
+ * Button — DS §2.1 / §7. Variantes primary/secondary/ghost/destructive/link.
+ * Loading: spinner sobreposto ao rótulo (rótulo fica invisível) — largura estável.
+ */
+const buttonVariants = cva(
+  "relative inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm text-base font-semibold transition-[background-color,color,border-color,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[.98] motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  {
+    variants: {
+      variant: {
+        primary: "bg-primary text-on-primary hover:bg-primary-hover",
+        secondary:
+          "border border-primary bg-transparent text-primary hover:bg-primary/10",
+        ghost: "bg-transparent text-primary hover:bg-primary/10",
+        destructive: "bg-danger text-white hover:opacity-90 dark:text-[#4a1010]",
+        link: "h-auto rounded-none p-0 text-primary underline-offset-4 hover:underline",
+      },
+      size: {
+        sm: "h-8 px-3 text-sm",
+        md: "h-10 px-4 text-sm",
+        lg: "h-11 px-5",
+        icon: "size-11",
+      },
+    },
+    defaultVariants: {
+      variant: "primary",
+      size: "lg",
+    },
+  },
+);
+
+export interface ButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
+    VariantProps<typeof buttonVariants> {
+  asChild?: boolean;
+  loading?: boolean;
 }
 
-export const Button = ({ children, className, appName }: ButtonProps) => {
+export function Button({
+  className,
+  variant,
+  size,
+  asChild = false,
+  loading = false,
+  disabled,
+  children,
+  ...props
+}: ButtonProps) {
+  const Comp = asChild ? Slot : "button";
   return (
-    <button
-      className={className}
-      onClick={() => alert(`Hello from your ${appName} app!`)}
+    <Comp
+      className={cn(buttonVariants({ variant, size }), className)}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...props}
     >
-      {children}
-    </button>
+      {loading ? (
+        <>
+          <span aria-hidden className="invisible flex items-center gap-2">
+            {children}
+          </span>
+          <span className="absolute inset-0 inline-flex items-center justify-center">
+            <Loader2
+              aria-hidden
+              className="size-5 animate-spin motion-reduce:animate-none"
+            />
+            <span className="sr-only">Carregando…</span>
+          </span>
+        </>
+      ) : (
+        children
+      )}
+    </Comp>
   );
-};
+}
+
+export { buttonVariants };

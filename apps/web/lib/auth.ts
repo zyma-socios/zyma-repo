@@ -28,6 +28,29 @@ export const auth = betterAuth({
     },
   },
 
+  // Login social. Registrado só com credenciais presentes — sem elas o client
+  // recebe PROVIDER_NOT_FOUND e a UI mostra um erro amigável (dev sem OAuth).
+  socialProviders:
+    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? {
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+            prompt: "select_account",
+          },
+        }
+      : undefined,
+
+  // Google só entrega e-mail verificado, então é seguro vincular ao usuário
+  // existente de mesmo e-mail (senão "login com Google" numa conta de senha
+  // criaria erro de conta não vinculada).
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ["google"],
+    },
+  },
+
   // emailVerification é chave TOP-LEVEL (não fica dentro de emailAndPassword).
   emailVerification: {
     sendOnSignUp: true,
@@ -70,6 +93,9 @@ export const auth = betterAuth({
     organization({
       ac,
       roles,
+      // Quem cria a clínica no onboarding vira ADMIN dela (roles do RBAC local;
+      // sem isso o Better Auth usaria "owner", que não existe em `roles`).
+      creatorRole: "ADMIN",
       schema: {
         organization: {
           additionalFields: {

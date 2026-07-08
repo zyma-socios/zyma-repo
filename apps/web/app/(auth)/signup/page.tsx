@@ -1,0 +1,180 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { SignupSchema, type SignupInput } from "@repo/contracts";
+import { Button } from "@repo/ui/button";
+import { CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@repo/ui/form";
+import { Input } from "@repo/ui/input";
+import { PasswordInput } from "@repo/ui/password-input";
+import { authClient } from "@/lib/auth-client";
+import { AuthCard } from "@/components/auth/auth-card";
+import { CheckEmail } from "@/components/auth/check-email";
+import { AuthDivider, GoogleButton } from "@/components/auth/google-button";
+
+export default function SignupPage() {
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [emailTaken, setEmailTaken] = useState(false);
+
+  const form = useForm<SignupInput>({
+    resolver: zodResolver(SignupSchema),
+    defaultValues: { name: "", email: "", password: "" },
+  });
+
+  async function onSubmit(values: SignupInput) {
+    setEmailTaken(false);
+    const { error } = await authClient.signUp.email({
+      name: values.name,
+      email: values.email,
+      password: values.password,
+      // Destino do link de verificação: já logado, cai no passo 2 (clínica).
+      callbackURL: "/onboarding",
+    });
+    if (error) {
+      if (error.code === "USER_ALREADY_EXISTS") {
+        setEmailTaken(true);
+        form.setError("email", { message: "Este e-mail já tem conta." });
+        return;
+      }
+      form.setError("root", {
+        message: "Não foi possível criar a conta. Tente novamente.",
+      });
+      return;
+    }
+    // requireEmailVerification está ativo: a sessão só nasce após o clique no link.
+    setSentTo(values.email);
+  }
+
+  if (sentTo) {
+    return (
+      <CheckEmail
+        email={sentTo}
+        onResend={async () => {
+          await authClient.sendVerificationEmail({
+            email: sentTo,
+            callbackURL: "/onboarding",
+          });
+        }}
+      />
+    );
+  }
+
+  return (
+    <AuthCard>
+      <CardHeader>
+        <CardTitle>Criar sua conta</CardTitle>
+        <CardDescription>Passo 1 de 2 · seus dados</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(onSubmit)}
+            noValidate
+            className="flex flex-col gap-4"
+          >
+            {form.formState.errors.root && (
+              <p role="alert" className="text-sm text-danger">
+                {form.formState.errors.root.message}
+              </p>
+            )}
+
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Nome</FormLabel>
+                  <FormControl>
+                    <Input
+                      autoComplete="name"
+                      placeholder="Dra. Ana Souza"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>E-mail</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="email"
+                      autoComplete="email"
+                      inputMode="email"
+                      placeholder="voce@clinica.com.br"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                  {emailTaken && (
+                    <p className="text-xs">
+                      <Link
+                        href="/login"
+                        className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                      >
+                        Entrar com este e-mail →
+                      </Link>
+                    </p>
+                  )}
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Senha</FormLabel>
+                  <FormControl>
+                    <PasswordInput autoComplete="new-password" {...field} />
+                  </FormControl>
+                  <FormDescription>Mínimo 8 caracteres.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <Button
+              type="submit"
+              className="w-full"
+              loading={form.formState.isSubmitting}
+            >
+              Criar conta
+            </Button>
+          </form>
+        </Form>
+
+        <AuthDivider />
+        <GoogleButton label="Continuar com o Google" />
+
+        <p className="mt-6 text-center text-sm text-text-2">
+          Já tenho conta —{" "}
+          <Link
+            href="/login"
+            className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+          >
+            Entrar
+          </Link>
+        </p>
+      </CardContent>
+    </AuthCard>
+  );
+}

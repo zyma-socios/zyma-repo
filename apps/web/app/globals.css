@@ -1,50 +1,121 @@
+@import "tailwindcss";
+
+/* Componentes compartilhados vivem fora do app — o Tailwind precisa escaneá-los. */
+@source "../../../packages/ui/src";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Clinical Emerald — papéis semânticos (design-system-app.md §1.1 e §7).
+ * Cada tema é autossuficiente: componentes só consomem estas vars, nunca hex.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f7faf5;
+  --surface: #ffffff;
+  --surface-2: #f1f5ef;
+  --border: #e4efe8;
+  --text: #181d1a;
+  --text-2: #3f4943;
+  --muted: #5b6b63;
+  --primary: #006948;
+  --primary-hover: #004f35;
+  --on-primary: #ffffff;
+  --mint: #34b27b;
+  --sec-container: #adedd3;
+  --on-sec-container: #004f35;
+  --danger: #ba1a1a;
+  --warning: #b8860b;
+  --info: #185fa5;
+
+  /* Campos: fundo branco no claro; a identidade do campo é a borda verde. */
+  --input-bg: #ffffff;
+  --input-border: #9cc7b3;
+  --ring: rgba(0, 105, 72, 0.15);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+.dark {
+  --bg: #0c100e;
+  --surface: #181d19;
+  --surface-2: #222823;
+  --border: #2d332e;
+  --text: #e3e8e4;
+  --text-2: #bfc9c1;
+  --muted: #9fb0a6;
+  --primary: #5ee0a4;
+  --primary-hover: #7fe9b8;
+  --on-primary: #00382a;
+  --mint: #5ee0a4;
+  --sec-container: #0b513d;
+  --on-sec-container: #b0f0d6;
+  --danger: #ffb4ab;
+  --warning: #f0c000;
+  --info: #85b7eb;
+
+  /* Campos: fundo transparente sobre surface no escuro — nunca tom escuro chapado. */
+  --input-bg: transparent;
+  --input-border: #3f6b57;
+  --ring: rgba(94, 224, 164, 0.18);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-mint: var(--mint);
+  --color-sec-container: var(--sec-container);
+  --color-on-sec-container: var(--on-sec-container);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-input-bg: var(--input-bg);
+  --color-input-border: var(--input-border);
+  --color-ring: var(--ring);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Radius (DS §1.4): sm controles, md cards internos, lg cards, xl modais. */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+}
+
+/* Pulso lento dos nós do grafismo molecular (handoff §motion: 4s loop). */
+@keyframes molecule-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.molecule-nodes {
+  animation: molecule-pulse 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .molecule-nodes {
+    animation: none;
   }
 }
 
 html,
 body {
-  max-width: 100vw;
-  overflow-x: hidden;
+  height: 100%;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-}
-
-* {
-  box-sizing: border-box;
-  padding: 0;
-  margin: 0;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.imgDark {
-  display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
-
-  .imgLight {
-    display: none;
-  }
-  .imgDark {
-    display: unset;
-  }
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
