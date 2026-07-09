@@ -14,7 +14,7 @@ export interface TodayAppointment {
   patientId: string;
   patientName: string;
   startsAtISO: string;
-  status: "AGENDADO" | "CONFIRMADO" | "CONCLUIDO" | "CANCELADO";
+  status: import("@repo/contracts").AppointmentStatus;
   /** Rascunho pronto para revisar (AGUARDANDO_REVISAO)? */
   draftReady: boolean;
 }

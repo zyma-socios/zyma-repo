@@ -27,8 +27,9 @@ export default function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Tudo, exceto estáticos, imagens e a própria API de auth.
+  // Tudo, exceto estáticos, imagens, API de auth e o feed ICS (anônimo por
+  // token secreto — ver app/api/calendar/[token]/route.ts).
   matcher: [
-    "/((?!api/auth|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

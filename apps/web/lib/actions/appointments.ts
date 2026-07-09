@@ -1,0 +1,192 @@
+"use server";
+
+import { randomBytes } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { prisma, withTenant } from "@repo/db";
+import {
+  CancelAppointmentSchema,
+  CreateAppointmentSchema,
+  RescheduleAppointmentSchema,
+  UpdateAppointmentSchema,
+} from "@repo/contracts";
+import { requireAppContext } from "@/lib/app-context";
+
+/**
+ * Server actions da Agenda. Padrão do kanban: requireAppContext (RBAC no
+ * server) → Zod → withTenant (RLS) com AuditLog na mesma transação.
+ * Toda mudança de status/horário audita (handoff-agenda §7).
+ */
+
+type ActionResult<T = undefined> =
+  | { ok: true; data?: T }
+  | { ok: false; error: string };
+
+export async function createAppointment(
+  input: unknown,
+): Promise<ActionResult<{ id: string }>> {
+  const ctx = await requireAppContext();
+  const parsed = CreateAppointmentSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  try {
+    const created = await withTenant(ctx.tenantId, async (tx) => {
+      const patient = await tx.patient.findUnique({
+        where: { id: parsed.data.patientId },
+        select: { id: true },
+      });
+      if (!patient) throw new Error("Paciente não encontrado.");
+      const appt = await tx.appointment.create({
+        data: {
+          tenantId: ctx.tenantId,
+          patientId: parsed.data.patientId,
+          doctorId: parsed.data.doctorId,
+          startsAt: parsed.data.startsAt,
+          durationMin: parsed.data.durationMin,
+          type: parsed.data.type,
+          notes: parsed.data.notes || null,
+          ...(parsed.data.status ? { status: parsed.data.status } : {}),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "appointment.created",
+          metadata: { appointmentId: appt.id, startsAt: appt.startsAt.toISOString() },
+        },
+      });
+      return appt;
+    });
+    revalidatePath("/agenda");
+    revalidatePath("/");
+    return { ok: true, data: { id: created.id } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Não foi possível agendar.",
+    };
+  }
+}
+
+export async function updateAppointment(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const parsed = UpdateAppointmentSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { appointmentId, ...data } = parsed.data;
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      await tx.appointment.update({
+        where: { id: appointmentId },
+        data: {
+          patientId: data.patientId,
+          doctorId: data.doctorId,
+          startsAt: data.startsAt,
+          durationMin: data.durationMin,
+          type: data.type,
+          notes: data.notes || null,
+          ...(data.status ? { status: data.status } : {}),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "appointment.updated",
+          metadata: { appointmentId, startsAt: data.startsAt.toISOString() },
+        },
+      });
+    });
+  } catch {
+    return { ok: false, error: "Não foi possível salvar o agendamento." };
+  }
+  revalidatePath("/agenda");
+  revalidatePath("/");
+  return { ok: true };
+}
+
+export async function rescheduleAppointment(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const parsed = RescheduleAppointmentSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const appt = await tx.appointment.update({
+        where: { id: parsed.data.appointmentId },
+        data: { startsAt: parsed.data.startsAt },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "appointment.rescheduled",
+          metadata: {
+            appointmentId: appt.id,
+            startsAt: parsed.data.startsAt.toISOString(),
+          },
+        },
+      });
+    });
+  } catch {
+    return { ok: false, error: "Não foi possível reagendar." };
+  }
+  revalidatePath("/agenda");
+  revalidatePath("/");
+  return { ok: true };
+}
+
+export async function cancelAppointment(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const parsed = CancelAppointmentSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      await tx.appointment.update({
+        where: { id: parsed.data.appointmentId },
+        data: { status: "CANCELADO" },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "appointment.cancelled",
+          metadata: { appointmentId: parsed.data.appointmentId },
+        },
+      });
+    });
+  } catch {
+    return { ok: false, error: "Não foi possível cancelar." };
+  }
+  revalidatePath("/agenda");
+  revalidatePath("/");
+  return { ok: true };
+}
+
+/* ── Conectar calendário (feed ICS) ───────────────────────────────────── */
+
+function newToken(): string {
+  return randomBytes(24).toString("base64url");
+}
+
+/**
+ * Gera um novo token do feed (rotacionar) — o link antigo para de funcionar.
+ * CalendarFeed não tem RLS (lookup anônimo por token na rota ICS); escopo
+ * garantido aqui por tenantId+userId no upsert.
+ */
+export async function rotateCalendarFeed(): Promise<ActionResult<{ token: string }>> {
+  const ctx = await requireAppContext();
+  const token = newToken();
+  await prisma.calendarFeed.upsert({
+    where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } },
+    create: { tenantId: ctx.tenantId, userId: ctx.userId, token },
+    update: { token },
+  });
+  revalidatePath("/agenda");
+  return { ok: true, data: { token } };
+}
