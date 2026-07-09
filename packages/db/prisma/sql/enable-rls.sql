@@ -23,6 +23,9 @@ DECLARE
   t text;
   tenant_tables text[] := ARRAY[
     'Patient',
+    'PatientStage',
+    'UserLink',
+    'Notification',
     'Appointment',
     'ProntuarioDraft',
     'ProntuarioEntry',

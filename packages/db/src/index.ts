@@ -13,6 +13,7 @@ export * from "./repositories/index";
 export { Prisma, PrismaClient, AppointmentStatus, DraftState } from "@prisma/client";
 export type {
   Patient,
+  PatientStage,
   Appointment,
   ProntuarioDraft as ProntuarioDraftRow,
   ProntuarioEntry as ProntuarioEntryRow,

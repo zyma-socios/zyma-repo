@@ -159,12 +159,35 @@ model Patient {
   tenantId  String // → organization.id (RLS)
   name      String
   birthDate DateTime?
+  // Dados de contato/identificação (ficha + import de planilha). Opcionais.
+  phone     String?
+  cpf       String?
+  sex       String? // "F" | "M" | "OUTRO" — validado em @repo/contracts
+  // Estágio no kanban de pacientes. null = coluna default ("Novos").
+  stageId   String?
   createdAt DateTime  @default(now())
 
+  stage        PatientStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
   appointments Appointment[]
   consents     Consent[]
 
   @@index([tenantId])
+  @@index([tenantId, stageId])
+}
+
+/// Colunas do kanban de pacientes — configuráveis por clínica (tenant + RLS).
+/// Seed default ("Novos", "Em acompanhamento", "Aguardando retorno", "Alta")
+/// criado lazy na primeira visita ao kanban.
+model PatientStage {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  name     String
+  order    Int
+
+  patients Patient[]
+
+  @@index([tenantId])
+  @@index([tenantId, order])
 }
 
 model Appointment {
@@ -212,6 +235,41 @@ model ProntuarioEntry {
   draft ProntuarioDraft @relation(fields: [draftId], references: [id])
 
   @@index([tenantId])
+}
+
+/// Notificações in-app (sino do topbar). Geradas por regras diárias
+/// (consultas do dia, retornos próximos) — dedupe por usuário/dia/href.
+model Notification {
+  id        String    @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  userId    String // → user.id (camada auth; sem FK)
+  type      String // "consultas_hoje" | "retorno_proximo" | ...
+  title     String
+  body      String
+  href      String?
+  // "{type}|{href}|{yyyy-MM-dd}" — renders paralelos do layout disputam a
+  // geração diária; o unique + skipDuplicates elimina a corrida.
+  dedupeKey String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([tenantId, userId, dedupeKey])
+  @@index([tenantId])
+  @@index([tenantId, userId, createdAt])
+}
+
+/// Links úteis do usuário no Início (atalhos pessoais, por clínica).
+model UserLink {
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  userId    String // → user.id (camada auth; sem FK)
+  label     String
+  url       String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, userId])
 }
 
 model AuditLog {

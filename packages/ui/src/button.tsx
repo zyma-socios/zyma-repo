@@ -16,6 +16,10 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary: "bg-primary text-on-primary hover:bg-primary-hover",
+        // Tonal — ação secundária de destaque (DS §7): sec-container/on-sec-container.
+        // Hover: escurece no claro, clareia no escuro (mesma direção do primário).
+        tonal:
+          "bg-sec-container text-on-sec-container hover:brightness-95 dark:hover:brightness-110",
         secondary:
           "border border-primary bg-transparent text-primary hover:bg-primary/10",
         ghost: "bg-transparent text-primary hover:bg-primary/10",
