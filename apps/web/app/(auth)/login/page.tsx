@@ -63,7 +63,7 @@ function LoginForm() {
       return;
     }
     // Sem organização, o guard do app manda para /onboarding.
-    router.push("/dashboard");
+    router.push("/");
   }
 
   return (

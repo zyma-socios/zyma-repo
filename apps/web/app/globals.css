@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 /* Componentes compartilhados vivem fora do app — o Tailwind precisa escaneá-los. */
 @source "../../../packages/ui/src";
@@ -106,6 +107,49 @@
   .molecule-nodes {
     animation: none;
   }
+}
+
+/* Tailwind v4 não põe cursor pointer em botões — regra do produto: tudo
+   clicável mostra pointer; desabilitado mostra not-allowed. */
+button:not(:disabled),
+[role="button"]:not(:disabled),
+[role="menuitem"],
+[role="tab"],
+select:not(:disabled),
+label[for] {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Scrollbar personalizada (site inteiro), tematizada pelos tokens. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--input-border) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--input-border);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--primary);
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 html,

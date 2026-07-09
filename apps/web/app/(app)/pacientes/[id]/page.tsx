@@ -1,0 +1,333 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { differenceInYears, format } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { ArrowLeft, FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
+import { Avatar, AvatarFallback } from "@repo/ui/avatar";
+import { initials } from "@repo/ui/initials";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import { Card } from "@repo/ui/card";
+import { requireAppContext } from "@/lib/app-context";
+import { tenantDb } from "@/lib/tenant";
+import { features } from "@/lib/features";
+import { buildPatientBriefing } from "@/lib/briefing";
+import { EmptyState } from "@/components/dashboard/empty-state";
+import { MetricCard } from "@/components/dashboard/metric-card";
+import { Reveal } from "@/components/dashboard/reveal";
+import { MonthCalendar } from "@/components/dashboard/patients/month-calendar";
+import { PatientTabs } from "@/components/dashboard/patients/patient-tabs";
+import { EditPatientForm } from "@/components/dashboard/patients/edit-patient-form";
+import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+
+export const dynamic = "force-dynamic";
+
+function maskCpf(cpf: string | null): string | null {
+  if (!cpf || cpf.length !== 11) return null;
+  return `***.***.${cpf.slice(6, 9)}-${cpf.slice(9)}`;
+}
+
+function formatPhone(phone: string | null): string | null {
+  if (!phone) return null;
+  if (phone.length === 11) return `(${phone.slice(0, 2)}) ${phone.slice(2, 7)}-${phone.slice(7)}`;
+  if (phone.length === 10) return `(${phone.slice(0, 2)}) ${phone.slice(2, 6)}-${phone.slice(6)}`;
+  return phone;
+}
+
+const SEX_LABEL: Record<string, string> = { F: "Feminino", M: "Masculino", OUTRO: "Outro" };
+
+export default async function PatientPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  await requireAppContext();
+  const { id } = await params;
+
+  const db = await tenantDb();
+  const patient = await db.patient.findUnique({
+    where: { id },
+    include: { stage: true },
+  });
+  if (!patient) notFound();
+
+  const appointments = await db.appointment.findMany({
+    where: { patientId: id },
+    include: { draft: { include: { entry: true } } },
+    orderBy: { startsAt: "desc" },
+  });
+
+  const now = new Date();
+  const active = appointments.filter((a) => a.status !== "CANCELADO");
+  const past = active.filter((a) => a.startsAt <= now);
+  const future = active.filter((a) => a.startsAt > now);
+  const nextReturn = future.at(-1) ?? null; // desc → o último é o mais próximo
+  const lastAppointment = past[0] ?? null;
+  const documentsCount = appointments.filter((a) => a.draft?.entry).length;
+
+  const age = patient.birthDate ? differenceInYears(now, patient.birthDate) : null;
+  const metaParts = [
+    age !== null ? `${age} anos` : null,
+    patient.sex ? (SEX_LABEL[patient.sex] ?? null) : null,
+    formatPhone(patient.phone),
+    maskCpf(patient.cpf),
+  ].filter(Boolean);
+
+  /* ── Seções das tabs (server-rendered) ────────────────────────────── */
+
+  const timeline = (
+    <section aria-label="Histórico de consultas">
+      {past.length === 0 ? (
+        <EmptyState
+          icon={<Stethoscope strokeWidth={1.5} />}
+          title="Sem histórico ainda"
+          description="A primeira consulta deste paciente aparece aqui."
+          action={
+            <Button asChild size="md">
+              <Link href={`/consultas/nova?patient=${patient.id}`}>
+                <Mic aria-hidden className="size-4" strokeWidth={1.5} />
+                Nova consulta
+              </Link>
+            </Button>
+          }
+        />
+      ) : (
+        <ol className="relative flex flex-col gap-6 border-l-2 border-border pl-5">
+          {past.map((a) => (
+            <li key={a.id} className="relative">
+              <span
+                aria-hidden
+                className="absolute -left-[1.65rem] top-1.5 size-3 rounded-full border-2 border-surface bg-primary"
+              />
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                {format(a.startsAt, "d 'de' MMMM 'de' yyyy · HH:mm", { locale: ptBR })}
+              </p>
+              <p className="mt-0.5 text-sm font-semibold">
+                Consulta {a.status === "CONCLUIDO" ? "realizada" : "registrada"}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {a.draft?.entry ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href="/consultas">
+                      <FileText aria-hidden className="size-4" strokeWidth={1.5} />
+                      Ver prontuário
+                    </Link>
+                  </Button>
+                ) : a.draft?.state === "AGUARDANDO_REVISAO" ? (
+                  <>
+                    <Badge variant="success">Rascunho pronto</Badge>
+                    <Button asChild variant="tonal" size="sm">
+                      <Link href="/consultas">Revisar</Link>
+                    </Button>
+                  </>
+                ) : a.draft ? (
+                  <Badge variant="info">Processando</Badge>
+                ) : (
+                  <Badge variant="neutral">Sem prontuário</Badge>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+
+  const calendarCard = (
+    <Card className="p-5">
+      <h3 className="mb-3 text-sm font-bold">Dias de consulta</h3>
+      <MonthCalendar
+        appointmentISO={past.map((a) => a.startsAt.toISOString())}
+        returnISO={future.map((a) => a.startsAt.toISOString())}
+      />
+    </Card>
+  );
+
+  const recentDocs = (
+    <Card className="p-5">
+      <h3 className="mb-3 text-sm font-bold">Documentos recentes</h3>
+      <p className="text-sm text-text-2">
+        Nenhum documento ainda. Receitas e atestados gerados nas consultas vão
+        aparecer aqui.
+      </p>
+    </Card>
+  );
+
+  const briefing = buildPatientBriefing({
+    name: patient.name,
+    age,
+    pastCount: past.length,
+    lastAppointment: lastAppointment?.startsAt ?? null,
+    nextReturn: nextReturn?.startsAt ?? null,
+    pendingDrafts: appointments.filter(
+      (a) => a.draft?.state === "AGUARDANDO_REVISAO",
+    ).length,
+    signedEntries: documentsCount,
+    stageName: patient.stage?.name ?? null,
+  });
+
+  const aiSummary = features.patientSummary ? (
+    <Card className="border-primary/30 bg-[linear-gradient(150deg,color-mix(in_srgb,var(--sec-container)_35%,var(--surface))_0%,var(--surface)_55%)] p-5">
+      <h3 className="mb-2 inline-flex items-center gap-1.5 text-sm font-bold">
+        <Sparkles aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
+        Briefing (Zyma IA)
+      </h3>
+      <ul className="flex flex-col gap-1.5">
+        {briefing.map((line, i) => (
+          <li key={i} className="flex gap-2 text-sm leading-relaxed text-text">
+            <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-primary" />
+            {line}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted">
+        Resumo automático dos registros. A análise clínica da IA chega com o scribe.
+      </p>
+    </Card>
+  ) : null;
+
+  const overview = (
+    <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+      {/* <1024: calendário acima do histórico (handoff §7). */}
+      <div className="order-2 min-w-0 lg:order-1">
+        <h2 className="mb-4 text-lg font-bold">Histórico de consultas</h2>
+        {timeline}
+      </div>
+      <div className="order-1 flex flex-col gap-4 lg:order-2">
+        {calendarCard}
+        {aiSummary}
+        {recentDocs}
+      </div>
+    </div>
+  );
+
+  const consultasTab = (
+    <div className="max-w-2xl sm:max-w-full">
+      <h2 className="mb-4 text-lg font-bold">Todas as consultas</h2>
+      {timeline}
+    </div>
+  );
+
+  const documentosTab = (
+    <EmptyState
+      icon={<FileText strokeWidth={1.5} />}
+      title="Nenhum documento"
+      description="Receitas, atestados e anexos deste paciente vão viver aqui."
+    />
+  );
+
+  const dadosTab = (
+    <EditPatientForm
+      patient={{
+        id: patient.id,
+        name: patient.name,
+        birthDateISO: patient.birthDate?.toISOString() ?? null,
+        phone: patient.phone,
+        cpf: patient.cpf,
+        sex: (patient.sex as "F" | "M" | "OUTRO" | null) ?? null,
+      }}
+    />
+  );
+
+  return (
+    <div className="relative flex flex-col gap-6">
+      <PageBackdrop />
+      <Reveal>
+        <Button asChild variant="link" className="text-sm">
+          <Link href="/pacientes">
+            <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
+            Pacientes
+          </Link>
+        </Button>
+
+        {/* Cabeçalho */}
+        <section className="relative mt-3 overflow-hidden rounded-lg border border-border bg-surface p-6">
+          <svg
+            aria-hidden
+            viewBox="0 0 400 400"
+            fill="none"
+            className="pointer-events-none absolute -right-10 -top-14 h-48 w-48 text-primary opacity-[0.06]"
+          >
+            <g stroke="currentColor" strokeWidth="1.5">
+              <path d="M40 120 L130 60" />
+              <path d="M130 60 L230 100" />
+              <path d="M230 100 L330 40" />
+              <path d="M200 180 L130 60" />
+            </g>
+            <g fill="currentColor">
+              <circle cx="40" cy="120" r="6" />
+              <circle cx="130" cy="60" r="8" />
+              <circle cx="230" cy="100" r="5" />
+              <circle cx="330" cy="40" r="7" />
+              <circle cx="200" cy="180" r="6" />
+            </g>
+          </svg>
+
+          <div className="relative flex flex-wrap items-center gap-4">
+            <Avatar className="size-16">
+              <AvatarFallback className="text-xl">{initials(patient.name)}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold leading-tight">{patient.name}</h1>
+                {patient.stage && <Badge variant="primary">{patient.stage.name}</Badge>}
+              </div>
+              {metaParts.length > 0 && (
+                <p className="mt-1 text-sm text-text-2">{metaParts.join(" · ")}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild>
+                <Link href={`/consultas/nova?patient=${patient.id}`}>
+                  <Mic aria-hidden className="size-5" strokeWidth={1.5} />
+                  Nova consulta
+                </Link>
+              </Button>
+              <Button asChild variant="tonal">
+                <Link href={`/pacientes/${patient.id}?tab=dados`}>
+                  <Pencil aria-hidden className="size-5" strokeWidth={1.5} />
+                  Editar
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </section>
+      </Reveal>
+
+      {/* Stats */}
+      <Reveal index={1}>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <MetricCard label="Consultas" value={past.length} />
+          <MetricCard
+            label="Última consulta"
+            value={
+              lastAppointment
+                ? format(lastAppointment.startsAt, "d MMM", { locale: ptBR })
+                : "—"
+            }
+          />
+          <MetricCard
+            label="Próximo retorno"
+            value={
+              nextReturn ? format(nextReturn.startsAt, "d MMM", { locale: ptBR }) : "—"
+            }
+          />
+          <MetricCard label="Documentos" value={documentsCount} />
+        </div>
+      </Reveal>
+
+      <Reveal index={2}>
+        {/* useSearchParams (tabs pela URL) exige Suspense. */}
+        <Suspense fallback={null}>
+          <PatientTabs
+            overview={overview}
+            consultas={consultasTab}
+            documentos={documentosTab}
+            dados={dadosTab}
+          />
+        </Suspense>
+      </Reveal>
+    </div>
+  );
+}

@@ -1,0 +1,333 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { withTenant } from "@repo/db";
+import {
+  BulkCreatePatientsSchema,
+  CreatePatientSchema,
+  CreateStageSchema,
+  DEFAULT_PATIENT_STAGES,
+  DeleteStageSchema,
+  MovePatientStageSchema,
+  RenameStageSchema,
+  ReorderStagesSchema,
+  UpdatePatientSchema,
+  type Role,
+} from "@repo/contracts";
+import { requireAppContext } from "@/lib/app-context";
+
+/**
+ * Server actions do kanban de pacientes. Toda ação:
+ *   1. resolve sessão/tenant/role (requireAppContext) — RBAC no SERVER;
+ *   2. valida a entrada com Zod (@repo/contracts);
+ *   3. roda em withTenant (RLS) gravando AuditLog na mesma transação.
+ *
+ * Retornam { ok } | { ok:false, error } — o client faz optimistic UI + rollback.
+ */
+
+type ActionResult<T = undefined> =
+  | { ok: true; data?: T }
+  | { ok: false; error: string };
+
+/** Gerenciar colunas é ação administrativa (handoff §11). */
+function assertCanManageColumns(role: Role): string | null {
+  return role === "ADMIN" ? null : "Apenas administradores gerenciam as colunas.";
+}
+
+/* ── Estágios (colunas) ───────────────────────────────────────────────── */
+
+/** Garante as colunas default da clínica (seed lazy, 1º acesso ao kanban). */
+export async function ensurePatientStages(): Promise<void> {
+  const ctx = await requireAppContext();
+  await withTenant(ctx.tenantId, async (tx) => {
+    const count = await tx.patientStage.count();
+    if (count > 0) return;
+    await tx.patientStage.createMany({
+      data: DEFAULT_PATIENT_STAGES.map((name, order) => ({
+        tenantId: ctx.tenantId,
+        name,
+        order,
+      })),
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "stages.seeded",
+        metadata: { names: [...DEFAULT_PATIENT_STAGES] },
+      },
+    });
+  });
+}
+
+export async function createStage(input: unknown): Promise<ActionResult<{ id: string }>> {
+  const ctx = await requireAppContext();
+  const denied = assertCanManageColumns(ctx.role);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = CreateStageSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Nome de coluna inválido." };
+
+  const stage = await withTenant(ctx.tenantId, async (tx) => {
+    const max = await tx.patientStage.aggregate({ _max: { order: true } });
+    const created = await tx.patientStage.create({
+      data: {
+        tenantId: ctx.tenantId,
+        name: parsed.data.name,
+        order: (max._max.order ?? -1) + 1,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "stage.created",
+        metadata: { stageId: created.id, name: created.name },
+      },
+    });
+    return created;
+  });
+
+  revalidatePath("/pacientes");
+  return { ok: true, data: { id: stage.id } };
+}
+
+export async function renameStage(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanManageColumns(ctx.role);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = RenameStageSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Nome de coluna inválido." };
+
+  await withTenant(ctx.tenantId, async (tx) => {
+    await tx.patientStage.update({
+      where: { id: parsed.data.stageId },
+      data: { name: parsed.data.name },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "stage.renamed",
+        metadata: { stageId: parsed.data.stageId, name: parsed.data.name },
+      },
+    });
+  });
+
+  revalidatePath("/pacientes");
+  return { ok: true };
+}
+
+export async function deleteStage(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanManageColumns(ctx.role);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = DeleteStageSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+  const { stageId, moveToStageId } = parsed.data;
+  if (stageId === moveToStageId)
+    return { ok: false, error: "Escolha outra coluna de destino." };
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const target = await tx.patientStage.findUnique({ where: { id: moveToStageId } });
+      if (!target) throw new Error("Coluna de destino não existe.");
+      const moved = await tx.patient.updateMany({
+        where: { stageId },
+        data: { stageId: moveToStageId },
+      });
+      await tx.patientStage.delete({ where: { id: stageId } });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "stage.deleted",
+          metadata: { stageId, moveToStageId, patientsMoved: moved.count },
+        },
+      });
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Falha ao remover a coluna." };
+  }
+
+  revalidatePath("/pacientes");
+  return { ok: true };
+}
+
+export async function reorderStages(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanManageColumns(ctx.role);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = ReorderStagesSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  await withTenant(ctx.tenantId, async (tx) => {
+    for (const [order, id] of parsed.data.orderedIds.entries()) {
+      await tx.patientStage.update({ where: { id }, data: { order } });
+    }
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "stages.reordered",
+        metadata: { orderedIds: parsed.data.orderedIds },
+      },
+    });
+  });
+
+  revalidatePath("/pacientes");
+  return { ok: true };
+}
+
+/* ── Pacientes ────────────────────────────────────────────────────────── */
+
+export async function movePatientStage(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const parsed = MovePatientStageSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const stage = await tx.patientStage.findUnique({
+        where: { id: parsed.data.stageId },
+      });
+      if (!stage) throw new Error("Coluna não existe.");
+      // update falha (P2025/RLS) se o paciente não for do tenant.
+      await tx.patient.update({
+        where: { id: parsed.data.patientId },
+        data: { stageId: parsed.data.stageId },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "patient.stage_moved",
+          metadata: {
+            patientId: parsed.data.patientId,
+            stageId: parsed.data.stageId,
+            stageName: stage.name,
+          },
+        },
+      });
+    });
+  } catch {
+    return { ok: false, error: "Não foi possível mover o paciente." };
+  }
+
+  revalidatePath("/pacientes");
+  return { ok: true };
+}
+
+export async function createPatient(
+  input: unknown,
+): Promise<ActionResult<{ id: string }>> {
+  const ctx = await requireAppContext();
+  const parsed = CreatePatientSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return { ok: false, error: first?.message ?? "Dados inválidos." };
+  }
+
+  const patient = await withTenant(ctx.tenantId, async (tx) => {
+    const created = await tx.patient.create({
+      data: {
+        tenantId: ctx.tenantId,
+        name: parsed.data.name,
+        birthDate: parsed.data.birthDate ?? null,
+        phone: parsed.data.phone ?? null,
+        cpf: parsed.data.cpf ?? null,
+        sex: parsed.data.sex ?? null,
+        stageId: parsed.data.stageId ?? null,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "patient.created",
+        metadata: { patientId: created.id },
+      },
+    });
+    return created;
+  });
+
+  revalidatePath("/pacientes");
+  return { ok: true, data: { id: patient.id } };
+}
+
+export async function updatePatient(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const parsed = UpdatePatientSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return { ok: false, error: first?.message ?? "Dados inválidos." };
+  }
+  const { patientId, ...data } = parsed.data;
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      await tx.patient.update({
+        where: { id: patientId },
+        data: {
+          name: data.name,
+          birthDate: data.birthDate ?? null,
+          phone: data.phone ?? null,
+          cpf: data.cpf ?? null,
+          sex: data.sex ?? null,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "patient.updated",
+          metadata: { patientId },
+        },
+      });
+    });
+  } catch {
+    return { ok: false, error: "Não foi possível salvar as alterações." };
+  }
+
+  revalidatePath(`/pacientes/${patientId}`);
+  revalidatePath("/pacientes");
+  return { ok: true };
+}
+
+export async function bulkCreatePatients(
+  input: unknown,
+): Promise<ActionResult<{ created: number }>> {
+  const ctx = await requireAppContext();
+  const parsed = BulkCreatePatientsSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return { ok: false, error: first?.message ?? "Planilha inválida." };
+  }
+
+  const created = await withTenant(ctx.tenantId, async (tx) => {
+    const result = await tx.patient.createMany({
+      data: parsed.data.patients.map((p) => ({
+        tenantId: ctx.tenantId,
+        name: p.name,
+        birthDate: p.birthDate,
+        phone: p.phone,
+        cpf: p.cpf,
+      })),
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "patients.imported",
+        metadata: { count: result.count },
+      },
+    });
+    return result.count;
+  });
+
+  revalidatePath("/pacientes");
+  return { ok: true, data: { created } };
+}

@@ -11,7 +11,7 @@ export default async function OnboardingLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.session.activeOrganizationId) redirect("/dashboard");
+  if (session.session.activeOrganizationId) redirect("/");
 
   return <AuthShell>{children}</AuthShell>;
 }

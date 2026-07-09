@@ -1,0 +1,260 @@
+import Link from "next/link";
+import { endOfDay, format, startOfDay, startOfWeek } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import {
+  CalendarClock,
+  CalendarRange,
+  FileCheck2,
+  FileClock,
+  FileText,
+  Mic,
+  PenLine,
+  UserRoundPlus,
+  Users,
+} from "lucide-react";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import { requireAppContext } from "@/lib/app-context";
+import { tenantDb } from "@/lib/tenant";
+import { AgendaToday, type TodayAppointment } from "@/components/dashboard/agenda-today";
+import { AnimatedWords } from "@/components/dashboard/animated-text";
+import { MetricCard } from "@/components/dashboard/metric-card";
+import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { QuickLinks } from "@/components/dashboard/quick-links";
+import { Reveal } from "@/components/dashboard/reveal";
+
+export const dynamic = "force-dynamic";
+
+function greetingFor(hour: number): string {
+  if (hour < 12) return "Bom dia";
+  if (hour < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+export default async function InicioPage() {
+  const ctx = await requireAppContext();
+  const db = await tenantDb();
+
+  const now = new Date();
+  const weekStart = startOfWeek(now, { weekStartsOn: 1 });
+  const [
+    appointments,
+    draftsReady,
+    documentedThisWeek,
+    patientsTotal,
+    appointmentsThisWeek,
+    futureReturns,
+    entriesTotal,
+    links,
+  ] = await Promise.all([
+    db.appointment.findMany({
+      where: { startsAt: { gte: startOfDay(now), lte: endOfDay(now) } },
+      include: { patient: { select: { id: true, name: true } }, draft: { select: { state: true } } },
+      orderBy: { startsAt: "asc" },
+    }),
+    db.prontuarioDraft.findMany({
+      where: { state: "AGUARDANDO_REVISAO" },
+      include: {
+        appointment: {
+          select: { startsAt: true, patient: { select: { id: true, name: true } } },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+    }),
+    db.prontuarioEntry.count({ where: { signedAt: { gte: weekStart } } }),
+    db.patient.count(),
+    db.appointment.count({
+      where: { startsAt: { gte: weekStart }, status: { not: "CANCELADO" } },
+    }),
+    db.appointment.count({
+      where: { startsAt: { gt: now }, status: { not: "CANCELADO" } },
+    }),
+    db.prontuarioEntry.count(),
+    db.userLink.findMany({
+      where: { userId: ctx.userId },
+      orderBy: { order: "asc" },
+    }),
+  ]);
+
+  const todayCount = appointments.filter((a) => a.status !== "CANCELADO").length;
+  const firstName = ctx.userName.trim().split(/\s+/)[0] ?? ctx.userName;
+  const dateLabel = format(now, "EEEE, d 'de' MMMM", { locale: ptBR });
+
+  const serialized: TodayAppointment[] = appointments.map((a) => ({
+    id: a.id,
+    patientId: a.patient.id,
+    patientName: a.patient.name,
+    startsAtISO: a.startsAt.toISOString(),
+    status: a.status,
+    draftReady: a.draft?.state === "AGUARDANDO_REVISAO",
+  }));
+
+  return (
+    <div className="relative flex flex-col gap-6">
+      <PageBackdrop />
+      {/* 1 — Saudação + card destaque */}
+      <Reveal>
+        <section className="flex flex-col-reverse gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h1 className="text-5xl font-bold leading-tight">
+              <AnimatedWords text={`${greetingFor(now.getHours())}, ${firstName}`} />
+            </h1>
+            <p className="mt-1 text-sm capitalize text-text-2">{dateLabel}</p>
+          </div>
+          <div className="relative overflow-hidden rounded-lg bg-primary px-6 py-4 text-on-primary md:min-w-52">
+            <svg
+              aria-hidden
+              viewBox="0 0 400 400"
+              fill="none"
+              className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 text-on-primary opacity-15"
+            >
+              <g stroke="currentColor" strokeWidth="1.5">
+                <path d="M40 120 L130 60" />
+                <path d="M130 60 L230 100" />
+                <path d="M230 100 L330 40" />
+                <path d="M200 180 L130 60" />
+                <path d="M200 180 L90 230" />
+              </g>
+              <g fill="currentColor">
+                <circle cx="40" cy="120" r="6" />
+                <circle cx="130" cy="60" r="8" />
+                <circle cx="230" cy="100" r="5" />
+                <circle cx="330" cy="40" r="7" />
+                <circle cx="200" cy="180" r="6" />
+              </g>
+            </svg>
+            <p className="text-5xl font-extrabold tabular-nums leading-none">{todayCount}</p>
+            <p className="mt-1 text-sm opacity-90">
+              {todayCount === 1 ? "consulta hoje" : "consultas hoje"}
+            </p>
+          </div>
+        </section>
+      </Reveal>
+
+      {/* 2 — Ações (mobile: dividem a linha inteira) */}
+      <Reveal index={1}>
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+          <Button asChild className="w-full sm:w-auto text-xs sm:text-base">
+            <Link href="/consultas/nova">
+              <Mic aria-hidden className="size-5" strokeWidth={1.5} />
+              Nova consulta
+            </Link>
+          </Button>
+          <Button asChild variant="tonal" className="w-full sm:w-auto text-xs sm:text-base">
+            <Link href="/pacientes?novo=1">
+              <UserRoundPlus aria-hidden className="size-5" strokeWidth={1.5} />
+              Novo paciente
+            </Link>
+          </Button>
+        </div>
+      </Reveal>
+
+      {/* 3 — Links úteis (carrossel compacto) */}
+      <Reveal index={2}>
+        <QuickLinks
+          links={links.map((l) => ({ id: l.id, label: l.label, url: l.url }))}
+        />
+      </Reveal>
+
+      {/* 4 — Consultas de hoje */}
+      <Reveal index={3}>
+        <AgendaToday appointments={serialized} />
+      </Reveal>
+
+      {/* 5 — Rascunhos para revisar */}
+      <Reveal index={4}>
+        <section
+          aria-labelledby="rascunhos-titulo"
+          className="rounded-lg border border-border bg-surface"
+        >
+          <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+            <h2 id="rascunhos-titulo" className="text-lg font-bold">
+              Rascunhos para revisar
+            </h2>
+            <Button asChild variant="link" className="text-sm">
+              <Link href="/consultas">Ver todos</Link>
+            </Button>
+          </header>
+          <div className="p-5">
+            {draftsReady.length === 0 ? (
+              <p className="py-4 text-center text-sm text-text-2">
+                Nenhum rascunho aguardando revisão. Bom trabalho.
+              </p>
+            ) : (
+              <ol className="flex flex-col divide-y divide-border">
+                {draftsReady.slice(0, 5).map((d) => (
+                  <li
+                    key={d.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">
+                        {d.appointment.patient.name}
+                      </p>
+                      <p className="text-xs tabular-nums text-text-2">
+                        {format(d.appointment.startsAt, "d MMM, HH:mm", { locale: ptBR })}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="success">Pronto</Badge>
+                      <Button asChild variant="tonal" size="sm">
+                        <Link href="/consultas">
+                          <FileText aria-hidden className="size-4" strokeWidth={1.5} />
+                          Revisar
+                        </Link>
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </section>
+      </Reveal>
+
+      {/* 6 — Métricas: carrossel com snap no mobile, grid no desktop */}
+      <Reveal index={5}>
+        <section aria-label="Métricas da clínica">
+          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6">
+            <MetricCard
+              className="min-w-44 snap-start sm:min-w-0"
+              label="Rascunhos p/ revisar"
+              value={draftsReady.length}
+              icon={<FileClock strokeWidth={1.5} />}
+            />
+            <MetricCard
+              className="min-w-44 snap-start sm:min-w-0"
+              label="Documentadas na semana"
+              value={documentedThisWeek}
+              icon={<FileCheck2 strokeWidth={1.5} />}
+            />
+            <MetricCard
+              className="min-w-44 snap-start sm:min-w-0"
+              label="Pacientes"
+              value={patientsTotal}
+              icon={<Users strokeWidth={1.5} />}
+            />
+            <MetricCard
+              className="min-w-44 snap-start sm:min-w-0"
+              label="Consultas na semana"
+              value={appointmentsThisWeek}
+              icon={<CalendarRange strokeWidth={1.5} />}
+            />
+            <MetricCard
+              className="min-w-44 snap-start sm:min-w-0"
+              label="Retornos agendados"
+              value={futureReturns}
+              icon={<CalendarClock strokeWidth={1.5} />}
+            />
+            <MetricCard
+              className="min-w-44 snap-start sm:min-w-0"
+              label="Prontuários assinados"
+              value={entriesTotal}
+              icon={<PenLine strokeWidth={1.5} />}
+            />
+          </div>
+        </section>
+      </Reveal>
+    </div>
+  );
+}

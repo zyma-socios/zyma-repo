@@ -46,7 +46,7 @@ export default function OnboardingPage() {
     }
     // Ativa o tenant na sessão (alimenta o RLS) antes de entrar no app.
     await authClient.organization.setActive({ organizationId: data.id });
-    router.push("/dashboard");
+    router.push("/");
     router.refresh();
   }
 
