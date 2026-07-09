@@ -144,6 +144,7 @@ Cada tema é **autossuficiente**: nunca deixar o controle nativo herdar o tema d
 | Variante | Claro (bg / texto / borda) | Escuro (bg / texto / borda) |
 |---|---|---|
 | Primário | #006948 / #ffffff / — | #5ee0a4 / #00382a / — |
+| Tonal | #adedd3 / #004f35 / — | #0b513d / #b0f0d6 / — |
 | Secundário | transparent / #006948 / #006948 | transparent / #5ee0a4 / #5ee0a4 |
 | Ghost | transparent / #006948 / — | transparent / #5ee0a4 / — |
 | Destrutivo | #ba1a1a / #ffffff / — | #ffb4ab / #4a1010 / — |

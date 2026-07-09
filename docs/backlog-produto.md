@@ -19,3 +19,11 @@ Importar vários pacientes de uma vez via **upload de planilha** (modelo/templat
 
 ## Métrica "tempo economizado"
 Removida do MVP por ora (precisa de base de cálculo honesta). Reavaliar depois com dado real.
+
+## Integração com calendário externo (Google / Apple / Notion)
+Valor: médico vive no calendário pessoal; evitar choque de horário.
+**Cuidado LGPD:** não enviar nome de paciente / conteúdo clínico para calendário de terceiro por padrão.
+- **MVP-friendly:** feed **ICS privado** (link secreto por usuário) com títulos genéricos ("Consulta — Zyma", horário/duração), sem PHI. Cross-platform (Google/Apple/Notion leem ICS).
+- **Importar** eventos externos (uma via) para detectar conflito.
+- **Roadmap:** sync bidirecional OAuth (Google/Apple), detalhe do paciente só via opt-in explícito.
+- UI: botão "Conectar calendário" na Agenda/Ajustes → gerar/rotacionar link ICS; conectar/desconectar.
