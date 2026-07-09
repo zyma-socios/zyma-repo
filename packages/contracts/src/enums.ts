@@ -7,14 +7,34 @@ import { z } from "zod";
 export const RoleSchema = z.enum(["MEDICO", "SECRETARIA", "ADMIN"]);
 export type Role = z.infer<typeof RoleSchema>;
 
-/** Estados de uma consulta agendada. */
+/** Estados de uma consulta agendada. Rótulos de UI em APPOINTMENT_STATUS_LABEL. */
 export const AppointmentStatusSchema = z.enum([
   "AGENDADO",
   "CONFIRMADO",
   "CONCLUIDO",
   "CANCELADO",
+  "FALTOU",
 ]);
 export type AppointmentStatus = z.infer<typeof AppointmentStatusSchema>;
+
+/** Rótulos PT-BR dos status (o handoff usa o feminino: "consulta …"). */
+export const APPOINTMENT_STATUS_LABEL: Record<AppointmentStatus, string> = {
+  AGENDADO: "Agendada",
+  CONFIRMADO: "Confirmada",
+  CONCLUIDO: "Realizada",
+  CANCELADO: "Cancelada",
+  FALTOU: "Faltou",
+};
+
+/** Tipo da consulta — texto/ícone no bloco; NUNCA cor (cor = status). */
+export const ApptTypeSchema = z.enum(["PRIMEIRA", "RETORNO", "ROTINA"]);
+export type ApptType = z.infer<typeof ApptTypeSchema>;
+
+export const APPT_TYPE_LABEL: Record<ApptType, string> = {
+  PRIMEIRA: "Primeira consulta",
+  RETORNO: "Retorno",
+  ROTINA: "Rotina",
+};
 
 /**
  * Máquina de estados do rascunho de prontuário (ProntuarioDraft).

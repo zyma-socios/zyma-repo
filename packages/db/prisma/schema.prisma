@@ -191,18 +191,36 @@ model PatientStage {
 }
 
 model Appointment {
-  id        String            @id @default(cuid())
-  tenantId  String // → organization.id (RLS)
-  patientId String
-  doctorId  String // → user.id (camada auth; sem FK para desacoplar)
-  startsAt  DateTime
-  status    AppointmentStatus @default(AGENDADO)
+  id          String            @id @default(cuid())
+  tenantId    String // → organization.id (RLS)
+  patientId   String
+  doctorId    String // → user.id (camada auth; sem FK para desacoplar)
+  startsAt    DateTime
+  durationMin Int               @default(30)
+  type        ApptType          @default(ROTINA)
+  status      AppointmentStatus @default(AGENDADO)
+  notes       String?
 
   patient Patient          @relation(fields: [patientId], references: [id])
   draft   ProntuarioDraft?
 
   @@index([tenantId])
   @@index([patientId])
+  @@index([tenantId, startsAt])
+}
+
+/// Feed ICS privado por usuário (Conectar calendário). SEM RLS de propósito:
+/// o lookup da rota /api/calendar/[token] é anônimo (sem sessão → sem
+/// app.current_tenant); o segredo é o próprio token e a tabela não tem PHI.
+/// As consultas do feed são lidas via withTenant DEPOIS de resolver o token.
+model CalendarFeed {
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id
+  userId    String // → user.id
+  token     String   @unique
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, userId])
 }
 
 /// Rascunho da IA — máquina de estados (ver @repo/contracts DraftState).
@@ -301,6 +319,14 @@ enum AppointmentStatus {
   CONFIRMADO
   CONCLUIDO
   CANCELADO
+  FALTOU
+}
+
+/// Tipo da consulta — informação textual no bloco (cor é SEMPRE por status).
+enum ApptType {
+  PRIMEIRA
+  RETORNO
+  ROTINA
 }
 
 enum DraftState {
