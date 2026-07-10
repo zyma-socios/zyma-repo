@@ -46,3 +46,10 @@ export class StorageError extends DomainError {
     super("storage.failed", message, options);
   }
 }
+
+/** Falha de enfileiramento (QStash). */
+export class QueueError extends DomainError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super("queue.failed", message, options);
+  }
+}

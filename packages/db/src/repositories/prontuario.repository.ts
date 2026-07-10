@@ -64,12 +64,17 @@ export class PrismaProntuarioRepository implements ProntuarioRepository {
     this.db = forTenant(tenantId);
   }
 
-  async createDraft(input: { appointmentId: string; audioKey?: string }): Promise<ProntuarioDraft> {
+  async createDraft(input: {
+    appointmentId: string;
+    audioKey?: string;
+    templateId?: string;
+  }): Promise<ProntuarioDraft> {
     const row = await this.db.prontuarioDraft.create({
       data: {
         tenantId: this.tenantId,
         appointmentId: input.appointmentId,
         ...(input.audioKey ? { audioKey: input.audioKey } : {}),
+        ...(input.templateId ? { templateId: input.templateId } : {}),
       },
     });
     return toDraft(row);
@@ -89,9 +94,12 @@ export class PrismaProntuarioRepository implements ProntuarioRepository {
     draftId: string,
     data: Partial<{
       state: DraftState;
-      audioKey: string;
+      audioKey: string | null;
       transcript: string;
       structured: StructuredProntuario;
+      templateId: string;
+      editedFields: string[];
+      errorMessage: string | null;
     }>,
   ): Promise<ProntuarioDraft> {
     const row = await this.db.prontuarioDraft.update({
@@ -103,17 +111,29 @@ export class PrismaProntuarioRepository implements ProntuarioRepository {
         ...(data.structured !== undefined
           ? { structured: data.structured as unknown as Prisma.InputJsonValue }
           : {}),
+        ...(data.templateId !== undefined ? { templateId: data.templateId } : {}),
+        ...(data.editedFields !== undefined
+          ? { editedFields: data.editedFields as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(data.errorMessage !== undefined ? { errorMessage: data.errorMessage } : {}),
       },
     });
     return toDraft(row);
   }
 
-  async createEntry(input: { draftId: string; content: StructuredProntuario }): Promise<ProntuarioEntry> {
+  async createEntry(input: {
+    draftId: string;
+    content: StructuredProntuario;
+    contentHash?: string;
+    approvedBy?: string;
+  }): Promise<ProntuarioEntry> {
     const row = await this.db.prontuarioEntry.create({
       data: {
         tenantId: this.tenantId,
         draftId: input.draftId,
         content: input.content as unknown as Prisma.InputJsonValue,
+        ...(input.contentHash ? { contentHash: input.contentHash } : {}),
+        ...(input.approvedBy ? { approvedBy: input.approvedBy } : {}),
       },
     });
     return toEntry(row);

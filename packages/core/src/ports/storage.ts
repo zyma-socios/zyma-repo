@@ -12,4 +12,6 @@ export interface StoragePort {
   getDownloadUrl(key: string, expiresInSeconds?: number): Promise<PresignedUrl>;
   /** Apaga o objeto (áudio transitório, pós-processamento). */
   deleteObject(key: string): Promise<void>;
+  /** Upload direto do servidor (PDFs de documentos gerados no worker/action). */
+  putObject(request: PutAudioRequest, body: Uint8Array): Promise<void>;
 }

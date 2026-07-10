@@ -33,7 +33,23 @@ describe("máquina de estados do ProntuarioDraft", () => {
     expect(canTransition("APROVADO", "AGUARDANDO_REVISAO")).toBe(false);
   });
 
-  it("só o estado anterior correto destrava o próximo", () => {
-    expect(nextStates("AGUARDANDO_REVISAO")).toEqual(["APROVADO"]);
+  it("só o estado anterior correto destrava a aprovação", () => {
+    expect(nextStates("AGUARDANDO_REVISAO")).toEqual(["APROVADO", "DESCARTADO"]);
+    expect(canTransition("ESTRUTURANDO", "APROVADO")).toBe(false);
+  });
+
+  it("FALHOU permite retry do ponto certo, mas nunca aprovação direta", () => {
+    expect(canTransition("TRANSCREVENDO", "FALHOU")).toBe(true);
+    expect(canTransition("FALHOU", "ESTRUTURANDO")).toBe(true);
+    expect(canTransition("FALHOU", "TRANSCREVENDO")).toBe(true);
+    expect(canTransition("FALHOU", "APROVADO")).toBe(false);
+  });
+
+  it("DESCARTADO é terminal e alcançável de todo estado não-aprovado", () => {
+    expect(isTerminal("DESCARTADO")).toBe(true);
+    for (const from of ["GRAVANDO", "TRANSCREVENDO", "ESTRUTURANDO", "AGUARDANDO_REVISAO", "FALHOU"] as const) {
+      expect(canTransition(from, "DESCARTADO")).toBe(true);
+    }
+    expect(canTransition("APROVADO", "DESCARTADO")).toBe(false);
   });
 });

@@ -69,4 +69,22 @@ export class S3StorageAdapter implements StoragePort {
       throw new StorageError("Falha ao apagar o objeto.", { cause: error });
     }
   }
+
+  async putObject(request: PutAudioRequest, body: Uint8Array): Promise<void> {
+    try {
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: request.key,
+          Body: body,
+          ContentType: request.contentType,
+          ...(this.kmsKeyArn
+            ? { ServerSideEncryption: "aws:kms" as const, SSEKMSKeyId: this.kmsKeyArn }
+            : {}),
+        }),
+      );
+    } catch (error) {
+      throw new StorageError("Falha ao gravar o objeto.", { cause: error });
+    }
+  }
 }

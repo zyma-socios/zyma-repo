@@ -49,6 +49,8 @@ export const DraftStateSchema = z.enum([
   "ESTRUTURANDO",
   "AGUARDANDO_REVISAO",
   "APROVADO",
+  "FALHOU",
+  "DESCARTADO",
 ]);
 export type DraftState = z.infer<typeof DraftStateSchema>;
 
@@ -58,9 +60,55 @@ export type DraftState = z.infer<typeof DraftStateSchema>;
  * `@repo/core` para validar transições antes de persistir.
  */
 export const DRAFT_STATE_TRANSITIONS: Readonly<Record<DraftState, readonly DraftState[]>> = {
-  GRAVANDO: ["TRANSCREVENDO"],
-  TRANSCREVENDO: ["ESTRUTURANDO"],
-  ESTRUTURANDO: ["AGUARDANDO_REVISAO"],
-  AGUARDANDO_REVISAO: ["APROVADO"],
+  GRAVANDO: ["TRANSCREVENDO", "FALHOU", "DESCARTADO"],
+  TRANSCREVENDO: ["ESTRUTURANDO", "FALHOU", "DESCARTADO"],
+  ESTRUTURANDO: ["AGUARDANDO_REVISAO", "FALHOU", "DESCARTADO"],
+  AGUARDANDO_REVISAO: ["APROVADO", "DESCARTADO"],
   APROVADO: [], // estado terminal: gera ProntuarioEntry imutável
+  // FALHOU permite retry do ponto certo: com transcript → ESTRUTURANDO;
+  // sem transcript (áudio já descartado) → TRANSCREVENDO exige novo áudio.
+  FALHOU: ["TRANSCREVENDO", "ESTRUTURANDO", "DESCARTADO"],
+  DESCARTADO: [], // terminal
 } as const;
+
+/* ── Scribe: macro-estados da sessão de consulta ─────────────────────────── */
+
+export const SessionStateSchema = z.enum([
+  "NOVA",
+  "CONSENTIDA",
+  "CAPTURANDO",
+  "PROCESSANDO",
+  "PRONTA",
+  "APROVADA",
+  "FALHOU",
+  "DESCARTADA",
+]);
+export type SessionState = z.infer<typeof SessionStateSchema>;
+
+export const CaptureMethodSchema = z.enum(["CELULAR", "COMPUTADOR", "MANUAL"]);
+export type CaptureMethod = z.infer<typeof CaptureMethodSchema>;
+
+export const DocumentKindSchema = z.enum(["RECEITA", "ATESTADO", "PEDIDO_EXAME"]);
+export type DocumentKind = z.infer<typeof DocumentKindSchema>;
+
+export const DOCUMENT_KIND_LABEL: Record<DocumentKind, string> = {
+  RECEITA: "Receita",
+  ATESTADO: "Atestado",
+  PEDIDO_EXAME: "Pedido de exame",
+};
+
+export const ShareScopeSchema = z.enum([
+  "DOCUMENTOS",
+  "DOCUMENTOS_ORIENTACOES",
+  "PRONTUARIO",
+]);
+export type ShareScope = z.infer<typeof ShareScopeSchema>;
+
+export const SHARE_SCOPE_LABEL: Record<ShareScope, string> = {
+  DOCUMENTOS: "Somente documentos",
+  DOCUMENTOS_ORIENTACOES: "Documentos + orientações",
+  PRONTUARIO: "Prontuário completo",
+};
+
+export const SecondFactorTypeSchema = z.enum(["CODIGO", "NASCIMENTO"]);
+export type SecondFactorType = z.infer<typeof SecondFactorTypeSchema>;

@@ -225,16 +225,21 @@ model CalendarFeed {
 
 /// Rascunho da IA — máquina de estados (ver @repo/contracts DraftState).
 /// GRAVANDO → TRANSCREVENDO → ESTRUTURANDO → AGUARDANDO_REVISAO → APROVADO
+/// (+ FALHOU com retry, DESCARTADO terminal)
 model ProntuarioDraft {
   id            String     @id @default(cuid())
   tenantId      String // → organization.id (RLS)
   appointmentId String     @unique
   state         DraftState @default(GRAVANDO)
-  audioKey      String? // chave do áudio no S3
+  audioKey      String? // chave do áudio no S3 (efêmero — apagado pós-ASR)
   transcript    String? // saída do ASRPort
   structured    Json? // saída do LLMPort (StructuredProntuario)
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  templateId    String? // modelo de nota escolhido (ProntuarioTemplate)
+  editedFields  Json? // chaves editadas pelo humano (trilha "editado")
+  errorMessage  String? // motivo quando state=FALHOU
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   appointment Appointment      @relation(fields: [appointmentId], references: [id])
   entry       ProntuarioEntry?
@@ -242,13 +247,106 @@ model ProntuarioDraft {
   @@index([tenantId])
 }
 
+/// Sessão de consulta (macro-fluxo do scribe + pareamento desktop↔celular).
+/// NOVA → CONSENTIDA → CAPTURANDO → PROCESSANDO → PRONTA → APROVADA
+/// (+ FALHOU, DESCARTADA). O draft granular vive em ProntuarioDraft.
+model ConsultationSession {
+  id                String        @id @default(cuid())
+  tenantId          String // → organization.id (RLS)
+  appointmentId     String? // consulta agendada de origem (avulsa = null)
+  patientId         String
+  professionalId    String // → user.id (médico)
+  state             SessionState  @default(NOVA)
+  captureMethod     CaptureMethod?
+  draftId           String?       @unique
+  templateId        String?
+  // Pareamento QR: hash do token (uso único) + expiração curta.
+  pairingTokenHash  String?
+  pairingExpiresAt  DateTime?
+  pairingUsedAt     DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, professionalId, createdAt])
+}
+
+/// Modelo de nota clínica por clínica (SOAP adaptado/clássico/custom).
+/// `sections` reagrupa os CAMPOS CANÔNICOS do StructuredProntuario —
+/// a saída do LLM é sempre canônica; o template controla a apresentação.
+model ProntuarioTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  name      String
+  sections  Json // [{ label, keys: canonicalKey[] }]
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+/// Documento médico emitido (CFM 2.381/2024): receita/atestado/pedido.
+model Document {
+  id        String       @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  patientId String
+  entryId   String? // prontuário aprovado de origem
+  draftId   String?
+  kind      DocumentKind
+  title     String
+  pdfKey    String // objeto no storage (S3/dev)
+  createdBy String // → user.id (médico emissor)
+  createdAt DateTime     @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, patientId])
+}
+
+/// Link seguro de compartilhamento com o paciente (analise-compartilhamento).
+/// SEM RLS de propósito: o lookup da rota pública /p/[token] é anônimo por
+/// HASH do token (128-bit); nenhum PHI mora aqui — o conteúdo do escopo é
+/// lido via withTenant SÓ depois de validar token + 2º fator + expiração.
+model PatientShareLink {
+  id               String           @id @default(cuid())
+  tenantId         String
+  patientId        String
+  entryId          String?
+  scope            ShareScope
+  tokenHash        String           @unique
+  secondFactorType SecondFactorType
+  secondFactorHash String
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdBy        String
+  createdAt        DateTime         @default(now())
+
+  accesses ShareAccessLog[]
+
+  @@index([tenantId, patientId])
+}
+
+/// Cada tentativa de acesso ao link (sucesso ou falha) — auditoria LGPD.
+model ShareAccessLog {
+  id          String   @id @default(cuid())
+  shareLinkId String
+  at          DateTime @default(now())
+  ip          String?
+  success     Boolean
+
+  shareLink PatientShareLink @relation(fields: [shareLinkId], references: [id], onDelete: Cascade)
+
+  @@index([shareLinkId, at])
+}
+
 /// Prontuário final — imutável após aprovação (sem updatedAt por design).
 model ProntuarioEntry {
-  id       String   @id @default(cuid())
-  tenantId String // → organization.id (RLS)
-  draftId  String   @unique
-  content  Json // versão final, imutável
-  signedAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  tenantId    String // → organization.id (RLS)
+  draftId     String   @unique
+  content     Json // versão final, imutável
+  contentHash String? // sha-256 do snapshot (integridade)
+  approvedBy  String? // → user.id (médico autor)
+  signedAt    DateTime @default(now())
 
   draft ProntuarioDraft @relation(fields: [draftId], references: [id])
 
@@ -335,4 +433,42 @@ enum DraftState {
   ESTRUTURANDO
   AGUARDANDO_REVISAO
   APROVADO
+  FALHOU
+  DESCARTADO
+}
+
+/// Macro-estados da ConsultationSession (handoff-scribe §máquina de estados).
+enum SessionState {
+  NOVA
+  CONSENTIDA
+  CAPTURANDO
+  PROCESSANDO
+  PRONTA
+  APROVADA
+  FALHOU
+  DESCARTADA
+}
+
+enum CaptureMethod {
+  CELULAR
+  COMPUTADOR
+  MANUAL
+}
+
+enum DocumentKind {
+  RECEITA
+  ATESTADO
+  PEDIDO_EXAME
+}
+
+/// Escopo do link do paciente (art. 70: o médico restringe o que expõe).
+enum ShareScope {
+  DOCUMENTOS
+  DOCUMENTOS_ORIENTACOES
+  PRONTUARIO
+}
+
+enum SecondFactorType {
+  CODIGO
+  NASCIMENTO
 }

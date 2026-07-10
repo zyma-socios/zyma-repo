@@ -1,0 +1,148 @@
+import { z } from "zod";
+import { IdSchema, TenantIdSchema } from "./common";
+import {
+  CaptureMethodSchema,
+  SecondFactorTypeSchema,
+  SessionStateSchema,
+  ShareScopeSchema,
+} from "./enums";
+import { StructuredProntuarioSchema } from "./prontuario";
+
+/* ── Campos canônicos do prontuário (a saída do LLM é SEMPRE canônica) ────
+ * Os templates (SOAP adaptado/clássico/custom) só REAGRUPAM estes campos
+ * em seções de apresentação — o dado embaixo não muda de formato.        */
+
+export type CanonicalFieldKey = keyof z.infer<typeof StructuredProntuarioSchema>;
+
+export interface CanonicalFieldMeta {
+  label: string;
+  kind: "text" | "textarea" | "list";
+}
+
+export const CANONICAL_FIELDS: Record<CanonicalFieldKey, CanonicalFieldMeta> = {
+  queixaPrincipal: { label: "Queixa principal", kind: "text" },
+  historiaDoencaAtual: { label: "História da doença atual", kind: "textarea" },
+  antecedentes: { label: "Antecedentes", kind: "textarea" },
+  medicacoesEmUso: { label: "Medicações em uso", kind: "list" },
+  alergias: { label: "Alergias", kind: "list" },
+  sinaisVitais: { label: "Sinais vitais", kind: "text" },
+  exameFisico: { label: "Exame físico", kind: "textarea" },
+  hipotesesDiagnosticas: { label: "Hipóteses diagnósticas", kind: "list" },
+  conduta: { label: "Conduta / plano", kind: "textarea" },
+  prescricoes: { label: "Prescrições", kind: "list" },
+  observacoes: { label: "Observações", kind: "textarea" },
+};
+
+export const CanonicalFieldKeySchema = z.enum(
+  Object.keys(CANONICAL_FIELDS) as [CanonicalFieldKey, ...CanonicalFieldKey[]],
+);
+
+/* ── Templates de nota ────────────────────────────────────────────────── */
+
+export const TemplateSectionSchema = z.object({
+  label: z.string().min(1),
+  keys: z.array(CanonicalFieldKeySchema).min(1),
+});
+export type TemplateSection = z.infer<typeof TemplateSectionSchema>;
+
+export const ProntuarioTemplateSchema = z.object({
+  id: IdSchema,
+  tenantId: TenantIdSchema,
+  name: z.string().min(1),
+  sections: z.array(TemplateSectionSchema).min(1),
+  isDefault: z.boolean(),
+});
+export type ProntuarioTemplate = z.infer<typeof ProntuarioTemplateSchema>;
+
+/** Seeds por clínica (lazy na 1ª consulta). */
+export const DEFAULT_TEMPLATES: { name: string; isDefault: boolean; sections: TemplateSection[] }[] = [
+  {
+    name: "SOAP adaptado",
+    isDefault: true,
+    sections: [
+      { label: "Queixa e história", keys: ["queixaPrincipal", "historiaDoencaAtual", "antecedentes"] },
+      { label: "Medicações e alergias", keys: ["medicacoesEmUso", "alergias"] },
+      { label: "Exame", keys: ["sinaisVitais", "exameFisico"] },
+      { label: "Avaliação", keys: ["hipotesesDiagnosticas"] },
+      { label: "Plano", keys: ["conduta", "prescricoes", "observacoes"] },
+    ],
+  },
+  {
+    name: "SOAP clássico",
+    isDefault: false,
+    sections: [
+      { label: "Subjetivo", keys: ["queixaPrincipal", "historiaDoencaAtual", "antecedentes"] },
+      { label: "Objetivo", keys: ["sinaisVitais", "exameFisico", "medicacoesEmUso", "alergias"] },
+      { label: "Avaliação", keys: ["hipotesesDiagnosticas"] },
+      { label: "Plano", keys: ["conduta", "prescricoes", "observacoes"] },
+    ],
+  },
+];
+
+/* ── Sessão de consulta (fluxo do scribe) ─────────────────────────────── */
+
+export const ConsultationSessionSchema = z.object({
+  id: IdSchema,
+  tenantId: TenantIdSchema,
+  appointmentId: IdSchema.nullable(),
+  patientId: IdSchema,
+  professionalId: IdSchema,
+  state: SessionStateSchema,
+  captureMethod: CaptureMethodSchema.nullable(),
+  draftId: IdSchema.nullable(),
+  templateId: IdSchema.nullable(),
+});
+export type ConsultationSession = z.infer<typeof ConsultationSessionSchema>;
+
+export const StartSessionSchema = z.object({
+  patientId: IdSchema,
+  appointmentId: IdSchema.optional(),
+});
+
+export const RecordConsentSchema = z.object({
+  sessionId: IdSchema,
+  /** Confirmação explícita do controle de consentimento (checkbox). */
+  confirmed: z.literal(true, { error: "Confirme o consentimento do paciente." }),
+});
+
+export const ChooseCaptureSchema = z.object({
+  sessionId: IdSchema,
+  method: CaptureMethodSchema,
+});
+
+export const FinalizeRecordingSchema = z.object({
+  sessionId: IdSchema,
+  audioKey: z.string().min(1),
+  mimeType: z.string().default("audio/webm"),
+  durationSeconds: z.number().nonnegative().optional(),
+});
+
+export const SaveDraftEditsSchema = z.object({
+  sessionId: IdSchema,
+  structured: StructuredProntuarioSchema,
+  editedFields: z.array(CanonicalFieldKeySchema),
+  templateId: IdSchema.optional(),
+});
+
+export const ApproveSessionSchema = z.object({
+  sessionId: IdSchema,
+  structured: StructuredProntuarioSchema,
+  editedFields: z.array(CanonicalFieldKeySchema),
+});
+
+/* ── Compartilhar com o paciente ──────────────────────────────────────── */
+
+export const CreateShareLinkSchema = z.object({
+  patientId: IdSchema,
+  entryId: IdSchema.optional(),
+  scope: ShareScopeSchema,
+  /** Validade em dias (7–30, analise-compartilhamento §3). */
+  expiresInDays: z.number().int().min(1).max(30).default(7),
+  secondFactorType: SecondFactorTypeSchema,
+});
+export type CreateShareLinkInput = z.infer<typeof CreateShareLinkSchema>;
+
+export const ValidateShareAccessSchema = z.object({
+  token: z.string().min(16),
+  secondFactor: z.string().trim().min(1, "Informe o código de verificação."),
+});

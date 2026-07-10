@@ -67,8 +67,18 @@ export type ProntuarioEntry = z.infer<typeof ProntuarioEntrySchema>;
 export const CreateDraftSchema = z.object({
   appointmentId: IdSchema,
   audioKey: z.string().min(1).optional(),
+  templateId: IdSchema.optional(),
 });
 export type CreateDraftInput = z.infer<typeof CreateDraftSchema>;
+
+/** Job do worker do scribe (QStash payload). */
+export const ScribeJobSchema = z.object({
+  tenantId: TenantIdSchema,
+  sessionId: IdSchema,
+  draftId: IdSchema,
+  audioKey: z.string().min(1),
+});
+export type ScribeJob = z.infer<typeof ScribeJobSchema>;
 
 export const AdvanceDraftSchema = z.object({
   draftId: IdSchema,

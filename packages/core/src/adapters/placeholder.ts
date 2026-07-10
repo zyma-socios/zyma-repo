@@ -1,4 +1,14 @@
-import type { SignatureRequest, SignatureResult, WhatsAppMessage } from "@repo/contracts";
+import type {
+  ASRRequest,
+  ASRResult,
+  LLMStructureRequest,
+  LLMStructureResult,
+  SignatureRequest,
+  SignatureResult,
+  WhatsAppMessage,
+} from "@repo/contracts";
+import type { ASRPort } from "../ports/asr";
+import type { LLMPort } from "../ports/llm";
 import type { SignaturePort } from "../ports/signature";
 import type { WhatsAppPort } from "../ports/whatsapp";
 
@@ -22,5 +32,67 @@ export class NoopSignatureAdapter implements SignaturePort {
 export class NoopWhatsAppAdapter implements WhatsAppPort {
   async send(message: WhatsAppMessage): Promise<void> {
     console.info(`[whatsapp:noop] → ${message.to}: ${message.body}`);
+  }
+}
+
+/**
+ * ASR placeholder — dev sem DEEPGRAM_API_KEY. Devolve uma consulta demo
+ * plausível em pt-BR para o pipeline inteiro rodar de ponta a ponta.
+ */
+export class PlaceholderASRAdapter implements ASRPort {
+  async transcribe(request: ASRRequest): Promise<ASRResult> {
+    void request; // o áudio real é ignorado no modo demonstração
+    return {
+      transcript:
+        "Médico: Bom dia, o que trouxe você aqui hoje? Paciente: Doutor, estou com " +
+        "dor de cabeça forte há três dias, principalmente do lado direito, e um pouco " +
+        "de enjoo. Médico: Alguma febre? Paciente: Não medi, mas acho que não. Médico: " +
+        "Você usa algum remédio contínuo? Paciente: Só losartana cinquenta miligramas " +
+        "de manhã, para pressão. Médico: Alguma alergia? Paciente: Dipirona me dá " +
+        "reação. Médico: Sua pressão hoje está treze por oito, frequência setenta e " +
+        "oito. Vou examinar. Sem rigidez de nuca, pupilas normais. Parece uma cefaleia " +
+        "tensional com componente migranoso. Vou prescrever paracetamol setecentos e " +
+        "cinquenta, um comprimido de oito em oito horas se dor, e quero que você " +
+        "reduza cafeína e durma melhor. Se piorar, ou vier febre, volte imediatamente. " +
+        "Retorno em quinze dias para reavaliar.",
+      confidence: 0.94,
+      language: "pt-BR",
+      durationSeconds: 180,
+    };
+  }
+}
+
+/**
+ * LLM placeholder — dev sem crédito na API. Estrutura por heurística simples
+ * a partir da transcrição (o suficiente para exercitar revisão/aprovação).
+ */
+export class PlaceholderLLMAdapter implements LLMPort {
+  async structure(request: LLMStructureRequest): Promise<LLMStructureResult> {
+    const t = request.transcript;
+    const has = (s: string) => t.toLowerCase().includes(s);
+    return {
+      queixaPrincipal: has("dor de cabeça")
+        ? "Cefaleia há 3 dias, predominância à direita, associada a náusea"
+        : t.slice(0, 120),
+      historiaDoencaAtual:
+        "Paciente relata quadro com início há 3 dias, sem febre aferida. Nega outros sintomas associados.",
+      antecedentes: has("pressão") ? "Hipertensão arterial em tratamento." : undefined,
+      medicacoesEmUso: has("losartana") ? ["Losartana 50 mg 1x/dia"] : [],
+      alergias: has("dipirona") ? ["Dipirona"] : [],
+      sinaisVitais: has("treze por oito") ? "PA 130x80 mmHg · FC 78 bpm" : undefined,
+      exameFisico: has("rigidez")
+        ? "Sem rigidez de nuca; pupilas isocóricas e fotorreagentes."
+        : undefined,
+      hipotesesDiagnosticas: has("cefaleia")
+        ? ["Cefaleia tensional com componente migranoso"]
+        : [],
+      conduta:
+        "Analgesia condicional, higiene do sono e redução de cafeína. Orientado retorno imediato se piora ou febre. Reavaliação em 15 dias.",
+      prescricoes: has("paracetamol")
+        ? ["Paracetamol 750 mg — 1 comprimido VO 8/8h se dor"]
+        : [],
+      observacoes:
+        "Rascunho gerado em modo demonstração (sem provedor de IA configurado).",
+    };
   }
 }
