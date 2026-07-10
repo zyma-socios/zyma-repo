@@ -1,0 +1,223 @@
+"use server";
+
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { headers } from "next/headers";
+import { revalidatePath } from "next/cache";
+import { prisma, withTenant } from "@repo/db";
+import {
+  CreateShareLinkSchema,
+  ValidateShareAccessSchema,
+  type DocumentKind,
+  type ShareScope,
+  type StructuredProntuario,
+} from "@repo/contracts";
+import { requireAppContext } from "@/lib/app-context";
+import { buildStorage } from "@/lib/scribe-services";
+import { rateLimit } from "@/lib/rate-limit";
+
+/**
+ * Compartilhamento com o paciente (analise-compartilhamento-paciente.md):
+ * token 128-bit (só o HASH no banco), 2º fator, expiração, revogação e cada
+ * tentativa logada. PatientShareLink não tem RLS (lookup anônimo por hash);
+ * o conteúdo do escopo sai via withTenant SÓ após validação completa.
+ */
+
+type ActionResult<T = undefined> =
+  | { ok: true; data?: T }
+  | { ok: false; error: string };
+
+const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
+const onlyDigits = (v: string) => v.replace(/\D/g, "");
+
+export async function createShareLink(
+  input: unknown,
+): Promise<ActionResult<{ url: string; code: string | null; linkId: string }>> {
+  const ctx = await requireAppContext();
+  if (ctx.role === "SECRETARIA") {
+    return { ok: false, error: "Somente o médico compartilha o prontuário." };
+  }
+
+  const parsed = CreateShareLinkSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { patientId, entryId, scope, expiresInDays, secondFactorType } = parsed.data;
+
+  // 2º fator: código de 6 dígitos (o médico comunica ao paciente) OU
+  // data de nascimento (exige cadastro com nascimento preenchido).
+  let code: string | null = null;
+  let secondFactorHash: string;
+  if (secondFactorType === "CODIGO") {
+    code = String(randomInt(100000, 999999));
+    secondFactorHash = sha256(code);
+  } else {
+    const patient = await withTenant(ctx.tenantId, (tx) =>
+      tx.patient.findUnique({ where: { id: patientId }, select: { birthDate: true } }),
+    );
+    if (!patient?.birthDate) {
+      return {
+        ok: false,
+        error: "Paciente sem data de nascimento cadastrada — use o código de 6 dígitos.",
+      };
+    }
+    secondFactorHash = sha256(
+      onlyDigits(patient.birthDate.toISOString().slice(0, 10).split("-").reverse().join("")),
+    );
+  }
+
+  const token = randomBytes(16).toString("base64url"); // 128 bits
+  const link = await prisma.patientShareLink.create({
+    data: {
+      tenantId: ctx.tenantId,
+      patientId,
+      entryId: entryId ?? null,
+      scope,
+      tokenHash: sha256(token),
+      secondFactorType,
+      secondFactorHash,
+      expiresAt: new Date(Date.now() + expiresInDays * 86_400_000),
+      createdBy: ctx.userId,
+    },
+  });
+  await withTenant(ctx.tenantId, (tx) =>
+    tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "share.created",
+        metadata: { linkId: link.id, patientId, scope, expiresInDays, secondFactorType },
+      },
+    }),
+  );
+
+  const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  return { ok: true, data: { url: `${base}/p/${token}`, code, linkId: link.id } };
+}
+
+export async function revokeShareLink(linkId: string): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  if (ctx.role === "SECRETARIA") {
+    return { ok: false, error: "Somente o médico revoga compartilhamentos." };
+  }
+  const res = await prisma.patientShareLink.updateMany({
+    where: { id: linkId, tenantId: ctx.tenantId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  if (res.count === 0) return { ok: false, error: "Link não encontrado ou já revogado." };
+  await withTenant(ctx.tenantId, (tx) =>
+    tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "share.revoked",
+        metadata: { linkId },
+      },
+    }),
+  );
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/* ── Acesso público (rota /p/[token]) ─────────────────────────────────── */
+
+export interface SharedContent {
+  patientName: string;
+  clinicName: string;
+  scope: ShareScope;
+  expiresAt: string;
+  documents: { title: string; kind: DocumentKind; url: string }[];
+  orientacoes: string | null;
+  prontuario: StructuredProntuario | null;
+}
+
+export async function validateShareAccess(
+  input: unknown,
+): Promise<ActionResult<SharedContent>> {
+  const parsed = ValidateShareAccessSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Informe o código de verificação." };
+  const { token, secondFactor } = parsed.data;
+
+  const hdrs = await headers();
+  const ip = (hdrs.get("x-forwarded-for") ?? "local").split(",")[0]!.trim();
+  if (!rateLimit(`share:${token.slice(0, 8)}:${ip}`, { max: 8, windowMs: 15 * 60_000 })) {
+    return { ok: false, error: "Muitas tentativas — aguarde alguns minutos." };
+  }
+
+  const link = await prisma.patientShareLink.findUnique({
+    where: { tokenHash: sha256(token) },
+  });
+
+  const log = (success: boolean, linkId?: string) =>
+    linkId
+      ? prisma.shareAccessLog.create({ data: { shareLinkId: linkId, ip, success } })
+      : Promise.resolve(null);
+
+  if (!link || link.revokedAt || link.expiresAt < new Date()) {
+    if (link) await log(false, link.id);
+    return { ok: false, error: "Link inválido, expirado ou revogado." };
+  }
+
+  const factorOk =
+    link.secondFactorType === "CODIGO"
+      ? sha256(onlyDigits(secondFactor)) === link.secondFactorHash
+      : sha256(onlyDigits(secondFactor)) === link.secondFactorHash;
+  if (!factorOk) {
+    await log(false, link.id);
+    return { ok: false, error: "Verificação incorreta — confira e tente de novo." };
+  }
+  await log(true, link.id);
+
+  // Validado: agora sim o conteúdo do escopo, via withTenant (RLS).
+  const storage = buildStorage();
+  const content = await withTenant(link.tenantId, async (tx) => {
+    const [patient, org, docs, entry] = await Promise.all([
+      tx.patient.findUnique({ where: { id: link.patientId }, select: { name: true } }),
+      prisma.organization.findUnique({
+        where: { id: link.tenantId },
+        select: { name: true },
+      }),
+      tx.document.findMany({
+        where: { patientId: link.patientId, ...(link.entryId ? { entryId: link.entryId } : {}) },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      link.entryId
+        ? tx.prontuarioEntry.findUnique({ where: { id: link.entryId } })
+        : Promise.resolve(null),
+    ]);
+
+    const documents = await Promise.all(
+      docs.map(async (d) => ({
+        title: d.title,
+        kind: d.kind,
+        url: (await storage.getDownloadUrl(d.pdfKey, 600)).url,
+      })),
+    );
+
+    const structured = (entry?.content ?? null) as StructuredProntuario | null;
+    return {
+      patientName: patient?.name ?? "Paciente",
+      clinicName: org?.name ?? "Clínica",
+      scope: link.scope,
+      expiresAt: link.expiresAt.toISOString(),
+      documents,
+      orientacoes:
+        link.scope !== "DOCUMENTOS" && structured
+          ? [structured.conduta, structured.observacoes].filter(Boolean).join("\n\n") || null
+          : null,
+      prontuario: link.scope === "PRONTUARIO" ? structured : null,
+    } satisfies SharedContent;
+  });
+
+  await withTenant(link.tenantId, (tx) =>
+    tx.auditLog.create({
+      data: {
+        tenantId: link.tenantId,
+        action: "share.accessed",
+        metadata: { linkId: link.id, ip },
+      },
+    }),
+  );
+
+  return { ok: true, data: content };
+}

@@ -1,0 +1,170 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Download, FileText } from "lucide-react";
+import { toast } from "sonner";
+import {
+  DOCUMENT_KIND_LABEL,
+  type DocumentKind,
+  type StructuredProntuario,
+} from "@repo/contracts";
+import { Button } from "@repo/ui/button";
+import { Card } from "@repo/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@repo/ui/dialog";
+import { Label } from "@repo/ui/label";
+import { Textarea } from "@repo/ui/textarea";
+import { getDocumentUrl, issueDocument } from "@/lib/actions/documents";
+
+export interface IssuedDocument {
+  id: string;
+  kind: DocumentKind;
+  title: string;
+  createdAtISO: string;
+}
+
+/** Sugestão de corpo por tipo, a partir do prontuário aprovado. */
+function suggestBody(kind: DocumentKind, s: StructuredProntuario): string {
+  if (kind === "RECEITA") {
+    return (s.prescricoes ?? []).map((p, i) => `${i + 1}. ${p}`).join("\n") || "1. ";
+  }
+  if (kind === "ATESTADO") {
+    return "Atesto, para os devidos fins, que o(a) paciente esteve em consulta médica nesta data, necessitando de afastamento de suas atividades por ___ dia(s).";
+  }
+  return (s.hipotesesDiagnosticas ?? [])
+    .map((h) => `Solicito avaliação/exames para investigação de: ${h}.`)
+    .join("\n") || "Solicito os seguintes exames: ";
+}
+
+export function DocumentsPanel({
+  sessionId,
+  patientId,
+  entryId,
+  structured,
+  documents,
+  enabled,
+}: {
+  sessionId: string;
+  patientId: string;
+  entryId: string | null;
+  structured: StructuredProntuario;
+  documents: IssuedDocument[];
+  enabled: boolean;
+}) {
+  const router = useRouter();
+  const [kind, setKind] = useState<DocumentKind | null>(null);
+  const [body, setBody] = useState("");
+  const [pending, setPending] = useState(false);
+
+  function open(k: DocumentKind) {
+    setKind(k);
+    setBody(suggestBody(k, structured));
+  }
+
+  async function generate() {
+    if (!kind) return;
+    setPending(true);
+    const res = await issueDocument({ patientId, entryId: entryId ?? undefined, sessionId, kind, body });
+    setPending(false);
+    if (!res.ok || !res.data) {
+      toast.error(res.ok ? "Falha ao gerar." : res.error);
+      return;
+    }
+    toast.success(`${DOCUMENT_KIND_LABEL[kind]} gerado.`);
+    window.open(res.data.url, "_blank", "noopener");
+    setKind(null);
+    router.refresh();
+  }
+
+  async function download(id: string) {
+    const res = await getDocumentUrl(id);
+    if (!res.ok || !res.data) {
+      toast.error(res.ok ? "Falha ao baixar." : res.error);
+      return;
+    }
+    window.open(res.data.url, "_blank", "noopener");
+  }
+
+  return (
+    <Card className="p-4">
+      <h2 className="mb-3 text-sm font-bold text-text">Documentos</h2>
+      {!enabled && (
+        <p className="mb-3 text-xs text-muted">
+          Disponível após aprovar e assinar o prontuário.
+        </p>
+      )}
+      <div className="flex flex-col gap-1.5">
+        {(Object.keys(DOCUMENT_KIND_LABEL) as DocumentKind[]).map((k) => (
+          <Button
+            key={k}
+            type="button"
+            variant="secondary"
+            size="md"
+            disabled={!enabled}
+            onClick={() => open(k)}
+            className="justify-start"
+          >
+            <FileText aria-hidden className="size-4" strokeWidth={1.5} />
+            Gerar {DOCUMENT_KIND_LABEL[k].toLowerCase()}
+          </Button>
+        ))}
+      </div>
+
+      {documents.length > 0 && (
+        <ul className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
+          {documents.map((d) => (
+            <li key={d.id} className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-xs text-text-2">{d.title}</span>
+              <button
+                type="button"
+                aria-label={`Baixar ${d.title}`}
+                onClick={() => download(d.id)}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-primary hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                <Download aria-hidden className="size-4" strokeWidth={1.5} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Dialog open={!!kind} onOpenChange={(o) => !o && setKind(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="text-text">
+              {kind ? DOCUMENT_KIND_LABEL[kind] : ""}
+            </DialogTitle>
+            <DialogDescription>
+              Revise o conteúdo — o PDF sai com cabeçalho da clínica, seus dados
+              e a nota de emissão eletrônica (CFM 2.381/2024).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="doc-body">Conteúdo</Label>
+            <Textarea
+              id="doc-body"
+              rows={7}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setKind(null)}>
+              Cancelar
+            </Button>
+            <Button type="button" loading={pending} onClick={generate}>
+              Gerar PDF
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}

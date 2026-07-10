@@ -1,0 +1,170 @@
+"use client";
+
+import { useState } from "react";
+import { Download, FileText, Lock, ShieldCheck } from "lucide-react";
+import { CANONICAL_FIELDS, SHARE_SCOPE_LABEL, type CanonicalFieldKey } from "@repo/contracts";
+import { Button } from "@repo/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
+import { Input } from "@repo/ui/input";
+import { Label } from "@repo/ui/label";
+import { validateShareAccess, type SharedContent } from "@/lib/actions/share";
+import { ZymaLogo } from "@/components/brand/zyma-logo";
+
+/**
+ * Página pública do paciente: 2º fator → conteúdo read-only do escopo.
+ * Mobile-first, simples, sem depender de cor (handoff §Acessibilidade).
+ */
+export function ShareAccess({ token }: { token: string }) {
+  const [factor, setFactor] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [content, setContent] = useState<SharedContent | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setPending(true);
+    setError(null);
+    const res = await validateShareAccess({ token, secondFactor: factor });
+    setPending(false);
+    if (!res.ok || !res.data) {
+      setError(res.ok ? "Falha ao validar." : res.error);
+      return;
+    }
+    setContent(res.data);
+  }
+
+  if (!content) {
+    return (
+      <>
+        <ZymaLogo title="Zyma" className="h-9 w-auto self-center text-primary" />
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-text">
+              <Lock aria-hidden className="size-5 text-primary" strokeWidth={1.5} />
+              Acesso do paciente
+            </CardTitle>
+            <CardDescription>
+              Seu médico compartilhou informações com você. Para proteger seus
+              dados, confirme sua identidade.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+              {error && (
+                <p role="alert" className="text-sm text-danger">
+                  {error}
+                </p>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="share-factor-input">
+                  Código de acesso ou data de nascimento
+                </Label>
+                <Input
+                  id="share-factor-input"
+                  value={factor}
+                  onChange={(e) => setFactor(e.target.value)}
+                  placeholder="Ex.: 123456 ou 15/03/1980"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  required
+                />
+                <p className="text-xs text-muted">
+                  O código foi enviado pelo seu médico junto com este link.
+                </p>
+              </div>
+              <Button type="submit" className="w-full" loading={pending}>
+                Ver minhas informações
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <ZymaLogo title="Zyma" className="h-9 w-auto self-center text-primary" />
+      <div className="flex flex-col gap-4">
+        <Card className="p-5">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-primary">
+            <ShieldCheck aria-hidden className="size-3.5" strokeWidth={2} />
+            {SHARE_SCOPE_LABEL[content.scope]}
+          </p>
+          <h1 className="mt-1 text-xl font-bold text-text">{content.patientName}</h1>
+          <p className="text-sm text-text-2">
+            {content.clinicName} · acesso válido até{" "}
+            {new Date(content.expiresAt).toLocaleDateString("pt-BR")}
+          </p>
+        </Card>
+
+        {content.documents.length > 0 && (
+          <Card className="p-5">
+            <h2 className="mb-3 text-sm font-bold text-text">Seus documentos</h2>
+            <ul className="flex flex-col gap-2">
+              {content.documents.map((d, i) => (
+                <li key={i}>
+                  <a
+                    href={d.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2.5 text-sm font-semibold text-text transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  >
+                    <FileText aria-hidden className="size-4 shrink-0 text-primary" strokeWidth={1.5} />
+                    <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                    <Download aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-muted">
+              Os links de download expiram em alguns minutos — recarregue se precisar.
+            </p>
+          </Card>
+        )}
+
+        {content.documents.length === 0 && (
+          <Card className="p-5 text-sm text-text-2">
+            Nenhum documento disponível neste compartilhamento.
+          </Card>
+        )}
+
+        {content.orientacoes && (
+          <Card className="p-5">
+            <h2 className="mb-2 text-sm font-bold text-text">Orientações do seu médico</h2>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-2">
+              {content.orientacoes}
+            </p>
+          </Card>
+        )}
+
+        {content.prontuario && (
+          <Card className="p-5">
+            <h2 className="mb-3 text-sm font-bold text-text">Registro da consulta</h2>
+            <dl className="flex flex-col gap-3">
+              {(Object.keys(CANONICAL_FIELDS) as CanonicalFieldKey[]).map((key) => {
+                const value = content.prontuario?.[key];
+                if (!value || (Array.isArray(value) && value.length === 0)) return null;
+                return (
+                  <div key={key}>
+                    <dt className="text-xs font-semibold text-muted">
+                      {CANONICAL_FIELDS[key].label}
+                    </dt>
+                    <dd className="mt-0.5 whitespace-pre-wrap text-sm text-text">
+                      {Array.isArray(value) ? value.join("; ") : value}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </Card>
+        )}
+
+        <p className="text-center text-xs text-muted">
+          Documento disponibilizado pela sua clínica via Zyma. Em caso de dúvida,
+          fale diretamente com seu médico.
+        </p>
+      </div>
+    </>
+  );
+}

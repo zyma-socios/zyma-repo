@@ -1,0 +1,83 @@
+import type { NextRequest } from "next/server";
+import { withTenant } from "@repo/db";
+import { getSession } from "@/lib/tenant";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * SSE da sessão de consulta: o desktop (e a tela de processamento) assinam
+ * este stream para saber quando o celular pareou, quando o rascunho ficou
+ * PRONTO ou FALHOU. Implementação por polling do banco (1,5s) — simples e
+ * suficiente; troca por pub/sub sem mudar o cliente.
+ */
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const auth = await getSession();
+  const tenantId = auth?.session.activeOrganizationId;
+  if (!auth || !tenantId) {
+    return new Response("unauthorized", { status: 401 });
+  }
+  const { id: sessionId } = await params;
+
+  const encoder = new TextEncoder();
+  let closed = false;
+  req.signal.addEventListener("abort", () => (closed = true));
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      let last = "";
+      const started = Date.now();
+      const send = (data: unknown) =>
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+
+      while (!closed && Date.now() - started < 15 * 60_000) {
+        try {
+          const row = await withTenant(tenantId, async (tx) => {
+            const s = await tx.consultationSession.findUnique({
+              where: { id: sessionId },
+              select: { state: true, draftId: true, pairingUsedAt: true },
+            });
+            if (!s) return null;
+            const draft = s.draftId
+              ? await tx.prontuarioDraft.findUnique({
+                  where: { id: s.draftId },
+                  select: { state: true, errorMessage: true },
+                })
+              : null;
+            return {
+              state: s.state,
+              paired: !!s.pairingUsedAt,
+              draftState: draft?.state ?? null,
+              error: draft?.errorMessage ?? null,
+            };
+          });
+          if (!row) {
+            send({ error: "not_found" });
+            break;
+          }
+          const payload = JSON.stringify(row);
+          if (payload !== last) {
+            last = payload;
+            send(row);
+          } else {
+            controller.enqueue(encoder.encode(": ping\n\n")); // keep-alive
+          }
+        } catch {
+          /* transiente: tenta de novo no próximo tick */
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  });
+}

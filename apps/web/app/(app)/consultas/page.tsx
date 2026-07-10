@@ -1,15 +1,199 @@
-import { Stethoscope } from "lucide-react";
+import Link from "next/link";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { Mic, Stethoscope } from "lucide-react";
+import type { SessionState } from "@repo/contracts";
+import { Avatar, AvatarFallback } from "@repo/ui/avatar";
+import { initials } from "@repo/ui/initials";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import { cn } from "@repo/ui/cn";
+import { requireAppContext } from "@/lib/app-context";
+import { tenantDb } from "@/lib/tenant";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { Reveal } from "@/components/dashboard/reveal";
 
-export default function ConsultasPage() {
+export const dynamic = "force-dynamic";
+
+const STATE_LABEL: Record<SessionState, string> = {
+  NOVA: "Nova",
+  CONSENTIDA: "Aguardando gravação",
+  CAPTURANDO: "Gravando",
+  PROCESSANDO: "Processando",
+  PRONTA: "Rascunho pronto",
+  APROVADA: "Aprovada",
+  FALHOU: "Falhou",
+  DESCARTADA: "Descartada",
+};
+
+const STATE_BADGE: Record<
+  SessionState,
+  "neutral" | "primary" | "success" | "warning" | "info" | "danger"
+> = {
+  NOVA: "neutral",
+  CONSENTIDA: "neutral",
+  CAPTURANDO: "info",
+  PROCESSANDO: "info",
+  PRONTA: "success",
+  APROVADA: "primary",
+  FALHOU: "danger",
+  DESCARTADA: "neutral",
+};
+
+/** CTA por estado: para onde a consulta leva. */
+function hrefFor(sessionId: string, state: SessionState): { href: string; label: string } {
+  if (state === "PRONTA") return { href: `/consultas/${sessionId}/revisao`, label: "Revisar" };
+  if (state === "APROVADA")
+    return { href: `/consultas/${sessionId}/revisao`, label: "Ver prontuário" };
+  if (state === "FALHOU") return { href: `/consultas/${sessionId}`, label: "Resolver" };
+  return { href: `/consultas/${sessionId}`, label: "Continuar" };
+}
+
+type Filter = "todas" | "revisar" | "aprovadas";
+
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "todas", label: "Todas" },
+  { key: "revisar", label: "Para revisar" },
+  { key: "aprovadas", label: "Aprovadas" },
+];
+
+/** Lista de atendimentos do scribe (item "Consultas" da sidebar). */
+export default async function ConsultasPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ f?: string }>;
+}) {
+  const ctx = await requireAppContext();
+  const { f } = await searchParams;
+  const filter: Filter = f === "revisar" || f === "aprovadas" ? f : "todas";
+
+  const db = await tenantDb();
+  const sessions = await db.consultationSession.findMany({
+    where: {
+      ...(filter === "revisar" ? { state: "PRONTA" as const } : {}),
+      ...(filter === "aprovadas" ? { state: "APROVADA" as const } : {}),
+      ...(filter === "todas" ? { state: { not: "DESCARTADA" as const } } : {}),
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 100,
+  });
+  const patients = await db.patient.findMany({
+    where: { id: { in: [...new Set(sessions.map((s) => s.patientId))] } },
+    select: { id: true, name: true },
+  });
+  const patientName = new Map(patients.map((p) => [p.id, p.name]));
+  const pendingCount = sessions.filter((s) => s.state === "PRONTA").length;
+
+  const canRecord = ctx.role !== "SECRETARIA";
+
   return (
-    <>
-      <h1 className="mb-6 text-3xl font-bold">Consultas</h1>
-      <EmptyState
-        icon={<Stethoscope strokeWidth={1.5} />}
-        title="Consultas em construção"
-        description="A lista de atendimentos gravados e rascunhos chega na próxima leva."
-      />
-    </>
+    <div className="relative flex flex-col gap-6">
+      <PageBackdrop />
+
+      <Reveal>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-bold text-text">Consultas</h1>
+            <p className="mt-1 text-sm text-text-2">
+              {sessions.length === 0
+                ? "Os atendimentos gravados e rascunhos vivem aqui."
+                : `${sessions.length} atendimento${sessions.length !== 1 ? "s" : ""}${
+                    pendingCount > 0
+                      ? ` · ${pendingCount} aguardando sua revisão`
+                      : ""
+                  }`}
+            </p>
+          </div>
+          {canRecord && (
+            <Button asChild variant="tonal" size="lg">
+              <Link href="/consultas/nova">
+                <Mic aria-hidden className="size-5" strokeWidth={1.5} />
+                Nova consulta
+              </Link>
+            </Button>
+          )}
+        </header>
+      </Reveal>
+
+      <Reveal index={1}>
+        <div role="group" aria-label="Filtros" className="flex flex-wrap gap-2">
+          {FILTERS.map((opt) => (
+            <Link
+              key={opt.key}
+              href={opt.key === "todas" ? "/consultas" : `/consultas?f=${opt.key}`}
+              aria-current={filter === opt.key ? "true" : undefined}
+              className={cn(
+                "inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:active:scale-100",
+                "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+                filter === opt.key
+                  ? "bg-primary text-on-primary"
+                  : "border border-border bg-surface text-text-2 hover:-translate-y-0.5 hover:border-primary/40 hover:text-text motion-reduce:hover:translate-y-0",
+              )}
+            >
+              {opt.label}
+            </Link>
+          ))}
+        </div>
+      </Reveal>
+
+      <Reveal index={2}>
+        {sessions.length === 0 ? (
+          <EmptyState
+            icon={<Stethoscope strokeWidth={1.5} />}
+            title={
+              filter === "todas"
+                ? "Nenhuma consulta registrada ainda"
+                : "Nada por aqui com este filtro"
+            }
+            description={
+              filter === "todas"
+                ? "Inicie uma consulta pela Agenda ou grave uma avulsa — o rascunho do prontuário aparece aqui."
+                : "Troque o filtro ou inicie uma nova consulta."
+            }
+            action={
+              canRecord ? (
+                <Button asChild size="md">
+                  <Link href="/consultas/nova">
+                    <Mic aria-hidden className="size-4" strokeWidth={1.5} />
+                    Nova consulta
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <ol className="flex flex-col gap-2">
+            {sessions.map((s) => {
+              const cta = hrefFor(s.id, s.state);
+              const name = patientName.get(s.patientId) ?? "Paciente";
+              return (
+                <li key={s.id}>
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-4 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm motion-reduce:hover:translate-y-0">
+                    <Avatar className="size-9">
+                      <AvatarFallback className="text-xs">{initials(name)}</AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-text">{name}</p>
+                      <p className="text-xs tabular-nums text-text-2">
+                        {format(s.updatedAt, "d 'de' MMMM · HH:mm", { locale: ptBR })}
+                      </p>
+                    </div>
+                    <Badge variant={STATE_BADGE[s.state]}>{STATE_LABEL[s.state]}</Badge>
+                    <Button
+                      asChild
+                      variant={s.state === "PRONTA" ? "primary" : "secondary"}
+                      size="md"
+                    >
+                      <Link href={cta.href}>{cta.label}</Link>
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </Reveal>
+    </div>
   );
 }

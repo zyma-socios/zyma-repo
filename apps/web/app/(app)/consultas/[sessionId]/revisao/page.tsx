@@ -1,0 +1,96 @@
+import { notFound, redirect } from "next/navigation";
+import type { StructuredProntuario, TemplateSection } from "@repo/contracts";
+import { requireAppContext } from "@/lib/app-context";
+import { tenantDb } from "@/lib/tenant";
+import { ensureTemplates } from "@/lib/actions/scribe";
+import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { ReviewClient } from "@/components/scribe/review-client";
+
+export const dynamic = "force-dynamic";
+
+/** Revisão/aprovação do rascunho — o médico é o autor. */
+export default async function RevisaoPage({
+  params,
+}: {
+  params: Promise<{ sessionId: string }>;
+}) {
+  const ctx = await requireAppContext();
+  const { sessionId } = await params;
+  await ensureTemplates();
+
+  const db = await tenantDb();
+  const session = await db.consultationSession.findUnique({ where: { id: sessionId } });
+  if (!session) notFound();
+  if (!session.draftId) redirect(`/consultas/${sessionId}`);
+
+  const [draft, patient, templates] = await Promise.all([
+    db.prontuarioDraft.findUnique({
+      where: { id: session.draftId },
+      include: { entry: true },
+    }),
+    db.patient.findUnique({
+      where: { id: session.patientId },
+      select: { id: true, name: true, birthDate: true },
+    }),
+    db.prontuarioTemplate.findMany({ orderBy: [{ isDefault: "desc" }, { name: "asc" }] }),
+  ]);
+  if (!draft || !patient) notFound();
+  if (draft.state !== "AGUARDANDO_REVISAO" && draft.state !== "APROVADO") {
+    redirect(`/consultas/${sessionId}`);
+  }
+
+  const [documents, shareLinks] = await Promise.all([
+    db.document.findMany({
+      where: { patientId: patient.id, ...(draft.entry ? { entryId: draft.entry.id } : {}) },
+      orderBy: { createdAt: "desc" },
+    }),
+    // Share links não têm RLS — filtro explícito por tenant + paciente.
+    (await import("@repo/db")).prisma.patientShareLink.findMany({
+      where: { tenantId: ctx.tenantId, patientId: patient.id, revokedAt: null },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    }),
+  ]);
+
+  return (
+    <div className="relative">
+      <PageBackdrop />
+      <ReviewClient
+        sessionId={sessionId}
+        patient={{ id: patient.id, name: patient.name, hasBirthDate: !!patient.birthDate }}
+        templates={templates.map((t) => ({
+          id: t.id,
+          name: t.name,
+          sections: t.sections as unknown as TemplateSection[],
+          isDefault: t.isDefault,
+        }))}
+        initialTemplateId={draft.templateId ?? session.templateId}
+        initialStructured={(draft.structured ?? {}) as StructuredProntuario}
+        initialEditedFields={(draft.editedFields ?? []) as string[]}
+        transcript={draft.transcript}
+        approved={
+          draft.entry
+            ? {
+                entryId: draft.entry.id,
+                signedAt: draft.entry.signedAt.toISOString(),
+                contentHash: draft.entry.contentHash,
+                content: draft.entry.content as unknown as StructuredProntuario,
+              }
+            : null
+        }
+        documents={documents.map((d) => ({
+          id: d.id,
+          kind: d.kind,
+          title: d.title,
+          createdAtISO: d.createdAt.toISOString(),
+        }))}
+        shareLinks={shareLinks.map((l) => ({
+          id: l.id,
+          scope: l.scope,
+          expiresAtISO: l.expiresAt.toISOString(),
+        }))}
+        canApprove={ctx.role !== "SECRETARIA"}
+      />
+    </div>
+  );
+}

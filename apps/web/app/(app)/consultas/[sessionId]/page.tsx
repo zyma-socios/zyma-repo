@@ -1,0 +1,78 @@
+import { notFound, redirect } from "next/navigation";
+import { requireAppContext } from "@/lib/app-context";
+import { tenantDb } from "@/lib/tenant";
+import { claimPairing } from "@/lib/actions/scribe";
+import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { Reveal } from "@/components/dashboard/reveal";
+import { SessionClient } from "@/components/scribe/session-client";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Sessão de consulta: método de captura, gravação (desktop OU celular via QR)
+ * e processamento. Estados PRONTA/APROVADA redirecionam para a revisão.
+ */
+export default async function ConsultaSessionPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ sessionId: string }>;
+  searchParams: Promise<{ t?: string }>;
+}) {
+  const ctx = await requireAppContext();
+  const { sessionId } = await params;
+  const { t: pairingToken } = await searchParams;
+
+  const db = await tenantDb();
+  const session = await db.consultationSession.findUnique({
+    where: { id: sessionId },
+  });
+  if (!session) notFound();
+
+  // Celular abriu via QR: valida o token de uso único ANTES de renderizar.
+  let isPairedDevice = false;
+  if (pairingToken) {
+    const claim = await claimPairing(sessionId, pairingToken);
+    if (!claim.ok) {
+      return (
+        <div className="relative mx-auto flex max-w-md flex-col gap-4 pt-10 text-center">
+          <PageBackdrop />
+          <h1 className="text-2xl font-bold text-text">Pareamento expirado</h1>
+          <p className="text-sm text-text-2">{claim.error}</p>
+        </div>
+      );
+    }
+    isPairedDevice = true;
+  }
+
+  if (session.state === "PRONTA" || session.state === "APROVADA") {
+    redirect(`/consultas/${sessionId}/revisao`);
+  }
+  if (session.state === "NOVA") redirect("/consultas/nova");
+
+  const patient = await db.patient.findUnique({
+    where: { id: session.patientId },
+    select: { name: true },
+  });
+
+  return (
+    <div className="relative flex flex-col gap-6">
+      <PageBackdrop />
+      <Reveal>
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-text">Consulta em andamento</h1>
+          <p className="mt-1 text-sm text-text-2">{patient?.name}</p>
+        </div>
+      </Reveal>
+      <Reveal index={1}>
+        <SessionClient
+          sessionId={sessionId}
+          patientName={patient?.name ?? "Paciente"}
+          initialState={session.state}
+          isPairedDevice={isPairedDevice}
+          canStart={ctx.role !== "SECRETARIA"}
+        />
+      </Reveal>
+    </div>
+  );
+}

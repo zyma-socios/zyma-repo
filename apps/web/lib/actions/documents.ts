@@ -1,0 +1,106 @@
+"use server";
+
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { prisma, withTenant } from "@repo/db";
+import { DocumentKindSchema, DOCUMENT_KIND_LABEL } from "@repo/contracts";
+import { requireAppContext } from "@/lib/app-context";
+import { buildStorage } from "@/lib/scribe-services";
+import { renderDocumentPdf } from "@/lib/pdf";
+
+type ActionResult<T = undefined> =
+  | { ok: true; data?: T }
+  | { ok: false; error: string };
+
+const IssueDocumentSchema = z.object({
+  patientId: z.string().min(1),
+  entryId: z.string().min(1).optional(),
+  sessionId: z.string().min(1).optional(),
+  kind: DocumentKindSchema,
+  body: z.string().trim().min(3, "Escreva o conteúdo do documento.").max(4000),
+});
+
+/** Emite receita/atestado/pedido em PDF (S3/dev) + Document + auditoria. */
+export async function issueDocument(
+  input: unknown,
+): Promise<ActionResult<{ documentId: string; url: string }>> {
+  const ctx = await requireAppContext();
+  if (ctx.role === "SECRETARIA") {
+    return { ok: false, error: "Somente o médico emite documentos." };
+  }
+
+  const parsed = IssueDocumentSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { patientId, entryId, kind, body } = parsed.data;
+
+  try {
+    const [patient, doctor] = await Promise.all([
+      withTenant(ctx.tenantId, (tx) =>
+        tx.patient.findUnique({ where: { id: patientId }, select: { name: true } }),
+      ),
+      prisma.user.findUnique({ where: { id: ctx.userId }, select: { name: true, crm: true } }),
+    ]);
+    if (!patient) return { ok: false, error: "Paciente não encontrado." };
+
+    const pdfBytes = await renderDocumentPdf({
+      kind,
+      clinicName: ctx.clinicName,
+      doctorName: doctor?.name ?? ctx.userName,
+      doctorCrm: doctor?.crm,
+      patientName: patient.name,
+      body,
+      issuedAt: new Date(),
+    });
+
+    const storage = buildStorage();
+    const key = `documents/${ctx.tenantId}/${patientId}/${kind.toLowerCase()}-${Date.now()}.pdf`;
+    await storage.putObject({ key, contentType: "application/pdf" }, pdfBytes);
+
+    const doc = await withTenant(ctx.tenantId, async (tx) => {
+      const created = await tx.document.create({
+        data: {
+          tenantId: ctx.tenantId,
+          patientId,
+          entryId: entryId ?? null,
+          kind,
+          title: `${DOCUMENT_KIND_LABEL[kind]} — ${patient.name}`,
+          pdfKey: key,
+          createdBy: ctx.userId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "document.issued",
+          metadata: { documentId: created.id, kind, patientId },
+        },
+      });
+      return created;
+    });
+
+    const { url } = await storage.getDownloadUrl(key, 900);
+    if (parsed.data.sessionId) revalidatePath(`/consultas/${parsed.data.sessionId}/revisao`);
+    return { ok: true, data: { documentId: doc.id, url } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Falha ao gerar o documento.",
+    };
+  }
+}
+
+/** Signed URL curta para baixar um documento já emitido. */
+export async function getDocumentUrl(
+  documentId: string,
+): Promise<ActionResult<{ url: string }>> {
+  const ctx = await requireAppContext();
+  const doc = await withTenant(ctx.tenantId, (tx) =>
+    tx.document.findUnique({ where: { id: documentId } }),
+  );
+  if (!doc) return { ok: false, error: "Documento não encontrado." };
+  const { url } = await buildStorage().getDownloadUrl(doc.pdfKey, 900);
+  return { ok: true, data: { url } };
+}

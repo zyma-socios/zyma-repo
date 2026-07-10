@@ -1,0 +1,531 @@
+"use server";
+
+import { createHash, randomBytes } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { withTenant, type Prisma } from "@repo/db";
+import {
+  ApproveSessionSchema,
+  ChooseCaptureSchema,
+  DEFAULT_TEMPLATES,
+  FinalizeRecordingSchema,
+  RecordConsentSchema,
+  SaveDraftEditsSchema,
+  StartSessionSchema,
+  type SessionState,
+} from "@repo/contracts";
+import { requireAppContext, type AppContext } from "@/lib/app-context";
+import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-services";
+
+/**
+ * Server actions do scribe. RBAC no server: SECRETARIA não grava nem aprova
+ * (handoff §RBAC). Toda transição de sessão/draft audita.
+ */
+
+type ActionResult<T = undefined> =
+  | { ok: true; data?: T }
+  | { ok: false; error: string };
+
+const CONSENT_TERM_VERSION = "scribe-audio-v1";
+
+function assertCanRecord(ctx: AppContext): string | null {
+  return ctx.role === "SECRETARIA"
+    ? "Somente profissionais de saúde iniciam consultas."
+    : null;
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+async function transitionSession(
+  tenantId: string,
+  userId: string,
+  sessionId: string,
+  to: SessionState,
+  extra: Record<string, unknown> = {},
+) {
+  await withTenant(tenantId, async (tx) => {
+    await tx.consultationSession.update({
+      where: { id: sessionId },
+      data: { state: to, ...extra },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId,
+        action: "session.transitioned",
+        metadata: { sessionId, to },
+      },
+    });
+  });
+}
+
+/** Seed lazy dos modelos de nota da clínica (SOAP adaptado/clássico). */
+export async function ensureTemplates(): Promise<void> {
+  const ctx = await requireAppContext();
+  await withTenant(ctx.tenantId, async (tx) => {
+    const count = await tx.prontuarioTemplate.count();
+    if (count > 0) return;
+    await tx.prontuarioTemplate.createMany({
+      data: DEFAULT_TEMPLATES.map((t) => ({
+        tenantId: ctx.tenantId,
+        name: t.name,
+        sections: t.sections,
+        isDefault: t.isDefault,
+      })),
+    });
+  });
+}
+
+/* ── 1. Consentimento (gate) — cria a sessão JÁ consentida ────────────── */
+
+export async function startConsultationWithConsent(
+  input: unknown,
+): Promise<ActionResult<{ sessionId: string }>> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = StartSessionSchema.extend({
+    confirmed: RecordConsentSchema.shape.confirmed,
+  }).safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  const sessionId = await withTenant(ctx.tenantId, async (tx) => {
+    const patient = await tx.patient.findUnique({
+      where: { id: parsed.data.patientId },
+      select: { id: true },
+    });
+    if (!patient) throw new Error("Paciente não encontrado.");
+
+    const session = await tx.consultationSession.create({
+      data: {
+        tenantId: ctx.tenantId,
+        patientId: parsed.data.patientId,
+        appointmentId: parsed.data.appointmentId ?? null,
+        professionalId: ctx.userId,
+        state: "CONSENTIDA",
+      },
+    });
+    await tx.consent.create({
+      data: {
+        tenantId: ctx.tenantId,
+        patientId: parsed.data.patientId,
+        termVersion: CONSENT_TERM_VERSION,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "consent.given",
+        metadata: {
+          sessionId: session.id,
+          patientId: parsed.data.patientId,
+          termVersion: CONSENT_TERM_VERSION,
+          method: "verbal_registrado",
+        },
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "session.transitioned",
+        metadata: { sessionId: session.id, to: "CONSENTIDA" },
+      },
+    });
+    return session.id;
+  });
+
+  return { ok: true, data: { sessionId } };
+}
+
+/* ── 2. Escolha de captura ────────────────────────────────────────────── */
+
+export async function chooseCapture(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = ChooseCaptureSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  await transitionSession(ctx.tenantId, ctx.userId, parsed.data.sessionId, "CAPTURANDO", {
+    captureMethod: parsed.data.method,
+  });
+  revalidatePath(`/consultas/${parsed.data.sessionId}`);
+  return { ok: true };
+}
+
+/** Modo manual: cria o rascunho vazio direto em revisão (pula gravação). */
+export async function startManualEntry(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = z.object({ sessionId: z.string().min(1) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+  const { sessionId } = parsed.data;
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
+      if (!session) throw new Error("Sessão não encontrada.");
+
+      const appointmentId = await resolveAppointmentId(tx, ctx, session);
+      const draft = await tx.prontuarioDraft.create({
+        data: {
+          tenantId: ctx.tenantId,
+          appointmentId,
+          state: "AGUARDANDO_REVISAO", // manual: nasce pronto para digitar
+          transcript: null,
+          structured: {},
+        },
+      });
+      await tx.consultationSession.update({
+        where: { id: sessionId },
+        data: { state: "PRONTA", captureMethod: "MANUAL", draftId: draft.id },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "session.transitioned",
+          metadata: { sessionId, to: "PRONTA", via: "manual" },
+        },
+      });
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Falha ao abrir modo manual." };
+  }
+  redirect(`/consultas/${sessionId}/revisao`);
+}
+
+/* ── Pareamento QR (desktop ↔ celular) ────────────────────────────────── */
+
+export async function createPairingToken(
+  input: unknown,
+): Promise<ActionResult<{ token: string; expiresAt: string }>> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = z.object({ sessionId: z.string().min(1) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  const token = randomBytes(16).toString("base64url");
+  const expiresAt = new Date(Date.now() + 10 * 60_000); // 10 min
+
+  await withTenant(ctx.tenantId, async (tx) => {
+    await tx.consultationSession.update({
+      where: { id: parsed.data.sessionId },
+      data: {
+        pairingTokenHash: sha256(token),
+        pairingExpiresAt: expiresAt,
+        pairingUsedAt: null,
+      },
+    });
+  });
+
+  return { ok: true, data: { token, expiresAt: expiresAt.toISOString() } };
+}
+
+/** Celular abriu o QR: valida token (uso único + expiração). */
+export async function claimPairing(
+  sessionId: string,
+  token: string,
+): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const ok = await withTenant(ctx.tenantId, async (tx) => {
+    const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
+    if (
+      !session ||
+      !session.pairingTokenHash ||
+      session.pairingTokenHash !== sha256(token) ||
+      !session.pairingExpiresAt ||
+      session.pairingExpiresAt < new Date() ||
+      session.pairingUsedAt
+    ) {
+      return false;
+    }
+    await tx.consultationSession.update({
+      where: { id: sessionId },
+      data: { pairingUsedAt: new Date(), captureMethod: "CELULAR", state: "CAPTURANDO" },
+    });
+    return true;
+  });
+
+  return ok
+    ? { ok: true }
+    : { ok: false, error: "Pareamento inválido ou expirado — gere um novo QR no computador." };
+}
+
+/* ── 3. Gravação → pipeline ───────────────────────────────────────────── */
+
+export async function getAudioUploadUrl(
+  input: unknown,
+): Promise<ActionResult<{ url: string; key: string }>> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = z
+    .object({ sessionId: z.string().min(1), mimeType: z.string().default("audio/webm") })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  const key = `tmp-audio/${ctx.tenantId}/${parsed.data.sessionId}/${Date.now()}.webm`;
+  const { url } = await buildStorage().getUploadUrl({
+    key,
+    contentType: parsed.data.mimeType,
+  });
+  return { ok: true, data: { url, key } };
+}
+
+export async function finalizeRecording(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = FinalizeRecordingSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+  const { sessionId, audioKey } = parsed.data;
+
+  try {
+    const { draftId } = await withTenant(ctx.tenantId, async (tx) => {
+      const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
+      if (!session) throw new Error("Sessão não encontrada.");
+      if (session.draftId) throw new Error("Esta consulta já tem um rascunho.");
+
+      const appointmentId = await resolveAppointmentId(tx, ctx, session);
+      const draft = await tx.prontuarioDraft.create({
+        data: { tenantId: ctx.tenantId, appointmentId, audioKey, state: "GRAVANDO" },
+      });
+      await tx.consultationSession.update({
+        where: { id: sessionId },
+        data: { state: "PROCESSANDO", draftId: draft.id },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "draft.created",
+          metadata: { sessionId, draftId: draft.id },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "session.transitioned",
+          metadata: { sessionId, to: "PROCESSANDO" },
+        },
+      });
+      return { draftId: draft.id };
+    });
+
+    await buildQueue().enqueueScribeJob({
+      tenantId: ctx.tenantId,
+      sessionId,
+      draftId,
+      audioKey,
+    });
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Falha ao enviar a gravação.",
+    };
+  }
+  return { ok: true };
+}
+
+/** FALHOU → tenta de novo (com transcript preservado, re-estrutura inline). */
+export async function retryProcessing(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = z.object({ sessionId: z.string().min(1) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+  const { sessionId } = parsed.data;
+
+  const session = await withTenant(ctx.tenantId, (tx) =>
+    tx.consultationSession.findUnique({ where: { id: sessionId } }),
+  );
+  if (!session?.draftId) return { ok: false, error: "Sessão sem rascunho." };
+
+  const service = buildScribeService(ctx.tenantId);
+  try {
+    await service.retryDraft(session.draftId);
+    await transitionSession(ctx.tenantId, ctx.userId, sessionId, "PRONTA");
+  } catch {
+    return {
+      ok: false,
+      error:
+        "Não foi possível reprocessar (o áudio já foi descartado). Use o modo manual ou grave novamente.",
+    };
+  }
+  revalidatePath(`/consultas/${sessionId}`);
+  return { ok: true };
+}
+
+export async function discardSession(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const parsed = z.object({ sessionId: z.string().min(1) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+  const { sessionId } = parsed.data;
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
+      if (!session) throw new Error("Sessão não encontrada.");
+      if (session.draftId) {
+        await tx.prontuarioDraft.update({
+          where: { id: session.draftId },
+          data: { state: "DESCARTADO" },
+        });
+      }
+      await tx.consultationSession.update({
+        where: { id: sessionId },
+        data: { state: "DESCARTADA" },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "session.transitioned",
+          metadata: { sessionId, to: "DESCARTADA" },
+        },
+      });
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Falha ao descartar." };
+  }
+  redirect("/");
+}
+
+/* ── 4. Revisão / aprovação ───────────────────────────────────────────── */
+
+export async function saveDraftEdits(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = SaveDraftEditsSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { sessionId, structured, editedFields, templateId } = parsed.data;
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
+      if (!session?.draftId) throw new Error("Sessão sem rascunho.");
+      await tx.prontuarioDraft.update({
+        where: { id: session.draftId },
+        data: {
+          structured,
+          editedFields,
+          ...(templateId ? { templateId } : {}),
+        },
+      });
+      if (templateId && templateId !== session.templateId) {
+        await tx.consultationSession.update({
+          where: { id: sessionId },
+          data: { templateId },
+        });
+      }
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Falha ao salvar." };
+  }
+  revalidatePath(`/consultas/${sessionId}/revisao`);
+  return { ok: true };
+}
+
+export async function approveSession(
+  input: unknown,
+): Promise<ActionResult<{ entryId: string }>> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = ApproveSessionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { sessionId, structured, editedFields } = parsed.data;
+
+  const session = await withTenant(ctx.tenantId, (tx) =>
+    tx.consultationSession.findUnique({ where: { id: sessionId } }),
+  );
+  if (!session?.draftId) return { ok: false, error: "Sessão sem rascunho." };
+
+  try {
+    // Persiste as edições finais + flags "editado" antes do snapshot.
+    await withTenant(ctx.tenantId, (tx) =>
+      tx.prontuarioDraft.update({
+        where: { id: session.draftId! },
+        data: { structured, editedFields },
+      }),
+    );
+    const service = buildScribeService(ctx.tenantId);
+    const { entry } = await service.approveDraft(
+      { draftId: session.draftId, content: structured },
+      { userId: ctx.userId },
+    );
+    await transitionSession(ctx.tenantId, ctx.userId, sessionId, "APROVADA");
+    revalidatePath(`/consultas/${sessionId}/revisao`);
+    revalidatePath("/");
+    return { ok: true, data: { entryId: entry.id } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Falha ao aprovar o prontuário.",
+    };
+  }
+}
+
+/* ── util: sessão avulsa vira Appointment realizada agora ─────────────── */
+
+async function resolveAppointmentId(
+  tx: Prisma.TransactionClient,
+  ctx: AppContext,
+  session: { id: string; appointmentId: string | null; patientId: string; professionalId: string },
+): Promise<string> {
+  if (session.appointmentId) {
+    const existing = await tx.prontuarioDraft.findUnique({
+      where: { appointmentId: session.appointmentId },
+      select: { id: true },
+    });
+    // Consulta agendada sem rascunho anterior: usa a própria.
+    if (!existing) {
+      await tx.appointment.update({
+        where: { id: session.appointmentId },
+        data: { status: "CONCLUIDO" },
+      });
+      return session.appointmentId;
+    }
+  }
+  // Avulsa (ou agendada que já tem rascunho): registra um atendimento agora.
+  const appt = await tx.appointment.create({
+    data: {
+      tenantId: ctx.tenantId,
+      patientId: session.patientId,
+      doctorId: session.professionalId,
+      startsAt: new Date(),
+      durationMin: 30,
+      type: "ROTINA",
+      status: "CONCLUIDO",
+    },
+  });
+  return appt.id;
+}
