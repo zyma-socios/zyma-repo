@@ -15,3 +15,8 @@ export * from "./adapters/index";
 export * from "./prontuario/state-machine";
 export type { ProntuarioRepository, AuditRepository } from "./prontuario/repository";
 export { ProntuarioService, type ProntuarioServiceDeps } from "./prontuario/service";
+export {
+  processJob,
+  type ProcessJobDeps,
+  type ProcessJobResult,
+} from "./prontuario/process-job";
