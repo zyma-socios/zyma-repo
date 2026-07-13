@@ -14,3 +14,4 @@ export * from "./prontuario";
 export * from "./audit";
 export * from "./consent";
 export * from "./ports";
+export * from "./job";
