@@ -16,6 +16,7 @@
     "@repo/core": "workspace:*",
     "@repo/db": "workspace:*",
     "@repo/ui": "workspace:*",
+    "@upstash/qstash": "^2.11.1",
     "better-auth": "^1.6",
     "next": "16.2.0",
     "react": "^19.2.0",
