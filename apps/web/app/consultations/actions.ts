@@ -110,7 +110,16 @@ export async function startConsultation(formData: FormData): Promise<void> {
       patientId = appt.patientId;
       existingDraftId = appt.draft?.id ?? null;
     } else {
-      patientId = input.patientId!;
+      // Walk-in: confirmar que o paciente existe NESTE tenant (RLS) antes de
+      // criar Appointment/Draft. A FK Appointment→Patient é checada como dono
+      // da tabela e NÃO passa pelo RLS — um patientId forjado de outra clínica
+      // seria aceito no insert, poluindo este tenant com linhas cross-tenant.
+      const patient = await tx.patient.findUnique({
+        where: { id: input.patientId! },
+        select: { id: true },
+      });
+      if (!patient) throw new Error("Paciente não encontrado no tenant.");
+      patientId = patient.id;
     }
 
     // 2) Gate de consentimento ANTES do early-return de draft existente.

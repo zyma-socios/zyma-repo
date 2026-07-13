@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { saveTranscriptAndStructure } from "@/app/consultations/actions";
 import { isNextRedirect } from "../../is-next-redirect";
 import styles from "../../consultations.module.css";
@@ -75,19 +75,27 @@ export function Recorder({
   const streamRef = useRef<MediaStream | null>(null);
   const finalRef = useRef("");
 
-  function cleanup() {
+  const cleanup = useCallback(() => {
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") {
       recorder.stop();
     }
     streamRef.current?.getTracks().forEach((track) => track.stop());
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.close();
+    const ws = wsRef.current;
+    if (ws) {
+      // Zera os handlers antes de fechar: um close() intencional (parar ou
+      // desmontar) não deve disparar o onclose de "queda de conexão".
+      ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+      if (ws.readyState === WebSocket.OPEN) ws.close();
     }
     wsRef.current = null;
     recorderRef.current = null;
     streamRef.current = null;
-  }
+  }, []);
+
+  // Sair da tela gravando (Back/navegação) encerra mic + WS — senão o microfone
+  // segue capturando a consulta fora da tela (scribe médico) e o WS fica aberto.
+  useEffect(() => cleanup, [cleanup]);
 
   async function start() {
     setError(null);
@@ -163,6 +171,19 @@ export function Recorder({
         setError("Erro na conexão de transcrição.");
         setStatus("error");
         cleanup();
+      };
+
+      ws.onclose = () => {
+        // Fechamento não solicitado (queda de rede, inatividade, fim do TTL): um
+        // close normal cai aqui, não em onerror. Sem isto a UI ficaria presa em
+        // "Gravando" descartando todo o áudio seguinte em silêncio. Um stop()
+        // intencional zera este handler em cleanup(), então só a queda real cai aqui.
+        const recorder = recorderRef.current;
+        if (recorder && recorder.state !== "inactive") {
+          setError("A conexão de transcrição caiu. Reinicie a gravação.");
+          setStatus("error");
+          cleanup();
+        }
       };
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao iniciar a gravação.");

@@ -16,13 +16,29 @@ export const FIELD_KEYS: readonly ProntuarioFieldKey[] = PRONTUARIO_FIELDS.map(
   (f) => f.key,
 );
 
-/** Campos que o contrato tipa como string[] — na UI, textarea um-item-por-linha. */
-export const ARRAY_FIELDS: ReadonlySet<ProntuarioFieldKey> = new Set([
-  "medicacoesEmUso",
-  "alergias",
-  "hipotesesDiagnosticas",
-  "prescricoes",
-]);
+/**
+ * Chaves que o contrato tipa como string[] — selecionadas POR TIPO do próprio
+ * StructuredProntuario, não à mão. O Record exaustivo abaixo quebra a compilação
+ * se o contrato ganhar/perder um campo array sem atualizar aqui — sem isso,
+ * fromFormValues trataria o campo como string e o parse() falharia em runtime.
+ */
+type ArrayFieldKey = {
+  [K in ProntuarioFieldKey]-?: NonNullable<StructuredProntuario[K]> extends readonly string[]
+    ? K
+    : never;
+}[ProntuarioFieldKey];
+
+const ARRAY_FIELD_MAP: Record<ArrayFieldKey, true> = {
+  medicacoesEmUso: true,
+  alergias: true,
+  hipotesesDiagnosticas: true,
+  prescricoes: true,
+};
+
+/** Campos array do contrato — na UI, textarea um-item-por-linha. */
+export const ARRAY_FIELDS: ReadonlySet<ProntuarioFieldKey> = new Set(
+  Object.keys(ARRAY_FIELD_MAP) as ArrayFieldKey[],
+);
 
 /** Estado do form: as 13 chaves sempre presentes, tudo string. */
 export type ReviewFormValues = Record<ProntuarioFieldKey, string>;
