@@ -7,6 +7,7 @@ import {
 } from "@repo/contracts";
 import type { LLMPort } from "../ports/llm";
 import { LLMError } from "../errors";
+import { SCRIBE_SYSTEM_PROMPT } from "./prompt";
 
 const TOOL_NAME = "emitir_prontuario_estruturado";
 
@@ -14,10 +15,7 @@ const TOOL_NAME = "emitir_prontuario_estruturado";
 const PRONTUARIO_JSON_SCHEMA = z.toJSONSchema(StructuredProntuarioSchema);
 
 const SYSTEM_PROMPT = [
-  "Você é um escriba clínico. Converta a transcrição bruta de uma consulta médica",
-  "em campos estruturados de prontuário, em português do Brasil.",
-  "Use SOMENTE informação presente na transcrição — nunca invente dados clínicos.",
-  "Se um campo não aparecer na transcrição, deixe-o vazio/ausente.",
+  SCRIBE_SYSTEM_PROMPT,
   `Responda SEMPRE chamando a ferramenta ${TOOL_NAME}.`,
 ].join(" ");
 
