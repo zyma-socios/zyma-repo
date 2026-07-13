@@ -7,17 +7,19 @@ import {
 } from "@repo/contracts";
 import type { LLMPort } from "../ports/llm";
 import { LLMError } from "../errors";
-import { SCRIBE_SYSTEM_PROMPT } from "./prompt";
+import { scribeSystemPromptFromMode, scribeUserContent } from "./prompt";
 
 const TOOL_NAME = "emitir_prontuario_estruturado";
 
 /** JSON Schema derivado do schema Zod — força a saída do modelo a ser válida. */
 const PRONTUARIO_JSON_SCHEMA = z.toJSONSchema(StructuredProntuarioSchema);
 
-const SYSTEM_PROMPT = [
-  SCRIBE_SYSTEM_PROMPT,
-  `Responda SEMPRE chamando a ferramenta ${TOOL_NAME}.`,
-].join(" ");
+const TOOL_SENTENCE = `Responda SEMPRE chamando a ferramenta ${TOOL_NAME}.`;
+
+/** System prompt por request: diálogo (default) ou narração (mode DITADO). */
+function systemPrompt(mode?: LLMStructureRequest["mode"]): string {
+  return [scribeSystemPromptFromMode(mode), TOOL_SENTENCE].join(" ");
+}
 
 export interface AnthropicLLMOptions {
   /** Lido de ANTHROPIC_API_KEY se omitido. */
@@ -43,17 +45,11 @@ export class AnthropicLLMAdapter implements LLMPort {
   }
 
   async structure(request: LLMStructureRequest): Promise<LLMStructureResult> {
-    const hints = request.hints
-      ? `\n\nContexto:\n${Object.entries(request.hints)
-          .map(([k, v]) => `- ${k}: ${v}`)
-          .join("\n")}`
-      : "";
-
     try {
       const message = await this.client.messages.create({
         model: this.model,
         max_tokens: this.maxTokens,
-        system: SYSTEM_PROMPT,
+        system: systemPrompt(request.mode),
         tools: [
           {
             name: TOOL_NAME,
@@ -62,7 +58,7 @@ export class AnthropicLLMAdapter implements LLMPort {
           },
         ],
         tool_choice: { type: "tool", name: TOOL_NAME },
-        messages: [{ role: "user", content: `Transcrição:\n${request.transcript}${hints}` }],
+        messages: [{ role: "user", content: scribeUserContent(request) }],
       });
 
       const block = message.content.find((b) => b.type === "tool_use");

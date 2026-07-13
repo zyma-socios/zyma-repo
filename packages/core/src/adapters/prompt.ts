@@ -1,4 +1,4 @@
-import type { StructuredProntuario } from "@repo/contracts";
+import type { LLMStructureRequest, StructuredProntuario } from "@repo/contracts";
 
 /**
  * System prompt compartilhado pelos adapters de LLM. A IA AUXILIA; o médico
@@ -43,6 +43,26 @@ export const SCRIBE_DICTATION_PROMPT = [
 /** Escolhe o system prompt conforme o modo de captura (ambiente/diálogo × ditado). */
 export function scribeSystemPrompt(narration?: boolean): string {
   return narration ? SCRIBE_DICTATION_PROMPT : SCRIBE_SYSTEM_PROMPT;
+}
+
+/** Escolhe o system prompt pelo modo tipado do request (D4). */
+export function scribeSystemPromptFromMode(mode?: LLMStructureRequest["mode"]): string {
+  return scribeSystemPrompt(mode === "DITADO");
+}
+
+/**
+ * User message compartilhado pelos adapters: transcrição + bloco "Contexto:"
+ * com os hints clínicos (um por linha). Um único ponto de montagem para os
+ * adapters não divergirem no que enviam ao modelo.
+ */
+export function scribeUserContent(
+  request: Pick<LLMStructureRequest, "transcript" | "hints">,
+): string {
+  const hints = Object.entries(request.hints ?? {});
+  const context = hints.length
+    ? `\n\nContexto:\n${hints.map(([k, v]) => `- ${k}: ${v}`).join("\n")}`
+    : "";
+  return `Transcrição:\n${request.transcript}${context}`;
 }
 
 /**

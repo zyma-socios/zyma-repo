@@ -1,9 +1,13 @@
 export { DeepgramASRAdapter, type DeepgramASROptions } from "./deepgram-asr";
 export { AnthropicLLMAdapter, type AnthropicLLMOptions } from "./anthropic-llm";
+export { GeminiLLMAdapter, type GeminiLLMOptions } from "./gemini-llm";
+export { StubLLMAdapter } from "./stub-llm";
 export {
   SCRIBE_SYSTEM_PROMPT,
   SCRIBE_DICTATION_PROMPT,
   scribeSystemPrompt,
+  scribeSystemPromptFromMode,
+  scribeUserContent,
   PRONTUARIO_FIELDS,
 } from "./prompt";
 export { S3StorageAdapter, type S3StorageOptions } from "./s3-storage";

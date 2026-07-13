@@ -28,6 +28,13 @@ export type ASRResult = z.infer<typeof ASRResultSchema>;
 
 export const LLMStructureRequestSchema = z.object({
   transcript: z.string().min(1),
+  /**
+   * Modo de captura que gerou o transcript (D4, decisão Yan 13/07):
+   * DITADO = narração de um único locutor (o médico ditando pós-consulta) →
+   * prompt de narração; AMBIENTE ou ausente = diálogo médico↔paciente (default).
+   * MANUAL não passa pelo LLM (o médico digita direto na revisão).
+   */
+  mode: z.enum(["AMBIENTE", "DITADO"]).optional(),
   /** Dicas opcionais de contexto (especialidade, modelo de nota, etc.). */
   hints: z.record(z.string(), z.string()).optional(),
 });
