@@ -74,6 +74,7 @@ export function Recorder({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const finalRef = useRef("");
+  const mountedRef = useRef(true);
 
   const cleanup = useCallback(() => {
     const recorder = recorderRef.current;
@@ -86,7 +87,11 @@ export function Recorder({
       // Zera os handlers antes de fechar: um close() intencional (parar ou
       // desmontar) não deve disparar o onclose de "queda de conexão".
       ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
-      if (ws.readyState === WebSocket.OPEN) ws.close();
+      // Fecha em CONNECTING também (não só OPEN): um socket que ainda está
+      // abrindo no unmount, se não abortado, conclui e vaza até o timeout.
+      if (ws.readyState !== WebSocket.CLOSING && ws.readyState !== WebSocket.CLOSED) {
+        ws.close();
+      }
     }
     wsRef.current = null;
     recorderRef.current = null;
@@ -95,7 +100,13 @@ export function Recorder({
 
   // Sair da tela gravando (Back/navegação) encerra mic + WS — senão o microfone
   // segue capturando a consulta fora da tela (scribe médico) e o WS fica aberto.
-  useEffect(() => cleanup, [cleanup]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cleanup();
+    };
+  }, [cleanup]);
 
   async function start() {
     setError(null);
@@ -118,8 +129,18 @@ export function Recorder({
       }
       const { accessToken } = (await tokenRes.json()) as { accessToken: string };
 
+      // Desmontou durante o fetch do token → aborta antes de pedir o microfone.
+      if (!mountedRef.current) return;
+
       // 2) Microfone.
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+      // Desmontou durante o prompt de permissão (dura segundos): o cleanup do
+      // unmount já rodou com streamRef vazio; libere o mic recém-obtido e pare.
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
 
       // 3) Conexão de streaming com o Deepgram. O token efêmero é um JWT →
