@@ -4,6 +4,7 @@ import {
   type ApproveDraftInput,
   type CreateDraftInput,
   type DraftState,
+  type LLMStructureRequest,
   type ProntuarioDraft,
   type ProntuarioEntry,
 } from "@repo/contracts";
@@ -60,14 +61,20 @@ export class ProntuarioService {
   }
 
   /** TRANSCREVENDO → ESTRUTURANDO: estrutura a transcrição (LLMPort). */
-  async structureDraft(draftId: string): Promise<ProntuarioDraft> {
+  async structureDraft(
+    draftId: string,
+    options: { mode?: LLMStructureRequest["mode"] } = {},
+  ): Promise<ProntuarioDraft> {
     const draft = await this.requireDraft(draftId);
     if (!draft.transcript) {
       throw new ASRError("Rascunho sem transcrição para estruturar.");
     }
     assertTransition(draft.state, "ESTRUTURANDO");
 
-    const structured = await this.deps.llm.structure({ transcript: draft.transcript });
+    const structured = await this.deps.llm.structure({
+      transcript: draft.transcript,
+      ...(options.mode ? { mode: options.mode } : {}),
+    });
     return this.transition(draft, "ESTRUTURANDO", { structured });
   }
 
