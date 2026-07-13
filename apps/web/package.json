@@ -12,6 +12,7 @@
     "auth:generate": "npx @better-auth/cli@latest generate --config ./lib/auth.ts --output ../../packages/db/prisma/schema.prisma -y"
   },
   "dependencies": {
+    "@deepgram/sdk": "^5.4.0",
     "@repo/contracts": "workspace:*",
     "@repo/core": "workspace:*",
     "@repo/db": "workspace:*",

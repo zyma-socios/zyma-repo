@@ -20,6 +20,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@deepgram/sdk':
+        specifier: ^5.4.0
+        version: 5.4.0
       '@repo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
