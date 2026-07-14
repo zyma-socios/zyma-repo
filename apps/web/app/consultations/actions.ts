@@ -220,17 +220,33 @@ export async function saveDraftEdits(
   draftId: string,
   formData: FormData,
 ): Promise<void> {
-  const { userId } = await requireTenant();
+  const { tenantId, userId } = await requireTenant();
   const structured = fromFormValues(readFormValues(formData));
 
-  const { prontuario, audit } = await tenantRepositories();
-  const draft = await prontuario.getDraft(draftId);
-  if (!draft) throw new Error("Rascunho não encontrado no tenant.");
-  if (draft.state === "APROVADO") throw new Error("Prontuário aprovado é imutável.");
+  // Update + audit na MESMA tx withTenant (atômico/RLS) — a alteração de dado
+  // clínico e seu rastro LGPD (§5.7) não podem divergir. Espelha o padrão de
+  // saveTranscriptAndStructure (antes: repo + audit.record eram 2 transações).
+  await withTenant(tenantId, async (tx) => {
+    const draft = await tx.prontuarioDraft.findUnique({
+      where: { id: draftId },
+      select: { state: true },
+    });
+    if (!draft) throw new Error("Rascunho não encontrado no tenant.");
+    if (draft.state === "APROVADO") throw new Error("Prontuário aprovado é imutável.");
 
-  await prontuario.updateDraft(draftId, { structured });
-  // Alteração de dado clínico pelo médico (LGPD, §5.7).
-  await audit.record({ action: "draft.edited", userId, metadata: { draftId } });
+    await tx.prontuarioDraft.update({
+      where: { id: draftId },
+      data: { structured: structured as unknown as Prisma.InputJsonValue },
+    });
+    await tx.auditLog.create({
+      data: auditData(tenantId, {
+        action: "draft.edited",
+        userId,
+        metadata: { draftId },
+      }),
+    });
+  });
+
   revalidatePath(`/consultations/${draftId}/review`);
 }
 
