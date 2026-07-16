@@ -17,6 +17,7 @@ import {
 } from "@repo/contracts";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-services";
+import { CONSENT_TERM_VERSION } from "@/lib/legal";
 
 /**
  * Server actions do scribe. RBAC no server: SECRETARIA não grava nem aprova
@@ -26,8 +27,6 @@ import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-servi
 type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string };
-
-const CONSENT_TERM_VERSION = "scribe-audio-v1";
 
 function assertCanRecord(ctx: AppContext): string | null {
   return ctx.role === "SECRETARIA"

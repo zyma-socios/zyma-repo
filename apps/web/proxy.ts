@@ -31,6 +31,6 @@ export const config = {
   // feed ICS (token secreto), worker QStash (assinatura), storage local de
   // dev, share do paciente (token + 2º fator) e a página pública /p/.
   matcher: [
-    "/((?!api/auth|api/calendar|api/worker|api/dev-storage|api/share|p/|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|api/worker|api/dev-storage|api/share|api/scribe|api/deepgram|p/|privacidade|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

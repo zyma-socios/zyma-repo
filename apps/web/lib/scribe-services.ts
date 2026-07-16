@@ -9,10 +9,12 @@ import {
   AnthropicLLMAdapter,
   DeepgramASRAdapter,
   DirectQueueAdapter,
+  GeminiLLMAdapter,
   PlaceholderASRAdapter,
   PlaceholderLLMAdapter,
   QStashQueueAdapter,
   S3StorageAdapter,
+  StubLLMAdapter,
 } from "@repo/core/adapters";
 import { createTenantRepositories } from "@repo/db";
 
@@ -38,6 +40,12 @@ export function buildASR(): ASRPort {
 }
 
 export function buildLLM(): LLMPort {
+  // LLM_ADAPTER (engine do JV) tem precedência: anthropic|claude / gemini /
+  // stub. Sem a env: Anthropic quando há key utilizável, senão placeholder.
+  const adapter = process.env.LLM_ADAPTER;
+  if (adapter === "gemini") return new GeminiLLMAdapter();
+  if (adapter === "stub") return new StubLLMAdapter();
+  if (adapter === "anthropic" || adapter === "claude") return new AnthropicLLMAdapter();
   return scribeProviders.llm ? new AnthropicLLMAdapter() : new PlaceholderLLMAdapter();
 }
 

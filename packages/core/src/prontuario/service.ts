@@ -5,6 +5,7 @@ import {
   type ApproveDraftInput,
   type CreateDraftInput,
   type DraftState,
+  type LLMStructureRequest,
   type ProntuarioDraft,
   type ProntuarioEntry,
 } from "@repo/contracts";
@@ -60,10 +61,16 @@ export class ProntuarioService {
     return this.transition(draft, "TRANSCREVENDO", { transcript });
   }
 
-  /** TRANSCREVENDO → ESTRUTURANDO: estrutura a transcrição (LLMPort). */
+  /**
+   * TRANSCREVENDO → ESTRUTURANDO: estrutura a transcrição (LLMPort).
+   * `mode` (AMBIENTE/DITADO) escolhe o prompt do scribe; `hints` dá contexto.
+   */
   async structureDraft(
     draftId: string,
-    options: { hints?: Record<string, string> } = {},
+    options: {
+      hints?: Record<string, string>;
+      mode?: LLMStructureRequest["mode"];
+    } = {},
   ): Promise<ProntuarioDraft> {
     const draft = await this.requireDraft(draftId);
     if (!draft.transcript) {
@@ -74,6 +81,7 @@ export class ProntuarioService {
     const structured = await this.deps.llm.structure({
       transcript: draft.transcript,
       ...(options.hints ? { hints: options.hints } : {}),
+      ...(options.mode ? { mode: options.mode } : {}),
     });
     return this.transition(draft, "ESTRUTURANDO", { structured });
   }
@@ -90,10 +98,14 @@ export class ProntuarioService {
    */
   async processDraft(
     draftId: string,
-    options: { audioUrl?: string; hints?: Record<string, string> } = {},
+    options: {
+      audioUrl?: string;
+      hints?: Record<string, string>;
+      mode?: LLMStructureRequest["mode"];
+    } = {},
   ): Promise<ProntuarioDraft> {
     await this.transcribeDraft(draftId, { audioUrl: options.audioUrl });
-    await this.structureDraft(draftId, { hints: options.hints });
+    await this.structureDraft(draftId, { hints: options.hints, mode: options.mode });
     return this.submitForReview(draftId);
   }
 

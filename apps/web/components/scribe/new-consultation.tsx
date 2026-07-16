@@ -110,8 +110,19 @@ export function NewConsultation({
             </li>
             <li className="flex gap-2.5">
               <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={1.5} />
-              O registro do consentimento (LGPD) fica na trilha de auditoria da
-              clínica.
+              <span>
+                O registro do consentimento (LGPD) fica na trilha de auditoria da
+                clínica. Detalhes na{" "}
+                <a
+                  href="/privacidade"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                >
+                  política de privacidade
+                </a>
+                .
+              </span>
             </li>
           </ul>
 

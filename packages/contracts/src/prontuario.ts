@@ -12,27 +12,72 @@ import { DraftStateSchema } from "./enums";
  */
 export const StructuredProntuarioSchema = z.object({
   /** Queixa principal (motivo da consulta). */
-  queixaPrincipal: z.string().optional(),
+  queixaPrincipal: z
+    .string()
+    .optional()
+    .describe("Queixa principal do paciente (motivo da consulta), nas palavras dele"),
   /** História da doença atual (HDA / HPI). */
-  historiaDoencaAtual: z.string().optional(),
+  historiaDoencaAtual: z
+    .string()
+    .optional()
+    .describe("História da doença atual: início, duração e evolução dos sintomas"),
+  /** Evolução desde a última consulta (só em retorno). */
+  evolucao: z
+    .string()
+    .optional()
+    .describe(
+      "Evolução desde a última consulta e resposta ao tratamento (SÓ em consulta de retorno; vazio na primeira consulta)",
+    ),
   /** Antecedentes pessoais e familiares relevantes. */
-  antecedentes: z.string().optional(),
+  antecedentes: z
+    .string()
+    .optional()
+    .describe("Antecedentes pessoais e familiares relevantes (doenças prévias, cirurgias, hábitos)"),
   /** Medicações em uso. */
-  medicacoesEmUso: z.array(z.string()).optional(),
+  medicacoesEmUso: z
+    .array(z.string())
+    .optional()
+    .describe("Medicações em uso pelo paciente — um item por medicação, com dose e adesão quando ditas"),
   /** Alergias conhecidas. */
-  alergias: z.array(z.string()).optional(),
+  alergias: z
+    .array(z.string())
+    .optional()
+    .describe("Alergias conhecidas — um item por alergia"),
   /** Sinais vitais (texto livre estruturado: PA, FC, Tax, etc.). */
-  sinaisVitais: z.string().optional(),
+  sinaisVitais: z
+    .string()
+    .optional()
+    .describe("Sinais vitais mencionados (PA, FC, FR, Tax, SpO2, peso) — separados do exame físico"),
   /** Exame físico. */
-  exameFisico: z.string().optional(),
+  exameFisico: z
+    .string()
+    .optional()
+    .describe("Achados do exame físico (sem os sinais vitais, que vão em sinaisVitais)"),
+  /** Exames complementares e resultados. */
+  resultados: z
+    .string()
+    .optional()
+    .describe("Exames complementares solicitados ou trazidos e seus resultados"),
   /** Hipóteses diagnósticas / avaliação (Assessment). */
-  hipotesesDiagnosticas: z.array(z.string()).optional(),
+  hipotesesDiagnosticas: z
+    .array(z.string())
+    .optional()
+    .describe("Hipóteses diagnósticas ou diagnóstico — um item por hipótese (CID quando citado)"),
   /** Conduta / plano terapêutico (Plan). */
-  conduta: z.string().optional(),
+  conduta: z
+    .string()
+    .optional()
+    .describe("Conduta / plano terapêutico não medicamentoso e ajustes"),
   /** Prescrições. */
-  prescricoes: z.array(z.string()).optional(),
+  prescricoes: z
+    .array(z.string())
+    .optional()
+    .describe("Medicamentos prescritos — um item por prescrição, com dose e posologia"),
   /** Observações livres adicionais. */
-  observacoes: z.string().optional(),
+  observacoes: z
+    .string()
+    .optional()
+    .describe("Outras informações relevantes ditas que não se encaixam nos demais campos"),
 });
 export type StructuredProntuario = z.infer<typeof StructuredProntuarioSchema>;
 

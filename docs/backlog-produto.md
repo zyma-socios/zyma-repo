@@ -52,3 +52,7 @@ Viável (LGPD art. 18 + CEM art. 70: dado é do paciente) com blindagem (dado se
 - Escopo escolhido pelo médico (documentos / +orientações / prontuário) — art. 70 permite restringir.
 - Roadmap: portal do paciente com conta.
 - Validar textos/base legal com advogado (Dudu).
+
+## Integrações ICP-Brasil e e-SUS/RNDS — ver analise-icp-esus-rnds.md
+- **ICP-Brasil (assinatura em nuvem)**: fast-follow prioritário pós-core; atrás do `SignaturePort`; dá validade jurídica ao prontuário/receita/atestado. SNCR (RDC ANVISA 1.000/2025) só se atender controlados.
+- **RNDS (FHIR)**: roadmap; deixar o modelo FHIR-friendly desde já. e-SUS APS só se mirar clínicas SUS.
