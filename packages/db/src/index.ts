@@ -10,8 +10,16 @@ export { forTenant, withTenant, type TenantPrismaClient } from "./tenant";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).
-export { Prisma, PrismaClient, AppointmentStatus, DraftState } from "@prisma/client";
+export {
+  Prisma,
+  PrismaClient,
+  AppointmentStatus,
+  DraftState,
+  SubscriptionStatus,
+} from "@prisma/client";
 export type {
+  Subscription,
+  StripeEvent,
   Patient,
   PatientStage,
   Appointment,

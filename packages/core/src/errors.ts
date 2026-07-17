@@ -53,3 +53,10 @@ export class QueueError extends DomainError {
     super("queue.failed", message, options);
   }
 }
+
+/** Falha de cobrança (Stripe). */
+export class PaymentError extends DomainError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super("payment.failed", message, options);
+  }
+}

@@ -46,7 +46,9 @@ export default function OnboardingPage() {
     }
     // Ativa o tenant na sessão (alimenta o RLS) antes de entrar no app.
     await authClient.organization.setActive({ organizationId: data.id });
-    router.push("/");
+    // Self-service pagante (M3): a clínica nasce e o checkout é OFERECIDO na
+    // sequência — a criação da conta nunca fica bloqueada pelo pagamento.
+    router.push("/ajustes/cobranca?novo=1");
     router.refresh();
   }
 

@@ -412,6 +412,41 @@ model Consent {
   @@index([tenantId])
 }
 
+/// Assinatura Stripe da clínica (1:1 com o tenant). Espelho LOCAL do estado
+/// no Stripe, atualizado pelo webhook — é a fonte que o gating consulta.
+/// INCOMPLETE = customer criado mas checkout ainda não concluído.
+model Subscription {
+  id               String             @id @default(cuid())
+  tenantId         String             @unique // → organization.id (RLS)
+  stripeCustomerId String             @unique
+  stripeSubId      String?            @unique
+  status           SubscriptionStatus @default(INCOMPLETE)
+  priceId          String
+  quantity         Int                @default(1) // nº de médicos (seats)
+  currentPeriodEnd DateTime? // fim do trial ou do ciclo corrente
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([tenantId])
+}
+
+/// Idempotência do webhook Stripe: event.id processado. GLOBAL de propósito
+/// (sem tenantId/RLS): o webhook não tem sessão, o id do evento não é PHI e o
+/// unique em `id` é o que garante "reprocessar não duplica".
+model StripeEvent {
+  id          String   @id // event.id do Stripe (evt_...)
+  type        String
+  processedAt DateTime @default(now())
+}
+
+enum SubscriptionStatus {
+  INCOMPLETE
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
 enum AppointmentStatus {
   AGENDADO
   CONFIRMADO

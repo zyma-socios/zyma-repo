@@ -28,9 +28,10 @@ export default function proxy(request: NextRequest) {
 
 export const config = {
   // Tudo, exceto estáticos, imagens e rotas com auth própria: API de auth,
-  // feed ICS (token secreto), worker QStash (assinatura), storage local de
-  // dev, share do paciente (token + 2º fator) e a página pública /p/.
+  // feed ICS (token secreto), worker QStash (assinatura), webhook do Stripe
+  // (assinatura HMAC), storage local de dev, share do paciente (token + 2º
+  // fator) e a página pública /p/.
   matcher: [
-    "/((?!api/auth|api/calendar|api/worker|api/dev-storage|api/share|api/scribe|api/deepgram|p/|privacidade|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/share|api/scribe|api/deepgram|p/|privacidade|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

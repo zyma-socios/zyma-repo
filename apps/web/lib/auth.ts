@@ -7,6 +7,16 @@ import { ac, roles } from "./permissions";
 import { sendEmail } from "./email";
 
 /**
+ * Import DINÂMICO de propósito: lib/billing.ts é `server-only`, e este arquivo
+ * também é carregado pela CLI do Better Auth (`pnpm auth:generate`) fora do
+ * Next — um import estático quebraria a geração do schema.
+ */
+async function syncSeats(organizationId: string) {
+  const { syncSeatQuantity } = await import("./billing");
+  await syncSeatQuantity(organizationId);
+}
+
+/**
  * Better Auth — login self-hosted (dados no próprio Neon) + RBAC.
  *
  * organization = clínica = tenant. `session.activeOrganizationId` é o tenantId
@@ -110,6 +120,20 @@ export const auth = betterAuth({
           subject: "Convite para a clínica",
           text: `Você foi convidado(a). Aceite em: ${base}/accept-invitation/${data.id}`,
         });
+      },
+      // Billing por seat (M3): qualquer mudança de membro recalcula o nº de
+      // médicos e sincroniza a quantity no Stripe. Best-effort (nunca derruba
+      // convite/remoção/troca de papel) — syncSeatQuantity só loga falhas.
+      organizationHooks: {
+        afterAddMember: async ({ member }) => {
+          await syncSeats(member.organizationId);
+        },
+        afterRemoveMember: async ({ member }) => {
+          await syncSeats(member.organizationId);
+        },
+        afterUpdateMemberRole: async ({ member }) => {
+          await syncSeats(member.organizationId);
+        },
       },
     }),
     // nextCookies() DEVE ser o ÚLTIMO plugin.

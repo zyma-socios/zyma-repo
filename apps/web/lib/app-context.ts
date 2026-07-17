@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@repo/db";
 import { RoleSchema, type Role } from "@repo/contracts";
 import { getSession } from "./tenant";
+import { enforceSubscriptionGate } from "./billing";
 
 export interface AppContext {
   userId: string;
@@ -13,14 +14,28 @@ export interface AppContext {
   role: Role;
 }
 
+export interface RequireAppContextOptions {
+  /**
+   * Pula o gating de assinatura (arquitetura §10). Só para as superfícies que
+   * precisam funcionar com a clínica bloqueada: Ajustes → Cobrança (senão
+   * ninguém consegue assinar/regularizar) e o LAYOUT do grupo (app) — o gate
+   * roda nas páginas, que re-renderizam a cada navegação; o layout não.
+   */
+  skipBillingGate?: boolean;
+}
+
 /**
- * Guard das telas do app: exige sessão + clínica ativa e resolve o papel RBAC
- * da membership. Redireciona para /login ou /onboarding quando faltar algo.
+ * Guard das telas do app: exige sessão + clínica ativa, resolve o papel RBAC
+ * da membership e aplica o gating de assinatura (status ∉ {TRIALING, ACTIVE}
+ * → /ajustes/cobranca). Redireciona para /login ou /onboarding quando faltar
+ * sessão/clínica.
  *
  * As leituras usam o prisma base (camada auth, sem RLS) — member/organization
  * não são tabelas de domínio.
  */
-export async function requireAppContext(): Promise<AppContext> {
+export async function requireAppContext(
+  options?: RequireAppContextOptions,
+): Promise<AppContext> {
   const session = await getSession();
   if (!session) redirect("/login");
 
@@ -43,6 +58,8 @@ export async function requireAppContext(): Promise<AppContext> {
     .map((r) => RoleSchema.safeParse(r.trim()))
     .find((r) => r.success);
   const role: Role = parsed?.success ? parsed.data : "SECRETARIA";
+
+  if (!options?.skipBillingGate) await enforceSubscriptionGate(tenantId);
 
   return {
     userId: session.user.id,

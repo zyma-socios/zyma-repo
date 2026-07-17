@@ -26,6 +26,10 @@ export const AuditActionSchema = z.enum([
   "share.created",
   "share.revoked",
   "share.accessed",
+  "checkout.created",
+  "billing.portal_opened",
+  "subscription.updated",
+  "subscription.quantity_synced",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 

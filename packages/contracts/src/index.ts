@@ -14,6 +14,7 @@ export * from "./appointment";
 export * from "./prontuario";
 export * from "./scribe";
 export * from "./audit";
+export * from "./billing";
 export * from "./consent";
 export * from "./ports";
 export * from "./job";
