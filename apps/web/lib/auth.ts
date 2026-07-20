@@ -92,10 +92,14 @@ export const auth = betterAuth({
     },
   },
 
-  // Campo extra do médico. Reexecute `pnpm auth:generate` ao alterar campos.
+  // Campos extras. Reexecute `pnpm auth:generate` ao alterar campos.
   user: {
     additionalFields: {
       crm: { type: "string", required: false, input: true },
+      // Versão dos termos aceita no signup (Épico 7) — o hook abaixo converte
+      // em TermsAcceptance com IP/UA. Google (OAuth) não envia → TermsGate
+      // colhe o aceite no 1º acesso autenticado.
+      acceptedTermsVersion: { type: "string", required: false, input: true },
     },
   },
 
@@ -112,6 +116,31 @@ export const auth = betterAuth({
           return {
             data: { ...session, activeOrganizationId: membership?.organizationId },
           };
+        },
+      },
+    },
+    // Evidência de aceite (Épico 7 §3.3): o signup só acontece com a caixa
+    // marcada (Zod) e envia acceptedTermsVersion; aqui vira TermsAcceptance
+    // com IP/UA do request. Best-effort — nunca derruba o cadastro (o
+    // TermsGate cobre qualquer registro perdido no próximo acesso).
+    user: {
+      create: {
+        after: async (user, ctx) => {
+          const version = (user as { acceptedTermsVersion?: string | null })
+            .acceptedTermsVersion;
+          if (!version) return;
+          try {
+            const hdrs = ctx?.headers ?? ctx?.request?.headers ?? null;
+            const ip = (hdrs?.get("x-forwarded-for") ?? hdrs?.get("x-real-ip") ?? "local")
+              .split(",")[0]!
+              .trim();
+            const userAgent = hdrs?.get("user-agent")?.slice(0, 500) ?? null;
+            await prisma.termsAcceptance.create({
+              data: { userId: user.id, version, ip, userAgent },
+            });
+          } catch (error) {
+            console.error("[legal] falha ao gravar aceite do signup:", error);
+          }
         },
       },
     },

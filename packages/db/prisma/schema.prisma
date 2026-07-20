@@ -35,6 +35,9 @@ model user {
 
   // additionalField (Better Auth): registro profissional do médico.
   crm String?
+  // additionalField (Better Auth): versão dos termos marcada no signup —
+  // transporte para o hook que grava TermsAcceptance (evidência completa lá).
+  acceptedTermsVersion String?
 
   sessions    session[]
   accounts    account[]
@@ -42,6 +45,22 @@ model user {
   invitations invitation[]
 
   @@map("user")
+}
+
+/// Evidência de aceite dos Termos/Política (Épico 7, §3.3 do documento):
+/// quem, qual versão, quando, de onde. CAMADA AUTH, sem tenantId/RLS de
+/// propósito — o aceite é do usuário e pode preceder a clínica. Nova versão
+/// publicada ⇒ novo registro (nunca update): a trilha é append-only.
+model TermsAcceptance {
+  id         String   @id @default(cuid())
+  userId     String
+  version    String
+  acceptedAt DateTime @default(now())
+  ip         String?
+  userAgent  String?
+
+  @@index([userId, version])
+  @@map("terms_acceptance")
 }
 
 model session {

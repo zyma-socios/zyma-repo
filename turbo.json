@@ -31,7 +31,8 @@
     "EMAIL_FROM",
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
-    "STRIPE_COUPON_FOUNDER"
+    "STRIPE_COUPON_FOUNDER",
+    "NEXT_PUBLIC_TERMS_DRAFT"
   ],
   "tasks": {
     "build": {

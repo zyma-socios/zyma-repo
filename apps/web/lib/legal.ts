@@ -20,8 +20,10 @@ export const CONSENT_TERM_TEXT =
   "você confirma que informou o paciente sobre a gravação da consulta para fins " +
   "de documentação clínica e obteve a autorização dele.";
 
-/** PENDENTE — texto do Dudu. Corpo da política de privacidade (placeholder). */
+/**
+ * @deprecated Substituído pelo documento versionado em lib/legal-terms.ts
+ * (Épico 7) — a página /privacidade renderiza LEGAL_SECTIONS. Mantido só
+ * para histórico; NÃO usar em telas novas.
+ */
 export const POLICY_PLACEHOLDER =
-  "PENDENTE — política de privacidade a ser fornecida e aprovada pelo Dudu " +
-  "(base legal LGPD, finalidade do tratamento, retenção, direitos do titular). " +
-  "Este texto é um placeholder e não tem validade jurídica.";
+  "PENDENTE — política de privacidade a ser fornecida e aprovada pelo Dudu.";
