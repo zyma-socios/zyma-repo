@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Building2, Stethoscope } from "lucide-react";
 import {
   CreateClinicOnboardingSchema,
+  planQueryString,
   type ClinicProfile,
   type CreateClinicOnboardingInput,
 } from "@repo/contracts";
@@ -56,8 +57,14 @@ const PROFILE_OPTIONS: {
   },
 ];
 
-export default function OnboardingPage() {
+function OnboardingFlow() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // Plano vindo do site (Épico 10): segue até a cobrança pré-selecionado.
+  const planQuery = planQueryString({
+    plano: searchParams.get("plano"),
+    intervalo: searchParams.get("intervalo"),
+  });
   const [step, setStep] = useState<"perfil" | "clinica">("perfil");
   const [perfil, setPerfil] = useState<ClinicProfile | null>(null);
   const [atende, setAtende] = useState(true);
@@ -120,7 +127,7 @@ export default function OnboardingPage() {
 
     // Self-service pagante (M3): a clínica nasce e o checkout é OFERECIDO na
     // sequência — a criação da conta nunca fica bloqueada pelo pagamento.
-    router.push("/ajustes/cobranca?novo=1");
+    router.push(`/ajustes/cobranca?novo=1${planQuery ? `&${planQuery}` : ""}`);
     router.refresh();
   }
 
@@ -318,5 +325,14 @@ export default function OnboardingPage() {
         </p>
       </CardContent>
     </AuthCard>
+  );
+}
+
+export default function OnboardingPage() {
+  // useSearchParams exige Suspense no App Router.
+  return (
+    <Suspense fallback={null}>
+      <OnboardingFlow />
+    </Suspense>
   );
 }

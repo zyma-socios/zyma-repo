@@ -8,6 +8,7 @@ import {
   can,
   formatBRL,
   isSubscriptionActive,
+  parsePlanQuery,
   type PlanId,
   type SubscriptionStatus,
 } from "@repo/contracts";
@@ -57,7 +58,13 @@ const ERRO_MSG: Record<string, string> = {
 export default async function CobrancaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ checkout?: string; erro?: string; novo?: string }>;
+  searchParams: Promise<{
+    checkout?: string;
+    erro?: string;
+    novo?: string;
+    plano?: string;
+    intervalo?: string;
+  }>;
 }) {
   const ctx = await requireAppContext({ skipBillingGate: true });
   const params = await searchParams;
@@ -101,7 +108,10 @@ export default async function CobrancaPage({
   } catch {
     perfil = null;
   }
-  const highlight: PlanId = perfil === "CONSULTORIO" ? "SOLO" : "CLINICA";
+  // Plano clicado no site (Épico 10) vence a sugestão do perfil.
+  const planFromSite = parsePlanQuery(params);
+  const highlight: PlanId =
+    planFromSite?.planId ?? (perfil === "CONSULTORIO" ? "SOLO" : "CLINICA");
 
   const status = subscription?.status ?? null;
   const assinante = isSubscriptionActive(status);
@@ -262,6 +272,7 @@ export default async function CobrancaPage({
         <PlanPicker
           highlight={highlight}
           action={startCheckout}
+          initialInterval={planFromSite?.interval ?? "month"}
           ctaLabel={
             status === "CANCELED" ? "Reativar neste plano" : "Assinar — 14 dias grátis"
           }

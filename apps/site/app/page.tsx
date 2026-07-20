@@ -9,10 +9,11 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { MolecularBackdrop, ZymaLogo } from "@repo/ui/brand";
+import { MolecularBackdrop } from "@repo/ui/brand";
 import { SiteHeader } from "@/components/site-header";
+import { SiteFooter } from "@/components/site-footer";
 import { Pricing } from "@/components/pricing";
-import { LOGIN_URL, PRIVACY_URL, SIGNUP_URL } from "@/lib/app-url";
+import { SIGNUP_URL } from "@/lib/app-url";
 
 /**
  * Landing Zyma (Épico 3) — estática (SSG), copy pt-BR, tom sóbrio-humano.
@@ -365,37 +366,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      {/* ── Footer ─────────────────────────────────────────────────────── */}
-      <footer className="border-t border-border bg-surface">
-        <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-4 px-4 py-10 text-center sm:px-6 md:flex-row md:justify-between md:text-left">
-          <div className="flex flex-col items-center gap-2 md:items-start">
-            <ZymaLogo className="h-7 w-auto text-primary" title="Zyma" />
-            <p className="text-xs text-muted">
-              © 2026 Zyma. Menos tela, mais paciente.
-            </p>
-          </div>
-          <nav aria-label="Rodapé" className="flex flex-wrap items-center justify-center gap-4 text-sm">
-            <a
-              href={PRIVACY_URL}
-              className="rounded-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              Privacidade
-            </a>
-            <a
-              href={LOGIN_URL}
-              className="rounded-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              Entrar
-            </a>
-            <a
-              href="mailto:contato@zyma.com.br"
-              className="rounded-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              contato@zyma.com.br
-            </a>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

@@ -1,47 +1,48 @@
+import Link from "next/link";
 import { ZymaLogo } from "@repo/ui/brand";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/app-url";
 
 /**
- * Header sticky da landing: âncoras + Entrar + CTA. Sem JS — o menu mobile é
- * só o CTA (as âncoras aparecem de md pra cima).
+ * Header sticky do site institucional: navegação real (páginas + âncora) +
+ * Entrar + CTA. Sem JS: o menu mobile é o CTA (links aparecem de md pra cima).
  */
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <a
-          href="#topo"
+        <Link
+          href="/"
           className="rounded-sm text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          aria-label="Zyma — início da página"
+          aria-label="Zyma, página inicial"
         >
           <ZymaLogo className="h-8 w-auto" />
-        </a>
+        </Link>
 
-        <nav aria-label="Seções" className="hidden items-center gap-6 md:flex">
-          <a
-            href="#como-funciona"
-            className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            Como funciona
-          </a>
-          <a
-            href="#funcionalidades"
+        <nav aria-label="Principal" className="hidden items-center gap-6 md:flex">
+          <Link
+            href="/#funcionalidades"
             className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             Funcionalidades
-          </a>
-          <a
-            href="#planos"
+          </Link>
+          <Link
+            href="/planos"
             className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             Planos
-          </a>
-          <a
-            href="#faq"
+          </Link>
+          <Link
+            href="/sobre"
             className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
-            FAQ
-          </a>
+            Sobre
+          </Link>
+          <Link
+            href="/contato"
+            className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+          >
+            Contato
+          </Link>
         </nav>
 
         <div className="flex items-center gap-2">

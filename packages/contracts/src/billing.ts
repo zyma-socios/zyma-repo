@@ -151,6 +151,44 @@ export const StartCheckoutSchema = z.object({
 });
 export type StartCheckoutInput = z.infer<typeof StartCheckoutSchema>;
 
+/**
+ * Query de plano vinda do site (Épico 10): `?plano=CLINICA&intervalo=anual`
+ * atravessa signup → onboarding → cobrança, que pré-seleciona o PlanPicker.
+ */
+export const PlanQuerySchema = z.object({
+  plano: PlanIdSchema,
+  intervalo: z.enum(["mensal", "anual"]),
+});
+
+/** Parse tolerante da query (param ausente/ruim = null, sem erro). */
+export function parsePlanQuery(params: {
+  plano?: string | null;
+  intervalo?: string | null;
+}): { planId: PlanId; interval: BillingInterval } | null {
+  const parsed = PlanQuerySchema.safeParse({
+    plano: params.plano ?? undefined,
+    intervalo: params.intervalo ?? undefined,
+  });
+  if (!parsed.success) return null;
+  return {
+    planId: parsed.data.plano,
+    interval: parsed.data.intervalo === "anual" ? "year" : "month",
+  };
+}
+
+/** Reconstrói a query (`plano=...&intervalo=...`) para repasse entre rotas. */
+export function planQueryString(params: {
+  plano?: string | null;
+  intervalo?: string | null;
+}): string | null {
+  const parsed = PlanQuerySchema.safeParse({
+    plano: params.plano ?? undefined,
+    intervalo: params.intervalo ?? undefined,
+  });
+  if (!parsed.success) return null;
+  return `plano=${parsed.data.plano}&intervalo=${parsed.data.intervalo}`;
+}
+
 /* ── Snapshot do webhook ─────────────────────────────────────────────── */
 
 /**
