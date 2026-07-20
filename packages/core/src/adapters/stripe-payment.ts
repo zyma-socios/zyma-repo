@@ -1,6 +1,8 @@
 import Stripe from "stripe";
 import {
   BillingWebhookEventSchema,
+  PLANS,
+  planFromLookupKey,
   type BillingSubscriptionSnapshot,
   type BillingWebhookEvent,
   type SubscriptionStatus,
@@ -22,13 +24,16 @@ export interface StripePaymentOptions {
   client?: Stripe;
 }
 
-/** Eventos que alteram a Subscription local (os demais são ignorados). */
+/** Eventos que alteram a Subscription local ou disparam side effects. */
 const HANDLED_EVENTS = new Set([
   "checkout.session.completed",
+  "checkout.session.expired",
   "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",
+  "customer.subscription.trial_will_end",
   "invoice.payment_failed",
+  "invoice.payment_succeeded",
 ]);
 
 /**
@@ -55,22 +60,52 @@ export function mapStripeStatus(status: Stripe.Subscription.Status): Subscriptio
 }
 
 /**
- * Adapter Stripe do PaymentPort: Checkout (trial 14d + cupom), Customer
- * Portal, webhook (assinatura verificada + evento normalizado) e sync de
- * seats. O `tenantId` viaja no metadata do checkout E da subscription — é
- * como o webhook (sem sessão) descobre a clínica.
+ * Adapter Stripe do PaymentPort (Épico 2, multi-plano): Checkout com plano
+ * mensal/anual + item de "Profissional adicional", Customer Portal, webhook
+ * (assinatura verificada + evento normalizado) e sync de extras. Prices são
+ * resolvidos por lookup_key (PLANS) — nada de env de price. O `tenantId`
+ * viaja no metadata do checkout E da subscription — é como o webhook (sem
+ * sessão) descobre a clínica.
  */
 export class StripePaymentAdapter implements PaymentPort {
   private readonly stripe: Stripe;
   private readonly webhookSecret?: string;
+  private readonly priceCache = new Map<string, string>();
 
   constructor(options: StripePaymentOptions) {
     this.stripe = options.client ?? new Stripe(options.secretKey);
     this.webhookSecret = options.webhookSecret;
   }
 
+  /** price.id de um lookup_key (cache por instância — muda só via setup). */
+  private async resolvePriceId(lookupKey: string): Promise<string> {
+    const cached = this.priceCache.get(lookupKey);
+    if (cached) return cached;
+    const res = await this.stripe.prices.list({
+      lookup_keys: [lookupKey],
+      limit: 1,
+      active: true,
+    });
+    const price = res.data[0];
+    if (!price) {
+      throw new PaymentError(
+        `Price "${lookupKey}" não existe no Stripe — rode scripts/stripe-setup.mjs.`,
+      );
+    }
+    this.priceCache.set(lookupKey, price.id);
+    return price.id;
+  }
+
   async createCheckout(input: CreateCheckoutInput): Promise<{ url: string; customerId: string }> {
     try {
+      const plan = PLANS[input.planId];
+      const extras = Math.max(0, input.doctorCount - plan.includedDoctors);
+      if (extras > 0 && !plan.lookupKeys.extraDoctor) {
+        throw new PaymentError(
+          `O plano ${plan.name} inclui ${plan.includedDoctors} médico(s) e não aceita extras.`,
+        );
+      }
+
       let customerId = input.customerId;
       if (!customerId) {
         const customer = await this.stripe.customers.create({
@@ -81,18 +116,31 @@ export class StripePaymentAdapter implements PaymentPort {
         customerId = customer.id;
       }
 
+      const basePrice = await this.resolvePriceId(
+        input.interval === "year" ? plan.lookupKeys.annual : plan.lookupKeys.monthly,
+      );
+      const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
+        { price: basePrice, quantity: 1 },
+      ];
+      if (extras > 0 && plan.lookupKeys.extraDoctor) {
+        lineItems.push({
+          price: await this.resolvePriceId(plan.lookupKeys.extraDoctor),
+          quantity: extras,
+        });
+      }
+
       const session = await this.stripe.checkout.sessions.create({
         mode: "subscription",
         customer: customerId,
-        line_items: [{ price: input.priceId, quantity: input.quantity }],
+        line_items: lineItems,
         subscription_data: {
           trial_period_days: input.trialDays,
-          metadata: { tenantId: input.tenantId },
+          metadata: { tenantId: input.tenantId, planId: input.planId },
         },
         // Cupom FUNDADOR (50% por 3 meses): o médico digita o código no
         // próprio checkout — exige um Promotion Code ativo no Stripe.
         allow_promotion_codes: true,
-        metadata: { tenantId: input.tenantId },
+        metadata: { tenantId: input.tenantId, planId: input.planId },
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
         locale: "pt-BR",
@@ -137,16 +185,60 @@ export class StripePaymentAdapter implements PaymentPort {
     return BillingWebhookEventSchema.parse(await this.normalizeEvent(event));
   }
 
+  /**
+   * Sincroniza o nº TOTAL de médicos:
+   * - assinatura multi-plano: quantity do item "Profissional adicional" =
+   *   max(0, total − inclusos), criando/removendo o item conforme 0↔n;
+   * - assinatura legada (per-seat, sem lookup_key de plano): quantity do
+   *   item único = total (comportamento antigo).
+   */
   async syncQuantity(input: SyncQuantityInput): Promise<void> {
     try {
       const sub = await this.stripe.subscriptions.retrieve(input.stripeSubId);
-      const item = sub.items.data[0];
-      if (!item) throw new PaymentError("Assinatura sem itens no Stripe.");
-      if (item.quantity === input.quantity) return;
-      await this.stripe.subscriptions.update(input.stripeSubId, {
-        items: [{ id: item.id, quantity: input.quantity }],
-        // proration padrão do Stripe: cobra/credita a diferença no ciclo.
-      });
+      const parts = classifyItems(sub);
+
+      if (!parts.plan) {
+        // Legado per-seat: um item só, quantity = nº de médicos.
+        const item = sub.items.data[0];
+        if (!item) throw new PaymentError("Assinatura sem itens no Stripe.");
+        if (item.quantity === input.quantity) return;
+        await this.stripe.subscriptions.update(input.stripeSubId, {
+          items: [{ id: item.id, quantity: input.quantity }],
+          // proration padrão do Stripe: cobra/credita a diferença no ciclo.
+        });
+        return;
+      }
+
+      const planDef = PLANS[parts.plan.planId];
+      const extras = Math.max(0, input.quantity - planDef.includedDoctors);
+
+      if (parts.extraItem) {
+        if (extras === 0) {
+          await this.stripe.subscriptionItems.del(parts.extraItem.id, {
+            proration_behavior: "create_prorations",
+          });
+        } else if (parts.extraItem.quantity !== extras) {
+          await this.stripe.subscriptionItems.update(parts.extraItem.id, {
+            quantity: extras,
+            proration_behavior: "create_prorations",
+          });
+        }
+        return;
+      }
+
+      if (extras > 0) {
+        if (!planDef.lookupKeys.extraDoctor) {
+          throw new PaymentError(
+            `O plano ${planDef.name} não aceita médicos extras — faça upgrade.`,
+          );
+        }
+        await this.stripe.subscriptionItems.create({
+          subscription: input.stripeSubId,
+          price: await this.resolvePriceId(planDef.lookupKeys.extraDoctor),
+          quantity: extras,
+          proration_behavior: "create_prorations",
+        });
+      }
     } catch (error) {
       if (error instanceof PaymentError) throw error;
       throw new PaymentError("Falha ao sincronizar o nº de médicos.", { cause: error });
@@ -176,12 +268,24 @@ export class StripePaymentAdapter implements PaymentPort {
       };
     }
 
-    if (event.type === "invoice.payment_failed") {
+    if (event.type === "checkout.session.expired") {
+      // Sem assinatura criada — o handler usa o tenantId para limpar a linha
+      // INCOMPLETE órfã do startCheckout.
+      const session = event.data.object as Stripe.Checkout.Session;
+      return {
+        id: event.id,
+        type: event.type,
+        tenantId: session.metadata?.tenantId ?? null,
+        subscription: null,
+      };
+    }
+
+    if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_succeeded") {
       const invoice = event.data.object as Stripe.Invoice;
       const subId = subscriptionIdFromInvoice(invoice);
       if (!subId) return empty;
-      // Snapshot LIVE (não o payload): após a falha o status corrente da
-      // assinatura já reflete past_due/unpaid — e reentregas ficam idempotentes.
+      // Snapshot LIVE (não o payload): após a falha/recuperação o status
+      // corrente já reflete a verdade — e reentregas ficam idempotentes.
       const sub = await this.retrieveSubscription(subId);
       return {
         id: event.id,
@@ -191,7 +295,7 @@ export class StripePaymentAdapter implements PaymentPort {
       };
     }
 
-    // customer.subscription.created | updated | deleted
+    // customer.subscription.created | updated | deleted | trial_will_end
     const sub = event.data.object as Stripe.Subscription;
     return {
       id: event.id,
@@ -242,14 +346,49 @@ function subscriptionIdFromInvoice(invoice: Stripe.Invoice): string | null {
   return null;
 }
 
+/** Classifica os itens da assinatura pelos lookup_keys (plano × extras). */
+function classifyItems(sub: Stripe.Subscription): {
+  plan: { planId: "SOLO" | "CLINICA" | "PRO"; interval: "month" | "year" } | null;
+  planItem: Stripe.SubscriptionItem | null;
+  extraItem: Stripe.SubscriptionItem | null;
+} {
+  let plan: { planId: "SOLO" | "CLINICA" | "PRO"; interval: "month" | "year" } | null = null;
+  let planItem: Stripe.SubscriptionItem | null = null;
+  let extraItem: Stripe.SubscriptionItem | null = null;
+
+  for (const item of sub.items?.data ?? []) {
+    const resolved = planFromLookupKey(item.price?.lookup_key);
+    if (resolved?.kind === "plan") {
+      plan = { planId: resolved.planId, interval: resolved.interval };
+      planItem = item;
+    } else if (resolved?.kind === "extra") {
+      extraItem = item;
+    }
+  }
+  return { plan, planItem, extraItem };
+}
+
 export function snapshotFromSubscription(sub: Stripe.Subscription): BillingSubscriptionSnapshot {
-  const item = sub.items?.data?.[0];
+  const { plan, planItem, extraItem } = classifyItems(sub);
+  const firstItem = sub.items?.data?.[0];
+
+  // Nº de médicos pagos: plano novo = inclusos + extras; legado = quantity
+  // do item único (per-seat antigo).
+  const quantity = plan
+    ? PLANS[plan.planId].includedDoctors + (extraItem?.quantity ?? 0)
+    : firstItem?.quantity && firstItem.quantity > 0
+      ? firstItem.quantity
+      : null;
+
   return {
     stripeCustomerId: customerIdOf(sub.customer),
     stripeSubId: sub.id,
     status: mapStripeStatus(sub.status),
-    priceId: item?.price?.id ?? null,
-    quantity: item?.quantity && item.quantity > 0 ? item.quantity : null,
+    priceId: (planItem ?? firstItem)?.price?.id ?? null,
+    quantity,
     currentPeriodEnd: currentPeriodEndOf(sub),
+    plan: plan?.planId ?? null,
+    billingInterval: plan?.interval ?? null,
+    extraSeatItemId: extraItem?.id ?? null,
   };
 }

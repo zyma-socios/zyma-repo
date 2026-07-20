@@ -1,0 +1,151 @@
+"use client";
+
+import { useState } from "react";
+import { Check } from "lucide-react";
+import {
+  PLANS,
+  PLAN_IDS,
+  formatBRL,
+  type BillingInterval,
+  type PlanId,
+} from "@repo/contracts";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import { cn } from "@repo/ui/cn";
+
+/**
+ * Seleção de plano (Épico 2). Preços/limites SEMPRE de PLANS (@repo/contracts)
+ * — nunca hard-coded. O submit vai para a server action startCheckout via
+ * inputs hidden (planId + interval). `highlight` vem do perfil do onboarding
+ * (CONSULTORIO → SOLO; CLINICA → CLINICA).
+ */
+export function PlanPicker({
+  highlight,
+  action,
+  ctaLabel = "Assinar — 14 dias grátis",
+}: {
+  highlight: PlanId;
+  action: (formData: FormData) => Promise<void>;
+  ctaLabel?: string;
+}) {
+  const [interval, setInterval] = useState<BillingInterval>("month");
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Toggle mensal/anual — largura fixa por aba (zero CLS). */}
+      <div
+        role="tablist"
+        aria-label="Periodicidade da cobrança"
+        className="mx-auto inline-flex rounded-full border border-border bg-surface p-1"
+      >
+        {(
+          [
+            { value: "month", label: "Mensal" },
+            { value: "year", label: "Anual · 2 meses grátis" },
+          ] as const
+        ).map((opt) => (
+          <button
+            key={opt.value}
+            role="tab"
+            aria-selected={interval === opt.value}
+            onClick={() => setInterval(opt.value)}
+            className={cn(
+              "rounded-full px-4 py-1.5 text-sm font-semibold transition-colors",
+              "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+              interval === opt.value
+                ? "bg-primary text-on-primary"
+                : "text-text-2 hover:text-text",
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        {PLAN_IDS.map((planId) => {
+          const plan = PLANS[planId];
+          const featured = planId === highlight;
+          const cents = interval === "year" ? plan.annualCents : plan.monthlyCents;
+          const per = interval === "year" ? "/ano" : "/mês";
+
+          const features = [
+            plan.includedDoctors === 1
+              ? "1 médico(a)"
+              : `Até ${plan.includedDoctors} médicos inclusos`,
+            plan.extraDoctorCents
+              ? `Médico extra: ${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`
+              : null,
+            plan.freeSecretaries === "unlimited"
+              ? "Secretárias ilimitadas — não pagam"
+              : `${plan.freeSecretaries} secretária grátis`,
+            plan.aiConsultsPerMonth === "unlimited"
+              ? "Consultas com IA ilimitadas (uso justo)"
+              : `${plan.aiConsultsPerMonth} consultas com IA/mês`,
+            "Agenda, prontuário por voz e documentos",
+            "Compartilhamento seguro com o paciente (LGPD)",
+            planId === "PRO" ? "Prioridade no suporte" : null,
+          ].filter((f): f is string => f !== null);
+
+          return (
+            <section
+              key={planId}
+              aria-label={`Plano ${plan.name}`}
+              className={cn(
+                "flex flex-col rounded-xl border bg-surface p-5",
+                featured ? "border-primary shadow-lg shadow-primary/10" : "border-border",
+              )}
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-text">{plan.name}</h3>
+                {featured && <Badge variant="primary">Recomendado</Badge>}
+              </div>
+              <p className="mt-3">
+                <span className="text-3xl font-extrabold tracking-tight text-text">
+                  {formatBRL(cents)}
+                </span>
+                <span className="text-sm text-text-2">{per}</span>
+              </p>
+              {interval === "year" && (
+                <p className="mt-0.5 text-xs text-text-2">
+                  equivale a {formatBRL(Math.round(plan.annualCents / 12))}/mês
+                </p>
+              )}
+
+              <ul className="mt-4 flex flex-1 flex-col gap-2">
+                {features.map((f) => (
+                  <li key={f} className="flex items-start gap-2 text-sm text-text-2">
+                    <Check
+                      aria-hidden
+                      className="mt-0.5 size-4 shrink-0 text-primary"
+                      strokeWidth={2}
+                    />
+                    {f}
+                  </li>
+                ))}
+              </ul>
+
+              <form action={action} className="mt-5">
+                <input type="hidden" name="planId" value={planId} />
+                <input type="hidden" name="interval" value={interval} />
+                <Button
+                  type="submit"
+                  variant={featured ? "primary" : "secondary"}
+                  className="w-full"
+                >
+                  {ctaLabel}
+                </Button>
+              </form>
+            </section>
+          );
+        })}
+      </div>
+
+      <p className="text-center text-xs text-text-2">
+        Teste grátis de 14 dias em qualquer plano — o cartão é pedido no
+        checkout e a primeira cobrança só acontece quando o teste termina.
+        Cupom (ex.: FUNDADOR) é aplicado na tela de pagamento.
+      </p>
+    </div>
+  );
+}

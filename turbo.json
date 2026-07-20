@@ -31,7 +31,6 @@
     "EMAIL_FROM",
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
-    "STRIPE_PRICE_ID",
     "STRIPE_COUPON_FOUNDER"
   ],
   "tasks": {

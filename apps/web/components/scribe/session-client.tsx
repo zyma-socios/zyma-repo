@@ -10,8 +10,10 @@ import {
   Smartphone,
   TriangleAlert,
 } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
-import type { CaptureMethod, SessionState } from "@repo/contracts";
+import { AI_QUOTA_ERROR, type CaptureMethod, type SessionState } from "@repo/contracts";
+import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/cn";
 import { Skeleton } from "@repo/ui/skeleton";
@@ -42,6 +44,8 @@ export function SessionClient({
   initialState,
   isPairedDevice,
   canStart,
+  aiBlocked = false,
+  isAdmin = false,
 }: {
   sessionId: string;
   patientName: string;
@@ -49,6 +53,10 @@ export function SessionClient({
   /** Este aparelho entrou via QR (celular)? */
   isPairedDevice: boolean;
   canStart: boolean;
+  /** Franquia de IA do mês esgotada (Épico 2) — só o modo manual segue. */
+  aiBlocked?: boolean;
+  /** Mostra CTA de upgrade (billing.manage). */
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const [snap, setSnap] = useState<SessionSnapshot>({
@@ -179,10 +187,16 @@ export function SessionClient({
   return (
     <MethodChooser
       sessionId={sessionId}
+      aiBlocked={aiBlocked}
+      isAdmin={isAdmin}
       onComputer={async () => {
         const res = await chooseCapture({ sessionId, method: "COMPUTADOR" });
         if (!res.ok) {
-          toast.error(res.error);
+          toast.error(
+            res.error === AI_QUOTA_ERROR
+              ? "A franquia de consultas com IA do mês acabou — use o modo manual ou faça upgrade."
+              : res.error,
+          );
           return;
         }
         setMethod("COMPUTADOR");
@@ -197,11 +211,15 @@ export function SessionClient({
 
 function MethodChooser({
   sessionId,
+  aiBlocked,
+  isAdmin,
   onComputer,
   onManual,
   onDiscard,
 }: {
   sessionId: string;
+  aiBlocked: boolean;
+  isAdmin: boolean;
   onComputer: () => Promise<void>;
   onManual: () => void;
   onDiscard: () => void;
@@ -228,12 +246,36 @@ function MethodChooser({
   useEffect(() => {
     const mobile = window.matchMedia("(max-width: 767px)").matches;
     setIsMobile(mobile);
-    if (!mobile) void generateQr();
-  }, [generateQr]);
+    if (!mobile && !aiBlocked) void generateQr();
+  }, [generateQr, aiBlocked]);
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       <h2 className="text-center text-lg font-bold text-text">Como registrar?</h2>
+
+      {aiBlocked && (
+        <Alert>
+          <TriangleAlert strokeWidth={1.5} />
+          <AlertTitle>Franquia de consultas com IA do mês esgotada</AlertTitle>
+          <AlertDescription>
+            O registro manual continua liberado.{" "}
+            {isAdmin ? (
+              <>
+                Para continuar com IA ainda este mês,{" "}
+                <Link
+                  href="/ajustes/cobranca"
+                  className="font-semibold text-primary underline-offset-4 hover:underline"
+                >
+                  faça upgrade do plano
+                </Link>
+                .
+              </>
+            ) : (
+              "Para continuar com IA ainda este mês, peça ao administrador um upgrade do plano."
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="grid gap-4 md:grid-cols-3">
         {/* Celular (recomendado) */}
@@ -245,7 +287,12 @@ function MethodChooser({
               Recomendado
             </span>
           </p>
-          {isMobile ? (
+          {aiBlocked ? (
+            <p className="mt-2 flex-1 text-xs text-text-2">
+              Indisponível este mês — a franquia de consultas com IA do plano
+              acabou.
+            </p>
+          ) : isMobile ? (
             <>
               <p className="mt-2 flex-1 text-xs text-text-2">
                 Você já está no celular — é só tocar em gravar.
@@ -254,7 +301,14 @@ function MethodChooser({
                 type="button"
                 className="mt-3 w-full"
                 onClick={async () => {
-                  await chooseCapture({ sessionId, method: "CELULAR" });
+                  const res = await chooseCapture({ sessionId, method: "CELULAR" });
+                  if (!res.ok) {
+                    toast.error(
+                      res.error === AI_QUOTA_ERROR
+                        ? "A franquia de consultas com IA do mês acabou — use o modo manual."
+                        : res.error,
+                    );
+                  }
                 }}
               >
                 Gravar neste aparelho
@@ -305,14 +359,23 @@ function MethodChooser({
             <Laptop aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
             Pelo computador
           </p>
-          <ol className="mt-2 flex-1 list-decimal space-y-1 pl-4 text-xs text-text-2">
-            <li>Permita o microfone quando o navegador pedir.</li>
-            <li>Posicione-o voltado para a conversa.</li>
-            <li>Confira o nível de áudio antes de começar.</li>
-          </ol>
-          <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onComputer}>
-            Usar o microfone do PC
-          </Button>
+          {aiBlocked ? (
+            <p className="mt-2 flex-1 text-xs text-text-2">
+              Indisponível este mês — a franquia de consultas com IA do plano
+              acabou.
+            </p>
+          ) : (
+            <>
+              <ol className="mt-2 flex-1 list-decimal space-y-1 pl-4 text-xs text-text-2">
+                <li>Permita o microfone quando o navegador pedir.</li>
+                <li>Posicione-o voltado para a conversa.</li>
+                <li>Confira o nível de áudio antes de começar.</li>
+              </ol>
+              <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onComputer}>
+                Usar o microfone do PC
+              </Button>
+            </>
+          )}
         </section>
 
         {/* Manual */}

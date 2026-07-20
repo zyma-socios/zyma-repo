@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
-import { can } from "@repo/contracts";
+import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
+import { getAiQuota } from "@/lib/billing";
 import { tenantDb } from "@/lib/tenant";
 import { claimPairing } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
@@ -35,11 +36,18 @@ export default async function ConsultaSessionPage({
   if (pairingToken) {
     const claim = await claimPairing(sessionId, pairingToken);
     if (!claim.ok) {
+      const quotaHit = claim.error === AI_QUOTA_ERROR;
       return (
         <div className="relative mx-auto flex max-w-md flex-col gap-4 pt-10 text-center">
           <PageBackdrop />
-          <h1 className="text-2xl font-bold text-text">Pareamento expirado</h1>
-          <p className="text-sm text-text-2">{claim.error}</p>
+          <h1 className="text-2xl font-bold text-text">
+            {quotaHit ? "Franquia de IA esgotada" : "Pareamento expirado"}
+          </h1>
+          <p className="text-sm text-text-2">
+            {quotaHit
+              ? "A franquia de consultas com IA do mês acabou — use o modo manual no computador ou peça um upgrade do plano."
+              : claim.error}
+          </p>
         </div>
       );
     }
@@ -51,10 +59,13 @@ export default async function ConsultaSessionPage({
   }
   if (session.state === "NOVA") redirect("/consultas/nova");
 
-  const patient = await db.patient.findUnique({
-    where: { id: session.patientId },
-    select: { name: true },
-  });
+  const [patient, aiQuota] = await Promise.all([
+    db.patient.findUnique({
+      where: { id: session.patientId },
+      select: { name: true },
+    }),
+    getAiQuota(ctx.tenantId),
+  ]);
 
   return (
     <div className="relative flex flex-col gap-6">
@@ -72,6 +83,8 @@ export default async function ConsultaSessionPage({
           initialState={session.state}
           isPairedDevice={isPairedDevice}
           canStart={can(ctx.memberRole, "prontuario", "create")}
+          aiBlocked={aiQuota.exhausted}
+          isAdmin={can(ctx.memberRole, "billing", "manage")}
         />
       </Reveal>
     </div>

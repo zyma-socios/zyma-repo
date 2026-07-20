@@ -1,6 +1,10 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { TriangleAlert } from "lucide-react";
 import { can } from "@repo/contracts";
+import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { requireAppContext } from "@/lib/app-context";
+import { getAiQuota } from "@/lib/billing";
 import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
@@ -23,11 +27,14 @@ export default async function NovaConsultaPage({
   await ensureTemplates();
 
   const db = await tenantDb();
-  const patients = await db.patient.findMany({
-    select: { id: true, name: true },
-    orderBy: { name: "asc" },
-    take: 1000,
-  });
+  const [patients, aiQuota] = await Promise.all([
+    db.patient.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+      take: 1000,
+    }),
+    getAiQuota(ctx.tenantId),
+  ]);
 
   return (
     <div className="relative flex flex-col gap-6">
@@ -35,7 +42,30 @@ export default async function NovaConsultaPage({
       <Reveal>
         <h1 className="text-center text-3xl font-bold text-text">Nova consulta</h1>
       </Reveal>
-      <Reveal index={1}>
+      {aiQuota.exhausted && (
+        <Reveal index={1}>
+          <div className="mx-auto w-full max-w-xl">
+            <Alert>
+              <TriangleAlert strokeWidth={1.5} />
+              <AlertTitle>Franquia de consultas com IA do mês esgotada</AlertTitle>
+              <AlertDescription>
+                Você ainda pode registrar consultas no modo manual.{" "}
+                {can(ctx.memberRole, "billing", "manage") ? (
+                  <Link
+                    href="/ajustes/cobranca"
+                    className="font-semibold text-primary underline-offset-4 hover:underline"
+                  >
+                    Fazer upgrade do plano
+                  </Link>
+                ) : (
+                  "Peça ao administrador um upgrade do plano para liberar mais consultas com IA."
+                )}
+              </AlertDescription>
+            </Alert>
+          </div>
+        </Reveal>
+      )}
+      <Reveal index={aiQuota.exhausted ? 2 : 1}>
         <NewConsultation
           patients={patients}
           initialPatientId={patient ?? null}

@@ -34,7 +34,8 @@ DECLARE
     'ProntuarioEntry',
     'AuditLog',
     'Consent',
-    'Subscription'
+    'Subscription',
+    'UsageCounter'
   ];
 BEGIN
   FOREACH t IN ARRAY tenant_tables LOOP

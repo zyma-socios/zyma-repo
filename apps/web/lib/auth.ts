@@ -17,6 +17,24 @@ async function syncSeats(organizationId: string) {
 }
 
 /**
+ * Teto de médicos do plano no ACEITE (Épico 2): o convite já é bloqueado na
+ * criação, mas dois convites pendentes podem ser aceitos em sequência — o
+ * segundo cai aqui. Lança para abortar o aceite com mensagem clara.
+ */
+async function assertDoctorSeatOnAccept(organizationId: string, role: string | null) {
+  if (!role?.includes("MEDICO")) return;
+  const { countMedicoSeats, getPlanLimits } = await import("./billing");
+  const limits = await getPlanLimits(organizationId);
+  if (limits.maxDoctors === null) return;
+  const current = await countMedicoSeats(organizationId);
+  if (current + 1 > limits.maxDoctors) {
+    throw new Error(
+      `O plano da clínica comporta até ${limits.maxDoctors} médico(s) — peça ao administrador um upgrade.`,
+    );
+  }
+}
+
+/**
  * Better Auth — login self-hosted (dados no próprio Neon) + RBAC.
  *
  * organization = clínica = tenant. `session.activeOrganizationId` é o tenantId
@@ -133,6 +151,9 @@ export const auth = betterAuth({
         },
         afterUpdateMemberRole: async ({ member }) => {
           await syncSeats(member.organizationId);
+        },
+        beforeAcceptInvitation: async ({ invitation }) => {
+          await assertDoctorSeatOnAccept(invitation.organizationId, invitation.role);
         },
         // Aceite de convite cria o member por fora do afterAddMember — sem
         // este hook, um médico que entra por convite não viraria seat.

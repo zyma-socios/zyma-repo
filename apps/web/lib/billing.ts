@@ -1,16 +1,23 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import { prisma, withTenant, type Subscription } from "@repo/db";
-import { isSubscriptionActive } from "@repo/contracts";
+import { prisma, withTenant, type Prisma, type Subscription } from "@repo/db";
+import {
+  AI_USAGE_KIND,
+  PLANS,
+  isSubscriptionActive,
+  usagePeriod,
+  type PlanId,
+} from "@repo/contracts";
 import type { PaymentPort } from "@repo/core";
 import { StripePaymentAdapter } from "@repo/core/adapters";
 
 /**
- * Billing (M3): composição do PaymentPort + regras de gating e seats.
- * Segue o padrão de scribe-services.ts: provedor real quando a env existe;
- * sem STRIPE_SECRET_KEY em dev o gating é DESLIGADO (o app roda livre em
- * qualquer máquina) — em produção a ausência é erro, nunca acesso grátis.
+ * Billing (M3 + Épico 2): composição do PaymentPort + gating, planos,
+ * franquia de IA e seats. Segue o padrão de scribe-services.ts: provedor real
+ * quando a env existe; sem STRIPE_SECRET_KEY em dev o gating é DESLIGADO (o
+ * app roda livre em qualquer máquina) — em produção a ausência é erro, nunca
+ * acesso grátis.
  */
 
 const isProd = process.env.NODE_ENV === "production";
@@ -22,20 +29,18 @@ export const billingProviders = {
 /** Trial decidido no plano (13/07): 14 dias, cartão exigido no checkout. */
 export const TRIAL_DAYS = 14;
 
+// Instância única por processo: preserva o cache de lookup_key → price id.
+let payment: StripePaymentAdapter | null = null;
+
 export function buildPayment(): PaymentPort {
   if (!process.env.STRIPE_SECRET_KEY) {
     throw new Error("Stripe não configurado (STRIPE_SECRET_KEY).");
   }
-  return new StripePaymentAdapter({
+  payment ??= new StripePaymentAdapter({
     secretKey: process.env.STRIPE_SECRET_KEY,
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
   });
-}
-
-export function stripePriceId(): string {
-  const priceId = process.env.STRIPE_PRICE_ID;
-  if (!priceId) throw new Error("STRIPE_PRICE_ID não configurado.");
-  return priceId;
+  return payment;
 }
 
 /** Assinatura da clínica — cache por request (layout + página + actions). */
@@ -80,6 +85,95 @@ export async function assertActiveSubscriptionApi(
   return null;
 }
 
+/* ── Planos e limites (Épico 2) ───────────────────────────────────────── */
+
+export interface PlanLimits {
+  /** null = sem plano definido (dev aberto ou assinatura legada per-seat). */
+  plan: PlanId | null;
+  /** Teto de médicos; null = ilimitado. */
+  maxDoctors: number | null;
+  includedDoctors: number | null;
+  /** Franquia de consultas IA/mês; null = ilimitada. */
+  aiConsultsPerMonth: number | null;
+}
+
+const UNLIMITED: PlanLimits = {
+  plan: null,
+  maxDoctors: null,
+  includedDoctors: null,
+  aiConsultsPerMonth: null,
+};
+
+/**
+ * Limites efetivos da clínica. Sem Stripe (dev) ou assinatura sem `plan`
+ * (legado per-seat, grandfathered até migrar) → sem limites.
+ */
+export async function getPlanLimits(tenantId: string): Promise<PlanLimits> {
+  if (!billingProviders.stripe) return UNLIMITED;
+  const subscription = await getSubscription(tenantId);
+  const planId = (subscription?.plan ?? null) as PlanId | null;
+  if (!planId) return UNLIMITED;
+  const def = PLANS[planId];
+  return {
+    plan: planId,
+    maxDoctors: def.maxDoctors,
+    includedDoctors: def.includedDoctors,
+    aiConsultsPerMonth:
+      def.aiConsultsPerMonth === "unlimited" ? null : def.aiConsultsPerMonth,
+  };
+}
+
+/** Consultas com IA usadas no mês corrente (pool da clínica). */
+export async function getAiUsage(tenantId: string): Promise<number> {
+  const row = await withTenant(tenantId, (tx) =>
+    tx.usageCounter.findUnique({
+      where: {
+        tenantId_kind_period: {
+          tenantId,
+          kind: AI_USAGE_KIND,
+          period: usagePeriod(),
+        },
+      },
+    }),
+  );
+  return row?.count ?? 0;
+}
+
+export interface AiQuota {
+  used: number;
+  /** null = ilimitado. */
+  limit: number | null;
+  exhausted: boolean;
+}
+
+/** Estado da franquia de IA do mês (para gates e para a UI). */
+export async function getAiQuota(tenantId: string): Promise<AiQuota> {
+  const [limits, used] = await Promise.all([
+    getPlanLimits(tenantId),
+    getAiUsage(tenantId),
+  ]);
+  const limit = limits.aiConsultsPerMonth;
+  return { used, limit, exhausted: limit !== null && used >= limit };
+}
+
+/**
+ * Consome 1 consulta com IA do mês (dentro da transação da mutação que a
+ * criou). MANUAL nunca chama isto.
+ */
+export async function incrementAiUsage(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+): Promise<void> {
+  const period = usagePeriod();
+  await tx.usageCounter.upsert({
+    where: { tenantId_kind_period: { tenantId, kind: AI_USAGE_KIND, period } },
+    create: { tenantId, kind: AI_USAGE_KIND, period, count: 1 },
+    update: { count: { increment: 1 } },
+  });
+}
+
+/* ── Seats ────────────────────────────────────────────────────────────── */
+
 /**
  * Nº de médicos ativos (seats cobrados): membros cujo papel inclui MEDICO.
  * Papéis são multi-valor ("ADMIN,MEDICO") → includes, nunca igualdade.
@@ -97,10 +191,10 @@ export async function countMedicoSeats(tenantId: string): Promise<number> {
 }
 
 /**
- * Recalcula os seats e sincroniza a quantity no Stripe (proration padrão).
- * Best-effort de propósito: é chamada dos hooks de membro do Better Auth e
- * NUNCA pode derrubar um convite/troca de papel — falha vira log, e o próprio
- * webhook `customer.subscription.updated` corrige a linha local depois.
+ * Recalcula os seats e sincroniza no Stripe (item de extras; proration
+ * padrão). Best-effort de propósito: é chamada dos hooks de membro do Better
+ * Auth e NUNCA pode derrubar um convite/troca de papel — falha vira log, e o
+ * próprio webhook `customer.subscription.updated` corrige a linha local depois.
  */
 export async function syncSeatQuantity(tenantId: string): Promise<void> {
   if (!billingProviders.stripe) return;

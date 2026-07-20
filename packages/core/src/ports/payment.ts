@@ -1,4 +1,8 @@
-import type { BillingWebhookEvent } from "@repo/contracts";
+import type {
+  BillingInterval,
+  BillingWebhookEvent,
+  PlanId,
+} from "@repo/contracts";
 
 export interface CreateCheckoutInput {
   tenantId: string;
@@ -7,9 +11,11 @@ export interface CreateCheckoutInput {
   /** Usados só na criação do customer (1º checkout da clínica). */
   customerEmail?: string;
   clinicName?: string;
-  priceId: string;
-  /** Nº de médicos (seats) cobrados. */
-  quantity: number;
+  /** Plano escolhido + intervalo (mensal/anual) — prices por lookup_key. */
+  planId: PlanId;
+  interval: BillingInterval;
+  /** Nº TOTAL de médicos da clínica; extras além dos inclusos viram item. */
+  doctorCount: number;
   trialDays: number;
   successUrl: string;
   cancelUrl: string;
@@ -27,6 +33,7 @@ export interface ParseWebhookInput {
 
 export interface SyncQuantityInput {
   stripeSubId: string;
+  /** Nº TOTAL de médicos (o adapter converte em quantity do item de extras). */
   quantity: number;
 }
 
@@ -42,6 +49,6 @@ export interface PaymentPort {
   createPortalSession(input: CreatePortalSessionInput): Promise<{ url: string }>;
   /** Verifica assinatura do webhook e devolve o evento normalizado. */
   parseWebhook(input: ParseWebhookInput): Promise<BillingWebhookEvent>;
-  /** Atualiza a quantity (nº de médicos) da assinatura no provedor. */
+  /** Sincroniza o nº de médicos na assinatura do provedor (item de extras). */
   syncQuantity(input: SyncQuantityInput): Promise<void>;
 }

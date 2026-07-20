@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { auth } from "@/lib/auth";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
+import { countMedicoSeats, getPlanLimits } from "@/lib/billing";
 
 /**
  * Gestão de equipe (Épico 1): convites, papéis e remoção — por cima do
@@ -61,6 +62,20 @@ function assertCanManageTeam(ctx: AppContext): string | null {
     : "Somente administradores gerenciam a equipe.";
 }
 
+/**
+ * Teto de médicos do plano (Épico 2): adicionar um MEDICO além do máximo é
+ * bloqueado com orientação de upgrade. `null` = dentro do limite.
+ */
+async function assertDoctorWithinPlan(tenantId: string): Promise<string | null> {
+  const limits = await getPlanLimits(tenantId);
+  if (limits.maxDoctors === null) return null;
+  const current = await countMedicoSeats(tenantId);
+  if (current + 1 > limits.maxDoctors) {
+    return `O plano atual comporta até ${limits.maxDoctors} médico(s). Faça upgrade em Ajustes → Cobrança para adicionar mais.`;
+  }
+  return null;
+}
+
 async function auditTeam(
   tenantId: string,
   userId: string,
@@ -84,6 +99,11 @@ export async function inviteMember(input: unknown): Promise<ActionResult> {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   }
   const { email, role } = parsed.data;
+
+  if (role.includes("MEDICO")) {
+    const overLimit = await assertDoctorWithinPlan(ctx.tenantId);
+    if (overLimit) return { ok: false, error: overLimit };
+  }
 
   try {
     // Papel composto vai como array (["ADMIN","MEDICO"]) — o plugin junta em CSV.
@@ -177,6 +197,12 @@ export async function updateMemberRole(input: unknown): Promise<ActionResult> {
     return { ok: false, error: "Membro não encontrado." };
   }
   if (member.role === role) return { ok: true };
+
+  // Promover a MEDICO conta um seat novo — respeita o teto do plano.
+  if (role.includes("MEDICO") && !member.role.includes("MEDICO")) {
+    const overLimit = await assertDoctorWithinPlan(ctx.tenantId);
+    if (overLimit) return { ok: false, error: overLimit };
+  }
 
   try {
     // O plugin bloqueia rebaixar o último ADMIN e dispara syncSeatQuantity.
