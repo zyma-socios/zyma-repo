@@ -49,7 +49,7 @@ export function CheckEmail({
         >
           <Mail className="size-6" strokeWidth={1.5} />
         </span>
-        <CardTitle className="text-center">Verifique seu e-mail</CardTitle>
+        <CardTitle as="h1" className="text-center">Verifique seu e-mail</CardTitle>
         <CardDescription className="text-center">
           Enviamos um link para <strong className="text-text">{email}</strong>.
           Abra a mensagem e siga o link para continuar.

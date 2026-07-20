@@ -9,11 +9,16 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import type { Metadata } from "next";
 import { MolecularBackdrop } from "@repo/ui/brand";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { Pricing } from "@/components/pricing";
 import { SIGNUP_URL } from "@/lib/app-url";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 /**
  * Landing Zyma (Épico 3) — estática (SSG), copy pt-BR, tom sóbrio-humano.

@@ -16,7 +16,7 @@ import {
  * texto final for aprovado). Layout de leitura: sumário com âncoras + ~72ch.
  */
 export const metadata: Metadata = {
-  title: "Política de Privacidade e Termos de Uso | Zyma",
+  title: "Política de Privacidade e Termos de Uso",
   description:
     "Como a Zyma trata dados pessoais e sensíveis de saúde (LGPD), e os termos de uso e consentimento da plataforma.",
 };

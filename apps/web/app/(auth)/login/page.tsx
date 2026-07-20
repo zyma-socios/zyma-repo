@@ -72,7 +72,7 @@ function LoginForm() {
   return (
     <AuthCard>
       <CardHeader>
-        <CardTitle>Entrar</CardTitle>
+        <CardTitle as="h1">Entrar</CardTitle>
         <CardDescription>Acesse sua clínica na Zyma.</CardDescription>
       </CardHeader>
       <CardContent>

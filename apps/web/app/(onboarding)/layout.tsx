@@ -4,6 +4,8 @@ import { AuthShell } from "@/components/auth/auth-shell";
 
 // Sessão via headers() — renderização dinâmica.
 export const dynamic = "force-dynamic";
+// A página é client component; o título fica no layout.
+export const metadata = { title: "Primeiros passos" };
 
 /** Onboarding: só para logado SEM clínica. Com clínica, vai direto ao app. */
 export default async function OnboardingLayout({

@@ -20,6 +20,7 @@ import type {
 } from "@/components/financeiro/types";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Financeiro" };
 
 /**
  * Financeiro v2 (Épico 12): ledger único em tabs. RBAC (§5.2):

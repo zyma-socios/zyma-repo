@@ -5,8 +5,10 @@ import { can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { Card, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import { PageHeader } from "@/components/dashboard/page-header";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Ajustes" };
 
 /** Ajustes é só para ADMIN — checagem no server, não só na UI (handoff §11). */
 export default async function AjustesPage() {
@@ -36,7 +38,7 @@ export default async function AjustesPage() {
 
   return (
     <>
-      <h1 className="mb-6 text-3xl font-bold">Ajustes</h1>
+      <PageHeader title="Ajustes" className="mb-6" />
 
       <div className="mb-6 flex max-w-3xl flex-col gap-4">
         {cards.map((card) => (

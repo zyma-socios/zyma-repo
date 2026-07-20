@@ -10,6 +10,7 @@ import { Reveal } from "@/components/dashboard/reveal";
 import { SessionClient } from "@/components/scribe/session-client";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Consulta" };
 
 /**
  * Sessão de consulta: método de captura, gravação (desktop OU celular via QR)

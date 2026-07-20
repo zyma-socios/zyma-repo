@@ -130,13 +130,8 @@ export function FinanceSettings({
   }
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
-      <div>
-        <h1 className="text-3xl font-bold">Financeiro</h1>
-        <p className="mt-1 text-sm text-text-2">
-          Contas, categorias, regras de repasse e preços por tipo de consulta.
-        </p>
-      </div>
+    <div className="flex flex-col gap-6">
+      {/* Título/breadcrumb vêm do PageHeader na página (server). */}
 
       {/* ── Contas ─────────────────────────────────────────────────────── */}
       <Card>

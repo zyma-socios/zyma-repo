@@ -56,7 +56,7 @@ export default async function AcceptInvitationPage({
       <Shell>
         <CardHeader>
           <MailQuestion className="size-8 text-muted" strokeWidth={1.5} />
-          <CardTitle>Convite não encontrado</CardTitle>
+          <CardTitle as="h1">Convite não encontrado</CardTitle>
           <CardDescription>
             O link pode estar incompleto ou o convite foi removido. Peça um novo
             para quem administra a clínica.
@@ -80,7 +80,7 @@ export default async function AcceptInvitationPage({
     return (
       <Shell>
         <CardHeader>
-          <CardTitle>Convite já aceito</CardTitle>
+          <CardTitle as="h1">Convite já aceito</CardTitle>
           <CardDescription>
             Este convite para a clínica {clinicName} já foi utilizado. Entre com
             sua conta para acessar.
@@ -100,7 +100,7 @@ export default async function AcceptInvitationPage({
       <Shell>
         <CardHeader>
           <CalendarX2 className="size-8 text-muted" strokeWidth={1.5} />
-          <CardTitle>{expired ? "Convite expirado" : "Convite cancelado"}</CardTitle>
+          <CardTitle as="h1">{expired ? "Convite expirado" : "Convite cancelado"}</CardTitle>
           <CardDescription>
             {expired
               ? `Este convite para a clínica ${clinicName} expirou.`
@@ -123,7 +123,7 @@ export default async function AcceptInvitationPage({
         <CardDescription className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
           Convite · {clinicName}
         </CardDescription>
-        <CardTitle>Você foi convidado(a)</CardTitle>
+        <CardTitle as="h1">Você recebeu um convite</CardTitle>
         <CardDescription>
           {invitation.inviter.name} convidou <strong>{invitation.email}</strong>{" "}
           para entrar na clínica <strong>{clinicName}</strong> como{" "}

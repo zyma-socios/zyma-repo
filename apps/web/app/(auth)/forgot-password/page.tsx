@@ -49,7 +49,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthCard>
       <CardHeader>
-        <CardTitle>Recuperar acesso</CardTitle>
+        <CardTitle as="h1">Recuperar acesso</CardTitle>
         <CardDescription>
           Informe seu e-mail e enviaremos um link para redefinir a senha.
         </CardDescription>

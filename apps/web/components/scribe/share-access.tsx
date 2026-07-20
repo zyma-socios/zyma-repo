@@ -39,7 +39,7 @@ export function ShareAccess({ token }: { token: string }) {
         <ZymaLogo title="Zyma" className="h-9 w-auto self-center text-primary" />
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-text">
+            <CardTitle as="h1" className="flex items-center gap-2 text-text">
               <Lock aria-hidden className="size-5 text-primary" strokeWidth={1.5} />
               Acesso do paciente
             </CardTitle>

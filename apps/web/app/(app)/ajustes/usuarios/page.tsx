@@ -5,6 +5,7 @@ import { requireAppContext } from "@/lib/app-context";
 import { TeamClient } from "@/components/ajustes/team-client";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Usuários" };
 
 /**
  * Ajustes → Usuários (Épico 1): membros da clínica + convites pendentes.

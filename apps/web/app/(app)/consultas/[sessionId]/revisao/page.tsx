@@ -10,6 +10,7 @@ import { ReviewClient } from "@/components/scribe/review-client";
 import { SignaturePanel } from "@/components/scribe/signature-panel";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Revisão da consulta" };
 
 /** Revisão/aprovação do rascunho — o médico é o autor. */
 export default async function RevisaoPage({

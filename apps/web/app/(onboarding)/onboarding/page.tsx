@@ -138,7 +138,7 @@ function OnboardingFlow() {
           <CardDescription className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
             Passo 2 de 3 · seu perfil
           </CardDescription>
-          <CardTitle>Como você vai usar a Zyma?</CardTitle>
+          <CardTitle as="h1">Como você vai usar a Zyma?</CardTitle>
           <CardDescription>
             Isso ajusta papéis e sugestões. Dá para mudar depois em Ajustes.
           </CardDescription>
@@ -239,7 +239,7 @@ function OnboardingFlow() {
           Passo 3 de 3 ·{" "}
           {perfil === "CONSULTORIO" ? "seu consultório" : "sua clínica"}
         </CardDescription>
-        <CardTitle>
+        <CardTitle as="h1">
           {perfil === "CONSULTORIO" ? "Crie seu consultório" : "Crie sua clínica"}
         </CardTitle>
         <CardDescription>

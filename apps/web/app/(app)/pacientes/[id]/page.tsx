@@ -26,6 +26,7 @@ import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { DocumentsList, type DocumentRow } from "@/components/documents/documents-list";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Paciente" };
 
 function maskCpf(cpf: string | null): string | null {
   if (!cpf || cpf.length !== 11) return null;

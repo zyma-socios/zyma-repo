@@ -95,7 +95,7 @@ function SignupForm() {
   return (
     <AuthCard>
       <CardHeader>
-        <CardTitle>Criar sua conta</CardTitle>
+        <CardTitle as="h1">Criar sua conta</CardTitle>
         <CardDescription>Passo 1 de 2 · seus dados</CardDescription>
       </CardHeader>
       <CardContent>

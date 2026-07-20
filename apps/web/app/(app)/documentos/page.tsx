@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Documentos" };
 
 /**
  * Documentos (Épico 4): lista global dos PDFs emitidos pela clínica com
