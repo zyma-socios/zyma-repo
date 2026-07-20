@@ -191,7 +191,7 @@ function Sidebar({
       <div className="flex h-16 items-center px-4">
         <Link
           href="/"
-          aria-label="Zyma — Início"
+          aria-label="Zyma, Início"
           className="rounded-sm text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           {collapsed ? (
@@ -501,7 +501,7 @@ function Topbar({
       )}
     >
       {/* Logo no mobile (a sidebar some). */}
-      <Link href="/" aria-label="Zyma — Início" className="mr-1 rounded-sm text-primary lg:hidden">
+      <Link href="/" aria-label="Zyma, Início" className="mr-1 rounded-sm text-primary lg:hidden">
         <ZymaIcon className="h-7 w-7" />
       </Link>
 
@@ -574,7 +574,7 @@ function NotificationsMenu({ notifications }: { notifications: ShellNotification
     >
       <DropdownMenuTrigger
         aria-label={
-          unread > 0 ? `Notificações — ${unread} não lida${unread > 1 ? "s" : ""}` : "Notificações"
+          unread > 0 ? `Notificações: ${unread} não lida${unread > 1 ? "s" : ""}` : "Notificações"
         }
         className="relative inline-flex size-11 items-center justify-center rounded-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring data-[state=open]:bg-surface-2"
       >
