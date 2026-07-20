@@ -30,6 +30,7 @@ import { PlanPicker } from "@/components/ajustes/plan-picker";
 import { PageHeader } from "@/components/dashboard/page-header";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Cobrança" };
 
 /** Badge do status — cor + texto, nunca só cor (DS §2.4). */
 const STATUS_BADGE: Record<SubscriptionStatus, "info" | "success" | "warning" | "danger" | "neutral"> = {

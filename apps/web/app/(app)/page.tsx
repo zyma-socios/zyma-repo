@@ -24,6 +24,7 @@ import { QuickLinks } from "@/components/dashboard/quick-links";
 import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Início" };
 
 function greetingFor(hour: number): string {
   if (hour < 12) return "Bom dia";

@@ -12,6 +12,7 @@ import type {
 } from "@/components/dashboard/patients/board";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Pacientes" };
 
 export default async function PacientesPage({
   searchParams,

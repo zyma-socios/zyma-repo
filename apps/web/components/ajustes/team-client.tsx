@@ -489,7 +489,8 @@ function RemoveMemberDialog({
           <AlertDialogAction
             onClick={confirm}
             disabled={loading}
-            className="bg-danger text-white hover:bg-danger/90"
+            // Mesmas classes do Button destructive (contraste ok no dark).
+            className="bg-danger text-white hover:opacity-90 dark:text-[#4a1010]"
           >
             Remover
           </AlertDialogAction>

@@ -16,6 +16,7 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Consultas" };
 
 const STATE_LABEL: Record<SessionState, string> = {
   NOVA: "Nova",

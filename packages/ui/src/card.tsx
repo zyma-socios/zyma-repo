@@ -23,11 +23,15 @@ export function CardHeader({
 }
 
 export function CardTitle({
+  as: Tag = "h3",
   className,
   ...props
-}: React.HTMLAttributes<HTMLHeadingElement>) {
+}: React.HTMLAttributes<HTMLHeadingElement> & {
+  /** "h1" quando o card é o conteúdo principal da página (telas de auth). */
+  as?: "h1" | "h2" | "h3" | "h4";
+}) {
   return (
-    <h1
+    <Tag
       className={cn("text-xl font-bold leading-tight text-text", className)}
       {...props}
     />

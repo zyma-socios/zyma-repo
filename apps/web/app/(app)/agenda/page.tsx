@@ -8,6 +8,7 @@ import { AgendaClient } from "@/components/agenda/agenda-client";
 import type { AgendaAppointment, AgendaDoctor } from "@/components/agenda/types";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Agenda" };
 
 export default async function AgendaPage() {
   const ctx = await requireAppContext();

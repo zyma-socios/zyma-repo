@@ -4,9 +4,11 @@ import { prisma, withTenant } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { ensureFinanceDefaults } from "@/lib/finance";
 import { tenantDb } from "@/lib/tenant";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { FinanceSettings } from "@/components/financeiro/finance-settings";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Financeiro · Ajustes" };
 
 /**
  * Ajustes → Financeiro (Épico 12): contas, categorias, regras de repasse,
@@ -46,7 +48,13 @@ export default async function AjustesFinanceiroPage() {
   for (const p of pricing) initialPricing[p.apptType] = p.priceCents;
 
   return (
-    <FinanceSettings
+    <div className="flex max-w-4xl flex-col gap-6">
+      <PageHeader
+        breadcrumbs={[{ label: "Ajustes", href: "/ajustes" }, { label: "Financeiro" }]}
+        title="Financeiro"
+        description="Contas, categorias, regras de repasse e preços por tipo de consulta."
+      />
+      <FinanceSettings
       accounts={accounts.map((a) => ({
         id: a.id,
         name: a.name,
@@ -77,5 +85,6 @@ export default async function AjustesFinanceiroPage() {
       professionals={professionals}
       initialPricing={initialPricing}
     />
+    </div>
   );
 }

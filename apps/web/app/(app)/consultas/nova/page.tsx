@@ -13,6 +13,7 @@ import { Reveal } from "@/components/dashboard/reveal";
 import { NewConsultation } from "@/components/scribe/new-consultation";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Nova consulta" };
 
 /** Entrada do scribe: consentimento (gate) + paciente. */
 export default async function NovaConsultaPage({

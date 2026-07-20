@@ -165,9 +165,9 @@ export function LedgerList({
               </div>
 
               <div className="w-28 text-right">
-                <p className="font-semibold">{brl(row.amountCents)}</p>
+                <p className="font-semibold tabular-nums">{brl(row.amountCents)}</p>
                 {row.feeCents > 0 ? (
-                  <p className="text-xs text-muted">
+                  <p className="text-xs tabular-nums text-muted">
                     líquido {brl(row.amountCents - row.feeCents)}
                   </p>
                 ) : null}

@@ -34,7 +34,7 @@ function ExpiredLink() {
         >
           <TriangleAlert className="size-6" strokeWidth={1.5} />
         </span>
-        <CardTitle className="text-center">Link expirado</CardTitle>
+        <CardTitle as="h1" className="text-center">Link expirado</CardTitle>
         <CardDescription className="text-center">
           Este link de redefinição não é mais válido. Solicite um novo para
           continuar.
@@ -84,7 +84,7 @@ function ResetPasswordForm() {
   return (
     <AuthCard>
       <CardHeader>
-        <CardTitle>Redefinir senha</CardTitle>
+        <CardTitle as="h1">Redefinir senha</CardTitle>
         <CardDescription>Crie uma nova senha para sua conta.</CardDescription>
       </CardHeader>
       <CardContent>
