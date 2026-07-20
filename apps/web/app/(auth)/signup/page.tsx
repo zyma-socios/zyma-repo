@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { SignupSchema, type SignupInput } from "@repo/contracts";
@@ -19,11 +20,16 @@ import {
 import { Input } from "@repo/ui/input";
 import { PasswordInput } from "@repo/ui/password-input";
 import { authClient } from "@/lib/auth-client";
+import { safeInternalPath } from "@/lib/redirect";
 import { AuthCard } from "@/components/auth/auth-card";
 import { CheckEmail } from "@/components/auth/check-email";
 import { AuthDivider, GoogleButton } from "@/components/auth/google-button";
 
-export default function SignupPage() {
+function SignupForm() {
+  const searchParams = useSearchParams();
+  // Destino pós-verificação (ex.: aceite de convite). Default: onboarding.
+  const redirectTo =
+    safeInternalPath(searchParams.get("redirect")) ?? "/onboarding";
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [emailTaken, setEmailTaken] = useState(false);
 
@@ -38,8 +44,9 @@ export default function SignupPage() {
       name: values.name,
       email: values.email,
       password: values.password,
-      // Destino do link de verificação: já logado, cai no passo 2 (clínica).
-      callbackURL: "/onboarding",
+      // Destino do link de verificação: já logado, cai no passo 2 (clínica)
+      // — ou de volta ao convite, quando veio de lá.
+      callbackURL: redirectTo,
     });
     if (error) {
       if (error.code === "USER_ALREADY_EXISTS") {
@@ -63,7 +70,7 @@ export default function SignupPage() {
         onResend={async () => {
           await authClient.sendVerificationEmail({
             email: sentTo,
-            callbackURL: "/onboarding",
+            callbackURL: redirectTo,
           });
         }}
       />
@@ -163,7 +170,7 @@ export default function SignupPage() {
         </Form>
 
         <AuthDivider />
-        <GoogleButton label="Continuar com o Google" />
+        <GoogleButton label="Continuar com o Google" callbackURL={redirectTo} />
 
         <p className="mt-6 text-center text-sm text-text-2">
           Já tenho conta —{" "}
@@ -176,5 +183,14 @@ export default function SignupPage() {
         </p>
       </CardContent>
     </AuthCard>
+  );
+}
+
+export default function SignupPage() {
+  // useSearchParams exige Suspense no App Router.
+  return (
+    <Suspense fallback={null}>
+      <SignupForm />
+    </Suspense>
   );
 }

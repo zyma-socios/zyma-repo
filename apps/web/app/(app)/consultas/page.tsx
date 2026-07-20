@@ -2,7 +2,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Mic, Stethoscope } from "lucide-react";
-import type { SessionState } from "@repo/contracts";
+import { can, type SessionState } from "@repo/contracts";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
 import { Badge } from "@repo/ui/badge";
@@ -85,7 +85,7 @@ export default async function ConsultasPage({
   const patientName = new Map(patients.map((p) => [p.id, p.name]));
   const pendingCount = sessions.filter((s) => s.state === "PRONTA").length;
 
-  const canRecord = ctx.role !== "SECRETARIA";
+  const canRecord = can(ctx.memberRole, "prontuario", "create");
 
   return (
     <div className="relative flex flex-col gap-6">

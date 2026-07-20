@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 import { DeepgramClient } from "@deepgram/sdk";
 import { getSession } from "@/lib/tenant";
+import { assertActiveSubscriptionApi } from "@/lib/billing";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,14 @@ export async function POST() {
   if (!session) {
     return NextResponse.json({ error: "não autenticado" }, { status: 401 });
   }
+
+  // Token pago: clínica sem assinatura ativa não cunha transcrição (402).
+  const tenantId = session.session.activeOrganizationId;
+  if (!tenantId) {
+    return NextResponse.json({ error: "sem clínica ativa" }, { status: 403 });
+  }
+  const blocked = await assertActiveSubscriptionApi(tenantId);
+  if (blocked) return blocked;
 
   const apiKey = process.env.DEEPGRAM_API_KEY;
   if (!apiKey) {

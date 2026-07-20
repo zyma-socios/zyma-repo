@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
@@ -15,8 +16,8 @@ export default async function NovaConsultaPage({
   searchParams: Promise<{ patient?: string; appointment?: string }>;
 }) {
   const ctx = await requireAppContext();
-  // RBAC no server: secretária não grava (handoff §RBAC).
-  if (ctx.role === "SECRETARIA") redirect("/agenda");
+  // RBAC no server: só quem cria prontuário grava (matriz §3.1 — MEDICO).
+  if (!can(ctx.memberRole, "prontuario", "create")) redirect("/agenda");
 
   const { patient, appointment } = await searchParams;
   await ensureTemplates();

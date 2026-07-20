@@ -22,12 +22,15 @@ import {
 import { Input } from "@repo/ui/input";
 import { PasswordInput } from "@repo/ui/password-input";
 import { authClient } from "@/lib/auth-client";
+import { safeInternalPath } from "@/lib/redirect";
 import { AuthCard } from "@/components/auth/auth-card";
 import { AuthDivider, GoogleButton } from "@/components/auth/google-button";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Destino pós-login (ex.: aceite de convite). Só paths internos.
+  const redirectTo = safeInternalPath(searchParams.get("redirect")) ?? "/";
   // Falha no retorno do OAuth (errorCallbackURL) chega como ?error=google.
   const [formError, setFormError] = useState<string | null>(
     searchParams.get("error")
@@ -63,7 +66,7 @@ function LoginForm() {
       return;
     }
     // Sem organização, o guard do app manda para /onboarding.
-    router.push("/");
+    router.push(redirectTo);
   }
 
   return (
@@ -157,7 +160,7 @@ function LoginForm() {
         </Form>
 
         <AuthDivider />
-        <GoogleButton label="Entrar com o Google" />
+        <GoogleButton label="Entrar com o Google" callbackURL={redirectTo} />
 
         <p className="mt-6 text-center text-sm text-text-2">
           Não tem conta?{" "}

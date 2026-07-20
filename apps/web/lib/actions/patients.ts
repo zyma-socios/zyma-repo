@@ -12,7 +12,7 @@ import {
   RenameStageSchema,
   ReorderStagesSchema,
   UpdatePatientSchema,
-  type Role,
+  can,
 } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 
@@ -29,9 +29,11 @@ type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string };
 
-/** Gerenciar colunas é ação administrativa (handoff §11). */
-function assertCanManageColumns(role: Role): string | null {
-  return role === "ADMIN" ? null : "Apenas administradores gerenciam as colunas.";
+/** Gerenciar colunas é ação administrativa (handoff §11; matriz patientStage). */
+function assertCanManageColumns(memberRole: string): string | null {
+  return can(memberRole, "patientStage", "manage")
+    ? null
+    : "Apenas administradores gerenciam as colunas.";
 }
 
 /* ── Estágios (colunas) ───────────────────────────────────────────────── */
@@ -62,7 +64,7 @@ export async function ensurePatientStages(): Promise<void> {
 
 export async function createStage(input: unknown): Promise<ActionResult<{ id: string }>> {
   const ctx = await requireAppContext();
-  const denied = assertCanManageColumns(ctx.role);
+  const denied = assertCanManageColumns(ctx.memberRole);
   if (denied) return { ok: false, error: denied };
 
   const parsed = CreateStageSchema.safeParse(input);
@@ -94,7 +96,7 @@ export async function createStage(input: unknown): Promise<ActionResult<{ id: st
 
 export async function renameStage(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
-  const denied = assertCanManageColumns(ctx.role);
+  const denied = assertCanManageColumns(ctx.memberRole);
   if (denied) return { ok: false, error: denied };
 
   const parsed = RenameStageSchema.safeParse(input);
@@ -121,7 +123,7 @@ export async function renameStage(input: unknown): Promise<ActionResult> {
 
 export async function deleteStage(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
-  const denied = assertCanManageColumns(ctx.role);
+  const denied = assertCanManageColumns(ctx.memberRole);
   if (denied) return { ok: false, error: denied };
 
   const parsed = DeleteStageSchema.safeParse(input);
@@ -158,7 +160,7 @@ export async function deleteStage(input: unknown): Promise<ActionResult> {
 
 export async function reorderStages(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
-  const denied = assertCanManageColumns(ctx.role);
+  const denied = assertCanManageColumns(ctx.memberRole);
   if (denied) return { ok: false, error: denied };
 
   const parsed = ReorderStagesSchema.safeParse(input);

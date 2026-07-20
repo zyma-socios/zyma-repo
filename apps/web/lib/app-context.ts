@@ -11,7 +11,10 @@ export interface AppContext {
   userEmail: string;
   tenantId: string;
   clinicName: string;
+  /** Papel de EXIBIÇÃO (primeiro segmento válido). Para permissão, use memberRole. */
   role: Role;
+  /** `member.role` cru (CSV, ex. "ADMIN,MEDICO") — entrada do `can()`. */
+  memberRole: string;
 }
 
 export interface RequireAppContextOptions {
@@ -51,8 +54,9 @@ export async function requireAppContext(
   // Sessão aponta para uma clínica da qual o usuário não é mais membro.
   if (!membership || !org) redirect("/onboarding");
 
-  // Better Auth permite papéis múltiplos ("ADMIN,MEDICO"); usamos o primeiro
-  // válido. Papel desconhecido cai em SECRETARIA (menor privilégio).
+  // Better Auth permite papéis múltiplos ("ADMIN,MEDICO"); para EXIBIÇÃO
+  // usamos o primeiro válido (desconhecido cai em SECRETARIA — menor
+  // privilégio). Permissões consideram todos os segmentos via can().
   const parsed = membership.role
     .split(",")
     .map((r) => RoleSchema.safeParse(r.trim()))
@@ -68,5 +72,6 @@ export async function requireAppContext(
     tenantId,
     clinicName: org.name,
     role,
+    memberRole: membership.role,
   };
 }

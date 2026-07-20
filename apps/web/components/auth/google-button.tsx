@@ -31,9 +31,16 @@ function GoogleMark() {
 /**
  * Entrar/continuar com o Google. Em sucesso o navegador é redirecionado ao
  * OAuth (o loading fica ativo até sair da página); a raiz "/" despacha para
- * /onboarding ou /dashboard conforme a clínica.
+ * /onboarding ou /dashboard conforme a clínica. `callbackURL` aceita um
+ * destino interno (ex.: volta ao aceite de convite).
  */
-export function GoogleButton({ label }: { label: string }) {
+export function GoogleButton({
+  label,
+  callbackURL = "/",
+}: {
+  label: string;
+  callbackURL?: string;
+}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,7 +49,7 @@ export function GoogleButton({ label }: { label: string }) {
     setError(null);
     const { error } = await authClient.signIn.social({
       provider: "google",
-      callbackURL: "/",
+      callbackURL,
       errorCallbackURL: "/login?error=google",
     });
     if (error) {

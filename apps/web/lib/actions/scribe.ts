@@ -15,13 +15,15 @@ import {
   StartSessionSchema,
   type SessionState,
 } from "@repo/contracts";
+import { can } from "@repo/contracts";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-services";
 import { CONSENT_TERM_VERSION } from "@/lib/legal";
 
 /**
- * Server actions do scribe. RBAC no server: SECRETARIA não grava nem aprova
- * (handoff §RBAC). Toda transição de sessão/draft audita.
+ * Server actions do scribe. RBAC no server via can() (matriz §3.1): conduzir
+ * consulta exige prontuario.create — só MEDICO (ADMIN puro é gestor e fica
+ * fora do conteúdo clínico). Toda transição de sessão/draft audita.
  */
 
 type ActionResult<T = undefined> =
@@ -29,9 +31,9 @@ type ActionResult<T = undefined> =
   | { ok: false; error: string };
 
 function assertCanRecord(ctx: AppContext): string | null {
-  return ctx.role === "SECRETARIA"
-    ? "Somente profissionais de saúde iniciam consultas."
-    : null;
+  return can(ctx.memberRole, "prontuario", "create")
+    ? null
+    : "Somente profissionais de saúde conduzem consultas.";
 }
 
 function sha256(value: string): string {
@@ -378,6 +380,9 @@ export async function retryProcessing(input: unknown): Promise<ActionResult> {
 
 export async function discardSession(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
   const parsed = z.object({ sessionId: z.string().min(1) }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
   const { sessionId } = parsed.data;
