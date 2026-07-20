@@ -1,6 +1,6 @@
 # Sessão overnight 20/07/2026 — Como executar este pacote no Claude Code
 
-> Gerado na sessão overnight (Cowork). Conteúdo: auditoria do estado atual, regras de negócio consolidadas e 6 prompts prontos para o Claude Code implementar. **Nenhum código de app foi alterado nesta sessão — só esta pasta `docs/overnight/` foi criada.**
+> Gerado na sessão overnight (Cowork) e ampliado ao longo de 20/07. **Onda 1 (épicos 1–7): EXECUTADA** pelo Claude Code e mergeada na `dev` (ver `RELATORIO-EXECUCAO-NOTURNA.md`). **Onda 2 (épicos 8–12): prompts prontos abaixo** — navegação, copy/linguagem neutra, site institucional completo, design review e financeiro v2.
 
 ## Arquivos
 
@@ -17,6 +17,12 @@
 | `prompt-claude-code-6-financeiro.md` | (Opcional) Honorários por consulta |
 | `prompt-claude-code-7-legal-consent.md` | Aceite de termos com evidência + `/privacidade` real |
 | `../legal/politica-privacidade-termos-v1.0.md` | Texto jurídico v1.0 transcrito (RASCUNHO — aguarda correções) |
+| **ONDA 2** | |
+| `prompt-claude-code-8-navegacao.md` | Breadcrumbs (`PageHeader`) + sidebar com accordion |
+| `prompt-claude-code-9-copy-linguagem.md` | Copy geral (zero travessão) + linguagem neutra de gênero |
+| `prompt-claude-code-10-site-institucional.md` | Site completo: Planos/Sobre/Contato/Privacidade/Termos + `?plano=` no signup |
+| `prompt-claude-code-11-design-review.md` | Review de design de TODAS as páginas (gstack `/design-review` ou fallback) |
+| `prompt-claude-code-12-financeiro-v2.md` | Ledger, contas a pagar/receber, fluxo de caixa, repasses |
 
 ## Antes de rodar qualquer prompt (5 min)
 
@@ -24,18 +30,18 @@
 2. **Confirme o P0 de 13/07** (`docs/plano-execucao-mvp.md`): `DATABASE_URL` de runtime já está na role `zyma_app` sem BYPASSRLS? Credenciais vazadas rotacionadas? Os prompts 1 e 2 têm pré-check disso.
 3. `git status` limpo + `pnpm install` + `pnpm build` verde no baseline.
 
-## Ordem de execução e dependências
+## Ordem de execução — Onda 2 (épicos 1–7 já mergeados na `dev`)
 
 ```
-1. RBAC/Equipe/Onboarding ──┬──► 2. Billing planos ──► 3. Landing (apps/site)
-                            ├──► 4. Documentos+QA ───► 6. Financeiro (opcional)
-                            └──► 7. Legal/aceite (independente, roda quando quiser)
-5. Assinatura ICP: adiada (mock-first quando o Zyma retomar; depende do 1 e 4).
+10. Site institucional ──► 9. Copy + linguagem neutra ─┐
+8. Navegação (paralelo ok) ────────────────────────────┼──► 11. Design review (SEMPRE POR ÚLTIMO)
+12. Financeiro v2 (paralelo ok) ───────────────────────┘
 ```
 
-- **1 primeiro sempre** (multi-usuário destrava seats dos planos; furos de segurança fechados; onboarding de perfis).
-- 2 antes da 3 (a landing renderiza `PLANS`).
-- 7 pode rodar cedo — a mecânica de aceite não depende do texto final do advogado.
+- 10 antes do 9 (a passada de copy revisa as páginas novas do site).
+- 8 e 12 são independentes entre si e dos demais (bases: `dev`).
+- 11 por último — revisa o estado final de tudo. Requer a skill `/design-review` (gstack) instalada no Claude Code; se não aparecer lá, o prompt tem fallback com checklist equivalente.
+- Merge na `dev` a cada épico verde, como na onda 1.
 
 ## Como rodar cada épico
 

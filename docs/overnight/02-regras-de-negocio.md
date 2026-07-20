@@ -115,17 +115,52 @@ Nem toda conta é uma "clínica com admin": existe o médico com consultório pr
 - Download (`getDocumentUrl`) passa a exigir papel MEDICO/ADMIN (SECRETARIA fora, alinhado à emissão).
 - Dashboard/QA: tudo o que estiver listado em `01-estado-atual.md` §2 e achados novos entram no prompt de QA.
 
-## 5. Financeiro (opcional, última prioridade)
-Escopo v1 — controle de honorários por consulta (sem gateway de pagamento de paciente, sem NFS-e):
-- `Appointment` ganha `priceCents Int?` e `payment { status: PENDENTE|PAGO|ISENTO, method: DINHEIRO|PIX|CARTAO|CONVENIO|OUTRO, paidAt }` (model próprio `AppointmentPayment` 1:1 para não inchar Appointment).
-- Preço default por tipo de consulta configurável em Ajustes (por clínica); editável por consulta.
-- Página `/financeiro` (ADMIN vê tudo; MEDICO vê o próprio; SECRETARIA lança pagamento se decidido em 3.1): cards (recebido no mês, pendente, consultas realizadas), lista por período com filtros, marcação rápida pago/pendente.
-- Recibo simples em PDF (reusar `lib/pdf.ts`) — não é NFS-e; rodapé deixa claro.
-- Fora do escopo v1: repasse médico, convênios/TISS, conciliação, NFS-e, cobrança online do paciente.
+## 5. Financeiro
 
-## 6. Landing page (`apps/site`)
-- **Decisão final 20/07 (manhã)**: landing em **app separado no monorepo — `apps/site`** (confirma o P4 de 13/07; a opção "rota / do apps/web" da madrugada foi descartada). O dashboard **continua em `/`** no apps/web — nada muda no app autenticado.
-- `apps/site` compartilha design tokens e componentes (`@repo/ui`) com o app; CTAs apontam para o app via `NEXT_PUBLIC_APP_URL` (`/signup`, `/login`). Deploy: 2 projetos (site no domínio raiz, app em subdomínio, ex. `app.`).
+### 5.1 v1 (ENTREGUE — Épico 6)
+Honorário 1:1 com a consulta (`AppointmentPayment`: PENDENTE|PAGO|ISENTO, método), preço default por tipo (`ClinicPricing`), `/financeiro` com cards/filtros/CSV, recibo PDF.
+
+### 5.2 v2 (Onda 2 — prompt 12) — decidido 20/07 com base no benchmark
+Norte: competir com o espírito do iClinic (simples, integrado à agenda) entregando o que ele não tem, sem virar o Feegow. Table-stakes do mercado (todos os concorrentes têm): contas a receber com parcelas, contas a pagar com categorias/recorrência, fluxo de caixa previsto vs realizado, repasse por profissional, multi-contas, relatórios.
+
+Modelo: **ledger único** `FinanceTransaction` (RECEITA|DESPESA|TRANSFERENCIA; PREVISTO|REALIZADO; conta, categoria, vencimento, pagamento, parcela x/N via `groupId`, recorrência, vínculo opcional a consulta/profissional) + `FinanceAccount` (Caixa|Banco|Maquininha) + `FinanceCategory` (plano de contas enxuto seed + editável) + `PayoutRule` (repasse % ou fixo por profissional, base bruta/líquida) com fechamento de período gerando a despesa correspondente. `AppointmentPayment` v1 migra para o ledger (consulta segue gerando receita automaticamente — ativo a preservar). Taxas de cartão por forma de pagamento (líquido vs bruto).
+
+RBAC: Gestão (ADMIN) tudo; Profissional (MEDICO) vê as próprias receitas + seu repasse; Recepção (SECRETARIA) lança recebimentos, sem agregados nem despesas.
+
+### 5.3 Integrações (roadmap decidido — NÃO implementar na onda 2)
+1. **v2.1 — Importação OFX + tela de conciliação** (custo zero; é o que Feegow/Clínica nas Nuvens usam; entrega 80% do "puxar automaticamente").
+2. **v2.1 — NFS-e via Focus NFe** (~R$109/mês por CNPJ, 200 docs; padrão validado pelo Simples Dental; abstrair provedor — NFS-e Nacional vai reordenar o mercado).
+3. **v2.2 — Pix/link conciliado via Asaas** (modelo Simples Dental: cada clínica abre a própria conta e cola a API key; Pix R$1,99 fixo/transação; webhook dá baixa automática).
+4. **v3 — Open Finance via Pluggy** (piso ~R$2.500/mês — só com escala; nenhum concorrente tem = diferencial guardado). DRE/centro de custo, caixa diário com sangria e TISS/glosas: v3+, sob demanda.
+
+## 5-bis. Navegação do app (Onda 2 — prompt 8)
+- **Breadcrumbs** em toda página abaixo do nível 1 (`Ajustes → Usuários`, `Consultas → Revisão`, `Pacientes → {nome}`), via componente `PageHeader` (breadcrumb + título + ações) em `@repo/ui`; itens intermediários clicáveis; o atual é texto.
+- **Sidebar com accordion**: itens com subpáginas (hoje só Ajustes: Usuários, Cobrança) viram grupo expansível — expande automático quando a rota está ativa, chevron, estado persistido; RBAC por subitem. Mobile tab bar inalterada (subpáginas acessíveis pela página índice + breadcrumb).
+- Toda página deve ter caminho de volta óbvio sem depender da sidebar.
+
+## 6. Site institucional (`apps/site`) — rev. Onda 2
+- Landing entregue (Épico 3). **Decisão 20/07 (tarde): o site vira institucional COMPLETO**, não só landing. O web foca 100% na experiência do dashboard.
+- **Domínios**: site `zymamed.com.br` · dashboard `dashboard.zymamed.com.br`. Envs: `NEXT_PUBLIC_APP_URL` (dashboard) e nova `NEXT_PUBLIC_SITE_URL` (site) — o web usa a segunda para linkar páginas institucionais/legais.
+- **Páginas do site**: Home (landing atual) · `/planos` (página completa: cards + tabela comparativa + FAQ de cobrança) · `/sobre` · `/contato` · `/privacidade` e `/termos` (canônicas aqui) · 404.
+- **Fluxo de assinatura**: CTA de plano no site → `dashboard.zymamed.com.br/signup?plano=SOLO|CLINICA|PRO&intervalo=mensal|anual` → o param atravessa signup → onboarding → `/ajustes/cobranca`, que pré-seleciona o plano/intervalo clicado.
+- **Conteúdo legal compartilhado**: texto versionado sai de `apps/web/lib/legal-terms.ts` para `packages/contracts/src/legal.ts` (dados puros); site renderiza as canônicas; o web mantém `/privacidade` (o TermsGate e o signup precisam dela logada) renderizando o MESMO conteúdo — zero duplicação de texto.
+- Contato v1: e-mail + canais (sem backend de formulário por ora).
+
+## 6-bis. Copy e linguagem (Onda 2 — prompt 9)
+### Tom
+Sóbrio-humano, direto, sem tiques de IA: **zero travessão (—) em texto de UI** (reescrever com vírgula, dois-pontos ou frases separadas; ~150 ocorrências no web, 26 no site — mapa no prompt), sem hype ("revolucione", "desbloqueie" — já ausentes, manter assim), botões começam com verbo, mensagens de erro dizem o que fazer.
+### Linguagem neutra de gênero ✅ decidido 20/07
+Tratar papéis por FUNÇÃO, nunca por gênero. **Enums internos não mudam** (MEDICO/SECRETARIA/ADMIN são códigos de banco); muda TUDO que é visível:
+| Código | Label antigo | **Label novo (oficial)** |
+|---|---|---|
+| MEDICO | "Médico(a)" | **Profissional de saúde** |
+| SECRETARIA | "Secretária(o)" | **Recepção** |
+| ADMIN | "Administrador(a)" | **Gestão** |
+| ADMIN,MEDICO | "Administrador(a) + Médico(a)" | **Gestão + Profissional de saúde** |
+- Fonte única: `TEAM_ROLE_LABEL` em `packages/contracts/src/team.ts` (propaga para badges, selects, aceite de convite).
+- Copy derivada: "Secretárias ilimitadas, não pagam" → "**Equipe de recepção ilimitada, sem custo**" · "Até 3 médicos inclusos" → "**Até 3 profissionais de saúde**" · "Médico extra" → "**Profissional adicional**" · "Médicos na clínica" → "**Profissionais de saúde**" · "Convidar secretária" → "**Convidar para a recepção**" · "Sou médico(a) e atendo sozinho(a) ou com secretária" → "**Atendo em consultório próprio, com ou sem apoio de recepção**" · placeholders "Dr(a). Fulano" → nomes sem título ("Consultório Silva", "Ana Souza").
+- Tagline "O médico é o autor" → "**A autoria é sempre do profissional**" (site/app). Exceção: `legal-terms.ts` (texto jurídico) NÃO se mexe — entra no checklist do Dudu (`03-validacao-juridica.md`).
+- Cobrança por seat continua contando papel MEDICO; a copy fala "por profissional de saúde" (alinhado ao mercado, iClinic cobra assim).
 - Objetivo: funil self-service → CTA "Testar grátis por 14 dias" → `/signup`. Secundário: "Ver preços", "Entrar".
 - Seções: Hero (slogan "Menos tela, mais paciente" + subheadline do scribe + CTA + mock do app) · Como funciona (3 passos: atenda falando → revise e aprove → documentos assinados) · Features (agenda, pacientes, prontuário IA, documentos ICP, compartilhamento LGPD) · Confiança (LGPD, CFM 2.381/2024, criptografia, áudio descartado após transcrição, "o médico é o autor") · **Planos** (matriz do §1.2 + cupom FUNDADOR + trial) · FAQ (certificado digital, LGPD, cancelamento, migração) · Footer (privacidade, contato).
 - Copy pt-BR, tom sóbrio-humano (sem hype de IA); design system Clinical Emerald existente; mobile-first; dark mode ok; sem tracking de terceiros na v1.
