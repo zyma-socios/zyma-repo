@@ -60,21 +60,8 @@ export const PresignedUrlSchema = z.object({
 });
 export type PresignedUrl = z.infer<typeof PresignedUrlSchema>;
 
-/* ------------------------------ Assinatura (stub) ------------------------------ */
-
-export const SignatureRequestSchema = z.object({
-  /** Conteúdo (ou hash) a assinar — o prontuário aprovado. */
-  payloadHash: z.string().min(1),
-  signerId: z.string().min(1),
-});
-export type SignatureRequest = z.infer<typeof SignatureRequestSchema>;
-
-export const SignatureResultSchema = z.object({
-  provider: z.string(),
-  signatureId: z.string(),
-  signedAt: z.coerce.date(),
-});
-export type SignatureResult = z.infer<typeof SignatureResultSchema>;
+/* Assinatura ICP: contratos REAIS em ./signature.ts (Épico 5 — o stub antigo
+   payloadHash/signerId foi substituído pelo fluxo PSC completo). */
 
 /* ------------------------------- WhatsApp (stub) ------------------------------- */
 

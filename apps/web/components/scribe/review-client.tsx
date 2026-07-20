@@ -69,6 +69,7 @@ export function ReviewClient({
   documents,
   shareLinks,
   canApprove,
+  signatureSlot,
 }: {
   sessionId: string;
   patient: { id: string; name: string; hasBirthDate: boolean };
@@ -86,6 +87,8 @@ export function ReviewClient({
   documents: IssuedDocument[];
   shareLinks: ExistingShareLink[];
   canApprove: boolean;
+  /** Painel de assinatura ICP (Épico 5) — renderizado após a aprovação. */
+  signatureSlot?: React.ReactNode;
 }) {
   const router = useRouter();
   const [templateId, setTemplateId] = useState(
@@ -163,7 +166,7 @@ export function ReviewClient({
       toast.error(res.error);
       return;
     }
-    toast.success("Prontuário aprovado e assinado.");
+    toast.success("Prontuário aprovado.");
     router.refresh();
   }
 
@@ -187,7 +190,7 @@ export function ReviewClient({
             ) : (
               <>
                 A Zyma rascunhou. <strong className="text-text">Você é o autor</strong>{" "}
-                — revise, edite e assine.
+                — revise, edite e aprove.
               </>
             )}
           </p>
@@ -195,7 +198,7 @@ export function ReviewClient({
         {readOnly ? (
           <Badge variant="primary">
             <ShieldCheck aria-hidden />
-            Assinado
+            Aprovado
           </Badge>
         ) : (
           <Badge variant="success">Rascunho pronto</Badge>
@@ -300,25 +303,26 @@ export function ReviewClient({
                   <AlertDialogTrigger asChild>
                     <Button type="button" loading={approving} className="text-on-primary">
                       <ShieldCheck aria-hidden className="size-5" strokeWidth={1.5} />
-                      Aprovar e assinar
+                      Aprovar prontuário
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle className="text-text">
-                        Aprovar e assinar o prontuário?
+                        Aprovar o prontuário?
                       </AlertDialogTitle>
                       <AlertDialogDescription>
                         Você confirma a autoria deste registro. Após a aprovação o
                         prontuário fica <strong>imutável</strong> (snapshot com
                         hash de integridade) e não pode ser editado — apenas
-                        complementado em consultas futuras.
+                        complementado em consultas futuras. A assinatura digital
+                        ICP-Brasil é um passo opcional depois da aprovação.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Voltar</AlertDialogCancel>
                       <AlertDialogAction onClick={approve}>
-                        Aprovar e assinar
+                        Aprovar prontuário
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -370,6 +374,8 @@ export function ReviewClient({
             documents={documents}
             enabled={readOnly && canApprove}
           />
+
+          {readOnly && canApprove && signatureSlot}
 
           <ShareDialog
             patientId={patient.id}

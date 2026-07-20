@@ -3,28 +3,11 @@ import type {
   ASRResult,
   LLMStructureRequest,
   LLMStructureResult,
-  SignatureRequest,
-  SignatureResult,
   WhatsAppMessage,
 } from "@repo/contracts";
 import type { ASRPort } from "../ports/asr";
 import type { LLMPort } from "../ports/llm";
-import type { SignaturePort } from "../ports/signature";
 import type { WhatsAppPort } from "../ports/whatsapp";
-
-/**
- * Implementação placeholder do SignaturePort (MVP). A integração real
- * (ICP-Brasil) substitui esta classe sem tocar no resto do domínio.
- */
-export class NoopSignatureAdapter implements SignaturePort {
-  async sign(request: SignatureRequest): Promise<SignatureResult> {
-    return {
-      provider: "noop",
-      signatureId: `noop_${request.payloadHash.slice(0, 16)}`,
-      signedAt: new Date(),
-    };
-  }
-}
 
 /**
  * Implementação placeholder do WhatsAppPort (pós-MVP). Loga e descarta.

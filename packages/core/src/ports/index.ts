@@ -9,5 +9,11 @@ export type {
   ParseWebhookInput,
   SyncQuantityInput,
 } from "./payment";
-export type { SignaturePort } from "./signature";
+export type {
+  SignaturePort,
+  CreateAuthLinkRequest,
+  CompleteAuthRequest,
+  SignPdfRequest,
+  SignPdfResult,
+} from "./signature";
 export type { WhatsAppPort } from "./whatsapp";

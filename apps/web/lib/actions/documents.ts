@@ -104,6 +104,7 @@ export async function getDocumentUrl(
     tx.document.findUnique({ where: { id: documentId } }),
   );
   if (!doc) return { ok: false, error: "Documento não encontrado." };
-  const { url } = await buildStorage().getDownloadUrl(doc.pdfKey, 900);
+  // Épico 5: com assinatura ICP, o download é a versão assinada.
+  const { url } = await buildStorage().getDownloadUrl(doc.signedPdfKey ?? doc.pdfKey, 900);
   return { ok: true, data: { url } };
 }

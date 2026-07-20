@@ -60,3 +60,33 @@ export class PaymentError extends DomainError {
     super("payment.failed", message, options);
   }
 }
+
+/* ── Assinatura digital ICP (Épico 5) — erros de 1ª classe ────────────── */
+
+/** Sessão/token do PSC expirou ou foi revogada: reconectar o certificado. */
+export class SignatureAuthExpiredError extends DomainError {
+  constructor(message = "A sessão do certificado expirou — conecte novamente.") {
+    super("signature.auth_expired", message);
+  }
+}
+
+/** Conta BRy sem créditos de assinatura. */
+export class SignatureNoCreditsError extends DomainError {
+  constructor(message = "Sem créditos de assinatura no provedor.") {
+    super("signature.no_credits", message);
+  }
+}
+
+/** O titular negou a operação no app do PSC (PIN/push recusado). */
+export class SignatureRejectedError extends DomainError {
+  constructor(message = "Assinatura negada no aplicativo do certificado.") {
+    super("signature.rejected", message);
+  }
+}
+
+/** Falha genérica de assinatura (rede, payload, certificado revogado...). */
+export class SignatureError extends DomainError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super("signature.failed", message, options);
+  }
+}

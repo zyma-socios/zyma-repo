@@ -97,7 +97,7 @@ export function DocumentsPanel({
       <h2 className="mb-3 text-sm font-bold text-text">Documentos</h2>
       {!enabled && (
         <p className="mb-3 text-xs text-muted">
-          Disponível após aprovar e assinar o prontuário.
+          Disponível após aprovar o prontuário.
         </p>
       )}
       <div className="flex flex-col gap-1.5">
@@ -146,6 +146,15 @@ export function DocumentsPanel({
               e a nota de emissão eletrônica (CFM 2.381/2024).
             </DialogDescription>
           </DialogHeader>
+
+          {kind === "RECEITA" && (
+            <p className="rounded-lg border border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] p-3 text-xs leading-relaxed text-text">
+              <strong>Medicamentos de controle especial (Portaria 344):</strong>{" "}
+              use o receituário físico por enquanto — a receita eletrônica de
+              controlados exige integração com o SNCR (RDC Anvisa 1.000/2025),
+              ainda não disponível na Zyma.
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="doc-body">Conteúdo</Label>
             <Textarea

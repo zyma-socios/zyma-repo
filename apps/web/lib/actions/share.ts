@@ -190,7 +190,8 @@ export async function validateShareAccess(
       docs.map(async (d) => ({
         title: d.title,
         kind: d.kind,
-        url: (await storage.getDownloadUrl(d.pdfKey, 600)).url,
+        // Épico 5: o paciente recebe a versão ASSINADA quando ela existir.
+        url: (await storage.getDownloadUrl(d.signedPdfKey ?? d.pdfKey, 600)).url,
       })),
     );
 
