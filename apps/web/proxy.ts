@@ -32,6 +32,6 @@ export const config = {
   // (assinatura HMAC), storage local de dev, as páginas públicas /p/ (token +
   // 2º fator) e /accept-invitation (o convidado ainda não tem sessão).
   matcher: [
-    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/scribe|api/deepgram|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

@@ -1,0 +1,290 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { Download, FileText, Search, Stethoscope } from "lucide-react";
+import { toast } from "sonner";
+import {
+  DOCUMENT_KIND_LABEL,
+  DocumentKindSchema,
+  type DocumentKind,
+} from "@repo/contracts";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import { Input } from "@repo/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/select";
+import { getDocumentUrl } from "@/lib/actions/documents";
+import { EmptyState } from "@/components/dashboard/empty-state";
+
+/**
+ * Lista de documentos emitidos (Épico 4) — usada na página /documentos
+ * (variante completa, filtros na URL) e na aba Documentos da ficha
+ * (variant="compact": sem filtros nem coluna de paciente).
+ * Tolerante ao Épico 5: `signed` vira badge "Assinado ICP" quando presente.
+ */
+
+export interface DocumentRow {
+  id: string;
+  createdAtISO: string;
+  kind: DocumentKind;
+  title: string;
+  patientId: string;
+  patientName: string;
+  issuerName: string;
+  /** Sessão de consulta de origem (para "Ver consulta"), se resolvida. */
+  sessionId: string | null;
+  /** Assinatura ICP (Épico 5) — badge quando true. */
+  signed?: boolean;
+}
+
+const KIND_BADGE: Record<DocumentKind, "info" | "success" | "warning"> = {
+  RECEITA: "success",
+  ATESTADO: "info",
+  PEDIDO_EXAME: "warning",
+};
+
+export function DocumentsList({
+  documents,
+  patients = [],
+  variant = "full",
+  hasMore = false,
+  total,
+}: {
+  documents: DocumentRow[];
+  /** Para o filtro por paciente (variante completa). */
+  patients?: { id: string; name: string }[];
+  variant?: "full" | "compact";
+  hasMore?: boolean;
+  total?: number;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
+  const [q, setQ] = useState(searchParams.get("q") ?? "");
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const compact = variant === "compact";
+
+  function updateParams(patch: Record<string, string | null>) {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null || value === "" || value === "todos") params.delete(key);
+      else params.set(key, value);
+    }
+    params.delete("n"); // filtro novo reseta a paginação
+    startTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    });
+  }
+
+  function loadMore() {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("n", String(documents.length + 50));
+    startTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    });
+  }
+
+  async function download(row: DocumentRow) {
+    setBusyId(row.id);
+    const res = await getDocumentUrl(row.id);
+    setBusyId(null);
+    if (!res.ok || !res.data) {
+      toast.error(res.ok ? "Falha ao gerar o link." : res.error);
+      return;
+    }
+    window.open(res.data.url, "_blank", "noopener");
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {!compact && (
+        <form
+          role="search"
+          aria-label="Filtrar documentos"
+          onSubmit={(e) => {
+            e.preventDefault();
+            updateParams({ q: q.trim() || null });
+          }}
+          className="flex flex-wrap items-end gap-3"
+        >
+          <div className="relative min-w-56 flex-1">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+              strokeWidth={1.5}
+            />
+            <Input
+              aria-label="Buscar por título"
+              placeholder="Buscar por título…"
+              className="pl-9"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+
+          <Select
+            value={searchParams.get("tipo") ?? "todos"}
+            onValueChange={(v) => updateParams({ tipo: v })}
+          >
+            <SelectTrigger aria-label="Filtrar por tipo" className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos os tipos</SelectItem>
+              {DocumentKindSchema.options.map((kind) => (
+                <SelectItem key={kind} value={kind}>
+                  {DOCUMENT_KIND_LABEL[kind]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {patients.length > 0 && (
+            <Select
+              value={searchParams.get("paciente") ?? "todos"}
+              onValueChange={(v) => updateParams({ paciente: v })}
+            >
+              <SelectTrigger aria-label="Filtrar por paciente" className="w-52">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos os pacientes</SelectItem>
+                {patients.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          <div className="flex items-end gap-2">
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+              De
+              <Input
+                type="date"
+                aria-label="Emitidos a partir de"
+                className="w-36"
+                defaultValue={searchParams.get("de") ?? ""}
+                onChange={(e) => updateParams({ de: e.target.value || null })}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+              Até
+              <Input
+                type="date"
+                aria-label="Emitidos até"
+                className="w-36"
+                defaultValue={searchParams.get("ate") ?? ""}
+                onChange={(e) => updateParams({ ate: e.target.value || null })}
+              />
+            </label>
+            <Button type="submit" variant="tonal" size="md" loading={isPending}>
+              Filtrar
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {typeof total === "number" && !compact && (
+        <p aria-live="polite" className="text-sm text-text-2">
+          {total === 0
+            ? "Nenhum documento encontrado."
+            : `${total} documento${total > 1 ? "s" : ""} encontrado${total > 1 ? "s" : ""}.`}
+        </p>
+      )}
+
+      {documents.length === 0 ? (
+        <EmptyState
+          icon={<FileText strokeWidth={1.5} />}
+          title={
+            compact ? "Nenhum documento deste paciente" : "Nenhum documento por aqui"
+          }
+          description="Receitas, atestados e pedidos de exame emitidos nas consultas aparecem aqui, prontos para baixar."
+        />
+      ) : (
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
+          {documents.map((row) => (
+            <li
+              key={row.id}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
+            >
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="truncate font-semibold">{row.title}</p>
+                <p className="mt-0.5 text-xs text-text-2">
+                  {format(new Date(row.createdAtISO), "d 'de' MMM 'de' yyyy · HH:mm", {
+                    locale: ptBR,
+                  })}
+                  {" · "}
+                  {row.issuerName}
+                  {!compact && (
+                    <>
+                      {" · "}
+                      <Link
+                        href={`/pacientes/${row.patientId}`}
+                        className="rounded-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {row.patientName}
+                      </Link>
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Badge variant={KIND_BADGE[row.kind]}>
+                  {DOCUMENT_KIND_LABEL[row.kind]}
+                </Badge>
+                {row.signed && <Badge variant="primary">Assinado ICP</Badge>}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {row.sessionId && (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={`/consultas/${row.sessionId}/revisao`}>
+                      <Stethoscope aria-hidden className="size-4" strokeWidth={1.5} />
+                      Ver consulta
+                    </Link>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="tonal"
+                  size="sm"
+                  loading={busyId === row.id}
+                  onClick={() => download(row)}
+                >
+                  <Download aria-hidden className="size-4" strokeWidth={1.5} />
+                  Baixar
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {hasMore && (
+        <Button
+          type="button"
+          variant="secondary"
+          className="self-center"
+          loading={isPending}
+          onClick={loadMore}
+        >
+          Carregar mais
+        </Button>
+      )}
+    </div>
+  );
+}
