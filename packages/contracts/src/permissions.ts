@@ -10,6 +10,14 @@ import { RoleSchema, type Role } from "./enums";
  *   conteúdo clínico; não conduz consulta, não emite/assina documento.
  * - Papel composto "ADMIN,MEDICO" (fundador médico) une as permissões.
  * - SECRETARIA lança pagamento no financeiro (decisão 20/07), sem agregados.
+ *
+ * Financeiro v2 (Épico 12, §5.2): ações granulares do ledger.
+ * - read_all: vê tudo (agregados, despesas, repasses de todos).
+ * - read_own: profissional vê as próprias receitas + o próprio repasse.
+ * - record_income: lança/edita/baixa recebimentos (recepção).
+ * - manage_expenses: contas a pagar, transferências, fechamento de repasse.
+ * - manage_settings: contas, categorias, regras de repasse, taxas, preços.
+ * As ações v1 (read/record/manage) seguem válidas para chamadas antigas.
  */
 export const PERMISSION_RESOURCES = {
   patient: ["create", "read", "update", "delete"],
@@ -21,7 +29,16 @@ export const PERMISSION_RESOURCES = {
   share: ["create", "revoke"],
   team: ["create", "read", "update", "delete"],
   billing: ["manage"],
-  financeiro: ["read", "record", "manage"],
+  financeiro: [
+    "read",
+    "record",
+    "manage",
+    "read_all",
+    "read_own",
+    "record_income",
+    "manage_expenses",
+    "manage_settings",
+  ],
   patientStage: ["manage"],
 } as const;
 
@@ -40,7 +57,16 @@ export const ROLE_GRANTS: {
     document: ["read"],
     team: ["create", "read", "update", "delete"],
     billing: ["manage"],
-    financeiro: ["read", "record", "manage"],
+    financeiro: [
+      "read",
+      "record",
+      "manage",
+      "read_all",
+      "read_own",
+      "record_income",
+      "manage_expenses",
+      "manage_settings",
+    ],
     patientStage: ["manage"],
   },
   MEDICO: {
@@ -51,13 +77,13 @@ export const ROLE_GRANTS: {
     document: ["create", "read"],
     signature: ["create"],
     share: ["create", "revoke"],
-    financeiro: ["read"],
+    financeiro: ["read", "read_own"],
   },
   SECRETARIA: {
     patient: ["create", "read", "update"],
     appointment: ["create", "read", "update", "delete"],
     consent: ["create", "read"],
-    financeiro: ["record"],
+    financeiro: ["record", "record_income"],
   },
 };
 

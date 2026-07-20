@@ -521,6 +521,10 @@ model ClinicPricing {
 
 /// Honorário de UMA consulta (1:1 com Appointment — model próprio para não
 /// inchar a agenda). Valores em centavos, BRL only. Recibo NÃO é NFS-e.
+///
+/// DEPRECADO (Épico 12): absorvido pelo ledger FinanceTransaction. Fica sem
+/// drop nesta onda; dados migram via prisma/migrate-finance-v1.ts. Não criar
+/// linhas novas.
 model AppointmentPayment {
   id            String        @id @default(cuid())
   tenantId      String // → organization.id (RLS)
@@ -538,6 +542,115 @@ model AppointmentPayment {
 
   @@index([tenantId])
   @@index([tenantId, status])
+}
+
+/* ─────────────────────── Financeiro v2 (Épico 12) ───────────────────────── */
+
+/// Conta financeira da clínica (multi-contas: Caixa | Banco | Maquininha).
+/// Saldo é DERIVADO: initialCents + transações REALIZADAS da conta.
+/// cardFeeBps = taxa de cartão em basis points (349 = 3,49%), aplicada na
+/// baixa com método CARTAO — o feeCents calculado fica na transação.
+model FinanceAccount {
+  id           String      @id @default(cuid())
+  tenantId     String // → organization.id (RLS)
+  name         String
+  kind         AccountKind @default(CAIXA)
+  initialCents Int         @default(0)
+  cardFeeBps   Int?
+  archived     Boolean     @default(false)
+  createdAt    DateTime    @default(now())
+
+  transactions FinanceTransaction[]
+
+  @@index([tenantId])
+}
+
+/// Plano de contas enxuto: seed system (não deletável) + categorias da
+/// clínica. type restringe onde a categoria aparece (RECEITA ou DESPESA).
+model FinanceCategory {
+  id        String      @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  name      String
+  type      FinanceType
+  system    Boolean     @default(false)
+  archived  Boolean     @default(false)
+  createdAt DateTime    @default(now())
+
+  transactions FinanceTransaction[]
+
+  @@unique([tenantId, type, name])
+  @@index([tenantId])
+}
+
+/// LEDGER único do financeiro (§5.2) — espinha dorsal do v2.
+/// - amountCents é positivo, EXCETO a perna de saída de TRANSFERENCIA
+///   (negativa; o par soma zero e compartilha groupId).
+/// - feeCents = taxa retida na baixa (cartão); líquido = amount - fee.
+/// - groupId agrupa parcelas x/N, série recorrente e o par da transferência.
+/// - competenceAt = regime de competência (default: data do vencimento).
+/// - Vínculos são ids SEM FK (o ledger sobrevive à agenda/auth).
+model FinanceTransaction {
+  id       String        @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  type     FinanceType
+  status   FinanceStatus @default(PREVISTO)
+
+  description String
+  amountCents Int
+  feeCents    Int            @default(0)
+  method      PaymentMethod?
+
+  accountId  String?
+  categoryId String?
+
+  competenceAt DateTime
+  dueDate      DateTime
+  paidAt       DateTime?
+
+  groupId          String?
+  installmentIndex Int?
+  installmentCount Int?
+  recurring        Boolean @default(false)
+
+  appointmentId  String? // → Appointment.id (sem FK)
+  professionalId String? // → user.id (sem FK)
+  patientId      String? // → Patient.id (sem FK)
+
+  receiptPdfKey String?
+  attachmentKey String? // comprovante no storage (prefixo finance/)
+  notes         String?
+  createdBy     String? // → user.id
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  account  FinanceAccount?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  category FinanceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, dueDate])
+  @@index([tenantId, accountId])
+  @@index([tenantId, type, status])
+  @@index([tenantId, appointmentId])
+  @@index([tenantId, groupId])
+  @@index([tenantId, professionalId])
+}
+
+/// Regra de repasse por profissional: % (basis points) ou fixo por consulta,
+/// sobre base BRUTA ou LÍQUIDA de taxa de cartão. Fechamento de período gera
+/// a DESPESA "Repasse" PREVISTA correspondente (baixável como qualquer conta).
+model PayoutRule {
+  id             String     @id @default(cuid())
+  tenantId       String // → organization.id (RLS)
+  professionalId String // → user.id (sem FK)
+  mode           PayoutMode
+  percentBps     Int?
+  fixedCents     Int?
+  base           PayoutBase @default(BRUTO)
+  active         Boolean    @default(true)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([tenantId, professionalId])
+  @@index([tenantId])
 }
 
 /// Idempotência do webhook Stripe: event.id processado. GLOBAL de propósito
@@ -585,6 +698,37 @@ enum PaymentMethod {
   CARTAO
   CONVENIO
   OUTRO
+}
+
+/// Financeiro v2 (Épico 12): natureza do lançamento no ledger.
+enum FinanceType {
+  RECEITA
+  DESPESA
+  TRANSFERENCIA
+}
+
+/// Previsto (a receber/pagar) vs realizado (baixado). Estorno volta a PREVISTO.
+enum FinanceStatus {
+  PREVISTO
+  REALIZADO
+}
+
+enum AccountKind {
+  CAIXA
+  BANCO
+  MAQUININHA
+}
+
+/// Regra de repasse: percentual da receita ou valor fixo por consulta.
+enum PayoutMode {
+  PERCENTUAL
+  FIXO
+}
+
+/// Base do repasse: bruto ou líquido de taxa de cartão.
+enum PayoutBase {
+  BRUTO
+  LIQUIDO
 }
 
 enum AppointmentStatus {

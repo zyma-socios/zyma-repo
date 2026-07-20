@@ -51,6 +51,30 @@ describe("can", () => {
     expect(can("ADMIN", "financeiro", "manage")).toBe(true);
   });
 
+  it("financeiro v2: ADMIN tudo, MEDICO só o próprio, SECRETARIA só recebimentos", () => {
+    // Gestão: todas as ações do ledger.
+    expect(can("ADMIN", "financeiro", "read_all")).toBe(true);
+    expect(can("ADMIN", "financeiro", "read_own")).toBe(true);
+    expect(can("ADMIN", "financeiro", "record_income")).toBe(true);
+    expect(can("ADMIN", "financeiro", "manage_expenses")).toBe(true);
+    expect(can("ADMIN", "financeiro", "manage_settings")).toBe(true);
+    // Profissional: vê as próprias receitas + repasse próprio, nada mais.
+    expect(can("MEDICO", "financeiro", "read_own")).toBe(true);
+    expect(can("MEDICO", "financeiro", "read_all")).toBe(false);
+    expect(can("MEDICO", "financeiro", "record_income")).toBe(false);
+    expect(can("MEDICO", "financeiro", "manage_expenses")).toBe(false);
+    expect(can("MEDICO", "financeiro", "manage_settings")).toBe(false);
+    // Recepção: lança recebimentos, sem agregados nem despesas.
+    expect(can("SECRETARIA", "financeiro", "record_income")).toBe(true);
+    expect(can("SECRETARIA", "financeiro", "read_all")).toBe(false);
+    expect(can("SECRETARIA", "financeiro", "read_own")).toBe(false);
+    expect(can("SECRETARIA", "financeiro", "manage_expenses")).toBe(false);
+    expect(can("SECRETARIA", "financeiro", "manage_settings")).toBe(false);
+    // Papel composto une (gestão + profissional).
+    expect(can("ADMIN,MEDICO", "financeiro", "manage_expenses")).toBe(true);
+    expect(can("ADMIN,MEDICO", "financeiro", "read_own")).toBe(true);
+  });
+
   it("papel vazio ou desconhecido nega tudo", () => {
     expect(can("", "patient", "read")).toBe(false);
     expect(can("owner", "patient", "read")).toBe(false);

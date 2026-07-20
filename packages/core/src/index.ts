@@ -11,6 +11,9 @@ export * from "./errors";
 export * from "./ports/index";
 export * from "./adapters/index";
 
+// Domínio do financeiro v2 (fluxo de caixa, parcelas, recorrência, repasse)
+export * from "./finance/index";
+
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
 export type { ProntuarioRepository, AuditRepository } from "./prontuario/repository";

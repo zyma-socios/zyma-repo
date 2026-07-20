@@ -1,12 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, CreditCard, Settings, Users } from "lucide-react";
-import { can, type ApptType } from "@repo/contracts";
+import { ChevronRight, CreditCard, Settings, Users, Wallet } from "lucide-react";
+import { can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
-import { tenantDb } from "@/lib/tenant";
 import { Card, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import { EmptyState } from "@/components/dashboard/empty-state";
-import { PricingCard } from "@/components/ajustes/pricing-card";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +12,6 @@ export const dynamic = "force-dynamic";
 export default async function AjustesPage() {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "team", "read")) redirect("/");
-
-  const db = await tenantDb();
-  const pricing = await db.clinicPricing.findMany();
-  const initialPricing: Partial<Record<ApptType, number>> = {};
-  for (const p of pricing) initialPricing[p.apptType] = p.priceCents;
 
   const cards = [
     {
@@ -32,6 +25,12 @@ export default async function AjustesPage() {
       icon: CreditCard,
       title: "Cobrança",
       description: "Plano, status da assinatura e portal de pagamento",
+    },
+    {
+      href: "/ajustes/financeiro",
+      icon: Wallet,
+      title: "Financeiro",
+      description: "Contas, categorias, repasses e preços por tipo de consulta",
     },
   ];
 
@@ -60,7 +59,6 @@ export default async function AjustesPage() {
             </Card>
           </Link>
         ))}
-        <PricingCard initial={initialPricing} />
       </div>
 
       <EmptyState

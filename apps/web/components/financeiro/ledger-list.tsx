@@ -1,0 +1,305 @@
+"use client";
+
+import { useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import {
+  BadgeDollarSign,
+  Download,
+  Paperclip,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  Wallet,
+} from "lucide-react";
+import { toast } from "sonner";
+import { PAYMENT_METHOD_LABEL } from "@repo/contracts";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import {
+  getFinanceAttachmentUrl,
+  issueReceipt,
+  uploadFinanceAttachment,
+} from "@/lib/actions/financeiro";
+import { EmptyState } from "@/components/dashboard/empty-state";
+import {
+  CancelTransactionDialog,
+  EditTransactionDialog,
+  SettleDialog,
+} from "./transaction-dialogs";
+import {
+  brl,
+  isOverdue,
+  type AccountOption,
+  type CategoryOption,
+  type FinanceTxRow,
+} from "./types";
+
+/**
+ * Lista do ledger compartilhada por "A receber" e "A pagar". As ações
+ * disponíveis vêm por prop (papel + tipo): baixa/edição/estorno, recibo
+ * (receitas pagas) e comprovante (despesas, gestão).
+ */
+export function LedgerList({
+  rows,
+  accounts,
+  categories,
+  canOperate,
+  canReceipt,
+  canAttach,
+  emptyTitle,
+  emptyDescription,
+}: {
+  rows: FinanceTxRow[];
+  accounts: AccountOption[];
+  categories: CategoryOption[];
+  canOperate: boolean;
+  canReceipt: boolean;
+  canAttach: boolean;
+  emptyTitle: string;
+  emptyDescription: string;
+}) {
+  const router = useRouter();
+  const [settleTarget, setSettleTarget] = useState<FinanceTxRow | null>(null);
+  const [editTarget, setEditTarget] = useState<FinanceTxRow | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<FinanceTxRow | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [attachTargetId, setAttachTargetId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function receipt(row: FinanceTxRow) {
+    setBusyId(row.id);
+    const res = await issueReceipt(row.id);
+    setBusyId(null);
+    if (!res.ok || !res.data) {
+      toast.error(res.ok ? "Falha ao emitir." : res.error);
+      return;
+    }
+    window.open(res.data.url, "_blank", "noopener");
+    router.refresh();
+  }
+
+  async function openAttachment(row: FinanceTxRow) {
+    setBusyId(row.id);
+    const res = await getFinanceAttachmentUrl(row.id);
+    setBusyId(null);
+    if (!res.ok || !res.data) {
+      toast.error(res.ok ? "Falha ao abrir." : res.error);
+      return;
+    }
+    window.open(res.data.url, "_blank", "noopener");
+  }
+
+  function pickAttachment(row: FinanceTxRow) {
+    setAttachTargetId(row.id);
+    fileInputRef.current?.click();
+  }
+
+  async function onFileChosen(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !attachTargetId) return;
+    const formData = new FormData();
+    formData.set("transactionId", attachTargetId);
+    formData.set("file", file);
+    setBusyId(attachTargetId);
+    const res = await uploadFinanceAttachment(formData);
+    setBusyId(null);
+    setAttachTargetId(null);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success("Comprovante anexado.");
+    router.refresh();
+  }
+
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        icon={<Wallet strokeWidth={1.5} />}
+        title={emptyTitle}
+        description={emptyDescription}
+      />
+    );
+  }
+
+  return (
+    <>
+      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
+        {rows.map((row) => {
+          const overdue = isOverdue(row);
+          const dateLabel =
+            row.status === "REALIZADO" && row.paidAtISO
+              ? `pago em ${format(new Date(row.paidAtISO), "d 'de' MMM", { locale: ptBR })}`
+              : `vence ${format(new Date(row.dueDateISO), "d 'de' MMM", { locale: ptBR })}`;
+          return (
+            <li
+              key={row.id}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
+            >
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="truncate font-semibold">
+                  {row.patientId ? (
+                    <Link
+                      href={`/pacientes/${row.patientId}`}
+                      className="rounded-sm underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {row.description}
+                    </Link>
+                  ) : (
+                    row.description
+                  )}
+                  {row.installmentIndex && row.installmentCount ? (
+                    <span className="ml-2 text-xs font-medium text-muted">
+                      {row.installmentIndex}/{row.installmentCount}
+                    </span>
+                  ) : null}
+                </p>
+                <p className="mt-0.5 text-xs text-text-2">
+                  {dateLabel}
+                  {row.categoryName ? ` · ${row.categoryName}` : ""}
+                  {row.professionalName ? ` · ${row.professionalName}` : ""}
+                  {row.accountName ? ` · ${row.accountName}` : ""}
+                  {row.recurring ? " · mensal" : ""}
+                </p>
+              </div>
+
+              <div className="w-28 text-right">
+                <p className="font-semibold">{brl(row.amountCents)}</p>
+                {row.feeCents > 0 ? (
+                  <p className="text-xs text-muted">
+                    líquido {brl(row.amountCents - row.feeCents)}
+                  </p>
+                ) : null}
+              </div>
+
+              <Badge
+                variant={
+                  overdue ? "danger" : row.status === "REALIZADO" ? "success" : "warning"
+                }
+              >
+                {overdue
+                  ? "Vencida"
+                  : row.status === "REALIZADO"
+                    ? `Realizado${row.method ? ` · ${PAYMENT_METHOD_LABEL[row.method]}` : ""}`
+                    : "Previsto"}
+              </Badge>
+
+              <div className="flex items-center gap-1">
+                {canOperate && row.status === "PREVISTO" ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="tonal"
+                      size="sm"
+                      onClick={() => setSettleTarget(row)}
+                    >
+                      <BadgeDollarSign aria-hidden className="size-4" strokeWidth={1.5} />
+                      Baixar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Editar ${row.description}`}
+                      onClick={() => setEditTarget(row)}
+                    >
+                      <Pencil aria-hidden className="size-4" strokeWidth={1.5} />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Excluir ${row.description}`}
+                      onClick={() => setCancelTarget(row)}
+                    >
+                      <Trash2 aria-hidden className="size-4" strokeWidth={1.5} />
+                    </Button>
+                  </>
+                ) : null}
+                {canOperate && row.status === "REALIZADO" ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCancelTarget(row)}
+                  >
+                    <RotateCcw aria-hidden className="size-4" strokeWidth={1.5} />
+                    Estornar
+                  </Button>
+                ) : null}
+                {canReceipt &&
+                row.type === "RECEITA" &&
+                row.status === "REALIZADO" &&
+                row.amountCents > 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    loading={busyId === row.id}
+                    onClick={() => receipt(row)}
+                  >
+                    <Download aria-hidden className="size-4" strokeWidth={1.5} />
+                    Recibo
+                  </Button>
+                ) : null}
+                {canAttach && row.type === "DESPESA" ? (
+                  row.hasAttachment ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      loading={busyId === row.id}
+                      onClick={() => openAttachment(row)}
+                    >
+                      <Paperclip aria-hidden className="size-4" strokeWidth={1.5} />
+                      Comprovante
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      loading={busyId === row.id}
+                      aria-label={`Anexar comprovante em ${row.description}`}
+                      onClick={() => pickAttachment(row)}
+                    >
+                      <Paperclip aria-hidden className="size-4" strokeWidth={1.5} />
+                      Anexar
+                    </Button>
+                  )
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf,image/png,image/jpeg,image/webp"
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+        onChange={onFileChosen}
+      />
+
+      <SettleDialog
+        row={settleTarget}
+        accounts={accounts}
+        onOpenChange={() => setSettleTarget(null)}
+      />
+      <EditTransactionDialog
+        row={editTarget}
+        categories={categories}
+        accounts={accounts}
+        onOpenChange={() => setEditTarget(null)}
+      />
+      <CancelTransactionDialog
+        row={cancelTarget}
+        onOpenChange={() => setCancelTarget(null)}
+      />
+    </>
+  );
+}

@@ -10,6 +10,7 @@ import {
   UpdateAppointmentSchema,
 } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
+import { systemCategoryId } from "@/lib/finance";
 
 /**
  * Server actions da Agenda. Padrão do kanban: requireAppContext (RBAC no
@@ -34,7 +35,7 @@ export async function createAppointment(
     const created = await withTenant(ctx.tenantId, async (tx) => {
       const patient = await tx.patient.findUnique({
         where: { id: parsed.data.patientId },
-        select: { id: true },
+        select: { id: true, name: true },
       });
       if (!patient) throw new Error("Paciente não encontrado.");
       const appt = await tx.appointment.create({
@@ -49,21 +50,31 @@ export async function createAppointment(
           ...(parsed.data.status ? { status: parsed.data.status } : {}),
         },
       });
-      // Financeiro (Épico 6): snapshot do preço default do tipo — o honorário
-      // nasce PENDENTE junto da consulta. Sem pricing configurado, sem linha
-      // (financeiro "desligado" para o tipo).
+      // Financeiro v2 (Épico 12): snapshot do preço default do tipo vira
+      // RECEITA PREVISTA no ledger (categoria Consultas, vencimento = data da
+      // consulta). Sem pricing configurado, sem lançamento (financeiro
+      // "desligado" para o tipo).
       const pricing = await tx.clinicPricing.findUnique({
         where: {
           tenantId_apptType: { tenantId: ctx.tenantId, apptType: appt.type },
         },
       });
       if (pricing) {
-        await tx.appointmentPayment.create({
+        const consultas = await systemCategoryId(tx, ctx.tenantId, "RECEITA", "Consultas");
+        await tx.financeTransaction.create({
           data: {
             tenantId: ctx.tenantId,
+            type: "RECEITA",
+            status: "PREVISTO",
+            description: `Consulta: ${patient.name}`,
+            amountCents: pricing.priceCents,
+            categoryId: consultas,
+            competenceAt: appt.startsAt,
+            dueDate: appt.startsAt,
             appointmentId: appt.id,
-            priceCents: pricing.priceCents,
-            status: "PENDENTE",
+            professionalId: appt.doctorId,
+            patientId: patient.id,
+            createdBy: ctx.userId,
           },
         });
       }
@@ -168,6 +179,16 @@ export async function cancelAppointment(input: unknown): Promise<ActionResult> {
       await tx.appointment.update({
         where: { id: parsed.data.appointmentId },
         data: { status: "CANCELADO" },
+      });
+      // Financeiro v2: consulta cancelada não deve mais cobrar — remove a
+      // receita PREVISTA do ledger (receita já REALIZADA fica; estorno é
+      // decisão manual no financeiro).
+      await tx.financeTransaction.deleteMany({
+        where: {
+          appointmentId: parsed.data.appointmentId,
+          type: "RECEITA",
+          status: "PREVISTO",
+        },
       });
       await tx.auditLog.create({
         data: {
