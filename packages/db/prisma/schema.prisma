@@ -317,8 +317,38 @@ model Document {
   createdBy String // → user.id (médico emissor)
   createdAt DateTime     @default(now())
 
+  // Assinatura ICP (Épico 5). O pdfKey original NUNCA é sobrescrito —
+  // o PDF assinado vive em signedPdfKey (documento imutável).
+  signatureStatus SignatureStatus @default(NAO_ASSINADO)
+  signedPdfKey    String?
+  signatureId     String?
+  signedAt        DateTime?
+  signedBy        String? // → user.id (médico signatário)
+
   @@index([tenantId])
   @@index([tenantId, patientId])
+}
+
+/// Sessão "modo plantão" de assinatura por médico (Épico 5): credencial PSC
+/// (Bird ID etc.) válida por horas — autoriza 1× e assina N documentos.
+/// `credential` guarda o token da sessão KMS: NUNCA logar; limpar ao expirar.
+/// `state` ancora o anti-CSRF do callback enquanto PENDENTE.
+model SignatureSession {
+  id         String    @id @default(cuid())
+  tenantId   String // → organization.id (RLS)
+  userId     String // → user.id (médico)
+  provider   String // PscProvider (BIRDID | VIDAAS | ...)
+  status     String    @default("PENDENTE") // PENDENTE | ATIVA | EXPIRADA
+  state      String? // anti-CSRF do fluxo de autorização
+  /// Path interno de retorno pós-callback (query `from` validada).
+  returnTo   String?
+  credential Json?
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([tenantId, userId])
+  @@index([state])
 }
 
 /// Link seguro de compartilhamento com o paciente (analise-compartilhamento).
@@ -365,7 +395,15 @@ model ProntuarioEntry {
   content     Json // versão final, imutável
   contentHash String? // sha-256 do snapshot (integridade)
   approvedBy  String? // → user.id (médico autor)
+  // Momento da APROVAÇÃO lógica (não confundir com icpSignedAt).
   signedAt    DateTime @default(now())
+
+  // Assinatura ICP do PDF do prontuário (Épico 5). pdfKey = PDF renderizado
+  // (renderProntuarioPdf); signedPdfKey = versão assinada, nunca sobrescreve.
+  pdfKey       String?
+  signedPdfKey String?
+  signatureId  String?
+  icpSignedAt  DateTime?
 
   draft ProntuarioDraft @relation(fields: [draftId], references: [id])
 
@@ -490,6 +528,13 @@ enum Plan {
   SOLO
   CLINICA
   PRO
+}
+
+/// Estado da assinatura ICP de um Document (Épico 5).
+enum SignatureStatus {
+  NAO_ASSINADO
+  ASSINADO
+  ERRO
 }
 
 enum AppointmentStatus {

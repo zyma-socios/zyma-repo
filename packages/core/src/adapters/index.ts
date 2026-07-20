@@ -19,8 +19,9 @@ export {
   type StripePaymentOptions,
 } from "./stripe-payment";
 export {
-  NoopSignatureAdapter,
   NoopWhatsAppAdapter,
   PlaceholderASRAdapter,
   PlaceholderLLMAdapter,
 } from "./placeholder";
+export { MockSignatureAdapter } from "./mock-signature";
+export { BrySignatureAdapter, type BrySignatureOptions } from "./bry-signature";

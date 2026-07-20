@@ -3,8 +3,10 @@ import { can, type StructuredProntuario, type TemplateSection } from "@repo/cont
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
+import { getSignatureState } from "@/lib/actions/signature";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { ReviewClient } from "@/components/scribe/review-client";
+import { SignaturePanel } from "@/components/scribe/signature-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +41,7 @@ export default async function RevisaoPage({
     redirect(`/consultas/${sessionId}`);
   }
 
-  const [documents, shareLinks] = await Promise.all([
+  const [documents, shareLinks, signature] = await Promise.all([
     db.document.findMany({
       where: { patientId: patient.id, ...(draft.entry ? { entryId: draft.entry.id } : {}) },
       orderBy: { createdAt: "desc" },
@@ -50,7 +52,19 @@ export default async function RevisaoPage({
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
+    getSignatureState(),
   ]);
+
+  // Assinatura ICP (Épico 5): só o autor assina os próprios documentos.
+  const signableDocuments = documents
+    .filter((d) => d.createdBy === ctx.userId)
+    .map((d) => ({
+      id: d.id,
+      kind: d.kind,
+      title: d.title,
+      status: d.signatureStatus,
+      signedAtISO: d.signedAt?.toISOString() ?? null,
+    }));
 
   return (
     <div className="relative">
@@ -90,6 +104,26 @@ export default async function RevisaoPage({
           expiresAtISO: l.expiresAt.toISOString(),
         }))}
         canApprove={can(ctx.memberRole, "prontuario", "approve")}
+        signatureSlot={
+          can(ctx.memberRole, "signature", "create") ? (
+            <SignaturePanel
+              sessionId={sessionId}
+              entry={
+                draft.entry && draft.entry.approvedBy === ctx.userId
+                  ? {
+                      id: draft.entry.id,
+                      icpSignedAtISO: draft.entry.icpSignedAt?.toISOString() ?? null,
+                    }
+                  : null
+              }
+              documents={signableDocuments}
+              connected={signature.connected}
+              provider={signature.provider}
+              expiresAtISO={signature.expiresAtISO}
+              hasCrm={signature.hasCrm}
+            />
+          ) : null
+        }
       />
     </div>
   );
