@@ -42,7 +42,7 @@ const appUrl = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 function assertCanSign(ctx: AppContext): string | null {
   return can(ctx.memberRole, "signature", "create")
     ? null
-    : "Somente médicos assinam digitalmente.";
+    : "Somente profissionais de saúde assinam digitalmente.";
 }
 
 async function requireCrm(userId: string): Promise<string | null> {
@@ -65,9 +65,9 @@ function friendlySignatureError(error: unknown): string {
   if (error instanceof DomainError) {
     switch (error.code) {
       case "signature.auth_expired":
-        return "A sessão do certificado expirou — conecte o certificado novamente.";
+        return "A sessão do certificado expirou. Conecte o certificado novamente.";
       case "signature.no_credits":
-        return "A conta de assinaturas está sem créditos — fale com o suporte.";
+        return "A conta de assinaturas está sem créditos. Fale com o suporte.";
       case "signature.rejected":
         return "A assinatura foi negada no aplicativo do certificado (PIN/push).";
       default:

@@ -15,7 +15,7 @@ type ActionResult = { ok: true } | { ok: false; error: string };
 
 export async function recordTermsAcceptance(): Promise<ActionResult> {
   const session = await getSession();
-  if (!session) return { ok: false, error: "Sessão expirada — entre novamente." };
+  if (!session) return { ok: false, error: "Sessão expirada. Entre novamente." };
 
   const hdrs = await headers();
   const ip = (hdrs.get("x-forwarded-for") ?? hdrs.get("x-real-ip") ?? "local")

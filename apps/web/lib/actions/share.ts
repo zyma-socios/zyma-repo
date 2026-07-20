@@ -35,7 +35,7 @@ export async function createShareLink(
 ): Promise<ActionResult<{ url: string; code: string | null; linkId: string }>> {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "share", "create")) {
-    return { ok: false, error: "Somente o médico compartilha o prontuário." };
+    return { ok: false, error: "Somente profissionais de saúde compartilham o prontuário." };
   }
 
   const parsed = CreateShareLinkSchema.safeParse(input);
@@ -58,7 +58,7 @@ export async function createShareLink(
     if (!patient?.birthDate) {
       return {
         ok: false,
-        error: "Paciente sem data de nascimento cadastrada — use o código de 6 dígitos.",
+        error: "Paciente sem data de nascimento cadastrada. Use o código de 6 dígitos.",
       };
     }
     secondFactorHash = sha256(
@@ -98,7 +98,7 @@ export async function createShareLink(
 export async function revokeShareLink(linkId: string): Promise<ActionResult> {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "share", "revoke")) {
-    return { ok: false, error: "Somente o médico revoga compartilhamentos." };
+    return { ok: false, error: "Somente profissionais de saúde revogam compartilhamentos." };
   }
   const res = await prisma.patientShareLink.updateMany({
     where: { id: linkId, tenantId: ctx.tenantId, revokedAt: null },
@@ -141,7 +141,7 @@ export async function validateShareAccess(
   const hdrs = await headers();
   const ip = (hdrs.get("x-forwarded-for") ?? "local").split(",")[0]!.trim();
   if (!rateLimit(`share:${token.slice(0, 8)}:${ip}`, { max: 8, windowMs: 15 * 60_000 })) {
-    return { ok: false, error: "Muitas tentativas — aguarde alguns minutos." };
+    return { ok: false, error: "Muitas tentativas. Aguarde alguns minutos." };
   }
 
   const link = await prisma.patientShareLink.findUnique({
@@ -163,7 +163,7 @@ export async function validateShareAccess(
   const factorOk = sha256(onlyDigits(secondFactor)) === link.secondFactorHash;
   if (!factorOk) {
     await log(false, link.id);
-    return { ok: false, error: "Verificação incorreta — confira e tente de novo." };
+    return { ok: false, error: "Verificação incorreta. Confira e tente de novo." };
   }
   await log(true, link.id);
 

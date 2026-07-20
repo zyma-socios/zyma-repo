@@ -140,13 +140,13 @@ export function TeamClient({
           </h1>
           <p className="mt-1 text-sm text-text-2">
             {consultorio
-              ? "Convide sua secretária — ela cuida da agenda e do cadastro, sem acesso ao prontuário."
-              : "Convide médicos, secretárias e administradores. Cada papel vê só o que precisa."}
+              ? "Convide sua equipe de recepção: agenda e cadastro, sem acesso ao prontuário."
+              : "Convide profissionais de saúde, recepção e gestão. Cada papel vê só o que precisa."}
           </p>
         </div>
         <Button onClick={() => openInvite(consultorio ? "SECRETARIA" : "MEDICO")}>
           <MailPlus strokeWidth={1.5} />
-          {consultorio ? "Convidar secretária" : "Convidar"}
+          {consultorio ? "Convidar para a recepção" : "Convidar"}
         </Button>
       </div>
 
@@ -351,12 +351,12 @@ function InviteDialog({
             </Select>
             <p className="text-sm text-muted">
               {role === "SECRETARIA"
-                ? "Agenda e cadastro de pacientes — sem acesso ao prontuário."
+                ? "Agenda e cadastro de pacientes, sem acesso ao prontuário."
                 : role === "ADMIN"
-                  ? "Gestão da clínica (equipe, cobrança) — sem conteúdo clínico."
+                  ? "Gestão da clínica (equipe, cobrança), sem conteúdo clínico."
                   : role === "ADMIN,MEDICO"
-                    ? "Atende como médico(a) e administra a clínica."
-                    : "Atende, aprova prontuários e emite documentos. Conta como seat."}
+                    ? "Atende e também administra a clínica."
+                    : "Atende, aprova prontuários e emite documentos. Conta na assinatura."}
             </p>
           </div>
           <DialogFooter>
@@ -415,7 +415,7 @@ function ChangeRoleDialog({
           <DialogTitle>Trocar papel</DialogTitle>
           <DialogDescription>
             {member
-              ? `Defina o papel de ${member.name} na clínica. Médicos contam como seat na assinatura.`
+              ? `Defina o papel de ${member.name} na clínica. Profissionais de saúde contam na assinatura.`
               : null}
           </DialogDescription>
         </DialogHeader>

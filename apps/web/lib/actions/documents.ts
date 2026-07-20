@@ -26,7 +26,7 @@ export async function issueDocument(
 ): Promise<ActionResult<{ documentId: string; url: string }>> {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "document", "create")) {
-    return { ok: false, error: "Somente o médico emite documentos." };
+    return { ok: false, error: "Somente profissionais de saúde emitem documentos." };
   }
 
   const parsed = IssueDocumentSchema.safeParse(input);
@@ -65,7 +65,7 @@ export async function issueDocument(
           patientId,
           entryId: entryId ?? null,
           kind,
-          title: `${DOCUMENT_KIND_LABEL[kind]} — ${patient.name}`,
+          title: `${DOCUMENT_KIND_LABEL[kind]} de ${patient.name}`,
           pdfKey: key,
           createdBy: ctx.userId,
         },
@@ -98,7 +98,7 @@ export async function getDocumentUrl(
 ): Promise<ActionResult<{ url: string }>> {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "document", "read")) {
-    return { ok: false, error: "Somente o médico emite documentos." };
+    return { ok: false, error: "Somente profissionais de saúde emitem documentos." };
   }
   const doc = await withTenant(ctx.tenantId, (tx) =>
     tx.document.findUnique({ where: { id: documentId } }),
