@@ -17,10 +17,12 @@ import {
   FormLabel,
   FormMessage,
 } from "@repo/ui/form";
+import { Checkbox } from "@repo/ui/checkbox";
 import { Input } from "@repo/ui/input";
 import { PasswordInput } from "@repo/ui/password-input";
 import { authClient } from "@/lib/auth-client";
 import { safeInternalPath } from "@/lib/redirect";
+import { TERMS_VERSION } from "@/lib/legal-terms";
 import { AuthCard } from "@/components/auth/auth-card";
 import { CheckEmail } from "@/components/auth/check-email";
 import { AuthDivider, GoogleButton } from "@/components/auth/google-button";
@@ -35,8 +37,9 @@ function SignupForm() {
 
   const form = useForm<SignupInput>({
     resolver: zodResolver(SignupSchema),
-    defaultValues: { name: "", email: "", password: "" },
+    defaultValues: { name: "", email: "", password: "", acceptedTerms: false },
   });
+  const acceptedTerms = form.watch("acceptedTerms");
 
   async function onSubmit(values: SignupInput) {
     setEmailTaken(false);
@@ -44,6 +47,9 @@ function SignupForm() {
       name: values.name,
       email: values.email,
       password: values.password,
+      // Evidência de aceite (Épico 7): o hook user.create.after converte em
+      // TermsAcceptance com IP/UA. Sem a caixa marcada o Zod barra antes.
+      acceptedTermsVersion: TERMS_VERSION,
       // Destino do link de verificação: já logado, cai no passo 2 (clínica)
       // — ou de volta ao convite, quando veio de lá.
       callbackURL: redirectTo,
@@ -159,6 +165,40 @@ function SignupForm() {
               )}
             />
 
+            <FormField
+              control={form.control}
+              name="acceptedTerms"
+              render={({ field }) => (
+                <FormItem>
+                  <div className="flex items-start gap-2">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={(v) => field.onChange(v === true)}
+                        aria-describedby="termos-desc"
+                      />
+                    </FormControl>
+                    <FormLabel
+                      id="termos-desc"
+                      className="cursor-pointer text-sm font-normal leading-snug text-text-2"
+                    >
+                      Li e concordo com a{" "}
+                      <Link
+                        href="/privacidade"
+                        target="_blank"
+                        className="font-semibold text-primary underline-offset-4 hover:underline"
+                      >
+                        Política de Privacidade e os Termos de Uso e
+                        Consentimento
+                      </Link>
+                      .
+                    </FormLabel>
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
             <Button
               type="submit"
               className="w-full"
@@ -170,7 +210,12 @@ function SignupForm() {
         </Form>
 
         <AuthDivider />
-        <GoogleButton label="Continuar com o Google" callbackURL={redirectTo} />
+        <GoogleButton
+          label="Continuar com o Google"
+          callbackURL={redirectTo}
+          disabled={!acceptedTerms}
+          disabledHint="Marque o aceite da Política e dos Termos para continuar com o Google."
+        />
 
         <p className="mt-6 text-center text-sm text-text-2">
           Já tenho conta —{" "}

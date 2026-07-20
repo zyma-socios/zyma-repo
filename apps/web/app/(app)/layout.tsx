@@ -1,7 +1,10 @@
 import { requireAppContext } from "@/lib/app-context";
 import { ensureDailyNotifications, getNotifications } from "@/lib/notifications";
+import { hasAcceptedCurrentTerms } from "@/lib/terms-acceptance";
+import { TERMS_VERSION } from "@/lib/legal-terms";
 import { AppShell } from "@/components/dashboard/app-shell";
 import { AssistantFab } from "@/components/dashboard/assistant-fab";
+import { TermsGate } from "@/components/legal/terms-gate";
 
 // Sessão via headers() em toda página do app — renderização dinâmica.
 export const dynamic = "force-dynamic";
@@ -15,6 +18,10 @@ export default async function AppLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const ctx = await requireAppContext({ skipBillingGate: true });
+
+  // Re-aceite de termos (Épico 7): sem aceite da versão corrente → dialog
+  // bloqueante por cima do app. Rotas públicas/API ficam fora (grupo (app)).
+  const accepted = await hasAcceptedCurrentTerms(ctx.userId);
 
   // Notificações por regra (consultas de hoje, retornos próximos): geração
   // lazy 1×/dia na primeira visita, depois só leitura.
@@ -32,6 +39,7 @@ export default async function AppLayout({
       notifications={notifications}
     >
       {children}
+      {!accepted && <TermsGate version={TERMS_VERSION} />}
       <AssistantFab />
     </AppShell>
   );

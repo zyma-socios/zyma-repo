@@ -37,9 +37,14 @@ function GoogleMark() {
 export function GoogleButton({
   label,
   callbackURL = "/",
+  disabled = false,
+  disabledHint,
 }: {
   label: string;
   callbackURL?: string;
+  /** Gate externo (ex.: aceite de termos no signup) — Épico 7. */
+  disabled?: boolean;
+  disabledHint?: string;
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,16 +67,20 @@ export function GoogleButton({
 
   return (
     <div className="flex flex-col gap-2">
-      <Button
-        type="button"
-        variant="secondary"
-        className="w-full border-border text-text hover:bg-surface-2"
-        onClick={handleClick}
-        loading={loading}
-      >
-        <GoogleMark />
-        {label}
-      </Button>
+      {/* span wrapper: tooltip nativo funciona mesmo com o botão disabled. */}
+      <span title={disabled ? disabledHint : undefined} className="block w-full">
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full border-border text-text hover:bg-surface-2"
+          onClick={handleClick}
+          loading={loading}
+          disabled={disabled}
+        >
+          <GoogleMark />
+          {label}
+        </Button>
+      </span>
       {error && (
         <p role="alert" className="text-xs leading-normal text-danger">
           {error}

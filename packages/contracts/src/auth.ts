@@ -22,6 +22,10 @@ export const SignupSchema = z.object({
   name: z.string().min(2, "Informe seu nome."),
   email: AuthEmailSchema,
   password: z.string().min(8, "Mínimo 8 caracteres."),
+  // Aceite obrigatório (Épico 7 §3.2): o cadastro só existe com a caixa marcada.
+  acceptedTerms: z.boolean().refine((v) => v === true, {
+    message: "É preciso aceitar a Política de Privacidade e os Termos para criar a conta.",
+  }),
 });
 export type SignupInput = z.infer<typeof SignupSchema>;
 
