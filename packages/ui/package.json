@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "exports": {
+    "./styles/*": "./src/styles/*",
     "./*": "./src/*.tsx"
   },
   "scripts": {
