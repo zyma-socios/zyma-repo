@@ -10,7 +10,7 @@ const inter = Inter({
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://zyma.com.br"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://zymamed.com.br"),
   title: "Zyma — Prontuário com IA que devolve seu tempo",
   description:
     "A Zyma escuta a consulta, escreve o prontuário e emite receitas e atestados prontos para assinar. O médico revisa e aprova — menos tela, mais paciente. LGPD by design.",

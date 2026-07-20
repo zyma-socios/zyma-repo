@@ -23,12 +23,15 @@ export function PlanPicker({
   highlight,
   action,
   ctaLabel = "Assinar — 14 dias grátis",
+  initialInterval = "month",
 }: {
   highlight: PlanId;
   action: (formData: FormData) => Promise<void>;
   ctaLabel?: string;
+  /** Intervalo pré-selecionado (ex.: plano clicado no site — Épico 10). */
+  initialInterval?: BillingInterval;
 }) {
-  const [interval, setInterval] = useState<BillingInterval>("month");
+  const [interval, setInterval] = useState<BillingInterval>(initialInterval);
 
   return (
     <div className="flex flex-col gap-5">

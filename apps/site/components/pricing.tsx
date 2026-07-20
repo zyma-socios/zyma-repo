@@ -8,7 +8,7 @@ import {
   formatBRL,
   type BillingInterval,
 } from "@repo/contracts";
-import { SIGNUP_URL } from "@/lib/app-url";
+import { signupWithPlanUrl } from "@/lib/app-url";
 
 /**
  * Planos da landing — preços SEMPRE de PLANS (@repo/contracts), nunca
@@ -122,7 +122,8 @@ export function Pricing() {
               </ul>
 
               <a
-                href={SIGNUP_URL}
+                // Plano + intervalo atravessam signup → onboarding → cobrança.
+                href={signupWithPlanUrl(planId, interval)}
                 className={
                   "mt-6 rounded-sm px-4 py-2.5 text-center text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
                   (featured

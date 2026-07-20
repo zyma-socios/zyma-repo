@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { SignupSchema, type SignupInput } from "@repo/contracts";
+import { SignupSchema, planQueryString, type SignupInput } from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import { CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import {
@@ -29,9 +29,18 @@ import { AuthDivider, GoogleButton } from "@/components/auth/google-button";
 
 function SignupForm() {
   const searchParams = useSearchParams();
+  // Plano escolhido no site (?plano=&intervalo=) atravessa a verificação de
+  // e-mail via callbackURL e chega à cobrança (Épico 10).
+  const planQuery = planQueryString({
+    plano: searchParams.get("plano"),
+    intervalo: searchParams.get("intervalo"),
+  });
   // Destino pós-verificação (ex.: aceite de convite). Default: onboarding.
-  const redirectTo =
+  const baseRedirect =
     safeInternalPath(searchParams.get("redirect")) ?? "/onboarding";
+  const redirectTo = planQuery
+    ? `${baseRedirect}${baseRedirect.includes("?") ? "&" : "?"}${planQuery}`
+    : baseRedirect;
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [emailTaken, setEmailTaken] = useState(false);
 

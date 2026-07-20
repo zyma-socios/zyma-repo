@@ -61,13 +61,13 @@ export function TermsGate({ version }: { version: string }) {
           <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={1.5} />
           <span>
             O aceite fica registrado com data, hora e versão (evidência LGPD).
-            Leia o documento completo em{" "}
+            Leia{" "}
             <Link
               href="/privacidade"
               target="_blank"
               className="font-semibold text-primary underline-offset-4 hover:underline"
             >
-              zyma.com.br/privacidade
+              o documento completo
             </Link>
             .
           </span>
