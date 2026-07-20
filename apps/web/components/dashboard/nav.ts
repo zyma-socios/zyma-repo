@@ -10,12 +10,22 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/** Subitem de um grupo da sidebar (sem ícone — indenta sob o pai). */
+export interface NavSubItem {
+  href: string;
+  label: string;
+  /** Papéis que veem o subitem (RBAC — a UI esconde; o server revalida). */
+  roles: readonly Role[];
+}
+
 export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
   /** Papéis que veem o item (RBAC — a UI esconde; o server revalida). */
   roles: readonly Role[];
+  /** Subpáginas: o item vira grupo accordion na sidebar (Épico 8). */
+  children?: readonly NavSubItem[];
 }
 
 const ALL: readonly Role[] = ["MEDICO", "SECRETARIA", "ADMIN"];
@@ -29,13 +39,37 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/documentos", label: "Documentos", icon: FileText, roles: ["MEDICO", "ADMIN"] },
   // Financeiro (Épico 6): ADMIN gerencia, MEDICO vê o próprio, SECRETARIA lança.
   { href: "/financeiro", label: "Financeiro", icon: Wallet, roles: ALL },
-  { href: "/ajustes", label: "Ajustes", icon: Settings, roles: ["ADMIN"] },
+  {
+    href: "/ajustes",
+    label: "Ajustes",
+    icon: Settings,
+    roles: ["ADMIN"],
+    children: [
+      { href: "/ajustes/usuarios", label: "Usuários", roles: ["ADMIN"] },
+      { href: "/ajustes/cobranca", label: "Cobrança", roles: ["ADMIN"] },
+    ],
+  },
 ];
 
 export function navItemsFor(role: Role): NavItem[] {
-  return NAV_ITEMS.filter((i) => i.roles.includes(role));
+  return NAV_ITEMS.filter((i) => i.roles.includes(role)).map((i) => {
+    if (!i.children) return i;
+    const children = i.children.filter((c) => c.roles.includes(role));
+    return children.length > 0 ? { ...i, children } : { ...i, children: undefined };
+  });
 }
 
+/**
+ * Item (nível 1) ativo: rota exata ou qualquer subrota — "/ajustes" fica
+ * ativo em "/ajustes/usuarios". O limite de segmento evita falso positivo
+ * em prefixos ("/ajustes-x").
+ */
 export function isActivePath(pathname: string, href: string): boolean {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Subitem do accordion ativo: só na rota exata (o pai marca o restante). */
+export function isActiveSubPath(pathname: string, href: string): boolean {
+  return pathname === href;
 }

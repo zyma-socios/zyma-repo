@@ -8,6 +8,7 @@ import { getAiQuota } from "@/lib/billing";
 import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 import { NewConsultation } from "@/components/scribe/new-consultation";
 
@@ -40,7 +41,13 @@ export default async function NovaConsultaPage({
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
       <Reveal>
-        <h1 className="text-center text-3xl font-bold text-text">Nova consulta</h1>
+        <PageHeader
+          breadcrumbs={[
+            { label: "Consultas", href: "/consultas" },
+            { label: "Nova consulta" },
+          ]}
+          title="Nova consulta"
+        />
       </Reveal>
       {aiQuota.exhausted && (
         <Reveal index={1}>

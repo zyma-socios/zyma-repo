@@ -9,6 +9,7 @@ import { prisma } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 import {
   FinanceClient,
@@ -106,17 +107,19 @@ export default async function FinanceiroPage({
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
       <Reveal>
-        <div>
-          <h1 className="text-3xl font-bold">Financeiro</h1>
-          <p className="mt-1 text-sm text-text-2">
-            Honorários por consulta.{" "}
-            {isMedico
-              ? "Você vê apenas as suas consultas."
-              : isSecretaria
-                ? "Lance e edite pagamentos das consultas."
-                : "Recibos simples — não substituem NFS-e."}
-          </p>
-        </div>
+        <PageHeader
+          title="Financeiro"
+          description={
+            <>
+              Honorários por consulta.{" "}
+              {isMedico
+                ? "Você vê apenas as suas consultas."
+                : isSecretaria
+                  ? "Lance e edite pagamentos das consultas."
+                  : "Recibos simples — não substituem NFS-e."}
+            </>
+          }
+        />
       </Reveal>
       <Reveal index={1}>
         {/* useSearchParams no client exige Suspense. */}

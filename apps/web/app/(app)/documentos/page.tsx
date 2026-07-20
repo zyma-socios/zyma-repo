@@ -6,6 +6,7 @@ import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { DocumentsList, type DocumentRow } from "@/components/documents/documents-list";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
@@ -108,13 +109,10 @@ export default async function DocumentosPage({
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
       <Reveal>
-        <div>
-          <h1 className="text-3xl font-bold">Documentos</h1>
-          <p className="mt-1 text-sm text-text-2">
-            Receitas, atestados e pedidos de exame emitidos pela clínica.
-            Documentos são imutáveis: emitiu errado, emita outro na consulta.
-          </p>
-        </div>
+        <PageHeader
+          title="Documentos"
+          description="Receitas, atestados e pedidos de exame emitidos pela clínica. Documentos são imutáveis: emitiu errado, emita outro na consulta."
+        />
       </Reveal>
       <Reveal index={1}>
         {/* useSearchParams no client exige Suspense. */}

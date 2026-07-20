@@ -56,6 +56,7 @@ import {
   resendInvitation,
   updateMemberRole,
 } from "@/lib/actions/team";
+import { PageHeader } from "@/components/dashboard/page-header";
 
 /**
  * Equipe da clínica (Épico 1): membros + convites. A UI esconde ações
@@ -133,22 +134,24 @@ export function TeamClient({
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold">
-            {consultorio ? "Sua equipe" : "Usuários"}
-          </h1>
-          <p className="mt-1 text-sm text-text-2">
-            {consultorio
-              ? "Convide sua equipe de recepção: agenda e cadastro, sem acesso ao prontuário."
-              : "Convide profissionais de saúde, recepção e gestão. Cada papel vê só o que precisa."}
-          </p>
-        </div>
-        <Button onClick={() => openInvite(consultorio ? "SECRETARIA" : "MEDICO")}>
-          <MailPlus strokeWidth={1.5} />
-          {consultorio ? "Convidar para a recepção" : "Convidar"}
-        </Button>
-      </div>
+      <PageHeader
+        breadcrumbs={[
+          { label: "Ajustes", href: "/ajustes" },
+          { label: consultorio ? "Sua equipe" : "Usuários" },
+        ]}
+        title={consultorio ? "Sua equipe" : "Usuários"}
+        description={
+          consultorio
+            ? "Convide sua equipe de recepção: agenda e cadastro, sem acesso ao prontuário."
+            : "Convide profissionais de saúde, recepção e gestão. Cada papel vê só o que precisa."
+        }
+        actions={
+          <Button onClick={() => openInvite(consultorio ? "SECRETARIA" : "MEDICO")}>
+            <MailPlus strokeWidth={1.5} />
+            {consultorio ? "Convidar para a recepção" : "Convidar"}
+          </Button>
+        }
+      />
 
       <Card>
         <CardHeader>

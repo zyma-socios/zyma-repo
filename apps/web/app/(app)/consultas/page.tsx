@@ -12,6 +12,7 @@ import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
@@ -92,28 +93,28 @@ export default async function ConsultasPage({
       <PageBackdrop />
 
       <Reveal>
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold text-text">Consultas</h1>
-            <p className="mt-1 text-sm text-text-2">
-              {sessions.length === 0
-                ? "Os atendimentos gravados e rascunhos vivem aqui."
-                : `${sessions.length} atendimento${sessions.length !== 1 ? "s" : ""}${
-                    pendingCount > 0
-                      ? ` · ${pendingCount} aguardando sua revisão`
-                      : ""
-                  }`}
-            </p>
-          </div>
-          {canRecord && (
-            <Button asChild variant="tonal" size="lg">
-              <Link href="/consultas/nova">
-                <Mic aria-hidden className="size-5" strokeWidth={1.5} />
-                Nova consulta
-              </Link>
-            </Button>
-          )}
-        </header>
+        <PageHeader
+          title="Consultas"
+          description={
+            sessions.length === 0
+              ? "Os atendimentos gravados e rascunhos vivem aqui."
+              : `${sessions.length} atendimento${sessions.length !== 1 ? "s" : ""}${
+                  pendingCount > 0
+                    ? ` · ${pendingCount} aguardando sua revisão`
+                    : ""
+                }`
+          }
+          actions={
+            canRecord && (
+              <Button asChild variant="tonal" size="lg">
+                <Link href="/consultas/nova">
+                  <Mic aria-hidden className="size-5" strokeWidth={1.5} />
+                  Nova consulta
+                </Link>
+              </Button>
+            )
+          }
+        />
       </Reveal>
 
       <Reveal index={1}>

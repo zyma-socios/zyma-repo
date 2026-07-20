@@ -6,6 +6,25 @@
 /* Componentes compartilhados vivem fora do app — o Tailwind precisa escaneá-los. */
 @source "../../../packages/ui/src";
 
+/* Accordion da sidebar (Radix Collapsible): altura animada pela var do Radix. */
+@keyframes nav-collapse-down {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+  }
+}
+
+@keyframes nav-collapse-up {
+  from {
+    height: var(--radix-collapsible-content-height);
+  }
+  to {
+    height: 0;
+  }
+}
+
 /* Scrollbar personalizada (só o app), tematizada pelos tokens. */
 * {
   scrollbar-width: thin;

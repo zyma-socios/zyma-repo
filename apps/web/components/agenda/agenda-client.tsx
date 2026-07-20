@@ -38,6 +38,7 @@ import {
   cancelAppointment,
 } from "@/lib/actions/appointments";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 import { AppointmentDialog, type DialogSeed } from "./appointment-dialog";
 import { ConnectCalendarDialog } from "./connect-calendar";
@@ -212,8 +213,8 @@ export function AgendaClient({
 
       {/* Header (handoff §1) */}
       <Reveal>
-        <header className="flex flex-wrap justify-center sm:justify-start items-center gap-2">
-          <h1 className="mr-2 text-3xl font-bold">Agenda</h1>
+        <div className="flex flex-wrap justify-center sm:justify-start items-center gap-2">
+          <PageHeader title="Agenda" className="mr-2" />
 
           <div className="flex items-center gap-1">
             <button
@@ -323,7 +324,7 @@ export function AgendaClient({
               <span className='sm:hidden'>Agendar</span>
             </Button>
           </div>
-        </header>
+        </div>
       </Reveal>
 
       {/* Corpo: grade + detalhe do dia (direita ≥1280, abaixo antes) */}
