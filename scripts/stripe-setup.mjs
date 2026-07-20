@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 /**
- * Setup idempotente dos objetos Stripe do M3 (rode 1× por ambiente):
- *   - Produto "Zyma" + price recorrente R$ 249/médico/mês (lookup_key estável)
- *   - Cupom FUNDADOR: 50% por 3 meses (prometido na lista de espera)
- *   - Promotion Code "FUNDADOR" (o que o médico digita no checkout)
+ * Setup idempotente dos objetos Stripe do Épico 2 (rode 1× por ambiente):
+ *   - 3 produtos (Solo/Clínica/Pro) × prices BRL mensal e anual
+ *   - Produtos "Profissional adicional" (Clínica e Pro), price licensed mensal
+ *   - Cupom FUNDADOR: 50% por 3 meses + Promotion Code "FUNDADOR"
+ *
+ * Preços/lookup_keys vêm de packages/contracts/src/billing.ts (PLANS) — o
+ * runtime resolve os prices PELO lookup_key, então NÃO existe mais env
+ * STRIPE_PRICE_ID. Rode em test mode primeiro; depois em live.
  *
  * Uso:  STRIPE_SECRET_KEY=sk_test_... node scripts/stripe-setup.mjs
  * (ou deixe a env em apps/web/.env.local e rode da raiz — o script a lê.)
@@ -13,9 +17,55 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const PRICE_LOOKUP_KEY = "zyma-medico-mensal";
-const SEAT_PRICE_CENTS = 24900; // R$ 249,00
 const COUPON_ID = process.env.STRIPE_COUPON_FOUNDER || "FUNDADOR";
+
+/**
+ * Espelho de PLANS (contracts) — o script roda com Node puro, sem build de
+ * TS, então os valores são duplicados AQUI DE PROPÓSITO e conferidos no
+ * relatório final. Mudou o contrato? Atualize os dois.
+ */
+const PLANS = [
+  {
+    id: "SOLO",
+    product: "zyma_solo",
+    name: "Zyma Solo",
+    monthlyCents: 14900,
+    annualCents: 149000,
+    lookupMonthly: "zyma_solo_monthly_brl",
+    lookupAnnual: "zyma_solo_annual_brl",
+    extra: null,
+  },
+  {
+    id: "CLINICA",
+    product: "zyma_clinica",
+    name: "Zyma Clínica",
+    monthlyCents: 44900,
+    annualCents: 449000,
+    lookupMonthly: "zyma_clinica_monthly_brl",
+    lookupAnnual: "zyma_clinica_annual_brl",
+    extra: {
+      product: "zyma_extra_doctor_clinica",
+      name: "Zyma Clínica — Profissional adicional",
+      monthlyCents: 12900,
+      lookupKey: "zyma_extra_doctor_clinica_brl",
+    },
+  },
+  {
+    id: "PRO",
+    product: "zyma_pro",
+    name: "Zyma Pro",
+    monthlyCents: 89900,
+    annualCents: 899000,
+    lookupMonthly: "zyma_pro_monthly_brl",
+    lookupAnnual: "zyma_pro_annual_brl",
+    extra: {
+      product: "zyma_extra_doctor_pro",
+      name: "Zyma Pro — Profissional adicional",
+      monthlyCents: 11900,
+      lookupKey: "zyma_extra_doctor_pro_brl",
+    },
+  },
+];
 
 function loadKeyFromEnvLocal() {
   try {
@@ -51,29 +101,39 @@ async function stripe(method, path, params) {
   return json;
 }
 
-async function ensurePrice() {
-  const existing = await stripe(
+/** Product por metadata.key estável (products/search). */
+async function ensureProduct(key, name) {
+  const found = await stripe(
     "GET",
-    `prices/search?query=${encodeURIComponent(`lookup_key:"${PRICE_LOOKUP_KEY}"`)}`,
+    `products/search?query=${encodeURIComponent(`metadata["key"]:"${key}"`)}`,
   );
-  if (existing.data.length > 0) {
-    console.log(`✓ price já existe: ${existing.data[0].id}`);
-    return existing.data[0].id;
-  }
+  if (found.data.length > 0) return found.data[0];
   const product = await stripe("POST", "products", {
-    name: "Zyma — prontuário com IA",
+    name,
     "metadata[app]": "zyma",
+    "metadata[key]": key,
   });
+  console.log(`✓ produto criado: ${key} (${product.id})`);
+  return product;
+}
+
+/** Price recorrente por lookup_key estável (prices/search). */
+async function ensurePrice({ productId, lookupKey, cents, interval, nickname }) {
+  const found = await stripe(
+    "GET",
+    `prices/search?query=${encodeURIComponent(`lookup_key:"${lookupKey}"`)}`,
+  );
+  if (found.data.length > 0) return found.data[0];
   const price = await stripe("POST", "prices", {
-    product: product.id,
+    product: productId,
     currency: "brl",
-    unit_amount: String(SEAT_PRICE_CENTS),
-    "recurring[interval]": "month",
-    lookup_key: PRICE_LOOKUP_KEY,
-    nickname: "R$ 249 por médico/mês",
+    unit_amount: String(cents),
+    "recurring[interval]": interval,
+    lookup_key: lookupKey,
+    nickname,
   });
-  console.log(`✓ produto ${product.id} + price ${price.id} criados`);
-  return price.id;
+  console.log(`✓ price criado: ${lookupKey} (${price.id})`);
+  return price;
 }
 
 async function ensureCoupon() {
@@ -104,8 +164,51 @@ async function ensureCoupon() {
   }
 }
 
-const priceId = await ensurePrice();
+const rows = [];
+for (const plan of PLANS) {
+  const product = await ensureProduct(plan.product, plan.name);
+  const monthly = await ensurePrice({
+    productId: product.id,
+    lookupKey: plan.lookupMonthly,
+    cents: plan.monthlyCents,
+    interval: "month",
+    nickname: `${plan.name} — mensal`,
+  });
+  const annual = await ensurePrice({
+    productId: product.id,
+    lookupKey: plan.lookupAnnual,
+    cents: plan.annualCents,
+    interval: "year",
+    nickname: `${plan.name} — anual (2 meses grátis)`,
+  });
+  rows.push([plan.lookupMonthly, monthly.id, `R$ ${(plan.monthlyCents / 100).toFixed(2)}/mês`]);
+  rows.push([plan.lookupAnnual, annual.id, `R$ ${(plan.annualCents / 100).toFixed(2)}/ano`]);
+
+  if (plan.extra) {
+    const extraProduct = await ensureProduct(plan.extra.product, plan.extra.name);
+    const extraPrice = await ensurePrice({
+      productId: extraProduct.id,
+      lookupKey: plan.extra.lookupKey,
+      cents: plan.extra.monthlyCents,
+      interval: "month",
+      nickname: `${plan.extra.name} — mensal`,
+    });
+    rows.push([
+      plan.extra.lookupKey,
+      extraPrice.id,
+      `R$ ${(plan.extra.monthlyCents / 100).toFixed(2)}/mês por médico extra`,
+    ]);
+  }
+}
+
 await ensureCoupon();
-console.log("\nEnvs para apps/web/.env.local:");
-console.log(`  STRIPE_PRICE_ID="${priceId}"`);
-console.log(`  STRIPE_COUPON_FOUNDER="${COUPON_ID}"`);
+
+console.log("\nlookup_key                          price id                        preço");
+console.log("─".repeat(96));
+for (const [key, id, preco] of rows) {
+  console.log(`${key.padEnd(36)}${id.padEnd(32)}${preco}`);
+}
+console.log(
+  "\nPronto. O app resolve os prices por lookup_key em runtime — nenhuma env de price é necessária.",
+);
+console.log(`Cupom promocional: ${COUPON_ID} (50% por 3 meses, digitado no checkout).`);

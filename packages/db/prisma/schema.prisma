@@ -424,9 +424,27 @@ model Subscription {
   priceId          String
   quantity         Int                @default(1) // nº de médicos (seats)
   currentPeriodEnd DateTime? // fim do trial ou do ciclo corrente
+  // Épico 2 (planos): derivados dos lookup_keys dos prices no webhook.
+  // null = assinatura legada per-seat (pré-planos) ou INCOMPLETE local.
+  plan            Plan?
+  billingInterval String? // "month" | "year"
+  extraSeatItemId String? // subscription item "Profissional adicional"
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
+  @@index([tenantId])
+}
+
+/// Contadores de uso por período (franquia de IA etc.). kind: "ai_consults";
+/// period: "2026-07". Pool POR CLÍNICA (não por médico) — RLS aplica.
+model UsageCounter {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  kind     String
+  period   String
+  count    Int    @default(0)
+
+  @@unique([tenantId, kind, period])
   @@index([tenantId])
 }
 
@@ -445,6 +463,14 @@ enum SubscriptionStatus {
   ACTIVE
   PAST_DUE
   CANCELED
+}
+
+/// Plano comercial (02-regras-de-negocio.md §1.2). Limites vivem em
+/// @repo/contracts (PLANS) — o banco só guarda a escolha.
+enum Plan {
+  SOLO
+  CLINICA
+  PRO
 }
 
 enum AppointmentStatus {

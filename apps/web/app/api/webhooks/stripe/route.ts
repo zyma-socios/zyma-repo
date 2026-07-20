@@ -2,20 +2,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import { Prisma, prisma, withTenant } from "@repo/db";
 import { PaymentError } from "@repo/core";
 import type { BillingWebhookEvent } from "@repo/contracts";
-import { billingProviders, buildPayment, stripePriceId } from "@/lib/billing";
+import { billingProviders, buildPayment } from "@/lib/billing";
+import { sendBillingEmail, type BillingEmailKind } from "@/lib/billing-emails";
 
 export const runtime = "nodejs";
 
 /**
- * Webhook do Stripe (arquitetura §10). Fonte da verdade do estado da
- * assinatura: todo evento tratado vira upsert em Subscription + AuditLog.
+ * Webhook do Stripe (arquitetura §10 + Épico 2). Fonte da verdade do estado
+ * da assinatura: todo evento tratado vira upsert em Subscription + AuditLog.
  *
  * Confiança: assinatura HMAC verificada pelo adapter sobre o RAW body — o
  * tenantId do metadata só é usado depois disso.
  *
  * Idempotência: `StripeEvent.id` (PK) criado NA MESMA transação do upsert —
  * reprocessar o mesmo evento (reentrega/replay do Stripe CLI) cai no unique
- * e responde 200 sem duplicar efeito.
+ * e responde 200 sem duplicar efeito. E-mails saem APÓS o commit
+ * (best-effort) — nunca dentro da transação.
  */
 export async function POST(req: NextRequest) {
   if (!billingProviders.stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
@@ -43,6 +45,34 @@ export async function POST(req: NextRequest) {
   const seen = await prisma.stripeEvent.findUnique({ where: { id: event.id } });
   if (seen) return NextResponse.json({ ok: true, duplicate: true });
 
+  // Abandono de checkout: limpa a Subscription INCOMPLETE órfã criada no
+  // startCheckout (só ela — se o webhook de conclusão já promoveu, não toca).
+  if (event.type === "checkout.session.expired" && event.tenantId) {
+    const { tenantId } = event;
+    try {
+      await withTenant(tenantId, async (tx) => {
+        await tx.stripeEvent.create({ data: { id: event.id, type: event.type } });
+        const removed = await tx.subscription.deleteMany({
+          where: { tenantId, status: "INCOMPLETE", stripeSubId: null },
+        });
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            action: "checkout.expired",
+            metadata: { eventId: event.id, removedIncomplete: removed.count },
+          },
+        });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return NextResponse.json({ ok: true, duplicate: true });
+      }
+      console.error("[webhook:stripe] falha ao limpar checkout expirado:", error);
+      return NextResponse.json({ error: "persist_failed" }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
   // Evento sem tenant/assinatura = tipo não tratado (ou checkout de outro
   // modo). Nada a persistir — 200 para o Stripe não reentregar.
   if (!event.tenantId || !event.subscription) {
@@ -51,8 +81,12 @@ export async function POST(req: NextRequest) {
 
   const { tenantId } = event;
   const snapshot = event.subscription;
+  let previousStatus: string | null = null;
   try {
     await withTenant(tenantId, async (tx) => {
+      const existing = await tx.subscription.findUnique({ where: { tenantId } });
+      previousStatus = existing?.status ?? null;
+
       await tx.stripeEvent.create({ data: { id: event.id, type: event.type } });
       await tx.subscription.upsert({
         where: { tenantId },
@@ -61,9 +95,12 @@ export async function POST(req: NextRequest) {
           stripeCustomerId: snapshot.stripeCustomerId,
           stripeSubId: snapshot.stripeSubId,
           status: snapshot.status,
-          priceId: snapshot.priceId ?? stripePriceId(),
+          priceId: snapshot.priceId ?? "desconhecido",
           quantity: snapshot.quantity ?? 1,
           currentPeriodEnd: snapshot.currentPeriodEnd,
+          plan: snapshot.plan,
+          billingInterval: snapshot.billingInterval,
+          extraSeatItemId: snapshot.extraSeatItemId,
         },
         update: {
           stripeCustomerId: snapshot.stripeCustomerId,
@@ -72,6 +109,9 @@ export async function POST(req: NextRequest) {
           ...(snapshot.priceId ? { priceId: snapshot.priceId } : {}),
           ...(snapshot.quantity ? { quantity: snapshot.quantity } : {}),
           currentPeriodEnd: snapshot.currentPeriodEnd,
+          plan: snapshot.plan,
+          billingInterval: snapshot.billingInterval,
+          extraSeatItemId: snapshot.extraSeatItemId,
         },
       });
       await tx.auditLog.create({
@@ -82,6 +122,7 @@ export async function POST(req: NextRequest) {
             eventId: event.id,
             type: event.type,
             status: snapshot.status,
+            plan: snapshot.plan,
             quantity: snapshot.quantity,
           },
         },
@@ -96,5 +137,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "persist_failed" }, { status: 500 });
   }
 
+  // Side effects pós-commit (best-effort; idempotentes pela StripeEvent).
+  const email = billingEmailFor(event.type, previousStatus, snapshot.status);
+  if (email) await sendBillingEmail(tenantId, email);
+
   return NextResponse.json({ ok: true });
+}
+
+/** Qual e-mail (se algum) o evento dispara. */
+function billingEmailFor(
+  type: string,
+  previousStatus: string | null,
+  newStatus: string,
+): BillingEmailKind | null {
+  if (type === "customer.subscription.trial_will_end") return "trial_ending";
+  if (type === "invoice.payment_failed") return "payment_failed";
+  if (type === "customer.subscription.deleted") return "subscription_canceled";
+  if (
+    type === "invoice.payment_succeeded" &&
+    previousStatus === "PAST_DUE" &&
+    (newStatus === "ACTIVE" || newStatus === "TRIALING")
+  ) {
+    return "payment_recovered";
+  }
+  return null;
 }

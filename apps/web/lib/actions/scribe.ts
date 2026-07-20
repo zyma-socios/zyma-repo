@@ -15,8 +15,9 @@ import {
   StartSessionSchema,
   type SessionState,
 } from "@repo/contracts";
-import { can } from "@repo/contracts";
+import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
+import { getAiQuota, incrementAiUsage } from "@/lib/billing";
 import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-services";
 import { CONSENT_TERM_VERSION } from "@/lib/legal";
 
@@ -155,11 +156,46 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
 
   const parsed = ChooseCaptureSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+  const { sessionId, method } = parsed.data;
 
-  await transitionSession(ctx.tenantId, ctx.userId, parsed.data.sessionId, "CAPTURANDO", {
-    captureMethod: parsed.data.method,
-  });
-  revalidatePath(`/consultas/${parsed.data.sessionId}`);
+  // Franquia de IA (Épico 2): captura com IA consome 1 do pool mensal da
+  // clínica; MANUAL nunca consome (startManualEntry). O consumo é 1× por
+  // sessão — trocar CELULAR↔COMPUTADOR não conta de novo.
+  const isAiCapture = method === "CELULAR" || method === "COMPUTADOR";
+  if (isAiCapture) {
+    const quota = await getAiQuota(ctx.tenantId);
+    if (quota.exhausted) return { ok: false, error: AI_QUOTA_ERROR };
+  }
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const session = await tx.consultationSession.findUnique({
+        where: { id: sessionId },
+        select: { captureMethod: true },
+      });
+      if (!session) throw new Error("Sessão não encontrada.");
+      const alreadyAi =
+        session.captureMethod === "CELULAR" || session.captureMethod === "COMPUTADOR";
+      if (isAiCapture && !alreadyAi) {
+        await incrementAiUsage(tx, ctx.tenantId);
+      }
+      await tx.consultationSession.update({
+        where: { id: sessionId },
+        data: { state: "CAPTURANDO", captureMethod: method },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "session.transitioned",
+          metadata: { sessionId, to: "CAPTURANDO" },
+        },
+      });
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Falha ao iniciar a captura." };
+  }
+  revalidatePath(`/consultas/${sessionId}`);
   return { ok: true };
 }
 
@@ -245,7 +281,10 @@ export async function claimPairing(
   const denied = assertCanRecord(ctx);
   if (denied) return { ok: false, error: denied };
 
-  const ok = await withTenant(ctx.tenantId, async (tx) => {
+  // Captura via celular é captura com IA: mesma franquia do chooseCapture.
+  const quota = await getAiQuota(ctx.tenantId);
+
+  const result = await withTenant(ctx.tenantId, async (tx) => {
     const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
     if (
       !session ||
@@ -255,18 +294,24 @@ export async function claimPairing(
       session.pairingExpiresAt < new Date() ||
       session.pairingUsedAt
     ) {
-      return false;
+      return "invalid" as const;
+    }
+    const alreadyAi =
+      session.captureMethod === "CELULAR" || session.captureMethod === "COMPUTADOR";
+    if (!alreadyAi) {
+      if (quota.exhausted) return "quota" as const;
+      await incrementAiUsage(tx, ctx.tenantId);
     }
     await tx.consultationSession.update({
       where: { id: sessionId },
       data: { pairingUsedAt: new Date(), captureMethod: "CELULAR", state: "CAPTURANDO" },
     });
-    return true;
+    return "ok" as const;
   });
 
-  return ok
-    ? { ok: true }
-    : { ok: false, error: "Pareamento inválido ou expirado — gere um novo QR no computador." };
+  if (result === "ok") return { ok: true };
+  if (result === "quota") return { ok: false, error: AI_QUOTA_ERROR };
+  return { ok: false, error: "Pareamento inválido ou expirado — gere um novo QR no computador." };
 }
 
 /* ── 3. Gravação → pipeline ───────────────────────────────────────────── */
