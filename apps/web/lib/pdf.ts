@@ -102,6 +102,86 @@ export async function renderDocumentPdf(input: {
 }
 
 /**
+ * Recibo de honorários (Épico 6) — NÃO é NFS-e (aviso explícito no rodapé).
+ * Visual dos documentos: cabeçalho Zyma/clínica, nº curto, paciente,
+ * descrição, valor, método e emissor.
+ */
+export async function renderReceiptPdf(input: {
+  clinicName: string;
+  receiptNumber: string;
+  patientName: string;
+  description: string;
+  amountCents: number;
+  methodLabel: string | null;
+  paidAt: Date;
+  issuerName: string;
+  issuerCrm?: string | null;
+}): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([595.28, 841.89]); // A4
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+  const green = rgb(0, 0.41, 0.28);
+  const text = rgb(0.09, 0.11, 0.1);
+  const muted = rgb(0.36, 0.42, 0.39);
+  const margin = 56;
+  const width = page.getWidth() - margin * 2;
+  let y = page.getHeight() - margin;
+
+  const line = (str: string, size = 11, f = font, color = text, gap = 6) => {
+    page.drawText(str, { x: margin, y, size, font: f, color });
+    y -= size + gap;
+  };
+
+  line("Zyma", 20, bold, green, 0);
+  line(input.clinicName, 10, font, muted, 12);
+  page.drawLine({
+    start: { x: margin, y: y + 4 },
+    end: { x: margin + width, y: y + 4 },
+    thickness: 1,
+    color: green,
+  });
+  y -= 20;
+
+  line(`RECIBO Nº ${input.receiptNumber}`, 15, bold, text, 14);
+  line(`Paciente: ${input.patientName}`, 11, font, text, 4);
+  line(`Referente a: ${input.description}`, 11, font, text, 4);
+  line(
+    `Data do pagamento: ${input.paidAt.toLocaleDateString("pt-BR")}${input.methodLabel ? ` · Forma: ${input.methodLabel}` : ""}`,
+    11,
+    font,
+    text,
+    16,
+  );
+
+  const amount = (input.amountCents / 100).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+  line(`Valor recebido: ${amount}`, 14, bold, green, 40);
+
+  const sigY = Math.min(y, 200);
+  page.drawLine({
+    start: { x: margin + width / 4, y: sigY },
+    end: { x: margin + (width * 3) / 4, y: sigY },
+    thickness: 0.8,
+    color: text,
+  });
+  page.drawText(
+    `${input.issuerName}${input.issuerCrm ? ` — CRM ${input.issuerCrm}` : ""}`,
+    { x: margin + width / 4, y: sigY - 14, size: 10, font: bold, color: text },
+  );
+
+  page.drawText(
+    "Recibo simples de honorários emitido pela Zyma. Este recibo NÃO substitui a Nota Fiscal de Serviços (NFS-e).",
+    { x: margin, y: 64, size: 8, font, color: muted },
+  );
+
+  return pdf.save();
+}
+
+/**
  * PDF do prontuário APROVADO (Épico 5) — insumo da assinatura ICP. Multi-
  * página (A4) com cabeçalho da clínica, paciente, seções do template na ordem
  * (labels de CANONICAL_FIELDS; listas viram bullets) e rodapé de integridade:

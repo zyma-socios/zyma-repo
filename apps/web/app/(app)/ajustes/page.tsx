@@ -1,15 +1,24 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChevronRight, CreditCard, Settings, Users } from "lucide-react";
-import { can } from "@repo/contracts";
+import { can, type ApptType } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
+import { tenantDb } from "@/lib/tenant";
 import { Card, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import { PricingCard } from "@/components/ajustes/pricing-card";
+
+export const dynamic = "force-dynamic";
 
 /** Ajustes é só para ADMIN — checagem no server, não só na UI (handoff §11). */
 export default async function AjustesPage() {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "team", "read")) redirect("/");
+
+  const db = await tenantDb();
+  const pricing = await db.clinicPricing.findMany();
+  const initialPricing: Partial<Record<ApptType, number>> = {};
+  for (const p of pricing) initialPricing[p.apptType] = p.priceCents;
 
   const cards = [
     {
@@ -51,6 +60,7 @@ export default async function AjustesPage() {
             </Card>
           </Link>
         ))}
+        <PricingCard initial={initialPricing} />
       </div>
 
       <EmptyState

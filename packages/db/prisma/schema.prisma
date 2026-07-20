@@ -220,8 +220,9 @@ model Appointment {
   status      AppointmentStatus @default(AGENDADO)
   notes       String?
 
-  patient Patient          @relation(fields: [patientId], references: [id])
+  patient Patient             @relation(fields: [patientId], references: [id])
   draft   ProntuarioDraft?
+  payment AppointmentPayment?
 
   @@index([tenantId])
   @@index([patientId])
@@ -505,6 +506,40 @@ model UsageCounter {
   @@index([tenantId])
 }
 
+/// Preço default por tipo de consulta (Épico 6, configurado em Ajustes).
+/// Sem linha para o tipo = financeiro "desligado" para aquele tipo.
+model ClinicPricing {
+  id         String   @id @default(cuid())
+  tenantId   String // → organization.id (RLS)
+  apptType   ApptType
+  priceCents Int
+  updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, apptType])
+  @@index([tenantId])
+}
+
+/// Honorário de UMA consulta (1:1 com Appointment — model próprio para não
+/// inchar a agenda). Valores em centavos, BRL only. Recibo NÃO é NFS-e.
+model AppointmentPayment {
+  id            String        @id @default(cuid())
+  tenantId      String // → organization.id (RLS)
+  appointmentId String        @unique
+  priceCents    Int
+  status        PaymentStatus @default(PENDENTE)
+  method        PaymentMethod?
+  paidAt        DateTime?
+  receiptPdfKey String?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+}
+
 /// Idempotência do webhook Stripe: event.id processado. GLOBAL de propósito
 /// (sem tenantId/RLS): o webhook não tem sessão, o id do evento não é PHI e o
 /// unique em `id` é o que garante "reprocessar não duplica".
@@ -535,6 +570,21 @@ enum SignatureStatus {
   NAO_ASSINADO
   ASSINADO
   ERRO
+}
+
+/// Financeiro v1 (Épico 6): status do honorário de UMA consulta.
+enum PaymentStatus {
+  PENDENTE
+  PAGO
+  ISENTO
+}
+
+enum PaymentMethod {
+  DINHEIRO
+  PIX
+  CARTAO
+  CONVENIO
+  OUTRO
 }
 
 enum AppointmentStatus {

@@ -18,6 +18,7 @@ export * from "./billing";
 export * from "./permissions";
 export * from "./team";
 export * from "./signature";
+export * from "./financeiro";
 export * from "./consent";
 export * from "./ports";
 export * from "./job";
