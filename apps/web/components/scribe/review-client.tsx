@@ -175,7 +175,8 @@ export function ReviewClient({
       {/* Header */}
       <header className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold text-text">{patient.name}</h1>
+          {/* Título visual da página; o h1 (sr-only) vive no PageHeader (Épico 8). */}
+          <p className="text-2xl font-bold text-text">{patient.name}</p>
           <p className="mt-0.5 text-sm text-text-2">
             {readOnly ? (
               <>

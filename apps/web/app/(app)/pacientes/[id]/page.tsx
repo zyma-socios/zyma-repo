@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { differenceInYears, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { ArrowLeft, FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
+import { FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
 import { can, DOCUMENT_KIND_LABEL } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
@@ -17,6 +17,7 @@ import { features } from "@/lib/features";
 import { buildPatientBriefing } from "@/lib/briefing";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { MetricCard } from "@/components/dashboard/metric-card";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 import { MonthCalendar } from "@/components/dashboard/patients/month-calendar";
 import { PatientTabs } from "@/components/dashboard/patients/patient-tabs";
@@ -315,12 +316,16 @@ export default async function PatientPage({
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
       <Reveal>
-        <Button asChild variant="link" className="text-sm">
-          <Link href="/pacientes">
-            <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
-            Pacientes
-          </Link>
-        </Button>
+        {/* Breadcrumb substitui o botão de voltar (Épico 8); o título visível
+            é o nome no hero abaixo — o h1 fica sr-only no PageHeader. */}
+        <PageHeader
+          breadcrumbs={[
+            { label: "Pacientes", href: "/pacientes" },
+            { label: patient.name },
+          ]}
+          title={patient.name}
+          titleHidden
+        />
 
         {/* Cabeçalho */}
         <section className="relative mt-3 overflow-hidden rounded-lg border border-border bg-surface p-6">
@@ -351,7 +356,7 @@ export default async function PatientPage({
             </Avatar>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-bold leading-tight">{patient.name}</h1>
+                <p className="text-2xl font-bold leading-tight">{patient.name}</p>
                 {patient.stage && <Badge variant="primary">{patient.stage.name}</Badge>}
               </div>
               {metaParts.length > 0 && (

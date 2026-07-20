@@ -5,6 +5,7 @@ import { FileUp, UserRoundPlus } from "lucide-react";
 import { Button } from "@repo/ui/button";
 import { AiInsights, type Insight } from "../ai-insights";
 import { PageBackdrop } from "../page-backdrop";
+import { PageHeader } from "../page-header";
 import { PatientsBoard, type BoardPatient, type BoardStage } from "./board";
 import { CreateStageDialog, DeleteStageDialog, RenameStageDialog } from "./stage-dialogs";
 import { ImportWizard } from "./import-wizard";
@@ -49,37 +50,37 @@ export function PatientsPageClient({
   return (
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold">Pacientes</h1>
-          <p className="mt-1 text-sm text-text-2">
-            {total === 0
-              ? "Comece cadastrando ou importando sua base."
-              : `${total} paciente${total !== 1 ? "s" : ""} · ${withReturn} com retorno · ${withDraft} com rascunho pendente`}
-          </p>
-        </div>
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-          <Button
-            variant="secondary"
-            size="lg"
-            className="w-full sm:w-auto"
-            title="Importe uma planilha (CSV ou XLSX) para cadastrar vários pacientes de uma vez"
-            onClick={() => setImportOpen(true)}
-          >
-            <FileUp aria-hidden className="size-5" strokeWidth={1.5} />
-            Cadastrar vários
-          </Button>
-          <Button
-            variant="tonal"
-            size="lg"
-            className="w-full sm:w-auto"
-            onClick={() => setNewOpen(true)}
-          >
-            <UserRoundPlus aria-hidden className="size-5" strokeWidth={1.5} />
-            Novo paciente
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title="Pacientes"
+        description={
+          total === 0
+            ? "Comece cadastrando ou importando sua base."
+            : `${total} paciente${total !== 1 ? "s" : ""} · ${withReturn} com retorno · ${withDraft} com rascunho pendente`
+        }
+        actions={
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+            <Button
+              variant="secondary"
+              size="lg"
+              className="w-full sm:w-auto"
+              title="Importe uma planilha (CSV ou XLSX) para cadastrar vários pacientes de uma vez"
+              onClick={() => setImportOpen(true)}
+            >
+              <FileUp aria-hidden className="size-5" strokeWidth={1.5} />
+              Cadastrar vários
+            </Button>
+            <Button
+              variant="tonal"
+              size="lg"
+              className="w-full sm:w-auto"
+              onClick={() => setNewOpen(true)}
+            >
+              <UserRoundPlus aria-hidden className="size-5" strokeWidth={1.5} />
+              Novo paciente
+            </Button>
+          </div>
+        }
+      />
 
       <AiInsights items={insights} />
 

@@ -5,6 +5,7 @@ import { getAiQuota } from "@/lib/billing";
 import { tenantDb } from "@/lib/tenant";
 import { claimPairing } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 import { SessionClient } from "@/components/scribe/session-client";
 
@@ -71,10 +72,14 @@ export default async function ConsultaSessionPage({
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
       <Reveal>
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-text">Consulta em andamento</h1>
-          <p className="mt-1 text-sm text-text-2">{patient?.name}</p>
-        </div>
+        <PageHeader
+          breadcrumbs={[
+            { label: "Consultas", href: "/consultas" },
+            { label: "Sessão" },
+          ]}
+          title="Consulta em andamento"
+          description={patient?.name}
+        />
       </Reveal>
       <Reveal index={1}>
         <SessionClient

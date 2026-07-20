@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   BellOff,
+  ChevronDown,
   ChevronUp,
   LogOut,
   PanelLeftClose,
@@ -17,6 +18,7 @@ import {
 import type { Role } from "@repo/contracts";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,9 +33,11 @@ import { authClient } from "@/lib/auth-client";
 import { markNotificationsRead } from "@/lib/actions/notifications";
 import { ZymaIcon, ZymaLogo } from "@/components/brand/zyma-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { navItemsFor, isActivePath } from "./nav";
+import { navItemsFor, isActivePath, isActiveSubPath, type NavItem } from "./nav";
 
 const COLLAPSE_KEY = "zyma.sidebar-collapsed";
+/** Grupos accordion expandidos, por href do pai (JSON Record<string, boolean>). */
+const NAV_EXPANDED_KEY = "zyma.nav-expanded";
 
 export interface ShellUser {
   name: string;
@@ -78,10 +82,16 @@ export function AppShell({
     });
   }
 
+  // Clicar num grupo com a sidebar colapsada reabre a sidebar (Épico 8).
+  function expandSidebar() {
+    localStorage.setItem(COLLAPSE_KEY, "0");
+    setCollapsed(false);
+  }
+
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex min-h-dvh bg-bg text-text">
-        <Sidebar user={user} collapsed={collapsed} />
+        <Sidebar user={user} collapsed={collapsed} onExpandSidebar={expandSidebar} />
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar
             user={user}
@@ -101,9 +111,75 @@ export function AppShell({
 
 /* ─────────────────────────────── Sidebar ─────────────────────────────── */
 
-function Sidebar({ user, collapsed }: { user: ShellUser; collapsed: boolean }) {
+/** Classes da linha de item da sidebar (compartilhadas por link, grupo e botão). */
+function navRowClass(active: boolean, collapsed: boolean, extra?: string) {
+  return cn(
+    "relative flex h-11 w-full items-center gap-3 rounded-sm px-3 text-sm transition-colors duration-150",
+    "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+    active
+      ? "bg-sec-container font-semibold text-on-sec-container"
+      : "text-text-2 hover:bg-surface-2 hover:text-text",
+    collapsed && "justify-center px-0",
+    extra,
+  );
+}
+
+/** Cue não-cromático do item ativo: barrinha à esquerda. */
+function ActiveCue() {
+  return (
+    <span
+      aria-hidden
+      className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary"
+    />
+  );
+}
+
+function Sidebar({
+  user,
+  collapsed,
+  onExpandSidebar,
+}: {
+  user: ShellUser;
+  collapsed: boolean;
+  onExpandSidebar: () => void;
+}) {
   const pathname = usePathname();
   const items = navItemsFor(user.role);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  // Evita mismatch de hidratação: o estado persistido só entra após montar.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(NAV_EXPANDED_KEY);
+      if (raw) setExpanded(JSON.parse(raw) as Record<string, boolean>);
+    } catch {
+      // Estado corrompido: segue com tudo recolhido.
+    }
+  }, []);
+
+  // Grupo com subrota ativa expande automático (sem persistir: navegar não é
+  // escolha do usuário — recolher manualmente continua possível e persiste).
+  useEffect(() => {
+    setExpanded((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const item of navItemsFor(user.role)) {
+        if (item.children?.length && isActivePath(pathname, item.href) && !next[item.href]) {
+          next[item.href] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [pathname, user.role]);
+
+  function setGroup(href: string, open: boolean) {
+    setExpanded((prev) => {
+      const next = { ...prev, [href]: open };
+      localStorage.setItem(NAV_EXPANDED_KEY, JSON.stringify(next));
+      return next;
+    });
+  }
 
   return (
     <aside
@@ -128,28 +204,28 @@ function Sidebar({ user, collapsed }: { user: ShellUser; collapsed: boolean }) {
 
       <nav aria-label="Navegação principal" className="flex flex-1 flex-col gap-1 px-2 pt-2">
         {items.map((item) => {
+          if (item.children?.length) {
+            return (
+              <SidebarGroup
+                key={item.href}
+                item={item}
+                pathname={pathname}
+                collapsed={collapsed}
+                open={!!expanded[item.href]}
+                onOpenChange={(open) => setGroup(item.href, open)}
+                onExpandSidebar={onExpandSidebar}
+              />
+            );
+          }
           const active = isActivePath(pathname, item.href);
           const link = (
             <Link
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={cn(
-                "relative flex h-11 items-center gap-3 rounded-sm px-3 text-sm transition-colors duration-150",
-                "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-                active
-                  ? "bg-sec-container font-semibold text-on-sec-container"
-                  : "text-text-2 hover:bg-surface-2 hover:text-text",
-                collapsed && "justify-center px-0",
-              )}
+              className={navRowClass(active, collapsed)}
             >
-              {/* Cue não-cromático do item ativo: barrinha à esquerda. */}
-              {active && (
-                <span
-                  aria-hidden
-                  className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary"
-                />
-              )}
+              {active && <ActiveCue />}
               <item.icon aria-hidden className="size-5 shrink-0" strokeWidth={1.5} />
               {!collapsed && <span className="truncate">{item.label}</span>}
             </Link>
@@ -167,6 +243,145 @@ function Sidebar({ user, collapsed }: { user: ShellUser; collapsed: boolean }) {
 
       <SidebarFooter user={user} collapsed={collapsed} />
     </aside>
+  );
+}
+
+/**
+ * Grupo accordion da sidebar (Épico 8). A linha do pai segue navegando para a
+ * página índice; o chevron (CollapsibleTrigger, com aria-expanded) expande e
+ * recolhe. Teclado: Enter/Espaço no chevron (Radix), setas abrem/fecham e
+ * Escape recolhe devolvendo o foco ao chevron. Colapsada, o clique reabre a
+ * sidebar já com o grupo expandido (decisão documentada no relatório).
+ */
+function SidebarGroup({
+  item,
+  pathname,
+  collapsed,
+  open,
+  onOpenChange,
+  onExpandSidebar,
+}: {
+  item: NavItem;
+  pathname: string;
+  collapsed: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onExpandSidebar: () => void;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const active = isActivePath(pathname, item.href);
+
+  if (collapsed) {
+    const button = (
+      <button
+        type="button"
+        onClick={() => {
+          onExpandSidebar();
+          onOpenChange(true);
+        }}
+        aria-label={`${item.label} (expande o menu lateral)`}
+        className={navRowClass(active, collapsed)}
+      >
+        {active && <ActiveCue />}
+        <item.icon aria-hidden className="size-5 shrink-0" strokeWidth={1.5} />
+      </button>
+    );
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{button}</TooltipTrigger>
+        <TooltipContent side="right">{item.label}</TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={onOpenChange}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          onOpenChange(false);
+          triggerRef.current?.focus();
+        }
+      }}
+    >
+      <div className="relative">
+        <Link
+          href={item.href}
+          aria-current={isActiveSubPath(pathname, item.href) ? "page" : undefined}
+          className={navRowClass(active, collapsed, "pr-10")}
+        >
+          {active && <ActiveCue />}
+          <item.icon aria-hidden className="size-5 shrink-0" strokeWidth={1.5} />
+          <span className="truncate">{item.label}</span>
+        </Link>
+        <CollapsibleTrigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            aria-label={open ? `Recolher ${item.label}` : `Expandir ${item.label}`}
+            onKeyDown={(e) => {
+              if ((e.key === "ArrowDown" || e.key === "ArrowRight") && !open) {
+                e.preventDefault();
+                onOpenChange(true);
+              } else if ((e.key === "ArrowUp" || e.key === "ArrowLeft") && open) {
+                e.preventDefault();
+                onOpenChange(false);
+              }
+            }}
+            className={cn(
+              "absolute right-1 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-sm transition-colors duration-150",
+              "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+              active
+                ? "text-on-sec-container hover:bg-primary/10"
+                : "text-text-2 hover:bg-surface-2 hover:text-text",
+            )}
+          >
+            <ChevronDown
+              aria-hidden
+              strokeWidth={1.5}
+              className={cn(
+                "size-4 transition-transform duration-200 motion-reduce:transition-none",
+                open && "rotate-180",
+              )}
+            />
+          </button>
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent
+        className={cn(
+          "overflow-hidden",
+          "data-[state=open]:animate-[nav-collapse-down_0.2s_ease-out]",
+          "data-[state=closed]:animate-[nav-collapse-up_0.2s_ease-out]",
+          "motion-reduce:animate-none",
+        )}
+      >
+        <ul className="flex flex-col gap-0.5 pt-1">
+          {item.children?.map((child) => {
+            const subActive = isActiveSubPath(pathname, child.href);
+            return (
+              <li key={child.href}>
+                <Link
+                  href={child.href}
+                  aria-current={subActive ? "page" : undefined}
+                  className={cn(
+                    "relative flex h-10 items-center rounded-sm pl-11 pr-3 text-sm transition-colors duration-150",
+                    "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+                    subActive
+                      ? "bg-sec-container font-semibold text-on-sec-container"
+                      : "text-text-2 hover:bg-surface-2 hover:text-text",
+                  )}
+                >
+                  {subActive && <ActiveCue />}
+                  <span className="truncate">{child.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

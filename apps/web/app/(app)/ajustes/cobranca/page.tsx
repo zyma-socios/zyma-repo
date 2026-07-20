@@ -26,6 +26,7 @@ import {
 } from "@/lib/billing";
 import { openCustomerPortal, startCheckout } from "@/lib/actions/billing";
 import { PlanPicker } from "@/components/ajustes/plan-picker";
+import { PageHeader } from "@/components/dashboard/page-header";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +72,8 @@ export default async function CobrancaPage({
     if (!bloqueada) redirect("/");
     return (
       <>
-        <h1 className="mb-6 text-3xl font-bold">Cobrança</h1>
+        {/* Sem trilha: quem chega aqui pelo gating não acessa /ajustes. */}
+        <PageHeader title="Cobrança" className="mb-6" />
         <Alert>
           <AlertCircle strokeWidth={1.5} />
           <AlertTitle>Assinatura da clínica inativa</AlertTitle>
@@ -111,7 +113,10 @@ export default async function CobrancaPage({
 
   return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <h1 className="text-3xl font-bold">Cobrança</h1>
+      <PageHeader
+        breadcrumbs={[{ label: "Ajustes", href: "/ajustes" }, { label: "Cobrança" }]}
+        title="Cobrança"
+      />
 
       {params.novo === "1" && (
         <Alert>

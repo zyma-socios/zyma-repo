@@ -5,6 +5,7 @@ import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
 import { getSignatureState } from "@/lib/actions/signature";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { PageHeader } from "@/components/dashboard/page-header";
 import { ReviewClient } from "@/components/scribe/review-client";
 import { SignaturePanel } from "@/components/scribe/signature-panel";
 
@@ -69,6 +70,18 @@ export default async function RevisaoPage({
   return (
     <div className="relative">
       <PageBackdrop />
+      {/* Título visível é o nome do paciente (hero do ReviewClient) — o h1
+          fica sr-only aqui para não duplicar. */}
+      <PageHeader
+        breadcrumbs={[
+          { label: "Consultas", href: "/consultas" },
+          { label: "Sessão", href: `/consultas/${sessionId}` },
+          { label: "Revisão" },
+        ]}
+        title="Revisão"
+        titleHidden
+        className="mb-4"
+      />
       <ReviewClient
         sessionId={sessionId}
         patient={{ id: patient.id, name: patient.name, hasBirthDate: !!patient.birthDate }}
