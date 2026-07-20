@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { differenceInYears, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { ArrowLeft, FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
+import { can, DOCUMENT_KIND_LABEL } from "@repo/contracts";
+import { prisma } from "@repo/db";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
 import { Badge } from "@repo/ui/badge";
@@ -20,6 +22,7 @@ import { MonthCalendar } from "@/components/dashboard/patients/month-calendar";
 import { PatientTabs } from "@/components/dashboard/patients/patient-tabs";
 import { EditPatientForm } from "@/components/dashboard/patients/edit-patient-form";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { DocumentsList, type DocumentRow } from "@/components/documents/documents-list";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +45,7 @@ export default async function PatientPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAppContext();
+  const ctx = await requireAppContext();
   const { id } = await params;
 
   const db = await tenantDb();
@@ -52,11 +55,22 @@ export default async function PatientPage({
   });
   if (!patient) notFound();
 
-  const appointments = await db.appointment.findMany({
-    where: { patientId: id },
-    include: { draft: { include: { entry: true } } },
-    orderBy: { startsAt: "desc" },
-  });
+  // SECRETARIA não vê documentos clínicos (matriz §3.1) — aba e card somem.
+  const canSeeDocuments = can(ctx.memberRole, "document", "read");
+
+  const [appointments, patientDocs] = await Promise.all([
+    db.appointment.findMany({
+      where: { patientId: id },
+      include: { draft: { include: { entry: true } } },
+      orderBy: { startsAt: "desc" },
+    }),
+    canSeeDocuments
+      ? db.document.findMany({
+          where: { patientId: id },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve([]),
+  ]);
 
   const now = new Date();
   const active = appointments.filter((a) => a.status !== "CANCELADO");
@@ -64,7 +78,40 @@ export default async function PatientPage({
   const future = active.filter((a) => a.startsAt > now);
   const nextReturn = future.at(-1) ?? null; // desc → o último é o mais próximo
   const lastAppointment = past[0] ?? null;
-  const documentsCount = appointments.filter((a) => a.draft?.entry).length;
+  const documentsCount = patientDocs.length;
+
+  // Linhas da aba Documentos (mesmo componente-base da página global).
+  const issuerIds = [...new Set(patientDocs.map((d) => d.createdBy))];
+  const draftIds = [
+    ...new Set(patientDocs.map((d) => d.draftId).filter((v): v is string => !!v)),
+  ];
+  const [issuers, docSessions] = await Promise.all([
+    issuerIds.length > 0
+      ? prisma.user.findMany({
+          where: { id: { in: issuerIds } },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
+    draftIds.length > 0
+      ? db.consultationSession.findMany({
+          where: { draftId: { in: draftIds } },
+          select: { id: true, draftId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const issuerName = new Map(issuers.map((u) => [u.id, u.name]));
+  const sessionByDraft = new Map(docSessions.map((s) => [s.draftId, s.id]));
+  const documentRows: DocumentRow[] = patientDocs.map((doc) => ({
+    id: doc.id,
+    createdAtISO: doc.createdAt.toISOString(),
+    kind: doc.kind,
+    title: doc.title,
+    patientId: doc.patientId,
+    patientName: patient.name,
+    issuerName: issuerName.get(doc.createdBy) ?? "—",
+    sessionId: doc.draftId ? (sessionByDraft.get(doc.draftId) ?? null) : null,
+    signed: !!(doc as { signedPdfKey?: string | null }).signedPdfKey,
+  }));
 
   const age = patient.birthDate ? differenceInYears(now, patient.birthDate) : null;
   const metaParts = [
@@ -144,15 +191,45 @@ export default async function PatientPage({
     </Card>
   );
 
-  const recentDocs = (
+  const recentDocs = canSeeDocuments ? (
     <Card className="p-5">
       <h3 className="mb-3 text-sm font-bold">Documentos recentes</h3>
-      <p className="text-sm text-text-2">
-        Nenhum documento ainda. Receitas e atestados gerados nas consultas vão
-        aparecer aqui.
-      </p>
+      {documentRows.length === 0 ? (
+        <p className="text-sm text-text-2">
+          Nenhum documento ainda. Receitas e atestados gerados nas consultas vão
+          aparecer aqui.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2.5">
+          {documentRows.slice(0, 3).map((doc) => (
+            <li key={doc.id} className="flex items-start gap-2 text-sm">
+              <FileText
+                aria-hidden
+                className="mt-0.5 size-4 shrink-0 text-primary"
+                strokeWidth={1.5}
+              />
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">
+                  {DOCUMENT_KIND_LABEL[doc.kind]}
+                </span>
+                <span className="block text-xs text-text-2">
+                  {format(new Date(doc.createdAtISO), "d 'de' MMM", { locale: ptBR })}
+                </span>
+              </span>
+            </li>
+          ))}
+          <li>
+            <Link
+              href={`/pacientes/${patient.id}?tab=documentos`}
+              className="rounded-sm text-xs font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Ver todos ({documentRows.length})
+            </Link>
+          </li>
+        </ul>
+      )}
     </Card>
-  );
+  ) : null;
 
   const briefing = buildPatientBriefing({
     name: patient.name,
@@ -209,11 +286,15 @@ export default async function PatientPage({
     </div>
   );
 
-  const documentosTab = (
+  const documentosTab = canSeeDocuments ? (
+    <Suspense fallback={null}>
+      <DocumentsList documents={documentRows} variant="compact" />
+    </Suspense>
+  ) : (
     <EmptyState
       icon={<FileText strokeWidth={1.5} />}
-      title="Nenhum documento"
-      description="Receitas, atestados e anexos deste paciente vão viver aqui."
+      title="Documentos são restritos"
+      description="Somente médicos e administração acessam os documentos clínicos do paciente."
     />
   );
 
