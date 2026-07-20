@@ -33,10 +33,10 @@ const USUARIOS = "/ajustes/usuarios";
 /** Mensagens pt-BR para os erros mais prováveis do organization plugin. */
 const PLUGIN_ERROR_PTBR: [needle: string, message: string][] = [
   ["already a member", "Essa pessoa já faz parte da clínica."],
-  ["already invited", "Já existe um convite pendente para esse e-mail — use Reenviar."],
+  ["already invited", "Já existe um convite pendente para esse e-mail. Use Reenviar."],
   ["not allowed to invite", "Você não tem permissão para convidar com esse papel."],
-  ["only owner", "A clínica precisa de ao menos um administrador."],
-  ["without an owner", "A clínica precisa de ao menos um administrador."],
+  ["only owner", "A clínica precisa de ao menos uma pessoa na gestão."],
+  ["without an owner", "A clínica precisa de ao menos uma pessoa na gestão."],
   ["not allowed to delete this member", "Você não tem permissão para remover este membro."],
   ["not allowed to update this member", "Você não tem permissão para alterar este membro."],
   ["Member not found", "Membro não encontrado."],
@@ -59,7 +59,7 @@ function pluginErrorMessage(error: unknown, fallback: string): string {
 function assertCanManageTeam(ctx: AppContext): string | null {
   return can(ctx.memberRole, "team", "create")
     ? null
-    : "Somente administradores gerenciam a equipe.";
+    : "Somente a gestão da clínica gerencia a equipe.";
 }
 
 /**
@@ -71,7 +71,7 @@ async function assertDoctorWithinPlan(tenantId: string): Promise<string | null> 
   if (limits.maxDoctors === null) return null;
   const current = await countMedicoSeats(tenantId);
   if (current + 1 > limits.maxDoctors) {
-    return `O plano atual comporta até ${limits.maxDoctors} médico(s). Faça upgrade em Ajustes → Cobrança para adicionar mais.`;
+    return `O plano atual comporta até ${limits.maxDoctors} profissional(is) de saúde. Faça upgrade em Ajustes, Cobrança, para adicionar mais.`;
   }
   return null;
 }

@@ -311,7 +311,7 @@ export async function claimPairing(
 
   if (result === "ok") return { ok: true };
   if (result === "quota") return { ok: false, error: AI_QUOTA_ERROR };
-  return { ok: false, error: "Pareamento inválido ou expirado — gere um novo QR no computador." };
+  return { ok: false, error: "Pareamento inválido ou expirado. Gere um novo QR no computador." };
 }
 
 /* ── 3. Gravação → pipeline ───────────────────────────────────────────── */

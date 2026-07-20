@@ -3,7 +3,7 @@ import { ShareAccess } from "@/components/scribe/share-access";
 
 // Página do paciente: NUNCA indexar (link privado com PHI atrás de 2º fator).
 export const metadata: Metadata = {
-  title: "Zyma — Acesso do paciente",
+  title: "Acesso do paciente | Zyma",
   robots: { index: false, follow: false, noarchive: true, nocache: true },
 };
 

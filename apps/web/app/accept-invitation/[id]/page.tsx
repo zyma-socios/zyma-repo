@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 // Página pública de convite: nunca indexar.
 export const metadata: Metadata = {
-  title: "Convite — Zyma",
+  title: "Convite | Zyma",
   robots: { index: false, follow: false },
 };
 

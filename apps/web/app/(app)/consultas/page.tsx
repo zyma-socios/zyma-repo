@@ -148,7 +148,7 @@ export default async function ConsultasPage({
             }
             description={
               filter === "todas"
-                ? "Inicie uma consulta pela Agenda ou grave uma avulsa — o rascunho do prontuário aparece aqui."
+                ? "Inicie uma consulta pela Agenda ou grave uma avulsa. O rascunho do prontuário aparece aqui."
                 : "Troque o filtro ou inicie uma nova consulta."
             }
             action={

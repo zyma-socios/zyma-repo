@@ -120,7 +120,7 @@ function SignupForm() {
                   <FormControl>
                     <Input
                       autoComplete="name"
-                      placeholder="Dra. Ana Souza"
+                      placeholder="Ana Souza"
                       {...field}
                     />
                   </FormControl>
@@ -227,7 +227,7 @@ function SignupForm() {
         />
 
         <p className="mt-6 text-center text-sm text-text-2">
-          Já tenho conta —{" "}
+          Já tenho conta:{" "}
           <Link
             href="/login"
             className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"

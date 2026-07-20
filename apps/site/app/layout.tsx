@@ -11,14 +11,14 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://zymamed.com.br"),
-  title: "Zyma — Prontuário com IA que devolve seu tempo",
+  title: "Zyma | Prontuário com IA que devolve seu tempo",
   description:
-    "A Zyma escuta a consulta, escreve o prontuário e emite receitas e atestados prontos para assinar. O médico revisa e aprova — menos tela, mais paciente. LGPD by design.",
+    "A Zyma escuta a consulta, escreve o prontuário e emite receitas e atestados prontos para assinar. Você revisa e aprova: menos tela, mais paciente. LGPD by design.",
   icons: { icon: "/brand/zyma-favicon.svg" },
   openGraph: {
-    title: "Zyma — Menos tela, mais paciente",
+    title: "Zyma | Menos tela, mais paciente",
     description:
-      "Prontuário eletrônico com IA: a consulta vira prontuário estruturado, receitas e atestados. O médico é o autor.",
+      "Prontuário eletrônico com IA: a consulta vira prontuário estruturado, receitas e atestados. A autoria é sempre do profissional.",
     locale: "pt_BR",
     type: "website",
   },

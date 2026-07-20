@@ -10,8 +10,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Zyma — Menos tela, mais paciente",
-  description: "Prontuário assistido por IA para clínicas. O médico é o autor.",
+  title: "Zyma | Menos tela, mais paciente",
+  description:
+    "Prontuário assistido por IA para clínicas. A autoria é sempre do profissional.",
   icons: { icon: "/brand/zyma-favicon.svg" },
 };
 

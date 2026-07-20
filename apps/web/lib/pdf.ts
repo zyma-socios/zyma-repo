@@ -90,7 +90,7 @@ export async function renderDocumentPdf(input: {
     color: text,
   });
   page.drawText(
-    `${input.doctorName}${input.doctorCrm ? ` — CRM ${input.doctorCrm}` : ""}`,
+    `${input.doctorName}${input.doctorCrm ? `, CRM ${input.doctorCrm}` : ""}`,
     { x: margin + width / 4, y: sigY - 14, size: 10, font: bold, color: text },
   );
   page.drawText(
@@ -169,7 +169,7 @@ export async function renderReceiptPdf(input: {
     color: text,
   });
   page.drawText(
-    `${input.issuerName}${input.issuerCrm ? ` — CRM ${input.issuerCrm}` : ""}`,
+    `${input.issuerName}${input.issuerCrm ? `, CRM ${input.issuerCrm}` : ""}`,
     { x: margin + width / 4, y: sigY - 14, size: 10, font: bold, color: text },
   );
 
@@ -307,7 +307,7 @@ export async function renderProntuarioPdf(input: {
       color: muted,
     });
     p.drawText(
-      `Aprovado por ${input.authorName}${input.authorCrm ? ` — CRM ${input.authorCrm}` : ""} em ${input.approvedAt.toLocaleDateString("pt-BR")}`,
+      `Aprovado por ${input.authorName}${input.authorCrm ? `, CRM ${input.authorCrm}` : ""} em ${input.approvedAt.toLocaleDateString("pt-BR")}`,
       { x: margin, y: 70, size: 8.5, font: bold, color: text },
     );
     if (input.contentHash) {

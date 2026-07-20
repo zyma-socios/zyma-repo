@@ -22,7 +22,7 @@ export async function completeOnboardingProfile(
   input: unknown,
 ): Promise<ActionResult> {
   const session = await getSession();
-  if (!session) return { ok: false, error: "Sessão expirada — entre de novo." };
+  if (!session) return { ok: false, error: "Sessão expirada. Entre de novo." };
 
   const parsed = CompleteOnboardingProfileSchema.safeParse(input);
   if (!parsed.success) {
@@ -47,7 +47,7 @@ export async function completeOnboardingProfile(
     });
     const finalCrm = crm ?? user?.crm ?? null;
     if (!finalCrm) {
-      return { ok: false, error: "Informe seu CRM para atender como médico(a)." };
+      return { ok: false, error: "Informe seu registro profissional (CRM) para atender." };
     }
     if (crm && crm !== user?.crm) {
       await prisma.user.update({ where: { id: session.user.id }, data: { crm } });

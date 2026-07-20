@@ -75,7 +75,7 @@ export function TermsGate({ version }: { version: string }) {
 
         <DialogFooter>
           <Button type="button" className="w-full sm:w-auto" loading={loading} onClick={accept}>
-            Li e aceito — continuar
+            Li e aceito, continuar
           </Button>
         </DialogFooter>
       </DialogContent>

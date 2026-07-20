@@ -98,7 +98,7 @@ export function NewPatientDialog({
         <DialogHeader>
           <DialogTitle>Novo paciente</DialogTitle>
           <DialogDescription>
-            Só o nome é obrigatório — complete o resto quando precisar.
+            Só o nome é obrigatório. Complete o resto quando precisar.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

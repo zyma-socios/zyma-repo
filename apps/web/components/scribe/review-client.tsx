@@ -189,8 +189,8 @@ export function ReviewClient({
               </>
             ) : (
               <>
-                A Zyma rascunhou. <strong className="text-text">Você é o autor</strong>{" "}
-                — revise, edite e aprove.
+                A Zyma rascunhou, <strong className="text-text">a autoria é sua</strong>:
+                revise, edite e aprove.
               </>
             )}
           </p>
@@ -314,7 +314,7 @@ export function ReviewClient({
                       <AlertDialogDescription>
                         Você confirma a autoria deste registro. Após a aprovação o
                         prontuário fica <strong>imutável</strong> (snapshot com
-                        hash de integridade) e não pode ser editado — apenas
+                        hash de integridade) e não pode ser editado, apenas
                         complementado em consultas futuras. A assinatura digital
                         ICP-Brasil é um passo opcional depois da aprovação.
                       </AlertDialogDescription>

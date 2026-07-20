@@ -14,11 +14,13 @@ export const TeamRoleSchema = z.enum([
 ]);
 export type TeamRole = z.infer<typeof TeamRoleSchema>;
 
+// Labels OFICIAIS por função, sem gênero (02-regras §6-bis, decisão 20/07).
+// Os códigos internos (enums/banco) não mudam.
 export const TEAM_ROLE_LABEL: Record<TeamRole, string> = {
-  MEDICO: "Médico(a)",
-  SECRETARIA: "Secretária(o)",
-  ADMIN: "Administrador(a)",
-  "ADMIN,MEDICO": "Administrador(a) + Médico(a)",
+  MEDICO: "Profissional de saúde",
+  SECRETARIA: "Recepção",
+  ADMIN: "Gestão",
+  "ADMIN,MEDICO": "Gestão + Profissional de saúde",
 };
 
 /** Rótulo amigável de um `member.role` cru (qualquer combinação CSV). */

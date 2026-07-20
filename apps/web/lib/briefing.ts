@@ -32,10 +32,10 @@ export function buildPatientBriefing(p: BriefingInput): string[] {
   lines.push(`${intro}.`);
 
   if (p.pastCount === 0) {
-    lines.push("Primeira consulta ainda não realizada — sem histórico registrado.");
+    lines.push("Primeira consulta ainda não realizada, sem histórico registrado.");
   } else {
     const last = p.lastAppointment
-      ? ` — última em ${format(p.lastAppointment, "d 'de' MMMM", { locale: ptBR })}`
+      ? `, a última em ${format(p.lastAppointment, "d 'de' MMMM", { locale: ptBR })}`
       : "";
     lines.push(
       `${p.pastCount} consulta${p.pastCount > 1 ? "s" : ""} registrada${p.pastCount > 1 ? "s" : ""}${last}.`,

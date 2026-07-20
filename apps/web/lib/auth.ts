@@ -29,7 +29,7 @@ async function assertDoctorSeatOnAccept(organizationId: string, role: string | n
   const current = await countMedicoSeats(organizationId);
   if (current + 1 > limits.maxDoctors) {
     throw new Error(
-      `O plano da clínica comporta até ${limits.maxDoctors} médico(s) — peça ao administrador um upgrade.`,
+      `O plano da clínica comporta até ${limits.maxDoctors} profissional(is) de saúde. Peça um upgrade à gestão.`,
     );
   }
 }

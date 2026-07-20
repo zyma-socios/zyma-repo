@@ -50,7 +50,7 @@ export function ConnectCalendarDialog({
       return;
     }
     setToken(res.data.token);
-    toast.success("Novo link gerado — o anterior parou de funcionar.");
+    toast.success("Novo link gerado. O anterior parou de funcionar.");
   }
 
   return (
@@ -61,7 +61,7 @@ export function ConnectCalendarDialog({
           <DialogDescription>
             Assine este link no Google Calendar, Apple Calendar ou Notion para ver
             seus horários. Os eventos aparecem como{" "}
-            <strong className="text-text">“Consulta — Zyma”</strong>, sem nome de
+            <strong className="text-text">“Consulta (Zyma)”</strong>, sem nome de
             paciente nem dado clínico.
           </DialogDescription>
         </DialogHeader>

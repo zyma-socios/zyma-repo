@@ -33,7 +33,7 @@ type ActionResult<T = undefined> =
 function assertCanManageColumns(memberRole: string): string | null {
   return can(memberRole, "patientStage", "manage")
     ? null
-    : "Apenas administradores gerenciam as colunas.";
+    : "Apenas a gestão da clínica gerencia as colunas.";
 }
 
 /* ── Estágios (colunas) ───────────────────────────────────────────────── */

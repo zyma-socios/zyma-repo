@@ -174,7 +174,7 @@ function TimeSlot({
       ref={setNodeRef}
       type="button"
       tabIndex={-1}
-      aria-label={`${format(start, "EEEE d, HH:mm", { locale: ptBR })} — vazio, criar agendamento`}
+      aria-label={`${format(start, "EEEE d, HH:mm", { locale: ptBR })}: vazio, criar agendamento`}
       onClick={() => onClick(start)}
       style={{ height: HOUR_PX / 2 }}
       className={cn(

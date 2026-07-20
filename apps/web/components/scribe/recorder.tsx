@@ -148,7 +148,7 @@ export function Recorder({
     mediaRef.current?.getTracks().forEach((t) => t.stop());
 
     if (blob.size === 0) {
-      toast.error("Nenhum áudio capturado — verifique o microfone.");
+      toast.error("Nenhum áudio capturado. Verifique o microfone.");
       setState("pronto");
       return;
     }
@@ -165,7 +165,7 @@ export function Recorder({
       body: blob,
     });
     if (!put.ok) {
-      toast.error("Falha ao enviar o áudio — tente encerrar novamente.");
+      toast.error("Falha ao enviar o áudio. Tente encerrar novamente.");
       setState("pausado");
       return;
     }
@@ -196,7 +196,7 @@ export function Recorder({
         <h2 className="text-lg font-bold text-text">Sem acesso ao microfone</h2>
         <p className="text-sm text-text-2">
           Permita o microfone nas configurações do navegador (ícone de cadeado na
-          barra de endereço) e recarregue — ou use o celular/modo manual.
+          barra de endereço) e recarregue, ou use o celular/modo manual.
         </p>
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
           Tentar de novo
@@ -245,7 +245,7 @@ export function Recorder({
         <canvas ref={canvasRef} width={280} height={56} aria-hidden className="opacity-90" />
 
         <p className="text-center text-xs opacity-60">
-          Olhe para o paciente — a Zyma cuida do registro.
+          Olhe para o paciente. A Zyma cuida do registro.
         </p>
 
         <div className="flex items-center gap-3">
@@ -316,7 +316,7 @@ export function Recorder({
         </button>
         {peekOpen && (
           <p aria-live="polite" className="border-t border-border px-4 py-3 text-sm text-text-2">
-            A transcrição completa aparece logo após encerrar — o texto é gerado
+            A transcrição completa aparece logo após encerrar: o texto é gerado
             no processamento, junto com o rascunho do prontuário.
           </p>
         )}

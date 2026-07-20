@@ -246,7 +246,7 @@ export function ImportWizard({
             Importe uma planilha (CSV ou XLSX) e crie todos de uma vez. Passo{" "}
             {stepIndex} de 4 ·{" "}
             {step === "upload"
-              ? "envie o arquivo — baixe o modelo se quiser um ponto de partida"
+              ? "envie o arquivo (baixe o modelo se quiser um ponto de partida)"
               : step === "map"
                 ? "relacione as colunas da sua planilha aos campos"
                 : step === "preview"
@@ -308,7 +308,7 @@ export function ImportWizard({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none__">— Não importar —</SelectItem>
+                    <SelectItem value="__none__">Não importar</SelectItem>
                     {sheet.headers.map((h) => (
                       <SelectItem key={h} value={h}>
                         {h}

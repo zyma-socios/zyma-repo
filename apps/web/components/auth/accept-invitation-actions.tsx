@@ -42,7 +42,7 @@ export function AcceptInvitationActions({
           <Link href={`/signup?redirect=${redirect}`}>Criar conta com {invitedEmail}</Link>
         </Button>
         <p className="text-center text-xs text-text-2">
-          O convite vale para {invitedEmail} — use esse e-mail ao entrar.
+          O convite vale para {invitedEmail}. Use esse e-mail ao entrar.
         </p>
       </div>
     );

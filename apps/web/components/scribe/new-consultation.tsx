@@ -61,7 +61,7 @@ export function NewConsultation({
         <CardHeader className="bg-sec-container/30">
           <CardTitle className="text-text">Antes de começar</CardTitle>
           <CardDescription>
-            O consentimento do paciente é o gate da gravação — registrado com
+            O consentimento do paciente é o gate da gravação, registrado com
             data, hora e finalidade.
           </CardDescription>
         </CardHeader>
@@ -98,13 +98,13 @@ export function NewConsultation({
           <ul className="flex flex-col gap-2.5 text-sm text-text-2">
             <li className="flex gap-2.5">
               <Mic aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={1.5} />
-              A conversa da consulta será transcrita para rascunhar o prontuário
-              — que você revisa e assina.
+              A conversa da consulta será transcrita para rascunhar o
+              prontuário, que você revisa e aprova.
             </li>
             <li className="flex gap-2.5">
               <EarOff aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={1.5} />
               <span>
-                <strong className="text-text">O áudio não é guardado</strong> — é
+                <strong className="text-text">O áudio não é guardado</strong>: é
                 descartado automaticamente assim que a transcrição termina.
               </span>
             </li>

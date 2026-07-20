@@ -216,7 +216,7 @@ export function SignaturePanel({
             <DialogTitle className="text-text">Conectar certificado digital</DialogTitle>
             <DialogDescription>
               Você será direcionado(a) ao seu provedor de certificado em nuvem
-              (PSC) para autorizar uma sessão de assinatura — o modo plantão:
+              (PSC) para autorizar uma sessão de assinatura, o modo plantão:
               autoriza uma vez e assina vários documentos. Precisa de um e-CPF
               em nuvem (ex.: Bird ID).
             </DialogDescription>
@@ -250,7 +250,7 @@ export function SignaturePanel({
                   maxLength={20}
                 />
                 <p className="text-xs text-muted">
-                  Obrigatório para assinar — sai no carimbo da assinatura.
+                  Obrigatório para assinar: sai no carimbo da assinatura.
                 </p>
               </div>
             )}

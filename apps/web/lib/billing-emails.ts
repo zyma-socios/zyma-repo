@@ -38,8 +38,8 @@ function template(kind: BillingEmailKind, clinicName: string): { subject: string
         text: [
           `A cobrança da assinatura da clínica ${clinicName} falhou.`,
           "",
-          "O acesso ao app fica suspenso até o pagamento ser regularizado —",
-          "os dados da clínica continuam guardados e seguros.",
+          "O acesso ao app fica suspenso até o pagamento ser regularizado.",
+          "Os dados da clínica continuam guardados e seguros.",
           "",
           `Atualize o cartão em: ${COBRANCA_URL()}`,
         ].join("\n"),
@@ -50,13 +50,13 @@ function template(kind: BillingEmailKind, clinicName: string): { subject: string
         text: [
           `A assinatura da clínica ${clinicName} foi cancelada.`,
           "",
-          "Sentiremos sua falta. Seus dados continuam guardados — para voltar,",
+          "Sentiremos sua falta. Seus dados continuam guardados. Para voltar,",
           `reative a assinatura em: ${COBRANCA_URL()}`,
         ].join("\n"),
       };
     case "payment_recovered":
       return {
-        subject: "Pagamento confirmado — acesso restabelecido",
+        subject: "Pagamento confirmado: acesso restabelecido",
         text: [
           `O pagamento da assinatura da clínica ${clinicName} foi confirmado`,
           "e o acesso ao app está normalizado. Obrigado!",

@@ -168,7 +168,7 @@ export function AgendaClient({
     }
     if (start.getTime() < Date.now()) {
       toast.warning(
-        `${appt.patientName} movido para um horário que já passou — fica como registro retroativo.`,
+        `${appt.patientName} movido para um horário que já passou. Fica como registro retroativo.`,
       );
     } else {
       toast.success(
