@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { withTenant } from "@repo/db";
 import { getSession } from "@/lib/tenant";
+import { assertActiveSubscriptionApi } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,8 @@ export async function GET(
   if (!auth || !tenantId) {
     return new Response("unauthorized", { status: 401 });
   }
+  const blocked = await assertActiveSubscriptionApi(tenantId);
+  if (blocked) return blocked;
   const { id: sessionId } = await params;
 
   const encoder = new TextEncoder();

@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { withTenant } from "@repo/db";
-import { isSubscriptionActive } from "@repo/contracts";
+import { can, isSubscriptionActive } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import {
   TRIAL_DAYS,
@@ -26,7 +26,7 @@ const COBRANCA = "/ajustes/cobranca";
 /** Cria (ou retoma) o checkout da assinatura — trial de 14 dias, por seat. */
 export async function startCheckout(): Promise<void> {
   const ctx = await requireAppContext({ skipBillingGate: true });
-  if (ctx.role !== "ADMIN") redirect(COBRANCA);
+  if (!can(ctx.memberRole, "billing", "manage")) redirect(COBRANCA);
   if (!billingProviders.stripe) redirect(`${COBRANCA}?erro=nao-configurado`);
 
   const subscription = await getSubscription(ctx.tenantId);
@@ -83,7 +83,7 @@ export async function startCheckout(): Promise<void> {
 /** Abre o Customer Portal do Stripe (cartão, cancelamento, faturas). */
 export async function openCustomerPortal(): Promise<void> {
   const ctx = await requireAppContext({ skipBillingGate: true });
-  if (ctx.role !== "ADMIN") redirect(COBRANCA);
+  if (!can(ctx.memberRole, "billing", "manage")) redirect(COBRANCA);
   if (!billingProviders.stripe) redirect(`${COBRANCA}?erro=nao-configurado`);
 
   const subscription = await getSubscription(ctx.tenantId);

@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, CreditCard, Info } from "lucide-react";
 import {
   SEAT_PRICE_CENTS,
   SUBSCRIPTION_STATUS_LABEL,
+  can,
   isSubscriptionActive,
   type SubscriptionStatus,
 } from "@repo/contracts";
@@ -63,7 +64,7 @@ export default async function CobrancaPage({
 
   // Página administrativa: não-ADMIN só chega aqui trazido pelo gating — e aí
   // precisa VER o aviso (redirecionar para "/" criaria loop com o gate).
-  if (ctx.role !== "ADMIN") {
+  if (!can(ctx.memberRole, "billing", "manage")) {
     if (!bloqueada) redirect("/");
     return (
       <>

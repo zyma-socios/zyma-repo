@@ -134,6 +134,11 @@ export const auth = betterAuth({
         afterUpdateMemberRole: async ({ member }) => {
           await syncSeats(member.organizationId);
         },
+        // Aceite de convite cria o member por fora do afterAddMember — sem
+        // este hook, um médico que entra por convite não viraria seat.
+        afterAcceptInvitation: async ({ member }) => {
+          await syncSeats(member.organizationId);
+        },
       },
     }),
     // nextCookies() DEVE ser o ÚLTIMO plugin.

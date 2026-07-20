@@ -1,3 +1,4 @@
+import { can } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
@@ -125,7 +126,7 @@ export default async function PacientesPage({
     <PatientsPageClient
       stages={boardStages}
       patients={boardPatients}
-      canManage={ctx.role === "ADMIN"}
+      canManage={can(ctx.memberRole, "patientStage", "manage")}
       showMineFilter={memberCount > 1}
       initialQuery={q ?? ""}
       openNewPatient={novo === "1"}

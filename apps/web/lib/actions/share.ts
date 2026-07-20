@@ -7,6 +7,7 @@ import { prisma, withTenant } from "@repo/db";
 import {
   CreateShareLinkSchema,
   ValidateShareAccessSchema,
+  can,
   type DocumentKind,
   type ShareScope,
   type StructuredProntuario,
@@ -33,7 +34,7 @@ export async function createShareLink(
   input: unknown,
 ): Promise<ActionResult<{ url: string; code: string | null; linkId: string }>> {
   const ctx = await requireAppContext();
-  if (ctx.role === "SECRETARIA") {
+  if (!can(ctx.memberRole, "share", "create")) {
     return { ok: false, error: "Somente o médico compartilha o prontuário." };
   }
 
@@ -96,7 +97,7 @@ export async function createShareLink(
 
 export async function revokeShareLink(linkId: string): Promise<ActionResult> {
   const ctx = await requireAppContext();
-  if (ctx.role === "SECRETARIA") {
+  if (!can(ctx.memberRole, "share", "revoke")) {
     return { ok: false, error: "Somente o médico revoga compartilhamentos." };
   }
   const res = await prisma.patientShareLink.updateMany({
@@ -157,10 +158,9 @@ export async function validateShareAccess(
     return { ok: false, error: "Link inválido, expirado ou revogado." };
   }
 
-  const factorOk =
-    link.secondFactorType === "CODIGO"
-      ? sha256(onlyDigits(secondFactor)) === link.secondFactorHash
-      : sha256(onlyDigits(secondFactor)) === link.secondFactorHash;
+  // 2º fator: código de 6 dígitos OU data de nascimento — ambos comparados
+  // como só-dígitos hasheados, então a checagem é uma só.
+  const factorOk = sha256(onlyDigits(secondFactor)) === link.secondFactorHash;
   if (!factorOk) {
     await log(false, link.id);
     return { ok: false, error: "Verificação incorreta — confira e tente de novo." };

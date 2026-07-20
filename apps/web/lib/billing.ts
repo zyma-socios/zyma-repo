@@ -59,11 +59,33 @@ export async function enforceSubscriptionGate(tenantId: string): Promise<void> {
 }
 
 /**
+ * Gate de assinatura para ROTAS API (JSON, sem redirect): retorna a Response
+ * 402 quando a clínica está bloqueada, null quando liberada. Mesma regra do
+ * enforceSubscriptionGate (dev sem Stripe = aberto; em produção a ausência de
+ * config bloqueia — nunca acesso pago de graça).
+ */
+export async function assertActiveSubscriptionApi(
+  tenantId: string,
+): Promise<Response | null> {
+  if (!billingProviders.stripe) {
+    if (isProd) {
+      return Response.json({ error: "assinatura_inativa" }, { status: 402 });
+    }
+    return null;
+  }
+  const subscription = await getSubscription(tenantId);
+  if (!isSubscriptionActive(subscription?.status)) {
+    return Response.json({ error: "assinatura_inativa" }, { status: 402 });
+  }
+  return null;
+}
+
+/**
  * Nº de médicos ativos (seats cobrados): membros cujo papel inclui MEDICO.
  * Papéis são multi-valor ("ADMIN,MEDICO") → includes, nunca igualdade.
  * Piso 1: o Stripe não aceita quantity 0 e toda clínica paga ao menos 1 seat.
- * TODO(produto): quem cria a clínica hoje vira só ADMIN — médico fundador não
- * conta como seat até ganhar o papel MEDICO (decisão pendente com o Yan).
+ * Fundador médico recebe "ADMIN,MEDICO" no onboarding (perfil §3.0) e conta
+ * como seat normalmente.
  */
 export async function countMedicoSeats(tenantId: string): Promise<number> {
   const members = await prisma.member.findMany({

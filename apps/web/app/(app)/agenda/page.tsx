@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { addDays } from "date-fns";
+import { can } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
@@ -74,7 +75,7 @@ export default async function AgendaPage() {
       patients={patients}
       doctors={doctors}
       currentUserId={ctx.userId}
-      canStart={ctx.role !== "SECRETARIA"}
+      canStart={can(ctx.memberRole, "prontuario", "create")}
       feedToken={feedToken}
     />
   );

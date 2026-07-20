@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import type { StructuredProntuario, TemplateSection } from "@repo/contracts";
+import { can, type StructuredProntuario, type TemplateSection } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
@@ -89,7 +89,7 @@ export default async function RevisaoPage({
           scope: l.scope,
           expiresAtISO: l.expiresAt.toISOString(),
         }))}
-        canApprove={ctx.role !== "SECRETARIA"}
+        canApprove={can(ctx.memberRole, "prontuario", "approve")}
       />
     </div>
   );

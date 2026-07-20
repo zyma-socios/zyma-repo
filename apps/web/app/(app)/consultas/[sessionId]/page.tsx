@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { claimPairing } from "@/lib/actions/scribe";
@@ -70,7 +71,7 @@ export default async function ConsultaSessionPage({
           patientName={patient?.name ?? "Paciente"}
           initialState={session.state}
           isPairedDevice={isPairedDevice}
-          canStart={ctx.role !== "SECRETARIA"}
+          canStart={can(ctx.memberRole, "prontuario", "create")}
         />
       </Reveal>
     </div>

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma, withTenant } from "@repo/db";
-import { DocumentKindSchema, DOCUMENT_KIND_LABEL } from "@repo/contracts";
+import { DocumentKindSchema, DOCUMENT_KIND_LABEL, can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { buildStorage } from "@/lib/scribe-services";
 import { renderDocumentPdf } from "@/lib/pdf";
@@ -25,7 +25,7 @@ export async function issueDocument(
   input: unknown,
 ): Promise<ActionResult<{ documentId: string; url: string }>> {
   const ctx = await requireAppContext();
-  if (ctx.role === "SECRETARIA") {
+  if (!can(ctx.memberRole, "document", "create")) {
     return { ok: false, error: "Somente o médico emite documentos." };
   }
 
@@ -92,11 +92,14 @@ export async function issueDocument(
   }
 }
 
-/** Signed URL curta para baixar um documento já emitido. */
+/** Signed URL curta para baixar um documento já emitido (MEDICO/ADMIN). */
 export async function getDocumentUrl(
   documentId: string,
 ): Promise<ActionResult<{ url: string }>> {
   const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "document", "read")) {
+    return { ok: false, error: "Somente o médico emite documentos." };
+  }
   const doc = await withTenant(ctx.tenantId, (tx) =>
     tx.document.findUnique({ where: { id: documentId } }),
   );

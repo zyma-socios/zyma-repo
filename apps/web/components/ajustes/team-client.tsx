@@ -1,0 +1,497 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { MailPlus, MoreHorizontal, ShieldCheck, UserRound } from "lucide-react";
+import { toast } from "sonner";
+import {
+  InviteMemberSchema,
+  TEAM_ROLE_LABEL,
+  memberRoleLabel,
+  type TeamRole,
+} from "@repo/contracts";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@repo/ui/alert-dialog";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@repo/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
+import { initials } from "@repo/ui/initials";
+import { Input } from "@repo/ui/input";
+import { Label } from "@repo/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/select";
+import {
+  cancelInvitation,
+  inviteMember,
+  removeMember,
+  resendInvitation,
+  updateMemberRole,
+} from "@/lib/actions/team";
+
+/**
+ * Equipe da clínica (Épico 1): membros + convites. A UI esconde ações
+ * inválidas (self-remove); o server SEMPRE revalida (actions de team.ts).
+ */
+
+export interface TeamMemberRow {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  sinceISO: string;
+}
+
+export interface TeamInvitationRow {
+  id: string;
+  email: string;
+  role: string;
+  expiresAtISO: string;
+  expired: boolean;
+}
+
+const ROLE_OPTIONS: TeamRole[] = ["MEDICO", "SECRETARIA", "ADMIN", "ADMIN,MEDICO"];
+
+function roleBadgeVariant(role: string): "info" | "success" | "neutral" | "primary" {
+  if (role.includes("ADMIN") && role.includes("MEDICO")) return "primary";
+  if (role.includes("ADMIN")) return "info";
+  if (role.includes("MEDICO")) return "success";
+  return "neutral";
+}
+
+export function TeamClient({
+  perfil,
+  currentUserId,
+  members,
+  invitations,
+}: {
+  perfil: "CONSULTORIO" | "CLINICA";
+  currentUserId: string;
+  members: TeamMemberRow[];
+  invitations: TeamInvitationRow[];
+}) {
+  const router = useRouter();
+  const consultorio = perfil === "CONSULTORIO";
+
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [invitePreset, setInvitePreset] = useState<TeamRole>("MEDICO");
+  const [roleTarget, setRoleTarget] = useState<TeamMemberRow | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<TeamMemberRow | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  function openInvite(preset: TeamRole) {
+    setInvitePreset(preset);
+    setInviteOpen(true);
+  }
+
+  async function onResend(inv: TeamInvitationRow) {
+    setBusyId(inv.id);
+    const res = await resendInvitation(inv.id);
+    setBusyId(null);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success(`Convite reenviado para ${inv.email}.`);
+    router.refresh();
+  }
+
+  async function onCancel(inv: TeamInvitationRow) {
+    setBusyId(inv.id);
+    const res = await cancelInvitation(inv.id);
+    setBusyId(null);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success("Convite cancelado.");
+    router.refresh();
+  }
+
+  return (
+    <div className="flex max-w-4xl flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold">
+            {consultorio ? "Sua equipe" : "Usuários"}
+          </h1>
+          <p className="mt-1 text-sm text-text-2">
+            {consultorio
+              ? "Convide sua secretária — ela cuida da agenda e do cadastro, sem acesso ao prontuário."
+              : "Convide médicos, secretárias e administradores. Cada papel vê só o que precisa."}
+          </p>
+        </div>
+        <Button onClick={() => openInvite(consultorio ? "SECRETARIA" : "MEDICO")}>
+          <MailPlus strokeWidth={1.5} />
+          {consultorio ? "Convidar secretária" : "Convidar"}
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Membros</CardTitle>
+          <CardDescription>
+            {members.length} {members.length === 1 ? "pessoa" : "pessoas"} na clínica
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col divide-y divide-border">
+          {members.map((m) => {
+            const self = m.userId === currentUserId;
+            return (
+              <div key={m.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <span
+                  aria-hidden
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sec-container text-sm font-semibold text-on-sec-container"
+                >
+                  {initials(m.name)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">
+                    {m.name}
+                    {self && <span className="ml-1.5 text-xs text-muted">(você)</span>}
+                  </p>
+                  <p className="truncate text-sm text-text-2">{m.email}</p>
+                </div>
+                <div className="hidden text-right text-xs text-muted sm:block">
+                  desde{" "}
+                  {format(new Date(m.sinceISO), "MMM yyyy", { locale: ptBR })}
+                </div>
+                <Badge variant={roleBadgeVariant(m.role)}>
+                  {m.role.includes("ADMIN") ? (
+                    <ShieldCheck aria-hidden strokeWidth={1.5} />
+                  ) : (
+                    <UserRound aria-hidden strokeWidth={1.5} />
+                  )}
+                  {memberRoleLabel(m.role)}
+                </Badge>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label={`Ações para ${m.name}`}>
+                      <MoreHorizontal strokeWidth={1.5} />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setRoleTarget(m)}>
+                      Trocar papel
+                    </DropdownMenuItem>
+                    {!self && (
+                      <DropdownMenuItem
+                        className="text-danger focus:text-danger"
+                        onSelect={() => setRemoveTarget(m)}
+                      >
+                        Remover da clínica
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      {invitations.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Convites pendentes</CardTitle>
+            <CardDescription>
+              Quem ainda não aceitou. Convites expiram automaticamente.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col divide-y divide-border">
+            {invitations.map((inv) => (
+              <div key={inv.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{inv.email}</p>
+                  <p className="text-sm text-text-2">
+                    {inv.expired
+                      ? "Expirado"
+                      : `Expira em ${format(new Date(inv.expiresAtISO), "d 'de' MMMM", { locale: ptBR })}`}
+                  </p>
+                </div>
+                <Badge variant={roleBadgeVariant(inv.role)}>
+                  {memberRoleLabel(inv.role)}
+                </Badge>
+                <div className="flex gap-2">
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    loading={busyId === inv.id}
+                    onClick={() => onResend(inv)}
+                  >
+                    Reenviar
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busyId === inv.id}
+                    onClick={() => onCancel(inv)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <InviteDialog
+        open={inviteOpen}
+        onOpenChange={setInviteOpen}
+        presetRole={invitePreset}
+      />
+      <ChangeRoleDialog member={roleTarget} onOpenChange={() => setRoleTarget(null)} />
+      <RemoveMemberDialog member={removeTarget} onOpenChange={() => setRemoveTarget(null)} />
+    </div>
+  );
+}
+
+/* ── Dialogs ──────────────────────────────────────────────────────────── */
+
+function InviteDialog({
+  open,
+  onOpenChange,
+  presetRole,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  presetRole: TeamRole;
+}) {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<TeamRole>(presetRole);
+  const [loading, setLoading] = useState(false);
+
+  // Preset muda conforme o botão que abriu (ex.: "Convidar secretária").
+  const [lastPreset, setLastPreset] = useState(presetRole);
+  if (lastPreset !== presetRole) {
+    setLastPreset(presetRole);
+    setRole(presetRole);
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const parsed = InviteMemberSchema.safeParse({ email, role });
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0]?.message ?? "Dados inválidos.");
+      return;
+    }
+    setLoading(true);
+    const res = await inviteMember(parsed.data);
+    setLoading(false);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success(`Convite enviado para ${parsed.data.email}.`);
+    setEmail("");
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Convidar para a clínica</DialogTitle>
+          <DialogDescription>
+            A pessoa recebe um e-mail com o link de aceite e entra com o papel
+            escolhido.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="invite-email">E-mail</Label>
+            <Input
+              id="invite-email"
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              placeholder="pessoa@clinica.com.br"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              autoFocus
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="invite-role">Papel</Label>
+            <Select value={role} onValueChange={(v) => setRole(v as TeamRole)}>
+              <SelectTrigger id="invite-role" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLE_OPTIONS.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {TEAM_ROLE_LABEL[r]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted">
+              {role === "SECRETARIA"
+                ? "Agenda e cadastro de pacientes — sem acesso ao prontuário."
+                : role === "ADMIN"
+                  ? "Gestão da clínica (equipe, cobrança) — sem conteúdo clínico."
+                  : role === "ADMIN,MEDICO"
+                    ? "Atende como médico(a) e administra a clínica."
+                    : "Atende, aprova prontuários e emite documentos. Conta como seat."}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={loading} disabled={email.trim().length === 0}>
+              Enviar convite
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChangeRoleDialog({
+  member,
+  onOpenChange,
+}: {
+  member: TeamMemberRow | null;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const router = useRouter();
+  const [role, setRole] = useState<TeamRole | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const current = ROLE_OPTIONS.includes(member?.role as TeamRole)
+    ? (member?.role as TeamRole)
+    : "MEDICO";
+  const value = role ?? current;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!member) return;
+    setLoading(true);
+    const res = await updateMemberRole({ memberId: member.id, role: value });
+    setLoading(false);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success(`Papel de ${member.name} atualizado.`);
+    setRole(null);
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <Dialog
+      open={!!member}
+      onOpenChange={(o) => {
+        if (!o) setRole(null);
+        onOpenChange(o);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Trocar papel</DialogTitle>
+          <DialogDescription>
+            {member
+              ? `Defina o papel de ${member.name} na clínica. Médicos contam como seat na assinatura.`
+              : null}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="member-role">Papel</Label>
+            <Select value={value} onValueChange={(v) => setRole(v as TeamRole)}>
+              <SelectTrigger id="member-role" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLE_OPTIONS.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {TEAM_ROLE_LABEL[r]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={loading}>
+              Salvar papel
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RemoveMemberDialog({
+  member,
+  onOpenChange,
+}: {
+  member: TeamMemberRow | null;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+
+  async function confirm() {
+    if (!member) return;
+    setLoading(true);
+    const res = await removeMember(member.id);
+    setLoading(false);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success(`${member.name} foi removido(a) da clínica.`);
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <AlertDialog open={!!member} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remover da clínica?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {member
+              ? `${member.name} (${member.email}) perde o acesso imediatamente. Os registros clínicos criados por ele(a) permanecem na clínica.`
+              : null}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={confirm}
+            disabled={loading}
+            className="bg-danger text-white hover:bg-danger/90"
+          >
+            Remover
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
