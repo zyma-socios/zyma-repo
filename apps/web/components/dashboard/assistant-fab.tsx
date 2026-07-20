@@ -41,7 +41,7 @@ export function AssistantFab() {
       { role: "user", text },
       {
         role: "assistant",
-        text: "Anotado! O assistente entra no ar junto com o fluxo de consulta — sua pergunta ajuda a priorizar o que ele precisa saber.",
+        text: "Anotado! O assistente entra no ar junto com o fluxo de consulta. Sua pergunta ajuda a priorizar o que ele precisa saber.",
       },
     ]);
   }

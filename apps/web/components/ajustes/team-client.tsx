@@ -286,7 +286,7 @@ function InviteDialog({
   const [role, setRole] = useState<TeamRole>(presetRole);
   const [loading, setLoading] = useState(false);
 
-  // Preset muda conforme o botão que abriu (ex.: "Convidar secretária").
+  // Preset muda conforme o botão que abriu (ex.: "Convidar para a recepção").
   const [lastPreset, setLastPreset] = useState(presetRole);
   if (lastPreset !== presetRole) {
     setLastPreset(presetRole);

@@ -180,7 +180,7 @@ export function AppointmentDialog({
                   className="mt-0.5 size-4 shrink-0 text-warning"
                   strokeWidth={1.5}
                 />
-                Este horário já passou — a consulta entra como registro
+                Este horário já passou: a consulta entra como registro
                 retroativo, não como agendamento futuro.
               </p>
               {!editing && (

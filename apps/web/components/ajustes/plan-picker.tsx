@@ -22,7 +22,7 @@ import { cn } from "@repo/ui/cn";
 export function PlanPicker({
   highlight,
   action,
-  ctaLabel = "Assinar — 14 dias grátis",
+  ctaLabel = "Assinar (14 dias grátis)",
   initialInterval = "month",
 }: {
   highlight: PlanId;
@@ -74,14 +74,14 @@ export function PlanPicker({
 
           const features = [
             plan.includedDoctors === 1
-              ? "1 médico(a)"
-              : `Até ${plan.includedDoctors} médicos inclusos`,
+              ? "1 profissional de saúde"
+              : `Até ${plan.includedDoctors} profissionais de saúde`,
             plan.extraDoctorCents
-              ? `Médico extra: ${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`
+              ? `Profissional adicional: ${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`
               : null,
             plan.freeSecretaries === "unlimited"
-              ? "Secretárias ilimitadas — não pagam"
-              : `${plan.freeSecretaries} secretária grátis`,
+              ? "Equipe de recepção ilimitada, sem custo"
+              : `${plan.freeSecretaries} pessoa na recepção sem custo`,
             plan.aiConsultsPerMonth === "unlimited"
               ? "Consultas com IA ilimitadas (uso justo)"
               : `${plan.aiConsultsPerMonth} consultas com IA/mês`,
@@ -145,7 +145,7 @@ export function PlanPicker({
       </div>
 
       <p className="text-center text-xs text-text-2">
-        Teste grátis de 14 dias em qualquer plano — o cartão é pedido no
+        Teste grátis de 14 dias em qualquer plano: o cartão é pedido no
         checkout e a primeira cobrança só acontece quando o teste termina.
         Cupom (ex.: FUNDADOR) é aplicado na tela de pagamento.
       </p>

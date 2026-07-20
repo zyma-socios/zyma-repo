@@ -294,7 +294,7 @@ export default async function PatientPage({
     <EmptyState
       icon={<FileText strokeWidth={1.5} />}
       title="Documentos são restritos"
-      description="Somente médicos e administração acessam os documentos clínicos do paciente."
+      description="Somente profissionais de saúde e gestão acessam os documentos clínicos do paciente."
     />
   );
 

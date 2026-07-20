@@ -58,7 +58,7 @@ export default async function NovaConsultaPage({
                     Fazer upgrade do plano
                   </Link>
                 ) : (
-                  "Peça ao administrador um upgrade do plano para liberar mais consultas com IA."
+                  "Peça à gestão da clínica um upgrade do plano para liberar mais consultas com IA."
                 )}
               </AlertDescription>
             </Alert>

@@ -47,13 +47,13 @@ const PROFILE_OPTIONS: {
     value: "CONSULTORIO",
     icon: Stethoscope,
     title: "Consultório próprio",
-    description: "Sou médico(a) e atendo sozinho(a) ou com secretária.",
+    description: "Atendo em consultório próprio, com ou sem apoio de recepção.",
   },
   {
     value: "CLINICA",
     icon: Building2,
     title: "Clínica com equipe",
-    description: "Somos vários profissionais — médicos, recepção, gestão.",
+    description: "Somos uma equipe: profissionais de saúde, recepção e gestão.",
   },
 ];
 
@@ -140,7 +140,7 @@ function OnboardingFlow() {
           </CardDescription>
           <CardTitle>Como você vai usar a Zyma?</CardTitle>
           <CardDescription>
-            Isso ajusta papéis e sugestões — dá para mudar depois em Ajustes.
+            Isso ajusta papéis e sugestões. Dá para mudar depois em Ajustes.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -190,7 +190,7 @@ function OnboardingFlow() {
                 onCheckedChange={(v) => setAtende(v === true)}
               />
               <Label htmlFor="atende" className="cursor-pointer font-normal text-text-2">
-                Eu também atendo como médico(a)
+                Eu também atendo pacientes
               </Label>
             </div>
           )}
@@ -206,7 +206,7 @@ function OnboardingFlow() {
                 maxLength={20}
               />
               <p className="text-sm text-muted">
-                Obrigatório para quem atende — sai nos documentos emitidos.
+                Obrigatório para quem atende: sai nos documentos emitidos.
               </p>
             </div>
           )}
@@ -272,7 +272,7 @@ function OnboardingFlow() {
                     <Input
                       autoComplete="organization"
                       placeholder={
-                        perfil === "CONSULTORIO" ? "Consultório Dr. Silva" : "Clínica Vida"
+                        perfil === "CONSULTORIO" ? "Consultório Silva" : "Clínica Vida"
                       }
                       {...field}
                     />

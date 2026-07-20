@@ -21,7 +21,7 @@ export default function AppError({
     <EmptyState
       icon={<TriangleAlert strokeWidth={1.5} />}
       title="Algo deu errado"
-      description="Não conseguimos carregar esta tela. Tente novamente — se persistir, saia e entre de novo."
+      description="Não conseguimos carregar esta tela. Tente novamente e, se persistir, saia e entre de novo."
       action={
         <Button onClick={reset} size="md">
           <RotateCcw aria-hidden className="size-4" strokeWidth={1.5} />

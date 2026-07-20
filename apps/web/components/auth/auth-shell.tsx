@@ -23,7 +23,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
             Menos tela, mais paciente.
           </p>
           <p className="mt-4 text-lg leading-relaxed opacity-85">
-            O prontuário se escreve durante a consulta — você revisa e assina.
+            O prontuário se escreve durante a consulta: você revisa e aprova.
           </p>
           <div className="mt-6 flex flex-wrap gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-current/25 bg-current/10 px-3 py-1.5 text-xs font-semibold">
@@ -31,8 +31,8 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
               LGPD
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-current/25 bg-current/10 px-3 py-1.5 text-xs font-semibold">
-              <PenLine aria-hidden className="size-3.5" strokeWidth={2} />O
-              médico é o autor
+              <PenLine aria-hidden className="size-3.5" strokeWidth={2} />A
+              autoria é sempre do profissional
             </span>
           </div>
         </div>

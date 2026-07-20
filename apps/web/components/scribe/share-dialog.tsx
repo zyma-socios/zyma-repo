@@ -136,7 +136,7 @@ export function ShareDialog({
           <DialogHeader>
             <DialogTitle className="text-text">Compartilhar com o paciente</DialogTitle>
             <DialogDescription>
-              Link seguro, com verificação de identidade, validade e revogação —
+              Link seguro, com verificação de identidade, validade e revogação,
               cada acesso fica registrado.
             </DialogDescription>
           </DialogHeader>
@@ -157,7 +157,7 @@ export function ShareDialog({
                         : result.url,
                     );
                     setCopied(true);
-                    toast.success("Copiado — envie por WhatsApp ou e-mail.");
+                    toast.success("Copiado. Envie por WhatsApp ou e-mail.");
                     setTimeout(() => setCopied(false), 2000);
                   }}
                 >
@@ -172,8 +172,8 @@ export function ShareDialog({
               {result.code && (
                 <p className="rounded-md bg-sec-container/40 px-3 py-2.5 text-sm text-text">
                   <ShieldCheck aria-hidden className="mr-1.5 inline size-4 text-primary" strokeWidth={1.5} />
-                  Código de acesso: <strong className="tabular-nums">{result.code}</strong>{" "}
-                  — informe ao paciente por outro canal. Ele será pedido ao abrir
+                  Código de acesso: <strong className="tabular-nums">{result.code}</strong>.
+                  Informe ao paciente por outro canal. Ele será pedido ao abrir
                   o link.
                 </p>
               )}
@@ -199,8 +199,8 @@ export function ShareDialog({
                 </Select>
                 {scope === "PRONTUARIO" && (
                   <p className="text-xs text-warning">
-                    O prontuário completo inclui hipóteses e raciocínio clínico —
-                    compartilhe apenas se não houver risco (CEM art. 70).
+                    O prontuário completo inclui hipóteses e raciocínio clínico.
+                    Compartilhe apenas se não houver risco (CEM art. 70).
                   </p>
                 )}
               </div>

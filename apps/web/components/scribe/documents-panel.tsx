@@ -142,7 +142,7 @@ export function DocumentsPanel({
               {kind ? DOCUMENT_KIND_LABEL[kind] : ""}
             </DialogTitle>
             <DialogDescription>
-              Revise o conteúdo — o PDF sai com cabeçalho da clínica, seus dados
+              Revise o conteúdo: o PDF sai com cabeçalho da clínica, seus dados
               e a nota de emissão eletrônica (CFM 2.381/2024).
             </DialogDescription>
           </DialogHeader>
@@ -150,7 +150,7 @@ export function DocumentsPanel({
           {kind === "RECEITA" && (
             <p className="rounded-lg border border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] p-3 text-xs leading-relaxed text-text">
               <strong>Medicamentos de controle especial (Portaria 344):</strong>{" "}
-              use o receituário físico por enquanto — a receita eletrônica de
+              use o receituário físico por enquanto. A receita eletrônica de
               controlados exige integração com o SNCR (RDC Anvisa 1.000/2025),
               ainda não disponível na Zyma.
             </p>

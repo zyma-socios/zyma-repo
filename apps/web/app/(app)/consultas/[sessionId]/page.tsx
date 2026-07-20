@@ -45,7 +45,7 @@ export default async function ConsultaSessionPage({
           </h1>
           <p className="text-sm text-text-2">
             {quotaHit
-              ? "A franquia de consultas com IA do mês acabou — use o modo manual no computador ou peça um upgrade do plano."
+              ? "A franquia de consultas com IA do mês acabou. Use o modo manual no computador ou peça um upgrade do plano."
               : claim.error}
           </p>
         </div>

@@ -112,7 +112,7 @@ export default async function DocumentosPage({
           <h1 className="text-3xl font-bold">Documentos</h1>
           <p className="mt-1 text-sm text-text-2">
             Receitas, atestados e pedidos de exame emitidos pela clínica.
-            Documentos são imutáveis — emitiu errado, emita outro na consulta.
+            Documentos são imutáveis: emitiu errado, emita outro na consulta.
           </p>
         </div>
       </Reveal>

@@ -39,7 +39,7 @@ export default function LandingPage() {
             </h1>
             <p className="max-w-2xl text-balance text-lg leading-relaxed text-text-2">
               A Zyma escuta a consulta, escreve o prontuário e emite receitas e
-              atestados prontos para assinar — você só revisa e aprova.
+              atestados prontos para assinar. Você só revisa e aprova.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <a
@@ -65,7 +65,7 @@ export default function LandingPage() {
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <span className="size-2.5 rounded-full bg-mint" />
-                  <p className="text-sm font-semibold">Consulta em andamento — Maria S.</p>
+                  <p className="text-sm font-semibold">Consulta em andamento: Maria S.</p>
                 </div>
                 <span className="rounded-full bg-sec-container px-2.5 py-0.5 text-xs font-bold text-on-sec-container">
                   Gravando
@@ -94,7 +94,7 @@ export default function LandingPage() {
                           className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm"
                         >
                           <span className="font-semibold">{campo}</span>
-                          <span className="text-text-2"> — preenchido pela IA</span>
+                          <span className="text-text-2">, preenchido pela IA</span>
                         </div>
                       ),
                     )}
@@ -124,13 +124,13 @@ export default function LandingPage() {
                   icon: Mic,
                   passo: "1",
                   title: "Atenda falando",
-                  text: "Com o consentimento do paciente registrado, a consulta é transcrita em tempo real — o celular vira o microfone via QR, sem instalar nada.",
+                  text: "Com o consentimento do paciente registrado, a consulta é transcrita em tempo real. O celular vira o microfone via QR, sem instalar nada.",
                 },
                 {
                   icon: FileCheck2,
                   passo: "2",
                   title: "Revise e aprove",
-                  text: "A IA estrutura a conversa em prontuário (SOAP adaptado). Você edita o que quiser e aprova — o médico é o autor, sempre.",
+                  text: "A IA estrutura a conversa em prontuário (SOAP adaptado). Você edita o que quiser e aprova: a autoria é sempre do profissional.",
                 },
                 {
                   icon: FileText,
@@ -171,7 +171,7 @@ export default function LandingPage() {
               Tudo que o consultório precisa
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-center text-text-2">
-              Da agenda ao documento assinado — num fluxo só, pensado com médicos.
+              Da agenda ao documento assinado, num fluxo só, pensado com quem atende.
             </p>
             <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {[
@@ -203,7 +203,7 @@ export default function LandingPage() {
                 {
                   icon: ShieldCheck,
                   title: "Equipe e papéis",
-                  text: "Consultório ou clínica: médicos, secretárias e gestão veem só o que precisam.",
+                  text: "Consultório ou clínica: profissionais de saúde, recepção e gestão veem só o que precisam.",
                 },
               ].map((item) => (
                 <div
@@ -235,7 +235,7 @@ export default function LandingPage() {
               {[
                 {
                   icon: Trash2,
-                  text: "O áudio da consulta é descartado após a transcrição — não fica armazenado.",
+                  text: "O áudio da consulta é descartado após a transcrição: não fica armazenado.",
                 },
                 {
                   icon: Lock,
@@ -243,11 +243,11 @@ export default function LandingPage() {
                 },
                 {
                   icon: FileCheck2,
-                  text: "O médico é o autor: a IA nunca aprova nada sozinha.",
+                  text: "A autoria é sempre do profissional: a IA nunca aprova nada sozinha.",
                 },
                 {
                   icon: ShieldCheck,
-                  text: "Registro clínico conforme CFM 2.381/2024 — feita com médicos.",
+                  text: "Registro clínico conforme CFM 2.381/2024, feita com quem atende.",
                 },
               ].map((item) => (
                 <li key={item.text} className="flex items-start gap-3 rounded-lg border border-current/15 bg-current/5 p-4">
@@ -269,9 +269,9 @@ export default function LandingPage() {
               Planos simples, sem surpresa
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-center text-text-2">
-              Teste grátis de 14 dias em qualquer plano — o cartão é pedido no
+              Teste grátis de 14 dias em qualquer plano: o cartão é pedido no
               checkout e a primeira cobrança só acontece quando o teste termina.
-              Secretárias não pagam.
+              A equipe de recepção não paga.
             </p>
 
             <div className="mx-auto mt-6 max-w-2xl rounded-lg border border-primary/30 bg-sec-container/30 p-4 text-center text-sm">
@@ -281,7 +281,7 @@ export default function LandingPage() {
                 <code className="rounded bg-surface px-1.5 py-0.5 font-mono font-bold">
                   FUNDADOR
                 </code>{" "}
-                no checkout — 50% de desconto por 3 meses, em qualquer plano.
+                no checkout: 50% de desconto por 3 meses, em qualquer plano.
               </p>
             </div>
 
@@ -304,7 +304,7 @@ export default function LandingPage() {
               {[
                 {
                   q: "Preciso de certificado digital?",
-                  a: "Não para começar: os documentos saem em PDF com identificação do médico (nome e CRM). A assinatura digital ICP-Brasil (validável no ITI) está chegando — você conectará seu certificado em nuvem, como o Bird ID, direto na Zyma.",
+                  a: "Não para começar: os documentos saem em PDF com identificação profissional (nome e CRM). A assinatura digital ICP-Brasil (validável no ITI) está chegando: você conectará seu certificado em nuvem, como o Bird ID, direto na Zyma.",
                 },
                 {
                   q: "Como ficam meus dados e os dos pacientes?",
@@ -312,11 +312,11 @@ export default function LandingPage() {
                 },
                 {
                   q: "E se a IA errar?",
-                  a: "Nada vai para o prontuário sem a sua aprovação. O rascunho estruturado é totalmente editável, marca o que você alterou e só vira registro definitivo — imutável e auditável — quando você aprova.",
+                  a: "Nada vai para o prontuário sem a sua aprovação. O rascunho estruturado é totalmente editável, marca o que você alterou e só vira registro definitivo (imutável e auditável) quando você aprova.",
                 },
                 {
                   q: "Funciona no celular?",
-                  a: "Sim. O app é responsivo e o celular tem um papel especial: escaneando um QR, ele vira o microfone da consulta — melhor áudio, sem instalar aplicativo.",
+                  a: "Sim. O app é responsivo e o celular tem um papel especial: escaneando um QR, ele vira o microfone da consulta, com áudio melhor e sem instalar aplicativo.",
                 },
                 {
                   q: "Como cancelo?",
@@ -324,7 +324,7 @@ export default function LandingPage() {
                 },
                 {
                   q: "Consigo migrar de outro sistema?",
-                  a: "Sim — importe sua base de pacientes por planilha (CSV ou Excel) com pré-visualização e correção de erros linha a linha. Prontuários antigos podem ser anexados gradualmente ao histórico.",
+                  a: "Sim. Importe sua base de pacientes por planilha (CSV ou Excel) com pré-visualização e correção de erros linha a linha. Prontuários antigos podem ser anexados gradualmente ao histórico.",
                 },
               ].map((item) => (
                 <details

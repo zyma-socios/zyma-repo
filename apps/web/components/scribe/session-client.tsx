@@ -106,7 +106,7 @@ export function SessionClient({
     return (
       <ErrorCard
         title="Sem permissão para gravar"
-        description="Somente profissionais de saúde conduzem a consulta. Peça ao médico responsável para continuar."
+        description="Somente profissionais de saúde conduzem a consulta. Peça a quem atende para continuar."
       />
     );
   }
@@ -172,7 +172,7 @@ export function SessionClient({
     // Desktop aguardando o celular gravar.
     return (
       <WaitingCard
-        title={snap.paired ? "Celular conectado — gravando por lá" : "Aguardando o celular…"}
+        title={snap.paired ? "Celular conectado, gravando por lá" : "Aguardando o celular…"}
         description={
           snap.paired
             ? "Quando a gravação terminar, o rascunho chega aqui automaticamente."
@@ -194,7 +194,7 @@ export function SessionClient({
         if (!res.ok) {
           toast.error(
             res.error === AI_QUOTA_ERROR
-              ? "A franquia de consultas com IA do mês acabou — use o modo manual ou faça upgrade."
+              ? "A franquia de consultas com IA do mês acabou. Use o modo manual ou faça upgrade."
               : res.error,
           );
           return;
@@ -271,7 +271,7 @@ function MethodChooser({
                 .
               </>
             ) : (
-              "Para continuar com IA ainda este mês, peça ao administrador um upgrade do plano."
+              "Para continuar com IA ainda este mês, peça à gestão da clínica um upgrade do plano."
             )}
           </AlertDescription>
         </Alert>
@@ -289,13 +289,13 @@ function MethodChooser({
           </p>
           {aiBlocked ? (
             <p className="mt-2 flex-1 text-xs text-text-2">
-              Indisponível este mês — a franquia de consultas com IA do plano
+              Indisponível este mês: a franquia de consultas com IA do plano
               acabou.
             </p>
           ) : isMobile ? (
             <>
               <p className="mt-2 flex-1 text-xs text-text-2">
-                Você já está no celular — é só tocar em gravar.
+                Você já está no celular: é só tocar em gravar.
               </p>
               <Button
                 type="button"
@@ -305,7 +305,7 @@ function MethodChooser({
                   if (!res.ok) {
                     toast.error(
                       res.error === AI_QUOTA_ERROR
-                        ? "A franquia de consultas com IA do mês acabou — use o modo manual."
+                        ? "A franquia de consultas com IA do mês acabou. Use o modo manual."
                         : res.error,
                     );
                   }
@@ -319,7 +319,7 @@ function MethodChooser({
               <ol className="mt-2 flex-1 list-decimal space-y-1 pl-4 text-xs text-text-2">
                 <li>Aponte a câmera do celular para o QR.</li>
                 <li>Entre com sua conta (se pedir).</li>
-                <li>Grave perto do paciente — o áudio fica melhor.</li>
+                <li>Grave perto do paciente: o áudio fica melhor.</li>
               </ol>
               <div className="mt-3 flex flex-col items-center gap-2">
                 {qrDataUrl && !qrExpired ? (
@@ -328,7 +328,7 @@ function MethodChooser({
                 ) : qrExpired ? (
                   <Button type="button" variant="secondary" size="md" onClick={generateQr}>
                     <RefreshCw aria-hidden className="size-4" strokeWidth={1.5} />
-                    QR expirou — gerar novo
+                    QR expirou. Gerar novo
                   </Button>
                 ) : (
                   <Skeleton className="size-[220px] rounded-md" />
@@ -341,7 +341,7 @@ function MethodChooser({
                     type="button"
                     onClick={async () => {
                       await navigator.clipboard.writeText(qrLink);
-                      toast.success("Link copiado — envie por WhatsApp ou e-mail.");
+                      toast.success("Link copiado. Envie por WhatsApp ou e-mail.");
                     }}
                     className="rounded-sm text-xs font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                   >
@@ -361,7 +361,7 @@ function MethodChooser({
           </p>
           {aiBlocked ? (
             <p className="mt-2 flex-1 text-xs text-text-2">
-              Indisponível este mês — a franquia de consultas com IA do plano
+              Indisponível este mês: a franquia de consultas com IA do plano
               acabou.
             </p>
           ) : (
@@ -454,7 +454,7 @@ function Processing({ draftState }: { draftState: string | null }) {
         ))}
       </ol>
       <p className="text-xs text-muted">
-        O áudio está sendo descartado — só a transcrição e o rascunho ficam.
+        O áudio está sendo descartado: só a transcrição e o rascunho ficam.
       </p>
     </div>
   );

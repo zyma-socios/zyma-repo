@@ -44,7 +44,7 @@ export function ShareAccess({ token }: { token: string }) {
               Acesso do paciente
             </CardTitle>
             <CardDescription>
-              Seu médico compartilhou informações com você. Para proteger seus
+              Seu profissional de saúde compartilhou informações com você. Para proteger seus
               dados, confirme sua identidade.
             </CardDescription>
           </CardHeader>
@@ -69,7 +69,7 @@ export function ShareAccess({ token }: { token: string }) {
                   required
                 />
                 <p className="text-xs text-muted">
-                  O código foi enviado pelo seu médico junto com este link.
+                  O código foi enviado junto com este link por quem atendeu você.
                 </p>
               </div>
               <Button type="submit" className="w-full" loading={pending}>
@@ -118,7 +118,7 @@ export function ShareAccess({ token }: { token: string }) {
               ))}
             </ul>
             <p className="mt-2 text-xs text-muted">
-              Os links de download expiram em alguns minutos — recarregue se precisar.
+              Os links de download expiram em alguns minutos. Recarregue se precisar.
             </p>
           </Card>
         )}
@@ -131,7 +131,7 @@ export function ShareAccess({ token }: { token: string }) {
 
         {content.orientacoes && (
           <Card className="p-5">
-            <h2 className="mb-2 text-sm font-bold text-text">Orientações do seu médico</h2>
+            <h2 className="mb-2 text-sm font-bold text-text">Orientações para você</h2>
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-2">
               {content.orientacoes}
             </p>
@@ -162,7 +162,7 @@ export function ShareAccess({ token }: { token: string }) {
 
         <p className="text-center text-xs text-muted">
           Documento disponibilizado pela sua clínica via Zyma. Em caso de dúvida,
-          fale diretamente com seu médico.
+          fale diretamente com seu profissional de saúde.
         </p>
       </div>
     </>

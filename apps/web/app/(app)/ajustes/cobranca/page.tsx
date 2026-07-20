@@ -42,12 +42,12 @@ const STATUS_BADGE: Record<SubscriptionStatus, "info" | "success" | "warning" | 
 const ERRO_MSG: Record<string, string> = {
   checkout: "Não foi possível abrir o checkout. Tente novamente em instantes.",
   portal: "Não foi possível abrir o portal de assinatura. Tente novamente.",
-  "sem-assinatura": "A clínica ainda não tem assinatura — comece escolhendo um plano.",
+  "sem-assinatura": "A clínica ainda não tem assinatura. Comece escolhendo um plano.",
   "nao-configurado": "A cobrança ainda não está configurada neste ambiente.",
-  permissao: "Apenas administradores gerenciam a cobrança.",
+  permissao: "Apenas a gestão da clínica gerencia a cobrança.",
   "plano-invalido": "Escolha um plano válido para continuar.",
   "limite-medicos":
-    "A clínica tem mais médicos do que esse plano comporta — escolha um plano maior.",
+    "A clínica tem mais profissionais de saúde do que esse plano comporta. Escolha um plano maior.",
 };
 
 /**
@@ -130,7 +130,7 @@ export default async function CobrancaPage({
             {perfil === "CONSULTORIO" ? "Consultório criado!" : "Clínica criada!"}
           </AlertTitle>
           <AlertDescription>
-            Escolha um plano para começar seu teste grátis de {TRIAL_DAYS} dias — é
+            Escolha um plano para começar seu teste grátis de {TRIAL_DAYS} dias. É
             preciso cadastrar um cartão, e a primeira cobrança só acontece
             quando o teste termina.
           </AlertDescription>
@@ -142,7 +142,7 @@ export default async function CobrancaPage({
           <CheckCircle2 strokeWidth={1.5} />
           <AlertTitle>Assinatura confirmada</AlertTitle>
           <AlertDescription>
-            Pode levar alguns instantes para o acesso liberar — recarregue a
+            Pode levar alguns instantes para o acesso liberar. Recarregue a
             página se necessário.
           </AlertDescription>
         </Alert>
@@ -169,7 +169,7 @@ export default async function CobrancaPage({
             {status === "PAST_DUE"
               ? "Não conseguimos cobrar o cartão da clínica. Atualize o pagamento para retomar o acesso ao app."
               : status === "CANCELED"
-                ? "Reative escolhendo um plano — seus dados continuam guardados."
+                ? "Reative escolhendo um plano. Seus dados continuam guardados."
                 : `Escolha um plano para liberar o acesso. O teste é grátis por ${TRIAL_DAYS} dias.`}
           </AlertDescription>
         </Alert>
@@ -179,7 +179,7 @@ export default async function CobrancaPage({
         <Alert>
           <Info strokeWidth={1.5} />
           <AlertDescription>
-            Ambiente sem Stripe configurado — o app roda liberado e esta tela é
+            Ambiente sem Stripe configurado: o app roda liberado e esta tela é
             só demonstrativa.
           </AlertDescription>
         </Alert>
@@ -204,13 +204,13 @@ export default async function CobrancaPage({
                       ? plan.annualCents
                       : plan.monthlyCents,
                   )}${subscription?.billingInterval === "year" ? "/ano" : "/mês"} · cobrança por clínica, no cartão`
-                : "Assinatura por médico/mês (modelo anterior) — gerencie no portal"}
+                : "Assinatura por profissional/mês (modelo anterior). Gerencie no portal."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
-                <dt className="text-sm text-muted">Médicos na clínica</dt>
+                <dt className="text-sm text-muted">Profissionais de saúde</dt>
                 <dd className="text-lg font-semibold">
                   {medicos}
                   {plan && (
@@ -274,7 +274,7 @@ export default async function CobrancaPage({
           action={startCheckout}
           initialInterval={planFromSite?.interval ?? "month"}
           ctaLabel={
-            status === "CANCELED" ? "Reativar neste plano" : "Assinar — 14 dias grátis"
+            status === "CANCELED" ? "Reativar neste plano" : "Assinar (14 dias grátis)"
           }
         />
       )}
