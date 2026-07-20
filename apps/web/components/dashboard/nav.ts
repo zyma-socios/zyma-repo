@@ -6,6 +6,7 @@ import {
   Stethoscope,
   FileText,
   Settings,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -26,6 +27,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/agenda", label: "Agenda", icon: CalendarDays, roles: ALL },
   { href: "/consultas", label: "Consultas", icon: Stethoscope, roles: ALL },
   { href: "/documentos", label: "Documentos", icon: FileText, roles: ["MEDICO", "ADMIN"] },
+  // Financeiro (Épico 6): ADMIN gerencia, MEDICO vê o próprio, SECRETARIA lança.
+  { href: "/financeiro", label: "Financeiro", icon: Wallet, roles: ALL },
   { href: "/ajustes", label: "Ajustes", icon: Settings, roles: ["ADMIN"] },
 ];
 

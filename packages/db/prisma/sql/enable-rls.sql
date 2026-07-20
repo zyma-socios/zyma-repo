@@ -36,7 +36,9 @@ DECLARE
     'Consent',
     'Subscription',
     'UsageCounter',
-    'SignatureSession'
+    'SignatureSession',
+    'ClinicPricing',
+    'AppointmentPayment'
   ];
 BEGIN
   FOREACH t IN ARRAY tenant_tables LOOP

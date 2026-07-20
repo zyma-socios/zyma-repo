@@ -49,6 +49,24 @@ export async function createAppointment(
           ...(parsed.data.status ? { status: parsed.data.status } : {}),
         },
       });
+      // Financeiro (Épico 6): snapshot do preço default do tipo — o honorário
+      // nasce PENDENTE junto da consulta. Sem pricing configurado, sem linha
+      // (financeiro "desligado" para o tipo).
+      const pricing = await tx.clinicPricing.findUnique({
+        where: {
+          tenantId_apptType: { tenantId: ctx.tenantId, apptType: appt.type },
+        },
+      });
+      if (pricing) {
+        await tx.appointmentPayment.create({
+          data: {
+            tenantId: ctx.tenantId,
+            appointmentId: appt.id,
+            priceCents: pricing.priceCents,
+            status: "PENDENTE",
+          },
+        });
+      }
       await tx.auditLog.create({
         data: {
           tenantId: ctx.tenantId,
