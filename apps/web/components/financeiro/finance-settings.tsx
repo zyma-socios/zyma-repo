@@ -1,0 +1,697 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  ACCOUNT_KIND_LABEL,
+  AccountKindSchema,
+  PAYOUT_BASE_LABEL,
+  PAYOUT_MODE_LABEL,
+  PayoutBaseSchema,
+  PayoutModeSchema,
+  type AccountKind,
+  type ApptType,
+  type FinanceType,
+  type PayoutBase,
+  type PayoutMode,
+} from "@repo/contracts";
+import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@repo/ui/dialog";
+import { Input } from "@repo/ui/input";
+import { Label } from "@repo/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/select";
+import {
+  archiveFinanceAccount,
+  deleteFinanceCategory,
+  deletePayoutRule,
+  upsertFinanceAccount,
+  upsertFinanceCategory,
+  upsertPayoutRule,
+} from "@/lib/actions/financeiro";
+import { PricingCard } from "@/components/ajustes/pricing-card";
+import { brl, parseMoneyInput, type ProfessionalOption } from "./types";
+
+/**
+ * Ajustes → Financeiro (Épico 12): contas (com taxa de cartão), categorias,
+ * regras de repasse e preços por tipo de consulta (v1). Actions revalidam
+ * o RBAC no server.
+ */
+
+interface AccountRow {
+  id: string;
+  name: string;
+  kind: AccountKind;
+  cardFeeBps: number | null;
+  archived: boolean;
+  initialCents: number;
+  balanceCents: number;
+}
+
+interface CategoryRow {
+  id: string;
+  name: string;
+  type: FinanceType;
+  system: boolean;
+  archived: boolean;
+}
+
+interface RuleRow {
+  id: string;
+  professionalId: string;
+  professionalName: string;
+  mode: PayoutMode;
+  percentBps: number | null;
+  fixedCents: number | null;
+  base: PayoutBase;
+  active: boolean;
+}
+
+export function FinanceSettings({
+  accounts,
+  categories,
+  rules,
+  professionals,
+  initialPricing,
+}: {
+  accounts: AccountRow[];
+  categories: CategoryRow[];
+  rules: RuleRow[];
+  professionals: ProfessionalOption[];
+  initialPricing: Partial<Record<ApptType, number>>;
+}) {
+  const router = useRouter();
+  const [accountTarget, setAccountTarget] = useState<AccountRow | "new" | null>(null);
+  const [categoryTarget, setCategoryTarget] = useState<CategoryRow | "new" | null>(null);
+  const [ruleTarget, setRuleTarget] = useState<RuleRow | "new" | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function toggleArchive(account: AccountRow) {
+    setBusyId(account.id);
+    const res = await archiveFinanceAccount({ id: account.id, archived: !account.archived });
+    setBusyId(null);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success(account.archived ? "Conta reativada." : "Conta arquivada.");
+    router.refresh();
+  }
+
+  async function removeCategory(category: CategoryRow) {
+    setBusyId(category.id);
+    const res = await deleteFinanceCategory({ id: category.id });
+    setBusyId(null);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success("Categoria removida.");
+    router.refresh();
+  }
+
+  async function removeRule(rule: RuleRow) {
+    setBusyId(rule.id);
+    const res = await deletePayoutRule({ id: rule.id });
+    setBusyId(null);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success("Regra de repasse removida.");
+    router.refresh();
+  }
+
+  return (
+    <div className="flex max-w-4xl flex-col gap-6">
+      <div>
+        <h1 className="text-3xl font-bold">Financeiro</h1>
+        <p className="mt-1 text-sm text-text-2">
+          Contas, categorias, regras de repasse e preços por tipo de consulta.
+        </p>
+      </div>
+
+      {/* ── Contas ─────────────────────────────────────────────────────── */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <CardTitle>Contas</CardTitle>
+              <CardDescription>
+                Caixa, banco e maquininha. Taxa de cartão entra como custo na
+                baixa de recebimentos por cartão.
+              </CardDescription>
+            </div>
+            <Button type="button" size="md" onClick={() => setAccountTarget("new")}>
+              <Plus aria-hidden className="size-4" strokeWidth={1.5} />
+              Nova conta
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col divide-y divide-border">
+          {accounts.map((account) => (
+            <div key={account.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">
+                  {account.name}
+                  {account.archived && (
+                    <span className="ml-2 text-xs text-muted">(arquivada)</span>
+                  )}
+                </p>
+                <p className="text-xs text-text-2">
+                  {ACCOUNT_KIND_LABEL[account.kind]}
+                  {" · saldo inicial "}
+                  {brl(account.initialCents)}
+                  {account.cardFeeBps
+                    ? ` · taxa de cartão ${(account.cardFeeBps / 100).toFixed(2)}%`
+                    : ""}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`Editar conta ${account.name}`}
+                onClick={() => setAccountTarget(account)}
+              >
+                <Pencil aria-hidden className="size-4" strokeWidth={1.5} />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                loading={busyId === account.id}
+                onClick={() => toggleArchive(account)}
+              >
+                {account.archived ? (
+                  <ArchiveRestore aria-hidden className="size-4" strokeWidth={1.5} />
+                ) : (
+                  <Archive aria-hidden className="size-4" strokeWidth={1.5} />
+                )}
+                {account.archived ? "Reativar" : "Arquivar"}
+              </Button>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      {/* ── Categorias ─────────────────────────────────────────────────── */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <CardTitle>Categorias</CardTitle>
+              <CardDescription>
+                Plano de contas dos lançamentos. As categorias do sistema não
+                podem ser removidas.
+              </CardDescription>
+            </div>
+            <Button type="button" size="md" variant="tonal" onClick={() => setCategoryTarget("new")}>
+              <Plus aria-hidden className="size-4" strokeWidth={1.5} />
+              Nova categoria
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          {categories.map((category) => (
+            <span key={category.id} className="inline-flex items-center gap-1">
+              <Badge variant={category.type === "RECEITA" ? "success" : "warning"}>
+                {category.name}
+              </Badge>
+              {!category.system && (
+                <button
+                  type="button"
+                  aria-label={`Remover categoria ${category.name}`}
+                  disabled={busyId === category.id}
+                  onClick={() => removeCategory(category)}
+                  className="rounded-sm p-0.5 text-muted hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Trash2 aria-hidden className="size-3.5" strokeWidth={1.5} />
+                </button>
+              )}
+            </span>
+          ))}
+        </CardContent>
+      </Card>
+
+      {/* ── Regras de repasse ──────────────────────────────────────────── */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <CardTitle>Repasses</CardTitle>
+              <CardDescription>
+                Percentual da receita ou valor fixo por consulta, por
+                profissional. O fechamento mensal fica em Financeiro, Repasses.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="md"
+              variant="tonal"
+              onClick={() => setRuleTarget("new")}
+              disabled={professionals.length === 0}
+            >
+              <Plus aria-hidden className="size-4" strokeWidth={1.5} />
+              Nova regra
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col divide-y divide-border">
+          {rules.length === 0 ? (
+            <p className="text-sm text-text-2">
+              {professionals.length === 0
+                ? "Convide profissionais de saúde para configurar repasses."
+                : "Nenhuma regra ainda. Sem regra, o fechamento não gera repasse."}
+            </p>
+          ) : (
+            rules.map((rule) => (
+              <div key={rule.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">
+                    {rule.professionalName}
+                    {!rule.active && (
+                      <span className="ml-2 text-xs text-muted">(inativa)</span>
+                    )}
+                  </p>
+                  <p className="text-xs text-text-2">
+                    {rule.mode === "PERCENTUAL"
+                      ? `${((rule.percentBps ?? 0) / 100).toFixed(2)}% · ${PAYOUT_BASE_LABEL[rule.base].toLowerCase()}`
+                      : `${brl(rule.fixedCents ?? 0)} por consulta realizada`}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Editar regra de ${rule.professionalName}`}
+                  onClick={() => setRuleTarget(rule)}
+                >
+                  <Pencil aria-hidden className="size-4" strokeWidth={1.5} />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  loading={busyId === rule.id}
+                  onClick={() => removeRule(rule)}
+                >
+                  <Trash2 aria-hidden className="size-4" strokeWidth={1.5} />
+                  Remover
+                </Button>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      {/* ── Preços por tipo (v1) ───────────────────────────────────────── */}
+      <PricingCard initial={initialPricing} />
+
+      <AccountDialog target={accountTarget} onOpenChange={() => setAccountTarget(null)} />
+      <CategoryDialog target={categoryTarget} onOpenChange={() => setCategoryTarget(null)} />
+      <RuleDialog
+        target={ruleTarget}
+        professionals={professionals}
+        onOpenChange={() => setRuleTarget(null)}
+      />
+    </div>
+  );
+}
+
+/* ── Dialogs ──────────────────────────────────────────────────────────── */
+
+function AccountDialog({
+  target,
+  onOpenChange,
+}: {
+  target: AccountRow | "new" | null;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const router = useRouter();
+  const editing = target !== null && target !== "new" ? target : null;
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<AccountKind>("BANCO");
+  const [initial, setInitial] = useState("");
+  const [fee, setFee] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const [lastKey, setLastKey] = useState<string | null>(null);
+  const key = target === null ? null : target === "new" ? "new" : target.id;
+  if (key !== lastKey) {
+    setLastKey(key);
+    setName(editing?.name ?? "");
+    setKind(editing?.kind ?? "BANCO");
+    setInitial(editing ? (editing.initialCents / 100).toFixed(2) : "");
+    setFee(editing?.cardFeeBps ? (editing.cardFeeBps / 100).toFixed(2) : "");
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const initialCents = initial.trim() ? parseMoneyInput(initial) : 0;
+    if (initialCents === null) return void toast.error("Saldo inicial inválido.");
+    const feeNumber = fee.trim() ? Number(fee.replace(",", ".")) : null;
+    if (feeNumber !== null && (Number.isNaN(feeNumber) || feeNumber < 0 || feeNumber > 30)) {
+      return void toast.error("Taxa de cartão inválida (0 a 30%).");
+    }
+    setLoading(true);
+    const res = await upsertFinanceAccount({
+      ...(editing ? { id: editing.id } : {}),
+      name: name.trim(),
+      kind,
+      initialCents,
+      cardFeeBps: feeNumber === null ? null : Math.round(feeNumber * 100),
+    });
+    setLoading(false);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success(editing ? "Conta atualizada." : "Conta criada.");
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <Dialog open={target !== null} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="text-text">
+            {editing ? "Editar conta" : "Nova conta"}
+          </DialogTitle>
+          <DialogDescription>
+            O saldo inicial entra no consolidado. A taxa de cartão é aplicada
+            nas baixas por cartão nesta conta.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="acc-name">Nome</Label>
+            <Input
+              id="acc-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ex.: Banco principal"
+              maxLength={60}
+              required
+              autoFocus
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="acc-kind">Tipo</Label>
+            <Select value={kind} onValueChange={(v) => setKind(v as AccountKind)}>
+              <SelectTrigger id="acc-kind" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {AccountKindSchema.options.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {ACCOUNT_KIND_LABEL[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="acc-initial">Saldo inicial (R$)</Label>
+              <Input
+                id="acc-initial"
+                inputMode="decimal"
+                placeholder="0,00"
+                value={initial}
+                onChange={(e) => setInitial(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="acc-fee">Taxa de cartão (%)</Label>
+              <Input
+                id="acc-fee"
+                inputMode="decimal"
+                placeholder="Ex.: 3,49"
+                value={fee}
+                onChange={(e) => setFee(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={loading} disabled={name.trim().length === 0}>
+              Salvar conta
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CategoryDialog({
+  target,
+  onOpenChange,
+}: {
+  target: CategoryRow | "new" | null;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const router = useRouter();
+  const editing = target !== null && target !== "new" ? target : null;
+  const [name, setName] = useState("");
+  const [type, setType] = useState<"RECEITA" | "DESPESA">("DESPESA");
+  const [loading, setLoading] = useState(false);
+
+  const [lastKey, setLastKey] = useState<string | null>(null);
+  const key = target === null ? null : target === "new" ? "new" : target.id;
+  if (key !== lastKey) {
+    setLastKey(key);
+    setName(editing?.name ?? "");
+    setType(editing && editing.type !== "TRANSFERENCIA" ? editing.type : "DESPESA");
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    const res = await upsertFinanceCategory({
+      ...(editing ? { id: editing.id } : {}),
+      name: name.trim(),
+      type,
+    });
+    setLoading(false);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success(editing ? "Categoria atualizada." : "Categoria criada.");
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <Dialog open={target !== null} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="text-text">
+            {editing ? "Editar categoria" : "Nova categoria"}
+          </DialogTitle>
+        </DialogHeader>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="cat-name">Nome</Label>
+            <Input
+              id="cat-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={60}
+              required
+              autoFocus
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="cat-type">Tipo</Label>
+            <Select value={type} onValueChange={(v) => setType(v as "RECEITA" | "DESPESA")}>
+              <SelectTrigger id="cat-type" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="RECEITA">Receita</SelectItem>
+                <SelectItem value="DESPESA">Despesa</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={loading} disabled={name.trim().length === 0}>
+              Salvar categoria
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RuleDialog({
+  target,
+  professionals,
+  onOpenChange,
+}: {
+  target: RuleRow | "new" | null;
+  professionals: ProfessionalOption[];
+  onOpenChange: (o: boolean) => void;
+}) {
+  const router = useRouter();
+  const editing = target !== null && target !== "new" ? target : null;
+  const [professionalId, setProfessionalId] = useState("");
+  const [mode, setMode] = useState<PayoutMode>("PERCENTUAL");
+  const [percent, setPercent] = useState("");
+  const [fixed, setFixed] = useState("");
+  const [base, setBase] = useState<PayoutBase>("BRUTO");
+  const [loading, setLoading] = useState(false);
+
+  const [lastKey, setLastKey] = useState<string | null>(null);
+  const key = target === null ? null : target === "new" ? "new" : target.id;
+  if (key !== lastKey) {
+    setLastKey(key);
+    setProfessionalId(editing?.professionalId ?? (professionals[0]?.id ?? ""));
+    setMode(editing?.mode ?? "PERCENTUAL");
+    setPercent(editing?.percentBps ? (editing.percentBps / 100).toFixed(2) : "");
+    setFixed(editing?.fixedCents ? (editing.fixedCents / 100).toFixed(2) : "");
+    setBase(editing?.base ?? "BRUTO");
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    let percentBps: number | null = null;
+    let fixedCents: number | null = null;
+    if (mode === "PERCENTUAL") {
+      const value = Number(percent.replace(",", "."));
+      if (Number.isNaN(value) || value <= 0 || value > 100) {
+        return void toast.error("Informe um percentual entre 0 e 100.");
+      }
+      percentBps = Math.round(value * 100);
+    } else {
+      fixedCents = parseMoneyInput(fixed);
+      if (fixedCents === null || fixedCents === 0) {
+        return void toast.error("Informe o valor fixo por consulta.");
+      }
+    }
+    setLoading(true);
+    const res = await upsertPayoutRule({
+      professionalId,
+      mode,
+      percentBps,
+      fixedCents,
+      base,
+      active: editing?.active ?? true,
+    });
+    setLoading(false);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success("Regra de repasse salva.");
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <Dialog open={target !== null} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="text-text">
+            {editing ? "Editar regra de repasse" : "Nova regra de repasse"}
+          </DialogTitle>
+          <DialogDescription>
+            Aplicada no fechamento mensal sobre as receitas realizadas do
+            período vinculadas ao profissional.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="rule-prof">Profissional</Label>
+            <Select
+              value={professionalId}
+              onValueChange={setProfessionalId}
+              disabled={!!editing}
+            >
+              <SelectTrigger id="rule-prof" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {professionals.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="rule-mode">Modelo</Label>
+            <Select value={mode} onValueChange={(v) => setMode(v as PayoutMode)}>
+              <SelectTrigger id="rule-mode" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PayoutModeSchema.options.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {PAYOUT_MODE_LABEL[m]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {mode === "PERCENTUAL" ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rule-percent">Percentual (%)</Label>
+                <Input
+                  id="rule-percent"
+                  inputMode="decimal"
+                  placeholder="Ex.: 60"
+                  value={percent}
+                  onChange={(e) => setPercent(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rule-base">Base de cálculo</Label>
+                <Select value={base} onValueChange={(v) => setBase(v as PayoutBase)}>
+                  <SelectTrigger id="rule-base" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PayoutBaseSchema.options.map((b) => (
+                      <SelectItem key={b} value={b}>
+                        {PAYOUT_BASE_LABEL[b]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="rule-fixed">Valor por consulta (R$)</Label>
+              <Input
+                id="rule-fixed"
+                inputMode="decimal"
+                placeholder="Ex.: 120,00"
+                value={fixed}
+                onChange={(e) => setFixed(e.target.value)}
+              />
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={loading} disabled={!professionalId}>
+              Salvar regra
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
