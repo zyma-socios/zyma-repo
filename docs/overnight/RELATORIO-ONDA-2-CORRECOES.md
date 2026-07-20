@@ -32,26 +32,24 @@ Causa raiz confirmada: a checagem de integridade referencial do Postgres ignora 
 - Leituras de lista com relação obrigatória blindadas com o filtro `patient: { is: {} }`, que sob RLS **exclui** o agendamento cujo paciente é invisível em vez de estourar (validado empiricamente contra a clínica ruim: `include` cru estoura, com o filtro retorna 0 linhas sem erro): `page.tsx` (consultas de hoje + drafts em dois níveis), `agenda/page.tsx`.
 - `recordPayment` (`financeiro.ts`, ex-`:1161`) usava `findUnique` com `include: patient`; reescrito para buscar o paciente à parte e falhar com mensagem clara ("Paciente do agendamento indisponível.") em vez de estourar.
 
-### 1.3 — Blindagem estrutural (FK composta): **PARADO E REPORTADO** (precisa de decisão)
+### 1.4 — Reparo dos dados: **APLICADO (reassign)**
 
-O prompt mandou verificar o histórico de migrations antes de gerar qualquer migration. Achado: **não existe a pasta `packages/db/prisma/migrations`**, mas há um `_prisma_migrations` no banco com **uma** linha (`0_init`, 08/07/2026). Ou seja: houve um baseline, os arquivos não estão no repo, e todas as mudanças desde então (inclusive as tabelas do financeiro v2) foram por `db push`. **Não gerei migration** — criar a primeira migration sobre um banco existente com histórico quebrado exige baseline (`migrate resolve --applied`) e errar isso quebra produção.
+Decisão do usuário: **reassign**. Rodado `repair-cross-tenant-appointments.ts --apply --policy=reassign` — os 3 agendamentos foram reapontados para um paciente placeholder "Paciente indisponível (dado migrado)" criado na "Clínica Yan" (`fkQEYTdU7...`). Rascunhos e sessões preservados. Verificação pós-reparo: 0 agendamentos cross-tenant, 0 rascunhos cross-tenant, 1 placeholder. Script idempotente (dry-run por default; suporta `--policy=delete` também), fica no repo.
 
-Como o projeto usa `db push`, a FK composta pode ser aplicada por `db push` **depois do reparo dos dados** (o push falharia com as 3 linhas ruins presentes). Proposta de schema (a aplicar após decisão + reparo):
+### 1.3 — Blindagem estrutural (FK composta): **APLICADA**
+
+Sobre o histórico de migrations: **não existe `packages/db/prisma/migrations/`**, mas há um `_prisma_migrations` com uma linha stale (`0_init`, 08/07/2026); tudo desde então foi por `db push`. Portanto **não geramos migration** (registrado em memória: `prisma-migrations-broken`). Decisão do usuário: aplicar a FK composta. Feito por `db push` **depois** do reparo:
 - `Patient`: `@@unique([tenantId, id])`.
-- `Appointment`: FK composta `(tenantId, patientId)` → `Patient(tenantId, id)`.
-- Mesmo raciocínio para `ProntuarioDraft → Appointment` (relação obrigatória).
+- `Appointment`: `@@unique([tenantId, id])` + FK composta `(tenantId, patientId)` → `Patient(tenantId, id)`.
+- `ProntuarioDraft`: `@@unique([tenantId, appointmentId])` + FK composta `(tenantId, appointmentId)` → `Appointment(tenantId, id)`.
 
-### 1.4 — Reparo dos dados: **script pronto (dry-run), aguardando escolha de política**
+`prisma db push --skip-generate --accept-data-loss` (os avisos são só as constraints em colunas já únicas; sem perda real) + `db:rls`. **Prova ao vivo**: inserir um `Appointment` de uma clínica apontando para o paciente de outra agora falha com `23503 Appointment_tenantId_patientId_fkey`.
 
-`packages/db/prisma/repair-cross-tenant-appointments.ts` — idempotente, dry-run por default, achou os 3 agendamentos. Duas políticas:
-- **reassign (RECOMENDADO, não destrutivo)**: cria um paciente placeholder "Paciente indisponível (dado migrado)" **na clínica dona** do agendamento e reaponta o `patientId`. Preserva o agendamento, o rascunho e a sessão. Como os 3 têm ProntuarioDraft anexado, deletar destruiria trabalho clínico — por isso a recomendação.
-- **delete (destrutivo)**: remove o agendamento e dependentes (draft, pagamento) e desanexa ledger/sessão.
-
-Comando (após decisão): `pnpm --filter @repo/db exec tsx prisma/repair-cross-tenant-appointments.ts --apply --policy=reassign`
+> Nota: o `db push` rodou com `--skip-generate` porque o `next dev` do usuário travava o engine do Prisma no Windows. O client gerado continua correto em runtime (a relação lê por `id`, que é único global); um `prisma generate` acontece sozinho no próximo start do dev/CI.
 
 ### Teste automatizado (DoD)
 
-`packages/db/test/rls.isolation.test.ts` ganhou um caso (roda com `RUN_DB_TESTS=1`): A grava um `Appointment` apontando para o `Patient` de B (reproduz a brecha), o `include` cru estoura, e o filtro `patient: { is: {} }` o exclui sem estourar. Comentário marca que, aplicada a FK composta, a primeira asserção vira `.rejects.toThrow()`.
+`packages/db/test/rls.isolation.test.ts` ganhou o caso "Appointment cross-tenant é rejeitado pela FK composta" (roda com `RUN_DB_TESTS=1`): gravar um `Appointment` de A com o `Patient` de B **falha** (FK composta), e o caminho legítimo (paciente da própria clínica) passa. **Rodado ao vivo**: suíte RLS 5/5 verde.
 
 ---
 
@@ -93,7 +91,6 @@ Auditoria e correções em `apps/web/app/(app)/ajustes/page.tsx` + novo `compone
 
 ## Pendências (precisam de você)
 
-1. **Escolher a política de reparo (Bloco 1.4)** e rodar o script com `--apply`. Recomendação: `reassign` (os 3 têm rascunho clínico anexado).
-2. **Aplicar a FK composta (Bloco 1.3)** via `db push` **depois** do reparo. Antes disso, decidir o que fazer com o histórico de migrations quebrado (baseline com `migrate resolve --applied` se um dia adotarem migrations de verdade).
-3. Decisões de provedor de IA e de billing acima.
-4. Seu `next dev` na porta 3000 + `stripe listen` continuam rodando (teste do Stripe). Rodei `next build` em `apps/web` para validar — isso compartilha o diretório `.next` com o seu dev server; se ele ficar estranho, reinicie (o servidor respondeu HTTP 200 na verificação, então deve estar ok).
+1. Decisões de **provedor de IA** e de **billing** (trial repetível, semântica de `quantity`) acima — registradas, não implementadas.
+2. Histórico de migrations quebrado: se um dia adotarem `prisma migrate` de verdade, precisam baselinar (`migrate resolve --applied`) — hoje é só `db push`. (Memória: `prisma-migrations-broken`.)
+3. Seu `next dev` na porta 3000 + `stripe listen` continuavam rodando (teste do Stripe). Rodei `next build` em `apps/web` para validar — compartilha o diretório `.next` com o dev server; ele respondeu HTTP 200 na verificação, mas se ficar estranho, reinicie. O `db push` foi com `--skip-generate` por causa do lock do engine — um `prisma generate` roda sozinho no próximo start.

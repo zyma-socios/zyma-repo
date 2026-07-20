@@ -190,6 +190,10 @@ model Patient {
   appointments Appointment[]
   consents     Consent[]
 
+  // Alvo da FK composta de Appointment (Épico 13): garante que um Appointment
+  // só referencie um Patient da MESMA clínica. id já é PK (único), o par
+  // (tenantId, id) é trivialmente único e habilita a FK composta.
+  @@unique([tenantId, id])
   @@index([tenantId])
   @@index([tenantId, stageId])
 }
@@ -220,10 +224,15 @@ model Appointment {
   status      AppointmentStatus @default(AGENDADO)
   notes       String?
 
-  patient Patient             @relation(fields: [patientId], references: [id])
+  // FK COMPOSTA (Épico 13): (tenantId, patientId) → Patient(tenantId, id). A
+  // checagem de FK do Postgres ignora RLS, então a FK simples aceitava um
+  // patientId de outra clínica; a composta fecha essa classe de bug no banco.
+  patient Patient             @relation(fields: [tenantId, patientId], references: [tenantId, id])
   draft   ProntuarioDraft?
   payment AppointmentPayment?
 
+  // Alvo da FK composta de ProntuarioDraft (mesma blindagem, relação obrigatória).
+  @@unique([tenantId, id])
   @@index([tenantId])
   @@index([patientId])
   @@index([tenantId, startsAt])
@@ -261,9 +270,14 @@ model ProntuarioDraft {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  appointment Appointment      @relation(fields: [appointmentId], references: [id])
+  // FK COMPOSTA (Épico 13): (tenantId, appointmentId) → Appointment(tenantId, id).
+  // Impede um rascunho apontar para um agendamento de outra clínica.
+  appointment Appointment      @relation(fields: [tenantId, appointmentId], references: [tenantId, id])
   entry       ProntuarioEntry?
 
+  // Lado definidor do 1:1 com a FK composta — exigido pelo Prisma. appointmentId
+  // já é @unique global; o par também é único.
+  @@unique([tenantId, appointmentId])
   @@index([tenantId])
 }
 

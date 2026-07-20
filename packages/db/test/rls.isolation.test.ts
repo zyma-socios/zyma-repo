@@ -72,44 +72,42 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("RLS — isolamento por tenant", () =
   });
 
   /**
-   * Épico 13, Bloco 1: a FK Appointment→Patient é simples (não composta por
-   * (tenantId, id)) e a checagem de FK do Postgres ignora RLS — então é
-   * POSSÍVEL gravar um Appointment de A apontando para um Patient de B. Sob
-   * RLS a relação obrigatória volta null e o include estoura. Este teste
-   * documenta a brecha e prova a blindagem de leitura (patient: { is: {} }).
-   * Quando a FK composta (Bloco 1.3) for aplicada, o create passa a falhar e
-   * a primeira asserção deve virar `.rejects.toThrow()`.
+   * Épico 13, Bloco 1: antes, a FK Appointment→Patient era simples e a checagem
+   * de FK do Postgres ignora RLS, então era POSSÍVEL gravar um Appointment de A
+   * apontando para um Patient de B — sob RLS a relação obrigatória voltava null
+   * e o include derrubava /, /agenda. Com a FK COMPOSTA (tenantId, patientId) →
+   * Patient(tenantId, id) aplicada (Bloco 1.3), o banco rejeita a escrita na
+   * fonte. Este é o teste do DoD: "gravar Appointment com patientId de outro
+   * tenant tem que falhar".
    */
-  it("Appointment cross-tenant: include estoura, mas o filtro patient:{is:{}} o exclui", async () => {
-    // A grava um agendamento apontando para o paciente de B (doctorId não tem
-    // FK; só patientId tem). A FK aceita, o WITH CHECK de Appointment (tenant A)
-    // também — é exatamente a brecha do Bloco 1.
-    await forTenant(A).appointment.create({
+  it("Appointment cross-tenant é rejeitado pela FK composta (tenantId, patientId)", async () => {
+    // A tenta gravar um agendamento apontando para o paciente de B. A FK
+    // composta procura Patient(tenantId=A, id=<paciente de B>), que não existe
+    // sob a clínica A → viola a FK. (doctorId não tem FK; só patientId tem.)
+    await expect(
+      forTenant(A).appointment.create({
+        data: {
+          tenantId: A,
+          patientId: patientBId,
+          doctorId: "user-fake",
+          startsAt: new Date(),
+          durationMin: 30,
+          type: "ROTINA",
+        },
+      }),
+    ).rejects.toThrow();
+
+    // E o caminho legítimo (paciente da própria clínica) continua funcionando.
+    const ok = await forTenant(A).appointment.create({
       data: {
         tenantId: A,
-        patientId: patientBId,
+        patientId: patientAId,
         doctorId: "user-fake",
         startsAt: new Date(),
         durationMin: 30,
         type: "ROTINA",
       },
     });
-
-    // Leitura ingênua com include da relação obrigatória estoura (era o que
-    // derrubava /, /agenda).
-    await expect(
-      forTenant(A).appointment.findMany({
-        include: { patient: { select: { id: true } } },
-      }),
-    ).rejects.toThrow();
-
-    // Blindagem (Bloco 1.5): o filtro exclui o agendamento cujo paciente é
-    // invisível sob RLS, sem estourar — a página sobrevive.
-    const safe = await forTenant(A).appointment.findMany({
-      where: { patient: { is: {} } },
-      include: { patient: { select: { id: true } } },
-    });
-    expect(safe.every((a) => a.patient.id === patientAId || a.tenantId === A)).toBe(true);
-    expect(safe.some((a) => a.patientId === patientBId)).toBe(false);
+    expect(ok.patientId).toBe(patientAId);
   });
 });
