@@ -38,7 +38,11 @@ DECLARE
     'UsageCounter',
     'SignatureSession',
     'ClinicPricing',
-    'AppointmentPayment'
+    'AppointmentPayment',
+    'FinanceAccount',
+    'FinanceCategory',
+    'FinanceTransaction',
+    'PayoutRule'
   ];
 BEGIN
   FOREACH t IN ARRAY tenant_tables LOOP
