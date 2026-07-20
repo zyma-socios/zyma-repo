@@ -1,9 +1,13 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { FileClock } from "lucide-react";
 import { can, type StructuredProntuario, type TemplateSection } from "@repo/contracts";
+import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
 import { getSignatureState } from "@/lib/actions/signature";
+import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ReviewClient } from "@/components/scribe/review-client";
@@ -38,7 +42,45 @@ export default async function RevisaoPage({
     }),
     db.prontuarioTemplate.findMany({ orderBy: [{ isDefault: "desc" }, { name: "asc" }] }),
   ]);
-  if (!draft || !patient) notFound();
+  // O registro existe; o que falta é uma dependência (rascunho ainda em
+  // processamento/falho, ou paciente indisponível por dado legado). Estado
+  // explicativo em vez de 404 — não confundir "recurso inexistente" com
+  // "dependência ausente", e não redirecionar de volta para a sessão (evita o
+  // ciclo com o guard da página da sessão).
+  if (!draft || !patient) {
+    return (
+      <div className="relative flex flex-col gap-6">
+        <PageBackdrop />
+        <PageHeader
+          breadcrumbs={[
+            { label: "Consultas", href: "/consultas" },
+            { label: "Sessão", href: `/consultas/${sessionId}` },
+            { label: "Revisão" },
+          ]}
+          title="Revisão indisponível"
+        />
+        <EmptyState
+          icon={<FileClock strokeWidth={1.5} />}
+          title={!patient ? "Paciente indisponível" : "Rascunho ainda não está pronto"}
+          description={
+            !patient
+              ? "Não foi possível carregar o paciente desta consulta. Verifique o cadastro do paciente ou fale com quem administra a clínica."
+              : "O rascunho da IA ainda está sendo gerado ou não foi concluído. Volte para a consulta para acompanhar o processamento."
+          }
+          action={
+            <>
+              <Button asChild>
+                <Link href={`/consultas/${sessionId}`}>Voltar para a consulta</Link>
+              </Button>
+              <Button asChild variant="secondary">
+                <Link href="/consultas">Todas as consultas</Link>
+              </Button>
+            </>
+          }
+        />
+      </div>
+    );
+  }
   if (draft.state !== "AGUARDANDO_REVISAO" && draft.state !== "APROVADO") {
     redirect(`/consultas/${sessionId}`);
   }

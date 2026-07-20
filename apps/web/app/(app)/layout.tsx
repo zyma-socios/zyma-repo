@@ -40,7 +40,11 @@ export default async function AppLayout({
     >
       {children}
       {!accepted && <TermsGate version={TERMS_VERSION} />}
-      <AssistantFab />
+      {/* Assistente (FAB): ainda é maquete — não há rota de chat, tools nem
+          histórico (Épico 13, Bloco 4). Escondido por padrão até existir
+          backend; ligar com ASSISTANT_FAB=1 só em ambiente de desenvolvimento
+          para não prometer ao usuário algo que não funciona. */}
+      {process.env.ASSISTANT_FAB === "1" && <AssistantFab />}
     </AppShell>
   );
 }

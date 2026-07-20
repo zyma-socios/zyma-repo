@@ -18,7 +18,13 @@ export default async function AgendaPage() {
   const [appointments, patients, members, feed] = await Promise.all([
     // Janela de ±120 dias — navegação típica; períodos além recarregam vazio.
     db.appointment.findMany({
-      where: { startsAt: { gte: addDays(now, -120), lte: addDays(now, 120) } },
+      // patient: { is: {} } exclui agendamentos com paciente invisível sob RLS
+      // (dado cross-tenant legado) — evita que a relação obrigatória volte null
+      // e estoure a Agenda inteira.
+      where: {
+        startsAt: { gte: addDays(now, -120), lte: addDays(now, 120) },
+        patient: { is: {} },
+      },
       include: { patient: { select: { id: true, name: true } } },
       orderBy: { startsAt: "asc" },
     }),

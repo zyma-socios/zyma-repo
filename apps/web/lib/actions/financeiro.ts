@@ -95,6 +95,16 @@ export async function createTransaction(
         });
         if (!account || account.archived) throw new Error("Conta indisponível.");
       }
+      // Guarda de tenant: patientId vem do cliente e a FK é simples — sem esta
+      // checagem, um id de outra clínica seria gravado no ledger (mesma classe
+      // do bug de Appointment cross-tenant).
+      if (data.patientId) {
+        const patient = await tx.patient.findUnique({
+          where: { id: data.patientId },
+          select: { id: true },
+        });
+        if (!patient) throw new Error("Paciente não encontrado.");
+      }
 
       const firstDue = parseDateInput(data.dueDateISO);
       const base = {
@@ -1150,12 +1160,27 @@ export async function recordPayment(input: unknown): Promise<ActionResult> {
     await withTenant(ctx.tenantId, async (tx) => {
       const appointment = await tx.appointment.findUnique({
         where: { id: appointmentId },
-        include: { patient: { select: { id: true, name: true } } },
+        select: {
+          id: true,
+          status: true,
+          type: true,
+          startsAt: true,
+          doctorId: true,
+          patientId: true,
+        },
       });
       if (!appointment) throw new Error("Consulta não encontrada.");
       if (appointment.status === "CANCELADO") {
         throw new Error("Consulta cancelada não recebe lançamento.");
       }
+      // Paciente por fora do include: se for um dado cross-tenant legado a
+      // relação obrigatória estouraria o Prisma; aqui vira erro claro e a
+      // action falha sem derrubar nada.
+      const patient = await tx.patient.findUnique({
+        where: { id: appointment.patientId },
+        select: { id: true, name: true },
+      });
+      if (!patient) throw new Error("Paciente do agendamento indisponível.");
 
       await ensureFinanceDefaults(tx, ctx.tenantId);
       let target = await tx.financeTransaction.findFirst({
@@ -1174,14 +1199,14 @@ export async function recordPayment(input: unknown): Promise<ActionResult> {
             tenantId: ctx.tenantId,
             type: "RECEITA",
             status: "PREVISTO",
-            description: `Consulta: ${appointment.patient.name}`,
+            description: `Consulta: ${patient.name}`,
             amountCents: priceCents ?? pricing?.priceCents ?? 0,
             categoryId: consultas,
             competenceAt: appointment.startsAt,
             dueDate: appointment.startsAt,
             appointmentId,
             professionalId: appointment.doctorId,
-            patientId: appointment.patient.id,
+            patientId: patient.id,
             createdBy: ctx.userId,
           },
         });

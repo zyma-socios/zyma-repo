@@ -56,8 +56,22 @@ export default async function ConsultaSessionPage({
     isPairedDevice = true;
   }
 
+  // Invariante da revisão: só faz sentido ir para /revisao quando existe um
+  // rascunho REVISÁVEL (draft.state ∈ {AGUARDANDO_REVISAO, APROVADO}).
+  // SessionState e DraftState não são acoplados no schema, então um PRONTA/
+  // APROVADA com draftId nulo (ou draft em PROCESSANDO/FALHOU) faria a revisão
+  // redirecionar de volta para cá e gerar ERR_TOO_MANY_REDIRECTS. Guardamos o
+  // redirect por essa condição — quebrando o ciclo deste lado.
   if (session.state === "PRONTA" || session.state === "APROVADA") {
-    redirect(`/consultas/${sessionId}/revisao`);
+    const draft = session.draftId
+      ? await db.prontuarioDraft.findUnique({
+          where: { id: session.draftId },
+          select: { state: true },
+        })
+      : null;
+    if (draft && (draft.state === "AGUARDANDO_REVISAO" || draft.state === "APROVADO")) {
+      redirect(`/consultas/${sessionId}/revisao`);
+    }
   }
   if (session.state === "NOVA") redirect("/consultas/nova");
 

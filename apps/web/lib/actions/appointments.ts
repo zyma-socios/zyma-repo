@@ -109,6 +109,16 @@ export async function updateAppointment(input: unknown): Promise<ActionResult> {
 
   try {
     await withTenant(ctx.tenantId, async (tx) => {
+      // Guarda de tenant: a FK de Appointment→Patient é simples, então o banco
+      // aceitaria um patientId de outra clínica (a checagem de FK ignora RLS
+      // por design). Como toda edição reescreve patientId, validamos aqui —
+      // espelhando createAppointment. Sem isso, uma linha cross-tenant volta
+      // com patient=null na relação obrigatória e derruba /, /agenda etc.
+      const patient = await tx.patient.findUnique({
+        where: { id: data.patientId },
+        select: { id: true },
+      });
+      if (!patient) throw new Error("Paciente não encontrado.");
       await tx.appointment.update({
         where: { id: appointmentId },
         data: {
@@ -130,8 +140,11 @@ export async function updateAppointment(input: unknown): Promise<ActionResult> {
         },
       });
     });
-  } catch {
-    return { ok: false, error: "Não foi possível salvar o agendamento." };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Não foi possível salvar o agendamento.",
+    };
   }
   revalidatePath("/agenda");
   revalidatePath("/");

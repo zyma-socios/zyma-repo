@@ -49,12 +49,19 @@ export default async function InicioPage() {
     links,
   ] = await Promise.all([
     db.appointment.findMany({
-      where: { startsAt: { gte: startOfDay(now), lte: endOfDay(now) } },
+      // patient: { is: {} } exclui defensivamente agendamentos cujo paciente
+      // não é visível sob RLS (dado cross-tenant legado) — sem isso a relação
+      // obrigatória volta null e o Prisma derruba a página inteira.
+      where: {
+        startsAt: { gte: startOfDay(now), lte: endOfDay(now) },
+        patient: { is: {} },
+      },
       include: { patient: { select: { id: true, name: true } }, draft: { select: { state: true } } },
       orderBy: { startsAt: "asc" },
     }),
     db.prontuarioDraft.findMany({
-      where: { state: "AGUARDANDO_REVISAO" },
+      // idem: o draft depende de appointment→patient (obrigatória em dois níveis).
+      where: { state: "AGUARDANDO_REVISAO", appointment: { patient: { is: {} } } },
       include: {
         appointment: {
           select: { startsAt: true, patient: { select: { id: true, name: true } } },
