@@ -1,0 +1,13 @@
+@import "tailwindcss";
+/* Tokens Clinical Emerald compartilhados com apps/web (fonte única). */
+@import "@repo/ui/styles/theme.css";
+
+/* Componentes compartilhados vivem fora do app — o Tailwind precisa escaneá-los. */
+@source "../../../packages/ui/src";
+
+/* Rolagem suave para as âncoras (#planos, #faq) — respeita reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
