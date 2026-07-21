@@ -34,7 +34,14 @@ DECLARE
     'ProntuarioEntry',
     'AuditLog',
     'Consent',
-    'Subscription'
+    'Subscription',
+    -- Conversa de lembrete por WhatsApp: tem tenantId e conteúdo de mensagem.
+    -- NOTA: 'WhatsAppThreadIndex' e 'WhatsAppEvent' ficam FORA desta lista de
+    -- propósito — o webhook da Meta chega anônimo e, sob FORCE RLS, nenhuma
+    -- query sem contexto de tenant retorna linha. Ambas guardam só
+    -- identificadores opacos, nunca conteúdo. Mesmo racional de CalendarFeed
+    -- e StripeEvent, que também estão fora.
+    'WhatsAppThread'
   ];
 BEGIN
   FOREACH t IN ARRAY tenant_tables LOOP

@@ -200,13 +200,22 @@ model Appointment {
   type        ApptType          @default(ROTINA)
   status      AppointmentStatus @default(AGENDADO)
   notes       String?
+  /// Quando o horário/status mudou pela última vez. Usado na remarcação por
+  /// WhatsApp para detectar que o médico mexeu na agenda durante a conversa.
+  /// @default(now()) é obrigatório aqui: sem ele a migration gera
+  /// `ADD COLUMN ... NOT NULL` sem default, que o Postgres recusa em tabela
+  /// que já tem linhas — e a Appointment tem.
+  updatedAt   DateTime          @updatedAt @default(now())
 
-  patient Patient          @relation(fields: [patientId], references: [id])
-  draft   ProntuarioDraft?
+  patient        Patient          @relation(fields: [patientId], references: [id])
+  draft          ProntuarioDraft?
+  whatsappThread WhatsAppThread?
 
   @@index([tenantId])
   @@index([patientId])
   @@index([tenantId, startsAt])
+  /// Checagem de conflito na remarcação: agenda de UM profissional num dia.
+  @@index([tenantId, doctorId, startsAt])
 }
 
 /// Feed ICS privado por usuário (Conectar calendário). SEM RLS de propósito:
@@ -401,15 +410,29 @@ model AuditLog {
 }
 
 model Consent {
-  id          String   @id @default(cuid())
+  id          String       @id @default(cuid())
   tenantId    String // → organization.id (RLS)
   patientId   String
+  /// Finalidade do consentimento (LGPD art. 9º: finalidade específica).
+  /// GRAVACAO ≠ CONTATO_WHATSAPP — consentir a gravação da consulta não é
+  /// consentir receber mensagem, e vice-versa. O default preserva o
+  /// significado das linhas que já existem.
+  scope       ConsentScope @default(GRAVACAO)
   termVersion String
-  givenAt     DateTime @default(now())
+  givenAt     DateTime     @default(now())
+  /// Revogação (paciente responde "parar" no WhatsApp). Materializa a ação de
+  /// auditoria `consent.revoked`, que existia sem coluna que a sustentasse.
+  revokedAt   DateTime?
 
   patient Patient @relation(fields: [patientId], references: [id])
 
   @@index([tenantId])
+  @@index([tenantId, patientId, scope])
+}
+
+enum ConsentScope {
+  GRAVACAO
+  CONTATO_WHATSAPP
 }
 
 /// Assinatura Stripe da clínica (1:1 com o tenant). Espelho LOCAL do estado
@@ -436,6 +459,86 @@ model Subscription {
 model StripeEvent {
   id          String   @id // event.id do Stripe (evt_...)
   type        String
+  processedAt DateTime @default(now())
+}
+
+/// Conversa de lembrete com o paciente pelo WhatsApp.
+///
+/// UMA por consulta, não uma por disparo: o lembrete de 24h e o de 2h
+/// compartilham a mesma conversa, senão dois wa_id abertos colidiriam no
+/// roteamento e o contador de tentativas zeraria a cada disparo.
+model WhatsAppThread {
+  id            String      @id @default(cuid())
+  tenantId      String // → organization.id (RLS)
+  appointmentId String      @unique
+  patientId     String // → Patient.id (sem FK: a thread sobrevive ao remanejo)
+  /// wa_id normalizado (dígitos com DDI) para onde o lembrete foi enviado.
+  waId          String
+  state         ThreadState @default(AGUARDANDO_RESPOSTA)
+  /// Tentativas frustradas acumuladas. Monotônico: não zera entre disparos.
+  attempts      Int         @default(0)
+  /// Antecedências (em horas) já disparadas — [24], [24,2]. Impede envio duplo
+  /// quando a janela do sweeper cobre a mesma consulta em duas passadas.
+  sentLeads     Int[]       @default([])
+  /// Horário proposto ao paciente, aguardando o "sim" explícito.
+  proposedStartsAt DateTime?
+  /// startsAt visto quando a proposta foi feita. Se divergir na hora do "sim",
+  /// o médico mexeu na agenda no meio da conversa e a proposta é abortada.
+  baseStartsAt     DateTime?
+  /// Última mensagem RECEBIDA — decide template (fora da janela de 24h da
+  /// Meta) versus texto livre (dentro dela).
+  lastInboundAt DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id])
+
+  @@index([tenantId])
+  @@index([tenantId, state])
+}
+
+enum ThreadState {
+  AGUARDANDO_RESPOSTA
+  AGUARDANDO_CONFIRMACAO
+  CONFIRMADO
+  REMARCADO
+  CANCELADO
+  ESCALADO
+}
+
+/// Roteamento wa_id → tenant. **SEM RLS de propósito**, mesmo racional do
+/// CalendarFeed: o webhook da Meta chega anônimo (sem sessão → sem
+/// app.current_tenant) e, sob FORCE ROW LEVEL SECURITY, nem o client base lê
+/// uma linha sequer. Sem esta tabela não existe caminho para descobrir de qual
+/// clínica é a mensagem.
+///
+/// Contém SÓ identificadores opacos — nenhum nome, nenhum conteúdo de
+/// mensagem, nenhum dado clínico. O conteúdo da conversa vive em
+/// WhatsAppThread, que está sob RLS.
+///
+/// Chave composta (waId, tenantId) e não waId sozinho: o número da Zyma é
+/// único para todas as clínicas, então o mesmo celular pode ser paciente em
+/// duas. Duas linhas ativas para o mesmo waId = ambiguidade real, que o fluxo
+/// resolve escalando em vez de adivinhar.
+model WhatsAppThreadIndex {
+  waId      String
+  tenantId  String
+  threadId  String   @unique
+  /// Fim da janela em que respostas deste número são roteadas para esta
+  /// conversa. Passou disso, a mensagem é ignorada em vez de reabrir consulta.
+  expiresAt DateTime
+
+  @@id([waId, tenantId])
+  @@index([waId])
+  @@index([expiresAt])
+}
+
+/// Idempotência do webhook da Meta: wamid já processado. GLOBAL sem
+/// tenantId/RLS, mesmo racional do StripeEvent — o webhook não tem sessão, o
+/// wamid não é PHI, e o unique em `id` é o que garante que reentrega não
+/// duplica resposta nem grava a remarcação duas vezes.
+model WhatsAppEvent {
+  id          String   @id // wamid da Meta
   processedAt DateTime @default(now())
 }
 
