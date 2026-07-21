@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { InfoHint } from "@/components/dashboard/info-hint";
+import { ManagementPanel } from "./management-panel";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import {
@@ -62,7 +63,9 @@ import {
   type CategoryOption,
   type FinancePermissions,
   type FinanceTxRow,
+  type ManagementData,
   type OverviewData,
+  type PersonalProjection,
   type ProfessionalOption,
 } from "./types";
 
@@ -78,6 +81,8 @@ export function FinanceTabs({
   categories,
   professionals,
   overview,
+  management,
+  personal,
   permissions,
   currentUserId,
   periodo,
@@ -87,6 +92,8 @@ export function FinanceTabs({
   categories: CategoryOption[];
   professionals: ProfessionalOption[];
   overview: OverviewData | null;
+  management: ManagementData | null;
+  personal: PersonalProjection | null;
   permissions: FinancePermissions;
   currentUserId: string;
   periodo: { deISO: string; ateISO: string };
@@ -338,6 +345,33 @@ export function FinanceTabs({
         </div>
       </details>
 
+      {/* Projecao do profissional (read_own): so o que e dele. Custo fixo,
+          ponto de equilibrio e resultado da clinica NAO chegam aqui, nem no
+          payload — a pagina so calcula isso sob readAll (Epico 18). */}
+      {personal && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <MetricCard
+            label="Sua receita projetada"
+            value={brl(personal.projectedRevenueCents)}
+            hint={
+              <InfoHint label="Como a sua receita projetada e calculada">
+                Soma as suas consultas marcadas no periodo pelo preco do tipo,
+                tirando as que ja viraram lancamento. E estimativa: muda quando
+                a agenda muda.
+              </InfoHint>
+            }
+          />
+          <MetricCard
+            label="Seu repasse projetado"
+            value={brl(personal.projectedPayoutCents)}
+          />
+          <MetricCard
+            label="Consultas na projecao"
+            value={personal.countedAppointments}
+          />
+        </div>
+      )}
+
       <Tabs value={tab} onValueChange={(v) => updateParams({ tab: v })}>
         <TabsList aria-busy={isPending}>
           {showVisao && <TabsTrigger value="visao">Visão geral</TabsTrigger>}
@@ -347,7 +381,8 @@ export function FinanceTabs({
         </TabsList>
 
         {showVisao && overview && (
-          <TabsContent value="visao" className="flex flex-col gap-4">
+          <TabsContent value="visao" className="flex flex-col gap-6">
+            {management && <ManagementPanel data={management} />}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               <MetricCard
                 label="Saldo consolidado"

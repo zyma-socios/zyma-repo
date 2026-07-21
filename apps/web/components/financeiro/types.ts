@@ -85,6 +85,48 @@ export interface OverviewData {
   monthly: MonthlyPointDTO[];
 }
 
+/**
+ * Camada de gestão (Épico 18). Só vai no payload de quem tem `read_all`:
+ * ponto de equilíbrio, custo fixo e resultado do mês são informação sensível
+ * de negócio, e o Épico 14 já mostrou o custo de mandar agregado para todo
+ * papel. O profissional tem a própria visão em `PersonalProjection`.
+ */
+export interface ManagementData {
+  /** Data de referência da projeção (é estimativa, não promessa). */
+  referenceISO: string;
+  projectedRevenueCents: number;
+  projectedExpenseCents: number;
+  projectedPayoutCents: number;
+  projectedClosingCents: number;
+  estimatedTaxCents: number;
+  /** Consultas sem preço configurado: contadas, nunca estimadas. */
+  withoutPriceCount: number;
+  noShowCount: number;
+  fixedCostCents: number;
+  /** Ponto de equilíbrio. `needed` null quando não dá para calcular. */
+  breakEven: { needed: number | null; done: number; remaining: number; covered: boolean };
+  averageTicketCents: number;
+  aging: {
+    bucket: string;
+    label: string;
+    count: number;
+    totalCents: number;
+  }[];
+  agingOverdueCents: number;
+  /** Variação contra o mês anterior, em centavos e percentual (null se base 0). */
+  variation: {
+    revenue: { deltaCents: number; percent: number | null };
+    expense: { deltaCents: number; percent: number | null };
+  };
+}
+
+/** Visão do profissional: só o que é dele (`read_own`). */
+export interface PersonalProjection {
+  projectedRevenueCents: number;
+  projectedPayoutCents: number;
+  countedAppointments: number;
+}
+
 /** Papel efetivo da pessoa na tela (deriva o que cada tab mostra). */
 export interface FinancePermissions {
   readAll: boolean;

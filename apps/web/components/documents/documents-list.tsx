@@ -24,6 +24,7 @@ import {
 } from "@repo/ui/select";
 import { getDocumentUrl } from "@/lib/actions/documents";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import { InfoHint } from "@/components/dashboard/info-hint";
 
 /**
  * Lista de documentos emitidos (Épico 4) — usada na página /documentos
@@ -197,12 +198,33 @@ export function DocumentsList({
         </form>
       )}
 
-      {typeof total === "number" && !compact && (
-        <p aria-live="polite" className="text-sm text-text-2">
-          {total === 0
-            ? "Nenhum documento encontrado."
-            : `${total} documento${total > 1 ? "s" : ""} encontrado${total > 1 ? "s" : ""}.`}
-        </p>
+      {/* A regra "documento não se edita" só existia na descrição da página
+          /documentos: quem chega pela ficha do paciente nunca a via, e quem
+          errou uma receita procura um botão de editar que não existe. */}
+      {compact ? (
+        <h2 className="flex items-center gap-1.5 text-h2">
+          Documentos emitidos
+          <InfoHint label="Por que um documento emitido não é editado">
+            Documento emitido não é alterado: ele fica registrado como saiu, com
+            a data e quem assinou. Se algo saiu errado, emita outro na consulta,
+            e o anterior continua no histórico.
+          </InfoHint>
+        </h2>
+      ) : (
+        typeof total === "number" && (
+          <div className="flex items-center gap-1.5">
+            <p aria-live="polite" className="text-sm text-text-2">
+              {total === 0
+                ? "Nenhum documento encontrado."
+                : `${total} documento${total > 1 ? "s" : ""} encontrado${total > 1 ? "s" : ""}.`}
+            </p>
+            <InfoHint label="Por que um documento emitido não é editado">
+              Documento emitido não é alterado: ele fica registrado como saiu,
+              com a data e quem assinou. Se algo saiu errado, emita outro na
+              consulta, e o anterior continua no histórico.
+            </InfoHint>
+          </div>
+        )
       )}
 
       {documents.length === 0 ? (
@@ -212,6 +234,16 @@ export function DocumentsList({
             compact ? "Nenhum documento deste paciente" : "Nenhum documento por aqui"
           }
           description="Receitas, atestados e pedidos de exame emitidos nas consultas aparecem aqui, prontos para baixar."
+          /* Empty state sem saída não ensina nada: documento nasce na
+             consulta, então a única ação coerente é ir para lá. */
+          action={
+            <Button asChild variant="tonal" size="md">
+              <Link href="/consultas">
+                <Stethoscope aria-hidden className="size-4" strokeWidth={1.5} />
+                Ver consultas
+              </Link>
+            </Button>
+          }
         />
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">

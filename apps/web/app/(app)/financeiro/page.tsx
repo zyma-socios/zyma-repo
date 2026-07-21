@@ -2,7 +2,20 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { endOfMonth, startOfMonth } from "date-fns";
 import { FinanceFilterV2Schema, can, parseMemberRoles } from "@repo/contracts";
-import { aggregateDaily, aggregateMonthly, type LedgerEntry } from "@repo/core";
+import {
+  AGING_LABEL,
+  aggregateDaily,
+  aggregateMonthly,
+  computeAging,
+  computeAverageTicket,
+  computeBreakEven,
+  computeVariation,
+  projectClosing,
+  projectPayout,
+  projectRevenue,
+  type LedgerEntry,
+  type PayoutRuleSpec,
+} from "@repo/core";
 import { prisma, withTenant } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { ensureFinanceDefaults } from "@/lib/finance";
@@ -15,7 +28,9 @@ import type {
   AccountOption,
   CategoryOption,
   FinanceTxRow,
+  ManagementData,
   OverviewData,
+  PersonalProjection,
   ProfessionalOption,
 } from "@/components/financeiro/types";
 
@@ -286,6 +301,184 @@ export default async function FinanceiroPage({
     };
   }
 
+  /*
+   * Camada de GESTÃO (Épico 18): projeção a partir da agenda + indicadores.
+   *
+   * RBAC: tudo aqui é agregado da clínica (custo fixo, ponto de equilíbrio,
+   * resultado projetado) e só é CALCULADO para quem tem `read_all`. O gate é
+   * no servidor, não escondendo na UI: foi exatamente esse o achado do
+   * Épico 14. Profissional tem a visão própria logo abaixo.
+   */
+  let management: ManagementData | null = null;
+  let personal: PersonalProjection | null = null;
+
+  if (permissions.readAll || permissions.readOwn) {
+    // Uma query só para a agenda do período (sem N+1 por dia).
+    const appts = await db.appointment.findMany({
+      where: {
+        startsAt: { gte: de, lte: ate },
+        ...(isProfessionalOnly ? { doctorId: ctx.userId } : {}),
+      },
+      select: {
+        id: true,
+        startsAt: true,
+        type: true,
+        status: true,
+        doctorId: true,
+      },
+    });
+    const pricingRows = await db.clinicPricing.findMany();
+    const priceByType: Record<string, number> = {};
+    for (const p of pricingRows) priceByType[p.apptType] = p.priceCents;
+
+    // Consultas que JÁ viraram lançamento: excluídas para não contar 2x.
+    const inLedger = await db.financeTransaction.findMany({
+      where: { appointmentId: { not: null }, type: "RECEITA" },
+      select: { appointmentId: true },
+    });
+
+    const revenue = projectRevenue({
+      appointments: appts.map((a) => ({
+        id: a.id,
+        startsAt: a.startsAt,
+        type: a.type,
+        status: a.status,
+        doctorId: a.doctorId,
+      })),
+      priceByType,
+      ledgerAppointmentIds: inLedger
+        .map((t) => t.appointmentId)
+        .filter((v): v is string => !!v),
+    });
+
+    const rules = await db.payoutRule.findMany({ where: { active: true } });
+    const rulesByDoctor: Record<string, PayoutRuleSpec> = {};
+    for (const r of rules) {
+      rulesByDoctor[r.professionalId] = {
+        mode: r.mode,
+        percentBps: r.percentBps,
+        fixedCents: r.fixedCents,
+        base: r.base,
+      };
+    }
+    const countByDoctor: Record<string, number> = {};
+    for (const a of appts) {
+      countByDoctor[a.doctorId] = (countByDoctor[a.doctorId] ?? 0) + 1;
+    }
+    const payout = projectPayout({
+      byDoctorCents: revenue.byDoctorCents,
+      rulesByDoctor,
+      countByDoctor,
+    });
+
+    if (isProfessionalOnly) {
+      // Só o que é dele: nada de custo fixo, ponto de equilíbrio ou resultado.
+      personal = {
+        projectedRevenueCents: revenue.byDoctorCents[ctx.userId] ?? 0,
+        projectedPayoutCents: payout.byDoctorCents[ctx.userId] ?? 0,
+        countedAppointments: revenue.countedAppointments,
+      };
+    }
+
+    if (permissions.readAll) {
+      // Custo fixo = despesas recorrentes previstas no período.
+      const recurring = await db.financeTransaction.findMany({
+        where: { type: "DESPESA", recurring: true, dueDate: { gte: de, lte: ate } },
+        select: { amountCents: true },
+      });
+      const fixedCostCents = recurring.reduce((s, r) => s + r.amountCents, 0);
+
+      const realizedRevenues = transactions
+        .filter((t) => t.type === "RECEITA" && t.status === "REALIZADO")
+        .map((t) => t.amountCents);
+      const ticket = computeAverageTicket(realizedRevenues);
+
+      const aging = computeAging(
+        transactions
+          .filter((t) => t.type === "RECEITA" && t.status === "PREVISTO")
+          .map((t) => ({ id: t.id, dueDate: t.dueDate, amountCents: t.amountCents })),
+        now,
+      );
+
+      const breakEven = computeBreakEven({
+        fixedCostCents,
+        averageTicketCents: ticket.averageCents,
+        consultationsDone: realizedRevenues.length,
+        payoutCents: payout.totalCents,
+        realizedRevenueCents: ticket.totalCents,
+      });
+
+      // Mês anterior, para a variação.
+      const prevFrom = new Date(de.getFullYear(), de.getMonth() - 1, 1);
+      const prevTo = new Date(de.getFullYear(), de.getMonth(), 0, 23, 59, 59);
+      const prev = await db.financeTransaction.findMany({
+        where: { status: "REALIZADO", paidAt: { gte: prevFrom, lte: prevTo } },
+        select: { type: true, amountCents: true },
+      });
+      const prevRevenue = prev
+        .filter((t) => t.type === "RECEITA")
+        .reduce((s, t) => s + t.amountCents, 0);
+      const prevExpense = prev
+        .filter((t) => t.type === "DESPESA")
+        .reduce((s, t) => s + t.amountCents, 0);
+      const curRevenue = realizedRevenues.reduce((s, v) => s + v, 0);
+      const curExpense = transactions
+        .filter((t) => t.type === "DESPESA" && t.status === "REALIZADO")
+        .reduce((s, t) => s + t.amountCents, 0);
+
+      const projectedExpenseCents = transactions
+        .filter((t) => t.type === "DESPESA" && t.status === "PREVISTO")
+        .reduce((s, t) => s + t.amountCents, 0);
+
+      const closing = projectClosing({
+        currentBalanceCents: accounts
+          .filter((a) => !a.archived)
+          .reduce((s, a) => s + a.balanceCents, 0),
+        projectedRevenueCents: revenue.projectedCents,
+        projectedExpenseCents,
+        projectedPayoutCents: payout.totalCents,
+        // Imposto: percentual configurável, padrão ZERO. Regra tributária
+        // varia por cliente e o produto nunca calcula sozinho.
+        taxBps: 0,
+      });
+
+      const revVar = computeVariation(curRevenue, prevRevenue);
+      const expVar = computeVariation(curExpense, prevExpense);
+
+      management = {
+        referenceISO: now.toISOString(),
+        projectedRevenueCents: revenue.projectedCents,
+        projectedExpenseCents,
+        projectedPayoutCents: payout.totalCents,
+        projectedClosingCents: closing.projectedClosingCents,
+        estimatedTaxCents: closing.estimatedTaxCents,
+        withoutPriceCount: revenue.withoutPriceCount,
+        noShowCount: revenue.noShowCount,
+        fixedCostCents,
+        breakEven: {
+          needed: breakEven.consultationsNeeded,
+          done: breakEven.consultationsDone,
+          remaining: breakEven.remaining,
+          covered: breakEven.covered,
+        },
+        averageTicketCents: ticket.averageCents,
+        aging: (Object.keys(aging.buckets) as (keyof typeof aging.buckets)[]).map(
+          (k) => ({
+            bucket: k,
+            label: AGING_LABEL[k],
+            count: aging.buckets[k].count,
+            totalCents: aging.buckets[k].totalCents,
+          }),
+        ),
+        agingOverdueCents: aging.overdueCents,
+        variation: {
+          revenue: { deltaCents: revVar.deltaCents, percent: revVar.percent },
+          expense: { deltaCents: expVar.deltaCents, percent: expVar.percent },
+        },
+      };
+    }
+  }
+
   return (
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
@@ -310,6 +503,8 @@ export default async function FinanceiroPage({
             categories={categories}
             professionals={professionals}
             overview={overview}
+            management={management}
+            personal={personal}
             permissions={permissions}
             currentUserId={ctx.userId}
             periodo={{

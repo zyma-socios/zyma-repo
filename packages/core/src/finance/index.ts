@@ -6,3 +6,5 @@ export * from "./cashflow";
 export * from "./installments";
 export * from "./recurrence";
 export * from "./payout";
+export * from "./projection";
+export * from "./indicators";

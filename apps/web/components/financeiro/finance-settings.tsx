@@ -46,6 +46,7 @@ import {
   upsertPayoutRule,
 } from "@/lib/actions/financeiro";
 import { PricingCard } from "@/components/ajustes/pricing-card";
+import { InfoHint } from "@/components/dashboard/info-hint";
 import { brl, parseMoneyInput, type ProfessionalOption } from "./types";
 
 /**
@@ -138,7 +139,18 @@ export function FinanceSettings({
         <CardHeader>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <CardTitle>Contas</CardTitle>
+              <CardTitle className="flex items-center gap-1.5">
+                Contas
+                {/* Ninguém procura "arquivar" quando quer apagar: a ajuda
+                    explica que excluir conta não existe (Épico 16). */}
+                <InfoHint label="Por que a conta é arquivada e não excluída">
+                  Conta não é excluída, só arquivada: os lançamentos antigos
+                  continuam no histórico e a conta sai das opções de novo
+                  lançamento, baixa e transferência. O saldo dela também deixa
+                  de contar no consolidado, e é preciso manter ao menos uma
+                  conta ativa.
+                </InfoHint>
+              </CardTitle>
               <CardDescription>
                 Caixa, banco e maquininha. Taxa de cartão entra como custo na
                 baixa de recebimentos por cartão.
@@ -202,7 +214,19 @@ export function FinanceSettings({
         <CardHeader>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <CardTitle>Categorias</CardTitle>
+              <CardTitle className="flex items-center gap-1.5">
+                Categorias
+                {/* "Categoria do sistema" não dizia nada a quem usa: o que ela
+                    impede está no server (não renomeia, não exclui). */}
+                <InfoHint label="O que são as categorias padrão">
+                  As categorias padrão (Consultas, Repasse e outras) são criadas
+                  pelo sistema no primeiro acesso ao financeiro. Elas não podem
+                  ser renomeadas nem excluídas, porque os lançamentos
+                  automáticos de consulta e de repasse dependem delas. Uma
+                  categoria criada por você que já tenha lançamentos não é
+                  apagada: ela sai da lista e o histórico continua com ela.
+                </InfoHint>
+              </CardTitle>
               <CardDescription>
                 Plano de contas dos lançamentos. As categorias do sistema não
                 podem ser removidas.
@@ -426,7 +450,15 @@ function AccountDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="acc-fee">Taxa de cartão (%)</Label>
+              <Label htmlFor="acc-fee" className="flex items-center gap-1.5">
+                Taxa de cartão (%)
+                <InfoHint label="Como a taxa de cartão é usada">
+                  Informe a taxa da maquininha em porcentagem, como aparece no
+                  extrato (por exemplo 3,49). Ela é descontada quando um
+                  recebimento por cartão recebe baixa nesta conta, e o valor
+                  cheio menos a taxa é o líquido que de fato entra.
+                </InfoHint>
+              </Label>
               <Input
                 id="acc-fee"
                 inputMode="decimal"
@@ -653,7 +685,15 @@ function RuleDialog({
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="rule-base">Base de cálculo</Label>
+                <Label htmlFor="rule-base" className="flex items-center gap-1.5">
+                  Base de cálculo
+                  <InfoHint label="Diferença entre base bruta e base líquida">
+                    Bruta aplica o percentual sobre o valor cheio da consulta.
+                    Líquida aplica depois de descontar a taxa de cartão da conta
+                    que recebeu, então o profissional recebe um pouco menos
+                    quando o paciente paga no cartão.
+                  </InfoHint>
+                </Label>
                 <Select value={base} onValueChange={(v) => setBase(v as PayoutBase)}>
                   <SelectTrigger id="rule-base" className="w-full">
                     <SelectValue />
