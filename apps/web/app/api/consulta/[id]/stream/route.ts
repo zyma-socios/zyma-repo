@@ -26,6 +26,20 @@ export async function GET(
   if (blocked) return blocked;
   const { id: sessionId } = await params;
 
+  // Autoria (Épico 15, Bloco 1.2): papel + tenant não bastam. Sem isto qualquer
+  // MEDICO da clínica assina o SSE de QUALQUER sessão e lê o estado do rascunho
+  // e o errorMessage do pipeline de uma consulta conduzida por outra pessoa.
+  // Mesma regra do assertSessionAuthor das actions do scribe.
+  const owned = await withTenant(tenantId, (tx) =>
+    tx.consultationSession.findUnique({
+      where: { id: sessionId },
+      select: { professionalId: true },
+    }),
+  );
+  if (!owned || owned.professionalId !== auth.ctx.userId) {
+    return apiForbidden();
+  }
+
   const encoder = new TextEncoder();
   let closed = false;
   req.signal.addEventListener("abort", () => (closed = true));

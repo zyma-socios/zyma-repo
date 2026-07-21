@@ -1,28 +1,41 @@
 -- ============================================================================
--- (OPCIONAL, RECOMENDADO) Papel de aplicação dedicado — defesa em profundidade.
+-- Papel de aplicação — ÚNICO passo manual de provisionamento.
 -- ============================================================================
 --
--- Rodar UMA vez como owner/admin do banco (via DIRECT_URL). O app passa a
--- conectar como `app_user`, que NÃO é owner, NÃO é superuser e NÃO tem
--- BYPASSRLS — logo jamais ignora as políticas de RLS, mesmo que algum
--- FORCE seja esquecido em uma tabela nova.
+-- Rodar UMA vez por banco, como owner/admin (via DIRECT_URL). Depois disso,
+-- GRANTs e DEFAULT PRIVILEGES são responsabilidade da migration
+-- `20260721000001_app_role_grants` — não repita nada aqui.
 --
--- Depois, gere uma connection string do Neon para `app_user` e use-a como
--- DATABASE_URL (pooled). Mantenha o owner apenas em DIRECT_URL (migrations).
+-- Por que este passo continua manual: ele define uma SENHA, e senha não vai
+-- para o git. A migration cria o papel sem LOGIN quando ele falta (para CI e
+-- banco descartável conseguirem aplicar os grants); aqui damos LOGIN + senha
+-- real, para o runtime conseguir conectar.
+--
+-- ATENÇÃO AO NOME (corrigido no Épico 15): o papel é `zyma_app`, que é o que o
+-- DATABASE_URL realmente usa. Até 21/07/2026 este arquivo dizia `app_user` — um
+-- papel que nunca existiu no banco. O repo descrevia uma realidade falsa.
+--
+-- NOSUPERUSER + NOBYPASSRLS é o P0 de segurança de 13/07: o app JAMAIS ignora
+-- as policies de RLS, nem que alguém esqueça um FORCE numa tabela nova.
 -- ----------------------------------------------------------------------------
 
--- Troque a senha por uma forte / gerada.
-CREATE ROLE app_user LOGIN PASSWORD 'CHANGE_ME'
-  NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+-- 1) Cria o papel se faltar (já com LOGIN e senha) ou só reforça as flags.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'zyma_app') THEN
+    -- Troque a senha por uma forte / gerada antes de rodar.
+    CREATE ROLE zyma_app LOGIN PASSWORD 'CHANGE_ME'
+      NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  ELSE
+    ALTER ROLE zyma_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;
 
-GRANT CONNECT ON DATABASE neondb TO app_user;
-GRANT USAGE ON SCHEMA public TO app_user;
+GRANT CONNECT ON DATABASE neondb TO zyma_app;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_user;
-
--- Para que tabelas futuras (criadas por migrations do owner) já fiquem acessíveis:
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT USAGE, SELECT ON SEQUENCES TO app_user;
+-- 2) Rotação de senha, quando precisar:
+--      ALTER ROLE zyma_app PASSWORD 'nova-senha-forte';
+--
+-- 3) Gere a connection string do Neon para `zyma_app` e use-a como
+--    DATABASE_URL (pooled). O owner fica SÓ no DIRECT_URL (migrations).

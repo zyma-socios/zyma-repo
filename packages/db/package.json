@@ -13,13 +13,14 @@
     "db:generate": "prisma generate",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
-    "db:rls": "prisma db execute --file ./prisma/sql/enable-rls.sql --schema ./prisma/schema.prisma",
+    "db:rls": "prisma db execute --file ./prisma/migrations/20260721000000_security_rls/migration.sql --schema ./prisma/schema.prisma",
     "studio": "prisma studio",
     "seed": "tsx prisma/seed.ts",
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:grants": "prisma db execute --file ./prisma/migrations/20260721000001_app_role_grants/migration.sql --schema ./prisma/schema.prisma"
   },
   "prisma": {
     "schema": "prisma/schema.prisma"

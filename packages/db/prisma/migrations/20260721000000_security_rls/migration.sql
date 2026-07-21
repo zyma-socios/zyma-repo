@@ -2,10 +2,16 @@
 -- Row-Level Security (RLS) — isolamento multi-tenant garantido pelo banco.
 -- ============================================================================
 --
--- Aplicar APÓS `prisma migrate` (as tabelas precisam existir):
---   pnpm --filter @repo/db db:rls
--- ou, para versionar de forma reproduzível, cole este conteúdo numa migration:
---   prisma migrate dev --create-only --name enable_rls   (e cole aqui dentro)
+-- ISTO É UMA MIGRATION (Épico 15). Antes era um passo manual (`pnpm db:rls`)
+-- que alguém precisava lembrar de rodar depois de cada `db push` — foi assim
+-- que a `/agenda` quebrou e que duas policies do CalendarFeed passaram a
+-- existir só no banco, sem estar no repo. Agora roda sozinho no
+-- `prisma migrate deploy`, na ordem, depois da criação das tabelas.
+--
+-- Idempotente de propósito (ENABLE/FORCE são no-op quando já aplicados e as
+-- policies são recriadas com DROP ... IF EXISTS), então re-rodar é seguro.
+-- O script `db:rls` continua existindo e aponta para ESTE arquivo — uma cópia
+-- só, sem risco de divergir.
 --
 -- GOTCHA CRÍTICO: o OWNER da tabela ignora RLS por padrão. Como o Prisma cria
 -- as tabelas com o mesmo papel que o app usa para conectar (setup single-role

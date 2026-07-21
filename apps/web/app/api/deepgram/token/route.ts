@@ -8,9 +8,9 @@
  */
 import { NextResponse } from "next/server";
 import { DeepgramClient } from "@deepgram/sdk";
-import { can } from "@repo/contracts";
+import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { apiForbidden, getApiContext } from "@/lib/app-context";
-import { assertActiveSubscriptionApi } from "@/lib/billing";
+import { assertActiveSubscriptionApi, getAiQuota } from "@/lib/billing";
 
 export const runtime = "nodejs";
 
@@ -23,6 +23,14 @@ export async function POST() {
   // Este token habilita STREAMING DE TRANSCRIÇÃO de consulta: é capacidade de
   // quem grava prontuário, não de qualquer pessoa autenticada (Bloco 1.3).
   if (!can(auth.ctx.memberRole, "prontuario", "create")) return apiForbidden();
+
+  // Franquia de IA (Épico 15, Bloco 1.2): as actions do scribe já checam a
+  // quota, mas esta rota não — clínica com a franquia esgotada continuava
+  // cunhando token do Deepgram por aqui, o que é custo real fora do plano.
+  const quota = await getAiQuota(tenantId);
+  if (quota.exhausted) {
+    return NextResponse.json({ error: AI_QUOTA_ERROR }, { status: 402 });
+  }
 
   // Token pago: clínica sem assinatura ativa não cunha transcrição (402).
   const blocked = await assertActiveSubscriptionApi(tenantId);

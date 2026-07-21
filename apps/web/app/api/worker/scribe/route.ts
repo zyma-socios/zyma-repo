@@ -23,7 +23,10 @@ async function isTrusted(req: NextRequest, rawBody: string): Promise<boolean> {
       nextSigningKey: process.env.QSTASH_NEXT_SIGNING_KEY ?? "",
     });
     try {
-      return await receiver.verify({ signature, body: rawBody });
+      // `url` amarra a assinatura a ESTE endpoint (Épico 15, Bloco 1.2): sem
+      // ele, uma mensagem legitimamente assinada para outro endpoint da mesma
+      // conta QStash poderia ser reapresentada aqui.
+      return await receiver.verify({ signature, body: rawBody, url: req.url });
     } catch {
       return false;
     }
