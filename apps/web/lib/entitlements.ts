@@ -1,0 +1,182 @@
+import "server-only";
+import { cache } from "react";
+import {
+  ENTITLEMENT_KEYS,
+  PLAN_ENTITLEMENT_SEED,
+  ZERO_ENTITLEMENTS,
+  decodeEntitlementValue,
+  isSubscriptionActive,
+  limitOf,
+  type EntitlementKey,
+  type EntitlementResolution,
+  type EntitlementSource,
+  type PlanId,
+  type ResolvedEntitlements,
+} from "@repo/contracts";
+import { prisma, withTenant } from "@repo/db";
+import { getSubscription } from "./billing";
+
+/**
+ * A PORTA ÚNICA de leitura de entitlements (Épico 21, Bloco 2.2).
+ *
+ * Antes daqui, "o que esta clínica pode" era respondido em quatro lugares
+ * diferentes, e o principal (`getPlanLimits`) tinha dois caminhos que
+ * devolviam ILIMITADO por omissão. Agora existe uma função só, e todo gate
+ * lê dela.
+ *
+ * ⚠️ FAIL-CLOSED, sem exceção. Toda dúvida resolve para MENOS, nunca para
+ * mais. Os três caminhos que antes vazavam capacidade:
+ *
+ * 1. **Assinatura não ativa.** `getPlanLimits` olhava só `subscription.plan`,
+ *    então uma assinatura CANCELED que ainda guardava `plan: "PRO"` devolvia
+ *    limites de Pro. O gate de página redirecionava, mas o worker do scribe
+ *    não checa assinatura — ou seja, dava para processar com IA de graça
+ *    depois de cancelar. Agora status entra na conta.
+ * 2. **`plan: null`** (assinatura legada per-seat, anterior aos planos).
+ *    Devolvia ilimitado. Agora devolve ZERO e grita no log: hoje não existe
+ *    nenhuma linha assim no banco (conferido), então isto é rede de proteção
+ *    para o caso de o webhook falhar em resolver o plano — situação em que
+ *    "ilimitado" seria a pior resposta possível.
+ * 3. **Linha do banco ausente ou corrompida.** Cai no catálogo em código do
+ *    plano — o valor do PLANO, nunca ilimitado.
+ *
+ * A única fuga é dev sem Stripe, que o Épico 21 declara aceitável
+ * explicitamente e que em produção já é erro no `enforceSubscriptionGate`.
+ */
+
+const isProd = process.env.NODE_ENV === "production";
+const hasStripe = !!process.env.STRIPE_SECRET_KEY;
+
+function allSources(source: EntitlementSource): Record<EntitlementKey, EntitlementSource> {
+  return Object.fromEntries(ENTITLEMENT_KEYS.map((k) => [k, source])) as Record<
+    EntitlementKey,
+    EntitlementSource
+  >;
+}
+
+/** Dev sem Stripe: app aberto, mesmo espírito dos placeholders do scribe. */
+const DEV_UNLIMITED: ResolvedEntitlements = {
+  included_doctors: "unlimited",
+  max_doctors: "unlimited",
+  extra_doctor_cents: null,
+  free_secretaries: "unlimited",
+  ai_consults_per_month: "unlimited",
+};
+
+const zeroResolution = (planId: PlanId | null): EntitlementResolution => ({
+  values: ZERO_ENTITLEMENTS,
+  sources: allSources("fallback"),
+  planId,
+});
+
+/**
+ * O que esta clínica pode, resolvido: plano do banco + exceção por tenant.
+ *
+ * `cache()` por request (mesmo padrão do `getSubscription`): uma página que
+ * chama isto no layout, na página e numa action paga uma consulta só.
+ */
+export const entitlements = cache(
+  async (tenantId: string): Promise<EntitlementResolution> => {
+    if (!hasStripe) {
+      if (isProd) {
+        throw new Error("Stripe não configurado em produção (STRIPE_SECRET_KEY).");
+      }
+      return { values: DEV_UNLIMITED, sources: allSources("fallback"), planId: null };
+    }
+
+    const subscription = await getSubscription(tenantId);
+
+    // (1) Sem assinatura ativa não há capacidade nenhuma. Vale para CANCELED,
+    // PAST_DUE e INCOMPLETE — inclusive quando a linha ainda guarda o plano
+    // antigo, que é o caso que mais enganava.
+    if (!isSubscriptionActive(subscription?.status)) {
+      return zeroResolution((subscription?.plan ?? null) as PlanId | null);
+    }
+
+    // (2) Ativa mas sem plano resolvido: não existe hoje, e se aparecer é
+    // sintoma de webhook que não resolveu o lookup_key. Fail-closed e visível.
+    const planId = (subscription?.plan ?? null) as PlanId | null;
+    if (!planId) {
+      console.error(
+        `[entitlements] assinatura ATIVA sem plano resolvido (tenant ${tenantId}). ` +
+          "Resolvido como capacidade ZERO. Reconcilie: o webhook do Stripe não " +
+          "conseguiu mapear o price para um plano.",
+      );
+      return zeroResolution(null);
+    }
+
+    const [planRows, overrideRows] = await Promise.all([
+      // Catálogo global: sem tenantId, sem RLS. `prisma` cru é o certo aqui.
+      prisma.planEntitlement.findMany({ where: { plan: planId } }),
+      // Exceção da clínica: RLS de SELECT, então passa por withTenant.
+      withTenant(tenantId, (tx) => tx.tenantEntitlementOverride.findMany()),
+    ]);
+
+    const planByKey = new Map(planRows.map((r) => [r.key, r.value]));
+    const overrideByKey = new Map(overrideRows.map((r) => [r.key, r.value]));
+
+    const values = {} as ResolvedEntitlements;
+    const sources = {} as Record<EntitlementKey, EntitlementSource>;
+
+    for (const key of ENTITLEMENT_KEYS) {
+      const override = overrideByKey.get(key);
+      if (override !== undefined) {
+        const decoded = decodeEntitlementValue(override);
+        if (decoded !== undefined) {
+          values[key] = decoded;
+          sources[key] = "override";
+          continue;
+        }
+        console.error(
+          `[entitlements] exceção corrompida (tenant ${tenantId}, chave ${key}): ${override}. Ignorada.`,
+        );
+      }
+
+      const planValue = planByKey.get(key);
+      if (planValue !== undefined) {
+        const decoded = decodeEntitlementValue(planValue);
+        if (decoded !== undefined) {
+          values[key] = decoded;
+          sources[key] = "plan";
+          continue;
+        }
+        console.error(
+          `[entitlements] valor de plano corrompido (${planId}, chave ${key}): ${planValue}. Caindo no catálogo em código.`,
+        );
+      }
+
+      // (3) Ausente ou corrompido: o valor do PLANO em código, nunca ilimitado.
+      values[key] = PLAN_ENTITLEMENT_SEED[planId][key];
+      sources[key] = "fallback";
+    }
+
+    return { values, sources, planId };
+  },
+);
+
+/* ── Açúcar para os gates ────────────────────────────────────────────────── */
+
+/** Teto numérico de uma capacidade; `null` = sem teto. */
+export async function entitlementLimit(
+  tenantId: string,
+  key: EntitlementKey,
+): Promise<number | null> {
+  const { values } = await entitlements(tenantId);
+  return limitOf(values, key);
+}
+
+/**
+ * `true` se ainda cabe `adding` a mais dentro do teto.
+ * Quem chama passa a contagem ATUAL — a fonte dela varia (membros ativos,
+ * consultas do mês), então fica de fora de propósito.
+ */
+export async function entitlementFits(
+  tenantId: string,
+  key: EntitlementKey,
+  current: number,
+  adding = 1,
+): Promise<boolean> {
+  const limit = await entitlementLimit(tenantId, key);
+  if (limit === null) return true;
+  return current + adding <= limit;
+}

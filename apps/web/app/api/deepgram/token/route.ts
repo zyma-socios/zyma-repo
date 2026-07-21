@@ -10,7 +10,8 @@ import { NextResponse } from "next/server";
 import { DeepgramClient } from "@deepgram/sdk";
 import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { apiForbidden, getApiContext } from "@/lib/app-context";
-import { assertActiveSubscriptionApi, getAiQuota } from "@/lib/billing";
+import { assertActiveSubscriptionApi } from "@/lib/billing";
+import { getAiQuota } from "@/lib/ai-quota";
 
 export const runtime = "nodejs";
 

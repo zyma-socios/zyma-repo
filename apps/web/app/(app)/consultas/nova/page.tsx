@@ -4,7 +4,7 @@ import { TriangleAlert } from "lucide-react";
 import { can } from "@repo/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { requireAppContext } from "@/lib/app-context";
-import { getAiQuota } from "@/lib/billing";
+import { getAiQuota } from "@/lib/ai-quota";
 import { tenantDb } from "@/lib/tenant";
 import { ensureTemplates } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";

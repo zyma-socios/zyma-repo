@@ -683,6 +683,80 @@ model StripeEvent {
   processedAt DateTime @default(now())
 }
 
+/// Ledger de consumo de serviço PAGO (Épico 21, Blocos 1.1 e 5).
+///
+/// Existe por dois motivos que se resolvem na mesma tabela:
+///
+/// 1. **Idempotência.** O crédito é debitado no worker, que o QStash pode
+///    reentregar. `@@unique([tenantId, kind, refId])` faz o mesmo rascunho
+///    debitar UMA vez, por mais vezes que o job rode. Sem isso, retry de rede
+///    consumiria franquia do cliente — bug contra quem paga.
+/// 2. **Atribuição de custo**, que o futuro admin vai precisar. Guarda
+///    natureza (`kind`), quantidade e tenant; NÃO guarda valor em dinheiro,
+///    que muda com contrato e não deve ficar cravado no dado.
+///
+/// `kind` é genérico de propósito: hoje só "ai_consults", depois
+/// "asr_minutes" e "llm_tokens" entram sem mudar o modelo.
+model AiUsageEvent {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  kind     String
+  /// A que o consumo se refere (hoje: draftId). Chave da idempotência.
+  refId    String
+  quantity Int    @default(1)
+  /// "2026-07" — mesmo formato do UsageCounter, para casar os dois.
+  period    String
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, kind, refId])
+  @@index([tenantId, period])
+}
+
+/// Quanto cada PLANO concede de cada capacidade (Épico 21, Bloco 2).
+///
+/// O catálogo de QUAIS capacidades existem fica em código
+/// (@repo/contracts/entitlements) — aqui ficam só os VALORES, para o admin
+/// poder mudar um limite sem deploy. `value` é JSON: `50`, `"unlimited"` ou
+/// `null` (capacidade que não se aplica ao plano).
+///
+/// Sem `tenantId` de propósito: é catálogo comercial global, não dado de
+/// clínica. Logo não tem RLS — mas o app tem INSERT/UPDATE/DELETE **revogados**
+/// (ver a migration): entitlement é fronteira de cobrança, e um furo de IDOR
+/// numa tabela que o app pudesse escrever viraria upgrade grátis.
+model PlanEntitlement {
+  id        String   @id @default(cuid())
+  plan      Plan
+  key       String
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@unique([plan, key])
+}
+
+/// Exceção comercial por clínica: sobrescreve o valor do plano (Épico 21).
+///
+/// É o que faz o admin nascer útil — cliente que negociou 500 consultas,
+/// design partner com franquia estendida, alguém grandfathered num limite
+/// antigo. Sem isto, toda exceção viraria um plano novo.
+///
+/// RLS: a clínica LÊ a própria linha (o app precisa resolver o entitlement),
+/// mas o app NÃO escreve — grants de escrita revogados na migration, e a
+/// policy é só de SELECT. Escrita é do futuro admin, por caminho separado.
+model TenantEntitlementOverride {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  key      String
+  value    String
+  /// Por que a exceção existe. Obrigatório na prática: exceção sem motivo
+  /// vira mistério comercial seis meses depois.
+  reason    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+}
+
 enum SubscriptionStatus {
   INCOMPLETE
   TRIALING

@@ -23,13 +23,16 @@ async function syncSeats(organizationId: string) {
  */
 async function assertDoctorSeatOnAccept(organizationId: string, role: string | null) {
   if (!role?.includes("MEDICO")) return;
-  const { countMedicoSeats, getPlanLimits } = await import("./billing");
-  const limits = await getPlanLimits(organizationId);
-  if (limits.maxDoctors === null) return;
+  // Épico 21: lê da porta única de entitlements (import dinâmico pelo mesmo
+  // motivo do syncSeats acima — este arquivo roda fora do Next na CLI).
+  const { countMedicoSeats } = await import("./billing");
+  const { entitlementLimit } = await import("./entitlements");
+  const limit = await entitlementLimit(organizationId, "max_doctors");
+  if (limit === null) return;
   const current = await countMedicoSeats(organizationId);
-  if (current + 1 > limits.maxDoctors) {
+  if (current + 1 > limit) {
     throw new Error(
-      `O plano da clínica comporta até ${limits.maxDoctors} profissional(is) de saúde. Peça um upgrade à gestão.`,
+      `O plano da clínica comporta até ${limit} profissional(is) de saúde. Peça um upgrade à gestão.`,
     );
   }
 }

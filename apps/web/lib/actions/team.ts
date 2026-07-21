@@ -13,7 +13,8 @@ import {
 } from "@repo/contracts";
 import { auth } from "@/lib/auth";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
-import { countMedicoSeats, getPlanLimits } from "@/lib/billing";
+import { countMedicoSeats } from "@/lib/billing";
+import { entitlementLimit } from "@/lib/entitlements";
 
 /**
  * Gestão de equipe (Épico 1): convites, papéis e remoção — por cima do
@@ -75,17 +76,57 @@ function assertCanManageTeam(
 }
 
 /**
- * Teto de médicos do plano (Épico 2): adicionar um MEDICO além do máximo é
- * bloqueado com orientação de upgrade. `null` = dentro do limite.
+ * Teto de profissionais de saúde do plano. `null` = dentro do limite.
+ *
+ * Épico 21: lê da PORTA ÚNICA de entitlements, não mais de `getPlanLimits`.
+ * Duas correções vêm de graça com a troca — assinatura cancelada deixa de
+ * devolver o limite do plano pago, e o teto passa a respeitar exceção
+ * negociada por cliente.
  */
 export async function assertDoctorWithinPlan(tenantId: string): Promise<string | null> {
-  const limits = await getPlanLimits(tenantId);
-  if (limits.maxDoctors === null) return null;
+  const limit = await entitlementLimit(tenantId, "max_doctors");
+  if (limit === null) return null;
+  // `countMedicoSeats` agora é a contagem REAL (sem o piso 1 que bloqueava o
+  // primeiro médico de uma Solo com gestor não-médico — Bloco 1.5).
   const current = await countMedicoSeats(tenantId);
-  if (current + 1 > limits.maxDoctors) {
-    return `O plano atual comporta até ${limits.maxDoctors} profissional(is) de saúde. Faça upgrade em Ajustes, Cobrança, para adicionar mais.`;
+  if (current + 1 > limit) {
+    return `O plano atual comporta até ${limit} profissional(is) de saúde. Faça upgrade em Ajustes, Cobrança, para adicionar mais.`;
   }
   return null;
+}
+
+/**
+ * Teto de RECEPÇÃO (Épico 21, Bloco 3). `freeSecretaries` era número
+ * decorativo: estava na definição dos planos, aparecia na tabela de preços e
+ * **nunca era aplicado** — `inviteMember` só olhava MEDICO. Se o Solo vende
+ * "1 pessoa na recepção", o código precisa contar.
+ */
+export async function assertSecretaryWithinPlan(
+  tenantId: string,
+): Promise<string | null> {
+  const limit = await entitlementLimit(tenantId, "free_secretaries");
+  if (limit === null) return null;
+  const current = await countSecretariaSeats(tenantId);
+  if (current + 1 > limit) {
+    return `O plano atual inclui ${limit} pessoa(s) na recepção. Faça upgrade em Ajustes, Cobrança, para adicionar mais.`;
+  }
+  return null;
+}
+
+/**
+ * Pessoas de recepção: quem tem SECRETARIA e NÃO é profissional de saúde.
+ * Um "ADMIN,MEDICO" que também ajuda na recepção não consome assento de
+ * recepção — ele já é contado como profissional, e cobrar duas vezes pela
+ * mesma pessoa seria o oposto do que o plano promete.
+ */
+async function countSecretariaSeats(tenantId: string): Promise<number> {
+  const members = await prisma.member.findMany({
+    where: { organizationId: tenantId },
+    select: { role: true },
+  });
+  return members.filter(
+    (m) => m.role.includes("SECRETARIA") && !m.role.includes("MEDICO"),
+  ).length;
 }
 
 async function auditTeam(
@@ -114,6 +155,10 @@ export async function inviteMember(input: unknown): Promise<ActionResult> {
 
   if (role.includes("MEDICO")) {
     const overLimit = await assertDoctorWithinPlan(ctx.tenantId);
+    if (overLimit) return { ok: false, error: overLimit };
+  } else if (role.includes("SECRETARIA")) {
+    // Épico 21, Bloco 3: `freeSecretaries` deixou de ser decorativo.
+    const overLimit = await assertSecretaryWithinPlan(ctx.tenantId);
     if (overLimit) return { ok: false, error: overLimit };
   }
 

@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
-import { getAiQuota } from "@/lib/billing";
+import { getAiQuota } from "@/lib/ai-quota";
 import { tenantDb } from "@/lib/tenant";
 import { claimPairing } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";

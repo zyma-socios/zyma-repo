@@ -1,14 +1,8 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import { prisma, withTenant, type Prisma, type Subscription } from "@repo/db";
-import {
-  AI_USAGE_KIND,
-  PLANS,
-  isSubscriptionActive,
-  usagePeriod,
-  type PlanId,
-} from "@repo/contracts";
+import { prisma, withTenant, type Subscription } from "@repo/db";
+import { isSubscriptionActive } from "@repo/contracts";
 import type { PaymentPort } from "@repo/core";
 import { StripePaymentAdapter } from "@repo/core/adapters";
 
@@ -85,125 +79,62 @@ export async function assertActiveSubscriptionApi(
   return null;
 }
 
-/* ── Planos e limites (Épico 2) ───────────────────────────────────────── */
-
-export interface PlanLimits {
-  /** null = sem plano definido (dev aberto ou assinatura legada per-seat). */
-  plan: PlanId | null;
-  /** Teto de médicos; null = ilimitado. */
-  maxDoctors: number | null;
-  includedDoctors: number | null;
-  /** Franquia de consultas IA/mês; null = ilimitada. */
-  aiConsultsPerMonth: number | null;
-}
-
-const UNLIMITED: PlanLimits = {
-  plan: null,
-  maxDoctors: null,
-  includedDoctors: null,
-  aiConsultsPerMonth: null,
-};
-
-/**
- * Limites efetivos da clínica. Sem Stripe (dev) ou assinatura sem `plan`
- * (legado per-seat, grandfathered até migrar) → sem limites.
- */
-export async function getPlanLimits(tenantId: string): Promise<PlanLimits> {
-  if (!billingProviders.stripe) return UNLIMITED;
-  const subscription = await getSubscription(tenantId);
-  const planId = (subscription?.plan ?? null) as PlanId | null;
-  if (!planId) return UNLIMITED;
-  const def = PLANS[planId];
-  return {
-    plan: planId,
-    maxDoctors: def.maxDoctors,
-    includedDoctors: def.includedDoctors,
-    aiConsultsPerMonth:
-      def.aiConsultsPerMonth === "unlimited" ? null : def.aiConsultsPerMonth,
-  };
-}
-
-/** Consultas com IA usadas no mês corrente (pool da clínica). */
-export async function getAiUsage(tenantId: string): Promise<number> {
-  const row = await withTenant(tenantId, (tx) =>
-    tx.usageCounter.findUnique({
-      where: {
-        tenantId_kind_period: {
-          tenantId,
-          kind: AI_USAGE_KIND,
-          period: usagePeriod(),
-        },
-      },
-    }),
-  );
-  return row?.count ?? 0;
-}
-
-export interface AiQuota {
-  used: number;
-  /** null = ilimitado. */
-  limit: number | null;
-  exhausted: boolean;
-}
-
-/** Estado da franquia de IA do mês (para gates e para a UI). */
-export async function getAiQuota(tenantId: string): Promise<AiQuota> {
-  const [limits, used] = await Promise.all([
-    getPlanLimits(tenantId),
-    getAiUsage(tenantId),
-  ]);
-  const limit = limits.aiConsultsPerMonth;
-  return { used, limit, exhausted: limit !== null && used >= limit };
-}
-
-/**
- * Consome 1 consulta com IA do mês (dentro da transação da mutação que a
- * criou). MANUAL nunca chama isto.
- */
-export async function incrementAiUsage(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-): Promise<void> {
-  const period = usagePeriod();
-  await tx.usageCounter.upsert({
-    where: { tenantId_kind_period: { tenantId, kind: AI_USAGE_KIND, period } },
-    create: { tenantId, kind: AI_USAGE_KIND, period, count: 1 },
-    update: { count: { increment: 1 } },
-  });
-}
-
 /* ── Seats ────────────────────────────────────────────────────────────── */
 
 /**
- * Nº de médicos ativos (seats cobrados): membros cujo papel inclui MEDICO.
- * Papéis são multi-valor ("ADMIN,MEDICO") → includes, nunca igualdade.
- * Piso 1: o Stripe não aceita quantity 0 e toda clínica paga ao menos 1 seat.
- * Fundador médico recebe "ADMIN,MEDICO" no onboarding (perfil §3.0) e conta
- * como seat normalmente.
+ * Quantos profissionais de saúde a clínica tem HOJE. Número real, sem piso.
+ *
+ * ⚠️ Épico 21, Bloco 1.5 — bug contra o cliente, corrigido aqui. Esta função
+ * tinha `Math.max(1, medicos)` embutido, porque o Stripe não aceita
+ * `quantity: 0`. Só que ela também alimentava a CHECAGEM DE LIMITE: numa
+ * clínica Solo cujo fundador é ADMIN sem ser médico, a conta virava
+ * `max(1, 0) = 1`, e `1 + 1 > 1` bloqueava o convite do PRIMEIRO médico.
+ * O cliente pagava e não conseguia montar a clínica.
+ *
+ * A separação é a correção: contagem real aqui, piso só onde o Stripe exige
+ * (`stripeSeatQuantity`). Uma preocupação de cobrança tinha vazado para
+ * dentro de uma regra de produto.
  */
 export async function countMedicoSeats(tenantId: string): Promise<number> {
   const members = await prisma.member.findMany({
     where: { organizationId: tenantId },
     select: { role: true },
   });
-  const medicos = members.filter((m) => m.role.includes("MEDICO")).length;
-  return Math.max(1, medicos);
+  return members.filter((m) => m.role.includes("MEDICO")).length;
+}
+
+/**
+ * Quantidade a mandar para o Stripe. Aqui sim com piso 1: o Stripe recusa
+ * `quantity: 0` e toda clínica assinante paga ao menos um assento.
+ */
+export async function stripeSeatQuantity(tenantId: string): Promise<number> {
+  return Math.max(1, await countMedicoSeats(tenantId));
 }
 
 /**
  * Recalcula os seats e sincroniza no Stripe (item de extras; proration
  * padrão). Best-effort de propósito: é chamada dos hooks de membro do Better
- * Auth e NUNCA pode derrubar um convite/troca de papel — falha vira log, e o
- * próprio webhook `customer.subscription.updated` corrige a linha local depois.
+ * Auth e NUNCA pode derrubar um convite/troca de papel.
+ *
+ * ⚠️ Épico 21, Bloco 1.4: antes a falha virava só `console.error`. Se o
+ * Stripe caísse, o médico extra existia, atendia e NUNCA era cobrado — e
+ * ninguém ficava sabendo. Best-effort continua certo (não derrubar o
+ * convite), mas agora deixa RASTRO ACIONÁVEL: a falha entra no AuditLog com
+ * a quantidade pretendida, então a reconciliação do futuro admin tem o que
+ * procurar. Log de console não é rastro; é esperança de alguém estar olhando.
  */
 export async function syncSeatQuantity(tenantId: string): Promise<void> {
   if (!billingProviders.stripe) return;
+  let intended: number | null = null;
+  let previous: number | null = null;
   try {
     const subscription = await getSubscription(tenantId);
     if (!subscription?.stripeSubId) return;
     if (subscription.status === "CANCELED") return;
 
-    const quantity = await countMedicoSeats(tenantId);
+    const quantity = await stripeSeatQuantity(tenantId);
+    intended = quantity;
+    previous = subscription.quantity;
     if (quantity === subscription.quantity) return;
 
     await buildPayment().syncQuantity({ stripeSubId: subscription.stripeSubId, quantity });
@@ -219,5 +150,24 @@ export async function syncSeatQuantity(tenantId: string): Promise<void> {
     });
   } catch (error) {
     console.error("[billing] falha ao sincronizar seats:", error);
+    // O rastro. Se ISTO também falhar, aí não há mais o que fazer sem
+    // derrubar o convite — mas aí já são duas falhas independentes.
+    try {
+      await withTenant(tenantId, (tx) =>
+        tx.auditLog.create({
+          data: {
+            tenantId,
+            action: "subscription.quantity_sync_failed",
+            metadata: {
+              from: previous,
+              intended,
+              error: error instanceof Error ? error.message : String(error),
+            },
+          },
+        }),
+      );
+    } catch (auditError) {
+      console.error("[billing] falha ao registrar a falha de sync:", auditError);
+    }
   }
 }

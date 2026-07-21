@@ -17,7 +17,7 @@ import {
 } from "@repo/contracts";
 import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
-import { getAiQuota, incrementAiUsage } from "@/lib/billing";
+import { getAiQuota, registerAiRetry } from "@/lib/ai-quota";
 import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-services";
 import { CONSENT_TERM_VERSION } from "@/lib/legal";
 
@@ -178,9 +178,11 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
   const { sessionId, method } = parsed.data;
 
-  // Franquia de IA (Épico 2): captura com IA consome 1 do pool mensal da
-  // clínica; MANUAL nunca consome (startManualEntry). O consumo é 1× por
-  // sessão — trocar CELULAR↔COMPUTADOR não conta de novo.
+  // Franquia de IA — checagem POR ANTECIPAÇÃO (Épico 21, Bloco 1.1).
+  // NÃO consome mais aqui: o débito virou atômico e mora no worker, no ponto
+  // onde o custo é incorrido. Isto só evita deixar a pessoa gravar a consulta
+  // inteira para descobrir no fim que a franquia acabou.
+  // MANUAL nunca passa por aqui (startManualEntry).
   const isAiCapture = method === "CELULAR" || method === "COMPUTADOR";
   if (isAiCapture) {
     const quota = await getAiQuota(ctx.tenantId);
@@ -195,11 +197,6 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
       });
       if (!session) throw new Error("Sessão não encontrada.");
       assertSessionAuthor(session, ctx);
-      const alreadyAi =
-        session.captureMethod === "CELULAR" || session.captureMethod === "COMPUTADOR";
-      if (isAiCapture && !alreadyAi) {
-        await incrementAiUsage(tx, ctx.tenantId);
-      }
       await tx.consultationSession.update({
         where: { id: sessionId },
         data: { state: "CAPTURANDO", captureMethod: method },
@@ -333,12 +330,8 @@ export async function claimPairing(
     ) {
       return "invalid" as const;
     }
-    const alreadyAi =
-      session.captureMethod === "CELULAR" || session.captureMethod === "COMPUTADOR";
-    if (!alreadyAi) {
-      if (quota.exhausted) return "quota" as const;
-      await incrementAiUsage(tx, ctx.tenantId);
-    }
+    // Só checagem por antecipação — o débito é do worker (Bloco 1.1).
+    if (quota.exhausted) return "quota" as const;
     await tx.consultationSession.update({
       where: { id: sessionId },
       data: { pairingUsedAt: new Date(), captureMethod: "CELULAR", state: "CAPTURANDO" },
@@ -398,6 +391,18 @@ export async function finalizeRecording(input: unknown): Promise<ActionResult> {
   const parsed = FinalizeRecordingSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
   const { sessionId, audioKey } = parsed.data;
+
+  /*
+   * Checagem POR ANTECIPAÇÃO (Épico 21, Bloco 1.1). Esta era a porta que não
+   * tinha gate nenhum: server action é endpoint HTTP, então dava para chamar
+   * daqui e pular `chooseCapture` inteiro.
+   *
+   * Ela NÃO autoriza — quem autoriza é o débito atômico no worker. Serve para
+   * falhar cedo e bom, antes de enfileirar um job que seria recusado lá na
+   * frente depois de o usuário já ter esperado o upload.
+   */
+  const quota = await getAiQuota(ctx.tenantId);
+  if (quota.exhausted) return { ok: false, error: AI_QUOTA_ERROR };
 
   try {
     const { draftId } = await withTenant(ctx.tenantId, async (tx) => {
@@ -464,6 +469,31 @@ export async function retryProcessing(input: unknown): Promise<ActionResult> {
   if (!session?.draftId) return { ok: false, error: "Sessão sem rascunho." };
   if (session.professionalId !== ctx.userId) {
     return { ok: false, error: NOT_SESSION_AUTHOR };
+  }
+
+  /*
+   * REGRA DO REPROCESSAMENTO (Épico 21, Bloco 1.1 — decisão registrada).
+   *
+   * `retryDraft` chama o LLM de novo: é custo real, e até aqui era ilimitado
+   * e gratuito (loop de retry = LLM de graça).
+   *
+   * A regra escolhida: **falha do sistema não consome franquia do cliente,
+   * mas o reprocessamento é limitado a UM por rascunho.** Cobrar de novo por
+   * uma falha nossa é errado; deixar tentar infinitas vezes é conta aberta.
+   * Uma retentativa cobre o caso real (falha transitória de ASR/LLM); daí em
+   * diante o caminho é o modo manual ou gravar de novo, que é o que a
+   * mensagem de erro já oferece.
+   *
+   * O registro vai para o ledger com `kind` próprio — entra na atribuição de
+   * custo do futuro admin (Bloco 5) sem mexer no contador da franquia.
+   */
+  const retry = await registerAiRetry(ctx.tenantId, session.draftId);
+  if (!retry.allowed) {
+    return {
+      ok: false,
+      error:
+        "Este rascunho já foi reprocessado uma vez. Use o modo manual ou grave novamente.",
+    };
   }
 
   const service = buildScribeService(ctx.tenantId);

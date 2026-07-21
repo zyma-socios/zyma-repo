@@ -22,9 +22,9 @@ import {
   TRIAL_DAYS,
   billingProviders,
   countMedicoSeats,
-  getAiQuota,
   getSubscription,
 } from "@/lib/billing";
+import { getAiQuota } from "@/lib/ai-quota";
 import { openCustomerPortal, startCheckout } from "@/lib/actions/billing";
 import { PlanPicker } from "@/components/ajustes/plan-picker";
 import { PageHeader } from "@/components/dashboard/page-header";

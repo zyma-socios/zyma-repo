@@ -36,9 +36,30 @@ Hoje `openCustomerPortal` (`lib/actions/billing.ts:107`) abre o portal sem restr
 
 **Decisão tomada pelo Fabio:** a troca de plano sai do Customer Portal e vem para a UI do app. O portal fica só com cartão, faturas e cancelamento. Mudança de plano aqui não é decisão de cobrança, é decisão de equipe — e o portal do Stripe não tem como perguntar quem continua atendendo.
 
-#### 1.3.1 Restringir o portal
+#### 1.3.1 Restringir o portal a ações sem efeito colateral
 
-Configure o Customer Portal (Dashboard do Stripe, **test e live**) desabilitando a troca de plano, mantendo método de pagamento, histórico de faturas e cancelamento. Se o `createPortalSession` (`packages/core/src/adapters/stripe-payment.ts:157`) puder fixar isso por configuração de portal, melhor ainda — configuração no dashboard some quando alguém mexe sem saber.
+O princípio: **traz para a UI da Zyma a ação cuja consequência vive dentro do produto; deixa no portal a ação cuja consequência vive inteira no Stripe.**
+
+O portal fica **só com método de pagamento e histórico de faturas**. Troca de plano e cancelamento passam a ser da Zyma.
+
+Cartão continua no portal de propósito, e isso não é preguiça: coletar cartão na própria UI, mesmo com Elements, tira o projeto de SAQ A e o joga em SAQ A-EP, somando 3D Secure, cartão expirado e recuperação de pagamento falho a um time que já carrega LGPD e CFM. Não vale o clique economizado.
+
+Configure em **test e live** — são configurações separadas, e é fácil ajustar o test, lançar, e descobrir que no live continua tudo liberado. Melhor ainda: crie uma configuração de portal específica e fixe o id dela no `createPortalSession` (`packages/core/src/adapters/stripe-payment.ts:157`), para a restrição viver versionada no código em vez de num painel que alguém religa sem saber por quê.
+
+#### 1.3.1b Cancelamento na UI da Zyma
+
+Cancelar tem consequência dentro do produto — o gate fecha o app e o médico precisa entender o que acontece com o prontuário dos pacientes. Essa conversa o portal do Stripe não tem como ter.
+
+O fluxo, em `/ajustes/cobranca`, restrito a `billing:manage`:
+
+- **Vale no fim do ciclo pago**, mesma regra do downgrade: a clínica pagou até o dia X e usa até lá. Cancelamento imediato com devolução é conversa de suporte, não autoatendimento.
+- **Explique a retenção antes de confirmar.** Os prontuários ficam retidos por exigência do CFM (20 anos) e a clínica segue sendo controladora deles. O médico precisa ler isso na tela, não descobrir depois. Diga também como recuperar os dados.
+- **Ofereça o downgrade como alternativa** quando um plano menor comportar o uso atual. Muita gente cancela por preço, não por produto.
+- **Pergunte o motivo**, opcional, com opções fechadas mais campo livre. É a informação mais valiosa que um SaaS pequeno coleta, e você não terá outra chance de perguntar.
+- **Sem padrão escuro.** O CDC exige que cancelar seja tão fácil quanto assinar: poucos cliques, sem telefonema, sem labirinto. Ofereça alternativa uma vez e aceite o "não".
+- Reativação já existe (`PlanPicker` mostra "Reativar neste plano" quando o status é CANCELED) — confirme que continua funcionando depois da mudança.
+
+⚠️ **Provável descoberta:** ao escrever a tela de "como recuperar seus dados", você vai constatar que **não existe exportação dos registros clínicos** — o financeiro tem CSV e XLSX, prontuários e documentos não têm nada. Isso é direito de portabilidade sob a LGPD (art. 18) e fica gritante na hora do cancelamento. **Não construa a exportação neste épico**; registre no relatório com o que seria necessário, para virar épico próprio.
 
 #### 1.3.2 Regra de quando o downgrade vale
 
@@ -214,7 +235,9 @@ O próximo passo é um admin com visão de todos os clientes, cobrança e **cust
 - [ ] Skills disponíveis listadas no início do relatório
 - [ ] **Teste provando que não existe caminho que roda ASR ou LLM sem debitar franquia** — inclusive chamando `finalizeRecording` direto
 - [ ] Teste de concorrência provando que N requisições paralelas não estouram o limite
-- [ ] Customer Portal sem troca de plano (test e live); troca de plano só pela UI do app
+- [ ] Customer Portal reduzido a cartão e faturas (test e live), de preferência por configuração fixada no código
+- [ ] Cancelamento na UI da Zyma: fim do ciclo, retenção CFM explicada antes de confirmar, downgrade oferecido, motivo perguntado, sem padrão escuro
+- [ ] Ausência de exportação de registro clínico registrada no relatório (não construir)
 - [ ] Downgrade agendado para o fim do ciclo e cancelável; upgrade imediato
 - [ ] Pro → Solo exige escolha de quem permanece antes de chamar o Stripe
 - [ ] Pendência clínica de cada profissional visível na etapa de escolha

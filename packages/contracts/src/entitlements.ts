@@ -185,6 +185,25 @@ export const PLAN_ENTITLEMENT_SEED: Record<
 
 /* ── Resolvido ───────────────────────────────────────────────────────────── */
 
+/**
+ * Capacidade ZERO — o resultado fail-closed.
+ *
+ * É para onde a resolução cai quando não há assinatura ativa, quando o plano
+ * não resolve, ou quando algo dá errado. Nunca existe caminho que devolva
+ * "ilimitado por omissão": era exatamente isso que `getPlanLimits` fazia com
+ * `plan: null` e com assinatura `CANCELED` que ainda guardava `plan: "PRO"`.
+ *
+ * `extra_doctor_cents: null` = não vende adicional (e `limitOf` lê null como
+ * zero, então também não cabe ninguém).
+ */
+export const ZERO_ENTITLEMENTS: ResolvedEntitlements = {
+  included_doctors: 0,
+  max_doctors: 0,
+  extra_doctor_cents: null,
+  free_secretaries: 0,
+  ai_consults_per_month: 0,
+};
+
 /** O que uma clínica pode, já com plano + exceção aplicados. */
 export type ResolvedEntitlements = Record<EntitlementKey, EntitlementValue>;
 

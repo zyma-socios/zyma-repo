@@ -1,0 +1,283 @@
+import "server-only";
+import {
+  AI_USAGE_KIND,
+  usagePeriod,
+  limitOf,
+  type EntitlementValue,
+} from "@repo/contracts";
+import { withTenant, type Prisma } from "@repo/db";
+import { entitlements } from "./entitlements";
+
+/**
+ * Franquia de consultas com IA (Épico 21, Blocos 1.1 e 1.2).
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * O QUE ESTAVA ERRADO
+ *
+ * O gate existia em `chooseCapture` e `claimPairing` — as duas PORTAS DE
+ * ENTRADA — e em nenhum lugar do caminho onde o custo é realmente incorrido.
+ * A cadeia `startConsultationWithConsent` → `getAudioUploadUrl` →
+ * `finalizeRecording` → worker rodava ASR e LLM completos sem consumir um
+ * crédito. Server action é endpoint HTTP: bastava chamar `finalizeRecording`
+ * direto e pular as duas portas. O worker não checava nada — nem franquia,
+ * nem assinatura ativa.
+ *
+ * E onde o gate existia, ele não era transacional: `getAiQuota` rodava numa
+ * transação, `incrementAiUsage` em outra. Duas requisições concorrentes liam
+ * `used = limite-1` e ambas incrementavam.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * COMO FICOU
+ *
+ * **Débito no PONTO DE CONSUMO, não em cada porta.** Quem debita é o worker,
+ * imediatamente antes de chamar ASR/LLM. As portas anteriores continuam
+ * checando, mas só por antecipação — para dar erro cedo e bom, não para
+ * autorizar. Fechar o ponto de consumo fecha todos os caminhos de uma vez,
+ * inclusive os que ainda não existem.
+ *
+ * **A condição vive no BANCO.** O incremento é um único `INSERT ... ON
+ * CONFLICT DO UPDATE ... WHERE count < limite`, atômico. Se a condição falha,
+ * nenhuma linha volta e a franquia acabou. Não há janela entre ler e escrever
+ * porque não há leitura separada.
+ *
+ * **Idempotente por rascunho.** O QStash reentrega job. O `AiUsageEvent` tem
+ * unique em `(tenantId, kind, refId)`, então o mesmo rascunho debita uma vez
+ * só. E como o evento e o incremento estão na MESMA transação, se o
+ * incremento for recusado o evento some junto — uma retentativa futura
+ * consegue tentar de novo.
+ */
+
+export interface AiQuota {
+  used: number;
+  /** null = ilimitado. */
+  limit: number | null;
+  exhausted: boolean;
+}
+
+/** Consultas com IA já usadas no mês corrente (pool da clínica). */
+export async function getAiUsage(tenantId: string): Promise<number> {
+  const row = await withTenant(tenantId, (tx) =>
+    tx.usageCounter.findUnique({
+      where: {
+        tenantId_kind_period: {
+          tenantId,
+          kind: AI_USAGE_KIND,
+          period: usagePeriod(),
+        },
+      },
+    }),
+  );
+  return row?.count ?? 0;
+}
+
+/**
+ * Estado da franquia — para a UI e para as checagens POR ANTECIPAÇÃO.
+ *
+ * ⚠️ Isto NÃO autoriza nada. É uma leitura, e entre ela e o consumo existe
+ * uma janela. Quem autoriza é `consumeAiConsult`, que decide dentro da
+ * transação. Use isto para mostrar aviso e para falhar cedo, nunca como gate
+ * final — foi confundir os dois que produziu o furo original.
+ */
+export async function getAiQuota(tenantId: string): Promise<AiQuota> {
+  const [{ values }, used] = await Promise.all([
+    entitlements(tenantId),
+    getAiUsage(tenantId),
+  ]);
+  const limit = limitOf(values, "ai_consults_per_month");
+  return { used, limit, exhausted: limit !== null && used >= limit };
+}
+
+export type ConsumeResult =
+  /** Debitou agora. */
+  | { ok: true; reason: "consumed"; used: number }
+  /** Este rascunho já tinha debitado (retry do worker). Segue o jogo. */
+  | { ok: true; reason: "already_counted"; used: number }
+  /** Franquia esgotada — não rode ASR nem LLM. */
+  | { ok: false; reason: "exhausted"; used: number; limit: number }
+  /** Sem assinatura ativa, ou plano não resolvido. */
+  | { ok: false; reason: "no_entitlement"; used: number; limit: number };
+
+/**
+ * Debita UMA consulta com IA, de forma atômica e idempotente.
+ *
+ * Chame imediatamente antes de incorrer no custo (ASR/LLM). Se devolver
+ * `ok: false`, **não rode o processamento**.
+ *
+ * @param refId identidade do consumo — hoje o `draftId`. É a chave de
+ *              idempotência: o mesmo `refId` nunca debita duas vezes.
+ */
+export async function consumeAiConsult(
+  tenantId: string,
+  refId: string,
+): Promise<ConsumeResult> {
+  const { values } = await entitlements(tenantId);
+  const limit = limitOf(values, "ai_consults_per_month");
+  const period = usagePeriod();
+
+  // Teto zero = sem assinatura ativa, ou plano não resolvido (fail-closed do
+  // resolvedor). Nem chega a abrir transação.
+  if (limit !== null && limit <= 0) {
+    return {
+      ok: false,
+      reason: "no_entitlement",
+      used: await getAiUsage(tenantId),
+      limit: 0,
+    };
+  }
+
+  return withTenant(tenantId, async (tx) => {
+    // (1) Idempotência. Unique em (tenantId, kind, refId): se este rascunho já
+    // debitou, a criação falha e a gente NÃO debita de novo.
+    const already = await tx.aiUsageEvent.findUnique({
+      where: {
+        tenantId_kind_refId: { tenantId, kind: AI_USAGE_KIND, refId },
+      },
+      select: { id: true },
+    });
+    if (already) {
+      const row = await tx.usageCounter.findUnique({
+        where: { tenantId_kind_period: { tenantId, kind: AI_USAGE_KIND, period } },
+        select: { count: true },
+      });
+      return {
+        ok: true as const,
+        reason: "already_counted" as const,
+        used: row?.count ?? 0,
+      };
+    }
+
+    await tx.aiUsageEvent.create({
+      data: { tenantId, kind: AI_USAGE_KIND, refId, quantity: 1, period },
+    });
+
+    // (2) O incremento CONDICIONADO AO TETO, numa instrução só.
+    //
+    // É aqui que a corrida morre: não existe "ler e depois escrever". O
+    // `WHERE count < limite` é avaliado pelo Postgres no momento do UPDATE,
+    // com a linha travada. N requisições paralelas viram N tentativas
+    // serializadas, e a que passar do teto não atualiza nada.
+    //
+    // Ilimitado (`limit === null`) não leva condição.
+    const rows = await incrementUnderLimit(tx, tenantId, period, limit);
+
+    if (rows.length === 0) {
+      // Recusado: a transação inteira rola para trás, inclusive o
+      // AiUsageEvent criado acima. Uma retentativa futura tenta de novo.
+      throw new QuotaExhausted(limit ?? 0);
+    }
+
+    return {
+      ok: true as const,
+      reason: "consumed" as const,
+      used: rows[0]!.count,
+    };
+  }).catch(async (error: unknown) => {
+    if (error instanceof QuotaExhausted) {
+      return {
+        ok: false as const,
+        reason: "exhausted" as const,
+        used: await getAiUsage(tenantId),
+        limit: error.limit,
+      };
+    }
+    throw error;
+  });
+}
+
+/** Sinaliza recusa do incremento condicionado, para desfazer a transação. */
+class QuotaExhausted extends Error {
+  constructor(readonly limit: number) {
+    super("franquia esgotada");
+    this.name = "QuotaExhausted";
+  }
+}
+
+/**
+ * `INSERT ... ON CONFLICT DO UPDATE ... WHERE count < limite`, atômico.
+ * Devolve a linha quando incrementou; vazio quando o teto barrou.
+ *
+ * O `WHERE` no `DO UPDATE` é o coração da correção do Bloco 1.2 — a condição
+ * fica no banco, não em JavaScript.
+ */
+async function incrementUnderLimit(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  period: string,
+  limit: number | null,
+): Promise<{ count: number }[]> {
+  if (limit === null) {
+    return tx.$queryRaw<{ count: number }[]>`
+      INSERT INTO "UsageCounter" ("id", "tenantId", "kind", "period", "count")
+      VALUES (gen_random_uuid()::text, ${tenantId}, ${AI_USAGE_KIND}, ${period}, 1)
+      ON CONFLICT ("tenantId", "kind", "period")
+      DO UPDATE SET "count" = "UsageCounter"."count" + 1
+      RETURNING "count"
+    `;
+  }
+  /*
+   * ⚠️ O `INSERT ... SELECT ... WHERE ${limit} > 0` não é enfeite.
+   *
+   * O `WHERE` de um `ON CONFLICT DO UPDATE` só é avaliado no ramo do UPDATE.
+   * Com teto 0 e a linha do mês ainda inexistente, não há conflito — o INSERT
+   * passava e gravava `count = 1`, estourando um teto de zero. O teste de
+   * banco pegou isso (`test/entitlements.quota.test.ts`).
+   *
+   * `consumeAiConsult` já barra teto <= 0 antes de chegar aqui, mas depender
+   * disso seria deixar a correção do lado errado: a condição tem que ser do
+   * SQL, senão o próximo a chamar esta função sem o guarda reabre o furo.
+   */
+  return tx.$queryRaw<{ count: number }[]>`
+    INSERT INTO "UsageCounter" ("id", "tenantId", "kind", "period", "count")
+    SELECT gen_random_uuid()::text, ${tenantId}, ${AI_USAGE_KIND}, ${period}, 1
+    WHERE ${limit} > 0
+    ON CONFLICT ("tenantId", "kind", "period")
+    DO UPDATE SET "count" = "UsageCounter"."count" + 1
+    WHERE "UsageCounter"."count" < ${limit}
+    RETURNING "count"
+  `;
+}
+
+/** `kind` do ledger para reprocessamento — separado da franquia de propósito. */
+export const AI_RETRY_KIND = "ai_retry";
+
+/**
+ * Registra um reprocessamento e diz se ele é permitido.
+ *
+ * Regra (Épico 21, Bloco 1.1): falha do sistema NÃO consome franquia do
+ * cliente, mas o reprocessamento é limitado a **um por rascunho** — cobrar de
+ * novo por falha nossa é errado, e permitir infinitos é conta aberta com o
+ * fornecedor de LLM.
+ *
+ * O limite é o próprio unique `(tenantId, kind, refId)`: a segunda tentativa
+ * colide e é recusada. Sem contador, sem corrida.
+ */
+export async function registerAiRetry(
+  tenantId: string,
+  draftId: string,
+): Promise<{ allowed: boolean }> {
+  try {
+    await withTenant(tenantId, (tx) =>
+      tx.aiUsageEvent.create({
+        data: {
+          tenantId,
+          kind: AI_RETRY_KIND,
+          refId: draftId,
+          quantity: 1,
+          period: usagePeriod(),
+        },
+      }),
+    );
+    return { allowed: true };
+  } catch {
+    // Unique violation = já houve reprocessamento deste rascunho.
+    return { allowed: false };
+  }
+}
+
+/** Só para leitura em teste/diagnóstico: o valor bruto da capacidade. */
+export async function aiConsultsCapacity(
+  tenantId: string,
+): Promise<EntitlementValue> {
+  const { values } = await entitlements(tenantId);
+  return values.ai_consults_per_month;
+}
