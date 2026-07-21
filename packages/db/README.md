@@ -33,7 +33,12 @@ descartável no mesmo projeto (`CREATE DATABASE zyma_shadow_tmp`) e aponte
 | Migration | O que faz |
 |---|---|
 | `0_init` | Baseline: todas as tabelas, enums, índices e FKs (inclusive as **compostas** `(tenantId, patientId)` do Épico 13). |
-| `20260721000000_security_rls` | `ENABLE` + `FORCE ROW LEVEL SECURITY` e a policy `tenant_isolation` em todas as tabelas com `tenantId`, mais as duas policies do `CalendarFeed`. Idempotente. |
+| `20260721000000_security_rls` | `ENABLE` + `FORCE ROW LEVEL SECURITY` e a policy `tenant_isolation` nas tabelas com `tenantId` (22 de 23, ver exceção abaixo), mais as duas policies do `CalendarFeed`. Idempotente. |
+
+> **Uma exceção deliberada:** `PatientShareLink` tem `tenantId` e fica **fora**
+> do RLS, porque o portal do paciente resolve o link por hash do token sem
+> sessão (logo sem `app.current_tenant`). Ela não guarda PHI, e o isolamento
+> depende do código em `share.ts`. É a única tabela nessa situação.
 | `20260721000001_app_role_grants` | GRANTs do papel de runtime + `ALTER DEFAULT PRIVILEGES` (toda tabela criada depois já nasce acessível). **Falha alto** se `zyma_app` tiver SUPERUSER ou BYPASSRLS. |
 
 As duas de segurança são idempotentes de propósito: re-rodar é seguro, e os

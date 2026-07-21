@@ -372,6 +372,11 @@ model SignatureSession {
 /// SEM RLS de propósito: o lookup da rota pública /p/[token] é anônimo por
 /// HASH do token (128-bit); nenhum PHI mora aqui — o conteúdo do escopo é
 /// lido via withTenant SÓ depois de validar token + 2º fator + expiração.
+///
+/// É a ÚNICA tabela com `tenantId` fora da migration de RLS (22 de 23 estão
+/// cobertas). Consequência: o isolamento dela depende do código, não do banco.
+/// `share.ts` filtra por tenant no create e no revoke, e valida paciente/entry
+/// sob withTenant antes de publicar. Mexeu em share.ts? Confira isso.
 model PatientShareLink {
   id               String           @id @default(cuid())
   tenantId         String

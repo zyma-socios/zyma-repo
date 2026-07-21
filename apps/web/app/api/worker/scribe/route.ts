@@ -23,10 +23,18 @@ async function isTrusted(req: NextRequest, rawBody: string): Promise<boolean> {
       nextSigningKey: process.env.QSTASH_NEXT_SIGNING_KEY ?? "",
     });
     try {
-      // `url` amarra a assinatura a ESTE endpoint (Épico 15, Bloco 1.2): sem
-      // ele, uma mensagem legitimamente assinada para outro endpoint da mesma
-      // conta QStash poderia ser reapresentada aqui.
-      return await receiver.verify({ signature, body: rawBody, url: req.url });
+      // `url` amarra a assinatura a ESTE endpoint: sem ele, uma mensagem
+      // legitimamente assinada para outro endpoint da mesma conta QStash
+      // poderia ser reapresentada aqui.
+      //
+      // Usamos a MESMA constante do publisher (scribe-services.ts), não
+      // `req.url`: o QStash assina a URL publicada, enquanto `req.url` é
+      // derivada do header Host em runtime. Atrás de proxy/CDN (TLS terminado
+      // sem x-forwarded-proto, apex vs www, barra final) as duas divergem e
+      // TODO job cairia em 401 até o QStash desistir. De quebra, o Host é
+      // influenciável pelo cliente e a constante não é.
+      const expectedUrl = `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/api/worker/scribe`;
+      return await receiver.verify({ signature, body: rawBody, url: expectedUrl });
     } catch {
       return false;
     }
