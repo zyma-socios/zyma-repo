@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Receiver } from "@upstash/qstash";
-import { REMINDER_LEAD_HOURS, REMINDER_WINDOW_MIN, dueReminders } from "@repo/core";
+import {
+  FOLLOWUP_LEAD_HOURS,
+  REMINDER_LEAD_HOURS,
+  REMINDER_WINDOW_MIN,
+  dueReminders,
+} from "@repo/core";
 import { prisma, withTenant } from "@repo/db";
 import { getSubscription } from "@/lib/billing";
 import { internalWorkerSecret } from "@/lib/scribe-services";
@@ -66,6 +71,11 @@ export async function POST(req: NextRequest) {
   const agora = new Date();
   const maiorLead = Math.max(...REMINDER_LEAD_HOURS);
   const ate = new Date(agora.getTime() + (maiorLead * 60 + REMINDER_WINDOW_MIN) * 60_000);
+  // Para trás: o acompanhamento acontece FOLLOWUP_LEAD_HOURS depois da consulta
+  // (valor negativo), então a janela de busca é simétrica.
+  const desde = new Date(
+    agora.getTime() + (FOLLOWUP_LEAD_HOURS * 60 - REMINDER_WINDOW_MIN) * 60_000,
+  );
 
   // `organization` é do Better Auth e não tem RLS — é o único caminho legítimo
   // para iterar tenants. Cada clínica é lida depois sob withTenant.
@@ -86,35 +96,53 @@ export async function POST(req: NextRequest) {
     const assinatura = await getSubscription(tenantId);
     if (assinatura && !ATIVA.has(assinatura.status)) continue;
 
-    const candidatos = await withTenant(tenantId, (tx) =>
-      tx.appointment.findMany({
+    const selecao = {
+      id: true,
+      startsAt: true,
+      status: true,
+      patient: { select: { phone: true } },
+      whatsappThread: { select: { state: true, sentLeads: true } },
+    } as const;
+
+    const candidatos = await withTenant(tenantId, async (tx) => {
+      // Lembretes: consultas à frente, ainda ativas.
+      const futuras = await tx.appointment.findMany({
         where: {
           startsAt: { gt: agora, lte: ate },
           status: { in: ["AGENDADO", "CONFIRMADO"] },
         },
-        select: {
-          id: true,
-          startsAt: true,
-          status: true,
-          patient: { select: { phone: true } },
-          whatsappThread: { select: { state: true, sentLeads: true } },
-        },
+        select: selecao,
         take: MAX_POR_PASSADA,
-      }),
-    );
+      });
+
+      // Acompanhamento: consultas já REALIZADAS, na janela pós-consulta.
+      const concluidas = await tx.appointment.findMany({
+        where: {
+          startsAt: { gte: desde, lt: agora },
+          status: "CONCLUIDO",
+        },
+        select: selecao,
+        take: MAX_POR_PASSADA,
+      });
+
+      return [...futuras, ...concluidas];
+    });
 
     for (const appt of candidatos) {
       // Sem telefone não há para onde mandar. (O gate de "é celular?" e de
       // opt-in acontece no worker, junto do envio.)
       if (!appt.patient.phone) continue;
 
-      const devidos = dueReminders({
-        appointment: { startsAt: appt.startsAt, status: appt.status },
-        thread: appt.whatsappThread
-          ? { state: appt.whatsappThread.state, sentLeads: appt.whatsappThread.sentLeads }
-          : null,
-        now: agora,
-      });
+      const devidos = dueReminders(
+        {
+          appointment: { startsAt: appt.startsAt, status: appt.status },
+          thread: appt.whatsappThread
+            ? { state: appt.whatsappThread.state, sentLeads: appt.whatsappThread.sentLeads }
+            : null,
+          now: agora,
+        },
+        [...REMINDER_LEAD_HOURS, FOLLOWUP_LEAD_HOURS],
+      );
 
       // Um disparo por passada, mesmo que dois leads caiam juntos: o de maior
       // antecedência vem primeiro (dueReminders já ordena).

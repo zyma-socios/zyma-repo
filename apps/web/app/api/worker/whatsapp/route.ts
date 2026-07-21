@@ -99,7 +99,22 @@ export async function POST(req: NextRequest) {
   const waId = toE164BR(phone)!.replace(/\D/g, "");
   const partes = toZonedParts(contexto.startsAt);
   const nomeTemplate =
-    template === "LEMBRETE_CONFIRMADO" ? copy.TEMPLATE_LEMBRETE_2H : copy.TEMPLATE_LEMBRETE_24H;
+    template === "FOLLOWUP"
+      ? copy.TEMPLATE_FOLLOWUP
+      : template === "LEMBRETE_CONFIRMADO"
+        ? copy.TEMPLATE_LEMBRETE_2H
+        : copy.TEMPLATE_LEMBRETE_24H;
+
+  // Guardrail: o acompanhamento leva SÓ o nome da clínica. Data e hora de uma
+  // consulta que já aconteceu não acrescentam nada e ampliam a superfície.
+  const params =
+    template === "FOLLOWUP"
+      ? copy.followUpParams({ clinicName: "Zyma" })
+      : copy.lembreteParams({
+          clinicName: "Zyma",
+          date: `${partes.day}/${partes.month}`,
+          time: partes.time,
+        });
 
   // MARCA ANTES DE ENVIAR. Se a ordem fosse inversa e a gravação falhasse
   // depois de a Meta aceitar, o QStash retentaria e o paciente receberia a
@@ -151,12 +166,8 @@ export async function POST(req: NextRequest) {
     to: waId,
     templateName: nomeTemplate,
     languageCode: copy.TEMPLATE_LANGUAGE,
-    // Só nome da clínica, data e hora. Nada clínico atravessa o canal.
-    params: copy.lembreteParams({
-      clinicName: "Zyma",
-      date: `${partes.day}/${partes.month}`,
-      time: partes.time,
-    }),
+    // Nada clínico atravessa o canal — nunca motivo, especialidade ou queixa.
+    params,
   });
 
   return NextResponse.json({ ok: true, threadId });

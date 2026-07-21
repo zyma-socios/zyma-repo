@@ -26,7 +26,17 @@ export const REMINDER_LEAD_HOURS = [24, 2] as const;
  */
 export const REMINDER_WINDOW_MIN = 60;
 
-export type ReminderTemplate = "LEMBRETE" | "LEMBRETE_CONFIRMADO";
+/**
+ * Acompanhamento pós-consulta, em horas **depois** do horário marcado.
+ *
+ * Negativo de propósito: `leadHours` é "quanto antes", então o valor negativo
+ * expressa "depois" sem inventar um segundo eixo. O mesmo cálculo de janela e
+ * a mesma trava de `sentLeads` valem para os dois casos — um follow-up é só
+ * mais um marco já disparado daquela consulta.
+ */
+export const FOLLOWUP_LEAD_HOURS = -24;
+
+export type ReminderTemplate = "LEMBRETE" | "LEMBRETE_CONFIRMADO" | "FOLLOWUP";
 
 export type ReminderVerdict =
   | { send: true; template: ReminderTemplate }
@@ -59,10 +69,19 @@ export function shouldSendReminder(input: ReminderInput): ReminderVerdict {
   const { appointment, thread, leadHours, now } = input;
   const windowMin = input.windowMin ?? REMINDER_WINDOW_MIN;
 
-  if (!consultaAtiva(appointment.status)) {
+  const isFollowUp = leadHours < 0;
+
+  if (isFollowUp) {
+    // Acompanhamento só para quem foi de fato atendido. Quem cancelou ou
+    // faltou receber "como você está?" seria constrangedor, não cuidadoso.
+    if (appointment.status !== "CONCLUIDO") {
+      return { send: false, reason: "CONSULTA_INATIVA" };
+    }
+  } else if (!consultaAtiva(appointment.status)) {
     return { send: false, reason: "CONSULTA_INATIVA" };
   }
 
+  // Com leadHours negativo o alvo cai DEPOIS da consulta — mesma conta.
   const target = appointment.startsAt.getTime() - leadHours * 3600_000;
   const limite = target + windowMin * 60_000;
   const agora = now.getTime();
@@ -71,8 +90,9 @@ export function shouldSendReminder(input: ReminderInput): ReminderVerdict {
     return { send: false, reason: "FORA_DA_JANELA" };
   }
 
-  // Consulta já começou: lembrar agora só atrapalha.
-  if (agora >= appointment.startsAt.getTime()) {
+  // Consulta já começou: lembrar agora só atrapalha. Não vale para o
+  // acompanhamento, que por definição acontece depois.
+  if (!isFollowUp && agora >= appointment.startsAt.getTime()) {
     return { send: false, reason: "FORA_DA_JANELA" };
   }
 
@@ -93,12 +113,12 @@ export function shouldSendReminder(input: ReminderInput): ReminderVerdict {
     }
 
     // Já confirmou: o segundo lembrete é informativo, sem pedir resposta.
-    if (thread.state === "CONFIRMADO") {
+    if (!isFollowUp && thread.state === "CONFIRMADO") {
       return { send: true, template: "LEMBRETE_CONFIRMADO" };
     }
   }
 
-  return { send: true, template: "LEMBRETE" };
+  return { send: true, template: isFollowUp ? "FOLLOWUP" : "LEMBRETE" };
 }
 
 /**

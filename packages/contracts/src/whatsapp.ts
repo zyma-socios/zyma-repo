@@ -136,10 +136,17 @@ export type WhatsAppSendResult = z.infer<typeof WhatsAppSendResultSchema>;
 export const ReminderJobSchema = z.object({
   tenantId: z.string().min(1),
   appointmentId: z.string().min(1),
-  /** Antecedência que originou este disparo (24 ou 2). */
-  leadHours: z.number().int().positive(),
-  /** LEMBRETE pede resposta; LEMBRETE_CONFIRMADO só lembra quem já confirmou. */
-  template: z.enum(["LEMBRETE", "LEMBRETE_CONFIRMADO"]),
+  /**
+   * Marco que originou o disparo. Positivo = horas ANTES da consulta (24, 2);
+   * negativo = horas DEPOIS (acompanhamento). Não é `.positive()` justamente
+   * para o follow-up caber no mesmo eixo.
+   */
+  leadHours: z.number().int(),
+  /**
+   * LEMBRETE pede resposta; LEMBRETE_CONFIRMADO só lembra quem já confirmou;
+   * FOLLOWUP é o acompanhamento pós-consulta.
+   */
+  template: z.enum(["LEMBRETE", "LEMBRETE_CONFIRMADO", "FOLLOWUP"]),
 });
 export type ReminderJob = z.infer<typeof ReminderJobSchema>;
 

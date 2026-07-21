@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  FOLLOWUP_LEAD_HOURS,
   REMINDER_LEAD_HOURS,
   REMINDER_WINDOW_MIN,
   dueReminders,
@@ -111,6 +112,71 @@ describe("colisão entre os dois disparos", () => {
     expect(
       shouldSendReminder(input({ ...at2h, thread: { state: "REMARCADO", sentLeads: [24] } })).send,
     ).toBe(true);
+  });
+});
+
+describe("acompanhamento pós-consulta", () => {
+  const depois = (horas: number) => new Date(STARTS.getTime() + horas * 3600_000);
+  const followUp = (over: Partial<ReminderInput> = {}) =>
+    input({
+      leadHours: FOLLOWUP_LEAD_HOURS,
+      appointment: { startsAt: STARTS, status: "CONCLUIDO" },
+      now: depois(24),
+      ...over,
+    });
+
+  it("dispara 24h DEPOIS da consulta, com template próprio", () => {
+    expect(shouldSendReminder(followUp())).toEqual({ send: true, template: "FOLLOWUP" });
+  });
+
+  it("só para quem foi atendido — cancelou ou faltou não recebe", () => {
+    for (const status of ["CANCELADO", "FALTOU", "AGENDADO", "CONFIRMADO"] as const) {
+      expect(
+        shouldSendReminder(followUp({ appointment: { startsAt: STARTS, status } })),
+      ).toEqual({ send: false, reason: "CONSULTA_INATIVA" });
+    }
+  });
+
+  it("não dispara antes da hora nem depois da janela", () => {
+    expect(shouldSendReminder(followUp({ now: depois(12) })).send).toBe(false);
+    expect(shouldSendReminder(followUp({ now: depois(48) })).send).toBe(false);
+  });
+
+  it("o fato de a consulta já ter começado NÃO bloqueia (é o ponto do follow-up)", () => {
+    // A mesma guarda que barra lembrete depois do início não pode valer aqui.
+    expect(shouldSendReminder(followUp()).send).toBe(true);
+  });
+
+  it("sentLeads impede reenviar o acompanhamento", () => {
+    expect(
+      shouldSendReminder(
+        followUp({ thread: { state: "CONFIRMADO", sentLeads: [24, 2, FOLLOWUP_LEAD_HOURS] } }),
+      ),
+    ).toEqual({ send: false, reason: "JA_ENVIADO" });
+  });
+
+  it("quem já confirmou recebe FOLLOWUP, não o template de lembrete", () => {
+    expect(
+      shouldSendReminder(followUp({ thread: { state: "CONFIRMADO", sentLeads: [24, 2] } })),
+    ).toEqual({ send: true, template: "FOLLOWUP" });
+  });
+
+  it("conversa escalada ou cancelada não recebe acompanhamento", () => {
+    for (const state of ["ESCALADO", "CANCELADO"] as const) {
+      expect(shouldSendReminder(followUp({ thread: { state, sentLeads: [24] } })).send).toBe(false);
+    }
+  });
+
+  it("negociação aberta bloqueia — não se interrompe uma proposta pendente", () => {
+    expect(
+      shouldSendReminder(
+        followUp({ thread: { state: "AGUARDANDO_CONFIRMACAO", sentLeads: [24] } }),
+      ),
+    ).toEqual({ send: false, reason: "NEGOCIACAO_ABERTA" });
+  });
+
+  it("é negativo de propósito: expressa 'depois' no mesmo eixo do 'antes'", () => {
+    expect(FOLLOWUP_LEAD_HOURS).toBeLessThan(0);
   });
 });
 

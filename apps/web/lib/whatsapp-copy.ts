@@ -28,6 +28,21 @@ export const TEMPLATE_LEMBRETE_24H =
 export const TEMPLATE_LEMBRETE_2H =
   process.env.WHATSAPP_TEMPLATE_LEMBRETE_2H || "zyma_lembrete_2h_PENDENTE";
 
+/**
+ * Acompanhamento pós-consulta.
+ *
+ * Template próprio e obrigatório: é sempre iniciado pela clínica, portanto
+ * cai fora da janela de 24h da Meta, onde texto livre é recusado.
+ *
+ * Cuidado redobrado com o guardrail aqui. Um follow-up convida a escrever
+ * "como você está se sentindo depois da consulta?" — e mencionar o motivo do
+ * atendimento, o procedimento ou a especialidade transformaria a mensagem em
+ * dado clínico trafegando por um canal que não pode carregá-lo. O texto tem
+ * que funcionar para qualquer paciente de qualquer especialidade.
+ */
+export const TEMPLATE_FOLLOWUP =
+  process.env.WHATSAPP_TEMPLATE_FOLLOWUP || "zyma_followup_PENDENTE";
+
 /** Idioma dos templates aprovados. */
 export const TEMPLATE_LANGUAGE = "pt_BR";
 
@@ -44,6 +59,18 @@ export function lembreteParams(input: {
   time: string;
 }): string[] {
   return [input.clinicName, input.date, input.time];
+}
+
+/**
+ * Parâmetros do acompanhamento pós-consulta.
+ *
+ * **Só o nome da clínica.** Nem data, nem motivo, nem especialidade: a
+ * assinatura é deliberadamente mais estreita que a do lembrete, porque aqui a
+ * tentação de personalizar com contexto clínico é maior. Se um dia precisar de
+ * mais um parâmetro, essa decisão passa por revisão.
+ */
+export function followUpParams(input: { clinicName: string }): string[] {
+  return [input.clinicName];
 }
 
 /* ── Respostas automáticas (texto livre, dentro da janela de 24h) ─────────── */
