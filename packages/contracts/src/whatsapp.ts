@@ -12,6 +12,32 @@ import { z } from "zod";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/* ── Credencial da clínica ───────────────────────────────────────────────── */
+
+/**
+ * Credencial de envio de UMA clínica.
+ *
+ * A Fase 2.1 usava uma credencial global (o número único da Zyma). Aqui ela
+ * passa a ser resolvida por tenant, com fallback para a global — clínica que
+ * não conectar conta própria continua funcionando.
+ *
+ * **O `appSecret` não está aqui de propósito.** Ele verifica a assinatura do
+ * webhook e continua **global**: como Tech Provider, todas as WABAs dos
+ * clientes entregam na MESMA URL, assinadas com o MESMO app secret. Só token,
+ * número e WABA são por clínica.
+ */
+export const WhatsAppCredentialsSchema = z.object({
+  /** Token de acesso da clínica. NUNCA persistido em texto plano. */
+  accessToken: z.string().min(1),
+  /** Id do número remetente — também é a chave de roteamento do inbound. */
+  phoneNumberId: z.string().min(1),
+  /** WhatsApp Business Account da clínica. */
+  wabaId: z.string().min(1),
+  /** Sobrescreve a versão da Graph API para esta clínica, se preciso. */
+  graphVersion: z.string().optional(),
+});
+export type WhatsAppCredentials = z.infer<typeof WhatsAppCredentialsSchema>;
+
 /* ── Envio ───────────────────────────────────────────────────────────────── */
 
 /**

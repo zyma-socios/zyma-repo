@@ -10,6 +10,10 @@ export {
 } from "./deepseek-intent";
 export { StubIntentAdapter } from "./stub-intent";
 export {
+  StaticWhatsAppCredentialsAdapter,
+  NoWhatsAppCredentialsAdapter,
+} from "./static-credentials";
+export {
   MetaWhatsAppAdapter,
   META_GRAPH_VERSION,
   normalizeInbound,

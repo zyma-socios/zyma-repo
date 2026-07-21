@@ -2,6 +2,7 @@ export type { ASRPort } from "./asr";
 export type { LLMPort } from "./llm";
 export type { IntentPort } from "./intent";
 export type { ReminderQueuePort } from "./queue";
+export type { WhatsAppCredentialsPort } from "./whatsapp-credentials";
 export type { StoragePort } from "./storage";
 export type { QueuePort } from "./queue";
 export type {
