@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import {
+  ENTITLEMENTS,
   PLANS,
+  PLAN_ENTITLEMENT_SEED,
   PLAN_IDS,
   formatBRL,
   type BillingInterval,
@@ -54,25 +56,35 @@ export function Pricing() {
           const featured = planId === "CLINICA";
           const cents = interval === "year" ? plan.annualCents : plan.monthlyCents;
 
+          /*
+           * Épico 21: o card vende CAPACIDADE REAL, e só. Saíram daqui
+           * "Multiagenda, equipe e papéis" (que o Solo também tem — a
+           * diferenciação entre planos passou a ser só capacidade) e
+           * "Prioridade no suporte" (promessa operacional sem canal de
+           * suporte que a sustente).
+           *
+           * O Pro se diferencia sem inventar nada, e já dava: 6 profissionais
+           * inclusos, sem teto de equipe, recepção ilimitada e franquia de IA
+           * ilimitada. Capacidade verificável vende melhor que recurso
+           * inventado, e não vira problema de CDC art. 30.
+           */
+          const entitlements = PLAN_ENTITLEMENT_SEED[planId];
           const features = [
-            plan.includedDoctors === 1
-              ? "1 profissional de saúde"
-              : `Até ${plan.includedDoctors} profissionais de saúde`,
-            plan.extraDoctorCents
-              ? `Profissional adicional por ${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`
-              : null,
-            plan.freeSecretaries === "unlimited"
-              ? "Recepção ilimitada, sem custo"
-              : `${plan.freeSecretaries} pessoa na recepção, sem custo`,
-            plan.aiConsultsPerMonth === "unlimited"
+            ENTITLEMENTS.included_doctors.format(entitlements.included_doctors),
+            entitlements.max_doctors === "unlimited"
+              ? "Sem teto de profissionais na equipe"
+              : plan.extraDoctorCents
+                ? `Profissional adicional por ${formatBRL(plan.extraDoctorCents)}/mês (até ${entitlements.max_doctors})`
+                : null,
+            `Recepção: ${ENTITLEMENTS.free_secretaries.format(entitlements.free_secretaries).toLowerCase()}`,
+            entitlements.ai_consults_per_month === "unlimited"
               ? "Consultas com IA ilimitadas (uso justo)"
-              : `${plan.aiConsultsPerMonth} consultas com IA por mês`,
+              : `${entitlements.ai_consults_per_month} consultas com IA por mês`,
             "Agenda, pacientes e prontuário por voz",
             "Receita, atestado e pedido de exame em PDF",
             "Compartilhamento seguro com o paciente",
             "Áudio descartado após o processamento",
-            planId === "CLINICA" ? "Multiagenda, equipe e papéis" : null,
-            planId === "PRO" ? "Prioridade no suporte" : null,
+            "Equipe com papéis e permissões",
           ].filter((f): f is string => f !== null);
 
           return (

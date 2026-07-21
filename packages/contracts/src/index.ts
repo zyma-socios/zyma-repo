@@ -15,6 +15,7 @@ export * from "./prontuario";
 export * from "./scribe";
 export * from "./audit";
 export * from "./billing";
+export * from "./entitlements";
 export * from "./permissions";
 export * from "./team";
 export * from "./signature";

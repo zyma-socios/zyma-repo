@@ -1,6 +1,14 @@
 import type { Metadata } from "next";
-import { Check, Minus } from "lucide-react";
-import { PLANS, PLAN_IDS, formatBRL, type PlanId } from "@repo/contracts";
+import { Check } from "lucide-react";
+import {
+  INCLUDED_IN_EVERY_PLAN,
+  PLANS,
+  PLAN_ENTITLEMENT_SEED,
+  PLAN_IDS,
+  PLAN_ROADMAP,
+  buildPlanComparison,
+  formatBRL,
+} from "@repo/contracts";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { Pricing } from "@/components/pricing";
@@ -16,72 +24,30 @@ export const metadata: Metadata = {
   alternates: { canonical: "/planos" },
 };
 
-/** Linhas da tabela comparativa: valores derivados de PLANS + recursos fixos. */
-type CellValue = string | boolean;
-
-function comparisonRows(): { label: string; values: Record<PlanId, CellValue> }[] {
-  const byPlan = (fn: (planId: PlanId) => CellValue): Record<PlanId, CellValue> => ({
-    SOLO: fn("SOLO"),
-    CLINICA: fn("CLINICA"),
-    PRO: fn("PRO"),
-  });
-
-  return [
-    {
-      label: "Profissionais de saúde inclusos",
-      values: byPlan((p) => String(PLANS[p].includedDoctors)),
-    },
-    {
-      label: "Profissional adicional",
-      values: byPlan((p) => {
-        const plan = PLANS[p];
-        if (!plan.extraDoctorCents) return false;
-        return `${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`;
-      }),
-    },
-    {
-      label: "Pessoas na recepção",
-      values: byPlan((p) =>
-        PLANS[p].freeSecretaries === "unlimited"
-          ? "Ilimitadas, sem custo"
-          : `${PLANS[p].freeSecretaries} sem custo`,
-      ),
-    },
-    {
-      label: "Consultas com IA por mês",
-      values: byPlan((p) =>
-        PLANS[p].aiConsultsPerMonth === "unlimited"
-          ? "Ilimitadas (uso justo)"
-          : String(PLANS[p].aiConsultsPerMonth),
-      ),
-    },
-    { label: "Agenda e pacientes", values: byPlan(() => true) },
-    { label: "Prontuário por voz, com revisão sua", values: byPlan(() => true) },
-    { label: "Receita, atestado e pedido de exame em PDF", values: byPlan(() => true) },
-    { label: "Compartilhamento seguro com o paciente", values: byPlan(() => true) },
-    { label: "Áudio descartado após o processamento", values: byPlan(() => true) },
-    {
-      label: "Assinatura digital ICP-Brasil",
-      values: byPlan(() => "Em breve"),
-    },
-    {
-      label: "Multiagenda, equipe e papéis",
-      values: { SOLO: false, CLINICA: true, PRO: true },
-    },
-    {
-      label: "Financeiro da clínica",
-      values: { SOLO: true, CLINICA: true, PRO: true },
-    },
-    {
-      label: "API e multiunidade",
-      values: { SOLO: false, CLINICA: false, PRO: true },
-    },
-    {
-      label: "Prioridade no suporte",
-      values: { SOLO: false, CLINICA: false, PRO: true },
-    },
-  ];
-}
+/*
+ * A tabela comparativa é GERADA do catálogo de capacidades (Épico 21, Bloco
+ * 4.2). Antes ela era uma lista escrita à mão aqui, paralela ao que o servidor
+ * aplicava — e as duas divergiram nas duas direções:
+ *
+ * - vendia **"API e multiunidade"** no Pro, com check verde ao lado de
+ *   R$ 899/mês. Nenhuma das duas existe: não há conceito de unidade no schema
+ *   (o isolamento inteiro é `tenantId`) e não há API de cliente. Propaganda
+ *   vincula o fornecedor (CDC art. 30), e isso estava prestes a entrar num
+ *   funil de pagamento.
+ * - vendia **"Multiagenda, equipe e papéis"** como exclusivo de Clínica e Pro,
+ *   enquanto o código entregava para todos. Decisão do Fabio: a tabela é que
+ *   estava errada. O Solo sempre teve `freeSecretaries: 1`, ou seja, sempre
+ *   previu recepção; e com um profissional só, "multiagenda" é discussão
+ *   vazia. A diferenciação entre planos passa a ser **só capacidade**.
+ * - vendia **"Prioridade no suporte"**, que é promessa operacional e não
+ *   recurso. Não existe canal de suporte além do formulário de contato criado
+ *   no Épico 19, então não há o que priorizar. Removida.
+ * - trazia **"Assinatura digital ICP-Brasil: Em breve"** como célula da
+ *   comparação, ao lado do preço. Virou seção de roteiro, separada e sem data.
+ *
+ * Agora: capacidade que não está no catálogo não tem como aparecer aqui.
+ */
+const comparison = buildPlanComparison(PLAN_ENTITLEMENT_SEED);
 
 const BILLING_FAQ: { q: string; a: string }[] = [
   {
@@ -90,7 +56,10 @@ const BILLING_FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Qual plano serve para mim?",
-    a: "Atende sozinho? Solo. Divide o consultório com outras pessoas que atendem? Clínica. Precisa de mais de uma unidade ou de API? Pro. Trocar depois não faz você perder nada.",
+    // Épico 21: esta resposta vendia "mais de uma unidade ou API", a mesma
+    // promessa falsa da tabela — só que em prosa, onde a auditoria da tabela
+    // não pegaria. A régua agora é a mesma: só capacidade.
+    a: "Atende sozinho? Solo. Divide o consultório com até dez profissionais? Clínica. Equipe maior que isso, ou volume de IA sem teto? Pro. Trocar depois não faz você perder nada.",
   },
   {
     q: "Posso mudar de plano no meio do caminho?",
@@ -115,7 +84,6 @@ const BILLING_FAQ: { q: string; a: string }[] = [
 ];
 
 export default function PlanosPage() {
-  const rows = comparisonRows();
 
   return (
     <div className="flex min-h-dvh flex-col bg-bg text-text">
@@ -192,39 +160,19 @@ export default function PlanosPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.label} className="border-b border-border">
+                  {/* Toda linha é uma capacidade do catálogo. Não há mais
+                      célula de check/traço: a comparação agora é de NÚMERO,
+                      que é o que de fato difere entre os planos. */}
+                  {comparison.map((row) => (
+                    <tr key={row.key} className="border-b border-border">
                       <th scope="row" className="py-3 pr-4 text-left font-medium text-text">
                         {row.label}
                       </th>
-                      {PLAN_IDS.map((planId) => {
-                        const value = row.values[planId];
-                        return (
-                          <td key={planId} className="px-4 py-3 text-center text-text-2">
-                            {value === true ? (
-                              <>
-                                <Check
-                                  aria-hidden
-                                  className="mx-auto size-4 text-primary"
-                                  strokeWidth={2}
-                                />
-                                <span className="sr-only">Incluído</span>
-                              </>
-                            ) : value === false ? (
-                              <>
-                                <Minus
-                                  aria-hidden
-                                  className="mx-auto size-4 text-muted"
-                                  strokeWidth={2}
-                                />
-                                <span className="sr-only">Não incluído</span>
-                              </>
-                            ) : (
-                              value
-                            )}
-                          </td>
-                        );
-                      })}
+                      {PLAN_IDS.map((planId) => (
+                        <td key={planId} className="px-4 py-3 text-center text-text-2">
+                          {row.values[planId]}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
@@ -234,6 +182,47 @@ export default function PlanosPage() {
               Valores do plano mensal. No anual, você paga o equivalente a 10
               meses e usa 12.
             </p>
+
+            {/* O que não diferencia plano nenhum vira LISTA, não coluna de
+                checks idênticos: três colunas de check verde não comparam
+                nada e só engordam a tabela. */}
+            <Reveal>
+              <div className="mx-auto mt-14 max-w-3xl rounded-lg border border-border bg-bg p-6">
+                <h3 className="text-h3 text-text">Em todos os planos</h3>
+                <ul className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                  {INCLUDED_IN_EVERY_PLAN.map((item) => (
+                    <li key={item} className="flex items-start gap-2 text-small text-text-2">
+                      <Check
+                        aria-hidden
+                        className="mt-0.5 size-4 shrink-0 text-primary"
+                        strokeWidth={2}
+                      />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </Reveal>
+
+            {/* Roteiro: FORA da tabela e sem data, de propósito. Check verde ao
+                lado de preço é promessa contratual; "no roteiro" não é. */}
+            <Reveal index={1}>
+              <div className="mx-auto mt-6 max-w-3xl rounded-lg border border-dashed border-border p-6">
+                <h3 className="text-h3 text-text">No roteiro</h3>
+                <p className="mt-1 text-small text-muted">
+                  Em desenvolvimento. Não entra na comparação acima porque ainda
+                  não está no produto, e não tem data.
+                </p>
+                <ul className="mt-4 flex flex-col gap-3">
+                  {PLAN_ROADMAP.map((item) => (
+                    <li key={item.title}>
+                      <p className="text-label text-text">{item.title}</p>
+                      <p className="mt-0.5 text-small text-text-2">{item.text}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </Reveal>
           </div>
         </section>
 

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import {
+  ENTITLEMENTS,
   PLANS,
+  PLAN_ENTITLEMENT_SEED,
   PLAN_IDS,
   formatBRL,
   type BillingInterval,
@@ -72,22 +74,31 @@ export function PlanPicker({
           const cents = interval === "year" ? plan.annualCents : plan.monthlyCents;
           const per = interval === "year" ? "/ano" : "/mês";
 
+          /*
+           * Épico 21: esta era a QUARTA cópia da lista de recursos (as outras
+           * estavam na tabela do site, no card do site e na home), e as quatro
+           * divergiam entre si. Agora sai do catálogo de capacidades, igual às
+           * outras — é a tela onde a pessoa decide pagar, então divergir aqui
+           * é pior do que divergir no marketing.
+           *
+           * Saiu "Prioridade no suporte": não existe canal de suporte além do
+           * formulário de contato, então não há o que priorizar.
+           */
+          const entitlements = PLAN_ENTITLEMENT_SEED[planId];
           const features = [
-            plan.includedDoctors === 1
-              ? "1 profissional de saúde"
-              : `Até ${plan.includedDoctors} profissionais de saúde`,
-            plan.extraDoctorCents
-              ? `Profissional adicional: ${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`
-              : null,
-            plan.freeSecretaries === "unlimited"
-              ? "Equipe de recepção ilimitada, sem custo"
-              : `${plan.freeSecretaries} pessoa na recepção sem custo`,
-            plan.aiConsultsPerMonth === "unlimited"
+            ENTITLEMENTS.included_doctors.format(entitlements.included_doctors),
+            entitlements.max_doctors === "unlimited"
+              ? "Sem teto de profissionais na equipe"
+              : plan.extraDoctorCents
+                ? `Profissional adicional: ${formatBRL(plan.extraDoctorCents)}/mês (até ${entitlements.max_doctors})`
+                : null,
+            `Recepção: ${ENTITLEMENTS.free_secretaries.format(entitlements.free_secretaries).toLowerCase()}`,
+            entitlements.ai_consults_per_month === "unlimited"
               ? "Consultas com IA ilimitadas (uso justo)"
-              : `${plan.aiConsultsPerMonth} consultas com IA/mês`,
+              : `${entitlements.ai_consults_per_month} consultas com IA/mês`,
             "Agenda, prontuário por voz e documentos",
             "Compartilhamento seguro com o paciente (LGPD)",
-            planId === "PRO" ? "Prioridade no suporte" : null,
+            "Equipe com papéis e permissões",
           ].filter((f): f is string => f !== null);
 
           return (
