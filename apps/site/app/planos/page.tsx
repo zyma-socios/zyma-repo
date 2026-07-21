@@ -86,11 +86,11 @@ function comparisonRows(): { label: string; values: Record<PlanId, CellValue> }[
 const BILLING_FAQ: { q: string; a: string }[] = [
   {
     q: "Como funciona o teste de 14 dias?",
-    a: "São 14 dias com tudo liberado, em qualquer plano. O cartão é pedido no checkout, mas a primeira cobrança só acontece quando o teste termina. Cancele antes e nada é cobrado.",
+    a: "14 dias com tudo liberado. O cartão é pedido no checkout, mas a cobrança só vem quando o teste termina. Cancele antes e nada é cobrado.",
   },
   {
     q: "Qual plano serve para mim?",
-    a: "Atende sozinho? Solo. Divide o consultório com outras pessoas que atendem? Clínica. Precisa de mais de uma unidade ou de API? Pro. Você troca de plano depois, sem perder nada.",
+    a: "Atende sozinho? Solo. Divide o consultório com outras pessoas que atendem? Clínica. Precisa de mais de uma unidade ou de API? Pro. Trocar depois não faz você perder nada.",
   },
   {
     q: "Posso mudar de plano no meio do caminho?",
@@ -98,15 +98,15 @@ const BILLING_FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Como conta o profissional adicional?",
-    a: "Nos planos Clínica e Pro, cada profissional de saúde além dos inclusos entra como item na mesma fatura, com valor fixo por mês. A recepção nunca conta como profissional.",
+    a: "Cada profissional de saúde além dos inclusos entra como item fixo na mesma fatura. A recepção nunca conta como profissional.",
   },
   {
     q: "Tenho o cupom FUNDADOR. Onde uso?",
-    a: "Na tela de pagamento do checkout, no campo de código promocional. O desconto de 50% vale por 3 meses, em qualquer plano.",
+    a: "No campo de código promocional, na tela de pagamento. São 50% por 3 meses, em qualquer plano.",
   },
   {
     q: "E se eu passar da franquia de consultas com IA?",
-    a: "O registro manual continua liberado sempre, sem trava. Para seguir com IA no mesmo mês, basta subir de plano. A franquia renova todo mês.",
+    a: "O registro manual nunca trava. Para seguir com IA no mesmo mês, suba de plano. A franquia renova todo mês.",
   },
   {
     q: "Como cancelo?",
@@ -132,10 +132,9 @@ export default function PlanosPage() {
               <h1 className="mt-5 text-balance text-hero text-text">
                 Um preço, o consultório inteiro.
               </h1>
-              <p className="mt-6 text-pretty text-body-lg text-text-2">
-                Prontuário com IA, agenda, pacientes, documentos e
-                compartilhamento seguro já entram no valor. Teste 14 dias grátis
-                em qualquer plano.
+              <p className="mt-5 text-pretty text-lead text-text-2">
+                Prontuário com IA, agenda, pacientes e documentos já entram no
+                valor. Teste 14 dias em qualquer plano.
               </p>
             </div>
 
@@ -167,7 +166,7 @@ export default function PlanosPage() {
                 id="comparativo-titulo"
                 eyebrow="Comparativo"
                 title="Tudo, lado a lado."
-                sub="Sem asterisco e sem módulo escondido. O que muda entre os planos é o tamanho da equipe e o volume."
+                sub="Sem asterisco nem módulo escondido. Muda o tamanho da equipe e o volume."
               />
             </Reveal>
 
@@ -254,7 +253,8 @@ export default function PlanosPage() {
                 <Reveal key={item.q} index={Math.min(i, 3)}>
                   <details className="group rounded-lg border border-border bg-surface p-4 open:border-primary/40">
                     <summary className="cursor-pointer list-none rounded-sm font-semibold marker:hidden focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                      <span className="flex items-center justify-between gap-3">
+                      {/* min-h-11: a linha da pergunta é o alvo de toque. */}
+                      <span className="flex min-h-11 items-center justify-between gap-3">
                         {item.q}
                         <span
                           aria-hidden
@@ -282,12 +282,12 @@ export default function PlanosPage() {
               Comece hoje. Cancele quando quiser.
             </h2>
             <p className="max-w-xl text-pretty text-body text-text-2">
-              O cartão é pedido no checkout e a primeira cobrança só acontece
+              O cartão é pedido no checkout, mas a primeira cobrança só acontece
               quando os 14 dias terminam.
             </p>
             <a
               href={SIGNUP_URL}
-              className="rounded-sm bg-primary px-6 py-3 font-semibold text-on-primary shadow-soft transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-sm bg-primary px-6 py-3 font-semibold text-on-primary shadow-soft transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:w-auto"
             >
               Testar 14 dias grátis
             </a>

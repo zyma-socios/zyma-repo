@@ -37,7 +37,7 @@ export function Pricing() {
             aria-selected={interval === opt.value}
             onClick={() => setInterval(opt.value)}
             className={
-              "rounded-full px-4 py-1.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
+              "min-h-11 rounded-full px-4 text-label transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
               (interval === opt.value
                 ? "bg-primary text-on-primary"
                 : "text-text-2 hover:text-text")
@@ -124,7 +124,7 @@ export function Pricing() {
                 // Plano + intervalo atravessam signup → onboarding → cobrança.
                 href={signupWithPlanUrl(planId, interval)}
                 className={
-                  "mt-6 rounded-sm px-4 py-2.5 text-center text-label transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
+                  "mt-6 inline-flex min-h-11 items-center justify-center rounded-sm px-4 text-center text-label transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
                   (featured
                     ? "bg-primary text-on-primary hover:bg-primary-hover"
                     : "border border-primary text-primary hover:bg-primary/10")

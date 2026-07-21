@@ -36,32 +36,32 @@ const FEATURES = [
   {
     icon: NotebookPen,
     title: "Prontuário sem digitar",
-    text: "A conversa vira um rascunho estruturado em queixa, história e conduta. Você corrige o que quiser.",
+    text: "A conversa vira rascunho em queixa, história e conduta.",
   },
   {
     icon: FileText,
     title: "Receita e atestado em PDF",
-    text: "Saem da própria consulta, com a sua identificação profissional, prontos para entregar.",
+    text: "Saem da própria consulta, com a sua identificação profissional.",
   },
   {
     icon: CalendarDays,
     title: "Agenda que cabe no seu dia",
-    text: "Dia, semana e mês. Arraste para reagendar e leve os horários para o calendário que você já usa.",
+    text: "Dia, semana e mês. Arraste para reagendar.",
   },
   {
     icon: Users,
     title: "Pacientes organizados",
-    text: "Cadastro, histórico e etapas do cuidado num lugar só. Importe sua base por planilha.",
+    text: "Cadastro, histórico e etapas num lugar só. Importe por planilha.",
   },
   {
     icon: Lock,
     title: "Compartilhamento seguro",
-    text: "O paciente recebe um link com segundo fator, prazo de validade e registro de cada acesso.",
+    text: "Link com segundo fator, prazo de validade e registro de acesso.",
   },
   {
     icon: ShieldCheck,
     title: "Equipe com papéis",
-    text: "Quem atende, a recepção e a gestão enxergam só o que precisam enxergar.",
+    text: "Cada pessoa enxerga só o que precisa enxergar.",
   },
 ];
 
@@ -69,17 +69,17 @@ const STEPS = [
   {
     icon: Mic,
     title: "Você atende falando",
-    text: "Com o consentimento do paciente registrado, a Zyma escuta a consulta. O celular vira microfone por QR code, sem instalar nada.",
+    text: "Com o consentimento do paciente registrado, a Zyma escuta. O celular vira microfone por QR code.",
   },
   {
     icon: FileCheck2,
     title: "A Zyma estrutura",
-    text: "Em segundos, a conversa vira prontuário organizado, receita e atestado. O áudio é descartado depois do processamento.",
+    text: "Em segundos, a conversa vira prontuário, receita e atestado.",
   },
   {
     icon: CheckCheck,
     title: "Você revisa e aprova",
-    text: "Edite qualquer trecho. Só vira registro quando você aprova, e aí fica imutável e auditável.",
+    text: "Edite qualquer trecho. Só vira registro quando você aprova.",
   },
 ];
 
@@ -87,32 +87,32 @@ const REASONS = [
   {
     icon: PenLine,
     title: "Você é o autor",
-    text: "A IA rascunha, você decide. Nenhuma linha entra no prontuário sem a sua aprovação.",
+    text: "A IA rascunha, você decide. Nada entra no prontuário sem a sua aprovação.",
   },
   {
     icon: MicOff,
     title: "O áudio é descartado",
-    text: "A gravação existe só para gerar o texto. Depois disso ela some, não fica guardada em lugar nenhum.",
+    text: "A gravação existe só para gerar o texto. Depois disso, ela some.",
   },
   {
     icon: LayoutGrid,
     title: "Não é só transcrição",
-    text: "Agenda, pacientes, documentos e prontuário no mesmo fluxo. O consultório inteiro, não um gravador esperto.",
+    text: "Agenda, pacientes, documentos e prontuário no mesmo fluxo.",
   },
   {
     icon: MapPin,
     title: "Feita para o Brasil",
-    text: "Português clínico de verdade, com LGPD e as regras do CFM no centro do produto.",
+    text: "Português clínico de verdade, com LGPD e o CFM no centro.",
   },
   {
     icon: Wallet,
     title: "Preço de consultório",
-    text: "Pensada para quem atende sozinho ou em clínica pequena. Nada de contrato de hospital.",
+    text: "Para quem atende sozinho ou em clínica pequena. Sem contrato de hospital.",
   },
   {
     icon: PlugZap,
     title: "Você começa hoje",
-    text: "Cadastro e uso no mesmo dia. Sem projeto de implantação, sem equipe de TI, sem treinamento longo.",
+    text: "Cadastro e uso no mesmo dia. Sem implantação, sem equipe de TI.",
   },
 ];
 
@@ -120,49 +120,49 @@ const TRUST = [
   {
     icon: Trash2,
     title: "O áudio é descartado",
-    text: "Assim que o texto é gerado, a gravação é apagada. Minimização de dados de verdade, não promessa de rodapé.",
+    text: "Assim que o texto é gerado, a gravação é apagada.",
   },
   {
     icon: FileCheck2,
     title: "A autoria é sempre sua",
-    text: "A Zyma nunca aprova nada sozinha. O registro segue a Resolução CFM 2.381/2024 e guarda o que você alterou.",
+    text: "A Zyma nunca aprova nada sozinha. O registro segue a Resolução CFM 2.381/2024.",
   },
   {
     icon: Lock,
     title: "Dados isolados por clínica",
-    text: "Cada clínica fica separada no banco, o tráfego é criptografado e toda ação relevante deixa trilha de auditoria.",
+    text: "Cada clínica fica separada no banco, com trilha de auditoria.",
   },
   {
     icon: ShieldCheck,
     title: "Consentimento registrado",
-    text: "O paciente consente antes de a consulta começar, e esse consentimento fica anexado ao atendimento.",
+    text: "O paciente consente antes da consulta, e isso fica anexado ao atendimento.",
   },
 ];
 
 const FAQ = [
   {
     q: "A IA decide alguma coisa por mim?",
-    a: "Não. Ela entrega um rascunho estruturado e você revisa linha a linha. Nada vira registro sem a sua aprovação, e o texto aprovado fica imutável e auditável. A autoria é sua.",
+    a: "Não. Ela entrega um rascunho e você revisa linha a linha. Nada vira registro sem a sua aprovação, e o texto aprovado fica imutável e auditável.",
   },
   {
     q: "O que acontece com o áudio da consulta?",
-    a: "Ele é descartado depois do processamento. A gravação serve só para gerar o texto e não fica armazenada. Fica o prontuário que você aprovou, não a voz do seu paciente.",
+    a: "É descartado depois do processamento. A gravação serve só para gerar o texto. Fica o prontuário que você aprovou, não a voz do seu paciente.",
   },
   {
     q: "Preciso de certificado digital para começar?",
-    a: "Não. Os documentos saem em PDF com a sua identificação profissional (nome e registro no conselho). A assinatura digital ICP-Brasil está a caminho: você vai conectar seu certificado em nuvem direto na Zyma.",
+    a: "Não. Os PDFs saem com a sua identificação profissional (nome e registro no conselho). A assinatura ICP-Brasil está a caminho.",
   },
   {
     q: "Funciona no celular?",
-    a: "Sim, e o celular tem um papel especial: escaneando um QR code, ele vira o microfone da consulta. O áudio fica melhor e ninguém precisa instalar aplicativo.",
+    a: "Sim. E por QR code ele vira o microfone da consulta, sem instalar aplicativo.",
   },
   {
     q: "Consigo trazer minha base de pacientes?",
-    a: "Sim. Importe por planilha (CSV ou Excel), com pré-visualização e correção de erros linha a linha antes de confirmar. Prontuários antigos podem ser anexados ao histórico aos poucos.",
+    a: "Sim, por planilha (CSV ou Excel), com correção de erros linha a linha antes de confirmar.",
   },
   {
     q: "E se eu não gostar?",
-    a: "São 14 dias de teste. O cartão é pedido no checkout, mas a primeira cobrança só acontece quando o teste termina. Cancele antes e nada é cobrado. Depois disso, também não há fidelidade nem multa.",
+    a: "São 14 dias de teste. O cartão é pedido no checkout, mas a primeira cobrança só acontece quando o teste termina. Sem fidelidade nem multa.",
   },
 ];
 
@@ -184,7 +184,15 @@ export default function LandingPage() {
         <section className="relative overflow-hidden">
           <HeroDepth>
           <HeroBackdrop />
-          <div className="relative mx-auto grid w-full max-w-6xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-20">
+          {/*
+            Alinhamento (Épico 19, Bloco 3): CENTRALIZADO no celular, à
+            esquerda a partir de lg. Decisão consciente, não herança: até aqui
+            o hero era sempre à esquerda enquanto toda seção abaixo dele era
+            centralizada, e no telefone (coluna única) essa mistura lia como
+            desalinho. De lg pra cima o hero vira duas colunas e a coluna de
+            texto volta a ser à esquerda, que é onde alinhar à esquerda ajuda.
+          */}
+          <div className="relative mx-auto grid w-full max-w-6xl items-center gap-14 px-4 pb-20 pt-14 text-center sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-20 lg:text-left">
             <div>
               <p className="text-overline uppercase text-primary">
                 Prontuário com IA para consultório
@@ -194,28 +202,33 @@ export default function LandingPage() {
                 Você atende. A Zyma escreve.
               </h1>
 
-              <p className="mt-6 max-w-[52ch] text-pretty text-body-lg text-text-2">
-                A consulta é gravada, transcrita e vira prontuário estruturado,
-                com receita e atestado prontos. Você revisa, edita e aprova. O
-                áudio é descartado depois do processamento.
+              <p className="mx-auto mt-5 max-w-[52ch] text-pretty text-lead text-text-2 lg:mx-0">
+                A consulta vira prontuário estruturado, com receita e atestado
+                prontos para entregar.
               </p>
 
-              <div className="mt-8 flex flex-wrap gap-3">
+              {/* No celular os dois CTAs ocupam a largura toda e ficam do mesmo
+                  tamanho: botão de largura parcial alinhado à esquerda era o
+                  que mais destoava na revisão do aparelho. */}
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center lg:justify-start">
                 <a
                   href={SIGNUP_URL}
-                  className="rounded-sm bg-primary px-6 py-3 font-semibold text-on-primary shadow-soft transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  className="inline-flex min-h-11 items-center justify-center rounded-sm bg-primary px-6 py-3 font-semibold text-on-primary shadow-soft transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                 >
                   Testar 14 dias grátis
                 </a>
                 <Link
                   href="/planos"
-                  className="rounded-sm border border-primary px-6 py-3 font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  className="inline-flex min-h-11 items-center justify-center rounded-sm border border-primary px-6 py-3 font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                 >
                   Ver planos e preços
                 </Link>
               </div>
 
-              <ul className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-small text-muted">
+              {/* Três selos em coluna no celular. Em linha eles quebravam 2+1,
+                  que é o desequilíbrio apontado na revisão; empilhados viram
+                  uma lista de garantias, que é o que eles são. */}
+              <ul className="mt-7 flex flex-col items-center gap-2 text-small text-muted sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-6 lg:justify-start">
                 <li className="inline-flex items-center gap-1.5">
                   <PenLine
                     aria-hidden
@@ -276,15 +289,12 @@ export default function LandingPage() {
               >
                 A consulta virou uma disputa entre a tela e a pessoa.
               </h2>
-              <p className="mt-6 text-pretty text-body-lg text-text-2">
+              <p className="mt-6 text-pretty text-lead text-text-2">
                 Cada minuto de papelada é atenção que sai de quem está na sua
-                frente. E o dia não acaba na última consulta: acaba quando os
-                registros ficam em dia. A Zyma documenta a consulta enquanto ela
-                acontece e devolve esse tempo.{" "}
+                frente. A Zyma documenta a consulta enquanto ela acontece.{" "}
                 <strong className="font-semibold text-primary">
                   Você revisa, edita e aprova: o registro continua sendo seu.
-                </strong>{" "}
-                O atendimento volta a ser um encontro.
+                </strong>
               </p>
             </Reveal>
           </div>
@@ -302,7 +312,7 @@ export default function LandingPage() {
                 id="funcionalidades-titulo"
                 eyebrow="O que a Zyma faz"
                 title="Não é só transcrição."
-                sub="Do agendamento ao documento na mão do paciente, o consultório inteiro num fluxo só."
+                sub="Do agendamento ao documento na mão do paciente, num fluxo só."
               />
             </Reveal>
 
@@ -322,9 +332,8 @@ export default function LandingPage() {
 
             <Reveal index={1}>
               <p className="mx-auto mt-8 max-w-2xl text-center text-small text-muted">
-                A Zyma é feita para consultório e clínica pequena. Ambiente
-                hospitalar, faturamento TISS e controle de estoque estão fora do
-                escopo.
+                Feita para consultório e clínica pequena. Ambiente hospitalar,
+                faturamento TISS e controle de estoque estão fora do escopo.
               </p>
             </Reveal>
           </div>
@@ -342,7 +351,7 @@ export default function LandingPage() {
                 id="como-funciona-titulo"
                 eyebrow="Passo a passo"
                 title="Três passos, e acabou."
-                sub="Sem mudar a sua forma de atender. Você fala com o paciente, como sempre falou."
+                sub="Sem mudar a sua forma de atender."
               />
             </Reveal>
 
@@ -381,7 +390,7 @@ export default function LandingPage() {
                 id="por-que-titulo"
                 eyebrow="Diferenciais"
                 title="Por que a Zyma."
-                sub="Existe muita ferramenta que transcreve. Poucas assumem que quem responde pelo registro é você."
+                sub="Muita ferramenta transcreve. Poucas assumem que quem responde pelo registro é você."
               />
             </Reveal>
 
@@ -415,7 +424,7 @@ export default function LandingPage() {
                 id="confianca-titulo"
                 eyebrow="Segurança e conformidade"
                 title="Feita para a responsabilidade de quem cuida."
-                sub="Prontuário é dado sensível. A Zyma guarda o mínimo necessário e mostra tudo o que faz."
+                sub="Prontuário é dado sensível. Guardamos o mínimo e mostramos tudo o que fazemos."
               />
             </Reveal>
 
@@ -474,7 +483,8 @@ export default function LandingPage() {
                 <Reveal key={item.q} index={Math.min(i, 3)}>
                   <details className="group rounded-lg border border-border bg-surface p-4 open:border-primary/40">
                     <summary className="cursor-pointer list-none rounded-sm font-semibold marker:hidden focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                      <span className="flex items-center justify-between gap-3">
+                      {/* min-h-11: a linha da pergunta é o alvo de toque. */}
+                      <span className="flex min-h-11 items-center justify-between gap-3">
                         {item.q}
                         <span
                           aria-hidden
@@ -504,7 +514,7 @@ export default function LandingPage() {
                 id="cta-final-titulo"
                 eyebrow="Comece agora"
                 title="Volte a olhar nos olhos de quem você atende."
-                sub="Teste 14 dias em qualquer plano. O cartão é pedido no checkout e a primeira cobrança só acontece quando o teste termina."
+                sub="14 dias em qualquer plano. A primeira cobrança só acontece quando o teste termina."
               />
             </Reveal>
 
@@ -558,17 +568,16 @@ export default function LandingPage() {
               <div className="mt-10 flex flex-col items-center gap-4">
                 <a
                   href={SIGNUP_URL}
-                  className="rounded-sm bg-primary px-6 py-3 font-semibold text-on-primary shadow-soft transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-sm bg-primary px-6 py-3 font-semibold text-on-primary shadow-soft transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:w-auto"
                 >
                   Testar 14 dias grátis
                 </a>
-                <p className="text-small text-muted">
-                  No plano anual, você paga 10 meses e usa 12. Sem fidelidade,
-                  cancele quando quiser.
+                <p className="text-center text-small text-muted">
+                  No anual, você paga 10 meses e usa 12. Sem fidelidade.
                 </p>
                 <Link
                   href="/planos"
-                  className="rounded-sm text-label text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  className="inline-flex min-h-11 items-center rounded-sm px-2 text-label text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                 >
                   Comparar os planos em detalhe
                 </Link>

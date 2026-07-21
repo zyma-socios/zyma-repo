@@ -60,12 +60,14 @@ export function LegalDocument({ title }: { title: string }) {
         className="mt-8 rounded-lg border border-border bg-surface p-4"
       >
         <p className="text-overline uppercase text-muted">Sumário</p>
-        <ol className="mt-2 grid gap-1.5 sm:grid-cols-2">
+        {/* min-h-11: os 17 itens do sumário mediam 17px de altura no celular,
+            colados uns nos outros. Era o pior alvo de toque do site. */}
+        <ol className="mt-1 grid sm:grid-cols-2">
           {LEGAL_SECTIONS.map((section) => (
             <li key={section.id}>
               <a
                 href={`#${section.id}`}
-                className="rounded-sm text-small font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-11 items-center rounded-sm text-small font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {section.title}
               </a>

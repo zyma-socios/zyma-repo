@@ -32,7 +32,7 @@ export function SectionHeading({
         {title}
       </h2>
       {sub ? (
-        <p className="mt-4 text-pretty text-body-lg text-text-2">{sub}</p>
+        <p className="mt-4 text-pretty text-lead text-text-2">{sub}</p>
       ) : null}
     </div>
   );

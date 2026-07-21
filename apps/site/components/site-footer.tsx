@@ -38,21 +38,22 @@ export function SiteFooter() {
     <footer className="border-t border-border bg-surface">
       <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6">
         <div className="grid gap-10 md:grid-cols-[1.2fr_repeat(3,1fr)]">
-          <div className="flex flex-col items-start gap-3">
+          <div className="flex flex-col items-start gap-2">
             <ZymaLogo className="h-7 w-auto text-primary" title="Zyma" />
             <p className="max-w-xs text-small text-text-2">
               Prontuário com IA para consultório. Você atende, a Zyma escreve,
               você aprova.
             </p>
+            {/* min-h-11: os dois e-mails são alvos de toque, não legenda. */}
             <a
               href={`mailto:${CONTACT_EMAIL}`}
-              className="rounded-sm text-label text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              className="inline-flex min-h-11 items-center break-all rounded-sm text-label text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               {CONTACT_EMAIL}
             </a>
             <a
               href={`mailto:${PRIVACY_CONTACT_EMAIL}`}
-              className="rounded-sm text-label text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              className="inline-flex min-h-11 items-center break-all rounded-sm text-label text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               {PRIVACY_CONTACT_EMAIL}
             </a>
@@ -61,12 +62,12 @@ export function SiteFooter() {
           {COLUMNS.map((col) => (
             <nav key={col.title} aria-label={col.title}>
               <p className="text-overline uppercase text-muted">{col.title}</p>
-              <ul className="mt-3 flex flex-col gap-2">
+              <ul className="mt-1 flex flex-col">
                 {col.links.map((link) => (
                   <li key={link.label}>
                     <a
                       href={link.href}
-                      className="rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                      className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                     >
                       {link.label}
                     </a>

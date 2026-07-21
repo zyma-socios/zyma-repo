@@ -147,15 +147,30 @@
    * subir --text-h2 mudaria o app inteiro, que acabou de ser padronizado no
    * Épico 16. Aqui a régua é outra: landing precisa de título grande e
    * letter-spacing negativo, tela de trabalho não.
+   *
+   * Épico 19: a escala inteira desceu UM DEGRAU depois do teste no celular
+   * ("a fonte está um pouco elevada"). O ajuste é aqui, no token, e não em
+   * cada arquivo: escala corrigida arquivo a arquivo volta a divergir na
+   * primeira página nova. Piso do corpo: 16px em qualquer viewport, porque
+   * abaixo disso o iOS dá zoom ao focar campo de formulário.
    */
-  --text-hero: clamp(2.5rem, 5vw, 3.5rem);
-  --text-hero--line-height: 1.05;
+  --text-hero: clamp(2.125rem, 4.4vw, 3.25rem);
+  --text-hero--line-height: 1.1;
   --text-hero--font-weight: 800;
   --text-hero--letter-spacing: -0.02em;
-  --text-section: clamp(1.875rem, 3.5vw, 2.25rem);
-  --text-section--line-height: 1.15;
+  --text-section: clamp(1.625rem, 3vw, 2rem);
+  --text-section--line-height: 1.2;
   --text-section--font-weight: 700;
   --text-section--letter-spacing: -0.01em;
+
+  /*
+   * Corpo de marketing (parágrafo de abertura e subtítulo de seção). Era
+   * --text-body-lg (18px fixo), token COMPARTILHADO com o app: mexer nele
+   * mudaria toda tela de trabalho. Por isso um token próprio, fluido:
+   * 16px em 375px, 17px no desktop. Um degrau abaixo, sem furar o piso.
+   */
+  --text-lead: clamp(1rem, 0.9rem + 0.45vw, 1.0625rem);
+  --text-lead--line-height: 1.65;
 
   /* Sombras (a referência tinha, o DS não). Suaves: papel, não material. */
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
