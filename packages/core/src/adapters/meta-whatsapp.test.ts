@@ -258,6 +258,37 @@ describe("normalizeInbound", () => {
     expect(() => normalizeInbound(payload)).not.toThrow();
   });
 
+  it("captura o phone_number_id da clínica — a chave de roteamento por tenant", () => {
+    const inbound = normalizeInbound(envelope());
+    expect(inbound.messages[0]?.businessPhoneNumberId).toBe("5551234");
+  });
+
+  it("envelope sem metadata devolve null em vez de quebrar", () => {
+    const payload = {
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                messages: [
+                  {
+                    from: "5511987654321",
+                    id: "wamid.SEM_META",
+                    timestamp: "1784808000",
+                    type: "text",
+                    text: { body: "oi" },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(normalizeInbound(payload).messages[0]?.businessPhoneNumberId).toBeNull();
+  });
+
   it("envelope vazio vira listas vazias", () => {
     expect(normalizeInbound({ object: "whatsapp_business_account" })).toEqual({
       messages: [],

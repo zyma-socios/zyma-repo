@@ -533,6 +533,38 @@ model WhatsAppThreadIndex {
   @@index([expiresAt])
 }
 
+/// Conta própria de WhatsApp de uma clínica (Fase 2.2).
+///
+/// SEM RLS de propósito, mesmo racional de CalendarFeed: o roteamento do
+/// webhook precisa descobrir o tenant a partir do `phoneNumberId` ANTES de
+/// existir contexto de tenant — e sob FORCE ROW LEVEL SECURITY nenhuma query
+/// sem `app.current_tenant` retorna linha. Guarda apenas identificadores
+/// públicos da conta (WABA, id e número do remetente); nenhum dado de paciente.
+///
+/// **Não guarda token.** A custódia do segredo é decisão pendente do Yan —
+/// ver docs/proposta-credencial-whatsapp-por-tenant.md. `credentialRef` é um
+/// ponteiro opaco para onde a credencial vier a morar, nunca o segredo.
+model WhatsAppConnection {
+  id                 String                   @id @default(cuid())
+  tenantId           String                   @unique // → organization.id
+  wabaId             String
+  /// Chave de roteamento do inbound: é o número DA CLÍNICA.
+  phoneNumberId      String                   @unique
+  displayPhoneNumber String?
+  status             WhatsAppConnectionStatus @default(ATIVA)
+  credentialRef      String?
+  /// Origem da conexão: "stub" em dev; nome do BSP ou "meta" em produção.
+  provider           String
+  connectedAt        DateTime                 @default(now())
+  disconnectedAt     DateTime?
+  updatedAt          DateTime                 @updatedAt
+}
+
+enum WhatsAppConnectionStatus {
+  ATIVA
+  REVOGADA
+}
+
 /// Idempotência do webhook da Meta: wamid já processado. GLOBAL sem
 /// tenantId/RLS, mesmo racional do StripeEvent — o webhook não tem sessão, o
 /// wamid não é PHI, e o unique em `id` é o que garante que reentrega não

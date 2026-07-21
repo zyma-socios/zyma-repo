@@ -28,6 +28,7 @@ const INTENTIONALLY_OUTSIDE_RLS = new Set([
   "CalendarFeed", // lookup anônimo por token na rota ICS
   "PatientShareLink", // lookup anônimo por hash do token na rota pública /p/[token]
   "WhatsAppThreadIndex", // roteamento wa_id → tenant no webhook da Meta
+  "WhatsAppConnection", // roteamento phone_number_id → tenant no webhook da Meta
 ]);
 
 /** Models declarados no schema que possuem coluna `tenantId`. */
@@ -92,6 +93,13 @@ describe("cobertura do RLS", () => {
 
   it("a WhatsAppThread entrou na proteção", () => {
     expect(protectedTables).toContain("WhatsAppThread");
+  });
+
+  it("a conexão da clínica fica fora do RLS — o webhook a lê sem tenant", () => {
+    // Ela guarda só identificadores públicos da conta (WABA, número), nunca
+    // token e nunca dado de paciente. Se um dia guardar, esta linha tem que
+    // ser revista junto.
+    expect(protectedTables).not.toContain("WhatsAppConnection");
   });
 
   it("a tabela de roteamento NÃO tem tenantId sob policy — é a exceção", () => {

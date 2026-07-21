@@ -117,6 +117,15 @@ export const WhatsAppInboundMessageSchema = z.object({
   id: z.string().min(1),
   /** Identificador do remetente na Meta: dígitos com DDI ("5511987654321"). */
   waId: z.string().min(1),
+  /**
+   * Número **da clínica** que recebeu a mensagem (`metadata.phone_number_id`).
+   *
+   * É a chave de roteamento boa: identifica o tenant diretamente, sem depender
+   * do telefone do paciente. Com o número único da Zyma ele é o mesmo para
+   * todas as clínicas e não ajuda — mas para quem conectou conta própria ele
+   * elimina a ambiguidade do mesmo celular atendido em dois lugares.
+   */
+  businessPhoneNumberId: z.string().nullable(),
   text: z.string(),
   /** wamid citado, quando o paciente responde a uma mensagem específica. */
   contextId: z.string().nullable(),
@@ -158,6 +167,12 @@ export const MetaWebhookPayloadSchema = z.object({
               field: z.string().optional(),
               value: z
                 .object({
+                  metadata: z
+                    .object({
+                      display_phone_number: z.string().optional(),
+                      phone_number_id: z.string().optional(),
+                    })
+                    .optional(),
                   messages: z
                     .array(
                       z.object({

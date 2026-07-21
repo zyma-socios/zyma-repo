@@ -2,6 +2,7 @@ import "server-only";
 import {
   decideInbound,
   toZonedParts,
+  waIdCandidates,
   type BusySlot,
   type ConversationDecision,
 } from "@repo/core";
@@ -40,27 +41,20 @@ const THREAD_TTL_HOURS = 72;
 export async function handleInboundMessage(
   message: WhatsAppInboundMessage,
 ): Promise<InboundOutcome> {
-  // 1. Roteamento wa_id → tenant. Tabela fora do RLS de propósito: sob FORCE
-  //    ROW LEVEL SECURITY, uma request anônima não leria nada em lugar nenhum.
-  const rotas = await prisma.whatsAppThreadIndex.findMany({
-    where: { waId: message.waId, expiresAt: { gt: new Date() } },
-    select: { tenantId: true, threadId: true },
-  });
+  const rota = await resolveRoute(message);
 
-  if (rotas.length === 0) {
+  if (rota.kind === "nenhuma") {
     // Número sem conversa aberta. Silêncio de propósito: responder confirmaria
     // a um desconhecido que este telefone é paciente de alguma clínica.
     return { status: "sem_thread" };
   }
 
-  if (rotas.length > 1) {
-    // O número da Zyma é único para todas as clínicas: o mesmo celular pode
-    // ser paciente em duas. Adivinhar qual é remarcaria a consulta errada.
-    await escalarAmbiguidade(rotas, message);
+  if (rota.kind === "ambigua") {
+    await escalarAmbiguidade(rota.rotas, message);
     return { status: "ambiguo" };
   }
 
-  const { tenantId, threadId } = rotas[0]!;
+  const { tenantId, threadId } = rota;
 
   // 2. Estado atual, sob RLS.
   const contexto = await withTenant(tenantId, async (tx) => {
@@ -299,6 +293,69 @@ async function aplicarDecisao(
   }
 
   await tx.whatsAppThread.update({ where: { id: threadId }, data: base });
+}
+
+type Rota =
+  | { kind: "direta"; tenantId: string; threadId: string }
+  | { kind: "ambigua"; rotas: { tenantId: string; threadId: string }[] }
+  | { kind: "nenhuma" };
+
+/**
+ * De quem é esta mensagem?
+ *
+ * Dois caminhos, nesta ordem:
+ *
+ * 1. **Conta própria da clínica.** O `phone_number_id` do payload é o número
+ *    DA CLÍNICA e identifica o tenant sozinho — sem ambiguidade possível,
+ *    mesmo que o paciente seja atendido em duas clínicas. É o ganho de
+ *    desenho da Fase 2.2.
+ * 2. **Número único da Zyma.** Aí o número que recebeu é o mesmo para todo
+ *    mundo e não diz nada; sobra rotear pelo telefone do paciente, com a
+ *    ambiguidade que a Fase 2.1 já tratava escalando.
+ *
+ * As duas leituras acontecem fora do RLS de propósito: o webhook chega anônimo
+ * e, sob FORCE ROW LEVEL SECURITY, nenhuma query sem contexto de tenant
+ * retornaria linha.
+ */
+async function resolveRoute(message: WhatsAppInboundMessage): Promise<Rota> {
+  const agora = new Date();
+
+  if (message.businessPhoneNumberId) {
+    const conexao = await prisma.whatsAppConnection.findUnique({
+      where: { phoneNumberId: message.businessPhoneNumberId },
+      select: { tenantId: true, status: true },
+    });
+
+    if (conexao && conexao.status === "ATIVA") {
+      // Tenant conhecido: a thread é procurada já sob RLS. waIdCandidates
+      // cobre o 9º dígito que a Meta às vezes omite.
+      const threadId = await withTenant(conexao.tenantId, async (tx) => {
+        const thread = await tx.whatsAppThread.findFirst({
+          where: { waId: { in: waIdCandidates(message.waId) } },
+          orderBy: { updatedAt: "desc" },
+          select: { id: true },
+        });
+        return thread?.id ?? null;
+      });
+
+      return threadId
+        ? { kind: "direta", tenantId: conexao.tenantId, threadId }
+        : { kind: "nenhuma" };
+    }
+  }
+
+  const rotas = await prisma.whatsAppThreadIndex.findMany({
+    where: { waId: message.waId, expiresAt: { gt: agora } },
+    select: { tenantId: true, threadId: true },
+  });
+
+  if (rotas.length === 0) return { kind: "nenhuma" };
+
+  // Mesmo celular com conversa aberta em duas clínicas pelo número único:
+  // adivinhar remarcaria a consulta errada.
+  if (rotas.length > 1) return { kind: "ambigua", rotas };
+
+  return { kind: "direta", tenantId: rotas[0]!.tenantId, threadId: rotas[0]!.threadId };
 }
 
 /** Decisão → texto. A redação é do Dudu; aqui só se escolhe qual. */

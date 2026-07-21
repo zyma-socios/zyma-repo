@@ -191,6 +191,9 @@ export function normalizeInbound(payload: unknown): WhatsAppInbound {
 
   for (const entry of envelope.entry ?? []) {
     for (const change of entry.changes ?? []) {
+      // Número da clínica que recebeu — a chave de roteamento por tenant.
+      const businessPhoneNumberId = change.value?.metadata?.phone_number_id ?? null;
+
       for (const message of change.value?.messages ?? []) {
         if (message.type && message.type !== "text") continue;
         if (!message.text?.body) continue;
@@ -198,6 +201,7 @@ export function normalizeInbound(payload: unknown): WhatsAppInbound {
         messages.push({
           id: message.id,
           waId: message.from,
+          businessPhoneNumberId,
           text: message.text.body,
           contextId: message.context?.id ?? null,
           // A Meta manda epoch em SEGUNDOS, como string.
