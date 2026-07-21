@@ -19,6 +19,7 @@ export * from "./whatsapp/phone";
 export * from "./whatsapp/affirmation";
 export * from "./whatsapp/thread-state";
 export * from "./whatsapp/conversation";
+export * from "./whatsapp/reminder";
 
 // Disponibilidade na agenda (checagem que não existia em nenhuma camada)
 export * from "./agenda/availability";

@@ -1,11 +1,14 @@
 import "server-only";
-import type { IntentPort, WhatsAppPort } from "@repo/core";
+import type { IntentPort, ReminderQueuePort, WhatsAppPort } from "@repo/core";
 import {
   DeepSeekIntentAdapter,
+  DirectReminderQueueAdapter,
   MetaWhatsAppAdapter,
   NoopWhatsAppAdapter,
+  QStashReminderQueueAdapter,
   StubIntentAdapter,
 } from "@repo/core/adapters";
+import { internalWorkerSecret } from "@/lib/scribe-services";
 
 /**
  * Composition root do lembrete por WhatsApp.
@@ -55,4 +58,26 @@ export function buildIntent(): IntentPort {
   }
 
   return new StubIntentAdapter();
+}
+
+const appUrl = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+
+/**
+ * Fila dos disparos. URL de worker **própria**, separada da do scribe: o QStash
+ * assina a request contra a URL de destino, então reaproveitar a mesma faria o
+ * receiver de um recusar a assinatura do outro — e 401 é retentável neste repo,
+ * o que viraria um laço de retry silencioso até a DLQ.
+ */
+export function buildReminderQueue(): ReminderQueuePort {
+  const workerUrl = `${appUrl()}/api/worker/whatsapp`;
+
+  if (process.env.QSTASH_TOKEN) {
+    return new QStashReminderQueueAdapter({ token: process.env.QSTASH_TOKEN, workerUrl });
+  }
+
+  if (isProd) {
+    throw new Error("Fila não configurada em produção (QSTASH_TOKEN).");
+  }
+
+  return new DirectReminderQueueAdapter({ workerUrl, internalSecret: internalWorkerSecret() });
 }

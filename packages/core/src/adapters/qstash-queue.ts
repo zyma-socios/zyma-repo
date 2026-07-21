@@ -1,5 +1,5 @@
-import type { ScribeJob } from "@repo/contracts";
-import type { QueuePort } from "../ports/queue";
+import type { ReminderJob, ScribeJob } from "@repo/contracts";
+import type { QueuePort, ReminderQueuePort } from "../ports/queue";
 import { QueueError } from "../errors";
 
 /**
@@ -55,5 +55,63 @@ export class DirectQueueAdapter implements QueuePort {
       },
       body: JSON.stringify(job),
     }).catch((e) => console.error("[queue:direct] entrega falhou:", e));
+  }
+}
+
+/**
+ * Lembretes via QStash. Um job por disparo — o retry, o backoff e a DLQ
+ * passam a ser por mensagem, e uma clínica com problema não trava a varredura
+ * das outras.
+ */
+export class QStashReminderQueueAdapter implements ReminderQueuePort {
+  constructor(
+    private readonly config: {
+      token: string;
+      /** URL pública absoluta do worker de lembretes. */
+      workerUrl: string;
+    },
+  ) {}
+
+  async enqueueReminderJob(job: ReminderJob): Promise<void> {
+    const res = await fetch(`https://qstash.upstash.io/v2/publish/${this.config.workerUrl}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.config.token}`,
+        "Content-Type": "application/json",
+        "Upstash-Retries": "3",
+        // Segunda barreira contra envio duplo, além do sentLeads no banco: se
+        // a varredura rodar duas vezes na mesma janela, o QStash descarta.
+        "Upstash-Deduplication-Id": `reminder:${job.appointmentId}:${job.leadHours}`,
+      },
+      body: JSON.stringify(job),
+    });
+
+    if (!res.ok) {
+      throw new QueueError(`QStash publish falhou: ${res.status} ${await res.text()}`);
+    }
+  }
+}
+
+/** Despacho direto em dev (sem QSTASH_TOKEN). Nunca aceito em produção. */
+export class DirectReminderQueueAdapter implements ReminderQueuePort {
+  constructor(
+    private readonly config: { workerUrl: string; internalSecret: string },
+  ) {}
+
+  async enqueueReminderJob(job: ReminderJob): Promise<void> {
+    // Aguarda de propósito, ao contrário do scribe: aqui quem chama é um cron,
+    // não a request de um usuário, e engolir a falha esconderia o problema.
+    const res = await fetch(this.config.workerUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-zyma-internal": this.config.internalSecret,
+      },
+      body: JSON.stringify(job),
+    });
+
+    if (!res.ok) {
+      throw new QueueError(`Despacho direto falhou: ${res.status}`);
+    }
   }
 }

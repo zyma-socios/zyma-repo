@@ -26,7 +26,12 @@ export {
   PRONTUARIO_FIELDS,
 } from "./prompt";
 export { S3StorageAdapter, type S3StorageOptions } from "./s3-storage";
-export { QStashQueueAdapter, DirectQueueAdapter } from "./qstash-queue";
+export {
+  QStashQueueAdapter,
+  DirectQueueAdapter,
+  QStashReminderQueueAdapter,
+  DirectReminderQueueAdapter,
+} from "./qstash-queue";
 export {
   StripePaymentAdapter,
   mapStripeStatus,

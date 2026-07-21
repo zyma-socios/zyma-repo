@@ -65,6 +65,24 @@ export const WhatsAppSendResultSchema = z.object({
 });
 export type WhatsAppSendResult = z.infer<typeof WhatsAppSendResultSchema>;
 
+/* ── Job de lembrete ─────────────────────────────────────────────────────── */
+
+/**
+ * Payload do job de disparo (fila QStash).
+ *
+ * `tenantId` viaja no payload porque o worker seta o contexto de RLS a partir
+ * dele antes de qualquer query — mesmo contrato do job do scribe.
+ */
+export const ReminderJobSchema = z.object({
+  tenantId: z.string().min(1),
+  appointmentId: z.string().min(1),
+  /** Antecedência que originou este disparo (24 ou 2). */
+  leadHours: z.number().int().positive(),
+  /** LEMBRETE pede resposta; LEMBRETE_CONFIRMADO só lembra quem já confirmou. */
+  template: z.enum(["LEMBRETE", "LEMBRETE_CONFIRMADO"]),
+});
+export type ReminderJob = z.infer<typeof ReminderJobSchema>;
+
 /* ── Recebimento ─────────────────────────────────────────────────────────── */
 
 /** Mensagem de texto recebida, já normalizada a partir do envelope da Meta. */
