@@ -988,3 +988,60 @@ enum SecondFactorType {
   CODIGO
   NASCIMENTO
 }
+
+/// Pedido de exportação da CLÍNICA INTEIRA (Épico 23, LGPD art. 18).
+///
+/// O export por paciente é síncrono — cabe numa request. Este não: varrer
+/// centenas de prontuários e puxar os PDFs do storage estoura qualquer
+/// timeout, então vira job. A linha aqui é o que dá à pessoa uma tela
+/// honesta ("estamos montando") em vez de um botão que parece travado.
+///
+/// `resultKey` aponta para o zip no storage e tem validade curta: o pacote é
+/// PHI concentrado, e deixá-lo eterno num bucket é criar um segundo lugar
+/// onde o prontuário inteiro da clínica vaza de uma vez.
+model ClinicalExportJob {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+
+  /// O que o pacote cobre. O de PACIENTE nasce PRONTA (é síncrono); o de
+  /// CLINICA passa por PENDENTE → PROCESSANDO. Os dois vivem na MESMA tabela
+  /// de propósito: assim a expiração e o expurgo do bucket são um mecanismo
+  /// só. Um artefato sem linha para vencer é um artefato que nunca some — e
+  /// aqui cada artefato é um zip com prontuário dentro.
+  scope     ExportScopeKind @default(CLINICA)
+  /// Preenchido só no escopo PACIENTE, para a trilha dizer de quem era.
+  patientId String?
+
+  status   ExportJobStatus @default(PENDENTE)
+  /// Progresso, para a tela dizer algo verdadeiro enquanto roda.
+  total    Int             @default(0)
+  done     Int             @default(0)
+
+  /// Chave do zip no storage, quando pronta.
+  resultKey  String?
+  resultName String?
+  sizeBytes  Int?
+  /// Depois disto o artefato é lixo e deve ser apagado do bucket.
+  expiresAt  DateTime?
+
+  requestedBy String
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  error       String?
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+}
+
+enum ExportScopeKind {
+  PACIENTE
+  CLINICA
+}
+
+enum ExportJobStatus {
+  PENDENTE
+  PROCESSANDO
+  PRONTA
+  FALHOU
+  EXPIRADA
+}

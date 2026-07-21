@@ -25,6 +25,7 @@
     "@upstash/qstash": "^2.11.1",
     "better-auth": "^1.6",
     "date-fns": "^4.4.0",
+    "fflate": "^0.8.3",
     "lucide-react": "^1.23.0",
     "motion": "^12.42.2",
     "next": "16.2.0",

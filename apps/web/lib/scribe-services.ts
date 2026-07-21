@@ -109,14 +109,20 @@ export function buildStorage(): StoragePort {
 
 export function buildQueue(): QueuePort {
   const workerUrl = `${appUrl()}/api/worker/scribe`;
+  const exportWorkerUrl = `${appUrl()}/api/worker/export`;
   if (scribeProviders.queue) {
-    return new QStashQueueAdapter({ token: process.env.QSTASH_TOKEN!, workerUrl });
+    return new QStashQueueAdapter({
+      token: process.env.QSTASH_TOKEN!,
+      workerUrl,
+      exportWorkerUrl,
+    });
   }
   if (isProd) {
     throw new Error("QStash não configurado em produção (QSTASH_TOKEN).");
   }
   return new DirectQueueAdapter({
     workerUrl,
+    exportWorkerUrl,
     internalSecret: internalWorkerSecret(),
   });
 }

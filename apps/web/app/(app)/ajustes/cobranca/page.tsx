@@ -27,6 +27,8 @@ import {
 } from "@/lib/billing";
 import { getAiQuota } from "@/lib/ai-quota";
 import { openCustomerPortal, startCheckout } from "@/lib/actions/billing";
+import { getClinicExportStatus } from "@/lib/actions/clinical-export";
+import { ClinicExportCard } from "@/components/ajustes/clinic-export-card";
 import { PlanPicker } from "@/components/ajustes/plan-picker";
 import { SubscriptionManager } from "@/components/ajustes/subscription-manager";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -95,6 +97,15 @@ export default async function CobrancaPage({
       </>
     );
   }
+
+  /*
+   * Exportar o acervo exige `billing:manage` E `prontuario:read_content` — a
+   * regra completa e o porquê estão em lib/actions/clinical-export.ts. Em
+   * resumo: um ADMIN puro não lê conteúdo clínico em nenhuma outra tela, e um
+   * zip com o prontuário de todos os pacientes não pode ser a exceção.
+   */
+  const podeExportarAcervo = can(ctx.memberRole, "prontuario", "read_content");
+  const exportStatus = podeExportarAcervo ? await getClinicExportStatus() : null;
 
   const [medicos, aiQuota, org] = await Promise.all([
     countMedicoSeats(ctx.tenantId),
@@ -425,6 +436,42 @@ export default async function CobrancaPage({
             status === "CANCELED" ? "Reativar neste plano" : "Assinar (14 dias grátis)"
           }
         />
+      )}
+
+      {/*
+        Portabilidade (Épico 23) fica NESTA página, e não escondida em outra:
+        é aqui que se cancela, e sair com os dados na mão é parte de sair. Só
+        aparece para quem lê conteúdo clínico — a matriz nega isso ao ADMIN
+        puro, e a action revalida os dois papéis.
+      */}
+      {podeExportarAcervo ? (
+        <ClinicExportCard initial={exportStatus} />
+      ) : (
+        /*
+          Quem chega aqui é ADMIN sem papel clínico — e é justamente quem
+          cancela. Sem este bloco ele lia "exporte o acervo nesta página" no
+          diálogo de cancelamento e não encontrava nada: um beco, na hora de
+          levar os próprios dados embora. Não dá para simplesmente liberar o
+          botão (seria o gestor extraindo o prontuário de todo mundo), então
+          a saída é dizer QUEM consegue, e por quê.
+        */
+        <Card>
+          <CardHeader>
+            <CardTitle>Exportar o acervo da clínica</CardTitle>
+            <CardDescription>
+              O pacote reúne o prontuário de todos os pacientes, então precisa
+              ser gerado por alguém com acesso clínico — um médico da clínica
+              que também administre a conta. Peça a essa pessoa que entre em
+              Ajustes → Cobrança e clique em <strong>Exportar tudo</strong>.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-text-2">
+              A ficha de um paciente específico pode ser exportada direto na
+              página dele, também por um profissional de saúde.
+            </p>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

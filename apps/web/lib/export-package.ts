@@ -1,0 +1,345 @@
+import "server-only";
+import { zipSync } from "fflate";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import type { ClinicalExport } from "@repo/contracts";
+import type { StoragePort } from "@repo/core";
+import { buildPatientRecord, sanitizeFileName, type PatientRecordResult } from "./clinical-export";
+
+/**
+ * Empacotamento do export (Épico 23) — o que sai do motor vira arquivo.
+ *
+ * Um pacote é sempre um zip com a mesma forma, seja de um paciente ou da
+ * clínica inteira:
+ *
+ *   LEIA-ME.txt
+ *   pacientes/<nome>/registro.json     ← formato interoperável (art. 18)
+ *   pacientes/<nome>/registro.pdf      ← a mesma coisa, legível por humano
+ *   pacientes/<nome>/documentos/*.pdf  ← receitas, atestados, laudos
+ *
+ * O JSON é para migrar de sistema; o PDF é para o paciente e para o médico
+ * lerem. Exportar só JSON é cumprir a lei e falhar com a pessoa.
+ */
+
+const A4: [number, number] = [595.28, 841.89];
+const MARGIN = 56;
+
+/** Um pacote pronto para gravar/baixar. */
+export interface ExportPackage {
+  bytes: Uint8Array;
+  fileName: string;
+  patientCount: number;
+  /** Chaves de storage que existiam no banco mas não no bucket. */
+  missingFiles: string[];
+}
+
+/**
+ * Monta o pacote de UM paciente.
+ *
+ * Devolve `null` quando o paciente não existe **no tenant** — a checagem é
+ * consequência do `withTenant` lá no motor, não de um `if` aqui: pedir o id de
+ * paciente de outra clínica simplesmente não acha nada.
+ */
+export async function buildPatientPackage(
+  tenantId: string,
+  clinicName: string,
+  patientId: string,
+  storage: StoragePort,
+): Promise<ExportPackage | null> {
+  const record = await buildPatientRecord(tenantId, clinicName, patientId);
+  if (!record) return null;
+
+  const files: Record<string, Uint8Array> = {};
+  const missing = await addPatientToTree(record, files, storage);
+  files["LEIA-ME.txt"] = utf8(readme(clinicName, 1, record.json.patient.name));
+
+  return {
+    bytes: zipSync(files, { level: 6 }),
+    fileName: `zyma-registro-${sanitizeFileName(record.json.patient.name)}-${stamp()}.zip`,
+    patientCount: 1,
+    missingFiles: missing,
+  };
+}
+
+/**
+ * Monta o pacote da CLÍNICA INTEIRA.
+ *
+ * Roda no worker, nunca numa request: uma clínica com centenas de pacientes
+ * significa centenas de PDFs vindos do storage. `onProgress` existe para o
+ * chamador registrar avanço — um export que parece travado é indistinguível de
+ * um export quebrado para quem está cancelando a assinatura.
+ */
+export async function buildClinicPackage(
+  tenantId: string,
+  clinicName: string,
+  patientIds: string[],
+  storage: StoragePort,
+  onProgress?: (done: number, total: number) => Promise<void>,
+): Promise<ExportPackage> {
+  const files: Record<string, Uint8Array> = {};
+  const missing: string[] = [];
+  let done = 0;
+
+  for (const patientId of patientIds) {
+    const record = await buildPatientRecord(tenantId, clinicName, patientId);
+    if (record) missing.push(...(await addPatientToTree(record, files, storage)));
+    done += 1;
+    // A cada 10 (e no fim) para não transformar progresso em carga de escrita.
+    if (onProgress && (done % 10 === 0 || done === patientIds.length)) {
+      await onProgress(done, patientIds.length);
+    }
+  }
+
+  files["LEIA-ME.txt"] = utf8(readme(clinicName, patientIds.length));
+  return {
+    bytes: zipSync(files, { level: 6 }),
+    fileName: `zyma-clinica-${sanitizeFileName(clinicName)}-${stamp()}.zip`,
+    patientCount: patientIds.length,
+    missingFiles: missing,
+  };
+}
+
+/** Acrescenta um paciente à árvore do zip. Devolve as chaves não encontradas. */
+async function addPatientToTree(
+  record: PatientRecordResult,
+  files: Record<string, Uint8Array>,
+  storage: StoragePort,
+): Promise<string[]> {
+  const slug = sanitizeFileName(record.json.patient.name);
+  /*
+   * Dois pacientes homônimos colapsariam na mesma pasta e um sobrescreveria o
+   * outro — silenciosamente, que é o pior modo de perder prontuário. O sufixo
+   * do id desempata sempre.
+   */
+  const dir = `pacientes/${slug}-${record.json.patient.id.slice(0, 8)}`;
+
+  files[`${dir}/registro.json`] = utf8(JSON.stringify(record.json, null, 2));
+  files[`${dir}/registro.pdf`] = await renderRecordPdf(record.json);
+
+  const missing: string[] = [];
+  for (const file of record.files) {
+    const bytes = await storage.readObject(file.storageKey);
+    if (!bytes) {
+      missing.push(file.storageKey);
+      continue;
+    }
+    // `file.path` já vem com o prefixo `pacientes/<slug>/`; troca pelo dir
+    // desambiguado para os dois caminhos (JSON e zip) baterem.
+    files[file.path.replace(/^pacientes\/[^/]+\//, `${dir}/`)] = bytes;
+  }
+  return missing;
+}
+
+/**
+ * Renderiza o registro como PDF legível.
+ *
+ * É a versão que a pessoa abre. O conteúdo das notas é `Json` no banco
+ * (prontuário estruturado), então a impressão é genérica: percorre chaves e
+ * valores em vez de assumir um formato fixo — assim uma nota antiga com
+ * campos diferentes não some da folha.
+ */
+export async function renderRecordPdf(data: ClinicalExport): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+  let page = pdf.addPage(A4);
+  let y = A4[1] - MARGIN;
+
+  const nextPage = () => {
+    page = pdf.addPage(A4);
+    y = A4[1] - MARGIN;
+  };
+
+  const write = (text: string, size: number, useBold = false, indent = 0) => {
+    const f = useBold ? bold : font;
+    const width = A4[0] - MARGIN * 2 - indent;
+    for (const line of wrap(sanitize(text), f, size, width)) {
+      if (y < MARGIN + size) nextPage();
+      page.drawText(line, {
+        x: MARGIN + indent,
+        y,
+        size,
+        font: f,
+        color: rgb(0.1, 0.1, 0.12),
+      });
+      y -= size * 1.45;
+    }
+  };
+  const gap = (n = 10) => {
+    y -= n;
+  };
+  const heading = (text: string) => {
+    gap(14);
+    if (y < MARGIN + 60) nextPage();
+    write(text, 13, true);
+    gap(2);
+  };
+
+  write("Registro clínico — exportação", 18, true);
+  write(`${data.clinic.name} · gerado em ${formatDateTime(data.exportedAt)}`, 9);
+  gap(8);
+
+  heading("Paciente");
+  write(data.patient.name, 12, true);
+  const idLines = [
+    data.patient.birthDate ? `Nascimento: ${formatDate(data.patient.birthDate)}` : null,
+    data.patient.cpf ? `CPF: ${data.patient.cpf}` : null,
+    data.patient.phone ? `Telefone: ${data.patient.phone}` : null,
+    data.patient.sex ? `Sexo: ${data.patient.sex}` : null,
+  ].filter(Boolean) as string[];
+  if (idLines.length) write(idLines.join("  ·  "), 9);
+
+  heading(`Notas de prontuário assinadas (${data.notes.length})`);
+  if (!data.notes.length) write("Nenhuma nota assinada no período.", 10);
+  for (const note of data.notes) {
+    gap(6);
+    write(
+      `${formatDateTime(note.signedAt)}${note.practitionerName ? ` — ${note.practitionerName}` : ""}`,
+      10,
+      true,
+    );
+    for (const [label, value] of flatten(note.content)) {
+      write(`${label}: ${value}`, 9.5, false, 12);
+    }
+    if (note.contentHash) write(`Integridade (sha-256): ${note.contentHash}`, 7, false, 12);
+    if (note.icpSignedAt) {
+      write(`Assinado digitalmente (ICP-Brasil) em ${formatDateTime(note.icpSignedAt)}`, 7, false, 12);
+    }
+  }
+
+  heading(`Consultas (${data.encounters.length})`);
+  if (!data.encounters.length) write("Nenhuma consulta registrada.", 10);
+  for (const e of data.encounters) {
+    write(`${formatDateTime(e.startsAt)} · ${e.type} · ${e.status} · ${e.durationMin} min`, 9.5, false, 12);
+  }
+
+  heading(`Documentos emitidos (${data.documents.length})`);
+  if (!data.documents.length) write("Nenhum documento emitido.", 10);
+  for (const d of data.documents) {
+    write(
+      `${formatDate(d.createdAt)} · ${d.title}${d.file ? ` · arquivo: ${d.file}` : " · (PDF indisponível)"}`,
+      9.5,
+      false,
+      12,
+    );
+  }
+
+  heading(`Consentimentos (${data.consents.length})`);
+  if (!data.consents.length) write("Nenhum consentimento registrado.", 10);
+  for (const c of data.consents) {
+    write(`${formatDateTime(c.givenAt)} · termo versão ${c.termVersion}`, 9.5, false, 12);
+  }
+
+  heading("O que NÃO está neste pacote");
+  for (const o of data.omissions) {
+    write(`• ${o.what}`, 9.5, true, 12);
+    write(o.why, 9, false, 20);
+  }
+
+  return pdf.save();
+}
+
+/** Achata o Json da nota em pares legíveis, sem assumir formato. */
+function flatten(content: unknown, prefix = ""): [string, string][] {
+  if (content === null || content === undefined) return [];
+  if (typeof content !== "object") return [[prefix || "Conteúdo", String(content)]];
+  if (Array.isArray(content)) {
+    return content.flatMap((item, i) => flatten(item, `${prefix}[${i + 1}]`));
+  }
+  return Object.entries(content as Record<string, unknown>).flatMap(([k, v]) =>
+    flatten(v, prefix ? `${prefix} › ${humanize(k)}` : humanize(k)),
+  );
+}
+
+function humanize(key: string): string {
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/**
+ * As fontes Standard-14 do pdf-lib são WinAnsi: caractere fora dessa tabela
+ * derruba o `drawText`. Um prontuário em português está cheio de acento, e um
+ * export que estoura por causa de um "ç" é um export que não existe.
+ */
+function sanitize(text: string): string {
+  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+    .replace(/[–—]/g, "-")
+    .replace(/…/g, "...")
+    // Mantém ASCII imprimível + Latin-1 (onde vivem os acentos do português).
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
+}
+
+function wrap(
+  text: string,
+  font: { widthOfTextAtSize: (t: string, s: number) => number },
+  size: number,
+  maxWidth: number,
+): string[] {
+  const out: string[] = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(candidate, size) > maxWidth && line) {
+        out.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+function readme(clinicName: string, patients: number, patientName?: string): string {
+  return [
+    "REGISTRO CLÍNICO EXPORTADO — ZYMA",
+    "",
+    `Clínica: ${clinicName}`,
+    patientName ? `Paciente: ${patientName}` : `Pacientes: ${patients}`,
+    "",
+    "O QUE TEM AQUI",
+    "",
+    "  pacientes/<nome>/registro.json    Dados em formato aberto, para importar em",
+    "                                    outro sistema.",
+    "  pacientes/<nome>/registro.pdf     O mesmo conteúdo, para ler e imprimir.",
+    "  pacientes/<nome>/documentos/      Receitas, atestados e laudos emitidos, em PDF",
+    "                                    (a versão assinada, quando existir).",
+    "",
+    "O QUE NÃO TEM",
+    "",
+    "  Transcrição bruta do áudio e rascunho da IA. O registro clínico é a nota",
+    "  revisada e aprovada pelo profissional — é ela que está aqui. O áudio é",
+    "  descartado logo após o processamento e não é guardado pela Zyma.",
+    "",
+    "GUARDE COM CUIDADO",
+    "",
+    "  Este arquivo contém dados pessoais sensíveis de saúde (LGPD, art. 5º, II).",
+    "  A partir do download, a guarda é de quem baixou.",
+    "",
+    "  Exportar não apaga nada: a clínica continua obrigada a guardar o prontuário",
+    "  por 20 anos (Resolução CFM 1.821/2007).",
+    "",
+  ].join("\n");
+}
+
+function utf8(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function stamp(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
