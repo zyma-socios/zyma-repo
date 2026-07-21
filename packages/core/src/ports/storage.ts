@@ -14,4 +14,11 @@ export interface StoragePort {
   deleteObject(key: string): Promise<void>;
   /** Upload direto do servidor (PDFs de documentos gerados no worker/action). */
   putObject(request: PutAudioRequest, body: Uint8Array): Promise<void>;
+  /**
+   * Lê o objeto INTEIRO no servidor. Existe para o export clínico (Épico 23),
+   * que precisa dos bytes dos PDFs para montar o pacote — presigned URL não
+   * serve porque o arquivo tem que entrar no zip, não ir para o navegador.
+   * Devolve `null` quando a chave não existe (documento com PDF já expurgado).
+   */
+  readObject(key: string): Promise<Uint8Array | null>;
 }

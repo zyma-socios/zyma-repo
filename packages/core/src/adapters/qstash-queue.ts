@@ -1,6 +1,14 @@
-import type { ScribeJob } from "@repo/contracts";
+import type { ClinicalExportJobPayload, ScribeJob } from "@repo/contracts";
 import type { QueuePort } from "../ports/queue";
 import { QueueError } from "../errors";
+
+/** URLs absolutas dos workers — uma por tipo de job. */
+export interface QueueUrls {
+  /** Worker do scribe (ex.: https://app.zyma/api/worker/scribe). */
+  workerUrl: string;
+  /** Worker do export clínico (Épico 23). */
+  exportWorkerUrl: string;
+}
 
 /**
  * QueuePort via QStash (Upstash) — publica o job por REST; o QStash entrega
@@ -8,27 +16,26 @@ import { QueueError } from "../errors";
  * Sem dependência de SDK: é um POST simples.
  */
 export class QStashQueueAdapter implements QueuePort {
-  constructor(
-    private readonly config: {
-      token: string;
-      /** URL pública absoluta do worker (ex.: https://app.zyma/api/worker/scribe). */
-      workerUrl: string;
-    },
-  ) {}
+  constructor(private readonly config: QueueUrls & { token: string }) {}
 
   async enqueueScribeJob(job: ScribeJob): Promise<void> {
-    const res = await fetch(
-      `https://qstash.upstash.io/v2/publish/${this.config.workerUrl}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.config.token}`,
-          "Content-Type": "application/json",
-          "Upstash-Retries": "3",
-        },
-        body: JSON.stringify(job),
+    await this.publish(this.config.workerUrl, job);
+  }
+
+  async enqueueExportJob(job: ClinicalExportJobPayload): Promise<void> {
+    await this.publish(this.config.exportWorkerUrl, job);
+  }
+
+  private async publish(target: string, body: unknown): Promise<void> {
+    const res = await fetch(`https://qstash.upstash.io/v2/publish/${target}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.config.token}`,
+        "Content-Type": "application/json",
+        "Upstash-Retries": "3",
       },
-    );
+      body: JSON.stringify(body),
+    });
     if (!res.ok) {
       throw new QueueError(`QStash publish falhou: ${res.status} ${await res.text()}`);
     }
@@ -41,19 +48,25 @@ export class QStashQueueAdapter implements QueuePort {
  * recusa o segredo quando NODE_ENV=production).
  */
 export class DirectQueueAdapter implements QueuePort {
-  constructor(
-    private readonly config: { workerUrl: string; internalSecret: string },
-  ) {}
+  constructor(private readonly config: QueueUrls & { internalSecret: string }) {}
 
   async enqueueScribeJob(job: ScribeJob): Promise<void> {
+    this.dispatch(this.config.workerUrl, job);
+  }
+
+  async enqueueExportJob(job: ClinicalExportJobPayload): Promise<void> {
+    this.dispatch(this.config.exportWorkerUrl, job);
+  }
+
+  private dispatch(target: string, body: unknown): void {
     // Fire-and-forget: não bloqueia a request do usuário esperando o pipeline.
-    void fetch(this.config.workerUrl, {
+    void fetch(target, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-zyma-internal": this.config.internalSecret,
       },
-      body: JSON.stringify(job),
+      body: JSON.stringify(body),
     }).catch((e) => console.error("[queue:direct] entrega falhou:", e));
   }
 }

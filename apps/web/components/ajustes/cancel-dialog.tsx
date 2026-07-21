@@ -103,9 +103,10 @@ export function CancelDialog({
             desses dados. A Zyma mantém o registro guardado por esse prazo.
           </p>
           <p className="text-text-2">
-            Para levar os dados, peça a exportação pelo contato da Zyma antes de
-            cancelar. Reativando a assinatura, tudo volta a ficar acessível no
-            app, sem perda.
+            Para levar os dados, use <strong>Exportar o acervo da clínica</strong>{" "}
+            nesta mesma página, antes de cancelar — sai um pacote com o registro
+            de todos os pacientes, em formato aberto e em PDF. Reativando a
+            assinatura, tudo volta a ficar acessível no app, sem perda.
           </p>
         </div>
 

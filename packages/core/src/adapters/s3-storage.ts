@@ -62,6 +62,20 @@ export class S3StorageAdapter implements StoragePort {
     }
   }
 
+  async readObject(key: string): Promise<Uint8Array | null> {
+    try {
+      const out = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      if (!out.Body) return null;
+      return await out.Body.transformToByteArray();
+    } catch (error) {
+      // Chave ausente não é falha do export: o pacote registra o documento
+      // no JSON e omite o arquivo. Erro de verdade (credencial, rede) sobe.
+      const name = (error as { name?: string } | null)?.name;
+      if (name === "NoSuchKey" || name === "NotFound") return null;
+      throw new StorageError("Falha ao ler o objeto.", { cause: error });
+    }
+  }
+
   async deleteObject(key: string): Promise<void> {
     try {
       await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));

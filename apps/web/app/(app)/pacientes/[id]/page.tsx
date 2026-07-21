@@ -23,6 +23,7 @@ import { MonthCalendar } from "@/components/dashboard/patients/month-calendar";
 import { PatientTabs } from "@/components/dashboard/patients/patient-tabs";
 import { EditPatientForm } from "@/components/dashboard/patients/edit-patient-form";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
+import { ExportRecordButton } from "@/components/pacientes/export-record-button";
 import {
   DocumentsList,
   type DocumentRow,
@@ -431,6 +432,13 @@ export default async function PatientPage({
                   Editar
                 </Link>
               </Button>
+              {/*
+                Portabilidade (LGPD art. 18, V) fica AQUI, na ficha, e não
+                escondida em Ajustes: quem pede é o paciente, e quem atende é
+                quem está com a ficha dele aberta. Só para quem lê conteúdo
+                clínico — a action revalida.
+              */}
+              {canSeeProntuario && <ExportRecordButton patientId={patient.id} />}
             </div>
           </div>
         </section>
