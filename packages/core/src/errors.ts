@@ -67,3 +67,10 @@ export class IntentError extends DomainError {
     super("intent.failed", message, options);
   }
 }
+
+/** Falha no canal do WhatsApp (envio ou webhook da Meta Cloud API). */
+export class WhatsAppError extends DomainError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super("whatsapp.failed", message, options);
+  }
+}

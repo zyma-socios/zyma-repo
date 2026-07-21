@@ -12,6 +12,140 @@ import { z } from "zod";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/* ── Envio ───────────────────────────────────────────────────────────────── */
+
+/**
+ * Mensagem de template (HSM).
+ *
+ * Todo lembrete é iniciado pela clínica, portanto sempre cai **fora** da janela
+ * de 24 horas da Meta — e fora dela texto livre é recusado pela API. Por isso
+ * template não é uma variante opcional: é o único caminho do disparo proativo.
+ *
+ * `params` são os parâmetros posicionais do corpo aprovado. Guardrail: só
+ * nome da clínica, data e hora entram aqui. Nunca queixa, especialidade ou
+ * qualquer campo do prontuário.
+ */
+export const WhatsAppTemplateMessageSchema = z.object({
+  kind: z.literal("template"),
+  /** Destino em E.164 (com ou sem "+"; o adapter normaliza). */
+  to: z.string().min(1),
+  templateName: z.string().min(1),
+  languageCode: z.string().min(2).default("pt_BR"),
+  params: z.array(z.string()),
+});
+export type WhatsAppTemplateMessage = z.infer<typeof WhatsAppTemplateMessageSchema>;
+
+/**
+ * Texto livre — válido apenas **dentro** da janela de 24h contada a partir da
+ * última mensagem do paciente. É o formato das respostas do fluxo (proposta de
+ * horário, repergunta), que por definição vêm depois de ele escrever.
+ */
+export const WhatsAppTextMessageSchema = z.object({
+  kind: z.literal("text"),
+  to: z.string().min(1),
+  body: z.string().min(1),
+});
+export type WhatsAppTextMessage = z.infer<typeof WhatsAppTextMessageSchema>;
+
+export const WhatsAppOutboundSchema = z.discriminatedUnion("kind", [
+  WhatsAppTemplateMessageSchema,
+  WhatsAppTextMessageSchema,
+]);
+export type WhatsAppOutbound = z.infer<typeof WhatsAppOutboundSchema>;
+
+/**
+ * Resultado do envio.
+ *
+ * O `messageId` (wamid) não é enfeite: é o que permite correlacionar o
+ * callback de status e o `context.id` de uma resposta citada — sem ele não há
+ * como saber a qual lembrete o paciente respondeu.
+ */
+export const WhatsAppSendResultSchema = z.object({
+  messageId: z.string().min(1),
+});
+export type WhatsAppSendResult = z.infer<typeof WhatsAppSendResultSchema>;
+
+/* ── Recebimento ─────────────────────────────────────────────────────────── */
+
+/** Mensagem de texto recebida, já normalizada a partir do envelope da Meta. */
+export const WhatsAppInboundMessageSchema = z.object({
+  /** wamid — chave natural de idempotência do webhook. */
+  id: z.string().min(1),
+  /** Identificador do remetente na Meta: dígitos com DDI ("5511987654321"). */
+  waId: z.string().min(1),
+  text: z.string(),
+  /** wamid citado, quando o paciente responde a uma mensagem específica. */
+  contextId: z.string().nullable(),
+  timestamp: z.coerce.date(),
+});
+export type WhatsAppInboundMessage = z.infer<typeof WhatsAppInboundMessageSchema>;
+
+/** Callback de entrega. O fluxo não age sobre ele; serve para auditoria. */
+export const WhatsAppStatusUpdateSchema = z.object({
+  id: z.string().min(1),
+  status: z.string().min(1),
+  recipientId: z.string().nullable(),
+});
+export type WhatsAppStatusUpdate = z.infer<typeof WhatsAppStatusUpdateSchema>;
+
+export const WhatsAppInboundSchema = z.object({
+  messages: z.array(WhatsAppInboundMessageSchema),
+  statuses: z.array(WhatsAppStatusUpdateSchema),
+});
+export type WhatsAppInbound = z.infer<typeof WhatsAppInboundSchema>;
+
+/**
+ * Envelope cru do webhook da Meta.
+ *
+ * Deliberadamente permissivo: a Meta acrescenta campos e tipos de evento sem
+ * aviso, e o Zod descarta chave desconhecida em vez de recusar o payload. Ser
+ * estrito aqui faria o webhook devolver erro para eventos legítimos — e a Meta
+ * reentregaria em laço.
+ */
+export const MetaWebhookPayloadSchema = z.object({
+  object: z.string().optional(),
+  entry: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        changes: z
+          .array(
+            z.object({
+              field: z.string().optional(),
+              value: z
+                .object({
+                  messages: z
+                    .array(
+                      z.object({
+                        id: z.string(),
+                        from: z.string(),
+                        timestamp: z.string().optional(),
+                        type: z.string().optional(),
+                        text: z.object({ body: z.string() }).optional(),
+                        context: z.object({ id: z.string().optional() }).optional(),
+                      }),
+                    )
+                    .optional(),
+                  statuses: z
+                    .array(
+                      z.object({
+                        id: z.string(),
+                        status: z.string(),
+                        recipient_id: z.string().optional(),
+                      }),
+                    )
+                    .optional(),
+                })
+                .optional(),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .optional(),
+});
+export type MetaWebhookPayload = z.infer<typeof MetaWebhookPayloadSchema>;
+
 /** Data de parede no fuso da clínica, ex.: "2026-07-23". */
 export const LocalDateSchema = z.string().regex(DATE_RE, "Data deve ser AAAA-MM-DD.");
 /** Hora de parede 24h no fuso da clínica, ex.: "09:00". */

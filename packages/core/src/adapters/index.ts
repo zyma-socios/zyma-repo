@@ -9,6 +9,13 @@ export {
   type DeepSeekIntentOptions,
 } from "./deepseek-intent";
 export { StubIntentAdapter } from "./stub-intent";
+export {
+  MetaWhatsAppAdapter,
+  META_GRAPH_VERSION,
+  normalizeInbound,
+  verifySignature,
+  type MetaWhatsAppOptions,
+} from "./meta-whatsapp";
 export { INTENT_SYSTEM_PROMPT, intentUserContent } from "./intent-prompt";
 export {
   SCRIBE_SYSTEM_PROMPT,

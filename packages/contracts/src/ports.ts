@@ -76,10 +76,8 @@ export const SignatureResultSchema = z.object({
 });
 export type SignatureResult = z.infer<typeof SignatureResultSchema>;
 
-/* ------------------------------- WhatsApp (stub) ------------------------------- */
+/* --------------------------------- WhatsApp ----------------------------------- */
 
-export const WhatsAppMessageSchema = z.object({
-  to: z.string().min(1),
-  body: z.string().min(1),
-});
-export type WhatsAppMessage = z.infer<typeof WhatsAppMessageSchema>;
+// Os contratos do WhatsApp saíram daqui para `./whatsapp.ts` quando deixaram de
+// ser um stub `{to, body}`: o canal é bidirecional (envio + webhook de entrada)
+// e o envio proativo exige template aprovado, não texto livre.
