@@ -11,6 +11,12 @@ export * from "./errors";
 export * from "./ports/index";
 export * from "./adapters/index";
 
+// Horário local da clínica (o worker roda em UTC — conversão nunca é implícita)
+export * from "./time/sao-paulo";
+
+// Domínio do WhatsApp
+export * from "./whatsapp/phone";
+
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
 export type { ProntuarioRepository, AuditRepository } from "./prontuario/repository";
