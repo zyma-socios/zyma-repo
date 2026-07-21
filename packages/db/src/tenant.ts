@@ -63,3 +63,25 @@ export async function withTenant<T>(
     return fn(tx);
   });
 }
+
+/**
+ * Contexto para o lookup ANÔNIMO do feed ICS (`GET /api/calendar/{token}`).
+ *
+ * CalendarFeed tem RLS com duas políticas: `tenant_isolation` (as operações da
+ * clínica, via withTenant) e `public_token_lookup`, que só libera SELECT da
+ * linha cujo `token` casa com `app.feed_token`. Como a rota do feed não tem
+ * sessão (logo não tem tenant), ela seta ESTE guc — e continua enxergando
+ * exatamente uma linha, nunca a tabela toda.
+ *
+ * Mesmo cuidado do withTenant: `set_config(..., true)` é transaction-local
+ * (seguro sob o pooler) e o token vai como parâmetro vinculado.
+ */
+export async function withFeedToken<T>(
+  token: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.feed_token', ${token}, true)`;
+    return fn(tx);
+  });
+}

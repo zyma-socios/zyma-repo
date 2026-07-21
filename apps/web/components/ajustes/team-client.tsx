@@ -197,9 +197,14 @@ export function TeamClient({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setRoleTarget(m)}>
-                      Trocar papel
-                    </DropdownMenuItem>
+                    {/* Trocar o próprio papel é bloqueado no servidor (a pessoa
+                        se rebaixaria e perderia a gestão) — não oferecer a ação
+                        que falharia, no mesmo espírito do "Remover" abaixo. */}
+                    {!self && (
+                      <DropdownMenuItem onSelect={() => setRoleTarget(m)}>
+                        Trocar papel
+                      </DropdownMenuItem>
+                    )}
                     {!self && (
                       <DropdownMenuItem
                         className="text-danger focus:text-danger"

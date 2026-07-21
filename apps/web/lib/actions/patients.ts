@@ -188,6 +188,10 @@ export async function reorderStages(input: unknown): Promise<ActionResult> {
 
 export async function movePatientStage(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
+  // requireAppContext RESOLVE o papel; quem APLICA é o can() (Épico 14, 5.1).
+  if (!can(ctx.memberRole, "patient", "update")) {
+    return { ok: false, error: "Você não tem permissão para mover pacientes." };
+  }
   const parsed = MovePatientStageSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
 
@@ -227,6 +231,9 @@ export async function createPatient(
   input: unknown,
 ): Promise<ActionResult<{ id: string }>> {
   const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "patient", "create")) {
+    return { ok: false, error: "Você não tem permissão para cadastrar pacientes." };
+  }
   const parsed = CreatePatientSchema.safeParse(input);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
@@ -234,6 +241,15 @@ export async function createPatient(
   }
 
   const patient = await withTenant(ctx.tenantId, async (tx) => {
+    // stageId vem do cliente: sob RLS o findUnique só enxerga colunas desta
+    // clínica, então id de outra clínica vira erro em vez de gravar (5.3).
+    if (parsed.data.stageId) {
+      const stage = await tx.patientStage.findUnique({
+        where: { id: parsed.data.stageId },
+        select: { id: true },
+      });
+      if (!stage) throw new Error("Coluna não existe.");
+    }
     const created = await tx.patient.create({
       data: {
         tenantId: ctx.tenantId,
@@ -262,6 +278,9 @@ export async function createPatient(
 
 export async function updatePatient(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "patient", "update")) {
+    return { ok: false, error: "Você não tem permissão para editar pacientes." };
+  }
   const parsed = UpdatePatientSchema.safeParse(input);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
@@ -303,6 +322,9 @@ export async function bulkCreatePatients(
   input: unknown,
 ): Promise<ActionResult<{ created: number }>> {
   const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "patient", "create")) {
+    return { ok: false, error: "Você não tem permissão para importar pacientes." };
+  }
   const parsed = BulkCreatePatientsSchema.safeParse(input);
   if (!parsed.success) {
     const first = parsed.error.issues[0];

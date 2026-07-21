@@ -58,3 +58,32 @@ BEGIN
   END LOOP;
 END
 $$;
+
+-- ----------------------------------------------------------------------------
+-- CalendarFeed — caso especial (Épico 14, Bloco 0).
+--
+-- A tabela tem tenantId como as demais, MAS também é lida sem sessão pela rota
+-- do feed ICS (GET /api/calendar/{token}), que não tem tenant para setar. Por
+-- isso ela ganha DUAS políticas em vez de uma:
+--
+--   tenant_isolation   → operações da clínica (withTenant), igual às outras;
+--   public_token_lookup → SELECT de UMA linha, a do token em app.feed_token
+--                         (setado por withFeedToken). Não vaza a tabela: sem o
+--                         guc, current_setting devolve NULL e nada casa.
+--
+-- Estas políticas existiam no banco mas NÃO no repo — o app usava o client base
+-- (sem guc nenhum) e a Agenda quebrava no calendarFeed.upsert. Ficam versionadas
+-- aqui para o estado do banco ser reproduzível.
+-- ----------------------------------------------------------------------------
+ALTER TABLE "CalendarFeed" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "CalendarFeed" FORCE  ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON "CalendarFeed";
+CREATE POLICY tenant_isolation ON "CalendarFeed"
+  USING ("tenantId" = current_setting('app.current_tenant', true))
+  WITH CHECK ("tenantId" = current_setting('app.current_tenant', true));
+
+DROP POLICY IF EXISTS public_token_lookup ON "CalendarFeed";
+CREATE POLICY public_token_lookup ON "CalendarFeed"
+  FOR SELECT
+  USING (token = current_setting('app.feed_token', true));

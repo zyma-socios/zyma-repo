@@ -17,7 +17,8 @@ import { RoleSchema, type Role } from "./enums";
  * - record_income: lança/edita/baixa recebimentos (recepção).
  * - manage_expenses: contas a pagar, transferências, fechamento de repasse.
  * - manage_settings: contas, categorias, regras de repasse, taxas, preços.
- * As ações v1 (read/record/manage) seguem válidas para chamadas antigas.
+ * As ações v1 (read/record/manage) foram REMOVIDAS no Épico 14 — nenhum código
+ * de produção as usava (dívida do Épico 12).
  */
 export const PERMISSION_RESOURCES = {
   patient: ["create", "read", "update", "delete"],
@@ -26,13 +27,10 @@ export const PERMISSION_RESOURCES = {
   consent: ["create", "read"],
   document: ["create", "read"],
   signature: ["create"],
-  share: ["create", "revoke"],
+  share: ["create", "read", "revoke"],
   team: ["create", "read", "update", "delete"],
   billing: ["manage"],
   financeiro: [
-    "read",
-    "record",
-    "manage",
     "read_all",
     "read_own",
     "record_income",
@@ -40,6 +38,10 @@ export const PERMISSION_RESOURCES = {
     "manage_settings",
   ],
   patientStage: ["manage"],
+  /** Trilha de auditoria — quem pode LER o log (não existe escrita por papel). */
+  auditLog: ["read"],
+  /** Dados da clínica (nome, perfil/metadata). Antes era `role.includes("ADMIN")` ad-hoc. */
+  organization: ["update"],
 } as const;
 
 export type Resource = keyof typeof PERMISSION_RESOURCES;
@@ -58,9 +60,6 @@ export const ROLE_GRANTS: {
     team: ["create", "read", "update", "delete"],
     billing: ["manage"],
     financeiro: [
-      "read",
-      "record",
-      "manage",
       "read_all",
       "read_own",
       "record_income",
@@ -68,6 +67,8 @@ export const ROLE_GRANTS: {
       "manage_settings",
     ],
     patientStage: ["manage"],
+    auditLog: ["read"],
+    organization: ["update"],
   },
   MEDICO: {
     patient: ["create", "read", "update"],
@@ -76,14 +77,14 @@ export const ROLE_GRANTS: {
     consent: ["create", "read"],
     document: ["create", "read"],
     signature: ["create"],
-    share: ["create", "revoke"],
-    financeiro: ["read", "read_own"],
+    share: ["create", "read", "revoke"],
+    financeiro: ["read_own"],
   },
   SECRETARIA: {
     patient: ["create", "read", "update"],
     appointment: ["create", "read", "update", "delete"],
     consent: ["create", "read"],
-    financeiro: ["record", "record_income"],
+    financeiro: ["record_income"],
   },
 };
 
@@ -97,6 +98,25 @@ export function parseMemberRoles(memberRole: string): Role[] {
     .map((r) => RoleSchema.safeParse(r.trim()))
     .filter((r) => r.success)
     .map((r) => r.data);
+}
+
+/**
+ * O rebaixamento deixaria a clínica SEM ninguém na gestão? (Épico 14, Bloco 3.)
+ *
+ * Pura de propósito: a regra vive aqui para ser testável e para usar o MESMO
+ * parser do `can()`. O guard do Better Auth faz `role.split(",").includes(...)`
+ * sem `.trim()`, então um papel gravado como "MEDICO, ADMIN" não conta como
+ * ADMIN para ele — mas conta para nós. Sem esta checagem própria, esse
+ * descompasso vira lockout real da clínica.
+ */
+export function removesLastAdmin(
+  currentRole: string,
+  nextRole: string,
+  adminCount: number,
+): boolean {
+  const wasAdmin = parseMemberRoles(currentRole).includes("ADMIN");
+  const willBeAdmin = parseMemberRoles(nextRole).includes("ADMIN");
+  return wasAdmin && !willBeAdmin && adminCount <= 1;
 }
 
 /**

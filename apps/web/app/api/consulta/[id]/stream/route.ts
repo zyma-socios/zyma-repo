@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { withTenant } from "@repo/db";
-import { getSession } from "@/lib/tenant";
+import { can } from "@repo/contracts";
+import { apiForbidden, getApiContext } from "@/lib/app-context";
 import { assertActiveSubscriptionApi } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
@@ -15,11 +16,12 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await getSession();
-  const tenantId = auth?.session.activeOrganizationId;
-  if (!auth || !tenantId) {
-    return new Response("unauthorized", { status: 401 });
-  }
+  const auth = await getApiContext();
+  if (!auth.ok) return auth.response;
+  const { tenantId } = auth.ctx;
+  // Este stream expõe estado do rascunho e a mensagem de erro do pipeline de
+  // transcrição — é conteúdo de prontuário, exige o papel no SERVIDOR (Bloco 1.3).
+  if (!can(auth.ctx.memberRole, "prontuario", "read")) return apiForbidden();
   const blocked = await assertActiveSubscriptionApi(tenantId);
   if (blocked) return blocked;
   const { id: sessionId } = await params;

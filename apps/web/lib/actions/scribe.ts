@@ -37,6 +37,26 @@ function assertCanRecord(ctx: AppContext): string | null {
     : "Somente profissionais de saúde conduzem consultas.";
 }
 
+/**
+ * Autoria da sessão (Épico 14, Bloco 2). `assertCanRecord` só responde "é
+ * profissional de saúde?" e o RLS só garante a clínica — nenhum dos dois impede
+ * o médico B de mexer na consulta do médico A.
+ *
+ * Importa além do óbvio: `approveDraft` grava `approvedBy`, e signature.ts só
+ * deixa O APROVADOR assinar via ICP. Se B aprova a nota de A, a assinatura fica
+ * travada no nome errado — em contexto médico-legal isso não se desfaz depois.
+ * Mesma checagem que signature.ts já faz para documento e entry.
+ */
+const NOT_SESSION_AUTHOR =
+  "Somente quem conduziu a consulta pode revisar este prontuário.";
+
+function assertSessionAuthor(
+  session: { professionalId: string },
+  ctx: AppContext,
+): void {
+  if (session.professionalId !== ctx.userId) throw new Error(NOT_SESSION_AUTHOR);
+}
+
 function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -171,9 +191,10 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
     await withTenant(ctx.tenantId, async (tx) => {
       const session = await tx.consultationSession.findUnique({
         where: { id: sessionId },
-        select: { captureMethod: true },
+        select: { captureMethod: true, professionalId: true },
       });
       if (!session) throw new Error("Sessão não encontrada.");
+      assertSessionAuthor(session, ctx);
       const alreadyAi =
         session.captureMethod === "CELULAR" || session.captureMethod === "COMPUTADOR";
       if (isAiCapture && !alreadyAi) {
@@ -213,6 +234,7 @@ export async function startManualEntry(input: unknown): Promise<ActionResult> {
     await withTenant(ctx.tenantId, async (tx) => {
       const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
       if (!session) throw new Error("Sessão não encontrada.");
+      assertSessionAuthor(session, ctx);
 
       const appointmentId = await resolveAppointmentId(tx, ctx, session);
       const draft = await tx.prontuarioDraft.create({
@@ -258,16 +280,31 @@ export async function createPairingToken(
   const token = randomBytes(16).toString("base64url");
   const expiresAt = new Date(Date.now() + 10 * 60_000); // 10 min
 
-  await withTenant(ctx.tenantId, async (tx) => {
-    await tx.consultationSession.update({
-      where: { id: parsed.data.sessionId },
-      data: {
-        pairingTokenHash: sha256(token),
-        pairingExpiresAt: expiresAt,
-        pairingUsedAt: null,
-      },
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      // Buscar antes de atualizar: sem isto, qualquer médico da clínica gerava
+      // um QR para a consulta de outro (o update era cego).
+      const session = await tx.consultationSession.findUnique({
+        where: { id: parsed.data.sessionId },
+        select: { professionalId: true },
+      });
+      if (!session) throw new Error("Sessão não encontrada.");
+      assertSessionAuthor(session, ctx);
+      await tx.consultationSession.update({
+        where: { id: parsed.data.sessionId },
+        data: {
+          pairingTokenHash: sha256(token),
+          pairingExpiresAt: expiresAt,
+          pairingUsedAt: null,
+        },
+      });
     });
-  });
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Falha ao gerar o pareamento.",
+    };
+  }
 
   return { ok: true, data: { token, expiresAt: expiresAt.toISOString() } };
 }
@@ -324,9 +361,26 @@ export async function getAudioUploadUrl(
   if (denied) return { ok: false, error: denied };
 
   const parsed = z
-    .object({ sessionId: z.string().min(1), mimeType: z.string().default("audio/webm") })
+    .object({
+      // sessionId entra CRU na chave do storage — restringir ao charset de cuid
+      // impede path traversal ("../outro-tenant/...") na montagem da chave (5.3).
+      sessionId: z.string().regex(/^[A-Za-z0-9_-]+$/, "Sessão inválida."),
+      mimeType: z.string().default("audio/webm"),
+    })
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+
+  // E a sessão precisa existir nesta clínica, com o usuário como autor.
+  const session = await withTenant(ctx.tenantId, (tx) =>
+    tx.consultationSession.findUnique({
+      where: { id: parsed.data.sessionId },
+      select: { professionalId: true },
+    }),
+  );
+  if (!session) return { ok: false, error: "Sessão não encontrada." };
+  if (session.professionalId !== ctx.userId) {
+    return { ok: false, error: NOT_SESSION_AUTHOR };
+  }
 
   const key = `tmp-audio/${ctx.tenantId}/${parsed.data.sessionId}/${Date.now()}.webm`;
   const { url } = await buildStorage().getUploadUrl({
@@ -349,6 +403,7 @@ export async function finalizeRecording(input: unknown): Promise<ActionResult> {
     const { draftId } = await withTenant(ctx.tenantId, async (tx) => {
       const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
       if (!session) throw new Error("Sessão não encontrada.");
+      assertSessionAuthor(session, ctx);
       if (session.draftId) throw new Error("Esta consulta já tem um rascunho.");
 
       const appointmentId = await resolveAppointmentId(tx, ctx, session);
@@ -407,6 +462,9 @@ export async function retryProcessing(input: unknown): Promise<ActionResult> {
     tx.consultationSession.findUnique({ where: { id: sessionId } }),
   );
   if (!session?.draftId) return { ok: false, error: "Sessão sem rascunho." };
+  if (session.professionalId !== ctx.userId) {
+    return { ok: false, error: NOT_SESSION_AUTHOR };
+  }
 
   const service = buildScribeService(ctx.tenantId);
   try {
@@ -436,6 +494,7 @@ export async function discardSession(input: unknown): Promise<ActionResult> {
     await withTenant(ctx.tenantId, async (tx) => {
       const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
       if (!session) throw new Error("Sessão não encontrada.");
+      assertSessionAuthor(session, ctx);
       if (session.draftId) {
         await tx.prontuarioDraft.update({
           where: { id: session.draftId },
@@ -478,6 +537,7 @@ export async function saveDraftEdits(input: unknown): Promise<ActionResult> {
     await withTenant(ctx.tenantId, async (tx) => {
       const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
       if (!session?.draftId) throw new Error("Sessão sem rascunho.");
+      assertSessionAuthor(session, ctx);
       await tx.prontuarioDraft.update({
         where: { id: session.draftId },
         data: {
@@ -504,8 +564,11 @@ export async function approveSession(
   input: unknown,
 ): Promise<ActionResult<{ entryId: string }>> {
   const ctx = await requireAppContext();
-  const denied = assertCanRecord(ctx);
-  if (denied) return { ok: false, error: denied };
+  // Aprovar é `prontuario:approve` na matriz, não `create` (que é o que o
+  // assertCanRecord verifica) — a ação certa para a operação certa.
+  if (!can(ctx.memberRole, "prontuario", "approve")) {
+    return { ok: false, error: "Somente profissionais de saúde aprovam prontuários." };
+  }
 
   const parsed = ApproveSessionSchema.safeParse(input);
   if (!parsed.success) {
@@ -517,6 +580,10 @@ export async function approveSession(
     tx.consultationSession.findUnique({ where: { id: sessionId } }),
   );
   if (!session?.draftId) return { ok: false, error: "Sessão sem rascunho." };
+  // Autoria: aprovar grava approvedBy, e só o aprovador assina via ICP depois.
+  if (session.professionalId !== ctx.userId) {
+    return { ok: false, error: NOT_SESSION_AUTHOR };
+  }
 
   try {
     // Persiste as edições finais + flags "editado" antes do snapshot.

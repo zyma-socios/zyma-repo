@@ -8,7 +8,8 @@
  */
 import { NextResponse } from "next/server";
 import { DeepgramClient } from "@deepgram/sdk";
-import { getSession } from "@/lib/tenant";
+import { can } from "@repo/contracts";
+import { apiForbidden, getApiContext } from "@/lib/app-context";
 import { assertActiveSubscriptionApi } from "@/lib/billing";
 
 export const runtime = "nodejs";
@@ -16,16 +17,14 @@ export const runtime = "nodejs";
 const TTL_SECONDS = 60;
 
 export async function POST() {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "não autenticado" }, { status: 401 });
-  }
+  const auth = await getApiContext();
+  if (!auth.ok) return auth.response;
+  const { tenantId } = auth.ctx;
+  // Este token habilita STREAMING DE TRANSCRIÇÃO de consulta: é capacidade de
+  // quem grava prontuário, não de qualquer pessoa autenticada (Bloco 1.3).
+  if (!can(auth.ctx.memberRole, "prontuario", "create")) return apiForbidden();
 
   // Token pago: clínica sem assinatura ativa não cunha transcrição (402).
-  const tenantId = session.session.activeOrganizationId;
-  if (!tenantId) {
-    return NextResponse.json({ error: "sem clínica ativa" }, { status: 403 });
-  }
   const blocked = await assertActiveSubscriptionApi(tenantId);
   if (blocked) return blocked;
 

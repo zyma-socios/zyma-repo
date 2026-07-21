@@ -106,5 +106,17 @@ export async function getDocumentUrl(
   if (!doc) return { ok: false, error: "Documento não encontrado." };
   // Épico 5: com assinatura ICP, o download é a versão assinada.
   const { url } = await buildStorage().getDownloadUrl(doc.signedPdfKey ?? doc.pdfKey, 900);
+  // Acesso a documento clínico SEM trilha é achado de auditoria LGPD (5.4):
+  // registrar quem baixou, o quê e quando.
+  await withTenant(ctx.tenantId, (tx) =>
+    tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "document.downloaded",
+        metadata: { documentId, patientId: doc.patientId, kind: doc.kind },
+      },
+    }),
+  );
   return { ok: true, data: { url } };
 }

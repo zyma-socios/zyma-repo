@@ -2,9 +2,10 @@
 
 import { headers } from "next/headers";
 import { prisma, withTenant } from "@repo/db";
-import { CompleteOnboardingProfileSchema } from "@repo/contracts";
+import { CompleteOnboardingProfileSchema, can } from "@repo/contracts";
 import { auth } from "@/lib/auth";
 import { getSession } from "@/lib/tenant";
+import { assertDoctorWithinPlan } from "@/lib/actions/team";
 
 /**
  * Passo de perfil do onboarding (§3.0 das regras de negócio):
@@ -34,7 +35,10 @@ export async function completeOnboardingProfile(
   const membership = await prisma.member.findFirst({
     where: { userId: session.user.id, organizationId },
   });
-  if (!membership || !membership.role.includes("ADMIN")) {
+  // Via matriz (`organization:update`), não `role.includes("ADMIN")` ad-hoc —
+  // que é exatamente o que lib/permissions.ts proíbe. Bônus: parseMemberRoles
+  // faz trim, então "MEDICO, ADMIN" também é reconhecido (Épico 14, Bloco 6.7).
+  if (!membership || !can(membership.role, "organization", "update")) {
     return { ok: false, error: "Você não administra esta clínica." };
   }
 
@@ -53,6 +57,11 @@ export async function completeOnboardingProfile(
       await prisma.user.update({ where: { id: session.user.id }, data: { crm } });
     }
     if (!membership.role.includes("MEDICO")) {
+      // Virar MEDICO consome um assento cobrado — mesmo teto que team.ts aplica
+      // ao promover/convidar. Sem isto, o ADMIN se auto-promovia aqui e furava
+      // o limite do plano, virando médico extra não cobrado (Épico 14, 5.4).
+      const overLimit = await assertDoctorWithinPlan(organizationId);
+      if (overLimit) return { ok: false, error: overLimit };
       // Via plugin para disparar o syncSeatQuantity (fundador conta como seat).
       await auth.api.updateMemberRole({
         body: {

@@ -20,6 +20,7 @@ export default async function PacientesPage({
   searchParams: Promise<{ q?: string; novo?: string }>;
 }) {
   const ctx = await requireAppContext();
+  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read");
   const { q, novo } = await searchParams;
 
   // Seed lazy das colunas default no primeiro acesso da clínica.
@@ -57,7 +58,9 @@ export default async function PacientesPage({
       if (t <= now && (!m.last || t > m.last.getTime())) m.last = a.startsAt;
       if (t > now && (!m.next || t < m.next.getTime())) m.next = a.startsAt;
     }
-    if (a.draft?.state === "AGUARDANDO_REVISAO") m.draftReady = true;
+    // Rascunho pendente é metadado de prontuário: só para quem tem o papel
+    // (Épico 14, Bloco 1.3) — senão vai no payload RSC da SECRETARIA.
+    if (canSeeProntuario && a.draft?.state === "AGUARDANDO_REVISAO") m.draftReady = true;
     if (a.doctorId === ctx.userId) m.isMine = true;
     meta.set(a.patientId, m);
   }

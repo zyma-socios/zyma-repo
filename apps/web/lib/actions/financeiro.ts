@@ -23,6 +23,7 @@ import {
 } from "@repo/contracts";
 import { buildInstallments, computePayout, expandMonthlyRecurrence } from "@repo/core";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
+import { assertTenantMember } from "@/lib/authz";
 import {
   cardFeeCents,
   ensureFinanceDefaults,
@@ -104,6 +105,12 @@ export async function createTransaction(
           select: { id: true },
         });
         if (!patient) throw new Error("Paciente não encontrado.");
+      }
+      // professionalId é id de PESSOA vindo do cliente e entra no cálculo de
+      // repasse — member/user são da camada de auth (sem RLS), então precisa da
+      // guarda explícita (Épico 14, 5.2).
+      if (data.professionalId) {
+        await assertTenantMember(ctx.tenantId, data.professionalId);
       }
 
       const firstDue = parseDateInput(data.dueDateISO);
@@ -717,6 +724,9 @@ export async function upsertPayoutRule(input: unknown): Promise<ActionResult> {
   const data = parsed.data;
 
   try {
+    // Regra de repasse é a base do cálculo do que se paga a alguém: o
+    // professionalId precisa ser membro desta clínica (Épico 14, 5.2).
+    await assertTenantMember(ctx.tenantId, data.professionalId);
     await withTenant(ctx.tenantId, async (tx) => {
       await tx.payoutRule.upsert({
         where: {
@@ -1063,9 +1073,15 @@ export async function issueReceipt(
   transactionId: string,
 ): Promise<ActionResult<{ url: string }>> {
   const ctx = await requireAppContext();
-  // Mesmo RBAC do download de documentos (v1): profissional e gestão.
-  if (!can(ctx.memberRole, "document", "read")) {
-    return { ok: false, error: "Somente profissionais e gestão emitem recibos." };
+  // Recibo é operação FINANCEIRA, não de documento clínico (Épico 14, 5.4):
+  // gatear por `document:read` deixava qualquer MEDICO emitir recibo da receita
+  // de outro profissional. Gestão e recepção emitem qualquer um; o profissional
+  // só do próprio (read_own) — a checagem de dono vem depois de carregar.
+  const canAllFinance = can(ctx.memberRole, "financeiro", "read_all");
+  const canRecordIncome = can(ctx.memberRole, "financeiro", "record_income");
+  const canOwnFinance = can(ctx.memberRole, "financeiro", "read_own");
+  if (!canAllFinance && !canRecordIncome && !canOwnFinance) {
+    return { ok: false, error: "Você não tem permissão para emitir recibos." };
   }
 
   try {
@@ -1074,6 +1090,14 @@ export async function issueReceipt(
     );
     if (!target || target.type !== "RECEITA") {
       return { ok: false, error: "Lançamento não encontrado." };
+    }
+    // Quem só tem read_own emite recibo apenas da própria receita.
+    if (
+      !canAllFinance &&
+      !canRecordIncome &&
+      target.professionalId !== ctx.userId
+    ) {
+      return { ok: false, error: "Este lançamento é de outro profissional." };
     }
     if (target.status !== "REALIZADO" || target.amountCents <= 0) {
       return { ok: false, error: "Recibo só para receita recebida." };

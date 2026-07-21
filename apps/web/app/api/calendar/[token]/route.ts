@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { prisma, withTenant } from "@repo/db";
+import { withFeedToken, withTenant } from "@repo/db";
 
 /**
  * Feed ICS privado (handoff-agenda §6): GET /api/calendar/{token}.ics
@@ -15,7 +15,11 @@ export async function GET(
   const { token: raw } = await params;
   const token = raw.replace(/\.ics$/i, "");
 
-  const feed = await prisma.calendarFeed.findUnique({ where: { token } });
+  // CalendarFeed está sob RLS: o lookup anônimo passa pela política
+  // public_token_lookup, que exige o guc app.feed_token (ver withFeedToken).
+  const feed = await withFeedToken(token, (tx) =>
+    tx.calendarFeed.findUnique({ where: { token } }),
+  );
   if (!feed) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }

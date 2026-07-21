@@ -24,6 +24,9 @@ export default async function ConsultaSessionPage({
   searchParams: Promise<{ t?: string }>;
 }) {
   const ctx = await requireAppContext();
+  // Conteúdo clínico: gate no SERVIDOR (Épico 14, 1.2). canStart abaixo é só
+  // decoração de UI — não protege a rota.
+  if (!can(ctx.memberRole, "prontuario", "read")) redirect("/");
   const { sessionId } = await params;
   const { t: pairingToken } = await searchParams;
 

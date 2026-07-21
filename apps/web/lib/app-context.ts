@@ -27,6 +27,54 @@ export interface RequireAppContextOptions {
   skipBillingGate?: boolean;
 }
 
+/** Contexto mínimo para rotas de API (sem clinicName/role de exibição). */
+export interface ApiContext {
+  userId: string;
+  tenantId: string;
+  /** `member.role` cru (CSV) — entrada do `can()`. */
+  memberRole: string;
+}
+
+/**
+ * Equivalente do requireAppContext para ROTAS de API (Épico 14): resolve sessão,
+ * clínica e papel, mas devolve uma `Response` em vez de redirecionar — redirect()
+ * é para páginas. Combine com `can()` para o gate de papel:
+ *
+ *   const auth = await getApiContext();
+ *   if (!auth.ok) return auth.response;
+ *   if (!can(auth.ctx.memberRole, "prontuario", "read")) return forbidden();
+ */
+export async function getApiContext(): Promise<
+  { ok: true; ctx: ApiContext } | { ok: false; response: Response }
+> {
+  const session = await getSession();
+  const tenantId = session?.session.activeOrganizationId;
+  if (!session || !tenantId) {
+    return {
+      ok: false,
+      response: Response.json({ error: "unauthorized" }, { status: 401 }),
+    };
+  }
+  const membership = await prisma.member.findFirst({
+    where: { userId: session.user.id, organizationId: tenantId },
+  });
+  if (!membership) {
+    return {
+      ok: false,
+      response: Response.json({ error: "forbidden" }, { status: 403 }),
+    };
+  }
+  return {
+    ok: true,
+    ctx: { userId: session.user.id, tenantId, memberRole: membership.role },
+  };
+}
+
+/** 403 padrão das rotas de API quando o papel não tem a permissão. */
+export function apiForbidden(): Response {
+  return Response.json({ error: "forbidden" }, { status: 403 });
+}
+
 /**
  * Guard das telas do app: exige sessão + clínica ativa, resolve o papel RBAC
  * da membership e aplica o gating de assinatura (status ∉ {TRIALING, ACTIVE}

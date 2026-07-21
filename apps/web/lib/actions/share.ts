@@ -44,6 +44,27 @@ export async function createShareLink(
   }
   const { patientId, entryId, scope, expiresInDays, secondFactorType } = parsed.data;
 
+  // PatientShareLink NÃO tem RLS (o portal /p/[token] resolve o link sem
+  // sessão), então aqui o RLS não salva: patientId/entryId vêm do cliente e
+  // precisam ser validados SOB o tenant antes de virar link público
+  // (Épico 14, 5.3). Sem isto dava para publicar dado de outra clínica.
+  const owned = await withTenant(ctx.tenantId, async (tx) => {
+    const patient = await tx.patient.findUnique({
+      where: { id: patientId },
+      select: { id: true },
+    });
+    if (!patient) return false;
+    if (!entryId) return true;
+    // O entry precisa ser DO MESMO paciente: sem amarrar os dois, dava para
+    // publicar o registro do paciente Y protegido pelo 2º fator do paciente X.
+    const entry = await tx.prontuarioEntry.findFirst({
+      where: { id: entryId, draft: { appointment: { patientId } } },
+      select: { id: true },
+    });
+    return !!entry;
+  });
+  if (!owned) return { ok: false, error: "Paciente ou registro não encontrado." };
+
   // 2º fator: código de 6 dígitos (o médico comunica ao paciente) OU
   // data de nascimento (exige cadastro com nascimento preenchido).
   let code: string | null = null;

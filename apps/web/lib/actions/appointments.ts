@@ -2,14 +2,16 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { prisma, withTenant } from "@repo/db";
+import { withTenant } from "@repo/db";
 import {
   CancelAppointmentSchema,
   CreateAppointmentSchema,
   RescheduleAppointmentSchema,
   UpdateAppointmentSchema,
+  can,
 } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
+import { assertTenantMember } from "@/lib/authz";
 import { systemCategoryId } from "@/lib/finance";
 
 /**
@@ -26,12 +28,19 @@ export async function createAppointment(
   input: unknown,
 ): Promise<ActionResult<{ id: string }>> {
   const ctx = await requireAppContext();
+  // requireAppContext RESOLVE o papel; quem APLICA é o can() (Épico 14, 5.1).
+  if (!can(ctx.memberRole, "appointment", "create")) {
+    return { ok: false, error: "Você não tem permissão para agendar." };
+  }
   const parsed = CreateAppointmentSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   }
 
   try {
+    // doctorId vem do cliente: sem esta guarda dá para agendar em nome de um
+    // usuário de OUTRA clínica (5.2) — e isso vira professionalId no ledger.
+    await assertTenantMember(ctx.tenantId, parsed.data.doctorId);
     const created = await withTenant(ctx.tenantId, async (tx) => {
       const patient = await tx.patient.findUnique({
         where: { id: parsed.data.patientId },
@@ -101,6 +110,9 @@ export async function createAppointment(
 
 export async function updateAppointment(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "appointment", "update")) {
+    return { ok: false, error: "Você não tem permissão para editar agendamentos." };
+  }
   const parsed = UpdateAppointmentSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
@@ -108,6 +120,7 @@ export async function updateAppointment(input: unknown): Promise<ActionResult> {
   const { appointmentId, ...data } = parsed.data;
 
   try {
+    await assertTenantMember(ctx.tenantId, data.doctorId);
     await withTenant(ctx.tenantId, async (tx) => {
       // Guarda de tenant: a FK de Appointment→Patient é simples, então o banco
       // aceitaria um patientId de outra clínica (a checagem de FK ignora RLS
@@ -153,6 +166,9 @@ export async function updateAppointment(input: unknown): Promise<ActionResult> {
 
 export async function rescheduleAppointment(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "appointment", "update")) {
+    return { ok: false, error: "Você não tem permissão para reagendar." };
+  }
   const parsed = RescheduleAppointmentSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
 
@@ -184,6 +200,12 @@ export async function rescheduleAppointment(input: unknown): Promise<ActionResul
 
 export async function cancelAppointment(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
+  // Cancelar é `appointment:delete` na matriz — que MEDICO não possui (gestão e
+  // recepção administram a agenda). Ver "decisões de produto pendentes" no
+  // relatório: se o médico DEVE poder cancelar, a matriz é que muda, não o gate.
+  if (!can(ctx.memberRole, "appointment", "delete")) {
+    return { ok: false, error: "Você não tem permissão para cancelar agendamentos." };
+  }
   const parsed = CancelAppointmentSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Entrada inválida." };
 
@@ -228,17 +250,21 @@ function newToken(): string {
 
 /**
  * Gera um novo token do feed (rotacionar) — o link antigo para de funcionar.
- * CalendarFeed não tem RLS (lookup anônimo por token na rota ICS); escopo
- * garantido aqui por tenantId+userId no upsert.
+ * CalendarFeed está sob RLS: a política tenant_isolation cobre as operações da
+ * clínica (por isso o withTenant), enquanto o lookup anônimo da rota ICS passa
+ * pela public_token_lookup (ver withFeedToken). O escopo por usuário vem do
+ * unique (tenantId, userId).
  */
 export async function rotateCalendarFeed(): Promise<ActionResult<{ token: string }>> {
   const ctx = await requireAppContext();
   const token = newToken();
-  await prisma.calendarFeed.upsert({
-    where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } },
-    create: { tenantId: ctx.tenantId, userId: ctx.userId, token },
-    update: { token },
-  });
+  await withTenant(ctx.tenantId, (tx) =>
+    tx.calendarFeed.upsert({
+      where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } },
+      create: { tenantId: ctx.tenantId, userId: ctx.userId, token },
+      update: { token },
+    }),
+  );
   revalidatePath("/agenda");
   return { ok: true, data: { token } };
 }

@@ -8,6 +8,8 @@ import {
   InviteMemberSchema,
   UpdateMemberRoleSchema,
   can,
+  parseMemberRoles,
+  removesLastAdmin,
 } from "@repo/contracts";
 import { auth } from "@/lib/auth";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
@@ -56,8 +58,18 @@ function pluginErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function assertCanManageTeam(ctx: AppContext): string | null {
-  return can(ctx.memberRole, "team", "create")
+/**
+ * Ação PRECISA por operação (Épico 14, Bloco 6.4): antes tudo usava
+ * `team:create`, então não dava para conceder "convidar" sem conceder também
+ * "promover" e "remover" — e `update`/`delete` existiam na matriz sem uso.
+ * Hoje só ADMIN tem as quatro, então isto não muda comportamento; muda a
+ * expressividade, para o dia em que existir um papel intermediário.
+ */
+function assertCanManageTeam(
+  ctx: AppContext,
+  action: "create" | "update" | "delete" = "create",
+): string | null {
+  return can(ctx.memberRole, "team", action)
     ? null
     : "Somente a gestão da clínica gerencia a equipe.";
 }
@@ -66,7 +78,7 @@ function assertCanManageTeam(ctx: AppContext): string | null {
  * Teto de médicos do plano (Épico 2): adicionar um MEDICO além do máximo é
  * bloqueado com orientação de upgrade. `null` = dentro do limite.
  */
-async function assertDoctorWithinPlan(tenantId: string): Promise<string | null> {
+export async function assertDoctorWithinPlan(tenantId: string): Promise<string | null> {
   const limits = await getPlanLimits(tenantId);
   if (limits.maxDoctors === null) return null;
   const current = await countMedicoSeats(tenantId);
@@ -165,7 +177,7 @@ export async function resendInvitation(invitationId: string): Promise<ActionResu
 
 export async function cancelInvitation(invitationId: string): Promise<ActionResult> {
   const ctx = await requireAppContext();
-  const denied = assertCanManageTeam(ctx);
+  const denied = assertCanManageTeam(ctx, "delete");
   if (denied) return { ok: false, error: denied };
 
   try {
@@ -185,7 +197,7 @@ export async function cancelInvitation(invitationId: string): Promise<ActionResu
 
 export async function updateMemberRole(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
-  const denied = assertCanManageTeam(ctx);
+  const denied = assertCanManageTeam(ctx, "update");
   if (denied) return { ok: false, error: denied };
 
   const parsed = UpdateMemberRoleSchema.safeParse(input);
@@ -197,6 +209,32 @@ export async function updateMemberRole(input: unknown): Promise<ActionResult> {
     return { ok: false, error: "Membro não encontrado." };
   }
   if (member.role === role) return { ok: true };
+
+  // Defesa em profundidade (Épico 14, Bloco 3). Delegar isto ao Better Auth não
+  // basta: o plugin só barra quando existe UM ÚNICO ADMIN, então com dois ADMINs
+  // o fundador se rebaixa sozinho, perde gestão e financeiro e não reverte. Pior,
+  // o plugin conta ADMIN com `role.split(",").includes("ADMIN")` SEM trim,
+  // enquanto o nosso can() usa parseMemberRoles (COM trim): um papel gravado
+  // como "MEDICO, ADMIN" concede ADMIN aqui e não conta lá — aí o lockout total
+  // vira real. Por isso checamos aqui, com o MESMO parser do can().
+  const currentRoles = parseMemberRoles(member.role);
+  const nextRoles = parseMemberRoles(role);
+
+  if (member.userId === ctx.userId && !nextRoles.includes("ADMIN")) {
+    return {
+      ok: false,
+      error:
+        "Você não pode remover o próprio acesso de gestão. Peça a outra pessoa da gestão.",
+    };
+  }
+  if (currentRoles.includes("ADMIN") && !nextRoles.includes("ADMIN")) {
+    const admins = await prisma.member.count({
+      where: { organizationId: ctx.tenantId, role: { contains: "ADMIN" } },
+    });
+    if (removesLastAdmin(member.role, role, admins)) {
+      return { ok: false, error: "A clínica precisa de ao menos uma pessoa na gestão." };
+    }
+  }
 
   // Promover a MEDICO conta um seat novo — respeita o teto do plano.
   if (role.includes("MEDICO") && !member.role.includes("MEDICO")) {
@@ -229,7 +267,7 @@ export async function updateMemberRole(input: unknown): Promise<ActionResult> {
 
 export async function removeMember(memberId: string): Promise<ActionResult> {
   const ctx = await requireAppContext();
-  const denied = assertCanManageTeam(ctx);
+  const denied = assertCanManageTeam(ctx, "delete");
   if (denied) return { ok: false, error: denied };
 
   const member = await prisma.member.findUnique({ where: { id: memberId } });

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { addDays } from "date-fns";
 import { can } from "@repo/contracts";
-import { prisma } from "@repo/db";
+import { prisma, withTenant } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { AgendaClient } from "@/components/agenda/agenda-client";
@@ -37,24 +37,31 @@ export default async function AgendaPage() {
       where: { organizationId: ctx.tenantId },
       select: { userId: true, role: true, user: { select: { name: true } } },
     }),
-    prisma.calendarFeed.findUnique({
-      where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } },
-    }),
+    // CalendarFeed está sob RLS (tenant_isolation): precisa de contexto de
+    // tenant. Com o client base a leitura vinha vazia e o upsert seguinte
+    // estourava — era o que derrubava a Agenda.
+    withTenant(ctx.tenantId, (tx) =>
+      tx.calendarFeed.findUnique({
+        where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } },
+      }),
+    ),
   ]);
 
   // Feed ICS: cria o token na primeira visita (rotacionável no dialog).
   const feedToken =
     feed?.token ??
     (
-      await prisma.calendarFeed.upsert({
-        where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } },
-        create: {
-          tenantId: ctx.tenantId,
-          userId: ctx.userId,
-          token: randomBytes(24).toString("base64url"),
-        },
-        update: {},
-      })
+      await withTenant(ctx.tenantId, (tx) =>
+        tx.calendarFeed.upsert({
+          where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } },
+          create: {
+            tenantId: ctx.tenantId,
+            userId: ctx.userId,
+            token: randomBytes(24).toString("base64url"),
+          },
+          update: {},
+        }),
+      )
     ).token;
 
   // Profissionais que atendem (MEDICO/ADMIN) — filtro e campo do dialog.

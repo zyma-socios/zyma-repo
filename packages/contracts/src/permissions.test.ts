@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, parseMemberRoles } from "./permissions";
+import { can, parseMemberRoles, removesLastAdmin } from "./permissions";
 
 describe("parseMemberRoles", () => {
   it("parseia papel simples e composto (CSV com espaços)", () => {
@@ -44,11 +44,11 @@ describe("can", () => {
   });
 
   it("financeiro: SECRETARIA lança, MEDICO lê, ADMIN gerencia", () => {
-    expect(can("SECRETARIA", "financeiro", "record")).toBe(true);
-    expect(can("SECRETARIA", "financeiro", "manage")).toBe(false);
-    expect(can("MEDICO", "financeiro", "read")).toBe(true);
-    expect(can("MEDICO", "financeiro", "record")).toBe(false);
-    expect(can("ADMIN", "financeiro", "manage")).toBe(true);
+    expect(can("SECRETARIA", "financeiro", "record_income")).toBe(true);
+    expect(can("SECRETARIA", "financeiro", "manage_expenses")).toBe(false);
+    expect(can("MEDICO", "financeiro", "read_own")).toBe(true);
+    expect(can("MEDICO", "financeiro", "record_income")).toBe(false);
+    expect(can("ADMIN", "financeiro", "manage_expenses")).toBe(true);
   });
 
   it("financeiro v2: ADMIN tudo, MEDICO só o próprio, SECRETARIA só recebimentos", () => {
@@ -84,5 +84,34 @@ describe("can", () => {
     expect(can("ADMIN", "patientStage", "manage")).toBe(true);
     expect(can("MEDICO", "patientStage", "manage")).toBe(false);
     expect(can("SECRETARIA", "patientStage", "manage")).toBe(false);
+  });
+});
+
+/**
+ * Épico 14, Bloco 3: a clínica nunca pode ficar sem gestão. O guard do Better
+ * Auth só cobre o caso de UM único ADMIN e conta papéis sem `.trim()` — estes
+ * testes fixam a nossa regra, que usa o mesmo parser do can().
+ */
+describe("removesLastAdmin", () => {
+  it("bloqueia rebaixar o ÚLTIMO ADMIN", () => {
+    expect(removesLastAdmin("ADMIN", "SECRETARIA", 1)).toBe(true);
+    expect(removesLastAdmin("ADMIN,MEDICO", "MEDICO", 1)).toBe(true);
+  });
+
+  it("permite rebaixar quando existe outra pessoa na gestão", () => {
+    expect(removesLastAdmin("ADMIN", "SECRETARIA", 2)).toBe(false);
+    expect(removesLastAdmin("ADMIN,MEDICO", "MEDICO", 3)).toBe(false);
+  });
+
+  it("papel com ESPAÇO ainda conta como ADMIN (divergência do plugin)", () => {
+    // O Better Auth faria split(",").includes("ADMIN") → " ADMIN" não casa e
+    // ele deixaria passar. Aqui tem que barrar.
+    expect(removesLastAdmin("MEDICO, ADMIN", "MEDICO", 1)).toBe(true);
+    expect(can("MEDICO, ADMIN", "team", "create")).toBe(true);
+  });
+
+  it("não bloqueia quem não era ADMIN, nem quem continua ADMIN", () => {
+    expect(removesLastAdmin("MEDICO", "SECRETARIA", 1)).toBe(false);
+    expect(removesLastAdmin("ADMIN", "ADMIN,MEDICO", 1)).toBe(false);
   });
 });

@@ -23,6 +23,9 @@ export default async function RevisaoPage({
   params: Promise<{ sessionId: string }>;
 }) {
   const ctx = await requireAppContext();
+  // Conteúdo clínico: gate no SERVIDOR (Épico 14, 1.2). canApprove abaixo é só
+  // decoração de UI — esta página entrega transcrição e prontuário estruturado.
+  if (!can(ctx.memberRole, "prontuario", "read")) redirect("/");
   const { sessionId } = await params;
   await ensureTemplates();
 
@@ -90,12 +93,16 @@ export default async function RevisaoPage({
       where: { patientId: patient.id, ...(draft.entry ? { entryId: draft.entry.id } : {}) },
       orderBy: { createdAt: "desc" },
     }),
-    // Share links não têm RLS — filtro explícito por tenant + paciente.
-    (await import("@repo/db")).prisma.patientShareLink.findMany({
-      where: { tenantId: ctx.tenantId, patientId: patient.id, revokedAt: null },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-    }),
+    // Share links não têm RLS — filtro explícito por tenant + paciente, e agora
+    // também gate de papel (`share:read`, Épico 14, Bloco 6.7): listar links
+    // ativos é ver com quem o prontuário foi compartilhado.
+    can(ctx.memberRole, "share", "read")
+      ? (await import("@repo/db")).prisma.patientShareLink.findMany({
+          where: { tenantId: ctx.tenantId, patientId: patient.id, revokedAt: null },
+          orderBy: { createdAt: "desc" },
+          take: 5,
+        })
+      : Promise.resolve([]),
     getSignatureState(),
   ]);
 

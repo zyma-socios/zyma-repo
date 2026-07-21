@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Mic, Stethoscope } from "lucide-react";
@@ -67,6 +68,9 @@ export default async function ConsultasPage({
   searchParams: Promise<{ f?: string }>;
 }) {
   const ctx = await requireAppContext();
+  // Conteúdo clínico: gate no SERVIDOR. SECRETARIA não tem nenhuma concessão em
+  // `prontuario` na matriz — sem isto, bastava navegar pela URL (Épico 14, 1.2).
+  if (!can(ctx.memberRole, "prontuario", "read")) redirect("/");
   const { f } = await searchParams;
   const filter: Filter = f === "revisar" || f === "aprovadas" ? f : "todas";
 

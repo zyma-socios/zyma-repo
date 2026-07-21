@@ -12,6 +12,7 @@ import {
   UserRoundPlus,
   Users,
 } from "lucide-react";
+import { can } from "@repo/contracts";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
@@ -36,6 +37,12 @@ export default async function InicioPage() {
   const ctx = await requireAppContext();
   const db = await tenantDb();
 
+  // O Início é acessível a todos os papéis, mas a fila de rascunhos e os
+  // contadores de prontuário são conteúdo clínico: SECRETARIA não tem
+  // `prontuario:read` na matriz. Condicionamos a QUERY, não só a renderização
+  // (Épico 14, Bloco 1.3) — senão vai tudo no payload RSC.
+  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read");
+
   const now = new Date();
   const weekStart = startOfWeek(now, { weekStartsOn: 1 });
   const [
@@ -56,20 +63,27 @@ export default async function InicioPage() {
         startsAt: { gte: startOfDay(now), lte: endOfDay(now) },
         patient: { is: {} },
       },
-      include: { patient: { select: { id: true, name: true } }, draft: { select: { state: true } } },
+      include: {
+        patient: { select: { id: true, name: true } },
+        draft: { select: { state: true } },
+      },
       orderBy: { startsAt: "asc" },
     }),
-    db.prontuarioDraft.findMany({
-      // idem: o draft depende de appointment→patient (obrigatória em dois níveis).
-      where: { state: "AGUARDANDO_REVISAO", appointment: { patient: { is: {} } } },
-      include: {
-        appointment: {
-          select: { startsAt: true, patient: { select: { id: true, name: true } } },
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-    }),
-    db.prontuarioEntry.count({ where: { signedAt: { gte: weekStart } } }),
+    canSeeProntuario
+      ? db.prontuarioDraft.findMany({
+          // idem: o draft depende de appointment→patient (obrigatória em dois níveis).
+          where: { state: "AGUARDANDO_REVISAO", appointment: { patient: { is: {} } } },
+          include: {
+            appointment: {
+              select: { startsAt: true, patient: { select: { id: true, name: true } } },
+            },
+          },
+          orderBy: { updatedAt: "desc" },
+        })
+      : Promise.resolve([]),
+    canSeeProntuario
+      ? db.prontuarioEntry.count({ where: { signedAt: { gte: weekStart } } })
+      : Promise.resolve(0),
     db.patient.count(),
     db.appointment.count({
       where: { startsAt: { gte: weekStart }, status: { not: "CANCELADO" } },
@@ -94,7 +108,8 @@ export default async function InicioPage() {
     patientName: a.patient.name,
     startsAtISO: a.startsAt.toISOString(),
     status: a.status,
-    draftReady: a.draft?.state === "AGUARDANDO_REVISAO",
+    // Metadado de prontuário: não vai no payload para quem não tem o papel.
+    draftReady: canSeeProntuario && a.draft?.state === "AGUARDANDO_REVISAO",
   }));
 
   return (

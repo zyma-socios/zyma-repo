@@ -238,9 +238,11 @@ model Appointment {
   @@index([tenantId, startsAt])
 }
 
-/// Feed ICS privado por usuário (Conectar calendário). SEM RLS de propósito:
-/// o lookup da rota /api/calendar/[token] é anônimo (sem sessão → sem
-/// app.current_tenant); o segredo é o próprio token e a tabela não tem PHI.
+/// Feed ICS privado por usuário (Conectar calendário). TEM RLS, com duas
+/// políticas (ver sql/enable-rls.sql): tenant_isolation para as operações da
+/// clínica (use withTenant) e public_token_lookup para o lookup anônimo da rota
+/// /api/calendar/[token], que não tem sessão e por isso seta app.feed_token via
+/// withFeedToken — liberando exatamente a linha daquele token.
 /// As consultas do feed são lidas via withTenant DEPOIS de resolver o token.
 model CalendarFeed {
   id        String   @id @default(cuid())

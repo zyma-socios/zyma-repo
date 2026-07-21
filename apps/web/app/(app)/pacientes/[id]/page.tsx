@@ -59,11 +59,14 @@ export default async function PatientPage({
 
   // SECRETARIA não vê documentos clínicos (matriz §3.1) — aba e card somem.
   const canSeeDocuments = can(ctx.memberRole, "document", "read");
+  // ...nem conteúdo de prontuário. O rascunho carrega transcrição e prontuário
+  // estruturado, e a entry é a nota assinada: esconder na UI não basta, o
+  // servidor não pode mandar isso no payload RSC (Épico 14, Bloco 1.1).
+  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read");
 
-  const [appointments, patientDocs] = await Promise.all([
+  const [appointmentsBase, patientDocs] = await Promise.all([
     db.appointment.findMany({
       where: { patientId: id },
-      include: { draft: { include: { entry: true } } },
       orderBy: { startsAt: "desc" },
     }),
     canSeeDocuments
@@ -73,6 +76,20 @@ export default async function PatientPage({
         })
       : Promise.resolve([]),
   ]);
+
+  // Rascunhos só para quem tem prontuario:read — buscados à parte para não
+  // vazarem pelo include (mesmo padrão de lookup por mapa usado abaixo).
+  const drafts = canSeeProntuario
+    ? await db.prontuarioDraft.findMany({
+        where: { appointmentId: { in: appointmentsBase.map((a) => a.id) } },
+        include: { entry: true },
+      })
+    : [];
+  const draftByAppointment = new Map(drafts.map((d) => [d.appointmentId, d]));
+  const appointments = appointmentsBase.map((a) => ({
+    ...a,
+    draft: draftByAppointment.get(a.id) ?? null,
+  }));
 
   const now = new Date();
   const active = appointments.filter((a) => a.status !== "CANCELADO");

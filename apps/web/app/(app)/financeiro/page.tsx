@@ -136,19 +136,26 @@ export default async function FinanceiroPage({
   const accountRows = await db.financeAccount.findMany({
     orderBy: { createdAt: "asc" },
   });
-  const byAccount = await db.financeTransaction.groupBy({
-    by: ["accountId", "type"],
-    where: { status: "REALIZADO", accountId: { not: null } },
-    _sum: { amountCents: true, feeCents: true },
-  });
+  // Saldo por conta é AGREGADO DA CLÍNICA INTEIRA (ignora o filtro por papel
+  // aplicado às transações acima). A matriz diz "SECRETARIA sem agregados" e o
+  // MEDICO é read_own — então só calculamos para quem tem readAll. Sem isto o
+  // saldo ia como prop no payload RSC e o filtro era só visual na aba
+  // (Épico 14, Bloco 4).
   const balanceOf = new Map<string, number>();
-  for (const g of byAccount) {
-    if (!g.accountId) continue;
-    const amount = g._sum.amountCents ?? 0;
-    const fee = g._sum.feeCents ?? 0;
-    const delta =
-      g.type === "RECEITA" ? amount - fee : g.type === "DESPESA" ? -amount : amount;
-    balanceOf.set(g.accountId, (balanceOf.get(g.accountId) ?? 0) + delta);
+  if (permissions.readAll) {
+    const byAccount = await db.financeTransaction.groupBy({
+      by: ["accountId", "type"],
+      where: { status: "REALIZADO", accountId: { not: null } },
+      _sum: { amountCents: true, feeCents: true },
+    });
+    for (const g of byAccount) {
+      if (!g.accountId) continue;
+      const amount = g._sum.amountCents ?? 0;
+      const fee = g._sum.feeCents ?? 0;
+      const delta =
+        g.type === "RECEITA" ? amount - fee : g.type === "DESPESA" ? -amount : amount;
+      balanceOf.set(g.accountId, (balanceOf.get(g.accountId) ?? 0) + delta);
+    }
   }
   const accounts: AccountOption[] = accountRows.map((a) => ({
     id: a.id,
@@ -156,8 +163,10 @@ export default async function FinanceiroPage({
     kind: a.kind,
     cardFeeBps: a.cardFeeBps,
     archived: a.archived,
-    initialCents: a.initialCents,
-    balanceCents: a.initialCents + (balanceOf.get(a.id) ?? 0),
+    // initialCents/balanceCents são saldo da clínica: zerados para quem não tem
+    // readAll (a conta em si continua listável, é só rótulo de lançamento).
+    initialCents: permissions.readAll ? a.initialCents : 0,
+    balanceCents: permissions.readAll ? a.initialCents + (balanceOf.get(a.id) ?? 0) : 0,
   }));
 
   const categoryRows = await db.financeCategory.findMany({
