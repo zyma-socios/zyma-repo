@@ -16,6 +16,8 @@ export * from "./time/sao-paulo";
 
 // Domínio do WhatsApp
 export * from "./whatsapp/phone";
+export * from "./whatsapp/affirmation";
+export * from "./whatsapp/thread-state";
 
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
