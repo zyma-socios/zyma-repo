@@ -9,7 +9,9 @@ import { toast } from "sonner";
 import {
   InviteMemberSchema,
   TEAM_ROLE_LABEL,
+  formatBRL,
   memberRoleLabel,
+  type SeatCostPreview,
   type TeamRole,
 } from "@repo/contracts";
 import {
@@ -354,6 +356,12 @@ function InviteDialog({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<TeamRole>(presetRole);
   const [loading, setLoading] = useState(false);
+  /**
+   * Preço que o servidor devolveu quando o convite gera custo. Enquanto isto
+   * está preenchido, o diálogo mostra a confirmação em vez do formulário.
+   * Quem decide que precisa confirmar é a ACTION, não esta tela.
+   */
+  const [cost, setCost] = useState<SeatCostPreview | null>(null);
 
   // Preset muda conforme o botão que abriu (ex.: "Convidar para a recepção").
   const [lastPreset, setLastPreset] = useState(presetRole);
@@ -362,9 +370,8 @@ function InviteDialog({
     setRole(presetRole);
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const parsed = InviteMemberSchema.safeParse({ email, role });
+  async function send(acceptExtraCost: boolean) {
+    const parsed = InviteMemberSchema.safeParse({ email, role, acceptExtraCost });
     if (!parsed.success) {
       toast.error(parsed.error.issues[0]?.message ?? "Dados inválidos.");
       return;
@@ -372,11 +379,82 @@ function InviteDialog({
     setLoading(true);
     const res = await inviteMember(parsed.data);
     setLoading(false);
-    if (!res.ok) return void toast.error(res.error);
+    if (!res.ok) {
+      // O servidor está pedindo consentimento de custo: mostra o preço.
+      if (res.costConsent) return void setCost(res.costConsent);
+      return void toast.error(res.error);
+    }
     toast.success(`Convite enviado para ${parsed.data.email}.`);
     setEmail("");
+    setCost(null);
     onOpenChange(false);
     router.refresh();
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    void send(false);
+  }
+
+  /*
+   * Etapa de CONFIRMAÇÃO DE CUSTO (Épico 21, Bloco 1.6.1).
+   *
+   * Aparece só quando o servidor disse que o convite gera cobrança. Mostra o
+   * que muda por mês, o proporcional de agora e o novo total — antes de
+   * concluir, não depois na fatura.
+   */
+  if (cost) {
+    return (
+      <Dialog open={open} onOpenChange={(o) => { if (!o) setCost(null); onOpenChange(o); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Este convite aumenta a sua mensalidade</DialogTitle>
+            <DialogDescription>
+              {email} entraria como {cost.extraSeatNumber}º profissional além
+              dos inclusos no seu plano.
+            </DialogDescription>
+          </DialogHeader>
+
+          <dl className="flex flex-col gap-3 rounded-md border border-border bg-surface-2 p-4 text-sm">
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-text-2">Profissional adicional</dt>
+              <dd className="font-semibold tabular-nums">
+                {formatBRL(cost.monthlyCents)}/mês
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-text-2">
+                Cobrado agora, pelos {cost.daysRemaining} dia(s) que restam do
+                ciclo
+              </dt>
+              <dd className="font-semibold tabular-nums">
+                ~{formatBRL(cost.proratedNowCents)}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 border-t border-border pt-3">
+              <dt className="font-medium">Nova mensalidade</dt>
+              <dd className="text-base font-bold tabular-nums">
+                {formatBRL(cost.newMonthlyTotalCents)}/mês
+              </dd>
+            </div>
+          </dl>
+          <p className="text-sm text-muted">
+            O valor proporcional é uma estimativa: quem fecha a conta exata é o
+            Stripe, na próxima fatura. Removendo a pessoa depois, o assento cai
+            e o valor é creditado proporcionalmente.
+          </p>
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setCost(null)}>
+              Voltar
+            </Button>
+            <Button type="button" loading={loading} onClick={() => void send(true)}>
+              Confirmar e convidar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
   }
 
   return (

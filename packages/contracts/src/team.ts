@@ -40,8 +40,35 @@ export const InviteMemberSchema = z.object({
     .email("Informe um e-mail válido.")
     .toLowerCase(),
   role: TeamRoleSchema,
+  /**
+   * Consentimento EXPLÍCITO de custo (Épico 21, Bloco 1.6.1).
+   *
+   * Convidar um profissional além dos inclusos cria o item "Profissional
+   * adicional" no Stripe — hoje isso acontecia sem aviso nenhum: a pessoa
+   * convidava um colega e descobria o aumento na fatura.
+   *
+   * Quem verifica é a ACTION, não a UI: diálogo de confirmação é decoração,
+   * consentimento é o servidor recusar enquanto esta flag não vier.
+   */
+  acceptExtraCost: z.boolean().optional(),
 });
 export type InviteMemberInput = z.infer<typeof InviteMemberSchema>;
+
+/**
+ * Quanto um assento adicional passa a custar. Devolvido pela action quando o
+ * convite gera custo e o consentimento ainda não veio.
+ */
+export interface SeatCostPreview {
+  /** Qual extra este seria (1º, 2º...), para a frase ficar concreta. */
+  extraSeatNumber: number;
+  /** Valor mensal do profissional adicional. */
+  monthlyCents: number;
+  /** Total mensal da clínica depois deste convite. */
+  newMonthlyTotalCents: number;
+  /** Cobrança proporcional AGORA, pelo que resta do ciclo (aproximada). */
+  proratedNowCents: number;
+  daysRemaining: number;
+}
 
 export const UpdateMemberRoleSchema = z.object({
   memberId: z.string().min(1),

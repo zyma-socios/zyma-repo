@@ -10,10 +10,11 @@ import {
   can,
   parseMemberRoles,
   removesLastAdmin,
+  type SeatCostPreview,
 } from "@repo/contracts";
 import { auth } from "@/lib/auth";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
-import { countMedicoSeats } from "@/lib/billing";
+import { countMedicoSeats, previewExtraSeatCost } from "@/lib/billing";
 import { entitlementLimit } from "@/lib/entitlements";
 
 /**
@@ -29,7 +30,7 @@ import { entitlementLimit } from "@/lib/entitlements";
 
 type ActionResult<T = undefined> =
   | { ok: true; data?: T }
-  | { ok: false; error: string };
+  | { ok: false; error: string; costConsent?: SeatCostPreview };
 
 const USUARIOS = "/ajustes/usuarios";
 
@@ -156,6 +157,37 @@ export async function inviteMember(input: unknown): Promise<ActionResult> {
   if (role.includes("MEDICO")) {
     const overLimit = await assertDoctorWithinPlan(ctx.tenantId);
     if (overLimit) return { ok: false, error: overLimit };
+
+    /*
+     * CONSENTIMENTO DE CUSTO (Épico 21, Bloco 1.6.1).
+     *
+     * Convidar além dos inclusos cria o item "Profissional adicional" no
+     * Stripe, com proration. Até aqui isso acontecia em silêncio: a pessoa
+     * convidava um colega e descobria o aumento na fatura.
+     *
+     * A verificação é AQUI, dentro da action. Um diálogo de confirmação na
+     * UI não é consentimento — é decoração que qualquer chamada direta à
+     * server action pula. O que vale é o servidor recusar enquanto
+     * `acceptExtraCost` não vier.
+     */
+    const cost = await previewExtraSeatCost(ctx.tenantId);
+    if (cost && !parsed.data.acceptExtraCost) {
+      return {
+        ok: false,
+        error: "Este convite aumenta a sua mensalidade. Confirme para continuar.",
+        costConsent: cost,
+      };
+    }
+    if (cost) {
+      // O consentimento entra na trilha: se o cliente contestar a cobrança,
+      // existe registro de que ele viu o valor antes de confirmar.
+      await auditTeam(ctx.tenantId, ctx.userId, "team.extra_seat_accepted", {
+        email,
+        monthlyCents: cost.monthlyCents,
+        proratedNowCents: cost.proratedNowCents,
+        newMonthlyTotalCents: cost.newMonthlyTotalCents,
+      });
+    }
   } else if (role.includes("SECRETARIA")) {
     // Épico 21, Bloco 3: `freeSecretaries` deixou de ser decorativo.
     const overLimit = await assertSecretaryWithinPlan(ctx.tenantId);

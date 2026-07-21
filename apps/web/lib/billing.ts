@@ -2,7 +2,12 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { prisma, withTenant, type Subscription } from "@repo/db";
-import { isSubscriptionActive } from "@repo/contracts";
+import {
+  PLANS,
+  isSubscriptionActive,
+  limitOf,
+  type SeatCostPreview,
+} from "@repo/contracts";
 import type { PaymentPort } from "@repo/core";
 import { StripePaymentAdapter } from "@repo/core/adapters";
 
@@ -30,9 +35,28 @@ export function buildPayment(): PaymentPort {
   if (!process.env.STRIPE_SECRET_KEY) {
     throw new Error("Stripe não configurado (STRIPE_SECRET_KEY).");
   }
+  /*
+   * Configuração do Customer Portal (Épico 21b, 3.2).
+   *
+   * ⚠️ A ausência é ERRO EM PRODUÇÃO, nunca "usa o padrão". Sem este id o
+   * Stripe abre o portal com a configuração padrão do painel, que pode ter
+   * troca de plano e cancelamento ligados — e aí existem dois caminhos de
+   * downgrade, só um dos quais reconcilia os assentos.
+   *
+   * É o pior tipo de regressão possível: não quebra nada visivelmente, só
+   * volta a permitir que uma clínica de 10 médicos vire Solo em silêncio.
+   */
+  const portalConfigurationId = process.env.STRIPE_PORTAL_CONFIGURATION_ID;
+  if (isProd && !portalConfigurationId) {
+    throw new Error(
+      "STRIPE_PORTAL_CONFIGURATION_ID ausente em produção. Rode " +
+        "`node scripts/stripe-setup.mjs` com a chave live e cole o id impresso.",
+    );
+  }
   payment ??= new StripePaymentAdapter({
     secretKey: process.env.STRIPE_SECRET_KEY,
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+    portalConfigurationId,
   });
   return payment;
 }
@@ -170,4 +194,72 @@ export async function syncSeatQuantity(tenantId: string): Promise<void> {
       console.error("[billing] falha ao registrar a falha de sync:", auditError);
     }
   }
+}
+
+/* ── Custo de assento adicional (Épico 21, Bloco 1.6.1) ───────────────── */
+
+/**
+ * Quanto custaria convidar mais um profissional de saúde. `null` quando o
+ * convite NÃO gera custo (ainda cabe nos inclusos, ou dev sem Stripe).
+ *
+ * ⚠️ O problema que isto resolve: numa Clínica com 3 inclusos, convidar o 4º
+ * disparava `syncSeatQuantity`, que criava o item "Profissional adicional" no
+ * Stripe com proration — **R$ 129/mês a mais, sem nenhuma confirmação e sem
+ * nenhum aviso**. A pessoa convidava um colega e descobria na fatura.
+ *
+ * A proporcional é CALCULADA aqui, não pedida ao Stripe: um preview de fatura
+ * é uma ida de rede a mais no meio de um convite, e o número que importa para
+ * a decisão é a ordem de grandeza. Por isso a UI diz "aproximadamente" — o
+ * valor exato quem fecha é o Stripe, e mentir precisão seria pior que
+ * arredondar com honestidade.
+ */
+export async function previewExtraSeatCost(
+  tenantId: string,
+): Promise<SeatCostPreview | null> {
+  if (!billingProviders.stripe) return null;
+
+  const { entitlements } = await import("./entitlements");
+  const { values } = await entitlements(tenantId);
+
+  const included = limitOf(values, "included_doctors") ?? 0;
+  const current = await countMedicoSeats(tenantId);
+  // Ainda cabe nos inclusos: convite de graça.
+  if (current + 1 <= included) return null;
+
+  const extraCents = values.extra_doctor_cents;
+  // Plano que não vende adicional (Solo). O teto já barra antes daqui; se
+  // chegou, não há preço para mostrar — e inventar um seria pior.
+  if (typeof extraCents !== "number" || extraCents <= 0) return null;
+
+  const subscription = await getSubscription(tenantId);
+  const periodEnd = subscription?.currentPeriodEnd ?? null;
+
+  // Ciclo de 30 dias como referência quando não há `currentPeriodEnd`
+  // (trial recém-criado). Aproximação declarada, não precisão fingida.
+  const now = Date.now();
+  const daysRemaining = periodEnd
+    ? Math.max(0, Math.ceil((periodEnd.getTime() - now) / 86_400_000))
+    : 30;
+  const cycleDays = subscription?.billingInterval === "year" ? 365 : 30;
+  const proratedNowCents = Math.round(
+    extraCents * (Math.min(daysRemaining, cycleDays) / cycleDays),
+  );
+
+  const extraSeatNumber = current + 1 - included;
+  const baseMonthly = planMonthlyCents(subscription);
+
+  return {
+    extraSeatNumber,
+    monthlyCents: extraCents,
+    newMonthlyTotalCents: baseMonthly + extraCents * extraSeatNumber,
+    proratedNowCents,
+    daysRemaining,
+  };
+}
+
+/** Mensalidade do plano (0 quando não há plano resolvido). */
+function planMonthlyCents(subscription: Subscription | null): number {
+  const planId = subscription?.plan;
+  if (!planId) return 0;
+  return PLANS[planId].monthlyCents;
 }

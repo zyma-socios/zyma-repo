@@ -20,6 +20,17 @@ export interface StripePaymentOptions {
   secretKey: string;
   /** Necessário só para `parseWebhook` (whsec_...). */
   webhookSecret?: string;
+  /**
+   * Configuração do Customer Portal (Épico 21b, 3.2). Criada pelo
+   * `scripts/stripe-setup.mjs`, que desliga troca de plano e cancelamento —
+   * os dois vivem na UI da Zyma, onde dá para perguntar quem continua
+   * atendendo e explicar a retenção do prontuário.
+   *
+   * Sem ela o Stripe usa a configuração PADRÃO do painel, que pode ter tudo
+   * ligado. Por isso quem monta o adapter trata a ausência como erro em
+   * produção — cair no padrão em silêncio é como a porta reabre.
+   */
+  portalConfigurationId?: string;
   /** Permite injetar um client (testes). */
   client?: Stripe;
 }
@@ -70,11 +81,13 @@ export function mapStripeStatus(status: Stripe.Subscription.Status): Subscriptio
 export class StripePaymentAdapter implements PaymentPort {
   private readonly stripe: Stripe;
   private readonly webhookSecret?: string;
+  private readonly portalConfigurationId?: string;
   private readonly priceCache = new Map<string, string>();
 
   constructor(options: StripePaymentOptions) {
     this.stripe = options.client ?? new Stripe(options.secretKey);
     this.webhookSecret = options.webhookSecret;
+    this.portalConfigurationId = options.portalConfigurationId;
   }
 
   /** price.id de um lookup_key (cache por instância — muda só via setup). */
@@ -159,6 +172,12 @@ export class StripePaymentAdapter implements PaymentPort {
       const session = await this.stripe.billingPortal.sessions.create({
         customer: input.customerId,
         return_url: input.returnUrl,
+        // Sem `configuration` o Stripe usa o padrão do painel — que pode ter
+        // troca de plano e cancelamento ligados, furando a reconciliação de
+        // assentos. Quem monta o adapter garante que ela exista em produção.
+        ...(this.portalConfigurationId
+          ? { configuration: this.portalConfigurationId }
+          : {}),
       });
       return { url: session.url };
     } catch (error) {

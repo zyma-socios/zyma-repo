@@ -67,11 +67,23 @@ const PLANS = [
   },
 ];
 
+/**
+ * Lê a key do .env.local. Cuidado com comentário na MESMA linha (o
+ * .env.example vem assim): `KEY="sk_test_..."   # sk_test_... / sk_live_...`.
+ * O dotenv do Next trata isso; um split ingênuo não, e o comentário viajava
+ * junto na key, produzindo um "Invalid API Key" ilegível.
+ */
 function loadKeyFromEnvLocal() {
   try {
     const raw = readFileSync(resolve(process.cwd(), "apps/web/.env.local"), "utf8");
     const line = raw.split(/\r?\n/).find((l) => l.startsWith("STRIPE_SECRET_KEY="));
-    return line?.split("=").slice(1).join("=").replace(/^"|"$/g, "") || undefined;
+    if (!line) return undefined;
+    const value = line.slice("STRIPE_SECRET_KEY=".length).trim();
+    // Valor entre aspas: só o miolo importa; o resto da linha é comentário.
+    const quoted = value.match(/^"([^"]*)"/) ?? value.match(/^'([^']*)'/);
+    if (quoted) return quoted[1] || undefined;
+    // Sem aspas: vale até o primeiro espaço ou #.
+    return value.split(/[\s#]/)[0] || undefined;
   } catch {
     return undefined;
   }
@@ -80,6 +92,15 @@ function loadKeyFromEnvLocal() {
 const KEY = process.env.STRIPE_SECRET_KEY || loadKeyFromEnvLocal();
 if (!KEY) {
   console.error("Defina STRIPE_SECRET_KEY (env ou apps/web/.env.local).");
+  process.exit(1);
+}
+// Falha local e legível em vez de um "Invalid API Key" com 140 asteriscos.
+if (!/^sk_(test|live)_[A-Za-z0-9]+$/.test(KEY)) {
+  console.error(
+    `STRIPE_SECRET_KEY com formato inesperado (${KEY.length} caracteres).\n` +
+      "Confira a linha em apps/web/.env.local: aspas sobrando, espaço ou\n" +
+      "comentário no fim da linha entram na key e o Stripe rejeita.",
+  );
   process.exit(1);
 }
 
@@ -115,6 +136,68 @@ async function ensureProduct(key, name) {
   });
   console.log(`✓ produto criado: ${key} (${product.id})`);
   return product;
+}
+
+/**
+ * Configuração do Customer Portal (Épico 21b, 3.1) — idempotente.
+ *
+ * Por que isto virou código: a restrição estava só no Dashboard, e
+ * configuração em painel é frágil. Daqui a alguns meses alguém religa a troca
+ * de plano sem saber por que estava desligada, e a reconciliação de assentos
+ * volta a ser furada EM SILÊNCIO — que é o pior tipo de regressão, porque não
+ * quebra nada visivelmente.
+ *
+ * O que fica desligado e por quê:
+ * - `subscription_update`: trocar plano é decisão de EQUIPE, não de cobrança.
+ *   O portal do Stripe não tem como perguntar quem continua atendendo.
+ * - `subscription_cancel`: cancelar tem consequência dentro do produto (o
+ *   gate fecha o app, e o médico precisa entender o que acontece com o
+ *   prontuário). Essa conversa é na UI da Zyma.
+ * - e-mail em `customer_update`: alterá-lo no portal muda o cliente no Stripe
+ *   e NÃO a conta na Zyma — divergência silenciosa entre os dois sistemas.
+ *
+ * Não existe endpoint de busca para configuração de portal (só listagem),
+ * então a identificação é por `metadata.key`, mesmo padrão estável dos
+ * produtos.
+ */
+const PORTAL_CONFIG_KEY = "zyma_portal_v1";
+
+async function ensurePortalConfiguration() {
+  const features = {
+    "features[payment_method_update][enabled]": "true",
+    "features[invoice_history][enabled]": "true",
+    // As duas travas do épico: troca de plano e cancelamento saem do portal.
+    "features[subscription_update][enabled]": "false",
+    "features[subscription_cancel][enabled]": "false",
+    // Endereço e CNPJ sim; e-mail não.
+    "features[customer_update][enabled]": "true",
+    "features[customer_update][allowed_updates][0]": "address",
+    "features[customer_update][allowed_updates][1]": "tax_id",
+    "business_profile[headline]": "Zyma — assinatura da sua clínica",
+  };
+
+  const list = await stripe("GET", "billing_portal/configurations?limit=100");
+  const existing = list.data.find((c) => c.metadata?.key === PORTAL_CONFIG_KEY);
+
+  if (existing) {
+    // Idempotente de verdade: reaplica os flags em vez de só encontrar. Se
+    // alguém religou a troca de plano no painel, rodar o script desfaz.
+    const updated = await stripe(
+      "POST",
+      `billing_portal/configurations/${existing.id}`,
+      features,
+    );
+    console.log(`✓ configuração do portal atualizada: ${updated.id}`);
+    return updated.id;
+  }
+
+  const created = await stripe("POST", "billing_portal/configurations", {
+    ...features,
+    "metadata[app]": "zyma",
+    "metadata[key]": PORTAL_CONFIG_KEY,
+  });
+  console.log(`✓ configuração do portal criada: ${created.id}`);
+  return created.id;
 }
 
 /** Price recorrente por lookup_key estável (prices/search). */
@@ -156,10 +239,24 @@ async function ensureCoupon() {
   if (codes.data.length > 0) {
     console.log(`✓ promotion code já existe: ${codes.data[0].code}`);
   } else {
-    const code = await stripe("POST", "promotion_codes", {
-      coupon: COUPON_ID,
-      code: COUPON_ID,
-    });
+    // O Stripe tornou o vínculo polimórfico (changelog 2025-09-30): o antigo
+    // `coupon` no topo virou `promotion[type]=coupon` + `promotion[coupon]`.
+    // Tenta o formato novo e cai no antigo se a conta estiver numa versão
+    // anterior da API — o erro nesse caso é parameter_unknown nos dois lados.
+    let code;
+    try {
+      code = await stripe("POST", "promotion_codes", {
+        "promotion[type]": "coupon",
+        "promotion[coupon]": COUPON_ID,
+        code: COUPON_ID,
+      });
+    } catch (e) {
+      if (e.code !== "parameter_unknown") throw e;
+      code = await stripe("POST", "promotion_codes", {
+        coupon: COUPON_ID,
+        code: COUPON_ID,
+      });
+    }
     console.log(`✓ promotion code criado: ${code.code}`);
   }
 }
@@ -202,6 +299,7 @@ for (const plan of PLANS) {
 }
 
 await ensureCoupon();
+const portalConfigId = await ensurePortalConfiguration();
 
 console.log("\nlookup_key                          price id                        preço");
 console.log("─".repeat(96));
@@ -212,3 +310,7 @@ console.log(
   "\nPronto. O app resolve os prices por lookup_key em runtime — nenhuma env de price é necessária.",
 );
 console.log(`Cupom promocional: ${COUPON_ID} (50% por 3 meses, digitado no checkout).`);
+console.log(
+  `\nConfiguração do Customer Portal: ${portalConfigId}\n` +
+    "  → cole em STRIPE_PORTAL_CONFIGURATION_ID (o id difere entre test e live).",
+);

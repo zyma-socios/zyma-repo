@@ -4,6 +4,7 @@ import { ptBR } from "date-fns/locale";
 import { AlertCircle, CheckCircle2, CreditCard, Info } from "lucide-react";
 import {
   PLANS,
+  PLAN_IDS,
   SUBSCRIPTION_STATUS_LABEL,
   can,
   formatBRL,
@@ -122,6 +123,31 @@ export default async function CobrancaPage({
   const planId = (subscription?.plan ?? null) as PlanId | null;
   const plan = planId ? PLANS[planId] : null;
 
+  /**
+   * O menor plano que comporta a equipe atual (Bloco 1.6.2). Alimenta a saída
+   * do erro de teto e o destaque do picker — o `?plano=` que o `startCheckout`
+   * anexa junto ao erro apontava justamente para o plano REJEITADO.
+   */
+  const planoQueCabe =
+    PLAN_IDS.find((id) => {
+      const max = PLANS[id].maxDoctors;
+      return max === null || medicos <= max;
+    }) ?? null;
+
+  /*
+   * Quando o erro é de teto, o `?plano=` da URL aponta para o plano que
+   * ACABOU de ser recusado — o `startCheckout` anexa os dois juntos. Destacar
+   * ele seria mandar a pessoa bater na mesma porta. O que cabe vence.
+   */
+  const highlightFinal: PlanId =
+    params.erro === "limite-medicos" && planoQueCabe ? planoQueCabe : highlight;
+
+  /** Extras cobrados hoje e quanto eles custam (Bloco 1.6.3). */
+  const extras = plan ? Math.max(0, medicos - plan.includedDoctors) : 0;
+  const extrasMensalCents = plan?.extraDoctorCents
+    ? extras * plan.extraDoctorCents
+    : 0;
+
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       <PageHeader
@@ -157,7 +183,24 @@ export default async function CobrancaPage({
       {params.erro && ERRO_MSG[params.erro] && (
         <Alert variant="destructive">
           <AlertCircle strokeWidth={1.5} />
-          <AlertDescription>{ERRO_MSG[params.erro]}</AlertDescription>
+          <AlertDescription>
+            {ERRO_MSG[params.erro]}
+            {/*
+              Épico 21, Bloco 1.6.2 — o teto era um beco sem saída. A mensagem
+              dizia "escolha um plano maior" sem link, sem comparação e sem
+              ação: um Solo que contratou o segundo médico ficava parado numa
+              frase. Agora o próprio erro diz QUAL plano comporta a equipe e
+              quanto passa a custar.
+            */}
+            {params.erro === "limite-medicos" && planoQueCabe && (
+              <span className="mt-2 block">
+                Com {medicos} profissiona{medicos > 1 ? "is" : "l"}, o plano{" "}
+                <strong>{PLANS[planoQueCabe].name}</strong> comporta a sua
+                equipe por {formatBRL(PLANS[planoQueCabe].monthlyCents)}/mês.
+                Escolha ele abaixo para continuar.
+              </span>
+            )}
+          </AlertDescription>
         </Alert>
       )}
 
@@ -234,6 +277,34 @@ export default async function CobrancaPage({
                     max={plan.maxDoctors ?? Math.max(medicos, plan.includedDoctors)}
                   />
                 )}
+                {/*
+                  Épico 21, Bloco 1.6.3: a página mostrava "N de 3 inclusos" e
+                  parava aí — não dizia quanto os extras custam nem o que
+                  acontece ao remover alguém. Quem paga por assento adicional
+                  merece ver o número.
+                */}
+                {plan && extras > 0 && extrasMensalCents > 0 && (
+                  <p className="mt-1.5 text-xs text-text-2">
+                    {extras} adiciona{extras > 1 ? "is" : "l"} ={" "}
+                    <strong className="tabular-nums">
+                      {formatBRL(extrasMensalCents)}/mês
+                    </strong>
+                    . Removendo alguém, o assento cai e o Stripe credita
+                    proporcionalmente.
+                  </p>
+                )}
+                {plan && extras === 0 && plan.extraDoctorCents && (
+                  <p className="mt-1.5 text-xs text-muted">
+                    Além dos inclusos: {formatBRL(plan.extraDoctorCents)}/mês por
+                    profissional.
+                  </p>
+                )}
+                {plan && !plan.extraDoctorCents && (
+                  <p className="mt-1.5 text-xs text-muted">
+                    Este plano não aceita profissional adicional. Para crescer a
+                    equipe, troque de plano.
+                  </p>
+                )}
               </div>
               <div>
                 <dt className="text-sm text-muted">Consultas com IA no mês</dt>
@@ -276,7 +347,7 @@ export default async function CobrancaPage({
         </Card>
       ) : (
         <PlanPicker
-          highlight={highlight}
+          highlight={highlightFinal}
           action={startCheckout}
           initialInterval={planFromSite?.interval ?? "month"}
           ctaLabel={
