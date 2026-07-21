@@ -145,6 +145,21 @@ model member {
   role           String
   createdAt      DateTime @default(now())
 
+  /// Estado do ASSENTO — separado do papel e da remoção (Épico 21, 1.3.5).
+  ///
+  /// O papel continua MEDICO mesmo com o assento inativo: senão a autoria dos
+  /// prontuários e o histórico deixariam de fazer sentido. O que muda é o
+  /// ACESSO ao workspace daquela clínica.
+  ///
+  /// INATIVO é reversível de propósito — o motivo é comercial (a clínica
+  /// desceu de plano), não disciplinar. Volta com um clique se ela crescer de
+  /// novo. Quem realmente saiu continua sendo REMOVIDO (a linha some), e
+  /// mesmo aí os registros que a pessoa assinou permanecem.
+  seatState     SeatState @default(ACTIVE)
+  seatChangedAt DateTime?
+  /// Por que o assento mudou (ex.: "downgrade para SOLO em 21/07").
+  seatReason    String?
+
   user         user         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -509,6 +524,9 @@ model Subscription {
   plan            Plan?
   billingInterval String? // "month" | "year"
   extraSeatItemId String? // subscription item "Profissional adicional"
+  /// Cancelamento AGENDADO para o fim do ciclo (Épico 21, 1.3.1b). O webhook
+  /// é a fonte da verdade: a UI só lê.
+  cancelAtPeriodEnd Boolean @default(false)
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
@@ -684,6 +702,44 @@ model StripeEvent {
   processedAt DateTime @default(now())
 }
 
+/// Troca de plano pedida na UI da Zyma (Épico 21, 1.3.6).
+///
+/// Existe porque a ORDEM importa: registra a intenção com as desativações
+/// escolhidas → chama o Stripe → aplica as desativações quando o webhook
+/// confirma. Nunca o contrário. Se o Stripe falhar, a intenção morre e a
+/// clínica fica exatamente como estava.
+///
+/// Também é o que torna o downgrade agendado CANCELÁVEL: enquanto está
+/// PENDENTE e o ciclo não virou, dá para desfazer.
+model PlanChangeIntent {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+
+  fromPlan Plan?
+  toPlan   Plan
+  /// "month" | "year"
+  interval String
+  status   PlanChangeStatus @default(PENDENTE)
+
+  /// Quem perde o assento quando isto for aplicado. JSON de userIds — não é
+  /// relação porque `user` é camada de auth (sem RLS) e o ledger aqui é do
+  /// domínio da clínica.
+  deactivateUserIds String @default("[]")
+
+  /// Quando vale. Imediato no upgrade; fim do ciclo pago no downgrade — a
+  /// clínica já pagou até lá, então usa até lá (Épico 21, 1.3.2).
+  effectiveAt DateTime?
+
+  createdBy String
+  createdAt DateTime  @default(now())
+  appliedAt DateTime?
+  /// Motivo da falha, quando status = FALHOU.
+  error     String?
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+}
+
 /// Preferência de UI por PESSOA (Épico 22).
 ///
 /// Nasceu para o "não mostrar mais" do checklist de primeiros passos, e é
@@ -789,6 +845,26 @@ enum SubscriptionStatus {
   ACTIVE
   PAST_DUE
   CANCELED
+}
+
+/// Estado do assento de um membro (Épico 21, 1.3.5). Ver o comentário em
+/// `member.seatState`: o papel não muda, o acesso muda.
+enum SeatState {
+  ACTIVE
+  INACTIVE
+}
+
+/// Ciclo de vida de uma troca de plano pedida na UI (Épico 21, 1.3.6).
+///
+/// A intenção é registrada ANTES de chamar o Stripe e só é APLICADA quando o
+/// webhook confirma. Se o Stripe falhar, ela morre em FALHOU e nada mudou na
+/// clínica — desativar médico por causa de erro de rede é o pior desfecho
+/// possível deste fluxo.
+enum PlanChangeStatus {
+  PENDENTE
+  APLICADA
+  CANCELADA
+  FALHOU
 }
 
 /// Plano comercial (02-regras-de-negocio.md §1.2). Limites vivem em

@@ -3,6 +3,7 @@ import { Prisma, prisma, withTenant } from "@repo/db";
 import { PaymentError } from "@repo/core";
 import type { BillingWebhookEvent } from "@repo/contracts";
 import { billingProviders, buildPayment } from "@/lib/billing";
+import { applyPendingPlanChange } from "@/lib/plan-change";
 import { sendBillingEmail, type BillingEmailKind } from "@/lib/billing-emails";
 
 export const runtime = "nodejs";
@@ -101,6 +102,7 @@ export async function POST(req: NextRequest) {
           plan: snapshot.plan,
           billingInterval: snapshot.billingInterval,
           extraSeatItemId: snapshot.extraSeatItemId,
+          cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
         },
         update: {
           stripeCustomerId: snapshot.stripeCustomerId,
@@ -112,6 +114,7 @@ export async function POST(req: NextRequest) {
           plan: snapshot.plan,
           billingInterval: snapshot.billingInterval,
           extraSeatItemId: snapshot.extraSeatItemId,
+          cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
         },
       });
       await tx.auditLog.create({
@@ -135,6 +138,23 @@ export async function POST(req: NextRequest) {
     }
     console.error("[webhook:stripe] falha ao persistir:", error);
     return NextResponse.json({ error: "persist_failed" }, { status: 500 });
+  }
+
+  /*
+   * PASSO 3 da troca de plano (Épico 21, 1.3.6): agora que o Stripe CONFIRMOU
+   * o plano novo, as desativações escolhidas pela clínica são aplicadas.
+   *
+   * Este é o único ponto do sistema que desativa assento. A UI só registra a
+   * intenção — se o Stripe tivesse falhado lá atrás, nada teria mudado aqui.
+   *
+   * Best-effort e pós-commit: falhar em desativar deixa alguém com acesso a
+   * mais, que é recuperável; derrubar o webhook deixaria a assinatura local
+   * dessincronizada, que é pior.
+   */
+  try {
+    await applyPendingPlanChange(tenantId, snapshot.plan);
+  } catch (error) {
+    console.error("[webhook:stripe] falha ao aplicar troca de plano pendente:", error);
   }
 
   // Side effects pós-commit (best-effort; idempotentes pela StripeEvent).

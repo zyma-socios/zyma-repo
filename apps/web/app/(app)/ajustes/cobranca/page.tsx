@@ -13,7 +13,7 @@ import {
   type PlanId,
   type SubscriptionStatus,
 } from "@repo/contracts";
-import { prisma } from "@repo/db";
+import { prisma, withTenant } from "@repo/db";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
@@ -28,6 +28,7 @@ import {
 import { getAiQuota } from "@/lib/ai-quota";
 import { openCustomerPortal, startCheckout } from "@/lib/actions/billing";
 import { PlanPicker } from "@/components/ajustes/plan-picker";
+import { SubscriptionManager } from "@/components/ajustes/subscription-manager";
 import { PageHeader } from "@/components/dashboard/page-header";
 
 export const dynamic = "force-dynamic";
@@ -147,6 +148,51 @@ export default async function CobrancaPage({
   const extrasMensalCents = plan?.extraDoctorCents
     ? extras * plan.extraDoctorCents
     : 0;
+
+  /* ── Estado da gestão de assinatura (Épico 21, 1.3) ─────────────────── */
+
+  const [trocaAgendada, membrosInativos] = await Promise.all([
+    withTenant(ctx.tenantId, (tx) =>
+      tx.planChangeIntent.findFirst({
+        where: { status: "PENDENTE" },
+        orderBy: { createdAt: "desc" },
+        select: { toPlan: true, effectiveAt: true },
+      }),
+    ),
+    prisma.member.findMany({
+      where: { organizationId: ctx.tenantId, seatState: "INACTIVE" },
+      select: { userId: true, seatReason: true },
+    }),
+  ]);
+
+  const usuariosInativos = membrosInativos.length
+    ? await prisma.user.findMany({
+        where: { id: { in: membrosInativos.map((m) => m.userId) } },
+        select: { id: true, name: true, email: true },
+      })
+    : [];
+  const assentosInativos = membrosInativos.map((m) => {
+    const u = usuariosInativos.find((x) => x.id === m.userId);
+    return {
+      userId: m.userId,
+      name: u?.name ?? "Profissional",
+      email: u?.email ?? "",
+      reason: m.seatReason,
+    };
+  });
+
+  // O menor plano que ainda comporta a equipe — alternativa ao cancelamento.
+  const planMenorQueCabe =
+    PLAN_IDS.find((id) => {
+      if (planId && id === planId) return false;
+      const max = PLANS[id].maxDoctors;
+      const cabe = max === null || medicos <= max;
+      // Só é "menor" se for mais barato que o atual.
+      const maisBarato = planId ? PLANS[id].monthlyCents < PLANS[planId].monthlyCents : false;
+      return cabe && maisBarato;
+    }) ?? null;
+
+  const cancelAgendado = status === "ACTIVE" && !!subscription?.cancelAtPeriodEnd;
 
   return (
     <div className="flex max-w-5xl flex-col gap-6">
@@ -329,18 +375,43 @@ export default async function CobrancaPage({
               )}
             </dl>
 
+            {/*
+              Épico 21, 1.3: trocar de plano e cancelar SAÍRAM do portal do
+              Stripe e vieram para cá. Trocar de plano é decisão de equipe
+              (quem continua atendendo) e cancelar exige explicar a retenção do
+              prontuário — o portal não tem como ter nenhuma das duas
+              conversas. Lá ficam cartão e faturas, que é o que ele faz bem.
+            */}
+            <SubscriptionManager
+              currentPlan={planId}
+              interval={subscription?.billingInterval === "year" ? "year" : "month"}
+              currentPeriodEndISO={subscription?.currentPeriodEnd?.toISOString() ?? null}
+              cancelScheduled={cancelAgendado}
+              scheduledChange={
+                trocaAgendada
+                  ? {
+                      toPlan: trocaAgendada.toPlan,
+                      effectiveAtISO: trocaAgendada.effectiveAt?.toISOString() ?? null,
+                    }
+                  : null
+              }
+              inactiveSeats={assentosInativos}
+              planMenor={planMenorQueCabe}
+            />
+
             <form action={openCustomerPortal}>
-              <Button type="submit">
+              <Button type="submit" variant="secondary">
                 <CreditCard strokeWidth={1.5} />
-                Gerenciar assinatura
+                Cartão e faturas
               </Button>
             </form>
 
             <p className="flex items-start gap-1.5 text-sm text-text-2">
               <Info className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
               <span>
-                Troca de plano, cartão, notas fiscais e cancelamento são
-                gerenciados com segurança pelo portal do Stripe.
+                Cartão e histórico de faturas ficam no portal do Stripe. Plano e
+                cancelamento são aqui, porque mexem na sua equipe e no seu
+                prontuário.
               </span>
             </p>
           </CardContent>

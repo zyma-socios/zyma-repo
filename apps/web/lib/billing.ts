@@ -121,7 +121,11 @@ export async function assertActiveSubscriptionApi(
  */
 export async function countMedicoSeats(tenantId: string): Promise<number> {
   const members = await prisma.member.findMany({
-    where: { organizationId: tenantId },
+    // Épico 21, 1.3.5: só assentos ATIVOS contam. Quem foi desativado por um
+    // downgrade continua MEDICO e continua na lista da equipe, mas não ocupa
+    // assento nem é cobrado — é o que faz o downgrade realmente reduzir a
+    // conta em vez de só mudar o rótulo do plano.
+    where: { organizationId: tenantId, seatState: "ACTIVE" },
     select: { role: true },
   });
   return members.filter((m) => m.role.includes("MEDICO")).length;

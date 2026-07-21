@@ -208,6 +208,8 @@ export const BillingSubscriptionSnapshotSchema = z.object({
   billingInterval: BillingIntervalSchema.nullable(),
   /** id do subscription item "Profissional adicional" (quando existir). */
   extraSeatItemId: z.string().nullable(),
+  /** Cancelamento agendado para o fim do ciclo (Épico 21, 1.3.1b). */
+  cancelAtPeriodEnd: z.boolean().default(false),
 });
 export type BillingSubscriptionSnapshot = z.infer<typeof BillingSubscriptionSnapshotSchema>;
 

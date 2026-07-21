@@ -145,6 +145,9 @@ describe("StripePaymentAdapter.parseWebhook", () => {
         plan: null,
         billingInterval: null,
         extraSeatItemId: null,
+        // Épico 21, 1.3.1b: o cancelamento agendado entrou no snapshot — o
+        // webhook é a fonte da verdade desse estado, e a UI só lê.
+        cancelAtPeriodEnd: false,
       },
     });
   });

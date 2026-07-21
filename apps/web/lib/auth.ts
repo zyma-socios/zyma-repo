@@ -145,10 +145,27 @@ export const auth = betterAuth({
     session: {
       create: {
         before: async (session) => {
-          const membership = await prisma.member.findFirst({
-            where: { userId: session.userId },
-            orderBy: { createdAt: "asc" },
-          });
+          /*
+           * Épico 21, 1.3.8: escolhe a clínica ATIVA mais antiga, não a mais
+           * antiga em absoluto.
+           *
+           * Antes o critério era só `createdAt`, sem olhar o assento. Um
+           * médico inativo na clínica A e ativo na B cairia justamente na A —
+           * ou seja, na única onde ele NÃO pode entrar — e veria a tela de
+           * acesso suspenso mesmo tendo um workspace válido do outro lado.
+           */
+          const membership =
+            (await prisma.member.findFirst({
+              where: { userId: session.userId, seatState: "ACTIVE" },
+              orderBy: { createdAt: "asc" },
+            })) ??
+            // Sem nenhum vínculo ativo, cai no mais antigo mesmo: aí a tela de
+            // acesso suspenso é a resposta certa, e ela precisa de um tenant
+            // para saber com quem a pessoa deve falar.
+            (await prisma.member.findFirst({
+              where: { userId: session.userId },
+              orderBy: { createdAt: "asc" },
+            }));
           return {
             data: { ...session, activeOrganizationId: membership?.organizationId },
           };

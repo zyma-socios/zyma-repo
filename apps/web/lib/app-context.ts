@@ -58,7 +58,20 @@ export async function getApiContext(): Promise<
   const membership = await prisma.member.findFirst({
     where: { userId: session.user.id, organizationId: tenantId },
   });
-  if (!membership) {
+  /*
+   * ⚠️ O gate de assento vale AQUI TAMBÉM (Épico 21, 1.3.5).
+   *
+   * `requireAppContext` é o guard das páginas e das server actions, mas esta
+   * é a porta PARALELA das rotas de API — e ela não olhava o assento. Um
+   * médico desativado num downgrade continua com `member` e continua MEDICO
+   * (por desenho: a autoria dos prontuários depende disso), então passava
+   * direto: cunhava token do Deepgram na conta paga da clínica e lia o stream
+   * das consultas dele, indefinidamente.
+   *
+   * A checagem fica na porta, não em cada rota — repetir em cada handler é
+   * como o furo nasce de novo na próxima rota que alguém criar.
+   */
+  if (!membership || membership.seatState === "INACTIVE") {
     return {
       ok: false,
       response: Response.json({ error: "forbidden" }, { status: 403 }),
@@ -101,6 +114,23 @@ export async function requireAppContext(
   ]);
   // Sessão aponta para uma clínica da qual o usuário não é mais membro.
   if (!membership || !org) redirect("/onboarding");
+
+  /*
+   * ASSENTO INATIVO (Épico 21, 1.3.5) — fail-closed NA PORTA.
+   *
+   * O assento é separado do papel: quem foi desativado por um downgrade
+   * continua MEDICO (senão a autoria dos prontuários deixaria de fazer
+   * sentido), mas perde o acesso ao workspace desta clínica.
+   *
+   * A checagem é aqui, no guard que TODA página e action do grupo (app)
+   * atravessa. Esconder item de menu no cliente não vale nada: server action
+   * é endpoint HTTP.
+   *
+   * O destino é uma tela que EXPLICA (nunca app quebrado nem erro cru), e
+   * quem pertence a outra clínica cai nela — ver `session.create.before` em
+   * lib/auth.ts, que pula vínculos inativos ao escolher a clínica.
+   */
+  if (membership.seatState === "INACTIVE") redirect("/acesso-suspenso");
 
   // Better Auth permite papéis múltiplos ("ADMIN,MEDICO"); para EXIBIÇÃO
   // usamos o primeiro válido (desconhecido cai em SECRETARIA — menor

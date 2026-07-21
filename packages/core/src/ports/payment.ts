@@ -51,4 +51,25 @@ export interface PaymentPort {
   parseWebhook(input: ParseWebhookInput): Promise<BillingWebhookEvent>;
   /** Sincroniza o nº de médicos na assinatura do provedor (item de extras). */
   syncQuantity(input: SyncQuantityInput): Promise<void>;
+  /**
+   * Troca de plano (Épico 21, 1.3.2). `timing: "immediate"` aplica agora com
+   * proration (upgrade); `"end_of_cycle"` AGENDA para a virada do ciclo pago
+   * (downgrade) — a clínica já pagou até lá, então usa até lá.
+   */
+  changePlan(input: ChangePlanInput): Promise<void>;
+  /** Desfaz um downgrade agendado que ainda não virou o ciclo. */
+  cancelScheduledPlanChange(input: { stripeSubId: string }): Promise<void>;
+  /** Cancelamento no fim do ciclo pago (nunca imediato — 1.3.1b). */
+  cancelAtPeriodEnd(input: { stripeSubId: string }): Promise<void>;
+  /** Desfaz o cancelamento agendado. */
+  resumeSubscription(input: { stripeSubId: string }): Promise<void>;
+}
+
+export interface ChangePlanInput {
+  stripeSubId: string;
+  planId: PlanId;
+  interval: BillingInterval;
+  /** Nº de profissionais que a clínica terá DEPOIS da troca. */
+  doctorCount: number;
+  timing: "immediate" | "end_of_cycle";
 }

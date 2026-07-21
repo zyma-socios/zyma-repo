@@ -8,6 +8,7 @@ import {
   type SubscriptionStatus,
 } from "@repo/contracts";
 import type {
+  ChangePlanInput,
   CreateCheckoutInput,
   CreatePortalSessionInput,
   ParseWebhookInput,
@@ -182,6 +183,131 @@ export class StripePaymentAdapter implements PaymentPort {
       return { url: session.url };
     } catch (error) {
       throw new PaymentError("Falha ao abrir o portal de assinatura.", { cause: error });
+    }
+  }
+
+  /**
+   * Troca de plano (Épico 21, 1.3.2).
+   *
+   * **Upgrade vale na hora. Downgrade vale no fim do ciclo pago.**
+   *
+   * Não é detalhe de cobrança: a clínica já pagou pelo plano maior até o dia
+   * X, então continua com a capacidade dele até lá. Ela escolhe agora quem
+   * permanece, e a mudança fica AGENDADA — o que dá dias ou semanas para
+   * resolver prontuário pendente antes de alguém perder acesso. De quebra
+   * evita proration confusa e devolução.
+   *
+   * O agendamento usa `subscription_schedules`: a fase corrente vai até o fim
+   * do ciclo e a próxima já entra com o preço novo. É o único jeito no Stripe
+   * de trocar preço numa data futura sem cobrar nada agora.
+   */
+  async changePlan(input: ChangePlanInput): Promise<void> {
+    try {
+      const plan = PLANS[input.planId];
+      const extras = Math.max(0, input.doctorCount - plan.includedDoctors);
+      if (extras > 0 && !plan.lookupKeys.extraDoctor) {
+        throw new PaymentError(
+          `O plano ${plan.name} inclui ${plan.includedDoctors} médico(s) e não aceita extras.`,
+        );
+      }
+
+      const basePrice = await this.resolvePriceId(
+        input.interval === "year" ? plan.lookupKeys.annual : plan.lookupKeys.monthly,
+      );
+      const items: { price: string; quantity: number }[] = [
+        { price: basePrice, quantity: 1 },
+      ];
+      if (extras > 0 && plan.lookupKeys.extraDoctor) {
+        items.push({
+          price: await this.resolvePriceId(plan.lookupKeys.extraDoctor),
+          quantity: extras,
+        });
+      }
+
+      if (input.timing === "immediate") {
+        // Upgrade: troca já, com proration. A clínica paga a diferença do que
+        // resta do ciclo e ganha a capacidade nova na hora.
+        const current = await this.stripe.subscriptions.retrieve(input.stripeSubId);
+        await this.stripe.subscriptions.update(input.stripeSubId, {
+          items: [
+            // Remove os itens atuais e põe os novos: `deleted` no lugar de
+            // omitir, porque omitir mantém o item antigo.
+            ...current.items.data.map((i) => ({ id: i.id, deleted: true as const })),
+            ...items,
+          ],
+          proration_behavior: "create_prorations",
+        });
+        return;
+      }
+
+      // Downgrade: agenda para a virada. Nada é cobrado nem creditado agora.
+      const schedule = await this.stripe.subscriptionSchedules.create({
+        from_subscription: input.stripeSubId,
+      });
+      const faseAtual = schedule.phases[0];
+      if (!faseAtual) throw new PaymentError("Assinatura sem fase corrente no Stripe.");
+
+      await this.stripe.subscriptionSchedules.update(schedule.id, {
+        phases: [
+          {
+            // Fase corrente preservada até o fim do ciclo já pago.
+            items: faseAtual.items.map((i) => ({
+              price: typeof i.price === "string" ? i.price : i.price.id,
+              quantity: i.quantity ?? 1,
+            })),
+            start_date: faseAtual.start_date,
+            end_date: faseAtual.end_date,
+          },
+          // Fase nova sem `end_date`: vale daí em diante. `release` no fim
+          // garante que, se um dia ela terminar, a assinatura seja liberada e
+          // não cancelada — cancelar por efeito colateral de agendamento
+          // seria o pior desfecho possível aqui.
+          { items },
+        ],
+        end_behavior: "release",
+      });
+    } catch (error) {
+      if (error instanceof PaymentError) throw error;
+      throw new PaymentError("Falha ao trocar o plano.", { cause: error });
+    }
+  }
+
+  /** Desfaz o downgrade agendado enquanto o ciclo não virou (1.3.2). */
+  async cancelScheduledPlanChange(input: { stripeSubId: string }): Promise<void> {
+    try {
+      const sub = await this.stripe.subscriptions.retrieve(input.stripeSubId);
+      const scheduleId =
+        typeof sub.schedule === "string" ? sub.schedule : sub.schedule?.id;
+      if (!scheduleId) return; // nada agendado: idempotente
+      await this.stripe.subscriptionSchedules.release(scheduleId);
+    } catch (error) {
+      throw new PaymentError("Falha ao desfazer a troca agendada.", { cause: error });
+    }
+  }
+
+  /**
+   * Cancelamento no FIM DO CICLO PAGO (1.3.1b). Nunca imediato: cancelamento
+   * com devolução é conversa de suporte, não autoatendimento — e a clínica
+   * pagou até o dia X, então usa até lá.
+   */
+  async cancelAtPeriodEnd(input: { stripeSubId: string }): Promise<void> {
+    try {
+      await this.stripe.subscriptions.update(input.stripeSubId, {
+        cancel_at_period_end: true,
+      });
+    } catch (error) {
+      throw new PaymentError("Falha ao agendar o cancelamento.", { cause: error });
+    }
+  }
+
+  /** Volta atrás no cancelamento agendado. */
+  async resumeSubscription(input: { stripeSubId: string }): Promise<void> {
+    try {
+      await this.stripe.subscriptions.update(input.stripeSubId, {
+        cancel_at_period_end: false,
+      });
+    } catch (error) {
+      throw new PaymentError("Falha ao retomar a assinatura.", { cause: error });
     }
   }
 
@@ -409,5 +535,8 @@ export function snapshotFromSubscription(sub: Stripe.Subscription): BillingSubsc
     plan: plan?.planId ?? null,
     billingInterval: plan?.interval ?? null,
     extraSeatItemId: extraItem?.id ?? null,
+    // Cancelamento agendado (Épico 21, 1.3.1b): o webhook é a fonte da
+    // verdade, então o estado vem do Stripe e a UI só lê.
+    cancelAtPeriodEnd: sub.cancel_at_period_end ?? false,
   };
 }
