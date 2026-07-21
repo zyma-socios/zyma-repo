@@ -1,13 +1,35 @@
 @import "tailwindcss";
 /* Tokens Clinical Emerald compartilhados com apps/web (fonte única). */
 @import "@repo/ui/styles/theme.css";
+/* Animações da prévia do produto: arquivo próprio, de propósito. */
+@import "./product-preview.css";
 
-/* Componentes compartilhados vivem fora do app — o Tailwind precisa escaneá-los. */
+/* Componentes compartilhados vivem fora do app: o Tailwind precisa escaneá-los. */
 @source "../../../packages/ui/src";
 
-/* Rolagem suave para as âncoras (#planos, #faq) — respeita reduced motion. */
+/* Rolagem suave para as âncoras (#planos, #faq), respeitando reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;
   }
+}
+
+/*
+ * Reveal no scroll (components/reveal.tsx).
+ * O estado padrão é o FINAL: sem JS, ou com prefers-reduced-motion, o conteúdo
+ * simplesmente aparece. O JS adiciona .reveal-armed (esconde e prepara a
+ * transição) e, ao cruzar a viewport, .revealed. Assim uma falha de JS nunca
+ * deixa a página em branco.
+ */
+.reveal-armed {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.55s cubic-bezier(0.2, 0.6, 0.2, 1),
+    transform 0.55s cubic-bezier(0.2, 0.6, 0.2, 1);
+}
+
+.reveal-armed.revealed {
+  opacity: 1;
+  transform: none;
 }

@@ -17,14 +17,14 @@ const isDraft = process.env.NEXT_PUBLIC_TERMS_DRAFT === "1";
  */
 export function LegalDocument({ title }: { title: string }) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6">
+    <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 md:py-16">
       <header>
-        <h1 className="text-3xl font-bold leading-tight tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-text-2">
+        <h1 className="text-balance text-section text-text">{title}</h1>
+        <p className="mt-3 text-small text-text-2">
           Versão {TERMS_VERSION} · atualizada em {TERMS_UPDATED_AT} · vigência a
           partir do aceite eletrônico no cadastro
         </p>
-        <p className="mt-1 text-sm text-text-2">
+        <p className="mt-1 text-small text-text-2">
           A Política de Privacidade e os Termos de Uso e Consentimento formam,
           nesta versão, um documento único.
         </p>
@@ -33,7 +33,7 @@ export function LegalDocument({ title }: { title: string }) {
       {isDraft && (
         <p
           role="status"
-          className="mt-5 flex items-start gap-2 rounded-lg border border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] p-3 text-sm text-text"
+          className="mt-5 flex items-start gap-2 rounded-md border border-warning/40 bg-surface-warning p-3 text-small text-text"
         >
           <TriangleAlert
             aria-hidden
@@ -49,7 +49,7 @@ export function LegalDocument({ title }: { title: string }) {
 
       <div className="mt-6 flex flex-col gap-3">
         {LEGAL_PREAMBLE.map((p) => (
-          <p key={p.slice(0, 24)} className="text-sm leading-relaxed text-text-2">
+          <p key={p.slice(0, 24)} className="text-body text-text-2">
             {p}
           </p>
         ))}
@@ -59,13 +59,13 @@ export function LegalDocument({ title }: { title: string }) {
         aria-label="Sumário"
         className="mt-8 rounded-lg border border-border bg-surface p-4"
       >
-        <p className="text-xs font-bold uppercase tracking-wide text-muted">Sumário</p>
+        <p className="text-overline uppercase text-muted">Sumário</p>
         <ol className="mt-2 grid gap-1.5 sm:grid-cols-2">
           {LEGAL_SECTIONS.map((section) => (
             <li key={section.id}>
               <a
                 href={`#${section.id}`}
-                className="rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm text-small font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {section.title}
               </a>
@@ -79,7 +79,7 @@ export function LegalDocument({ title }: { title: string }) {
           <section key={section.id} id={section.id} aria-labelledby={`${section.id}-h`}>
             <h2
               id={`${section.id}-h`}
-              className="scroll-mt-24 text-xl font-bold leading-snug"
+              className="scroll-mt-24 text-h2 text-text"
             >
               {section.title}
             </h2>
@@ -87,7 +87,7 @@ export function LegalDocument({ title }: { title: string }) {
               {section.paragraphs.map((p) => (
                 <p
                   key={p.slice(0, 32)}
-                  className="text-[0.9375rem] leading-relaxed text-text-2"
+                  className="text-body text-text-2"
                 >
                   {p}
                 </p>
@@ -97,12 +97,12 @@ export function LegalDocument({ title }: { title: string }) {
         ))}
       </div>
 
-      <footer className="mt-12 border-t border-border pt-6 text-sm text-text-2">
+      <footer className="mt-12 border-t border-border pt-6 text-small text-text-2">
         <p>
           Dúvidas sobre privacidade e direitos do titular (LGPD):{" "}
           <a
             href={`mailto:${PRIVACY_CONTACT_EMAIL}`}
-            className="font-semibold text-primary underline-offset-4 hover:underline"
+            className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             {PRIVACY_CONTACT_EMAIL}
           </a>

@@ -11,7 +11,7 @@ import {
 import { signupWithPlanUrl } from "@/lib/app-url";
 
 /**
- * Planos da landing — preços SEMPRE de PLANS (@repo/contracts), nunca
+ * Planos da landing: preços SEMPRE de PLANS (@repo/contracts), nunca
  * hard-coded. Único client component da página (toggle mensal/anual);
  * largura estável nos preços → zero CLS.
  */
@@ -37,7 +37,7 @@ export function Pricing() {
             aria-selected={interval === opt.value}
             onClick={() => setInterval(opt.value)}
             className={
-              "rounded-full px-4 py-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
+              "rounded-full px-4 py-1.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
               (interval === opt.value
                 ? "bg-primary text-on-primary"
                 : "text-text-2 hover:text-text")
@@ -59,17 +59,18 @@ export function Pricing() {
               ? "1 profissional de saúde"
               : `Até ${plan.includedDoctors} profissionais de saúde`,
             plan.extraDoctorCents
-              ? `Profissional adicional: ${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`
+              ? `Profissional adicional por ${formatBRL(plan.extraDoctorCents)}/mês${plan.maxDoctors ? ` (até ${plan.maxDoctors})` : ""}`
               : null,
             plan.freeSecretaries === "unlimited"
-              ? "Equipe de recepção ilimitada, sem custo"
-              : `${plan.freeSecretaries} pessoa na recepção sem custo`,
+              ? "Recepção ilimitada, sem custo"
+              : `${plan.freeSecretaries} pessoa na recepção, sem custo`,
             plan.aiConsultsPerMonth === "unlimited"
               ? "Consultas com IA ilimitadas (uso justo)"
-              : `${plan.aiConsultsPerMonth} consultas com IA/mês`,
+              : `${plan.aiConsultsPerMonth} consultas com IA por mês`,
             "Agenda, pacientes e prontuário por voz",
-            "Receitas e atestados em PDF",
+            "Receita, atestado e pedido de exame em PDF",
             "Compartilhamento seguro com o paciente",
+            "Áudio descartado após o processamento",
             planId === "CLINICA" ? "Multiagenda, equipe e papéis" : null,
             planId === "PRO" ? "Prioridade no suporte" : null,
           ].filter((f): f is string => f !== null);
@@ -79,30 +80,28 @@ export function Pricing() {
               key={planId}
               aria-label={`Plano ${plan.name}`}
               className={
-                "flex flex-col rounded-xl border bg-surface p-6 " +
+                "flex flex-col rounded-lg border bg-surface p-6 transition-all duration-200 " +
                 (featured
-                  ? "border-primary shadow-lg shadow-primary/10"
-                  : "border-border")
+                  ? "border-primary shadow-lift"
+                  : "border-border hover:border-primary/35 hover:shadow-soft")
               }
             >
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-text">{plan.name}</h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-h3 text-text">{plan.name}</h3>
                 {featured && (
-                  <span className="rounded-full bg-sec-container px-2.5 py-0.5 text-xs font-bold text-on-sec-container">
+                  <span className="rounded-full bg-sec-container px-2.5 py-0.5 text-overline normal-case text-on-sec-container">
                     Mais escolhido
                   </span>
                 )}
               </div>
 
               <p className="mt-4">
-                <span className="text-4xl font-extrabold tracking-tight text-text">
-                  {formatBRL(cents)}
-                </span>
-                <span className="text-sm text-text-2">
+                <span className="text-hero text-text">{formatBRL(cents)}</span>
+                <span className="text-small text-text-2">
                   {interval === "year" ? "/ano" : "/mês"}
                 </span>
               </p>
-              <p className="mt-1 min-h-4 text-xs text-text-2">
+              <p className="mt-1 min-h-5 text-small text-text-2">
                 {interval === "year"
                   ? `equivale a ${formatBRL(Math.round(plan.annualCents / 12))}/mês`
                   : " "}
@@ -110,7 +109,7 @@ export function Pricing() {
 
               <ul className="mt-5 flex flex-1 flex-col gap-2.5">
                 {features.map((f) => (
-                  <li key={f} className="flex items-start gap-2 text-sm text-text-2">
+                  <li key={f} className="flex items-start gap-2 text-small text-text-2">
                     <Check
                       aria-hidden
                       className="mt-0.5 size-4 shrink-0 text-primary"
@@ -125,13 +124,13 @@ export function Pricing() {
                 // Plano + intervalo atravessam signup → onboarding → cobrança.
                 href={signupWithPlanUrl(planId, interval)}
                 className={
-                  "mt-6 rounded-sm px-4 py-2.5 text-center text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
+                  "mt-6 rounded-sm px-4 py-2.5 text-center text-label transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring " +
                   (featured
                     ? "bg-primary text-on-primary hover:bg-primary-hover"
                     : "border border-primary text-primary hover:bg-primary/10")
                 }
               >
-                Testar grátis por 14 dias
+                Testar 14 dias grátis
               </a>
             </section>
           );

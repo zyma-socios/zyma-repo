@@ -1,10 +1,19 @@
 import Link from "next/link";
 import { ZymaLogo } from "@repo/ui/brand";
+import { ThemeToggle } from "@repo/ui/theme";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/app-url";
 
+const NAV = [
+  { label: "O que faz", href: "/#funcionalidades" },
+  { label: "Como funciona", href: "/#como-funciona" },
+  { label: "Planos", href: "/planos" },
+  { label: "Sobre", href: "/sobre" },
+  { label: "Contato", href: "/contato" },
+];
+
 /**
- * Header sticky do site institucional: navegação real (páginas + âncora) +
- * Entrar + CTA. Sem JS: o menu mobile é o CTA (links aparecem de md pra cima).
+ * Header sticky do site: navegação real (páginas + âncoras), Entrar e CTA.
+ * Sem JS: o "menu mobile" é o próprio CTA, e os links aparecem de md pra cima.
  */
 export function SiteHeader() {
   return (
@@ -19,42 +28,28 @@ export function SiteHeader() {
         </Link>
 
         <nav aria-label="Principal" className="hidden items-center gap-6 md:flex">
-          <Link
-            href="/#funcionalidades"
-            className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            Funcionalidades
-          </Link>
-          <Link
-            href="/planos"
-            className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            Planos
-          </Link>
-          <Link
-            href="/sobre"
-            className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            Sobre
-          </Link>
-          <Link
-            href="/contato"
-            className="rounded-sm text-sm font-semibold text-text-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            Contato
-          </Link>
+          {NAV.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="rounded-sm text-label text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            >
+              {item.label}
+            </Link>
+          ))}
         </nav>
 
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           <a
             href={LOGIN_URL}
-            className="hidden rounded-sm px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:block"
+            className="hidden rounded-sm px-3 py-2 text-label text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:block"
           >
             Entrar
           </a>
           <a
             href={SIGNUP_URL}
-            className="rounded-sm bg-primary px-4 py-2 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            className="rounded-sm bg-primary px-4 py-2 text-label text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             Testar grátis
           </a>

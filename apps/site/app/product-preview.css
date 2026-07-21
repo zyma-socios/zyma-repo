@@ -1,0 +1,65 @@
+/*
+ * Animações da prévia do produto (components/product-preview.tsx).
+ * Regra: só opacity/transform, que rodam no compositor (custo ~0 de main
+ * thread). Nada de coreografia campo a campo: o mock é estático e apenas
+ * três sinais se movem: ponto de gravação, onda sonora e pulso do aprovar.
+ * Vive em arquivo próprio para não inchar o globals.css.
+ */
+
+/* Ponto de gravação: respiração lenta. */
+.pv-rec-dot {
+  animation: pv-rec 1.4s ease-in-out infinite;
+}
+@keyframes pv-rec {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Onda sonora: cada barra escala em Y, com delay inline escalonado. */
+.pv-wave-bar {
+  transform-origin: center;
+  animation: pv-wave 1.3s ease-in-out infinite;
+}
+@keyframes pv-wave {
+  0%,
+  100% {
+    transform: scaleY(0.4);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* Botão aprovar: pulso discreto, lembrando que a aprovação é humana. */
+.pv-approve {
+  animation: pv-approve 4s ease-in-out infinite;
+}
+@keyframes pv-approve {
+  0%,
+  70%,
+  100% {
+    transform: scale(1);
+  }
+  78% {
+    transform: scale(1.03);
+  }
+  86% {
+    transform: scale(1);
+  }
+}
+
+/* Menos movimento: tudo parado, no estado final e legível. */
+@media (prefers-reduced-motion: reduce) {
+  .pv-rec-dot,
+  .pv-wave-bar,
+  .pv-approve {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

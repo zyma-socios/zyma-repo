@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/termos" },
 };
 
-/** Canônica dos Termos de Uso (Épico 10) — mesmo instrumento da Política. */
+/** Canônica dos Termos de Uso: mesmo instrumento da Política de Privacidade. */
 export default function TermosPage() {
   return (
     <div className="flex min-h-dvh flex-col bg-bg text-text">
