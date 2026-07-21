@@ -23,7 +23,9 @@ const buttonVariants = cva(
         secondary:
           "border border-primary bg-transparent text-primary hover:bg-primary/10",
         ghost: "bg-transparent text-primary hover:bg-primary/10",
-        destructive: "bg-danger text-white hover:opacity-90 dark:text-[#4a1010]",
+        // Token nos dois temas: --on-danger vira branco no claro e tinta escura
+        // no escuro. Antes era `text-white` + um hex solto no dark (DS §5).
+        destructive: "bg-danger text-on-danger hover:opacity-90",
         link: "h-auto rounded-none p-0 text-primary underline-offset-4 hover:underline",
       },
       size: {

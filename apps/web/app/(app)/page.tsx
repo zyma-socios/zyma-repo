@@ -120,7 +120,7 @@ export default async function InicioPage() {
       <Reveal>
         <section className="flex flex-col-reverse gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <h1 className="text-5xl font-bold leading-tight">
+            <h1 className="text-h1">
               <AnimatedWords text={`${greetingFor(now.getHours())}, ${firstName}`} />
             </h1>
             <p className="mt-1 text-sm capitalize text-text-2">{dateLabel}</p>
@@ -192,14 +192,14 @@ export default async function InicioPage() {
           className="rounded-lg border border-border bg-surface"
         >
           <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-            <h2 id="rascunhos-titulo" className="text-lg font-bold">
+            <h2 id="rascunhos-titulo" className="text-h2">
               Rascunhos para revisar
             </h2>
             <Button asChild variant="link" className="text-sm">
               <Link href="/consultas">Ver todos</Link>
             </Button>
           </header>
-          <div className="p-5">
+          <div className="p-6">
             {draftsReady.length === 0 ? (
               <p className="py-4 text-center text-sm text-text-2">
                 Nenhum rascunho aguardando revisão. Bom trabalho.

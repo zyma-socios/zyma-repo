@@ -94,7 +94,7 @@ export function DocumentsPanel({
 
   return (
     <Card className="p-4">
-      <h2 className="mb-3 text-sm font-bold text-text">Documentos</h2>
+      <h2 className="mb-3 text-h3 text-text">Documentos</h2>
       {!enabled && (
         <p className="mb-3 text-xs text-muted">
           Disponível após aprovar o prontuário.
@@ -148,7 +148,7 @@ export function DocumentsPanel({
           </DialogHeader>
 
           {kind === "RECEITA" && (
-            <p className="rounded-lg border border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] p-3 text-xs leading-relaxed text-text">
+            <p className="rounded-lg border border-warning/40 bg-surface-warning p-3 text-xs leading-relaxed text-text">
               <strong>Medicamentos de controle especial (Portaria 344):</strong>{" "}
               use o receituário físico por enquanto. A receita eletrônica de
               controlados exige integração com o SNCR (RDC Anvisa 1.000/2025),

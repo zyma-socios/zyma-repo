@@ -7,6 +7,7 @@ import {
   FileText,
   Settings,
   Wallet,
+  CircleQuestionMark,
   type LucideIcon,
 } from "lucide-react";
 
@@ -47,8 +48,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     children: [
       { href: "/ajustes/usuarios", label: "Usuários", roles: ["ADMIN"] },
       { href: "/ajustes/cobranca", label: "Cobrança", roles: ["ADMIN"] },
+      // Existia como página e como card no hub, mas faltava no accordion
+      // (Épico 16, Bloco 4.2) — a rota era inalcançável pela sidebar.
+      { href: "/ajustes/financeiro", label: "Financeiro", roles: ["ADMIN"] },
     ],
   },
+  // Ajuda por último: destino de consulta, não de trabalho (Épico 16, Bloco 5.2).
+  { href: "/ajuda", label: "Ajuda", icon: CircleQuestionMark, roles: ALL },
 ];
 
 export function navItemsFor(role: Role): NavItem[] {

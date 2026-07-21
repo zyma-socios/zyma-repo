@@ -35,7 +35,7 @@ export default function PrivacidadePage() {
       </Link>
 
       <header className="mt-6">
-        <h1 className="text-3xl font-bold leading-tight tracking-tight">
+        <h1 className="text-h1 tracking-tight">
           Política de Privacidade e Termos de Uso e Consentimento
         </h1>
         <p className="mt-2 text-sm text-text-2">
@@ -47,7 +47,7 @@ export default function PrivacidadePage() {
       {isDraft && (
         <p
           role="status"
-          className="mt-5 flex items-start gap-2 rounded-lg border border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] p-3 text-sm text-text"
+          className="mt-5 flex items-start gap-2 rounded-lg border border-warning/40 bg-surface-warning p-3 text-sm text-text"
         >
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.5} />
           <span>

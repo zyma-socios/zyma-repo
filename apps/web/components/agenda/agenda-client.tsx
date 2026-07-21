@@ -208,7 +208,7 @@ export function AgendaClient({
   };
 
   return (
-    <div className="relative flex flex-col gap-4">
+    <div className="relative flex flex-col gap-6">
       <PageBackdrop />
 
       {/* Header (handoff §1) */}

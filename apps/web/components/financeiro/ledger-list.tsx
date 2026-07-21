@@ -24,6 +24,7 @@ import {
   uploadFinanceAttachment,
 } from "@/lib/actions/financeiro";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import { InfoHint } from "@/components/dashboard/info-hint";
 import {
   CancelTransactionDialog,
   EditTransactionDialog,
@@ -51,6 +52,7 @@ export function LedgerList({
   canAttach,
   emptyTitle,
   emptyDescription,
+  emptyAction,
 }: {
   rows: FinanceTxRow[];
   accounts: AccountOption[];
@@ -60,6 +62,8 @@ export function LedgerList({
   canAttach: boolean;
   emptyTitle: string;
   emptyDescription: string;
+  /** CTA do estado vazio (ex.: "Lançar receita"). */
+  emptyAction?: React.ReactNode;
 }) {
   const router = useRouter();
   const [settleTarget, setSettleTarget] = useState<FinanceTxRow | null>(null);
@@ -119,6 +123,10 @@ export function LedgerList({
         icon={<Wallet strokeWidth={1.5} />}
         title={emptyTitle}
         description={emptyDescription}
+        // "A receber" e "A pagar" são os dois vazios mais prováveis de um
+        // cliente novo, e o texto até mencionava a ação sem oferecer o botão
+        // (Épico 16, Bloco 3.4).
+        action={emptyAction}
       />
     );
   }
@@ -167,8 +175,12 @@ export function LedgerList({
               <div className="w-28 text-right">
                 <p className="font-semibold tabular-nums">{brl(row.amountCents)}</p>
                 {row.feeCents > 0 ? (
-                  <p className="text-xs tabular-nums text-muted">
+                  <p className="flex items-center justify-end gap-1 text-xs tabular-nums text-muted">
                     líquido {brl(row.amountCents - row.feeCents)}
+                    <InfoHint label="O que é o valor líquido">
+                      É o valor menos a taxa de cartão da conta usada na baixa.
+                      É o que de fato entra na conta.
+                    </InfoHint>
                   </p>
                 ) : null}
               </div>
@@ -197,10 +209,13 @@ export function LedgerList({
                       <BadgeDollarSign aria-hidden className="size-4" strokeWidth={1.5} />
                       Baixar
                     </Button>
+                    {/* size="icon" = 44px (DS §4). Eram `sm` (32px): abaixo do
+                        alvo mínimo de toque, e justamente em editar/excluir
+                        lançamento financeiro. O variant já existia no button. */}
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
+                      size="icon"
                       aria-label={`Editar ${row.description}`}
                       onClick={() => setEditTarget(row)}
                     >
@@ -209,7 +224,7 @@ export function LedgerList({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
+                      size="icon"
                       aria-label={`Excluir ${row.description}`}
                       onClick={() => setCancelTarget(row)}
                     >
@@ -218,15 +233,24 @@ export function LedgerList({
                   </>
                 ) : null}
                 {canOperate && row.status === "REALIZADO" ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setCancelTarget(row)}
-                  >
-                    <RotateCcw aria-hidden className="size-4" strokeWidth={1.5} />
-                    Estornar
-                  </Button>
+                  <span className="inline-flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setCancelTarget(row)}
+                    >
+                      <RotateCcw aria-hidden className="size-4" strokeWidth={1.5} />
+                      Estornar
+                    </Button>
+                    {/* Excluir e estornar são dois destrutivos com consequências
+                        diferentes, e nada dizia isso (Épico 16, Bloco 5.1). */}
+                    <InfoHint label="Diferença entre estornar e excluir">
+                      Estornar desfaz um lançamento que já foi realizado e
+                      mantém a trilha do que aconteceu. Excluir só vale para o
+                      que ainda está previsto e some do histórico.
+                    </InfoHint>
+                  </span>
                 ) : null}
                 {canReceipt &&
                 row.type === "RECEITA" &&

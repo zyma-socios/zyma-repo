@@ -89,7 +89,7 @@ export function ShareDialog({
 
   return (
     <Card className="p-4">
-      <h2 className="mb-3 text-sm font-bold text-text">Compartilhar com o paciente</h2>
+      <h2 className="mb-3 text-h3 text-text">Compartilhar com o paciente</h2>
       {!enabled && (
         <p className="mb-3 text-xs text-muted">
           Disponível após aprovar e assinar o prontuário.

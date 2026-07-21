@@ -25,7 +25,11 @@
   --sec-container: #adedd3;
   --on-sec-container: #004f35;
   --danger: #ba1a1a;
+  /* Tinta sobre --danger (DS §7). Era hex solto no button.tsx. */
+  --on-danger: #ffffff;
   --warning: #b8860b;
+  /* Fundo de aviso: o mesmo color-mix repetido em 3 telas, agora nomeado. */
+  --surface-warning: color-mix(in srgb, #b8860b 10%, #ffffff);
   --info: #185fa5;
 
   /* Campos: fundo branco no claro; a identidade do campo é a borda verde. */
@@ -49,7 +53,9 @@
   --sec-container: #0b513d;
   --on-sec-container: #b0f0d6;
   --danger: #ffb4ab;
+  --on-danger: #4a1010;
   --warning: #f0c000;
+  --surface-warning: color-mix(in srgb, #f0c000 10%, #181d19);
   --info: #85b7eb;
 
   /* Campos: fundo transparente sobre surface no escuro — nunca tom escuro chapado. */
@@ -73,13 +79,48 @@
   --color-sec-container: var(--sec-container);
   --color-on-sec-container: var(--on-sec-container);
   --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
   --color-warning: var(--warning);
+  --color-surface-warning: var(--surface-warning);
   --color-info: var(--info);
   --color-input-bg: var(--input-bg);
   --color-input-border: var(--input-border);
   --color-ring: var(--ring);
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /*
+   * Tipografia (DS §1.2). Até o Épico 16 a escala existia SÓ no documento:
+   * cada arquivo reinventava h2/h3 no olho, e havia <h2> de 14px — menor que
+   * o body de 16px, hierarquia invertida. Agora é token, com tamanho, altura
+   * de linha e peso juntos: use `text-h2`, `text-h3`, `text-small`...
+   * Nunca mais escolha `text-lg`/`text-sm` para definir um nível de título.
+   */
+  --text-display: clamp(2.25rem, 4vw, 3rem);
+  --text-display--line-height: 1.05;
+  --text-display--font-weight: 800;
+  --text-h1: 1.875rem;
+  --text-h1--line-height: 1.15;
+  --text-h1--font-weight: 700;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 1.2;
+  --text-h2--font-weight: 700;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.3;
+  --text-h3--font-weight: 600;
+  --text-body-lg: 1.125rem;
+  --text-body-lg--line-height: 1.6;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.5;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.4;
+  --text-label--font-weight: 600;
+  --text-overline: 0.75rem;
+  --text-overline--line-height: 1.4;
+  --text-overline--font-weight: 600;
+  --text-overline--letter-spacing: 0.08em;
 
   /* Radius (DS §1.4): sm controles, md cards internos, lg cards, xl modais. */
   --radius-sm: 0.5rem;

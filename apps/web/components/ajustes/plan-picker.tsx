@@ -95,12 +95,12 @@ export function PlanPicker({
               key={planId}
               aria-label={`Plano ${plan.name}`}
               className={cn(
-                "flex flex-col rounded-xl border bg-surface p-5",
+                "flex flex-col rounded-xl border bg-surface p-6",
                 featured ? "border-primary shadow-lg shadow-primary/10" : "border-border",
               )}
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-text">{plan.name}</h3>
+                <h3 className="text-h3 text-text">{plan.name}</h3>
                 {featured && <Badge variant="primary">Recomendado</Badge>}
               </div>
               <p className="mt-3">

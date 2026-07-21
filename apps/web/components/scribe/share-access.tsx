@@ -86,12 +86,12 @@ export function ShareAccess({ token }: { token: string }) {
     <>
       <ZymaLogo title="Zyma" className="h-9 w-auto self-center text-primary" />
       <div className="flex flex-col gap-4">
-        <Card className="p-5">
+        <Card className="p-6">
           <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-primary">
             <ShieldCheck aria-hidden className="size-3.5" strokeWidth={2} />
             {SHARE_SCOPE_LABEL[content.scope]}
           </p>
-          <h1 className="mt-1 text-xl font-bold text-text">{content.patientName}</h1>
+          <h1 className="mt-1 text-h2 text-text">{content.patientName}</h1>
           <p className="text-sm text-text-2">
             {content.clinicName} · acesso válido até{" "}
             {new Date(content.expiresAt).toLocaleDateString("pt-BR")}
@@ -99,8 +99,8 @@ export function ShareAccess({ token }: { token: string }) {
         </Card>
 
         {content.documents.length > 0 && (
-          <Card className="p-5">
-            <h2 className="mb-3 text-sm font-bold text-text">Seus documentos</h2>
+          <Card className="p-6">
+            <h2 className="mb-3 text-h3 text-text">Seus documentos</h2>
             <ul className="flex flex-col gap-2">
               {content.documents.map((d, i) => (
                 <li key={i}>
@@ -124,14 +124,14 @@ export function ShareAccess({ token }: { token: string }) {
         )}
 
         {content.documents.length === 0 && (
-          <Card className="p-5 text-sm text-text-2">
+          <Card className="p-6 text-sm text-text-2">
             Nenhum documento disponível neste compartilhamento.
           </Card>
         )}
 
         {content.orientacoes && (
-          <Card className="p-5">
-            <h2 className="mb-2 text-sm font-bold text-text">Orientações para você</h2>
+          <Card className="p-6">
+            <h2 className="mb-2 text-h3 text-text">Orientações para você</h2>
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-2">
               {content.orientacoes}
             </p>
@@ -139,8 +139,8 @@ export function ShareAccess({ token }: { token: string }) {
         )}
 
         {content.prontuario && (
-          <Card className="p-5">
-            <h2 className="mb-3 text-sm font-bold text-text">Registro da consulta</h2>
+          <Card className="p-6">
+            <h2 className="mb-3 text-h3 text-text">Registro da consulta</h2>
             <dl className="flex flex-col gap-3">
               {(Object.keys(CANONICAL_FIELDS) as CanonicalFieldKey[]).map((key) => {
                 const value = content.prontuario?.[key];

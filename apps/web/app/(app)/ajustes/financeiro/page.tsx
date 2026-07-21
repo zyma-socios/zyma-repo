@@ -48,7 +48,7 @@ export default async function AjustesFinanceiroPage() {
   for (const p of pricing) initialPricing[p.apptType] = p.priceCents;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
+    <div className="flex max-w-5xl flex-col gap-6">
       <PageHeader
         breadcrumbs={[{ label: "Ajustes", href: "/ajustes" }, { label: "Financeiro" }]}
         title="Financeiro"

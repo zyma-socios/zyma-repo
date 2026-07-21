@@ -251,7 +251,7 @@ function MethodChooser({
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <h2 className="text-center text-lg font-bold text-text">Como registrar?</h2>
+      <h2 className="text-center text-h2 text-text">Como registrar?</h2>
 
       {aiBlocked && (
         <Alert>
@@ -432,7 +432,7 @@ function Processing({ draftState }: { draftState: string | null }) {
         />
         <circle cx="83" cy="50" r="7" fill="var(--mint)" />
       </svg>
-      <h2 className="text-lg font-bold text-text">Gerando o rascunho…</h2>
+      <h2 className="text-h2 text-text">Gerando o rascunho…</h2>
       <ol className="flex items-center gap-4">
         {steps.map((s, i) => (
           <li
@@ -467,7 +467,7 @@ function WaitingCard({ title, description }: { title: string; description: strin
       className="mx-auto flex w-full max-w-md flex-col items-center gap-3 rounded-xl border border-border bg-surface p-10 text-center"
     >
       <Smartphone aria-hidden className="size-8 text-primary" strokeWidth={1.5} />
-      <h2 className="text-lg font-bold text-text">{title}</h2>
+      <h2 className="text-h2 text-text">{title}</h2>
       <p className="text-sm text-text-2">{description}</p>
     </div>
   );
@@ -485,7 +485,7 @@ function ErrorCard({
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 rounded-xl border border-danger/40 bg-surface p-10 text-center">
       <TriangleAlert aria-hidden className="size-8 text-danger" strokeWidth={1.5} />
-      <h2 className="text-lg font-bold text-text">{title}</h2>
+      <h2 className="text-h2 text-text">{title}</h2>
       <p className="text-sm text-text-2">{description}</p>
       {action}
     </div>

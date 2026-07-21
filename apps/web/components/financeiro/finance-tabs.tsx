@@ -6,9 +6,12 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
   ArrowLeftRight,
+  ChevronDown,
   FileDown,
   HandCoins,
+  MoreHorizontal,
   Plus,
+  SlidersHorizontal,
   Wallet,
 } from "lucide-react";
 import Papa from "papaparse";
@@ -33,6 +36,13 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
+import { InfoHint } from "@/components/dashboard/info-hint";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import {
@@ -164,9 +174,89 @@ export function FinanceTabs({
     categories.filter((c) => c.type === type && !c.archived);
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Filtros globais + ações */}
-      <div className="flex flex-wrap items-end gap-3">
+    <div className="flex flex-col gap-6">
+      {/*
+        Ações primeiro, filtros depois (Épico 16, Bloco 2). Antes era UMA linha
+        com 9 controles heterogêneos e um `ml-auto` no meio: quando os filtros
+        enchiam a linha, o grupo de ações quebrava e o ml-auto o jogava para a
+        direita, deixando duas linhas com âncoras opostas (a "segunda linha
+        desalinhada"). E no celular davam ~7 linhas de toolbar antes de
+        qualquer conteúdo. Agora: uma ação primária só, o resto em menu, e os
+        filtros num <details> que vem fechado no celular e aberto no desktop.
+      */}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Uma primária por seção (DS §2.1). Quem só lança receita (recepção)
+            vê o botão direto; quem também lança despesa escolhe no menu, o
+            que evita duas irmãs com pesos diferentes sem justificativa. */}
+        {canOperateIncome && !permissions.manageExpenses && (
+          <Button type="button" size="md" onClick={() => setNewKind("RECEITA")}>
+            <Plus aria-hidden className="size-4" strokeWidth={1.5} />
+            Nova receita
+          </Button>
+        )}
+        {permissions.manageExpenses && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="md">
+                <Plus aria-hidden className="size-4" strokeWidth={1.5} />
+                Novo lançamento
+                <ChevronDown aria-hidden className="size-4" strokeWidth={1.5} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => setNewKind("RECEITA")}>
+                Receita
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setNewKind("DESPESA")}>
+                Despesa
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="secondary" size="md">
+              <MoreHorizontal aria-hidden className="size-4" strokeWidth={1.5} />
+              Mais
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {permissions.manageExpenses && (
+              <DropdownMenuItem
+                disabled={accounts.filter((a) => !a.archived).length < 2}
+                onSelect={() => setTransferOpen(true)}
+              >
+                <ArrowLeftRight aria-hidden className="size-4" strokeWidth={1.5} />
+                Transferir entre contas
+              </DropdownMenuItem>
+            )}
+            {/* CSV e XLSX são o mesmo verbo: viram um grupo só. */}
+            <DropdownMenuItem disabled={rows.length === 0} onSelect={exportCsv}>
+              <FileDown aria-hidden className="size-4" strokeWidth={1.5} />
+              Exportar CSV
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={rows.length === 0} onSelect={exportXlsx}>
+              <FileDown aria-hidden className="size-4" strokeWidth={1.5} />
+              Exportar XLSX
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {/* Filtros: fechados no celular (o conteúdo aparece primeiro), abertos a
+          partir de sm via `open` no próprio elemento. */}
+      <details className="group rounded-lg border border-border bg-surface open:pb-3 sm:open:pb-4" open>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-label text-text marker:content-none">
+          <SlidersHorizontal aria-hidden className="size-4 text-muted" strokeWidth={1.5} />
+          Filtros
+          <ChevronDown
+            aria-hidden
+            className="ml-auto size-4 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none"
+            strokeWidth={1.5}
+          />
+        </summary>
+        <div className="flex flex-wrap items-end gap-3 px-3">
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
           De
           <Input
@@ -245,58 +335,8 @@ export function FinanceTabs({
           </Select>
         )}
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {canOperateIncome && (
-            <Button type="button" size="md" onClick={() => setNewKind("RECEITA")}>
-              <Plus aria-hidden className="size-4" strokeWidth={1.5} />
-              Nova receita
-            </Button>
-          )}
-          {permissions.manageExpenses && (
-            <>
-              <Button
-                type="button"
-                variant="tonal"
-                size="md"
-                onClick={() => setNewKind("DESPESA")}
-              >
-                <Plus aria-hidden className="size-4" strokeWidth={1.5} />
-                Nova despesa
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                onClick={() => setTransferOpen(true)}
-                disabled={accounts.filter((a) => !a.archived).length < 2}
-              >
-                <ArrowLeftRight aria-hidden className="size-4" strokeWidth={1.5} />
-                Transferir
-              </Button>
-            </>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            onClick={exportCsv}
-            disabled={rows.length === 0}
-          >
-            <FileDown aria-hidden className="size-4" strokeWidth={1.5} />
-            CSV
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            onClick={exportXlsx}
-            disabled={rows.length === 0}
-          >
-            <FileDown aria-hidden className="size-4" strokeWidth={1.5} />
-            XLSX
-          </Button>
         </div>
-      </div>
+      </details>
 
       <Tabs value={tab} onValueChange={(v) => updateParams({ tab: v })}>
         <TabsList aria-busy={isPending}>
@@ -309,8 +349,28 @@ export function FinanceTabs({
         {showVisao && overview && (
           <TabsContent value="visao" className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-              <MetricCard label="Saldo consolidado" value={brl(overview.consolidatedCents)} />
-              <MetricCard label="Recebido no período" value={brl(overview.recebidoCents)} />
+              <MetricCard
+                label="Saldo consolidado"
+                value={brl(overview.consolidatedCents)}
+                hint={
+                  <InfoHint label="O que é saldo consolidado">
+                    Soma das contas não arquivadas: o saldo inicial de cada uma
+                    mais tudo que já foi realizado nela. Não inclui o que ainda
+                    está previsto.
+                  </InfoHint>
+                }
+              />
+              <MetricCard
+                label="Recebido no período"
+                value={brl(overview.recebidoCents)}
+                hint={
+                  <InfoHint label="Diferença entre recebido e a receber">
+                    Só o que entrou de fato no período (status realizado). O que
+                    está agendado para entrar aparece na aba A receber, que é
+                    previsto: são coisas diferentes e não se somam.
+                  </InfoHint>
+                }
+              />
               <MetricCard label="A receber" value={brl(overview.aReceberCents)} />
               <MetricCard label="Pago no período" value={brl(overview.pagoCents)} />
               <MetricCard label="A pagar" value={brl(overview.aPagarCents)} />
@@ -328,18 +388,25 @@ export function FinanceTabs({
               </div>
             )}
 
-            <Card className="p-5">
-              <h2 className="mb-1 text-sm font-bold">
-                Fluxo de caixa do período (previsto e realizado)
+            <Card className="p-6">
+              <h2 className="mb-1 flex items-center gap-1.5 text-h2">
+                Fluxo de caixa do período
+                <InfoHint label="Como ler o gráfico de fluxo de caixa">
+                  Cada dia tem duas barras: entradas e saídas. A barra sólida é
+                  o que já foi realizado; a hachurada é o que ainda está
+                  previsto. A linha é o saldo acumulado, e usa o eixo da
+                  direita. Transferências entre as suas contas não entram aqui,
+                  porque não mudam o total da clínica.
+                </InfoHint>
               </h2>
-              <p className="mb-3 text-xs text-text-2">
+              <p className="mb-3 text-small text-text-2">
                 Barras: entradas e saídas por dia. Linha: saldo acumulado.
               </p>
               <DailyCashflowChart points={overview.daily} />
             </Card>
 
-            <Card className="p-5">
-              <h2 className="mb-1 text-sm font-bold">Comparativo mensal (12 meses)</h2>
+            <Card className="p-6">
+              <h2 className="mb-1 text-h2">Comparativo mensal (12 meses)</h2>
               <p className="mb-3 text-xs text-text-2">
                 Receitas e despesas realizadas por mês, com o resultado.
               </p>
@@ -347,8 +414,8 @@ export function FinanceTabs({
             </Card>
 
             {transferencias.length > 0 && (
-              <Card className="p-5">
-                <h2 className="mb-3 text-sm font-bold">Transferências do período</h2>
+              <Card className="p-6">
+                <h2 className="mb-3 text-h2">Transferências do período</h2>
                 <ul className="flex flex-col gap-2">
                   {transferencias.map((t) => (
                     <li key={t.id} className="flex items-center justify-between gap-3 text-sm">
@@ -461,8 +528,8 @@ function PayoutPanel({ professionals }: { professionals: ProfessionalOption[] })
   const total = (preview ?? []).reduce((s, r) => s + r.payoutCents, 0);
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-4 p-5">
+    <div className="flex flex-col gap-6">
+      <Card className="flex flex-col gap-4 p-6">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="payout-period">Período de competência</Label>
@@ -509,7 +576,7 @@ function PayoutPanel({ professionals }: { professionals: ProfessionalOption[] })
             }
           />
         ) : (
-          <Card className="overflow-x-auto p-5">
+          <Card className="overflow-x-auto p-6">
             <table className="w-full min-w-[560px] border-collapse text-sm">
               <thead>
                 <tr className="border-b-2 border-border text-left text-xs uppercase tracking-wide text-muted">

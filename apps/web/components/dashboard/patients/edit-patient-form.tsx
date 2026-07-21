@@ -88,7 +88,7 @@ export function EditPatientForm({ patient }: { patient: EditablePatient }) {
 
   return (
     <Card className="w-full p-6">
-      <h2 className="mb-4 text-lg font-bold">Dados cadastrais</h2>
+      <h2 className="mb-4 text-h2">Dados cadastrais</h2>
       <Form {...form}>
         <form
           onSubmit={form.handleSubmit(onSubmit)}

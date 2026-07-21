@@ -41,7 +41,7 @@ export function AgendaToday({ appointments }: { appointments: TodayAppointment[]
   return (
     <section aria-labelledby="agenda-hoje-titulo" className="rounded-lg border border-border bg-surface">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <h2 id="agenda-hoje-titulo" className="text-lg font-bold">
+        <h2 id="agenda-hoje-titulo" className="text-h2">
           Consultas de hoje
         </h2>
         {/* Segmented Calendário/Lista */}
@@ -67,7 +67,7 @@ export function AgendaToday({ appointments }: { appointments: TodayAppointment[]
         </div>
       </header>
 
-      <div className="p-5">
+      <div className="p-6">
         {active.length === 0 ? (
           <EmptyState
             className="border-0 bg-transparent py-10"

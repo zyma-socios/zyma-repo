@@ -66,7 +66,14 @@ Estados padrão para todo controle: `default · hover · focus-visible · active
 
 ### 2.1 Button — `shadcn: button`
 - Variantes: `primary` (fill verde), `secondary` (outline), `ghost` (sem borda), `destructive` (danger), `link`.
-- Tamanhos: `sm 32` · `md 40` · `lg 48`. Só-ícone quadrado.
+- Tamanhos: `sm 32` · `md 40` · `lg 44`. Só-ícone quadrado (`icon` = 44).
+  > **Contradição resolvida em 21/07/2026 (Épico 16).** Este item dizia `lg 48`
+  > enquanto o §4 exige alvo ≥ 44px no toque e o §8 falava em 44px — e o código
+  > (`packages/ui/src/button.tsx`) já usava 44. Ficou **44**: é o piso de
+  > acessibilidade, é o que o §8 e o código dizem, e mudar para 48 alteraria a
+  > altura de todo botão grande do app sem ganho. `sm 32` e `md 40` seguem
+  > válidos para densidade em desktop/mouse — **em ação de toque, e em toda
+  > ação destrutiva, use `lg` ou `icon` (44)**.
 - Estados: hover escurece (primary→#004f35), loading com spinner + texto, disabled 40% sem sombra.
 - Regra: **1 botão primário por tela/seção**; o resto secondary/ghost.
 

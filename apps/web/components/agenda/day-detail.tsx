@@ -32,7 +32,7 @@ export function DayDetail({
       className="flex flex-col rounded-lg border border-border bg-surface"
     >
       <header className="border-b border-border px-4 py-3">
-        <h2 className="text-sm font-bold capitalize text-text">
+        <h2 className="text-h3 capitalize text-text">
           {format(date, "EEEE, d 'de' MMMM", { locale: ptBR })}
         </h2>
       </header>

@@ -230,8 +230,8 @@ export function ReviewClient({
           )}
 
           {template?.sections.map((section) => (
-            <Card key={section.label} className="p-5">
-              <h2 className="mb-3 text-sm font-bold uppercase tracking-[0.06em] text-primary">
+            <Card key={section.label} className="p-6">
+              <h2 className="mb-3 text-h3 uppercase tracking-[0.06em] text-primary">
                 {section.label}
               </h2>
               <div className="flex flex-col gap-4">

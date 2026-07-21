@@ -226,7 +226,10 @@ export function FinanceSettings({
                   aria-label={`Remover categoria ${category.name}`}
                   disabled={busyId === category.id}
                   onClick={() => removeCategory(category)}
-                  className="rounded-sm p-0.5 text-muted hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  /* Alvo de toque de 44px sem inchar o chip: o ícone continua
+                     pequeno e a área clicável cresce por um ::after invisível
+                     (DS §4 exige >= 44px, inclusive em ação destrutiva). */
+                  className="relative rounded-sm p-0.5 text-muted after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-[''] hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Trash2 aria-hidden className="size-3.5" strokeWidth={1.5} />
                 </button>

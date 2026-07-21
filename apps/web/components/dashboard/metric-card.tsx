@@ -6,22 +6,29 @@ export function MetricCard({
   label,
   value,
   icon,
+  hint,
   className,
 }: {
   label: string;
   value: number | string;
   icon?: React.ReactNode;
+  /** Ajuda contextual ao lado do rótulo (InfoHint) — métrica com definição
+   *  implícita não é auto-evidente (Épico 16, Bloco 5.1). */
+  hint?: React.ReactNode;
   className?: string;
 }) {
   return (
     <Card
       className={cn(
-        "group flex flex-col gap-2 p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm motion-reduce:hover:translate-y-0",
+        "group flex flex-col gap-2 p-6 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm motion-reduce:hover:translate-y-0",
         className,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm text-text-2">{label}</span>
+        <span className="flex items-center gap-1.5 text-small text-text-2">
+          {label}
+          {hint}
+        </span>
         {icon && (
           <span
             aria-hidden

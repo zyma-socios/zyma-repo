@@ -121,7 +121,7 @@ export function SignaturePanel({
 
   return (
     <Card className="p-4">
-      <h2 className="mb-1 inline-flex items-center gap-1.5 text-sm font-bold text-text">
+      <h2 className="mb-1 inline-flex items-center gap-1.5 text-h3 text-text">
         <FileSignature aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
         Assinatura digital (ICP-Brasil)
       </h2>

@@ -193,7 +193,7 @@ export function Recorder({
     return (
       <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-border bg-surface p-8 text-center">
         <MicOff aria-hidden className="size-8 text-danger" strokeWidth={1.5} />
-        <h2 className="text-lg font-bold text-text">Sem acesso ao microfone</h2>
+        <h2 className="text-h2 text-text">Sem acesso ao microfone</h2>
         <p className="text-sm text-text-2">
           Permita o microfone nas configurações do navegador (ícone de cadeado na
           barra de endereço) e recarregue, ou use o celular/modo manual.

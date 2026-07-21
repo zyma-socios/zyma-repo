@@ -18,7 +18,7 @@ export default function NotFound() {
       <div className="relative flex max-w-md flex-col items-center gap-4 text-center">
         <ZymaLogo title="Zyma" className="h-8 w-auto text-primary" />
         <p className="mt-2 text-6xl font-extrabold tracking-tight text-primary">404</p>
-        <h1 className="text-2xl font-bold">Não encontramos esta página</h1>
+        <h1 className="text-h2">Não encontramos esta página</h1>
         <p className="text-text-2">
           O endereço pode ter mudado ou o item não existe mais. Volte para um
           lugar conhecido do sistema.

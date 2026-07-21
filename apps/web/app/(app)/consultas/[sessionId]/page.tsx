@@ -46,7 +46,7 @@ export default async function ConsultaSessionPage({
       return (
         <div className="relative mx-auto flex max-w-md flex-col gap-4 pt-10 text-center">
           <PageBackdrop />
-          <h1 className="text-2xl font-bold text-text">
+          <h1 className="text-h1 text-text">
             {quotaHit ? "Franquia de IA esgotada" : "Pareamento expirado"}
           </h1>
           <p className="text-sm text-text-2">

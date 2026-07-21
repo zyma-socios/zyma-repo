@@ -201,8 +201,8 @@ export default async function PatientPage({
   );
 
   const calendarCard = (
-    <Card className="p-5">
-      <h3 className="mb-3 text-sm font-bold">Dias de consulta</h3>
+    <Card className="p-6">
+      <h3 className="mb-3 text-h3">Dias de consulta</h3>
       <MonthCalendar
         appointmentISO={past.map((a) => a.startsAt.toISOString())}
         returnISO={future.map((a) => a.startsAt.toISOString())}
@@ -211,8 +211,8 @@ export default async function PatientPage({
   );
 
   const recentDocs = canSeeDocuments ? (
-    <Card className="p-5">
-      <h3 className="mb-3 text-sm font-bold">Documentos recentes</h3>
+    <Card className="p-6">
+      <h3 className="mb-3 text-h3">Documentos recentes</h3>
       {documentRows.length === 0 ? (
         <p className="text-sm text-text-2">
           Nenhum documento ainda. Receitas e atestados gerados nas consultas vão
@@ -264,8 +264,8 @@ export default async function PatientPage({
   });
 
   const aiSummary = features.patientSummary ? (
-    <Card className="border-primary/30 bg-[linear-gradient(150deg,color-mix(in_srgb,var(--sec-container)_35%,var(--surface))_0%,var(--surface)_55%)] p-5">
-      <h3 className="mb-2 inline-flex items-center gap-1.5 text-sm font-bold">
+    <Card className="border-primary/30 bg-[linear-gradient(150deg,color-mix(in_srgb,var(--sec-container)_35%,var(--surface))_0%,var(--surface)_55%)] p-6">
+      <h3 className="mb-2 inline-flex items-center gap-1.5 text-h3">
         <Sparkles aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
         Briefing (Zyma IA)
       </h3>
@@ -287,7 +287,7 @@ export default async function PatientPage({
     <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
       {/* <1024: calendário acima do histórico (handoff §7). */}
       <div className="order-2 min-w-0 lg:order-1">
-        <h2 className="mb-4 text-lg font-bold">Histórico de consultas</h2>
+        <h2 className="mb-4 text-h2">Histórico de consultas</h2>
         {timeline}
       </div>
       <div className="order-1 flex flex-col gap-4 lg:order-2">
@@ -300,7 +300,7 @@ export default async function PatientPage({
 
   const consultasTab = (
     <div className="max-w-2xl sm:max-w-full">
-      <h2 className="mb-4 text-lg font-bold">Todas as consultas</h2>
+      <h2 className="mb-4 text-h2">Todas as consultas</h2>
       {timeline}
     </div>
   );

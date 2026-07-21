@@ -338,7 +338,7 @@ function StageColumn({
       className="flex w-72 shrink-0 flex-col rounded-lg bg-surface-2/60"
     >
       <header className="flex h-11 items-center gap-2 px-3">
-        <h3 className="truncate text-sm font-semibold">{stage.name}</h3>
+        <h3 className="truncate text-body font-semibold">{stage.name}</h3>
         <span className="rounded-full bg-surface px-2 py-0.5 text-xs tabular-nums text-text-2">
           {patients.length}
         </span>
@@ -497,7 +497,7 @@ function PatientCardContent({
               if (suppressClick?.current) e.preventDefault();
             }}
             onKeyDown={(e) => e.stopPropagation()}
-            className="block truncate text-sm font-semibold text-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            className="block truncate text-body font-semibold text-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             {patient.name}
           </Link>
