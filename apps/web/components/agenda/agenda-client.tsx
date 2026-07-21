@@ -211,118 +211,142 @@ export function AgendaClient({
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
 
-      {/* Header (handoff §1) */}
+      {/*
+        Header (Épico 20, Bloco 4). Antes o <h1> e SETE controles dividiam um
+        único `flex-wrap justify-center`: abaixo de 400px o título ficava
+        centralizado no meio dos botões e os controles empilhavam em quatro
+        linhas. Agora são três faixas com papéis distintos —
+        (1) título + ações, (2) navegação de período, (3) visualização e
+        filtro — e o h1 volta a ser um título, não mais um item de barra.
+      */}
       <Reveal>
-        <div className="flex flex-wrap justify-center sm:justify-start items-center gap-2">
-          <PageHeader title="Agenda" className="mr-2" />
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Período anterior"
-              onClick={() => navigate(-1)}
-              className="inline-flex size-11 items-center justify-center rounded-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              <ChevronLeft aria-hidden className="size-5" strokeWidth={1.5} />
-            </button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={goToday}
-            >
-              Hoje
-            </Button>
-            <button
-              type="button"
-              aria-label="Próximo período"
-              onClick={() => navigate(1)}
-              className="inline-flex size-11 items-center justify-center rounded-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              <ChevronRight aria-hidden className="size-5" strokeWidth={1.5} />
-            </button>
-          </div>
-
-          <p
-            aria-live="polite"
-            className="min-w-40 text-sm font-semibold capitalize text-text-2"
-          >
-            {periodLabel}
-          </p>
-
-          <div
-            role="group"
-            aria-label="Visualização"
-            className="w-full sm:w-auto ml-auto inline-flex h-10 items-center justify-around sm:justify-start sm:gap-1 rounded-sm bg-surface-2 p-1"
-          >
-            {(["dia", "semana", "mes"] as const).map((v) => (
-              <button
-                key={v}
+        <div className="flex flex-col gap-3">
+          {/* Faixa 1: título e as duas ações da página. */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <PageHeader title="Agenda" />
+            <div className="flex gap-2">
+              <Button
                 type="button"
-                aria-pressed={view === v}
-                onClick={() => switchView(v)}
-                className={cn(
-                  "inline-flex h-8 items-center rounded-[6px] px-3 text-sm capitalize transition-colors duration-150",
-                  "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-                  view === v
-                    ? "bg-surface font-semibold text-primary shadow-sm"
-                    : "text-text-2 hover:text-text",
-                )}
+                variant="secondary"
+                onClick={() => setConnectOpen(true)}
+                className="text-xs sm:text-base"
               >
-                {v === "mes" ? "Mês" : v}
-              </button>
-            ))}
+                <Link2 aria-hidden className="sm:size-4" strokeWidth={1.5} />
+                <span className="hidden sm:block">Conectar Calendário</span>
+                <span className="sm:hidden">Conectar</span>
+              </Button>
+              <Button
+                type="button"
+                variant="tonal"
+                onClick={() =>
+                  setDialogSeed({
+                    appointment: null,
+                    start: defaultNewStart(selectedDate),
+                  })
+                }
+                className="text-xs sm:text-base"
+              >
+                <CalendarPlus
+                  aria-hidden
+                  className="sm:size-5"
+                  strokeWidth={1.5}
+                />
+                <span className="hidden sm:block">Novo agendamento</span>
+                <span className="sm:hidden">Agendar</span>
+              </Button>
+            </div>
           </div>
 
-          {doctors.length > 1 && (
-            <Select value={doctorFilter} onValueChange={setDoctorFilter}>
-              <SelectTrigger
-                aria-label="Filtrar por profissional"
-                className="h-10 w-44 text-sm"
+          {/* Faixa 2: navegação de período. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Período anterior"
+                onClick={() => navigate(-1)}
+                className="inline-flex size-11 items-center justify-center rounded-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todos os profissionais</SelectItem>
-                {doctors.map((d) => (
-                  <SelectItem key={d.id} value={d.id}>
-                    {d.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+                <ChevronLeft aria-hidden className="size-5" strokeWidth={1.5} />
+              </button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={goToday}
+              >
+                Hoje
+              </Button>
+              <button
+                type="button"
+                aria-label="Próximo período"
+                onClick={() => navigate(1)}
+                className="inline-flex size-11 items-center justify-center rounded-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                <ChevronRight
+                  aria-hidden
+                  className="size-5"
+                  strokeWidth={1.5}
+                />
+              </button>
+            </div>
 
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setConnectOpen(true)}
-              className="text-xs sm:text-base"
+            <p
+              aria-live="polite"
+              className="min-w-40 text-sm font-semibold capitalize text-text-2"
             >
-              <Link2 aria-hidden className="sm:size-4" strokeWidth={1.5} />
-              <span className='sm:block hidden'>Conectar Calendário</span>
-              <span className='sm:hidden'>Conectar</span>
-            </Button>
-            <Button
-              type="button"
-              variant="tonal"
-              onClick={() =>
-                setDialogSeed({
-                  appointment: null,
-                  start: defaultNewStart(selectedDate),
-                })
-              }
-              className="text-xs sm:text-base"
+              {periodLabel}
+            </p>
+          </div>
+
+          {/* Faixa 3: visualização e filtro por profissional. */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Saiu o `ml-auto`: ele existia para empurrar o segmentado para a
+                direita na barra única, e com `justify-center` no celular era
+                justamente o que jogava tudo fora do eixo. */}
+            <div
+              role="group"
+              aria-label="Visualização"
+              className="inline-flex h-10 w-full items-center justify-around rounded-sm bg-surface-2 p-1 sm:w-auto sm:justify-start sm:gap-1"
             >
-              <CalendarPlus
-                aria-hidden
-                className="sm:size-5"
-                strokeWidth={1.5}
-              />
-              <span className='sm:block hidden'>Novo agendamento</span>
-              <span className='sm:hidden'>Agendar</span>
-            </Button>
+              {(["dia", "semana", "mes"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => switchView(v)}
+                  className={cn(
+                    "inline-flex h-8 items-center rounded-[6px] px-3 text-sm capitalize transition-colors duration-150",
+                    "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+                    view === v
+                      ? "bg-surface font-semibold text-primary shadow-sm"
+                      : "text-text-2 hover:text-text",
+                  )}
+                >
+                  {v === "mes" ? "Mês" : v}
+                </button>
+              ))}
+            </div>
+
+            {doctors.length > 1 && (
+              <Select value={doctorFilter} onValueChange={setDoctorFilter}>
+                <SelectTrigger
+                  aria-label="Filtrar por profissional"
+                  // Largura total no celular: `w-44` fixo sobrava metade da
+                  // linha e o nome do profissional truncava sem precisar.
+                  className="h-11 w-full text-sm sm:w-44"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos os profissionais</SelectItem>
+                  {doctors.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
         </div>
       </Reveal>

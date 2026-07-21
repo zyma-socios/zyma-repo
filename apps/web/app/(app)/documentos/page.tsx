@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { DocumentKindSchema, can } from "@repo/contracts";
 import { prisma } from "@repo/db";
+import { resolvePage } from "@repo/ui/pagination";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { DocumentsList, type DocumentRow } from "@/components/documents/documents-list";
@@ -11,6 +12,9 @@ import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Documentos" };
+
+/** Documentos por página. */
+const PER_PAGE = 25;
 
 /**
  * Documentos (Épico 4): lista global dos PDFs emitidos pela clínica com
@@ -27,7 +31,7 @@ export default async function DocumentosPage({
     de?: string;
     ate?: string;
     q?: string;
-    n?: string;
+    p?: string;
   }>;
 }) {
   const ctx = await requireAppContext();
@@ -35,7 +39,6 @@ export default async function DocumentosPage({
 
   const params = await searchParams;
   const kind = DocumentKindSchema.safeParse(params.tipo);
-  const take = Math.min(500, Math.max(50, Number(params.n) || 50));
   const de = params.de ? new Date(`${params.de}T00:00:00`) : null;
   const ate = params.ate ? new Date(`${params.ate}T23:59:59.999`) : null;
 
@@ -56,22 +59,42 @@ export default async function DocumentosPage({
   };
 
   const db = await tenantDb();
-  const [docs, total, patients] = await Promise.all([
+  const total = await db.document.count({ where });
+
+  /*
+   * Paginação por OFFSET (Épico 20, Bloco 3). Aqui `createdAt` é IMUTÁVEL
+   * (documento emitido não muda), então cursor também funcionaria e seria mais
+   * estável. Escolhi offset assim mesmo por dois motivos:
+   * 1. o `count` do total JÁ existia nesta tela (era o único do app que fazia
+   *    certo), então o custo extra do offset é zero;
+   * 2. documento é o caso em que a pessoa procura algo antigo por data, e
+   *    "ir para a página 7" vale mais do que a estabilidade de um cursor.
+   *
+   * O que saiu: o padrão "carregar mais" por `?n=` crescente, que refazia a
+   * consulta INTEIRA maior a cada clique (n=50, 100, 150...) e travava em 500
+   * sem avisar.
+   */
+  const { page: currentPage, skip, take, totalPages } = resolvePage(
+    params.p,
+    total,
+    PER_PAGE,
+  );
+
+  const [page, patients] = await Promise.all([
     db.document.findMany({
       where,
-      orderBy: { createdAt: "desc" },
-      take: take + 1, // +1 para saber se há mais
+      // `id` como desempate: dois documentos emitidos no mesmo instante
+      // trocariam de lugar entre páginas.
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip,
+      take,
     }),
-    db.document.count({ where }),
     db.patient.findMany({
       select: { id: true, name: true },
       orderBy: { name: "asc" },
       take: 1000,
     }),
   ]);
-
-  const hasMore = docs.length > take;
-  const page = docs.slice(0, take);
 
   // Enriquecimento: nome do paciente, emissor e sessão de origem (via draft).
   const patientName = new Map(patients.map((p) => [p.id, p.name]));
@@ -121,8 +144,9 @@ export default async function DocumentosPage({
           <DocumentsList
             documents={rows}
             patients={patients}
-            hasMore={hasMore}
             total={total}
+            page={currentPage}
+            totalPages={totalPages}
           />
         </Suspense>
       </Reveal>

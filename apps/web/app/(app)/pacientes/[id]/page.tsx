@@ -16,14 +16,17 @@ import { tenantDb } from "@/lib/tenant";
 import { features } from "@/lib/features";
 import { buildPatientBriefing } from "@/lib/briefing";
 import { EmptyState } from "@/components/dashboard/empty-state";
-import { MetricCard } from "@/components/dashboard/metric-card";
+import { MetricCard, MetricGrid } from "@/components/dashboard/metric-card";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 import { MonthCalendar } from "@/components/dashboard/patients/month-calendar";
 import { PatientTabs } from "@/components/dashboard/patients/patient-tabs";
 import { EditPatientForm } from "@/components/dashboard/patients/edit-patient-form";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
-import { DocumentsList, type DocumentRow } from "@/components/documents/documents-list";
+import {
+  DocumentsList,
+  type DocumentRow,
+} from "@/components/documents/documents-list";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Paciente" };
@@ -35,12 +38,18 @@ function maskCpf(cpf: string | null): string | null {
 
 function formatPhone(phone: string | null): string | null {
   if (!phone) return null;
-  if (phone.length === 11) return `(${phone.slice(0, 2)}) ${phone.slice(2, 7)}-${phone.slice(7)}`;
-  if (phone.length === 10) return `(${phone.slice(0, 2)}) ${phone.slice(2, 6)}-${phone.slice(6)}`;
+  if (phone.length === 11)
+    return `(${phone.slice(0, 2)}) ${phone.slice(2, 7)}-${phone.slice(7)}`;
+  if (phone.length === 10)
+    return `(${phone.slice(0, 2)}) ${phone.slice(2, 6)}-${phone.slice(6)}`;
   return phone;
 }
 
-const SEX_LABEL: Record<string, string> = { F: "Feminino", M: "Masculino", OUTRO: "Outro" };
+const SEX_LABEL: Record<string, string> = {
+  F: "Feminino",
+  M: "Masculino",
+  OUTRO: "Outro",
+};
 
 export default async function PatientPage({
   params,
@@ -102,7 +111,9 @@ export default async function PatientPage({
   // Linhas da aba Documentos (mesmo componente-base da página global).
   const issuerIds = [...new Set(patientDocs.map((d) => d.createdBy))];
   const draftIds = [
-    ...new Set(patientDocs.map((d) => d.draftId).filter((v): v is string => !!v)),
+    ...new Set(
+      patientDocs.map((d) => d.draftId).filter((v): v is string => !!v),
+    ),
   ];
   const [issuers, docSessions] = await Promise.all([
     issuerIds.length > 0
@@ -132,7 +143,9 @@ export default async function PatientPage({
     signed: !!(doc as { signedPdfKey?: string | null }).signedPdfKey,
   }));
 
-  const age = patient.birthDate ? differenceInYears(now, patient.birthDate) : null;
+  const age = patient.birthDate
+    ? differenceInYears(now, patient.birthDate)
+    : null;
   const metaParts = [
     age !== null ? `${age} anos` : null,
     patient.sex ? (SEX_LABEL[patient.sex] ?? null) : null,
@@ -167,7 +180,9 @@ export default async function PatientPage({
                 className="absolute -left-[1.65rem] top-1.5 size-3 rounded-full border-2 border-surface bg-primary"
               />
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-                {format(a.startsAt, "d 'de' MMMM 'de' yyyy · HH:mm", { locale: ptBR })}
+                {format(a.startsAt, "d 'de' MMMM 'de' yyyy · HH:mm", {
+                  locale: ptBR,
+                })}
               </p>
               <p className="mt-0.5 text-sm font-semibold">
                 Consulta {a.status === "CONCLUIDO" ? "realizada" : "registrada"}
@@ -176,7 +191,11 @@ export default async function PatientPage({
                 {a.draft?.entry ? (
                   <Button asChild variant="ghost" size="sm">
                     <Link href="/consultas">
-                      <FileText aria-hidden className="size-4" strokeWidth={1.5} />
+                      <FileText
+                        aria-hidden
+                        className="size-4"
+                        strokeWidth={1.5}
+                      />
                       Ver prontuário
                     </Link>
                   </Button>
@@ -232,7 +251,9 @@ export default async function PatientPage({
                   {DOCUMENT_KIND_LABEL[doc.kind]}
                 </span>
                 <span className="block text-xs text-text-2">
-                  {format(new Date(doc.createdAtISO), "d 'de' MMM", { locale: ptBR })}
+                  {format(new Date(doc.createdAtISO), "d 'de' MMM", {
+                    locale: ptBR,
+                  })}
                 </span>
               </span>
             </li>
@@ -266,19 +287,27 @@ export default async function PatientPage({
   const aiSummary = features.patientSummary ? (
     <Card className="border-primary/30 bg-[linear-gradient(150deg,color-mix(in_srgb,var(--sec-container)_35%,var(--surface))_0%,var(--surface)_55%)] p-6">
       <h3 className="mb-2 inline-flex items-center gap-1.5 text-h3">
-        <Sparkles aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
+        <Sparkles
+          aria-hidden
+          className="size-4 text-primary"
+          strokeWidth={1.5}
+        />
         Briefing (Zyma IA)
       </h3>
       <ul className="flex flex-col gap-1.5">
         {briefing.map((line, i) => (
           <li key={i} className="flex gap-2 text-sm leading-relaxed text-text">
-            <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-primary" />
+            <span
+              aria-hidden
+              className="mt-2 size-1 shrink-0 rounded-full bg-primary"
+            />
             {line}
           </li>
         ))}
       </ul>
       <p className="mt-3 text-xs text-muted">
-        Resumo automático dos registros. A análise clínica da IA chega com o scribe.
+        Resumo automático dos registros. A análise clínica da IA chega com o
+        scribe.
       </p>
     </Card>
   ) : null;
@@ -370,15 +399,23 @@ export default async function PatientPage({
 
           <div className="relative flex flex-wrap items-center gap-4">
             <Avatar className="size-16">
-              <AvatarFallback className="text-xl">{initials(patient.name)}</AvatarFallback>
+              <AvatarFallback className="text-xl">
+                {initials(patient.name)}
+              </AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-2xl font-bold leading-tight">{patient.name}</p>
-                {patient.stage && <Badge variant="primary">{patient.stage.name}</Badge>}
+                <p className="text-2xl font-bold leading-tight">
+                  {patient.name}
+                </p>
+                {patient.stage && (
+                  <Badge variant="primary">{patient.stage.name}</Badge>
+                )}
               </div>
               {metaParts.length > 0 && (
-                <p className="mt-1 text-sm text-text-2">{metaParts.join(" · ")}</p>
+                <p className="mt-1 text-sm text-text-2">
+                  {metaParts.join(" · ")}
+                </p>
               )}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -401,7 +438,7 @@ export default async function PatientPage({
 
       {/* Stats */}
       <Reveal index={1}>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <MetricGrid columns={4}>
           <MetricCard label="Consultas" value={past.length} />
           <MetricCard
             label="Última consulta"
@@ -414,11 +451,13 @@ export default async function PatientPage({
           <MetricCard
             label="Próximo retorno"
             value={
-              nextReturn ? format(nextReturn.startsAt, "d MMM", { locale: ptBR }) : "—"
+              nextReturn
+                ? format(nextReturn.startsAt, "d MMM", { locale: ptBR })
+                : "—"
             }
           />
           <MetricCard label="Documentos" value={documentsCount} />
-        </div>
+        </MetricGrid>
       </Reveal>
 
       <Reveal index={2}>

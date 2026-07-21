@@ -31,7 +31,24 @@ export default async function PacientesPage({
   const [stages, patients, appointments, memberCount] = await Promise.all([
     db.patientStage.findMany({ orderBy: { order: "asc" } }),
     db.patient.findMany({ orderBy: { createdAt: "desc" }, take: 1000 }),
+    /*
+     * Épico 20, Bloco 3: esta consulta não tinha `where` NEM `take` — trazia
+     * todo agendamento histórico da clínica só para montar "última consulta,
+     * próximo retorno, rascunho pronto". Era a maior leitura do app e
+     * crescia para sempre.
+     *
+     * Janela de ±1 ano cobre exatamente o que o mapa usa: "última" só olha
+     * para trás e "próximo retorno" só para a frente, e nenhuma das duas
+     * informações é útil fora desse alcance na tela de pacientes. Com o teto,
+     * o pior caso deixa de ser ilimitado.
+     */
     db.appointment.findMany({
+      where: {
+        startsAt: {
+          gte: new Date(Date.now() - 365 * 24 * 60 * 60_000),
+          lte: new Date(Date.now() + 365 * 24 * 60 * 60_000),
+        },
+      },
       select: {
         patientId: true,
         doctorId: true,
@@ -39,6 +56,8 @@ export default async function PacientesPage({
         status: true,
         draft: { select: { state: true } },
       },
+      orderBy: { startsAt: "desc" },
+      take: 5000,
     }),
     // member é camada auth (sem RLS) — filtra pelo tenant explicitamente.
     prisma.member.count({ where: { organizationId: ctx.tenantId } }),

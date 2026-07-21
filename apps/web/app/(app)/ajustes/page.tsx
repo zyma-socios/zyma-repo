@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, CreditCard, Users, Wallet } from "lucide-react";
+import { ChevronRight, CreditCard, UserRound, Users, Wallet } from "lucide-react";
 import { PLANS, SUBSCRIPTION_STATUS_LABEL, can } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { Card } from "@repo/ui/card";
@@ -54,6 +54,15 @@ export default async function AjustesPage() {
     : "Nenhuma assinatura ativa";
 
   const items = [
+    {
+      // Primeiro item de propósito: é o único que não é da clínica, e é o que
+      // faltava por completo até o Épico 20.
+      href: "/ajustes/perfil",
+      icon: UserRound,
+      title: "Meu perfil",
+      description: "Seu nome, e-mail de acesso, senha e aparência.",
+      state: ctx.userEmail,
+    },
     {
       href: "/ajustes/usuarios",
       icon: Users,

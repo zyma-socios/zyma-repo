@@ -311,3 +311,13 @@ export const FinanceFilterV2Schema = z.object({
   profissional: z.string().optional(),
 });
 export type FinanceFilterV2Input = z.infer<typeof FinanceFilterV2Schema>;
+
+/**
+ * Exportação do extrato (Épico 20, Bloco 3). É o MESMO filtro da tela mais o
+ * tipo da aba ativa — a exportação tem que levar o filtro inteiro, nunca a
+ * página visível, e tem que corresponder à aba que a pessoa está olhando.
+ */
+export const ExportFinanceLedgerSchema = FinanceFilterV2Schema.extend({
+  tipo: z.enum(["RECEITA", "DESPESA", "TRANSFERENCIA", "TODOS"]).optional(),
+});
+export type ExportFinanceLedgerInput = z.infer<typeof ExportFinanceLedgerSchema>;

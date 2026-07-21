@@ -9,6 +9,7 @@ import { initials } from "@repo/ui/initials";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/cn";
+import { Pagination, resolvePage } from "@repo/ui/pagination";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { EmptyState } from "@/components/dashboard/empty-state";
@@ -61,11 +62,14 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "aprovadas", label: "Aprovadas" },
 ];
 
+/** Quantas consultas por página. */
+const PER_PAGE = 20;
+
 /** Lista de atendimentos do scribe (item "Consultas" da sidebar). */
 export default async function ConsultasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string }>;
+  searchParams: Promise<{ f?: string; p?: string }>;
 }) {
   const ctx = await requireAppContext();
   // Gate no SERVIDOR. Esta lista é METADADO (que consultas existem, quando, em
@@ -73,27 +77,59 @@ export default async function ConsultasPage({
   // revisão, gateadas por `read_content`. SECRETARIA não tem nenhuma concessão
   // em `prontuario` — sem isto, bastava navegar pela URL (Épico 14, 1.2).
   if (!can(ctx.memberRole, "prontuario", "read_metadata")) redirect("/");
-  const { f } = await searchParams;
+  const { f, p } = await searchParams;
   const filter: Filter = f === "revisar" || f === "aprovadas" ? f : "todas";
 
   const db = await tenantDb();
+  const where = {
+    ...(filter === "revisar" ? { state: "PRONTA" as const } : {}),
+    ...(filter === "aprovadas" ? { state: "APROVADA" as const } : {}),
+    ...(filter === "todas" ? { state: { not: "DESCARTADA" as const } } : {}),
+  };
+
+  /*
+   * Paginação por OFFSET, não por cursor (Épico 20, Bloco 3).
+   * Justificativa: a ordenação é `updatedAt desc`, e `updatedAt` MUDA a cada
+   * edição da sessão. Cursor sobre campo mutável é pior do que offset: o
+   * ponto de corte deixa de existir e a navegação pula ou repete item de
+   * forma imprevisível. Offset ainda "pula" se algo for editado durante a
+   * navegação, mas nunca quebra, e ainda dá "ir para a página 7".
+   *
+   * Os dois contadores são query PRÓPRIA, sobre o filtro inteiro. Antes eram
+   * `sessions.length` e `sessions.filter(...)` sobre o array carregado —
+   * com paginação isso passaria a contar a página, não o filtro.
+   */
+  const [total, pendingCount] = await Promise.all([
+    db.consultationSession.count({ where }),
+    db.consultationSession.count({ where: { state: "PRONTA" } }),
+  ]);
+
+  const { page, skip, take, totalPages } = resolvePage(p, total, PER_PAGE);
+
   const sessions = await db.consultationSession.findMany({
-    where: {
-      ...(filter === "revisar" ? { state: "PRONTA" as const } : {}),
-      ...(filter === "aprovadas" ? { state: "APROVADA" as const } : {}),
-      ...(filter === "todas" ? { state: { not: "DESCARTADA" as const } } : {}),
-    },
-    orderBy: { updatedAt: "desc" },
-    take: 100,
+    where,
+    // `id` como último critério: sem desempate, duas sessões com o mesmo
+    // `updatedAt` podem trocar de lugar entre uma página e outra e sumir.
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    skip,
+    take,
   });
   const patients = await db.patient.findMany({
     where: { id: { in: [...new Set(sessions.map((s) => s.patientId))] } },
     select: { id: true, name: true },
   });
   const patientName = new Map(patients.map((p) => [p.id, p.name]));
-  const pendingCount = sessions.filter((s) => s.state === "PRONTA").length;
 
   const canRecord = can(ctx.memberRole, "prontuario", "create");
+
+  /** Href de uma página preservando o filtro atual. */
+  const pageHref = (target: number) => {
+    const params = new URLSearchParams();
+    if (filter !== "todas") params.set("f", filter);
+    if (target > 1) params.set("p", String(target));
+    const qs = params.toString();
+    return qs ? `/consultas?${qs}` : "/consultas";
+  };
 
   return (
     <div className="relative flex flex-col gap-6">
@@ -103,9 +139,9 @@ export default async function ConsultasPage({
         <PageHeader
           title="Consultas"
           description={
-            sessions.length === 0
+            total === 0
               ? "Os atendimentos gravados e rascunhos vivem aqui."
-              : `${sessions.length} atendimento${sessions.length !== 1 ? "s" : ""}${
+              : `${total} atendimento${total !== 1 ? "s" : ""}${
                   pendingCount > 0
                     ? ` · ${pendingCount} aguardando sua revisão`
                     : ""
@@ -202,6 +238,16 @@ export default async function ConsultasPage({
           </ol>
         )}
       </Reveal>
+
+      {totalPages > 1 && (
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          hrefFor={pageHref}
+          label="consultas"
+          total={total}
+        />
+      )}
     </div>
   );
 }

@@ -37,8 +37,10 @@ import {
   signDocument,
   signProntuario,
   startSignatureAuth,
-  updateMyCrm,
 } from "@/lib/actions/signature";
+// CRM agora mora no perfil (Épico 20); aqui é só um atalho para quem ainda
+// não preencheu e está tentando conectar o certificado.
+import { updateMyCrm } from "@/lib/actions/profile";
 
 export interface SignableDocument {
   id: string;
@@ -80,7 +82,7 @@ export function SignaturePanel({
   async function connect() {
     setBusy("connect");
     if (!hasCrm) {
-      const crmRes = await updateMyCrm(crm);
+      const crmRes = await updateMyCrm({ crm });
       if (!crmRes.ok) {
         setBusy(null);
         toast.error(crmRes.error);

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AlertTriangle, Target, TrendingUp } from "lucide-react";
 import { Card } from "@repo/ui/card";
 import { InfoHint } from "@/components/dashboard/info-hint";
-import { MetricCard } from "@/components/dashboard/metric-card";
+import { MetricCard, MetricGrid } from "@/components/dashboard/metric-card";
 import { brl, type ManagementData } from "./types";
 
 /**
@@ -25,9 +25,9 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
         <h2 id="gestao-titulo" className="flex items-center gap-1.5 text-h2">
           Projeção do mês
           <InfoHint label="Como a projeção é calculada">
-            Soma as consultas marcadas no período pelo preço do tipo, tira o
-            que já virou lançamento e desconta despesas e repasses previstos.
-            É estimativa, não promessa: muda quando a agenda muda.
+            Soma as consultas marcadas no período pelo preço do tipo, tira o que
+            já virou lançamento e desconta despesas e repasses previstos. É
+            estimativa, não promessa: muda quando a agenda muda.
           </InfoHint>
         </h2>
         <p className="mt-1 text-small text-text-2">
@@ -36,13 +36,16 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <MetricGrid columns={4}>
         <MetricCard
           label="Receita projetada"
           value={brl(data.projectedRevenueCents)}
           icon={<TrendingUp strokeWidth={1.5} />}
         />
-        <MetricCard label="Despesa prevista" value={brl(data.projectedExpenseCents)} />
+        <MetricCard
+          label="Despesa prevista"
+          value={brl(data.projectedExpenseCents)}
+        />
         <MetricCard
           label="Repasse projetado"
           value={brl(data.projectedPayoutCents)}
@@ -59,13 +62,13 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
           value={brl(data.projectedClosingCents)}
           hint={
             <InfoHint label="O que entra na sobra projetada">
-              Saldo das contas, mais a receita projetada, menos despesa,
-              repasse e imposto. O imposto entra como percentual que você
-              configura, e nasce zerado: confirme a alíquota com seu contador.
+              Saldo das contas, mais a receita projetada, menos despesa, repasse
+              e imposto. O imposto entra como percentual que você configura, e
+              nasce zerado: confirme a alíquota com seu contador.
             </InfoHint>
           }
         />
-      </div>
+      </MetricGrid>
 
       {(data.withoutPriceCount > 0 || data.noShowCount > 0) && (
         <Card className="flex flex-wrap items-center gap-x-6 gap-y-2 border-warning/40 bg-surface-warning p-4 text-small">
@@ -77,8 +80,8 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
           {data.withoutPriceCount > 0 && (
             <span>
               <strong>{data.withoutPriceCount}</strong>{" "}
-              {data.withoutPriceCount === 1 ? "consulta" : "consultas"} sem preço
-              definido, fora da projeção.{" "}
+              {data.withoutPriceCount === 1 ? "consulta" : "consultas"} sem
+              preço definido, fora da projeção.{" "}
               <Link
                 href="/ajustes/financeiro"
                 className="rounded-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -100,12 +103,16 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
       {/* Ponto de equilíbrio: o indicador mais útil para consultório pequeno. */}
       <Card className="flex flex-col gap-3 p-6">
         <h3 className="flex items-center gap-1.5 text-h3">
-          <Target aria-hidden className="size-5 text-primary" strokeWidth={1.5} />
+          <Target
+            aria-hidden
+            className="size-5 text-primary"
+            strokeWidth={1.5}
+          />
           Ponto de equilíbrio
           <InfoHint label="O que é ponto de equilíbrio">
-            Quantas consultas, no seu ticket médio atual, cobrem o custo fixo
-            do mês. O repasse aos profissionais já está descontado, porque
-            dinheiro repassado não paga o aluguel.
+            Quantas consultas, no seu ticket médio atual, cobrem o custo fixo do
+            mês. O repasse aos profissionais já está descontado, porque dinheiro
+            repassado não paga o aluguel.
           </InfoHint>
         </h3>
         {data.breakEven.needed === null ? (
@@ -158,13 +165,18 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
         </h3>
         <ul className="flex flex-col divide-y divide-border">
           {data.aging.map((b) => (
-            <li key={b.bucket} className="flex items-center justify-between gap-4 py-2">
+            <li
+              key={b.bucket}
+              className="flex items-center justify-between gap-4 py-2"
+            >
               <span className="text-small text-text-2">{b.label}</span>
               <span className="flex items-baseline gap-2">
                 <span className="text-label text-muted">
                   {b.count} {b.count === 1 ? "lançamento" : "lançamentos"}
                 </span>
-                <span className="font-semibold tabular-nums">{brl(b.totalCents)}</span>
+                <span className="font-semibold tabular-nums">
+                  {brl(b.totalCents)}
+                </span>
               </span>
             </li>
           ))}
@@ -180,7 +192,7 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
       </Card>
 
       {/* Comparação: número sozinho não informa, variação informa. */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <MetricGrid columns={3}>
         <MetricCard label="Ticket médio" value={brl(data.averageTicketCents)} />
         <MetricCard
           label="Receita vs mês anterior"
@@ -196,7 +208,7 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
             brl(data.variation.expense.deltaCents)
           }
         />
-      </div>
+      </MetricGrid>
 
       {/*
         Linguagem: isto é RESUMO, nunca DRE, balanço ou contabilidade.

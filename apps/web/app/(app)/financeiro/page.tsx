@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { endOfMonth, startOfMonth } from "date-fns";
+import { endOfMonth } from "date-fns";
 import { FinanceFilterV2Schema, can, parseMemberRoles } from "@repo/contracts";
 import {
   AGING_LABEL,
@@ -17,8 +17,15 @@ import {
   type PayoutRuleSpec,
 } from "@repo/core";
 import { prisma, withTenant } from "@repo/db";
+import { resolvePage } from "@repo/ui/pagination";
 import { requireAppContext } from "@/lib/app-context";
 import { ensureFinanceDefaults } from "@/lib/finance";
+import {
+  FINANCE_LEDGER_ORDER,
+  FINANCE_PER_PAGE,
+  financeLedgerWhere,
+  financePeriod,
+} from "@/lib/finance-query";
 import { tenantDb } from "@/lib/tenant";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -73,40 +80,79 @@ export default async function FinanceiroPage({
   // Seed lazy (mesmo padrão do kanban): conta Caixa + categorias system.
   await withTenant(ctx.tenantId, (tx) => ensureFinanceDefaults(tx, ctx.tenantId));
 
-  const params = FinanceFilterV2Schema.safeParse(await searchParams);
+  const rawParams = await searchParams;
+  const params = FinanceFilterV2Schema.safeParse(rawParams);
   const filter = params.success ? params.data : {};
   const now = new Date();
-  const de = filter.de ? new Date(`${filter.de}T00:00:00`) : startOfMonth(now);
-  const ate = filter.ate ? new Date(`${filter.ate}T23:59:59.999`) : endOfMonth(now);
+  const { de, ate } = financePeriod(filter, now);
 
   const db = await tenantDb();
 
-  const transactions = await db.financeTransaction.findMany({
-    where: {
-      OR: [{ dueDate: { gte: de, lte: ate } }, { paidAt: { gte: de, lte: ate } }],
-      ...(isProfessionalOnly ? { professionalId: ctx.userId } : {}),
-      ...(isReceptionOnly ? { type: "RECEITA" as const } : {}),
-      ...(filter.conta ? { accountId: filter.conta } : {}),
-      ...(filter.categoria ? { categoryId: filter.categoria } : {}),
-      ...(filter.situacao ? { status: filter.situacao } : {}),
-      ...(permissions.readAll && filter.profissional
-        ? { professionalId: filter.profissional }
-        : {}),
-    },
+  // `where` da FONTE ÚNICA (lib/finance-query.ts): a página, a contagem, os
+  // agregados e a exportação usam exatamente este objeto. Ver o comentário lá
+  // sobre por que duas cópias viram furo de RBAC.
+  const ledgerWhere = financeLedgerWhere({
+    filter,
+    permissions,
+    userId: ctx.userId,
+    now,
+  });
+
+  /*
+   * DUAS consultas de propósito (Épico 20, Bloco 3):
+   *
+   * `transactions` continua sendo o FILTRO INTEIRO, porque é dele que saem
+   * todos os agregados da tela (recebido, a receber, fluxo diário, aging,
+   * ticket médio). Agregado é sobre o filtro, nunca sobre a página — somar a
+   * página seria o mesmo bug da exportação, só que em cima do dinheiro.
+   *
+   * `pageTransactions` é a fatia que a lista mostra.
+   *
+   * Offset e não cursor: a ordenação é por `dueDate`, campo EDITÁVEL (mudar o
+   * vencimento de uma conta é rotina), e cursor sobre campo mutável perde o
+   * ponto de corte. Offset também deixa ir direto a uma página, que num
+   * extrato mensal é o que a pessoa faz.
+   */
+  const [total, transactions] = await Promise.all([
+    db.financeTransaction.count({ where: ledgerWhere }),
+    db.financeTransaction.findMany({
+      where: ledgerWhere,
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        amountCents: true,
+        feeCents: true,
+        dueDate: true,
+        paidAt: true,
+      },
+      orderBy: FINANCE_LEDGER_ORDER,
+      // Teto do AGREGADO (não da lista). Era `take: 1000` na consulta que
+      // servia lista e soma ao mesmo tempo; agora a lista é paginada e este
+      // teto só limita quantas linhas entram nos indicadores do período.
+      take: 5000,
+    }),
+  ]);
+
+  const ledgerPage = resolvePage(rawParams.p, total, FINANCE_PER_PAGE);
+
+  const pageTransactions = await db.financeTransaction.findMany({
+    where: ledgerWhere,
     include: {
       account: { select: { name: true } },
       category: { select: { name: true } },
     },
-    orderBy: [{ dueDate: "desc" }, { createdAt: "desc" }],
-    take: 1000,
+    orderBy: FINANCE_LEDGER_ORDER,
+    skip: ledgerPage.skip,
+    take: ledgerPage.take,
   });
 
   // Nomes (auth/domínio) — lookup manual: o ledger guarda ids sem FK.
   const professionalIds = [
-    ...new Set(transactions.map((t) => t.professionalId).filter((v): v is string => !!v)),
+    ...new Set(pageTransactions.map((t) => t.professionalId).filter((v): v is string => !!v)),
   ];
   const patientIds = [
-    ...new Set(transactions.map((t) => t.patientId).filter((v): v is string => !!v)),
+    ...new Set(pageTransactions.map((t) => t.patientId).filter((v): v is string => !!v)),
   ];
   const [users, patients] = await Promise.all([
     prisma.user.findMany({
@@ -123,7 +169,7 @@ export default async function FinanceiroPage({
   const userName = new Map(users.map((u) => [u.id, u.name]));
   const patientName = new Map(patients.map((p) => [p.id, p.name]));
 
-  const rows: FinanceTxRow[] = transactions.map((t) => ({
+  const rows: FinanceTxRow[] = pageTransactions.map((t) => ({
     id: t.id,
     type: t.type,
     status: t.status,
@@ -510,6 +556,11 @@ export default async function FinanceiroPage({
             periodo={{
               deISO: de.toISOString().slice(0, 10),
               ateISO: ate.toISOString().slice(0, 10),
+            }}
+            ledger={{
+              page: ledgerPage.page,
+              totalPages: ledgerPage.totalPages,
+              total,
             }}
           />
         </Suspense>

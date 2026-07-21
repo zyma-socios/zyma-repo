@@ -388,7 +388,17 @@ function SidebarGroup({
 function SidebarFooter({ user, collapsed }: { user: ShellUser; collapsed: boolean }) {
   return (
     <div className="flex flex-col gap-1 border-t border-border p-2">
-      <div className={cn("flex items-center gap-2.5 rounded-sm px-2 py-2", collapsed && "justify-center px-0")}>
+      {/* Era um bloco morto (avatar + nome, sem clique). Agora é a entrada
+          permanente do perfil no canto inferior — Épico 20, Bloco 2. */}
+      <Link
+        href="/ajustes/perfil"
+        aria-label="Meu perfil"
+        className={cn(
+          "flex min-h-11 items-center gap-2.5 rounded-sm px-2 py-2 transition-colors duration-150 hover:bg-surface-2",
+          "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+          collapsed && "justify-center px-0",
+        )}
+      >
         <Avatar className="size-8">
           <AvatarFallback className="text-xs">{initials(user.name)}</AvatarFallback>
         </Avatar>
@@ -398,7 +408,7 @@ function SidebarFooter({ user, collapsed }: { user: ShellUser; collapsed: boolea
             <p className="truncate text-xs text-muted">{user.clinicName}</p>
           </div>
         )}
-      </div>
+      </Link>
       <SignOutButton collapsed={collapsed} />
     </div>
   );
@@ -650,9 +660,11 @@ function UserMenu({ user }: { user: ShellUser }) {
           <span className="block truncate font-normal">{user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => router.push("/ajustes")}>
+        {/* Apontava para /ajustes, que não tinha nada de perfil (e é só de
+            ADMIN). Agora leva ao lugar certo — Épico 20, Bloco 2. */}
+        <DropdownMenuItem onSelect={() => router.push("/ajustes/perfil")}>
           <UserRound aria-hidden />
-          Perfil
+          Meu perfil
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -718,6 +730,13 @@ function MobileTabBar({ user }: { user: ShellUser }) {
             </DropdownMenuItem>
           ))}
           {rest.length > 0 && <DropdownMenuSeparator />}
+          {/* No celular a sidebar não existe, então este menu é o único
+              caminho para o perfil além do avatar do topbar. */}
+          <DropdownMenuItem onSelect={() => router.push("/ajustes/perfil")}>
+            <UserRound aria-hidden />
+            Meu perfil
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             className="text-danger focus:text-danger [&_svg]:text-danger"
             onSelect={async () => {

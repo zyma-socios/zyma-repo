@@ -15,6 +15,7 @@ import {
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
+import { Pagination } from "@repo/ui/pagination";
 import {
   Select,
   SelectContent,
@@ -57,15 +58,18 @@ export function DocumentsList({
   documents,
   patients = [],
   variant = "full",
-  hasMore = false,
   total,
+  page = 1,
+  totalPages = 1,
 }: {
   documents: DocumentRow[];
   /** Para o filtro por paciente (variante completa). */
   patients?: { id: string; name: string }[];
   variant?: "full" | "compact";
-  hasMore?: boolean;
+  /** Total no FILTRO inteiro, não na página. */
   total?: number;
+  page?: number;
+  totalPages?: number;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -82,18 +86,19 @@ export function DocumentsList({
       if (value === null || value === "" || value === "todos") params.delete(key);
       else params.set(key, value);
     }
-    params.delete("n"); // filtro novo reseta a paginação
+    params.delete("p"); // filtro novo volta para a primeira página
     startTransition(() => {
       router.replace(`${pathname}?${params.toString()}`, { scroll: false });
     });
   }
 
-  function loadMore() {
+  /** Href de uma página, preservando os filtros da URL. */
+  function pageHref(target: number) {
     const params = new URLSearchParams(searchParams.toString());
-    params.set("n", String(documents.length + 50));
-    startTransition(() => {
-      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
-    });
+    if (target > 1) params.set("p", String(target));
+    else params.delete("p");
+    const qs = params.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
   }
 
   async function download(row: DocumentRow) {
@@ -306,16 +311,17 @@ export function DocumentsList({
         </ul>
       )}
 
-      {hasMore && (
-        <Button
-          type="button"
-          variant="secondary"
-          className="self-center"
-          loading={isPending}
-          onClick={loadMore}
-        >
-          Carregar mais
-        </Button>
+      {/* Saiu o "Carregar mais" por ?n= crescente (refazia a consulta inteira
+          maior a cada clique e travava em 500 sem avisar). Entra o padrão
+          único de paginação do app, com o estado na URL. */}
+      {!compact && (
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          hrefFor={pageHref}
+          label="documentos"
+          total={total}
+        />
       )}
     </div>
   );

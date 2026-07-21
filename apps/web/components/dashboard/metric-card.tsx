@@ -38,7 +38,45 @@ export function MetricCard({
           </span>
         )}
       </div>
-      <span className="text-3xl font-bold tabular-nums text-text">{value}</span>
+      {/* Um degrau abaixo no celular (Épico 20, Bloco 4): 30px de número num
+          card de meia largura empurrava valor em reais para duas linhas. */}
+      <span className="text-2xl font-bold tabular-nums text-text sm:text-3xl">
+        {value}
+      </span>
     </Card>
+  );
+}
+
+/**
+ * Grade de métricas — o COMPONENTE já era único (MetricCard), a GRADE não
+ * (Épico 20, Bloco 4). Havia `grid-cols-2 lg:grid-cols-5`,
+ * `sm:grid-cols-2 lg:grid-cols-4` e `sm:grid-cols-3`, com `gap` 3 num lugar e
+ * 4 em outro. O caso ruim era o de 5 cards: em `grid-cols-2` entre 768 e
+ * 1024px sobrava um card órfão na terceira linha.
+ *
+ * Regra: 2 colunas no celular, um degrau intermediário em `md` que evita a
+ * órfã, e a contagem cheia em `lg`.
+ */
+const METRIC_GRID: Record<3 | 4 | 5 | 6, string> = {
+  3: "grid-cols-2 md:grid-cols-3",
+  4: "grid-cols-2 lg:grid-cols-4",
+  5: "grid-cols-2 md:grid-cols-3 lg:grid-cols-5",
+  6: "grid-cols-2 md:grid-cols-3 lg:grid-cols-6",
+};
+
+export function MetricGrid({
+  columns,
+  className,
+  children,
+}: {
+  /** Quantos cards a grade tem — define os degraus, não o `grid-cols` cru. */
+  columns: 3 | 4 | 5 | 6;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("grid gap-3 sm:gap-4", METRIC_GRID[columns], className)}>
+      {children}
+    </div>
   );
 }

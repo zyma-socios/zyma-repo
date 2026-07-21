@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -20,7 +20,6 @@ import { toast } from "sonner";
 import {
   FINANCE_STATUS_LABEL,
   FinanceStatusSchema,
-  PAYMENT_METHOD_LABEL,
   PAYOUT_BASE_LABEL,
 } from "@repo/contracts";
 import { Badge } from "@repo/ui/badge";
@@ -28,6 +27,7 @@ import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
+import { Pagination } from "@repo/ui/pagination";
 import {
   Select,
   SelectContent,
@@ -44,19 +44,17 @@ import {
 } from "@repo/ui/dropdown-menu";
 import { InfoHint } from "@/components/dashboard/info-hint";
 import { ManagementPanel } from "./management-panel";
-import { MetricCard } from "@/components/dashboard/metric-card";
+import { MetricCard, MetricGrid } from "@/components/dashboard/metric-card";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import {
   closePayout,
+  exportFinanceLedger,
   getPayoutPreview,
   type PayoutPreviewRow,
 } from "@/lib/actions/financeiro";
 import { DailyCashflowChart, MonthlyComparisonChart } from "./cashflow-chart";
 import { LedgerList } from "./ledger-list";
-import {
-  NewTransactionDialog,
-  TransferDialog,
-} from "./transaction-dialogs";
+import { NewTransactionDialog, TransferDialog } from "./transaction-dialogs";
 import {
   brl,
   type AccountOption,
@@ -86,6 +84,7 @@ export function FinanceTabs({
   permissions,
   currentUserId,
   periodo,
+  ledger,
 }: {
   rows: FinanceTxRow[];
   accounts: AccountOption[];
@@ -97,6 +96,8 @@ export function FinanceTabs({
   permissions: FinancePermissions;
   currentUserId: string;
   periodo: { deISO: string; ateISO: string };
+  /** Paginação do ledger. `total` é do FILTRO inteiro, não da página. */
+  ledger: { page: number; totalPages: number; total: number };
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -105,6 +106,13 @@ export function FinanceTabs({
 
   const [newKind, setNewKind] = useState<"RECEITA" | "DESPESA" | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [exporting, setExporting] = useState<"csv" | "xlsx" | null>(null);
+  // Filtros: abertos no SSR (sem JS não haveria como abrir), fechados no
+  // celular assim que o cliente monta. Ver o comentário no <details> abaixo.
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  useEffect(() => {
+    setFiltersOpen(window.matchMedia("(min-width: 640px)").matches);
+  }, []);
 
   const canOperateIncome = permissions.recordIncome || permissions.readAll;
   const showVisao = permissions.readAll && !!overview;
@@ -124,7 +132,8 @@ export function FinanceTabs({
   function updateParams(patch: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(patch)) {
-      if (value === null || value === "" || value === "todos") params.delete(key);
+      if (value === null || value === "" || value === "todos")
+        params.delete(key);
       else params.set(key, value);
     }
     startTransition(() => {
@@ -136,32 +145,56 @@ export function FinanceTabs({
   const despesas = rows.filter((r) => r.type === "DESPESA");
   const transferencias = rows.filter((r) => r.type === "TRANSFERENCIA");
 
-  /* ── Exportações (extrato do período, filtros aplicados) ────────────── */
+  /* ── Exportações ─────────────────────────────────────────────────────
+   *
+   * ⚠️ As linhas vêm do SERVIDOR (`exportFinanceLedger`), não da prop `rows`.
+   * Com a lista paginada, `rows` é só a página visível: exportar dali daria à
+   * clínica um arquivo de 25 linhas com cara de extrato do mês — é o bug
+   * clássico de quem adiciona paginação depois. A action refaz a consulta com
+   * o MESMO filtro da tela (e o mesmo RBAC) e devolve o conjunto inteiro.
+   *
+   * De quebra o arquivo passa a respeitar a aba: antes exportava receita,
+   * despesa e transferência juntas, independentemente do que estava na tela.
+   */
 
-  function exportRows() {
-    return rows.map((r) => ({
-      tipo: r.type,
-      situacao: FINANCE_STATUS_LABEL[r.status],
-      descricao: r.description,
-      valor: (r.amountCents / 100).toFixed(2),
-      taxa: r.feeCents ? (r.feeCents / 100).toFixed(2) : "",
-      vencimento: format(new Date(r.dueDateISO), "dd/MM/yyyy"),
-      pago_em: r.paidAtISO ? format(new Date(r.paidAtISO), "dd/MM/yyyy") : "",
-      metodo: r.method ? PAYMENT_METHOD_LABEL[r.method] : "",
-      conta: r.accountName ?? "",
-      categoria: r.categoryName ?? "",
-      profissional: r.professionalName ?? "",
-      paciente: r.patientName ?? "",
-      parcela:
-        r.installmentIndex && r.installmentCount
-          ? `${r.installmentIndex}/${r.installmentCount}`
-          : "",
-    }));
+  const exportTipo =
+    tab === "receber" ? "RECEITA" : tab === "pagar" ? "DESPESA" : "TODOS";
+
+  async function fetchExportRows() {
+    const res = await exportFinanceLedger({
+      de: periodo.deISO,
+      ate: periodo.ateISO,
+      conta: searchParams.get("conta") ?? undefined,
+      categoria: searchParams.get("categoria") ?? undefined,
+      situacao: FinanceStatusSchema.safeParse(searchParams.get("situacao"))
+        .data,
+      profissional: searchParams.get("profissional") ?? undefined,
+      tipo: exportTipo,
+    });
+    if (!res.ok) {
+      toast.error(res.error);
+      return null;
+    }
+    if (!res.data || res.data.rows.length === 0) {
+      toast.error("Nada para exportar com este filtro.");
+      return null;
+    }
+    if (res.data.truncated) {
+      // Avisa em vez de cortar em silêncio.
+      toast.warning(
+        `O filtro tem ${res.data.total} lançamentos e o arquivo leva os primeiros ${res.data.rows.length}. Estreite o período para levar tudo.`,
+      );
+    }
+    return res.data.rows;
   }
 
-  function exportCsv() {
-    const csv = Papa.unparse(exportRows());
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+  async function exportCsv() {
+    setExporting("csv");
+    const data = await fetchExportRows();
+    setExporting(null);
+    if (!data) return;
+    const csv = Papa.unparse(data);
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -170,11 +203,27 @@ export function FinanceTabs({
     URL.revokeObjectURL(url);
   }
 
-  function exportXlsx() {
-    const sheet = XLSX.utils.json_to_sheet(exportRows());
+  async function exportXlsx() {
+    setExporting("xlsx");
+    const data = await fetchExportRows();
+    setExporting(null);
+    if (!data) return;
+    const sheet = XLSX.utils.json_to_sheet(data);
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, sheet, "Extrato");
-    XLSX.writeFile(book, `financeiro-${periodo.deISO}-a-${periodo.ateISO}.xlsx`);
+    XLSX.writeFile(
+      book,
+      `financeiro-${periodo.deISO}-a-${periodo.ateISO}.xlsx`,
+    );
+  }
+
+  /** Href de uma página do ledger, preservando filtros e aba. */
+  function ledgerPageHref(target: number) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (target > 1) params.set("p", String(target));
+    else params.delete("p");
+    const qs = params.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
   }
 
   const activeCategories = (type: "RECEITA" | "DESPESA") =>
@@ -224,7 +273,11 @@ export function FinanceTabs({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="secondary" size="md">
-              <MoreHorizontal aria-hidden className="size-4" strokeWidth={1.5} />
+              <MoreHorizontal
+                aria-hidden
+                className="size-4"
+                strokeWidth={1.5}
+              />
               Mais
             </Button>
           </DropdownMenuTrigger>
@@ -234,28 +287,65 @@ export function FinanceTabs({
                 disabled={accounts.filter((a) => !a.archived).length < 2}
                 onSelect={() => setTransferOpen(true)}
               >
-                <ArrowLeftRight aria-hidden className="size-4" strokeWidth={1.5} />
+                <ArrowLeftRight
+                  aria-hidden
+                  className="size-4"
+                  strokeWidth={1.5}
+                />
                 Transferir entre contas
               </DropdownMenuItem>
             )}
-            {/* CSV e XLSX são o mesmo verbo: viram um grupo só. */}
-            <DropdownMenuItem disabled={rows.length === 0} onSelect={exportCsv}>
+            {/* CSV e XLSX são o mesmo verbo: viram um grupo só. O `disabled`
+                olha o TOTAL do filtro, não `rows.length` — com a lista
+                paginada, uma página vazia não significa filtro vazio. */}
+            <DropdownMenuItem
+              disabled={ledger.total === 0 || exporting !== null}
+              onSelect={(e) => {
+                e.preventDefault();
+                void exportCsv();
+              }}
+            >
               <FileDown aria-hidden className="size-4" strokeWidth={1.5} />
-              Exportar CSV
+              {exporting === "csv" ? "Exportando CSV..." : "Exportar CSV"}
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={rows.length === 0} onSelect={exportXlsx}>
+            <DropdownMenuItem
+              disabled={ledger.total === 0 || exporting !== null}
+              onSelect={(e) => {
+                e.preventDefault();
+                void exportXlsx();
+              }}
+            >
               <FileDown aria-hidden className="size-4" strokeWidth={1.5} />
-              Exportar XLSX
+              {exporting === "xlsx" ? "Exportando XLSX..." : "Exportar XLSX"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
 
-      {/* Filtros: fechados no celular (o conteúdo aparece primeiro), abertos a
-          partir de sm via `open` no próprio elemento. */}
-      <details className="group rounded-lg border border-border bg-surface open:pb-3 sm:open:pb-4" open>
+      {/*
+        Filtros: fechados no celular (o conteúdo aparece primeiro), abertos a
+        partir de sm.
+
+        Épico 20, Bloco 4 — isto ESTAVA quebrado: o comentário prometia
+        "fechado no celular" mas o `open` era literal, e `open` é ATRIBUTO, não
+        classe: media query não desliga. Na prática o telefone continuava
+        abrindo com cinco linhas de filtro antes do conteúdo. Agora quem
+        decide é o estado, medido uma vez na montagem.
+
+        O padrão SSR continua aberto de propósito: sem JS, filtro escondido
+        atrás de um <summary> que ninguém consegue abrir seria pior.
+      */}
+      <details
+        className="group rounded-lg border border-border bg-surface open:pb-3 sm:open:pb-4"
+        open={filtersOpen}
+        onToggle={(e) => setFiltersOpen(e.currentTarget.open)}
+      >
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-label text-text marker:content-none">
-          <SlidersHorizontal aria-hidden className="size-4 text-muted" strokeWidth={1.5} />
+          <SlidersHorizontal
+            aria-hidden
+            className="size-4 text-muted"
+            strokeWidth={1.5}
+          />
           Filtros
           <ChevronDown
             aria-hidden
@@ -264,84 +354,86 @@ export function FinanceTabs({
           />
         </summary>
         <div className="flex flex-wrap items-end gap-3 px-3">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
-          De
-          <Input
-            type="date"
-            aria-label="Período de"
-            className="w-36"
-            defaultValue={searchParams.get("de") ?? periodo.deISO}
-            onChange={(e) => updateParams({ de: e.target.value || null })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
-          Até
-          <Input
-            type="date"
-            aria-label="Período até"
-            className="w-36"
-            defaultValue={searchParams.get("ate") ?? periodo.ateISO}
-            onChange={(e) => updateParams({ ate: e.target.value || null })}
-          />
-        </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+            De
+            <Input
+              type="date"
+              aria-label="Período de"
+              className="w-36"
+              defaultValue={searchParams.get("de") ?? periodo.deISO}
+              onChange={(e) => updateParams({ de: e.target.value || null })}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+            Até
+            <Input
+              type="date"
+              aria-label="Período até"
+              className="w-36"
+              defaultValue={searchParams.get("ate") ?? periodo.ateISO}
+              onChange={(e) => updateParams({ ate: e.target.value || null })}
+            />
+          </label>
 
-        {accounts.length > 0 && (
+          {accounts.length > 0 && (
+            <Select
+              value={searchParams.get("conta") ?? "todos"}
+              onValueChange={(v) => updateParams({ conta: v })}
+            >
+              <SelectTrigger aria-label="Filtrar por conta" className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todas as contas</SelectItem>
+                {accounts
+                  .filter((a) => !a.archived)
+                  .map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          )}
+
           <Select
-            value={searchParams.get("conta") ?? "todos"}
-            onValueChange={(v) => updateParams({ conta: v })}
+            value={searchParams.get("situacao") ?? "todos"}
+            onValueChange={(v) => updateParams({ situacao: v })}
           >
-            <SelectTrigger aria-label="Filtrar por conta" className="w-40">
+            <SelectTrigger aria-label="Filtrar por situação" className="w-36">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="todos">Todas as contas</SelectItem>
-              {accounts
-                .filter((a) => !a.archived)
-                .map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    {a.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        )}
-
-        <Select
-          value={searchParams.get("situacao") ?? "todos"}
-          onValueChange={(v) => updateParams({ situacao: v })}
-        >
-          <SelectTrigger aria-label="Filtrar por situação" className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="todos">Tudo</SelectItem>
-            {FinanceStatusSchema.options.map((s) => (
-              <SelectItem key={s} value={s}>
-                {FINANCE_STATUS_LABEL[s]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        {permissions.readAll && professionals.length > 0 && (
-          <Select
-            value={searchParams.get("profissional") ?? "todos"}
-            onValueChange={(v) => updateParams({ profissional: v })}
-          >
-            <SelectTrigger aria-label="Filtrar por profissional" className="w-48">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Toda a equipe</SelectItem>
-              {professionals.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
+              <SelectItem value="todos">Tudo</SelectItem>
+              {FinanceStatusSchema.options.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {FINANCE_STATUS_LABEL[s]}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        )}
 
+          {permissions.readAll && professionals.length > 0 && (
+            <Select
+              value={searchParams.get("profissional") ?? "todos"}
+              onValueChange={(v) => updateParams({ profissional: v })}
+            >
+              <SelectTrigger
+                aria-label="Filtrar por profissional"
+                className="w-48"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Toda a equipe</SelectItem>
+                {professionals.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </details>
 
@@ -349,7 +441,7 @@ export function FinanceTabs({
           ponto de equilibrio e resultado da clinica NAO chegam aqui, nem no
           payload — a pagina so calcula isso sob readAll (Epico 18). */}
       {personal && (
-        <div className="grid gap-4 sm:grid-cols-3">
+        <MetricGrid columns={3}>
           <MetricCard
             label="Sua receita projetada"
             value={brl(personal.projectedRevenueCents)}
@@ -369,7 +461,7 @@ export function FinanceTabs({
             label="Consultas na projecao"
             value={personal.countedAppointments}
           />
-        </div>
+        </MetricGrid>
       )}
 
       <Tabs value={tab} onValueChange={(v) => updateParams({ tab: v })}>
@@ -383,7 +475,7 @@ export function FinanceTabs({
         {showVisao && overview && (
           <TabsContent value="visao" className="flex flex-col gap-6">
             {management && <ManagementPanel data={management} />}
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <MetricGrid columns={5}>
               <MetricCard
                 label="Saldo consolidado"
                 value={brl(overview.consolidatedCents)}
@@ -406,17 +498,26 @@ export function FinanceTabs({
                   </InfoHint>
                 }
               />
-              <MetricCard label="A receber" value={brl(overview.aReceberCents)} />
-              <MetricCard label="Pago no período" value={brl(overview.pagoCents)} />
+              <MetricCard
+                label="A receber"
+                value={brl(overview.aReceberCents)}
+              />
+              <MetricCard
+                label="Pago no período"
+                value={brl(overview.pagoCents)}
+              />
               <MetricCard label="A pagar" value={brl(overview.aPagarCents)} />
-            </div>
+            </MetricGrid>
 
             {accounts.filter((a) => !a.archived).length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {accounts
                   .filter((a) => !a.archived)
                   .map((a) => (
-                    <Badge key={a.id} variant={a.balanceCents < 0 ? "danger" : "neutral"}>
+                    <Badge
+                      key={a.id}
+                      variant={a.balanceCents < 0 ? "danger" : "neutral"}
+                    >
                       {a.name}: {brl(a.balanceCents)}
                     </Badge>
                   ))}
@@ -453,7 +554,10 @@ export function FinanceTabs({
                 <h2 className="mb-3 text-h2">Transferências do período</h2>
                 <ul className="flex flex-col gap-2">
                   {transferencias.map((t) => (
-                    <li key={t.id} className="flex items-center justify-between gap-3 text-sm">
+                    <li
+                      key={t.id}
+                      className="flex items-center justify-between gap-3 text-sm"
+                    >
                       <span className="min-w-0 truncate text-text-2">
                         {t.description}
                         {t.accountName ? ` · ${t.accountName}` : ""}
@@ -480,6 +584,14 @@ export function FinanceTabs({
             emptyTitle="Nenhuma receita no período"
             emptyDescription="Consultas agendadas geram receita prevista automaticamente quando há preço configurado. Lançamentos avulsos entram por Nova receita."
           />
+          <Pagination
+            className="mt-4"
+            page={ledger.page}
+            totalPages={ledger.totalPages}
+            hrefFor={ledgerPageHref}
+            label="lançamentos"
+            total={ledger.total}
+          />
         </TabsContent>
 
         {showPagar && (
@@ -493,6 +605,14 @@ export function FinanceTabs({
               canAttach={permissions.manageExpenses}
               emptyTitle="Nenhuma despesa no período"
               emptyDescription="Cadastre contas a pagar com categoria e recorrência mensal em Nova despesa."
+            />
+            <Pagination
+              className="mt-4"
+              page={ledger.page}
+              totalPages={ledger.totalPages}
+              hrefFor={ledgerPageHref}
+              label="lançamentos"
+              total={ledger.total}
             />
           </TabsContent>
         )}
@@ -524,7 +644,11 @@ export function FinanceTabs({
 
 /* ── Repasses: prévia + fechamento do período ─────────────────────────── */
 
-function PayoutPanel({ professionals }: { professionals: ProfessionalOption[] }) {
+function PayoutPanel({
+  professionals,
+}: {
+  professionals: ProfessionalOption[];
+}) {
   const router = useRouter();
   const now = new Date();
   const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -611,55 +735,135 @@ function PayoutPanel({ professionals }: { professionals: ProfessionalOption[] })
             }
           />
         ) : (
-          <Card className="overflow-x-auto p-6">
-            <table className="w-full min-w-[560px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b-2 border-border text-left text-xs uppercase tracking-wide text-muted">
-                  <th scope="col" className="py-2 pr-3 font-semibold">Profissional</th>
-                  <th scope="col" className="px-3 py-2 font-semibold">Regra</th>
-                  <th scope="col" className="px-3 py-2 text-right font-semibold">Consultas</th>
-                  <th scope="col" className="px-3 py-2 text-right font-semibold">Base</th>
-                  <th scope="col" className="px-3 py-2 text-right font-semibold">Repasse</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.map((row) => (
-                  <tr key={row.professionalId} className="border-b border-border">
-                    <th scope="row" className="py-2.5 pr-3 text-left font-medium">
-                      {row.name}
-                    </th>
-                    <td className="px-3 py-2.5 text-text-2">
-                      {row.mode === "PERCENTUAL"
-                        ? `${(row.percentBps ?? 0) / 100}% (${PAYOUT_BASE_LABEL[row.base].toLowerCase()})`
-                        : `${brl(row.fixedCents ?? 0)} por consulta`}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{row.count}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {brl(row.base === "LIQUIDO" ? row.netCents : row.grossCents)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+          <Card className="p-4 sm:p-6">
+            {/*
+              Variante de LISTA para o celular (Épico 20, Bloco 4). Antes só
+              existia a tabela `min-w-[560px]` dentro de um `overflow-x-auto`:
+              em 375px isso é rolar a tela de lado para ler dinheiro, que é o
+              último lugar onde se quer adivinhar coluna. Cada profissional
+              vira um card com o repasse em destaque e o detalhe embaixo.
+              A tabela volta a partir de sm, onde ela cabe de verdade.
+            */}
+            <ul className="flex flex-col gap-3 sm:hidden">
+              {preview.map((row) => (
+                <li
+                  key={row.professionalId}
+                  className="rounded-md border border-border p-3"
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="min-w-0 truncate font-medium">{row.name}</p>
+                    <p className="shrink-0 font-bold tabular-nums">
                       {brl(row.payoutCents)}
+                    </p>
+                  </div>
+                  <p className="mt-1 text-sm text-text-2">
+                    {row.mode === "PERCENTUAL"
+                      ? `${(row.percentBps ?? 0) / 100}% (${PAYOUT_BASE_LABEL[row.base].toLowerCase()})`
+                      : `${brl(row.fixedCents ?? 0)} por consulta`}
+                  </p>
+                  <p className="mt-0.5 text-sm tabular-nums text-muted">
+                    {row.count} {row.count === 1 ? "consulta" : "consultas"} ·
+                    base{" "}
+                    {brl(
+                      row.base === "LIQUIDO" ? row.netCents : row.grossCents,
+                    )}
+                  </p>
+                </li>
+              ))}
+              <li className="flex items-baseline justify-between gap-3 border-t border-border pt-3">
+                <span className="font-semibold">Total do período</span>
+                <span className="font-bold tabular-nums">{brl(total)}</span>
+              </li>
+            </ul>
+
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full min-w-[560px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b-2 border-border text-left text-xs uppercase tracking-wide text-muted">
+                    <th scope="col" className="py-2 pr-3 font-semibold">
+                      Profissional
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-semibold">
+                      Regra
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-semibold"
+                    >
+                      Consultas
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-semibold"
+                    >
+                      Base
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-semibold"
+                    >
+                      Repasse
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.map((row) => (
+                    <tr
+                      key={row.professionalId}
+                      className="border-b border-border"
+                    >
+                      <th
+                        scope="row"
+                        className="py-2.5 pr-3 text-left font-medium"
+                      >
+                        {row.name}
+                      </th>
+                      <td className="px-3 py-2.5 text-text-2">
+                        {row.mode === "PERCENTUAL"
+                          ? `${(row.percentBps ?? 0) / 100}% (${PAYOUT_BASE_LABEL[row.base].toLowerCase()})`
+                          : `${brl(row.fixedCents ?? 0)} por consulta`}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {row.count}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {brl(
+                          row.base === "LIQUIDO"
+                            ? row.netCents
+                            : row.grossCents,
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+                        {brl(row.payoutCents)}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="py-2.5 pr-3 text-right font-semibold"
+                    >
+                      Total do período
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-bold tabular-nums">
+                      {brl(total)}
                     </td>
                   </tr>
-                ))}
-                <tr>
-                  <td colSpan={4} className="py-2.5 pr-3 text-right font-semibold">
-                    Total do período
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-bold tabular-nums">
-                    {brl(total)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
             <div className="mt-4 flex justify-end">
               <Button
                 type="button"
+                className="w-full sm:w-auto"
                 loading={loading === "close"}
                 onClick={confirmClose}
                 disabled={preview.length === 0}
               >
-                Fechar repasses de {format(new Date(`${period}-01T12:00:00`), "MMMM 'de' yyyy", { locale: ptBR })}
+                Fechar repasses de{" "}
+                {format(new Date(`${period}-01T12:00:00`), "MMMM 'de' yyyy", {
+                  locale: ptBR,
+                })}
               </Button>
             </div>
           </Card>

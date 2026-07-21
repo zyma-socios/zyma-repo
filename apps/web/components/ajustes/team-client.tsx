@@ -190,31 +190,12 @@ export function TeamClient({
                   )}
                   {memberRoleLabel(m.role)}
                 </Badge>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label={`Ações para ${m.name}`}>
-                      <MoreHorizontal strokeWidth={1.5} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {/* Trocar o próprio papel é bloqueado no servidor (a pessoa
-                        se rebaixaria e perderia a gestão) — não oferecer a ação
-                        que falharia, no mesmo espírito do "Remover" abaixo. */}
-                    {!self && (
-                      <DropdownMenuItem onSelect={() => setRoleTarget(m)}>
-                        Trocar papel
-                      </DropdownMenuItem>
-                    )}
-                    {!self && (
-                      <DropdownMenuItem
-                        className="text-danger focus:text-danger"
-                        onSelect={() => setRemoveTarget(m)}
-                      >
-                        Remover da clínica
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <MemberActions
+                  member={m}
+                  self={self}
+                  onChangeRole={() => setRoleTarget(m)}
+                  onRemove={() => setRemoveTarget(m)}
+                />
               </div>
             );
           })}
@@ -275,6 +256,86 @@ export function TeamClient({
       <ChangeRoleDialog member={roleTarget} onOpenChange={() => setRoleTarget(null)} />
       <RemoveMemberDialog member={removeTarget} onOpenChange={() => setRemoveTarget(null)} />
     </div>
+  );
+}
+
+/* ── Ações da linha ───────────────────────────────────────────────────── */
+
+/**
+ * Menu de ações de um membro (Épico 20, Bloco 1).
+ *
+ * O bug: os dois itens do menu ("Trocar papel" e "Remover da clínica") estavam
+ * sob `{!self && …}`. Na própria linha sobravam ZERO itens e o menu abria um
+ * popover vazio — o gatilho continuava lá, porque a instrução do Épico 14 foi
+ * "esconda os itens" e não disse o que fazer com o botão.
+ *
+ * As duas correções pedidas, juntas:
+ *
+ * 1. **Gatilho sem ação não existe.** A lista de itens é montada ANTES do
+ *    render; com `items.length === 0` o componente devolve `null`. Vale como
+ *    regra geral do app: se você precisa condicionar todo item de um menu,
+ *    condicione o gatilho pelo mesmo critério. (O padrão preferível, quando a
+ *    ação existe mas não pode ser usada agora, é `disabled` no item — é o que
+ *    o board de pacientes já faz.)
+ * 2. **A própria linha ganha ação útil.** "Editar meu perfil" leva para
+ *    /ajustes/perfil, que passou a existir no Bloco 2. Menu com conteúdo
+ *    legítimo é melhor do que menu que some.
+ */
+function MemberActions({
+  member,
+  self,
+  onChangeRole,
+  onRemove,
+}: {
+  member: TeamMemberRow;
+  self: boolean;
+  onChangeRole: () => void;
+  onRemove: () => void;
+}) {
+  const router = useRouter();
+
+  const items = self
+    ? [
+        {
+          key: "perfil",
+          label: "Editar meu perfil",
+          danger: false,
+          run: () => router.push("/ajustes/perfil"),
+        },
+      ]
+    : [
+        // Trocar o PRÓPRIO papel é bloqueado no servidor (a pessoa se
+        // rebaixaria e perderia a gestão), então não é oferecido acima.
+        { key: "papel", label: "Trocar papel", danger: false, run: onChangeRole },
+        {
+          key: "remover",
+          label: "Remover da clínica",
+          danger: true,
+          run: onRemove,
+        },
+      ];
+
+  if (items.length === 0) return null;
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={`Ações para ${member.name}`}>
+          <MoreHorizontal strokeWidth={1.5} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items.map((item) => (
+          <DropdownMenuItem
+            key={item.key}
+            className={item.danger ? "text-danger focus:text-danger" : undefined}
+            onSelect={item.run}
+          >
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

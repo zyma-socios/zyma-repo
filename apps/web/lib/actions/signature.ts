@@ -109,20 +109,13 @@ export async function getSignatureState(): Promise<SignatureSessionState> {
   };
 }
 
-/** CRM é pré-requisito para assinar — edição mínima inline (dialog de conexão). */
-export async function updateMyCrm(input: unknown): Promise<ActionResult> {
-  const ctx = await requireAppContext();
-  const denied = assertCanSign(ctx);
-  if (denied) return { ok: false, error: denied };
-
-  const crm = typeof input === "string" ? input.trim() : "";
-  if (crm.length < 4 || crm.length > 20) {
-    return { ok: false, error: "Informe o CRM completo (ex.: CRM/SP 123456)." };
-  }
-  await prisma.user.update({ where: { id: ctx.userId }, data: { crm } });
-  revalidatePath("/", "layout");
-  return { ok: true };
-}
+/*
+ * `updateMyCrm` MUDOU para lib/actions/profile.ts (Épico 20, Bloco 2). Ela
+ * morava aqui porque o único lugar que editava CRM era o diálogo de conexão
+ * do certificado; agora o CRM tem um lar de verdade em /ajustes/perfil, e o
+ * diálogo apenas reaproveita a mesma action. O gate de papel é o mesmo
+ * (`signature.create`).
+ */
 
 export async function startSignatureAuth(
   input: unknown,

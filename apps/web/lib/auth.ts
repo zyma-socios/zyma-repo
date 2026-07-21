@@ -94,6 +94,39 @@ export const auth = betterAuth({
 
   // Campos extras. Reexecute `pnpm auth:generate` ao alterar campos.
   user: {
+    /**
+     * Troca de e-mail (Épico 20, Bloco 2). E-mail é identidade de login e
+     * está ligado a verificação e a convites, então a troca NÃO é direta.
+     *
+     * Como o app exige e-mail verificado (`requireEmailVerification`), o
+     * Better Auth toma o caminho `sendChangeEmailConfirmation`: o link vai
+     * para o e-mail ATUAL e o endereço só muda depois do clique. Assim
+     * quem perdeu a caixa nova não fica sem conta, e quem roubou uma sessão
+     * aberta não consegue sequestrar o login — a aprovação passa pelo
+     * e-mail que a pessoa já controla.
+     *
+     * `updateEmailWithoutVerification` fica DESLIGADO de propósito.
+     *
+     * ⚠️ Esse caminho só é escolhido quando `emailVerified === true`. Com a
+     * conta não verificada o Better Auth manda o link para o e-mail NOVO, e
+     * aí a promessa acima cai. Por isso a action `requestEmailChange`
+     * (lib/actions/profile.ts) exige o e-mail atual verificado ANTES de
+     * chamar aqui: a garantia é nossa, não herdada da biblioteca.
+     */
+    changeEmail: {
+      enabled: true,
+      sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
+        await sendEmail({
+          to: user.email,
+          subject: "Confirme a troca do seu e-mail",
+          text:
+            `Pedimos a troca do e-mail desta conta para ${newEmail}.\n\n` +
+            `Se foi você, confirme em: ${url}\n\n` +
+            `Enquanto você não confirmar, nada muda e o login continua sendo ${user.email}. ` +
+            `Se não foi você, ignore esta mensagem e troque sua senha.`,
+        });
+      },
+    },
     additionalFields: {
       crm: { type: "string", required: false, input: true },
       // Versão dos termos aceita no signup (Épico 7) — o hook abaixo converte

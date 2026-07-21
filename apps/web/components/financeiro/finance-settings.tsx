@@ -117,7 +117,17 @@ export function FinanceSettings({
     const res = await deleteFinanceCategory({ id: category.id });
     setBusyId(null);
     if (!res.ok) return void toast.error(res.error);
-    toast.success("Categoria removida.");
+    // O servidor ARQUIVA quando a categoria já tem lançamentos. Dizer
+    // "removida" nesse caso é mentira: a categoria continua na lista, agora
+    // marcada como arquivada (Épico 20, Bloco 5.1).
+    if (res.data?.archived) {
+      const n = res.data.transactions;
+      toast.success(
+        `Categoria arquivada. Ela tem ${n} ${n === 1 ? "lançamento" : "lançamentos"} e some das listas novas, mas continua no histórico.`,
+      );
+    } else {
+      toast.success("Categoria excluída.");
+    }
     router.refresh();
   }
 
@@ -238,28 +248,55 @@ export function FinanceSettings({
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          {categories.map((category) => (
-            <span key={category.id} className="inline-flex items-center gap-1">
+        {/*
+          Épico 20, Bloco 5.2: o servidor sempre bloqueou RENOMEAR categoria do
+          sistema (financeiro.ts), mas a UI nunca ofereceu renomear categoria
+          nenhuma — a trava protegia uma ação que não existia, e o
+          CategoryDialog já sabia editar sem que nada o abrisse com um id.
+          Decisão: EXPOR o renomear (clicar no chip) em vez de remover a trava.
+          A trava é correta (os lançamentos automáticos de consulta e repasse
+          dependem do nome das categorias padrão) e o caminho de edição já
+          estava escrito; o que faltava era a porta.
+
+          Chip de 44px de altura: o renomear é o próprio chip (alvo largo) e o
+          excluir é um botão real de 44px ao lado, sem sobreposição de áreas
+          invisíveis — dois ::after de 44px encostados causam toque errado.
+        */}
+        <CardContent className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {categories.map((category) => {
+            const badge = (
               <Badge variant={category.type === "RECEITA" ? "success" : "warning"}>
                 {category.name}
               </Badge>
-              {!category.system && (
-                <button
-                  type="button"
-                  aria-label={`Remover categoria ${category.name}`}
-                  disabled={busyId === category.id}
-                  onClick={() => removeCategory(category)}
-                  /* Alvo de toque de 44px sem inchar o chip: o ícone continua
-                     pequeno e a área clicável cresce por um ::after invisível
-                     (DS §4 exige >= 44px, inclusive em ação destrutiva). */
-                  className="relative rounded-sm p-0.5 text-muted after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-[''] hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Trash2 aria-hidden className="size-3.5" strokeWidth={1.5} />
-                </button>
-              )}
-            </span>
-          ))}
+            );
+            return (
+              <span key={category.id} className="inline-flex min-h-11 items-center gap-1">
+                {category.system ? (
+                  badge
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Renomear categoria ${category.name}`}
+                    onClick={() => setCategoryTarget(category)}
+                    className="inline-flex min-h-11 items-center rounded-sm px-0.5 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {badge}
+                  </button>
+                )}
+                {!category.system && (
+                  <button
+                    type="button"
+                    aria-label={`Remover categoria ${category.name}`}
+                    disabled={busyId === category.id}
+                    onClick={() => removeCategory(category)}
+                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+                  >
+                    <Trash2 aria-hidden className="size-4" strokeWidth={1.5} />
+                  </button>
+                )}
+              </span>
+            );
+          })}
         </CardContent>
       </Card>
 
@@ -540,7 +577,14 @@ function CategoryDialog({
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="cat-type">Tipo</Label>
-            <Select value={type} onValueChange={(v) => setType(v as "RECEITA" | "DESPESA")}>
+            {/* Editando, o tipo é só leitura: `upsertFinanceCategory` grava
+                apenas o nome no update, e trocar receita↔despesa
+                reclassificaria todo lançamento já feito com esta categoria. */}
+            <Select
+              value={type}
+              onValueChange={(v) => setType(v as "RECEITA" | "DESPESA")}
+              disabled={!!editing}
+            >
               <SelectTrigger id="cat-type" className="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -549,6 +593,12 @@ function CategoryDialog({
                 <SelectItem value="DESPESA">Despesa</SelectItem>
               </SelectContent>
             </Select>
+            {editing && (
+              <p className="text-sm text-muted">
+                O tipo não muda depois de criada: os lançamentos já feitos com
+                esta categoria mudariam de lado no resumo.
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
