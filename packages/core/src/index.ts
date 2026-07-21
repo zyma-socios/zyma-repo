@@ -19,6 +19,9 @@ export * from "./whatsapp/phone";
 export * from "./whatsapp/affirmation";
 export * from "./whatsapp/thread-state";
 
+// Disponibilidade na agenda (checagem que não existia em nenhuma camada)
+export * from "./agenda/availability";
+
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
 export type { ProntuarioRepository, AuditRepository } from "./prontuario/repository";
