@@ -2,6 +2,7 @@ import "server-only";
 import type {
   IntentPort,
   ReminderQueuePort,
+  WhatsAppConnectionPort,
   WhatsAppCredentialsPort,
   WhatsAppInboundVerifier,
   WhatsAppPort,
@@ -16,6 +17,7 @@ import {
   QStashReminderQueueAdapter,
   StaticWhatsAppCredentialsAdapter,
   StubIntentAdapter,
+  StubWhatsAppConnectionAdapter,
 } from "@repo/core/adapters";
 import { internalWorkerSecret } from "@/lib/scribe-services";
 
@@ -134,6 +136,17 @@ export function buildIntent(): IntentPort {
   }
 
   return new StubIntentAdapter();
+}
+
+/**
+ * Provedor da conexão da clínica.
+ *
+ * Só existe o stub: escolher entre BSP e Meta direto é decisão comercial em
+ * aberto. O stub roda o fluxo inteiro (tela → conexão gravada → roteamento →
+ * envio pela conta da clínica) sem contrato nenhum.
+ */
+export function buildConnection(): WhatsAppConnectionPort {
+  return new StubWhatsAppConnectionAdapter();
 }
 
 const appUrl = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";

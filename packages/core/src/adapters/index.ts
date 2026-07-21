@@ -13,6 +13,7 @@ export {
   StaticWhatsAppCredentialsAdapter,
   NoWhatsAppCredentialsAdapter,
 } from "./static-credentials";
+export { StubWhatsAppConnectionAdapter } from "./stub-connection";
 export {
   MetaWhatsAppAdapter,
   MetaWebhookVerifier,

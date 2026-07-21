@@ -38,6 +38,40 @@ export const WhatsAppCredentialsSchema = z.object({
 });
 export type WhatsAppCredentials = z.infer<typeof WhatsAppCredentialsSchema>;
 
+/* ── Conexão da conta da clínica ─────────────────────────────────────────── */
+
+/**
+ * O que a UI precisa para começar o fluxo de autorização.
+ *
+ * A forma varia por provedor — a Meta usa um widget de Facebook Login, alguns
+ * BSPs usam redirect —, então o contrato carrega os dois e deixa o client
+ * decidir. `stub` é o caminho de desenvolvimento, sem provedor nenhum.
+ */
+export const WhatsAppSignupStartSchema = z.object({
+  kind: z.enum(["widget", "redirect", "stub"]),
+  /** Para onde mandar o usuário (redirect e stub). */
+  url: z.string().nullable(),
+  /** Parâmetros do widget (appId, configId, state). Nunca segredo. */
+  config: z.record(z.string(), z.string()).nullable(),
+});
+export type WhatsAppSignupStart = z.infer<typeof WhatsAppSignupStartSchema>;
+
+/**
+ * Resultado da autorização.
+ *
+ * Repare no que **não** tem: token. Enquanto a custódia do segredo não estiver
+ * decidida, nada persistível carrega credencial — `credentialRef` é um
+ * ponteiro opaco para onde ela vier a morar.
+ */
+export const WhatsAppConnectionResultSchema = z.object({
+  wabaId: z.string().min(1),
+  phoneNumberId: z.string().min(1),
+  displayPhoneNumber: z.string().nullable(),
+  provider: z.string().min(1),
+  credentialRef: z.string().nullable(),
+});
+export type WhatsAppConnectionResult = z.infer<typeof WhatsAppConnectionResultSchema>;
+
 /* ── Envio ───────────────────────────────────────────────────────────────── */
 
 /**

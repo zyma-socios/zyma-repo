@@ -41,6 +41,10 @@ export const AuditActionSchema = z.enum([
   "appointment.confirmed_by_patient",
   "appointment.cancelled_by_patient",
   "reminder.escalated",
+  // Conta própria de WhatsApp da clínica (Fase 2.2). Conectar e desconectar
+  // muda por qual número os pacientes são abordados — precisa de rastro.
+  "whatsapp.connected",
+  "whatsapp.disconnected",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 
