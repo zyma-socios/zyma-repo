@@ -42,6 +42,7 @@ model user {
   sessions    session[]
   accounts    account[]
   members     member[]
+  preferences UserPreference[]
   invitations invitation[]
 
   @@map("user")
@@ -681,6 +682,31 @@ model StripeEvent {
   id          String   @id // event.id do Stripe (evt_...)
   type        String
   processedAt DateTime @default(now())
+}
+
+/// Preferência de UI por PESSOA (Épico 22).
+///
+/// Nasceu para o "não mostrar mais" do checklist de primeiros passos, e é
+/// genérica de propósito: a próxima preferência entra como `key` nova, sem
+/// migration.
+///
+/// Por que no banco e não em localStorage: a dispensa é por PESSOA, e
+/// localStorage é por navegador. Quem dispensa no consultório veria o
+/// checklist de novo no celular — e "cada pessoa tem seu momento de aprender"
+/// não deveria depender do aparelho.
+///
+/// Sem `tenantId`: a preferência é da pessoa, não da clínica. Quem atende em
+/// duas clínicas carrega a dispensa junto, que é o comportamento certo.
+model UserPreference {
+  id        String   @id @default(cuid())
+  userId    String
+  key       String
+  value     String
+  updatedAt DateTime @updatedAt
+
+  user user @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
 }
 
 /// Ledger de consumo de serviço PAGO (Épico 21, Blocos 1.1 e 5).

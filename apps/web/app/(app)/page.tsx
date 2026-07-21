@@ -17,6 +17,8 @@ import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
+import { getFirstSteps } from "@/lib/first-steps";
+import { FirstSteps } from "@/components/dashboard/first-steps";
 import { AgendaToday, type TodayAppointment } from "@/components/dashboard/agenda-today";
 import { AnimatedWords } from "@/components/dashboard/animated-text";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -36,6 +38,9 @@ function greetingFor(hour: number): string {
 export default async function InicioPage() {
   const ctx = await requireAppContext();
   const db = await tenantDb();
+  // Checklist de primeiros passos (Épico 22): montado no SERVIDOR, com can()
+  // e com o estado derivado do dado real. O cliente não decide nada.
+  const firstSteps = await getFirstSteps(ctx);
 
   // O Início é acessível a todos os papéis, mas a fila de rascunhos e os
   // contadores de prontuário são conteúdo clínico: SECRETARIA não tem
@@ -154,6 +159,15 @@ export default async function InicioPage() {
           </div>
         </section>
       </Reveal>
+
+      {/* 1.5 — Primeiros passos (Épico 22). Some sozinho quando completo ou
+          dispensado; a lista já vem filtrada por papel e por plano do
+          servidor. Não bloqueia nada. */}
+      {!firstSteps.hidden && (
+        <Reveal index={1}>
+          <FirstSteps state={firstSteps} />
+        </Reveal>
+      )}
 
       {/* 2 — Ações (mobile: dividem a linha inteira) */}
       <Reveal index={1}>

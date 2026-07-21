@@ -50,10 +50,17 @@ omissão**. Agora:
    uma assinatura `CANCELED` que ainda guardava `plan: "PRO"` devolvia limites
    de Pro. O gate de página redirecionava, mas o worker não checa assinatura —
    ou seja, dava para processar com IA de graça depois de cancelar.
-2. **`plan: null` → ZERO, com log gritado.** Conferi o banco: **zero
-   assinaturas existem hoje**, então isto é rede para o caso de o webhook não
+2. **`plan: null` → ZERO, com log gritado.** Rede para o caso de o webhook não
    resolver o `lookup_key` — situação em que "ilimitado" seria a pior resposta.
    Decisão registrada aqui em vez de ficar implícita, como o Bloco 2.3 pede.
+
+   > ⚠️ **Correção (Épico 22):** este relatório afirmava que "zero assinaturas
+   > existem hoje, conferido". **Estava errado.** Eu consultei `Subscription`
+   > com o cliente Prisma cru, sem `app.current_tenant` setado — e essa tabela
+   > tem RLS, então a resposta veio vazia por *fail-closed*, não por ausência
+   > de dados. Refeito com `withTenant`, existe uma assinatura **ACTIVE do
+   > plano CLINICA**. A decisão de fail-closed continua correta; o que estava
+   > errado era a evidência que eu dei para ela.
 3. **Linha ausente ou corrompida → o valor do PLANO em código**, nunca
    ilimitado.
 

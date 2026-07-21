@@ -9,6 +9,8 @@ import { FAQ, FINANCE_GLOSSARY, FIRST_STEPS } from "@/components/ajuda/help-cont
 import { HelpFaq } from "@/components/ajuda/help-faq";
 import { HelpFirstSteps } from "@/components/ajuda/help-first-steps";
 import { HelpGlossary } from "@/components/ajuda/help-glossary";
+import { RestoreFirstSteps } from "@/components/ajuda/restore-first-steps";
+import { getFirstSteps } from "@/lib/first-steps";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Ajuda" };
@@ -19,7 +21,9 @@ export const metadata = { title: "Ajuda" };
  * consulta ao banco: aqui só exigimos sessão e clínica ativa.
  */
 export default async function AjudaPage() {
-  await requireAppContext();
+  const ctx = await requireAppContext();
+  // Entrada permanente do checklist de primeiros passos (Épico 22).
+  const firstSteps = await getFirstSteps(ctx);
 
   return (
     <div className="relative flex flex-col gap-6">
@@ -38,6 +42,9 @@ export default async function AjudaPage() {
             <CardDescription>
               Se você está começando agora, siga nesta ordem. Leva uma tarde.
             </CardDescription>
+            <div className="mt-2">
+              <RestoreFirstSteps dismissed={firstSteps.dismissed} />
+            </div>
           </CardHeader>
           <CardContent>
             <HelpFirstSteps modules={FIRST_STEPS} />
