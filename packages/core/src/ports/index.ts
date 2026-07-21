@@ -1,5 +1,6 @@
 export type { ASRPort } from "./asr";
 export type { LLMPort } from "./llm";
+export type { IntentPort } from "./intent";
 export type { StoragePort } from "./storage";
 export type { QueuePort } from "./queue";
 export type {

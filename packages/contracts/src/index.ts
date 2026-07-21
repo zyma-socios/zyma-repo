@@ -18,3 +18,4 @@ export * from "./billing";
 export * from "./consent";
 export * from "./ports";
 export * from "./job";
+export * from "./whatsapp";

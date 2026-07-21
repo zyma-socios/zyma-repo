@@ -3,6 +3,14 @@ export { AnthropicLLMAdapter, type AnthropicLLMOptions } from "./anthropic-llm";
 export { GeminiLLMAdapter, type GeminiLLMOptions } from "./gemini-llm";
 export { StubLLMAdapter } from "./stub-llm";
 export {
+  DeepSeekIntentAdapter,
+  DEEPSEEK_DEFAULT_MODEL,
+  toStrictJsonSchema,
+  type DeepSeekIntentOptions,
+} from "./deepseek-intent";
+export { StubIntentAdapter } from "./stub-intent";
+export { INTENT_SYSTEM_PROMPT, intentUserContent } from "./intent-prompt";
+export {
   SCRIBE_SYSTEM_PROMPT,
   SCRIBE_DICTATION_PROMPT,
   scribeSystemPrompt,

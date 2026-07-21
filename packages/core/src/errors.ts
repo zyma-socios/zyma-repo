@@ -60,3 +60,10 @@ export class PaymentError extends DomainError {
     super("payment.failed", message, options);
   }
 }
+
+/** Falha ao extrair a intenção da resposta do paciente (DeepSeek). */
+export class IntentError extends DomainError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super("intent.failed", message, options);
+  }
+}
