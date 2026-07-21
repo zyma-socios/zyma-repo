@@ -4,6 +4,7 @@ import { WhatsAppError } from "../errors";
 import { NoopWhatsAppAdapter } from "./placeholder";
 import {
   META_GRAPH_VERSION,
+  MetaWebhookVerifier,
   MetaWhatsAppAdapter,
   normalizeInbound,
   verifySignature,
@@ -262,6 +263,81 @@ describe("normalizeInbound", () => {
       messages: [],
       statuses: [],
     });
+  });
+});
+
+describe("MetaWebhookVerifier — entrada sem credencial de envio", () => {
+  it("verifica o webhook tendo APENAS o app secret", async () => {
+    // É o ponto da extração: o webhook chega antes de se saber de qual clínica
+    // é a mensagem, então exigir token de envio ali seria impossível de atender.
+    const raw = JSON.stringify(envelope());
+    const inbound = await new MetaWebhookVerifier(APP_SECRET).parseInbound({
+      rawBody: raw,
+      signature: sign(raw),
+    });
+
+    expect(inbound.messages[0]?.id).toBe("wamid.ABC");
+  });
+
+  it("recusa assinatura inválida", async () => {
+    const raw = JSON.stringify(envelope());
+    await expect(
+      new MetaWebhookVerifier(APP_SECRET).parseInbound({ rawBody: raw, signature: "sha256=erra" }),
+    ).rejects.toThrow(WhatsAppError);
+  });
+
+  it("sem app secret, recusa em vez de aceitar payload não verificado", async () => {
+    await expect(
+      new MetaWebhookVerifier("").parseInbound({ rawBody: "{}", signature: "sha256=x" }),
+    ).rejects.toThrow(WhatsAppError);
+  });
+
+  it("o adapter completo continua verificando igual (delega ao verifier)", async () => {
+    const raw = JSON.stringify(envelope());
+    const viaAdapter = await adapter().parseInbound({ rawBody: raw, signature: sign(raw) });
+    const viaVerifier = await new MetaWebhookVerifier(APP_SECRET).parseInbound({
+      rawBody: raw,
+      signature: sign(raw),
+    });
+
+    expect(viaAdapter).toEqual(viaVerifier);
+  });
+});
+
+describe("credencial por clínica", () => {
+  it("cada clínica envia pelo SEU phoneNumberId e com o SEU token", async () => {
+    const calls = stubFetch("wamid.OUT");
+
+    const clinicaA = new MetaWhatsAppAdapter({
+      accessToken: "token-a",
+      phoneNumberId: "1111111111",
+      appSecret: APP_SECRET,
+    });
+    const clinicaB = new MetaWhatsAppAdapter({
+      accessToken: "token-b",
+      phoneNumberId: "2222222222",
+      appSecret: APP_SECRET,
+    });
+
+    await clinicaA.send({ kind: "text", to: "5511987654321", body: "oi" });
+    await clinicaB.send({ kind: "text", to: "5511987654321", body: "oi" });
+
+    expect(calls[0]?.url).toContain("/1111111111/messages");
+    expect(calls[1]?.url).toContain("/2222222222/messages");
+    expect(calls[0]?.headers.Authorization).toBe("Bearer token-a");
+    expect(calls[1]?.headers.Authorization).toBe("Bearer token-b");
+  });
+
+  it("a clínica pode fixar uma versão da Graph API diferente", async () => {
+    const calls = stubFetch("wamid.OUT");
+    await new MetaWhatsAppAdapter({
+      accessToken: "t",
+      phoneNumberId: "9",
+      appSecret: APP_SECRET,
+      graphVersion: "v22.0",
+    }).send({ kind: "text", to: "5511987654321", body: "oi" });
+
+    expect(calls[0]?.url).toContain("/v22.0/");
   });
 });
 

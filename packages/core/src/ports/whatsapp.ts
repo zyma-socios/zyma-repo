@@ -19,9 +19,14 @@ import type { WhatsAppInbound, WhatsAppOutbound, WhatsAppSendResult } from "@rep
  * Implementações: `MetaWhatsAppAdapter` (Cloud API) e `NoopWhatsAppAdapter`
  * (dev sem credencial — loga e devolve um id sintético).
  */
-export interface WhatsAppPort {
-  send(message: WhatsAppOutbound): Promise<WhatsAppSendResult>;
-
+/**
+ * Metade de ENTRADA do canal, isolada da de saída.
+ *
+ * A separação não é estética: o webhook verifica a assinatura **antes** de
+ * saber de qual clínica é a mensagem, e a assinatura usa o app secret, que é
+ * global. As credenciais de envio, essas sim, são por tenant.
+ */
+export interface WhatsAppInboundVerifier {
   /**
    * Verifica a assinatura e normaliza o envelope da Meta.
    *
@@ -30,4 +35,8 @@ export interface WhatsAppPort {
    * traduz isso no status HTTP adequado.
    */
   parseInbound(input: { rawBody: string; signature: string | null }): Promise<WhatsAppInbound>;
+}
+
+export interface WhatsAppPort extends WhatsAppInboundVerifier {
+  send(message: WhatsAppOutbound): Promise<WhatsAppSendResult>;
 }

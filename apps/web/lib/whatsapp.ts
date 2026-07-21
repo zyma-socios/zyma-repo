@@ -1,11 +1,20 @@
 import "server-only";
-import type { IntentPort, ReminderQueuePort, WhatsAppPort } from "@repo/core";
+import type {
+  IntentPort,
+  ReminderQueuePort,
+  WhatsAppCredentialsPort,
+  WhatsAppInboundVerifier,
+  WhatsAppPort,
+} from "@repo/core";
 import {
   DeepSeekIntentAdapter,
   DirectReminderQueueAdapter,
+  MetaWebhookVerifier,
   MetaWhatsAppAdapter,
+  NoWhatsAppCredentialsAdapter,
   NoopWhatsAppAdapter,
   QStashReminderQueueAdapter,
+  StaticWhatsAppCredentialsAdapter,
   StubIntentAdapter,
 } from "@repo/core/adapters";
 import { internalWorkerSecret } from "@/lib/scribe-services";
@@ -38,7 +47,31 @@ export const whatsappProviders = {
 export const whatsappRemindersEnabled =
   process.env.NEXT_PUBLIC_FEATURE_WHATSAPP_REMINDERS === "1";
 
-export function buildWhatsApp(): WhatsAppPort {
+/**
+ * Resolve a credencial da clínica.
+ *
+ * Hoje só existe a fonte de desenvolvimento (mapa em memória vindo de env).
+ * A fonte de produção depende do mecanismo de custódia do segredo, que é
+ * decisão pendente do Yan — por isso, em produção, ninguém resolve nada e
+ * todas as clínicas usam o número único. É o modo seguro: cair no fallback é
+ * pior do que mandar mensagem com credencial mal guardada.
+ */
+function buildCredentials(): WhatsAppCredentialsPort {
+  if (isProd) return new NoWhatsAppCredentialsAdapter();
+
+  const raw = process.env.WHATSAPP_TENANT_CREDENTIALS;
+  if (!raw) return new NoWhatsAppCredentialsAdapter();
+
+  try {
+    return new StaticWhatsAppCredentialsAdapter(JSON.parse(raw));
+  } catch (error) {
+    console.error("[whatsapp] WHATSAPP_TENANT_CREDENTIALS inválido, ignorando:", error);
+    return new NoWhatsAppCredentialsAdapter();
+  }
+}
+
+/** Credencial global da Zyma (Fase 2.1) — o fallback de quem não conectou. */
+function buildGlobal(): WhatsAppPort {
   if (whatsappProviders.meta) return new MetaWhatsAppAdapter();
 
   if (isProd) {
@@ -47,6 +80,49 @@ export function buildWhatsApp(): WhatsAppPort {
     );
   }
 
+  return new NoopWhatsAppAdapter();
+}
+
+/**
+ * Canal de ENVIO da clínica.
+ *
+ * Ordem: conta própria da clínica → número único da Zyma → Noop (dev).
+ * Falha ao resolver a credencial **não** derruba o disparo: registra e cai no
+ * fallback. Uma clínica com conexão quebrada deixando de receber lembrete é
+ * ruim; deixar as outras sem lembrete por causa dela seria pior.
+ */
+export async function buildWhatsAppFor(tenantId: string): Promise<WhatsAppPort> {
+  let credentials = null;
+  try {
+    credentials = await buildCredentials().resolve(tenantId);
+  } catch (error) {
+    console.error(`[whatsapp] falha ao resolver credencial de ${tenantId}:`, error);
+  }
+
+  if (!credentials) return buildGlobal();
+
+  return new MetaWhatsAppAdapter({
+    accessToken: credentials.accessToken,
+    phoneNumberId: credentials.phoneNumberId,
+    // Global de propósito: a assinatura do webhook é do APP, não da clínica.
+    appSecret: process.env.WHATSAPP_APP_SECRET,
+    graphVersion: credentials.graphVersion,
+  });
+}
+
+/**
+ * Metade de ENTRADA. Sem tenant por definição: o webhook precisa verificar a
+ * assinatura antes de descobrir de quem é a mensagem.
+ */
+export function buildWhatsAppVerifier(): WhatsAppInboundVerifier {
+  const appSecret = process.env.WHATSAPP_APP_SECRET;
+  if (appSecret) return new MetaWebhookVerifier(appSecret);
+
+  if (isProd) {
+    throw new Error("WhatsApp não configurado em produção (WHATSAPP_APP_SECRET).");
+  }
+
+  // O Noop recusa qualquer payload — sem segredo não há o que verificar.
   return new NoopWhatsAppAdapter();
 }
 

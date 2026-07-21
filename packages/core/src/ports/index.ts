@@ -13,4 +13,4 @@ export type {
   SyncQuantityInput,
 } from "./payment";
 export type { SignaturePort } from "./signature";
-export type { WhatsAppPort } from "./whatsapp";
+export type { WhatsAppPort, WhatsAppInboundVerifier } from "./whatsapp";

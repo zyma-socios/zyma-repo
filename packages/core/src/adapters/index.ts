@@ -15,6 +15,7 @@ export {
 } from "./static-credentials";
 export {
   MetaWhatsAppAdapter,
+  MetaWebhookVerifier,
   META_GRAPH_VERSION,
   normalizeInbound,
   verifySignature,

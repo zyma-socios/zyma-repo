@@ -6,7 +6,7 @@ import {
   type WhatsAppOutbound,
   type WhatsAppSendResult,
 } from "@repo/contracts";
-import type { WhatsAppPort } from "../ports/whatsapp";
+import type { WhatsAppInboundVerifier, WhatsAppPort } from "../ports/whatsapp";
 import { WhatsAppError } from "../errors";
 
 /**
@@ -109,6 +109,26 @@ export class MetaWhatsAppAdapter implements WhatsAppPort {
       throw new WhatsAppError("Falha ao enviar mensagem pelo WhatsApp.", { cause: error });
     }
   }
+
+  async parseInbound(input: {
+    rawBody: string;
+    signature: string | null;
+  }): Promise<WhatsAppInbound> {
+    return new MetaWebhookVerifier(this.appSecret).parseInbound(input);
+  }
+}
+
+/**
+ * Só a metade de ENTRADA do canal.
+ *
+ * Existe porque o webhook não sabe de quem é a mensagem antes de verificá-la:
+ * ele precisa do app secret, que é **global** (todas as WABAs dos clientes
+ * entregam na mesma URL com a mesma assinatura), e não das credenciais de
+ * envio, que são por clínica. Construir o adapter completo ali exigiria um
+ * token de envio que naquele momento ninguém sabe qual é.
+ */
+export class MetaWebhookVerifier implements WhatsAppInboundVerifier {
+  constructor(private readonly appSecret: string) {}
 
   async parseInbound(input: {
     rawBody: string;

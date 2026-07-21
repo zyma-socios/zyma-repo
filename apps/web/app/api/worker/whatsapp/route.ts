@@ -4,7 +4,7 @@ import { ReminderJobSchema } from "@repo/contracts";
 import { isMobileBR, shouldSendReminder, toE164BR, toZonedParts } from "@repo/core";
 import { Prisma, prisma, withTenant } from "@repo/db";
 import { internalWorkerSecret } from "@/lib/scribe-services";
-import { buildWhatsApp } from "@/lib/whatsapp";
+import { buildWhatsAppFor } from "@/lib/whatsapp";
 import { threadExpiresAt } from "@/lib/whatsapp-inbound";
 import * as copy from "@/lib/whatsapp-copy";
 
@@ -144,7 +144,9 @@ export async function POST(req: NextRequest) {
     throw error;
   }
 
-  await buildWhatsApp().send({
+  // Conta da própria clínica quando ela conectou; senão, número único da Zyma.
+  const canal = await buildWhatsAppFor(tenantId);
+  await canal.send({
     kind: "template",
     to: waId,
     templateName: nomeTemplate,

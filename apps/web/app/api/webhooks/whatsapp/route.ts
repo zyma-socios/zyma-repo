@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { WhatsAppError } from "@repo/core";
-import { buildWhatsApp, whatsappRemindersEnabled } from "@/lib/whatsapp";
+import { buildWhatsAppVerifier, whatsappRemindersEnabled } from "@/lib/whatsapp";
 import { handleInboundMessage } from "@/lib/whatsapp-inbound";
 
 export const runtime = "nodejs";
@@ -56,7 +56,9 @@ export async function POST(req: NextRequest) {
 
   let inbound;
   try {
-    inbound = await buildWhatsApp().parseInbound({ rawBody, signature });
+    // Verificador global: a assinatura é do APP, e neste ponto ainda não se
+    // sabe de qual clínica é a mensagem.
+    inbound = await buildWhatsAppVerifier().parseInbound({ rawBody, signature });
   } catch (error) {
     // Assinatura inválida é 401 e NÃO 200: pode ser rotação de segredo, e
     // nesse caso queremos que a Meta reentregue depois do deploy.

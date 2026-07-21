@@ -7,7 +7,7 @@ import {
 } from "@repo/core";
 import type { WhatsAppInboundMessage } from "@repo/contracts";
 import { Prisma, prisma, withTenant } from "@repo/db";
-import { buildIntent, buildWhatsApp } from "@/lib/whatsapp";
+import { buildIntent, buildWhatsAppFor } from "@/lib/whatsapp";
 import { escalateToClinic } from "@/lib/whatsapp-escalation";
 import * as copy from "@/lib/whatsapp-copy";
 
@@ -177,7 +177,10 @@ export async function handleInboundMessage(
   //    paciente acabou de escrever, então estamos dentro da janela de 24h.
   const texto = respostaPara(decision, appointment.startsAt);
   if (texto) {
-    await buildWhatsApp().send({ kind: "text", to: message.waId, body: texto });
+    // Responde pela MESMA conta que mandou o lembrete — se a clínica conectou
+    // a própria, a conversa inteira acontece no número dela.
+    const canal = await buildWhatsAppFor(tenantId);
+    await canal.send({ kind: "text", to: message.waId, body: texto });
   }
 
   return { status: "processado", decision: decision.kind };
