@@ -12,12 +12,15 @@ import { useEffect, useRef, type ReactNode } from "react";
  */
 export function Reveal({
   children,
-  delay = 0,
+  index = 0,
   className,
 }: {
   children: ReactNode;
-  /** Atraso em segundos, para escalonar itens de uma mesma grade. */
-  delay?: number;
+  /**
+   * Posição do item entre os irmãos. O atraso sai do token `--stagger` do
+   * sistema de motion, não de um número escolhido no olho por chamada.
+   */
+  index?: number;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -49,7 +52,7 @@ export function Reveal({
     <div
       ref={ref}
       className={className}
-      style={delay ? { transitionDelay: `${delay}s` } : undefined}
+      style={index ? { transitionDelay: `calc(var(--stagger) * ${index})` } : undefined}
     >
       {children}
     </div>

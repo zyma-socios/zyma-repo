@@ -23,13 +23,22 @@
  */
 .reveal-armed {
   opacity: 0;
+  /* 18px: deslocamento curto. Elemento voando da borda da tela é ruído. */
   transform: translateY(18px);
   transition:
-    opacity 0.55s cubic-bezier(0.2, 0.6, 0.2, 1),
-    transform 0.55s cubic-bezier(0.2, 0.6, 0.2, 1);
+    opacity var(--dur-slow) var(--ease-hero),
+    transform var(--dur-slow) var(--ease-hero);
 }
 
 .reveal-armed.revealed {
   opacity: 1;
   transform: none;
+}
+
+/* Mobile: distância e duração ~70%, como manda o sistema de motion. */
+@media (max-width: 640px) {
+  .reveal-armed {
+    transform: translateY(12px);
+    transition-duration: 350ms;
+  }
 }

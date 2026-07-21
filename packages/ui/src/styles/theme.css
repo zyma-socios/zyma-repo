@@ -64,7 +64,27 @@
   --ring: rgba(94, 224, 164, 0.18);
 }
 
+/*
+ * Sistema de MOTION (Épico 16/17, skill anima-ai). Definido ANTES de animar,
+ * de propósito: duração escolhida por elemento é a marca registrada de motion
+ * feito no olho. Todo movimento do monorepo sai daqui.
+ *
+ * Motion não depende de tema, então vive fora do par claro/escuro.
+ */
+:root {
+  --dur-fast: 150ms; /* micro-interação: hover, focus, active */
+  --dur-base: 250ms; /* transição de UI: painel, tab, dropdown */
+  --dur-slow: 500ms; /* entrada de seção, reveal no scroll */
+  --ease-out: cubic-bezier(0, 0, 0.2, 1); /* entra desacelerando */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1); /* sai acelerando */
+  --ease-hero: cubic-bezier(0.22, 1, 0.36, 1); /* assinatura, momentos-herói */
+  --stagger: 60ms; /* atraso entre irmãos de uma mesma grade */
+}
+
 @theme inline {
+  --ease-hero: var(--ease-hero);
+  --ease-out: var(--ease-out);
+
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);

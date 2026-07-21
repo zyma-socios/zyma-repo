@@ -251,7 +251,7 @@ export default function PlanosPage() {
 
             <div className="mt-10 flex flex-col gap-3">
               {BILLING_FAQ.map((item, i) => (
-                <Reveal key={item.q} delay={Math.min(i, 3) * 0.05}>
+                <Reveal key={item.q} index={Math.min(i, 3)}>
                   <details className="group rounded-lg border border-border bg-surface p-4 open:border-primary/40">
                     <summary className="cursor-pointer list-none rounded-sm font-semibold marker:hidden focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                       <span className="flex items-center justify-between gap-3">

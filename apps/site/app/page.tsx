@@ -22,6 +22,7 @@ import { PLANS, PLAN_IDS, formatBRL } from "@repo/contracts";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { HeroBackdrop } from "@/components/hero-backdrop";
+import { HeroDepth } from "@/components/hero-depth";
 import { ProductPreview } from "@/components/product-preview";
 import { Reveal } from "@/components/reveal";
 import { SectionHeading } from "@/components/section-heading";
@@ -181,6 +182,7 @@ export default function LandingPage() {
       <main className="flex-1">
         {/* ── Hero ─────────────────────────────────────────────────────── */}
         <section className="relative overflow-hidden">
+          <HeroDepth>
           <HeroBackdrop />
           <div className="relative mx-auto grid w-full max-w-6xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-20">
             <div>
@@ -241,10 +243,21 @@ export default function LandingPage() {
               </ul>
             </div>
 
-            <div className="pb-6 sm:pb-8">
-              <ProductPreview />
+            <div className="pb-6 [perspective:1200px] sm:pb-8">
+              {/* Tilt de no maximo ~2.5 graus: profundidade que se sente sem
+                  distorcer a leitura do mock. Amortecido pelo HeroDepth. */}
+              <div
+                style={{
+                  transform:
+                    "rotateY(calc(var(--mx, 0) * 5deg)) rotateX(calc(var(--my, 0) * -5deg)) translate3d(calc(var(--mx, 0) * -10px), calc(var(--my, 0) * -10px), 0)",
+                  transformStyle: "preserve-3d",
+                }}
+              >
+                <ProductPreview />
+              </div>
             </div>
           </div>
+          </HeroDepth>
         </section>
 
         {/* ── Manifesto ────────────────────────────────────────────────── */}
@@ -295,7 +308,7 @@ export default function LandingPage() {
 
             <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {FEATURES.map((item, i) => (
-                <Reveal key={item.title} delay={(i % 3) * 0.07}>
+                <Reveal key={item.title} index={i % 3}>
                   <div className="h-full rounded-lg border border-border bg-surface p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-soft">
                     <span className="inline-flex size-11 items-center justify-center rounded-md bg-sec-container text-on-sec-container">
                       <item.icon aria-hidden className="size-5" strokeWidth={1.5} />
@@ -307,7 +320,7 @@ export default function LandingPage() {
               ))}
             </div>
 
-            <Reveal delay={0.07}>
+            <Reveal index={1}>
               <p className="mx-auto mt-8 max-w-2xl text-center text-small text-muted">
                 A Zyma é feita para consultório e clínica pequena. Ambiente
                 hospitalar, faturamento TISS e controle de estoque estão fora do
@@ -336,7 +349,7 @@ export default function LandingPage() {
             <ol className="mt-12 grid gap-6 md:grid-cols-3">
               {STEPS.map((step, i) => (
                 <li key={step.title}>
-                  <Reveal delay={i * 0.07} className="h-full">
+                  <Reveal index={i} className="h-full">
                     <div className="h-full rounded-lg border border-border bg-bg p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-soft">
                       <div className="flex items-center justify-between">
                         <span className="inline-flex size-11 items-center justify-center rounded-md bg-sec-container text-on-sec-container">
@@ -374,7 +387,7 @@ export default function LandingPage() {
 
             <div className="mt-12 grid gap-6 sm:grid-cols-2">
               {REASONS.map((reason, i) => (
-                <Reveal key={reason.title} delay={(i % 2) * 0.07}>
+                <Reveal key={reason.title} index={i % 2}>
                   <div className="flex h-full gap-4 rounded-lg border border-border bg-surface p-6 transition-all duration-200 hover:border-primary/35 hover:shadow-soft">
                     <span className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <reason.icon aria-hidden className="size-5" strokeWidth={1.5} />
@@ -408,7 +421,7 @@ export default function LandingPage() {
 
             <div className="mt-12 grid gap-6 sm:grid-cols-2">
               {TRUST.map((pillar, i) => (
-                <Reveal key={pillar.title} delay={(i % 2) * 0.07}>
+                <Reveal key={pillar.title} index={i % 2}>
                   <div className="h-full rounded-md border border-border border-l-4 border-l-primary bg-bg p-6">
                     <span className="inline-flex size-10 items-center justify-center rounded-md bg-sec-container text-on-sec-container">
                       <pillar.icon aria-hidden className="size-5" strokeWidth={1.5} />
@@ -420,7 +433,7 @@ export default function LandingPage() {
               ))}
             </div>
 
-            <Reveal delay={0.07}>
+            <Reveal index={1}>
               <p className="mt-8 text-center text-small text-muted">
                 Detalhes de tratamento de dados, base legal e direitos do titular
                 estão na{" "}
@@ -458,7 +471,7 @@ export default function LandingPage() {
 
             <div className="mt-10 flex flex-col gap-3">
               {FAQ.map((item, i) => (
-                <Reveal key={item.q} delay={Math.min(i, 3) * 0.05}>
+                <Reveal key={item.q} index={Math.min(i, 3)}>
                   <details className="group rounded-lg border border-border bg-surface p-4 open:border-primary/40">
                     <summary className="cursor-pointer list-none rounded-sm font-semibold marker:hidden focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                       <span className="flex items-center justify-between gap-3">
@@ -503,7 +516,7 @@ export default function LandingPage() {
                 const featured = planId === "CLINICA";
 
                 return (
-                  <Reveal key={planId} delay={i * 0.07}>
+                  <Reveal key={planId} index={i}>
                     <a
                       href={signupWithPlanUrl(planId, "month")}
                       className={
@@ -541,7 +554,7 @@ export default function LandingPage() {
               })}
             </div>
 
-            <Reveal delay={0.07}>
+            <Reveal index={1}>
               <div className="mt-10 flex flex-col items-center gap-4">
                 <a
                   href={SIGNUP_URL}

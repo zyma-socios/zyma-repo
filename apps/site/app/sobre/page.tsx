@@ -85,7 +85,7 @@ export default function SobrePage() {
 
             <div className="mt-12 grid gap-6 sm:grid-cols-2">
               {PRINCIPLES.map((item, i) => (
-                <Reveal key={item.title} delay={(i % 2) * 0.07}>
+                <Reveal key={item.title} index={i % 2}>
                   <div className="h-full rounded-lg border border-border bg-bg p-6 transition-all duration-200 hover:border-primary/35 hover:shadow-soft">
                     <span className="inline-flex size-11 items-center justify-center rounded-md bg-sec-container text-on-sec-container">
                       <item.icon aria-hidden className="size-5" strokeWidth={1.5} />

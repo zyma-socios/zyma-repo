@@ -11,13 +11,21 @@ export function HeroBackdrop() {
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
       {/* Véu radial no topo. Gradiente pré-difuso, sem filtro de blur (caro de pintar). */}
-      <div className="absolute -top-40 left-1/2 h-[420px] w-[760px] -translate-x-1/2 bg-radial from-mint/15 to-transparent to-70% dark:from-mint/[0.06]" />
+      {/* Camada mais ao fundo: move pouco (8px no extremo). O wrapper carrega
+          a paralaxe para nao brigar com o -translate-x-1/2 que centraliza. */}
+      <div
+        className="absolute inset-0"
+        style={{ transform: "translate3d(calc(var(--mx, 0) * 8px), calc(var(--my, 0) * 8px), 0)" }}
+      >
+        <div className="absolute -top-40 left-1/2 h-[420px] w-[760px] -translate-x-1/2 bg-radial from-mint/15 to-transparent to-70% dark:from-mint/[0.06]" />
+      </div>
 
       {/* Rede molecular, canto superior direito. */}
       <svg
         viewBox="0 0 400 400"
         fill="none"
         className="absolute -right-20 -top-16 h-[420px] w-[420px] text-primary opacity-[0.08] dark:opacity-[0.1] md:-right-10 md:h-[520px] md:w-[520px]"
+        style={{ transform: "translate3d(calc(var(--mx, 0) * 22px), calc(var(--my, 0) * 22px), 0)" }}
       >
         <g stroke="currentColor" strokeWidth="1.5">
           <path d="M40 120 L130 60" />
@@ -55,6 +63,10 @@ export function HeroBackdrop() {
         viewBox="0 0 100 100"
         fill="none"
         className="absolute -bottom-44 -left-36 h-[440px] w-[440px] text-primary opacity-[0.06] dark:opacity-[0.08]"
+        style={{
+          transform:
+            "translate3d(calc(var(--mx, 0) * 14px), calc(var(--my, 0) * 14px), 0)",
+        }}
       >
         <path
           d="M72.3,29.9 A30 30 0 1 0 72.3,70.1"

@@ -45,7 +45,7 @@ export default function ContatoPage() {
 
         <div className="mt-12 grid gap-6 sm:grid-cols-2">
           {CHANNELS.map((channel, i) => (
-            <Reveal key={channel.email} delay={i * 0.07}>
+            <Reveal key={channel.email} index={i}>
               <a
                 href={`mailto:${channel.email}`}
                 className="group flex h-full flex-col rounded-lg border border-border bg-surface p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-soft focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
