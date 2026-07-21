@@ -21,7 +21,7 @@ export async function GET(
   const { tenantId } = auth.ctx;
   // Este stream expõe estado do rascunho e a mensagem de erro do pipeline de
   // transcrição — é conteúdo de prontuário, exige o papel no SERVIDOR (Bloco 1.3).
-  if (!can(auth.ctx.memberRole, "prontuario", "read")) return apiForbidden();
+  if (!can(auth.ctx.memberRole, "prontuario", "read_content")) return apiForbidden();
   const blocked = await assertActiveSubscriptionApi(tenantId);
   if (blocked) return blocked;
   const { id: sessionId } = await params;

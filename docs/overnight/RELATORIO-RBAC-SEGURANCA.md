@@ -110,7 +110,7 @@ Rodado sobre o diff completo do épico. **Um achado acima do limiar de confianç
 > `permissions.ts:9-10` declara como regra de produto que "ADMIN puro é gestor: lê METADADOS de prontuário, nunca o conteúdo clínico", mas `ROLE_GRANTS.ADMIN` mantém `prontuario: ["read"]`. Como só existe **uma** ação `read`, os gates que adicionei não conseguem distinguir metadado de conteúdo — então um gerente de clínica com papel exatamente `ADMIN` abre `/consultas/<id>/revisao` e recebe transcrição bruta + prontuário estruturado, além da `ProntuarioEntry` assinada em `/pacientes/<id>` e o `errorMessage` do pipeline via SSE. **A matriz e o código se contradizem, e o gate seguiu o lado mais fraco.**
 > Correção sugerida: separar a ação (`read_metadata` vs `read_content`), deixando ADMIN só com metadado — ou, se o ADMIN *deve* ler conteúdo clínico, corrigir o comentário da matriz para os dois pararem de se contradizer.
 
-Importante para calibrar: **isto não é regressão deste épico** — antes destas mudanças a rota `/consultas/*/revisao` não tinha gate nenhum, então ADMIN *e* SECRETARIA entravam. O épico fechou a SECRETARIA; o ADMIN depende da sua decisão.
+Importante para calibrar: **isto não é regressão deste épico** — antes destas mudanças a rota `/consultas/*/revisao` não tinha gate nenhum, então ADMIN *e* SECRETARIA entravam. O épico fechou a SECRETARIA; e o ADMIN foi fechado depois, com a decisão nº 1 abaixo (`read_metadata`/`read_content`). **Achado endereçado.**
 
 **Áreas verificadas e limpas** (sem achado): `withFeedToken` (token vai como parâmetro vinculado, fail-closed confirmado, token vazio não casa nada); as políticas novas do `CalendarFeed` (a `public_token_lookup` é `FOR SELECT` e exige um segredo de 128+ bits); `dev-storage` (o `encodeURIComponent` no `pathFor` achata `/` e `..`, sem traversal, e o guard cobre GET e PUT); o regex do `sessionId`; as 12 actions do scribe (as 3 sem checagem de autoria estão corretas por construção); `assertTenantMember`; `getApiContext`; `team.ts`/`removesLastAdmin` (sem escalação nem lockout); e a remoção das ações v1 do financeiro (zero call sites órfãos — e o tipo `ActionOf<R>` transformaria qualquer sobra em erro de compilação, não em `false` silencioso).
 
@@ -118,13 +118,36 @@ Importante para calibrar: **isto não é regressão deste épico** — antes des
 - `share.ts`: o `entryId` não era amarrado ao `patientId` — dava para publicar o registro do paciente Y protegido pelo 2º fator do paciente X. Não cruza fronteira de privilégio (só MEDICO cria link, e ele já lê o prontuário da clínica), mas é errado. **Corrigido** nesta branch.
 - `dev-storage`: a chave não é escopada por tenant. Mitigado pelo 404 em produção e por chaves com dois cuids + timestamp (não adivinháveis). Fica anotado.
 
-## Decisões de produto pendentes
+## Decisões de produto (tomadas em 21/07)
 
-1. **Cobertura entre médicos (plantão/férias).** Implementei o **bloqueio** (só o autor mexe na sessão), como o prompt mandou, sem inventar regra. Se existir requisito clínico de cobertura, o desenho certo é a **dimensão de propriedade** na matriz (Bloco 6.1): `approve_own` vs `approve_any`, com `approve_any` para um papel de supervisão. Hoje isso está resolvido à mão no código.
-2. **`ADMIN: prontuario: ["read"]` (Bloco 6.2).** O comentário da matriz diz que ADMIN lê "METADADOS, nunca o conteúdo clínico", mas `can()` não distingue — e eu usei `prontuario:read` como gate das páginas de consulta, então **hoje o ADMIN puro entra nelas**. Criar `read_metadata` e trocar o grant do ADMIN resolveria, mas tira acesso que o gestor tem hoje. Precisa da sua decisão.
-3. **`ADMIN: document: ["read"]` (Bloco 6.3).** Contradiz o item 2 — permite baixar PDF de atestado e receita, que é conteúdo clínico. Remover é tightening, mas muda o que a gestão consegue fazer.
-4. **Médico não cancela mais consulta.** `cancelAppointment` é `appointment:delete`, que MEDICO não tem na matriz (só ADMIN e SECRETARIA). Apliquei a matriz como está — mas isso **muda o fluxo do médico**. Se ele deve poder cancelar, o certo é mudar a matriz, não afrouxar o gate.
-5. **`notes` do agendamento.** Campo livre que na prática carrega queixa/motivo, e a recepção o lê (e escreve). Se for considerado conteúdo clínico, precisa de tratamento próprio — não mexi.
+**1. ADMIN puro lê metadado, nunca conteúdo clínico — APLICADO.**
+A ação única `prontuario:read` virou **`read_metadata`** e **`read_content`**. ADMIN fica só com `read_metadata`; MEDICO tem as duas; `ADMIN,MEDICO` (fundador médico) mantém tudo. Mapeamento dos gates:
+
+| Superfície | Ação | ADMIN puro |
+|---|---|---|
+| `/consultas` (lista: existe, quando, estado) | `read_metadata` | entra |
+| Início: fila de rascunhos e contadores | `read_metadata` | entra |
+| `/pacientes`: flag `draftReady` | `read_metadata` | entra |
+| `/consultas/[id]` (sessão) | `read_content` | **barrado** |
+| `/consultas/[id]/revisao` (transcrição + estruturado) | `read_content` | **barrado** |
+| Ficha do paciente: rascunho + nota assinada | `read_content` | **barrado** |
+| `/api/consulta/[id]/stream` | `read_content` | **403** |
+
+Efeito colateral aceito: a gestão vê a lista de consultas, mas clicar em uma leva a redirect. É o modelo pedido (sabe que aconteceu, não lê o que foi dito).
+
+**2. ADMIN não baixa documento clínico — APLICADO.** `document` saiu dos grants do ADMIN: atestado e receita são conteúdo clínico. Isso barra o gestor em `/documentos`, na aba de documentos da ficha e no `getDocumentUrl`. Um efeito colateral foi corrigido junto: a flag de UI do botão de recibo no financeiro usava `document:read` — passou a espelhar a regra financeira que o servidor aplica, senão a gestão perderia o recibo sem motivo.
+
+**3. Médico cancela a própria consulta — APLICADO.** `appointment:delete` adicionado ao MEDICO. Cancelar é fluxo clínico normal; a matriz é que estava incompleta, e o gate continua sendo o `can()`.
+
+**4. Cobertura entre médicos (plantão/férias) — MANTIDO BLOQUEADO.** Só quem conduziu a consulta mexe no prontuário dela. Consequência assumida: médico de férias com prontuário pendente exige processo manual. Se um dia precisar, o desenho certo é a dimensão de propriedade (`approve_own` vs `approve_any`) com registro de quem aprovou por quem — épico próprio.
+
+Tudo isso está fixado em **testes** (`permissions.test.ts`, 16 casos): `can("ADMIN","prontuario","read_content")` é `false`, `can("ADMIN","document","read")` é `false`, `can("ADMIN,MEDICO","prontuario","read_content")` é `true` e `can("MEDICO","appointment","delete")` é `true`.
+
+> Nota de verificação: os gates de SECRETARIA foram confirmados ao vivo (redirects, 403, 401, payload). Para o ADMIN puro não há conta com senha conhecida no banco dev, então a prova é por teste unitário sobre o `can()` que os gates chamam — não por request real.
+
+### Ainda em aberto
+
+- **`notes` do agendamento.** Campo livre que na prática carrega queixa/motivo, e a recepção lê e escreve. Se for conteúdo clínico, precisa de tratamento próprio — não mexi.
 
 ---
 

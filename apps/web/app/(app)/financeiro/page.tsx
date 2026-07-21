@@ -40,7 +40,13 @@ export default async function FinanceiroPage({
     recordIncome: can(ctx.memberRole, "financeiro", "record_income"),
     manageExpenses: can(ctx.memberRole, "financeiro", "manage_expenses"),
     manageSettings: can(ctx.memberRole, "financeiro", "manage_settings"),
-    issueReceipt: can(ctx.memberRole, "document", "read"),
+    // Recibo é operação financeira: espelha o que o issueReceipt aplica no
+    // servidor. Antes usava `document:read`, que além de ser o recurso errado
+    // agora esconderia o botão da gestão (ADMIN não tem mais `document`).
+    issueReceipt:
+      can(ctx.memberRole, "financeiro", "read_all") ||
+      can(ctx.memberRole, "financeiro", "record_income") ||
+      can(ctx.memberRole, "financeiro", "read_own"),
   };
   if (!permissions.readAll && !permissions.readOwn && !permissions.recordIncome) {
     redirect("/");

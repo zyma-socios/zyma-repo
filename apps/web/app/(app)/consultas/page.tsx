@@ -68,9 +68,11 @@ export default async function ConsultasPage({
   searchParams: Promise<{ f?: string }>;
 }) {
   const ctx = await requireAppContext();
-  // Conteúdo clínico: gate no SERVIDOR. SECRETARIA não tem nenhuma concessão em
-  // `prontuario` na matriz — sem isto, bastava navegar pela URL (Épico 14, 1.2).
-  if (!can(ctx.memberRole, "prontuario", "read")) redirect("/");
+  // Gate no SERVIDOR. Esta lista é METADADO (que consultas existem, quando, em
+  // que estado), então a gestão entra; o conteúdo fica nas telas de sessão e
+  // revisão, gateadas por `read_content`. SECRETARIA não tem nenhuma concessão
+  // em `prontuario` — sem isto, bastava navegar pela URL (Épico 14, 1.2).
+  if (!can(ctx.memberRole, "prontuario", "read_metadata")) redirect("/");
   const { f } = await searchParams;
   const filter: Filter = f === "revisar" || f === "aprovadas" ? f : "todas";
 

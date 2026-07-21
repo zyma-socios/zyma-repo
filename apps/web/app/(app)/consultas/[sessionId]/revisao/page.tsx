@@ -24,8 +24,9 @@ export default async function RevisaoPage({
 }) {
   const ctx = await requireAppContext();
   // Conteúdo clínico: gate no SERVIDOR (Épico 14, 1.2). canApprove abaixo é só
-  // decoração de UI — esta página entrega transcrição e prontuário estruturado.
-  if (!can(ctx.memberRole, "prontuario", "read")) redirect("/");
+  // decoração de UI — esta página entrega transcrição e prontuário estruturado,
+  // exatamente o que o ADMIN puro não pode ver (decisão 21/07).
+  if (!can(ctx.memberRole, "prontuario", "read_content")) redirect("/");
   const { sessionId } = await params;
   await ensureTemplates();
 

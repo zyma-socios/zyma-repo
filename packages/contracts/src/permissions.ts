@@ -7,7 +7,10 @@ import { RoleSchema, type Role } from "./enums";
  *
  * Notas de produto:
  * - ADMIN puro é gestor: lê METADADOS de prontuário (existe, quando), nunca o
- *   conteúdo clínico; não conduz consulta, não emite/assina documento.
+ *   conteúdo clínico; não conduz consulta, não emite/assina/baixa documento.
+ *   Isso agora é APLICÁVEL POR CÓDIGO (Épico 14): `read_metadata` vs
+ *   `read_content`. Antes existia só `read`, e a regra acima era só comentário
+ *   — o gestor abria a revisão e via transcrição e prontuário estruturado.
  * - Papel composto "ADMIN,MEDICO" (fundador médico) une as permissões.
  * - SECRETARIA lança pagamento no financeiro (decisão 20/07), sem agregados.
  *
@@ -23,7 +26,11 @@ import { RoleSchema, type Role } from "./enums";
 export const PERMISSION_RESOURCES = {
   patient: ["create", "read", "update", "delete"],
   appointment: ["create", "read", "update", "delete"],
-  prontuario: ["create", "read", "update", "approve"],
+  /**
+   * read_metadata: a consulta existe, quando, de quem, em que estado.
+   * read_content: transcrição, prontuário estruturado, nota assinada.
+   */
+  prontuario: ["create", "read_metadata", "read_content", "update", "approve"],
   consent: ["create", "read"],
   document: ["create", "read"],
   signature: ["create"],
@@ -54,9 +61,11 @@ export const ROLE_GRANTS: {
   ADMIN: {
     patient: ["create", "read", "update", "delete"],
     appointment: ["create", "read", "update", "delete"],
-    prontuario: ["read"],
+    // Só metadado: o gestor sabe que a consulta existe, não lê o que foi dito.
+    prontuario: ["read_metadata"],
     consent: ["create", "read"],
-    document: ["read"],
+    // Sem `document` de propósito (decisão 21/07): atestado e receita são
+    // conteúdo clínico — baixar o PDF contradizia o read_metadata acima.
     team: ["create", "read", "update", "delete"],
     billing: ["manage"],
     financeiro: [
@@ -72,8 +81,10 @@ export const ROLE_GRANTS: {
   },
   MEDICO: {
     patient: ["create", "read", "update"],
-    appointment: ["create", "read", "update"],
-    prontuario: ["create", "read", "update", "approve"],
+    // `delete` = cancelar a consulta (decisão 21/07): é fluxo clínico normal,
+    // o médico cancela a própria agenda sem depender da recepção.
+    appointment: ["create", "read", "update", "delete"],
+    prontuario: ["create", "read_metadata", "read_content", "update", "approve"],
     consent: ["create", "read"],
     document: ["create", "read"],
     signature: ["create"],

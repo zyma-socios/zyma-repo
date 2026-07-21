@@ -20,7 +20,8 @@ export default async function PacientesPage({
   searchParams: Promise<{ q?: string; novo?: string }>;
 }) {
   const ctx = await requireAppContext();
-  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read");
+  // `draftReady` é metadado (tem rascunho pendente?), não conteúdo.
+  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read_metadata");
   const { q, novo } = await searchParams;
 
   // Seed lazy das colunas default no primeiro acesso da clínica.

@@ -25,8 +25,9 @@ export default async function ConsultaSessionPage({
 }) {
   const ctx = await requireAppContext();
   // Conteúdo clínico: gate no SERVIDOR (Épico 14, 1.2). canStart abaixo é só
-  // decoração de UI — não protege a rota.
-  if (!can(ctx.memberRole, "prontuario", "read")) redirect("/");
+  // decoração de UI — não protege a rota. `read_content` exclui o ADMIN puro
+  // (decisão 21/07: gestor não lê a consulta).
+  if (!can(ctx.memberRole, "prontuario", "read_content")) redirect("/");
   const { sessionId } = await params;
   const { t: pairingToken } = await searchParams;
 

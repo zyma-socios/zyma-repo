@@ -20,7 +20,8 @@ describe("can", () => {
   });
 
   it("SECRETARIA não acessa prontuário nem documentos", () => {
-    expect(can("SECRETARIA", "prontuario", "read")).toBe(false);
+    expect(can("SECRETARIA", "prontuario", "read_metadata")).toBe(false);
+    expect(can("SECRETARIA", "prontuario", "read_content")).toBe(false);
     expect(can("SECRETARIA", "prontuario", "create")).toBe(false);
     expect(can("SECRETARIA", "document", "read")).toBe(false);
   });
@@ -38,9 +39,31 @@ describe("can", () => {
     expect(can("ADMIN", "document", "create")).toBe(false);
     expect(can("ADMIN", "signature", "create")).toBe(false);
     expect(can("ADMIN", "share", "create")).toBe(false);
-    // ...mas lê metadados de prontuário e baixa documentos.
-    expect(can("ADMIN", "prontuario", "read")).toBe(true);
-    expect(can("ADMIN", "document", "read")).toBe(true);
+  });
+
+  /**
+   * Decisão 21/07 (Épico 14): a regra "gestor lê metadado, nunca conteúdo
+   * clínico" era só um comentário na matriz — `can()` não distinguia, e o
+   * ADMIN abria a revisão e via transcrição. Agora é aplicável por código.
+   */
+  it("ADMIN puro lê METADADO de prontuário, nunca o conteúdo", () => {
+    expect(can("ADMIN", "prontuario", "read_metadata")).toBe(true);
+    expect(can("ADMIN", "prontuario", "read_content")).toBe(false);
+    // Atestado e receita são conteúdo clínico: gestão não baixa.
+    expect(can("ADMIN", "document", "read")).toBe(false);
+    // MEDICO lê os dois.
+    expect(can("MEDICO", "prontuario", "read_metadata")).toBe(true);
+    expect(can("MEDICO", "prontuario", "read_content")).toBe(true);
+    expect(can("MEDICO", "document", "read")).toBe(true);
+    // Fundador médico (papel composto) mantém o acesso clínico.
+    expect(can("ADMIN,MEDICO", "prontuario", "read_content")).toBe(true);
+    expect(can("ADMIN,MEDICO", "document", "read")).toBe(true);
+  });
+
+  it("MEDICO cancela a própria consulta (decisão 21/07)", () => {
+    expect(can("MEDICO", "appointment", "delete")).toBe(true);
+    expect(can("SECRETARIA", "appointment", "delete")).toBe(true);
+    expect(can("ADMIN", "appointment", "delete")).toBe(true);
   });
 
   it("financeiro: SECRETARIA lança, MEDICO lê, ADMIN gerencia", () => {

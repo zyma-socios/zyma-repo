@@ -62,7 +62,7 @@ export default async function PatientPage({
   // ...nem conteúdo de prontuário. O rascunho carrega transcrição e prontuário
   // estruturado, e a entry é a nota assinada: esconder na UI não basta, o
   // servidor não pode mandar isso no payload RSC (Épico 14, Bloco 1.1).
-  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read");
+  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read_content");
 
   const [appointmentsBase, patientDocs] = await Promise.all([
     db.appointment.findMany({

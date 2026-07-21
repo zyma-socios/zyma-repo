@@ -41,7 +41,8 @@ export default async function InicioPage() {
   // contadores de prontuário são conteúdo clínico: SECRETARIA não tem
   // `prontuario:read` na matriz. Condicionamos a QUERY, não só a renderização
   // (Épico 14, Bloco 1.3) — senão vai tudo no payload RSC.
-  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read");
+  // Fila de rascunhos e contadores são metadado (existe, quando, de quem).
+  const canSeeProntuario = can(ctx.memberRole, "prontuario", "read_metadata");
 
   const now = new Date();
   const weekStart = startOfWeek(now, { weekStartsOn: 1 });
