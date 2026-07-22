@@ -4,6 +4,12 @@ packages:
 allowBuilds:
   '@prisma/client': true
   '@prisma/engines': true
+  # O postinstall do @sentry/cli baixa um binário da rede. Ele só é usado para
+  # SUBIR source maps no build, o que exige SENTRY_AUTH_TOKEN — e sem token
+  # nada é enviado. Fica desligado: não se roda script que busca binário sem
+  # precisar. Se um dia o upload de source map for ligado, vire `true` junto
+  # com o token (ver RELATORIO-OBSERVABILIDADE.md).
+  '@sentry/cli': false
   esbuild: true
   prisma: true
   sharp: true

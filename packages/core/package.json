@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./ports": "./src/ports/index.ts",
     "./adapters": "./src/adapters/index.ts",
+    "./observability": "./src/observability/index.ts",
     "./package.json": "./package.json"
   },
   "scripts": {

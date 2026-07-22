@@ -1,7 +1,20 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
-  "globalEnv": ["NODE_ENV"],
+  "globalEnv": [
+    "NODE_ENV",
+    "LOG_LEVEL",
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "SENTRY_ORG",
+    "SENTRY_PROJECT",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_TRACES_SAMPLE_RATE",
+    "ZYMA_RELEASE",
+    "NEXT_PUBLIC_ZYMA_RELEASE",
+    "VERCEL_ENV",
+    "VERCEL_GIT_COMMIT_SHA",
+    "NEXT_RUNTIME"
+  ],
   "globalPassThroughEnv": [
     "DATABASE_URL",
     "DIRECT_URL",
@@ -44,25 +57,46 @@
   ],
   "tasks": {
     "build": {
-      "dependsOn": ["^build", "db:generate"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**", "dist/**"]
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "!.next/dev/**",
+        "dist/**"
+      ]
     },
     "db:generate": {
       "cache": false
     },
     "lint": {
-      "dependsOn": ["^lint"]
+      "dependsOn": [
+        "^lint"
+      ]
     },
     "check-types": {
-      "dependsOn": ["^check-types", "db:generate"]
+      "dependsOn": [
+        "^check-types",
+        "db:generate"
+      ]
     },
     "test": {
-      "dependsOn": ["^build", "db:generate"],
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
       "outputs": []
     },
     "dev": {
-      "dependsOn": ["db:generate"],
+      "dependsOn": [
+        "db:generate"
+      ],
       "cache": false,
       "persistent": true
     }

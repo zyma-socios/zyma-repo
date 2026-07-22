@@ -23,3 +23,27 @@ export {
   type ProcessJobDeps,
   type ProcessJobResult,
 } from "./prontuario/process-job";
+
+/* Observabilidade (Épico 24) — logger com scrubbing de PHI/segredo na fonte. */
+export {
+  Logger,
+  createLogger,
+  type LogLevel,
+  type LogFields,
+  type LogSink,
+  type LoggerOptions,
+} from "./observability/logger";
+export {
+  REDACTED,
+  SAFE_CONTEXT_KEYS,
+  scrubContext,
+  scrubError,
+  scrubText,
+} from "./observability/scrub";
+export {
+  baseSentryOptions,
+  scrubSentryEvent,
+  scrubSentrySpan,
+  type BaseSentryOptions,
+  type SentryEventLike,
+} from "./observability/sentry-options";

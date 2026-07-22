@@ -1,6 +1,7 @@
 import "server-only";
 import { PLANS, planEntitlementsFromCatalog, limitOf, type PlanId } from "@repo/contracts";
 import { prisma, withTenant } from "@repo/db";
+import { log } from "@/lib/observability";
 
 /**
  * Troca de plano: cálculo de impacto (Épico 21, 1.3.3 e 1.3.4).
@@ -225,7 +226,7 @@ export async function applyPendingPlanChange(
   } catch {
     // JSON corrompido: não desativa ninguém. Fail-closed no lado humano —
     // deixar médico com acesso é recuperável; tirar por engano, não.
-    console.error(`[plan-change] deactivateUserIds ilegível na intenção ${intent.id}`);
+    log.planChange.warn("deactivateUserIds ilegível na intenção", { intentId: intent.id });
   }
 
   if (userIds.length > 0) {
