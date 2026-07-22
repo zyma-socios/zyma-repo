@@ -38,7 +38,13 @@ export const config = {
   // responde 307 para /login, e o monitor lê isso como "no ar" — o pior
   // resultado possível para um health check. Ele é público de propósito e não
   // revela nada além de estado do banco, environment e commit.
+  //
+  // `robots.txt` e `manifest.webmanifest` entraram no Épico 26, pelo mesmo
+  // motivo e com consequência maior: um robots.txt que responde 307 para
+  // /login NUNCA é lido por crawler nenhum — ou seja, o arquivo que existe
+  // justamente para dizer "não indexe nada disto" não chegava a ser
+  // entregue. Só apareceu servindo a rota; lendo o código, parecia certo.
   matcher: [
-    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|api/health|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|api/health|robots.txt|sitemap.xml|manifest.webmanifest|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

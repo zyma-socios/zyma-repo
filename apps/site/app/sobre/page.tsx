@@ -8,7 +8,7 @@ import { SectionHeading } from "@/components/section-heading";
 import { SIGNUP_URL } from "@/lib/app-url";
 
 export const metadata: Metadata = {
-  title: "Sobre a Zyma | Zyma",
+  title: "Sobre a Zyma",
   description:
     "A Zyma existe para devolver tempo a quem atende. A consulta vira prontuário, receita e atestado, e a autoria continua sendo do profissional de saúde.",
   alternates: { canonical: "/sobre" },

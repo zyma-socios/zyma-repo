@@ -7,7 +7,7 @@ import { ContactForm } from "@/components/contact-form";
 import { Reveal } from "@/components/reveal";
 
 export const metadata: Metadata = {
-  title: "Contato | Zyma",
+  title: "Contato",
   description:
     "Fale com a Zyma sobre o produto, planos ou privacidade (LGPD). Respondemos por e-mail em até 1 dia útil.",
   alternates: { canonical: "/contato" },

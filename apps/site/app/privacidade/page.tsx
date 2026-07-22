@@ -4,7 +4,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { LegalDocument } from "@/components/legal-document";
 
 export const metadata: Metadata = {
-  title: "Política de Privacidade | Zyma",
+  title: "Política de Privacidade",
   description:
     "Como a Zyma trata dados pessoais e dados sensíveis de saúde (LGPD): bases legais, finalidades, retenção e direitos do titular.",
   alternates: { canonical: "/privacidade" },
