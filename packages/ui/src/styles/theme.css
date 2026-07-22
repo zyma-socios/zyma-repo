@@ -32,10 +32,35 @@
   --surface-warning: color-mix(in srgb, #b8860b 10%, #ffffff);
   --info: #185fa5;
 
-  /* Campos: fundo branco no claro; a identidade do campo é a borda verde. */
+  /*
+   * Campos: fundo branco no claro, então a borda é a ÚNICA coisa que
+   * identifica o campo — exatamente o caso que a WCAG 1.4.11 (contraste de
+   * componente não-textual) cobre.
+   *
+   * Era #9cc7b3 → 1,87:1 sobre branco, reprovado (mínimo 3:1). Trocado por
+   * #5ba180 → 3,06:1, mesmo matiz. Registrado desde o Épico 19 e adiado por
+   * mexer em todo campo do app; o Épico 25 é o lugar certo.
+   *
+   * Parte do público é médico de 50+ com baixa visão, abrindo no celular
+   * entre consultas. Uma borda de 1,87:1 é um campo que essa pessoa não
+   * enxerga — não é conformidade abstrata.
+   */
   --input-bg: #ffffff;
-  --input-border: #9cc7b3;
-  --ring: rgba(0, 105, 72, 0.15);
+  --input-border: #5ba180;
+  /*
+   * Anel de foco. Era rgba(0,105,72,0.15) → compõe para rgb(210,228,219) sobre
+   * o fundo, **1,26:1**. A WCAG 1.4.11 e a 2.4.7 pedem 3:1 para indicador de
+   * foco: a 15% de opacidade o anel simplesmente não existe para quem enxerga
+   * pouco.
+   *
+   * O repositório aplica `focus-visible:ring-ring` em 116 lugares — o padrão
+   * estava certo e o token estava errado, então UMA linha conserta os 116.
+   *
+   * 0,75 dá 3,79:1 sobre --bg e 3,88:1 sobre card. Escolhi com margem em vez
+   * do mínimo (0,65 dava 3,07:1): o público inclui médico de 50+ com baixa
+   * visão, e "passa raspando" não é o alvo.
+   */
+  --ring: rgba(0, 105, 72, 0.75);
 }
 
 .dark {
@@ -60,8 +85,10 @@
 
   /* Campos: fundo transparente sobre surface no escuro — nunca tom escuro chapado. */
   --input-bg: transparent;
-  --input-border: #3f6b57;
-  --ring: rgba(94, 224, 164, 0.18);
+  /* Era #3f6b57 → 2,81:1 sobre #181d19. Agora 3,05:1 (WCAG 1.4.11). */
+  --input-border: #42715c;
+  /* Era rgba(94,224,164,0.18) → 1,51:1. Agora 4,01:1 (WCAG 2.4.7/1.4.11). */
+  --ring: rgba(94, 224, 164, 0.55);
 }
 
 /*
@@ -198,10 +225,73 @@
   animation: molecule-pulse 4s ease-in-out infinite;
 }
 
+/*
+ * Movimento reduzido (WCAG 2.3.3) — Épico 25.
+ *
+ * Antes esta regra cobria UMA classe (`.molecule-nodes`). Tudo o mais
+ * continuava se mexendo: os reveals de scroll, o parallax do hero do site, as
+ * transições de diálogo, a animação do checklist de primeiros passos. Quem
+ * marcou "reduzir movimento" no sistema fez isso por um motivo — enxaqueca
+ * vestibular, náusea, dificuldade de acompanhar — e receber tudo isso mesmo
+ * assim é ignorar a única forma que a pessoa tem de pedir.
+ *
+ * A regra é global, e é assim que ela para de depender de alguém lembrar em
+ * cada componente novo.
+ *
+ * ⚠️ Por que `0.01ms` e não `none`: animação com duração zero pode nunca
+ * disparar `animationend`/`transitionend`, e há componente (Radix, Motion) que
+ * só desmonta quando esse evento chega — com `none` o diálogo fecharia e o
+ * conteúdo ficaria na tela. Duração desprezível resolve os dois: não há
+ * movimento perceptível e o evento acontece.
+ */
 @media (prefers-reduced-motion: reduce) {
-  .molecule-nodes {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
+
+  /*
+   * Animação em loop infinito não é "curta demais para incomodar" — ela
+   * simplesmente não deve existir aqui. O corte de duração acima já a torna
+   * imperceptível, mas desligar é mais barato para a bateria e mais honesto.
+   *
+   * O parallax do hero do site NÃO precisa entrar aqui: ele consulta
+   * `prefers-reduced-motion` em JS antes de instalar o listener
+   * (apps/site/components/hero-depth.tsx), então nem chega a se mexer.
+   */
+  .molecule-nodes {
+    animation: none !important;
+  }
+}
+
+/*
+ * Alvo de toque de 44px SEM mexer no desenho (Épico 25, WCAG 2.5.8).
+ *
+ * O problema: sete botões de ícone do app são de 32px, e entre eles está o
+ * único caminho não-arrastar para mover um paciente de coluna no kanban — a
+ * rota que o usuário de toque É OBRIGADO a usar, porque arrastar num celular
+ * exige segurar 250ms. Trinta e dois pixels colados num link que navega para
+ * outra tela é um toque errado que abre o prontuário.
+ *
+ * A saída óbvia — subir para `size-11` — engordaria o ícone e mudaria layout
+ * já aprovado em sete telas. Aqui a área de toque cresce por pseudo-elemento
+ * centrado: o círculo visível continua com 32px, o dedo acerta 44.
+ *
+ * Uso: `class="... toque-44"` no botão. Ele precisa ser `relative`.
+ */
+.toque-44::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+  /* Só amplia o alvo: nada de fundo, nada de borda, nada visível. */
 }
 
 /* Tailwind v4 não põe cursor pointer em botões — regra do produto: tudo

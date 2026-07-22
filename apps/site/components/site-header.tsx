@@ -23,6 +23,16 @@ const NAV: NavItem[] = [
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur">
+      {/*
+        Pular para o conteúdo (WCAG 2.4.1). Primeiro focável da página, oculto
+        até receber foco. O `<main>` de cada página carrega `id="conteudo"`.
+      */}
+      <a
+        href="#conteudo"
+        className="sr-only rounded-sm bg-primary px-4 py-3 text-on-primary focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50"
+      >
+        Pular para o conteúdo
+      </a>
       <div className="relative mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <Link
           href="/"

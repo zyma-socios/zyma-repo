@@ -108,7 +108,7 @@ export function QuickLinks({ links }: { links: QuickLink[] }) {
             type="button"
             aria-label="Buscar nos links úteis"
             onClick={() => setSearchOpen(true)}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-border text-muted transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            className="relative toque-44 inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-border text-muted transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             <Search aria-hidden className="size-3.5" strokeWidth={2} />
           </button>
@@ -157,7 +157,7 @@ export function QuickLinks({ links }: { links: QuickLink[] }) {
         type="button"
         aria-label="Adicionar link útil"
         onClick={() => setOpen(true)}
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+        className="relative toque-44 inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         <Plus aria-hidden className="size-4" strokeWidth={2} />
       </button>

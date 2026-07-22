@@ -213,7 +213,7 @@ export function PatientsBoard({
               aria-pressed={filter === f.key}
               onClick={() => setFilter(f.key)}
               className={cn(
-                "h-9 rounded-full px-4 text-sm font-medium transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:active:scale-100",
+                "min-h-11 rounded-full px-4 py-2 text-sm font-medium transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:active:scale-100",
                 "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
                 filter === f.key
                   ? "bg-primary text-on-primary"
@@ -346,7 +346,7 @@ function StageColumn({
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={`Opções da coluna ${stage.name}`}
-              className="ml-auto inline-flex size-8 items-center justify-center rounded-sm text-muted hover:bg-surface hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              className="relative toque-44 ml-auto inline-flex size-8 items-center justify-center rounded-sm text-muted hover:bg-surface hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               <MoreHorizontal aria-hidden className="size-4" strokeWidth={1.5} />
             </DropdownMenuTrigger>
@@ -419,6 +419,26 @@ function PatientCard({
     data: { patient },
   });
 
+  /*
+   * ⚠️ O `role` do dnd-kit NÃO vai para o cartão (Épico 25, WCAG 4.1.2).
+   *
+   * `attributes` traz `role="button"`. Pela regra ARIA de filhos
+   * presentacionais, os descendentes de um `role="button"` podem ser
+   * achatados — e o VoiceOver no iOS achata mesmo. O cartão contém DOIS
+   * controles reais: o link que abre o prontuário e o menu "Mover para", que
+   * é justamente a alternativa acessível ao arrastar.
+   *
+   * O resultado era cruel: quem usa leitor de tela no celular ouvia "Paciente
+   * Maria Silva. Arraste para mudar de coluna, botão" e não encontrava nem o
+   * link nem o menu. O único caminho oferecido — arrastar — é exatamente o que
+   * um leitor de tela de toque não faz.
+   *
+   * `tabIndex`, `aria-roledescription` e `aria-describedby` PRECISAM
+   * sobreviver: é o `aria-describedby` que carrega as instruções de teclado do
+   * dnd-kit. Só o `role` sai.
+   */
+  const atributosSemRole = { ...attributes, role: undefined };
+
   return (
     <div
       ref={setNodeRef}
@@ -428,7 +448,7 @@ function PatientCard({
           : undefined
       }
       className={cn("touch-manipulation", isDragging && "opacity-40")}
-      {...attributes}
+      {...atributosSemRole}
       {...listeners}
       aria-label={`Paciente ${patient.name}. Arraste para mudar de coluna.`}
     >
@@ -438,7 +458,7 @@ function PatientCard({
           <DropdownMenuTrigger
             aria-label={`Mover ${patient.name} para outra coluna`}
             onKeyDown={(e) => e.stopPropagation()}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            className="relative toque-44 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             <ArrowLeftRight aria-hidden className="size-4" strokeWidth={1.5} />
           </DropdownMenuTrigger>

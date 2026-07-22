@@ -89,7 +89,7 @@ export default function PlanosPage() {
     <div className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
 
-      <main className="flex-1">
+      <main id="conteudo" tabIndex={-1} className="flex-1">
         <section className="relative overflow-hidden">
           <HeroBackdrop />
           <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-16 sm:px-6 md:pt-20">

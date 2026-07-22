@@ -126,7 +126,7 @@ export function DocumentsPanel({
                 type="button"
                 aria-label={`Baixar ${d.title}`}
                 onClick={() => download(d.id)}
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-primary hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                className="relative toque-44 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-primary hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 <Download aria-hidden className="size-4" strokeWidth={1.5} />
               </button>

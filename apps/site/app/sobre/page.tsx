@@ -46,7 +46,7 @@ export default function SobrePage() {
     <div className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
 
-      <main className="flex-1">
+      <main id="conteudo" tabIndex={-1} className="flex-1">
         <section className="relative overflow-hidden">
           <HeroBackdrop />
           {/* Centralizado (Bloco 3): o hero da /planos já era, o da /sobre e o

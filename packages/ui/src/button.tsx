@@ -60,12 +60,31 @@ export function Button({
   ...props
 }: ButtonProps) {
   const Comp = asChild ? Slot : "button";
+  /*
+   * ⚠️ CARREGANDO usa `aria-disabled`, não `disabled` (Épico 25).
+   *
+   * `disabled` num botão que está com o foco tira o elemento da árvore de
+   * acessibilidade, e o navegador joga o foco para o <body>. Isso acontecia em
+   * TODO salvamento do app: login, cadastro, diálogos do financeiro, novo
+   * paciente. A pessoa aperta Enter em "Salvar", o foco some para o topo do
+   * documento, o "Carregando…" nunca é lido — e, ao terminar, ela precisa
+   * tabular a página inteira para voltar de onde estava.
+   *
+   * `aria-disabled` anuncia o estado sem tirar o foco. Como ele não bloqueia
+   * o clique por conta própria, o handler é neutralizado aqui.
+   *
+   * O `disabled` de verdade continua valendo quando quem chama pediu
+   * `disabled` — aí a intenção é justamente remover o controle.
+   */
+  const carregando = loading && !disabled;
   return (
     <Comp
       className={cn(buttonVariants({ variant, size }), className)}
-      disabled={disabled || loading}
+      disabled={disabled}
+      aria-disabled={carregando || undefined}
       aria-busy={loading || undefined}
       {...props}
+      onClick={carregando ? undefined : props.onClick}
     >
       {loading ? (
         <>
@@ -77,7 +96,14 @@ export function Button({
               aria-hidden
               className="size-5 animate-spin motion-reduce:animate-none"
             />
-            <span className="sr-only">Carregando…</span>
+            {/*
+              `role="status"` para o estado ser ANUNCIADO, não só existir.
+              Sem ele o texto está no DOM e nenhum leitor de tela o lê — o
+              botão simplesmente emudece enquanto trabalha.
+            */}
+            <span role="status" className="sr-only">
+              Carregando…
+            </span>
           </span>
         </>
       ) : (

@@ -179,7 +179,7 @@ export default function LandingPage() {
     <div id="topo" className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
 
-      <main className="flex-1">
+      <main id="conteudo" tabIndex={-1} className="flex-1">
         {/* ── Hero ─────────────────────────────────────────────────────── */}
         <section className="relative overflow-hidden">
           <HeroDepth>
