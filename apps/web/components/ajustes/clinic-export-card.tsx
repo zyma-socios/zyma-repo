@@ -84,7 +84,10 @@ export function ClinicExportCard({ initial }: { initial: ClinicExportStatus | nu
           <p className="mt-1 text-sm text-text-2">
             Gera um pacote com o registro de todos os pacientes: cadastro,
             consultas, notas de prontuário assinadas, documentos emitidos e
-            consentimentos. Vem em formato aberto (JSON) e em PDF legível.
+            consentimentos. Vem em três formatos: JSON aberto, PDF legível e{" "}
+            <strong>FHIR R4</strong>, o padrão internacional de troca de dados
+            de saúde — se o próximo sistema já lê FHIR, a migração não precisa
+            de conversor.
           </p>
           <p className="mt-2 text-sm text-text-2">
             Não inclui transcrição bruta nem rascunho da IA — o registro clínico

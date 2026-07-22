@@ -77,24 +77,51 @@ export async function buildPatientRecord(
 
   // Nome do autor: tabela de auth, sem RLS — ids derivados de linhas já
   // escopadas ao tenant acima.
+  /*
+   * Quem precisa aparecer como Practitioner: quem APROVOU nota **e** quem
+   * ATENDEU consulta.
+   *
+   * Só `approvedBy` não basta — descoberto na revisão do Épico 27. Uma
+   * consulta cancelada, ou de um médico que não usa o scribe, tem `doctorId`
+   * sem nota aprovada; o `Encounter` do FHIR referenciava esse profissional e
+   * o recurso não estava no bundle. Referência pendurada é o defeito clássico
+   * de bundle: o arquivo abre, e metade dos links não resolve.
+   *
+   * Procedência dos dois: linhas já lidas sob RLS acima. `user` é camada de
+   * auth (sem RLS), então o que garante o isolamento é de onde vêm os ids.
+   */
   const authorIds = [
-    ...new Set(entries.map((e) => e.approvedBy).filter((v): v is string => !!v)),
+    ...new Set(
+      [
+        ...entries.map((e) => e.approvedBy),
+        ...appointments.map((a) => a.doctorId),
+      ].filter((v): v is string => !!v),
+    ),
   ];
   const authors = authorIds.length
     ? await prisma.user.findMany({
         where: { id: { in: authorIds } },
-        select: { id: true, name: true },
+        // `crm` entrou no Épico 27: o Practitioner do FHIR precisa do registro
+        // no conselho. É dado profissional público (consta na receita e no
+        // atestado), não dado pessoal do médico.
+        select: { id: true, name: true, crm: true },
       })
     : [];
   const authorName = new Map(authors.map((a) => [a.id, a.name]));
 
   const files: PatientRecordResult["files"] = [];
-  const slug = safeSlug(patient.name);
+  const slug = patientFolder(patient.name, patient.id);
 
   const json: ClinicalExport = {
     schemaVersion: CLINICAL_EXPORT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     clinic: { id: tenantId, name: clinicName },
+    practitioners: authors.map((a) => ({
+      resourceType: "Practitioner" as const,
+      id: a.id,
+      name: a.name,
+      crm: a.crm,
+    })),
     patient: {
       resourceType: "Patient",
       id: patient.id,
@@ -128,6 +155,19 @@ export async function buildPatientRecord(
     documents: documents.map((d) => {
       // Prefere o PDF ASSINADO quando existir: é a versão com valor legal.
       const key = d.signedPdfKey ?? d.pdfKey;
+      /*
+       * ⚠️ O `slug` JÁ LEVA o sufixo do id — e isso é correção de um bug do
+       * Épico 23 encontrado na revisão do 27.
+       *
+       * Antes, este caminho era `pacientes/<slug>/...` enquanto a chave real
+       * dentro do zip era `pacientes/<slug>-<id8>/...` (o empacotador
+       * reescrevia a chave, mas não este valor). Resultado: `registro.json`
+       * apontava para um arquivo que não existia no pacote — e o Épico 27
+       * levaria o mesmo caminho quebrado para um TERCEIRO arquivo, o FHIR,
+       * onde um consumidor automático tentaria resolvê-lo de verdade.
+       *
+       * Agora a pasta é montada UMA vez, aqui, e o empacotador só usa.
+       */
       const path = `pacientes/${slug}/documentos/${sanitizeFileName(d.title)}-${d.id.slice(0, 8)}.pdf`;
       if (key) files.push({ storageKey: key, path });
       return {
@@ -161,6 +201,29 @@ export async function listPatientIds(tenantId: string): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/**
+ * Nome da pasta do paciente dentro do pacote. **Fonte única.**
+ *
+ * Existe como função exportada por causa de um bug real: o caminho gravado no
+ * `registro.json` e a chave usada no zip eram montados em ARQUIVOS DIFERENTES,
+ * com fórmulas diferentes — o JSON dizia `pacientes/<nome>/...` e o zip
+ * guardava `pacientes/<nome>-<id8>/...`. Os caminhos declarados no pacote
+ * apontavam para arquivos que não existiam nele.
+ *
+ * Passou despercebido no Épico 23 porque ninguém segue caminho de JSON à mão.
+ * Ficou grave no 27, quando o mesmo caminho entrou no `attachment.url` do
+ * FHIR, onde um consumidor resolve automaticamente.
+ *
+ * Duas fórmulas separadas voltariam a divergir na próxima mudança; uma função
+ * só não tem como.
+ *
+ * O sufixo do id desempata homônimos: dois "Maria Silva" colapsariam na mesma
+ * pasta e um sobrescreveria o outro, em silêncio.
+ */
+export function patientFolder(patientName: string, patientId: string): string {
+  return `${sanitizeFileName(patientName)}-${patientId.slice(0, 8)}`;
+}
+
 /** Nome de arquivo seguro: sem acento, sem separador de caminho. */
 export function sanitizeFileName(value: string): string {
   return value
@@ -170,8 +233,4 @@ export function sanitizeFileName(value: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
     .toLowerCase() || "arquivo";
-}
-
-function safeSlug(value: string): string {
-  return sanitizeFileName(value);
 }

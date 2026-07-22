@@ -2,8 +2,13 @@ import "server-only";
 import { zipSync } from "fflate";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { ClinicalExport } from "@repo/contracts";
-import type { StoragePort } from "@repo/core";
-import { buildPatientRecord, sanitizeFileName, type PatientRecordResult } from "./clinical-export";
+import { toFhirBundle, type StoragePort } from "@repo/core";
+import {
+  buildPatientRecord,
+  patientFolder,
+  sanitizeFileName,
+  type PatientRecordResult,
+} from "./clinical-export";
 
 /**
  * Empacotamento do export (Épico 23) — o que sai do motor vira arquivo.
@@ -12,12 +17,14 @@ import { buildPatientRecord, sanitizeFileName, type PatientRecordResult } from "
  * clínica inteira:
  *
  *   LEIA-ME.txt
- *   pacientes/<nome>/registro.json     ← formato interoperável (art. 18)
- *   pacientes/<nome>/registro.pdf      ← a mesma coisa, legível por humano
- *   pacientes/<nome>/documentos/*.pdf  ← receitas, atestados, laudos
+ *   pacientes/<nome>/registro.json       ← formato aberto da Zyma (art. 18)
+ *   pacientes/<nome>/registro-fhir.json  ← Bundle FHIR R4 (Épico 27)
+ *   pacientes/<nome>/registro.pdf        ← a mesma coisa, legível por humano
+ *   pacientes/<nome>/documentos/*.pdf    ← receitas, atestados, laudos
  *
- * O JSON é para migrar de sistema; o PDF é para o paciente e para o médico
- * lerem. Exportar só JSON é cumprir a lei e falhar com a pessoa.
+ * Três formatos porque são três leitores diferentes: o JSON é para quem
+ * escreve um parser, o FHIR é para quem já tem um, e o PDF é para a pessoa.
+ * Exportar só JSON é cumprir a lei e falhar com o paciente.
  */
 
 const A4: [number, number] = [595.28, 841.89];
@@ -104,16 +111,27 @@ async function addPatientToTree(
   files: Record<string, Uint8Array>,
   storage: StoragePort,
 ): Promise<string[]> {
-  const slug = sanitizeFileName(record.json.patient.name);
-  /*
-   * Dois pacientes homônimos colapsariam na mesma pasta e um sobrescreveria o
-   * outro — silenciosamente, que é o pior modo de perder prontuário. O sufixo
-   * do id desempata sempre.
-   */
-  const dir = `pacientes/${slug}-${record.json.patient.id.slice(0, 8)}`;
+  // Mesma função que o motor usou para gravar os caminhos no JSON — ver a
+  // nota em `patientFolder`. Duas fórmulas separadas foi exatamente o bug.
+  const dir = `pacientes/${patientFolder(record.json.patient.name, record.json.patient.id)}`;
 
   files[`${dir}/registro.json`] = utf8(JSON.stringify(record.json, null, 2));
   files[`${dir}/registro.pdf`] = await renderRecordPdf(record.json);
+  /*
+   * FHIR R4 (Épico 27) — TERCEIRO formato, ao lado do JSON e do PDF, saindo
+   * do MESMO registro já coletado. O serializador é função pura em
+   * `@repo/core`: nenhuma query a mais, nenhuma segunda fonte de verdade.
+   *
+   * Para que serve cada um, já que são três:
+   *   registro.json  → formato da Zyma, legível e completo
+   *   registro.pdf   → para a pessoa ler e imprimir
+   *   registro-fhir.json → para OUTRO SISTEMA importar sem escrever parser
+   *
+   * ⚠️ FHIR válido não é RNDS. Ver o cabeçalho de `@repo/core/fhir/bundle`.
+   */
+  files[`${dir}/registro-fhir.json`] = utf8(
+    JSON.stringify(toFhirBundle(record.json), null, 2),
+  );
 
   const missing: string[] = [];
   for (const file of record.files) {
@@ -122,9 +140,13 @@ async function addPatientToTree(
       missing.push(file.storageKey);
       continue;
     }
-    // `file.path` já vem com o prefixo `pacientes/<slug>/`; troca pelo dir
-    // desambiguado para os dois caminhos (JSON e zip) baterem.
-    files[file.path.replace(/^pacientes\/[^/]+\//, `${dir}/`)] = bytes;
+    /*
+     * Sem reescrita: `file.path` JÁ é a chave final, porque o motor e este
+     * empacotador derivam a pasta da mesma forma. A reescrita anterior era o
+     * que mascarava a divergência — ela consertava a chave do zip e deixava o
+     * caminho declarado no JSON errado.
+     */
+    files[file.path] = bytes;
   }
   return missing;
 }
@@ -301,11 +323,23 @@ function readme(clinicName: string, patients: number, patientName?: string): str
     "",
     "O QUE TEM AQUI",
     "",
-    "  pacientes/<nome>/registro.json    Dados em formato aberto, para importar em",
-    "                                    outro sistema.",
-    "  pacientes/<nome>/registro.pdf     O mesmo conteúdo, para ler e imprimir.",
-    "  pacientes/<nome>/documentos/      Receitas, atestados e laudos emitidos, em PDF",
-    "                                    (a versão assinada, quando existir).",
+    "  pacientes/<nome>/registro.json       Dados em formato aberto, para importar",
+    "                                       em outro sistema.",
+    "  pacientes/<nome>/registro-fhir.json  O mesmo conteúdo em FHIR R4, o padrão",
+    "                                       internacional de troca de dados de",
+    "                                       saúde. Se o sistema de destino já lê",
+    "                                       FHIR, use este.",
+    "  pacientes/<nome>/registro.pdf        O mesmo conteúdo, para ler e imprimir.",
+    "  pacientes/<nome>/documentos/         Receitas, atestados e laudos emitidos,",
+    "                                       em PDF (a versão assinada, quando",
+    "                                       existir).",
+    "",
+    "SOBRE O ARQUIVO FHIR",
+    "",
+    "  Ele segue o padrão FHIR R4 e pode ser importado por qualquer sistema que",
+    "  o suporte. Os campos de texto clínico vêm como texto, sem código de",
+    "  terminologia (CID e afins), porque a Zyma registra a nota em português e",
+    "  não coleta esses códigos — preferimos não preencher a preencher errado.",
     "",
     "O QUE NÃO TEM",
     "",

@@ -81,6 +81,21 @@ export const ExportedDocumentSchema = z.object({
   file: z.string().nullable(),
 });
 
+/**
+ * Profissional que assinou alguma nota do pacote.
+ *
+ * Acrescentado no Épico 27: o `Practitioner` do FHIR precisa do registro no
+ * conselho, e as notas só carregavam id e nome. O CRM é dado profissional
+ * público (consta na receita e no atestado), não dado pessoal sensível.
+ */
+export const ExportedPractitionerSchema = z.object({
+  resourceType: z.literal("Practitioner"),
+  id: z.string(),
+  name: z.string().nullable(),
+  /** Registro no conselho, quando preenchido no perfil. */
+  crm: z.string().nullable(),
+});
+
 export const ExportedConsentSchema = z.object({
   resourceType: z.literal("Consent"),
   id: z.string(),
@@ -93,6 +108,8 @@ export const ClinicalExportSchema = z.object({
   exportedAt: z.string(),
   clinic: z.object({ id: z.string(), name: z.string() }),
   patient: ExportedPatientSchema,
+  /** Quem assinou as notas deste pacote (referenciado por `practitionerId`). */
+  practitioners: z.array(ExportedPractitionerSchema),
   encounters: z.array(ExportedEncounterSchema),
   notes: z.array(ExportedNoteSchema),
   documents: z.array(ExportedDocumentSchema),

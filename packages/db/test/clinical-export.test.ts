@@ -137,6 +137,46 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("Épico 23 — export clínico", () =
     });
   });
 
+  describe("Épico 27 — o FHIR não afrouxa o isolamento", () => {
+    it("o autor da nota (Practitioner) só é alcançável pelos ids do próprio tenant", async () => {
+      /*
+       * O FHIR acrescentou `Practitioner` ao export, e o nome e o CRM vêm da
+       * tabela `user`, que é camada de AUTH e **não tem RLS**. É o único ponto
+       * do motor que lê fora do escudo — então o que garante o isolamento é a
+       * PROCEDÊNCIA dos ids: eles saem de `ProntuarioEntry.approvedBy`, e
+       * essas linhas já vieram filtradas por RLS.
+       *
+       * Este teste prova o elo: de dentro do tenant A, as notas visíveis não
+       * apontam para nenhum autor que só exista no tenant B.
+       */
+      const notasDeA = await withTenant(A, (tx) =>
+        tx.prontuarioEntry.findMany({ select: { approvedBy: true } }),
+      );
+      const autoresAlcancaveis = new Set(notasDeA.map((n) => n.approvedBy).filter(Boolean));
+
+      // O seed usa o MESMO usuário nos dois tenants, então o conjunto tem que
+      // ser exatamente {USER} — e nunca crescer por causa do tenant vizinho.
+      expect([...autoresAlcancaveis]).toEqual([USER]);
+
+      // E a nota de B continua invisível de dentro de A.
+      const notaDeB = await withTenant(A, (tx) =>
+        tx.prontuarioEntry.findUnique({ where: { id: dadosB.entry.id } }),
+      );
+      expect(notaDeB).toBeNull();
+    });
+
+    it("o CRM é legível, e é dado profissional — não vaza paciente", async () => {
+      // O Practitioner do FHIR precisa do registro no conselho. Confirmo que a
+      // leitura funciona e que ela NÃO traz nada do paciente junto.
+      const autor = await prisma.user.findUnique({
+        where: { id: USER },
+        select: { id: true, name: true, crm: true },
+      });
+      expect(autor?.id).toBe(USER);
+      expect(Object.keys(autor!)).toEqual(["id", "name", "crm"]);
+    });
+  });
+
   describe("ClinicalExportJob", () => {
     it("uma clínica não enxerga o job da outra", async () => {
       const jobB = await withTenant(B, (tx) =>
