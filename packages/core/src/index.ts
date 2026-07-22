@@ -47,3 +47,12 @@ export {
   type BaseSentryOptions,
   type SentryEventLike,
 } from "./observability/sentry-options";
+
+/* FHIR R4 (Épico 27) — serializador do export clínico. NÃO é RNDS. */
+export {
+  toFhirBundle,
+  type FhirBundle,
+  type FhirResource,
+  type FhirReference,
+  type FhirCodeableConcept,
+} from "./fhir/bundle";
