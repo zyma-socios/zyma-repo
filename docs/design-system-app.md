@@ -128,6 +128,50 @@ Label 600/label-size, campo, helper `muted`, erro `danger`; gap 16; ações fixa
 ## 4. Acessibilidade (AA)
 Contraste ≥ 4.5:1 (texto) / 3:1 (UI); foco visível em tudo; navegação por teclado completa; `aria-label` em ícones-ação; alvos ≥ 44px no toque; `prefers-reduced-motion`; mensagens de erro associadas ao campo (`aria-describedby`).
 
+### 4.1 Regras fixadas no Épico 25 — leia antes de criar componente
+
+Parte do público é **médico de 50+, alguns com baixa visão, no celular entre
+consultas**. Aqui acessibilidade não é conformidade abstrata: é a pessoa
+conseguir usar. As regras abaixo já estão travadas por teste
+(`packages/ui/test/a11y.test.tsx`, roda no `pnpm test` do turbo) — quebrar
+qualquer uma reprova o build.
+
+**1. Nome acessível em todo controle.** Botão só com ícone **precisa** de
+`aria-label`. Sem ele, o leitor de tela anuncia "botão" — e a pessoa não sabe
+se aquilo apaga a consulta ou abre o menu. É o erro mais repetido do
+repositório.
+
+**2. Ícone decorativo leva `aria-hidden`.** Se o ícone repete o que o texto ao
+lado já diz, ele é decoração e não deve ser anunciado duas vezes. Ícone que
+carrega informação sozinho precisa de rótulo, não de `aria-hidden`.
+
+**3. Foco visível, sempre.** Nunca remova `outline` sem colocar outra coisa no
+lugar. O padrão do DS é `focus-visible:ring-[3px] focus-visible:ring-ring` — se
+você escreveu `outline-none`, a linha seguinte tem que devolver um indicador.
+
+**4. Alvo de toque ≥ 44px.** Vale para ícone de ação em lista, chip, menu de
+três pontos e paginação. Um ícone de 16px dentro de um botão de 44px está
+certo; um botão de 24px não está. Área de toque pode crescer por padding sem
+mudar o desenho.
+
+**5. Rótulo associado, e erro em texto.** `<Label htmlFor>` ligado ao `id` do
+campo; erro descrito por `aria-describedby`, **em texto** — cor sozinha não
+transmite informação (WCAG 1.4.1). O mesmo vale para "obrigatório": marque
+além da cor.
+
+**6. Borda de campo é componente, não decoração.** `--input-border` precisa de
+**3:1** contra o fundo do campo (WCAG 1.4.11). No tema claro o campo é branco
+sobre superfície branca, então a borda é a **única** coisa que identifica o
+campo. Valores atuais: `#5ba180` (claro, 3,06:1) e `#42715c` (escuro, 3,05:1).
+Se mudar o matiz do DS, recalcule os dois.
+
+**7. Movimento respeita `prefers-reduced-motion`.** Qualquer animação nova
+entra pelos tokens de motion, que já têm o corte.
+
+> **Onde corrigir:** se o problema está num componente de `packages/ui`,
+> conserte lá. Foi assim que contraste por token e alvo de 44px escalaram — e
+> é a diferença entre uma correção e trinta remendos.
+
 ---
 
 ## 5. Implementação (Tailwind v4 + shadcn)

@@ -10,6 +10,7 @@ import {
   pointerWithin,
   useSensor,
   useSensors,
+  type Announcements,
   type DragEndEvent,
 } from "@dnd-kit/core";
 import {
@@ -207,6 +208,27 @@ export function AgendaClient({
     onCancel,
   };
 
+  /*
+   * Anúncios do arrastar em PT-BR (Épico 25, WCAG 3.1.2).
+   *
+   * Sem a prop `accessibility`, o dnd-kit injeta as strings padrão DELE, em
+   * inglês, numa região aria-live de um documento `lang="pt-BR"` — o leitor
+   * de tela lê "Draggable item was picked up" com fonética portuguesa, que na
+   * prática é ininteligível. O kanban de pacientes já fazia certo; a agenda
+   * ficou para trás.
+   */
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Consulta ${String(active.id)} selecionada. Use as setas para escolher o novo horário.`,
+    onDragOver: ({ over }) => (over ? `Sobre o horário ${String(over.id)}.` : undefined),
+    onDragEnd: ({ over }) =>
+      over ? `Consulta movida para ${String(over.id)}.` : "Movimento cancelado.",
+    onDragCancel: () => "Movimento cancelado.",
+  };
+  const screenReaderInstructions = {
+    draggable:
+      "Para reagendar pelo teclado: pressione espaço ou Enter para pegar a consulta, use as setas para escolher o horário e pressione espaço ou Enter de novo para soltar. Esc cancela.",
+  };
+
   return (
     <div className="relative flex flex-col gap-6">
       <PageBackdrop />
@@ -361,6 +383,7 @@ export function AgendaClient({
           onDragCancel={() =>
             setTimeout(() => (suppressClick.current = false), 0)
           }
+          accessibility={{ announcements, screenReaderInstructions }}
         >
           <div
             className={cn(

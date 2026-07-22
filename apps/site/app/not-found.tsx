@@ -8,7 +8,7 @@ export default function NotFound() {
   return (
     <div className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
-      <main className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-24">
+      <main id="conteudo" tabIndex={-1} className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-24">
         <HeroBackdrop />
         <div className="relative flex max-w-md flex-col items-center gap-4 text-center">
           <p className="text-overline uppercase text-primary">Erro 404</p>

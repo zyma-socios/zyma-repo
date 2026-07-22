@@ -34,7 +34,7 @@ export default function ContatoPage() {
     <div className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
 
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-16 sm:px-6 md:py-20">
+      <main id="conteudo" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-4 py-16 sm:px-6 md:py-20">
         {/* Centralizado como /planos e /sobre: uma régua só de alinhamento. */}
         <div className="text-center">
           <p className="text-overline uppercase text-primary">Contato</p>

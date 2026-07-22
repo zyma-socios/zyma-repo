@@ -263,7 +263,7 @@ export function AppointmentDialog({
                   aria-pressed={type === t}
                   onClick={() => setType(t)}
                   className={cn(
-                    "h-9 rounded-full px-4 text-sm font-medium transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:active:scale-100",
+                    "min-h-11 rounded-full px-4 py-2 text-sm font-medium transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:active:scale-100",
                     "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
                     type === t
                       ? "bg-primary text-on-primary"

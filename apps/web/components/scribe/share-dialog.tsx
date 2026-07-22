@@ -122,7 +122,7 @@ export function ShareDialog({
                 type="button"
                 aria-label="Revogar este link"
                 onClick={() => revoke(l.id)}
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-danger hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                className="relative toque-44 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-danger hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 <Trash2 aria-hidden className="size-4" strokeWidth={1.5} />
               </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@repo/ui/button";
 import { exportPatientRecord } from "@/lib/actions/clinical-export";
@@ -47,13 +47,20 @@ export function ExportRecordButton({ patientId }: { patientId: string }) {
   }
 
   return (
-    <Button variant="tonal" onClick={run} disabled={busy}>
-      {busy ? (
-        <Loader2 aria-hidden className="size-5 animate-spin" strokeWidth={1.5} />
-      ) : (
+    <>
+      {/*
+        `loading` em vez de `disabled` (Épico 25): `disabled` num botão focado
+        joga o foco para o <body>, e o rótulo "Montando…" trocava num elemento
+        que ninguém estava lendo. Um export clínico leva dezenas de segundos —
+        silêncio nesse tempo faz a pessoa tocar de novo.
+      */}
+      <Button variant="tonal" onClick={run} loading={busy}>
         <Download aria-hidden className="size-5" strokeWidth={1.5} />
-      )}
-      {busy ? "Montando…" : "Exportar registro"}
-    </Button>
+        Exportar registro
+      </Button>
+      <p role="status" aria-live="polite" className="sr-only">
+        {busy ? "Montando o pacote de exportação." : ""}
+      </p>
+    </>
   );
 }

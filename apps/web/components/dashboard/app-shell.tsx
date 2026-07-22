@@ -91,6 +91,21 @@ export function AppShell({
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex min-h-dvh bg-bg text-text">
+        {/*
+          Pular para o conteúdo (WCAG 2.4.1). Invisível até receber foco, e é a
+          PRIMEIRA coisa focável da página.
+
+          Sem ele, quem navega por teclado atravessa a sidebar inteira — dez e
+          poucos links — a cada troca de página, para todo o sempre. É o tipo
+          de atrito que não aparece em teste automatizado e cansa a pessoa até
+          ela desistir do teclado.
+        */}
+        <a
+          href="#conteudo"
+          className="sr-only rounded-sm bg-primary px-4 py-3 text-on-primary focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50"
+        >
+          Pular para o conteúdo
+        </a>
         <Sidebar user={user} collapsed={collapsed} onExpandSidebar={expandSidebar} />
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar
@@ -99,7 +114,16 @@ export function AppShell({
             collapsed={collapsed}
             onToggleCollapsed={toggleCollapsed}
           />
-          <main className="flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-10">
+          <main
+            id="conteudo"
+            /*
+              `tabIndex={-1}` para o link acima poder mover o foco de verdade
+              para cá: sem isso o navegador só rola a página e o foco continua
+              na sidebar — o leitor de tela segue lendo o menu.
+            */
+            tabIndex={-1}
+            className="flex-1 px-4 pb-24 pt-6 outline-none sm:px-6 lg:px-8 lg:pb-10"
+          >
             <div className="mx-auto w-full max-w-[1200px]">{children}</div>
           </main>
         </div>

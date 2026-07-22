@@ -143,7 +143,18 @@ function FormMessage({
   if (!body) return null;
 
   return (
+    /*
+     * `role="alert"` (Épico 25). O `aria-describedby` do FormControl faz o
+     * erro ser LIDO quando o foco chega ao campo — e o react-hook-form move o
+     * foco para o primeiro campo inválido no submit, então o primeiro erro era
+     * anunciado.
+     *
+     * O que ficava mudo era todo o resto: o segundo e o terceiro erro do
+     * mesmo formulário, e qualquer erro que apareça sem mover o foco
+     * (validação assíncrona no servidor, campo que falha depois do blur).
+     */
     <p
+      role="alert"
       id={formMessageId}
       className={cn(
         "inline-flex items-start gap-1.5 text-xs leading-normal text-danger",
