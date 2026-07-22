@@ -4,7 +4,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { LegalDocument } from "@/components/legal-document";
 
 export const metadata: Metadata = {
-  title: "Termos de Uso e Consentimento | Zyma",
+  title: "Termos de Uso e Consentimento",
   description:
     "Termos de Uso e Consentimento da plataforma Zyma: cadastro e aceite eletrônico, responsabilidades, pagamentos, propriedade intelectual e foro.",
   alternates: { canonical: "/termos" },

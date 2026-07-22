@@ -16,9 +16,10 @@ import { HeroBackdrop } from "@/components/hero-backdrop";
 import { Reveal } from "@/components/reveal";
 import { SectionHeading } from "@/components/section-heading";
 import { SIGNUP_URL } from "@/lib/app-url";
+import { PlanosJsonLd } from "@/components/json-ld";
 
 export const metadata: Metadata = {
-  title: "Planos e preços | Zyma",
+  title: "Planos e preços",
   description:
     "Solo, Clínica e Pro: prontuário com IA, agenda, documentos e compartilhamento seguro num preço só. Teste 14 dias grátis em qualquer plano.",
   alternates: { canonical: "/planos" },
@@ -90,6 +91,8 @@ export default function PlanosPage() {
       <SiteHeader />
 
       <main id="conteudo" tabIndex={-1} className="flex-1">
+        {/* Preços do JSON-LD saem de PLANS, igual à tabela — nunca à mão. */}
+        <PlanosJsonLd />
         <section className="relative overflow-hidden">
           <HeroBackdrop />
           <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-16 sm:px-6 md:pt-20">

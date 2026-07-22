@@ -27,6 +27,7 @@ import { ProductPreview } from "@/components/product-preview";
 import { Reveal } from "@/components/reveal";
 import { SectionHeading } from "@/components/section-heading";
 import { SIGNUP_URL, signupWithPlanUrl } from "@/lib/app-url";
+import { FaqJsonLd, HomeJsonLd } from "@/components/json-ld";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
@@ -180,6 +181,10 @@ export default function LandingPage() {
       <SiteHeader />
 
       <main id="conteudo" tabIndex={-1} className="flex-1">
+        {/* Dados estruturados: FAQ vem do MESMO array renderizado abaixo, para
+            o que o Google lê nunca divergir do que a pessoa vê. */}
+        <HomeJsonLd />
+        <FaqJsonLd itens={FAQ} />
         {/* ── Hero ─────────────────────────────────────────────────────── */}
         <section className="relative overflow-hidden">
           <HeroDepth>
