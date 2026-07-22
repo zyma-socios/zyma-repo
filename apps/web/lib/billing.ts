@@ -10,6 +10,7 @@ import {
 } from "@repo/contracts";
 import type { PaymentPort } from "@repo/core";
 import { StripePaymentAdapter } from "@repo/core/adapters";
+import { captureIssue, log } from "@/lib/observability";
 
 /**
  * Billing (M3 + Épico 2): composição do PaymentPort + gating, planos,
@@ -177,7 +178,16 @@ export async function syncSeatQuantity(tenantId: string): Promise<void> {
       });
     });
   } catch (error) {
-    console.error("[billing] falha ao sincronizar seats:", error);
+    /*
+     * Épico 24: o AuditLog abaixo continua sendo o rastro DENTRO do produto
+     * (para a reconciliação achar). Isto aqui é o rastro FORA: sem ele, a
+     * falha só é vista por quem for procurar, e ninguém procura o que não
+     * sabe que existe. Cobrança a menos não gera reclamação de cliente.
+     */
+    void captureIssue(log.billing, "falha ao sincronizar seats no Stripe", error, {
+      tenantId,
+      seats: intended,
+    });
     // O rastro. Se ISTO também falhar, aí não há mais o que fazer sem
     // derrubar o convite — mas aí já são duas falhas independentes.
     try {
@@ -195,7 +205,10 @@ export async function syncSeatQuantity(tenantId: string): Promise<void> {
         }),
       );
     } catch (auditError) {
-      console.error("[billing] falha ao registrar a falha de sync:", auditError);
+      // Duas falhas independentes: nem o Stripe nem o próprio rastro.
+      void captureIssue(log.billing, "falha ao registrar a falha de sync de seats", auditError, {
+        tenantId,
+      });
     }
   }
 }

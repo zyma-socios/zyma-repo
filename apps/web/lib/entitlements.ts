@@ -15,6 +15,7 @@ import {
 } from "@repo/contracts";
 import { prisma, withTenant } from "@repo/db";
 import { getSubscription } from "./billing";
+import { captureIssue, log } from "@/lib/observability";
 
 /**
  * A PORTA ÚNICA de leitura de entitlements (Épico 21, Bloco 2.2).
@@ -97,10 +98,17 @@ export const entitlements = cache(
     // sintoma de webhook que não resolveu o lookup_key. Fail-closed e visível.
     const planId = (subscription?.plan ?? null) as PlanId | null;
     if (!planId) {
-      console.error(
-        `[entitlements] assinatura ATIVA sem plano resolvido (tenant ${tenantId}). ` +
-          "Resolvido como capacidade ZERO. Reconcilie: o webhook do Stripe não " +
-          "conseguiu mapear o price para um plano.",
+      /*
+       * Fail-closed está certo, mas ISTO é fechamento por FALHA, não por
+       * regra: uma clínica que PAGA está sendo tratada como capacidade zero
+       * porque o webhook não mapeou o price. Precisa gritar, senão o cliente
+       * fica bloqueado e a primeira notícia vem pelo suporte.
+       */
+      void captureIssue(
+        log.entitlements,
+        "assinatura ATIVA sem plano resolvido — resolvido como capacidade ZERO",
+        new Error("plano nao resolvido"),
+        { tenantId, reason: "webhook nao mapeou o price para um plano" },
       );
       return zeroResolution(null);
     }
@@ -127,9 +135,10 @@ export const entitlements = cache(
           sources[key] = "override";
           continue;
         }
-        console.error(
-          `[entitlements] exceção corrompida (tenant ${tenantId}, chave ${key}): ${override}. Ignorada.`,
-        );
+        log.entitlements.warn("exceção de entitlement corrompida — ignorada", {
+          tenantId,
+          capability: key,
+        });
       }
 
       const planValue = planByKey.get(key);
@@ -140,9 +149,11 @@ export const entitlements = cache(
           sources[key] = "plan";
           continue;
         }
-        console.error(
-          `[entitlements] valor de plano corrompido (${planId}, chave ${key}): ${planValue}. Caindo no catálogo em código.`,
-        );
+        log.entitlements.warn("valor de plano corrompido — caindo no catálogo em código", {
+          plan: planId,
+          capability: key,
+          tenantId,
+        });
       }
 
       // (3) Ausente ou corrompido: o valor do PLANO em código, nunca ilimitado.

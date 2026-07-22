@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs";
 
 /**
  * Rotas de DESENVOLVIMENTO (Épico 15, Bloco 1.1).
@@ -30,4 +31,18 @@ const nextConfig: NextConfig = {
   ],
 };
 
-export default nextConfig;
+/**
+ * Plugin do Sentry (Épico 24). O upload de source map só roda com
+ * SENTRY_AUTH_TOKEN — sem ele o build não toca a rede e funciona em qualquer
+ * máquina, igual aos outros adapters.
+ *
+ * `deleteSourcemapsAfterUpload` importa aqui mais que no site: source map
+ * servido ao público é o código-fonte do app clínico no ar.
+ */
+export default withSentryConfig(nextConfig, {
+  silent: true,
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sourcemaps: { deleteSourcemapsAfterUpload: true },
+});

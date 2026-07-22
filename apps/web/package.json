@@ -21,6 +21,7 @@
     "@repo/core": "workspace:*",
     "@repo/db": "workspace:*",
     "@repo/ui": "workspace:*",
+    "@sentry/nextjs": "^10.67.0",
     "@tailwindcss/postcss": "^4.3.2",
     "@upstash/qstash": "^2.11.1",
     "better-auth": "^1.6",

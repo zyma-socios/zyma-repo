@@ -33,7 +33,12 @@ export const config = {
   // token do Deepgram (a própria rota faz sessão + papel + quota), as páginas
   // públicas /p/ (token + 2º fator) e /accept-invitation (o convidado ainda
   // não tem sessão).
+  //
+  // `api/health` entrou no Épico 24: um health check atrás do guard de sessão
+  // responde 307 para /login, e o monitor lê isso como "no ar" — o pior
+  // resultado possível para um health check. Ele é público de propósito e não
+  // revela nada além de estado do banco, environment e commit.
   matcher: [
-    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|api/health|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

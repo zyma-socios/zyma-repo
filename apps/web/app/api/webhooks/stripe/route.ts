@@ -5,6 +5,7 @@ import type { BillingWebhookEvent } from "@repo/contracts";
 import { billingProviders, buildPayment } from "@/lib/billing";
 import { applyPendingPlanChange } from "@/lib/plan-change";
 import { sendBillingEmail, type BillingEmailKind } from "@/lib/billing-emails";
+import { captureIssue, log } from "@/lib/observability";
 
 export const runtime = "nodejs";
 
@@ -37,7 +38,9 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     // Assinatura inválida OU falha ao normalizar (ex.: Stripe fora do ar ao
     // buscar a assinatura). 400 nos dois casos: o Stripe reentrega.
-    console.error("[webhook:stripe] evento rejeitado:", error);
+    // Assinatura inválida: pode ser segredo errado no deploy — e aí TODO
+    // evento é rejeitado em silêncio até alguém reclamar de cobrança.
+    void captureIssue(log.webhook, "evento do Stripe rejeitado na verificação", error);
     const status = error instanceof PaymentError ? 400 : 500;
     return NextResponse.json({ error: "invalid_event" }, { status });
   }
@@ -68,7 +71,7 @@ export async function POST(req: NextRequest) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         return NextResponse.json({ ok: true, duplicate: true });
       }
-      console.error("[webhook:stripe] falha ao limpar checkout expirado:", error);
+      void captureIssue(log.webhook, "falha ao limpar checkout expirado", error);
       return NextResponse.json({ error: "persist_failed" }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
@@ -136,7 +139,9 @@ export async function POST(req: NextRequest) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ ok: true, duplicate: true });
     }
-    console.error("[webhook:stripe] falha ao persistir:", error);
+    // O pior caso do arquivo: o Stripe mudou a assinatura e o banco não
+    // acompanhou. O gate de acesso passa a decidir pelo dado errado.
+    void captureIssue(log.webhook, "falha ao persistir o evento do Stripe", error);
     return NextResponse.json({ error: "persist_failed" }, { status: 500 });
   }
 
@@ -154,7 +159,7 @@ export async function POST(req: NextRequest) {
   try {
     await applyPendingPlanChange(tenantId, snapshot.plan);
   } catch (error) {
-    console.error("[webhook:stripe] falha ao aplicar troca de plano pendente:", error);
+    void captureIssue(log.webhook, "falha ao aplicar troca de plano pendente", error);
   }
 
   // Side effects pós-commit (best-effort; idempotentes pela StripeEvent).

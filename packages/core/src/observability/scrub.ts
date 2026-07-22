@@ -1,0 +1,215 @@
+/**
+ * Scrubbing de PHI e segredo — a linha que separa observabilidade de vazamento.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A POSTURA: NEGA POR PADRÃO
+ *
+ * Num app médico, um logger que passa adiante tudo que não reconhece está
+ * errado do lado perigoso. Um campo novo chamado `queixa` seria registrado
+ * inteiro até alguém notar — e "até alguém notar" pode ser meses de
+ * transcrição de consulta acumulada num painel de terceiro.
+ *
+ * Então o contexto estruturado é **allowlist**: só as chaves de
+ * `SAFE_CONTEXT_KEYS` passam com valor. Qualquer outra chave é mantida (saber
+ * que ela existia ajuda a depurar) com o valor trocado por `[removido]`.
+ *
+ * O preço é conhecido: às vezes falta um campo no log e é preciso adicioná-lo
+ * à lista. Esse é o erro barato. O inverso não é.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A SEGUNDA CAMADA: TEXTO LIVRE
+ *
+ * Mensagem de erro e stack não têm chaves para filtrar — e é justamente onde
+ * o dado sensível costuma vazar sem ninguém planejar: o Prisma põe o valor
+ * que violou a constraint na mensagem, o Stripe põe a chave usada, uma URL de
+ * conexão aparece inteira num ECONNREFUSED. Aí a defesa é por PADRÃO: CPF,
+ * e-mail, telefone, chave de API, JWT, URL com credencial.
+ *
+ * Isto roda ANTES de sair do processo, não na configuração do provedor. A
+ * config do provedor é dele; se ela mudar, ou se alguém apontar para outro
+ * destino, a garantia tem que continuar valendo.
+ */
+
+/** O texto que fica no lugar. Curto e reconhecível num painel. */
+export const REDACTED = "[removido]";
+
+/**
+ * Chaves que PODEM sair com valor. Identificadores opacos e metadado
+ * operacional — o que liga os pontos numa investigação sem dizer nada sobre
+ * nenhuma pessoa.
+ *
+ * Antes de acrescentar algo aqui, a pergunta é: se este campo inteiro
+ * aparecesse num painel de terceiro, e vazasse, alguém seria identificado ou
+ * teria a saúde exposta? Se a resposta for "depende", a resposta é não.
+ */
+export const SAFE_CONTEXT_KEYS = new Set([
+  // Identificadores opacos (cuid/uuid) — não dizem nada sozinhos.
+  "tenantId",
+  "userId",
+  "sessionId",
+  "draftId",
+  "entryId",
+  "documentId",
+  "appointmentId",
+  "patientId",
+  "jobId",
+  "intentId",
+  "eventId",
+  "subscriptionId",
+  "customerId",
+  "invoiceId",
+  "requestId",
+  "traceId",
+  // Metadado operacional.
+  "route",
+  "method",
+  "status",
+  "statusCode",
+  "durationMs",
+  "attempt",
+  "count",
+  "total",
+  "done",
+  "limit",
+  "used",
+  "remaining",
+  "sizeBytes",
+  "missingFiles",
+  "stage",
+  "state",
+  "kind",
+  "scope",
+  "action",
+  "reason",
+  "source",
+  "adapter",
+  "provider",
+  "environment",
+  "release",
+  // Comercial — plano e intervalo são do contrato, não da pessoa.
+  "plan",
+  "fromPlan",
+  "toPlan",
+  "interval",
+  "seats",
+  "doctorCount",
+  "capability",
+  // Erro.
+  "errorName",
+  "errorCode",
+]);
+
+/*
+ * Padrões de dado sensível em texto livre. Ordem importa: o mais específico
+ * primeiro, senão um padrão largo come o começo de outro.
+ */
+const PATTERNS: { re: RegExp; label: string }[] = [
+  // URL de conexão com credencial (postgres://user:senha@host/db). Vaza
+  // inteira em erro de rede do Prisma.
+  { re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@[^\s]+/gi, label: "[url-com-credencial]" },
+  // Chaves do Stripe (sk_live_, rk_test_, whsec_) e Bearer tokens.
+  { re: /\b(?:sk|pk|rk|whsec)_(?:live|test)?_?[A-Za-z0-9]{8,}/g, label: "[chave]" },
+  { re: /\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi, label: "[bearer]" },
+  // JWT (três blocos base64url separados por ponto).
+  { re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, label: "[jwt]" },
+  // E-mail.
+  { re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, label: "[email]" },
+  // CPF na forma MASCARADA — inequívoco.
+  { re: /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, label: "[cpf]" },
+  // Telefone com parênteses ou separadores — inequívoco.
+  { re: /(?:\+55\s?)?\(\d{2}\)\s?9?\d{4}[\s.-]?\d{4}\b/g, label: "[telefone]" },
+  { re: /\b\d{2}[\s.-]9?\d{4}[\s.-]\d{4}\b/g, label: "[telefone]" },
+  /*
+   * Corrida de 10 a 11 dígitos sem máscara. É AMBÍGUA por natureza:
+   * `11988887777` é um celular e `12345678901` é um CPF, e não há como
+   * distinguir olhando. Os dois são dado pessoal, então os dois somem — e o
+   * rótulo diz a verdade em vez de chutar qual era.
+   *
+   * Fica por último de propósito: os padrões acima classificam o que dá para
+   * classificar, e este recolhe o resto em vez de deixar passar.
+   */
+  { re: /\b\d{10,11}\b/g, label: "[digitos-pessoais]" },
+];
+
+/**
+ * Limpa texto livre. Usado em mensagem, stack e em qualquer string que chegue
+ * por um caminho sem chave para filtrar.
+ */
+export function scrubText(input: string): string {
+  let out = input;
+  for (const { re, label } of PATTERNS) {
+    out = out.replace(re, label);
+  }
+  return out;
+}
+
+const MAX_DEPTH = 4;
+const MAX_STRING = 500;
+
+/**
+ * Limpa um objeto de contexto pela allowlist.
+ *
+ * Chave conhecida → valor passa (ainda assim varrido por padrão, porque um
+ * `reason` escrito à mão pode ter e-mail dentro).
+ * Chave desconhecida → `[removido]`, mas a chave fica: saber que existia
+ * `queixaPrincipal` no contexto é útil e não expõe ninguém.
+ */
+export function scrubContext(
+  input: unknown,
+  depth = 0,
+): unknown {
+  if (input === null || input === undefined) return input;
+  if (depth > MAX_DEPTH) return REDACTED;
+
+  if (typeof input === "string") return truncate(scrubText(input));
+  if (typeof input === "number" || typeof input === "boolean") return input;
+  if (input instanceof Date) return input.toISOString();
+
+  if (Array.isArray(input)) {
+    // Array longo vira contagem: um array de 800 pacientes num log não ajuda
+    // ninguém e é exatamente o tipo de coisa que não deveria estar ali.
+    if (input.length > 20) return `[${input.length} itens]`;
+    return input.map((v) => scrubContext(v, depth + 1));
+  }
+
+  if (typeof input === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+      out[key] = SAFE_CONTEXT_KEYS.has(key) ? scrubContext(value, depth + 1) : REDACTED;
+    }
+    return out;
+  }
+
+  // function, symbol, bigint — nada disso tem por que ir para um log.
+  return REDACTED;
+}
+
+function truncate(value: string): string {
+  return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}…[truncado]` : value;
+}
+
+/**
+ * Reduz um erro ao que é seguro e útil: nome, mensagem varrida e stack varrido.
+ *
+ * A `cause` entra também (uma camada só): o erro que interessa costuma estar
+ * embrulhado — `StorageError: falha ao ler` sem a causa não diz nada.
+ */
+export function scrubError(error: unknown): {
+  errorName: string;
+  message: string;
+  stack?: string;
+  cause?: string;
+} {
+  if (!(error instanceof Error)) {
+    return { errorName: "NaoErro", message: scrubText(String(error)) };
+  }
+  const out: { errorName: string; message: string; stack?: string; cause?: string } = {
+    errorName: error.name,
+    message: truncate(scrubText(error.message)),
+  };
+  if (error.stack) out.stack = scrubText(error.stack);
+  if (error.cause instanceof Error) {
+    out.cause = truncate(scrubText(`${error.cause.name}: ${error.cause.message}`));
+  }
+  return out;
+}
