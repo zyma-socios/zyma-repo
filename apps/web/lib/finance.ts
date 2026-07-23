@@ -1,6 +1,10 @@
 import "server-only";
 import type { Prisma } from "@repo/db";
-import { FINANCE_SEED_CATEGORIES, type PaymentMethod } from "@repo/contracts";
+import {
+  FINANCE_SEED_CATEGORIES,
+  FINANCE_SUGGESTED_EXPENSE_CATEGORIES,
+  type PaymentMethod,
+} from "@repo/contracts";
 
 /**
  * Helpers server-side do Financeiro v2 compartilhados entre a página e as
@@ -8,6 +12,15 @@ import { FINANCE_SEED_CATEGORIES, type PaymentMethod } from "@repo/contracts";
  */
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * Marca de "já sugeri as categorias de consultório a esta clínica".
+ *
+ * Vive no AuditLog de propósito: é a única tabela durável, por tenant, onde
+ * cabe um marcador sem migration — e registrar que o SISTEMA criou categorias
+ * é informação que um módulo financeiro deve guardar de qualquer jeito.
+ */
+const SUGGESTED_CATEGORIES_MARKER = "finance.categories.suggested";
 
 /**
  * Seed lazy por clínica (mesmo padrão do kanban): garante a conta default
@@ -34,6 +47,62 @@ export async function ensureFinanceDefaults(tx: Tx, tenantId: string): Promise<v
   if (missing.length > 0) {
     await tx.financeCategory.createMany({ data: missing, skipDuplicates: true });
   }
+
+  await suggestExpenseCategories(tx, tenantId, has);
+}
+
+/**
+ * Sugestão de categorias de despesa de consultório (Épico 28) — UMA VEZ só.
+ *
+ * Por que não entra no bloco acima: aquelas são `system: true` e o loop as
+ * recria toda visita, porque o produto depende delas existirem. Estas são
+ * sugestão. Recriar sugestão apagada é o mesmo que impor uma lista fixa e
+ * chamar de sugestão — e o pedido da reunião foi explícito no contrário.
+ *
+ * O marcador no AuditLog resolve os dois lados: a clínica nova recebe as
+ * sugestões na configuração inicial, a clínica que já existia recebe na
+ * primeira visita depois deste épico (senão ninguém que já usa o produto veria
+ * a melhoria), e quem apagar "Marketing" não vê "Marketing" de volta.
+ */
+async function suggestExpenseCategories(
+  tx: Tx,
+  tenantId: string,
+  has: (type: string, name: string) => boolean,
+): Promise<void> {
+  const alreadySuggested = await tx.auditLog.findFirst({
+    where: { action: SUGGESTED_CATEGORIES_MARKER },
+    select: { id: true },
+  });
+  if (alreadySuggested) return;
+
+  // `has` evita colidir com uma categoria de mesmo nome que a clínica já
+  // tenha criado na mão — a dela permanece, com o id dela e os lançamentos.
+  const names = FINANCE_SUGGESTED_EXPENSE_CATEGORIES.filter(
+    (name) => !has("DESPESA", name),
+  );
+
+  if (names.length > 0) {
+    await tx.financeCategory.createMany({
+      // system: false — renomeável e deletável em Ajustes, Financeiro.
+      data: names.map((name) => ({
+        tenantId,
+        type: "DESPESA" as const,
+        name,
+        system: false,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  // A marca é gravada mesmo quando nada foi criado: o que ela registra é "esta
+  // clínica já passou por aqui", não "criei N linhas".
+  await tx.auditLog.create({
+    data: {
+      tenantId,
+      action: SUGGESTED_CATEGORIES_MARKER,
+      metadata: { created: names },
+    },
+  });
 }
 
 /** Id da categoria system pelo nome (cria se faltar — resiliente a seed parcial). */

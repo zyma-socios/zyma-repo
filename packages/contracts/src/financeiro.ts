@@ -154,6 +154,36 @@ export const FINANCE_SEED_CATEGORIES: Record<
   ],
 };
 
+/**
+ * Categorias SUGERIDAS de despesa (Épico 28) — típicas de consultório.
+ *
+ * Diferença que importa em relação a `FINANCE_SEED_CATEGORIES`: estas nascem
+ * `system: false`. São sugestão, não imposição — a clínica renomeia ou apaga
+ * qualquer uma sem que nada quebre, porque nenhum lançamento automático
+ * depende delas (o de consulta usa "Consultas", o de repasse usa "Repasse", e
+ * esses continuam sendo system).
+ *
+ * O pedido da reunião de 23/07 foi "filtrar gasto por categoria", e o plano de
+ * contas de sete linhas não dava recorte nenhum: remédio, material e
+ * equipamento caíam todos em "Insumos". Sem separar medicamento de
+ * equipamento não dá para responder "quanto gastei com remédio este mês?", que
+ * é a pergunta que a clínica faz.
+ *
+ * ⚠️ Só são semeadas na CONFIGURAÇÃO INICIAL (ver `ensureFinanceDefaults`).
+ * Semear a cada visita ressuscitaria toda categoria que a clínica apagou —
+ * seria uma lista fixa disfarçada de sugestão.
+ */
+export const FINANCE_SUGGESTED_EXPENSE_CATEGORIES: readonly string[] = [
+  "Medicamentos",
+  "Equipamentos",
+  "Material de consumo",
+  "Manutenção e limpeza",
+  "Contabilidade",
+  "Marketing",
+  "Software e assinaturas",
+  "Água, luz e internet",
+];
+
 const moneyCents = z.number().int().min(1, "Informe um valor.").max(100_000_000, "Valor alto demais.");
 const isoDate = z
   .string()

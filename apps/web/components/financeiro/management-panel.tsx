@@ -100,59 +100,55 @@ export function ManagementPanel({ data }: { data: ManagementData }) {
         </Card>
       )}
 
-      {/* Ponto de equilíbrio: o indicador mais útil para consultório pequeno. */}
-      <Card className="flex flex-col gap-3 p-6">
-        <h3 className="flex items-center gap-1.5 text-h3">
-          <Target
-            aria-hidden
-            className="size-5 text-primary"
-            strokeWidth={1.5}
-          />
-          Ponto de equilíbrio
-          <InfoHint label="O que é ponto de equilíbrio">
-            Quantas consultas, no seu ticket médio atual, cobrem o custo fixo do
-            mês. O repasse aos profissionais já está descontado, porque dinheiro
-            repassado não paga o aluguel.
-          </InfoHint>
-        </h3>
+      {/*
+        PONTO DE EQUILÍBRIO — rebaixado a informação secundária (Épico 28).
+
+        Ele era um Card inteiro, com ícone colorido, título de nível 3, número
+        em `text-h2` e uma barra de progresso verde atravessando a largura da
+        tela. Disputava atenção de igual para igual com o fluxo de caixa, e o
+        pedido do Victor na reunião de 23/07 foi o contrário: fluxo de caixa é
+        o que tem que saltar aos olhos.
+
+        Não foi REMOVIDO — continua sendo o indicador mais útil para
+        consultório pequeno, e some da tela seria perder informação que alguém
+        já usa. Virou uma linha de texto: mesma informação, peso de nota de
+        rodapé. Sem ícone colorido, sem título, sem barra de progresso.
+      */}
+      <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-small text-text-2">
+        <Target aria-hidden className="size-4 self-center text-muted" strokeWidth={1.5} />
         {data.breakEven.needed === null ? (
-          <p className="text-small text-text-2">
-            Para calcular, cadastre suas despesas recorrentes e registre ao
-            menos um recebimento no período.
-          </p>
+          <span>
+            Ponto de equilíbrio: cadastre as despesas recorrentes e registre um
+            recebimento no período para calcular.
+          </span>
         ) : (
-          <>
-            <p className="text-body">
-              <strong className="text-h2 tabular-nums">
-                {data.breakEven.needed}
-              </strong>{" "}
-              consultas cobrem o custo fixo de {brl(data.fixedCostCents)}.
-            </p>
-            <p className="text-small text-text-2">
-              {data.breakEven.covered ? (
-                <>Custo fixo já coberto: {data.breakEven.done} realizadas.</>
-              ) : (
-                <>
-                  {data.breakEven.done} já realizadas, faltam{" "}
-                  <strong>{data.breakEven.remaining}</strong>.
-                </>
-              )}
-            </p>
-            <div
-              className="h-2 overflow-hidden rounded-full bg-surface-2"
-              role="img"
-              aria-label={`${data.breakEven.done} de ${data.breakEven.needed} consultas para cobrir o custo fixo`}
-            >
-              <div
-                className="h-full rounded-full bg-primary"
-                style={{
-                  width: `${Math.min(100, (data.breakEven.done / data.breakEven.needed) * 100)}%`,
-                }}
-              />
-            </div>
-          </>
+          <span>
+            Ponto de equilíbrio:{" "}
+            <strong className="font-semibold tabular-nums text-text">
+              {data.breakEven.needed}
+            </strong>{" "}
+            {data.breakEven.needed === 1 ? "consulta cobre" : "consultas cobrem"} o
+            custo fixo de {brl(data.fixedCostCents)}
+            {data.breakEven.covered ? (
+              <> — já coberto com {data.breakEven.done} realizadas.</>
+            ) : (
+              <>
+                {" "}
+                — {data.breakEven.done} realizadas, faltam{" "}
+                <strong className="font-semibold tabular-nums text-text">
+                  {data.breakEven.remaining}
+                </strong>
+                .
+              </>
+            )}
+          </span>
         )}
-      </Card>
+        <InfoHint label="O que é ponto de equilíbrio">
+          Quantas consultas, no seu ticket médio atual, cobrem o custo fixo do
+          mês. O repasse aos profissionais já está descontado, porque dinheiro
+          repassado não paga o aluguel.
+        </InfoHint>
+      </p>
 
       {/* Aging: onde mora dinheiro parado. */}
       <Card className="flex flex-col gap-3 p-6">
