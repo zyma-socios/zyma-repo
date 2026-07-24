@@ -17,6 +17,10 @@ import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
+import {
+  CLINICAL_ACCESS_METADATA_ONLY,
+  readDraftsWithAppointment,
+} from "@/lib/clinical-access";
 import { getFirstSteps } from "@/lib/first-steps";
 import { FirstSteps } from "@/components/dashboard/first-steps";
 import { AgendaToday, type TodayAppointment } from "@/components/dashboard/agenda-today";
@@ -75,17 +79,20 @@ export default async function InicioPage() {
       },
       orderBy: { startsAt: "asc" },
     }),
+    /*
+     * "Aguardando revisão" pelo ponto único. A lista só usa metadado (existe,
+     * de quem, quando), então vai com `CLINICAL_ACCESS_METADATA_ONLY` — o
+     * conteúdo nem sai do banco. O `canSeeProntuario` continua decidindo se a
+     * seção aparece; o helper garante que, se aparecer, aparece sem conteúdo.
+     */
     canSeeProntuario
-      ? db.prontuarioDraft.findMany({
+      ? readDraftsWithAppointment(
+          db,
+          CLINICAL_ACCESS_METADATA_ONLY,
           // idem: o draft depende de appointment→patient (obrigatória em dois níveis).
-          where: { state: "AGUARDANDO_REVISAO", appointment: { patient: { is: {} } } },
-          include: {
-            appointment: {
-              select: { startsAt: true, patient: { select: { id: true, name: true } } },
-            },
-          },
-          orderBy: { updatedAt: "desc" },
-        })
+          { state: "AGUARDANDO_REVISAO", appointment: { patient: { is: {} } } },
+          { orderBy: { updatedAt: "desc" } },
+        )
       : Promise.resolve([]),
     canSeeProntuario
       ? db.prontuarioEntry.count({ where: { signedAt: { gte: weekStart } } })
@@ -220,17 +227,24 @@ export default async function InicioPage() {
               </p>
             ) : (
               <ol className="flex flex-col divide-y divide-border">
-                {draftsReady.slice(0, 5).map((d) => (
+                {/* O helper tipa `appointment`/`patient` como anuláveis, e é
+                    honesto: a relação é obrigatória no schema, mas sob RLS uma
+                    linha cross-tenant legada volta nula (é o mesmo motivo do
+                    `patient: { is: {} }` no `where`). Filtrar é melhor que `!`. */}
+                {draftsReady
+                  .filter((d) => d.appointment?.patient)
+                  .slice(0, 5)
+                  .map((d) => (
                   <li
                     key={d.id}
                     className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">
-                        {d.appointment.patient.name}
+                        {d.appointment!.patient!.name}
                       </p>
                       <p className="text-xs tabular-nums text-text-2">
-                        {format(d.appointment.startsAt, "d MMM, HH:mm", { locale: ptBR })}
+                        {format(d.appointment!.startsAt, "d MMM, HH:mm", { locale: ptBR })}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">

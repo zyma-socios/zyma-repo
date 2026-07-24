@@ -13,7 +13,8 @@
     "db:deploy": "pnpm --filter @repo/db migrate:deploy",
     "db:studio": "pnpm --filter @repo/db studio",
     "db:seed": "pnpm --filter @repo/db seed",
-    "auth:generate": "pnpm --filter web auth:generate"
+    "auth:generate": "pnpm --filter web auth:generate",
+    "lint:clinical": "node scripts/check-clinical-access.mjs"
   },
   "devDependencies": {
     "prettier": "^3.7.4",

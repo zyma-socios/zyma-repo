@@ -14,6 +14,9 @@ export * from "./adapters/index";
 // Domínio do financeiro v2 (fluxo de caixa, parcelas, recorrência, repasse)
 export * from "./finance/index";
 
+// Regra de acesso a dado clínico (docs/REGRA-ACESSO-DADO-CLINICO.md)
+export * from "./clinical/access";
+
 // Domínio dos encontros (Épico 29): tipo, documento permitido e uso de IA
 export * from "./encounter/rules";
 

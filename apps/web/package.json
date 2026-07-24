@@ -7,7 +7,7 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint --max-warnings 0",
+    "lint": "node ../../scripts/check-clinical-access.mjs && eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit",
     "auth:generate": "npx @better-auth/cli@latest generate --config ./lib/auth.ts --output ../../packages/db/prisma/schema.prisma -y",
     "seed:dev": "tsx scripts/seed-dev.ts"

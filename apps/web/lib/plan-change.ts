@@ -1,6 +1,7 @@
 import "server-only";
 import { PLANS, planEntitlementsFromCatalog, limitOf, type PlanId } from "@repo/contracts";
 import { prisma, withTenant } from "@repo/db";
+import { CLINICAL_ACCESS_METADATA_ONLY, readEntries } from "@/lib/clinical-access";
 import { log } from "@/lib/observability";
 
 /**
@@ -159,10 +160,8 @@ export async function listProfessionalsWithPending(
       }),
     ),
     withTenant(tenantId, (tx) =>
-      tx.prontuarioEntry.findMany({
-        where: { icpSignedAt: null },
-        select: { approvedBy: true },
-      }),
+      // Metadado: só quem aprovou, para contar pendência de assinatura.
+      readEntries(tx, CLINICAL_ACCESS_METADATA_ONLY, { icpSignedAt: null }),
     ),
   ]);
 

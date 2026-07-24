@@ -12,6 +12,7 @@ import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
 import { ensureAnamneseTemplates } from "@/lib/anamnese";
+import { clinicalAccessFor, readDraft, readEntry } from "@/lib/clinical-access";
 import { ensureTemplates } from "@/lib/actions/scribe";
 import { getSignatureState } from "@/lib/actions/signature";
 import { EmptyState } from "@/components/dashboard/empty-state";
@@ -42,11 +43,17 @@ export default async function RevisaoPage({
   if (!session) notFound();
   if (!session.draftId) redirect(`/encontros/${sessionId}`);
 
+  /*
+   * Rascunho e nota pelo PONTO ÚNICO (docs/REGRA-ACESSO-DADO-CLINICO.md).
+   *
+   * Esta página já é gateada por `read_content` lá em cima, então na prática o
+   * conteúdo sempre vem. O ganho não é mudar o comportamento — é o `include:
+   * { entry: true }` deixar de existir: era ele que trazia a nota assinada
+   * inteira sem ninguém digitar o nome de um campo clínico (§4 do doc).
+   */
+  const access = clinicalAccessFor(ctx);
   const [draft, patient, templates] = await Promise.all([
-    db.prontuarioDraft.findUnique({
-      where: { id: session.draftId },
-      include: { entry: true },
-    }),
+    readDraft(db, access, session.draftId),
     db.patient.findUnique({
       where: { id: session.patientId },
       select: { id: true, name: true, birthDate: true },
@@ -101,9 +108,12 @@ export default async function RevisaoPage({
   // que abre uma revisão.
   await withTenant(ctx.tenantId, (tx) => ensureAnamneseTemplates(tx, ctx.tenantId));
 
+  // A nota assinada vem pelo helper, e nao mais pendurada no rascunho.
+  const entry = await readEntry(db, access, { draftId: draft.id });
+
   const [documents, shareLinks, signature, addendaRows, anamneseRows] = await Promise.all([
     db.document.findMany({
-      where: { patientId: patient.id, ...(draft.entry ? { entryId: draft.entry.id } : {}) },
+      where: { patientId: patient.id, ...(entry ? { entryId: entry.id } : {}) },
       orderBy: { createdAt: "desc" },
     }),
     // Share links não têm RLS — filtro explícito por tenant + paciente, e agora
@@ -117,9 +127,9 @@ export default async function RevisaoPage({
         })
       : Promise.resolve([]),
     getSignatureState(),
-    draft.entry
+    entry
       ? db.prontuarioAddendum.findMany({
-          where: { entryId: draft.entry.id },
+          where: { entryId: entry.id },
           orderBy: { createdAt: "asc" },
         })
       : Promise.resolve([]),
@@ -187,17 +197,17 @@ export default async function RevisaoPage({
           isDefault: t.isDefault,
         }))}
         initialTemplateId={draft.templateId ?? session.templateId}
-        initialStructured={(draft.structured ?? {}) as StructuredProntuario}
-        initialEditedFields={(draft.editedFields ?? []) as string[]}
-        transcript={draft.transcript}
+        initialStructured={(draft.content?.structured ?? {}) as StructuredProntuario}
+        initialEditedFields={(draft.content?.editedFields ?? []) as string[]}
+        transcript={draft.content?.transcript ?? null}
         approved={
-          draft.entry
+          entry
             ? {
-                entryId: draft.entry.id,
-                signedAt: draft.entry.signedAt.toISOString(),
-                icpSignedAt: draft.entry.icpSignedAt?.toISOString() ?? null,
-                contentHash: draft.entry.contentHash,
-                content: draft.entry.content as unknown as StructuredProntuario,
+                entryId: entry.id,
+                signedAt: entry.signedAt.toISOString(),
+                icpSignedAt: entry.icpSignedAt?.toISOString() ?? null,
+                contentHash: entry.contentHash,
+                content: (entry.content?.content ?? {}) as unknown as StructuredProntuario,
               }
             : null
         }
@@ -223,10 +233,10 @@ export default async function RevisaoPage({
             <SignaturePanel
               sessionId={sessionId}
               entry={
-                draft.entry && draft.entry.approvedBy === ctx.userId
+                entry && entry.approvedBy === ctx.userId
                   ? {
-                      id: draft.entry.id,
-                      icpSignedAtISO: draft.entry.icpSignedAt?.toISOString() ?? null,
+                      id: entry.id,
+                      icpSignedAtISO: entry.icpSignedAt?.toISOString() ?? null,
                     }
                   : null
               }

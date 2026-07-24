@@ -27,6 +27,11 @@ import { requireAppContext, type AppContext } from "@/lib/app-context";
 import { getAiQuota, registerAiRetry } from "@/lib/ai-quota";
 import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-services";
 import { CONSENT_TERM_VERSION } from "@/lib/legal";
+import {
+  CLINICAL_ACCESS_METADATA_ONLY,
+  readDraftBy,
+  readEntry,
+} from "@/lib/clinical-access";
 
 /**
  * Server actions do scribe. RBAC no server via can() (matriz §3.1): conduzir
@@ -688,9 +693,9 @@ export async function discardSession(input: unknown): Promise<ActionResult> {
        * que exige motivo e preserva o registro.
        */
       if (session.draftId) {
-        const entry = await tx.prontuarioEntry.findUnique({
-          where: { draftId: session.draftId },
-          select: { id: true },
+        // Só a EXISTÊNCIA da nota importa aqui.
+        const entry = await readEntry(tx, CLINICAL_ACCESS_METADATA_ONLY, {
+          draftId: session.draftId,
         });
         if (entry) {
           throw new Error(
@@ -819,9 +824,9 @@ async function resolveAppointmentId(
   session: { id: string; appointmentId: string | null; patientId: string; professionalId: string },
 ): Promise<string> {
   if (session.appointmentId) {
-    const existing = await tx.prontuarioDraft.findUnique({
-      where: { appointmentId: session.appointmentId },
-      select: { id: true },
+    // Só verifica se JÁ EXISTE rascunho para este agendamento — metadado.
+    const existing = await readDraftBy(tx, CLINICAL_ACCESS_METADATA_ONLY, {
+      appointmentId: session.appointmentId,
     });
     // Consulta agendada sem rascunho anterior: usa a própria.
     if (!existing) {

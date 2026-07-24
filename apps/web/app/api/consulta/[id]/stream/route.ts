@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { withTenant } from "@repo/db";
+import { CLINICAL_ACCESS_METADATA_ONLY, readDraft } from "@/lib/clinical-access";
 import { can } from "@repo/contracts";
 import { apiForbidden, getApiContext } from "@/lib/app-context";
 import { assertActiveSubscriptionApi } from "@/lib/billing";
@@ -59,11 +60,11 @@ export async function GET(
               select: { state: true, draftId: true, pairingUsedAt: true },
             });
             if (!s) return null;
+            // O stream só publica ESTADO e erro de processamento — metadado.
+            // Nenhum conteúdo clínico trafega por aqui, e o helper garante isso
+            // por construção em vez de por atenção de quem escreveu o select.
             const draft = s.draftId
-              ? await tx.prontuarioDraft.findUnique({
-                  where: { id: s.draftId },
-                  select: { state: true, errorMessage: true },
-                })
+              ? await readDraft(tx, CLINICAL_ACCESS_METADATA_ONLY, s.draftId)
               : null;
             return {
               state: s.state,

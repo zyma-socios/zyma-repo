@@ -3,6 +3,7 @@ import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { getAiQuota } from "@/lib/ai-quota";
 import { tenantDb } from "@/lib/tenant";
+import { CLINICAL_ACCESS_METADATA_ONLY, readDraft } from "@/lib/clinical-access";
 import { claimPairing } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -67,11 +68,11 @@ export default async function ConsultaSessionPage({
   // redirecionar de volta para cá e gerar ERR_TOO_MANY_REDIRECTS. Guardamos o
   // redirect por essa condição — quebrando o ciclo deste lado.
   if (session.state === "PRONTA" || session.state === "APROVADA") {
+    // Só o ESTADO — metadado puro. Passa pelo helper mesmo assim: a trava vale
+    // para o MODELO, não para o campo, e é isso que a torna verificável por
+    // script (docs/REGRA-ACESSO-DADO-CLINICO.md).
     const draft = session.draftId
-      ? await db.prontuarioDraft.findUnique({
-          where: { id: session.draftId },
-          select: { state: true },
-        })
+      ? await readDraft(db, CLINICAL_ACCESS_METADATA_ONLY, session.draftId)
       : null;
     if (draft && (draft.state === "AGUARDANDO_REVISAO" || draft.state === "APROVADO")) {
       redirect(`/encontros/${sessionId}/revisao`);
