@@ -43,21 +43,27 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/documentos", label: "Documentos", icon: FileText, roles: ["MEDICO", "ADMIN"] },
   // Financeiro (Épico 6): ADMIN gerencia, MEDICO vê o próprio, SECRETARIA lança.
   { href: "/financeiro", label: "Financeiro", icon: Wallet, roles: ALL },
-  // Estoque (Épico 31): quem administra despesa. A rota tem gate próprio no
-  // servidor (`financeiro:manage_expenses`) — este `roles` só decide o que o
-  // menu mostra, nunca o que a pessoa alcança.
+  // Estoque (Épico 31): gate próprio no servidor é `financeiro:manage_expenses`,
+  // que só o ADMIN tem (MEDICO é `read_own`, SECRETARIA é `record_income`).
+  // Mostrar a ALL faria o não-admin ver o item e tomar redirect ao clicar — o
+  // `roles` do menu tem que casar com quem a rota deixa entrar.
   { href: "/estoque", label: "Estoque", icon: Boxes, roles: ["ADMIN"] },
   {
+    // Ajustes aparece para TODOS: cada papel vê os filhos que alcança (o hub
+    // faz o mesmo com os cards). Antes era ADMIN-only e escondia "Meu perfil"
+    // (de todos) e "Prontuário" (do médico) de quem não é gestor.
     href: "/ajustes",
     label: "Ajustes",
     icon: Settings,
-    roles: ["ADMIN"],
+    roles: ALL,
     children: [
+      // Perfil é do usuário, não da clínica — todo papel enxerga.
+      { href: "/ajustes/perfil", label: "Meu perfil", roles: ALL },
       { href: "/ajustes/usuarios", label: "Usuários", roles: ["ADMIN"] },
       { href: "/ajustes/cobranca", label: "Cobrança", roles: ["ADMIN"] },
-      // Existia como página e como card no hub, mas faltava no accordion
-      // (Épico 16, Bloco 4.2) — a rota era inalcançável pela sidebar.
       { href: "/ajustes/financeiro", label: "Financeiro", roles: ["ADMIN"] },
+      // Anamnese é roteiro clínico: quem monta é quem atende.
+      { href: "/ajustes/prontuario", label: "Prontuário", roles: ["MEDICO", "ADMIN"] },
     ],
   },
   // Ajuda por último: destino de consulta, não de trabalho (Épico 16, Bloco 5.2).
