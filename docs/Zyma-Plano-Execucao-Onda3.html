@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Zyma — Plano de Execução Onda 3</title>
+<style>
+  :root {
+    --ink: #14201b;
+    --muted: #5b6b63;
+    --line: #d3dcd7;
+    --green: #0b6b4f;
+    --green-bg: #eef5f1;
+    --amber-bg: #fbf3e4;
+    --amber-line: #e2b878;
+    --gray-bg: #f1f3f2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    font-size: 15px;
+    line-height: 1.55;
+    max-width: 860px;
+    margin: 32px auto;
+    padding: 0 24px;
+  }
+  h1 { font-size: 26px; margin: 0 0 2px; }
+  h2 { font-size: 20px; margin: 34px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--green); }
+  h3 { font-size: 16px; margin: 22px 0 6px; color: var(--green); }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  p { margin: 8px 0; }
+  .lead { background: var(--green-bg); border-radius: 10px; padding: 14px 18px; margin: 16px 0; }
+  code { background: #eef1ef; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+
+  /* vertical build flow */
+  .flow { margin: 16px 0; }
+  .step { display: flex; gap: 14px; position: relative; padding-bottom: 16px; }
+  .step:not(:last-child)::before {
+    content: ""; position: absolute; left: 17px; top: 36px; bottom: -2px; width: 2px; background: var(--line);
+  }
+  .num {
+    flex: 0 0 36px; height: 36px; border-radius: 50%; background: var(--green); color: #fff;
+    font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 15px; z-index: 1;
+  }
+  .step .body { padding-top: 4px; }
+  .step .body b { display: block; }
+  .step .why { color: var(--muted); font-size: 13.5px; }
+
+  /* horizontal roadmap */
+  .road { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0; }
+  .chip {
+    background: var(--green-bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 12px; font-weight: 600; font-size: 14px; min-width: 92px; text-align: center;
+  }
+  .chip small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .arrow { color: var(--green); font-weight: 700; font-size: 18px; }
+  .parallel { background: #eaf0fb; border-color: #c3d4f0; }
+  .deferred { background: var(--amber-bg); border-color: var(--amber-line); }
+
+  /* mini horizontal flow for each epic */
+  .mini { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 6px; }
+  .mbox { background: var(--gray-bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-size: 12.5px; }
+  .mbox b { color: var(--green); }
+
+  .prompt {
+    background: #0f1a15; color: #dfe9e3; border-radius: 8px; padding: 12px 16px; margin: 12px 0; font-size: 13.5px;
+  }
+  .prompt b { color: #7fe0b6; }
+  .prompt code { background: #24352c; color: #d9f2e6; }
+
+  .box { border-radius: 10px; padding: 12px 16px; margin: 12px 0; }
+  .box.amber { background: var(--amber-bg); border: 1px solid var(--amber-line); }
+  .box.gray { background: var(--gray-bg); border: 1px solid var(--line); }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--green); }
+  footer { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 10px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>Zyma — Plano de Execução (Onda 3)</h1>
+<p class="sub">Como cada parte vai ser construída, passo a passo · 23/07/2026</p>
+
+<p class="lead">Este documento mostra <strong>o que</strong> vamos construir e <strong>em que ordem</strong> cada peça é feita. Os pontos jurídicos sensíveis (provedor de IA DeepSeek, controlados/Anvisa, ICP) ficam <strong>para o fim</strong>, esperando o advogado. Todo o resto é adiantado agora.</p>
+
+<h2>Antes de tudo: como o software é construído em camadas</h2>
+<p>Toda funcionalidade nova neste projeto é montada na mesma ordem, de baixo (fundação) para cima (tela). Entender isso torna todos os fluxogramas abaixo óbvios. Pense numa clínica de verdade:</p>
+
+<div class="flow">
+  <div class="step">
+    <div class="num">1</div>
+    <div class="body">
+      <b>Contrato — as regras e os formatos</b>
+      Define o que existe e o formato de cada informação (ex.: "um encontro tem um tipo, que só pode ser Consulta, Procedimento, Exame ou Personalizado").
+      <span class="why">Por quê primeiro: é a fundação. Todo o resto se apoia nessas regras, e o computador passa a cobrar que ninguém as viole.</span>
+    </div>
+  </div>
+  <div class="step">
+    <div class="num">2</div>
+    <div class="body">
+      <b>Banco de dados — onde a informação mora</b>
+      Cria a "gaveta" onde o dado é guardado, com o isolamento entre clínicas (uma clínica nunca vê o dado da outra).
+      <span class="why">Por quê agora: sem lugar para guardar, não há o que processar. Toda gaveta nova vem com a tranca de isolamento junto.</span>
+    </div>
+  </div>
+  <div class="step">
+    <div class="num">3</div>
+    <div class="body">
+      <b>Domínio — as contas e as regras de negócio</b>
+      A lógica pura: calcular saldo, decidir que documento cada tipo gera, aplicar a regra dos 30 minutos. Sem tela, sem banco — só a regra, e é aqui que ficam os testes automáticos.
+      <span class="why">Por quê separado: regra testada isolada é regra confiável. Se a conta está certa aqui, está certa em qualquer tela.</span>
+    </div>
+  </div>
+  <div class="step">
+    <div class="num">4</div>
+    <div class="body">
+      <b>Ação de servidor — o "funcionário" que executa</b>
+      Recebe o pedido da tela, confere <em>quem</em> está pedindo e se tem permissão, chama a regra, grava no banco e registra na trilha de auditoria.
+      <span class="why">Por quê aqui: é a porta de segurança. Toda checagem de permissão acontece no servidor, nunca só escondendo um botão na tela.</span>
+    </div>
+  </div>
+  <div class="step">
+    <div class="num">5</div>
+    <div class="body">
+      <b>Interface — o que o médico vê e clica</b>
+      A tela em si: botões, formulários, gráficos. Usa peças visuais padronizadas e funciona no computador e no celular.
+      <span class="why">Por quê por último: a tela é a ponta. Ela só mostra e envia — quem decide e guarda são as camadas de baixo.</span>
+    </div>
+  </div>
+  <div class="step">
+    <div class="num">6</div>
+    <div class="body">
+      <b>Verificação — provar que funciona</b>
+      Rodar os testes, checar tipos, montar o build. Nada é dado como pronto sem isso verde.
+      <span class="why">Por quê sempre: é o que separa "achei que funciona" de "está provado que funciona".</span>
+    </div>
+  </div>
+</div>
+
+<p>Nos fluxogramas de cada épico abaixo, você vai reconhecer sempre essas seis etapas — é a mesma receita, com ingredientes diferentes.</p>
+
+<h2>O mapa da Onda 3</h2>
+<p>A ordem de construção. Cada épico termina "mergeado" (incorporado ao projeto) antes do próximo começar, para não haver conflito.</p>
+
+<div class="road">
+  <div class="chip">28<small>Financeiro visual</small></div>
+  <span class="arrow">→</span>
+  <div class="chip">29<small>Encontros</small></div>
+  <span class="arrow">→</span>
+  <div class="chip">30<small>Prontuário</small></div>
+  <span class="arrow">→</span>
+  <div class="chip">31<small>Procedimentos + estoque</small></div>
+</div>
+<div class="road">
+  <div class="chip parallel">Admin<small>usuários + custos · em paralelo, com você</small></div>
+  <div class="chip deferred">No fim<small>DeepSeek · controlados · ICP (esperam o advogado)</small></div>
+</div>
+<p style="font-size:13.5px;color:var(--muted)">Azul = frente que você toca comigo na próxima sessão de Cowork. Âmbar = espera decisão jurídica. Verde = os prompts prontos abaixo, para o Claude Code.</p>
+
+<div class="box gray">
+<span class="tag">Como rodar cada prompt</span>
+<p style="margin:6px 0 0">No Claude Code, na raiz do projeto, diga: <code>Leia e execute docs/overnight/prompt-claude-code-28-financeiro-visualizacao.md</code>. Ao terminar, ele reporta o que fez; você revisa, testa, e só então parte para o próximo. Um de cada vez.</p>
+</div>
+
+<!-- 28 -->
+<h2>Épico 28 — Financeiro: visualização e filtros</h2>
+<p><span class="tag">Rápido · muito visível · começa por aqui</span></p>
+<p>Gráfico no topo com barras mais grossas e menos cara de planilha; formas de visualização (fluxo de caixa, receitas, despesas); ponto de equilíbrio menos aparente; filtro por categoria; categorias de despesa detalhadas (medicamento, equipamento); e o fundo do tooltip de ajuda, que está ilegível.</p>
+<div class="mini">
+  <div class="mbox"><b>1.</b> Contrato: categorias sugeridas</div><span class="arrow">→</span>
+  <div class="mbox"><b>2.</b> Banco: seed (sem mudar schema)</div><span class="arrow">→</span>
+  <div class="mbox"><b>3.</b> Domínio: agregar por categoria</div><span class="arrow">→</span>
+  <div class="mbox"><b>4.</b> Ação: filtro respeitando permissão</div><span class="arrow">→</span>
+  <div class="mbox"><b>5.</b> Tela: gráfico, filtro, tooltip</div><span class="arrow">→</span>
+  <div class="mbox"><b>6.</b> Verificar</div>
+</div>
+<div class="prompt"><b>Prompt:</b> <code>docs/overnight/prompt-claude-code-28-financeiro-visualizacao.md</code></div>
+
+<!-- 29 -->
+<h2>Épico 29 — "Encontros": tipos de atendimento</h2>
+<p><span class="tag">O maior · base dos próximos</span></p>
+<p>Renomear "Consultas" para "Encontros" e permitir 4 tipos — Consulta, Procedimento, Exame, Personalizado — cada um com campos e documento próprios. Remover a aba "alta" do paciente.</p>
+<div class="mini">
+  <div class="mbox"><b>1.</b> Contrato: tipo + campos por tipo</div><span class="arrow">→</span>
+  <div class="mbox"><b>2.</b> Banco: campo de tipo + migração</div><span class="arrow">→</span>
+  <div class="mbox"><b>3.</b> Domínio: tipo → documento</div><span class="arrow">→</span>
+  <div class="mbox"><b>4.</b> Ação: criar encontro por tipo</div><span class="arrow">→</span>
+  <div class="mbox"><b>5.</b> Tela: seletor + formulários</div><span class="arrow">→</span>
+  <div class="mbox"><b>6.</b> Verificar + segurança</div>
+</div>
+<div class="box amber" style="font-size:13.5px">
+<b>Cuidado que o prompt já cobre:</b> "Consultas" aparece em vários lugares; troca-se a <em>fachada</em> para "Encontros", e mexer no nome interno exige migração de dado (encontros antigos viram "Consulta"). E o tipo Consulta é o fluxo de IA atual — os outros tipos podem ser manuais e não gastam franquia de IA.
+</div>
+<div class="prompt"><b>Prompt:</b> <code>docs/overnight/prompt-claude-code-29-encontros.md</code></div>
+
+<!-- 30 -->
+<h2>Épico 30 — Prontuário: anamnese, adendo, cancelamento</h2>
+<p><span class="tag">Depois do 29</span></p>
+<p>Anamnese dirigida (perguntas padrão + modelos do próprio médico); prontuário travado após 30 minutos, com correção só por <strong>adendo assinado</strong> (o original nunca é apagado); e o tratamento de cancelar encontro com ou sem prontuário preenchido.</p>
+<div class="mini">
+  <div class="mbox"><b>1.</b> Contrato: modelo, adendo, cancelamento</div><span class="arrow">→</span>
+  <div class="mbox"><b>2.</b> Banco: modelos + trava + migração</div><span class="arrow">→</span>
+  <div class="mbox"><b>3.</b> Domínio: regra dos 30 min</div><span class="arrow">→</span>
+  <div class="mbox"><b>4.</b> Ação: adendo só do autor</div><span class="arrow">→</span>
+  <div class="mbox"><b>5.</b> Tela: anamnese + adendo + cancelar</div><span class="arrow">→</span>
+  <div class="mbox"><b>6.</b> Verificar (adendo entra no export)</div>
+</div>
+<div class="box amber" style="font-size:13.5px">
+<b>Jurídico já decidido:</b> correção vira adendo, não edição — é o que o CFM prevê. O advogado confirma só o prazo da retificação, não o desenho.
+</div>
+<div class="prompt"><b>Prompt:</b> <code>docs/overnight/prompt-claude-code-30-prontuario-anamnese-adendo.md</code></div>
+
+<!-- 31 -->
+<h2>Épico 31 — Procedimentos e estoque</h2>
+<p><span class="tag">Depois do 29 e 30 · em duas fases</span></p>
+<p>Aba de procedimentos no paciente; controle de estoque de insumos integrado ao financeiro. <strong>Fase 1:</strong> estoque com baixa manual. <strong>Fase 2 (depois):</strong> baixa automática ao registrar o procedimento. Fatiado de propósito — é maior do que parece.</p>
+<div class="mini">
+  <div class="mbox"><b>1.</b> Contrato: insumo, movimento</div><span class="arrow">→</span>
+  <div class="mbox"><b>2.</b> Banco: insumo + movimento + migração</div><span class="arrow">→</span>
+  <div class="mbox"><b>3.</b> Domínio: saldo derivado</div><span class="arrow">→</span>
+  <div class="mbox"><b>4.</b> Ação: baixa → vira custo</div><span class="arrow">→</span>
+  <div class="mbox"><b>5.</b> Tela: estoque + aba no paciente</div><span class="arrow">→</span>
+  <div class="mbox"><b>6.</b> Verificar (isolamento por clínica)</div>
+</div>
+<div class="prompt"><b>Prompt:</b> <code>docs/overnight/prompt-claude-code-31-procedimentos-estoque.md</code></div>
+
+<h2>Em paralelo: o Admin (com você, na próxima sessão)</h2>
+<p>O painel administrativo — todos os clientes, controle financeiro, custo de IA por cliente — é a outra frente grande. Ele lê dados que já existem, então <strong>não depende</strong> da reestrutura clínica e pode correr em paralelo. Fazemos ele juntos na próxima sessão de Cowork. A única regra: mergear as duas frentes em momentos separados, para não colidir código (o próprio grupo levantou esse medo na reunião).</p>
+
+<h2>No fim: o que espera o advogado</h2>
+<div class="box amber">
+<ul>
+  <li><b>Trocar a IA para o DeepSeek</b> — o adapter é rápido de fazer, mas o dado passaria a ser processado na China. Espera o parecer sobre transferência internacional antes de trocar.</li>
+  <li><b>Controlados / Anvisa (SNCR)</b> — hoje emitimos só receita comum, com aviso de que não serve para controlado. Integrar o SNCR de verdade é um épico próprio, fast-follow, quando formos atender essas especialidades.</li>
+  <li><b>ICP-Brasil</b> — assinatura com validade jurídica; depende da BRy (o Victor está vendo) e do aval do advogado.</li>
+</ul>
+<p style="margin:6px 0 0"><b>Preços novos</b> não são jurídicos — dependem só de você fechar o cálculo (custo de infra + margem). Quando tiver os números, é uma mudança pequena, encaixa a qualquer momento.</p>
+</div>
+
+<footer>
+Documento de planejamento interno da Zyma. A ordem pode ser ajustada conforme o feedback do teste interno (JV e Dudu), que acontece depois que esta onda estiver completa.
+</footer>
+
+</body>
+</html>

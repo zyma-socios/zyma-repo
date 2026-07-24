@@ -45,3 +45,11 @@ yarn-error.log*
 
 # Claude Code (config local de permissões — não versionar)
 .claude/settings.local.json
+
+# Documentos jurídicos e comunicação com o advogado — sensíveis, NÃO versionar.
+# Ficam só no disco de quem trabalha neles. Para versionar algum deliberadamente,
+# remova a linha correspondente.
+docs/Zyma-Validacao-Juridica-Advogado.pdf
+docs/Zyma-Validacao-Juridica-Advogado.html
+docs/topicos-validacao-juridica-advogado.md
+docs/mensagens-dudu-jv.md

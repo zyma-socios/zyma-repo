@@ -1,0 +1,104 @@
+# Checklist de lançamento — Zyma
+
+> Escrito em 22/07/2026, ao fim da série de épicos 13–26. É o mapa entre hoje e o primeiro cliente pagante.
+> Regra de leitura: **um item bloqueia o lançamento ou não bloqueia.** Bloqueador é o que não pode ter cliente real sem ele. O resto é melhoria que pode entrar depois do primeiro cliente.
+> Dono de cada item marcado: **[Fabio]** operacional, **[Dudu]** jurídico, **[Código]** épico ou tarefa de engenharia.
+
+---
+
+## A. Bloqueadores de lançamento — nada abre sem isto
+
+### A1. Jurídico [Dudu] — o maior bloqueio, e o que depende de outra pessoa
+
+- [ ] Cláusula de gravação de áudio e uso de IA no documento (hoje **ausente** — é o coração do produto e não está no texto). Ver `docs/overnight/03-validacao-juridica.md`, lacuna 1.
+- [ ] Termo curto de consentimento de gravação (artefato **separado** do documento, mostrado no início da consulta; hoje é placeholder no código).
+- [ ] Reescrever §7 (consentimento do paciente colhido pelo médico, sem cadastro do paciente).
+- [ ] Transferência internacional aos subprocessadores de IA como sistemática (§4.5). **Provedor em uso agora: Claude/Anthropic** (EUA) — o texto legal precisa citar a categoria de subprocessador de IA e a transferência para os EUA. Deepgram (ASR, EUA) entra na mesma lista.
+- [ ] Dados da controladora (CNPJ, endereço) e e-mail do DPO no texto.
+- [ ] Decidir: transcrição bruta e rascunho da IA entram no export do paciente? (o Épico 23 vai parar e perguntar isto).
+- [ ] **Controlados / RDC ANVISA 1.000/2025:** a Zyma vai atender especialidade que prescreve controlado (psiquiatria, neurologia, clínico com ansiolítico)? Se sim, a integração ao SNCR vira **requisito regulatório de lançamento**, não roadmap — e hoje o sistema emite receita sem distinguir controlado de comum. Isto decide **para quem você pode vender no dia 1**.
+
+> Enquanto isto não volta, `NEXT_PUBLIC_TERMS_DRAFT` fica ligado e não há go-live. Consentimento colhido sobre placeholder não sustenta base legal.
+
+### A2. Stripe [Fabio] — o único bloqueio que é código-adjacente e nunca foi tocado de verdade
+
+- [ ] `stripe-setup.mjs` com chave **live** (o `buildPayment` já falha de propósito em produção sem os objetos criados).
+- [ ] Checkout ponta a ponta com `stripe listen`, cartão de teste, webhook preenchendo `STRIPE_WEBHOOK_SECRET`. Roteiro pronto em `docs/overnight/ROTEIRO-TESTE-STRIPE.md`.
+- [ ] Exercitar o **downgrade agendado** de verdade — é o caso mais difícil da régua, envolve o relógio do Stripe, e está testado só contra o Neon, não contra o Stripe.
+- [ ] Gate reagindo a cancelamento e falha de pagamento (o roteiro cobre; nunca foi rodado ao vivo).
+- [ ] Customer Portal em **live** reduzido a cartão e faturas (o test já está; o `stripe-setup.mjs` pode fixar isso no código — ver `guia-stripe-customer-portal.md`).
+- [ ] Cupom FUNDADOR aplicável no checkout.
+
+### A3. Canais e identidade [Fabio]
+
+- [ ] Domínio `zymamed.com.br` (~R$40/ano) comprado; `dashboard.zymamed.com.br` apontado. Impacta o envio de e-mail de toda a plataforma.
+- [ ] E-mails `privacidade@` e `contato@zymamed.com.br` — já impressos no site e no texto legal. **Não precisa pagar caixa por endereço:** use aliases com encaminhamento para uma caixa só (o **Cloudflare Email Routing é grátis** e faz exatamente isso). Assim os dois endereços dedicados existem e caem numa inbox monitorada — mais barato que a ideia de um `company@` único, e melhor, porque o texto legal referencia `privacidade@` como canal do DPO.
+- [ ] Formulário de contato: trocar `EMAIL_FROM` para o domínio verificado no Resend (hoje preso em `onboarding@resend.dev`, que só entrega para a própria conta).
+- [ ] `RESEND_API_KEY` de produção configurada.
+
+### A4. Segurança de banco [Fabio, curto]
+
+- [ ] Confirmar que a senha do papel `zyma_app` foi criada (o `provision-app-role.sql` provisiona o papel, mas criar com senha é passo manual).
+- [ ] Rotação do owner do Neon, se ainda não feita (pendência de segurança desde a Onda 1).
+
+### A5. Deploy [Código + Fabio]
+
+- [ ] Dois projetos na Vercel: site no domínio raiz, app em `dashboard.`.
+- [ ] Envs de produção nos dois: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_URL`, Stripe, Resend, banco, e — para a IA — `ANTHROPIC_API_KEY` e `DEEPGRAM_API_KEY` (sem a Deepgram, a transcrição é falsa e o LLM estrutura texto inventado).
+- [ ] Migrations aplicadas em produção via `migrate deploy` (o baseline foi reconstruído no Épico 15; o `db push` acabou).
+- [ ] Confirmar `dev-storage` ausente do build de produção (Épico 15 provou; reconfirmar no deploy real).
+
+---
+
+## B. Fila de código restante (rodar em ordem, cada uma mergeada antes da próxima)
+
+1. [ ] **Épico 23** — exportação clínica (portabilidade LGPD). Raiz: destrava a tela de cancelamento e é obrigação por si só.
+2. [ ] **Épico 18, Bloco 2** — despesa recorrente. Sem ela o ponto de equilíbrio mostra zero. Prompt no `prompt-claude-code-18-financeiro-erp.md`.
+3. [ ] **Épico 22** — checklist de primeiros passos. Dependências já entraram.
+4. [ ] **Épico 24** — observabilidade. Instrumenta o estado quase-final.
+5. [ ] **Épico 25** — acessibilidade. Penúltimo, audita as telas novas.
+6. [ ] **Épico 26** — metadata/SEO. **Já executado** (dashboard agora tem `noindex`). Confirmar no relatório.
+7. [ ] Polimento herdado: 7 `InfoHint` restantes, `MetricCard` unificado, resumo mensal por categoria.
+
+> A fatia 3 do Épico 21 (downgrade/assentos/cancelamento) **já foi feita** — só a tela de cancelamento depende do Épico 23 para não prometer exportação que não existe.
+
+---
+
+## C. Não bloqueia, mas trate cedo
+
+- [ ] **Integrar o lembrete por WhatsApp do JV** [Código, com o JV]. Está **pronto e testado por ele** — lembrete antes e depois da consulta, com interatividade para remarcar. Nas branches `feature/whatsapp-lembretes` e `feature/whatsapp-embedded-signup`, **não mergeado de propósito**. ⚠️ As branches adicionam colunas (`Appointment.updatedAt`, `Consent.scope`/`revokedAt`) via **SQL cru + `db:rls`**, não por migration — os dois arquivos estão em `packages/db/prisma/sql/`. Mergear como está **reintroduz o drift banco↔repo que o Épico 15 eliminou**. Ao integrar: converter os dois SQLs em migrations versionadas, e reconciliar as branches (que saíram de um estado anterior) com tudo dos Épicos 13–27. A integração é a parte cara, não o feature.
+- [ ] **Aprovação da API da Meta** [JV, prazo externo]. Teste com mensagem real depende de aprovar o texto do lembrete e ter um número dedicado na Meta — leva dias. Mesmo relógio externo da BRy. Lembrete é pós-MVP e não bloqueia o lançamento, mas o relógio já corre.
+- [ ] **Arquitetura do WhatsApp** [decisão, reunião]. Número próprio da Zyma vs. por clínica, e como fica o token. O JV tem as opções documentadas — decidir na reunião.
+- [ ] **Prontuário órfão de médico desativado** [Código]. A trava de autoria do Épico 14 significa que rascunho pendente de quem foi desativado fica preso para sempre. Uma hora a gestão precisa reatribuir ou arquivar. Consequência real da decisão, não bug.
+- [ ] **Campo `notes` do agendamento** [Código + Dudu]. É texto livre que na prática carrega queixa/motivo (dado clínico), e a recepção lê e escreve. Separar "motivo do agendamento" (curto, não clínico) do que é prontuário.
+- [ ] **Migração financeiro v1→v2 em produção** com `--apply` [Código]. Sem dado real ainda; caminho seguro existe desde o Épico 15.
+- [ ] **Lifecycle no S3 sobre `exports/`** [Fabio]. O expurgo pela aplicação depende de alguém abrir a tela de status.
+- [ ] **Anel de foco reforçado** [Fabio decide]. Mudança visível de design aprovado; uma linha por tema se achar demais.
+- [ ] **Prova social do site** [Fabio]. Formato pronto no código, conteúdo pendente de cliente com autorização.
+- [ ] **BRy / ICP** [Fabio, prazo externo] — e-mail ao comercial já destrava a espera. É o Épico 27 (abaixo).
+
+---
+
+## D. Coisas que ninguém verificou — precisam de um par de olhos humano
+
+Atravessam vários épicos. Não são bugs conhecidos; são pontos cegos do ambiente desta série.
+
+- [ ] **Nada foi visto em tela.** Todo o design dos Épicos 16–26 foi validado por tipos, testes, lint, build, HTML servido e contraste calculado — nunca por olho. Site e app precisam de uma passada visual real, nos dois temas, no celular.
+- [ ] **LCP e CLS nunca foram medidos** (o browser pane não pinta). Medir em produção com domínio.
+- [ ] **Gates de ADMIN puro** provados por teste unitário, não por request (não há conta ADMIN pura com senha conhecida). Criar uma e passar o olho.
+- [ ] **Stripe nunca exercitado ao vivo** (ver A2). Tudo na cobrança está testado contra o Neon, não contra o Stripe.
+- [ ] **Bundle FHIR nunca validado no HL7 Inferno** (validador oficial). Passa no teste próprio; passar no teste próprio não é passar no Inferno. Rodar antes de dizer "FHIR" para qualquer cliente.
+
+> Padrão dos quatro itens acima: **código que passa no teste próprio e nunca encostou na ferramenta oficial** — tela real, Lighthouse, `stripe listen`, Inferno. Não é descuido do agente, é limite do ambiente desta série. Cada um exige um par de olhos ou uma ferramenta externa que só roda fora daqui.
+
+---
+
+## E. Ordem que eu seguiria
+
+1. **Hoje:** e-mail ao Dudu (A1) e ao comercial da BRy — os dois têm outra pessoa no caminho, então começam a andar sozinhos.
+2. **Esta semana:** Stripe ao vivo (A2) e as caixas de e-mail (A3). São seus, são curtos, e o Stripe é o bloqueio técnico mais antigo.
+3. **Em paralelo, deixando rodar:** a fila de código (B), na ordem.
+4. **Antes de abrir:** a passada visual e os gates de ADMIN (D), o deploy (A5), e o retorno do Dudu.
+5. **Primeiro cliente** só depois de A completo.
+
+O risco hoje não é falta de código — é perder um item de A no meio da lista. Este arquivo existe para isso não acontecer.

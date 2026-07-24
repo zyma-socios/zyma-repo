@@ -36,6 +36,8 @@ Isto é **achado de auditoria, não incidente reportável**, pelas evidências a
 3. **As chaves não são adivinháveis**: `tmp-audio/{tenantId}/{sessionId}/{timestamp}.webm` — dois cuids mais timestamp. Explorar exigiria conhecer a chave, que só vaza para quem já está autenticado na consulta.
 4. **Pendente de confirmação sua:** existe (ou existiu) algum ambiente com `NODE_ENV != production` servindo **dado real de paciente**? Se a resposta for não — e tudo indica que o único ambiente é o dev local com dados de teste — não há dever de notificação sob a LGPD. Se for sim, muda a conversa.
 
+> **Confirmado pelo Fabio em 21/07/2026: nunca houve paciente real em nenhum ambiente.** Todos os ambientes só tiveram dados de teste. Com isso, o achado do `dev-storage` fica **encerrado como auditoria, sem dever de notificação sob a LGPD**. Não é incidente reportável.
+
 ### 1.2 — Varredura de todas as rotas de API
 
 | Rota | Autenticação | Autorização (papel/tenant) | Validação | PHI? | Achado |
