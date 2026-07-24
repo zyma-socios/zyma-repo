@@ -1,8 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowUpFromLine, Boxes, Pencil, Plus } from "lucide-react";
+import {
+  ArchiveRestore,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Boxes,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   STOCK_REASONS_BY_KIND,
@@ -67,6 +77,11 @@ function parseMoney(raw: string): number {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : 0;
 }
 
+type StatusFilter = "ativos" | "baixo" | "arquivados";
+
+/** Quantos insumos por página. Lista de estoque é curta; 8 evita rolar. */
+const PER_PAGE = 8;
+
 export function EstoqueClient({
   insumos,
   categories,
@@ -78,14 +93,64 @@ export function EstoqueClient({
   const [moving, setMoving] = useState<{ insumo: InsumoRow; kind: StockMovementKind } | null>(
     null,
   );
-  const ativos = insumos.filter((i) => !i.archived);
-  const baixos = ativos.filter((i) => isLowStock(i.balance, i.minQuantity));
 
+  /*
+   * Filtros e página são estado LOCAL, não parâmetro de URL.
+   *
+   * A página já carrega todos os insumos com o saldo derivado, então filtrar é
+   * redesenho puro — instantâneo, e busca que espera round-trip do servidor é
+   * busca que atrapalha. Mesma razão do seletor de modo do gráfico (Épico 28):
+   * o que muda o DADO vai na URL; o que muda só a LEITURA fica aqui.
+   */
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("todas");
+  const [status, setStatus] = useState<StatusFilter>("ativos");
+  const [page, setPage] = useState(1);
+
+  const catNameById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories],
+  );
+
+  // Contadores para os chips e o seletor: só o que EXISTE vira opção, senão a
+  // pessoa filtra por uma categoria e recebe lista vazia sem entender por quê.
+  const baixosCount = insumos.filter(
+    (i) => !i.archived && isLowStock(i.balance, i.minQuantity),
+  ).length;
+  const arquivadosCount = insumos.filter((i) => i.archived).length;
+  const usedCategoryIds = useMemo(
+    () => [...new Set(insumos.map((i) => i.categoryId).filter((v): v is string => !!v))],
+    [insumos],
+  );
+  const hasSemCategoria = insumos.some((i) => !i.categoryId);
+
+  const filtered = useMemo(() => {
+    let list = status === "arquivados" ? insumos.filter((i) => i.archived) : insumos.filter((i) => !i.archived);
+    if (status === "baixo") list = list.filter((i) => isLowStock(i.balance, i.minQuantity));
+    if (category === "sem") list = list.filter((i) => !i.categoryId);
+    else if (category !== "todas") list = list.filter((i) => i.categoryId === category);
+    const q = query.trim().toLowerCase();
+    if (q) list = list.filter((i) => i.name.toLowerCase().includes(q));
+    return list;
+  }, [insumos, status, category, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
+  // Clampar em vez de resetar: filtro que encolhe a lista não pode deixar a
+  // pessoa presa numa página que deixou de existir.
+  const current = Math.min(page, totalPages);
+  const pageItems = filtered.slice((current - 1) * PER_PAGE, current * PER_PAGE);
+
+  /** Qualquer troca de filtro volta para a primeira página. */
+  const resetTo = <T,>(setter: (v: T) => void) => (v: T) => {
+    setter(v);
+    setPage(1);
+  };
+
+  // Sem NENHUM insumo cadastrado: o convite, não a toolbar. O estoque é
+  // opcional (decisão do épico) e uma tela cheia de filtros vazios assusta.
   if (insumos.length === 0) {
     return (
       <>
-        {/* O estoque é OPCIONAL (decisão do épico): o empty state convida, não
-            cobra, e explica o que a clínica ganha se usar. */}
         <EmptyState
           icon={<Boxes strokeWidth={1.5} />}
           title="Nenhum insumo cadastrado"
@@ -108,88 +173,153 @@ export function EstoqueClient({
     );
   }
 
+  const chips: { key: StatusFilter; label: string; count?: number }[] = [
+    { key: "ativos", label: "Ativos" },
+    { key: "baixo", label: "Estoque baixo", count: baixosCount },
+    ...(arquivadosCount > 0
+      ? [{ key: "arquivados" as const, label: "Arquivados", count: arquivadosCount }]
+      : []),
+  ];
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="md" onClick={() => setEditing(NOVO)}>
-          <Plus aria-hidden className="size-4" strokeWidth={1.5} />
-          Novo insumo
-        </Button>
-        {baixos.length > 0 && (
-          <Badge variant="warning">
-            {baixos.length} {baixos.length === 1 ? "insumo baixo" : "insumos baixos"}
-          </Badge>
-        )}
-      </div>
+      {/* ── Toolbar ──────────────────────────────────────────────────── */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+              strokeWidth={1.5}
+            />
+            <Input
+              type="search"
+              aria-label="Buscar insumo pelo nome"
+              placeholder="Buscar por nome..."
+              value={query}
+              onChange={(e) => resetTo(setQuery)(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+          <Button type="button" size="md" onClick={() => setEditing(NOVO)}>
+            <Plus aria-hidden className="size-4" strokeWidth={1.5} />
+            Novo insumo
+          </Button>
+        </div>
 
-      {/* Lista, não tabela: em 375px uma tabela de 5 colunas viraria rolagem
-          lateral para ler saldo — e saldo é o que a pessoa veio ver. */}
-      <ul className="flex flex-col gap-2">
-        {ativos.map((i) => {
-          const baixo = isLowStock(i.balance, i.minQuantity);
-          return (
-            <li key={i.id}>
-              <Card className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 text-label text-text">
-                    {i.name}
-                    {baixo && <Badge variant="warning">Estoque baixo</Badge>}
-                  </p>
-                  <p className="mt-0.5 text-small text-text-2">
-                    {i.unitCostCents > 0
-                      ? `${brl(i.unitCostCents)} por ${STOCK_UNIT_LABEL[i.unit]}`
-                      : "Sem custo cadastrado"}
-                    {i.minQuantity > 0 && ` · mínimo ${i.minQuantity}`}
-                  </p>
-                </div>
-
-                <p
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Status como segmento: são visões mutuamente exclusivas do mesmo
+              acervo. `aria-pressed` porque é filtro, não navegação. */}
+          <div
+            role="group"
+            aria-label="Filtrar por situação"
+            className="flex flex-wrap gap-1 rounded-md border border-border bg-surface-2 p-1"
+          >
+            {chips.map((c) => {
+              const active = status === c.key;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => resetTo(setStatus)(c.key)}
                   className={[
-                    "shrink-0 text-2xl font-bold tabular-nums",
-                    baixo ? "text-warning" : "text-text",
+                    "inline-flex min-h-9 items-center gap-1.5 rounded-sm px-3 text-label transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "bg-primary text-on-primary"
+                      : "text-text-2 hover:bg-surface hover:text-text",
                   ].join(" ")}
                 >
-                  {i.balance}
-                  <span className="ml-1 text-small font-normal text-text-2">
-                    {STOCK_UNIT_LABEL[i.unit]}
-                  </span>
-                </p>
+                  {c.label}
+                  {typeof c.count === "number" && c.count > 0 && (
+                    <span
+                      className={[
+                        "rounded-full px-1.5 text-xs tabular-nums",
+                        active ? "bg-on-primary/20" : "bg-border text-text-2",
+                      ].join(" ")}
+                    >
+                      {c.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    onClick={() => setMoving({ insumo: i, kind: "ENTRADA" })}
-                  >
-                    <ArrowDownToLine aria-hidden className="size-4" strokeWidth={1.5} />
-                    Entrada
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    disabled={i.balance <= 0}
-                    onClick={() => setMoving({ insumo: i, kind: "SAIDA" })}
-                  >
-                    <ArrowUpFromLine aria-hidden className="size-4" strokeWidth={1.5} />
-                    Baixa
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Editar ${i.name}`}
-                    onClick={() => setEditing(i)}
-                  >
-                    <Pencil aria-hidden className="size-4" strokeWidth={1.5} />
-                  </Button>
-                </div>
-              </Card>
+          {usedCategoryIds.length > 0 && (
+            <Select value={category} onValueChange={resetTo(setCategory)}>
+              <SelectTrigger aria-label="Filtrar por categoria" className="w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todas">Todas as categorias</SelectItem>
+                {usedCategoryIds.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {catNameById.get(id) ?? "Categoria"}
+                  </SelectItem>
+                ))}
+                {hasSemCategoria && <SelectItem value="sem">Sem categoria</SelectItem>}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+      </div>
+
+      {/* ── Lista ────────────────────────────────────────────────────── */}
+      {filtered.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border py-8 text-center text-small text-text-2">
+          Nenhum insumo encontrado com esse filtro.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {pageItems.map((i) => (
+            <li key={i.id}>
+              <InsumoCard
+                insumo={i}
+                categoryName={i.categoryId ? (catNameById.get(i.categoryId) ?? null) : null}
+                onEntrada={() => setMoving({ insumo: i, kind: "ENTRADA" })}
+                onBaixa={() => setMoving({ insumo: i, kind: "SAIDA" })}
+                onEdit={() => setEditing(i)}
+              />
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      )}
+
+      {totalPages > 1 && (
+        <nav
+          aria-label="Paginação de insumos"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-sm text-text-2" aria-live="polite">
+            Página {current} de {totalPages} · {filtered.length}{" "}
+            {filtered.length === 1 ? "insumo" : "insumos"}
+          </p>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label="Página anterior"
+              disabled={current <= 1}
+              onClick={() => setPage(current - 1)}
+            >
+              <ChevronLeft aria-hidden className="size-4" strokeWidth={1.5} />
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label="Próxima página"
+              disabled={current >= totalPages}
+              onClick={() => setPage(current + 1)}
+            >
+              <ChevronRight aria-hidden className="size-4" strokeWidth={1.5} />
+            </Button>
+          </div>
+        </nav>
+      )}
 
       {editing && (
         <InsumoDialog
@@ -206,6 +336,112 @@ export function EstoqueClient({
         />
       )}
     </div>
+  );
+}
+
+/* ── Card de um insumo ────────────────────────────────────────────────── */
+
+function InsumoCard({
+  insumo: i,
+  categoryName,
+  onEntrada,
+  onBaixa,
+  onEdit,
+}: {
+  insumo: InsumoRow;
+  categoryName: string | null;
+  onEntrada: () => void;
+  onBaixa: () => void;
+  onEdit: () => void;
+}) {
+  const router = useRouter();
+  const [restoring, setRestoring] = useState(false);
+  const baixo = isLowStock(i.balance, i.minQuantity);
+
+  async function restaurar() {
+    setRestoring(true);
+    const res = await archiveInsumo({ id: i.id, archived: false });
+    setRestoring(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Insumo restaurado.");
+    router.refresh();
+  }
+
+  return (
+    // Lista, não tabela: em 375px uma tabela de 5 colunas viraria rolagem
+    // lateral para ler saldo — e saldo é o que a pessoa veio ver.
+    <Card className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2 text-label text-text">
+          {i.name}
+          {baixo && !i.archived && <Badge variant="warning">Estoque baixo</Badge>}
+          {i.archived && <Badge variant="neutral">Arquivado</Badge>}
+        </p>
+        <p className="mt-0.5 text-small text-text-2">
+          {i.unitCostCents > 0
+            ? `${brl(i.unitCostCents)} por ${STOCK_UNIT_LABEL[i.unit]}`
+            : "Sem custo cadastrado"}
+          {i.minQuantity > 0 && ` · mínimo ${i.minQuantity}`}
+          {categoryName && ` · ${categoryName}`}
+        </p>
+      </div>
+
+      <p
+        className={[
+          "shrink-0 text-2xl font-bold tabular-nums",
+          baixo && !i.archived ? "text-warning" : "text-text",
+        ].join(" ")}
+      >
+        {i.balance}
+        <span className="ml-1 text-small font-normal text-text-2">
+          {STOCK_UNIT_LABEL[i.unit]}
+        </span>
+      </p>
+
+      <div className="flex shrink-0 items-center gap-1">
+        {i.archived ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            loading={restoring}
+            onClick={restaurar}
+          >
+            <ArchiveRestore aria-hidden className="size-4" strokeWidth={1.5} />
+            Restaurar
+          </Button>
+        ) : (
+          <>
+            <Button type="button" variant="secondary" size="md" onClick={onEntrada}>
+              <ArrowDownToLine aria-hidden className="size-4" strokeWidth={1.5} />
+              Entrada
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled={i.balance <= 0}
+              onClick={onBaixa}
+            >
+              <ArrowUpFromLine aria-hidden className="size-4" strokeWidth={1.5} />
+              Baixa
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Editar ${i.name}`}
+              onClick={onEdit}
+            >
+              <Pencil aria-hidden className="size-4" strokeWidth={1.5} />
+            </Button>
+          </>
+        )}
+      </div>
+    </Card>
   );
 }
 
