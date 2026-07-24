@@ -3,18 +3,43 @@ import type {
   ASRResult,
   LLMStructureRequest,
   LLMStructureResult,
-  WhatsAppMessage,
+  WhatsAppInbound,
+  WhatsAppOutbound,
+  WhatsAppSendResult,
 } from "@repo/contracts";
 import type { ASRPort } from "../ports/asr";
 import type { LLMPort } from "../ports/llm";
 import type { WhatsAppPort } from "../ports/whatsapp";
+import { WhatsAppError } from "../errors";
 
 /**
- * Implementação placeholder do WhatsAppPort (pós-MVP). Loga e descarta.
+ * WhatsApp placeholder — dev sem credencial da Meta.
+ *
+ * Loga o que SERIA enviado (inclusive o nome do template e os parâmetros, que
+ * é o que interessa revisar antes de a conta existir) e devolve um wamid
+ * sintético, para o resto do fluxo poder persistir e correlacionar.
+ *
+ * `parseInbound` recusa sempre: sem app secret não há assinatura para
+ * verificar, e aceitar payload não verificado — mesmo em dev — criaria um
+ * caminho de escrita no banco a partir de request anônima.
  */
 export class NoopWhatsAppAdapter implements WhatsAppPort {
-  async send(message: WhatsAppMessage): Promise<void> {
-    console.info(`[whatsapp:noop] → ${message.to}: ${message.body}`);
+  async send(message: WhatsAppOutbound): Promise<WhatsAppSendResult> {
+    const preview =
+      message.kind === "template"
+        ? `template ${message.templateName} [${message.params.join(" | ")}]`
+        : message.body;
+    console.info(`[whatsapp:noop] → ${message.to}: ${preview}`);
+
+    return { messageId: `noop_${Date.now().toString(36)}` };
+  }
+
+  async parseInbound(input: {
+    rawBody: string;
+    signature: string | null;
+  }): Promise<WhatsAppInbound> {
+    void input; // sem app secret não há assinatura a conferir
+    throw new WhatsAppError("WhatsApp não configurado: webhook não pode ser verificado.");
   }
 }
 

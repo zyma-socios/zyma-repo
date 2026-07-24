@@ -110,11 +110,14 @@ export function buildStorage(): StoragePort {
 export function buildQueue(): QueuePort {
   const workerUrl = `${appUrl()}/api/worker/scribe`;
   const exportWorkerUrl = `${appUrl()}/api/worker/export`;
+  // Fase 2 — o sweeper enfileira lembretes para este worker.
+  const reminderWorkerUrl = `${appUrl()}/api/worker/whatsapp`;
   if (scribeProviders.queue) {
     return new QStashQueueAdapter({
       token: process.env.QSTASH_TOKEN!,
       workerUrl,
       exportWorkerUrl,
+      reminderWorkerUrl,
     });
   }
   if (isProd) {
@@ -123,6 +126,7 @@ export function buildQueue(): QueuePort {
   return new DirectQueueAdapter({
     workerUrl,
     exportWorkerUrl,
+    reminderWorkerUrl,
     internalSecret: internalWorkerSecret(),
   });
 }

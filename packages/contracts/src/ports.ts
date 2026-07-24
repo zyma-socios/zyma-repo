@@ -63,10 +63,6 @@ export type PresignedUrl = z.infer<typeof PresignedUrlSchema>;
 /* Assinatura ICP: contratos REAIS em ./signature.ts (Épico 5 — o stub antigo
    payloadHash/signerId foi substituído pelo fluxo PSC completo). */
 
-/* ------------------------------- WhatsApp (stub) ------------------------------- */
-
-export const WhatsAppMessageSchema = z.object({
-  to: z.string().min(1),
-  body: z.string().min(1),
-});
-export type WhatsAppMessage = z.infer<typeof WhatsAppMessageSchema>;
+/* WhatsApp: contratos REAIS em ./whatsapp.ts (Fase 2 — lembretes). O stub antigo
+   {to, body} foi substituído por WhatsAppOutbound (união template/texto),
+   WhatsAppInbound e os contratos de intenção. */

@@ -90,3 +90,19 @@ export class SignatureError extends DomainError {
     super("signature.failed", message, options);
   }
 }
+
+/* ── WhatsApp (Fase 2 — lembretes) ────────────────────────────────────── */
+
+/** Falha no canal do WhatsApp (envio ou webhook da Meta Cloud API). */
+export class WhatsAppError extends DomainError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super("whatsapp.failed", message, options);
+  }
+}
+
+/** Falha ao extrair a intenção da resposta do paciente (DeepSeek). */
+export class IntentError extends DomainError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super("intent.failed", message, options);
+  }
+}

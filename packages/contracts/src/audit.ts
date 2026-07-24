@@ -30,6 +30,17 @@ export const AuditActionSchema = z.enum([
   "billing.portal_opened",
   "subscription.updated",
   "subscription.quantity_synced",
+  // Lembrete de consulta por WhatsApp (Fase 2). Toda etapa audita: o paciente
+  // não está logado, então a trilha é a única prova de que a mudança na agenda
+  // partiu dele e não da clínica.
+  "reminder.sent",
+  "reminder.replied",
+  "intent.extracted",
+  "reschedule.proposed",
+  "reschedule.confirmed",
+  "appointment.confirmed_by_patient",
+  "appointment.cancelled_by_patient",
+  "reminder.escalated",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 

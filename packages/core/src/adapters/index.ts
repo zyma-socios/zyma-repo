@@ -11,7 +11,22 @@ export {
   PRONTUARIO_FIELDS,
 } from "./prompt";
 export { S3StorageAdapter, type S3StorageOptions } from "./s3-storage";
-export { QStashQueueAdapter, DirectQueueAdapter } from "./qstash-queue";
+export { QStashQueueAdapter, DirectQueueAdapter, type QueueUrls } from "./qstash-queue";
+export {
+  MetaWhatsAppAdapter,
+  META_GRAPH_VERSION,
+  normalizeInbound,
+  verifySignature,
+  type MetaWhatsAppOptions,
+} from "./meta-whatsapp";
+export {
+  DeepSeekIntentAdapter,
+  DEEPSEEK_DEFAULT_MODEL,
+  toStrictJsonSchema,
+  type DeepSeekIntentOptions,
+} from "./deepseek-intent";
+export { StubIntentAdapter } from "./stub-intent";
+export { INTENT_SYSTEM_PROMPT, intentUserContent } from "./intent-prompt";
 export {
   StripePaymentAdapter,
   mapStripeStatus,

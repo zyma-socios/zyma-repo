@@ -29,3 +29,4 @@ export * from "./contact";
 export * from "./consent";
 export * from "./ports";
 export * from "./job";
+export * from "./whatsapp";

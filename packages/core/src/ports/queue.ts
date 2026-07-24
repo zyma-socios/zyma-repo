@@ -1,4 +1,4 @@
-import type { ClinicalExportJobPayload, ScribeJob } from "@repo/contracts";
+import type { ClinicalExportJobPayload, ReminderJob, ScribeJob } from "@repo/contracts";
 
 /**
  * QueuePort — processamento assíncrono pesado (o scribe roda em worker, não
@@ -13,4 +13,9 @@ export interface QueuePort {
    * no tempo de uma request.
    */
   enqueueExportJob(job: ClinicalExportJobPayload): Promise<void>;
+  /**
+   * Disparo de UM lembrete de WhatsApp (Fase 2). O sweeper varre a agenda e
+   * enfileira um job por consulta; o worker envia o template pela conta certa.
+   */
+  enqueueReminderJob(job: ReminderJob): Promise<void>;
 }
