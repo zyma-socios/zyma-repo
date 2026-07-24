@@ -146,7 +146,7 @@ Ver `.env.example`. Pontos de atenção:
 ## Git flow
 
 `main` → `dev` → `feature/*`. Trabalho do dia-a-dia em `feature/*`, merge em
-`dev`, merge em `main` (com review obrigatório / branch protection no GitHub).
+`dev`, merge em `main` (com review obrigatório / branch protection no GitHub)
 
 ## Notas técnicas
 
