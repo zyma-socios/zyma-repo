@@ -135,3 +135,26 @@ export const SHARE_SCOPE_LABEL: Record<ShareScope, string> = {
 
 export const SecondFactorTypeSchema = z.enum(["CODIGO", "NASCIMENTO"]);
 export type SecondFactorType = z.infer<typeof SecondFactorTypeSchema>;
+
+/**
+ * Estado da conversa de lembrete por WhatsApp (Fase 2 — lembretes).
+ *
+ * Ao contrário do ProntuarioDraft, a tabela de transições **não** mora aqui —
+ * fica em `@repo/core` (whatsapp/thread-state.ts), porque a regra depende do
+ * contador de tentativas e uma tabela declarativa divergiria do reducer.
+ */
+export const ThreadStateSchema = z.enum([
+  /** Lembrete enviado; esperando qualquer resposta. */
+  "AGUARDANDO_RESPOSTA",
+  /** Propusemos um horário novo; esperando o "sim" explícito. */
+  "AGUARDANDO_CONFIRMACAO",
+  /** Paciente confirmou a consulta original. */
+  "CONFIRMADO",
+  /** Remarcação efetivada no Appointment. */
+  "REMARCADO",
+  /** Paciente cancelou. */
+  "CANCELADO",
+  /** Entregue a alguém da clínica — o bot para de responder. */
+  "ESCALADO",
+]);
+export type ThreadState = z.infer<typeof ThreadStateSchema>;

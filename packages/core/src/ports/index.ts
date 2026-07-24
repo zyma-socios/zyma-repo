@@ -17,3 +17,4 @@ export type {
   SignPdfResult,
 } from "./signature";
 export type { WhatsAppPort } from "./whatsapp";
+export type { IntentPort } from "./intent";

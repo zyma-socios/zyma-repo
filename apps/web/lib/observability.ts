@@ -111,4 +111,5 @@ export const log = {
   auth: createLogger("auth"),
   export: createLogger("export"),
   planChange: createLogger("plan-change"),
+  whatsapp: createLogger("whatsapp"),
 };

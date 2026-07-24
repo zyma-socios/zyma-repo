@@ -23,6 +23,19 @@ export * from "./encounter/rules";
 // Domínio do estoque (Épico 31): saldo derivado, baixa e custo
 export * from "./estoque/stock";
 
+// Horário local da clínica (o worker roda em UTC — conversão nunca é implícita)
+export * from "./time/sao-paulo";
+
+// Domínio do WhatsApp (Fase 2 — lembretes)
+export * from "./whatsapp/phone";
+export * from "./whatsapp/affirmation";
+export * from "./whatsapp/thread-state";
+export * from "./whatsapp/conversation";
+export * from "./whatsapp/reminder";
+
+// Disponibilidade na agenda (checagem que não existia em nenhuma camada)
+export * from "./agenda/availability";
+
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
 // Trava de 30 min (edição vs adendo) e política de cancelamento (Épico 30)
