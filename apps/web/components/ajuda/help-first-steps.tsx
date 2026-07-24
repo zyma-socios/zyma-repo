@@ -11,7 +11,7 @@ import type { HelpStep } from "./help-content";
 const ICONS: Record<string, LucideIcon> = {
   Agenda: CalendarDays,
   Pacientes: Users,
-  Consultas: Mic,
+  Encontros: Mic,
   Documentos: FileText,
   Financeiro: Wallet,
 };

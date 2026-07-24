@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const params = Object.fromEntries(req.nextUrl.searchParams.entries());
   const state = params.state;
   const fail = (reason: string) =>
-    NextResponse.redirect(new URL(`/consultas?assinatura=erro&motivo=${reason}`, req.url));
+    NextResponse.redirect(new URL(`/encontros?assinatura=erro&motivo=${reason}`, req.url));
 
   if (!state) return fail("state_ausente");
 
@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
     return fail("autorizacao_falhou");
   }
 
-  const back = session.returnTo ?? "/consultas";
+  const back = session.returnTo ?? "/encontros";
   const url = new URL(back, req.url);
   url.searchParams.set("assinatura", "conectada");
   return NextResponse.redirect(url);

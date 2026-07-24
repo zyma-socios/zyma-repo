@@ -243,7 +243,7 @@ export function DocumentsList({
              consulta, então a única ação coerente é ir para lá. */
           action={
             <Button asChild variant="tonal" size="md">
-              <Link href="/consultas">
+              <Link href="/encontros">
                 <Stethoscope aria-hidden className="size-4" strokeWidth={1.5} />
                 Ver consultas
               </Link>
@@ -289,7 +289,7 @@ export function DocumentsList({
               <div className="flex items-center gap-1.5">
                 {row.sessionId && (
                   <Button asChild variant="ghost" size="sm">
-                    <Link href={`/consultas/${row.sessionId}/revisao`}>
+                    <Link href={`/encontros/${row.sessionId}/revisao`}>
                       <Stethoscope aria-hidden className="size-4" strokeWidth={1.5} />
                       Ver consulta
                     </Link>

@@ -173,9 +173,9 @@ export default async function InicioPage() {
       <Reveal index={1}>
         <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
           <Button asChild className="w-full sm:w-auto text-xs sm:text-base">
-            <Link href="/consultas/nova">
+            <Link href="/encontros/novo">
               <Mic aria-hidden className="size-5" strokeWidth={1.5} />
-              Nova consulta
+              Novo encontro
             </Link>
           </Button>
           <Button asChild variant="tonal" className="w-full sm:w-auto text-xs sm:text-base">
@@ -210,7 +210,7 @@ export default async function InicioPage() {
               Rascunhos para revisar
             </h2>
             <Button asChild variant="link" className="text-sm">
-              <Link href="/consultas">Ver todos</Link>
+              <Link href="/encontros">Ver todos</Link>
             </Button>
           </header>
           <div className="p-6">
@@ -236,7 +236,7 @@ export default async function InicioPage() {
                     <div className="flex items-center gap-2">
                       <Badge variant="success">Pronto</Badge>
                       <Button asChild variant="tonal" size="sm">
-                        <Link href="/consultas">
+                        <Link href="/encontros">
                           <FileText aria-hidden className="size-4" strokeWidth={1.5} />
                           Revisar
                         </Link>

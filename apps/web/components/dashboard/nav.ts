@@ -36,7 +36,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Início", icon: Home, roles: ALL },
   { href: "/pacientes", label: "Pacientes", icon: Users, roles: ALL },
   { href: "/agenda", label: "Agenda", icon: CalendarDays, roles: ALL },
-  { href: "/consultas", label: "Consultas", icon: Stethoscope, roles: ALL },
+  // "Encontros" e não "Consultas" (Épico 29): consulta virou UM dos tipos de
+  // encontro, ao lado de procedimento, exame e personalizado.
+  { href: "/encontros", label: "Encontros", icon: Stethoscope, roles: ALL },
   { href: "/documentos", label: "Documentos", icon: FileText, roles: ["MEDICO", "ADMIN"] },
   // Financeiro (Épico 6): ADMIN gerencia, MEDICO vê o próprio, SECRETARIA lança.
   { href: "/financeiro", label: "Financeiro", icon: Wallet, roles: ALL },

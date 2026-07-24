@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   CANONICAL_FIELDS,
   type CanonicalFieldKey,
+  type EncounterType,
   type StructuredProntuario,
   type TemplateSection,
 } from "@repo/contracts";
@@ -59,6 +60,7 @@ const fromText = (key: CanonicalFieldKey, text: string): unknown =>
 
 export function ReviewClient({
   sessionId,
+  encounterType,
   patient,
   templates,
   initialTemplateId,
@@ -72,6 +74,8 @@ export function ReviewClient({
   signatureSlot,
 }: {
   sessionId: string;
+  /** Tipo do encontro: decide os documentos oferecidos (Épico 29). */
+  encounterType: EncounterType;
   patient: { id: string; name: string; hasBirthDate: boolean };
   templates: TemplateOption[];
   initialTemplateId: string | null;
@@ -369,6 +373,7 @@ export function ReviewClient({
 
           <DocumentsPanel
             sessionId={sessionId}
+            encounterType={encounterType}
             patientId={patient.id}
             entryId={approved?.entryId ?? null}
             structured={approved?.content ?? buildStructured()}

@@ -91,7 +91,7 @@ export function SignaturePanel({
     }
     const res = await startSignatureAuth({
       pscName: psc,
-      from: `/consultas/${sessionId}/revisao`,
+      from: `/encontros/${sessionId}/revisao`,
     });
     if (!res.ok || !res.data) {
       setBusy(null);

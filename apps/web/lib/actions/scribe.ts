@@ -8,14 +8,21 @@ import { withTenant, type Prisma } from "@repo/db";
 import {
   ApproveSessionSchema,
   ChooseCaptureSchema,
+  CreateManualEncounterSchema,
   DEFAULT_TEMPLATES,
   FinalizeRecordingSchema,
   RecordConsentSchema,
   SaveDraftEditsSchema,
   StartSessionSchema,
+  type EncounterType,
   type SessionState,
 } from "@repo/contracts";
 import { AI_QUOTA_ERROR, can } from "@repo/contracts";
+import {
+  encounterUsesAi,
+  pickEncounterFields,
+  validateEncounterFields,
+} from "@repo/core";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import { getAiQuota, registerAiRetry } from "@/lib/ai-quota";
 import { buildQueue, buildScribeService, buildStorage } from "@/lib/scribe-services";
@@ -55,6 +62,30 @@ function assertSessionAuthor(
   ctx: AppContext,
 ): void {
   if (session.professionalId !== ctx.userId) throw new Error(NOT_SESSION_AUTHOR);
+}
+
+/**
+ * Trava de GRAVAÇÃO por tipo de encontro (Épico 29, achado da /security-review).
+ *
+ * Antes deste épico toda sessão nascia por `startConsultationWithConsent`, que
+ * registra o `Consent` de gravação — logo "existe sessão" implicava "existe
+ * consentimento". Com procedimento, exame e personalizado, isso deixou de ser
+ * verdade: eles não gravam e por isso NÃO têm Consent.
+ *
+ * Server action é endpoint HTTP (o comentário do `finalizeRecording` já dizia
+ * isso). Sem esta checagem, quem estivesse autenticado como o autor de um
+ * exame podia chamar `chooseCapture`/`getAudioUploadUrl` na mão e subir áudio
+ * do paciente numa sessão que nunca teve consentimento — exatamente o gate que
+ * o produto promete na tela e registra na trilha de auditoria.
+ *
+ * A pergunta é a MESMA que decide a franquia de IA (`encounterUsesAi`), de
+ * propósito: consentimento de gravação e débito de IA acompanham o mesmo fato.
+ */
+const NOT_RECORDABLE =
+  "Este tipo de encontro não é gravado. Só a consulta usa gravação e IA.";
+
+function assertRecordable(session: { type: EncounterType }): void {
+  if (!encounterUsesAi(session.type)) throw new Error(NOT_RECORDABLE);
 }
 
 function sha256(value: string): string {
@@ -130,6 +161,11 @@ export async function startConsultationWithConsent(
         patientId: parsed.data.patientId,
         appointmentId: parsed.data.appointmentId ?? null,
         professionalId: ctx.userId,
+        // Este caminho é, por definição, o do scribe: é o único que passa pelo
+        // consentimento de gravação. Os demais tipos entram por
+        // `createManualEncounter`, que não aceita CONSULTA justamente para
+        // ninguém criar consulta pulando este gate.
+        type: "CONSULTA",
         state: "CONSENTIDA",
       },
     });
@@ -193,10 +229,11 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
     await withTenant(ctx.tenantId, async (tx) => {
       const session = await tx.consultationSession.findUnique({
         where: { id: sessionId },
-        select: { captureMethod: true, professionalId: true },
+        select: { captureMethod: true, professionalId: true, type: true },
       });
       if (!session) throw new Error("Sessão não encontrada.");
       assertSessionAuthor(session, ctx);
+      assertRecordable(session);
       await tx.consultationSession.update({
         where: { id: sessionId },
         data: { state: "CAPTURANDO", captureMethod: method },
@@ -213,7 +250,7 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Falha ao iniciar a captura." };
   }
-  revalidatePath(`/consultas/${sessionId}`);
+  revalidatePath(`/encontros/${sessionId}`);
   return { ok: true };
 }
 
@@ -259,7 +296,109 @@ export async function startManualEntry(input: unknown): Promise<ActionResult> {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Falha ao abrir modo manual." };
   }
-  redirect(`/consultas/${sessionId}/revisao`);
+  redirect(`/encontros/${sessionId}/revisao`);
+}
+
+/* ── Encontro MANUAL: procedimento, exame, personalizado (Épico 29) ───── */
+
+/**
+ * Cria um encontro que NÃO grava nada e já nasce com o conteúdo escrito.
+ *
+ * Por que não reaproveitei `startConsultationWithConsent` + `startManualEntry`:
+ * aquele par registra um `Consent` de versão `v1-gravacao-ambiente`, cujo texto
+ * diz que o paciente concordou com a GRAVAÇÃO da consulta. Um procedimento
+ * digitado à mão não tem gravação — registrar esse consentimento gravaria na
+ * trilha de auditoria da clínica que o paciente concordou com algo que nunca
+ * lhe foi proposto. Em contexto médico-legal isso não é excesso de zelo: a
+ * trilha de consentimento vai inteira na exportação clínica.
+ *
+ * O conteúdo vai direto para os campos CANÔNICOS do prontuário (ver
+ * `encounter.ts` em @repo/contracts), então procedimento e exame aparecem no
+ * prontuário, na exportação e no Bundle FHIR sem nenhum código novo.
+ *
+ * O rascunho nasce em AGUARDANDO_REVISAO — o médico ainda revisa e aprova,
+ * exatamente como no manual do scribe. Nada entra no prontuário sem aprovação.
+ */
+export async function createManualEncounter(
+  input: unknown,
+): Promise<ActionResult<{ sessionId: string }>> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = CreateManualEncounterSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { patientId, appointmentId, type, fields } = parsed.data;
+
+  // Regra de negócio por tipo (exame sem resultados não é registro de exame).
+  const check = validateEncounterFields(type, fields);
+  if (!check.ok) {
+    return { ok: false, error: `Preencha: ${check.missing.join(", ")}.` };
+  }
+
+  /*
+   * Trava de segurança que o schema não dá: `fields` é um record, então o
+   * corpo da requisição poderia trazer QUALQUER chave canônica — inclusive
+   * `prescricoes` num formulário de exame, que a tela nunca mostrou.
+   * `pickEncounterFields` fica só com o que o tipo declara.
+   */
+  const structured = pickEncounterFields(type, fields);
+
+  try {
+    const sessionId = await withTenant(ctx.tenantId, async (tx) => {
+      const patient = await tx.patient.findUnique({
+        where: { id: patientId },
+        select: { id: true },
+      });
+      if (!patient) throw new Error("Paciente não encontrado.");
+
+      const session = await tx.consultationSession.create({
+        data: {
+          tenantId: ctx.tenantId,
+          patientId,
+          appointmentId: appointmentId ?? null,
+          professionalId: ctx.userId,
+          type,
+          state: "CONSENTIDA",
+        },
+      });
+
+      const resolvedAppointmentId = await resolveAppointmentId(tx, ctx, session);
+      const draft = await tx.prontuarioDraft.create({
+        data: {
+          tenantId: ctx.tenantId,
+          appointmentId: resolvedAppointmentId,
+          state: "AGUARDANDO_REVISAO",
+          // Sem áudio e sem transcrição: não houve gravação.
+          transcript: null,
+          structured,
+        },
+      });
+      await tx.consultationSession.update({
+        where: { id: session.id },
+        data: { state: "PRONTA", captureMethod: "MANUAL", draftId: draft.id },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "session.transitioned",
+          metadata: { sessionId: session.id, to: "PRONTA", via: "manual", type },
+        },
+      });
+      return session.id;
+    });
+
+    revalidatePath("/encontros");
+    return { ok: true, data: { sessionId } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Falha ao criar o encontro.",
+    };
+  }
 }
 
 /* ── Pareamento QR (desktop ↔ celular) ────────────────────────────────── */
@@ -367,12 +506,17 @@ export async function getAudioUploadUrl(
   const session = await withTenant(ctx.tenantId, (tx) =>
     tx.consultationSession.findUnique({
       where: { id: parsed.data.sessionId },
-      select: { professionalId: true },
+      select: { professionalId: true, type: true },
     }),
   );
   if (!session) return { ok: false, error: "Sessão não encontrada." };
   if (session.professionalId !== ctx.userId) {
     return { ok: false, error: NOT_SESSION_AUTHOR };
+  }
+  // Sem esta linha, dava para pedir URL de upload de áudio para um exame —
+  // que nunca passou pelo consentimento de gravação (ver `assertRecordable`).
+  if (!encounterUsesAi(session.type)) {
+    return { ok: false, error: NOT_RECORDABLE };
   }
 
   const key = `tmp-audio/${ctx.tenantId}/${parsed.data.sessionId}/${Date.now()}.webm`;
@@ -409,6 +553,10 @@ export async function finalizeRecording(input: unknown): Promise<ActionResult> {
       const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
       if (!session) throw new Error("Sessão não encontrada.");
       assertSessionAuthor(session, ctx);
+      // O `draftId` abaixo já barra o encontro manual (ele nasce com rascunho),
+      // mas a trava explícita é a que diz o PORQUÊ e não depende de um efeito
+      // colateral continuar verdadeiro no próximo refactor.
+      assertRecordable(session);
       if (session.draftId) throw new Error("Esta consulta já tem um rascunho.");
 
       const appointmentId = await resolveAppointmentId(tx, ctx, session);
@@ -507,7 +655,7 @@ export async function retryProcessing(input: unknown): Promise<ActionResult> {
         "Não foi possível reprocessar (o áudio já foi descartado). Use o modo manual ou grave novamente.",
     };
   }
-  revalidatePath(`/consultas/${sessionId}`);
+  revalidatePath(`/encontros/${sessionId}`);
   return { ok: true };
 }
 
@@ -586,7 +734,7 @@ export async function saveDraftEdits(input: unknown): Promise<ActionResult> {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Falha ao salvar." };
   }
-  revalidatePath(`/consultas/${sessionId}/revisao`);
+  revalidatePath(`/encontros/${sessionId}/revisao`);
   return { ok: true };
 }
 
@@ -629,7 +777,7 @@ export async function approveSession(
       { userId: ctx.userId },
     );
     await transitionSession(ctx.tenantId, ctx.userId, sessionId, "APROVADA");
-    revalidatePath(`/consultas/${sessionId}/revisao`);
+    revalidatePath(`/encontros/${sessionId}/revisao`);
     revalidatePath("/");
     return { ok: true, data: { entryId: entry.id } };
   } catch (e) {

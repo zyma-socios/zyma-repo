@@ -90,11 +90,11 @@ export function SessionClient({
   useEffect(() => {
     if (snap.state === "PRONTA" && !navigatedRef.current) {
       navigatedRef.current = true;
-      router.push(`/consultas/${sessionId}/revisao`);
+      router.push(`/encontros/${sessionId}/revisao`);
     }
     if (snap.state === "APROVADA" && !navigatedRef.current) {
       navigatedRef.current = true;
-      router.replace(`/consultas/${sessionId}/revisao`);
+      router.replace(`/encontros/${sessionId}/revisao`);
     }
   }, [snap.state, router, sessionId]);
 
@@ -236,7 +236,7 @@ function MethodChooser({
       toast.error(res.ok ? "Falha ao gerar QR." : res.error);
       return;
     }
-    const url = `${window.location.origin}/consultas/${sessionId}?t=${res.data.token}`;
+    const url = `${window.location.origin}/encontros/${sessionId}?t=${res.data.token}`;
     setQrLink(url);
     setQrDataUrl(await QRCode.toDataURL(url, { margin: 1, width: 220 }));
     // Expira em 10 min — avisa para regenerar.

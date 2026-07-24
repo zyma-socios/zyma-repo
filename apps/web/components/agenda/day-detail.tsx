@@ -44,7 +44,7 @@ export function DayDetail({
             <p className="text-sm text-text-2">Nada agendado.</p>
             {canStart && (
               <Button asChild variant="tonal" size="sm">
-                <Link href="/consultas/nova">
+                <Link href="/encontros/novo">
                   <Mic aria-hidden className="size-4" strokeWidth={1.5} />
                   Iniciar consulta avulsa
                 </Link>
@@ -85,7 +85,7 @@ export function DayDetail({
               </div>
               {canStart && active && (
                 <Button asChild size="sm" className="mt-2.5 w-full">
-                  <Link href={`/consultas/nova?appointment=${a.id}&patient=${a.patientId}`}>
+                  <Link href={`/encontros/novo?appointment=${a.id}&patient=${a.patientId}`}>
                     <Mic aria-hidden className="size-4" strokeWidth={1.5} />
                     Iniciar consulta
                   </Link>

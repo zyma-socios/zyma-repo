@@ -158,7 +158,7 @@ export function EventBlock({
         <div className="flex flex-col gap-1.5 p-3">
           {canStart && a.status !== "CANCELADO" && a.status !== "CONCLUIDO" && (
             <Button asChild size="md" className="w-full">
-              <Link href={`/consultas/nova?appointment=${a.id}&patient=${a.patientId}`}>
+              <Link href={`/encontros/novo?appointment=${a.id}&patient=${a.patientId}`}>
                 <Mic aria-hidden className="size-4" strokeWidth={1.5} />
                 Iniciar consulta
               </Link>

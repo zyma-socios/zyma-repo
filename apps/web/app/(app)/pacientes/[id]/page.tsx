@@ -157,17 +157,17 @@ export default async function PatientPage({
   /* ── Seções das tabs (server-rendered) ────────────────────────────── */
 
   const timeline = (
-    <section aria-label="Histórico de consultas">
+    <section aria-label="Histórico de encontros">
       {past.length === 0 ? (
         <EmptyState
           icon={<Stethoscope strokeWidth={1.5} />}
           title="Sem histórico ainda"
-          description="A primeira consulta deste paciente aparece aqui."
+          description="O primeiro encontro deste paciente aparece aqui."
           action={
             <Button asChild size="md">
-              <Link href={`/consultas/nova?patient=${patient.id}`}>
+              <Link href={`/encontros/novo?patient=${patient.id}`}>
                 <Mic aria-hidden className="size-4" strokeWidth={1.5} />
-                Nova consulta
+                Novo encontro
               </Link>
             </Button>
           }
@@ -191,7 +191,7 @@ export default async function PatientPage({
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {a.draft?.entry ? (
                   <Button asChild variant="ghost" size="sm">
-                    <Link href="/consultas">
+                    <Link href="/encontros">
                       <FileText
                         aria-hidden
                         className="size-4"
@@ -204,7 +204,7 @@ export default async function PatientPage({
                   <>
                     <Badge variant="success">Rascunho pronto</Badge>
                     <Button asChild variant="tonal" size="sm">
-                      <Link href="/consultas">Revisar</Link>
+                      <Link href="/encontros">Revisar</Link>
                     </Button>
                   </>
                 ) : a.draft ? (
@@ -235,7 +235,7 @@ export default async function PatientPage({
       <h3 className="mb-3 text-h3">Documentos recentes</h3>
       {documentRows.length === 0 ? (
         <p className="text-sm text-text-2">
-          Nenhum documento ainda. Receitas e atestados gerados nas consultas vão
+          Nenhum documento ainda. Receitas e atestados gerados nos encontros vão
           aparecer aqui.
         </p>
       ) : (
@@ -317,7 +317,7 @@ export default async function PatientPage({
     <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
       {/* <1024: calendário acima do histórico (handoff §7). */}
       <div className="order-2 min-w-0 lg:order-1">
-        <h2 className="mb-4 text-h2">Histórico de consultas</h2>
+        <h2 className="mb-4 text-h2">Histórico de encontros</h2>
         {timeline}
       </div>
       <div className="order-1 flex flex-col gap-4 lg:order-2">
@@ -330,7 +330,7 @@ export default async function PatientPage({
 
   const consultasTab = (
     <div className="max-w-2xl sm:max-w-full">
-      <h2 className="mb-4 text-h2">Todas as consultas</h2>
+      <h2 className="mb-4 text-h2">Todos os encontros</h2>
       {timeline}
     </div>
   );
@@ -421,9 +421,9 @@ export default async function PatientPage({
             </div>
             <div className="flex flex-wrap gap-2">
               <Button asChild>
-                <Link href={`/consultas/nova?patient=${patient.id}`}>
+                <Link href={`/encontros/novo?patient=${patient.id}`}>
                   <Mic aria-hidden className="size-5" strokeWidth={1.5} />
-                  Nova consulta
+                  Novo encontro
                 </Link>
               </Button>
               <Button asChild variant="tonal">

@@ -3,7 +3,13 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma, withTenant } from "@repo/db";
-import { DocumentKindSchema, DOCUMENT_KIND_LABEL, can } from "@repo/contracts";
+import {
+  DocumentKindSchema,
+  DOCUMENT_KIND_LABEL,
+  ENCOUNTER_TYPE_LABEL,
+  can,
+} from "@repo/contracts";
+import { canIssueDocument } from "@repo/core";
 import { requireAppContext } from "@/lib/app-context";
 import { buildStorage } from "@/lib/scribe-services";
 import { renderDocumentPdf } from "@/lib/pdf";
@@ -34,6 +40,44 @@ export async function issueDocument(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   }
   const { patientId, entryId, kind, body } = parsed.data;
+
+  /*
+   * Gate por TIPO DE ENCONTRO (Épico 29).
+   *
+   * A tela já só oferece o que o tipo permite — mas esconder botão não é
+   * controle de acesso, e foi exatamente esse o padrão dos dois achados
+   * críticos do Épico 14. Sem esta checagem, um POST montado na mão emitiria
+   * receita a partir de um exame.
+   *
+   * Junto vai a trava de AUTORIA: quem emite documento a partir de um encontro
+   * tem que ser quem o conduziu. `signature.ts` já exigia isso para assinar; a
+   * emissão ficava de fora.
+   */
+  if (parsed.data.sessionId) {
+    const session = await withTenant(ctx.tenantId, (tx) =>
+      tx.consultationSession.findUnique({
+        where: { id: parsed.data.sessionId },
+        select: { type: true, professionalId: true, patientId: true },
+      }),
+    );
+    if (!session) return { ok: false, error: "Encontro não encontrado." };
+    if (session.professionalId !== ctx.userId) {
+      return {
+        ok: false,
+        error: "Somente quem conduziu o encontro pode emitir este documento.",
+      };
+    }
+    if (session.patientId !== patientId) {
+      // O paciente vem do cliente; o do encontro é a fonte de verdade.
+      return { ok: false, error: "Paciente não confere com o encontro." };
+    }
+    if (!canIssueDocument(session.type, kind)) {
+      return {
+        ok: false,
+        error: `Encontro do tipo ${ENCOUNTER_TYPE_LABEL[session.type]} não emite ${DOCUMENT_KIND_LABEL[kind].toLowerCase()}.`,
+      };
+    }
+  }
 
   try {
     const [patient, doctor] = await Promise.all([
@@ -82,7 +126,7 @@ export async function issueDocument(
     });
 
     const { url } = await storage.getDownloadUrl(key, 900);
-    if (parsed.data.sessionId) revalidatePath(`/consultas/${parsed.data.sessionId}/revisao`);
+    if (parsed.data.sessionId) revalidatePath(`/encontros/${parsed.data.sessionId}/revisao`);
     return { ok: true, data: { documentId: doc.id, url } };
   } catch (e) {
     return {

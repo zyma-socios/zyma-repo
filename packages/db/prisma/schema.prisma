@@ -302,12 +302,19 @@ model ProntuarioDraft {
 /// Sessão de consulta (macro-fluxo do scribe + pareamento desktop↔celular).
 /// NOVA → CONSENTIDA → CAPTURANDO → PROCESSANDO → PRONTA → APROVADA
 /// (+ FALHOU, DESCARTADA). O draft granular vive em ProntuarioDraft.
+/// ENCONTRO (Épico 29). O modelo mantém o nome `ConsultationSession` de
+/// propósito: renomear tabela é migração de risco alto que não entrega nada ao
+/// usuário — a fachada virou "Encontro" na UI e na rota, o identificador
+/// interno continua. O que mudou de fato é o `type`.
 model ConsultationSession {
   id                String        @id @default(cuid())
   tenantId          String // → organization.id (RLS)
   appointmentId     String? // consulta agendada de origem (avulsa = null)
   patientId         String
   professionalId    String // → user.id (médico)
+  /// O que está sendo registrado. CONSULTA = fluxo de gravação + IA (o único
+  /// que existia, e por isso o default e o valor dos encontros antigos).
+  type              EncounterType @default(CONSULTA)
   state             SessionState  @default(NOVA)
   captureMethod     CaptureMethod?
   draftId           String?       @unique
@@ -969,6 +976,14 @@ enum CaptureMethod {
   CELULAR
   COMPUTADOR
   MANUAL
+}
+
+/// Tipo de encontro (Épico 29). Só CONSULTA usa gravação, IA e franquia.
+enum EncounterType {
+  CONSULTA
+  PROCEDIMENTO
+  EXAME
+  PERSONALIZADO
 }
 
 enum DocumentKind {

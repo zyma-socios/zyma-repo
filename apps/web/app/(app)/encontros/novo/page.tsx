@@ -10,13 +10,16 @@ import { ensureTemplates } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
-import { NewConsultation } from "@/components/scribe/new-consultation";
+import { NewEncounter } from "@/components/scribe/new-encounter";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Nova consulta" };
+export const metadata = { title: "Novo encontro" };
 
-/** Entrada do scribe: consentimento (gate) + paciente. */
-export default async function NovaConsultaPage({
+/**
+ * Entrada do encontro (Épico 29): escolha do tipo e, conforme o tipo,
+ * consentimento de gravação (consulta) ou o formulário do tipo (os demais).
+ */
+export default async function NovoEncontroPage({
   searchParams,
 }: {
   searchParams: Promise<{ patient?: string; appointment?: string }>;
@@ -44,10 +47,11 @@ export default async function NovaConsultaPage({
       <Reveal>
         <PageHeader
           breadcrumbs={[
-            { label: "Consultas", href: "/consultas" },
-            { label: "Nova consulta" },
+            { label: "Encontros", href: "/encontros" },
+            { label: "Novo encontro" },
           ]}
-          title="Nova consulta"
+          title="Novo encontro"
+          description="Escolha o que você vai registrar. Cada tipo pede o que precisa e nada além."
         />
       </Reveal>
       {aiQuota.exhausted && (
@@ -74,10 +78,11 @@ export default async function NovaConsultaPage({
         </Reveal>
       )}
       <Reveal index={aiQuota.exhausted ? 2 : 1}>
-        <NewConsultation
+        <NewEncounter
           patients={patients}
           initialPatientId={patient ?? null}
           appointmentId={appointment ?? null}
+          aiExhausted={aiQuota.exhausted}
         />
       </Reveal>
     </div>
