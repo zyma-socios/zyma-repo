@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit",
-    "auth:generate": "npx @better-auth/cli@latest generate --config ./lib/auth.ts --output ../../packages/db/prisma/schema.prisma -y"
+    "auth:generate": "npx @better-auth/cli@latest generate --config ./lib/auth.ts --output ../../packages/db/prisma/schema.prisma -y",
+    "seed:dev": "tsx scripts/seed-dev.ts"
   },
   "dependencies": {
     "@deepgram/sdk": "^5.4.0",
@@ -54,6 +55,7 @@
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "eslint": "^9.39.1",
-    "typescript": "5.9.2"
+    "typescript": "5.9.2",
+    "tsx": "^4"
   }
 }
