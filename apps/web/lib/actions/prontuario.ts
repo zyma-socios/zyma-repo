@@ -2,8 +2,11 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { withTenant } from "@repo/db";
 import {
+  AnamneseQuestionSchema,
+  ApplyAnamneseSchema,
   CancelEncounterSchema,
   CreateAddendumSchema,
   DeleteAnamneseTemplateSchema,
@@ -11,7 +14,12 @@ import {
   StructuredProntuarioSchema,
   can,
 } from "@repo/contracts";
-import { cancellationOutcome, prontuarioLock } from "@repo/core";
+import {
+  cancellationOutcome,
+  composeAnamnese,
+  mergeIntoStructured,
+  prontuarioLock,
+} from "@repo/core";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 
 /**
@@ -65,6 +73,28 @@ async function loadEntryContext(tenantId: string, entryId: string) {
   });
 }
 
+/**
+ * Autoria do prontuário (Épico 14), FAIL-CLOSED.
+ *
+ * ⚠️ A primeira versão disto era `if (session && session.professionalId !== …)`,
+ * que é fail-OPEN: prontuário cujo rascunho não tivesse sessão ficaria editável
+ * por qualquer profissional da clínica. Hoje todo rascunho nasce com sessão, e
+ * é justamente por isso que o buraco passaria despercebido — até alguém criar
+ * um caminho que gere rascunho sem sessão.
+ *
+ * Sem sessão, não há como provar quem conduziu o encontro. A resposta certa
+ * para "não sei de quem é" é NÃO, nunca "pode".
+ */
+function denyIfNotAuthor(
+  session: { professionalId: string } | null,
+  ctx: AppContext,
+): string | null {
+  if (!session) {
+    return "Não foi possível confirmar a autoria deste prontuário.";
+  }
+  return session.professionalId === ctx.userId ? null : NOT_AUTHOR;
+}
+
 /* ── Adendo ───────────────────────────────────────────────────────────── */
 
 /**
@@ -90,9 +120,8 @@ export async function addAddendum(
 
   const loaded = await loadEntryContext(ctx.tenantId, entryId);
   if (!loaded) return { ok: false, error: "Prontuário não encontrado." };
-  if (loaded.session && loaded.session.professionalId !== ctx.userId) {
-    return { ok: false, error: NOT_AUTHOR };
-  }
+  const notAuthor = denyIfNotAuthor(loaded.session, ctx);
+  if (notAuthor) return { ok: false, error: notAuthor };
 
   const lock = prontuarioLock(
     { signedAt: loaded.entry.signedAt, icpSignedAt: loaded.entry.icpSignedAt },
@@ -165,9 +194,8 @@ export async function editEntryWithinWindow(
 
   const loaded = await loadEntryContext(ctx.tenantId, entryId);
   if (!loaded) return { ok: false, error: "Prontuário não encontrado." };
-  if (loaded.session && loaded.session.professionalId !== ctx.userId) {
-    return { ok: false, error: NOT_AUTHOR };
-  }
+  const notAuthor = denyIfNotAuthor(loaded.session, ctx);
+  if (notAuthor) return { ok: false, error: notAuthor };
 
   const lock = prontuarioLock(
     { signedAt: loaded.entry.signedAt, icpSignedAt: loaded.entry.icpSignedAt },
@@ -302,6 +330,100 @@ export async function cancelEncounter(input: unknown): Promise<ActionResult> {
   }
   revalidatePath("/encontros");
   return { ok: true };
+}
+
+/**
+ * Aplica um modelo de anamnese ao RASCUNHO do encontro.
+ *
+ * Só no rascunho, e por desenho: a anamnese é ferramenta de entrada, não de
+ * retificação. Depois de aprovado o prontuário, o caminho é edição na janela
+ * ou adendo — despejar um formulário inteiro num registro já assinado seria
+ * burlar a trava por outra porta.
+ *
+ * A composição (`composeAnamnese` + `mergeIntoStructured`) é pura e testada em
+ * `@repo/core`: ela decide o que fica ESCRITO no prontuário de um paciente, e
+ * isso não podia morar num handler.
+ */
+export async function applyAnamnese(
+  input: unknown,
+): Promise<ActionResult<{ answered: number }>> {
+  const ctx = await requireAppContext();
+  const denied = assertClinical(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = ApplyAnamneseSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  const { sessionId, templateId, answers } = parsed.data;
+
+  try {
+    const answered = await withTenant(ctx.tenantId, async (tx) => {
+      const session = await tx.consultationSession.findUnique({
+        where: { id: sessionId },
+        select: { draftId: true, professionalId: true },
+      });
+      if (!session) throw new Error("Encontro não encontrado.");
+      if (session.professionalId !== ctx.userId) throw new Error(NOT_AUTHOR);
+      if (!session.draftId) throw new Error("Este encontro ainda não tem rascunho.");
+
+      const draft = await tx.prontuarioDraft.findUnique({
+        where: { id: session.draftId },
+        select: { id: true, state: true, structured: true },
+      });
+      if (!draft) throw new Error("Rascunho não encontrado.");
+      if (draft.state !== "AGUARDANDO_REVISAO") {
+        throw new Error(
+          "A anamnese só entra em rascunho ainda não aprovado. Use edição ou adendo.",
+        );
+      }
+
+      const template = await tx.anamneseTemplate.findUnique({
+        where: { id: templateId },
+        select: { id: true, name: true, questions: true },
+      });
+      if (!template) throw new Error("Modelo de anamnese não encontrado.");
+
+      // O modelo vem do banco, mas passa pelo schema: JSON de coluna não é
+      // tipo, é promessa — e esta promessa vira texto no prontuário.
+      const questions = z
+        .array(AnamneseQuestionSchema)
+        .parse(template.questions);
+
+      const composed = composeAnamnese(questions, answers);
+      const merged = mergeIntoStructured(
+        (draft.structured ?? {}) as Record<string, unknown>,
+        composed.fields,
+      );
+
+      await tx.prontuarioDraft.update({
+        where: { id: draft.id },
+        data: { structured: merged as object },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "anamnese.applied",
+          metadata: {
+            sessionId,
+            templateId: template.id,
+            templateName: template.name,
+            answered: composed.answered,
+          },
+        },
+      });
+      return composed.answered;
+    });
+
+    revalidatePath(`/encontros/${sessionId}/revisao`);
+    return { ok: true, data: { answered } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Falha ao aplicar a anamnese.",
+    };
+  }
 }
 
 /* ── Modelos de anamnese ──────────────────────────────────────────────── */

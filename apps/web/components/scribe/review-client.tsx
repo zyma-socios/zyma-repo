@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronUp, PenLine, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { prontuarioLock } from "@repo/core";
 import {
   CANONICAL_FIELDS,
   type CanonicalFieldKey,
@@ -36,7 +37,11 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { Textarea } from "@repo/ui/textarea";
-import { approveSession, discardSession, saveDraftEdits } from "@/lib/actions/scribe";
+import { approveSession, saveDraftEdits } from "@/lib/actions/scribe";
+import { editEntryWithinWindow } from "@/lib/actions/prontuario";
+import { AddendumPanel, type AddendumRow } from "./addendum-panel";
+import { AnamneseButton, type AnamneseTemplateOption } from "./anamnese-dialog";
+import { CancelEncounterDialog } from "./cancel-encounter-dialog";
 import { DocumentsPanel, type IssuedDocument } from "./documents-panel";
 import { ShareDialog, type ExistingShareLink } from "./share-dialog";
 
@@ -68,6 +73,9 @@ export function ReviewClient({
   initialEditedFields,
   transcript,
   approved,
+  addenda,
+  anamneseTemplates,
+  isAuthor,
   documents,
   shareLinks,
   canApprove,
@@ -85,9 +93,17 @@ export function ReviewClient({
   approved: {
     entryId: string;
     signedAt: string;
+    /** Assinatura ICP: trava na hora, independente dos 30 min (Épico 30). */
+    icpSignedAt: string | null;
     contentHash: string | null;
     content: StructuredProntuario;
   } | null;
+  /** Retificações já registradas (Épico 30). */
+  addenda: AddendumRow[];
+  /** Modelos de anamnese da clínica, para o botão de triagem. */
+  anamneseTemplates: AnamneseTemplateOption[];
+  /** É o autor do encontro? Só ele edita, aprova e adiciona adendo. */
+  isAuthor: boolean;
   documents: IssuedDocument[];
   shareLinks: ExistingShareLink[];
   canApprove: boolean;
@@ -110,9 +126,43 @@ export function ReviewClient({
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   const template = templates.find((t) => t.id === templateId) ?? templates[0];
-  const readOnly = !!approved;
+
+  /*
+   * TRAVA DE 30 MINUTOS (Épico 30).
+   *
+   * Antes deste épico `readOnly` era `!!approved`: aprovou, fechou. Agora
+   * existe uma janela — aprovado ainda edita por 30 min, e só depois vira
+   * adendo.
+   *
+   * O relógio corre no CLIENTE porque a janela fecha enquanto a tela está
+   * aberta: sem o tick, o médico continuaria vendo campos editáveis depois do
+   * prazo e só descobriria no erro do servidor. `prontuarioLock` é a MESMA
+   * função pura que a action consulta, então os dois nunca discordam sobre o
+   * estado — o que muda é só quando cada um pergunta.
+   */
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!approved) return;
+    const id = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(id);
+  }, [approved]);
+
+  const lock = approved
+    ? prontuarioLock(
+        {
+          signedAt: new Date(approved.signedAt),
+          icpSignedAt: approved.icpSignedAt ? new Date(approved.icpSignedAt) : null,
+        },
+        now,
+      )
+    : null;
+
+  const readOnly = !!approved && !!lock?.locked;
+  /** Aprovado, mas ainda dentro da janela: edita e salva na entry. */
+  const editingApproved = !!approved && !lock?.locked;
 
   const originals = useMemo(
     () =>
@@ -144,18 +194,37 @@ export function ReviewClient({
 
   async function save() {
     setSaving(true);
-    const res = await saveDraftEdits({
-      sessionId,
-      structured: buildStructured(),
-      editedFields: [...editedNow] as CanonicalFieldKey[],
-      templateId,
-    });
+    /*
+     * Dois destinos, e o certo depende da trava (Épico 30):
+     *
+     * - rascunho ainda não aprovado → `saveDraftEdits`, como sempre foi;
+     * - aprovado DENTRO da janela → `editEntryWithinWindow`, que sobrescreve o
+     *   `ProntuarioEntry` e recalcula o hash de integridade.
+     *
+     * Salvar no rascunho um prontuário já aprovado não teria efeito nenhum no
+     * registro — a entry é o que vale, e o médico acharia que corrigiu.
+     */
+    const res = editingApproved
+      ? await editEntryWithinWindow({
+          entryId: approved!.entryId,
+          structured: buildStructured(),
+        })
+      : await saveDraftEdits({
+          sessionId,
+          structured: buildStructured(),
+          editedFields: [...editedNow] as CanonicalFieldKey[],
+          templateId,
+        });
     setSaving(false);
     if (!res.ok) {
       toast.error(res.error);
+      // A janela pode ter fechado entre abrir a tela e clicar: recarregar traz
+      // o estado real, com o painel de adendo no lugar dos campos.
+      if (editingApproved) router.refresh();
       return;
     }
-    toast.success("Rascunho salvo.");
+    toast.success(editingApproved ? "Correção salva no prontuário." : "Rascunho salvo.");
+    if (editingApproved) router.refresh();
   }
 
   async function approve() {
@@ -192,6 +261,16 @@ export function ReviewClient({
                   minute: "2-digit",
                 })}
               </>
+            ) : editingApproved ? (
+              /* Contagem regressiva explícita: a pessoa precisa saber que a
+                 correção direta tem prazo ANTES de o prazo passar. */
+              <>
+                Aprovado. Você ainda pode corrigir direto por{" "}
+                <strong className="text-text">
+                  {Math.max(1, Math.ceil((lock?.remainingMs ?? 0) / 60_000))} min
+                </strong>
+                ; depois disso, só por adendo.
+              </>
             ) : (
               <>
                 A Zyma rascunhou, <strong className="text-text">a autoria é sua</strong>:
@@ -205,6 +284,8 @@ export function ReviewClient({
             <ShieldCheck aria-hidden />
             Aprovado
           </Badge>
+        ) : editingApproved ? (
+          <Badge variant="warning">Janela de correção aberta</Badge>
         ) : (
           <Badge variant="success">Rascunho pronto</Badge>
         )}
@@ -292,18 +373,25 @@ export function ReviewClient({
           {/* Barra de ações */}
           {!readOnly && (
             <div className="sticky bottom-20 z-10 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-border bg-surface p-3 shadow-md lg:bottom-4">
+              {/* "Descartar" virou "Cancelar encontro" (Épico 30): a ação
+                  agora exige motivo e explica o destino do prontuário antes de
+                  confirmar, em vez de descartar em um clique. */}
               <Button
                 type="button"
                 variant="ghost"
                 className="mr-auto text-danger hover:bg-danger/10"
-                onClick={() => discardSession({ sessionId })}
+                onClick={() => setCancelOpen(true)}
               >
-                Descartar
+                Cancelar encontro
               </Button>
+              {/* Anamnese só faz sentido antes de aprovar: é entrada de dado. */}
+              {!editingApproved && isAuthor && (
+                <AnamneseButton sessionId={sessionId} templates={anamneseTemplates} />
+              )}
               <Button type="button" variant="secondary" loading={saving} onClick={save}>
-                Salvar rascunho
+                {editingApproved ? "Salvar correção" : "Salvar rascunho"}
               </Button>
-              {canApprove && (
+              {canApprove && !editingApproved && (
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button type="button" loading={approving} className="text-on-primary">
@@ -317,11 +405,13 @@ export function ReviewClient({
                         Aprovar o prontuário?
                       </AlertDialogTitle>
                       <AlertDialogDescription>
-                        Você confirma a autoria deste registro. Após a aprovação o
-                        prontuário fica <strong>imutável</strong> (snapshot com
-                        hash de integridade) e não pode ser editado, apenas
-                        complementado em consultas futuras. A assinatura digital
-                        ICP-Brasil é um passo opcional depois da aprovação.
+                        Você confirma a autoria deste registro. Ele vira um
+                        snapshot com hash de integridade. Você tem{" "}
+                        <strong>30 minutos</strong> para corrigir o texto direto;
+                        depois disso o prontuário fecha e a correção passa a ser
+                        por <strong>adendo</strong>, que preserva o original. A
+                        assinatura digital ICP-Brasil é um passo opcional — e
+                        fecha o prontuário na hora.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -334,6 +424,18 @@ export function ReviewClient({
                 </AlertDialog>
               )}
             </div>
+          )}
+
+          {/* Prontuário fechado: some a edição, entra o adendo. A UI oferece
+              o caminho que existe, em vez de campos desabilitados sem
+              explicação. */}
+          {readOnly && lock && (
+            <AddendumPanel
+              entryId={approved.entryId}
+              addenda={addenda}
+              lockReason={lock.reason === "ASSINADO_ICP" ? "ASSINADO_ICP" : "PRAZO_EXPIRADO"}
+              canWrite={isAuthor && canApprove}
+            />
           )}
 
           {readOnly && approved.contentHash && (
@@ -378,20 +480,34 @@ export function ReviewClient({
             entryId={approved?.entryId ?? null}
             structured={approved?.content ?? buildStructured()}
             documents={documents}
-            enabled={readOnly && canApprove}
+            /*
+             * `!!approved`, e não `readOnly`: emitir documento depende de o
+             * prontuário estar APROVADO, não de estar travado. Com a janela de
+             * 30 min do Épico 30 os dois deixaram de ser sinônimos — usar
+             * `readOnly` aqui esconderia os documentos justamente nos primeiros
+             * 30 minutos, que é quando o médico costuma emiti-los.
+             */
+            enabled={!!approved && canApprove}
           />
 
-          {readOnly && canApprove && signatureSlot}
+          {!!approved && canApprove && signatureSlot}
 
           <ShareDialog
             patientId={patient.id}
             patientHasBirthDate={patient.hasBirthDate}
             entryId={approved?.entryId ?? null}
             existing={shareLinks}
-            enabled={readOnly && canApprove}
+            enabled={!!approved && canApprove}
           />
         </aside>
       </div>
+
+      <CancelEncounterDialog
+        sessionId={sessionId}
+        hasApprovedEntry={!!approved}
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+      />
     </div>
   );
 }

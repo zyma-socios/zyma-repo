@@ -92,6 +92,14 @@ export const AnamneseAnswersSchema = z.record(
 );
 export type AnamneseAnswers = z.infer<typeof AnamneseAnswersSchema>;
 
+/** Aplicação de um modelo ao rascunho de um encontro. */
+export const ApplyAnamneseSchema = z.object({
+  sessionId: IdSchema,
+  templateId: IdSchema,
+  answers: AnamneseAnswersSchema,
+});
+export type ApplyAnamneseInput = z.infer<typeof ApplyAnamneseSchema>;
+
 /**
  * Modelo PADRÃO semeado por clínica (`system: true`).
  *
