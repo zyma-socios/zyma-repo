@@ -673,7 +673,30 @@ export async function discardSession(input: unknown): Promise<ActionResult> {
       const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
       if (!session) throw new Error("Sessão não encontrada.");
       assertSessionAuthor(session, ctx);
+
+      /*
+       * TRAVA DO ÉPICO 30: descartar NUNCA toca encontro com prontuário
+       * aprovado.
+       *
+       * Este caminho é o "descartar" da tela de gravação, onde por construção
+       * ainda não existe `ProntuarioEntry` (sessão aprovada redireciona para a
+       * revisão). Mas server action é endpoint HTTP: sem esta checagem, ele é
+       * uma segunda porta que contorna a política de `cancelEncounter` e marca
+       * como DESCARTADO o rascunho de um registro clínico já assinado.
+       *
+       * Quem quer cancelar um encontro com prontuário usa `cancelEncounter`,
+       * que exige motivo e preserva o registro.
+       */
       if (session.draftId) {
+        const entry = await tx.prontuarioEntry.findUnique({
+          where: { draftId: session.draftId },
+          select: { id: true },
+        });
+        if (entry) {
+          throw new Error(
+            "Este encontro já tem prontuário aprovado e não pode ser descartado. Use Cancelar encontro.",
+          );
+        }
         await tx.prontuarioDraft.update({
           where: { id: session.draftId },
           data: { state: "DESCARTADO" },

@@ -229,7 +229,26 @@ export function toFhirBundle(registro: ClinicalExport): FhirBundle {
         : [],
       title: "Nota de prontuário",
       custodian: { reference: refOrganizacao },
-      section: secoesDaNota(nota.content),
+      /*
+       * As seções do conteúdo aprovado, e DEPOIS uma seção por adendo
+       * (Épico 30).
+       *
+       * O adendo entra como seção da MESMA Composition, e não como recurso
+       * separado, porque é isso que ele é: retificação daquela nota, que só
+       * faz sentido lida junto dela. Cada uma leva a data e o autor — sem
+       * isso, um leitor externo não distingue o texto original da correção
+       * feita três semanas depois, que é exatamente a distinção que o CFM
+       * exige preservar.
+       */
+      section: [
+        ...secoesDaNota(nota.content),
+        ...nota.addenda.map((a) => ({
+          title: `Adendo de ${a.createdAt.slice(0, 10)}${a.practitionerName ? ` — ${a.practitionerName}` : ""}`,
+          // `narrativa` é o mesmo helper das outras seções: escapa o XHTML.
+          // Texto clínico digitado por pessoa contém "<" e "&".
+          text: narrativa(a.text),
+        })),
+      ],
       /*
        * Integridade: o sha-256 do conteúdo aprovado viaja junto. Não há campo
        * padrão para hash em Composition, então vai como extensão declarada —

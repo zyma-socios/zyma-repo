@@ -19,6 +19,10 @@ export * from "./encounter/rules";
 
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
+// Trava de 30 min (edição vs adendo) e política de cancelamento (Épico 30)
+export * from "./prontuario/lock";
+// Composição da anamnese dirigida nos campos canônicos (Épico 30)
+export * from "./prontuario/anamnese";
 export type { ProntuarioRepository, AuditRepository } from "./prontuario/repository";
 export { ProntuarioService, type ProntuarioServiceDeps } from "./prontuario/service";
 export {

@@ -1,10 +1,17 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { FileClock } from "lucide-react";
-import { can, type StructuredProntuario, type TemplateSection } from "@repo/contracts";
+import {
+  AnamneseQuestionSchema,
+  can,
+  type StructuredProntuario,
+  type TemplateSection,
+} from "@repo/contracts";
+import { withTenant } from "@repo/db";
 import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
+import { ensureAnamneseTemplates } from "@/lib/anamnese";
 import { ensureTemplates } from "@/lib/actions/scribe";
 import { getSignatureState } from "@/lib/actions/signature";
 import { EmptyState } from "@/components/dashboard/empty-state";
@@ -89,7 +96,12 @@ export default async function RevisaoPage({
     redirect(`/encontros/${sessionId}`);
   }
 
-  const [documents, shareLinks, signature] = await Promise.all([
+  // Épico 30. `ensureAnamneseTemplates` é seed lazy (mesmo padrão do kanban e
+  // do plano de contas): a clínica nova ganha o modelo padrão na primeira vez
+  // que abre uma revisão.
+  await withTenant(ctx.tenantId, (tx) => ensureAnamneseTemplates(tx, ctx.tenantId));
+
+  const [documents, shareLinks, signature, addendaRows, anamneseRows] = await Promise.all([
     db.document.findMany({
       where: { patientId: patient.id, ...(draft.entry ? { entryId: draft.entry.id } : {}) },
       orderBy: { createdAt: "desc" },
@@ -105,7 +117,38 @@ export default async function RevisaoPage({
         })
       : Promise.resolve([]),
     getSignatureState(),
+    draft.entry
+      ? db.prontuarioAddendum.findMany({
+          where: { entryId: draft.entry.id },
+          orderBy: { createdAt: "asc" },
+        })
+      : Promise.resolve([]),
+    db.anamneseTemplate.findMany({ orderBy: [{ system: "desc" }, { name: "asc" }] }),
   ]);
+
+  // Nome do autor do adendo: `user` é camada de auth (sem RLS), e os ids vêm
+  // de linhas já lidas sob RLS acima — mesma procedência do resto da tela.
+  const addendumAuthorIds = [...new Set(addendaRows.map((a) => a.authorId))];
+  const addendumAuthors = addendumAuthorIds.length
+    ? await (await import("@repo/db")).prisma.user.findMany({
+        where: { id: { in: addendumAuthorIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const addendumAuthorName = new Map(addendumAuthors.map((u) => [u.id, u.name]));
+
+  const addenda = addendaRows.map((a) => ({
+    id: a.id,
+    text: a.text,
+    createdAtISO: a.createdAt.toISOString(),
+    authorName: addendumAuthorName.get(a.authorId) ?? null,
+  }));
+
+  const anamneseTemplates = anamneseRows.map((t) => ({
+    id: t.id,
+    name: t.name,
+    questions: AnamneseQuestionSchema.array().parse(t.questions),
+  }));
 
   // Assinatura ICP (Épico 5): só o autor assina os próprios documentos.
   const signableDocuments = documents
@@ -152,11 +195,17 @@ export default async function RevisaoPage({
             ? {
                 entryId: draft.entry.id,
                 signedAt: draft.entry.signedAt.toISOString(),
+                icpSignedAt: draft.entry.icpSignedAt?.toISOString() ?? null,
                 contentHash: draft.entry.contentHash,
                 content: draft.entry.content as unknown as StructuredProntuario,
               }
             : null
         }
+        addenda={addenda}
+        anamneseTemplates={anamneseTemplates}
+        // Autoria do Épico 14: quem CONDUZIU o encontro. É o servidor que
+        // responde — o cliente só usa para escolher o que mostrar.
+        isAuthor={session.professionalId === ctx.userId}
         documents={documents.map((d) => ({
           id: d.id,
           kind: d.kind,
