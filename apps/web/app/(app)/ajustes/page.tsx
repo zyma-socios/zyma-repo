@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import {
   ChevronRight,
   ClipboardList,
@@ -21,26 +20,47 @@ import { Reveal } from "@/components/dashboard/reveal";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Ajustes" };
 
-/** Ajustes é só para ADMIN — checagem no server, não só na UI (handoff §11). */
+/**
+ * Hub de Ajustes — cada card gateado pelo SEU papel, não a página inteira.
+ *
+ * Era ADMIN-only com `redirect`, mas isso escondia "Meu perfil" (que é de
+ * todos) e "Prontuário" (que é do médico) de quem não é admin — os dois viviam
+ * aqui e não apareciam para ninguém fora da gestão. Agora todo papel abre o
+ * hub e vê só o que pode acessar; como "Meu perfil" é universal, a página nunca
+ * fica vazia, então não há mais redirect.
+ *
+ * O gate de cada área continua na PRÓPRIA área (a página de Usuários checa
+ * `team:read`, a de Prontuário checa `prontuario:create`); aqui é só o que o
+ * hub OFERECE, e ele não oferece o que a pessoa não alcança.
+ */
 export default async function AjustesPage() {
   const ctx = await requireAppContext();
-  if (!can(ctx.memberRole, "team", "read")) redirect("/");
 
   const db = await tenantDb();
-  // Estado vivo de cada área (Épico 16, Bloco 4.1): três cards com só o nome
-  // liam como "faltam cards". Mostrando o estado atual, o menu vira painel e
-  // a pessoa já sabe se precisa entrar.
+
+  const podeEquipe = can(ctx.memberRole, "team", "read");
+  const podeCobranca = can(ctx.memberRole, "billing", "manage");
+  const podeFinanceiro = can(ctx.memberRole, "financeiro", "manage_settings");
   const podeAtender = can(ctx.memberRole, "prontuario", "create");
 
+  // Estado vivo de cada área (Épico 16, Bloco 4.1) — só busca o que o papel vê.
   const [members, pendingInvites, subscription, accounts, categories, anamneseTemplates] =
     await Promise.all([
-      prisma.member.count({ where: { organizationId: ctx.tenantId } }),
-      prisma.invitation.count({
-        where: { organizationId: ctx.tenantId, status: "pending" },
-      }),
-      getSubscription(ctx.tenantId),
-      db.financeAccount.count({ where: { archived: false } }),
-      db.financeCategory.count({ where: { archived: false } }),
+      podeEquipe
+        ? prisma.member.count({ where: { organizationId: ctx.tenantId } })
+        : Promise.resolve(0),
+      podeEquipe
+        ? prisma.invitation.count({
+            where: { organizationId: ctx.tenantId, status: "pending" },
+          })
+        : Promise.resolve(0),
+      podeCobranca ? getSubscription(ctx.tenantId) : Promise.resolve(null),
+      podeFinanceiro
+        ? db.financeAccount.count({ where: { archived: false } })
+        : Promise.resolve(0),
+      podeFinanceiro
+        ? db.financeCategory.count({ where: { archived: false } })
+        : Promise.resolve(0),
       podeAtender ? db.anamneseTemplate.count() : Promise.resolve(0),
     ]);
 
@@ -65,54 +85,63 @@ export default async function AjustesPage() {
 
   const items = [
     {
-      // Primeiro item de propósito: é o único que não é da clínica, e é o que
-      // faltava por completo até o Épico 20.
+      // Primeiro de propósito: é o único que não é da clínica, e o único que
+      // TODO papel enxerga — por isso o hub nunca fica vazio.
       href: "/ajustes/perfil",
       icon: UserRound,
       title: "Meu perfil",
       description: "Seu nome, e-mail de acesso, senha e aparência.",
       state: ctx.userEmail,
     },
-    {
-      href: "/ajustes/usuarios",
-      icon: Users,
-      title: "Usuários",
-      description: "Equipe da clínica: convites, papéis e remoção.",
-      state: [
-        plural(members, "membro", "membros"),
-        pendingInvites > 0
-          ? plural(pendingInvites, "convite pendente", "convites pendentes")
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    },
-    {
-      href: "/ajustes/cobranca",
-      icon: CreditCard,
-      title: "Cobrança",
-      description: "Plano, status da assinatura e portal de pagamento.",
-      state: cobrancaState,
-    },
-    {
-      href: "/ajustes/financeiro",
-      icon: Wallet,
-      title: "Financeiro",
-      description: "Contas, categorias, repasses e preços por tipo de consulta.",
-      state: [
-        plural(accounts, "conta", "contas"),
-        plural(categories, "categoria", "categorias"),
-      ].join(" · "),
-    },
+    ...(podeEquipe
+      ? [
+          {
+            href: "/ajustes/usuarios",
+            icon: Users,
+            title: "Usuários",
+            description: "Equipe da clínica: convites, papéis e remoção.",
+            state: [
+              plural(members, "membro", "membros"),
+              pendingInvites > 0
+                ? plural(pendingInvites, "convite pendente", "convites pendentes")
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          },
+        ]
+      : []),
+    ...(podeCobranca
+      ? [
+          {
+            href: "/ajustes/cobranca",
+            icon: CreditCard,
+            title: "Cobrança",
+            description: "Plano, status da assinatura e portal de pagamento.",
+            state: cobrancaState,
+          },
+        ]
+      : []),
+    ...(podeFinanceiro
+      ? [
+          {
+            href: "/ajustes/financeiro",
+            icon: Wallet,
+            title: "Financeiro",
+            description: "Contas, categorias, repasses e preços por tipo de consulta.",
+            state: [
+              plural(accounts, "conta", "contas"),
+              plural(categories, "categoria", "categorias"),
+            ].join(" · "),
+          },
+        ]
+      : []),
     /*
      * Prontuário (Épico 30) — só para quem ATENDE.
      *
-     * Anamnese é roteiro clínico: quem monta é quem usa, e gestor puro não tem
-     * o que fazer aqui. Esta página inteira já exige ADMIN (`team:read`), então
-     * o card aparece para quem acumula ADMIN e MEDICO — o caso do consultório
-     * solo. O médico sem ADMIN chega pelo link dentro do próprio encontro, no
-     * diálogo de anamnese; a rota é gateada por `prontuario:create`, não por
-     * este menu.
+     * Anamnese é roteiro clínico: quem monta é quem usa. O médico chega aqui
+     * pela sidebar (o grupo Ajustes agora aparece para ele) ou pelo link dentro
+     * do diálogo de anamnese. A rota é gateada por `prontuario:create`.
      */
     ...(podeAtender
       ? [
@@ -133,7 +162,7 @@ export default async function AjustesPage() {
       <Reveal>
         <PageHeader
           title="Ajustes"
-          description="Configurações da clínica. Escolha uma área para começar."
+          description="Sua conta e as áreas que você pode configurar."
         />
       </Reveal>
       <Reveal index={1}>
