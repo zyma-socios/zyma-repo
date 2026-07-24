@@ -130,6 +130,61 @@ export default async function PatientPage({
         })
       : Promise.resolve([]),
   ]);
+  /*
+   * Procedimentos deste paciente (Épico 31). Recorte por `type`, não tabela
+   * nova. `DESCARTADA` fica de fora: encontro cancelado não é procedimento
+   * realizado.
+   */
+  const podeVerMetadado = can(ctx.memberRole, "prontuario", "read_metadata");
+
+  const procedimentoRows = podeVerMetadado
+    ? await db.consultationSession.findMany({
+        where: {
+          patientId: patient.id,
+          type: "PROCEDIMENTO",
+          state: { not: "DESCARTADA" },
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: 50,
+        select: { id: true, state: true, updatedAt: true, draftId: true },
+      })
+    : [];
+
+  /*
+   * ⚠️ O título vem de `queixaPrincipal` do rascunho — que para um
+   * procedimento é o que foi FEITO no paciente ("drenagem de abscesso em
+   * antebraço direito"). Isso é CONTEÚDO CLÍNICO, não metadado.
+   *
+   * A primeira versão desta aba carregava e mostrava esse texto para qualquer
+   * um que abrisse a ficha, inclusive SECRETARIA — exatamente o padrão dos dois
+   * achados críticos do Épico 14. O gate é `read_content`, e ele é aplicado
+   * ANTES da consulta: quem não pode ver não faz o servidor nem ler.
+   *
+   * Sem essa concessão a aba ainda funciona — mostra que houve procedimento,
+   * quando e em que estado. É o que `read_metadata` autoriza.
+   */
+  const procDraftIds = canSeeProntuario
+    ? procedimentoRows.map((p) => p.draftId).filter((v): v is string => !!v)
+    : [];
+  const procDrafts = procDraftIds.length
+    ? await db.prontuarioDraft.findMany({
+        where: { id: { in: procDraftIds } },
+        select: { id: true, structured: true },
+      })
+    : [];
+  const tituloPorDraft = new Map(
+    procDrafts.map((d) => [
+      d.id,
+      (d.structured as { queixaPrincipal?: string } | null)?.queixaPrincipal ?? null,
+    ]),
+  );
+  const procedimentos = procedimentoRows.map((p) => ({
+    id: p.id,
+    state: p.state,
+    updatedAt: p.updatedAt,
+    titulo: p.draftId ? (tituloPorDraft.get(p.draftId) ?? null) : null,
+  }));
+
   const issuerName = new Map(issuers.map((u) => [u.id, u.name]));
   const sessionByDraft = new Map(docSessions.map((s) => [s.draftId, s.id]));
   const documentRows: DocumentRow[] = patientDocs.map((doc) => ({
@@ -335,6 +390,73 @@ export default async function PatientPage({
     </div>
   );
 
+  /*
+   * Aba de PROCEDIMENTOS (Épico 31).
+   *
+   * Não é uma entidade nova: procedimento é um TIPO de encontro desde o Épico
+   * 29, então esta aba é um recorte da mesma tabela. Criar um modelo
+   * `Procedimento` ao lado significaria registrar a mesma coisa em dois lugares
+   * — e o Épico 30 já mostrou o custo disso quando decidiu que a anamnese
+   * escreve no prontuário em vez de guardar ao lado.
+   *
+   * Só metadado (o quê, quando, situação): o conteúdo clínico continua atrás do
+   * gate de `read_content`, na tela do encontro.
+   */
+  const procedimentosTab = (
+    <div className="max-w-2xl sm:max-w-full">
+      <h2 className="mb-4 text-h2">Procedimentos</h2>
+      {!podeVerMetadado ? (
+        <p className="text-small text-text-2">
+          Você não tem acesso ao histórico clínico deste paciente.
+        </p>
+      ) : procedimentos.length === 0 ? (
+        <EmptyState
+          icon={<Stethoscope strokeWidth={1.5} />}
+          title="Nenhum procedimento registrado"
+          description="Procedimentos deste paciente aparecem aqui. Registre um pelo botão Novo encontro, escolhendo o tipo Procedimento."
+          action={
+            canSeeProntuario ? (
+              <Button asChild size="md">
+                <Link href={`/encontros/novo?patient=${patient.id}`}>
+                  <Mic aria-hidden className="size-4" strokeWidth={1.5} />
+                  Novo encontro
+                </Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <ol className="flex flex-col gap-2">
+          {procedimentos.map((p) => (
+            <li
+              key={p.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-label text-text">
+                  {p.titulo ?? "Procedimento"}
+                </p>
+                <p className="text-xs tabular-nums text-text-2">
+                  {format(p.updatedAt, "d 'de' MMMM 'de' yyyy · HH:mm", {
+                    locale: ptBR,
+                  })}
+                </p>
+              </div>
+              <Badge variant={p.state === "APROVADA" ? "primary" : "success"}>
+                {p.state === "APROVADA" ? "Concluído" : "Rascunho"}
+              </Badge>
+              {canSeeProntuario && (
+                <Button asChild variant="secondary" size="md">
+                  <Link href={`/encontros/${p.id}/revisao`}>Abrir</Link>
+                </Button>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+
   const documentosTab = canSeeDocuments ? (
     <Suspense fallback={null}>
       <DocumentsList documents={documentRows} variant="compact" />
@@ -474,6 +596,7 @@ export default async function PatientPage({
           <PatientTabs
             overview={overview}
             consultas={consultasTab}
+            procedimentos={procedimentosTab}
             documentos={documentosTab}
             dados={dadosTab}
           />

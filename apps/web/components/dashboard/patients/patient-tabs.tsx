@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
 
-const VALID = ["visao-geral", "consultas", "documentos", "dados"] as const;
+const VALID = ["visao-geral", "consultas", "procedimentos", "documentos", "dados"] as const;
 
 /**
  * Tabs da ficha, controladas pela URL (?tab=…): links como "Editar" →
@@ -14,11 +14,14 @@ const VALID = ["visao-geral", "consultas", "documentos", "dados"] as const;
 export function PatientTabs({
   overview,
   consultas,
+  procedimentos,
   documentos,
   dados,
 }: {
   overview: React.ReactNode;
   consultas: React.ReactNode;
+  /** Aba de procedimentos (Épico 31): o que já foi feito neste paciente. */
+  procedimentos: React.ReactNode;
   documentos: React.ReactNode;
   dados: React.ReactNode;
 }) {
@@ -44,11 +47,13 @@ export function PatientTabs({
       <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
         <TabsTrigger value="visao-geral">Visão geral</TabsTrigger>
         <TabsTrigger value="consultas">Encontros</TabsTrigger>
+        <TabsTrigger value="procedimentos">Procedimentos</TabsTrigger>
         <TabsTrigger value="documentos">Documentos</TabsTrigger>
         <TabsTrigger value="dados">Dados</TabsTrigger>
       </TabsList>
       <TabsContent value="visao-geral">{overview}</TabsContent>
       <TabsContent value="consultas">{consultas}</TabsContent>
+      <TabsContent value="procedimentos">{procedimentos}</TabsContent>
       <TabsContent value="documentos">{documentos}</TabsContent>
       <TabsContent value="dados">{dados}</TabsContent>
     </Tabs>
