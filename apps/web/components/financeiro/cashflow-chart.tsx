@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { ChartNoAxesColumn, TrendingUp } from "lucide-react";
+import { rollupCashflow } from "@repo/core";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { brl, type DailyPointDTO, type MonthlyPointDTO } from "./types";
 
@@ -20,6 +21,13 @@ import { brl, type DailyPointDTO, type MonthlyPointDTO } from "./types";
  * - Cor só por token. Eixo/rótulo em `var(--muted)` (nunca `var(--border)`,
  *   que é divisória e tem ~1,3:1 no escuro).
  * - "Previsto" é HACHURA + contorno, não opacidade: opacidade 0.25 dava ~1,4:1.
+ *
+ * Épico 28 — MODOS DE VISUALIZAÇÃO. O gráfico deixou de desenhar sempre a
+ * mesma coisa: a pessoa escolhe entre fluxo de caixa, só receitas, só despesas
+ * e receita × despesa. Isso não é enfeite, é o que engrossa a barra — em modo
+ * de série única cabe UMA barra por dia em vez de duas, e a mesma largura de
+ * tela vira barra do dobro do tamanho. Nos modos sem a linha de saldo o eixo
+ * da direita também some, devolvendo ~50px de área de desenho.
  */
 
 /* ── formatação ────────────────────────────────────────────────────────── */
@@ -40,6 +48,23 @@ function brlCompact(cents: number): string {
 
 const dayLabel = (date: string, pattern = "d MMM") =>
   format(new Date(`${date}T12:00:00`), pattern, { locale: ptBR });
+
+/**
+ * Rótulo de um ponto, que pode ser um dia ou um BLOCO de dias (ver
+ * `rollupCashflow`). "8 a 14 jul" em vez de "8 jul": um bloco rotulado com a
+ * data de início mente sobre o que a barra soma.
+ */
+const pointLabel = (
+  p: { date: string; endDate?: string },
+  pattern = "d MMM",
+  /* Início abreviado ("1 a 7 jul") economiza espaço no eixo, mas numa tabela
+     lida em voz alta "1 a 07/07/2026" soa truncado: lá as duas pontas vêm
+     completas. */
+  startPattern = "d",
+) =>
+  p.endDate
+    ? `${dayLabel(p.date, startPattern)} a ${dayLabel(p.endDate, pattern)}`
+    : dayLabel(p.date, pattern);
 
 const monthLabel = (month: string, pattern = "MMM") =>
   format(new Date(`${month}-15T12:00:00`), pattern, { locale: ptBR });
@@ -293,34 +318,204 @@ function LegendItem({ children, swatch }: { children: React.ReactNode; swatch: R
   );
 }
 
+/* ── modos de visualização ─────────────────────────────────────────────── */
+
+export type CashflowMode = "fluxo" | "receitas" | "despesas" | "comparativo";
+
+/**
+ * Estado de UI, não contrato: o servidor manda a série completa e o modo só
+ * escolhe o que desenhar dela. Trocar de modo não vai ao servidor, então a
+ * resposta é instantânea — que é metade do motivo de o seletor existir.
+ */
+export const CASHFLOW_MODES: {
+  value: CashflowMode;
+  label: string;
+  /** Frase curta sob o título: o que ESTE modo responde. */
+  caption: string;
+  showIn: boolean;
+  showOut: boolean;
+  /** Linha de saldo acumulado (e, com ela, o segundo eixo à direita). */
+  showBalance: boolean;
+}[] = [
+  {
+    value: "fluxo",
+    label: "Fluxo de caixa",
+    caption: "Entradas e saídas por dia, com o saldo acumulado.",
+    showIn: true,
+    showOut: true,
+    showBalance: true,
+  },
+  {
+    value: "receitas",
+    label: "Receitas",
+    caption: "Só o que entrou e o que ainda está previsto entrar.",
+    showIn: true,
+    showOut: false,
+    showBalance: false,
+  },
+  {
+    value: "despesas",
+    label: "Despesas",
+    caption: "Só o que saiu e o que ainda está previsto sair.",
+    showIn: false,
+    showOut: true,
+    showBalance: false,
+  },
+  {
+    value: "comparativo",
+    label: "Receita × despesa",
+    caption: "As duas lado a lado, sem a linha de saldo atrapalhar.",
+    showIn: true,
+    showOut: true,
+    showBalance: false,
+  },
+];
+
+export const cashflowMode = (value: CashflowMode) =>
+  CASHFLOW_MODES.find((m) => m.value === value) ?? CASHFLOW_MODES[0]!;
+
+/**
+ * Seletor de modo em rádios NATIVOS escondidos sob os rótulos.
+ *
+ * Poderia ser um `role="radiogroup"` com botões e `aria-checked`, mas aí eu
+ * teria que reimplementar navegação por setas, `roving tabindex` e o
+ * anúncio de "2 de 4" — tudo isso o rádio nativo já faz, em qualquer leitor
+ * de tela, de graça. O input fica com `sr-only` e o visual mora no `<label>`,
+ * que continua sendo um alvo de toque de 44px.
+ */
+export function CashflowModePicker({
+  value,
+  onChange,
+  idPrefix,
+}: {
+  value: CashflowMode;
+  onChange: (mode: CashflowMode) => void;
+  idPrefix: string;
+}) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="sr-only">Forma de visualização do gráfico</legend>
+      {/* Rola de lado só se não couber; em 375px os quatro quebram em duas
+          linhas em vez de virar carrossel escondido. */}
+      <div className="flex flex-wrap gap-1 rounded-md border border-border bg-surface-2 p-1">
+        {CASHFLOW_MODES.map((mode) => {
+          const checked = mode.value === value;
+          return (
+            <label
+              key={mode.value}
+              htmlFor={`${idPrefix}-${mode.value}`}
+              className={[
+                "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm px-3 text-label transition-colors",
+                "has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                checked
+                  ? "bg-primary text-on-primary"
+                  : "text-text-2 hover:bg-surface hover:text-text",
+              ].join(" ")}
+            >
+              <input
+                id={`${idPrefix}-${mode.value}`}
+                type="radio"
+                name={`${idPrefix}-modo`}
+                value={mode.value}
+                checked={checked}
+                onChange={() => onChange(mode.value)}
+                className="sr-only"
+              />
+              {mode.label}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 /* ── gráfico diário ────────────────────────────────────────────────────── */
 
-export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
+export function DailyCashflowChart({
+  points: dailyPoints,
+  mode = "fluxo",
+}: {
+  points: DailyPointDTO[];
+  mode?: CashflowMode;
+}) {
   const { ref, width } = useContainerWidth(720);
   const reducedMotion = usePrefersReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const uid = useId();
 
+  const spec = cashflowMode(mode);
+  const singleSeries = spec.showIn !== spec.showOut;
+
   const narrow = width < 480;
+
+  /*
+   * AGRUPAMENTO NO CELULAR — a outra metade de "barras mais grossas".
+   *
+   * Um mês inteiro num aparelho de 375px deixa ~213px de área de desenho:
+   * 6,9px por dia, para DUAS barras. Nenhum fator de largura conserta isso —
+   * não existe pixel para distribuir. Engrossar de verdade exige mostrar
+   * menos pontos, e é o que o bloco semanal faz: cinco barras de ~20px no
+   * lugar de trinta e uma de 2,9px.
+   *
+   * O corte é por LARGURA DISPONÍVEL, não por "é celular": um tablet estreito
+   * ou uma janela espremida têm o mesmo problema. E o agrupamento não muda
+   * nenhum total — `rollupCashflow` é somatório de fluxo com saldo do último
+   * dia, provado em cashflow.test.ts.
+   */
+  const { points, blockDays } = useMemo(() => {
+    /*
+     * O gatilho é a barra ficar FINA DEMAIS (menos de 6px), não "é celular".
+     * Assim o desktop com um mês continua diário — 8px por barra é legível e é
+     * exatamente o que a reunião viu — e só agrupa quem realmente não tem
+     * pixel: o telefone, ou uma janela espremida, ou um período de 12 meses.
+     */
+    const seriesPerSlot = singleSeries ? 1 : 2;
+    const minSlot = seriesPerSlot * 6 + 3;
+    const drawable = Math.max(width - (narrow ? 96 : 124), 120);
+    const maxPoints = Math.max(4, Math.floor(drawable / minSlot));
+    if (dailyPoints.length <= maxPoints) {
+      return { points: dailyPoints, blockDays: 1 };
+    }
+
+    /*
+     * Agrupa em SEMANAS, não em "o menor bloco que couber". Um bloco de 3 dias
+     * não quer dizer nada para quem administra consultório; uma semana quer, e
+     * o eixo passa a se ler como calendário. Só passa de 7 quando nem a semana
+     * cabe (o caso de um período de um ano).
+     */
+    const size =
+      Math.ceil(dailyPoints.length / 7) <= maxPoints
+        ? 7
+        : Math.ceil(dailyPoints.length / maxPoints / 7) * 7;
+    return { points: rollupCashflow(dailyPoints, size), blockDays: size };
+  }, [dailyPoints, narrow, singleSeries, width]);
+
+  const grouped = blockDays > 1;
   const font = narrow ? AXIS_FONT_NARROW : AXIS_FONT;
   // Altura mínima legível: por aspect-ratio o gráfico encolhia para ~114px.
-  const H = narrow ? 240 : 300;
+  // Épico 28: o gráfico virou o topo do painel, então ganhou altura — a queixa
+  // era justamente "barra fina", e barra fina e baixa some duas vezes.
+  const H = narrow ? 260 : 340;
   const W = Math.max(width, 280);
   const PAD = {
     top: 14,
-    right: narrow ? 48 : 62,
+    // Sem linha de saldo não existe segundo eixo: ~50px voltam para o desenho.
+    right: spec.showBalance ? (narrow ? 48 : 62) : 14,
     bottom: 34,
     left: narrow ? 48 : 62,
   };
   const innerW = Math.max(W - PAD.left - PAD.right, 10);
   const innerH = H - PAD.top - PAD.bottom;
 
+  const inOf = (p: DailyPointDTO) => p.realizadoInCents + p.previstoInCents;
+  const outOf = (p: DailyPointDTO) => p.realizadoOutCents + p.previstoOutCents;
+
+  // Movimento DO MODO, não do período: em "Despesas", um mês só de receitas
+  // tem movimento e mesmo assim não há nada para desenhar. Sem este recorte a
+  // tela mostraria eixos vazios e deixaria a pessoa procurando a barra.
   const hasMovement = points.some(
-    (p) =>
-      p.realizadoInCents !== 0 ||
-      p.realizadoOutCents !== 0 ||
-      p.previstoInCents !== 0 ||
-      p.previstoOutCents !== 0,
+    (p) => (spec.showIn && inOf(p) !== 0) || (spec.showOut && outOf(p) !== 0),
   );
 
   // O empty state precisa olhar MOVIMENTO, não quantidade de pontos:
@@ -330,26 +525,52 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
     return (
       <EmptyState
         icon={<TrendingUp />}
-        title="Sem movimento no período"
-        description="Nenhuma entrada ou saída foi lançada nas datas selecionadas. Ajuste o período ou registre um lançamento."
+        title={
+          spec.showIn && spec.showOut
+            ? "Sem movimento no período"
+            : spec.showIn
+              ? "Nenhuma receita no período"
+              : "Nenhuma despesa no período"
+        }
+        description={
+          spec.showIn && spec.showOut
+            ? "Nenhuma entrada ou saída foi lançada nas datas selecionadas. Ajuste o período ou registre um lançamento."
+            : "Ajuste o período, troque a forma de visualização ou registre um lançamento."
+        }
       />
     );
   }
 
   const maxBar = Math.max(
     ...points.map((p) =>
-      Math.max(
-        p.realizadoInCents + p.previstoInCents,
-        p.realizadoOutCents + p.previstoOutCents,
-      ),
+      Math.max(spec.showIn ? inOf(p) : 0, spec.showOut ? outOf(p) : 0),
     ),
   );
   const accValues = points.map((p) => p.accumulatedCents);
-  const barDomain = alignedDomain(0, maxBar, 4);
-  const accDomain = alignedDomain(Math.min(...accValues), Math.max(...accValues), 4);
+  // Menos gridlines que o Épico 16 (4 → 3): o pedido foi "menos cara de
+  // planilha", e linha horizontal é exatamente o que faz gráfico parecer
+  // tabela. Três intervalos ainda dão referência para ler altura.
+  const INTERVALS = 3;
+  const barDomain = alignedDomain(0, maxBar, INTERVALS);
+  const accDomain = alignedDomain(
+    Math.min(...accValues),
+    Math.max(...accValues),
+    INTERVALS,
+  );
 
   const slot = innerW / points.length;
-  const barW = Math.max(2, Math.min(10, slot * 0.34));
+  /*
+   * A queixa da reunião: "as barras são finas". Eram — `slot * 0.34` com teto
+   * de 10px, com DUAS barras disputando o mesmo slot.
+   *
+   * Agora a largura depende de quantas séries o modo desenha. Série única
+   * ocupa o slot quase inteiro (0,62 com teto de 34px); duas séries dividem
+   * (0,42 cada, teto 22px) e ainda assim ficam bem mais grossas que antes,
+   * porque o teto subiu e o fator também.
+   */
+  const barW = singleSeries
+    ? Math.max(3, Math.min(34, slot * 0.62))
+    : Math.max(2, Math.min(22, slot * 0.42));
   const baseY = PAD.top + innerH;
 
   const yBar = (v: number) =>
@@ -367,17 +588,49 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
 
   const point = active !== null ? points[active] : undefined;
 
-  const describe = (p: DailyPointDTO) =>
-    `${dayLabel(p.date, "d 'de' MMMM")}: entradas ${brl(p.realizadoInCents)}, previsto a receber ${brl(p.previstoInCents)}, saídas ${brl(p.realizadoOutCents)}, previsto a pagar ${brl(p.previstoOutCents)}, saldo acumulado ${brl(p.accumulatedCents)}`;
+  /**
+   * Descrição por dia para o leitor de tela. Segue o MODO: anunciar saída em
+   * "Receitas" descreveria um desenho que não está na tela.
+   */
+  const describe = (p: DailyPointDTO) => {
+    const parts = [pointLabel(p, "d 'de' MMMM", "d 'de' MMMM")];
+    if (spec.showIn) {
+      parts.push(
+        `entradas ${brl(p.realizadoInCents)}`,
+        `previsto a receber ${brl(p.previstoInCents)}`,
+      );
+    }
+    if (spec.showOut) {
+      parts.push(
+        `saídas ${brl(p.realizadoOutCents)}`,
+        `previsto a pagar ${brl(p.previstoOutCents)}`,
+      );
+    }
+    if (spec.showBalance) parts.push(`saldo acumulado ${brl(p.accumulatedCents)}`);
+    return `${parts[0]}: ${parts.slice(1).join(", ")}`;
+  };
+
+  /** Área sob a linha de saldo: fecha na baseline e volta ao começo. */
+  const accArea = spec.showBalance
+    ? `${points
+        .map(
+          (p, i) =>
+            `${i === 0 ? "M" : "L"}${cxOf(i).toFixed(1)},${yAcc(p.accumulatedCents).toFixed(1)}`,
+        )
+        .join(" ")} L${cxOf(points.length - 1).toFixed(1)},${baseY} L${cxOf(0).toFixed(1)},${baseY} Z`
+    : "";
 
   return (
     <figure className="flex flex-col gap-2">
       {/* Duas escalas exigem rótulo explícito: barras e linha NÃO são
-          comparáveis entre si. */}
-      <div className="flex items-baseline justify-between gap-2 text-overline uppercase text-muted">
-        <span>Esq.: movimento do dia</span>
-        <span>Dir.: saldo acumulado</span>
-      </div>
+          comparáveis entre si. Sem a linha de saldo não há segunda escala, e
+          a legenda de eixo vira ruído — some junto. */}
+      {spec.showBalance && (
+        <div className="flex items-baseline justify-between gap-2 text-overline uppercase text-muted">
+          <span>Esq.: movimento do dia</span>
+          <span>Dir.: saldo acumulado</span>
+        </div>
+      )}
 
       <div ref={ref} className="relative w-full">
         <svg
@@ -390,6 +643,11 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
           <defs>
             <HatchPattern id={`${uid}-in`} color="var(--primary)" />
             <HatchPattern id={`${uid}-out`} color="var(--danger)" />
+            {/* Preenchimento da área do saldo: some ao chegar na baseline. */}
+            <linearGradient id={`${uid}-acc`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--text)" stopOpacity="0.1" />
+              <stop offset="100%" stopColor="var(--text)" stopOpacity="0" />
+            </linearGradient>
           </defs>
 
           {/* gridlines + eixo esquerdo (movimento) e direito (saldo) */}
@@ -404,7 +662,7 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
                   x2={W - PAD.right}
                   y2={y}
                   stroke="var(--muted)"
-                  strokeOpacity={i === 0 ? 0.9 : 0.18}
+                  strokeOpacity={i === 0 ? 0.9 : 0.14}
                   strokeWidth="1"
                 />
                 <text
@@ -416,21 +674,29 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
                 >
                   {brlCompact(tick)}
                 </text>
-                <text
-                  x={W - PAD.right + 8}
-                  y={y + font / 3}
-                  fontSize={font}
-                  fill="var(--muted)"
-                  textAnchor="start"
-                >
-                  {brlCompact(accTick)}
-                </text>
+                {spec.showBalance && (
+                  <text
+                    x={W - PAD.right + 8}
+                    y={y + font / 3}
+                    fontSize={font}
+                    fill="var(--muted)"
+                    textAnchor="start"
+                  >
+                    {brlCompact(accTick)}
+                  </text>
+                )}
               </g>
             );
           })}
 
+          {/* A área vem ANTES das barras: fica atrás delas e não rouba
+              contraste de nada — o Épico 16 brigou justamente por isso. */}
+          {spec.showBalance && (
+            <path d={accArea} fill={`url(#${uid}-acc)`} stroke="none" />
+          )}
+
           {/* zero do saldo, quando o domínio cruza o zero */}
-          {accDomain.min < 0 && accDomain.max > 0 && (
+          {spec.showBalance && accDomain.min < 0 && accDomain.max > 0 && (
             <line
               x1={PAD.left}
               y1={yAcc(0)}
@@ -445,54 +711,64 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
           {points.map((p, i) => {
             const cx = cxOf(i);
             const isActive = active === i;
-            const inTotal = p.realizadoInCents + p.previstoInCents;
-            const outTotal = p.realizadoOutCents + p.previstoOutCents;
+            const inTotal = inOf(p);
+            const outTotal = outOf(p);
+            /*
+             * Série única fica CENTRADA no slot; duas séries se encostam nos
+             * lados do centro. Sem isso, o modo "Receitas" desenharia a barra
+             * grossa deslocada para a esquerda, desalinhada do rótulo do dia.
+             */
+            const xIn = singleSeries ? cx - barW / 2 : cx - barW - 1;
+            const xOut = singleSeries ? cx - barW / 2 : cx + 1;
+            // Topo arredondado proporcional à barra: 1,5px numa barra de 30px
+            // é canto vivo, e canto vivo é metade da "cara de planilha".
+            const rx = Math.min(4, barW / 3);
             return (
               <g key={p.date} opacity={active === null || isActive ? 1 : 0.55}>
                 {/* entradas: realizado sólido + previsto hachurado empilhado */}
-                {p.realizadoInCents > 0 && (
+                {spec.showIn && p.realizadoInCents > 0 && (
                   <rect
-                    x={cx - barW - 1}
+                    x={xIn}
                     y={yBar(p.realizadoInCents)}
                     width={barW}
                     height={Math.max(baseY - yBar(p.realizadoInCents), 1)}
                     fill="var(--primary)"
-                    rx="1.5"
+                    rx={rx}
                   />
                 )}
-                {p.previstoInCents > 0 && (
+                {spec.showIn && p.previstoInCents > 0 && (
                   <rect
-                    x={cx - barW - 1}
+                    x={xIn}
                     y={yBar(inTotal)}
                     width={barW}
                     height={Math.max(yBar(p.realizadoInCents) - yBar(inTotal), 1)}
                     fill={`url(#${uid}-in)`}
                     stroke="var(--primary)"
                     strokeWidth="1"
-                    rx="1.5"
+                    rx={rx}
                   />
                 )}
                 {/* saídas */}
-                {p.realizadoOutCents > 0 && (
+                {spec.showOut && p.realizadoOutCents > 0 && (
                   <rect
-                    x={cx + 1}
+                    x={xOut}
                     y={yBar(p.realizadoOutCents)}
                     width={barW}
                     height={Math.max(baseY - yBar(p.realizadoOutCents), 1)}
                     fill="var(--danger)"
-                    rx="1.5"
+                    rx={rx}
                   />
                 )}
-                {p.previstoOutCents > 0 && (
+                {spec.showOut && p.previstoOutCents > 0 && (
                   <rect
-                    x={cx + 1}
+                    x={xOut}
                     y={yBar(outTotal)}
                     width={barW}
                     height={Math.max(yBar(p.realizadoOutCents) - yBar(outTotal), 1)}
                     fill={`url(#${uid}-out)`}
                     stroke="var(--danger)"
                     strokeWidth="1"
-                    rx="1.5"
+                    rx={rx}
                   />
                 )}
               </g>
@@ -500,14 +776,16 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
           })}
 
           {/* saldo acumulado (eixo direito) */}
-          <path
-            d={accPath}
-            fill="none"
-            stroke="var(--text)"
-            strokeWidth="2"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
+          {spec.showBalance && (
+            <path
+              d={accPath}
+              fill="none"
+              stroke="var(--text)"
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          )}
 
           {active !== null && point && (
             <>
@@ -519,14 +797,16 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
                 stroke="var(--muted)"
                 strokeWidth="1"
               />
-              <circle
-                cx={cxOf(active)}
-                cy={yAcc(point.accumulatedCents)}
-                r="4"
-                fill="var(--surface)"
-                stroke="var(--text)"
-                strokeWidth="2"
-              />
+              {spec.showBalance && (
+                <circle
+                  cx={cxOf(active)}
+                  cy={yAcc(point.accumulatedCents)}
+                  r="4"
+                  fill="var(--surface)"
+                  stroke="var(--text)"
+                  strokeWidth="2"
+                />
+              )}
             </>
           )}
 
@@ -541,7 +821,7 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
                 fill="var(--muted)"
                 textAnchor="middle"
               >
-                {dayLabel(p.date, narrow ? "d/MM" : "d MMM")}
+                {pointLabel(p, narrow ? "d/MM" : "d MMM")}
               </text>
             ) : null,
           )}
@@ -560,37 +840,54 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
 
         {point && (
           <ChartTooltip
-            title={dayLabel(point.date, "d 'de' MMM")}
+            title={pointLabel(point, "d 'de' MMM")}
             x={cxOf(active!)}
             containerWidth={W}
             reducedMotion={reducedMotion}
             rows={[
-              { label: "Entradas", value: brl(point.realizadoInCents), tone: "in" },
-              { label: "A receber", value: brl(point.previstoInCents), tone: "in" },
-              { label: "Saídas", value: brl(point.realizadoOutCents), tone: "out" },
-              { label: "A pagar", value: brl(point.previstoOutCents), tone: "out" },
-              { label: "Saldo", value: brl(point.accumulatedCents) },
+              ...(spec.showIn
+                ? ([
+                    { label: "Entradas", value: brl(point.realizadoInCents), tone: "in" },
+                    { label: "A receber", value: brl(point.previstoInCents), tone: "in" },
+                  ] as TooltipRow[])
+                : []),
+              ...(spec.showOut
+                ? ([
+                    { label: "Saídas", value: brl(point.realizadoOutCents), tone: "out" },
+                    { label: "A pagar", value: brl(point.previstoOutCents), tone: "out" },
+                  ] as TooltipRow[])
+                : []),
+              ...(spec.showBalance
+                ? ([{ label: "Saldo", value: brl(point.accumulatedCents) }] as TooltipRow[])
+                : []),
             ]}
           />
         )}
       </div>
 
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-small text-text-2">
-        <LegendItem
-          swatch={<span aria-hidden className="inline-block size-2.5 rounded-[3px] bg-primary" />}
-        >
-          Entradas realizadas
-        </LegendItem>
-        <LegendItem
-          swatch={<span aria-hidden className="inline-block size-2.5 rounded-[3px] bg-danger" />}
-        >
-          Saídas realizadas
-        </LegendItem>
+        {spec.showIn && (
+          <LegendItem
+            swatch={<span aria-hidden className="inline-block size-2.5 rounded-[3px] bg-primary" />}
+          >
+            Entradas realizadas
+          </LegendItem>
+        )}
+        {spec.showOut && (
+          <LegendItem
+            swatch={<span aria-hidden className="inline-block size-2.5 rounded-[3px] bg-danger" />}
+          >
+            Saídas realizadas
+          </LegendItem>
+        )}
         <LegendItem
           swatch={
             <svg aria-hidden viewBox="0 0 10 10" className="size-2.5">
               <defs>
-                <HatchPattern id={`${uid}-legend`} color="var(--primary)" />
+                <HatchPattern
+                  id={`${uid}-legend`}
+                  color={spec.showIn ? "var(--primary)" : "var(--danger)"}
+                />
               </defs>
               <rect
                 x="0.5"
@@ -599,7 +896,7 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
                 height="9"
                 rx="1.5"
                 fill={`url(#${uid}-legend)`}
-                stroke="var(--primary)"
+                stroke={spec.showIn ? "var(--primary)" : "var(--danger)"}
                 strokeWidth="1"
               />
             </svg>
@@ -607,36 +904,51 @@ export function DailyCashflowChart({ points }: { points: DailyPointDTO[] }) {
         >
           Previsto (hachurado)
         </LegendItem>
-        <LegendItem
-          swatch={<span aria-hidden className="inline-block h-0.5 w-4 rounded-full bg-text" />}
-        >
-          Saldo acumulado (eixo direito)
-        </LegendItem>
+        {spec.showBalance && (
+          <LegendItem
+            swatch={<span aria-hidden className="inline-block h-0.5 w-4 rounded-full bg-text" />}
+          >
+            Saldo acumulado (eixo direito)
+          </LegendItem>
+        )}
+        {/* Avisar que a barra soma vários dias não é detalhe: sem isso a
+            pessoa lê a altura como sendo de um dia e conclui que o movimento
+            foi sete vezes maior do que foi. */}
+        {grouped && (
+          <span className="text-muted">
+            Cada barra soma {blockDays === 7 ? "uma semana" : `${blockDays} dias`}{" "}
+            (a tela não comporta um dia por barra).
+          </span>
+        )}
       </figcaption>
 
-      {/* Alternativa textual real: leitores de tela navegam a tabela, não o SVG. */}
+      {/* Alternativa textual real: leitores de tela navegam a tabela, não o
+          SVG. As colunas seguem o MODO — a tabela é a alternativa DESTE
+          desenho, não um dump do payload. */}
       <div className="sr-only">
         <table>
-          <caption>Fluxo de caixa diário do período</caption>
+          <caption>
+            {spec.label} {grouped ? "por bloco de dias" : "por dia"} no período
+          </caption>
           <thead>
             <tr>
-              <th scope="col">Data</th>
-              <th scope="col">Entradas realizadas</th>
-              <th scope="col">Entradas previstas</th>
-              <th scope="col">Saídas realizadas</th>
-              <th scope="col">Saídas previstas</th>
-              <th scope="col">Saldo acumulado</th>
+              <th scope="col">{grouped ? "Período" : "Data"}</th>
+              {spec.showIn && <th scope="col">Entradas realizadas</th>}
+              {spec.showIn && <th scope="col">Entradas previstas</th>}
+              {spec.showOut && <th scope="col">Saídas realizadas</th>}
+              {spec.showOut && <th scope="col">Saídas previstas</th>}
+              {spec.showBalance && <th scope="col">Saldo acumulado</th>}
             </tr>
           </thead>
           <tbody>
             {points.map((p) => (
               <tr key={`row-${p.date}`}>
-                <th scope="row">{dayLabel(p.date, "dd/MM/yyyy")}</th>
-                <td>{brl(p.realizadoInCents)}</td>
-                <td>{brl(p.previstoInCents)}</td>
-                <td>{brl(p.realizadoOutCents)}</td>
-                <td>{brl(p.previstoOutCents)}</td>
-                <td>{brl(p.accumulatedCents)}</td>
+                <th scope="row">{pointLabel(p, "dd/MM/yyyy", "dd/MM/yyyy")}</th>
+                {spec.showIn && <td>{brl(p.realizadoInCents)}</td>}
+                {spec.showIn && <td>{brl(p.previstoInCents)}</td>}
+                {spec.showOut && <td>{brl(p.realizadoOutCents)}</td>}
+                {spec.showOut && <td>{brl(p.previstoOutCents)}</td>}
+                {spec.showBalance && <td>{brl(p.accumulatedCents)}</td>}
               </tr>
             ))}
           </tbody>
@@ -678,9 +990,12 @@ export function MonthlyComparisonChart({ points }: { points: MonthlyPointDTO[] }
   const max = Math.max(
     ...points.map((p) => Math.max(p.realizadoInCents, p.realizadoOutCents)),
   );
-  const domain = alignedDomain(0, max, 4);
+  // Mesma régua do gráfico diário (Épico 28): três intervalos e barra mais
+  // grossa. Dois gráficos na mesma tela com pesos de traço diferentes é o que
+  // faz um parecer "o de verdade" e o outro, rascunho.
+  const domain = alignedDomain(0, max, 3);
   const slot = innerW / points.length;
-  const barW = Math.max(4, Math.min(18, slot * 0.32));
+  const barW = Math.max(4, Math.min(26, slot * 0.42));
   const baseY = PAD.top + innerH;
   const y = (v: number) => baseY - ((v - domain.min) / (domain.max - domain.min)) * innerH;
   const cxOf = (i: number) => PAD.left + slot * i + slot / 2;
@@ -711,7 +1026,7 @@ export function MonthlyComparisonChart({ points }: { points: MonthlyPointDTO[] }
                 x2={W - PAD.right}
                 y2={y(tick)}
                 stroke="var(--muted)"
-                strokeOpacity={i === 0 ? 0.9 : 0.18}
+                strokeOpacity={i === 0 ? 0.9 : 0.14}
                 strokeWidth="1"
               />
               <text
@@ -737,7 +1052,7 @@ export function MonthlyComparisonChart({ points }: { points: MonthlyPointDTO[] }
                   width={barW}
                   height={Math.max(baseY - y(p.realizadoInCents), 0)}
                   fill="var(--primary)"
-                  rx="2"
+                  rx={Math.min(4, barW / 3)}
                 />
                 <rect
                   x={cx + 1}
@@ -745,7 +1060,7 @@ export function MonthlyComparisonChart({ points }: { points: MonthlyPointDTO[] }
                   width={barW}
                   height={Math.max(baseY - y(p.realizadoOutCents), 0)}
                   fill="var(--danger)"
-                  rx="2"
+                  rx={Math.min(4, barW / 3)}
                 />
               </g>
             );

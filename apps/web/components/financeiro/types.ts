@@ -64,6 +64,8 @@ export interface DailyPointDTO {
   previstoInCents: number;
   previstoOutCents: number;
   accumulatedCents: number;
+  /** Último dia do bloco quando a série é agrupada no celular (Épico 28). */
+  endDate?: string;
 }
 
 export interface MonthlyPointDTO {
@@ -75,6 +77,17 @@ export interface MonthlyPointDTO {
   resultCents: number;
 }
 
+/** Totais do período (Épico 28): a manchete acima do gráfico. */
+export interface CashflowTotalsDTO {
+  realizadoInCents: number;
+  realizadoOutCents: number;
+  previstoInCents: number;
+  previstoOutCents: number;
+  resultCents: number;
+  projectedResultCents: number;
+  closingCents: number;
+}
+
 export interface OverviewData {
   consolidatedCents: number;
   recebidoCents: number;
@@ -83,6 +96,7 @@ export interface OverviewData {
   aPagarCents: number;
   daily: DailyPointDTO[];
   monthly: MonthlyPointDTO[];
+  totals: CashflowTotalsDTO;
 }
 
 /**

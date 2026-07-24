@@ -6,6 +6,7 @@ import {
   AGING_LABEL,
   aggregateDaily,
   aggregateMonthly,
+  cashflowTotals,
   computeAging,
   computeAverageTicket,
   computeBreakEven,
@@ -302,12 +303,26 @@ export default async function FinanceiroPage({
     const daily = aggregateDaily(periodEntries, de, ate, opening);
 
     const twelveAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    /*
+     * Épico 28: o comparativo mensal passa a respeitar os filtros que NÃO são
+     * de período (categoria, conta, profissional).
+     *
+     * Antes ele ignorava todos: filtrar a tela por "Medicamentos" mudava os
+     * cards e o gráfico diário, e o comparativo de 12 meses continuava
+     * mostrando a clínica inteira. Dois gráficos na mesma aba respondendo a
+     * perguntas diferentes é como o usuário conclui que um dos dois está
+     * errado. O recorte de 12 meses é do EIXO X — não é permissão para ignorar
+     * o que a pessoa pediu.
+     */
     const monthlyRaw = await db.financeTransaction.findMany({
       where: {
         OR: [
           { status: "REALIZADO", paidAt: { gte: twelveAgo } },
           { status: "PREVISTO", dueDate: { gte: twelveAgo, lte: endOfMonth(now) } },
         ],
+        ...(filter.categoria ? { categoryId: filter.categoria } : {}),
+        ...(filter.conta ? { accountId: filter.conta } : {}),
+        ...(filter.profissional ? { professionalId: filter.profissional } : {}),
       },
       select: {
         type: true,
@@ -344,6 +359,9 @@ export default async function FinanceiroPage({
       aPagarCents: aPagar,
       daily,
       monthly,
+      // Manchete do gráfico: sai da MESMA série desenhada logo abaixo, nunca
+      // de uma segunda soma sobre o ledger (ver cashflowTotals).
+      totals: cashflowTotals(daily),
     };
   }
 

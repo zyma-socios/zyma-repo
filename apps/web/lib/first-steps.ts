@@ -1,5 +1,5 @@
 import "server-only";
-import { can } from "@repo/contracts";
+import { FINANCE_SUGGESTED_EXPENSE_CATEGORIES, can } from "@repo/contracts";
 import { prisma, withTenant } from "@repo/db";
 import type { AppContext } from "./app-context";
 import { entitlements } from "./entitlements";
@@ -103,8 +103,20 @@ export async function getFirstSteps(ctx: AppContext): Promise<FirstStepsState> {
     podeConfigFinanceiro
       ? db.financeAccount.count({ where: { archived: false } })
       : Promise.resolve(0),
+    // Mesmo cuidado com as SUGESTÕES do Épico 28. Elas são `system: false` de
+    // propósito (a clínica precisa poder renomear e apagar), então cairiam
+    // nesta contagem e marcariam o passo sozinhas — a mesma mentira que o
+    // comentário acima evita para a conta Caixa. O critério continua sendo o
+    // que a clínica acrescentou: uma sugestão intocada não conta, uma sugestão
+    // RENOMEADA conta, porque aí a pessoa de fato mexeu.
     podeConfigFinanceiro
-      ? db.financeCategory.count({ where: { system: false, archived: false } })
+      ? db.financeCategory.count({
+          where: {
+            system: false,
+            archived: false,
+            name: { notIn: [...FINANCE_SUGGESTED_EXPENSE_CATEGORIES] },
+          },
+        })
       : Promise.resolve(0),
     podeConfigFinanceiro ? db.payoutRule.count() : Promise.resolve(0),
     podeAgenda

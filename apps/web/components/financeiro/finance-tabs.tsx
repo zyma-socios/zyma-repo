@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -31,7 +31,9 @@ import { Pagination } from "@repo/ui/pagination";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@repo/ui/select";
@@ -52,12 +54,19 @@ import {
   getPayoutPreview,
   type PayoutPreviewRow,
 } from "@/lib/actions/financeiro";
-import { DailyCashflowChart, MonthlyComparisonChart } from "./cashflow-chart";
+import {
+  CashflowModePicker,
+  DailyCashflowChart,
+  MonthlyComparisonChart,
+  cashflowMode,
+  type CashflowMode,
+} from "./cashflow-chart";
 import { LedgerList } from "./ledger-list";
 import { NewTransactionDialog, TransferDialog } from "./transaction-dialogs";
 import {
   brl,
   type AccountOption,
+  type CashflowTotalsDTO,
   type CategoryOption,
   type FinancePermissions,
   type FinanceTxRow,
@@ -107,6 +116,17 @@ export function FinanceTabs({
   const [newKind, setNewKind] = useState<"RECEITA" | "DESPESA" | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
   const [exporting, setExporting] = useState<"csv" | "xlsx" | null>(null);
+  /*
+   * Modo do gráfico: estado LOCAL, não parâmetro de URL.
+   *
+   * A série inteira já está no payload, então trocar de modo é redesenho puro
+   * — instantâneo. Botá-lo na URL faria cada clique passar por `router.replace`
+   * e por um render do servidor para desenhar um dado que o cliente já tem na
+   * mão. Filtro muda o DADO e por isso vive na URL; modo muda só a LEITURA.
+   */
+  const [chartMode, setChartMode] = useState<CashflowMode>("fluxo");
+  const modeSpec = cashflowMode(chartMode);
+  const chartId = useId();
   // Filtros: abertos no SSR (sem JS não haveria como abrir), fechados no
   // celular assim que o cliente monta. Ver o comentário no <details> abaixo.
   const [filtersOpen, setFiltersOpen] = useState(true);
@@ -228,6 +248,13 @@ export function FinanceTabs({
 
   const activeCategories = (type: "RECEITA" | "DESPESA") =>
     categories.filter((c) => c.type === type && !c.archived);
+
+  /* Nome da categoria filtrada, para a manchete do gráfico dizer de QUE
+     dinheiro ela está falando. Id que não casa com nada (URL montada na mão,
+     categoria apagada) vira null e a manchete volta a falar do período todo —
+     o filtro em si já foi aplicado no servidor. */
+  const activeCategoryName =
+    categories.find((c) => c.id === searchParams.get("categoria"))?.name ?? null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -396,6 +423,53 @@ export function FinanceTabs({
             </Select>
           )}
 
+          {/*
+            Filtro por CATEGORIA (Épico 28). O parâmetro `categoria` já existia
+            no schema e no `where` desde o Épico 12 — a exportação até o usava
+            —, mas nunca houve controle na tela: dava para filtrar digitando na
+            barra de endereços e mais nada.
+
+            Ele recorta a LISTA e o GRÁFICO ao mesmo tempo, porque saem do mesmo
+            `where`. E não abre porta nenhuma no RBAC: categoria é interseção
+            com a trava de papel, nunca alternativa (ledger-query.test.ts).
+
+            Agrupado por tipo porque o plano de contas tem receita e despesa com
+            nomes parecidos, e "Procedimentos" numa lista corrida não diz de
+            qual lado está.
+          */}
+          {categories.length > 0 && (
+            <Select
+              value={searchParams.get("categoria") ?? "todos"}
+              onValueChange={(v) => updateParams({ categoria: v })}
+            >
+              <SelectTrigger
+                aria-label="Filtrar por categoria"
+                className="w-48"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todas as categorias</SelectItem>
+                {(["RECEITA", "DESPESA"] as const).map((type) => {
+                  const list = activeCategories(type);
+                  if (list.length === 0) return null;
+                  return (
+                    <SelectGroup key={type}>
+                      <SelectLabel>
+                        {type === "RECEITA" ? "Receitas" : "Despesas"}
+                      </SelectLabel>
+                      {list.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          )}
+
           <Select
             value={searchParams.get("situacao") ?? "todos"}
             onValueChange={(v) => updateParams({ situacao: v })}
@@ -474,7 +548,57 @@ export function FinanceTabs({
 
         {showVisao && overview && (
           <TabsContent value="visao" className="flex flex-col gap-6">
-            {management && <ManagementPanel data={management} />}
+            {/*
+              Épico 28 — O GRÁFICO É O TOPO DO PAINEL.
+
+              Antes ele era o quinto bloco da aba: primeiro a projeção do mês,
+              depois cinco cards, depois os saldos por conta, e só então o
+              fluxo de caixa. No celular isso é rolar a tela inteira para ver o
+              desenho que a pessoa veio ver. O pedido da reunião de 23/07 foi
+              direto: fluxo de caixa é o que tem que saltar aos olhos.
+
+              O card ficou com manchete + seletor + gráfico porque gráfico sem
+              número obriga a estimar altura de barra para responder "sobrou
+              quanto?", e número sem gráfico não conta como o mês andou.
+            */}
+            <Card className="flex flex-col gap-5 p-4 sm:p-6">
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                  <div className="min-w-0">
+                    <h2 className="flex items-center gap-1.5 text-h2">
+                      Fluxo de caixa
+                      <InfoHint label="Como ler o gráfico de fluxo de caixa">
+                        Cada dia tem uma barra por tipo de movimento. A barra
+                        sólida é o que já foi realizado; a hachurada é o que
+                        ainda está previsto. No modo Fluxo de caixa, a linha é
+                        o saldo acumulado e usa o eixo da direita.
+                        Transferências entre as suas contas não entram aqui,
+                        porque não mudam o total da clínica.
+                      </InfoHint>
+                    </h2>
+                    <p className="mt-1 text-small text-text-2">
+                      {modeSpec.caption}
+                    </p>
+                  </div>
+                  {/* Seletor junto do título: é o controle DESTE card, e
+                      controle longe do que ele controla vira decoração. */}
+                  <CashflowModePicker
+                    value={chartMode}
+                    onChange={setChartMode}
+                    idPrefix={chartId}
+                  />
+                </div>
+
+                <CashflowHeadline
+                  totals={overview.totals}
+                  mode={chartMode}
+                  categoryName={activeCategoryName}
+                />
+              </div>
+
+              <DailyCashflowChart points={overview.daily} mode={chartMode} />
+            </Card>
+
             <MetricGrid columns={5}>
               <MetricCard
                 label="Saldo consolidado"
@@ -524,26 +648,13 @@ export function FinanceTabs({
               </div>
             )}
 
-            <Card className="p-6">
-              <h2 className="mb-1 flex items-center gap-1.5 text-h2">
-                Fluxo de caixa do período
-                <InfoHint label="Como ler o gráfico de fluxo de caixa">
-                  Cada dia tem duas barras: entradas e saídas. A barra sólida é
-                  o que já foi realizado; a hachurada é o que ainda está
-                  previsto. A linha é o saldo acumulado, e usa o eixo da
-                  direita. Transferências entre as suas contas não entram aqui,
-                  porque não mudam o total da clínica.
-                </InfoHint>
-              </h2>
-              <p className="mb-3 text-small text-text-2">
-                Barras: entradas e saídas por dia. Linha: saldo acumulado.
-              </p>
-              <DailyCashflowChart points={overview.daily} />
-            </Card>
+            {/* A projeção desce para DEPOIS do realizado: o que aconteceu vem
+                antes do que talvez aconteça. */}
+            {management && <ManagementPanel data={management} />}
 
-            <Card className="p-6">
+            <Card className="p-4 sm:p-6">
               <h2 className="mb-1 text-h2">Comparativo mensal (12 meses)</h2>
-              <p className="mb-3 text-xs text-text-2">
+              <p className="mb-3 text-small text-text-2">
                 Receitas e despesas realizadas por mês, com o resultado.
               </p>
               <MonthlyComparisonChart points={overview.monthly} />
@@ -638,6 +749,103 @@ export function FinanceTabs({
       />
       {/* currentUserId reservado para presets futuros (ex.: repasse próprio). */}
       <span className="hidden" data-user={currentUserId} />
+    </div>
+  );
+}
+
+/* ── Manchete do gráfico ──────────────────────────────────────────────── */
+
+/**
+ * O número grande acima do gráfico (Épico 28).
+ *
+ * Por que ele existe: o painel tinha cinco cards de igual peso e um gráfico
+ * lá embaixo, e nada respondia de cara "como foi o mês?". O olho precisa de um
+ * ponto de entrada; depois dele o desenho explica COMO se chegou ali.
+ *
+ * A manchete segue o MODO. Em "Despesas" o número que importa não é o
+ * resultado, é o total que saiu — mostrar resultado ali obrigaria a pessoa a
+ * traduzir mentalmente o que está vendo.
+ */
+function CashflowHeadline({
+  totals,
+  mode,
+  categoryName,
+}: {
+  totals: CashflowTotalsDTO;
+  mode: CashflowMode;
+  categoryName: string | null;
+}) {
+  const escopo = categoryName ? ` em ${categoryName}` : "";
+
+  const { label, value, negativeIsBad, support } =
+    mode === "receitas"
+      ? {
+          label: `Recebido no período${escopo}`,
+          value: totals.realizadoInCents,
+          negativeIsBad: false,
+          support:
+            totals.previstoInCents > 0
+              ? `Mais ${brl(totals.previstoInCents)} previstos para entrar.`
+              : "Sem entradas previstas para o período.",
+        }
+      : mode === "despesas"
+        ? {
+            label: `Pago no período${escopo}`,
+            value: totals.realizadoOutCents,
+            negativeIsBad: false,
+            support:
+              totals.previstoOutCents > 0
+                ? `Mais ${brl(totals.previstoOutCents)} previstos para sair.`
+                : "Sem saídas previstas para o período.",
+          }
+        : {
+            label: `Resultado do período${escopo}`,
+            value: totals.resultCents,
+            negativeIsBad: true,
+            support:
+              totals.projectedResultCents === totals.resultCents
+                ? "Nada previsto em aberto no período."
+                : `Se todo o previsto se confirmar, fecha em ${brl(totals.projectedResultCents)}.`,
+          };
+
+  const negative = negativeIsBad && value < 0;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-overline uppercase text-muted">{label}</p>
+      {/*
+        Um degrau acima do MetricCard (24/30px) de propósito: é a hierarquia
+        que faz o fluxo de caixa "saltar aos olhos" sem virar outdoor. Sobe só
+        até 36px porque "R$ 1.234.567,89" a 48px estoura o card no celular.
+      */}
+      <p
+        className={[
+          "text-3xl font-bold tabular-nums sm:text-4xl",
+          negative ? "text-danger" : "text-text",
+        ].join(" ")}
+      >
+        {brl(value)}
+      </p>
+      <p className="text-small text-text-2">{support}</p>
+
+      {/* Entradas e saídas do período: os dois números que compõem o de cima.
+          Em modo de série única seriam repetição da manchete, então somem. */}
+      {(mode === "fluxo" || mode === "comparativo") && (
+        <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-small">
+          <div className="flex items-baseline gap-2">
+            <dt className="text-text-2">Entradas</dt>
+            <dd className="font-semibold tabular-nums text-text">
+              {brl(totals.realizadoInCents)}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-text-2">Saídas</dt>
+            <dd className="font-semibold tabular-nums text-text">
+              {brl(totals.realizadoOutCents)}
+            </dd>
+          </div>
+        </dl>
+      )}
     </div>
   );
 }

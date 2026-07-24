@@ -234,6 +234,111 @@ describe("exportação leva o FILTRO INTEIRO, não a página", () => {
   });
 });
 
+describe("filtro por categoria (Épico 28) não fura o RBAC", () => {
+  /*
+   * O filtro por categoria ganhou controle na tela neste épico e passou a
+   * alimentar TAMBÉM o gráfico. O risco é o clássico: um filtro novo que a
+   * pessoa escolhe vira mais um caminho para o servidor, e caminho novo é
+   * onde trava de papel costuma ficar para trás.
+   *
+   * A garantia que estes testes fixam: categoria RESTRINGE, nunca AMPLIA. Ela
+   * é interseção com a trava de papel, jamais alternativa a ela.
+   */
+
+  it("MEDICO filtrando por categoria continua vendo só o que é dele", () => {
+    const where = financeLedgerWhere({
+      filter: { categoria: "cat-consultas" },
+      permissions: MEDICO,
+      userId: "user-ana",
+      period: PERIODO,
+    });
+    expect(where.professionalId).toBe("user-ana");
+    expect(where.categoryId).toBe("cat-consultas");
+
+    const visiveis = applyWhere(ROWS, where);
+    expect(visiveis.length).toBeGreaterThan(0);
+    expect(visiveis.every((r) => r.professionalId === "user-ana")).toBe(true);
+    expect(visiveis.every((r) => r.categoryId === "cat-consultas")).toBe(true);
+  });
+
+  it("o total do MEDICO com categoria é subconjunto do total dele sem ela", () => {
+    // É a prova de que a categoria não abre porta: filtrar só pode encolher.
+    const semCategoria = applyWhere(
+      ROWS,
+      financeLedgerWhere({
+        filter: {},
+        permissions: MEDICO,
+        userId: "user-ana",
+        period: PERIODO,
+      }),
+    );
+    const comCategoria = applyWhere(
+      ROWS,
+      financeLedgerWhere({
+        filter: { categoria: "cat-consultas" },
+        permissions: MEDICO,
+        userId: "user-ana",
+        period: PERIODO,
+      }),
+    );
+
+    expect(comCategoria.length).toBeLessThan(semCategoria.length);
+    const idsDele = new Set(semCategoria.map((r) => r.id));
+    expect(comCategoria.every((r) => idsDele.has(r.id))).toBe(true);
+  });
+
+  it("MEDICO não enxerga categoria de despesa da clínica pela categoria", () => {
+    // "cat-outros" existe em linhas de DESPESA do dr. Bruno. Pedir a categoria
+    // não pode trazer nem a despesa alheia nem a soma dela.
+    const where = financeLedgerWhere({
+      filter: { categoria: "cat-outros" },
+      permissions: MEDICO,
+      userId: "user-ana",
+      period: PERIODO,
+    });
+    const visiveis = applyWhere(ROWS, where);
+    expect(visiveis.some((r) => r.professionalId === "user-bruno")).toBe(false);
+  });
+
+  it("SECRETARIA pedindo categoria de despesa continua sem ver despesa", () => {
+    const where = financeLedgerWhere({
+      filter: { categoria: "cat-outros" },
+      permissions: SECRETARIA,
+      userId: "user-recepcao",
+      period: PERIODO,
+    });
+    expect(where.type).toBe("RECEITA");
+    expect(applyWhere(ROWS, where).some((r) => r.type === "DESPESA")).toBe(false);
+  });
+
+  it("categoria combina com profissional para a gestão, sem afrouxar nada", () => {
+    const where = financeLedgerWhere({
+      filter: { categoria: "cat-consultas", profissional: "user-bruno" },
+      permissions: ADMIN,
+      userId: "user-admin",
+      period: PERIODO,
+    });
+    const visiveis = applyWhere(ROWS, where);
+    expect(
+      visiveis.every(
+        (r) => r.categoryId === "cat-consultas" && r.professionalId === "user-bruno",
+      ),
+    ).toBe(true);
+  });
+
+  it("categoria inexistente devolve vazio, não a lista inteira", () => {
+    // Filtro que não casa com nada precisa fechar a torneira. Um `where` que
+    // ignora valor desconhecido é como o filtro vira "mostrar tudo".
+    const where = financeLedgerWhere({
+      filter: { categoria: "cat-que-nao-existe" },
+      permissions: ADMIN,
+      userId: "user-admin",
+      period: PERIODO,
+    });
+    expect(applyWhere(ROWS, where)).toHaveLength(0);
+  });
+});
+
 describe("resolveLedgerPage", () => {
   it("página inválida cai em 1 em vez de quebrar", () => {
     for (const raw of ["0", "-3", "abc", "", undefined]) {

@@ -28,6 +28,11 @@ export interface DailyCashflowPoint {
   previstoOutCents: number;
   /** Saldo REALIZADO acumulado desde o início do período (+ abertura). */
   accumulatedCents: number;
+  /**
+   * Último dia do bloco, quando o ponto representa mais de um dia
+   * (ver `rollupCashflow`). Ausente na série diária.
+   */
+  endDate?: string;
 }
 
 export interface MonthlyCashflowPoint {
@@ -150,6 +155,106 @@ export function aggregateMonthly(
     point.resultCents = point.realizadoInCents - point.realizadoOutCents;
   }
   return months;
+}
+
+/**
+ * Totais do período a partir da série diária já agregada (Épico 28).
+ *
+ * Existe porque o gráfico passou a ser o topo do painel, e gráfico sem número
+ * obriga a pessoa a estimar altura de barra para responder "sobrou quanto?".
+ * O resultado do período vira a manchete; o desenho explica como se chegou
+ * nele.
+ *
+ * Deriva da MESMA série que o gráfico desenha, de propósito: somar de novo a
+ * partir do ledger seria uma segunda fonte de verdade, e no dia em que as
+ * duas divergissem o usuário veria um total que não bate com o desenho logo
+ * abaixo — o pior tipo de bug em tela de dinheiro.
+ */
+export interface CashflowTotals {
+  realizadoInCents: number;
+  realizadoOutCents: number;
+  previstoInCents: number;
+  previstoOutCents: number;
+  /** Entradas menos saídas, só REALIZADO: o resultado do período. */
+  resultCents: number;
+  /** Resultado se todo o previsto se confirmar (realizado + previsto). */
+  projectedResultCents: number;
+  /** Saldo acumulado no último dia da série (0 quando não há série). */
+  closingCents: number;
+}
+
+/**
+ * Agrupa a série diária em blocos de `size` dias (Épico 28).
+ *
+ * Serve ao CELULAR. Trinta e um dias com duas séries cabem em ~213px de área
+ * de desenho num aparelho de 375px: são 6,9px por dia para duas barras, ou
+ * seja, barra de ~2,9px. Engrossar o fator não resolve — não há pixel para
+ * distribuir. O que resolve é mostrar MENOS pontos: cinco blocos semanais na
+ * mesma largura dão barras de ~20px, que é uma barra que se enxerga.
+ *
+ * Isso é redução de densidade, não perda de informação: o total do período
+ * continua o mesmo (a manchete sai de `cashflowTotals` sobre a série DIÁRIA),
+ * e a tabela sr-only continua listando o bloco com as datas de início e fim.
+ *
+ * ⚠️ `accumulatedCents` é ESTOQUE, não fluxo: o saldo do bloco é o do ÚLTIMO
+ * dia dele, nunca a soma dos saldos diários. Somar saldo acumulado produziria
+ * um número que não existe em lugar nenhum — é o erro clássico de agrupar
+ * série temporal, e é o que o teste fixa.
+ */
+export function rollupCashflow(
+  points: readonly DailyCashflowPoint[],
+  size: number,
+): DailyCashflowPoint[] {
+  if (size <= 1 || points.length === 0) return [...points];
+
+  const blocks: DailyCashflowPoint[] = [];
+  for (let i = 0; i < points.length; i += size) {
+    const slice = points.slice(i, i + size);
+    const first = slice[0]!;
+    const last = slice[slice.length - 1]!;
+    blocks.push({
+      date: first.date,
+      // Bloco de um dia só (a sobra da última divisão) não vira intervalo.
+      ...(slice.length > 1 ? { endDate: last.date } : {}),
+      realizadoInCents: slice.reduce((s, p) => s + p.realizadoInCents, 0),
+      realizadoOutCents: slice.reduce((s, p) => s + p.realizadoOutCents, 0),
+      previstoInCents: slice.reduce((s, p) => s + p.previstoInCents, 0),
+      previstoOutCents: slice.reduce((s, p) => s + p.previstoOutCents, 0),
+      accumulatedCents: last.accumulatedCents,
+    });
+  }
+  return blocks;
+}
+
+export function cashflowTotals(
+  points: readonly DailyCashflowPoint[],
+): CashflowTotals {
+  const totals = points.reduce(
+    (acc, p) => {
+      acc.realizadoInCents += p.realizadoInCents;
+      acc.realizadoOutCents += p.realizadoOutCents;
+      acc.previstoInCents += p.previstoInCents;
+      acc.previstoOutCents += p.previstoOutCents;
+      return acc;
+    },
+    {
+      realizadoInCents: 0,
+      realizadoOutCents: 0,
+      previstoInCents: 0,
+      previstoOutCents: 0,
+    },
+  );
+
+  const resultCents = totals.realizadoInCents - totals.realizadoOutCents;
+  return {
+    ...totals,
+    resultCents,
+    projectedResultCents:
+      resultCents + totals.previstoInCents - totals.previstoOutCents,
+    // `at(-1)` e não `points[points.length - 1]`: série vazia devolve
+    // undefined em vez de estourar, e o período sem movimento fecha em 0.
+    closingCents: points.at(-1)?.accumulatedCents ?? 0,
+  };
 }
 
 /**
