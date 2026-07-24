@@ -24,12 +24,12 @@ export const TERMS_UPDATED_AT = "20/07/2026";
 
 /**
  * Canal do titular/DPO (§12). TODO(zyma): criar a caixa real e trocar aqui
- * — placeholder até o e-mail existir. Domínio oficial: zymamed.com.br.
+ * — placeholder até o e-mail existir. Domínio oficial: zymaclinic.com.br.
  */
-export const PRIVACY_CONTACT_EMAIL = "privacidade@zymamed.com.br";
+export const PRIVACY_CONTACT_EMAIL = "privacidade@zymaclinic.com.br";
 
 /** E-mail de contato geral do site (v1 sem formulário). */
-export const CONTACT_EMAIL = "contato@zymamed.com.br";
+export const CONTACT_EMAIL = "contato@zymaclinic.com.br";
 
 export interface LegalSection {
   id: string;

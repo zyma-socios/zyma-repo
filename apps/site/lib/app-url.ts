@@ -1,6 +1,6 @@
 /**
- * URLs do produto (Épico 10). Site institucional: zymamed.com.br ·
- * dashboard: dashboard.zymamed.com.br. Rotas legais são CANÔNICAS no site.
+ * URLs do produto (Épico 10). Site institucional: zymaclinic.com.br ·
+ * dashboard: dashboard.zymaclinic.com.br. Rotas legais são CANÔNICAS no site.
  */
 export const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3001";

@@ -11,7 +11,7 @@ const inter = Inter({
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://zymamed.com.br"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://zymaclinic.com.br"),
   /*
    * `template` para a próxima página não precisar lembrar do sufixo — e para
    * não haver duas convenções convivendo. Cada página passa só o próprio
