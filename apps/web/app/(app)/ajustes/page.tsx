@@ -1,6 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, CreditCard, UserRound, Users, Wallet } from "lucide-react";
+import {
+  ChevronRight,
+  ClipboardList,
+  CreditCard,
+  UserRound,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { PLANS, SUBSCRIPTION_STATUS_LABEL, can } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { Card } from "@repo/ui/card";
@@ -23,7 +30,9 @@ export default async function AjustesPage() {
   // Estado vivo de cada área (Épico 16, Bloco 4.1): três cards com só o nome
   // liam como "faltam cards". Mostrando o estado atual, o menu vira painel e
   // a pessoa já sabe se precisa entrar.
-  const [members, pendingInvites, subscription, accounts, categories] =
+  const podeAtender = can(ctx.memberRole, "prontuario", "create");
+
+  const [members, pendingInvites, subscription, accounts, categories, anamneseTemplates] =
     await Promise.all([
       prisma.member.count({ where: { organizationId: ctx.tenantId } }),
       prisma.invitation.count({
@@ -32,6 +41,7 @@ export default async function AjustesPage() {
       getSubscription(ctx.tenantId),
       db.financeAccount.count({ where: { archived: false } }),
       db.financeCategory.count({ where: { archived: false } }),
+      podeAtender ? db.anamneseTemplate.count() : Promise.resolve(0),
     ]);
 
   const plural = (n: number, singular: string, plural_: string) =>
@@ -94,6 +104,27 @@ export default async function AjustesPage() {
         plural(categories, "categoria", "categorias"),
       ].join(" · "),
     },
+    /*
+     * Prontuário (Épico 30) — só para quem ATENDE.
+     *
+     * Anamnese é roteiro clínico: quem monta é quem usa, e gestor puro não tem
+     * o que fazer aqui. Esta página inteira já exige ADMIN (`team:read`), então
+     * o card aparece para quem acumula ADMIN e MEDICO — o caso do consultório
+     * solo. O médico sem ADMIN chega pelo link dentro do próprio encontro, no
+     * diálogo de anamnese; a rota é gateada por `prontuario:create`, não por
+     * este menu.
+     */
+    ...(podeAtender
+      ? [
+          {
+            href: "/ajustes/prontuario",
+            icon: ClipboardList,
+            title: "Prontuário",
+            description: "Roteiros de anamnese dirigida usados durante o encontro.",
+            state: plural(anamneseTemplates, "modelo", "modelos"),
+          },
+        ]
+      : []),
   ];
 
   return (
