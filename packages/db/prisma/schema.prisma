@@ -323,6 +323,16 @@ model ConsultationSession {
   pairingTokenHash  String?
   pairingExpiresAt  DateTime?
   pairingUsedAt     DateTime?
+
+  /// Cancelamento (Épico 30). O estado terminal continua sendo DESCARTADA —
+  /// estas colunas registram POR QUE, QUANDO e POR QUEM. Sem elas, "encontro
+  /// cancelado" era um estado sem história, e cancelamento de registro clínico
+  /// sem motivo registrado é achado de auditoria.
+  cancelReason      CancelReason?
+  cancelNote        String?
+  canceledAt        DateTime?
+  canceledBy        String? // → user.id
+
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
@@ -441,7 +451,11 @@ model ProntuarioEntry {
   contentHash String? // sha-256 do snapshot (integridade)
   approvedBy  String? // → user.id (médico autor)
   // Momento da APROVAÇÃO lógica (não confundir com icpSignedAt).
+  // É a partir DAQUI que corre a janela de 30 min de edição direta (Épico 30).
   signedAt    DateTime @default(now())
+
+  /// Retificações posteriores à trava. O original nunca é sobrescrito.
+  addenda ProntuarioAddendum[]
 
   // Assinatura ICP do PDF do prontuário (Épico 5). pdfKey = PDF renderizado
   // (renderProntuarioPdf); signedPdfKey = versão assinada, nunca sobrescreve.
@@ -452,6 +466,48 @@ model ProntuarioEntry {
 
   draft ProntuarioDraft @relation(fields: [draftId], references: [id])
 
+  @@index([tenantId])
+}
+
+/// ADENDO ao prontuário (Épico 30) — retificação após a trava de 30 min.
+///
+/// O CFM prevê retificação por ADENDO, não por apagamento: `ProntuarioEntry`
+/// segue imutável e a correção vive aqui, datada e atribuída. Não há coluna
+/// `updatedAt` nem estado "editado" de propósito — adendo também não se edita
+/// nem se apaga; corrigir um adendo é escrever outro.
+model ProntuarioAddendum {
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  entryId   String
+  text      String
+  /// → user.id. É o AUTOR do prontuário (trava do Épico 14), não "quem estava logado".
+  authorId  String
+  createdAt DateTime @default(now())
+
+  entry ProntuarioEntry @relation(fields: [entryId], references: [id])
+
+  @@index([tenantId])
+  @@index([tenantId, entryId, createdAt])
+}
+
+/// Modelo de ANAMNESE DIRIGIDA por clínica (Épico 30).
+///
+/// `questions` é JSON validado por Zod na fronteira (AnamneseQuestionSchema) —
+/// o mesmo padrão de `ProntuarioTemplate.sections`. Cada pergunta declara o
+/// campo canônico do prontuário que a resposta alimenta, então a anamnese é
+/// ferramenta de ENTRADA e não um registro paralelo.
+model AnamneseTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  name      String
+  questions Json // AnamneseQuestion[]
+  /// Semeado pelo sistema no 1º acesso: não pode ser apagado nem renomeado.
+  system    Boolean  @default(false)
+  createdBy String? // → user.id (null nos do sistema)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
   @@index([tenantId])
 }
 
@@ -984,6 +1040,14 @@ enum EncounterType {
   PROCEDIMENTO
   EXAME
   PERSONALIZADO
+}
+
+/// Motivo do cancelamento de encontro (Épico 30).
+enum CancelReason {
+  PACIENTE_DESISTIU
+  ERRO_DE_REGISTRO
+  DUPLICADO
+  OUTRO
 }
 
 enum DocumentKind {

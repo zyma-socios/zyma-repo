@@ -66,6 +66,9 @@ export async function buildPatientRecord(
       ? await tx.prontuarioEntry.findMany({
           where: { draftId: { in: draftIds.map((d) => d.id) } },
           orderBy: { signedAt: "asc" },
+          // Adendos (Épico 30). Nota exportada SEM os adendos afirma algo que o
+          // médico já corrigiu — é registro incompleto, não registro enxuto.
+          include: { addenda: { orderBy: { createdAt: "asc" } } },
         })
       : [];
 
@@ -95,6 +98,10 @@ export async function buildPatientRecord(
       [
         ...entries.map((e) => e.approvedBy),
         ...appointments.map((a) => a.doctorId),
+        // Autor de ADENDO (Épico 30). Pela mesma razão do `doctorId` acima:
+        // quem retificou aparece na nota exportada, e sem entrar aqui viraria
+        // outra referência pendurada — o defeito que o Épico 27 consertou.
+        ...entries.flatMap((e) => e.addenda.map((a) => a.authorId)),
       ].filter((v): v is string => !!v),
     ),
   ];
@@ -151,6 +158,13 @@ export async function buildPatientRecord(
       practitionerName: e.approvedBy ? (authorName.get(e.approvedBy) ?? null) : null,
       contentHash: e.contentHash,
       content: e.content,
+      addenda: e.addenda.map((a) => ({
+        id: a.id,
+        text: a.text,
+        createdAt: a.createdAt.toISOString(),
+        practitionerId: a.authorId,
+        practitionerName: authorName.get(a.authorId) ?? null,
+      })),
     })),
     documents: documents.map((d) => {
       // Prefere o PDF ASSINADO quando existir: é a versão com valor legal.

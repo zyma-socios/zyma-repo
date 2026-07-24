@@ -54,6 +54,15 @@ function registro(over: Partial<ClinicalExport> = {}): ClinicalExport {
         practitionerName: "Dra. Ana",
         contentHash: "abc123",
         content: { queixaPrincipal: "Cefaleia com PA < 120", conduta: "Repouso" },
+        addenda: [
+          {
+            id: "add_1",
+            text: "Onde se lê 10mg, leia-se 100mg. Correção de digitação.",
+            createdAt: "2026-07-21T09:15:00.000Z",
+            practitionerId: "usr_1",
+            practitionerName: "Dra. Ana",
+          },
+        ],
       },
     ],
     documents: [
@@ -189,6 +198,33 @@ describe("mapeamento de campos", () => {
 
   it("Composition é `final` — rascunho não entra no export", () => {
     expect(achar(toFhirBundle(registro()), "Composition")!.status).toBe("final");
+  });
+
+  it("o ADENDO entra na Composition, com data e autor (Épico 30)", () => {
+    /*
+     * DoD do Épico 30: o adendo entra na exportação. Uma nota exportada sem os
+     * adendos afirma algo que o médico já corrigiu — e no FHIR isso é pior,
+     * porque o Bundle é o formato que outro sistema lê sem humano no meio.
+     *
+     * O adendo é SEÇÃO da mesma Composition, não recurso separado: é
+     * retificação daquela nota e só se lê junto dela. O conteúdo original
+     * continua nas seções anteriores, intocado.
+     */
+    const c = achar(toFhirBundle(registro()), "Composition")!;
+    const secoes = c.section as { title: string; text: { div: string } }[];
+    const adendo = secoes.find((s) => s.title.startsWith("Adendo"));
+
+    expect(adendo).toBeDefined();
+    expect(adendo!.title).toContain("2026-07-21");
+    expect(adendo!.title).toContain("Dra. Ana");
+    expect(adendo!.text.div).toContain("leia-se 100mg");
+
+    // E vem DEPOIS do conteúdo aprovado, não no lugar dele: as seções do
+    // original continuam lá e o adendo é o último bloco.
+    const originais = secoes.filter((s) => !s.title.startsWith("Adendo"));
+    expect(originais.length).toBe(2); // queixaPrincipal + conduta
+    expect(secoes.indexOf(adendo!)).toBe(originais.length);
+    expect(originais.some((s) => s.text.div.includes("Repouso"))).toBe(true);
   });
 
   it("o hash de integridade viaja como extensão declarada", () => {

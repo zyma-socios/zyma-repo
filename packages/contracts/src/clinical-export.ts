@@ -67,6 +67,26 @@ export const ExportedNoteSchema = z.object({
   contentHash: z.string().nullable(),
   /** Conteúdo estruturado da nota, como foi aprovado. */
   content: z.unknown(),
+  /**
+   * ADENDOS (Épico 30) — retificações posteriores à trava, em ordem
+   * cronológica.
+   *
+   * Entram no pacote por obrigação, não por conveniência: o CFM prevê
+   * retificação por adendo, então uma nota exportada SEM os adendos é um
+   * registro que afirma algo que o médico já corrigiu. O conteúdo original
+   * segue em `content`, intocado — é essa a diferença entre adendo e edição.
+   */
+  addenda: z
+    .array(
+      z.object({
+        id: z.string(),
+        text: z.string(),
+        createdAt: z.string(),
+        practitionerId: z.string().nullable(),
+        practitionerName: z.string().nullable(),
+      }),
+    )
+    .default([]),
 });
 
 export const ExportedDocumentSchema = z.object({
