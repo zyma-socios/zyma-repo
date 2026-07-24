@@ -13,6 +13,7 @@ import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
+import { clinicalAccessFor, readDrafts, readEntries } from "@/lib/clinical-access";
 import { features } from "@/lib/features";
 import { buildPatientBriefing } from "@/lib/briefing";
 import { EmptyState } from "@/components/dashboard/empty-state";
@@ -87,15 +88,27 @@ export default async function PatientPage({
       : Promise.resolve([]),
   ]);
 
-  // Rascunhos só para quem tem prontuario:read — buscados à parte para não
-  // vazarem pelo include (mesmo padrão de lookup por mapa usado abaixo).
-  const drafts = canSeeProntuario
-    ? await db.prontuarioDraft.findMany({
-        where: { appointmentId: { in: appointmentsBase.map((a) => a.id) } },
-        include: { entry: true },
-      })
+  /*
+   * Rascunhos e notas pelo PONTO ÚNICO (docs/REGRA-ACESSO-DADO-CLINICO.md).
+   *
+   * Antes: `findMany` com `include: { entry: true }` sob um `if` — funcionava,
+   * mas o gate estava na cabeça de quem escreveu, e foi assim que o Épico 14
+   * vazou daqui. Agora o `access` acompanha a consulta e o conteúdo vem dentro
+   * de `content`, que é `null` sem permissão. A linha do tempo só usa metadado
+   * (existe nota? está aprovada?), então ela funciona igual nos dois casos.
+   */
+  const access = clinicalAccessFor(ctx);
+  const drafts = await readDrafts(db, access, {
+    appointmentId: { in: appointmentsBase.map((a) => a.id) },
+  });
+  const entries = drafts.length
+    ? await readEntries(db, access, { draftId: { in: drafts.map((d) => d.id) } })
     : [];
-  const draftByAppointment = new Map(drafts.map((d) => [d.appointmentId, d]));
+  const entryByDraft = new Map(entries.map((e) => [e.draftId, e]));
+
+  const draftByAppointment = new Map(
+    drafts.map((d) => [d.appointmentId, { ...d, entry: entryByDraft.get(d.id) ?? null }]),
+  );
   const appointments = appointmentsBase.map((a) => ({
     ...a,
     draft: draftByAppointment.get(a.id) ?? null,
@@ -163,19 +176,23 @@ export default async function PatientPage({
    * Sem essa concessão a aba ainda funciona — mostra que houve procedimento,
    * quando e em que estado. É o que `read_metadata` autoriza.
    */
-  const procDraftIds = canSeeProntuario
-    ? procedimentoRows.map((p) => p.draftId).filter((v): v is string => !!v)
-    : [];
+  const procDraftIds = procedimentoRows
+    .map((p) => p.draftId)
+    .filter((v): v is string => !!v);
   const procDrafts = procDraftIds.length
-    ? await db.prontuarioDraft.findMany({
-        where: { id: { in: procDraftIds } },
-        select: { id: true, structured: true },
-      })
+    ? await readDrafts(db, access, { id: { in: procDraftIds } })
     : [];
+  /*
+   * `content` é `null` quando o papel não tem `read_content` — então o título
+   * simplesmente não existe para a SECRETARIA, e não por causa de um `if` que
+   * alguém precisa lembrar de escrever. O `?.` aqui não é defensivo: é o tipo
+   * cobrando o tratamento.
+   */
   const tituloPorDraft = new Map(
     procDrafts.map((d) => [
       d.id,
-      (d.structured as { queixaPrincipal?: string } | null)?.queixaPrincipal ?? null,
+      (d.content?.structured as { queixaPrincipal?: string } | null)?.queixaPrincipal ??
+        null,
     ]),
   );
   const procedimentos = procedimentoRows.map((p) => ({

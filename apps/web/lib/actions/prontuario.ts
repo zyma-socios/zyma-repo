@@ -21,6 +21,12 @@ import {
   prontuarioLock,
 } from "@repo/core";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
+import {
+  CLINICAL_ACCESS_METADATA_ONLY,
+  clinicalAccessGrantedBy,
+  readDraft,
+  readEntry,
+} from "@/lib/clinical-access";
 
 /**
  * Ações do prontuário além do scribe (Épico 30): modelos de anamnese, adendo,
@@ -54,16 +60,20 @@ function assertClinical(ctx: AppContext): string | null {
  */
 async function loadEntryContext(tenantId: string, entryId: string) {
   return withTenant(tenantId, async (tx) => {
-    const entry = await tx.prontuarioEntry.findUnique({
-      where: { id: entryId },
-      select: {
-        id: true,
-        draftId: true,
-        content: true,
-        signedAt: true,
-        icpSignedAt: true,
-      },
-    });
+    /*
+     * METADADO, não conteúdo — e isso é uma correção da revisão deste épico.
+     *
+     * A primeira versão concedia acesso ao conteúdo aqui, com o motivo "a
+     * autoria é revalidada em seguida". Só que "em seguida" é fail-open
+     * disfarçado: a nota inteira já estaria em memória antes da checagem, e
+     * bastaria um terceiro chamador devolvê-la para vazar.
+     *
+     * Olhando o que as ações REALMENTE usam — `addAddendum` e
+     * `editEntryWithinWindow` leem apenas `signedAt` e `icpSignedAt`, para
+     * calcular a trava dos 30 min — o conteúdo nunca foi necessário. A
+     * concessão existia por hábito, não por necessidade.
+     */
+    const entry = await readEntry(tx, CLINICAL_ACCESS_METADATA_ONLY, { id: entryId });
     if (!entry) return null;
     const session = await tx.consultationSession.findFirst({
       where: { draftId: entry.draftId },
@@ -274,10 +284,10 @@ export async function cancelEncounter(input: unknown): Promise<ActionResult> {
       if (!session) throw new Error("Encontro não encontrado.");
       if (session.professionalId !== ctx.userId) throw new Error(NOT_AUTHOR);
 
+      // Só a EXISTÊNCIA importa (decide preservar ou descartar o rascunho).
       const entry = session.draftId
-        ? await tx.prontuarioEntry.findUnique({
-            where: { draftId: session.draftId },
-            select: { id: true },
+        ? await readEntry(tx, CLINICAL_ACCESS_METADATA_ONLY, {
+            draftId: session.draftId,
           })
         : null;
 
@@ -367,10 +377,13 @@ export async function applyAnamnese(
       if (session.professionalId !== ctx.userId) throw new Error(NOT_AUTHOR);
       if (!session.draftId) throw new Error("Este encontro ainda não tem rascunho.");
 
-      const draft = await tx.prontuarioDraft.findUnique({
-        where: { id: session.draftId },
-        select: { id: true, state: true, structured: true },
-      });
+      // A anamnese ACRESCENTA ao que já existe, então precisa ler o conteúdo.
+      // Quem autoriza é a autoria do encontro, verificada acima.
+      const draft = await readDraft(
+        tx,
+        clinicalAccessGrantedBy("applyAnamnese: autor do encontro"),
+        session.draftId,
+      );
       if (!draft) throw new Error("Rascunho não encontrado.");
       if (draft.state !== "AGUARDANDO_REVISAO") {
         throw new Error(
@@ -392,7 +405,10 @@ export async function applyAnamnese(
 
       const composed = composeAnamnese(questions, answers);
       const merged = mergeIntoStructured(
-        (draft.structured ?? {}) as Record<string, unknown>,
+        // `content` só é null sem permissão de leitura — e aqui o acesso foi
+        // concedido logo acima. O `?.` é o tipo cobrando o tratamento, que é
+        // exatamente o ponto da trava.
+        (draft.content?.structured ?? {}) as Record<string, unknown>,
         composed.fields,
       );
 

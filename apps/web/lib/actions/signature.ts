@@ -20,6 +20,12 @@ import {
   type StoragePort,
 } from "@repo/core";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
+import {
+  CLINICAL_ACCESS_METADATA_ONLY,
+  clinicalAccessFor,
+  readDraft,
+  readEntry,
+} from "@/lib/clinical-access";
 import { buildStorage } from "@/lib/scribe-services";
 import { buildSignature, SIGNATURE_SESSION_LIFETIME_SEC } from "@/lib/signature";
 import { safeInternalPath } from "@/lib/redirect";
@@ -301,8 +307,14 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
   if (!crm) return { ok: false, error: "Cadastre seu CRM antes de assinar." };
 
   const [entry, session] = await Promise.all([
+    /*
+     * Assinar exige o CONTEÚDO: o PDF que vai ser assinado é a nota. Quem
+     * autoriza é o papel — `clinicalAccessFor` resolve por `read_content`, e a
+     * autoria é revalidada logo abaixo. Se o papel não puder ler, `content`
+     * vem nulo e a assinatura falha, que é o comportamento certo.
+     */
     withTenant(ctx.tenantId, (tx) =>
-      tx.prontuarioEntry.findUnique({ where: { id: entryId } }),
+      readEntry(tx, clinicalAccessFor(ctx), { id: entryId }),
     ),
     withTenant(ctx.tenantId, (tx) =>
       tx.signatureSession.findFirst({
@@ -331,11 +343,9 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     });
 
     // Contexto para o PDF: paciente + template da sessão de origem.
+    // Só o modelo de nota e o agendamento — metadado, para montar o PDF.
     const draft = await withTenant(ctx.tenantId, (tx) =>
-      tx.prontuarioDraft.findUnique({
-        where: { id: entry.draftId },
-        select: { templateId: true, appointmentId: true },
-      }),
+      readDraft(tx, CLINICAL_ACCESS_METADATA_ONLY, entry.draftId),
     );
     const [appointment, template] = await Promise.all([
       draft?.appointmentId
