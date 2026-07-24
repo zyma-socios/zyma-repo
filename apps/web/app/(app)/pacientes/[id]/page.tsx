@@ -23,6 +23,7 @@ import { Reveal } from "@/components/dashboard/reveal";
 import { MonthCalendar } from "@/components/dashboard/patients/month-calendar";
 import { PatientTabs } from "@/components/dashboard/patients/patient-tabs";
 import { EditPatientForm } from "@/components/dashboard/patients/edit-patient-form";
+import { WhatsAppConsentToggle } from "@/components/pacientes/whatsapp-consent-toggle";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { ExportRecordButton } from "@/components/pacientes/export-record-button";
 import {
@@ -64,9 +65,20 @@ export default async function PatientPage({
   const db = await tenantDb();
   const patient = await db.patient.findUnique({
     where: { id },
-    include: { stage: true },
+    include: {
+      stage: true,
+      // Opt-in de contato por WhatsApp: existe linha ATIVA de CONTATO_WHATSAPP?
+      consents: {
+        where: { scope: "CONTATO_WHATSAPP", revokedAt: null },
+        select: { id: true },
+        take: 1,
+      },
+    },
   });
   if (!patient) notFound();
+
+  const canEditPatient = can(ctx.memberRole, "patient", "update");
+  const whatsappOptIn = patient.consents.length > 0;
 
   // SECRETARIA não vê documentos clínicos (matriz §3.1) — aba e card somem.
   const canSeeDocuments = can(ctx.memberRole, "document", "read");
@@ -487,16 +499,25 @@ export default async function PatientPage({
   );
 
   const dadosTab = (
-    <EditPatientForm
-      patient={{
-        id: patient.id,
-        name: patient.name,
-        birthDateISO: patient.birthDate?.toISOString() ?? null,
-        phone: patient.phone,
-        cpf: patient.cpf,
-        sex: (patient.sex as "F" | "M" | "OUTRO" | null) ?? null,
-      }}
-    />
+    <div className="flex flex-col gap-4">
+      <EditPatientForm
+        patient={{
+          id: patient.id,
+          name: patient.name,
+          birthDateISO: patient.birthDate?.toISOString() ?? null,
+          phone: patient.phone,
+          cpf: patient.cpf,
+          sex: (patient.sex as "F" | "M" | "OUTRO" | null) ?? null,
+        }}
+      />
+      {canEditPatient && (
+        <WhatsAppConsentToggle
+          patientId={patient.id}
+          initialAllowed={whatsappOptIn}
+          hasPhone={!!patient.phone}
+        />
+      )}
+    </div>
   );
 
   return (

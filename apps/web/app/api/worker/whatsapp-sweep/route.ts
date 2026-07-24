@@ -102,7 +102,19 @@ export async function POST(req: NextRequest) {
       id: true,
       startsAt: true,
       status: true,
-      patient: { select: { phone: true } },
+      patient: {
+        select: {
+          phone: true,
+          // Opt-in de contato ATIVO. Sem ele não se enfileira lembrete —
+          // mandar mensagem a quem não autorizou é o furo de LGPD que este
+          // gate fecha. O opt-out (paciente responde "parar") grava revokedAt.
+          consents: {
+            where: { scope: "CONTATO_WHATSAPP", revokedAt: null },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
       whatsappThread: { select: { state: true, sentLeads: true } },
     } as const;
 
@@ -131,9 +143,11 @@ export async function POST(req: NextRequest) {
     });
 
     for (const appt of candidatos) {
-      // Sem telefone não há para onde mandar. (O gate de "é celular?" e de
-      // opt-in acontece no worker, junto do envio.)
+      // Sem telefone não há para onde mandar. (O gate de "é celular?" fica no
+      // worker, junto do envio.)
       if (!appt.patient.phone) continue;
+      // Sem opt-in de contato, não enfileira: LGPD. É o gate que faltava.
+      if (appt.patient.consents.length === 0) continue;
 
       const devidos = dueReminders(
         {
