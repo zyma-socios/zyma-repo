@@ -16,6 +16,7 @@ export * from "./clinical-export";
 export * from "./scribe";
 export * from "./encounter";
 export * from "./anamnese";
+export * from "./estoque";
 export * from "./audit";
 export * from "./billing";
 export * from "./entitlements";

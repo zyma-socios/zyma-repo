@@ -17,6 +17,9 @@ export * from "./finance/index";
 // Domínio dos encontros (Épico 29): tipo, documento permitido e uso de IA
 export * from "./encounter/rules";
 
+// Domínio do estoque (Épico 31): saldo derivado, baixa e custo
+export * from "./estoque/stock";
+
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
 // Trava de 30 min (edição vs adendo) e política de cancelamento (Épico 30)

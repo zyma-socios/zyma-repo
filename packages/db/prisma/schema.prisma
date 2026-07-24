@@ -511,6 +511,64 @@ model AnamneseTemplate {
   @@index([tenantId])
 }
 
+/// INSUMO de estoque (Épico 31, Fase 1).
+///
+/// ⚠️ NÃO HÁ COLUNA DE SALDO, e isso é a decisão central do épico. O saldo é
+/// derivado de `StockMovement` (mesmo princípio do saldo de conta no
+/// financeiro). Um campo `saldo` que se incrementa é a origem clássica de
+/// estoque que desbate: uma escrita perdida e o número deixa de corresponder à
+/// história, sem que ninguém saiba desde quando.
+model Insumo {
+  id             String    @id @default(cuid())
+  tenantId       String // → organization.id (RLS)
+  name           String
+  unit           StockUnit @default(UNIDADE)
+  /// Custo unitário corrente, em centavos. O movimento guarda o custo DELE.
+  unitCostCents  Int       @default(0)
+  /// Abaixo disto a tela avisa. 0 desliga o aviso.
+  minQuantity    Int       @default(0)
+  /// Categoria de despesa do financeiro usada na baixa (Épico 28).
+  categoryId     String?
+  archived       Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  movements StockMovement[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([tenantId, archived])
+}
+
+/// MOVIMENTO de estoque — a fonte da verdade do saldo (Épico 31).
+///
+/// `quantity` é SEMPRE positiva; quem dá o sinal é `kind`. Guardar quantidade
+/// negativa para saída faria o mesmo número significar coisas diferentes
+/// conforme outra coluna, e a soma do saldo deixaria de ser conferível a olho.
+model StockMovement {
+  id            String              @id @default(cuid())
+  tenantId      String // → organization.id (RLS)
+  insumoId      String
+  kind          StockMovementKind
+  reason        StockMovementReason
+  /// Sempre > 0. O sinal vem de `kind`.
+  quantity      Int
+  /// Custo unitário NO MOMENTO do movimento (o do cadastro muda amanhã).
+  unitCostCents Int                 @default(0)
+  note          String?
+  /// Encontro que consumiu, quando houver (a Fase 2 usa mais).
+  sessionId     String?
+  /// Lançamento de despesa gerado por este movimento, quando houver.
+  financeTransactionId String?
+  createdBy     String // → user.id
+  createdAt     DateTime            @default(now())
+
+  insumo Insumo @relation(fields: [insumoId], references: [id])
+
+  @@index([tenantId])
+  @@index([tenantId, insumoId, createdAt])
+}
+
 /// Notificações in-app (sino do topbar). Geradas por regras diárias
 /// (consultas do dia, retornos próximos) — dedupe por usuário/dia/href.
 model Notification {
@@ -1040,6 +1098,35 @@ enum EncounterType {
   PROCEDIMENTO
   EXAME
   PERSONALIZADO
+}
+
+/// Unidade de medida do insumo (Épico 31). Quantidade é INTEIRO nesta unidade.
+enum StockUnit {
+  UNIDADE
+  CAIXA
+  FRASCO
+  AMPOLA
+  ML
+  MG
+  G
+  PAR
+  METRO
+}
+
+/// Direção do movimento. Só duas: correção de inventário é ENTRADA ou SAIDA
+/// com motivo AJUSTE_INVENTARIO, para o saldo continuar uma subtração trivial.
+enum StockMovementKind {
+  ENTRADA
+  SAIDA
+}
+
+enum StockMovementReason {
+  COMPRA
+  CONSUMO
+  PERDA
+  VENCIMENTO
+  DEVOLUCAO
+  AJUSTE_INVENTARIO
 }
 
 /// Motivo do cancelamento de encontro (Épico 30).

@@ -7,6 +7,7 @@ import {
   FileText,
   Settings,
   Wallet,
+  Boxes,
   CircleQuestionMark,
   type LucideIcon,
 } from "lucide-react";
@@ -42,6 +43,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/documentos", label: "Documentos", icon: FileText, roles: ["MEDICO", "ADMIN"] },
   // Financeiro (Épico 6): ADMIN gerencia, MEDICO vê o próprio, SECRETARIA lança.
   { href: "/financeiro", label: "Financeiro", icon: Wallet, roles: ALL },
+  // Estoque (Épico 31): quem administra despesa. A rota tem gate próprio no
+  // servidor (`financeiro:manage_expenses`) — este `roles` só decide o que o
+  // menu mostra, nunca o que a pessoa alcança.
+  { href: "/estoque", label: "Estoque", icon: Boxes, roles: ["ADMIN"] },
   {
     href: "/ajustes",
     label: "Ajustes",
