@@ -15,14 +15,16 @@
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL") // pooled (Neon -pooler) — runtime do app
-  directUrl = env("DIRECT_URL")   // direto (não-pooled) — prisma migrate
+  directUrl = env("DIRECT_URL") // direto (não-pooled) — prisma migrate
 }
 
 generator client {
   provider = "prisma-client-js"
 }
 
-/* ───────────────────────────── Better Auth (auth) ───────────────────────────── */
+/**
+ * ───────────────────────────── Better Auth (auth) ─────────────────────────────
+ */
 
 model user {
   id            String   @id
@@ -34,7 +36,7 @@ model user {
   updatedAt     DateTime @updatedAt
 
   // additionalField (Better Auth): registro profissional do médico.
-  crm String?
+  crm                  String?
   // additionalField (Better Auth): versão dos termos marcada no signup —
   // transporte para o hook que grava TermsAcceptance (evidência completa lá).
   acceptedTermsVersion String?
@@ -117,7 +119,9 @@ model verification {
   @@map("verification")
 }
 
-/* ──────────────────── Better Auth — organization plugin ─────────────────────── */
+/**
+ * ──────────────────── Better Auth — organization plugin ───────────────────────
+ */
 
 model organization {
   id        String   @id
@@ -187,7 +191,9 @@ model invitation {
   @@map("invitation")
 }
 
-/* ───────────────────────── Domínio (multi-tenant + RLS) ─────────────────────── */
+/**
+ * ───────────────────────── Domínio (multi-tenant + RLS) ───────────────────────
+ */
 
 model Patient {
   id        String    @id @default(cuid())
@@ -239,19 +245,26 @@ model Appointment {
   type        ApptType          @default(ROTINA)
   status      AppointmentStatus @default(AGENDADO)
   notes       String?
+  // Quando o horário/status mudou pela última vez. Usado na remarcação por
+  // WhatsApp para detectar que o médico mexeu na agenda durante a conversa.
+  // @default(now()) é obrigatório: a coluna nasce numa tabela já populada.
+  updatedAt   DateTime          @default(now()) @updatedAt
 
   // FK COMPOSTA (Épico 13): (tenantId, patientId) → Patient(tenantId, id). A
   // checagem de FK do Postgres ignora RLS, então a FK simples aceitava um
   // patientId de outra clínica; a composta fecha essa classe de bug no banco.
-  patient Patient             @relation(fields: [tenantId, patientId], references: [tenantId, id])
-  draft   ProntuarioDraft?
-  payment AppointmentPayment?
+  patient        Patient             @relation(fields: [tenantId, patientId], references: [tenantId, id])
+  draft          ProntuarioDraft?
+  payment        AppointmentPayment?
+  whatsappThread WhatsAppThread?
 
   // Alvo da FK composta de ProntuarioDraft (mesma blindagem, relação obrigatória).
   @@unique([tenantId, id])
   @@index([tenantId])
   @@index([patientId])
   @@index([tenantId, startsAt])
+  // Checagem de conflito na remarcação: agenda de UM profissional num dia.
+  @@index([tenantId, doctorId, startsAt])
 }
 
 /// Feed ICS privado por usuário (Conectar calendário). TEM RLS, com duas
@@ -307,34 +320,34 @@ model ProntuarioDraft {
 /// usuário — a fachada virou "Encontro" na UI e na rota, o identificador
 /// interno continua. O que mudou de fato é o `type`.
 model ConsultationSession {
-  id                String        @id @default(cuid())
-  tenantId          String // → organization.id (RLS)
-  appointmentId     String? // consulta agendada de origem (avulsa = null)
-  patientId         String
-  professionalId    String // → user.id (médico)
+  id               String         @id @default(cuid())
+  tenantId         String // → organization.id (RLS)
+  appointmentId    String? // consulta agendada de origem (avulsa = null)
+  patientId        String
+  professionalId   String // → user.id (médico)
   /// O que está sendo registrado. CONSULTA = fluxo de gravação + IA (o único
   /// que existia, e por isso o default e o valor dos encontros antigos).
-  type              EncounterType @default(CONSULTA)
-  state             SessionState  @default(NOVA)
-  captureMethod     CaptureMethod?
-  draftId           String?       @unique
-  templateId        String?
+  type             EncounterType  @default(CONSULTA)
+  state            SessionState   @default(NOVA)
+  captureMethod    CaptureMethod?
+  draftId          String?        @unique
+  templateId       String?
   // Pareamento QR: hash do token (uso único) + expiração curta.
-  pairingTokenHash  String?
-  pairingExpiresAt  DateTime?
-  pairingUsedAt     DateTime?
+  pairingTokenHash String?
+  pairingExpiresAt DateTime?
+  pairingUsedAt    DateTime?
 
   /// Cancelamento (Épico 30). O estado terminal continua sendo DESCARTADA —
   /// estas colunas registram POR QUE, QUANDO e POR QUEM. Sem elas, "encontro
   /// cancelado" era um estado sem história, e cancelamento de registro clínico
   /// sem motivo registrado é achado de auditoria.
-  cancelReason      CancelReason?
-  cancelNote        String?
-  canceledAt        DateTime?
-  canceledBy        String? // → user.id
+  cancelReason CancelReason?
+  cancelNote   String?
+  canceledAt   DateTime?
+  canceledBy   String? // → user.id
 
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tenantId])
   @@index([tenantId, professionalId, createdAt])
@@ -519,19 +532,19 @@ model AnamneseTemplate {
 /// estoque que desbate: uma escrita perdida e o número deixa de corresponder à
 /// história, sem que ninguém saiba desde quando.
 model Insumo {
-  id             String    @id @default(cuid())
-  tenantId       String // → organization.id (RLS)
-  name           String
-  unit           StockUnit @default(UNIDADE)
+  id            String    @id @default(cuid())
+  tenantId      String // → organization.id (RLS)
+  name          String
+  unit          StockUnit @default(UNIDADE)
   /// Custo unitário corrente, em centavos. O movimento guarda o custo DELE.
-  unitCostCents  Int       @default(0)
+  unitCostCents Int       @default(0)
   /// Abaixo disto a tela avisa. 0 desliga o aviso.
-  minQuantity    Int       @default(0)
+  minQuantity   Int       @default(0)
   /// Categoria de despesa do financeiro usada na baixa (Épico 28).
-  categoryId     String?
-  archived       Boolean   @default(false)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  categoryId    String?
+  archived      Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   movements StockMovement[]
 
@@ -546,22 +559,22 @@ model Insumo {
 /// negativa para saída faria o mesmo número significar coisas diferentes
 /// conforme outra coluna, e a soma do saldo deixaria de ser conferível a olho.
 model StockMovement {
-  id            String              @id @default(cuid())
-  tenantId      String // → organization.id (RLS)
-  insumoId      String
-  kind          StockMovementKind
-  reason        StockMovementReason
+  id                   String              @id @default(cuid())
+  tenantId             String // → organization.id (RLS)
+  insumoId             String
+  kind                 StockMovementKind
+  reason               StockMovementReason
   /// Sempre > 0. O sinal vem de `kind`.
-  quantity      Int
+  quantity             Int
   /// Custo unitário NO MOMENTO do movimento (o do cadastro muda amanhã).
-  unitCostCents Int                 @default(0)
-  note          String?
+  unitCostCents        Int                 @default(0)
+  note                 String?
   /// Encontro que consumiu, quando houver (a Fase 2 usa mais).
-  sessionId     String?
+  sessionId            String?
   /// Lançamento de despesa gerado por este movimento, quando houver.
   financeTransactionId String?
-  createdBy     String // → user.id
-  createdAt     DateTime            @default(now())
+  createdBy            String // → user.id
+  createdAt            DateTime            @default(now())
 
   insumo Insumo @relation(fields: [insumoId], references: [id])
 
@@ -617,39 +630,51 @@ model AuditLog {
 }
 
 model Consent {
-  id          String   @id @default(cuid())
+  id          String       @id @default(cuid())
   tenantId    String // → organization.id (RLS)
   patientId   String
+  /// Finalidade (LGPD art. 9º). GRAVACAO ≠ CONTATO_WHATSAPP: consentir gravar a
+  /// consulta não é consentir receber mensagem. Default preserva o significado
+  /// das linhas que já existem (o único fluxo até aqui era gravação).
+  scope       ConsentScope @default(GRAVACAO)
   termVersion String
-  givenAt     DateTime @default(now())
+  givenAt     DateTime     @default(now())
+  /// Revogação (paciente responde "parar" no WhatsApp).
+  revokedAt   DateTime?
 
   patient Patient @relation(fields: [patientId], references: [id])
 
   @@index([tenantId])
+  @@index([tenantId, patientId, scope])
+}
+
+enum ConsentScope {
+  GRAVACAO
+  CONTATO_WHATSAPP
 }
 
 /// Assinatura Stripe da clínica (1:1 com o tenant). Espelho LOCAL do estado
 /// no Stripe, atualizado pelo webhook — é a fonte que o gating consulta.
 /// INCOMPLETE = customer criado mas checkout ainda não concluído.
 model Subscription {
-  id               String             @id @default(cuid())
-  tenantId         String             @unique // → organization.id (RLS)
-  stripeCustomerId String             @unique
-  stripeSubId      String?            @unique
-  status           SubscriptionStatus @default(INCOMPLETE)
-  priceId          String
-  quantity         Int                @default(1) // nº de médicos (seats)
-  currentPeriodEnd DateTime? // fim do trial ou do ciclo corrente
+  id                String             @id @default(cuid())
+  tenantId          String             @unique // → organization.id (RLS)
+  stripeCustomerId  String             @unique
+  stripeSubId       String?            @unique
+  status            SubscriptionStatus @default(INCOMPLETE)
+  priceId           String
+  quantity          Int                @default(1) // nº de médicos (seats)
+  currentPeriodEnd  DateTime? // fim do trial ou do ciclo corrente
   // Épico 2 (planos): derivados dos lookup_keys dos prices no webhook.
   // null = assinatura legada per-seat (pré-planos) ou INCOMPLETE local.
-  plan            Plan?
-  billingInterval String? // "month" | "year"
-  extraSeatItemId String? // subscription item "Profissional adicional"
+  plan              Plan?
+  billingInterval   String? // "month" | "year"
+  extraSeatItemId   String? // subscription item "Profissional adicional"
   /// Cancelamento AGENDADO para o fim do ciclo (Épico 21, 1.3.1b). O webhook
   /// é a fonte da verdade: a UI só lê.
-  cancelAtPeriodEnd Boolean @default(false)
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  cancelAtPeriodEnd Boolean            @default(false)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   @@index([tenantId])
 }
@@ -687,17 +712,17 @@ model ClinicPricing {
 /// drop nesta onda; dados migram via prisma/migrate-finance-v1.ts. Não criar
 /// linhas novas.
 model AppointmentPayment {
-  id            String        @id @default(cuid())
+  id            String         @id @default(cuid())
   tenantId      String // → organization.id (RLS)
-  appointmentId String        @unique
+  appointmentId String         @unique
   priceCents    Int
-  status        PaymentStatus @default(PENDENTE)
+  status        PaymentStatus  @default(PENDENTE)
   method        PaymentMethod?
   paidAt        DateTime?
   receiptPdfKey String?
   notes         String?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
 
@@ -705,7 +730,9 @@ model AppointmentPayment {
   @@index([tenantId, status])
 }
 
-/* ─────────────────────── Financeiro v2 (Épico 12) ───────────────────────── */
+/**
+ * ─────────────────────── Financeiro v2 (Épico 12) ─────────────────────────
+ */
 
 /// Conta financeira da clínica (multi-contas: Caixa | Banco | Maquininha).
 /// Saldo é DERIVADO: initialCents + transações REALIZADAS da conta.
@@ -901,12 +928,12 @@ model UserPreference {
 /// `kind` é genérico de propósito: hoje só "ai_consults", depois
 /// "asr_minutes" e "llm_tokens" entram sem mudar o modelo.
 model AiUsageEvent {
-  id       String @id @default(cuid())
-  tenantId String // → organization.id (RLS)
-  kind     String
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  kind      String
   /// A que o consumo se refere (hoje: draftId). Chave da idempotência.
-  refId    String
-  quantity Int    @default(1)
+  refId     String
+  quantity  Int      @default(1)
   /// "2026-07" — mesmo formato do UsageCounter, para casar os dois.
   period    String
   createdAt DateTime @default(now())
@@ -946,10 +973,10 @@ model PlanEntitlement {
 /// mas o app NÃO escreve — grants de escrita revogados na migration, e a
 /// policy é só de SELECT. Escrita é do futuro admin, por caminho separado.
 model TenantEntitlementOverride {
-  id       String @id @default(cuid())
-  tenantId String // → organization.id (RLS)
-  key      String
-  value    String
+  id        String   @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  key       String
+  value     String
   /// Por que a exceção existe. Obrigatório na prática: exceção sem motivo
   /// vira mistério comercial seis meses depois.
   reason    String?
@@ -1178,10 +1205,10 @@ model ClinicalExportJob {
   /// Preenchido só no escopo PACIENTE, para a trilha dizer de quem era.
   patientId String?
 
-  status   ExportJobStatus @default(PENDENTE)
+  status ExportJobStatus @default(PENDENTE)
   /// Progresso, para a tela dizer algo verdadeiro enquanto roda.
-  total    Int             @default(0)
-  done     Int             @default(0)
+  total  Int             @default(0)
+  done   Int             @default(0)
 
   /// Chave do zip no storage, quando pronta.
   resultKey  String?
@@ -1210,4 +1237,83 @@ enum ExportJobStatus {
   PRONTA
   FALHOU
   EXPIRADA
+}
+
+/// Conversa de lembrete com o paciente pelo WhatsApp (Fase 2).
+///
+/// UMA por consulta, não uma por disparo: o lembrete de 24h e o de 2h
+/// compartilham a mesma conversa, senão dois wa_id abertos colidiriam no
+/// roteamento e o contador de tentativas zeraria a cada disparo.
+model WhatsAppThread {
+  id               String      @id @default(cuid())
+  tenantId         String // → organization.id (RLS)
+  appointmentId    String
+  patientId        String // → Patient.id (sem FK: a thread sobrevive ao remanejo)
+  /// wa_id normalizado (dígitos com DDI) para onde o lembrete foi enviado.
+  waId             String
+  state            ThreadState @default(AGUARDANDO_RESPOSTA)
+  /// Tentativas frustradas acumuladas. Monotônico: não zera entre disparos.
+  attempts         Int         @default(0)
+  /// Antecedências (em horas) já disparadas — [24], [24,2]. Impede envio duplo
+  /// quando a janela do sweeper cobre a mesma consulta em duas passadas.
+  sentLeads        Int[]       @default([])
+  /// Horário proposto ao paciente, aguardando o "sim" explícito.
+  proposedStartsAt DateTime?
+  /// startsAt visto quando a proposta foi feita. Se divergir na hora do "sim",
+  /// o médico mexeu na agenda no meio da conversa e a proposta é abortada.
+  baseStartsAt     DateTime?
+  /// Última mensagem RECEBIDA — decide template (fora da janela de 24h da
+  /// Meta) versus texto livre (dentro dela).
+  lastInboundAt    DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  // FK COMPOSTA (Épico 13): a thread e o appointment TÊM que ser do mesmo
+  // tenant. FK simples aceitaria appointment de outra clínica (a FK do Postgres
+  // ignora RLS) e vazaria conversa entre tenants.
+  appointment Appointment @relation(fields: [tenantId, appointmentId], references: [tenantId, id])
+
+  @@unique([tenantId, appointmentId])
+  @@index([tenantId])
+  @@index([tenantId, state])
+}
+
+enum ThreadState {
+  AGUARDANDO_RESPOSTA
+  AGUARDANDO_CONFIRMACAO
+  CONFIRMADO
+  REMARCADO
+  CANCELADO
+  ESCALADO
+}
+
+/// Roteamento wa_id → tenant. SEM RLS de propósito, mesmo racional do
+/// CalendarFeed: o webhook da Meta chega anônimo (sem sessão → sem
+/// app.current_tenant) e, sob FORCE ROW LEVEL SECURITY, nem o client base lê
+/// uma linha. Sem esta tabela não há como descobrir de qual clínica é a
+/// mensagem. Contém só identificadores opacos — nenhum PHI.
+///
+/// Chave composta (waId, tenantId): o número da Zyma é único para todas as
+/// clínicas, então o mesmo celular pode ser paciente em duas. Duas linhas
+/// ativas para o mesmo waId = ambiguidade real, que o fluxo escala.
+model WhatsAppThreadIndex {
+  waId      String
+  tenantId  String
+  threadId  String   @unique
+  /// Fim da janela em que respostas deste número são roteadas para esta
+  /// conversa. Passou disso, a mensagem é ignorada em vez de reabrir consulta.
+  expiresAt DateTime
+
+  @@id([waId, tenantId])
+  @@index([waId])
+  @@index([expiresAt])
+}
+
+/// Idempotência do webhook da Meta: wamid já processado. GLOBAL sem
+/// tenantId/RLS, mesmo racional do StripeEvent — o webhook não tem sessão, o
+/// wamid não é PHI, e o unique em `id` garante que reentrega não duplica
+/// resposta nem grava a remarcação duas vezes.
+model WhatsAppEvent {
+  id          String   @id // wamid da Meta
+  processedAt DateTime @default(now())
 }
