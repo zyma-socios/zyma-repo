@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Mic, Stethoscope } from "lucide-react";
-import { can, type SessionState } from "@repo/contracts";
+import { ENCOUNTER_TYPE_LABEL, can, type SessionState } from "@repo/contracts";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
 import { Badge } from "@repo/ui/badge";
@@ -18,7 +18,7 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Consultas" };
+export const metadata = { title: "Encontros" };
 
 const STATE_LABEL: Record<SessionState, string> = {
   NOVA: "Nova",
@@ -45,13 +45,13 @@ const STATE_BADGE: Record<
   DESCARTADA: "neutral",
 };
 
-/** CTA por estado: para onde a consulta leva. */
+/** CTA por estado: para onde o encontro leva. */
 function hrefFor(sessionId: string, state: SessionState): { href: string; label: string } {
-  if (state === "PRONTA") return { href: `/consultas/${sessionId}/revisao`, label: "Revisar" };
+  if (state === "PRONTA") return { href: `/encontros/${sessionId}/revisao`, label: "Revisar" };
   if (state === "APROVADA")
-    return { href: `/consultas/${sessionId}/revisao`, label: "Ver prontuário" };
-  if (state === "FALHOU") return { href: `/consultas/${sessionId}`, label: "Resolver" };
-  return { href: `/consultas/${sessionId}`, label: "Continuar" };
+    return { href: `/encontros/${sessionId}/revisao`, label: "Ver prontuário" };
+  if (state === "FALHOU") return { href: `/encontros/${sessionId}`, label: "Resolver" };
+  return { href: `/encontros/${sessionId}`, label: "Continuar" };
 }
 
 type Filter = "todas" | "revisar" | "aprovadas";
@@ -62,11 +62,11 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "aprovadas", label: "Aprovadas" },
 ];
 
-/** Quantas consultas por página. */
+/** Quantos encontros por página. */
 const PER_PAGE = 20;
 
-/** Lista de atendimentos do scribe (item "Consultas" da sidebar). */
-export default async function ConsultasPage({
+/** Lista de encontros (item "Encontros" da sidebar). */
+export default async function EncontrosPage({
   searchParams,
 }: {
   searchParams: Promise<{ f?: string; p?: string }>;
@@ -128,7 +128,7 @@ export default async function ConsultasPage({
     if (filter !== "todas") params.set("f", filter);
     if (target > 1) params.set("p", String(target));
     const qs = params.toString();
-    return qs ? `/consultas?${qs}` : "/consultas";
+    return qs ? `/encontros?${qs}` : "/encontros";
   };
 
   return (
@@ -137,11 +137,11 @@ export default async function ConsultasPage({
 
       <Reveal>
         <PageHeader
-          title="Consultas"
+          title="Encontros"
           description={
             total === 0
-              ? "Os atendimentos gravados e rascunhos vivem aqui."
-              : `${total} atendimento${total !== 1 ? "s" : ""}${
+              ? "Consultas, procedimentos e exames do consultório vivem aqui."
+              : `${total} encontro${total !== 1 ? "s" : ""}${
                   pendingCount > 0
                     ? ` · ${pendingCount} aguardando sua revisão`
                     : ""
@@ -150,9 +150,9 @@ export default async function ConsultasPage({
           actions={
             canRecord && (
               <Button asChild variant="tonal" size="lg">
-                <Link href="/consultas/nova">
+                <Link href="/encontros/novo">
                   <Mic aria-hidden className="size-5" strokeWidth={1.5} />
-                  Nova consulta
+                  Novo encontro
                 </Link>
               </Button>
             )
@@ -165,7 +165,7 @@ export default async function ConsultasPage({
           {FILTERS.map((opt) => (
             <Link
               key={opt.key}
-              href={opt.key === "todas" ? "/consultas" : `/consultas?f=${opt.key}`}
+              href={opt.key === "todas" ? "/encontros" : `/encontros?f=${opt.key}`}
               aria-current={filter === opt.key ? "true" : undefined}
               className={cn(
                 "inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:active:scale-100",
@@ -187,20 +187,20 @@ export default async function ConsultasPage({
             icon={<Stethoscope strokeWidth={1.5} />}
             title={
               filter === "todas"
-                ? "Nenhuma consulta registrada ainda"
+                ? "Nenhum encontro registrado ainda"
                 : "Nada por aqui com este filtro"
             }
             description={
               filter === "todas"
-                ? "Inicie uma consulta pela Agenda ou grave uma avulsa. O rascunho do prontuário aparece aqui."
-                : "Troque o filtro ou inicie uma nova consulta."
+                ? "Registre uma consulta gravada, um procedimento, um exame ou uma anotação livre. Tudo vai para o prontuário do paciente."
+                : "Troque o filtro ou registre um novo encontro."
             }
             action={
               canRecord ? (
                 <Button asChild size="md">
-                  <Link href="/consultas/nova">
+                  <Link href="/encontros/novo">
                     <Mic aria-hidden className="size-4" strokeWidth={1.5} />
-                    Nova consulta
+                    Novo encontro
                   </Link>
                 </Button>
               ) : undefined
@@ -220,6 +220,10 @@ export default async function ConsultasPage({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-text">{name}</p>
                       <p className="text-xs tabular-nums text-text-2">
+                        {/* Tipo junto da data: numa lista mista, saber que
+                            aquilo é um exame e não uma consulta é a primeira
+                            coisa que o olho procura. */}
+                        {ENCOUNTER_TYPE_LABEL[s.type]} ·{" "}
                         {format(s.updatedAt, "d 'de' MMMM · HH:mm", { locale: ptBR })}
                       </p>
                     </div>
@@ -244,7 +248,7 @@ export default async function ConsultasPage({
           page={page}
           totalPages={totalPages}
           hrefFor={pageHref}
-          label="consultas"
+          label="encontros"
           total={total}
         />
       )}

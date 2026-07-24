@@ -72,12 +72,22 @@ export const PatientStageSchema = z.object({
 });
 export type PatientStage = z.infer<typeof PatientStageSchema>;
 
-/** Nomes das colunas default criadas por clínica (seed lazy no 1º acesso). */
+/**
+ * Nomes das colunas default criadas por clínica (seed lazy no 1º acesso).
+ *
+ * "Alta" saiu no Épico 29 (decisão da reunião de 23/07): o PRONTUÁRIO passa a
+ * ser o registro central do que aconteceu com o paciente, e uma coluna de
+ * kanban chamada "Alta" competia com ele contando a mesma história pior —
+ * um paciente pode ter alta de um tratamento e seguir em acompanhamento de
+ * outro, e a coluna só sabe representar um estado por vez.
+ *
+ * A migração `20260723_encounters_and_stages` remove a coluna das clínicas
+ * que já existiam, movendo quem estava nela para a última coluna restante.
+ */
 export const DEFAULT_PATIENT_STAGES = [
   "Novos",
   "Em acompanhamento",
   "Aguardando retorno",
-  "Alta",
 ] as const;
 
 export const StageNameSchema = z

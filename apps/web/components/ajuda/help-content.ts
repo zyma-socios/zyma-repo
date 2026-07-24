@@ -29,16 +29,17 @@ export const FIRST_STEPS: HelpStep[] = [
     summary: "A lista de quem passa pela clínica, organizada em quadro.",
     steps: [
       "Cadastre o paciente com nome, telefone e data de nascimento. O resto pode vir depois.",
-      "Arraste o cartão do paciente entre as colunas conforme ele avança (primeiro contato, em acompanhamento, alta, e por aí vai).",
+      "Arraste o cartão do paciente entre as colunas conforme ele avança (primeiro contato, em acompanhamento, e por aí vai).",
       "As colunas são suas: renomeie, crie novas ou mude a ordem em Ajustes.",
-      "Abra o cartão para ver histórico, consultas anteriores e documentos emitidos.",
+      "Abra o cartão para ver histórico, encontros anteriores e documentos emitidos.",
     ],
   },
   {
-    module: "Consultas",
-    summary: "A gravação do atendimento vira rascunho de prontuário.",
+    module: "Encontros",
+    summary: "Consulta, procedimento, exame ou anotação livre — tudo vai para o prontuário.",
     steps: [
-      "Comece a consulta pela agenda ou pela ficha do paciente.",
+      "Escolha o tipo: consulta grava e a IA rascunha; procedimento, exame e personalizado você digita.",
+      "Comece pela agenda ou pela ficha do paciente.",
       "Com o consentimento do paciente, ligue a gravação e atenda normalmente.",
       "Ao terminar, o sistema devolve um rascunho organizado (queixa, história, conduta).",
       "Leia, corrija o que for preciso e aprove. Só depois de aprovado o texto entra no prontuário.",

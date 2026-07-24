@@ -10,7 +10,7 @@ import { Reveal } from "@/components/dashboard/reveal";
 import { SessionClient } from "@/components/scribe/session-client";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Consulta" };
+export const metadata = { title: "Encontro" };
 
 /**
  * Sessão de consulta: método de captura, gravação (desktop OU celular via QR)
@@ -74,10 +74,10 @@ export default async function ConsultaSessionPage({
         })
       : null;
     if (draft && (draft.state === "AGUARDANDO_REVISAO" || draft.state === "APROVADO")) {
-      redirect(`/consultas/${sessionId}/revisao`);
+      redirect(`/encontros/${sessionId}/revisao`);
     }
   }
-  if (session.state === "NOVA") redirect("/consultas/nova");
+  if (session.state === "NOVA") redirect("/encontros/novo");
 
   const [patient, aiQuota] = await Promise.all([
     db.patient.findUnique({
@@ -93,7 +93,7 @@ export default async function ConsultaSessionPage({
       <Reveal>
         <PageHeader
           breadcrumbs={[
-            { label: "Consultas", href: "/consultas" },
+            { label: "Encontros", href: "/encontros" },
             { label: "Sessão" },
           ]}
           title="Consulta em andamento"

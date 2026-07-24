@@ -43,7 +43,7 @@ export function PatientTabs({
     <Tabs value={tab} onValueChange={onChange}>
       <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
         <TabsTrigger value="visao-geral">Visão geral</TabsTrigger>
-        <TabsTrigger value="consultas">Consultas</TabsTrigger>
+        <TabsTrigger value="consultas">Encontros</TabsTrigger>
         <TabsTrigger value="documentos">Documentos</TabsTrigger>
         <TabsTrigger value="dados">Dados</TabsTrigger>
       </TabsList>

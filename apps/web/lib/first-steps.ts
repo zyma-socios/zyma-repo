@@ -213,7 +213,7 @@ export async function getFirstSteps(ctx: AppContext): Promise<FirstStepsState> {
       title: "Faça a sua primeira consulta com a Zyma",
       description:
         "Você atende falando e o rascunho do prontuário aparece pronto para revisar.",
-      href: "/consultas/nova",
+      href: "/encontros/novo",
       done: consultas > 0,
       highlight: true,
     });

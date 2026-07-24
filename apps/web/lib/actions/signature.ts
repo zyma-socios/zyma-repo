@@ -136,7 +136,7 @@ export async function startSignatureAuth(
   }
 
   const state = randomBytes(24).toString("base64url");
-  const returnTo = safeInternalPath(parsed.data.from) ?? "/consultas";
+  const returnTo = safeInternalPath(parsed.data.from) ?? "/encontros";
 
   try {
     const { url } = await buildSignature().createAuthLink({
@@ -281,7 +281,7 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
     const s = await withTenant(ctx.tenantId, (tx) =>
       tx.consultationSession.findFirst({ where: { draftId: doc.draftId! }, select: { id: true } }),
     );
-    if (s) revalidatePath(`/consultas/${s.id}/revisao`);
+    if (s) revalidatePath(`/encontros/${s.id}/revisao`);
   }
   return { ok: true };
 }
@@ -429,6 +429,6 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     return { ok: false, error: friendlySignatureError(error) };
   }
 
-  revalidatePath("/consultas");
+  revalidatePath("/encontros");
   return { ok: true };
 }

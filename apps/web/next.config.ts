@@ -29,6 +29,30 @@ const nextConfig: NextConfig = {
     "@aws-sdk/client-s3",
     "@aws-sdk/s3-request-presigner",
   ],
+
+  /**
+   * `/consultas` → `/encontros` (Épico 29).
+   *
+   * A rota foi renomeada junto com o vocabulário do produto, e link antigo
+   * existe fora do nosso alcance: e-mail já enviado, aba deixada aberta,
+   * favorito do médico. Um 404 depois de renomear é o custo que o usuário paga
+   * por uma decisão nossa.
+   *
+   * `permanent: false` (307) de propósito: 308 fica no cache do navegador
+   * praticamente para sempre, e se um dia `/consultas` voltar a significar
+   * outra coisa, ninguém consegue mais desfazer na máquina de quem já acessou.
+   *
+   * `:path*` cobre `/consultas/<id>` e `/consultas/<id>/revisao`. O antigo
+   * `/consultas/nova` vira `/encontros/novo` na primeira regra, que precisa
+   * vir ANTES da genérica.
+   */
+  async redirects() {
+    return [
+      { source: "/consultas/nova", destination: "/encontros/novo", permanent: false },
+      { source: "/consultas", destination: "/encontros", permanent: false },
+      { source: "/consultas/:path*", destination: "/encontros/:path*", permanent: false },
+    ];
+  },
 };
 
 /**

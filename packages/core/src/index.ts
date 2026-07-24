@@ -14,6 +14,9 @@ export * from "./adapters/index";
 // Domínio do financeiro v2 (fluxo de caixa, parcelas, recorrência, repasse)
 export * from "./finance/index";
 
+// Domínio dos encontros (Épico 29): tipo, documento permitido e uso de IA
+export * from "./encounter/rules";
+
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
 export type { ProntuarioRepository, AuditRepository } from "./prontuario/repository";

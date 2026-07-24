@@ -73,12 +73,12 @@ export function AgendaToday({ appointments }: { appointments: TodayAppointment[]
             className="border-0 bg-transparent py-10"
             icon={<CalendarClock strokeWidth={1.5} />}
             title="Nada agendado"
-            description="Que tal iniciar uma consulta avulsa?"
+            description="Que tal registrar um encontro avulso?"
             action={
               <Button asChild size="md">
-                <Link href="/consultas/nova">
+                <Link href="/encontros/novo">
                   <Mic aria-hidden className="size-4" strokeWidth={1.5} />
-                  Iniciar consulta
+                  Novo encontro
                 </Link>
               </Button>
             }
@@ -176,7 +176,7 @@ function AppointmentBlock({ appointment: a }: { appointment: TodayAppointment })
       </div>
       {done && a.draftReady ? (
         <Button asChild variant="tonal" size="sm">
-          <Link href="/consultas">
+          <Link href="/encontros">
             <FileText aria-hidden className="size-4" strokeWidth={1.5} />
             Ver rascunho
           </Link>
@@ -185,7 +185,7 @@ function AppointmentBlock({ appointment: a }: { appointment: TodayAppointment })
         <Badge variant="neutral">Documentada</Badge>
       ) : (
         <Button asChild size="sm">
-          <Link href={`/consultas/nova?patient=${a.patientId}&appointment=${a.id}`}>
+          <Link href={`/encontros/novo?patient=${a.patientId}&appointment=${a.id}`}>
             <Mic aria-hidden className="size-4" strokeWidth={1.5} />
             Iniciar
           </Link>

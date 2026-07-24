@@ -14,7 +14,7 @@ import { ReviewClient } from "@/components/scribe/review-client";
 import { SignaturePanel } from "@/components/scribe/signature-panel";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Revisão da consulta" };
+export const metadata = { title: "Revisão do encontro" };
 
 /** Revisão/aprovação do rascunho — o médico é o autor. */
 export default async function RevisaoPage({
@@ -33,7 +33,7 @@ export default async function RevisaoPage({
   const db = await tenantDb();
   const session = await db.consultationSession.findUnique({ where: { id: sessionId } });
   if (!session) notFound();
-  if (!session.draftId) redirect(`/consultas/${sessionId}`);
+  if (!session.draftId) redirect(`/encontros/${sessionId}`);
 
   const [draft, patient, templates] = await Promise.all([
     db.prontuarioDraft.findUnique({
@@ -57,8 +57,8 @@ export default async function RevisaoPage({
         <PageBackdrop />
         <PageHeader
           breadcrumbs={[
-            { label: "Consultas", href: "/consultas" },
-            { label: "Sessão", href: `/consultas/${sessionId}` },
+            { label: "Encontros", href: "/encontros" },
+            { label: "Encontro", href: `/encontros/${sessionId}` },
             { label: "Revisão" },
           ]}
           title="Revisão indisponível"
@@ -74,10 +74,10 @@ export default async function RevisaoPage({
           action={
             <>
               <Button asChild>
-                <Link href={`/consultas/${sessionId}`}>Voltar para a consulta</Link>
+                <Link href={`/encontros/${sessionId}`}>Voltar para a consulta</Link>
               </Button>
               <Button asChild variant="secondary">
-                <Link href="/consultas">Todas as consultas</Link>
+                <Link href="/encontros">Todas as consultas</Link>
               </Button>
             </>
           }
@@ -86,7 +86,7 @@ export default async function RevisaoPage({
     );
   }
   if (draft.state !== "AGUARDANDO_REVISAO" && draft.state !== "APROVADO") {
-    redirect(`/consultas/${sessionId}`);
+    redirect(`/encontros/${sessionId}`);
   }
 
   const [documents, shareLinks, signature] = await Promise.all([
@@ -125,8 +125,8 @@ export default async function RevisaoPage({
           fica sr-only aqui para não duplicar. */}
       <PageHeader
         breadcrumbs={[
-          { label: "Consultas", href: "/consultas" },
-          { label: "Sessão", href: `/consultas/${sessionId}` },
+          { label: "Encontros", href: "/encontros" },
+          { label: "Encontro", href: `/encontros/${sessionId}` },
           { label: "Revisão" },
         ]}
         title="Revisão"
@@ -135,6 +135,7 @@ export default async function RevisaoPage({
       />
       <ReviewClient
         sessionId={sessionId}
+        encounterType={session.type}
         patient={{ id: patient.id, name: patient.name, hasBirthDate: !!patient.birthDate }}
         templates={templates.map((t) => ({
           id: t.id,

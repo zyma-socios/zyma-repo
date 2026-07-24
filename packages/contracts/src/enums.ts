@@ -88,6 +88,29 @@ export type SessionState = z.infer<typeof SessionStateSchema>;
 export const CaptureMethodSchema = z.enum(["CELULAR", "COMPUTADOR", "MANUAL"]);
 export type CaptureMethod = z.infer<typeof CaptureMethodSchema>;
 
+/**
+ * Tipo de ENCONTRO (Épico 29) — o que o médico está registrando.
+ *
+ * Até aqui só existia um caminho: gravar a conversa e deixar a IA rascunhar o
+ * prontuário. Isso serve consulta e não serve procedimento nem exame, onde não
+ * há conversa para transcrever e o que precisa ser registrado é outra coisa.
+ *
+ * O identificador é `EncounterType` e não `ConsultationType` de propósito: a
+ * reunião de 23/07 renomeou o conceito para "Encontro", e nomear a coisa nova
+ * com o nome antigo é como o vocabulário do código descola do vocabulário do
+ * produto.
+ *
+ * ⚠️ `CONSULTA` é o valor default e o fluxo do scribe. Todo encontro que já
+ * existia no banco vira `CONSULTA` na migração — era o único fluxo possível.
+ */
+export const EncounterTypeSchema = z.enum([
+  "CONSULTA",
+  "PROCEDIMENTO",
+  "EXAME",
+  "PERSONALIZADO",
+]);
+export type EncounterType = z.infer<typeof EncounterTypeSchema>;
+
 export const DocumentKindSchema = z.enum(["RECEITA", "ATESTADO", "PEDIDO_EXAME"]);
 export type DocumentKind = z.infer<typeof DocumentKindSchema>;
 

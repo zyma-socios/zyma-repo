@@ -6,9 +6,12 @@ import { Download, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
   DOCUMENT_KIND_LABEL,
+  ENCOUNTER_TYPE_LABEL,
   type DocumentKind,
+  type EncounterType,
   type StructuredProntuario,
 } from "@repo/contracts";
+import { documentsForEncounter } from "@repo/core";
 import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import {
@@ -50,6 +53,7 @@ export function DocumentsPanel({
   structured,
   documents,
   enabled,
+  encounterType,
 }: {
   sessionId: string;
   patientId: string;
@@ -57,6 +61,8 @@ export function DocumentsPanel({
   structured: StructuredProntuario;
   documents: IssuedDocument[];
   enabled: boolean;
+  /** Decide QUAIS documentos este encontro emite (Épico 29). */
+  encounterType: EncounterType;
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<DocumentKind | null>(null);
@@ -92,30 +98,48 @@ export function DocumentsPanel({
     window.open(res.data.url, "_blank", "noopener");
   }
 
+  /*
+   * Só os documentos que ESTE tipo emite (Épico 29). Antes o painel listava as
+   * três opções sempre, porque só existia um tipo de encontro.
+   *
+   * Isto é a camada de conveniência: quem barra de verdade é `issueDocument`
+   * no servidor, que refaz a mesma pergunta com o tipo lido do banco.
+   */
+  const allowed = documentsForEncounter(encounterType);
+
   return (
     <Card className="p-4">
       <h2 className="mb-3 text-h3 text-text">Documentos</h2>
-      {!enabled && (
+      {!enabled && allowed.length > 0 && (
         <p className="mb-3 text-xs text-muted">
           Disponível após aprovar o prontuário.
         </p>
       )}
-      <div className="flex flex-col gap-1.5">
-        {(Object.keys(DOCUMENT_KIND_LABEL) as DocumentKind[]).map((k) => (
-          <Button
-            key={k}
-            type="button"
-            variant="secondary"
-            size="md"
-            disabled={!enabled}
-            onClick={() => open(k)}
-            className="justify-start"
-          >
-            <FileText aria-hidden className="size-4" strokeWidth={1.5} />
-            Gerar {DOCUMENT_KIND_LABEL[k].toLowerCase()}
-          </Button>
-        ))}
-      </div>
+      {allowed.length === 0 ? (
+        /* Exame não emite documento: o registro é o próprio prontuário. Dizer
+           isso é melhor que um painel vazio, que parece defeito. */
+        <p className="text-xs text-muted">
+          Encontro do tipo {ENCOUNTER_TYPE_LABEL[encounterType].toLowerCase()} não
+          emite documento: o registro fica no prontuário do paciente.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          {allowed.map((k) => (
+            <Button
+              key={k}
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled={!enabled}
+              onClick={() => open(k)}
+              className="justify-start"
+            >
+              <FileText aria-hidden className="size-4" strokeWidth={1.5} />
+              Gerar {DOCUMENT_KIND_LABEL[k].toLowerCase()}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {documents.length > 0 && (
         <ul className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
