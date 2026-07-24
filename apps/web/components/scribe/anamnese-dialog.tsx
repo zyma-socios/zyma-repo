@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ClipboardList } from "lucide-react";
 import { toast } from "sonner";
@@ -175,6 +176,20 @@ export function AnamneseDialog({
             </div>
           ))}
         </div>
+
+        {/*
+          Caminho para gerenciar modelos DAQUI de dentro.
+          O índice de Ajustes exige ADMIN (`team:read`), mas quem monta roteiro
+          clínico é quem atende — um médico sem ADMIN não teria como chegar lá.
+          A rota é gateada por `prontuario:create`, então este link funciona
+          para ele.
+        */}
+        <Link
+          href="/ajustes/prontuario"
+          className="rounded-sm text-small text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Criar ou editar modelos
+        </Link>
 
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
