@@ -48,7 +48,7 @@
     {
       "endpoint": "Server Action getClientDetail(tenantId) — lib/actions/clients.ts",
       "auth": "sessão Admin válida",
-      "request": { "tenantId": "string (cuid)" },
+      "request": { "tenantId": "string (id da organização — Better Auth, não é cuid)" },
       "response_200": { "organization": "{...}", "subscription": "{...}", "planChangeHistory": "[...]", "usage": "{ period, aiConsultsCount }", "entitlements": "{ resolved, source, overrides }" },
       "erros": { "400": "tenantId inválido (zod)", "401": "sem sessão", "404": "tenant não existe", "500": "erro interno" }
     },
