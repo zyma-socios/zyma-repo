@@ -192,7 +192,7 @@
       "input": ["Sprint 1 pronto", "D1 do PRD", "US1"],
       "coder_agent_id": "fullstack-developer",
       "evaluator": { "agente": "evaluator + security-auditor", "como": "evaluator roda a suíte de auth (login válido, senha errada, TOTP errado, sessão expirada, lockout); security-auditor audita a instância de auth com a skill verificar-seguranca" },
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Login funcional com 2FA; conta de Admin provisionada manualmente por script",
       "risco": "alto",
       "pre_requisito": "Sprint 1",
