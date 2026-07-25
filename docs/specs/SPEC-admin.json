@@ -123,7 +123,7 @@
       "input": ["stack", "file_structure (parte de infra)", "D1, D4, D5 do PRD"],
       "coder_agent_id": "fullstack-developer",
       "evaluator": { "agente": "evaluator", "como": "pnpm --filter admin build e pnpm --filter admin lint verdes; curl no health check" },
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "apps/admin roda localmente (pnpm --filter admin dev), build verde no turbo, /api/health responde 200",
       "risco": "baixo",
       "pre_requisito": null,
