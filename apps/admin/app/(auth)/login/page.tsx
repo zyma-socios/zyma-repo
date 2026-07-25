@@ -94,9 +94,10 @@ export default function LoginPage() {
     }
 
     // Caminho sem 2FA não deveria ocorrer (toda conta de Admin tem TOTP), mas
-    // se ocorrer, a sessão já está criada.
-    // TODO Sprint 4: destino vira /clientes atrás do requireAdminContext.
-    router.push("/");
+    // se ocorrer, a sessão já está criada. O gate `requireAdminContext` em
+    // /clientes barra qualquer conta sem 2FA (F1-gate), então esse caminho não
+    // vira porta de entrada sem segundo fator.
+    router.push("/clientes");
   }
 
   async function onSubmitTotp(event: React.FormEvent) {
@@ -119,8 +120,7 @@ export default function LoginPage() {
       return;
     }
 
-    // TODO Sprint 4: destino vira /clientes atrás do requireAdminContext.
-    router.push("/");
+    router.push("/clientes");
   }
 
   return (
