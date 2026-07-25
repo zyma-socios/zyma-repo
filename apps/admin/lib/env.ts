@@ -23,6 +23,13 @@ const adminEnvSchema = z.object({
   // BETTER_AUTH_SECRET do apps/web. Usado a partir do Sprint 2; exigido já no
   // boot para a fundação nascer com o contrato de env correto.
   ADMIN_BETTER_AUTH_SECRET: z.string().min(1, "obrigatória"),
+  // URL base da instância Better Auth do Admin (D1) — alimenta a checagem de
+  // CSRF (Origin precisa bater) e o domínio dos cookies. Opcional: em dev cai
+  // no default http://localhost:3002 (mesma porta do app).
+  ADMIN_BETTER_AUTH_URL: z
+    .string()
+    .url("deve ser uma URL válida")
+    .optional(),
   // Stripe restricted key do Admin (D8) — só Prices/Products/Subscription
   // Schedules. Usada de verdade no Sprint 6; aqui o boot só exige presença, por
   // isso um placeholder (rk_test_placeholder) já satisfaz a validação em dev.
