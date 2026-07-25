@@ -7,7 +7,7 @@
     "dev": "next dev --port 3002",
     "build": "next build",
     "start": "next start --port 3002",
-    "lint": "eslint --max-warnings 0",
+    "lint": "node scripts/check-admin-access.mjs && eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit",
     "admin:auth:generate": "npx @better-auth/cli@latest generate --config ./lib/admin-auth.ts --output ./.admin-auth-schema.prisma -y",
     "admin:create-user": "tsx scripts/create-admin-user.mjs"
