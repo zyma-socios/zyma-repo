@@ -1,0 +1,97 @@
+-- ============================================================================
+-- GRANTs escopados do ADMIN (D6) — least-privilege. ARTEFATO DE PRODUÇÃO.
+-- ============================================================================
+--
+-- ⚠️ NÃO É MIGRATION E NÃO É APLICADO AGORA. Em dev local o Admin usa o
+-- `neondb_owner` (D5); estes GRANTs só valem quando a role escopada `zyma_admin`
+-- (prisma/sql/provision-admin-role.sql) substituir o owner, ANTES de produção.
+--
+-- Espelha a migration de grants do zyma_app (20260721000001_app_role_grants),
+-- mas com a filosofia INVERTIDA: em vez de GRANT em TODAS as tabelas (o zyma_app
+-- roda dentro do RLS, então o RLS é quem restringe), aqui a role tem BYPASSRLS,
+-- então o GRANT é a ÚNICA parede de banco. Por isso é um ALLOWLIST explícito, e
+-- NÃO há ALTER DEFAULT PRIVILEGES: uma tabela nova (clínica, por exemplo) NÃO
+-- deve nascer acessível ao Admin — o acesso é concedido a dedo, revisado.
+--
+-- Idempotente: pode rodar de novo. Rodar como owner (DIRECT_URL). PlanPricing é
+-- criada no Sprint 6 (Feature 6.1) — a linha correspondente só terá efeito
+-- depois disso; aplicar este arquivo ANTES de produção (fim do épico) já a
+-- encontra criada.
+-- ----------------------------------------------------------------------------
+
+-- 0) Cria o papel sem LOGIN se faltar (para CI / banco descartável conseguir
+--    aplicar os grants). LOGIN + senha vêm de provision-admin-role.sql.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'zyma_admin') THEN
+    CREATE ROLE zyma_admin NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;
+
+-- Invariante VERIFICADO: o Admin PRECISA de BYPASSRLS para ler Subscription /
+-- UsageCounter / TenantEntitlementOverride (FORCE RLS) cross-tenant. Sem isto a
+-- role veria ZERO linha e o Admin ficaria cego em silêncio — falha ALTO.
+DO $$
+DECLARE
+  r record;
+BEGIN
+  SELECT rolbypassrls INTO r FROM pg_roles WHERE rolname = 'zyma_admin';
+  IF NOT r.rolbypassrls THEN
+    RAISE EXCEPTION
+      'zyma_admin sem BYPASSRLS: leituras cross-tenant do Admin retornariam vazio. Rode provision-admin-role.sql / ALTER ROLE zyma_admin BYPASSRLS.';
+  END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO zyma_admin;
+
+-- ── LEITURA (allowlist de negócio) ──────────────────────────────────────────
+-- Exatamente o que business-data-access.ts lê. Nenhuma tabela clínica. Sem
+-- SELECT em Patient/ProntuarioEntry/ProntuarioDraft/Document/ConsultationSession
+-- de propósito: o banco NEGA a leitura clínica mesmo que o código tente.
+GRANT SELECT ON "organization"                TO zyma_admin;
+GRANT SELECT ON "member"                      TO zyma_admin;
+GRANT SELECT ON "Subscription"                TO zyma_admin;
+GRANT SELECT ON "UsageCounter"                TO zyma_admin;
+GRANT SELECT ON "PlanChangeIntent"            TO zyma_admin;
+GRANT SELECT ON "AiUsageEvent"                TO zyma_admin;
+GRANT SELECT ON "PlanEntitlement"             TO zyma_admin;
+GRANT SELECT ON "TenantEntitlementOverride"   TO zyma_admin;
+
+-- ── ESCRITA COMERCIAL (D6) ──────────────────────────────────────────────────
+-- A escrita que hoje é REVOKE para o zyma_app (Épico 21). Sem DELETE: o Admin
+-- edita e concede exceção, não apaga catálogo/exceção.
+GRANT INSERT, UPDATE ON "PlanEntitlement"           TO zyma_admin;
+GRANT INSERT, UPDATE ON "TenantEntitlementOverride" TO zyma_admin;
+-- PlanPricing: criada no Sprint 6 (Feature 6.1). Descomentar/aplicar quando existir.
+GRANT INSERT, UPDATE ON "PlanPricing"               TO zyma_admin;
+
+-- ── AUDITORIA ───────────────────────────────────────────────────────────────
+-- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
+-- a imutabilidade fica garantida pelo BANCO, não só por convenção da app.
+-- (Nota: o founder listou "INSERT/UPDATE" para AdminAuditLog; UPDATE foi
+--  deliberadamente omitido por causa de US4 — ver relatório/SEGURANCA-ADMIN.md.)
+GRANT SELECT, INSERT ON "AdminAuditLog" TO zyma_admin;
+
+-- ── AUTENTICAÇÃO DO ADMIN (Better Auth) ─────────────────────────────────────
+-- A instância adminAuth precisa de DML completo nas tabelas Admin* (cria
+-- sessão no login, apaga no logout/expiração, atualiza conta no change-password,
+-- grava/verifica o segundo fator). Não incluído na lista do founder, mas sem
+-- isto o LOGIN quebra — ver relatório (decisão de completude).
+GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminUser"         TO zyma_admin;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminSession"      TO zyma_admin;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminAccount"      TO zyma_admin;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminVerification" TO zyma_admin;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminTwoFactor"    TO zyma_admin;
+
+-- Sequences: o schema usa ids cuid()/text (sem serial), então não há sequence a
+-- conceder hoje. Deixado explícito para quem revisar não procurar o que não há.
+
+-- ── O QUE FICA DE FORA, DE PROPÓSITO ────────────────────────────────────────
+--  · Nenhuma tabela clínica (PHI) — nem SELECT.
+--  · Nenhum DELETE em lugar nenhum do domínio comercial/auditoria.
+--  · Sem ALTER DEFAULT PRIVILEGES — tabela nova não nasce acessível ao Admin.
+--  · O zyma_app continua como está (SELECT-only em PlanEntitlement/
+--    TenantEntitlementOverride, escrita REVOKE — Épico 21). Este arquivo NÃO o
+--    altera; a separação de papéis é justamente o ponto do D6.
