@@ -1349,6 +1349,7 @@ model AdminUser {
   adminsessions    AdminSession[]
   adminaccounts    AdminAccount[]
   admintwofactors  AdminTwoFactor[]
+  auditLogs        AdminAuditLog[]
 
   @@unique([email])
   @@map("AdminUser")
@@ -1413,4 +1414,41 @@ model AdminTwoFactor {
   @@index([secret])
   @@index([userId])
   @@map("AdminTwoFactor")
+}
+
+/// Trilha de auditoria do Admin (US4, Sprint 3) — quem viu/alterou o quê, de
+/// qual cliente, quando. É a contrapartida obrigatória de o Admin operar
+/// cross-tenant, fora do RLS (D5): sem rede embaixo, cada leitura precisa
+/// deixar rastro.
+///
+/// SEM RLS de propósito: não tem `tenantId` de dono (o `targetTenantId` é o
+/// ALVO da ação, não o dono da linha) e o Admin roda fora do RLS por natureza.
+/// A proteção de escrita é por GRANT de banco (D6, prisma/sql/grant-admin-write.sql),
+/// não por policy.
+///
+/// IMUTÁVEL pela aplicação (US4): a app só faz INSERT — nunca update/delete. O
+/// GRANT de produção concede só INSERT+SELECT nesta tabela (sem UPDATE/DELETE),
+/// para que a imutabilidade seja garantida pelo banco, não só por convenção.
+///
+/// Relação com AdminUser SEM cascade de propósito: a trilha sobrevive à
+/// desativação/remoção do AdminUser — auditoria que some com a conta não é
+/// auditoria.
+model AdminAuditLog {
+  id             String   @id @default(cuid())
+  adminUserId    String
+  /// Ex.: "organizations.listed", "client.viewed", "usage.viewed",
+  /// "entitlements.viewed" (Sprint 3); "entitlement.overridden",
+  /// "plan.price_changed" (sprints seguintes).
+  action         String
+  /// Clínica cujo dado foi lido/alterado. `null` = ação sem alvo único
+  /// (ex.: listar clientes).
+  targetTenantId String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id])
+
+  @@index([targetTenantId])
+  @@index([createdAt])
+  @@map("AdminAuditLog")
 }
