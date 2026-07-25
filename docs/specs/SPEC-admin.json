@@ -1,0 +1,628 @@
+{
+  "meta": {
+    "projeto": "Zyma Admin (apps/admin)",
+    "versao": "0.1",
+    "prd_ref": "docs/PRD-ADMIN.md",
+    "status": "rascunho",
+    "atualizado_em": "2026-07-25",
+    "notas": [
+      "Os 15 agents do dev-pack (dev-pack/agents/*.md) precisam ser copiados pra medicine/.claude/agents/ antes do Claude Code invocá-los automaticamente por description (cópia manual — o Write ficou bloqueado pra essa pasta nesta sessão). Os nomes usados em coder_agent_id/evaluator abaixo já são os nomes exatos desses agents: fullstack-developer, backend-developer, evaluator, security-auditor, qa-tester.",
+      "Sprint 6 (US7, catálogo de planos + Stripe) é o ponto de maior risco financeiro do épico — o evaluator inclui security-auditor dedicado (OBRIGATÓRIO), não só ao final do épico inteiro (ver Restrições do PRD).",
+      "Pendência do PRD (§6) não incluída nestes sprints, de propósito: migrar apps/web e apps/site pra ler PLANS/preço do banco (D9) — fica pra uma SPEC própria, numa sessão futura, depois deste épico fechar. Não remover esta nota ao revisar a SPEC.",
+      "Revisão futura desta SPEC/PRD (protocolo de entrevista da criar-specs) é trabalho natural do agent product-manager; sincronizar AGENTS.md/README depois da implementação é trabalho do agent docs-writer."
+    ]
+  },
+  "stack": [
+    { "tecnologia": "Next.js", "versao": "16.2.x (App Router, TS strict)", "razao": "mesma versão já usada em apps/web — zero tecnologia nova, monorepo consistente", "decisao_ref": "D1" },
+    { "tecnologia": "Better Auth", "versao": "mesma do apps/web, instância própria", "razao": "auth separada do web (D1); reusa lib já dominada em vez de introduzir tecnologia nova", "decisao_ref": "D1" },
+    { "tecnologia": "Prisma", "versao": "mesma do repo (@repo/db)", "razao": "cliente base (sem withTenant) — Admin lê/escreve fora do RLS por natureza", "decisao_ref": "D5" },
+    { "tecnologia": "Stripe SDK (stripe, npm)", "versao": "mesma já usada em apps/web", "razao": "criar/gerenciar Price direto do Admin, com restricted key própria", "decisao_ref": "D7,D8" },
+    { "tecnologia": "@repo/ui, @repo/contracts, @repo/db, @repo/core", "versao": "workspace (JIT, sem build separado)", "razao": "reaproveita tokens de design, schemas Zod e client Prisma já existentes — consistente com o resto do monorepo", "decisao_ref": null },
+    { "tecnologia": "Zod", "versao": "mesma do repo", "razao": "validação de input na borda, padrão já usado em @repo/contracts", "decisao_ref": null }
+  ],
+  "data_models": {
+    "formato": "prisma",
+    "schema": "// --- Autenticação do Admin (instância separada do Better Auth) ---\n// Gerado via `pnpm auth:generate` numa config própria (lib/admin-auth.ts),\n// plugins: emailAndPassword + twoFactor. O bloco abaixo é ILUSTRATIVO —\n// não escrever à mão; rodar o gerador e conferir contra a versão real\n// do Better Auth instalada no repo antes de aplicar a migration.\n\nmodel AdminUser {\n  id               String   @id @default(cuid())\n  email            String   @unique\n  name             String?\n  emailVerified    Boolean  @default(false)\n  twoFactorEnabled Boolean  @default(false)\n  createdAt        DateTime @default(now())\n  updatedAt        DateTime @updatedAt\n\n  sessions  AdminSession[]\n  accounts  AdminAccount[]\n  auditLogs AdminAuditLog[]\n}\n\nmodel AdminSession {\n  id          String   @id @default(cuid())\n  adminUserId String\n  token       String   @unique\n  expiresAt   DateTime\n  ipAddress   String?\n  userAgent   String?\n  createdAt   DateTime @default(now())\n\n  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)\n}\n\nmodel AdminAccount {\n  id           String   @id @default(cuid())\n  adminUserId  String\n  providerId   String   // \"credential\"\n  accountId    String\n  passwordHash String?\n  createdAt    DateTime @default(now())\n\n  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)\n}\n\nmodel AdminVerification {\n  id         String   @id @default(cuid())\n  identifier String\n  value      String\n  expiresAt  DateTime\n  createdAt  DateTime @default(now())\n}\n\n// Tabela de segredo/backup codes do plugin twoFactor — nome exato depende\n// da versão instalada; gerar e conferir (não inventar campos).\n\n// --- Auditoria do Admin (sem RLS — Admin roda fora do RLS por natureza) ---\nmodel AdminAuditLog {\n  id             String   @id @default(cuid())\n  adminUserId    String\n  action         String   // ex.: \"client.viewed\", \"entitlement.overridden\", \"plan.price_changed\"\n  targetTenantId String?  // clínica cujo dado foi lido/alterado; null = ação sem alvo único (ex.: listar clientes)\n  metadata       Json?\n  createdAt      DateTime @default(now())\n\n  adminUser AdminUser @relation(fields: [adminUserId], references: [id])\n\n  @@index([targetTenantId])\n  @@index([createdAt])\n}\n\n// --- Catálogo de preço dos planos (sem RLS — catálogo comercial global,\n// mesma família do PlanEntitlement já existente) ---\nmodel PlanPricing {\n  id              String   @id @default(cuid())\n  plan            Plan     // enum já existe: SOLO | CLINICA | PRO\n  interval        String   // \"monthly\" | \"annual\" — CONFIRMAR contra o tipo real de Subscription.billingInterval no schema atual\n  stripePriceId   String   @unique\n  lookupKey       String   @unique\n  unitAmountCents Int\n  currency        String   @default(\"brl\")\n  active          Boolean  @default(true) // false = price antigo, mantido só p/ assinaturas grandfathered\n  createdAt       DateTime @default(now())\n  updatedAt       DateTime @updatedAt\n}\n// Só pode existir 1 linha active=true por [plan, interval]. Prisma não\n// expressa unique parcial — aplicar via prisma/sql (mesmo padrão de\n// prisma/sql/enable-rls.sql) numa migration dedicada, não só no schema.",
+    "relacoes": [
+      "AdminUser 1:N AdminSession (cascade on delete)",
+      "AdminUser 1:N AdminAccount (cascade on delete)",
+      "AdminUser 1:N AdminAuditLog (sem cascade — log sobrevive mesmo que o AdminUser seja desativado)",
+      "PlanPricing referencia o enum Plan já existente, mas SEM FK direta com Subscription — a ligação com uma assinatura real é via stripePriceId/lookupKey do lado do Stripe, não chave estrangeira no nosso banco",
+      "PlanPricing é tabela NOVA, deliberadamente separada de PlanEntitlement (já existente): PlanEntitlement guarda capacidades numéricas (EntitlementValueSchema = number | 'unlimited' | null); preço e IDs do Stripe são valores que não cabem nesse contrato — por isso ganham catálogo próprio em vez de forçar dentro de PlanEntitlement",
+      "TenantEntitlementOverride (já existente) é reusado sem alteração de schema pra US5 — só ganha grant de escrita pra role do Admin (D6)"
+    ]
+  },
+  "api_spec": [
+    {
+      "endpoint": "Server Action listClients() — lib/actions/clients.ts",
+      "auth": "sessão Admin válida (requireAdminContext)",
+      "request": { "page": "number (default 1)", "pageSize": "number (default 50, max 200)", "statusFilter": "SubscriptionStatus[]? " },
+      "response_200": { "items": "[{ tenantId, name, plan, status, currentPeriodEnd, memberCount }]", "total": "number", "page": "number" },
+      "erros": {
+        "400": "paginação/filtro inválido (zod)",
+        "401": "sem sessão de Admin",
+        "429": "reservado — sem rate limit dedicado no v1 (single-user, baixo volume)",
+        "500": "erro interno (logado, sem stack pro client)"
+      }
+    },
+    {
+      "endpoint": "Server Action getClientDetail(tenantId) — lib/actions/clients.ts",
+      "auth": "sessão Admin válida",
+      "request": { "tenantId": "string (cuid)" },
+      "response_200": { "organization": "{...}", "subscription": "{...}", "planChangeHistory": "[...]", "usage": "{ period, aiConsultsCount }", "entitlements": "{ resolved, source, overrides }" },
+      "erros": { "400": "tenantId inválido (zod)", "401": "sem sessão", "404": "tenant não existe", "500": "erro interno" }
+    },
+    {
+      "endpoint": "Server Action setEntitlementOverride(input) — lib/actions/entitlements.ts",
+      "auth": "sessão Admin válida",
+      "request": { "tenantId": "string", "key": "EntitlementKey", "value": "number | 'unlimited' | null", "reason": "string (obrigatório, não vazio)" },
+      "response_200": { "ok": true, "override": "{ tenantId, key, value, reason, updatedAt }" },
+      "erros": { "400": "payload inválido ou motivo vazio (zod)", "401": "sem sessão", "404": "tenant não existe", "422": "valor fora da faixa plausível pra essa key", "500": "erro interno" }
+    },
+    {
+      "endpoint": "Server Action getEstimatedApiCost(tenantId, period?) — lib/actions/clients.ts",
+      "auth": "sessão Admin válida",
+      "request": { "tenantId": "string", "period": "string? (AAAA-MM, default período atual)" },
+      "response_200": { "period": "string", "aiConsultsCount": "number", "avgCostCentsPerConsult": "number", "estimatedTotalCents": "number" },
+      "erros": { "400": "tenantId/period inválido", "401": "sem sessão", "404": "tenant não existe", "500": "erro interno (inclui constante de custo médio não configurada — ver Feature 7.1)" }
+    },
+    {
+      "endpoint": "Server Action updatePlanPricing(input) — lib/actions/plans.ts",
+      "auth": "sessão Admin válida",
+      "request": { "plan": "Plan (SOLO|CLINICA|PRO)", "interval": "'monthly'|'annual'", "newUnitAmountCents": "number (> 0)" },
+      "response_200": { "ok": true, "newStripePriceId": "string", "newLookupKey": "string", "effectiveFor": "'new_subscriptions_only'" },
+      "erros": {
+        "400": "payload inválido (zod)",
+        "401": "sem sessão",
+        "422": "valor implausível (ex. ≤ 0, ou fora de uma faixa de sanidade configurada)",
+        "500": "erro interno após a chamada ao Stripe já ter sido feita (não deveria acontecer — operação é tudo-ou-nada)",
+        "502": "falha ao criar o Price no Stripe (rede, credencial inválida) — nada é gravado no banco"
+      }
+    },
+    {
+      "endpoint": "Server Action updatePlanEntitlement(input) — lib/actions/plans.ts",
+      "auth": "sessão Admin válida",
+      "request": { "plan": "Plan", "key": "EntitlementKey", "value": "number | 'unlimited' | null" },
+      "response_200": { "ok": true },
+      "erros": { "400": "payload inválido", "401": "sem sessão", "422": "valor fora de faixa (ex. maxDoctors < includedDoctors)", "500": "erro interno" }
+    }
+  ],
+  "file_structure": [
+    "apps/admin/app/(auth)/login/page.tsx — US1",
+    "apps/admin/app/(auth)/login/layout.tsx",
+    "apps/admin/app/(admin)/layout.tsx — gate: requireAdminContext",
+    "apps/admin/app/(admin)/page.tsx — redirect pra /clientes",
+    "apps/admin/app/(admin)/clientes/page.tsx — US2, lista",
+    "apps/admin/app/(admin)/clientes/[tenantId]/page.tsx — US3 + US5 + US6 embutidos",
+    "apps/admin/app/(admin)/planos/page.tsx — US7",
+    "apps/admin/app/api/auth/[...all]/route.ts — Better Auth catch-all (instância própria)",
+    "apps/admin/app/api/health/route.ts",
+    "apps/admin/app/layout.tsx",
+    "apps/admin/lib/env.ts — validação de env no boot",
+    "apps/admin/lib/admin-auth.ts — instância Better Auth (emailAndPassword + twoFactor)",
+    "apps/admin/lib/admin-context.ts — requireAdminContext()",
+    "apps/admin/lib/business-data-access.ts — D5: allowlist + único ponto de leitura do Prisma base",
+    "apps/admin/lib/admin-audit.ts — recordAdminAudit()",
+    "apps/admin/lib/stripe-admin.ts — cliente Stripe com a restricted key (D8)",
+    "apps/admin/lib/actions/clients.ts — listClients, getClientDetail, getEstimatedApiCost",
+    "apps/admin/lib/actions/entitlements.ts — setEntitlementOverride",
+    "apps/admin/lib/actions/plans.ts — updatePlanPricing, updatePlanEntitlement",
+    "apps/admin/scripts/create-admin-user.mjs — provisionamento manual (sem self-signup)",
+    "apps/admin/scripts/check-admin-access.mjs — D5/G1: falha o build se @repo/db for usado fora do allowlist",
+    "apps/admin/package.json, tsconfig.json, next.config.ts, .env.example",
+    "packages/contracts/src/admin.ts — novo: schemas Zod (SetEntitlementOverrideSchema, UpdatePlanPricingSchema, UpdatePlanEntitlementSchema...)",
+    "packages/db/prisma/schema.prisma — novo: AdminUser/AdminSession/AdminAccount/AdminVerification, AdminAuditLog, PlanPricing + migration versionada",
+    "packages/db/prisma/sql/grant-admin-write.sql — D6: role própria + grants",
+    "packages/db/prisma/sql/plan-pricing-partial-unique.sql — unique parcial (active=true) por [plan, interval]"
+  ],
+  "sprints": [
+    {
+      "id": 1,
+      "nome": "Fundação executável",
+      "descricao": "apps/admin existe no monorepo, builda, valida env no boot e responde health check — nada de autenticação ou dado real ainda",
+      "input": ["stack", "file_structure (parte de infra)", "D1, D4, D5 do PRD"],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": { "agente": "evaluator", "como": "pnpm --filter admin build e pnpm --filter admin lint verdes; curl no health check" },
+      "progress": "pending",
+      "entregavel": "apps/admin roda localmente (pnpm --filter admin dev), build verde no turbo, /api/health responde 200",
+      "risco": "baixo",
+      "pre_requisito": null,
+      "user_stories_ref": [],
+      "features": [
+        {
+          "id": "1.1",
+          "categoria": "estrutura",
+          "descricao": "Scaffold do apps/admin no turborepo, herdando @repo/ui, @repo/contracts, @repo/db, @repo/core",
+          "caso_positivo": [
+            "Criar apps/admin/ com package.json próprio (name: admin), espelhando o padrão de apps/web (Next.js App Router, TS strict)",
+            "Adicionar o app ao turbo.json (pipeline build/dev/lint/check-types)",
+            "Rodar pnpm install na raiz e confirmar que o workspace reconhece o novo app",
+            "Criar app/layout.tsx mínimo usando os tokens de @repo/ui"
+          ],
+          "casos_alternativos": [
+            "E se já existir uma pasta apps/admin: perguntar antes de sobrescrever, não apagar silenciosamente",
+            "E se faltar .gitignore cobrindo .next/ e .env*: adicionar antes do primeiro commit",
+            "E se faltar README de setup: criar um mínimo (como rodar local, envs necessárias)"
+          ],
+          "acceptance_criteria": [
+            "Comando: pnpm --filter admin build → exit code 0",
+            "Comando: pnpm --filter admin lint → zero erros",
+            "Arquivo apps/admin/README.md existe"
+          ]
+        },
+        {
+          "id": "1.2",
+          "categoria": "build",
+          "descricao": "Validação de env obrigatória no boot (fail-fast, não em runtime)",
+          "caso_positivo": [
+            "Definir as envs obrigatórias do admin num schema Zod em lib/env.ts (DATABASE_URL, DIRECT_URL, BETTER_AUTH_SECRET próprio, STRIPE_ADMIN_RESTRICTED_KEY — ver D8)",
+            "Validar no primeiro import/boot e lançar erro claro listando o que falta",
+            "Criar apps/admin/.env.example com todas as chaves"
+          ],
+          "casos_alternativos": [
+            "E se faltar uma env obrigatória: processo não sobe, mensagem lista exatamente o que falta — não falha no meio de uma request",
+            "E se o Node estiver em versão errada: erro claro comparando esperado (engines do package.json) vs encontrado"
+          ],
+          "acceptance_criteria": [
+            "Subir o app sem uma env obrigatória → processo não inicia, log lista a env faltante",
+            "Comando: pnpm --filter admin check-types → zero erros"
+          ]
+        },
+        {
+          "id": "1.3",
+          "categoria": "infra",
+          "descricao": "Health check local",
+          "caso_positivo": [
+            "Criar app/api/health/route.ts espelhando o de apps/web",
+            "Fazer um ping simples no banco e retornar 200 com o status"
+          ],
+          "casos_alternativos": [
+            "E se o banco estiver inacessível: responder 500 com corpo claro, sem derrubar o processo"
+          ],
+          "acceptance_criteria": [
+            "curl localhost:<porta>/api/health → 200 { ok: true }"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "nome": "Autenticação do Admin",
+      "descricao": "Login separado do web com e-mail/senha + TOTP obrigatório",
+      "input": ["Sprint 1 pronto", "D1 do PRD", "US1"],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": { "agente": "evaluator + security-auditor", "como": "evaluator roda a suíte de auth (login válido, senha errada, TOTP errado, sessão expirada, lockout); security-auditor audita a instância de auth com a skill verificar-seguranca" },
+      "progress": "pending",
+      "entregavel": "Login funcional com 2FA; conta de Admin provisionada manualmente por script",
+      "risco": "alto",
+      "pre_requisito": "Sprint 1",
+      "user_stories_ref": ["US1"],
+      "features": [
+        {
+          "id": "2.1",
+          "categoria": "auth",
+          "descricao": "Instância própria do Better Auth (emailAndPassword + twoFactor), tabelas prefixadas Admin*",
+          "caso_positivo": [
+            "Criar lib/admin-auth.ts com betterAuth({...}): provider emailAndPassword + plugin twoFactor",
+            "Rodar pnpm auth:generate apontando pra essa instância (tabelas AdminUser/AdminSession/AdminAccount/AdminVerification — nunca colidir com user/session/account/verification do web)",
+            "Aplicar a migration (prisma migrate dev, versionada)",
+            "Criar app/api/auth/[...all]/route.ts reexportando o handler dessa instância"
+          ],
+          "casos_alternativos": [
+            "Token de sessão expirado → redirect pro login, nunca 500",
+            "5 tentativas de senha erradas seguidas → lockout de 15 minutos (autofill técnico, sem necessidade de decisão de produto)",
+            "CSRF e session fixation cobertos pela config padrão da lib — conferir, não assumir",
+            "Nunca logar senha nem segredo de TOTP em texto claro, nem em erro"
+          ],
+          "acceptance_criteria": [
+            "Login com credenciais válidas + TOTP válido → sessão criada, redirect pro painel",
+            "5 tentativas seguidas de senha errada → 6ª tentativa bloqueada com mensagem de lockout"
+          ]
+        },
+        {
+          "id": "2.2",
+          "categoria": "frontend",
+          "descricao": "Telas de login (senha) e segundo fator (TOTP)",
+          "caso_positivo": [
+            "app/(auth)/login/page.tsx — formulário e-mail + senha",
+            "Segunda tela pedindo o código TOTP depois da senha validar",
+            "Redirect pro painel (/clientes) em caso de sucesso"
+          ],
+          "casos_alternativos": [
+            "Loading state no submit (botão desabilitado — não spinner de tela cheia)",
+            "Erro por campo, nunca genérico demais a ponto de confundir qual campo falhou",
+            "E-mail inexistente → mesma mensagem genérica de 'credenciais inválidas' que senha errada (evita enumeração de usuário)"
+          ],
+          "acceptance_criteria": [
+            "Submeter e-mail inexistente → mesma mensagem que senha errada",
+            "Submeter TOTP errado → permanece na tela de TOTP com erro, não volta pra tela de senha"
+          ]
+        },
+        {
+          "id": "2.3",
+          "categoria": "auth",
+          "descricao": "Provisionamento manual da conta de Admin (sem fluxo de self-signup)",
+          "caso_positivo": [
+            "scripts/create-admin-user.mjs: cria um AdminUser + gera QR code de TOTP pra escanear no autenticador, rodado manualmente"
+          ],
+          "casos_alternativos": [
+            "Rodar o script duas vezes pro mesmo e-mail → erro claro de duplicidade, não cria conta duplicada"
+          ],
+          "acceptance_criteria": [
+            "Rodar o script uma vez → AdminUser criado + QR code exibido no terminal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "nome": "Camada de acesso a dado e auditoria",
+      "descricao": "Módulo único com allowlist, script de verificação automatizada e AdminAuditLog — a fundação de segurança de tudo que vem depois",
+      "input": ["Sprint 2 pronto", "D5, D6 do PRD", "docs/REGRA-ACESSO-DADO-CLINICO.md (seção 'O caso do Admin')", "apps/web/lib/clinical-access.ts como referência de padrão"],
+      "coder_agent_id": "backend-developer",
+      "evaluator": { "agente": "evaluator + security-auditor", "como": "evaluator roda check-admin-access.mjs (falha deliberada num teste com query fora do allowlist) e confere AdminAuditLog em 100% das leituras; security-auditor audita o diff inteiro com a skill verificar-seguranca" },
+      "progress": "pending",
+      "entregavel": "business-data-access.ts é o único lugar que toca @repo/db no apps/admin; toda leitura gera AdminAuditLog; role de banco própria com grants corretos",
+      "risco": "alto",
+      "pre_requisito": "Sprint 2",
+      "user_stories_ref": ["US4"],
+      "features": [
+        {
+          "id": "3.1",
+          "categoria": "database",
+          "descricao": "Módulo único de acesso a dado de negócio (business-data-access.ts) com allowlist explícito",
+          "caso_positivo": [
+            "Criar lib/business-data-access.ts exportando só: readOrganizations(), readOrganizationDetail(tenantId), readUsageCounter(tenantId, period), readEntitlements(tenantId)",
+            "Cada função documenta no comentário quais tabelas toca",
+            "Nenhum outro arquivo de apps/admin importa @repo/db diretamente"
+          ],
+          "casos_alternativos": [
+            "tenantId inexistente → erro de negócio tratado (404 na camada de action), nunca 500 cru",
+            "Índices existentes já cobrem as queries de listagem/filtro (organization.slug, Subscription.tenantId, status) — confirmar contra o schema real; criar índice novo se faltar"
+          ],
+          "acceptance_criteria": [
+            "Grep no código de apps/admin por uso de @repo/db fora de business-data-access.ts → zero ocorrências"
+          ]
+        },
+        {
+          "id": "3.2",
+          "categoria": "build",
+          "descricao": "Script check-admin-access.mjs — trava automatizada de G1",
+          "caso_positivo": [
+            "Script que varre apps/admin (grep/AST) buscando import de @repo/db fora de lib/business-data-access.ts e lib/admin-audit.ts",
+            "Rodar no pipeline (turbo.json) antes do build, falhando o CI se achar violação"
+          ],
+          "casos_alternativos": [
+            "Alguém adiciona um import direto do Prisma em outro arquivo → o script falha o build apontando arquivo:linha exato"
+          ],
+          "acceptance_criteria": [
+            "Teste deliberado: adicionar uma query Prisma solta num arquivo de teste dentro de apps/admin → check-admin-access.mjs falha com exit code ≠ 0, apontando o arquivo certo"
+          ]
+        },
+        {
+          "id": "3.3",
+          "categoria": "database",
+          "descricao": "AdminAuditLog + helper recordAdminAudit()",
+          "caso_positivo": [
+            "Migration criando AdminAuditLog (sem RLS)",
+            "lib/admin-audit.ts: recordAdminAudit({ adminUserId, action, targetTenantId?, metadata? })",
+            "Toda função de business-data-access.ts chama recordAdminAudit antes de retornar o dado ao chamador"
+          ],
+          "casos_alternativos": [
+            "Falha ao gravar o audit log → a função de leitura propaga o erro e NÃO retorna dado (fail-closed, US4)"
+          ],
+          "acceptance_criteria": [
+            "Chamar qualquer leitura de business-data-access.ts → linha nova em AdminAuditLog no mesmo instante",
+            "Simular falha de escrita no AdminAuditLog (mock) → a leitura original lança erro, não retorna dado parcial"
+          ]
+        },
+        {
+          "id": "3.4",
+          "categoria": "database",
+          "descricao": "Role própria no Postgres com grant de escrita nas tabelas comerciais (D6)",
+          "caso_positivo": [
+            "prisma/sql/grant-admin-write.sql: cria role própria pro Admin; GRANT SELECT nas tabelas da allowlist; GRANT INSERT/UPDATE em PlanEntitlement, TenantEntitlementOverride, PlanPricing, AdminAuditLog",
+            "Confirmar que a role do web (zyma_app) continua sem esses grants de escrita"
+          ],
+          "casos_alternativos": [
+            "Tentar escrever em PlanEntitlement usando a role do web → 'permission denied' (mesmo teste que já existe pro Épico 21)"
+          ],
+          "acceptance_criteria": [
+            "Teste automatizado: conectar como a role do web e tentar INSERT em PlanEntitlement → erro de permissão",
+            "Conectar como a role do Admin e inserir em PlanEntitlement → sucesso"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "nome": "Lista e detalhe de clientes",
+      "descricao": "As duas telas centrais do Admin: quem são os clientes e o que sabemos de cada um",
+      "input": ["Sprint 3 pronto", "US2, US3"],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": { "agente": "evaluator", "como": "roteiro manual: abrir lista, filtrar por PAST_DUE, abrir detalhe de um cliente, conferir linha nova em AdminAuditLog" },
+      "progress": "pending",
+      "entregavel": "Lista de clientes com filtro por status + página de detalhe com assinatura/uso/entitlements",
+      "risco": "médio",
+      "pre_requisito": "Sprint 3",
+      "user_stories_ref": ["US2", "US3"],
+      "features": [
+        {
+          "id": "4.1",
+          "categoria": "api_endpoint",
+          "descricao": "Server Action listClients()",
+          "caso_positivo": [
+            "Receber { page, pageSize, statusFilter } validado por Zod",
+            "Chamar business-data-access.ts::readOrganizations()",
+            "Retornar { items, total, page }"
+          ],
+          "casos_alternativos": [
+            "Payload inválido → 400 com mensagem de campo",
+            "Sem sessão de Admin → 401, redirect pro login",
+            "Nenhum resultado pro filtro → items: [] (não erro)"
+          ],
+          "acceptance_criteria": [
+            "Chamar com statusFilter: ['PAST_DUE'] → retorna só organizações nesse status",
+            "Chamar sem sessão → 401"
+          ]
+        },
+        {
+          "id": "4.2",
+          "categoria": "frontend",
+          "descricao": "Tela de lista de clientes (US2)",
+          "caso_positivo": [
+            "app/(admin)/clientes/page.tsx renderiza a tabela: nome, plano, status, próxima cobrança",
+            "Filtro por status (dropdown ou tabs)"
+          ],
+          "casos_alternativos": [
+            "Nenhum cliente no filtro atual → estado vazio explícito ('nenhum cliente em atraso agora'), não tela em branco",
+            "Falha ao buscar dado → mensagem de erro clara, com opção de tentar de novo",
+            "Cliente sem Subscription (em onboarding) → aparece com status 'sem assinatura', não some da lista"
+          ],
+          "acceptance_criteria": [
+            "Filtrar por PAST_DUE com zero resultados → mensagem de estado vazio visível",
+            "Simular erro de rede na Server Action → UI mostra erro, não quebra a página"
+          ]
+        },
+        {
+          "id": "4.3",
+          "categoria": "api_endpoint",
+          "descricao": "Server Action getClientDetail(tenantId)",
+          "caso_positivo": [
+            "Validar tenantId (Zod)",
+            "Chamar readOrganizationDetail, readUsageCounter, readEntitlements",
+            "Retornar organization + subscription + planChangeHistory + usage + entitlements resolvidos"
+          ],
+          "casos_alternativos": [
+            "tenantId não existe → 404",
+            "Dado de uso ausente no período → usage: null explícito, não zero enganoso"
+          ],
+          "acceptance_criteria": [
+            "Chamar com tenantId inexistente → 404",
+            "Chamar com tenant sem uso no período → resposta distingue 'sem uso' de 'uso zero'"
+          ]
+        },
+        {
+          "id": "4.4",
+          "categoria": "frontend",
+          "descricao": "Tela de detalhe do cliente (US3)",
+          "caso_positivo": [
+            "app/(admin)/clientes/[tenantId]/page.tsx mostra organização, histórico de plano, assentos, uso do período, entitlements resolvidos (plano + overrides)"
+          ],
+          "casos_alternativos": [
+            "Clínica excluída/anonimizada → mensagem de 'registro não existe mais', não erro genérico",
+            "Loading state em skeleton, não spinner de tela cheia"
+          ],
+          "acceptance_criteria": [
+            "Abrir detalhe de um cliente real → todos os blocos (assinatura, uso, entitlements) renderizam sem erro",
+            "Abrir a página → nova linha aparece em AdminAuditLog com action 'client.viewed'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "nome": "Exceção de entitlement por tenant",
+      "descricao": "Editar TenantEntitlementOverride com motivo obrigatório, auditado",
+      "input": ["Sprint 4 pronto", "US5"],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": { "agente": "evaluator", "como": "roteiro manual: criar override, conferir AuditLog e motivo gravado; teste de valor inválido e motivo vazio" },
+      "progress": "pending",
+      "entregavel": "Formulário no detalhe do cliente pra editar overrides de entitlement, com motivo obrigatório",
+      "risco": "médio",
+      "pre_requisito": "Sprint 4",
+      "user_stories_ref": ["US5"],
+      "features": [
+        {
+          "id": "5.1",
+          "categoria": "api_endpoint",
+          "descricao": "Server Action setEntitlementOverride(input)",
+          "caso_positivo": [
+            "Validar { tenantId, key, value, reason } via Zod (reason obrigatório, não vazio)",
+            "Gravar TenantEntitlementOverride (upsert por [tenantId, key])",
+            "Registrar AdminAuditLog com o motivo em metadata"
+          ],
+          "casos_alternativos": [
+            "Valor inválido pro tipo da key (ex. texto num campo numérico) → 400, recusa antes de gravar",
+            "Motivo em branco → 400, bloqueia a gravação",
+            "Duas edições simultâneas do mesmo [tenantId, key] → a segunda vence e fica registrada como tal (sem lock otimista no v1 — single-user)"
+          ],
+          "acceptance_criteria": [
+            "Gravar override válido com motivo → TenantEntitlementOverride atualizado + AdminAuditLog com o motivo",
+            "Tentar gravar sem motivo → 400, nada é gravado"
+          ]
+        },
+        {
+          "id": "5.2",
+          "categoria": "frontend",
+          "descricao": "Formulário de edição de entitlement no detalhe do cliente",
+          "caso_positivo": [
+            "Botão 'editar entitlement' no detalhe do cliente abre formulário: chave, novo valor, motivo (obrigatório)"
+          ],
+          "casos_alternativos": [
+            "Submit sem motivo → botão de confirmar desabilitado ou erro inline, nunca submete vazio",
+            "Sucesso → feedback visível + valor atualizado na tela sem precisar recarregar"
+          ],
+          "acceptance_criteria": [
+            "Tentar submeter sem motivo → formulário bloqueia, mensagem de campo obrigatório",
+            "Submeter com sucesso → tela reflete o novo valor imediatamente"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "nome": "Catálogo de planos e sincronização com o Stripe",
+      "descricao": "Editar preço/capacidades de um plano, criando Price novo no Stripe automaticamente — maior risco financeiro do épico",
+      "input": ["Sprint 5 pronto", "US7", "D6, D7, D8, D9 do PRD"],
+      "coder_agent_id": "backend-developer",
+      "evaluator": { "agente": "evaluator + security-auditor (OBRIGATÓRIO) + qa-tester (sabotagem)", "como": "evaluator roda o roteiro em modo Stripe test (criar Price novo, conferir banco+Stripe consistentes, simular falha e conferir que nada é gravado); security-auditor audita a credencial restricted key e o allowlist de escrita; qa-tester sabota (queda simulada do Stripe, duas edições concorrentes de preço)" },
+      "progress": "pending",
+      "entregavel": "Tela de planos com preço/capacidades editáveis; edição de preço cria Price no Stripe e atualiza o banco atomicamente; assinaturas ativas não são migradas automaticamente",
+      "risco": "alto",
+      "pre_requisito": "Sprint 5",
+      "user_stories_ref": ["US7"],
+      "features": [
+        {
+          "id": "6.1",
+          "categoria": "database",
+          "descricao": "Model PlanPricing + migration + unique parcial",
+          "caso_positivo": [
+            "Adicionar model PlanPricing ao schema.prisma (ver data_models)",
+            "Migration versionada (nunca db push)",
+            "prisma/sql/plan-pricing-partial-unique.sql: unique parcial garantindo só 1 linha active=true por [plan, interval]"
+          ],
+          "casos_alternativos": [
+            "Tentar inserir uma 2ª linha active=true pro mesmo [plan, interval] → constraint rejeita, erro de negócio tratado (não 500 cru)"
+          ],
+          "acceptance_criteria": [
+            "Migration aplica sem erro em banco limpo",
+            "Teste: inserir 2 linhas active=true pro mesmo [plan, interval] → segunda falha por constraint"
+          ]
+        },
+        {
+          "id": "6.2",
+          "categoria": "integracao",
+          "descricao": "Cliente Stripe com restricted key própria (lib/stripe-admin.ts, D8)",
+          "caso_positivo": [
+            "Criar a restricted key no dashboard do Stripe: permissão só de Prices (write), Products (write), Subscription Schedules (write)",
+            "lib/stripe-admin.ts inicializa o SDK com essa key (env própria, nunca a STRIPE_SECRET_KEY do web)",
+            "Timeout explícito nas chamadas"
+          ],
+          "casos_alternativos": [
+            "Credencial expirada/revogada → erro claro no log, alerta — nunca crash silencioso",
+            "Timeout do Stripe → retry com backoff exponencial (cuidado: só em leitura; escrita de Price é idempotente por natureza, criar sempre gera um Price novo, então retry duplicaria — usar idempotency key do Stripe na criação)",
+            "Rede indisponível → erro tratado, operação não prossegue pro banco"
+          ],
+          "acceptance_criteria": [
+            "Chamar com a restricted key → consegue criar um Price em modo test",
+            "Chamar com uma key sem a permissão certa → erro claro, não crash"
+          ]
+        },
+        {
+          "id": "6.3",
+          "categoria": "api_endpoint",
+          "descricao": "Server Action updatePlanPricing(input) — cria Price no Stripe, grava PlanPricing, tudo-ou-nada",
+          "caso_positivo": [
+            "Validar { plan, interval, newUnitAmountCents } (Zod, valor > 0 e dentro de faixa de sanidade)",
+            "Chamar Stripe: criar novo Price (com idempotency key) associado ao Product do plano",
+            "Em transação: marcar o PlanPricing antigo active=false e inserir o novo active=true",
+            "Registrar AdminAuditLog com valores antigo/novo"
+          ],
+          "casos_alternativos": [
+            "Falha ao criar o Price no Stripe → nada é gravado no banco (a transação nem começa) — 502",
+            "Falha ao gravar no banco DEPOIS do Stripe confirmar → loga como inconsistência crítica pra investigação manual (caso raro, mas não pode ficar silencioso) — 500",
+            "Valor implausível (≤ 0 ou fora de faixa de sanidade) → 422, nunca chama o Stripe",
+            "Assinaturas já ativas no preço antigo → não são tocadas; continuam apontando pro Price antigo (ainda existe no Stripe, só marcado active=false na nossa cópia)"
+          ],
+          "acceptance_criteria": [
+            "Mudar o preço do CLINICA em ambiente de teste → novo Price aparece no Stripe test + PlanPricing atualizado no banco",
+            "Simular falha do Stripe (mock) → nenhuma linha nova em PlanPricing",
+            "Assinatura ativa criada antes da mudança → continua cobrando o valor antigo depois da mudança"
+          ]
+        },
+        {
+          "id": "6.4",
+          "categoria": "api_endpoint",
+          "descricao": "Server Action updatePlanEntitlement(input) — capacidades do plano (reusa PlanEntitlement existente)",
+          "caso_positivo": [
+            "Validar { plan, key, value } (Zod)",
+            "Upsert em PlanEntitlement",
+            "Registrar AdminAuditLog"
+          ],
+          "casos_alternativos": [
+            "Valor fora de faixa (ex. maxDoctors menor que includedDoctors) → 422",
+            "Key desconhecida (fora de ENTITLEMENT_KEYS) → 400"
+          ],
+          "acceptance_criteria": [
+            "Atualizar aiConsultsPerMonth do plano CLINICA → PlanEntitlement refletido, entitlements(tenantId) de um tenant nesse plano passa a devolver o novo valor"
+          ]
+        },
+        {
+          "id": "6.5",
+          "categoria": "frontend",
+          "descricao": "Tela de planos (US7)",
+          "caso_positivo": [
+            "app/(admin)/planos/page.tsx lista os 3 planos com preço atual, capacidades e priceId/lookupKey",
+            "Edição inline ou modal por campo"
+          ],
+          "casos_alternativos": [
+            "Confirmação explícita antes de mudar preço (ação irreversível de criar Price novo) — modal de 'tem certeza', não só um clique",
+            "Erro do Stripe exibido de forma clara, distinto de erro de validação"
+          ],
+          "acceptance_criteria": [
+            "Tentar mudar preço → exige confirmação explícita antes de executar",
+            "Sucesso → tela mostra o novo priceId/lookupKey imediatamente"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "nome": "Custo estimado de API por cliente",
+      "descricao": "Estimativa de custo de IA por cliente/período, a partir do UsageCounter existente",
+      "input": ["Sprint 4 pronto (pode rodar em paralelo aos Sprints 5 e 6)", "US6", "D2 do PRD"],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": { "agente": "evaluator", "como": "conferir cálculo contra a constante documentada no PRD (US6) pra um tenant com uso conhecido" },
+      "progress": "pending",
+      "entregavel": "Custo estimado visível no detalhe do cliente",
+      "risco": "baixo",
+      "pre_requisito": "Sprint 4",
+      "user_stories_ref": ["US6"],
+      "features": [
+        {
+          "id": "7.1",
+          "categoria": "api_endpoint",
+          "descricao": "Server Action getEstimatedApiCost(tenantId, period?)",
+          "caso_positivo": [
+            "Ler UsageCounter.count (kind ai_consults) do período",
+            "Multiplicar pela constante de custo médio (configurável — ponto de partida: R$0,80–R$1,00/consulta, ver PRD US6)",
+            "Retornar { period, aiConsultsCount, avgCostCentsPerConsult, estimatedTotalCents }"
+          ],
+          "casos_alternativos": [
+            "Cliente sem uso no período → estimatedTotalCents: 0, não omite o campo",
+            "Constante de custo médio não configurada → erro explícito ('estimativa indisponível'), nunca retorna número inventado"
+          ],
+          "acceptance_criteria": [
+            "Tenant com N ai_consults no período → estimatedTotalCents = N × constante, batendo a conta manual",
+            "Tenant sem uso → retorna 0, não erro"
+          ]
+        },
+        {
+          "id": "7.2",
+          "categoria": "frontend",
+          "descricao": "Exibição do custo estimado no detalhe do cliente",
+          "caso_positivo": [
+            "Bloco na página de detalhe mostrando custo estimado do período atual e anterior"
+          ],
+          "casos_alternativos": [
+            "Estimativa indisponível → mensagem explícita, não esconde o bloco nem mostra zero enganoso"
+          ],
+          "acceptance_criteria": [
+            "Abrir detalhe de um cliente com uso → valor estimado visível e coerente com US6"
+          ]
+        }
+      ]
+    }
+  ]
+}
