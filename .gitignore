@@ -27,6 +27,11 @@ out/
 build
 dist
 
+# Better Auth CLI — saída descartável do gerador do Admin (apps/admin).
+# É gerada em schema temporário, mesclada à mão em packages/db e apagada; nunca
+# deve ser commitada (ver apps/admin/package.json → admin:auth:generate).
+.admin-auth-schema.prisma
+
 
 # Debug
 npm-debug.log*

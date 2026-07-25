@@ -1317,3 +1317,100 @@ model WhatsAppEvent {
   id          String   @id // wamid da Meta
   processedAt DateTime @default(now())
 }
+
+/**
+ * ─────────────── Admin auth — apps/admin, instância separada (D1) ───────────────
+ *
+ * Autenticação do painel administrativo interno. É uma instância do Better Auth
+ * FÍSICA e LOGICAMENTE isolada da do apps/web (user/session/account/verification
+ * acima): tabelas próprias prefixadas Admin*, segredo próprio e cookie próprio
+ * (ver apps/admin/lib/admin-auth.ts). O Admin tem acesso cross-tenant e não é
+ * membro de nenhuma clínica — reusar a auth do web abriria escalonamento de
+ * privilégio (PRD, D1).
+ *
+ * Como o web, estas tabelas NÃO levam RLS: o login precisa lê-las antes de
+ * existir qualquer tenant, e o Admin roda fora do RLS por natureza (D5).
+ *
+ * Bloco GERADO por `pnpm --filter admin admin:auth:generate` (Better Auth CLI,
+ * emailAndPassword + plugin twoFactor) para a versão instalada (better-auth
+ * 1.6.20) e colado aqui SEM edição de campo. Ao mexer na config de auth do
+ * admin, regenere e reconcilie este bloco — não edite os campos à mão.
+ */
+
+model AdminUser {
+  id               String           @id
+  name             String
+  email            String
+  emailVerified    Boolean          @default(false)
+  image            String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  twoFactorEnabled Boolean?         @default(false)
+  adminsessions    AdminSession[]
+  adminaccounts    AdminAccount[]
+  admintwofactors  AdminTwoFactor[]
+
+  @@unique([email])
+  @@map("AdminUser")
+}
+
+model AdminSession {
+  id        String    @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  adminuser AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("AdminSession")
+}
+
+model AdminAccount {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  adminuser             AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("AdminAccount")
+}
+
+model AdminVerification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("AdminVerification")
+}
+
+model AdminTwoFactor {
+  id          String    @id
+  secret      String
+  backupCodes String
+  userId      String
+  adminuser   AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified    Boolean?  @default(true)
+
+  @@index([secret])
+  @@index([userId])
+  @@map("AdminTwoFactor")
+}
