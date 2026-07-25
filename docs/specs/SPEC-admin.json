@@ -261,7 +261,7 @@
       "input": ["Sprint 2 pronto", "D5, D6 do PRD", "docs/REGRA-ACESSO-DADO-CLINICO.md (seção 'O caso do Admin')", "apps/web/lib/clinical-access.ts como referência de padrão"],
       "coder_agent_id": "backend-developer",
       "evaluator": { "agente": "evaluator + security-auditor", "como": "evaluator roda check-admin-access.mjs (falha deliberada num teste com query fora do allowlist) e confere AdminAuditLog em 100% das leituras; security-auditor audita o diff inteiro com a skill verificar-seguranca" },
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "business-data-access.ts é o único lugar que toca @repo/db no apps/admin; toda leitura gera AdminAuditLog; role de banco própria com grants corretos",
       "risco": "alto",
       "pre_requisito": "Sprint 2",
