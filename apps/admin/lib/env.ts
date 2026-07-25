@@ -20,9 +20,20 @@ const adminEnvSchema = z.object({
   // Postgres direto (migrate/introspection).
   DIRECT_URL: z.string().min(1, "obrigatória"),
   // Segredo PRÓPRIO da instância Better Auth do Admin (D1) — NUNCA o
-  // BETTER_AUTH_SECRET do apps/web. Usado a partir do Sprint 2; exigido já no
-  // boot para a fundação nascer com o contrato de env correto.
-  ADMIN_BETTER_AUTH_SECRET: z.string().min(1, "obrigatória"),
+  // BETTER_AUTH_SECRET do apps/web. Assina cookies/tokens de sessão e CIFRA o
+  // segredo do TOTP; um segredo fraco compromete os dois. Por isso ≥32 chars e
+  // rejeição explícita do placeholder do .env.example e do DEFAULT_SECRET do
+  // próprio better-auth (que ele usa de fallback silencioso se `secret` for
+  // undefined) — sem isso um segredo adivinhável passaria batido (finding F2).
+  ADMIN_BETTER_AUTH_SECRET: z
+    .string()
+    .min(32, "precisa de ao menos 32 caracteres — gere com: openssl rand -base64 32")
+    .refine(
+      (v) =>
+        v !== "troque-por-um-segredo-proprio-do-admin-32+bytes" &&
+        v !== "better-auth-secret-12345678901234567890",
+      "não use o placeholder do .env.example nem o segredo default do better-auth",
+    ),
   // URL base da instância Better Auth do Admin (D1) — alimenta a checagem de
   // CSRF (Origin precisa bater) e o domínio dos cookies. Opcional: em dev cai
   // no default http://localhost:3002 (mesma porta do app).

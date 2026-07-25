@@ -54,6 +54,11 @@ export const adminAuth = betterAuth({
     // verificada pelo script de provisionamento. Exigir verificação aqui
     // deixaria a conta recém-criada sem conseguir logar.
     requireEmailVerification: false,
+    // Piso de senha no SERVIDOR (finding F5): sem isto o better-auth usa 8, e o
+    // mínimo de 12 do script de provisionamento não valeria para outros
+    // endpoints de senha do catch-all (ex. change-password).
+    minPasswordLength: 12,
+    maxPasswordLength: 128,
   },
 
   advanced: {

@@ -111,9 +111,13 @@ if (!password || password.length < 12) {
 // Import dinâmico DEPOIS das envs (o módulo instancia Prisma/Better Auth no load).
 const { adminAuth } = await import("../lib/admin-auth.ts");
 
-try {
-  const ctx = await adminAuth.$context;
+// Guarda para o rollback (finding F1): se a conta nascer mas o 2FA não ficar
+// pronto, apagamos tudo. Uma conta de Admin SEM segundo fator é justamente o
+// que a trava de duplicidade impediria de reconsertar num segundo run.
+let createdUserId = null;
+const ctx = await adminAuth.$context;
 
+try {
   // Duplicidade: rodar 2x para o mesmo e-mail não cria conta duplicada.
   const existing = await ctx.internalAdapter.findUserByEmail(email);
   if (existing) {
@@ -129,6 +133,7 @@ try {
     name,
     emailVerified: true,
   });
+  createdUserId = user.id;
   const hash = await ctx.password.hash(password);
   await ctx.internalAdapter.linkAccount({
     userId: user.id,
@@ -181,6 +186,20 @@ try {
 
   process.exit(0);
 } catch (error) {
-  errOut(`Erro ao provisionar o Admin: ${error instanceof Error ? error.message : String(error)}`);
+  // Rollback (F1): se a conta chegou a ser criada mas o fluxo não terminou de
+  // ligar o 2FA, desfaz — nunca deixar um Admin logável sem segundo fator.
+  if (createdUserId) {
+    try {
+      await ctx.internalAdapter.deleteUser(createdUserId);
+    } catch {
+      errOut(
+        `ATENÇÃO: a conta ${email} pode ter ficado meio-criada e o rollback ` +
+          `falhou. Verifique/remova manualmente antes de re-rodar.`,
+      );
+    }
+  }
+  errOut(
+    `Erro ao provisionar o Admin: ${error instanceof Error ? error.message : String(error)}. Nada persistido.`,
+  );
   process.exit(1);
 }
