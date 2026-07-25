@@ -1,0 +1,6 @@
+@import "tailwindcss";
+/* Tokens Clinical Emerald compartilhados com apps/web e apps/site (fonte única). */
+@import "@repo/ui/styles/theme.css";
+
+/* Componentes compartilhados vivem fora do app: o Tailwind precisa escaneá-los. */
+@source "../../../packages/ui/src";
