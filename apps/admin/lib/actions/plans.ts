@@ -101,10 +101,12 @@ export interface UpdatePlanPricingData {
  * "parâmetros diferentes na mesma chave"). Sem `requestId` a chave cai só em
  * `plan:interval:valor` — o cliente (tela) sempre manda um nonce.
  *
- * LOOKUP_KEY VERSIONADO (staging até D9): do MESMO digest sai o lookup_key do
- * Price novo (`<estável>_v_<digest>`), SEM `transfer_lookup_key` — o estável fica
- * no Price antigo, então a edição NÃO afeta cobrança/exibição do web até o D9
- * migrar a leitura para o banco. É esse versionado que vai para `PlanPricing`.
+ * LOOKUP_KEY VERSIONADO (rastreabilidade): do MESMO digest sai o lookup_key do
+ * Price novo (`<estável>_v_<digest>`), SEM `transfer_lookup_key` (por decisão) — o
+ * estável fica no Price original, que é como `createPlanPrice` resolve o Product.
+ * A edição JÁ afeta cobrança/exibição do web (D9 fechou: o web lê
+ * `PlanPricing.stripePriceId`); o versionado serve de rastro permanente no
+ * dashboard do Stripe e é o que vai para `PlanPricing`.
  */
 export async function updatePlanPricing(
   input: unknown,
@@ -218,10 +220,10 @@ export async function updatePlanPricing(
  *     mesma operação → mesma chave (não duplica Price); valor diferente → chave
  *     diferente (o Stripe não recusa por "params diferentes na mesma key").
  *   - `versionedLookupKey` — `{lookup_key estável}_v_{digest}` para o Price NOVO
- *     (SEM transfer, staging até o D9): único entre Prices ativos (o digest
- *     garante) e determinístico (retry = mesmo lookup_key → o Stripe idempotente
- *     devolve o mesmo Price com o mesmo lookup_key). O estável fica no Price
- *     antigo, que é o que o web usa pré-D9.
+ *     (SEM transfer, por decisão): único entre Prices ativos (o digest garante) e
+ *     determinístico (retry = mesmo lookup_key → o Stripe idempotente devolve o
+ *     mesmo Price com o mesmo lookup_key). Serve de rastreabilidade permanente; o
+ *     estável fica no Price original (é como `createPlanPrice` resolve o Product).
  *
  * SEM `Date.now` — a estabilidade por operação é o ponto.
  */

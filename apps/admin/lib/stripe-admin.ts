@@ -85,8 +85,9 @@ export interface CreatePlanPriceInput {
   unitAmountCents: number;
   /**
    * lookup_key VERSIONADO e determinístico do Price novo (a action deriva do
-   * MESMO material da idempotencyKey). NÃO é o estável — o estável continua no
-   * Price ANTIGO (ver o docblock). É o que vai para `PlanPricing.lookupKey`.
+   * MESMO material da idempotencyKey). NÃO é o estável — o estável fica no Price
+   * ORIGINAL de propósito (ver o docblock: é como `createPlanPrice` resolve o
+   * Product). É o que vai para `PlanPricing.lookupKey` (rastreabilidade).
    */
   versionedLookupKey: string;
   /** Idempotência EXPLÍCITA (a action compõe de plan+interval+valor+nonce). */
@@ -102,27 +103,33 @@ export interface CreatedPlanPrice {
 /**
  * Cria um Price NOVO no Stripe para um [plano, intervalo] (Feature 6.2).
  *
- * ⚠️ STAGING ATÉ O D9 — SEM `transfer_lookup_key`. A edição de preço no Admin é
- * ENCENADA: NÃO tem efeito voltado ao cliente até o web/site migrarem a leitura
- * para o banco (D9). Por isso o lookup_key ESTÁVEL (`zyma_clinica_monthly_brl`
- * etc.) FICA no Price ANTIGO — e é ele que o web resolve no checkout, então o web
- * continua COBRANDO e EXIBINDO o preço antigo até o D9 (sem descasamento
- * mostrado≠cobrado). O Price novo recebe um lookup_key VERSIONADO
- * (`<estável>_v_<digest>`) que só o Admin/`PlanPricing` conhece; o web só passa a
- * usar o priceId novo quando o D9 trocar a leitura para o banco.
+ * EDIÇÃO DE PREÇO É LIVE (o D9 fechou o staging). Desde o D9.2 o web resolve a
+ * BASE de preço por `PlanPricing.stripePriceId` (não mais pelo lookup_key estável
+ * no Stripe), então uma edição aqui VALE de verdade: cobra E exibe o preço novo
+ * para assinaturas NOVAS; as ativas seguem grandfathered no Price antigo (D7). A
+ * correção do sistema vem inteiramente de `PlanPricing.active` — não depende mais
+ * de nenhum lookup_key ficar "preso" no Price antigo.
+ *
+ * SEM `transfer_lookup_key`, POR DECISÃO. O lookup_key ESTÁVEL
+ * (`zyma_clinica_monthly_brl` etc.) FICA no Price ORIGINAL de propósito — não é
+ * mais mecanismo de correção, mas continua sendo como ESTE método resolve o
+ * Product (passo 1: lista o Price do estável → Product); mover o estável quebraria
+ * essa resolução. O Price novo recebe um lookup_key VERSIONADO
+ * (`<estável>_v_<digest>`) que serve de RASTREABILIDADE permanente no dashboard do
+ * Stripe (qual edição gerou qual Price) e é o que vai para `PlanPricing.lookupKey`.
  *
  * Prices são IMUTÁVEIS no Stripe — mudar preço é sempre criar outro. Passos:
  *   1. resolve o Product pelo Price ATUAL do lookup_key ESTÁVEL (o web já os
- *      criou no setup, e o estável NÃO se move — segue no Price antigo); sem
- *      Price atual não há como saber o Product → erro.
+ *      criou no setup, e o estável NÃO se move — segue no Price original, ATIVO);
+ *      sem Price atual não há como saber o Product → erro.
  *   2. cria o Price novo com `unit_amount`/`currency:"brl"`/`recurring:{interval}`,
  *      no mesmo Product, com o `lookup_key` VERSIONADO (SEM transfer). O
  *      versionado é único entre Prices ativos (o digest garante) e determinístico
  *      por operação (retry da mesma operação = mesmo lookup_key → a chamada
  *      idempotente devolve o mesmo Price com o mesmo lookup_key).
  *   3. o Price antigo continua existindo E ATIVO no Stripe, com o lookup_key
- *      estável (grandfathering + web pré-D9); quem marca a NOSSA cópia como
- *      `active=false` é a camada de banco, não aqui.
+ *      estável (grandfathering + resolução do Product); quem marca a NOSSA cópia
+ *      como `active=false` é a camada de banco, não aqui.
  *
  * `{ idempotencyKey }` garante que um reenvio da MESMA operação devolva o MESMO
  * Price em vez de criar outro. Qualquer erro do SDK vira `StripeAdminError`
@@ -136,7 +143,7 @@ export async function createPlanPrice(
   const stripe = getStripe();
 
   // 1) Product do plano, a partir do Price atual do lookup_key ESTÁVEL (que NÃO
-  //    se move — segue no Price antigo, pré-D9).
+  //    se move — segue no Price original; é assim que resolvemos o Product).
   let productId: string;
   try {
     const existing = await stripe.prices.list({ lookup_keys: [stableLookupKey], limit: 1 });
@@ -156,7 +163,7 @@ export async function createPlanPrice(
   }
 
   // 2) Price novo com o lookup_key VERSIONADO (sem transfer — o estável fica no
-  //    antigo). O web não enxerga este Price até o D9.
+  //    original). O web passa a cobrar/exibir por PlanPricing.stripePriceId (D9).
   try {
     const price = await stripe.prices.create(
       {

@@ -114,6 +114,41 @@ descasamento "mostrado ≠ cobrado" que um `transfer_lookup_key` criaria). Só o
 Admin/`PlanPricing` conhece o versionado; o web só passa a usar o priceId novo
 quando o D9 trocar a leitura para o banco. Reforça (não muda) a pendência D9.
 
+> **Atualização (D9 fechou isto — D9.5, 2026-07-26):** o staging ACABOU. Desde o
+> D9.2 o web resolve a BASE de preço por `PlanPricing.stripePriceId` (não mais
+> pelo lookup_key estável no Stripe), então uma edição de preço no Admin agora é
+> **efetiva**: cobra E exibe o preço novo para assinaturas NOVAS (ativas seguem
+> grandfathered — D7). A correção passou a vir inteiramente de `PlanPricing.active`;
+> não depende mais de o lookup_key estável ficar "preso" no Price antigo.
+> **A decisão de NÃO usar `transfer_lookup_key` foi mantida** (mais simples e
+> coerente daqui pra frente): o lookup_key estável fica no Price ORIGINAL de
+> propósito, porque é assim que `createPlanPrice` resolve o Product (lista o Price
+> do estável → Product); movê-lo quebraria essa resolução. O lookup_key VERSIONADO
+> deixa de ser mecanismo de staging e passa a ser **rastreabilidade permanente** no
+> dashboard do Stripe (qual edição gerou qual Price). Docblocks de `stripe-admin.ts`
+> (`createPlanPrice`) e `plans.ts` (`updatePlanPricing`/`buildPriceKeys`) reescritos
+> no D9.5 para refletir isto. A LÓGICA de criação de Price não mudou.
+
+### F1 (D9.5) — REVOKE de escrita em `PlanPricing` para `zyma_app`
+
+`PlanPricing` virou a **fronteira de cobrança** que o runtime lê (D9.2: o web
+resolve a base de preço por `PlanPricing.stripePriceId`). A tabela nasceu na
+migration `20260726010715_plan_pricing`, **depois** de `20260721000001_app_role_grants`,
+cujo `ALTER DEFAULT PRIVILEGES` concede SELECT/INSERT/UPDATE/DELETE ao `zyma_app`
+em toda tabela nova — o mesmo gotcha que `20260721184213_entitlements` corrigiu
+para as tabelas de entitlement. Ou seja: o muro da tabela que agora decide a
+cobrança estava **aberto** (herança de escrita), achado herdado da auditoria do
+D9.2.
+
+**Corrigido (D9.5):** migration `20260726120000_plan_pricing_revoke_app_write`
+(espelha a de entitlements) — `REVOKE INSERT, UPDATE, DELETE ON "PlanPricing" FROM
+zyma_app;` mantendo `SELECT` (os resolvers do web leem por `DATABASE_URL`). Sem
+RLS (catálogo comercial global, sem `tenantId`, mesma razão de `PlanEntitlement`).
+Aplicada em dev via `prisma migrate deploy` e PROVADA com `has_table_privilege`
+(owner via `DIRECT_URL`): **INSERT/UPDATE/DELETE = false, SELECT = true**. Guard
+reutilizável em `packages/db/scripts/check-plan-pricing-grants.mts` (sai ≠ 0 se a
+tabela comercial ficar gravável pelo app — candidato a passo de CI).
+
 ### Condição de produção NOVA — Stripe restricted key least-privilege (D8)
 
 Em dev a `STRIPE_ADMIN_RESTRICTED_KEY` aponta, **por decisão do founder**, para a
@@ -160,7 +195,7 @@ double-submit, staging — **todos falharam seguro**).
 |---|-----|--------|--------|
 | **Y1** | 🟡→🔴 prod | `env.ts` não validava o FORMATO da chave Stripe: uma `sk_live_`/`rk_live_` colada rodaria em modo LIVE (dinheiro real) sem barreira de código. | **CORRIGIDO** (Sprint 6): schema rejeita qualquer chave LIVE sempre e, em produção (`NODE_ENV=production`), exige `rk_`. Em dev a `sk_test_` stand-in passa. |
 | **Y2** | 🔵→🟡 prod | `console.error` em `plans.ts` (502/500) loga o erro cru do Stripe/DB sem passar pelo scrubber do repo (`packages/core/.../scrub.ts`). Nada vaza pro CLIENTE (confirmado); em prod, ids de billing / chave real iriam crus pro log drain. | **DIFERIDO** → produção: rotear os 3 `catch` por `Sentry.captureException` (tem `beforeSend` com scrub) ou `scrubText()`. O metadata do log de 500 (priceId/lookupKey/plan/interval/valor) é o necessário pra reconciliar, sem key/PII — manter. |
-| **B1** | 🔵 | Price órfão se o operador ABANDONAR após um 502 pós-criação (o retry está resolvido — a UI reusa o `requestId`). Inócuo pré-D9 (web cobra pelo lookup_key estável, que fica no Price antigo). | **DIFERIDO** → antes do D9: reconciliação (listar Prices ativos sem linha `PlanPricing`), usando o log de INCONSISTÊNCIA CRÍTICA como fonte. |
+| **B1** | 🔵 | Price órfão se o operador ABANDONAR após um 502 pós-criação (o retry está resolvido — a UI reusa o `requestId`). Inócuo pré-D9 (web cobra pelo lookup_key estável, que fica no Price antigo). | **RESOLVIDO (D9.5, 2026-07-26).** Script report-only `packages/db/scripts/reconcile-orphan-prices.mts` lista os Prices ativos recorrentes BRL dos 3 products BASE sem linha em `PlanPricing` (cruzando ativas+inativas; exclui os Prices de médico extra por id). Rodado em dev: **0 órfãos** (6 Prices base ativos = 6 linhas `PlanPricing`). Não muta nada — se achar órfão, LISTA + recomenda (assinatura usa → inserir linha `PlanPricing` inativa p/ grandfathering; ninguém usa → arquivar no Stripe) e para para decisão humana. Reexecutar antes de live (é dev-scoped). |
 | **B2** | 🔵 | Sem rate-limit nas actions de escrita comercial (só sessão+2FA). Single-user interno OK; prod/multi-admin → throttle por `adminUserId` (reusar o store persistente da condição F6). | **DIFERIDO** → multi-admin/produção. |
 | **B3** | 🔵 | Sem granularidade de permissão entre admins (qualquer admin com 2FA edita preço de qualquer plano). Aceitável no v1 single-user (a trilha registra quem e antigo→novo). | **DIFERIDO** → ao entrar 2º operador, tornar a edição de preço uma capability privilegiada. |
 
@@ -184,4 +219,4 @@ double-submit, staging — **todos falharam seguro**).
 2. Role de banco `zyma_admin` provisionada (D5/D6) + `DATABASE_URL` de prod apontada pra ela.
 3. CI roda `pnpm --filter admin lint` (o guard, não só `build`).
 4. Scrub nos logs de erro (**Y2**).
-5. Reconciliação de Prices órfãos (**B1**) antes do D9.
+5. ~~Reconciliação de Prices órfãos (**B1**) antes do D9.~~ **FEITO (D9.5):** 0 órfãos em dev (`packages/db/scripts/reconcile-orphan-prices.mts`, report-only). Reexecutar antes de ir a produção/live (a checagem é dev-scoped).
