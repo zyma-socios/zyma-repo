@@ -64,7 +64,7 @@
       "auth": "sessão Admin válida",
       "request": { "tenantId": "string", "period": "string? (AAAA-MM, default período atual)" },
       "response_200": { "period": "string", "aiConsultsCount": "number", "avgCostCentsPerConsult": "number", "estimatedTotalCents": "number" },
-      "erros": { "400": "tenantId/period inválido", "401": "sem sessão", "404": "tenant não existe", "500": "erro interno (inclui constante de custo médio não configurada — ver Feature 7.1)" }
+      "erros": { "400": "tenantId/period inválido", "401": "sem sessão", "404": "tenant não existe", "500": "erro interno" }, "nota": "Constante de custo NÃO configurada NÃO é 500: é sucesso com { available:false, reason:'unconfigured' } — a tela avisa 'indisponível', nunca inventa número (US6/Feature 7.1)."
     },
     {
       "endpoint": "Server Action updatePlanPricing(input) — lib/actions/plans.ts",

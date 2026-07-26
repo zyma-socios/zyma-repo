@@ -9,9 +9,14 @@ import {
   type EntitlementSource,
   type PlanId,
 } from "@repo/contracts";
-import type { ClientDetailData } from "@/lib/actions/clients";
+import type {
+  AdminActionResult,
+  ClientDetailData,
+  EstimatedApiCost,
+} from "@/lib/actions/clients";
 import { StatusBadge } from "../../_components/status-badge";
 import { EntitlementEditor } from "./entitlement-editor";
+import { ApiCostBlock } from "./api-cost-block";
 
 /**
  * Detalhe do cliente (US3, Feature 4.4): organização, assinatura, assentos, uso
@@ -71,7 +76,15 @@ const SOURCE_LABEL: Record<EntitlementSource, string> = {
   fallback: "Padrão",
 };
 
-export function ClientDetail({ data }: { data: ClientDetailData }) {
+export function ClientDetail({
+  data,
+  apiCostCurrent,
+  apiCostPrevious,
+}: {
+  data: ClientDetailData;
+  apiCostCurrent: AdminActionResult<EstimatedApiCost>;
+  apiCostPrevious: AdminActionResult<EstimatedApiCost>;
+}) {
   const { organization, subscription, planChangeHistory, memberCount, usage, entitlements } =
     data;
 
@@ -150,6 +163,8 @@ export function ClientDetail({ data }: { data: ClientDetailData }) {
           <p className="mt-1 text-3xl font-semibold tabular-nums text-text">{memberCount}</p>
         </Section>
       </div>
+
+      <ApiCostBlock current={apiCostCurrent} previous={apiCostPrevious} />
 
       <Section title="Capacidades (entitlements)">
         <p className="-mt-1 mb-3 text-sm text-text-2">

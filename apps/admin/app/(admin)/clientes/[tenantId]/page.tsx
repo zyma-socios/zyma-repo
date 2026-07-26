@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ArrowLeft, CircleAlert, FileQuestion } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
-import { getClientDetail } from "@/lib/actions/clients";
+import { getClientDetail, getEstimatedApiCost } from "@/lib/actions/clients";
+import { currentPeriodSaoPaulo, previousPeriod } from "@/lib/period";
 import { ClientDetail } from "./_components/client-detail";
 import { RetryButton } from "../_components/retry-button";
 
@@ -26,10 +27,26 @@ export default async function ClienteDetalhePage({
   params: Promise<{ tenantId: string }>;
 }) {
   const { tenantId } = await params;
-  const result = await getClientDetail(tenantId);
+  const current = currentPeriodSaoPaulo();
+  const previous = previousPeriod(current);
+
+  // Detalhe + custo estimado (atual e anterior) em paralelo (US6). Passar o
+  // período atual explícito garante que o rótulo bata com o `previous` derivado
+  // dele — sem depender de o "hoje" ser recomputado duas vezes.
+  const [result, costCurrent, costPrevious] = await Promise.all([
+    getClientDetail(tenantId),
+    getEstimatedApiCost(tenantId, current),
+    getEstimatedApiCost(tenantId, previous),
+  ]);
 
   if (result.ok) {
-    return <ClientDetail data={result.data} />;
+    return (
+      <ClientDetail
+        data={result.data}
+        apiCostCurrent={costCurrent}
+        apiCostPrevious={costPrevious}
+      />
+    );
   }
 
   if (result.code === "not_found") {
