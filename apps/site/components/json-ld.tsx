@@ -1,5 +1,6 @@
 import { PLANS, PLAN_IDS, type PlanId } from "@repo/contracts";
 import { SITE_URL } from "@/lib/app-url";
+import type { PlanPriceCents } from "@/lib/plan-pricing";
 
 /**
  * Dados estruturados (Épico 26, Bloco 2).
@@ -12,10 +13,13 @@ import { SITE_URL } from "@/lib/app-url";
  * não entrega — deixar isso ressuscitar num `featureList` invisível seria
  * pior que na tabela: ninguém revisa dado estruturado, e o Google mostra.
  *
- * Por isso o preço vem de `PLANS` (@repo/contracts), a mesma fonte da tabela
- * e do checkout. Se o preço mudar no contrato, o rich snippet acompanha — e
- * um preço errado num resultado de busca é problema de CDC (art. 30: a
- * publicidade vincula o fornecedor), não só de marketing.
+ * Por isso o preço é RECEBIDO POR PROP (`pricing`), a MESMA fonte que a tabela
+ * e os cards visíveis usam — desde o D9.3, o `getSitePricing()` do Server
+ * Component pai (rota pública do web, `PlanPricing`; fallback para `PLANS` se a
+ * rota cair). Se o dado estruturado tirasse o preço de outra fonte que a tela,
+ * o rich snippet divergiria do visível — e um preço errado num resultado de
+ * busca é problema de CDC (art. 30: a publicidade vincula o fornecedor), não só
+ * de marketing. Capacidade/nome continua de `PLANS`; só o PREÇO vem por prop.
  *
  * ─────────────────────────────────────────────────────────────────────────
  * COMO É INJETADO
@@ -51,10 +55,10 @@ const ORGANIZATION = {
  *
  * `SoftwareApplication` com `applicationCategory: HealthApplication` — é a
  * categoria que descreve o produto de verdade. `offers` aponta a faixa de
- * preço a partir do plano mais barato, derivada de `PLANS`.
+ * preço a partir do plano mais barato, derivada do mapa `pricing` (D9.3).
  */
-export function HomeJsonLd() {
-  const maisBarato = Math.min(...PLAN_IDS.map((id) => PLANS[id].monthlyCents));
+export function HomeJsonLd({ pricing }: { pricing: Record<PlanId, PlanPriceCents> }) {
+  const maisBarato = Math.min(...PLAN_IDS.map((id) => pricing[id].monthlyCents));
   return (
     <Script
       data={{
@@ -94,13 +98,14 @@ export function HomeJsonLd() {
 }
 
 /**
- * Planos: um `Product` com `Offer` por plano, preço de `PLANS`.
+ * Planos: um `Product` com `Offer` por plano. Nome/categoria de `PLANS`; o
+ * PREÇO vem do mapa `pricing` (D9.3), a mesma fonte da tabela visível.
  *
  * Sem `aggregateRating` nem `review`: não há avaliação real, e inventar isso
  * é a fraude mais comum de rich snippet — além de render penalidade quando o
  * Google descobre.
  */
-export function PlanosJsonLd() {
+export function PlanosJsonLd({ pricing }: { pricing: Record<PlanId, PlanPriceCents> }) {
   return (
     <Script
       data={{
@@ -109,6 +114,7 @@ export function PlanosJsonLd() {
         name: "Planos da Zyma",
         itemListElement: PLAN_IDS.map((id: PlanId, i) => {
           const plano = PLANS[id];
+          const monthlyBRL = (pricing[id].monthlyCents / 100).toFixed(2);
           return {
             "@type": "ListItem",
             position: i + 1,
@@ -120,7 +126,7 @@ export function PlanosJsonLd() {
               offers: {
                 "@type": "Offer",
                 priceCurrency: "BRL",
-                price: (plano.monthlyCents / 100).toFixed(2),
+                price: monthlyBRL,
                 url: `${SITE_URL}/planos`,
                 availability: "https://schema.org/InStock",
                 // Assinatura mensal — o anual existe e tem preço próprio, mas
@@ -128,7 +134,7 @@ export function PlanosJsonLd() {
                 priceSpecification: {
                   "@type": "UnitPriceSpecification",
                   priceCurrency: "BRL",
-                  price: (plano.monthlyCents / 100).toFixed(2),
+                  price: monthlyBRL,
                   billingDuration: 1,
                   billingIncrement: 1,
                   unitCode: "MON",

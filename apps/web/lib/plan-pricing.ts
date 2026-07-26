@@ -142,3 +142,69 @@ export function buildPlanPriceResolvers(
     },
   };
 }
+
+/* ───────────────────────────────────────────────────────────────────────── */
+/* D9.3 — MAPA de preços ativos para EXIBIÇÃO pública (rota + apps/site)      */
+/* ───────────────────────────────────────────────────────────────────────── */
+
+/** Preço base de um plano em centavos (BRL), por intervalo. */
+export interface ActivePlanPrice {
+  monthlyCents: number;
+  annualCents: number;
+}
+
+/**
+ * Mapa dos preços ATIVOS do catálogo, por plano, para a rota pública
+ * `GET /api/public/plan-pricing` (que o `apps/site` consome). Só `active:true`.
+ *
+ * Por que é uma leitura à parte dos resolvers de checkout acima (e não o mesmo
+ * snapshot):
+ *  - precisa de `unitAmountCents` (o preço em centavos), que os resolvers NÃO
+ *    carregam — eles só resolvem `stripePriceId`/`lookupKey` para cobrar;
+ *  - NÃO pode depender do adapter singleton (`buildPayment`/Stripe): a rota é
+ *    pública e tem de responder mesmo sem `STRIPE_SECRET_KEY`.
+ * Mora NESTE módulo de propósito: toda leitura de `PlanPricing` vive aqui, num
+ * lugar só (o `apps/site` nunca toca no banco — lê pela rota HTTP).
+ *
+ * NÃO é fail-closed e NÃO inventa preço: devolve exatamente o que está ATIVO.
+ * Só inclui planos COMPLETOS (mês + ano) — meio preço é catálogo quebrado, e é
+ * melhor omitir o plano e deixar o site cair no fallback dele do que servir uma
+ * metade. (Fail-closed vale só para o caminho de COBRANÇA — os resolvers acima.)
+ */
+export async function getActivePlanPricingMap(): Promise<
+  Partial<Record<PlanId, ActivePlanPrice>>
+> {
+  // Catálogo global (sem tenantId/RLS): `prisma` cru, igual aos resolvers.
+  const rows = await prisma.planPricing.findMany({
+    where: { active: true },
+    select: { plan: true, interval: true, unitAmountCents: true },
+  });
+
+  const partial: Partial<
+    Record<PlanId, { monthlyCents?: number; annualCents?: number }>
+  > = {};
+  for (const row of rows) {
+    const planId = row.plan as PlanId;
+    const entry = (partial[planId] ??= {});
+    if ((row.interval as BillingInterval) === "month") {
+      entry.monthlyCents = row.unitAmountCents;
+    } else {
+      entry.annualCents = row.unitAmountCents;
+    }
+  }
+
+  const map: Partial<Record<PlanId, ActivePlanPrice>> = {};
+  for (const planId of Object.keys(partial) as PlanId[]) {
+    const entry = partial[planId]!;
+    if (
+      typeof entry.monthlyCents === "number" &&
+      typeof entry.annualCents === "number"
+    ) {
+      map[planId] = {
+        monthlyCents: entry.monthlyCents,
+        annualCents: entry.annualCents,
+      };
+    }
+  }
+  return map;
+}

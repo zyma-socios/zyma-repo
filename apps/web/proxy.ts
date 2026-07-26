@@ -44,7 +44,13 @@ export const config = {
   // /login NUNCA é lido por crawler nenhum — ou seja, o arquivo que existe
   // justamente para dizer "não indexe nada disto" não chegava a ser
   // entregue. Só apareceu servindo a rota; lendo o código, parecia certo.
+  //
+  // `api/public` entrou no D9.3 (mesma armadilha, achada servindo a rota): o
+  // catálogo de preços público (`api/public/plan-pricing`, que o apps/site
+  // consome) respondia 307 para /login atrás do guard — ou seja, NÃO era
+  // público. É público de propósito (catálogo, sem PII, sem tenant) e o site
+  // depende dele. Cacheado (ISR), não revela nada além do preço já exibido.
   matcher: [
-    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|api/health|robots.txt|sitemap.xml|manifest.webmanifest|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|api/health|api/public|robots.txt|sitemap.xml|manifest.webmanifest|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

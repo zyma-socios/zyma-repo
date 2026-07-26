@@ -27,6 +27,7 @@ import { ProductPreview } from "@/components/product-preview";
 import { Reveal } from "@/components/reveal";
 import { SectionHeading } from "@/components/section-heading";
 import { SIGNUP_URL, signupWithPlanUrl } from "@/lib/app-url";
+import { getSitePricing } from "@/lib/plan-pricing";
 import { FaqJsonLd, HomeJsonLd } from "@/components/json-ld";
 
 export const metadata: Metadata = {
@@ -173,9 +174,13 @@ const FAQ = [
  *
  * Regras de copy (Épico 17): 2ª pessoa, frases curtas, zero travessão,
  * linguagem neutra de gênero e NADA inventado (sem número de clientes,
- * depoimento ou métrica). Preço só via PLANS de @repo/contracts.
+ * depoimento ou métrica). Preço (D9.3): do banco via `getSitePricing()` (rota
+ * pública do web), com fallback para PLANS se a rota cair — nunca quebra a home.
  */
-export default function LandingPage() {
+export default async function LandingPage() {
+  // Mesma fonte para o card de preço e o JSON-LD da home (não divergem).
+  const { plans: pricing } = await getSitePricing();
+
   return (
     <div id="topo" className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
@@ -183,7 +188,7 @@ export default function LandingPage() {
       <main id="conteudo" tabIndex={-1} className="flex-1">
         {/* Dados estruturados: FAQ vem do MESMO array renderizado abaixo, para
             o que o Google lê nunca divergir do que a pessoa vê. */}
-        <HomeJsonLd />
+        <HomeJsonLd pricing={pricing} />
         <FaqJsonLd itens={FAQ} />
         {/* ── Hero ─────────────────────────────────────────────────────── */}
         <section className="relative overflow-hidden">
@@ -523,8 +528,9 @@ export default function LandingPage() {
               />
             </Reveal>
 
-            {/* Preços SEMPRE de PLANS (@repo/contracts) e link com plano
-                pré-selecionado, que atravessa signup, onboarding e cobrança. */}
+            {/* Preço vem de `pricing` (D9.3: banco via getSitePricing, fallback
+                PLANS); nome/capacidade seguem de PLANS. Link com plano
+                pré-selecionado atravessa signup, onboarding e cobrança. */}
             <div className="mt-12 grid gap-4 sm:grid-cols-3">
               {PLAN_IDS.map((planId, i) => {
                 const plan = PLANS[planId];
@@ -551,7 +557,7 @@ export default function LandingPage() {
                       </span>
                       <span className="mt-3 block">
                         <span className="text-h1 text-text">
-                          {formatBRL(plan.monthlyCents)}
+                          {formatBRL(pricing[planId].monthlyCents)}
                         </span>
                         <span className="text-small text-text-2">/mês</span>
                       </span>

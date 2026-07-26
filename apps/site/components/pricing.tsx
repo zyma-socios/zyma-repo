@@ -9,15 +9,20 @@ import {
   PLAN_IDS,
   formatBRL,
   type BillingInterval,
+  type PlanId,
 } from "@repo/contracts";
 import { signupWithPlanUrl } from "@/lib/app-url";
+import type { PlanPriceCents } from "@/lib/plan-pricing";
 
 /**
- * Planos da landing: preços SEMPRE de PLANS (@repo/contracts), nunca
- * hard-coded. Único client component da página (toggle mensal/anual);
- * largura estável nos preços → zero CLS.
+ * Planos da landing (D9.3): o PREÇO vem por prop (`pricing`), resolvido pelo
+ * Server Component pai via `getSitePricing()` (rota pública do web, com fallback
+ * para PLANS). Este componente é apresentacional para o preço — não decide de
+ * onde ele vem. CAPACIDADE (features/entitlements, incl. `extraDoctorCents`)
+ * continua de `@repo/contracts`. Único client component da página (toggle
+ * mensal/anual); largura estável nos preços → zero CLS.
  */
-export function Pricing() {
+export function Pricing({ pricing }: { pricing: Record<PlanId, PlanPriceCents> }) {
   const [interval, setInterval] = useState<BillingInterval>("month");
 
   return (
@@ -53,8 +58,9 @@ export function Pricing() {
       <div className="grid gap-5 lg:grid-cols-3">
         {PLAN_IDS.map((planId) => {
           const plan = PLANS[planId];
+          const price = pricing[planId];
           const featured = planId === "CLINICA";
-          const cents = interval === "year" ? plan.annualCents : plan.monthlyCents;
+          const cents = interval === "year" ? price.annualCents : price.monthlyCents;
 
           /*
            * Épico 21: o card vende CAPACIDADE REAL, e só. Saíram daqui
@@ -115,7 +121,7 @@ export function Pricing() {
               </p>
               <p className="mt-1 min-h-5 text-small text-text-2">
                 {interval === "year"
-                  ? `equivale a ${formatBRL(Math.round(plan.annualCents / 12))}/mês`
+                  ? `equivale a ${formatBRL(Math.round(price.annualCents / 12))}/mês`
                   : " "}
               </p>
 

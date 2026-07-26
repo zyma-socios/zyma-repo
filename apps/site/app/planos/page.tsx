@@ -16,6 +16,7 @@ import { HeroBackdrop } from "@/components/hero-backdrop";
 import { Reveal } from "@/components/reveal";
 import { SectionHeading } from "@/components/section-heading";
 import { SIGNUP_URL } from "@/lib/app-url";
+import { getSitePricing } from "@/lib/plan-pricing";
 import { PlanosJsonLd } from "@/components/json-ld";
 
 export const metadata: Metadata = {
@@ -84,15 +85,19 @@ const BILLING_FAQ: { q: string; a: string }[] = [
   },
 ];
 
-export default function PlanosPage() {
+export default async function PlanosPage() {
+  // D9.3: preço do banco (rota pública do web) com fallback para PLANS. A
+  // MESMA fonte alimenta a tabela, os cards (<Pricing>) e o JSON-LD — nunca
+  // divergem entre si.
+  const { plans: pricing } = await getSitePricing();
 
   return (
     <div className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
 
       <main id="conteudo" tabIndex={-1} className="flex-1">
-        {/* Preços do JSON-LD saem de PLANS, igual à tabela — nunca à mão. */}
-        <PlanosJsonLd />
+        {/* Preço do JSON-LD sai da MESMA fonte da tabela (pricing) — nunca à mão. */}
+        <PlanosJsonLd pricing={pricing} />
         <section className="relative overflow-hidden">
           <HeroBackdrop />
           <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-16 sm:px-6 md:pt-20">
@@ -121,7 +126,7 @@ export default function PlanosPage() {
             </div>
 
             <div className="mt-12">
-              <Pricing />
+              <Pricing pricing={pricing} />
             </div>
           </div>
         </section>
@@ -156,7 +161,7 @@ export default function PlanosPage() {
                       >
                         {PLANS[planId].name}
                         <span className="block text-overline normal-case font-normal text-text-2">
-                          {formatBRL(PLANS[planId].monthlyCents)}/mês
+                          {formatBRL(pricing[planId].monthlyCents)}/mês
                         </span>
                       </th>
                     ))}
