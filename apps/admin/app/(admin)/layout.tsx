@@ -12,8 +12,7 @@ import { requireAdminContext } from "@/lib/admin-context";
  * `/clientes`.
  *
  * O shell é enxuto de propósito — ferramenta interna: uma barra com a marca, a
- * navegação (só "Clientes" por ora; "Planos" chega no Sprint 6) e a identidade
- * do operador logado.
+ * navegação ("Clientes" e "Planos") e a identidade do operador logado.
  */
 export default async function AdminLayout({
   children,
@@ -31,12 +30,18 @@ export default async function AdminLayout({
             >
               Zyma Admin
             </Link>
-            <nav aria-label="Navegação principal">
+            <nav aria-label="Navegação principal" className="flex items-center gap-4">
               <Link
                 href="/clientes"
                 className="rounded-sm px-1 py-1 text-sm font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 Clientes
+              </Link>
+              <Link
+                href="/planos"
+                className="rounded-sm px-1 py-1 text-sm font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                Planos
               </Link>
             </nav>
           </div>

@@ -92,3 +92,59 @@ Antes de expor o Admin a produção, **provisionar a role escopada `zyma_admin`*
   (migration `20260721184213_entitlements`), ao contrário do que o prompt/notas
   classificaram ("sem RLS"). Não afeta o runtime (owner/`zyma_admin` têm
   BYPASSRLS), mas a categorização deve ser corrigida onde aparecer.
+
+## Sprint 6 — Catálogo de planos + Stripe (US7) — o ponto de maior risco financeiro
+
+O Admin passa a ter **escrita ao vivo em billing** (cria Price no Stripe). Toda
+essa escrita é isolada em `lib/stripe-admin.ts` (o único ponto que fala com o
+Stripe) e orquestrada por `lib/actions/plans.ts`, com o banco tocado só por
+`business-data-access.ts` — as três fronteiras que o guard e a arquitetura já
+sustentam. Auditoria: `plan.price_changed`/`plan.entitlement_changed`, atômicas
+com a mutação (mesma transação). Assinaturas ativas **não** são migradas (D7).
+
+### Decisão: edição de preço é ENCENADA até o D9 — SEM `transfer_lookup_key`
+
+Decisão do founder: a edição de preço no Admin **não tem efeito voltado ao
+cliente** até o web/site migrarem a leitura para o banco (D9). Por isso o Price
+novo recebe um **lookup_key VERSIONADO** (`<estável>_v_<digest>`, derivado do
+mesmo material da idempotencyKey), e o lookup_key **ESTÁVEL** (`zyma_clinica_
+monthly_brl` etc.) **FICA no Price antigo** — que continua ativo. O web resolve o
+checkout pelo estável, então **cobra E exibe o preço antigo até o D9** (sem o
+descasamento "mostrado ≠ cobrado" que um `transfer_lookup_key` criaria). Só o
+Admin/`PlanPricing` conhece o versionado; o web só passa a usar o priceId novo
+quando o D9 trocar a leitura para o banco. Reforça (não muda) a pendência D9.
+
+### Condição de produção NOVA — Stripe restricted key least-privilege (D8)
+
+Em dev a `STRIPE_ADMIN_RESTRICTED_KEY` aponta, **por decisão do founder**, para a
+**`sk_test_` completa do web** como stand-in (modo TEST sempre). Isso é o
+equivalente Stripe da role de banco: **owner em dev → escopo mínimo em prod**.
+
+**Antes de expor o Admin a produção** (ou de dar a ele qualquer chave `live`):
+1. Criar no dashboard do Stripe uma **restricted key** com permissão de escrita
+   **só** em `Prices`, `Products` e `Subscription Schedules` — nada de Customers,
+   Charges, Payouts, webhooks, refunds. É o least-privilege que o D8 exige.
+2. Apontar `STRIPE_ADMIN_RESTRICTED_KEY` de produção para essa chave. O código já
+   lê **essa env** (nunca a `STRIPE_SECRET_KEY` do web) — a troca é só de valor.
+3. Enquanto a chave for a `sk_test_` completa, o **AC "key sem a permissão certa
+   → erro claro, não crash" (Feature 6.2)** fica como condição de produção
+   testável (uma restricted key real recusaria `prices.create` com um erro
+   tipado, que a action já traduz em 502).
+
+### Decisões de segurança embutidas no código (auditáveis)
+
+- **`maxNetworkRetries: 0`** no cliente Stripe: criar Price NÃO é idempotente por
+  natureza (cada POST gera um Price novo). Retry automático após timeout poderia
+  duplicar cobrança. A idempotência é **explícita**, via `idempotencyKey`
+  determinística (sha256 de `plan:interval:valor:requestId`, **sem** `Date.now`) —
+  reenvio da mesma operação devolve o mesmo Price; `timeout` explícito (20s).
+- **Tudo-ou-nada** (Feature 6.3): ordem estrita 422 (faixa, antes do Stripe) →
+  502 (Stripe falhou, **banco intocado**) → 500 (banco falhou **depois** do
+  Stripe → Price órfão logado como **inconsistência crítica** para reconciliação
+  manual, nunca silencioso). Stack trace nunca vaza ao cliente.
+- **Índice UNIQUE PARCIAL** (`PlanPricing(plan, interval) WHERE active`) é a
+  fronteira de banco contra duas edições concorrentes deixarem dois Prices
+  "vigentes": a 2ª gravação viola o índice e cai no caminho 500 (com o órfão
+  logado), em vez de dois preços ativos em silêncio.
+- **Sem PHI, como sempre:** `PlanPricing` é catálogo global (sem `tenantId`), na
+  allowlist do guard (`planPricing`); nenhuma tabela clínica é tocada.

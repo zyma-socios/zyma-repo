@@ -1,0 +1,175 @@
+import { CircleAlert } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Badge } from "@repo/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
+import { ENTITLEMENTS, formatBRL, type BillingInterval } from "@repo/contracts";
+import { getPlanCatalog, type PlanCatalogData } from "@/lib/actions/plans";
+import { RetryButton } from "./_components/retry-button";
+import { PlanPriceEditor } from "./_components/plan-price-editor";
+import { PlanEntitlementEditor } from "./_components/plan-entitlement-editor";
+
+/**
+ * Tela de planos (US7, Feature 6.5).
+ *
+ * Server component: chama `getPlanCatalog()` e renderiza os 3 planos com preço
+ * atual (de `PlanPricing active`, ou fallback do `PLANS` hardcoded — D9),
+ * capacidades e a referência do Stripe (`priceId`/`lookupKey`). A edição vive em
+ * client components isolados (preço e capacidade), no mesmo molde do editor de
+ * exceção do detalhe do cliente.
+ *
+ * A leitura é auditada (`plans.viewed`, US4/G2) dentro da ação/camada de dados —
+ * a tela não audita. `dynamic = "force-dynamic"`: preço e sincronização mudam,
+ * nunca servir cache.
+ */
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Planos" };
+
+const INTERVAL_LABEL: Record<BillingInterval, string> = {
+  month: "Mensal",
+  year: "Anual",
+};
+
+export default async function PlanosPage() {
+  const result = await getPlanCatalog();
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold text-text">Planos</h1>
+        <p className="text-sm text-muted">
+          Catálogo comercial da Zyma: preço e capacidades por plano. Editar o preço
+          cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa
+          cópia — assinaturas ativas continuam no preço antigo.
+        </p>
+      </header>
+
+      {!result.ok ? (
+        <ErrorState message={result.error} />
+      ) : (
+        <div className="flex flex-col gap-6">
+          {result.data.map((entry) => (
+            <PlanCard key={entry.plan} entry={entry} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between gap-4">
+        <CardTitle as="h2">{entry.name}</CardTitle>
+        <Badge variant="neutral" className="font-mono text-xs">
+          {entry.plan}
+        </Badge>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-6">
+        {/* ── Preços ────────────────────────────────────────────────────── */}
+        <section className="flex flex-col gap-3">
+          <h3 className="text-sm font-semibold text-text-2">Preço</h3>
+          <div className="flex flex-col divide-y divide-border rounded-md border border-border">
+            {entry.prices.map((price) => (
+              <div
+                key={price.interval}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-text">
+                      {INTERVAL_LABEL[price.interval]}
+                    </span>
+                    <span className="text-base font-semibold text-text">
+                      {formatBRL(price.unitAmountCents)}
+                    </span>
+                    <SyncBadge synced={price.source === "db"} />
+                  </div>
+                  <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-text-2">
+                    <div className="flex gap-1">
+                      <dt className="text-muted">lookup_key:</dt>
+                      <dd className="font-mono">{price.lookupKey}</dd>
+                    </div>
+                    <div className="flex gap-1">
+                      <dt className="text-muted">price_id:</dt>
+                      <dd className="font-mono">
+                        {price.stripePriceId ?? "não sincronizado"}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+                <PlanPriceEditor
+                  plan={entry.plan}
+                  planName={entry.name}
+                  interval={price.interval}
+                  intervalLabel={INTERVAL_LABEL[price.interval]}
+                  currentUnitAmountCents={price.unitAmountCents}
+                  currentSource={price.source}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* ── Capacidades ───────────────────────────────────────────────── */}
+        <section className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-4">
+            <h3 className="text-sm font-semibold text-text-2">Capacidades</h3>
+            <PlanEntitlementEditor
+              plan={entry.plan}
+              planName={entry.name}
+              entitlements={entry.entitlements}
+            />
+          </div>
+          <dl className="flex flex-col divide-y divide-border rounded-md border border-border">
+            {entry.entitlements.map((ent) => (
+              <div
+                key={ent.key}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+              >
+                <dt className="flex items-center gap-2 text-sm text-text-2">
+                  {ENTITLEMENTS[ent.key].label}
+                  {ent.source === "fallback" && (
+                    <Badge variant="neutral" className="text-[10px] uppercase">
+                      padrão
+                    </Badge>
+                  )}
+                </dt>
+                <dd className="text-sm font-medium text-text">
+                  {ENTITLEMENTS[ent.key].format(ent.value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Distingue "sincronizado com o Stripe" (linha PlanPricing) de "fallback PLANS". */
+function SyncBadge({ synced }: { synced: boolean }) {
+  return synced ? (
+    <Badge variant="success" className="text-[10px] uppercase">
+      sincronizado
+    </Badge>
+  ) : (
+    <Badge variant="neutral" className="text-[10px] uppercase">
+      não sincronizado
+    </Badge>
+  );
+}
+
+function ErrorState({ message }: { message: string }) {
+  return (
+    <Alert variant="destructive">
+      <CircleAlert aria-hidden />
+      <AlertTitle>Não foi possível carregar os planos</AlertTitle>
+      <AlertDescription>{message}</AlertDescription>
+      <div className="mt-3">
+        <RetryButton />
+      </div>
+    </Alert>
+  );
+}
