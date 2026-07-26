@@ -42,11 +42,17 @@ import {
  * o payload tem a forma certa (passou o Zod), mas o valor é implausível — as
  * actions deste arquivo (só leitura) nunca o retornam, e a folga no union não as
  * afeta.
+ *
+ * `bad_gateway` (502) entra no Sprint 6 (`updatePlanPricing`): falha ao criar o
+ * Price no Stripe (rede/credencial), com o banco INTOCADO. É distinto de
+ * `internal` (500) de propósito — a UI precisa dizer "o Stripe falhou, nada foi
+ * alterado" em vez de um erro genérico. Só as actions de plano o retornam.
  */
 export type AdminActionErrorCode =
   | "validation"
   | "not_found"
   | "unprocessable"
+  | "bad_gateway"
   | "internal";
 
 export type AdminActionResult<T> =

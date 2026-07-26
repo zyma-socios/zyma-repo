@@ -37,7 +37,12 @@ export type AdminAuditAction =
   | "client.viewed"
   | "usage.viewed"
   | "entitlements.viewed"
-  | "entitlement.overridden";
+  | "entitlement.overridden"
+  // Catálogo de planos (Sprint 6 / US7): leitura do catálogo e as duas escritas
+  // comerciais globais (preço sincronizado com o Stripe; capacidade do plano).
+  | "plans.viewed"
+  | "plan.price_changed"
+  | "plan.entitlement_changed";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */

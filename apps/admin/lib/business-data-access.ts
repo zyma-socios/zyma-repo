@@ -2,9 +2,13 @@ import "server-only";
 import { prisma, Prisma, type SubscriptionStatus } from "@repo/db";
 import {
   ENTITLEMENT_KEYS,
+  PLANS,
+  PLAN_IDS,
   ZERO_ENTITLEMENTS,
   decodeEntitlementValue,
   encodeEntitlementValue,
+  planEntitlementsFromCatalog,
+  type BillingInterval,
   type EntitlementKey,
   type EntitlementSource,
   type EntitlementValue,
@@ -502,6 +506,313 @@ export async function writeEntitlementOverride(
   });
 
   return { tenantId, key, value, reason, updatedAt: row.updatedAt };
+}
+
+/* ── Catálogo de planos (Sprint 6 / US7) ──────────────────────────────── */
+
+/**
+ * Preço de um [plano, intervalo] no catálogo. `stripePriceId: null` = ainda NÃO
+ * sincronizado com o Stripe: o valor veio do fallback `PLANS` (D9 — web/site
+ * seguem lendo a constante até a frente separada), não de uma linha `PlanPricing`.
+ */
+export interface PlanPriceView {
+  interval: BillingInterval;
+  unitAmountCents: number;
+  stripePriceId: string | null;
+  lookupKey: string;
+  source: "db" | "fallback";
+}
+
+/** Capacidade de um plano no catálogo (do `PlanEntitlement` ou fallback `PLANS`). */
+export interface PlanEntitlementView {
+  key: EntitlementKey;
+  value: EntitlementValue;
+  source: "db" | "fallback";
+}
+
+export interface PlanCatalogEntry {
+  plan: PlanId;
+  name: string;
+  /** Sempre os dois intervalos: month e year. */
+  prices: PlanPriceView[];
+  /** Todas as chaves de `ENTITLEMENT_KEYS`, na ordem do catálogo. */
+  entitlements: PlanEntitlementView[];
+}
+
+export type PlanCatalog = PlanCatalogEntry[];
+
+const INTERVALS: readonly BillingInterval[] = ["month", "year"];
+
+/**
+ * Lê o catálogo dos 3 planos para a tela de planos (US7, Feature 6.5).
+ *
+ * TABELAS: `PlanPricing` (preço ativo sincronizado), `PlanEntitlement`
+ * (capacidades). Nenhuma clínica — catálogo comercial global.
+ *
+ * FALLBACK (D9): quando não há linha `PlanPricing active=true` para um [plano,
+ * intervalo], cai no `PLANS` hardcoded (preço + lookup_key), com `stripePriceId:
+ * null` e `source:"fallback"` — a UI mostra "ainda não sincronizado". O mesmo
+ * vale para capacidades sem linha em `PlanEntitlement` (fallback no seed derivado
+ * de `PLANS`). Assim a tela nunca fica vazia antes da 1ª edição.
+ *
+ * Auditado como `plans.viewed` (US4/G2): mantém o invariante "toda leitura de
+ * dado de negócio deste módulo grava trilha ANTES de devolver o dado".
+ */
+export async function readPlanCatalog(adminUserId: string): Promise<PlanCatalog> {
+  await recordAdminAudit({ adminUserId, action: "plans.viewed" });
+
+  const [priceRows, entitlementRows] = await Promise.all([
+    prisma.planPricing.findMany({
+      where: { active: true },
+      select: { plan: true, interval: true, stripePriceId: true, lookupKey: true, unitAmountCents: true },
+    }),
+    prisma.planEntitlement.findMany({ select: { plan: true, key: true, value: true } }),
+  ]);
+
+  // Índices para lookup O(1): preço por [plan|interval], entitlement por [plan|key].
+  const priceByKey = new Map(priceRows.map((r) => [`${r.plan}|${r.interval}`, r] as const));
+  const entByKey = new Map(entitlementRows.map((r) => [`${r.plan}|${r.key}`, r.value] as const));
+
+  return PLAN_IDS.map((plan) => {
+    const def = PLANS[plan];
+    const seed = planEntitlementsFromCatalog(plan);
+
+    const prices: PlanPriceView[] = INTERVALS.map((interval) => {
+      const row = priceByKey.get(`${plan}|${interval}`);
+      if (row) {
+        return {
+          interval,
+          unitAmountCents: row.unitAmountCents,
+          stripePriceId: row.stripePriceId,
+          lookupKey: row.lookupKey,
+          source: "db",
+        };
+      }
+      // Fallback D9: preço e lookup_key do PLANS; sem priceId (não sincronizado).
+      return {
+        interval,
+        unitAmountCents: interval === "year" ? def.annualCents : def.monthlyCents,
+        stripePriceId: null,
+        lookupKey: interval === "year" ? def.lookupKeys.annual : def.lookupKeys.monthly,
+        source: "fallback",
+      };
+    });
+
+    const entitlements: PlanEntitlementView[] = ENTITLEMENT_KEYS.map((key) => {
+      const raw = entByKey.get(`${plan}|${key}`);
+      if (raw !== undefined) {
+        const decoded = decodeEntitlementValue(raw);
+        if (decoded !== undefined) return { key, value: decoded, source: "db" };
+      }
+      // Ausente ou corrompido: fallback no seed do plano (nunca "ilimitado" por omissão).
+      return { key, value: seed[key], source: "fallback" };
+    });
+
+    return { plan, name: def.name, prices, entitlements };
+  });
+}
+
+/* ── Escrita comercial: PREÇO do plano (US7, Feature 6.3) ──────────────── */
+
+export interface WritePlanPricingInput {
+  adminUserId: string;
+  plan: PlanId;
+  interval: BillingInterval;
+  /** Price JÁ criado no Stripe pela action (esta função só grava a cópia). */
+  stripePriceId: string;
+  lookupKey: string;
+  unitAmountCents: number;
+}
+
+export interface WrittenPlanPricing {
+  plan: PlanId;
+  interval: BillingInterval;
+  stripePriceId: string;
+  lookupKey: string;
+  unitAmountCents: number;
+  /** Preço/id anteriores desativados nesta operação; `null` = 1ª edição do par. */
+  previousUnitAmountCents: number | null;
+  previousStripePriceId: string | null;
+}
+
+/**
+ * Grava a cópia local do Price NOVO (US7, Feature 6.3) — o 2º passo do
+ * tudo-ou-nada, chamado pela action SÓ DEPOIS de o Stripe confirmar o Price.
+ *
+ * TABELAS: `PlanPricing` (desativa antigo + insere novo), `AdminAuditLog`.
+ * Nenhuma clínica.
+ *
+ * Tudo numa transação, nesta ORDEM (não é cosmética):
+ *   1. desativa o `active=true` anterior do par [plan, interval], SE existir —
+ *      PRECISA vir antes do insert, senão o índice UNIQUE PARCIAL barra dois
+ *      `active=true` no mesmo par (a invariante do catálogo);
+ *   2. insere a linha nova `active=true`;
+ *   3. `recordAdminAudit("plan.price_changed")` com antigo→novo, DENTRO da
+ *      transação (atômico — mudança de preço e trilha entram juntas ou nada entra).
+ *
+ * O Price antigo continua existindo no Stripe (grandfathering, D7): esta função
+ * só marca a NOSSA cópia como `active=false`. Assinaturas ativas não são tocadas.
+ *
+ * 1ª edição do par (nenhum `active=true` antes): não há o que desativar — só
+ * insere. Se o INSERT violar o índice parcial (duas edições concorrentes venceram
+ * a corrida — a outra transação inseriu primeiro), o erro sobe para a action
+ * tratar como inconsistência crítica (o Price já foi criado no Stripe → órfão).
+ */
+export async function writePlanPricing(
+  input: WritePlanPricingInput,
+): Promise<WrittenPlanPricing> {
+  const { adminUserId, plan, interval, stripePriceId, lookupKey, unitAmountCents } = input;
+
+  return prisma.$transaction(async (tx) => {
+    const previous = await tx.planPricing.findFirst({
+      where: { plan, interval, active: true },
+      select: { id: true, stripePriceId: true, unitAmountCents: true },
+    });
+
+    if (previous) {
+      await tx.planPricing.update({ where: { id: previous.id }, data: { active: false } });
+    }
+
+    await tx.planPricing.create({
+      data: { plan, interval, stripePriceId, lookupKey, unitAmountCents, active: true },
+    });
+
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "plan.price_changed",
+        metadata: {
+          plan,
+          interval,
+          newStripePriceId: stripePriceId,
+          newLookupKey: lookupKey,
+          newUnitAmountCents: unitAmountCents,
+          previousStripePriceId: previous?.stripePriceId ?? null,
+          previousUnitAmountCents: previous?.unitAmountCents ?? null,
+        },
+      },
+      tx,
+    );
+
+    return {
+      plan,
+      interval,
+      stripePriceId,
+      lookupKey,
+      unitAmountCents,
+      previousUnitAmountCents: previous?.unitAmountCents ?? null,
+      previousStripePriceId: previous?.stripePriceId ?? null,
+    };
+  });
+}
+
+/* ── Escrita comercial: CAPACIDADE do plano (US7, Feature 6.4) ─────────── */
+
+/**
+ * Valor de capacidade incoerente com as chaves-irmãs do plano (ex.: `max_doctors`
+ * numérico < `included_doctors`). Erro de NEGÓCIO tipado para a action converter
+ * em 422 — forma certa (passou o Zod), valor implausível no contexto do plano.
+ */
+export class PlanEntitlementRangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlanEntitlementRangeError";
+  }
+}
+
+export interface WritePlanEntitlementInput {
+  adminUserId: string;
+  plan: PlanId;
+  key: EntitlementKey;
+  value: EntitlementValue;
+}
+
+export interface WrittenPlanEntitlement {
+  plan: PlanId;
+  key: EntitlementKey;
+  value: EntitlementValue;
+  /** Valor anterior (decodificado); `null` = não havia linha ou estava corrompida. */
+  previousValue: EntitlementValue | null;
+}
+
+/**
+ * Upsert de uma capacidade do plano (US7, Feature 6.4), reusando `PlanEntitlement`
+ * já existente — NÃO cria tabela nova.
+ *
+ * TABELAS: `PlanEntitlement` (upsert por [plan, key]), `AdminAuditLog`. Nenhuma
+ * clínica.
+ *
+ * Numa transação:
+ *   1. lê as capacidades atuais do plano (fallback no seed de `PLANS` para chave
+ *      ainda sem linha) e aplica a mudança em memória;
+ *   2. COERÊNCIA: se `max_doctors` e `included_doctors` resultarem ambos numéricos
+ *      com `max < included`, lança `PlanEntitlementRangeError` (→ 422), rollback,
+ *      nada gravado. `"unlimited"` no teto sempre passa;
+ *   3. upsert do valor (serializado com `encodeEntitlementValue`, mesmo formato
+ *      que `readEntitlements`/`readPlanCatalog` decodificam);
+ *   4. `recordAdminAudit("plan.entitlement_changed")` com antigo→novo, atômico.
+ *
+ * Sem lock otimista (single-user, v1): duas edições concorrentes da mesma chave →
+ * a segunda vence e fica registrada como tal (mesma política do override, US5).
+ */
+export async function writePlanEntitlement(
+  input: WritePlanEntitlementInput,
+): Promise<WrittenPlanEntitlement> {
+  const { adminUserId, plan, key, value } = input;
+  const encoded = encodeEntitlementValue(value);
+
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.planEntitlement.findMany({
+      where: { plan },
+      select: { key: true, value: true },
+    });
+    const existingKeys = new Set(rows.map((r) => r.key));
+    const decodedByKey = new Map(rows.map((r) => [r.key, decodeEntitlementValue(r.value)] as const));
+    const seed = planEntitlementsFromCatalog(plan);
+
+    // Valor efetivo de uma chave APÓS a mudança (a chave editada usa o novo valor).
+    const effective = (k: EntitlementKey): EntitlementValue => {
+      if (k === key) return value;
+      const decoded = decodedByKey.get(k);
+      return decoded !== undefined ? decoded : seed[k];
+    };
+
+    // Coerência teto × inclusos: só barra quando AMBOS são números concretos.
+    const included = effective("included_doctors");
+    const max = effective("max_doctors");
+    if (typeof included === "number" && typeof max === "number" && max < included) {
+      throw new PlanEntitlementRangeError(
+        `O teto de profissionais (${max}) não pode ser menor que os inclusos (${included}).`,
+      );
+    }
+
+    const previousDecoded = decodedByKey.get(key);
+    const previousValue =
+      existingKeys.has(key) && previousDecoded !== undefined ? previousDecoded : null;
+
+    await tx.planEntitlement.upsert({
+      where: { plan_key: { plan, key } },
+      create: { plan, key, value: encoded },
+      update: { value: encoded },
+    });
+
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "plan.entitlement_changed",
+        metadata: {
+          plan,
+          key,
+          newValue: value,
+          previousValue,
+          hadPreviousRow: existingKeys.has(key),
+        },
+      },
+      tx,
+    );
+
+    return { plan, key, value, previousValue };
+  });
 }
 
 /* ── Helpers internos ─────────────────────────────────────────────────── */
