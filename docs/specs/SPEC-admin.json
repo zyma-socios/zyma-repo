@@ -341,7 +341,7 @@
       "input": ["Sprint 3 pronto", "US2, US3"],
       "coder_agent_id": "fullstack-developer",
       "evaluator": { "agente": "evaluator", "como": "roteiro manual: abrir lista, filtrar por PAST_DUE, abrir detalhe de um cliente, conferir linha nova em AdminAuditLog" },
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Lista de clientes com filtro por status + página de detalhe com assinatura/uso/entitlements",
       "risco": "médio",
       "pre_requisito": "Sprint 3",
