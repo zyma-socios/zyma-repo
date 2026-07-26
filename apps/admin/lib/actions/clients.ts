@@ -33,11 +33,21 @@ import {
 
 /**
  * Resultado tipado no padrão do repo (`{ ok, data } | { ok, error }`), com um
- * `code` a mais para a UI distinguir os casos que a SPEC separa: validação
- * (400), inexistente (404) e falha interna (500). Sem o `code`, a tela não teria
- * como mostrar "registro não existe mais" em vez de um erro genérico.
+ * `code` a mais para a UI distinguir os casos que a SPEC separa: validação de
+ * forma (400), inexistente (404), valor fora da faixa plausível (422) e falha
+ * interna (500). Sem o `code`, a tela não teria como mostrar "registro não
+ * existe mais" em vez de um erro genérico.
+ *
+ * `unprocessable` (422) é usado a partir do Sprint 5 (`setEntitlementOverride`):
+ * o payload tem a forma certa (passou o Zod), mas o valor é implausível — as
+ * actions deste arquivo (só leitura) nunca o retornam, e a folga no union não as
+ * afeta.
  */
-export type AdminActionErrorCode = "validation" | "not_found" | "internal";
+export type AdminActionErrorCode =
+  | "validation"
+  | "not_found"
+  | "unprocessable"
+  | "internal";
 
 export type AdminActionResult<T> =
   | { ok: true; data: T }

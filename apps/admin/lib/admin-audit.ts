@@ -36,7 +36,8 @@ export type AdminAuditAction =
   | "organizations.listed"
   | "client.viewed"
   | "usage.viewed"
-  | "entitlements.viewed";
+  | "entitlements.viewed"
+  | "entitlement.overridden";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */
@@ -51,9 +52,19 @@ export interface RecordAdminAuditInput {
 /**
  * Grava UMA linha imutável em `AdminAuditLog`. Propaga o erro em caso de falha
  * (fail-closed) — ver o cabeçalho.
+ *
+ * `db` opcional é o cliente de transação (`$transaction`): passá-lo faz a linha
+ * de auditoria commitar JUNTO da mutação que a acompanha (US5, Feature 5.1),
+ * atômico. Sem ele, cai no `prisma` base — o caminho das leituras, onde a
+ * auditoria antecede o dado e não há mutação a casar. Tanto o cliente base
+ * quanto o de transação expõem `adminAuditLog.create`, então a assinatura serve
+ * aos dois sem duplicar o gravador de auditoria.
  */
-export async function recordAdminAudit(input: RecordAdminAuditInput): Promise<void> {
-  await prisma.adminAuditLog.create({
+export async function recordAdminAudit(
+  input: RecordAdminAuditInput,
+  db: Prisma.TransactionClient = prisma,
+): Promise<void> {
+  await db.adminAuditLog.create({
     data: {
       adminUserId: input.adminUserId,
       action: input.action,

@@ -4,6 +4,7 @@ import {
   ENTITLEMENT_KEYS,
   ZERO_ENTITLEMENTS,
   decodeEntitlementValue,
+  encodeEntitlementValue,
   type EntitlementKey,
   type EntitlementSource,
   type EntitlementValue,
@@ -34,6 +35,12 @@ import { recordAdminAudit } from "./admin-audit";
  *    `recordAdminAudit` no começo; se a auditoria falhar, o erro sobe e o dado
  *    não é servido (fail-closed). Auditar antes da leitura — e não depois —
  *    garante que nenhum byte de negócio sai daqui sem rastro durável.
+ *
+ *    A ESCRITA comercial (Sprint 5, `writeEntitlementOverride`) fecha isso de
+ *    outra forma: mutação e auditoria commitam na MESMA transação. A régua de
+ *    reads ("audita antes") não serve à escrita — auditar-antes deixaria um log
+ *    "overridden" órfão se a gravação falhasse; auditar-depois deixaria escrita
+ *    silenciosa se o log falhasse. Atômico não deixa nenhum dos dois (G3).
  *
  * ─────────────────────────────────────────────────────────────────────────
  * CLIENTE E RLS
@@ -388,6 +395,113 @@ export async function readEntitlements(
   });
 
   return { planId, values, sources, overrides };
+}
+
+/* ── Escrita comercial ────────────────────────────────────────────────── */
+
+/**
+ * A clínica-alvo do override não existe (ou foi anonimizada). Erro de NEGÓCIO
+ * tipado para a action converter em 404 — nunca um 500 cru, e nunca um override
+ * órfão apontando para um tenant que não existe (`api_spec`: 404).
+ */
+export class EntitlementTenantNotFoundError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Clínica não encontrada: ${tenantId}`);
+    this.name = "EntitlementTenantNotFoundError";
+  }
+}
+
+export interface WriteEntitlementOverrideInput {
+  adminUserId: string;
+  tenantId: string;
+  key: EntitlementKey;
+  /** Já na faixa plausível (a action barra o 422 antes de chegar aqui). */
+  value: EntitlementValue;
+  /** Motivo obrigatório, já validado/trimado na borda (nunca vazio aqui). */
+  reason: string;
+}
+
+export interface WrittenEntitlementOverride {
+  tenantId: string;
+  key: EntitlementKey;
+  value: EntitlementValue;
+  reason: string;
+  updatedAt: Date;
+}
+
+/**
+ * Grava (ou sobrescreve) a exceção de entitlement de UMA clínica — a primeira
+ * escrita comercial do Admin (US5, Feature 5.1).
+ *
+ * TABELAS: `organization` (existência), `TenantEntitlementOverride` (upsert),
+ * `AdminAuditLog` (auditoria). Nenhuma clínica.
+ *
+ * Tudo numa transação, nesta ordem:
+ *   1. confirma que a clínica existe (senão `EntitlementTenantNotFoundError` →
+ *      rollback, nada gravado, nada auditado — 404 na action);
+ *   2. `upsert` por `[tenantId, key]` — sem lock otimista no v1 (single-user):
+ *      duas edições concorrentes do mesmo par → a segunda vence, e fica
+ *      registrada como tal no audit (SPEC 5.1, caso concorrente);
+ *   3. `recordAdminAudit("entitlement.overridden")` DENTRO da transação, com o
+ *      motivo e os valores antigo→novo no metadata.
+ *
+ * A atomicidade é a garantia de G3: ou a exceção E seu rastro entram juntos, ou
+ * nada entra. Sem transação, uma falha entre upsert e audit produziria uma
+ * mudança comercial sem trilha — o oposto do que a auditoria existe para dar.
+ *
+ * O valor é serializado com `encodeEntitlementValue` (JSON numa coluna de
+ * texto), o MESMO formato que `readEntitlements`/`decodeEntitlementValue` leem —
+ * a coluna `value` é `String`, não `Json` nativo.
+ */
+export async function writeEntitlementOverride(
+  input: WriteEntitlementOverrideInput,
+): Promise<WrittenEntitlementOverride> {
+  const { adminUserId, tenantId, key, value, reason } = input;
+  const encoded = encodeEntitlementValue(value);
+
+  const row = await prisma.$transaction(async (tx) => {
+    const org = await tx.organization.findUnique({
+      where: { id: tenantId },
+      select: { id: true },
+    });
+    if (!org) throw new EntitlementTenantNotFoundError(tenantId);
+
+    // Valor anterior (se houver) para o metadata antigo→novo. Decodificado para
+    // registrar o valor semântico, não a string crua; ausência é distinguida de
+    // "override anterior era null" por `hadPreviousOverride`.
+    const existing = await tx.tenantEntitlementOverride.findUnique({
+      where: { tenantId_key: { tenantId, key } },
+      select: { value: true },
+    });
+    const previousValue = existing ? decodeEntitlementValue(existing.value) ?? null : null;
+
+    const upserted = await tx.tenantEntitlementOverride.upsert({
+      where: { tenantId_key: { tenantId, key } },
+      create: { tenantId, key, value: encoded, reason },
+      update: { value: encoded, reason },
+      select: { updatedAt: true },
+    });
+
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "entitlement.overridden",
+        targetTenantId: tenantId,
+        metadata: {
+          key,
+          reason,
+          newValue: value,
+          previousValue,
+          hadPreviousOverride: existing !== null,
+        },
+      },
+      tx,
+    );
+
+    return upserted;
+  });
+
+  return { tenantId, key, value, reason, updatedAt: row.updatedAt };
 }
 
 /* ── Helpers internos ─────────────────────────────────────────────────── */
