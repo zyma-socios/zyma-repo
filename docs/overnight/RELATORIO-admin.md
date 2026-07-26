@@ -86,6 +86,15 @@ Nenhum bloqueia o fechamento local (D4). Antes de expor o Admin com dado/dinheir
 
 ## O QUE NÃO FOI FEITO (de propósito — reler antes de declarar o Admin "100% completo")
 
+> **✅ ATUALIZAÇÃO (26/07/2026): D9 FEITO.** A pendência abaixo foi resolvida na branch
+> `feat/d9-plan-pricing-db` (5 sprints, D9.1–D9.5). `apps/web`/`apps/site` e o
+> `StripePaymentAdapter` agora resolvem preço do banco (`PlanPricing`); a edição de
+> preço no Admin **não é mais encenada** — vale de verdade (cobra e exibe o novo para
+> assinaturas novas; ativas seguem grandfathered). Também fechados aqui: B1
+> (reconciliação de Prices órfãos — 0 em dev) e F1 (REVOKE de escrita em `PlanPricing`
+> para `zyma_app`). Ver `docs/overnight/RELATORIO-d9.md`. O que segue é o texto
+> histórico original.
+
 **Migração de `apps/web` e `apps/site` para ler `PLANS`/preço do banco em vez da
 constante hardcoded em `packages/contracts/src/billing.ts` (D9).** É uma frente
 SEPARADA, para uma sessão futura, DEPOIS deste épico — não é gap de nenhum sprint
