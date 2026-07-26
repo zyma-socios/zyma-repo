@@ -584,7 +584,7 @@
       "input": ["Sprint 4 pronto (pode rodar em paralelo aos Sprints 5 e 6)", "US6", "D2 do PRD"],
       "coder_agent_id": "fullstack-developer",
       "evaluator": { "agente": "evaluator", "como": "conferir cálculo contra a constante documentada no PRD (US6) pra um tenant com uso conhecido" },
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Custo estimado visível no detalhe do cliente",
       "risco": "baixo",
       "pre_requisito": "Sprint 4",
