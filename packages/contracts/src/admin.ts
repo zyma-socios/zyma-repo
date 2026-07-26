@@ -50,6 +50,31 @@ export const GetClientDetailSchema = z.object({
 });
 export type GetClientDetailInput = z.infer<typeof GetClientDetailSchema>;
 
+/* ── Custo estimado de API por cliente (US6, Feature 7.1) ─────────────────── */
+
+/**
+ * Período de faturamento no formato AAAA-MM (ex.: `"2026-07"`), mês 01–12. Só a
+ * FORMA é validada aqui; a semântica ("houve uso?") é resolvida na camada de
+ * dados. É o mesmo formato de `UsageCounter.period`.
+ */
+export const PeriodSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Período deve estar no formato AAAA-MM.");
+
+/**
+ * Input de `getEstimatedApiCost()`.
+ *
+ * - `tenantId` — mesma política de `GetClientDetailSchema` (id do Better Auth,
+ *   string não-vazia, não cuid).
+ * - `period` — OPCIONAL, AAAA-MM. Ausente = período atual (America/Sao_Paulo),
+ *   resolvido na action (o cliente nunca precisa saber o "hoje" do servidor).
+ */
+export const GetEstimatedApiCostSchema = z.object({
+  tenantId: TenantIdSchema,
+  period: PeriodSchema.optional(),
+});
+export type GetEstimatedApiCostInput = z.infer<typeof GetEstimatedApiCostSchema>;
+
 /* ── Exceção de entitlement por tenant (US5, Feature 5.1) ─────────────────── */
 
 /**
