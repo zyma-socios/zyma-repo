@@ -42,9 +42,24 @@ const adminEnvSchema = z.object({
     .url("deve ser uma URL válida")
     .optional(),
   // Stripe restricted key do Admin (D8) — só Prices/Products/Subscription
-  // Schedules. Usada de verdade no Sprint 6; aqui o boot só exige presença, por
-  // isso um placeholder (rk_test_placeholder) já satisfaz a validação em dev.
-  STRIPE_ADMIN_RESTRICTED_KEY: z.string().min(1, "obrigatória"),
+  // Schedules. O MODO (test vs live) é 100% definido pelo valor da chave, então
+  // o schema é a única parede contra editar preço com dinheiro real por engano
+  // (finding Y1): rejeita qualquer chave LIVE sempre, e em produção exige uma
+  // RESTRICTED key (rk_), nunca a secret completa. Em dev a chave é a sk_test_
+  // stand-in (decisão do founder) — modo TEST, passa. Placeholder também passa
+  // o boot (só exige presença); a chave real só é usada quando o Admin chama o
+  // Stripe.
+  STRIPE_ADMIN_RESTRICTED_KEY: z
+    .string()
+    .min(1, "obrigatória")
+    .refine(
+      (v) => !v.startsWith("sk_live_") && !v.startsWith("rk_live_"),
+      "chave LIVE recusada: o Admin opera em modo TEST até liberação explícita de produção",
+    )
+    .refine(
+      (v) => process.env.NODE_ENV !== "production" || v.startsWith("rk_"),
+      "em produção a chave do Admin precisa ser uma RESTRICTED key (rk_...), nunca a secret key completa do web (D8)",
+    ),
 });
 
 /** Tipo das envs já validadas. */

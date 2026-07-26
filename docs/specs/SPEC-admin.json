@@ -477,7 +477,7 @@
       "input": ["Sprint 5 pronto", "US7", "D6, D7, D8, D9 do PRD"],
       "coder_agent_id": "backend-developer",
       "evaluator": { "agente": "evaluator + security-auditor (OBRIGATÓRIO) + qa-tester (sabotagem)", "como": "evaluator roda o roteiro em modo Stripe test (criar Price novo, conferir banco+Stripe consistentes, simular falha e conferir que nada é gravado); security-auditor audita a credencial restricted key e o allowlist de escrita; qa-tester sabota (queda simulada do Stripe, duas edições concorrentes de preço)" },
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Tela de planos com preço/capacidades editáveis; edição de preço cria Price no Stripe e atualiza o banco atomicamente; assinaturas ativas não são migradas automaticamente",
       "risco": "alto",
       "pre_requisito": "Sprint 5",

@@ -148,3 +148,40 @@ equivalente Stripe da role de banco: **owner em dev → escopo mínimo em prod**
   logado), em vez de dois preços ativos em silêncio.
 - **Sem PHI, como sempre:** `PlanPricing` é catálogo global (sem `tenantId`), na
   allowlist do guard (`planPricing`); nenhuma tabela clínica é tocada.
+
+### Auditoria do Sprint 6 (security-auditor + qa-tester) — veredito e findings
+
+Os três revisores obrigatórios rodaram e **aprovaram**: evaluator (15/15 ACs em
+runtime, Price real criado+arquivado), security-auditor (**zero 🔴**), qa-tester
+(5 cenários de sabotagem — Stripe cai, banco falha pós-Stripe, edição concorrente,
+double-submit, staging — **todos falharam seguro**).
+
+| # | Sev | Achado | Status |
+|---|-----|--------|--------|
+| **Y1** | 🟡→🔴 prod | `env.ts` não validava o FORMATO da chave Stripe: uma `sk_live_`/`rk_live_` colada rodaria em modo LIVE (dinheiro real) sem barreira de código. | **CORRIGIDO** (Sprint 6): schema rejeita qualquer chave LIVE sempre e, em produção (`NODE_ENV=production`), exige `rk_`. Em dev a `sk_test_` stand-in passa. |
+| **Y2** | 🔵→🟡 prod | `console.error` em `plans.ts` (502/500) loga o erro cru do Stripe/DB sem passar pelo scrubber do repo (`packages/core/.../scrub.ts`). Nada vaza pro CLIENTE (confirmado); em prod, ids de billing / chave real iriam crus pro log drain. | **DIFERIDO** → produção: rotear os 3 `catch` por `Sentry.captureException` (tem `beforeSend` com scrub) ou `scrubText()`. O metadata do log de 500 (priceId/lookupKey/plan/interval/valor) é o necessário pra reconciliar, sem key/PII — manter. |
+| **B1** | 🔵 | Price órfão se o operador ABANDONAR após um 502 pós-criação (o retry está resolvido — a UI reusa o `requestId`). Inócuo pré-D9 (web cobra pelo lookup_key estável, que fica no Price antigo). | **DIFERIDO** → antes do D9: reconciliação (listar Prices ativos sem linha `PlanPricing`), usando o log de INCONSISTÊNCIA CRÍTICA como fonte. |
+| **B2** | 🔵 | Sem rate-limit nas actions de escrita comercial (só sessão+2FA). Single-user interno OK; prod/multi-admin → throttle por `adminUserId` (reusar o store persistente da condição F6). | **DIFERIDO** → multi-admin/produção. |
+| **B3** | 🔵 | Sem granularidade de permissão entre admins (qualquer admin com 2FA edita preço de qualquer plano). Aceitável no v1 single-user (a trilha registra quem e antigo→novo). | **DIFERIDO** → ao entrar 2º operador, tornar a edição de preço uma capability privilegiada. |
+
+**Recomendações do qa-tester (não bloqueantes):**
+- **Suíte de teste permanente:** `apps/admin` não tem test runner. As invariantes
+  financeiras (índice parcial barra 2 ativos, rollback atômico com auditoria,
+  idempotência) merecem virar suíte de integração (DB de teste + Stripe mockado)
+  para CI — trabalho de follow-up do coder/infra (os scripts de sabotagem batiam
+  no Stripe test real e no Neon compartilhado, por isso não servem para CI).
+- **Edge pré-D9 (baixa prioridade):** o fallback `no-nonce` da idempotencyKey +
+  valor repetido produziria o mesmo `versionedLookupKey` de um Price arquivado —
+  teórico (a tela sempre manda `requestId`); confirmar o comportamento do Stripe
+  ao recriar com um lookup_key que um Price arquivado ainda carrega, antes do D9.
+- **Ajuste de texto (SPEC):** o `evaluator.como` do Sprint 6 diz "a 2ª [edição
+  concorrente] tem que ser barrada"; o contrato real é "**o estado final tem no
+  máximo 1 preço ativo**" (às vezes a `writePlanPricing` serializa limpo, sem
+  P2002). E vale documentar como **G3** que a auditoria é atômica com a escrita.
+
+### Condições OBRIGATÓRIAS antes de dinheiro real / chave live (consolidado)
+1. Restricted key least-privilege real (D8) + a validação de formato **Y1** (já no código).
+2. Role de banco `zyma_admin` provisionada (D5/D6) + `DATABASE_URL` de prod apontada pra ela.
+3. CI roda `pnpm --filter admin lint` (o guard, não só `build`).
+4. Scrub nos logs de erro (**Y2**).
+5. Reconciliação de Prices órfãos (**B1**) antes do D9.
