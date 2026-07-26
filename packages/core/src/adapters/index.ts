@@ -32,6 +32,8 @@ export {
   mapStripeStatus,
   snapshotFromSubscription,
   type StripePaymentOptions,
+  type ResolvePlanPrice,
+  type ResolvePriceRef,
 } from "./stripe-payment";
 export {
   NoopWhatsAppAdapter,

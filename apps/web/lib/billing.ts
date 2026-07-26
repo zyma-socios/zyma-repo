@@ -10,6 +10,7 @@ import {
 } from "@repo/contracts";
 import type { PaymentPort } from "@repo/core";
 import { StripePaymentAdapter } from "@repo/core/adapters";
+import { buildPlanPriceResolvers } from "@/lib/plan-pricing";
 import { captureIssue, log } from "@/lib/observability";
 
 /**
@@ -29,7 +30,8 @@ export const billingProviders = {
 /** Trial decidido no plano (13/07): 14 dias, cartão exigido no checkout. */
 export const TRIAL_DAYS = 14;
 
-// Instância única por processo: preserva o cache de lookup_key → price id.
+// Instância única por processo: preserva o cache do extra (lookup_key → price
+// id) e o snapshot de PlanPricing dos resolvers (D9.2).
 let payment: StripePaymentAdapter | null = null;
 
 export function buildPayment(): PaymentPort {
@@ -54,11 +56,20 @@ export function buildPayment(): PaymentPort {
         "`node scripts/stripe-setup.mjs` com a chave live e cole o id impresso.",
     );
   }
-  payment ??= new StripePaymentAdapter({
-    secretKey: process.env.STRIPE_SECRET_KEY,
-    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
-    portalConfigurationId,
-  });
+  if (!payment) {
+    // D9.2: a base de preço do plano passa a vir de `PlanPricing` (banco), via
+    // dois resolvers injetados. O catálogo é lido em `apps/web` (aqui) porque
+    // `packages/core` não conhece `@repo/db`. Fail-closed: sem linha `active`
+    // para o par (plano, intervalo), o checkout ERRA (nunca cai no `PLANS`).
+    const { resolvePlanPrice, resolvePriceRef } = buildPlanPriceResolvers();
+    payment = new StripePaymentAdapter({
+      secretKey: process.env.STRIPE_SECRET_KEY,
+      webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+      portalConfigurationId,
+      resolvePlanPrice,
+      resolvePriceRef,
+    });
+  }
   return payment;
 }
 

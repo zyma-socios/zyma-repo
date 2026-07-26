@@ -3,8 +3,10 @@ import {
   BillingWebhookEventSchema,
   PLANS,
   planFromLookupKey,
+  type BillingInterval,
   type BillingSubscriptionSnapshot,
   type BillingWebhookEvent,
+  type PlanId,
   type SubscriptionStatus,
 } from "@repo/contracts";
 import type {
@@ -17,10 +19,51 @@ import type {
 } from "../ports/payment";
 import { PaymentError } from "../errors";
 
+/**
+ * Resolve a BASE de preço de um plano (D9.2). Injetado por quem monta o
+ * adapter — `packages/core` é a camada portável e NÃO conhece `@repo/db`, então
+ * o catálogo (`PlanPricing`) é lido lá fora (`apps/web`) e entregue por esta
+ * função, no mesmo espírito de `secretKey`/`webhookSecret`.
+ *
+ * FAIL-CLOSED por contrato: quando não existe Price ATIVO para o par
+ * (plano, intervalo), a implementação DEVE lançar — nunca cair no `PLANS`
+ * hardcoded. Cobrar o valor errado é pior que recusar o checkout.
+ */
+export type ResolvePlanPrice = (
+  plan: PlanId,
+  interval: BillingInterval,
+) => Promise<{ stripePriceId: string; lookupKey: string }>;
+
+/**
+ * Classifica um `stripePriceId` de volta em (plano, intervalo) (D9.2). Substitui
+ * a leitura por `lookup_key` na classificação do item de PLANO.
+ *
+ * GRANDFATHERING (critério de aceite): DEVE resolver por `stripePriceId`
+ * independentemente de `active` — busca linhas ATIVAS **e** INATIVAS. Uma
+ * assinatura presa num Price antigo (`active:false` após uma edição de preço no
+ * Admin) tem de continuar classificando para o (plano, intervalo) certo.
+ * Retorna `null` para um price desconhecido (legado/per-seat).
+ */
+export type ResolvePriceRef = (
+  stripePriceId: string,
+) => Promise<{ planId: PlanId; interval: BillingInterval } | null>;
+
 export interface StripePaymentOptions {
   secretKey: string;
   /** Necessário só para `parseWebhook` (whsec_...). */
   webhookSecret?: string;
+  /**
+   * Resolve a base de preço do plano por (plano, intervalo) a partir do
+   * catálogo `PlanPricing` (D9.2). OBRIGATÓRIO — enforce em compile-time o
+   * fail-closed: sem resolver não existe fonte de preço de plano.
+   */
+  resolvePlanPrice: ResolvePlanPrice;
+  /**
+   * Resolve `stripePriceId` → (plano, intervalo), ativas + inativas, para
+   * classificar o item de plano da assinatura, inclusive as grandfathered
+   * (D9.2). OBRIGATÓRIO.
+   */
+  resolvePriceRef: ResolvePriceRef;
   /**
    * Configuração do Customer Portal (Épico 21b, 3.2). Criada pelo
    * `scripts/stripe-setup.mjs`, que desliga troca de plano e cancelamento —
@@ -74,24 +117,40 @@ export function mapStripeStatus(status: Stripe.Subscription.Status): Subscriptio
 /**
  * Adapter Stripe do PaymentPort (Épico 2, multi-plano): Checkout com plano
  * mensal/anual + item de "Profissional adicional", Customer Portal, webhook
- * (assinatura verificada + evento normalizado) e sync de extras. Prices são
- * resolvidos por lookup_key (PLANS) — nada de env de price. O `tenantId`
- * viaja no metadata do checkout E da subscription — é como o webhook (sem
- * sessão) descobre a clínica.
+ * (assinatura verificada + evento normalizado) e sync de extras.
+ *
+ * D9.2: a BASE de preço do plano vem de dois resolvers INJETADOS
+ * (`resolvePlanPrice`/`resolvePriceRef`, montados por `apps/web` a partir de
+ * `PlanPricing`), não mais de `PLANS`/lookup_key. `packages/core` continua sem
+ * conhecer `@repo/db`. O item de "Profissional adicional" (extra) continua
+ * resolvido por `lookup_key` (`PLANS[...].lookupKeys.extraDoctor`) via
+ * `resolvePriceId` — o extra não está em `PlanPricing`.
+ *
+ * O `tenantId` viaja no metadata do checkout E da subscription — é como o
+ * webhook (sem sessão) descobre a clínica.
  */
 export class StripePaymentAdapter implements PaymentPort {
   private readonly stripe: Stripe;
   private readonly webhookSecret?: string;
   private readonly portalConfigurationId?: string;
+  private readonly resolvePlanPrice: ResolvePlanPrice;
+  private readonly resolvePriceRef: ResolvePriceRef;
   private readonly priceCache = new Map<string, string>();
 
   constructor(options: StripePaymentOptions) {
     this.stripe = options.client ?? new Stripe(options.secretKey);
     this.webhookSecret = options.webhookSecret;
     this.portalConfigurationId = options.portalConfigurationId;
+    this.resolvePlanPrice = options.resolvePlanPrice;
+    this.resolvePriceRef = options.resolvePriceRef;
   }
 
-  /** price.id de um lookup_key (cache por instância — muda só via setup). */
+  /**
+   * price.id de um lookup_key (cache por instância — muda só via setup).
+   *
+   * D9.2: usado SÓ para o item de "Profissional adicional" (extra), que não
+   * vive em `PlanPricing`. A base do plano vem de `resolvePlanPrice`.
+   */
   private async resolvePriceId(lookupKey: string): Promise<string> {
     const cached = this.priceCache.get(lookupKey);
     if (cached) return cached;
@@ -130,8 +189,11 @@ export class StripePaymentAdapter implements PaymentPort {
         customerId = customer.id;
       }
 
-      const basePrice = await this.resolvePriceId(
-        input.interval === "year" ? plan.lookupKeys.annual : plan.lookupKeys.monthly,
+      // D9.2: base de preço do catálogo (`PlanPricing`) via resolver injetado —
+      // fail-closed lá dentro (sem linha `active` → throw → PaymentError abaixo).
+      const { stripePriceId: basePrice } = await this.resolvePlanPrice(
+        input.planId,
+        input.interval,
       );
       const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
         { price: basePrice, quantity: 1 },
@@ -211,8 +273,10 @@ export class StripePaymentAdapter implements PaymentPort {
         );
       }
 
-      const basePrice = await this.resolvePriceId(
-        input.interval === "year" ? plan.lookupKeys.annual : plan.lookupKeys.monthly,
+      // D9.2: base de preço do catálogo (`PlanPricing`) via resolver injetado.
+      const { stripePriceId: basePrice } = await this.resolvePlanPrice(
+        input.planId,
+        input.interval,
       );
       const items: { price: string; quantity: number }[] = [
         { price: basePrice, quantity: 1 },
@@ -340,7 +404,7 @@ export class StripePaymentAdapter implements PaymentPort {
   async syncQuantity(input: SyncQuantityInput): Promise<void> {
     try {
       const sub = await this.stripe.subscriptions.retrieve(input.stripeSubId);
-      const parts = classifyItems(sub);
+      const parts = await classifyItems(sub, this.resolvePriceRef);
 
       if (!parts.plan) {
         // Legado per-seat: um item só, quantity = nº de médicos.
@@ -409,7 +473,7 @@ export class StripePaymentAdapter implements PaymentPort {
         id: event.id,
         type: event.type,
         tenantId: session.metadata?.tenantId ?? sub.metadata?.tenantId ?? null,
-        subscription: snapshotFromSubscription(sub),
+        subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
       };
     }
 
@@ -436,7 +500,7 @@ export class StripePaymentAdapter implements PaymentPort {
         id: event.id,
         type: event.type,
         tenantId: sub.metadata?.tenantId ?? null,
-        subscription: snapshotFromSubscription(sub),
+        subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
       };
     }
 
@@ -446,7 +510,7 @@ export class StripePaymentAdapter implements PaymentPort {
       id: event.id,
       type: event.type,
       tenantId: sub.metadata?.tenantId ?? null,
-      subscription: snapshotFromSubscription(sub),
+      subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
     };
   }
 
@@ -491,30 +555,48 @@ function subscriptionIdFromInvoice(invoice: Stripe.Invoice): string | null {
   return null;
 }
 
-/** Classifica os itens da assinatura pelos lookup_keys (plano × extras). */
-function classifyItems(sub: Stripe.Subscription): {
-  plan: { planId: "SOLO" | "CLINICA" | "PRO"; interval: "month" | "year" } | null;
+/**
+ * Classifica os itens da assinatura em plano × extras (D9.2).
+ *
+ * - Item de PLANO: resolvido por `stripePriceId` via `resolvePriceRef`, que
+ *   busca ATIVAS **e** INATIVAS no catálogo — é o que mantém uma assinatura
+ *   grandfathered (Price antigo, `active:false`) classificando certo.
+ * - Item EXTRA ("Profissional adicional"): continua por `lookup_key`
+ *   (`planFromLookupKey`, `kind:"extra"`) — o extra não vive em `PlanPricing`.
+ */
+async function classifyItems(
+  sub: Stripe.Subscription,
+  resolvePriceRef: ResolvePriceRef,
+): Promise<{
+  plan: { planId: PlanId; interval: BillingInterval } | null;
   planItem: Stripe.SubscriptionItem | null;
   extraItem: Stripe.SubscriptionItem | null;
-} {
-  let plan: { planId: "SOLO" | "CLINICA" | "PRO"; interval: "month" | "year" } | null = null;
+}> {
+  let plan: { planId: PlanId; interval: BillingInterval } | null = null;
   let planItem: Stripe.SubscriptionItem | null = null;
   let extraItem: Stripe.SubscriptionItem | null = null;
 
   for (const item of sub.items?.data ?? []) {
-    const resolved = planFromLookupKey(item.price?.lookup_key);
-    if (resolved?.kind === "plan") {
-      plan = { planId: resolved.planId, interval: resolved.interval };
+    const priceId = item.price?.id;
+    const ref = priceId ? await resolvePriceRef(priceId) : null;
+    if (ref) {
+      plan = { planId: ref.planId, interval: ref.interval };
       planItem = item;
-    } else if (resolved?.kind === "extra") {
+      continue;
+    }
+    // Não é plano do catálogo: pode ser o item de médico extra (por lookup_key).
+    if (planFromLookupKey(item.price?.lookup_key)?.kind === "extra") {
       extraItem = item;
     }
   }
   return { plan, planItem, extraItem };
 }
 
-export function snapshotFromSubscription(sub: Stripe.Subscription): BillingSubscriptionSnapshot {
-  const { plan, planItem, extraItem } = classifyItems(sub);
+export async function snapshotFromSubscription(
+  sub: Stripe.Subscription,
+  resolvePriceRef: ResolvePriceRef,
+): Promise<BillingSubscriptionSnapshot> {
+  const { plan, planItem, extraItem } = await classifyItems(sub, resolvePriceRef);
   const firstItem = sub.items?.data?.[0];
 
   // Nº de médicos pagos: plano novo = inclusos + extras; legado = quantity

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
+import type { BillingInterval, PlanId } from "@repo/contracts";
 import {
   StripePaymentAdapter,
   mapStripeStatus,
@@ -9,6 +10,31 @@ import { PaymentError } from "../errors";
 
 const WEBHOOK_SECRET = "whsec_test_secret";
 
+/**
+ * Mock do resolver de classificação (D9.2): stripePriceId → (plano, intervalo).
+ *
+ * É o coração do critério de aceite de grandfathering: a classificação passa a
+ * usar o `price.id`, não o `lookup_key`. `price_old_clinica_m` representa um
+ * Price ANTIGO (`active:false` no catálogo após uma edição) que AINDA resolve
+ * para CLINICA/month — o mock nem conhece `active`, que é justamente o ponto.
+ * Qualquer priceId fora do mapa é legado → `null` (classifica como sem plano).
+ */
+const PRICE_REF: Record<string, { planId: PlanId; interval: BillingInterval }> = {
+  price_clinica_m: { planId: "CLINICA", interval: "month" },
+  p1: { planId: "CLINICA", interval: "month" },
+  p_solo_y: { planId: "SOLO", interval: "year" },
+  price_old_clinica_m: { planId: "CLINICA", interval: "month" }, // grandfathered
+};
+
+const mockResolvePriceRef = async (stripePriceId: string) =>
+  PRICE_REF[stripePriceId] ?? null;
+
+/** Mock do resolver de base de preço (D9.2). Determinístico por par. */
+const mockResolvePlanPrice = async (plan: PlanId, interval: BillingInterval) => ({
+  stripePriceId: `price_${plan.toLowerCase()}_${interval}`,
+  lookupKey: `zyma_${plan.toLowerCase()}_${interval === "year" ? "annual" : "monthly"}_brl`,
+});
+
 interface StripeStubs {
   retrieve?: (...args: unknown[]) => Promise<unknown>;
   subscriptionsUpdate?: (...args: unknown[]) => Promise<unknown>;
@@ -16,6 +42,11 @@ interface StripeStubs {
   itemsCreate?: (...args: unknown[]) => Promise<unknown>;
   itemsDel?: (...args: unknown[]) => Promise<unknown>;
   pricesList?: (...args: unknown[]) => Promise<unknown>;
+  /** Sobrescreve o resolver de base (D9.2) — usado no teste de fail-closed. */
+  resolvePlanPrice?: (plan: PlanId, interval: BillingInterval) => Promise<{
+    stripePriceId: string;
+    lookupKey: string;
+  }>;
 }
 
 function makeAdapter(overrides?: StripeStubs) {
@@ -33,6 +64,8 @@ function makeAdapter(overrides?: StripeStubs) {
     secretKey: "sk_test_fake",
     webhookSecret: WEBHOOK_SECRET,
     client,
+    resolvePlanPrice: overrides?.resolvePlanPrice ?? mockResolvePlanPrice,
+    resolvePriceRef: mockResolvePriceRef,
   });
 }
 
@@ -152,7 +185,7 @@ describe("StripePaymentAdapter.parseWebhook", () => {
     });
   });
 
-  it("deriva plano/intervalo/extras dos lookup_keys (Épico 2)", async () => {
+  it("deriva plano/intervalo por priceId e extras por lookup_key (D9.2)", async () => {
     const adapter = makeAdapter();
     const { rawBody, signature } = signedBody(
       subscriptionEvent("customer.subscription.updated", planSubscription()),
@@ -368,17 +401,61 @@ describe("StripePaymentAdapter.syncQuantity", () => {
   });
 });
 
+describe("StripePaymentAdapter — fail-closed de preço (D9.2)", () => {
+  it("createCheckout: resolvePlanPrice que rejeita vira PaymentError (recusa em vez de cobrar sem catálogo)", async () => {
+    // Simula PlanPricing sem linha `active` para o par (plano, intervalo): o
+    // resolver injetado LANÇA e o adapter NÃO pode cair no PLANS nem cobrar.
+    const adapter = makeAdapter({
+      resolvePlanPrice: async () => {
+        throw new Error("PlanPricing sem linha active para SOLO/month");
+      },
+    });
+    await expect(
+      adapter.createCheckout({
+        tenantId: "clinica-1",
+        customerId: "cus_existing", // pula a criação de customer (não bate no Stripe)
+        planId: "SOLO",
+        interval: "month",
+        doctorCount: 1, // ≤ inclusos: sem item de extra
+        trialDays: 14,
+        successUrl: "https://zyma.test/ok",
+        cancelUrl: "https://zyma.test/no",
+      }),
+    ).rejects.toBeInstanceOf(PaymentError);
+  });
+
+  it("changePlan: resolvePlanPrice que rejeita vira PaymentError", async () => {
+    const adapter = makeAdapter({
+      resolvePlanPrice: async () => {
+        throw new Error("PlanPricing sem linha active para PRO/year");
+      },
+    });
+    await expect(
+      adapter.changePlan({
+        stripeSubId: "sub_plan",
+        planId: "PRO",
+        interval: "year",
+        doctorCount: 1,
+        timing: "immediate",
+      }),
+    ).rejects.toBeInstanceOf(PaymentError);
+  });
+});
+
 describe("snapshotFromSubscription", () => {
-  it("aceita current_period_end legado (na subscription, não no item)", () => {
+  it("aceita current_period_end legado (na subscription, não no item)", async () => {
     const sub = fakeSubscription({
       current_period_end: 1_700_000_000,
       items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_1", lookup_key: null } }] },
     });
-    const snap = snapshotFromSubscription(sub as unknown as Stripe.Subscription);
+    const snap = await snapshotFromSubscription(
+      sub as unknown as Stripe.Subscription,
+      mockResolvePriceRef,
+    );
     expect(snap.currentPeriodEnd).toEqual(new Date(1_700_000_000 * 1000));
   });
 
-  it("plano anual detectado pelo lookup_key", () => {
+  it("plano anual detectado pelo priceId (D9.2)", async () => {
     const sub = planSubscription({
       items: {
         data: [
@@ -391,10 +468,71 @@ describe("snapshotFromSubscription", () => {
         ],
       },
     });
-    const snap = snapshotFromSubscription(sub as unknown as Stripe.Subscription);
+    const snap = await snapshotFromSubscription(
+      sub as unknown as Stripe.Subscription,
+      mockResolvePriceRef,
+    );
     expect(snap.plan).toBe("SOLO");
     expect(snap.billingInterval).toBe("year");
     expect(snap.extraSeatItemId).toBeNull();
     expect(snap.quantity).toBe(1);
+  });
+
+  /**
+   * GRANDFATHERING (D9.2, critério de aceite): uma assinatura cujo item de plano
+   * está num Price "antigo" (que no catálogo seria `active:false`) continua
+   * classificando para o (plano, intervalo) certo — porque a classificação é por
+   * `price.id`, resolvido em ativas E inativas, e NÃO por `active` nem por
+   * `lookup_key`. Aqui o `lookup_key` é `null` de propósito: a classificação
+   * antiga (`planFromLookupKey`) devolveria plano `null`; a nova acha CLINICA.
+   */
+  it("classifica assinatura grandfathered por priceId, ignorando active/lookup_key", async () => {
+    const sub = planSubscription({
+      items: {
+        data: [
+          {
+            id: "si_base",
+            quantity: 1,
+            current_period_end: 1_800_000_000,
+            price: { id: "price_old_clinica_m", lookup_key: null },
+          },
+        ],
+      },
+    });
+    const snap = await snapshotFromSubscription(
+      sub as unknown as Stripe.Subscription,
+      mockResolvePriceRef,
+    );
+    expect(snap.plan).toBe("CLINICA");
+    expect(snap.billingInterval).toBe("month");
+    expect(snap.priceId).toBe("price_old_clinica_m");
+    // Clínica inclui 3 médicos e não há item de extras nesta assinatura.
+    expect(snap.quantity).toBe(3);
+  });
+
+  /**
+   * priceId desconhecido (legado/per-seat, fora do catálogo) → plano `null`. O
+   * snapshot cai no caminho legado (quantity = quantity do item único).
+   */
+  it("priceId desconhecido resolve para plano null (legado)", async () => {
+    const sub = fakeSubscription({
+      items: {
+        data: [
+          {
+            id: "si_1",
+            quantity: 2,
+            current_period_end: 1_800_000_000,
+            price: { id: "price_unknown_legacy", lookup_key: null },
+          },
+        ],
+      },
+    });
+    const snap = await snapshotFromSubscription(
+      sub as unknown as Stripe.Subscription,
+      mockResolvePriceRef,
+    );
+    expect(snap.plan).toBeNull();
+    expect(snap.billingInterval).toBeNull();
+    expect(snap.quantity).toBe(2);
   });
 });

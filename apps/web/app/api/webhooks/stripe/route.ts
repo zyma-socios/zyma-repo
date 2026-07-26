@@ -114,8 +114,17 @@ export async function POST(req: NextRequest) {
           ...(snapshot.priceId ? { priceId: snapshot.priceId } : {}),
           ...(snapshot.quantity ? { quantity: snapshot.quantity } : {}),
           currentPeriodEnd: snapshot.currentPeriodEnd,
-          plan: snapshot.plan,
-          billingInterval: snapshot.billingInterval,
+          // D9.2: `plan`/`billingInterval` vêm de `classifyItems`/`resolvePriceRef`
+          // (catálogo `PlanPricing` com cache de processo). Um miss TRANSITÓRIO do
+          // cache (ex.: instância com snapshot velho logo após uma edição de preço)
+          // devolveria `plan:null` — e sobrescrever aqui APAGARIA o plano correto
+          // que o `startCheckout` já gravou (INCOMPLETE com `plan: planId`). Só
+          // sobrescreve quando o snapshot REALMENTE resolveu um plano; caso null,
+          // preserva o que já está (fail-closed sem destruir dado bom). Assinatura
+          // legada per-seat tem plano null legítimo e assim continua null.
+          ...(snapshot.plan
+            ? { plan: snapshot.plan, billingInterval: snapshot.billingInterval }
+            : {}),
           extraSeatItemId: snapshot.extraSeatItemId,
           cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
         },
