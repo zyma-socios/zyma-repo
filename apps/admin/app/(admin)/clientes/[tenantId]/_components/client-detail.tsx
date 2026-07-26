@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import type { ClientDetailData } from "@/lib/actions/clients";
 import { StatusBadge } from "../../_components/status-badge";
+import { EntitlementEditor } from "./entitlement-editor";
 
 /**
  * Detalhe do cliente (US3, Feature 4.4): organização, assinatura, assentos, uso
@@ -185,6 +186,12 @@ export function ClientDetail({ data }: { data: ClientDetailData }) {
             );
           })}
         </ul>
+        <div className="mt-4 border-t border-border pt-4">
+          <EntitlementEditor
+            tenantId={organization.id}
+            currentValues={entitlements.values}
+          />
+        </div>
       </Section>
 
       <Section title="Histórico de plano">
