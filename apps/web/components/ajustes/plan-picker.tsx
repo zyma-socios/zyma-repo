@@ -16,19 +16,30 @@ import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/cn";
 
 /**
- * Seleção de plano (Épico 2). Preços/limites SEMPRE de PLANS (@repo/contracts)
- * — nunca hard-coded. O submit vai para a server action startCheckout via
- * inputs hidden (planId + interval). `highlight` vem do perfil do onboarding
+ * Seleção de plano (Épico 2). CAPACIDADE (features, teto, extraDoctorCents)
+ * vem de PLANS/entitlements (@repo/contracts). O PREÇO exibido (D9.4) NÃO sai
+ * mais de PLANS: chega pronto na prop `pricing` (mapa COMPLETO por plano),
+ * resolvido de `PlanPricing` (banco) num Server Component pai — este componente
+ * é apresentacional pro preço e NÃO importa `@/lib/plan-pricing` nem `@repo/db`.
+ * O submit vai para a server action startCheckout via inputs hidden
+ * (planId + interval). `highlight` vem do perfil do onboarding
  * (CONSULTORIO → SOLO; CLINICA → CLINICA).
  */
 export function PlanPicker({
   highlight,
   action,
+  pricing,
   ctaLabel = "Assinar (14 dias grátis)",
   initialInterval = "month",
 }: {
   highlight: PlanId;
   action: (formData: FormData) => Promise<void>;
+  /**
+   * Preço EXIBIDO por plano (centavos BRL), resolvido de `PlanPricing` no pai.
+   * Mapa COMPLETO — o Server Component garante uma entrada por plano (com
+   * fallback de EXIBIÇÃO em PLANS se o catálogo estiver incompleto).
+   */
+  pricing: Record<PlanId, { monthlyCents: number; annualCents: number }>;
   ctaLabel?: string;
   /** Intervalo pré-selecionado (ex.: plano clicado no site — Épico 10). */
   initialInterval?: BillingInterval;
@@ -71,7 +82,9 @@ export function PlanPicker({
         {PLAN_IDS.map((planId) => {
           const plan = PLANS[planId];
           const featured = planId === highlight;
-          const cents = interval === "year" ? plan.annualCents : plan.monthlyCents;
+          // Preço EXIBIDO vem do banco (prop `pricing`), não de PLANS (D9.4).
+          const planPricing = pricing[planId];
+          const cents = interval === "year" ? planPricing.annualCents : planPricing.monthlyCents;
           const per = interval === "year" ? "/ano" : "/mês";
 
           /*
@@ -122,7 +135,7 @@ export function PlanPicker({
               </p>
               {interval === "year" && (
                 <p className="mt-0.5 text-xs text-text-2">
-                  equivale a {formatBRL(Math.round(plan.annualCents / 12))}/mês
+                  equivale a {formatBRL(Math.round(planPricing.annualCents / 12))}/mês
                 </p>
               )}
 

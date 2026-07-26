@@ -26,6 +26,7 @@ import {
   getSubscription,
 } from "@/lib/billing";
 import { getAiQuota } from "@/lib/ai-quota";
+import { getActivePlanPricingMap } from "@/lib/plan-pricing";
 import { openCustomerPortal, startCheckout } from "@/lib/actions/billing";
 import { getClinicExportStatus } from "@/lib/actions/clinical-export";
 import { ClinicExportCard } from "@/components/ajustes/clinic-export-card";
@@ -107,14 +108,37 @@ export default async function CobrancaPage({
   const podeExportarAcervo = can(ctx.memberRole, "prontuario", "read_content");
   const exportStatus = podeExportarAcervo ? await getClinicExportStatus() : null;
 
-  const [medicos, aiQuota, org] = await Promise.all([
+  const [medicos, aiQuota, org, activePricing] = await Promise.all([
     countMedicoSeats(ctx.tenantId),
     getAiQuota(ctx.tenantId),
     prisma.organization.findUnique({
       where: { id: ctx.tenantId },
       select: { metadata: true },
     }),
+    // Preço EXIBIDO vem de PlanPricing (banco) — D9.4. `getActivePlanPricingMap`
+    // só devolve planos COMPLETOS (mês + ano) e ativos; pode faltar plano.
+    getActivePlanPricingMap(),
   ]);
+
+  /*
+   * Mapa COMPLETO de preço para EXIBIÇÃO — uma entrada por plano. No caminho
+   * normal as 6 linhas de PlanPricing estão ativas e tudo vem do banco; o
+   * fallback para PLANS só cobre catálogo incompleto e vale SÓ para exibição
+   * (esta é tela autenticada do app). A cobrança real é fail-closed no checkout
+   * (D9.2) — aqui nunca se cobra, só se mostra.
+   */
+  const pricing = Object.fromEntries(
+    PLAN_IDS.map((id) => {
+      const active = activePricing[id];
+      return [
+        id,
+        {
+          monthlyCents: active?.monthlyCents ?? PLANS[id].monthlyCents,
+          annualCents: active?.annualCents ?? PLANS[id].annualCents,
+        },
+      ];
+    }),
+  ) as Record<PlanId, { monthlyCents: number; annualCents: number }>;
 
   let perfil: string | null = null;
   try {
@@ -134,6 +158,8 @@ export default async function CobrancaPage({
   const cicloLabel = status === "TRIALING" ? "Teste grátis termina em" : "Próximo ciclo";
   const planId = (subscription?.plan ?? null) as PlanId | null;
   const plan = planId ? PLANS[planId] : null;
+  // Preço EXIBIDO do plano atual — do banco (`pricing`), não de PLANS (D9.4).
+  const currentPlanPricing = planId ? pricing[planId] : null;
 
   /**
    * O menor plano que comporta a equipe atual (Bloco 1.6.2). Alimenta a saída
@@ -198,7 +224,10 @@ export default async function CobrancaPage({
       if (planId && id === planId) return false;
       const max = PLANS[id].maxDoctors;
       const cabe = max === null || medicos <= max;
-      // Só é "menor" se for mais barato que o atual.
+      // Só é "menor" se for mais barato que o atual. Comparação RELATIVA de
+      // ordenação (SOLO < CLINICA < PRO) — a ordem é estável, então fica em
+      // PLANS de propósito (D9.4): não é preço EXIBIDO, é só para achar o plano
+      // menor. Alinhar ao banco aqui não mudaria o resultado e exigiria o mapa.
       const maisBarato = planId ? PLANS[id].monthlyCents < PLANS[planId].monthlyCents : false;
       return cabe && maisBarato;
     }) ?? null;
@@ -253,7 +282,7 @@ export default async function CobrancaPage({
               <span className="mt-2 block">
                 Com {medicos} profissiona{medicos > 1 ? "is" : "l"}, o plano{" "}
                 <strong>{PLANS[planoQueCabe].name}</strong> comporta a sua
-                equipe por {formatBRL(PLANS[planoQueCabe].monthlyCents)}/mês.
+                equipe por {formatBRL(pricing[planoQueCabe].monthlyCents)}/mês.
                 Escolha ele abaixo para continuar.
               </span>
             )}
@@ -304,11 +333,11 @@ export default async function CobrancaPage({
               </Badge>
             </div>
             <CardDescription>
-              {plan
+              {plan && currentPlanPricing
                 ? `${formatBRL(
                     subscription?.billingInterval === "year"
-                      ? plan.annualCents
-                      : plan.monthlyCents,
+                      ? currentPlanPricing.annualCents
+                      : currentPlanPricing.monthlyCents,
                   )}${subscription?.billingInterval === "year" ? "/ano" : "/mês"} · cobrança por clínica, no cartão`
                 : "Assinatura por profissional/mês (modelo anterior). Gerencie no portal."}
             </CardDescription>
@@ -431,6 +460,7 @@ export default async function CobrancaPage({
         <PlanPicker
           highlight={highlightFinal}
           action={startCheckout}
+          pricing={pricing}
           initialInterval={planFromSite?.interval ?? "month"}
           ctaLabel={
             status === "CANCELED" ? "Reativar neste plano" : "Assinar (14 dias grátis)"

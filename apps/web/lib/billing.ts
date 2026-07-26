@@ -289,5 +289,11 @@ export async function previewExtraSeatCost(
 function planMonthlyCents(subscription: Subscription | null): number {
   const planId = subscription?.plan;
   if (!planId) return 0;
-  return PLANS[planId].monthlyCents;
+  // Bug pré-existente (D9.4): ignorava o billingInterval e sempre usava
+  // monthlyCents — numa assinatura ANUAL a base mensal é annualCents/12.
+  // Fonte segue em PLANS de propósito: isto é só um preview APROXIMADO do custo
+  // de assento EXTRA (fora do escopo do D9); mover pra banco exigiria async.
+  return subscription.billingInterval === "year"
+    ? Math.round(PLANS[planId].annualCents / 12)
+    : PLANS[planId].monthlyCents;
 }
