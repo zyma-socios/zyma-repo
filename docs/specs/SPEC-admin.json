@@ -427,7 +427,7 @@
       "input": ["Sprint 4 pronto", "US5"],
       "coder_agent_id": "fullstack-developer",
       "evaluator": { "agente": "evaluator", "como": "roteiro manual: criar override, conferir AuditLog e motivo gravado; teste de valor inválido e motivo vazio" },
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Formulário no detalhe do cliente pra editar overrides de entitlement, com motivo obrigatório",
       "risco": "médio",
       "pre_requisito": "Sprint 4",
