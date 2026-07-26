@@ -103,6 +103,7 @@ const MODELS_PERMITIDOS = new Set([
   "usageCounter",
   "tenantEntitlementOverride",
   "planEntitlement",
+  "planPricing",
   "aiUsageEvent",
   // Infra/auditoria + auth do Admin
   "adminAuditLog",

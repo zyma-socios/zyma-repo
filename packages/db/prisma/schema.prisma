@@ -987,6 +987,42 @@ model TenantEntitlementOverride {
   @@index([tenantId])
 }
 
+/// Catálogo de PREÇO dos planos, sincronizado com o Stripe (Admin Sprint 6 /
+/// US7, D6/D7). Fonte da verdade do preço + da referência do Stripe
+/// (`stripePriceId`/`lookupKey`) de cada [plano, intervalo].
+///
+/// Sem `tenantId`: catálogo comercial GLOBAL, mesma família do `PlanEntitlement`
+/// — logo SEM RLS. A escrita é exclusiva do Admin (grant à role `zyma_admin`,
+/// prisma/sql/grant-admin-write.sql); o `zyma_app` não escreve aqui.
+///
+/// Deliberadamente SEPARADO de `PlanEntitlement`: capacidades numéricas cabem no
+/// contrato `EntitlementValue`; preço e ids do Stripe não — por isso tabela
+/// própria em vez de forçar strings de billing dentro do catálogo de capacidade.
+///
+/// `interval` é `String` valendo "month" | "year" — o MESMO vocabulário de
+/// `Subscription.billingInterval`, de `BillingInterval` (@repo/contracts) e do
+/// `recurring.interval` do Stripe. A SPEC citou "monthly"/"annual" e pediu para
+/// confirmar; o contrato real venceu (divergência de COMO, não de O QUÊ).
+///
+/// Price no Stripe é IMUTÁVEL: editar preço cria um Price NOVO e desativa a
+/// nossa cópia antiga (`active=false`), que sobrevive só para as assinaturas
+/// grandfathered (D7) — o Price antigo continua existindo no Stripe. INVARIANTE:
+/// no máximo 1 linha `active=true` por [plan, interval], garantida por um índice
+/// UNIQUE PARCIAL (`... WHERE active`) que o Prisma não expressa — ver a
+/// migration `_plan_pricing` (o índice mora no SQL, não neste schema).
+model PlanPricing {
+  id              String   @id @default(cuid())
+  plan            Plan
+  interval        String // "month" | "year"
+  stripePriceId   String   @unique
+  lookupKey       String   @unique
+  unitAmountCents Int
+  currency        String   @default("brl")
+  active          Boolean  @default(true) // false = Price antigo, só p/ grandfathering
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
 enum SubscriptionStatus {
   INCOMPLETE
   TRIALING
