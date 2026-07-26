@@ -322,6 +322,55 @@ export async function readUsageCounter(
   return { period, aiConsultsCount: row?.count ?? null };
 }
 
+export interface UsageForCostEstimate {
+  /** `false` = clínica não existe (ou foi anonimizada) → 404 na action. */
+  exists: boolean;
+  period: string;
+  /**
+   * `null` = SEM registro de uso no período (a action trata como 0 consultas →
+   * custo 0). Distinto de "clínica não existe" (`exists: false`): sem essa
+   * distinção, um tenant inexistente devolveria "R$ 0,00 estimado" — o número
+   * enganoso que a US6 manda evitar.
+   */
+  aiConsultsCount: number | null;
+}
+
+/**
+ * Uso de IA + EXISTÊNCIA da clínica num período (AAAA-MM), para a estimativa de
+ * custo (US6, Feature 7.1).
+ *
+ * TABELAS: `organization` (existência), `UsageCounter` (contagem). Nenhuma
+ * clínica — só plano de negócio.
+ *
+ * Separado de `readUsageCounter` de propósito: a estimativa precisa distinguir
+ * "clínica não existe" (→ 404) de "existe sem uso" (→ custo 0). Resolver as duas
+ * leituras aqui, sob UMA auditoria (`usage.viewed` com `purpose: "cost_estimate"`),
+ * mantém o invariante do módulo (audita ANTES de devolver) sem gerar uma segunda
+ * linha de trilha só para provar existência.
+ */
+export async function readUsageForCostEstimate(
+  adminUserId: string,
+  tenantId: string,
+  period: string,
+): Promise<UsageForCostEstimate> {
+  await recordAdminAudit({
+    adminUserId,
+    action: "usage.viewed",
+    targetTenantId: tenantId,
+    metadata: { period, kind: AI_CONSULTS_KIND, purpose: "cost_estimate" },
+  });
+
+  const [org, row] = await Promise.all([
+    prisma.organization.findUnique({ where: { id: tenantId }, select: { id: true } }),
+    prisma.usageCounter.findUnique({
+      where: { tenantId_kind_period: { tenantId, kind: AI_CONSULTS_KIND, period } },
+      select: { count: true },
+    }),
+  ]);
+
+  return { exists: org !== null, period, aiConsultsCount: row?.count ?? null };
+}
+
 /**
  * Entitlements resolvidos de uma clínica: valor do plano + override por tenant
  * (US3/US5). Também devolve a lista de overrides crus (para a UI mostrar "este

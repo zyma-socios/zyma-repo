@@ -60,6 +60,31 @@ const adminEnvSchema = z.object({
       (v) => process.env.NODE_ENV !== "production" || v.startsWith("rk_"),
       "em produção a chave do Admin precisa ser uma RESTRICTED key (rk_...), nunca a secret key completa do web (D8)",
     ),
+  // Custo médio ESTIMADO por consulta com IA, em CENTAVOS inteiros (D2/US6).
+  // OPCIONAL de propósito: a estimativa de custo é um "should", não fundação. Sem
+  // ela, a tela de detalhe marca a estimativa como "indisponível" e NUNCA inventa
+  // um número (US6, caso alternativo) — por isso a ausência precisa passar o boot.
+  // Recomendação: 85 (= R$0,85), midpoint da faixa R$0,80–R$1,00 pesquisada em
+  // 25/07/2026 (ver .env.example / PRD US6). Presente porém INVÁLIDA (não-inteiro
+  // ou ≤ 0) → boot falha com mensagem clara (fail-fast, mesmo espírito das demais):
+  // um "0" silencioso zeraria toda estimativa, o oposto de "indisponível honesto".
+  ADMIN_AVG_COST_CENTS_PER_CONSULT: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v === "") return undefined;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "deve ser um inteiro POSITIVO de centavos (ex.: 85 = R$0,85) — ou omita para deixar a estimativa indisponível",
+        });
+        return z.NEVER;
+      }
+      return n;
+    }),
 });
 
 /** Tipo das envs já validadas. */
@@ -98,4 +123,14 @@ export function validateAdminEnv(): AdminEnv {
  */
 export function getAdminEnv(): AdminEnv {
   return cache ?? validateAdminEnv();
+}
+
+/**
+ * Custo médio estimado por consulta com IA, em centavos (D2/US6) — ou `null`
+ * quando `ADMIN_AVG_COST_CENTS_PER_CONSULT` não está configurada. `null` é o
+ * sinal de "estimativa indisponível": o chamador (getEstimatedApiCost) NUNCA
+ * inventa um número, e a tela avisa explicitamente (US6, caso alternativo).
+ */
+export function getAvgCostCentsPerConsult(): number | null {
+  return getAdminEnv().ADMIN_AVG_COST_CENTS_PER_CONSULT ?? null;
 }

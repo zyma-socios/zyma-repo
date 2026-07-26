@@ -2,14 +2,18 @@
 
 import {
   GetClientDetailSchema,
+  GetEstimatedApiCostSchema,
   ListClientsSchema,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
+import { getAvgCostCentsPerConsult } from "@/lib/env";
+import { currentPeriodSaoPaulo } from "@/lib/period";
 import {
   readEntitlements,
   readOrganizationDetail,
   readOrganizations,
   readUsageCounter,
+  readUsageForCostEstimate,
   type EntitlementsResult,
   type OrganizationDetail,
   type ReadOrganizationsResult,
@@ -170,19 +174,111 @@ export async function getClientDetail(
   }
 }
 
+/* ── 7.1 — getEstimatedApiCost() ──────────────────────────────────────────── */
+
 /**
- * Período de faturamento corrente no formato AAAA-MM, ancorado em
- * America/Sao_Paulo — o mesmo fuso em que `UsageCounter.period` é gravado. Sem
- * fixar o fuso, na virada do mês o servidor (UTC) leria o contador do mês errado
- * na primeira/última hora do dia.
+ * Estimativa de custo de IA de uma clínica num período (US6, Feature 7.1).
+ *
+ * `available` discrimina os dois desfechos que a leitura pode ter — ambos são
+ * SUCESSO (a leitura ocorreu), não erro:
+ *
+ * - `available: true` → a constante de custo está configurada; devolve
+ *   `avgCostCentsPerConsult` e `estimatedTotalCents` (= consultas × constante).
+ * - `available: false` (`reason: "unconfigured"`) → a env
+ *   `ADMIN_AVG_COST_CENTS_PER_CONSULT` não está setada. A tela avisa
+ *   explicitamente e NUNCA mostra um número inventado (US6, caso alternativo).
+ *   `aiConsultsCount` continua real (dado de verdade, não estimativa) para o
+ *   operador ver "houve N consultas, mas não dá pra precificar".
+ *
+ * Em ambos, `aiConsultsCount` é sempre um NÚMERO: "sem uso no período" vira `0`
+ * (custo 0), não some — a linha existe (US6). A diferença "não existe a clínica"
+ * é tratada antes, como 404.
  */
-function currentPeriodSaoPaulo(): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(new Date());
-  const year = parts.find((p) => p.type === "year")?.value ?? "0000";
-  const month = parts.find((p) => p.type === "month")?.value ?? "01";
-  return `${year}-${month}`;
+export interface EstimatedApiCostAvailable {
+  available: true;
+  period: string;
+  aiConsultsCount: number;
+  avgCostCentsPerConsult: number;
+  estimatedTotalCents: number;
+}
+export interface EstimatedApiCostUnavailable {
+  available: false;
+  period: string;
+  aiConsultsCount: number;
+  reason: "unconfigured";
+}
+export type EstimatedApiCost = EstimatedApiCostAvailable | EstimatedApiCostUnavailable;
+
+/**
+ * Estima o custo de API de um cliente por período.
+ *
+ * - `tenantId`/`period` inválidos → `{ code:"validation" }` (400). `period`
+ *   ausente = período atual em America/Sao_Paulo.
+ * - clínica inexistente → `{ code:"not_found" }` (404), NUNCA "R$ 0,00" enganoso.
+ * - constante não configurada → `{ ok:true, data:{ available:false } }`
+ *   ("indisponível" explícito — decisão do orquestrador/PRD US6, que refina o
+ *   api_spec original que marcava este caso como 500).
+ * - falha de leitura/auditoria → `{ code:"internal" }` (500).
+ *
+ * `readUsageForCostEstimate` grava `usage.viewed` antes de devolver o dado (US4).
+ */
+export async function getEstimatedApiCost(
+  rawTenantId: unknown,
+  rawPeriod?: unknown,
+): Promise<AdminActionResult<EstimatedApiCost>> {
+  const ctx = await requireAdminContext();
+
+  const parsed = GetEstimatedApiCostSchema.safeParse({
+    tenantId: rawTenantId,
+    period: rawPeriod,
+  });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: "validation",
+      error: parsed.error.issues[0]?.message ?? "Parâmetros inválidos.",
+    };
+  }
+  const { tenantId } = parsed.data;
+  const period = parsed.data.period ?? currentPeriodSaoPaulo();
+
+  try {
+    const usage = await readUsageForCostEstimate(ctx.adminUserId, tenantId, period);
+    if (!usage.exists) {
+      return {
+        ok: false,
+        code: "not_found",
+        error: "Este registro não existe mais.",
+      };
+    }
+
+    // null (sem registro no período) → 0 consultas → custo 0. Não omite a linha.
+    const aiConsultsCount = usage.aiConsultsCount ?? 0;
+    const avgCostCentsPerConsult = getAvgCostCentsPerConsult();
+
+    if (avgCostCentsPerConsult === null) {
+      return {
+        ok: true,
+        data: { available: false, period, aiConsultsCount, reason: "unconfigured" },
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        available: true,
+        period,
+        aiConsultsCount,
+        avgCostCentsPerConsult,
+        estimatedTotalCents: aiConsultsCount * avgCostCentsPerConsult,
+      },
+    };
+  } catch (error) {
+    console.error("[admin] getEstimatedApiCost falhou", error);
+    return {
+      ok: false,
+      code: "internal",
+      error: "Não foi possível estimar o custo agora. Tente de novo.",
+    };
+  }
 }
