@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TenantIdSchema } from "./common";
-import { SubscriptionStatusSchema } from "./billing";
-import { ENTITLEMENT_KEYS } from "./entitlements";
+import { BillingIntervalSchema, PlanIdSchema, SubscriptionStatusSchema } from "./billing";
+import { ENTITLEMENT_KEYS, EntitlementValueSchema } from "./entitlements";
 
 /**
  * Contratos de fronteira do Zyma Admin (`apps/admin`).
@@ -115,3 +115,66 @@ export const SetEntitlementOverrideSchema = z.object({
     .max(500, "Motivo muito longo (máximo de 500 caracteres)."),
 });
 export type SetEntitlementOverrideInput = z.infer<typeof SetEntitlementOverrideSchema>;
+
+/* ── Catálogo de planos: preço (US7, Feature 6.3) ─────────────────────────── */
+
+/**
+ * Faixa de sanidade do preço de um plano, em centavos. NÃO é regra de produto
+ * (o preço "certo" do CLINICA o founder decide) — é cerca grossa contra
+ * dedo-gordo antes de uma escrita IRREVERSÍVEL no Stripe (criar Price novo).
+ *
+ * `MIN = 1` (≥ 1 centavo): `0` e negativo NÃO são forma inválida — são valor
+ * IMPLAUSÍVEL. Por isso o schema abaixo valida só `.int()` (sem `.positive()`):
+ * `newUnitAmountCents ≤ 0` PASSA a forma (não é 400) e é recusado como 422 na
+ * action, ANTES de tocar o Stripe. É o mesmo split deliberado de
+ * `EntitlementOverrideValueSchema`: "fração de centavo" (malformação → 400) ≠
+ * "preço ≤ 0 ou absurdo" (implausível → 422). O teto é generoso (R$ 100.000,00)
+ * de propósito: nenhum preço legítimo bate nele; só absurdo/erro de digitação.
+ */
+export const PLAN_PRICE_MIN_CENTS = 1;
+export const PLAN_PRICE_MAX_CENTS = 10_000_000;
+
+/**
+ * Input de `updatePlanPricing()` (US7, Feature 6.3).
+ *
+ * - `plan` — SOLO | CLINICA | PRO.
+ * - `interval` — reusa `BillingIntervalSchema` = `"month" | "year"`. A SPEC
+ *   (data_models/api_spec) grafou `"monthly" | "annual"` e pediu para CONFIRMAR
+ *   contra o tipo real; o contrato real (`BillingInterval`) e a coluna
+ *   `Subscription.billingInterval` do schema usam `"month" | "year"` — código
+ *   real vence a SPEC no COMO. É o mesmo vocabulário que o adapter do Stripe
+ *   (`recurring.interval`) e os `lookupKeys` do `PLANS` já falam.
+ * - `newUnitAmountCents` — inteiro (fração → 400); faixa de sanidade (incl. ≤ 0)
+ *   checada na action → 422, nunca chama o Stripe.
+ * - `requestId` — nonce OPCIONAL vindo do cliente (UUID gerado por confirmação
+ *   de preço). Compõe a idempotency key determinística do Stripe na action: o
+ *   MESMO requestId reenviado (double-submit, retry após falha do banco) NÃO
+ *   cria Price duplicado; uma confirmação NOVA gera requestId novo → Price novo.
+ *   Ausente = a idempotency key cai só em `plan+interval+valor` (ver a action).
+ */
+export const UpdatePlanPricingSchema = z.object({
+  plan: PlanIdSchema,
+  interval: BillingIntervalSchema,
+  newUnitAmountCents: z.number().int(),
+  requestId: z.string().uuid().optional(),
+});
+export type UpdatePlanPricingInput = z.infer<typeof UpdatePlanPricingSchema>;
+
+/* ── Catálogo de planos: capacidades (US7, Feature 6.4) ───────────────────── */
+
+/**
+ * Input de `updatePlanEntitlement()` (US7, Feature 6.4).
+ *
+ * Reusa `PlanEntitlement` já existente (não cria tabela). `value` usa o
+ * `EntitlementValueSchema` do catálogo (`number ≥ 0 | "unlimited" | null`), a
+ * MESMA forma que o resolvedor de plano lê — negativo/fração/texto → 400. A
+ * coerência entre chaves (ex.: `max_doctors` numérico < `included_doctors`) é
+ * 422, decidida na escrita (precisa ler a chave-irmã do plano no banco), não na
+ * forma. Chave fora de `ENTITLEMENT_KEYS` → 400 (o enum recusa).
+ */
+export const UpdatePlanEntitlementSchema = z.object({
+  plan: PlanIdSchema,
+  key: EntitlementKeySchema,
+  value: EntitlementValueSchema,
+});
+export type UpdatePlanEntitlementInput = z.infer<typeof UpdatePlanEntitlementSchema>;
