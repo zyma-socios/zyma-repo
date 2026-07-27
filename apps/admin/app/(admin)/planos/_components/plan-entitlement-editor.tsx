@@ -221,7 +221,7 @@ export function PlanEntitlementEditor({
                     aria-describedby={numberError ? `${numberId}-error` : undefined}
                   />
                   {numberError && (
-                    <p id={`${numberId}-error`} className="text-sm text-danger">
+                    <p id={`${numberId}-error`} className="text-small text-danger">
                       {numberError}
                     </p>
                   )}

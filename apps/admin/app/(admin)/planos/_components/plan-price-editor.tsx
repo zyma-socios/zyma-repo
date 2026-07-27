@@ -165,9 +165,9 @@ export function PlanPriceEditor({
 
           {step === "form" ? (
             <form onSubmit={goToConfirm} noValidate className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
+              <div className="flex flex-col gap-1 rounded-md border border-border bg-surface-2 px-3 py-2 text-small">
                 <span className="text-text-2">Preço atual</span>
-                <span className="text-base font-semibold text-text">
+                <span className="text-body font-semibold text-text">
                   {formatBRL(currentUnitAmountCents)}
                   {currentSource === "fallback" && (
                     <span className="ml-2 text-xs font-normal text-muted">
@@ -194,7 +194,7 @@ export function PlanPriceEditor({
                   aria-describedby={fieldError ? `${priceId}-error` : `${priceId}-preview`}
                 />
                 {fieldError ? (
-                  <p id={`${priceId}-error`} className="text-sm text-danger">
+                  <p id={`${priceId}-error`} className="text-small text-danger">
                     {fieldError}
                   </p>
                 ) : (
@@ -243,14 +243,14 @@ export function PlanPriceEditor({
               <div className="flex items-center justify-between gap-3 rounded-md border border-border px-4 py-3">
                 <div className="flex flex-col">
                   <span className="text-xs text-text-2">Atual</span>
-                  <span className="text-base font-semibold text-text">
+                  <span className="text-body font-semibold text-text">
                     {formatBRL(currentUnitAmountCents)}
                   </span>
                 </div>
                 <ArrowRight aria-hidden className="size-5 text-muted" strokeWidth={1.5} />
                 <div className="flex flex-col items-end">
                   <span className="text-xs text-text-2">Novo</span>
-                  <span className="text-base font-semibold text-primary">
+                  <span className="text-body font-semibold text-primary">
                     {formatBRL(newCents)}
                   </span>
                 </div>
@@ -293,8 +293,10 @@ export function PlanPriceEditor({
           <CircleCheck aria-hidden className="text-primary" />
           <AlertTitle className="text-primary">Preço atualizado</AlertTitle>
           <AlertDescription className="flex flex-col gap-0.5 text-primary">
-            <span className="font-mono text-xs">price_id: {success.priceId}</span>
-            <span className="font-mono text-xs">lookup_key: {success.lookupKey}</span>
+            <span className="break-all font-mono text-xs">price_id: {success.priceId}</span>
+            <span className="break-all font-mono text-xs">
+              lookup_key: {success.lookupKey}
+            </span>
           </AlertDescription>
         </Alert>
       )}
