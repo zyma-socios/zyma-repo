@@ -10,18 +10,65 @@
  * pelo server component da página de detalhe (US6) — por isso moram aqui.
  */
 
+/** Formata AAAA-MM de uma data no fuso de faturamento (America/Sao_Paulo). */
+const PERIOD_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+});
+
+/**
+ * Período (AAAA-MM) de uma data ARBITRÁRIA em America/Sao_Paulo. Base de
+ * `currentPeriodSaoPaulo` e da bucketização por mês (dashboard): uma data UTC
+ * (ex.: `organization.createdAt`) cai no mês SP correto mesmo na virada do dia.
+ */
+export function saoPauloPeriodOf(date: Date): string {
+  const parts = PERIOD_FMT.formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value ?? "0000";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  return `${year}-${month}`;
+}
+
 /**
  * Período de faturamento corrente no formato AAAA-MM, em America/Sao_Paulo.
  */
 export function currentPeriodSaoPaulo(): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(new Date());
-  const year = parts.find((p) => p.type === "year")?.value ?? "0000";
-  const month = parts.find((p) => p.type === "month")?.value ?? "01";
-  return `${year}-${month}`;
+  return saoPauloPeriodOf(new Date());
+}
+
+/**
+ * Início do mês de `period` (AAAA-MM) como instante UTC — a fronteira para
+ * `createdAt >= ...` do dashboard (novos clientes no mês).
+ *
+ * O Brasil é UTC-3 FIXO desde 2019 (aboliu o horário de verão), então a
+ * meia-noite do dia 1 em America/Sao_Paulo é sempre 03:00 UTC do mesmo dia.
+ * Ancoramos somando 3h ao 1º dia em UTC — o MESMO fuso em que os períodos são
+ * calculados acima, de modo que a fronteira e a bucketização não divergem na
+ * virada do mês. Simplificação declarada: assume o offset fixo -03:00 (válido
+ * para qualquer data ≥ 2019; datas com DST antigo não se aplicam aqui).
+ */
+export function saoPauloMonthStartUtc(period: string): Date {
+  const [yearStr, monthStr] = period.split("-");
+  const year = Number.parseInt(yearStr ?? "", 10);
+  const month = Number.parseInt(monthStr ?? "", 10);
+  const y = Number.isFinite(year) ? year : 1970;
+  const m = Number.isFinite(month) ? month : 1;
+  return new Date(Date.UTC(y, m - 1, 1, 3, 0, 0));
+}
+
+/**
+ * Os últimos `count` períodos AAAA-MM, do mais ANTIGO ao mais recente,
+ * terminando no período corrente (inclui-o). Base da série mensal do dashboard.
+ */
+export function recentPeriods(count: number): string[] {
+  const n = Math.max(1, Math.trunc(count));
+  const out: string[] = [];
+  let p = currentPeriodSaoPaulo();
+  for (let i = 0; i < n; i++) {
+    out.push(p);
+    p = previousPeriod(p);
+  }
+  return out.reverse();
 }
 
 /**
@@ -56,4 +103,19 @@ export function formatPeriodLabel(period: string): string {
   const [year, month] = period.split("-").map((n) => Number.parseInt(n, 10));
   if (!year || !month) return period;
   return MONTH_FMT.format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+/**
+ * Rótulo curto AAAA-MM → "jul." para o eixo do gráfico mensal (dashboard).
+ * Mesma disciplina de fuso que `formatPeriodLabel` (formata em UTC sobre o 1º
+ * dia do mês, evitando recuar de mês num servidor em horário de Brasília).
+ */
+const MONTH_SHORT_FMT = new Intl.DateTimeFormat("pt-BR", {
+  month: "short",
+  timeZone: "UTC",
+});
+export function formatPeriodShortLabel(period: string): string {
+  const [year, month] = period.split("-").map((n) => Number.parseInt(n, 10));
+  if (!year || !month) return period;
+  return MONTH_SHORT_FMT.format(new Date(Date.UTC(year, month - 1, 1)));
 }
