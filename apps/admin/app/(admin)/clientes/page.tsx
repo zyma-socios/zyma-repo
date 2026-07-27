@@ -50,8 +50,8 @@ export default async function ClientesPage({
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold text-text">Clientes</h1>
-        <p className="text-sm text-muted">
+        <h1 className="text-h1 text-text">Clientes</h1>
+        <p className="text-small text-muted">
           Clínicas-cliente da Zyma: plano, status de assinatura e sinal de
           inadimplência.
         </p>
@@ -106,7 +106,7 @@ function EmptyState({ status }: { status: SubscriptionStatus | null }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-16 text-center">
       <Users aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
-      <p className="text-sm font-medium text-text-2">{message}</p>
+      <p className="text-small font-medium text-text-2">{message}</p>
     </div>
   );
 }

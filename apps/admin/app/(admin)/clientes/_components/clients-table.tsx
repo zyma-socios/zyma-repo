@@ -22,8 +22,8 @@ const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
 });
 
-const th = "px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted";
-const td = "px-4 py-3 text-sm text-text align-middle";
+const th = "px-4 py-3 text-left text-overline uppercase text-muted";
+const td = "px-4 py-3 text-small text-text align-middle";
 
 export function ClientsTable({ items }: { items: OrganizationListItem[] }) {
   return (

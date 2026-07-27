@@ -51,24 +51,20 @@ export default async function ClienteDetalhePage({
 
   if (result.code === "not_found") {
     return (
-      <StatePage>
+      <StatePage title="Cliente não encontrado">
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-16 text-center">
           <FileQuestion aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
-          <div className="flex flex-col gap-1">
-            <p className="text-base font-semibold text-text">
-              Este registro não existe mais
-            </p>
-            <p className="text-sm text-text-2">
-              A clínica pode ter sido excluída ou anonimizada.
-            </p>
-          </div>
+          <p className="text-small text-text-2">
+            Este registro não existe mais — a clínica pode ter sido excluída ou
+            anonimizada.
+          </p>
         </div>
       </StatePage>
     );
   }
 
   return (
-    <StatePage>
+    <StatePage title="Erro ao carregar o cliente">
       <Alert variant="destructive">
         <CircleAlert aria-hidden />
         <AlertTitle>Não foi possível carregar este cliente</AlertTitle>
@@ -82,18 +78,19 @@ export default async function ClienteDetalhePage({
 }
 
 /** Casca com o "voltar" para os estados sem dado (404/erro). */
-function StatePage({ children }: { children: React.ReactNode }) {
+function StatePage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
         <Link
           href="/clientes"
-          className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+          className="inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
           Voltar para clientes
         </Link>
       </div>
+      <h1 className="text-h1 text-text">{title}</h1>
       {children}
     </div>
   );
