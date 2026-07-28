@@ -141,46 +141,73 @@ export function Recorder({
     if (timerRef.current) clearInterval(timerRef.current);
     setState("enviando");
 
-    const blob = await new Promise<Blob>((resolve) => {
-      rec.onstop = () => resolve(new Blob(chunksRef.current, { type: rec.mimeType }));
-      rec.stop();
-    });
-    mediaRef.current?.getTracks().forEach((t) => t.stop());
+    try {
+      // Coleta o áudio com segurança: um recorder já 'inactive' (2º clique após
+      // falha) faria stop() lançar InvalidStateError. onerror + timeout de 5s
+      // garantem que a Promise SEMPRE resolve (ou rejeita para o catch).
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        const collect = () => resolve(new Blob(chunksRef.current, { type: rec.mimeType }));
+        if (rec.state === "inactive") return collect();
+        const fallback = setTimeout(collect, 5000);
+        rec.onstop = () => {
+          clearTimeout(fallback);
+          collect();
+        };
+        rec.onerror = () => {
+          clearTimeout(fallback);
+          reject(new Error("Falha ao parar a gravação."));
+        };
+        rec.stop();
+      });
 
-    if (blob.size === 0) {
-      toast.error("Nenhum áudio capturado. Verifique o microfone.");
-      setState("pronto");
-      return;
-    }
+      if (blob.size === 0) {
+        toast.error("Nenhum áudio capturado. Verifique o microfone.");
+        setState("pronto");
+        return;
+      }
 
-    const presign = await getAudioUploadUrl({ sessionId, mimeType: blob.type });
-    if (!presign.ok || !presign.data) {
-      toast.error(presign.ok ? "Falha no upload." : presign.error);
+      const presign = await getAudioUploadUrl({ sessionId, mimeType: blob.type });
+      if (!presign.ok || !presign.data) {
+        toast.error(presign.ok ? "Falha no upload." : presign.error);
+        setState("pausado");
+        return;
+      }
+
+      const put = await fetch(presign.data.url, {
+        method: "PUT",
+        headers: { "Content-Type": blob.type },
+        body: blob,
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!put.ok) {
+        toast.error("Falha ao enviar o áudio. Tente encerrar de novo.");
+        setState("pausado");
+        return;
+      }
+
+      const done = await finalizeRecording({
+        sessionId,
+        audioKey: presign.data.key,
+        mimeType: blob.type,
+        durationSeconds: elapsed,
+      });
+      if (!done.ok) {
+        toast.error(done.error);
+        setState("pausado");
+        return;
+      }
+
+      // Sucesso: o pai vai para PROCESSANDO e desmonta o Recorder — o cleanup do
+      // useEffect encerra as tracks do microfone.
+      onSent();
+    } catch (error) {
+      // Rede/CORS no PUT (TypeError), timeout, provider fora, stop() inválido —
+      // qualquer throw cai aqui e o botão volta a ser clicável, em vez de ficar
+      // preso em "Enviando" para sempre (B6). O áudio segue em chunksRef.
+      console.error("[recorder] finish falhou:", error);
+      toast.error("Não foi possível enviar o áudio. Tente encerrar de novo.");
       setState("pausado");
-      return;
     }
-    const put = await fetch(presign.data.url, {
-      method: "PUT",
-      headers: { "Content-Type": blob.type },
-      body: blob,
-    });
-    if (!put.ok) {
-      toast.error("Falha ao enviar o áudio. Tente encerrar novamente.");
-      setState("pausado");
-      return;
-    }
-    const done = await finalizeRecording({
-      sessionId,
-      audioKey: presign.data.key,
-      mimeType: blob.type,
-      durationSeconds: elapsed,
-    });
-    if (!done.ok) {
-      toast.error(done.error);
-      setState("pausado");
-      return;
-    }
-    onSent();
   }
 
   const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");

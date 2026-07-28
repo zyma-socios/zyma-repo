@@ -22,6 +22,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B7 | 2026-07-28 | 🔴 | scribe | Épico 21 · scribe-services | `buildLLM` despachava `LLM_ADAPTER=anthropic` antes de checar o kill-switch `ANTHROPIC_LLM_DISABLED` → devolvia adapter sem crédito e o worker derrubava o draft para FALHOU | fix/beta-bugs | corrigido |
 | B8 | 2026-07-28 | 🔴 | scribe | risco clínico | placeholder devolvia prontuário/transcrição falsos e plausíveis sem prefixo; `buildASR` sem guarda de prod; conteúdo demo podia ser aprovado em `ProntuarioEntry` imutável | fix/beta-bugs | corrigido |
 | B5 | 2026-07-28 | 🔴 | scribe | Épico 15 · matriz §5 | `captureMethod` é persistido mas nunca lido de volta → pós-F5 numa gravação de PC a sessão caía no WaitingCard "Aguardando o celular" SEM botão, presa em CAPTURANDO | fix/beta-bugs | corrigido |
+| B6 | 2026-07-28 | 🔴 | scribe | Épico 29 | `finish()` do recorder é async sem try/catch → um throw no upload (rede/CORS) deixava o botão em "Enviando" para sempre; o 2º clique chamava `stop()` num recorder inativo (InvalidStateError) | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -190,3 +191,29 @@ memória (`recorder.tsx`, `chunksRef`) → F5 durante a gravação perde o áudi
 Persistir os chunks é tarefa própria.
 
 **Status**: corrigido (regressão principal verificada ao vivo).
+
+## B6 — "Enviando" infinito ao encerrar a gravação
+
+**Reportado**: 2026-07-28, beta interno (JV) — clicar "Encerrar" deixava o botão
+em "Enviando" para sempre. Reproduzido ao vivo no teste do B7/B8 (o "Failed to
+fetch" do PUT ao S3).
+
+**Causa raiz**: `finish()` (`recorder.tsx`) é async SEM try/catch, chamada como
+`onClick={finish}` (promise flutuante). Qualquer throw — o `fetch` do PUT
+rejeitando com `TypeError` (rede/CORS), ou `rec.stop()` num MediaRecorder já
+inativo no 2º clique (`InvalidStateError`) — nunca era capturado, e o botão
+ficava `loading disabled` para sempre.
+
+**Classificação (Passo 3)**: 🐛 bug de código.
+
+**Fix**: todo o corpo de `finish()` em try/catch (recupera para "pausado"); a
+Promise do `onstop` ganhou `reject` (via `onerror`) + timeout de 5s resolvendo
+com o que houver em `chunksRef`; guarda `rec.state !== "inactive"` antes do
+`stop()` (o 2º clique não lança); o microfone só é liberado no sucesso (fica vivo
+para o retry); `AbortSignal.timeout(60s)` no PUT.
+
+**Regressão**: `apps/web` sem runner e `finish()` é I/O de MediaRecorder+fetch —
+coberto por type-check + lint + revisão; a recuperação em falha foi observada ao
+vivo (o "Failed to fetch" que antes travava agora cai no catch).
+
+**Status**: corrigido.
