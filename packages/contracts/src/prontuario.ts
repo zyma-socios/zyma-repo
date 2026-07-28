@@ -81,6 +81,25 @@ export const StructuredProntuarioSchema = z.object({
 });
 export type StructuredProntuario = z.infer<typeof StructuredProntuarioSchema>;
 
+/* ── Marcador de conteúdo de DEMONSTRAÇÃO (B8) ──────────────────────────── */
+
+/**
+ * Prefixo que os adapters placeholder cravam em todo campo. É a "flag" de que o
+ * conteúdo é fictício (sem IA real) — `approveSession` recusa aprovar enquanto
+ * ele estiver presente, para que demo nunca vire ProntuarioEntry assinado.
+ */
+export const DEMO_MARKER = "[DEMONSTRAÇÃO]";
+
+/** True se algum campo de texto do conteúdo carrega o marcador de demonstração. */
+export function hasDemoMarker(content: unknown): boolean {
+  if (typeof content === "string") return content.includes(DEMO_MARKER);
+  if (Array.isArray(content)) return content.some(hasDemoMarker);
+  if (content && typeof content === "object") {
+    return Object.values(content).some(hasDemoMarker);
+  }
+  return false;
+}
+
 export const ProntuarioDraftSchema = z.object({
   id: IdSchema,
   tenantId: TenantIdSchema,

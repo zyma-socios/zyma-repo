@@ -19,6 +19,8 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B33 | 2026-07-28 | 🟡 | onboarding | Onboarding §3.0 | `onSubmit` fazia `router.push` + `router.refresh()` cruzando de `(onboarding)` para `(app)` logo após `setActive` — o refresh invalida o cache do router no meio do push e a transição para `/ajustes/cobranca` trava em "rendering". Mascarado pelo B2 (ninguém passava do onboarding) | fix/B2-B3-onboarding-plan-gate | corrigido |
 | B11 | 2026-07-28 | 🟡 | equipe | Épico 20 · Épico 14 §3 | UI escondia "Trocar papel" da própria linha por um comentário falso; `team.ts` só barra TIRAR o próprio ADMIN, então ADMIN→ADMIN,MEDICO era possível mas inacessível pela UI | fix/beta-bugs | verificado |
 | B29 | 2026-07-28 | 🔴 | encontros | Épico 29 · matriz §3.1 | 5 de 12 links para `/encontros/novo` não checavam o papel, e o guard da página redirecionava a gestão para `/agenda` sem explicar (redirect mudo) | fix/beta-bugs | verificado |
+| B7 | 2026-07-28 | 🔴 | scribe | Épico 21 · scribe-services | `buildLLM` despachava `LLM_ADAPTER=anthropic` antes de checar o kill-switch `ANTHROPIC_LLM_DISABLED` → devolvia adapter sem crédito e o worker derrubava o draft para FALHOU | fix/beta-bugs | corrigido |
+| B8 | 2026-07-28 | 🔴 | scribe | risco clínico | placeholder devolvia prontuário/transcrição falsos e plausíveis sem prefixo; `buildASR` sem guarda de prod; conteúdo demo podia ser aprovado em `ProntuarioEntry` imutável | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -115,3 +117,42 @@ UI é que não a refletia.
 `canRecord`/`canStart`/`podeAtender` ou do componente. Verificado ao vivo no dev.
 
 **Status**: verificado (teste ao vivo pelo usuário, 2026-07-28).
+
+## B7/B8 — Pipeline de IA do scribe: precedência do LLM e conteúdo clínico falso
+
+**Reportado**: 2026-07-28, achado no código (não reproduzia em dev sem provedor).
+
+**Causa raiz**:
+- **B7**: `buildLLM` (scribe-services.ts) despachava `LLM_ADAPTER=anthropic/claude`
+  ANTES de checar `scribeProviders.llm` (que lê `ANTHROPIC_LLM_DISABLED`). Com a
+  chave sem crédito + kill-switch ligado, devolvia um adapter morto → o worker
+  lançava e o draft ia para FALHOU.
+- **B8**: os adapters placeholder devolviam prontuário e transcrição falsos e
+  clinicamente plausíveis SEM prefixo de aviso; `buildASR` não tinha guarda de
+  produção; e `approveSession` não bloqueava — conteúdo fictício podia virar
+  `ProntuarioEntry` imutável e assinado.
+
+**Classificação (Passo 3)**: 🐛 bug de código; B8 também é risco clínico (🔴).
+
+**Fix**:
+- `packages/core/src/scribe/adapter-choice.ts` (novo): `resolveLLMChoice`/
+  `resolveASRChoice` puras e testáveis; `scribe-services.ts` usa-as — a
+  disponibilidade vem ANTES do despacho, e em produção faltar provedor LANÇA
+  (fail-closed), nunca placeholder.
+- `DEMO_MARKER = "[DEMONSTRAÇÃO]"` + `hasDemoMarker` em contracts; o placeholder
+  prefixa todo campo; `approveSession` recusa conteúdo com o marcador.
+- `GeminiLLMAdapter`: modelo por `GEMINI_MODEL` (padrão `gemini-2.0-flash`) — o
+  `gemini-2.5-flash` foi aposentado para contas novas sem aviso.
+- `retryProcessing`: o `catch` deixou de mentir "áudio descartado" para qualquer
+  erro; registra a causa real (ex.: 429 do Gemini) e devolve mensagem honesta.
+- `session-client.tsx`: card de erro centralizado e maior.
+
+**Regressão**: `adapter-choice.test.ts` (anthropic+disabled → placeholder/dev,
+throwInProd/prod; deepgram ausente → throwInProd), `placeholder.test.ts` (todo
+campo com o marcador), `prontuario.test.ts` (`hasDemoMarker`). Verificado ao vivo:
+o pipeline S3 → Deepgram → Gemini rodou; o Deepgram salvou a transcrição real e o
+Gemini recebeu a requisição bem formada — parou só na cota externa da conta Google
+(429), não no código. Placeholder marcado e recusado (via `test-gemini.ts`).
+
+**Status**: corrigido (código verificado por testes + adapter ao vivo; E2E
+completo do Gemini pendente de cota da conta Google, que é externa).

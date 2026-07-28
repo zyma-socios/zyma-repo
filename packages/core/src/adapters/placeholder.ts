@@ -7,6 +7,7 @@ import type {
   WhatsAppOutbound,
   WhatsAppSendResult,
 } from "@repo/contracts";
+import { DEMO_MARKER } from "@repo/contracts";
 import type { ASRPort } from "../ports/asr";
 import type { LLMPort } from "../ports/llm";
 import type { WhatsAppPort } from "../ports/whatsapp";
@@ -52,6 +53,7 @@ export class PlaceholderASRAdapter implements ASRPort {
     void request; // o áudio real é ignorado no modo demonstração
     return {
       transcript:
+        `${DEMO_MARKER} ` +
         "Médico: Bom dia, o que trouxe você aqui hoje? Paciente: Doutor, estou com " +
         "dor de cabeça forte há três dias, principalmente do lado direito, e um pouco " +
         "de enjoo. Médico: Alguma febre? Paciente: Não medi, mas acho que não. Médico: " +
@@ -78,29 +80,35 @@ export class PlaceholderLLMAdapter implements LLMPort {
   async structure(request: LLMStructureRequest): Promise<LLMStructureResult> {
     const t = request.transcript;
     const has = (s: string) => t.toLowerCase().includes(s);
+    // Todo campo carrega o prefixo de demonstração (B8): sem isso o prontuário
+    // fictício saía plausível e sem aviso — igual ao [STUB] do stub-llm.ts.
+    const d = (s: string) => `${DEMO_MARKER} ${s}`;
     return {
-      queixaPrincipal: has("dor de cabeça")
-        ? "Cefaleia há 3 dias, predominância à direita, associada a náusea"
-        : t.slice(0, 120),
-      historiaDoencaAtual:
+      queixaPrincipal: d(
+        has("dor de cabeça")
+          ? "Cefaleia há 3 dias, predominância à direita, associada a náusea"
+          : t.slice(0, 120),
+      ),
+      historiaDoencaAtual: d(
         "Paciente relata quadro com início há 3 dias, sem febre aferida. Nega outros sintomas associados.",
-      antecedentes: has("pressão") ? "Hipertensão arterial em tratamento." : undefined,
-      medicacoesEmUso: has("losartana") ? ["Losartana 50 mg 1x/dia"] : [],
-      alergias: has("dipirona") ? ["Dipirona"] : [],
-      sinaisVitais: has("treze por oito") ? "PA 130x80 mmHg · FC 78 bpm" : undefined,
+      ),
+      antecedentes: has("pressão") ? d("Hipertensão arterial em tratamento.") : undefined,
+      medicacoesEmUso: has("losartana") ? [d("Losartana 50 mg 1x/dia")] : [],
+      alergias: has("dipirona") ? [d("Dipirona")] : [],
+      sinaisVitais: has("treze por oito") ? d("PA 130x80 mmHg · FC 78 bpm") : undefined,
       exameFisico: has("rigidez")
-        ? "Sem rigidez de nuca; pupilas isocóricas e fotorreagentes."
+        ? d("Sem rigidez de nuca; pupilas isocóricas e fotorreagentes.")
         : undefined,
       hipotesesDiagnosticas: has("cefaleia")
-        ? ["Cefaleia tensional com componente migranoso"]
+        ? [d("Cefaleia tensional com componente migranoso")]
         : [],
-      conduta:
+      conduta: d(
         "Analgesia condicional, higiene do sono e redução de cafeína. Orientado retorno imediato se piora ou febre. Reavaliação em 15 dias.",
+      ),
       prescricoes: has("paracetamol")
-        ? ["Paracetamol 750 mg — 1 comprimido VO 8/8h se dor"]
+        ? [d("Paracetamol 750 mg — 1 comprimido VO 8/8h se dor")]
         : [],
-      observacoes:
-        "Rascunho gerado em modo demonstração (sem provedor de IA configurado).",
+      observacoes: d("Rascunho gerado em modo demonstração (sem provedor de IA configurado)."),
     };
   }
 }

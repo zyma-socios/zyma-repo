@@ -17,7 +17,7 @@ import {
   type EncounterType,
   type SessionState,
 } from "@repo/contracts";
-import { AI_QUOTA_ERROR, can } from "@repo/contracts";
+import { AI_QUOTA_ERROR, can, hasDemoMarker } from "@repo/contracts";
 import {
   encounterUsesAi,
   pickEncounterFields,
@@ -653,11 +653,15 @@ export async function retryProcessing(input: unknown): Promise<ActionResult> {
   try {
     await service.retryDraft(session.draftId);
     await transitionSession(ctx.tenantId, ctx.userId, sessionId, "PRONTA");
-  } catch {
+  } catch (error) {
+    // Antes QUALQUER erro aqui virava "o áudio já foi descartado", escondendo a
+    // causa real (ex.: o LLM falhar de novo — 429/rede) e confundindo o
+    // diagnóstico. Registra o erro de verdade e devolve mensagem honesta.
+    console.error("[scribe] reprocessamento falhou:", error);
     return {
       ok: false,
       error:
-        "Não foi possível reprocessar (o áudio já foi descartado). Use o modo manual ou grave novamente.",
+        "Não foi possível reprocessar agora. Tente de novo em instantes ou use o modo manual.",
     };
   }
   revalidatePath(`/encontros/${sessionId}`);
@@ -781,6 +785,15 @@ export async function approveSession(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   }
   const { sessionId, structured, editedFields } = parsed.data;
+  // Conteúdo de demonstração (sem IA real) nunca vira registro imutável assinado
+  // (B8): o placeholder crava [DEMONSTRAÇÃO] em todo campo, e aqui recusamos.
+  if (hasDemoMarker(structured)) {
+    return {
+      ok: false,
+      error:
+        "Este rascunho foi gerado em modo demonstração (sem IA real) e não pode ser aprovado.",
+    };
+  }
 
   const session = await withTenant(ctx.tenantId, (tx) =>
     tx.consultationSession.findUnique({ where: { id: sessionId } }),

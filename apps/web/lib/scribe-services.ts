@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { PresignedUrl, PutAudioRequest } from "@repo/contracts";
-import { ProntuarioService } from "@repo/core";
+import { ProntuarioService, resolveASRChoice, resolveLLMChoice } from "@repo/core";
 import type { ASRPort, LLMPort, QueuePort, StoragePort } from "@repo/core";
 import {
   AnthropicLLMAdapter,
@@ -36,17 +36,41 @@ export const scribeProviders = {
 };
 
 export function buildASR(): ASRPort {
-  return scribeProviders.asr ? new DeepgramASRAdapter() : new PlaceholderASRAdapter();
+  // Espelha buildStorage/buildQueue: sem Deepgram em produção é ERRO, nunca a
+  // transcrição fictícia do placeholder (B8).
+  const r = resolveASRChoice({ deepgramUsable: scribeProviders.asr, isProd });
+  if ("throwInProd" in r) {
+    throw new Error("Deepgram não configurado em produção (DEEPGRAM_API_KEY).");
+  }
+  return r.choice === "deepgram" ? new DeepgramASRAdapter() : new PlaceholderASRAdapter();
 }
 
 export function buildLLM(): LLMPort {
-  // LLM_ADAPTER (engine do JV) tem precedência: anthropic|claude / gemini /
-  // stub. Sem a env: Anthropic quando há key utilizável, senão placeholder.
-  const adapter = process.env.LLM_ADAPTER;
-  if (adapter === "gemini") return new GeminiLLMAdapter();
-  if (adapter === "stub") return new StubLLMAdapter();
-  if (adapter === "anthropic" || adapter === "claude") return new AnthropicLLMAdapter();
-  return scribeProviders.llm ? new AnthropicLLMAdapter() : new PlaceholderLLMAdapter();
+  // A DECISÃO mora em resolveLLMChoice (pura, testável). `scribeProviders.llm`
+  // já embute o kill-switch ANTHROPIC_LLM_DISABLED: antes o despacho por
+  // LLM_ADAPTER=anthropic vinha ANTES dessa checagem e devolvia um adapter sem
+  // crédito, que o worker derrubava para FALHOU (B7). Em produção, faltar LLM
+  // utilizável é fail-closed (lança), nunca conteúdo clínico fictício.
+  const r = resolveLLMChoice({
+    llmAdapter: process.env.LLM_ADAPTER,
+    anthropicUsable: scribeProviders.llm,
+    isProd,
+  });
+  if ("throwInProd" in r) {
+    throw new Error(
+      "Nenhum LLM utilizável em produção (ANTHROPIC_API_KEY ausente ou ANTHROPIC_LLM_DISABLED=1).",
+    );
+  }
+  switch (r.choice) {
+    case "gemini":
+      return new GeminiLLMAdapter();
+    case "stub":
+      return new StubLLMAdapter();
+    case "anthropic":
+      return new AnthropicLLMAdapter();
+    case "placeholder":
+      return new PlaceholderLLMAdapter();
+  }
 }
 
 /** Storage local de dev: arquivos em tmp, servidos pela rota /api/dev-storage. */

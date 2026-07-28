@@ -55,7 +55,7 @@ const RESPONSE_SCHEMA = toGeminiSchema(z.toJSONSchema(StructuredProntuarioSchema
 export interface GeminiLLMOptions {
   /** 1..N chaves usadas em round-robin. Lido de GEMINI_API_KEYS (CSV) se omitido. */
   apiKeys?: string[];
-  /** ID do modelo. Padrão: gemini-2.5-flash. */
+  /** ID do modelo. Override por opção ou env GEMINI_MODEL; padrão gemini-2.0-flash. */
   model?: string;
 }
 
@@ -75,7 +75,9 @@ export class GeminiLLMAdapter implements LLMPort {
     if (this.keys.length === 0) {
       throw new LLMError("GeminiLLMAdapter: nenhuma chave de API (opções ou GEMINI_API_KEYS).");
     }
-    this.model = options.model ?? "gemini-2.5-flash";
+    // Modelo por env (GEMINI_MODEL) para sobreviver à rotatividade do Google —
+    // gemini-2.5-flash foi aposentado para contas novas sem aviso.
+    this.model = options.model ?? process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
   }
 
   private nextKey(): string {

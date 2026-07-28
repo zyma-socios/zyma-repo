@@ -483,11 +483,13 @@ function ErrorCard({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 rounded-xl border border-danger/40 bg-surface p-10 text-center">
-      <TriangleAlert aria-hidden className="size-8 text-danger" strokeWidth={1.5} />
-      <h2 className="text-h2 text-text">{title}</h2>
-      <p className="text-sm text-text-2">{description}</p>
-      {action}
+    <div className="flex min-h-[60vh] items-center justify-center">
+      <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-xl border border-danger/40 bg-surface p-12 text-center">
+        <TriangleAlert aria-hidden className="size-12 text-danger" strokeWidth={1.5} />
+        <h2 className="text-h1 text-text">{title}</h2>
+        <p className="max-w-md break-words text-sm text-text-2">{description}</p>
+        {action}
+      </div>
     </div>
   );
 }
