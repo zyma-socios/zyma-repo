@@ -17,6 +17,8 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B2 | 2026-07-28 | 🔴 | onboarding | Onboarding §3.0 · Épico 14 §5.4 | `completeOnboardingProfile` aplicava o teto de assentos do plano antes de existir assinatura — sem plano, `entitlements` resolve `max_doctors: 0` e `0 + 1 > 0` derruba a criação da clínica | fix/B2-B3-onboarding-plan-gate | corrigido |
 | B3 | 2026-07-28 | 🔴 | onboarding | Onboarding §3.0 | Mesmo `return` de B2: a promoção do criador a `ADMIN,MEDICO` ficava inalcançável, então quem marcava "eu também atendo" nascia só como gestão | fix/B2-B3-onboarding-plan-gate | corrigido |
 | B33 | 2026-07-28 | 🟡 | onboarding | Onboarding §3.0 | `onSubmit` fazia `router.push` + `router.refresh()` cruzando de `(onboarding)` para `(app)` logo após `setActive` — o refresh invalida o cache do router no meio do push e a transição para `/ajustes/cobranca` trava em "rendering". Mascarado pelo B2 (ninguém passava do onboarding) | fix/B2-B3-onboarding-plan-gate | corrigido |
+| B11 | 2026-07-28 | 🟡 | equipe | Épico 20 · Épico 14 §3 | UI escondia "Trocar papel" da própria linha por um comentário falso; `team.ts` só barra TIRAR o próprio ADMIN, então ADMIN→ADMIN,MEDICO era possível mas inacessível pela UI | fix/beta-bugs | verificado |
+| B29 | 2026-07-28 | 🔴 | encontros | Épico 29 · matriz §3.1 | 5 de 12 links para `/encontros/novo` não checavam o papel, e o guard da página redirecionava a gestão para `/agenda` sem explicar (redirect mudo) | fix/beta-bugs | verificado |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -85,3 +87,31 @@ entra no app com um load completo, já com o novo tenant no cookie. Mesmo padrã
 de `components/scribe/signature-panel.tsx`.
 
 **Status**: corrigido (verificação ao vivo da transição na sequência).
+
+## B29/B11 — "Novo encontro" sem gate e troca do próprio papel bloqueada na UI
+
+**Reportado**: 2026-07-28, beta interno (reunião 27/07, via `docs/TRIAGEM-BETA.md`)
+— "Clico em Novo encontro e vou parar na agenda", sem mensagem.
+
+**Causa raiz**: registrar encontro é do profissional de saúde (matriz §3.1), mas
+5 de 12 links para `/encontros/novo` não checavam o papel; o guard redirecionava
+a gestão para `/agenda` em silêncio (B29). E `team-client.tsx` escondia "Trocar
+papel" da própria linha por um comentário falso — `team.ts` só bloqueia TIRAR o
+próprio ADMIN, então ADMIN→ADMIN,MEDICO era permitido mas inacessível (B11).
+
+**Classificação (Passo 3)**: 🐛 bug de código (ambos). A regra RBAC está certa; a
+UI é que não a refletia.
+
+**Fix**:
+- `components/scribe/new-encounter-button.tsx` (novo): CTA ativo para o médico;
+  chip cinza desabilitado + popover explicativo para a gestão (aponta Ajustes ›
+  Usuários). Usado em Início, Encontros e ficha do paciente; listas densas
+  escondem o botão.
+- `encontros/novo/page.tsx`: redirect mudo vira um `EmptyState` que explica.
+- `team-client.tsx`: "Trocar papel" também na própria linha; o diálogo desabilita
+  as opções que removem o próprio ADMIN.
+
+**Regressão**: grep confirma que todo `<Link .../encontros/novo>` está atrás de
+`canRecord`/`canStart`/`podeAtender` ou do componente. Verificado ao vivo no dev.
+
+**Status**: verificado (teste ao vivo pelo usuário, 2026-07-28).

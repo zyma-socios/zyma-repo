@@ -26,6 +26,7 @@ import { EditPatientForm } from "@/components/dashboard/patients/edit-patient-fo
 import { WhatsAppConsentToggle } from "@/components/pacientes/whatsapp-consent-toggle";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { ExportRecordButton } from "@/components/pacientes/export-record-button";
+import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 import {
   DocumentsList,
   type DocumentRow,
@@ -86,6 +87,9 @@ export default async function PatientPage({
   // estruturado, e a entry é a nota assinada: esconder na UI não basta, o
   // servidor não pode mandar isso no payload RSC (Épico 14, Bloco 1.1).
   const canSeeProntuario = can(ctx.memberRole, "prontuario", "read_content");
+  // Registrar encontro é do profissional de saúde (matriz §3.1) — gate dos
+  // botões "Novo encontro" desta ficha (B29).
+  const canRecord = can(ctx.memberRole, "prontuario", "create");
 
   const [appointmentsBase, patientDocs] = await Promise.all([
     db.appointment.findMany({
@@ -248,12 +252,14 @@ export default async function PatientPage({
           title="Sem histórico ainda"
           description="O primeiro encontro deste paciente aparece aqui."
           action={
-            <Button asChild size="md">
-              <Link href={`/encontros/novo?patient=${patient.id}`}>
-                <Mic aria-hidden className="size-4" strokeWidth={1.5} />
-                Novo encontro
-              </Link>
-            </Button>
+            canRecord ? (
+              <Button asChild size="md">
+                <Link href={`/encontros/novo?patient=${patient.id}`}>
+                  <Mic aria-hidden className="size-4" strokeWidth={1.5} />
+                  Novo encontro
+                </Link>
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -444,7 +450,7 @@ export default async function PatientPage({
           title="Nenhum procedimento registrado"
           description="Procedimentos deste paciente aparecem aqui. Registre um pelo botão Novo encontro, escolhendo o tipo Procedimento."
           action={
-            canSeeProntuario ? (
+            canRecord ? (
               <Button asChild size="md">
                 <Link href={`/encontros/novo?patient=${patient.id}`}>
                   <Mic aria-hidden className="size-4" strokeWidth={1.5} />
@@ -580,12 +586,10 @@ export default async function PatientPage({
               )}
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button asChild>
-                <Link href={`/encontros/novo?patient=${patient.id}`}>
-                  <Mic aria-hidden className="size-5" strokeWidth={1.5} />
-                  Novo encontro
-                </Link>
-              </Button>
+              <NewEncounterButton
+                canRecord={canRecord}
+                href={`/encontros/novo?patient=${patient.id}`}
+              />
               <Button asChild variant="tonal">
                 <Link href={`/pacientes/${patient.id}?tab=dados`}>
                   <Pencil aria-hidden className="size-5" strokeWidth={1.5} />

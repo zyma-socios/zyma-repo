@@ -255,7 +255,11 @@ export function TeamClient({
         onOpenChange={setInviteOpen}
         presetRole={invitePreset}
       />
-      <ChangeRoleDialog member={roleTarget} onOpenChange={() => setRoleTarget(null)} />
+      <ChangeRoleDialog
+        member={roleTarget}
+        isSelf={roleTarget?.userId === currentUserId}
+        onOpenChange={() => setRoleTarget(null)}
+      />
       <RemoveMemberDialog member={removeTarget} onOpenChange={() => setRemoveTarget(null)} />
     </div>
   );
@@ -298,6 +302,9 @@ function MemberActions({
 
   const items = self
     ? [
+        // Trocar o próprio papel é permitido: o servidor (team.ts) só barra TIRAR
+        // o próprio ADMIN. O diálogo desabilita as opções que removem ADMIN.
+        { key: "papel", label: "Trocar papel", danger: false, run: onChangeRole },
         {
           key: "perfil",
           label: "Editar meu perfil",
@@ -306,8 +313,6 @@ function MemberActions({
         },
       ]
     : [
-        // Trocar o PRÓPRIO papel é bloqueado no servidor (a pessoa se
-        // rebaixaria e perderia a gestão), então não é oferecido acima.
         { key: "papel", label: "Trocar papel", danger: false, run: onChangeRole },
         {
           key: "remover",
@@ -522,9 +527,11 @@ function InviteDialog({
 
 function ChangeRoleDialog({
   member,
+  isSelf,
   onOpenChange,
 }: {
   member: TeamMemberRow | null;
+  isSelf: boolean;
   onOpenChange: (o: boolean) => void;
 }) {
   const router = useRouter();
@@ -574,13 +581,24 @@ function ChangeRoleDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ROLE_OPTIONS.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {TEAM_ROLE_LABEL[r]}
-                  </SelectItem>
-                ))}
+                {ROLE_OPTIONS.map((r) => {
+                  // O servidor barra o usuário tirar o próprio ADMIN; espelhamos
+                  // desabilitando as opções que não incluem ADMIN.
+                  const removeAdmin = isSelf && !r.includes("ADMIN");
+                  return (
+                    <SelectItem key={r} value={r} disabled={removeAdmin}>
+                      {TEAM_ROLE_LABEL[r]}
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
+            {isSelf && (
+              <p className="text-sm text-muted">
+                Você pode adicionar Profissional de saúde ao seu papel, mas não
+                remover o próprio acesso de gestão.
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

@@ -25,7 +25,13 @@ const VIEW_KEY = "zyma.inicio-agenda-view";
  * Painel "Consultas de hoje" com toggle Calendário (padrão) / Lista
  * (handoff §2.3). A escolha persiste em localStorage.
  */
-export function AgendaToday({ appointments }: { appointments: TodayAppointment[] }) {
+export function AgendaToday({
+  appointments,
+  canRecord,
+}: {
+  appointments: TodayAppointment[];
+  canRecord: boolean;
+}) {
   const [view, setView] = useState<"calendar" | "list">("calendar");
   useEffect(() => {
     if (localStorage.getItem(VIEW_KEY) === "list") setView("list");
@@ -75,18 +81,20 @@ export function AgendaToday({ appointments }: { appointments: TodayAppointment[]
             title="Nada agendado"
             description="Que tal registrar um encontro avulso?"
             action={
-              <Button asChild size="md">
-                <Link href="/encontros/novo">
-                  <Mic aria-hidden className="size-4" strokeWidth={1.5} />
-                  Novo encontro
-                </Link>
-              </Button>
+              canRecord ? (
+                <Button asChild size="md">
+                  <Link href="/encontros/novo">
+                    <Mic aria-hidden className="size-4" strokeWidth={1.5} />
+                    Novo encontro
+                  </Link>
+                </Button>
+              ) : undefined
             }
           />
         ) : view === "calendar" ? (
-          <DayCalendar appointments={active} />
+          <DayCalendar appointments={active} canRecord={canRecord} />
         ) : (
-          <DayList appointments={active} />
+          <DayList appointments={active} canRecord={canRecord} />
         )}
       </div>
     </section>
@@ -123,7 +131,13 @@ function SegmentButton({
 
 /* ── Visão Calendário: faixas por hora com blocos ─────────────────────── */
 
-function DayCalendar({ appointments }: { appointments: TodayAppointment[] }) {
+function DayCalendar({
+  appointments,
+  canRecord,
+}: {
+  appointments: TodayAppointment[];
+  canRecord: boolean;
+}) {
   const hours = appointments.map((a) => new Date(a.startsAtISO).getHours());
   const from = Math.min(8, ...hours);
   const to = Math.max(18, ...hours);
@@ -142,7 +156,7 @@ function DayCalendar({ appointments }: { appointments: TodayAppointment[] }) {
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               {slot.map((a) => (
-                <AppointmentBlock key={a.id} appointment={a} />
+                <AppointmentBlock key={a.id} appointment={a} canRecord={canRecord} />
               ))}
             </div>
           </li>
@@ -152,7 +166,13 @@ function DayCalendar({ appointments }: { appointments: TodayAppointment[] }) {
   );
 }
 
-function AppointmentBlock({ appointment: a }: { appointment: TodayAppointment }) {
+function AppointmentBlock({
+  appointment: a,
+  canRecord,
+}: {
+  appointment: TodayAppointment;
+  canRecord: boolean;
+}) {
   const time = new Date(a.startsAtISO).toLocaleTimeString("pt-BR", {
     hour: "2-digit",
     minute: "2-digit",
@@ -183,26 +203,32 @@ function AppointmentBlock({ appointment: a }: { appointment: TodayAppointment })
         </Button>
       ) : done ? (
         <Badge variant="neutral">Documentada</Badge>
-      ) : (
+      ) : canRecord ? (
         <Button asChild size="sm">
           <Link href={`/encontros/novo?patient=${a.patientId}&appointment=${a.id}`}>
             <Mic aria-hidden className="size-4" strokeWidth={1.5} />
             Iniciar
           </Link>
         </Button>
-      )}
+      ) : null}
     </div>
   );
 }
 
 /* ── Visão Lista ──────────────────────────────────────────────────────── */
 
-function DayList({ appointments }: { appointments: TodayAppointment[] }) {
+function DayList({
+  appointments,
+  canRecord,
+}: {
+  appointments: TodayAppointment[];
+  canRecord: boolean;
+}) {
   return (
     <ol aria-label="Consultas de hoje em lista" className="flex flex-col divide-y divide-border">
       {appointments.map((a) => (
         <li key={a.id} className="py-1.5 first:pt-0 last:pb-0">
-          <AppointmentBlock appointment={a} />
+          <AppointmentBlock appointment={a} canRecord={canRecord} />
         </li>
       ))}
     </ol>

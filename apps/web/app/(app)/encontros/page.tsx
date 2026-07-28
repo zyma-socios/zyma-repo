@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
+import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Encontros" };
@@ -148,14 +149,12 @@ export default async function EncontrosPage({
                 }`
           }
           actions={
-            canRecord && (
-              <Button asChild variant="tonal" size="lg">
-                <Link href="/encontros/novo">
-                  <Mic aria-hidden className="size-5" strokeWidth={1.5} />
-                  Novo encontro
-                </Link>
-              </Button>
-            )
+            <NewEncounterButton
+              canRecord={canRecord}
+              href="/encontros/novo"
+              variant="tonal"
+              size="lg"
+            />
           }
         />
       </Reveal>

@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { TriangleAlert } from "lucide-react";
+import { Stethoscope, TriangleAlert, Users } from "lucide-react";
 import { can } from "@repo/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
 import { getAiQuota } from "@/lib/ai-quota";
 import { tenantDb } from "@/lib/tenant";
@@ -10,6 +10,7 @@ import { ensureTemplates } from "@/lib/actions/scribe";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
+import { EmptyState } from "@/components/dashboard/empty-state";
 import { NewEncounter } from "@/components/scribe/new-encounter";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +26,39 @@ export default async function NovoEncontroPage({
   searchParams: Promise<{ patient?: string; appointment?: string }>;
 }) {
   const ctx = await requireAppContext();
-  // RBAC no server: só quem cria prontuário grava (matriz §3.1 — MEDICO).
-  if (!can(ctx.memberRole, "prontuario", "create")) redirect("/agenda");
+  // RBAC no server (matriz §3.1). Antes era um redirect mudo para /agenda; agora
+  // explica e aponta o caminho — o acesso direto por URL cai aqui (B29).
+  if (!can(ctx.memberRole, "prontuario", "create")) {
+    return (
+      <div className="relative flex flex-col gap-6">
+        <PageBackdrop />
+        <Reveal>
+          <PageHeader
+            breadcrumbs={[
+              { label: "Encontros", href: "/encontros" },
+              { label: "Novo encontro" },
+            ]}
+            title="Novo encontro"
+          />
+        </Reveal>
+        <Reveal index={1}>
+          <EmptyState
+            icon={<Stethoscope strokeWidth={1.5} />}
+            title="Registrar encontro é do profissional de saúde"
+            description="Sua conta está como Gestão, que não conduz encontros. Se você também atende, mude seu papel para incluir Profissional de saúde."
+            action={
+              <Button asChild>
+                <Link href="/ajustes/usuarios">
+                  <Users aria-hidden className="size-5" strokeWidth={1.5} />
+                  Ir para Ajustes › Usuários
+                </Link>
+              </Button>
+            }
+          />
+        </Reveal>
+      </div>
+    );
+  }
 
   const { patient, appointment } = await searchParams;
   await ensureTemplates();

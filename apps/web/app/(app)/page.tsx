@@ -7,7 +7,6 @@ import {
   FileCheck2,
   FileClock,
   FileText,
-  Mic,
   PenLine,
   UserRoundPlus,
   Users,
@@ -24,6 +23,7 @@ import {
 import { getFirstSteps } from "@/lib/first-steps";
 import { FirstSteps } from "@/components/dashboard/first-steps";
 import { AgendaToday, type TodayAppointment } from "@/components/dashboard/agenda-today";
+import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 import { AnimatedWords } from "@/components/dashboard/animated-text";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
@@ -52,6 +52,9 @@ export default async function InicioPage() {
   // (Épico 14, Bloco 1.3) — senão vai tudo no payload RSC.
   // Fila de rascunhos e contadores são metadado (existe, quando, de quem).
   const canSeeProntuario = can(ctx.memberRole, "prontuario", "read_metadata");
+  // Registrar encontro é do profissional de saúde (matriz §3.1): a gestão vê o
+  // CTA desabilitado com o porquê, em vez de cair num redirect mudo (B29).
+  const canRecord = can(ctx.memberRole, "prontuario", "create");
 
   const now = new Date();
   const weekStart = startOfWeek(now, { weekStartsOn: 1 });
@@ -179,12 +182,11 @@ export default async function InicioPage() {
       {/* 2 — Ações (mobile: dividem a linha inteira) */}
       <Reveal index={1}>
         <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
-          <Button asChild className="w-full sm:w-auto text-xs sm:text-base">
-            <Link href="/encontros/novo">
-              <Mic aria-hidden className="size-5" strokeWidth={1.5} />
-              Novo encontro
-            </Link>
-          </Button>
+          <NewEncounterButton
+            canRecord={canRecord}
+            href="/encontros/novo"
+            className="w-full sm:w-auto text-xs sm:text-base"
+          />
           <Button asChild variant="tonal" className="w-full sm:w-auto text-xs sm:text-base">
             <Link href="/pacientes?novo=1">
               <UserRoundPlus aria-hidden className="size-5" strokeWidth={1.5} />
@@ -203,7 +205,7 @@ export default async function InicioPage() {
 
       {/* 4 — Consultas de hoje */}
       <Reveal index={3}>
-        <AgendaToday appointments={serialized} />
+        <AgendaToday appointments={serialized} canRecord={canRecord} />
       </Reveal>
 
       {/* 5 — Rascunhos para revisar */}
