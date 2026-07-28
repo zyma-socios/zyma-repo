@@ -46,6 +46,42 @@ export function isPreCheckout(status: SubscriptionStatus | null | undefined): bo
   return !status || status === "INCOMPLETE";
 }
 
+/* ── Escolha da clínica da sessão no login (B4) ──────────────────────── */
+
+/**
+ * Um vínculo do usuário anotado com o que decide a clínica ativa no login.
+ * `seatActive` = assento não desativado por downgrade (Épico 21, 1.3.5);
+ * `subscriptionActive` = a assinatura da clínica libera o app. Eixos
+ * INDEPENDENTES: dá para ter assento ativo numa clínica com assinatura bloqueada.
+ */
+export interface SessionOrgCandidate {
+  organizationId: string;
+  seatActive: boolean;
+  subscriptionActive: boolean;
+}
+
+/**
+ * Qual clínica abrir no login (B4). Recebe os vínculos JÁ ordenados por
+ * `createdAt asc` e prefere, em ordem:
+ *   1. assento ativo E assinatura ativa — entra e o app abre direto;
+ *   2. assento ativo — entra (pode cair no gate de cobrança, mas é onde trabalha);
+ *   3. qualquer vínculo — sem assento em lugar nenhum, /acesso-suspenso decide.
+ *
+ * Antes o login pegava o assento ativo MAIS ANTIGO sem olhar a assinatura: quem
+ * tinha uma clínica bloqueada (antiga) e uma ativa (nova) caía sempre na
+ * bloqueada, e deslogar não resolvia — voltava para o mesmo beco. A camada 1 é
+ * a saída do loop. Devolve `undefined` quando não há vínculo nenhum.
+ */
+export function pickSessionOrganization(
+  candidates: readonly SessionOrgCandidate[],
+): string | undefined {
+  return (
+    candidates.find((c) => c.seatActive && c.subscriptionActive)?.organizationId ??
+    candidates.find((c) => c.seatActive)?.organizationId ??
+    candidates[0]?.organizationId
+  );
+}
+
 /* ── Planos (02-regras-de-negocio.md §1.2 — FONTE ÚNICA de preço/limite) ── */
 
 export const PlanIdSchema = z.enum(["SOLO", "CLINICA", "PRO"]);

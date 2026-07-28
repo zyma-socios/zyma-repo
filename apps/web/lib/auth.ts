@@ -2,7 +2,8 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { organization } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
-import { prisma } from "@repo/db";
+import { prisma, withTenant } from "@repo/db";
+import { isSubscriptionActive, pickSessionOrganization } from "@repo/contracts";
 import { ac, roles } from "./permissions";
 import { sendEmail } from "./email";
 
@@ -35,6 +36,23 @@ async function assertDoctorSeatOnAccept(organizationId: string, role: string | n
       `O plano da clínica comporta até ${limit} profissional(is) de saúde. Peça um upgrade à gestão.`,
     );
   }
+}
+
+/**
+ * A assinatura desta clínica libera o app? (B4) Leitura por clínica porque
+ * Subscription tem RLS FORCE — só `withTenant` enxerga a linha. Sem Stripe
+ * configurado (dev) o gate está desligado: devolve false, e a escolha da clínica
+ * cai no assento mais antigo, preservando o comportamento anterior.
+ */
+async function tenantSubscriptionActive(organizationId: string): Promise<boolean> {
+  if (!process.env.STRIPE_SECRET_KEY) return false;
+  const sub = await withTenant(organizationId, (tx) =>
+    tx.subscription.findUnique({
+      where: { tenantId: organizationId },
+      select: { status: true },
+    }),
+  );
+  return isSubscriptionActive(sub?.status);
 }
 
 /**
@@ -146,29 +164,39 @@ export const auth = betterAuth({
       create: {
         before: async (session) => {
           /*
-           * Épico 21, 1.3.8: escolhe a clínica ATIVA mais antiga, não a mais
-           * antiga em absoluto.
+           * Escolhe a clínica ativa da sessão. Duas correções empilhadas:
            *
-           * Antes o critério era só `createdAt`, sem olhar o assento. Um
-           * médico inativo na clínica A e ativo na B cairia justamente na A —
-           * ou seja, na única onde ele NÃO pode entrar — e veria a tela de
-           * acesso suspenso mesmo tendo um workspace válido do outro lado.
+           * Épico 21, 1.3.8 — não basta ser a mais antiga: um médico inativo na
+           * clínica A e ativo na B não pode cair na A (a única onde NÃO entra).
+           *
+           * B4 — nem basta ter assento: quem tem uma clínica bloqueada (antiga)
+           * e uma de assinatura ativa (nova) caía sempre na bloqueada, e deslogar
+           * não resolvia porque o login reescolhia a mesma. Agora a preferência é
+           * assento ativo E assinatura ativa (pickSessionOrganization). A regra
+           * pura mora em @repo/contracts; a leitura da assinatura é por clínica (RLS).
            */
-          const membership =
-            (await prisma.member.findFirst({
-              where: { userId: session.userId, seatState: "ACTIVE" },
-              orderBy: { createdAt: "asc" },
-            })) ??
-            // Sem nenhum vínculo ativo, cai no mais antigo mesmo: aí a tela de
-            // acesso suspenso é a resposta certa, e ela precisa de um tenant
-            // para saber com quem a pessoa deve falar.
-            (await prisma.member.findFirst({
-              where: { userId: session.userId },
-              orderBy: { createdAt: "asc" },
-            }));
-          return {
-            data: { ...session, activeOrganizationId: membership?.organizationId },
-          };
+          const memberships = await prisma.member.findMany({
+            where: { userId: session.userId },
+            orderBy: { createdAt: "asc" },
+            select: { organizationId: true, seatState: true },
+          });
+
+          // Um vínculo só: nada a decidir — não lê assinatura à toa (hot path do
+          // login). Zero vínculos: undefined, como antes.
+          const activeOrganizationId =
+            memberships.length <= 1
+              ? memberships[0]?.organizationId
+              : pickSessionOrganization(
+                  await Promise.all(
+                    memberships.map(async (m) => ({
+                      organizationId: m.organizationId,
+                      seatActive: m.seatState === "ACTIVE",
+                      subscriptionActive: await tenantSubscriptionActive(m.organizationId),
+                    })),
+                  ),
+                );
+
+          return { data: { ...session, activeOrganizationId } };
         },
       },
     },

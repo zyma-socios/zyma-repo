@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isPreCheckout, isSubscriptionActive, type SubscriptionStatus } from "./billing";
+import {
+  isPreCheckout,
+  isSubscriptionActive,
+  pickSessionOrganization,
+  type SessionOrgCandidate,
+  type SubscriptionStatus,
+} from "./billing";
 
 /**
  * `isPreCheckout` é o coração da correção de B2/B3: no onboarding o criador é o
@@ -31,5 +37,48 @@ describe("isPreCheckout — janela antes do checkout (B2/B3)", () => {
     // CANCELED não é pré-checkout (o teto se aplica) e também não libera o app.
     expect(isPreCheckout("CANCELED")).toBe(false);
     expect(isSubscriptionActive("CANCELED")).toBe(false);
+  });
+});
+
+/**
+ * `pickSessionOrganization` é a saída do loop do B4 no login. Bug: o usuário
+ * caía sempre na clínica com assento ativo MAIS ANTIGA, mesmo bloqueada, e
+ * deslogar não ajudava. A regra passa a preferir a de assinatura ativa.
+ */
+describe("pickSessionOrganization — clínica da sessão no login (B4)", () => {
+  it("2 memberships (bloqueada antiga + ativa nova): entra na ATIVA", () => {
+    const candidates: SessionOrgCandidate[] = [
+      { organizationId: "org-antiga", seatActive: true, subscriptionActive: false },
+      { organizationId: "org-nova", seatActive: true, subscriptionActive: true },
+    ];
+    expect(pickSessionOrganization(candidates)).toBe("org-nova");
+  });
+
+  it("nenhuma assinatura ativa: mantém o assento ativo mais antigo (comportamento anterior)", () => {
+    const candidates: SessionOrgCandidate[] = [
+      { organizationId: "org-1", seatActive: true, subscriptionActive: false },
+      { organizationId: "org-2", seatActive: true, subscriptionActive: false },
+    ];
+    expect(pickSessionOrganization(candidates)).toBe("org-1");
+  });
+
+  it("não manda para clínica de assinatura ativa onde o assento foi desativado", () => {
+    const candidates: SessionOrgCandidate[] = [
+      { organizationId: "org-sem-assento", seatActive: false, subscriptionActive: true },
+      { organizationId: "org-trabalho", seatActive: true, subscriptionActive: false },
+    ];
+    expect(pickSessionOrganization(candidates)).toBe("org-trabalho");
+  });
+
+  it("sem assento em lugar nenhum: cai no vínculo mais antigo (acesso-suspenso decide)", () => {
+    const candidates: SessionOrgCandidate[] = [
+      { organizationId: "org-a", seatActive: false, subscriptionActive: false },
+      { organizationId: "org-b", seatActive: false, subscriptionActive: false },
+    ];
+    expect(pickSessionOrganization(candidates)).toBe("org-a");
+  });
+
+  it("sem vínculo nenhum: undefined", () => {
+    expect(pickSessionOrganization([])).toBeUndefined();
   });
 });

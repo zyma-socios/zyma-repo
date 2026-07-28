@@ -23,6 +23,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B8 | 2026-07-28 | 🔴 | scribe | risco clínico | placeholder devolvia prontuário/transcrição falsos e plausíveis sem prefixo; `buildASR` sem guarda de prod; conteúdo demo podia ser aprovado em `ProntuarioEntry` imutável | fix/beta-bugs | corrigido |
 | B5 | 2026-07-28 | 🔴 | scribe | Épico 15 · matriz §5 | `captureMethod` é persistido mas nunca lido de volta → pós-F5 numa gravação de PC a sessão caía no WaitingCard "Aguardando o celular" SEM botão, presa em CAPTURANDO | fix/beta-bugs | corrigido |
 | B6 | 2026-07-28 | 🔴 | scribe | Épico 29 | `finish()` do recorder é async sem try/catch → um throw no upload (rede/CORS) deixava o botão em "Enviando" para sempre; o 2º clique chamava `stop()` num recorder inativo (InvalidStateError) | fix/beta-bugs | corrigido |
+| B4 | 2026-07-28 | 🔴 | billing | arquitetura §10 (gating) · Épico 21 | O ramo não-ADMIN de `cobranca/page.tsx` era só um `<Alert>` sem ação (beco), e o login reescolhia sempre o assento ativo MAIS ANTIGO sem olhar assinatura → membro de clínica bloqueada ficava preso, e deslogar caía na mesma clínica | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -217,3 +218,59 @@ coberto por type-check + lint + revisão; a recuperação em falha foi observada
 vivo (o "Failed to fetch" que antes travava agora cai no catch).
 
 **Status**: corrigido.
+
+## B4 — Loop sem saída da assinatura inativa
+
+**Reportado**: 2026-07-28, beta interno (JV, via `docs/TRIAGEM-BETA.md`) — uma
+conta mostrava "Assinatura da clínica inativa" e qualquer navegação voltava para
+essa mensagem, sem nenhuma saída.
+
+**Reproduzido**: sim (quando o Stripe está configurado). Uma clínica sem linha
+`Subscription`, ou presa em `INCOMPLETE` porque o webhook não sincronizou,
+resolve `isSubscriptionActive(undefined) === false` → o gate de
+`enforceSubscriptionGate` (`billing.ts`) redireciona TODA página de `(app)` para
+`/ajustes/cobranca`.
+
+**Causa raiz**: duas, empilhadas.
+- O ramo não-ADMIN de `app/(app)/ajustes/cobranca/page.tsx` renderizava só um
+  `<Alert>` — sem link, sem botão, sem contato da gestão (o comentário na tela
+  dizia "sem trilha" de propósito). Quem não gerencia cobrança não tinha o que
+  fazer ali.
+- `lib/auth.ts` (`session.create.before`) escolhia o assento ativo MAIS ANTIGO
+  sem olhar a assinatura. Deslogar não resolvia: o login reescolhia a mesma
+  clínica bloqueada. E não existe troca de clínica fora do onboarding
+  (`acesso-suspenso` era o único `setActiveOrganization`).
+
+**Classificação (Passo 3)**: 🐛 bug de código. O app deve sempre oferecer saída —
+a própria `acesso-suspenso` prova que esse padrão é intencional; a tela de
+cobrança bloqueada é que fugia dele.
+
+**Fix** (núcleo — ações 1 e 3 da triagem):
+- `app/(app)/ajustes/cobranca/page.tsx` — o ramo não-ADMIN passa a listar nome +
+  e-mail do(s) ADMIN da clínica (para pedir a regularização) e renderiza
+  `BlockedBillingActions`.
+- `components/ajustes/blocked-billing-actions.tsx` (novo) — saídas reais: trocar
+  para outra clínica onde o assento está ativo (`authClient.organization.setActive`
+  → `/`), "Meu perfil" e "Sair".
+- `packages/contracts/src/billing.ts` — `pickSessionOrganization(candidates)` pura:
+  prefere assento ativo E assinatura ativa; cai para assento ativo, depois para
+  qualquer vínculo. `lib/auth.ts` a consome no login, lendo a assinatura por
+  clínica via `withTenant` (Subscription tem RLS FORCE — leitura em massa não
+  enxergaria a linha) e com short-circuit para o caso de 1 vínculo (hot path).
+- O gate `if (!can(memberRole,"billing","manage"))` **não muda**: o ADMIN segue
+  vendo o checkout normal.
+
+**Regressão**: `packages/contracts/src/billing.test.ts` —
+`pickSessionOrganization`: 2 memberships (bloqueada antiga + ativa nova) → entra
+na ativa; sem assinatura ativa → mantém o assento mais antigo (comportamento
+anterior); não manda para clínica de assinatura ativa onde o assento foi
+desativado; sem assento → vínculo mais antigo; lista vazia → `undefined`. As
+outras duas regressões (≥2 ações de saída no ramo não-ADMIN; ADMIN segue no
+checkout) são de UI, cobertas por type-check + lint + revisão.
+
+**Follow-up (não feito, combinado com o usuário)**: troca de clínica global no
+`AppShell` (ação 2) e alerta via Sentry para tenant preso em `INCOMPLETE` com
+`stripeCustomerId` (ação 4 — depende de cron/dedup, que o projeto não tem; ver B25).
+
+**Status**: corrigido (5 testes de `pickSessionOrganization` verdes + type-check +
+lint). Falta smoke no beta + CI para virar `verificado`.

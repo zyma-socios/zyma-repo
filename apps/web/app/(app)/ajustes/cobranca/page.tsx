@@ -29,6 +29,7 @@ import { getAiQuota } from "@/lib/ai-quota";
 import { getActivePlanPricingMap } from "@/lib/plan-pricing";
 import { openCustomerPortal, startCheckout } from "@/lib/actions/billing";
 import { getClinicExportStatus } from "@/lib/actions/clinical-export";
+import { BlockedBillingActions } from "@/components/ajustes/blocked-billing-actions";
 import { ClinicExportCard } from "@/components/ajustes/clinic-export-card";
 import { PlanPicker } from "@/components/ajustes/plan-picker";
 import { SubscriptionManager } from "@/components/ajustes/subscription-manager";
@@ -79,23 +80,83 @@ export default async function CobrancaPage({
   const subscription = billingProviders.stripe ? await getSubscription(ctx.tenantId) : null;
   const bloqueada = billingProviders.stripe && !isSubscriptionActive(subscription?.status);
 
-  // Página administrativa: não-ADMIN só chega aqui trazido pelo gating — e aí
-  // precisa VER o aviso (redirecionar para "/" criaria loop com o gate).
+  // Página administrativa: não-ADMIN só chega aqui trazido pelo gating. Ele não
+  // gerencia cobrança — então em vez de um beco (só um Alert, como era: B4),
+  // recebe SAÍDAS reais: quem administra a clínica (para pedir a regularização),
+  // troca para outra clínica onde tenha acesso, perfil e sair.
   if (!can(ctx.memberRole, "billing", "manage")) {
     if (!bloqueada) redirect("/");
+
+    const membros = await prisma.member.findMany({
+      where: { organizationId: ctx.tenantId },
+      select: { userId: true, role: true },
+    });
+    const adminIds = membros.filter((m) => m.role.includes("ADMIN")).map((m) => m.userId);
+    const admins = adminIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: adminIds } },
+          select: { name: true, email: true },
+        })
+      : [];
+
+    // Outras clínicas onde o assento está ativo — destino de troca. Não filtra
+    // por assinatura (Subscription tem RLS por clínica): se a outra também
+    // estiver bloqueada, a pessoa cai na tela dela, não neste beco.
+    const outrasClinicas = (
+      await prisma.member.findMany({
+        where: {
+          userId: ctx.userId,
+          seatState: "ACTIVE",
+          NOT: { organizationId: ctx.tenantId },
+        },
+        orderBy: { createdAt: "asc" },
+        include: { organization: { select: { id: true, name: true } } },
+      })
+    ).map((m) => ({ id: m.organization.id, name: m.organization.name }));
+
     return (
-      <>
-        {/* Sem trilha: quem chega aqui pelo gating não acessa /ajustes. */}
-        <PageHeader title="Cobrança" className="mb-6" />
+      <div className="mx-auto flex w-full max-w-lg flex-col gap-6 py-6">
+        <PageHeader title="Cobrança" />
         <Alert>
           <AlertCircle strokeWidth={1.5} />
-          <AlertTitle>Assinatura da clínica inativa</AlertTitle>
+          <AlertTitle>Assinatura de {ctx.clinicName} inativa</AlertTitle>
           <AlertDescription>
-            O acesso ao app está suspenso até a assinatura ser regularizada.
-            Fale com quem administra a clínica {ctx.clinicName}.
+            O acesso a esta clínica fica pausado até a assinatura ser
+            regularizada por quem administra a conta. Seus registros continuam
+            guardados.
           </AlertDescription>
         </Alert>
-      </>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Quem pode regularizar</CardTitle>
+            <CardDescription>
+              {admins.length
+                ? "A cobrança é gerida por quem administra a clínica. Fale com:"
+                : "Fale com quem administra a clínica para reativar o acesso."}
+            </CardDescription>
+          </CardHeader>
+          {admins.length > 0 && (
+            <CardContent>
+              <ul className="flex flex-col gap-3 text-sm">
+                {admins.map((a) => (
+                  <li key={a.email} className="flex flex-col">
+                    <span className="font-medium text-text">{a.name}</span>
+                    <a
+                      href={`mailto:${a.email}`}
+                      className="text-primary hover:underline"
+                    >
+                      {a.email}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          )}
+        </Card>
+
+        <BlockedBillingActions otherClinics={outrasClinicas} />
+      </div>
     );
   }
 
