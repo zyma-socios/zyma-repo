@@ -89,6 +89,19 @@ export const CaptureMethodSchema = z.enum(["CELULAR", "COMPUTADOR", "MANUAL"]);
 export type CaptureMethod = z.infer<typeof CaptureMethodSchema>;
 
 /**
+ * Este aparelho é o que grava, RECONSTRUÍDO do método persistido (B5): o PC
+ * grava em quem escolheu COMPUTADOR; o CELULAR grava no aparelho pareado por QR.
+ * Sem isto, um F5 no desktop perdia a escolha e caía no "Aguardando o celular".
+ * (A escolha ao vivo neste aparelho é somada por fora, via estado local.)
+ */
+export function deviceRecordsCapture(
+  captureMethod: CaptureMethod | null,
+  isPairedDevice: boolean,
+): boolean {
+  return captureMethod === "COMPUTADOR" || (captureMethod === "CELULAR" && isPairedDevice);
+}
+
+/**
  * Tipo de ENCONTRO (Épico 29) — o que o médico está registrando.
  *
  * Até aqui só existia um caminho: gravar a conversa e deixar a IA rascunhar o

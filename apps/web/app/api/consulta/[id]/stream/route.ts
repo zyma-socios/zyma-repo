@@ -57,7 +57,7 @@ export async function GET(
           const row = await withTenant(tenantId, async (tx) => {
             const s = await tx.consultationSession.findUnique({
               where: { id: sessionId },
-              select: { state: true, draftId: true, pairingUsedAt: true },
+              select: { state: true, draftId: true, pairingUsedAt: true, captureMethod: true },
             });
             if (!s) return null;
             // O stream só publica ESTADO e erro de processamento — metadado.
@@ -69,6 +69,7 @@ export async function GET(
             return {
               state: s.state,
               paired: !!s.pairingUsedAt,
+              captureMethod: s.captureMethod,
               draftState: draft?.state ?? null,
               error: draft?.errorMessage ?? null,
             };

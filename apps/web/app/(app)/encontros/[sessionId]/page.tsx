@@ -106,6 +106,7 @@ export default async function ConsultaSessionPage({
           sessionId={sessionId}
           patientName={patient?.name ?? "Paciente"}
           initialState={session.state}
+          captureMethod={session.captureMethod}
           isPairedDevice={isPairedDevice}
           canStart={can(ctx.memberRole, "prontuario", "create")}
           aiBlocked={aiQuota.exhausted}

@@ -21,6 +21,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B29 | 2026-07-28 | 🔴 | encontros | Épico 29 · matriz §3.1 | 5 de 12 links para `/encontros/novo` não checavam o papel, e o guard da página redirecionava a gestão para `/agenda` sem explicar (redirect mudo) | fix/beta-bugs | verificado |
 | B7 | 2026-07-28 | 🔴 | scribe | Épico 21 · scribe-services | `buildLLM` despachava `LLM_ADAPTER=anthropic` antes de checar o kill-switch `ANTHROPIC_LLM_DISABLED` → devolvia adapter sem crédito e o worker derrubava o draft para FALHOU | fix/beta-bugs | corrigido |
 | B8 | 2026-07-28 | 🔴 | scribe | risco clínico | placeholder devolvia prontuário/transcrição falsos e plausíveis sem prefixo; `buildASR` sem guarda de prod; conteúdo demo podia ser aprovado em `ProntuarioEntry` imutável | fix/beta-bugs | corrigido |
+| B5 | 2026-07-28 | 🔴 | scribe | Épico 15 · matriz §5 | `captureMethod` é persistido mas nunca lido de volta → pós-F5 numa gravação de PC a sessão caía no WaitingCard "Aguardando o celular" SEM botão, presa em CAPTURANDO | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -156,3 +157,36 @@ Gemini recebeu a requisição bem formada — parou só na cota externa da conta
 
 **Status**: corrigido (código verificado por testes + adapter ao vivo; E2E
 completo do Gemini pendente de cota da conta Google, que é externa).
+
+## B5 — Sessão de gravação presa em "Aguardando o celular"
+
+**Reportado**: 2026-07-28, beta interno (JV, via `docs/TRIAGEM-BETA.md`) — F5
+durante uma gravação iniciada no computador → "Aguardando o celular…" sem saída,
+sessão presa em CAPTURANDO. Reencontrado ao vivo durante o teste do B7/B8.
+
+**Causa raiz**: o método de captura é persistido (`ConsultationSession.captureMethod`)
+mas NUNCA era lido de volta — o cliente iniciava `method` em `null` no desktop, a
+página não passava o campo e o SSE não o enviava. A condição de "quem grava" era
+lógica morta. Pós-F5 → WaitingCard sem nenhum botão.
+
+**Classificação (Passo 3)**: 🐛 bug de código.
+
+**Fix**:
+- `deviceRecordsCapture(captureMethod, isPairedDevice)` (contracts, testável)
+  reconstrói "quem grava" do método persistido.
+- `page.tsx` passa `captureMethod`; o SSE inclui `captureMethod`; o cliente usa o
+  valor persistido + o sinal local `choseHere` (celular direto, sem QR).
+- WaitingCard ganha SAÍDA — "Voltar a escolher o método" (nova action
+  `reopenMethodChoice`, CAPTURANDO→CONSENTIDA) e "Descartar consulta" — e, quando
+  o celular ainda não conectou, mostra o QR inline (`PairingQr`, reaproveitado do
+  seletor).
+
+**Regressão**: `enums.test.ts` (`deviceRecordsCapture`: COMPUTADOR grava mesmo
+pós-F5; CELULAR só no aparelho pareado; sem método → ninguém). Verificado ao vivo:
+sessão presa em COMPUTADOR + reload → renderiza o Recorder (antes: WaitingCard morto).
+
+**Nota separada (tarefa própria, ligada ao B6)**: os chunks de áudio vivem só em
+memória (`recorder.tsx`, `chunksRef`) → F5 durante a gravação perde o áudio.
+Persistir os chunks é tarefa própria.
+
+**Status**: corrigido (regressão principal verificada ao vivo).

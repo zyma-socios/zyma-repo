@@ -259,6 +259,40 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
   return { ok: true };
 }
 
+/** CAPTURANDO → CONSENTIDA: volta a escolher o método (saída do WaitingCard, B5). */
+export async function reopenMethodChoice(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  const denied = assertCanRecord(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = z.object({ sessionId: z.string().min(1) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Entrada inválida." };
+  const { sessionId } = parsed.data;
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      const s = await tx.consultationSession.findUnique({
+        where: { id: sessionId },
+        select: { state: true, professionalId: true, draftId: true },
+      });
+      if (!s) throw new Error("Sessão não encontrada.");
+      assertSessionAuthor(s, ctx);
+      // Só antes de existir rascunho: uma sessão que já processou não "volta".
+      if (s.state !== "CAPTURANDO" || s.draftId) {
+        throw new Error("Esta consulta não está mais na etapa de captura.");
+      }
+    });
+    await transitionSession(ctx.tenantId, ctx.userId, sessionId, "CONSENTIDA", {
+      captureMethod: null,
+      pairingUsedAt: null, // libera novo pareamento por QR
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Não foi possível voltar." };
+  }
+  revalidatePath(`/encontros/${sessionId}`);
+  return { ok: true };
+}
+
 /** Modo manual: cria o rascunho vazio direto em revisão (pula gravação). */
 export async function startManualEntry(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
