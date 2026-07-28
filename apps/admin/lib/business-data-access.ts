@@ -16,6 +16,13 @@ import {
   type ResolvedEntitlements,
 } from "@repo/contracts";
 import { recordAdminAudit } from "./admin-audit";
+import { getAvgCostCentsPerConsult } from "./env";
+import {
+  currentPeriodSaoPaulo,
+  recentPeriods,
+  saoPauloMonthStartUtc,
+  saoPauloPeriodOf,
+} from "./period";
 
 /**
  * PONTO ÚNICO DE ACESSO A DADO DE NEGÓCIO DO ADMIN (D5, Feature 3.1).
@@ -862,6 +869,220 @@ export async function writePlanEntitlement(
 
     return { plan, key, value, previousValue };
   });
+}
+
+/* ── Dashboard "Início" (redesign): visão agregada de TODAS as clínicas ──── */
+
+/** Janela da série "novos clientes por mês" — 12 meses até o corrente. */
+const DASHBOARD_SERIES_MONTHS = 12;
+
+export interface DashboardPlanUsage {
+  plan: PlanId;
+  /** Assinaturas com status ACTIVE nesse plano. `0` REAL quando não há nenhuma. */
+  activeCount: number;
+}
+
+export interface DashboardMonthlyNewClients {
+  /** Período AAAA-MM (America/Sao_Paulo). */
+  period: string;
+  /** Clínicas criadas nesse mês — contagem REAL de `organization.createdAt`. */
+  count: number;
+}
+
+/**
+ * Agregados do dashboard. TODOS os números rastreiam linhas reais do banco; os
+ * campos `null`/aproximados estão marcados como tais (nunca placeholder que
+ * pareça real). A UI decide o rótulo honesto a partir destes campos.
+ */
+export interface DashboardMetrics {
+  /** Período corrente AAAA-MM (America/Sao_Paulo) — rótulo dos KPIs do mês. */
+  period: string;
+
+  /* ── Métrica 1 — Custo de API do mês (agregado de todas as clínicas) ── */
+  /** Σ `UsageCounter.count` (kind "ai_consults", período corrente). REAL. */
+  aiConsultsTotal: number;
+  /** Custo médio por consulta em centavos (env D2); `null` = env não configurada. */
+  avgCostCentsPerConsult: number | null;
+  /** `aiConsultsTotal × avgCost`; `null` quando o custo é indisponível (env ausente). */
+  apiCostCents: number | null;
+
+  /* ── Métrica 2 — Novos clientes no mês corrente ── */
+  newClientsThisMonth: number;
+
+  /* ── Métrica 3 — MRR (receita mensal recorrente APROXIMADA) ── */
+  /** Assinaturas com status ACTIVE (denominador do MRR). */
+  activeSubscriptions: number;
+  /** Quantas ACTIVE entraram no MRR (plano resolvível). ≤ `activeSubscriptions`. */
+  mrrPricedSubscriptions: number;
+  /** Σ do preço-base mensal-normalizado das ACTIVE, em centavos. Aproximação (ver doc). */
+  mrrCents: number;
+
+  /* ── Métrica 4 — Planos mais usados (ACTIVE por plano) ── */
+  planUsage: DashboardPlanUsage[];
+
+  /* ── Métrica 5 — Série "novos clientes por mês" (12 meses, do + antigo ao atual) ── */
+  newClientsByMonth: DashboardMonthlyNewClients[];
+}
+
+/**
+ * Lê TODOS os agregados do dashboard "Início" numa tacada (redesign, Fase 1).
+ *
+ * TABELAS: `UsageCounter` (uso de IA agregado), `organization` (createdAt),
+ * `Subscription` (plano/intervalo/status), `PlanPricing` (preço ativo D9).
+ * NENHUMA tabela clínica — só plano de negócio, com `select` explícito.
+ *
+ * Auditado como `dashboard.viewed` ANTES de qualquer query (invariante do
+ * módulo: audita-antes-de-devolver, fail-closed).
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * FÓRMULA DE CADA MÉTRICA (rastreabilidade — nada é inventado)
+ *
+ * 1. CUSTO DE API DO MÊS — `apiCostCents`.
+ *    `aiConsultsTotal` = Σ `UsageCounter.count` onde `kind="ai_consults"` e
+ *    `period = currentPeriodSaoPaulo()` (via `aggregate _sum`) — total REAL de
+ *    consultas com IA no mês, somado cross-tenant. Custo = `aiConsultsTotal ×
+ *    getAvgCostCentsPerConsult()`. Se a env não está configurada (retorna
+ *    `null`), `apiCostCents = null` ("indisponível" na UI, mesma disciplina do
+ *    `getEstimatedApiCost`) — mas `aiConsultsTotal` continua REAL e exibível.
+ *
+ * 2. NOVOS CLIENTES DO MÊS — `newClientsThisMonth`.
+ *    `organization.count({ createdAt: { gte: saoPauloMonthStartUtc(period) } })`.
+ *    Fronteira ancorada no início do mês em America/Sao_Paulo (Brasil UTC-3
+ *    fixo → meia-noite SP = 03:00 UTC do dia 1), o MESMO fuso de `period.ts`.
+ *
+ * 3. MRR — `mrrCents` (APROXIMAÇÃO declarada de preço-base).
+ *    Só assinaturas `status === "ACTIVE"` entram (definição de "paga/ativa"):
+ *    TRIALING (ainda não paga), PAST_DUE (em atraso), CANCELED e INCOMPLETE
+ *    ficam FORA da receita. Para cada ACTIVE resolve o preço-base do par
+ *    (plan, interval) por `PlanPricing active=true` (D9) e, na ausência, cai no
+ *    fallback `PLANS` — a MESMA resolução de `readPlanCatalog`. `billingInterval`
+ *    null → tratado como "month". Normaliza anual→mensal: assinatura anual
+ *    contribui `round(base/12)` por mês. Soma em centavos.
+ *      ⚠️ APROXIMAÇÃO: usa o PREÇO-BASE do plano por assinatura, SEM multiplicar
+ *      por `Subscription.quantity`. O preço-base é FLAT por conta (cobre
+ *      `includedDoctors`); assentos extras são um item Stripe SEPARADO
+ *      (`extra_doctor_cents` × médicos além dos inclusos, ver
+ *      apps/web/lib/billing.ts) que a Zyma NÃO guarda faturado localmente. Logo
+ *      isto é uma estimativa de preço-base, não o faturamento real do Stripe —
+ *      a receita de assentos extras não está refletida. ACTIVE sem plano
+ *      resolvido (legado per-seat) fica fora do MRR (`mrrPricedSubscriptions <
+ *      activeSubscriptions`), sem inventar preço.
+ *
+ * 4. PLANOS MAIS USADOS — `planUsage`.
+ *    `subscription.groupBy({ by: ["plan"], where: { status: "ACTIVE" } })`,
+ *    projetado sobre `PLAN_IDS` (planos sem ACTIVE aparecem com `0` real).
+ *
+ * 5. SÉRIE MENSAL — `newClientsByMonth` (12 meses).
+ *    NÃO é receita — a série histórica de MRR é PENDÊNCIA (sem snapshot de
+ *    preços/assinaturas ao longo do tempo, não é reconstruível de forma barata
+ *    e precisa). No lugar, uma série HONESTA e barata: `organization.createdAt`
+ *    da janela de 12 meses, bucketizado por mês em SP (`saoPauloPeriodOf`) —
+ *    contagem de NOVAS clínicas, rotulada como tal na UI (jamais "receita").
+ */
+export async function readDashboardMetrics(
+  adminUserId: string,
+): Promise<DashboardMetrics> {
+  const period = currentPeriodSaoPaulo();
+  const monthStartUtc = saoPauloMonthStartUtc(period);
+  const seriesPeriods = recentPeriods(DASHBOARD_SERIES_MONTHS); // + antigo → atual
+  const seriesStartUtc = saoPauloMonthStartUtc(seriesPeriods[0] ?? period);
+
+  // Invariante do módulo: AUDITA antes de qualquer leitura (US4, fail-closed).
+  await recordAdminAudit({ adminUserId, action: "dashboard.viewed", metadata: { period } });
+
+  const [usageAgg, newClientsThisMonth, activeSubs, activeByPlan, orgsInWindow, activePriceRows] =
+    await Promise.all([
+      // 1) Total de consultas com IA no mês (agregado cross-tenant).
+      prisma.usageCounter.aggregate({
+        where: { kind: AI_CONSULTS_KIND, period },
+        _sum: { count: true },
+      }),
+      // 2) Novos clientes no mês corrente (fronteira ancorada em SP).
+      prisma.organization.count({ where: { createdAt: { gte: monthStartUtc } } }),
+      // 3) Assinaturas ativas p/ o MRR — só plano + intervalo (nada clínico).
+      prisma.subscription.findMany({
+        where: { status: "ACTIVE" },
+        select: { plan: true, billingInterval: true },
+      }),
+      // 4) Contagem de ACTIVE por plano.
+      prisma.subscription.groupBy({
+        by: ["plan"],
+        where: { status: "ACTIVE" },
+        _count: { _all: true },
+      }),
+      // 5) createdAt das clínicas da janela de 12 meses (bucketiza por mês SP).
+      prisma.organization.findMany({
+        where: { createdAt: { gte: seriesStartUtc } },
+        select: { createdAt: true },
+      }),
+      // Preço ATIVO do catálogo (D9) por [plano, intervalo] — base do MRR.
+      prisma.planPricing.findMany({
+        where: { active: true },
+        select: { plan: true, interval: true, unitAmountCents: true },
+      }),
+    ]);
+
+  // ── Métrica 1 — custo de API ──
+  const aiConsultsTotal = usageAgg._sum.count ?? 0;
+  const avgCostCentsPerConsult = getAvgCostCentsPerConsult();
+  const apiCostCents =
+    avgCostCentsPerConsult === null ? null : aiConsultsTotal * avgCostCentsPerConsult;
+
+  // ── Métrica 3 — MRR (preço-base normalizado, ver doc) ──
+  const priceByKey = new Map(
+    activePriceRows.map((r) => [`${r.plan}|${r.interval}`, r.unitAmountCents] as const),
+  );
+  const resolveBaseCents = (plan: PlanId, interval: BillingInterval): number => {
+    const hit = priceByKey.get(`${plan}|${interval}`);
+    if (hit !== undefined) return hit; // preço sincronizado (D9)
+    // Fallback D9 (mesma resolução de readPlanCatalog): cai no PLANS hardcoded.
+    return interval === "year" ? PLANS[plan].annualCents : PLANS[plan].monthlyCents;
+  };
+
+  let mrrCents = 0;
+  let mrrPricedSubscriptions = 0;
+  for (const sub of activeSubs) {
+    const plan = (sub.plan ?? null) as PlanId | null;
+    if (!plan) continue; // ACTIVE sem plano (legado per-seat): fora do MRR, sem inventar preço
+    const interval: BillingInterval = sub.billingInterval === "year" ? "year" : "month"; // null → month
+    const base = resolveBaseCents(plan, interval);
+    mrrCents += interval === "year" ? Math.round(base / 12) : base; // anual→mensal
+    mrrPricedSubscriptions += 1;
+  }
+
+  // ── Métrica 4 — planos mais usados ──
+  const activeCountByPlan = new Map<PlanId, number>();
+  for (const row of activeByPlan) {
+    if (row.plan) activeCountByPlan.set(row.plan as PlanId, row._count._all);
+  }
+  const planUsage: DashboardPlanUsage[] = PLAN_IDS.map((plan) => ({
+    plan,
+    activeCount: activeCountByPlan.get(plan) ?? 0,
+  }));
+
+  // ── Métrica 5 — série "novos clientes por mês" ──
+  const countByPeriod = new Map<string, number>();
+  for (const org of orgsInWindow) {
+    const p = saoPauloPeriodOf(org.createdAt);
+    countByPeriod.set(p, (countByPeriod.get(p) ?? 0) + 1);
+  }
+  const newClientsByMonth: DashboardMonthlyNewClients[] = seriesPeriods.map((p) => ({
+    period: p,
+    count: countByPeriod.get(p) ?? 0,
+  }));
+
+  return {
+    period,
+    aiConsultsTotal,
+    avgCostCentsPerConsult,
+    apiCostCents,
+    newClientsThisMonth,
+    activeSubscriptions: activeSubs.length,
+    mrrPricedSubscriptions,
+    mrrCents,
+    planUsage,
+    newClientsByMonth,
+  };
 }
 
 /* ── Helpers internos ─────────────────────────────────────────────────── */

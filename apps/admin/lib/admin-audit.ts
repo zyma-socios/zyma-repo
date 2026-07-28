@@ -42,7 +42,10 @@ export type AdminAuditAction =
   // comerciais globais (preço sincronizado com o Stripe; capacidade do plano).
   | "plans.viewed"
   | "plan.price_changed"
-  | "plan.entitlement_changed";
+  | "plan.entitlement_changed"
+  // Dashboard "Início" (redesign): leitura agregada de TODAS as clínicas
+  // (custo de IA do mês, novos clientes, MRR, planos ativos, série mensal).
+  | "dashboard.viewed";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */

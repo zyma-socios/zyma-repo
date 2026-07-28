@@ -253,7 +253,7 @@ export function EntitlementEditor({
                     aria-describedby={numberError ? `${numberId}-error` : undefined}
                   />
                   {numberError && (
-                    <p id={`${numberId}-error`} className="text-sm text-danger">
+                    <p id={`${numberId}-error`} className="text-small text-danger">
                       {numberError}
                     </p>
                   )}
@@ -282,7 +282,7 @@ export function EntitlementEditor({
                 aria-describedby={reasonError ? `${reasonId}-error` : undefined}
               />
               {reasonError && (
-                <p id={`${reasonId}-error`} className="text-sm text-danger">
+                <p id={`${reasonId}-error`} className="text-small text-danger">
                   {reasonError}
                 </p>
               )}

@@ -35,8 +35,8 @@ export default async function PlanosPage() {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold text-text">Planos</h1>
-        <p className="text-sm text-muted">
+        <h1 className="text-h1 text-text">Planos</h1>
+        <p className="text-small text-muted">
           Catálogo comercial da Zyma: preço e capacidades por plano. Editar o preço
           cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa
           cópia — assinaturas ativas continuam no preço antigo.
@@ -60,7 +60,7 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between gap-4">
-        <CardTitle as="h2">{entry.name}</CardTitle>
+        <CardTitle as="h2" className="text-h3">{entry.name}</CardTitle>
         <Badge variant="neutral" className="font-mono text-xs">
           {entry.plan}
         </Badge>
@@ -69,7 +69,7 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
       <CardContent className="flex flex-col gap-6">
         {/* ── Preços ────────────────────────────────────────────────────── */}
         <section className="flex flex-col gap-3">
-          <h3 className="text-sm font-semibold text-text-2">Preço</h3>
+          <h3 className="text-label text-text-2">Preço</h3>
           <div className="flex flex-col divide-y divide-border rounded-md border border-border">
             {entry.prices.map((price) => (
               <div
@@ -77,11 +77,11 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
               >
                 <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-text">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-small font-medium text-text">
                       {INTERVAL_LABEL[price.interval]}
                     </span>
-                    <span className="text-base font-semibold text-text">
+                    <span className="text-body font-semibold tabular-nums text-text">
                       {formatBRL(price.unitAmountCents)}
                     </span>
                     <SyncBadge synced={price.source === "db"} />
@@ -115,7 +115,7 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
         {/* ── Capacidades ───────────────────────────────────────────────── */}
         <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-4">
-            <h3 className="text-sm font-semibold text-text-2">Capacidades</h3>
+            <h3 className="text-label text-text-2">Capacidades</h3>
             <PlanEntitlementEditor
               plan={entry.plan}
               planName={entry.name}
@@ -128,7 +128,7 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
                 key={ent.key}
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
               >
-                <dt className="flex items-center gap-2 text-sm text-text-2">
+                <dt className="flex items-center gap-2 text-small text-text-2">
                   {ENTITLEMENTS[ent.key].label}
                   {ent.source === "fallback" && (
                     <Badge variant="neutral" className="text-[10px] uppercase">
@@ -136,7 +136,7 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
                     </Badge>
                   )}
                 </dt>
-                <dd className="text-sm font-medium text-text">
+                <dd className="text-small font-medium text-text">
                   {ENTITLEMENTS[ent.key].format(ent.value)}
                 </dd>
               </div>

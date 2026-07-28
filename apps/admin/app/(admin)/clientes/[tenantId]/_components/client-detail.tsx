@@ -93,7 +93,7 @@ export function ClientDetail({
       <div>
         <Link
           href="/clientes"
-          className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+          className="inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
           Voltar para clientes
@@ -101,7 +101,7 @@ export function ClientDetail({
       </div>
 
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold text-text">{organization.name}</h1>
+        <h1 className="text-h1 text-text">{organization.name}</h1>
         <StatusBadge status={subscription?.status ?? null} />
       </header>
 
@@ -137,37 +137,37 @@ export function ClientDetail({
               </Field>
             </FieldList>
           ) : (
-            <p className="text-sm text-text-2">
+            <p className="text-small text-text-2">
               Clínica sem assinatura — provavelmente em onboarding.
             </p>
           )}
         </Section>
 
         <Section title="Uso do período">
-          <p className="text-xs uppercase tracking-wide text-muted">
+          <p className="text-overline uppercase text-text-2">
             {periodLabel(usage.period)} · consultas com IA
           </p>
           {usage.aiConsultsCount === null ? (
-            <p className="mt-1 text-sm text-text-2">
+            <p className="mt-1 text-small text-text-2">
               Sem uso registrado neste período.
             </p>
           ) : (
-            <p className="mt-1 text-3xl font-semibold tabular-nums text-text">
+            <p className="mt-1 text-h2 tabular-nums text-text">
               {usage.aiConsultsCount}
             </p>
           )}
         </Section>
 
         <Section title="Assentos">
-          <p className="text-xs uppercase tracking-wide text-muted">Membros na clínica</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums text-text">{memberCount}</p>
+          <p className="text-overline uppercase text-text-2">Membros na clínica</p>
+          <p className="mt-1 text-h2 tabular-nums text-text">{memberCount}</p>
         </Section>
       </div>
 
       <ApiCostBlock current={apiCostCurrent} previous={apiCostPrevious} />
 
       <Section title="Capacidades (entitlements)">
-        <p className="-mt-1 mb-3 text-sm text-text-2">
+        <p className="-mt-1 mb-3 text-small text-text-2">
           Valor em vigor por capacidade e de onde ele vem. Exceções deste cliente
           aparecem destacadas.
         </p>
@@ -184,13 +184,13 @@ export function ClientDetail({
                 }`}
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-text">{ENTITLEMENTS[key].label}</p>
+                  <p className="text-small font-medium text-text">{ENTITLEMENTS[key].label}</p>
                   {isOverride && reason ? (
                     <p className="mt-0.5 text-xs text-text-2">Motivo: {reason}</p>
                   ) : null}
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-sm tabular-nums text-text">
+                  <span className="text-small tabular-nums text-text">
                     {ENTITLEMENTS[key].format(entitlements.values[key])}
                   </span>
                   <Badge variant={isOverride ? "warning" : "neutral"}>
@@ -211,15 +211,15 @@ export function ClientDetail({
 
       <Section title="Histórico de plano">
         {planChangeHistory.length === 0 ? (
-          <p className="text-sm text-text-2">Nenhuma mudança de plano registrada.</p>
+          <p className="text-small text-text-2">Nenhuma mudança de plano registrada.</p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {planChangeHistory.map((change) => (
               <li key={change.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
-                <span className="text-sm text-muted tabular-nums">
+                <span className="text-small text-muted tabular-nums">
                   {formatDate(change.createdAt)}
                 </span>
-                <span className="text-sm text-text">
+                <span className="text-small text-text">
                   {planName(change.fromPlan as PlanId | null)} →{" "}
                   {planName(change.toPlan as PlanId)}
                 </span>
@@ -245,7 +245,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle as="h2" className="text-lg">
+        <CardTitle as="h2" className="text-h3">
           {title}
         </CardTitle>
       </CardHeader>
@@ -261,8 +261,8 @@ function FieldList({ children }: { children: React.ReactNode }) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-      <dt className="text-sm text-text-2">{label}</dt>
-      <dd className="text-sm font-medium text-text sm:text-right">{children}</dd>
+      <dt className="text-small text-text-2">{label}</dt>
+      <dd className="text-small font-medium text-text sm:text-right">{children}</dd>
     </div>
   );
 }

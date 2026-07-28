@@ -45,12 +45,12 @@ export function ApiCostBlock({
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle as="h2" className="text-lg">
+        <CardTitle as="h2" className="text-h3">
           Custo estimado de API
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="-mt-1 mb-4 text-sm text-text-2">
+        <p className="-mt-1 mb-4 text-small text-text-2">
           Estimativa de custo de IA (ASR + LLM) — <strong className="font-medium">não é valor medido</strong>.
           {avgCostCents !== null ? (
             <>
@@ -69,7 +69,7 @@ export function ApiCostBlock({
               className="mt-0.5 size-4 shrink-0 text-warning"
               strokeWidth={1.5}
             />
-            <p className="text-sm text-text-2">
+            <p className="text-small text-text-2">
               Estimativa indisponível: a constante de custo médio por consulta não
               está configurada. Defina{" "}
               <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-xs text-text">
@@ -99,7 +99,7 @@ function PeriodCost({
 }) {
   return (
     <div className="rounded-lg border border-border px-4 py-3">
-      <p className="text-xs uppercase tracking-wide text-muted">{label}</p>
+      <p className="text-overline uppercase text-text-2">{label}</p>
       <PeriodBody result={result} />
     </div>
   );
@@ -109,7 +109,7 @@ function PeriodBody({ result }: { result: AdminActionResult<EstimatedApiCost> })
   if (!result.ok) {
     // not_found aqui é improvável (a página já confirmou a clínica); trata como erro brando.
     return (
-      <p className="mt-1 text-sm text-text-2">
+      <p className="mt-1 text-small text-text-2">
         Não foi possível estimar o custo deste período.
       </p>
     );
@@ -123,8 +123,8 @@ function PeriodBody({ result }: { result: AdminActionResult<EstimatedApiCost> })
   if (!data.available) {
     return (
       <>
-        <p className="mt-1 text-lg font-semibold text-text-2">Indisponível</p>
-        <p className="mt-0.5 text-xs text-muted">
+        <p className="mt-1 text-h3 text-text-2">Indisponível</p>
+        <p className="mt-0.5 text-small text-muted">
           {formatPeriodLabel(data.period)} · {consultsLabel} registrada
           {data.aiConsultsCount === 1 ? "" : "s"}
         </p>
@@ -134,7 +134,7 @@ function PeriodBody({ result }: { result: AdminActionResult<EstimatedApiCost> })
 
   return (
     <>
-      <p className="mt-1 text-3xl font-semibold tabular-nums text-text">
+      <p className="mt-1 text-h2 tabular-nums text-text">
         {formatBRL(data.estimatedTotalCents)}
       </p>
       <p className="mt-0.5 text-xs text-muted">

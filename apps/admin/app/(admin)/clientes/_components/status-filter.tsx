@@ -51,7 +51,7 @@ export function StatusFilter({ value }: { value: SubscriptionStatus | null }) {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label id={labelId} className="text-sm font-medium text-text-2">
+      <label id={labelId} className="text-small font-medium text-text-2">
         Filtrar por status
       </label>
       <Select value={value ?? ALL} onValueChange={onChange} disabled={isPending}>
