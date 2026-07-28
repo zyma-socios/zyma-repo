@@ -36,6 +36,16 @@ export function isSubscriptionActive(status: SubscriptionStatus | null | undefin
   return !!status && ACTIVE_SUBSCRIPTION_STATUSES.includes(status);
 }
 
+/**
+ * Diz se a clínica ainda não passou pelo checkout — sem assinatura
+ * (`undefined`/`null`) ou com `INCOMPLETE`. É a janela em que o criador é o
+ * primeiro assento e não existe plano: o teto de profissionais não pode se
+ * aplicar a ele. Assim que a assinatura passa a existir, o teto volta a valer.
+ */
+export function isPreCheckout(status: SubscriptionStatus | null | undefined): boolean {
+  return !status || status === "INCOMPLETE";
+}
+
 /* ── Planos (02-regras-de-negocio.md §1.2 — FONTE ÚNICA de preço/limite) ── */
 
 export const PlanIdSchema = z.enum(["SOLO", "CLINICA", "PRO"]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -70,6 +70,9 @@ function OnboardingFlow() {
   const [atende, setAtende] = useState(true);
   const [crm, setCrm] = useState("");
   const [perfilError, setPerfilError] = useState<string | null>(null);
+  // Guarda a clínica já criada: no retry após um erro, reaproveita em vez de
+  // criar outra (senão cada clique gerava uma clínica órfã).
+  const createdOrgIdRef = useRef<string | null>(null);
 
   const { data: session } = authClient.useSession();
   const userCrm =
@@ -98,24 +101,31 @@ function OnboardingFlow() {
 
   async function onSubmit(values: CreateClinicOnboardingInput) {
     if (!perfil) return;
-    const { data, error } = await authClient.organization.create({
-      name: values.name,
-      // Sufixo aleatório evita colisão de slug entre clínicas homônimas.
-      slug: `${slugify(values.name)}-${Math.random().toString(36).slice(2, 7)}`,
-      metadata: values.specialty ? { specialty: values.specialty } : undefined,
-    });
-    if (error || !data) {
-      form.setError("root", {
-        message: "Não foi possível criar a clínica. Tente novamente.",
+
+    let organizationId = createdOrgIdRef.current;
+    if (!organizationId) {
+      const { data, error } = await authClient.organization.create({
+        name: values.name,
+        // Sufixo aleatório evita colisão de slug entre clínicas homônimas.
+        slug: `${slugify(values.name)}-${Math.random().toString(36).slice(2, 7)}`,
+        metadata: values.specialty ? { specialty: values.specialty } : undefined,
       });
-      return;
+      if (error || !data) {
+        form.setError("root", {
+          message: "Não foi possível criar a clínica. Tente novamente.",
+        });
+        return;
+      }
+      createdOrgIdRef.current = data.id;
+      organizationId = data.id;
     }
+
     // Ativa o tenant na sessão (alimenta o RLS) antes de entrar no app.
-    await authClient.organization.setActive({ organizationId: data.id });
+    await authClient.organization.setActive({ organizationId });
 
     // Papel do criador + CRM + metadata.perfil — decididos no SERVER.
     const res = await completeOnboardingProfile({
-      organizationId: data.id,
+      organizationId,
       perfil,
       atende: willBeMedico,
       crm: needsCrm ? crm.trim() : undefined,
@@ -125,10 +135,12 @@ function OnboardingFlow() {
       return;
     }
 
-    // Self-service pagante (M3): a clínica nasce e o checkout é OFERECIDO na
-    // sequência — a criação da conta nunca fica bloqueada pelo pagamento.
-    router.push(`/ajustes/cobranca?novo=1${planQuery ? `&${planQuery}` : ""}`);
-    router.refresh();
+    // Self-service (M3): a clínica nasce e o checkout é OFERECIDO na sequência,
+    // nunca bloqueia a criação. Navegação DURA (não router.push+refresh): como
+    // acabamos de trocar a clínica ativa (setActive) e cruzar de (onboarding)
+    // para (app), o load completo evita a transição travar e entra já com o
+    // novo tenant no cookie.
+    window.location.href = `/ajustes/cobranca?novo=1${planQuery ? `&${planQuery}` : ""}`;
   }
 
   if (step === "perfil") {

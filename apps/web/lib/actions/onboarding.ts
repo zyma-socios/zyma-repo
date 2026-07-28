@@ -2,9 +2,10 @@
 
 import { headers } from "next/headers";
 import { prisma, withTenant } from "@repo/db";
-import { CompleteOnboardingProfileSchema, can } from "@repo/contracts";
+import { CompleteOnboardingProfileSchema, can, isPreCheckout } from "@repo/contracts";
 import { auth } from "@/lib/auth";
 import { getSession } from "@/lib/tenant";
+import { getSubscription } from "@/lib/billing";
 import { assertDoctorWithinPlan } from "@/lib/actions/team";
 
 /**
@@ -42,6 +43,22 @@ export async function completeOnboardingProfile(
     return { ok: false, error: "Você não administra esta clínica." };
   }
 
+  // Grava perfil + atende ANTES do gate: se um passo adiante falhar, a resposta
+  // do briefing não se perde. Merge preserva specialty etc.
+  const org = await prisma.organization.findUnique({ where: { id: organizationId } });
+  let metadata: Record<string, unknown> = {};
+  try {
+    metadata = org?.metadata ? (JSON.parse(org.metadata) as Record<string, unknown>) : {};
+  } catch {
+    metadata = {};
+  }
+  metadata.perfil = perfil;
+  metadata.atende = atende;
+  await prisma.organization.update({
+    where: { id: organizationId },
+    data: { metadata: JSON.stringify(metadata) },
+  });
+
   const willBeMedico = perfil === "CONSULTORIO" || atende;
 
   if (willBeMedico) {
@@ -57,12 +74,16 @@ export async function completeOnboardingProfile(
       await prisma.user.update({ where: { id: session.user.id }, data: { crm } });
     }
     if (!membership.role.includes("MEDICO")) {
-      // Virar MEDICO consome um assento cobrado — mesmo teto que team.ts aplica
-      // ao promover/convidar. Sem isto, o ADMIN se auto-promovia aqui e furava
-      // o limite do plano, virando médico extra não cobrado (Épico 14, 5.4).
-      const overLimit = await assertDoctorWithinPlan(organizationId);
-      if (overLimit) return { ok: false, error: overLimit };
-      // Via plugin para disparar o syncSeatQuantity (fundador conta como seat).
+      // Antes do checkout não há plano, e a porta de entitlements resolve
+      // capacidade zero (fail-closed): o teto barraria o próprio fundador, que é
+      // o primeiro assento. Só depois do checkout o teto vale — na promoção e no
+      // convite (team.ts), que é o caminho do Épico 14, 5.4.
+      const subscription = await getSubscription(organizationId);
+      if (!isPreCheckout(subscription?.status)) {
+        const overLimit = await assertDoctorWithinPlan(organizationId);
+        if (overLimit) return { ok: false, error: overLimit };
+      }
+      // updateMemberRole via plugin dispara o syncSeatQuantity (fundador = 1 seat).
       await auth.api.updateMemberRole({
         body: {
           memberId: membership.id,
@@ -73,20 +94,6 @@ export async function completeOnboardingProfile(
       });
     }
   }
-
-  // Perfil no metadata da organização (merge — preserva specialty etc.).
-  const org = await prisma.organization.findUnique({ where: { id: organizationId } });
-  let metadata: Record<string, unknown> = {};
-  try {
-    metadata = org?.metadata ? (JSON.parse(org.metadata) as Record<string, unknown>) : {};
-  } catch {
-    metadata = {};
-  }
-  metadata.perfil = perfil;
-  await prisma.organization.update({
-    where: { id: organizationId },
-    data: { metadata: JSON.stringify(metadata) },
-  });
 
   await withTenant(organizationId, (tx) =>
     tx.auditLog.create({
