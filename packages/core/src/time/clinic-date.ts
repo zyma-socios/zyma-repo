@@ -56,3 +56,74 @@ export function clinicGreeting(instant: Date): string {
   if (hour < 18) return "Boa tarde";
   return "Boa noite";
 }
+
+export interface ClinicWallParts {
+  /** Dia sem zero à esquerda, ex.: "23". */
+  day: string;
+  /** Mês por extenso, ex.: "julho". */
+  monthLong: string;
+  /** Mês abreviado SEM ponto, ex.: "jul" (o Intl dá "jul."; date-fns dava "jul"). */
+  monthShort: string;
+  year: string;
+  /** Hora de parede 24h, ex.: "21:30". */
+  time: string;
+}
+
+/**
+ * Partes de parede no fuso da clínica, para compor os formatos variados das
+ * telas (as strings dos `formatClinic*` abaixo reproduzem exatamente o que o
+ * `date-fns` mostrava — só o fuso muda).
+ */
+export function clinicWallParts(instant: Date): ClinicWallParts {
+  const p = clinicParts(instant, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const short = clinicParts(instant, { month: "short" });
+  return {
+    day: p.day ?? "",
+    monthLong: p.month ?? "",
+    monthShort: (short.month ?? "").replace(/\.$/, ""),
+    year: p.year ?? "",
+    time: `${p.hour}:${p.minute}`,
+  };
+}
+
+/** "23 de julho". */
+export function formatClinicDayMonth(instant: Date): string {
+  const p = clinicWallParts(instant);
+  return `${p.day} de ${p.monthLong}`;
+}
+
+/** "23 de julho · 21:30". */
+export function formatClinicDayMonthTime(instant: Date): string {
+  const p = clinicWallParts(instant);
+  return `${p.day} de ${p.monthLong} · ${p.time}`;
+}
+
+/** "23 de julho de 2026 · 21:30". */
+export function formatClinicDayMonthYearTime(instant: Date): string {
+  const p = clinicWallParts(instant);
+  return `${p.day} de ${p.monthLong} de ${p.year} · ${p.time}`;
+}
+
+/** "23 jul". */
+export function formatClinicShortDay(instant: Date): string {
+  const p = clinicWallParts(instant);
+  return `${p.day} ${p.monthShort}`;
+}
+
+/** "23 jul, 21:30". */
+export function formatClinicShortDayTime(instant: Date): string {
+  const p = clinicWallParts(instant);
+  return `${p.day} ${p.monthShort}, ${p.time}`;
+}
+
+/** "23 de jul". */
+export function formatClinicShortDayDe(instant: Date): string {
+  const p = clinicWallParts(instant);
+  return `${p.day} de ${p.monthShort}`;
+}

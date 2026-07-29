@@ -12,6 +12,7 @@ import { prisma } from "@repo/db";
 import { Card } from "@repo/ui/card";
 import { requireAppContext } from "@/lib/app-context";
 import { getSubscription } from "@/lib/billing";
+import { formatClinicDayMonth } from "@/lib/date-format";
 import { tenantDb } from "@/lib/tenant";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -73,10 +74,7 @@ export default async function AjustesPage() {
         planName ? `Plano ${planName}` : "Plano não definido",
         SUBSCRIPTION_STATUS_LABEL[subscription.status],
         subscription.currentPeriodEnd
-          ? `até ${subscription.currentPeriodEnd.toLocaleDateString("pt-BR", {
-              day: "2-digit",
-              month: "long",
-            })}`
+          ? `até ${formatClinicDayMonth(subscription.currentPeriodEnd)}`
           : null,
       ]
         .filter(Boolean)

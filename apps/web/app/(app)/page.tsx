@@ -1,8 +1,4 @@
 import Link from "next/link";
-// `format`/`ptBR` ficam só para a lista de rascunhos (:249) — migração dela é
-// Passada 2 do B9. As janelas/saudação/rótulo do topo vêm do fuso da clínica.
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
 import {
   CalendarClock,
   CalendarRange,
@@ -17,7 +13,13 @@ import { can } from "@repo/contracts";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
-import { clinicGreeting, formatClinicLongDate, zonedDayRangeAt, zonedWeekRange } from "@/lib/date-format";
+import {
+  clinicGreeting,
+  formatClinicLongDate,
+  formatClinicShortDayTime,
+  zonedDayRangeAt,
+  zonedWeekRange,
+} from "@/lib/date-format";
 import { tenantDb } from "@/lib/tenant";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -246,7 +248,7 @@ export default async function InicioPage() {
                         {d.appointment!.patient!.name}
                       </p>
                       <p className="text-xs tabular-nums text-text-2">
-                        {format(d.appointment!.startsAt, "d MMM, HH:mm", { locale: ptBR })}
+                        {formatClinicShortDayTime(d.appointment!.startsAt)}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">

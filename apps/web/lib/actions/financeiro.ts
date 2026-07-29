@@ -41,6 +41,7 @@ import {
 import { tenantDb } from "@/lib/tenant";
 import { buildStorage } from "@/lib/scribe-services";
 import { renderReceiptPdf } from "@/lib/pdf";
+import { formatClinicDate } from "@/lib/date-format";
 
 /**
  * Financeiro v2 (Épico 12) — ledger único FinanceTransaction (§5.2).
@@ -1148,7 +1149,7 @@ export async function issueReceipt(
         clinicName: ctx.clinicName,
         receiptNumber: target.id.slice(-8).toUpperCase(),
         patientName: patient?.name ?? "Paciente da clínica",
-        description: `${target.description} em ${paidAt.toLocaleDateString("pt-BR")}`,
+        description: `${target.description} em ${formatClinicDate(paidAt)}`,
         amountCents: target.amountCents,
         methodLabel: target.method ? PAYMENT_METHOD_LABEL[target.method] : null,
         paidAt,
@@ -1381,10 +1382,7 @@ export interface FinanceExportRow {
 }
 
 function brDate(date: Date | null): string {
-  if (!date) return "";
-  const d = String(date.getDate()).padStart(2, "0");
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  return `${d}/${m}/${date.getFullYear()}`;
+  return date ? formatClinicDate(date) : "";
 }
 
 /**

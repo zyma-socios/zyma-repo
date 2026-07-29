@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
 import { Mic, Stethoscope } from "lucide-react";
 import { ENCOUNTER_TYPE_LABEL, can, type SessionState } from "@repo/contracts";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
@@ -12,6 +10,7 @@ import { cn } from "@repo/ui/cn";
 import { Pagination, resolvePage } from "@repo/ui/pagination";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
+import { formatClinicDayMonthTime } from "@/lib/date-format";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -223,7 +222,7 @@ export default async function EncontrosPage({
                             aquilo é um exame e não uma consulta é a primeira
                             coisa que o olho procura. */}
                         {ENCOUNTER_TYPE_LABEL[s.type]} ·{" "}
-                        {format(s.updatedAt, "d 'de' MMMM · HH:mm", { locale: ptBR })}
+                        {formatClinicDayMonthTime(s.updatedAt)}
                       </p>
                     </div>
                     <Badge variant={STATE_BADGE[s.state]}>{STATE_LABEL[s.state]}</Badge>

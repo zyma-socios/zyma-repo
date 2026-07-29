@@ -3,7 +3,13 @@ import {
   clinicGreeting,
   formatClinicDate,
   formatClinicDateTime,
+  formatClinicDayMonth,
+  formatClinicDayMonthTime,
+  formatClinicDayMonthYearTime,
   formatClinicLongDate,
+  formatClinicShortDay,
+  formatClinicShortDayDe,
+  formatClinicShortDayTime,
   formatClinicTime,
 } from "./clinic-date";
 import { zonedDayRangeAt, zonedWeekRange } from "./sao-paulo";
@@ -42,6 +48,19 @@ describe("formatClinic* — carimbos no fuso da clínica (B9)", () => {
   });
   it("rótulo longo do Início", () => {
     expect(formatClinicLongDate(AT_2130)).toBe("quinta-feira, 23 de julho");
+  });
+});
+
+describe("formatClinic* — formatos das telas reproduzem o date-fns (B9 Passada 2a)", () => {
+  it("dia/mês e variações com hora, no fuso da clínica", () => {
+    expect(formatClinicDayMonth(AT_2130)).toBe("23 de julho");
+    expect(formatClinicDayMonthTime(AT_2130)).toBe("23 de julho · 21:30");
+    expect(formatClinicDayMonthYearTime(AT_2130)).toBe("23 de julho de 2026 · 21:30");
+  });
+  it("formatos curtos (abreviação de mês sem ponto, como o date-fns)", () => {
+    expect(formatClinicShortDay(AT_2130)).toBe("23 jul");
+    expect(formatClinicShortDayTime(AT_2130)).toBe("23 jul, 21:30");
+    expect(formatClinicShortDayDe(AT_2130)).toBe("23 de jul");
   });
 });
 

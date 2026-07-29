@@ -316,11 +316,19 @@ carimbos de PDF (CFM). Não é lacuna de spec: a clínica opera em horário de B
 o dia de Brasília; consulta 21:30 cai no dia civil certo; janela cobre 00:00–23:59
 BRT; semana começa na segunda 00:00 BRT.
 
-**Pendente — Passada 2** (`docs/TRIAGEM-BETA.md` seção 4): demais sites de servidor
-(`app/(app)/ajustes/page.tsx`, `lib/actions/financeiro.ts`, `lib/export-package.ts`,
-`financeiro/types.ts`, `page.tsx:249` da lista de rascunhos, etc.) + a **regra de
-ESLint** proibindo `toLocale*` sem `timeZone` e `format` cru do date-fns em código
-de servidor — ela só pode ser ligada DEPOIS de migrar todos os sites, senão quebra o
-`lint` (--max-warnings 0). É o capstone da Passada 2.
+**Passada 2a — formatação (display)**: 11 sites de servidor que só FORMATAVAM datas
+migrados para novos helpers no fuso da clínica (`clinicWallParts` + `formatClinicDayMonth`/
+`DayMonthTime`/`DayMonthYearTime`/`ShortDay`/`ShortDayTime`/`ShortDayDe` em
+`packages/core/src/time/clinic-date.ts`). As strings exibidas são IDÊNTICAS às do
+`date-fns` (verificado 1:1) — só o fuso muda. Arquivos: `page.tsx:249`,
+`pacientes/[id]/page.tsx` (×5), `encontros/page.tsx`, `ajustes/cobranca/page.tsx`,
+`ajustes/page.tsx`, `lib/actions/financeiro.ts` (×2, incluindo `brDate`). 6 testes novos.
 
-**Status**: corrigido (Passada 1 — testes + type-check + lint verdes). Passada 2 aberta.
+**Pendente — Passada 2b** (`docs/TRIAGEM-BETA.md` seção 4): JANELAS de dia/semana/mês
+calculadas no servidor em UTC (`lib/notifications.ts`, `app/(app)/documentos/page.tsx`,
+`lib/finance.ts` `periodRange`, `app/(app)/financeiro/page.tsx`, `lib/briefing.ts`) +
+a **regra de ESLint** proibindo `toLocaleDateString/TimeString` e `format`/`startOf*`/
+`endOf*` crus do date-fns em código de servidor — ela é o CAPSTONE, só liga DEPOIS de
+migrar todas as janelas, senão quebra o `lint` (--max-warnings 0).
+
+**Status**: corrigido (Passadas 1 + 2a — testes + type-check + lint verdes). Passada 2b aberta.

@@ -1,6 +1,4 @@
 import { redirect } from "next/navigation";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
 import { AlertCircle, CheckCircle2, CreditCard, Info } from "lucide-react";
 import {
   PLANS,
@@ -26,6 +24,7 @@ import {
   getSubscription,
 } from "@/lib/billing";
 import { getAiQuota } from "@/lib/ai-quota";
+import { formatClinicDayMonth } from "@/lib/date-format";
 import { getActivePlanPricingMap } from "@/lib/plan-pricing";
 import { openCustomerPortal, startCheckout } from "@/lib/actions/billing";
 import { getClinicExportStatus } from "@/lib/actions/clinical-export";
@@ -470,7 +469,7 @@ export default async function CobrancaPage({
                 <div>
                   <dt className="text-sm text-muted">{cicloLabel}</dt>
                   <dd className="text-lg font-semibold">
-                    {format(subscription.currentPeriodEnd, "d 'de' MMMM", { locale: ptBR })}
+                    {formatClinicDayMonth(subscription.currentPeriodEnd)}
                   </dd>
                 </div>
               )}

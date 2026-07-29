@@ -1,8 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { differenceInYears, format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { differenceInYears } from "date-fns";
 import { FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
 import { can, DOCUMENT_KIND_LABEL } from "@repo/contracts";
 import { prisma } from "@repo/db";
@@ -16,6 +15,11 @@ import { tenantDb } from "@/lib/tenant";
 import { clinicalAccessFor, readDrafts, readEntries } from "@/lib/clinical-access";
 import { features } from "@/lib/features";
 import { buildPatientBriefing } from "@/lib/briefing";
+import {
+  formatClinicDayMonthYearTime,
+  formatClinicShortDay,
+  formatClinicShortDayDe,
+} from "@/lib/date-format";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { MetricCard, MetricGrid } from "@/components/dashboard/metric-card";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -271,9 +275,7 @@ export default async function PatientPage({
                 className="absolute -left-[1.65rem] top-1.5 size-3 rounded-full border-2 border-surface bg-primary"
               />
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-                {format(a.startsAt, "d 'de' MMMM 'de' yyyy · HH:mm", {
-                  locale: ptBR,
-                })}
+                {formatClinicDayMonthYearTime(a.startsAt)}
               </p>
               <p className="mt-0.5 text-sm font-semibold">
                 Consulta {a.status === "CONCLUIDO" ? "realizada" : "registrada"}
@@ -342,9 +344,7 @@ export default async function PatientPage({
                   {DOCUMENT_KIND_LABEL[doc.kind]}
                 </span>
                 <span className="block text-xs text-text-2">
-                  {format(new Date(doc.createdAtISO), "d 'de' MMM", {
-                    locale: ptBR,
-                  })}
+                  {formatClinicShortDayDe(new Date(doc.createdAtISO))}
                 </span>
               </span>
             </li>
@@ -472,9 +472,7 @@ export default async function PatientPage({
                   {p.titulo ?? "Procedimento"}
                 </p>
                 <p className="text-xs tabular-nums text-text-2">
-                  {format(p.updatedAt, "d 'de' MMMM 'de' yyyy · HH:mm", {
-                    locale: ptBR,
-                  })}
+                  {formatClinicDayMonthYearTime(p.updatedAt)}
                 </p>
               </div>
               <Badge variant={p.state === "APROVADA" ? "primary" : "success"}>
@@ -616,7 +614,7 @@ export default async function PatientPage({
             label="Última consulta"
             value={
               lastAppointment
-                ? format(lastAppointment.startsAt, "d MMM", { locale: ptBR })
+                ? formatClinicShortDay(lastAppointment.startsAt)
                 : "—"
             }
           />
@@ -624,7 +622,7 @@ export default async function PatientPage({
             label="Próximo retorno"
             value={
               nextReturn
-                ? format(nextReturn.startsAt, "d MMM", { locale: ptBR })
+                ? formatClinicShortDay(nextReturn.startsAt)
                 : "—"
             }
           />
