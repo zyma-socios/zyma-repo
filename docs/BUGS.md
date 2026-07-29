@@ -31,6 +31,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B14 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §70) | `Appointment.notes` e `type` já vinham carregados na query da ficha, mas a timeline (`pacientes/[id]/page.tsx`) só renderizava a data + status genérico — sem a observação nem o tipo do agendamento | fix/beta-bugs | corrigido |
 | B17 | 2026-07-29 | 🔵 | copy | **refutado como bug de dados** | Não há filtro por `type: "RETORNO"` em query nenhuma — qualquer agendamento futuro já é pego. O rótulo "retorno" é que enganava (sugeria distinção que não existe). Só copy | fix/beta-bugs | corrigido |
 | B24 | 2026-07-29 | 🟡 | pacientes | lacuna de spec → decisão do dono | Não havia como remover paciente (nem arquivar): `patient:delete` existia na matriz mas sem call-site. Hard delete é proibido com prontuário (CFM 20 anos) | fix/beta-bugs | implementado (falta rodar migration) |
+| B22 | 2026-07-29 | 🟡→P1 | perf | Épico 20/18/28 | **Medido:** não é volume (banco do beta é minúsculo) — é **round-trip × latência**. Cada query tenant-scoped custa ~200ms no Neon sa-east-1 (uma transação por query); o financeiro fazia ~17 SEQUENCIAIS (~3,3s). Local o RTT é ~0, por isso o dev não reproduzia | fix/beta-bugs | corrigido (paralelizado) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -521,3 +522,50 @@ qualquer vínculo → false). Actions/UI → type-check + lint + revisão. `pris
 já rodou (client compila); sem a migration a coluna não existe e quebra em runtime.
 
 **Status**: implementado no código; falta aplicar a migration no dev/prod.
+
+## B22 — Lentidão (financeiro e ficha do paciente)
+
+**Reportado**: reunião de 27/07 (JV + Dudu ao vivo) — telas demoram a abrir; o
+FINANCEIRO é a área mais lenta. O dev não reproduz local.
+
+**Medição (skill testar-sistema, contra o banco do beta, não o seed):** o suspeito do
+prompt (volume: `findMany` sem `select`/`take`) foi **refutado** — o banco do beta é
+minúsculo (paciente "mais pesado" = 9 agendamentos; clínica "mais pesada" = 13
+lançamentos), e `select` vs. sem `select` deu o MESMO tempo. A causa real é
+**round-trip × latência**:
+- `SELECT 1` (RTT puro) ≈ 53ms;
+- **1 query tenant-scoped ≈ 200ms** (o `forTenant` abre uma transação por query:
+  BEGIN + set_config + query + COMMIT ≈ 4 round-trips);
+- 6 queries **sequenciais** = 1200ms; 6 **paralelas** = 200ms.
+
+Local o RTT é ~0 (rápido); no Neon sa-east-1 é ~50ms → cada round-trip sequencial pesa.
+Por isso "o dev não reproduz". O financeiro (ADMIN) fazia **~17 round-trips SEQUENCIAIS**
+(`pageTransactions`, `accountRows`, `byAccount`, `categoryRows`, `members`,
+`professionalUsers`, `before`, `monthlyRaw`, `appts`, `pricingRows`, `inLedger`,
+`rules`, `recurring`, `prev`…) ≈ **3,3s**; a ficha do paciente ~5 ≈ **1s**.
+
+**Classificação (Passo 3)**: 🐛 bug de código (orquestração de queries).
+
+**Fix (mínimo, guiado pelo número — paraleliza queries independentes, não muda lógica)**:
+- `financeiro/page.tsx`: as ~6 queries independentes da abertura numa onda de
+  `Promise.all` (total, transações, contas, saldo/conta, categorias, membros);
+  `pageTransactions`+`professionalUsers` noutra; `before`+`monthlyRaw`;
+  `appts`+`pricingRows`+`inLedger`; `recurring`+`prev`. ~17 sequenciais → ~8 ondas.
+- `pacientes/[id]/page.tsx`: `patient.findUnique` + agendamentos + documentos + as 7
+  contagens de exclusão (B24) numa onda só (todas dependem só de `id`). ~5 → ~3 ondas.
+
+**Regressão / antes-depois (medido no beta, mediana):**
+- **Financeiro (ADMIN): 3333ms → 1517ms** (−1,8s, ~2,2×).
+- **Ficha do paciente (ADMIN): 947ms → 566ms** (−0,4s, ~1,7×).
+- O teste de 200 agendamentos/2000 lançamentos do prompt **não se aplica** — provado que
+  volume não é o gargalo hoje (seria ganho só em escala futura, via `select`/`take`).
+
+**Follow-up (não feito — ganho estrutural de ~4× por query)**: a raiz dos ~200ms/query é
+o `forTenant` (`packages/db/src/tenant.ts`) abrir uma transação POR query. Opções:
+(a) usar `withTenant` uma vez por request e rodar as queries dentro do mesmo contexto
+(cada query passa a ~50ms, mas ficam sequenciais dentro da transação interativa);
+(b) uma extensão que só re-seta `app.current_tenant` quando muda de tenant (raro, é 1
+por request), evitando o BEGIN/COMMIT por query; (c) mover o app/Neon para mais perto,
+ou pooler com menos overhead. Precisa de medição própria e cuidado com RLS/pooler.
+
+**Status**: corrigido (paralelização medida). O follow-up estrutural fica aberto.

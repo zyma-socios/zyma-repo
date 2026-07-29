@@ -114,39 +114,73 @@ export default async function FinanceiroPage({
    * ponto de corte. Offset também deixa ir direto a uma página, que num
    * extrato mensal é o que a pessoa faz.
    */
-  const [total, transactions] = await Promise.all([
-    db.financeTransaction.count({ where: ledgerWhere }),
-    db.financeTransaction.findMany({
-      where: ledgerWhere,
-      select: {
-        id: true,
-        type: true,
-        status: true,
-        amountCents: true,
-        feeCents: true,
-        dueDate: true,
-        paidAt: true,
-      },
-      orderBy: FINANCE_LEDGER_ORDER,
-      // Teto do AGREGADO (não da lista). Era `take: 1000` na consulta que
-      // servia lista e soma ao mesmo tempo; agora a lista é paginada e este
-      // teto só limita quantas linhas entram nos indicadores do período.
-      take: 5000,
-    }),
-  ]);
+  // B22: total, transações do período (agregados), contas, saldo por conta,
+  // categorias e membros da clínica são independentes entre si — uma onda de
+  // Promise.all em vez de ~6 round-trips SEQUENCIAIS (cada um ~200ms no Neon
+  // sa-east-1; local é ~0, por isso o dev não reproduzia). Ver docs/BUGS.md.
+  const [total, transactions, accountRows, byAccount, categoryRows, members] =
+    await Promise.all([
+      db.financeTransaction.count({ where: ledgerWhere }),
+      db.financeTransaction.findMany({
+        where: ledgerWhere,
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          amountCents: true,
+          feeCents: true,
+          dueDate: true,
+          paidAt: true,
+        },
+        orderBy: FINANCE_LEDGER_ORDER,
+        // Teto do AGREGADO (não da lista). Era `take: 1000` na consulta que
+        // servia lista e soma ao mesmo tempo; agora a lista é paginada e este
+        // teto só limita quantas linhas entram nos indicadores do período.
+        take: 5000,
+      }),
+      db.financeAccount.findMany({ orderBy: { createdAt: "asc" } }),
+      // Saldo por conta é agregado da CLÍNICA (ignora o filtro por papel) e só
+      // vale para readAll — senão `null` e o saldo fica zerado abaixo.
+      permissions.readAll
+        ? db.financeTransaction.groupBy({
+            by: ["accountId", "type"],
+            where: { status: "REALIZADO", accountId: { not: null } },
+            _sum: { amountCents: true, feeCents: true },
+          })
+        : Promise.resolve(null),
+      db.financeCategory.findMany({
+        where: { archived: false },
+        orderBy: [{ type: "asc" }, { name: "asc" }],
+      }),
+      prisma.member.findMany({
+        where: { organizationId: ctx.tenantId },
+        select: { userId: true, role: true },
+      }),
+    ]);
 
   const ledgerPage = resolvePage(rawParams.p, total, FINANCE_PER_PAGE);
+  const professionalUserIds = members
+    .filter((m) => parseMemberRoles(m.role).includes("MEDICO"))
+    .map((m) => m.userId);
 
-  const pageTransactions = await db.financeTransaction.findMany({
-    where: ledgerWhere,
-    include: {
-      account: { select: { name: true } },
-      category: { select: { name: true } },
-    },
-    orderBy: FINANCE_LEDGER_ORDER,
-    skip: ledgerPage.skip,
-    take: ledgerPage.take,
-  });
+  // B22: a página do ledger e os nomes dos profissionais (repasses/filtro) são
+  // independentes — em paralelo.
+  const [pageTransactions, professionalUsers] = await Promise.all([
+    db.financeTransaction.findMany({
+      where: ledgerWhere,
+      include: {
+        account: { select: { name: true } },
+        category: { select: { name: true } },
+      },
+      orderBy: FINANCE_LEDGER_ORDER,
+      skip: ledgerPage.skip,
+      take: ledgerPage.take,
+    }),
+    prisma.user.findMany({
+      where: { id: { in: professionalUserIds } },
+      select: { id: true, name: true },
+    }),
+  ]);
 
   // Nomes (auth/domínio) — lookup manual: o ledger guarda ids sem FK.
   const professionalIds = [
@@ -200,22 +234,12 @@ export default async function FinanceiroPage({
     notes: t.notes,
   }));
 
-  // Contas com saldo derivado (inicial + realizado por conta).
-  const accountRows = await db.financeAccount.findMany({
-    orderBy: { createdAt: "asc" },
-  });
-  // Saldo por conta é AGREGADO DA CLÍNICA INTEIRA (ignora o filtro por papel
-  // aplicado às transações acima). A matriz diz "SECRETARIA sem agregados" e o
-  // MEDICO é read_own — então só calculamos para quem tem readAll. Sem isto o
-  // saldo ia como prop no payload RSC e o filtro era só visual na aba
-  // (Épico 14, Bloco 4).
+  // Contas com saldo derivado — `accountRows` e `byAccount` vêm da onda inicial
+  // (B22). Saldo por conta é AGREGADO DA CLÍNICA INTEIRA (ignora o filtro por
+  // papel aplicado às transações acima). A matriz diz "SECRETARIA sem agregados"
+  // e o MEDICO é read_own — por isso `byAccount` é `null` fora de readAll.
   const balanceOf = new Map<string, number>();
-  if (permissions.readAll) {
-    const byAccount = await db.financeTransaction.groupBy({
-      by: ["accountId", "type"],
-      where: { status: "REALIZADO", accountId: { not: null } },
-      _sum: { amountCents: true, feeCents: true },
-    });
+  if (byAccount) {
     for (const g of byAccount) {
       if (!g.accountId) continue;
       const amount = g._sum.amountCents ?? 0;
@@ -237,10 +261,7 @@ export default async function FinanceiroPage({
     balanceCents: permissions.readAll ? a.initialCents + (balanceOf.get(a.id) ?? 0) : 0,
   }));
 
-  const categoryRows = await db.financeCategory.findMany({
-    where: { archived: false },
-    orderBy: [{ type: "asc" }, { name: "asc" }],
-  });
+  // `categoryRows` vem da onda inicial (B22).
   const categories: CategoryOption[] = categoryRows.map((c) => ({
     id: c.id,
     name: c.name,
@@ -249,18 +270,8 @@ export default async function FinanceiroPage({
     archived: c.archived,
   }));
 
-  // Profissionais da clínica (papel MEDICO) para filtros e repasses.
-  const members = await prisma.member.findMany({
-    where: { organizationId: ctx.tenantId },
-    select: { userId: true, role: true },
-  });
-  const professionalUserIds = members
-    .filter((m) => parseMemberRoles(m.role).includes("MEDICO"))
-    .map((m) => m.userId);
-  const professionalUsers = await prisma.user.findMany({
-    where: { id: { in: professionalUserIds } },
-    select: { id: true, name: true },
-  });
+  // Profissionais da clínica (papel MEDICO) para filtros e repasses — `members`
+  // e `professionalUsers` vêm das ondas acima (B22).
   const professionals: ProfessionalOption[] = professionalUsers.map((u) => ({
     id: u.id,
     name: u.name,
@@ -285,25 +296,9 @@ export default async function FinanceiroPage({
       paidAt: t.paidAt,
     });
 
-    // Saldo de abertura do período = iniciais + realizado ANTES de `de`.
-    const before = await db.financeTransaction.groupBy({
-      by: ["type"],
-      where: { status: "REALIZADO", paidAt: { lt: de } },
-      _sum: { amountCents: true, feeCents: true },
-    });
-    let opening = accounts.reduce((s, a) => s + a.initialCents, 0);
-    for (const g of before) {
-      const amount = g._sum.amountCents ?? 0;
-      const fee = g._sum.feeCents ?? 0;
-      opening +=
-        g.type === "RECEITA" ? amount - fee : g.type === "DESPESA" ? -amount : amount;
-    }
-
-    const periodEntries = transactions.map(toEntry);
-    const daily = aggregateDaily(periodEntries, de, ate, opening);
-
     // Recorte de 12 meses no fuso da clínica (B9): a fronteira do mês no fuso
-    // do processo (UTC) começava/terminava 3h fora do mês civil.
+    // do processo (UTC) começava/terminava 3h fora do mês civil. (Puro — antes
+    // das queries para poder paralelizá-las.)
     const nowP = toZonedParts(now);
     const twelveAgo = zonedMonthRange(nowP.year, nowP.month - 11).start;
     /*
@@ -317,29 +312,48 @@ export default async function FinanceiroPage({
      * errado. O recorte de 12 meses é do EIXO X — não é permissão para ignorar
      * o que a pessoa pediu.
      */
-    const monthlyRaw = await db.financeTransaction.findMany({
-      where: {
-        OR: [
-          { status: "REALIZADO", paidAt: { gte: twelveAgo } },
-          {
-            status: "PREVISTO",
-            dueDate: { gte: twelveAgo, lte: zonedMonthRange(nowP.year, nowP.month).end },
-          },
-        ],
-        ...(filter.categoria ? { categoryId: filter.categoria } : {}),
-        ...(filter.conta ? { accountId: filter.conta } : {}),
-        ...(filter.profissional ? { professionalId: filter.profissional } : {}),
-      },
-      select: {
-        type: true,
-        status: true,
-        amountCents: true,
-        feeCents: true,
-        dueDate: true,
-        paidAt: true,
-      },
-      take: 5000,
-    });
+    // B22: saldo de abertura (realizado ANTES de `de`) e o recorte de 12 meses
+    // são independentes — em paralelo.
+    const [before, monthlyRaw] = await Promise.all([
+      db.financeTransaction.groupBy({
+        by: ["type"],
+        where: { status: "REALIZADO", paidAt: { lt: de } },
+        _sum: { amountCents: true, feeCents: true },
+      }),
+      db.financeTransaction.findMany({
+        where: {
+          OR: [
+            { status: "REALIZADO", paidAt: { gte: twelveAgo } },
+            {
+              status: "PREVISTO",
+              dueDate: { gte: twelveAgo, lte: zonedMonthRange(nowP.year, nowP.month).end },
+            },
+          ],
+          ...(filter.categoria ? { categoryId: filter.categoria } : {}),
+          ...(filter.conta ? { accountId: filter.conta } : {}),
+          ...(filter.profissional ? { professionalId: filter.profissional } : {}),
+        },
+        select: {
+          type: true,
+          status: true,
+          amountCents: true,
+          feeCents: true,
+          dueDate: true,
+          paidAt: true,
+        },
+        take: 5000,
+      }),
+    ]);
+    let opening = accounts.reduce((s, a) => s + a.initialCents, 0);
+    for (const g of before) {
+      const amount = g._sum.amountCents ?? 0;
+      const fee = g._sum.feeCents ?? 0;
+      opening +=
+        g.type === "RECEITA" ? amount - fee : g.type === "DESPESA" ? -amount : amount;
+    }
+
+    const periodEntries = transactions.map(toEntry);
+    const daily = aggregateDaily(periodEntries, de, ate, opening);
     const monthly = aggregateMonthly(monthlyRaw.map(toEntry), now, 12);
 
     const recebido = transactions
@@ -383,29 +397,31 @@ export default async function FinanceiroPage({
   let personal: PersonalProjection | null = null;
 
   if (permissions.readAll || permissions.readOwn) {
-    // Uma query só para a agenda do período (sem N+1 por dia).
-    const appts = await db.appointment.findMany({
-      where: {
-        startsAt: { gte: de, lte: ate },
-        ...(isProfessionalOnly ? { doctorId: ctx.userId } : {}),
-      },
-      select: {
-        id: true,
-        startsAt: true,
-        type: true,
-        status: true,
-        doctorId: true,
-      },
-    });
-    const pricingRows = await db.clinicPricing.findMany();
+    // B22: agenda do período, preços e consultas-já-lançadas são independentes
+    // entre si — em paralelo (cada round-trip ao Neon custa ~200ms; ver BUGS.md).
+    const [appts, pricingRows, inLedger] = await Promise.all([
+      db.appointment.findMany({
+        where: {
+          startsAt: { gte: de, lte: ate },
+          ...(isProfessionalOnly ? { doctorId: ctx.userId } : {}),
+        },
+        select: {
+          id: true,
+          startsAt: true,
+          type: true,
+          status: true,
+          doctorId: true,
+        },
+      }),
+      db.clinicPricing.findMany(),
+      // Consultas que JÁ viraram lançamento: excluídas para não contar 2x.
+      db.financeTransaction.findMany({
+        where: { appointmentId: { not: null }, type: "RECEITA" },
+        select: { appointmentId: true },
+      }),
+    ]);
     const priceByType: Record<string, number> = {};
     for (const p of pricingRows) priceByType[p.apptType] = p.priceCents;
-
-    // Consultas que JÁ viraram lançamento: excluídas para não contar 2x.
-    const inLedger = await db.financeTransaction.findMany({
-      where: { appointmentId: { not: null }, type: "RECEITA" },
-      select: { appointmentId: true },
-    });
 
     const revenue = projectRevenue({
       appointments: appts.map((a) => ({
@@ -451,11 +467,22 @@ export default async function FinanceiroPage({
     }
 
     if (permissions.readAll) {
-      // Custo fixo = despesas recorrentes previstas no período.
-      const recurring = await db.financeTransaction.findMany({
-        where: { type: "DESPESA", recurring: true, dueDate: { gte: de, lte: ate } },
-        select: { amountCents: true },
-      });
+      // B22: custo fixo (recorrentes do período) e o mês anterior (variação) são
+      // independentes — em paralelo.
+      const deP = toZonedParts(de);
+      const prevMonth = zonedMonthRange(deP.year, deP.month - 1);
+      const [recurring, prev] = await Promise.all([
+        // Custo fixo = despesas recorrentes previstas no período.
+        db.financeTransaction.findMany({
+          where: { type: "DESPESA", recurring: true, dueDate: { gte: de, lte: ate } },
+          select: { amountCents: true },
+        }),
+        // Mês anterior (fuso da clínica), para a variação.
+        db.financeTransaction.findMany({
+          where: { status: "REALIZADO", paidAt: { gte: prevMonth.start, lte: prevMonth.end } },
+          select: { type: true, amountCents: true },
+        }),
+      ]);
       const fixedCostCents = recurring.reduce((s, r) => s + r.amountCents, 0);
 
       const realizedRevenues = transactions
@@ -478,13 +505,6 @@ export default async function FinanceiroPage({
         realizedRevenueCents: ticket.totalCents,
       });
 
-      // Mês anterior (fuso da clínica), para a variação.
-      const deP = toZonedParts(de);
-      const prevMonth = zonedMonthRange(deP.year, deP.month - 1);
-      const prev = await db.financeTransaction.findMany({
-        where: { status: "REALIZADO", paidAt: { gte: prevMonth.start, lte: prevMonth.end } },
-        select: { type: true, amountCents: true },
-      });
       const prevRevenue = prev
         .filter((t) => t.type === "RECEITA")
         .reduce((s, t) => s + t.amountCents, 0);

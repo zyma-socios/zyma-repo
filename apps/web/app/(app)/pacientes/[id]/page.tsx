@@ -72,24 +72,9 @@ export default async function PatientPage({
   const ctx = await requireAppContext();
   const { id } = await params;
 
-  const db = await tenantDb();
-  const patient = await db.patient.findUnique({
-    where: { id },
-    include: {
-      stage: true,
-      // Opt-in de contato por WhatsApp: existe linha ATIVA de CONTATO_WHATSAPP?
-      consents: {
-        where: { scope: "CONTATO_WHATSAPP", revokedAt: null },
-        select: { id: true },
-        take: 1,
-      },
-    },
-  });
-  if (!patient) notFound();
-
+  // As permissões só dependem do papel (nenhuma query) — resolvidas antes das
+  // leituras para poder paralelizá-las (B22).
   const canEditPatient = can(ctx.memberRole, "patient", "update");
-  const whatsappOptIn = patient.consents.length > 0;
-
   // SECRETARIA não vê documentos clínicos (matriz §3.1) — aba e card somem.
   const canSeeDocuments = can(ctx.memberRole, "document", "read");
   // ...nem conteúdo de prontuário. O rascunho carrega transcrição e prontuário
@@ -102,7 +87,23 @@ export default async function PatientPage({
   // Arquivar/excluir paciente é ADMIN (patient:delete).
   const canManagePatient = can(ctx.memberRole, "patient", "delete");
 
-  const [appointmentsBase, patientDocs] = await Promise.all([
+  const db = await tenantDb();
+  // B22: paciente, agendamentos, documentos e as contagens de exclusão só
+  // dependem de `id` — uma onda de Promise.all em vez de leituras SEQUENCIAIS
+  // (cada round-trip ao Neon custa ~200ms; ver docs/BUGS.md).
+  const [patient, appointmentsBase, patientDocs, deleteLinks] = await Promise.all([
+    db.patient.findUnique({
+      where: { id },
+      include: {
+        stage: true,
+        // Opt-in de contato por WhatsApp: existe linha ATIVA de CONTATO_WHATSAPP?
+        consents: {
+          where: { scope: "CONTATO_WHATSAPP", revokedAt: null },
+          select: { id: true },
+          take: 1,
+        },
+      },
+    }),
     db.appointment.findMany({
       where: { patientId: id },
       orderBy: { startsAt: "desc" },
@@ -113,7 +114,22 @@ export default async function PatientPage({
           orderBy: { createdAt: "desc" },
         })
       : Promise.resolve([]),
+    // Elegibilidade do hard delete (B24) — só ADMIN. Em paralelo, sem custo extra.
+    canManagePatient
+      ? Promise.all([
+          db.consultationSession.count({ where: { patientId: id } }),
+          db.document.count({ where: { patientId: id } }),
+          db.patientShareLink.count({ where: { patientId: id } }),
+          db.consent.count({ where: { patientId: id } }),
+          db.financeTransaction.count({ where: { patientId: id } }),
+          db.whatsAppThread.count({ where: { patientId: id } }),
+          db.clinicalExportJob.count({ where: { patientId: id } }),
+        ])
+      : Promise.resolve(null),
   ]);
+  if (!patient) notFound();
+
+  const whatsappOptIn = patient.consents.length > 0;
 
   /*
    * Rascunhos e notas pelo PONTO ÚNICO (docs/REGRA-ACESSO-DADO-CLINICO.md).
@@ -148,30 +164,20 @@ export default async function PatientPage({
   const nextReturn = future.at(-1) ?? null; // desc → o último é o mais próximo
   const lastAppointment = past[0] ?? null;
 
-  // Elegibilidade do hard delete (B24): só ADMIN, e só quando NADA está vinculado
-  // ao paciente. A action reconfere no servidor — isto aqui só decide o que MOSTRAR.
-  let canDeletePatient = false;
-  if (canManagePatient) {
-    const [cs, doc, sl, co, ft, wt, ej] = await Promise.all([
-      db.consultationSession.count({ where: { patientId: id } }),
-      db.document.count({ where: { patientId: id } }),
-      db.patientShareLink.count({ where: { patientId: id } }),
-      db.consent.count({ where: { patientId: id } }),
-      db.financeTransaction.count({ where: { patientId: id } }),
-      db.whatsAppThread.count({ where: { patientId: id } }),
-      db.clinicalExportJob.count({ where: { patientId: id } }),
-    ]);
-    canDeletePatient = canHardDeletePatient({
+  // Elegibilidade do hard delete (B24): só quando NADA está vinculado. `deleteLinks`
+  // (null fora de ADMIN) veio da onda acima; a action reconfere no servidor.
+  const canDeletePatient =
+    deleteLinks !== null &&
+    canHardDeletePatient({
       appointments: appointmentsBase.length, // já carregado — evita 1 query
-      consultationSessions: cs,
-      documents: doc,
-      shareLinks: sl,
-      consents: co,
-      financeTransactions: ft,
-      whatsAppThreads: wt,
-      exportJobs: ej,
+      consultationSessions: deleteLinks[0],
+      documents: deleteLinks[1],
+      shareLinks: deleteLinks[2],
+      consents: deleteLinks[3],
+      financeTransactions: deleteLinks[4],
+      whatsAppThreads: deleteLinks[5],
+      exportJobs: deleteLinks[6],
     });
-  }
   const documentsCount = patientDocs.length;
 
   // Linhas da aba Documentos (mesmo componente-base da página global).
