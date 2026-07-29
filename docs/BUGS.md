@@ -10,6 +10,18 @@ Severidade: 🔴 crítico (dado/dinheiro/acesso) · 🟡 degradado (funciona mas
 mal) · 🔵 cosmético.
 Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 
+## Pendências abertas (não-código, do dono)
+
+As 3 migrations do beta (`arquivar_paciente` B24, `dono_clinica` B23, `captura_ditado` B27)
+foram **aplicadas** (`migrate:deploy`) e a branch `fix/beta-bugs` foi **mergeada em `dev`**.
+
+- **B25 — ATIVAR os lembretes de WhatsApp.** O código está pronto e mergeado, mas o disparo
+  ainda NÃO acontece até o dono: (1) registrar/aprovar os templates na **Meta** e apontar
+  `WHATSAPP_TEMPLATE_*` (hoje `..._PENDENTE` — é o gargalo, leva dias); (2) setar as envs
+  (`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `NEXT_PUBLIC_FEATURE_WHATSAPP_REMINDERS=1`) +
+  redeploy; (3) rodar `pnpm --filter web whatsapp:schedule` para criar o QStash Schedule.
+  Runbook completo em `docs/RUNBOOK-lembretes-whatsapp.md`.
+
 ## Tabela principal
 
 | ID | Data | Sev | Módulo | SPEC/US afetado | Causa raiz | Fix | Status |
@@ -30,7 +42,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B13 | 2026-07-29 | 🟡 | scribe | Épico 15/29 | O medidor de nível lia zeros: `new AudioContext()` (recorder.tsx) nasce `suspended` (política de autoplay) e não havia `resume()` no repo → barras travadas em 3px. Canvas `aria-hidden`, sem fallback textual. E o ctx vazava no cleanup | fix/beta-bugs | corrigido |
 | B14 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §70) | `Appointment.notes` e `type` já vinham carregados na query da ficha, mas a timeline (`pacientes/[id]/page.tsx`) só renderizava a data + status genérico — sem a observação nem o tipo do agendamento | fix/beta-bugs | corrigido |
 | B17 | 2026-07-29 | 🔵 | copy | **refutado como bug de dados** | Não há filtro por `type: "RETORNO"` em query nenhuma — qualquer agendamento futuro já é pego. O rótulo "retorno" é que enganava (sugeria distinção que não existe). Só copy | fix/beta-bugs | corrigido |
-| B24 | 2026-07-29 | 🟡 | pacientes | lacuna de spec → decisão do dono | Não havia como remover paciente (nem arquivar): `patient:delete` existia na matriz mas sem call-site. Hard delete é proibido com prontuário (CFM 20 anos) | fix/beta-bugs | implementado (falta rodar migration) |
+| B24 | 2026-07-29 | 🟡 | pacientes | lacuna de spec → decisão do dono | Não havia como remover paciente (nem arquivar): `patient:delete` existia na matriz mas sem call-site. Hard delete é proibido com prontuário (CFM 20 anos) | fix/beta-bugs | corrigido (migration aplicada) |
 | B22 | 2026-07-29 | 🟡→P1 | perf | Épico 20/18/28 | **Medido:** não é volume (banco do beta é minúsculo) — é **round-trip × latência**. Cada query tenant-scoped custa ~200ms no Neon sa-east-1 (uma transação por query); o financeiro fazia ~17 SEQUENCIAIS (~3,3s). Local o RTT é ~0, por isso o dev não reproduzia | fix/beta-bugs | corrigido (paralelizado) |
 | B30 | 2026-07-29 | 🟡 | auth | Épico 7 | `apps/web/lib/auth.ts` nunca definia `session.expiresIn`/`updateAge` → herdava o default do Better Auth (7 dias FIXOS); a renovação deslizante é neutralizada em navegação RSC (`nextCookies` pula o refresh) | fix/beta-bugs | corrigido |
 | B1 | 2026-07-29 | 🔴 | auth | Épico 7 | Dois achados: (1) BUG — `email.ts` falhava em SILÊNCIO (no-op sem key; throw engolido pelo background task do Better Auth) → falha real de e-mail sumia sem rastro. (2) O relato "meu e-mail nunca chega" era conta JÁ VERIFICADA via Google (OAuth auto-verifica) → não há verificação a enviar. Entrega funciona (chegou em outros e-mails) | fix/beta-bugs | corrigido |
@@ -41,8 +53,8 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B31 | 2026-07-29 | 🔵 | copy | Épico 26 | Rótulo fixo "Custo por unidade" contradizia o seletor em "Caixa" (a listagem já acertava) | fix/beta-bugs | corrigido |
 | B16 | 2026-07-29 | 🟡 | agenda | design-system-app.md §82 (spec não implementada) | Paciente e profissional no dialog de agendamento eram `<Select>` do Radix, sem busca — e a agenda carrega até 1000 pacientes dentro do select. A spec pedia "Combobox (busca de paciente) via command/popover", mas o DS não tinha Combobox/Command | fix/beta-bugs | corrigido |
 | B15 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §24) | Abas "Visão geral" e "Encontros" da ficha renderizavam o MESMO nó `timeline` (sobreposição 100%); "Encontros" ainda colidia de nome com o `/encontros` da barra lateral (sessões do scribe, outra entidade) | fix/beta-bugs | corrigido |
-| B23 | 2026-07-29 | 🔴 | segurança | lacuna de spec → decisão do dono | `organization`/`member` não guardavam quem criou a clínica; `team.ts` só barrava auto-remoção, então um ADMIN convidado podia remover/rebaixar o fundador (só bloqueado se fosse o ÚLTIMO ADMIN) | fix/beta-bugs | corrigido (falta migration) |
-| B27 | 2026-07-29 | 🟢 feature | scribe | pedido de feature → decisão do dono | Modo ditado: motor (`SCRIBE_DICTATION_PROMPT`, `processDraft({mode})`) já existia e era testado, mas o worker chamava sem `mode`, o job não carregava `mode` e não havia captura/card `DITADO` — os fios não estavam ligados | fix/beta-bugs | corrigido (falta migration) |
+| B23 | 2026-07-29 | 🔴 | segurança | lacuna de spec → decisão do dono | `organization`/`member` não guardavam quem criou a clínica; `team.ts` só barrava auto-remoção, então um ADMIN convidado podia remover/rebaixar o fundador (só bloqueado se fosse o ÚLTIMO ADMIN) | fix/beta-bugs | corrigido (migration aplicada) |
+| B27 | 2026-07-29 | 🟢 feature | scribe | pedido de feature → decisão do dono | Modo ditado: motor (`SCRIBE_DICTATION_PROMPT`, `processDraft({mode})`) já existia e era testado, mas o worker chamava sem `mode`, o job não carregava `mode` e não havia captura/card `DITADO` — os fios não estavam ligados | fix/beta-bugs | corrigido (migration aplicada) |
 | B25 | 2026-07-29 | 🟢 feature | notificações | pedido de feature → decisão do dono | Lembrete no horário nunca disparava: a lógica (`reminder.ts`) e o sweeper existiam, mas o agendamento vivia só num comentário (não versionado), a flag estava desligada e os templates da Meta são placeholders | fix/beta-bugs | corrigido no código (falta env + Meta) |
 | B26 | 2026-07-29 | 🟢 feature | prontuário | expectativa desalinhada + lacuna → decisão do dono | "Editar campos personalizados" = editar o modelo de NOTA (`ProntuarioTemplate` existia no banco, semeado, mas SEM UI). Não é campo novo na ficha (criaria 2º lugar de dado clínico, conflito com export/FHIR) | fix/beta-bugs | corrigido |
 
@@ -796,11 +808,9 @@ Os guards de I/O (team.ts) por type-check + lint + revisão.
 **Follow-up (decisão do dono: NÃO fazer agora)**: cancelar assinatura e exportar acervo
 seguem liberados a qualquer ADMIN.
 
-**PENDENTE DE DEPLOY**: rodar `migrate:deploy` (a coluna `ownerUserId` precisa existir no
-banco). Os tipos do `prisma generate` já geraram; o engine DLL fica travado por outro dev
-server (mesmo caso do B24).
+**Migration**: `20260729010000_dono_clinica` **aplicada** (`migrate:deploy` rodado pelo dono).
 
-**Status**: corrigido (aguarda migration no banco).
+**Status**: corrigido.
 
 ## B27 — Modo ditado (ditar o resumo em vez de gravar a conversa)
 
@@ -832,10 +842,9 @@ Computador e Manual.
 (7 verdes); `process-job.test.ts` e `prompt.test.ts` seguem verdes (18). Type-check nos 4
 pacotes + lint.
 
-**PENDENTE DE DEPLOY**: `migrate:deploy` — a 3ª migration pendente (`captura_ditado`, ADD
-VALUE no enum). Sem ela, escolher "Ditar" quebra em runtime ao gravar `captureMethod=DITADO`.
+**Migration**: `20260729020000_captura_ditado` **aplicada** (ADD VALUE no enum).
 
-**Status**: corrigido (aguarda migration no banco).
+**Status**: corrigido.
 
 ## B25 — Nada dispara quando chega o horário da consulta
 
