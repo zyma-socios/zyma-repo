@@ -37,12 +37,25 @@ entre duas passadas e nunca sairia.
      `WHATSAPP_TEMPLATE_FOLLOWUP`. **Sem template aprovado, nada é enviado** — o gargalo real.
 3. **Ligar a feature** — `NEXT_PUBLIC_FEATURE_WHATSAPP_REMINDERS=1`.
    - É `NEXT_PUBLIC_` (inlined no build): **exige um redeploy** para valer.
-4. **Criar o schedule do QStash** (versionado). Da raiz do repo:
+4. **Criar o schedule do QStash** (versionado). É o ÚLTIMO passo — só depois dos templates
+   aprovados e da flag ligada; antes disso o schedule não faz nada útil.
+
+   `QSTASH_TOKEN` e `NEXT_PUBLIC_APP_URL` aqui são valores de **produção** (o QStash não
+   alcança `localhost`), passados na hora de rodar — **não** vão no `.env.local`. Da raiz do
+   repo:
+
    ```bash
+   # bash / Linux / macOS
    QSTASH_TOKEN=... NEXT_PUBLIC_APP_URL=https://app.zymaclinic.com.br pnpm --filter web whatsapp:schedule
    ```
-   Idempotente: rodar de novo não duplica. Para outro horário, passe o cron como
-   argumento, ex.: `... pnpm --filter web whatsapp:schedule "0,30 6-22 * * *"`.
+   ```powershell
+   # Windows PowerShell
+   $env:QSTASH_TOKEN="..."; $env:NEXT_PUBLIC_APP_URL="https://app.zymaclinic.com.br"; pnpm --filter web whatsapp:schedule
+   ```
+
+   Idempotente: rodar de novo não duplica. Para restringir o horário (poupar compute do Neon),
+   passe o cron como argumento — ex.: `... pnpm --filter web whatsapp:schedule "0,30 6-22 * * *"`
+   (a cada 30 min, só das 6h às 22h).
 
 ## Verificação
 
