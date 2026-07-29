@@ -24,15 +24,15 @@ export const maxDuration = 300;
  * Além disso, remarcação e cancelamento passam a não exigir cancelar mensagem
  * já agendada — a varredura simplesmente relê o estado atual.
  *
- * Fica sob /api/worker/ (não /api/cron/) de propósito: o proxy já libera
- * /api/worker por prefixo. O schedule do QStash é infraestrutura, criado fora
- * daqui — a cada 15 minutos, com o cron `0,15,30,45 * * * *`.
- *   curl -X POST https://qstash.upstash.io/v2/schedules/<APP_URL>/api/worker/whatsapp-sweep \
- *     -H "Authorization: Bearer $QSTASH_TOKEN" \
- *     -H "Upstash-Cron: 0,15,30,45 * * * *"
+ * Fica sob /api/worker/ (o proxy já libera /api/worker por prefixo). O
+ * agendamento é um QStash Schedule que chama este endpoint (POST assinado) a
+ * cada 30 min. O schedule é VERSIONADO (B25): criado/atualizado pelo script
+ * `apps/web/scripts/setup-qstash-schedule.ts` (`pnpm --filter web
+ * whatsapp:schedule`), não mais só num comentário.
  *
- * O intervalo precisa ser MENOR que REMINDER_WINDOW_MIN, senão um lembrete cai
- * entre duas passadas e nunca sai.
+ * Custo: enquanto whatsappRemindersEnabled for falso, cada passada retorna ANTES
+ * de qualquer query — o cron não toca o banco. O intervalo precisa ser MENOR que
+ * REMINDER_WINDOW_MIN, senão um lembrete cai entre duas passadas e nunca sai.
  */
 
 /** Teto por passada. Evita cron eterno; o que sobrar entra na próxima. */

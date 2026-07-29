@@ -43,6 +43,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B15 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §24) | Abas "Visão geral" e "Encontros" da ficha renderizavam o MESMO nó `timeline` (sobreposição 100%); "Encontros" ainda colidia de nome com o `/encontros` da barra lateral (sessões do scribe, outra entidade) | fix/beta-bugs | corrigido |
 | B23 | 2026-07-29 | 🔴 | segurança | lacuna de spec → decisão do dono | `organization`/`member` não guardavam quem criou a clínica; `team.ts` só barrava auto-remoção, então um ADMIN convidado podia remover/rebaixar o fundador (só bloqueado se fosse o ÚLTIMO ADMIN) | fix/beta-bugs | corrigido (falta migration) |
 | B27 | 2026-07-29 | 🟢 feature | scribe | pedido de feature → decisão do dono | Modo ditado: motor (`SCRIBE_DICTATION_PROMPT`, `processDraft({mode})`) já existia e era testado, mas o worker chamava sem `mode`, o job não carregava `mode` e não havia captura/card `DITADO` — os fios não estavam ligados | fix/beta-bugs | corrigido (falta migration) |
+| B25 | 2026-07-29 | 🟢 feature | notificações | pedido de feature → decisão do dono | Lembrete no horário nunca disparava: a lógica (`reminder.ts`) e o sweeper existiam, mas o agendamento vivia só num comentário (não versionado), a flag estava desligada e os templates da Meta são placeholders | fix/beta-bugs | corrigido no código (falta env + Meta) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -834,3 +835,42 @@ pacotes + lint.
 VALUE no enum). Sem ela, escolher "Ditar" quebra em runtime ao gravar `captureMethod=DITADO`.
 
 **Status**: corrigido (aguarda migration no banco).
+
+## B25 — Nada dispara quando chega o horário da consulta
+
+**Reportado**: 2026-07-28, beta interno (JV).
+
+**Causa raiz**: NÃO era bug de lógica — a regra de disparo (`reminder.ts`, pura e testada) e o
+sweeper (`whatsapp-sweep`) já existiam. Três coisas mantinham tudo parado, todas fora do
+código: (1) o agendamento que chama o sweeper vivia só num COMENTÁRIO ("não versionado"); (2)
+a flag `NEXT_PUBLIC_FEATURE_WHATSAPP_REMINDERS` estava desligada; (3) os templates do WhatsApp
+são placeholders `..._PENDENTE` (dependem de aprovação da Meta).
+
+**Classificação (Passo 3)**: 📋 pedido de feature → decisão do dono: lembrete do PACIENTE via
+WhatsApp; agendamento por Vercel Cron.
+
+**Fix (a parte que é código)** — QStash Schedule (o Vercel Cron do Hobby só roda 1×/dia):
+- `apps/web/scripts/setup-qstash-schedule.ts` (`pnpm --filter web whatsapp:schedule`): script
+  idempotente que cria/atualiza o QStash Schedule (a cada 30 min → `POST
+  /api/worker/whatsapp-sweep`). O agendamento deixa de viver só num comentário — vira artefato
+  versionado, independente do plano da Vercel.
+- `whatsapp-sweep/route.ts`: só o comentário do cabeçalho muda — o endpoint já aceitava o POST
+  assinado do QStash (nenhuma mudança de lógica).
+- `docs/RUNBOOK-lembretes-whatsapp.md`: runbook do que ligar (env, Meta, redeploy, schedule) +
+  nota de custo no Neon.
+
+**Custo (dúvida do dono)**: com a feature desligada, cada passada retorna ANTES de qualquer
+query (só um `200` vazio) — zero custo. Ligada, o volume é pequeno; o que pesa é manter o
+compute do Neon acordado, mitigado por cadência de 30 min (padrão) e horário restringível via
+`SWEEP_CRON` (ex.: `0,30 6-22 * * *`).
+
+**O que depende de você (infra/negócio, não código)**:
+- `WHATSAPP_TOKEN`/`WHATSAPP_PHONE_NUMBER_ID` + templates aprovados pela Meta
+  (`WHATSAPP_TEMPLATE_*`, hoje `..._PENDENTE`; aprovação leva dias e é o gargalo real).
+- `NEXT_PUBLIC_FEATURE_WHATSAPP_REMINDERS=1` (exige redeploy) + rodar o script do schedule.
+
+**Regressão**: `reminder.ts` já tem testes (janela/colisão). O sweeper não mudou de lógica —
+type-check + lint.
+
+**Status**: corrigido no código (agendamento versionado via QStash Schedule); o disparo real
+aguarda env + templates da Meta.
