@@ -3,7 +3,12 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { organization } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { prisma, withTenant } from "@repo/db";
-import { isSubscriptionActive, pickSessionOrganization } from "@repo/contracts";
+import {
+  SESSION_EXPIRES_IN_SECONDS,
+  SESSION_UPDATE_AGE_SECONDS,
+  isSubscriptionActive,
+  pickSessionOrganization,
+} from "@repo/contracts";
 import { ac, roles } from "./permissions";
 import { sendEmail } from "./email";
 
@@ -64,6 +69,15 @@ async function tenantSubscriptionActive(organizationId: string): Promise<boolean
  */
 export const auth = betterAuth({
   database: prismaAdapter(prisma, { provider: "postgresql" }),
+
+  // B30: sem isto, herdava o default do Better Auth (7 dias fixos) e o testador
+  // era deslogado cedo demais. `updateAge` só renova via server action — a
+  // navegação RSC não desliza (nextCookies pula o refresh), por isso a janela
+  // (expiresIn) é o que garante o pior caso. Valores em @repo/contracts.
+  session: {
+    expiresIn: SESSION_EXPIRES_IN_SECONDS,
+    updateAge: SESSION_UPDATE_AGE_SECONDS,
+  },
 
   emailAndPassword: {
     enabled: true,

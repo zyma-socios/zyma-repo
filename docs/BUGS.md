@@ -32,6 +32,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B17 | 2026-07-29 | 🔵 | copy | **refutado como bug de dados** | Não há filtro por `type: "RETORNO"` em query nenhuma — qualquer agendamento futuro já é pego. O rótulo "retorno" é que enganava (sugeria distinção que não existe). Só copy | fix/beta-bugs | corrigido |
 | B24 | 2026-07-29 | 🟡 | pacientes | lacuna de spec → decisão do dono | Não havia como remover paciente (nem arquivar): `patient:delete` existia na matriz mas sem call-site. Hard delete é proibido com prontuário (CFM 20 anos) | fix/beta-bugs | implementado (falta rodar migration) |
 | B22 | 2026-07-29 | 🟡→P1 | perf | Épico 20/18/28 | **Medido:** não é volume (banco do beta é minúsculo) — é **round-trip × latência**. Cada query tenant-scoped custa ~200ms no Neon sa-east-1 (uma transação por query); o financeiro fazia ~17 SEQUENCIAIS (~3,3s). Local o RTT é ~0, por isso o dev não reproduzia | fix/beta-bugs | corrigido (paralelizado) |
+| B30 | 2026-07-29 | 🟡 | auth | Épico 7 | `apps/web/lib/auth.ts` nunca definia `session.expiresIn`/`updateAge` → herdava o default do Better Auth (7 dias FIXOS); a renovação deslizante é neutralizada em navegação RSC (`nextCookies` pula o refresh) | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -569,3 +570,31 @@ por request), evitando o BEGIN/COMMIT por query; (c) mover o app/Neon para mais 
 ou pooler com menos overhead. Precisa de medição própria e cuidado com RLS/pooler.
 
 **Status**: corrigido (paralelização medida). O follow-up estrutural fica aberto.
+
+## B30 — Sessão expirando cedo demais
+
+**Reportado**: reunião de 27/07 (Dudu) — "preciso logar de novo toda hora" (~3 dias).
+
+**Causa raiz**: `apps/web/lib/auth.ts` nunca configurou `session.expiresIn`/`updateAge`,
+então herdava o default do Better Auth 1.6.20 (**7 dias FIXOS**, `updateAge` 24h). A
+renovação deslizante existe na lib mas é neutralizada na navegação normal: o
+`nextCookies()` pula o refresh em render RSC, e o app resolve sessão só em RSC — então
+quem só NAVEGA tem 7 dias fixos a partir do login; só uma server action renova o cookie.
+(O "3 dias" do relato não existe no repo — se foi ~3 e não ~7, a causa é de env: alternar
+URL de preview × produção troca o domínio/cookie. Não coberto por esta correção.)
+
+**Classificação (Passo 3)**: 🐛 bug de código (config ausente) + decisão de produto (a
+duração). O sócio pediu "o máximo possível"; **decisão do dono: 15 dias** (equilíbrio com
+o risco de sessão longa em computador compartilhado de clínica).
+
+**Fix**:
+- `packages/contracts/src/auth.ts`: `SESSION_EXPIRES_IN_SECONDS` (15 dias) e
+  `SESSION_UPDATE_AGE_SECONDS` (1 dia), nomeadas e documentadas.
+- `apps/web/lib/auth.ts`: `session: { expiresIn, updateAge }` explícito.
+- Admin (`admin-auth.ts`) NÃO muda — sessão curta de admin é desejável por segurança.
+
+**Regressão**: `packages/contracts/src/auth.test.ts` — piso de duração (a janela cobre
+bem mais que 8 dias; `updateAge` ≤ 1 dia). O comportamento real (sobreviver a 8 dias com
+mock de clock) é lógica interna do Better Auth, fora do runner do `apps/web`.
+
+**Status**: corrigido.
