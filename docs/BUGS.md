@@ -644,9 +644,23 @@ contas que REALMENTE precisam verificar.
 **Regressão**: `email.ts` é fronteira de I/O (Resend + Sentry) sem runner no `apps/web`
 — coberto por type-check + lint + revisão (padrão B6/B10).
 
+**Follow-up de design (pedido do dono ao fechar o B1)**: os e-mails eram texto puro
+("tosco"). Novo `apps/web/lib/email-templates.ts` com layout branded (header verde
+`#006948` + logo `zyma-logo-dark.png` por URL absoluta `NEXT_PUBLIC_APP_URL`, card branco,
+CTA, rodapé; tudo tabela + estilo inline + hex fixo, que é o que sobrevive em cliente de
+e-mail) e duas funções: `verificationEmail(url)` e `welcomeEmail(name?)`. O `auth.ts` passa
+a usar o HTML na verificação e dispara o **e-mail de boas-vindas** via o hook
+`emailVerification.afterEmailVerification` (best-effort em `try/catch`: a conta já está
+verificada, então falha de boas-vindas não derruba o fluxo — e o `captureIssue` do
+`email.ts` ainda registra). Copy revisada (sem travessões, a pedido).
+
+**Confirmação sobre o Google**: criar conta pelo Google é possível (creds
+`GOOGLE_CLIENT_ID/SECRET` configuradas) e **pula a verificação** — o OAuth já traz o e-mail
+verificado. É exatamente a raiz do achado 2 acima.
+
 **Status**: corrigido. O bug de silêncio some; o "e-mail não chega" do dono era conta já
-verificada via Google (não-bug). Se aparecerem falhas reais de e-mail, o Sentry agora
-mostra — monitorar.
+verificada via Google (não-bug). E-mails de verificação/boas-vindas agora são branded. Se
+aparecerem falhas reais de e-mail, o Sentry agora mostra — monitorar.
 
 ## B18–B21, B31 — Leva de copy e navegação (Onda 3)
 

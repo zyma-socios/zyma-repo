@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { ac, roles } from "./permissions";
 import { sendEmail } from "./email";
+import { verificationEmail, welcomeEmail } from "./email-templates";
 
 /**
  * Import DINÂMICO de propósito: lib/billing.ts é `server-only`, e este arquivo
@@ -119,11 +120,17 @@ export const auth = betterAuth({
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
-      await sendEmail({
-        to: user.email,
-        subject: "Verifique seu e-mail",
-        text: `Confirme seu e-mail para ativar a conta: ${url}`,
-      });
+      await sendEmail({ to: user.email, ...verificationEmail(url) });
+    },
+    // Boas-vindas disparado logo após a verificação. Best-effort: a conta já
+    // está verificada quando este hook roda, então uma falha de envio não pode
+    // derrubar o fluxo (o captureIssue do email.ts já registra a falha no Sentry).
+    afterEmailVerification: async (user) => {
+      try {
+        await sendEmail({ to: user.email, ...welcomeEmail(user.name) });
+      } catch {
+        // Silêncio proposital — ver nota acima.
+      }
     },
   },
 
