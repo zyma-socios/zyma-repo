@@ -27,6 +27,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B9 | 2026-07-28 | 🔴 | dados/tempo | sistêmico (sem SPEC) | `packages/core/src/time/sao-paulo.ts` existia mas NENHUMA tela/PDF/dashboard/action usava — Vercel roda em UTC, então `date-fns`/`toLocale*`/`getHours()` no servidor saíam 3h deslocados (carimbo de PDF médico no dia errado, "consultas de hoje" em janela UTC, "Bom dia" às 21h) | fix/beta-bugs | corrigido (P1+2a+2b; servidor 100%) |
 | B10 | 2026-07-28 | 🔴 | export | Épico 23 (LGPD art. 18) + env | `buildStorage()` faz throw em produção sem AWS, engolido pelo catch genérico de `exportPatientRecord` → "Não foi possível gerar a exportação agora." (não distingue config de dado). Além disso a action é síncrona (lê N PDFs do S3 + zip) e a rota do paciente não declarava `maxDuration` | fix/beta-bugs | verificado (env AWS cadastrado; exportou OK) |
 | B12 | 2026-07-29 | 🟡 | pacientes | Épico 20 | Botão "Novo paciente" do empty state era `<Link href="/pacientes?novo=1">`; já em `/pacientes`, a nav soft não remontava o client component e `useState(openNewPatient)` nunca era relido → botão morto | fix/beta-bugs | corrigido |
+| B13 | 2026-07-29 | 🟡 | scribe | Épico 15/29 | O medidor de nível lia zeros: `new AudioContext()` (recorder.tsx) nasce `suspended` (política de autoplay) e não havia `resume()` no repo → barras travadas em 3px. Canvas `aria-hidden`, sem fallback textual. E o ctx vazava no cleanup | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -410,5 +411,32 @@ funcionando.
 
 **Regressão**: UI pura (apps/web sem runner) — type-check + lint + revisão; o fluxo
 externo `?novo=1` fica intacto por construção.
+
+**Status**: corrigido.
+
+## B13 — Gravação não indica captação do microfone
+
+**Reportado**: 2026-07-28, beta interno (JV) — durante a gravação o medidor (32 barras)
+fica parado, sem indicar que o microfone está captando.
+
+**Causa raiz**: `components/scribe/recorder.tsx` cria `new AudioContext()` fora de um
+gesto do usuário (no `useEffect` de mount). Pela política de autoplay ele nasce
+`suspended`, `getByteFrequencyData` devolve zeros e as barras travam no piso de 3px.
+Não existe um único `AudioContext.resume()` no repo. O canvas é `aria-hidden`, sem
+fallback textual. Bônus: o ctx era `const` local, nunca fechado (vazava).
+
+**Classificação (Passo 3)**: 🐛 bug de código.
+
+**Fix**:
+- `packages/core/src/scribe/mic-level.ts` (novo): `micLevelFromTimeDomain` (RMS) e
+  `isMicHearing` — puras e testáveis.
+- `recorder.tsx`: `audioCtxRef` guarda o contexto; `resume()` best-effort após o
+  `getUserMedia` e `resume()` confiável no clique de "Começar a gravar"; `close()` no
+  cleanup. Aviso textual `role="status"` ("Captando áudio"; durante a gravação, "Não
+  estamos ouvindo nada" após 3s de silêncio — não dispara no "pronto" para não dar
+  falso alarme com o contexto ainda suspenso).
+
+**Regressão**: `mic-level.test.ts` (RMS + `isMicHearing`) — a lógica de verdade. O
+ciclo `resume()`/`close()` é I/O de Web Audio → revisão.
 
 **Status**: corrigido.

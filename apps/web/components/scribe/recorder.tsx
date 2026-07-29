@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Mic, MicOff, Pause, Play, Square } from "lucide-react";
 import { toast } from "sonner";
+import { isMicHearing, micLevelFromTimeDomain } from "@repo/core";
 import { Button } from "@repo/ui/button";
 import { finalizeRecording, getAudioUploadUrl } from "@/lib/actions/scribe";
 
@@ -25,6 +26,8 @@ export function Recorder({
   const [state, setState] = useState<RecState>("pedindo-permissao");
   const [elapsed, setElapsed] = useState(0);
   const [peekOpen, setPeekOpen] = useState(false);
+  /** Aviso textual do microfone (canvas é aria-hidden) — B13. */
+  const [micHint, setMicHint] = useState<"captando" | "mudo" | null>(null);
 
   const mediaRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -33,6 +36,12 @@ export function Recorder({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef(0);
+  // B13: o AudioContext precisa de resume() num gesto (nasce suspended pela
+  // política de autoplay). Guardado em ref para dar resume no clique e close no
+  // cleanup. `levelRef`/`lastSoundRef` alimentam o aviso textual sem re-render.
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const levelRef = useRef(0);
+  const lastSoundRef = useRef(0);
 
   /* ── permissão + medidor de nível (teste de microfone) ─────────────── */
 
@@ -47,11 +56,16 @@ export function Recorder({
         }
         mediaRef.current = stream;
         const ctx = new AudioContext();
+        audioCtxRef.current = ctx;
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 128;
         source.connect(analyser);
         analyserRef.current = analyser;
+        // Best-effort: em alguns navegadores o getUserMedia dá ativação de
+        // usuário e o medidor de preview já fica vivo. Onde não dá (iOS Safari),
+        // o resume confiável acontece no clique de "Começar a gravar".
+        await ctx.resume().catch(() => {});
         setState("pronto");
         drawWave();
       } catch {
@@ -63,6 +77,8 @@ export function Recorder({
       cancelAnimationFrame(rafRef.current);
       if (timerRef.current) clearInterval(timerRef.current);
       mediaRef.current?.getTracks().forEach((t) => t.stop());
+      // Fecha o AudioContext (antes vazava: era const local, nunca fechado).
+      void audioCtxRef.current?.close().catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -77,9 +93,15 @@ export function Recorder({
     const g = canvas.getContext("2d");
     if (!g) return;
     const data = new Uint8Array(analyser.frequencyBinCount);
+    const timeData = new Uint8Array(analyser.fftSize);
 
     const frame = () => {
       analyser.getByteFrequencyData(data);
+      // Nível real (RMS) para o aviso textual — B13.
+      analyser.getByteTimeDomainData(timeData);
+      const level = micLevelFromTimeDomain(timeData);
+      levelRef.current = level;
+      if (isMicHearing(level)) lastSoundRef.current = Date.now();
       const { width, height } = canvas;
       g.clearRect(0, 0, width, height);
       const bars = 32;
@@ -106,11 +128,37 @@ export function Recorder({
     }
   }, []);
 
+  /* ── aviso textual do microfone (B13) ──────────────────────────────── */
+
+  useEffect(() => {
+    // Durante a GRAVAÇÃO o contexto já foi resumido no clique — aí "sem som por
+    // 3s" é um alerta real. No "pronto" o contexto pode estar suspenso ainda, e
+    // um "não ouvimos nada" seria falso; então só mostramos "captando".
+    if (state === "gravando") {
+      const id = setInterval(() => {
+        const heard = isMicHearing(levelRef.current) || Date.now() - lastSoundRef.current < 3000;
+        setMicHint(heard ? "captando" : "mudo");
+      }, 500);
+      return () => clearInterval(id);
+    }
+    if (state === "pronto") {
+      const id = setInterval(() => {
+        setMicHint(isMicHearing(levelRef.current) ? "captando" : null);
+      }, 500);
+      return () => clearInterval(id);
+    }
+    setMicHint(null);
+  }, [state]);
+
   /* ── controles ─────────────────────────────────────────────────────── */
 
-  function start() {
+  async function start() {
     const stream = mediaRef.current;
     if (!stream) return;
+    // Gesto do usuário: resume confiável do AudioContext (nasce suspended). Sem
+    // isto o medidor fica em zero e o médico não vê que está captando (B13).
+    await audioCtxRef.current?.resume().catch(() => {});
+    lastSoundRef.current = Date.now();
     const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
       : "audio/webm";
@@ -271,13 +319,26 @@ export function Recorder({
 
         <canvas ref={canvasRef} width={280} height={56} aria-hidden className="opacity-90" />
 
+        {/* Nível textual — o canvas é aria-hidden, então este é o único sinal
+            de captação para leitor de tela e o fallback quando as barras não
+            desenham (B13). */}
+        <p role="status" aria-live="polite" className="min-h-4 text-center text-xs">
+          {micHint === "captando" ? (
+            <span className="text-mint">Captando áudio</span>
+          ) : micHint === "mudo" ? (
+            <span className="text-danger">Não estamos ouvindo nada — verifique o microfone.</span>
+          ) : (
+            ""
+          )}
+        </p>
+
         <p className="text-center text-xs opacity-60">
           Olhe para o paciente. A Zyma cuida do registro.
         </p>
 
         <div className="flex items-center gap-3">
           {state === "pronto" && (
-            <Button type="button" size="lg" onClick={start} className="min-w-44">
+            <Button type="button" size="lg" onClick={() => void start()} className="min-w-44">
               <Mic aria-hidden className="size-5" strokeWidth={1.5} />
               Começar a gravar
             </Button>

@@ -53,6 +53,8 @@ export {
 } from "./prontuario/process-job";
 // Escolha de adapter do scribe (decisão pura, testável — B7/B8)
 export * from "./scribe/adapter-choice";
+// Nível do microfone (medidor de gravação — B13)
+export * from "./scribe/mic-level";
 
 /* Observabilidade (Épico 24) — logger com scrubbing de PHI/segredo na fonte. */
 export {
