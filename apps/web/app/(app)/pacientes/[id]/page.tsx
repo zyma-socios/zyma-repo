@@ -443,12 +443,52 @@ export default async function PatientPage({
     </Card>
   ) : null;
 
+  // "Visão geral" mostra só os últimos encontros + link para o histórico
+  // completo (B15): antes renderizava a timeline inteira, idêntica à aba
+  // "Histórico". A prévia é compacta de propósito — as ações (revisar rascunho,
+  // ver prontuário) vivem no histórico.
+  const RECENT_LIMIT = 3;
+  const recentEncounters =
+    past.length === 0 ? (
+      timeline
+    ) : (
+      <>
+        <ol className="relative flex flex-col gap-5 border-l-2 border-border pl-5">
+          {past.slice(0, RECENT_LIMIT).map((a) => (
+            <li key={a.id} className="relative">
+              <span
+                aria-hidden
+                className="absolute -left-[1.65rem] top-1.5 size-3 rounded-full border-2 border-surface bg-primary"
+              />
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                {formatClinicDayMonthYearTime(a.startsAt)} · {APPT_TYPE_LABEL[a.type]}
+              </p>
+              <p className="mt-0.5 text-sm font-semibold">
+                Consulta {a.status === "CONCLUIDO" ? "realizada" : "registrada"}
+              </p>
+              {a.notes && <p className="mt-1 text-sm text-text-2">{a.notes}</p>}
+            </li>
+          ))}
+        </ol>
+        {past.length > RECENT_LIMIT && (
+          <div className="mt-6 pl-5">
+            <Link
+              href={`/pacientes/${patient.id}?tab=consultas`}
+              className="inline-flex items-center gap-1 rounded-sm text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Ver todos os encontros ({past.length})
+            </Link>
+          </div>
+        )}
+      </>
+    );
+
   const overview = (
     <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
       {/* <1024: calendário acima do histórico (handoff §7). */}
       <div className="order-2 min-w-0 lg:order-1">
-        <h2 className="mb-4 text-h2">Histórico de encontros</h2>
-        {timeline}
+        <h2 className="mb-4 text-h2">Encontros recentes</h2>
+        {recentEncounters}
       </div>
       <div className="order-1 flex flex-col gap-4 lg:order-2">
         {calendarCard}

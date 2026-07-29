@@ -39,6 +39,8 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B20 | 2026-07-29 | 🔵 | copy | Épico 15 | "gate da gravação" era jargão. (Dúvida do Dudu resolvida: o modal lista todos os pacientes porque É o seletor de paciente do encontro — não é vazamento) | fix/beta-bugs | corrigido |
 | B21 | 2026-07-29 | 🔵 | copy | Épico 20/2 | Textos expunham estado interno ("chega com o scribe", "portal do Stripe... mexem no seu prontuário") | fix/beta-bugs | corrigido |
 | B31 | 2026-07-29 | 🔵 | copy | Épico 26 | Rótulo fixo "Custo por unidade" contradizia o seletor em "Caixa" (a listagem já acertava) | fix/beta-bugs | corrigido |
+| B16 | 2026-07-29 | 🟡 | agenda | design-system-app.md §82 (spec não implementada) | Paciente e profissional no dialog de agendamento eram `<Select>` do Radix, sem busca — e a agenda carrega até 1000 pacientes dentro do select. A spec pedia "Combobox (busca de paciente) via command/popover", mas o DS não tinha Combobox/Command | fix/beta-bugs | corrigido |
+| B15 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §24) | Abas "Visão geral" e "Encontros" da ficha renderizavam o MESMO nó `timeline` (sobreposição 100%); "Encontros" ainda colidia de nome com o `/encontros` da barra lateral (sessões do scribe, outra entidade) | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -693,5 +695,64 @@ acima de tudo).
   coluna "unidades por embalagem" (decisão de produto, seção 5 da triagem).
 
 **Regressão**: copy/UI puros → type-check + lint + revisão de texto.
+
+**Status**: corrigido.
+
+## B16 — Sem busca de paciente/profissional no agendamento
+
+**Reportado**: 2026-07-28, beta interno (JV). No dialog de novo agendamento não dá para
+digitar/filtrar — só rolar a lista.
+
+**Causa raiz**: `components/agenda/appointment-dialog.tsx` usava `<Select>` do Radix (sem
+typeahead) para paciente (`:151`) e profissional (`:239`), e `agenda/page.tsx:34` carrega
+`take: 1000` pacientes para dentro desse select. O `docs/design-system-app.md:82` já
+especificava "Combobox (busca de paciente) via command/popover", mas o design system não
+tinha Combobox/Command (só `popover.tsx` + `input.tsx`) — **spec não implementada**, não
+lacuna.
+
+**Classificação (Passo 3)**: 📋→🐛 — a regra existia na spec do DS; faltava o componente.
+
+**Decisão do dono**: Combobox no client (busca sobre a lista já carregada), sem dependência
+nova nem backend — suficiente para a escala do beta.
+
+**Fix**: novo `packages/ui/src/combobox.tsx` (Radix Popover + input de busca + lista
+filtrada; sem acento via `normalize`, navegação por teclado, lista renderizada limitada a
+`MAX_VISIBLE=50` — a busca é que estreita). `appointment-dialog.tsx` troca os dois
+`<Select>` (paciente e profissional) por `<Combobox>` com opções memoizadas. Duração segue
+`<Select>` (lista curta e fixa).
+
+**Follow-up aberto**: busca no servidor (remove o `take: 1000` e escala para qualquer
+tamanho de clínica) fica para quando alguma clínica passar de ~1000 pacientes.
+
+**Regressão**: componente de UI sem runner no `apps/web` → type-check (web + ui) + lint +
+revisão. Smoke ao vivo no beta: abrir o agendamento, digitar parte do nome, selecionar.
+
+**Status**: corrigido.
+
+## B15 — "Visão geral" e "Encontros" mostram a mesma coisa
+
+**Reportado**: 2026-07-28, beta interno (JV) — a diferença entre as duas abas não fica
+clara.
+
+**Causa raiz**: na ficha do paciente (`pacientes/[id]/page.tsx`) as abas "Visão geral"
+(`overview`) e "Encontros" (`consultas`) renderizavam o MESMO nó `timeline` — a primeira na
+coluna esquerda (+ calendário/briefing/docs na lateral), a segunda sozinha. Sobreposição de
+100%. Agravante de nomenclatura: "Encontros" nomeava a aba (`Appointment`) e também o item
+`/encontros` da barra lateral (`ConsultationSession`, sessões do scribe) — duas entidades,
+mesmo nome. `handoff-dashboard.md:24` mandava não fundir.
+
+**Classificação (Passo 3)**: 🐛 bug de código (abas idênticas) + nomenclatura (decisão do
+dono).
+
+**Decisão do dono**: diferenciar + renomear.
+
+**Fix**: `patient-tabs.tsx` renomeia a aba `consultas` de "Encontros" para **"Histórico"**
+(o valor do param segue `consultas` para não quebrar links). `page.tsx`: a "Visão geral"
+passa a mostrar só os **últimos 3 encontros** (prévia compacta, sem as ações de rascunho) +
+link "Ver todos os encontros (N)" que leva à aba "Histórico"; a `timeline` completa fica só
+no "Histórico". Cada aba ganha função própria e o nome deixa de colidir com a barra lateral.
+
+**Regressão**: UI sem runner → type-check + lint + revisão. Smoke ao vivo: abrir a ficha,
+conferir prévia na Visão geral + lista completa no Histórico.
 
 **Status**: corrigido.

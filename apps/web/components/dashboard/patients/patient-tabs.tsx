@@ -46,7 +46,10 @@ export function PatientTabs({
     <Tabs value={tab} onValueChange={onChange}>
       <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
         <TabsTrigger value="visao-geral">Visão geral</TabsTrigger>
-        <TabsTrigger value="consultas">Encontros</TabsTrigger>
+        {/* "Histórico" (não "Encontros"): o rótulo colidia com o /encontros da
+            barra lateral, que lista outra entidade (sessões do scribe). O valor
+            do param segue "consultas" para não quebrar links existentes (B15). */}
+        <TabsTrigger value="consultas">Histórico</TabsTrigger>
         <TabsTrigger value="procedimentos">Procedimentos</TabsTrigger>
         <TabsTrigger value="documentos">Documentos</TabsTrigger>
         <TabsTrigger value="dados">Dados</TabsTrigger>
