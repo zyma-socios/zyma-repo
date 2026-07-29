@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { can, parseMemberRoles, removesLastAdmin } from "./permissions";
+import {
+  can,
+  isOwnerProtectedFrom,
+  parseMemberRoles,
+  removesLastAdmin,
+} from "./permissions";
 
 describe("parseMemberRoles", () => {
   it("parseia papel simples e composto (CSV com espaços)", () => {
@@ -11,6 +16,28 @@ describe("parseMemberRoles", () => {
   it("ignora segmentos desconhecidos (menor privilégio)", () => {
     expect(parseMemberRoles("owner,MEDICO")).toEqual(["MEDICO"]);
     expect(parseMemberRoles("")).toEqual([]);
+  });
+});
+
+describe("isOwnerProtectedFrom", () => {
+  const OWNER = "user_owner";
+  const OTHER = "user_admin";
+
+  it("protege o dono quando outro ADMIN age sobre ele", () => {
+    expect(isOwnerProtectedFrom(OWNER, OWNER, OTHER)).toBe(true);
+  });
+
+  it("não protege quando o próprio dono age (ele mesmo decide seu papel)", () => {
+    expect(isOwnerProtectedFrom(OWNER, OWNER, OWNER)).toBe(false);
+  });
+
+  it("não protege alvo que não é o dono", () => {
+    expect(isOwnerProtectedFrom(OTHER, OWNER, OWNER)).toBe(false);
+  });
+
+  it("desligado quando a clínica não tem dono carimbado (nulo)", () => {
+    expect(isOwnerProtectedFrom(OWNER, null, OTHER)).toBe(false);
+    expect(isOwnerProtectedFrom(OWNER, undefined, OTHER)).toBe(false);
   });
 });
 

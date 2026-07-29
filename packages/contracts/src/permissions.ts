@@ -131,6 +131,22 @@ export function removesLastAdmin(
 }
 
 /**
+ * O alvo de uma ação de equipe é o DONO da clínica e quem age NÃO é ele? (B23)
+ *
+ * Protege o fundador/pagante de outros ADMINs: sem isto, um ADMIN convidado
+ * remove ou rebaixa quem criou a clínica. Puro para ser testável e usado igual
+ * na remoção e na troca de papel. `ownerUserId` nulo (clínica antiga sem dono
+ * carimbado) desliga a proteção — o backfill da migration cobre as existentes.
+ */
+export function isOwnerProtectedFrom(
+  targetUserId: string,
+  ownerUserId: string | null | undefined,
+  actorUserId: string,
+): boolean {
+  return !!ownerUserId && targetUserId === ownerUserId && actorUserId !== ownerUserId;
+}
+
+/**
  * Checagem central de permissão. Considera TODOS os segmentos do papel
  * composto — basta um papel conceder. String vazia/desconhecida nega tudo.
  */

@@ -8,6 +8,7 @@ import {
   InviteMemberSchema,
   UpdateMemberRoleSchema,
   can,
+  isOwnerProtectedFrom,
   parseMemberRoles,
   removesLastAdmin,
   type SeatCostPreview,
@@ -297,6 +298,19 @@ export async function updateMemberRole(input: unknown): Promise<ActionResult> {
   const currentRoles = parseMemberRoles(member.role);
   const nextRoles = parseMemberRoles(role);
 
+  // B23: o dono da clínica é protegido. Só ele mexe no próprio papel, e nem ele
+  // pode deixar de ser gestão (ADMIN) — senão a clínica ficaria sem dono ADMIN.
+  const ownerOrg = await prisma.organization.findUnique({
+    where: { id: ctx.tenantId },
+    select: { ownerUserId: true },
+  });
+  if (isOwnerProtectedFrom(member.userId, ownerOrg?.ownerUserId, ctx.userId)) {
+    return { ok: false, error: "Só o dono da clínica pode alterar o próprio papel." };
+  }
+  if (member.userId === ownerOrg?.ownerUserId && !nextRoles.includes("ADMIN")) {
+    return { ok: false, error: "O dono da clínica não pode deixar de ser gestão." };
+  }
+
   if (member.userId === ctx.userId && !nextRoles.includes("ADMIN")) {
     return {
       ok: false,
@@ -354,6 +368,14 @@ export async function removeMember(memberId: string): Promise<ActionResult> {
   // Guard-rail de produto: remover a si mesmo, não (evita clínica órfã por acidente).
   if (member.userId === ctx.userId) {
     return { ok: false, error: "Você não pode remover a si mesmo da clínica." };
+  }
+  // B23: o dono da clínica não pode ser removido por outro ADMIN.
+  const ownerOrg = await prisma.organization.findUnique({
+    where: { id: ctx.tenantId },
+    select: { ownerUserId: true },
+  });
+  if (isOwnerProtectedFrom(member.userId, ownerOrg?.ownerUserId, ctx.userId)) {
+    return { ok: false, error: "O dono da clínica não pode ser removido." };
   }
 
   try {

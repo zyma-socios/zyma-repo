@@ -28,7 +28,7 @@ export default async function UsuariosPage() {
     }),
     prisma.organization.findUnique({
       where: { id: ctx.tenantId },
-      select: { metadata: true },
+      select: { metadata: true, ownerUserId: true },
     }),
   ]);
 
@@ -45,6 +45,7 @@ export default async function UsuariosPage() {
     <TeamClient
       perfil={perfil === "CONSULTORIO" ? "CONSULTORIO" : "CLINICA"}
       currentUserId={ctx.userId}
+      ownerUserId={org?.ownerUserId ?? null}
       members={members.map((m) => ({
         id: m.id,
         userId: m.userId,

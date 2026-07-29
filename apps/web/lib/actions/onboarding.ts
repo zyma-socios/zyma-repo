@@ -56,7 +56,13 @@ export async function completeOnboardingProfile(
   metadata.atende = atende;
   await prisma.organization.update({
     where: { id: organizationId },
-    data: { metadata: JSON.stringify(metadata) },
+    data: {
+      metadata: JSON.stringify(metadata),
+      // Carimba o dono na 1ª conclusão do onboarding (B23, first-write-wins):
+      // quem conclui aqui é o criador (validado acima via organization:update).
+      // Depois de gravado é imutável — a proteção do dono depende disso.
+      ...(org?.ownerUserId ? {} : { ownerUserId: session.user.id }),
+    },
   });
 
   const willBeMedico = perfil === "CONSULTORIO" || atende;

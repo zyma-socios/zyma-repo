@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { MailPlus, MoreHorizontal, ShieldCheck, UserRound } from "lucide-react";
+import { Crown, MailPlus, MoreHorizontal, ShieldCheck, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import {
   InviteMemberSchema,
@@ -94,11 +94,15 @@ function roleBadgeVariant(role: string): "info" | "success" | "neutral" | "prima
 export function TeamClient({
   perfil,
   currentUserId,
+  ownerUserId,
   members,
   invitations,
 }: {
   perfil: "CONSULTORIO" | "CLINICA";
   currentUserId: string;
+  /** Dono da clínica (B23): protegido de remoção/rebaixe. `null` em clínicas
+   *  antigas até o backfill. */
+  ownerUserId: string | null;
   members: TeamMemberRow[];
   invitations: TeamInvitationRow[];
 }) {
@@ -165,6 +169,7 @@ export function TeamClient({
         <CardContent className="flex flex-col divide-y divide-border">
           {members.map((m) => {
             const self = m.userId === currentUserId;
+            const isOwner = m.userId === ownerUserId;
             return (
               <div key={m.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                 <span
@@ -184,6 +189,12 @@ export function TeamClient({
                   desde{" "}
                   {format(new Date(m.sinceISO), "MMM yyyy", { locale: ptBR })}
                 </div>
+                {isOwner && (
+                  <Badge variant="neutral">
+                    <Crown aria-hidden strokeWidth={1.5} />
+                    Dono
+                  </Badge>
+                )}
                 <Badge variant={roleBadgeVariant(m.role)}>
                   {m.role.includes("ADMIN") ? (
                     <ShieldCheck aria-hidden strokeWidth={1.5} />
@@ -195,6 +206,7 @@ export function TeamClient({
                 <MemberActions
                   member={m}
                   self={self}
+                  isOwner={isOwner}
                   onChangeRole={() => setRoleTarget(m)}
                   onRemove={() => setRemoveTarget(m)}
                 />
@@ -290,37 +302,46 @@ export function TeamClient({
 function MemberActions({
   member,
   self,
+  isOwner,
   onChangeRole,
   onRemove,
 }: {
   member: TeamMemberRow;
   self: boolean;
+  /** Alvo é o dono da clínica (B23). Reflete no menu a proteção do servidor. */
+  isOwner: boolean;
   onChangeRole: () => void;
   onRemove: () => void;
 }) {
   const router = useRouter();
 
-  const items = self
-    ? [
-        // Trocar o próprio papel é permitido: o servidor (team.ts) só barra TIRAR
-        // o próprio ADMIN. O diálogo desabilita as opções que removem ADMIN.
-        { key: "papel", label: "Trocar papel", danger: false, run: onChangeRole },
-        {
-          key: "perfil",
-          label: "Editar meu perfil",
-          danger: false,
-          run: () => router.push("/ajustes/perfil"),
-        },
-      ]
-    : [
-        { key: "papel", label: "Trocar papel", danger: false, run: onChangeRole },
-        {
-          key: "remover",
-          label: "Remover da clínica",
-          danger: true,
-          run: onRemove,
-        },
-      ];
+  // B23: o dono visto por OUTRA pessoa não tem ação de equipe — o servidor barra
+  // remover e rebaixar, então o menu não oferece o que seria recusado. O próprio
+  // dono continua com as ações de si mesmo (trocar o próprio papel, editar perfil).
+  const items =
+    isOwner && !self
+      ? []
+      : self
+        ? [
+            // Trocar o próprio papel é permitido: o servidor (team.ts) só barra
+            // TIRAR o próprio ADMIN. O diálogo desabilita as opções sem ADMIN.
+            { key: "papel", label: "Trocar papel", danger: false, run: onChangeRole },
+            {
+              key: "perfil",
+              label: "Editar meu perfil",
+              danger: false,
+              run: () => router.push("/ajustes/perfil"),
+            },
+          ]
+        : [
+            { key: "papel", label: "Trocar papel", danger: false, run: onChangeRole },
+            {
+              key: "remover",
+              label: "Remover da clínica",
+              danger: true,
+              run: onRemove,
+            },
+          ];
 
   if (items.length === 0) return null;
 

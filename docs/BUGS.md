@@ -41,6 +41,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B31 | 2026-07-29 | 🔵 | copy | Épico 26 | Rótulo fixo "Custo por unidade" contradizia o seletor em "Caixa" (a listagem já acertava) | fix/beta-bugs | corrigido |
 | B16 | 2026-07-29 | 🟡 | agenda | design-system-app.md §82 (spec não implementada) | Paciente e profissional no dialog de agendamento eram `<Select>` do Radix, sem busca — e a agenda carrega até 1000 pacientes dentro do select. A spec pedia "Combobox (busca de paciente) via command/popover", mas o DS não tinha Combobox/Command | fix/beta-bugs | corrigido |
 | B15 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §24) | Abas "Visão geral" e "Encontros" da ficha renderizavam o MESMO nó `timeline` (sobreposição 100%); "Encontros" ainda colidia de nome com o `/encontros` da barra lateral (sessões do scribe, outra entidade) | fix/beta-bugs | corrigido |
+| B23 | 2026-07-29 | 🔴 | segurança | lacuna de spec → decisão do dono | `organization`/`member` não guardavam quem criou a clínica; `team.ts` só barrava auto-remoção, então um ADMIN convidado podia remover/rebaixar o fundador (só bloqueado se fosse o ÚLTIMO ADMIN) | fix/beta-bugs | corrigido (falta migration) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -756,3 +757,44 @@ no "Histórico". Cada aba ganha função própria e o nome deixa de colidir com 
 conferir prévia na Visão geral + lista completa no Histórico.
 
 **Status**: corrigido.
+
+## B23 — Não existe "admin principal" (dono da clínica)
+
+**Reportado**: 2026-07-28, beta interno (JV) — "não existe um admin principal".
+
+**Causa raiz**: o modelo não tinha dono. `organization`/`member` (schema.prisma) não
+guardavam quem criou a clínica, e `team.ts` só impedia auto-remoção — um ADMIN convidado
+podia `removeMember` do fundador ou `updateMemberRole` rebaixando-o (só barrado quando era o
+ÚLTIMO ADMIN). Com dois ADMINs, o fundador/pagante ficava exposto: remover, rebaixar,
+cancelar assinatura, exportar o acervo.
+
+**Classificação (Passo 3)**: 📋 lacuna de spec (não havia conceito de dono) → decisão do
+dono: implementar agora.
+
+**Decisão do dono**: proteger o dono de remoção/rebaixe por outros ADMINs. **NÃO** travar
+cobrança/exportação ao dono — se o dono sumir, alguém precisa poder agir (decisão explícita).
+
+**Fix**:
+- `organization.ownerUserId` (schema + migration `20260729010000_dono_clinica`, com backfill:
+  dono = ADMIN mais antigo de cada clínica existente). Campo único → invariante "1 dono por
+  clínica" por construção.
+- `auth.ts`: `ownerUserId` como additionalField com `input:false` (só o servidor grava, nunca
+  o cliente na criação).
+- `onboarding.ts`: grava `ownerUserId = criador` na 1ª conclusão do onboarding (first-write-
+  wins; quem conclui é o criador, já validado por `organization:update`).
+- `team.ts`: `removeMember` e `updateMemberRole` recusam ação de outro ADMIN sobre o dono, e
+  nem o dono pode deixar de ser ADMIN. Regra pura `isOwnerProtectedFrom` em `@repo/contracts`.
+- UI (`team-client.tsx`): badge "Dono" + esconde "Remover"/"Trocar papel" do dono para os
+  outros (o servidor é a garantia; a UI só reflete).
+
+**Regressão**: `isOwnerProtectedFrom` com 4 casos em `permissions.test.ts` (20/20 verdes).
+Os guards de I/O (team.ts) por type-check + lint + revisão.
+
+**Follow-up (decisão do dono: NÃO fazer agora)**: cancelar assinatura e exportar acervo
+seguem liberados a qualquer ADMIN.
+
+**PENDENTE DE DEPLOY**: rodar `migrate:deploy` (a coluna `ownerUserId` precisa existir no
+banco). Os tipos do `prisma generate` já geraram; o engine DLL fica travado por outro dev
+server (mesmo caso do B24).
+
+**Status**: corrigido (aguarda migration no banco).

@@ -259,6 +259,9 @@ export const auth = betterAuth({
         organization: {
           additionalFields: {
             cnpj: { type: "string", input: true, required: false },
+            // Dono da clínica (B23). input:false → só o servidor grava (no
+            // onboarding), nunca o cliente na criação. Ver actions/onboarding.ts.
+            ownerUserId: { type: "string", input: false, required: false },
           },
         },
       },

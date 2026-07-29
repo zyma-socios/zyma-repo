@@ -134,6 +134,12 @@ model organization {
   // additionalField (clínica): CNPJ.
   cnpj String?
 
+  /// Dono da clínica (B23): quem a criou. Protegido de remoção/rebaixe por
+  /// outros ADMINs. 1 por organização por construção (um único campo). Gravado
+  /// pelo servidor no onboarding (input:false no Better Auth); nulo em clínicas
+  /// antigas até o backfill da migration.
+  ownerUserId String?
+
   members     member[]
   invitations invitation[]
 
