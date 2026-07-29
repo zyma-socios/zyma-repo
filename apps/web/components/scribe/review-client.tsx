@@ -467,7 +467,9 @@ export function ReviewClient({
             {transcriptOpen && (
               <div className="max-h-72 overflow-y-auto border-t border-border px-4 py-3">
                 <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-2">
-                  {transcript ?? "Sem transcrição (entrada manual)."}
+                  {/* Neutro: um encontro GRAVADO que falhou também tem
+                      transcript null — dizer "entrada manual" mentia (B19). */}
+                  {transcript ?? "Sem transcrição disponível."}
                 </p>
               </div>
             )}

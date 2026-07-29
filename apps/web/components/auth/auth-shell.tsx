@@ -9,6 +9,9 @@ import { MolecularBackdrop } from "./molecular-backdrop";
  * <1024px só a coluna do form, com o grafismo como detalhe sutil no fundo.
  */
 export function AuthShell({ children }: { children: React.ReactNode }) {
+  // Destino do logo (B18): "/" devolveria ao onboarding (quem não tem clínica é
+  // mandado de volta), então o único destino sem loop é o site institucional.
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
       {/* Brand panel — decorativo (aria-hidden): o conteúdo real é o form. */}
@@ -44,10 +47,17 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           <MolecularBackdrop subtle />
         </div>
         <header className="relative flex items-center justify-between p-6">
-          <ZymaLogo
-            title="Zyma"
-            className="h-8 w-auto text-primary lg:invisible"
-          />
+          {siteUrl ? (
+            <a
+              href={siteUrl}
+              aria-label="Zyma — ir para o site"
+              className="rounded-sm text-primary lg:invisible focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            >
+              <ZymaLogo title="Zyma" className="h-8 w-auto" />
+            </a>
+          ) : (
+            <ZymaLogo title="Zyma" className="h-8 w-auto text-primary lg:invisible" />
+          )}
           <ThemeToggle />
         </header>
         <main className="relative flex flex-1 items-start justify-center px-6 pb-16 pt-4 sm:items-center sm:pt-0">

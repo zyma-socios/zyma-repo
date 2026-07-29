@@ -58,7 +58,7 @@ export function ConsentGate({
       <CardHeader className="bg-sec-container/30">
         <CardTitle className="text-text">Antes de começar</CardTitle>
         <CardDescription>
-          O consentimento do paciente é o gate da gravação, registrado com data,
+          A gravação só começa depois que o paciente consente. Registramos data,
           hora e finalidade.
         </CardDescription>
       </CardHeader>

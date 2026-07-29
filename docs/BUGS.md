@@ -33,6 +33,11 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B24 | 2026-07-29 | 🟡 | pacientes | lacuna de spec → decisão do dono | Não havia como remover paciente (nem arquivar): `patient:delete` existia na matriz mas sem call-site. Hard delete é proibido com prontuário (CFM 20 anos) | fix/beta-bugs | implementado (falta rodar migration) |
 | B22 | 2026-07-29 | 🟡→P1 | perf | Épico 20/18/28 | **Medido:** não é volume (banco do beta é minúsculo) — é **round-trip × latência**. Cada query tenant-scoped custa ~200ms no Neon sa-east-1 (uma transação por query); o financeiro fazia ~17 SEQUENCIAIS (~3,3s). Local o RTT é ~0, por isso o dev não reproduzia | fix/beta-bugs | corrigido (paralelizado) |
 | B30 | 2026-07-29 | 🟡 | auth | Épico 7 | `apps/web/lib/auth.ts` nunca definia `session.expiresIn`/`updateAge` → herdava o default do Better Auth (7 dias FIXOS); a renovação deslizante é neutralizada em navegação RSC (`nextCookies` pula o refresh) | fix/beta-bugs | corrigido |
+| B18 | 2026-07-29 | 🔵 | UI | Épico 8/20 | Logo do `auth-shell` (login/cadastro/onboarding) não navegava. Agora linka pro site institucional (`NEXT_PUBLIC_SITE_URL`) — "/" devolveria ao onboarding | fix/beta-bugs | corrigido |
+| B19 | 2026-07-29 | 🔵 | copy | Épico 15/29 | "manual" com 2 sentidos (tipo de encontro × método de captura) + "entrada manual" rotulava até gravação que falhou | fix/beta-bugs | corrigido |
+| B20 | 2026-07-29 | 🔵 | copy | Épico 15 | "gate da gravação" era jargão. (Dúvida do Dudu resolvida: o modal lista todos os pacientes porque É o seletor de paciente do encontro — não é vazamento) | fix/beta-bugs | corrigido |
+| B21 | 2026-07-29 | 🔵 | copy | Épico 20/2 | Textos expunham estado interno ("chega com o scribe", "portal do Stripe... mexem no seu prontuário") | fix/beta-bugs | corrigido |
+| B31 | 2026-07-29 | 🔵 | copy | Épico 26 | Rótulo fixo "Custo por unidade" contradizia o seletor em "Caixa" (a listagem já acertava) | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -596,5 +601,39 @@ o risco de sessão longa em computador compartilhado de clínica).
 **Regressão**: `packages/contracts/src/auth.test.ts` — piso de duração (a janela cobre
 bem mais que 8 dias; `updateAge` ≤ 1 dia). O comportamento real (sobreviver a 8 dias com
 mock de clock) é lógica interna do Better Auth, fora do runner do `apps/web`.
+
+**Status**: corrigido.
+
+## B18–B21, B31 — Leva de copy e navegação (Onda 3)
+
+**Reportado**: 2026-07-28, beta interno. Ajustes de texto/navegação, não bugs de lógica —
+sem teste de regressão (o próprio prompt da triagem dispensa), com revisão de copy pela
+skill `copywriting-persuasivo` (público: médico/gestor logado, registro neutro, clareza
+acima de tudo).
+
+- **B18** — `components/auth/auth-shell.tsx`: o logo (login/cadastro/onboarding/aceite)
+  vira link para `NEXT_PUBLIC_SITE_URL`. "/" devolveria ao onboarding (quem não tem
+  clínica é mandado de volta), então o destino é o site institucional. Fallback: sem a
+  env, logo sem link (comportamento antigo).
+- **B19** — desambigua "manual": `contracts/encounter.ts` `CONSULTA` "Consulta"→"Consulta
+  gravada" e `PERSONALIZADO` "Personalizado"→"Anotação livre"; `session-client.tsx` card
+  "Manual"→"Sem gravação" / botão "Preencher manualmente"→"Digitar o prontuário";
+  `review-client.tsx` "Sem transcrição (entrada manual)."→"Sem transcrição disponível."
+  (um GRAVADO que falhou também tinha `transcript` null e aparecia como "manual"). A
+  opção (c) do prompt (derivar de `captureMethod`) não foi feita — exige plumbing, e a
+  mensagem neutra já resolve o relato.
+- **B20** — `consent-gate.tsx`: "gate da gravação" → "A gravação só começa depois que o
+  paciente consente." Investigado: o modal lista TODOS os pacientes porque é o SELETOR de
+  paciente do encontro (`new-encounter.tsx`); vindo da ficha, o seletor fica desabilitado
+  no paciente atual. **Não é vazamento** — nada a corrigir aí.
+- **B21** — `pacientes/[id]/page.tsx` "…A análise clínica da IA chega com o scribe." →
+  "Resumo automático a partir dos registros deste paciente."; `ajustes/cobranca/page.tsx`
+  "…portal do Stripe. Plano e cancelamento são aqui, porque mexem…" → "…portal de
+  pagamento. Trocar de plano e cancelar é aqui." (tira roadmap/justificativa interna).
+- **B31** — `estoque-client.tsx`: rótulo dinâmico `Custo por {STOCK_UNIT_LABEL[unit]}`
+  (→ "Custo por caixa") + placeholder do nome sugerindo a embalagem. **Não** implementei a
+  coluna "unidades por embalagem" (decisão de produto, seção 5 da triagem).
+
+**Regressão**: copy/UI puros → type-check + lint + revisão de texto.
 
 **Status**: corrigido.

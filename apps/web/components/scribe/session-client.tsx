@@ -444,14 +444,14 @@ function MethodChooser({
         <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
           <p className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
             <Keyboard aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
-            Manual
+            Sem gravação
           </p>
           <p className="mt-2 flex-1 text-xs text-text-2">
             Sem áudio: você digita os campos do prontuário direto na tela de
             revisão. Bom para retornos rápidos ou quando não dá para gravar.
           </p>
           <Button type="button" variant="secondary" className="mt-3 w-full" onClick={onManual}>
-            Preencher manualmente
+            Digitar o prontuário
           </Button>
         </section>
       </div>

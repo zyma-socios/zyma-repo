@@ -529,7 +529,7 @@ function InsumoDialog({
             id="insumo-nome"
             value={name}
             maxLength={80}
-            placeholder="Ex.: Luva de procedimento M"
+            placeholder="Ex.: Luva de procedimento M (caixa c/ 100)"
             onChange={(e) => setName(e.target.value)}
           />
         </div>
@@ -552,7 +552,8 @@ function InsumoDialog({
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="insumo-custo">
-              Custo por unidade{" "}
+              {/* Rótulo dinâmico (B31): "unidade" contradizia o seletor em Caixa. */}
+              Custo por {STOCK_UNIT_LABEL[unit]}{" "}
               <span className="font-normal text-muted">(opcional)</span>
             </Label>
             <Input

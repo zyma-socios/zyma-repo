@@ -68,7 +68,8 @@ const ALL_DOCUMENTS: DocumentKind[] = ["RECEITA", "ATESTADO", "PEDIDO_EXAME"];
 
 export const ENCOUNTER_TYPE_SPEC: Record<EncounterType, EncounterTypeSpec> = {
   CONSULTA: {
-    label: "Consulta",
+    // "gravada" desambigua do "manual": é o único tipo que grava a conversa (B19).
+    label: "Consulta gravada",
     description:
       "Grava a conversa e a IA rascunha o prontuário para você revisar.",
     usesAi: true,
@@ -125,7 +126,8 @@ export const ENCOUNTER_TYPE_SPEC: Record<EncounterType, EncounterTypeSpec> = {
     documents: [],
   },
   PERSONALIZADO: {
-    label: "Personalizado",
+    // "Anotação livre" diz o que é; "Personalizado" era vago (B19).
+    label: "Anotação livre",
     description:
       "Anotação livre. Você escolhe qual documento emitir, se algum.",
     usesAi: false,

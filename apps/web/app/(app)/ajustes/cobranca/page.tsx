@@ -509,9 +509,8 @@ export default async function CobrancaPage({
             <p className="flex items-start gap-1.5 text-sm text-text-2">
               <Info className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
               <span>
-                Cartão e histórico de faturas ficam no portal do Stripe. Plano e
-                cancelamento são aqui, porque mexem na sua equipe e no seu
-                prontuário.
+                O cartão e o histórico de faturas ficam no portal de pagamento.
+                Trocar de plano e cancelar é aqui.
               </span>
             </p>
           </CardContent>

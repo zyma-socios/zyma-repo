@@ -438,8 +438,7 @@ export default async function PatientPage({
         ))}
       </ul>
       <p className="mt-3 text-xs text-muted">
-        Resumo automático dos registros. A análise clínica da IA chega com o
-        scribe.
+        Resumo automático a partir dos registros deste paciente.
       </p>
     </Card>
   ) : null;
