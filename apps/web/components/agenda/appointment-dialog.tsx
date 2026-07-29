@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@repo/ui/dialog";
+import { Combobox } from "@repo/ui/combobox";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import {
@@ -72,6 +73,17 @@ export function AppointmentDialog({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [markDone, setMarkDone] = useState(true);
+
+  // Opções do Combobox (busca por digitação): id→value, nome→label. Memoizado
+  // porque `patients` pode ter centenas de itens (B16).
+  const patientOptions = useMemo(
+    () => patients.map((p) => ({ value: p.id, label: p.name })),
+    [patients],
+  );
+  const doctorOptions = useMemo(
+    () => doctors.map((d) => ({ value: d.id, label: d.name })),
+    [doctors],
+  );
 
   // Aviso de registro retroativo: o horário escolhido já passou (handoff/feedback).
   const isPast =
@@ -148,18 +160,15 @@ export function AppointmentDialog({
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="appt-patient">Paciente</Label>
-            <Select value={patientId || undefined} onValueChange={setPatientId}>
-              <SelectTrigger id="appt-patient">
-                <SelectValue placeholder="Escolha o paciente" />
-              </SelectTrigger>
-              <SelectContent>
-                {patients.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Combobox
+              id="appt-patient"
+              options={patientOptions}
+              value={patientId}
+              onValueChange={setPatientId}
+              placeholder="Escolha o paciente"
+              searchPlaceholder="Buscar paciente…"
+              emptyText="Nenhum paciente encontrado."
+            />
             <Link
               href="/pacientes?novo=1"
               className="inline-flex items-center gap-1 self-start rounded-sm text-xs font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
@@ -236,18 +245,15 @@ export function AppointmentDialog({
           {doctors.length > 1 && (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="appt-doctor">Profissional</Label>
-              <Select value={doctorId} onValueChange={setDoctorId}>
-                <SelectTrigger id="appt-doctor">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {doctors.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox
+                id="appt-doctor"
+                options={doctorOptions}
+                value={doctorId}
+                onValueChange={setDoctorId}
+                placeholder="Escolha o profissional"
+                searchPlaceholder="Buscar profissional…"
+                emptyText="Nenhum profissional encontrado."
+              />
             </div>
           )}
 
