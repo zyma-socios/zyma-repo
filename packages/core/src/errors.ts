@@ -47,6 +47,18 @@ export class StorageError extends DomainError {
   }
 }
 
+/**
+ * Armazenamento (S3) NÃO CONFIGURADO no ambiente — distinta de StorageError, que
+ * é falha de OPERAÇÃO (bucket fora do ar, credencial inválida). Aqui é
+ * pré-requisito de infra faltando, e a mensagem ao usuário precisa dizer isso,
+ * não "tente de novo" (B10).
+ */
+export class StorageConfigError extends DomainError {
+  constructor(message: string) {
+    super("storage.unconfigured", message);
+  }
+}
+
 /** Falha de enfileiramento (QStash). */
 export class QueueError extends DomainError {
   constructor(message: string, options?: { cause?: unknown }) {

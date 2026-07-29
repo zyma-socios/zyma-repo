@@ -25,6 +25,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B6 | 2026-07-28 | 🔴 | scribe | Épico 29 | `finish()` do recorder é async sem try/catch → um throw no upload (rede/CORS) deixava o botão em "Enviando" para sempre; o 2º clique chamava `stop()` num recorder inativo (InvalidStateError) | fix/beta-bugs | corrigido |
 | B4 | 2026-07-28 | 🔴 | billing | arquitetura §10 (gating) · Épico 21 | O ramo não-ADMIN de `cobranca/page.tsx` era só um `<Alert>` sem ação (beco), e o login reescolhia sempre o assento ativo MAIS ANTIGO sem olhar assinatura → membro de clínica bloqueada ficava preso, e deslogar caía na mesma clínica | fix/beta-bugs | corrigido |
 | B9 | 2026-07-28 | 🔴 | dados/tempo | sistêmico (sem SPEC) | `packages/core/src/time/sao-paulo.ts` existia mas NENHUMA tela/PDF/dashboard/action usava — Vercel roda em UTC, então `date-fns`/`toLocale*`/`getHours()` no servidor saíam 3h deslocados (carimbo de PDF médico no dia errado, "consultas de hoje" em janela UTC, "Bom dia" às 21h) | fix/beta-bugs | corrigido (P1+2a+2b; servidor 100%) |
+| B10 | 2026-07-28 | 🔴 | export | Épico 23 (LGPD art. 18) + env | `buildStorage()` faz throw em produção sem AWS, engolido pelo catch genérico de `exportPatientRecord` → "Não foi possível gerar a exportação agora." (não distingue config de dado). Além disso a action é síncrona (lê N PDFs do S3 + zip) e a rota do paciente não declarava `maxDuration` | fix/beta-bugs | corrigido (código; falta env AWS) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -341,3 +342,48 @@ no servidor em UTC passaram ao fuso da clínica:
 **Status**: **verificado no código** (Passadas 1 + 2a + 2b — 55 testes do core verdes com
 `TZ=UTC`, type-check + lint limpos, regra de guarda provada). Falta só o smoke no beta.
 Cliente (`components/**`, fuso do navegador — aceitável para BR) segue como melhoria futura.
+
+## B10 — Exportar registro do paciente falha sem explicação
+
+**Reportado**: 2026-07-28, beta interno (JV, via `docs/TRIAGEM-BETA.md`) — "Exportar
+registro" na ficha do paciente não funciona, sem explicação.
+
+**Causa raiz**: duas, sobrepostas.
+- `apps/web/lib/scribe-services.ts` `buildStorage()` faz `throw` em produção sem AWS.
+  Como é a primeira linha do `try` de `exportPatientRecord` (`clinical-export.ts`), o
+  `catch` genérico engolia o erro de CONFIGURAÇÃO na mesma frase de um erro de dado
+  ("Não foi possível gerar a exportação agora."). O `.env.local:37-39` tem o bloco AWS
+  comentado — pré-requisito, não opcional (`docs/ENVS-POR-APP.md`).
+- A exportação por paciente é SÍNCRONA (lê N PDFs do S3 + `zipSync`) e a rota
+  `/pacientes/[id]` não declarava `maxDuration` (o worker da clínica usa 300) → paciente
+  com muitos documentos estoura o teto padrão.
+
+**Classificação (Passo 3)**: 🐛 bug de código (+ lacuna de env). A ausência das
+credenciais AWS é env (tarefa de deploy), mas engolir/não comunicar isso e não ter
+`maxDuration` são bugs de código.
+
+**Fix (núcleo — ações 2 e 3 da triagem)**:
+- `packages/core/src/errors.ts` — `StorageConfigError` (code `storage.unconfigured`),
+  distinta de `StorageError` (falha de operação).
+- `packages/core/src/clinical/export-failure.ts` — `exportFailureMessage(e)` puro:
+  config → mensagem acionável, resto → genérica.
+- `scribe-services.ts` `buildStorage()` lança `StorageConfigError`; `clinical-export.ts`
+  usa `exportFailureMessage(e)` no catch (e mantém o log `[export:patient] falhou:` para
+  os erros reais, separando o log de config).
+- `app/(app)/pacientes/[id]/page.tsx` — `export const maxDuration = 300`.
+
+**Regressão**: `packages/core/src/clinical/export-failure.test.ts` — config →
+mensagem de configuração; `StorageError`/erro qualquer/`null` → genérica. As outras
+duas (S3 fake → ZIP válido; 30 docs sem timeout) são comportamentais (sem runner no
+`apps/web`): cobertas por type-check + lint + revisão + o `maxDuration`.
+
+**Fora do código (pendente de deploy)**: cadastrar AWS na Vercel **e ROTACIONAR** a
+chave que está em texto claro no `.env.local:37-39` (segurança — seção 8 da triagem).
+Sem isso o botão segue falhando em produção, mas agora com mensagem clara de config.
+
+**Follow-up (não feito, combinado)**: trocar `lib/rate-limit.ts` (Map em memória,
+inconsistente em serverless) por Upstash Redis — precisa da dep `@upstash/ratelimit`
+e de `UPSTASH_REDIS_REST_*`. É robustez, não a causa do sintoma.
+
+**Status**: corrigido no código (teste do discriminador verde + type-check + lint).
+Falta o env AWS (deploy) para o fluxo funcionar de ponta a ponta em produção.

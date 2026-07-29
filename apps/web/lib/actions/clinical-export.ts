@@ -9,6 +9,7 @@ import {
   can,
 } from "@repo/contracts";
 import { withTenant } from "@repo/db";
+import { exportFailureMessage } from "@repo/core";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import { buildQueue, buildStorage } from "@/lib/scribe-services";
 import { buildPatientPackage } from "@/lib/export-package";
@@ -180,8 +181,15 @@ export async function exportPatientRecord(
     const { url } = await storage.getDownloadUrl(key, EXPORT_LINK_TTL_SECONDS);
     return { ok: true, data: { url, fileName: pkg.fileName } };
   } catch (e) {
-    console.error("[export:patient] falhou:", e);
-    return { ok: false, error: "Não foi possível gerar a exportação agora." };
+    // Mantém o rastro que o diagnóstico procura nos logs da Vercel, mas separa
+    // config de falha real e devolve a mensagem certa (B10). Sem isso, "S3 não
+    // configurado" virava a mesma frase genérica de um erro de dado.
+    const unconfigured = (e as { code?: unknown } | null)?.code === "storage.unconfigured";
+    console.error(
+      unconfigured ? "[export:patient] storage não configurado:" : "[export:patient] falhou:",
+      e,
+    );
+    return { ok: false, error: exportFailureMessage(e) };
   }
 }
 

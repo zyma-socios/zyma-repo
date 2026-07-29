@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { PresignedUrl, PutAudioRequest } from "@repo/contracts";
-import { ProntuarioService, resolveASRChoice, resolveLLMChoice } from "@repo/core";
+import { ProntuarioService, StorageConfigError, resolveASRChoice, resolveLLMChoice } from "@repo/core";
 import type { ASRPort, LLMPort, QueuePort, StoragePort } from "@repo/core";
 import {
   AnthropicLLMAdapter,
@@ -126,7 +126,9 @@ export function buildStorage(): StoragePort {
     });
   }
   if (isProd) {
-    throw new Error("S3 não configurado em produção (AWS_ACCESS_KEY_ID/S3_BUCKET_AUDIO).");
+    throw new StorageConfigError(
+      "S3 não configurado em produção (AWS_ACCESS_KEY_ID/S3_BUCKET_AUDIO).",
+    );
   }
   return localDevStorage;
 }

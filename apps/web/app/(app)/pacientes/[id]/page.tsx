@@ -37,6 +37,10 @@ import {
 } from "@/components/documents/documents-list";
 
 export const dynamic = "force-dynamic";
+// exportPatientRecord roda como server action DESTA rota e é síncrona (lê N PDFs
+// do S3 + zip). O default estoura em paciente com muitos documentos — mesmo teto
+// do worker de export da clínica (B10).
+export const maxDuration = 300;
 export const metadata = { title: "Paciente" };
 
 function maskCpf(cpf: string | null): string | null {
