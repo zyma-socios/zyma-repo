@@ -6,6 +6,7 @@ import QRCode from "qrcode";
 import {
   Keyboard,
   Laptop,
+  Mic,
   RefreshCw,
   Smartphone,
   TriangleAlert,
@@ -257,6 +258,19 @@ export function SessionClient({
         setChoseHere(true);
         setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "CELULAR" }));
       }}
+      onDitar={async () => {
+        const res = await chooseCapture({ sessionId, method: "DITADO" });
+        if (!res.ok) {
+          toast.error(
+            res.error === AI_QUOTA_ERROR
+              ? "A franquia de consultas com IA do mês acabou. Use o modo manual ou faça upgrade."
+              : res.error,
+          );
+          return;
+        }
+        setChoseHere(true);
+        setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "DITADO" }));
+      }}
       onManual={() => startManualEntry({ sessionId })}
       onDiscard={() => discardSession({ sessionId })}
     />
@@ -329,6 +343,7 @@ function MethodChooser({
   isAdmin,
   onComputer,
   onCelular,
+  onDitar,
   onManual,
   onDiscard,
 }: {
@@ -337,6 +352,7 @@ function MethodChooser({
   isAdmin: boolean;
   onComputer: () => Promise<void>;
   onCelular: () => Promise<void>;
+  onDitar: () => Promise<void>;
   onManual: () => void;
   onDiscard: () => void;
 }) {
@@ -374,7 +390,7 @@ function MethodChooser({
         </Alert>
       )}
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Celular (recomendado) */}
         <section className="flex flex-col rounded-lg border-2 border-primary/40 bg-surface p-4">
           <p className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
@@ -435,6 +451,30 @@ function MethodChooser({
               </ol>
               <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onComputer}>
                 Usar o microfone do PC
+              </Button>
+            </>
+          )}
+        </section>
+
+        {/* Ditado */}
+        <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
+          <p className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+            <Mic aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
+            Por ditado
+          </p>
+          {aiBlocked ? (
+            <p className="mt-2 flex-1 text-xs text-text-2">
+              Indisponível este mês: a franquia de consultas com IA do plano
+              acabou.
+            </p>
+          ) : (
+            <>
+              <p className="mt-2 flex-1 text-xs text-text-2">
+                Você narra o resumo da consulta (após o atendimento) e a IA
+                organiza no prontuário. Fala de um locutor só, não a conversa.
+              </p>
+              <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onDitar}>
+                Ditar pelo microfone
               </Button>
             </>
           )}

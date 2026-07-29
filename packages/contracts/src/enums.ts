@@ -85,7 +85,7 @@ export const SessionStateSchema = z.enum([
 ]);
 export type SessionState = z.infer<typeof SessionStateSchema>;
 
-export const CaptureMethodSchema = z.enum(["CELULAR", "COMPUTADOR", "MANUAL"]);
+export const CaptureMethodSchema = z.enum(["CELULAR", "COMPUTADOR", "MANUAL", "DITADO"]);
 export type CaptureMethod = z.infer<typeof CaptureMethodSchema>;
 
 /**
@@ -98,7 +98,25 @@ export function deviceRecordsCapture(
   captureMethod: CaptureMethod | null,
   isPairedDevice: boolean,
 ): boolean {
-  return captureMethod === "COMPUTADOR" || (captureMethod === "CELULAR" && isPairedDevice);
+  return (
+    captureMethod === "COMPUTADOR" ||
+    // DITADO grava neste aparelho, como o COMPUTADOR — o que muda é o prompt do
+    // LLM (narração de um locutor), não quem captura (B27).
+    captureMethod === "DITADO" ||
+    (captureMethod === "CELULAR" && isPairedDevice)
+  );
+}
+
+/**
+ * Modo do LLM a partir do método de captura (B27). DITADO = narração de um único
+ * locutor (o médico ditando pós-consulta) → prompt de ditado. Os demais métodos
+ * gravados são diálogo (AMBIENTE, o default → `undefined`, para não inflar o
+ * payload do job). MANUAL não chega aqui: não enfileira job de IA.
+ */
+export function scribeModeForCapture(
+  captureMethod: CaptureMethod | null,
+): "DITADO" | undefined {
+  return captureMethod === "DITADO" ? "DITADO" : undefined;
 }
 
 /**

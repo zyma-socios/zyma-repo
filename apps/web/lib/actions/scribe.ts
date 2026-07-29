@@ -14,6 +14,7 @@ import {
   RecordConsentSchema,
   SaveDraftEditsSchema,
   StartSessionSchema,
+  scribeModeForCapture,
   type EncounterType,
   type SessionState,
 } from "@repo/contracts";
@@ -223,8 +224,9 @@ export async function chooseCapture(input: unknown): Promise<ActionResult> {
   // NÃO consome mais aqui: o débito virou atômico e mora no worker, no ponto
   // onde o custo é incorrido. Isto só evita deixar a pessoa gravar a consulta
   // inteira para descobrir no fim que a franquia acabou.
-  // MANUAL nunca passa por aqui (startManualEntry).
-  const isAiCapture = method === "CELULAR" || method === "COMPUTADOR";
+  // MANUAL nunca passa por aqui (startManualEntry). DITADO usa IA como os demais.
+  const isAiCapture =
+    method === "CELULAR" || method === "COMPUTADOR" || method === "DITADO";
   if (isAiCapture) {
     const quota = await getAiQuota(ctx.tenantId);
     if (quota.exhausted) return { ok: false, error: AI_QUOTA_ERROR };
@@ -588,7 +590,7 @@ export async function finalizeRecording(input: unknown): Promise<ActionResult> {
   if (quota.exhausted) return { ok: false, error: AI_QUOTA_ERROR };
 
   try {
-    const { draftId } = await withTenant(ctx.tenantId, async (tx) => {
+    const { draftId, captureMethod } = await withTenant(ctx.tenantId, async (tx) => {
       const session = await tx.consultationSession.findUnique({ where: { id: sessionId } });
       if (!session) throw new Error("Sessão não encontrada.");
       assertSessionAuthor(session, ctx);
@@ -622,14 +624,17 @@ export async function finalizeRecording(input: unknown): Promise<ActionResult> {
           metadata: { sessionId, to: "PROCESSANDO" },
         },
       });
-      return { draftId: draft.id };
+      return { draftId: draft.id, captureMethod: session.captureMethod };
     });
 
+    // B27: o modo do LLM vem do método de captura (DITADO → prompt de ditado).
+    const mode = scribeModeForCapture(captureMethod);
     await buildQueue().enqueueScribeJob({
       tenantId: ctx.tenantId,
       sessionId,
       draftId,
       audioKey,
+      ...(mode ? { mode } : {}),
     });
   } catch (e) {
     return {

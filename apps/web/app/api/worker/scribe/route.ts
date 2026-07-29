@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_job" }, { status: 400 });
   }
-  const { tenantId, sessionId, draftId, audioKey } = parsed.data;
+  const { tenantId, sessionId, draftId, audioKey, mode } = parsed.data;
 
   /*
    * ⚠️ O PONTO DE CONSUMO (Épico 21, Bloco 1.1).
@@ -107,7 +107,8 @@ export async function POST(req: NextRequest) {
   const storage = buildStorage();
 
   try {
-    await service.processDraft(draftId);
+    // mode (B27): DITADO usa o prompt de ditado; ausente = AMBIENTE (diálogo).
+    await service.processDraft(draftId, { ...(mode ? { mode } : {}) });
     await withTenant(tenantId, async (tx) => {
       await tx.consultationSession.update({
         where: { id: sessionId },

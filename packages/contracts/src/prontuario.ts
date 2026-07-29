@@ -141,6 +141,10 @@ export const ScribeJobSchema = z.object({
   sessionId: IdSchema,
   draftId: IdSchema,
   audioKey: z.string().min(1),
+  // Modo do LLM (B27): DITADO usa o prompt de ditado; ausente = AMBIENTE
+  // (diálogo, default). Enum inline para não importar de ./ports (evita ciclo,
+  // já que ports.ts importa deste módulo).
+  mode: z.enum(["AMBIENTE", "DITADO"]).optional(),
 });
 export type ScribeJob = z.infer<typeof ScribeJobSchema>;
 

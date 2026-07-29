@@ -42,6 +42,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B16 | 2026-07-29 | 🟡 | agenda | design-system-app.md §82 (spec não implementada) | Paciente e profissional no dialog de agendamento eram `<Select>` do Radix, sem busca — e a agenda carrega até 1000 pacientes dentro do select. A spec pedia "Combobox (busca de paciente) via command/popover", mas o DS não tinha Combobox/Command | fix/beta-bugs | corrigido |
 | B15 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §24) | Abas "Visão geral" e "Encontros" da ficha renderizavam o MESMO nó `timeline` (sobreposição 100%); "Encontros" ainda colidia de nome com o `/encontros` da barra lateral (sessões do scribe, outra entidade) | fix/beta-bugs | corrigido |
 | B23 | 2026-07-29 | 🔴 | segurança | lacuna de spec → decisão do dono | `organization`/`member` não guardavam quem criou a clínica; `team.ts` só barrava auto-remoção, então um ADMIN convidado podia remover/rebaixar o fundador (só bloqueado se fosse o ÚLTIMO ADMIN) | fix/beta-bugs | corrigido (falta migration) |
+| B27 | 2026-07-29 | 🟢 feature | scribe | pedido de feature → decisão do dono | Modo ditado: motor (`SCRIBE_DICTATION_PROMPT`, `processDraft({mode})`) já existia e era testado, mas o worker chamava sem `mode`, o job não carregava `mode` e não havia captura/card `DITADO` — os fios não estavam ligados | fix/beta-bugs | corrigido (falta migration) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -796,5 +797,40 @@ seguem liberados a qualquer ADMIN.
 **PENDENTE DE DEPLOY**: rodar `migrate:deploy` (a coluna `ownerUserId` precisa existir no
 banco). Os tipos do `prisma generate` já geraram; o engine DLL fica travado por outro dev
 server (mesmo caso do B24).
+
+**Status**: corrigido (aguarda migration no banco).
+
+## B27 — Modo ditado (ditar o resumo em vez de gravar a conversa)
+
+**Reportado**: 2026-07-28, beta interno (JV) — "adicionar modo ditador".
+
+**Causa raiz**: não era bug, era feature com o motor quase pronto. `SCRIBE_DICTATION_PROMPT` +
+`scribeSystemPromptFromMode` (`adapters/prompt.ts`) e `ProntuarioService.processDraft(draftId,
+{ mode })` já existiam e eram testados, mas os fios não estavam ligados: o worker chamava
+`processDraft(draftId)` sem `mode`, `ScribeJobSchema` não carregava `mode`, e não havia valor
+`DITADO` no enum de captura nem card no seletor.
+
+**Classificação (Passo 3)**: 📋 pedido de feature → decisão do dono: ligar agora.
+
+**Decisão do dono**: entra no beta. Design: "Ditar" grava NESTE aparelho (mic do PC/celular,
+um único locutor) e a IA processa com o prompt de ditado — 4º card ao lado de Celular,
+Computador e Manual.
+
+**Fix (ligando os fios)**:
+- `enums.ts`: `CaptureMethodSchema` ganha `DITADO`; `deviceRecordsCapture` grava DITADO como
+  COMPUTADOR; novo `scribeModeForCapture(captureMethod)` (DITADO→"DITADO", resto→undefined).
+- Enum Prisma `CaptureMethod` + migration `20260729020000_captura_ditado` (`ADD VALUE`).
+- `ScribeJobSchema` ganha `mode` opcional (`AMBIENTE`/`DITADO`).
+- `scribe.ts`: `chooseCapture` conta DITADO como captura com IA (checa franquia);
+  `finalizeRecording` deriva o `mode` do `captureMethod` e o enfileira.
+- `worker/scribe/route.ts`: repassa `mode` ao `processDraft`.
+- `session-client.tsx`: 4º card "Por ditado" (grava neste aparelho via `deviceRecordsCapture`).
+
+**Regressão**: `scribeModeForCapture` + `deviceRecordsCapture("DITADO")` em `enums.test.ts`
+(7 verdes); `process-job.test.ts` e `prompt.test.ts` seguem verdes (18). Type-check nos 4
+pacotes + lint.
+
+**PENDENTE DE DEPLOY**: `migrate:deploy` — a 3ª migration pendente (`captura_ditado`, ADD
+VALUE no enum). Sem ela, escolher "Ditar" quebra em runtime ao gravar `captureMethod=DITADO`.
 
 **Status**: corrigido (aguarda migration no banco).

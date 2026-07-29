@@ -1163,6 +1163,8 @@ enum CaptureMethod {
   CELULAR
   COMPUTADOR
   MANUAL
+  // DITADO (B27): grava como COMPUTADOR, mas o LLM usa o prompt de ditado.
+  DITADO
 }
 
 /// Tipo de encontro (Épico 29). Só CONSULTA usa gravação, IA e franquia.
