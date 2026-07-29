@@ -268,9 +268,17 @@ desativado; sem assento → vínculo mais antigo; lista vazia → `undefined`. A
 outras duas regressões (≥2 ações de saída no ramo não-ADMIN; ADMIN segue no
 checkout) são de UI, cobertas por type-check + lint + revisão.
 
-**Follow-up (não feito, combinado com o usuário)**: troca de clínica global no
-`AppShell` (ação 2) e alerta via Sentry para tenant preso em `INCOMPLETE` com
-`stripeCustomerId` (ação 4 — depende de cron/dedup, que o projeto não tem; ver B25).
+**Ação 2 (feita em seguida)**: seletor de clínica no shell — `UserMenu` (avatar do
+topbar, visível em todo breakpoint) lista as clínicas de assento ativo do usuário e
+troca a ativa. Um só ponto de verdade, `components/dashboard/use-clinic-switch.ts`,
+usado pelo shell E pela tela de cobrança bloqueada; a troca faz **navegação dura**
+(`window.location`) de propósito — soft push + refresh depois de `setActive` serviria
+dados do tenant anterior ou travaria em "rendering" (mesma lição do B33). A lista vem
+do `(app)/layout.tsx` (memberships de `seatState: ACTIVE`).
+
+**Follow-up (não feito, combinado com o usuário)**: alerta via Sentry para tenant
+preso em `INCOMPLETE` com `stripeCustomerId` (ação 4 — depende de cron/dedup, que o
+projeto não tem; ver B25).
 
 **Status**: corrigido (5 testes de `pickSessionOrganization` verdes + type-check +
 lint). Falta smoke no beta + CI para virar `verificado`.

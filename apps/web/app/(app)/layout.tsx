@@ -1,3 +1,4 @@
+import { prisma } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { ensureDailyNotifications, getNotifications } from "@/lib/notifications";
 import { hasAcceptedCurrentTerms } from "@/lib/terms-acceptance";
@@ -28,6 +29,18 @@ export default async function AppLayout({
   await ensureDailyNotifications(ctx);
   const notifications = await getNotifications(ctx);
 
+  // Clínicas onde o usuário tem assento ATIVO — alimentam o seletor de troca do
+  // shell (B4, ação 2). Só assentos ativos: um vínculo inativo levaria direto a
+  // /acesso-suspenso, não é destino de troca. A ativa está sempre aqui (o guard
+  // já barrou assento inativo antes de renderizar).
+  const clinics = (
+    await prisma.member.findMany({
+      where: { userId: ctx.userId, seatState: "ACTIVE" },
+      orderBy: { createdAt: "asc" },
+      include: { organization: { select: { id: true, name: true } } },
+    })
+  ).map((m) => ({ id: m.organization.id, name: m.organization.name }));
+
   return (
     <AppShell
       user={{
@@ -36,6 +49,8 @@ export default async function AppLayout({
         clinicName: ctx.clinicName,
         role: ctx.role,
       }}
+      clinics={clinics}
+      activeClinicId={ctx.tenantId}
       notifications={notifications}
     >
       {children}

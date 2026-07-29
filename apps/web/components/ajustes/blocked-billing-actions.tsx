@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, LogOut, UserRound } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@repo/ui/button";
 import { authClient } from "@/lib/auth-client";
+import { useClinicSwitch } from "@/components/dashboard/use-clinic-switch";
 
 export interface SwitchableClinic {
   id: string;
@@ -19,6 +19,9 @@ export interface SwitchableClinic {
  * qualquer navegação voltava para cá pelo gate, e deslogar reescolhia a mesma
  * clínica. Aqui a pessoa tem para onde ir — trocar para outra clínica onde tem
  * acesso, abrir o próprio perfil, ou sair.
+ *
+ * A troca usa o mesmo `useClinicSwitch` do shell (navegação dura, ação 2): um
+ * só comportamento de troca no app todo.
  */
 export function BlockedBillingActions({
   otherClinics,
@@ -26,29 +29,12 @@ export function BlockedBillingActions({
   otherClinics: SwitchableClinic[];
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [actingId, setActingId] = useState<string | null>(null);
-
-  function switchTo(clinic: SwitchableClinic) {
-    setActingId(clinic.id);
-    startTransition(async () => {
-      const { error } = await authClient.organization.setActive({
-        organizationId: clinic.id,
-      });
-      if (error) {
-        toast.error("Não foi possível trocar de clínica. Tente novamente.");
-        setActingId(null);
-        return;
-      }
-      // A clínica da sessão mudou: volta ao início já no novo tenant.
-      router.push("/");
-      router.refresh();
-    });
-  }
+  const { switching, targetId, switchTo } = useClinicSwitch();
+  const [signingOut, startSignOut] = useTransition();
+  const busy = switching || signingOut;
 
   function signOut() {
-    setActingId("signout");
-    startTransition(async () => {
+    startSignOut(async () => {
       await authClient.signOut();
       router.push("/login");
     });
@@ -65,9 +51,9 @@ export function BlockedBillingActions({
               type="button"
               variant="secondary"
               size="md"
-              loading={pending && actingId === c.id}
-              disabled={pending}
-              onClick={() => switchTo(c)}
+              loading={switching && targetId === c.id}
+              disabled={busy}
+              onClick={() => switchTo(c.id)}
               className="justify-start"
             >
               <Building2 strokeWidth={1.5} />
@@ -88,8 +74,8 @@ export function BlockedBillingActions({
           type="button"
           variant="ghost"
           size="md"
-          loading={pending && actingId === "signout"}
-          disabled={pending}
+          loading={signingOut}
+          disabled={busy}
           onClick={signOut}
         >
           <LogOut strokeWidth={1.5} />

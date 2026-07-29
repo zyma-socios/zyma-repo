@@ -6,8 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   BellOff,
+  Building2,
+  Check,
   ChevronDown,
   ChevronUp,
+  Loader2,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -22,6 +25,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/co
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -34,6 +38,7 @@ import { markNotificationsRead } from "@/lib/actions/notifications";
 import { ZymaIcon, ZymaLogo } from "@/components/brand/zyma-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { navItemsFor, isActivePath, isActiveSubPath, type NavItem } from "./nav";
+import { useClinicSwitch } from "./use-clinic-switch";
 
 const COLLAPSE_KEY = "zyma.sidebar-collapsed";
 /** Grupos accordion expandidos, por href do pai (JSON Record<string, boolean>). */
@@ -44,6 +49,12 @@ export interface ShellUser {
   email: string;
   clinicName: string;
   role: Role;
+}
+
+/** Uma clínica onde o usuário tem assento ativo — opção do seletor de troca. */
+export interface ShellClinic {
+  id: string;
+  name: string;
 }
 
 export interface ShellNotification {
@@ -62,10 +73,14 @@ export interface ShellNotifications {
 
 export function AppShell({
   user,
+  clinics,
+  activeClinicId,
   notifications,
   children,
 }: {
   user: ShellUser;
+  clinics: ShellClinic[];
+  activeClinicId: string;
   notifications: ShellNotifications;
   children: React.ReactNode;
 }) {
@@ -110,6 +125,8 @@ export function AppShell({
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar
             user={user}
+            clinics={clinics}
+            activeClinicId={activeClinicId}
             notifications={notifications}
             collapsed={collapsed}
             onToggleCollapsed={toggleCollapsed}
@@ -479,11 +496,15 @@ function SignOutButton({ collapsed }: { collapsed: boolean }) {
 
 function Topbar({
   user,
+  clinics,
+  activeClinicId,
   notifications,
   collapsed,
   onToggleCollapsed,
 }: {
   user: ShellUser;
+  clinics: ShellClinic[];
+  activeClinicId: string;
   notifications: ShellNotifications;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -571,7 +592,7 @@ function Topbar({
         </button>
         <ThemeToggle />
         <NotificationsMenu notifications={notifications} />
-        <UserMenu user={user} />
+        <UserMenu user={user} clinics={clinics} activeClinicId={activeClinicId} />
       </div>
 
       {searchOpen && (
@@ -666,8 +687,20 @@ function NotificationsMenu({ notifications }: { notifications: ShellNotification
   );
 }
 
-function UserMenu({ user }: { user: ShellUser }) {
+function UserMenu({
+  user,
+  clinics,
+  activeClinicId,
+}: {
+  user: ShellUser;
+  clinics: ShellClinic[];
+  activeClinicId: string;
+}) {
   const router = useRouter();
+  const { switching, targetId, switchTo } = useClinicSwitch();
+  // Só faz sentido oferecer troca para quem tem mais de uma clínica.
+  const canSwitch = clinics.length > 1;
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -678,12 +711,50 @@ function UserMenu({ user }: { user: ShellUser }) {
           <AvatarFallback>{initials(user.name)}</AvatarFallback>
         </Avatar>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuLabel className="max-w-56">
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuLabel className="max-w-64">
           <span className="block truncate text-text">{user.name}</span>
           <span className="block truncate font-normal">{user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {/*
+          Troca de clínica (B4, ação 2). Aparece só para quem tem mais de um
+          vínculo ativo. Item ativo fica desabilitado com um check; os demais
+          trocam o tenant e recarregam (useClinicSwitch faz navegação dura). O
+          preventDefault mantém o menu aberto para o spinner ser visto antes do
+          reload.
+        */}
+        {canSwitch && (
+          <>
+            <DropdownMenuLabel className="font-normal text-muted">Clínica</DropdownMenuLabel>
+            <DropdownMenuGroup>
+              {clinics.map((c) => {
+                const active = c.id === activeClinicId;
+                const loading = switching && targetId === c.id;
+                return (
+                  <DropdownMenuItem
+                    key={c.id}
+                    disabled={active || switching}
+                    className={active ? "[&_svg]:text-primary" : undefined}
+                    onSelect={(e) => {
+                      e.preventDefault();
+                      if (!active && !switching) switchTo(c.id);
+                    }}
+                  >
+                    {loading ? (
+                      <Loader2 aria-hidden className="animate-spin" />
+                    ) : (
+                      <Building2 aria-hidden />
+                    )}
+                    <span className="flex-1 truncate">{c.name}</span>
+                    {active && <Check aria-hidden />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
         {/* Apontava para /ajustes, que não tinha nada de perfil (e é só de
             ADMIN). Agora leva ao lugar certo — Épico 20, Bloco 2. */}
         <DropdownMenuItem onSelect={() => router.push("/ajustes/perfil")}>
