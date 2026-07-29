@@ -55,7 +55,7 @@ export function PatientsPageClient({
         description={
           total === 0
             ? "Comece cadastrando ou importando sua base."
-            : `${total} paciente${total !== 1 ? "s" : ""} · ${withReturn} com retorno · ${withDraft} com rascunho pendente`
+            : `${total} paciente${total !== 1 ? "s" : ""} · ${withReturn} com consulta agendada · ${withDraft} com rascunho pendente`
         }
         actions={
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">

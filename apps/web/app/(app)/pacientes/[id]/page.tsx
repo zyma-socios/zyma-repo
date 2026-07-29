@@ -626,7 +626,7 @@ export default async function PatientPage({
             }
           />
           <MetricCard
-            label="Próximo retorno"
+            label="Próxima consulta"
             value={
               nextReturn
                 ? formatClinicShortDay(nextReturn.startsAt)

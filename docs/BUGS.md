@@ -29,6 +29,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B12 | 2026-07-29 | 🟡 | pacientes | Épico 20 | Botão "Novo paciente" do empty state era `<Link href="/pacientes?novo=1">`; já em `/pacientes`, a nav soft não remontava o client component e `useState(openNewPatient)` nunca era relido → botão morto | fix/beta-bugs | corrigido |
 | B13 | 2026-07-29 | 🟡 | scribe | Épico 15/29 | O medidor de nível lia zeros: `new AudioContext()` (recorder.tsx) nasce `suspended` (política de autoplay) e não havia `resume()` no repo → barras travadas em 3px. Canvas `aria-hidden`, sem fallback textual. E o ctx vazava no cleanup | fix/beta-bugs | corrigido |
 | B14 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §70) | `Appointment.notes` e `type` já vinham carregados na query da ficha, mas a timeline (`pacientes/[id]/page.tsx`) só renderizava a data + status genérico — sem a observação nem o tipo do agendamento | fix/beta-bugs | corrigido |
+| B17 | 2026-07-29 | 🔵 | copy | **refutado como bug de dados** | Não há filtro por `type: "RETORNO"` em query nenhuma — qualquer agendamento futuro já é pego. O rótulo "retorno" é que enganava (sugeria distinção que não existe). Só copy | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -459,5 +460,30 @@ renderizar `a.notes` quando presente (`a.notes && …`).
 
 **Regressão**: render puro (apps/web sem runner) — o guard `a.notes && …` garante que
 sem nota o layout não quebra; type-check + lint + revisão.
+
+**Status**: corrigido.
+
+## B17 — "Retorno" é copy, não filtro por tipo
+
+**Reportado**: 2026-07-28, beta interno (JV) — "Próximo retorno" deveria listar
+qualquer agendamento futuro.
+
+**Causa raiz (refutado como bug de dados)**: não existe filtro por `type: "RETORNO"`
+em query nenhuma; `pacientes/[id]/page.tsx` já pega qualquer agendamento futuro não
+cancelado. O `type` do agendamento só alimenta preço (ClinicPricing), nunca leitura. O
+problema era só o RÓTULO "retorno", que sugeria uma distinção inexistente.
+
+**Classificação (Passo 3)**: 💬 expectativa desalinhada (copy). Nenhuma query muda.
+
+**Fix (renomeações, sem tocar em query nem em keys internos)**: "Próximo retorno" →
+"Próxima consulta"; "Retornos agendados" → "Consultas agendadas"; "N com retorno" →
+"N com consulta agendada"; insight "Próximo retorno: X" → "Próxima consulta: X";
+notificação "Retorno de X" → "Consulta de X" (o `type:"retorno_proximo"` e o
+`dedupeKey` NÃO mudam); briefing "Retorno…" → "Consulta…"; filtro "Com retorno" → "Com
+consulta" (key `"retorno"` fica); badge "Retorno agendado" → "Consulta agendada"; e o
+aria-label do calendário (`month-calendar.tsx`) por consistência.
+
+**Regressão**: copy pura — `grep` confirma que nenhum "retorno" VISÍVEL sobra (só os
+keys/vars internos `retorno_proximo`, `Filter="retorno"`, `nextReturn*`); type-check + lint.
 
 **Status**: corrigido.

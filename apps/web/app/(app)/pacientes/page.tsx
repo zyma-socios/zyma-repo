@@ -111,7 +111,7 @@ export default async function PacientesPage({
       : null,
     nextReturnPatient && nextReturnEntry
       ? {
-          text: `Próximo retorno: ${nextReturnPatient.name} em ${Math.max(1, Math.ceil((nextReturnEntry[1].next!.getTime() - now2.getTime()) / 86_400_000))} dia(s)`,
+          text: `Próxima consulta: ${nextReturnPatient.name} em ${Math.max(1, Math.ceil((nextReturnEntry[1].next!.getTime() - now2.getTime()) / 86_400_000))} dia(s)`,
           href: `/pacientes/${nextReturnPatient.id}`,
         }
       : null,

@@ -83,7 +83,7 @@ export function MonthCalendar({
     const isReturn = returnDays.some((d) => isSameDay(d, day));
     let label = format(day, "d 'de' MMMM", { locale: ptBR });
     if (consults > 0) label += `, ${consults} consulta${consults > 1 ? "s" : ""}`;
-    if (isReturn) label += ", retorno agendado";
+    if (isReturn) label += ", consulta agendada";
     if (isToday(day)) label += ", hoje";
     return { consults, isReturn, label };
   }

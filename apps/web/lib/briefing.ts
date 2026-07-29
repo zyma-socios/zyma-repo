@@ -45,8 +45,8 @@ export function buildPatientBriefing(p: BriefingInput): string[] {
     const days = clinicDaysBetween(p.nextReturn, now);
     lines.push(
       days <= 0
-        ? "Retorno agendado para hoje."
-        : `Retorno em ${days} dia${days > 1 ? "s" : ""} (${formatClinicDayMonth(p.nextReturn)}).`,
+        ? "Consulta agendada para hoje."
+        : `Próxima consulta em ${days} dia${days > 1 ? "s" : ""} (${formatClinicDayMonth(p.nextReturn)}).`,
     );
   }
 

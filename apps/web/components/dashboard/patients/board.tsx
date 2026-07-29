@@ -72,7 +72,7 @@ type Filter = "todos" | "meus" | "retorno" | "rascunho";
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "todos", label: "Todos" },
   { key: "meus", label: "Meus pacientes" },
-  { key: "retorno", label: "Com retorno" },
+  { key: "retorno", label: "Com consulta" },
   { key: "rascunho", label: "Rascunho pendente" },
 ];
 
@@ -531,7 +531,7 @@ function PatientCardContent({
       {(patient.draftReady || patient.nextReturnISO) && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {patient.draftReady && <Badge variant="success">Rascunho pronto</Badge>}
-          {patient.nextReturnISO && <Badge variant="info">Retorno agendado</Badge>}
+          {patient.nextReturnISO && <Badge variant="info">Consulta agendada</Badge>}
         </div>
       )}
     </div>

@@ -298,7 +298,7 @@ export default async function InicioPage() {
             />
             <MetricCard
               className="min-w-44 snap-start sm:min-w-0"
-              label="Retornos agendados"
+              label="Consultas agendadas"
               value={futureReturns}
               icon={<CalendarClock strokeWidth={1.5} />}
             />

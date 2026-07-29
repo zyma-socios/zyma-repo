@@ -92,7 +92,7 @@ export async function ensureDailyNotifications(ctx: AppContext): Promise<void> {
         const days = clinicDaysBetween(a.startsAt, now);
         toCreate.push({
           type: "retorno_proximo",
-          title: `Retorno de ${a.patient.name} em ${days} dia${days > 1 ? "s" : ""}`,
+          title: `Consulta de ${a.patient.name} em ${days} dia${days > 1 ? "s" : ""}`,
           body: "O briefing do paciente já está pronto na ficha: histórico, pendências e último atendimento.",
           href,
           dedupeKey: keyFor("retorno_proximo", href),
