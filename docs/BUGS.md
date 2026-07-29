@@ -28,6 +28,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B10 | 2026-07-28 | 🔴 | export | Épico 23 (LGPD art. 18) + env | `buildStorage()` faz throw em produção sem AWS, engolido pelo catch genérico de `exportPatientRecord` → "Não foi possível gerar a exportação agora." (não distingue config de dado). Além disso a action é síncrona (lê N PDFs do S3 + zip) e a rota do paciente não declarava `maxDuration` | fix/beta-bugs | verificado (env AWS cadastrado; exportou OK) |
 | B12 | 2026-07-29 | 🟡 | pacientes | Épico 20 | Botão "Novo paciente" do empty state era `<Link href="/pacientes?novo=1">`; já em `/pacientes`, a nav soft não remontava o client component e `useState(openNewPatient)` nunca era relido → botão morto | fix/beta-bugs | corrigido |
 | B13 | 2026-07-29 | 🟡 | scribe | Épico 15/29 | O medidor de nível lia zeros: `new AudioContext()` (recorder.tsx) nasce `suspended` (política de autoplay) e não havia `resume()` no repo → barras travadas em 3px. Canvas `aria-hidden`, sem fallback textual. E o ctx vazava no cleanup | fix/beta-bugs | corrigido |
+| B14 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §70) | `Appointment.notes` e `type` já vinham carregados na query da ficha, mas a timeline (`pacientes/[id]/page.tsx`) só renderizava a data + status genérico — sem a observação nem o tipo do agendamento | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -438,5 +439,25 @@ fallback textual. Bônus: o ctx era `const` local, nunca fechado (vazava).
 
 **Regressão**: `mic-level.test.ts` (RMS + `isMicHearing`) — a lógica de verdade. O
 ciclo `resume()`/`close()` é I/O de Web Audio → revisão.
+
+**Status**: corrigido.
+
+## B14 — Observação não aparece na timeline do paciente
+
+**Reportado**: 2026-07-28, beta interno (JV) — a observação/queixa do agendamento não
+aparece na visão geral do paciente.
+
+**Causa raiz**: `Appointment.notes` (e `type`) já vêm carregados (a query da ficha é
+`findMany` sem `select`), mas a timeline em `app/(app)/pacientes/[id]/page.tsx` só
+renderizava a data e um "Consulta realizada/registrada" genérico. O `handoff-dashboard.md:70`
+pedia data + tipo + título/queixa — faltavam os dois últimos.
+
+**Classificação (Passo 3)**: 🐛 bug de código.
+
+**Fix**: no `<li>` da timeline, adicionar `APPT_TYPE_LABEL[a.type]` ao lado da data e
+renderizar `a.notes` quando presente (`a.notes && …`).
+
+**Regressão**: render puro (apps/web sem runner) — o guard `a.notes && …` garante que
+sem nota o layout não quebra; type-check + lint + revisão.
 
 **Status**: corrigido.

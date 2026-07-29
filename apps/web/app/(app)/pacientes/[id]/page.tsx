@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { differenceInYears } from "date-fns";
 import { FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
-import { can, DOCUMENT_KIND_LABEL } from "@repo/contracts";
+import { APPT_TYPE_LABEL, can, DOCUMENT_KIND_LABEL } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
@@ -279,11 +279,14 @@ export default async function PatientPage({
                 className="absolute -left-[1.65rem] top-1.5 size-3 rounded-full border-2 border-surface bg-primary"
               />
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-                {formatClinicDayMonthYearTime(a.startsAt)}
+                {formatClinicDayMonthYearTime(a.startsAt)} · {APPT_TYPE_LABEL[a.type]}
               </p>
               <p className="mt-0.5 text-sm font-semibold">
                 Consulta {a.status === "CONCLUIDO" ? "realizada" : "registrada"}
               </p>
+              {/* Observação do agendamento (B14): antes só aparecia no bloco da
+                  agenda. O handoff pedia data + tipo + queixa na timeline. */}
+              {a.notes && <p className="mt-1 text-sm text-text-2">{a.notes}</p>}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {a.draft?.entry ? (
                   <Button asChild variant="ghost" size="sm">
