@@ -207,6 +207,9 @@ model Patient {
   // Estágio no kanban de pacientes. null = coluna default ("Novos").
   stageId   String?
   createdAt DateTime  @default(now())
+  // Arquivar (soft) — some do board mas o prontuário fica (retenção CFM 20 anos).
+  // Hard delete só quando NADA está vinculado ao paciente (ver canHardDeletePatient).
+  archived  Boolean   @default(false)
 
   stage        PatientStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
   appointments Appointment[]
@@ -218,6 +221,7 @@ model Patient {
   @@unique([tenantId, id])
   @@index([tenantId])
   @@index([tenantId, stageId])
+  @@index([tenantId, archived])
 }
 
 /// Colunas do kanban de pacientes — configuráveis por clínica (tenant + RLS).

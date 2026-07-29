@@ -43,9 +43,11 @@ export function PatientsPageClient({
       ).length
     : 0;
 
-  const total = patients.length;
-  const withReturn = patients.filter((p) => p.nextReturnISO).length;
-  const withDraft = patients.filter((p) => p.draftReady).length;
+  // Contadores do header contam só pacientes ATIVOS (arquivados saem do board).
+  const active = patients.filter((p) => !p.archived);
+  const total = active.length;
+  const withReturn = active.filter((p) => p.nextReturnISO).length;
+  const withDraft = active.filter((p) => p.draftReady).length;
 
   return (
     <div className="relative flex flex-col gap-6">

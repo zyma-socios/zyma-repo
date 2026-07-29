@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { differenceInYears } from "date-fns";
 import { FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
-import { APPT_TYPE_LABEL, can, DOCUMENT_KIND_LABEL } from "@repo/contracts";
+import { APPT_TYPE_LABEL, can, canHardDeletePatient, DOCUMENT_KIND_LABEL } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
@@ -30,6 +30,7 @@ import { EditPatientForm } from "@/components/dashboard/patients/edit-patient-fo
 import { WhatsAppConsentToggle } from "@/components/pacientes/whatsapp-consent-toggle";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { ExportRecordButton } from "@/components/pacientes/export-record-button";
+import { PatientActionsMenu } from "@/components/pacientes/patient-actions-menu";
 import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 import {
   DocumentsList,
@@ -98,6 +99,8 @@ export default async function PatientPage({
   // Registrar encontro é do profissional de saúde (matriz §3.1) — gate dos
   // botões "Novo encontro" desta ficha (B29).
   const canRecord = can(ctx.memberRole, "prontuario", "create");
+  // Arquivar/excluir paciente é ADMIN (patient:delete).
+  const canManagePatient = can(ctx.memberRole, "patient", "delete");
 
   const [appointmentsBase, patientDocs] = await Promise.all([
     db.appointment.findMany({
@@ -144,6 +147,31 @@ export default async function PatientPage({
   const future = active.filter((a) => a.startsAt > now);
   const nextReturn = future.at(-1) ?? null; // desc → o último é o mais próximo
   const lastAppointment = past[0] ?? null;
+
+  // Elegibilidade do hard delete (B24): só ADMIN, e só quando NADA está vinculado
+  // ao paciente. A action reconfere no servidor — isto aqui só decide o que MOSTRAR.
+  let canDeletePatient = false;
+  if (canManagePatient) {
+    const [cs, doc, sl, co, ft, wt, ej] = await Promise.all([
+      db.consultationSession.count({ where: { patientId: id } }),
+      db.document.count({ where: { patientId: id } }),
+      db.patientShareLink.count({ where: { patientId: id } }),
+      db.consent.count({ where: { patientId: id } }),
+      db.financeTransaction.count({ where: { patientId: id } }),
+      db.whatsAppThread.count({ where: { patientId: id } }),
+      db.clinicalExportJob.count({ where: { patientId: id } }),
+    ]);
+    canDeletePatient = canHardDeletePatient({
+      appointments: appointmentsBase.length, // já carregado — evita 1 query
+      consultationSessions: cs,
+      documents: doc,
+      shareLinks: sl,
+      consents: co,
+      financeTransactions: ft,
+      whatsAppThreads: wt,
+      exportJobs: ej,
+    });
+  }
   const documentsCount = patientDocs.length;
 
   // Linhas da aba Documentos (mesmo componente-base da página global).
@@ -608,6 +636,14 @@ export default async function PatientPage({
                 clínico — a action revalida.
               */}
               {canSeeProntuario && <ExportRecordButton patientId={patient.id} />}
+              {canManagePatient && (
+                <PatientActionsMenu
+                  patientId={patient.id}
+                  patientName={patient.name}
+                  archived={patient.archived}
+                  canDelete={canDeletePatient}
+                />
+              )}
             </div>
           </div>
         </section>

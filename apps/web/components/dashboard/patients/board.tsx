@@ -65,15 +65,17 @@ export interface BoardPatient {
   nextReturnISO: string | null;
   draftReady: boolean;
   isMine: boolean;
+  archived: boolean;
 }
 
-type Filter = "todos" | "meus" | "retorno" | "rascunho";
+type Filter = "todos" | "meus" | "retorno" | "rascunho" | "arquivados";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "todos", label: "Todos" },
   { key: "meus", label: "Meus pacientes" },
   { key: "retorno", label: "Com consulta" },
   { key: "rascunho", label: "Rascunho pendente" },
+  { key: "arquivados", label: "Arquivados" },
 ];
 
 export function PatientsBoard({
@@ -125,6 +127,12 @@ export function PatientsBoard({
     const q = query.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, "");
     return patients.filter((p) => {
+      // Arquivados só aparecem no filtro "Arquivados"; os demais os escondem.
+      if (filter === "arquivados") {
+        if (!p.archived) return false;
+      } else if (p.archived) {
+        return false;
+      }
       if (filter === "meus" && !p.isMine) return false;
       if (filter === "retorno" && !p.nextReturnISO) return false;
       if (filter === "rascunho" && !p.draftReady) return false;

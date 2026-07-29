@@ -143,6 +143,7 @@ export default async function PacientesPage({
       nextReturnISO: m?.next?.toISOString() ?? null,
       draftReady: m?.draftReady ?? false,
       isMine: m?.isMine ?? false,
+      archived: p.archived,
     };
   });
 

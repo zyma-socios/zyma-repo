@@ -7,12 +7,15 @@ import {
   CreatePatientSchema,
   CreateStageSchema,
   DEFAULT_PATIENT_STAGES,
+  DeletePatientSchema,
   DeleteStageSchema,
   MovePatientStageSchema,
   RenameStageSchema,
   ReorderStagesSchema,
+  SetPatientArchivedSchema,
   UpdatePatientSchema,
   can,
+  canHardDeletePatient,
 } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 
@@ -314,6 +317,125 @@ export async function updatePatient(input: unknown): Promise<ActionResult> {
   }
 
   revalidatePath(`/pacientes/${patientId}`);
+  revalidatePath("/pacientes");
+  return { ok: true };
+}
+
+/* ── Arquivar / excluir paciente (B24) ────────────────────────────────── */
+
+/**
+ * Arquiva/desarquiva o paciente: some do board, mas o prontuário permanece
+ * (retenção CFM 20 anos). Gate `patient:delete` (ADMIN) — remover da lista ativa
+ * é decisão de gestão, como o hard delete.
+ */
+export async function setPatientArchived(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "patient", "delete")) {
+    return { ok: false, error: "Apenas a gestão da clínica pode arquivar pacientes." };
+  }
+  const parsed = SetPatientArchivedSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Paciente inválido." };
+  const { patientId, archived } = parsed.data;
+
+  try {
+    await withTenant(ctx.tenantId, async (tx) => {
+      await tx.patient.update({ where: { id: patientId }, data: { archived } });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: archived ? "patient.archived" : "patient.unarchived",
+          metadata: { patientId },
+        },
+      });
+    });
+  } catch {
+    return { ok: false, error: "Não foi possível atualizar o paciente." };
+  }
+
+  revalidatePath("/pacientes");
+  revalidatePath(`/pacientes/${patientId}`);
+  return { ok: true };
+}
+
+/**
+ * Hard delete — só quando NADA está vinculado ao paciente (canHardDeletePatient).
+ * A elegibilidade é RECONFERIDA no servidor: a UI apenas esconde o botão, nunca
+ * decide. Um paciente com qualquer registro clínico/financeiro deve ser ARQUIVADO.
+ */
+export async function deletePatient(input: unknown): Promise<ActionResult> {
+  const ctx = await requireAppContext();
+  if (!can(ctx.memberRole, "patient", "delete")) {
+    return { ok: false, error: "Apenas a gestão da clínica pode excluir pacientes." };
+  }
+  const parsed = DeletePatientSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Paciente inválido." };
+  const { patientId } = parsed.data;
+
+  try {
+    const outcome = await withTenant(ctx.tenantId, async (tx) => {
+      const exists = await tx.patient.findUnique({
+        where: { id: patientId },
+        select: { id: true },
+      });
+      if (!exists) return "notfound" as const;
+
+      const [
+        appointments,
+        consultationSessions,
+        documents,
+        shareLinks,
+        consents,
+        financeTransactions,
+        whatsAppThreads,
+        exportJobs,
+      ] = await Promise.all([
+        tx.appointment.count({ where: { patientId } }),
+        tx.consultationSession.count({ where: { patientId } }),
+        tx.document.count({ where: { patientId } }),
+        tx.patientShareLink.count({ where: { patientId } }),
+        tx.consent.count({ where: { patientId } }),
+        tx.financeTransaction.count({ where: { patientId } }),
+        tx.whatsAppThread.count({ where: { patientId } }),
+        tx.clinicalExportJob.count({ where: { patientId } }),
+      ]);
+
+      const links = {
+        appointments,
+        consultationSessions,
+        documents,
+        shareLinks,
+        consents,
+        financeTransactions,
+        whatsAppThreads,
+        exportJobs,
+      };
+      if (!canHardDeletePatient(links)) return "linked" as const;
+
+      await tx.patient.delete({ where: { id: patientId } });
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "patient.deleted",
+          metadata: { patientId },
+        },
+      });
+      return "deleted" as const;
+    });
+
+    if (outcome === "notfound") return { ok: false, error: "Paciente não encontrado." };
+    if (outcome === "linked") {
+      return {
+        ok: false,
+        error:
+          "Este paciente tem registros vinculados e não pode ser excluído. Arquive-o em vez de excluir.",
+      };
+    }
+  } catch {
+    return { ok: false, error: "Não foi possível excluir o paciente." };
+  }
+
   revalidatePath("/pacientes");
   return { ok: true };
 }

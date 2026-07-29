@@ -30,6 +30,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B13 | 2026-07-29 | 🟡 | scribe | Épico 15/29 | O medidor de nível lia zeros: `new AudioContext()` (recorder.tsx) nasce `suspended` (política de autoplay) e não havia `resume()` no repo → barras travadas em 3px. Canvas `aria-hidden`, sem fallback textual. E o ctx vazava no cleanup | fix/beta-bugs | corrigido |
 | B14 | 2026-07-29 | 🟡 | pacientes | Épico 20 (handoff-dashboard §70) | `Appointment.notes` e `type` já vinham carregados na query da ficha, mas a timeline (`pacientes/[id]/page.tsx`) só renderizava a data + status genérico — sem a observação nem o tipo do agendamento | fix/beta-bugs | corrigido |
 | B17 | 2026-07-29 | 🔵 | copy | **refutado como bug de dados** | Não há filtro por `type: "RETORNO"` em query nenhuma — qualquer agendamento futuro já é pego. O rótulo "retorno" é que enganava (sugeria distinção que não existe). Só copy | fix/beta-bugs | corrigido |
+| B24 | 2026-07-29 | 🟡 | pacientes | lacuna de spec → decisão do dono | Não havia como remover paciente (nem arquivar): `patient:delete` existia na matriz mas sem call-site. Hard delete é proibido com prontuário (CFM 20 anos) | fix/beta-bugs | implementado (falta rodar migration) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -487,3 +488,36 @@ aria-label do calendário (`month-calendar.tsx`) por consistência.
 keys/vars internos `retorno_proximo`, `Filter="retorno"`, `nextReturn*`); type-check + lint.
 
 **Status**: corrigido.
+
+## B24 — Arquivar / excluir paciente
+
+**Reportado**: 2026-07-28 (triagem, seção 5) + o dono perguntou ao vivo por que não
+havia a opção. Decisão do dono: arquivar sempre; **excluir só quando NADA está
+vinculado** ao paciente (sem grace period).
+
+**Causa raiz**: `patient:delete` existia na matriz mas sem nenhum call-site (só um
+teste). Não havia UI, action nem `archived` no schema. Hard delete de paciente com
+prontuário é PROIBIDO (retenção CFM 1.821/2007, 20 anos).
+
+**Classificação (Passo 3)**: 📋 lacuna de spec → decisão de produto (tomada pelo dono).
+
+**Fix**:
+- `schema.prisma`: `Patient.archived Boolean @default(false)` + `@@index([tenantId, archived])`
+  + migration `20260729000000_arquivar_paciente`.
+- `contracts/patient.ts`: `PatientLinkCounts` + `canHardDeletePatient` (todas as 8
+  tabelas com `patientId` zeradas → pode excluir). Fonte da verdade documentada no tipo.
+- `actions/patients.ts`: `setPatientArchived` (flip + audit) e `deletePatient`
+  (reconfere as 8 contagens no SERVIDOR antes do hard delete; com vínculo → erro
+  "arquive em vez de excluir"). Ambas gated em `patient:delete` (ADMIN) + AuditLog.
+- Board: `archived` no `BoardPatient`, escondido por padrão, chip de filtro
+  "Arquivados"; contadores do header contam só ativos.
+- Ficha do paciente: menu três-pontos (`PatientActionsMenu`) com Arquivar/Desarquivar
+  e **Excluir** (só aparece quando `canHardDeletePatient` é true; diálogo de confirmação).
+
+**Regressão**: `patient.test.ts` — `canHardDeletePatient` (zero vínculos → true;
+qualquer vínculo → false). Actions/UI → type-check + lint + revisão. `prisma validate` OK.
+
+**Pendente (deploy)**: rodar a migration no banco (`migrate:deploy`). O `prisma generate`
+já rodou (client compila); sem a migration a coluna não existe e quebra em runtime.
+
+**Status**: implementado no código; falta aplicar a migration no dev/prod.

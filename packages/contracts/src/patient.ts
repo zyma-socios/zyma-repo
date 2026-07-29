@@ -170,3 +170,40 @@ export const BulkCreatePatientsSchema = z.object({
     .max(2000, "Máximo de 2000 linhas por importação."),
 });
 export type BulkCreatePatientsInput = z.infer<typeof BulkCreatePatientsSchema>;
+
+/* ── Arquivar / excluir paciente (B24) ──────────────────────────────────── */
+
+/**
+ * Contagem de TUDO que pode estar vinculado a um paciente (fonte da verdade:
+ * `grep patientId` no schema.prisma). Arquivar é sempre possível; hard delete
+ * só quando NADA está vinculado — retenção CFM 20 anos veta apagar prontuário.
+ *
+ * ⚠️ Ao criar uma tabela nova com `patientId`, ADICIONE o campo aqui — senão o
+ * hard delete passaria a apagar um paciente que ainda tem vínculo (órfão).
+ */
+export interface PatientLinkCounts {
+  appointments: number;
+  consultationSessions: number;
+  documents: number;
+  shareLinks: number;
+  consents: number;
+  financeTransactions: number;
+  whatsAppThreads: number;
+  exportJobs: number;
+}
+
+/** Hard delete permitido só quando NADA está vinculado ao paciente. */
+export function canHardDeletePatient(links: PatientLinkCounts): boolean {
+  return Object.values(links).every((n) => n === 0);
+}
+
+export const SetPatientArchivedSchema = z.object({
+  patientId: z.string().min(1),
+  archived: z.boolean(),
+});
+export type SetPatientArchivedInput = z.infer<typeof SetPatientArchivedSchema>;
+
+export const DeletePatientSchema = z.object({
+  patientId: z.string().min(1),
+});
+export type DeletePatientInput = z.infer<typeof DeletePatientSchema>;
