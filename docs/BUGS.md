@@ -25,7 +25,8 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B6 | 2026-07-28 | 🔴 | scribe | Épico 29 | `finish()` do recorder é async sem try/catch → um throw no upload (rede/CORS) deixava o botão em "Enviando" para sempre; o 2º clique chamava `stop()` num recorder inativo (InvalidStateError) | fix/beta-bugs | corrigido |
 | B4 | 2026-07-28 | 🔴 | billing | arquitetura §10 (gating) · Épico 21 | O ramo não-ADMIN de `cobranca/page.tsx` era só um `<Alert>` sem ação (beco), e o login reescolhia sempre o assento ativo MAIS ANTIGO sem olhar assinatura → membro de clínica bloqueada ficava preso, e deslogar caía na mesma clínica | fix/beta-bugs | corrigido |
 | B9 | 2026-07-28 | 🔴 | dados/tempo | sistêmico (sem SPEC) | `packages/core/src/time/sao-paulo.ts` existia mas NENHUMA tela/PDF/dashboard/action usava — Vercel roda em UTC, então `date-fns`/`toLocale*`/`getHours()` no servidor saíam 3h deslocados (carimbo de PDF médico no dia errado, "consultas de hoje" em janela UTC, "Bom dia" às 21h) | fix/beta-bugs | corrigido (P1+2a+2b; servidor 100%) |
-| B10 | 2026-07-28 | 🔴 | export | Épico 23 (LGPD art. 18) + env | `buildStorage()` faz throw em produção sem AWS, engolido pelo catch genérico de `exportPatientRecord` → "Não foi possível gerar a exportação agora." (não distingue config de dado). Além disso a action é síncrona (lê N PDFs do S3 + zip) e a rota do paciente não declarava `maxDuration` | fix/beta-bugs | corrigido (código; falta env AWS) |
+| B10 | 2026-07-28 | 🔴 | export | Épico 23 (LGPD art. 18) + env | `buildStorage()` faz throw em produção sem AWS, engolido pelo catch genérico de `exportPatientRecord` → "Não foi possível gerar a exportação agora." (não distingue config de dado). Além disso a action é síncrona (lê N PDFs do S3 + zip) e a rota do paciente não declarava `maxDuration` | fix/beta-bugs | verificado (env AWS cadastrado; exportou OK) |
+| B12 | 2026-07-29 | 🟡 | pacientes | Épico 20 | Botão "Novo paciente" do empty state era `<Link href="/pacientes?novo=1">`; já em `/pacientes`, a nav soft não remontava o client component e `useState(openNewPatient)` nunca era relido → botão morto | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -385,5 +386,29 @@ Sem isso o botão segue falhando em produção, mas agora com mensagem clara de 
 inconsistente em serverless) por Upstash Redis — precisa da dep `@upstash/ratelimit`
 e de `UPSTASH_REDIS_REST_*`. É robustez, não a causa do sintoma.
 
-**Status**: corrigido no código (teste do discriminador verde + type-check + lint).
-Falta o env AWS (deploy) para o fluxo funcionar de ponta a ponta em produção.
+**Status**: **verificado** — o usuário cadastrou as credenciais AWS na Vercel
+(`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_REGION`/`S3_BUCKET_AUDIO`, escopo
+Production) e a exportação de paciente rodou de ponta a ponta. Follow-up (Upstash no
+rate-limit) segue aberto.
+
+## B12 — Botão "Novo paciente" morto no estado vazio
+
+**Reportado**: 2026-07-28, beta interno (JV + Victor na reunião de 27/07) — o botão
+"Novo paciente" do estado vazio de /pacientes não responde.
+
+**Causa raiz**: `components/dashboard/patients/board.tsx` usava
+`<Link href="/pacientes?novo=1">` no empty state. Como o usuário JÁ está em
+/pacientes, a navegação é soft, o client component não remonta, e
+`patients-page-client.tsx` `useState(openNewPatient)` nunca é relido. Vindo de outra
+rota (Início) funciona porque a rota remonta e lê `searchParams`.
+
+**Classificação (Passo 3)**: 🐛 bug de código.
+
+**Fix**: nova prop `onRequestNewPatient` no `PatientsBoard` (a plumbing `setNewOpen`
+já existia); o empty state passa a usar `<Button onClick>`. O `?novo=1` externo segue
+funcionando.
+
+**Regressão**: UI pura (apps/web sem runner) — type-check + lint + revisão; o fluxo
+externo `?novo=1` fica intacto por construção.
+
+**Status**: corrigido.

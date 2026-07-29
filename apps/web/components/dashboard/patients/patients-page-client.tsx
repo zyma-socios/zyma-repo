@@ -93,6 +93,7 @@ export function PatientsPageClient({
         onRequestRename={setRenameTarget}
         onRequestDelete={setDeleteTarget}
         onRequestCreateStage={() => setCreateStageOpen(true)}
+        onRequestNewPatient={() => setNewOpen(true)}
       />
 
       <NewPatientDialog

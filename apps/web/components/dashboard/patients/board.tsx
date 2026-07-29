@@ -85,6 +85,7 @@ export function PatientsBoard({
   onRequestRename,
   onRequestDelete,
   onRequestCreateStage,
+  onRequestNewPatient,
 }: {
   stages: BoardStage[];
   patients: BoardPatient[];
@@ -95,6 +96,7 @@ export function PatientsBoard({
   onRequestRename: (stage: BoardStage) => void;
   onRequestDelete: (stage: BoardStage) => void;
   onRequestCreateStage: () => void;
+  onRequestNewPatient: () => void;
 }) {
   const router = useRouter();
   const [patients, setPatients] = useState(initialPatients);
@@ -240,11 +242,12 @@ export function PatientsBoard({
           title="Nenhum paciente ainda"
           description="Cadastre o primeiro paciente ou importe sua planilha para começar."
           action={
-            <Button asChild variant="tonal" size="md">
-              <Link href="/pacientes?novo=1">
-                <UserRoundPlus aria-hidden className="size-4" strokeWidth={1.5} />
-                Novo paciente
-              </Link>
+            // Botão, não <Link>: já estamos em /pacientes, então a nav soft não
+            // remontava o client component e o dialog nunca abria (B12). O
+            // ?novo=1 externo (Início) continua abrindo por remontar a rota.
+            <Button variant="tonal" size="md" onClick={onRequestNewPatient}>
+              <UserRoundPlus aria-hidden className="size-4" strokeWidth={1.5} />
+              Novo paciente
             </Button>
           }
         />
