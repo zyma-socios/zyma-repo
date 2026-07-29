@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { captureIssue, log } from "@/lib/observability";
 
 export interface EmailMessage {
   to: string;
@@ -37,7 +38,21 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
       `[email:${client ? "dev" : "stub"}] → ${message.to} | ${message.subject}\n${message.text}`,
     );
   }
-  if (!client) return;
+  if (!client) {
+    // Sem key em PRODUÇÃO nenhum e-mail transacional sai (verificação, reset,
+    // convite). Silenciar isso era metade do B1: a tela dizia "verifique seu
+    // e-mail" e nada chegava, sem rastro. Vira alerta acionável + falha visível.
+    if (!isDev) {
+      await captureIssue(
+        log.auth,
+        "RESEND_API_KEY ausente em produção — e-mail não enviado",
+        new Error("email.no_api_key"),
+        { to: message.to, subject: message.subject },
+      );
+      throw new Error("Serviço de e-mail não configurado.");
+    }
+    return;
+  }
 
   const { data, error } = await client.emails.send({
     from: process.env.EMAIL_FROM ?? "Zyma <onboarding@resend.dev>",
@@ -55,6 +70,15 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
       console.error(detail);
       return;
     }
+    // B1: o throw abaixo morre no background task do Better Auth (verificação),
+    // então o rastro NÃO pode depender dele. captureIssue garante o sinal
+    // (Sentry + log, PII escrubada) antes de propagar para os fluxos que AWAITam
+    // (reset de senha). É como um 403 de "test mode" do Resend deixaria de sumir.
+    await captureIssue(log.auth, "Resend recusou o e-mail", error, {
+      to: message.to,
+      subject: message.subject,
+      code: error.name,
+    });
     throw new Error(detail);
   }
 

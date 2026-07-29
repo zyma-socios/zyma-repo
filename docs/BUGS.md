@@ -33,6 +33,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B24 | 2026-07-29 | 🟡 | pacientes | lacuna de spec → decisão do dono | Não havia como remover paciente (nem arquivar): `patient:delete` existia na matriz mas sem call-site. Hard delete é proibido com prontuário (CFM 20 anos) | fix/beta-bugs | implementado (falta rodar migration) |
 | B22 | 2026-07-29 | 🟡→P1 | perf | Épico 20/18/28 | **Medido:** não é volume (banco do beta é minúsculo) — é **round-trip × latência**. Cada query tenant-scoped custa ~200ms no Neon sa-east-1 (uma transação por query); o financeiro fazia ~17 SEQUENCIAIS (~3,3s). Local o RTT é ~0, por isso o dev não reproduzia | fix/beta-bugs | corrigido (paralelizado) |
 | B30 | 2026-07-29 | 🟡 | auth | Épico 7 | `apps/web/lib/auth.ts` nunca definia `session.expiresIn`/`updateAge` → herdava o default do Better Auth (7 dias FIXOS); a renovação deslizante é neutralizada em navegação RSC (`nextCookies` pula o refresh) | fix/beta-bugs | corrigido |
+| B1 | 2026-07-29 | 🔴 | auth | Épico 7 | E-mail de verificação nunca chega e SEM rastro: `email.ts` falhava em silêncio (no-op sem key; throw engolido pelo background task do Better Auth). Causa da NÃO-ENTREGA (confirmada pelo relato): Resend em test mode / domínio não verificado só entrega ao dono da conta — rejeição 403 que não aparece nos logs do Resend | fix/beta-bugs | código corrigido; entrega depende de env (domínio verificado + EMAIL_FROM em Production) |
 | B18 | 2026-07-29 | 🔵 | UI | Épico 8/20 | Logo do `auth-shell` (login/cadastro/onboarding) não navegava. Agora linka pro site institucional (`NEXT_PUBLIC_SITE_URL`) — "/" devolveria ao onboarding | fix/beta-bugs | corrigido |
 | B19 | 2026-07-29 | 🔵 | copy | Épico 15/29 | "manual" com 2 sentidos (tipo de encontro × método de captura) + "entrada manual" rotulava até gravação que falhou | fix/beta-bugs | corrigido |
 | B20 | 2026-07-29 | 🔵 | copy | Épico 15 | "gate da gravação" era jargão. (Dúvida do Dudu resolvida: o modal lista todos os pacientes porque É o seletor de paciente do encontro — não é vazamento) | fix/beta-bugs | corrigido |
@@ -603,6 +604,46 @@ bem mais que 8 dias; `updateAge` ≤ 1 dia). O comportamento real (sobreviver a 
 mock de clock) é lógica interna do Better Auth, fora do runner do `apps/web`.
 
 **Status**: corrigido.
+
+## B1 — E-mail de verificação nunca chega, sem rastro
+
+**Reportado**: 2026-07-28 (JV) "e-mail errático" + 2026-07-29 (dono): no e-mail
+`fabioyan2@gmail.com` tentou VÁRIAS vezes e **não chegou nenhuma**, e o **Resend não
+registrou erro**. `RESEND_API_KEY` está em Production na Vercel.
+
+**Causa raiz (duas camadas):**
+1. **Falha silenciosa (código):** `apps/web/lib/email.ts` sumia com toda falha — sem
+   key fazia `return` mudo; com erro do Resend fazia `throw`, mas o throw morre no
+   `runInBackgroundOrAwait` do Better Auth (`sendVerificationEmail` roda em background,
+   `catch` sem handler). Resultado: a tela dizia "Verifique seu e-mail" e nada chegava,
+   sem log nem alerta.
+2. **Não-entrega (env, a causa do "nunca chegou"):** o remetente. `email.ts` cai em
+   `onboarding@resend.dev` quando `EMAIL_FROM` não está setado, e **sem domínio
+   verificado no Resend a entrega só vale para o e-mail da PRÓPRIA conta Resend** (test
+   mode). Enviar para `fabioyan2@gmail.com` (se não for o e-mail da conta) é rejeitado
+   com 403 — e **rejeição de test mode não cria registro de envio no dashboard do
+   Resend**, o que explica "nunca enviado E sem erro nos logs". O throw dessa 403
+   ainda era engolido pelo Better Auth → invisível dos dois lados.
+
+**Classificação (Passo 3):** 🐛 bug de código (falha silenciosa) + lacuna de env
+(remetente/domínio verificado no Resend). O rate limit foi descartado (não há no caminho
+de verificação).
+
+**Fix (código)**: `email.ts` passa a `captureIssue(log.auth, …)` (Sentry + log, PII
+escrubada) nas DUAS falhas antes de propagar. Cobre todos os fluxos (verificação, reset,
+convite). Com isso, a próxima 403 do Resend aparece no Sentry com a mensagem exata.
+
+**Fix (env, do dono)**: no Resend, **verificar um domínio** (Domains → DNS) e setar
+`EMAIL_FROM` em Production com um remetente desse domínio; redeploy. Enquanto o domínio
+não for verificado, o Resend só entrega ao e-mail da conta. (O botão "Reenviar"
+existe — `check-email.tsx` — mas reenviar não adianta enquanto o remetente barra a
+entrega.)
+
+**Regressão**: `email.ts` é fronteira de I/O (Resend + Sentry) sem runner no `apps/web`
+— coberto por type-check + lint + revisão (padrão B6/B10).
+
+**Status**: código corrigido (falha deixa de ser silenciosa). A ENTREGA depende do domínio
+verificado + `EMAIL_FROM` em Production — pendente de confirmação no Resend.
 
 ## B18–B21, B31 — Leva de copy e navegação (Onda 3)
 
