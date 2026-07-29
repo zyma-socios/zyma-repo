@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { endOfMonth } from "date-fns";
 import { FinanceFilterV2Schema, can, parseMemberRoles } from "@repo/contracts";
 import {
   AGING_LABEL,
@@ -20,6 +19,7 @@ import {
 import { prisma, withTenant } from "@repo/db";
 import { resolvePage } from "@repo/ui/pagination";
 import { requireAppContext } from "@/lib/app-context";
+import { toZonedParts, zonedMonthRange } from "@/lib/date-format";
 import { ensureFinanceDefaults } from "@/lib/finance";
 import {
   FINANCE_LEDGER_ORDER,
@@ -302,7 +302,10 @@ export default async function FinanceiroPage({
     const periodEntries = transactions.map(toEntry);
     const daily = aggregateDaily(periodEntries, de, ate, opening);
 
-    const twelveAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    // Recorte de 12 meses no fuso da clínica (B9): a fronteira do mês no fuso
+    // do processo (UTC) começava/terminava 3h fora do mês civil.
+    const nowP = toZonedParts(now);
+    const twelveAgo = zonedMonthRange(nowP.year, nowP.month - 11).start;
     /*
      * Épico 28: o comparativo mensal passa a respeitar os filtros que NÃO são
      * de período (categoria, conta, profissional).
@@ -318,7 +321,10 @@ export default async function FinanceiroPage({
       where: {
         OR: [
           { status: "REALIZADO", paidAt: { gte: twelveAgo } },
-          { status: "PREVISTO", dueDate: { gte: twelveAgo, lte: endOfMonth(now) } },
+          {
+            status: "PREVISTO",
+            dueDate: { gte: twelveAgo, lte: zonedMonthRange(nowP.year, nowP.month).end },
+          },
         ],
         ...(filter.categoria ? { categoryId: filter.categoria } : {}),
         ...(filter.conta ? { accountId: filter.conta } : {}),
@@ -472,11 +478,11 @@ export default async function FinanceiroPage({
         realizedRevenueCents: ticket.totalCents,
       });
 
-      // Mês anterior, para a variação.
-      const prevFrom = new Date(de.getFullYear(), de.getMonth() - 1, 1);
-      const prevTo = new Date(de.getFullYear(), de.getMonth(), 0, 23, 59, 59);
+      // Mês anterior (fuso da clínica), para a variação.
+      const deP = toZonedParts(de);
+      const prevMonth = zonedMonthRange(deP.year, deP.month - 1);
       const prev = await db.financeTransaction.findMany({
-        where: { status: "REALIZADO", paidAt: { gte: prevFrom, lte: prevTo } },
+        where: { status: "REALIZADO", paidAt: { gte: prevMonth.start, lte: prevMonth.end } },
         select: { type: true, amountCents: true },
       });
       const prevRevenue = prev
@@ -572,8 +578,10 @@ export default async function FinanceiroPage({
             permissions={permissions}
             currentUserId={ctx.userId}
             periodo={{
-              deISO: de.toISOString().slice(0, 10),
-              ateISO: ate.toISOString().slice(0, 10),
+              // Data civil da clínica (B9): toISOString() daria o dia em UTC —
+              // errado para o `ate` (fim do mês vira dia 1 do mês seguinte).
+              deISO: toZonedParts(de).date,
+              ateISO: toZonedParts(ate).date,
             }}
             ledger={{
               page: ledgerPage.page,

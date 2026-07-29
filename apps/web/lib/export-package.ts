@@ -9,6 +9,7 @@ import {
   sanitizeFileName,
   type PatientRecordResult,
 } from "./clinical-export";
+import { formatClinicDate } from "@/lib/date-format";
 
 /**
  * Empacotamento do export (Épico 23) — o que sai do motor vira arquivo.
@@ -367,7 +368,7 @@ function stamp(): string {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  return formatClinicDate(new Date(iso));
 }
 
 function formatDateTime(iso: string): string {

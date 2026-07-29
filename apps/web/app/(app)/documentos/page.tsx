@@ -4,6 +4,7 @@ import { DocumentKindSchema, can } from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { resolvePage } from "@repo/ui/pagination";
 import { requireAppContext } from "@/lib/app-context";
+import { zonedDayRange } from "@/lib/date-format";
 import { tenantDb } from "@/lib/tenant";
 import { DocumentsList, type DocumentRow } from "@/components/documents/documents-list";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
@@ -39,17 +40,21 @@ export default async function DocumentosPage({
 
   const params = await searchParams;
   const kind = DocumentKindSchema.safeParse(params.tipo);
-  const de = params.de ? new Date(`${params.de}T00:00:00`) : null;
-  const ate = params.ate ? new Date(`${params.ate}T23:59:59.999`) : null;
+  // Filtro de/até no fuso da CLÍNICA (B9): `new Date("…T00:00:00")` era parseado
+  // em UTC no servidor, então o intervalo começava/terminava 3h fora do dia civil.
+  const deRange = params.de ? zonedDayRange(params.de) : null;
+  const ateRange = params.ate ? zonedDayRange(params.ate) : null;
 
   const where = {
     ...(kind.success ? { kind: kind.data } : {}),
     ...(params.paciente ? { patientId: params.paciente } : {}),
-    ...(de || ate
+    ...(deRange || ateRange
       ? {
           createdAt: {
-            ...(de && !Number.isNaN(de.getTime()) ? { gte: de } : {}),
-            ...(ate && !Number.isNaN(ate.getTime()) ? { lte: ate } : {}),
+            ...(deRange ? { gte: deRange.start } : {}),
+            // `end` do dia é EXCLUSIVO (00:00 do dia seguinte) → cobre o dia
+            // civil brasileiro inteiro sem depender de "23:59:59.999".
+            ...(ateRange ? { lt: ateRange.end } : {}),
           },
         }
       : {}),

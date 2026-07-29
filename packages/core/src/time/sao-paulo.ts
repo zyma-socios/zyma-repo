@@ -197,3 +197,26 @@ export function zonedWeekRange(
   if (!lastRange) throw new Error("zonedWeekRange: fim inválido");
   return { start: startRange.start, end: lastRange.end };
 }
+
+/**
+ * Janela UTC de UM mês civil da clínica. `month` é 1-based e aceita valores fora
+ * de 1..12 (rola o ano) — `zonedMonthRange(2026, 0)` = dezembro/2025,
+ * `zonedMonthRange(2026, 13)` = janeiro/2027. `end` é INCLUSIVO (último instante
+ * do mês), para casar com o `lte` do ledger financeiro.
+ */
+export function zonedMonthRange(
+  year: number,
+  month: number,
+  timeZone: string = CLINIC_TIMEZONE,
+): { start: Date; end: Date } {
+  const y = year + Math.floor((month - 1) / 12);
+  const m = ((((month - 1) % 12) + 12) % 12) + 1;
+  const start = fromZonedWallClock(`${y}-${pad(m)}-01`, "00:00", timeZone);
+  const nextStart = fromZonedWallClock(
+    `${m === 12 ? y + 1 : y}-${pad(m === 12 ? 1 : m + 1)}-01`,
+    "00:00",
+    timeZone,
+  );
+  if (!start || !nextStart) throw new Error("zonedMonthRange: mês inválido");
+  return { start, end: new Date(nextStart.getTime() - 1) };
+}

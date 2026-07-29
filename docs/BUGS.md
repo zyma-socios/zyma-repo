@@ -24,7 +24,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B5 | 2026-07-28 | 🔴 | scribe | Épico 15 · matriz §5 | `captureMethod` é persistido mas nunca lido de volta → pós-F5 numa gravação de PC a sessão caía no WaitingCard "Aguardando o celular" SEM botão, presa em CAPTURANDO | fix/beta-bugs | corrigido |
 | B6 | 2026-07-28 | 🔴 | scribe | Épico 29 | `finish()` do recorder é async sem try/catch → um throw no upload (rede/CORS) deixava o botão em "Enviando" para sempre; o 2º clique chamava `stop()` num recorder inativo (InvalidStateError) | fix/beta-bugs | corrigido |
 | B4 | 2026-07-28 | 🔴 | billing | arquitetura §10 (gating) · Épico 21 | O ramo não-ADMIN de `cobranca/page.tsx` era só um `<Alert>` sem ação (beco), e o login reescolhia sempre o assento ativo MAIS ANTIGO sem olhar assinatura → membro de clínica bloqueada ficava preso, e deslogar caía na mesma clínica | fix/beta-bugs | corrigido |
-| B9 | 2026-07-28 | 🔴 | dados/tempo | sistêmico (sem SPEC) | `packages/core/src/time/sao-paulo.ts` existia mas NENHUMA tela/PDF/dashboard/action usava — Vercel roda em UTC, então `date-fns`/`toLocale*`/`getHours()` no servidor saíam 3h deslocados (carimbo de PDF médico no dia errado, "consultas de hoje" em janela UTC, "Bom dia" às 21h) | fix/beta-bugs | corrigido (Passada 1) |
+| B9 | 2026-07-28 | 🔴 | dados/tempo | sistêmico (sem SPEC) | `packages/core/src/time/sao-paulo.ts` existia mas NENHUMA tela/PDF/dashboard/action usava — Vercel roda em UTC, então `date-fns`/`toLocale*`/`getHours()` no servidor saíam 3h deslocados (carimbo de PDF médico no dia errado, "consultas de hoje" em janela UTC, "Bom dia" às 21h) | fix/beta-bugs | corrigido (P1+2a+2b; servidor 100%) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -324,11 +324,20 @@ migrados para novos helpers no fuso da clínica (`clinicWallParts` + `formatClin
 `pacientes/[id]/page.tsx` (×5), `encontros/page.tsx`, `ajustes/cobranca/page.tsx`,
 `ajustes/page.tsx`, `lib/actions/financeiro.ts` (×2, incluindo `brDate`). 6 testes novos.
 
-**Pendente — Passada 2b** (`docs/TRIAGEM-BETA.md` seção 4): JANELAS de dia/semana/mês
-calculadas no servidor em UTC (`lib/notifications.ts`, `app/(app)/documentos/page.tsx`,
-`lib/finance.ts` `periodRange`, `app/(app)/financeiro/page.tsx`, `lib/briefing.ts`) +
-a **regra de ESLint** proibindo `toLocaleDateString/TimeString` e `format`/`startOf*`/
-`endOf*` crus do date-fns em código de servidor — ela é o CAPSTONE, só liga DEPOIS de
-migrar todas as janelas, senão quebra o `lint` (--max-warnings 0).
+**Passada 2b — janelas + regra (capstone)**: as JANELAS de dia/semana/mês calculadas
+no servidor em UTC passaram ao fuso da clínica:
+- `packages/core/src/time/sao-paulo.ts` — `zonedMonthRange(year, month)` (normaliza
+  rollover; `end` inclusivo). `clinic-date.ts` — `clinicDaysBetween` (dias civis BRT).
+- `packages/core/src/finance/ledger-query.ts` — `financePeriod` (fonte do de/ate de
+  TODA a tela de financeiro) no fuso da clínica; teste atualizado para afirmar instantes.
+- `lib/finance.ts` `periodRange`, `lib/notifications.ts` (dia + dedupeKey + retorno em
+  N dias), `app/(app)/documentos/page.tsx` (de/até), `app/(app)/financeiro/page.tsx`
+  (12 meses, mês anterior, ISO do período), `lib/briefing.ts`, `lib/export-package.ts`.
+- **Regra de ESLint** (`apps/web/eslint.config.js`): em `app/**` e `lib/**` proíbe
+  `toLocaleDateString/TimeString` e os imports `format`/`startOf*`/`endOf*` do date-fns.
+  `toLocaleString` fica liberado (moeda). Dispara e faz o `pnpm lint` (--max-warnings 0)
+  falhar — validado com um arquivo de violação. `components/**` (cliente) fica de fora.
 
-**Status**: corrigido (Passadas 1 + 2a — testes + type-check + lint verdes). Passada 2b aberta.
+**Status**: **verificado no código** (Passadas 1 + 2a + 2b — 55 testes do core verdes com
+`TZ=UTC`, type-check + lint limpos, regra de guarda provada). Falta só o smoke no beta.
+Cliente (`components/**`, fuso do navegador — aceitável para BR) segue como melhoria futura.

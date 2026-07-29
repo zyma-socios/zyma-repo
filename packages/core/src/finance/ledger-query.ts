@@ -1,4 +1,5 @@
 import type { FinanceFilterV2Input, FinanceStatus } from "@repo/contracts";
+import { toZonedParts, zonedDayRange, zonedMonthRange } from "../time/sao-paulo";
 
 /**
  * Filtro do ledger financeiro — FONTE ÚNICA (Épico 20, Bloco 3).
@@ -41,18 +42,24 @@ export interface FinanceLedgerScope {
   period: { de: Date; ate: Date };
 }
 
-/** Período do filtro; sem datas, o mês corrente de `now`. */
+/**
+ * Período do filtro NO FUSO DA CLÍNICA (B9); sem datas, o mês corrente de `now`.
+ * A Vercel roda em UTC — construir o mês/dia no fuso do processo recortava a
+ * janela 3h deslocada (o extrato de "julho" começava às 21h de 30/06). `ate` é
+ * o último instante inclusivo (o ledger usa `lte`).
+ */
 export function financePeriod(
   filter: FinanceFilterV2Input,
   now: Date,
 ): { de: Date; ate: Date } {
-  const de = filter.de
-    ? new Date(`${filter.de}T00:00:00`)
-    : new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-  const ate = filter.ate
-    ? new Date(`${filter.ate}T23:59:59.999`)
-    : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-  return { de, ate };
+  const p = toZonedParts(now);
+  const month = zonedMonthRange(p.year, p.month);
+  const deRange = filter.de ? zonedDayRange(filter.de) : null;
+  const ateRange = filter.ate ? zonedDayRange(filter.ate) : null;
+  return {
+    de: deRange ? deRange.start : month.start,
+    ate: ateRange ? new Date(ateRange.end.getTime() - 1) : month.end,
+  };
 }
 
 /**

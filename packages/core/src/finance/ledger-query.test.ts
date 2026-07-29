@@ -359,22 +359,21 @@ describe("resolveLedgerPage", () => {
   });
 });
 
-describe("financePeriod", () => {
-  it("sem datas no filtro, usa o mês corrente", () => {
-    const { de, ate } = financePeriod({}, new Date(2026, 6, 21, 13, 30));
-    expect(de.getMonth()).toBe(6);
-    expect(de.getDate()).toBe(1);
-    expect(ate.getMonth()).toBe(6);
-    expect(ate.getDate()).toBe(31);
+describe("financePeriod (fuso da clínica — B9)", () => {
+  // Instantes fixos: afirmam o RESULTADO no fuso da clínica, imune ao TZ do
+  // processo (a Vercel roda em UTC). 2026-07-21T16:30Z = 13:30 BRT.
+  it("sem datas no filtro, usa o mês corrente da clínica", () => {
+    const { de, ate } = financePeriod({}, new Date("2026-07-21T16:30:00Z"));
+    expect(de.toISOString()).toBe("2026-07-01T03:00:00.000Z"); // 01/07 00:00 BRT
+    expect(ate.toISOString()).toBe("2026-08-01T02:59:59.999Z"); // 31/07 23:59:59.999 BRT
   });
 
-  it("respeita as datas do filtro", () => {
+  it("respeita as datas do filtro, cobrindo o dia civil BRT inteiro", () => {
     const { de, ate } = financePeriod(
       { de: "2026-03-05", ate: "2026-03-09" },
-      new Date(2026, 6, 21),
+      new Date("2026-07-21T12:00:00Z"),
     );
-    expect(de.getMonth()).toBe(2);
-    expect(de.getDate()).toBe(5);
-    expect(ate.getDate()).toBe(9);
+    expect(de.toISOString()).toBe("2026-03-05T03:00:00.000Z"); // 05/03 00:00 BRT
+    expect(ate.toISOString()).toBe("2026-03-10T02:59:59.999Z"); // 09/03 23:59:59.999 BRT
   });
 });

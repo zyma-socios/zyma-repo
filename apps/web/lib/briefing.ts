@@ -1,5 +1,4 @@
-import { differenceInCalendarDays, format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { clinicDaysBetween, formatClinicDayMonth } from "@/lib/date-format";
 
 /**
  * Briefing do paciente — hoje 100% determinístico (regras sobre os dados);
@@ -35,7 +34,7 @@ export function buildPatientBriefing(p: BriefingInput): string[] {
     lines.push("Primeira consulta ainda não realizada, sem histórico registrado.");
   } else {
     const last = p.lastAppointment
-      ? `, a última em ${format(p.lastAppointment, "d 'de' MMMM", { locale: ptBR })}`
+      ? `, a última em ${formatClinicDayMonth(p.lastAppointment)}`
       : "";
     lines.push(
       `${p.pastCount} consulta${p.pastCount > 1 ? "s" : ""} registrada${p.pastCount > 1 ? "s" : ""}${last}.`,
@@ -43,11 +42,11 @@ export function buildPatientBriefing(p: BriefingInput): string[] {
   }
 
   if (p.nextReturn) {
-    const days = differenceInCalendarDays(p.nextReturn, now);
+    const days = clinicDaysBetween(p.nextReturn, now);
     lines.push(
       days <= 0
         ? "Retorno agendado para hoje."
-        : `Retorno em ${days} dia${days > 1 ? "s" : ""} (${format(p.nextReturn, "d 'de' MMMM", { locale: ptBR })}).`,
+        : `Retorno em ${days} dia${days > 1 ? "s" : ""} (${formatClinicDayMonth(p.nextReturn)}).`,
     );
   }
 

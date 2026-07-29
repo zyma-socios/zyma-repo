@@ -127,3 +127,16 @@ export function formatClinicShortDayDe(instant: Date): string {
   const p = clinicWallParts(instant);
   return `${p.day} de ${p.monthShort}`;
 }
+
+/**
+ * Diferença em dias CIVIS da clínica: `later` − `earlier`. Conta as viradas de
+ * meia-noite de Brasília, não as de UTC — perto da meia-noite o `date-fns`
+ * `differenceInCalendarDays` no servidor erra por 1.
+ */
+export function clinicDaysBetween(later: Date, earlier: Date): number {
+  const a = toZonedParts(later);
+  const b = toZonedParts(earlier);
+  return Math.round(
+    (Date.UTC(a.year, a.month - 1, a.day) - Date.UTC(b.year, b.month - 1, b.day)) / 86_400_000,
+  );
+}

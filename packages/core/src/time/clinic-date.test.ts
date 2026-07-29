@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clinicDaysBetween,
   clinicGreeting,
   formatClinicDate,
   formatClinicDateTime,
@@ -12,7 +13,7 @@ import {
   formatClinicShortDayTime,
   formatClinicTime,
 } from "./clinic-date";
-import { zonedDayRangeAt, zonedWeekRange } from "./sao-paulo";
+import { zonedDayRangeAt, zonedMonthRange, zonedWeekRange } from "./sao-paulo";
 
 /**
  * B9 — a Vercel roda em UTC; data/janela no fuso do PROCESSO sai 3h deslocada.
@@ -86,5 +87,33 @@ describe("zonedWeekRange — semana civil da clínica (B9)", () => {
   });
   it("weekStartsOn 0 (domingo) → 19/07", () => {
     expect(zonedWeekRange(AT_2130, 0).start.toISOString()).toBe("2026-07-19T03:00:00.000Z");
+  });
+});
+
+describe("zonedMonthRange — mês civil da clínica (B9)", () => {
+  it("julho/2026: 01/07 00:00 BRT a 31/07 23:59:59.999 BRT", () => {
+    const { start, end } = zonedMonthRange(2026, 7);
+    expect(start.toISOString()).toBe("2026-07-01T03:00:00.000Z");
+    expect(end.toISOString()).toBe("2026-08-01T02:59:59.999Z");
+  });
+  it("rollover: mês 0 = dezembro/2025, mês 13 = janeiro/2027", () => {
+    expect(zonedMonthRange(2026, 0).start.toISOString()).toBe("2025-12-01T03:00:00.000Z");
+    expect(zonedMonthRange(2026, 13).start.toISOString()).toBe("2027-01-01T03:00:00.000Z");
+  });
+  it("fronteira de ano: dezembro fecha em 01/01 00:00 BRT", () => {
+    expect(zonedMonthRange(2026, 12).end.toISOString()).toBe("2027-01-01T02:59:59.999Z");
+  });
+});
+
+describe("clinicDaysBetween — dias civis da clínica (B9)", () => {
+  it("22h BRT × 09h BRT do dia seguinte = 1 dia (UTC diria 0)", () => {
+    const hoje22 = new Date("2026-07-24T01:00:00Z"); // 23/07 22:00 BRT
+    const amanha09 = new Date("2026-07-24T12:00:00Z"); // 24/07 09:00 BRT
+    expect(clinicDaysBetween(amanha09, hoje22)).toBe(1);
+  });
+  it("mesmo dia civil BRT → 0, mesmo cruzando a meia-noite UTC", () => {
+    const a = new Date("2026-07-24T00:30:00Z"); // 23/07 21:30 BRT
+    const b = new Date("2026-07-24T02:59:00Z"); // 23/07 23:59 BRT
+    expect(clinicDaysBetween(b, a)).toBe(0);
   });
 });

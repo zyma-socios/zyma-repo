@@ -1,11 +1,6 @@
 import "server-only";
-import {
-  differenceInCalendarDays,
-  endOfDay,
-  format,
-  startOfDay,
-} from "date-fns";
 import { withTenant } from "@repo/db";
+import { clinicDaysBetween, toZonedParts, zonedDayRangeAt } from "@/lib/date-format";
 import type { AppContext } from "./app-context";
 
 export interface AppNotification {
@@ -30,8 +25,11 @@ const RETURN_HORIZON_DAYS = 7;
  */
 export async function ensureDailyNotifications(ctx: AppContext): Promise<void> {
   const now = new Date();
-  const dayStart = startOfDay(now);
-  const dayKey = format(now, "yyyy-MM-dd");
+  // Janela e chave do dia NO FUSO DA CLÍNICA (B9): no servidor UTC o "dia" virava
+  // 21h-antes, e o dedupeKey trocava de valor às 21h (avisos repetidos à noite).
+  const today = zonedDayRangeAt(now);
+  const dayStart = today.start;
+  const dayKey = toZonedParts(now).date;
   const keyFor = (type: string, href: string) => `${type}|${href}|${dayKey}`;
 
   // Não fatal por contrato: isto roda no layout do grupo (app), então uma
@@ -57,7 +55,7 @@ export async function ensureDailyNotifications(ctx: AppContext): Promise<void> {
       if (!seen.has(keyFor("consultas_hoje", "/"))) {
         const todayCount = await tx.appointment.count({
           where: {
-            startsAt: { gte: dayStart, lte: endOfDay(now) },
+            startsAt: { gte: dayStart, lt: today.end },
             status: { not: "CANCELADO" },
           },
         });
@@ -76,7 +74,7 @@ export async function ensureDailyNotifications(ctx: AppContext): Promise<void> {
       const upcoming = await tx.appointment.findMany({
         where: {
           startsAt: {
-            gt: endOfDay(now),
+            gte: today.end,
             lte: new Date(now.getTime() + RETURN_HORIZON_DAYS * 86_400_000),
           },
           status: { not: "CANCELADO" },
@@ -91,7 +89,7 @@ export async function ensureDailyNotifications(ctx: AppContext): Promise<void> {
       for (const a of perPatient.values()) {
         const href = `/pacientes/${a.patient.id}`;
         if (seen.has(keyFor("retorno_proximo", href))) continue;
-        const days = differenceInCalendarDays(a.startsAt, now);
+        const days = clinicDaysBetween(a.startsAt, now);
         toCreate.push({
           type: "retorno_proximo",
           title: `Retorno de ${a.patient.name} em ${days} dia${days > 1 ? "s" : ""}`,

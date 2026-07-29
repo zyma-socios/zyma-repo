@@ -5,6 +5,7 @@ import {
   FINANCE_SUGGESTED_EXPENSE_CATEGORIES,
   type PaymentMethod,
 } from "@repo/contracts";
+import { zonedMonthRange } from "@/lib/date-format";
 
 /**
  * Helpers server-side do Financeiro v2 compartilhados entre a página e as
@@ -141,11 +142,8 @@ export function parseDateInput(iso: string): Date {
   return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
 }
 
-/** Período "yyyy-MM" → [início, fim] do mês (local). */
+/** Período "yyyy-MM" → [início, fim] do mês NO FUSO DA CLÍNICA (B9). */
 export function periodRange(period: string): { start: Date; end: Date } {
   const [year = 0, month = 1] = period.split("-").map(Number);
-  return {
-    start: new Date(year, month - 1, 1),
-    end: new Date(year, month, 0, 23, 59, 59, 999),
-  };
+  return zonedMonthRange(year, month);
 }
