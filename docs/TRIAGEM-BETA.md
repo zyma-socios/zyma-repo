@@ -745,7 +745,7 @@ Estes não viram prompt — viram conversa.
 
 **B23 — admin principal (owner).** Hoje qualquer ADMIN convidado pode remover o fundador, cancelar a assinatura e exportar o acervo inteiro. Não há nada no modelo que proteja quem criou e paga. A correção mínima é `member.isOwner` com invariante de 1 por organização e bloqueio de ações de outros ADMINs sobre o owner. Decida se entra antes do beta externo — é o único item de backlog com cara de incidente.
 
-**B24 — remover paciente.** Hard delete é proibido: retenção de 20 anos (CFM 1.821/2007), premissa já escrita no próprio produto. O caminho é **arquivar**, seguindo o padrão que financeiro e estoque já usam. Hard delete só quando o paciente nunca teve prontuário assinado nem documento emitido.
+**B24 — remover paciente.** Hard delete é proibido: retenção de 20 anos (CFM 1.821/2007), premissa já escrita no próprio produto. O caminho é **arquivar**, seguindo o padrão que financeiro e estoque já usam. Hard delete só quando o paciente nunca teve prontuário assinado nem documento emitido. (JA FEITO)
 
 **B25 — notificação no horário.** Duas rotas diferentes: lembrete *para o médico* (novo tipo com lead 0 + um cron de verdade, porque hoje a geração é lazy no primeiro render e o sino só atualiza em refresh) ou lembrete *para o paciente* (já pronto no WhatsApp, falta ligar a flag e criar o schedule QStash — que hoje é conhecimento tácito num comentário, não versionado).
 
