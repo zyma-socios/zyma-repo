@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ClipboardList,
   CreditCard,
+  LayoutTemplate,
   UserRound,
   Users,
   Wallet,
@@ -45,25 +46,33 @@ export default async function AjustesPage() {
   const podeAtender = can(ctx.memberRole, "prontuario", "create");
 
   // Estado vivo de cada área (Épico 16, Bloco 4.1) — só busca o que o papel vê.
-  const [members, pendingInvites, subscription, accounts, categories, anamneseTemplates] =
-    await Promise.all([
-      podeEquipe
-        ? prisma.member.count({ where: { organizationId: ctx.tenantId } })
-        : Promise.resolve(0),
-      podeEquipe
-        ? prisma.invitation.count({
-            where: { organizationId: ctx.tenantId, status: "pending" },
-          })
-        : Promise.resolve(0),
-      podeCobranca ? getSubscription(ctx.tenantId) : Promise.resolve(null),
-      podeFinanceiro
-        ? db.financeAccount.count({ where: { archived: false } })
-        : Promise.resolve(0),
-      podeFinanceiro
-        ? db.financeCategory.count({ where: { archived: false } })
-        : Promise.resolve(0),
-      podeAtender ? db.anamneseTemplate.count() : Promise.resolve(0),
-    ]);
+  const [
+    members,
+    pendingInvites,
+    subscription,
+    accounts,
+    categories,
+    anamneseTemplates,
+    noteTemplates,
+  ] = await Promise.all([
+    podeEquipe
+      ? prisma.member.count({ where: { organizationId: ctx.tenantId } })
+      : Promise.resolve(0),
+    podeEquipe
+      ? prisma.invitation.count({
+          where: { organizationId: ctx.tenantId, status: "pending" },
+        })
+      : Promise.resolve(0),
+    podeCobranca ? getSubscription(ctx.tenantId) : Promise.resolve(null),
+    podeFinanceiro
+      ? db.financeAccount.count({ where: { archived: false } })
+      : Promise.resolve(0),
+    podeFinanceiro
+      ? db.financeCategory.count({ where: { archived: false } })
+      : Promise.resolve(0),
+    podeAtender ? db.anamneseTemplate.count() : Promise.resolve(0),
+    podeAtender ? db.prontuarioTemplate.count() : Promise.resolve(0),
+  ]);
 
   const plural = (n: number, singular: string, plural_: string) =>
     `${n} ${n === 1 ? singular : plural_}`;
@@ -149,6 +158,19 @@ export default async function AjustesPage() {
             title: "Prontuário",
             description: "Roteiros de anamnese dirigida usados durante o encontro.",
             state: plural(anamneseTemplates, "modelo", "modelos"),
+          },
+        ]
+      : []),
+    // Modelos de nota (B26) — a FORMA da nota aprovada (seções SOAP), distinta
+    // do roteiro de anamnese acima. Mesmo gate: quem atende configura.
+    ...(podeAtender
+      ? [
+          {
+            href: "/ajustes/modelos-nota",
+            icon: LayoutTemplate,
+            title: "Modelos de nota",
+            description: "Como o prontuário aprovado é organizado em seções (SOAP e variações).",
+            state: plural(noteTemplates, "modelo", "modelos"),
           },
         ]
       : []),

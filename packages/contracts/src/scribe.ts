@@ -81,6 +81,54 @@ export const DEFAULT_TEMPLATES: { name: string; isDefault: boolean; sections: Te
   },
 ];
 
+/**
+ * Cobertura dos campos canônicos por um modelo de nota (B26). Um template é uma
+ * PARTIÇÃO dos 13 campos: cada um em exatamente uma seção. `missing` = campo em
+ * nenhuma seção (ficaria invisível na revisão se o LLM o preenchesse);
+ * `duplicated` = campo em mais de uma (apareceria repetido). Puro e testável.
+ */
+export function noteTemplateCoverage(sections: TemplateSection[]): {
+  missing: CanonicalFieldKey[];
+  duplicated: CanonicalFieldKey[];
+} {
+  const count = new Map<CanonicalFieldKey, number>();
+  for (const section of sections) {
+    for (const key of section.keys) count.set(key, (count.get(key) ?? 0) + 1);
+  }
+  const all = Object.keys(CANONICAL_FIELDS) as CanonicalFieldKey[];
+  return {
+    missing: all.filter((k) => !count.has(k)),
+    duplicated: all.filter((k) => (count.get(k) ?? 0) > 1),
+  };
+}
+
+/** Salvar (criar/editar) um modelo de nota. Valida a partição dos 13 campos. */
+export const SaveNoteTemplateSchema = z
+  .object({
+    id: IdSchema.optional(),
+    name: z.string().trim().min(1, "Dê um nome ao modelo.").max(60),
+    sections: z.array(TemplateSectionSchema).min(1, "Crie ao menos uma seção."),
+  })
+  .superRefine((val, ctx) => {
+    const { missing, duplicated } = noteTemplateCoverage(val.sections);
+    if (duplicated.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Campo em mais de uma seção: ${duplicated.map((k) => CANONICAL_FIELDS[k].label).join(", ")}.`,
+      });
+    }
+    if (missing.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Todo campo precisa estar em uma seção. Faltam: ${missing.map((k) => CANONICAL_FIELDS[k].label).join(", ")}.`,
+      });
+    }
+  });
+export type SaveNoteTemplateInput = z.infer<typeof SaveNoteTemplateSchema>;
+
+export const DeleteNoteTemplateSchema = z.object({ id: IdSchema });
+export const SetDefaultNoteTemplateSchema = z.object({ id: IdSchema });
+
 /* ── Sessão de consulta (fluxo do scribe) ─────────────────────────────── */
 
 export const ConsultationSessionSchema = z.object({

@@ -44,6 +44,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B23 | 2026-07-29 | 🔴 | segurança | lacuna de spec → decisão do dono | `organization`/`member` não guardavam quem criou a clínica; `team.ts` só barrava auto-remoção, então um ADMIN convidado podia remover/rebaixar o fundador (só bloqueado se fosse o ÚLTIMO ADMIN) | fix/beta-bugs | corrigido (falta migration) |
 | B27 | 2026-07-29 | 🟢 feature | scribe | pedido de feature → decisão do dono | Modo ditado: motor (`SCRIBE_DICTATION_PROMPT`, `processDraft({mode})`) já existia e era testado, mas o worker chamava sem `mode`, o job não carregava `mode` e não havia captura/card `DITADO` — os fios não estavam ligados | fix/beta-bugs | corrigido (falta migration) |
 | B25 | 2026-07-29 | 🟢 feature | notificações | pedido de feature → decisão do dono | Lembrete no horário nunca disparava: a lógica (`reminder.ts`) e o sweeper existiam, mas o agendamento vivia só num comentário (não versionado), a flag estava desligada e os templates da Meta são placeholders | fix/beta-bugs | corrigido no código (falta env + Meta) |
+| B26 | 2026-07-29 | 🟢 feature | prontuário | expectativa desalinhada + lacuna → decisão do dono | "Editar campos personalizados" = editar o modelo de NOTA (`ProntuarioTemplate` existia no banco, semeado, mas SEM UI). Não é campo novo na ficha (criaria 2º lugar de dado clínico, conflito com export/FHIR) | fix/beta-bugs | corrigido |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -874,3 +875,30 @@ type-check + lint.
 
 **Status**: corrigido no código (agendamento versionado via QStash Schedule); o disparo real
 aguarda env + templates da Meta.
+
+## B26 — Editar o modelo de nota do prontuário (sem UI)
+
+**Reportado**: 2026-07-28, beta interno (JV) — "permitir editar campos personalizados".
+
+**Classificação (Passo 3)**: 💬+📋. Três leituras possíveis (tipo de encontro, anamnese já
+editável, `ProntuarioTemplate`). O dono confirmou: **editar o modelo de NOTA**. O
+`ProntuarioTemplate` (reagrupa os 13 campos canônicos em seções) já existia no banco e era
+semeado, mas **não tinha UI** — só dava para usar os defaults (SOAP adaptado/clássico). NÃO é
+"campo novo na ficha": isso criaria um segundo lugar onde mora dado clínico, conflitando com
+exportação/FHIR (alerta do `anamnese.ts`).
+
+**Fix**:
+- `@repo/contracts`: `SaveNoteTemplateSchema` + `noteTemplateCoverage` (puro, testado). Regra
+  central: um modelo é uma PARTIÇÃO dos 13 campos — cada um em exatamente uma seção; senão um
+  campo preenchido pela IA ficaria invisível na revisão.
+- `lib/actions/note-templates.ts`: CRUD (`saveNoteTemplate`/`setDefaultNoteTemplate`/
+  `deleteNoteTemplate`), RBAC `prontuario:create`, AuditLog. Guardas: 1º modelo nasce padrão;
+  não remove o padrão nem o único.
+- `/ajustes/modelos-nota` (página + `NoteTemplates`): lista, editor que distribui os campos em
+  seções (chips + "+ Campo" por seção; avisa campos sem seção), tornar padrão, excluir. Item
+  novo no hub de Ajustes (só para quem atende).
+
+**Regressão**: `noteTemplateCoverage` + `SaveNoteTemplateSchema` com 6 casos em `scribe.test.ts`.
+UI sem runner → type-check + lint + revisão; smoke ao vivo no beta.
+
+**Status**: corrigido.
