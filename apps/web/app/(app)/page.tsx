@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { endOfDay, format, startOfDay, startOfWeek } from "date-fns";
+// `format`/`ptBR` ficam só para a lista de rascunhos (:249) — migração dela é
+// Passada 2 do B9. As janelas/saudação/rótulo do topo vêm do fuso da clínica.
+import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
   CalendarClock,
@@ -15,6 +17,7 @@ import { can } from "@repo/contracts";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
+import { clinicGreeting, formatClinicLongDate, zonedDayRangeAt, zonedWeekRange } from "@/lib/date-format";
 import { tenantDb } from "@/lib/tenant";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -32,12 +35,6 @@ import { Reveal } from "@/components/dashboard/reveal";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Início" };
-
-function greetingFor(hour: number): string {
-  if (hour < 12) return "Bom dia";
-  if (hour < 18) return "Boa tarde";
-  return "Boa noite";
-}
 
 export default async function InicioPage() {
   const ctx = await requireAppContext();
@@ -57,7 +54,10 @@ export default async function InicioPage() {
   const canRecord = can(ctx.memberRole, "prontuario", "create");
 
   const now = new Date();
-  const weekStart = startOfWeek(now, { weekStartsOn: 1 });
+  // Janelas no fuso da CLÍNICA (B9): a Vercel roda em UTC, então startOfDay/
+  // startOfWeek do date-fns recortavam o dia/semana 3h deslocados.
+  const today = zonedDayRangeAt(now);
+  const weekStart = zonedWeekRange(now).start;
   const [
     appointments,
     draftsReady,
@@ -73,7 +73,7 @@ export default async function InicioPage() {
       // não é visível sob RLS (dado cross-tenant legado) — sem isso a relação
       // obrigatória volta null e o Prisma derruba a página inteira.
       where: {
-        startsAt: { gte: startOfDay(now), lte: endOfDay(now) },
+        startsAt: { gte: today.start, lt: today.end },
         patient: { is: {} },
       },
       include: {
@@ -116,7 +116,7 @@ export default async function InicioPage() {
 
   const todayCount = appointments.filter((a) => a.status !== "CANCELADO").length;
   const firstName = ctx.userName.trim().split(/\s+/)[0] ?? ctx.userName;
-  const dateLabel = format(now, "EEEE, d 'de' MMMM", { locale: ptBR });
+  const dateLabel = formatClinicLongDate(now);
 
   const serialized: TodayAppointment[] = appointments.map((a) => ({
     id: a.id,
@@ -136,7 +136,7 @@ export default async function InicioPage() {
         <section className="flex flex-col-reverse gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-h1">
-              <AnimatedWords text={`${greetingFor(now.getHours())}, ${firstName}`} />
+              <AnimatedWords text={`${clinicGreeting(now)}, ${firstName}`} />
             </h1>
             <p className="mt-1 text-sm capitalize text-text-2">{dateLabel}</p>
           </div>

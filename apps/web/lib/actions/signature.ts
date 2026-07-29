@@ -30,6 +30,7 @@ import { buildStorage } from "@/lib/scribe-services";
 import { buildSignature, SIGNATURE_SESSION_LIFETIME_SEC } from "@/lib/signature";
 import { safeInternalPath } from "@/lib/redirect";
 import { renderProntuarioPdf } from "@/lib/pdf";
+import { formatClinicDateTime } from "@/lib/date-format";
 
 /**
  * Assinatura digital ICP-Brasil (Épico 5). Regras de produto:
@@ -231,7 +232,7 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
   try {
     const storage = buildStorage();
     const pdf = await fetchObjectBytes(storage, doc.pdfKey);
-    const signedAtLabel = new Date().toLocaleString("pt-BR");
+    const signedAtLabel = formatClinicDateTime(new Date());
     const { signedPdf, signatureId, signedAt } = await buildSignature().signPdf({
       pdf,
       credential,
@@ -404,7 +405,7 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
       visual: {
         signerName: user?.name ?? ctx.userName,
         crm,
-        signedAtLabel: new Date().toLocaleString("pt-BR"),
+        signedAtLabel: formatClinicDateTime(new Date()),
       },
       docType: "PRONTUARIO",
     });

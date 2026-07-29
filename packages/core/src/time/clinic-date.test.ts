@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import {
+  clinicGreeting,
+  formatClinicDate,
+  formatClinicDateTime,
+  formatClinicLongDate,
+  formatClinicTime,
+} from "./clinic-date";
+import { zonedDayRangeAt, zonedWeekRange } from "./sao-paulo";
+
+/**
+ * B9 — a Vercel roda em UTC; data/janela no fuso do PROCESSO sai 3h deslocada.
+ * Estes helpers fixam America/Sao_Paulo, então o resultado INDEPENDE do TZ do
+ * processo (rode com TZ=UTC, o ambiente real, e passa igual).
+ *   2026-07-24T00:30Z = qui 23/07 21:30 BRT · 01:00Z = 22:00 · 02:00:45Z = 23:00:45
+ *   2026-07-23T12:00Z = qui 23/07 09:00 BRT
+ */
+const AT_2130 = new Date("2026-07-24T00:30:00Z");
+const AT_2200 = new Date("2026-07-24T01:00:00Z");
+const AT_2300 = new Date("2026-07-24T02:00:45Z");
+const AT_0900 = new Date("2026-07-23T12:00:00Z");
+
+describe("clinicGreeting — saudação pela hora da clínica (B9)", () => {
+  it("22h BRT → Boa noite (servidor UTC leria 01h → Bom dia)", () => {
+    expect(clinicGreeting(AT_2200)).toBe("Boa noite");
+  });
+  it("21h BRT → Boa noite, apesar de 00h em UTC", () => {
+    expect(clinicGreeting(new Date("2026-07-24T00:00:00Z"))).toBe("Boa noite");
+  });
+  it("09h BRT → Bom dia", () => {
+    expect(clinicGreeting(AT_0900)).toBe("Bom dia");
+  });
+});
+
+describe("formatClinic* — carimbos no fuso da clínica (B9)", () => {
+  it("PDF às 23h BRT carimba 23/07, não 24/07 (UTC)", () => {
+    expect(formatClinicDate(AT_2300)).toBe("23/07/2026");
+    expect(formatClinicTime(AT_2300)).toBe("23:00");
+  });
+  it("carimbo de assinatura inclui segundos, no fuso da clínica", () => {
+    expect(formatClinicDateTime(AT_2300)).toBe("23/07/2026 23:00:45");
+  });
+  it("rótulo longo do Início", () => {
+    expect(formatClinicLongDate(AT_2130)).toBe("quinta-feira, 23 de julho");
+  });
+});
+
+describe("zonedDayRangeAt — janela 'consultas de hoje' (B9)", () => {
+  it("consulta 21:30 BRT cai no dia civil de 23/07, não 24/07", () => {
+    const { start, end } = zonedDayRangeAt(AT_2130);
+    expect(start.toISOString()).toBe("2026-07-23T03:00:00.000Z"); // 23/07 00:00 BRT
+    expect(end.toISOString()).toBe("2026-07-24T03:00:00.000Z"); // 24/07 00:00 BRT (excl.)
+    expect(AT_2130 >= start && AT_2130 < end).toBe(true);
+  });
+  it("cobre o dia civil brasileiro inteiro: 00:00 e 23:59 BRT entram", () => {
+    const { start, end } = zonedDayRangeAt(new Date("2026-07-23T03:00:00Z"));
+    expect(new Date("2026-07-23T03:00:00Z") >= start).toBe(true); // 00:00 BRT
+    expect(new Date("2026-07-24T02:59:00Z") < end).toBe(true); // 23:59 BRT
+  });
+});
+
+describe("zonedWeekRange — semana civil da clínica (B9)", () => {
+  it("semana de qui 23/07 vai de seg 20/07 a seg 27/07 00:00 BRT", () => {
+    const { start, end } = zonedWeekRange(AT_2130);
+    expect(start.toISOString()).toBe("2026-07-20T03:00:00.000Z");
+    expect(end.toISOString()).toBe("2026-07-27T03:00:00.000Z");
+  });
+  it("weekStartsOn 0 (domingo) → 19/07", () => {
+    expect(zonedWeekRange(AT_2130, 0).start.toISOString()).toBe("2026-07-19T03:00:00.000Z");
+  });
+});

@@ -24,6 +24,7 @@ Status: `aberto` → `investigando` → `corrigido` → `verificado`.
 | B5 | 2026-07-28 | 🔴 | scribe | Épico 15 · matriz §5 | `captureMethod` é persistido mas nunca lido de volta → pós-F5 numa gravação de PC a sessão caía no WaitingCard "Aguardando o celular" SEM botão, presa em CAPTURANDO | fix/beta-bugs | corrigido |
 | B6 | 2026-07-28 | 🔴 | scribe | Épico 29 | `finish()` do recorder é async sem try/catch → um throw no upload (rede/CORS) deixava o botão em "Enviando" para sempre; o 2º clique chamava `stop()` num recorder inativo (InvalidStateError) | fix/beta-bugs | corrigido |
 | B4 | 2026-07-28 | 🔴 | billing | arquitetura §10 (gating) · Épico 21 | O ramo não-ADMIN de `cobranca/page.tsx` era só um `<Alert>` sem ação (beco), e o login reescolhia sempre o assento ativo MAIS ANTIGO sem olhar assinatura → membro de clínica bloqueada ficava preso, e deslogar caía na mesma clínica | fix/beta-bugs | corrigido |
+| B9 | 2026-07-28 | 🔴 | dados/tempo | sistêmico (sem SPEC) | `packages/core/src/time/sao-paulo.ts` existia mas NENHUMA tela/PDF/dashboard/action usava — Vercel roda em UTC, então `date-fns`/`toLocale*`/`getHours()` no servidor saíam 3h deslocados (carimbo de PDF médico no dia errado, "consultas de hoje" em janela UTC, "Bom dia" às 21h) | fix/beta-bugs | corrigido (Passada 1) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -282,3 +283,44 @@ projeto não tem; ver B25).
 
 **Status**: corrigido (5 testes de `pickSessionOrganization` verdes + type-check +
 lint). Falta smoke no beta + CI para virar `verificado`.
+
+## B9 — Fuso horário desalinhado (servidor em UTC × clínica em Brasília)
+
+**Reportado**: 2026-07-28, beta interno (JV, via `docs/TRIAGEM-BETA.md`) — datas e
+horas desalinhadas. Sistêmico.
+
+**Causa raiz**: `packages/core/src/time/sao-paulo.ts` (`CLINIC_TIMEZONE`,
+`toZonedParts`, `zonedDayRange`) existia e era testado, mas fora do fluxo de
+WhatsApp NENHUMA tela, PDF, dashboard ou action do `apps/web` o usava. A Vercel
+roda em UTC (sem `vercel.json` nem `TZ`), então todo `date-fns`/`toLocale*`/
+`getHours()` de SERVIDOR saía 3h deslocado — enquanto o cliente (browser em SP)
+saía certo, servidor e cliente discordando.
+
+**Classificação (Passo 3)**: 🐛 bug de código, sistêmico. Consequência legal nos
+carimbos de PDF (CFM). Não é lacuna de spec: a clínica opera em horário de Brasília.
+
+**Fix — Passada 1** (o que tem consequência legal + o que o testador vê primeiro):
+- `packages/core/src/time/sao-paulo.ts` — novos `zonedDayRangeAt(instant)` e
+  `zonedWeekRange(instant, weekStartsOn)` (siblings do `zonedDayRange`, por instante).
+- `packages/core/src/time/clinic-date.ts` (novo) — `formatClinicDate`/`Time`/
+  `DateTime`/`LongDate` e `clinicGreeting`, todos fixando `timeZone` via Intl (sem
+  dependência nova). Exportados no index do core.
+- `apps/web/lib/date-format.ts` (novo) — porta única do app (re-export do core).
+- `apps/web/lib/pdf.ts` — 4 carimbos (emitido/recibo/aprovado ×2) no fuso da clínica.
+- `apps/web/lib/actions/signature.ts` — `signedAtLabel` (2 sites) no fuso da clínica.
+- `apps/web/app/(app)/page.tsx` — saudação (`clinicGreeting`), "consultas de hoje"
+  (`zonedDayRangeAt`), semana (`zonedWeekRange`) e rótulo (`formatClinicLongDate`).
+
+**Regressão**: `packages/core/src/time/clinic-date.test.ts` (10 casos, verdes com
+`TZ=UTC`): 22h BRT → "Boa noite" (servidor UTC leria "Bom dia"); PDF às 23h carimba
+o dia de Brasília; consulta 21:30 cai no dia civil certo; janela cobre 00:00–23:59
+BRT; semana começa na segunda 00:00 BRT.
+
+**Pendente — Passada 2** (`docs/TRIAGEM-BETA.md` seção 4): demais sites de servidor
+(`app/(app)/ajustes/page.tsx`, `lib/actions/financeiro.ts`, `lib/export-package.ts`,
+`financeiro/types.ts`, `page.tsx:249` da lista de rascunhos, etc.) + a **regra de
+ESLint** proibindo `toLocale*` sem `timeZone` e `format` cru do date-fns em código
+de servidor — ela só pode ser ligada DEPOIS de migrar todos os sites, senão quebra o
+`lint` (--max-warnings 0). É o capstone da Passada 2.
+
+**Status**: corrigido (Passada 1 — testes + type-check + lint verdes). Passada 2 aberta.

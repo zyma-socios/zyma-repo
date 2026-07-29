@@ -25,6 +25,7 @@ export * from "./estoque/stock";
 
 // Horário local da clínica (o worker roda em UTC — conversão nunca é implícita)
 export * from "./time/sao-paulo";
+export * from "./time/clinic-date";
 
 // Domínio do WhatsApp (Fase 2 — lembretes)
 export * from "./whatsapp/phone";

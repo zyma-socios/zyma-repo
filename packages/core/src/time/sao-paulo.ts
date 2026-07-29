@@ -157,3 +157,43 @@ export function zonedDayRange(
 
   return { start, end };
 }
+
+/**
+ * Janela UTC de UM dia civil da clínica a partir de um INSTANTE (não string).
+ * Sibling do zonedDayRange para o caso "o dia de agora": a data vem de
+ * toZonedParts(instant), sempre válida — nunca null.
+ */
+export function zonedDayRangeAt(
+  instant: Date,
+  timeZone: string = CLINIC_TIMEZONE,
+): { start: Date; end: Date } {
+  const range = zonedDayRange(toZonedParts(instant, timeZone).date, timeZone);
+  if (!range) throw new Error("zonedDayRangeAt: intervalo inesperadamente inválido");
+  return range;
+}
+
+/**
+ * Janela UTC da SEMANA civil da clínica que contém `instant`. `weekStartsOn`:
+ * 1 = segunda (padrão do produto), 0 = domingo. `end` é o início do dia seguinte
+ * ao último (exclusivo), como no zonedDayRange. Recua/avança em INSTANTE e
+ * re-ancora no dia civil — robusto a qualquer transição de fuso.
+ */
+export function zonedWeekRange(
+  instant: Date,
+  weekStartsOn: 0 | 1 = 1,
+  timeZone: string = CLINIC_TIMEZONE,
+): { start: Date; end: Date } {
+  const today = toZonedParts(instant, timeZone);
+  const todayStart = zonedDayRangeAt(instant, timeZone).start;
+  const back = (today.weekday - weekStartsOn + 7) % 7;
+  const startDate = toZonedParts(new Date(todayStart.getTime() - back * 86_400_000), timeZone).date;
+  const startRange = zonedDayRange(startDate, timeZone);
+  if (!startRange) throw new Error("zonedWeekRange: início inválido");
+  const lastDate = toZonedParts(
+    new Date(startRange.start.getTime() + 6 * 86_400_000 + 12 * 3_600_000),
+    timeZone,
+  ).date;
+  const lastRange = zonedDayRange(lastDate, timeZone);
+  if (!lastRange) throw new Error("zonedWeekRange: fim inválido");
+  return { start: startRange.start, end: lastRange.end };
+}

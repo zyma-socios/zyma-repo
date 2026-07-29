@@ -8,6 +8,7 @@ import {
   type StructuredProntuario,
   type TemplateSection,
 } from "@repo/contracts";
+import { formatClinicDate, formatClinicTime } from "@/lib/date-format";
 
 /**
  * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
@@ -75,7 +76,7 @@ export async function renderDocumentPdf(input: {
   write(DOCUMENT_KIND_LABEL[input.kind].toUpperCase(), { size: 15, font: bold, gap: 10 });
   write(`Paciente: ${input.patientName}`, { size: 11, gap: 0 });
   write(
-    `Emitido em ${input.issuedAt.toLocaleDateString("pt-BR")} às ${input.issuedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`,
+    `Emitido em ${formatClinicDate(input.issuedAt)} às ${formatClinicTime(input.issuedAt)}`,
     { size: 9, color: muted, gap: 16 },
   );
 
@@ -148,7 +149,7 @@ export async function renderReceiptPdf(input: {
   line(`Paciente: ${input.patientName}`, 11, font, text, 4);
   line(`Referente a: ${input.description}`, 11, font, text, 4);
   line(
-    `Data do pagamento: ${input.paidAt.toLocaleDateString("pt-BR")}${input.methodLabel ? ` · Forma: ${input.methodLabel}` : ""}`,
+    `Data do pagamento: ${formatClinicDate(input.paidAt)}${input.methodLabel ? ` · Forma: ${input.methodLabel}` : ""}`,
     11,
     font,
     text,
@@ -264,7 +265,7 @@ export async function renderProntuarioPdf(input: {
   write("PRONTUÁRIO MÉDICO", { size: 15, font: bold, gap: 8 });
   write(`Paciente: ${input.patientName}`, { size: 11, gap: 0 });
   write(
-    `Aprovado em ${input.approvedAt.toLocaleDateString("pt-BR")} às ${input.approvedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`,
+    `Aprovado em ${formatClinicDate(input.approvedAt)} às ${formatClinicTime(input.approvedAt)}`,
     { size: 9, color: muted, gap: 14 },
   );
 
@@ -307,7 +308,7 @@ export async function renderProntuarioPdf(input: {
       color: muted,
     });
     p.drawText(
-      `Aprovado por ${input.authorName}${input.authorCrm ? `, CRM ${input.authorCrm}` : ""} em ${input.approvedAt.toLocaleDateString("pt-BR")}`,
+      `Aprovado por ${input.authorName}${input.authorCrm ? `, CRM ${input.authorCrm}` : ""} em ${formatClinicDate(input.approvedAt)}`,
       { x: margin, y: 70, size: 8.5, font: bold, color: text },
     );
     if (input.contentHash) {
