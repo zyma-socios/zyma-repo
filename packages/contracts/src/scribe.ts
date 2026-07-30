@@ -6,7 +6,7 @@ import {
   SessionStateSchema,
   ShareScopeSchema,
 } from "./enums";
-import { StructuredProntuarioSchema } from "./prontuario";
+import { StructuredProntuarioSchema, type StructuredProntuario } from "./prontuario";
 
 /* ── Campos canônicos do prontuário (a saída do LLM é SEMPRE canônica) ────
  * Os templates (SOAP adaptado/clássico/custom) só REAGRUPAM estes campos
@@ -38,6 +38,70 @@ export const CANONICAL_FIELDS: Record<CanonicalFieldKey, CanonicalFieldMeta> = {
 export const CanonicalFieldKeySchema = z.enum(
   Object.keys(CANONICAL_FIELDS) as [CanonicalFieldKey, ...CanonicalFieldKey[]],
 );
+
+/* ── Campo canônico ↔ texto editável (revisão de prontuário e de importado) ──
+ *
+ * A revisão do scribe (review-client) e a do registro importado (SPEC 2.3)
+ * fazem a MESMA conversão: cada campo canônico vira uma string editável (as
+ * LISTAS, um item por linha) e volta. Fica aqui — puro, testável sem DOM —
+ * porque a UI de apps/web não tem runner (P14), e é onde o descarte de "campo
+ * fantasma" (chave fora dos 13) fica PROVADO por teste, espelhando no cliente o
+ * strip que o Zod já faz no servidor (UpdateImportedRecordExtractionSchema).
+ */
+
+/** Um campo canônico → string editável (lista = 1 item por linha). */
+export function canonicalFieldToText(key: CanonicalFieldKey, value: unknown): string {
+  if (CANONICAL_FIELDS[key].kind === "list") {
+    return (Array.isArray(value) ? (value as unknown[]) : []).map((v) => String(v)).join("\n");
+  }
+  return typeof value === "string" ? value : "";
+}
+
+/** String editável → valor canônico (lista via split por linha; vazio → undefined). */
+export function canonicalFieldFromText(
+  key: CanonicalFieldKey,
+  text: string,
+): string | string[] | undefined {
+  if (CANONICAL_FIELDS[key].kind === "list") {
+    return text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+  }
+  return text.trim() || undefined;
+}
+
+/**
+ * Extração (possivelmente com CAMPO FANTASMA ou valor não-objeto) → mapa
+ * editável dos 13 campos. Itera SÓ as chaves canônicas: chave fora do schema é
+ * DESCARTADA aqui e nunca vira campo na tela.
+ */
+export function structuredToEditableFields(source: unknown): Record<CanonicalFieldKey, string> {
+  const src: Record<string, unknown> =
+    source && typeof source === "object" && !Array.isArray(source)
+      ? (source as Record<string, unknown>)
+      : {};
+  return Object.fromEntries(
+    (Object.keys(CANONICAL_FIELDS) as CanonicalFieldKey[]).map((k) => [
+      k,
+      canonicalFieldToText(k, src[k]),
+    ]),
+  ) as Record<CanonicalFieldKey, string>;
+}
+
+/**
+ * Mapa editável → StructuredProntuario, OMITINDO campos vazios (os 13 são
+ * opcionais). Esvaziar tudo é permitido (D40: a extração é conveniência, o
+ * arquivo é a verdade) e resulta em `{}`.
+ */
+export function editableFieldsToStructured(values: Record<string, string>): StructuredProntuario {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(CANONICAL_FIELDS) as CanonicalFieldKey[]) {
+    const v = canonicalFieldFromText(k, values[k] ?? "");
+    if (v !== undefined && !(Array.isArray(v) && v.length === 0)) out[k] = v;
+  }
+  return out as StructuredProntuario;
+}
 
 /* ── Templates de nota ────────────────────────────────────────────────── */
 

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, ImageIcon, Paperclip } from "lucide-react";
 import { toast } from "sonner";
+import type { ImportedRecordState, StructuredProntuario } from "@repo/contracts";
+import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import {
   Dialog,
@@ -19,7 +21,10 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { uploadImportedRecord } from "@/lib/actions/imported-records";
 import { ImportedRecordBadge } from "./imported-record-badge";
-import { ImportedRecordViewer, type ImportedRecordView } from "./imported-record-viewer";
+import {
+  ImportedRecordReview,
+  type ImportedRecordReviewData,
+} from "./imported-record-review";
 
 /** Linha serializável (datas já formatadas no servidor — fuso da clínica, B9). */
 export type ImportedRecordRow = {
@@ -31,6 +36,24 @@ export type ImportedRecordRow = {
   sourceDateLabel: string | null;
   /** Data do anexo, já formatada. */
   createdAtLabel: string;
+  /** Estado do pipeline de extração (Sprint 2). */
+  extractionState: ImportedRecordState;
+  /** Mensagem de falha da extração, quando `FALHOU`. */
+  extractionError: string | null;
+  /** Extração dos 13 campos canônicos — CONTEÚDO CLÍNICO (só com read_content). */
+  extraction: StructuredProntuario | null;
+};
+
+/** Rótulo e cor do estado da extração no card (Sprint 2). */
+const EXTRACTION_BADGE: Record<
+  ImportedRecordState,
+  { label: string; variant: "neutral" | "info" | "success" | "danger" }
+> = {
+  PENDENTE: { label: "Processando", variant: "info" },
+  EXTRAINDO: { label: "Processando", variant: "info" },
+  PRONTA: { label: "Pronto", variant: "success" },
+  FALHOU: { label: "Falhou", variant: "danger" },
+  SEM_EXTRACAO: { label: "Sem extração", variant: "neutral" },
 };
 
 /**
@@ -42,14 +65,17 @@ export type ImportedRecordRow = {
 export function ImportedRecordsSection({
   records,
   patientId,
+  patientName,
   canUpload,
 }: {
   records: ImportedRecordRow[];
   patientId: string;
+  /** Nome do paciente destino — destaque na revisão (pegar upload errado). */
+  patientName: string;
   canUpload: boolean;
 }) {
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [viewing, setViewing] = useState<ImportedRecordView | null>(null);
+  const [reviewing, setReviewing] = useState<ImportedRecordReviewData | null>(null);
 
   return (
     <section aria-label="Registros importados" className="flex flex-col gap-4">
@@ -87,16 +113,20 @@ export function ImportedRecordsSection({
             const isPdf = r.mimeType === "application/pdf";
             const Icon = isPdf ? FileText : ImageIcon;
             const dateLabel = r.sourceDateLabel ?? r.createdAtLabel;
+            const stateBadge = EXTRACTION_BADGE[r.extractionState];
             return (
               <li key={r.id}>
                 <button
                   type="button"
                   onClick={() =>
-                    setViewing({
+                    setReviewing({
                       id: r.id,
                       title: r.title,
                       mimeType: r.mimeType,
                       pageCount: r.pageCount,
+                      extractionState: r.extractionState,
+                      extractionError: r.extractionError,
+                      extraction: r.extraction,
                     })
                   }
                   className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 p-4 text-left transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
@@ -107,19 +137,22 @@ export function ImportedRecordsSection({
                   >
                     <Icon strokeWidth={1.5} />
                   </span>
-                  {/* basis-48 força a badge (D41, nowrap) a quebrar para uma
-                      segunda linha em 375px em vez de sumir — a procedência
-                      tem de aparecer no card também no celular. */}
+                  {/* basis-48 força as badges (D41 + estado) a quebrarem para uma
+                      segunda linha em 375px em vez de sumir — procedência e estado
+                      têm de aparecer no card também no celular. */}
                   <div className="min-w-0 flex-1 basis-48">
                     <p className="truncate font-semibold text-text">{r.title}</p>
                     <p className="text-sm text-text-2">
                       {dateLabel} · {r.pageCount} {r.pageCount === 1 ? "página" : "páginas"}
                     </p>
                   </div>
-                  {/* whitespace-normal (só nesta superfície): o texto de D41 é
-                      longo e a pill é nowrap por padrão — em 375px deixá-la
-                      quebrar evita estouro horizontal. */}
-                  <ImportedRecordBadge className="shrink-0 whitespace-normal" />
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    <Badge variant={stateBadge.variant}>{stateBadge.label}</Badge>
+                    {/* whitespace-normal (só nesta superfície): o texto de D41 é
+                        longo e a pill é nowrap por padrão — em 375px deixá-la
+                        quebrar evita estouro horizontal. */}
+                    <ImportedRecordBadge className="whitespace-normal" />
+                  </div>
                 </button>
               </li>
             );
@@ -134,11 +167,13 @@ export function ImportedRecordsSection({
           onOpenChange={setUploadOpen}
         />
       )}
-      <ImportedRecordViewer
-        record={viewing}
-        open={viewing !== null}
+      <ImportedRecordReview
+        record={reviewing}
+        patientName={patientName}
+        canEdit={canUpload}
+        open={reviewing !== null}
         onOpenChange={(o) => {
-          if (!o) setViewing(null);
+          if (!o) setReviewing(null);
         }}
       />
     </section>

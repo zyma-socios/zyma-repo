@@ -3,7 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { differenceInYears } from "date-fns";
 import { FileText, Mic, Pencil, Sparkles, Stethoscope } from "lucide-react";
-import { APPT_TYPE_LABEL, can, canHardDeletePatient, DOCUMENT_KIND_LABEL } from "@repo/contracts";
+import {
+  APPT_TYPE_LABEL,
+  can,
+  canHardDeletePatient,
+  DOCUMENT_KIND_LABEL,
+  type StructuredProntuario,
+} from "@repo/contracts";
 import { prisma } from "@repo/db";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
@@ -12,7 +18,12 @@ import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { requireAppContext } from "@/lib/app-context";
 import { tenantDb } from "@/lib/tenant";
-import { clinicalAccessFor, readDrafts, readEntries } from "@/lib/clinical-access";
+import {
+  clinicalAccessFor,
+  readDrafts,
+  readEntries,
+  readImportedRecords,
+} from "@/lib/clinical-access";
 import { features } from "@/lib/features";
 import { buildPatientBriefing } from "@/lib/briefing";
 import {
@@ -94,6 +105,12 @@ export default async function PatientPage({
   const canManagePatient = can(ctx.memberRole, "patient", "delete");
 
   const db = await tenantDb();
+  /*
+   * Acesso a conteúdo clínico pelo PONTO ÚNICO (docs/REGRA-ACESSO-DADO-CLINICO.md).
+   * Resolvido AQUI (antes da onda de leituras) porque `readImportedRecords`
+   * também entra no Promise.all — só depende do papel, nenhuma query.
+   */
+  const access = clinicalAccessFor(ctx);
   // B22: paciente, agendamentos, documentos e as contagens de exclusão só
   // dependem de `id` — uma onda de Promise.all em vez de leituras SEQUENCIAIS
   // (cada round-trip ao Neon custa ~200ms; ver docs/BUGS.md).
@@ -134,22 +151,12 @@ export default async function PatientPage({
           db.importedRecord.count({ where: { patientId: id } }),
         ])
       : Promise.resolve(null),
-    // Registros importados (Sprint 1) — conteúdo clínico: só quem tem
-    // read_content recebe no payload. Metadado da ficha (título, data, contagem)
-    // já exige read_content porque a seção inteira é registro clínico.
+    // Registros importados — CONTEÚDO CLÍNICO (a extração dos 13 campos): sai
+    // pelo PONTO ÚNICO (readImportedRecords), gateado por read_content. A seção
+    // inteira já exige read_content; a extração vem em `content` (null sem
+    // permissão) e o guard de build reprova ler `extraction` fora daqui.
     canSeeProntuario
-      ? db.importedRecord.findMany({
-          where: { patientId: id },
-          orderBy: { createdAt: "desc" },
-          select: {
-            id: true,
-            title: true,
-            mimeType: true,
-            pageCount: true,
-            sourceDate: true,
-            createdAt: true,
-          },
-        })
+      ? readImportedRecords(db, access, { patientId: id }, { orderBy: { createdAt: "desc" } })
       : Promise.resolve([]),
   ]);
   if (!patient) notFound();
@@ -164,8 +171,8 @@ export default async function PatientPage({
    * vazou daqui. Agora o `access` acompanha a consulta e o conteúdo vem dentro
    * de `content`, que é `null` sem permissão. A linha do tempo só usa metadado
    * (existe nota? está aprovada?), então ela funciona igual nos dois casos.
+   * (`access` já foi resolvido acima, antes da onda de leituras.)
    */
-  const access = clinicalAccessFor(ctx);
   const drafts = await readDrafts(db, access, {
     appointmentId: { in: appointmentsBase.map((a) => a.id) },
   });
@@ -621,9 +628,15 @@ export default async function PatientPage({
             pageCount: r.pageCount,
             sourceDateLabel: r.sourceDate ? formatClinicDate(r.sourceDate) : null,
             createdAtLabel: formatClinicDate(r.createdAt),
+            extractionState: r.extractionState,
+            extractionError: r.extractionError,
+            // Conteúdo clínico já gateado por read_content (content:null sem
+            // permissão) — e a seção só é renderizada com canSeeProntuario.
+            extraction: (r.content?.extraction ?? null) as unknown as StructuredProntuario | null,
           }),
         )}
         patientId={patient.id}
+        patientName={patient.name}
         canUpload={canRecord}
       />
     </Suspense>
