@@ -77,6 +77,7 @@ function registro(over: Partial<ClinicalExport> = {}): ClinicalExport {
         file: "pacientes/jose-pat_1/documentos/atestado-doc_1.pdf",
       },
     ],
+    importedRecords: [],
     consents: [
       {
         resourceType: "Consent",
@@ -88,6 +89,50 @@ function registro(over: Partial<ClinicalExport> = {}): ClinicalExport {
     omissions: CLINICAL_EXPORT_OMISSIONS,
     ...over,
   };
+}
+
+/** Fixture com dois registros importados: um de fotos (2 páginas) e um PDF. */
+function comImportados(): ClinicalExport {
+  return registro({
+    importedRecords: [
+      {
+        resourceType: "ImportedRecord",
+        id: "imp_1",
+        origem: "importado",
+        title: "Prontuário antigo Dr. Silva",
+        sourceDate: "2019-05-02T00:00:00.000Z",
+        pageCount: 2,
+        mimeType: "image/jpeg",
+        files: [
+          {
+            path: "pacientes/jose-pat_1/importados/prontuario-antigo-dr-silva-imp_1/pagina-01.jpg",
+            contentType: "image/jpeg",
+          },
+          {
+            path: "pacientes/jose-pat_1/importados/prontuario-antigo-dr-silva-imp_1/pagina-02.jpg",
+            contentType: "image/jpeg",
+          },
+        ],
+        extraction: { queixaPrincipal: "Dor lombar crônica" },
+      },
+      {
+        resourceType: "ImportedRecord",
+        id: "imp_2",
+        origem: "importado",
+        title: "Exame laboratorial",
+        sourceDate: null,
+        pageCount: 3,
+        mimeType: "application/pdf",
+        files: [
+          {
+            path: "pacientes/jose-pat_1/importados/exame-laboratorial-imp_2.pdf",
+            contentType: "application/pdf",
+          },
+        ],
+        extraction: null,
+      },
+    ],
+  });
 }
 
 const achar = (b: ReturnType<typeof toFhirBundle>, tipo: string): FhirResource | undefined =>
@@ -254,6 +299,81 @@ describe("mapeamento de campos", () => {
     expect(anexo.attachment.url).toBe("pacientes/jose-pat_1/documentos/atestado-doc_1.pdf");
     expect(anexo.attachment.contentType).toBe("application/pdf");
     expect(anexo.attachment.url.startsWith("http")).toBe(false);
+  });
+});
+
+describe("registro importado — feature 2.4 (D40/D41/D42)", () => {
+  const IMPORTADOS = new Set(["imp_1", "imp_2"]);
+
+  it("2 importados viram 2 DocumentReference — e NENHUM vira Composition", () => {
+    const b = toFhirBundle(comImportados());
+    const recursosImportados = b.entry
+      .map((e) => e.resource)
+      .filter((r) => IMPORTADOS.has(r.id));
+
+    expect(recursosImportados).toHaveLength(2);
+    for (const r of recursosImportados) {
+      // O núcleo da feature: papel escaneado é referência a documento, não nota
+      // assinada. Composition afirmaria uma autoria/aprovação que não houve.
+      expect(r.resourceType).toBe("DocumentReference");
+    }
+    // Blindagem: nenhuma Composition do bundle carrega id de importado.
+    const composicoes = b.entry
+      .map((e) => e.resource)
+      .filter((r) => r.resourceType === "Composition");
+    for (const c of composicoes) expect(IMPORTADOS.has(c.id)).toBe(false);
+  });
+
+  it("o anexo aponta o arquivo ORIGINAL dentro do pacote — um por página, sem URL que expira", () => {
+    const b = toFhirBundle(comImportados());
+    const imp1 = b.entry.find((e) => e.resource.id === "imp_1")!.resource;
+    const content = imp1.content as { attachment: { url: string; contentType: string } }[];
+
+    // Conjunto de fotos: uma attachment por página.
+    expect(content).toHaveLength(2);
+    expect(content[0]!.attachment.url).toBe(
+      "pacientes/jose-pat_1/importados/prontuario-antigo-dr-silva-imp_1/pagina-01.jpg",
+    );
+    expect(content[0]!.attachment.contentType).toBe("image/jpeg");
+    for (const c of content) expect(c.attachment.url.startsWith("http")).toBe(false);
+
+    // PDF: um único arquivo, mesmo com pageCount interno maior.
+    const imp2 = b.entry.find((e) => e.resource.id === "imp_2")!.resource;
+    const contentPdf = imp2.content as { attachment: { url: string; contentType: string } }[];
+    expect(contentPdf).toHaveLength(1);
+    expect(contentPdf[0]!.attachment.url).toBe(
+      "pacientes/jose-pat_1/importados/exame-laboratorial-imp_2.pdf",
+    );
+    expect(contentPdf[0]!.attachment.contentType).toBe("application/pdf");
+  });
+
+  it("a extração da IA NÃO vaza para o FHIR — o mapeamento é a referência ao arquivo", () => {
+    // Texto de IA não revisado não se veste de conteúdo FHIR. Ele viaja no
+    // registro.json e no PDF, marcado como auxiliar — não aqui.
+    const texto = JSON.stringify(toFhirBundle(comImportados()));
+    expect(texto).not.toContain("Dor lombar");
+  });
+
+  it("com importados, o bundle segue válido: toda referência resolve", () => {
+    const b = toFhirBundle(comImportados());
+    const existentes = new Set(b.entry.map((e) => `${e.resource.resourceType}/${e.resource.id}`));
+    for (const entrada of b.entry) {
+      expect(entrada.fullUrl).toBe(`${entrada.resource.resourceType}/${entrada.resource.id}`);
+    }
+    const referencias: string[] = [];
+    JSON.stringify(b, (chave, valor) => {
+      if (chave === "reference" && typeof valor === "string") referencias.push(valor);
+      return valor;
+    });
+    for (const ref of referencias) expect(existentes).toContain(ref);
+  });
+
+  it("sem importados, nenhum recurso extra aparece", () => {
+    const b = toFhirBundle(registro());
+    // Só o DocumentReference do documento EMITIDO (doc_1) existe.
+    const docs = b.entry.map((e) => e.resource).filter((r) => r.resourceType === "DocumentReference");
+    expect(docs).toHaveLength(1);
+    expect(docs[0]!.id).toBe("doc_1");
   });
 });
 

@@ -123,6 +123,41 @@ export const ExportedConsentSchema = z.object({
   givenAt: z.string(),
 });
 
+/**
+ * Registro clínico IMPORTADO de papel (D40/D42 · Sprint 2, feature 2.4).
+ *
+ * NÃO é nota assinada: o ARQUIVO original é o registro; a `extraction` é índice
+ * auxiliar da IA que nunca passou pela aprovação do médico (D40). Por isso viaja
+ * com `origem: "importado"` declarado e, no FHIR, vira DocumentReference — jamais
+ * Composition. A badge de D41 (`IMPORTED_RECORD_BADGE_TEXT`) marca a origem nas
+ * quatro superfícies; no pacote, a marca é este campo + a tarja do PDF + o
+ * parágrafo do LEIA-ME.
+ */
+export const ExportedImportedRecordSchema = z.object({
+  resourceType: z.literal("ImportedRecord"),
+  id: z.string(),
+  /** Marca de origem — este registro não passou pela aprovação da Zyma (D40/D41). */
+  origem: z.literal("importado"),
+  title: z.string(),
+  /** Data ESCRITA NO PAPEL, quando legível (não é o `createdAt`). */
+  sourceDate: z.string().nullable(),
+  pageCount: z.number().int(),
+  mimeType: z.string(),
+  /**
+   * Arquivo(s) ORIGINAL(is) dentro do pacote (zip). Um PDF é um único caminho;
+   * um conjunto de fotos é um caminho por página. Sem URL absoluta: o zip é
+   * autocontido, como nos documentos emitidos.
+   */
+  files: z.array(z.object({ path: z.string(), contentType: z.string() })),
+  /**
+   * Extração da IA (os 13 campos canônicos do prontuário) — CONTEÚDO CLÍNICO,
+   * lido só sob o gate `prontuario:read_content`. `null` quando não há extração:
+   * exporta-se o arquivo SEM seção de extração, sem placeholder vazio.
+   */
+  extraction: z.unknown(),
+});
+export type ExportedImportedRecord = z.infer<typeof ExportedImportedRecordSchema>;
+
 export const ClinicalExportSchema = z.object({
   schemaVersion: z.literal(CLINICAL_EXPORT_SCHEMA_VERSION),
   exportedAt: z.string(),
@@ -133,6 +168,12 @@ export const ClinicalExportSchema = z.object({
   encounters: z.array(ExportedEncounterSchema),
   notes: z.array(ExportedNoteSchema),
   documents: z.array(ExportedDocumentSchema),
+  /**
+   * Registros importados de papel (D40/D42). Arquivo original + extração da IA.
+   * NÃO entram nas `omissions`: são exportados, com a origem declarada — o que
+   * segue omitido é só a transcrição bruta e o rascunho de IA.
+   */
+  importedRecords: z.array(ExportedImportedRecordSchema),
   consents: z.array(ExportedConsentSchema),
   /**
    * O que NÃO está aqui, dito explicitamente. Um export silencioso sobre suas

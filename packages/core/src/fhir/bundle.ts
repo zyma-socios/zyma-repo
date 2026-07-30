@@ -294,6 +294,44 @@ export function toFhirBundle(registro: ClinicalExport): FhirBundle {
     });
   }
 
+  /* ── DocumentReference dos REGISTROS IMPORTADOS (Sprint 2, feature 2.4) ──
+   *
+   * Papel escaneado (D40/D42): o ARQUIVO é o registro; a extração da IA é índice
+   * auxiliar. Vira DocumentReference — NUNCA Composition. Composition é a nota
+   * APROVADA e ASSINADA (`author` = o médico que a produziu); um registro
+   * importado nunca passou por aprovação — é o que a badge de D41 grita nas
+   * outras superfícies —, então mapeá-lo como Composition afirmaria uma autoria
+   * que não existe. O `type` carrega a origem, à falta de `author`.
+   *
+   * O anexo aponta para o(s) arquivo(s) original(is) DENTRO do pacote (um por
+   * página quando é um conjunto de fotos), sem URL absoluta — o zip é
+   * autocontido, como nos documentos emitidos.
+   *
+   * A extração NÃO entra no FHIR de propósito: texto de IA não revisado não se
+   * veste de seção clínica (o padrão `secoesDaNota` é para nota aprovada). O
+   * mapeamento canônico do importado é a referência ao arquivo — a extração vive
+   * no `registro.json` e no PDF, marcada como auxiliar.
+   */
+  for (const imp of registro.importedRecords) {
+    recursos.push({
+      resourceType: "DocumentReference",
+      id: imp.id,
+      status: "current",
+      type: conceito("Registro clínico importado (não aprovado na Zyma)"),
+      subject: { reference: refPaciente, display: registro.patient.name },
+      ...(imp.sourceDate ? { date: imp.sourceDate } : {}),
+      description: imp.title,
+      custodian: { reference: refOrganizacao },
+      content: imp.files.map((f) => ({
+        attachment: {
+          contentType: f.contentType,
+          title: imp.title,
+          url: f.path,
+        },
+      })),
+    });
+  }
+
   /* ── Consent ── */
   for (const consentimento of registro.consents) {
     recursos.push({

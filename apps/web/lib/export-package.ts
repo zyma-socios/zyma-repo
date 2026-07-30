@@ -1,7 +1,7 @@
 import "server-only";
 import { zipSync } from "fflate";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import type { ClinicalExport } from "@repo/contracts";
+import { IMPORTED_RECORD_BADGE_TEXT, type ClinicalExport } from "@repo/contracts";
 import { toFhirBundle, type StoragePort } from "@repo/core";
 import {
   buildPatientRecord,
@@ -58,7 +58,9 @@ export async function buildPatientPackage(
 
   const files: Record<string, Uint8Array> = {};
   const missing = await addPatientToTree(record, files, storage);
-  files["LEIA-ME.txt"] = utf8(readme(clinicName, 1, record.json.patient.name));
+  files["LEIA-ME.txt"] = utf8(
+    readme(clinicName, 1, record.json.patient.name, record.json.importedRecords.length > 0),
+  );
 
   return {
     bytes: zipSync(files, { level: 6 }),
@@ -85,11 +87,15 @@ export async function buildClinicPackage(
 ): Promise<ExportPackage> {
   const files: Record<string, Uint8Array> = {};
   const missing: string[] = [];
+  let hasImported = false;
   let done = 0;
 
   for (const patientId of patientIds) {
     const record = await buildPatientRecord(tenantId, clinicName, patientId);
-    if (record) missing.push(...(await addPatientToTree(record, files, storage)));
+    if (record) {
+      missing.push(...(await addPatientToTree(record, files, storage)));
+      if (record.json.importedRecords.length > 0) hasImported = true;
+    }
     done += 1;
     // A cada 10 (e no fim) para não transformar progresso em carga de escrita.
     if (onProgress && (done % 10 === 0 || done === patientIds.length)) {
@@ -97,7 +103,8 @@ export async function buildClinicPackage(
     }
   }
 
-  files["LEIA-ME.txt"] = utf8(readme(clinicName, patientIds.length));
+  // O LEIA-ME só menciona registros importados se o pacote de fato tiver algum.
+  files["LEIA-ME.txt"] = utf8(readme(clinicName, patientIds.length, undefined, hasImported));
   return {
     bytes: zipSync(files, { level: 6 }),
     fileName: `zyma-clinica-${sanitizeFileName(clinicName)}-${stamp()}.zip`,
@@ -197,6 +204,33 @@ export async function renderRecordPdf(data: ClinicalExport): Promise<Uint8Array>
     write(text, 13, true);
     gap(2);
   };
+  /*
+   * Tarja de origem (D41) — espelha a tarja de mock-signature.ts:53-68: retângulo
+   * âmbar + texto. Marca visualmente que o bloco de importados NÃO passou pela
+   * aprovação da Zyma. O texto é a fonte única `IMPORTED_RECORD_BADGE_TEXT`.
+   */
+  const tarja = (text: string) => {
+    const h = 22;
+    if (y < MARGIN + h + 6) nextPage();
+    const top = y;
+    page.drawRectangle({
+      x: MARGIN,
+      y: top - h,
+      width: A4[0] - MARGIN * 2,
+      height: h,
+      color: rgb(1, 0.95, 0.8),
+      borderColor: rgb(0.72, 0.53, 0.04),
+      borderWidth: 1,
+    });
+    page.drawText(sanitize(text), {
+      x: MARGIN + 8,
+      y: top - h + 7,
+      size: 9,
+      font: bold,
+      color: rgb(0.55, 0.35, 0),
+    });
+    y = top - h - 8;
+  };
 
   write("Registro clínico — exportação", 18, true);
   write(`${data.clinic.name} · gerado em ${formatDateTime(data.exportedAt)}`, 9);
@@ -245,6 +279,34 @@ export async function renderRecordPdf(data: ClinicalExport): Promise<Uint8Array>
       false,
       12,
     );
+  }
+
+  /*
+   * Registros importados (feature 2.4). Só aparece quando há algum — sem seção
+   * nem tarja num pacote sem importados. A tarja de D41 encabeça o bloco; cada
+   * registro lista o(s) arquivo(s) original(is) (o documento válido, D40) e, se
+   * houver, a extração da IA marcada como índice auxiliar não aprovado.
+   */
+  if (data.importedRecords.length) {
+    heading(`Registros importados (${data.importedRecords.length})`);
+    tarja(IMPORTED_RECORD_BADGE_TEXT);
+    for (const imp of data.importedRecords) {
+      gap(6);
+      const dataLabel = imp.sourceDate ? formatDate(imp.sourceDate) : "data não informada";
+      write(`${imp.title} · ${dataLabel} · ${imp.pageCount} pág.`, 10, true);
+      for (const f of imp.files) write(`arquivo: ${f.path}`, 8, false, 12);
+      // Extração nula (ou objeto vazio) não gera seção — sem placeholder vazio.
+      if (
+        imp.extraction &&
+        typeof imp.extraction === "object" &&
+        Object.keys(imp.extraction).length > 0
+      ) {
+        write("Extração automática (índice auxiliar, não aprovado pelo médico):", 9, true, 12);
+        for (const [label, value] of flatten(imp.extraction)) {
+          write(`${label}: ${value}`, 9, false, 20);
+        }
+      }
+    }
   }
 
   heading(`Consentimentos (${data.consents.length})`);
@@ -315,8 +377,13 @@ function wrap(
   return out;
 }
 
-function readme(clinicName: string, patients: number, patientName?: string): string {
-  return [
+function readme(
+  clinicName: string,
+  patients: number,
+  patientName: string | undefined,
+  hasImported: boolean,
+): string {
+  const linhas: string[] = [
     "REGISTRO CLÍNICO EXPORTADO — ZYMA",
     "",
     `Clínica: ${clinicName}`,
@@ -334,6 +401,17 @@ function readme(clinicName: string, patients: number, patientName?: string): str
     "  pacientes/<nome>/documentos/         Receitas, atestados e laudos emitidos,",
     "                                       em PDF (a versão assinada, quando",
     "                                       existir).",
+  ];
+
+  // Só menciona a pasta importados/ quando o pacote realmente contém algum.
+  if (hasImported) {
+    linhas.push(
+      "  pacientes/<nome>/importados/         Prontuários de papel anexados na Zyma",
+      "                                       (fotos ou PDF), no arquivo original.",
+    );
+  }
+
+  linhas.push(
     "",
     "SOBRE O ARQUIVO FHIR",
     "",
@@ -341,6 +419,26 @@ function readme(clinicName: string, patients: number, patientName?: string): str
     "  o suporte. Os campos de texto clínico vêm como texto, sem código de",
     "  terminologia (CID e afins), porque a Zyma registra a nota em português e",
     "  não coleta esses códigos — preferimos não preencher a preencher errado.",
+  );
+
+  if (hasImported) {
+    linhas.push(
+      "",
+      "SOBRE OS REGISTROS IMPORTADOS",
+      "",
+      "  A pasta importados/ traz prontuários físicos anexados à Zyma — foto ou",
+      "  PDF do papel. O ARQUIVO ORIGINAL é o documento válido: ele NÃO passou",
+      "  pelo fluxo de aprovação da Zyma e não tem autoria assinada por um médico",
+      "  aqui dentro (é o que a marca de origem indica na ficha, no visualizador,",
+      "  no PDF e neste pacote).",
+      "",
+      "  Quando o registro.json ou o PDF trazem uma \"extração automática\", ela é",
+      "  um índice gerado por IA para busca e leitura — auxiliar, nunca revisada",
+      "  como registro clínico. Em caso de dúvida, vale o arquivo original.",
+    );
+  }
+
+  linhas.push(
     "",
     "O QUE NÃO TEM",
     "",
@@ -356,7 +454,9 @@ function readme(clinicName: string, patients: number, patientName?: string): str
     "  Exportar não apaga nada: a clínica continua obrigada a guardar o prontuário",
     "  por 20 anos (Resolução CFM 1.821/2007).",
     "",
-  ].join("\n");
+  );
+
+  return linhas.join("\n");
 }
 
 function utf8(text: string): Uint8Array {

@@ -2,7 +2,9 @@ import "server-only";
 import {
   CLINICAL_EXPORT_OMISSIONS,
   CLINICAL_EXPORT_SCHEMA_VERSION,
+  IMPORTED_MIME_EXTENSION,
   type ClinicalExport,
+  type ImportedRecordMime,
 } from "@repo/contracts";
 import { prisma, withTenant } from "@repo/db";
 
@@ -72,11 +74,32 @@ export async function buildPatientRecord(
         })
       : [];
 
-    return { patient, appointments, documents, consents, entries };
+    /*
+     * Registros importados de papel (D40/D42 · feature 2.4). A leitura da
+     * `extraction` — os 13 campos canônicos, CONTEÚDO CLÍNICO (invariante 3) —
+     * acontece AQUI porque este é um dos arquivos exemptos do guard de acesso
+     * clínico, e sob o gate `prontuario:read_content` que a action de export já
+     * exige. `select` explícito de metadado + extração; nada de linha inteira.
+     */
+    const importedRecords = await tx.importedRecord.findMany({
+      where: { patientId },
+      orderBy: [{ sourceDate: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        title: true,
+        fileKey: true,
+        mimeType: true,
+        pageCount: true,
+        sourceDate: true,
+        extraction: true,
+      },
+    });
+
+    return { patient, appointments, documents, consents, entries, importedRecords };
   });
 
   if (!data) return null;
-  const { patient, appointments, documents, consents, entries } = data;
+  const { patient, appointments, documents, consents, entries, importedRecords } = data;
 
   // Nome do autor: tabela de auth, sem RLS — ids derivados de linhas já
   // escopadas ao tenant acima.
@@ -118,6 +141,47 @@ export async function buildPatientRecord(
 
   const files: PatientRecordResult["files"] = [];
   const slug = patientFolder(patient.name, patient.id);
+
+  /*
+   * Registros importados no pacote (D40/D42 · feature 2.4).
+   *
+   * O `fileKey` é PREFIXO; cada objeto no storage é `${fileKey}${i}`. O número de
+   * OBJETOS não é o `pageCount`: um PDF é UM objeto (`${fileKey}0`) — o `pageCount`
+   * ali conta as páginas INTERNAS do PDF —, enquanto um conjunto de fotos tem um
+   * objeto por foto. Iterar `pageCount` num PDF pediria chaves que não existem.
+   *
+   * O caminho no pacote é derivado AQUI (mesma disciplina de `patientFolder`): um
+   * PDF vira um arquivo; fotos ganham subpasta com uma página por arquivo. Cada
+   * página entra em `files` para o empacotador buscar no storage — arquivo ausente
+   * cai em `missingFiles`, não derruba o pacote.
+   */
+  const importedRecordsJson: ClinicalExport["importedRecords"] = importedRecords.map((rec) => {
+    const objectCount = rec.mimeType === "application/pdf" ? 1 : rec.pageCount;
+    const ext = IMPORTED_MIME_EXTENSION[rec.mimeType as ImportedRecordMime] ?? "bin";
+    const recSlug = `${sanitizeFileName(rec.title)}-${rec.id.slice(0, 8)}`;
+    const pages: { path: string; contentType: string }[] = [];
+    for (let i = 0; i < objectCount; i++) {
+      const path =
+        objectCount === 1
+          ? `pacientes/${slug}/importados/${recSlug}.${ext}`
+          : `pacientes/${slug}/importados/${recSlug}/pagina-${String(i + 1).padStart(2, "0")}.${ext}`;
+      files.push({ storageKey: `${rec.fileKey}${i}`, path });
+      pages.push({ path, contentType: rec.mimeType });
+    }
+    return {
+      resourceType: "ImportedRecord" as const,
+      id: rec.id,
+      origem: "importado" as const,
+      title: rec.title,
+      sourceDate: rec.sourceDate?.toISOString() ?? null,
+      pageCount: rec.pageCount,
+      mimeType: rec.mimeType,
+      files: pages,
+      // Extração NULA vira `null` explícito (não placeholder vazio): o consumidor
+      // sabe que existe o registro e que não há índice extraído.
+      extraction: rec.extraction ?? null,
+    };
+  });
 
   const json: ClinicalExport = {
     schemaVersion: CLINICAL_EXPORT_SCHEMA_VERSION,
@@ -195,6 +259,7 @@ export async function buildPatientRecord(
         file: key ? path : null,
       };
     }),
+    importedRecords: importedRecordsJson,
     consents: consents.map((c) => ({
       resourceType: "Consent" as const,
       id: c.id,
