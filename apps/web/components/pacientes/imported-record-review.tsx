@@ -202,7 +202,7 @@ export function ImportedRecordReview({
           </div>
 
           {/* Banner de origem (D41) — visível sem scroll, no topo. */}
-          <Card className="flex items-start gap-3 border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] p-4">
+          <Card className="flex items-start gap-3 border-warning/40 bg-surface-warning p-4">
             <AlertTriangle
               aria-hidden
               className="mt-0.5 size-5 shrink-0 text-warning-strong"
@@ -342,7 +342,9 @@ export function ImportedRecordReview({
                               value={values[key] ?? ""}
                               readOnly={fieldsLocked}
                               rows={meta.kind === "list" ? 3 : 4}
-                              aria-describedby={meta.kind === "list" ? `${id}-hint` : undefined}
+                              aria-describedby={
+                                meta.kind === "list" && !fieldsLocked ? `${id}-hint` : undefined
+                              }
                               onChange={(e) =>
                                 setValues((v) => ({ ...v, [key]: e.target.value }))
                               }
