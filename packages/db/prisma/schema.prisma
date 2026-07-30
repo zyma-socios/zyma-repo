@@ -430,7 +430,7 @@ model ImportedRecord {
   sourceDate      DateTime?
   uploadedBy      String // → user.id (médico que anexou)
   extraction      Json?
-  extractionState ImportedRecordState @default(PENDENTE)
+  extractionState ImportedRecordState @default(SEM_EXTRACAO)
   extractionError String?
   extractedAt     DateTime?
   createdAt       DateTime            @default(now())
