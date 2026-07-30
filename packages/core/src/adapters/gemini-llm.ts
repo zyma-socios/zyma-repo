@@ -109,9 +109,13 @@ export class GeminiLLMAdapter implements LLMPort {
           : [{ text: scribeUserContent(request) }];
       const system = isImage ? SCRIBE_IMPORT_PROMPT : scribeSystemPromptFromMode(request.mode);
 
-      // Chave no header (não em query string) — não vaza em logs/URLs.
+      // Chave no header (não em query string) — não vaza em logs/URLs. Timeout
+      // explícito (o worker de import tem maxDuration=300s): um provedor pendurado
+      // não pode prender a função inteira antes de a plataforma matar e o QStash
+      // reentregar. Na migração de acervo isso multiplica invocações de 300s.
       const res = await fetch(`${ENDPOINT}/${this.model}:generateContent`, {
         method: "POST",
+        signal: AbortSignal.timeout(120_000),
         headers: { "Content-Type": "application/json", "x-goog-api-key": this.nextKey() },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },

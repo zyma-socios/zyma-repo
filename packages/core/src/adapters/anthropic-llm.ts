@@ -76,7 +76,13 @@ export class AnthropicLLMAdapter implements LLMPort {
   private readonly maxTokens: number;
 
   constructor(options: AnthropicLLMOptions = {}) {
-    this.client = new Anthropic(options.apiKey ? { apiKey: options.apiKey } : {});
+    // Timeout explícito (< maxDuration=300s do worker de import): o SDK usa 10min
+    // por padrão, mais que a função vive — um provedor lento prenderia a
+    // invocação até a plataforma matar, em vez de FALHOU + reentrega do QStash.
+    this.client = new Anthropic({
+      timeout: 120_000,
+      ...(options.apiKey ? { apiKey: options.apiKey } : {}),
+    });
     this.model = options.model ?? "claude-opus-4-8";
     this.maxTokens = options.maxTokens ?? 4096;
   }

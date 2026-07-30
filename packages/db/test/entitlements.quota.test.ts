@@ -152,6 +152,28 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("Épico 21 — franquia e entitlement
       );
       expect(eventos).toBe(1);
     });
+
+    it("ai_imports: o mesmo registro importado só debita uma vez (worker at-least-once)", async () => {
+      // Sprint 2: o débito da extração usa kind='ai_imports' e refId=
+      // importedRecordId. QStash é at-least-once — a 2ª entrega do MESMO job viola
+      // o unique (tenantId, kind, refId) e não debita de novo. Prova permanente
+      // da idempotência que o gate de QA provou por sonda descartável (F-QA3).
+      const importId = `import-${randomUUID()}`;
+      const criar = () =>
+        withTenant(T, (tx) =>
+          tx.aiUsageEvent.create({
+            data: { tenantId: T, kind: "ai_imports", refId: importId, quantity: 1, period: PERIOD },
+          }),
+        );
+
+      await criar();
+      await expect(criar()).rejects.toThrow();
+
+      const eventos = await withTenant(T, (tx) =>
+        tx.aiUsageEvent.count({ where: { kind: "ai_imports", refId: importId } }),
+      );
+      expect(eventos).toBe(1);
+    });
   });
 
   describe("Bloco 2 — entitlement é fronteira de cobrança", () => {
