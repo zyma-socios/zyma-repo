@@ -17,7 +17,7 @@ const badgeVariants = cva(
         success:
           "bg-[color-mix(in_srgb,var(--mint)_18%,var(--surface))] text-primary",
         warning:
-          "bg-[color-mix(in_srgb,var(--warning)_15%,var(--surface))] text-warning",
+          "bg-[color-mix(in_srgb,var(--warning)_15%,var(--surface))] text-warning-strong",
         info: "bg-[color-mix(in_srgb,var(--info)_14%,var(--surface))] text-info",
         danger:
           "bg-[color-mix(in_srgb,var(--danger)_12%,var(--surface))] text-danger",

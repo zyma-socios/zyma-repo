@@ -28,6 +28,10 @@
   /* Tinta sobre --danger (DS §7). Era hex solto no button.tsx. */
   --on-danger: #ffffff;
   --warning: #b8860b;
+  /* Tinta de aviso para TEXTO sobre fundo âmbar claro (badge). O --warning cru
+     (#b8860b) reprova WCAG AA no claro (2,79:1 na pill); o âmbar escuro do DS §7
+     passa (5,15:1). Só o texto usa isto — ícones/superfícies seguem --warning. */
+  --warning-strong: #8a5a12;
   /* Fundo de aviso: o mesmo color-mix repetido em 3 telas, agora nomeado. */
   --surface-warning: color-mix(in srgb, #b8860b 10%, #ffffff);
   --info: #185fa5;
@@ -80,6 +84,8 @@
   --danger: #ffb4ab;
   --on-danger: #4a1010;
   --warning: #f0c000;
+  /* No escuro o âmbar já passa (7,25:1) — o texto forte é o próprio --warning. */
+  --warning-strong: #f0c000;
   --surface-warning: color-mix(in srgb, #f0c000 10%, #181d19);
   --info: #85b7eb;
 
@@ -128,6 +134,7 @@
   --color-danger: var(--danger);
   --color-on-danger: var(--on-danger);
   --color-warning: var(--warning);
+  --color-warning-strong: var(--warning-strong);
   --color-surface-warning: var(--surface-warning);
   --color-info: var(--info);
   --color-input-bg: var(--input-bg);
