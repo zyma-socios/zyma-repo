@@ -294,3 +294,80 @@ export async function countDrafts(
 ): Promise<number> {
   return db.prontuarioDraft.count({ where });
 }
+
+/* ── Registro importado (Sprint 2, F4) ─────────────────────────────────────
+ *
+ * `ImportedRecord.extraction` carrega os MESMOS 13 campos canônicos do
+ * prontuário (queixa, história, conduta…) — é CONTEÚDO CLÍNICO por qualquer
+ * definição (invariante 3). Por isso a extração só sai DAQUI, gateada por
+ * `read_content`, e `scripts/check-clinical-access.mjs` passou a cobrir o campo
+ * (F4: `extraction` num select, ou `importedRecord.find*` sem select explícito,
+ * falham o build fora deste helper).
+ *
+ * `fileKey`/`mimeType`/`pageCount` são METADADO (ponteiro de storage + forma),
+ * como `pdfKey` da Entry — o CONTEÚDO do arquivo é gateado à parte, na signed
+ * URL de `getImportedRecordUrl`. Por isso o worker (sem papel, via HMAC) e a
+ * ficha leem metadado com `select` explícito sem passar por aqui; só a extração
+ * é conteúdo.
+ */
+const IMPORTED_METADATA = {
+  id: true,
+  tenantId: true,
+  patientId: true,
+  title: true,
+  fileKey: true,
+  mimeType: true,
+  pageCount: true,
+  sourceDate: true,
+  uploadedBy: true,
+  extractionState: true,
+  extractionError: true,
+  extractedAt: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.ImportedRecordSelect;
+
+const IMPORTED_CONTENT = { extraction: true } satisfies Prisma.ImportedRecordSelect;
+
+type ImportedMetadata = Prisma.ImportedRecordGetPayload<{ select: typeof IMPORTED_METADATA }>;
+type ImportedContent = Prisma.ImportedRecordGetPayload<{ select: typeof IMPORTED_CONTENT }>;
+
+/**
+ * Registro importado com a extração SEPARADA do metadado. `content: null`
+ * significa "este papel não pode ler a extração" — é o tipo cobrando o gate.
+ */
+export type ClinicalImportedRecord = ImportedMetadata & { content: ImportedContent | null };
+
+const splitImported = (
+  row: ImportedMetadata & Partial<ImportedContent>,
+  access: ClinicalAccess,
+): ClinicalImportedRecord => {
+  const { extraction, ...meta } = row;
+  return splitClinical(meta, { extraction: extraction ?? null }, access);
+};
+
+const importedSelect = (access: ClinicalAccess) =>
+  access.canReadContent ? { ...IMPORTED_METADATA, ...IMPORTED_CONTENT } : IMPORTED_METADATA;
+
+export async function readImportedRecord(
+  db: DbClient,
+  access: ClinicalAccess,
+  where: Prisma.ImportedRecordWhereInput,
+): Promise<ClinicalImportedRecord | null> {
+  const row = await db.importedRecord.findFirst({ where, select: importedSelect(access) });
+  return row ? splitImported(row, access) : null;
+}
+
+export async function readImportedRecords(
+  db: DbClient,
+  access: ClinicalAccess,
+  where: Prisma.ImportedRecordWhereInput,
+  options: { orderBy?: Prisma.ImportedRecordOrderByWithRelationInput } = {},
+): Promise<ClinicalImportedRecord[]> {
+  const rows = await db.importedRecord.findMany({
+    where,
+    select: importedSelect(access),
+    ...options,
+  });
+  return rows.map((r) => splitImported(r, access));
+}

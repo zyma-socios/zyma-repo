@@ -11,14 +11,17 @@
  * precisaria de plugin próprio no monorepo para dizer a mesma coisa, e o custo
  * de manter o plugin é maior do que o de manter estas quarenta linhas.
  *
- * O que ele cobra (as três formas pelas quais os bugs dos épicos 14/29/30/31
- * nasceram):
+ * O que ele cobra (as formas pelas quais os bugs dos épicos 14/29/30/31
+ * nasceram, + a extração importada do sprint 2):
  *
  *   1. LER `ProntuarioDraft`/`ProntuarioEntry` fora de `lib/clinical-access.ts`;
  *   2. `include` de `draft`/`entry`, que traz o conteúdo inteiro sem digitar o
  *      nome de nenhum campo clínico — a armadilha do §4 do doc;
  *   3. nome de campo clínico dentro de página ou rota, que é onde o payload é
- *      montado e portanto onde ele vaza.
+ *      montado e portanto onde ele vaza;
+ *   4. `ImportedRecord.extraction` (F4): os mesmos 13 campos do prontuário num
+ *      campo Json. Pego como campo clínico em select E como `find*` sem select
+ *      explícito (que devolveria a extração inteira). Leitor: readImportedRecord.
  *
  * O que ele NÃO cobra, de propósito: ESCRITA. Criar ou atualizar um rascunho
  * não vaza nada, e proibir escrita fora do helper obrigaria a mover metade do
@@ -68,6 +71,10 @@ const CAMPOS_CLINICOS = [
   "hipotesesDiagnosticas",
   "conduta",
   "prescricoes",
+  // Sprint 2 (F4): a extração da IA de um prontuário importado carrega os MESMOS
+  // 13 campos canônicos. `extraction: true` num select fora do helper = conteúdo
+  // clínico solto. Só apps/web/lib/clinical-access.ts pode selecioná-lo.
+  "extraction",
 ];
 
 const REGRAS = [
@@ -120,6 +127,38 @@ function camposEmSelect(src) {
           trecho: `${m[1]}: { … ${campo} … }`,
         });
       }
+    }
+  }
+  return achados;
+}
+
+/**
+ * Quarta checagem (F4, Sprint 2): `ImportedRecord.find*` SEM `select` explícito.
+ *
+ * `extraction` já está em CAMPOS_CLINICOS, então `select: { extraction: true }`
+ * fora do helper é pego. Mas um `findUnique({ where })` SEM select devolve a
+ * linha INTEIRA — `extraction` incluída — sem citar o campo. É a mesma armadilha
+ * do `include: { draft: true }` do §4 do doc. Por isso: toda leitura de
+ * `ImportedRecord` fora do helper tem de restringir o `select` (metadado), e a
+ * extração só sai por `readImportedRecord(s)` de lib/clinical-access.ts.
+ */
+function importedRecordSemSelect(src) {
+  const achados = [];
+  const abre =
+    /\bimportedRecord\.(findUnique|findFirst|findMany|findUniqueOrThrow|findFirstOrThrow)\s*\(/g;
+  let m;
+  while ((m = abre.exec(src)) !== null) {
+    // Percorre os argumentos da chamada, respeitando parênteses aninhados.
+    let profundidade = 1;
+    let i = m.index + m[0].length;
+    while (i < src.length && profundidade > 0) {
+      if (src[i] === "(") profundidade++;
+      else if (src[i] === ")") profundidade--;
+      i++;
+    }
+    const args = src.slice(m.index, i);
+    if (!/\bselect\s*:/.test(args)) {
+      achados.push({ indice: m.index, trecho: `importedRecord.${m[1]}({ … sem select … })` });
     }
   }
   return achados;
@@ -195,6 +234,16 @@ for (const base of ESCOPO) {
         linha: src.slice(0, a.indice).split("\n").length,
         regra: "campo-clinico-em-select",
         msg: "pede campo clínico ao banco. Quem monta select de conteúdo é lib/clinical-access.ts.",
+        trecho: a.trecho,
+      });
+    }
+
+    for (const a of importedRecordSemSelect(src)) {
+      achados.push({
+        rel,
+        linha: src.slice(0, a.indice).split("\n").length,
+        regra: "importado-sem-select",
+        msg: "lê ImportedRecord sem select explícito — devolve `extraction` (conteúdo clínico) inteiro. Selecione só metadado, ou use readImportedRecord(s) de lib/clinical-access.ts.",
         trecho: a.trecho,
       });
     }
