@@ -10,6 +10,7 @@ const ZERO: PatientLinkCounts = {
   financeTransactions: 0,
   whatsAppThreads: 0,
   exportJobs: 0,
+  importedRecords: 0,
 };
 
 describe("canHardDeletePatient — excluir só quando nada está vinculado (B24)", () => {
@@ -27,6 +28,7 @@ describe("canHardDeletePatient — excluir só quando nada está vinculado (B24)
       "financeTransactions",
       "whatsAppThreads",
       "exportJobs",
+      "importedRecords",
     ];
     for (const campo of campos) {
       expect(canHardDeletePatient({ ...ZERO, [campo]: 1 })).toBe(false);

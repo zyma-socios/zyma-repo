@@ -16,6 +16,7 @@ import { clinicalAccessFor, readDrafts, readEntries } from "@/lib/clinical-acces
 import { features } from "@/lib/features";
 import { buildPatientBriefing } from "@/lib/briefing";
 import {
+  formatClinicDate,
   formatClinicDayMonthYearTime,
   formatClinicShortDay,
   formatClinicShortDayDe,
@@ -36,6 +37,11 @@ import {
   DocumentsList,
   type DocumentRow,
 } from "@/components/documents/documents-list";
+import {
+  ImportedRecordsSection,
+  ImportedRecordsSectionSkeleton,
+  type ImportedRecordRow,
+} from "@/components/pacientes/imported-records-section";
 
 export const dynamic = "force-dynamic";
 // exportPatientRecord roda como server action DESTA rota e é síncrona (lê N PDFs
@@ -91,7 +97,8 @@ export default async function PatientPage({
   // B22: paciente, agendamentos, documentos e as contagens de exclusão só
   // dependem de `id` — uma onda de Promise.all em vez de leituras SEQUENCIAIS
   // (cada round-trip ao Neon custa ~200ms; ver docs/BUGS.md).
-  const [patient, appointmentsBase, patientDocs, deleteLinks] = await Promise.all([
+  const [patient, appointmentsBase, patientDocs, deleteLinks, importedRecordRows] =
+    await Promise.all([
     db.patient.findUnique({
       where: { id },
       include: {
@@ -124,8 +131,26 @@ export default async function PatientPage({
           db.financeTransaction.count({ where: { patientId: id } }),
           db.whatsAppThread.count({ where: { patientId: id } }),
           db.clinicalExportJob.count({ where: { patientId: id } }),
+          db.importedRecord.count({ where: { patientId: id } }),
         ])
       : Promise.resolve(null),
+    // Registros importados (Sprint 1) — conteúdo clínico: só quem tem
+    // read_content recebe no payload. Metadado da ficha (título, data, contagem)
+    // já exige read_content porque a seção inteira é registro clínico.
+    canSeeProntuario
+      ? db.importedRecord.findMany({
+          where: { patientId: id },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            title: true,
+            mimeType: true,
+            pageCount: true,
+            sourceDate: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
   if (!patient) notFound();
 
@@ -177,6 +202,7 @@ export default async function PatientPage({
       financeTransactions: deleteLinks[4],
       whatsAppThreads: deleteLinks[5],
       exportJobs: deleteLinks[6],
+      importedRecords: deleteLinks[7],
     });
   const documentsCount = patientDocs.length;
 
@@ -582,6 +608,27 @@ export default async function PatientPage({
     />
   );
 
+  // Registros importados (Sprint 1) — conteúdo clínico: só entra a aba para
+  // quem tem read_content. Datas formatadas AQUI (servidor, fuso da clínica).
+  const importadosTab = canSeeProntuario ? (
+    <Suspense fallback={<ImportedRecordsSectionSkeleton />}>
+      <ImportedRecordsSection
+        records={importedRecordRows.map(
+          (r): ImportedRecordRow => ({
+            id: r.id,
+            title: r.title,
+            mimeType: r.mimeType,
+            pageCount: r.pageCount,
+            sourceDateLabel: r.sourceDate ? formatClinicDate(r.sourceDate) : null,
+            createdAtLabel: formatClinicDate(r.createdAt),
+          }),
+        )}
+        patientId={patient.id}
+        canUpload={canRecord}
+      />
+    </Suspense>
+  ) : undefined;
+
   const dadosTab = (
     <div className="flex flex-col gap-4">
       <EditPatientForm
@@ -726,6 +773,7 @@ export default async function PatientPage({
             consultas={consultasTab}
             procedimentos={procedimentosTab}
             documentos={documentosTab}
+            importados={importadosTab}
             dados={dadosTab}
           />
         </Suspense>

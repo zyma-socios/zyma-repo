@@ -217,9 +217,10 @@ model Patient {
   // Hard delete só quando NADA está vinculado ao paciente (ver canHardDeletePatient).
   archived  Boolean   @default(false)
 
-  stage        PatientStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
-  appointments Appointment[]
-  consents     Consent[]
+  stage           PatientStage?    @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  appointments    Appointment[]
+  consents        Consent[]
+  importedRecords ImportedRecord[]
 
   // Alvo da FK composta de Appointment (Épico 13): garante que um Appointment
   // só referencie um Patient da MESMA clínica. id já é PK (único), o par
@@ -400,6 +401,56 @@ model Document {
 
   @@index([tenantId])
   @@index([tenantId, patientId])
+}
+
+/// Registro clínico IMPORTADO de papel (D40/D42). O ARQUIVO é o registro; a
+/// `extraction` (Sprint 2) é só índice auxiliar, editável PARA SEMPRE — e é por
+/// isso que este modelo TEM `updatedAt`. ProntuarioEntry NÃO tem: ele nasce só
+/// de approveDraft, carrega `contentHash` e afirma que aquele médico produziu
+/// aquele registro naquele ato, então é imutável (correção vira adendo). Aqui
+/// nada foi produzido dentro da Zyma — logo não é ProntuarioEntry, não tem
+/// autoria assinada, e a badge de D41 marca isso nas quatro superfícies.
+/// Isolado de propósito (D42): não se relaciona com ProntuarioEntry,
+/// ProntuarioDraft nem Document — entra na exportação/FHIR explicitamente.
+model ImportedRecord {
+  id        String @id @default(cuid())
+  tenantId  String // → organization.id (RLS)
+  patientId String
+  title     String
+  /// PREFIXO das páginas no storage, terminado em "/":
+  /// `imported/{tenantId}/{patientId}/{id}/`. Cada página é `{fileKey}{índice}`
+  /// (0-based, extensionless) e há `pageCount` delas. O contentType vai no
+  /// objeto (S3 devolve no download; ver getImportedRecordUrl).
+  fileKey         String
+  /// mimeType REPRESENTATIVO do registro (o da 1ª página; upload homogêneo).
+  mimeType        String
+  /// Nº de páginas/arquivos deste registro (3 fotos numa chamada → 3).
+  pageCount       Int      @default(1)
+  /// Data escrita no papel, quando legível. NÃO é `createdAt`.
+  sourceDate      DateTime?
+  uploadedBy      String // → user.id (médico que anexou)
+  extraction      Json?
+  extractionState ImportedRecordState @default(PENDENTE)
+  extractionError String?
+  extractedAt     DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  // onDelete: Restrict — retenção CFM 20 anos: paciente com registro importado
+  // não pode sofrer hard delete (senão o objeto fica órfão no S3). Entra em
+  // canHardDeletePatient como o 9º vínculo.
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, patientId])
+  @@index([tenantId, extractionState])
+}
+
+enum ImportedRecordState {
+  PENDENTE
+  EXTRAINDO
+  PRONTA
+  FALHOU
+  SEM_EXTRACAO
 }
 
 /// Sessão "modo plantão" de assinatura por médico (Épico 5): credencial PSC

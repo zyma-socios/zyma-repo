@@ -1,0 +1,165 @@
+import { z } from "zod";
+
+/**
+ * Contratos do REGISTRO CLÍNICO IMPORTADO (SPEC-WEB-SITE Sprint 1, D40/D42).
+ *
+ * Aqui mora a definição de "arquivo válido" que o servidor cobra na borda: a
+ * allowlist de mime, os tetos e — o núcleo de segurança — o detector de mime
+ * POR MAGIC BYTES. O header enviado pelo navegador é palpite do cliente; só o
+ * conteúdo prova o que o arquivo é (upload de dado de saúde → o piso de
+ * verificar-seguranca sobe a full). Pure e sem dep: roda no unit test.
+ */
+
+/**
+ * Texto ÚNICO da badge de origem (D41). As QUATRO superfícies — ficha do
+ * paciente, visualizador, PDF do pacote e exportação clínica — referenciam
+ * ESTA constante para nunca divergirem. Mora em contracts (domínio) e não no
+ * componente React justamente para ser a fonte única, testável sem DOM.
+ */
+export const IMPORTED_RECORD_BADGE_TEXT =
+  "Importado — não passou pela aprovação da Zyma";
+
+/** Estados de extração — espelha o enum ImportedRecordState do Prisma. */
+export const ImportedRecordStateSchema = z.enum([
+  "PENDENTE",
+  "EXTRAINDO",
+  "PRONTA",
+  "FALHOU",
+  "SEM_EXTRACAO",
+]);
+export type ImportedRecordState = z.infer<typeof ImportedRecordStateSchema>;
+
+/**
+ * Tipos aceitos no anexo de prontuário físico: foto de celular (JPEG/PNG/WEBP/
+ * HEIC/HEIF) ou PDF escaneado. HEIC entra porque é o default do iPhone — o
+ * navegador não renderiza nativo, então a UI oferece download (lição da 1.3).
+ */
+export const IMPORTED_RECORD_MIME_ALLOWLIST = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+] as const;
+export type ImportedRecordMime = (typeof IMPORTED_RECORD_MIME_ALLOWLIST)[number];
+
+/** Teto por arquivo — rejeitado por `file.size` ANTES de ler o corpo. */
+export const MAX_IMPORTED_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
+/** Teto de arquivos por chamada (é o registro de UM paciente, não o acervo). */
+export const MAX_IMPORTED_FILES = 20;
+/** Teto de páginas internas de um PDF (mesmo espírito do teto de arquivos). */
+export const MAX_IMPORTED_PDF_PAGES = 20;
+
+/** Extensão canônica de cada mime — só para rótulo/nome amigável, não para a chave. */
+export const IMPORTED_MIME_EXTENSION: Record<ImportedRecordMime, string> = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+};
+
+/**
+ * Metadados do upload. Os ARQUIVOS vêm no FormData e são validados por magic
+ * bytes (não por este schema) — Zod cobre só os campos escalares.
+ */
+export const UploadImportedRecordMetaSchema = z.object({
+  patientId: z.string().min(1),
+  title: z.string().trim().min(1, "Dê um título ao registro.").max(200),
+  /**
+   * Data ESCRITA NO PAPEL (não é o createdAt). Opcional; o formulário pode
+   * mandar "" → null. Nunca no futuro: papel não se escreve amanhã.
+   */
+  sourceDate: z
+    .string()
+    .nullish()
+    .transform((v) => (typeof v === "string" && v.trim() ? new Date(v.trim()) : null))
+    .refine(
+      (d) => d === null || (!Number.isNaN(d.getTime()) && d.getTime() <= Date.now()),
+      "A data do documento é inválida ou está no futuro.",
+    ),
+});
+export type UploadImportedRecordMeta = z.infer<typeof UploadImportedRecordMetaSchema>;
+
+/** Entrada da geração de signed URL — página opcional (0-based) do registro. */
+export const GetImportedRecordUrlSchema = z.object({
+  importedRecordId: z.string().min(1),
+  pageIndex: z.number().int().min(0).optional(),
+});
+export type GetImportedRecordUrlInput = z.infer<typeof GetImportedRecordUrlSchema>;
+
+/* ── Detecção de mime por MAGIC BYTES ─────────────────────────────────────
+ *
+ * Núcleo de segurança do upload: o servidor NÃO confia no `file.type` (header
+ * do cliente). Um .exe renomeado para .png, ou um .zip renomeado para .pdf,
+ * têm header mentiroso e assinatura de bytes verdadeira — só a assinatura vale.
+ */
+
+function matchesAscii(bytes: Uint8Array, offset: number, ascii: string): boolean {
+  for (let i = 0; i < ascii.length; i++) {
+    if (bytes[offset + i] !== ascii.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+function matchesBytes(bytes: Uint8Array, offset: number, signature: readonly number[]): boolean {
+  for (let i = 0; i < signature.length; i++) {
+    if (bytes[offset + i] !== signature[i]) return false;
+  }
+  return true;
+}
+
+/** Brands ISO-BMFF (o "ftyp" em offset 4) que identificam HEIC/HEIF. */
+const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"]);
+const HEIF_BRANDS = new Set(["mif1", "msf1", "heif"]);
+
+/**
+ * Detecta o mime REAL pelos primeiros bytes. Devolve um mime da allowlist ou
+ * `null` quando o conteúdo não é um formato aceito (a base do 422).
+ */
+export function detectImportedMime(bytes: Uint8Array): ImportedRecordMime | null {
+  // PDF: "%PDF-"
+  if (matchesAscii(bytes, 0, "%PDF-")) return "application/pdf";
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (matchesBytes(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  // JPEG: FF D8 FF
+  if (matchesBytes(bytes, 0, [0xff, 0xd8, 0xff])) return "image/jpeg";
+  // WEBP: "RIFF"????"WEBP"
+  if (matchesAscii(bytes, 0, "RIFF") && matchesAscii(bytes, 8, "WEBP")) return "image/webp";
+  // HEIC/HEIF: caixa ISO-BMFF com "ftyp" em offset 4 e brand em 8..12.
+  if (matchesAscii(bytes, 4, "ftyp")) {
+    const brand = String.fromCharCode(
+      bytes[8] ?? 0,
+      bytes[9] ?? 0,
+      bytes[10] ?? 0,
+      bytes[11] ?? 0,
+    );
+    if (HEIC_BRANDS.has(brand)) return "image/heic";
+    if (HEIF_BRANDS.has(brand)) return "image/heif";
+  }
+  return null;
+}
+
+export type ImportedFileVerdict =
+  | { ok: true; mime: ImportedRecordMime }
+  | { ok: false; reason: "empty" | "too_large" | "unsupported_content" };
+
+/**
+ * Veredito completo de um arquivo pelos BYTES. O teto de tamanho também é
+ * checado por `file.size` na action ANTES de ler o corpo; aqui fica a defesa
+ * em profundidade (e o que o unit test consegue exercer sem inflar memória).
+ */
+export function verifyImportedFile(bytes: Uint8Array): ImportedFileVerdict {
+  if (bytes.byteLength === 0) return { ok: false, reason: "empty" };
+  if (bytes.byteLength > MAX_IMPORTED_FILE_BYTES) return { ok: false, reason: "too_large" };
+  const mime = detectImportedMime(bytes);
+  if (!mime) return { ok: false, reason: "unsupported_content" };
+  return { ok: true, mime };
+}
+
+/** Um registro é OU um conjunto de imagens OU um único PDF (mimeType único). */
+export function isImageMime(mime: ImportedRecordMime): boolean {
+  return mime !== "application/pdf";
+}

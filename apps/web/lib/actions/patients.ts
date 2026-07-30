@@ -389,6 +389,7 @@ export async function deletePatient(input: unknown): Promise<ActionResult> {
         financeTransactions,
         whatsAppThreads,
         exportJobs,
+        importedRecords,
       ] = await Promise.all([
         tx.appointment.count({ where: { patientId } }),
         tx.consultationSession.count({ where: { patientId } }),
@@ -398,6 +399,7 @@ export async function deletePatient(input: unknown): Promise<ActionResult> {
         tx.financeTransaction.count({ where: { patientId } }),
         tx.whatsAppThread.count({ where: { patientId } }),
         tx.clinicalExportJob.count({ where: { patientId } }),
+        tx.importedRecord.count({ where: { patientId } }),
       ]);
 
       const links = {
@@ -409,6 +411,7 @@ export async function deletePatient(input: unknown): Promise<ActionResult> {
         financeTransactions,
         whatsAppThreads,
         exportJobs,
+        importedRecords,
       };
       if (!canHardDeletePatient(links)) return "linked" as const;
 

@@ -190,6 +190,8 @@ export interface PatientLinkCounts {
   financeTransactions: number;
   whatsAppThreads: number;
   exportJobs: number;
+  /** Registros clínicos importados (D40): retenção CFM veta apagar o acervo. */
+  importedRecords: number;
 }
 
 /** Hard delete permitido só quando NADA está vinculado ao paciente. */

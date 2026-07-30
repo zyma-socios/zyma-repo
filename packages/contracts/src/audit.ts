@@ -41,6 +41,10 @@ export const AuditActionSchema = z.enum([
   "appointment.confirmed_by_patient",
   "appointment.cancelled_by_patient",
   "reminder.escalated",
+  // Registro clínico importado de papel (SPEC-WEB-SITE Sprint 1). Toda leitura
+  // do arquivo é auditada (LGPD) — é conteúdo clínico do paciente.
+  "imported_record.uploaded",
+  "imported_record.downloaded",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 

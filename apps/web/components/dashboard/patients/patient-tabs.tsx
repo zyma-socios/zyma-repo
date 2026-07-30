@@ -4,18 +4,21 @@ import { useCallback } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
 
-const VALID = ["visao-geral", "consultas", "procedimentos", "documentos", "dados"] as const;
-
 /**
  * Tabs da ficha, controladas pela URL (?tab=…): links como "Editar" →
  * ?tab=dados funcionam mesmo sem remontar a página, e a tab sobrevive a
  * refresh/compartilhamento. Conteúdo chega server-rendered via props.
+ *
+ * `importados` é OPCIONAL: só entra para quem tem `prontuario:read_content`
+ * (registro importado é conteúdo clínico). Sem a prop, a aba nem existe — não
+ * é um placeholder "restrito", é ausência (SPEC 1.3).
  */
 export function PatientTabs({
   overview,
   consultas,
   procedimentos,
   documentos,
+  importados,
   dados,
 }: {
   overview: React.ReactNode;
@@ -23,12 +26,29 @@ export function PatientTabs({
   /** Aba de procedimentos (Épico 31): o que já foi feito neste paciente. */
   procedimentos: React.ReactNode;
   documentos: React.ReactNode;
+  /** Registros importados (Sprint 1) — só para papéis com read_content. */
+  importados?: React.ReactNode;
   dados: React.ReactNode;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+
+  const tabs = [
+    { value: "visao-geral", label: "Visão geral", node: overview },
+    // "Histórico" (não "Encontros"): o rótulo colidia com o /encontros da barra
+    // lateral, que lista outra entidade (sessões do scribe). O valor do param
+    // segue "consultas" para não quebrar links existentes (B15).
+    { value: "consultas", label: "Histórico", node: consultas },
+    { value: "procedimentos", label: "Procedimentos", node: procedimentos },
+    { value: "documentos", label: "Documentos", node: documentos },
+    ...(importados != null
+      ? [{ value: "importados", label: "Importados", node: importados }]
+      : []),
+    { value: "dados", label: "Dados", node: dados },
+  ];
+  const valid = tabs.map((t) => t.value);
   const param = searchParams.get("tab") ?? "visao-geral";
-  const tab = (VALID as readonly string[]).includes(param) ? param : "visao-geral";
+  const tab = valid.includes(param) ? param : "visao-geral";
 
   const onChange = useCallback(
     (value: string) => {
@@ -45,20 +65,17 @@ export function PatientTabs({
   return (
     <Tabs value={tab} onValueChange={onChange}>
       <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
-        <TabsTrigger value="visao-geral">Visão geral</TabsTrigger>
-        {/* "Histórico" (não "Encontros"): o rótulo colidia com o /encontros da
-            barra lateral, que lista outra entidade (sessões do scribe). O valor
-            do param segue "consultas" para não quebrar links existentes (B15). */}
-        <TabsTrigger value="consultas">Histórico</TabsTrigger>
-        <TabsTrigger value="procedimentos">Procedimentos</TabsTrigger>
-        <TabsTrigger value="documentos">Documentos</TabsTrigger>
-        <TabsTrigger value="dados">Dados</TabsTrigger>
+        {tabs.map((t) => (
+          <TabsTrigger key={t.value} value={t.value}>
+            {t.label}
+          </TabsTrigger>
+        ))}
       </TabsList>
-      <TabsContent value="visao-geral">{overview}</TabsContent>
-      <TabsContent value="consultas">{consultas}</TabsContent>
-      <TabsContent value="procedimentos">{procedimentos}</TabsContent>
-      <TabsContent value="documentos">{documentos}</TabsContent>
-      <TabsContent value="dados">{dados}</TabsContent>
+      {tabs.map((t) => (
+        <TabsContent key={t.value} value={t.value}>
+          {t.node}
+        </TabsContent>
+      ))}
     </Tabs>
   );
 }

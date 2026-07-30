@@ -10,6 +10,7 @@ export * from "./auth";
 export * from "./clinic";
 export * from "./user";
 export * from "./patient";
+export * from "./imported-record";
 export * from "./appointment";
 export * from "./prontuario";
 export * from "./clinical-export";
