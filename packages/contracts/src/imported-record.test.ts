@@ -3,6 +3,7 @@ import {
   detectImportedMime,
   GetImportedRecordUrlSchema,
   IMPORTED_RECORD_BADGE_TEXT,
+  ImportJobSchema,
   MAX_IMPORTED_FILE_BYTES,
   UploadImportedRecordMetaSchema,
   verifyImportedFile,
@@ -12,6 +13,50 @@ describe("IMPORTED_RECORD_BADGE_TEXT — texto único da badge de origem (D41)",
   it("é o texto exato acordado e não pode virar vazio num refactor", () => {
     expect(IMPORTED_RECORD_BADGE_TEXT).toBe("Importado — não passou pela aprovação da Zyma");
     expect(IMPORTED_RECORD_BADGE_TEXT.length).toBeGreaterThan(0);
+  });
+});
+
+describe("ImportJobSchema — payload do worker de extração (2.2)", () => {
+  it("aceita o payload mínimo (só IDs) — o worker relê o resto do registro", () => {
+    const parsed = ImportJobSchema.safeParse({ tenantId: "t1", importedRecordId: "rec1" });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.lote).toBeUndefined();
+  });
+
+  it("aceita `lote` opcional (reservado à migração em lote do Sprint 3)", () => {
+    const parsed = ImportJobSchema.safeParse({
+      tenantId: "t1",
+      importedRecordId: "rec1",
+      lote: 2,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.lote).toBe(2);
+  });
+
+  it("NÃO carrega lista de chaves — o worker lê fileKey/pageCount/mimeType do registro", () => {
+    // Chaves extras são descartadas na borda (z.object faz strip): o payload é
+    // deliberadamente só IDs, para não duplicar a verdade do storage (drift).
+    const parsed = ImportJobSchema.parse({
+      tenantId: "t1",
+      importedRecordId: "rec1",
+      fileKeys: ["imported/t1/p1/rec1/0"],
+    } as unknown);
+    expect(parsed).not.toHaveProperty("fileKeys");
+  });
+
+  it("recusa tenantId ou importedRecordId vazios", () => {
+    expect(ImportJobSchema.safeParse({ tenantId: "", importedRecordId: "rec1" }).success).toBe(false);
+    expect(ImportJobSchema.safeParse({ tenantId: "t1", importedRecordId: "" }).success).toBe(false);
+    expect(ImportJobSchema.safeParse({ importedRecordId: "rec1" }).success).toBe(false);
+  });
+
+  it("recusa `lote` negativo ou fracionário", () => {
+    expect(
+      ImportJobSchema.safeParse({ tenantId: "t1", importedRecordId: "r", lote: -1 }).success,
+    ).toBe(false);
+    expect(
+      ImportJobSchema.safeParse({ tenantId: "t1", importedRecordId: "r", lote: 1.5 }).success,
+    ).toBe(false);
   });
 });
 

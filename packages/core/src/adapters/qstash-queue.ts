@@ -1,4 +1,4 @@
-import type { ClinicalExportJobPayload, ReminderJob, ScribeJob } from "@repo/contracts";
+import type { ClinicalExportJobPayload, ImportJob, ReminderJob, ScribeJob } from "@repo/contracts";
 import type { QueuePort } from "../ports/queue";
 import { QueueError } from "../errors";
 
@@ -10,6 +10,8 @@ export interface QueueUrls {
   exportWorkerUrl: string;
   /** Worker de disparo de lembretes de WhatsApp (Fase 2). */
   reminderWorkerUrl: string;
+  /** Worker de extração do prontuário importado (Sprint 2, 2.2). */
+  importWorkerUrl: string;
 }
 
 /**
@@ -30,6 +32,10 @@ export class QStashQueueAdapter implements QueuePort {
 
   async enqueueReminderJob(job: ReminderJob): Promise<void> {
     await this.publish(this.config.reminderWorkerUrl, job);
+  }
+
+  async enqueueImportExtractionJob(job: ImportJob): Promise<void> {
+    await this.publish(this.config.importWorkerUrl, job);
   }
 
   private async publish(target: string, body: unknown): Promise<void> {
@@ -66,6 +72,10 @@ export class DirectQueueAdapter implements QueuePort {
 
   async enqueueReminderJob(job: ReminderJob): Promise<void> {
     this.dispatch(this.config.reminderWorkerUrl, job);
+  }
+
+  async enqueueImportExtractionJob(job: ImportJob): Promise<void> {
+    this.dispatch(this.config.importWorkerUrl, job);
   }
 
   private dispatch(target: string, body: unknown): void {

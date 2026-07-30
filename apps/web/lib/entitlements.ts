@@ -62,6 +62,7 @@ const DEV_UNLIMITED: ResolvedEntitlements = {
   extra_doctor_cents: null,
   free_secretaries: "unlimited",
   ai_consults_per_month: "unlimited",
+  ai_imports_per_month: "unlimited",
 };
 
 const zeroResolution = (planId: PlanId | null): EntitlementResolution => ({

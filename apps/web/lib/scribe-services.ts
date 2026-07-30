@@ -138,12 +138,15 @@ export function buildQueue(): QueuePort {
   const exportWorkerUrl = `${appUrl()}/api/worker/export`;
   // Fase 2 — o sweeper enfileira lembretes para este worker.
   const reminderWorkerUrl = `${appUrl()}/api/worker/whatsapp`;
+  // Sprint 2 (2.2) — extração por IA do prontuário importado.
+  const importWorkerUrl = `${appUrl()}/api/worker/import`;
   if (scribeProviders.queue) {
     return new QStashQueueAdapter({
       token: process.env.QSTASH_TOKEN!,
       workerUrl,
       exportWorkerUrl,
       reminderWorkerUrl,
+      importWorkerUrl,
     });
   }
   if (isProd) {
@@ -153,6 +156,7 @@ export function buildQueue(): QueuePort {
     workerUrl,
     exportWorkerUrl,
     reminderWorkerUrl,
+    importWorkerUrl,
     internalSecret: internalWorkerSecret(),
   });
 }

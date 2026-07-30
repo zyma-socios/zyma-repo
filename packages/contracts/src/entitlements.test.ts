@@ -41,12 +41,16 @@ describe("seed reproduz os limites atuais de PLANS", () => {
   });
 
   it("os três planos concretos continuam com os números conhecidos", () => {
+    // `ai_imports_per_month` nasce "unlimited" em todo plano (Sprint 2, 2.2): a
+    // franquia numérica por plano é decisão de produto pendente. Ver o TODO em
+    // `planEntitlementsFromCatalog`.
     expect(PLAN_ENTITLEMENT_SEED.SOLO).toEqual({
       included_doctors: 1,
       max_doctors: 1,
       extra_doctor_cents: null,
       free_secretaries: 1,
       ai_consults_per_month: 50,
+      ai_imports_per_month: "unlimited",
     });
     expect(PLAN_ENTITLEMENT_SEED.CLINICA).toEqual({
       included_doctors: 3,
@@ -54,6 +58,7 @@ describe("seed reproduz os limites atuais de PLANS", () => {
       extra_doctor_cents: 12900,
       free_secretaries: "unlimited",
       ai_consults_per_month: 200,
+      ai_imports_per_month: "unlimited",
     });
     expect(PLAN_ENTITLEMENT_SEED.PRO).toEqual({
       included_doctors: 6,
@@ -61,6 +66,7 @@ describe("seed reproduz os limites atuais de PLANS", () => {
       extra_doctor_cents: 11900,
       free_secretaries: "unlimited",
       ai_consults_per_month: "unlimited",
+      ai_imports_per_month: "unlimited",
     });
   });
 
@@ -88,6 +94,7 @@ describe("fail-closed: ausência e corrupção nunca viram ilimitado", () => {
     extra_doctor_cents: 12900,
     free_secretaries: "unlimited",
     ai_consults_per_month: 200,
+    ai_imports_per_month: "unlimited",
   };
 
   it('"unlimited" é o ÚNICO valor que significa sem teto', () => {

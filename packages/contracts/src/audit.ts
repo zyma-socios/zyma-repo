@@ -45,6 +45,12 @@ export const AuditActionSchema = z.enum([
   // do arquivo é auditada (LGPD) — é conteúdo clínico do paciente.
   "imported_record.uploaded",
   "imported_record.downloaded",
+  // Extração por IA do prontuário importado (SPEC-WEB-SITE Sprint 2, feature 2.2).
+  // `extracted`: o worker gravou a extração (estado PRONTA). `extraction_edited`:
+  // o médico corrigiu os campos — editável para SEMPRE, sem autoria exigida, por
+  // NÃO ser registro médico-legal assinado (D40).
+  "imported_record.extracted",
+  "imported_record.extraction_edited",
 ]);
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 

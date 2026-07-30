@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StructuredProntuarioSchema } from "./prontuario";
 
 /**
  * Contratos do REGISTRO CLÍNICO IMPORTADO (SPEC-WEB-SITE Sprint 1, D40/D42).
@@ -90,6 +91,26 @@ export const GetImportedRecordUrlSchema = z.object({
 });
 export type GetImportedRecordUrlInput = z.infer<typeof GetImportedRecordUrlSchema>;
 
+/**
+ * Entrada da edição da extração pelo médico (2.3/2.2). `extraction` é validada
+ * contra o schema dos 13 campos canônicos — chave fora dele é DESCARTADA na
+ * borda (z.object faz strip), então não se grava campo fantasma. Editável para
+ * SEMPRE, sem janela de 30 min: NÃO é registro médico-legal assinado (D40).
+ */
+export const UpdateImportedRecordExtractionSchema = z.object({
+  importedRecordId: z.string().min(1),
+  extraction: StructuredProntuarioSchema,
+});
+export type UpdateImportedRecordExtractionInput = z.infer<
+  typeof UpdateImportedRecordExtractionSchema
+>;
+
+/** Entrada do reprocessamento — um registro FALHOU (ou PRONTA) volta à fila. */
+export const ReprocessImportedRecordSchema = z.object({
+  importedRecordId: z.string().min(1),
+});
+export type ReprocessImportedRecordInput = z.infer<typeof ReprocessImportedRecordSchema>;
+
 /* ── Detecção de mime por MAGIC BYTES ─────────────────────────────────────
  *
  * Núcleo de segurança do upload: o servidor NÃO confia no `file.type` (header
@@ -163,3 +184,27 @@ export function verifyImportedFile(bytes: Uint8Array): ImportedFileVerdict {
 export function isImageMime(mime: ImportedRecordMime): boolean {
   return mime !== "application/pdf";
 }
+
+/* ── Job de extração por IA (Sprint 2, feature 2.2) ────────────────────────
+ *
+ * Payload do job de extração na fila do QStash. Espelha
+ * `ClinicalExportJobPayloadSchema` (clinical-export.ts): SÓ IDs. O worker relê
+ * `fileKey`, `mimeType` e `pageCount` do próprio `ImportedRecord` sob RLS
+ * (correcoes_apos_sprint_1) — passar a lista de chaves no payload duplicaria a
+ * verdade e abriria espaço para drift. O `tenantId` viaja apenas para abrir o
+ * contexto RLS no worker; o registro precisa existir DENTRO dele, então uma
+ * mensagem forjada não alcança dado de outro tenant.
+ */
+export const ImportJobSchema = z.object({
+  tenantId: z.string().min(1),
+  importedRecordId: z.string().min(1),
+  /**
+   * Reservado (Sprint 3, migração em lote): quando um registro muito grande for
+   * fatiado em VÁRIOS jobs — um por lote de páginas — este índice diz qual lote
+   * este job processa. Hoje o worker extrai o registro INTEIRO numa única
+   * invocação, com batching interno de 5 páginas por chamada de LLM, então o
+   * campo é opcional e ainda não altera o comportamento.
+   */
+  lote: z.number().int().min(0).optional(),
+});
+export type ImportJob = z.infer<typeof ImportJobSchema>;

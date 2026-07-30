@@ -275,6 +275,15 @@ export type BillingWebhookEvent = z.infer<typeof BillingWebhookEventSchema>;
 /** kind do UsageCounter que conta consultas com IA no mês. */
 export const AI_USAGE_KIND = "ai_consults";
 
+/**
+ * kind do UsageCounter que conta EXTRAÇÕES de prontuário importado por IA
+ * (Sprint 2, feature 2.2). Eixo de custo PRÓPRIO, separado de `ai_consults`: a
+ * migração de acervo é o maior consumo do produto e tem franquia própria
+ * (`ai_imports_per_month`). O modelo `UsageCounter` já é genérico por `kind`,
+ * então nenhum campo novo — só um valor de `kind` novo.
+ */
+export const AI_IMPORTS_USAGE_KIND = "ai_imports";
+
 /** Período corrente no formato do UsageCounter ("2026-07"). */
 export function usagePeriod(date: Date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;

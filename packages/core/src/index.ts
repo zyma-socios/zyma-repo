@@ -44,6 +44,8 @@ export * from "./prontuario/state-machine";
 export * from "./prontuario/lock";
 // Composição da anamnese dirigida nos campos canônicos (Épico 30)
 export * from "./prontuario/anamnese";
+// Concatenação de extrações por lote do prontuário importado (Sprint 2, 2.2)
+export * from "./prontuario/merge-extraction";
 export type { ProntuarioRepository, AuditRepository } from "./prontuario/repository";
 export { ProntuarioService, type ProntuarioServiceDeps } from "./prontuario/service";
 export {

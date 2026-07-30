@@ -1,8 +1,10 @@
 import "server-only";
 import {
+  AI_IMPORTS_USAGE_KIND,
   AI_USAGE_KIND,
   usagePeriod,
   limitOf,
+  type EntitlementKey,
   type EntitlementValue,
 } from "@repo/contracts";
 import { withTenant, type Prisma } from "@repo/db";
@@ -54,14 +56,21 @@ export interface AiQuota {
   exhausted: boolean;
 }
 
-/** Consultas com IA já usadas no mês corrente (pool da clínica). */
-export async function getAiUsage(tenantId: string): Promise<number> {
+/**
+ * Uso de IA já consumido no mês corrente (pool da clínica), por `kind`.
+ * Default `ai_consults` (retrocompatível); `ai_imports` conta a extração de
+ * prontuário importado (2.2).
+ */
+export async function getAiUsage(
+  tenantId: string,
+  kind: string = AI_USAGE_KIND,
+): Promise<number> {
   const row = await withTenant(tenantId, (tx) =>
     tx.usageCounter.findUnique({
       where: {
         tenantId_kind_period: {
           tenantId,
-          kind: AI_USAGE_KIND,
+          kind,
           period: usagePeriod(),
         },
       },
@@ -84,6 +93,21 @@ export async function getAiQuota(tenantId: string): Promise<AiQuota> {
     getAiUsage(tenantId),
   ]);
   const limit = limitOf(values, "ai_consults_per_month");
+  return { used, limit, exhausted: limit !== null && used >= limit };
+}
+
+/**
+ * Estado da franquia de IMPORTAÇÕES por IA (2.2), para a UI e para o GATE POR
+ * ANTECIPAÇÃO na action `uploadImportedRecord` (recusar ANTES de subir arquivo e
+ * enfileirar, com mensagem de upgrade). Mesma advertência de `getAiQuota`: NÃO
+ * autoriza — quem autoriza é `consumeAiImport` dentro da transação, no worker.
+ */
+export async function getImportsQuota(tenantId: string): Promise<AiQuota> {
+  const [{ values }, used] = await Promise.all([
+    entitlements(tenantId),
+    getAiUsage(tenantId, AI_IMPORTS_USAGE_KIND),
+  ]);
+  const limit = limitOf(values, "ai_imports_per_month");
   return { used, limit, exhausted: limit !== null && used >= limit };
 }
 
@@ -110,8 +134,51 @@ export async function consumeAiConsult(
   tenantId: string,
   refId: string,
 ): Promise<ConsumeResult> {
+  return consumeAiUsage({
+    tenantId,
+    refId,
+    kind: AI_USAGE_KIND,
+    limitKey: "ai_consults_per_month",
+  });
+}
+
+/**
+ * Debita UMA extração de prontuário importado por IA (2.2), atômica e
+ * idempotente. Chame no WORKER, imediatamente antes da chamada de visão.
+ *
+ * @param importedRecordId chave de idempotência: o QStash é at-least-once, e a
+ *              reentrega do MESMO registro nunca debita duas vezes (`AiUsageEvent`
+ *              tem unique em `(tenantId, kind, refId)`). Uma falha do LLM que
+ *              devolve 500 e é reprocessada reusa o débito já feito.
+ */
+export async function consumeAiImport(
+  tenantId: string,
+  importedRecordId: string,
+): Promise<ConsumeResult> {
+  return consumeAiUsage({
+    tenantId,
+    refId: importedRecordId,
+    kind: AI_IMPORTS_USAGE_KIND,
+    limitKey: "ai_imports_per_month",
+  });
+}
+
+/**
+ * O motor comum de débito atômico + idempotente, parametrizado por `kind` e pela
+ * chave de entitlement que o teto vem. `consumeAiConsult` e `consumeAiImport` são
+ * os dois pontos de consumo do produto; a corrida e a idempotência morrem AQUI,
+ * uma vez só, para os dois. (A generalização não muda o comportamento do scribe:
+ * `consumeAiConsult` continua debitando `ai_consults` sob `ai_consults_per_month`.)
+ */
+async function consumeAiUsage(params: {
+  tenantId: string;
+  refId: string;
+  kind: string;
+  limitKey: EntitlementKey;
+}): Promise<ConsumeResult> {
+  const { tenantId, refId, kind, limitKey } = params;
   const { values } = await entitlements(tenantId);
-  const limit = limitOf(values, "ai_consults_per_month");
+  const limit = limitOf(values, limitKey);
   const period = usagePeriod();
 
   // Teto zero = sem assinatura ativa, ou plano não resolvido (fail-closed do
@@ -120,23 +187,23 @@ export async function consumeAiConsult(
     return {
       ok: false,
       reason: "no_entitlement",
-      used: await getAiUsage(tenantId),
+      used: await getAiUsage(tenantId, kind),
       limit: 0,
     };
   }
 
   return withTenant(tenantId, async (tx) => {
-    // (1) Idempotência. Unique em (tenantId, kind, refId): se este rascunho já
+    // (1) Idempotência. Unique em (tenantId, kind, refId): se este ref já
     // debitou, a criação falha e a gente NÃO debita de novo.
     const already = await tx.aiUsageEvent.findUnique({
       where: {
-        tenantId_kind_refId: { tenantId, kind: AI_USAGE_KIND, refId },
+        tenantId_kind_refId: { tenantId, kind, refId },
       },
       select: { id: true },
     });
     if (already) {
       const row = await tx.usageCounter.findUnique({
-        where: { tenantId_kind_period: { tenantId, kind: AI_USAGE_KIND, period } },
+        where: { tenantId_kind_period: { tenantId, kind, period } },
         select: { count: true },
       });
       return {
@@ -147,7 +214,7 @@ export async function consumeAiConsult(
     }
 
     await tx.aiUsageEvent.create({
-      data: { tenantId, kind: AI_USAGE_KIND, refId, quantity: 1, period },
+      data: { tenantId, kind, refId, quantity: 1, period },
     });
 
     // (2) O incremento CONDICIONADO AO TETO, numa instrução só.
@@ -158,7 +225,7 @@ export async function consumeAiConsult(
     // serializadas, e a que passar do teto não atualiza nada.
     //
     // Ilimitado (`limit === null`) não leva condição.
-    const rows = await incrementUnderLimit(tx, tenantId, period, limit);
+    const rows = await incrementUnderLimit(tx, tenantId, kind, period, limit);
 
     if (rows.length === 0) {
       // Recusado: a transação inteira rola para trás, inclusive o
@@ -176,7 +243,7 @@ export async function consumeAiConsult(
       return {
         ok: false as const,
         reason: "exhausted" as const,
-        used: await getAiUsage(tenantId),
+        used: await getAiUsage(tenantId, kind),
         limit: error.limit,
       };
     }
@@ -202,13 +269,14 @@ class QuotaExhausted extends Error {
 async function incrementUnderLimit(
   tx: Prisma.TransactionClient,
   tenantId: string,
+  kind: string,
   period: string,
   limit: number | null,
 ): Promise<{ count: number }[]> {
   if (limit === null) {
     return tx.$queryRaw<{ count: number }[]>`
       INSERT INTO "UsageCounter" ("id", "tenantId", "kind", "period", "count")
-      VALUES (gen_random_uuid()::text, ${tenantId}, ${AI_USAGE_KIND}, ${period}, 1)
+      VALUES (gen_random_uuid()::text, ${tenantId}, ${kind}, ${period}, 1)
       ON CONFLICT ("tenantId", "kind", "period")
       DO UPDATE SET "count" = "UsageCounter"."count" + 1
       RETURNING "count"
@@ -228,7 +296,7 @@ async function incrementUnderLimit(
    */
   return tx.$queryRaw<{ count: number }[]>`
     INSERT INTO "UsageCounter" ("id", "tenantId", "kind", "period", "count")
-    SELECT gen_random_uuid()::text, ${tenantId}, ${AI_USAGE_KIND}, ${period}, 1
+    SELECT gen_random_uuid()::text, ${tenantId}, ${kind}, ${period}, 1
     WHERE ${limit} > 0
     ON CONFLICT ("tenantId", "kind", "period")
     DO UPDATE SET "count" = "UsageCounter"."count" + 1

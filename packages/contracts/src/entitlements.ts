@@ -40,6 +40,7 @@ export const ENTITLEMENT_KEYS = [
   "extra_doctor_cents",
   "free_secretaries",
   "ai_consults_per_month",
+  "ai_imports_per_month",
 ] as const;
 export type EntitlementKey = (typeof ENTITLEMENT_KEYS)[number];
 
@@ -144,6 +145,26 @@ export const ENTITLEMENTS: Record<EntitlementKey, EntitlementDef> = {
           ? "—"
           : String(v),
   },
+  ai_imports_per_month: {
+    key: "ai_imports_per_month",
+    label: "Importações de prontuário por IA por mês",
+    description:
+      "Franquia mensal de extrações por IA de prontuário físico importado (foto/PDF). O anexo do arquivo nunca trava; só a extração conta.",
+    /*
+     * FORA da tabela comparativa do site (Sprint 2): a franquia numérica por
+     * plano ainda é decisão de produto pendente e o valor nasce `unlimited`. Uma
+     * linha na comparação, ao lado de preço, viraria promessa contratual (CDC
+     * art. 30) antes de a política existir. A capacidade existe no catálogo (o
+     * servidor lê dela para o gate); só não é vendida ainda.
+     */
+    hiddenInComparison: true,
+    format: (v) =>
+      v === "unlimited"
+        ? "Ilimitadas (uso justo)"
+        : v === null
+          ? "—"
+          : String(v),
+  },
 };
 
 /** Ordem em que as capacidades aparecem na tabela do site. */
@@ -172,6 +193,12 @@ export function planEntitlementsFromCatalog(
     extra_doctor_cents: plan.extraDoctorCents,
     free_secretaries: plan.freeSecretaries,
     ai_consults_per_month: plan.aiConsultsPerMonth,
+    // TODO(produto): a franquia numérica de importações por IA por plano ainda
+    // não foi decidida. Nasce `unlimited` em TODOS os planos — a INFRA (contador
+    // kind='ai_imports', débito idempotente, gate antes de enfileirar) é o que
+    // importa neste sprint; o número entra depois como valor de plano/override,
+    // sem tocar código. Ver SPEC-WEB-SITE feature 2.2.
+    ai_imports_per_month: "unlimited",
   };
 }
 
@@ -202,6 +229,7 @@ export const ZERO_ENTITLEMENTS: ResolvedEntitlements = {
   extra_doctor_cents: null,
   free_secretaries: 0,
   ai_consults_per_month: 0,
+  ai_imports_per_month: 0,
 };
 
 /** O que uma clínica pode, já com plano + exceção aplicados. */
