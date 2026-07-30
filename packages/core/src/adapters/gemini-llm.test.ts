@@ -82,8 +82,8 @@ describe("GeminiLLMAdapter", () => {
     const calls = stubFetch('{"queixaPrincipal":"dor de cabeça"}');
     const adapter = new GeminiLLMAdapter({ apiKeys: ["k1"] });
 
-    await adapter.structure({ transcript: "t", mode: "DITADO" });
-    await adapter.structure({ transcript: "t" });
+    await adapter.structure({ kind: "texto", transcript: "t", mode: "DITADO" });
+    await adapter.structure({ kind: "texto", transcript: "t" });
 
     expect(calls[0]?.body.systemInstruction.parts[0]?.text).toBe(SCRIBE_DICTATION_PROMPT);
     expect(calls[1]?.body.systemInstruction.parts[0]?.text).toBe(SCRIBE_SYSTEM_PROMPT);
@@ -92,6 +92,7 @@ describe("GeminiLLMAdapter", () => {
   it("transcript + hints entram no user message compartilhado", async () => {
     const calls = stubFetch("{}");
     await new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({
+      kind: "texto",
       transcript: "paciente com tosse",
       hints: { especialidade: "pneumo" },
     });
@@ -104,6 +105,7 @@ describe("GeminiLLMAdapter", () => {
   it("valida com o schema e devolve o JSON estruturado do modelo", async () => {
     stubFetch('{"queixaPrincipal":"dor","medicacoesEmUso":["losartana 50 mg"]}');
     const result = await new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({
+      kind: "texto",
       transcript: "t",
     });
 
@@ -115,9 +117,9 @@ describe("GeminiLLMAdapter", () => {
     const calls = stubFetch("{}");
     const adapter = new GeminiLLMAdapter({ apiKeys: ["k1", "k2"] });
 
-    await adapter.structure({ transcript: "t" });
-    await adapter.structure({ transcript: "t" });
-    await adapter.structure({ transcript: "t" });
+    await adapter.structure({ kind: "texto", transcript: "t" });
+    await adapter.structure({ kind: "texto", transcript: "t" });
+    await adapter.structure({ kind: "texto", transcript: "t" });
 
     expect(calls.map((c) => c.headers["x-goog-api-key"])).toEqual(["k1", "k2", "k1"]);
     expect(calls[0]?.url).not.toContain("k1");
@@ -126,7 +128,7 @@ describe("GeminiLLMAdapter", () => {
   it("resposta sem candidato/texto → LLMError (não prontuário vazio 'válido')", async () => {
     stubFetch(undefined);
     await expect(
-      new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ transcript: "t" }),
+      new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ kind: "texto", transcript: "t" }),
     ).rejects.toThrow(LLMError);
   });
 
@@ -136,7 +138,7 @@ describe("GeminiLLMAdapter", () => {
       vi.fn(async () => ({ ok: false, status: 400, text: async () => "INVALID_ARGUMENT" })),
     );
     await expect(
-      new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ transcript: "t" }),
+      new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ kind: "texto", transcript: "t" }),
     ).rejects.toThrow(LLMError);
   });
 });

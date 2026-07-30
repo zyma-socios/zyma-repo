@@ -6,7 +6,13 @@ import {
 } from "@repo/contracts";
 import type { LLMPort } from "../ports/llm";
 import { LLMError } from "../errors";
-import { scribeSystemPromptFromMode, scribeUserContent } from "./prompt";
+import {
+  SCRIBE_IMPORT_PROMPT,
+  recordLlmUsage,
+  scribeImageInstruction,
+  scribeSystemPromptFromMode,
+  scribeUserContent,
+} from "./prompt";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -88,13 +94,28 @@ export class GeminiLLMAdapter implements LLMPort {
 
   async structure(request: LLMStructureRequest): Promise<LLMStructureResult> {
     try {
+      // Variante IMAGEM (D43): system = prompt de importação; as mídias vão como
+      // `inline_data` (base64) + uma instrução de texto. O Gemini de visão lê
+      // imagem e PDF por inline_data — o mesmo caminho para os dois formatos.
+      const isImage = request.kind === "imagem";
+      const parts =
+        request.kind === "imagem"
+          ? [
+              ...request.images.map((img) => ({
+                inline_data: { mime_type: img.mimeType, data: img.data },
+              })),
+              { text: scribeImageInstruction(request) },
+            ]
+          : [{ text: scribeUserContent(request) }];
+      const system = isImage ? SCRIBE_IMPORT_PROMPT : scribeSystemPromptFromMode(request.mode);
+
       // Chave no header (não em query string) — não vaza em logs/URLs.
       const res = await fetch(`${ENDPOINT}/${this.model}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": this.nextKey() },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: scribeSystemPromptFromMode(request.mode) }] },
-          contents: [{ role: "user", parts: [{ text: scribeUserContent(request) }] }],
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts }],
           generationConfig: {
             responseMimeType: "application/json",
             responseSchema: RESPONSE_SCHEMA,
@@ -110,7 +131,15 @@ export class GeminiLLMAdapter implements LLMPort {
 
       const json = (await res.json()) as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
+        usageMetadata?: { totalTokenCount?: number };
       };
+      // Tokens por chamada: migração de acervo é o maior consumo do produto.
+      recordLlmUsage({
+        provider: "gemini",
+        model: this.model,
+        kind: request.kind,
+        tokens: json.usageMetadata?.totalTokenCount,
+      });
       const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
       // Sem texto (safety block, MAX_TOKENS): erro explícito — um "{}" passaria
       // no schema todo-opcional e viraria prontuário vazio "válido".

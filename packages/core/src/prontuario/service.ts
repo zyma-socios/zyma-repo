@@ -79,6 +79,7 @@ export class ProntuarioService {
     assertTransition(draft.state, "ESTRUTURANDO");
 
     const structured = await this.deps.llm.structure({
+      kind: "texto",
       transcript: draft.transcript,
       ...(options.hints ? { hints: options.hints } : {}),
       ...(options.mode ? { mode: options.mode } : {}),
@@ -136,6 +137,7 @@ export class ProntuarioService {
     if (draft.transcript) {
       assertTransition(draft.state, "ESTRUTURANDO");
       const structured = await this.deps.llm.structure({
+        kind: "texto",
         transcript: draft.transcript,
         ...(options.hints ? { hints: options.hints } : {}),
       });

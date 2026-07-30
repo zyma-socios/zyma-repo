@@ -11,7 +11,7 @@ import { DEMO_MARKER } from "@repo/contracts";
 import type { ASRPort } from "../ports/asr";
 import type { LLMPort } from "../ports/llm";
 import type { WhatsAppPort } from "../ports/whatsapp";
-import { WhatsAppError } from "../errors";
+import { LLMError, WhatsAppError } from "../errors";
 
 /**
  * WhatsApp placeholder — dev sem credencial da Meta.
@@ -78,6 +78,13 @@ export class PlaceholderASRAdapter implements ASRPort {
  */
 export class PlaceholderLLMAdapter implements LLMPort {
   async structure(request: LLMStructureRequest): Promise<LLMStructureResult> {
+    // Extração por imagem (D43) exige provedor de visão real: erro explícito na
+    // fronteira, nunca silêncio (SPEC 2.1). O modo demonstração não a suporta.
+    if (request.kind === "imagem") {
+      throw new LLMError(
+        "Extração por imagem exige um provedor de visão (Gemini/Claude); o modo demonstração não a suporta.",
+      );
+    }
     const t = request.transcript;
     const has = (s: string) => t.toLowerCase().includes(s);
     // Todo campo carrega o prefixo de demonstração (B8): sem isso o prontuário

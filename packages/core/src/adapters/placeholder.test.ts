@@ -9,7 +9,7 @@ const FULL_TRANSCRIPT =
 
 describe("PlaceholderLLMAdapter (B8) — todo campo com [DEMONSTRAÇÃO]", () => {
   it("prefixa todos os campos preenchidos", async () => {
-    const r = await new PlaceholderLLMAdapter().structure({ transcript: FULL_TRANSCRIPT });
+    const r = await new PlaceholderLLMAdapter().structure({ kind: "texto", transcript: FULL_TRANSCRIPT });
     const textos: string[] = [];
     for (const v of Object.values(r)) {
       if (typeof v === "string") textos.push(v);

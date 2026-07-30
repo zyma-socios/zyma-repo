@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { IdSchema, TenantIdSchema } from "./common";
-import { LLMStructureRequestSchema } from "./ports";
+import { LLMModeSchema } from "./ports";
 
 /**
  * Payload do job de estruturação assíncrona do scribe (fila QStash).
@@ -11,6 +11,6 @@ import { LLMStructureRequestSchema } from "./ports";
 export const JobPayloadSchema = z.object({
   draftId: IdSchema,
   tenantId: TenantIdSchema,
-  mode: LLMStructureRequestSchema.shape.mode,
+  mode: LLMModeSchema.optional(),
 });
 export type JobPayload = z.infer<typeof JobPayloadSchema>;

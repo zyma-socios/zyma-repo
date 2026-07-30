@@ -2,14 +2,51 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import {
   StructuredProntuarioSchema,
+  type LLMImage,
   type LLMStructureRequest,
   type LLMStructureResult,
 } from "@repo/contracts";
 import type { LLMPort } from "../ports/llm";
 import { LLMError } from "../errors";
-import { scribeSystemPromptFromMode, scribeUserContent } from "./prompt";
+import {
+  SCRIBE_IMPORT_PROMPT,
+  recordLlmUsage,
+  scribeImageInstruction,
+  scribeSystemPromptFromMode,
+  scribeUserContent,
+} from "./prompt";
 
 const TOOL_NAME = "emitir_prontuario_estruturado";
+
+/** mimes de imagem que o Claude aceita em bloco `image` (o resto é erro claro). */
+const CLAUDE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+/**
+ * Uma mídia → bloco do Claude: PDF vira `document`, imagem suportada vira
+ * `image`. HEIC/HEIF (default do iPhone) NÃO é suportado pelo Claude — erro
+ * explícito na fronteira (o resolveLLMChoice prefere Gemini, que lê HEIC).
+ */
+export function toClaudeMediaBlock(img: LLMImage): Anthropic.Messages.ContentBlockParam {
+  if (img.mimeType === "application/pdf") {
+    return {
+      type: "document",
+      source: { type: "base64", media_type: "application/pdf", data: img.data },
+    };
+  }
+  if (CLAUDE_IMAGE_TYPES.has(img.mimeType)) {
+    return {
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: img.mimeType as "image/jpeg" | "image/png" | "image/webp" | "image/gif",
+        data: img.data,
+      },
+    };
+  }
+  throw new LLMError(
+    `Claude não suporta ${img.mimeType} para visão. Converta para JPEG/PNG ou use o Gemini.`,
+  );
+}
 
 /** JSON Schema derivado do schema Zod — força a saída do modelo a ser válida. */
 const PRONTUARIO_JSON_SCHEMA = z.toJSONSchema(StructuredProntuarioSchema);
@@ -46,10 +83,24 @@ export class AnthropicLLMAdapter implements LLMPort {
 
   async structure(request: LLMStructureRequest): Promise<LLMStructureResult> {
     try {
+      // Variante IMAGEM (D43): system = prompt de importação; o conteúdo vira
+      // array de blocos (document/image) + a instrução de texto.
+      const isImage = request.kind === "imagem";
+      const system = isImage
+        ? [SCRIBE_IMPORT_PROMPT, TOOL_SENTENCE].join(" ")
+        : systemPrompt(request.mode);
+      const content: string | Anthropic.Messages.ContentBlockParam[] =
+        request.kind === "imagem"
+          ? [
+              ...request.images.map(toClaudeMediaBlock),
+              { type: "text", text: scribeImageInstruction(request) },
+            ]
+          : scribeUserContent(request);
+
       const message = await this.client.messages.create({
         model: this.model,
         max_tokens: this.maxTokens,
-        system: systemPrompt(request.mode),
+        system,
         tools: [
           {
             name: TOOL_NAME,
@@ -58,7 +109,14 @@ export class AnthropicLLMAdapter implements LLMPort {
           },
         ],
         tool_choice: { type: "tool", name: TOOL_NAME },
-        messages: [{ role: "user", content: scribeUserContent(request) }],
+        messages: [{ role: "user", content }],
+      });
+
+      recordLlmUsage({
+        provider: "anthropic",
+        model: this.model,
+        kind: request.kind,
+        tokens: message.usage.input_tokens + message.usage.output_tokens,
       });
 
       const block = message.content.find((b) => b.type === "tool_use");

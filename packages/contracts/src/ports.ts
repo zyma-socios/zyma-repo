@@ -26,18 +26,49 @@ export type ASRResult = z.infer<typeof ASRResultSchema>;
 
 /* ---------------------------- LLM (texto→estrutura) ---------------------------- */
 
-export const LLMStructureRequestSchema = z.object({
-  transcript: z.string().min(1),
-  /**
-   * Modo de captura que gerou o transcript (D4, decisão Yan 13/07):
-   * DITADO = narração de um único locutor (o médico ditando pós-consulta) →
-   * prompt de narração; AMBIENTE ou ausente = diálogo médico↔paciente (default).
-   * MANUAL não passa pelo LLM (o médico digita direto na revisão).
-   */
-  mode: z.enum(["AMBIENTE", "DITADO"]).optional(),
+/**
+ * Modo de captura que gerou o transcript (D4, decisão Yan 13/07): DITADO =
+ * narração de um único locutor (o médico ditando pós-consulta) → prompt de
+ * narração; AMBIENTE ou ausente = diálogo médico↔paciente (default). Só afeta a
+ * variante `texto`; `imagem` usa sempre o prompt de importação.
+ */
+export const LLMModeSchema = z.enum(["AMBIENTE", "DITADO"]);
+export type LLMMode = z.infer<typeof LLMModeSchema>;
+
+/**
+ * Uma mídia para extração por VISÃO (D43): bytes em base64 + mime. É o worker
+ * quem resolve a chave do S3 em bytes ANTES de montar o request — o adapter vive
+ * em @repo/core e não tem acesso a storage, então a chave não serviria aqui.
+ * Aceita imagem (image/*) e application/pdf (o provedor de visão lê o PDF).
+ */
+export const LLMImageSchema = z.object({
+  /** Conteúdo do arquivo em base64 (sem o prefixo `data:`). */
+  data: z.string().min(1),
+  /** mime do objeto (image/jpeg, image/png, image/webp, image/heic, application/pdf…). */
+  mimeType: z.string().min(1),
+});
+export type LLMImage = z.infer<typeof LLMImageSchema>;
+
+const LLM_COMMON = {
+  mode: LLMModeSchema.optional(),
   /** Dicas opcionais de contexto (especialidade, modelo de nota, etc.). */
   hints: z.record(z.string(), z.string()).optional(),
-});
+};
+
+/**
+ * União discriminada por `kind` (D43): `texto` (transcrição de áudio/ditado, o
+ * fluxo do scribe) ou `imagem` (foto/PDF de prontuário importado, Sprint 2). A
+ * saída continua sendo o prontuário estruturado — nada muda a jusante. O `kind`
+ * é explícito em todo call-site (o scribe passa `texto`); a saída não muda.
+ */
+export const LLMStructureRequestSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("texto"), transcript: z.string().min(1), ...LLM_COMMON }),
+  z.object({
+    kind: z.literal("imagem"),
+    images: z.array(LLMImageSchema).min(1).max(10),
+    ...LLM_COMMON,
+  }),
+]);
 export type LLMStructureRequest = z.infer<typeof LLMStructureRequestSchema>;
 
 /** A saída estruturada do LLM É o prontuário estruturado. */
