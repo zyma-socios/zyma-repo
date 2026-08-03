@@ -954,4 +954,9 @@ tmp. `imported-record.test.ts` cobre os dois schemas (inclui recordId com `../` 
 Ponta a ponta (foto 3MB conclui; 20 fotos; header png+bytes de exe recusado no finalize) segue
 como smoke ao vivo (apps/web sem runner + precisa de S3 + navegador).
 
-**Status**: corrigido.
+**Verificado ao vivo** (2026-08-03, conta `medico-qa@zyma.dev`): foto de 2,48MB conclui (era o
+caso que falhava), lote de 20 fotos conclui, PDF de 21 páginas recusado. Extração por IA não
+testada por falta de crédito do provedor (fora do escopo do B34 — transporte de upload é o que
+este bug cobre).
+
+**Status**: corrigido e verificado.
