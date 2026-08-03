@@ -256,7 +256,9 @@ describe("recordAdminSupportReply", () => {
     // Um aviso por chamado, recriado — nunca cinco linhas iguais no sino.
     expect(h.notificacoes).toHaveLength(1);
     expect(h.emails).toHaveLength(1);
-    expect(h.infos.filter((i) => (i.campos as { motivo?: string }).motivo === "aviso_ja_pendente"))
+    // A chave é `reason`, não `motivo`: o scrub de PHI é uma allowlist e
+    // apagaria a versão em português antes de o log chegar a qualquer lugar.
+    expect(h.infos.filter((i) => (i.campos as { reason?: string }).reason === "aviso_ja_pendente"))
       .toHaveLength(4);
   });
 
@@ -302,7 +304,7 @@ describe("recordAdminSupportReply", () => {
     expect(h.notificacoes).toHaveLength(1);
     expect(h.emails).toHaveLength(0);
     expect(h.capturas).toHaveLength(0);
-    expect(h.infos.at(-1)?.campos).toMatchObject({ motivo: "autor_fora_da_clinica" });
+    expect(h.infos.at(-1)?.campos).toMatchObject({ reason: "autor_fora_da_clinica" });
   });
 
   /** Chamado invisível para o RLS (outra clínica) ou inexistente: mesma resposta. */
