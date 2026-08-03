@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  AdminReplySupportTicketSchema,
   CreateSupportTicketSchema,
   ListSupportTicketsSchema,
   ReplySupportTicketSchema,
   SUPPORT_BODY_MAX,
   SUPPORT_SUBJECT_MAX,
+  aceitaRespostaDoUsuario,
   nextLastMessageAt,
+  nextStatusAfterAdminReply,
+  nextStatusAfterUserReply,
+  podeVerChamado,
+  supportVisibility,
 } from "./support";
 
 describe("CreateSupportTicketSchema", () => {
@@ -109,5 +115,152 @@ describe("nextLastMessageAt", () => {
 
   it("empate mantém o valor atual (idempotente)", () => {
     expect(nextLastMessageAt(antes, new Date(antes.getTime()))).toEqual(antes);
+  });
+});
+
+/**
+ * D45 no `where` da query — os quatro papéis do acceptance criterion da 4.2.
+ *
+ * O teste vive aqui, e não num banco com cinco tickets, porque a regra é sobre
+ * a MATRIZ DE PAPÉIS: o que a query faz com o filtro é responsabilidade do
+ * Prisma; o que o filtro DEVE ser é responsabilidade desta função.
+ */
+describe("supportVisibility (D45)", () => {
+  it("MEDICO vê só o que abriu — o filtro carrega o próprio userId", () => {
+    expect(supportVisibility("MEDICO", "u1")).toEqual({
+      escopo: "proprio",
+      filtroDoWhere: { openedByUserId: "u1" },
+    });
+  });
+
+  it("SECRETARIA idem", () => {
+    expect(supportVisibility("SECRETARIA", "u2")).toEqual({
+      escopo: "proprio",
+      filtroDoWhere: { openedByUserId: "u2" },
+    });
+  });
+
+  it("ADMIN vê todos do tenant — filtro vazio, escopo da clínica", () => {
+    expect(supportVisibility("ADMIN", "u3")).toEqual({
+      escopo: "clinica",
+      filtroDoWhere: {},
+    });
+  });
+
+  /** Pela UNIÃO de papéis do `can()`, sem caso especial em lugar nenhum. */
+  it('"ADMIN,MEDICO" herda read_all e enxerga a clínica inteira', () => {
+    expect(supportVisibility("ADMIN,MEDICO", "u4")).toEqual({
+      escopo: "clinica",
+      filtroDoWhere: {},
+    });
+    expect(supportVisibility("MEDICO, ADMIN", "u4").escopo).toBe("clinica");
+  });
+
+  /** Papel desconhecido não vira gestor por acidente: cai no menor privilégio. */
+  it("papel vazio ou desconhecido fica restrito ao próprio", () => {
+    expect(supportVisibility("", "u5").escopo).toBe("proprio");
+    expect(supportVisibility("SUPERADMIN", "u5").escopo).toBe("proprio");
+  });
+});
+
+/**
+ * A MESMA regra aplicada a UM chamado — é o gate do 404 idêntico na resposta
+ * (teste de IDOR de papel do acceptance criterion).
+ */
+describe("podeVerChamado (D45 / IDOR de papel)", () => {
+  it("MEDICO vê o chamado que ele abriu", () => {
+    expect(podeVerChamado({ memberRole: "MEDICO", userId: "u1", openedByUserId: "u1" })).toBe(
+      true,
+    );
+  });
+
+  it("MEDICO NÃO vê o chamado que a SECRETARIA abriu no MESMO tenant", () => {
+    expect(podeVerChamado({ memberRole: "MEDICO", userId: "u1", openedByUserId: "u9" })).toBe(
+      false,
+    );
+  });
+
+  it("ADMIN e ADMIN,MEDICO veem chamado de qualquer pessoa do tenant", () => {
+    expect(podeVerChamado({ memberRole: "ADMIN", userId: "u3", openedByUserId: "u9" })).toBe(true);
+    expect(
+      podeVerChamado({ memberRole: "ADMIN,MEDICO", userId: "u4", openedByUserId: "u9" }),
+    ).toBe(true);
+  });
+
+  it("papel sem permissão nenhuma não vê nem o próprio", () => {
+    expect(podeVerChamado({ memberRole: "", userId: "u1", openedByUserId: "u1" })).toBe(false);
+  });
+});
+
+describe("transições de status", () => {
+  it("resposta do usuário reabre o chamado FECHADO (volta para a fila)", () => {
+    expect(nextStatusAfterUserReply("FECHADO")).toBe("ABERTO");
+  });
+
+  it("resposta do usuário em chamado RESPONDIDO devolve a bola ao suporte", () => {
+    expect(nextStatusAfterUserReply("RESPONDIDO")).toBe("EM_ANDAMENTO");
+  });
+
+  it("chamado já na fila não muda de estado (não embaralha a ordenação)", () => {
+    expect(nextStatusAfterUserReply("ABERTO")).toBe("ABERTO");
+    expect(nextStatusAfterUserReply("EM_ANDAMENTO")).toBe("EM_ANDAMENTO");
+  });
+
+  it("resposta do admin sempre deixa o chamado como RESPONDIDO", () => {
+    expect(nextStatusAfterAdminReply()).toBe("RESPONDIDO");
+  });
+
+  it("só FECHADO recusa resposta direta do usuário (422 + reabrir)", () => {
+    expect(aceitaRespostaDoUsuario("FECHADO")).toBe(false);
+    expect(aceitaRespostaDoUsuario("ABERTO")).toBe(true);
+    expect(aceitaRespostaDoUsuario("EM_ANDAMENTO")).toBe(true);
+    expect(aceitaRespostaDoUsuario("RESPONDIDO")).toBe(true);
+  });
+});
+
+describe("ReplySupportTicketSchema — reabertura", () => {
+  it("reabrir é opcional e nasce false (não reabre por acidente)", () => {
+    const r = ReplySupportTicketSchema.parse({ ticketId: "t1", body: "ok" });
+    expect(r.reabrir).toBe(false);
+  });
+
+  it("aceita reabrir explícito", () => {
+    expect(
+      ReplySupportTicketSchema.parse({ ticketId: "t1", body: "voltou a falhar", reabrir: true })
+        .reabrir,
+    ).toBe(true);
+  });
+});
+
+describe("AdminReplySupportTicketSchema", () => {
+  const valido = {
+    tenantId: "org_1",
+    ticketId: "t1",
+    adminUserId: "admin_1",
+    body: "Já corrigimos aqui, pode tentar de novo.",
+  };
+
+  it("aceita a resposta do admin dentro do teto", () => {
+    expect(AdminReplySupportTicketSchema.safeParse(valido).success).toBe(true);
+  });
+
+  /** tenantId é obrigatório: o apps/web tem RLS forçada e não descobre sozinho. */
+  it("recusa sem tenantId, sem adminUserId ou com corpo vazio", () => {
+    expect(AdminReplySupportTicketSchema.safeParse({ ...valido, tenantId: "" }).success).toBe(
+      false,
+    );
+    expect(AdminReplySupportTicketSchema.safeParse({ ...valido, adminUserId: "" }).success).toBe(
+      false,
+    );
+    expect(AdminReplySupportTicketSchema.safeParse({ ...valido, body: "   " }).success).toBe(
+      false,
+    );
+  });
+
+  it("cobra o mesmo teto de 5.000 caracteres do lado do usuário", () => {
+    expect(
+      AdminReplySupportTicketSchema.safeParse({ ...valido, body: "x".repeat(SUPPORT_BODY_MAX + 1) })
+        .success,
+    ).toBe(false);
   });
 });
