@@ -50,6 +50,24 @@ export const SUPPORT_SUBJECT_MAX = 120;
 export const SUPPORT_PAGE_SIZE = 20;
 
 /**
+ * Teto do termo de busca. Igual ao do assunto — a busca é SOBRE o assunto, e
+ * procurar por mais caracteres do que cabe num assunto não pode achar nada.
+ * Mora aqui (e não só na UI) porque o servidor cobra o mesmo número: um
+ * `contains` de 4 KB montado na mão é trabalho gratuito para o banco.
+ */
+export const SUPPORT_SEARCH_MAX = SUPPORT_SUBJECT_MAX;
+
+/**
+ * Ordenações oferecidas na listagem. A chave vai crua na URL (`?ord=`) e chega
+ * à server action — por isso o enum é do CONTRATO, e não da toolbar: quem
+ * traduz chave em `orderBy` é o servidor, e ele não aceita chave que não
+ * conhece.
+ */
+export const SUPPORT_SORTS = ["recentes", "antigos", "abertura"] as const;
+export const SupportSortSchema = z.enum(SUPPORT_SORTS);
+export type SupportSort = z.infer<typeof SupportSortSchema>;
+
+/**
  * Abertura de chamado. O corpo pede no mínimo 10 caracteres: menos que isso não
  * é chamado, é ruído que o suporte devolve pedindo contexto.
  */
@@ -94,13 +112,34 @@ export const ReplySupportTicketSchema = z.object({
 export type ReplySupportTicketInput = z.infer<typeof ReplySupportTicketSchema>;
 
 /**
- * Filtro da listagem. `status` NULO = todos — o filtro vem da URL
- * (searchParams), e "sem filtro" precisa ser um valor explícito, não um campo
- * ausente. A visibilidade por papel (D45) NÃO entra aqui: quem decide é o
- * `where` da query no servidor, a partir de `can(role, 'support', 'read_all')`.
+ * Filtro da listagem — o baseline inteiro de `tipo_ui=listagem`: busca textual,
+ * filtros do domínio (status e categoria), ordenação e página.
+ *
+ * Campo NULO = "sem filtro". O filtro vem da URL (searchParams), e "sem filtro"
+ * precisa ser um valor explícito, não um campo ausente.
+ *
+ * A visibilidade por papel (D45) NÃO entra aqui, e isso não é omissão: ela não é
+ * escolha do usuário. Quem decide é o `where` da query no servidor, a partir de
+ * `can(role, 'support', 'read_all')` — aceitar `openedByUserId` como filtro de
+ * entrada seria oferecer ao cliente o parâmetro que a regra existe para negar.
+ *
+ * ⚠️ A BUSCA É SOBRE O `subject`, NUNCA sobre o corpo das mensagens. O corpo
+ * pode conter dado de paciente digitado apesar do aviso da tela; varrê-lo com
+ * `contains` espalharia esse dado por mais um caminho (plano de query, log lento
+ * do banco, futuro índice de texto) e o produto se comprometeu a nunca tocar
+ * nesse conteúdo fora da thread. Quem precisa achar pelo que foi escrito abre o
+ * chamado e lê — autenticado, com a regra de papel valendo.
  */
 export const ListSupportTicketsSchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(SUPPORT_SEARCH_MAX, `Busca até ${SUPPORT_SEARCH_MAX} caracteres.`)
+    .nullish()
+    .transform((v) => v ?? ""),
   status: SupportStatusSchema.nullish().transform((v) => v ?? null),
+  category: SupportCategorySchema.nullish().transform((v) => v ?? null),
+  ord: SupportSortSchema.nullish().transform((v) => v ?? "recentes"),
   page: z.coerce.number().int().min(1).default(1),
 });
 export type ListSupportTicketsInput = z.infer<typeof ListSupportTicketsSchema>;
@@ -155,10 +194,25 @@ export interface ListSupportTicketsResult {
   rows: SupportTicketRow[];
   /** Total FILTRADO (mesmo `where` das linhas) — base da paginação. */
   total: number;
+  /**
+   * Página EFETIVA, já limitada ao total. Pedir a página 9 de uma lista com 2
+   * devolve a última em vez de uma tela vazia sem explicação — e quem renderiza
+   * a paginação precisa saber em qual página realmente está.
+   */
   page: number;
   pageSize: number;
+  totalPages: number;
   /** O que esta lista está mostrando (D45) — a UI rotula, não recalcula. */
   escopo: SupportScope;
+  /**
+   * `can(role, 'support', 'create')` já resolvido.
+   *
+   * Vem junto para a página não precisar de uma segunda resolução de sessão só
+   * para decidir se mostra "Novo chamado": a action já abriu a sessão, já tem o
+   * papel e já aplicou a matriz. Duas resoluções por request são duas chances de
+   * divergir, além do custo.
+   */
+  podeAbrir: boolean;
 }
 
 /** Teto de chamados abertos por usuário por hora — não vira canal de flood. */

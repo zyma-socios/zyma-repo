@@ -1,10 +1,25 @@
 import {
-  SUPPORT_SUBJECT_MAX,
+  SUPPORT_SEARCH_MAX,
+  SUPPORT_SORTS,
   SupportCategorySchema,
   SupportStatusSchema,
   type SupportCategory,
+  type SupportSort,
   type SupportStatus,
 } from "@repo/contracts";
+
+/*
+ * `SUPPORT_SORTS` e `SUPPORT_SEARCH_MAX` vêm do CONTRATO e são reexportados
+ * daqui para os componentes que já os importavam.
+ *
+ * Eles mudaram de casa quando a listagem passou a ser servida pela server action
+ * `listSupportTickets`: a chave de ordenação viaja na URL e chega ao servidor,
+ * que a traduz em `orderBy`, e o teto da busca é cobrado no `where`. Um enum que
+ * o servidor valida não pode ser definido na toolbar — seria a UI decidindo o
+ * que a API aceita.
+ */
+export { SUPPORT_SEARCH_MAX, SUPPORT_SORTS };
+export type { SupportSort };
 
 /**
  * ESTADO DA LISTAGEM DE /suporte, que mora inteiro na URL (SPEC 4.2).
@@ -20,10 +35,7 @@ import {
  * `supportHref` para navegar, e o teste usa os dois sem DOM nem banco.
  */
 
-/** Ordenações oferecidas. A chave vai crua na URL (`?ord=`). */
-export const SUPPORT_SORTS = ["recentes", "antigos", "abertura"] as const;
-export type SupportSort = (typeof SUPPORT_SORTS)[number];
-
+/** Rótulo de cada ordenação — copy da toolbar, esta sim é da UI. */
 export const SUPPORT_SORT_LABEL: Record<SupportSort, string> = {
   recentes: "Mensagem mais recente",
   antigos: "Mensagem mais antiga",
@@ -36,13 +48,6 @@ export const SUPPORT_SORT_LABEL: Record<SupportSort, string> = {
  * afirma sobre ele — número repetido é número que diverge.
  */
 export const SUPPORT_SEARCH_DEBOUNCE_MS = 320;
-
-/**
- * Teto do termo de busca. Igual ao do assunto: buscar por mais caracteres do
- * que cabe num assunto não pode achar nada, e um `contains` de 4 KB montado na
- * mão é trabalho gratuito para o banco.
- */
-export const SUPPORT_SEARCH_MAX = SUPPORT_SUBJECT_MAX;
 
 export interface SupportFilters {
   /** Termo de busca já normalizado (trim + teto). Vazio = sem busca. */

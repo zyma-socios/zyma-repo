@@ -5,6 +5,8 @@ import {
   ListSupportTicketsSchema,
   ReplySupportTicketSchema,
   SUPPORT_BODY_MAX,
+  SUPPORT_SEARCH_MAX,
+  SUPPORT_SORTS,
   SUPPORT_SUBJECT_MAX,
   aceitaRespostaDoUsuario,
   nextLastMessageAt,
@@ -93,6 +95,47 @@ describe("ListSupportTicketsSchema", () => {
     expect(ListSupportTicketsSchema.safeParse({ page: 0 }).success).toBe(false);
     expect(ListSupportTicketsSchema.safeParse({ page: 1.5 }).success).toBe(false);
     expect(ListSupportTicketsSchema.safeParse({ status: "ARQUIVADO" }).success).toBe(false);
+  });
+
+  /* Baseline `tipo_ui=listagem`: busca, categoria e ordenação também são contrato. */
+
+  it("sem filtro nenhum: busca vazia, categoria nula e ordenação padrão", () => {
+    const vazio = ListSupportTicketsSchema.parse({});
+    expect(vazio).toEqual({ q: "", status: null, category: null, ord: "recentes", page: 1 });
+  });
+
+  it("apara o termo de busca e recusa acima do teto", () => {
+    expect(ListSupportTicketsSchema.parse({ q: "  nota fiscal  " }).q).toBe("nota fiscal");
+    expect(
+      ListSupportTicketsSchema.safeParse({ q: "x".repeat(SUPPORT_SEARCH_MAX + 1) }).success,
+    ).toBe(false);
+  });
+
+  /**
+   * Chave de ordenação inventada é 400, e não "cai no padrão": o servidor
+   * traduz a chave em `orderBy`, e traduzir silenciosamente o desconhecido
+   * esconderia um filtro quebrado atrás de uma lista que parece certa.
+   */
+  it("aceita as ordenações do contrato e recusa qualquer outra", () => {
+    for (const ord of SUPPORT_SORTS) {
+      expect(ListSupportTicketsSchema.parse({ ord }).ord).toBe(ord);
+    }
+    expect(ListSupportTicketsSchema.safeParse({ ord: "aleatorio" }).success).toBe(false);
+  });
+
+  it("aceita categoria do enum e recusa fora dele", () => {
+    expect(ListSupportTicketsSchema.parse({ category: "COBRANCA" }).category).toBe("COBRANCA");
+    expect(ListSupportTicketsSchema.safeParse({ category: "URGENTE" }).success).toBe(false);
+  });
+
+  /**
+   * `openedByUserId` NÃO é filtro de entrada: a visibilidade é decidida pelo
+   * papel no servidor (D45). Aceitá-lo aqui seria oferecer ao cliente exatamente
+   * o parâmetro que a regra existe para negar — o schema o descarta.
+   */
+  it("ignora openedByUserId vindo do cliente", () => {
+    const r = ListSupportTicketsSchema.parse({ openedByUserId: "u_outro" });
+    expect(r).not.toHaveProperty("openedByUserId");
   });
 });
 

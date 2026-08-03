@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@repo/db";
-import { SupportCategorySchema, can } from "@repo/contracts";
+import { SupportCategorySchema } from "@repo/contracts";
 import { Badge } from "@repo/ui/badge";
-import { requireAppContext } from "@/lib/app-context";
 import { getSupportThread } from "@/lib/support-service";
 import { formatClinicDayMonthTime } from "@/lib/date-format";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
@@ -36,6 +35,14 @@ const AUTOR_SUPORTE = "Suporte Zyma";
  *
  * A regra NÃO é reavaliada nesta página: o gate é um só, em
  * `lib/support-service.ts`. Uma segunda cópia é a que vai divergir.
+ *
+ * ── Uma sessão por request ────────────────────────────────────────────────
+ * A página não chama `requireAppContext`: quem abre a sessão é
+ * `getSupportThread` (precisa dela para aplicar o gate e o `skipBillingGate` —
+ * a lista abrir e o chamado não seria pior do que não ter suporte nenhum), e ele
+ * devolve `viewerUserId` e `podeResponder` junto com a thread. Antes eram duas
+ * resoluções de sessão no mesmo request, com a página e o serviço podendo
+ * discordar sobre quem é o usuário.
  */
 export default async function ChamadoPage({
   params,
@@ -43,9 +50,6 @@ export default async function ChamadoPage({
   params: Promise<{ ticketId: string }>;
 }) {
   const { ticketId } = await params;
-  // `skipBillingGate` também aqui: a lista abrir e o chamado não seria pior do
-  // que não ter suporte nenhum.
-  const ctx = await requireAppContext({ skipBillingGate: true });
 
   const thread = await getSupportThread(ticketId);
   if (!thread) notFound();
@@ -76,7 +80,7 @@ export default async function ChamadoPage({
     autor:
       m.authorType === "ADMIN"
         ? AUTOR_SUPORTE
-        : m.authorId === ctx.userId
+        : m.authorId === thread.viewerUserId
           ? "Você"
           : (nomePorId.get(m.authorId) ?? "Alguém da equipe"),
   }));
@@ -117,7 +121,7 @@ export default async function ChamadoPage({
           ticketId={thread.id}
           status={thread.status}
           mensagens={mensagens}
-          podeResponder={can(ctx.memberRole, "support", "create")}
+          podeResponder={thread.podeResponder}
         />
       </Reveal>
     </div>

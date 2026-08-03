@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma, withTenant } from "@repo/db";
+import { prisma, withTenant, type Prisma } from "@repo/db";
+import { resolvePage } from "@repo/ui/pagination";
 import {
   CreateSupportTicketSchema,
   ListSupportTicketsSchema,
@@ -17,6 +18,7 @@ import {
   supportVisibility,
   type ListSupportTicketsResult,
   type SupportErrorCode,
+  type SupportSort,
   type SupportTicketRow,
 } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
@@ -51,6 +53,30 @@ import { carregarChamadoVisivel } from "@/lib/support-service";
 type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string; code: SupportErrorCode };
+
+/**
+ * Variante em que o sucesso SEMPRE carrega `data` — é o caso de uma leitura:
+ * "deu certo e não veio nada" não existe, e quem consome não deveria precisar
+ * de um `!` ou de um guard morto para provar isso ao compilador.
+ */
+type ActionResultCom<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code: SupportErrorCode };
+
+/**
+ * Chave de ordenação → `orderBy` do Prisma, SEMPRE com `id` como último
+ * critério.
+ *
+ * Sem desempate, dois chamados com o mesmo `lastMessageAt` (duas mensagens no
+ * mesmo segundo, que acontece) podem trocar de lugar entre a página 1 e a 2:
+ * um aparece duas vezes e o outro nunca. Mesma lição de
+ * `app/(app)/encontros/page.tsx`.
+ */
+const ORDENACAO: Record<SupportSort, Prisma.SupportTicketOrderByWithRelationInput[]> = {
+  recentes: [{ lastMessageAt: "desc" }, { id: "desc" }],
+  antigos: [{ lastMessageAt: "asc" }, { id: "asc" }],
+  abertura: [{ createdAt: "desc" }, { id: "desc" }],
+};
 
 /* ── Abrir chamado ────────────────────────────────────────────────────────── */
 
@@ -145,17 +171,31 @@ export async function createSupportTicket(
 /* ── Listar chamados ──────────────────────────────────────────────────────── */
 
 /**
- * Lista os chamados VISÍVEIS para o papel (D45), paginados no servidor.
+ * Lista os chamados VISÍVEIS para o papel (D45), com busca, filtros do domínio,
+ * ordenação e paginação — tudo no servidor.
  *
- * O filtro de visibilidade vai no `where` da query — nunca em `.filter()` no
- * componente. A diferença não é de estilo: com filtro no cliente, os chamados
- * dos outros ATRAVESSAM a rede (e ficam no payload do RSC, legíveis no
- * navegador) antes de serem escondidos. O `escopo` volta junto para a UI dizer o
- * que está mostrando sem recalcular a regra.
+ * ── Por que TUDO passa por aqui ────────────────────────────────────────────
+ * Esta action é o endpoint da listagem na `api_spec`, e a página `/suporte` a
+ * chama de dentro do RSC (server action chamada no servidor é uma chamada de
+ * função, sem round-trip). A alternativa — a página montar o próprio `where` —
+ * já esteve no código e é justamente o que não pode existir: seriam dois lugares
+ * construindo o filtro de visibilidade da D45, e o segundo é o que diverge no
+ * dia em que a matriz mudar.
+ *
+ * ── O filtro de visibilidade vai no `where` da QUERY ───────────────────────
+ * Nunca em `.filter()` no componente. A diferença não é de estilo: com filtro no
+ * cliente, os chamados dos outros ATRAVESSAM a rede e ficam legíveis no payload
+ * do RSC antes de sumir da tela. O `escopo` volta junto para a UI ROTULAR o que
+ * está mostrando sem recalcular a regra.
+ *
+ * ── A busca cobre o ASSUNTO, não o corpo ───────────────────────────────────
+ * Decisão registrada no `ListSupportTicketsSchema`: o corpo pode conter dado de
+ * paciente digitado apesar do aviso, e o produto não varre esse conteúdo. O
+ * termo nunca entra em log — só no `where`.
  */
 export async function listSupportTickets(
   input: unknown,
-): Promise<ActionResult<ListSupportTicketsResult>> {
+): Promise<ActionResultCom<ListSupportTicketsResult>> {
   const ctx = await requireAppContext({ skipBillingGate: true });
   if (!can(ctx.memberRole, "support", "read_own")) {
     return {
@@ -172,30 +212,51 @@ export async function listSupportTickets(
   if (!parsed.success) {
     return { ok: false, error: "Filtro inválido.", code: "INVALIDO" };
   }
-  const { status, page } = parsed.data;
+  const { q, status, category, ord, page } = parsed.data;
 
   const { escopo, filtroDoWhere } = supportVisibility(ctx.memberRole, ctx.userId);
-  // O `where` COMPLETO: RLS isola a clínica, o papel isola dentro dela.
-  const where = {
+  /*
+   * O `where` COMPLETO: o RLS isola a clínica, `filtroDoWhere` isola o papel
+   * dentro dela (D45), e o resto é o que o usuário escolheu.
+   *
+   * `mode: "insensitive"` porque ninguém lembra a caixa com que digitou o
+   * assunto três semanas atrás — busca sensível a maiúscula é busca que não acha.
+   */
+  const where: Prisma.SupportTicketWhereInput = {
     tenantId: ctx.tenantId,
     ...filtroDoWhere,
     ...(status ? { status } : {}),
+    ...(category ? { category } : {}),
+    ...(q ? { subject: { contains: q, mode: "insensitive" } } : {}),
   };
 
   try {
-    const { rows, total } = await withTenant(ctx.tenantId, async (tx) => {
-      const [linhas, total] = await Promise.all([
-        tx.supportTicket.findMany({
+    const { rows, total, page: pagina, totalPages } = await withTenant(
+      ctx.tenantId,
+      async (tx) => {
+        /*
+         * A contagem vem ANTES e é query própria sobre o filtro inteiro:
+         * `rows.length` contaria a página, e a paginação passaria a mentir a
+         * partir do vigésimo primeiro chamado. É ela que permite limitar a
+         * página pedida ao que existe (`resolvePage`), em vez de devolver uma
+         * lista vazia para quem pediu `?p=9` num filtro com duas páginas.
+         */
+        const total = await tx.supportTicket.count({ where });
+        const { page: pagina, skip, take, totalPages } = resolvePage(
+          String(page),
+          total,
+          SUPPORT_PAGE_SIZE,
+        );
+        const linhas = await tx.supportTicket.findMany({
           where,
-          orderBy: { lastMessageAt: "desc" },
-          skip: (page - 1) * SUPPORT_PAGE_SIZE,
-          take: SUPPORT_PAGE_SIZE,
+          orderBy: ORDENACAO[ord],
+          skip,
+          take,
           include: { _count: { select: { messages: true } } },
-        }),
-        tx.supportTicket.count({ where }),
-      ]);
-      return { rows: linhas, total };
-    });
+        });
+        return { rows: linhas, total, page: pagina, totalPages };
+      },
+    );
 
     /*
      * Nome de quem abriu — só no escopo `clinica`, e só para os ids desta
@@ -226,7 +287,15 @@ export async function listSupportTickets(
 
     return {
       ok: true,
-      data: { rows: linhas, total, page, pageSize: SUPPORT_PAGE_SIZE, escopo },
+      data: {
+        rows: linhas,
+        total,
+        page: pagina,
+        pageSize: SUPPORT_PAGE_SIZE,
+        totalPages,
+        escopo,
+        podeAbrir: can(ctx.memberRole, "support", "create"),
+      },
     };
   } catch {
     return {

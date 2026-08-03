@@ -298,15 +298,43 @@ describe("listSupportTickets — D45 no `where` da query", () => {
 
   it("pagina no servidor e conta o total com o MESMO where", async () => {
     h.ctx = { ...h.ctx, memberRole: "ADMIN", userId: "u_admin" };
+    // 25 no total (5 do beforeEach + 20) → duas páginas de verdade.
+    for (let i = 0; i < 20; i += 1) semearChamado({ openedByUserId: "u_recepcao" });
+
     const r = await listSupportTickets({ page: 2 });
-    if (!r.ok || !r.data) throw new Error("esperava sucesso");
+    if (!r.ok) throw new Error("esperava sucesso");
 
     expect(h.argsDaBusca[0]).toMatchObject({ skip: SUPPORT_PAGE_SIZE, take: SUPPORT_PAGE_SIZE });
     expect(r.data.page).toBe(2);
     expect(r.data.pageSize).toBe(SUPPORT_PAGE_SIZE);
+    expect(r.data.totalPages).toBe(2);
     // O total é do filtro inteiro, não da página.
-    expect(r.data.total).toBe(5);
+    expect(r.data.total).toBe(25);
+    expect(r.data.rows).toHaveLength(5);
+    // Contagem e busca enxergam exatamente o mesmo recorte.
     expect(h.wheres[0]).toEqual(h.wheres[1]);
+  });
+
+  /**
+   * `?p=9` num filtro com uma página só devolve a ÚLTIMA, não uma tela vazia:
+   * lista vazia com filtro aplicado é indistinguível de "não há chamados", e a
+   * pessoa não tem como saber que o problema era a página.
+   */
+  it("página além do fim volta para a última em vez de lista vazia", async () => {
+    h.ctx = { ...h.ctx, memberRole: "ADMIN", userId: "u_admin" };
+    const r = await listSupportTickets({ page: 9 });
+    if (!r.ok) throw new Error("esperava sucesso");
+
+    expect(r.data.page).toBe(1);
+    expect(r.data.totalPages).toBe(1);
+    expect(r.data.rows).toHaveLength(5);
+    expect(h.argsDaBusca[0]).toMatchObject({ skip: 0 });
+  });
+
+  it("devolve `podeAbrir` resolvido (a página não reabre a sessão para isso)", async () => {
+    const r = await listSupportTickets({});
+    if (!r.ok) throw new Error("esperava sucesso");
+    expect(r.data.podeAbrir).toBe(true);
   });
 
   it("o filtro de status entra no where (não em .filter() depois)", async () => {
@@ -318,6 +346,93 @@ describe("listSupportTickets — D45 no `where` da query", () => {
   it("400 em page fora do range", async () => {
     const r = await listSupportTickets({ page: 0 });
     expect(r).toMatchObject({ ok: false, code: "INVALIDO" });
+  });
+});
+
+/**
+ * Baseline `tipo_ui=listagem`: busca textual, filtro por categoria e ordenação.
+ * Tudo tem que chegar à QUERY — filtro que a action aceita e ignora é pior do
+ * que filtro que não existe: a tela mostra o chip ativo e a lista não muda.
+ */
+describe("listSupportTickets — busca, categoria e ordenação", () => {
+  beforeEach(() => {
+    h.ctx = { ...h.ctx, memberRole: "ADMIN", userId: "u_admin" };
+    semearChamado({ subject: "Não consigo emitir receita", category: "PROBLEMA" });
+    semearChamado({ subject: "Cobrança duplicada no cartão", category: "COBRANCA" });
+  });
+
+  /**
+   * A busca é sobre o ASSUNTO. O corpo pode conter dado de paciente digitado
+   * apesar do aviso, e o produto não o varre — mudar isto é decisão de produto,
+   * não de implementação, e este teste é o lembrete.
+   */
+  it("a busca vai ao `where`, sobre o subject e sem diferenciar maiúscula", async () => {
+    const r = await listSupportTickets({ q: "RECEITA" });
+    if (!r.ok) throw new Error("esperava sucesso");
+
+    expect(h.wheres[0]).toMatchObject({
+      subject: { contains: "RECEITA", mode: "insensitive" },
+    });
+    // Nada de `body` no filtro: o corpo das mensagens não é varrido.
+    expect(JSON.stringify(h.wheres[0])).not.toContain("body");
+  });
+
+  it("busca vazia não vira `contains: \"\"` (que casaria com tudo)", async () => {
+    await listSupportTickets({ q: "   " });
+    expect(h.wheres[0]).not.toHaveProperty("subject");
+  });
+
+  it("a categoria entra no where", async () => {
+    const r = await listSupportTickets({ category: "COBRANCA" });
+    if (!r.ok) throw new Error("esperava sucesso");
+    expect(h.wheres[0]).toMatchObject({ category: "COBRANCA" });
+  });
+
+  it("busca e filtros se COMBINAM com a visibilidade da D45", async () => {
+    h.ctx = { ...h.ctx, memberRole: "MEDICO", userId: "u_medico" };
+    await listSupportTickets({ q: "receita", status: "ABERTO", category: "PROBLEMA" });
+    expect(h.wheres[0]).toMatchObject({
+      tenantId: "org_1",
+      openedByUserId: "u_medico",
+      status: "ABERTO",
+      category: "PROBLEMA",
+      subject: { contains: "receita", mode: "insensitive" },
+    });
+  });
+
+  /** Sem desempate por `id`, dois chamados no mesmo segundo trocam de página. */
+  it("cada ordenação vira um orderBy com desempate por id", async () => {
+    await listSupportTickets({ ord: "recentes" });
+    expect(h.argsDaBusca[0]?.orderBy).toEqual([{ lastMessageAt: "desc" }, { id: "desc" }]);
+
+    h.argsDaBusca = [];
+    await listSupportTickets({ ord: "antigos" });
+    expect(h.argsDaBusca[0]?.orderBy).toEqual([{ lastMessageAt: "asc" }, { id: "asc" }]);
+
+    h.argsDaBusca = [];
+    await listSupportTickets({ ord: "abertura" });
+    expect(h.argsDaBusca[0]?.orderBy).toEqual([{ createdAt: "desc" }, { id: "desc" }]);
+  });
+
+  it("sem `ord` a lista sai pela mensagem mais recente", async () => {
+    await listSupportTickets({});
+    expect(h.argsDaBusca[0]?.orderBy).toEqual([{ lastMessageAt: "desc" }, { id: "desc" }]);
+  });
+
+  /** Chave de ordenação inventada é 400 — o servidor não adivinha `orderBy`. */
+  it("400 em ordenação, categoria ou busca fora do contrato", async () => {
+    expect(await listSupportTickets({ ord: "aleatorio" })).toMatchObject({
+      ok: false,
+      code: "INVALIDO",
+    });
+    expect(await listSupportTickets({ category: "URGENTE" })).toMatchObject({
+      ok: false,
+      code: "INVALIDO",
+    });
+    expect(await listSupportTickets({ q: "x".repeat(500) })).toMatchObject({
+      ok: false,
+      code: "INVALIDO",
+    });
   });
 });
 

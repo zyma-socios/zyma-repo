@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { withTenant, type Prisma } from "@repo/db";
 import {
   AdminReplySupportTicketSchema,
+  can,
   nextLastMessageAt,
   nextStatusAfterAdminReply,
   podeVerChamado,
@@ -47,6 +48,19 @@ export interface SupportThread {
   createdAtISO: string;
   lastMessageAtISO: string;
   mensagens: SupportThreadMessage[];
+  /**
+   * Quem está lendo, e o que essa pessoa pode fazer — resolvidos AQUI porque
+   * esta função já abriu a sessão para aplicar o gate de visibilidade.
+   *
+   * A página precisava dos dois (rotular "Você" nas mensagens e habilitar o
+   * campo de resposta) e chamava `requireAppContext` por conta própria: duas
+   * resoluções de sessão no mesmo request, e duas chances de a página e o
+   * serviço discordarem sobre quem é o usuário. `podeResponder` sai daqui já
+   * decidido em vez de `memberRole` cru — devolver o papel só devolveria a
+   * matriz de permissão para dentro da página.
+   */
+  viewerUserId: string;
+  podeResponder: boolean;
 }
 
 /**
@@ -118,6 +132,9 @@ export async function getSupportThread(ticketId: string): Promise<SupportThread 
       abertoPorVoce: ticket.openedByUserId === ctx.userId,
       createdAtISO: ticket.createdAt.toISOString(),
       lastMessageAtISO: ticket.lastMessageAt.toISOString(),
+      viewerUserId: ctx.userId,
+      // Quem não vê não responde; quem vê ainda precisa de `support:create`.
+      podeResponder: can(ctx.memberRole, "support", "create"),
       mensagens: mensagens.map((m) => ({
         id: m.id,
         authorType: m.authorType,
