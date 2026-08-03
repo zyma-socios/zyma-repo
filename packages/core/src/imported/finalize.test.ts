@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import type { PresignedUrl, PutAudioRequest } from "@repo/contracts";
+import type { PresignedUrl } from "@repo/contracts";
 import type { StoragePort } from "../ports/storage";
 import { finalizeImportedUpload } from "./finalize";
 
@@ -36,13 +36,16 @@ class FakeStorage implements StoragePort {
     this.objects.delete(key);
     this.deleted.push(key);
   }
-  async getUploadUrl(_r: PutAudioRequest): Promise<PresignedUrl> {
+  // Sem os parâmetros de propósito: TypeScript aceita implementação com menos
+  // parâmetros que a interface, e assim não sobra variável não usada para o
+  // lint (`--max-warnings 0`) reprovar.
+  async getUploadUrl(): Promise<PresignedUrl> {
     throw new Error("não usado no finalize");
   }
-  async getDownloadUrl(_key: string): Promise<PresignedUrl> {
+  async getDownloadUrl(): Promise<PresignedUrl> {
     throw new Error("não usado no finalize");
   }
-  async putObject(_r: PutAudioRequest, _b: Uint8Array): Promise<void> {
+  async putObject(): Promise<void> {
     throw new Error("não usado no finalize");
   }
 }
