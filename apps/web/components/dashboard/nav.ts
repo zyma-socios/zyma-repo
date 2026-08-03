@@ -9,6 +9,7 @@ import {
   Wallet,
   Boxes,
   CircleQuestionMark,
+  LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
 
@@ -66,8 +67,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
       { href: "/ajustes/prontuario", label: "Prontuário", roles: ["MEDICO", "ADMIN"] },
     ],
   },
-  // Ajuda por último: destino de consulta, não de trabalho (Épico 16, Bloco 5.2).
+  // Ajuda e Suporte por último: destinos de consulta, não de trabalho (Épico 16,
+  // Bloco 5.2). Nesta ordem de propósito — a Ajuda responde sozinha e na hora, o
+  // chamado espera dia útil. Quem chega ao Suporte já passou pela Ajuda.
   { href: "/ajuda", label: "Ajuda", icon: CircleQuestionMark, roles: ALL },
+  // Suporte para TODOS os papéis (D45): todo mundo abre chamado e lê o próprio;
+  // quem administra vê os da clínica inteira. O recorte é o `where` da query no
+  // servidor, não este `roles` — aqui é só quem enxerga o item.
+  { href: "/suporte", label: "Suporte", icon: LifeBuoy, roles: ALL },
 ];
 
 export function navItemsFor(role: Role): NavItem[] {

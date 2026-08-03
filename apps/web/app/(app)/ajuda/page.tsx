@@ -1,5 +1,6 @@
-import { Mail } from "lucide-react";
-import { CONTACT_EMAIL } from "@repo/contracts";
+import Link from "next/link";
+import { LifeBuoy } from "lucide-react";
+import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import { requireAppContext } from "@/lib/app-context";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
@@ -86,21 +87,28 @@ export default async function AjudaPage() {
           <CardHeader>
             <CardTitle as="h2">Não achou o que precisava?</CardTitle>
             <CardDescription>
-              Escreva para a nossa equipe. Respondemos em dias úteis, no horário
-              comercial.
+              Abra um chamado e a nossa equipe responde aqui dentro, no mesmo
+              lugar — em dias úteis, no horário comercial.
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            <a
-              href={`mailto:${CONTACT_EMAIL}`}
-              className="inline-flex w-fit items-center gap-2 rounded-sm text-body-lg font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              <Mail aria-hidden className="size-4 shrink-0" />
-              <span className="break-all">{CONTACT_EMAIL}</span>
-            </a>
+          {/*
+           * O `mailto:` daqui saiu na 4.2 (SPEC-WEB-SITE sprint 4). O e-mail
+           * mandava a conversa para fora do produto: sem histórico na tela, sem
+           * status, sem jeito de a pessoa reler o que já foi respondido — e
+           * ainda convidava a colar print de prontuário num canal que não é
+           * nosso. O chamado guarda a thread onde ela é auditável.
+           */}
+          <CardContent className="flex flex-col items-start gap-2">
+            <Button asChild size="md">
+              <Link href="/suporte">
+                <LifeBuoy aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+                Abrir um chamado
+              </Link>
+            </Button>
             <p className="text-small text-text-2">
-              Para agilizar, conte o que você estava fazendo, o que esperava que
-              acontecesse e o que apareceu na tela. Nunca envie senhas por e-mail.
+              Conte o que você estava fazendo, o que esperava que acontecesse e o
+              que apareceu na tela. Não escreva nome nem dado de paciente — e
+              nunca mande senhas.
             </p>
           </CardContent>
         </Card>

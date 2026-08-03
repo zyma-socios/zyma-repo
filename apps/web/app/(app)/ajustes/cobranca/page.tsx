@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertCircle, CheckCircle2, CreditCard, Info } from "lucide-react";
+import { AlertCircle, CheckCircle2, CreditCard, Info, LifeBuoy } from "lucide-react";
 import {
   PLANS,
   PLAN_IDS,
@@ -141,17 +142,43 @@ export default async function CobrancaPage({
                 {admins.map((a) => (
                   <li key={a.email} className="flex flex-col">
                     <span className="font-medium text-text">{a.name}</span>
-                    <a
-                      href={`mailto:${a.email}`}
-                      className="text-primary hover:underline"
-                    >
-                      {a.email}
-                    </a>
+                    {/*
+                     * E-mail em TEXTO, não em `mailto:` (SPEC-WEB-SITE 4.2).
+                     * O endereço continua aqui porque é a informação que
+                     * resolve — quem o quer copia. O que saiu foi a âncora:
+                     * `mailto:` abre um cliente de e-mail que em metade dos
+                     * computadores de recepção não está configurado, e o clique
+                     * "não faz nada" (a mesma família do B12).
+                     */}
+                    <span className="break-all text-text-2">{a.email}</span>
                   </li>
                 ))}
               </ul>
             </CardContent>
           )}
+        </Card>
+
+        {/*
+         * O canal com a Zyma funciona com a assinatura inativa — /suporte usa
+         * `skipBillingGate` justamente para isto. É a diferença entre "resolva
+         * com o seu admin e boa sorte" e ter para quem escrever.
+         */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Precisa falar com a Zyma?</CardTitle>
+            <CardDescription>
+              Dúvida sobre a cobrança, o plano ou a reativação: abra um chamado.
+              O suporte continua aberto mesmo com a assinatura pausada.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="secondary" size="md">
+              <Link href="/suporte">
+                <LifeBuoy aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+                Abrir um chamado
+              </Link>
+            </Button>
+          </CardContent>
         </Card>
 
         <BlockedBillingActions otherClinics={outrasClinicas} />
