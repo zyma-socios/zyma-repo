@@ -184,6 +184,59 @@ describe("escopo (D45)", () => {
   });
 });
 
+/* ── XSS armazenado no ASSUNTO ────────────────────────────────────────────── */
+
+/**
+ * O CORPO já tem teste de escape em `ticket-thread.test.tsx`. O ASSUNTO não
+ * tinha, e ele é o campo de texto livre com MAIS superfícies de saída no
+ * produto: o card desta listagem, o cabeçalho da thread, o breadcrumb, e — no
+ * sprint 3 da SPEC-ADMIN-OPERACAO — a fila do painel admin.
+ *
+ * Ele também é o campo com a maior chance de conter marcação sem má intenção:
+ * "o botão <salvar> sumiu" é um assunto de chamado perfeitamente normal.
+ *
+ * A defesa é a mesma do corpo e pela mesma razão: escapar na SAÍDA, não
+ * sanitizar na entrada. Interpolação em JSX escapa; `dangerouslySetInnerHTML`
+ * não. Este teste é o que fica vermelho no dia em que alguém trocar um pelo
+ * outro para "renderizar negrito no assunto".
+ */
+describe("XSS armazenado no assunto do chamado", () => {
+  const PAYLOAD = '<img src=x onerror="window.__xss=1">';
+
+  it("o assunto vira TEXTO no card, não elemento no DOM", () => {
+    const { container } = renderLista({
+      rows: [card({ subject: PAYLOAD })],
+      total: 1,
+    });
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("[onerror]")).toBeNull();
+    // E continua LEGÍVEL: escapar não pode virar sumir com o texto da pessoa.
+    expect(screen.getByText(PAYLOAD)).toBeInTheDocument();
+  });
+
+  it("marcação no assunto não vira estrutura na lista (um card continua um card)", () => {
+    renderLista({
+      rows: [
+        card({ id: "a", subject: '</a><li><a href="https://mau.test">clique</a>' }),
+        card({ id: "b", subject: "Chamado normal" }),
+      ],
+      total: 2,
+    });
+
+    // Dois itens, dois links DENTRO DA LISTA — o assunto do primeiro não
+    // injetou nem um nem outro. (A toolbar tem links próprios; a asserção é
+    // sobre a lista de chamados, que é onde o assunto é renderizado.)
+    const lista = screen.getByRole("list", { name: /chamados/i });
+    expect(within(lista).getAllByRole("listitem")).toHaveLength(2);
+    const links = within(lista).getAllByRole("link");
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.getAttribute("href")).toMatch(/^\/suporte\/(a|b)$/);
+    }
+  });
+});
+
 /* ── Baseline de listagem: busca com debounce ─────────────────────────────── */
 
 describe("busca textual", () => {
