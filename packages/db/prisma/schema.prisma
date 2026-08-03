@@ -453,6 +453,83 @@ enum ImportedRecordState {
   SEM_EXTRACAO
 }
 
+/// CHAMADO DE SUPORTE aberto pela clínica dentro do app (SPEC-WEB-SITE Sprint 4,
+/// D44/D45).
+///
+/// Escopado por tenant via RLS, como qualquer tabela de domínio. SEM ANEXO por
+/// decisão D44: anexo em sistema de saúde convida print com dado de paciente, e
+/// o `apps/admin` — que consome estes chamados — tem guard que reprova o lint
+/// ao tocar tabela clínica. Aceitar arquivo faria o painel hospedar PHI por
+/// outra porta.
+///
+/// A visibilidade POR PAPEL (D45) NÃO mora aqui: é camada de aplicação por cima
+/// do RLS (`support:read_all` em @repo/contracts/permissions). O banco isola
+/// clínica de clínica; o papel decide quem, dentro da clínica, enxerga o quê.
+model SupportTicket {
+  id             String          @id @default(cuid())
+  tenantId       String // → organization.id (RLS)
+  /// → user.id de quem abriu. PRESERVADO mesmo que a pessoa saia da clínica:
+  /// o chamado é histórico da conta, não da associação.
+  openedByUserId String
+  category       SupportCategory
+  subject        String
+  status         SupportStatus   @default(ABERTO)
+  /// AdminUser.id. Sem FK de propósito: AdminUser vive no domínio de auth do
+  /// backoffice, isolado do domínio da clínica.
+  assignedAdminId String?
+  /// Carimbo da última mensagem da thread — ordena a fila do admin sem contar
+  /// mensagens. Atualizado na MESMA transação de cada mensagem nova, e sempre
+  /// por COMPARAÇÃO (fica a mais recente), nunca por sobrescrita cega.
+  lastMessageAt  DateTime        @default(now())
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  messages SupportMessage[]
+
+  @@index([tenantId, status])
+  /// Fila do admin (cross-tenant): abertos, mais antigos sem resposta primeiro.
+  @@index([status, lastMessageAt])
+}
+
+/// MENSAGEM de uma thread de suporte — do usuário da clínica ou do admin Zyma.
+///
+/// NÃO tem `tenantId` de propósito: o escopo é HERDADO do `ticketId`, e a policy
+/// de RLS espelha isso com um EXISTS sobre o SupportTicket visível. Duplicar o
+/// tenant aqui criaria duas verdades sobre o dono da mensagem — e a que
+/// divergisse seria a que vaza.
+model SupportMessage {
+  id         String            @id @default(cuid())
+  ticketId   String
+  authorType SupportAuthorType
+  /// → user.id (USUARIO) ou AdminUser.id (ADMIN). O tipo diz qual domínio ler.
+  authorId   String
+  body       String
+  createdAt  DateTime          @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+enum SupportCategory {
+  PROBLEMA
+  SUGESTAO
+  DUVIDA
+  COBRANCA
+}
+
+enum SupportStatus {
+  ABERTO
+  EM_ANDAMENTO
+  RESPONDIDO
+  FECHADO
+}
+
+enum SupportAuthorType {
+  USUARIO
+  ADMIN
+}
+
 /// Sessão "modo plantão" de assinatura por médico (Épico 5): credencial PSC
 /// (Bird ID etc.) válida por horas — autoriza 1× e assina N documentos.
 /// `credential` guarda o token da sessão KMS: NUNCA logar; limpar ao expirar.
