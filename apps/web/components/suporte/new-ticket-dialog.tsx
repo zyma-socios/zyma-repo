@@ -44,6 +44,12 @@ import { SUPPORT_CATEGORY_LABEL } from "./support-labels";
  *
  * O texto NUNCA é limpo num erro. Falha de rede que apaga o que a pessoa
  * escreveu é a diferença entre "tento de novo" e "desisto do suporte".
+ *
+ * ERRO DE VALIDAÇÃO MOVE O FOCO (WCAG 3.3.1). Sem isso o foco fica no botão
+ * "Abrir chamado" e quem usa leitor de tela não recebe notícia nenhuma: o
+ * `aria-describedby` do campo só é lido quando o foco ENTRA nele, e o campo
+ * errado pode estar fora da viewport num diálogo que rola. Levar o foco ao
+ * primeiro campo inválido resolve os dois — o anúncio e o "onde é que está".
  */
 
 /** Ordem dos itens: o motivo mais comum de abrir chamado primeiro. */
@@ -76,6 +82,24 @@ export function NewTicketDialog({
     onOpenChange(aberto);
   }
 
+  /**
+   * Leva o foco ao primeiro campo com erro, na ordem em que ele aparece na
+   * tela. Por `id` (e não por `ref`) porque o gatilho do `Select` é do Radix e
+   * já é identificado por `id` para o `Label` — dois jeitos de apontar para o
+   * mesmo elemento é um a mais do que precisa existir.
+   */
+  function focarPrimeiroErro(novos: Erros) {
+    const alvo =
+      (novos.category && idCategoria) ||
+      (novos.subject && idAssunto) ||
+      (novos.body && idCorpo);
+    if (!alvo) return;
+    // Depois do render que este `setErros` provoca: o campo só recebe
+    // `aria-invalid` nele, e focar antes anunciaria o campo como válido.
+    // `setTimeout` e não `rAF` — rAF não roda em aba fora de composição.
+    setTimeout(() => document.getElementById(alvo)?.focus(), 0);
+  }
+
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault();
     setErroGeral(null);
@@ -93,6 +117,7 @@ export function NewTicketDialog({
       // inglês e por opção — a frase útil é esta.
       if (!category) novos.category = "Escolha o tipo do chamado.";
       setErros(novos);
+      focarPrimeiroErro(novos);
       return;
     }
 
@@ -103,8 +128,10 @@ export function NewTicketDialog({
 
     if (!resultado.ok) {
       // O campo continua preenchido: `setBody`/`setSubject` não são tocados.
-      if (resultado.code === "INVALIDO") setErros({ body: resultado.error });
-      else setErroGeral(resultado.error);
+      if (resultado.code === "INVALIDO") {
+        setErros({ body: resultado.error });
+        focarPrimeiroErro({ body: resultado.error });
+      } else setErroGeral(resultado.error);
       return;
     }
 
@@ -140,8 +167,15 @@ export function NewTicketDialog({
              * campo que pode parar de responder ao reset do formulário.
              */}
             <Select value={category} onValueChange={(v) => setCategory(v as SupportCategory)}>
+              {/*
+               * `aria-required` na mão: o gatilho do Radix é um `<button>`, e
+               * botão não tem atributo `required`. Sem isto o asterisco do
+               * `Label required` promete "obrigatório" a quem enxerga e não
+               * entrega nada a quem ouve (WCAG 3.3.2).
+               */}
               <SelectTrigger
                 id={idCategoria}
+                aria-required
                 aria-invalid={erros.category ? true : undefined}
                 aria-describedby={erros.category ? `${idCategoria}-erro` : undefined}
               >
@@ -156,7 +190,7 @@ export function NewTicketDialog({
               </SelectContent>
             </Select>
             {erros.category ? (
-              <p id={`${idCategoria}-erro`} className="text-sm text-danger">
+              <p id={`${idCategoria}-erro`} role="alert" className="text-sm text-danger">
                 {erros.category}
               </p>
             ) : null}
@@ -170,6 +204,7 @@ export function NewTicketDialog({
               id={idAssunto}
               name="subject"
               value={subject}
+              required
               maxLength={SUPPORT_SUBJECT_MAX}
               autoComplete="off"
               placeholder="Ex.: o agendamento some depois de salvar"
@@ -178,7 +213,7 @@ export function NewTicketDialog({
               onChange={(e) => setSubject(e.target.value)}
             />
             {erros.subject ? (
-              <p id={`${idAssunto}-erro`} className="text-sm text-danger">
+              <p id={`${idAssunto}-erro`} role="alert" className="text-sm text-danger">
                 {erros.subject}
               </p>
             ) : null}

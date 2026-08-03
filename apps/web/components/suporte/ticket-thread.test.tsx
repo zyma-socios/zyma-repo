@@ -208,7 +208,12 @@ describe("teto de caracteres", () => {
     const campo = screen.getByRole("textbox", { name: /sua resposta/i });
 
     fireEvent.change(campo, { target: { value: "abc" } });
-    expect(screen.getByText(`3 de ${SUPPORT_BODY_MAX} caracteres`)).toBeInTheDocument();
+    // O teto continua vindo do CONTRATO; o que muda é a grafia: "5.000" e não
+    // "5000" (pt-BR). Número de quatro dígitos sem separador é lido como
+    // código, não como quantidade.
+    expect(
+      screen.getByText(`3 de ${SUPPORT_BODY_MAX.toLocaleString("pt-BR")} caracteres`),
+    ).toBeInTheDocument();
     // Antes do limite não há aviso nenhum: alarme constante não é informação.
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
 

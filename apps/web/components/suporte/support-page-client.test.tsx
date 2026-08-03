@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -336,5 +343,92 @@ describe("abertura de chamado", () => {
 
     expect(await within(dialogo).findByText(/escolha o tipo do chamado/i)).toBeInTheDocument();
     expect(createSupportTicket).not.toHaveBeenCalled();
+  });
+});
+
+/* ── Acessibilidade do formulário (gate `acessibilidade` da 4.2) ──────────── */
+
+/**
+ * Estes três testes existem porque os três defeitos foram MEDIDOS no navegador,
+ * não deduzidos: o foco ficava no botão "Abrir chamado" depois de um envio
+ * inválido, o `aria-required` não existia apesar do asterisco na tela, e
+ * cancelar o diálogo jogava o foco no `<body>`.
+ *
+ * Nenhum deles aparece olhando a tela — todos aparecem usando teclado ou leitor
+ * de tela, que é exatamente por que voltariam sem um teste segurando.
+ */
+describe("acessibilidade do diálogo de novo chamado", () => {
+  async function abrirDialogo() {
+    const cta = screen.getByRole("button", { name: /abrir o primeiro chamado/i });
+    cta.focus();
+    fireEvent.click(cta);
+    return { cta, dialogo: await screen.findByRole("dialog") };
+  }
+
+  it("envio inválido leva o foco ao primeiro campo com erro e ANUNCIA os erros", async () => {
+    renderLista();
+    const { dialogo } = await abrirDialogo();
+
+    const enviar = within(dialogo).getByRole("button", { name: /abrir chamado/i });
+    enviar.focus();
+    fireEvent.click(enviar);
+
+    // `aria-describedby` só é lido quando o foco ENTRA no campo: sem mover o
+    // foco, quem usa leitor de tela aperta enviar e não recebe notícia nenhuma.
+    await waitFor(() =>
+      expect(within(dialogo).getByRole("combobox", { name: /tipo do chamado/i })).toHaveFocus(),
+    );
+
+    // E os três erros são regiões de alerta, não parágrafos mudos.
+    const alertas = within(dialogo)
+      .getAllByRole("alert")
+      .map((e) => e.textContent ?? "");
+    expect(alertas).toHaveLength(3);
+    expect(alertas.join(" | ")).toMatch(/escolha o tipo do chamado/i);
+    expect(alertas.join(" | ")).toMatch(/assunto/i);
+  });
+
+  it("os campos obrigatórios se anunciam como obrigatórios, não só com asterisco", async () => {
+    renderLista();
+    const { dialogo } = await abrirDialogo();
+
+    // O asterisco do `Label required` é `aria-hidden` de propósito — quem
+    // entrega a informação para o leitor de tela é o `aria-required`.
+    expect(
+      within(dialogo).getByRole("combobox", { name: /tipo do chamado/i }),
+    ).toHaveAttribute("aria-required", "true");
+    expect(within(dialogo).getByRole("textbox", { name: /assunto/i })).toBeRequired();
+    expect(
+      within(dialogo).getByRole("textbox", { name: /o que está acontecendo/i }),
+    ).toBeRequired();
+  });
+
+  it("fechar devolve o foco ao botão que abriu — e não ao topo do documento", async () => {
+    renderLista();
+    const { cta, dialogo } = await abrirDialogo();
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: /cancelar/i }));
+
+    // O `DialogContent` é aberto por ESTADO, sem `DialogTrigger`: nesse arranjo
+    // o Radix cancela a própria restauração e o foco cai no `<body>`, com a
+    // lista inteira para tabular de novo.
+    await waitFor(() => expect(cta).toHaveFocus());
+  });
+});
+
+/* ── Baseline de listagem: mudança de resultado é ANUNCIADA (WCAG 4.1.3) ──── */
+
+describe("resultado da busca anunciado", () => {
+  it("a contagem vive numa região polida, inclusive quando não há paginação", () => {
+    renderLista({ rows: [card()], total: 1, page: 1, totalPages: 1 });
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveTextContent(/1 chamado no resultado/i);
+  });
+
+  it("filtro sem resultado também é anunciado — silêncio não é resposta", () => {
+    renderLista({ rows: [], total: 0 }, { q: "nota fiscal" });
+    expect(screen.getByRole("status")).toHaveTextContent(/nenhum resultado/i);
   });
 });

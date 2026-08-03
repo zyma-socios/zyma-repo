@@ -45,6 +45,14 @@ export function SupportBodyField({
   required?: boolean;
 }) {
   const noLimite = value.length >= SUPPORT_BODY_MAX;
+  /*
+   * "5.000", não "5000". Número de quatro dígitos sem separador é lido como
+   * código, não como quantidade — e a SPEC fala em 5.000 caracteres em todo
+   * lugar. `toLocaleString` com locale FIXO (nunca o do navegador) porque
+   * servidor e cliente precisam gerar a mesma string, senão a hidratação
+   * reclama.
+   */
+  const tetoEmTexto = SUPPORT_BODY_MAX.toLocaleString("pt-BR");
   const descritores = [`${id}-aviso`, `${id}-contador`];
   if (erro) descritores.unshift(`${id}-erro`);
 
@@ -86,7 +94,7 @@ export function SupportBodyField({
       </p>
 
       <p id={`${id}-contador`} className="text-sm tabular-nums text-text-2">
-        {value.length} de {SUPPORT_BODY_MAX} caracteres
+        {value.length.toLocaleString("pt-BR")} de {tetoEmTexto} caracteres
       </p>
 
       {/*
@@ -96,7 +104,7 @@ export function SupportBodyField({
        */}
       {noLimite ? (
         <p role="status" className="text-sm font-medium text-warning-strong">
-          Você chegou ao limite de {SUPPORT_BODY_MAX} caracteres. Envie assim e
+          Você chegou ao limite de {tetoEmTexto} caracteres. Envie assim e
           continue na resposta seguinte, se precisar.
         </p>
       ) : null}

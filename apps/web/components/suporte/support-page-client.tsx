@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { LifeBuoy, MessageSquarePlus, SearchX } from "lucide-react";
 import type { SupportCategory, SupportScope, SupportStatus } from "@repo/contracts";
@@ -85,6 +85,41 @@ export function SupportPageClient({
   const [formAberto, setFormAberto] = useState(false);
   const comFiltro = temFiltroAtivo(filtros);
 
+  /*
+   * DE ONDE O DIÁLOGO FOI ABERTO, para o foco voltar para lá ao fechar
+   * (WCAG 2.4.3).
+   *
+   * O `DialogContent` do design system é aberto por ESTADO, sem
+   * `DialogTrigger` — e nesse arranjo o Radix cancela a restauração dele
+   * próprio e tenta focar um gatilho que não existe, então o foco cai no
+   * `<body>`. Medido: abrir "Novo chamado" pelo teclado e cancelar jogava a
+   * pessoa para o topo do documento, com a lista inteira para tabular de novo.
+   *
+   * Guardar `currentTarget` no clique é o que distingue os DOIS gatilhos: o do
+   * cabeçalho e o do estado vazio abrem o mesmo diálogo e ficam em lugares
+   * diferentes da tela.
+   */
+  const gatilho = useRef<HTMLButtonElement | null>(null);
+
+  function abrirForm(evento: React.MouseEvent<HTMLButtonElement>) {
+    gatilho.current = evento.currentTarget;
+    setFormAberto(true);
+  }
+
+  function aoTrocarForm(aberto: boolean) {
+    setFormAberto(aberto);
+    /*
+     * Depois do desmonte do diálogo: focar antes faz o Radix devolver o foco
+     * ao `<body>` na saída, desfazendo o que acabamos de fazer.
+     *
+     * `setTimeout` e não `requestAnimationFrame`: rAF não roda em aba que o
+     * navegador não está compondo (segundo plano, janela minimizada). Fechar o
+     * diálogo com Esc numa aba de fundo é raro, mas "o foco às vezes não
+     * volta" é o tipo de bug que ninguém consegue reproduzir.
+     */
+    if (!aberto) setTimeout(() => gatilho.current?.focus(), 0);
+  }
+
   return (
     <>
       <Reveal>
@@ -99,7 +134,7 @@ export function SupportPageClient({
           }
           actions={
             podeAbrir ? (
-              <Button size="lg" variant="tonal" onClick={() => setFormAberto(true)}>
+              <Button size="lg" variant="tonal" onClick={abrirForm}>
                 <MessageSquarePlus aria-hidden className="size-4" strokeWidth={1.5} />
                 Novo chamado
               </Button>
@@ -111,6 +146,26 @@ export function SupportPageClient({
       <Reveal index={1}>
         <SupportToolbar filtros={filtros} />
       </Reveal>
+
+      {/*
+       * RESULTADO DA BUSCA/FILTRO ANUNCIADO (WCAG 4.1.3).
+       *
+       * Buscar e filtrar aqui trocam a lista sem mover o foco: quem enxerga vê
+       * os cards mudarem, quem não enxerga digita "agenda" e não recebe sinal
+       * nenhum de que alguma coisa aconteceu. A contagem visível vive na
+       * descrição do cabeçalho e na paginação — e a paginação some quando há
+       * uma página só, que é justamente o caso de uma busca que filtrou bem.
+       *
+       * `polite` (nunca `assertive`): a pessoa está digitando, e interromper a
+       * própria digitação a cada resultado é pior do que o silêncio.
+       */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {rows.length === 0
+          ? comFiltro
+            ? "Nenhum resultado para os filtros escolhidos."
+            : "Lista vazia."
+          : `${total} chamado${total !== 1 ? "s" : ""} no resultado. Exibindo ${rows.length} nesta página.`}
+      </p>
 
       <Reveal index={2}>
         {rows.length === 0 ? (
@@ -132,7 +187,7 @@ export function SupportPageClient({
               description="Travou, sumiu, ficou estranho ou você teve uma ideia? Abra um chamado e a nossa equipe responde por aqui mesmo."
               action={
                 podeAbrir ? (
-                  <Button size="md" onClick={() => setFormAberto(true)}>
+                  <Button size="md" onClick={abrirForm}>
                     <MessageSquarePlus aria-hidden className="size-4" strokeWidth={1.5} />
                     Abrir o primeiro chamado
                   </Button>
@@ -141,7 +196,7 @@ export function SupportPageClient({
             />
           )
         ) : (
-          <ol className="flex flex-col gap-2">
+          <ol aria-label="Chamados" className="flex flex-col gap-2">
             {rows.map((t) => (
               <li key={t.id}>
                 {/*
@@ -203,7 +258,7 @@ export function SupportPageClient({
       )}
 
       {podeAbrir && (
-        <NewTicketDialog open={formAberto} onOpenChange={setFormAberto} />
+        <NewTicketDialog open={formAberto} onOpenChange={aoTrocarForm} />
       )}
     </>
   );
