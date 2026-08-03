@@ -27,6 +27,7 @@ export * from "./signature";
 export * from "./financeiro";
 export * from "./legal";
 export * from "./contact";
+export * from "./support";
 export * from "./consent";
 export * from "./ports";
 export * from "./job";

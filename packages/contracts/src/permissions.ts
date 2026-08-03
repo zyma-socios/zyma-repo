@@ -22,6 +22,11 @@ import { RoleSchema, type Role } from "./enums";
  * - manage_settings: contas, categorias, regras de repasse, taxas, preços.
  * As ações v1 (read/record/manage) foram REMOVIDAS no Épico 14 — nenhum código
  * de produção as usava (dívida do Épico 12).
+ *
+ * Suporte (SPEC-WEB-SITE Sprint 4, D45): mesma ideia de leitura em dois níveis.
+ * MEDICO e SECRETARIA leem só os chamados que abriram (`read_own`); a gestão lê
+ * todos os do tenant (`read_all`). O composto "ADMIN,MEDICO" herda `read_all`
+ * pela união do `can()` — não existe (nem deve existir) caso especial para ele.
  */
 export const PERMISSION_RESOURCES = {
   patient: ["create", "read", "update", "delete"],
@@ -49,6 +54,14 @@ export const PERMISSION_RESOURCES = {
   auditLog: ["read"],
   /** Dados da clínica (nome, perfil/metadata). Antes era `role.includes("ADMIN")` ad-hoc. */
   organization: ["update"],
+  /**
+   * Chamado de suporte (D45). Leitura em dois níveis, no mesmo espírito de
+   * `prontuario`:
+   * - read_own: os chamados que a própria pessoa abriu;
+   * - read_all: todos os do tenant (só a gestão).
+   * Todo papel abre chamado — `create` não tem exceção.
+   */
+  support: ["create", "read_own", "read_all"],
 } as const;
 
 export type Resource = keyof typeof PERMISSION_RESOURCES;
@@ -78,6 +91,9 @@ export const ROLE_GRANTS: {
     patientStage: ["manage"],
     auditLog: ["read"],
     organization: ["update"],
+    // D45: a gestão vê todos os chamados da clínica. Um chamado SOBRE a gestão
+    // não pode ser privado da gestão — quem abre sabe que o gestor lê.
+    support: ["create", "read_own", "read_all"],
   },
   MEDICO: {
     patient: ["create", "read", "update"],
@@ -90,12 +106,17 @@ export const ROLE_GRANTS: {
     signature: ["create"],
     share: ["create", "read", "revoke"],
     financeiro: ["read_own"],
+    // D45: erra para o lado da privacidade — o médico não vê o que a secretária
+    // perguntou, nem o contrário. "ADMIN,MEDICO" ganha read_all pela UNIÃO do
+    // can(), sem caso especial aqui.
+    support: ["create", "read_own"],
   },
   SECRETARIA: {
     patient: ["create", "read", "update"],
     appointment: ["create", "read", "update", "delete"],
     consent: ["create", "read"],
     financeiro: ["record_income"],
+    support: ["create", "read_own"],
   },
 };
 

@@ -135,6 +135,37 @@ describe("can", () => {
     expect(can("MEDICO", "patientStage", "manage")).toBe(false);
     expect(can("SECRETARIA", "patientStage", "manage")).toBe(false);
   });
+
+  /**
+   * D45 (SPEC-WEB-SITE Sprint 4): visibilidade de chamado de suporte.
+   *
+   * Erra para o lado da privacidade — o médico não vê o que a secretária
+   * perguntou, nem o contrário. A gestão vê tudo do tenant, porque um chamado
+   * SOBRE a gestão não pode ser privado da gestão.
+   */
+  it("todo papel ABRE chamado e lê os PRÓPRIOS (support: create + read_own)", () => {
+    for (const papel of ["ADMIN", "MEDICO", "SECRETARIA", "ADMIN,MEDICO"]) {
+      expect(can(papel, "support", "create")).toBe(true);
+      expect(can(papel, "support", "read_own")).toBe(true);
+    }
+  });
+
+  it("só a gestão lê TODOS os chamados do tenant (support: read_all)", () => {
+    expect(can("ADMIN", "support", "read_all")).toBe(true);
+    expect(can("MEDICO", "support", "read_all")).toBe(false);
+    expect(can("SECRETARIA", "support", "read_all")).toBe(false);
+  });
+
+  /**
+   * O fundador médico ganha `read_all` pela UNIÃO de papéis do `can()`, não por
+   * um caso especial. Se um dia alguém "otimizar" o can() para parar no primeiro
+   * papel, ou tratar "ADMIN,MEDICO" como papel próprio, este teste cai.
+   */
+  it("ADMIN,MEDICO herda read_all pela união — sem caso especial", () => {
+    expect(can("ADMIN,MEDICO", "support", "read_all")).toBe(true);
+    // Ordem invertida e com espaço: o parser é o mesmo, o resultado também.
+    expect(can("MEDICO, ADMIN", "support", "read_all")).toBe(true);
+  });
 });
 
 /**
