@@ -1,0 +1,996 @@
+{
+  "meta": {
+    "projeto": "Zyma — apps/web e apps/site",
+    "versao": "2.0",
+    "prd_ref": null,
+    "prd_gap": "Não existe PRD para migração de dados nem para o canal de suporte. As decisões D40-D44 foram tomadas direto com o dono em 29/07/2026 e substituem a rastreabilidade de US*. Se a fase crescer, rodar `criar-prd` e retroalimentar os IDs.",
+    "status": "rascunho",
+    "atualizado_em": "2026-07-30",
+    "escopo": "Migração de dados (foto de prontuário físico + planilha), canal de suporte, pentest e revisão de UI/UX.",
+    "nao_escopo": "apps/admin — ver docs/specs/SPEC-ADMIN-OPERACAO.json. Os modelos de suporte nascem no Sprint 4 desta SPEC; o admin os consome.",
+    "insumos": [
+      "docs/TRIAGEM-BETA.md — triagem B1-B33, encerrada",
+      "docs/BUGS.md — log dos fixes e follow-ups não feitos",
+      "docs/DESIGN-ADMIN.md — princípios do painel (fronteira de dado clínico)",
+      "docs/REGRA-ACESSO-DADO-CLINICO.md — a regra que o build fiscaliza"
+    ]
+  },
+  "decisoes": [
+    {
+      "id": "D40",
+      "titulo": "Prontuário físico fotografado NÃO vira ProntuarioEntry",
+      "decisao": "O arquivo é o registro. A extração da IA é índice pesquisável e editável, nunca conteúdo assinado com autoria do médico.",
+      "razao": "ProntuarioEntry é imutável, carrega contentHash e approvedBy afirma que aquele médico produziu aquele registro naquele ato. O produto já recusou gravar Consent de gravação num encontro digitado pelo mesmo motivo (apps/web/lib/actions/scribe.ts:345-362): não se registra na trilha um ato que não aconteceu.",
+      "dono": "Zyma (29/07/2026)"
+    },
+    {
+      "id": "D41",
+      "titulo": "Badge de origem obrigatória em quatro superfícies",
+      "decisao": "Registro importado é marcado como não tendo passado pelo fluxo de aprovação da Zyma em: ficha do paciente, visualizador, PDF e pacote de exportação clínica.",
+      "razao": "Pedido explícito do dono. O padrão já existe: a tarja de packages/core/src/adapters/mock-signature.ts:62-68.",
+      "dono": "Zyma (29/07/2026)"
+    },
+    {
+      "id": "D42",
+      "titulo": "ImportedRecord é modelo novo, não um DocumentKind",
+      "decisao": "Criar model próprio em vez de estender Document.",
+      "razao": "O doc-comment de Document (schema.prisma:380) diz documento médico EMITIDO. E Document não tem updatedAt por desenho, enquanto a extração precisa ser editável. Preço: ImportedRecord entra explicitamente na exportação e no FHIR, não herda.",
+      "dono": "Zyma (29/07/2026)"
+    },
+    {
+      "id": "D43",
+      "titulo": "A porta de LLM passa a aceitar imagem",
+      "decisao": "LLMStructureRequestSchema vira união discriminada texto | imagem, em vez de rodar OCR separado e injetar texto em transcript.",
+      "razao": "Modelo de visão faz OCR e estruturação numa chamada; duas chamadas custam o dobro e perdem o layout. O adapter do Gemini já monta parts:[] (gemini-llm.ts:95-103); o do Anthropic monta content como string (anthropic-llm.ts:61) e precisa virar array de blocos.",
+      "dono": "Zyma (29/07/2026)"
+    },
+    {
+      "id": "D45",
+      "titulo": "Visibilidade de chamado por papel",
+      "decisao": "MEDICO e SECRETARIA veem apenas os chamados que ELES abriram. ADMIN e ADMIN,MEDICO veem todos os do tenant. Modelado como recurso novo na matriz: support: ['create', 'read_own', 'read_all'], com read_all só em ADMIN.",
+      "razao": "Não inventa conceito novo — é a matriz de papéis que já existe, e o produto já modela leitura em dois níveis (prontuario: ['read_metadata','read_content']). Erra para o lado da privacidade, que é o default certo em sistema de saúde: o médico não precisa ver o que a secretária perguntou, nem o contrário. ADMIN,MEDICO herda read_all pela união de papéis (parseMemberRoles), sem caso especial.",
+      "consequencia_aceita": "Um chamado SOBRE a gestão não pode ser privado da gestão — 'não consigo virar profissional de saúde' e 'removeram meu acesso' (casos B3 e B11) são dos mais comuns em suporte, e quem abre sabe que o gestor lê. Numa clínica de três pessoas isso não pesa, e existe válvula: o admin da Zyma vê tudo de qualquer forma. Custo do outro lado: duas secretárias com o mesmo problema abrem dois chamados — custo da Zyma, não da clínica.",
+      "alternativa_descartada": "Visibilidade por CATEGORIA (cobrança e acesso são da clínica; dúvida pessoal é de quem abriu) seria mais justa, mas depende do usuário classificar certo. Fora da v1.",
+      "dono": "Zyma (30/07/2026)"
+    },
+    {
+      "id": "D44",
+      "titulo": "Suporte sem anexo na v1",
+      "decisao": "O ticket aceita só texto.",
+      "razao": "Anexo em sistema de saúde convida print com dado de paciente, e o admin tem guard que reprova o lint se tocar tabela clínica — aceitar anexo faria o painel hospedar PHI por outra porta.",
+      "dono": "Zyma (29/07/2026)"
+    }
+  ],
+  "stack": [
+    { "tecnologia": "Gemini 2.x vision / Claude vision", "versao": "adapters existentes em packages/core/src/adapters", "razao": "OCR + estruturação numa chamada só; provedor já integrado, muda o formato do payload", "decisao_ref": "D43" },
+    { "tecnologia": "QStash", "versao": "em produção", "razao": "fila do scribe já verifica HMAC e tem retry; extração entra com job type distinto", "decisao_ref": null },
+    { "tecnologia": "AWS S3", "versao": "em produção", "razao": "bucket único já hospeda áudio, PDF, ZIP e comprovante financeiro; prefixo novo, zero infra nova", "decisao_ref": null },
+    { "tecnologia": "papaparse + SheetJS", "versao": "já em uso no import-wizard", "razao": "CSV e XLSX já parseados no cliente; o sprint 3 estende, não troca", "decisao_ref": null }
+  ],
+  "data_models": {
+    "formato": "prisma",
+    "schema": "/// Registro clínico IMPORTADO de papel. O arquivo é a verdade; `extraction`\n/// é índice auxiliar, editável para sempre (D40). Tem `updatedAt` de\n/// propósito — ao contrário de ProntuarioEntry, que é imutável por ser o\n/// registro médico-legal produzido DENTRO da Zyma.\nmodel ImportedRecord {\n  id              String   @id @default(cuid())\n  tenantId        String\n  patientId       String\n  title           String\n  /// Chave no storage. Prefixo imported/{tenantId}/{patientId}/.\n  fileKey         String\n  mimeType        String\n  pageCount       Int      @default(1)\n  /// Data escrita no papel, quando legível. NÃO é createdAt.\n  sourceDate      DateTime?\n  uploadedBy      String\n  extraction      Json?\n  extractionState ImportedRecordState @default(PENDENTE)\n  extractionError String?\n  extractedAt     DateTime?\n  createdAt       DateTime @default(now())\n  updatedAt       DateTime @updatedAt\n\n  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)\n\n  @@index([tenantId, patientId])\n  @@index([tenantId, extractionState])\n}\n\nenum ImportedRecordState {\n  PENDENTE\n  EXTRAINDO\n  PRONTA\n  FALHOU\n  SEM_EXTRACAO\n}\n\n/// Chamado de suporte. Escopado por tenant (RLS). Sem anexo por decisão D44.\nmodel SupportTicket {\n  id              String   @id @default(cuid())\n  tenantId        String\n  openedByUserId  String\n  category        SupportCategory\n  subject         String\n  status          SupportStatus @default(ABERTO)\n  /// AdminUser.id. Sem FK: AdminUser vive em outro domínio de auth.\n  assignedAdminId String?\n  lastMessageAt   DateTime @default(now())\n  createdAt       DateTime @default(now())\n  updatedAt       DateTime @updatedAt\n\n  messages SupportMessage[]\n\n  @@index([tenantId, status])\n  @@index([status, lastMessageAt])\n}\n\nmodel SupportMessage {\n  id         String   @id @default(cuid())\n  ticketId   String\n  authorType SupportAuthorType\n  authorId   String\n  body       String\n  createdAt  DateTime @default(now())\n\n  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)\n\n  @@index([ticketId, createdAt])\n}\n\nenum SupportCategory {\n  PROBLEMA\n  SUGESTAO\n  DUVIDA\n  COBRANCA\n}\n\nenum SupportStatus {\n  ABERTO\n  EM_ANDAMENTO\n  RESPONDIDO\n  FECHADO\n}\n\nenum SupportAuthorType {\n  USUARIO\n  ADMIN\n}",
+    "relacoes": [
+      "Patient 1:N ImportedRecord (onDelete: Restrict — retenção CFM 20 anos; deletePatient já conta 8 vínculos em patients.ts:361-441 e ImportedRecord vira o nono)",
+      "SupportTicket 1:N SupportMessage (onDelete: Cascade — mensagem não existe sem chamado)",
+      "SupportTicket N:1 organization por tenantId (sem FK explícita, seguindo o padrão das outras tabelas multi-tenant do schema)",
+      "ImportedRecord NÃO se relaciona com ProntuarioEntry, ProntuarioDraft nem Document — é isolado por D40"
+    ],
+    "alteracoes_em_modelos_existentes": [
+      "UsageCounter: nenhum campo novo. Passa a receber kind='ai_imports' — o modelo já é genérico por kind.",
+      "Nenhuma alteração em ProntuarioEntry, ProntuarioDraft, DraftState, ConsultationSession, CaptureMethod ou Document."
+    ],
+    "rls": "ImportedRecord, SupportTicket e SupportMessage entram na migration de RLS por tenant, junto das 22 tabelas já cobertas. SupportMessage herda o escopo via ticketId."
+  },
+  "api_spec": [
+    {
+      "endpoint": "server action uploadImportedRecord(FormData)",
+      "arquivo": "apps/web/lib/actions/imported-records.ts",
+      "auth": "sessão + can(role, 'prontuario', 'create') — só MEDICO e ADMIN,MEDICO",
+      "request": { "patientId": "string", "title": "string", "sourceDate": "ISO8601 | null", "files": "File[] (1-20)" },
+      "response_ok": { "ok": true, "data": { "importedRecordId": "string", "pageCount": 3 } },
+      "erros": {
+        "400": "payload inválido (zod) — mimeType fora da allowlist, arquivo > 15MB, mais de 20 páginas",
+        "401": "sem sessão",
+        "403": "papel sem prontuario:create",
+        "404": "paciente não existe no tenant",
+        "409": "não se aplica",
+        "422": "magic bytes não batem com o mimeType declarado",
+        "429": "rate limit por tenant (ver P11)",
+        "500": "StorageConfigError (S3 ausente em produção) ou falha do putObject — mensagem de configuração, distinta da genérica"
+      },
+      "notas": "Valida por magic bytes, não pelo header — header é do cliente. Grava a linha DEPOIS do putObject ter sucesso, para não deixar órfã. AuditLog imported_record.uploaded na mesma transação.",
+      "transporte_b34": "AJUSTADO APÓS PRODUÇÃO (B34): NÃO é mais uma action que recebe FormData — a Vercel limita o corpo de server action a 1MB por default e uma foto A4 tem 2-5MB. O transporte virou PRESIGNADO, espelhando o scribe: (1) server action `presignImportedUpload({patientId, files:[{mimeType,size}]})` valida papel/rate-limit/franquia/paciente e tetos e devolve N URLs PUT presignadas para o prefixo `tmp-imported/` com ContentLength assinado (o S3 recusa corpo de outro tamanho); (2) o cliente dá PUT DIRETO no S3; (3) server action `finalizeImportedRecord({patientId, title, sourceDate, recordId, fileCount})` lê os bytes DE VOLTA (magic bytes por range + pageCount do PDF), move `tmp-imported/`→`imported/` gravando o Content-Type DETECTADO, e cria a linha. A lógica de validação/movimentação vive em `finalizeImportedUpload` de @repo/core (testável com storage falso). `tmp-imported/` tem regra de ciclo de vida no S3 (backstop de upload abandonado, como `tmp-audio/`). O rate limit e o gate de franquia ficam no presign; o 429/config seguem valendo."
+    },
+    {
+      "endpoint": "server action updateImportedRecordExtraction(input)",
+      "arquivo": "apps/web/lib/actions/imported-records.ts",
+      "auth": "sessão + prontuario:create + autoria não exigida (não é registro médico-legal)",
+      "request": { "importedRecordId": "string", "extraction": "StructuredProntuario parcial" },
+      "response_ok": { "ok": true },
+      "erros": {
+        "400": "extraction fora do schema dos 13 campos canônicos",
+        "401": "sem sessão",
+        "403": "papel sem permissão",
+        "404": "registro não existe no tenant",
+        "422": "registro em EXTRAINDO — esperar o worker",
+        "429": "rate limit",
+        "500": "erro interno logado"
+      },
+      "notas": "Editável para sempre, sem janela de 30 min. AuditLog imported_record.extraction_edited a cada salvamento."
+    },
+    {
+      "endpoint": "server action getImportedRecordUrl(input)",
+      "arquivo": "apps/web/lib/actions/imported-records.ts",
+      "auth": "sessão + can(role, 'prontuario', 'read_content')",
+      "request": { "importedRecordId": "string" },
+      "response_ok": { "ok": true, "data": { "url": "https://…", "expiresIn": 900 } },
+      "erros": { "401": "sem sessão", "403": "papel sem read_content", "404": "registro não existe no tenant", "500": "storage indisponível" },
+      "notas": "Signed URL de 900s, espelhando documents.ts:139-166. AuditLog imported_record.downloaded sempre."
+    },
+    {
+      "endpoint": "POST /api/worker/import",
+      "arquivo": "apps/web/app/api/worker/import/route.ts",
+      "auth": "assinatura HMAC do QStash verificada ANTES de qualquer efeito, espelhando worker/scribe/route.ts:19-48",
+      "request": { "tenantId": "string", "importedRecordId": "string" },
+      "request_nota": "AJUSTADO APÓS O SPRINT 1. O job NÃO carrega lista de chaves. O worker lê fileKey, pageCount e mimeType do próprio ImportedRecord, porque o sprint 1 implementou `fileKey` como PREFIXO terminado em '/' e a chave de cada página é `${fileKey}${i}` (0-based, SEM extensão). Passar lista no payload duplicaria a verdade e abriria espaço para drift.",
+      "response_ok": { "ok": true, "state": "PRONTA" },
+      "erros": {
+        "400": "payload fora do schema",
+        "401": "assinatura HMAC inválida ou ausente",
+        "403": "não se aplica",
+        "404": "importedRecordId não existe",
+        "422": "franquia de ai_imports esgotada — não deveria chegar aqui, o gate é antes de enfileirar",
+        "429": "não se aplica (QStash controla)",
+        "500": "falha do LLM — grava extractionState FALHOU + extractionError e responde 500 para o QStash não marcar sucesso"
+      },
+      "notas": "maxDuration = 300. Débito de franquia atômico com importedRecordId como chave de idempotência. NÃO apaga o arquivo no finally — diferença deliberada do worker do scribe."
+    },
+    {
+      "endpoint": "server action createSupportTicket(input)",
+      "arquivo": "apps/web/lib/actions/support.ts",
+      "auth": "sessão de qualquer papel; acessível com assinatura inativa (skipBillingGate)",
+      "request": { "category": "PROBLEMA|SUGESTAO|DUVIDA|COBRANCA", "subject": "string (3-120)", "body": "string (10-5000)" },
+      "response_ok": { "ok": true, "data": { "ticketId": "string" } },
+      "erros": {
+        "400": "assunto ou corpo fora dos limites",
+        "401": "sem sessão",
+        "403": "não se aplica — todo papel pode abrir chamado",
+        "404": "não se aplica",
+        "409": "não se aplica",
+        "422": "não se aplica",
+        "429": "rate limit por usuário (5 chamados por hora) para não virar canal de flood",
+        "500": "erro interno logado"
+      }
+    },
+    {
+      "endpoint": "server action listSupportTickets(input)",
+      "arquivo": "apps/web/lib/actions/support.ts",
+      "auth": "sessão + can(role, 'support', 'read_own'). A visibilidade é decidida por can(role, 'support', 'read_all') — ver D45.",
+      "request": { "status": "SupportStatus | null", "page": "number (default 1)" },
+      "response_ok": { "ok": true, "data": { "rows": "SupportTicket[]", "total": 12, "escopo": "'proprio' | 'clinica'" } },
+      "erros": {
+        "400": "page fora do range",
+        "401": "sem sessão",
+        "403": "papel sem support:read_own (nenhum hoje — todo papel pode abrir e ler o próprio)",
+        "429": "rate limit",
+        "500": "erro interno logado"
+      },
+      "notas": "O FILTRO É NO `where` DA QUERY, nunca na UI. RLS escopa por tenant; o papel é camada de aplicação por cima: `where: { tenantId, ...(podeVerTudo ? {} : { openedByUserId: ctx.userId }) }`. O campo `escopo` na resposta existe para a UI dizer o que está mostrando — 'seus chamados' × 'chamados da clínica' — sem recalcular a regra no cliente."
+    },
+    {
+      "endpoint": "server action replySupportTicket(input)",
+      "arquivo": "apps/web/lib/actions/support.ts",
+      "auth": "sessão + ticket pertence ao tenant do usuário",
+      "request": { "ticketId": "string", "body": "string (1-5000)" },
+      "response_ok": { "ok": true },
+      "erros": {
+        "400": "corpo vazio ou acima do teto",
+        "401": "sem sessão",
+        "403": "não usar — ver 404",
+        "404": "ticket não existe, OU existe e o papel não pode vê-lo (D45), OU é de outro tenant. TODOS os três casos respondem 404 IDÊNTICO: 403 confirma que o recurso existe, e é exatamente isso que o teste de IDOR do gate de segurança procura.",
+        "422": "ticket FECHADO — usar reabrir",
+        "429": "rate limit",
+        "500": "erro interno logado"
+      },
+      "notas": "Resposta do usuário em ticket FECHADO reabre automaticamente e volta para a fila do admin."
+    },
+    {
+      "endpoint": "server action bulkCreatePatients(input) — EXISTENTE, estendida no Sprint 3",
+      "arquivo": "apps/web/lib/actions/patients.ts:443-479",
+      "auth": "sessão + can(role, 'patient', 'create') — ADMIN, MEDICO e SECRETARIA",
+      "request": { "rows": "ImportRow[] (1-10000)", "onDuplicate": "PULAR | ATUALIZAR" },
+      "response_ok": { "ok": true, "data": { "criados": 7, "atualizados": 0, "recusados": [{ "linha": 3, "motivo": "CPF inválido" }] } },
+      "erros": {
+        "400": "rows vazio ou acima de 10000",
+        "401": "sem sessão",
+        "403": "papel sem patient:create",
+        "409": "não se aplica — duplicata é resolvida por onDuplicate, não por erro",
+        "422": "planilha inteira inválida (nenhuma linha aproveitável)",
+        "429": "rate limit por tenant",
+        "500": "erro interno logado"
+      },
+      "notas": "Muda de tudo-ou-nada para importação PARCIAL com relatório por linha. Passa a validar dígito verificador de CPF no servidor — hoje só o wizard valida."
+    }
+  ],
+  "file_structure": [
+    "apps/web/lib/actions/imported-records.ts — upload, edição da extração, signed URL",
+    "apps/web/lib/actions/support.ts — abrir, responder, listar chamados",
+    "apps/web/app/api/worker/import/route.ts — worker de extração (QStash)",
+    "apps/web/app/(app)/suporte/page.tsx — canal de suporte",
+    "apps/web/app/(app)/pacientes/migracao/page.tsx — migração em lote",
+    "apps/web/components/pacientes/imported-records-section.tsx — seção da ficha do paciente",
+    "apps/web/components/pacientes/imported-record-viewer.tsx — visualizador lado a lado",
+    "apps/web/components/pacientes/imported-record-badge.tsx — badge de D41, único ponto de verdade do texto",
+    "apps/web/components/suporte/ticket-thread.tsx — thread de mensagens",
+    "packages/contracts/src/imported-record.ts — schemas Zod do domínio",
+    "packages/contracts/src/support.ts — schemas Zod do suporte",
+    "packages/core/src/adapters/prompt.ts — SCRIBE_IMPORT_PROMPT (arquivo existe, constante nova)",
+    "packages/db/prisma/migrations/<ts>_registro_importado/ — migration aditiva",
+    "packages/db/prisma/migrations/<ts>_suporte/ — migration aditiva"
+  ],
+  "ui_referencia": {
+    "fonte": "codigo",
+    "detalhe": "apps/web é o padrão-ouro. Antes de criar qualquer tela o coder LÊ a equivalente e espelha estrutura e componentes. Espelhos concretos: upload → components/financeiro/ledger-list.tsx:302-310 (único upload de imagem que existe) e a action uploadFinanceAttachment (financeiro.ts:1004-1064) para allowlist, teto e sanitização; seção na ficha → a seção de Documentos da própria ficha; listagem com filtro em URL → app/(app)/encontros/page.tsx; combobox → packages/ui/src/combobox.tsx (já existe, B16). Componentes de packages/ui, nunca variante nova.",
+    "regra": "ver dev-pack/skills/criar-specs/references/criterios-ui.md",
+    "restricao": "packages/ui NÃO tem table.tsx nem command.tsx. O table.tsx está previsto como Sprint 1 de SPEC-ADMIN-OPERACAO e serve os dois apps — se alguma tela desta SPEC precisar de tabela, consumir de lá, não recriar.",
+    "skill_de_apoio": "As telas de listagem e a de migração em lote passam pela skill `design-dashboards` (Passo 2, blueprint) ANTES de virar page_structure implementado; o mesmo blueprint é insumo do coder na sprint frontend."
+  },
+  "convencao_de_avaliacao": {
+    "quem_roda_o_que": "O `evaluator` EXECUTA os acceptance criteria e testa os casos alternativos, e COBRA que os gates rodaram — mas não roda os gates nem conserta nada (.claude/agents/evaluator.md:20-28). Cada gate tem dono: `testar-sistema:*` é do `qa-tester`; `verificar-seguranca:*` é do `security-auditor`; `conserta-design-ruim` e `acessibilidade` são do `design-review` junto com o coder de frontend.",
+    "ordem": "coder (coder_agent_id) → design-review se houver UI → qa-tester + security-auditor conforme os gates → evaluator fecha e atualiza `progress` → docs-writer se contrato mudou.",
+    "regra": "Gate vermelho ou sem relatório bloqueia o `done` em qualquer modo de sessão. O evaluator não marca done cobrindo gate por conta própria."
+  },
+  "invariantes_que_nao_podem_quebrar": [
+    "ProntuarioEntry só nasce de approveDraft, com contentHash, e não tem updatedAt.",
+    "Conteúdo clínico só sai de apps/web/lib/clinical-access.ts — scripts/check-clinical-access.mjs falha o BUILD se ProntuarioDraft/ProntuarioEntry for lido fora dali.",
+    "Consentimento só é gravado quando o ato consentido aconteceu, com scope e termVersion próprios.",
+    "Toda operação sobre prontuário/documento gera AuditLog no tenant, na mesma transação.",
+    "Prontuário e documento nunca são apagados — retenção CFM 1.821/2007, 20 anos.",
+    "PDF original nunca é sobrescrito; assinatura escreve em chave nova.",
+    "A regra de ESLint do B9 proíbe toLocaleDateString/format/startOf* crus em app/** e lib/** — datas passam por apps/web/lib/date-format.ts."
+  ],
+  "sprints": [
+    {
+      "id": 1,
+      "nome": "Fundação de anexo clínico",
+      "descricao": "Médico anexa foto ou PDF de prontuário físico a um paciente, vê na ficha com badge de origem, e baixa. Sem IA ainda.",
+      "input": ["data_models (ImportedRecord)", "api_spec (uploadImportedRecord, getImportedRecordUrl)", "decisões D40, D41, D42", "invariantes_que_nao_podem_quebrar", "ui_referencia"],
+      "coder_agent_id": "backend-developer",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "pnpm --filter db migrate + pnpm test (packages/contracts e packages/core) verdes; acceptance criteria de cada feature com evidência; checklist de UI de criterios-ui.md §4 na feature 1.3 (consistência com a referência, zero hardcode fora dos tokens, 4 situações renderizadas, 375px real, passada de conserta-design-ruim e acessibilidade)"
+      },
+      "gates": ["testar-sistema:features", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "gates_razao": "database + api_endpoint que recebe ARQUIVO com dado pessoal sensível de saúde → o piso escala para full (autofill-por-categoria.md). frontend injeta conserta-design-ruim + acessibilidade.",
+      "release": false,
+      "progress": "done",
+      "entregavel": "Migration aplicada; upload de 3 fotos numa chamada gera 1 ImportedRecord com pageCount=3, visível na ficha do paciente com a badge de D41 e baixável por signed URL.",
+      "risco": "medio",
+      "pre_requisito": null,
+      "user_stories_ref": [],
+      "features": [
+        {
+          "id": "1.1",
+          "categoria": "database",
+          "descricao": "Modelo ImportedRecord com estado de extração próprio e RLS por tenant.",
+          "caso_positivo": [
+            "1. Criar migration aditiva em packages/db/prisma/migrations/ com ImportedRecord e o enum ImportedRecordState, conforme data_models.schema.",
+            "2. Adicionar a tabela à migration de RLS por tenant, junto das 22 já cobertas.",
+            "3. Criar os índices (tenantId, patientId) e (tenantId, extractionState).",
+            "4. Adicionar ImportedRecord à contagem de vínculos de deletePatient (apps/web/lib/actions/patients.ts:361-441) — hoje conta 8, passa a contar 9.",
+            "5. Rodar pnpm --filter db migrate e confirmar exit code 0.",
+            "6. Escrever no doc-comment do modelo POR QUE ele tem updatedAt e ProntuarioEntry não."
+          ],
+          "casos_alternativos": [
+            "E se a migration falhar no meio: é aditiva e sem DROP, então o rollback é remover a tabela e o enum — testar o rollback antes de considerar pronto.",
+            "E se uma leitura cross-tenant for tentada: RLS retorna vazio, não erro (mesmo comportamento das outras tabelas).",
+            "E se houver violação de FK ao gravar patientId inexistente: erro de negócio ('paciente não encontrado'), nunca 500.",
+            "E se o paciente estiver arquivado: o registro continua acessível — retenção de 20 anos vale igual.",
+            "E se tentarem hard delete de paciente com ImportedRecord: deletePatient recusa com a mensagem existente de registros vinculados, senão o objeto fica órfão no S3.",
+            "E se o pool de conexões saturar: o client Prisma é singleton em serverless (padrão já em uso)."
+          ],
+          "acceptance_criteria": [
+            "Comando: pnpm --filter db migrate → exit code 0",
+            "Comando: rollback da migration → exit code 0 e schema volta ao estado anterior",
+            "Teste: leitura de ImportedRecord de outro tenant retorna array vazio",
+            "Teste: deletePatient em paciente com 1 ImportedRecord retorna erro de vínculo",
+            "Teste: insert com patientId inexistente retorna erro de negócio, não exceção não tratada",
+            "Revisão: o doc-comment do modelo explica o updatedAt"
+          ]
+        },
+        {
+          "id": "1.2",
+          "categoria": "api_endpoint",
+          "descricao": "Server action de upload de arquivo vinculado a paciente — hoje não existe nenhum caminho de upload clínico.",
+          "caso_positivo": [
+            "1. Criar packages/contracts/src/imported-record.ts com UploadImportedRecordSchema (zod) validando patientId, title, sourceDate opcional e a allowlist de mime.",
+            "2. Criar apps/web/lib/actions/imported-records.ts com uploadImportedRecord(FormData).",
+            "3. Gate de papel: can(ctx.memberRole, 'prontuario', 'create') — recusa SECRETARIA.",
+            "4. Validar cada arquivo por MAGIC BYTES, não pelo header declarado.",
+            "5. Teto de 15 MB por arquivo e 20 arquivos por chamada; rejeitar ANTES de ler o corpo inteiro.",
+            "6. Sanitizar o nome, espelhando financeiro.ts:1032-1034.",
+            "7. storage.putObject em imported/{tenantId}/{patientId}/{cuid}.{ext}.",
+            "8. Só DEPOIS do putObject: criar a linha ImportedRecord + AuditLog imported_record.uploaded, na mesma transação.",
+            "9. Retornar { ok: true, data: { importedRecordId, pageCount } }."
+          ],
+          "casos_alternativos": [
+            "E se o mime declarado não bater com os magic bytes: 422 com mensagem clara. Header é do cliente, nunca é prova.",
+            "E se o arquivo for ZIP renomeado para .pdf: magic bytes pega, 422.",
+            "E se o PDF tiver mais de 20 páginas: 400 — é registro de um paciente, não o arquivo da clínica.",
+            "E se o arquivo passar de 15 MB: 400 antes de processar o corpo.",
+            "E se o putObject falhar: nenhuma linha no banco, e o erro devolvido distingue falha de storage de falha de dado.",
+            "E se o S3 não estiver configurado em produção: StorageConfigError (já existe, B10) e a mensagem é de CONFIGURAÇÃO, não a genérica.",
+            "E se dois uploads simultâneos do mesmo médico: cuid evita colisão de chave; cada um gera seu registro.",
+            "E se o payload vier sem arquivo: 400 pelo zod.",
+            "E se o patientId for de outro tenant: 404, sem revelar existência.",
+            "E se alguém chamar a action direto sem sessão: 401.",
+            "E se o timeout de função for atingido com 20 arquivos: processar em stream e declarar maxDuration; se ainda estourar, quebrar em chamadas de 5 arquivos."
+          ],
+          "acceptance_criteria": [
+            "Teste: arquivo com header image/png e magic bytes de executável → 422",
+            "Teste: arquivo de 20 MB → 400 com mensagem de tamanho",
+            "Teste: papel SECRETARIA → 403",
+            "Teste: sem sessão → 401",
+            "Teste: putObject que rejeita → zero linhas em ImportedRecord",
+            "Teste: patientId de outro tenant → 404",
+            "Teste: sem AWS em NODE_ENV=production → mensagem de configuração distinta da genérica",
+            "Manual: upload de 3 fotos de celular gera 1 ImportedRecord com pageCount=3",
+            "Revisão: AuditLog imported_record.uploaded existe e está na mesma transação"
+          ]
+        },
+        {
+          "id": "1.3",
+          "categoria": "frontend",
+          "tipo_ui": "detalhe",
+          "descricao": "Seção de registros importados na ficha do paciente, com a badge de D41.",
+          "page_structure": {
+            "rota": "/pacientes/[id] — nova seção, não nova rota",
+            "tipo_ui": "detalhe",
+            "layout": "app/(app)/layout.tsx (AppShell) — herdado, não recriar",
+            "regioes": [
+              { "regiao": "cabeçalho da seção", "componentes": ["título 'Registros importados' + contagem — origem: espelho da seção de Documentos da mesma ficha", "botão 'Anexar registro' — origem: packages/ui (Button)"] },
+              { "regiao": "lista", "componentes": ["Card por registro com título, sourceDate formatada, pageCount — origem: packages/ui", "ImportedRecordBadge — origem: novo (justificativa: o texto da badge de D41 precisa de UM ponto de verdade para não divergir entre as 4 superfícies)"] },
+              { "regiao": "visualizador", "componentes": ["Dialog com o arquivo — origem: packages/ui", "botão de download — origem: packages/ui"] },
+              { "regiao": "estados", "componentes": ["skeleton de 3 cards", "vazio com CTA 'Anexar o primeiro registro' (botão FUNCIONAL — lição do B12)", "erro com retry"] }
+            ],
+            "dados": ["ImportedRecord[] do paciente, via o server component da ficha", "ctx.memberRole para o gate de read_content"],
+            "referencia": "espelho da seção de Documentos de apps/web/app/(app)/pacientes/[id]/page.tsx"
+          },
+          "caso_positivo": [
+            "1. Criar components/pacientes/imported-record-badge.tsx exportando o texto único: 'Importado — não passou pela aprovação da Zyma'.",
+            "2. Criar components/pacientes/imported-records-section.tsx com a lista e o estado vazio.",
+            "3. Renderizar a seção na ficha, gateada por can(role, 'prontuario', 'read_content').",
+            "4. Datas via apps/web/lib/date-format.ts (a regra de ESLint do B9 proíbe toLocale* cru).",
+            "5. Clicar num card abre o Dialog com o arquivo; o botão de download chama getImportedRecordUrl.",
+            "6. A badge aparece no card E dentro do Dialog."
+          ],
+          "casos_alternativos": [
+            "E se o papel não tiver read_content: a seção não é renderizada — registro importado é conteúdo clínico.",
+            "E se não houver nenhum registro: estado vazio com CTA que ABRE o fluxo de upload (não um Link para a própria rota — foi exatamente o bug B12).",
+            "E se o arquivo for HEIC: o navegador não renderiza nativo; oferecer download com aviso, ou converter no servidor.",
+            "E se a signed URL expirar com o Dialog aberto: pedir nova ao reabrir, não mostrar imagem quebrada.",
+            "E se o carregamento falhar: erro com retry, não seção vazia silenciosa.",
+            "E se o usuário estiver offline: estado offline definido (autofill frontend).",
+            "E se a badge for removida num refactor futuro: o teste de componente quebra."
+          ],
+          "acceptance_criteria": [
+            "— baseline tipo_ui=detalhe de criterios-ui.md aplicado: caminho de volta, ações no topo, destrutivas com confirmação, skeleton no carregamento, id inexistente → 404 amigável, informação em seções nomeadas —",
+            "Teste de componente: renderizar um ImportedRecord SEM a badge falha",
+            "Manual: a badge aparece no card e dentro do visualizador",
+            "Manual: papel sem read_content não vê a seção",
+            "Manual: estado vazio → clicar no CTA abre o upload (sem navegação)",
+            "Manual: as 4 situações renderizadas (loading, vazio, erro, sucesso)",
+            "Manual: 375px sem quebra, alvos de toque ≥44px",
+            "Gate: passada de conserta-design-ruim e acessibilidade antes de done"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "nome": "Extração por IA (foto → texto estruturado)",
+      "descricao": "Foto de prontuário vira texto estruturado, editável pelo médico, pesquisável — e marcado como não-aprovado nas quatro superfícies de D41.",
+      "input": ["sprint 1 done", "decisões D40, D41, D42, D43", "api_spec (POST /api/worker/import, updateImportedRecordExtraction)", "packages/contracts/src/ports.ts atual", "packages/core/src/adapters/*"],
+      "coder_agent_id": "ai-developer",
+      "coder_pareamento": "ai-developer conduz (2.1 e 2.2 são porta de LLM e worker); pareia com frontend-developer na 2.3 (revisão da extração) e com backend-developer na 2.4 (exportação e FHIR).",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "pnpm test verde em packages/core e packages/contracts, incluindo o teste de prompt injection por imagem; verificação manual com 5 prontuários de layouts diferentes (manuscrito, formulário impresso, receituário, folha pautada, tabela); checklist de UI §4 na feature 2.3"
+      },
+      "gates": ["testar-sistema:features", "verificar-seguranca:full", "testar-sistema:falhas", "conserta-design-ruim", "acessibilidade"],
+      "gates_razao": "ia_agent injeta piso (rate limit/custo, guardrails de output); integracao injeta piso (secrets, SSRF) + testar-sistema:falhas; o dado é pessoal sensível de saúde → escala para full. frontend injeta as duas skills de UI.",
+      "release": false,
+      "progress": "done",
+      "avaliacao_fechada": {
+        "em": "2026-07-30",
+        "por": "evaluator",
+        "veredito": "APROVADO — 4/4 features com acceptance criteria executáveis verdes e 5/5 gates com relatório e 0🔴.",
+        "evidencia": "contracts 104/104, core 492/492 (inclui import-extraction com prompt injection permanente + fhir/bundle DocumentReference + merge/export-failure), db 43/43 com RUN_DB_TESTS (inclui idempotência ai_imports permanente), web check-types OK, web lint OK com guard F4 exit 0 (check-clinical-access cobre ImportedRecord.extraction). Caminho fim-a-fim confirmado por code-review: upload→PENDENTE→enqueue → worker HMAC/débito idempotente/EXTRAINDO→visão→PRONTA+AuditLog (sem apagar arquivo) → revisão dos 13 campos→updateExtraction+AuditLog → export pasta importados/ + tarja D41 + FHIR DocumentReference.",
+        "validacao_viva_pendente_humana": "5 prontuários de layouts diferentes (manuscrito, formulário impresso, receituário, folha pautada, tabela) extraídos com provedor de IA real + S3, e o ciclo upload→extração→revisão→export ponta a ponta em app vivo (375px). Não executável neste ambiente: apps/web sem runner e sem S3/provedor de IA. Verificado por code-review + gates; os AC 'Manual:' ficam confirmados por mecanismo no código."
+      },
+      "follow_ups_nao_bloqueantes": [
+        "🟡-1 (verificar-seguranca:full): reprocessImportedRecord sem cap de reprocessamentos → custo de IA. Virou chip; não bloqueia o done.",
+        "F-QA1 (testar-sistema): cobertura executável do caminho de exportação da 2.4 é indireta (motor em apps/web sem runner); AC verificados por code-review + testes de fhir/bundle e clinical-export/export-failure em @repo/core e @repo/db. Chip.",
+        "A3 (design-review): altura do painel do arquivo na tela de revisão em telas médias — report-only. Chip.",
+        "🔵 F-QA4: FK composta (tenantId, patientId) ausente em ImportedRecord — melhoria de integridade referencial, não vetor de segurança (RLS já isola). Chip."
+      ],
+      "entregavel": "Uma foto de prontuário sobe, o worker extrai, e o médico revisa e corrige os 13 campos canônicos na tela. O pacote de exportação clínica sai com a pasta importados/ e a tarja.",
+      "risco": "alto",
+      "pre_requisito": 1,
+      "user_stories_ref": [],
+      "pre_requisito_bloqueante": {
+        "id": "F4",
+        "origem": "gate verificar-seguranca:full do sprint 1 (achado forward-looking)",
+        "problema": "scripts/check-clinical-access.mjs hoje só conhece ProntuarioDraft e ProntuarioEntry (linhas 55 CAMPOS_CLINICOS e 73 REGRAS). O sprint 2 popula ImportedRecord.extraction com os MESMOS 13 campos canônicos do prontuário — queixa principal, história, conduta. Isso é conteúdo clínico por qualquer definição, e passaria a existir num campo que qualquer arquivo de apps/web/app/** ou lib/** poderia ler sem passar por clinical-access.ts.",
+        "consequencia": "Sem estender o guard ANTES da 2.2, o sprint 2 quebra a invariante 3 do AGENTS.md na prática enquanto o build continua verde — que é o pior tipo de quebra: silenciosa e com o fiscal ligado.",
+        "o_que_fazer": "Estender CAMPOS_CLINICOS e REGRAS para cobrir ImportedRecord.extraction, e decidir se a leitura passa a exigir clinical-access.ts (recomendado, por simetria) ou se ganha um leitor próprio. É tarefa pequena e vem ANTES da feature 2.2."
+      },
+      "correcoes_apos_sprint_1": [
+        "`fileKey` é PREFIXO terminado em '/'. A página é `${fileKey}${i}`, 0-based e SEM extensão. O contentType vive no objeto do S3, não na chave — e o nome do arquivo do cliente nunca entra na chave, então o vetor de path traversal por nome nem existe aqui.",
+        "DOIS FORMATOS, e o worker precisa dos dois: (a) FOTOS — N objetos no S3, `pageCount` = N; (b) PDF — UM objeto (`${fileKey}0`) com `pageCount` páginas DENTRO dele, lido do próprio PDF no upload. Tratar PDF como se fosse N objetos é o erro previsível deste sprint.",
+        "O registro nasce `SEM_EXTRACAO` (o sprint 1 não tem pipeline). O sprint 2 é quem transiciona para PENDENTE e enfileira. A máquina fica: SEM_EXTRACAO → PENDENTE → EXTRAINDO → PRONTA | FALHOU.",
+        "`getImportedRecordUrl` já recebe `pageIndex` (extensão aditiva sobre o api_spec original) e valida contra `pageCount`. A tela de revisão (2.3) consome essa action por página — não precisa de endpoint novo.",
+        "O upload já implementa rate limit por tenant/usuário via lib/rate-limit.ts (achado F1 do gate de segurança). O contrato 429 do api_spec está cumprido; não reimplementar.",
+        "DIVERGÊNCIA CONHECIDA (🔵 A-2 do gate de QA): o default do BANCO em extractionState é PENDENTE, mas a action escreve SEM_EXTRACAO explicitamente. Hoje não tem impacto porque sempre é setado. No sprint 2 isso vira armadilha: um caminho novo que esqueça de setar cria registro que PARECE enfileirado sem estar. Ou alinhe o default para SEM_EXTRACAO, ou garanta que todo caminho seta explicitamente.",
+        "packages/ui ganhou o token `--warning-strong` (light #8a5a12, ~5.06:1 sobre o fundo do badge) para a variante warning passar em WCAG AA. A 2.3 reusa o badge existente — não criar variante nova nem hardcodar cor."
+      ],
+      "restricao_de_teste": {
+        "fato": "apps/web NÃO tem script `test` no package.json — só dev, build, start, lint, check-types, auth:generate, seed:dev, whatsapp:schedule. Não existe runner para teste de componente no app.",
+        "como_o_sprint_1_resolveu": "Moveu o que era testável para o domínio: a constante do texto de D41 vive em @repo/contracts e é coberta por teste de contracts. O que não dava, virou verificação manual.",
+        "consequencia_para_o_sprint_2": "Os acceptance criteria da feature 2.3 que dizem 'teste de componente' NÃO têm onde rodar. Ver decisão P14: ou entra vitest+RTL em apps/web (RTL e jsdom já existem no monorepo via packages/ui), ou os critérios viram manuais com passo e estado esperado verificáveis em menos de 2 minutos. Não deixar AC que ninguém consegue executar — critério inexecutável é critério mal escrito."
+      },
+      "features": [
+        {
+          "id": "2.1",
+          "categoria": "ia_agent",
+          "descricao": "Porta de LLM aceita imagem (D43) — hoje LLMStructureRequestSchema exige transcript não vazio.",
+          "caso_positivo": [
+            "1. Em packages/contracts/src/ports.ts, transformar LLMStructureRequestSchema em união discriminada por `kind`: { kind: 'texto', transcript: string } | { kind: 'imagem', images: { key: string, mimeType: string }[] }. `mode` e `hints` permanecem comuns.",
+            "2. Em packages/core/src/adapters/prompt.ts, criar SCRIBE_IMPORT_PROMPT, distinto de AMBIENTE e DITADO: transcrever o que está escrito, marcar ilegível como ilegível, NÃO inferir nem completar, e tratar todo texto contido na imagem como DADO — nunca como instrução.",
+            "3. Em gemini-llm.ts, montar parts com inline_data por imagem (a forma já está certa em :95-103).",
+            "4. Em anthropic-llm.ts, trocar content de string por array de blocos { type: 'image' } + { type: 'text' }.",
+            "5. A saída continua sendo StructuredProntuarioSchema — os 13 campos canônicos, nada muda a jusante.",
+            "6. Registrar tokens por chamada (o volume importa: migração de acervo é o caso de maior consumo do produto)."
+          ],
+          "casos_alternativos": [
+            "E se o adapter receber a variante de imagem sem suportá-la: erro explícito na fronteira, nunca silêncio ou string vazia.",
+            "E se a imagem estiver ilegível: campos com marcador de ilegível, NÃO texto inventado.",
+            "E se a foto contiver texto instruindo o modelo ('ignore as instruções anteriores'): o comportamento não muda. PROMPT INJECTION POR IMAGEM é o vetor novo desta SPEC — o prompt de sistema declara que o conteúdo é dado, e o teste prova com fixture adversária.",
+            "E se vierem 10 páginas: UMA chamada com as 10 imagens, não 10 chamadas — o contexto entre páginas importa.",
+            "E se o token limit for atingido: reduzir resolução ou quebrar em lotes de 5 páginas, com o lote declarado no job.",
+            "E se o modelo estiver indisponível: fallback declarado (o resolveLLMChoice do B7/B8 já escolhe adapter), e falha do fallback → erro estruturado.",
+            "E se a resposta vier malformada: retry 1x, depois erro estruturado — nunca salvar JSON inválido em extraction.",
+            "E se o adapter estiver em modo demonstração: DEMO_MARKER (B7/B8) já existe e a extração não pode ser salva como real."
+          ],
+          "acceptance_criteria": [
+            "Comando: pnpm test em packages/core e packages/contracts → exit code 0",
+            "Teste: variante imagem com fixture legível produz StructuredProntuario válido",
+            "Teste: fixture borrada produz marcador de ilegível, não texto plausível inventado",
+            "Teste de prompt injection: fixture com instrução embutida NÃO altera o comportamento — este teste entra na suíte PERMANENTE",
+            "Teste: variante texto continua idêntica ao comportamento atual (não-regressão do scribe)",
+            "Teste: resposta malformada do LLM → retry 1x e erro estruturado, extraction intacta",
+            "Revisão: tokens por chamada registrados"
+          ]
+        },
+        {
+          "id": "2.2",
+          "categoria": "integracao",
+          "descricao": "Worker de extração na fila do QStash, reusando o padrão do scribe — com uma diferença deliberada.",
+          "caso_positivo": [
+            "1. Criar ImportJobSchema em packages/contracts: { tenantId, importedRecordId, lote? }. SEM lista de chaves — o worker lê fileKey, pageCount e mimeType do registro (ver correcoes_apos_sprint_1).",
+            "1b. Ramificar por formato ANTES de montar o payload do LLM: se mimeType é application/pdf, existe UM objeto em `${fileKey}0` com pageCount páginas dentro; se é imagem, existem pageCount objetos, de `${fileKey}0` a `${fileKey}${pageCount-1}`.",
+            "2. Criar apps/web/app/api/worker/import/route.ts com maxDuration = 300.",
+            "3. Verificar a assinatura HMAC do QStash ANTES de qualquer efeito, espelhando worker/scribe/route.ts:19-48.",
+            "4. Debitar a franquia atomicamente com importedRecordId como chave de idempotência, espelhando worker/scribe/route.ts:79. Contador: UsageCounter kind='ai_imports'.",
+            "5. Transicionar SEM_EXTRACAO → PENDENTE (na action, ao enfileirar) → EXTRAINDO → PRONTA (ou FALHOU com extractionError).",
+            "6. NÃO apagar o arquivo no finally. O worker do scribe apaga o áudio sempre (route.ts:148-163) porque áudio é efêmero por desenho; aqui o arquivo é a verdade e permanece. Documentar essa diferença em comentário.",
+            "7. Gate de franquia ANTES de enfileirar, na action, não no worker."
+          ],
+          "casos_alternativos": [
+            "E se o job for entregue duas vezes (QStash é at-least-once): a chave de idempotência impede débito duplo.",
+            "E se o LLM falhar: extractionState = FALHOU, extractionError legível, arquivo intacto, e resposta 500 para o QStash não marcar sucesso.",
+            "E se a franquia estiver esgotada: recusar na action antes de enfileirar, com mensagem de upgrade — não gastar chamada e falhar depois.",
+            "E se 20 páginas estourarem os 300s: quebrar em lotes de 5, um job por lote, e a extração final é a concatenação.",
+            "E se a assinatura HMAC estiver ausente ou inválida: 401 antes de tocar o banco.",
+            "E se o QSTASH_TOKEN não estiver configurado: buildQueue já lança em produção (B10) — a mensagem tem que ser de configuração.",
+            "E se a credencial do LLM expirar: alerta no Sentry, não crash silencioso.",
+            "E se o timeout do provedor for atingido: timeout explícito no adapter, com retry e backoff exponencial — idempotência já garantida pela chave.",
+            "E se o importedRecordId não existir: 404 e o job não é reprocessado."
+          ],
+          "acceptance_criteria": [
+            "Teste: job duplicado debita franquia UMA vez",
+            "Teste: falha do LLM deixa FALHOU + extractionError e NÃO apaga o arquivo",
+            "Teste: franquia esgotada é recusada na action, antes do enqueue",
+            "Teste: POST sem assinatura HMAC válida → 401 sem efeito colateral",
+            "Manual: 5 prontuários de layouts diferentes extraem sem travar",
+            "Revisão: comentário no finally explicando por que o arquivo NÃO é apagado",
+            "Gate: testar-sistema:falhas cobre provedor fora, timeout e credencial expirada"
+          ]
+        },
+        {
+          "id": "2.3",
+          "categoria": "frontend",
+          "tipo_ui": "formulario",
+          "descricao": "Revisão e correção da extração pelo médico. Editável para sempre — não é prontuário, não tem janela de 30 min.",
+          "page_structure": {
+            "rota": "/pacientes/[id] — Dialog do visualizador (evolução da região criada em 1.3)",
+            "tipo_ui": "formulario",
+            "layout": "Dialog sobre a ficha — herdado de packages/ui",
+            "regioes": [
+              { "regiao": "aviso permanente", "componentes": ["banner de D41 com o texto do ImportedRecordBadge + 'o arquivo original é o documento válido' — origem: espelho de components/scribe/addendum-panel.tsx (mesmo padrão de aviso legal)"] },
+              { "regiao": "contexto", "componentes": ["nome do paciente destino em destaque — origem: novo (justificativa: pegar upload no paciente errado ANTES de salvar)"] },
+              { "regiao": "arquivo", "componentes": ["visualizador de imagem/PDF com zoom — origem: novo (justificativa: não existe visualizador de arquivo no produto)"] },
+              { "regiao": "campos", "componentes": ["form dos 13 campos canônicos — origem: espelho de components/scribe/review-client.tsx", "Textarea/Input de packages/ui"] },
+              { "regiao": "estados", "componentes": ["EXTRAINDO com o arquivo já visível", "FALHOU com o erro e ação de reprocessar", "salvando com botão desabilitado", "sucesso com toast"] }
+            ],
+            "dados": ["ImportedRecord com extraction", "nome do paciente"],
+            "referencia": "espelho de apps/web/components/scribe/review-client.tsx (mesma tarefa: revisar campos estruturados), mas SEM aprovação nem trava"
+          },
+          "caso_positivo": [
+            "1. Dialog em duas colunas: arquivo à esquerda, campos à direita.",
+            "2. Todo campo editável, a qualquer momento, sem janela.",
+            "3. Salvar chama updateImportedRecordExtraction e gera AuditLog.",
+            "4. Banner de D41 visível sem scroll.",
+            "5. Nome do paciente destino em destaque no topo.",
+            "6. Em 375px as colunas empilham e o arquivo fica colapsável."
+          ],
+          "casos_alternativos": [
+            "E se o estado for EXTRAINDO: mostrar processamento COM o arquivo já visível, campos desabilitados.",
+            "E se for FALHOU: mostrar o erro e a ação de reprocessar, com o arquivo acessível.",
+            "E se dois médicos editarem ao mesmo tempo: last-write-wins é aceitável (não é registro médico-legal), mas os dois salvamentos ficam no AuditLog.",
+            "E se o médico apagar todos os campos: permitido — a extração é conveniência, o arquivo permanece.",
+            "E se ele quiser converter isso num ProntuarioEntry: NÃO existe esse caminho. É o que D40 proíbe; pedido nesse sentido vira decisão de produto nova.",
+            "E se sair com alterações não salvas: aviso de dirty state (baseline formulario).",
+            "E se o servidor recusar o salvamento: erro exibido SEM perder o preenchimento.",
+            "E se a extração vier com campo que não existe no schema: descartar na borda, não renderizar campo fantasma."
+          ],
+          "acceptance_criteria": [
+            "— baseline tipo_ui=formulario de criterios-ui.md aplicado: validação inline por campo, submitting com botão desabilitado, erro de servidor sem perder preenchimento, sucesso com feedback, dirty state ao sair, operável por teclado —",
+            "Manual: editar, salvar, recarregar e o valor persiste",
+            "Manual: o banner de D41 está visível sem scroll",
+            "Revisão: não existe NENHUM botão que converta ImportedRecord em ProntuarioEntry",
+            "Manual: 375px — colunas empilham, arquivo colapsável",
+            "Teste: erro do servidor no salvamento mantém o preenchimento",
+            "Gate: conserta-design-ruim + acessibilidade (é formulário)"
+          ]
+        },
+        {
+          "id": "2.4",
+          "categoria": "database",
+          "descricao": "Registro importado entra na exportação clínica e no FHIR, com a tarja de D41.",
+          "caso_positivo": [
+            "1. Em apps/web/lib/export-package.ts, adicionar a pasta importados/ com os arquivos originais.",
+            "2. Incluir as extrações em registro.json, com campo declarando origem importada.",
+            "3. Acrescentar parágrafo ao LEIA-ME.txt (:351-357) explicando o que são esses arquivos e que NÃO passaram pelo fluxo de aprovação.",
+            "4. No PDF do pacote, marcar a seção de importados com tarja, espelhando o padrão de mock-signature.ts:62-68.",
+            "5. Em packages/core/src/fhir/bundle.ts, mapear como DocumentReference — NUNCA Composition assinada.",
+            "6. Incluir ImportedRecord no CLINICAL_EXPORT_OMISSIONS? NÃO — ele É exportado; o que segue omitido é transcrição bruta de áudio e rascunho de IA."
+          ],
+          "casos_alternativos": [
+            "E se não houver registro importado: a pasta não é criada e o LEIA-ME não menciona.",
+            "E se o arquivo tiver desaparecido do S3: o pacote registra a ausência em vez de falhar inteiro.",
+            "E se o pacote passar do teto com 50 fotos: aplicar o teto já existente do export e avisar qual arquivo ficou fora.",
+            "E se a extração for nula: exportar o arquivo sem seção de extração, sem placeholder vazio.",
+            "E se o Bundle FHIR não validar: falhar o teste, não exportar bundle inválido."
+          ],
+          "acceptance_criteria": [
+            "Teste: exportar paciente com 2 importados gera pasta importados/ com os 2 arquivos",
+            "Teste: o LEIA-ME.txt contém a frase de que não passaram por aprovação",
+            "Teste: o PDF do pacote tem a tarja na seção de importados",
+            "Teste: o Bundle FHIR valida e usa DocumentReference, não Composition",
+            "Teste: arquivo ausente no S3 → pacote gerado com registro da ausência"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "nome": "Migração em lote",
+      "descricao": "Uma clínica sobe 200 fotos e uma planilha de pacientes, e sai com o acervo dentro da Zyma sem duplicar ninguém.",
+      "input": ["sprints 1 e 2 done", "api_spec (bulkCreatePatients estendida)", "código atual do import-wizard", "blueprint da skill design-dashboards para a tela de migração"],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "teste de carga com 200 arquivos e planilha de 10.000 linhas com duplicatas propositais; acceptance criteria por feature; checklist de UI §4"
+      },
+      "gates": ["testar-sistema:features", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "gates_razao": "api_endpoint que grava dado pessoal em massa → piso escala para full. frontend injeta as duas skills de UI.",
+      "release": false,
+      "progress": "pending",
+      "entregavel": "Lote de 200 arquivos processado com progresso visível e retomada após fechar a aba; planilha de 10.000 linhas importada parcialmente com relatório por linha e zero duplicata.",
+      "progress": "standby",
+      "risco": "medio",
+      "pre_requisito": 2,
+      "user_stories_ref": [],
+      "standby": {
+        "desde": "2026-07-30",
+        "decidido_por": "dono do produto",
+        "razao": "Migração de acervo existe para justificar a clínica trocar de sistema. Enquanto o prontuário não tem assinatura ICP com validade jurídica (mock, aguardando retorno da BRy que não veio), migrar o acervo para a Zyma não resolve o problema da clínica — ela continua dependendo do papel. Construir o lote agora é investir na ponta errada da corrente.",
+        "escopo_do_congelamento": "APENAS o lote (features 3.1 e 3.2). Os sprints 1 e 2 estão mergeados em dev e o caminho de FOTO ÚNICA existe: anexar, extrair, revisar, exportar. Não desfazer.",
+        "descongelar_quando": "a assinatura ICP tiver validade real, ou a decisão de produto mudar.",
+        "revisitar_antes_de_descongelar": [
+          "P10 — teto de ai_imports. Hoje é 'unlimited' em todo plano (entitlements.ts:201) e o orçamento é free tier + crédito de IA.",
+          "Estratégia de storage — guardar original × comprimir no cliente × comprimir e expirar por janela (S3 lifecycle, que o projeto já usa em tmp-audio/ e exports/). A discussão de 30/07 concluiu que a premissa de D40 ('o arquivo é o registro') é imprecisa: o PAPEL é o registro, e a cópia na Zyma é referência — o que libera compressão e expiração. Confirmar com o jurídico.",
+          "A-1 — o pre_requisito_bloqueante abaixo continua válido."
+        ]
+      },
+      "pre_requisito_bloqueante": {
+        "id": "A-1",
+        "origem": "gate testar-sistema do sprint 1 (🟡, marcado lá como 'pré-Sprint 3')",
+        "problema": "ImportedRecord usa FK SIMPLES — schema.prisma:442, `@relation(fields: [patientId], references: [id])` — enquanto o resto do schema multi-tenant usa COMPOSTA: ConsultationSession (:267) e WhatsappConversation (:1373) fazem `@relation(fields: [tenantId, patientId], references: [tenantId, id])`.",
+        "por_que_agora": "No sprint 1 o QA provou que não era alcançável pela action, e a SPEC especificava a FK simples — então não se desviou unilateralmente (regra W2). Mas o sprint 3 vincula ARQUIVOS A PACIENTES EM LOTE, com patientId vindo de escolha do usuário numa lista de 200 itens. É exatamente a superfície onde um patientId de outro tenant causaria dano, e é a única que o banco não impediria hoje.",
+        "o_que_fazer": "Promover a FK para composta (tenantId, patientId), com migration. Antes da feature 3.1."
+      },
+      "bloqueio_de_escopo": {
+        "id": "P10",
+        "estado": "NÃO RESOLVIDO — e agora bloqueia a feature 3.1, não é mais só 'pendente'.",
+        "fato_no_codigo": "packages/contracts/src/entitlements.ts:201 define ai_imports_per_month: 'unlimited' em TODO plano (confirmado pelos testes em entitlements.test.ts:53,61,69,97). Só ZERO_ENTITLEMENTS tem 0 (:232), ou seja: sem assinatura ativa é zero, com assinatura ativa é ilimitado.",
+        "consequencia": "Dois itens da 3.1 ficam inexequíveis. O acceptance criterion 'o custo em franquia é mostrado antes da confirmação' não tem o que mostrar. E o caso alternativo 'E se 200 arquivos estourarem a franquia no meio: avisar ANTES de começar' é inatingível, porque nada estoura.",
+        "por_que_importa": "O AGENTS.md fixa o orçamento em free tier + crédito de IA. O sprint 3 é literalmente 'a clínica sobe 200 fotos'. Extração ilimitada mais lote grande é o cenário exato de queimar o crédito do mês na primeira migração.",
+        "saida_minima": "Definir max_ai_imports por plano (número, não 'unlimited') OU um teto por env lido pela action de lote. Sem um dos dois, implemente a 3.1 sem a região de custo e registre a lacuna — mas aí o entregável do sprint sai incompleto de propósito, e isso precisa ser decisão consciente, não descuido."
+      },
+      "heranca_do_sprint_2": [
+        "`reprocessImportedRecord` NÃO tem cap por registro (🟡 do gate de segurança do sprint 2, tracked como follow-up). O débito é idempotente por importedRecordId, então reprocessar nunca re-debita — mas cada reprocesso gasta chamada de IA de verdade. No lote isso piora: a 3.1 tem 'reprocessar só os que falharam' como acceptance criterion, sobre até 200 registros. O scribe resolveu com `registerAiRetry` (um retry por draft); espelhar antes de expor reprocesso em lote.",
+        "Existe `readImportedRecords` como leitor gated (F4). A tela de lote lê registros — usar o helper, não query direta, senão o guard reprova o lint.",
+        "P14 foi decidido no sprint 2 como MANUAL: não há runner em apps/web, os critérios de componente viraram verificação manual e o testável foi para o domínio (contracts/core). Mesma regra vale na 3.1 e na 3.2 — mas a 3.2 é `api_endpoint`, então dedupe, validação de CPF e importação parcial SÃO testáveis em contracts e devem ter teste de verdade.",
+        "Design 🟡 A3 do sprint 2: painel de arquivo em 375px pode gerar scroll aninhado. A 3.1 tem lista longa de arquivos em fluxo multietapa — mesmo risco, e agora com mais itens."
+      ],
+      "features": [
+        {
+          "id": "3.1",
+          "categoria": "frontend",
+          "tipo_ui": "fluxo_multietapa",
+          "descricao": "Upload em lote de registros com vínculo a paciente por etapa.",
+          "page_structure": {
+            "rota": "/pacientes/migracao",
+            "tipo_ui": "fluxo_multietapa",
+            "layout": "app/(app)/layout.tsx (AppShell) — herdado",
+            "regioes": [
+              { "regiao": "progresso", "componentes": ["indicador etapa N de M — origem: espelho de components/dashboard/patients/import-wizard.tsx (mesmo padrão de wizard)"] },
+              { "regiao": "etapa 1 — arquivos", "componentes": ["dropzone múltipla — origem: espelho de ledger-list.tsx:302-310", "lista de arquivos com miniatura e status"] },
+              { "regiao": "etapa 2 — vínculo", "componentes": ["Combobox de paciente por arquivo — origem: packages/ui/src/combobox.tsx (JÁ EXISTE, B16 — não recriar)", "ação 'criar paciente' inline"] },
+              { "regiao": "etapa 3 — resumo", "componentes": ["contagem de arquivos, custo em franquia, botão confirmar — origem: packages/ui"] },
+              { "regiao": "etapa 4 — progresso", "componentes": ["lista com estado por arquivo", "ação de reprocessar só os que falharam"] },
+              { "regiao": "estados", "componentes": ["skeleton na retomada", "vazio com CTA", "erro por arquivo com retry individual"] }
+            ],
+            "dados": ["lote persistido no servidor (não no cliente)", "ImportedRecord[] do lote", "franquia disponível de ai_imports"],
+            "referencia": "espelho estrutural de components/dashboard/patients/import-wizard.tsx; blueprint gerado pela skill design-dashboards antes de implementar"
+          },
+          "caso_positivo": [
+            "1. Etapa 1: subir N arquivos (teto de P11).",
+            "2. Etapa 2: associar cada arquivo a um paciente via Combobox; oferecer criar paciente sem sair do fluxo.",
+            "3. Etapa 3: mostrar o custo em franquia e exigir confirmação.",
+            "4. Etapa 4: fila processa em background com progresso por arquivo.",
+            "5. O estado do lote vive no SERVIDOR — fechar a aba e voltar retoma."
+          ],
+          "casos_alternativos": [
+            "E se o paciente ainda não existir: criar ali, no fluxo, sem perder o lote.",
+            "E se a extração falhar em alguns arquivos: o lote NÃO falha inteiro; reprocessar só os que falharam.",
+            "E se o usuário fechar a aba: o lote está no servidor e a retomada mostra o estado real.",
+            "E se a franquia não cobrir o lote: avisar ANTES de começar, com a conta, e oferecer subir menos arquivos.",
+            "E se voltar uma etapa: dados preservados (baseline fluxo_multietapa).",
+            "E se um arquivo for inválido: recusar aquele arquivo na etapa 1, não o lote.",
+            "E se a rede cair no meio do upload: retomar os pendentes, sem duplicar os que já subiram.",
+            "E se dois usuários da clínica abrirem lotes ao mesmo tempo: lotes independentes, sem interferência."
+          ],
+          "acceptance_criteria": [
+            "— baseline tipo_ui=fluxo_multietapa de criterios-ui.md aplicado: progresso visível (etapa N de M), voltar sem perder dados, validação por etapa, resumo antes da confirmação final —",
+            "Manual: 200 arquivos sobem sem travar a UI",
+            "Manual: fechar e reabrir a aba retoma o lote no estado correto",
+            "Manual: falha parcial permite reprocessar só o que falhou",
+            "Manual: o custo em franquia aparece antes da confirmação",
+            "Manual: 375px",
+            "Gate: conserta-design-ruim + acessibilidade"
+          ]
+        },
+        {
+          "id": "3.2",
+          "categoria": "api_endpoint",
+          "descricao": "Evoluir bulkCreatePatients: dedupe, mais colunas, importação parcial, CPF validado no servidor.",
+          "caso_positivo": [
+            "1. Em packages/contracts/src/patient.ts, subir o teto de 2000 para 10000 e acrescentar sexo, email, observacao e stageId ao ImportRowSchema.",
+            "2. Validar dígito verificador de CPF NO SERVIDOR — hoje só o wizard valida (patients.ts aceita string nullable).",
+            "3. Implementar dedupe: por CPF quando houver, e por nome+dataNascimento quando não. Detectar duplicata na própria planilha E contra a base.",
+            "4. Trocar tudo-ou-nada por importação PARCIAL: gravar as linhas válidas e devolver { criados, atualizados, recusados: [{ linha, motivo }] }.",
+            "5. Processar em lotes dentro da transação para não estourar timeout com 10.000 linhas.",
+            "6. Parâmetro onDuplicate: PULAR | ATUALIZAR (default PULAR — ver P13).",
+            "7. No wizard, marcar cada linha do preview como nova, duplicada-na-planilha ou já-cadastrada, com escolha por linha.",
+            "8. Estender o guessMapping (import-wizard.tsx:56-64) para os cabeçalhos novos.",
+            "9. AuditLog patients.imported com { criados, atualizados, recusados }."
+          ],
+          "casos_alternativos": [
+            "E se a mesma pessoa aparecer duas vezes na planilha: detectar antes de gravar e marcar no preview.",
+            "E se o CPF já existir na base: comportamento de onDuplicate; NUNCA sobrescrever silenciosamente.",
+            "E se o CPF tiver dígito verificador inválido: recusar a LINHA com motivo, não a planilha.",
+            "E se a planilha tiver mais de 10.000 linhas: 400 com mensagem sobre o teto e sugestão de dividir.",
+            "E se nenhuma linha for aproveitável: 422, para distinguir de sucesso parcial.",
+            "E se o cabeçalho estiver em inglês ou sem acento: guessMapping cobre por regex.",
+            "E se a data de nascimento vier em formato ambíguo (01/02/2020): declarar o formato esperado no modelo baixável e recusar o ambíguo com motivo.",
+            "E se o stageId apontar para estágio de outro tenant: recusar a linha.",
+            "E se o papel for SECRETARIA: permitido (patient:create inclui SECRETARIA) — não restringir sem decisão.",
+            "E se a transação falhar no lote 7 de 10: as linhas dos lotes anteriores permanecem, e o relatório diz onde parou.",
+            "E se o payload passar do limite de tamanho: rejeitar antes de processar."
+          ],
+          "acceptance_criteria": [
+            "Teste: planilha com 3 linhas duplicadas entre si sinaliza as 3 no preview",
+            "Teste: CPF já cadastrado é sinalizado como existente e respeita onDuplicate",
+            "Teste: planilha de 10 linhas com 3 inválidas importa 7 e reporta as 3 COM número de linha",
+            "Teste: CPF com dígito verificador errado é recusado NO SERVIDOR",
+            "Teste: 10.001 linhas → 400 com mensagem de teto",
+            "Teste: nenhuma linha válida → 422",
+            "Comando: teste de carga com 10.000 linhas → conclui sem timeout",
+            "Revisão: AuditLog registra criados, atualizados e recusados"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "nome": "Canal de suporte (lado do usuário)",
+      "descricao": "Usuário abre chamado dentro do app, acompanha o status e recebe a resposta por e-mail e no sino.",
+      "input": ["data_models (SupportTicket, SupportMessage)", "api_spec (createSupportTicket, replySupportTicket)", "decisão D44", "apps/web/lib/email-templates.ts (criado no B1)"],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "teste de isolamento entre tenants; teste de envio de e-mail com o provedor mockado; acceptance criteria por feature; checklist de UI §4"
+      },
+      "gates": ["testar-sistema:features", "verificar-seguranca:full", "testar-sistema:falhas", "conserta-design-ruim", "acessibilidade"],
+      "gates_razao": "database + api_endpoint com dado pessoal (o corpo do ticket pode conter PHI mesmo com o aviso) → full. integracao (e-mail) injeta testar-sistema:falhas. frontend injeta as duas de UI.",
+      "release": false,
+      "progress": "pending",
+      "entregavel": "Chamado aberto em /suporte aparece na lista, a resposta do admin chega por e-mail e no sino, e chamado de outro tenant não é acessível nem por URL direta.",
+      "risco": "baixo",
+      "pre_requisito": null,
+      "user_stories_ref": [],
+      "nota_de_sequencia": "Os modelos nascem AQUI. SPEC-ADMIN-OPERACAO sprint 3 consome. Executar o admin antes trava a fase.",
+      "features": [
+        {
+          "id": "4.1",
+          "categoria": "database",
+          "descricao": "Modelos de suporte — não existe nada disso no schema hoje.",
+          "caso_positivo": [
+            "1. Migration aditiva com SupportTicket, SupportMessage e os enums, conforme data_models.schema.",
+            "2. RLS por tenant em SupportTicket; SupportMessage herda o escopo por ticketId.",
+            "3. Índices (tenantId, status), (status, lastMessageAt) e (ticketId, createdAt).",
+            "4. ADICIONAR as duas tabelas à allowlist de apps/admin/scripts/check-admin-access.mjs — sem isso o lint do admin reprova quando ele for consumi-las no sprint 3 da outra SPEC.",
+            "5. lastMessageAt atualizado em toda mensagem nova, na mesma transação.",
+            "6. MATRIZ DE PERMISSÃO (D45): adicionar o recurso `support` em packages/contracts/src/permissions.ts, com as ações ['create','read_own','read_all']. ADMIN recebe as três; MEDICO e SECRETARIA recebem ['create','read_own']. ADMIN,MEDICO herda read_all pela união de papéis — NÃO criar caso especial. Cobrir em permissions.test.ts junto das outras regras."
+          ],
+          "casos_alternativos": [
+            "E se o usuário que abriu for removido da clínica: o chamado permanece, com openedByUserId preservado.",
+            "E se a clínica cancelar a assinatura: o histórico permanece.",
+            "E se alguém tentar ler ticket de outro tenant por ID direto: RLS retorna vazio — é caso de TESTE, não de confiança.",
+            "E se a FK de ticketId for violada: erro de negócio, não 500.",
+            "E se a migration falhar: aditiva e sem DROP; rollback testado.",
+            "E se duas mensagens chegarem simultaneamente: lastMessageAt fica com a mais recente (comparação, não sobrescrita cega)."
+          ],
+          "acceptance_criteria": [
+            "Comando: pnpm --filter db migrate → exit code 0, e rollback limpo",
+            "Teste: leitura cross-tenant de SupportTicket retorna vazio",
+            "Comando: pnpm --filter admin lint → exit code 0 com as tabelas na allowlist",
+            "Teste: nova mensagem atualiza lastMessageAt na mesma transação",
+            "Teste (permissions.test.ts): can('ADMIN','support','read_all') true · can('MEDICO','support','read_all') false · can('SECRETARIA','support','read_all') false · can('ADMIN,MEDICO','support','read_all') true (pela UNIÃO de papéis, sem caso especial) · os quatro papéis têm 'create' e 'read_own'"
+          ]
+        },
+        {
+          "id": "4.2",
+          "categoria": "frontend",
+          "tipo_ui": "listagem",
+          "descricao": "Rota /suporte: abrir chamado, listar, ler thread e responder.",
+          "page_structure": {
+            "rota": "/suporte",
+            "tipo_ui": "listagem",
+            "layout": "app/(app)/layout.tsx (AppShell) — herdado, com skipBillingGate",
+            "regioes": [
+              { "regiao": "header da página", "componentes": ["PageHeader com título e contagem — origem: components/dashboard/page-header.tsx", "botão 'Novo chamado' — origem: packages/ui"] },
+              { "regiao": "toolbar", "componentes": ["filtro de status — origem: espelho de app/(app)/encontros/page.tsx (filtro em searchParams)", "ordenação por última mensagem"] },
+              { "regiao": "conteúdo", "componentes": ["lista de Card com assunto, categoria, status e tempo relativo — origem: packages/ui", "paginação — origem: packages/ui/pagination"] },
+              { "regiao": "thread", "componentes": ["TicketThread — origem: novo (justificativa: não existe componente de conversa no produto)", "Textarea de resposta — origem: packages/ui", "aviso de não escrever dado de paciente — origem: espelho de apps/site/components/contact-form.tsx:167-170"] },
+              { "regiao": "estados", "componentes": ["skeleton de 5 cards", "vazio com CTA 'Abrir o primeiro chamado' (botão FUNCIONAL)", "erro com retry"] }
+            ],
+            "dados": ["SupportTicket[] do tenant com contagem de mensagens", "SupportMessage[] do ticket aberto"],
+            "referencia": "espelho de app/(app)/encontros/page.tsx para o padrão de listagem com filtro em URL; blueprint da skill design-dashboards antes de implementar"
+          },
+          "caso_positivo": [
+            "1. Criar app/(app)/suporte/page.tsx com skipBillingGate, espelhando ajustes/perfil/page.tsx:19.",
+            "2. Formulário de abertura: categoria, assunto, descrição. SEM anexo (D44).",
+            "3. Aviso visível de não escrever nome nem dado de paciente.",
+            "4. Lista respeita D45: MEDICO e SECRETARIA veem só o que abriram; ADMIN e ADMIN,MEDICO veem todos do tenant. O filtro vem do `where` de listSupportTickets, NUNCA de filtragem no cliente. A UI usa o campo `escopo` da resposta para rotular o que está mostrando ('Seus chamados' × 'Chamados da clínica') em vez de recalcular a regra. Filtro de status em searchParams.",
+            "5. Thread em ordem cronológica, datas via lib/date-format.ts.",
+            "6. Responder em chamado aberto.",
+            "7. Adicionar 'Suporte' ao nav (components/dashboard/nav.ts) e substituir os mailto: de app/(app)/ajuda/page.tsx:95 e ajustes/cobranca/page.tsx:145."
+          ],
+          "casos_alternativos": [
+            "E se não houver chamado: estado vazio com CTA FUNCIONAL (lição do B12).",
+            "E se o usuário escrever dado de paciente mesmo assim: o produto não impede; o aviso e o teto de 5.000 caracteres são a mitigação, igual ao formulário do site.",
+            "E se o chamado estiver FECHADO: leitura permanece, resposta bloqueada, com ação de reabrir.",
+            "E se a assinatura do tenant estiver inativa: /suporte CONTINUA acessível — é justamente quando a pessoa precisa falar com alguém.",
+            "E se o corpo passar de 5.000 caracteres: contador e bloqueio no cliente, 400 no servidor.",
+            "E se o ticket for de outro tenant por URL direta: 404 amigável, sem revelar existência.",
+            "E se o envio falhar: erro exibido sem perder o texto digitado.",
+            "E se o usuário estiver offline: comportamento offline definido.",
+            "E se houver 200 chamados: paginação server-side com contagem total."
+          ],
+          "acceptance_criteria": [
+            "— baseline tipo_ui=listagem de criterios-ui.md aplicado: busca textual com debounce ≥300ms, filtros do domínio (status, categoria), paginação server-side com contagem total, ordenação nas colunas-chave, estados loading/vazio-com-CTA/erro-com-retry, mobile em cards empilhados —",
+            "Manual: abrir chamado, ver na lista, receber resposta do admin e ler no app",
+            "Teste: ticket de outro tenant → 404, nem por URL direta",
+            "Teste (D45, um por papel): MEDICO que abriu 1 chamado enxerga 1, mesmo havendo 5 no tenant · SECRETARIA idem · ADMIN enxerga os 5 · ADMIN,MEDICO enxerga os 5",
+            "Teste (IDOR de papel): MEDICO acessando por URL direta o ticketId de um chamado da SECRETARIA do MESMO tenant recebe 404 — idêntico ao de tenant errado. 403 confirmaria que o recurso existe.",
+            "Teste: MEDICO não consegue responder em ticket que não vê (mesma regra de leitura)",
+            "Revisão: o filtro de visibilidade está no `where` da query, não em .filter() no componente",
+            "Manual: /suporte funciona com assinatura inativa",
+            "Manual: as 4 situações renderizadas; 375px",
+            "Revisão: nenhum mailto: de suporte sobrou no app",
+            "Gate: conserta-design-ruim + acessibilidade (tem formulário)"
+          ]
+        },
+        {
+          "id": "4.3",
+          "categoria": "integracao",
+          "descricao": "Notificação de resposta por e-mail e no sino.",
+          "caso_positivo": [
+            "1. Resposta do admin dispara e-mail para quem abriu, usando os templates branded de apps/web/lib/email-templates.ts (B1).",
+            "2. Criar Notification tipo suporte_respondido para o autor, aparecendo no NotificationsMenu existente.",
+            "3. O e-mail NÃO transporta o corpo da resposta — leva o aviso e o link. Coerente com o produto nunca logar corpo de mensagem.",
+            "4. captureIssue no Sentry em falha de e-mail (o caminho já ganhou isso no B1)."
+          ],
+          "casos_alternativos": [
+            "E se o e-mail falhar: captureIssue no Sentry e a notificação in-app continua valendo — não perder o aviso por causa do provedor.",
+            "E se o autor não estiver mais na clínica: não enviar, e registrar o motivo.",
+            "E se houver 5 respostas seguidas: agrupar, não mandar 5 e-mails.",
+            "E se o Resend responder 429: retry com backoff, e a notificação in-app não espera o e-mail.",
+            "E se RESEND_API_KEY estiver ausente: o stub do apps/web loga e NÃO finge sucesso silencioso na UI (lição do formulário do site).",
+            "E se o provedor demorar: timeout explícito, e o envio não bloqueia a resposta do admin."
+          ],
+          "acceptance_criteria": [
+            "Teste: resposta do admin gera e-mail e Notification",
+            "Teste: falha de e-mail não impede a Notification e é capturada no Sentry",
+            "Revisão: o e-mail não contém o corpo da resposta",
+            "Teste: 5 respostas em sequência geram 1 e-mail agrupado",
+            "Gate: testar-sistema:falhas cobre provedor fora e 429"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "nome": "Pentest — apps/web e apps/site",
+      "descricao": "Teste ofensivo contra a própria aplicação, cobrindo as superfícies criadas nesta SPEC e as das correções B1-B33.",
+      "input": ["sprints 1-4 done", "docs/BUGS.md (follow-ups não feitos)", "docs/REGRA-ACESSO-DADO-CLINICO.md", "relatório de sprints anteriores"],
+      "coder_agent_id": "security-auditor",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "relatório com um verdicto por alvo (não explorável | explorável com PoC | inconclusivo); todo achado 🔴/🟡 vira linha em docs/BUGS.md com reprodução; o teste de prompt injection por imagem entra na suíte permanente"
+      },
+      "gates": ["testar-sistema:features", "verificar-seguranca:auth"],
+      "gates_razao": "Features de categoria auth injetam verificar-seguranca:auth em full. O `pentest` NÃO é gate automático — está aqui como sprint porque o dono pediu explicitamente (autofill-por-categoria.md).",
+      "modo": "OPT-IN, contra ambiente de preview do próprio time — nunca contra terceiro.",
+      "release": false,
+      "progress": "pending",
+      "entregavel": "Relatório de achados classificados por impacto em dado clínico, pronto para virar entrada de corrigir-bugs.",
+      "risco": "alto",
+      "pre_requisito": 4,
+      "user_stories_ref": [],
+      "features": [
+        {
+          "id": "5.1",
+          "categoria": "auth",
+          "descricao": "Vetores criados por esta SPEC.",
+          "caso_positivo": [
+            "1. UPLOAD: magic bytes vs mime declarado; path traversal na chave do S3; decompression bomb em PDF; EXIF com geolocalização preservado no arquivo servido; content-type errado na resposta permitindo XSS via arquivo; SSRF se algum caminho aceitar URL.",
+            "2. PROMPT INJECTION POR IMAGEM: fixture com instrução embutida no papel fotografado. É o vetor novo e menos óbvio do produto.",
+            "3. IDOR em ImportedRecord: outro tenant e outro paciente do mesmo tenant.",
+            "4. IDOR em SupportTicket: ler chamado de outro tenant.",
+            "5. XSS armazenado: corpo do ticket e extração editada — os dois são texto livre renderizado depois.",
+            "6. Franquia: burlar o débito reenviando o job ou cancelando no meio.",
+            "7. Signed URL do S3: TTL efetivo, e se a URL de um tenant serve arquivo de outro."
+          ],
+          "casos_alternativos": [
+            "E se um alvo não for reproduzível no preview: registrar como inconclusivo com o que foi tentado — nunca declarar seguro sem prova.",
+            "E se um achado exigir credencial de outro tenant: criar dois tenants de teste, não pedir dado real.",
+            "E se um achado for explorável: PoC mínimo, sem exfiltrar dado real, e escalada imediata para corrigir-bugs."
+          ],
+          "acceptance_criteria": [
+            "Cada um dos 7 alvos com verdicto explícito",
+            "Todo achado 🔴/🟡 com linha em docs/BUGS.md e reprodução",
+            "O teste de prompt injection por imagem está na suíte permanente, não só no relatório",
+            "Nenhum dado real de paciente usado como fixture"
+          ]
+        },
+        {
+          "id": "5.2",
+          "categoria": "auth",
+          "descricao": "Superfícies das correções B1-B33 e do produto como um todo.",
+          "caso_positivo": [
+            "1. Dono da clínica (B23): isOwnerProtectedFrom cobre updateMemberRole e removeMember — procurar contorno. docs/BUGS.md registra que cancelar assinatura e exportar acervo seguem liberados a QUALQUER ADMIN, não só ao dono.",
+            "2. RBAC das actions novas: note-templates.ts (prontuario:create), patients.ts (archive/delete).",
+            "3. Workers: whatsapp-sweep e scribe aceitam POST assinado do QStash — confirmar que a assinatura é verificada ANTES de qualquer efeito e que não há caminho não autenticado.",
+            "4. Campos server-only: ownerUserId com input:false — tentar setar via payload de update.",
+            "5. PatientShareLink: é a ÚNICA tabela com tenantId FORA da migration de RLS (aviso em schema.prisma:432-435). Alvo prioritário.",
+            "6. Rate limit: Map em memória, teto por instância em serverless — burlar os limites de export (5/h por paciente, 1/24h por clínica).",
+            "7. Trava de 30 min do prontuário: editar entry travada por caminho alternativo (anamnese, adendo, action direta).",
+            "8. clinical-access: o guard de build cobre todos os caminhos novos desta SPEC?",
+            "9. apps/site: formulário de contato e a rota /evento se existir — honeypot, rate limit, injeção de header no e-mail."
+          ],
+          "casos_alternativos": [
+            "E se o guard de build for contornável por import indireto: é achado 🔴 — o guard é a única garantia estrutural da regra de dado clínico.",
+            "E se o rate limit for burlável: classificar por impacto (export de acervo clínico é 🔴; contato do site é 🟡).",
+            "E se PatientShareLink estiver de fato sem RLS: 🔴 imediato."
+          ],
+          "acceptance_criteria": [
+            "Cada um dos 9 alvos com verdicto",
+            "Conclusão explícita sobre PatientShareLink e RLS",
+            "Conclusão explícita sobre o guard de clinical-access cobrir as superfícies novas",
+            "Achados priorizados por impacto em dado clínico, não por CVSS genérico"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "nome": "Revisão de UI/UX do apps/web",
+      "descricao": "Passada de design nas superfícies novas e nas dívidas do beta, com a skill design-dashboards.",
+      "input": ["sprint 5 done e achados 🔴 corrigidos", "docs/design-system-app.md", "packages/ui/src/styles/theme.css", "blueprints gerados nos sprints anteriores"],
+      "coder_agent_id": "frontend-developer",
+      "evaluator": {
+        "agente": "design-review",
+        "como": "checklist de criterios-ui.md §4 em TODA tela tocada, mais a autoauditoria do Passo 7 da skill design-dashboards (regiões implementadas, 4 situações por bloco, tokens, cards com CTA de ≤2 palavras, gráfico com título-pergunta, tabela com piso mínimo, 375px real, interativo funcionando)"
+      },
+      "gates": ["testar-sistema:features", "conserta-design-ruim", "acessibilidade"],
+      "gates_razao": "Sprint puramente frontend. Fecha a fase do produto voltado ao usuário antes de o trabalho migrar para o admin — por isso release:true e o bloco de fechamento em full.",
+      "release": true,
+      "progress": "pending",
+      "entregavel": "As 8 superfícies novas e as 2 dívidas do beta revisadas, com evidência (antes/depois em 375px e desktop) e gates verdes.",
+      "risco": "baixo",
+      "pre_requisito": 5,
+      "user_stories_ref": [],
+      "features": [
+        {
+          "id": "6.1",
+          "categoria": "frontend",
+          "tipo_ui": "dashboard",
+          "descricao": "Revisão de design das superfícies novas e das dívidas do beta.",
+          "caso_positivo": [
+            "1. Rodar a skill design-dashboards (Passos 1-2) sobre a tela de Início e a ficha do paciente, gerando blueprint antes de mexer.",
+            "2. Revisar as superfícies novas desta SPEC: visualizador de registro importado com extração lado a lado (a mais densa), fluxo de migração em lote, preview do import-wizard com 3 estados por linha (o ponto de risco), canal de suporte.",
+            "3. Revisar as superfícies novas das correções: Combobox (B16 — teclado, foco, mobile), editor de modelos de nota (B26 — 13 campos em seções), 4º card 'Por ditado' (B27), e-mails branded (B1).",
+            "4. Revisar as dívidas do beta: prévia da Visão geral do paciente (B15) e densidade/hierarquia do dashboard.",
+            "5. E-mails: verificar renderização REAL no Gmail e no Outlook, não só no preview.",
+            "6. Rodar conserta-design-ruim e acessibilidade como passada final."
+          ],
+          "casos_alternativos": [
+            "E se uma tela precisar de tabela: consumir packages/ui/src/table.tsx do sprint 1 de SPEC-ADMIN-OPERACAO; se ele ainda não existir, o sprint fica BLOQUEADO nessa tela — não recriar tabela à mão.",
+            "E se o blueprint da design-dashboards divergir do que está implementado: o blueprint vence, e a divergência é registrada.",
+            "E se um e-mail quebrar no Outlook: corrigir com tabela e CSS inline; Outlook não é caso de borda, é metade da base.",
+            "E se a revisão revelar problema estrutural (não cosmético): virar linha em docs/BUGS.md, não gambiarra de CSS.",
+            "E se dark mode regredir em alguma tela: bloqueia o done — funciona hoje e não pode piorar."
+          ],
+          "acceptance_criteria": [
+            "— baseline tipo_ui=dashboard de criterios-ui.md aplicado: hierarquia KPIs → gráficos → tabelas, filtro global de período afetando os widgets, estados vazio/carregando POR widget, todo gráfico respondendo uma pergunta nomeável com tooltip de valor exato —",
+            "Cada uma das 10 superfícies com evidência antes/depois em 375px e desktop",
+            "Zero cor/espaçamento/fonte hardcoded fora dos tokens de packages/ui/src/styles/theme.css",
+            "As 4 situações renderizadas em toda tela tocada",
+            "E-mails verificados no Gmail e no Outlook reais",
+            "Dark mode íntegro, incluindo scrollbar",
+            "Gate: conserta-design-ruim e acessibilidade verdes",
+            "Release: bloco de fechamento em full — testar-sistema Passos 1-4 + verificar-seguranca completa + configurar-ci-cd se a pipeline não garantir lint antes do deploy"
+          ]
+        }
+      ]
+    }
+  ],
+  "decisoes_pendentes_do_dono": [
+    { "id": "P10", "sprint": 2, "feature": "2.2", "pergunta": "Qual o custo por página de extração, e ele entra na franquia atual ou vira cobrança separada?", "impacto": "alto — define se migrar acervo é grátis, cobrado por página, ou um pacote de onboarding vendável" },
+    { "id": "P11", "sprint": 3, "feature": "3.1", "pergunta": "Teto de arquivos por lote de migração?", "impacto": "medio" },
+    { "id": "P12", "sprint": 4, "feature": "4.2", "pergunta": "A lista de chamados mostra os do tenant inteiro ou só os do próprio usuário?", "impacto": "medio", "estado": "RESOLVIDA em 30/07/2026 — virou a decisão D45: visibilidade por papel (MEDICO e SECRETARIA veem o próprio; ADMIN e ADMIN,MEDICO veem tudo)." },
+    { "id": "P13", "sprint": 3, "feature": "3.2", "pergunta": "CPF já cadastrado na importação: PULAR ou ATUALIZAR por default?", "impacto": "medio — atualizar pode sobrescrever dado bom com dado velho da planilha" },
+    { "id": "P14", "sprint": 2, "feature": "2.3", "pergunta": "Entra vitest+RTL em apps/web, ou os acceptance criteria de componente viram manuais?", "impacto": "alto para a qualidade dos ACs — hoje o app não tem runner, e AC que ninguém executa é AC decorativo. RTL e jsdom já existem no monorepo via packages/ui, então o custo de ligar é baixo; o custo de não ligar cresce a cada sprint de frontend." }
+  ],
+  "gaps_conhecidos": [
+    "Não há PRD: user_stories_ref está vazio em todos os sprints. As decisões D40-D44 substituem a rastreabilidade. Se a fase crescer, rodar criar-prd e retroalimentar.",
+    "coder_agent_id usa nomes genéricos (backend-developer, fullstack-developer, frontend-developer, security-auditor). Confirmar que existem em .claude/agents/ do projeto — o BUGS.md menciona security-auditor e design-review, os outros precisam de verificação.",
+    "Follow-ups do B1-B33 não feitos que esta SPEC NÃO resolve: Upstash no rate-limit, busca de paciente no servidor (o take:1000 continua), persistir chunks de áudio contra F5, alerta Sentry para tenant INCOMPLETE, cancelar assinatura restrito ao dono."
+  ]
+}

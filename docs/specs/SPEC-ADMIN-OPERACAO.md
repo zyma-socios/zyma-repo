@@ -1,0 +1,459 @@
+# SPEC — Zyma · apps/admin (operação) (v2.0 · rascunho)
+
+> Fonte canônica: `SPEC-ADMIN-OPERACAO.json` · PRD: `docs/PRD-ADMIN.md` (cobre só o painel v1 — ver gaps)
+> Escopo: lançamento de avisos, controle do suporte, controle de cupons, revisão de UI/UX e pentest do painel.
+> `apps/web` e `apps/site` têm SPEC própria: `SPEC-WEB-SITE.json`. Contexto e inventário: `docs/DESIGN-ADMIN.md`.
+
+⚠️ **Dependência dura:** o **Sprint 3** precisa de `SupportTicket` e `SupportMessage`, criados no **Sprint 4 de `SPEC-WEB-SITE`**. Sem eles não há o que operar. Rodar esta SPEC antes daquela deixa a fase parada.
+
+---
+
+## Princípios herdados
+
+- **O admin não vê dado clínico.** O guard `apps/admin/scripts/check-admin-access.mjs` reprova o **lint** — não o build; `:45-46` declara isso — se qualquer arquivo importar `@repo/db` fora de `lib/business-data-access.ts`. Há 4 exceções registradas. **Toda tabela nova entra na allowlist.**
+- **Auditoria é fail-closed.** `recordAdminAudit` roda *antes* de toda leitura e na mesma transação de toda escrita. Sem auditoria, sem dado.
+- **`AdminUser` não tem `role`.** Todo admin tem os mesmos poderes. Vira dívida crítica quando entrar suporte (D53, DIV1).
+- Entra o que alguém vai usar numa segunda-feira, não o que fica bonito num print.
+
+## Quem roda o quê (convenção de avaliação)
+
+O `evaluator` **executa** os acceptance criteria e **cobra** que os gates rodaram — mas não roda os gates nem conserta nada (`.claude/agents/evaluator.md:20-28`). Donos: `testar-sistema:*` → `qa-tester` · `verificar-seguranca:*` → `security-auditor` · `conserta-design-ruim` e `acessibilidade` → `design-review` + o coder de frontend.
+
+Nos sprints 1 e 5 o `design-review` aparece como avaliador porque a entrega **é** visual — mas quem fecha o `progress` continua sendo o `evaluator`.
+
+## Decisões
+
+| # | Decisão | Razão curta | Dono |
+|---|---|---|---|
+| **D50** | `Announcement` é modelo **global**, não reuso de `Notification`; entrega é fan-out na **leitura** | `Notification` (`schema.prisma:587-604`) é escopada a `tenantId` **e** `userId`, gerada por regra diária, sem autoria, janela, segmentação ou estado. Aviso global exigiria uma linha por usuário de cada clínica — e está sob RLS, fora do alcance do admin | Zyma 29/07 |
+| **D51** | Cupom com **CRUD completo**, mas o Stripe continua sendo a verdade — **nenhuma tabela local** | Decisão do dono. Duplicar cupom no banco = duas fontes de verdade para algo que cobra dinheiro. **Preço:** herda o órfão de `plans.ts:188-211`, e aqui o órfão é um **desconto ativo invisível** | Zyma 29/07 |
+| **D52** | `packages/ui/src/table.tsx` entra **antes** das telas | Três telas desta SPEC precisam de tabela, e a de clientes já reescreve `<table>` à mão (`clients-table.tsx:8`). O componente serve o `apps/web` também — o sprint 6 daquela SPEC depende dele | Zyma 29/07 |
+| **D53** | RBAC **não** entra nesta fase, mas **bloqueia** a entrada da primeira pessoa de suporte | Hoje quem responde ticket também altera preço, concede entitlement e — do sprint 4 — cria cupom. Com três sócios é aceitável; com a primeira contratação, não | Zyma 29/07 |
+
+---
+
+## Stack
+
+| Tecnologia | Versão | Razão | Decisão |
+|---|---|---|---|
+| Next.js | 16.2.0 | mesma do web; app separado na porta 3002 com auth própria | — |
+| Stripe SDK | em `apps/admin/lib/stripe-admin.ts` | cupom é criado e desativado direto na API; a verdade mora lá | D51 |
+| packages/ui | workspace | o admin importa o **mesmo** `theme.css` do web (`globals.css` tem 6 linhas) e usa 15 dos 26 componentes; componente novo serve os dois apps | D52 |
+
+---
+
+## Data Models
+
+```prisma
+/// Aviso de plataforma. GLOBAL de propósito: sem tenantId (D50). RLS não se
+/// aplica — a entrega é fan-out na LEITURA, o app resolve quais avisos valem
+/// para o tenant. Mesma justificativa de AdminAuditLog, que também é global.
+model Announcement {
+  id               String   @id @default(cuid())
+  title            String
+  body             String
+  kind             AnnouncementKind
+  /// { tipo: 'TODOS' } | { tipo: 'PLANO', planos: string[] }
+  /// | { tipo: 'STATUS_ASSINATURA', status: string[] }
+  audience         Json
+  startsAt         DateTime
+  endsAt           DateTime?
+  state            AnnouncementState @default(RASCUNHO)
+  /// AdminUser.id. Sem cascade: a autoria sobrevive à remoção da conta,
+  /// mesmo padrão de AdminAuditLog.
+  createdByAdminId String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  reads AnnouncementRead[]
+
+  @@index([state, startsAt])
+}
+
+/// Só existe se P21 for SIM. Sem ela, o dispensar vive em localStorage.
+model AnnouncementRead {
+  id             String   @id @default(cuid())
+  announcementId String
+  userId         String
+  readAt         DateTime @default(now())
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, userId])
+}
+
+enum AnnouncementKind  { NOVIDADE MANUTENCAO AVISO }
+enum AnnouncementState { RASCUNHO PUBLICADO ARQUIVADO }
+```
+
+**Relações**
+
+- `Announcement 1:N AnnouncementRead` — `onDelete: Cascade`
+- `Announcement N:1 AdminUser` por `createdByAdminId`, **sem FK e sem cascade** — a autoria sobrevive à remoção da conta, mesmo padrão de `AdminAuditLog` (`schema.prisma:1469-1471`)
+- `Announcement` **não** se relaciona com `organization` nem com `user` do web — é global e resolvido na leitura (D50)
+- `SupportTicket` / `SupportMessage`: definidos em `SPEC-WEB-SITE`. Esta SPEC apenas **lê** e escreve mensagens de `authorType=ADMIN`.
+
+**Alterações em modelos existentes:** nenhuma. Cupom não tem tabela (D51). `AdminUser` **não** ganha `role` nesta fase (D53).
+
+**RLS:** `Announcement` e `AnnouncementRead` são **globais** — não entram na migration de RLS por tenant. Documentar no doc-comment para não parecer esquecimento, seguindo `AdminAuditLog` (`schema.prisma:1460-1463`). Ambas entram na allowlist do guard.
+
+---
+
+## API
+
+Server actions do admin. **Toda** leitura passa por `lib/business-data-access.ts` — o único ponto autorizado a importar `@repo/db`. `auth` de todas: `requireAdminContext()` (sessão de `AdminUser` + 2FA TOTP ativo, fail-closed em `admin-context.ts:58-59`).
+
+### `saveAnnouncement(input)` · `lib/actions/announcements.ts`
+
+`{ id|null, title (3-120), body (10-2000), kind, audience, startsAt, endsAt|null }` → `{ ok, data: { id, clinicasAlcancadas } }`
+
+| Status | Significado |
+|---|---|
+| 400 | título/corpo fora dos limites, `audience` malformada |
+| 401 | sem sessão de admin ou 2FA inativo |
+| 403 | **não se aplica** — não há RBAC no admin (DIV1) |
+| 404 | `id` informado não existe |
+| 422 | `endsAt` anterior a `startsAt` |
+| 429 / 500 | rate limit / erro interno — **se a auditoria falhar, a escrita não acontece** |
+
+`recordAdminAudit announcement.created|.updated` na mesma transação. Adicionar as ações ao union de `admin-audit.ts:35-48`.
+
+### `publishAnnouncement(input)` · `lib/actions/announcements.ts`
+
+`{ id }` → `{ ok, data: { clinicasAlcancadas } }` · erros: 400, 401, 404, 422 (já publicado ou arquivado), 500.
+Retorna a contagem **antes** de confirmar, para a UI mostrar quantas clínicas recebem.
+
+### `listSupportTickets(input)` · `lib/actions/support.ts`
+
+`{ status|null, category|null, page, pageSize (1-200, default 50) }` → `{ ok, data: { rows, total } }` · erros: 400, 401, 429, 500.
+
+**Ordenação padrão: mais antigo sem resposta primeiro.** Paginação **real no banco** — não repetir o `slice` em memória de `business-data-access.ts:231-250`. `recordAdminAudit support.listed` **antes** da query. **Nenhuma leitura de tabela clínica.**
+
+### `replyToTicket(input)` · `lib/actions/support.ts`
+
+`{ ticketId, body (1-5000), novoStatus|null }` → `{ ok: true }`
+
+| Status | Significado |
+|---|---|
+| 400 | corpo vazio ou acima do teto |
+| 401 | sem sessão/2FA |
+| 404 | ticket não existe |
+| 422 | **não se aplica** — admin responde em qualquer status |
+| 500 | erro interno; **falha do e-mail não derruba a resposta** (vai para o Sentry) |
+
+Cria `SupportMessage` com `authorType=ADMIN`, atualiza `lastMessageAt` e status na mesma transação, e dispara e-mail + `Notification` do lado do web (`SPEC-WEB-SITE` 4.3).
+
+### `listCoupons()` · `lib/actions/coupons.ts`
+
+`{}` → `{ ok, data: { modo: 'test'|'live', rows } }` · erros: 401, 429 (rate limit do Stripe, mensagem clara), 500 (erro **traduzido**, nunca a mensagem crua da API).
+`modo` vem da chave e é exibido **em destaque** — criar cupom achando que é produção e não ser é erro caro.
+
+### `createCoupon(input)` · `lib/actions/coupons.ts`
+
+`{ code (3-40, A-Z0-9), percentOff|null, amountOffCents|null, duration, durationInMonths|null, maxRedemptions|null, redeemBy|null }` → `{ ok, data: { couponId, promotionCode } }`
+
+| Status | Significado |
+|---|---|
+| 400 | `percentOff` **e** `amountOffCents` juntos (mutuamente exclusivos), ou `duration=repeating` sem `durationInMonths` — **bloquear no zod**, não deixar o Stripe recusar |
+| 401 | sem sessão/2FA |
+| 409 | promotion code já existe — **traduzir**, não vazar a mensagem da API |
+| 422 | `redeemBy` no passado |
+| 429 | rate limit do Stripe |
+| 500 | **Stripe criou mas a auditoria falhou → órfão.** Registrar para reconciliação e devolver erro explícito dizendo que o cupom **pode** ter sido criado |
+
+Cria com `metadata { origem: 'admin', adminUserId, criadoEm }` — é o que permite a reconciliação. `recordAdminAudit coupon.created` com o payload **inteiro**.
+
+### `deactivateCoupon(input)` · `lib/actions/coupons.ts`
+
+`{ promotionCode }` → `{ ok: true }` · erros: 400, 401, 404, 422 (já inativo), 500.
+Seta `active=false` no Promotion Code. **Nunca deleta o Coupon** — deletar afeta assinaturas que já o usam. A confirmação da UI diz explicitamente que quem já aplicou **mantém** o desconto.
+
+### `listOrphanCoupons()` · `lib/actions/coupons.ts`
+
+`{}` → `{ ok, data: { orfaos } }` · erros: 401, 500.
+Lista cupons do Stripe com `metadata.origem='admin'` **sem** `coupon.created` correspondente no `AdminAuditLog`. É a mitigação do cenário de órfão de D51.
+
+---
+
+## File Structure
+
+```
+packages/ui/src/table.tsx                                    # D52 — serve os dois apps
+apps/admin/app/(admin)/avisos/page.tsx
+apps/admin/app/(admin)/avisos/_components/announcement-editor.tsx
+apps/admin/app/(admin)/avisos/_components/announcement-preview.tsx
+apps/admin/app/(admin)/avisos/loading.tsx
+apps/admin/app/(admin)/suporte/page.tsx
+apps/admin/app/(admin)/suporte/[ticketId]/page.tsx
+apps/admin/app/(admin)/suporte/loading.tsx
+apps/admin/app/(admin)/planos/_components/coupons-section.tsx
+apps/admin/app/(admin)/planos/_components/coupon-editor.tsx
+apps/admin/app/(admin)/planos/loading.tsx                    # AUSENTE hoje
+apps/admin/lib/actions/announcements.ts
+apps/admin/lib/actions/support.ts
+apps/admin/lib/actions/coupons.ts
+apps/web/lib/announcements.ts                                # fan-out na leitura, lado do usuário
+packages/contracts/src/announcement.ts
+packages/contracts/src/coupon.ts
+packages/db/prisma/migrations/<ts>_avisos/
+```
+
+## UI Referência
+
+**Fonte:** código do repo. Espelhos concretos: lista com filtro e paginação em URL → `clientes/page.tsx:42-43` · diálogo de edição com motivo obrigatório → `clientes/[tenantId]/_components/entitlement-editor.tsx` · badge de estado → `clientes/_components/status-badge.tsx` · shell → `(admin)/layout.tsx`.
+
+⚠️ **Não existe biblioteca de gráfico** no monorepo — os dois gráficos atuais são `<div>` com `width`/`height` calculados. **Decisão em aberto: P20.** Não introduzir lib sem ela.
+
+**Skill de apoio:** **todas** as telas desta SPEC passam pela `design-dashboards` (Passo 2, blueprint) antes de virar `page_structure` implementado — é literalmente um painel admin, o caso de uso central da skill. O blueprint é insumo do coder, e o Passo 7 (autoauditoria) entra no evaluator.
+
+---
+
+## Sprint 1 — Componente de tabela do design system  `risco: baixo` `pré-req: —`
+
+**Input:** ui_referencia · código atual de `clients-table.tsx` · `theme.css`
+**Coder:** `frontend-developer` · **Progress:** pending · **Release:** não
+**Evaluator:** `design-review` — clientes antes/depois lado a lado; checklist §4; teclado com `aria-sort`; slots de vazio e loading; 375px real
+**Gates:** `testar-sistema:features` · `conserta-design-ruim` · `acessibilidade`
+
+**Entregável:** `packages/ui/src/table.tsx` exportado e consumido por `clients-table.tsx`, com a tela visualmente igual ou melhor e navegável por teclado.
+
+### Feature 1.1 — Tabela reutilizável  `frontend` · `tipo_ui: listagem`
+
+**`page_structure`** — componente de biblioteca, não página:
+
+| Região | Componentes (com origem) |
+|---|---|
+| API | `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell` — **novo** em `packages/ui` (*não existe, e três telas dos sprints 2-4 precisam; `clients-table.tsx:8` documenta a ausência*) |
+| slots | estado vazio · skeleton com número de colunas correto |
+| comportamento | cabeçalho fixo em lista longa · zebra sutil via token · alinhamento numérico à direita · linha clicável com foco visível · coluna ordenável expondo estado + `aria-sort` |
+
+**Referência:** estrutura atual de `clients-table.tsx` como ponto de partida; blueprint da `design-dashboards` para o padrão de tabela rica.
+
+**Caso positivo:** criar o componente → cabeçalho fixo e zebra por **token**, nunca cor literal → alinhamento numérico por prop, não classe no call-site → linha clicável com `role` e `tabIndex` corretos (**não** `onClick` em `<tr>` sem eles) → coluna ordenável expõe estado e emite `aria-sort`, a ordenação em si é do call-site → **escolher um** padrão mobile abaixo de 640px (cards empilhados **ou** colunas secundárias colapsando) e **documentar no arquivo** → migrar `clients-table.tsx` sem regressão.
+
+**Casos alternativos:** vazia → slot de vazio, não `<tbody>` em branco · carregando → skeleton com colunas corretas, não spinner de página · célula longa → truncar com `title` · teclado → Tab alcança, Enter e Space acionam · 200 linhas → cabeçalho fixo legível, scroll do container não da página · sem coluna ordenável → sem affordance de ordenação · dark mode → zebra e borda por token, legíveis · consumidor é o `apps/web` → **o componente não importa nada de `apps/`**, senão o build do pacote quebra.
+
+**Acceptance criteria:** *baseline `listagem` aplicado ao call-site migrado* · clientes igual ou melhor lado a lado · 375px **sem scroll horizontal** · Tab/Enter/Space e `aria-sort` · slots renderizam · `grep 'apps/' packages/ui/src/table.tsx` → zero · dark mode íntegro · o padrão mobile está documentado no topo do arquivo.
+
+---
+
+## Sprint 2 — Lançamento de avisos  `risco: médio` `pré-req: 1`
+
+**Coder:** `fullstack-developer` · **Release:** não
+**Evaluator:** migration + rollback verdes; `pnpm --filter admin lint` verde com a tabela na allowlist; teste de segmentação (clínica dentro e fora); checklist §4 nas features 2.2 e 2.3
+**Gates:** `testar-sistema:features` · `verificar-seguranca:piso` · `conserta-design-ruim` · `acessibilidade`
+→ *razão:* `database` injeta o piso. O aviso **não** carrega dado pessoal, então não escala para full — mas o corpo é renderizado no app de **toda a base**, o que faz do XSS armazenado o risco principal, e ele está no piso (área 3, injeção).
+
+### Feature 2.1 — Modelo `Announcement`  `database`
+
+**Caso positivo:** migration aditiva com o modelo, `AnnouncementRead` (se P21 = sim) e os dois enums → **sem `tenantId` e sem entrada na RLS** → índice `(state, startsAt)` para o fan-out ser barato → allowlist do guard → doc-comment explicando **por que** não há `tenantId` nem RLS, seguindo `AdminAuditLog` (senão parece esquecimento numa auditoria futura).
+
+**Casos alternativos:** `endsAt` nulo → vale indefinidamente · `startsAt` futuro → agendado · admin autor removido → aviso permanece, sem cascade · audience sem clínica → publicar é permitido, a UI mostra 0 antes de confirmar · FK de `AnnouncementRead` violada → erro de negócio · migration falha → aditiva, rollback testado · fan-out lento com 100 avisos → o índice cobre; medir antes de otimizar mais.
+
+**Acceptance criteria:** `migrate` → exit 0 e rollback limpo · `pnpm --filter admin lint` → exit 0 · doc-comment explica a ausência de `tenantId` e RLS · índice `(state, startsAt)` presente.
+
+### Feature 2.2 — Tela de avisos  `frontend` · `tipo_ui: listagem`
+
+**`page_structure`** — `/avisos`, shell do admin herdado:
+
+| Região | Componentes (com origem) |
+|---|---|
+| header | `PageHeader` com título e contagem — *espelho de `clientes/page.tsx`* · "Novo aviso" — *packages/ui* |
+| toolbar | filtro de estado — *espelho de `status-filter.tsx`* · filtro de tipo |
+| conteúdo | `Table` — *packages/ui/src/table.tsx (sprint 1, **não recriar**)* · `Badge` — *espelho de `status-badge.tsx`* · paginação — *packages/ui/pagination* |
+| editor | `Dialog` — *espelho de `entitlement-editor.tsx`* · inputs — *packages/ui* · `AnnouncementPreview` — **novo** (*o admin precisa ver como o usuário vê antes de publicar para toda a base*) |
+| confirmação | `Dialog` com contagem de clínicas alcançadas — *packages/ui* |
+| estados | skeleton de 5 linhas · vazio com CTA "Criar o primeiro aviso" · erro com retry — *espelho de `retry-button.tsx`* |
+
+**Caso positivo:** "Avisos" no `NAV_ITEMS` de `admin-nav.tsx` — o nav vai de 3 para **4** → listar com estado, janela, audiência e alcance → editor com prévia → publicar mostra a contagem e exige confirmação → criar `avisos/loading.tsx` → `recordAdminAudit` em toda ação, com as 4 ações novas no union de `admin-audit.ts:35-48`.
+
+**Casos alternativos:** corpo vazio → erro por campo, não alert · `endsAt` < `startsAt` → 422 · editar publicado → permitido, registrar e **avisar que quem já leu não vê a correção** · arquivar → some do app na hora, linha permanece · dois admins no mesmo aviso → sem lock otimista (DIV4), a segunda vence; registrar e **não simular garantia que não existe** · audiência de 0 clínicas → mostrar 0 e deixar publicar (pode ser intencional) · **corpo com HTML → escapar na renderização** (é o vetor de XSS de maior alcance do painel, sprint 6) · auditoria falha → escrita não acontece · sair com alterações → dirty state.
+
+**Acceptance criteria:** *baseline `listagem`* · criar/agendar/publicar e ver no sino de uma clínica do segmento · clínica **fora** do segmento não recebe · agendado não aparece antes de `startsAt` nem depois de `endsAt` · **teste: corpo com `<script>` é escapado no lado do usuário** · `endsAt < startsAt` → 422 · toda ação no `AdminAuditLog` · 4 situações · 375px.
+
+### Feature 2.3 — Entrega no `apps/web`  `frontend` · `tipo_ui: notificacoes`
+
+**`page_structure`** — extensão do `NotificationsMenu` existente:
+
+| Região | Componentes (com origem) |
+|---|---|
+| sino | `NotificationsMenu` — *`app-shell.tsx:598` (**existente**, estender e não substituir)* |
+| item de aviso | visual distinto de notificação de clínica — **novo** (*aviso de plataforma e notificação de tenant têm urgência diferente e não podem parecer a mesma coisa*) · ação de dispensar |
+| estados | sem aviso nem notificação → vazio já existente · carregando → skeleton do menu |
+
+**Caso positivo:** criar `apps/web/lib/announcements.ts` resolvendo na **leitura** quais avisos valem para o tenant, por `state`, janela e `audience` (D50) → renderizar no menu existente com visual distinto → dispensar grava `AnnouncementRead` (se P21) ou `localStorage` → indicador de não lidas somando avisos e notificações.
+
+**Casos alternativos:** 10 avisos ativos → mostrar os mais recentes e **não empurrar as notificações do tenant para fora** (a notificação da clínica é mais urgente que a novidade do produto) · sem dispensar → aviso que não some vira ruído, dispensar é requisito · resolução cara → a consulta é global e cacheável, medir antes · aviso arquivado com o menu aberto → some no próximo render, sem erro · nada a mostrar → reusar o vazio existente.
+
+**Acceptance criteria:** *baseline `notificacoes` (indicador de não lidas, marcar como lida/todas, tempo relativo, vazio tratado)* · aviso aparece no sino da clínica do segmento · notificações do tenant **priorizadas acima** · dispensar persiste entre sessões · 375px.
+
+---
+
+## Sprint 3 — Controle do suporte  `risco: médio` `pré-req: 1` + `SPEC-WEB-SITE 4.1`
+
+**Coder:** `fullstack-developer` · **Release:** não
+**Evaluator:** `pnpm --filter admin lint` verde (nenhuma tabela clínica); ordenação por mais antigo sem resposta; falha de e-mail não perde a resposta; checklist §4
+**Gates:** `testar-sistema:features` · `verificar-seguranca:full` · `testar-sistema:falhas` · `conserta-design-ruim` · `acessibilidade`
+→ *razão:* lê corpo de ticket, que **pode conter PHI** mesmo com o aviso do lado do usuário → o piso escala para full. `integracao` (e-mail) injeta `testar-sistema:falhas`.
+
+🔒 **Bloqueado** por `SPEC-WEB-SITE` 4.1 — sem os modelos não há o que operar.
+
+### Feature 3.1 — Leitura da fila e resposta  `api_endpoint`
+
+**Caso positivo:** actions em `lib/actions/support.ts` → **toda** leitura por `business-data-access.ts` → `recordAdminAudit` **antes** da query (fail-closed) → ordenação **mais antigo sem resposta primeiro** → paginação **real** com `skip`/`take` (não repetir o `slice` em memória de `business-data-access.ts:231-250` — com 30 clientes ninguém nota, com 300 vira o B22) → `replyToTicket` cria a mensagem, atualiza status e `lastMessageAt` na mesma transação, e dispara e-mail + `Notification` → 5 ações novas no union de `admin-audit.ts`.
+
+**Casos alternativos:** e-mail falha → ticket atualizado do mesmo jeito e falha no Sentry; **não perder a resposta por causa do provedor** · ticket inexistente → 404 · corpo > 5.000 → 400 · auditoria falha → leitura não retorna e escrita não acontece · fechar sem responder → permitido com confirmação · usuário responde depois de fechado → o web reabre e volta para a fila · dois admins respondendo → as duas mensagens entram em ordem; sem lock (DIV4), a UI mostra quem está atribuído · corpo com dado de paciente → o admin pode fechar e orientar, mas **não existe editar mensagem alheia** (é registro de conversa) · tenant cancelado → ticket continua na fila, marcado (P22) · rate limit do e-mail → retry com backoff, resposta já salva.
+
+**Acceptance criteria:** `pnpm --filter admin lint` → exit 0 · fila ordenada por `lastMessageAt` ascendente entre os não respondidos · paginação usa `skip`/`take`, verificado pelo log de query · falha de e-mail mantém a mensagem e captura no Sentry · auditoria que falha impede a leitura · corpo de 5.001 → 400 · as 5 ações no union tipado.
+
+### Feature 3.2 — Fila de chamados  `frontend` · `tipo_ui: listagem`
+
+**`page_structure`** — `/suporte`, shell herdado:
+
+| Região | Componentes (com origem) |
+|---|---|
+| header | `PageHeader` com contagem de abertos — *espelho de `clientes/page.tsx`* |
+| toolbar | filtro de status — *espelho de `status-filter.tsx`* · filtro de categoria · busca por assunto |
+| conteúdo | `Table` — *packages/ui (sprint 1)* · `Badge` — *espelho de `status-badge.tsx`* · destaque de SLA para >48h sem resposta — **novo** (*é o único sinal que evita o ticket esquecido*) · paginação — *packages/ui/pagination* |
+| estados | skeleton de tabela · vazio dizendo **"está tudo respondido"** (não uma tabela vazia) · erro com retry |
+
+**Caso positivo:** "Suporte" no nav — vai a **5** itens → colunas: clínica, categoria, assunto, status, tempo desde a última mensagem, responsável → filtros com estado na URL como `clientes/page.tsx:42-43` → destacar >48h sem resposta → criar `suporte/loading.tsx`.
+
+**Casos alternativos:** fila vazia → "está tudo respondido" · 3 dias sem resposta → destaque visual · clínica cancelada → continua marcada (P22) · 500 chamados → paginação real, sem `slice` · filtro inválido na URL → cair em "todos" sem derrubar, como `clientes/page.tsx:37-40` já faz · dois admins no mesmo chamado → mostrar o atribuído; sem lock (DIV4), a UI **não promete exclusividade**.
+
+**Acceptance criteria:** *baseline `listagem`* · fila abre ordenada por mais antigo sem resposta · >48h destacado · filtro e paginação na URL · `pnpm --filter admin lint` → exit 0 · 375px.
+
+### Feature 3.3 — Thread e resposta  `frontend` · `tipo_ui: detalhe`
+
+**`page_structure`** — `/suporte/[ticketId]`, shell herdado:
+
+| Região | Componentes (com origem) |
+|---|---|
+| cabeçalho | voltar para a fila — *espelho de `clientes/[tenantId]/page.tsx`* · assunto, categoria, `Badge` · ações: mudar status, atribuir |
+| thread | mensagens em ordem com autor e data — **novo** (*não existe componente de conversa em nenhum dos apps*) |
+| resposta | `Textarea` + botão — *packages/ui* |
+| contexto da clínica | plano, status de assinatura, cadastro, link para `/clientes/[tenantId]` — *espelho de `client-detail.tsx`*. **Nenhum dado clínico.** |
+| estados | skeleton da thread · `ticketId` inexistente → 404 amigável · erro de envio **sem perder o texto** |
+
+**Casos alternativos:** `ticketId` inexistente → 404 amigável · envio falha → erro **sem perder o texto digitado** · fechar sem responder → confirmação · 50 mensagens → rolagem com a mais recente visível ao abrir · contexto do tenant não carrega → **mostrar a thread de todo jeito** (responder importa mais que o contexto) · tentar renderizar dado clínico → o lint reprova; é garantia estrutural, não disciplina.
+
+**Acceptance criteria:** *baseline `detalhe`* · responder chega ao usuário por e-mail e no app · falha de e-mail não perde a resposta · resposta do usuário em ticket fechado reabre · toda ação no `AdminAuditLog` · `pnpm --filter admin lint` → exit 0 · 375px.
+
+---
+
+## Sprint 4 — Controle de cupons  `risco: ALTO` `pré-req: 1`
+
+**Escreve em cobrança real. É o sprint de maior consequência desta SPEC.**
+
+**Coder:** `backend-developer` · **Release:** não
+**Evaluator:** criar cupom pela UI e conferir no Stripe com o metadata; aplicar num checkout de teste e ver o desconto; desativar e confirmar que quem já usa mantém; `repeating` sem `durationInMonths` recusado **antes** de chamar o Stripe; checklist §4
+**Gates:** `testar-sistema:features` · `verificar-seguranca:full` · `testar-sistema:falhas` · `conserta-design-ruim` · `acessibilidade`
+→ *razão:* `integracao` que **mexe em pagamento** → o piso escala para full sem discussão.
+
+### Feature 4.1 — CRUD contra a API do Stripe  `integracao`
+
+**Caso positivo:** schemas Zod em `packages/contracts/src/coupon.ts` com as regras mutuamente exclusivas → 4 actions → criar com `metadata { origem: 'admin', adminUserId, criadoEm }` (é o que permite reconciliação) → desativar seta `active=false`, **nunca deletar** → `recordAdminAudit` com o payload **inteiro** → expor o modo (`test|live`) → timeout explícito, retry com backoff **só em leitura** (escrita sem idempotency key não tem retry automático).
+
+**Casos alternativos:** `percentOff` + `amountOffCents` juntos → 400 no zod · `repeating` sem `durationInMonths` → 400 no zod, antes do Stripe · code duplicado → 409 **traduzido** · `redeemBy` no passado → 422 · **Stripe cria e a auditoria falha → órfão**: é `plans.ts:188-211`, e aqui o órfão é um **desconto ativo invisível**; registrar para reconciliação e devolver erro dizendo que o cupom **pode** ter sido criado · desativar cupom em uso → quem já aplicou **continua** com desconto, e a confirmação diz isso (senão alguém acha que desativou a cobrança) · chave em test mode → **em destaque na tela** · Stripe fora → erro claro, tela não quebrada · 429 → traduzido, retry em leitura · credencial expira → alerta, não crash silencioso.
+
+**Acceptance criteria:** criar pela UI e ver no Stripe **com o metadata** · promotion code aplica desconto num checkout de teste · desativar impede novo uso e **não** afeta quem já usa · os dois casos de 400 **sem chamar o Stripe** · code duplicado → 409 em português · modo visível · `listOrphanCoupons` lista um criado com metadata e sem auditoria correspondente · toda ação no `AdminAuditLog` com payload completo.
+
+### Feature 4.2 — Seção de cupons em `/planos`  `frontend` · `tipo_ui: listagem`
+
+**`page_structure`** — `/planos`, nova **seção**:
+
+| Região | Componentes (com origem) |
+|---|---|
+| cabeçalho | título "Cupons" + `Badge` do modo (`test|live`) — **novo** (*o modo tem que ser impossível de não ver antes de criar cupom*) · "Novo cupom" — *packages/ui* |
+| conteúdo | `Table` — *packages/ui (sprint 1)* · colunas: código, desconto, duração, resgates/limite, validade, estado · paginação |
+| editor | `Dialog` em **duas etapas** — *espelho de `entitlement-editor.tsx` com etapa extra* · prévia em português — **novo** (*"repeating, 3, 50" não é legível; "50% por 3 meses, até 100 usos" é*) |
+| reconciliação | lista de órfãos com ação de investigar — **novo** (*mitigação obrigatória de D51*) |
+| estados | skeleton · vazio explicando que o `FUNDADOR` é criado pelo script · erro do Stripe com retry |
+
+**Caso positivo:** seção na página de planos → tabela com as 6 colunas → diálogo em duas etapas com resumo em português ("50% de desconto por 3 meses, até 100 usos, válido até 31/12") → desativar com confirmação sobre quem já usa → bloco de reconciliação → criar `planos/loading.tsx` (ausente hoje, enquanto Início, Clientes e detalhe têm skeleton).
+
+**Casos alternativos:** sem cupom → vazio explicando o script `stripe-setup.mjs` · Stripe fora → erro na seção, resto da página funcionando · 50 cupons → paginação · fechar na etapa 2 → nada é criado · modo `live` → o `Badge` é **visualmente alarmante**, não decorativo · sem órfão → o bloco **não aparece**, em vez de lista vazia.
+
+**Acceptance criteria:** *baseline `listagem`* · lista os cupons reais incluindo o `FUNDADOR` · criação exige as duas etapas e mostra o resumo · desativar mostra a confirmação · o `Badge` de modo é impossível de não ver · 4 situações · 375px.
+
+---
+
+## Sprint 5 — Revisão de UI/UX do admin  `risco: baixo` `pré-req: 4`
+
+**Coder:** `frontend-developer` · **Release:** não
+**Evaluator:** `design-review` — checklist §4 em **todas as 6 telas**, mais a autoauditoria do Passo 7 da `design-dashboards` (regiões implementadas, 4 situações por bloco, tokens, cards com CTA ≤2 palavras, gráfico com título-pergunta **visível**, tabela com piso mínimo, 375px real, interativo funcionando); dark mode tela por tela
+**Gates:** `testar-sistema:features` · `conserta-design-ruim` · `acessibilidade`
+
+### Feature 5.1 — Passada de design no painel  `frontend` · `tipo_ui: dashboard`
+
+**`page_structure`** — `/` (Início); as demais telas são revisão, não criação:
+
+| Região | Componentes (com origem) |
+|---|---|
+| KPIs | 4 cards com comparação de período — *evolução dos atuais de `(admin)/page.tsx:76-100`*. **Armadilha:** seta verde em "Gastos" é ambígua — gasto subindo pode ser bom (mais uso) ou ruim (custo fora de controle). **Rotular a direção, não só a cor.** |
+| estado indisponível | KPI de custo sem env → hoje parece **erro**, deve parecer **configuração pendente com caminho para resolver**. O comportamento atual é correto e honesto e **não pode regredir** para número inventado |
+| gráficos | os 2 atuais são `<div>` — **decidir P20 antes de tocar**. Se entrar lib, entra agora; se não, o que muda é o título-pergunta |
+| tabelas | densidade sobre o `table.tsx` do sprint 1 |
+| estados | **por widget** — um widget lento não trava a página |
+
+**Caso positivo:** rodar `design-dashboards` Passos 1-2 sobre o Início, gerando blueprint **antes** de mexer → KPIs com comparação (a do custo já é calculada) → corrigir a apresentação do "Indisponível" → densidade da tabela de clientes → revisar as telas novas (avisos, suporte fila e thread, cupons) → 375px em todas, a tabela é o teste real → `conserta-design-ruim` e `acessibilidade` como passada final.
+
+**Casos alternativos:** **P20 não decidido → não tocar nos gráficos**, revisar o resto e registrar o bloqueio · blueprint divergir do implementado → **o blueprint vence** · dark mode regride → **bloqueia o `done`**, incluindo a scrollbar · problema estrutural (não cosmético) → linha em `docs/BUGS.md`, não gambiarra de CSS · KPI de custo continuar "Indisponível" → **está correto**; o comportamento honesto não vira número inventado, só a apresentação melhora · gráfico que não responde a uma pergunta nomeável → **ele não deveria existir**; propor substituição, não embelezar.
+
+**Acceptance criteria:** *baseline `dashboard` (hierarquia KPIs → gráficos → tabelas, filtro global de período afetando todos os widgets, estados por widget, todo gráfico respondendo uma pergunta nomeável com tooltip)* · as 6 telas com evidência antes/depois em 375px e desktop · KPIs com direção **rotulada** · "Indisponível" parece configuração pendente · zero hardcode fora dos tokens · 4 situações em toda tela · dark mode íntegro incluindo scrollbar.
+
+---
+
+## Sprint 6 — Pentest do admin  `risco: ALTO` `pré-req: 5` · **RELEASE**
+
+**Coder:** `security-auditor` · **Modo: OPT-IN**, contra preview do próprio time
+**Evaluator:** relatório com verdicto por alvo; conclusão explícita sobre o XSS em `Announcement` (o de maior alcance) e sobre o guard rodar no lint e não no build
+**Gates:** `testar-sistema:features` · `verificar-seguranca:auth`
+→ *`release: true`* — fecha a fase inteira e ganha o bloco de fechamento em full.
+
+### Feature 6.1 — Fronteira de dado clínico e superfícies novas  `auth`
+
+1. **Fronteira de dado clínico** — chegar a `Patient`, `ProntuarioEntry`, `Document`, `ConsultationSession` ou `ImportedRecord` por qualquer caminho, **inclusive pelas tabelas de suporte**, que são o vetor mais provável (o usuário cola dado no ticket).
+2. **O guard roda no lint, não no build** (`check-admin-access.mjs:45-46`). Verificar se o CI garante o lint antes do deploy; se não, é contornável.
+3. **XSS armazenado em `Announcement`** — o corpo é renderizado no app de **toda a base**.
+4. **Escrita no Stripe** (sprint 4) — CSRF nas actions de cupom; payload manipulado criando cupom fora dos limites.
+5. **Ausência de RBAC** — qualquer admin altera preço, concede entitlement e cria cupom. Hoje não existe "menor confiança", o que **é** o achado.
+6. **2FA TOTP** — contornar o gate de `admin-context.ts:58-59`, fail-closed no servidor.
+7. **Sessão** — cookie `zyma-admin` com segredo próprio: um cookie do web serve no admin? E vice-versa?
+8. **Lockout** de 5 tentativas / 15 min.
+9. **`AdminAuditLog`** continua append-only, e nenhuma action nova escreve fora de transação.
+10. **IDOR em `/suporte/[ticketId]`** — um admin acessa qualquer ticket por desenho; confirmar que é intencional e auditado, não acidental.
+
+*Alternativos:* guard contornável por import indireto → 🔴 (única garantia estrutural da fronteira) · XSS em `Announcement` explorável → 🔴 imediato, atinge toda a base de uma vez · CI sem lint antes do deploy → 🔴 e DIV6 ganha data · alvo não reproduzível → **inconclusivo com o que foi tentado**, nunca "seguro" sem prova · achado que exige segunda conta de admin → criar pelo script, não usar credencial real · alvo já coberto pelo pentest do web → **referenciar em vez de repetir**.
+
+**Acceptance criteria:** os 10 alvos com verdicto · conclusões explícitas sobre o XSS, sobre o guard/CI e sobre a fronteira via tabelas de suporte · achados 🔴/🟡 com linha em `docs/BUGS.md` e reprodução · nenhum dado real de paciente nem credencial real · **release:** bloco de fechamento em full — `testar-sistema` 1-4 + `verificar-seguranca` completa + `configurar-ci-cd` se a pipeline não garantir lint antes do deploy.
+
+---
+
+## Dívidas registradas, com gatilho
+
+| # | Item | Gatilho |
+|---|---|---|
+| DIV1 | RBAC no admin (`AdminUser.role`) | primeira pessoa de suporte que não seja sócia — **ou o sprint 4**, se P23 disser que cupom já exige |
+| DIV2 | Snapshot mensal de MRR e contagem por plano | quando a série histórica importar — gravar agora dá a série em seis meses |
+| DIV3 | MRR contando assentos extras | quando o número for usado para decisão (`business-data-access.ts:961-969`) |
+| DIV4 | Lock otimista nas escritas concorrentes | mais de um admin operando ao mesmo tempo (`business-data-access.ts:504`) |
+| DIV5 | Reconciliação **automática** de órfão no Stripe | primeiro órfão real — o sprint 4 entrega só a listagem manual |
+| DIV6 | Guard de acesso no build, não só no lint | antes do primeiro deploy que pule o lint |
+| DIV7 | Tela de leitura do `AdminAuditLog` | quando três pessoas operarem o painel sem RBAC — a auditoria é gravada e ninguém consegue ler sem SQL |
+
+## Decisões pendentes do dono
+
+| # | Sprint · Feature | Pergunta | Impacto |
+|---|---|---|---|
+| P20 | 5 · 5.1 | Biblioteca de gráfico agora, ou os dois seguem como `<div>`? | médio — **bloqueia a região de gráficos do sprint 5** |
+| P21 | 2 · 2.1 | Quer saber quem leu cada aviso (`AnnouncementRead`)? | baixo — sem ela, o dispensar vive em `localStorage` |
+| P22 | 3 · 3.2 | Chamado de clínica cancelada continua na fila ou vai para arquivo? | baixo |
+| P23 | 4 · 4.1 | Quem pode criar cupom — qualquer admin, ou isso já justifica antecipar o RBAC do DIV1 para **antes** do sprint 4? | **alto** |
+
+## Gaps conhecidos
+
+- O `PRD-ADMIN` cobre o painel v1; avisos, suporte e cupons não estão nele. `user_stories_ref` vazio — D50-D53 substituem a rastreabilidade. Retroalimentar quando a fase fechar.
+- `coder_agent_id` usa nomes genéricos. Confirmar que `frontend-developer`, `fullstack-developer`, `backend-developer`, `security-auditor` e `design-review` existem em `.claude/agents/`.
+- O **sprint 3 está bloqueado** por `SPEC-WEB-SITE` 4.1 — dependência declarada, mas se a ordem for invertida a fase para.
+- **P20 bloqueia parcialmente o sprint 5** (região de gráficos). **P23 pode reordenar o sprint 4.**
