@@ -9,6 +9,8 @@
     "start": "next start",
     "lint": "node ../../scripts/check-clinical-access.mjs && eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "auth:generate": "npx @better-auth/cli@latest generate --config ./lib/auth.ts --output ../../packages/db/prisma/schema.prisma -y",
     "seed:dev": "tsx scripts/seed-dev.ts",
     "whatsapp:schedule": "tsx scripts/setup-qstash-schedule.ts"
@@ -50,13 +52,18 @@
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/jest-dom": "^7.0.0",
+    "@testing-library/react": "^16.3.2",
     "@types/node": "^22.15.3",
     "@types/papaparse": "^5.5.2",
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "eslint": "^9.39.1",
+    "jsdom": "^29.1.1",
     "typescript": "5.9.2",
-    "tsx": "^4"
+    "tsx": "^4",
+    "vitest": "^3.2.6"
   }
 }
