@@ -129,6 +129,44 @@ export function formatClinicShortDayDe(instant: Date): string {
 }
 
 /**
+ * "agora mesmo" · "há 5 min" · "há 3 h" · "ontem" · "há 4 dias" · "23 jul".
+ *
+ * Tempo decorrido para a lista de chamados do suporte (SPEC-WEB-SITE 4.2), que
+ * pede tempo RELATIVO nos cards: numa fila de conversas, "há 5 min" responde a
+ * pergunta real (isto está andando?) melhor do que uma data absoluta.
+ *
+ * Duas decisões que este helper carrega:
+ *
+ * • **`now` é PARÂMETRO, não `Date.now()` escondido.** É o que torna a função
+ *   pura — e testável sem congelar o relógio do processo.
+ * • **A virada do dia usa `clinicDaysBetween`, não uma divisão por 86.400.000.**
+ *   "ontem" é uma afirmação sobre o CALENDÁRIO da clínica: 23:50 de ontem e
+ *   00:10 de hoje distam 20 minutos e mesmo assim são dias diferentes. Dividir a
+ *   diferença em milissegundos diria "há 0 dias" — e no servidor da Vercel (UTC)
+ *   ainda erraria a virada por 3 horas (B9).
+ *
+ * Passada uma semana, o relativo perde a utilidade ("há 34 dias" não diz nada) e
+ * a função devolve a data curta.
+ */
+export function formatClinicRelative(instant: Date, now: Date): string {
+  const segundos = Math.floor((now.getTime() - instant.getTime()) / 1000);
+  // Futuro (relógio do cliente adiantado, ou mensagem gravada no mesmo tick):
+  // "em 3 s" seria mentira sobre uma mensagem que já existe.
+  if (segundos < 60) return "agora mesmo";
+
+  const minutos = Math.floor(segundos / 60);
+  if (minutos < 60) return `há ${minutos} min`;
+
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return `há ${horas} h`;
+
+  const dias = clinicDaysBetween(now, instant);
+  if (dias <= 1) return "ontem";
+  if (dias < 7) return `há ${dias} dias`;
+  return formatClinicShortDay(instant);
+}
+
+/**
  * Diferença em dias CIVIS da clínica: `later` − `earlier`. Conta as viradas de
  * meia-noite de Brasília, não as de UTC — perto da meia-noite o `date-fns`
  * `differenceInCalendarDays` no servidor erra por 1.

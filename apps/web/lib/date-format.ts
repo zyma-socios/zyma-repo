@@ -21,5 +21,6 @@ export {
   formatClinicShortDay,
   formatClinicShortDayTime,
   formatClinicShortDayDe,
+  formatClinicRelative,
   clinicGreeting,
 } from "@repo/core";

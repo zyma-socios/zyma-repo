@@ -8,6 +8,7 @@ import {
   formatClinicDayMonthTime,
   formatClinicDayMonthYearTime,
   formatClinicLongDate,
+  formatClinicRelative,
   formatClinicShortDay,
   formatClinicShortDayDe,
   formatClinicShortDayTime,
@@ -62,6 +63,70 @@ describe("formatClinic* — formatos das telas reproduzem o date-fns (B9 Passada
     expect(formatClinicShortDay(AT_2130)).toBe("23 jul");
     expect(formatClinicShortDayTime(AT_2130)).toBe("23 jul, 21:30");
     expect(formatClinicShortDayDe(AT_2130)).toBe("23 de jul");
+  });
+});
+
+describe("formatClinicRelative — tempo decorrido nos cards de suporte (4.2)", () => {
+  const min = 60_000;
+  const hora = 60 * min;
+
+  it("abaixo de um minuto é 'agora mesmo' (inclusive com relógio adiantado)", () => {
+    expect(formatClinicRelative(AT_2130, new Date(AT_2130.getTime() + 30_000))).toBe(
+      "agora mesmo",
+    );
+    // Mensagem "do futuro": o relógio de quem escreveu estava adiantado. Dizer
+    // "em 3 s" sobre algo que já está na tela seria pior do que arredondar.
+    expect(formatClinicRelative(AT_2130, new Date(AT_2130.getTime() - 3_000))).toBe(
+      "agora mesmo",
+    );
+  });
+
+  it("minutos e horas, sempre para baixo (59 min não vira 1 h)", () => {
+    expect(formatClinicRelative(AT_2130, new Date(AT_2130.getTime() + 5 * min))).toBe(
+      "há 5 min",
+    );
+    expect(formatClinicRelative(AT_2130, new Date(AT_2130.getTime() + 59 * min))).toBe(
+      "há 59 min",
+    );
+    expect(formatClinicRelative(AT_2130, new Date(AT_2130.getTime() + 3 * hora))).toBe(
+      "há 3 h",
+    );
+  });
+
+  /*
+   * O caso que justifica `clinicDaysBetween` em vez de dividir por 86.400.000:
+   * 23:50 de 23/07 BRT (= 02:50Z de 24/07) e 00:10 de 24/07 BRT (= 03:10Z)
+   * distam 20 MINUTOS e mesmo assim são dias civis diferentes.
+   */
+  const AS_2350_DE_23 = new Date("2026-07-24T02:50:00Z");
+  const AS_0010_DE_24 = new Date("2026-07-24T03:10:00Z");
+
+  it("20 minutos antes da meia-noite ainda é 'há 20 min', não 'ontem'", () => {
+    expect(formatClinicRelative(AS_2350_DE_23, AS_0010_DE_24)).toBe("há 20 min");
+  });
+
+  it("passadas 24 h, a virada de dia é a da CLÍNICA (B9)", () => {
+    // 24 h e 5 min depois → 23:55 BRT de 24/07: um dia civil de distância.
+    expect(
+      formatClinicRelative(
+        AS_2350_DE_23,
+        new Date(AS_2350_DE_23.getTime() + 24 * hora + 5 * min),
+      ),
+    ).toBe("ontem");
+    // 25 h depois → 00:50 BRT de 25/07: já são DOIS dias civis, apesar de pouco
+    // mais de um dia de relógio. É o calendário que a pessoa lê, não o relógio.
+    expect(
+      formatClinicRelative(AS_2350_DE_23, new Date(AS_2350_DE_23.getTime() + 25 * hora)),
+    ).toBe("há 2 dias");
+    expect(
+      formatClinicRelative(AT_2130, new Date(AT_2130.getTime() + 4 * 24 * hora)),
+    ).toBe("há 4 dias");
+  });
+
+  it("passada a semana volta a ser data absoluta — 'há 34 dias' não diz nada", () => {
+    expect(
+      formatClinicRelative(AT_2130, new Date(AT_2130.getTime() + 34 * 24 * hora)),
+    ).toBe("23 jul");
   });
 });
 
