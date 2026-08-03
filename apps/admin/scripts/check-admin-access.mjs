@@ -105,6 +105,12 @@ const MODELS_PERMITIDOS = new Set([
   "planEntitlement",
   "planPricing",
   "aiUsageEvent",
+  // Suporte (SPEC-WEB-SITE Sprint 4 / SPEC-ADMIN-OPERACAO Sprint 3). NÃO é PHI:
+  // o ticket aceita só TEXTO, sem anexo, por decisão D44 — justamente para o
+  // painel não hospedar dado de paciente por outra porta. O aviso na tela e o
+  // teto de 5.000 caracteres são a mitigação de alguém escrever assim mesmo.
+  "supportTicket",
+  "supportMessage",
   // Infra/auditoria + auth do Admin
   "adminAuditLog",
   "adminUser",
