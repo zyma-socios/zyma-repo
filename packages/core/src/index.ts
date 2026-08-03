@@ -90,3 +90,10 @@ export {
   type FhirReference,
   type FhirCodeableConcept,
 } from "./fhir/bundle";
+
+/* Registro importado (B34) — finalize do upload presignado, testável com storage falso. */
+export {
+  finalizeImportedUpload,
+  type FinalizeImportedInput,
+  type FinalizeImportedResult,
+} from "./imported/finalize";

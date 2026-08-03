@@ -98,8 +98,9 @@ export async function getAiQuota(tenantId: string): Promise<AiQuota> {
 
 /**
  * Estado da franquia de IMPORTAÇÕES por IA (2.2), para a UI e para o GATE POR
- * ANTECIPAÇÃO na action `uploadImportedRecord` (recusar ANTES de subir arquivo e
- * enfileirar, com mensagem de upgrade). Mesma advertência de `getAiQuota`: NÃO
+ * ANTECIPAÇÃO nas actions `presignImportedUpload`/`finalizeImportedRecord`
+ * (recusar ANTES de presignar/enfileirar, com mensagem de upgrade). Mesma
+ * advertência de `getAiQuota`: NÃO
  * autoriza — quem autoriza é `consumeAiImport` dentro da transação, no worker.
  */
 export async function getImportsQuota(tenantId: string): Promise<AiQuota> {

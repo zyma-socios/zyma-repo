@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   detectImportedMime,
+  FinalizeImportedRecordSchema,
   GetImportedRecordUrlSchema,
   IMPORTED_RECORD_BADGE_TEXT,
   ImportJobSchema,
   MAX_IMPORTED_FILE_BYTES,
+  PresignImportedUploadSchema,
   UploadImportedRecordMetaSchema,
   verifyImportedFile,
 } from "./imported-record";
@@ -181,5 +183,69 @@ describe("GetImportedRecordUrlSchema", () => {
     expect(GetImportedRecordUrlSchema.safeParse({ importedRecordId: "rec_1", pageIndex: -1 }).success).toBe(
       false,
     );
+  });
+});
+
+describe("PresignImportedUploadSchema (B34 — upload presignado)", () => {
+  it("aceita 1-20 arquivos com mime e tamanho", () => {
+    const r = PresignImportedUploadSchema.safeParse({
+      patientId: "pat_1",
+      files: [{ mimeType: "image/jpeg", size: 3_000_000 }],
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("aceita mime vazio (HEIC do iPhone) — a verdade é o finalize, não o header", () => {
+    const r = PresignImportedUploadSchema.safeParse({
+      patientId: "pat_1",
+      files: [{ mimeType: "", size: 3_000_000 }],
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("recusa lista vazia, acima de 20, ou tamanho não-positivo", () => {
+    expect(PresignImportedUploadSchema.safeParse({ patientId: "p", files: [] }).success).toBe(false);
+    expect(
+      PresignImportedUploadSchema.safeParse({
+        patientId: "p",
+        files: Array.from({ length: 21 }, () => ({ mimeType: "image/png", size: 1 })),
+      }).success,
+    ).toBe(false);
+    expect(
+      PresignImportedUploadSchema.safeParse({ patientId: "p", files: [{ mimeType: "image/png", size: 0 }] })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("FinalizeImportedRecordSchema (B34)", () => {
+  it("aceita entrada válida", () => {
+    const r = FinalizeImportedRecordSchema.safeParse({
+      patientId: "pat_1",
+      title: "Receita",
+      recordId: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+      fileCount: 3,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("recusa recordId fora do charset seguro (anti path-traversal)", () => {
+    for (const bad of ["../outro-tenant", "a/b", "x y", "rec/../x"]) {
+      expect(
+        FinalizeImportedRecordSchema.safeParse({
+          patientId: "p",
+          title: "t",
+          recordId: bad,
+          fileCount: 1,
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("recusa fileCount 0 ou acima de 20, e título vazio", () => {
+    const base = { patientId: "p", recordId: "rec1" };
+    expect(FinalizeImportedRecordSchema.safeParse({ ...base, title: "t", fileCount: 0 }).success).toBe(false);
+    expect(FinalizeImportedRecordSchema.safeParse({ ...base, title: "t", fileCount: 21 }).success).toBe(false);
+    expect(FinalizeImportedRecordSchema.safeParse({ ...base, title: "  ", fileCount: 1 }).success).toBe(false);
   });
 });

@@ -15,7 +15,7 @@ Dois apps na Vercel, **em modo de teste** (não é produção real ainda):
 
 Infra configurada para o beta:
 - **Domínio** `zymaclinic.com.br` comprado e verificado no Resend (São Paulo, sa-east-1); e-mail via Cloudflare Email Routing.
-- **AWS S3** — bucket privado, IAM de menor privilégio, CORS para upload do navegador, e duas regras de ciclo de vida (`tmp-audio/` como backstop, `exports/` como limpeza real).
+- **AWS S3** — bucket privado, IAM de menor privilégio, CORS para upload do navegador, e regras de ciclo de vida: `tmp-audio/` como backstop, `exports/` como limpeza real, e **`tmp-imported/` como backstop** (B34 — o upload de prontuário importado sobe presignado a este prefixo; o `finalize` move para `imported/`, mas um upload ABANDONADO — cliente fecha a aba antes do finalize — deixaria objeto órfão sem uma regra de expiração de ~1 dia neste prefixo). O CORS precisa liberar `PUT` do navegador para `tmp-imported/` também.
 - **Sentry** — org `zymaclinic`, projetos `zyma-clinic` (web) e `zyma-site`. Scrubbing de PHI ligado (Épico 24).
 - **QStash** (fila do scribe) — credenciais do JV.
 - **Stripe** — test mode: produtos/preços/cupom/portal criados pelo `stripe-setup.mjs`; webhook em `dashboard.zymaclinic.com.br/api/webhooks/stripe`.

@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
@@ -41,11 +42,19 @@ export class S3StorageAdapter implements StoragePort {
         Bucket: this.bucket,
         Key: request.key,
         ContentType: request.contentType,
+        // B34: assinar o ContentLength EXATO faz o S3 recusar um corpo de outro
+        // tamanho — o cliente não sobe mais do que declarou (o teto de 15 MB
+        // vem validado na action antes de presignar).
+        ...(request.contentLength ? { ContentLength: request.contentLength } : {}),
         ...(this.kmsKeyArn
           ? { ServerSideEncryption: "aws:kms" as const, SSEKMSKeyId: this.kmsKeyArn }
           : {}),
       });
-      const url = await getSignedUrl(this.s3, command, { expiresIn: expiresInSeconds });
+      const url = await getSignedUrl(this.s3, command, {
+        expiresIn: expiresInSeconds,
+        // content-length precisa entrar nos SignedHeaders para o S3 cobrá-lo.
+        ...(request.contentLength ? { signableHeaders: new Set(["content-length"]) } : {}),
+      });
       return PresignedUrlSchema.parse({ url, expiresIn: expiresInSeconds });
     } catch (error) {
       throw new StorageError("Falha ao gerar URL de upload.", { cause: error });
@@ -73,6 +82,42 @@ export class S3StorageAdapter implements StoragePort {
       const name = (error as { name?: string } | null)?.name;
       if (name === "NoSuchKey" || name === "NotFound") return null;
       throw new StorageError("Falha ao ler o objeto.", { cause: error });
+    }
+  }
+
+  async readRange(key: string, start: number, end: number): Promise<Uint8Array | null> {
+    try {
+      const out = await this.s3.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key, Range: `bytes=${start}-${end}` }),
+      );
+      if (!out.Body) return null;
+      return await out.Body.transformToByteArray();
+    } catch (error) {
+      // Objeto do upload abandonado (nunca subiu / expirou) → null, não erro.
+      const name = (error as { name?: string } | null)?.name;
+      if (name === "NoSuchKey" || name === "NotFound") return null;
+      throw new StorageError("Falha ao ler o intervalo do objeto.", { cause: error });
+    }
+  }
+
+  async copyObject(srcKey: string, destKey: string, contentType: string): Promise<void> {
+    try {
+      await this.s3.send(
+        new CopyObjectCommand({
+          Bucket: this.bucket,
+          CopySource: `${this.bucket}/${srcKey}`,
+          Key: destKey,
+          // REPLACE grava o mime DETECTADO (não o declarado pelo cliente): o
+          // download passa a servir o Content-Type certo (B34, amendment 1).
+          ContentType: contentType,
+          MetadataDirective: "REPLACE",
+          ...(this.kmsKeyArn
+            ? { ServerSideEncryption: "aws:kms" as const, SSEKMSKeyId: this.kmsKeyArn }
+            : {}),
+        }),
+      );
+    } catch (error) {
+      throw new StorageError("Falha ao copiar o objeto.", { cause: error });
     }
   }
 

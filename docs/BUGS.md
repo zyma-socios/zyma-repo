@@ -911,3 +911,47 @@ exportação/FHIR (alerta do `anamnese.ts`).
 UI sem runner → type-check + lint + revisão; smoke ao vivo no beta.
 
 **Status**: corrigido.
+
+## B34 — Anexar foto de prontuário falha em produção (limite de 1MB da server action)
+
+**Reportado**: 2026-07-31, produção — anexar foto de prontuário na ficha do paciente falha com
+erro genérico. Vale para QUALQUER foto de celular.
+
+**Causa raiz**: `uploadImportedRecord` era uma server action e o arquivo trafegava pela Vercel.
+`apps/web/next.config.ts` não define `experimental.serverActions.bodySizeLimit`, então vale o
+default do Next: **1MB**. Uma foto A4 de celular tem 2-5MB. O contrato declara
+`MAX_IMPORTED_FILE_BYTES = 15MB` e 20 arquivos por chamada — números que o TRANSPORTE nunca
+deixou honrar. A lógica de validação estava correta; o que falhou foi o transporte.
+
+**Classificação (Passo 3)**: 🐛 bug de código **+** 📋 lacuna de spec — a SPEC especificou
+`server action uploadImportedRecord(FormData)` sem considerar o limite da plataforma
+(SPEC-WEB-SITE api_spec, campo `transporte_b34`). Não passou nos gates porque `apps/web` não tem
+runner e o teste ponta a ponta foi registrado como "human step" nos Sprints 1-2.
+
+**Fix**: transporte PRESIGNADO, espelhando o scribe (áudio → S3 direto).
+- `@repo/core` `finalizeImportedUpload(storage, {...})`: lê os bytes DE VOLTA do S3 (magic bytes
+  por `readRange` de ~32 bytes; `pageCount` do PDF), homogeneidade, e move `tmp-imported/`→
+  `imported/` gravando o Content-Type DETECTADO (via `copyObject` com `MetadataDirective:REPLACE`,
+  senão o download serviria o header errado e o `<iframe>` quebraria). Recebe o `StoragePort` por
+  parâmetro → testável com storage falso. Concorrência limitada (não 60 round-trips seriais).
+- `@repo/contracts`: `PresignImportedUploadSchema`, `FinalizeImportedRecordSchema` (o `recordId` é
+  TOKEN DE CAPACIDADE gerado no servidor, charset restrito anti path-traversal); `ContentLength`
+  opcional no `PutAudioRequestSchema`. `StoragePort` ganhou `readRange` e `copyObject`; o
+  `getUploadUrl` do S3 assina o `ContentLength` exato (o S3 recusa corpo de outro tamanho).
+- `apps/web/lib/actions/imported-records.ts`: `presignImportedUpload` (valida papel/rate-limit/
+  franquia/paciente/tetos → N URLs PUT presignadas para `tmp-imported/`) + `finalizeImportedRecord`
+  (chama o core, cria a linha + AuditLog, enfileira a extração). O cliente
+  (`imported-records-section.tsx`) faz presign → PUT direto no S3 → finalize.
+- `tmp-imported/` ganha regra de ciclo de vida no S3 (backstop de upload abandonado, como
+  `tmp-audio/`) — ver docs/CONTEXTO-BETA-DEPLOY.md.
+- NÃO mudou: `verifyImportedFile`/`detectImportedMime`, o modelo, o guard F4, a badge de D41, o
+  rate limit por tenant. `next.config.ts` não muda (o arquivo não passa mais pela action).
+
+**Regressão**: `finalize.test.ts` (@repo/core, 6 casos com storage FALSO) prova a parte de
+segurança que a QA manual não cobria — mime mentiroso RECUSADO **e o objeto APAGADO do S3**, PDF
+> 20 páginas recusado, objeto ausente recusado, e o feliz copia com o mime detectado + limpa o
+tmp. `imported-record.test.ts` cobre os dois schemas (inclui recordId com `../` recusado).
+Ponta a ponta (foto 3MB conclui; 20 fotos; header png+bytes de exe recusado no finalize) segue
+como smoke ao vivo (apps/web sem runner + precisa de S3 + navegador).
+
+**Status**: corrigido.

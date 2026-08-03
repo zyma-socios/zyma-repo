@@ -113,6 +113,24 @@ class LocalDevStorageAdapter implements StoragePort {
       return null;
     }
   }
+
+  async readRange(key: string, start: number, end: number): Promise<Uint8Array | null> {
+    try {
+      const buf = await readFile(this.pathFor(key));
+      return new Uint8Array(buf.subarray(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
+
+  async copyObject(srcKey: string, destKey: string, contentType: string): Promise<void> {
+    // Dev: o content-type detectado é ignorado (a rota /api/dev-storage serve
+    // sempre application/octet-stream); em produção o S3 grava o mime certo.
+    void contentType;
+    const buf = await readFile(this.pathFor(srcKey));
+    await mkdir(this.dir, { recursive: true });
+    await writeFile(this.pathFor(destKey), buf);
+  }
 }
 
 export const localDevStorage = new LocalDevStorageAdapter();

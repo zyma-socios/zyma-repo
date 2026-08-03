@@ -185,6 +185,50 @@ export function isImageMime(mime: ImportedRecordMime): boolean {
   return mime !== "application/pdf";
 }
 
+/* ── Upload por URL presignada (B34) ───────────────────────────────────────
+ *
+ * O upload NÃO passa pela server action: a Vercel limita o corpo de action a
+ * 1 MB por default e uma foto A4 de celular tem 2-5 MB (o transporte nunca
+ * deixou honrar MAX_IMPORTED_FILE_BYTES=15MB). Espelha o scribe: o cliente sobe
+ * DIRETO ao S3 por PUT presignado (prefixo `tmp-imported/`), e a action
+ * `finalizeImportedRecord` valida os bytes de volta e cria a linha.
+ */
+export const PresignImportedUploadSchema = z.object({
+  patientId: z.string().min(1),
+  files: z
+    .array(
+      z.object({
+        /** mime DECLARADO pelo cliente — só o rótulo do objeto tmp; a verdade é o
+         *  `detectImportedMime` sobre os bytes no finalize. Pode vir vazio (HEIC
+         *  do iPhone), então NÃO é gateado aqui. */
+        mimeType: z.string(),
+        /** Tamanho real do arquivo, assinado no `ContentLength` do PUT — o S3
+         *  recusa corpo de outro tamanho. Validado <= MAX_IMPORTED_FILE_BYTES na
+         *  action ANTES de presignar. */
+        size: z.number().int().positive(),
+      }),
+    )
+    .min(1)
+    .max(MAX_IMPORTED_FILES),
+});
+export type PresignImportedUploadInput = z.infer<typeof PresignImportedUploadSchema>;
+
+/**
+ * Finalize do upload presignado: valida os objetos em `tmp-imported/` e cria a
+ * linha.
+ *
+ * `recordId` é um TOKEN DE CAPACIDADE gerado NO SERVIDOR no presign (randomUUID,
+ * imprevisível). Não há amarração explícita entre quem presignou e quem
+ * finaliza — a segurança vem de o id ser INADIVINHÁVEL + o `create` com id como
+ * PK barrar replay. NÃO trocar por sequencial. O charset restrito também protege
+ * a chave do storage contra path traversal (mesmo cuidado do scribe).
+ */
+export const FinalizeImportedRecordSchema = UploadImportedRecordMetaSchema.extend({
+  recordId: z.string().regex(/^[A-Za-z0-9-]+$/, "Registro inválido."),
+  fileCount: z.number().int().min(1).max(MAX_IMPORTED_FILES),
+});
+export type FinalizeImportedRecordInput = z.infer<typeof FinalizeImportedRecordSchema>;
+
 /* ── Job de extração por IA (Sprint 2, feature 2.2) ────────────────────────
  *
  * Payload do job de extração na fila do QStash. Espelha

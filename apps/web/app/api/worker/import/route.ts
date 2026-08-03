@@ -151,8 +151,9 @@ export async function POST(req: NextRequest) {
    * NÃO debita duas vezes — inclusive a reentrega após um 500 de falha do LLM,
    * que reusa o débito já feito (reason `already_counted`).
    *
-   * O GATE de franquia de verdade é ANTES, na action `uploadImportedRecord`
-   * (recusa com mensagem de upgrade sem gastar chamada). Chegar aqui esgotado é
+   * O GATE de franquia de verdade é ANTES, nas actions de upload
+   * (`presignImportedUpload`/`finalizeImportedRecord`, recusa com mensagem de
+   * upgrade sem gastar chamada). Chegar aqui esgotado é
    * ANOMALIA — grita no Sentry e para o job.
    */
   const debit = await consumeAiImport(tenantId, importedRecordId);

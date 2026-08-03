@@ -81,6 +81,12 @@ export const PutAudioRequestSchema = z.object({
   /** Chave do objeto (ex.: `${tenantId}/${draftId}/audio.webm`). */
   key: z.string().min(1),
   contentType: z.string().default("audio/webm"),
+  /**
+   * Tamanho EXATO (bytes) a assinar no ContentLength do PUT presignado (B34):
+   * o S3 recusa um corpo de tamanho diferente, então o cliente não sobe mais do
+   * que declarou. Opcional — o upload de áudio do scribe não usa.
+   */
+  contentLength: z.number().int().positive().optional(),
 });
 export type PutAudioRequest = z.infer<typeof PutAudioRequestSchema>;
 

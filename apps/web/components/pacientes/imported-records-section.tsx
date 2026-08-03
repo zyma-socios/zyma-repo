@@ -19,7 +19,7 @@ import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { Skeleton } from "@repo/ui/skeleton";
 import { EmptyState } from "@/components/dashboard/empty-state";
-import { uploadImportedRecord } from "@/lib/actions/imported-records";
+import { finalizeImportedRecord, presignImportedUpload } from "@/lib/actions/imported-records";
 import { ImportedRecordBadge } from "./imported-record-badge";
 import {
   ImportedRecordReview,
@@ -236,26 +236,66 @@ function UploadImportedRecordDialog({
       toast.error("Anexe ao menos um arquivo.");
       return;
     }
-    setPending(true);
-    const fd = new FormData();
-    fd.set("patientId", patientId);
-    fd.set("title", title.trim());
-    if (sourceDate) fd.set("sourceDate", sourceDate);
-    for (const f of files) fd.append("files", f);
-    const res = await uploadImportedRecord(fd);
-    setPending(false);
-    if (!res.ok) {
-      toast.error(res.error);
+    // Feedback rápido no cliente; o servidor revalida (e o S3 impõe o tamanho).
+    const tooBig = files.find((f) => f.size > 15 * 1024 * 1024);
+    if (tooBig) {
+      toast.error(`"${tooBig.name || "Um arquivo"}" passa de 15 MB. Reduza e tente de novo.`);
       return;
     }
-    toast.success(
-      res.data && res.data.pageCount > 1
-        ? `Registro anexado (${res.data.pageCount} páginas).`
-        : "Registro anexado.",
-    );
-    reset();
-    onOpenChange(false);
-    router.refresh();
+    setPending(true);
+    try {
+      // 1) Presign: o servidor valida papel/rate-limit/franquia/paciente/tetos e
+      //    devolve uma URL PUT por arquivo (o arquivo NÃO passa pela action — B34).
+      const presign = await presignImportedUpload({
+        patientId,
+        files: files.map((f) => ({ mimeType: f.type, size: f.size })),
+      });
+      if (!presign.ok || !presign.data) {
+        toast.error(presign.ok ? "Falha ao preparar o envio." : presign.error);
+        return;
+      }
+      // 2) PUT DIRETO ao S3 (bypassa a Vercel e o limite de 1 MB da action).
+      for (const up of presign.data.uploads) {
+        const file = files[up.index]!;
+        const put = await fetch(up.url, {
+          method: "PUT",
+          headers: { "Content-Type": up.contentType },
+          body: file,
+          signal: AbortSignal.timeout(120_000),
+        });
+        if (!put.ok) {
+          toast.error("Falha ao enviar um arquivo. Tente de novo.");
+          return;
+        }
+      }
+      // 3) Finalize: o servidor lê os bytes de volta, valida por magic bytes,
+      //    move tmp→imported/ e cria a linha.
+      const done = await finalizeImportedRecord({
+        patientId,
+        title: title.trim(),
+        sourceDate: sourceDate || null,
+        recordId: presign.data.recordId,
+        fileCount: files.length,
+      });
+      if (!done.ok) {
+        toast.error(done.error);
+        return;
+      }
+      toast.success(
+        done.data && done.data.pageCount > 1
+          ? `Registro anexado (${done.data.pageCount} páginas).`
+          : "Registro anexado.",
+      );
+      reset();
+      onOpenChange(false);
+      router.refresh();
+    } catch (err) {
+      // Rede/CORS/timeout no PUT (TypeError) cai aqui — o botão volta a clicável.
+      console.error("[imported-upload] falha no envio:", err);
+      toast.error("Não foi possível enviar. Verifique a conexão e tente de novo.");
+    } finally {
+      setPending(false);
+    }
   }
 
   return (

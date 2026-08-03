@@ -21,4 +21,20 @@ export interface StoragePort {
    * Devolve `null` quando a chave não existe (documento com PDF já expurgado).
    */
   readObject(key: string): Promise<Uint8Array | null>;
+
+  /**
+   * Lê UM INTERVALO de bytes [start, end] inclusivo (B34): o finalize valida o
+   * mime por magic bytes lendo só ~32 bytes de volta do S3, sem baixar a foto de
+   * 3 MB inteira. Devolve `null` quando a chave não existe (upload abandonado).
+   */
+  readRange(key: string, start: number, end: number): Promise<Uint8Array | null>;
+
+  /**
+   * Copia `srcKey` → `destKey` DENTRO do bucket (B34: mover de `tmp-imported/`
+   * para `imported/` no finalize, sem trafegar os bytes pelo servidor).
+   * `contentType` é gravado no objeto de destino (o mime DETECTADO dos bytes,
+   * não o que o cliente declarou) — senão o download serve o header errado e o
+   * visualizador quebra.
+   */
+  copyObject(srcKey: string, destKey: string, contentType: string): Promise<void>;
 }
