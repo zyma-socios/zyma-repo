@@ -28,6 +28,8 @@ Nos sprints 1 e 5 o `design-review` aparece como avaliador porque a entrega **é
 | **D50** | `Announcement` é modelo **global**, não reuso de `Notification`; entrega é fan-out na **leitura** | `Notification` (`schema.prisma:587-604`) é escopada a `tenantId` **e** `userId`, gerada por regra diária, sem autoria, janela, segmentação ou estado. Aviso global exigiria uma linha por usuário de cada clínica — e está sob RLS, fora do alcance do admin | Zyma 29/07 |
 | **D51** | Cupom com **CRUD completo**, mas o Stripe continua sendo a verdade — **nenhuma tabela local** | Decisão do dono. Duplicar cupom no banco = duas fontes de verdade para algo que cobra dinheiro. **Preço:** herda o órfão de `plans.ts:188-211`, e aqui o órfão é um **desconto ativo invisível** | Zyma 29/07 |
 | **D52** | `packages/ui/src/table.tsx` entra **antes** das telas | Três telas desta SPEC precisam de tabela, e a de clientes já reescreve `<table>` à mão (`clients-table.tsx:8`). O componente serve o `apps/web` também — o sprint 6 daquela SPEC depende dele | Zyma 29/07 |
+| **D54** | **Qualquer `AdminUser` cria cupom** — RBAC não é antecipado | Com três sócios não há "menor confiança" para separar: o RBAC protegeria contra ninguém. As proteções que importam já estão no sprint 4 — auditoria com payload completo, desativar em vez de deletar, confirmação dupla, badge test/live, reconciliação de órfãos | Zyma 31/07 · resolve **P23** |
+| **D55** | **Entra biblioteca de gráfico**, em `packages/ui`, com cores de série vindas de **token** | Trocar gráfico improvisado por lib depois de ter dez é retrabalho; entrar com dois é o momento mais barato. **Movido para o sprint 1** — mesma natureza do `table.tsx`, e evita introduzir dependência no meio de uma revisão de design | Zyma 31/07 · resolve **P20** |
 | **D53** | RBAC **não** entra nesta fase, mas **bloqueia** a entrada da primeira pessoa de suporte | Hoje quem responde ticket também altera preço, concede entitlement e — do sprint 4 — cria cupom. Com três sócios é aceitável; com a primeira contratação, não | Zyma 29/07 |
 
 ---
@@ -208,14 +210,20 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 ---
 
-## Sprint 1 — Componente de tabela do design system  `risco: baixo` `pré-req: —`
+## Sprint 1 — Fundação de design system: tabela e gráfico  `risco: baixo` `pré-req: —`
 
-**Input:** ui_referencia · código atual de `clients-table.tsx` · `theme.css`
+**Input:** ui_referencia · código atual de `clients-table.tsx` e dos dois gráficos de `(admin)/page.tsx` · `theme.css`
 **Coder:** `frontend-developer` · **Progress:** pending · **Release:** não
-**Evaluator:** `design-review` — clientes antes/depois lado a lado; checklist §4; teclado com `aria-sort`; slots de vazio e loading; 375px real
+**Evaluator:** `design-review` — clientes antes/depois lado a lado; checklist §4; teclado com `aria-sort`; slots de vazio e loading; 375px real; **dark mode nos gráficos**
 **Gates:** `testar-sistema:features` · `conserta-design-ruim` · `acessibilidade`
 
-**Entregável:** `packages/ui/src/table.tsx` exportado e consumido por `clients-table.tsx`, com a tela visualmente igual ou melhor e navegável por teclado.
+> **Nota de sequência:** o gráfico (**D55**) estava previsto para o sprint 5, na revisão de design. **Movido para cá** — é a mesma natureza de trabalho (primitivo de design system em `packages/ui`), o mesmo coder, e evita introduzir dependência nova **no meio** de uma revisão. Quando o sprint 5 chegar, a ferramenta já existe e a revisão só usa.
+
+**Entregável:** `packages/ui/src/table.tsx` consumido por `clients-table.tsx`, com a tela visualmente igual ou melhor e navegável por teclado. **Mais** o wrapper de gráfico em `packages/ui`, com as variáveis de série no `theme.css` (light e dark), e os dois gráficos do Início migrados das `<div>` para ele — **sem inventar visualização nova**, só trocando o motor.
+
+**Sobre a lib (D55):** Recharts é a escolha natural — React, composicional, e aceita `var(--token)` direto em `fill`/`stroke`, que é o que garante o critério de cor. ⚠️ **Confirme no `peerDependencies` a versão que declara suporte a React 19 antes de instalar.** Alternativa equivalente: o padrão de chart do shadcn (wrapper fino sobre Recharts com CSS variables), que encaixa porque o design system já é Radix + cva + variáveis CSS.
+
+**Critério inegociável:** cor de série vem de **token**, nunca literal. O AGENTS.md regra 6 proíbe hardcode de cor e o `conserta-design-ruim` reprova. Dark mode íntegro é acceptance criterion, não detalhe.
 
 ### Feature 1.1 — Tabela reutilizável  `frontend` · `tipo_ui: listagem`
 
@@ -446,10 +454,10 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 | # | Sprint · Feature | Pergunta | Impacto |
 |---|---|---|---|
-| P20 | 5 · 5.1 | Biblioteca de gráfico agora, ou os dois seguem como `<div>`? | médio — **bloqueia a região de gráficos do sprint 5** |
+| ~~P20~~ | 5 · 5.1 | ~~Biblioteca de gráfico agora, ou os dois seguem como `<div>`?~~ | ✅ **resolvida 31/07** → **D55**, e o trabalho foi movido para o **sprint 1** |
 | P21 | 2 · 2.1 | Quer saber quem leu cada aviso (`AnnouncementRead`)? | baixo — sem ela, o dispensar vive em `localStorage` |
 | P22 | 3 · 3.2 | Chamado de clínica cancelada continua na fila ou vai para arquivo? | baixo |
-| P23 | 4 · 4.1 | Quem pode criar cupom — qualquer admin, ou isso já justifica antecipar o RBAC do DIV1 para **antes** do sprint 4? | **alto** |
+| ~~P23~~ | 4 · 4.1 | ~~Quem pode criar cupom?~~ | ✅ **resolvida 31/07** → **D54**: qualquer `AdminUser`. O gatilho de DIV1 segue igual |
 
 ## Gaps conhecidos
 

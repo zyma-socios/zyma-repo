@@ -45,6 +45,25 @@
       "dono": "Zyma (29/07/2026)"
     },
     {
+      "id": "D46",
+      "titulo": "Teto padrão de ai_imports, com override por tenant no admin",
+      "decisao": "ai_imports_per_month deixa de ser 'unlimited' e passa a ter um NÚMERO padrão, igual para todos os planos por enquanto. O ajuste fino por cliente sai pelo editor de entitlement que já existe no apps/admin.",
+      "razao": "Não há dado de uso para calibrar por plano — inventar tabela agora é falsa precisão. Mas 'unlimited' com orçamento de free tier + crédito de IA é surpresa esperando acontecer. O papel do teto HOJE não é precificar a feature: é impedir estouro não intencional. E o admin já tem override de entitlement por tenant (clientes/[tenantId]/_components/entitlement-editor.tsx), então nenhuma clínica fica bloqueada sem um humano decidir.",
+      "numero_sugerido": "100 por mês por clínica. Cobre folgado o uso de foto única (anexar uma página antiga durante a consulta), e é baixo o bastante para que uma tentativa de migrar acervo manualmente bata no teto e gere conversa em vez de fatura.",
+      "consequencia": "ZERO_ENTITLEMENTS continua 0 (sem assinatura, sem importação). Quando o sprint 3 descongelar, o teto vira decisão de produto de verdade, com dado de uso na mão.",
+      "o_que_implementar": "Trocar o 'unlimited' de entitlements.ts:201 pelo número, ajustar entitlements.test.ts (hoje asserta 'unlimited' em 4 lugares), e garantir que a mensagem de teto atingido aponte para o caminho de aumentar — não um erro seco.",
+      "dono": "Zyma (31/07/2026) — resolve P10"
+    },
+    {
+      "id": "D47",
+      "titulo": "apps/web ganha runner de teste",
+      "decisao": "Entra vitest + Testing Library no apps/web. Acceptance criteria de componente voltam a ser executáveis.",
+      "razao": "RTL e jsdom já existem no monorepo via packages/ui, então ligar custa pouco. Sem runner, todo critério de componente virava verificação manual — e os sprints 1 e 2 fecharam com 'human step' acumulado, que é exatamente a fresta por onde o B34 passou (o transporte quebrado passou por três gates verdes).",
+      "consequencia": "Os ACs que estavam marcados como manuais nas features de frontend voltam a ser teste de verdade. Onde a lógica já foi extraída para o domínio (a constante de D41 no sprint 1, o finalizeImportedUpload no B34), o teste de domínio continua valendo — o runner é para o que só existe no componente: dirty state, estado vazio, foco, ARIA.",
+      "onde_entra": "Antes da feature 4.2, que é a primeira frontend depois da decisão. Espelhar a configuração de teste que packages/ui já usa.",
+      "dono": "Zyma (31/07/2026) — resolve P14"
+    },
+    {
       "id": "D45",
       "titulo": "Visibilidade de chamado por papel",
       "decisao": "MEDICO e SECRETARIA veem apenas os chamados que ELES abriram. ADMIN e ADMIN,MEDICO veem todos os do tenant. Modelado como recurso novo na matriz: support: ['create', 'read_own', 'read_all'], com read_all só em ADMIN.",
@@ -982,11 +1001,11 @@
     }
   ],
   "decisoes_pendentes_do_dono": [
-    { "id": "P10", "sprint": 2, "feature": "2.2", "pergunta": "Qual o custo por página de extração, e ele entra na franquia atual ou vira cobrança separada?", "impacto": "alto — define se migrar acervo é grátis, cobrado por página, ou um pacote de onboarding vendável" },
+    { "id": "P10", "sprint": 2, "feature": "2.2", "pergunta": "Qual o custo por página de extração, e ele entra na franquia atual ou vira cobrança separada?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D46: teto padrão numérico (sugestão 100/mês por clínica), igual para todos os planos, com override por tenant no admin. A precificação por plano fica para quando houver dado de uso." },
     { "id": "P11", "sprint": 3, "feature": "3.1", "pergunta": "Teto de arquivos por lote de migração?", "impacto": "medio" },
     { "id": "P12", "sprint": 4, "feature": "4.2", "pergunta": "A lista de chamados mostra os do tenant inteiro ou só os do próprio usuário?", "impacto": "medio", "estado": "RESOLVIDA em 30/07/2026 — virou a decisão D45: visibilidade por papel (MEDICO e SECRETARIA veem o próprio; ADMIN e ADMIN,MEDICO veem tudo)." },
     { "id": "P13", "sprint": 3, "feature": "3.2", "pergunta": "CPF já cadastrado na importação: PULAR ou ATUALIZAR por default?", "impacto": "medio — atualizar pode sobrescrever dado bom com dado velho da planilha" },
-    { "id": "P14", "sprint": 2, "feature": "2.3", "pergunta": "Entra vitest+RTL em apps/web, ou os acceptance criteria de componente viram manuais?", "impacto": "alto para a qualidade dos ACs — hoje o app não tem runner, e AC que ninguém executa é AC decorativo. RTL e jsdom já existem no monorepo via packages/ui, então o custo de ligar é baixo; o custo de não ligar cresce a cada sprint de frontend." }
+    { "id": "P14", "sprint": 2, "feature": "2.3", "pergunta": "Entra vitest+RTL em apps/web, ou os acceptance criteria de componente viram manuais?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D47: o runner ENTRA, antes da feature 4.2." }
   ],
   "gaps_conhecidos": [
     "Não há PRD: user_stories_ref está vazio em todos os sprints. As decisões D40-D44 substituem a rastreabilidade. Se a fase crescer, rodar criar-prd e retroalimentar.",

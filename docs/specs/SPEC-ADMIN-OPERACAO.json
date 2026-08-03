@@ -50,6 +50,24 @@
       "dono": "Zyma (29/07/2026)"
     },
     {
+      "id": "D54",
+      "titulo": "Qualquer AdminUser cria cupom — RBAC NÃO é antecipado",
+      "decisao": "O sprint 4 (cupons) roda sem distinção de poder entre admins. Todo AdminUser autenticado com 2FA pode criar, editar e desativar cupom.",
+      "razao": "Com três sócios não há 'menor confiança' para separar — o RBAC hoje protegeria contra ninguém. E as proteções que de fato importam já estão no sprint 4: auditoria com payload completo, desativar em vez de deletar, confirmação em duas etapas, badge de modo test/live e tela de reconciliação de órfãos. Isso cobre erro humano e rastreabilidade, que são os riscos reais nesta escala.",
+      "gatilho_que_reverte": "A dívida DIV1 continua valendo com o MESMO gatilho: antes de a primeira pessoa que não seja sócia ganhar conta no admin, o RBAC precisa existir. Se isso acontecer entre agora e o sprint 4, a ordem inverte — o RBAC entra primeiro.",
+      "dono": "Zyma (31/07/2026) — resolve P23"
+    },
+    {
+      "id": "D55",
+      "titulo": "Entra biblioteca de gráfico, no packages/ui e consumindo os tokens",
+      "decisao": "O painel ganha biblioteca de gráfico de verdade, em vez das <div> com altura calculada. O wrapper vive em packages/ui, junto do table.tsx.",
+      "razao": "Decisão do dono. Trocar gráfico improvisado por lib depois de ter dez deles é retrabalho garantido; entrar agora, com dois, é o momento mais barato.",
+      "criterio_inegociavel": "As cores das séries vêm de TOKEN, nunca literais. O AGENTS.md regra 6 proíbe hardcode de cor, e o gate conserta-design-ruim reprova. Na prática: declarar variáveis de série no packages/ui/src/styles/theme.css (light e dark) e a lib consumir via var(--...). Dark mode íntegro é acceptance criterion, não detalhe.",
+      "escolha_da_lib": "Recharts é a escolha natural para esta stack — React, composicional, e aceita var(--token) direto em fill/stroke, que é o que garante o critério acima. ATENÇÃO: confirme no peerDependencies a versão que declara suporte a React 19 antes de instalar; versões mais antigas quebram. Alternativa com o mesmo comportamento de token: o padrão de chart do shadcn, que é um wrapper fino sobre Recharts com CSS variables — encaixa porque o design system já é Radix + cva + variáveis CSS.",
+      "onde_entra": "MOVIDO para o sprint 1, junto do table.tsx. Ver `nota_de_sequencia` do sprint 1.",
+      "dono": "Zyma (31/07/2026) — resolve P20"
+    },
+    {
       "id": "D53",
       "titulo": "RBAC do admin vira pré-requisito de suporte com pessoa de fora",
       "decisao": "Não implementar RBAC nesta fase, mas bloquear a entrada da primeira pessoa de suporte até ele existir.",
@@ -205,8 +223,9 @@
   "sprints": [
     {
       "id": 1,
-      "nome": "Componente de tabela do design system",
-      "descricao": "packages/ui/src/table.tsx em uso na tela de clientes, sem regressão visual. Fundação executável desta fase (D52).",
+      "nome": "Fundação de design system: tabela e gráfico",
+      "descricao": "packages/ui/src/table.tsx em uso na tela de clientes, sem regressão visual (D52), MAIS o wrapper de gráfico consumindo tokens (D55). Fundação executável desta fase.",
+      "nota_de_sequencia": "O gráfico (D55) estava em P20, previsto para o sprint 5 (revisão de design). MOVIDO para cá: é a mesma natureza de trabalho (primitivo de design system em packages/ui), o mesmo coder, e evita introduzir dependência nova NO MEIO de uma revisão de design. Quando o sprint 5 chegar, a ferramenta já existe e a revisão só usa.",
       "input": ["ui_referencia", "código atual de apps/admin/app/(admin)/clientes/_components/clients-table.tsx", "packages/ui/src/styles/theme.css"],
       "coder_agent_id": "frontend-developer",
       "evaluator": {
@@ -217,7 +236,7 @@
       "gates_razao": "Sprint puramente frontend — injeta as duas skills de UI e o gate universal.",
       "release": false,
       "progress": "pending",
-      "entregavel": "packages/ui/src/table.tsx exportado e consumido por clients-table.tsx, com a tela de clientes visualmente igual ou melhor e navegável por teclado.",
+      "entregavel": "packages/ui/src/table.tsx exportado e consumido por clients-table.tsx, com a tela de clientes visualmente igual ou melhor e navegável por teclado. MAIS o wrapper de gráfico em packages/ui, com as variáveis de série no theme.css (light e dark), e os dois gráficos do Início migrados das <div> para ele — sem inventar visualização nova, só trocando o motor.",
       "risco": "baixo",
       "pre_requisito": null,
       "user_stories_ref": [],
@@ -791,10 +810,10 @@
     { "id": "DIV7", "item": "Tela de leitura do AdminAuditLog", "gatilho": "quando três pessoas operarem o painel sem RBAC", "razao": "a auditoria é gravada de forma imutável e fail-closed, mas não existe tela que a leia — só SQL direto" }
   ],
   "decisoes_pendentes_do_dono": [
-    { "id": "P20", "sprint": 5, "feature": "5.1", "pergunta": "Entra biblioteca de gráfico agora ou os dois gráficos continuam como <div>?", "impacto": "medio — trocar dez gráficos improvisados por uma lib depois é retrabalho garantido; entrar com lib para dois gráficos simples é peso morto. BLOQUEIA a região de gráficos do sprint 5." },
+    { "id": "P20", "sprint": 5, "feature": "5.1", "pergunta": "Entra biblioteca de gráfico agora ou os dois gráficos continuam como <div>?", "impacto": "medio", "estado": "RESOLVIDA em 31/07/2026 — virou D55: a lib ENTRA, e o trabalho foi MOVIDO do sprint 5 para o sprint 1, junto do table.tsx. Cores de série obrigatoriamente por token." },
     { "id": "P21", "sprint": 2, "feature": "2.1", "pergunta": "Quer saber quem leu cada aviso (tabela AnnouncementRead)?", "impacto": "baixo — sem ela, o dispensar vive em localStorage" },
     { "id": "P22", "sprint": 3, "feature": "3.2", "pergunta": "Chamado de clínica cancelada continua na fila ou vai para arquivo?", "impacto": "baixo" },
-    { "id": "P23", "sprint": 4, "feature": "4.1", "pergunta": "Quem pode criar cupom — qualquer admin, ou isso já justifica antecipar o RBAC do DIV1 para ANTES do sprint 4?", "impacto": "alto — cupom mexe em receita e hoje não há distinção de poder entre admins" }
+    { "id": "P23", "sprint": 4, "feature": "4.1", "pergunta": "Quem pode criar cupom — qualquer admin, ou isso já justifica antecipar o RBAC do DIV1 para ANTES do sprint 4?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D54: qualquer AdminUser cria cupom, RBAC NÃO é antecipado. O gatilho de DIV1 continua o mesmo: antes da primeira pessoa não-sócia ganhar conta no admin." }
   ],
   "gaps_conhecidos": [
     "O PRD-ADMIN cobre o painel v1; avisos, suporte e cupons não estão nele. user_stories_ref está vazio — D50-D53 substituem a rastreabilidade. Retroalimentar o PRD quando a fase fechar.",

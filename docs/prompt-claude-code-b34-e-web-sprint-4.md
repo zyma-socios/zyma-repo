@@ -144,7 +144,14 @@ Sprint 4 — Canal de suporte (lado do usuário) · projeto Zyma (apps/web)
       skipBillingGate, como faz ajustes/perfil/page.tsx:19. É exatamente
       quando a pessoa mais precisa falar com alguém, e hoje o gate de
       billing redireciona toda página de (app).
-   c) D45 — visibilidade por papel. Adicione o recurso `support` na matriz
+   c) D47 — ANTES da 4.2, ligue o runner de teste em apps/web (vitest +
+      Testing Library), espelhando a configuração que packages/ui já usa.
+      Com ele, os acceptance criteria de componente da 4.2 são teste de
+      verdade, não verificação manual: estado vazio com CTA funcional,
+      dirty state, foco e ARIA. Onde a lógica couber no domínio, prefira
+      testar em contracts/core — o runner é para o que só existe no
+      componente.
+   d) D45 — visibilidade por papel. Adicione o recurso `support` na matriz
       de packages/contracts/src/permissions.ts com as ações
       ['create','read_own','read_all']: ADMIN recebe as três, MEDICO e
       SECRETARIA recebem create e read_own. ADMIN,MEDICO herda read_all
