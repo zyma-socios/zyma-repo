@@ -105,6 +105,56 @@ export function verificationEmail(url: string): EmailContent {
   };
 }
 
+/** Rótulo em pt-BR da categoria do chamado (o enum é em inglês só no banco). */
+const CATEGORIA_LABEL: Record<string, string> = {
+  PROBLEMA: "problema",
+  SUGESTAO: "sugestão",
+  DUVIDA: "dúvida",
+  COBRANCA: "cobrança",
+};
+
+/**
+ * E-mail de "o suporte respondeu" (SPEC-WEB-SITE 4.3).
+ *
+ * ⚠️ O QUE ESTE E-MAIL NÃO CARREGA — e por quê.
+ *
+ * Nem o corpo da resposta, nem o assunto que a pessoa escreveu. O produto avisa
+ * na tela para não escrever dado de paciente no chamado, mas aviso não é
+ * garantia: o texto pode ter PHI. E-mail atravessa provedores, fica em caixa de
+ * entrada no celular e é o canal menos controlado que existe — então ele leva
+ * só o ATO ("respondemos") e o LINK. Quem quiser ler, lê autenticado.
+ *
+ * A categoria entra porque é um enum fechado, escolhido numa lista: não tem como
+ * conter texto do usuário. É o suficiente para reconhecer o chamado quando há
+ * mais de um aberto.
+ */
+export function supportReplyEmail(input: {
+  ticketId: string;
+  category: string;
+  clinicName?: string | null;
+}): EmailContent {
+  const url = `${appBaseUrl()}/suporte/${encodeURIComponent(input.ticketId)}`;
+  const categoria = CATEGORIA_LABEL[input.category] ?? "chamado";
+  const clinica = input.clinicName?.trim();
+  const contexto = clinica ? ` da clínica ${escapeHtml(clinica)}` : "";
+  const content =
+    `<h1 style="margin:0 0 12px;font-size:19px;font-weight:600;color:${HEADING};">O suporte respondeu você</h1>` +
+    `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:${BODY};">Respondemos o seu chamado de ${categoria}${contexto}. A conversa continua dentro da Zyma.</p>` +
+    `<p style="margin:0 0 22px;font-size:15px;line-height:1.6;color:${BODY};">Por segurança, a resposta não vai por e-mail: ela fica no app, onde só quem tem acesso à clínica lê.</p>` +
+    `<a href="${url}" style="${BUTTON}">Ler a resposta</a>` +
+    `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:${FALLBACK};">Se o botão não funcionar, copie e cole este link no navegador:<br><a href="${url}" style="color:${GREEN};word-break:break-all;">${url}</a></p>`;
+  const footer =
+    `<p style="margin:0;font-size:12px;line-height:1.6;color:${FOOTER};">Você recebeu este e-mail porque abriu um chamado no suporte da Zyma.</p>`;
+  return {
+    subject: "O suporte da Zyma respondeu seu chamado",
+    text:
+      `Respondemos o seu chamado de ${categoria}${clinica ? ` da clínica ${clinica}` : ""}.\n\n` +
+      "Por segurança, a resposta não vai por e-mail: ela fica no app.\n\n" +
+      `Leia em: ${url}`,
+    html: shell(content, footer),
+  };
+}
+
 /**
  * Monta o e-mail de boas-vindas — disparado depois da verificação, saúda pelo
  * primeiro nome (quando houver) e leva de volta ao app com o mote da marca.

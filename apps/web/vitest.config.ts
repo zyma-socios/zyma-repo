@@ -49,6 +49,15 @@ export default defineConfig({
      * e não a string "@": alias por string casaria por prefixo e sequestraria
      * `@repo/ui`, `@testing-library/react` e todo escopo npm.
      */
-    alias: [{ find: /^@\/(.*)$/, replacement: `${raizDoApp}$1` }],
+    alias: [
+      { find: /^@\/(.*)$/, replacement: `${raizDoApp}$1` },
+      /*
+       * `server-only` é um pacote-marcador que vem de dentro do `next` e não
+       * resolve fora do bundler dele. Sem este alias, qualquer módulo de
+       * `lib/**` que carrega a marca fica intestável — e é justamente onde mora
+       * a lógica de servidor que a 4.3 precisa cobrir. Ver test/stubs.
+       */
+      { find: /^server-only$/, replacement: `${raizDoApp}test/stubs/server-only.ts` },
+    ],
   },
 });

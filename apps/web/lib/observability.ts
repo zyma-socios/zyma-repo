@@ -112,4 +112,6 @@ export const log = {
   export: createLogger("export"),
   planChange: createLogger("plan-change"),
   whatsapp: createLogger("whatsapp"),
+  /** Canal de suporte (Sprint 4). NUNCA recebe corpo de mensagem — só ids. */
+  suporte: createLogger("suporte"),
 };
