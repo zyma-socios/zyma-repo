@@ -1,0 +1,402 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { SUPPORT_BODY_MAX, SUPPORT_PAGE_SIZE } from "@repo/contracts";
+
+/**
+ * SERVER ACTIONS DO SUPORTE sob teste (sprint 4, `api_spec`).
+ *
+ * O alvo é o que a `api_spec` promete e um gate de segurança vai cobrar:
+ *
+ *   • o filtro de D45 está no `where` da QUERY (o teste inspeciona o argumento
+ *     que chega ao Prisma — é a diferença entre esconder no cliente e não
+ *     buscar), com o `escopo` certo na resposta;
+ *   • os três casos de 404 devolvem a MESMA coisa, texto e código — 403 (ou uma
+ *     frase diferente) confirmaria que o recurso existe;
+ *   • o teto de 5.000 caracteres e os limites de assunto valem no SERVIDOR;
+ *   • chamado FECHADO devolve 422 e só reabre quando pedem.
+ *
+ * O banco é dublê: RLS de verdade tem suíte própria em `packages/db/test`. O que
+ * se prova aqui é a camada de APLICAÇÃO por cima dele — a que o RLS não cobre,
+ * porque para o Postgres a secretária e o médico da mesma clínica são o mesmo
+ * tenant.
+ */
+
+interface ChamadoFalso {
+  id: string;
+  tenantId: string;
+  openedByUserId: string;
+  category: "PROBLEMA" | "SUGESTAO" | "DUVIDA" | "COBRANCA";
+  subject: string;
+  status: "ABERTO" | "EM_ANDAMENTO" | "RESPONDIDO" | "FECHADO";
+  lastMessageAt: Date;
+  createdAt: Date;
+}
+
+const h = vi.hoisted(() => ({
+  ctx: {
+    userId: "u_medico",
+    userName: "Dra. Ana",
+    userEmail: "ana@clinica.test",
+    tenantId: "org_1",
+    clinicName: "Clínica Bem Viver",
+    role: "MEDICO",
+    memberRole: "MEDICO",
+  },
+  opcoesDoContexto: [] as unknown[],
+  permitirRate: true,
+  chamados: [] as ChamadoFalso[],
+  mensagens: [] as { ticketId: string; authorType: string; authorId: string; body: string }[],
+  auditoria: [] as { action: string; metadata: Record<string, unknown> }[],
+  /** Todo `where` que chegou ao Prisma — o coração do teste de D45. */
+  wheres: [] as Record<string, unknown>[],
+  argsDaBusca: [] as Record<string, unknown>[],
+  seq: 0,
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/server", () => ({ after: (fn: () => Promise<unknown>) => void fn() }));
+
+vi.mock("@/lib/app-context", () => ({
+  requireAppContext: async (opcoes?: unknown) => {
+    h.opcoesDoContexto.push(opcoes);
+    return h.ctx;
+  },
+}));
+
+vi.mock("@/lib/rate-limit", () => ({
+  rateLimit: () => h.permitirRate,
+}));
+
+vi.mock("@/lib/email", () => ({ sendEmail: async () => {} }));
+vi.mock("@/lib/observability", () => ({
+  captureIssue: async () => {},
+  log: { suporte: { info: () => {}, error: () => {} } },
+}));
+
+vi.mock("@repo/db", () => {
+  const casa = (t: ChamadoFalso, where: Record<string, unknown>): boolean => {
+    if (where.tenantId && t.tenantId !== where.tenantId) return false;
+    if (where.openedByUserId && t.openedByUserId !== where.openedByUserId) return false;
+    if (where.status && t.status !== where.status) return false;
+    return true;
+  };
+  const tx = {
+    supportTicket: {
+      create: async ({ data }: { data: Omit<ChamadoFalso, "id" | "status" | "lastMessageAt" | "createdAt"> }) => {
+        const linha: ChamadoFalso = {
+          ...data,
+          id: `t_${(h.seq += 1)}`,
+          status: "ABERTO",
+          lastMessageAt: new Date("2026-08-03T12:00:00.000Z"),
+          createdAt: new Date("2026-08-03T12:00:00.000Z"),
+        };
+        h.chamados.push(linha);
+        return linha;
+      },
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        h.chamados.find((t) => t.id === where.id) ?? null,
+      findMany: async (args: { where: Record<string, unknown> } & Record<string, unknown>) => {
+        h.wheres.push(args.where);
+        h.argsDaBusca.push(args);
+        const filtrados = h.chamados.filter((t) => casa(t, args.where));
+        const skip = Number(args.skip ?? 0);
+        const take = Number(args.take ?? filtrados.length);
+        return filtrados
+          .slice(skip, skip + take)
+          .map((t) => ({ ...t, _count: { messages: 1 } }));
+      },
+      count: async ({ where }: { where: Record<string, unknown> }) => {
+        h.wheres.push(where);
+        return h.chamados.filter((t) => casa(t, where)).length;
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Partial<ChamadoFalso> }) => {
+        const i = h.chamados.findIndex((t) => t.id === where.id);
+        if (i >= 0) h.chamados[i] = { ...h.chamados[i]!, ...data };
+        return h.chamados[i];
+      },
+    },
+    supportMessage: {
+      create: async ({ data }: { data: (typeof h.mensagens)[number] }) => {
+        h.mensagens.push(data);
+        return { id: `m_${(h.seq += 1)}`, ...data, createdAt: new Date("2026-08-03T12:30:00.000Z") };
+      },
+      findMany: async () => [],
+    },
+    auditLog: {
+      create: async ({ data }: { data: (typeof h.auditoria)[number] }) => {
+        h.auditoria.push(data);
+        return data;
+      },
+    },
+    notification: {
+      findUnique: async () => null,
+      delete: async () => {},
+      create: async () => ({}),
+    },
+  };
+  return {
+    withTenant: async <T,>(_tenantId: string, fn: (t: typeof tx) => Promise<T>) => fn(tx),
+    prisma: {
+      user: {
+        findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in.map((id) => ({ id, name: id === "u_medico" ? "Dra. Ana" : "Recepção" })),
+      },
+    },
+  };
+});
+
+const { createSupportTicket, listSupportTickets, replySupportTicket } = await import(
+  "@/lib/actions/support"
+);
+
+const CHAMADO_VALIDO = {
+  category: "PROBLEMA" as const,
+  subject: "Não consigo emitir receita",
+  body: "Ao clicar em emitir, a tela fica carregando para sempre.",
+};
+
+function semearChamado(over: Partial<ChamadoFalso> = {}): ChamadoFalso {
+  const linha: ChamadoFalso = {
+    id: `t_seed_${(h.seq += 1)}`,
+    tenantId: "org_1",
+    openedByUserId: "u_medico",
+    category: "PROBLEMA",
+    subject: "Assunto",
+    status: "ABERTO",
+    lastMessageAt: new Date("2026-08-03T10:00:00.000Z"),
+    createdAt: new Date("2026-08-01T10:00:00.000Z"),
+    ...over,
+  };
+  h.chamados.push(linha);
+  return linha;
+}
+
+beforeEach(() => {
+  h.ctx = {
+    userId: "u_medico",
+    userName: "Dra. Ana",
+    userEmail: "ana@clinica.test",
+    tenantId: "org_1",
+    clinicName: "Clínica Bem Viver",
+    role: "MEDICO",
+    memberRole: "MEDICO",
+  };
+  h.opcoesDoContexto = [];
+  h.permitirRate = true;
+  h.chamados = [];
+  h.mensagens = [];
+  h.auditoria = [];
+  h.wheres = [];
+  h.argsDaBusca = [];
+  h.seq = 0;
+});
+
+describe("createSupportTicket", () => {
+  it("cria o chamado e a PRIMEIRA mensagem na mesma transação", async () => {
+    const r = await createSupportTicket(CHAMADO_VALIDO);
+
+    expect(r.ok).toBe(true);
+    expect(h.chamados).toHaveLength(1);
+    expect(h.mensagens).toHaveLength(1);
+    expect(h.mensagens[0]).toMatchObject({ authorType: "USUARIO", authorId: "u_medico" });
+    // lastMessageAt acompanha a mensagem (comparação, não sobrescrita cega).
+    expect(h.chamados[0]?.lastMessageAt).toEqual(new Date("2026-08-03T12:30:00.000Z"));
+  });
+
+  /** "/suporte continua acessível com a assinatura inativa" — é a porta que decide. */
+  it("pula o gate de cobrança (funciona com assinatura inativa)", async () => {
+    await createSupportTicket(CHAMADO_VALIDO);
+    expect(h.opcoesDoContexto[0]).toEqual({ skipBillingGate: true });
+  });
+
+  it("a auditoria não leva assunto nem corpo (texto livre do usuário)", async () => {
+    await createSupportTicket(CHAMADO_VALIDO);
+    const registro = JSON.stringify(h.auditoria[0]);
+    expect(h.auditoria[0]?.action).toBe("support.ticket_created");
+    expect(registro).not.toContain("receita");
+    expect(registro).not.toContain("carregando");
+  });
+
+  it("400 quando assunto ou corpo saem dos limites — no SERVIDOR", async () => {
+    const curto = await createSupportTicket({ ...CHAMADO_VALIDO, body: "travou" });
+    expect(curto).toMatchObject({ ok: false, code: "INVALIDO" });
+
+    const longo = await createSupportTicket({
+      ...CHAMADO_VALIDO,
+      body: "x".repeat(SUPPORT_BODY_MAX + 1),
+    });
+    expect(longo).toMatchObject({ ok: false, code: "INVALIDO" });
+
+    const assunto = await createSupportTicket({ ...CHAMADO_VALIDO, subject: "ab" });
+    expect(assunto).toMatchObject({ ok: false, code: "INVALIDO" });
+
+    expect(h.chamados).toHaveLength(0);
+  });
+
+  it("429 quando o teto por usuário estoura, sem gravar nada", async () => {
+    h.permitirRate = false;
+    const r = await createSupportTicket(CHAMADO_VALIDO);
+    expect(r).toMatchObject({ ok: false, code: "LIMITE" });
+    expect(h.chamados).toHaveLength(0);
+  });
+
+  it("todo papel abre chamado (SECRETARIA inclusive)", async () => {
+    h.ctx = { ...h.ctx, memberRole: "SECRETARIA", role: "SECRETARIA" };
+    const r = await createSupportTicket(CHAMADO_VALIDO);
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe("listSupportTickets — D45 no `where` da query", () => {
+  beforeEach(() => {
+    // 5 chamados no tenant: 1 do médico, 4 da recepção.
+    semearChamado({ openedByUserId: "u_medico" });
+    for (let i = 0; i < 4; i += 1) semearChamado({ openedByUserId: "u_recepcao" });
+  });
+
+  it("MEDICO: where filtra por openedByUserId e o escopo é `proprio`", async () => {
+    const r = await listSupportTickets({});
+    expect(r.ok).toBe(true);
+    if (!r.ok || !r.data) throw new Error("esperava sucesso");
+
+    expect(h.wheres[0]).toMatchObject({ tenantId: "org_1", openedByUserId: "u_medico" });
+    expect(r.data.escopo).toBe("proprio");
+    expect(r.data.rows).toHaveLength(1);
+    expect(r.data.total).toBe(1);
+    // Sem nome de terceiros vazando na listagem restrita.
+    expect(r.data.rows[0]?.abertoPor).toBeNull();
+  });
+
+  it("SECRETARIA: mesma restrição", async () => {
+    h.ctx = { ...h.ctx, memberRole: "SECRETARIA", userId: "u_recepcao" };
+    const r = await listSupportTickets({});
+    if (!r.ok || !r.data) throw new Error("esperava sucesso");
+    expect(h.wheres[0]).toMatchObject({ openedByUserId: "u_recepcao" });
+    expect(r.data.rows).toHaveLength(4);
+  });
+
+  it("ADMIN: o where NÃO tem openedByUserId e o escopo é `clinica`", async () => {
+    h.ctx = { ...h.ctx, memberRole: "ADMIN", userId: "u_admin" };
+    const r = await listSupportTickets({});
+    if (!r.ok || !r.data) throw new Error("esperava sucesso");
+
+    expect(h.wheres[0]).not.toHaveProperty("openedByUserId");
+    expect(r.data.escopo).toBe("clinica");
+    expect(r.data.rows).toHaveLength(5);
+    // No escopo da clínica a UI precisa dizer de quem é cada chamado.
+    expect(r.data.rows[0]?.abertoPor).toBeTruthy();
+  });
+
+  it('"ADMIN,MEDICO" enxerga os 5 pela união de papéis', async () => {
+    h.ctx = { ...h.ctx, memberRole: "ADMIN,MEDICO", userId: "u_dono" };
+    const r = await listSupportTickets({});
+    if (!r.ok || !r.data) throw new Error("esperava sucesso");
+    expect(r.data.escopo).toBe("clinica");
+    expect(r.data.total).toBe(5);
+  });
+
+  it("pagina no servidor e conta o total com o MESMO where", async () => {
+    h.ctx = { ...h.ctx, memberRole: "ADMIN", userId: "u_admin" };
+    const r = await listSupportTickets({ page: 2 });
+    if (!r.ok || !r.data) throw new Error("esperava sucesso");
+
+    expect(h.argsDaBusca[0]).toMatchObject({ skip: SUPPORT_PAGE_SIZE, take: SUPPORT_PAGE_SIZE });
+    expect(r.data.page).toBe(2);
+    expect(r.data.pageSize).toBe(SUPPORT_PAGE_SIZE);
+    // O total é do filtro inteiro, não da página.
+    expect(r.data.total).toBe(5);
+    expect(h.wheres[0]).toEqual(h.wheres[1]);
+  });
+
+  it("o filtro de status entra no where (não em .filter() depois)", async () => {
+    h.ctx = { ...h.ctx, memberRole: "ADMIN", userId: "u_admin" };
+    await listSupportTickets({ status: "FECHADO" });
+    expect(h.wheres[0]).toMatchObject({ status: "FECHADO" });
+  });
+
+  it("400 em page fora do range", async () => {
+    const r = await listSupportTickets({ page: 0 });
+    expect(r).toMatchObject({ ok: false, code: "INVALIDO" });
+  });
+});
+
+describe("replySupportTicket — 404 idêntico e IDOR de papel", () => {
+  it("MEDICO responde no chamado que ele abriu", async () => {
+    const t = semearChamado({ openedByUserId: "u_medico" });
+    const r = await replySupportTicket({ ticketId: t.id, body: "ainda acontece" });
+    expect(r.ok).toBe(true);
+    expect(h.mensagens).toHaveLength(1);
+    expect(h.auditoria[0]?.action).toBe("support.ticket_replied");
+  });
+
+  /**
+   * IDOR DE PAPEL: mesmo tenant, chamado da recepção, papel MEDICO. O RLS não
+   * ajuda aqui — para o Postgres os dois são a mesma clínica.
+   */
+  it("MEDICO não responde chamado da SECRETARIA do mesmo tenant: 404", async () => {
+    const t = semearChamado({ openedByUserId: "u_recepcao" });
+    const r = await replySupportTicket({ ticketId: t.id, body: "deixa eu ver isso" });
+    expect(r).toMatchObject({ ok: false, code: "NAO_ENCONTRADO" });
+    expect(h.mensagens).toHaveLength(0);
+  });
+
+  /** O 404 do chamado invisível é IDÊNTICO ao do inexistente — texto e código. */
+  it("chamado inexistente/de outro tenant devolve exatamente a mesma resposta", async () => {
+    const alheio = semearChamado({ openedByUserId: "u_recepcao" });
+    const invisivel = await replySupportTicket({ ticketId: alheio.id, body: "oi" });
+    const inexistente = await replySupportTicket({ ticketId: "t_de_outra_clinica", body: "oi" });
+    expect(inexistente).toEqual(invisivel);
+  });
+
+  it("ADMIN responde chamado de qualquer pessoa do tenant (read_all)", async () => {
+    h.ctx = { ...h.ctx, memberRole: "ADMIN", userId: "u_admin" };
+    const t = semearChamado({ openedByUserId: "u_recepcao" });
+    const r = await replySupportTicket({ ticketId: t.id, body: "vou verificar" });
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe("replySupportTicket — chamado fechado e limites", () => {
+  it("FECHADO devolve 422 com código próprio, sem gravar", async () => {
+    const t = semearChamado({ status: "FECHADO" });
+    const r = await replySupportTicket({ ticketId: t.id, body: "voltou a acontecer" });
+    expect(r).toMatchObject({ ok: false, code: "FECHADO" });
+    expect(h.mensagens).toHaveLength(0);
+    expect(h.chamados[0]?.status).toBe("FECHADO");
+  });
+
+  it("com `reabrir` o mesmo envio reabre e devolve o chamado para a fila", async () => {
+    const t = semearChamado({ status: "FECHADO" });
+    const r = await replySupportTicket({
+      ticketId: t.id,
+      body: "voltou a acontecer",
+      reabrir: true,
+    });
+
+    expect(r).toMatchObject({ ok: true, data: { status: "ABERTO", reaberto: true } });
+    expect(h.chamados[0]?.status).toBe("ABERTO");
+    expect(h.auditoria[0]?.action).toBe("support.ticket_reopened");
+  });
+
+  it("resposta em chamado RESPONDIDO devolve a bola ao suporte", async () => {
+    const t = semearChamado({ status: "RESPONDIDO" });
+    await replySupportTicket({ ticketId: t.id, body: "obrigada, mas continua" });
+    expect(h.chamados[0]?.status).toBe("EM_ANDAMENTO");
+  });
+
+  it("o teto de 5.000 caracteres vale no servidor", async () => {
+    const t = semearChamado();
+    const r = await replySupportTicket({ ticketId: t.id, body: "x".repeat(SUPPORT_BODY_MAX + 1) });
+    expect(r).toMatchObject({ ok: false, code: "INVALIDO" });
+    expect(h.mensagens).toHaveLength(0);
+  });
+
+  it("429 no teto de respostas, sem gravar", async () => {
+    const t = semearChamado();
+    h.permitirRate = false;
+    const r = await replySupportTicket({ ticketId: t.id, body: "oi" });
+    expect(r).toMatchObject({ ok: false, code: "LIMITE" });
+    expect(h.mensagens).toHaveLength(0);
+  });
+});
