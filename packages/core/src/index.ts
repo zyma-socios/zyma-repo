@@ -91,6 +91,9 @@ export {
   type FhirCodeableConcept,
 } from "./fhir/bundle";
 
+/* Suporte (Sprint 4, 4.3) — agrupamento, backoff e prazo do aviso de resposta. */
+export * from "./support/reply-delivery";
+
 /* Registro importado (B34) — finalize do upload presignado, testável com storage falso. */
 export {
   finalizeImportedUpload,
