@@ -58,6 +58,12 @@ export const SAFE_CONTEXT_KEYS = new Set([
   "subscriptionId",
   "customerId",
   "invoiceId",
+  /**
+   * Chamado de suporte. Cuid opaco, como os irmãos acima — liga o log ao
+   * chamado sem dizer nada sobre ninguém. O CORPO da mensagem continua fora
+   * daqui, e de propósito: ele pode ter dado de paciente.
+   */
+  "ticketId",
   "requestId",
   "traceId",
   // Metadado operacional.

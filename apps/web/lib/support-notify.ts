@@ -83,8 +83,16 @@ export async function entregarAvisoDeRespostaDoSuporte(
   const destinatario = await resolverDestinatario(input);
   const contexto = { ticketId: input.ticketId, tenantId: input.tenantId };
 
+  /*
+   * A chave é `reason`, em inglês, e NÃO `motivo`: o scrub de PHI
+   * (`SAFE_CONTEXT_KEYS` em packages/core/src/observability/scrub.ts) é uma
+   * allowlist, então chave fora dela sai como "[removido]". Com `motivo` o log
+   * saía sem o porquê — que é exatamente o AC "autor fora da clínica: não
+   * enviar, e registrar o motivo" deixando de valer na prática, e a mesma falha
+   * silenciosa que o B1 corrigiu. Vale para `attempt` logo abaixo.
+   */
   const registrarPulo = (motivo: MotivoSemEmail): void => {
-    log.suporte.info("aviso de resposta sem e-mail", { ...contexto, motivo });
+    log.suporte.info("aviso de resposta sem e-mail", { ...contexto, reason: motivo });
   };
 
   return entregarAvisoDeResposta(
@@ -122,7 +130,7 @@ export async function entregarAvisoDeRespostaDoSuporte(
           log.suporte,
           "E-mail de resposta do suporte não foi entregue",
           erro,
-          { ...contexto, tentativas },
+          { ...contexto, attempt: tentativas },
         );
       },
     },
