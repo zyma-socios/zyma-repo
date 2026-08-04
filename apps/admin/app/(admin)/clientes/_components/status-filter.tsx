@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useTransition } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   Select,
   SelectContent,
@@ -13,6 +13,7 @@ import {
   SUBSCRIPTION_STATUS_LABEL,
   type SubscriptionStatus,
 } from "@repo/contracts";
+import { buildClientsHref, type ClientsListState } from "./list-url";
 
 /**
  * Filtro por status de assinatura (US2). O estado mora na URL (`?status=`), não
@@ -34,18 +35,17 @@ const STATUS_ORDER: SubscriptionStatus[] = [
   "CANCELED",
 ];
 
-export function StatusFilter({ value }: { value: SubscriptionStatus | null }) {
+export function StatusFilter({ state }: { state: ClientsListState }) {
   const router = useRouter();
-  const pathname = usePathname();
   const labelId = useId();
   const [isPending, startTransition] = useTransition();
 
   function onChange(next: string) {
-    const params = new URLSearchParams();
-    if (next !== ALL) params.set("status", next);
-    const query = params.toString();
+    // Preserva busca e ordenação. Antes daqui saía uma URLSearchParams vazia,
+    // que apagava os dois em silêncio ao trocar o status.
+    const status = next === ALL ? null : (next as SubscriptionStatus);
     startTransition(() => {
-      router.push(query ? `${pathname}?${query}` : pathname);
+      router.push(buildClientsHref({ ...state, status, page: 1 }));
     });
   }
 
@@ -54,7 +54,7 @@ export function StatusFilter({ value }: { value: SubscriptionStatus | null }) {
       <label id={labelId} className="text-small font-medium text-text-2">
         Filtrar por status
       </label>
-      <Select value={value ?? ALL} onValueChange={onChange} disabled={isPending}>
+      <Select value={state.status ?? ALL} onValueChange={onChange} disabled={isPending}>
         <SelectTrigger aria-labelledby={labelId} className="w-full sm:w-64">
           <SelectValue />
         </SelectTrigger>

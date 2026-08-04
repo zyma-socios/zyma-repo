@@ -106,6 +106,9 @@ export async function listClients(
       page: parsed.data.page,
       pageSize: parsed.data.pageSize,
       statusFilter: parsed.data.statusFilter,
+      search: parsed.data.search,
+      sortBy: parsed.data.sortBy,
+      sortDir: parsed.data.sortDir,
     });
     return { ok: true, data };
   } catch (error) {

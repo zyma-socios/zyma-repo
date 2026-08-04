@@ -26,11 +26,41 @@ import { ENTITLEMENT_KEYS, EntitlementValueSchema } from "./entitlements";
  *   que devolver silenciosamente menos linhas do que o cliente pediu.
  * - `statusFilter` — filtra por status de assinatura; vazio/ausente = todas as
  *   clínicas (inclusive as sem assinatura, que só aparecem SEM filtro).
+ * - `search` — texto livre sobre nome, slug e CNPJ. Espaços nas pontas são
+ *   removidos e string vazia vira `undefined`: `?q=` na URL não deve virar uma
+ *   busca por "" que não casa com nada.
+ * - `sortBy`/`sortDir` — ordenação.
  */
+
+/**
+ * Colunas ordenáveis, e por que só estas duas.
+ *
+ * Ambas vivem em `organization`, então o banco resolve a ordenação junto com
+ * `skip`/`take` e a página continua correta. `currentPeriodEnd` e `memberCount`
+ * ficam DE FORA de propósito: a primeira mora em `Subscription` (que não tem
+ * relação Prisma com `organization` — o `tenantId` é só uma String) e a segunda
+ * é agregado de `member`. Ordenar por elas obrigaria a carregar a base inteira
+ * em memória a cada página — a mesma dívida que a paginação com filtro já tem,
+ * e que o sprint 3 vai pagar. Uma dívida não se amplia para caber num critério.
+ */
+export const ClientSortBySchema = z.enum(["name", "createdAt"]);
+export type ClientSortBy = z.infer<typeof ClientSortBySchema>;
+
+export const SortDirectionSchema = z.enum(["asc", "desc"]);
+export type SortDirection = z.infer<typeof SortDirectionSchema>;
+
 export const ListClientsSchema = z.object({
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(200).default(50),
   statusFilter: z.array(SubscriptionStatusSchema).optional(),
+  search: z
+    .string()
+    .trim()
+    .max(100)
+    .transform((s) => (s.length === 0 ? undefined : s))
+    .optional(),
+  sortBy: ClientSortBySchema.default("createdAt"),
+  sortDir: SortDirectionSchema.default("desc"),
 });
 export type ListClientsInput = z.infer<typeof ListClientsSchema>;
 

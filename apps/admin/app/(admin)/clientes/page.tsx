@@ -1,26 +1,40 @@
-import { CircleAlert, Users } from "lucide-react";
+import Link from "next/link";
+import { CircleAlert, SearchX, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Pagination } from "@repo/ui/pagination";
 import {
+  ClientSortBySchema,
   SUBSCRIPTION_STATUS_LABEL,
+  SortDirectionSchema,
   SubscriptionStatusSchema,
   type SubscriptionStatus,
 } from "@repo/contracts";
 import { listClients } from "@/lib/actions/clients";
 import { ClientsTable } from "./_components/clients-table";
 import { RetryButton } from "./_components/retry-button";
+import { SearchInput } from "./_components/search-input";
 import { StatusFilter } from "./_components/status-filter";
+import {
+  DEFAULT_SORT_BY,
+  DEFAULT_SORT_DIR,
+  buildClientsHref,
+  type ClientsListState,
+} from "./_components/list-url";
 
 /**
  * Lista de clientes (US2, Feature 4.2).
  *
  * Server component: chama a Server Action `listClients` e renderiza os quatro
- * estados que a SPEC separa — dado, vazio (mensagem por filtro), erro (com
- * "tentar de novo") e carregando (skeleton, em `loading.tsx`). O estado do
- * filtro e da página mora na URL (`?status=`, `?p=`), não em React.
+ * estados que a SPEC separa — dado, vazio, erro (com "tentar de novo") e
+ * carregando (skeleton, em `loading.tsx`). TODO o estado da lista mora na URL
+ * (`?status=`, `?q=`, `?sort=`, `?dir=`, `?p=`), não em React.
  *
  * A ação já barra sessão ausente via `requireAdminContext` (redirect /login), e
  * a leitura auditada (US4, `organizations.listed`) acontece dentro dela.
+ *
+ * Todo parâmetro vindo da URL é parseado com `safeParse` e cai no padrão quando
+ * inválido: URL digitada à mão (ou link velho com um `sort` que não existe
+ * mais) reordena a lista, nunca derruba a página.
  */
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Clientes" };
@@ -28,24 +42,42 @@ export const metadata = { title: "Clientes" };
 export default async function ClientesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; p?: string }>;
+  searchParams: Promise<{
+    status?: string;
+    q?: string;
+    sort?: string;
+    dir?: string;
+    p?: string;
+  }>;
 }) {
   const params = await searchParams;
 
-  // Status inválido na URL (digitado à mão) cai em "todos" — nunca derruba a
-  // página. O parse fornece tanto o valor do filtro quanto o argumento da ação.
   const statusParsed = SubscriptionStatusSchema.safeParse(params.status);
-  const status: SubscriptionStatus | null = statusParsed.success
-    ? statusParsed.data
-    : null;
+  const status: SubscriptionStatus | null = statusParsed.success ? statusParsed.data : null;
+
+  const sortParsed = ClientSortBySchema.safeParse(params.sort);
+  const dirParsed = SortDirectionSchema.safeParse(params.dir);
 
   const parsedPage = Number.parseInt(params.p ?? "1", 10);
   const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
 
+  const state: ClientsListState = {
+    status,
+    search: (params.q ?? "").slice(0, 100),
+    sortBy: sortParsed.success ? sortParsed.data : DEFAULT_SORT_BY,
+    sortDir: dirParsed.success ? dirParsed.data : DEFAULT_SORT_DIR,
+    page,
+  };
+
   const result = await listClients({
     page,
     statusFilter: status ? [status] : undefined,
+    search: state.search,
+    sortBy: state.sortBy,
+    sortDir: state.sortDir,
   });
+
+  const temRecorte = Boolean(state.status) || state.search.length > 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -57,22 +89,22 @@ export default async function ClientesPage({
         </p>
       </header>
 
-      <StatusFilter value={status} />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <SearchInput state={state} />
+        <StatusFilter state={state} />
+      </div>
 
       {!result.ok ? (
         <ErrorState message={result.error} />
       ) : result.data.items.length === 0 ? (
-        <EmptyState status={status} />
+        <EmptyState state={state} temRecorte={temRecorte} />
       ) : (
         <div className="flex flex-col gap-4">
-          <ClientsTable items={result.data.items} />
+          <ClientsTable items={result.data.items} state={state} />
           <Pagination
             page={result.data.page}
-            totalPages={Math.max(
-              1,
-              Math.ceil(result.data.total / result.data.pageSize),
-            )}
-            hrefFor={(p) => hrefForPage(status, p)}
+            totalPages={Math.max(1, Math.ceil(result.data.total / result.data.pageSize))}
+            hrefFor={(p) => buildClientsHref({ ...state, page: p })}
             label="clientes"
             total={result.data.total}
           />
@@ -82,31 +114,48 @@ export default async function ClientesPage({
   );
 }
 
-/** Href de uma página preservando o filtro de status atual. */
-function hrefForPage(status: SubscriptionStatus | null, page: number): string {
-  const params = new URLSearchParams();
-  if (status) params.set("status", status);
-  if (page > 1) params.set("p", String(page));
-  const query = params.toString();
-  return query ? `/clientes?${query}` : "/clientes";
-}
-
 /**
- * Estado vazio explícito — a mensagem fala do filtro ativo, não uma tela em
- * branco ambígua. PAST_DUE ganha a frase da US2 ("nenhum cliente em atraso").
+ * São DOIS vazios diferentes, e confundi-los é o que faz alguém achar que
+ * perdeu dado: "não há nada cadastrado" pede um caminho para criar; "o seu
+ * recorte não achou nada" pede um caminho para desfazer o recorte.
  */
-function EmptyState({ status }: { status: SubscriptionStatus | null }) {
-  const message =
-    status === "PAST_DUE"
-      ? "Nenhum cliente em atraso agora."
-      : status
-        ? `Nenhum cliente com status "${SUBSCRIPTION_STATUS_LABEL[status]}" no momento.`
-        : "Nenhum cliente cadastrado ainda.";
+function EmptyState({
+  state,
+  temRecorte,
+}: {
+  state: ClientsListState;
+  temRecorte: boolean;
+}) {
+  if (!temRecorte) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-16 text-center">
+        <Users aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
+        <p className="text-small font-medium text-text-2">
+          Nenhum cliente cadastrado ainda.
+        </p>
+      </div>
+    );
+  }
+
+  const detalhe = [
+    state.search ? `a busca por "${state.search}"` : null,
+    state.status ? `o status "${SUBSCRIPTION_STATUS_LABEL[state.status]}"` : null,
+  ]
+    .filter(Boolean)
+    .join(" e ");
 
   return (
     <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-16 text-center">
-      <Users aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
-      <p className="text-small font-medium text-text-2">{message}</p>
+      <SearchX aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
+      <p className="text-small font-medium text-text-2">
+        Nenhum cliente encontrado com {detalhe}.
+      </p>
+      <Link
+        href={buildClientsHref({ sortBy: state.sortBy, sortDir: state.sortDir })}
+        className="inline-flex h-10 items-center rounded-sm border border-border bg-surface px-4 text-small font-medium text-text transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
+        Limpar filtros
+      </Link>
     </div>
   );
 }
