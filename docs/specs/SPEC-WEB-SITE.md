@@ -615,10 +615,12 @@ A UI rotula o escopo pelo campo `escopo` da resposta, não recalculando a regra 
 
 ## Sprint 6 — Revisão de UI/UX do apps/web  `risco: baixo` `pré-req: 5` · **RELEASE**
 
-**Coder:** `frontend-developer` · **Progress:** pending
+**Coder:** `frontend-developer` · **Progress:** done
 **Evaluator:** `design-review` — checklist de `criterios-ui.md` §4 em toda tela tocada, mais a autoauditoria do Passo 7 da `design-dashboards` (regiões implementadas, 4 situações por bloco, tokens, cards com CTA ≤2 palavras, gráfico com título-pergunta, tabela com piso mínimo, 375px real, interativo funcionando)
 **Gates:** `testar-sistema:features` · `conserta-design-ruim` · `acessibilidade`
 → *`release: true`* — fecha a fase do produto voltado ao usuário antes do trabalho migrar para o admin, e ganha o bloco de fechamento em full.
+
+> **Fechado pelo evaluator em 2026-08-04 — DONE (release) COM RESSALVAS REGISTRADAS.** Suítes rodadas pelo evaluator, todas exit 0: **web 246/246** (inclui sabotagem do B36 e resiliência dos KPIs), **@repo/ui 20/20** (combobox APG, dialog-focus, a11y), **@repo/contracts 160/160** (inclui o gate do agregado de caixa), **@repo/core 525/525**; `web check-types` e `web lint` verdes (guard clínico: "nenhuma leitura fora de `lib/clinical-access.ts`"). Artefatos conferidos no código: hook `use-restore-focus.ts` nos DOIS primitivos (`dialog` + `alert-dialog`) com o remendo manual do suporte removido; KPI "Caixa de hoje" gateado no **servidor** por `financeiro:read_all` (query não roda para MEDICO/SECRETARIA, card ausente, sem agregado no payload RSC); rodapé dos e-mails `#5c6b63` = **5,62:1** (passa AA). **3/3 gates do sprint** verdes com relatório (`testar-sistema:features`, `conserta-design-ruim`, `acessibilidade`) + `verificar-seguranca:full` VERDE 0🔴/0🟡. **Bloco de fechamento full:** `testar-sistema` 1-4 e `verificar-seguranca` completa COBERTOS e verdes; **`configurar-ci-cd` é o único item aberto** — não existe `.github/workflows` e o guard do admin roda só no lint (o do web já entrou no build pelo B37). CI foi **deferido pelo dono** (`BUGS.md` #4): decisão consciente e pré-existente, não gate falhado, e o sprint 6 não introduz nada que dependa de CI → **não bloqueia**. **Pendente de humano (declarado, não fingido):** render REAL dos e-mails no Gmail/Outlook (`BUGS.md` #7) e passada visual em 375px ao vivo (jsdom não mede viewport — lacuna de D47). **Follow-ups não-bloqueantes:** índice A* `paidAt` (#6), B36 foco pós-exclusão 🔵 (#8), CI+guard admin (#4).
 
 ### Feature 6.1 — Revisão de design  `frontend` · `tipo_ui: dashboard`
 
