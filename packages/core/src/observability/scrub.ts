@@ -103,6 +103,11 @@ export const SAFE_CONTEXT_KEYS = new Set([
   // Erro.
   "errorName",
   "errorCode",
+  // Relatório de CSP (endpoint de coleta): nome de diretiva é palavra fixa do
+  // padrão; a origem bloqueada é normalizada para esquema+host antes de logar.
+  // Nenhum dos dois carrega PII.
+  "directive",
+  "blockedUri",
 ]);
 
 /*

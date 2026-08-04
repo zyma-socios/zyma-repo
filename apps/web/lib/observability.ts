@@ -114,4 +114,6 @@ export const log = {
   whatsapp: createLogger("whatsapp"),
   /** Canal de suporte (Sprint 4). NUNCA recebe corpo de mensagem — só ids. */
   suporte: createLogger("suporte"),
+  /** Violações de CSP (report-only). Log de servidor, NUNCA Sentry (volume). */
+  csp: createLogger("csp"),
 };

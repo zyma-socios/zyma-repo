@@ -101,6 +101,11 @@ export function buildContentSecurityPolicy(): string {
     // `blob:` = workers que o Next pode emitir.
     "worker-src 'self' blob:",
     "manifest-src 'self'",
+    // Destino das violações (report-only) — o navegador posta `application/
+    // csp-report` aqui. A rota filtra ruído de extensão, deduplica e loga no
+    // servidor (NUNCA Sentry). `report-uri` é o mecanismo mais amplamente
+    // suportado; migrar para `report-to` fica junto do enforcement.
+    "report-uri /api/csp-report",
   ];
   return directives.join("; ");
 }
