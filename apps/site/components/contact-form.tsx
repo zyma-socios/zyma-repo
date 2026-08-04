@@ -24,7 +24,11 @@ type Status =
  * errado é atrito silencioso), rótulo sempre visível (placeholder some ao
  * digitar) e campos de 44px, que é o piso de alvo de toque.
  */
-export function ContactForm() {
+/**
+ * @param token Token anti-spam assinado no servidor (B45). Vai num campo hidden
+ * e é devolvido no POST; a rota mede há quanto tempo o formulário foi renderizado.
+ */
+export function ContactForm({ token }: { token: string }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const formRef = useRef<HTMLFormElement>(null);
@@ -45,6 +49,7 @@ export function ContactForm() {
       phone: String(data.get("phone") ?? ""),
       message: String(data.get("message") ?? ""),
       website: String(data.get("website") ?? ""),
+      token: String(data.get("token") ?? ""),
     };
 
     const parsed = ContactMessageSchema.safeParse(input);
@@ -174,6 +179,10 @@ export function ContactForm() {
           </p>
         ) : null}
       </div>
+
+      {/* Token anti-spam (B45): assinado no servidor, devolvido intacto. Não é
+          honeypot — é campo funcional que a rota verifica. */}
+      <input type="hidden" name="token" defaultValue={token} />
 
       {/* Honeypot: fora da tela, sem foco, sem leitura. Humano não vê; bot
           preenche e a rota descarta em silêncio. `hidden` puro não serve —

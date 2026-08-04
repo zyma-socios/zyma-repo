@@ -4,6 +4,10 @@ import {
   CONTACT_RATE_LIMIT,
   ContactMessageSchema,
 } from "@repo/contracts";
+import {
+  getContactFormSecret,
+  verifyContactToken,
+} from "@repo/contracts/contact-token";
 import { sendEmail } from "@/lib/email";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -22,9 +26,11 @@ export const runtime = "nodejs";
  * para dar erro por campo sem ida ao servidor: quem posta direto na rota
  * passa por aqui do mesmo jeito.
  *
- * Anti-spam sem captcha de terceiro: honeypot (campo `website`, invisível no
- * formulário) + rate limit por IP. Captcha custa privacidade do visitante e
- * um script externo; para o volume de um site institucional, não paga.
+ * Anti-spam sem captcha de terceiro (B45): honeypot (campo `website`,
+ * invisível) + token de tempo-mínimo assinado (HMAC stateless, funciona entre
+ * instâncias serverless) + rate limit por IP como barreira secundária. Captcha
+ * custa privacidade do visitante e um script externo; para o volume de um site
+ * institucional, não paga.
  */
 export async function POST(request: Request) {
   let payload: unknown;
@@ -52,11 +58,30 @@ export async function POST(request: Request) {
     );
   }
 
-  const { name, email, phone, message, website } = parsed.data;
+  const { name, email, phone, message, website, token } = parsed.data;
 
   // Honeypot: bot preencheu. Responde sucesso e descarta em silêncio — dizer
   // "você é um robô" só ensina o robô a acertar na próxima.
   if (website) return NextResponse.json({ ok: true });
+
+  // Token de tempo-mínimo assinado. Verificado ANTES do envio.
+  const { status } = verifyContactToken(token, getContactFormSecret(), Date.now());
+  if (status === "too_fast") {
+    // Preenchido rápido demais para ser humano. Mesma estratégia do honeypot:
+    // responde sucesso e descarta em silêncio, sem ensinar o bot.
+    return NextResponse.json({ ok: true });
+  }
+  if (status === "expired" || status === "forged") {
+    // Página aberta há horas ou token adulterado/ausente. Erro amigável que
+    // instrui a recomeçar — o token novo vem no reload.
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Sua sessão do formulário expirou. Recarregue a página e envie de novo.",
+      },
+      { status: 400 },
+    );
+  }
 
   const ip = clientIp(request.headers);
   if (!rateLimit(`contato:${ip}`, CONTACT_RATE_LIMIT)) {

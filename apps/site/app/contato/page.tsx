@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { Mail, ShieldCheck } from "lucide-react";
 import { CONTACT_EMAIL, PRIVACY_CONTACT_EMAIL } from "@repo/contracts";
+import {
+  getContactFormSecret,
+  signContactToken,
+} from "@repo/contracts/contact-token";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { ContactForm } from "@/components/contact-form";
@@ -12,6 +16,13 @@ export const metadata: Metadata = {
     "Fale com a Zyma sobre o produto, planos ou privacidade (LGPD). Respondemos por e-mail em até 1 dia útil.",
   alternates: { canonical: "/contato" },
 };
+
+/**
+ * Render dinâmico por requisição (B45): o token anti-spam carimba o instante
+ * do render, então NÃO pode ser estático — página cacheada no build serviria o
+ * mesmo token velho a todo mundo, e toda mensagem real cairia em `expired`.
+ */
+export const dynamic = "force-dynamic";
 
 const CHANNELS = [
   {
@@ -30,6 +41,10 @@ const CHANNELS = [
 
 /** Contato: formulário (Épico 19) mais os dois e-mails diretos. */
 export default function ContatoPage() {
+  // Token assinado no servidor (o segredo é server-only). O client component
+  // apenas o carrega num campo hidden e o devolve no POST.
+  const contactToken = signContactToken(Date.now(), getContactFormSecret());
+
   return (
     <div className="flex min-h-dvh flex-col bg-bg text-text">
       <SiteHeader />
@@ -47,7 +62,7 @@ export default function ContatoPage() {
         </div>
 
         <div className="mt-10">
-          <ContactForm />
+          <ContactForm token={contactToken} />
         </div>
 
         <h2 className="mt-14 text-center text-h3 text-text">
