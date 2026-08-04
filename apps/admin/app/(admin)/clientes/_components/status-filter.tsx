@@ -65,10 +65,13 @@ export function StatusFilter() {
       {/* Sem `disabled={isPending}`: ver a nota no sort-select — desabilitar o
           gatilho enquanto o menu fecha derruba o foco no `<body>`. */}
       <Select value={state.status ?? ALL} onValueChange={onChange}>
+        {/* A opacidade cai no CONTEÚDO, não na caixa: ver a nota no
+            sort-select — `opacity` na caixa compõe a borda, que está no mínimo
+            exato da WCAG 1.4.11 e não tem folga. */}
         <SelectTrigger
           aria-labelledby={labelId}
           aria-busy={isPending}
-          className="w-full sm:w-64 aria-busy:opacity-70"
+          className="w-full sm:w-64 aria-busy:[&>span]:opacity-70 aria-busy:[&>svg]:opacity-70"
         >
           <SelectValue />
         </SelectTrigger>

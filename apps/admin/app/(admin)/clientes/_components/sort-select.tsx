@@ -82,10 +82,20 @@ export function SortSelect() {
         celular tem. `aria-busy` sinaliza a pendência sem tirar o foco.
       */}
       <Select value={`${state.sortBy}-${state.sortDir}`} onValueChange={onChange}>
+        {/*
+          A opacidade cai no CONTEÚDO, não na caixa. `opacity` no elemento
+          inteiro compõe também a BORDA, e a borda do campo está calibrada em
+          3,06:1 (claro) / 3,05:1 (escuro) — o mínimo exato da WCAG 1.4.11, sem
+          folga: a 70% ela vira 2,11:1 / 2,15:1 (medido). No claro o fundo do
+          campo é branco sobre um `--bg` quase branco, então a borda é a ÚNICA
+          coisa que identifica o campo — a mesma razão registrada no theme.css.
+          E a isenção de "componente inativo" da 1.4.11 não vale aqui: manter o
+          gatilho ATIVO durante a pendência é justamente o ponto do `aria-busy`.
+        */}
         <SelectTrigger
           aria-labelledby={labelId}
           aria-busy={isPending}
-          className="w-full aria-busy:opacity-70"
+          className="w-full aria-busy:[&>span]:opacity-70 aria-busy:[&>svg]:opacity-70"
         >
           <SelectValue />
         </SelectTrigger>
