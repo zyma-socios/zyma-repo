@@ -1,4 +1,11 @@
-import type { ClientSortBy, SortDirection, SubscriptionStatus } from "@repo/contracts";
+import {
+  ClientSortBySchema,
+  SortDirectionSchema,
+  SubscriptionStatusSchema,
+  type ClientSortBy,
+  type SortDirection,
+  type SubscriptionStatus,
+} from "@repo/contracts";
 
 /**
  * Estado da lista de clientes — e ele mora na URL, não em React.
@@ -21,6 +28,60 @@ export type ClientsListState = {
 export const DEFAULT_SORT_BY: ClientSortBy = "createdAt";
 export const DEFAULT_SORT_DIR: SortDirection = "desc";
 
+/** Teto de página. Ver a razão em `parseClientsState`. */
+export const MAX_PAGE = 100_000;
+
+/** Teto do termo. O schema recusa acima disso; a URL trunca (ver o parser). */
+export const MAX_SEARCH = 100;
+
+/**
+ * Lê o estado da lista de uma fonte de parâmetros — os `searchParams` do
+ * server component OU o `useSearchParams()` do cliente.
+ *
+ * Existir para os DOIS lados não é conveniência: o cliente precisa navegar a
+ * partir da URL CORRENTE, e não do estado que o servidor entregou no último
+ * render. A diferença aparece numa corrida real — digitar e ordenar dentro dos
+ * 350ms do debounce. O estado do servidor só chega depois de um round-trip
+ * (medido: piso de ~255ms nesta tela, sendo 149ms só o INSERT de auditoria),
+ * então quem reconstrói a URL a partir dele reescreve por cima de uma escolha
+ * que o usuário já fez. A URL do navegador, não.
+ *
+ * Todo valor inválido cai no padrão em vez de virar erro: a URL é digitada à
+ * mão, colada de link velho e adulterada por bot.
+ */
+export function parseClientsState(
+  get: (chave: string) => string | string[] | undefined | null,
+): ClientsListState {
+  // `?q=a&q=b` chega como ARRAY. Um array atravessando o `safeParse` viraria
+  // erro de validação, ou seja, banner de erro no lugar da lista.
+  const primeiro = (chave: string): string | undefined => {
+    const v = get(chave);
+    if (v === null || v === undefined) return undefined;
+    return Array.isArray(v) ? v[0] : v;
+  };
+
+  const status = SubscriptionStatusSchema.safeParse(primeiro("status"));
+  const sort = ClientSortBySchema.safeParse(primeiro("sort"));
+  const dir = SortDirectionSchema.safeParse(primeiro("dir"));
+
+  const pagina = Number.parseInt(primeiro("p") ?? "1", 10);
+
+  return {
+    status: status.success ? status.data : null,
+    // Trunca em vez de recusar: um `?q=` com 101 caracteres vem de link colado
+    // ou URL editada à mão, e um banner de erro seria pior que buscar pelos
+    // 100 primeiros. O teto do schema segue valendo para a action.
+    search: (primeiro("q") ?? "").slice(0, MAX_SEARCH),
+    sortBy: sort.success ? sort.data : DEFAULT_SORT_BY,
+    sortDir: dir.success ? dir.data : DEFAULT_SORT_DIR,
+    // Teto além do piso: `?p=99999999999999999999` viraria um `skip` grande
+    // demais para um inteiro de 64 bits e o Prisma estouraria — banner de erro
+    // por URL digitada. Com 200 por página, 100 mil páginas cobrem 20 milhões
+    // de clínicas.
+    page: Number.isFinite(pagina) && pagina >= 1 ? Math.min(pagina, MAX_PAGE) : 1,
+  };
+}
+
 /**
  * Monta o href preservando o que não mudou. Só o que difere do padrão entra na
  * querystring — `/clientes` continua sendo a URL da lista sem recorte, e não
@@ -35,6 +96,19 @@ export function buildClientsHref(state: Partial<ClientsListState>): string {
   if (state.page && state.page > 1) params.set("p", String(state.page));
   const query = params.toString();
   return query ? `/clientes?${query}` : "/clientes";
+}
+
+/**
+ * Estado a partir da URL do NAVEGADOR, lido no instante da chamada.
+ *
+ * Use dentro de handlers, nunca no corpo do render (não existe no servidor).
+ * A diferença para o `useSearchParams()` capturado no render é justamente o
+ * instante: entre o render e o disparo de um debounce cabe a navegação de
+ * outro controle.
+ */
+export function estadoDaUrlAgora(): ClientsListState {
+  const params = new URLSearchParams(window.location.search);
+  return parseClientsState((chave) => params.get(chave));
 }
 
 /**

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Select,
   SelectContent,
@@ -13,7 +13,7 @@ import {
   SUBSCRIPTION_STATUS_LABEL,
   type SubscriptionStatus,
 } from "@repo/contracts";
-import { buildClientsHref, type ClientsListState } from "./list-url";
+import { buildClientsHref, estadoDaUrlAgora, parseClientsState } from "./list-url";
 
 /**
  * Filtro por status de assinatura (US2). O estado mora na URL (`?status=`), não
@@ -35,8 +35,10 @@ const STATUS_ORDER: SubscriptionStatus[] = [
   "CANCELED",
 ];
 
-export function StatusFilter({ state }: { state: ClientsListState }) {
+export function StatusFilter() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const state = parseClientsState((k) => searchParams.get(k));
   const labelId = useId();
   const [isPending, startTransition] = useTransition();
 
@@ -45,7 +47,13 @@ export function StatusFilter({ state }: { state: ClientsListState }) {
     // que apagava os dois em silêncio ao trocar o status.
     const status = next === ALL ? null : (next as SubscriptionStatus);
     startTransition(() => {
-      router.push(buildClientsHref({ ...state, status, page: 1 }));
+      router.push(
+        buildClientsHref({
+          ...estadoDaUrlAgora(),
+          status,
+          page: 1,
+        }),
+      );
     });
   }
 
@@ -54,8 +62,14 @@ export function StatusFilter({ state }: { state: ClientsListState }) {
       <label id={labelId} className="text-small font-medium text-text-2">
         Filtrar por status
       </label>
-      <Select value={state.status ?? ALL} onValueChange={onChange} disabled={isPending}>
-        <SelectTrigger aria-labelledby={labelId} className="w-full sm:w-64">
+      {/* Sem `disabled={isPending}`: ver a nota no sort-select — desabilitar o
+          gatilho enquanto o menu fecha derruba o foco no `<body>`. */}
+      <Select value={state.status ?? ALL} onValueChange={onChange}>
+        <SelectTrigger
+          aria-labelledby={labelId}
+          aria-busy={isPending}
+          className="w-full sm:w-64 aria-busy:opacity-70"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

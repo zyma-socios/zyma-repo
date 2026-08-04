@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Select,
   SelectContent,
@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import type { ClientSortBy, SortDirection } from "@repo/contracts";
-import { buildClientsHref, type ClientsListState } from "./list-url";
+import { buildClientsHref, estadoDaUrlAgora, parseClientsState } from "./list-url";
 
 /**
  * Ordenação no CELULAR.
@@ -26,33 +26,37 @@ import { buildClientsHref, type ClientsListState } from "./list-url";
  * "direção" seria mais elegante e pior de usar: ninguém pensa "cadastro,
  * descendente", pensa "mais recentes primeiro".
  */
-type Opcao = {
+export type Opcao = {
   valor: string;
   rotulo: string;
   sortBy: ClientSortBy;
   sortDir: SortDirection;
 };
 
-const OPCOES: Opcao[] = [
+export const SORT_OPTIONS: Opcao[] = [
   { valor: "createdAt-desc", rotulo: "Mais recentes", sortBy: "createdAt", sortDir: "desc" },
   { valor: "createdAt-asc", rotulo: "Mais antigos", sortBy: "createdAt", sortDir: "asc" },
   { valor: "name-asc", rotulo: "Nome (A–Z)", sortBy: "name", sortDir: "asc" },
   { valor: "name-desc", rotulo: "Nome (Z–A)", sortBy: "name", sortDir: "desc" },
 ];
 
-export function SortSelect({ state }: { state: ClientsListState }) {
+export function SortSelect() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const state = parseClientsState((k) => searchParams.get(k));
   const labelId = useId();
   const [isPending, startTransition] = useTransition();
 
   function onChange(valor: string) {
-    const opcao = OPCOES.find((o) => o.valor === valor);
+    const opcao = SORT_OPTIONS.find((o) => o.valor === valor);
     if (!opcao) return;
     startTransition(() => {
-      // Reordenar volta para a página 1, igual ao clique no cabeçalho.
+      // Reordenar volta para a página 1, igual ao clique no cabeçalho. O
+      // estado vem da URL corrente, não de prop do servidor: um termo digitado
+      // há 200ms já está lá e não pode ser perdido aqui.
       router.push(
         buildClientsHref({
-          ...state,
+          ...estadoDaUrlAgora(),
           sortBy: opcao.sortBy,
           sortDir: opcao.sortDir,
           page: 1,
@@ -66,16 +70,27 @@ export function SortSelect({ state }: { state: ClientsListState }) {
       <label id={labelId} className="text-small font-medium text-text-2">
         Ordenar por
       </label>
-      <Select
-        value={`${state.sortBy}-${state.sortDir}`}
-        onValueChange={onChange}
-        disabled={isPending}
-      >
-        <SelectTrigger aria-labelledby={labelId} className="w-full">
+      {/*
+        SEM `disabled={isPending}`, e isto não é descuido.
+
+        O Radix repassa a prop ao `disabled` nativo do gatilho, e ao fechar o
+        menu ele tenta devolver o foco para lá (`trigger?.focus()`). Num
+        elemento já desabilitado o `focus()` é no-op — o foco cai no `<body>`
+        (medido). Quem usa teclado escolhe a ordenação, perde a posição de
+        leitura, não ouve nada (a contagem não mudou) e precisa varrer o
+        documento do começo. WCAG 2.4.3, no único controle de ordenação que o
+        celular tem. `aria-busy` sinaliza a pendência sem tirar o foco.
+      */}
+      <Select value={`${state.sortBy}-${state.sortDir}`} onValueChange={onChange}>
+        <SelectTrigger
+          aria-labelledby={labelId}
+          aria-busy={isPending}
+          className="w-full aria-busy:opacity-70"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {OPCOES.map((o) => (
+          {SORT_OPTIONS.map((o) => (
             <SelectItem key={o.valor} value={o.valor}>
               {o.rotulo}
             </SelectItem>

@@ -2,13 +2,7 @@ import Link from "next/link";
 import { CircleAlert, SearchX, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Pagination } from "@repo/ui/pagination";
-import {
-  ClientSortBySchema,
-  SUBSCRIPTION_STATUS_LABEL,
-  SortDirectionSchema,
-  SubscriptionStatusSchema,
-  type SubscriptionStatus,
-} from "@repo/contracts";
+import { SUBSCRIPTION_STATUS_LABEL } from "@repo/contracts";
 import { listClients } from "@/lib/actions/clients";
 import { ClientsTable } from "./_components/clients-table";
 import { RetryButton } from "./_components/retry-button";
@@ -16,9 +10,8 @@ import { SearchInput } from "./_components/search-input";
 import { SortSelect } from "./_components/sort-select";
 import { StatusFilter } from "./_components/status-filter";
 import {
-  DEFAULT_SORT_BY,
-  DEFAULT_SORT_DIR,
   buildClientsHref,
+  parseClientsState,
   type ClientsListState,
 } from "./_components/list-url";
 
@@ -40,57 +33,22 @@ import {
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Clientes" };
 
-/**
- * `?q=a&q=b` chega como ARRAY, não string — e um array atravessando o
- * `safeParse` vira erro de validação, ou seja, um banner de erro no lugar da
- * lista por causa de uma URL malformada. Fica com o primeiro valor.
- */
-function primeiro(valor: string | string[] | undefined): string | undefined {
-  return Array.isArray(valor) ? valor[0] : valor;
-}
-
 export default async function ClientesPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    status?: string | string[];
-    q?: string | string[];
-    sort?: string | string[];
-    dir?: string | string[];
-    p?: string | string[];
-  }>;
+  // Assinatura aberta de propósito: o parser é quem conhece as chaves, e
+  // tipar cinco nomes aqui só duplicaria essa lista num segundo lugar.
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
 
-  const statusParsed = SubscriptionStatusSchema.safeParse(primeiro(params.status));
-  const status: SubscriptionStatus | null = statusParsed.success ? statusParsed.data : null;
-
-  const sortParsed = ClientSortBySchema.safeParse(primeiro(params.sort));
-  const dirParsed = SortDirectionSchema.safeParse(primeiro(params.dir));
-
-  const parsedPage = Number.parseInt(primeiro(params.p) ?? "1", 10);
-  // Teto além do clamp inferior: `?p=99999999999999999999` chegaria como `skip`
-  // grande demais para um inteiro de 64 bits e o Prisma estouraria — banner de
-  // erro por URL digitada à mão. Com 200 por página, 100 mil páginas cobrem 20
-  // milhões de clínicas; quem passar disso tem um problema melhor.
-  const page =
-    Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.min(parsedPage, 100_000) : 1;
-
-  const state: ClientsListState = {
-    status,
-    // Trunca em vez de recusar: `?q=` com 101 caracteres vem de link colado ou
-    // URL editada à mão, e devolver um banner de erro seria pior que buscar
-    // pelos 100 primeiros. O teto do schema continua valendo para chamadas
-    // programáticas da action.
-    search: (primeiro(params.q) ?? "").slice(0, 100),
-    sortBy: sortParsed.success ? sortParsed.data : DEFAULT_SORT_BY,
-    sortDir: dirParsed.success ? dirParsed.data : DEFAULT_SORT_DIR,
-    page,
-  };
+  // O MESMO parser que os controles do cliente usam. Ter dois lugares lendo a
+  // URL com regras próprias é como o filtro e a busca começam a discordar.
+  const state: ClientsListState = parseClientsState((chave) => params[chave]);
 
   const result = await listClients({
-    page,
-    statusFilter: status ? [status] : undefined,
+    page: state.page,
+    statusFilter: state.status ? [state.status] : undefined,
     search: state.search,
     sortBy: state.sortBy,
     sortDir: state.sortDir,
@@ -113,13 +71,10 @@ export default async function ClientesPage({
       </header>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <SearchInput
-          state={state}
-          totalResultados={result.ok ? result.data.total : null}
-        />
-        <StatusFilter state={state} />
+        <SearchInput totalResultados={result.ok ? result.data.total : null} />
+        <StatusFilter />
         {/* Só no celular: no desktop os cabeçalhos da tabela já ordenam. */}
-        <SortSelect state={state} />
+        <SortSelect />
       </div>
 
       {!result.ok ? (
@@ -135,6 +90,10 @@ export default async function ClientesPage({
             hrefFor={(p) => buildClientsHref({ ...state, page: p })}
             label="clientes"
             total={result.data.total}
+            // O anúncio vive no campo de busca, que existe nos desfechos em
+            // que ESTE componente não existe. Duas regiões vivas fariam o
+            // leitor de tela repetir a contagem em frases diferentes.
+            announce={false}
           />
         </div>
       )}

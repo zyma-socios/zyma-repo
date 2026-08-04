@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SORT_BY,
   DEFAULT_SORT_DIR,
+  MAX_PAGE,
+  MAX_SEARCH,
   buildClientsHref,
+  parseClientsState,
   buildSortHref,
   sortDirectionOf,
   type ClientsListState,
@@ -129,5 +132,67 @@ describe("sortDirectionOf", () => {
     const estado = { ...BASE, sortBy: "name" as const, sortDir: "asc" as const };
     expect(sortDirectionOf(estado, "name")).toBe("asc");
     expect(sortDirectionOf(estado, "createdAt")).toBe("none");
+  });
+});
+
+/**
+ * O parser da URL — que antes vivia inline no server component e por isso não
+ * tinha teste nenhum, apesar de ser a fronteira que recebe URL digitada à mão,
+ * link velho e bot.
+ */
+describe("parseClientsState", () => {
+  const de = (qs: string) => {
+    const p = new URLSearchParams(qs);
+    return parseClientsState((k) => p.get(k));
+  };
+
+  it("URL vazia devolve o padrão da tela", () => {
+    expect(de("")).toEqual(BASE);
+  });
+
+  it("valores inválidos caem no padrão em vez de derrubar a página", () => {
+    expect(de("status=NAO_EXISTE&sort=cnpj&dir=ASC")).toMatchObject({
+      status: null,
+      sortBy: "createdAt",
+      sortDir: "desc",
+    });
+  });
+
+  it("página: normaliza tudo que não é inteiro ≥ 1", () => {
+    expect(de("p=").page).toBe(1);
+    expect(de("p=abc").page).toBe(1);
+    expect(de("p=-5").page).toBe(1);
+    expect(de("p=0").page).toBe(1);
+    expect(de("p=3.9").page).toBe(3);
+    expect(de("p=7").page).toBe(7);
+  });
+
+  it("página tem TETO: sem ele o skip estoura o inteiro de 64 bits", () => {
+    // `?p=1e20` virava `skip: 5e+21` e o Prisma respondia com erro — banner no
+    // lugar da lista, por uma URL digitada.
+    expect(de("p=99999999999999999999").page).toBe(MAX_PAGE);
+    expect(de(`p=${MAX_PAGE + 1}`).page).toBe(MAX_PAGE);
+  });
+
+  it("termo: trunca no teto em vez de recusar", () => {
+    expect(de(`q=${"a".repeat(150)}`).search).toHaveLength(MAX_SEARCH);
+  });
+
+  it("`?q=a&q=b` fica com o primeiro, não vira erro de validação", () => {
+    const p = new URLSearchParams("q=a&q=b");
+    // `getAll` é o que o server component entrega como array.
+    expect(parseClientsState((k) => p.getAll(k)).search).toBe("a");
+  });
+
+  it("é o inverso de buildClientsHref", () => {
+    const estado: ClientsListState = {
+      status: "PAST_DUE",
+      search: "aurora & cia",
+      sortBy: "name",
+      sortDir: "asc",
+      page: 3,
+    };
+    const href = buildClientsHref(estado);
+    expect(de(href.split("?")[1] ?? "")).toEqual(estado);
   });
 });
