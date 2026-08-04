@@ -33,6 +33,7 @@
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` do endpoint de produção |
 | `STRIPE_PORTAL_CONFIGURATION_ID` | id impresso pelo setup ⚠️ ausência em prod = ERRO, não "usa padrão" |
 | `STRIPE_COUPON_FOUNDER` | `FUNDADOR` |
+| `STRIPE_COUPON_FOUNDER_MAX` | **opcional**, default `50` (B42): teto de resgates ao criar o cupom no `scripts/stripe-setup.mjs`. Lida SÓ pelo script (não é env de runtime, não precisa entrar na Vercel). ⚠️ passo manual pendente: recriar o cupom/promotion code **live** com as restrições do B42 (`first_time_transaction`+`max_redemptions`), pois os atuais nasceram sem e o Stripe não deixa editá-las depois. |
 
 **Para o produto funcionar por inteiro (sem elas, cai em stub/placeholder):**
 
@@ -75,6 +76,7 @@ O site é enxuto: marketing + formulário de contato. **Não precisa** de banco,
 | `RESEND_API_KEY` | mesma chave do web |
 | `EMAIL_FROM` | remetente verificado no Resend |
 | `CONTACT_INBOX_EMAIL` | caixa que recebe o contato; vazio cai em `contato@zymaclinic.com.br` |
+| `CONTACT_FORM_SECRET` | **⚠️ setar em produção** (B45): segredo HMAC do anti-spam (tempo-mínimo-de-preenchimento) do formulário de contato. Sem ele o app NÃO quebra — cai num fallback PÚBLICO (está no código) e avisa uma vez —, mas aí o token é forjável e não vale entre instâncias serverless. Valor: string aleatória longa. Já está no `globalPassThroughEnv` do `turbo.json`. |
 
 **Opcionais:** `NEXT_PUBLIC_TERMS_DRAFT=1`, e o mesmo bloco Sentry (`NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_ORG/PROJECT/AUTH_TOKEN`).
 
