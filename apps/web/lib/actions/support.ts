@@ -8,6 +8,8 @@ import {
   ListSupportTicketsSchema,
   ReplySupportTicketSchema,
   SUPPORT_CREATE_RATE_LIMIT,
+  SUPPORT_FALHA_ABERTURA,
+  SUPPORT_FALHA_RESPOSTA,
   SUPPORT_LIST_RATE_LIMIT,
   SUPPORT_PAGE_SIZE,
   SUPPORT_REPLY_RATE_LIMIT,
@@ -160,11 +162,7 @@ export async function createSupportTicket(
     revalidatePath("/suporte");
     return { ok: true, data: { ticketId } };
   } catch {
-    return {
-      ok: false,
-      error: "Não foi possível abrir o chamado. Tente de novo em instantes.",
-      code: "FALHA",
-    };
+    return { ok: false, error: SUPPORT_FALHA_ABERTURA, code: "FALHA" };
   }
 }
 
@@ -396,10 +394,6 @@ export async function replySupportTicket(
     revalidatePath(`/suporte/${ticketId}`);
     return { ok: true, data: { status: resultado.status, reaberto: resultado.reaberto } };
   } catch {
-    return {
-      ok: false,
-      error: "Não foi possível enviar a sua resposta. O texto continua aqui — tente de novo.",
-      code: "FALHA",
-    };
+    return { ok: false, error: SUPPORT_FALHA_RESPOSTA, code: "FALHA" };
   }
 }

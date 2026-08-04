@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Send } from "lucide-react";
-import type { SupportStatus } from "@repo/contracts";
+import { SUPPORT_FALHA_RESPOSTA, type SupportStatus } from "@repo/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/cn";
@@ -36,6 +36,11 @@ import { SupportBodyField } from "./support-body-field";
  * ERRO NÃO APAGA O TEXTO. Nenhum caminho de falha chama `setResposta("")` — só
  * o sucesso limpa. Perder o que se escreveu por causa de uma falha de rede é o
  * jeito mais rápido de fazer alguém desistir de pedir ajuda.
+ *
+ * E a falha tem DUAS formas, que o `enviar` trata como uma só na tela (B35): a
+ * action pode RESOLVER com `{ ok:false }` (erro de negócio) ou REJEITAR (falha
+ * de transporte — offline, túnel da action fora). A régua é a mesma nas duas:
+ * saber que não foi, continuar com o texto, poder tentar de novo.
  */
 
 export interface ThreadMessageVM {
@@ -85,24 +90,40 @@ export function TicketThread({
     }
 
     setEnviando(true);
-    const resultado = await replySupportTicket({
-      ticketId,
-      body: resposta,
-      reabrir: reabrindo,
-    });
-    setEnviando(false);
+    try {
+      const resultado = await replySupportTicket({
+        ticketId,
+        body: resposta,
+        reabrir: reabrindo,
+      });
 
-    if (!resultado.ok) {
-      setErro(resultado.error);
-      // O chamado foi fechado enquanto a pessoa escrevia: em vez de um erro
-      // seco, ela ganha o caminho de reabrir com o MESMO texto já digitado.
-      if (resultado.code === "FECHADO") setReabrindo(true);
-      return;
+      if (!resultado.ok) {
+        setErro(resultado.error);
+        // O chamado foi fechado enquanto a pessoa escrevia: em vez de um erro
+        // seco, ela ganha o caminho de reabrir com o MESMO texto já digitado.
+        if (resultado.code === "FECHADO") setReabrindo(true);
+        return;
+      }
+
+      setResposta("");
+      setReabrindo(false);
+      router.refresh();
+    } catch {
+      // FALHA DE TRANSPORTE (B35), não de negócio: a chamada nem chegou ao
+      // servidor, então não existe `resultado.error` para ler. Sem este `catch`
+      // a promessa rejeitava, `setEnviando(false)` nunca rodava e a tela ficava
+      // girando para sempre — anunciando `aria-busy` e com o campo travado em
+      // `disabled`. Falha calada na tela que existe para quando algo falhou.
+      //
+      // A frase é a MESMA do erro de negócio (`SUPPORT_FALHA_RESPOSTA`): para
+      // quem escreveu, "a rede caiu" e "o banco caiu" são o mesmo acontecimento.
+      // O texto continua no campo — nenhum caminho de falha chama `setResposta`.
+      setErro(SUPPORT_FALHA_RESPOSTA);
+    } finally {
+      // `finally` e não uma linha no fim de cada ramo: os `return` de cima
+      // passam por aqui, e é isto que garante que o botão SEMPRE destrave.
+      setEnviando(false);
     }
-
-    setResposta("");
-    setReabrindo(false);
-    router.refresh();
   }
 
   return (

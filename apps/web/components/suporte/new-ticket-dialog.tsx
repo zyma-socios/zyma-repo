@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   CreateSupportTicketSchema,
+  SUPPORT_FALHA_ABERTURA,
   SUPPORT_SUBJECT_MAX,
   SupportCategorySchema,
   type SupportCategory,
@@ -43,7 +44,9 @@ import { SUPPORT_CATEGORY_LABEL } from "./support-labels";
  * escrever quinhentas palavras e apertar enviar.
  *
  * O texto NUNCA é limpo num erro. Falha de rede que apaga o que a pessoa
- * escreveu é a diferença entre "tento de novo" e "desisto do suporte".
+ * escreveu é a diferença entre "tento de novo" e "desisto do suporte". Vale para
+ * as duas formas de falha: a action que RESOLVE com `{ ok:false }` e a que
+ * REJEITA porque nem chegou ao servidor (B35).
  *
  * ERRO DE VALIDAÇÃO MOVE O FOCO (WCAG 3.3.1). Sem isso o foco fica no botão
  * "Abrir chamado" e quem usa leitor de tela não recebe notícia nenhuma: o
@@ -123,24 +126,33 @@ export function NewTicketDialog({
 
     setErros({});
     setEnviando(true);
-    const resultado = await createSupportTicket(validado.data);
-    setEnviando(false);
+    try {
+      const resultado = await createSupportTicket(validado.data);
 
-    if (!resultado.ok) {
-      // O campo continua preenchido: `setBody`/`setSubject` não são tocados.
-      if (resultado.code === "INVALIDO") {
-        setErros({ body: resultado.error });
-        focarPrimeiroErro({ body: resultado.error });
-      } else setErroGeral(resultado.error);
-      return;
+      if (!resultado.ok) {
+        // O campo continua preenchido: `setBody`/`setSubject` não são tocados.
+        if (resultado.code === "INVALIDO") {
+          setErros({ body: resultado.error });
+          focarPrimeiroErro({ body: resultado.error });
+        } else setErroGeral(resultado.error);
+        return;
+      }
+
+      toast.success("Chamado aberto. Respondemos em dias úteis, no horário comercial.");
+      setCategory("");
+      setSubject("");
+      setBody("");
+      onOpenChange(false);
+      router.push(`/suporte/${resultado.data?.ticketId ?? ""}`);
+    } catch {
+      // FALHA DE TRANSPORTE (B35). Aqui o custo era maior do que um botão preso:
+      // `fechar()` sai cedo enquanto `enviando` for true, então o diálogo não
+      // enviava E não fechava — tela sem saída, com o texto da pessoa dentro.
+      setErroGeral(SUPPORT_FALHA_ABERTURA);
+    } finally {
+      // Destrava o envio E a saída do diálogo, em qualquer desfecho.
+      setEnviando(false);
     }
-
-    toast.success("Chamado aberto. Respondemos em dias úteis, no horário comercial.");
-    setCategory("");
-    setSubject("");
-    setBody("");
-    onOpenChange(false);
-    router.push(`/suporte/${resultado.data?.ticketId ?? ""}`);
   }
 
   return (

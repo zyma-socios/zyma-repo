@@ -175,6 +175,30 @@ export type SupportErrorCode =
   /** 500 — falha interna já registrada. */
   | "FALHA";
 
+/**
+ * As duas frases de FALHA do suporte — a copy do `code: "FALHA"`.
+ *
+ * Moram no contrato porque são ditas por DOIS lados, e a falha tem duas formas
+ * (B35):
+ *
+ *   • erro de NEGÓCIO — a action rodou no servidor e resolveu `{ ok:false }`.
+ *     A frase vem de lá, no campo `error`.
+ *   • falha de TRANSPORTE — offline, túnel da server action fora, deploy que
+ *     trocou o id da action. A promessa REJEITA: não existe `resultado` para ler
+ *     `error`, e quem precisa dizer a mesma coisa é o `catch` no CLIENTE.
+ *
+ * Duas cópias do mesmo texto divergiriam na primeira revisão de copy, e a pessoa
+ * veria uma frase para "a rede caiu" e outra para "o banco caiu" — sendo que,
+ * para ela, é o mesmo acontecimento: não foi, e o texto continua aqui.
+ *
+ * A promessa "o texto continua aqui" é literal: nenhum caminho de falha limpa os
+ * campos, nos dois componentes.
+ */
+export const SUPPORT_FALHA_ABERTURA =
+  "Não foi possível abrir o chamado. Tente de novo em instantes.";
+export const SUPPORT_FALHA_RESPOSTA =
+  "Não foi possível enviar a sua resposta. O texto continua aqui — tente de novo.";
+
 /** Uma linha da listagem, pronta para a UI (sem `Date` cru atravessando RSC). */
 export interface SupportTicketRow {
   id: string;
