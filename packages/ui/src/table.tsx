@@ -79,7 +79,18 @@ export function Table({
   stickyHeader?: boolean;
   /** Largura mínima da tabela no desktop. NÃO se aplica ao modo card. */
   minWidth?: string;
-  /** Só vale com `stickyHeader`: teto de altura do container rolável. */
+  /**
+   * Só vale com `stickyHeader`, e só a partir de `sm`: teto de altura do
+   * container rolável.
+   *
+   * O recorte por breakpoint não é detalhe. A razão de existir um teto é
+   * dar ao `<thead>` sticky uma caixa em que grudar — e o sticky é `sm:`.
+   * Abaixo de 640px o cabeçalho está em `display:none` e as linhas viraram
+   * cards: o teto sobrevivia sem nada para sustentar e criava uma prisão de
+   * scroll (medido: 200 cards, 26.707px de conteúdo dentro de 286px de
+   * janela, sem cabeçalho fixo para compensar). No celular a lista rola com
+   * a página, que é o comportamento que o modo card pressupõe.
+   */
   maxHeight?: string;
 }) {
   return (
@@ -92,10 +103,15 @@ export function Table({
         // O scroll é do CONTAINER, não da página — com 200 linhas e cabeçalho
         // fixo, rolar a página levaria o cabeçalho junto e o critério cai.
         "overflow-x-auto focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-        stickyHeader && "overflow-y-auto",
+        // `sm:` no par inteiro (teto + overflow-y), pelo mesmo motivo do
+        // `maxHeight`: sem o teto, `overflow-y:auto` no card não teria o que
+        // rolar, mas deixá-lo ligado abre um contexto de scroll inútil.
+        stickyHeader && "sm:max-h-[var(--table-max-h)] sm:overflow-y-auto",
         containerClassName,
       )}
-      style={stickyHeader ? { maxHeight } : undefined}
+      style={
+        stickyHeader ? ({ ["--table-max-h" as string]: maxHeight } as React.CSSProperties) : undefined
+      }
     >
       <table
         role="table"

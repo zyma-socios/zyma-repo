@@ -18,6 +18,7 @@ import {
   type SortDirection,
 } from "@repo/contracts";
 import { recordAdminAudit } from "./admin-audit";
+import { escapeLikeWildcards } from "./like-escape";
 import { getAvgCostCentsPerConsult } from "./env";
 import {
   currentPeriodSaoPaulo,
@@ -232,19 +233,38 @@ export async function readOrganizations(
   const search = input.search?.trim() || null;
   const sortBy: ClientSortBy = input.sortBy ?? "createdAt";
   const sortDir: SortDirection = input.sortDir ?? "desc";
-  const orderBy = { [sortBy]: sortDir } as Prisma.organizationOrderByWithRelationInput;
+  /*
+   * O `{ id: "asc" }` no fim NÃO é enfeite: sem desempate, duas clínicas com o
+   * mesmo nome não têm ordem definida, e o Postgres usa um plano de sort
+   * diferente para `LIMIT/OFFSET` (top-N heapsort) do que para o sort completo.
+   * O resultado é a mesma linha fechando uma página e abrindo a seguinte
+   * enquanto outra some da listagem inteira — com o total do rodapé correto,
+   * porque o `count` não erra. Ninguém percebe que um cliente ficou invisível.
+   *
+   * Hoje é latente (27 clínicas, 50 por página) e vira real no cliente 51.
+   * Já existem nomes empatados na base de dev.
+   */
+  const orderBy: Prisma.organizationOrderByWithRelationInput[] = [
+    { [sortBy]: sortDir } as Prisma.organizationOrderByWithRelationInput,
+    { id: "asc" },
+  ];
 
   /**
-   * Busca textual: nome, slug e CNPJ, sem diferenciar maiúsculas. O CNPJ é
-   * comparado como está gravado — quem digita com pontuação e não acha vai
-   * tentar sem, e o campo é curto o bastante para isso não virar armadilha.
+   * Busca textual: nome, slug e CNPJ, sem diferenciar maiúsculas.
+   *
+   * O termo passa por `escapeLikeWildcards` porque o `contains` do Prisma vira
+   * `ILIKE '%' || $1 || '%'` e NÃO escapa curinga: sem isso, `?q=%` casa com a
+   * base inteira e `a%b` casa com nomes que não contêm `a%b` em lugar nenhum.
+   * Não é injeção de SQL (o parâmetro está ligado) — é resultado mentiroso,
+   * mais um full scan por tecla digitada.
    */
-  const searchWhere: Prisma.organizationWhereInput | undefined = search
+  const termo = search ? escapeLikeWildcards(search) : null;
+  const searchWhere: Prisma.organizationWhereInput | undefined = termo
     ? {
         OR: [
-          { name: { contains: search, mode: "insensitive" } },
-          { slug: { contains: search, mode: "insensitive" } },
-          { cnpj: { contains: search, mode: "insensitive" } },
+          { name: { contains: termo, mode: "insensitive" } },
+          { slug: { contains: termo, mode: "insensitive" } },
+          { cnpj: { contains: termo, mode: "insensitive" } },
         ],
       }
     : undefined;

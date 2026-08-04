@@ -39,31 +39,49 @@ import {
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Clientes" };
 
+/**
+ * `?q=a&q=b` chega como ARRAY, não string — e um array atravessando o
+ * `safeParse` vira erro de validação, ou seja, um banner de erro no lugar da
+ * lista por causa de uma URL malformada. Fica com o primeiro valor.
+ */
+function primeiro(valor: string | string[] | undefined): string | undefined {
+  return Array.isArray(valor) ? valor[0] : valor;
+}
+
 export default async function ClientesPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    status?: string;
-    q?: string;
-    sort?: string;
-    dir?: string;
-    p?: string;
+    status?: string | string[];
+    q?: string | string[];
+    sort?: string | string[];
+    dir?: string | string[];
+    p?: string | string[];
   }>;
 }) {
   const params = await searchParams;
 
-  const statusParsed = SubscriptionStatusSchema.safeParse(params.status);
+  const statusParsed = SubscriptionStatusSchema.safeParse(primeiro(params.status));
   const status: SubscriptionStatus | null = statusParsed.success ? statusParsed.data : null;
 
-  const sortParsed = ClientSortBySchema.safeParse(params.sort);
-  const dirParsed = SortDirectionSchema.safeParse(params.dir);
+  const sortParsed = ClientSortBySchema.safeParse(primeiro(params.sort));
+  const dirParsed = SortDirectionSchema.safeParse(primeiro(params.dir));
 
-  const parsedPage = Number.parseInt(params.p ?? "1", 10);
-  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+  const parsedPage = Number.parseInt(primeiro(params.p) ?? "1", 10);
+  // Teto além do clamp inferior: `?p=99999999999999999999` chegaria como `skip`
+  // grande demais para um inteiro de 64 bits e o Prisma estouraria — banner de
+  // erro por URL digitada à mão. Com 200 por página, 100 mil páginas cobrem 20
+  // milhões de clínicas; quem passar disso tem um problema melhor.
+  const page =
+    Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.min(parsedPage, 100_000) : 1;
 
   const state: ClientsListState = {
     status,
-    search: (params.q ?? "").slice(0, 100),
+    // Trunca em vez de recusar: `?q=` com 101 caracteres vem de link colado ou
+    // URL editada à mão, e devolver um banner de erro seria pior que buscar
+    // pelos 100 primeiros. O teto do schema continua valendo para chamadas
+    // programáticas da action.
+    search: (primeiro(params.q) ?? "").slice(0, 100),
     sortBy: sortParsed.success ? sortParsed.data : DEFAULT_SORT_BY,
     sortDir: dirParsed.success ? dirParsed.data : DEFAULT_SORT_DIR,
     page,
@@ -77,7 +95,11 @@ export default async function ClientesPage({
     sortDir: state.sortDir,
   });
 
-  const temRecorte = Boolean(state.status) || state.search.length > 0;
+  // `page > 1` conta como recorte: sem isso, `?p=99` numa base populada cai no
+  // vazio de "nenhum cliente cadastrado ainda" — que afirma o oposto do que é
+  // verdade — e sem link de volta, porque a paginação só existe no ramo com
+  // itens. Beco sem saída que mente.
+  const temRecorte = Boolean(state.status) || state.search.length > 0 || state.page > 1;
 
   return (
     <div className="flex flex-col gap-6">
@@ -144,17 +166,28 @@ function EmptyState({
     .filter(Boolean)
     .join(" e ");
 
+  // Página fora da faixa é um caso próprio: os filtros podem estar certos e só
+  // a página é que não existe. Mandar "limpar filtros" aqui jogaria fora um
+  // recorte que estava bom.
+  const soPaginaForaDaFaixa = !detalhe;
+
   return (
     <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-16 text-center">
       <SearchX aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
       <p className="text-small font-medium text-text-2">
-        Nenhum cliente encontrado com {detalhe}.
+        {soPaginaForaDaFaixa
+          ? `A página ${state.page} não existe nesta lista.`
+          : `Nenhum cliente encontrado com ${detalhe}.`}
       </p>
       <Link
-        href={buildClientsHref({ sortBy: state.sortBy, sortDir: state.sortDir })}
+        href={
+          soPaginaForaDaFaixa
+            ? buildClientsHref({ ...state, page: 1 })
+            : buildClientsHref({ sortBy: state.sortBy, sortDir: state.sortDir })
+        }
         className="inline-flex h-10 items-center rounded-sm border border-border bg-surface px-4 text-small font-medium text-text transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       >
-        Limpar filtros
+        {soPaginaForaDaFaixa ? "Voltar à primeira página" : "Limpar filtros"}
       </Link>
     </div>
   );

@@ -24,6 +24,20 @@ export function SearchInput({ state }: { state: ClientsListState }) {
   const [isPending, startTransition] = useTransition();
   const primeiroRender = useRef(true);
 
+  /*
+   * O timer precisa ler o estado ATUAL da lista, não o do render em que a
+   * tecla foi digitada.
+   *
+   * Sem este ref, o callback fechava sobre o `state` antigo: quem digitasse e
+   * clicasse em ordenar (ou trocasse o status) dentro dos 350ms via a escolha
+   * ser desfeita quando o timer disparasse com a URL velha. É o mesmo bug que
+   * o `buildClientsHref` veio matar no filtro de status, reentrando pela porta
+   * do closure. Manter `state` nas dependências não serve: re-agendaria o
+   * debounce a cada render do pai, e o efeito nunca dispararia.
+   */
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   // Sincroniza quando a URL muda por fora (voltar/avançar, limpar filtros).
   useEffect(() => {
     setValor(state.search);
@@ -36,18 +50,16 @@ export function SearchInput({ state }: { state: ClientsListState }) {
       primeiroRender.current = false;
       return;
     }
-    if (valor === state.search) return;
+    if (valor === stateRef.current.search) return;
 
     const timer = setTimeout(() => {
       startTransition(() => {
         // Buscar reseta a página: `?p=4` de outro recorte não sobrevive.
-        router.replace(buildClientsHref({ ...state, search: valor, page: 1 }));
+        router.replace(buildClientsHref({ ...stateRef.current, search: valor, page: 1 }));
       });
     }, 350);
     return () => clearTimeout(timer);
-    // `state` inteiro na dependência re-agendaria a cada render do pai.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valor]);
+  }, [valor, router]);
 
   return (
     <div className="flex flex-col gap-1.5">
