@@ -5,7 +5,7 @@
     "prd_ref": null,
     "prd_gap": "Não existe PRD para migração de dados nem para o canal de suporte. As decisões D40-D44 foram tomadas direto com o dono em 29/07/2026 e substituem a rastreabilidade de US*. Se a fase crescer, rodar `criar-prd` e retroalimentar os IDs.",
     "status": "rascunho",
-    "atualizado_em": "2026-08-03",
+    "atualizado_em": "2026-08-04",
     "escopo": "Migração de dados (foto de prontuário físico + planilha), canal de suporte, pentest e revisão de UI/UX.",
     "nao_escopo": "apps/admin — ver docs/specs/SPEC-ADMIN-OPERACAO.json. Os modelos de suporte nascem no Sprint 4 desta SPEC; o admin os consome.",
     "insumos": [
@@ -901,7 +901,30 @@
       "gates_razao": "Features de categoria auth injetam verificar-seguranca:auth em full. O `pentest` NÃO é gate automático — está aqui como sprint porque o dono pediu explicitamente (autofill-por-categoria.md).",
       "modo": "OPT-IN, contra ambiente de preview do próprio time — nunca contra terceiro.",
       "release": false,
-      "progress": "pending",
+      "progress": "done",
+      "avaliacao_fechada": {
+        "em": "2026-08-04",
+        "por": "evaluator",
+        "veredito": "APROVADO — sprint de PENTEST, cujo entregável é o relatório de achados, não código novo. 2/2 features com todos os acceptance criteria executáveis verdes; 24 alvos com verdicto explícito (16 alvos da SPEC = 7 de 5.1 + 9 de 5.2, mais 3 empurrados do sprint 4 e 5 de lógica de negócio cat 10); 2/2 gates com relatório. Os 🔴 encontrados (B37, B38) são o PRODUTO deste sprint — vulnerabilidade estrutural em código PRÉ-EXISTENTE, sem vazamento no código atual — não falha de gate de feature nova, e por desenho NÃO bloqueiam o done (o fecho e merge dos 🔴 é do sprint 6, release:true).",
+        "evidencia": "docs/BUGS.md commit 4904f45: B37 e B38 (🔴, seções detalhadas com PoC mínimo) + B39-B45 (🟡, linhas de tabela com reprodução), cada linha citando o alvo da SPEC — confirmado por leitura. Teste permanente de prompt injection por imagem em packages/core/src/adapters/import-extraction.test.ts: 9 testes VERDES dentro dos 520 do @repo/core, executado pelo evaluator em 04/08 (`pnpm --filter @repo/core test`); inclui os dois casos novos — instrução embutida na imagem e payload em forma de role/JSON — que NÃO alteram o request (systemInstruction segue sendo SCRIBE_IMPORT_PROMPT, a imagem entra como inline_data/DADO). Nenhum dado real: fixtures sintéticas (Buffer.from de strings adversárias), zero marcador de paciente real no arquivo (verificado por grep); o auditor decidiu, registrado, NÃO criar tenants num banco com PHI real, provando o isolamento por estrutura (RLS) e os furos por execução do guard.",
+        "conclusoes_exigidas_pela_spec": [
+          "PatientShareLink + RLS (5.2 alvo 5 → B41): verificado por execução que a tabela NÃO consta da migration 20260721000000_security_rls. Sem RLS POR DESIGN — o portal público /p/[token] resolve por hash sem sessão. O isolamento HOJE está correto no código (share.ts filtra por tenant no create/revoke, valida paciente/entry sob withTenant, lookup público por hash 128-bit + 2º fator). Risco: única tabela sem o backstop do RLS — regressão em share.ts vazaria cross-tenant sem rede. Recomendação registrada: policy dupla (tenant_isolation + public_token_lookup por GUC) como o CalendarFeed. 🟡, não 🔴, porque o isolamento existe no código; a SPEC pedia 🔴 apenas se estivesse DE FATO sem isolamento.",
+          "Guard de clinical-access cobre as superfícies novas? (5.2 alvo 8 → B37): NÃO como garantia estrutural. Furável por notação de colchete e $queryRaw*/$executeRaw* (provado por execução, exit 0), roda só no script lint e não no build, e NÃO existe .github/workflows (CI ausente confirmado por execução). SEM vazamento no código atual — todas as leituras de conteúdo passam por clinical-access.ts ou pelas exceções documentadas. 🔴 estrutural pela rubrica da própria SPEC (caso_alternativo 5.2). CORRIGIDO em fix/B37-guard-build."
+        ],
+        "gates": {
+          "verificar-seguranca:auth": "CUMPRIDO. O próprio pentest É a evidência do gate: conduzido pelo security-auditor (dono do gate) em modo ofensivo cobrindo exaustivamente as superfícies de auth — isolamento tenant, IDOR (ImportedRecord e SupportTicket), RBAC das actions novas, workers QStash (HMAC verificado antes de qualquer efeito), campos server-only (ownerUserId input:false), RLS de PatientShareLink. O relatório com verdicto por alvo é o output do gate.",
+          "testar-sistema:features": "CUMPRIDO. Para um sprint de pentest os 'features' são os entregáveis: verdictos por alvo presentes, achados em BUGS.md com reprodução, e o teste de prompt injection por imagem permanente e verde (9/9, executado)."
+        },
+        "inconclusivos_declarados": [
+          "Número exato do teto multi-instância do B38 e header real emitido pela Vercel (B39): não reproduzíveis sem deploy. Confirmado por código: o teto de export é per-instância (Map em memória, não durável) e apps/web não configura headers/CSP. Inconclusivo é o VALOR sob N instâncias, não a existência da falha.",
+          "Cupom FUNDADOR (B42) e reprocess de importado (B44): não iterados de verdade contra Stripe / provedor de IA por trava de custo do dono. Provados por código (cupom sem max_redemptions/expires_at no stripe-setup.mjs; reprocess sem cap por registro). Inconclusivo declarado ≠ reprovação (rubrica da SPEC)."
+        ]
+      },
+      "follow_ups_nao_bloqueantes": [
+        "🔴 B37 e B38: CORRIGIDOS em branches fix/ próprias a partir de dev, ainda NÃO mergeadas (fix/B37-guard-build: 3ce00b6, dc16b3a, 5cfdbe6 — fecha colchete/$queryRaw, põe o guard no build, cobre cwd de dois apps; fix/B38-export-rate-limit: aa07d59, d462541 — teto durável no Postgres via ClinicalExportJob + pg_advisory_xact_lock). O merge e a validação viva são do sprint 6 (release:true). docs/BUGS.md mantém 'aberto (escalado ao main)' porque reflete o estado do RELATÓRIO de pentest, não o das branches de correção.",
+        "🟡 B39-B45 abertos como follow-up: B39 ausência de CSP/security headers em apps/web · B40 next@16.2.0 (bump ≥16.2.11) · B41 PatientShareLink sem backstop de RLS (policy dupla recomendada) · B42 cupom FUNDADOR em replay · B43 overbooking sem constraint de slot · B44 reprocess de importado sem cap de IA · B45 rate-limit do contato do apps/site (só spam, não clínico).",
+        "Validação viva pendente de humano/deploy: os alvos marcados inconclusivos (teto real multi-instância, header real da Vercel, iteração de cupom/reprocess) só fecham em preview com deploy e sem trava de custo do dono. Não bloqueiam o done deste sprint — são o roteiro de verificação do sprint 6."
+      ],
       "entregavel": "Relatório de achados classificados por impacto em dado clínico, pronto para virar entrada de corrigir-bugs.",
       "risco": "alto",
       "pre_requisito": 4,

@@ -572,12 +572,14 @@ A UI rotula o escopo pelo campo `escopo` da resposta, não recalculando a regra 
 
 ---
 
-## Sprint 5 — Pentest (web + site)  `risco: ALTO` `pré-req: 4`
+## Sprint 5 — Pentest (web + site)  `risco: ALTO` `pré-req: 4` · ✅ **DONE**
 
 **Coder:** `security-auditor` · **Release:** não · **Modo: OPT-IN**, contra preview do próprio time
 **Evaluator:** relatório com verdicto por alvo (não explorável | explorável com PoC | inconclusivo); achado 🔴/🟡 vira linha em `docs/BUGS.md`
 **Gates:** `testar-sistema:features` · `verificar-seguranca:auth`
 → *razão:* features `auth` injetam `verificar-seguranca:auth` em full. **`pentest` não é gate automático** — está aqui como sprint porque o dono pediu explicitamente.
+
+> **Fechado pelo evaluator em 2026-08-04 — APROVADO.** Sprint de PENTEST: o entregável é o RELATÓRIO de achados, não código novo. 2/2 features com acceptance criteria verdes; 24 alvos com verdicto (7 de 5.1 + 9 de 5.2 + 3 do sprint 4 + 5 de lógica de negócio cat 10); 2/2 gates com relatório. Achados em `docs/BUGS.md` (commit 4904f45): **🔴 B37** (guard de dado clínico furável por colchete/`$queryRaw` e fora do build/CI — sem vazamento hoje) e **🔴 B38** (teto de export clínico per-instância em serverless), ambos em código PRÉ-EXISTENTE e **já corrigidos** nas branches `fix/B37-guard-build` e `fix/B38-export-rate-limit` (a partir de `dev`, ainda não mergeadas — merge é do sprint 6); **🟡 B39-B45** abertos como follow-up. Os 🔴 são o PRODUTO do sprint, não falha de gate de feature nova, e não bloqueiam o `done` por desenho. Teste de prompt injection por imagem permanente e verde (9/9, `@repo/core`). Conclusões exigidas: `PatientShareLink` sem RLS **por design**, isolado no código, backstop recomendado (B41); guard de `clinical-access` **não** cobre as superfícies novas como garantia estrutural (B37, corrigido). Inconclusivos declarados (não reprovam): valor real do teto multi-instância e header da Vercel sem deploy; cupom (B42) e reprocess (B44) sem iteração real por trava de custo do dono.
 
 ### Feature 5.1 — Vetores criados por esta SPEC  `auth`
 
