@@ -6,7 +6,7 @@
  * a camada de auth (Better Auth) e tarefas de sistema.
  */
 export { prisma } from "./client";
-export { forTenant, withTenant, withFeedToken, type TenantPrismaClient } from "./tenant";
+export { forTenant, withTenant, withFeedToken, withShareToken, type TenantPrismaClient } from "./tenant";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).
