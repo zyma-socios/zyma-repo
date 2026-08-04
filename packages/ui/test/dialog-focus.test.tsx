@@ -140,3 +140,74 @@ describe("AlertDialog aberto por estado — foco volta ao gatilho (B36)", () => 
     expect(document.activeElement).not.toBe(document.body);
   });
 });
+
+/* ── SABOTAGEM (Passo 3): o gatilho SAI do DOM antes do diálogo fechar ─────── */
+
+/**
+ * Cenário de falha do B36 que o design-review classificou como 🔵: o diálogo é
+ * aberto por uma linha (ex.: "excluir modelo") e a própria confirmação REMOVE
+ * a linha — o gatilho já não existe quando o Radix tenta devolver o foco.
+ *
+ * Isto NÃO é regressão do B36: com o opener fora do DOM, cair no default do
+ * Radix (o `<body>`) é o comportamento correto e esperado — o contrário do caso
+ * feliz acima, de propósito. O que este teste TRAVA é o modo de falha ruim:
+ * quebrar ao fechar/desmontar, ou prender o foco num nó órfão (detached) fora
+ * da árvore viva, que deixaria o teclado presa num fantasma. A prova é que a
+ * interação completa sem lançar e o foco pousa na árvore VIVA.
+ */
+function VanishingOpenerHarness() {
+  const [aberto, setAberto] = React.useState(false);
+  const [openerPresente, setOpenerPresente] = React.useState(true);
+  return (
+    <div>
+      {openerPresente && (
+        <button type="button" onClick={() => setAberto(true)}>
+          Abrir e sumir
+        </button>
+      )}
+      <Dialog open={aberto} onOpenChange={setAberto}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluindo a linha que me abriu</DialogTitle>
+            <DialogDescription>O gatilho sai do DOM ao confirmar.</DialogDescription>
+          </DialogHeader>
+          <button
+            type="button"
+            onClick={() => {
+              // Ordem da vida real: a ação remove a linha (e o gatilho) e fecha
+              // o diálogo. O opener já não existe para receber o foco de volta.
+              setOpenerPresente(false);
+              setAberto(false);
+            }}
+          >
+            Confirmar exclusão
+          </button>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+describe("Diálogo cujo gatilho saiu do DOM — não quebra, foco na árvore viva (B36 🔵)", () => {
+  it("fechar com o opener removido não lança e não prende o foco num nó órfão", async () => {
+    render(<VanishingOpenerHarness />);
+    const gatilho = screen.getByRole("button", { name: /abrir e sumir/i });
+
+    gatilho.focus();
+    fireEvent.click(gatilho);
+    const dialogo = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialogo.contains(document.activeElement)).toBe(true));
+
+    // Confirmar remove o gatilho E fecha o diálogo, na mesma renderização.
+    fireEvent.click(within(dialogo).getByRole("button", { name: /confirmar exclusão/i }));
+
+    // O diálogo fechou e o gatilho realmente sumiu (é a premissa do cenário).
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: /abrir e sumir/i })).toBeNull();
+
+    // A prova do "não quebra": o foco caiu na árvore VIVA (o <body>, default do
+    // Radix quando o opener não existe) — nunca num nó detached fora do document.
+    await waitFor(() => expect(document.body.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement).toBe(document.body);
+  });
+});
