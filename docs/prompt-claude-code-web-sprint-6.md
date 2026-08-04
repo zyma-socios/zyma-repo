@@ -1,147 +1,177 @@
 # Prompt de execução — SPEC-WEB-SITE · Sprint 6 · Revisão de UI/UX
 
-> Gerado pela skill `criar-specs` (Passo 7) a partir de
-> `docs/specs/SPEC-WEB-SITE.json`. **Não cola conteúdo da SPEC.**
+> Gerado pela skill `criar-specs` (Passo 7), agora **lendo as três skills que
+> ele manda rodar** — `design-dashboards`, `conserta-design-ruim` e
+> `acessibilidade`. A versão anterior deste arquivo tratava o sprint como
+> "revisar e corrigir numa passada"; as três skills trabalham em **duas
+> fases, com aprovação no meio**. Isso muda o fluxo inteiro.
 >
-> Pré-requisito: sprint 5 · pentest fechado, **e os 🔴 corrigidos**. Polir
-> tela com buraco de segurança aberto embaixo é trabalho jogado fora.
+> Pré-requisito: sprint 5 · pentest fechado, **e os 🔴 corrigidos**.
 >
-> ⚠️ **`release: true`** — este sprint fecha a fase do produto voltado ao
-> usuário e carrega o bloco de fechamento em full.
+> ⚠️ **`release: true`** — fecha a fase do produto voltado ao usuário e
+> carrega o bloco de fechamento em full.
 
 ---
 
-## Antes de colar — duas correções de escopo
+## O que eu tinha errado
 
-**A SPEC listava telas que não existem.** O sprint 6 foi escrito quando o
-sprint 3 (migração em lote) ainda estava previsto. Ele está em **standby** e
-nunca foi construído. Já corrigi a SPEC, mas vale saber: **não** existe
-fluxo de migração em lote nem preview de import-wizard com dedupe para
-revisar.
+**As três skills produzem relatório e esperam aprovação antes de aplicar.**
 
-**O B36 entra aqui.** Diálogos devolvem o foco ao `<body>` ao fechar, em 26
-telas. É achado do gate de acessibilidade do sprint 4, deliberadamente não
-consertado de carona — seria refactor disfarçado de sprint. Este é o sprint
-de acessibilidade, então é aqui que ele mora. Já está na SPEC.
+- `conserta-design-ruim`: *"Se o usuário aprovar o relatório, aplique as correções no código — nunca antes da aprovação."*
+- `design-dashboards`: *"Entregue primeiro o blueprint da tela para validação… Só implemente depois do ok."*
+- `acessibilidade`: no modo auditar, entrega relatório por severidade com correção pronta.
+
+Então o sprint tem **duas fases**, e você é o portão entre elas. Se colar
+tudo de uma vez, o agente vai corrigir sem te mostrar — e você perde o único
+momento de decidir o que vale mexer.
+
+**Também faltavam três coisas concretas:**
+
+1. Existe **`scripts/contrast_check.py`**, compartilhado pelas duas skills de
+   design. Ele calcula par a par, varre um CSS inteiro, e tem `--fix` que
+   devolve o hex ajustado minimamente. Contraste não se estima.
+2. `conserta-design-ruim` audita **mobile ANTES do desktop** — não é "checar
+   375px no fim", é a ordem do trabalho.
+3. **O B36 é exatamente o pilar 8 da `acessibilidade`** ("modal fechado
+   devolve o foco para quem o abriu"), e a skill tem
+   `references/componentes.md` com implementação pronta. Não improvise.
 
 ---
 
-## Cole isto na sessão de código
+## Fase 1 — cole isto primeiro
 
 ```
-Sprint 6 — Revisão de UI/UX do apps/web · projeto Zyma
+Sprint 6 (fase 1: AUDITAR) — Revisão de UI/UX do apps/web · projeto Zyma
 
-1. Rode a skill `contexto-projeto` (Passo 0 + briefing). Modo desta sessão:
-   PERGUNTE. Tipo: SaaS/produto próprio · 📱 mobile · 🛒 pagamento · dado de
-   saúde. Workflow: W5 design.
+Esta fase NÃO corrige nada. Entrega três relatórios e para. As skills exigem
+aprovação antes de aplicar, e eu quero exercer isso.
 
-2. Leia, nesta ordem:
-   - AGENTS.md, com atenção à regra 6 (só tokens do design system; estados
-     completos; 375px verificado) e às invariantes.
-   - docs/specs/SPEC-WEB-SITE.json, sprint 6 completo.
-   - docs/design-system-app.md e packages/ui/src/styles/theme.css.
-   - docs/BUGS.md — o B36 é tarefa deste sprint, não contexto.
+1. Rode `contexto-projeto` (Passo 0 + briefing). Modo: PERGUNTE. Tipo: SaaS/
+   produto próprio · 📱 mobile · 🛒 pagamento · dado de saúde. Workflow: W5.
 
-3. COMECE pela skill `design-dashboards`, Passos 1 e 2: gere o BLUEPRINT do
-   Início e da ficha do paciente ANTES de tocar em código. O blueprint é o
-   contrato; se ele divergir do que está implementado, o blueprint vence e a
-   divergência é registrada.
+2. Leia: AGENTS.md (regra 6 e as invariantes), docs/specs/SPEC-WEB-SITE.json
+   sprint 6, docs/design-system-app.md, packages/ui/src/styles/theme.css, e
+   docs/BUGS.md (o B36 é tarefa deste sprint).
 
-4. Superfícies a revisar — são 8, e só estas. NÃO revise migração em lote
-   nem preview de wizard com dedupe: são do sprint 3, em standby, nunca
-   construídos.
-   a) Visualizador de registro importado com extração lado a lado — a mais
-      densa da SPEC inteira
+3. `design-dashboards`, Passos 1 e 2 — sobre o Início e a ficha do paciente.
+   O Passo 1 pede contexto que eu respondo aqui:
+   - QUEM abre: médico de clínica pequena (1-5 pessoas), abre todo dia,
+     várias vezes; e secretária, que vive na agenda.
+   - QUE DECISÕES toma olhando: "quem chega agora?", "o que ficou pendente de
+     aprovar?", "alguém faltou?", "o caixa fecha?".
+   - VISUAL: nesta ordem — packages/ui/src/styles/theme.css e
+     docs/design-system-app.md > telas existentes do próprio produto.
+     NÃO buscar referência externa: o produto já tem identidade.
+   - VOLUME: dezenas, não milhares. Clínica pequena.
+   Entregue o BLUEPRINT (texto/árvore, uma tela por bloco) e PARE.
+
+4. `conserta-design-ruim` — auditoria, sem corrigir.
+   - Passo 0: registre o BASELINE de branding no topo (cores, tipografia,
+     escala de espaçamento, raio, sombra), extraído do theme.css.
+   - Audite MOBILE (~375px) ANTES do desktop. É a ordem do trabalho, não um
+     item de checklist.
+   - Contraste: use scripts/contrast_check.py, inclusive `--css` no
+     theme.css inteiro. Não estime a olho. Para o que reprovar, traga o hex
+     do `--fix`.
+   - Relatório no formato da skill: baseline · resumo com veredito em 2-3
+     frases · 🔴 (bloqueiam entrega) · 🟡 · 🔵. Cada item com localização
+     exata → valor medido → valor esperado → correção proposta.
+
+5. `acessibilidade` — modo AUDITAR, sem corrigir.
+   - Varra na ordem da skill: semântica → teclado/foco → formulários →
+     imagens → contraste → ARIA suspeito.
+   - Simule o percurso de teclado das telas novas e descreva o que um leitor
+     de tela anunciaria nos fluxos críticos.
+   - O B36 é o pilar 8 (foco em SPAs). Diagnostique com essa lente.
+
+6. SUPERFÍCIES — são 8, e só estas. NÃO audite migração em lote nem preview
+   de wizard com dedupe: são do sprint 3, em STANDBY, nunca construídos.
+   a) Visualizador de registro importado com extração lado a lado (a mais
+      densa da SPEC)
    b) Canal de suporte (/suporte, lista e thread)
    c) Combobox (packages/ui, do B16) — teclado, foco, mobile
-   d) Editor de modelos de nota (do B26) — 13 campos em seções é denso
+   d) Editor de modelos de nota (do B26) — 13 campos em seções
    e) 4º card "Por ditado" no MethodChooser (do B27)
    f) E-mails branded (lib/email-templates.ts, do B1)
    g) Prévia da Visão geral do paciente (dívida do B15)
    h) Densidade e hierarquia do dashboard
 
-5. B36 — CORREÇÃO SISTÊMICA, não cosmética: diálogos devolvem o foco ao
-   <body> ao fechar, em 26 telas. Trate como uma correção no primitivo de
-   Dialog em packages/ui, não como 26 remendos. Use a skill `corrigir-bugs`
-   e feche a linha no docs/BUGS.md.
+7. Se alguma tela precisar de TABELA: packages/ui/src/table.tsx é o sprint 1
+   da SPEC-ADMIN-OPERACAO e ainda NÃO rodou. Registre como bloqueada — não
+   recrie tabela à mão.
 
-6. Os e-mails precisam de verificação REAL no Gmail e no Outlook, não só no
-   preview do dev. Outlook não é caso de borda — é metade da base, e quebra
-   com CSS que funciona em qualquer outro lugar. Se quebrar: tabela e CSS
-   inline.
+Entregue os três relatórios e ESPERE minha aprovação. Não toque em código.
+```
 
-7. AGORA existe runner de teste no apps/web (D47, nasceu no sprint 4 com 194
-   testes). Os critérios de componente são TESTE, não verificação manual:
-   estado vazio com CTA funcional, dirty state, foco, ARIA. Onde a lógica
-   couber no domínio, prefira testar em contracts/core.
+## Fase 2 — depois que você aprovar
 
-8. Se alguma tela precisar de TABELA: o packages/ui/src/table.tsx é o sprint
-   1 da SPEC-ADMIN-OPERACAO, que ainda NÃO rodou. Essa tela fica bloqueada —
-   NÃO recrie tabela à mão, que é exatamente a dívida que aquele sprint
-   existe para pagar.
+```
+Sprint 6 (fase 2: APLICAR) — aplique o que aprovei dos três relatórios.
 
-9. Entregável: as 8 superfícies com evidência antes/depois em 375px e
-   desktop, o B36 corrigido no primitivo, e os gates verdes.
+1. B36 primeiro, como CORREÇÃO SISTÊMICA no primitivo de Dialog em
+   packages/ui — não 26 remendos. Use references/componentes.md da skill
+   `acessibilidade` (tem implementação de referência do contrato de modal);
+   não improvise o gerenciamento de foco. Skill `corrigir-bugs`, e feche a
+   linha no docs/BUGS.md.
 
-10. Gates (ver `convencao_de_avaliacao`):
-    - `testar-sistema:features` → agente `qa-tester`
-    - `conserta-design-ruim` → agente `design-review`
-    - `acessibilidade` → agente `design-review`
+2. O resto na ordem de severidade: 🔴 antes de 🟡, 🔵 só se sobrar tempo.
+   Problema ESTRUTURAL (não cosmético) vira linha no docs/BUGS.md, não
+   conserto de carona — a exceção declarada é o B36.
 
-11. RELEASE — este sprint fecha a fase. Além dos gates, antes do evaluator:
-    - `testar-sistema` Passos 1 a 4 (completo, não só features)
-    - `verificar-seguranca` completa
-    - `configurar-ci-cd` SE a pipeline ainda não garantir que o lint roda
-      antes do deploy. Isso importa mais do que parece: o guard de acesso do
-      admin roda no lint e não no build, então um deploy que pule o lint
-      derruba a fronteira de dado clínico.
+3. Existe runner no apps/web desde o sprint 4 (D47, 194 testes). Critério de
+   componente é TESTE, não verificação manual: estado vazio com CTA
+   funcional, dirty state, foco, ARIA. O que couber no domínio, teste em
+   contracts/core.
 
-12. Feche com o agente `evaluator` e com `boas-praticas-git-codigo`: branch
-    `feat/web-s6-revisao-ui`, base `dev`.
+4. E-mails: verificação REAL no Gmail e no Outlook, não no preview do dev.
+   Outlook é metade da base e quebra com CSS que funciona em todo lugar. Se
+   quebrar: tabela e CSS inline.
+
+5. Gates (ver `convencao_de_avaliacao`):
+   - `testar-sistema:features` → `qa-tester`
+   - `conserta-design-ruim` e `acessibilidade` → `design-review`
+
+6. RELEASE — antes do evaluator, o bloco de fechamento em full:
+   - `testar-sistema` Passos 1 a 4 (completo)
+   - `verificar-seguranca` completa
+   - `configurar-ci-cd` SE a pipeline ainda não garantir lint antes do
+     deploy. Importa: o guard de acesso do admin roda no lint, não no build.
+
+7. Feche com `evaluator` e `boas-praticas-git-codigo`: branch
+   `feat/web-s6-revisao-ui`, base `dev`.
 
 Gate vermelho → `corrigir-bugs` e o sprint volta a in_progress.
 ```
 
 ---
 
-## O que costuma dar errado num sprint de revisão
+## O que esperar do relatório de contraste
 
-**Virar refactor.** "Revisar" tem fronteira elástica e sprint de design é
-onde ela mais estica. Se aparecer problema estrutural — e vai aparecer —,
-ele vira linha no `docs/BUGS.md`, não conserto de carona. A exceção
-declarada é o B36, que já está no escopo.
+O `theme.css` já levou dois ajustes reativos: o `--warning-strong` no sprint
+1 (a badge de D41 estava em 2,79:1) e o WCAG nível A do sprint 4 (links
+distinguidos só por cor, 1,34:1 no tema escuro).
 
-**Dark mode regredir.** Funciona hoje. Qualquer tela que piore bloqueia o
-`done`, incluindo a scrollbar — a barra clara no tema escuro é o detalhe que
-denuncia protótipo.
+Os dois foram achados **um de cada vez, por acidente**. Rodar
+`contrast_check.py --css` no arquivo inteiro é a primeira vez que o tema
+inteiro passa pela régua de uma vez — espere achar mais.
 
-**Blueprint feito depois.** Se o blueprint sair depois do código, ele vira
-documentação do que foi feito em vez de contrato do que fazer. A ordem
-importa.
+## Uma nota que vale para o cliente, não só para o código
 
-**Gráfico que não responde pergunta.** Se um gráfico não responde a uma
-pergunta nomeável, ele não deveria existir. Proponha substituir, não
-embelezar.
+A skill `acessibilidade` cita a **LBI (Lei 13.146/2015)**, que exige
+acessibilidade em site de empresa. Num produto de saúde, com médico usando
+todo dia e paciente eventualmente recebendo link de compartilhamento, isso
+deixa de ser refinamento e vira exposição — na mesma prateleira do ICP em
+mock e dos termos em rascunho.
 
-## Sobre o `release: true`
-
-É a primeira vez neste projeto que um sprint carrega o bloco de fechamento
-completo. Ele existe porque depois dele o trabalho migra para o admin, e
-deixar o `apps/web` sem uma passada full de teste e segurança significa que a
-próxima pessoa a olhar essa base vai ser o cliente.
-
-Vale lembrar do que continua bloqueando go-live, independente deste sprint:
-ICP em mock, termos e privacidade em rascunho, e o termo de consentimento de
-gravação com texto placeholder. Estão no `CHECKLIST-LANCAMENTO.md` e no
-AGENTS.md. `release: true` aqui significa "fase fechada", não "pode
-anunciar".
+Vale registrar o resultado desta auditoria no `CHECKLIST-LANCAMENTO.md`, não
+só no `BUGS.md`.
 
 ## Depois deste
 
-A fase do `apps/web` fecha. O trabalho migra para a
+A fase do `apps/web` fecha e o trabalho migra para a
 `SPEC-ADMIN-OPERACAO`, começando pelo sprint 1 (tabela + gráfico), que não
 tem pré-requisito e destrava os outros quatro.
 
-E fica pendente a decisão que você adiou: o `/suporte` está em `dev` sem o
-lado do admin para responder. Antes de qualquer deploy que exponha a tela,
-decida se o item entra no nav ou fica atrás de flag até o sprint 3 do admin.
+E continua pendente: o `/suporte` está em `dev` sem o lado do admin para
+responder. Antes de qualquer deploy que exponha a tela, decida se o item
+entra no nav ou fica atrás de flag até o sprint 3 do admin.
