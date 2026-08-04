@@ -15,7 +15,7 @@ import {
 } from "@repo/contracts";
 import { finalizeImportedUpload, StorageConfigError, type FinalizeImportedResult } from "@repo/core";
 import { requireAppContext } from "@/lib/app-context";
-import { getImportsQuota } from "@/lib/ai-quota";
+import { getImportsQuota, registerAiImportRetry, MAX_IMPORT_REPROCESS } from "@/lib/ai-quota";
 import { buildQueue, buildStorage } from "@/lib/scribe-services";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -400,6 +400,16 @@ export async function reprocessImportedRecord(input: unknown): Promise<ActionRes
   // Já em processamento (PENDENTE/EXTRAINDO): não re-enfileirar por cima.
   if (record.extractionState === "PENDENTE" || record.extractionState === "EXTRAINDO") {
     return { ok: false, error: "A extração já está em processamento." };
+  }
+
+  // Teto por REGISTRO (B44): a franquia é idempotente por registro, então não
+  // segura reprocessamentos repetidos do mesmo — cada um queima crédito de IA.
+  // A reserva é atômica e vem ANTES de virar PENDENTE/enfileirar.
+  if (!(await registerAiImportRetry(ctx.tenantId, importedRecordId)).allowed) {
+    return {
+      ok: false,
+      error: `Este registro já foi reprocessado ${MAX_IMPORT_REPROCESS} vezes. Edite a extração à mão ou anexe a foto de novo.`,
+    };
   }
 
   await withTenant(ctx.tenantId, (tx) =>

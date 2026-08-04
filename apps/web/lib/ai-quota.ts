@@ -343,6 +343,53 @@ export async function registerAiRetry(
   }
 }
 
+/** `kind` do ledger para reprocessamento de importação — separado do scribe. */
+export const AI_IMPORT_RETRY_KIND = "ai_import_retry";
+
+/**
+ * Teto de reprocessamentos por REGISTRO importado (B44).
+ *
+ * O débito de franquia `ai_imports` é idempotente por `importedRecordId`, então
+ * reprocessar o MESMO registro não bate no gate de franquia — mas cada
+ * reprocessamento roda o LLM de verdade e QUEIMA crédito de IA (o único gasto
+ * que dói no free tier). Sem um teto por registro, uma sessão roubada ou um
+ * insider reprocessa o mesmo registro em laço. Três é folgado para recuperar
+ * uma extração ruim sem virar conta aberta com o fornecedor.
+ */
+export const MAX_IMPORT_REPROCESS = 3;
+
+/**
+ * Registra um reprocessamento de importação e diz se ele é permitido.
+ *
+ * Ao contrário do `registerAiRetry` do scribe (um-por-rascunho via unique), aqui
+ * o teto é N por registro: o reprocessamento de uma extração PRONTA é caso
+ * legítimo (o médico refina). Reusa `AiUsageEvent` com `(tenantId, kind, refId)`
+ * e incrementa `quantity` até o teto — mesmo padrão de incremento-com-teto do
+ * `UsageCounter` (ver `incrementUnderLimit`), sem tabela nem migration novas.
+ *
+ * O `WHERE ${max} > 0` no INSERT e o `WHERE quantity < ${max}` no UPDATE seguem
+ * a mesma armadilha documentada em `incrementUnderLimit`: a condição tem que
+ * viver no SQL, não no chamador.
+ */
+export async function registerAiImportRetry(
+  tenantId: string,
+  importedRecordId: string,
+  max: number = MAX_IMPORT_REPROCESS,
+): Promise<{ allowed: boolean }> {
+  const rows = await withTenant(tenantId, (tx) =>
+    tx.$queryRaw<{ quantity: number }[]>`
+      INSERT INTO "AiUsageEvent" ("id", "tenantId", "kind", "refId", "quantity", "period")
+      SELECT gen_random_uuid()::text, ${tenantId}, ${AI_IMPORT_RETRY_KIND}, ${importedRecordId}, 1, ${usagePeriod()}
+      WHERE ${max} > 0
+      ON CONFLICT ("tenantId", "kind", "refId")
+      DO UPDATE SET "quantity" = "AiUsageEvent"."quantity" + 1
+      WHERE "AiUsageEvent"."quantity" < ${max}
+      RETURNING "quantity"
+    `,
+  );
+  return { allowed: rows.length > 0 };
+}
+
 /** Só para leitura em teste/diagnóstico: o valor bruto da capacidade. */
 export async function aiConsultsCapacity(
   tenantId: string,
