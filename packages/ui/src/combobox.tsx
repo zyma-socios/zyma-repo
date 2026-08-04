@@ -100,9 +100,10 @@ export function Combobox({
         <button
           type="button"
           id={id}
-          role="combobox"
-          aria-expanded={open}
+          // Um só role="combobox" no padrão (APG): fica no INPUT de busca. O
+          // gatilho é um botão que abre a listbox — aria-haspopup + aria-expanded.
           aria-haspopup="listbox"
+          aria-expanded={open}
           disabled={disabled}
           className={cn(
             "flex h-11 w-full items-center justify-between gap-2 rounded-sm border border-input-border bg-input-bg px-3 text-left text-base",
@@ -158,7 +159,7 @@ export function Combobox({
                   onClick={() => choose(o.value)}
                   onMouseEnter={() => setActive(i)}
                   className={cn(
-                    "flex min-h-10 cursor-pointer select-none items-center justify-between gap-2 rounded-[6px] px-2.5 py-2 text-sm",
+                    "flex min-h-11 cursor-pointer select-none items-center justify-between gap-2 rounded-[6px] px-2.5 py-2 text-sm",
                     isActive && "bg-surface-2",
                   )}
                 >
