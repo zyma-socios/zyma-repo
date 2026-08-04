@@ -5,7 +5,7 @@
     "prd_ref": null,
     "prd_gap": "Não existe PRD para migração de dados nem para o canal de suporte. As decisões D40-D44 foram tomadas direto com o dono em 29/07/2026 e substituem a rastreabilidade de US*. Se a fase crescer, rodar `criar-prd` e retroalimentar os IDs.",
     "status": "rascunho",
-    "atualizado_em": "2026-07-30",
+    "atualizado_em": "2026-08-03",
     "escopo": "Migração de dados (foto de prontuário físico + planilha), canal de suporte, pentest e revisão de UI/UX.",
     "nao_escopo": "apps/admin — ver docs/specs/SPEC-ADMIN-OPERACAO.json. Os modelos de suporte nascem no Sprint 4 desta SPEC; o admin os consome.",
     "insumos": [
@@ -61,7 +61,8 @@
       "razao": "RTL e jsdom já existem no monorepo via packages/ui, então ligar custa pouco. Sem runner, todo critério de componente virava verificação manual — e os sprints 1 e 2 fecharam com 'human step' acumulado, que é exatamente a fresta por onde o B34 passou (o transporte quebrado passou por três gates verdes).",
       "consequencia": "Os ACs que estavam marcados como manuais nas features de frontend voltam a ser teste de verdade. Onde a lógica já foi extraída para o domínio (a constante de D41 no sprint 1, o finalizeImportedUpload no B34), o teste de domínio continua valendo — o runner é para o que só existe no componente: dirty state, estado vazio, foco, ARIA.",
       "onde_entra": "Antes da feature 4.2, que é a primeira frontend depois da decisão. Espelhar a configuração de teste que packages/ui já usa.",
-      "dono": "Zyma (31/07/2026) — resolve P14"
+      "dono": "Zyma (31/07/2026) — resolve P14",
+      "estado_de_implementacao": "IMPLEMENTADO e EM USO, verificado pelo evaluator em 03/08/2026. apps/web/vitest.config.ts existe, `pnpm --filter web test` roda 194 testes em 17 arquivos, e o runner sustenta ACs que antes seriam manuais: estado vazio com CTA funcional, foco devolvido ao botão que abriu o diálogo, aria-describedby do contador, debounce da busca, e a regressão do B35 (falha de transporte). O canário test/runner-canario.test.tsx guarda a própria configuração. Duas lacunas conhecidas: loading.tsx e error.tsx de /suporte não são montados por teste nenhum, e jsdom não mede 375px."
     },
     {
       "id": "D45",
@@ -757,7 +758,20 @@
       "gates": ["testar-sistema:features", "verificar-seguranca:full", "testar-sistema:falhas", "conserta-design-ruim", "acessibilidade"],
       "gates_razao": "database + api_endpoint com dado pessoal (o corpo do ticket pode conter PHI mesmo com o aviso) → full. integracao (e-mail) injeta testar-sistema:falhas. frontend injeta as duas de UI.",
       "release": false,
-      "progress": "pending",
+      "progress": "done",
+      "avaliacao_fechada": {
+        "em": "2026-08-03",
+        "por": "evaluator",
+        "veredito": "APROVADO — 3/3 features com todos os acceptance criteria executáveis verdes e 5/5 gates com relatório e 0🔴 em aberto no escopo do sprint.",
+        "evidencia": "Suítes na branch feat/web-s4-suporte: apps/web 194/194 (vitest, runner de D47), @repo/contracts 150/150, @repo/core 519/519, @repo/db 52/52 com RUN_DB_TESTS=1 (support.rls.test.ts 9/9 contra o Neon real). pnpm --filter web lint exit 0 (guard de dado clínico verde), pnpm --filter web check-types exit 0, pnpm --filter admin lint exit 0 com supportTicket/supportMessage na allowlist, prisma migrate status = 'Database schema is up to date' (24 migrations).",
+        "criterios_sem_executor": "Três, todos declarados 'Manual:' na própria SPEC. (1) E2E 'abrir chamado → resposta do admin → ler no app': ESTRUTURALMENTE inexecutável neste sprint — recordAdminSupportReply (apps/web/lib/support-service.ts:229) não tem NENHUM chamador de produção, porque o painel que a aciona é o sprint 3 da SPEC-ADMIN-OPERACAO, que não existe. É a nota_de_sequencia funcionando, não descuido: o lado produtor está coberto por 22 testes na porta + 11 de sabotagem de provedor. (2) Rollback da migration: não executado — o único banco é o Neon de dev compartilhado. Mitigado por revisão estática integral das 145 linhas (só CREATE TYPE/TABLE/INDEX, ALTER ADD CONSTRAINT e RLS sobre as DUAS tabelas novas; nada existente é tocado), e a sequência de rollback está escrita no cabeçalho da migration. (3) 375px real e as 4 situações em viewport: jsdom não faz layout. Vazio-com-CTA, vazio-por-filtro e lista-com-dados são testados; loading.tsx e error.tsx NÃO são montados por teste nenhum — foram verificados por leitura e pelo gate de design-review.",
+        "nota_sobre_o_entregavel": "A cláusula do meio do entregável ('a resposta do admin chega por e-mail e no sino') extrapola a fronteira deste sprint por construção da SPEC. Fica verificada no mecanismo (porta + templates + Notification + agrupamento + Sentry), não no ato humano."
+      },
+      "follow_ups_nao_bloqueantes": [
+        "B36 (design-review): foco devolvido ao <body> ao fechar diálogo aberto por estado — 🔴 SISTÊMICO e PRÉ-EXISTENTE, 26 de 33 arquivos com DialogContent. NÃO bloqueia o sprint 4: é dívida do packages/ui anterior a esta entrega, foi SURFACED por ela, e a única superfície de diálogo do sprint (new-ticket-dialog.tsx) compensa localmente com teste que passa. Dono declarado: frontend-developer.",
+        "MÉDIA pré-existentes do verificar-seguranca:full, fora do escopo: ausência de CSP/headers em apps/web · next@16.2.0 nove patches atrás · rate limit em Map (dívida já registrada no AGENTS.md).",
+        "Cobertura executável de loading.tsx e error.tsx de /suporte: o runner de D47 já existe e monta componente — estes dois estados continuam verificados só por leitura. Chip para o sprint 6 (revisão de UI/UX), que revisa esta superfície."
+      ],
       "entregavel": "Chamado aberto em /suporte aparece na lista, a resposta do admin chega por e-mail e no sino, e chamado de outro tenant não é acessível nem por URL direta.",
       "risco": "baixo",
       "pre_requisito": null,

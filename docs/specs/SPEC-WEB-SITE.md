@@ -18,7 +18,9 @@
 | **D43** | A porta de LLM aceita imagem (união discriminada) | Visão faz OCR + estruturação numa chamada; duas custam o dobro e perdem o layout. Gemini já monta `parts:[]`; Anthropic precisa virar array de blocos | Zyma 29/07 |
 | **D44** | Suporte sem anexo na v1 | Anexo convida print com dado de paciente, e o admin tem guard contra tabela clínica | Zyma 29/07 |
 | **D46** | `ai_imports_per_month` deixa de ser `"unlimited"` e ganha **número padrão** (sugestão: **100/mês por clínica**), igual em todos os planos, com **override por tenant no admin** | Não há dado para calibrar por plano — inventar tabela agora é falsa precisão. Mas ilimitado com orçamento de free tier é surpresa esperando acontecer. O teto hoje não precifica: impede estouro. E o `entitlement-editor` do admin já existe, então ninguém fica bloqueado sem um humano decidir | Zyma 31/07 · resolve **P10** |
-| **D47** | `apps/web` ganha **runner de teste** (vitest + Testing Library), antes da feature 4.2 | RTL e jsdom já existem no monorepo via `packages/ui`. Sem runner, todo AC de componente virava manual — e o "human step" acumulado dos sprints 1 e 2 é exatamente a fresta por onde o B34 passou: transporte quebrado atravessou três gates verdes | Zyma 31/07 · resolve **P14** |
+| **D47** | `apps/web` ganha **runner de teste** (vitest + Testing Library), antes da feature 4.2 | RTL e jsdom já existem no monorepo via `packages/ui`. Sem runner, todo AC de componente virava manual — e o "human step" acumulado dos sprints 1 e 2 é exatamente a fresta por onde o B34 passou: transporte quebrado atravessou três gates verdes | Zyma 31/07 · resolve **P14** · ✅ **IMPLEMENTADO** (ver abaixo) |
+
+> **D47 — estado de implementação**, verificado pelo `evaluator` em 03/08/2026: **implementado e em uso**. `apps/web/vitest.config.ts` existe e `pnpm --filter web test` roda **194 testes em 17 arquivos**. O runner já sustenta ACs que antes seriam manuais — estado vazio com CTA funcional, foco devolvido ao botão que abriu o diálogo, `aria-describedby` do contador, debounce da busca, e a regressão do **B35** (falha de transporte). `test/runner-canario.test.tsx` guarda a própria configuração. **Duas lacunas conhecidas:** `loading.tsx` e `error.tsx` de `/suporte` não são montados por teste nenhum, e jsdom não mede 375px.
 | **D45** | Visibilidade de chamado **por papel**: MEDICO e SECRETARIA veem só o que abriram; ADMIN e ADMIN,MEDICO veem todos do tenant | Não inventa conceito — é a matriz que já existe, e o produto já modela leitura em dois níveis (`prontuario: ["read_metadata","read_content"]`). Erra para a privacidade, default certo em sistema de saúde. Vira `support: ["create","read_own","read_all"]` | Zyma 30/07 |
 
 **Consequência aceita em D45:** um chamado **sobre a gestão** não pode ser privado da gestão — "não consigo virar profissional de saúde" e "removeram meu acesso" (casos B3 e B11) são dos mais comuns em suporte, e quem abre sabe que o gestor lê. Numa clínica de três pessoas não pesa, e o admin da Zyma vê tudo de qualquer forma. Custo do outro lado: duas secretárias com o mesmo problema abrem dois chamados — custo da Zyma, não da clínica.
@@ -499,14 +501,31 @@ O AGENTS.md fixa o orçamento em **free tier + crédito de IA**, e este sprint �
 
 ---
 
-## Sprint 4 — Canal de suporte  `risco: baixo` `pré-req: —`
+## Sprint 4 — Canal de suporte  `risco: baixo` `pré-req: —` · ✅ **DONE**
 
-**Coder:** `fullstack-developer` · **Release:** não
+**Coder:** `fullstack-developer` · **Progress:** done · **Release:** não
 **Evaluator:** isolamento entre tenants; e-mail com provedor mockado; AC por feature; checklist §4
 **Gates:** `testar-sistema:features` · `verificar-seguranca:full` · `testar-sistema:falhas` · `conserta-design-ruim` · `acessibilidade`
 → *razão:* o corpo do ticket pode conter PHI mesmo com o aviso → full; `integracao` (e-mail) injeta `testar-sistema:falhas`.
 
 ⚠️ **Os modelos nascem aqui.** `SPEC-ADMIN-OPERACAO` sprint 3 consome.
+
+> **Avaliação fechada em 03/08/2026 pelo `evaluator` — APROVADO.**
+> 3/3 features com todos os acceptance criteria executáveis verdes; 5/5 gates com relatório e **0🔴 em aberto no escopo do sprint**.
+>
+> **Evidência:** `apps/web` 194/194 (vitest — o runner de **D47**) · `@repo/contracts` 150/150 · `@repo/core` 519/519 · `@repo/db` 52/52 com `RUN_DB_TESTS=1` (inclusive `support.rls.test.ts` 9/9 contra o Neon real) · `web lint` exit 0 (guard de dado clínico verde) · `web check-types` exit 0 · `admin lint` exit 0 com `supportTicket`/`supportMessage` na allowlist · `prisma migrate status` → *Database schema is up to date* (24 migrations).
+>
+> **Três critérios ficaram sem executor** — todos marcados `Manual:` na própria SPEC, todos nomeados em vez de assumidos:
+> 1. **E2E "abrir → resposta do admin → ler no app"**: estruturalmente inexecutável aqui. `recordAdminSupportReply` (`lib/support-service.ts:229`) **não tem nenhum chamador de produção** — o painel que a aciona é o sprint 3 da `SPEC-ADMIN-OPERACAO`, que não existe. É a `nota_de_sequencia` funcionando, não descuido; o lado produtor tem 22 testes na porta + 11 de sabotagem de provedor.
+> 2. **Rollback da migration**: não executado — o único banco é o Neon de dev compartilhado. Mitigado por revisão estática das 145 linhas (só `CREATE TYPE/TABLE/INDEX`, `ALTER ADD CONSTRAINT` e RLS sobre as **duas tabelas novas**; nada existente é tocado) e pela sequência de rollback escrita no cabeçalho da migration.
+> 3. **375px real e as 4 situações em viewport**: jsdom não faz layout. Vazio-com-CTA, vazio-por-filtro e lista-com-dados **são** testados; `loading.tsx` e `error.tsx` **não são montados por teste nenhum** — verificados por leitura e pelo gate de `design-review`.
+>
+> **Sobre o entregável:** a cláusula do meio ("a resposta do admin chega por e-mail e no sino") extrapola a fronteira deste sprint por construção da SPEC. Fica verificada **no mecanismo** (porta + templates branded + `Notification` + agrupamento + Sentry), não no ato humano.
+>
+> **Follow-ups não bloqueantes:**
+> - **B36** — foco devolvido ao `<body>` ao fechar diálogo aberto por estado: 🔴 **sistêmico e pré-existente** (26 de 33 arquivos com `DialogContent`). Não bloqueia: é dívida do `packages/ui` anterior a esta entrega, foi *surfaced* por ela, e a única superfície de diálogo do sprint (`new-ticket-dialog.tsx`) compensa localmente, com teste que passa. Dono: `frontend-developer`.
+> - MÉDIA pré-existentes do `verificar-seguranca:full`, fora do escopo: sem CSP/headers em `apps/web` · `next@16.2.0` nove patches atrás · rate limit em `Map`.
+> - `loading.tsx` e `error.tsx` de `/suporte` sem cobertura executável, com o runner de D47 já disponível → chip para o **sprint 6**, que revisa esta superfície.
 
 ### Feature 4.1 — Modelos de suporte  `database`
 
