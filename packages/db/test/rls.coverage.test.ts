@@ -24,7 +24,6 @@ const schema = readFileSync(join(PRISMA_DIR, "schema.prisma"), "utf8");
  * o motivo documentado no docblock do model.
  */
 const INTENTIONALLY_OUTSIDE_RLS = new Set([
-  "PatientShareLink", // lookup anônimo por hash do token na rota pública /p/[token]
   "WhatsAppThreadIndex", // roteamento wa_id → tenant no webhook da Meta
 ]);
 
