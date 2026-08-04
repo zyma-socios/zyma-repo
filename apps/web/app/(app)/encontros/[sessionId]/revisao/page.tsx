@@ -116,11 +116,12 @@ export default async function RevisaoPage({
       where: { patientId: patient.id, ...(entry ? { entryId: entry.id } : {}) },
       orderBy: { createdAt: "desc" },
     }),
-    // Share links não têm RLS — filtro explícito por tenant + paciente, e agora
-    // também gate de papel (`share:read`, Épico 14, Bloco 6.7): listar links
-    // ativos é ver com quem o prontuário foi compartilhado.
+    // Share links agora sob RLS (B41): a leitura sai pelo `db` escopado ao
+    // tenant. O filtro explícito de tenantId vira defesa em profundidade. Gate
+    // de papel (`share:read`, Épico 14, Bloco 6.7): listar links ativos é ver
+    // com quem o prontuário foi compartilhado.
     can(ctx.memberRole, "share", "read")
-      ? (await import("@repo/db")).prisma.patientShareLink.findMany({
+      ? db.patientShareLink.findMany({
           where: { tenantId: ctx.tenantId, patientId: patient.id, revokedAt: null },
           orderBy: { createdAt: "desc" },
           take: 5,

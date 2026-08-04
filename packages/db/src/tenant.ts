@@ -85,3 +85,29 @@ export async function withFeedToken<T>(
     return fn(tx);
   });
 }
+
+/**
+ * Contexto para o lookup ANÔNIMO do portal do paciente (`/p/{token}`).
+ *
+ * PatientShareLink tem RLS com duas políticas: `tenant_isolation` (as operações
+ * da clínica — create/revoke — via withTenant) e `public_token_lookup`, que só
+ * libera SELECT da linha cujo `tokenHash` casa com `app.share_token`. Como o
+ * portal resolve o link sem sessão (logo sem tenant), ele seta ESTE guc — e
+ * continua enxergando no máximo uma linha, nunca a tabela toda.
+ *
+ * `tokenHash` (não o token cru) é o que a policy compara: passe o MESMO valor
+ * que está gravado na coluna, i.e. `sha256(token)`. Assim o backstop do B41
+ * fecha o furo sem quebrar o portal.
+ *
+ * Mesmo cuidado do withFeedToken: `set_config(..., true)` é transaction-local
+ * (seguro sob o pooler do Neon) e o hash vai como parâmetro vinculado.
+ */
+export async function withShareToken<T>(
+  tokenHash: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.share_token', ${tokenHash}, true)`;
+    return fn(tx);
+  });
+}
