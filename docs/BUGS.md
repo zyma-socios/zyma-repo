@@ -1196,10 +1196,17 @@ Nenhum bloqueia; todos precisam de decisão ou de ambiente que o agente não tem
    qualquer ambiente: rodar o diagnóstico de pares sobrepostos e cancelar as
    "perdedoras" (dev tinha 7, todos de clínicas de teste). Item de `CHECKLIST-LANCAMENTO`
    para produção — a migration falha se o ambiente tiver overlaps pré-existentes.
-3. **B39 enforcement da CSP.** Hoje é `Content-Security-Policy-Report-Only`. Depois de
-   observar os reports: trocar para enforcing, migrar `script-src 'unsafe-inline'` para
-   nonce por request (o `proxy.ts` é o lugar), e apertar os wildcards de S3 para o host
-   exato do bucket. Opcional: endpoint de `report-uri`.
+3. **B39 enforcement da CSP.** Hoje é `Content-Security-Policy-Report-Only`. ✅ O
+   `report-uri` e o endpoint de coleta (`/api/csp-report` — filtra ruído de extensão,
+   dedupe, log no servidor, NÃO Sentry) já ENTRARAM (merge `311d03b`). Percurso manual
+   das rotas públicas alcançáveis (login/privacidade/signup) sem violação; os fluxos
+   AUTENTICADOS (dashboard, ficha, scribe, visualizador de PDF, /suporte, retorno do
+   Stripe) não foram percorridos ao vivo — exigem sessão, que o agente não cria — e
+   ficam para um percurso humano com DevTools OU para o endpoint capturar quando o beta
+   voltar a ter uso. FALTA o enforcement: trocar o header para enforcing, migrar
+   `script-src 'unsafe-inline'` para nonce por request (o `proxy.ts` é o lugar), e
+   apertar os wildcards de S3 para o host exato do bucket — só DEPOIS de observar os
+   reports (errar quebra a hidratação e o app fica em branco).
 4. **B37/DIV6 — guard no build do `apps/admin` + CI.** O fix do B37 pôs o guard clínico
    no build do `apps/web`; o guard do admin (`check-admin-access.mjs`) ainda roda só no
    lint (DIV6 da SPEC-ADMIN-OPERACAO), e **não existe `.github/workflows`**. Criar CI que
