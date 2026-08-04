@@ -70,4 +70,9 @@ describe("B39 · Camada 2 — CSP (report-only)", () => {
     expect(font).toContain("'self'");
     expect(font).not.toContain("gstatic");
   });
+
+  it("report-uri aponta para o endpoint de coleta (follow-up do B39)", () => {
+    const report = csp.split(";").find((d) => d.trim().startsWith("report-uri")) ?? "";
+    expect(report.trim()).toBe("report-uri /api/csp-report");
+  });
 });
