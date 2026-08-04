@@ -104,9 +104,13 @@ export async function carregarChamadoVisivel(
  *
  * `skipBillingGate`: a SPEC é explícita — o suporte continua acessível com a
  * assinatura inativa. É exatamente quando a pessoa precisa falar com alguém.
+ *
+ * `allowInactiveSeat`: pela mesma razão, um degrau adiante (BAIXA-3). Quem
+ * perdeu o assento também lê e responde os chamados que abriu — "removeram meu
+ * acesso" é justamente um dos motivos mais comuns de abrir chamado (D45).
  */
 export async function getSupportThread(ticketId: string): Promise<SupportThread | null> {
-  const ctx = await requireAppContext({ skipBillingGate: true });
+  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
   return withTenant(ctx.tenantId, async (tx) => {
     const visivel = await carregarChamadoVisivel(tx, {
       ticketId,

@@ -39,10 +39,13 @@ import { carregarChamadoVisivel } from "@/lib/support-service";
  *
  * Três coisas são específicas daqui e não se negociam:
  *
- * • **`skipBillingGate` em todas.** A SPEC é explícita: /suporte continua
- *   acessível com a assinatura inativa — é justamente quando a pessoa precisa
- *   falar com alguém. Um gate de cobrança na porta do suporte transforma um
- *   problema de pagamento em cliente sem canal.
+ * • **`skipBillingGate` + `allowInactiveSeat` em todas.** A SPEC é explícita:
+ *   /suporte continua acessível com a assinatura inativa — é justamente quando a
+ *   pessoa precisa falar com alguém. Um gate de cobrança na porta do suporte
+ *   transforma um problema de pagamento em cliente sem canal. O mesmo vale para
+ *   quem PERDEU O ASSENTO (BAIXA-3): "removeram meu acesso" é dos chamados mais
+ *   comuns segundo a própria D45, e essa pessoa não conseguia abrir um. As duas
+ *   opções são do suporte e de mais ninguém — ver `lib/app-context.ts`.
  *
  * • **404 idêntico nos três casos** (não existe · é de outra clínica · o papel
  *   não pode ver). 403 confirmaria que o recurso existe. O gate de visibilidade
@@ -96,7 +99,7 @@ const ORDENACAO: Record<SupportSort, Prisma.SupportTicketOrderByWithRelationInpu
 export async function createSupportTicket(
   input: unknown,
 ): Promise<ActionResult<{ ticketId: string }>> {
-  const ctx = await requireAppContext({ skipBillingGate: true });
+  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
   if (!can(ctx.memberRole, "support", "create")) {
     return {
       ok: false,
@@ -194,7 +197,7 @@ export async function createSupportTicket(
 export async function listSupportTickets(
   input: unknown,
 ): Promise<ActionResultCom<ListSupportTicketsResult>> {
-  const ctx = await requireAppContext({ skipBillingGate: true });
+  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
   if (!can(ctx.memberRole, "support", "read_own")) {
     return {
       ok: false,
@@ -318,7 +321,7 @@ export async function listSupportTickets(
 export async function replySupportTicket(
   input: unknown,
 ): Promise<ActionResult<{ status: string; reaberto: boolean }>> {
-  const ctx = await requireAppContext({ skipBillingGate: true });
+  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
   if (!can(ctx.memberRole, "support", "create")) {
     return {
       ok: false,

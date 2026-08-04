@@ -204,10 +204,18 @@ describe("createSupportTicket", () => {
     expect(h.chamados[0]?.lastMessageAt).toEqual(new Date("2026-08-03T12:30:00.000Z"));
   });
 
-  /** "/suporte continua acessível com a assinatura inativa" — é a porta que decide. */
-  it("pula o gate de cobrança (funciona com assinatura inativa)", async () => {
+  /**
+   * As DUAS saídas do guard, e é a porta que decide as duas: assinatura inativa
+   * (SPEC 4.2) e assento pausado (BAIXA-3 — "removeram meu acesso" é dos motivos
+   * mais comuns de abrir chamado, D45). `toEqual` e não `toMatchObject` de
+   * propósito: uma opção a MAIS aqui também precisa ser uma decisão consciente.
+   */
+  it("pula o gate de cobrança e aceita assento pausado", async () => {
     await createSupportTicket(CHAMADO_VALIDO);
-    expect(h.opcoesDoContexto[0]).toEqual({ skipBillingGate: true });
+    expect(h.opcoesDoContexto[0]).toEqual({
+      skipBillingGate: true,
+      allowInactiveSeat: true,
+    });
   });
 
   it("a auditoria não leva assunto nem corpo (texto livre do usuário)", async () => {

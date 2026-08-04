@@ -15,6 +15,15 @@ export interface AppContext {
   role: Role;
   /** `member.role` cru (CSV, ex. "ADMIN,MEDICO") — entrada do `can()`. */
   memberRole: string;
+  /**
+   * O assento nesta clínica está INATIVO. Só pode ser `true` para quem pediu
+   * `allowInactiveSeat` — nas outras chamadas o guard já redirecionou antes.
+   *
+   * Existe para o layout do grupo `(app)` saber que precisa renderizar o quadro
+   * reduzido (sem nav de clínica, sem sino, sem gerar notificação) em vez do
+   * `AppShell` completo.
+   */
+  seatInactive: boolean;
 }
 
 export interface RequireAppContextOptions {
@@ -25,6 +34,32 @@ export interface RequireAppContextOptions {
    * roda nas páginas, que re-renderizam a cada navegação; o layout não.
    */
   skipBillingGate?: boolean;
+  /**
+   * Deixa passar quem tem o ASSENTO INATIVO nesta clínica, em vez de mandar
+   * para `/acesso-suspenso` (achado BAIXA-3 do gate de segurança).
+   *
+   * ⚠️ ESTA OPÇÃO É DO CANAL DE SUPORTE, E DE MAIS NINGUÉM.
+   *
+   * A D45 nomeia "removeram meu acesso" (bugs B3 e B11) como um dos chamados
+   * mais comuns de suporte — e era exatamente essa pessoa que não conseguia
+   * abrir um. Fora do suporte, assento inativo continua sendo porta fechada.
+   *
+   * Quem pode passar — a lista INTEIRA, e `test/app-context-seat.test.ts`
+   * reprova se aparecer um sexto call-site:
+   *   • `lib/support-service.ts` → `getSupportThread`
+   *   • `lib/actions/support.ts` → `listSupportTickets`, `createSupportTicket`,
+   *     `replySupportTicket`
+   *   • `app/(app)/layout.tsx` — porque o layout roda ANTES da página: sem ele
+   *     na lista, as quatro portas acima nunca chegariam a ser chamadas. Não é
+   *     afrouxamento: no ramo de assento inativo o layout renderiza um quadro
+   *     REDUZIDO (sem nav, sem sino, sem notificação gerada), e cada página do
+   *     grupo continua chamando este guard por conta própria — o MESMO desenho
+   *     que o `skipBillingGate` já usa ali desde sempre.
+   *
+   * Ou seja: /agenda, /pacientes, /financeiro e todas as outras seguem
+   * barrando o assento inativo, agora a partir da própria página.
+   */
+  allowInactiveSeat?: boolean;
 }
 
 /** Contexto mínimo para rotas de API (sem clinicName/role de exibição). */
@@ -90,9 +125,12 @@ export function apiForbidden(): Response {
 
 /**
  * Guard das telas do app: exige sessão + clínica ativa, resolve o papel RBAC
- * da membership e aplica o gating de assinatura (status ∉ {TRIALING, ACTIVE}
- * → /ajustes/cobranca). Redireciona para /login ou /onboarding quando faltar
- * sessão/clínica.
+ * da membership, barra assento inativo (→ /acesso-suspenso) e aplica o gating
+ * de assinatura (status ∉ {TRIALING, ACTIVE} → /ajustes/cobranca). Redireciona
+ * para /login ou /onboarding quando faltar sessão/clínica.
+ *
+ * Os dois gates são independentes e cada um tem a sua saída explícita
+ * (`skipBillingGate`, `allowInactiveSeat`) — ver `RequireAppContextOptions`.
  *
  * As leituras usam o prisma base (camada auth, sem RLS) — member/organization
  * não são tabelas de domínio.
@@ -129,8 +167,14 @@ export async function requireAppContext(
    * O destino é uma tela que EXPLICA (nunca app quebrado nem erro cru), e
    * quem pertence a outra clínica cai nela — ver `session.create.before` em
    * lib/auth.ts, que pula vínculos inativos ao escolher a clínica.
+   *
+   * A ÚNICA saída é `allowInactiveSeat`, e ela é do canal de suporte: "removeram
+   * meu acesso" é dos chamados mais comuns (D45), e quem não consegue abrir um
+   * chamado sobre ter perdido o acesso fica sem canal nenhum. Ver a opção, que
+   * lista os call-sites permitidos — a lista é fechada e um teste a fiscaliza.
    */
-  if (membership.seatState === "INACTIVE") redirect("/acesso-suspenso");
+  const seatInactive = membership.seatState === "INACTIVE";
+  if (seatInactive && !options?.allowInactiveSeat) redirect("/acesso-suspenso");
 
   // Better Auth permite papéis múltiplos ("ADMIN,MEDICO"); para EXIBIÇÃO
   // usamos o primeiro válido (desconhecido cai em SECRETARIA — menor
@@ -151,5 +195,6 @@ export async function requireAppContext(
     clinicName: org.name,
     role,
     memberRole: membership.role,
+    seatInactive,
   };
 }

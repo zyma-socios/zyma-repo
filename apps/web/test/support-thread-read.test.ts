@@ -315,11 +315,18 @@ describe("getSupportThread — quem pode ler, lê", () => {
     });
   });
 
-  /** "/suporte continua acessível com a assinatura inativa" — vale na thread também. */
-  it("pula o gate de cobrança (a lista abrir e o chamado não seria pior que nada)", async () => {
+  /**
+   * As duas saídas do guard valem na thread também: a lista abrir e o chamado
+   * não seria pior do que não ter suporte nenhum — em cobrança vencida (SPEC
+   * 4.2) e em assento pausado (BAIXA-3).
+   */
+  it("pula o gate de cobrança e aceita assento pausado", async () => {
     h.ctx = { ...h.ctx, userId: "u_recepcao", memberRole: "SECRETARIA", role: "SECRETARIA" };
     await getSupportThread("t_da_recepcao");
-    expect(h.opcoesDoContexto[0]).toEqual({ skipBillingGate: true });
+    expect(h.opcoesDoContexto[0]).toEqual({
+      skipBillingGate: true,
+      allowInactiveSeat: true,
+    });
   });
 
   /**

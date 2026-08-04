@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { CircleSlash } from "lucide-react";
@@ -82,6 +83,21 @@ export default async function AcessoSuspensoPage() {
             em Ajustes, Cobrança. Não é preciso convite novo.
           </p>
           <p>Fale com quem administra a clínica para reativar.</p>
+          {/*
+           * A PORTA DO SUPORTE (BAIXA-3). Sem este link a correção do guard não
+           * serve para nada: esta é a única tela que a pessoa pausada vê, e
+           * "removeram meu acesso" é dos motivos mais comuns de abrir chamado
+           * (D45). Ela precisa de um lugar para perguntar quando quem administra
+           * a clínica não responde — que é exatamente quando isso dói.
+           */}
+          <p>
+            <Link
+              href="/suporte"
+              className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Falar com o suporte da Zyma
+            </Link>
+          </p>
         </CardContent>
       </Card>
     </div>

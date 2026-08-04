@@ -1,4 +1,7 @@
+import Link from "next/link";
+import { CircleSlash } from "lucide-react";
 import { prisma } from "@repo/db";
+import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { requireAppContext } from "@/lib/app-context";
 import { ensureDailyNotifications, getNotifications } from "@/lib/notifications";
 import { hasAcceptedCurrentTerms } from "@/lib/terms-acceptance";
@@ -12,13 +15,61 @@ export const dynamic = "force-dynamic";
 
 /**
  * Grupo autenticado: exige sessão + clínica ativa (guard no requireAppContext).
- * skipBillingGate: o layout também envolve /ajustes/cobranca (destino do
+ *
+ * ── Por que o layout pula os DOIS gates ────────────────────────────────────
+ * `skipBillingGate`: o layout também envolve /ajustes/cobranca (destino do
  * gating) — o gate roda em cada PÁGINA, senão haveria loop de redirect.
+ *
+ * `allowInactiveSeat`: mesma mecânica, motivo novo (BAIXA-3). O layout roda
+ * ANTES da página; enquanto ele redirecionava o assento inativo, /suporte era
+ * inalcançável para quem perdeu o acesso — e "removeram meu acesso" é dos
+ * chamados mais comuns (D45). Quem barra o assento inativo passa a ser cada
+ * página, que já chama este mesmo guard sem a opção: /agenda, /pacientes,
+ * /financeiro e todas as outras continuam mandando para /acesso-suspenso.
+ * A lista fechada de quem pode usar a opção está em `lib/app-context.ts`, e um
+ * teste a fiscaliza.
  */
 export default async function AppLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const ctx = await requireAppContext({ skipBillingGate: true });
+  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
+
+  /*
+   * QUADRO REDUZIDO para quem está com o assento pausado.
+   *
+   * Só o suporte renderiza de fato aqui dentro (as outras páginas redirecionam
+   * sozinhas), então nada do `AppShell` faria sentido: uma nav de clínica cujos
+   * doze links levam todos a /acesso-suspenso é pior do que nav nenhuma, e o
+   * sino não deve nem existir — `ensureDailyNotifications` ESCREVE no banco, e
+   * gerar notificação de rotina para quem está pausado é trabalho (e custo de
+   * compute) por uma tela que ela não vai ver. O re-aceite de termos também fica
+   * de fora: um diálogo bloqueante por cima da única porta que restou seria
+   * transformar "pausado" em "sem canal".
+   *
+   * O aviso explica onde a pessoa está antes que ela pergunte, e o link devolve
+   * à tela que conta a história inteira.
+   */
+  if (ctx.seatInactive) {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:py-10">
+        <Alert>
+          <CircleSlash strokeWidth={1.5} />
+          <AlertTitle>Seu acesso a {ctx.clinicName} está pausado</AlertTitle>
+          <AlertDescription>
+            Você continua podendo falar com o nosso suporte por aqui.{" "}
+            <Link
+              href="/acesso-suspenso"
+              className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Entenda o que aconteceu
+            </Link>
+            .
+          </AlertDescription>
+        </Alert>
+        {children}
+      </div>
+    );
+  }
 
   // Re-aceite de termos (Épico 7): sem aceite da versão corrente → dialog
   // bloqueante por cima do app. Rotas públicas/API ficam fora (grupo (app)).
@@ -31,8 +82,8 @@ export default async function AppLayout({
 
   // Clínicas onde o usuário tem assento ATIVO — alimentam o seletor de troca do
   // shell (B4, ação 2). Só assentos ativos: um vínculo inativo levaria direto a
-  // /acesso-suspenso, não é destino de troca. A ativa está sempre aqui (o guard
-  // já barrou assento inativo antes de renderizar).
+  // /acesso-suspenso, não é destino de troca. A ativa está sempre aqui (o ramo
+  // acima já tratou o assento pausado, então daqui para baixo ele é ATIVO).
   const clinics = (
     await prisma.member.findMany({
       where: { userId: ctx.userId, seatState: "ACTIVE" },
