@@ -69,6 +69,7 @@ foram **aplicadas** (`migrate:deploy`) e a branch `fix/beta-bugs` foi **mergeada
 | B43 | 2026-08-03 | 🟡 | agenda | SPEC-WEB-SITE 5.1 (cat 10) | Overbooking: `createAppointment`/`updateAppointment`/`rescheduleAppointment` (`apps/web/lib/actions/appointments.ts`) gravam `startsAt` sem checar conflito, e o schema não tem constraint única de slot — só `@@index([tenantId,doctorId,startsAt])` (schema.prisma:278), não `@@unique`. Duas requisições concorrentes (ou até uma sozinha) reservam o mesmo horário. A lógica de conflito existe (`packages/core/src/agenda/availability.ts` com overlap de intervalos) mas só é chamada pelo fluxo de WhatsApp — o caminho da agenda humana não a usa. Integridade operacional, não confidencialidade. Fix: unique/`EXCLUDE gist` no Postgres ou `SELECT FOR UPDATE`+re-checagem. (Gap já documentado no cabeçalho de availability.ts) | fix/B43-app-layer (parcial) | **parcial**: camada de app corrigida e em dev (o caminho humano agora recusa overbooking, reusando `isSlotFree`). A camada 2 (constraint `EXCLUDE USING gist tsrange`, garantia dura contra corrida) está DEFERIDA por decisão do dono — a migration+teste ficam parados na branch `fix/B43-overbooking`, e aplicá-la exige antes CANCELAR os agendamentos já sobrepostos de cada ambiente (dev tinha 7 pares, todos de clínicas de teste; prod precisa do mesmo diagnóstico antes do deploy) |
 | B44 | 2026-08-03 | 🟡 | scribe/IA | SPEC-WEB-SITE 5.1 (cat 10) · follow-up conhecido | `reprocessImportedRecord` não tem cap por REGISTRO. O débito de franquia `ai_imports` é idempotente por `importedRecordId` (não re-debita a franquia), MAS o worker roda `buildLLM().structure()` a cada reprocess → custo REAL de crédito de IA a cada disparo. Rate-limit é só 10/min por usuário (`imported-records.ts:379`), sem teto total. Insider/sessão roubada queima crédito de IA em laço (free-tier: o único gasto que dói). Confirmado por código, SEM iterar de verdade (trava do dono). Fix: cap de reprocess por registro (ex.: máx N ou backoff persistido) | fix/B44-reprocess-cap | **corrigido** (teto de 3 por registro via `registerAiImportRetry`, reusa AiUsageEvent com upsert incrementando quantity; sem migration) |
 | B45 | 2026-08-03 | 🟡 | site/anti-spam | SPEC-WEB-SITE 5.2 alvo 9 | Rate-limit do formulário de contato do `apps/site` usa Map em memória (`apps/site/lib/rate-limit.ts`, 3/10min por IP) — por instância em serverless, e contornável por rotação de IP. Impacto: só spam na caixa de contato (não clínico), por isso 🟡 baixo. Header injection no e-mail foi verificado e é NÃO explorável (e-mail validado por Zod `.email()`, transporte Resend JSON API — não SMTP cru; corpo é texto). Honeypot presente e correto | fix/B45-site-antispam | **corrigido** (token de tempo-mínimo-de-preenchimento assinado por HMAC, stateless, sem serviço novo; Map continua como barreira secundária). ⚠️ Setar `CONTACT_FORM_SECRET` em prod (o fallback é público) |
+| B46 | 2026-08-04 | 🟡 | banco/RLS (DRIFT, não bug de código) | AGENTS invariante 3 · follow-up do B41 | **Divergência estado real × versionado**, não bug: o banco tinha a policy `tenant_isolation` no `ShareAccessLog` que NENHUMA migration criava (achado no B41, provado por 42501). Consequência (não sintoma): num banco reconstruído das migrations a proteção somia em silêncio — `withTenant` seguiria ok, sem a rede embaixo. Prisma não pega (modela tabela/coluna, não policy). Auditoria completa de `pg_policies` × 11 migrations de RLS: **era o único drift** — nada removido, nada nega-tudo, todas com FORCE. dev e prod são o MESMO banco Neon (papel difere) | fix/B46-drift-rls (migration `20260804020000_sharelog_rls_drift`) | **corrigido** (migration idempotente DROP IF EXISTS+CREATE; no-op no banco atual, protege rebuild; comentário superado de `20260803000000_suporte:108` corrigido no header da nova — o arquivo aplicado não se edita, muda checksum) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -1184,15 +1185,12 @@ limit.test.ts` (banco real, `RUN_DB_TESTS=1`); `@repo/db` 60/60 verde.
 
 Nenhum bloqueia; todos precisam de decisão ou de ambiente que o agente não tem.
 
-1. **Drift do `ShareAccessLog` (achado do B41).** O banco de DEV tem uma policy
-   `tenant_isolation` (cmd ALL, predicado `EXISTS` sobre `PatientShareLink`) que
-   **nenhuma migration do repo cria**, e que contradiz o comentário da migration
-   `20260803000000_suporte:108` ("ShareAccessLog não tem RLS nenhuma"). O fix do B41
-   é seguro nos dois cenários (grava o log sob `withTenant`). Ação: decidir se a policy
-   é intencional (então versionar numa migration) ou resíduo de dev (então remover), e
-   **conferir se produção tem o mesmo drift** — se tiver e o código antigo lá gravava o
-   log pelo client base, a trilha de auditoria do portal `/p/[token]` já falhava em prod.
-   Atualiza a nota de memória que dizia "migrations saudáveis, sem drift".
+1. ~~**Drift do `ShareAccessLog` (achado do B41).**~~ **RESOLVIDO como B46** (04/08).
+   Auditoria completa de `pg_policies` × migrations: era o ÚNICO drift (nada removido,
+   nada nega-tudo). Migration idempotente `20260804020000_sharelog_rls_drift` codifica a
+   policy; comentário superado corrigido no header dela. Como dev e prod são o MESMO
+   banco Neon, não há "conferir prod" separado — o drift era único e já está versionado.
+   Ver B46 acima.
 2. **B43 camada 2 (constraint no banco).** Parado na branch `fix/B43-overbooking`
    (migration `EXCLUDE USING gist tsrange` + teste de banco). Antes de aplicar em
    qualquer ambiente: rodar o diagnóstico de pares sobrepostos e cancelar as
