@@ -108,7 +108,12 @@ vi.mock("@repo/db", () => {
           .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
       },
     },
-    auditLog: { create: async () => ({}) },
+    auditLog: {
+      create: async (args: unknown) => {
+        registrar("auditLog", "create", args);
+        return {};
+      },
+    },
     notification: { findUnique: async () => null, delete: async () => {}, create: async () => ({}) },
   };
   return {
@@ -336,5 +341,97 @@ describe("getSupportThread — quem pode ler, lê", () => {
     const thread = await getSupportThread("t_da_recepcao");
     expect(thread?.status).toBe("FECHADO");
     expect(thread?.mensagens).toHaveLength(2);
+  });
+});
+
+/* ── Rastro de quem leu chamado alheio ────────────────────────────────────── */
+
+/**
+ * ACHADO MÉDIA-4 do gate de segurança. A D45 DECIDE que o ADMIN lê os chamados
+ * que MEDICO e SECRETARIA abriram, e aceita a consequência por escrito — o
+ * acesso é legítimo. O que faltava era o rastro: numa consulta da ANPD, "quem
+ * leu o quê" sem resposta é o problema, não o acesso.
+ *
+ * Estes testes existem porque a linha de auditoria é INVISÍVEL na tela: nada
+ * quebra se ela sumir num refactor, e ninguém percebe até o dia em que ela é
+ * pedida. É a categoria de código que só um teste segura.
+ */
+describe("getSupportThread — AuditLog de leitura de chamado alheio", () => {
+  function linhasDeAuditoria() {
+    return h.chamadas
+      .filter((c) => c.modelo === "auditLog")
+      .map((c) => (c.args as { data: Record<string, unknown> }).data);
+  }
+
+  beforeEach(() => {
+    semearChamado({ id: "t_da_recepcao", openedByUserId: "u_recepcao" });
+    semearMensagem({
+      ticketId: "t_da_recepcao",
+      authorId: "u_recepcao",
+      body: "o paciente da sala 2 reclamou do agendamento",
+    });
+  });
+
+  it("ADMIN lendo o chamado da secretária grava quem leu, o quê e em qual clínica", async () => {
+    h.ctx = { ...h.ctx, userId: "u_admin", memberRole: "ADMIN", role: "ADMIN" };
+    await getSupportThread("t_da_recepcao");
+
+    expect(linhasDeAuditoria()).toEqual([
+      {
+        tenantId: "org_1",
+        userId: "u_admin",
+        action: "support.ticket_read",
+        metadata: { ticketId: "t_da_recepcao" },
+      },
+    ]);
+  });
+
+  /**
+   * Auditar a pessoa lendo o que ela mesma escreveu não informa ninguém e
+   * transforma a trilha em ruído — e trilha barulhenta é trilha que ninguém lê.
+   */
+  it("quem abriu o chamado lê o próprio sem gerar linha nenhuma", async () => {
+    h.ctx = { ...h.ctx, userId: "u_recepcao", memberRole: "SECRETARIA", role: "SECRETARIA" };
+    const thread = await getSupportThread("t_da_recepcao");
+
+    expect(thread?.abertoPorVoce).toBe(true);
+    expect(linhasDeAuditoria()).toEqual([]);
+  });
+
+  /** Pela união de papéis, como o resto da D45 — sem caso especial. */
+  it('"ADMIN,MEDICO" lendo chamado alheio também deixa rastro', async () => {
+    h.ctx = { ...h.ctx, userId: "u_dono", memberRole: "ADMIN,MEDICO", role: "ADMIN,MEDICO" };
+    await getSupportThread("t_da_recepcao");
+
+    expect(linhasDeAuditoria()).toHaveLength(1);
+    expect(linhasDeAuditoria()[0]).toMatchObject({ userId: "u_dono" });
+  });
+
+  /**
+   * O metadata leva SÓ o id opaco. Assunto e corpo são texto livre e podem
+   * carregar dado de paciente apesar do aviso na tela — a trilha de auditoria
+   * não pode virar a segunda cópia do PHI.
+   */
+  it("o metadata não carrega assunto nem corpo", async () => {
+    h.ctx = { ...h.ctx, userId: "u_admin", memberRole: "ADMIN", role: "ADMIN" };
+    await getSupportThread("t_da_recepcao");
+
+    const serializada = JSON.stringify(linhasDeAuditoria());
+    expect(serializada).not.toContain("sala 2");
+    expect(serializada).not.toContain("A agenda some");
+    expect(Object.keys(linhasDeAuditoria()[0]?.metadata as object)).toEqual(["ticketId"]);
+  });
+
+  /**
+   * O caminho NEGADO não audita. Uma linha de "leitura" para quem recebeu 404
+   * afirmaria um acesso que não houve — e a trilha existe para ser confiável no
+   * dia em que alguém a lê contra a empresa.
+   */
+  it("os três casos de 404 não geram linha de leitura", async () => {
+    h.ctx = { ...h.ctx, userId: "u_medico", memberRole: "MEDICO", role: "MEDICO" };
+    for (const id of ["t_que_nunca_existiu", "t_de_outra_clinica", "t_da_recepcao"]) {
+      expect(await getSupportThread(id)).toBeNull();
+    }
+    expect(linhasDeAuditoria()).toEqual([]);
   });
 });

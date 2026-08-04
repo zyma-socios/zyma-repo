@@ -21,7 +21,8 @@ import { log } from "@/lib/observability";
  *   1. `carregarChamadoVisivel` — o ÚNICO gate de "este chamado existe para
  *      você" (D45). Leitura e resposta usam o mesmo, porque quem não vê não
  *      responde, e uma segunda cópia da regra é a que vai divergir.
- *   2. `getSupportThread` — a thread para a tela da 4.2, já filtrada.
+ *   2. `getSupportThread` — a thread para a tela da 4.2, já filtrada, e o
+ *      AuditLog de quem leu chamado de OUTRA pessoa (D45).
  *   3. `recordAdminSupportReply` — a PORTA que o painel admin (SPEC-ADMIN-
  *      OPERACAO sprint 3, ainda não construído) chama para responder um chamado.
  *
@@ -122,6 +123,41 @@ export async function getSupportThread(ticketId: string): Promise<SupportThread 
       }),
     ]);
     if (!ticket) return null;
+
+    /*
+     * LEITURA DE CHAMADO ALHEIO DEIXA RASTRO (achado MÉDIA-4 do gate de
+     * segurança).
+     *
+     * Pela D45 o ADMIN lê os chamados que MEDICO e SECRETARIA abriram, e a
+     * própria D45 aceita essa consequência por escrito. O acesso é legítimo e
+     * decidido — o que faltava era o rastro: numa consulta da ANPD, "quem leu o
+     * quê" sem resposta é o problema, não o acesso.
+     *
+     * Três escolhas, e nenhuma é detalhe:
+     *
+     *   • SÓ quando não é o próprio chamado. Auditar a pessoa lendo o que ela
+     *     mesma escreveu não informa ninguém e transforma a trilha em ruído —
+     *     trilha barulhenta é trilha que ninguém lê.
+     *   • O metadata leva SÓ o id opaco. Sem assunto e sem corpo, os dois texto
+     *     livre que podem carregar dado de paciente. Mesma regra do
+     *     `support.ticket_created` em `lib/actions/support.ts`.
+     *   • Depois da leitura ter acontecido, dentro da MESMA transação. Registrar
+     *     antes gravaria um acesso que um erro adiante desfaria — a trilha não
+     *     pode afirmar um ato que não houve (AGENTS, invariante 5).
+     *
+     * Uma linha por abertura da tela, inclusive nas re-renderizações: cada uma é
+     * uma leitura de verdade, e é isso que a trilha se propõe a contar.
+     */
+    if (ticket.openedByUserId !== ctx.userId) {
+      await tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "support.ticket_read",
+          metadata: { ticketId },
+        },
+      });
+    }
 
     return {
       id: ticket.id,
