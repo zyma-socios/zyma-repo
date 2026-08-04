@@ -60,8 +60,8 @@ foram **aplicadas** (`migrate:deploy`) e a branch `fix/beta-bugs` foi **mergeada
 | B34 | 2026-07-31 | 🔴 | prontuário/upload | SPEC-WEB-SITE 1.x · `api_spec.transporte_b34` | `uploadImportedRecord` era server action e o arquivo trafegava pela Vercel: sem `experimental.serverActions.bodySizeLimit`, vale o default de **1MB** — e foto de celular tem 2-5MB. O contrato prometia 15MB que o TRANSPORTE nunca deixou honrar | 93429d7 (transporte presignado) | verificado |
 | B35 | 2026-08-03 | 🔴 | suporte | SPEC-WEB-SITE 4.2 · caso alternativo "offline → definido" | `ticket-thread.tsx` e `new-ticket-dialog.tsx` faziam `await` na server action sem `try/catch`: erro de NEGÓCIO (a action resolve `{ok:false}`) era tratado, mas falha de TRANSPORTE REJEITA a promessa — `setEnviando(false)` nunca rodava, o botão girava para sempre com `aria-busy="true"`, o campo ficava `disabled` e no diálogo o `fechar()` saía cedo. Tela sem saída, com o texto da pessoa preso dentro | feat/web-s4-suporte (b21b463) | corrigido |
 | B36 | 2026-08-03 | 🔴 | ui/acessibilidade (sistêmico) | WCAG 2.4.3 (Focus Order) · sem SPEC — dívida transversal | `DialogContentModal` do `@radix-ui/react-dialog` dá `event.preventDefault()` no `onCloseAutoFocus` e foca `context.triggerRef.current`, que só existe se houver `DialogTrigger`. Diálogo aberto por ESTADO devolve o foco ao `<body>`: quem navega por teclado ou leitor de tela volta ao topo do documento ao fechar. **26 de 33** arquivos com `DialogContent` não usam `DialogTrigger`. `packages/ui/src/dialog.tsx` não neutraliza | — | **aberto** (fora do escopo do sprint 4) |
-| B37 | 2026-08-03 | 🔴 | segurança/arquitetura | SPEC-WEB-SITE 5.2 alvo 8 · AGENTS invariante 3 | O guard `check-clinical-access.mjs` NÃO é a garantia estrutural que o AGENTS invariante 3 afirma ("o build fiscaliza"): (1) roda no script `lint`, não no `build` — `turbo.json` mostra `build.dependsOn=["^build","db:generate"]`, sem `lint`; (2) NÃO existe `.github/workflows` (sem CI que force lint antes do deploy da Vercel); (3) detecção estática furável — leitura por notação de colchete (`prisma["prontuarioEntry"].findFirst`) e `$queryRaw`/`$queryRawUnsafe` passam (exit 0), provado por execução; (4) escopo exclui `packages/*` e `apps/web/components`. Sem vazamento no código ATUAL, mas uma regressão de acesso clínico chega a prod sem trava | — | **aberto** (escalado ao main) |
-| B38 | 2026-08-03 | 🔴 | segurança/export | SPEC-WEB-SITE 5.2 alvo 6 / 1c · LGPD art.18 | Rate-limit de export de acervo clínico burlável em serverless. Os dois tetos (paciente 5/h, clínica 1/24h) usam SÓ o Map em memória (`apps/web/lib/rate-limit.ts`), chamado em `clinical-export.ts:101`. `ClinicalExportJob` só controla TTL do artefato, não impõe o teto. Em Vercel (N instâncias) o teto é POR INSTÂNCIA → o "1x/dia do acervo inteiro" vira Nx/dia. Requer ADMIN+read_content, dado do próprio tenant (defeat de throttle + custo free-tier, não vazamento cross-tenant). Amplifica dívida conhecida (Map→Upstash) | — | **aberto** (escalado ao main) |
+| B37 | 2026-08-03 | 🔴 | segurança/arquitetura | SPEC-WEB-SITE 5.2 alvo 8 · AGENTS invariante 3 | O guard `check-clinical-access.mjs` NÃO é a garantia estrutural que o AGENTS invariante 3 afirma ("o build fiscaliza"): (1) roda no script `lint`, não no `build` — `turbo.json` mostra `build.dependsOn=["^build","db:generate"]`, sem `lint`; (2) NÃO existe `.github/workflows` (sem CI que force lint antes do deploy da Vercel); (3) detecção estática furável — leitura por notação de colchete (`prisma["prontuarioEntry"].findFirst`) e `$queryRaw`/`$queryRawUnsafe` passam (exit 0), provado por execução; (4) escopo exclui `packages/*` e `apps/web/components`. Sem vazamento no código ATUAL, mas uma regressão de acesso clínico chega a prod sem trava | fix/B37-guard-build | **corrigido** (colchete+SQL cru+cwd; guard no build) |
+| B38 | 2026-08-03 | 🔴 | segurança/export | SPEC-WEB-SITE 5.2 alvo 6 / 1c · LGPD art.18 | Rate-limit de export de acervo clínico burlável em serverless. Os dois tetos (paciente 5/h, clínica 1/24h) usam SÓ o Map em memória (`apps/web/lib/rate-limit.ts`), chamado em `clinical-export.ts:101`. `ClinicalExportJob` só controla TTL do artefato, não impõe o teto. Em Vercel (N instâncias) o teto é POR INSTÂNCIA → o "1x/dia do acervo inteiro" vira Nx/dia. Requer ADMIN+read_content, dado do próprio tenant (defeat de throttle + custo free-tier, não vazamento cross-tenant). Amplifica dívida conhecida (Map→Upstash) | fix/B38-export-rate-limit | **corrigido** (contador durável em ClinicalExportJob + advisory lock) |
 | B39 | 2026-08-03 | 🟡 | segurança/headers | SPEC-WEB-SITE 5.1 (sprint 4→5) item 1a | `apps/web` não emite Content-Security-Policy nem security headers (HSTS, X-Frame-Options/frame-ancestors, X-Content-Type-Options, Referrer-Policy). Confirmado por código: `next.config.ts` não tem `headers()`, não há `middleware.ts` nem `vercel.json`. App de dado de saúde sem CSP perde a mitigação em profundidade de XSS/clickjacking. O header REAL emitido pela Vercel é inconclusivo sem deploy, mas a AUSÊNCIA de config está confirmada | — | aberto |
 | B40 | 2026-08-03 | 🟡 | dependência | SPEC-WEB-SITE 5.1 item 1b | `next@16.2.0` desatualizado. CVEs que SE APLICAM a este deploy (App Router, Server Actions em Vercel): DoS via Server Actions e via Server Components (HIGH, corrigido em ≥16.2.11), DoS na Image Optimization API, disclosure de endpoints internos de Server Function. NÃO se aplicam: bypasses de Middleware/Proxy (não há `middleware.ts`) e SSRF "on custom servers" (Vercel, não custom). Recomendado bump ≥16.2.11. (Nota: `better-auth`<1.6.22 tem account-takeover via magic-link/email-OTP mas esses plugins NÃO estão habilitados — só `organization` — logo N/A; `sharp` não é usado) | — | aberto |
 | B41 | 2026-08-03 | 🟡 | segurança/RLS | SPEC-WEB-SITE 5.2 alvo 5 | `PatientShareLink` é a ÚNICA tabela com `tenantId` fora da migration de RLS (confirmado: `20260721000000_security_rls` não a inclui; `schema.prisma:560-564` documenta). É por design (o portal público `/p/[token]` resolve por hash sem sessão). O isolamento HOJE está correto no código (`share.ts` filtra por tenant no create/revoke e valida paciente/entry sob `withTenant` antes de publicar; lookup público por hash 128-bit + 2º fator). Risco: é a única tabela sem o backstop do RLS — uma regressão em `share.ts` vaza cross-tenant sem rede. Correção: adotar policy dupla como o `CalendarFeed` (tenant_isolation + public_token_lookup por GUC) para ganhar o RLS sem quebrar o lookup anônimo | — | aberto |
@@ -1118,7 +1118,21 @@ que rode `lint` (com os dois guards) + `check-types` + `test` em todo PR e ANTES
 deploy. Recorrência: o mesmo tipo de furo (guard que não roda no gate real) já foi
 sinalizado para o admin — vale um guard único que rode no build de ambos os apps.
 
-**Status**: aberto (escalado ao main para `corrigir-bugs`).
+**Status**: **CORRIGIDO** (branch `fix/B37-guard-build`, mergeada em `dev`). Fix em
+três camadas: (a) `scripts/clinical-access-rules.mjs` (novo, importável e testável)
+passa a pegar notação de colchete (`prisma["prontuarioEntry"]`, com/sem `as any`) e
+SQL cru (`$queryRaw*`/`$executeRaw*`) que cite tabela/coluna clínica; escopo ampliado
+para `apps/web/components` + `packages/core`/`packages/contracts` (limpos, backstop de
+graça), com `apps/admin` e `packages/db` excluídos com motivo escrito. (b) O guard
+entra no `build` do `apps/web` (`"build": "node ../../scripts/check-clinical-access.mjs
+&& next build"`), não só no `lint` — `turbo build`/Vercel agora falham no vazamento.
+(c) **Furo extra achado na correção**: rodado de dentro de `apps/web` (como o `lint` do
+app faz), o guard usava `process.cwd()` e procurava `apps/web/apps/web/app` → não
+achava nada → **passava vazio**. A raiz passou a vir de `import.meta.url`. Regressão:
+`apps/web/test/clinical-access-guard.test.ts` (12 testes; pega colchete e SQL cru,
+verde no código real). **NÃO abordado (decisão do dono, fora do sprint)**: criar CI
+(GitHub Actions) e estender a fiação de build ao guard do `apps/admin` — segue como
+follow-up junto de DIV6 da SPEC-ADMIN-OPERACAO.
 
 ## B38 — Rate-limit de export de acervo clínico burlável em serverless
 
@@ -1150,4 +1164,16 @@ limite que a doc promete; (b) custo de compute + S3 no free-tier (o AGENTS diz q
 previsto) ou uma janela derivada de `ClinicalExportJob` no banco (`count` de exports do
 tenant na janela, sob RLS). O caminho do banco tem o bônus de já existir a linha.
 
-**Status**: aberto (escalado ao main para `corrigir-bugs`).
+**Status**: **CORRIGIDO** (branch `fix/B38-export-rate-limit`, mergeada em `dev`).
+Tomado o caminho do banco (sem serviço novo, decisão do dono): `packages/db/src/
+repositories/clinical-export.repository.ts` (novo) conta linhas de `ClinicalExportJob`
+por tenant/escopo/janela sob RLS. Duas garantias verificadas antes: todo export
+bem-sucedido cria linha (paciente PRONTA, clínica PENDENTE) e nenhuma rotina apaga
+linha (expurgo só muda status → EXPIRADA), então `count` por `createdAt` é confiável.
+O teto da clínica (1/24h) fecha a corrida com `pg_advisory_xact_lock(hashtext('export:
+CLINICA:'+tenant))` — lock **xact-level**, seguro sob o PgBouncer do Neon — contando e
+criando o job na mesma transação. O teto de paciente (5/h) vira barreira durável com
+uma janela de corrida residual estreita, documentada e tolerável para throttle
+anti-exfiltração; o Map em memória fica como primeira barreira barata. Sem migration
+(reutiliza `ClinicalExportJob`). Regressão: `packages/db/test/clinical-export-rate-
+limit.test.ts` (banco real, `RUN_DB_TESTS=1`); `@repo/db` 60/60 verde.
