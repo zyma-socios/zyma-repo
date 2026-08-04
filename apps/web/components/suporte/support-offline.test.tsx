@@ -8,19 +8,19 @@ import { NewTicketDialog } from "./new-ticket-dialog";
  * COMPORTAMENTO OFFLINE (SPEC 4.2, caso alternativo "E se o usuário estiver
  * offline: comportamento offline definido") — gate `testar-sistema:falhas`.
  *
- * ⚠️ ESTE ARQUIVO NASCE VERMELHO, DE PROPÓSITO.
+ * ESTE ARQUIVO NASCEU VERMELHO — é o teste de regressão do B35.
  *
- * Ele é o teste de regressão de um BUG ABERTO encontrado por este gate, ainda
- * não corrigido: nem `TicketThread.enviar` nem `NewTicketDialog.enviar`
- * envolvem a chamada da server action em `try/catch`, então uma REJEIÇÃO
- * (offline, túnel da action fora) pula o `setEnviando(false)` e todo o
- * tratamento de erro. Quatro asserções abaixo falham hoje.
+ * Quando foi escrito, nem `TicketThread.enviar` nem `NewTicketDialog.enviar`
+ * envolviam a chamada da server action em `try/catch`: uma REJEIÇÃO (offline,
+ * túnel da action fora) pulava o `setEnviando(false)` e todo o tratamento de
+ * erro. Quatro das asserções abaixo falhavam. O `b21b463` corrigiu com
+ * `try/catch/finally` — `finally` destrava o envio em qualquer desfecho,
+ * `catch` mostra a mesma frase do erro de negócio (`SUPPORT_FALHA_*`, no
+ * contrato, para as duas cópias não divergirem).
  *
- * Quem for consertar: o `await` de `replySupportTicket` / `createSupportTicket`
- * precisa de `try/catch/finally` — `finally` destrava o envio, `catch` mostra a
- * mesma frase de falha que o caminho de erro de negócio já usa. Quando isso
- * entrar, este arquivo fica verde inteiro e vira a rede que impede o retorno.
- * Nenhuma asserção aqui deve ser relaxada para "fazer o CI passar".
+ * Daqui em diante ele é a rede que impede o retorno. Nenhuma asserção deve ser
+ * relaxada para "fazer o CI passar": elas descrevem o que a pessoa precisa
+ * receber quando a rede cai, não o que o código faz hoje.
  *
  * A diferença entre este arquivo e o "erro de envio" que `ticket-thread.test.tsx`
  * e `support-page-client.test.tsx` já cobrem é a FORMA da falha, e ela muda tudo:

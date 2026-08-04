@@ -64,6 +64,8 @@ const h = vi.hoisted(() => ({
   chamadas: [] as { modelo: string; metodo: string; args: unknown }[],
   chamados: [] as ChamadoFalso[],
   mensagens: [] as MensagemFalsa[],
+  /** Sabotagem: a gravação da trilha falha (hiccup do banco, disco cheio). */
+  falhaAoAuditar: null as Error | null,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -111,6 +113,7 @@ vi.mock("@repo/db", () => {
     auditLog: {
       create: async (args: unknown) => {
         registrar("auditLog", "create", args);
+        if (h.falhaAoAuditar) throw h.falhaAoAuditar;
         return {};
       },
     },
@@ -165,6 +168,7 @@ beforeEach(() => {
   h.chamadas = [];
   h.chamados = [];
   h.mensagens = [];
+  h.falhaAoAuditar = null;
 });
 
 /* ── Os três 404 ──────────────────────────────────────────────────────────── */
@@ -440,5 +444,84 @@ describe("getSupportThread — AuditLog de leitura de chamado alheio", () => {
       expect(await getSupportThread(id)).toBeNull();
     }
     expect(linhasDeAuditoria()).toEqual([]);
+  });
+});
+
+/* ── Sabotagem da trilha: e quando a gravação da auditoria falha? ─────────── */
+
+/**
+ * A trilha `support.ticket_read` é gravada DENTRO da mesma transação da leitura.
+ * Isso não é detalhe de implementação: define o que acontece quando o banco
+ * soluça na hora exata de gravá-la, e são só dois desfechos possíveis.
+ *
+ *   • FAIL-OPEN — a trilha falha, a leitura segue. A pessoa vê a conversa de
+ *     outra e NÃO fica registro nenhum. É o pior dos mundos numa consulta da
+ *     ANPD: o acesso aconteceu e a empresa não consegue provar quem foi.
+ *   • FAIL-CLOSED — sem trilha, sem dado. A leitura falha junto, a tela cai no
+ *     `error.tsx` do /suporte (que tem retry), e o chamado não é exibido.
+ *
+ * O projeto já escolheu, e a escolha está escrita: a invariante 8 do AGENTS diz
+ * "auditoria é fail-closed: sem recordAdminAudit, sem dado", e a 5 diz que a
+ * trilha não pode afirmar um ato que não houve. A transação única implementa as
+ * duas. Estes testes existem para que a escolha não seja desfeita por acidente —
+ * mover o `auditLog.create` para fora do `withTenant`, ou embrulhá-lo num
+ * `try {} catch {}` "defensivo", troca fail-closed por fail-open sem que
+ * nenhuma tela mude de aparência.
+ */
+describe("getSupportThread — a trilha falhando", () => {
+  beforeEach(() => {
+    semearChamado({ id: "t_da_recepcao", openedByUserId: "u_recepcao" });
+    semearMensagem({
+      ticketId: "t_da_recepcao",
+      authorId: "u_recepcao",
+      body: "o paciente da sala 2 reclamou do agendamento",
+    });
+    h.ctx = { ...h.ctx, userId: "u_admin", memberRole: "ADMIN", role: "ADMIN" };
+    h.falhaAoAuditar = new Error("could not serialize access due to concurrent update");
+  });
+
+  it("sem trilha, sem thread: a leitura de chamado alheio NÃO segue em frente", async () => {
+    await expect(getSupportThread("t_da_recepcao")).rejects.toThrow();
+  });
+
+  /**
+   * Falhar não pode virar vazamento pelo outro lado: a mensagem do erro sobe
+   * para o `error.tsx` e para o Sentry, e o corpo do chamado não pode estar
+   * dentro dela.
+   */
+  it("o erro que sobe não carrega corpo nem assunto do chamado", async () => {
+    const erro = await getSupportThread("t_da_recepcao").catch((e: unknown) => e);
+
+    const texto = `${(erro as Error).name} ${(erro as Error).message} ${(erro as Error).stack ?? ""}`;
+    expect(texto).not.toContain("sala 2");
+    expect(texto).not.toContain("A agenda some");
+  });
+
+  /**
+   * E o inverso: quem lê o PRÓPRIO chamado não passa pela trilha, então um banco
+   * com problema para gravar auditoria não derruba a leitura de quem só quer ver
+   * o que ele mesmo escreveu. Sem isto, um soluço de escrita tiraria o suporte
+   * inteiro do ar para todo mundo.
+   */
+  it("quem lê o próprio chamado não é afetado pela falha da trilha", async () => {
+    h.ctx = { ...h.ctx, userId: "u_recepcao", memberRole: "SECRETARIA", role: "SECRETARIA" };
+
+    const thread = await getSupportThread("t_da_recepcao");
+
+    expect(thread?.mensagens).toHaveLength(1);
+    expect(h.chamadas.filter((c) => c.modelo === "auditLog")).toHaveLength(0);
+  });
+
+  /**
+   * A trilha é gravada DEPOIS de a leitura ter acontecido — nunca antes. Uma
+   * linha escrita à frente do trabalho afirmaria um acesso que um erro adiante
+   * desfaria (AGENTS, invariante 5).
+   */
+  it("a trilha vem depois da leitura, nunca antes", async () => {
+    h.falhaAoAuditar = null;
+    await getSupportThread("t_da_recepcao");
+
+    const ordem = h.chamadas.map((c) => c.modelo);
+    expect(ordem.indexOf("auditLog")).toBeGreaterThan(ordem.indexOf("supportMessage"));
   });
 });
