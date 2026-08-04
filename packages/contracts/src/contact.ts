@@ -44,6 +44,14 @@ export const ContactMessageSchema = z.object({
    * aqui ensinaria o bot qual campo deixar em branco na próxima tentativa.
    */
   website: z.string().max(200).optional(),
+  /**
+   * Token anti-spam assinado (B45). Emitido pelo servidor no render do
+   * formulário e devolvido pelo cliente num campo hidden. Opcional AQUI para
+   * não travar a validação do cliente por um campo que ele não digita — a
+   * obrigatoriedade real é da rota, que trata ausência como inválido e verifica
+   * a assinatura com `verifyContactToken` (@repo/contracts/contact-token).
+   */
+  token: z.string().max(200).optional(),
 });
 export type ContactMessageInput = z.infer<typeof ContactMessageSchema>;
 
