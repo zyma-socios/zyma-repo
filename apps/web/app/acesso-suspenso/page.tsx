@@ -90,10 +90,17 @@ export default async function AcessoSuspensoPage() {
            * (D45). Ela precisa de um lugar para perguntar quando quem administra
            * a clínica não responde — que é exatamente quando isso dói.
            */}
+          {/*
+           * `min-h-11`: medido em 17px de altura antes disso. Esta é a ÚNICA
+           * saída da única tela que a pessoa pausada vê, e ela chega aqui pelo
+           * celular e irritada — dezessete pixels é a altura das letras, não um
+           * alvo de dedo. O padrão já existe no app (`finance-settings.tsx`).
+           * Sublinhado sempre pelo mesmo motivo do aviso do quadro reduzido.
+           */}
           <p>
             <Link
               href="/suporte"
-              className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-11 items-center rounded-sm font-semibold text-primary underline underline-offset-4 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               Falar com o suporte da Zyma
             </Link>

@@ -57,9 +57,22 @@ export default async function AppLayout({
           <AlertTitle>Seu acesso a {ctx.clinicName} está pausado</AlertTitle>
           <AlertDescription>
             Você continua podendo falar com o nosso suporte por aqui.{" "}
+            {/*
+             * SUBLINHADO SEMPRE, não só no hover (WCAG 1.4.1).
+             *
+             * Este link mora DENTRO de uma frase, e sem o sublinhado a única
+             * coisa que o separa do texto ao redor é a cor. Medido: `--primary`
+             * contra `--text` dá 2,53:1 no claro e 1,34:1 no escuro — o mínimo
+             * para diferenciar por cor sozinha é 3:1. No escuro, quem tem
+             * daltonismo ou baixa visão simplesmente não acha o link.
+             *
+             * O hover deixou de ser "aparece o sublinhado" e virou mudança de
+             * tom: o link continua tendo resposta ao ponteiro, sem depender
+             * dela para ser reconhecível.
+             */}
             <Link
               href="/acesso-suspenso"
-              className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm font-semibold text-primary underline underline-offset-4 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               Entenda o que aconteceu
             </Link>
