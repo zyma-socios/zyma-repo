@@ -2,7 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { withTenant } from "@repo/db";
+import { Prisma, withTenant } from "@repo/db";
 import {
   CancelAppointmentSchema,
   CreateAppointmentSchema,
@@ -12,6 +12,12 @@ import {
 } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { assertTenantMember } from "@/lib/authz";
+import {
+  AppointmentConflictError,
+  OVERBOOKING_MESSAGE,
+  assertNoOverlap,
+  isExclusionViolation,
+} from "@/lib/agenda-conflict";
 import { systemCategoryId } from "@/lib/finance";
 
 /**
@@ -23,6 +29,54 @@ import { systemCategoryId } from "@/lib/finance";
 type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string };
+
+/**
+ * Janela de leitura em torno do candidato — superset seguro dos compromissos que
+ * poderiam colidir. A decisão fina de sobreposição é da função pura; aqui só
+ * garantimos que ela recebe todos os candidatos possíveis (duração << 24h).
+ */
+const CONFLICT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Camada 1 do B43: lê, sob RLS, os compromissos do MESMO profissional na janela
+ * do candidato e delega a decisão de sobreposição para `assertNoOverlap` (que
+ * reusa a regra pura de `@repo/core`, sem reescrevê-la). Barra overbooking com
+ * mensagem amigável antes de gravar. A constraint EXCLUDE no banco (camada 2) é
+ * o backstop contra duas requisições concorrentes que passem as duas por aqui.
+ */
+async function assertSlotFree(
+  tx: Prisma.TransactionClient,
+  params: { doctorId: string; startsAt: Date; durationMin: number; ignoreId?: string },
+): Promise<void> {
+  const busy = await tx.appointment.findMany({
+    where: {
+      doctorId: params.doctorId,
+      startsAt: {
+        gte: new Date(params.startsAt.getTime() - CONFLICT_WINDOW_MS),
+        lte: new Date(params.startsAt.getTime() + CONFLICT_WINDOW_MS),
+      },
+    },
+    select: { id: true, startsAt: true, durationMin: true, status: true },
+  });
+  assertNoOverlap(
+    busy,
+    { startsAt: params.startsAt, durationMin: params.durationMin },
+    params.ignoreId,
+  );
+}
+
+/**
+ * Traduz um conflito de slot — seja o da camada 1 (`AppointmentConflictError`),
+ * seja a violação `23P01` da constraint da camada 2 — na mesma resposta
+ * amigável. Devolve `null` quando não é conflito, para o chamador seguir com o
+ * tratamento genérico.
+ */
+function overbookingErrorOrNull(e: unknown): { ok: false; error: string } | null {
+  if (e instanceof AppointmentConflictError || isExclusionViolation(e)) {
+    return { ok: false, error: OVERBOOKING_MESSAGE };
+  }
+  return null;
+}
 
 export async function createAppointment(
   input: unknown,
@@ -47,6 +101,14 @@ export async function createAppointment(
         select: { id: true, name: true },
       });
       if (!patient) throw new Error("Paciente não encontrado.");
+      // Camada 1 (B43): nenhum outro compromisso do mesmo profissional pode
+      // sobrepor este horário. Antes só o fluxo de WhatsApp checava; o caminho
+      // da agenda humana gravava direto e permitia overbooking.
+      await assertSlotFree(tx, {
+        doctorId: parsed.data.doctorId,
+        startsAt: parsed.data.startsAt,
+        durationMin: parsed.data.durationMin,
+      });
       const appt = await tx.appointment.create({
         data: {
           tenantId: ctx.tenantId,
@@ -101,10 +163,12 @@ export async function createAppointment(
     revalidatePath("/");
     return { ok: true, data: { id: created.id } };
   } catch (e) {
-    return {
-      ok: false,
-      error: e instanceof Error ? e.message : "Não foi possível agendar.",
-    };
+    return (
+      overbookingErrorOrNull(e) ?? {
+        ok: false,
+        error: e instanceof Error ? e.message : "Não foi possível agendar.",
+      }
+    );
   }
 }
 
@@ -132,6 +196,13 @@ export async function updateAppointment(input: unknown): Promise<ActionResult> {
         select: { id: true },
       });
       if (!patient) throw new Error("Paciente não encontrado.");
+      // Camada 1 (B43): ignoreId = a própria consulta não conflita consigo mesma.
+      await assertSlotFree(tx, {
+        doctorId: data.doctorId,
+        startsAt: data.startsAt,
+        durationMin: data.durationMin,
+        ignoreId: appointmentId,
+      });
       await tx.appointment.update({
         where: { id: appointmentId },
         data: {
@@ -154,10 +225,12 @@ export async function updateAppointment(input: unknown): Promise<ActionResult> {
       });
     });
   } catch (e) {
-    return {
-      ok: false,
-      error: e instanceof Error ? e.message : "Não foi possível salvar o agendamento.",
-    };
+    return (
+      overbookingErrorOrNull(e) ?? {
+        ok: false,
+        error: e instanceof Error ? e.message : "Não foi possível salvar o agendamento.",
+      }
+    );
   }
   revalidatePath("/agenda");
   revalidatePath("/");
@@ -174,6 +247,20 @@ export async function rescheduleAppointment(input: unknown): Promise<ActionResul
 
   try {
     await withTenant(ctx.tenantId, async (tx) => {
+      // Reschedule só traz o novo início: doctorId e durationMin (a janela do
+      // slot) vêm da consulta atual, sob RLS. Camada 1 (B43) com ignoreId, para
+      // a própria consulta não conflitar consigo mesma ao só mudar de horário.
+      const current = await tx.appointment.findUnique({
+        where: { id: parsed.data.appointmentId },
+        select: { doctorId: true, durationMin: true },
+      });
+      if (!current) throw new Error("Agendamento não encontrado.");
+      await assertSlotFree(tx, {
+        doctorId: current.doctorId,
+        startsAt: parsed.data.startsAt,
+        durationMin: current.durationMin,
+        ignoreId: parsed.data.appointmentId,
+      });
       const appt = await tx.appointment.update({
         where: { id: parsed.data.appointmentId },
         data: { startsAt: parsed.data.startsAt },
@@ -190,8 +277,8 @@ export async function rescheduleAppointment(input: unknown): Promise<ActionResul
         },
       });
     });
-  } catch {
-    return { ok: false, error: "Não foi possível reagendar." };
+  } catch (e) {
+    return overbookingErrorOrNull(e) ?? { ok: false, error: "Não foi possível reagendar." };
   }
   revalidatePath("/agenda");
   revalidatePath("/");
