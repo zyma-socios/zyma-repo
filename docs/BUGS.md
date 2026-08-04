@@ -57,6 +57,9 @@ foram **aplicadas** (`migrate:deploy`) e a branch `fix/beta-bugs` foi **mergeada
 | B27 | 2026-07-29 | 🟢 feature | scribe | pedido de feature → decisão do dono | Modo ditado: motor (`SCRIBE_DICTATION_PROMPT`, `processDraft({mode})`) já existia e era testado, mas o worker chamava sem `mode`, o job não carregava `mode` e não havia captura/card `DITADO` — os fios não estavam ligados | fix/beta-bugs | corrigido (migration aplicada) |
 | B25 | 2026-07-29 | 🟢 feature | notificações | pedido de feature → decisão do dono | Lembrete no horário nunca disparava: a lógica (`reminder.ts`) e o sweeper existiam, mas o agendamento vivia só num comentário (não versionado), a flag estava desligada e os templates da Meta são placeholders | fix/beta-bugs | corrigido no código (falta env + Meta) |
 | B26 | 2026-07-29 | 🟢 feature | prontuário | expectativa desalinhada + lacuna → decisão do dono | "Editar campos personalizados" = editar o modelo de NOTA (`ProntuarioTemplate` existia no banco, semeado, mas SEM UI). Não é campo novo na ficha (criaria 2º lugar de dado clínico, conflito com export/FHIR) | fix/beta-bugs | corrigido |
+| B34 | 2026-07-31 | 🔴 | prontuário/upload | SPEC-WEB-SITE 1.x · `api_spec.transporte_b34` | `uploadImportedRecord` era server action e o arquivo trafegava pela Vercel: sem `experimental.serverActions.bodySizeLimit`, vale o default de **1MB** — e foto de celular tem 2-5MB. O contrato prometia 15MB que o TRANSPORTE nunca deixou honrar | 93429d7 (transporte presignado) | verificado |
+| B35 | 2026-08-03 | 🔴 | suporte | SPEC-WEB-SITE 4.2 · caso alternativo "offline → definido" | `ticket-thread.tsx` e `new-ticket-dialog.tsx` faziam `await` na server action sem `try/catch`: erro de NEGÓCIO (a action resolve `{ok:false}`) era tratado, mas falha de TRANSPORTE REJEITA a promessa — `setEnviando(false)` nunca rodava, o botão girava para sempre com `aria-busy="true"`, o campo ficava `disabled` e no diálogo o `fechar()` saía cedo. Tela sem saída, com o texto da pessoa preso dentro | feat/web-s4-suporte (b21b463) | corrigido |
+| B36 | 2026-08-03 | 🔴 | ui/acessibilidade (sistêmico) | WCAG 2.4.3 (Focus Order) · sem SPEC — dívida transversal | `DialogContentModal` do `@radix-ui/react-dialog` dá `event.preventDefault()` no `onCloseAutoFocus` e foca `context.triggerRef.current`, que só existe se houver `DialogTrigger`. Diálogo aberto por ESTADO devolve o foco ao `<body>`: quem navega por teclado ou leitor de tela volta ao topo do documento ao fechar. **26 de 33** arquivos com `DialogContent` não usam `DialogTrigger`. `packages/ui/src/dialog.tsx` não neutraliza | — | **aberto** (fora do escopo do sprint 4) |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -960,3 +963,106 @@ testada por falta de crédito do provedor (fora do escopo do B34 — transporte 
 este bug cobre).
 
 **Status**: corrigido e verificado.
+
+## B35 — Suporte: envio preso para sempre quando a rede cai (falha de transporte)
+
+**Reportado**: 2026-08-03, gate `testar-sistema:falhas` do sprint 4 (SPEC-WEB-SITE). Não veio de
+usuário: veio de sabotagem controlada, que é onde este tipo de bug aparece antes do cliente.
+
+**Causa raiz**: `apps/web/components/suporte/ticket-thread.tsx:88` e
+`apps/web/components/suporte/new-ticket-dialog.tsx:126` faziam `await` na server action **sem
+`try/catch`**. A falha tem duas formas, e só uma estava tratada:
+
+- erro de **NEGÓCIO** — a action rodou no servidor e RESOLVEU com `{ ok:false, error, code }`. O
+  componente lia o campo, mostrava a frase, destravava o botão e preservava o texto. Correto.
+- falha de **TRANSPORTE** — navegador offline, túnel da server action caído no meio, deploy que
+  trocou o id da action. A chamada nem chega ao servidor: a promessa **REJEITA** com
+  `TypeError: Failed to fetch`. Não existe `resultado.ok` para ler, porque não existe `resultado`.
+
+No segundo caso, `setEnviando(false)` nunca rodava. Consequência composta: o botão girava para
+sempre anunciando `aria-busy="true"` (trabalho que não existe mais, para quem usa leitor de
+tela), o campo ficava travado em `disabled` (a pessoa não conseguia nem corrigir o texto antes de
+tentar de novo) e, no diálogo, o `fechar()` sai cedo enquanto `enviando` for true — **tela sem
+saída, com o texto da pessoa preso dentro**. Falha calada, justamente na tela que existe para
+quando algo falhou.
+
+**Classificação (Passo 3)**: 🐛 bug de código. A SPEC 4.2 nomeia o caso alternativo por escrito
+("offline → definido"); o código é que não o implementou. Não é lacuna de spec.
+
+Por que passou por três gates verdes: `verificar-seguranca:full`, `conserta-design-ruim` e
+`acessibilidade` olham o código e a tela em repouso — nenhum deles derruba o transporte no meio de
+um envio. É a mesma fresta do B34, que agora tem runner (D47) para fechar.
+
+**Fix**: `try/catch/finally` em volta do `await` nos dois componentes.
+- O `finally` garante o `setEnviando(false)` **inclusive nos `return`** do caminho de erro de
+  negócio — é ele que destrava o botão, o campo e (no diálogo) a saída.
+- O `catch` mostra a MESMA frase do erro de negócio. As duas subiram para `@repo/contracts`
+  (`SUPPORT_FALHA_ABERTURA`, `SUPPORT_FALHA_RESPOSTA`) e agora são ditas pelo servidor e pelo
+  cliente a partir de uma cópia só: duas divergiriam na primeira revisão de copy, e para quem
+  escreveu "a rede caiu" e "o banco caiu" são o mesmo acontecimento.
+- Nenhum caminho de falha limpa os campos. Perder o que se escreveu por causa de uma falha de rede
+  é o jeito mais rápido de fazer alguém desistir de pedir ajuda.
+
+**Regressão**: `apps/web/components/suporte/support-offline.test.tsx` — 7 casos que nasceram
+vermelhos de propósito (4 falhando, 3 já verdes) e sabotam a action com
+`mockRejectedValue(new TypeError("Failed to fetch"))`. A régua é a dos outros estados de erro do
+produto: a pessoa precisa (a) saber que não foi, (b) continuar com o texto que escreveu e (c)
+poder tentar de novo. Cobre thread e diálogo, e prova também que o sucesso falso não acontece
+(sem toast, sem `router.push`, sem fechar o diálogo).
+
+**Status**: corrigido.
+
+## B36 — Diálogos devolvem o foco ao `<body>` ao fechar (sistêmico, 26 telas)
+
+**Reportado**: 2026-08-03, gate `acessibilidade` do sprint 4. 🔴 por alcance, não por gravidade
+individual.
+
+⚠️ **NÃO corrigido — está aberto de propósito.** A correção é transversal e não cabia no sprint 4;
+registrar aqui é o que impede que ela seja redescoberta daqui a três meses como se fosse nova.
+
+**Causa raiz**: está na BIBLIOTECA, não no wrapper do projeto. O `DialogContentModal` do
+`@radix-ui/react-dialog` (`dist/index.mjs`, no handler de `onCloseAutoFocus`) faz:
+
+```js
+onCloseAutoFocus: composeEventHandlers(props.onCloseAutoFocus, (event) => {
+  event.preventDefault();
+  context.triggerRef.current?.focus();
+}),
+```
+
+O `preventDefault()` cancela a restauração automática de foco do `FocusScope`, e a substitui por
+"focar o gatilho". Só que `context.triggerRef` só é preenchido por um `<DialogTrigger>` — e um
+diálogo aberto por ESTADO (`open={aberto}`, o padrão em quase todo o app) não tem gatilho
+registrado. `triggerRef.current` é `null`, o `?.` engole silenciosamente, e como o comportamento
+padrão já foi cancelado o foco cai no `<body>`.
+
+Efeito para quem depende disso: ao fechar o diálogo, o foco volta ao topo do documento. Quem
+navega por teclado percorre o cabeçalho e o menu inteiros de novo para voltar ao ponto onde
+estava; quem usa leitor de tela perde o contexto sem nenhum anúncio. Viola WCAG 2.4.3 (Focus
+Order). `packages/ui/src/dialog.tsx` não passa `onCloseAutoFocus` e portanto não neutraliza.
+
+**Alcance levantado**: **26 dos 33** arquivos com `DialogContent` fora do `packages/ui` não usam
+`DialogTrigger` — agenda (`appointment-dialog`, `connect-calendar`), financeiro
+(`transaction-dialogs`, `finance-settings`), estoque, equipe (`team-client`), novo paciente,
+`import-wizard`, `stage-dialogs`, scribe (`anamnese-dialog`, `cancel-encounter-dialog`,
+`share-dialog`, `documents-panel`), assinatura (`signature-panel`), `terms-gate`, registros
+importados e ajustes (`plan-change-dialog`, `cancel-dialog`, `note-templates`,
+`anamnese-templates`, `pricing-card`).
+
+**Correção local que já existe** (o padrão a generalizar): a 4.2 resolve por conta própria em
+`apps/web/components/suporte/support-page-client.tsx:102,120` — guarda o gatilho num `useRef` e
+devolve o foco a ele no fechamento. Funciona, mas é uma correção por tela: 26 lugares para
+lembrar, e o 27º diálogo que alguém criar nasce quebrado de novo.
+
+**Fix proposto** (uma passada, não 26): tratar no wrapper `packages/ui/src/dialog.tsx` — deixar o
+`FocusScope` restaurar o foco quando não há gatilho registrado, em vez de cada tela reimplementar
+o `useRef`. Precisa de verificação tela a tela porque o diálogo aberto a partir de um item que
+DESAPARECE depois da ação (excluir, arquivar) não tem para onde devolver o foco: nesse caso o
+destino certo é o container da lista ou o cabeçalho da seção, e isso é decisão de tela.
+
+**Regressão prevista**: caso no `packages/ui/test/a11y.test.tsx` (diálogo sem `DialogTrigger` →
+foco NÃO cai no `<body>` ao fechar) + varredura das 26 telas.
+
+**Dono**: `frontend-developer`, em passada própria de QA de acessibilidade.
+
+**Status**: aberto.
