@@ -3,7 +3,7 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { prisma, withTenant } from "@repo/db";
+import { prisma, withTenant, withShareToken } from "@repo/db";
 import {
   CreateShareLinkSchema,
   ValidateShareAccessSchema,
@@ -19,8 +19,11 @@ import { rateLimit } from "@/lib/rate-limit";
 /**
  * Compartilhamento com o paciente (analise-compartilhamento-paciente.md):
  * token 128-bit (só o HASH no banco), 2º fator, expiração, revogação e cada
- * tentativa logada. PatientShareLink não tem RLS (lookup anônimo por hash);
- * o conteúdo do escopo sai via withTenant SÓ após validação completa.
+ * tentativa logada. PatientShareLink tem RLS com dupla policy (B41): as
+ * operações da clínica passam por `tenant_isolation` (withTenant) e o lookup
+ * anônimo do portal por `public_token_lookup` (withShareToken, guc
+ * app.share_token = tokenHash). O conteúdo do escopo sai via withTenant SÓ após
+ * validação completa.
  */
 
 type ActionResult<T = undefined> =
@@ -44,10 +47,11 @@ export async function createShareLink(
   }
   const { patientId, entryId, scope, expiresInDays, secondFactorType } = parsed.data;
 
-  // PatientShareLink NÃO tem RLS (o portal /p/[token] resolve o link sem
-  // sessão), então aqui o RLS não salva: patientId/entryId vêm do cliente e
-  // precisam ser validados SOB o tenant antes de virar link público
-  // (Épico 14, 5.3). Sem isto dava para publicar dado de outra clínica.
+  // O portal /p/[token] resolve o link sem sessão, então patientId/entryId vêm
+  // do cliente e precisam ser validados SOB o tenant antes de virar link público
+  // (Épico 14, 5.3). Sem isto dava para publicar dado de outra clínica. O RLS
+  // (B41) é o backstop: a gravação abaixo passa por withTenant e o WITH CHECK
+  // de tenant_isolation barra marcar o link como outra clínica.
   const owned = await withTenant(ctx.tenantId, async (tx) => {
     const patient = await tx.patient.findUnique({
       where: { id: patientId },
@@ -88,19 +92,23 @@ export async function createShareLink(
   }
 
   const token = randomBytes(16).toString("base64url"); // 128 bits
-  const link = await prisma.patientShareLink.create({
-    data: {
-      tenantId: ctx.tenantId,
-      patientId,
-      entryId: entryId ?? null,
-      scope,
-      tokenHash: sha256(token),
-      secondFactorType,
-      secondFactorHash,
-      expiresAt: new Date(Date.now() + expiresInDays * 86_400_000),
-      createdBy: ctx.userId,
-    },
-  });
+  // withTenant: PatientShareLink tem RLS (B41) — a escrita precisa do contexto
+  // de tenant para satisfazer o WITH CHECK de tenant_isolation.
+  const link = await withTenant(ctx.tenantId, (tx) =>
+    tx.patientShareLink.create({
+      data: {
+        tenantId: ctx.tenantId,
+        patientId,
+        entryId: entryId ?? null,
+        scope,
+        tokenHash: sha256(token),
+        secondFactorType,
+        secondFactorHash,
+        expiresAt: new Date(Date.now() + expiresInDays * 86_400_000),
+        createdBy: ctx.userId,
+      },
+    }),
+  );
   await withTenant(ctx.tenantId, (tx) =>
     tx.auditLog.create({
       data: {
@@ -121,10 +129,14 @@ export async function revokeShareLink(linkId: string): Promise<ActionResult> {
   if (!can(ctx.memberRole, "share", "revoke")) {
     return { ok: false, error: "Somente profissionais de saúde revogam compartilhamentos." };
   }
-  const res = await prisma.patientShareLink.updateMany({
-    where: { id: linkId, tenantId: ctx.tenantId, revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
+  // withTenant: sob RLS (B41), tenant_isolation já filtra por tenant — o filtro
+  // explícito de tenantId vira defesa em profundidade, não a única barreira.
+  const res = await withTenant(ctx.tenantId, (tx) =>
+    tx.patientShareLink.updateMany({
+      where: { id: linkId, tenantId: ctx.tenantId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+  );
   if (res.count === 0) return { ok: false, error: "Link não encontrado ou já revogado." };
   await withTenant(ctx.tenantId, (tx) =>
     tx.auditLog.create({
@@ -165,17 +177,28 @@ export async function validateShareAccess(
     return { ok: false, error: "Muitas tentativas. Aguarde alguns minutos." };
   }
 
-  const link = await prisma.patientShareLink.findUnique({
-    where: { tokenHash: sha256(token) },
-  });
+  // Lookup anônimo do portal: sem sessão, logo sem tenant. withShareToken seta
+  // app.share_token = tokenHash e a policy public_token_lookup (B41) libera o
+  // SELECT só da linha desse hash — no máximo uma, nunca a tabela toda.
+  const tokenHash = sha256(token);
+  const link = await withShareToken(tokenHash, (tx) =>
+    tx.patientShareLink.findUnique({ where: { tokenHash } }),
+  );
 
-  const log = (success: boolean, linkId?: string) =>
-    linkId
-      ? prisma.shareAccessLog.create({ data: { shareLinkId: linkId, ip, success } })
+  // O log de acesso é escrito SOB o tenant do link (withTenant), não pelo client
+  // base cru. Com o pai (PatientShareLink) sob RLS (B41), escrever a trilha no
+  // contexto do próprio tenant do link é o caminho fail-closed: satisfaz o
+  // isolamento sem abrir exceção para o client base. O linkId vem SEMPRE de um
+  // link já resolvido, então há sempre um tenant conhecido.
+  const log = (success: boolean) =>
+    link
+      ? withTenant(link.tenantId, (tx) =>
+          tx.shareAccessLog.create({ data: { shareLinkId: link.id, ip, success } }),
+        )
       : Promise.resolve(null);
 
   if (!link || link.revokedAt || link.expiresAt < new Date()) {
-    if (link) await log(false, link.id);
+    await log(false);
     return { ok: false, error: "Link inválido, expirado ou revogado." };
   }
 
@@ -183,10 +206,10 @@ export async function validateShareAccess(
   // como só-dígitos hasheados, então a checagem é uma só.
   const factorOk = sha256(onlyDigits(secondFactor)) === link.secondFactorHash;
   if (!factorOk) {
-    await log(false, link.id);
+    await log(false);
     return { ok: false, error: "Verificação incorreta. Confira e tente de novo." };
   }
-  await log(true, link.id);
+  await log(true);
 
   // Validado: agora sim o conteúdo do escopo, via withTenant (RLS).
   const storage = buildStorage();
