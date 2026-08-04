@@ -13,6 +13,7 @@ import { listClients } from "@/lib/actions/clients";
 import { ClientsTable } from "./_components/clients-table";
 import { RetryButton } from "./_components/retry-button";
 import { SearchInput } from "./_components/search-input";
+import { SortSelect } from "./_components/sort-select";
 import { StatusFilter } from "./_components/status-filter";
 import {
   DEFAULT_SORT_BY,
@@ -112,8 +113,13 @@ export default async function ClientesPage({
       </header>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <SearchInput state={state} />
+        <SearchInput
+          state={state}
+          totalResultados={result.ok ? result.data.total : null}
+        />
         <StatusFilter state={state} />
+        {/* Só no celular: no desktop os cabeçalhos da tabela já ordenam. */}
+        <SortSelect state={state} />
       </div>
 
       {!result.ok ? (

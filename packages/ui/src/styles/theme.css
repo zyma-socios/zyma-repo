@@ -73,12 +73,14 @@
    * --surface-2, passar o mouse sobre uma linha ímpar não mudaria nada e a
    * linha par pareceria permanentemente sob o cursor.
    *
-   * A zebra fica a 45% do caminho entre a superfície e o --surface-2: dá
-   * ~1,03:1 contra o fundo do card — visível como ritmo de leitura, longe de
-   * virar listra. O hover continua sendo o --surface-2 de sempre, agora
-   * nomeado pelo papel em vez de pelo tom.
+   * A mistura era 45%, e o gate mediu o resultado in situ: 1,01:1 contra a
+   * linha vizinha, ou seja, zebra que não existe. Dois erros somados — a
+   * proporção baixa demais, e a tabela renderizando sobre --bg em vez de
+   * --surface (o container não tinha fundo), o que fazia a listra sair mais
+   * CLARA que a base, ao contrário da intenção. O container ganhou
+   * `bg-surface` no table.tsx; aqui a mistura vai a 75%.
    */
-  --table-zebra: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  --table-zebra: color-mix(in srgb, var(--surface-2) 75%, var(--surface));
   --table-row-hover: var(--surface-2);
 
   /*
@@ -152,7 +154,7 @@
   /* Tabela: mesma fórmula do claro. No escuro a zebra CLAREIA a linha, e é
      por isso que ela é derivada e não um hex — inverter o par surface/
      surface-2 já basta para o ritmo funcionar nos dois temas. */
-  --table-zebra: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  --table-zebra: color-mix(in srgb, var(--surface-2) 75%, var(--surface));
   --table-row-hover: var(--surface-2);
 
   /*

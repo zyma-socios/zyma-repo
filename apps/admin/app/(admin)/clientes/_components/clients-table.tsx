@@ -131,7 +131,13 @@ export function ClientsTable({
             <TableCell numeric label="Membros">
               {item.memberCount}
             </TableCell>
-            <TableCell label="Cadastro">{DATE_FMT.format(item.createdAt)}</TableCell>
+            {/* Fora do card: no celular ninguém varre uma lista procurando data
+                de cadastro, e a linha custava +29px por card (+13%) — sobre 50
+                clientes, ~1.450px de rolagem a mais. No desktop ela fica, que é
+                onde serve de segundo eixo de ordenação. */}
+            <TableCell mobile="hidden" label="Cadastro">
+              {DATE_FMT.format(item.createdAt)}
+            </TableCell>
             {/* A seta é afordância de linha clicável: no card ela não tem
                 função, porque o card inteiro já é o alvo. */}
             <TableCell mobile="hidden" className="sm:w-10">

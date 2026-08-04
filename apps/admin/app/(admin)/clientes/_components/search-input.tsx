@@ -6,6 +6,17 @@ import { Search, X } from "lucide-react";
 import { Input } from "@repo/ui/input";
 import { buildClientsHref, type ClientsListState } from "./list-url";
 
+const NUM_FMT = new Intl.NumberFormat("pt-BR");
+
+/** Texto do anúncio. `null` = leitura falhou; o banner de erro já fala. */
+function anuncioDoResultado(total: number | null): string {
+  if (total === null) return "";
+  if (total === 0) return "Nenhum cliente encontrado.";
+  return total === 1
+    ? "1 cliente encontrado."
+    : `${NUM_FMT.format(total)} clientes encontrados.`;
+}
+
 /**
  * Busca textual por nome, slug e CNPJ (A3 do DESIGN-ADMIN).
  *
@@ -17,7 +28,17 @@ import { buildClientsHref, type ClientsListState } from "./list-url";
  * `router.replace`, não `push`: buscar não é navegar. Com `push`, voltar de
  * uma busca de oito letras exigiria oito toques no botão de voltar.
  */
-export function SearchInput({ state }: { state: ClientsListState }) {
+export function SearchInput({
+  state,
+  totalResultados,
+}: {
+  state: ClientsListState;
+  /**
+   * Quantos clientes o recorte atual devolveu. `null` = a leitura falhou (o
+   * banner de erro fala por si).
+   */
+  totalResultados: number | null;
+}) {
   const router = useRouter();
   const id = useId();
   const [valor, setValor] = useState(state.search);
@@ -92,10 +113,19 @@ export function SearchInput({ state }: { state: ClientsListState }) {
           </button>
         ) : null}
       </div>
-      {/* A contagem já é anunciada pela paginação; aqui só o estado de espera,
-          para quem não vê o spinner saber que a lista está sendo refeita. */}
+      {/*
+        Região viva do RESULTADO (WCAG 2.1 4.1.3).
+
+        Ela mora aqui, e não na paginação, porque a `<Pagination>` some do DOM
+        quando há uma página só (`totalPages <= 1`) e o vazio nem chega a
+        renderizá-la: quem usa leitor de tela ouvia "Buscando clientes…" e
+        depois silêncio exatamente nos dois desfechos mais comuns de uma busca
+        — zero resultados e um punhado deles. Este `<span>` é client component
+        e sobrevive à navegação entre recortes, que é o que faz o leitor de
+        tela perceber a MUDANÇA de texto e anunciá-la.
+      */}
       <span aria-live="polite" className="sr-only">
-        {isPending ? "Buscando clientes…" : ""}
+        {isPending ? "Buscando clientes…" : anuncioDoResultado(totalResultados)}
       </span>
     </div>
   );

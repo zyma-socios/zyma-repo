@@ -99,7 +99,11 @@ export function Table({
       aria-label={label}
       tabIndex={0}
       className={cn(
-        "w-full rounded-lg border border-border",
+        // `bg-surface` não é enfeite: sem fundo próprio a tabela renderiza
+        // sobre --bg, e a zebra (derivada de --surface) sai mais clara que a
+        // base — listra invertida, medida em 1,01:1. Também alinha a tabela
+        // com os cards de KPI e de gráfico, que já são superfície.
+        "w-full rounded-lg border border-border bg-surface",
         // O scroll é do CONTAINER, não da página — com 200 linhas e cabeçalho
         // fixo, rolar a página levaria o cabeçalho junto e o critério cai.
         "overflow-x-auto focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
