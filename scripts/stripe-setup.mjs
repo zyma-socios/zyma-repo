@@ -20,6 +20,15 @@ import { resolve } from "node:path";
 const COUPON_ID = process.env.STRIPE_COUPON_FOUNDER || "FUNDADOR";
 
 /**
+ * Teto de resgates do cupom FUNDADOR (B42). O programa de fundador é para um
+ * conjunto LIMITADO de clientes; sem teto, o cupom é resgatável em replay
+ * (reassinatura do mesmo cliente, ou uma clínica por dono). É parâmetro de
+ * NEGÓCIO — ajuste por ambiente. `first_time_transaction` (abaixo) fecha o
+ * replay do mesmo cliente; este teto limita o dano total.
+ */
+const COUPON_MAX_REDEMPTIONS = process.env.STRIPE_COUPON_FOUNDER_MAX || "50";
+
+/**
  * Espelho de PLANS (contracts) — o script roda com Node puro, sem build de
  * TS, então os valores são duplicados AQUI DE PROPÓSITO e conferidos no
  * relatório final. Mudou o contrato? Atualize os dois.
@@ -223,6 +232,16 @@ async function ensureCoupon() {
   try {
     const coupon = await stripe("GET", `coupons/${COUPON_ID}`);
     console.log(`✓ cupom já existe: ${coupon.id} (${coupon.percent_off}% × ${coupon.duration_in_months}m)`);
+    // B42: `max_redemptions` é IMUTÁVEL depois de criado. Se o cupom nasceu sem
+    // teto (o caso antes deste fix), o Stripe não deixa acrescentar — a correção
+    // é recriar. Avisa em vez de fingir que está resolvido.
+    if (coupon.max_redemptions == null) {
+      console.warn(
+        `⚠ cupom ${COUPON_ID} SEM max_redemptions (B42): resgatável em replay. ` +
+          `Não dá para editar depois de criado — apague e recrie: ` +
+          `stripe coupons delete ${COUPON_ID} && rode este script de novo.`,
+      );
+    }
   } catch (e) {
     if (e.code !== "resource_missing") throw e;
     const coupon = await stripe("POST", "coupons", {
@@ -231,33 +250,57 @@ async function ensureCoupon() {
       duration: "repeating",
       duration_in_months: "3",
       name: "Fundador — 50% por 3 meses",
+      // B42: teto total de resgates. Sem isto o cupom é ilimitado.
+      max_redemptions: COUPON_MAX_REDEMPTIONS,
     });
-    console.log(`✓ cupom criado: ${coupon.id}`);
+    console.log(`✓ cupom criado: ${coupon.id} (teto ${COUPON_MAX_REDEMPTIONS} resgates)`);
   }
 
   const codes = await stripe("GET", `promotion_codes?code=${COUPON_ID}&limit=1`);
   if (codes.data.length > 0) {
-    console.log(`✓ promotion code já existe: ${codes.data[0].code}`);
+    const pc = codes.data[0];
+    console.log(`✓ promotion code já existe: ${pc.code}`);
+    // B42: idem — `restrictions` e `max_redemptions` do promotion code também
+    // são imutáveis. Sem `first_time_transaction`, um cliente que já pagou
+    // (reassinatura) resgata o FUNDADOR de novo.
+    if (!pc.restrictions?.first_time_transaction || pc.max_redemptions == null) {
+      console.warn(
+        `⚠ promotion code ${pc.code} SEM first_time_transaction/max_redemptions (B42): ` +
+          `resgatável em replay. Apague e recrie: ` +
+          `stripe promotion_codes update ${pc.id} --active=false, depois rode este script.`,
+      );
+    }
   } else {
     // O Stripe tornou o vínculo polimórfico (changelog 2025-09-30): o antigo
     // `coupon` no topo virou `promotion[type]=coupon` + `promotion[coupon]`.
     // Tenta o formato novo e cai no antigo se a conta estiver numa versão
     // anterior da API — o erro nesse caso é parameter_unknown nos dois lados.
+    // B42: as restrições que fecham o replay, aplicadas na CRIAÇÃO (imutáveis
+    // depois). `first_time_transaction` barra quem já pagou de resgatar de novo
+    // (reassinatura); `max_redemptions` limita o total.
+    const restricoes = {
+      "restrictions[first_time_transaction]": "true",
+      max_redemptions: COUPON_MAX_REDEMPTIONS,
+    };
     let code;
     try {
       code = await stripe("POST", "promotion_codes", {
         "promotion[type]": "coupon",
         "promotion[coupon]": COUPON_ID,
         code: COUPON_ID,
+        ...restricoes,
       });
     } catch (e) {
       if (e.code !== "parameter_unknown") throw e;
       code = await stripe("POST", "promotion_codes", {
         coupon: COUPON_ID,
         code: COUPON_ID,
+        ...restricoes,
       });
     }
-    console.log(`✓ promotion code criado: ${code.code}`);
+    console.log(
+      `✓ promotion code criado: ${code.code} (first_time_transaction, teto ${COUPON_MAX_REDEMPTIONS})`,
+    );
   }
 }
 
