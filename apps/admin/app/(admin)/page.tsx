@@ -18,6 +18,14 @@ import {
   type DashboardMonthlyNewClients,
   type DashboardPlanUsage,
 } from "@/lib/actions/dashboard";
+import {
+  NewClientsChart,
+  type NewClientsPoint,
+} from "./_components/new-clients-chart";
+import {
+  PlanUsageChart,
+  type PlanUsagePoint,
+} from "./_components/plan-usage-chart";
 
 /**
  * Dashboard "Início" (redesign, Fase 1) — a home do painel do Admin.
@@ -167,8 +175,12 @@ function KpiCard({
 
 function PlanUsageCard({ planUsage }: { planUsage: DashboardPlanUsage[] }) {
   const totalActive = planUsage.reduce((sum, p) => sum + p.activeCount, 0);
-  // Denominador da barra: o maior plano (mín. 1 evita divisão por zero).
-  const maxCount = Math.max(1, ...planUsage.map((p) => p.activeCount));
+
+  const points: PlanUsagePoint[] = planUsage.map((p) => ({
+    name: PLANS[p.plan].name,
+    activeCount: p.activeCount,
+    share: totalActive === 0 ? 0 : Math.round((p.activeCount / totalActive) * 100),
+  }));
 
   return (
     <section
@@ -177,38 +189,17 @@ function PlanUsageCard({ planUsage }: { planUsage: DashboardPlanUsage[] }) {
     >
       <header className="flex flex-col gap-1">
         <h2 id="plan-usage-heading" className="text-h3 text-text">
-          Planos mais usados
+          Quais planos sustentam a base?
         </h2>
-        <p className="text-small text-muted">Assinaturas ativas por plano.</p>
+        <p className="text-small text-muted">
+          Assinaturas ativas por plano, com a participação de cada um no total.
+        </p>
       </header>
 
       {totalActive === 0 ? (
         <p className="text-small text-muted">Nenhuma assinatura ativa ainda.</p>
       ) : (
-        <ul className="flex flex-col gap-4">
-          {planUsage.map((p) => {
-            const barPct = Math.round((p.activeCount / maxCount) * 100);
-            const share = Math.round((p.activeCount / totalActive) * 100);
-            return (
-              <li key={p.plan} className="flex flex-col gap-1.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-label text-text">{PLANS[p.plan].name}</span>
-                  <span className="text-small tabular-nums text-text-2">
-                    {nf.format(p.activeCount)}
-                    <span className="ml-1 text-muted">({share}%)</span>
-                  </span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-                  <div
-                    aria-hidden
-                    className="h-full rounded-full bg-primary"
-                    style={{ width: `${barPct}%` }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <PlanUsageChart data={points} />
       )}
     </section>
   );
@@ -218,7 +209,18 @@ function PlanUsageCard({ planUsage }: { planUsage: DashboardPlanUsage[] }) {
 
 function NewClientsChartCard({ data }: { data: DashboardMonthlyNewClients[] }) {
   const total = data.reduce((sum, d) => sum + d.count, 0);
-  const maxCount = Math.max(...data.map((d) => d.count));
+  // O `0` no spread não é decoração: `Math.max()` sem argumento devolve
+  // -Infinity, o guard `maxCount === 0` não pegaria, e a tela renderizaria um
+  // gráfico vazio dizendo "nos últimos 0 meses".
+  const maxCount = Math.max(0, ...data.map((d) => d.count));
+
+  // Rótulos resolvidos AQUI: o gráfico é client component e os helpers de
+  // período são do servidor (fuso da clínica, invariante 9 do AGENTS.md).
+  const points: NewClientsPoint[] = data.map((d) => ({
+    label: formatPeriodShortLabel(d.period),
+    fullLabel: formatPeriodLabel(d.period),
+    count: d.count,
+  }));
 
   return (
     <section
@@ -227,11 +229,11 @@ function NewClientsChartCard({ data }: { data: DashboardMonthlyNewClients[] }) {
     >
       <header className="flex flex-col gap-1">
         <h2 id="new-clients-heading" className="text-h3 text-text">
-          Novos clientes por mês
+          A base está crescendo?
         </h2>
         <p className="text-small text-muted">
-          Últimos {data.length} meses — contagem de novas clínicas cadastradas
-          (não é receita).
+          Novos clientes por mês nos últimos {data.length} meses — contagem de
+          novas clínicas cadastradas (não é receita).
         </p>
       </header>
 
@@ -240,32 +242,7 @@ function NewClientsChartCard({ data }: { data: DashboardMonthlyNewClients[] }) {
           Nenhuma clínica nova nos últimos {data.length} meses.
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <div className="flex min-w-[560px] items-end gap-2">
-            {data.map((d) => {
-              // Barra proporcional ao maior mês; zero fica sem barra (0% = vazio
-              // honesto), não-zero tem piso de 6% para permanecer visível.
-              const barPct = d.count === 0 ? 0 : Math.max(6, Math.round((d.count / maxCount) * 100));
-              return (
-                <div key={d.period} className="flex flex-1 flex-col items-center gap-2">
-                  <span className="text-overline tabular-nums text-text-2">
-                    {nf.format(d.count)}
-                  </span>
-                  <div className="flex h-32 w-full items-end justify-center">
-                    <div
-                      aria-hidden
-                      className="w-full max-w-9 rounded-t-sm bg-primary"
-                      style={{ height: `${barPct}%` }}
-                    />
-                  </div>
-                  <span className="text-overline text-muted">
-                    {formatPeriodShortLabel(d.period)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <NewClientsChart data={points} />
       )}
 
       <p className="mt-auto text-small text-muted">
