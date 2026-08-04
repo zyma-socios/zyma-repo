@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000",
-    "build": "next build",
+    "guard:clinical": "node ../../scripts/check-clinical-access.mjs",
+    "build": "node ../../scripts/check-clinical-access.mjs && next build",
     "start": "next start",
     "lint": "node ../../scripts/check-clinical-access.mjs && eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit",
