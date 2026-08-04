@@ -356,7 +356,9 @@ export default async function PatientPage({
               {a.notes && <p className="mt-1 text-sm text-text-2">{a.notes}</p>}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {a.draft?.entry ? (
-                  <Button asChild variant="ghost" size="sm">
+                  // toque-44: alvo de toque de 44px (DS §4.1) sem engordar o
+                  // botão sm nem alterar o layout desktop.
+                  <Button asChild variant="ghost" size="sm" className="toque-44">
                     <Link href="/encontros">
                       <FileText
                         aria-hidden
@@ -369,7 +371,7 @@ export default async function PatientPage({
                 ) : a.draft?.state === "AGUARDANDO_REVISAO" ? (
                   <>
                     <Badge variant="success">Rascunho pronto</Badge>
-                    <Button asChild variant="tonal" size="sm">
+                    <Button asChild variant="tonal" size="sm" className="toque-44">
                       <Link href="/encontros">Revisar</Link>
                     </Button>
                   </>
@@ -426,7 +428,7 @@ export default async function PatientPage({
           <li>
             <Link
               href={`/pacientes/${patient.id}?tab=documentos`}
-              className="rounded-sm text-xs font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm text-xs font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               Ver todos ({documentRows.length})
             </Link>
@@ -507,7 +509,7 @@ export default async function PatientPage({
           <div className="mt-6 pl-5">
             <Link
               href={`/pacientes/${patient.id}?tab=consultas`}
-              className="inline-flex items-center gap-1 rounded-sm text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex items-center gap-1 rounded-sm text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               Ver todos os encontros ({past.length})
             </Link>
@@ -710,9 +712,7 @@ export default async function PatientPage({
             </Avatar>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-2xl font-bold leading-tight">
-                  {patient.name}
-                </p>
+                <p className="text-h2 leading-tight">{patient.name}</p>
                 {patient.stage && (
                   <Badge variant="primary">{patient.stage.name}</Badge>
                 )}
