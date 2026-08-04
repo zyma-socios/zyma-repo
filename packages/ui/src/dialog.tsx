@@ -4,6 +4,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "./cn";
+import { useRestoreFocusOnClose } from "./use-restore-focus";
 
 /* Dialog — DS §2.8: radius xl, sombra sutil, focus trap, Esc fecha. */
 
@@ -30,8 +31,11 @@ function DialogOverlay({
 function DialogContent({
   className,
   children,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  const { onOpenAutoFocusCapture, onCloseAutoFocusRestore } = useRestoreFocusOnClose();
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -40,6 +44,15 @@ function DialogContent({
           "fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-surface p-6 text-text shadow-lg",
           className,
         )}
+        // B36: devolve o foco a quem abriu (ver `use-restore-focus`).
+        onOpenAutoFocus={(evento) => {
+          onOpenAutoFocusCapture();
+          onOpenAutoFocus?.(evento);
+        }}
+        onCloseAutoFocus={(evento) => {
+          onCloseAutoFocus?.(evento); // o caller decide primeiro
+          onCloseAutoFocusRestore(evento);
+        }}
         {...props}
       >
         {children}

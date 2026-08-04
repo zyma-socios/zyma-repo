@@ -462,9 +462,11 @@ describe("acessibilidade do diálogo de novo chamado", () => {
 
     fireEvent.click(within(dialogo).getByRole("button", { name: /cancelar/i }));
 
-    // O `DialogContent` é aberto por ESTADO, sem `DialogTrigger`: nesse arranjo
-    // o Radix cancela a própria restauração e o foco cai no `<body>`, com a
-    // lista inteira para tabular de novo.
+    // O `DialogContent` é aberto por ESTADO, sem `DialogTrigger`. Antes do B36 o
+    // Radix cancelava a própria restauração e o foco caía no `<body>`, com a
+    // lista inteira para tabular de novo. Agora o retorno é do PRIMITIVO — esta
+    // tela não guarda mais o gatilho na mão, e o foco volta ao botão mesmo
+    // assim. É a prova do fix no fluxo real de /suporte.
     await waitFor(() => expect(cta).toHaveFocus());
   });
 });

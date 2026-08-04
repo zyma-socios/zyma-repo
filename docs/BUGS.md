@@ -59,7 +59,7 @@ foram **aplicadas** (`migrate:deploy`) e a branch `fix/beta-bugs` foi **mergeada
 | B26 | 2026-07-29 | 🟢 feature | prontuário | expectativa desalinhada + lacuna → decisão do dono | "Editar campos personalizados" = editar o modelo de NOTA (`ProntuarioTemplate` existia no banco, semeado, mas SEM UI). Não é campo novo na ficha (criaria 2º lugar de dado clínico, conflito com export/FHIR) | fix/beta-bugs | corrigido |
 | B34 | 2026-07-31 | 🔴 | prontuário/upload | SPEC-WEB-SITE 1.x · `api_spec.transporte_b34` | `uploadImportedRecord` era server action e o arquivo trafegava pela Vercel: sem `experimental.serverActions.bodySizeLimit`, vale o default de **1MB** — e foto de celular tem 2-5MB. O contrato prometia 15MB que o TRANSPORTE nunca deixou honrar | 93429d7 (transporte presignado) | verificado |
 | B35 | 2026-08-03 | 🔴 | suporte | SPEC-WEB-SITE 4.2 · caso alternativo "offline → definido" | `ticket-thread.tsx` e `new-ticket-dialog.tsx` faziam `await` na server action sem `try/catch`: erro de NEGÓCIO (a action resolve `{ok:false}`) era tratado, mas falha de TRANSPORTE REJEITA a promessa — `setEnviando(false)` nunca rodava, o botão girava para sempre com `aria-busy="true"`, o campo ficava `disabled` e no diálogo o `fechar()` saía cedo. Tela sem saída, com o texto da pessoa preso dentro | feat/web-s4-suporte (b21b463) | corrigido |
-| B36 | 2026-08-03 | 🔴 | ui/acessibilidade (sistêmico) | WCAG 2.4.3 (Focus Order) · sem SPEC — dívida transversal | `DialogContentModal` do `@radix-ui/react-dialog` dá `event.preventDefault()` no `onCloseAutoFocus` e foca `context.triggerRef.current`, que só existe se houver `DialogTrigger`. Diálogo aberto por ESTADO devolve o foco ao `<body>`: quem navega por teclado ou leitor de tela volta ao topo do documento ao fechar. **26 de 33** arquivos com `DialogContent` não usam `DialogTrigger`. `packages/ui/src/dialog.tsx` não neutraliza | — | **aberto** (fora do escopo do sprint 4) |
+| B36 | 2026-08-03 | 🔴 | ui/acessibilidade (sistêmico) | WCAG 2.4.3 (Focus Order) · sem SPEC — dívida transversal | `DialogContentModal` do `@radix-ui/react-dialog` dá `event.preventDefault()` no `onCloseAutoFocus` e foca `context.triggerRef.current`, que só existe se houver `DialogTrigger`. Diálogo aberto por ESTADO devolve o foco ao `<body>`: quem navega por teclado ou leitor de tela volta ao topo do documento ao fechar. **26 de 33** arquivos com `DialogContent` não usam `DialogTrigger`. `packages/ui/src/dialog.tsx` não neutraliza. Alcance real inclui `alert-dialog.tsx` (mesma raiz do Radix) | hook `packages/ui/src/use-restore-focus.ts` em `DialogContent` + `AlertDialogContent`; remendo do `support-page-client.tsx` removido | corrigido |
 | B37 | 2026-08-03 | 🔴 | segurança/arquitetura | SPEC-WEB-SITE 5.2 alvo 8 · AGENTS invariante 3 | O guard `check-clinical-access.mjs` NÃO é a garantia estrutural que o AGENTS invariante 3 afirma ("o build fiscaliza"): (1) roda no script `lint`, não no `build` — `turbo.json` mostra `build.dependsOn=["^build","db:generate"]`, sem `lint`; (2) NÃO existe `.github/workflows` (sem CI que force lint antes do deploy da Vercel); (3) detecção estática furável — leitura por notação de colchete (`prisma["prontuarioEntry"].findFirst`) e `$queryRaw`/`$queryRawUnsafe` passam (exit 0), provado por execução; (4) escopo exclui `packages/*` e `apps/web/components`. Sem vazamento no código ATUAL, mas uma regressão de acesso clínico chega a prod sem trava | fix/B37-guard-build | **corrigido** (colchete+SQL cru+cwd; guard no build) |
 | B38 | 2026-08-03 | 🔴 | segurança/export | SPEC-WEB-SITE 5.2 alvo 6 / 1c · LGPD art.18 | Rate-limit de export de acervo clínico burlável em serverless. Os dois tetos (paciente 5/h, clínica 1/24h) usam SÓ o Map em memória (`apps/web/lib/rate-limit.ts`), chamado em `clinical-export.ts:101`. `ClinicalExportJob` só controla TTL do artefato, não impõe o teto. Em Vercel (N instâncias) o teto é POR INSTÂNCIA → o "1x/dia do acervo inteiro" vira Nx/dia. Requer ADMIN+read_content, dado do próprio tenant (defeat de throttle + custo free-tier, não vazamento cross-tenant). Amplifica dívida conhecida (Map→Upstash) | fix/B38-export-rate-limit | **corrigido** (contador durável em ClinicalExportJob + advisory lock) |
 | B39 | 2026-08-03 | 🟡 | segurança/headers | SPEC-WEB-SITE 5.1 (sprint 4→5) item 1a | `apps/web` não emite Content-Security-Policy nem security headers (HSTS, X-Frame-Options/frame-ancestors, X-Content-Type-Options, Referrer-Policy). Confirmado por código: `next.config.ts` não tem `headers()`, não há `middleware.ts` nem `vercel.json`. App de dado de saúde sem CSP perde a mitigação em profundidade de XSS/clickjacking. O header REAL emitido pela Vercel é inconclusivo sem deploy, mas a AUSÊNCIA de config está confirmada | fix/B39-security-headers | **corrigido** (headers estáticos + CSP report-only; enforcement da CSP é follow-up) |
@@ -1027,8 +1027,9 @@ poder tentar de novo. Cobre thread e diálogo, e prova também que o sucesso fal
 **Reportado**: 2026-08-03, gate `acessibilidade` do sprint 4. 🔴 por alcance, não por gravidade
 individual.
 
-⚠️ **NÃO corrigido — está aberto de propósito.** A correção é transversal e não cabia no sprint 4;
-registrar aqui é o que impede que ela seja redescoberta daqui a três meses como se fosse nova.
+✅ **Corrigido em 2026-08-04** (branch `feat/web-s6-revisao-ui`). Foi tratado no PRIMITIVO, como
+previsto: uma passada cobrindo as 26+ telas, e não 26 remendos. Detalhe da correção no fim da
+entrada.
 
 **Causa raiz**: está na BIBLIOTECA, não no wrapper do projeto. O `DialogContentModal` do
 `@radix-ui/react-dialog` (`dist/index.mjs`, no handler de `onCloseAutoFocus`) faz:
@@ -1075,7 +1076,32 @@ foco NÃO cai no `<body>` ao fechar) + varredura das 26 telas.
 
 **Dono**: `frontend-developer`, em passada própria de QA de acessibilidade.
 
-**Status**: aberto.
+**Correção aplicada** (2026-08-04):
+
+- **Alcance real era MAIOR do que o ticket dizia.** O B36 citava só `dialog.tsx`, mas o
+  `AlertDialogContent` (`packages/ui/src/alert-dialog.tsx`) tem o MESMO defeito — compartilha a raiz
+  do Radix e também é aberto por estado (ex.: `DeleteDialog` em
+  `components/ajustes/note-templates.tsx`). O fix cobre os DOIS primitivos.
+- **Onde**: hook interno `packages/ui/src/use-restore-focus.ts` (`useRestoreFocusOnClose`),
+  consumido por `DialogContent` e `AlertDialogContent`. Ele **captura** quem tinha o foco no
+  `onOpenAutoFocus` (= `onMountAutoFocus` do `FocusScope`, que dispara ANTES de o foco entrar no
+  diálogo — capturar num `useEffect` do wrapper seria tarde) e **restaura** no `onCloseAutoFocus`.
+- **Ordem caller-vs-primitivo**: o handler do wrapper roda como `props.onCloseAutoFocus`, ou seja,
+  ANTES do handler interno do Radix (que faz `preventDefault()` + `triggerRef.current?.focus()`). O
+  wrapper primeiro repassa ao `onCloseAutoFocus` que o caller tenha passado (o caller decide antes);
+  se o caller não barrou o default, o wrapper `preventDefault()` e foca o gatilho capturado — o que
+  também neutraliza o handler do Radix (o `composeEventHandlers` pula o próximo quando o default já
+  caiu). Só age com alvo real: `document.contains` (nó ainda no DOM) e descarta o `<body>`. Quando HÁ
+  `DialogTrigger`, o `activeElement` na montagem É o gatilho — restaurar coincide com o nativo, sem
+  regressão.
+- **Remendo removido**: `apps/web/components/suporte/support-page-client.tsx` não guarda mais o
+  gatilho num `useRef` nem faz `setTimeout(focus)` — o primitivo cobre. Sem dead code.
+- **Provas**: `packages/ui/test/dialog-focus.test.tsx` (novo — `Dialog` e `AlertDialog` abertos por
+  estado devolvem o foco ao gatilho, incluindo fechar por Esc); o teste de foco de
+  `apps/web/components/suporte/support-page-client.test.tsx` passa AGORA sem depender do workaround.
+  `@repo/ui` e `web`: `test` + `check-types` + `lint` verdes.
+
+**Status**: corrigido.
 
 ## B37 — Guard de dado clínico não é a garantia estrutural que a doc afirma
 

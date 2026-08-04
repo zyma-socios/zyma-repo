@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { LifeBuoy, MessageSquarePlus, SearchX } from "lucide-react";
 import type { SupportCategory, SupportScope, SupportStatus } from "@repo/contracts";
@@ -86,38 +86,15 @@ export function SupportPageClient({
   const comFiltro = temFiltroAtivo(filtros);
 
   /*
-   * DE ONDE O DIÁLOGO FOI ABERTO, para o foco voltar para lá ao fechar
-   * (WCAG 2.4.3).
-   *
-   * O `DialogContent` do design system é aberto por ESTADO, sem
-   * `DialogTrigger` — e nesse arranjo o Radix cancela a restauração dele
-   * próprio e tenta focar um gatilho que não existe, então o foco cai no
-   * `<body>`. Medido: abrir "Novo chamado" pelo teclado e cancelar jogava a
-   * pessoa para o topo do documento, com a lista inteira para tabular de novo.
-   *
-   * Guardar `currentTarget` no clique é o que distingue os DOIS gatilhos: o do
-   * cabeçalho e o do estado vazio abrem o mesmo diálogo e ficam em lugares
-   * diferentes da tela.
+   * Abrir "Novo chamado". O RETORNO DO FOCO ao gatilho ao fechar (WCAG 2.4.3)
+   * é responsabilidade do próprio `DialogContent` do design system desde o
+   * B36 — ele captura quem estava focado na abertura e devolve no fechamento,
+   * cobrindo tanto o botão do cabeçalho quanto o do estado vazio. O workaround
+   * que vivia aqui (guardar `currentTarget` + `setTimeout(focus)`) virou
+   * redundante e foi removido.
    */
-  const gatilho = useRef<HTMLButtonElement | null>(null);
-
-  function abrirForm(evento: React.MouseEvent<HTMLButtonElement>) {
-    gatilho.current = evento.currentTarget;
+  function abrirForm() {
     setFormAberto(true);
-  }
-
-  function aoTrocarForm(aberto: boolean) {
-    setFormAberto(aberto);
-    /*
-     * Depois do desmonte do diálogo: focar antes faz o Radix devolver o foco
-     * ao `<body>` na saída, desfazendo o que acabamos de fazer.
-     *
-     * `setTimeout` e não `requestAnimationFrame`: rAF não roda em aba que o
-     * navegador não está compondo (segundo plano, janela minimizada). Fechar o
-     * diálogo com Esc numa aba de fundo é raro, mas "o foco às vezes não
-     * volta" é o tipo de bug que ninguém consegue reproduzir.
-     */
-    if (!aberto) setTimeout(() => gatilho.current?.focus(), 0);
   }
 
   return (
@@ -258,7 +235,7 @@ export function SupportPageClient({
       )}
 
       {podeAbrir && (
-        <NewTicketDialog open={formAberto} onOpenChange={aoTrocarForm} />
+        <NewTicketDialog open={formAberto} onOpenChange={setFormAberto} />
       )}
     </>
   );
