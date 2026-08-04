@@ -60,6 +60,15 @@ foram **aplicadas** (`migrate:deploy`) e a branch `fix/beta-bugs` foi **mergeada
 | B34 | 2026-07-31 | 🔴 | prontuário/upload | SPEC-WEB-SITE 1.x · `api_spec.transporte_b34` | `uploadImportedRecord` era server action e o arquivo trafegava pela Vercel: sem `experimental.serverActions.bodySizeLimit`, vale o default de **1MB** — e foto de celular tem 2-5MB. O contrato prometia 15MB que o TRANSPORTE nunca deixou honrar | 93429d7 (transporte presignado) | verificado |
 | B35 | 2026-08-03 | 🔴 | suporte | SPEC-WEB-SITE 4.2 · caso alternativo "offline → definido" | `ticket-thread.tsx` e `new-ticket-dialog.tsx` faziam `await` na server action sem `try/catch`: erro de NEGÓCIO (a action resolve `{ok:false}`) era tratado, mas falha de TRANSPORTE REJEITA a promessa — `setEnviando(false)` nunca rodava, o botão girava para sempre com `aria-busy="true"`, o campo ficava `disabled` e no diálogo o `fechar()` saía cedo. Tela sem saída, com o texto da pessoa preso dentro | feat/web-s4-suporte (b21b463) | corrigido |
 | B36 | 2026-08-03 | 🔴 | ui/acessibilidade (sistêmico) | WCAG 2.4.3 (Focus Order) · sem SPEC — dívida transversal | `DialogContentModal` do `@radix-ui/react-dialog` dá `event.preventDefault()` no `onCloseAutoFocus` e foca `context.triggerRef.current`, que só existe se houver `DialogTrigger`. Diálogo aberto por ESTADO devolve o foco ao `<body>`: quem navega por teclado ou leitor de tela volta ao topo do documento ao fechar. **26 de 33** arquivos com `DialogContent` não usam `DialogTrigger`. `packages/ui/src/dialog.tsx` não neutraliza | — | **aberto** (fora do escopo do sprint 4) |
+| B37 | 2026-08-03 | 🔴 | segurança/arquitetura | SPEC-WEB-SITE 5.2 alvo 8 · AGENTS invariante 3 | O guard `check-clinical-access.mjs` NÃO é a garantia estrutural que o AGENTS invariante 3 afirma ("o build fiscaliza"): (1) roda no script `lint`, não no `build` — `turbo.json` mostra `build.dependsOn=["^build","db:generate"]`, sem `lint`; (2) NÃO existe `.github/workflows` (sem CI que force lint antes do deploy da Vercel); (3) detecção estática furável — leitura por notação de colchete (`prisma["prontuarioEntry"].findFirst`) e `$queryRaw`/`$queryRawUnsafe` passam (exit 0), provado por execução; (4) escopo exclui `packages/*` e `apps/web/components`. Sem vazamento no código ATUAL, mas uma regressão de acesso clínico chega a prod sem trava | — | **aberto** (escalado ao main) |
+| B38 | 2026-08-03 | 🔴 | segurança/export | SPEC-WEB-SITE 5.2 alvo 6 / 1c · LGPD art.18 | Rate-limit de export de acervo clínico burlável em serverless. Os dois tetos (paciente 5/h, clínica 1/24h) usam SÓ o Map em memória (`apps/web/lib/rate-limit.ts`), chamado em `clinical-export.ts:101`. `ClinicalExportJob` só controla TTL do artefato, não impõe o teto. Em Vercel (N instâncias) o teto é POR INSTÂNCIA → o "1x/dia do acervo inteiro" vira Nx/dia. Requer ADMIN+read_content, dado do próprio tenant (defeat de throttle + custo free-tier, não vazamento cross-tenant). Amplifica dívida conhecida (Map→Upstash) | — | **aberto** (escalado ao main) |
+| B39 | 2026-08-03 | 🟡 | segurança/headers | SPEC-WEB-SITE 5.1 (sprint 4→5) item 1a | `apps/web` não emite Content-Security-Policy nem security headers (HSTS, X-Frame-Options/frame-ancestors, X-Content-Type-Options, Referrer-Policy). Confirmado por código: `next.config.ts` não tem `headers()`, não há `middleware.ts` nem `vercel.json`. App de dado de saúde sem CSP perde a mitigação em profundidade de XSS/clickjacking. O header REAL emitido pela Vercel é inconclusivo sem deploy, mas a AUSÊNCIA de config está confirmada | — | aberto |
+| B40 | 2026-08-03 | 🟡 | dependência | SPEC-WEB-SITE 5.1 item 1b | `next@16.2.0` desatualizado. CVEs que SE APLICAM a este deploy (App Router, Server Actions em Vercel): DoS via Server Actions e via Server Components (HIGH, corrigido em ≥16.2.11), DoS na Image Optimization API, disclosure de endpoints internos de Server Function. NÃO se aplicam: bypasses de Middleware/Proxy (não há `middleware.ts`) e SSRF "on custom servers" (Vercel, não custom). Recomendado bump ≥16.2.11. (Nota: `better-auth`<1.6.22 tem account-takeover via magic-link/email-OTP mas esses plugins NÃO estão habilitados — só `organization` — logo N/A; `sharp` não é usado) | — | aberto |
+| B41 | 2026-08-03 | 🟡 | segurança/RLS | SPEC-WEB-SITE 5.2 alvo 5 | `PatientShareLink` é a ÚNICA tabela com `tenantId` fora da migration de RLS (confirmado: `20260721000000_security_rls` não a inclui; `schema.prisma:560-564` documenta). É por design (o portal público `/p/[token]` resolve por hash sem sessão). O isolamento HOJE está correto no código (`share.ts` filtra por tenant no create/revoke e valida paciente/entry sob `withTenant` antes de publicar; lookup público por hash 128-bit + 2º fator). Risco: é a única tabela sem o backstop do RLS — uma regressão em `share.ts` vaza cross-tenant sem rede. Correção: adotar policy dupla como o `CalendarFeed` (tenant_isolation + public_token_lookup por GUC) para ganhar o RLS sem quebrar o lookup anônimo | — | aberto |
+| B42 | 2026-08-03 | 🟡 | billing | SPEC-WEB-SITE 5.1 (cat 10 lógica de negócio) | Cupom FUNDADOR (50% por 3 meses) resgatável em replay. O app não rastreia uso (nenhum campo de cupom em `Subscription`/`UsageCounter`; webhook não processa desconto) — controle 100% no Stripe, e `scripts/stripe-setup.mjs:222-262` cria o coupon/promotion_code SEM `max_redemptions`, `first_time_transaction` nem `expires_at`. Mesmo tenant reassina e resgata de novo; múltiplos tenants do mesmo dono resgatam cada um. Impacto financeiro, sem dado clínico. Fix: `max_redemptions`/`max_redemptions_per_customer` no Stripe + (opcional) marca de uso no app. NÃO testado contra Stripe (trava do dono) — provado por código | — | aberto |
+| B43 | 2026-08-03 | 🟡 | agenda | SPEC-WEB-SITE 5.1 (cat 10) | Overbooking: `createAppointment`/`updateAppointment`/`rescheduleAppointment` (`apps/web/lib/actions/appointments.ts`) gravam `startsAt` sem checar conflito, e o schema não tem constraint única de slot — só `@@index([tenantId,doctorId,startsAt])` (schema.prisma:278), não `@@unique`. Duas requisições concorrentes (ou até uma sozinha) reservam o mesmo horário. A lógica de conflito existe (`packages/core/src/agenda/availability.ts` com overlap de intervalos) mas só é chamada pelo fluxo de WhatsApp — o caminho da agenda humana não a usa. Integridade operacional, não confidencialidade. Fix: unique/`EXCLUDE gist` no Postgres ou `SELECT FOR UPDATE`+re-checagem. (Gap já documentado no cabeçalho de availability.ts) | — | aberto |
+| B44 | 2026-08-03 | 🟡 | scribe/IA | SPEC-WEB-SITE 5.1 (cat 10) · follow-up conhecido | `reprocessImportedRecord` não tem cap por REGISTRO. O débito de franquia `ai_imports` é idempotente por `importedRecordId` (não re-debita a franquia), MAS o worker roda `buildLLM().structure()` a cada reprocess → custo REAL de crédito de IA a cada disparo. Rate-limit é só 10/min por usuário (`imported-records.ts:379`), sem teto total. Insider/sessão roubada queima crédito de IA em laço (free-tier: o único gasto que dói). Confirmado por código, SEM iterar de verdade (trava do dono). Fix: cap de reprocess por registro (ex.: máx N ou backoff persistido) | — | aberto |
+| B45 | 2026-08-03 | 🟡 | site/anti-spam | SPEC-WEB-SITE 5.2 alvo 9 | Rate-limit do formulário de contato do `apps/site` usa Map em memória (`apps/site/lib/rate-limit.ts`, 3/10min por IP) — por instância em serverless, e contornável por rotação de IP. Impacto: só spam na caixa de contato (não clínico), por isso 🟡 baixo. Header injection no e-mail foi verificado e é NÃO explorável (e-mail validado por Zod `.email()`, transporte Resend JSON API — não SMTP cru; corpo é texto). Honeypot presente e correto | — | aberto |
 
 ## B2/B3 — Teto de assentos derruba a criação da clínica
 
@@ -1066,3 +1075,79 @@ foco NÃO cai no `<body>` ao fechar) + varredura das 26 telas.
 **Dono**: `frontend-developer`, em passada própria de QA de acessibilidade.
 
 **Status**: aberto.
+
+## B37 — Guard de dado clínico não é a garantia estrutural que a doc afirma
+
+**Reportado**: 2026-08-03, pentest do sprint 5 (SPEC-WEB-SITE 5.2 alvo 8), por
+`security-auditor`.
+
+**Contexto**: o AGENTS.md invariante 3 e `docs/REGRA-ACESSO-DADO-CLINICO.md`
+afirmam que `scripts/check-clinical-access.mjs` **falha o build** e é "a trava que
+não depende de ninguém lembrar". O pentest testou essa afirmação por execução.
+
+**Reproduzido (PoC mínimo, sem banco)**: criei um arquivo temporário
+`apps/web/lib/__pentest_bypass_probe.ts` (já apagado) com duas leituras de
+`ProntuarioEntry.content` inteiro:
+- **A** — notação de colchete, sem `select`: `(prisma as any)["prontuarioEntry"].findFirst({ where: { id } })` devolve a linha inteira, `content` incluso;
+- **B** — SQL cru: `prisma.$queryRawUnsafe('SELECT content FROM "ProntuarioEntry" WHERE id = $1', id)`.
+
+`node scripts/check-clinical-access.mjs` → **exit 0**, "nenhuma leitura fora de
+lib/clinical-access.ts". O guard não pega nenhuma das duas. A regra `leitura-direta`
+casa só `.prontuarioEntry.` (ponto), não colchete/variável; e o script não lê SQL.
+(Uma terceira tentativa — alias de variável com `select: { transcript }` — FOI
+pega, porque bate no nome do campo clínico. Só as que não citam campo escapam.)
+
+**Agravantes (leitura + execução)**:
+1. O guard está no script `lint` do `apps/web` (`"lint": "node ../../scripts/check-clinical-access.mjs && eslint ..."`), **não no `build`**. `turbo.json` mostra `tasks.build.dependsOn = ["^build", "db:generate"]` — sem `lint`. `next build` roda o eslint, mas não o script bespoke. Então `turbo run build` / `next build` (o que a Vercel roda) **não invoca o guard**.
+2. **Não existe `.github/workflows`** — sem CI. Nada força `pnpm lint` antes do deploy. O guard só roda se um dev lembrar de rodar localmente. (O mesmo vale para `check-admin-access.mjs`, que a própria SPEC-ADMIN-OPERACAO.json:772 já apontava rodar só no lint.)
+3. Escopo do guard é `["apps/web/app", "apps/web/lib"]` — exclui `packages/*` (onde `PrismaProntuarioRepository` lê draft/entry inteiros) e `apps/web/components`.
+
+**Classificação**: 🔴 estrutural. Pela rubrica da própria SPEC (caso_alternativo
+5.2: "guard contornável por import indireto → 🔴"). **Sem vazamento no código
+ATUAL** — varri `apps/web`: nenhum `$queryRaw` em tabela clínica (só `SELECT 1` e
+contadores `UsageCounter` parametrizados), nenhum acesso por colchete, e todas as
+leituras de conteúdo passam por `clinical-access.ts` ou pelas exceções documentadas
+(`share.ts`, `clinical-export.ts`). O achado é que a GARANTIA é ilusória, não que
+há furo hoje.
+
+**Fix sugerido** (não implementado — sou auditor): (a) fechar a detecção — pegar
+`$queryRaw`/`$queryRawUnsafe`/`$executeRaw` que citem tabelas clínicas e acesso por
+colchete/variável ao model; (b) ligar o guard ao build — `turbo.json` `build.dependsOn`
+incluir `lint`, ou um step de guard no pipeline de build; (c) criar CI (GitHub Actions)
+que rode `lint` (com os dois guards) + `check-types` + `test` em todo PR e ANTES do
+deploy. Recorrência: o mesmo tipo de furo (guard que não roda no gate real) já foi
+sinalizado para o admin — vale um guard único que rode no build de ambos os apps.
+
+**Status**: aberto (escalado ao main para `corrigir-bugs`).
+
+## B38 — Rate-limit de export de acervo clínico burlável em serverless
+
+**Reportado**: 2026-08-03, pentest do sprint 5 (SPEC-WEB-SITE 5.2 alvo 6 e item
+1c), por `security-auditor`.
+
+**Reproduzido (por código; o número multi-instância é inconclusível sem deploy)**:
+`apps/web/lib/actions/clinical-export.ts:98-109` aplica os dois tetos —
+`EXPORT_RATE_LIMIT` (paciente, 5/h) e `CLINIC_EXPORT_RATE_LIMIT` (clínica inteira,
+1/24h) — **exclusivamente** via `rateLimit('export:'+kind+':'+tenantId, limit)`, que
+é o Map em memória de `apps/web/lib/rate-limit.ts`. A tabela `ClinicalExportJob` é
+criada, mas só para TTL/expurgo do artefato (`expiresAt`), **não** para impor o teto
+diário — não há consulta de "já exportou hoje?" no banco.
+
+Consequência: cada instância serverless da Vercel tem o SEU Map. Com N instâncias
+(escala horizontal, cold starts), o teto efetivo do acervo inteiro vira ~N/dia em vez
+de 1/dia. Sob local (1 instância) NÃO reproduz — por isso o item foi marcado
+"inconclusivo sem serverless"; o que se confirma por código é que o teto é
+**per-instância**, então a burla existe por construção em produção.
+
+**Impacto**: exige `billing:manage` + `prontuario:read_content` (ADMIN) e o dado é do
+próprio tenant — não é vazamento cross-tenant. É **defeat de throttle**: (a) rate de
+exfiltração do acervo clínico inteiro por um ADMIN malicioso / sessão roubada sem o
+limite que a doc promete; (b) custo de compute + S3 no free-tier (o AGENTS diz que o
+único gasto tolerado é crédito de IA). Pela rubrica da SPEC ("export de acervo clínico
+é 🔴"), é 🔴. Amplifica dívida conhecida (troca do Map por Upstash, follow-up de B10).
+
+**Fix sugerido**: mover os dois tetos para um contador durável — Upstash Redis (já
+previsto) ou uma janela derivada de `ClinicalExportJob` no banco (`count` de exports do
+tenant na janela, sob RLS). O caminho do banco tem o bônus de já existir a linha.
+
+**Status**: aberto (escalado ao main para `corrigir-bugs`).
