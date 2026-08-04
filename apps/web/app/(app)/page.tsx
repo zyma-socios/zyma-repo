@@ -34,6 +34,7 @@ import { AgendaToday, type TodayAppointment } from "@/components/dashboard/agend
 import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 import { AnimatedWords } from "@/components/dashboard/animated-text";
 import { MetricCard } from "@/components/dashboard/metric-card";
+import { cashboxDisplay, noShowDisplay } from "@/lib/dashboard-kpi";
 import { brl } from "@/components/financeiro/types";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { QuickLinks } from "@/components/dashboard/quick-links";
@@ -79,7 +80,7 @@ export default async function InicioPage() {
     entriesTotal,
     links,
     noShowToday,
-    cashboxRows,
+    cashboxResult,
   ] = await Promise.all([
     db.appointment.findMany({
       // patient: { is: {} } exclui defensivamente agendamentos cujo paciente
@@ -128,34 +129,47 @@ export default async function InicioPage() {
     // Faltas de HOJE (KPI "alguém faltou?"): contagem de FALTOU na janela do dia
     // da CLÍNICA. `startsAt` é o instante do compromisso; a janela [start, end)
     // já vem do fuso da clínica (today), então nada de UTC cru aqui (B9).
-    db.appointment.count({
-      where: { status: "FALTOU", startsAt: { gte: today.start, lt: today.end } },
-    }),
+    db.appointment
+      .count({
+        where: { status: "FALTOU", startsAt: { gte: today.start, lt: today.end } },
+      })
+      // Resiliência (release): um KPI secundário NÃO derruba a Início inteira.
+      // Se a query falha, o card vira "—" e a agenda do dia segue de pé — sem o
+      // `.catch`, a rejeição no `Promise.all` levaria a página toda ao error.tsx.
+      .catch(() => null),
     // Caixa de hoje (KPI "o caixa fecha?"): lançamentos REALIZADOS cuja baixa
     // (paidAt) caiu HOJE no fuso da clínica. Só sob `read_all` — senão a query
     // sequer roda e o agregado não entra no payload. RECEITA/DESPESA; a soma
     // líquida (taxa de cartão) e a exclusão de TRANSFERENCIA ficam no domínio.
+    // Três estados distintos: `null` = sem permissão (card ausente); `{ok:false}`
+    // = query falhou (card mostra "—", não some — falha ≠ "sem acesso");
+    // `{ok:true}` = valor. A falha é isolada aqui, não derruba a Início.
     canSeeCashbox
-      ? db.financeTransaction.findMany({
-          where: {
-            status: "REALIZADO",
-            type: { in: ["RECEITA", "DESPESA"] },
-            paidAt: { gte: today.start, lt: today.end },
-          },
-          select: {
-            type: true,
-            status: true,
-            amountCents: true,
-            feeCents: true,
-          },
-        })
+      ? db.financeTransaction
+          .findMany({
+            where: {
+              status: "REALIZADO",
+              type: { in: ["RECEITA", "DESPESA"] },
+              paidAt: { gte: today.start, lt: today.end },
+            },
+            select: {
+              type: true,
+              status: true,
+              amountCents: true,
+              feeCents: true,
+            },
+          })
+          .then((rows) => ({ ok: true as const, cents: realizedResultCents(rows) }))
+          .catch(() => ({ ok: false as const }))
       : Promise.resolve(null),
   ]);
 
   const todayCount = appointments.filter((a) => a.status !== "CANCELADO").length;
   // Resultado do caixa do dia pelo DOMÍNIO (reusa a regra de fluxo do ledger):
   // `null` (não 0) quando o papel não pode ver o agregado — o card some.
-  const cashboxCents = cashboxRows ? realizedResultCents(cashboxRows) : null;
+  // Exibição resiliente dos dois KPIs (helper puro e testável): falha de query
+  // vira "—" e nunca derruba a página; `null` do caixa = sem permissão (ausente).
+  const { hidden: cashboxHidden, value: cashboxValue } = cashboxDisplay(cashboxResult, brl);
   const firstName = ctx.userName.trim().split(/\s+/)[0] ?? ctx.userName;
   const dateLabel = formatClinicLongDate(now);
 
@@ -312,19 +326,19 @@ export default async function InicioPage() {
         <section aria-label="Métricas da clínica">
           <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6">
             {/* Caixa de hoje — só para quem tem `financeiro:read_all` (o gate
-                está na query acima; aqui `cashboxCents` já vem null quando o
-                papel não pode). Card clicável leva à tela de financeiro: a
+                está na query acima; `cashboxHidden` é true quando o papel não
+                pode ver o agregado). Card clicável leva à tela de financeiro: a
                 decisão ("o caixa fecha?") leva à ação. */}
-            {cashboxCents !== null && (
+            {!cashboxHidden && (
               <Link
                 href="/financeiro"
-                aria-label={`Caixa de hoje: ${brl(cashboxCents)}. Abrir financeiro.`}
+                aria-label={`Caixa de hoje: ${cashboxValue}. Abrir financeiro.`}
                 className="min-w-44 snap-start rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:min-w-0"
               >
                 <MetricCard
                   className="h-full"
                   label="Caixa de hoje"
-                  value={brl(cashboxCents)}
+                  value={cashboxValue}
                   icon={<Wallet strokeWidth={1.5} />}
                 />
               </Link>
@@ -332,7 +346,8 @@ export default async function InicioPage() {
             <MetricCard
               className="min-w-44 snap-start sm:min-w-0"
               label="Faltas hoje"
-              value={noShowToday}
+              // `null` (query falhou) → "—"; `0` é contagem válida e aparece.
+              value={noShowDisplay(noShowToday)}
               icon={<UserRoundX strokeWidth={1.5} />}
             />
             <MetricCard
