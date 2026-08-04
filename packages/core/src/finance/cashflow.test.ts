@@ -4,6 +4,7 @@ import {
   aggregateDaily,
   aggregateMonthly,
   cashflowTotals,
+  realizedResultCents,
   rollupCashflow,
   type LedgerEntry,
 } from "./cashflow";
@@ -283,5 +284,37 @@ describe("accountBalance", () => {
       entry({ status: "PREVISTO", paidAt: null, amountCents: 99_000 }), // ignora
     ]);
     expect(balance).toBe(50_000 + 29_000 - 10_000 - 5_000 + 2_000);
+  });
+});
+
+describe("realizedResultCents — caixa do dia (KPI Início)", () => {
+  it("entradas líquidas de taxa menos saídas realizadas", () => {
+    const net = realizedResultCents([
+      entry({ amountCents: 30_000, feeCents: 1_000 }), // +29_000 (líquido)
+      entry({ type: "DESPESA", amountCents: 10_000 }), // -10_000
+    ]);
+    expect(net).toBe(29_000 - 10_000);
+  });
+
+  it("ignora previsto e transferência (não é movimento de caixa do dia)", () => {
+    const net = realizedResultCents([
+      entry({ amountCents: 20_000 }), // +20_000
+      entry({ status: "PREVISTO", paidAt: null, amountCents: 99_000 }), // ignora
+      entry({ type: "TRANSFERENCIA", amountCents: -5_000 }), // ignora
+      entry({ type: "TRANSFERENCIA", amountCents: 7_000 }), // ignora
+    ]);
+    expect(net).toBe(20_000);
+  });
+
+  it("fecha negativo quando as saídas superam as entradas", () => {
+    const net = realizedResultCents([
+      entry({ amountCents: 5_000 }), // +5_000
+      entry({ type: "DESPESA", amountCents: 8_000 }), // -8_000
+    ]);
+    expect(net).toBe(-3_000);
+  });
+
+  it("dia sem lançamento realizado fecha em zero", () => {
+    expect(realizedResultCents([])).toBe(0);
   });
 });

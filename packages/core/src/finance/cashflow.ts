@@ -58,9 +58,39 @@ export function effectiveDate(entry: LedgerEntry): Date {
 }
 
 /** Valor que efetivamente entra/sai do caixa (líquido de taxa para receitas). */
-function flowValue(entry: LedgerEntry): number {
+function flowValue(
+  entry: Pick<LedgerEntry, "type" | "amountCents" | "feeCents">,
+): number {
   if (entry.type === "RECEITA") return entry.amountCents - (entry.feeCents ?? 0);
   return entry.amountCents;
+}
+
+/**
+ * Resultado REALIZADO de uma lista de lançamentos: entradas − saídas, líquido
+ * de taxa e ignorando transferências. É a MESMA regra de `cashflowTotals`
+ * (`resultCents`), mas sobre lançamentos crus — sem passar por `aggregateDaily`,
+ * que reagrupa por dia no fuso DO PROCESSO e reintroduziria o deslocamento de
+ * fuso do B9 quando a janela é um único dia da clínica.
+ *
+ * Serve ao KPI "Caixa de hoje" do Início: a query já recorta [início, fim) do
+ * dia no fuso da clínica pela `paidAt`, então aqui só resta somar o fluxo dos
+ * lançamentos que caíram nessa janela. Positivo = o caixa fecha no azul.
+ */
+export function realizedResultCents(
+  entries: readonly Pick<
+    LedgerEntry,
+    "type" | "status" | "amountCents" | "feeCents"
+  >[],
+): number {
+  let net = 0;
+  for (const entry of entries) {
+    // Só o que efetivamente movimentou o caixa; previsto e transferência (soma
+    // zero entre contas) não entram no "fechou o dia".
+    if (entry.status !== "REALIZADO" || entry.type === "TRANSFERENCIA") continue;
+    const value = flowValue(entry);
+    net += entry.type === "RECEITA" ? value : -value;
+  }
+  return net;
 }
 
 /**

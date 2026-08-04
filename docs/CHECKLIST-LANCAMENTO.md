@@ -91,6 +91,22 @@ Atravessam vários épicos. Não são bugs conhecidos; são pontos cegos do ambi
 
 > Padrão dos quatro itens acima: **código que passa no teste próprio e nunca encostou na ferramenta oficial** — tela real, Lighthouse, `stripe listen`, Inferno. Não é descuido do agente, é limite do ambiente desta série. Cada um exige um par de olhos ou uma ferramenta externa que só roda fora daqui.
 
+### D6. Auditoria de UI/UX e acessibilidade do `apps/web` — SPEC-WEB-SITE sprint 6 (fechada 2026-08-04)
+
+> LBI/acessibilidade é exposição regulatória num produto de saúde; por isso o resultado da auditoria fica registrado aqui, não só na SPEC.
+
+**Fechado pelo evaluator como DONE (release) com ressalvas registradas.** O que a auditoria **cobriu e resolveu** (verificado em código + teste, não só relatório):
+
+- **Acessibilidade estrutural**: B36 (diálogos devolviam foco ao `<body>` ao fechar — 26+ telas) corrigido no **primitivo** (`packages/ui/src/use-restore-focus.ts` em `dialog` + `alert-dialog`), com teste de regressão e sabotagem. Combobox conforme APG (um só `role`), headings corrigidos (MethodChooser `<p>`→`<h3>`), alvos de toque 44px, anel de foco `ring-[3px]` (fecha o item de "anel de foco reforçado" da seção C).
+- **Contraste WCAG AA**: rodapé dos e-mails transacionais passou de `#8a968f` (3,07:1, reprovava) para `#5c6b63` (**5,62:1**, passa AA). Tokens no lugar de hardcode de cor.
+- **Gates verdes com relatório**: `conserta-design-ruim`, `acessibilidade`, `testar-sistema:features` e `verificar-seguranca:full` (0🔴/0🟡 — o KPI de caixa do Início é gateado no servidor por papel, não vaza agregado).
+
+**O que PERMANECE como par-de-olhos humano** (não fechado pela auditoria, some do escopo do agente):
+
+- [ ] **Render REAL dos 3 e-mails branded no Gmail e no Outlook.** A cor foi corrigida e passa AA no código, mas a renderização cross-client (Outlook é metade da base) exige **envio real** — o agente não acessa cliente de e-mail. É o item que mais aproxima a "passada visual" (D1) de fechar para os e-mails.
+- [ ] **Passada visual em 375px ao vivo** nas superfícies revisadas (visualizador de registro importado, `/suporte`, Início com os 2 KPIs novos). O `jsdom` não mede viewport (lacuna conhecida de D47); o contraste e a estrutura foram validados, o pixel real não.
+- [ ] **CI antes do deploy ainda ausente** (não existe `.github/workflows`; guard do `apps/admin` só no lint — o do `apps/web` já entrou no build pelo B37). **Deferido pelo dono** (`docs/BUGS.md` follow-up #4). Não bloqueou o sprint 6 (revisão de UI, nada que dependa de CI), mas segue como item de infraestrutura pré-go-live.
+
 ---
 
 ## E. Ordem que eu seguiria

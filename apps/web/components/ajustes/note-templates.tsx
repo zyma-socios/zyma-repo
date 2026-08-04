@@ -20,7 +20,7 @@ import {
   AlertDialogTitle,
 } from "@repo/ui/alert-dialog";
 import { Badge } from "@repo/ui/badge";
-import { Button } from "@repo/ui/button";
+import { Button, buttonVariants } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import {
   Dialog,
@@ -270,7 +270,7 @@ function EditorDialog({
                     type="button"
                     key={k}
                     onClick={() => removeField(i, k)}
-                    className="inline-flex items-center gap-1 rounded-full bg-sec-container px-2.5 py-1 text-xs font-medium text-on-sec-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="toque-44 relative inline-flex items-center gap-1 rounded-full bg-sec-container px-2.5 py-1 text-xs font-medium text-on-sec-container focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                     aria-label={`Remover ${CANONICAL_FIELDS[k].label} da seção`}
                   >
                     {CANONICAL_FIELDS[k].label}
@@ -363,7 +363,7 @@ function DeleteDialog({
           <AlertDialogAction
             onClick={confirm}
             disabled={loading}
-            className="bg-danger text-white hover:opacity-90 dark:text-[#4a1010]"
+            className={buttonVariants({ variant: "destructive", size: "md" })}
           >
             Excluir
           </AlertDialogAction>

@@ -4,6 +4,7 @@ import * as React from "react";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 import { cn } from "./cn";
 import { buttonVariants } from "./button";
+import { useRestoreFocusOnClose } from "./use-restore-focus";
 
 /* AlertDialog — confirmações críticas (aprovar/assinar): foco preso, Esc. */
 
@@ -12,8 +13,11 @@ const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
 
 function AlertDialogContent({
   className,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
+  const { onOpenAutoFocusCapture, onCloseAutoFocusRestore } = useRestoreFocusOnClose();
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
@@ -22,6 +26,17 @@ function AlertDialogContent({
           "fixed left-1/2 top-1/2 z-50 flex w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-surface p-6 text-text shadow-lg",
           className,
         )}
+        // B36: devolve o foco a quem abriu (ver `use-restore-focus`). O
+        // AlertDialog foca o Cancel na abertura; capturamos ANTES disso, então
+        // o `activeElement` lido ainda é quem disparou o diálogo.
+        onOpenAutoFocus={(evento) => {
+          onOpenAutoFocusCapture();
+          onOpenAutoFocus?.(evento);
+        }}
+        onCloseAutoFocus={(evento) => {
+          onCloseAutoFocus?.(evento); // o caller decide primeiro
+          onCloseAutoFocusRestore(evento);
+        }}
         {...props}
       />
     </AlertDialogPrimitive.Portal>

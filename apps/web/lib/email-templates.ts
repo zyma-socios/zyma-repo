@@ -18,7 +18,9 @@ const DIVIDER = "#eef1ef";
 const HEADING = "#1a1c1a";
 const BODY = "#3a453f";
 const FALLBACK = "#5c6b63";
-const FOOTER = "#8a968f";
+// Rodapé sobre o card branco: #8a968f dava 3,07:1 e reprovava WCAG AA (≥4,5:1).
+// Reaproveita a tinta do FALLBACK (#5c6b63 → 5,62:1), da mesma paleta.
+const FOOTER = "#5c6b63";
 const FONT =
   "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const BUTTON =

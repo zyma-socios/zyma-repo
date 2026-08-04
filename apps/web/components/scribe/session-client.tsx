@@ -337,7 +337,9 @@ function PairingQr({ sessionId }: { sessionId: string }) {
 
 /* ── Escolha de captura (3 opções + QR) ─────────────────────────────────── */
 
-function MethodChooser({
+// Exportado para o runner de componente (D47) provar a semântica dos títulos
+// dos cartões (headings nível 3). Continua um subcomponente interno da tela.
+export function MethodChooser({
   sessionId,
   aiBlocked,
   isAdmin,
@@ -393,13 +395,16 @@ function MethodChooser({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Celular (recomendado) */}
         <section className="flex flex-col rounded-lg border-2 border-primary/40 bg-surface p-4">
-          <p className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+          {/* Título do cartão como <h3> (não <p>): dá nome acessível à
+              <section> e entra na lista de títulos do leitor de tela. O visual
+              não muda — as classes de texto são as mesmas. */}
+          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
             <Smartphone aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
             Pelo celular
             <span className="rounded-full bg-sec-container px-2 py-0.5 text-[0.625rem] font-bold uppercase text-on-sec-container">
               Recomendado
             </span>
-          </p>
+          </h3>
           {aiBlocked ? (
             <p className="mt-2 flex-1 text-xs text-text-2">
               Indisponível este mês: a franquia de consultas com IA do plano
@@ -433,10 +438,10 @@ function MethodChooser({
 
         {/* Computador */}
         <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
-          <p className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
             <Laptop aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
             Pelo computador
-          </p>
+          </h3>
           {aiBlocked ? (
             <p className="mt-2 flex-1 text-xs text-text-2">
               Indisponível este mês: a franquia de consultas com IA do plano
@@ -458,10 +463,10 @@ function MethodChooser({
 
         {/* Ditado */}
         <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
-          <p className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
             <Mic aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
             Por ditado
-          </p>
+          </h3>
           {aiBlocked ? (
             <p className="mt-2 flex-1 text-xs text-text-2">
               Indisponível este mês: a franquia de consultas com IA do plano
@@ -482,10 +487,10 @@ function MethodChooser({
 
         {/* Manual */}
         <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
-          <p className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
             <Keyboard aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
             Sem gravação
-          </p>
+          </h3>
           <p className="mt-2 flex-1 text-xs text-text-2">
             Sem áudio: você digita os campos do prontuário direto na tela de
             revisão. Bom para retornos rápidos ou quando não dá para gravar.
