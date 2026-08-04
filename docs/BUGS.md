@@ -1240,3 +1240,19 @@ Nenhum bloqueia; todos precisam de decisão ou de ambiente que o agente não tem
 5. **Envs de produção a setar**: `CONTACT_FORM_SECRET` (B45 — o fallback é público) e
    recriar o cupom/promotion code do Stripe **live** com as restrições do B42 (imutáveis,
    os atuais nasceram sem).
+6. **Índice A* de `FinanceTransaction.paidAt`** (gatilho de escala achado no gate
+   `testar-sistema` do sprint 6). O KPI "Caixa de hoje" e o ledger recortam por janela de
+   `paidAt`, mas não há índice em `paidAt` — o melhor disponível é `(tenantId, type, status)`
+   e o `paidAt` fica como filtro residual, então o custo cresce com o histórico TOTAL de
+   lançamentos realizados, não com a janela de 1 dia. **Confortável hoje** (clínica pequena,
+   free tier); vira "atenção" com volume. Fix preventivo de uma linha: `@@index([tenantId,
+   status, paidAt])` — beneficia o KPI, a aba de fluxo de caixa e o ledger. Não aplicado
+   agora de propósito (não é defeito, e o sprint 6 é revisão de UI).
+7. **Verificação real dos e-mails no Gmail/Outlook** (passo 5 do sprint 6). A cor do rodapé
+   foi corrigida (passa AA), mas a renderização cross-client dos 3 e-mails branded exige
+   envio real — passo humano, o agente não acessa cliente de e-mail.
+8. **B36 — foco após EXCLUSÃO bem-sucedida** (🔵, achado no fecho do sprint 6). Quando o
+   diálogo que fecha REMOVE a linha que o abriu (delete de modelo que sucede), o opener sai
+   do DOM e o `document.contains` cai no default do Radix (foco no `<body>`). O caminho
+   comum (cancelar) restaura certo. Encaminhar o foco a um vizinho lógico após exclusão é
+   refinamento por-tela, fora do primitivo — não bloqueia.
