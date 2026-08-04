@@ -7,9 +7,12 @@ import {
   FileText,
   PenLine,
   UserRoundPlus,
+  UserRoundX,
   Users,
+  Wallet,
 } from "lucide-react";
 import { can } from "@repo/contracts";
+import { realizedResultCents } from "@repo/core";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { requireAppContext } from "@/lib/app-context";
@@ -31,6 +34,7 @@ import { AgendaToday, type TodayAppointment } from "@/components/dashboard/agend
 import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 import { AnimatedWords } from "@/components/dashboard/animated-text";
 import { MetricCard } from "@/components/dashboard/metric-card";
+import { brl } from "@/components/financeiro/types";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { QuickLinks } from "@/components/dashboard/quick-links";
 import { Reveal } from "@/components/dashboard/reveal";
@@ -54,6 +58,11 @@ export default async function InicioPage() {
   // Registrar encontro é do profissional de saúde (matriz §3.1): a gestão vê o
   // CTA desabilitado com o porquê, em vez de cair num redirect mudo (B29).
   const canRecord = can(ctx.memberRole, "prontuario", "create");
+  // KPI "Caixa de hoje": agregado financeiro do dia (entradas − saídas). Segue
+  // a MESMA chave de todo agregado da clínica (Épico 14/18) — `read_all`. Sem
+  // ela, a query nem roda (não vaza no payload RSC) e o card não é renderizado:
+  // ausente, não "0". MEDICO tem só `read_own`; SECRETARIA só `record_income`.
+  const canSeeCashbox = can(ctx.memberRole, "financeiro", "read_all");
 
   const now = new Date();
   // Janelas no fuso da CLÍNICA (B9): a Vercel roda em UTC, então startOfDay/
@@ -69,6 +78,8 @@ export default async function InicioPage() {
     futureReturns,
     entriesTotal,
     links,
+    noShowToday,
+    cashboxRows,
   ] = await Promise.all([
     db.appointment.findMany({
       // patient: { is: {} } exclui defensivamente agendamentos cujo paciente
@@ -114,9 +125,37 @@ export default async function InicioPage() {
       where: { userId: ctx.userId },
       orderBy: { order: "asc" },
     }),
+    // Faltas de HOJE (KPI "alguém faltou?"): contagem de FALTOU na janela do dia
+    // da CLÍNICA. `startsAt` é o instante do compromisso; a janela [start, end)
+    // já vem do fuso da clínica (today), então nada de UTC cru aqui (B9).
+    db.appointment.count({
+      where: { status: "FALTOU", startsAt: { gte: today.start, lt: today.end } },
+    }),
+    // Caixa de hoje (KPI "o caixa fecha?"): lançamentos REALIZADOS cuja baixa
+    // (paidAt) caiu HOJE no fuso da clínica. Só sob `read_all` — senão a query
+    // sequer roda e o agregado não entra no payload. RECEITA/DESPESA; a soma
+    // líquida (taxa de cartão) e a exclusão de TRANSFERENCIA ficam no domínio.
+    canSeeCashbox
+      ? db.financeTransaction.findMany({
+          where: {
+            status: "REALIZADO",
+            type: { in: ["RECEITA", "DESPESA"] },
+            paidAt: { gte: today.start, lt: today.end },
+          },
+          select: {
+            type: true,
+            status: true,
+            amountCents: true,
+            feeCents: true,
+          },
+        })
+      : Promise.resolve(null),
   ]);
 
   const todayCount = appointments.filter((a) => a.status !== "CANCELADO").length;
+  // Resultado do caixa do dia pelo DOMÍNIO (reusa a regra de fluxo do ledger):
+  // `null` (não 0) quando o papel não pode ver o agregado — o card some.
+  const cashboxCents = cashboxRows ? realizedResultCents(cashboxRows) : null;
   const firstName = ctx.userName.trim().split(/\s+/)[0] ?? ctx.userName;
   const dateLabel = formatClinicLongDate(now);
 
@@ -272,6 +311,30 @@ export default async function InicioPage() {
       <Reveal index={5}>
         <section aria-label="Métricas da clínica">
           <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6">
+            {/* Caixa de hoje — só para quem tem `financeiro:read_all` (o gate
+                está na query acima; aqui `cashboxCents` já vem null quando o
+                papel não pode). Card clicável leva à tela de financeiro: a
+                decisão ("o caixa fecha?") leva à ação. */}
+            {cashboxCents !== null && (
+              <Link
+                href="/financeiro"
+                aria-label={`Caixa de hoje: ${brl(cashboxCents)}. Abrir financeiro.`}
+                className="min-w-44 snap-start rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:min-w-0"
+              >
+                <MetricCard
+                  className="h-full"
+                  label="Caixa de hoje"
+                  value={brl(cashboxCents)}
+                  icon={<Wallet strokeWidth={1.5} />}
+                />
+              </Link>
+            )}
+            <MetricCard
+              className="min-w-44 snap-start sm:min-w-0"
+              label="Faltas hoje"
+              value={noShowToday}
+              icon={<UserRoundX strokeWidth={1.5} />}
+            />
             <MetricCard
               className="min-w-44 snap-start sm:min-w-0"
               label="Rascunhos p/ revisar"

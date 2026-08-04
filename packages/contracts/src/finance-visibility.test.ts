@@ -53,4 +53,26 @@ describe("financeiro: quem enxerga agregado da clínica", () => {
       expect(can(role, "financeiro", "read_all")).toBe(false);
     }
   });
+
+  /**
+   * KPI "Caixa de hoje" do Início (Sprint 6). O card mostra um agregado da
+   * clínica (entradas − saídas do dia), então segue a MESMA chave de todo
+   * agregado: `financeiro:read_all`. A página gateia a QUERY por este predicado
+   * — se for false, o valor nem sai do banco e o card não é renderizado (ausente,
+   * não "0"). Este teste fixa a decisão de exibir; a prova de que a query é
+   * condicional está na revisão do RSC (`app/(app)/page.tsx`).
+   */
+  describe("KPI 'Caixa de hoje' do Início", () => {
+    const cashboxVisibleTo = (role: string) => can(role, "financeiro", "read_all");
+
+    it("aparece para a gestão (ADMIN e fundador médico)", () => {
+      expect(cashboxVisibleTo("ADMIN")).toBe(true);
+      expect(cashboxVisibleTo("ADMIN,MEDICO")).toBe(true);
+    });
+
+    it("NÃO aparece para SECRETARIA nem MEDICO — sem vazar agregado", () => {
+      expect(cashboxVisibleTo("SECRETARIA")).toBe(false);
+      expect(cashboxVisibleTo("MEDICO")).toBe(false);
+    });
+  });
 });

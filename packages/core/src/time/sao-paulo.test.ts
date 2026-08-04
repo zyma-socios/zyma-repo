@@ -6,6 +6,7 @@ import {
   toZonedParts,
   zoneOffsetMs,
   zonedDayRange,
+  zonedDayRangeAt,
 } from "./sao-paulo";
 
 /**
@@ -115,6 +116,26 @@ describe("zonedDayRange — janela de busca da agenda", () => {
 
   it("devolve null para data inexistente", () => {
     expect(zonedDayRange("2026-02-30")).toBeNull();
+  });
+});
+
+/**
+ * Janela "HOJE" dos KPIs do Início (Caixa de hoje / Faltas hoje). O caso que
+ * importa é o do processo em UTC (Vercel): um instante que já é "amanhã" em UTC
+ * mas ainda é "hoje" no relógio da clínica precisa cair no dia CIVIL da clínica,
+ * não no de UTC — foi exatamente o deslize do B9. Asserção em UTC absoluto.
+ */
+describe("zonedDayRangeAt — janela 'hoje' dos KPIs do Início", () => {
+  it("22h em São Paulo (já 01h UTC do dia seguinte) ainda é o dia da clínica", () => {
+    // 2026-08-04 22:30 em São Paulo = 2026-08-05 01:30Z.
+    const instant = new Date("2026-08-05T01:30:00.000Z");
+    const range = zonedDayRangeAt(instant);
+    // O dia da CLÍNICA é 04/08 — janela [04/08 00:00 local, 05/08 00:00 local).
+    expect(range.start.toISOString()).toBe("2026-08-04T03:00:00.000Z");
+    expect(range.end.toISOString()).toBe("2026-08-05T03:00:00.000Z");
+    // E o instante cai dentro da janela (gte start, lt end) — o lançamento/falta
+    // das 22h30 conta em "hoje", não escorrega para amanhã.
+    expect(instant >= range.start && instant < range.end).toBe(true);
   });
 });
 
