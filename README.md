@@ -153,4 +153,4 @@ Ver `.env.example`. Pontos de atenção:
 - Pacotes internos usam o padrão **JIT** do Turborepo (exportam TS-fonte; o Next
   transpila via `transpilePackages`). Imports relativos sem extensão.
 - `package.json#prisma` ainda é usado (deprecação só no Prisma 7); migrar para
-  `prisma.config.ts` quando subir para a v7.
+  `prisma.config.ts` quando subir para a v7
