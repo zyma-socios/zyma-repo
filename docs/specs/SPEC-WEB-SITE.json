@@ -987,7 +987,8 @@
           "descricao": "Revisão de design das superfícies novas e das dívidas do beta.",
           "caso_positivo": [
             "1. Rodar a skill design-dashboards (Passos 1-2) sobre a tela de Início e a ficha do paciente, gerando blueprint antes de mexer.",
-            "2. Revisar as superfícies novas desta SPEC: visualizador de registro importado com extração lado a lado (a mais densa), fluxo de migração em lote, preview do import-wizard com 3 estados por linha (o ponto de risco), canal de suporte.",
+            "2. Revisar as superfícies novas desta SPEC QUE EXISTEM: visualizador de registro importado com extração lado a lado (a mais densa) e o canal de suporte. NÃO revisar fluxo de migração em lote nem o preview do import-wizard com dedupe — são do sprint 3, que está em STANDBY e nunca foi construído.",
+            "2b. B36 ENTRA AQUI: diálogos devolvem o foco ao <body> ao fechar, em 26 telas (achado sistêmico do gate de acessibilidade do sprint 4, registrado e deliberadamente não corrigido de carona). É acessibilidade, é sistêmico, e este é o sprint de acessibilidade — não deixe virar dívida órfã.",
             "3. Revisar as superfícies novas das correções: Combobox (B16 — teclado, foco, mobile), editor de modelos de nota (B26 — 13 campos em seções), 4º card 'Por ditado' (B27), e-mails branded (B1).",
             "4. Revisar as dívidas do beta: prévia da Visão geral do paciente (B15) e densidade/hierarquia do dashboard.",
             "5. E-mails: verificar renderização REAL no Gmail e no Outlook, não só no preview.",
