@@ -4,6 +4,13 @@ import { PrismaAuditRepository } from "./audit.repository";
 
 export { PrismaProntuarioRepository } from "./prontuario.repository";
 export { PrismaAuditRepository } from "./audit.repository";
+export {
+  countExportsInWindow,
+  isPatientExportWithinLimit,
+  reserveClinicExportSlot,
+  type ExportScopeKind,
+  type ClinicExportReservation,
+} from "./clinical-export.repository";
 
 export interface TenantRepositories {
   prontuario: ProntuarioRepository;

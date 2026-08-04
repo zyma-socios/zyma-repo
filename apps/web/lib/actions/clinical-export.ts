@@ -8,7 +8,11 @@ import {
   RequestPatientExportSchema,
   can,
 } from "@repo/contracts";
-import { withTenant } from "@repo/db";
+import {
+  isPatientExportWithinLimit,
+  reserveClinicExportSlot,
+  withTenant,
+} from "@repo/db";
 import { exportFailureMessage } from "@repo/core";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import { buildQueue, buildStorage } from "@/lib/scribe-services";
@@ -25,6 +29,18 @@ type ActionResult<T = undefined> =
  * durar o download. Uma hora cobre uma conexão ruim com folga.
  */
 const PATIENT_ARTIFACT_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * Mensagens do teto de export, compartilhadas entre a primeira barreira (o
+ * `rateLimit()` em memória) e o teto durável no banco (B38). As duas camadas
+ * recusam com a MESMA frase — para o usuário, é o mesmo limite, não importa
+ * qual delas disparou.
+ */
+const RATE_LIMIT_MESSAGES = {
+  clinic:
+    "Já existe uma exportação recente. O acervo completo pode ser exportado uma vez por dia.",
+  patient: "Muitas exportações seguidas. Tente novamente daqui a pouco.",
+} as const;
 
 /**
  * Exportação de registro clínico (Épico 23) — LGPD art. 18, V e VI.
@@ -95,17 +111,18 @@ async function guard(
     };
   }
 
+  /*
+   * PRIMEIRA barreira, não a garantia. Este `rateLimit()` é um `Map` em memória
+   * de escopo de módulo: barato, mas por INSTÂNCIA — a Vercel roda N lambdas e o
+   * cold start zera o Map (era o furo do B38). Ele apara a rajada trivial na
+   * mesma instância; o teto que de fato vale é o durável no Postgres, imposto
+   * depois desta guarda (`isPatientExportWithinLimit` / `reserveClinicExportSlot`).
+   * A chave inclui o tenant: o teto é da clínica, não da pessoa — trocar de
+   * usuário não zera o contador.
+   */
   const limit = kind === "clinic" ? CLINIC_EXPORT_RATE_LIMIT : EXPORT_RATE_LIMIT;
-  // A chave inclui o tenant: o teto é da clínica, não da pessoa. Trocar de
-  // usuário não zera o contador, que é justamente o abuso a conter.
   if (!rateLimit(`export:${kind}:${ctx.tenantId}`, limit)) {
-    return {
-      ok: false,
-      error:
-        kind === "clinic"
-          ? "Já existe uma exportação recente. O acervo completo pode ser exportado uma vez por dia."
-          : "Muitas exportações seguidas. Tente novamente daqui a pouco.",
-    };
+    return { ok: false, error: RATE_LIMIT_MESSAGES[kind] };
   }
   return { ok: true, ctx };
 }
@@ -124,6 +141,18 @@ export async function exportPatientRecord(
   const parsed = RequestPatientExportSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Paciente inválido." };
   const { patientId } = parsed.data;
+
+  // Teto durável (B38), antes de montar o pacote (que é caro): conta os exports
+  // de paciente deste tenant na última hora no banco, então o teto sobrevive ao
+  // cold start do Map. Continua por TENANT, como sempre foi a chave em memória.
+  if (
+    !(await isPatientExportWithinLimit(ctx.tenantId, {
+      windowMs: EXPORT_RATE_LIMIT.windowMs,
+      max: EXPORT_RATE_LIMIT.max,
+    }))
+  ) {
+    return { ok: false, error: RATE_LIMIT_MESSAGES.patient };
+  }
 
   try {
     const storage = buildStorage();
@@ -204,35 +233,29 @@ export async function requestClinicExport(): Promise<ActionResult<{ jobId: strin
 
   try {
     /*
-     * Um job em andamento por clínica. Sem isto, clicar duas vezes dispara
-     * duas varreduras completas do acervo — o dobro do trabalho e dois zips
-     * de PHI no bucket, para nada.
+     * Teto durável de 1/24h + idempotência do clique duplo + criação do job,
+     * TUDO numa transação sob trava de tenant (B38). É aqui que o teto do acervo
+     * inteiro deixa de ser por-instância e passa a valer para a clínica: a trava
+     * fecha a corrida de duas requisições simultâneas contarem 0 e ambas criarem.
+     * O `existing` cobre o clique duplo (job em andamento devolve o mesmo id).
      */
-    const existing = await withTenant(ctx.tenantId, (tx) =>
-      tx.clinicalExportJob.findFirst({
-        where: { scope: "CLINICA", status: { in: ["PENDENTE", "PROCESSANDO"] } },
-      }),
-    );
-    if (existing) return { ok: true, data: { jobId: existing.id } };
-
-    const job = await withTenant(ctx.tenantId, async (tx) => {
-      const created = await tx.clinicalExportJob.create({
-        data: { tenantId: ctx.tenantId, scope: "CLINICA", requestedBy: ctx.userId },
-      });
-      await tx.auditLog.create({
-        data: {
-          tenantId: ctx.tenantId,
-          userId: ctx.userId,
-          action: "clinical_export.clinic_requested",
-          metadata: { jobId: created.id },
-        },
-      });
-      return created;
+    const reservation = await reserveClinicExportSlot(ctx.tenantId, {
+      requestedBy: ctx.userId,
+      windowMs: CLINIC_EXPORT_RATE_LIMIT.windowMs,
+      max: CLINIC_EXPORT_RATE_LIMIT.max,
     });
 
-    await buildQueue().enqueueExportJob({ tenantId: ctx.tenantId, jobId: job.id });
+    if (reservation.outcome === "rate_limited") {
+      return { ok: false, error: RATE_LIMIT_MESSAGES.clinic };
+    }
+    // Job já em andamento: ele já foi enfileirado quando nasceu. Só devolve o id.
+    if (reservation.outcome === "existing") {
+      return { ok: true, data: { jobId: reservation.jobId } };
+    }
+
+    await buildQueue().enqueueExportJob({ tenantId: ctx.tenantId, jobId: reservation.jobId });
     revalidatePath("/ajustes/cobranca");
-    return { ok: true, data: { jobId: job.id } };
+    return { ok: true, data: { jobId: reservation.jobId } };
   } catch (e) {
     console.error("[export:clinic] falhou ao enfileirar:", e);
     return { ok: false, error: "Não foi possível iniciar a exportação agora." };
