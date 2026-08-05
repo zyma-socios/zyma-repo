@@ -13,7 +13,7 @@ import {
   SUBSCRIPTION_STATUS_LABEL,
   type SubscriptionStatus,
 } from "@repo/contracts";
-import { buildClientsHref, estadoDaUrlAgora, parseClientsState } from "./list-url";
+import { parseClientsState, proximoHref } from "./list-url";
 
 /**
  * Filtro por status de assinatura (US2). O estado mora na URL (`?status=`), não
@@ -47,13 +47,7 @@ export function StatusFilter() {
     // que apagava os dois em silêncio ao trocar o status.
     const status = next === ALL ? null : (next as SubscriptionStatus);
     startTransition(() => {
-      router.push(
-        buildClientsHref({
-          ...estadoDaUrlAgora(),
-          status,
-          page: 1,
-        }),
-      );
+      router.push(proximoHref({ status, page: 1 }));
     });
   }
 

@@ -102,13 +102,65 @@ export function buildClientsHref(state: Partial<ClientsListState>): string {
  * Estado a partir da URL do NAVEGADOR, lido no instante da chamada.
  *
  * Use dentro de handlers, nunca no corpo do render (não existe no servidor).
- * A diferença para o `useSearchParams()` capturado no render é justamente o
- * instante: entre o render e o disparo de um debounce cabe a navegação de
- * outro controle.
  */
 export function estadoDaUrlAgora(): ClientsListState {
   const params = new URLSearchParams(window.location.search);
   return parseClientsState((chave) => params.get(chave));
+}
+
+/* ── Navegação em voo ──────────────────────────────────────────────────── */
+
+/**
+ * A ÚLTIMA intenção de navegação, enquanto ela ainda não commitou.
+ *
+ * Por que isto existe: no Next 16 o `push`/`replace` roda dentro de um
+ * `startTransition`, e quem escreve em `window.history` é um
+ * `useInsertionEffect` que só dispara no COMMIT da transição
+ * (`app-router.js`, `HistoryUpdater`). Entre disparar e commitar existe o
+ * round-trip inteiro do servidor — piso medido de ~255ms nesta tela, sendo
+ * 149ms só o INSERT de auditoria.
+ *
+ * Nessa janela, `window.location` ainda é a URL ANTIGA. Quem montar um destino
+ * a partir dela descarta o que o usuário acabou de pedir — e o caso que o gate
+ * provou não é sequer uma corrida: digitar, sair do campo (o blur despacha a
+ * busca) e clicar no cabeçalho de ordenação perde o termo SEMPRE, porque os
+ * ~100ms entre `mousedown` e `click` cabem inteiros dentro do round-trip.
+ *
+ * `origemUrl` é o que torna isto seguro: se a URL do navegador ainda é aquela
+ * de onde a navegação partiu, ela está em voo e o pendente vale. Se mudou —
+ * porque commitou, ou porque o usuário usou voltar/avançar — o pendente virou
+ * passado e é descartado.
+ */
+let pendente: { origemUrl: string; state: ClientsListState } | null = null;
+
+function urlAtual(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+/**
+ * Estado que os controles devem usar para montar o PRÓXIMO destino: o que está
+ * em voo, se houver, senão o da URL. Sempre no cliente, sempre em handler.
+ */
+export function estadoAtualDaLista(): ClientsListState {
+  if (pendente && pendente.origemUrl === urlAtual()) return pendente.state;
+  pendente = null;
+  return estadoDaUrlAgora();
+}
+
+/**
+ * Registra a intenção e devolve o href. Todo controle da lista navega por
+ * aqui — é o que faz o próximo controle enxergar a escolha do anterior antes
+ * de o servidor responder.
+ */
+export function proximoHref(patch: Partial<ClientsListState>): string {
+  const state = { ...estadoAtualDaLista(), ...patch };
+  pendente = { origemUrl: urlAtual(), state };
+  return buildClientsHref(state);
+}
+
+/** Só para os testes: zera a intenção em voo entre um caso e outro. */
+export function limparNavegacaoPendente(): void {
+  pendente = null;
 }
 
 /**

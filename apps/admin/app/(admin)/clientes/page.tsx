@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { CircleAlert, SearchX, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
-import { Pagination } from "@repo/ui/pagination";
 import { SUBSCRIPTION_STATUS_LABEL } from "@repo/contracts";
 import { listClients } from "@/lib/actions/clients";
+import { ClientsPagination } from "./_components/clients-pagination";
 import { ClientsTable } from "./_components/clients-table";
 import { RetryButton } from "./_components/retry-button";
 import { SearchInput } from "./_components/search-input";
@@ -84,16 +84,10 @@ export default async function ClientesPage({
       ) : (
         <div className="flex flex-col gap-4">
           <ClientsTable items={result.data.items} state={state} />
-          <Pagination
-            page={result.data.page}
+          <ClientsPagination
+            state={state}
             totalPages={Math.max(1, Math.ceil(result.data.total / result.data.pageSize))}
-            hrefFor={(p) => buildClientsHref({ ...state, page: p })}
-            label="clientes"
             total={result.data.total}
-            // O anúncio vive no campo de busca, que existe nos desfechos em
-            // que ESTE componente não existe. Duas regiões vivas fariam o
-            // leitor de tela repetir a contagem em frases diferentes.
-            announce={false}
           />
         </div>
       )}

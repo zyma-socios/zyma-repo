@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { SearchInput } from "@/app/(admin)/clientes/_components/search-input";
+import { limparNavegacaoPendente } from "@/app/(admin)/clientes/_components/list-url";
 
 function irPara(url: string) {
   urlAtual = url;
@@ -24,6 +25,10 @@ function irPara(url: string) {
 beforeEach(() => {
   replace.mockClear();
   push.mockClear();
+  // A intenção em voo é módulo-global de propósito (é o que faz um controle
+  // enxergar o outro antes do commit) — então precisa ser zerada entre casos,
+  // senão o termo de um teste vaza para o seguinte.
+  limparNavegacaoPendente();
   irPara("/clientes");
   vi.useFakeTimers();
 });

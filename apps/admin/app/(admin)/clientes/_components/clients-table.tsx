@@ -2,7 +2,6 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { PLANS } from "@repo/contracts";
 import {
-  SortIndicator,
   Table,
   TableBody,
   TableCaption,
@@ -15,6 +14,7 @@ import {
 import type { OrganizationListItem } from "@/lib/actions/clients";
 import { StatusBadge } from "./status-badge";
 import { buildSortHref, sortDirectionOf, type ClientsListState } from "./list-url";
+import { SortHeaderLink } from "./sort-header-link";
 
 /**
  * Tabela de clientes (US2). Migrada da `<table>` escrita à mão para o
@@ -38,8 +38,6 @@ import { buildSortHref, sortDirectionOf, type ClientsListState } from "./list-ur
  * `TableHead` cuida do `aria-sort`; o ícone vai DENTRO do link, senão ele fica
  * fora do alvo de clique.
  */
-const sortLinkClasses =
-  "-mx-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-text-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring";
 const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
   month: "2-digit",
@@ -70,20 +68,26 @@ export function ClientsTable({
               a organização — ordenar por elas obrigaria a carregar a base
               inteira a cada página. */}
           <TableHead sortDirection={sortDirectionOf(state, "name")}>
-            <Link href={buildSortHref(state, "name")} className={sortLinkClasses}>
+            <SortHeaderLink
+              coluna="name"
+              hrefInicial={buildSortHref(state, "name")}
+              direcao={sortDirectionOf(state, "name")}
+            >
               Cliente
-              <SortIndicator direction={sortDirectionOf(state, "name")} />
-            </Link>
+            </SortHeaderLink>
           </TableHead>
           <TableHead>Plano</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Próxima cobrança</TableHead>
           <TableHead numeric>Membros</TableHead>
           <TableHead sortDirection={sortDirectionOf(state, "createdAt")}>
-            <Link href={buildSortHref(state, "createdAt")} className={sortLinkClasses}>
+            <SortHeaderLink
+              coluna="createdAt"
+              hrefInicial={buildSortHref(state, "createdAt")}
+              direcao={sortDirectionOf(state, "createdAt")}
+            >
               Cadastro
-              <SortIndicator direction={sortDirectionOf(state, "createdAt")} />
-            </Link>
+            </SortHeaderLink>
           </TableHead>
           <TableHead srOnly>Abrir detalhe</TableHead>
         </TableRow>

@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import type { ClientSortBy, SortDirection } from "@repo/contracts";
-import { buildClientsHref, estadoDaUrlAgora, parseClientsState } from "./list-url";
+import { parseClientsState, proximoHref } from "./list-url";
 
 /**
  * Ordenação no CELULAR.
@@ -55,12 +55,7 @@ export function SortSelect() {
       // estado vem da URL corrente, não de prop do servidor: um termo digitado
       // há 200ms já está lá e não pode ser perdido aqui.
       router.push(
-        buildClientsHref({
-          ...estadoDaUrlAgora(),
-          sortBy: opcao.sortBy,
-          sortDir: opcao.sortDir,
-          page: 1,
-        }),
+        proximoHref({ sortBy: opcao.sortBy, sortDir: opcao.sortDir, page: 1 }),
       );
     });
   }

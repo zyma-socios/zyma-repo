@@ -6,9 +6,9 @@ import { Search, X } from "lucide-react";
 import { Input } from "@repo/ui/input";
 import {
   MAX_SEARCH,
-  buildClientsHref,
-  estadoDaUrlAgora,
+  estadoAtualDaLista,
   parseClientsState,
+  proximoHref,
 } from "./list-url";
 
 /**
@@ -21,19 +21,16 @@ import {
  * `router.replace`, não `push`: buscar não é navegar. Com `push`, voltar de uma
  * busca de oito letras exigiria oito toques no botão de voltar.
  *
- * ## A corrida com os outros controles, e como ela morre
+ * ## Por que o destino sai de `proximoHref`, e não da URL
  *
- * O href é montado a partir da URL CORRENTE (`useSearchParams`), nunca do
- * estado que o servidor entregou. Reconstruir a partir do prop do servidor
- * parece equivalente e não é: ele só muda depois de um round-trip (~255ms
- * nesta tela), e o timer dispara aos 350ms de qualquer jeito. Quem digitasse e
- * ordenasse em seguida veria a ordenação ser desfeita — o `replace` escreveria
- * por cima com a URL velha.
+ * Nem do prop do servidor, nem de `window.location`: os dois ficam para trás
+ * durante o round-trip (piso de ~255ms nesta tela). O `proximoHref` monta a
+ * partir da última intenção registrada, tenha ela commitado ou não — é o que
+ * faz este campo enxergar uma ordenação escolhida há 100ms e o cabeçalho
+ * enxergar um termo digitado há 100ms.
  *
- * O `blur` fecha o resto da janela: clicar ou tabular para outro controle tira
- * o foco do campo, e aí a busca navega na hora em vez de esperar o timer. Como
- * todo caminho até outro controle passa por aqui, a disputa deixa de existir
- * no uso real.
+ * O `blur` complementa: sair do campo despacha na hora em vez de esperar o
+ * timer, então o gesto de ir mexer noutro controle não deixa nada pendurado.
  */
 
 const NUM_FMT = new Intl.NumberFormat("pt-BR");
@@ -70,13 +67,13 @@ export function SearchInput({
   }, [termoNaUrl]);
 
   function navegar(termo: string) {
-    // Lê a URL no MOMENTO da navegação, do navegador e não do render: entre a
-    // tecla e o disparo cabe a navegação de outro controle.
-    const atual = estadoDaUrlAgora();
-    if (termo === atual.search) return;
+    // `estadoAtualDaLista` inclui a navegação EM VOO: entre a tecla e o
+    // disparo cabe outro controle ter navegado, e a URL do navegador só reflete
+    // isso depois do round-trip.
+    if (termo === estadoAtualDaLista().search) return;
     startTransition(() => {
       // Buscar reseta a página: `?p=4` de outro recorte não sobrevive.
-      router.replace(buildClientsHref({ ...atual, search: termo, page: 1 }));
+      router.replace(proximoHref({ search: termo, page: 1 }));
     });
   }
 
