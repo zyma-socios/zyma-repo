@@ -5,6 +5,7 @@ import Link from "next/link";
 import { SortIndicator } from "@repo/ui/table";
 import type { ClientSortBy, SortDirection } from "@repo/contracts";
 import { estadoAtualDaLista, proximoHref } from "./list-url";
+import { useSincronizaListaUrl } from "./use-sincroniza-lista";
 
 /**
  * Cabeçalho de coluna ordenável.
@@ -33,6 +34,7 @@ export function SortHeaderLink({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  useSincronizaListaUrl();
 
   function proximaDirecao(): SortDirection {
     const atual = estadoAtualDaLista();

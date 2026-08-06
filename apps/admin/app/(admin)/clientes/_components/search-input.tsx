@@ -10,8 +10,8 @@ import {
   limparNavegacaoPendente,
   parseClientsState,
   proximoHref,
-  sincronizarNavegacaoPendente,
 } from "./list-url";
+import { useSincronizaListaUrl } from "./use-sincroniza-lista";
 
 /**
  * Busca textual por nome, slug e CNPJ (A3 do DESIGN-ADMIN).
@@ -63,31 +63,19 @@ export function SearchInput({
   const [isPending, startTransition] = useTransition();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useSincronizaListaUrl();
+
   /*
-   * Este componente está sempre montado na lista, então é dele o trabalho de
-   * manter a intenção de navegação honesta:
-   *
-   * - ao MONTAR, zera. Uma visita nova à tela (voltar do detalhe, clicar
-   *   "Clientes" no menu) não pode herdar o que ficou pendurado da anterior —
-   *   era assim que uma ordenação abandonada voltava sozinha.
-   * - a cada mudança de URL, reavalia. É o que CONSOME a intenção no commit,
-   *   em vez de deixá-la esperando o próximo controle tropeçar nela.
+   * Zerar ao MONTAR é responsabilidade deste componente porque ele nasce junto
+   * com a tela: uma visita nova à lista (voltar do detalhe, clicar "Clientes"
+   * no menu) não pode herdar o que ficou pendurado da visita anterior. Nos
+   * outros controles isso seria errado — a paginação, por exemplo, aparece e
+   * some conforme o número de páginas, e limpar no mount dela mataria uma
+   * intenção legítima em voo.
    */
   useEffect(() => {
     limparNavegacaoPendente();
   }, []);
-
-  /*
-   * A chave é a querystring em TEXTO, não o objeto do `useSearchParams`.
-   * Depender do objeto rodaria o efeito a cada render (cada chamada devolve
-   * uma instância nova), e o `setValor` abaixo apagaria o que a pessoa está
-   * digitando, letra a letra.
-   */
-  const urlKey = searchParams.toString();
-
-  useEffect(() => {
-    sincronizarNavegacaoPendente();
-  }, [urlKey]);
 
   // Sincroniza quando a URL muda por fora (voltar/avançar, limpar filtros).
   useEffect(() => {

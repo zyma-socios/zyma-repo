@@ -143,14 +143,24 @@ type NavegacaoPendente = {
 let pendente: NavegacaoPendente | null = null;
 
 /**
- * Teto de vida da intenção.
+ * Teto de vida da intenção — e ele é BACKSTOP, não a guarda principal.
  *
- * O round-trip desta tela tem piso medido de ~255ms. Um segundo e meio cobre
- * um p95 ruim com folga e ainda assim é curto demais para atravessar um gesto
- * humano — ler a tela, apertar voltar e começar a digitar não acontece em
- * 1,5s. É a única das três guardas que não depende de nada externo.
+ * Começou em 1,5s, calibrado contra o piso medido do round-trip (~255ms). O
+ * gate mostrou que piso não diz nada sobre cauda: este painel roda contra um
+ * Neon que suspende conexão por inatividade, e cada leitura carrega um INSERT
+ * de auditoria (149ms medidos). A primeira busca da sessão — conexão fria,
+ * função fria — é a candidata natural a passar de 1,5s, e é a primeira coisa
+ * que alguém faz ao abrir a tela. Com o teto curto, o termo digitado era
+ * descartado exatamente quando a tela demorava, que é quando a pessoa mais
+ * mexe em outro controle.
+ *
+ * Dez segundos porque quem realmente descarta a intenção são as outras duas
+ * guardas — consumo no destino e `popstate` —, e as duas agora rodam a partir
+ * de QUALQUER controle da lista montado (`useSincronizaListaUrl`). O teto só
+ * existe para o caso em que nenhuma delas viu nada acontecer, e aí é melhor
+ * ele ser largo o bastante para não atropelar uma navegação lenta legítima.
  */
-const TTL_MS = 1_500;
+const TTL_MS = 10_000;
 
 function urlAtual(): string {
   return `${window.location.pathname}${window.location.search}`;

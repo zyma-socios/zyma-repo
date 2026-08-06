@@ -11,6 +11,7 @@ import {
 } from "@repo/ui/select";
 import type { ClientSortBy, SortDirection } from "@repo/contracts";
 import { parseClientsState, proximoHref } from "./list-url";
+import { useSincronizaListaUrl } from "./use-sincroniza-lista";
 
 /**
  * Ordenação no CELULAR.
@@ -45,6 +46,7 @@ export function SortSelect() {
   const searchParams = useSearchParams();
   const state = parseClientsState((k) => searchParams.get(k));
   const labelId = useId();
+  useSincronizaListaUrl();
   const [isPending, startTransition] = useTransition();
 
   function onChange(valor: string) {

@@ -14,6 +14,7 @@ import {
   type SubscriptionStatus,
 } from "@repo/contracts";
 import { parseClientsState, proximoHref } from "./list-url";
+import { useSincronizaListaUrl } from "./use-sincroniza-lista";
 
 /**
  * Filtro por status de assinatura (US2). O estado mora na URL (`?status=`), não
@@ -40,6 +41,7 @@ export function StatusFilter() {
   const searchParams = useSearchParams();
   const state = parseClientsState((k) => searchParams.get(k));
   const labelId = useId();
+  useSincronizaListaUrl();
   const [isPending, startTransition] = useTransition();
 
   function onChange(next: string) {

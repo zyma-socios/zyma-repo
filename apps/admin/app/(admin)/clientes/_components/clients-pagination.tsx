@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Pagination } from "@repo/ui/pagination";
 import { buildClientsHref, proximoHref, type ClientsListState } from "./list-url";
+import { useSincronizaListaUrl } from "./use-sincroniza-lista";
 
 /**
  * Paginação da lista de clientes.
@@ -27,6 +28,7 @@ export function ClientsPagination({
   total: number;
 }) {
   const router = useRouter();
+  useSincronizaListaUrl();
 
   return (
     <div

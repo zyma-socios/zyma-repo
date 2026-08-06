@@ -85,55 +85,82 @@ afterEach(() => {
 
 
 /**
- * NOTA DE MODELO, acrescentada ao fechar o achado.
+ * NOTA DE MODELO — reescrita ao fechar o achado, e a segunda versão importa.
  *
- * `commitar()` + `irPara()` mudam a URL sem re-render e sem `popstate` — não
- * existe navegação real do Next assim: um commit re-renderiza a rota, e o
- * botão voltar dispara `popstate`. O modelo é deliberadamente MAIS hostil que
- * a realidade, e é bom que seja: as três guardas do `list-url` foram
- * dimensionadas para sobreviver a ele.
+ * `commitar()` + `irPara()` mudam a URL sem re-render e sem `popstate`. Não
+ * existe navegação real do Next assim: um commit RE-RENDERIZA a rota, e o
+ * botão voltar dispara `popstate`. O modelo é mais hostil que a realidade.
  *
- * O que o modelo não consegue simular é o TEMPO. Voltar para a lista e
- * começar a digitar é um gesto humano de vários segundos; com fake timers, o
- * relógio fica parado em zero. Por isso os casos abaixo avançam o relógio
- * explicitamente — não para "fazer passar", mas porque um cenário que leva
- * segundos precisa ser modelado com segundos. O caso que NÃO avança está
- * logo abaixo, e prova que dentro da janela do round-trip a intenção continua
- * valendo (que é a razão de ela existir).
+ * A primeira tentativa compensou essa hostilidade com TEMPO — dois segundos
+ * antes de cada "voltar", com o argumento de que o gesto humano leva isso. O
+ * gate derrubou, e com razão: o que faltava ao modelo era re-render, não
+ * relógio. Compensando com tempo, os quatro casos passavam a provar o TTL, e
+ * só ele — apagar o consumo no destino e o listener de `popstate` deixaria os
+ * quatro VERDES. A regressão parava de travar a ressurreição que ela existe
+ * para travar.
+ *
+ * Agora o commit é modelado como é: URL nova mais re-render, relógio parado.
+ * Assim cada caso exercita a guarda certa, e o TTL fica isolado no seu próprio
+ * teste, mais abaixo.
  */
-const GESTO_HUMANO_MS = 2_000;
+
+
+/**
+ * As telas dos casos, como funções: cada render relê o estado do SERVIDOR, que
+ * é exatamente o que acontece quando um commit de navegação re-renderiza a
+ * rota. É esse re-render que consome a intenção pendente.
+ */
+function TelaBuscaEOrdenacao() {
+  return (
+    <>
+      <SearchInput totalResultados={40} />
+      <SortHeaderLink
+        coluna="name"
+        hrefInicial={buildSortHref(estadoDoServidor(), "name")}
+        direcao="none"
+      >
+        Cliente
+      </SortHeaderLink>
+    </>
+  );
+}
+
+function TelaOrdenacaoEPaginacao() {
+  return (
+    <>
+      <SortHeaderLink
+        coluna="name"
+        hrefInicial={buildSortHref(estadoDoServidor(), "name")}
+        direcao="none"
+      >
+        Cliente
+      </SortHeaderLink>
+      <ClientsPagination state={estadoDoServidor()} totalPages={3} total={500} />
+    </>
+  );
+}
 
 describe("SABOTAGEM: voltar para a URL DE ORIGEM da navegação", () => {
   it("a ordenação abandonada no voltar é ressuscitada pela busca seguinte", () => {
-    render(
-      <>
-        <SearchInput totalResultados={40} />
-        <SortHeaderLink
-          coluna="name"
-          hrefInicial={buildSortHref(estadoDoServidor(), "name")}
-          direcao="none"
-        >
-          Cliente
-        </SortHeaderLink>
-      </>,
-    );
+    const { rerender } = render(<TelaBuscaEOrdenacao />);
 
     // 1. Usuário ordena por Nome. Isto REGISTRA a intenção com origemUrl="/clientes".
     act(() => fireEvent.click(screen.getByRole("link", { name: /Cliente/ })));
     expect(ultimoDestino()).toBe("/clientes?sort=name&dir=asc");
 
-    // 2. O servidor responde: a URL vira o destino.
+    // 2. O servidor responde: a URL vira o destino E a rota re-renderiza.
+    //    É esse re-render que consome a intenção — não a passagem do tempo.
     act(() => commitar());
+    rerender(<TelaBuscaEOrdenacao />);
     expect(window.location.search).toBe("?sort=name&dir=asc");
 
     // 3. Usuário aperta VOLTAR. A URL retorna a "/clientes" — a lista some da
     //    ordenação por nome e volta para "mais recentes". Recorte ABANDONADO.
-    act(() => {
-      vi.advanceTimersByTime(GESTO_HUMANO_MS);
-      irPara("/clientes");
-    });
+    act(() => irPara("/clientes"));
+    rerender(<TelaBuscaEOrdenacao />);
 
-    // 4. Agora ele busca. Nenhuma navegação está em voo.
+    // 4. Agora ele busca. Nenhuma navegação está em voo. Relógio parado em
+    //    zero de propósito: quem fecha aqui é o consumo no destino.
     digitar("aurora");
     act(() => vi.advanceTimersByTime(350));
 
@@ -154,12 +181,21 @@ describe("SABOTAGEM: voltar para a URL DE ORIGEM da navegação", () => {
 
     act(() => fireEvent.click(screen.getByRole("link")));
     act(() => commitar()); // URL = /clientes?sort=name&dir=asc
-    act(() => {
-      vi.advanceTimersByTime(GESTO_HUMANO_MS);
-      irPara("/clientes"); // VOLTAR: servidor volta a createdAt desc
-    });
 
-    // O servidor re-renderiza o cabeçalho anunciando "não ordenado por mim".
+    // O commit re-renderiza (é o que consome a intenção)…
+    rerender(
+      <SortHeaderLink
+        coluna="name"
+        hrefInicial={buildSortHref(estadoDoServidor(), "name")}
+        direcao="none"
+      >
+        Cliente
+      </SortHeaderLink>,
+    );
+
+    // …e então o usuário VOLTA: o servidor renderiza de novo em createdAt desc,
+    // e o cabeçalho volta a anunciar "não ordenado por mim".
+    act(() => irPara("/clientes"));
     rerender(
       <SortHeaderLink
         coluna="name"
@@ -185,9 +221,9 @@ describe("SABOTAGEM: voltar para a URL DE ORIGEM da navegação", () => {
     act(() => commitar());
 
     // Usuário abre um cliente e depois clica em "Clientes" no menu lateral.
+    // Aqui quem fecha é a limpeza no MOUNT: sair da rota desmonta a lista.
     cleanup();
     act(() => {
-      vi.advanceTimersByTime(GESTO_HUMANO_MS);
       irPara("/clientes/org_abc");
       irPara("/clientes");
     });
@@ -200,25 +236,13 @@ describe("SABOTAGEM: voltar para a URL DE ORIGEM da navegação", () => {
   });
 
   it("a paginação também herda o recorte abandonado", () => {
-    render(
-      <>
-        <SortHeaderLink
-          coluna="name"
-          hrefInicial={buildSortHref(estadoDoServidor(), "name")}
-          direcao="none"
-        >
-          Cliente
-        </SortHeaderLink>
-        <ClientsPagination state={estadoDoServidor()} totalPages={3} total={500} />
-      </>,
-    );
+    const { rerender } = render(<TelaOrdenacaoEPaginacao />);
 
     act(() => fireEvent.click(screen.getByRole("link", { name: /Cliente/ })));
     act(() => commitar());
-    act(() => {
-      vi.advanceTimersByTime(GESTO_HUMANO_MS);
-      irPara("/clientes");
-    });
+    rerender(<TelaOrdenacaoEPaginacao />);
+    act(() => irPara("/clientes"));
+    rerender(<TelaOrdenacaoEPaginacao />);
 
     const p2 = screen
       .getAllByRole("link")
@@ -336,6 +360,28 @@ describe("as três guardas, uma a uma", () => {
     expect(ultimoDestino()).toBe("/clientes?q=aurora");
   });
 
+  it("uma navegação LENTA mas legítima não é atropelada pelo teto", () => {
+    // O teto começou em 1,5s e cortava aqui: 1,6s de round-trip é plausível na
+    // primeira busca da sessão (conexão fria + INSERT de auditoria), e o termo
+    // digitado era descartado justamente quando a tela demorava.
+    render(
+      <>
+        <SearchInput totalResultados={40} />
+        <SortHeaderLink coluna="name" hrefInicial="/clientes?sort=name&dir=asc" direcao="none">
+          Cliente
+        </SortHeaderLink>
+      </>,
+    );
+
+    digitar("aurora");
+    act(() => fireEvent.blur(screen.getByLabelText("Buscar cliente")));
+    act(() => vi.advanceTimersByTime(1_600)); // servidor lento, nada commitou
+    act(() => fireEvent.click(screen.getByRole("link", { name: /Cliente/ })));
+
+    expect(ultimoDestino()).toContain("q=aurora");
+    expect(ultimoDestino()).toContain("sort=name");
+  });
+
   it("DENTRO da janela do round-trip a intenção continua valendo", () => {
     // A contra-prova das guardas: elas não podem matar o caso que justifica a
     // existência do mecanismo — dois controles dentro do mesmo round-trip.
@@ -370,7 +416,7 @@ describe("as três guardas, uma a uma", () => {
 
     digitar("aurora");
     act(() => fireEvent.blur(screen.getByLabelText("Buscar cliente")));
-    act(() => vi.advanceTimersByTime(2_000)); // além do TTL
+    act(() => vi.advanceTimersByTime(11_000)); // além do TTL
     act(() => fireEvent.click(screen.getByRole("link", { name: /Cliente/ })));
 
     expect(ultimoDestino()).not.toContain("q=aurora");
