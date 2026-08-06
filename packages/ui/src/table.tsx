@@ -380,7 +380,13 @@ export function TableCell({
     <td
       role="cell"
       className={cn(
-        "flex items-baseline justify-between gap-3 py-1 text-small text-text",
+        // `break-words` no card: `sm:truncate` resolve o texto com espaços, mas
+        // não um token contíguo — e-mail, slug, URL. Medido no card de 375px:
+        // 28 caracteres sem espaço nem hífen já estouram o container, 71
+        // estouram em 268px. Nenhum dado real chega perto hoje (o maior token
+        // da base tem 15), mas o campo aceita 200 sem exigir espaço, e o custo
+        // de prevenir é uma classe.
+        "flex items-baseline justify-between gap-3 py-1 text-small text-text [&_*]:break-words",
         mobile === "primary" && "pb-2 text-body font-medium",
         "sm:table-cell sm:px-4 sm:py-3 sm:align-middle sm:text-small sm:font-normal",
         numeric && "sm:text-right sm:tabular-nums",

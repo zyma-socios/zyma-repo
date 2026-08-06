@@ -53,7 +53,13 @@ Nos sprints 1 e 5 o `design-review` aparece como avaliador porque a entrega **é
 model Announcement {
   id               String   @id @default(cuid())
   title            String
+  /// TEXTO PURO (D56). Nunca markdown, nunca HTML — vai renderizado no app
+  /// de toda a base, e escapar por JSX é o que elimina o XSS na raiz.
   body             String
+  /// Par OPCIONAL de link. Andam juntos ou nenhum dos dois. `linkUrl` é
+  /// validada por `new URL()` e só aceita https: — barra javascript:/data:.
+  linkLabel        String?
+  linkUrl          String?
   kind             AnnouncementKind
   /// { tipo: 'TODOS' } | { tipo: 'PLANO', planos: string[] }
   /// | { tipo: 'STATUS_ASSINATURA', status: string[] }
@@ -213,9 +219,11 @@ packages/db/prisma/migrations/<ts>_avisos/
 ## Sprint 1 — Fundação de design system: tabela e gráfico  `risco: baixo` `pré-req: —`
 
 **Input:** ui_referencia · código atual de `clients-table.tsx` e dos dois gráficos de `(admin)/page.tsx` · `theme.css`
-**Coder:** `frontend-developer` · **Progress:** pending · **Release:** não
+**Coder:** `frontend-developer` · **Progress:** done *(evaluator, 06/08/2026 — 2ª rodada)* · **Release:** não
 **Evaluator:** `design-review` — clientes antes/depois lado a lado; checklist §4; teclado com `aria-sort`; slots de vazio e loading; 375px real; **dark mode nos gráficos**
-**Gates:** `testar-sistema:features` · `conserta-design-ruim` · `acessibilidade`
+**Gates:** `testar-sistema:features` 🟢 · `conserta-design-ruim` 🟢 · `acessibilidade` 🟢 — resultados e corroboração em `sprints[0].gates_resultado` do `.json`
+
+> **Fechamento (06/08/2026).** Os dois motivos da reprovação de 04/08 estão fechados e reproduzidos: os três gates têm dono e resultado verde (dois com artefato durável em `docs/BUGS.md` — B48 e B49), e o estouro de 375px foi medido em zero nos dois temas com nome de 66 caracteres e slug de 61. Sete dos oito acceptance criteria passaram com evidência do evaluator. **Pendências que saem do sprint, não bloqueantes:** (1) o critério "lado a lado com o antes" continua **não executado** — o B47 já não bloqueia (corrigido em 05/08, migration aplicada), mas a verificação exige autenticar e capturar tela, e fica com **dono humano**; (2) achado novo 🟡 — token contíguo de ~28+ caracteres sem espaço nem hífen ainda estoura o card em 375px (falta `break-words`), **não alcançável na base real** (maior token hoje: 15 caracteres); (3) `ui_referencia.restricao` e o sprint 5 continuam mandando "DECIDIR P20", que a **D55 já resolveu** — a SPEC se contradiz sozinha e isso é tarefa de `docs-writer`/`product-manager`.
 
 > **Nota de sequência:** o gráfico (**D55**) estava previsto para o sprint 5, na revisão de design. **Movido para cá** — é a mesma natureza de trabalho (primitivo de design system em `packages/ui`), o mesmo coder, e evita introduzir dependência nova **no meio** de uma revisão. Quando o sprint 5 chegar, a ferramenta já existe e a revisão só usa.
 
@@ -455,7 +463,7 @@ packages/db/prisma/migrations/<ts>_avisos/
 | # | Sprint · Feature | Pergunta | Impacto |
 |---|---|---|---|
 | ~~P20~~ | 5 · 5.1 | ~~Biblioteca de gráfico agora, ou os dois seguem como `<div>`?~~ | ✅ **resolvida 31/07** → **D55**, e o trabalho foi movido para o **sprint 1** |
-| P21 | 2 · 2.1 | Quer saber quem leu cada aviso (`AnnouncementRead`)? | baixo — sem ela, o dispensar vive em `localStorage` |
+| ~~P21~~ | 2 · 2.1 | ~~Quer saber quem leu cada aviso?~~ | ✅ **resolvida 31/07** → **sim, tabela no banco**. Ver a nota de desenho sobre `tenantId` + RLS |
 | P22 | 3 · 3.2 | Chamado de clínica cancelada continua na fila ou vai para arquivo? | baixo |
 | ~~P23~~ | 4 · 4.1 | ~~Quem pode criar cupom?~~ | ✅ **resolvida 31/07** → **D54**: qualquer `AdminUser`. O gatilho de DIV1 segue igual |
 
