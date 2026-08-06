@@ -65,6 +65,61 @@
    * visão, e "passa raspando" não é o alvo.
    */
   --ring: rgba(0, 105, 72, 0.75);
+
+  /*
+   * Tabela (D52). Dois tokens, e o motivo de serem DOIS: a zebra e o hover
+   * não podem ser a mesma cor. Antes do table.tsx a linha usava --surface-2
+   * no hover, e é o mesmo tom do cabeçalho; se a zebra também fosse
+   * --surface-2, passar o mouse sobre uma linha ímpar não mudaria nada e a
+   * linha par pareceria permanentemente sob o cursor.
+   *
+   * A mistura era 45%, e o gate mediu o resultado in situ: 1,01:1 contra a
+   * linha vizinha, ou seja, zebra que não existe. Dois erros somados — a
+   * proporção baixa demais, e a tabela renderizando sobre --bg em vez de
+   * --surface (o container não tinha fundo), o que fazia a listra sair mais
+   * CLARA que a base, ao contrário da intenção. O container ganhou
+   * `bg-surface` no table.tsx; aqui a mistura vai a 75%.
+   */
+  --table-zebra: color-mix(in srgb, var(--surface-2) 75%, var(--surface));
+  --table-row-hover: var(--surface-2);
+
+  /*
+   * Séries de gráfico (D55). O critério inegociável da decisão é que cor de
+   * série venha de token — a lib consome `var(--chart-N)` e nunca vê um hex.
+   *
+   * As cinco saem da paleta que já existe (primary, mint, info, âmbar de
+   * texto) mais UMA violeta nova, porque quatro tons e todos esverdeados não
+   * se distinguem numa série categórica. Todas precisam passar de 3:1 sobre a
+   * superfície do card (WCAG 1.4.11 — barra de gráfico é elemento gráfico
+   * essencial, não decoração).
+   *
+   * Contrastes MEDIDOS sobre --surface (#ffffff), não estimados:
+   * 6,74:1 · 3,55:1 · 6,52:1 · 5,91:1 · 6,46:1.
+   *
+   * A série 2 era o --mint cru (#34b27b): 2,69:1, REPROVA o mínimo de 3:1.
+   * A revisão de design do sprint 1 escureceu o mesmo matiz até 3,55:1, com
+   * margem em vez do mínimo raspado (#2AA871 daria 3,03:1) — mesma régua que
+   * o --ring já segue acima. No escuro o mint continua sendo o #34b27b, que
+   * lá dá 6,35:1.
+   *
+   * DÍVIDA para o dono da paleta: no claro, séries 1, 3, 4 e 5 estão todas
+   * entre 5,9 e 6,7 de contraste, ou seja, distinguem-se só por MATIZ. Em
+   * escala de cinza (ou para deuteranopia) 1 e 3 ficam a 1,03:1 uma da outra.
+   * Enquanto só --chart-1 é consumida isso não aparece; a primeira tela com
+   * duas séries precisa da paleta revisitada por variação de luminosidade.
+   *
+   * Ordem importa: o call-site que usa uma série só usa --chart-1, e é por
+   * isso que a primeira é a cor da marca.
+   */
+  --chart-1: #006948;
+  --chart-2: #2a9a68;
+  --chart-3: #185fa5;
+  --chart-4: #8a5a12;
+  --chart-5: #6b4fa0;
+  /* Grade e eixo não são série: seguem a borda e o texto secundário, para o
+     gráfico não virar uma ilha com régua própria dentro do card. */
+  --chart-grid: var(--border);
+  --chart-axis: var(--muted);
 }
 
 .dark {
@@ -95,6 +150,27 @@
   --input-border: #42715c;
   /* Era rgba(94,224,164,0.18) → 1,51:1. Agora 4,01:1 (WCAG 2.4.7/1.4.11). */
   --ring: rgba(94, 224, 164, 0.55);
+
+  /* Tabela: mesma fórmula do claro. No escuro a zebra CLAREIA a linha, e é
+     por isso que ela é derivada e não um hex — inverter o par surface/
+     surface-2 já basta para o ritmo funcionar nos dois temas. */
+  --table-zebra: color-mix(in srgb, var(--surface-2) 75%, var(--surface));
+  --table-row-hover: var(--surface-2);
+
+  /*
+   * Séries no escuro. Não são as mesmas cores com opacidade: o verde escuro
+   * da marca (#006948) sobre #181d19 dá 1,7:1 e some. Cada série tem o par
+   * claro correspondente, do mesmo jeito que --primary já inverte aqui.
+   * Contrastes MEDIDOS sobre --surface (#181d19), todos acima de 3:1:
+   * 10,32:1 · 6,35:1 · 8,12:1 · 9,97:1 · 8,11:1.
+   */
+  --chart-1: #5ee0a4;
+  --chart-2: #34b27b;
+  --chart-3: #85b7eb;
+  --chart-4: #f0c000;
+  --chart-5: #c3a5f0;
+  --chart-grid: var(--border);
+  --chart-axis: var(--muted);
 }
 
 /*
@@ -140,6 +216,16 @@
   --color-input-bg: var(--input-bg);
   --color-input-border: var(--input-border);
   --color-ring: var(--ring);
+  --color-table-zebra: var(--table-zebra);
+  --color-table-row-hover: var(--table-row-hover);
+  /* Registrados aqui para o call-site poder escrever `bg-chart-1` numa legenda
+     ou num marcador. A lib de gráfico NÃO usa estes: ela recebe
+     `var(--chart-N)` cru em fill/stroke, porque SVG não lê classe do Tailwind. */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 

@@ -34,6 +34,17 @@ export interface PaginationProps {
   label: string;
   /** Total de itens no filtro inteiro (não na página). */
   total?: number;
+  /**
+   * Anunciar a contagem numa região viva. Ligado por padrão, porque na maioria
+   * das listas esta é a ÚNICA região viva da tela.
+   *
+   * Desligue quando o call-site já tiver a sua — duas regiões dizendo a mesma
+   * coisa em frases diferentes fazem o leitor de tela repetir a contagem a cada
+   * busca. É o caso da lista de clientes do admin, onde o anúncio mora no campo
+   * de busca justamente para sobreviver aos desfechos em que ESTE componente
+   * não existe (uma página só, ou zero resultados).
+   */
+  announce?: boolean;
   className?: string;
 }
 
@@ -61,6 +72,7 @@ export function Pagination({
   hrefFor,
   label,
   total,
+  announce = true,
   className,
 }: PaginationProps) {
   if (totalPages <= 1) return null;
@@ -73,7 +85,7 @@ export function Pagination({
       aria-label={`Paginação de ${label}`}
       className={cn("flex flex-wrap items-center justify-between gap-3", className)}
     >
-      <p className="text-sm text-text-2" aria-live="polite">
+      <p className="text-sm text-text-2" aria-live={announce ? "polite" : undefined}>
         Página {page} de {totalPages}
         {typeof total === "number" ? ` · ${total} ${label} no filtro` : null}
       </p>

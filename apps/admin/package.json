@@ -10,7 +10,10 @@
     "lint": "node scripts/check-admin-access.mjs && eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit",
     "admin:auth:generate": "npx @better-auth/cli@latest generate --config ./lib/admin-auth.ts --output ./.admin-auth-schema.prisma -y",
-    "admin:create-user": "tsx scripts/create-admin-user.mjs"
+    "admin:create-user": "tsx scripts/create-admin-user.mjs",
+    "admin:reset-password": "tsx scripts/reset-admin-password.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@repo/contracts": "workspace:*",
@@ -33,12 +36,17 @@
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
     "@types/node": "^22.15.3",
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "eslint": "^9.39.1",
+    "jsdom": "^29.1.1",
     "tsx": "^4",
-    "typescript": "5.9.2"
+    "typescript": "5.9.2",
+    "vitest": "^3.2.6"
   }
 }

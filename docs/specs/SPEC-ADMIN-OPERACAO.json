@@ -5,7 +5,7 @@
     "prd_ref": "docs/PRD-ADMIN.md",
     "prd_gap": "O PRD-ADMIN existente cobre o painel v1 (clientes, planos, métricas). Avisos, suporte e cupons NÃO estão nele — as decisões D50-D53 foram tomadas direto com o dono em 29/07/2026. Retroalimentar o PRD quando a fase fechar.",
     "status": "rascunho",
-    "atualizado_em": "2026-07-29",
+    "atualizado_em": "2026-08-06",
     "escopo": "Lançamento de avisos, controle do suporte, controle de cupons, revisão de UI/UX e pentest do painel.",
     "nao_escopo": "apps/web e apps/site — ver docs/specs/SPEC-WEB-SITE.json.",
     "dependencia_dura": "O sprint 3 (controle de suporte) depende de SupportTicket e SupportMessage, criados no sprint 4 de SPEC-WEB-SITE. Sem eles não há o que operar. Rodar esta SPEC antes daquela deixa a fase parada.",
@@ -68,6 +68,14 @@
       "dono": "Zyma (31/07/2026) — resolve P20"
     },
     {
+      "id": "D56",
+      "titulo": "Corpo do aviso é texto puro, com link em campos próprios",
+      "decisao": "`body` é TEXTO PURO — nunca markdown, nunca HTML. O link opcional vive em dois campos próprios (`linkLabel` e `linkUrl`), que andam juntos ou não existem.",
+      "razao": "O corpo é renderizado no app de TODA a base — é o vetor de XSS armazenado de maior alcance do painel. Texto puro escapado por JSX elimina a classe inteira na raiz, em vez de sanitizar depois. O link em campo próprio permite validar a URL com `new URL()` e aceitar só `https:`, barrando `javascript:` e `data:`.",
+      "dono": "Zyma (05/08/2026)",
+      "aviso_de_reconstrucao": "Entrada RECONSTRUÍDA em 06/08/2026 a partir do espelho .md, depois de um `git checkout` acidental descartar a versão original do .json no working tree. Os campos do schema (linkLabel/linkUrl e os doc-comments) foram recuperados FIÉIS ao espelho; título, decisão e razão foram reescritos a partir do que ele documenta. Quem escreveu a decisão original precisa revisar."
+    },
+    {
       "id": "D53",
       "titulo": "RBAC do admin vira pré-requisito de suporte com pessoa de fora",
       "decisao": "Não implementar RBAC nesta fase, mas bloquear a entrada da primeira pessoa de suporte até ele existir.",
@@ -83,7 +91,7 @@
   ],
   "data_models": {
     "formato": "prisma",
-    "schema": "/// Aviso de plataforma. GLOBAL de propósito: sem tenantId (D50). RLS não se\n/// aplica — a entrega é fan-out na LEITURA, o app resolve quais avisos valem\n/// para o tenant. Mesma justificativa de AdminAuditLog, que também é global.\nmodel Announcement {\n  id               String   @id @default(cuid())\n  title            String\n  body             String\n  kind             AnnouncementKind\n  /// { tipo: 'TODOS' } | { tipo: 'PLANO', planos: string[] }\n  /// | { tipo: 'STATUS_ASSINATURA', status: string[] }\n  audience         Json\n  startsAt         DateTime\n  endsAt           DateTime?\n  state            AnnouncementState @default(RASCUNHO)\n  /// AdminUser.id. Sem cascade: a autoria sobrevive à remoção da conta,\n  /// mesmo padrão de AdminAuditLog.\n  createdByAdminId String\n  createdAt        DateTime @default(now())\n  updatedAt        DateTime @updatedAt\n\n  reads AnnouncementRead[]\n\n  @@index([state, startsAt])\n}\n\n/// Só existe se P21 for SIM. Sem ela, o dispensar vive em localStorage.\nmodel AnnouncementRead {\n  id             String   @id @default(cuid())\n  announcementId String\n  userId         String\n  readAt         DateTime @default(now())\n\n  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)\n\n  @@unique([announcementId, userId])\n}\n\nenum AnnouncementKind {\n  NOVIDADE\n  MANUTENCAO\n  AVISO\n}\n\nenum AnnouncementState {\n  RASCUNHO\n  PUBLICADO\n  ARQUIVADO\n}",
+    "schema": "/// Aviso de plataforma. GLOBAL de propósito: sem tenantId (D50). RLS não se\n/// aplica — a entrega é fan-out na LEITURA, o app resolve quais avisos valem\n/// para o tenant. Mesma justificativa de AdminAuditLog, que também é global.\nmodel Announcement {\n  id               String   @id @default(cuid())\n  title            String\n  /// TEXTO PURO (D56). Nunca markdown, nunca HTML — vai renderizado no app\n  /// de toda a base, e escapar por JSX é o que elimina o XSS na raiz.\n  body             String\n  /// Par OPCIONAL de link. Andam juntos ou nenhum dos dois. `linkUrl` é\n  /// validada por `new URL()` e só aceita https: — barra javascript:/data:.\n  linkLabel        String?\n  linkUrl          String?\n  kind             AnnouncementKind\n  /// { tipo: 'TODOS' } | { tipo: 'PLANO', planos: string[] }\n  /// | { tipo: 'STATUS_ASSINATURA', status: string[] }\n  audience         Json\n  startsAt         DateTime\n  endsAt           DateTime?\n  state            AnnouncementState @default(RASCUNHO)\n  /// AdminUser.id. Sem cascade: a autoria sobrevive à remoção da conta,\n  /// mesmo padrão de AdminAuditLog.\n  createdByAdminId String\n  createdAt        DateTime @default(now())\n  updatedAt        DateTime @updatedAt\n\n  reads AnnouncementRead[]\n\n  @@index([state, startsAt])\n}\n\n/// Quem leu cada aviso (P21 resolvida em 31/07: SIM). Sem ela o dispensar\n/// viveria em localStorage e não sobreviveria a troca de dispositivo.\nmodel AnnouncementRead {\n  id             String   @id @default(cuid())\n  announcementId String\n  userId         String\n  readAt         DateTime @default(now())\n\n  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)\n\n  @@unique([announcementId, userId])\n}\n\nenum AnnouncementKind {\n  NOVIDADE\n  MANUTENCAO\n  AVISO\n}\n\nenum AnnouncementState {\n  RASCUNHO\n  PUBLICADO\n  ARQUIVADO\n}",
     "relacoes": [
       "Announcement 1:N AnnouncementRead (onDelete: Cascade — leitura não existe sem aviso)",
       "Announcement N:1 AdminUser por createdByAdminId, SEM FK e SEM cascade — a autoria sobrevive à remoção da conta, mesmo padrão de AdminAuditLog (schema.prisma:1469-1471)",
@@ -234,8 +242,29 @@
       },
       "gates": ["testar-sistema:features", "conserta-design-ruim", "acessibilidade"],
       "gates_razao": "Sprint puramente frontend — injeta as duas skills de UI e o gate universal.",
+      "gates_resultado": {
+        "testar-sistema:features": "🟢 qa-tester (06/08/2026, 3ª rodada). Artefato durável: B48 em docs/BUGS.md. Provou contra o banco de dev que a paginação ordenada perdia e duplicava cliente sem desempate (25 de 80 rodadas no controle), que o `contains` do Prisma não escapa curinga de LIKE, e a perda determinística de estado por href congelado no DOM. Fechou os quatro com probes que isolam cada guarda com o relógio parado.",
+        "conserta-design-ruim": "🟢 design-review (06/08/2026, 2ª rodada). Artefato durável: B49 em docs/BUGS.md. Achou o `cn()` engolindo a escala tipográfica do DS — que já estava no ar, entregando o KPI do painel em 16px — e a zebra invisível no claro (1,01:1, com a listra saindo mais clara que a base).",
+        "acessibilidade": "🟢 design-review (06/08/2026, 3ª rodada), corroborado pelo evaluator com axe-core próprio contra a tabela real. Achou o foco caindo no <body> ao ordenar pelo celular (disabled no gatilho Radix), o resultado da busca não anunciado nos dois desfechos sem paginação, e a opacidade de pendência compondo a borda do campo, que está no mínimo exato da 1.4.11."
+      },
       "release": false,
-      "progress": "pending",
+      "progress": "done",
+      "avaliacao_fechada": {
+        "quando": "2026-08-06",
+        "por": "evaluator (2ª rodada; a 1ª, em 04/08, reprovou)",
+        "veredito": "7 dos 8 acceptance criteria passaram com evidência produzida pelo avaliador; 1 não executado, com dono humano.",
+        "nao_executado": "\"Tela de clientes visualmente igual ou melhor, lado a lado com o antes\" — exige autenticar no painel e capturar tela, e nenhum dos dois é coisa que o agente faça. O B47 já NÃO bloqueia (corrigido em 05/08, migration 20260805000000_admin_2fa_lockout aplicada). ~10 minutos de dono humano.",
+        "divergencias_arbitradas": [
+          "caso_positivo item 4 pede role/tabIndex no <tr>. A implementação NÃO faz, e está certa: o evaluator rodou axe nos dois desenhos — como está, zero violações; com <tr role=button tabIndex=0>, aria-required-children e aria-required-parent, ambos critical. O critério manda quebrar a acessibilidade e precisa ser reescrito para 'acionador nativo (<a>/<button>) na célula principal, com overlay estendendo o alvo à linha'.",
+          "acceptance criterion 'Enter e Space acionam' só é verdade para acionador <button>: link não aciona com Espaço, por desenho do HTML. Reescrever para 'acionador nativo respondendo conforme seu papel'.",
+          "ui_referencia.restricao e o sprint 5 ainda mandam DECIDIR P20, que a D55 resolveu em 31/07 — a SPEC se contradiz sozinha. Mesma defasagem em docs/DESIGN-ADMIN.md §7. Tarefa de docs-writer/product-manager."
+        ],
+        "fora_do_sprint_com_razao": [
+          "B48 — busca acento-sensível ('clinica' alcança 13 de 20 organizações) e CNPJ só encontrável com pontuação. Exige unaccent ou coluna normalizada: mudança de schema, não de sprint de design system.",
+          "B49 — 7 colunas dão 927px de largura intrínseca e rolam 243px num notebook de 1024px. Escolher qual coluna cai é decisão de densidade do painel inteiro, que é o sprint 5.",
+          "🟡 novo (06/08) — token contíguo de ~28+ caracteres sem espaço nem hífen estoura o card em 375px (falta break-words). NÃO alcançável na base real: maior token hoje tem 15 caracteres, e o schema aceita 200 sem exigir espaço."
+        ]
+      },
       "entregavel": "packages/ui/src/table.tsx exportado e consumido por clients-table.tsx, com a tela de clientes visualmente igual ou melhor e navegável por teclado. MAIS o wrapper de gráfico em packages/ui, com as variáveis de série no theme.css (light e dark), e os dois gráficos do Início migrados das <div> para ele — sem inventar visualização nova, só trocando o motor.",
       "risco": "baixo",
       "pre_requisito": null,

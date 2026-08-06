@@ -1,19 +1,42 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { PLANS } from "@repo/contracts";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  tableRowTrigger,
+} from "@repo/ui/table";
 import type { OrganizationListItem } from "@/lib/actions/clients";
 import { StatusBadge } from "./status-badge";
+import { buildSortHref, sortDirectionOf, type ClientsListState } from "./list-url";
+import { SortHeaderLink } from "./sort-header-link";
 
 /**
- * Tabela de clientes (US2). `@repo/ui` não tem `table.tsx`, então esta é uma
- * `<table>` nativa — os papéis de tabela vêm de graça do HTML semântico, mais
- * robusto do que reconstruir `role="table"/row/cell` à mão. Vai dentro de uma
- * região rolável rotulada (`aria-label` + `tabindex`) para o overflow no celular
- * ser navegável por teclado sem quebrar o layout da página.
+ * Tabela de clientes (US2). Migrada da `<table>` escrita à mão para o
+ * `Table` do design system (D52) — o comentário que antes documentava a
+ * ausência do componente virou esta linha.
  *
- * O nome de cada linha é o link para o detalhe; a `::after` transparente
- * estende o alvo de clique para a linha inteira sem tirar o link do fluxo
- * semântico (a célula continua sendo a âncora).
+ * O que a migração preserva de propósito: o nome de cada linha continua sendo
+ * o link para o detalhe, com o `::after` transparente estendendo o alvo à
+ * linha inteira (`tableRowTrigger`) — a célula continua sendo a âncora, o
+ * teclado continua funcionando e Ctrl+clique continua abrindo em outra aba.
+ *
+ * O que muda: abaixo de 640px a tabela vira cards empilhados em vez de rolar
+ * na horizontal (o padrão mobile do componente), e as linhas pares ganham a
+ * zebra do token. Sem cabeçalho fixo aqui: são 50 linhas por página, e o
+ * container rolável próprio criaria scroll aninhado sem resolver problema
+ * nenhum — `stickyHeader` existe no componente para as listas longas de
+ * verdade.
+ *
+ * A ordenação é por LINK, não por botão: o estado mora na URL (`?sort=&dir=`),
+ * então o recorte ordenado é compartilhável e o back do navegador desfaz. O
+ * `TableHead` cuida do `aria-sort`; o ícone vai DENTRO do link, senão ele fica
+ * fora do alvo de clique.
  */
 const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -22,84 +45,115 @@ const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
 });
 
-const th = "px-4 py-3 text-left text-overline uppercase text-muted";
-const td = "px-4 py-3 text-small text-text align-middle";
-
-export function ClientsTable({ items }: { items: OrganizationListItem[] }) {
+export function ClientsTable({
+  items,
+  state,
+}: {
+  items: OrganizationListItem[];
+  state: ClientsListState;
+}) {
   return (
-    <div
-      role="region"
-      aria-label="Lista de clientes"
-      tabIndex={0}
-      className="overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-    >
-      <table className="w-full min-w-[44rem] border-collapse">
-        <caption className="sr-only">
-          Clientes da Zyma com plano, status de assinatura, próxima cobrança e
-          número de membros. Selecione um cliente para ver o detalhe.
-        </caption>
-        <thead>
-          <tr className="border-b border-border bg-surface-2">
-            <th scope="col" className={th}>
-              Cliente
-            </th>
-            <th scope="col" className={th}>
-              Plano
-            </th>
-            <th scope="col" className={th}>
-              Status
-            </th>
-            <th scope="col" className={th}>
-              Próxima cobrança
-            </th>
-            <th scope="col" className={`${th} text-right`}>
-              Membros
-            </th>
-            <th scope="col" className={th}>
-              <span className="sr-only">Abrir detalhe</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr
-              key={item.tenantId}
-              className="group relative border-b border-border last:border-b-0 hover:bg-surface-2"
+    <Table label="Lista de clientes" zebra>
+      <TableCaption>
+        Clientes da Zyma com plano, status de assinatura, próxima cobrança,
+        número de membros e data de cadastro. As colunas Cliente e Cadastro são
+        ordenáveis. Selecione um cliente para ver o detalhe.
+      </TableCaption>
+      <TableHeader>
+        <TableRow>
+          {/* Só nome e cadastro são ordenáveis, e a razão está no
+              `ClientSortBySchema`: as duas vivem em `organization`, então o
+              banco ordena junto com skip/take. Plano, status e próxima
+              cobrança moram em `Subscription`, que não tem relação Prisma com
+              a organização — ordenar por elas obrigaria a carregar a base
+              inteira a cada página. */}
+          <TableHead sortDirection={sortDirectionOf(state, "name")}>
+            <SortHeaderLink
+              coluna="name"
+              hrefInicial={buildSortHref(state, "name")}
+              direcao={sortDirectionOf(state, "name")}
             >
-              <td className={td}>
-                <Link
-                  href={`/clientes/${item.tenantId}`}
-                  className="font-medium text-text after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring rounded-sm"
-                >
-                  {item.name}
-                </Link>
-                <span className="mt-0.5 block text-xs text-muted">{item.slug}</span>
-              </td>
-              <td className={td}>
-                {item.plan ? PLANS[item.plan].name : <span className="text-muted">—</span>}
-              </td>
-              <td className={td}>
-                <StatusBadge status={item.status} />
-              </td>
-              <td className={td}>
-                {item.currentPeriodEnd ? (
-                  DATE_FMT.format(item.currentPeriodEnd)
-                ) : (
-                  <span className="text-muted">—</span>
-                )}
-              </td>
-              <td className={`${td} text-right tabular-nums`}>{item.memberCount}</td>
-              <td className={`${td} w-10`}>
-                <ChevronRight
-                  aria-hidden
-                  className="size-4 text-muted transition-transform group-hover:translate-x-0.5"
-                  strokeWidth={1.5}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+              Cliente
+            </SortHeaderLink>
+          </TableHead>
+          <TableHead>Plano</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Próxima cobrança</TableHead>
+          <TableHead numeric>Membros</TableHead>
+          <TableHead sortDirection={sortDirectionOf(state, "createdAt")}>
+            <SortHeaderLink
+              coluna="createdAt"
+              hrefInicial={buildSortHref(state, "createdAt")}
+              direcao={sortDirectionOf(state, "createdAt")}
+            >
+              Cadastro
+            </SortHeaderLink>
+          </TableHead>
+          <TableHead srOnly>Abrir detalhe</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {items.map((item) => (
+          <TableRow key={item.tenantId} interactive>
+            {/* Truncar é SÓ do desktop (`sm:`), e o prefixo importa: nome de
+                clínica é campo livre e passa de 60 caracteres. Na tabela ele
+                precisa caber numa linha, senão a linha cresce de 64px para
+                106px e a varredura vertical — o ponto de ter uma tabela — se
+                perde. No card, `nowrap` sem breakpoint empurrava o conteúdo
+                para 548px dentro de um container de 325px: a PÁGINA não
+                estourava (o `overflow-x` do container escondia), mas o valor
+                da coluna Plano ia parar fora da tela. Card tem espaço
+                vertical de sobra; deixe o nome quebrar. */}
+            <TableCell mobile="primary" truncate title={item.name}>
+              <Link
+                href={`/clientes/${item.tenantId}`}
+                className={`block font-medium text-text sm:truncate ${tableRowTrigger}`}
+              >
+                {item.name}
+              </Link>
+              <span className="mt-0.5 block text-xs font-normal text-muted sm:truncate">
+                {item.slug}
+              </span>
+            </TableCell>
+            <TableCell label="Plano">
+              {item.plan ? (
+                PLANS[item.plan].name
+              ) : (
+                <span className="text-muted">—</span>
+              )}
+            </TableCell>
+            <TableCell label="Status">
+              <StatusBadge status={item.status} />
+            </TableCell>
+            <TableCell label="Próxima cobrança">
+              {item.currentPeriodEnd ? (
+                DATE_FMT.format(item.currentPeriodEnd)
+              ) : (
+                <span className="text-muted">—</span>
+              )}
+            </TableCell>
+            <TableCell numeric label="Membros">
+              {item.memberCount}
+            </TableCell>
+            {/* Fora do card: no celular ninguém varre uma lista procurando data
+                de cadastro, e a linha custava +29px por card (+13%) — sobre 50
+                clientes, ~1.450px de rolagem a mais. No desktop ela fica, que é
+                onde serve de segundo eixo de ordenação. */}
+            <TableCell mobile="hidden" label="Cadastro">
+              {DATE_FMT.format(item.createdAt)}
+            </TableCell>
+            {/* A seta é afordância de linha clicável: no card ela não tem
+                função, porque o card inteiro já é o alvo. */}
+            <TableCell mobile="hidden" className="sm:w-10">
+              <ChevronRight
+                aria-hidden
+                className="size-4 text-muted transition-transform group-hover:translate-x-0.5"
+                strokeWidth={1.5}
+              />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

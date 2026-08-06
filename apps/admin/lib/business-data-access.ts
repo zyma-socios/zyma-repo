@@ -9,13 +9,16 @@ import {
   encodeEntitlementValue,
   planEntitlementsFromCatalog,
   type BillingInterval,
+  type ClientSortBy,
   type EntitlementKey,
   type EntitlementSource,
   type EntitlementValue,
   type PlanId,
   type ResolvedEntitlements,
+  type SortDirection,
 } from "@repo/contracts";
 import { recordAdminAudit } from "./admin-audit";
+import { escapeLikeWildcards } from "./like-escape";
 import { getAvgCostCentsPerConsult } from "./env";
 import {
   currentPeriodSaoPaulo,
@@ -125,6 +128,9 @@ export interface OrganizationListItem {
   status: SubscriptionStatus | null;
   currentPeriodEnd: Date | null;
   memberCount: number;
+  /** Cadastro da clínica. Exposto porque a lista ordena por ele — coluna
+      ordenável cujo valor não aparece é ordenação às cegas. */
+  createdAt: Date;
 }
 
 export interface ReadOrganizationsInput {
@@ -135,6 +141,11 @@ export interface ReadOrganizationsInput {
   pageSize?: number;
   /** Filtro por status de assinatura; vazio/ausente = todas as clínicas. */
   statusFilter?: SubscriptionStatus[];
+  /** Texto livre sobre nome, slug e CNPJ. Já vem trimado da borda. */
+  search?: string;
+  /** Coluna de ordenação; só as que o banco resolve (ver `ClientSortBySchema`). */
+  sortBy?: ClientSortBy;
+  sortDir?: SortDirection;
 }
 
 export interface ReadOrganizationsResult {
@@ -219,41 +230,99 @@ export async function readOrganizations(
   const skip = (page - 1) * pageSize;
   const statusFilter =
     input.statusFilter && input.statusFilter.length > 0 ? input.statusFilter : null;
+  const search = input.search?.trim() || null;
+  const sortBy: ClientSortBy = input.sortBy ?? "createdAt";
+  const sortDir: SortDirection = input.sortDir ?? "desc";
+  /*
+   * O `{ id: "asc" }` no fim NÃO é enfeite: sem desempate, duas clínicas com o
+   * mesmo nome não têm ordem definida, e o Postgres usa um plano de sort
+   * diferente para `LIMIT/OFFSET` (top-N heapsort) do que para o sort completo.
+   * O resultado é a mesma linha fechando uma página e abrindo a seguinte
+   * enquanto outra some da listagem inteira — com o total do rodapé correto,
+   * porque o `count` não erra. Ninguém percebe que um cliente ficou invisível.
+   *
+   * Hoje é latente (27 clínicas, 50 por página) e vira real no cliente 51.
+   * Já existem nomes empatados na base de dev.
+   */
+  const orderBy: Prisma.organizationOrderByWithRelationInput[] = [
+    { [sortBy]: sortDir } as Prisma.organizationOrderByWithRelationInput,
+    { id: "asc" },
+  ];
 
-  // Auditoria ANTES de qualquer leitura (US4, fail-closed).
+  /**
+   * Busca textual: nome, slug e CNPJ, sem diferenciar maiúsculas.
+   *
+   * O termo passa por `escapeLikeWildcards` porque o `contains` do Prisma vira
+   * `ILIKE '%' || $1 || '%'` e NÃO escapa curinga: sem isso, `?q=%` casa com a
+   * base inteira e `a%b` casa com nomes que não contêm `a%b` em lugar nenhum.
+   * Não é injeção de SQL (o parâmetro está ligado) — é resultado mentiroso,
+   * mais um full scan por tecla digitada.
+   */
+  const termo = search ? escapeLikeWildcards(search) : null;
+  const searchWhere: Prisma.organizationWhereInput | undefined = termo
+    ? {
+        OR: [
+          { name: { contains: termo, mode: "insensitive" } },
+          { slug: { contains: termo, mode: "insensitive" } },
+          { cnpj: { contains: termo, mode: "insensitive" } },
+        ],
+      }
+    : undefined;
+
+  // Auditoria ANTES de qualquer leitura (US4, fail-closed). O termo buscado
+  // entra na trilha: saber O QUE alguém procurou é metade do valor da auditoria.
   await recordAdminAudit({
     adminUserId: input.adminUserId,
     action: "organizations.listed",
-    metadata: statusFilter ? { page, pageSize, statusFilter } : { page, pageSize },
+    metadata: {
+      page,
+      pageSize,
+      sortBy,
+      sortDir,
+      ...(statusFilter ? { statusFilter } : {}),
+      ...(search ? { search } : {}),
+    },
   });
 
   if (statusFilter) {
+    /*
+     * Caminho com filtro: continua carregando as assinaturas do status e
+     * cortando a página em memória (dívida conhecida, sprint 3). O que este
+     * sprint garante é que ordenação e busca sejam aplicadas ANTES do corte —
+     * ordenar depois de fatiar ordenaria só a fatia, e a página 2 mostraria
+     * linhas fora de ordem sem nada denunciar.
+     */
     const subs = await prisma.subscription.findMany({
       where: { status: { in: statusFilter } },
       select: SUB_LIST_SELECT,
-      orderBy: { createdAt: "desc" },
     });
-    const total = subs.length;
-    const pageSubs = subs.slice(skip, skip + pageSize);
-    const ids = pageSubs.map((s) => s.tenantId);
-    const [orgs, memberCounts] = await Promise.all([
-      prisma.organization.findMany({ where: { id: { in: ids } }, select: ORG_LIST_SELECT }),
-      countMembersByOrg(ids),
-    ]);
-    const orgById = new Map(orgs.map((o) => [o.id, o]));
-    const items = pageSubs.flatMap((sub) => {
-      const org = orgById.get(sub.tenantId);
-      // Assinatura órfã (organização removida): sai da lista em vez de virar erro.
-      if (!org) return [];
+    const tenantIds = subs.map((s) => s.tenantId);
+    // A busca entra aqui, junto do recorte por id: quem filtra por status E
+    // digita um nome tem que ver a interseção, não a união.
+    const orgs = await prisma.organization.findMany({
+      where: searchWhere ? { AND: [{ id: { in: tenantIds } }, searchWhere] } : { id: { in: tenantIds } },
+      orderBy,
+      select: ORG_LIST_SELECT,
+    });
+    const subByTenant = new Map(subs.map((s) => [s.tenantId, s]));
+    // `orgs` já vem ordenado pelo banco; a assinatura órfã (organização
+    // removida) simplesmente não tem par aqui e some da lista.
+    const total = orgs.length;
+    const pageOrgs = orgs.slice(skip, skip + pageSize);
+    const memberCounts = await countMembersByOrg(pageOrgs.map((o) => o.id));
+    const items = pageOrgs.flatMap((org) => {
+      const sub = subByTenant.get(org.id);
+      if (!sub) return [];
       return [toListItem(org, sub, memberCounts.get(org.id) ?? 0)];
     });
     return { items, total, page, pageSize };
   }
 
   const [total, orgs] = await Promise.all([
-    prisma.organization.count(),
+    prisma.organization.count({ where: searchWhere }),
     prisma.organization.findMany({
-      orderBy: { createdAt: "desc" },
+      where: searchWhere,
+      orderBy,
       skip,
       take: pageSize,
       select: ORG_LIST_SELECT,
@@ -1103,6 +1172,7 @@ function toListItem(
     status: sub?.status ?? null,
     currentPeriodEnd: sub?.currentPeriodEnd ?? null,
     memberCount,
+    createdAt: org.createdAt,
   };
 }
 
