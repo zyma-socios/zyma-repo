@@ -131,10 +131,86 @@ export function estadoDaUrlAgora(): ClientsListState {
  * porque commitou, ou porque o usuário usou voltar/avançar — o pendente virou
  * passado e é descartado.
  */
-let pendente: { origemUrl: string; state: ClientsListState } | null = null;
+type NavegacaoPendente = {
+  /** URL de onde a navegação partiu. */
+  origemUrl: string;
+  /** URL que ela pediu — chegar nela significa que commitou. */
+  destinoUrl: string;
+  state: ClientsListState;
+  criadoEm: number;
+};
+
+let pendente: NavegacaoPendente | null = null;
+
+/**
+ * Teto de vida da intenção.
+ *
+ * O round-trip desta tela tem piso medido de ~255ms. Um segundo e meio cobre
+ * um p95 ruim com folga e ainda assim é curto demais para atravessar um gesto
+ * humano — ler a tela, apertar voltar e começar a digitar não acontece em
+ * 1,5s. É a única das três guardas que não depende de nada externo.
+ */
+const TTL_MS = 1_500;
 
 function urlAtual(): string {
   return `${window.location.pathname}${window.location.search}`;
+}
+
+/**
+ * Voltar/avançar do navegador mata a intenção na hora.
+ *
+ * Sem isto, a guarda por URL não distingue "ainda não commitou" de "voltei
+ * para cá" — as duas situações têm o mesmo texto de URL. O listener é global e
+ * instalado uma vez; não depende de componente montado nem de re-render, que
+ * era a fragilidade das outras duas defesas.
+ */
+let observadorInstalado = false;
+
+function instalarObservadorDeHistorico(): void {
+  if (observadorInstalado || typeof window === "undefined") return;
+  observadorInstalado = true;
+  window.addEventListener("popstate", () => {
+    pendente = null;
+  });
+}
+
+/**
+ * A intenção ainda está em voo?
+ *
+ * Comparar só `origemUrl === urlAtual()` NÃO basta, e essa foi a falha que o
+ * gate provou: texto de URL não é identidade de navegação. Sem consumir a
+ * intenção no commit, ela vira imortal — ordenar, voltar para a lista pelo
+ * menu ou pelo detalhe, e a ordenação abandonada ressuscitava sozinha num
+ * `replace`, sem nem criar entrada no histórico para desfazer.
+ *
+ * São três saídas, e cada uma mata um caminho:
+ */
+function pendenteEmVoo(): boolean {
+  if (!pendente) return false;
+
+  // 1. Expirou: nenhuma navegação real demora isto.
+  if (Date.now() - pendente.criadoEm > TTL_MS) {
+    pendente = null;
+    return false;
+  }
+
+  const url = urlAtual();
+
+  // 2. Chegou ao destino: a intenção cumpriu o papel e morre aqui. É o que
+  //    impede a ressurreição quando o usuário volta à URL de origem depois.
+  if (url === pendente.destinoUrl) {
+    pendente = null;
+    return false;
+  }
+
+  // 3. Saiu da origem sem ser para o destino: voltar/avançar, outra rota,
+  //    redirect. A intenção não vale para um recorte que não é o dela.
+  if (url !== pendente.origemUrl) {
+    pendente = null;
+    return false;
+  }
+
+  return true;
 }
 
 /**
@@ -142,9 +218,7 @@ function urlAtual(): string {
  * em voo, se houver, senão o da URL. Sempre no cliente, sempre em handler.
  */
 export function estadoAtualDaLista(): ClientsListState {
-  if (pendente && pendente.origemUrl === urlAtual()) return pendente.state;
-  pendente = null;
-  return estadoDaUrlAgora();
+  return pendenteEmVoo() && pendente ? pendente.state : estadoDaUrlAgora();
 }
 
 /**
@@ -154,11 +228,24 @@ export function estadoAtualDaLista(): ClientsListState {
  */
 export function proximoHref(patch: Partial<ClientsListState>): string {
   const state = { ...estadoAtualDaLista(), ...patch };
-  pendente = { origemUrl: urlAtual(), state };
-  return buildClientsHref(state);
+  const destinoUrl = buildClientsHref(state);
+  instalarObservadorDeHistorico();
+  pendente = { origemUrl: urlAtual(), destinoUrl, state, criadoEm: Date.now() };
+  return destinoUrl;
 }
 
-/** Só para os testes: zera a intenção em voo entre um caso e outro. */
+/**
+ * Reavalia a intenção pendente. Chame quando a URL mudar: é o que consome a
+ * intenção no commit, em vez de esperar o próximo controle tropeçar nela.
+ */
+export function sincronizarNavegacaoPendente(): void {
+  pendenteEmVoo();
+}
+
+/**
+ * Zera a intenção. Chamada ao MONTAR a lista — uma visita nova à tela nunca
+ * herda o que ficou pendurado da visita anterior — e pelos testes entre casos.
+ */
 export function limparNavegacaoPendente(): void {
   pendente = null;
 }
