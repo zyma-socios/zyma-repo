@@ -840,7 +840,7 @@
   ],
   "decisoes_pendentes_do_dono": [
     { "id": "P20", "sprint": 5, "feature": "5.1", "pergunta": "Entra biblioteca de gráfico agora ou os dois gráficos continuam como <div>?", "impacto": "medio", "estado": "RESOLVIDA em 31/07/2026 — virou D55: a lib ENTRA, e o trabalho foi MOVIDO do sprint 5 para o sprint 1, junto do table.tsx. Cores de série obrigatoriamente por token." },
-    { "id": "P21", "sprint": 2, "feature": "2.1", "pergunta": "Quer saber quem leu cada aviso (tabela AnnouncementRead)?", "impacto": "baixo — sem ela, o dispensar vive em localStorage" },
+    { "id": "P21", "sprint": 2, "feature": "2.1", "pergunta": "Quer saber quem leu cada aviso (tabela AnnouncementRead)?", "impacto": "baixo — sem ela, o dispensar vive em localStorage", "estado": "RESOLVIDA em 31/07/2026 — SIM, a tabela entra. Sem ela o dispensar viveria em localStorage e não sobreviveria a troca de dispositivo. (Estado recuperado do espelho .md em 06/08/2026, depois de um `git checkout` acidental descartar a versão do .json no working tree.)" },
     { "id": "P22", "sprint": 3, "feature": "3.2", "pergunta": "Chamado de clínica cancelada continua na fila ou vai para arquivo?", "impacto": "baixo" },
     { "id": "P23", "sprint": 4, "feature": "4.1", "pergunta": "Quem pode criar cupom — qualquer admin, ou isso já justifica antecipar o RBAC do DIV1 para ANTES do sprint 4?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D54: qualquer AdminUser cria cupom, RBAC NÃO é antecipado. O gatilho de DIV1 continua o mesmo: antes da primeira pessoa não-sócia ganhar conta no admin." }
   ],
