@@ -52,8 +52,8 @@ export function SortSelect() {
     if (!opcao) return;
     startTransition(() => {
       // Reordenar volta para a página 1, igual ao clique no cabeçalho. O
-      // estado vem da URL corrente, não de prop do servidor: um termo digitado
-      // há 200ms já está lá e não pode ser perdido aqui.
+      // `proximoHref` parte da última intenção registrada — um termo digitado
+      // há 200ms conta, mesmo que o servidor ainda não tenha respondido.
       router.push(
         proximoHref({ sortBy: opcao.sortBy, sortDir: opcao.sortDir, page: 1 }),
       );

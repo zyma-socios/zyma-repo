@@ -61,9 +61,9 @@ describe("SearchInput — debounce", () => {
   });
 
   it("preserva a ordenação que ENTROU na URL durante o debounce", () => {
-    // Este é o caso que o gate provou: o pai é server component e só entrega
-    // props novas depois de um round-trip (~255ms), maior que a janela que
-    // sobra do debounce. Ler a URL do navegador no disparo é o que fecha isso.
+    // Aqui a URL já commitou (`irPara` escreve na hora). O caso em que ela
+    // NÃO commitou — o difícil, e o que o gate provou — está em
+    // `navegacao-em-voo.test.tsx`, com um mock que separa intenção de commit.
     render(<SearchInput totalResultados={3} />);
     digitar("aur");
 

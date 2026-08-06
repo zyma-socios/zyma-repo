@@ -11,6 +11,7 @@
     "check-types": "next typegen && tsc --noEmit",
     "admin:auth:generate": "npx @better-auth/cli@latest generate --config ./lib/admin-auth.ts --output ./.admin-auth-schema.prisma -y",
     "admin:create-user": "tsx scripts/create-admin-user.mjs",
+    "admin:reset-password": "tsx scripts/reset-admin-password.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },
