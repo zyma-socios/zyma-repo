@@ -49,6 +49,8 @@ const h = vi.hoisted(() => ({
   auditoria: [] as { action: string; metadata: Record<string, unknown> }[],
   /** Todo `where` que chegou ao Prisma — o coração do teste de D45. */
   wheres: [] as Record<string, unknown>[],
+  /** Todo e-mail que saiu — o coração do teste de "PHI não atravessa". */
+  emails: [] as { to: string; subject: string; text: string; html?: string }[],
   argsDaBusca: [] as Record<string, unknown>[],
   seq: 0,
 }));
@@ -68,7 +70,13 @@ vi.mock("@/lib/rate-limit", () => ({
   rateLimit: () => h.permitirRate,
 }));
 
-vi.mock("@/lib/email", () => ({ sendEmail: async () => {} }));
+// CAPTURA em vez de descartar: é o que permite assertar que o assunto e o
+// corpo do chamado NÃO atravessam para a caixa da Zyma.
+vi.mock("@/lib/email", () => ({
+  sendEmail: async (m: { to: string; subject: string; text: string; html?: string }) => {
+    h.emails.push(m);
+  },
+}));
 vi.mock("@/lib/observability", () => ({
   captureIssue: async () => {},
   log: { suporte: { info: () => {}, error: () => {} } },
@@ -142,6 +150,11 @@ vi.mock("@repo/db", () => {
         findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
           where.id.in.map((id) => ({ id, name: id === "u_medico" ? "Dra. Ana" : "Recepção" })),
       },
+      // O aviso interno de abertura resolve o nome da clínica pelo cliente
+      // BASE: `organization` é da camada de auth, fora do RLS de domínio.
+      organization: {
+        findUnique: async () => ({ name: "Clínica Bem Viver" }),
+      },
     },
   };
 });
@@ -189,7 +202,68 @@ beforeEach(() => {
   h.auditoria = [];
   h.wheres = [];
   h.argsDaBusca = [];
+  h.emails = [];
   h.seq = 0;
+  // A caixa da Zyma configurada: sem ela o aviso de abertura é PULADO, e os
+  // testes de "o que o e-mail carrega" não teriam e-mail nenhum para inspecionar.
+  process.env.SUPPORT_INBOX_EMAIL = "suporte@zyma.test";
+});
+
+/**
+ * O AVISO INTERNO DE ABERTURA — testado PELA ACTION, não pelo template.
+ *
+ * O `support-abertura-aviso.test.ts` cobre a unidade. Aqui é o caminho inteiro,
+ * e a diferença importa: o teste de unidade chama a função com um objeto que
+ * nem tem `subject`, então um vazamento futuro passaria batido por ele. Este
+ * entrega à action o assunto e o corpo REAIS, com nome de paciente dentro, e
+ * inspeciona o que saiu no e-mail. É o teste que pega alguém acrescentando "um
+ * trechinho da mensagem para dar contexto ao plantão".
+ */
+describe("aviso interno de chamado aberto", () => {
+  const COM_PHI = {
+    category: "PROBLEMA" as const,
+    subject: "Erro ao abrir o prontuário de Maria Aparecida",
+    body: "A paciente Maria Aparecida da Silva, CPF 123.456.789-00, não abre.",
+  };
+
+  it("sai um e-mail para a caixa da Zyma", async () => {
+    await createSupportTicket(COM_PHI);
+    expect(h.emails).toHaveLength(1);
+    expect(h.emails[0]?.to).toBe("suporte@zyma.test");
+  });
+
+  it("nem o assunto, nem o corpo, nem o nome do paciente atravessam", async () => {
+    await createSupportTicket(COM_PHI);
+    const [m] = h.emails;
+    for (const parte of [m?.subject, m?.text, m?.html]) {
+      expect(parte).not.toContain(COM_PHI.subject);
+      expect(parte).not.toContain(COM_PHI.body);
+      expect(parte).not.toContain("Maria Aparecida");
+      expect(parte).not.toContain("123.456.789-00");
+    }
+  });
+
+  it("leva o que é enum fechado e identificador: categoria, clínica e id", async () => {
+    const r = await createSupportTicket(COM_PHI);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return; // estreita o union; o expect acima é quem falha de verdade
+    const [m] = h.emails;
+    expect(m?.subject).toContain("problema");
+    expect(m?.subject).toContain("Clínica Bem Viver");
+    // `data` é opcional no `ActionResult` mesmo com `ok: true`. O `not.toBe("")`
+    // é o que impede o `?? ""` de transformar a asserção num no-op.
+    const ticketId = r.data?.ticketId ?? "";
+    expect(ticketId).not.toBe("");
+    expect(m?.text).toContain(ticketId);
+  });
+
+  it("sem a caixa configurada, o chamado é aberto do mesmo jeito", async () => {
+    delete process.env.SUPPORT_INBOX_EMAIL;
+    const r = await createSupportTicket(CHAMADO_VALIDO);
+    expect(r.ok).toBe(true);
+    expect(h.chamados).toHaveLength(1);
+    expect(h.emails).toHaveLength(0);
+  });
 });
 
 describe("createSupportTicket", () => {

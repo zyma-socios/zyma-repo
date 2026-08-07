@@ -158,6 +158,54 @@ export function supportReplyEmail(input: {
 }
 
 /**
+ * E-mail INTERNO: "uma clínica abriu um chamado".
+ *
+ * ⚠️ NÃO É PARA O CLIENTE. Vai para a caixa da Zyma (`SUPPORT_INBOX_EMAIL`), e
+ * existe porque hoje o chamado cai numa tabela que ninguém lê: a fila do admin
+ * é o sprint 3 da SPEC-ADMIN-OPERACAO, e o `/suporte` já está exposto no nav do
+ * app. Sem este aviso, a clínica escreve e não acontece nada — e o pior sintoma
+ * é ela concluir que o suporte não funciona, não que ele ainda não chegou.
+ *
+ * ⚠️ O QUE ELE NÃO CARREGA — mesma razão do `supportReplyEmail`, com um
+ * agravante.
+ *
+ * Nem o assunto, nem o corpo. O produto avisa na tela para não escrever dado de
+ * paciente no chamado, mas aviso não é garantia, e a trilha de auditoria da
+ * abertura já registra essa decisão por escrito ("sem assunto e sem corpo: os
+ * dois são texto livre do usuário", `actions/support.ts`). O agravante é o
+ * destino: este e-mail sai da fronteira do produto para uma caixa de entrada
+ * comum — é onde um PHI digitado apesar do aviso viajaria mais longe.
+ *
+ * A assinatura é a garantia, não o texto: ela aceita só categoria (enum
+ * fechado), nome da clínica e id. Não há por onde um campo livre entrar sem
+ * alguém mudar o tipo de propósito.
+ */
+export function supportTicketOpenedEmail(input: {
+  ticketId: string;
+  category: string;
+  clinicName?: string | null;
+}): EmailContent {
+  const categoria = CATEGORIA_LABEL[input.category] ?? "chamado";
+  const clinica = input.clinicName?.trim();
+  const deQuem = clinica ? escapeHtml(clinica) : "Uma clínica";
+  const content =
+    `<h1 style="margin:0 0 12px;font-size:19px;font-weight:600;color:${HEADING};">Novo chamado de suporte</h1>` +
+    `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:${BODY};"><strong>${deQuem}</strong> abriu um chamado de <strong>${categoria}</strong>.</p>` +
+    `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:${BODY};">O assunto e a mensagem não vão por e-mail: ficam no produto, onde a leitura é autenticada. Abra o painel para responder.</p>` +
+    `<p style="margin:0;font-size:13px;line-height:1.6;color:${FALLBACK};">Chamado <code style="font-family:ui-monospace,monospace;">${escapeHtml(input.ticketId)}</code></p>`;
+  const footer =
+    `<p style="margin:0;font-size:12px;line-height:1.6;color:${FOOTER};">Aviso interno da Zyma. Você recebe este e-mail porque esta caixa está configurada como destino do suporte.</p>`;
+  return {
+    subject: `Novo chamado de ${categoria}${clinica ? ` — ${clinica}` : ""}`,
+    text:
+      `${deQuem} abriu um chamado de ${categoria}.\n\n` +
+      "O assunto e a mensagem não vão por e-mail: ficam no produto, com leitura autenticada.\n\n" +
+      `Chamado: ${input.ticketId}`,
+    html: shell(content, footer),
+  };
+}
+
+/**
  * Monta o e-mail de boas-vindas — disparado depois da verificação, saúda pelo
  * primeiro nome (quando houver) e leva de volta ao app com o mote da marca.
  */

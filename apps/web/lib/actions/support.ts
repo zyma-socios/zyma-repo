@@ -26,6 +26,7 @@ import {
 import { requireAppContext } from "@/lib/app-context";
 import { rateLimit } from "@/lib/rate-limit";
 import { carregarChamadoVisivel } from "@/lib/support-service";
+import { agendarAvisoDeAbertura } from "@/lib/support-inbox";
 
 /**
  * Server actions do CANAL DE SUPORTE (SPEC-WEB-SITE sprint 4, D44/D45).
@@ -161,6 +162,18 @@ export async function createSupportTicket(
       });
       return ticket.id;
     });
+
+    /*
+     * O aviso para a Zyma vai DEPOIS da transação e DEPOIS da resposta HTTP.
+     *
+     * Depois da transação porque o chamado gravado é o que importa: e-mail é
+     * acessório e não pode participar do rollback. E o agendamento não lança
+     * por contrato (`agendarAvisoDeAbertura`), então ele fica fora do risco de
+     * cair no `catch` abaixo e transformar "chamado aberto, aviso não saiu" em
+     * "não conseguimos abrir o chamado" — que seria mentira, e a pessoa
+     * reenviaria, duplicando.
+     */
+    await agendarAvisoDeAbertura({ tenantId: ctx.tenantId, ticketId, category });
 
     revalidatePath("/suporte");
     return { ok: true, data: { ticketId } };
