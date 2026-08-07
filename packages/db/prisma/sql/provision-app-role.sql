@@ -20,17 +20,25 @@
 -- ----------------------------------------------------------------------------
 
 -- 1) Cria o papel se faltar (já com LOGIN e senha) ou só reforça as flags.
-DO $$
+DO $
+DECLARE
+  -- ⚠️ TROQUE AQUI, e só aqui. Senha NÃO vai para o git: reverta para
+  -- 'CHANGE_ME' depois de rodar.
+  senha text := 'CHANGE_ME';
 BEGIN
+  -- NOSUPERUSER/NOBYPASSRLS só no CREATE: mudar o atributo SUPERUSER de um
+  -- papel que já existe exige superuser, e o owner do Neon não é. Quando o
+  -- papel já veio da migration 20260721000001 (sem LOGIN), as flags já estão
+  -- certas — o que falta é só LOGIN + senha.
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'zyma_app') THEN
-    -- Troque a senha por uma forte / gerada antes de rodar.
-    CREATE ROLE zyma_app LOGIN PASSWORD 'CHANGE_ME'
-      NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+    EXECUTE format(
+      'CREATE ROLE zyma_app LOGIN PASSWORD %L NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE', senha);
   ELSE
-    ALTER ROLE zyma_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+    -- Só o que o owner pode mexer: LOGIN e senha.
+    EXECUTE format('ALTER ROLE zyma_app LOGIN PASSWORD %L', senha);
   END IF;
 END
-$$;
+$;
 
 GRANT CONNECT ON DATABASE neondb TO zyma_app;
 

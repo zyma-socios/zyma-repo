@@ -1587,6 +1587,15 @@ model AdminTwoFactor {
   adminuser   AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
   verified    Boolean?  @default(true)
 
+  /// Lockout de conta do plugin `twoFactor` (better-auth ≥1.6.22, aqui 1.6.25).
+  /// Vem LIGADO por padrão (10 tentativas / 900s) e o admin-auth.ts não passa
+  /// `accountLockout` — então estas duas colunas são escritas em TODO login com
+  /// 2FA, não só quando alguém erra: `resetTwoFactorFailures` zera as duas a
+  /// cada verificação bem-sucedida. Faltando no banco, o TOTP correto é aceito
+  /// e o login falha na escrita seguinte (B47).
+  failedVerificationCount Int?      @default(0)
+  lockedUntil             DateTime?
+
   @@index([secret])
   @@index([userId])
   @@map("AdminTwoFactor")
@@ -1627,4 +1636,116 @@ model AdminAuditLog {
   @@index([targetTenantId])
   @@index([createdAt])
   @@map("AdminAuditLog")
+}
+
+/**
+ * ───────────── Avisos de plataforma — SPEC-ADMIN-OPERACAO Sprint 2 ─────────────
+ *
+ * O admin publica um aviso; ele aparece no sino das clínicas do segmento. As
+ * duas tabelas abaixo são ASSIMÉTRICAS de propósito, e a assimetria é o ponto:
+ * o aviso é global, a leitura do aviso é dado de tenant.
+ */
+
+/// Aviso de plataforma. GLOBAL de propósito: SEM `tenantId` e SEM RLS (D50).
+///
+/// POR QUE não tem `tenantId`: um aviso vale para várias clínicas ao mesmo
+/// tempo, e a entrega é fan-out na LEITURA — o app resolve, a cada render do
+/// sino, quais avisos valem para o tenant corrente (por `state`, janela e
+/// `audience`). Escopar a linha a um tenant obrigaria uma cópia por clínica,
+/// que é exatamente o que a D50 recusou ao NÃO reusar `Notification`.
+///
+/// POR QUE não entra na migration de RLS: RLS por tenant isola linhas que TÊM
+/// dono. Esta não tem — nem o `Announcement` carrega dado de nenhuma clínica.
+/// Mesmo racional do `AdminAuditLog` e do `WhatsAppEvent`. A ausência está
+/// escrita aqui para não parecer esquecimento numa auditoria futura.
+///
+/// ⚠️ A tabela-irmã `AnnouncementRead` NÃO herda esta exceção: ela guarda
+/// `userId`, que é dado de tenant, e entra na RLS como o resto do app.
+model Announcement {
+  id        String @id @default(cuid())
+  title     String
+  /// TEXTO PURO (D56). Nunca markdown, nunca HTML — este corpo é renderizado no
+  /// app de TODA a base de clientes, o que faz dele o vetor de XSS armazenado
+  /// de maior alcance do produto. Escapar por JSX na renderização elimina a
+  /// classe inteira na raiz; sanitizar na entrada corromperia o que a pessoa
+  /// escreveu e ainda deixaria passar o que não foi previsto.
+  body      String
+  /// Par OPCIONAL de link (D56). Andam JUNTOS ou nenhum dos dois existe: URL sem
+  /// rótulo renderiza link cru, rótulo sem URL é texto morto. `linkUrl` passa
+  /// por `new URL()` e só aceita protocolo `https:` — isso barra `javascript:`,
+  /// `data:` e `file:` de uma vez. O domínio NÃO é restrito à Zyma de propósito:
+  /// página de status costuma morar em serviço de terceiro.
+  linkLabel String?
+  linkUrl   String?
+  kind      AnnouncementKind
+  /// Segmentação, resolvida na leitura:
+  /// `{ tipo: 'TODOS' }`
+  /// | `{ tipo: 'PLANO', planos: string[] }`
+  /// | `{ tipo: 'STATUS_ASSINATURA', status: string[] }`
+  audience  Json
+
+  /// Início da janela de validade. No futuro = aviso agendado, invisível até lá.
+  startsAt DateTime
+  /// Fim da janela. `null` = vale indefinidamente a partir de `startsAt`.
+  endsAt   DateTime?
+
+  state AnnouncementState @default(RASCUNHO)
+
+  /// `AdminUser.id`. SEM FK e SEM cascade: a autoria sobrevive à remoção da
+  /// conta, mesmo padrão do `AdminAuditLog`. Autoria que some com o autor não
+  /// serve de autoria — e o painel ainda não tem RBAC (DIV1), então saber QUEM
+  /// publicou é a única mitigação real de um admin comprometido.
+  createdByAdminId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reads AnnouncementRead[]
+
+  /// O índice que torna o fan-out barato: toda leitura do sino filtra por
+  /// `state = PUBLICADO` e `startsAt <= agora`, nesta ordem.
+  @@index([state, startsAt])
+}
+
+/// Quem já leu/dispensou cada aviso (P21, resolvida em 31/07 como "tabela no
+/// banco"). Sem ela o dispensar viveria em `localStorage`: não sobreviveria a
+/// troca de dispositivo e não haveria métrica de leitura nenhuma.
+///
+/// ⚠️ ASSIMETRIA DELIBERADA com `Announcement`: esta tabela TEM `tenantId` e
+/// ENTRA na migration de RLS. O aviso é global, mas a LEITURA dele guarda
+/// `userId` — dado de tenant, como qualquer outra linha do app. Copiar a
+/// exceção do `Announcement` por analogia deixaria o `userId` de uma clínica
+/// legível pelo `zyma_app` de outra.
+///
+/// Unique por (tenant, aviso, usuário), e não por (aviso, usuário): o mesmo
+/// usuário pode ser membro de duas clínicas e o sino é renderizado no contexto
+/// de UMA. Com o unique sem `tenantId`, dispensar na clínica A gravaria a linha
+/// sob o tenant A; na clínica B a RLS esconderia essa linha (o aviso voltaria a
+/// aparecer) e a regravação bateria no unique — o usuário nunca conseguiria
+/// dispensar. Mesmo formato do `Notification`, que já resolve isto com
+/// `@@unique([tenantId, userId, dedupeKey])`.
+model AnnouncementRead {
+  id             String   @id @default(cuid())
+  tenantId       String // → organization.id (RLS)
+  announcementId String
+  userId         String // → user.id (camada auth; sem FK, como Notification)
+  readAt         DateTime @default(now())
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, announcementId, userId])
+  @@index([tenantId, userId])
+  @@index([announcementId])
+}
+
+enum AnnouncementKind {
+  NOVIDADE
+  MANUTENCAO
+  AVISO
+}
+
+enum AnnouncementState {
+  RASCUNHO
+  PUBLICADO
+  ARQUIVADO
 }

@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(prisma migrate reset:*)",
+      "Bash(npx prisma migrate reset:*)",
+      "Bash(prisma db push:*)",
+      "Bash(npx prisma db push:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/bloqueia-reset-de-banco.mjs",
+            "timeout": 10,
+            "statusMessage": "Conferindo comando de banco…"
+          }
+        ]
+      }
+    ]
+  }
+}

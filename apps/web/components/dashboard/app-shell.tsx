@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -18,7 +19,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import type { Role } from "@repo/contracts";
+import type { AnnouncementForBell, Role } from "@repo/contracts";
+import { AnnouncementItem } from "@repo/ui/announcement-item";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
@@ -35,6 +37,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@repo/
 import { cn } from "@repo/ui/cn";
 import { authClient } from "@/lib/auth-client";
 import { markNotificationsRead } from "@/lib/actions/notifications";
+import { dismissAnnouncementAction } from "@/lib/actions/announcements";
 import { ZymaIcon, ZymaLogo } from "@/components/brand/zyma-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { navItemsFor, isActivePath, isActiveSubPath, type NavItem } from "./nav";
@@ -71,17 +74,33 @@ export interface ShellNotifications {
   unread: number;
 }
 
+/**
+ * Avisos de PLATAFORMA (SPEC-ADMIN-OPERACAO 2.3) — comunicados da Zyma para as
+ * clínicas, resolvidos por `lib/announcements.ts`.
+ *
+ * Entram no MESMO sino das notificações da clínica, e não num segundo canal: um
+ * segundo sino seria mais um lugar para a pessoa lembrar de olhar. Mas aparecem
+ * ABAIXO e com visual distinto — a notificação da clínica ("você tem 4
+ * consultas hoje") é operacional e urgente; a novidade do produto não é.
+ */
+export interface ShellAnnouncements {
+  items: AnnouncementForBell[];
+  naoLidos: number;
+}
+
 export function AppShell({
   user,
   clinics,
   activeClinicId,
   notifications,
+  announcements,
   children,
 }: {
   user: ShellUser;
   clinics: ShellClinic[];
   activeClinicId: string;
   notifications: ShellNotifications;
+  announcements: ShellAnnouncements;
   children: React.ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -128,6 +147,7 @@ export function AppShell({
             clinics={clinics}
             activeClinicId={activeClinicId}
             notifications={notifications}
+            announcements={announcements}
             collapsed={collapsed}
             onToggleCollapsed={toggleCollapsed}
           />
@@ -499,6 +519,7 @@ function Topbar({
   clinics,
   activeClinicId,
   notifications,
+  announcements,
   collapsed,
   onToggleCollapsed,
 }: {
@@ -506,6 +527,7 @@ function Topbar({
   clinics: ShellClinic[];
   activeClinicId: string;
   notifications: ShellNotifications;
+  announcements: ShellAnnouncements;
   collapsed: boolean;
   onToggleCollapsed: () => void;
 }) {
@@ -591,7 +613,7 @@ function Topbar({
           <Search aria-hidden className="size-4" strokeWidth={1.5} />
         </button>
         <ThemeToggle />
-        <NotificationsMenu notifications={notifications} />
+        <NotificationsMenu notifications={notifications} announcements={announcements} />
         <UserMenu user={user} clinics={clinics} activeClinicId={activeClinicId} />
       </div>
 
@@ -616,36 +638,122 @@ function Topbar({
   );
 }
 
-function NotificationsMenu({ notifications }: { notifications: ShellNotifications }) {
+/**
+ * Tempo relativo curto ("agora", "há 2h", "há 3d") — o baseline de
+ * `tipo_ui=notificacoes` pede.
+ *
+ * Duração, não data de parede: por isso não passa pelos helpers de fuso da
+ * clínica (`@/lib/date-format`). A diferença entre dois instantes é a mesma em
+ * qualquer fuso, e a regra de ESLint da B9 existe para o caso oposto — formatar
+ * um dia/hora no fuso do processo.
+ *
+ * Acima de uma semana volta à data absoluta: "há 34d" não é uma informação que
+ * alguém use, e a data ainda dá contexto.
+ */
+function tempoRelativo(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "agora";
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return "agora";
+  if (min < 60) return `há ${min}min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `há ${h}h`;
+  const d = Math.floor(h / 24);
+  if (d <= 7) return `há ${d}d`;
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" }).format(
+    new Date(iso),
+  );
+}
+
+function NotificationsMenu({
+  notifications,
+  announcements,
+}: {
+  notifications: ShellNotifications;
+  announcements: ShellAnnouncements;
+}) {
   const router = useRouter();
   const { items, unread } = notifications;
+  const [avisos, setAvisos] = useState(announcements.items);
+  const [dispensando, setDispensando] = useState<string | null>(null);
+  const [erroDispensar, setErroDispensar] = useState<string | null>(null);
+  /** Quantos avisos foram dispensados NESTA sessão do menu (ver `naoLidos`). */
+  const [dispensadosAgora, setDispensadosAgora] = useState(0);
+
+  // O servidor é a fonte: um aviso arquivado enquanto o menu estava aberto some
+  // no próximo render, sem erro (caso alternativo da SPEC).
+  useEffect(() => {
+    setAvisos(announcements.items);
+    setDispensadosAgora(0);
+  }, [announcements.items]);
+
+  /*
+   * O badge soma as duas fontes, e o rótulo do gatilho também: para quem usa
+   * leitor de tela, "3 não lidas" precisa bater com o número que aparece.
+   *
+   * A parcela dos avisos é `announcements.naoLidos`, do SERVIDOR — não
+   * `avisos.length`. A lista é cortada em `ANNOUNCEMENT_BELL_LIMIT` (3) para
+   * não empurrar as notificações da clínica para fora da vista, então
+   * `avisos.length` diria "3" com dez avisos ativos. O que a pessoa precisa
+   * saber é quantos existem, não quantos couberam.
+   *
+   * O desconto de `dispensadosAgora` é o que mantém o número honesto enquanto o
+   * menu está aberto: `announcements` só muda no próximo render do servidor, e
+   * até lá o badge continuaria contando o que ela acabou de dispensar.
+   */
+  const naoLidos = unread + Math.max(0, announcements.naoLidos - dispensadosAgora);
+
+  function dispensar(id: string) {
+    setDispensando(id);
+    setErroDispensar(null);
+    void dismissAnnouncementAction(id).then((r) => {
+      setDispensando(null);
+      // Otimista só no sucesso: se a gravação falhou, o aviso continua ali. Some
+      // da tela sem ter sumido do banco seria a pior das duas saídas — ele
+      // voltaria no próximo carregamento sem explicação nenhuma.
+      if (r.ok) {
+        setAvisos((atual) => atual.filter((a) => a.id !== id));
+        setDispensadosAgora((n) => n + 1);
+        return;
+      }
+      setErroDispensar(r.error ?? "Não foi possível dispensar o aviso agora.");
+    });
+  }
+
+  const vazio = items.length === 0 && avisos.length === 0;
 
   return (
     <DropdownMenu
       onOpenChange={(open) => {
-        // Abrir o sino marca tudo como lido (o badge some no próximo render).
+        // Abrir o sino marca as notificações da CLÍNICA como lidas (o badge some
+        // no próximo render). Os avisos de plataforma NÃO: eles saem por
+        // dispensar explícito, que é o que grava `AnnouncementRead` e sustenta a
+        // métrica de leitura. Marcar em massa ao abrir diria que todo mundo leu
+        // todo aviso que já passou pela tela.
         if (open && unread > 0) void markNotificationsRead();
       }}
     >
       <DropdownMenuTrigger
         aria-label={
-          unread > 0 ? `Notificações: ${unread} não lida${unread > 1 ? "s" : ""}` : "Notificações"
+          naoLidos > 0
+            ? `Notificações: ${naoLidos} não lida${naoLidos > 1 ? "s" : ""}`
+            : "Notificações"
         }
         className="relative inline-flex size-11 items-center justify-center rounded-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring data-[state=open]:bg-surface-2"
       >
         <Bell aria-hidden className="size-4" strokeWidth={1.5} />
-        {unread > 0 && (
+        {naoLidos > 0 && (
           <span
             aria-hidden
             className="absolute right-2.5 top-2.5 flex size-4 items-center justify-center rounded-full bg-danger text-[0.625rem] font-bold leading-none text-white dark:text-[#4a1010]"
           >
-            {unread > 9 ? "9+" : unread}
+            {naoLidos > 9 ? "9+" : naoLidos}
           </span>
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuLabel>Notificações</DropdownMenuLabel>
-        {items.length === 0 ? (
+        {vazio ? (
           <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center">
             <BellOff aria-hidden className="size-5 text-muted" strokeWidth={1.5} />
             <p className="text-sm font-medium text-text">Tudo em dia</p>
@@ -655,6 +763,13 @@ function NotificationsMenu({ notifications }: { notifications: ShellNotification
           </div>
         ) : (
           <div className="max-h-80 overflow-y-auto">
+            {/*
+              As notificações da CLÍNICA vêm primeiro, sempre. Não é ordem
+              cronológica: é hierarquia de urgência. "Você tem 4 consultas hoje"
+              precisa ser vista antes de uma novidade do produto, e um aviso de
+              plataforma recém-publicado no topo empurraria a agenda do dia para
+              fora da dobra do menu.
+            */}
             {items.map((n) => (
               <DropdownMenuItem
                 key={n.id}
@@ -670,9 +785,14 @@ function NotificationsMenu({ notifications }: { notifications: ShellNotification
                     n.read ? "bg-border" : "bg-primary",
                   )}
                 />
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold leading-snug text-text">
-                    {n.title}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="block text-sm font-semibold leading-snug text-text">
+                      {n.title}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted">
+                      {tempoRelativo(n.createdAtISO)}
+                    </span>
                   </span>
                   <span className="mt-0.5 block text-xs leading-normal text-text-2">
                     {n.body}
@@ -680,6 +800,147 @@ function NotificationsMenu({ notifications }: { notifications: ShellNotification
                 </span>
               </DropdownMenuItem>
             ))}
+
+            {avisos.length > 0 && (
+              <>
+                {items.length > 0 && <DropdownMenuSeparator />}
+                <DropdownMenuLabel className="text-xs font-medium text-muted">
+                  Da Zyma
+                </DropdownMenuLabel>
+                {/*
+                  CADA AVISO SÃO DOIS `DropdownMenuItem`, e a razão é de teclado.
+
+                  A primeira versão punha o item num `<div>` solto, com o link e
+                  o "Dispensar" dentro dele — raciocínio: o `DropdownMenuItem`
+                  fecha o menu ao ser selecionado, e o aviso tem dois alvos. O
+                  gate `acessibilidade` reprovou com impacto `critical`: este
+                  conteúdo vive num `role="menu"`, o Radix faz `preventDefault`
+                  no Tab e o `RovingFocusGroup` só percorre filhos registrados
+                  como `MenuItem`. Nem Tab nem seta alcançavam o botão, e o axe
+                  acusava `aria-required-children` (WCAG 1.3.1). Dispensar é
+                  requisito da SPEC e só o mouse dispensava.
+
+                  A saída não é abrir mão do menu, é usá-lo direito:
+
+                  · o aviso INTEIRO vira um item — `asChild` sobre um `<a>`
+                    quando há link (o Radix põe `role="menuitem"` na âncora, o
+                    que é filho válido de menu), ou um item comum sem ação
+                    quando não há;
+                  · "Dispensar" vira um item IRMÃO, com `preventDefault` no
+                    `onSelect` para o menu não fechar — que era a preocupação
+                    original, resolvida sem sair da semântica.
+
+                  `title` e `body` são texto puro e entram como filhos de JSX —
+                  o escape do XSS (D56) mora no `AnnouncementItem`, que agora é
+                  puramente apresentacional.
+                */}
+                {avisos.map((a) => {
+                  /*
+                   * O `id` do aviso (cuid) serve de prefixo dos `id` internos.
+                   * `useId` não serve aqui — isto está dentro de um `map`, e
+                   * hook em laço não existe.
+                   */
+                  const conteudo = (
+                    <AnnouncementItem
+                      idPrefix={`aviso-${a.id}`}
+                      kind={a.kind}
+                      title={a.title}
+                      body={a.body}
+                      linkLabel={a.linkUrl ? a.linkLabel : null}
+                      meta={tempoRelativo(a.entregueEmISO)}
+                    />
+                  );
+                  /*
+                   * NOME acessível = título (+ rótulo do link). DESCRIÇÃO = o
+                   * corpo.
+                   *
+                   * Sem isso, o nome do `menuitem` é todo o texto concatenado —
+                   * e o corpo vai a 2.000 caracteres. `menuitem` é atômico: não
+                   * dá para pausar, pular por frase nem reler, e cada seta relê
+                   * o parágrafo inteiro do começo. Como descrição, o corpo é
+                   * anunciado à parte e é interrompível.
+                   */
+                  const rotulado = {
+                    "aria-labelledby": a.linkUrl
+                      ? `aviso-${a.id}-titulo aviso-${a.id}-link`
+                      : `aviso-${a.id}-titulo`,
+                    "aria-describedby": `aviso-${a.id}-corpo`,
+                  };
+                  return (
+                    <React.Fragment key={a.id}>
+                      {a.linkUrl ? (
+                        <DropdownMenuItem asChild className="items-start py-2.5">
+                          <a
+                            href={a.linkUrl}
+                            target="_blank"
+                            /* NUNCA remover: sem `noopener`, a página aberta
+                               alcança o `window.opener` do app clínico e pode
+                               redirecioná-lo — phishing sem nem precisar de
+                               XSS. A URL já passou por `parseHttpsUrl` na
+                               resolução (`lib/announcements.ts`). */
+                            rel="noopener noreferrer"
+                            {...rotulado}
+                          >
+                            {conteudo}
+                          </a>
+                        </DropdownMenuItem>
+                      ) : (
+                        /* Sem link não há para onde ir: o item existe para ser
+                           lido e alcançado por teclado, e `preventDefault`
+                           impede que Enter feche o menu sem fazer nada. */
+                        <DropdownMenuItem
+                          className="items-start py-2.5"
+                          onSelect={(e) => e.preventDefault()}
+                          {...rotulado}
+                        >
+                          {conteudo}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem
+                        // `min-h-11`: o base do item é 40px e o piso de toque
+                        // do DS §4.1 é 44. O item do aviso é multilinha e já
+                        // passa disso; só o Dispensar precisava da altura.
+                        className="min-h-11 gap-1.5 py-2 pl-[1.375rem] text-small font-medium text-text-2"
+                        aria-disabled={dispensando === a.id || undefined}
+                        aria-busy={dispensando === a.id}
+                        onSelect={(e) => {
+                          // Dispensar NÃO fecha o sino: a pessoa costuma
+                          // dispensar mais de um de uma vez, e reabrir o menu a
+                          // cada um é atrito puro.
+                          e.preventDefault();
+                          if (dispensando === a.id) return;
+                          dispensar(a.id);
+                        }}
+                      >
+                        {dispensando === a.id ? (
+                          <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                        ) : (
+                          <X aria-hidden className="size-3.5" strokeWidth={2} />
+                        )}
+                        Dispensar{" "}
+                        {/* O nome completo do alvo: numa lista de três avisos,
+                            "Dispensar" três vezes não diz qual é qual. O
+                            espaço antes do `sr-only` não é enfeite — sem ele o
+                            nome computado sai "DispensarManutenção". */}
+                        <span className="sr-only">{a.title}</span>
+                      </DropdownMenuItem>
+                    </React.Fragment>
+                  );
+                })}
+
+                {/*
+                  A falha do dispensar precisa APARECER. Antes, a action
+                  devolvia `{ok:false, error}` e o shell apenas não removia o
+                  item: a pessoa clicava e nada acontecia, sem nenhuma pista de
+                  que a gravação tinha falhado.
+                */}
+                {erroDispensar && (
+                  <p role="alert" className="px-2 py-1.5 text-small text-danger">
+                    {erroDispensar}
+                  </p>
+                )}
+              </>
+            )}
           </div>
         )}
       </DropdownMenuContent>

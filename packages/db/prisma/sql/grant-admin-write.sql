@@ -67,6 +67,22 @@ GRANT INSERT, UPDATE ON "TenantEntitlementOverride" TO zyma_admin;
 -- PlanPricing: criada no Sprint 6 (Feature 6.1). Descomentar/aplicar quando existir.
 GRANT INSERT, UPDATE ON "PlanPricing"               TO zyma_admin;
 
+-- ── AVISOS DE PLATAFORMA (SPEC-ADMIN-OPERACAO Sprint 2) ─────────────────────
+-- Lembrete de por que estas duas linhas existem: NÃO há ALTER DEFAULT
+-- PRIVILEGES para o zyma_admin (ver o cabeçalho), então tabela nova não nasce
+-- acessível ao Admin. Toda migration que cria tabela do domínio comercial
+-- precisa passar por aqui a dedo — é o preço, consciente, de o allowlist ser
+-- explícito.
+--
+-- Announcement: o painel cria, edita, publica e arquiva. SEM DELETE — arquivar
+-- tira o aviso do app e mantém a linha (a auditoria referencia o id).
+GRANT SELECT, INSERT, UPDATE ON "Announcement" TO zyma_admin;
+-- AnnouncementRead: SELECT e mais nada. O painel só CONTA quantos leram cada
+-- aviso; quem escreve aqui é o app da clínica (zyma_app), sob a policy de RLS.
+-- Sem INSERT/UPDATE/DELETE o banco impede o Admin de forjar ou apagar leitura —
+-- uma métrica que o próprio medidor pode reescrever não mede nada.
+GRANT SELECT ON "AnnouncementRead" TO zyma_admin;
+
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
 -- a imutabilidade fica garantida pelo BANCO, não só por convenção da app.

@@ -27,15 +27,21 @@
 
 -- 1) Cria o papel se faltar (já com LOGIN, senha e BYPASSRLS) ou reforça flags.
 DO $$
+DECLARE
+  -- ⚠️ TROQUE AQUI, e só aqui. Senha NÃO vai para o git: reverta para
+  -- 'CHANGE_ME' depois de rodar.
+  senha text := 'CHANGE_ME';
 BEGIN
+  -- Mesma regra do provision-app-role: as flags só no CREATE. O BYPASSRLS é
+  -- concedível porque o owner do Neon o possui e é membro de neon_superuser
+  -- (no PG 17 quem tem CREATEROLE concede os atributos que tem, menos
+  -- SUPERUSER).
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'zyma_admin') THEN
-    -- Troque a senha por uma forte / gerada antes de rodar.
-    -- BYPASSRLS: ver o cabeçalho. NOCREATEDB/NOCREATEROLE/NOSUPERUSER: o Admin
-    -- não é dono do banco — só lê cross-tenant e escreve no allowlist comercial.
-    CREATE ROLE zyma_admin LOGIN PASSWORD 'CHANGE_ME'
-      NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
+    EXECUTE format(
+      'CREATE ROLE zyma_admin LOGIN PASSWORD %L NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE', senha);
   ELSE
-    ALTER ROLE zyma_admin LOGIN NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
+    -- Só o que o owner pode mexer: LOGIN e senha.
+    EXECUTE format('ALTER ROLE zyma_admin LOGIN PASSWORD %L', senha);
   END IF;
 END
 $$;

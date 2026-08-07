@@ -1,0 +1,155 @@
+#!/usr/bin/env -S node --import tsx
+/**
+ * GUARD DOS MUROS DE ESCRITA DA ROLE DE APLICAÇÃO (`zyma_app`).
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O GOTCHA QUE ESTE ARQUIVO EXISTE PARA MATAR
+ *
+ * A migration `20260721000001_app_role_grants` tem um `ALTER DEFAULT PRIVILEGES`
+ * que concede SELECT/INSERT/UPDATE/DELETE ao `zyma_app` em TODA tabela criada
+ * depois dela. Isso é o que faz tabela de domínio nova nascer funcionando — e é
+ * uma armadilha para tabela que o app só deve LER.
+ *
+ * Já mordeu TRÊS vezes, sempre do mesmo jeito e sempre descoberto por auditoria
+ * depois de a tabela já existir:
+ *
+ *   1. `PlanEntitlement` / `TenantEntitlementOverride` — `20260721184213_entitlements`
+ *   2. `PlanPricing`  — achado F1/D9.5, fechado por `20260726120000_plan_pricing_revoke_app_write`
+ *   3. `Announcement` — achado do gate `verificar-seguranca:piso` do sprint 2 de
+ *      SPEC-ADMIN-OPERACAO, fechado por `20260806010000_announcement_revoke_app_write`
+ *
+ * Este script substitui o `check-plan-pricing-grants.mts`, que provava o mesmo
+ * para UMA tabela. A lição da terceira ocorrência é que o problema não é a
+ * tabela: é a classe. Acrescentar a tabela nova a `TABELAS_SO_LEITURA` abaixo é
+ * o passo que fecha a quarta.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O QUE ELE COBRA, POR TABELA
+ *
+ *   · `zyma_app` NÃO pode INSERT/UPDATE/DELETE — quem escreve é o Admin, por
+ *     `apps/admin/lib/business-data-access.ts`, com auditoria atômica;
+ *   · `zyma_app` PODE SELECT — o app lê todas elas em caminho de request, e um
+ *     REVOKE largo demais derrubaria o produto em silêncio.
+ *
+ * PROVA, não presunção: lê `has_table_privilege` no catálogo real, rodando como
+ * OWNER (`DIRECT_URL`). REPORT-ONLY — não muta nada.
+ *
+ * Uso (a partir de packages/db):
+ *   node --env-file=.env --import tsx scripts/check-app-write-grants.mts
+ *
+ * Tabela ainda não criada é PULADA com aviso, não falha: o script precisa rodar
+ * em banco descartável de CI que talvez esteja numa migration anterior.
+ */
+import { PrismaClient } from "@prisma/client";
+
+const DIRECT_URL = process.env.DIRECT_URL;
+if (!DIRECT_URL) {
+  console.error("ABORT: DIRECT_URL ausente — necessário para ler o catálogo como owner.");
+  process.exit(1);
+}
+
+const ROLE = "zyma_app";
+
+/**
+ * As tabelas que o app LÊ e NÃO escreve. Cada uma com o motivo — muro sem motivo
+ * é muro que alguém derruba na próxima migration achando que foi engano.
+ */
+const TABELAS_SO_LEITURA: { tabela: string; porque: string }[] = [
+  {
+    tabela: "PlanEntitlement",
+    porque: "Catálogo de capacidade por plano. Escrita é ato comercial do Admin (D6).",
+  },
+  {
+    tabela: "TenantEntitlementOverride",
+    porque: "Exceção negociada por cliente. Escrita é ato comercial do Admin (D6).",
+  },
+  {
+    tabela: "PlanPricing",
+    porque:
+      "Fronteira de COBRANÇA desde D9.2 — o web resolve a base de preço por aqui. Escrita indevida = preço errado cobrado.",
+  },
+  {
+    tabela: "Announcement",
+    porque:
+      "O corpo é renderizado no app de TODA a base (D56). Escrita pelo runtime publicaria para todo mundo sem passar pelo Zod, pela action nem pelo AdminAuditLog — e a trilha é a mitigação declarada do DIV1.",
+  },
+];
+
+const WRITE_PRIVS = ["INSERT", "UPDATE", "DELETE"] as const;
+
+async function main(): Promise<void> {
+  const prisma = new PrismaClient({ datasources: { db: { url: DIRECT_URL } } });
+  const falhas: string[] = [];
+
+  try {
+    console.log(`\nMuros de escrita de \`${ROLE}\` (has_table_privilege, catálogo real)\n`);
+
+    for (const { tabela, porque } of TABELAS_SO_LEITURA) {
+      const existe = await prisma.$queryRawUnsafe<{ presente: boolean }[]>(
+        `SELECT to_regclass($1) IS NOT NULL AS presente`,
+        `public."${tabela}"`,
+      );
+      if (!existe[0]?.presente) {
+        console.log(`  ⚠ ${tabela.padEnd(28)} ainda não existe neste banco — pulada.`);
+        continue;
+      }
+
+      // O nome vai com aspas: identificador é case-sensitive no Postgres, e sem
+      // elas `Announcement` resolve como `announcement` e a checagem estoura.
+      const alvo = `"${tabela}"`;
+      const priv = async (p: string) => {
+        const r = await prisma.$queryRawUnsafe<{ granted: boolean }[]>(
+          `SELECT has_table_privilege($1, $2, $3) AS granted`,
+          ROLE,
+          alvo,
+          p,
+        );
+        return r[0]?.granted ?? false;
+      };
+
+      const escrita: string[] = [];
+      for (const p of WRITE_PRIVS) if (await priv(p)) escrita.push(p);
+      const leitura = await priv("SELECT");
+
+      if (escrita.length > 0) {
+        console.error(`  ✗ ${tabela.padEnd(28)} ${ROLE} PODE ${escrita.join(", ")}`);
+        falhas.push(
+          `${tabela}: ${ROLE} pode ${escrita.join(", ")}. ${porque}\n` +
+            `      Feche com uma migration:  REVOKE ${escrita.join(", ")} ON "${tabela}" FROM ${ROLE};`,
+        );
+        continue;
+      }
+      if (!leitura) {
+        console.error(`  ✗ ${tabela.padEnd(28)} ${ROLE} NÃO pode SELECT`);
+        falhas.push(
+          `${tabela}: ${ROLE} perdeu o SELECT. O app LÊ esta tabela em caminho de request — ` +
+            `um REVOKE largo demais derruba o produto em silêncio.\n` +
+            `      Corrija com:  GRANT SELECT ON "${tabela}" TO ${ROLE};`,
+        );
+        continue;
+      }
+      console.log(`  ✓ ${tabela.padEnd(28)} SELECT, sem escrita`);
+    }
+
+    if (falhas.length > 0) {
+      console.error("\n  ⛔ MURO DE ESCRITA ABERTO\n");
+      for (const f of falhas) console.error(`    · ${f}\n`);
+      console.error(
+        "  Tabela nova herda escrita do ALTER DEFAULT PRIVILEGES de\n" +
+          "  20260721000001_app_role_grants. Se a tabela é só de leitura para o app,\n" +
+          "  a migration que a cria (ou a seguinte) precisa revogar — e ela entra na\n" +
+          "  lista TABELAS_SO_LEITURA deste script.\n",
+      );
+      process.exit(1);
+    }
+
+    console.log(`\n  OK: nenhuma tabela de leitura está gravável por ${ROLE}.\n`);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((err) => {
+  console.error("\nABORT (erro não tratado):", err);
+  process.exit(1);
+});

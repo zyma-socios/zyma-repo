@@ -81,15 +81,24 @@ model Announcement {
 }
 
 /// Só existe se P21 for SIM. Sem ela, o dispensar vive em localStorage.
+///
+/// ⚠️ ASSIMETRIA com Announcement (corrigida no sprint 2): TEM tenantId e ENTRA
+/// na RLS. O aviso é global, mas a leitura dele guarda userId — dado de tenant.
+/// O unique inclui tenantId porque o mesmo usuário pode ser membro de duas
+/// clínicas, e sem ele o dispensar na segunda ficaria travado pela linha da
+/// primeira, que a RLS esconde.
 model AnnouncementRead {
   id             String   @id @default(cuid())
+  tenantId       String // → organization.id (RLS)
   announcementId String
   userId         String
   readAt         DateTime @default(now())
 
   announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
 
-  @@unique([announcementId, userId])
+  @@unique([tenantId, announcementId, userId])
+  @@index([tenantId, userId])
+  @@index([announcementId])
 }
 
 enum AnnouncementKind  { NOVIDADE MANUTENCAO AVISO }
@@ -105,7 +114,11 @@ enum AnnouncementState { RASCUNHO PUBLICADO ARQUIVADO }
 
 **Alterações em modelos existentes:** nenhuma. Cupom não tem tabela (D51). `AdminUser` **não** ganha `role` nesta fase (D53).
 
-**RLS:** `Announcement` e `AnnouncementRead` são **globais** — não entram na migration de RLS por tenant. Documentar no doc-comment para não parecer esquecimento, seguindo `AdminAuditLog` (`schema.prisma:1460-1463`). Ambas entram na allowlist do guard.
+**RLS:** `Announcement` é **global** e **não** entra na migration de RLS por tenant (D50) — não tem coluna de dono e não carrega dado de clínica nenhuma. Documentar no doc-comment para não parecer esquecimento, seguindo `AdminAuditLog` (`schema.prisma:1460-1463`).
+
+`AnnouncementRead` **entra** (`ENABLE` + `FORCE` + policy `tenant_isolation`, migration `20260806000000_avisos`): ela guarda `userId`, que é dado de tenant. A assimetria é deliberada e foi **corrigida no sprint 2** — a versão original desta SPEC punha as duas fora, o que deixaria o `userId` de uma clínica legível pelo `zyma_app` de outra.
+
+Ambas entram na allowlist do guard. E o `zyma_app` tem `SELECT` mas **não** tem escrita em `Announcement` (migration `20260806010000_announcement_revoke_app_write`): o `ALTER DEFAULT PRIVILEGES` de `20260721000001` concede DML a toda tabela nova, e sem o `REVOKE` o runtime do web publicaria aviso para toda a base sem passar pelo Zod, pela action nem pelo `AdminAuditLog`.
 
 ---
 
@@ -259,14 +272,20 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 ## Sprint 2 — Lançamento de avisos  `risco: médio` `pré-req: 1`
 
-**Coder:** `fullstack-developer` · **Release:** não
+**Coder:** `fullstack-developer` · **Progress:** done *(evaluator, 06/08/2026 — 2ª rodada; a 1ª devolveu)* · **Release:** não
 **Evaluator:** migration + rollback verdes; `pnpm --filter admin lint` verde com a tabela na allowlist; teste de segmentação (clínica dentro e fora); checklist §4 nas features 2.2 e 2.3
 **Gates:** `testar-sistema:features` · `verificar-seguranca:piso` · `conserta-design-ruim` · `acessibilidade`
 → *razão:* `database` injeta o piso. O aviso **não** carrega dado pessoal, então não escala para full — mas o corpo é renderizado no app de **toda a base**, o que faz do XSS armazenado o risco principal, e ele está no piso (área 3, injeção).
 
+**Resultado dos gates (06/08/2026): os quatro 🟢.** `verificar-seguranca:piso` · `conserta-design-ruim` (B50, B52, B53) · `acessibilidade` na 2ª rodada (o 🔴 `aria-required-children` corrigido e o gate **revalidou**) · `testar-sistema:features` na **2ª rodada**: a 1ª ficou 🟡 CONDICIONAL porque as quatro correções R1–R4 entraram **depois** que ele rodou e nunca foram re-executadas — o evaluator devolveu o sprint por isso. Fechado com 36 testes novos que montam o editor e o diálogo de publicar, validados por mutação. Detalhe em `sprints[1].gates_resultado` e `sprints[1].avaliacao_fechada` no `.json`.
+
+**O que o evaluator provou** (banco (um só: dev e prod são a mesma instância Neon) real, que estava vazio — 0 `organization`, 0 `AdminUser`): o `entregavel` inteiro, com duas clínicas descartáveis, uma dentro e uma fora do segmento; migration aditiva e aplicada; índice e assimetria de RLS conferidos no catálogo; **726 testes**, `lint` e `check-types` verdes nos cinco pacotes. E repetiu por conta própria duas mutações do `qa-tester` (`agendado = !aviso.noAr` → 2 vermelhos; remover `if (sujo)` → 4 vermelhos), restaurando os arquivos byte-idênticos.
+
+⚠️ **O que ninguém executou:** a conferência **visual autenticada de `/avisos` em 375px**. Não é o 2FA nem o browser pane — o banco (um só: dev e prod são a mesma instância Neon) **não tem `AdminUser` nem clínica**, então não há conta com que abrir o painel. Precede um seed do ambiente; é insumo para o dono, não pendência de agente.
+
 ### Feature 2.1 — Modelo `Announcement`  `database`
 
-**Caso positivo:** migration aditiva com o modelo, `AnnouncementRead` (se P21 = sim) e os dois enums → **sem `tenantId` e sem entrada na RLS** → índice `(state, startsAt)` para o fan-out ser barato → allowlist do guard → doc-comment explicando **por que** não há `tenantId` nem RLS, seguindo `AdminAuditLog` (senão parece esquecimento numa auditoria futura).
+**Caso positivo:** migration aditiva com o modelo, `AnnouncementRead` (P21 = sim) e os dois enums → `Announcement` **sem `tenantId` e fora da RLS**, `AnnouncementRead` **com `tenantId` e dentro dela** (ver "RLS" acima — a assimetria é o ponto) → índice `(state, startsAt)` para o fan-out ser barato → allowlist do guard → doc-comment explicando **por que** o `Announcement` não tem `tenantId` nem RLS, seguindo `AdminAuditLog` (senão parece esquecimento numa auditoria futura).
 
 **Casos alternativos:** `endsAt` nulo → vale indefinidamente · `startsAt` futuro → agendado · admin autor removido → aviso permanece, sem cascade · audience sem clínica → publicar é permitido, a UI mostra 0 antes de confirmar · FK de `AnnouncementRead` violada → erro de negócio · migration falha → aditiva, rollback testado · fan-out lento com 100 avisos → o índice cobre; medir antes de otimizar mais.
 

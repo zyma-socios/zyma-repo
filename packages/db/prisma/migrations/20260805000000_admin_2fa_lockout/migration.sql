@@ -1,0 +1,62 @@
+-- Acompanha o schema do plugin `twoFactor` do better-auth 1.6.25 (B47).
+--
+-- ─────────────────────────────────────────────────────────────────────────
+-- POR QUE ESTA MIGRATION EXISTE
+--
+-- O bloco `AdminTwoFactor` do schema.prisma foi gerado contra o better-auth
+-- 1.6.20 (o cabeçalho do bloco diz isso). O B40 subiu a lib para 1.6.25 nos três
+-- apps em 03/08, e a versão nova trouxe DUAS colunas no plugin `twoFactor` que
+-- o schema local não acompanhou:
+--
+--   failedVerificationCount  number, required:false, defaultValue:0
+--   lockedUntil              date,   required:false, sem default
+--
+-- (verbatim de dist/plugins/two-factor/schema.mjs; são as duas únicas colunas
+-- novas — nada além de id/secret/backupCodes/userId/verified mudou.)
+--
+-- ─────────────────────────────────────────────────────────────────────────
+-- O QUE ISSO QUEBROU — E O B47 SUBESTIMOU
+--
+-- O B47 registrou o sintoma de PROVISIONAMENTO (o create-admin-user.mjs morre
+-- com `Unknown argument` ao gravar failedVerificationCount) e concluiu que
+-- "NÃO afeta quem já tem conta". Isso está ERRADO, e o erro custou uma sessão
+-- de diagnóstico: as mesmas colunas são escritas no caminho de LOGIN.
+--
+-- Em dist/plugins/two-factor/verify-two-factor.mjs, o lockout de conta vem
+-- LIGADO por padrão (`enabled: lockout?.enabled ?? true`, 10 tentativas, 900s)
+-- e o admin não passa `accountLockout`. Consequência:
+--
+--   - resetTwoFactorFailures  → UPDATE incondicional zerando as duas colunas a
+--                               cada verificação de TOTP BEM-SUCEDIDA;
+--   - recordTwoFactorFailure  → incrementa failedVerificationCount a cada erro;
+--   - assertTwoFactorNotLocked→ lê lockedUntil e limpa quando o lock expirou.
+--
+-- Ou seja: TODO login de admin com 2FA passa por um write nessas colunas. Sem
+-- elas, o código VERIFICA o TOTP certo e falha DEPOIS, na escrita. O sintoma
+-- para quem usa é "meu autenticador parou de funcionar" — que manda a pessoa
+-- procurar no lugar errado (autenticador, relógio, segredo) por um problema
+-- que está no banco.
+--
+-- ─────────────────────────────────────────────────────────────────────────
+-- FORMA
+--
+-- Aditiva e idempotente (`IF NOT EXISTS`): num banco que já tenha as colunas é
+-- no-op, num banco limpo cria. dev e prod são o MESMO banco Neon (o que muda é
+-- o papel), então uma aplicação resolve os dois.
+--
+-- `failedVerificationCount` fica NULLABLE com default 0, espelhando
+-- `required:false, defaultValue:0` do plugin — o adapter pode omitir o campo, e
+-- uma coluna NOT NULL rejeitaria isso. O DEFAULT 0 do ALTER já preenche as
+-- linhas existentes, então nenhuma conta atual nasce com contador nulo.
+--
+-- GRANTS: nada a fazer. `grant-admin-write.sql:86` concede
+-- SELECT/INSERT/UPDATE/DELETE na TABELA "AdminTwoFactor", e grant de tabela
+-- cobre coluna nova automaticamente. Fosse grant por coluna, precisaria mexer.
+--
+-- RLS: o AdminTwoFactor segue fora do RLS, como o resto das tabelas Admin* de
+-- auth — o Admin opera cross-tenant por natureza (D5) e a proteção dele é por
+-- GRANT, não por policy. Esta migration não muda isso.
+
+ALTER TABLE "AdminTwoFactor"
+  ADD COLUMN IF NOT EXISTS "failedVerificationCount" INTEGER DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS "lockedUntil" TIMESTAMP(3);

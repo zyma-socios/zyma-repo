@@ -4,6 +4,7 @@ import { prisma } from "@repo/db";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { requireAppContext } from "@/lib/app-context";
 import { ensureDailyNotifications, getNotifications } from "@/lib/notifications";
+import { getAnnouncementsForBell } from "@/lib/announcements";
 import { hasAcceptedCurrentTerms } from "@/lib/terms-acceptance";
 import { TERMS_VERSION } from "@/lib/legal-terms";
 import { AppShell } from "@/components/dashboard/app-shell";
@@ -93,6 +94,12 @@ export default async function AppLayout({
   await ensureDailyNotifications(ctx);
   const notifications = await getNotifications(ctx);
 
+  // Avisos de plataforma (SPEC-ADMIN-OPERACAO 2.3): fan-out na LEITURA — a
+  // resolução decide aqui quais avisos globais valem para esta clínica, por
+  // estado, janela e segmentação. Não é fatal: falhou, o sino mostra só as
+  // notificações da clínica (ver `lib/announcements.ts`).
+  const announcements = await getAnnouncementsForBell(ctx);
+
   // Clínicas onde o usuário tem assento ATIVO — alimentam o seletor de troca do
   // shell (B4, ação 2). Só assentos ativos: um vínculo inativo levaria direto a
   // /acesso-suspenso, não é destino de troca. A ativa está sempre aqui (o ramo
@@ -116,6 +123,7 @@ export default async function AppLayout({
       clinics={clinics}
       activeClinicId={ctx.tenantId}
       notifications={notifications}
+      announcements={announcements}
     >
       {children}
       {!accepted && <TermsGate version={TERMS_VERSION} />}

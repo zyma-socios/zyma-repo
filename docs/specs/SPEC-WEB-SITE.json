@@ -45,6 +45,36 @@
       "dono": "Zyma (29/07/2026)"
     },
     {
+      "id": "D48",
+      "titulo": "Duas APIs da BRy, para artefatos diferentes",
+      "decisao": "Documento clínico (RECEITA, ATESTADO, PEDIDO_EXAME) assina pela API de Assinatura Médica. Prontuário (ProntuarioEntry) assina pelo endpoint genérico de PDF, em perfil ADRT com carimbo do tempo.",
+      "razao": "Resolvido pela documentação da própria BRy, não por pergunta ao comercial. A API de Assinatura Médica é para PRESCRIÇÃO — a página diz literalmente 'receitas, atestados e requisição de exames', sob a Portaria 467 do Ministério da Saúde, com metadados no padrão CFM, CFF, CFO e ITI. Isso mapeia exatamente nos três valores do enum DocumentKind da Zyma. O PRONTUÁRIO não é prescrição: é o registro clínico, governado pela CFM 1.821/2007, que exige assinatura ICP-Brasil mas não o padrão de metadados de prescrição. O carimbo do tempo do ADRT é o que sustenta a retenção de 20 anos.",
+      "custo_confirmado_na_doc": {
+        "assinatura_medica": "1,10 crédito por assinatura, já incluindo a inserção dos metadados no PDF (FAQ Médica, item 1).",
+        "assinatura_digital": "básica 0,5 · COM CARIMBO 1,0 · COMPLETA/ARQUIVAMENTO 1,5 · verificação 0,5 (FAQ Digital, item 1). O código usa ADRT hoje = 'com carimbo' = 1 crédito.",
+        "limites": "20 requisições por segundo por IP de origem, com HTTP 429 acima disso (FAQ Médica item 7). Payload total de 100 MB por requisição (item 6) — folgado para o caso de vocês.",
+        "conta": "Extrato de consumo visível na própria conta BRy; pré-pago ou pós-pago. Novos clientes têm 2 HORAS DE SUPORTE GRÁTIS — vale usar na integração."
+      },
+      "pergunta_de_arquitetura_RESOLVIDA": "FAQ Médica item 4 lista três formas de acesso ao certificado: arquivo PKCS#12, navegador via extensão, e NUVEM 'através da identificação e autorização do signatário'. Nuvem é suportada nas duas APIs → UM único fluxo de autenticação serve as duas, e o SignaturePort NÃO muda.",
+      "consequencia": "O SignaturePort ganha a noção de QUAL artefato está sendo assinado. Hoje `signPdf` recebe `docType`, então a informação já trafega — muda o roteamento dentro do adapter, não a interface.",
+      "itens_de_faq_que_resolvem_lacunas": [
+        "FAQ Digital item 8 — 'É possível assinar vários documentos informando a senha/PIN somente uma vez?' é literalmente o MODO PLANTÃO que o produto já implementa. Ler antes de mexer no SignatureSession.",
+        "FAQ Digital item 12 — 'Qual o intervalo de tempo máximo para inicializar e finalizar uma assinatura PDF?' é o número que DIMENSIONA a trava da corrida do L1 (feature 7.2). Sem ele a janela de bloqueio é chute.",
+        "FAQ Digital item 5 — por quanto tempo a assinatura PDF fica disponível no servidor para download. Afeta o retry do L7.",
+        "FAQ Médica item 7 e Digital item 11 — 20 req/s. O modo plantão assinando N documentos em sequência precisa respeitar isso, e o egresso da Vercel pode compartilhar IP entre tenants."
+      ],
+      "dono": "Zyma (31/07/2026) — resolve P16"
+    },
+    {
+      "id": "D49",
+      "titulo": "Assinatura ICP é exceção consciente ao orçamento de free tier",
+      "decisao": "Modelo de crédito com recarga automática, mesmo padrão já usado para o crédito de IA. Sem teto rígido: se está sendo consumido, é porque há receita entrando.",
+      "razao": "Decisão do dono. Custo variável por uso, atrelado a atividade clínica real — é a forma mais saudável de gasto nesta fase, e melhor que os R$600/mês fixos da assinatura enquanto o volume não justificar.",
+      "consequencia": "O AGENTS.md dizia 'free tier, o único gasto aceito é crédito de IA'. Passa a aceitar crédito de assinatura também. Precisa estar escrito lá, senão a próxima decisão de arquitetura assume orçamento zero.",
+      "ponto_de_virada": "Conta a fazer: um médico com 20 consultas semanais e dois documentos por consulta gera ~240 assinaturas mensais. A 1,10 crédito cada, o ponto em que a assinatura mensal de R$600 passa a compensar chega rápido — vale monitorar o consumo desde o primeiro mês, e é por isso que a feature 7.4 expõe a contagem.",
+      "dono": "Zyma (31/07/2026) — resolve P18"
+    },
+    {
       "id": "D46",
       "titulo": "Teto padrão de ai_imports, com override por tenant no admin",
       "decisao": "ai_imports_per_month deixa de ser 'unlimited' e passa a ter um NÚMERO padrão, igual para todos os planos por enquanto. O ajuste fino por cliente sai pelo editor de entitlement que já existe no apps/admin.",
@@ -985,6 +1015,155 @@
       ]
     },
     {
+      "id": 7,
+      "nome": "Assinatura ICP-Brasil de verdade (BRy)",
+      "descricao": "Tirar a assinatura do mock. O adapter da BRy JÁ EXISTE e está completo — este sprint valida contra a API real, fecha as lacunas que só aparecem com latência de verdade, e sinaliza o estado na interface.",
+      "contexto_de_origem": "A BRy respondeu em 31/07/2026 (contato do JV). Modelo escolhido: pay-as-you-go (~R$2 por assinatura), com migração para assinatura (a partir de R$600/mês) se o volume justificar. Conta criada em cloud.bry.com.br. Ambiente de homologação tem 10 créditos grátis.",
+      "nao_e_greenfield": {
+        "ja_existe": [
+          "SignaturePort com 3 métodos (packages/core/src/ports/signature.ts:54-58): createAuthLink, completeAuth, signPdf",
+          "BrySignatureAdapter COMPLETO (packages/core/src/adapters/bry-signature.ts, 228 linhas): token com cache, POST /api/service/psc/link, GET /api/service/authentication/info, POST /fw/v1/pdf/kms/lote/assinaturas, hosts hom e prod, mapa de erro 401/403→AuthExpired, 402→NoCredits, 422→Rejected",
+          "MockSignatureAdapter com a tarja 'SEM VALIDADE JURÍDICA' (mock-signature.ts:62-68)",
+          "buildSignature() com fail-closed em produção (apps/web/lib/signature.ts:22-42)",
+          "Modelo SignatureSession — modo plantão, 8h, credencial PSC em Json, state anti-CSRF (schema.prisma:533-553)",
+          "Quatro actions (lib/actions/signature.ts): getSignatureState, startSignatureAuth, signDocument (ADRB), signProntuario (ADRT)",
+          "Rota de callback com validação de state, dono e expiração (app/api/assinatura/callback/route.ts)",
+          "UI completa (components/scribe/signature-panel.tsx) com select de provedor e modo plantão",
+          "Envs já declaradas: SIGNATURE_ADAPTER, BRY_CLIENT_ID, BRY_CLIENT_SECRET, BRY_ENV",
+          "8 testes (adapters/signature.test.ts), 5 deles do adapter da BRy contra fetch falso"
+        ],
+        "o_que_falta": "Credencial real, validação contra endpoints que NUNCA foram exercitados de verdade, e oito lacunas mapeadas em `lacunas_conhecidas`."
+      },
+      "lacunas_conhecidas": [
+        { "id": "L1", "gravidade": "alta", "item": "CORRIDA entre render do PDF e icpSignedAt", "detalhe": "signature.ts:393 grava o PDF com o `content` daquele instante; :417-420 grava icpSignedAt, que fecha a trava de 30 min. Entre os dois há uma chamada de rede. Com mock é instantâneo; com PIN/push real leva minutos, e nesse intervalo editEntryWithinWindow (actions/prontuario.ts:229-233) ainda aceita reescrever content e contentHash. Resultado: assinatura que atesta texto que já mudou. É o bug mais grave do sprint e SÓ se manifesta com o adapter real." },
+        { "id": "L2", "gravidade": "alta", "item": "A UI não distingue mock de real", "detalhe": "A tarja só existe DENTRO dos bytes do PDF. O médico vê badge 'Assinado ICP' e toast idênticos nos dois adapters. `signatureProviders` (lib/signature.ts:15) exporia isso e é código morto, nunca importado." },
+        { "id": "L3", "gravidade": "alta", "item": "O acervo já assinado pelo mock carrega a tarja para sempre", "detalhe": "Não há rotina de invalidação nem de re-assinatura. Trocar o adapter só afeta assinaturas NOVAS. Documento 'assinado' no beta é juridicamente nulo e parece válido na tela." },
+        { "id": "L4", "gravidade": "media", "item": "GET /psc-list não existe no código", "detalhe": "A lista de provedores é enum Zod hardcoded (contracts/signature.ts:10-16) renderizado direto no select. O JV citou /psc-list na conversa com a BRy. Adotá-lo substitui o enum como fonte de verdade — é decisão nova, ver P15." },
+        { "id": "L5", "gravidade": "media", "item": "'API de Assinatura Médica' (CFM/CFF) ≠ o endpoint implementado", "detalhe": "O adapter usa o endpoint GENÉRICO de PDF da Integra. A BRy tem um produto específico no padrão CFM/CFF, com repo de exemplo em gitlab.com/brytecnologia-team/integracao/api-assinatura. Para prontuário, sob CFM 2.381/2024, o produto específico é a posição mais segura. Ver P16." },
+        { "id": "L6", "gravidade": "media", "item": "Falha de autorização é silenciosa", "detalhe": "O callback escreve ?assinatura=erro&motivo=… (route.ts:24,79) com 5 motivos possíveis, e encontros/page.tsx:80 desestrutura só {f,p} e descarta. O usuário nunca sabe por que não conectou." },
+        { "id": "L7", "gravidade": "media", "item": "Retry após ERRO regrava a mesma chave e pode cobrar duas vezes", "detalhe": "A chave signed/ é determinística por doc.id (signature.ts:244) e o guard de re-assinatura só olha signatureStatus === 'ASSINADO', que não é setado no caminho de erro. Com crédito cobrado por assinatura, isso é dinheiro." },
+        { "id": "L8", "gravidade": "baixa", "item": "Pontos cegos de teste no adapter da BRy", "detalhe": "Nunca são asseridos: a URL do endpoint de assinatura, os headers kms_type/kms_data/Authorization (o parâmetro init é declarado e jamais lido), todo o payload dados_assinatura, o multipart, a conversão de lifetime 8h→8, os hosts de produção, e o cache do app token." }
+      ],
+      "input": ["sprint 6 done", "docs/overnight/02-regras-de-negocio.md §2.2 e §2.3 — a fonte real da arquitetura de assinatura", "docs/analise-icp-esus-rnds.md", "credenciais da BRy (homologação primeiro)"],
+      "coder_agent_id": "backend-developer",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "Assinatura real em homologação, verificada com validador externo (o do ITI ou o Adobe Reader) provando que o PDF tem assinatura ICP válida e o carimbo do tempo em ADRT; testes de regressão dos 8 existentes verdes; L1 provado por teste que simula latência."
+      },
+      "gates": ["testar-sistema:features", "testar-sistema:falhas", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "gates_razao": "integracao com provedor externo que custa dinheiro por chamada → piso escala para full + testar-sistema:falhas. auth (credencial PSC, sessão de 8h, callback com state) reforça o full. frontend na sinalização de estado injeta as duas de UI.",
+      "release": false,
+      "progress": "pending",
+      "entregavel": "Um prontuário aprovado é assinado com certificado real em homologação, o PDF passa em validador externo, e a interface distingue com clareza assinatura de teste de assinatura válida.",
+      "risco": "alto",
+      "pre_requisito": 6,
+      "user_stories_ref": [],
+      "features": [
+        {
+          "id": "7.1",
+          "categoria": "integracao",
+          "descricao": "Exercitar o adapter contra a homologação da BRy e corrigir o que quebrar. É trabalho exploratório, não implementação — os endpoints NUNCA foram chamados de verdade.",
+          "caso_positivo": [
+            "1. Gerar a chave de API na Bry Cloud e configurar BRY_CLIENT_ID, BRY_CLIENT_SECRET, BRY_ENV=hom, SIGNATURE_ADAPTER=bry no ambiente local.",
+            "2. Percorrer o fluxo inteiro com um certificado em nuvem de teste: conectar (createAuthLink → callback → completeAuth), assinar um documento (ADRB) e um prontuário (ADRT).",
+            "3. Para CADA divergência entre o que o adapter manda e o que a API espera, registrar: o que foi enviado, o que voltou, o que a doc diz. O relatório do Épico 5 já previa isso: 'divergências práticas de campo do multipart podem aparecer no 1º teste real'.",
+            "4. Validar o PDF assinado em validador EXTERNO (validar.iti.gov.br ou Adobe Reader) — não basta a API responder 200.",
+            "5. Confirmar que o ADRT traz carimbo do tempo, que é o que sustenta a retenção de 20 anos.",
+            "6. Fechar as lacunas de teste L8: assertar a URL do endpoint de assinatura, os headers kms_*, o payload dados_assinatura e o multipart."
+          ],
+          "casos_alternativos": [
+            "E se o multipart divergir: é a divergência mais provável. Corrigir o adapter, não a expectativa.",
+            "E se a resposta trouxer campo com nome diferente: o adapter já normaliza snake_case→camelCase em completeAuth; estender se necessário.",
+            "E se acabarem os 10 créditos de homologação: pedir mais à BRy antes de tocar produção. NÃO testar em produção para economizar crédito de homologação.",
+            "E se o certificado de teste expirar no meio: o erro tem que ser SignatureAuthExpiredError e a sessão marcada EXPIRADA, não erro genérico.",
+            "E se a API demorar mais que o timeout do runtime: medir o tempo real de assinatura com PIN/push e ajustar; é o dado que alimenta a L1.",
+            "E se o endpoint retornar 402 (sem créditos): já mapeado, mas confirmar que a mensagem em pt-BR chega ao médico."
+          ],
+          "acceptance_criteria": [
+            "Um documento e um prontuário assinados em homologação, com o PDF validado em ferramenta EXTERNA",
+            "ADRT com carimbo do tempo confirmado no validador",
+            "Relatório de divergências entre o adapter e a API real, com o que mudou",
+            "Testes de L8 escritos: URL, headers kms_*, dados_assinatura, multipart, lifetime 8h→8",
+            "Tempo real de assinatura medido e registrado (alimenta a 7.2)"
+          ]
+        },
+        {
+          "id": "7.2",
+          "categoria": "database",
+          "descricao": "Fechar a corrida entre o render do PDF e o icpSignedAt (L1) — o bug que só existe com latência real.",
+          "caso_positivo": [
+            "1. Hoje signature.ts:393 renderiza o PDF com o content do instante, e :417-420 grava icpSignedAt depois da rede. Entre os dois, editEntryWithinWindow ainda aceita reescrever content e contentHash.",
+            "2. Bloquear a edição ASSIM QUE a assinatura começa, não quando termina. Opções a avaliar: um estado intermediário (ASSINANDO) no ProntuarioEntry, ou o próprio prontuarioLock passar a considerar assinatura em curso.",
+            "3. Registrar no AuditLog o contentHash que foi efetivamente assinado, para haver prova de qual versão o PDF atesta.",
+            "4. Se a assinatura falhar, destravar — não deixar a entry presa em ASSINANDO para sempre.",
+            "5. Teste que SIMULA latência (adapter falso que demora) e prova que a edição é recusada durante a janela."
+          ],
+          "casos_alternativos": [
+            "E se o médico já estiver com o formulário aberto quando a assinatura começa: o salvamento tem que ser recusado com mensagem clara, não silenciosamente descartado.",
+            "E se a assinatura travar e nunca voltar: timeout que destrava, com a entry voltando ao estado anterior e o AuditLog registrando.",
+            "E se duas assinaturas concorrentes do mesmo prontuário: a segunda encontra o estado e recusa.",
+            "E se o PDF já existir (pdfKey preenchido): hoje signProntuario é idempotente nisso (:379-397); manter."
+          ],
+          "acceptance_criteria": [
+            "Teste com adapter lento: editEntryWithinWindow recusa durante a assinatura",
+            "Teste: assinatura que falha destrava a entry",
+            "Teste: assinatura travada expira e destrava",
+            "AuditLog registra o contentHash assinado",
+            "Migration, se houver estado novo, é aditiva"
+          ]
+        },
+        {
+          "id": "7.3",
+          "categoria": "frontend",
+          "tipo_ui": "detalhe",
+          "descricao": "A interface distingue assinatura de teste de assinatura válida (L2), e o acervo assinado no mock é tratado (L3).",
+          "caso_positivo": [
+            "1. Hoje o médico vê badge 'Assinado ICP' idêntico nos dois adapters — a tarja só existe dentro dos bytes do PDF. Expor o modo na UI: `signatureProviders` (lib/signature.ts:15) existe para isso e é código morto.",
+            "2. Enquanto SIGNATURE_ADAPTER for mock, TODA superfície que mostra assinatura avisa que é teste: o painel, o badge da lista de documentos (documents-list.tsx:286) e o download.",
+            "3. Marcar no banco quais assinaturas vieram do mock, para que o aviso sobreviva à troca do adapter — senão, depois de ligar a BRy, os documentos antigos passam a parecer válidos.",
+            "4. Decidir e implementar o destino do acervo mock (ver P17): re-assinar, marcar como inválido, ou apagar. Documento assinado por mock é juridicamente nulo.",
+            "5. Mostrar o erro de autorização do callback (L6): os 5 motivos existem e ninguém lê. encontros/page.tsx:80 descarta o query param."
+          ],
+          "casos_alternativos": [
+            "E se o documento foi assinado por mock e o adapter agora é BRy: o aviso permanece no documento antigo.",
+            "E se o médico tentar compartilhar documento assinado por mock: avisar antes, porque o share serve o assinado (share.ts:237-238).",
+            "E se a sessão PSC expirar no meio da lista de documentos: mensagem clara e caminho de reconectar, não erro por documento.",
+            "E se não houver CRM: já é bloqueado hoje; manter a mensagem."
+          ],
+          "acceptance_criteria": [
+            "Com SIGNATURE_ADAPTER=mock, toda superfície de assinatura avisa que é teste",
+            "Documento assinado por mock continua marcado depois de trocar o adapter",
+            "Os 5 motivos de falha do callback chegam ao usuário",
+            "Baseline tipo_ui=detalhe aplicado",
+            "375px e passada de acessibilidade"
+          ]
+        },
+        {
+          "id": "7.4",
+          "categoria": "api_endpoint",
+          "descricao": "Endurecer o caminho de erro e de custo (L7), agora que cada assinatura custa dinheiro.",
+          "caso_positivo": [
+            "1. Retry após ERRO regrava a mesma chave signed/ determinística por doc.id, e o guard só olha signatureStatus === 'ASSINADO'. Com custo por assinatura, uma falha parcial pode cobrar duas vezes.",
+            "2. Registrar tentativa de assinatura, não só sucesso — para haver rastro do que foi cobrado.",
+            "3. Idempotência: se a API da BRy oferecer chave de idempotência, usar. Se não, guardar o signatureId antes de gravar o PDF.",
+            "4. Expor o consumo: quantas assinaturas foram feitas no período, para o dono acompanhar o custo. O painel admin tem lugar para isso.",
+            "5. Rate limit por médico, para sessão roubada não queimar crédito em laço — o mesmo raciocínio do B44."
+          ],
+          "casos_alternativos": [
+            "E se a BRy cobrar e a gravação no S3 falhar: o crédito já foi gasto; registrar para reconciliação, não fingir que não aconteceu.",
+            "E se o 402 (sem créditos) chegar: mensagem clara ao médico E alerta ao dono, porque bloqueia o trabalho clínico.",
+            "E se o mesmo documento for assinado duas vezes por corrida: a segunda encontra signatureId e recusa."
+          ],
+          "acceptance_criteria": [
+            "Teste: retry após erro não gera cobrança dupla",
+            "Teste: 402 produz mensagem em pt-BR e alerta",
+            "Contagem de assinaturas do período disponível",
+            "Rate limit por médico testado"
+          ]
+        }
+      ]
+    },
+    {
       "id": 6,
       "nome": "Revisão de UI/UX do apps/web",
       "descricao": "Passada de design nas superfícies novas e nas dívidas do beta, com a skill design-dashboards.",
@@ -1053,12 +1232,18 @@
       ]
     }
   ],
+  "sprint_7_nota": "Sprint 7 foi acrescentado em 31/07/2026, depois que a BRy respondeu (contato do JV). Ver o array `sprints`. Ele DESTRAVA o sprint 3, cujo standby era condicionado a 'a assinatura ICP ter validade real'.",
   "decisoes_pendentes_do_dono": [
     { "id": "P10", "sprint": 2, "feature": "2.2", "pergunta": "Qual o custo por página de extração, e ele entra na franquia atual ou vira cobrança separada?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D46: teto padrão numérico (sugestão 100/mês por clínica), igual para todos os planos, com override por tenant no admin. A precificação por plano fica para quando houver dado de uso." },
     { "id": "P11", "sprint": 3, "feature": "3.1", "pergunta": "Teto de arquivos por lote de migração?", "impacto": "medio" },
     { "id": "P12", "sprint": 4, "feature": "4.2", "pergunta": "A lista de chamados mostra os do tenant inteiro ou só os do próprio usuário?", "impacto": "medio", "estado": "RESOLVIDA em 30/07/2026 — virou a decisão D45: visibilidade por papel (MEDICO e SECRETARIA veem o próprio; ADMIN e ADMIN,MEDICO veem tudo)." },
     { "id": "P13", "sprint": 3, "feature": "3.2", "pergunta": "CPF já cadastrado na importação: PULAR ou ATUALIZAR por default?", "impacto": "medio — atualizar pode sobrescrever dado bom com dado velho da planilha" },
-    { "id": "P14", "sprint": 2, "feature": "2.3", "pergunta": "Entra vitest+RTL em apps/web, ou os acceptance criteria de componente viram manuais?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D47: o runner ENTRA, antes da feature 4.2." }
+    { "id": "P14", "sprint": 2, "feature": "2.3", "pergunta": "Entra vitest+RTL em apps/web, ou os acceptance criteria de componente viram manuais?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D47: o runner ENTRA, antes da feature 4.2." },
+    { "id": "P19", "sprint": 7, "feature": "7.1", "pergunta": "O prontuário deve ser assinado em ADRT ('com carimbo', 1 crédito) ou no perfil COMPLETO/ARQUIVAMENTO (1,5 créditos)?", "impacto": "ALTO e novo — apareceu na tabela de preços da BRy. O código usa ADRT hoje, e docs/overnight/02-regras-de-negocio.md:59 travou 'ADRT para prontuário'. Mas prontuário tem retenção de 20 ANOS (CFM 1.821/2007), e o problema do ADRT é que, quando o certificado do médico expira (1 a 3 anos), verificar a assinatura passa a depender de dados de revogação que podem não existir mais. O perfil de ARQUIVAMENTO existe exatamente para isso: embute a cadeia de validação inteira. Meio crédito a mais por prontuário para garantir verificabilidade em 2046. CONFERIR na doc do perfil o que ele embute, e então decidir — mas a resposta provável é sim. Não se aplica aos documentos, que vão pela API Médica." },
+    { "id": "P15", "sprint": 7, "feature": "7.1", "pergunta": "Adotar GET /psc-list como fonte da lista de provedores, ou manter o enum Zod hardcoded?", "impacto": "medio — o enum (contracts/signature.ts:10-16) é simples e testável, mas fica desatualizado se a BRy mudar a oferta. Decidir depois de ver o que /psc-list devolve na homologação." },
+    { "id": "P16", "sprint": 7, "feature": "7.1", "pergunta": "API de Assinatura Médica ou endpoint genérico de PDF?", "impacto": "ALTO", "estado": "RESOLVIDA em 31/07/2026 pela própria documentação da BRy — virou D48: AS DUAS, para artefatos diferentes. Ver a decisão." },
+    { "id": "P17", "sprint": 7, "feature": "7.3", "pergunta": "O que fazer com os documentos já assinados pelo mock?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — NÃO re-assinar. Eles ficam marcados como assinatura de teste, de forma permanente e visível, e o histórico é preservado. Nenhum crédito gasto com acervo de beta." },
+    { "id": "P18", "sprint": 7, "feature": null, "pergunta": "O orçamento muda: assinatura custa crédito por uso.", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D49: modelo de crédito com recarga automática, mesmo padrão do crédito de IA. Registrado no AGENTS.md como exceção consciente ao free tier." }
   ],
   "gaps_conhecidos": [
     "Não há PRD: user_stories_ref está vazio em todos os sprints. As decisões D40-D44 substituem a rastreabilidade. Se a fase crescer, rodar criar-prd e retroalimentar.",

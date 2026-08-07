@@ -44,6 +44,44 @@
 | Estado do deploy e do beta | `docs/CONTEXTO-BETA-DEPLOY.md` · `docs/TRIAGEM-BETA.md` | supor que algo está no ar sem conferir a env |
 | Bloqueios de lançamento | `docs/CHECKLIST-LANCAMENTO.md` | anunciar go-live com item vermelho |
 
+## 🔴 EXISTE UM BANCO SÓ. Não há "banco de dev".
+
+Dev e produção são a **mesma instância Neon**. O que muda é o **papel** da
+conexão, não o banco:
+
+| Env | Papel | Para quê |
+|---|---|---|
+| `DATABASE_URL` | `zyma_app` (NOSUPERUSER, **NOBYPASSRLS**) | runtime da app — vive dentro da RLS |
+| `DIRECT_URL` | `neondb_owner` (BYPASSRLS) | migrations, e só |
+
+Os comentários do código dizem "em dev … em produção" (`grant-admin-write.sql`,
+`provision-admin-role.sql`, `business-data-access.ts`,
+`check-admin-access.mjs`). Eles falam do **papel**, e estão certos. Comprimir
+isso em "banco de dev" está errado, e a consequência não é vocabulário:
+
+> **06/08/2026, 21:40 — o banco foi APAGADO.** Um `prisma migrate diff` com
+> `--shadow-database-url` apontado para o `DIRECT_URL`. `--shadow-database-url`
+> autoriza o Prisma a **resetar** o banco apontado: ele dropou tudo, reaplicou
+> as 30 migrations e devolveu o diff. 57 tabelas zeradas, incluindo
+> `organization`, `user`, `Patient` e `AdminUser`. A janela de restauração do
+> Neon começava **depois** do dano. Nada voltou.
+
+Por isso: **toda operação de banco é operação em produção.** Não existe
+"resetar só o de dev", não existe "é dado de teste, tudo bem". Antes de
+qualquer comando que toque schema, conferir se ele pode dropar — e um hook
+(`.claude/hooks/bloqueia-reset-de-banco.mjs`) barra `--shadow-database-url`,
+`prisma migrate reset` e `prisma db push` antes de executarem.
+
+Para gerar o SQL de uma migration, a forma **offline**, que não conecta em
+banco nenhum:
+
+```
+prisma migrate diff --from-schema-datamodel <antigo>.prisma \
+  --to-schema-datamodel <novo>.prisma --script
+```
+
+A separação dev↔prod é obrigatória **antes da primeira clínica real**.
+
 ## Regras para todo agente, toda sessão
 
 1. **Contexto antes de código**: rode a skill `contexto-projeto` — Passo 0
@@ -126,8 +164,12 @@ Ecossistema: `conserta-design-ruim` · `acessibilidade` · `anima-ai` ·
 
 ## Restrições do projeto
 
-- **Orçamento de infra: free tier.** Não há verba mensal. O único gasto
-  aceito é **crédito de IA**. Consequências práticas, não teóricas:
+- **Orçamento de infra: free tier, com duas exceções conscientes.** Não há
+  verba mensal de infraestrutura. Os gastos aceitos são **crédito de IA** e
+  **crédito de assinatura ICP-Brasil (BRy)** — os dois em modelo de recarga
+  automática, porque são custo variável atrelado a uso clínico real. A
+  assinatura médica custa 1,10 crédito por documento, já com os metadados
+  (decisão D49). Consequências práticas, não teóricas:
   - Antes de propor serviço novo, confirmar que tem free tier que atende —
     e dizer qual é o teto. Serviço sem free tier precisa de aprovação.
   - **S3**: o free tier são 5 GB por 12 meses. Feature que guarda arquivo
@@ -159,7 +201,7 @@ em cima achando que é descuido.
 
 | Item | Estado | Espera |
 |---|---|---|
-| **Assinatura ICP-Brasil** | mock, com tarja "SEM VALIDADE" no PDF | resposta da **BRy** — sem retorno até 30/07/2026. Bloqueia go-live. |
+| **Assinatura ICP-Brasil** | mock, com tarja "SEM VALIDADE" no PDF | **DESTRAVADA em 31/07/2026** — a BRy respondeu, conta criada, 10 créditos de homologação. Virou o **sprint 7** da SPEC-WEB-SITE. **Continua bloqueando go-live** até aquele sprint fechar: documento assinado por mock é juridicamente nulo. |
 | **IA (LLM)** | Gemini com chave gratuita; Anthropic sem crédito | crédito. `LLM_ADAPTER` controla e o kill-switch tem precedência. |
 | **Importação de acervo em LOTE** (SPEC-WEB-SITE sprint 3) | **stand-by**, decidido em 30/07/2026 | o ICP. Ver abaixo. |
 
