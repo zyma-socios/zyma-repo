@@ -7,6 +7,15 @@
  */
 export { prisma } from "./client";
 export { forTenant, withTenant, withFeedToken, withShareToken, type TenantPrismaClient } from "./tenant";
+// Normalização da busca (D58): a chave gravada e o termo do usuário precisam
+// passar pela MESMA régua, e quem compara os dois é o `apps/admin`.
+export {
+  buildSearchKey,
+  normalizeText,
+  onlyDigits,
+  searchTermVariants,
+  type OrganizationSearchParts,
+} from "./search-key";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).

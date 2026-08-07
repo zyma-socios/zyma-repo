@@ -140,9 +140,24 @@ model organization {
   /// antigas até o backfill da migration.
   ownerUserId String?
 
+  /// Chave de busca DERIVADA de name + slug + cnpj (D58, sprint 7): nome e slug
+  /// sem acento e em minúsculas, CNPJ só com dígitos. Ninguém escreve nela à
+  /// mão — quem preenche é a extensão do Prisma Client
+  /// (`packages/db/src/client.ts`), em todo create/update/upsert de
+  /// organization. A lógica de derivação vive em `src/search-key.ts`.
+  ///
+  /// Existe porque `mode: "insensitive"` do Prisma é case-insensitive e NUNCA
+  /// accent-insensitive: sem ela, "clinica" e "clínica" devolvem conjuntos
+  /// diferentes e o CNPJ só é encontrável com a pontuação exata (B48).
+  ///
+  /// Nula só em linha criada por código anterior ao sprint 7 e ainda não
+  /// backfilada — a busca tem uma rede para esse caso, ver `readOrganizations`.
+  searchKey String?
+
   members     member[]
   invitations invitation[]
 
+  @@index([searchKey])
   @@map("organization")
 }
 
