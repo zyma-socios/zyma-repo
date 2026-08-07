@@ -272,10 +272,14 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 ## Sprint 2 — Lançamento de avisos  `risco: médio` `pré-req: 1`
 
-**Coder:** `fullstack-developer` · **Release:** não
+**Coder:** `fullstack-developer` · **Progress:** in_progress *(evaluator, 06/08/2026 — 1ª rodada)* · **Release:** não
 **Evaluator:** migration + rollback verdes; `pnpm --filter admin lint` verde com a tabela na allowlist; teste de segmentação (clínica dentro e fora); checklist §4 nas features 2.2 e 2.3
 **Gates:** `testar-sistema:features` · `verificar-seguranca:piso` · `conserta-design-ruim` · `acessibilidade`
 → *razão:* `database` injeta o piso. O aviso **não** carrega dado pessoal, então não escala para full — mas o corpo é renderizado no app de **toda a base**, o que faz do XSS armazenado o risco principal, e ele está no piso (área 3, injeção).
+
+**Resultado dos gates (06/08/2026):** `verificar-seguranca:piso` 🟢 · `conserta-design-ruim` 🟢 (B50, B52, B53) · `acessibilidade` 🟢 na 2ª rodada (o 🔴 `aria-required-children` foi corrigido e o gate **revalidou**) · **`testar-sistema:features` 🟡 CONDICIONAL — e é ele que segura o sprint**: quatro correções (R1–R4) entraram **depois** que o gate rodou e ele não foi re-executado sobre elas. Detalhe em `sprints[1].gates_resultado` e `sprints[1].avaliacao_parcial` no `.json`.
+
+**O que o evaluator provou** (banco de dev real, que estava vazio — 0 `organization`, 0 `AdminUser`): o `entregavel` inteiro, com duas clínicas descartáveis, uma dentro e uma fora do segmento; migration aditiva e aplicada; índice e assimetria de RLS conferidos no catálogo; 688 testes, `lint` e `check-types` verdes. **O que falta:** o passo 2 do `qa-tester` sobre R1–R4, cobertura de render para `announcement-editor.tsx` e `announcement-actions.tsx`, e — sem `AdminUser` no banco — nenhuma verificação visual autenticada de `/avisos` é possível hoje.
 
 ### Feature 2.1 — Modelo `Announcement`  `database`
 

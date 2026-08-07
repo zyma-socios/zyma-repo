@@ -340,20 +340,52 @@ describe("forma errada é 400 (validation)", () => {
   });
 
   /**
-   * BURACO CONHECIDO, documentado aqui de propósito (ver o relatório do gate):
-   * a action devolve UMA mensagem, sem o caminho do campo. Com título e corpo
-   * inválidos ao mesmo tempo, a pessoa conserta um, reenvia e descobre o outro.
-   * O caso alternativo da SPEC pede "erro POR CAMPO, não alert genérico" — e o
-   * editor hoje mostra exatamente um alert. Quando o `path` do Zod for
-   * propagado, este teste vira o contrato do formato novo.
+   * O FORMATO do erro, que é o contrato de que o editor depende.
+   *
+   * (Este teste substitui um que descrevia o comportamento ANTERIOR ao erro por
+   * campo — as asserções continuavam passando, mas o nome dizia o oposto do que
+   * o código faz hoje. Teste cujo nome mente é pior que teste ausente: ele
+   * documenta errado e ninguém desconfia porque está verde.)
+   *
+   * Duas garantias:
+   *   · erro de FORMA vem com `campos` preenchido, e a frase geral some — o
+   *     "Confira os campos destacados" seria ruído em cima dos campos já
+   *     destacados, e o editor usa exatamente essa distinção para decidir se
+   *     mostra o alerta do topo;
+   *   · erro que NÃO é de forma vem com `campos` VAZIO e uma frase — não há
+   *     campo a destacar quando o aviso sumiu do banco.
    */
-  it("hoje só a PRIMEIRA mensagem volta, e sem o campo a que ela pertence", async () => {
+  it("erro de forma: `campos` preenchido, uma mensagem por campo", async () => {
     const r = await saveAnnouncement(payload({ title: "x", body: "" }));
     expect(r.ok).toBe(false);
     if (r.ok) return;
+    expect(r.code).toBe("validation");
+    expect(Object.keys(r.campos).sort()).toEqual(["body", "title"]);
+    expect(typeof r.campos.title).toBe("string");
+    expect(typeof r.campos.body).toBe("string");
     expect(typeof r.error).toBe("string");
-    expect(r).not.toHaveProperty("issues");
-    expect(r).not.toHaveProperty("field");
+  });
+
+  it("erro que NÃO é de forma: `campos` vazio e só a frase", async () => {
+    const r = await saveAnnouncement(payload({ id: "av_fantasma" }));
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("not_found");
+    expect(r.campos).toEqual({});
+    expect(r.error).toMatch(/não existe/i);
+  });
+
+  it("o 422 de data aponta o campo E mantém a explicação geral", async () => {
+    const r = await saveAnnouncement(
+      payload({ startsAt: DEPOIS.toISOString(), endsAt: AMANHA.toISOString() }),
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("unprocessable");
+    // O campo que a pessoa precisa mexer…
+    expect(r.campos.endsAt).toMatch(/depois do início/i);
+    // …e a explicação, que não caberia embaixo dele.
+    expect(r.error).toMatch(/nunca aparece/i);
   });
 });
 

@@ -167,6 +167,17 @@ export function AnnouncementEditor({
   const urlId = useId();
 
   const [form, setForm] = useState(() => estadoInicial(aviso));
+  /**
+   * O formulário como ele NASCEU nesta abertura — a referência do dirty state.
+   *
+   * Congelado num estado próprio, e não recomputado no render. `estadoInicial`
+   * de um aviso NOVO contém `startsAt = agora + 1h`, um valor que muda de
+   * minuto em minuto: recomputando, o baseline deixava de bater com o campo
+   * assim que o relógio de parede virava o minuto, e o formulário ficava sujo
+   * para sempre. Como escrever um aviso leva mais de um minuto, TODO "Novo
+   * aviso" pedia confirmação ao cancelar, mesmo intocado.
+   */
+  const [baseline, setBaseline] = useState(() => estadoInicial(aviso));
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [erroCampo, setErroCampo] = useState<Partial<Record<AnnouncementCampo, string>>>({});
   const [confirmandoDescarte, setConfirmandoDescarte] = useState(false);
@@ -225,7 +236,11 @@ export function AnnouncementEditor({
   // isto, abrir "Novo aviso" logo depois de editar traria o texto do anterior.
   useEffect(() => {
     if (open) {
-      setForm(estadoInicial(aviso));
+      // O MESMO objeto vai para o formulário e para o baseline: computar duas
+      // vezes reintroduziria a deriva de relógio do `startsAt` padrão.
+      const inicial = estadoInicial(aviso);
+      setForm(inicial);
+      setBaseline(inicial);
       setErroForm(null);
       setErroCampo({});
       setConfirmandoDescarte(false);
@@ -345,7 +360,7 @@ export function AnnouncementEditor({
    * atrito. `JSON.stringify` basta porque o formulário é um objeto raso de
    * strings e arrays de string.
    */
-  const sujo = JSON.stringify(form) !== JSON.stringify(estadoInicial(aviso));
+  const sujo = JSON.stringify(form) !== JSON.stringify(baseline);
 
   function pedirParaFechar() {
     if (isPending) return;
