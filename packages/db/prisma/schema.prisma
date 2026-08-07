@@ -1587,6 +1587,15 @@ model AdminTwoFactor {
   adminuser   AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
   verified    Boolean?  @default(true)
 
+  /// Lockout de conta do plugin `twoFactor` (better-auth ≥1.6.22, aqui 1.6.25).
+  /// Vem LIGADO por padrão (10 tentativas / 900s) e o admin-auth.ts não passa
+  /// `accountLockout` — então estas duas colunas são escritas em TODO login com
+  /// 2FA, não só quando alguém erra: `resetTwoFactorFailures` zera as duas a
+  /// cada verificação bem-sucedida. Faltando no banco, o TOTP correto é aceito
+  /// e o login falha na escrita seguinte (B47).
+  failedVerificationCount Int?      @default(0)
+  lockedUntil             DateTime?
+
   @@index([secret])
   @@index([userId])
   @@map("AdminTwoFactor")
