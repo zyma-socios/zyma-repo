@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertDialog,
@@ -62,6 +62,23 @@ import { assignSupportTicket, changeSupportStatus } from "@/lib/actions/support"
  */
 const SEM_RESPONSAVEL = "ninguem";
 
+/**
+ * Rótulo do responsável que a lista não sabe nomear.
+ *
+ * `assignedAdminId` e `admins` chegam por caminhos SEPARADOS, e o id pode não
+ * achar par por dois motivos: `listAdminUsers()` falhou (a página degrada para
+ * `[]`, e degradar está certo — responder importa mais que o contexto), ou a
+ * conta foi removida depois da atribuição (o campo não tem FK de propósito).
+ *
+ * Sem um item correspondente o `Select` não tem rótulo para exibir e a caixa
+ * fica EM BRANCO. Num painel sem lock (DIV4) isso é a pior saída: o seletor
+ * existe para dizer quem pegou o chamado, e o vazio é lido como "está livre" —
+ * então duas pessoas respondem o mesmo, que é o desperdício que a atribuição
+ * veio evitar. "Desconhecido" é honesto nos dois casos e, principalmente, NÃO
+ * colide com "Ninguém".
+ */
+const RESPONSAVEL_DESCONHECIDO = "Responsável desconhecido";
+
 /** Ver `announcement-filters.tsx`: opacidade no CONTEÚDO, nunca na caixa. */
 const GATILHO_PENDENTE = "aria-busy:[&>span]:opacity-70 aria-busy:[&>svg]:opacity-70";
 
@@ -85,6 +102,35 @@ export function TicketActions({
   const [erro, setErro] = useState<string | null>(null);
   const [confirmandoFechar, setConfirmandoFechar] = useState(false);
   const [isPending, startTransition] = useTransition();
+
+  /*
+   * O GATILHO A QUEM DEVOLVER O FOCO — e por que o `useRestoreFocusOnClose`
+   * do `AlertDialogContent` (B36) não dá conta sozinho aqui.
+   *
+   * Aquele hook captura o `document.activeElement` no `onOpenAutoFocus` e só
+   * restaura se o elemento ainda estiver no DOM (`document.contains`). Neste
+   * diálogo o elemento ativo naquele instante é o `<div role="option">`
+   * "Fechado" do Radix Select — que DESMONTA junto com o popover. O teste do
+   * `contains` falha, o hook desiste (corretamente: focar nó removido é pior) e
+   * o foco cai no `<body>`. Medido com teclado: abrir o seletor, escolher
+   * "Fechado", cancelar com Esc → `document.activeElement === document.body`.
+   * É o mesmo defeito do B36 (WCAG 2.4.3, Focus Order) por uma porta que o
+   * primitivo não tem como enxergar — nenhuma outra tela do painel abre
+   * diálogo de dentro de um `onValueChange`.
+   *
+   * A saída é o call-site nomear o destino: o gatilho do seletor, que continua
+   * montado. Vale para os dois desfechos (cancelar e confirmar) — depois de
+   * fechar o chamado, o seletor é justamente o controle que mudou de valor.
+   * Medido depois: 100% das aberturas devolvem o foco ao gatilho, nenhuma ao
+   * `<body>`.
+   */
+  const gatilhoStatus = useRef<HTMLButtonElement>(null);
+
+  /** O id atribuído que não achou par em `admins` — ver `RESPONSAVEL_DESCONHECIDO`. */
+  const responsavelForaDaLista =
+    assignedAdminId && !admins.some((a) => a.id === assignedAdminId)
+      ? assignedAdminId
+      : null;
 
   async function aplicarStatus(novo: SupportStatus) {
     setErro(null);
@@ -131,13 +177,38 @@ export function TicketActions({
               if (novo === status) return;
               // Fechar passa pelo diálogo; o resto aplica direto.
               if (novo === "FECHADO") {
-                setConfirmandoFechar(true);
+                /*
+                 * ABRIR NO PRÓXIMO TICK, não aqui dentro.
+                 *
+                 * Montar o diálogo no MESMO commit em que o popover do Select
+                 * desmonta põe dois `FocusScope` do Radix disputando o foco: o
+                 * do diálogo foca "Cancelar" na montagem, e o do Select devolve
+                 * o foco ao gatilho depois, num agendamento próprio — e ganha.
+                 * Medido com teclado nesta tela: sem o adiamento, 0 de 4
+                 * aberturas levaram o foco para dentro do diálogo (ele fica no
+                 * gatilho, ATRÁS do overlay: modal que abre sem levar o teclado
+                 * junto). Com o adiamento, 4 de 5.
+                 *
+                 * O tick deixa o Select terminar de fechar: o diálogo monta com
+                 * o gatilho já focado, é o único `FocusScope` em jogo, e o
+                 * `onOpenAutoFocusCapture` do B36 lê o elemento certo. Para
+                 * mouse e para a lógica, nada muda.
+                 *
+                 * ⚠️ É MITIGAÇÃO, não cura: a que ainda falha é a PRIMEIRA
+                 * abertura depois de carregar a página, quando o popover do
+                 * Select monta pela primeira vez e o restauro dele chega mais
+                 * tarde ainda. O resto está no B64 — a cura é tirar "Fechar" do
+                 * seletor e dar a ele um `AlertDialogTrigger` próprio, o que
+                 * muda o desenho da ação e não cabe num gate de polish.
+                 */
+                setTimeout(() => setConfirmandoFechar(true), 0);
                 return;
               }
               void aplicarStatus(novo);
             }}
           >
             <SelectTrigger
+              ref={gatilhoStatus}
               aria-labelledby={statusId}
               aria-busy={isPending}
               className={`w-full sm:w-52 ${GATILHO_PENDENTE}`}
@@ -179,6 +250,15 @@ export function TicketActions({
                   {a.nome}
                 </SelectItem>
               ))}
+              {/* O dono que a lista não conhece ganha item próprio, senão o
+                  gatilho não tem rótulo e fica em branco. Escolher OUTRO
+                  responsável (ou "Ninguém") continua funcionando — é a saída
+                  para destravar um chamado preso num dono que não existe. */}
+              {responsavelForaDaLista ? (
+                <SelectItem value={responsavelForaDaLista}>
+                  {RESPONSAVEL_DESCONHECIDO}
+                </SelectItem>
+              ) : null}
             </SelectContent>
           </Select>
         </div>
@@ -193,7 +273,18 @@ export function TicketActions({
       ) : null}
 
       <AlertDialog open={confirmandoFechar} onOpenChange={setConfirmandoFechar}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          // O caller decide primeiro (é o contrato do `AlertDialogContent`):
+          // barrar o default neutraliza o handler interno do Radix E o
+          // `onCloseAutoFocusRestore`, e o foco volta para o seletor. Ver o
+          // bloco `gatilhoStatus` no topo do componente.
+          onCloseAutoFocus={(evento) => {
+            const alvo = gatilhoStatus.current;
+            if (!alvo) return;
+            evento.preventDefault();
+            alvo.focus();
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Fechar este chamado?</AlertDialogTitle>
             <AlertDialogDescription>

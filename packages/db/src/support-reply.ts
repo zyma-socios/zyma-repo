@@ -1,6 +1,5 @@
 import {
   AdminReplySupportTicketSchema,
-  nextLastMessageAt,
   nextStatusAfterAdminReply,
   type SupportStatus,
 } from "@repo/contracts";
@@ -10,6 +9,7 @@ import {
   type MotivoSemEmail,
   type ResultadoEntrega,
 } from "@repo/core";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./client";
 import { withTenant } from "./tenant";
 
@@ -55,6 +55,51 @@ import { withTenant } from "./tenant";
  * O corpo das mensagens. Ele pode conter dado de paciente mesmo com o aviso na
  * tela — o teto de 5.000 caracteres e o aviso são mitigação, não garantia.
  */
+
+/* ── O carimbo da thread ──────────────────────────────────────────────────── */
+
+/**
+ * Avança `SupportTicket.lastMessageAt` — a comparação feita PELO BANCO.
+ *
+ * ⚠️ POR QUE NÃO É `nextLastMessageAt` NUM `update` COMUM (defeito achado no
+ * gate `testar-sistema:falhas` do sprint 3, DIV4).
+ *
+ * A forma anterior era ler `lastMessageAt`, comparar em MEMÓRIA e gravar o
+ * máximo. Isso só vale para escritas sequenciais. Com duas transações
+ * SOBREPOSTAS — dois admins respondendo, ou o admin e a clínica ao mesmo tempo,
+ * que é o caso alternativo DIV4 da SPEC — as duas leem o MESMO valor antigo
+ * antes de qualquer uma escrever, e a última a commitar grava o máximo que
+ * calculou com a leitura obsoleta. A comparação vira exatamente a sobrescrita
+ * cega que ela existia para impedir, e a thread ANDA PARA TRÁS.
+ *
+ * Medido contra o banco de dev: chamado em 10h, resposta A carimbada 12h commita
+ * primeiro, resposta B carimbada 11h commita depois → a coluna terminava em 11h.
+ * O efeito é o defeito que este sprint veio corrigir ao contrário: o chamado que
+ * ACABOU de ser respondido volta a parecer o mais parado da fila, e pode
+ * disparar o destaque de SLA de 48h sem ter ficado esperando.
+ *
+ * A guarda no `where` fecha a janela porque quem compara passa a ser o Postgres,
+ * no instante da escrita: sob READ COMMITTED a segunda transação bloqueia no
+ * lock da linha e, ao acordar, RE-AVALIA o `where` contra a versão já commitada
+ * pela primeira. Se o carimbo de lá é maior, nenhuma linha casa e nada é escrito.
+ *
+ * `updateMany` e não `update` de propósito: `update` exige um `where` único e
+ * LANÇA (P2025) quando não acha a linha — e aqui "não achou" é o desfecho normal
+ * e correto, não um erro. `updateMany` devolve `{ count: 0 }` e segue.
+ *
+ * Não mexe na `searchKey`: a extensão do cliente só recalcula quando `subject`
+ * está no `data`, e `support-ticket-search-key.test.ts` trava isso.
+ */
+export async function avancarLastMessageAt(
+  tx: Prisma.TransactionClient,
+  ticketId: string,
+  carimboDaMensagem: Date,
+): Promise<void> {
+  await tx.supportTicket.updateMany({
+    where: { id: ticketId, lastMessageAt: { lt: carimboDaMensagem } },
+    data: { lastMessageAt: carimboDaMensagem },
+  });
+}
 
 /* ── Portas de infraestrutura ─────────────────────────────────────────────── */
 
@@ -124,9 +169,22 @@ export interface AdminSupportReplyResult {
  *
  * `tenantId` é EXIGIDO porque o `apps/web` conecta como `zyma_app`, com RLS
  * FORÇADA: ele não consegue descobrir de que clínica é um `ticketId`. O admin
- * conecta com papel BYPASSRLS e já tem esse dado na fila. Passar o tenant errado
- * não é brecha — o RLS simplesmente não acha o chamado e a resposta é
- * `nao_encontrado`.
+ * conecta com papel BYPASSRLS e já tem esse dado na fila.
+ *
+ * ⚠️ E É POR ISSO QUE O PAR TICKET×TENANT É CONFERIDO NO CÓDIGO, LOGO ABAIXO.
+ *
+ * Uma versão anterior deste comentário dizia que passar o tenant errado "não é
+ * brecha, porque o RLS não acha o chamado". Isso vale para o `apps/web` e é
+ * FALSO para o painel: `grant-admin-write.sql` exige `BYPASSRLS` do
+ * `zyma_admin` (e aborta se o papel não tiver), e `BYPASSRLS` vence o FORCE RLS
+ * das tabelas. Pelo caminho do admin, `withTenant` só faz `set_config` de uma
+ * variável que a policy ignorada nunca lê — não sobra guarda nenhuma.
+ *
+ * Não é explorável hoje, e por desenho e não por acaso: `writeSupportReply`
+ * resolve `ticket.tenantId` lendo do banco, nunca do cliente. O risco era o
+ * PRÓXIMO chamador acreditar no comentário. A conferência abaixo custa uma
+ * comparação e fecha a porta para quem não leu isto. Achado pelo gate
+ * `verificar-seguranca:full` do sprint 3.
  *
  * O que acontece numa transação só (ou tudo, ou nada):
  *   mensagem ADMIN · `lastMessageAt` por COMPARAÇÃO · status → RESPONDIDO ·
@@ -148,13 +206,22 @@ export async function recordAdminSupportReply(
       where: { id: ticketId },
       select: {
         id: true,
+        tenantId: true,
         status: true,
         category: true,
         openedByUserId: true,
         lastMessageAt: true,
       },
     });
-    if (!ticket) return null;
+    /*
+     * Duas saídas pelo MESMO `null`, de propósito: chamado inexistente e chamado
+     * de outra clínica devolvem `nao_encontrado` idêntico. Distinguir seria
+     * confirmar que o recurso existe — é isso que um teste de IDOR procura.
+     *
+     * A segunda condição é a que o RLS NÃO garante sob `BYPASSRLS` — ver o
+     * cabeçalho desta função.
+     */
+    if (!ticket || ticket.tenantId !== tenantId) return null;
 
     const mensagem = await tx.supportMessage.create({
       data: { ticketId, authorType: "ADMIN", authorId: adminUserId, body },
@@ -163,13 +230,10 @@ export async function recordAdminSupportReply(
     const status = nextStatusAfterAdminReply();
     await tx.supportTicket.update({
       where: { id: ticketId },
-      data: {
-        status,
-        // COMPARAÇÃO, nunca sobrescrita cega: duas mensagens quase simultâneas
-        // podem ser gravadas fora de ordem, e a thread não pode andar para trás.
-        lastMessageAt: nextLastMessageAt(ticket.lastMessageAt, mensagem.createdAt),
-      },
+      data: { status },
     });
+    // A COMPARAÇÃO é uma escrita à parte, e no BANCO — ver `avancarLastMessageAt`.
+    await avancarLastMessageAt(tx, ticketId, mensagem.createdAt);
 
     /*
      * AVISO IN-APP — a garantia. É gravado AQUI dentro, com a resposta: o e-mail

@@ -32,6 +32,7 @@ const h = vi.hoisted(() => {
   const estado = {
     ticket: null as null | {
       id: string;
+      tenantId: string;
       status: "ABERTO" | "EM_ANDAMENTO" | "RESPONDIDO" | "FECHADO";
       category: string;
       openedByUserId: string;
@@ -108,6 +109,26 @@ const db = vi.hoisted(() => {
         if (!h.ticket) return null;
         h.ticket = { ...h.ticket, ...(data as Partial<NonNullable<typeof h.ticket>>) };
         return h.ticket;
+      },
+      /*
+       * `avancarLastMessageAt` usa `updateMany` com a comparação NO `where` (a
+       * correção da corrida DIV4): quem compara é o Postgres, no instante da
+       * escrita, e "não casou nenhuma linha" é o desfecho NORMAL quando a
+       * mensagem chega fora de ordem. O dublê honra o `lt` — escrever cego aqui
+       * faria o teste de "não retrocede" passar por acidente.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; lastMessageAt?: { lt: Date } };
+        data: { lastMessageAt: Date };
+      }) => {
+        if (!h.ticket || h.ticket.id !== where.id) return { count: 0 };
+        const limite = where.lastMessageAt?.lt;
+        if (limite && !(h.ticket.lastMessageAt < limite)) return { count: 0 };
+        h.ticket = { ...h.ticket, ...data };
+        return { count: 1 };
       },
     },
     supportMessage: {
@@ -190,6 +211,16 @@ function lerOSino(): void {
 beforeEach(() => {
   h.ticket = {
     id: "t1",
+    /**
+     * `tenantId` na linha do dublê, e não só na entrada.
+     *
+     * `recordAdminSupportReply` confere `ticket.tenantId !== tenantId` DENTRO da
+     * transação (correção do gate `verificar-seguranca:full` do sprint 3): sob
+     * `BYPASSRLS` — que é como o painel conecta — o RLS não filtra nada, e o par
+     * chamado×clínica precisa ser conferido pelo código. Sem este campo o dublê
+     * devolveria uma linha sem dono e TODA resposta viraria `nao_encontrado`.
+     */
+    tenantId: "org_1",
     status: "ABERTO",
     category: "PROBLEMA",
     openedByUserId: "u1",
@@ -339,6 +370,37 @@ describe("recordAdminSupportReply", () => {
     const r = await recordAdminSupportReply({ ticketId: "t1", body: "oi" });
     expect(r).toEqual({ ok: false, error: "entrada_invalida" });
     expect(h.mensagens).toHaveLength(0);
+  });
+
+  /*
+   * O PAR CHAMADO×CLÍNICA É CONFERIDO PELO CÓDIGO — o RLS não faz isso aqui.
+   *
+   * Uma versão anterior do doc-comment desta função dizia que passar o tenant
+   * errado "não é brecha, porque o RLS não acha o chamado". Vale para o
+   * `apps/web` (que conecta como `zyma_app`) e é FALSO para o painel: o
+   * `zyma_admin` tem `BYPASSRLS`, que vence o FORCE RLS das tabelas, e o
+   * `withTenant` vira um `set_config` que policy nenhuma lê.
+   *
+   * Achado pelo gate `verificar-seguranca:full` do sprint 3. Não era explorável
+   * (quem chama resolve o tenant lendo do banco) — o risco era o próximo
+   * chamador acreditar no comentário.
+   */
+  it("tenant que não é o dono do chamado: nada é escrito, e o erro é o MESMO do inexistente", async () => {
+    const r = await recordAdminSupportReply({
+      ...entrada(),
+      tenantId: "org_de_outra_clinica",
+    });
+
+    // `nao_encontrado` idêntico ao de chamado que não existe, de propósito:
+    // distinguir confirmaria que o recurso existe, que é o que um teste de IDOR
+    // procura.
+    expect(r).toEqual({ ok: false, error: "nao_encontrado" });
+    expect(h.mensagens).toHaveLength(0);
+    expect(h.notificacoes).toHaveLength(0);
+    expect(h.auditoria).toHaveLength(0);
+    expect(h.emails).toHaveLength(0);
+    // E o chamado da outra clínica fica intacto — nem o status nem o carimbo.
+    expect(h.ticket?.status).toBe("ABERTO");
   });
 
   /** Responder um chamado FECHADO reabre para o usuário (senão a resposta some). */

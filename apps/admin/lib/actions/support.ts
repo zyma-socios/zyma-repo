@@ -12,6 +12,13 @@ import {
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
 import {
+  ADMIN_RATE_LIMIT_MSG,
+  ADMIN_SUPPORT_LIST_LIMIT,
+  ADMIN_SUPPORT_MUTATE_LIMIT,
+  ADMIN_SUPPORT_REPLY_LIMIT,
+  rateLimit,
+} from "@/lib/rate-limit";
+import {
   AdminUserNotFoundError,
   SupportTicketNotFoundError,
   readAdminUsers,
@@ -44,7 +51,25 @@ import type { AdminActionResult } from "./clients";
  * nenhum caminho de erro daqui. Ele pode conter dado de paciente digitado
  * apesar do aviso da tela do usuário, e o log de erro é exatamente o lugar em
  * que ninguém procura por PHI — e por isso o pior lugar para ele estar.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O TETO DE CHAMADAS VEM ANTES DE TUDO — inclusive do Zod
+ *
+ * A `api_spec` do sprint lista `429` para a listagem e para a resposta. O
+ * limitador roda DEPOIS de `requireAdminContext()` (a chave é o admin, não o IP
+ * — ver `lib/rate-limit.ts`) e ANTES do `safeParse`: um laço com payload
+ * inválido custaria uma validação por volta, e o ponto do teto é o custo, não a
+ * forma. Na resposta ele vem antes também de qualquer toque no banco, porque
+ * cada resposta manda um e-mail para FORA do produto.
  */
+
+/** Chave por admin — nunca por IP: três sócios na mesma rede se atropelariam. */
+const chave = (acao: string, adminUserId: string) => `suporte:${acao}:${adminUserId}`;
+
+/** O 429 do contrato, numa forma só. */
+function limiteEstourado<T>(): AdminActionResult<T> {
+  return { ok: false, code: "rate_limit", error: ADMIN_RATE_LIMIT_MSG };
+}
 
 /* ── Leitura ──────────────────────────────────────────────────────────── */
 
@@ -52,6 +77,9 @@ export async function listSupportTickets(
   input: unknown,
 ): Promise<AdminActionResult<ListAdminSupportTicketsResult>> {
   const ctx = await requireAdminContext();
+  if (!rateLimit(chave("listar", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT)) {
+    return limiteEstourado();
+  }
 
   const parsed = ListAdminSupportTicketsSchema.safeParse(input);
   if (!parsed.success) {
@@ -83,6 +111,9 @@ export async function getSupportTicket(
   ticketId: string,
 ): Promise<AdminActionResult<AdminSupportTicketDetail>> {
   const ctx = await requireAdminContext();
+  if (!rateLimit(chave("abrir", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT)) {
+    return limiteEstourado();
+  }
 
   if (typeof ticketId !== "string" || ticketId.length === 0) {
     return { ok: false, code: "validation", error: "Identificador de chamado inválido." };
@@ -108,7 +139,10 @@ export async function getSupportTicket(
 export async function listAdminUsers(): Promise<
   AdminActionResult<{ id: string; nome: string }[]>
 > {
-  await requireAdminContext();
+  const ctx = await requireAdminContext();
+  if (!rateLimit(chave("admins", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT)) {
+    return limiteEstourado();
+  }
   try {
     return { ok: true, data: await readAdminUsers() };
   } catch (error) {
@@ -140,6 +174,10 @@ export interface RepliedToTicket {
  */
 export async function replyToTicket(input: unknown): Promise<AdminActionResult<RepliedToTicket>> {
   const ctx = await requireAdminContext();
+  // Antes do Zod E antes do banco: cada resposta que passa daqui vira um e-mail.
+  if (!rateLimit(chave("responder", ctx.adminUserId), ADMIN_SUPPORT_REPLY_LIMIT)) {
+    return limiteEstourado();
+  }
 
   const parsed = ReplyToTicketSchema.safeParse(input);
   if (!parsed.success) {
@@ -185,6 +223,9 @@ export async function changeSupportStatus(
   input: unknown,
 ): Promise<AdminActionResult<{ status: SupportStatus }>> {
   const ctx = await requireAdminContext();
+  if (!rateLimit(chave("estado", ctx.adminUserId), ADMIN_SUPPORT_MUTATE_LIMIT)) {
+    return limiteEstourado();
+  }
 
   const parsed = ChangeSupportStatusSchema.safeParse(input);
   if (!parsed.success) {
@@ -221,6 +262,9 @@ export async function assignSupportTicket(
   input: unknown,
 ): Promise<AdminActionResult<{ assignedAdminId: string | null; assignedAdminNome: string | null }>> {
   const ctx = await requireAdminContext();
+  if (!rateLimit(chave("atribuir", ctx.adminUserId), ADMIN_SUPPORT_MUTATE_LIMIT)) {
+    return limiteEstourado();
+  }
 
   const parsed = AssignSupportTicketSchema.safeParse(input);
   if (!parsed.success) {

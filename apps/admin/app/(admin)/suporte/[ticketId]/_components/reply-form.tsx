@@ -165,7 +165,20 @@ export function ReplyForm({
           </Label>
         </div>
 
-        <Button type="submit" size="md" loading={enviando} disabled={vazio}>
+        {/*
+          `h-11 sm:h-10`, o mesmo par que o `announcement-actions.tsx` do sprint
+          2 usa: 44px no toque, a densidade de `md` (40px) de volta no desktop.
+          O DS §2.1 é explícito — "em ação de toque … use `lg` ou `icon` (44)" —
+          e esta é A ação da tela. Medido em 375px: `size="md"` sozinho entrega
+          40px, 4px abaixo do piso do §4.1 (regra 4).
+        */}
+        <Button
+          type="submit"
+          size="md"
+          className="h-11 sm:h-10"
+          loading={enviando}
+          disabled={vazio}
+        >
           {!enviando && <Send aria-hidden className="size-4" strokeWidth={1.5} />}
           {statusAtual === "FECHADO" ? "Responder e reabrir" : "Enviar resposta"}
         </Button>

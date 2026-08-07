@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { SupportCategory } from "@repo/contracts";
 import { withTenant } from "../src/index";
 import { buildTicketSearchKey, searchTermVariants } from "../src/search-key";
 
@@ -39,7 +40,14 @@ const SFX = randomUUID().slice(0, 8);
 const TENANT = randomUUID();
 const AUTOR = `zt-user-${SFX}`;
 
-async function abrirChamado(subject: string, category = "PROBLEMA"): Promise<string> {
+async function abrirChamado(
+  subject: string,
+  // Tipado, e não `= "PROBLEMA"` cru: o default inferido como `string` não
+  // satisfaz o enum `SupportCategory` do Prisma e reprovava o `check-types` do
+  // pacote — que o turbo nunca chegou a rodar aqui porque o `db:generate` do
+  // Windows morre antes (EPERM no rename do engine).
+  category: SupportCategory = "PROBLEMA",
+): Promise<string> {
   return withTenant(TENANT, async (tx) => {
     const t = await tx.supportTicket.create({
       data: { tenantId: TENANT, openedByUserId: AUTOR, category, subject },

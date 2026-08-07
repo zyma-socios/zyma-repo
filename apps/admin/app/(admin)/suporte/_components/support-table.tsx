@@ -132,7 +132,16 @@ export function SupportTable({
                   // "Ninguém" e não "—": num painel sem lock (DIV4), saber que o
                   // chamado está SEM dono é a informação que evita duas pessoas
                   // respondendo o mesmo. Um travessão parece dado faltando.
-                  <span className="text-muted">Ninguém</span>
+                  //
+                  // ⚠️ Mas SÓ quando não há dono mesmo. Nome nulo com
+                  // `assignedAdminId` preenchido é outra coisa: o chamado ESTÁ
+                  // atribuído e a conta sumiu (o campo não tem FK de propósito).
+                  // Chamar isso de "Ninguém" convida um segundo admin a pegar um
+                  // chamado que já tem dono — exatamente o que esta coluna existe
+                  // para evitar.
+                  <span className="text-muted">
+                    {row.assignedAdminId ? "Responsável desconhecido" : "Ninguém"}
+                  </span>
                 )}
               </TableCell>
               <TableCell numeric label="Mensagens">

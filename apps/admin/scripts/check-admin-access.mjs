@@ -105,10 +105,17 @@ const MODELS_PERMITIDOS = new Set([
   "planEntitlement",
   "planPricing",
   "aiUsageEvent",
-  // Suporte (SPEC-WEB-SITE Sprint 4 / SPEC-ADMIN-OPERACAO Sprint 3). NÃO é PHI:
-  // o ticket aceita só TEXTO, sem anexo, por decisão D44 — justamente para o
-  // painel não hospedar dado de paciente por outra porta. O aviso na tela e o
-  // teto de 5.000 caracteres são a mitigação de alguém escrever assim mesmo.
+  // Suporte (SPEC-WEB-SITE Sprint 4 / SPEC-ADMIN-OPERACAO Sprint 3).
+  //
+  // ⚠️ TRATE O CORPO COMO DADO PESSOAL SENSÍVEL. O assunto e as mensagens são
+  // texto LIVRE da clínica e PODEM conter dado de paciente. A ausência de anexo
+  // (D44), o aviso na tela e o teto de 5.000 caracteres são MITIGAÇÃO de uma
+  // porta, não classificação do dado — foi por isso que o gate de segurança do
+  // sprint 3 escalou para `full`.
+  //
+  // Uma versão anterior deste comentário dizia "NÃO é PHI", e o mesmo texto
+  // estava ao lado do GRANT. Comentário assim é convite a conceder mais na
+  // próxima tabela — corrigido no fechamento do sprint 3.
   //
   // ⚠️ LEIA ISTO ANTES DE AUDITAR A LISTA: RESPONDER UM CHAMADO ESCREVE DUAS
   // TABELAS DO TENANT QUE **NÃO** ESTÃO AQUI — `Notification` e `AuditLog`.
