@@ -1,0 +1,50 @@
+-- ============================================================================
+-- Announcement: REVOKE de escrita para zyma_app — fecha o muro da tabela cujo
+-- conteúdo é renderizado no app de TODA a base de clientes.
+-- ============================================================================
+--
+-- POR QUE ESTA MIGRATION EXISTE, e por que ela é a TERCEIRA do gênero:
+-- `20260721000001_app_role_grants` tem um `ALTER DEFAULT PRIVILEGES` que concede
+-- SELECT/INSERT/UPDATE/DELETE ao `zyma_app` em TODA tabela criada depois dele.
+-- Isso é ótimo para tabela de domínio — a `20260803000000_suporte` depende disso
+-- — e é uma armadilha para tabela que o app só deve LER. Já mordeu em
+-- `20260721184213_entitlements` e de novo em `PlanPricing`
+-- (`20260726120000_plan_pricing_revoke_app_write`, achado F1/D9.5).
+--
+-- `Announcement` nasceu em `20260806000000_avisos` e herdou escrita pelo mesmo
+-- caminho. O gate `verificar-seguranca:piso` do sprint 2 provou no banco de dev:
+--
+--   PRIVS zyma_app "Announcement" = {SELECT, INSERT, UPDATE, DELETE}
+--
+-- O QUE ISSO ABRIA: o runtime do `apps/web` podia INSERIR um aviso já
+-- `state='PUBLICADO'` com `audience={tipo:'TODOS'}` e o `linkUrl` que quisesse —
+-- alcançando a base inteira sem passar pelo Zod (D56), sem passar pela server
+-- action e SEM UMA LINHA no `AdminAuditLog`. Podia também reescrever o corpo de
+-- um aviso legítimo já publicado, e apagar (cascateando os `AnnouncementRead`).
+--
+-- Isso importa mais aqui do que pareceria: o painel não tem RBAC (dívida DIV1) e
+-- a mitigação declarada para "admin comprometido publica phishing para todo
+-- mundo" é justamente a trilha do `recordAdminAudit`. Uma via de publicação que
+-- a trilha não enxerga é um buraco NA MITIGAÇÃO, não um risco paralelo.
+--
+-- Nenhum código do `apps/web` escreve em `Announcement` hoje (só `findMany`) —
+-- então isto é parede de profundidade, não correção de vazamento ativo.
+--
+-- `AnnouncementRead` NÃO é tocada de propósito: o app PRECISA escrever lá (é o
+-- dispensar, P21), e quem segura essa escrita é a RLS forçada com a policy
+-- `tenant_isolation` — que a `20260806000000_avisos` instalou.
+--
+-- Roda como OWNER (migrations usam DIRECT_URL) — que é quem concedeu os grants e
+-- portanto pode revogá-los. Idempotente: REVOKE de privilégio já ausente é no-op
+-- no Postgres, então reaplicar não falha.
+--
+-- ROLLBACK (não recomendado):
+--   GRANT INSERT, UPDATE, DELETE ON "Announcement" TO zyma_app;
+-- ----------------------------------------------------------------------------
+
+REVOKE INSERT, UPDATE, DELETE ON "Announcement" FROM zyma_app;
+
+-- Leitura o app PRECISA: é ela que resolve o fan-out do sino
+-- (`apps/web/lib/announcements.ts`). Reafirmada aqui por clareza — o GRANT já
+-- veio do default privileges, e GRANT é idempotente.
+GRANT SELECT ON "Announcement" TO zyma_app;

@@ -111,6 +111,13 @@ const MODELS_PERMITIDOS = new Set([
   // teto de 5.000 caracteres são a mitigação de alguém escrever assim mesmo.
   "supportTicket",
   "supportMessage",
+  // Avisos de plataforma (SPEC-ADMIN-OPERACAO Sprint 2). NÃO é PHI e nem chega
+  // perto: `Announcement` é conteúdo da Zyma para as clínicas (título, corpo em
+  // texto puro, janela e segmentação), global por desenho (D50). O painel lê e
+  // escreve os avisos; de `AnnouncementRead` ele lê só a CONTAGEM agregada de
+  // quem dispensou — nunca a lista de quem, que é dado de tenant sob RLS.
+  "announcement",
+  "announcementRead",
   // Infra/auditoria + auth do Admin
   "adminAuditLog",
   "adminUser",
