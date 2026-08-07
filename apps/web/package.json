@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "auth:generate": "npx @better-auth/cli@latest generate --config ./lib/auth.ts --output ../../packages/db/prisma/schema.prisma -y",
     "seed:dev": "tsx scripts/seed-dev.ts",
+    "seed:contas": "tsx scripts/seed-contas-teste.ts",
     "whatsapp:schedule": "tsx scripts/setup-qstash-schedule.ts"
   },
   "dependencies": {
