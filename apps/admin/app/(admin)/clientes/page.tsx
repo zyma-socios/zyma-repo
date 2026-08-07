@@ -33,6 +33,8 @@ import {
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Clientes" };
 
+const NUM_FMT = new Intl.NumberFormat("pt-BR");
+
 export default async function ClientesPage({
   searchParams,
 }: {
@@ -63,7 +65,26 @@ export default async function ClientesPage({
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-h1 text-text">Clientes</h1>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-h1 text-text">Clientes</h1>
+          {/*
+            A contagem no cabeçalho, e não só na paginação.
+
+            A `<Pagination>` se esconde quando há uma página só, e com 50 por
+            página isso é o caso normal desta base — o efeito era que o total
+            não aparecia em lugar nenhum para quem enxerga: ele existia apenas
+            na região viva do campo de busca, que é `sr-only`. O baseline de
+            listagem pede "paginação com contagem", e contagem que some junto
+            com os botões não cumpre isso.
+          */}
+          {result.ok ? (
+            <p className="text-small tabular-nums text-muted">
+              {NUM_FMT.format(result.data.total)}{" "}
+              {result.data.total === 1 ? "cliente" : "clientes"}
+              {temRecorte ? " no recorte atual" : ""}
+            </p>
+          ) : null}
+        </div>
         <p className="text-small text-muted">
           Clínicas-cliente da Zyma: plano, status de assinatura e sinal de
           inadimplência.
