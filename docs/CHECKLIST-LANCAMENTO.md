@@ -31,10 +31,17 @@
 
 ### A3. Canais e identidade [Fabio]
 
+> ⚠️ Os quatro itens abaixo foram escritos em 22/07 citando `zymamed.com.br`. Em 07/08 o domínio em uso real é **`zymaclinic.com.br`** — já na Cloudflare (Email Routing ativo), já verificado no Resend (`send.zymaclinic.com.br`), `EMAIL_FROM=naoresponda@zymaclinic.com.br`, `suporte@` e `contato@` roteados. Não risquei os itens porque não confirmei se `zymamed.com.br` ainda importa por outro motivo (redirect, marca reservada) — conferir e apagar o que já não se aplica.
+
 - [ ] Domínio `zymamed.com.br` (~R$40/ano) comprado; `dashboard.zymamed.com.br` apontado. Impacta o envio de e-mail de toda a plataforma.
 - [ ] E-mails `privacidade@` e `contato@zymamed.com.br` — já impressos no site e no texto legal. **Não precisa pagar caixa por endereço:** use aliases com encaminhamento para uma caixa só (o **Cloudflare Email Routing é grátis** e faz exatamente isso). Assim os dois endereços dedicados existem e caem numa inbox monitorada — mais barato que a ideia de um `company@` único, e melhor, porque o texto legal referencia `privacidade@` como canal do DPO.
 - [ ] Formulário de contato: trocar `EMAIL_FROM` para o domínio verificado no Resend (hoje preso em `onboarding@resend.dev`, que só entrega para a própria conta).
 - [ ] `RESEND_API_KEY` de produção configurada.
+- [ ] **DMARC de `zymaclinic.com.br` em `p=reject` antes do primeiro cliente** (hoje `p=none` — só monitora, não bloqueia nada). Sem isso, qualquer um pode mandar e-mail se passando por `@zymaclinic.com.br` e o provedor do destinatário entrega do mesmo jeito. Rotina:
+  - [ ] Trocar `rua=mailto:zymamed@gmail.com` por um analisador de relatório (Postmark DMARC Digests ou URIports, grátis) — os XMLs brutos não são legíveis à mão.
+  - [ ] Confirmar nos relatórios que o SPF do **root** `zymaclinic.com.br` (hoje só `include:_spf.mx.cloudflare.net`, não cobre o Resend) não está quebrando o alinhamento do `EMAIL_FROM=naoresponda@zymaclinic.com.br` — se estiver, o DKIM tem que estar cobrindo sozinho, e é isso que os relatórios provam.
+  - [ ] Duas semanas de relatórios limpos → subir para `p=quarantine`.
+  - [ ] Mais uma rodada limpa → `p=reject`. **Isto é o item que bloqueia o go-live**, não o `p=none` em si.
 
 ### A4. Segurança de banco [Fabio, curto]
 
