@@ -345,6 +345,44 @@ describe("dirty state (R4)", () => {
     }
   });
 
+  /**
+   * A REGRESSÃO DA DERIVA DE RELÓGIO — e é ela que faltava.
+   *
+   * O `baseline` do dirty state já foi comparado contra `estadoInicial(aviso)`
+   * RECOMPUTADO a cada render. Para um aviso novo, esse baseline contém
+   * `startsAt = agora + 1h`: virado o minuto com o diálogo aberto, ele deixava
+   * de bater com o campo e o formulário ficava sujo PARA SEMPRE. Como escrever
+   * um aviso leva mais de um minuto, todo "Novo aviso" pedia confirmação ao
+   * cancelar, mesmo intocado.
+   *
+   * Os outros testes desta seção congelam `Date.now`, então nenhum deles pegava
+   * isso — o `evaluator` provou mutando a correção de volta e vendo os 19
+   * continuarem verdes. Este avança o relógio DE PROPÓSITO entre abrir e
+   * cancelar, que é a única forma de trancar a correção.
+   */
+  it("o relógio andar durante a edição NÃO deixa o formulário sujo", async () => {
+    const t0 = new Date("2026-08-06T10:00:30Z").getTime();
+    const relogio = vi.spyOn(Date, "now").mockReturnValue(t0);
+    try {
+      await abrirNovo();
+      digitar(corpo(), "escrevi");
+      // Um minuto e um segundo depois. O segundo `digitar` é essencial: ele
+      // força o re-render em que o `sujo` é recalculado. Sem um render depois
+      // da virada, o valor continua o da renderização anterior e o teste
+      // passaria mesmo com o bug de volta — foi assim que uma primeira versão
+      // deste caso sobreviveu à mutação e teve de ser jogada fora.
+      relogio.mockReturnValue(t0 + 61_000);
+      digitar(corpo(), "");
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    } finally {
+      relogio.mockRestore();
+    }
+  });
+
   it("fechar COM alterações pede confirmação, e o editor continua montado atrás", async () => {
     await abrirNovo();
     digitar(corpo(), "Um rascunho que custou dez minutos para escrever.");
