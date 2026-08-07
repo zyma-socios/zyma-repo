@@ -39,6 +39,15 @@ const MARCAS_DE_ACENTO = /\p{Diacritic}/gu;
  * O colapso de espaço não é enfeite — "Clínica  Aurora" (dois espaços, erro de
  * digitação no cadastro) e "Clínica Aurora" precisam gerar a MESMA chave, senão
  * quem busca o nome certo não acha o registro torto.
+ *
+ * ⚠️ `NFD` é uma PAREDE, não estilo — não troque por `NFKD` para "melhorar a
+ * busca". `NFD` é decomposição canônica; `NFKD` é de compatibilidade, e sob ela
+ * `％` (U+FF05, por-cento de largura completa) vira `%`. Como esta função roda
+ * ANTES do `escapeLikeWildcards` (o escape é do admin, que compara), o `％`
+ * digitado por um usuário passaria a chegar ao banco como curinga JÁ escapado
+ * tarde demais — e `?q=％` voltaria a devolver a base inteira, que é exatamente
+ * o defeito que o sprint 1 corrigiu. Medido no gate `verificar-seguranca:piso`
+ * do sprint 7: com `NFD`, `％` devolve zero linhas.
  */
 export function normalizeText(valor: string): string {
   return valor

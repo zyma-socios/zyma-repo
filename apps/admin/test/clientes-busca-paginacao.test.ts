@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSearchKey } from "@repo/db/search-key";
+import { ListClientsSchema, CLIENTS_PAGE_SIZE } from "@repo/contracts";
+import { MAX_PAGE, MAX_SEARCH, parseClientsState } from "@/app/(admin)/clientes/_components/list-url";
 
 /**
  * BUSCA E PAGINAÇÃO DA LISTA DE CLIENTES (SPEC-ADMIN-OPERACAO sprint 7, 7.2/7.3).
@@ -466,6 +468,29 @@ describe("linha com searchKey nula", () => {
     expect(r.items.map((i) => i.tenantId)).toEqual(["velha"]);
   });
 
+  it("a rede é ESCOPADA às linhas de chave nula, não solta na base inteira", async () => {
+    /*
+     * Sem o `searchKey: null` dentro do ramo legado, o OR de name/slug/cnpj
+     * passa a valer para TODA linha. O resultado continua correto (é um
+     * superconjunto do que a chave já achava), e é por isso que isso escapa:
+     * nada quebra, ninguém reclama, e a busca volta a fazer três `ILIKE` sem
+     * índice na tabela inteira a cada tecla — que é exatamente o custo que a
+     * coluna derivada existe para eliminar (D58).
+     *
+     * O gatilho de remoção documentado em `business-data-access.ts` ("quando
+     * não houver mais linha com chave nula, este ramo vira código morto") só
+     * faz sentido enquanto o ramo estiver preso às linhas nulas. Este teste é o
+     * que impede a "simplificação" que apaga a condição e mantém o OR.
+     */
+    semearAcentos();
+    await readOrganizations({ adminUserId: ADMIN, search: "aurora" });
+
+    const where = h.chamadas.orgFindMany.at(0)?.where as { OR: Record<string, unknown>[] };
+    const legado = where.OR.find((ramo) => "OR" in ramo);
+    expect(legado).toBeDefined();
+    expect(legado).toHaveProperty("searchKey", null);
+  });
+
   it("a rede não afrouxa o escape de curinga", async () => {
     semearAcentos();
     h.orgs.push({
@@ -515,5 +540,186 @@ describe("tamanho de página e auditoria", () => {
       pageSize: 10,
       statusFilter: ["ACTIVE"],
     });
+  });
+});
+
+/* ══ PASSO 2 — falha bem ══════════════════════════════════════════════════
+ *
+ * Os casos alternativos da SPEC 7.2/7.3 que a suíte de features não cobria.
+ * Nenhum deles é caminho feliz: são URL adulterada, teto de schema, recorte
+ * vazio e dado torto. A pergunta aqui não é "acha?" — é "falha SEM estrago?".
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("teto do termo de busca (100 caracteres)", () => {
+  it("a URL trunca em 100 e o schema aceita exatamente esse valor", () => {
+    // A borda é escada, não muro: a URL trunca, o schema recusa acima. Se as
+    // duas mudarem de opinião em sentidos opostos, um link colado vira 400.
+    const truncado = parseClientsState((c) => (c === "q" ? "á".repeat(250) : undefined)).search;
+    expect(truncado).toHaveLength(MAX_SEARCH);
+    expect(ListClientsSchema.safeParse({ search: truncado }).success).toBe(true);
+  });
+
+  it("101 caracteres é recusado na BORDA, não silenciosamente cortado", () => {
+    // Cortar em silêncio devolveria um recorte que o chamador não pediu, com
+    // a contagem do rodapé "certa" para uma busca que não foi feita.
+    const r = ListClientsSchema.safeParse({ search: "a".repeat(101) });
+    expect(r.success).toBe(false);
+  });
+
+  it("o termo no teto não quebra a camada de dados — devolve zero, não erro", async () => {
+    semearAcentos();
+    const r = await readOrganizations({ adminUserId: ADMIN, search: "z".repeat(MAX_SEARCH) });
+    expect(r).toMatchObject({ items: [], total: 0, page: 1, pageSize: CLIENTS_PAGE_SIZE });
+    // E o termo inteiro chegou à trilha: auditoria truncada esconde o que
+    // alguém procurou de verdade.
+    expect(h.auditoria[0]?.metadata).toMatchObject({ search: "z".repeat(MAX_SEARCH) });
+  });
+});
+
+describe("`?p=99999999999999999999` — página absurda pela URL", () => {
+  it("o parser clampa em MAX_PAGE em vez de produzir NaN ou BigInt", () => {
+    const estado = parseClientsState((c) => (c === "p" ? "99999999999999999999" : undefined));
+    expect(estado.page).toBe(MAX_PAGE);
+    expect(Number.isSafeInteger(estado.page)).toBe(true);
+  });
+
+  it("MAX_PAGE atravessa a camada de dados com skip FINITO e total intacto", async () => {
+    // O `skip` derivado precisa continuar cabendo num int64 do Postgres —
+    // estourar ali vira banner de erro numa tela que só foi aberta por link.
+    semearVolume();
+    const r = await readOrganizations({
+      adminUserId: ADMIN,
+      statusFilter: ["ACTIVE"],
+      page: MAX_PAGE,
+    });
+    expect(r.items).toEqual([]);
+    expect(r.total).toBe(25); // a contagem do rodapé é do RECORTE, não da página
+    const skip = h.chamadas.orgFindMany.at(0)?.skip;
+    expect(Number.isSafeInteger(skip)).toBe(true);
+    expect(skip).toBe((MAX_PAGE - 1) * CLIENTS_PAGE_SIZE);
+  });
+
+  it("página negativa ou zero cai em 1, sem skip negativo", async () => {
+    semearVolume();
+    for (const page of [0, -1, -99999]) {
+      h.chamadas.orgFindMany = [];
+      const r = await readOrganizations({ adminUserId: ADMIN, page });
+      expect(r.page).toBe(1);
+      expect(h.chamadas.orgFindMany.at(0)?.skip).toBe(0);
+    }
+  });
+});
+
+describe("busca + filtro que NÃO se intersectam", () => {
+  it("devolve vazio com total 0 — e não a união dos dois recortes", async () => {
+    semearAcentos();
+    // "Órion" existe, mas só com assinatura CANCELED. O filtro pede ACTIVE.
+    h.subs = [sub("o1", "CANCELED"), sub("o2", "CANCELED"), sub("o3", "ACTIVE")];
+    const r = await readOrganizations({
+      adminUserId: ADMIN,
+      statusFilter: ["ACTIVE"],
+      search: "órion",
+    });
+    expect(r).toMatchObject({ items: [], total: 0 });
+  });
+
+  it("o recorte vazio ainda foi PERGUNTADO ao banco, com os dois filtros no AND", async () => {
+    // Não pode virar atalho em memória: o dia em que houver interseção, ela
+    // precisa sair da mesma consulta.
+    semearAcentos();
+    h.subs = [sub("o3", "ACTIVE")];
+    await readOrganizations({ adminUserId: ADMIN, statusFilter: ["ACTIVE"], search: "órion" });
+    const where = h.chamadas.orgFindMany.at(0)?.where as { AND?: unknown[] };
+    expect(where.AND).toHaveLength(2);
+    expect(JSON.stringify(where)).toContain("searchKey");
+  });
+
+  it("a trilha registra a tentativa que não achou nada", async () => {
+    // Busca sem resultado é exatamente a que interessa à auditoria: é ela que
+    // mostra alguém procurando um cliente que não existe.
+    semearAcentos();
+    h.subs = [sub("o3", "ACTIVE")];
+    await readOrganizations({ adminUserId: ADMIN, statusFilter: ["ACTIVE"], search: "órion" });
+    expect(h.auditoria).toHaveLength(1);
+    expect(h.auditoria[0]?.metadata).toMatchObject({ search: "órion", statusFilter: ["ACTIVE"] });
+  });
+});
+
+describe("duas clínicas com a MESMA searchKey", () => {
+  /**
+   * A SPEC diz que colisão "não é problema — a busca é `contains`, não chave
+   * única". Não é problema DESDE QUE as duas apareçam e a paginação não as
+   * embaralhe. Colisão é real: "Clínica São José" e "Clinica Sao Jose"
+   * normalizam igual, e o slug só difere quando o cadastro caprichou.
+   */
+  it("as duas aparecem — colidir não faz uma sumir", async () => {
+    h.orgs = [
+      org("g1", "Clínica São José", "clinica-sao-jose", null, 1),
+      org("g2", "Clinica Sao Jose", "clinica-sao-jose", null, 2),
+    ];
+    h.subs = h.orgs.map((o) => sub(o.id, "ACTIVE"));
+    // Pré-condição do caso: as chaves são MESMO idênticas.
+    expect(h.orgs[0]!.searchKey).toBe(h.orgs[1]!.searchKey);
+
+    const r = await readOrganizations({ adminUserId: ADMIN, search: "sao jose" });
+    expect(r.items.map((i) => i.tenantId).sort()).toEqual(["g1", "g2"]);
+    expect(r.total).toBe(2);
+  });
+
+  it("colisão paginada não perde nem duplica — é o desempate por id trabalhando", async () => {
+    // 12 linhas com a MESMA chave e o MESMO nome: sem `{ id: 'asc' }` no fim do
+    // orderBy, é exatamente aqui que uma some entre a página 1 e a 2.
+    h.orgs = [];
+    h.subs = [];
+    for (let i = 0; i < 12; i++) {
+      const id = `g${String(i).padStart(2, "0")}`;
+      h.orgs.push(org(id, "Clínica São José", "clinica-sao-jose", null, 0));
+      h.subs.push(sub(id, "ACTIVE"));
+    }
+    expect(new Set(h.orgs.map((o) => o.searchKey)).size).toBe(1);
+
+    const vistos: string[] = [];
+    for (const page of [1, 2]) {
+      const r = await readOrganizations({
+        adminUserId: ADMIN,
+        statusFilter: ["ACTIVE"],
+        search: "sao jose",
+        sortBy: "name",
+        page,
+      });
+      vistos.push(...r.items.map((i) => i.tenantId));
+    }
+    expect(vistos).toHaveLength(12);
+    expect(new Set(vistos).size).toBe(12);
+  });
+});
+
+describe("clínica com CNPJ nulo", () => {
+  it("continua achável por nome e por slug", async () => {
+    semearAcentos(); // o2 e o4 nascem com cnpj null
+    const porNome = await readOrganizations({ adminUserId: ADMIN, search: "Sem Acento" });
+    expect(porNome.items.map((i) => i.tenantId)).toEqual(["o2"]);
+    const porSlug = await readOrganizations({ adminUserId: ADMIN, search: "qa-day-hospital-ipe" });
+    expect(porSlug.items.map((i) => i.tenantId)).toEqual(["o4"]);
+  });
+
+  it("a chave não guarda a string 'null' — buscar por ela não acha ninguém", async () => {
+    semearAcentos();
+    const semCnpj = h.orgs.filter((o) => o.cnpj === null);
+    expect(semCnpj).not.toHaveLength(0);
+    for (const o of semCnpj) {
+      expect(o.searchKey).not.toContain("null");
+      expect(o.searchKey).not.toContain("  "); // nem espaço duplo no lugar dele
+    }
+    const r = await readOrganizations({ adminUserId: ADMIN, search: "null" });
+    expect(r.total).toBe(0);
+  });
+
+  it("buscar por CNPJ não traz as clínicas sem CNPJ como falso positivo", async () => {
+    // O risco é o oposto do anterior: uma chave que terminasse com separador
+    // faria o `contains` de um CNPJ curto casar com quem não tem CNPJ nenhum.
+    semearAcentos();
+    const r = await readOrganizations({ adminUserId: ADMIN, search: "0001-55" });
+    expect(r.items.map((i) => i.tenantId)).toEqual(["o1"]);
   });
 });

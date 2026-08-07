@@ -48,6 +48,35 @@ import { ENTITLEMENT_KEYS, EntitlementValueSchema } from "./entitlements";
  */
 export const CLIENTS_PAGE_SIZE = 10;
 
+/** Teto do termo de busca. A URL trunca nele; a action recusa acima dele. */
+export const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * O que o termo de busca NÃO pode carregar até o banco.
+ *
+ * Duas famílias, com a mesma consequência:
+ *
+ * 1. **NUL e demais caracteres de controle.** O Postgres recusa `0x00` em
+ *    parâmetro de texto (`22021: invalid byte sequence for encoding "UTF8"`).
+ * 2. **Metade de um par substituto.** Um emoji cortado ao meio é recusado pelo
+ *    driver do Prisma antes de virar query (`InvalidArg: unexpected end of hex
+ *    escape`). Chega aqui porque o corte da URL conta unidades UTF-16.
+ *
+ * Nos dois casos o erro estoura no INSERT de auditoria, que é a PRIMEIRA query
+ * de `readOrganizations`: a lista inteira vira banner de erro, sem dado servido
+ * e — pior — SEM trilha, por um caractere que ninguém digitou de propósito.
+ *
+ * A limpeza mora na borda do CONTRATO, e não só no parser de URL, porque
+ * `listClients` é uma Server Action: um endpoint HTTP que aceita payload
+ * arbitrário, alcançável sem passar pela tela.
+ *
+ * Achado pelo gate `verificar-seguranca:piso` do sprint 7 (F1 e F2), com as
+ * entradas provadas contra o banco.
+ */
+const CONTROLE_OU_SURROGATE_SOLTO =
+  // eslint-disable-next-line no-control-regex -- o caractere de controle E o alvo
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
 /**
  * Colunas ordenáveis, e por que só estas duas.
  *
@@ -71,8 +100,8 @@ export const ListClientsSchema = z.object({
   statusFilter: z.array(SubscriptionStatusSchema).optional(),
   search: z
     .string()
-    .trim()
-    .max(100)
+    .transform((s) => s.replace(CONTROLE_OU_SURROGATE_SOLTO, "").trim())
+    .refine((s) => s.length <= MAX_SEARCH_LENGTH, "A busca aceita no máximo 100 caracteres.")
     .transform((s) => (s.length === 0 ? undefined : s))
     .optional(),
   sortBy: ClientSortBySchema.default("createdAt"),
