@@ -338,28 +338,53 @@ function dormir(ms: number): Promise<void> {
  *
  * "Autor removido da clínica" é caso alternativo explícito da SPEC: o chamado
  * PERMANECE (o histórico é da conta, não do vínculo), mas o aviso não sai. O
- * vínculo é consultado com o cliente BASE porque `member`/`user` são tabelas da
- * camada de auth, fora do RLS de domínio.
+ * vínculo é consultado com o cliente BASE porque `member` é tabela da camada de
+ * auth, fora do RLS de domínio.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O E-MAIL VEM DE UMA VIEW, NÃO DA TABELA `user` — e é o único SQL cru daqui
+ *
+ * Decisão do dono (07/08/2026), fechando o `bloqueio_do_done` do sprint 3.
+ * Quando esta função morava em `apps/web` ela rodava como `zyma_app`; hoje roda
+ * também sob a conexão do PAINEL, que é cross-tenant e tem BYPASSRLS. Conceder
+ * `SELECT ON "user"` ao painel daria `name`, `crm` e `acceptedTermsVersion` de
+ * todo médico de todas as clínicas — permanentemente, e sem nenhum guard
+ * enxergando, porque `check-admin-access.mjs` só varre `apps/admin`.
+ *
+ * `support_reply_recipient` (migration `20260807020000`) devolve `id` e `email`
+ * de quem tem vínculo, e nada mais. Pedir `name` daqui falha com
+ * `permission denied` em vez de funcionar em silêncio.
+ *
+ * ⚠️ POR QUE `$queryRaw` E NÃO O CLIENTE TIPADO: o Prisma só conhece views com o
+ * preview feature `views` ligado, e ligar um preview no schema do monorepo
+ * inteiro para uma consulta de duas colunas é caro pelo lado errado. O SQL é
+ * parametrizado por template tag (o `${}` vira `$1`, não interpolação), e este
+ * arquivo está em `packages/db` — o guard que barra SQL cru é o do `apps/admin`,
+ * e vale para lá.
+ *
+ * ⚠️ O RECORTE POR CLÍNICA CONTINUA NO CÓDIGO. A view só sabe "tem vínculo com
+ * ALGUMA clínica"; quem confere "é membro DESTA" é o `member.findFirst` abaixo,
+ * como antes. Trocar a fonte do e-mail não afrouxou a regra.
  */
 async function resolverDestinatario(
   input: AvisoDeRespostaInput,
 ): Promise<{ email: string; clinicName: string | null } | null> {
-  const [membership, usuario, org] = await Promise.all([
+  const [membership, destinatario, org] = await Promise.all([
     prisma.member.findFirst({
       where: { userId: input.destinatarioUserId, organizationId: input.tenantId },
       select: { id: true },
     }),
-    prisma.user.findUnique({
-      where: { id: input.destinatarioUserId },
-      select: { email: true },
-    }),
+    prisma.$queryRaw<{ email: string }[]>`
+      SELECT r."email" FROM support_reply_recipient r WHERE r."id" = ${input.destinatarioUserId}
+    `,
     prisma.organization.findUnique({
       where: { id: input.tenantId },
       select: { name: true },
     }),
   ]);
-  if (!membership || !usuario?.email) return null;
-  return { email: usuario.email, clinicName: org?.name ?? null };
+  const email = destinatario[0]?.email;
+  if (!membership || !email) return null;
+  return { email, clinicName: org?.name ?? null };
 }
 
 /**

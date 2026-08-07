@@ -72,6 +72,20 @@ const ARQUIVOS = [
  */
 const USO_CONHECIDO = [
   { tabela: "AdminAuditLog", priv: "INSERT", origem: "recordAdminAudit(input, db)" },
+  /*
+   * A view do destinatário do aviso de resposta é lida por `$queryRaw`, e o
+   * regex abaixo só enxerga `prisma.<model>` / `tx.<model>`. Sem esta linha o
+   * uso ficaria invisível para o guard — e o dia em que alguém apagasse o
+   * `GRANT SELECT ON support_reply_recipient` do SQL, nada avisaria.
+   *
+   * É a mesma classe de ponto cego que criou o achado original do sprint 3:
+   * acesso que existe no código e não aparece em lista nenhuma.
+   */
+  {
+    tabela: "support_reply_recipient",
+    priv: "SELECT",
+    origem: "resolverDestinatario ($queryRaw na view — packages/db/src/support-reply.ts)",
+  },
 ];
 
 /**
@@ -87,15 +101,9 @@ const USO_CONHECIDO = [
  * de funcionar.
  */
 const PENDENCIAS_DO_DONO = [
-  {
-    tabela: "user",
-    priv: "SELECT",
-    quebra: "o e-mail de 'o suporte respondeu' não sai (a resposta e o sino ficam gravados)",
-    porque:
-      "conceder a tabela inteira fura a invariante 7 (o painel não lê as pessoas das clínicas). " +
-      "A saída recomendada é uma view `support_reply_recipient` com id+email de quem tem `member`. " +
-      "Aberta pelo gate verificar-seguranca:full do sprint 3 (07/08/2026); decisão do dono.",
-  },
+  // Vazia — e que continue assim. A última entrada foi o `SELECT ON "user"`,
+  // fechada em 07/08/2026 pela decisão do dono de criar a view
+  // `support_reply_recipient` em vez de conceder a tabela.
 ];
 
 const OPERACAO_PARA_PRIV = {
@@ -137,10 +145,18 @@ for (const linha of sql.split("\n")) {
   // Linha comentada é intenção, não concessão — e este arquivo tem várias,
   // inclusive exemplos de GRANT dentro de comentário.
   if (linha.trim().startsWith("--")) continue;
-  const m = linha.match(/GRANT\s+([A-Z,\s]+?)\s+ON\s+"([^"]+)"\s+TO\s+zyma_admin/i);
+  /*
+   * O alvo pode vir CITADO (`"SupportTicket"`, o padrão deste arquivo, porque os
+   * models do Prisma são PascalCase e o Postgres dobraria para minúsculas) ou
+   * CRU (uma view em snake_case não precisa de aspas). Aceitar só a forma citada
+   * fazia o guard ignorar a linha em silêncio e acusar falta de um privilégio
+   * que estava lá — pegou a si mesmo assim na primeira rodada da view.
+   */
+  const m = linha.match(/GRANT\s+([A-Z,\s]+?)\s+ON\s+(?:"([^"]+)"|([a-z_][a-z0-9_]*))\s+TO\s+zyma_admin/i);
   if (!m) continue;
-  if (!concedido.has(m[2])) concedido.set(m[2], new Set());
-  for (const p of m[1].split(",")) concedido.get(m[2]).add(p.trim().toUpperCase());
+  const alvo = m[2] ?? m[3];
+  if (!concedido.has(alvo)) concedido.set(alvo, new Set());
+  for (const p of m[1].split(",")) concedido.get(alvo).add(p.trim().toUpperCase());
 }
 
 /* ── Lado B: o que o código executa ──────────────────────────────────────── */

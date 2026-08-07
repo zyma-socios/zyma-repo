@@ -68,11 +68,19 @@ const h = vi.hoisted(() => ({
   comportamentoDoProvedor: [] as (() => Promise<void>)[],
   membroExiste: true,
   /**
-   * O BANCO NEGA a leitura do destinatário (`permission denied for table user`).
+   * O BANCO NEGA a leitura do destinatário (`permission denied`).
    *
-   * Não é hipótese: em produção o painel conecta como `zyma_admin`, e o
-   * `grant-admin-write.sql` NÃO concede `SELECT ON "user"` — está registrado lá
-   * como pendência aberta, à espera de decisão do dono.
+   * O cenário nasceu real: até 07/08/2026 o `grant-admin-write.sql` não concedia
+   * acesso nenhum ao e-mail do autor, e em produção isto aconteceria em 100% das
+   * respostas do painel. O dono resolveu criando a view
+   * `support_reply_recipient` e concedendo SELECT só nela — a tabela `user`
+   * segue negada, e é isso que se quer.
+   *
+   * O caso CONTINUA no arquivo porque a negação é uma classe, não um episódio:
+   * um `REVOKE` numa migration futura, um papel provisionado pela metade, um
+   * corte para outro banco. O que este teste trava é o COMPORTAMENTO da negação
+   * — ela LANÇA, não devolve vazio, e por isso o sinal sai como alerta no Sentry
+   * com `attempt: 0` em vez do `info` com `reason`. Ver B60.
    */
   bancoNegaLeituraDoUsuario: false,
   agendadas: [] as Promise<unknown>[],
@@ -199,13 +207,17 @@ const db = vi.hoisted(() => {
     withTenant: async <T,>(_t: string, fn: (t: typeof tx) => Promise<T>) => fn(tx),
     prisma: {
       member: { findFirst: async () => (h.membroExiste ? { id: "member_1" } : null) },
-      user: {
-        findUnique: async () => {
-          if (h.bancoNegaLeituraDoUsuario) {
-            throw new Error('permission denied for table "user"');
-          }
-          return { email: "medico@clinica.test" };
-        },
+      /*
+       * O e-mail vem da VIEW `support_reply_recipient` por `$queryRaw`, não de
+       * `prisma.user` (decisão do dono, 07/08/2026 — o painel não ganha SELECT
+       * na tabela `user`). A sabotagem continua sendo a mesma: negação de
+       * privilégio LANÇA, não devolve vazio. Só mudou o objeto negado.
+       */
+      $queryRaw: async () => {
+        if (h.bancoNegaLeituraDoUsuario) {
+          throw new Error('permission denied for view "support_reply_recipient"');
+        }
+        return [{ email: "medico@clinica.test" }];
       },
       organization: { findUnique: async () => ({ name: "Clínica Bem Viver" }) },
     },

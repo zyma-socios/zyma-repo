@@ -205,8 +205,19 @@ const db = vi.hoisted(() => {
         },
       },
       member: { findFirst: async () => (h.membroExiste ? { id: "member_1" } : null) },
-      user: { findUnique: async () => ({ email: "medico@clinica.test" }) },
       organization: { findUnique: async () => ({ name: "Clínica Bem Viver" }) },
+      /*
+       * O e-mail do destinatário vem da VIEW `support_reply_recipient`, não da
+       * tabela `user` — decisão do dono de 07/08/2026, para o painel não ganhar
+       * `SELECT` na tabela inteira (que traz `name`, `crm` e
+       * `acceptedTermsVersion` de todo médico de todas as clínicas).
+       *
+       * Como a view não existe no cliente tipado do Prisma, a leitura é
+       * `$queryRaw` — e é por isso que o dublê precisa dela. Devolve `[]` quando
+       * o vínculo não existe, que é o que a view faz de verdade: ela filtra por
+       * `EXISTS (member)`.
+       */
+      $queryRaw: async () => (h.membroExiste ? [{ email: "medico@clinica.test" }] : []),
     },
   };
 });

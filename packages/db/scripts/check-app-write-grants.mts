@@ -73,6 +73,11 @@ const TABELAS_SO_LEITURA: { tabela: string; porque: string }[] = [
     porque:
       "O corpo é renderizado no app de TODA a base (D56). Escrita pelo runtime publicaria para todo mundo sem passar pelo Zod, pela action nem pelo AdminAuditLog — e a trilha é a mitigação declarada do DIV1.",
   },
+  {
+    tabela: "support_reply_recipient",
+    porque:
+      "A QUARTA ocorrência, e a primeira que não é tabela: é VIEW, e o ALTER DEFAULT PRIVILEGES alcança view igual. Esta é AUTO-ATUALIZÁVEL pelo Postgres (um FROM, sem agregação), então escrita aqui reescreveria `user.email` — a coluna de LOGIN — por uma porta que não passa por auth, validação nem auditoria. Leitura o app PRECISA: ele chama a mesma recordAdminSupportReply do painel.",
+  },
 ];
 
 const WRITE_PRIVS = ["INSERT", "UPDATE", "DELETE"] as const;

@@ -177,9 +177,13 @@ const db = vi.hoisted(() => {
       member: {
         findFirst: async () => (h.membroExiste ? { id: "member_1" } : null),
       },
-      user: {
-        findUnique: async () => ({ email: "medico@clinica.test", name: "Dra. Ana" }),
-      },
+      /*
+       * A VIEW `support_reply_recipient`, lida por `$queryRaw` — a tabela `user`
+       * não é mais tocada por este caminho (decisão do dono, 07/08/2026). Note
+       * que a view só tem `id` e `email`: `name` deixou de estar disponível
+       * aqui, e é esse o ponto dela.
+       */
+      $queryRaw: async () => [{ email: "medico@clinica.test" }],
       organization: {
         findUnique: async () => ({ name: "Clínica Bem Viver" }),
       },

@@ -143,37 +143,28 @@ GRANT SELECT, INSERT, DELETE ON "Notification" TO zyma_admin;
 -- mesmo motivo da AdminAuditLog: append-only garantido pelo BANCO.
 GRANT INSERT ON "AuditLog" TO zyma_admin;
 
--- ⚠️⚠️ PENDÊNCIA QUE BLOQUEIA O E-MAIL DE RESPOSTA EM PRODUÇÃO — DECISÃO DO DONO
+-- ── O DESTINATÁRIO DO AVISO DE RESPOSTA — pela view, nunca pela tabela ──────
 --
--- Falta `SELECT ON "user"`, e a ausência é DELIBERADA até alguém decidir.
+-- ⚠️ NOTE O QUE **NÃO** ESTÁ AQUI: `GRANT SELECT ON "user"`. A ausência é
+-- decisão, não esquecimento — do dono, em 07/08/2026.
 --
--- `resolverDestinatario` (support-reply.ts) lê `user.email` para saber para quem
--- mandar o aviso de "o suporte respondeu". Enquanto essa função vivia no
--- `apps/web`, ela rodava como `zyma_app`, dentro da RLS. O sprint 3 a moveu para
--- `packages/db`, e agora ela roda TAMBÉM sob a conexão do painel — que é
--- justamente onde a invariante 7 do AGENTS diz que as pessoas das clínicas não
--- devem ser legíveis. Conceder a tabela inteira fura essa parede para sempre.
+-- `resolverDestinatario` (packages/db/src/support-reply.ts) precisa do e-mail de
+-- quem abriu o chamado. Enquanto a função vivia em `apps/web` ela rodava como
+-- `zyma_app`; o sprint 3 a moveu para `packages/db` (a transação de resposta
+-- virou UMA só, compartilhada) e ela passou a rodar também sob a conexão do
+-- painel.
 --
--- Consequência de NÃO conceder, MEDIDA e não suposta (gate
--- `testar-sistema:falhas`, `support-falhas-provedor.test.ts`): a resposta e o
--- aviso do sino continuam gravados — o e-mail é best-effort por desenho —, e o
--- e-mail não sai. Falha fechada, e barulhenta.
+-- Conceder a tabela resolveria em uma linha e daria muito mais do que o código
+-- pede: `user` tem `name`, `email`, `crm` e `acceptedTermsVersion`, não está sob
+-- RLS, e o painel já tem SELECT em `member` — que liga pessoa a clínica. Somando
+-- as duas, o painel veria a identidade de todo médico de todas as clínicas,
+-- cross-tenant e permanentemente. O código precisa de UMA coluna de UMA linha.
 --
--- ⚠️ Mas NÃO pelo caminho que parece. GRANT negado não devolve vazio: LANÇA. O
--- `Promise.all` de `resolverDestinatario` rejeita, a exceção passa POR FORA de
--- `entregarAvisoDeResposta` (que nunca chega a rodar) e cai no `try/catch` do
--- agendador. O sinal sai como ALERTA no Sentry com `attempt: 0` — e NÃO existe
--- o `info` com `reason: autor_fora_da_clinica`. Quem investigar procurando o
--- motivo no log de info não acha nada. Registrado como B60.
---
--- As duas saídas, e a recomendação:
---   (a) RECOMENDADA — criar uma view `support_reply_recipient` com `id` e
---       `email` de quem tem `member`, e conceder SELECT só nela. Preserva a
---       invariante: o painel enxerga o destinatário de um aviso, não a base de
---       pessoas. Exige migration e trocar a leitura em `resolverDestinatario`.
---   (b) `GRANT SELECT ON "user" TO zyma_admin` — barato e amplo. Se for esta,
---       precisa virar decisão `D*` datada na SPEC: é afrouxamento de invariante
---       clínica, não detalhe de deploy.
+-- A view (`20260807020000_support_reply_recipient_view`) devolve `id` e `email`
+-- de quem tem vínculo, e mais nada. Leitura que peça `name` ou `crm` falha com
+-- `permission denied` em vez de funcionar em silêncio — que é o ponto de existir
+-- um objeto estreito em vez de um GRANT largo.
+GRANT SELECT ON "support_reply_recipient" TO zyma_admin;
 
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
