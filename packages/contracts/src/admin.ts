@@ -20,17 +20,33 @@ import { ENTITLEMENT_KEYS, EntitlementValueSchema } from "./entitlements";
  *
  * - `page` — 1-based, default 1. Página fora da faixa não é erro aqui; a camada
  *   de dados clampa (URL montada na mão nunca deve dar 400 por paginação).
- * - `pageSize` — default 50, teto DURO de 200. Acima de 200 é recusado na borda
- *   (400) em vez de clampado: o único chamador real (a tela) fixa 50, então um
- *   valor > 200 só chega por engano de integração — e falhar alto é melhor do
- *   que devolver silenciosamente menos linhas do que o cliente pediu.
+ * - `pageSize` — default `CLIENTS_PAGE_SIZE`, teto DURO de 200. Acima de 200 é
+ *   recusado na borda (400) em vez de clampado: o único chamador real (a tela)
+ *   não passa `pageSize`, então um valor > 200 só chega por engano de
+ *   integração — e falhar alto é melhor do que devolver silenciosamente menos
+ *   linhas do que o cliente pediu.
  * - `statusFilter` — filtra por status de assinatura; vazio/ausente = todas as
  *   clínicas (inclusive as sem assinatura, que só aparecem SEM filtro).
- * - `search` — texto livre sobre nome, slug e CNPJ. Espaços nas pontas são
+ * - `search` — texto livre comparado contra a `searchKey` derivada da clínica
+ *   (nome, slug e CNPJ normalizados — D58, sprint 7). Espaços nas pontas são
  *   removidos e string vazia vira `undefined`: `?q=` na URL não deve virar uma
  *   busca por "" que não casa com nada.
  * - `sortBy`/`sortDir` — ordenação.
  */
+
+/**
+ * Clientes por página na listagem do painel.
+ *
+ * Dez, e a razão é ROLAGEM — não velocidade (D58). Página menor NÃO acelera a
+ * busca: o banco varre o recorte inteiro do mesmo jeito, e o `LIMIT` só reduz o
+ * que trafega e o que a tela desenha. Registrar "performance" aqui faria alguém
+ * medir daqui a seis meses, não achar ganho nenhum e desfazer a mudança.
+ *
+ * O pedido do dono (06/08/2026) foi literalmente não ficar rolando a lista: com
+ * 50 por página e 22 clínicas, a tela inteira era uma coluna única de rolagem e
+ * a paginação nunca aparecia.
+ */
+export const CLIENTS_PAGE_SIZE = 10;
 
 /**
  * Colunas ordenáveis, e por que só estas duas.
@@ -51,7 +67,7 @@ export type SortDirection = z.infer<typeof SortDirectionSchema>;
 
 export const ListClientsSchema = z.object({
   page: z.number().int().min(1).default(1),
-  pageSize: z.number().int().min(1).max(200).default(50),
+  pageSize: z.number().int().min(1).max(200).default(CLIENTS_PAGE_SIZE),
   statusFilter: z.array(SubscriptionStatusSchema).optional(),
   search: z
     .string()

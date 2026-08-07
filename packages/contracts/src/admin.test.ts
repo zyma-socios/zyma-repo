@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ListClientsSchema } from "./admin";
+import { CLIENTS_PAGE_SIZE, ListClientsSchema } from "./admin";
 
 /**
  * Fronteira da lista de clientes do Admin.
@@ -11,7 +11,15 @@ import { ListClientsSchema } from "./admin";
 describe("ListClientsSchema", () => {
   it("aplica os padrões da tela quando nada é informado", () => {
     const r = ListClientsSchema.parse({});
-    expect(r).toMatchObject({ page: 1, pageSize: 50, sortBy: "createdAt", sortDir: "desc" });
+    expect(r).toMatchObject({
+      page: 1,
+      pageSize: CLIENTS_PAGE_SIZE,
+      sortBy: "createdAt",
+      sortDir: "desc",
+    });
+    // O número em si é acceptance criterion do sprint 7 (10, por rolagem — não
+    // por velocidade, D58). Amarrado aqui para a mudança não passar despercebida.
+    expect(CLIENTS_PAGE_SIZE).toBe(10);
     expect(r.search).toBeUndefined();
   });
 

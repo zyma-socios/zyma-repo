@@ -71,11 +71,12 @@ export default async function ClientesPage({
             A contagem no cabeçalho, e não só na paginação.
 
             A `<Pagination>` se esconde quando há uma página só, e com 50 por
-            página isso é o caso normal desta base — o efeito era que o total
-            não aparecia em lugar nenhum para quem enxerga: ele existia apenas
-            na região viva do campo de busca, que é `sr-only`. O baseline de
-            listagem pede "paginação com contagem", e contagem que some junto
-            com os botões não cumpre isso.
+            página isso era o caso normal desta base — o total não aparecia em
+            lugar nenhum para quem enxerga: existia apenas na região viva do
+            campo de busca, que é `sr-only`. Com 10 por página (sprint 7) a
+            paginação passa a aparecer, mas o cabeçalho continua sendo o lugar
+            certo do número: ele é o total do RECORTE, não o da página, e é isso
+            que responde "quantos clientes eu tenho com esse filtro".
           */}
           {result.ok ? (
             <p className="text-small tabular-nums text-muted">
