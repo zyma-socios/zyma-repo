@@ -81,15 +81,24 @@ model Announcement {
 }
 
 /// Só existe se P21 for SIM. Sem ela, o dispensar vive em localStorage.
+///
+/// ⚠️ ASSIMETRIA com Announcement (corrigida no sprint 2): TEM tenantId e ENTRA
+/// na RLS. O aviso é global, mas a leitura dele guarda userId — dado de tenant.
+/// O unique inclui tenantId porque o mesmo usuário pode ser membro de duas
+/// clínicas, e sem ele o dispensar na segunda ficaria travado pela linha da
+/// primeira, que a RLS esconde.
 model AnnouncementRead {
   id             String   @id @default(cuid())
+  tenantId       String // → organization.id (RLS)
   announcementId String
   userId         String
   readAt         DateTime @default(now())
 
   announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
 
-  @@unique([announcementId, userId])
+  @@unique([tenantId, announcementId, userId])
+  @@index([tenantId, userId])
+  @@index([announcementId])
 }
 
 enum AnnouncementKind  { NOVIDADE MANUTENCAO AVISO }
@@ -105,7 +114,11 @@ enum AnnouncementState { RASCUNHO PUBLICADO ARQUIVADO }
 
 **Alterações em modelos existentes:** nenhuma. Cupom não tem tabela (D51). `AdminUser` **não** ganha `role` nesta fase (D53).
 
-**RLS:** `Announcement` e `AnnouncementRead` são **globais** — não entram na migration de RLS por tenant. Documentar no doc-comment para não parecer esquecimento, seguindo `AdminAuditLog` (`schema.prisma:1460-1463`). Ambas entram na allowlist do guard.
+**RLS:** `Announcement` é **global** e **não** entra na migration de RLS por tenant (D50) — não tem coluna de dono e não carrega dado de clínica nenhuma. Documentar no doc-comment para não parecer esquecimento, seguindo `AdminAuditLog` (`schema.prisma:1460-1463`).
+
+`AnnouncementRead` **entra** (`ENABLE` + `FORCE` + policy `tenant_isolation`, migration `20260806000000_avisos`): ela guarda `userId`, que é dado de tenant. A assimetria é deliberada e foi **corrigida no sprint 2** — a versão original desta SPEC punha as duas fora, o que deixaria o `userId` de uma clínica legível pelo `zyma_app` de outra.
+
+Ambas entram na allowlist do guard. E o `zyma_app` tem `SELECT` mas **não** tem escrita em `Announcement` (migration `20260806010000_announcement_revoke_app_write`): o `ALTER DEFAULT PRIVILEGES` de `20260721000001` concede DML a toda tabela nova, e sem o `REVOKE` o runtime do web publicaria aviso para toda a base sem passar pelo Zod, pela action nem pelo `AdminAuditLog`.
 
 ---
 
@@ -266,7 +279,7 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 ### Feature 2.1 — Modelo `Announcement`  `database`
 
-**Caso positivo:** migration aditiva com o modelo, `AnnouncementRead` (se P21 = sim) e os dois enums → **sem `tenantId` e sem entrada na RLS** → índice `(state, startsAt)` para o fan-out ser barato → allowlist do guard → doc-comment explicando **por que** não há `tenantId` nem RLS, seguindo `AdminAuditLog` (senão parece esquecimento numa auditoria futura).
+**Caso positivo:** migration aditiva com o modelo, `AnnouncementRead` (P21 = sim) e os dois enums → `Announcement` **sem `tenantId` e fora da RLS**, `AnnouncementRead` **com `tenantId` e dentro dela** (ver "RLS" acima — a assimetria é o ponto) → índice `(state, startsAt)` para o fan-out ser barato → allowlist do guard → doc-comment explicando **por que** o `Announcement` não tem `tenantId` nem RLS, seguindo `AdminAuditLog` (senão parece esquecimento numa auditoria futura).
 
 **Casos alternativos:** `endsAt` nulo → vale indefinidamente · `startsAt` futuro → agendado · admin autor removido → aviso permanece, sem cascade · audience sem clínica → publicar é permitido, a UI mostra 0 antes de confirmar · FK de `AnnouncementRead` violada → erro de negócio · migration falha → aditiva, rollback testado · fan-out lento com 100 avisos → o índice cobre; medir antes de otimizar mais.
 
