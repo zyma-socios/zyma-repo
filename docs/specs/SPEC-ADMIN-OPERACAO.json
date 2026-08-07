@@ -270,8 +270,14 @@
       "avaliacao_fechada": {
         "quando": "2026-08-06",
         "por": "evaluator (2ª rodada; a 1ª, em 04/08, reprovou)",
-        "veredito": "7 dos 8 acceptance criteria passaram com evidência produzida pelo avaliador; 1 não executado, com dono humano.",
-        "nao_executado": "\"Tela de clientes visualmente igual ou melhor, lado a lado com o antes\" — exige autenticar no painel e capturar tela, e nenhum dos dois é coisa que o agente faça. O B47 já NÃO bloqueia (corrigido em 05/08, migration 20260805000000_admin_2fa_lockout aplicada). ~10 minutos de dono humano. ATUALIZAÇÃO 07/08/2026: as capturas ANTES e DEPOIS existem — feitas em 320, 375, 1024 e 1280px, autenticadas no painel, na sessão do sprint 7. A única diferença introduzida entre elas é a quantidade de linhas por página (50 → 10) mais o rodapé de paginação, que passou a aparecer; em 320 e 375px as telas ficaram IGUAIS acima da dobra. O critério continua PENDENTE: quem julga \"igual ou melhor\" é o avaliador HUMANO, não o agente. O material para o julgamento está pronto; o veredito não foi dado.",
+        "veredito": "8 dos 8 acceptance criteria passaram. O 8º (\"tela de clientes visualmente igual ou melhor, lado a lado com o antes\") fechou em 07/08/2026 por veredito HUMANO do dono — aprovado.",
+        "nao_executado": "\"Tela de clientes visualmente igual ou melhor, lado a lado com o antes\" — exige autenticar no painel e capturar tela, e nenhum dos dois é coisa que o agente faça. O B47 já NÃO bloqueia (corrigido em 05/08, migration 20260805000000_admin_2fa_lockout aplicada). ~10 minutos de dono humano. ATUALIZAÇÃO 07/08/2026: as capturas ANTES e DEPOIS existem — feitas em 320, 375, 1024 e 1280px, autenticadas no painel, na sessão do sprint 7. A única diferença introduzida entre elas é a quantidade de linhas por página (50 → 10) mais o rodapé de paginação, que passou a aparecer; em 320 e 375px as telas ficaram IGUAIS acima da dobra. FECHADO em 07/08/2026 — ver `veredito_humano` abaixo. Este campo fica como HISTÓRICO de por que ficou pendente por três dias; não é mais um critério em aberto.",
+        "veredito_humano": {
+          "quando": "2026-08-07",
+          "por": "dono do produto, autenticado no painel",
+          "resultado": "aprovado — \"ficou melhor\"",
+          "base_da_comparacao": "capturas em 320, 375, 1024 e 1280px, antes (pageSize 50, busca acento-sensível) e depois (sprint 7: pageSize 10, searchKey, paginação visível, B58 corrigido) do sprint 7, feitas na mesma sessão que fechou aquele sprint"
+        },
         "divergencias_arbitradas": [
           "caso_positivo item 4 pede role/tabIndex no <tr>. A implementação NÃO faz, e está certa: o evaluator rodou axe nos dois desenhos — como está, zero violações; com <tr role=button tabIndex=0>, aria-required-children e aria-required-parent, ambos critical. O critério manda quebrar a acessibilidade e precisa ser reescrito para 'acionador nativo (<a>/<button>) na célula principal, com overlay estendendo o alvo à linha'.",
           "acceptance criterion 'Enter e Space acionam' só é verdade para acionador <button>: link não aciona com Espaço, por desenho do HTML. Reescrever para 'acionador nativo respondendo conforme seu papel'.",
