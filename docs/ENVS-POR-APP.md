@@ -93,7 +93,8 @@ senha na que ele te dá.
 | `S3_KMS_KEY_ARN` | **Opcional.** Sem ele o S3 usa a criptografia padrão (`kmsKeyArn ?? undefined`). Não bloqueia. |
 | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | fila do scribe não processa. O worker é chamado em `NEXT_PUBLIC_APP_URL/api/worker/scribe` — então esse URL tem que ser o do deploy, não localhost. `QSTASH_URL` (região) é lido pelo SDK, opcional cadastrar. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | e-mail transacional não sai (loga no servidor) |
-| `SUPPORT_INBOX_EMAIL` | **ninguém na Zyma fica sabendo que a clínica abriu chamado.** O `/suporte` está no nav e a fila do admin é o sprint 3 — até lá este e-mail é o ÚNICO sinal. Vazio não quebra a abertura (pula com o motivo no log), e é por isso que a ausência passa despercebida. O e-mail leva só categoria, clínica e id — nunca o assunto nem a mensagem, que são texto livre e podem conter dado de paciente. |
+| `SUPPORT_INBOX_EMAIL` | **ninguém na Zyma fica sabendo que a clínica abriu chamado.** Desde o sprint 3 do painel a fila `/suporte` existe e este e-mail deixou de ser o único sinal — mas continua sendo o único que CHEGA sozinho; sem ele alguém precisa lembrar de abrir o painel. Vazio não quebra a abertura (pula com o motivo no log), e é por isso que a ausência passa despercebida. O e-mail leva só categoria, clínica e id — nunca o assunto nem a mensagem, que são texto livre e podem conter dado de paciente. |
+| `ADMIN_BASE_URL` | o botão "Abrir no painel" do e-mail interno de chamado aberto aponta para `http://localhost:3002`. **Não quebra nada, e é justamente o problema:** o e-mail chega bonito e o link não leva a lugar nenhum. Server-only de propósito (sem `NEXT_PUBLIC_`) — publicá-la no bundle do cliente anunciaria o endereço do backoffice para quem abre o app da clínica. Valor: a URL do App 3 (`https://admin.zymaclinic.com.br`). ⚠️ **Não** use `NEXT_PUBLIC_APP_URL`: ela resolve o dashboard da clínica, e o link cairia numa tela autenticada por OUTRA instância de auth. |
 
 **Opcionais / flags:**
 
@@ -149,6 +150,13 @@ O boot **falha alto** com env obrigatória faltando (`lib/env.ts`, chamado no
 | `ADMIN_BETTER_AUTH_URL` | URL do painel (CSRF e domínio do cookie). Opcional: em dev cai em `http://localhost:3002` |
 | `STRIPE_ADMIN_RESTRICTED_KEY` | ⚠️ o schema **recusa qualquer chave live** hoje ("o Admin opera em modo TEST até liberação explícita de produção") e, em produção, exige `rk_` — nunca a secret completa. Levantar essa trava é decisão consciente, não configuração. |
 | `ADMIN_AVG_COST_CENTS_PER_CONSULT` | opcional; sem ela o custo de IA aparece como "indisponível", nunca como número inventado |
+| `RESEND_API_KEY`, `EMAIL_FROM` | **novas no sprint 3.** Mesma chave e mesmo remetente do web. Sem elas, responder um chamado GRAVA a resposta e o aviso do sino normalmente, mas o e-mail "o suporte respondeu" não sai — em produção isso vira `capturarFalha` (Sentry) em vez de silêncio, porque este é o tipo de e-mail de que ninguém reclama: a clínica só acha que o suporte sumiu. Em dev o conteúdo é logado no terminal. |
+
+**Por que o painel manda e-mail agora:** a resposta de suporte é uma transação
+só, compartilhada com o web (`packages/db/src/support-reply.ts`), e ela recebe o
+ENVIO como porta em vez de embutir o provedor. Quem responde pelo painel dispara
+o mesmo e-mail que o web dispararia — com o mesmo template
+(`@repo/core/email`), uma cópia só.
 
 **A conta de admin não sai de env:** `pnpm --filter admin admin:create-user`,
 que pede a senha oculta e imprime o QR do TOTP. Não há self-signup (D1). ⚠️ Ele

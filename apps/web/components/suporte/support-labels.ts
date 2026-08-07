@@ -1,40 +1,23 @@
-import type { SupportCategory, SupportStatus } from "@repo/contracts";
-
 /**
- * Rótulos em pt-BR dos enums do suporte (AGENTS: identificador em inglês, copy
- * em português). Um lugar só — a lista, a thread e o estado vazio leem daqui,
- * senão "Em andamento" vira "Em atendimento" em uma das três telas.
+ * Rótulos do suporte para a UI do web.
+ *
+ * Os três de ENUM (`SUPPORT_CATEGORY_LABEL`, `SUPPORT_STATUS_LABEL`,
+ * `SUPPORT_STATUS_BADGE`) mudaram de casa no sprint 3 do painel admin: moram em
+ * `@repo/contracts/support`, junto do resto do vocabulário de suporte. O motivo
+ * está lá — são DUAS interfaces lendo os mesmos enums agora, e o `apps/admin`
+ * não pode importar de `apps/web`. Continuam reexportados daqui para os pontos
+ * de chamada do web não trocarem de caminho por uma mudança que não é deles.
+ *
+ * O que fica AQUI é o que é só do web: o rótulo do ESCOPO (D45), que existe
+ * porque a listagem da clínica muda de título conforme o papel de quem olha. O
+ * painel não tem esse eixo — o admin vê todos os chamados de todas as clínicas.
  */
-
-export const SUPPORT_CATEGORY_LABEL: Record<SupportCategory, string> = {
-  PROBLEMA: "Problema",
-  SUGESTAO: "Sugestão",
-  DUVIDA: "Dúvida",
-  COBRANCA: "Cobrança",
-};
-
-export const SUPPORT_STATUS_LABEL: Record<SupportStatus, string> = {
-  ABERTO: "Aberto",
-  EM_ANDAMENTO: "Em andamento",
-  RESPONDIDO: "Respondido",
-  FECHADO: "Fechado",
-};
-
-/**
- * Variante do Badge por status. `RESPONDIDO` é `success` de propósito: do ponto
- * de vista de quem abriu, a boa notícia é ter resposta para ler — a bola está
- * com a clínica, e é isso que o verde chama. `FECHADO` é neutro: encerrado não é
- * erro nem conquista.
- */
-export const SUPPORT_STATUS_BADGE: Record<
-  SupportStatus,
-  "neutral" | "primary" | "success" | "warning" | "info" | "danger"
-> = {
-  ABERTO: "info",
-  EM_ANDAMENTO: "warning",
-  RESPONDIDO: "success",
-  FECHADO: "neutral",
-};
+export {
+  SUPPORT_CATEGORY_LABEL,
+  SUPPORT_STATUS_BADGE,
+  SUPPORT_STATUS_LABEL,
+  type SupportBadgeVariant,
+} from "@repo/contracts";
 
 /**
  * Rótulo do que a listagem está mostrando (D45).

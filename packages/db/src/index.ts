@@ -11,11 +11,26 @@ export { forTenant, withTenant, withFeedToken, withShareToken, type TenantPrisma
 // passar pela MESMA régua, e quem compara os dois é o `apps/admin`.
 export {
   buildSearchKey,
+  buildTicketSearchKey,
   normalizeText,
   onlyDigits,
   searchTermVariants,
   type OrganizationSearchParts,
 } from "./search-key";
+/*
+ * Resposta do suporte pela Zyma (SPEC-ADMIN-OPERACAO sprint 3).
+ *
+ * Mora aqui, e não em `apps/web`, porque os DOIS apps a chamam e a transação
+ * escreve `Notification` e `AuditLog` do tenant — tabelas que o allowlist do
+ * painel admin não libera, de propósito. Módulo ESTREITO: só a resposta de
+ * suporte. Ler o cabeçalho de `support-reply.ts` antes de mexer.
+ */
+export {
+  recordAdminSupportReply,
+  entregarAvisoDeRespostaDoSuporte,
+  type AdminSupportReplyPorts,
+  type AdminSupportReplyResult,
+} from "./support-reply";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).

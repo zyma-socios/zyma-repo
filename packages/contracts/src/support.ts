@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SubscriptionStatus } from "./billing";
 import { can } from "./permissions";
 
 /**
@@ -36,6 +37,66 @@ export type SupportStatus = z.infer<typeof SupportStatusSchema>;
 /** Autor de uma mensagem: usuário da clínica ou admin da Zyma. */
 export const SupportAuthorTypeSchema = z.enum(["USUARIO", "ADMIN"]);
 export type SupportAuthorType = z.infer<typeof SupportAuthorTypeSchema>;
+
+/* ── Rótulos em pt-BR (AGENTS: identificador em inglês, copy em português) ─── */
+
+/**
+ * Os rótulos moram no CONTRATO, e não no app, desde o sprint 3 do painel.
+ *
+ * Nasceram em `apps/web/components/suporte/support-labels.ts`, quando só o web
+ * mostrava chamado. Com a fila do admin são DUAS interfaces lendo os mesmos
+ * enums — e o `apps/admin` não pode importar de `apps/web`. Duplicar significaria
+ * duas listas que divergem no dia em que uma categoria nova entrar, e a pessoa
+ * lendo "Cobrança" numa tela e "Financeiro" na outra sobre o mesmo chamado.
+ *
+ * Aqui é o lugar certo pelo mesmo motivo do `SUBSCRIPTION_STATUS_LABEL` e do
+ * `ANNOUNCEMENT_STATE_LABEL`: quem define o enum define como ele se chama em
+ * português. `Record<Enum, string>` (e não `Partial`) é de propósito — acrescentar
+ * um valor ao enum sem dar rótulo vira erro de compilação, não string vazia na
+ * tela.
+ */
+export const SUPPORT_CATEGORY_LABEL: Record<SupportCategory, string> = {
+  PROBLEMA: "Problema",
+  SUGESTAO: "Sugestão",
+  DUVIDA: "Dúvida",
+  COBRANCA: "Cobrança",
+};
+
+export const SUPPORT_STATUS_LABEL: Record<SupportStatus, string> = {
+  ABERTO: "Aberto",
+  EM_ANDAMENTO: "Em andamento",
+  RESPONDIDO: "Respondido",
+  FECHADO: "Fechado",
+};
+
+/** As variantes do `Badge` do design system, para o tipo não virar `string`. */
+export type SupportBadgeVariant =
+  | "neutral"
+  | "primary"
+  | "success"
+  | "warning"
+  | "info"
+  | "danger";
+
+/**
+ * Variante do Badge por status, DO PONTO DE VISTA DE QUEM ABRIU O CHAMADO.
+ *
+ * `RESPONDIDO` é `success` de propósito: para a clínica, a boa notícia é ter
+ * resposta para ler — a bola está com ela, e é isso que o verde chama.
+ * `FECHADO` é neutro: encerrado não é erro nem conquista.
+ *
+ * ⚠️ O PAINEL ADMIN LÊ A MESMA TABELA, e a leitura dele é a INVERSA: um chamado
+ * `RESPONDIDO` é trabalho FEITO, e um `ABERTO` é o que exige ação. A cor
+ * continua a mesma nas duas telas de propósito — ela nomeia o ESTADO, não a
+ * urgência de quem olha. Quem sinaliza urgência na fila do admin é o destaque de
+ * SLA (>48h sem resposta), que é um eixo à parte e não briga com o badge.
+ */
+export const SUPPORT_STATUS_BADGE: Record<SupportStatus, SupportBadgeVariant> = {
+  ABERTO: "info",
+  EM_ANDAMENTO: "warning",
+  RESPONDIDO: "success",
+  FECHADO: "neutral",
+};
 
 /**
  * Teto do corpo de qualquer mensagem de suporte. Exportado para o contador de
@@ -372,3 +433,290 @@ export function aceitaRespostaDoUsuario(atual: SupportStatus): boolean {
 export function nextLastMessageAt(atual: Date, mensagemNova: Date): Date {
   return mensagemNova.getTime() > atual.getTime() ? mensagemNova : atual;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * A FILA DO PAINEL ADMIN (SPEC-ADMIN-OPERACAO sprint 3)
+ *
+ * O bloco acima é o canal visto pela CLÍNICA. Daqui para baixo é o mesmo domínio
+ * visto do outro lado do balcão, e as duas leituras não são simétricas:
+ *
+ *   • a clínica vê os chamados DELA, filtrados por papel (D45); o admin vê a
+ *     base inteira, sem RBAC (DIV1) — todo AdminUser enxerga tudo;
+ *   • para a clínica, `RESPONDIDO` é boa notícia; para o admin, é trabalho
+ *     feito. O que sinaliza urgência aqui é o SLA, não o status;
+ *   • a clínica ordena por conversa recente; o admin ordena pelo chamado
+ *     ESQUECIDO, que é o que dói.
+ *
+ * Mora no MESMO arquivo, e não num `support-admin.ts`, porque o vocabulário é um
+ * só: os enums, o teto de 5.000 caracteres e as regras de transição são
+ * compartilhados, e separá-los é como duas listas de rótulos nascem.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Chamados por página na fila do admin.
+ *
+ * ⚠️ DIVERGE DA `api_spec`, que registra "1-200, default 50". O teto continua
+ * 200; o DEFAULT cai para 20, pelo motivo que o dono deu no sprint 7 ao baixar a
+ * lista de clientes de 50 para 10 (D58): não ficar rolando. NÃO é performance —
+ * página menor não acelera a busca, porque o banco varre o recorte inteiro de
+ * qualquer jeito e o LIMIT só reduz o que trafega.
+ *
+ * 20, e não 10, porque a fila de suporte é uma lista de TRABALHO: quem a abre
+ * quer ver o tamanho do que tem pela frente, e 10 esconderia isso atrás da
+ * paginação. É o mesmo número da listagem do lado da clínica
+ * (`SUPPORT_PAGE_SIZE`), e ter os dois iguais é de propósito.
+ */
+export const ADMIN_SUPPORT_PAGE_SIZE = SUPPORT_PAGE_SIZE;
+/** Teto de `pageSize` aceito pela action — o da `api_spec`. */
+export const ADMIN_SUPPORT_PAGE_SIZE_MAX = 200;
+
+/**
+ * A ORDEM DA FILA — e a decisão que ela codifica.
+ *
+ * `fila` (padrão): mais ANTIGO SEM RESPOSTA primeiro. Não é o mais recente — o
+ * que dói é o ticket esquecido, e uma fila ordenada por novidade enterra
+ * exatamente o chamado que já esperou demais.
+ *
+ * `recentes` e `antigos` existem para o outro uso da tela: conferir o que acabou
+ * de chegar, ou auditar o histórico. Ordenam por `lastMessageAt` puro, sem o
+ * agrupamento por estado.
+ */
+export const ADMIN_SUPPORT_SORTS = ["fila", "recentes", "antigos"] as const;
+export const AdminSupportSortSchema = z.enum(ADMIN_SUPPORT_SORTS);
+export type AdminSupportSort = z.infer<typeof AdminSupportSortSchema>;
+
+/**
+ * A PRIORIDADE DA FILA, escrita por extenso — e por que ela existe como dado.
+ *
+ * A ordenação `fila` é `ORDER BY status ASC, "lastMessageAt" ASC`, e isso
+ * funciona por uma coincidência que NÃO é coincidência: o enum `SupportStatus`
+ * foi declarado em ordem de urgência (`ABERTO`, `EM_ANDAMENTO`, `RESPONDIDO`,
+ * `FECHADO`), e o Postgres ordena enum pela ordem de DECLARAÇÃO, não pelo
+ * alfabeto. O índice `@@index([status, lastMessageAt])` cobre essa consulta
+ * exatamente.
+ *
+ * ⚠️ ISTO É UMA AMARRA, NÃO UM DETALHE: acrescentar um estado NO MEIO do enum
+ * reordena a fila do painel em silêncio, sem nenhum código mudar. Esta constante
+ * é a declaração explícita da intenção, e `support.test.ts` compara as duas —
+ * quem mexer no enum sem pensar na fila descobre no teste, não em produção.
+ */
+export const SUPPORT_QUEUE_PRIORITY = [
+  "ABERTO",
+  "EM_ANDAMENTO",
+  "RESPONDIDO",
+  "FECHADO",
+] as const satisfies readonly SupportStatus[];
+
+/**
+ * Filtro da fila do admin. Campo nulo = sem filtro, como na listagem do web: o
+ * estado vem da URL, e "sem filtro" precisa ser um valor explícito.
+ *
+ * ⚠️ A busca é sobre o `subject`, NUNCA sobre o corpo — a mesma regra da
+ * listagem da clínica, e pelo mesmo motivo (o corpo pode ter dado de paciente).
+ * A comparação acontece contra `SupportTicket.searchKey`, a coluna derivada:
+ * `contains` sobre o assunto CRU traria de volta o acento do B48.
+ */
+export const ListAdminSupportTicketsSchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(SUPPORT_SEARCH_MAX, `Busca até ${SUPPORT_SEARCH_MAX} caracteres.`)
+    .nullish()
+    .transform((v) => v ?? ""),
+  status: SupportStatusSchema.nullish().transform((v) => v ?? null),
+  category: SupportCategorySchema.nullish().transform((v) => v ?? null),
+  ord: AdminSupportSortSchema.nullish().transform((v) => v ?? "fila"),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ADMIN_SUPPORT_PAGE_SIZE_MAX)
+    .default(ADMIN_SUPPORT_PAGE_SIZE),
+});
+export type ListAdminSupportTicketsInput = z.infer<typeof ListAdminSupportTicketsSchema>;
+
+/**
+ * O chamado ainda está com a bola do lado da ZYMA?
+ *
+ * `ABERTO` e `EM_ANDAMENTO` sim; `RESPONDIDO` não (a bola voltou para a clínica)
+ * e `FECHADO` também não. É o eixo do destaque de SLA — sem ele, um chamado
+ * respondido há três dias apareceria "atrasado" por estar parado, quando parado
+ * ali é o desfecho normal.
+ *
+ * Pura: a regra vale na tela, no teste e em qualquer relatório futuro, sem banco.
+ */
+export const SUPPORT_STATUS_AGUARDANDO = [
+  "ABERTO",
+  "EM_ANDAMENTO",
+] as const satisfies readonly SupportStatus[];
+
+export function aguardandoRespostaDaZyma(status: SupportStatus): boolean {
+  return (SUPPORT_STATUS_AGUARDANDO as readonly SupportStatus[]).includes(status);
+}
+
+/**
+ * Horas sem resposta a partir das quais a fila DESTACA o chamado.
+ *
+ * Não é SLA contratual — não existe um. É o sinal que evita o esquecimento, que
+ * é o defeito que esta tela nasceu para corrigir.
+ */
+export const SUPPORT_SLA_HORAS = 48;
+
+/**
+ * O chamado passou do sinal de esquecimento?
+ *
+ * Recebe `agora` em vez de chamar `Date.now()`: a função é renderizada no
+ * servidor e testada com relógio congelado, e um relógio implícito aqui faria o
+ * teste depender do horário de execução.
+ */
+export function chamadoEsquecido(
+  input: { status: SupportStatus; lastMessageAtISO: string },
+  agora: Date,
+  limiteHoras: number = SUPPORT_SLA_HORAS,
+): boolean {
+  if (!aguardandoRespostaDaZyma(input.status)) return false;
+  const desde = new Date(input.lastMessageAtISO).getTime();
+  if (Number.isNaN(desde)) return false;
+  return agora.getTime() - desde >= limiteHoras * 60 * 60 * 1000;
+}
+
+/**
+ * Uma linha da fila, pronta para a UI — sem `Date` cru atravessando RSC e sem
+ * NADA de clínico. O painel não vê dado de paciente (AGENTS, invariante 7).
+ */
+export interface AdminSupportTicketRow {
+  id: string;
+  tenantId: string;
+  /** Nome da clínica; `null` se a organização sumiu (chamado órfão). */
+  clinicaNome: string | null;
+  category: SupportCategory;
+  subject: string;
+  status: SupportStatus;
+  lastMessageAtISO: string;
+  createdAtISO: string;
+  /** `AdminUser.id` de quem pegou o chamado. Sem lock (DIV4) — é informativo. */
+  assignedAdminId: string | null;
+  /** Nome de quem pegou, resolvido no servidor para a UI não fazer N+1. */
+  assignedAdminNome: string | null;
+  /**
+   * Status da assinatura da clínica — o eixo do selo da P22.
+   *
+   * `CANCELED` ganha selo na fila, e o chamado CONTINUA nela: quem cancelou pode
+   * ter cancelado POR CAUSA do problema do chamado, e mandar para arquivo
+   * esconderia exatamente o caso que mais importa entender. O selo calibra o TOM
+   * da resposta, nunca a prioridade.
+   *
+   * O status vem CRU, e não um booleano `clinicaInativa`: "cancelada" e
+   * "pagamento pendente" pedem tons diferentes, e achatar os dois num "inativa"
+   * jogaria fora a distinção justamente na tela em que ela importa. `null` =
+   * clínica sem assinatura (onboarding).
+   */
+  statusAssinatura: SubscriptionStatus | null;
+  /** Mensagens na thread — a coluna que diz se já houve conversa. */
+  mensagens: number;
+}
+
+export interface ListAdminSupportTicketsResult {
+  rows: AdminSupportTicketRow[];
+  /** Total FILTRADO (mesmo `where` das linhas) — base da paginação. */
+  total: number;
+  /** Abertos + em andamento no RECORTE, para o cabeçalho da tela. */
+  aguardando: number;
+  /**
+   * Página EFETIVA, já limitada ao total. Pedir a página 9 de uma lista com 2
+   * devolve a última em vez de uma tela vazia sem explicação.
+   */
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+/** Uma mensagem da thread vista pelo painel. */
+export interface AdminSupportThreadMessage {
+  id: string;
+  authorType: SupportAuthorType;
+  authorId: string;
+  /**
+   * Nome de quem escreveu — SÓ para `ADMIN`, e a assimetria é a invariante 7 do
+   * AGENTS, não economia.
+   *
+   * `user` não está no `MODELS_PERMITIDOS` do guard do painel: o admin lê o
+   * NEGÓCIO das clínicas, não as pessoas delas nominalmente. Para uma mensagem
+   * de `USUARIO` isto vem `null` e a UI rotula com o nome da CLÍNICA — que é a
+   * informação de que o suporte precisa ("quem é o cliente"), sem passar a
+   * saber quem, dentro dela, digitou.
+   */
+  autorNome: string | null;
+  body: string;
+  createdAtISO: string;
+}
+
+/**
+ * O CONTEXTO COMERCIAL da clínica ao lado da thread.
+ *
+ * Plano, status e cadastro — nada mais. NENHUM dado clínico, nem metadado dele:
+ * o painel não conta pacientes nem consultas nesta tela, e o guard reprova o
+ * lint se alguém tentar. Quem precisa do resto abre `/clientes/[tenantId]`.
+ */
+export interface AdminSupportClinicContext {
+  tenantId: string;
+  nome: string;
+  slug: string;
+  /** `null` = clínica sem assinatura (onboarding). */
+  plano: string | null;
+  statusAssinatura: SubscriptionStatus | null;
+  criadaEmISO: string;
+}
+
+export interface AdminSupportTicketDetail extends AdminSupportTicketRow {
+  thread: AdminSupportThreadMessage[];
+  /** `null` quando o contexto não carrega — responder importa mais que o contexto. */
+  clinica: AdminSupportClinicContext | null;
+}
+
+/**
+ * Resposta do admin pela UI do painel.
+ *
+ * SEM `tenantId`: quem responde escolheu um chamado numa fila, não uma clínica.
+ * O servidor resolve o tenant a partir do `ticketId` — aceitar o tenant do
+ * cliente seria oferecer um parâmetro que só serve para errar.
+ *
+ * `novoStatus` opcional: responder já leva a RESPONDIDO por
+ * `nextStatusAfterAdminReply()`. O campo existe para o caso de responder E
+ * fechar no mesmo ato, que é o desfecho mais comum de uma dúvida simples.
+ */
+export const ReplyToTicketSchema = z.object({
+  ticketId: z.string().min(1),
+  body: z
+    .string()
+    .trim()
+    .min(1, "Escreva a resposta.")
+    .max(SUPPORT_BODY_MAX, `Mensagem até ${SUPPORT_BODY_MAX} caracteres.`),
+  novoStatus: SupportStatusSchema.nullish().transform((v) => v ?? null),
+});
+export type ReplyToTicketInput = z.infer<typeof ReplyToTicketSchema>;
+
+/** Mudar o estado sem responder — fechar um chamado resolvido por telefone, por exemplo. */
+export const ChangeSupportStatusSchema = z.object({
+  ticketId: z.string().min(1),
+  status: SupportStatusSchema,
+});
+export type ChangeSupportStatusInput = z.infer<typeof ChangeSupportStatusSchema>;
+
+/**
+ * Atribuir (ou soltar) o chamado. `adminUserId` nulo = ninguém está com ele.
+ *
+ * A UI mostra quem está atribuído e NÃO promete exclusividade (DIV4): não há
+ * lock, e dois admins podem responder o mesmo chamado — as duas mensagens entram
+ * na thread, em ordem. Prometer exclusividade sem ter seria pior que não ter.
+ */
+export const AssignSupportTicketSchema = z.object({
+  ticketId: z.string().min(1),
+  adminUserId: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((v) => v ?? null),
+});
+export type AssignSupportTicketInput = z.infer<typeof AssignSupportTicketSchema>;

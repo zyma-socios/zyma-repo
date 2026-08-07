@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Building2, CreditCard, Megaphone, type LucideIcon } from "lucide-react";
+import {
+  LayoutDashboard,
+  Building2,
+  CreditCard,
+  LifeBuoy,
+  Megaphone,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@repo/ui/cn";
 
 /**
@@ -44,9 +51,18 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: CreditCard,
     isActive: (p) => p.startsWith("/planos"),
   },
+  // Sprint 3: "Suporte" entra ANTES de "Avisos", e a ordem é por frequência de
+  // uso, não por data de entrega. A fila de suporte é rotina diária enquanto
+  // houver chamado; publicar aviso é evento.
+  {
+    href: "/suporte",
+    label: "Suporte",
+    icon: LifeBuoy,
+    isActive: (p) => p.startsWith("/suporte"),
+  },
   // Sprint 2: o nav vai de 3 para 4 itens. "Avisos" fica por último porque é a
-  // tela de menor frequência das quatro — o dia a dia do painel é Início e
-  // Clientes, e publicar aviso é evento, não rotina.
+  // tela de menor frequência — o dia a dia do painel é Início, Clientes e agora
+  // Suporte, e publicar aviso é evento, não rotina.
   {
     href: "/avisos",
     label: "Avisos",

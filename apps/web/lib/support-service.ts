@@ -2,16 +2,14 @@ import "server-only";
 import { after } from "next/server";
 import { withTenant, type Prisma } from "@repo/db";
 import {
-  AdminReplySupportTicketSchema,
-  can,
-  nextLastMessageAt,
-  nextStatusAfterAdminReply,
-  podeVerChamado,
-  type SupportStatus,
-} from "@repo/contracts";
+  recordAdminSupportReply as gravarRespostaDoAdmin,
+  type AdminSupportReplyPorts,
+  type AdminSupportReplyResult,
+} from "@repo/db/support-reply";
+import { can, podeVerChamado, type SupportStatus } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
-import { entregarAvisoDeRespostaDoSuporte } from "@/lib/support-notify";
-import { log } from "@/lib/observability";
+import { sendEmail } from "@/lib/email";
+import { captureIssue, log } from "@/lib/observability";
 
 /**
  * DOMÍNIO DO CANAL DE SUPORTE no servidor (SPEC-WEB-SITE sprint 4).
@@ -23,8 +21,8 @@ import { log } from "@/lib/observability";
  *      responde, e uma segunda cópia da regra é a que vai divergir.
  *   2. `getSupportThread` — a thread para a tela da 4.2, já filtrada, e o
  *      AuditLog de quem leu chamado de OUTRA pessoa (D45).
- *   3. `recordAdminSupportReply` — a PORTA que o painel admin (SPEC-ADMIN-
- *      OPERACAO sprint 3, ainda não construído) chama para responder um chamado.
+ *   3. `recordAdminSupportReply` — a resposta do painel admin, agora FIADA
+ *      aqui em vez de implementada aqui (ver o bloco no fim do arquivo).
  *
  * O que NUNCA aparece em log, métrica ou e-mail daqui: o corpo das mensagens.
  * Ele pode conter dado de paciente mesmo com o aviso na tela.
@@ -188,189 +186,60 @@ export async function getSupportThread(ticketId: string): Promise<SupportThread 
 
 /* ── Resposta do ADMIN da Zyma (feature 4.3) ──────────────────────────────── */
 
-export interface AdminSupportReplyResult {
-  ok: boolean;
-  /** `nao_encontrado` | `entrada_invalida` quando `ok` é false. */
-  error?: "nao_encontrado" | "entrada_invalida";
-  data?: {
-    messageId: string;
-    status: SupportStatus;
-    /** O aviso in-app FOI gravado (na mesma transação da resposta). */
-    avisoCriado: boolean;
-    /** Havia aviso não lido antes desta resposta → e-mail agrupado. */
-    avisoJaPendente: boolean;
-  };
-}
+export type { AdminSupportReplyResult };
 
 /**
- * PORTA DO PAINEL ADMIN: grava a resposta do suporte e avisa quem abriu.
+ * As portas de infraestrutura do WEB para a resposta do suporte.
  *
- * Assinatura estável, pensada para ser chamada de fora do `apps/web`:
+ * O módulo compartilhado (`@repo/db/support-reply`) não pode conhecer Resend nem
+ * o `after()` do Next — é o pacote de dados, e o `apps/site` o importa só para o
+ * formulário de contato. Então ele recebe os quatro pontos de contato com
+ * infraestrutura, e cada app preenche com o que já tem.
  *
- *     recordAdminSupportReply(input: AdminReplySupportTicketInput)
- *       → Promise<AdminSupportReplyResult>
- *
- *     input = { tenantId, ticketId, adminUserId, body }
- *
- * `tenantId` é EXIGIDO porque o `apps/web` conecta como `zyma_app`, com RLS
- * FORÇADA: ele não consegue descobrir de que clínica é um `ticketId`. O admin
- * conecta com papel BYPASSRLS e já tem esse dado na fila. Passar o tenant errado
- * não é brecha — o RLS simplesmente não acha o chamado e a resposta é
- * `nao_encontrado`.
- *
- * O que acontece numa transação só (ou tudo, ou nada):
- *   mensagem ADMIN · `lastMessageAt` por COMPARAÇÃO · status → RESPONDIDO ·
- *   `Notification` do tipo `suporte_respondido` para o autor · AuditLog.
- *
- * O e-mail fica FORA da transação, e de propósito: provedor lento ou fora do ar
- * não pode segurar (nem desfazer) uma resposta já escrita. Ele é agendado com o
- * `after()` do Next — roda depois da resposta HTTP, sem bloquear o admin.
+ * ⚠️ `reason` e `attempt` em INGLÊS, e não `motivo`/`tentativa`: o scrub de PHI
+ * (`SAFE_CONTEXT_KEYS` em packages/core/src/observability/scrub.ts) é uma
+ * allowlist, então chave fora dela sai como "[removido]". Com `motivo` o log
+ * saía sem o porquê — que é o AC "autor fora da clínica: não enviar, e registrar
+ * o motivo" deixando de valer na prática, e a mesma falha silenciosa que o B1
+ * corrigiu.
  */
-export async function recordAdminSupportReply(
-  input: unknown,
-): Promise<AdminSupportReplyResult> {
-  const parsed = AdminReplySupportTicketSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "entrada_invalida" };
-  const { tenantId, ticketId, adminUserId, body } = parsed.data;
-
-  const gravado = await withTenant(tenantId, async (tx) => {
-    const ticket = await tx.supportTicket.findUnique({
-      where: { id: ticketId },
-      select: {
-        id: true,
-        status: true,
-        category: true,
-        openedByUserId: true,
-        lastMessageAt: true,
-      },
-    });
-    if (!ticket) return null;
-
-    const mensagem = await tx.supportMessage.create({
-      data: { ticketId, authorType: "ADMIN", authorId: adminUserId, body },
-    });
-
-    const status = nextStatusAfterAdminReply();
-    await tx.supportTicket.update({
-      where: { id: ticketId },
-      data: {
-        status,
-        // COMPARAÇÃO, nunca sobrescrita cega: duas mensagens quase simultâneas
-        // podem ser gravadas fora de ordem, e a thread não pode andar para trás.
-        lastMessageAt: nextLastMessageAt(ticket.lastMessageAt, mensagem.createdAt),
-      },
-    });
-
+const PORTAS_DO_WEB: AdminSupportReplyPorts = {
+  enviarEmail: sendEmail,
+  agendar: after,
+  aoPular: (motivo, contexto) => {
+    log.suporte.info("aviso de resposta sem e-mail", { ...contexto, reason: motivo });
+  },
+  aoFalhar: async (erro, { tentativas, ...contexto }) => {
     /*
-     * AVISO IN-APP — a garantia. É gravado AQUI dentro, com a resposta: o e-mail
-     * é que é best-effort.
-     *
-     * Uma linha por chamado (`dedupeKey`), recriada a cada resposta em vez de
-     * atualizada: `Notification` não tem `updatedAt` e o sino ordena por
-     * `createdAt`, então reaproveitar a linha antiga deixaria o aviso novo
-     * enterrado no meio da lista. Apagar e recriar mantém um aviso por chamado,
-     * sempre no topo, sem empilhar cinco avisos iguais.
-     *
-     * O estado ANTERIOR (havia aviso não lido?) é lido antes de mexer: é ele que
-     * agrupa o e-mail lá fora.
+     * Sentry, não console. Este e-mail falha CALADO por natureza: ninguém
+     * reclama de um aviso que não chegou — a pessoa só acha que o suporte
+     * sumiu. O contexto vai sem e-mail e sem corpo (o scrub do captureIssue
+     * cobre PII, mas o melhor jeito de não vazar corpo é não passar corpo).
      */
-    const dedupeKey = `suporte_respondido|${ticketId}`;
-    const anterior = await tx.notification.findUnique({
-      where: {
-        tenantId_userId_dedupeKey: {
-          tenantId,
-          userId: ticket.openedByUserId,
-          dedupeKey,
-        },
-      },
-      select: { id: true, readAt: true },
-    });
-    const avisoJaPendente = anterior !== null && anterior.readAt === null;
-    if (anterior) await tx.notification.delete({ where: { id: anterior.id } });
-    await tx.notification.create({
-      data: {
-        tenantId,
-        userId: ticket.openedByUserId,
-        type: "suporte_respondido",
-        title: "O suporte respondeu seu chamado",
-        // Sem trecho da resposta: o corpo pode ter dado de paciente, e o sino
-        // aparece em tela compartilhada na recepção.
-        body: "A resposta está no seu chamado. Abra para ler e continuar a conversa.",
-        href: `/suporte/${ticketId}`,
-        dedupeKey,
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        tenantId,
-        // Sem `userId`: quem agiu é um admin da Zyma, que não é membro da
-        // clínica. A auditoria do lado do admin é a do próprio painel.
-        action: "support.admin_replied",
-        metadata: { ticketId, adminUserId, status },
-      },
-    });
-
-    return {
-      messageId: mensagem.id,
-      status,
-      avisoJaPendente,
-      category: ticket.category,
-      openedByUserId: ticket.openedByUserId,
-    };
-  });
-
-  if (!gravado) return { ok: false, error: "nao_encontrado" };
-
-  await agendarEnvioDoAviso({
-    tenantId,
-    ticketId,
-    category: gravado.category,
-    destinatarioUserId: gravado.openedByUserId,
-    avisoNaoLidoPendente: gravado.avisoJaPendente,
-  });
-
-  return {
-    ok: true,
-    data: {
-      messageId: gravado.messageId,
-      status: gravado.status,
-      avisoCriado: true,
-      avisoJaPendente: gravado.avisoJaPendente,
-    },
-  };
-}
+    await captureIssue(
+      log.suporte,
+      "E-mail de resposta do suporte não foi entregue",
+      erro,
+      { ...contexto, attempt: tentativas },
+    );
+  },
+};
 
 /**
- * Agenda o e-mail para DEPOIS da resposta HTTP (`after()` do Next).
+ * PORTA DO PAINEL ADMIN — hoje FIAÇÃO, não mais implementação.
  *
- * Fora de um contexto de request — um script, um job — o `after()` lança; nesse
- * caso a entrega é AGUARDADA inline (o prazo do provedor já é limitado pelo
- * domínio). O que não existe em nenhum dos dois caminhos é promessa solta: em
- * serverless, `void fn()` sem `after()` morre quando a função congela, e o aviso
- * some sem rastro.
+ * A transação (mensagem ADMIN · `lastMessageAt` por comparação · status ·
+ * `Notification` · `AuditLog`) MUDOU DE CASA no sprint 3 do painel: mora em
+ * `packages/db/src/support-reply.ts`. O motivo está no cabeçalho de lá, e o
+ * resumo é: o admin precisa escrever `Notification` e `AuditLog` do tenant, que
+ * são tabelas fora do allowlist do painel — e duplicar uma transação de cinco
+ * escritas em dois apps é como a trilha de auditoria começaria a divergir.
+ *
+ * O que sobra aqui é o que é DO WEB: o provedor de e-mail, o `after()` e o
+ * Sentry. A assinatura pública não mudou —
+ * `recordAdminSupportReply({ tenantId, ticketId, adminUserId, body })` — e as
+ * suítes que a exercitam continuam entrando por esta porta.
  */
-async function agendarEnvioDoAviso(input: {
-  tenantId: string;
-  ticketId: string;
-  category: string;
-  destinatarioUserId: string;
-  avisoNaoLidoPendente: boolean;
-}): Promise<void> {
-  const entregar = async () => {
-    try {
-      await entregarAvisoDeRespostaDoSuporte(input);
-    } catch (erro) {
-      // `entregarAvisoDeRespostaDoSuporte` não lança por contrato; se lançar,
-      // o problema é a fiação — e mesmo assim não pode derrubar nada.
-      log.suporte.error("entrega do aviso de suporte falhou fora do contrato", erro, {
-        ticketId: input.ticketId,
-      });
-    }
-  };
-  try {
-    after(entregar);
-  } catch {
-    await entregar();
-  }
+export function recordAdminSupportReply(input: unknown): Promise<AdminSupportReplyResult> {
+  return gravarRespostaDoAdmin(input, PORTAS_DO_WEB);
 }

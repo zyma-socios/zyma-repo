@@ -109,6 +109,26 @@ const MODELS_PERMITIDOS = new Set([
   // o ticket aceita só TEXTO, sem anexo, por decisão D44 — justamente para o
   // painel não hospedar dado de paciente por outra porta. O aviso na tela e o
   // teto de 5.000 caracteres são a mitigação de alguém escrever assim mesmo.
+  //
+  // ⚠️ LEIA ISTO ANTES DE AUDITAR A LISTA: RESPONDER UM CHAMADO ESCREVE DUAS
+  // TABELAS DO TENANT QUE **NÃO** ESTÃO AQUI — `Notification` e `AuditLog`.
+  //
+  // Elas ficam de fora de propósito, e o painel continua sem poder tocá-las por
+  // conta própria: a escrita acontece dentro de `packages/db/src/support-reply.ts`
+  // (`recordAdminSupportReply`), um módulo ESTREITO que só sabe fazer a resposta
+  // de suporte — assinatura fixa `{ tenantId, ticketId, adminUserId, body }`, sem
+  // nenhum parâmetro que escolha tabela, tipo de aviso ou ação de auditoria.
+  //
+  // Por que o código mora lá e não aqui (decisão do dono, 07/08/2026): a resposta
+  // é UMA transação de cinco escritas que o `apps/web` também executa. Duplicá-la
+  // no painel poria a mesma regra em dois lugares, e o dia em que o web mudasse
+  // `nextStatusAfterAdminReply` o desencontro cairia justamente na trilha de
+  // auditoria. A alternativa de chamar o web por HTTP trocaria atomicidade por
+  // rede — resposta perdida no caminho, e o admin sem saber se chegou.
+  //
+  // O custo consciente: este guard só varre `apps/admin`, então a capacidade
+  // SUMIU do allowlist que alguém audita. Este comentário é a mitigação exigida
+  // pela decisão — quem revisar a lista acha o fato sem ler o código todo.
   "supportTicket",
   "supportMessage",
   // Avisos de plataforma (SPEC-ADMIN-OPERACAO Sprint 2). NÃO é PHI e nem chega

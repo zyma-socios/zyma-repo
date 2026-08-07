@@ -105,7 +105,16 @@ vi.mock("@/lib/observability", () => ({
   },
 }));
 
-vi.mock("@repo/db", () => {
+/**
+ * O DUBLÊ DO BANCO, registrado em TRÊS especificadores.
+ *
+ * A transação da resposta mudou de casa no sprint 3 do painel admin: ela mora em
+ * `@repo/db/support-reply`, que importa `prisma` de `@repo/db/client` e
+ * `withTenant` de `@repo/db/tenant` — os módulos REAIS do pacote, não o índice.
+ * Mockar só `@repo/db` deixaria o `PrismaClient` de verdade subir, e a sabotagem
+ * do PROVEDOR viraria uma suíte tentando falar com o Postgres.
+ */
+const db = vi.hoisted(() => {
   const tx = {
     supportTicket: {
       findUnique: async () => (h.ticket ? { ...h.ticket } : null),
@@ -158,6 +167,10 @@ vi.mock("@repo/db", () => {
     },
   };
 });
+
+vi.mock("@repo/db", () => ({ withTenant: db.withTenant, prisma: db.prisma }));
+vi.mock("@repo/db/tenant", () => ({ withTenant: db.withTenant }));
+vi.mock("@repo/db/client", () => ({ prisma: db.prisma }));
 
 const { recordAdminSupportReply } = await import("@/lib/support-service");
 

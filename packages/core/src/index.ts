@@ -94,6 +94,20 @@ export {
 /* Suporte (Sprint 4, 4.3) — agrupamento, backoff e prazo do aviso de resposta. */
 export * from "./support/reply-delivery";
 
+/*
+ * Templates de e-mail transacional. Vieram de `apps/web/lib/email-templates.ts`
+ * no sprint 3 do admin: o e-mail "o suporte respondeu" passou a ser disparado
+ * pelo módulo compartilhado `@repo/db/support-reply`, que os dois apps chamam.
+ * Também exportados em `@repo/core/email` para quem não quer o índice inteiro.
+ */
+export {
+  supportReplyEmail,
+  supportTicketOpenedEmail,
+  verificationEmail,
+  welcomeEmail,
+  type EmailContent,
+} from "./email/templates";
+
 /* Registro importado (B34) — finalize do upload presignado, testável com storage falso. */
 export {
   finalizeImportedUpload,

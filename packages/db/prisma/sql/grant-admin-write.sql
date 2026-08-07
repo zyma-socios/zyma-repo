@@ -83,6 +83,27 @@ GRANT SELECT, INSERT, UPDATE ON "Announcement" TO zyma_admin;
 -- uma métrica que o próprio medidor pode reescrever não mede nada.
 GRANT SELECT ON "AnnouncementRead" TO zyma_admin;
 
+-- ── SUPORTE (SPEC-ADMIN-OPERACAO Sprint 3) ──────────────────────────────────
+-- Mesmo lembrete das duas linhas acima: sem ALTER DEFAULT PRIVILEGES, tabela
+-- nova NÃO nasce acessível ao Admin. Estas duas foram criadas pelo sprint 4 da
+-- SPEC-WEB-SITE e ficaram sem GRANT até aqui — e a falta NÃO aparece em dev,
+-- porque em dev o painel conecta como `neondb_owner`. Ela aparece no corte para
+-- produção, com a fila de suporte cega.
+--
+-- NÃO é PHI: o ticket aceita só TEXTO, sem anexo (D44) — a decisão existe
+-- justamente para o painel não hospedar dado de paciente por outra porta.
+--
+-- SupportTicket: SELECT para a fila e o detalhe; UPDATE para status, atribuição
+-- (`assignedAdminId`) e `lastMessageAt`. SEM INSERT — quem abre chamado é a
+-- clínica, pelo app; um painel que abre chamado em nome de alguém falsifica a
+-- origem da conversa. SEM DELETE, como no resto do domínio.
+GRANT SELECT, UPDATE ON "SupportTicket" TO zyma_admin;
+-- SupportMessage: SELECT para ler a thread e INSERT para responder. SEM UPDATE
+-- e SEM DELETE de propósito: mensagem de suporte é registro de conversa, e a
+-- SPEC é explícita em que não existe editar mensagem alheia. O banco garante
+-- isso mesmo que alguém escreva o código um dia.
+GRANT SELECT, INSERT ON "SupportMessage" TO zyma_admin;
+
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
 -- a imutabilidade fica garantida pelo BANCO, não só por convenção da app.

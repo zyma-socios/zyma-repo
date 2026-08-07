@@ -22,6 +22,9 @@ export default defineConfig({
     environment: "jsdom",
     globals: false,
     include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
+    // O jsdom não tem `ResizeObserver`, e os primitivos do Radix o chamam num
+    // layout effect. Ver o arquivo — é um stub inerte, não uma medição falsa.
+    setupFiles: ["test/stubs/setup-dom.ts"],
   },
   esbuild: { jsx: "automatic" },
   resolve: {

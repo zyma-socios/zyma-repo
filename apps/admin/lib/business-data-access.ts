@@ -1,11 +1,20 @@
 import "server-only";
-import { prisma, Prisma, searchTermVariants, type SubscriptionStatus } from "@repo/db";
+import { after } from "next/server";
+import {
+  prisma,
+  Prisma,
+  recordAdminSupportReply,
+  searchTermVariants,
+  type AdminSupportReplyPorts,
+  type SubscriptionStatus,
+} from "@repo/db";
 import {
   ANNOUNCEMENT_PAGE_SIZE,
   CLIENTS_PAGE_SIZE,
   ENTITLEMENT_KEYS,
   PLANS,
   PLAN_IDS,
+  SUPPORT_STATUS_AGUARDANDO,
   ZERO_ENTITLEMENTS,
   avisoNoAr,
   clinicaNoSegmento,
@@ -13,6 +22,9 @@ import {
   encodeEntitlementValue,
   parseAudience,
   planEntitlementsFromCatalog,
+  type AdminSupportSort,
+  type AdminSupportTicketDetail,
+  type AdminSupportTicketRow,
   type AnnouncementAudience,
   type AnnouncementRow,
   type AnnouncementState,
@@ -22,15 +34,21 @@ import {
   type EntitlementKey,
   type EntitlementSource,
   type EntitlementValue,
+  type ListAdminSupportTicketsInput,
+  type ListAdminSupportTicketsResult,
   type ListAnnouncementsInput,
   type ListAnnouncementsResult,
   type PlanId,
   type ResolvedEntitlements,
   type SaveAnnouncementInput,
   type SortDirection,
+  type SupportCategory,
+  type SupportStatus,
 } from "@repo/contracts";
 import { recordAdminAudit } from "./admin-audit";
+import { sendEmail } from "./email";
 import { escapeLikeWildcards } from "./like-escape";
+import { capturarFalha, log } from "./observability";
 import { getAvgCostCentsPerConsult } from "./env";
 import {
   currentPeriodSaoPaulo,
@@ -1716,4 +1734,661 @@ async function countMembersByOrg(orgIds: string[]): Promise<Map<string, number>>
     _count: { _all: true },
   });
   return new Map(rows.map((r) => [r.organizationId, r._count._all]));
+}
+
+/* ── Portas de e-mail da resposta de suporte (Sprint 3) ───────────────────── */
+
+/**
+ * O que o painel injeta em `recordAdminSupportReply`.
+ *
+ * A transação mora em `@repo/db/support-reply` e é a MESMA do `apps/web`; o que
+ * muda entre os dois apps é só a infraestrutura — e é por isso que ela chega por
+ * porta, em vez de estar embutida no pacote de dados.
+ *
+ * ⚠️ `reason` e `attempt` em INGLÊS, e não `motivo`/`tentativa`: o scrub de PHI
+ * (`SAFE_CONTEXT_KEYS` em `@repo/core`) é uma ALLOWLIST, então chave fora dela
+ * sai como "[removido]" e o log perde justamente o porquê. Mesma pegadinha que o
+ * `apps/web` documenta na porta dele.
+ */
+const PORTAS_DE_EMAIL_DO_ADMIN: AdminSupportReplyPorts = {
+  enviarEmail: sendEmail,
+  // `after()` do Next: o e-mail sai DEPOIS da resposta HTTP. Quem respondeu não
+  // espera o provedor — e provedor lento não pode segurar a fila.
+  agendar: after,
+  aoPular: (motivo, contexto) => {
+    log.suporte.info("aviso de resposta sem e-mail", { ...contexto, reason: motivo });
+  },
+  aoFalhar: async (erro, { tentativas, ...contexto }) => {
+    await capturarFalha("E-mail de resposta do suporte não foi entregue", erro, {
+      ...contexto,
+      attempt: tentativas,
+    });
+  },
+};
+
+/* ── Suporte (Sprint 3) ───────────────────────────────────────────────────── */
+
+/**
+ * A FILA DE SUPORTE, e as três coisas que este bloco NÃO faz.
+ *
+ * 1. NÃO reimplementa a transação de resposta. Ela mora em
+ *    `@repo/db/support-reply` e é a MESMA que o `apps/web` chama — mover para lá
+ *    foi decisão do dono (07/08/2026), e o cabeçalho daquele arquivo explica por
+ *    quê. Aqui só se resolve o `tenantId` a partir do chamado e se grava a
+ *    trilha do painel.
+ * 2. NÃO toca tabela clínica, e nem o `user` da clínica: `SupportTicket`,
+ *    `SupportMessage`, `organization`, `Subscription` e `AdminUser`, e nada mais.
+ *    Nome de quem escreveu do lado da clínica NÃO é lido — ver
+ *    `AdminSupportThreadMessage.autorNome`.
+ * 3. NÃO pagina em memória. O `.slice()` que a lista de clientes fazia com
+ *    filtro foi corrigido no sprint 7 e não volta aqui: é `skip`/`take` no banco,
+ *    com desempate por `id`.
+ */
+
+const SUPPORT_TICKET_SELECT = {
+  id: true,
+  tenantId: true,
+  category: true,
+  subject: true,
+  status: true,
+  assignedAdminId: true,
+  lastMessageAt: true,
+  createdAt: true,
+} satisfies Prisma.SupportTicketSelect;
+
+type SupportTicketRowDb = Prisma.SupportTicketGetPayload<{
+  select: typeof SUPPORT_TICKET_SELECT;
+}>;
+
+/** O chamado pedido não existe (ou sumiu entre a fila e o clique). 404 na action. */
+export class SupportTicketNotFoundError extends Error {
+  constructor(readonly id: string) {
+    super(`Chamado não encontrado: ${id}`);
+    this.name = "SupportTicketNotFoundError";
+  }
+}
+
+/**
+ * Contagem de mensagens por chamado — numa tacada, nunca uma query por linha.
+ *
+ * `_count` agregado e não a lista: a fila só precisa saber SE houve conversa e
+ * quanta. O conteúdo é lido na tela do chamado, com trilha própria
+ * (`support.ticket_viewed`).
+ */
+async function contarMensagens(ticketIds: string[]): Promise<Map<string, number>> {
+  if (ticketIds.length === 0) return new Map();
+  const rows = await prisma.supportMessage.groupBy({
+    by: ["ticketId"],
+    where: { ticketId: { in: ticketIds } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.ticketId, r._count._all]));
+}
+
+/**
+ * Nome da clínica e status da assinatura dos tenants DESTA página.
+ *
+ * Duas queries e o join em memória pelo motivo de sempre: `Subscription` não tem
+ * relação Prisma com `organization` (o `tenantId` é só um `String`). O recorte é
+ * a página, não a base — a lição de custo do sprint 7.
+ */
+async function carregarContextoDasClinicas(tenantIds: string[]): Promise<
+  Map<string, { nome: string; statusAssinatura: SubscriptionStatus | null }>
+> {
+  if (tenantIds.length === 0) return new Map();
+  const ids = [...new Set(tenantIds)];
+  const [orgs, subs] = await Promise.all([
+    prisma.organization.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    }),
+    prisma.subscription.findMany({
+      where: { tenantId: { in: ids } },
+      select: { tenantId: true, status: true },
+    }),
+  ]);
+  const statusPorTenant = new Map(subs.map((s) => [s.tenantId, s.status]));
+  return new Map(
+    orgs.map((o) => [
+      o.id,
+      { nome: o.name, statusAssinatura: statusPorTenant.get(o.id) ?? null },
+    ]),
+  );
+}
+
+/** Nome dos admins atribuídos nesta página — `AdminUser` está no allowlist. */
+async function carregarNomesDeAdmins(ids: (string | null)[]): Promise<Map<string, string>> {
+  const alvos = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (alvos.length === 0) return new Map();
+  const admins = await prisma.adminUser.findMany({
+    where: { id: { in: alvos } },
+    select: { id: true, name: true },
+  });
+  return new Map(admins.map((a) => [a.id, a.name]));
+}
+
+function toSupportRow(
+  row: SupportTicketRowDb,
+  clinicas: Map<string, { nome: string; statusAssinatura: SubscriptionStatus | null }>,
+  adminNomes: Map<string, string>,
+  mensagens: Map<string, number>,
+): AdminSupportTicketRow {
+  const clinica = clinicas.get(row.tenantId);
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    clinicaNome: clinica?.nome ?? null,
+    category: row.category,
+    subject: row.subject,
+    status: row.status,
+    lastMessageAtISO: row.lastMessageAt.toISOString(),
+    createdAtISO: row.createdAt.toISOString(),
+    assignedAdminId: row.assignedAdminId,
+    assignedAdminNome: row.assignedAdminId
+      ? (adminNomes.get(row.assignedAdminId) ?? null)
+      : null,
+    statusAssinatura: clinica?.statusAssinatura ?? null,
+    mensagens: mensagens.get(row.id) ?? 0,
+  };
+}
+
+/**
+ * O `where` da fila, montado uma vez e reusado pelas três contagens.
+ *
+ * A busca compara contra `SupportTicket.searchKey` — a coluna derivada do
+ * assunto (sprint 3), pelo MESMO método que o sprint 7 aplicou a `organization`.
+ * Comparar contra `subject` cru traria o B48 de volta: `ILIKE` é
+ * case-insensitive e NUNCA accent-insensitive, então "manutenção" não acharia
+ * "manutencao".
+ *
+ * A rede para `searchKey` nula existe pela mesma razão da lista de clientes:
+ * entre aplicar a migration e subir o código há uma janela em que um chamado
+ * novo nasce sem chave e SUMIRIA da busca sem nada denunciar. Sumir é o pior
+ * desfecho aqui — o operador conclui que o chamado não existe. Linhas com chave
+ * nula (e só elas) continuam comparadas pelo assunto cru: é estritamente um
+ * superconjunto, nunca esconde linha.
+ *
+ * GATILHO PARA REMOVER a rede: quando `count(*) WHERE "searchKey" IS NULL` der
+ * zero em produção depois do deploy — aí o ramo vira código morto e sai junto
+ * com o `String?` do schema.
+ */
+function whereDaFila(input: {
+  q: string;
+  status: SupportStatus | null;
+  category: SupportCategory | null;
+}): Prisma.SupportTicketWhereInput {
+  const termo = input.q.trim();
+  const variantes = termo ? searchTermVariants(termo).map(escapeLikeWildcards) : [];
+  const termoLegado = termo ? escapeLikeWildcards(termo) : null;
+
+  const buscaWhere: Prisma.SupportTicketWhereInput | undefined =
+    variantes.length > 0
+      ? {
+          OR: [
+            ...variantes.map((variante) => ({ searchKey: { contains: variante } })),
+            ...(termoLegado
+              ? [
+                  {
+                    searchKey: null,
+                    subject: { contains: termoLegado, mode: "insensitive" as const },
+                  },
+                ]
+              : []),
+          ],
+        }
+      : undefined;
+
+  return {
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.category ? { category: input.category } : {}),
+    ...(buscaWhere ?? {}),
+  };
+}
+
+/**
+ * A ordenação da fila.
+ *
+ * `fila` (padrão) é `status ASC, lastMessageAt ASC`, e o primeiro campo é o que
+ * faz a tela cumprir o que ela promete: o Postgres ordena enum pela ordem de
+ * DECLARAÇÃO, e `SupportStatus` foi declarado em ordem de urgência (ABERTO,
+ * EM_ANDAMENTO, RESPONDIDO, FECHADO). Resultado: o não respondido mais antigo
+ * abre a lista, e o índice `@@index([status, lastMessageAt])` — criado no sprint
+ * 4 do web com o comentário "fila do admin" — cobre a consulta exatamente.
+ *
+ * A amarra com a ordem do enum está declarada em `SUPPORT_QUEUE_PRIORITY` e
+ * travada por teste; não é conhecimento tribal.
+ *
+ * O `{ id: "asc" }` final NÃO é enfeite (herança do sprint 1): sem desempate,
+ * duas linhas com o mesmo `lastMessageAt` não têm ordem definida e o Postgres
+ * usa um plano diferente para `LIMIT/OFFSET` (top-N heapsort) do que para o sort
+ * completo — a mesma linha fecha uma página e abre a seguinte enquanto outra
+ * some da listagem, com o total do rodapé correto. Foram 25 de 80 rodadas
+ * medidas naquele sprint.
+ */
+function orderByDaFila(ord: AdminSupportSort): Prisma.SupportTicketOrderByWithRelationInput[] {
+  if (ord === "recentes") return [{ lastMessageAt: "desc" }, { id: "asc" }];
+  if (ord === "antigos") return [{ lastMessageAt: "asc" }, { id: "asc" }];
+  return [{ status: "asc" }, { lastMessageAt: "asc" }, { id: "asc" }];
+}
+
+export interface ReadSupportTicketsInput extends ListAdminSupportTicketsInput {
+  adminUserId: string;
+}
+
+/**
+ * Lista a fila de chamados com filtro, busca, ordenação e paginação REAL (3.1).
+ *
+ * TABELAS: `SupportTicket`, `SupportMessage` (só contagem), `organization`,
+ * `Subscription`, `AdminUser`. Nenhuma clínica, nenhum `user`.
+ */
+export async function readSupportTickets(
+  input: ReadSupportTicketsInput,
+): Promise<ListAdminSupportTicketsResult> {
+  const { q, status, category, ord, page: paginaPedida, pageSize } = input;
+  const where = whereDaFila({ q, status, category });
+
+  /*
+   * Auditoria ANTES da leitura (US4, fail-closed) — e com o RECORTE, porque
+   * saber O QUE alguém procurou é metade do valor da trilha.
+   *
+   * ⚠️ O termo da busca ENTRA (`search`), e isso é seguro por construção: a
+   * busca é sobre o ASSUNTO, e o que vai aqui é o que o operador DIGITOU, não o
+   * que a clínica escreveu. O assunto e o corpo do chamado não entram em lugar
+   * nenhum desta trilha.
+   */
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "support.queue_listed",
+    metadata: {
+      page: paginaPedida,
+      pageSize,
+      ord,
+      ...(status ? { status } : {}),
+      ...(category ? { category } : {}),
+      ...(q ? { search: q } : {}),
+    },
+  });
+
+  // As duas contagens saem juntas: `total` pagina, `aguardando` é o número do
+  // cabeçalho ("quantos ainda estão comigo neste recorte").
+  const [total, aguardando] = await Promise.all([
+    prisma.supportTicket.count({ where }),
+    prisma.supportTicket.count({
+      where: { AND: [where, { status: { in: [...SUPPORT_STATUS_AGUARDANDO] } }] },
+    }),
+  ]);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // Página EFETIVA: pedir a 9 de uma lista com 2 devolve a última, em vez de uma
+  // tela vazia sem explicação. Mesmo contrato da lista de avisos.
+  const page = Math.min(paginaPedida, totalPages);
+
+  const rows = await prisma.supportTicket.findMany({
+    where,
+    orderBy: orderByDaFila(ord),
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+    select: SUPPORT_TICKET_SELECT,
+  });
+
+  const [clinicas, adminNomes, mensagens] = await Promise.all([
+    carregarContextoDasClinicas(rows.map((r) => r.tenantId)),
+    carregarNomesDeAdmins(rows.map((r) => r.assignedAdminId)),
+    contarMensagens(rows.map((r) => r.id)),
+  ]);
+
+  return {
+    rows: rows.map((r) => toSupportRow(r, clinicas, adminNomes, mensagens)),
+    total,
+    aguardando,
+    page,
+    pageSize,
+    totalPages,
+  };
+}
+
+/**
+ * Um chamado com a thread inteira e o contexto comercial da clínica (3.3).
+ *
+ * Devolve `null` quando o chamado não existe — a action converte para 404
+ * amigável, nunca 500 cru.
+ *
+ * ⚠️ A trilha aqui é `support.ticket_viewed`, separada da leitura da fila de
+ * propósito: abrir um chamado é LER O TEXTO de uma clínica específica, que pode
+ * conter dado de paciente digitado apesar do aviso. Numa consulta da ANPD, "quem
+ * leu o quê" precisa ser filtrável sem estar afogado nas aberturas de lista.
+ * Mesma escolha que o `apps/web` fez em `support.ticket_read`.
+ */
+export async function readSupportTicketDetail(
+  adminUserId: string,
+  ticketId: string,
+): Promise<AdminSupportTicketDetail | null> {
+  await recordAdminAudit({
+    adminUserId,
+    action: "support.ticket_viewed",
+    metadata: { ticketId },
+  });
+
+  const ticket = await prisma.supportTicket.findUnique({
+    where: { id: ticketId },
+    select: SUPPORT_TICKET_SELECT,
+  });
+  if (!ticket) return null;
+
+  // O `targetTenantId` só é conhecido depois de achar o chamado, e a trilha
+  // acima já garantiu que a leitura deixou rastro. Esta segunda linha é o que
+  // liga o acesso à CLÍNICA — é por ela que se filtra "quem leu chamado da
+  // clínica X". Sem assunto e sem corpo, como a de cima.
+  await recordAdminAudit({
+    adminUserId,
+    action: "support.ticket_viewed",
+    targetTenantId: ticket.tenantId,
+    metadata: { ticketId, category: ticket.category, status: ticket.status },
+  });
+
+  const [mensagens, clinicas, adminNomes, org, sub] = await Promise.all([
+    prisma.supportMessage.findMany({
+      where: { ticketId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        authorType: true,
+        authorId: true,
+        body: true,
+        createdAt: true,
+      },
+    }),
+    carregarContextoDasClinicas([ticket.tenantId]),
+    carregarNomesDeAdmins([ticket.assignedAdminId]),
+    prisma.organization.findUnique({
+      where: { id: ticket.tenantId },
+      select: { id: true, name: true, slug: true, createdAt: true },
+    }),
+    prisma.subscription.findFirst({
+      where: { tenantId: ticket.tenantId },
+      select: { plan: true, status: true },
+    }),
+  ]);
+
+  // Nome dos admins que ESCREVERAM na thread — o atribuído já veio acima, mas
+  // quem respondeu no passado pode ser outro (não há lock, DIV4).
+  const autoresAdmin = await carregarNomesDeAdmins(
+    mensagens.filter((m) => m.authorType === "ADMIN").map((m) => m.authorId),
+  );
+
+  const base = toSupportRow(
+    ticket,
+    clinicas,
+    adminNomes,
+    new Map([[ticket.id, mensagens.length]]),
+  );
+
+  return {
+    ...base,
+    thread: mensagens.map((m) => ({
+      id: m.id,
+      authorType: m.authorType,
+      authorId: m.authorId,
+      // Só o ADMIN tem nome aqui. `user` está fora do allowlist do painel de
+      // propósito — ver `AdminSupportThreadMessage.autorNome`.
+      autorNome: m.authorType === "ADMIN" ? (autoresAdmin.get(m.authorId) ?? null) : null,
+      body: m.body,
+      createdAtISO: m.createdAt.toISOString(),
+    })),
+    clinica: org
+      ? {
+          tenantId: org.id,
+          nome: org.name,
+          slug: org.slug,
+          plano: sub?.plan ?? null,
+          statusAssinatura: sub?.status ?? null,
+          criadaEmISO: org.createdAt.toISOString(),
+        }
+      : null,
+  };
+}
+
+export interface WriteSupportReplyInput {
+  adminUserId: string;
+  ticketId: string;
+  body: string;
+  /** Estado a aplicar DEPOIS da resposta; `null` = deixar em RESPONDIDO. */
+  novoStatus: SupportStatus | null;
+}
+
+export interface WrittenSupportReply {
+  messageId: string;
+  status: SupportStatus;
+  /** O aviso in-app foi gravado junto da resposta (é a garantia; o e-mail não). */
+  avisoCriado: boolean;
+}
+
+/**
+ * Responde um chamado — e a resposta em si NÃO é escrita aqui.
+ *
+ * Quem grava é `recordAdminSupportReply`, em `@repo/db/support-reply`: a MESMA
+ * transação que o `apps/web` executa, com as cinco escritas atômicas (mensagem
+ * ADMIN · `lastMessageAt` por comparação · status · `Notification` do sino ·
+ * `AuditLog` do tenant). Duplicá-la aqui era a alternativa recusada pelo dono —
+ * ver o cabeçalho daquele arquivo.
+ *
+ * O que é DESTE módulo:
+ *
+ *   1. resolver o `tenantId` a partir do `ticketId`. A UI não o manda, e não
+ *      deve: quem responde escolheu um chamado numa fila, não uma clínica;
+ *   2. a trilha do PAINEL (`support.replied`), que é outra da trilha do tenant
+ *      gravada dentro da transação — uma responde "o que a Zyma fez", a outra
+ *      "o que aconteceu nesta clínica";
+ *   3. o `novoStatus` opcional, aplicado DEPOIS: responder já leva a
+ *      RESPONDIDO, e fechar no mesmo ato é um segundo fato, com trilha própria.
+ *
+ * ⚠️ A auditoria do painel vem DEPOIS da resposta, e não antes como nas
+ * leituras. A régua de reads ("audita antes, senão o dado não sai") não serve à
+ * escrita: auditar antes deixaria um `support.replied` órfão se a gravação
+ * falhasse — a trilha afirmando um ato que não houve, que é a invariante 5 do
+ * AGENTS ao contrário. Também não dá para pôr na mesma transação: ela é do
+ * TENANT (RLS) e a `AdminAuditLog` é global. O commit da resposta é o fato; a
+ * linha do painel é o registro dele.
+ */
+export async function writeSupportReply(
+  input: WriteSupportReplyInput,
+): Promise<WrittenSupportReply> {
+  const ticket = await prisma.supportTicket.findUnique({
+    where: { id: input.ticketId },
+    select: { id: true, tenantId: true, status: true },
+  });
+  if (!ticket) throw new SupportTicketNotFoundError(input.ticketId);
+
+  const resultado = await recordAdminSupportReply(
+    {
+      tenantId: ticket.tenantId,
+      ticketId: input.ticketId,
+      adminUserId: input.adminUserId,
+      body: input.body,
+    },
+    PORTAS_DE_EMAIL_DO_ADMIN,
+  );
+
+  if (!resultado.ok || !resultado.data) {
+    // `nao_encontrado` aqui significa que o RLS não achou o chamado no tenant
+    // que acabamos de ler dele — corrida com uma remoção, ou dado inconsistente.
+    // `entrada_invalida` não deveria chegar (o Zod da action já barrou), e
+    // tratá-lo como 404 seria mentir; os dois viram o mesmo erro de negócio.
+    throw new SupportTicketNotFoundError(input.ticketId);
+  }
+
+  let status = resultado.data.status;
+
+  // Fechar (ou qualquer outro estado) junto da resposta é um ATO À PARTE, com
+  // linha própria na trilha: "respondi" e "respondi e fechei" são coisas
+  // diferentes para quem audita, e achatá-las num campo do metadata da resposta
+  // esconderia o fechamento de quem filtra por `support.status_changed`.
+  if (input.novoStatus !== null && input.novoStatus !== status) {
+    await prisma.supportTicket.update({
+      where: { id: input.ticketId },
+      data: { status: input.novoStatus },
+      select: { id: true },
+    });
+    await recordAdminAudit({
+      adminUserId: input.adminUserId,
+      action: "support.status_changed",
+      targetTenantId: ticket.tenantId,
+      metadata: { ticketId: input.ticketId, de: status, para: input.novoStatus },
+    });
+    status = input.novoStatus;
+  }
+
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "support.replied",
+    targetTenantId: ticket.tenantId,
+    // Sem o CORPO da resposta: a `AdminAuditLog` é append-only e vive para
+    // sempre, e o corpo é texto livre. O tamanho entra porque responde "houve
+    // resposta de verdade ou um 'ok'?" sem carregar uma letra do conteúdo.
+    metadata: {
+      ticketId: input.ticketId,
+      messageId: resultado.data.messageId,
+      status,
+      caracteres: input.body.trim().length,
+      avisoAgrupado: resultado.data.avisoJaPendente,
+    },
+  });
+
+  return {
+    messageId: resultado.data.messageId,
+    status,
+    avisoCriado: resultado.data.avisoCriado,
+  };
+}
+
+/**
+ * Muda o estado do chamado SEM responder — fechar o que foi resolvido por
+ * telefone, ou reabrir o que foi fechado cedo demais.
+ *
+ * Escrita e auditoria na MESMA transação (G3), como as escritas comerciais: aqui
+ * a mutação é uma só e cabe num `$transaction`, ao contrário da resposta (que
+ * atravessa o RLS de um tenant).
+ *
+ * Idempotente por desenho: pedir o estado que já vale devolve sem escrever e sem
+ * poluir a trilha com uma mudança que não houve.
+ */
+export async function writeSupportStatus(input: {
+  adminUserId: string;
+  ticketId: string;
+  status: SupportStatus;
+}): Promise<{ status: SupportStatus; mudou: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    const atual = await tx.supportTicket.findUnique({
+      where: { id: input.ticketId },
+      select: { id: true, tenantId: true, status: true },
+    });
+    if (!atual) throw new SupportTicketNotFoundError(input.ticketId);
+    if (atual.status === input.status) return { status: atual.status, mudou: false };
+
+    await tx.supportTicket.update({
+      where: { id: input.ticketId },
+      data: { status: input.status },
+      select: { id: true },
+    });
+    await recordAdminAudit(
+      {
+        adminUserId: input.adminUserId,
+        action: "support.status_changed",
+        targetTenantId: atual.tenantId,
+        metadata: { ticketId: input.ticketId, de: atual.status, para: input.status },
+      },
+      tx,
+    );
+    return { status: input.status, mudou: true };
+  });
+}
+
+/**
+ * Atribui (ou solta) o chamado.
+ *
+ * NÃO é lock, e o código não finge que é (DIV4): a última atribuição vence em
+ * silêncio, e dois admins podem responder o mesmo chamado — as duas mensagens
+ * entram na thread. O valor está em a fila MOSTRAR quem pegou o quê, que é o que
+ * evita o trabalho duplicado sem custo de coordenação.
+ *
+ * O `adminUserId` de destino é VALIDADO contra `AdminUser`: atribuir a um id que
+ * não existe deixaria o chamado com um dono fantasma e um nome nulo na coluna,
+ * sem nada dizendo por quê. O campo não tem FK de propósito (o domínio de auth
+ * do backoffice é isolado do da clínica), então a checagem é do código.
+ */
+export async function writeSupportAssignment(input: {
+  adminUserId: string;
+  ticketId: string;
+  /** `null` = soltar o chamado. */
+  assignedAdminId: string | null;
+}): Promise<{ assignedAdminId: string | null; assignedAdminNome: string | null }> {
+  if (input.assignedAdminId !== null) {
+    const existe = await prisma.adminUser.findUnique({
+      where: { id: input.assignedAdminId },
+      select: { id: true },
+    });
+    if (!existe) throw new AdminUserNotFoundError(input.assignedAdminId);
+  }
+
+  const nome = await prisma.$transaction(async (tx) => {
+    const atual = await tx.supportTicket.findUnique({
+      where: { id: input.ticketId },
+      select: { id: true, tenantId: true, assignedAdminId: true },
+    });
+    if (!atual) throw new SupportTicketNotFoundError(input.ticketId);
+
+    await tx.supportTicket.update({
+      where: { id: input.ticketId },
+      data: { assignedAdminId: input.assignedAdminId },
+      select: { id: true },
+    });
+    await recordAdminAudit(
+      {
+        adminUserId: input.adminUserId,
+        action: "support.assigned",
+        targetTenantId: atual.tenantId,
+        metadata: {
+          ticketId: input.ticketId,
+          de: atual.assignedAdminId,
+          para: input.assignedAdminId,
+        },
+      },
+      tx,
+    );
+
+    if (!input.assignedAdminId) return null;
+    const admin = await tx.adminUser.findUnique({
+      where: { id: input.assignedAdminId },
+      select: { name: true },
+    });
+    return admin?.name ?? null;
+  });
+
+  return { assignedAdminId: input.assignedAdminId, assignedAdminNome: nome };
+}
+
+/** O admin de destino da atribuição não existe. 400 na action, não 500. */
+export class AdminUserNotFoundError extends Error {
+  constructor(readonly id: string) {
+    super(`AdminUser não encontrado: ${id}`);
+    this.name = "AdminUserNotFoundError";
+  }
+}
+
+/**
+ * Quem pode receber um chamado — a lista do seletor de atribuição.
+ *
+ * Todo `AdminUser` aparece, e isso é a DIV1 aparecendo na UI: não há papel no
+ * painel, então não há "time de suporte" para filtrar. Quando o RBAC existir,
+ * é aqui que o filtro entra.
+ *
+ * Sem auditoria própria: é a lista de contas do PRÓPRIO painel, não dado de
+ * clínica nenhuma, e a leitura auditada da tela já aconteceu em
+ * `readSupportTicketDetail`.
+ */
+export async function readAdminUsers(): Promise<{ id: string; nome: string }[]> {
+  const admins = await prisma.adminUser.findMany({
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true },
+  });
+  return admins.map((a) => ({ id: a.id, nome: a.name }));
 }
