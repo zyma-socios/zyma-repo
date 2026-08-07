@@ -94,10 +94,10 @@ prisma migrate diff --from-schema-datamodel <antigo>.prisma \
 **Aplicar em dev não aplica em produção.** Migration rodada por
 `pnpm --filter @repo/db migrate:deploy` (ou `prisma migrate deploy` direto)
 lê o bloco de dev do `packages/db/.env` — produção fica intocada até alguém
-rodar o passo manual abaixo. Isso já aconteceu duas vezes: B47
-(`20260805000000_admin_2fa_lockout`) e o `searchKey` do sprint 7
-(`20260807000000_organization_search_key`) — ambas aplicadas só em dev,
-pendentes em produção no momento em que este parágrafo foi escrito.
+rodar o passo manual abaixo. Já aconteceu de duas migrations ficarem
+pendentes em produção por dias (B47 e o `searchKey` do sprint 7, ambas
+fechadas em 07/08 num único `migrate:prod` — um `migrate deploy` aplica
+TUDO que está pendente, não uma migration por vez).
 
 **Rotina para migrar produção** (`packages/db/scripts/migrate-prod.mts` —
 único caminho, só sabe rodar `migrate deploy`, exige digitar o host de
