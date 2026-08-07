@@ -91,6 +91,15 @@
       "gatilho": "A lista de clientes passar de uma página (mais de 50 clínicas), OU o dono pedir explicitamente mesmo assim. No dia em que qualquer um dos dois acontecer, abre-se um sprint fullstack com a ordem: paginação real com filtro → B48 (busca acento-insensível e CNPJ normalizado) → filtros de plano e período de cadastro. Nessa ordem, porque os dois primeiros são correção e o terceiro é feature em cima deles.",
       "moscow": "Could — não trava operação hoje e tem substituto (a busca por texto, que já existe).",
       "dono": "product-manager (06/08/2026). PROPOSTA ao dono, que pediu os filtros na verificação visual do mesmo dia e ainda não respondeu a esta contraproposta. Se ele mantiver o pedido, o caminho é acionar o gatilho antecipadamente e abrir o sprint fullstack — nunca injetar no sprint 5."
+    },
+    {
+      "id": "D58",
+      "titulo": "A normalização de busca mora no CÓDIGO, não no banco",
+      "decisao": "A busca de clientes deixa de comparar contra nome/slug/cnpj crus e passa a comparar contra uma coluna `searchKey` derivada, preenchida por extensão do Prisma Client em `packages/db/src/client.ts`. Nada de trigger, nada de `unaccent`, nada de SQL cru no runtime.",
+      "razao": "Decisão do dono (06/08/2026): centralizar no código. Três coisas fecham esse caminho como o certo aqui. (1) O Prisma não tem regex para Postgres — os filtros de string são contains/startsWith/endsWith/equals, mais `mode: insensitive`; o `search` de full-text é preview e depende de configuração de dicionário no banco. (2) Normalizar só o TERMO não resolve: a comparação acontece no banco contra o dado como ele está gravado, então `clinica` continuaria não casando com `Clínica`. Os dois lados precisam estar normalizados. (3) O guard `check-admin-access.mjs` barra SQL cru no admin, com exceção só para o `SELECT 1` do health — a solução com `unaccent` exigiria abrir essa exceção, e enfraquecer o guard para melhorar uma busca é mau negócio.",
+      "por_que_extends_e_nao_hook": "O Better Auth escreve em `organization` pelo `prismaAdapter(prisma)`, ou seja, pelo MESMO cliente que o `apps/web/lib/actions/onboarding.ts` usa. Uma extensão no cliente cobre todos os caminhos de escrita de uma vez — os do plugin, os do app, e os que alguém escrever no futuro sem saber que a coluna existe. É a garantia que um trigger daria, em TypeScript e versionada no repo.",
+      "sobre_o_tamanho_da_pagina": "O `pageSize` cai de 50 para 10 pelo motivo que o dono deu por último: não ficar rolando. NÃO é performance — página menor não acelera a busca, porque o banco varre o recorte inteiro de qualquer jeito e o LIMIT só reduz o que trafega. Registrar a razão errada faria alguém medir daqui a seis meses, não achar ganho nenhum e desfazer.",
+      "dono": "Zyma (06/08/2026)"
     }
   ],
   "stack": [
@@ -482,7 +491,8 @@
       "progress": "pending",
       "entregavel": "Fila abre ordenada por mais antigo sem resposta; responder chega ao usuário por e-mail e no sino; nenhuma tabela clínica é tocada.",
       "risco": "medio",
-      "pre_requisito": 1,
+      "pre_requisito": 7,
+      "por_que_depende_do_7": "A feature 3.2 tem busca por assunto no baseline. Rodar antes do sprint 7 faria essa segunda busca nascer com o MESMO defeito de acento do B48 — dois lugares com o mesmo bug, e o dobro do custo para consertar depois. O sprint 7 depende do 1, então a cadeia continua íntegra.",
       "bloqueio": "Depende de SPEC-WEB-SITE sprint 4.1. Sem os modelos não há o que operar.",
       "user_stories_ref": [],
       "features": [
@@ -851,6 +861,113 @@
             "Achados 🔴/🟡 com linha em docs/BUGS.md e reprodução",
             "Nenhum dado real de paciente ou credencial real usada",
             "Release: bloco de fechamento em full — testar-sistema Passos 1-4 + verificar-seguranca completa + configurar-ci-cd se a pipeline não garantir lint antes do deploy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "nome": "Busca, paginação e leitura da lista de clientes",
+      "descricao": "A busca passa a achar com e sem acento e com CNPJ digitado de qualquer jeito; a paginação com filtro deixa de ser feita em memória; e a lista mostra 10 por página em vez de 50.",
+      "nota_de_sequencia": "Roda ENTRE o sprint 2 e o 3, e a ordem tem razão: o sprint 3 (fila de suporte) tem busca por assunto no baseline. Com o B48 aberto, essa segunda busca nasceria com o MESMO defeito de acento — e aí não é um bug, são dois lugares com o mesmo bug e o dobro do custo para consertar. É o mesmo raciocínio da D55 sobre a lib de gráfico: fazer quando existe um consumidor é barato; fazer quando existem três é retrabalho garantido. O sprint 2 (avisos) não tem busca textual, então nada atrasa.",
+      "input": [
+        "sprint 1 done",
+        "B48 e a dívida de paginação em memória, ambos no docs/BUGS.md",
+        "decisão D58",
+        "apps/admin/lib/business-data-access.ts — readOrganizations",
+        "packages/db/src/client.ts e apps/web/lib/auth.ts (prismaAdapter)"
+      ],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "buscar 'clinica' e 'clínica' e conferir que devolvem o MESMO conjunto; buscar o CNPJ com e sem pontuação e conferir idem; varrer todas as páginas com filtro de status ativo e conferir zero perda e zero duplicata; conferir no log de query que a paginação com filtro usa skip/take em vez de carregar a base"
+      },
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:piso"
+      ],
+      "gates_razao": "database + api_endpoint injetam o piso: a busca é entrada de usuário chegando numa cláusula de comparação, então a área 3 (injeção) é o alvo — e o escape de curinga de LIKE que o sprint 1 corrigiu precisa continuar valendo contra a coluna nova. As duas skills de UI NÃO entram: a única mudança visual é o tamanho da página, sem tela nem componente novo.",
+      "release": false,
+      "progress": "pending",
+      "entregavel": "Buscar 'clinica' acha as clínicas escritas com acento; buscar o CNPJ sem pontuação acha; a lista mostra 10 por página; e paginar com filtro de status não carrega mais a base inteira em memória.",
+      "risco": "medio",
+      "pre_requisito": 1,
+      "user_stories_ref": [],
+      "features": [
+        {
+          "id": "7.1",
+          "categoria": "database",
+          "descricao": "Coluna searchKey em organization, preenchida por extensão do Prisma Client (D58).",
+          "caso_positivo": [
+            "1. Migration aditiva: `searchKey String?` em `organization`, mais `@@index([searchKey])`.",
+            "2. Normalizador em módulo próprio e testável (ex.: `packages/db/src/search-key.ts`): nome e slug sem acento e em minúsculas (`normalize('NFD')` + remoção de diacríticos), CNPJ reduzido a dígitos, tudo concatenado com espaço. ATENÇÃO: cada parte tem tratamento PRÓPRIO — aplicar o filtro de dígitos na string inteira apagaria o nome.",
+            "3. Preenchimento por `$extends` em `packages/db/src/client.ts`, interceptando `organization.create`, `update` e `upsert`. É o que cobre TODOS os caminhos de escrita de uma vez: o Better Auth usa `prismaAdapter(prisma)` e escreve pelo MESMO cliente, e o `apps/web/lib/actions/onboarding.ts:57` também.",
+            "4. Backfill das linhas existentes na própria migration (UPDATE em SQL — migration fazendo o que migration faz; a LÓGICA continua em TypeScript).",
+            "5. `organization` já está na allowlist de `check-admin-access.mjs`; conferir que a coluna nova não exige nada além disso."
+          ],
+          "casos_alternativos": [
+            "E se o nome da clínica for EDITADO: a chave se refaz. Chave que só nasce na criação mente a partir da primeira edição — e o onboarding já edita o nome (`onboarding.ts:57`).",
+            "E se o CNPJ for nulo: a chave é montada sem ele, sem string 'null' nem espaço duplo.",
+            "E se o `$extends` quebrar o tipo do cliente exportado: `packages/db/src/client.ts` exporta `prisma: PrismaClient` e o monorepo inteiro importa dali. RECUO REGISTRADO, não escolha: chamar o normalizador nos dois pontos de escrita conhecidos (hook de organization do Better Auth e `onboarding.ts`). Funciona, mas volta a depender de ninguém esquecer um caminho novo — e isso precisa ficar escrito no arquivo.",
+            "E se `withTenant`/`forTenant` derivarem do cliente estendido: conferir que a extensão se propaga; se não propagar, a escrita por lá some da rede.",
+            "E se duas clínicas normalizarem para a mesma chave: não é problema — a busca é `contains`, não chave única.",
+            "E se a migration rodar contra o banco compartilhado: dev e produção são o MESMO Neon. Aditiva, sem DROP, rollback testado antes de pronto."
+          ],
+          "acceptance_criteria": [
+            "Comando: pnpm --filter db migrate → exit code 0, e rollback limpo",
+            "Teste: o normalizador tem teste de unidade — acento, CNPJ com e sem pontuação, campo nulo, nome com número",
+            "Teste: criar organização pelo caminho do Better Auth preenche `searchKey`",
+            "Teste: EDITAR o nome refaz `searchKey`",
+            "Comando: depois do backfill, zero linha com `searchKey` nulo",
+            "Comando: pnpm --filter admin lint → exit code 0"
+          ]
+        },
+        {
+          "id": "7.2",
+          "categoria": "api_endpoint",
+          "descricao": "Busca contra searchKey e paginação REAL no caminho com filtro de status.",
+          "caso_positivo": [
+            "1. `readOrganizations` passa a comparar o termo normalizado contra `searchKey` — um `contains` só, no lugar dos três OR de hoje (nome, slug, cnpj).",
+            "2. O termo do usuário recebe a MESMA normalização. Se contiver dígitos, entra também a variante só-dígitos, para o CNPJ funcionar digitado com ou sem pontuação.",
+            "3. O escape de curinga de LIKE (`apps/admin/lib/like-escape.ts`, sprint 1) continua aplicado ANTES da comparação — `?q=%` não pode voltar a devolver a base inteira.",
+            "4. Paginação REAL no caminho com filtro de status: hoje ele carrega todas as assinaturas daquele status e corta com `.slice()`. `Subscription` não tem relação Prisma com `organization`, então o join é feito em código — resolver isso sem carregar a base é o miolo da feature.",
+            "5. O desempate `{ id: 'asc' }` no `orderBy` continua nos DOIS caminhos: sem ele, `LIMIT/OFFSET` usa outro plano de sort e a mesma linha fecha uma página e abre a seguinte (medido no sprint 1: 25 de 80 rodadas com perda)."
+          ],
+          "casos_alternativos": [
+            "E se busca e filtro de status estiverem ativos juntos: interseção, não união — e a contagem do rodapé é a do recorte.",
+            "E se o termo normalizar para string vazia (só pontuação, só espaço): trata como ausência de busca, não como busca por vazio.",
+            "E se houver clínica com `searchKey` nula (criada no intervalo entre a migration e o deploy do extends): ela sumiria da busca em silêncio. Decidir e registrar: backfill em duas fases, ou fallback para o OR antigo enquanto existir nulo.",
+            "E se alguém buscar com 100 caracteres: o teto do schema continua valendo.",
+            "E se a paginação real mudar a ordem percebida: varrer todas as páginas em teste e provar zero perda e zero duplicata, como o gate do sprint 1 fez."
+          ],
+          "acceptance_criteria": [
+            "Teste: 'clinica' e 'clínica' devolvem o MESMO conjunto",
+            "Teste: CNPJ com e sem pontuação devolvem o MESMO conjunto",
+            "Teste: `?q=%` e `?q=_` devolvem zero, não a base inteira",
+            "Teste: varredura de todas as páginas COM filtro de status → zero perda e zero duplicata",
+            "Teste: a paginação com filtro usa skip/take no banco, verificado pelo log de query",
+            "Manual: a trilha de auditoria continua gravando o termo buscado"
+          ]
+        },
+        {
+          "id": "7.3",
+          "categoria": "frontend",
+          "tipo_ui": "listagem",
+          "descricao": "10 clientes por página, no lugar de 50.",
+          "caso_positivo": [
+            "1. `pageSize` da tela passa de 50 para 10.",
+            "2. A razão REGISTRADA é rolagem, não velocidade (ver D58). Buscar não fica mais rápido com página menor: o banco varre o recorte inteiro de qualquer jeito, e o LIMIT só reduz o que trafega e o que a tela desenha.",
+            "3. A contagem no cabeçalho (sprint 1) continua mostrando o total do recorte, não o da página."
+          ],
+          "casos_alternativos": [
+            "E se o operador quiser ver mais de uma vez: seletor de itens por página (10/25/50) é o caminho do baseline, mas só se ele pedir — hoje o pedido é o oposto.",
+            "E se 10 por página multiplicar as navegações: cada uma grava uma linha de auditoria. Com 27 clínicas é irrelevante; fica registrado para quando não for.",
+            "E se o teto de página bater: `MAX_PAGE` continua valendo."
+          ],
+          "acceptance_criteria": [
+            "Manual: a lista mostra 10 e a paginação aparece",
+            "Manual: a contagem do cabeçalho é a do recorte, não a da página",
+            "Revisão: a razão de ser 10 está escrita no código, e é rolagem"
           ]
         }
       ]

@@ -32,6 +32,7 @@ Nos sprints 1 e 5 o `design-review` aparece como avaliador porque a entrega **é
 | **D55** | **Entra biblioteca de gráfico**, em `packages/ui`, com cores de série vindas de **token** | Trocar gráfico improvisado por lib depois de ter dez é retrabalho; entrar com dois é o momento mais barato. **Movido para o sprint 1** — mesma natureza do `table.tsx`, e evita introduzir dependência no meio de uma revisão de design | Zyma 31/07 · resolve **P20** |
 | **D53** | RBAC **não** entra nesta fase, mas **bloqueia** a entrada da primeira pessoa de suporte | Hoje quem responde ticket também altera preço, concede entitlement e — do sprint 4 — cria cupom. Com três sócios é aceitável; com a primeira contratação, não | Zyma 29/07 |
 | **D57** | **Filtros novos em `/clientes` NÃO entram no sprint 5** — viram **DIV8** com gatilho de volume. Do pedido de 06/08, o sprint 5 leva **só a contagem visível** | **(1) Natureza:** filtro por plano e período exige estender `ListClientsSchema` e a query — é fullstack num sprint com `design-review` de evaluator e zero gate de backend; é o mesmo erro que a `nota_de_sequencia` do sprint 1 evitou ao tirar o gráfico do sprint de design. **(2) Baseline:** 27 clínicas, uma página só — filtro que reparte 27 linhas em três grupos não resolve o que o olho resolve na mesma tela, e há forte suspeita de que o que ele sentiu como falta de filtro foi **não saber o tamanho da lista**, que o sprint 5 corrige. **(3) Custo conjunto:** tocam o mesmo arquivo do **B48** e da paginação com filtro, hoje feita **em memória** com `.slice()` — somar um segundo filtro **multiplica** o defeito. Os três andam juntos ou não andam | `product-manager` 06/08 · **proposta**, aguarda o dono |
+| **D58** | A normalização de busca mora no **código**, não no banco — coluna `searchKey` derivada, preenchida por **extensão do Prisma Client** | Decisão do dono: centralizar no código. Três coisas fecham esse caminho: **(1)** o Prisma não tem regex para Postgres, e o `search` de full-text é preview e depende de dicionário no banco; **(2)** normalizar só o TERMO não resolve — a comparação acontece no banco contra o dado como está gravado, então `clinica` continuaria não casando com `Clínica`; os dois lados precisam estar normalizados; **(3)** o guard `check-admin-access.mjs` barra SQL cru no admin, e a solução com `unaccent` exigiria abrir exceção — enfraquecer o guard para melhorar uma busca é mau negócio. **Por que `$extends` e não hook:** o Better Auth escreve por `prismaAdapter(prisma)`, o mesmo cliente do `onboarding.ts` — a extensão cobre todos os caminhos de uma vez, inclusive os que alguém escrever depois sem saber da coluna. É a garantia do trigger, em TypeScript | Zyma 06/08 · **sprint 7** |
 
 ---
 
@@ -308,7 +309,73 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 ---
 
-## Sprint 3 — Controle do suporte  `risco: médio` `pré-req: 1` + `SPEC-WEB-SITE 4.1`
+## Sprint 7 — Busca, paginação e leitura da lista de clientes  `risco: médio` `pré-req: 1`
+
+> **Roda ENTRE o sprint 2 e o 3.** A numeração é 7 só para não renumerar o que
+> já existe. A ordem tem razão: a feature 3.2 (fila de suporte) tem **busca por
+> assunto** no baseline, e com o **B48** aberto essa segunda busca nasceria com
+> o mesmo defeito de acento — dois lugares com o mesmo bug e o dobro do custo.
+> É o raciocínio da D55 sobre a lib de gráfico: fazer com um consumidor é
+> barato, fazer com três é retrabalho. O sprint 2 não tem busca textual, então
+> nada atrasa.
+
+**Coder:** `fullstack-developer` · **Progress:** pending · **Release:** não
+**Gates:** `testar-sistema:features` · `verificar-seguranca:piso` — a busca é
+entrada de usuário chegando numa cláusula de comparação, então a área 3
+(injeção) é o alvo. As skills de UI **não** entram: a única mudança visual é o
+tamanho da página.
+
+**Entregável:** buscar `clinica` acha as clínicas escritas com acento; buscar o
+CNPJ sem pontuação acha; a lista mostra 10 por página; e paginar com filtro de
+status não carrega mais a base inteira em memória.
+
+### 7.1 · `database` — coluna `searchKey` preenchida no código (D58)
+
+Migration aditiva com `searchKey String?` e índice. O normalizador vive em
+módulo próprio e testável: nome e slug sem acento e em minúsculas, CNPJ
+reduzido a dígitos, concatenados. **Cada parte tem tratamento próprio** —
+aplicar o filtro de dígitos na string inteira apagaria o nome.
+
+O preenchimento é por **`$extends` no `packages/db/src/client.ts`**,
+interceptando `create`, `update` e `upsert` de `organization`. É o que cobre
+todos os caminhos de uma vez: o Better Auth escreve por `prismaAdapter(prisma)`
+— o mesmo cliente que o `onboarding.ts:57` usa.
+
+**Casos alternativos:** nome **editado** → a chave se refaz (chave que só nasce
+na criação mente a partir da primeira edição) · CNPJ nulo → sem `'null'` nem
+espaço duplo · **`$extends` quebrando o tipo do cliente exportado** → recuo
+registrado: normalizador chamado nos dois pontos de escrita conhecidos, com a
+perda anotada no arquivo (volta a depender de ninguém esquecer) · `withTenant`
+derivando do cliente → conferir que a extensão se propaga · migration contra o
+banco compartilhado → aditiva, sem DROP, rollback testado.
+
+### 7.2 · `api_endpoint` — busca contra a chave, paginação real
+
+Um `contains` só, no lugar dos três `OR` de hoje. O termo recebe a mesma
+normalização, e ganha a variante só-dígitos quando tem número — é o que faz o
+CNPJ funcionar digitado de qualquer jeito. O **escape de curinga de LIKE** do
+sprint 1 continua aplicado antes da comparação.
+
+E o caminho com filtro de status deixa de cortar em memória. O desempate
+`{ id: 'asc' }` continua nos dois caminhos: sem ele, `LIMIT/OFFSET` usa outro
+plano de sort e a mesma linha fecha uma página e abre a seguinte — medido no
+sprint 1 em 25 de 80 rodadas.
+
+**Acceptance criteria:** `clinica` e `clínica` devolvem o mesmo conjunto · CNPJ
+com e sem pontuação idem · `?q=%` devolve zero, não a base · varredura de todas
+as páginas com filtro → zero perda e zero duplicata · `skip`/`take` no banco,
+provado pelo log de query · a auditoria continua gravando o termo.
+
+### 7.3 · `frontend` — 10 por página
+
+**A razão registrada é rolagem, não velocidade.** Página menor não acelera a
+busca: o banco varre o recorte inteiro de qualquer jeito, e o `LIMIT` só reduz
+o que trafega e o que a tela desenha. Registrar a razão errada faria alguém
+medir daqui a seis meses, não achar ganho e desfazer.
+
+---
+
+## Sprint 3 — Controle do suporte  `risco: médio` `pré-req: 7` + `SPEC-WEB-SITE 4.1`
 
 **Coder:** `fullstack-developer` · **Release:** não
 **Evaluator:** `pnpm --filter admin lint` verde (nenhuma tabela clínica); ordenação por mais antigo sem resposta; falha de e-mail não perde a resposta; checklist §4
