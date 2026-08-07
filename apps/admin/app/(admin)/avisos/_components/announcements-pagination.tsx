@@ -55,6 +55,9 @@ export function AnnouncementsPagination({
         hrefFor={(p) => buildAnnouncementsHref({ ...state, page: p })}
         label="avisos"
         total={total}
+        // Mesma régua de .../clientes/_components/clients-pagination.tsx —
+        // `page` sozinho não é filtro (B58).
+        filtered={Boolean(state.state) || Boolean(state.kind) || state.q.length > 0}
         // O anúncio vive no campo de busca, que existe nos desfechos em que ESTE
         // componente não existe. Duas regiões vivas fariam o leitor de tela
         // repetir a contagem em frases diferentes.

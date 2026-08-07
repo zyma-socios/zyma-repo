@@ -35,6 +35,18 @@ export interface PaginationProps {
   /** Total de itens no filtro inteiro (não na página). */
   total?: number;
   /**
+   * Se `total` é do RECORTE (busca/filtro ativos) ou da BASE inteira.
+   *
+   * Default `true` — o comportamento anterior, para não mudar o texto de
+   * quem já chama este componente sem essa noção. Passe `false`
+   * explicitamente quando o chamador SABE que não há filtro nenhum: sem
+   * isso o rodapé afirma "22 clientes no filtro" com a base inteira listada
+   * e sem busca, o que contradiz o cabeçalho da mesma tela (B58, achado
+   * quando o sprint 7 do admin baixou o tamanho de página e a paginação
+   * passou a aparecer também no caso sem recorte).
+   */
+  filtered?: boolean;
+  /**
    * Anunciar a contagem numa região viva. Ligado por padrão, porque na maioria
    * das listas esta é a ÚNICA região viva da tela.
    *
@@ -72,6 +84,7 @@ export function Pagination({
   hrefFor,
   label,
   total,
+  filtered = true,
   announce = true,
   className,
 }: PaginationProps) {
@@ -87,7 +100,9 @@ export function Pagination({
     >
       <p className="text-sm text-text-2" aria-live={announce ? "polite" : undefined}>
         Página {page} de {totalPages}
-        {typeof total === "number" ? ` · ${total} ${label} no filtro` : null}
+        {typeof total === "number"
+          ? ` · ${total} ${label}${filtered ? " no filtro" : ""}`
+          : null}
       </p>
 
       <ul className="flex flex-wrap items-center gap-1">
