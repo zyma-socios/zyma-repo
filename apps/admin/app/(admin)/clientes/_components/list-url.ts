@@ -36,6 +36,37 @@ export const MAX_PAGE = 100_000;
 export const MAX_SEARCH = 100;
 
 /**
+ * Corta o termo por PONTO DE CÓDIGO, respeitando o teto em unidades UTF-16.
+ *
+ * `.slice(MAX_SEARCH)` cru conta unidades UTF-16, não pontos de código: um `?q=`
+ * longo terminando em emoji na fronteira dos 100 é partido no MEIO do par
+ * substituto. Meia metade de emoji não é entrada hostil — é alguém colando
+ * texto — e mesmo assim o driver do Prisma a recusa antes de virar query
+ * (`InvalidArg: unexpected end of hex escape`), justamente no INSERT de
+ * auditoria, que é a primeira consulta da leitura: a lista inteira vira banner
+ * de erro, sem dado e sem trilha.
+ *
+ * O teto continua em UNIDADES porque é o que o `.max(100)` do schema conta —
+ * cortar por ponto de código sem olhar o comprimento deixaria passar 200
+ * unidades e o contrato recusaria na action, que é o que este corte existe para
+ * evitar.
+ *
+ * O contrato também limpa (`CONTROLE_OU_SURROGATE_SOLTO`), porque `listClients`
+ * é Server Action e aceita payload sem passar por aqui. As duas metades são
+ * necessárias: esta impede que o parser FABRIQUE o defeito, a de lá impede que
+ * ele chegue por outra porta. Gate `verificar-seguranca:piso` do sprint 7, F2.
+ */
+function cortarTermo(bruto: string): string {
+  if (bruto.length <= MAX_SEARCH) return bruto;
+  let saida = "";
+  for (const ponto of bruto) {
+    if (saida.length + ponto.length > MAX_SEARCH) break;
+    saida += ponto;
+  }
+  return saida;
+}
+
+/**
  * Lê o estado da lista de uma fonte de parâmetros — os `searchParams` do
  * server component OU o `useSearchParams()` do cliente.
  *
@@ -72,7 +103,7 @@ export function parseClientsState(
     // Trunca em vez de recusar: um `?q=` com 101 caracteres vem de link colado
     // ou URL editada à mão, e um banner de erro seria pior que buscar pelos
     // 100 primeiros. O teto do schema segue valendo para a action.
-    search: (primeiro("q") ?? "").slice(0, MAX_SEARCH),
+    search: cortarTermo(primeiro("q") ?? ""),
     sortBy: sort.success ? sort.data : DEFAULT_SORT_BY,
     sortDir: dir.success ? dir.data : DEFAULT_SORT_DIR,
     // Teto além do piso: `?p=99999999999999999999` viraria um `skip` grande

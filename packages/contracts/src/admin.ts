@@ -20,17 +20,62 @@ import { ENTITLEMENT_KEYS, EntitlementValueSchema } from "./entitlements";
  *
  * - `page` — 1-based, default 1. Página fora da faixa não é erro aqui; a camada
  *   de dados clampa (URL montada na mão nunca deve dar 400 por paginação).
- * - `pageSize` — default 50, teto DURO de 200. Acima de 200 é recusado na borda
- *   (400) em vez de clampado: o único chamador real (a tela) fixa 50, então um
- *   valor > 200 só chega por engano de integração — e falhar alto é melhor do
- *   que devolver silenciosamente menos linhas do que o cliente pediu.
+ * - `pageSize` — default `CLIENTS_PAGE_SIZE`, teto DURO de 200. Acima de 200 é
+ *   recusado na borda (400) em vez de clampado: o único chamador real (a tela)
+ *   não passa `pageSize`, então um valor > 200 só chega por engano de
+ *   integração — e falhar alto é melhor do que devolver silenciosamente menos
+ *   linhas do que o cliente pediu.
  * - `statusFilter` — filtra por status de assinatura; vazio/ausente = todas as
  *   clínicas (inclusive as sem assinatura, que só aparecem SEM filtro).
- * - `search` — texto livre sobre nome, slug e CNPJ. Espaços nas pontas são
+ * - `search` — texto livre comparado contra a `searchKey` derivada da clínica
+ *   (nome, slug e CNPJ normalizados — D58, sprint 7). Espaços nas pontas são
  *   removidos e string vazia vira `undefined`: `?q=` na URL não deve virar uma
  *   busca por "" que não casa com nada.
  * - `sortBy`/`sortDir` — ordenação.
  */
+
+/**
+ * Clientes por página na listagem do painel.
+ *
+ * Dez, e a razão é ROLAGEM — não velocidade (D58). Página menor NÃO acelera a
+ * busca: o banco varre o recorte inteiro do mesmo jeito, e o `LIMIT` só reduz o
+ * que trafega e o que a tela desenha. Registrar "performance" aqui faria alguém
+ * medir daqui a seis meses, não achar ganho nenhum e desfazer a mudança.
+ *
+ * O pedido do dono (06/08/2026) foi literalmente não ficar rolando a lista: com
+ * 50 por página e 22 clínicas, a tela inteira era uma coluna única de rolagem e
+ * a paginação nunca aparecia.
+ */
+export const CLIENTS_PAGE_SIZE = 10;
+
+/** Teto do termo de busca. A URL trunca nele; a action recusa acima dele. */
+export const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * O que o termo de busca NÃO pode carregar até o banco.
+ *
+ * Duas famílias, com a mesma consequência:
+ *
+ * 1. **NUL e demais caracteres de controle.** O Postgres recusa `0x00` em
+ *    parâmetro de texto (`22021: invalid byte sequence for encoding "UTF8"`).
+ * 2. **Metade de um par substituto.** Um emoji cortado ao meio é recusado pelo
+ *    driver do Prisma antes de virar query (`InvalidArg: unexpected end of hex
+ *    escape`). Chega aqui porque o corte da URL conta unidades UTF-16.
+ *
+ * Nos dois casos o erro estoura no INSERT de auditoria, que é a PRIMEIRA query
+ * de `readOrganizations`: a lista inteira vira banner de erro, sem dado servido
+ * e — pior — SEM trilha, por um caractere que ninguém digitou de propósito.
+ *
+ * A limpeza mora na borda do CONTRATO, e não só no parser de URL, porque
+ * `listClients` é uma Server Action: um endpoint HTTP que aceita payload
+ * arbitrário, alcançável sem passar pela tela.
+ *
+ * Achado pelo gate `verificar-seguranca:piso` do sprint 7 (F1 e F2), com as
+ * entradas provadas contra o banco.
+ */
+const CONTROLE_OU_SURROGATE_SOLTO =
+  // eslint-disable-next-line no-control-regex -- o caractere de controle E o alvo
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
  * Colunas ordenáveis, e por que só estas duas.
@@ -51,12 +96,12 @@ export type SortDirection = z.infer<typeof SortDirectionSchema>;
 
 export const ListClientsSchema = z.object({
   page: z.number().int().min(1).default(1),
-  pageSize: z.number().int().min(1).max(200).default(50),
+  pageSize: z.number().int().min(1).max(200).default(CLIENTS_PAGE_SIZE),
   statusFilter: z.array(SubscriptionStatusSchema).optional(),
   search: z
     .string()
-    .trim()
-    .max(100)
+    .transform((s) => s.replace(CONTROLE_OU_SURROGATE_SOLTO, "").trim())
+    .refine((s) => s.length <= MAX_SEARCH_LENGTH, "A busca aceita no máximo 100 caracteres.")
     .transform((s) => (s.length === 0 ? undefined : s))
     .optional(),
   sortBy: ClientSortBySchema.default("createdAt"),

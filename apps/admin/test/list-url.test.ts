@@ -178,6 +178,29 @@ describe("parseClientsState", () => {
     expect(de(`q=${"a".repeat(150)}`).search).toHaveLength(MAX_SEARCH);
   });
 
+  it("termo: o corte não parte um emoji ao meio", () => {
+    /*
+     * Gate `verificar-seguranca:piso` do sprint 7 (F2). `.slice(0, 100)` conta
+     * unidades UTF-16, então um `?q=` terminando em emoji NA fronteira dos 100 é
+     * cortado no meio do par substituto. Meio emoji é recusado pelo driver do
+     * Prisma (`InvalidArg: unexpected end of hex escape`) no INSERT de auditoria
+     * — a primeira query da leitura —, e a lista inteira vira banner de erro.
+     * Não é entrada hostil: é texto colado.
+     */
+    const cortado = de(`q=a${"😀".repeat(60)}`).search;
+    expect(cortado.length).toBeLessThanOrEqual(MAX_SEARCH);
+    // Nenhuma metade solta de par substituto sobrou na ponta.
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cortado)).toBe(
+      false,
+    );
+    // E o corte foi no limite útil, não conservador demais: 1 + 49 emojis = 99.
+    expect([...cortado]).toHaveLength(50);
+  });
+
+  it("termo: abaixo do teto atravessa intacto, emoji e tudo", () => {
+    expect(de("q=cl%C3%ADnica%20%F0%9F%98%80").search).toBe("clínica 😀");
+  });
+
   it("`?q=a&q=b` fica com o primeiro, não vira erro de validação", () => {
     const p = new URLSearchParams("q=a&q=b");
     // `getAll` é o que o server component entrega como array.

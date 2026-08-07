@@ -338,11 +338,31 @@ packages/db/prisma/migrations/<ts>_avisos/
 > barato, fazer com três é retrabalho. O sprint 2 não tem busca textual, então
 > nada atrasa.
 
-**Coder:** `fullstack-developer` · **Progress:** pending · **Release:** não
+**Coder:** `fullstack-developer` · **Progress:** done *(evaluator, 07/08/2026 — 1ª rodada)* · **Release:** não
 **Gates:** `testar-sistema:features` · `verificar-seguranca:piso` — a busca é
 entrada de usuário chegando numa cláusula de comparação, então a área 3
 (injeção) é o alvo. As skills de UI **não** entram: a única mudança visual é o
 tamanho da página.
+
+**Resultado dos gates (07/08/2026): os dois 🟢.** `testar-sistema:features` — 7
+mutações, log com `LIMIT $13 OFFSET $14` e a contraprova sem `skip`/`take`;
+achados A1 🟡 fechado, A2 🔵 → B59. `verificar-seguranca:piso` — 30 termos
+hostis, `NFD` × `NFKD` documentado como parede; dois 🟡 **preexistentes do
+sprint 1** (NUL e par substituto cortado ao meio) corrigidos no commit
+`37d5589` com teste de regressão.
+
+**Fechamento (evaluator, 07/08/2026):** 15 acceptance criteria executados
+contra o banco de dev **real** e a função **real** — `clinica` × `clínica` =
+13 e 13 com ids idênticos (era 11 × 10); CNPJ com e sem pontuação idem; `?q=%`
+e `?q=_` = 0; varredura de todas as páginas com `status=ACTIVE` (35 linhas, 4
+páginas de 10, e de novo com páginas de 3) sem perda nem duplicata; `LIMIT/
+OFFSET` e `ORDER BY "createdAt" DESC, "id" ASC` lidos no log de query.
+**Uma metade de critério NÃO foi executada:** a DDL de rollback — sem banco
+descartável nesta máquina, e o Neon de dev não serve para isso. Em troca, o
+catálogo prova que o `DROP COLUMN` é inócuo (coluna nula, sem default, sem
+constraint, sem view/trigger/policy dependente, só o índice que cai junto) e
+que as 22 linhas são 100% deriváveis. Detalhe em `sprints[6].gates_resultado`
+e `sprints[6].avaliacao_fechada` no `.json`.
 
 **Entregável:** buscar `clinica` acha as clínicas escritas com acento; buscar o
 CNPJ sem pontuação acha; a lista mostra 10 por página; e paginar com filtro de

@@ -51,6 +51,10 @@ export function ClientsPagination({
         hrefFor={(p) => buildClientsHref({ ...state, page: p })}
         label="clientes"
         total={total}
+        // `page > 1` NÃO conta como recorte aqui — folhear páginas não é
+        // filtrar. É a mesma régua que .../clientes/page.tsx usa para o
+        // vazio, menos a página (B58).
+        filtered={Boolean(state.status) || state.search.length > 0}
         // O anúncio vive no campo de busca, que existe nos desfechos em que
         // ESTE componente não existe. Duas regiões vivas fariam o leitor de
         // tela repetir a contagem em frases diferentes.

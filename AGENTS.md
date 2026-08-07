@@ -44,33 +44,44 @@
 | Estado do deploy e do beta | `docs/CONTEXTO-BETA-DEPLOY.md` · `docs/TRIAGEM-BETA.md` | supor que algo está no ar sem conferir a env |
 | Bloqueios de lançamento | `docs/CHECKLIST-LANCAMENTO.md` | anunciar go-live com item vermelho |
 
-## 🔴 EXISTE UM BANCO SÓ. Não há "banco de dev".
+## 🔴 Dois bancos Neon desde 07/08/2026. Migration em dev NÃO chega em produção sozinha.
 
-Dev e produção são a **mesma instância Neon**. O que muda é o **papel** da
-conexão, não o banco:
+Até 06/08 eram a mesma instância; **07/08 separou** produção para um endpoint
+próprio, depois do incidente abaixo. A matriz completa de variável×papel está
+em `docs/ENVS-POR-APP.md` — resumo:
 
-| Env | Papel | Para quê |
+| | dev | produção |
 |---|---|---|
-| `DATABASE_URL` | `zyma_app` (NOSUPERUSER, **NOBYPASSRLS**) | runtime da app — vive dentro da RLS |
-| `DIRECT_URL` | `neondb_owner` (BYPASSRLS) | migrations, e só |
+| Endpoint | `ep-falling-mouse-ac8j4kxb` | `ep-solitary-paper-acgp34ew` |
+| Região / PG | sa-east-1 / 17 | sa-east-1 / 17 |
+| `zyma_admin` | não existe | existe |
+| `PlanPricing` | 6 linhas (Stripe test) | vazio — espera o Stripe live |
+| Clínicas/contas | de teste | vazio, como deve ser |
 
-Os comentários do código dizem "em dev … em produção" (`grant-admin-write.sql`,
-`provision-admin-role.sql`, `business-data-access.ts`,
-`check-admin-access.mjs`). Eles falam do **papel**, e estão certos. Comprimir
-isso em "banco de dev" está errado, e a consequência não é vocabulário:
+`DIRECT_URL` significa **"sem pooler"**, não "como owner": na Vercel os dois
+(`DATABASE_URL`/`DIRECT_URL`) levam o papel restrito; o `neondb_owner` **nunca
+sai da máquina**. Os comentários do código que dizem "em dev … em produção"
+(`grant-admin-write.sql`, `provision-admin-role.sql`,
+`business-data-access.ts`, `check-admin-access.mjs`) falam do **papel**, e
+continuam certos — mas hoje o papel também implica banco diferente.
 
-> **06/08/2026, 21:40 — o banco foi APAGADO.** Um `prisma migrate diff` com
-> `--shadow-database-url` apontado para o `DIRECT_URL`. `--shadow-database-url`
-> autoriza o Prisma a **resetar** o banco apontado: ele dropou tudo, reaplicou
-> as 30 migrations e devolveu o diff. 57 tabelas zeradas, incluindo
-> `organization`, `user`, `Patient` e `AdminUser`. A janela de restauração do
-> Neon começava **depois** do dano. Nada voltou.
+> **06/08/2026, 21:40 — o banco (então único) foi APAGADO.** Um
+> `prisma migrate diff` com `--shadow-database-url` apontado para o
+> `DIRECT_URL`. `--shadow-database-url` autoriza o Prisma a **resetar** o
+> banco apontado: ele dropou tudo, reaplicou as 30 migrations e devolveu o
+> diff. 57 tabelas zeradas, incluindo `organization`, `user`, `Patient` e
+> `AdminUser`. A janela de restauração do Neon começava **depois** do dano.
+> Nada voltou. A separação de bancos do dia seguinte é consequência direta
+> disto — não elimina o risco de dropar, só tira a produção da linha de fogo
+> de um comando rodado em dev.
 
-Por isso: **toda operação de banco é operação em produção.** Não existe
-"resetar só o de dev", não existe "é dado de teste, tudo bem". Antes de
-qualquer comando que toque schema, conferir se ele pode dropar — e um hook
+Por isso: **toda operação de banco continua sendo tratada como arriscada, em
+QUALQUER dos dois.** Não existe "é dado de teste, tudo bem" nem em dev — as
+contas QA e o histórico de sondas deste projeto vivem lá. Antes de qualquer
+comando que toque schema, conferir se ele pode dropar — e um hook
 (`.claude/hooks/bloqueia-reset-de-banco.mjs`) barra `--shadow-database-url`,
-`prisma migrate reset` e `prisma db push` antes de executarem.
+`prisma migrate reset` e `prisma db push` antes de executarem, nos dois
+bancos igualmente (o hook não distingue).
 
 Para gerar o SQL de uma migration, a forma **offline**, que não conecta em
 banco nenhum:
@@ -80,7 +91,24 @@ prisma migrate diff --from-schema-datamodel <antigo>.prisma \
   --to-schema-datamodel <novo>.prisma --script
 ```
 
-A separação dev↔prod é obrigatória **antes da primeira clínica real**.
+**Aplicar em dev não aplica em produção.** Migration rodada por
+`pnpm --filter @repo/db migrate:deploy` (ou `prisma migrate deploy` direto)
+lê o bloco de dev do `packages/db/.env` — produção fica intocada até alguém
+rodar o passo manual abaixo. Já aconteceu de duas migrations ficarem
+pendentes em produção por dias (B47 e o `searchKey` do sprint 7, ambas
+fechadas em 07/08 num único `migrate:prod` — um `migrate deploy` aplica
+TUDO que está pendente, não uma migration por vez).
+
+**Rotina para migrar produção** (`packages/db/scripts/migrate-prod.mts` —
+único caminho, só sabe rodar `migrate deploy`, exige digitar o host de
+destino antes de aplicar):
+
+1. Descomentar o bloco `#Prod` em `packages/db/.env`.
+2. `pnpm --filter @repo/db migrate:prod <host>` — o `<host>` é o hostname do
+   `DIRECT_URL` de produção sem o domínio (hoje `ep-solitary-paper-acgp34ew`);
+   o script imprime o alvo e recusa seguir se o que você digitou não bater.
+3. **Comentar o bloco de volta na mesma hora.** Enquanto ativo, tudo que lê
+   aquele `.env` fala com produção como `neondb_owner`, fora da RLS.
 
 ## Regras para todo agente, toda sessão
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ListClientsSchema } from "./admin";
+import { CLIENTS_PAGE_SIZE, ListClientsSchema } from "./admin";
 
 /**
  * Fronteira da lista de clientes do Admin.
@@ -11,7 +11,15 @@ import { ListClientsSchema } from "./admin";
 describe("ListClientsSchema", () => {
   it("aplica os padrões da tela quando nada é informado", () => {
     const r = ListClientsSchema.parse({});
-    expect(r).toMatchObject({ page: 1, pageSize: 50, sortBy: "createdAt", sortDir: "desc" });
+    expect(r).toMatchObject({
+      page: 1,
+      pageSize: CLIENTS_PAGE_SIZE,
+      sortBy: "createdAt",
+      sortDir: "desc",
+    });
+    // O número em si é acceptance criterion do sprint 7 (10, por rolagem — não
+    // por velocidade, D58). Amarrado aqui para a mudança não passar despercebida.
+    expect(CLIENTS_PAGE_SIZE).toBe(10);
     expect(r.search).toBeUndefined();
   });
 
@@ -25,6 +33,32 @@ describe("ListClientsSchema", () => {
 
   it("tira espaço das pontas do termo", () => {
     expect(ListClientsSchema.parse({ search: "  Aurora  " }).search).toBe("Aurora");
+  });
+
+  it("limpa o que o Postgres e o driver recusam antes de virar query", () => {
+    /*
+     * Gate `verificar-seguranca:piso` do sprint 7 (F1/F2). As duas entradas
+     * abaixo estouram no INSERT de auditoria — a PRIMEIRA query da leitura —
+     * então a lista inteira vira banner de erro, sem dado servido e sem trilha.
+     * Nenhuma das duas é hostil: uma vem de URL colada, a outra de texto com
+     * emoji cortado no teto.
+     */
+    // NUL: `22021 invalid byte sequence for encoding "UTF8"`.
+    expect(ListClientsSchema.parse({ search: "\u0000" }).search).toBeUndefined();
+    expect(ListClientsSchema.parse({ search: "clinica\u0000x" }).search).toBe("clinicax");
+    // Metade de par substituto: `InvalidArg: unexpected end of hex escape`.
+    expect(ListClientsSchema.parse({ search: "a\uD83D" }).search).toBe("a");
+    expect(ListClientsSchema.parse({ search: "\uDE00a" }).search).toBe("a");
+    // O emoji INTEIRO sobrevive — a limpeza é do par quebrado, não do emoji.
+    expect(ListClientsSchema.parse({ search: "clinica 😀" }).search).toBe("clinica 😀");
+  });
+
+  it("a limpeza acontece ANTES do teto, não depois", () => {
+    // Senão 100 caracteres válidos mais um NUL seriam recusados como 101 — a
+    // borda recusaria uma busca legítima por um byte que ela mesma ia apagar.
+    const noTeto = `${"a".repeat(100)}\u0000`;
+    expect(ListClientsSchema.safeParse({ search: noTeto }).success).toBe(true);
+    expect(ListClientsSchema.parse({ search: noTeto }).search).toHaveLength(100);
   });
 
   it("recusa termo acima do teto em vez de truncar em silêncio", () => {

@@ -1,7 +1,8 @@
 import "server-only";
-import { prisma, Prisma, type SubscriptionStatus } from "@repo/db";
+import { prisma, Prisma, searchTermVariants, type SubscriptionStatus } from "@repo/db";
 import {
   ANNOUNCEMENT_PAGE_SIZE,
+  CLIENTS_PAGE_SIZE,
   ENTITLEMENT_KEYS,
   PLANS,
   PLAN_IDS,
@@ -148,11 +149,14 @@ export interface ReadOrganizationsInput {
   adminUserId: string;
   /** 1-based; default 1. */
   page?: number;
-  /** default 50, teto 200. */
+  /** default `CLIENTS_PAGE_SIZE` (10), teto 200. */
   pageSize?: number;
   /** Filtro por status de assinatura; vazio/ausente = todas as clínicas. */
   statusFilter?: SubscriptionStatus[];
-  /** Texto livre sobre nome, slug e CNPJ. Já vem trimado da borda. */
+  /**
+   * Texto livre, comparado contra a `searchKey` derivada (nome, slug e CNPJ
+   * normalizados — D58). Já vem trimado da borda.
+   */
   search?: string;
   /** Coluna de ordenação; só as que o banco resolve (ver `ClientSortBySchema`). */
   sortBy?: ClientSortBy;
@@ -237,7 +241,7 @@ export async function readOrganizations(
   input: ReadOrganizationsInput,
 ): Promise<ReadOrganizationsResult> {
   const page = Math.max(1, Math.trunc(input.page ?? 1));
-  const pageSize = Math.min(200, Math.max(1, Math.trunc(input.pageSize ?? 50)));
+  const pageSize = Math.min(200, Math.max(1, Math.trunc(input.pageSize ?? CLIENTS_PAGE_SIZE)));
   const skip = (page - 1) * pageSize;
   const statusFilter =
     input.statusFilter && input.statusFilter.length > 0 ? input.statusFilter : null;
@@ -261,24 +265,72 @@ export async function readOrganizations(
   ];
 
   /**
-   * Busca textual: nome, slug e CNPJ, sem diferenciar maiúsculas.
+   * Busca textual contra a coluna derivada `searchKey` (D58, sprint 7).
    *
-   * O termo passa por `escapeLikeWildcards` porque o `contains` do Prisma vira
-   * `ILIKE '%' || $1 || '%'` e NÃO escapa curinga: sem isso, `?q=%` casa com a
-   * base inteira e `a%b` casa com nomes que não contêm `a%b` em lugar nenhum.
-   * Não é injeção de SQL (o parâmetro está ligado) — é resultado mentiroso,
-   * mais um full scan por tecla digitada.
+   * Os DOIS lados passam pela mesma régua (`searchTermVariants` e
+   * `buildSearchKey` vivem no mesmo módulo, `@repo/db/search-key`): a coluna
+   * guarda nome e slug sem acento e o CNPJ só com dígitos, e o termo do usuário
+   * é normalizado do mesmo jeito antes de comparar. É o que faz "clinica" e
+   * "clínica" devolverem o MESMO conjunto e o CNPJ ser encontrável digitado com
+   * ou sem pontuação — os dois defeitos do B48.
+   *
+   * Normalizar só o termo NÃO resolveria: a comparação acontece no banco, contra
+   * o dado como está gravado. Por isso a coluna, e não uma função no meio do
+   * caminho.
+   *
+   * `searchTermVariants` devolve uma forma, ou duas quando o termo tem cara de
+   * CNPJ (a normalizada e a só-dígitos). Lista vazia = termo sem conteúdo
+   * comparável (só pontuação, só espaço) e a busca some, em vez de virar um
+   * `contains: ""` que casa com tudo.
+   *
+   * O `escapeLikeWildcards` (sprint 1) continua aplicado, agora sobre cada
+   * variante: o `contains` do Prisma vira `LIKE '%' || $1 || '%'` e NÃO escapa
+   * curinga, então sem ele `?q=%` volta a devolver a base inteira. Não é injeção
+   * de SQL (o parâmetro está ligado) — é resultado mentiroso, que é pior porque
+   * ninguém desconfia.
+   *
+   * Sem `mode: "insensitive"` de propósito: a coluna já é minúscula e as
+   * variantes também, então o `ILIKE` só custaria caro sem mudar resultado.
    */
-  const termo = search ? escapeLikeWildcards(search) : null;
-  const searchWhere: Prisma.organizationWhereInput | undefined = termo
-    ? {
-        OR: [
-          { name: { contains: termo, mode: "insensitive" } },
-          { slug: { contains: termo, mode: "insensitive" } },
-          { cnpj: { contains: termo, mode: "insensitive" } },
-        ],
-      }
-    : undefined;
+  const variantes = search ? searchTermVariants(search).map(escapeLikeWildcards) : [];
+  /*
+   * A rede para `searchKey` nula, e por que ela existe.
+   *
+   * A coluna é preenchida pela extensão do Prisma Client e a migration
+   * backfilou as linhas antigas — mas existe uma janela real entre aplicar a
+   * migration e o deploy do código: uma clínica criada nela nasce com
+   * `searchKey` nula e SUMIRIA da busca sem nada denunciar. Some da busca é o
+   * pior desfecho possível aqui: o operador conclui que o cliente não existe.
+   *
+   * Então linhas com a chave nula (e SÓ elas) continuam sendo comparadas do
+   * jeito antigo. É estritamente um superconjunto: nunca esconde linha, e nunca
+   * toca em quem já tem chave.
+   *
+   * GATILHO PARA REMOVER: quando um `SELECT count(*) ... WHERE "searchKey" IS
+   * NULL` der zero em produção depois do deploy. Aí este ramo vira código morto
+   * e deve sair junto com o `String?` do schema.
+   */
+  const termoLegado = search ? escapeLikeWildcards(search) : null;
+  const searchWhere: Prisma.organizationWhereInput | undefined =
+    variantes.length > 0
+      ? {
+          OR: [
+            ...variantes.map((variante) => ({ searchKey: { contains: variante } })),
+            ...(termoLegado
+              ? [
+                  {
+                    searchKey: null,
+                    OR: [
+                      { name: { contains: termoLegado, mode: "insensitive" as const } },
+                      { slug: { contains: termoLegado, mode: "insensitive" as const } },
+                      { cnpj: { contains: termoLegado, mode: "insensitive" as const } },
+                    ],
+                  },
+                ]
+              : []),
+          ],
+        }
+      : undefined;
 
   // Auditoria ANTES de qualquer leitura (US4, fail-closed). O termo buscado
   // entra na trilha: saber O QUE alguém procurou é metade do valor da auditoria.
@@ -297,31 +349,71 @@ export async function readOrganizations(
 
   if (statusFilter) {
     /*
-     * Caminho com filtro: continua carregando as assinaturas do status e
-     * cortando a página em memória (dívida conhecida, sprint 3). O que este
-     * sprint garante é que ordenação e busca sejam aplicadas ANTES do corte —
-     * ordenar depois de fatiar ordenaria só a fatia, e a página 2 mostraria
-     * linhas fora de ordem sem nada denunciar.
+     * Caminho com filtro de status: `skip`/`take` NO BANCO (sprint 7).
+     *
+     * Até o sprint 6 este ramo carregava todas as organizações do status, com
+     * todas as colunas da lista, e cortava a página com `.slice()` em memória —
+     * a tela pedia 50 linhas e o processo materializava a base inteira, a cada
+     * tecla digitada na busca, com uma linha de auditoria junto.
+     *
+     * O que sobrou em memória, e por quê: `Subscription` não tem relação Prisma
+     * com `organization` (o `tenantId` é só um `String`), então não existe
+     * `where: { subscription: { status } }` para o Prisma resolver num JOIN. A
+     * saída seria SQL cru — e o `check-admin-access.mjs` o barra no admin, com
+     * exceção só para o `SELECT 1` do health. Sobra resolver os ids do status
+     * primeiro e passá-los como recorte.
+     *
+     * A diferença é de ordem de grandeza, não cosmética: antes vinham N linhas
+     * completas de `organization` (nome, slug, datas) mais N de `Subscription`;
+     * agora vem uma coluna de id por assinatura naquele status, e o banco
+     * devolve `pageSize` linhas. O `count` também virou do banco.
+     *
+     * DÍVIDA REGISTRADA: a lista de ids ainda é O(assinaturas no status).
+     * Enquanto o teto for algumas milhares, o `IN` custa menos que qualquer
+     * alternativa disponível. Passando disso, o caminho é dar a `Subscription`
+     * uma relação Prisma de verdade — o que exige FK e tropeça nas assinaturas
+     * órfãs que já existem na base (uma, medida em 07/08/2026).
      */
     const subs = await prisma.subscription.findMany({
       where: { status: { in: statusFilter } },
-      select: SUB_LIST_SELECT,
+      select: { tenantId: true },
     });
     const tenantIds = subs.map((s) => s.tenantId);
-    // A busca entra aqui, junto do recorte por id: quem filtra por status E
-    // digita um nome tem que ver a interseção, não a união.
-    const orgs = await prisma.organization.findMany({
-      where: searchWhere ? { AND: [{ id: { in: tenantIds } }, searchWhere] } : { id: { in: tenantIds } },
-      orderBy,
-      select: ORG_LIST_SELECT,
-    });
-    const subByTenant = new Map(subs.map((s) => [s.tenantId, s]));
-    // `orgs` já vem ordenado pelo banco; a assinatura órfã (organização
-    // removida) simplesmente não tem par aqui e some da lista.
-    const total = orgs.length;
-    const pageOrgs = orgs.slice(skip, skip + pageSize);
-    const memberCounts = await countMembersByOrg(pageOrgs.map((o) => o.id));
-    const items = pageOrgs.flatMap((org) => {
+    // Sem assinatura no status pedido não há o que paginar — e um `IN ()` vazio
+    // faria o banco varrer para não achar nada.
+    if (tenantIds.length === 0) return { items: [], total: 0, page, pageSize };
+
+    // A busca entra junto do recorte por id: quem filtra por status E digita um
+    // nome tem que ver a interseção, não a união.
+    const where: Prisma.organizationWhereInput = searchWhere
+      ? { AND: [{ id: { in: tenantIds } }, searchWhere] }
+      : { id: { in: tenantIds } };
+    const [total, orgs] = await Promise.all([
+      prisma.organization.count({ where }),
+      prisma.organization.findMany({
+        where,
+        orderBy,
+        skip,
+        take: pageSize,
+        select: ORG_LIST_SELECT,
+      }),
+    ]);
+
+    // A assinatura só é buscada para os ids DESTA página — é o segundo lugar
+    // onde o ramo antigo pagava pela base inteira.
+    const ids = orgs.map((o) => o.id);
+    const [pageSubs, memberCounts] = await Promise.all([
+      prisma.subscription.findMany({
+        where: { tenantId: { in: ids }, status: { in: statusFilter } },
+        select: SUB_LIST_SELECT,
+      }),
+      countMembersByOrg(ids),
+    ]);
+    const subByTenant = new Map(pageSubs.map((s) => [s.tenantId, s]));
+    // A assinatura órfã (organização removida) não tem par em `organization`, e
+    // o recorte por id já a deixou de fora — o `flatMap` fica como fecho contra
+    // a corrida de a linha sumir entre as duas queries.
+    const items = orgs.flatMap((org) => {
       const sub = subByTenant.get(org.id);
       if (!sub) return [];
       return [toListItem(org, sub, memberCounts.get(org.id) ?? 0)];
