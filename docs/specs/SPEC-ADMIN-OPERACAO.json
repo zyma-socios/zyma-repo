@@ -1038,7 +1038,7 @@
     }
   ],
   "dividas_registradas": [
-    { "id": "DIV1", "item": "RBAC no admin (AdminUser.role)", "gatilho": "a primeira pessoa de suporte que não seja sócia — ou o sprint 4, se P23 disser que cupom já exige", "razao": "quem responde ticket hoje também altera preço de plano e cria cupom", "decisao_ref": "D53" },
+    { "id": "DIV1", "item": "RBAC no admin (AdminUser.role)", "gatilho": "a primeira pessoa de suporte que não seja sócia — ou o sprint 4, se P23 disser que cupom já exige — ou a aba Financeiro (A7), o que vier primeiro", "razao": "quem responde ticket hoje também altera preço de plano e cria cupom. A partir de 07/08/2026 há um agravante: a aba Financeiro pedida pelo dono (DESIGN-ADMIN.md §A7) traz margem e repasse entre sócios, que é o primeiro conteúdo do painel que provavelmente NÃO deve ser visível para todo AdminUser. Se o Financeiro nascer antes do RBAC, nasce com esse buraco.", "decisao_ref": "D53" },
     { "id": "DIV2", "item": "Snapshot mensal de MRR e contagem por plano", "gatilho": "quando a série histórica de receita importar", "razao": "não é reconstruível do histórico do Stripe de forma barata e precisa; começar a gravar agora dá a série em seis meses" },
     { "id": "DIV3", "item": "MRR contando assentos extras", "gatilho": "quando o número for usado para decisão", "razao": "usa preço-base sem multiplicar por Subscription.quantity, documentado em business-data-access.ts:961-969" },
     { "id": "DIV4", "item": "Lock otimista nas escritas concorrentes", "gatilho": "mais de um admin operando ao mesmo tempo", "razao": "business-data-access.ts:504 — a segunda edição da mesma chave vence em silêncio" },
@@ -1046,6 +1046,21 @@
     { "id": "DIV6", "item": "Guard de acesso rodando no build, não só no lint", "gatilho": "antes do primeiro deploy que pule o lint", "razao": "check-admin-access.mjs:45-46 declara a limitação" },
     { "id": "DIV7", "item": "Tela de leitura do AdminAuditLog", "gatilho": "quando três pessoas operarem o painel sem RBAC", "razao": "a auditoria é gravada de forma imutável e fail-closed, mas não existe tela que a leia — só SQL direto" },
     { "id": "DIV8", "item": "Sprint fullstack de /clientes: paginação real com filtro + B48 (busca acento-insensível e CNPJ normalizado) + filtros de plano e período de cadastro", "gatilho": "a lista passar de uma página (>50 clínicas) ou pedido explícito do dono mantido depois da D57", "razao": "hoje só existe filtro de status, e a paginação COM filtro é feita em memória com .slice() sobre todas as assinaturas daquele status — cada filtro novo agrava o defeito em vez de somar valor. Pedido do dono em 06/08/2026 ('filtros escassos'), arbitrado para fora do sprint 5 porque é fullstack num sprint de design", "decisao_ref": "D57" }
+  ],
+  "escopo_futuro_registrado": [
+    {
+      "id": "A7",
+      "item": "Aba Financeiro do painel — DRE e/ou DFC, cadastro de custos, margem e lucro a repassar",
+      "pedido_em": "2026-08-07, pelo dono",
+      "onde_esta_escrito": "docs/DESIGN-ADMIN.md §A7 — é a fonte; não duplicar o conteúdo aqui",
+      "restricao_de_modelo": "Custo é FLUXO DE EVENTOS, não valor mensal. O dono foi explícito: crédito de IA pode acabar no meio do mês e exigir nova recarga, e cada recarga precisa de motivo, valor e data. Tabela de lançamentos primeiro; agregado mensal é leitura, nunca fonte. Cada lançamento carrega DUAS datas (competência e caixa), porque com crédito pré-pago o DRE e o DFC divergem de propósito.",
+      "antes_de_virar_sprint": [
+        "Regra de repasse é do contador, não do software — distribuição de lucros e pró-labore têm tratamento fiscal distinto. A tela calcula o disponível; não inventa a regra.",
+        "Definir quais custos são MEDIDOS (crédito de IA já tem AiUsageEvent; assinatura BRy terá equivalente pelo sprint 7 do web) e quais são DECLARADOS a mão (infra, serviços). Muda a tela inteira.",
+        "Ver DIV1: esta aba é o gatilho mais provável do RBAC."
+      ],
+      "nao_confunde_com": "Não é 'métrica de estratégia' (DESIGN-ADMIN.md §4, deixada de fora por virar ruído com poucos clientes). Isto é fato consumado — quanto entrou, quanto saiu, quanto sobrou — e vale mesmo com zero clientes, porque o custo existe antes da receita."
+    }
   ],
   "decisoes_pendentes_do_dono": [
     { "id": "P20", "sprint": 5, "feature": "5.1", "pergunta": "Entra biblioteca de gráfico agora ou os dois gráficos continuam como <div>?", "impacto": "medio", "estado": "RESOLVIDA em 31/07/2026 — virou D55: a lib ENTRA, e o trabalho foi MOVIDO do sprint 5 para o sprint 1, junto do table.tsx. Cores de série obrigatoriamente por token." },

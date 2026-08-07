@@ -117,6 +117,60 @@ Não foi pedido na reunião, mas é a lacuna mais barata do painel: **os dados j
 
 Vale mais do que parece quando forem três pessoas mexendo no mesmo painel sem RBAC — hoje qualquer admin pode alterar preço de plano e conceder entitlement, e ninguém consegue ver quem fez o quê sem abrir o banco.
 
+### A7 — Financeiro (pedido do dono, 07/08/2026)
+
+Uma aba **Financeiro** no painel, para transparência financeira entre os três
+sócios: **DRE e/ou DFC**, cadastro de custos, margem, e o lucro que deveria ser
+repassado.
+
+**O requisito que decide o modelo de dados.** O dono foi específico: crédito de
+IA pode acabar no meio do mês e precisar de nova recarga por alta demanda, e
+**cada recarga precisa ser registrada com motivo, valor e data**. Isso não é
+detalhe de tela — significa que **custo é um fluxo de eventos, não um valor
+mensal**. Modelar como "custo do mês" perde exatamente a informação que ele
+pediu: que houve três recargas em agosto e por quê. Qualquer implementação
+começa por uma tabela de lançamentos com data, categoria, valor, fornecedor e
+motivo — o agregado mensal é uma leitura, nunca a fonte.
+
+**Custos a cadastrar** (os que existem hoje, do `AGENTS.md`): crédito de IA,
+crédito de assinatura ICP-Brasil (BRy, 1,10 por documento), infraestrutura, e
+qualquer serviço que saia do free tier. Vale já prever custo fixo recorrente e
+custo variável por uso, porque os dois se comportam diferente na margem.
+
+**DRE e DFC não são a mesma coisa, e aqui a diferença morde.** DRE é competência
+(a despesa pertence ao mês em que o serviço foi consumido), DFC é caixa (ao mês
+em que o dinheiro saiu). Como o principal custo é **crédito pré-pago**, uma
+recarga feita em agosto e consumida em setembro cai em meses diferentes nos dois
+relatórios. Com receita de assinatura mensal e custo pré-pago, o DFC é o que
+responde "sobrou dinheiro?" e o DRE é o que responde "o negócio dá lucro?". Para
+decidir repasse, os dois juntos — e é por isso que o dono hesitou entre eles.
+Provavelmente a resposta é os dois, com o mesmo lançamento alimentando ambos e
+duas datas por lançamento (competência e caixa).
+
+**Três coisas que precisam de resposta antes de virar sprint:**
+
+1. **Repasse é assunto contábil, não só de software.** Distribuição de lucros e
+   pró-labore têm tratamento fiscal diferente no Brasil. A tela pode calcular o
+   valor disponível; quem define a regra do repasse é o contador. Não inventar.
+2. **Isto agrava a DIV1 (RBAC).** Hoje qualquer `AdminUser` vê tudo, e o painel
+   não tem papéis. Uma aba com margem e repasse entre sócios é o primeiro
+   conteúdo do painel que talvez não deva ser visível para todo mundo que um dia
+   tenha conta — inclusive a primeira pessoa de suporte. O gatilho da DIV1
+   ("primeira pessoa não-sócia com conta") passa a valer também para esta aba.
+3. **Entrada manual × automática.** Crédito de IA e de assinatura já deixam
+   rastro no sistema (`AiUsageEvent`, e o sprint 7 do web vai gerar o
+   equivalente para a BRy). Dá para derivar consumo automaticamente e pedir só a
+   recarga ao humano. Infra e serviços não têm rastro e são digitados. Definir
+   quais custos são medidos e quais são declarados muda a tela inteira.
+
+**Não é conflito com "métricas de estratégia" da §4.** Aquilo é métrica derivada
+sobre poucos clientes, que vira ruído. Isto é contabilidade de fato consumado:
+quanto entrou, quanto saiu, quanto sobrou. Vale com qualquer volume — inclusive
+com zero clientes, porque o custo existe antes da receita.
+
+**Posição no roadmap:** depois do A1 (suporte), que é a prioridade acordada em
+reunião. Não tem pré-requisito técnico além da tabela de lançamentos.
+
 ---
 
 ## 4. O que deixar de fora, e por quê

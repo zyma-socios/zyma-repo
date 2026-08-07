@@ -95,11 +95,18 @@ publicar para toda a base sem passar pela trilha de auditoria.
 
 ---
 
-## 4. Sprint 3 — o que ele encontra pronto
+## 4. Sprint 3 — ainda NÃO destravado (correção: eu tinha dito o contrário)
 
-**Destravado.** Depende do sprint 1 (done) e do sprint 4 do web (done).
+**`sprints[2].pre_requisito` no JSON é `7`, não `1`.** O sprint 3 (fila de
+suporte) tem busca por assunto no baseline dele — se rodar antes do sprint 7
+(busca/paginação da lista de clientes, que corrige o B48), essa segunda busca
+nasce com o mesmo defeito de acento. A própria SPEC registra a ordem:
+`sprints[6].nota_de_sequencia` diz que o sprint 7 "roda ENTRE o sprint 2 e o
+3". **Prompt pronto:** `docs/prompt-claude-code-admin-sprint-7.md`. Rode-o
+antes de tentar o sprint 3.
 
-O que mudou a favor dele nesta sessão:
+O que mudou a favor do sprint 3 nesta sessão (continua valendo, só a ordem que
+estava errada):
 
 - **O `/suporte` está exposto no nav** do app, para todos os papéis
   (`apps/web/components/dashboard/nav.ts:77`). A "decisão pendente" que o prompt
