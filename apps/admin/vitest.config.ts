@@ -9,10 +9,13 @@ import { defineConfig } from "vitest/config";
  * de dados (paginação sem desempate, debounce com estado velho) passaram por
  * três gates antes de alguém escrever um teste que os pegasse.
  *
- * Escopo deliberado: só o que roda sem banco e sem sessão — helpers puros e
- * componentes de UI. Nada aqui importa `business-data-access.ts`, que carrega
- * `server-only` e o cliente do Prisma. É por isso que o escape de curinga mora
- * em `lib/like-escape.ts`.
+ * Escopo deliberado: só o que roda sem banco e sem sessão — helpers puros,
+ * componentes de UI e, desde o sprint 2, as server actions com o Prisma
+ * DUBLADO. Continua valendo a regra que importa: nenhum teste toca banco de
+ * verdade (isso mora em `packages/db/test`, atrás de `RUN_DB_TESTS=1`). O que
+ * mudou é que a máquina de estado dos avisos — 400 × 422, publicar duas vezes,
+ * arquivar arquivado, "auditoria falhou ⇒ escrita não acontece" — deixou de ser
+ * conferível só à mão. Ver `test/avisos-acoes.test.ts` e `test/stubs`.
  */
 export default defineConfig({
   test: {
@@ -22,6 +25,18 @@ export default defineConfig({
   },
   esbuild: { jsx: "automatic" },
   resolve: {
-    alias: { "@": path.resolve(__dirname, ".") },
+    alias: {
+      "@": path.resolve(__dirname, "."),
+      /*
+       * `server-only` é um pacote-marcador que vem de dentro do `next` e não
+       * resolve fora do bundler dele — sem este alias, todo módulo de `lib/**`
+       * que carrega a marca fica intestável. Mesmo alias, mesmo motivo e mesmo
+       * formato de `apps/web/vitest.config.ts`.
+       *
+       * O alias NÃO afrouxa a fronteira que o marcador impõe: quem fiscaliza o
+       * acesso a `@repo/db` é `scripts/check-admin-access.mjs`, no `lint`.
+       */
+      "server-only": path.resolve(__dirname, "test/stubs/server-only.ts"),
+    },
   },
 });

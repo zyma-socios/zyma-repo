@@ -45,7 +45,18 @@ export type AdminAuditAction =
   | "plan.entitlement_changed"
   // Dashboard "Início" (redesign): leitura agregada de TODAS as clínicas
   // (custo de IA do mês, novos clientes, MRR, planos ativos, série mensal).
-  | "dashboard.viewed";
+  | "dashboard.viewed"
+  // Avisos de plataforma (Sprint 2). As quatro escritas ficam separadas de
+  // propósito: "publicado" é o ato que alcança a base inteira de clientes, e
+  // achatá-lo num "updated" genérico tiraria da trilha justamente a linha que
+  // alguém vai procurar primeiro. Enquanto o painel não tiver RBAC (DIV1),
+  // saber QUEM publicou é a única mitigação real de um admin comprometido
+  // mandando link de phishing para todas as clínicas de uma vez.
+  | "announcements.listed"
+  | "announcement.created"
+  | "announcement.updated"
+  | "announcement.published"
+  | "announcement.archived";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */

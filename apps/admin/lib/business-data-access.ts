@@ -1,20 +1,31 @@
 import "server-only";
 import { prisma, Prisma, type SubscriptionStatus } from "@repo/db";
 import {
+  ANNOUNCEMENT_PAGE_SIZE,
   ENTITLEMENT_KEYS,
   PLANS,
   PLAN_IDS,
   ZERO_ENTITLEMENTS,
+  avisoNoAr,
+  clinicaNoSegmento,
   decodeEntitlementValue,
   encodeEntitlementValue,
+  parseAudience,
   planEntitlementsFromCatalog,
+  type AnnouncementAudience,
+  type AnnouncementRow,
+  type AnnouncementState,
   type BillingInterval,
   type ClientSortBy,
+  type ClinicaSegmento,
   type EntitlementKey,
   type EntitlementSource,
   type EntitlementValue,
+  type ListAnnouncementsInput,
+  type ListAnnouncementsResult,
   type PlanId,
   type ResolvedEntitlements,
+  type SaveAnnouncementInput,
   type SortDirection,
 } from "@repo/contracts";
 import { recordAdminAudit } from "./admin-audit";
@@ -1151,6 +1162,434 @@ export async function readDashboardMetrics(
     mrrCents,
     planUsage,
     newClientsByMonth,
+  };
+}
+
+/* ── Avisos de plataforma (Sprint 2, D50/D56/P21) ─────────────────────── */
+
+/**
+ * O aviso não existe (id de link velho, ou apagado por outro caminho). Erro de
+ * NEGÓCIO tipado, para a action devolver 404 em vez de 500 cru.
+ */
+export class AnnouncementNotFoundError extends Error {
+  constructor(readonly id: string) {
+    super(`Aviso não encontrado: ${id}`);
+    this.name = "AnnouncementNotFoundError";
+  }
+}
+
+/**
+ * O aviso não está no estado que a operação exige (publicar o que já foi
+ * publicado ou arquivado). 422 na action — a forma está certa, o pedido é que
+ * não faz sentido para este estado.
+ */
+export class AnnouncementStateError extends Error {
+  constructor(
+    readonly id: string,
+    readonly estadoAtual: AnnouncementState,
+  ) {
+    super(`Aviso ${id} está em ${estadoAtual}`);
+    this.name = "AnnouncementStateError";
+  }
+}
+
+const ANNOUNCEMENT_SELECT = {
+  id: true,
+  title: true,
+  body: true,
+  linkLabel: true,
+  linkUrl: true,
+  kind: true,
+  state: true,
+  audience: true,
+  startsAt: true,
+  endsAt: true,
+  createdAt: true,
+} satisfies Prisma.AnnouncementSelect;
+
+/**
+ * O plano e o status de CADA clínica existente, numa tacada.
+ *
+ * Duas queries e o join em memória, pelo mesmo motivo de `readOrganizations`:
+ * `Subscription` não tem relação Prisma com `organization` (o `tenantId` é só
+ * um `String`). Clínica sem assinatura entra com os dois campos nulos — ela
+ * existe, está em onboarding, e só é alcançada por `TODOS`.
+ *
+ * Uma tacada e não uma query por aviso: a página tem 20 linhas e cada uma
+ * precisa da sua contagem de alcance. Vinte `count` com `IN (…)` seriam vinte
+ * idas ao banco para responder a mesma pergunta com recortes diferentes.
+ */
+async function carregarSegmentos(): Promise<ClinicaSegmento[]> {
+  const [orgs, subs] = await Promise.all([
+    prisma.organization.findMany({ select: { id: true } }),
+    prisma.subscription.findMany({ select: { tenantId: true, plan: true, status: true } }),
+  ]);
+  const subByTenant = new Map(subs.map((s) => [s.tenantId, s]));
+  return orgs.map((o) => {
+    const sub = subByTenant.get(o.id);
+    return {
+      plan: (sub?.plan ?? null) as PlanId | null,
+      status: sub?.status ?? null,
+    };
+  });
+}
+
+/**
+ * Quantas clínicas o segmento alcança.
+ *
+ * Roda `clinicaNoSegmento` — a MESMA função que o `apps/web` usa para decidir se
+ * o aviso entra no sino. É isso que faz a contagem mostrada antes de confirmar
+ * ser uma promessa e não uma estimativa: se ela dissesse 12 por um caminho e a
+ * entrega alcançasse 9 por outro, o número na tela seria pior que nenhum número.
+ */
+function contarAlcance(audience: AnnouncementAudience, segmentos: ClinicaSegmento[]): number {
+  return segmentos.reduce((n, c) => (clinicaNoSegmento(audience, c) ? n + 1 : n), 0);
+}
+
+/**
+ * Contagem de leitura por aviso — AGREGADA, nunca a lista de quem.
+ *
+ * `groupBy` com `_count` é o formato certo aqui e também o limite do que o
+ * painel pode saber: `AnnouncementRead` guarda `userId`, que é dado de tenant,
+ * e o admin não vê dado de tenant nominal. O GRANT de produção reforça isso
+ * pelo banco (só SELECT, nada de escrita — ver prisma/sql/grant-admin-write.sql).
+ */
+async function contarLeituras(ids: string[]): Promise<Map<string, number>> {
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.announcementRead.groupBy({
+    by: ["announcementId"],
+    where: { announcementId: { in: ids } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.announcementId, r._count._all]));
+}
+
+type AnnouncementRowDb = Prisma.AnnouncementGetPayload<{ select: typeof ANNOUNCEMENT_SELECT }>;
+
+function toAnnouncementRow(
+  row: AnnouncementRowDb,
+  segmentos: ClinicaSegmento[],
+  leituras: number,
+  agora: Date,
+): AnnouncementRow {
+  // `audience` é `Json`, ou seja, `unknown` em runtime: linha gravada por outra
+  // versão do código — ou editada à mão no banco — chega aqui como qualquer
+  // coisa. `null` significa "não sei para quem isto vale", e a UI mostra isso em
+  // vez de fingir um alcance.
+  const audience = parseAudience(row.audience);
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    linkLabel: row.linkLabel,
+    linkUrl: row.linkUrl,
+    kind: row.kind,
+    state: row.state,
+    audience,
+    startsAtISO: row.startsAt.toISOString(),
+    endsAtISO: row.endsAt?.toISOString() ?? null,
+    clinicasAlcancadas: audience ? contarAlcance(audience, segmentos) : 0,
+    leituras,
+    noAr: avisoNoAr(row, agora),
+  };
+}
+
+export interface ReadAnnouncementsInput extends ListAnnouncementsInput {
+  adminUserId: string;
+}
+
+/**
+ * Lista os avisos com filtro, busca, ordenação e paginação REAL no banco (US4).
+ *
+ * TABELAS: `Announcement`, `AnnouncementRead` (só contagem), `organization` e
+ * `Subscription` (para o alcance). Nenhuma clínica.
+ *
+ * A busca é sobre o TÍTULO. O corpo fica de fora não por segurança — ele é
+ * conteúdo da Zyma, não da clínica — mas porque um `contains` sobre 2.000
+ * caracteres a cada tecla digitada é trabalho gratuito para o banco, e quem
+ * procura um aviso procura pelo título dele.
+ */
+export async function readAnnouncements(
+  input: ReadAnnouncementsInput,
+): Promise<ListAnnouncementsResult> {
+  const pageSize = ANNOUNCEMENT_PAGE_SIZE;
+  const { q, state, kind, ord, page: paginaPedida } = input;
+
+  // Mesmo escape de curinga da busca de clientes: o `contains` do Prisma vira
+  // `ILIKE '%' || $1 || '%'` e NÃO escapa `%`/`_`. Sem isto, `?q=%` casaria com
+  // a tabela inteira — resultado mentiroso, mais um full scan por tecla.
+  const termo = q ? escapeLikeWildcards(q) : null;
+  const where: Prisma.AnnouncementWhereInput = {
+    ...(state ? { state } : {}),
+    ...(kind ? { kind } : {}),
+    ...(termo ? { title: { contains: termo, mode: "insensitive" } } : {}),
+  };
+
+  // O `{ id: "asc" }` de desempate pela mesma razão de `readOrganizations`: sem
+  // ele, duas linhas com o mesmo `createdAt` não têm ordem definida e uma pode
+  // aparecer em duas páginas enquanto outra some.
+  const orderBy: Prisma.AnnouncementOrderByWithRelationInput[] =
+    ord === "antigos"
+      ? [{ createdAt: "asc" }, { id: "asc" }]
+      : ord === "inicio"
+        ? [{ startsAt: "desc" }, { id: "asc" }]
+        : [{ createdAt: "desc" }, { id: "asc" }];
+
+  // Auditoria ANTES da leitura (US4, fail-closed) — inclusive do que foi
+  // filtrado: saber O QUE alguém procurou é metade do valor da trilha.
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "announcements.listed",
+    metadata: {
+      page: paginaPedida,
+      pageSize,
+      ord,
+      ...(state ? { state } : {}),
+      ...(kind ? { kind } : {}),
+      ...(q ? { search: q } : {}),
+    },
+  });
+
+  const total = await prisma.announcement.count({ where });
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // Página EFETIVA: pedir a 9 de uma lista com 2 devolve a última em vez de uma
+  // tela vazia sem explicação. Mesmo contrato da listagem de suporte.
+  const page = Math.min(paginaPedida, totalPages);
+
+  const rows = await prisma.announcement.findMany({
+    where,
+    orderBy,
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+    select: ANNOUNCEMENT_SELECT,
+  });
+
+  const [segmentos, leituras] = await Promise.all([
+    carregarSegmentos(),
+    contarLeituras(rows.map((r) => r.id)),
+  ]);
+  const agora = new Date();
+
+  return {
+    rows: rows.map((r) => toAnnouncementRow(r, segmentos, leituras.get(r.id) ?? 0, agora)),
+    total,
+    page,
+    pageSize,
+    totalPages,
+  };
+}
+
+/**
+ * Quantas clínicas um segmento alcança AGORA — a contagem que a UI mostra na
+ * prévia do editor e na confirmação de publicar.
+ *
+ * Sem auditoria própria de propósito: não devolve dado de clínica nenhuma, só um
+ * inteiro derivado de contagens. A leitura auditada da tela já aconteceu em
+ * `readAnnouncements`, e uma linha de trilha por tecla mexida no seletor de
+ * audiência afogaria a trilha no ruído que ela existe para deixar visível.
+ */
+export async function countAudienceReach(audience: AnnouncementAudience): Promise<number> {
+  return contarAlcance(audience, await carregarSegmentos());
+}
+
+export interface WriteAnnouncementInput extends SaveAnnouncementInput {
+  adminUserId: string;
+}
+
+export interface WrittenAnnouncement {
+  id: string;
+  state: AnnouncementState;
+  clinicasAlcancadas: number;
+  /** Editou um aviso que JÁ ESTAVA no ar? A UI avisa que quem leu não verá. */
+  jaEstavaPublicado: boolean;
+}
+
+/**
+ * Cria ou atualiza um aviso, com a auditoria na MESMA transação (G3).
+ *
+ * TABELAS: `Announcement`, `AdminAuditLog`. Nenhuma clínica.
+ *
+ * Editar um aviso JÁ PUBLICADO é permitido — e a SPEC é explícita nisso — mas
+ * quem já leu não vê a correção, porque `AnnouncementRead` marca o AVISO, não a
+ * versão dele. Por isso a transação devolve `jaEstavaPublicado`: a UI precisa
+ * dizer isso na hora, senão alguém "corrige" um aviso achando que corrigiu para
+ * todo mundo. O estado anterior também vai para o metadata da trilha.
+ *
+ * Sem lock otimista (dívida DIV4): duas edições concorrentes do mesmo aviso →
+ * a segunda vence. Aceitável num painel de dois operadores, e registrado como
+ * tal no AuditLog em vez de simular uma garantia que não existe.
+ *
+ * O estado NÃO é tocado aqui: salvar rascunho não publica, e salvar um aviso no
+ * ar não o tira do ar. Publicar e arquivar são atos próprios, com trilha própria.
+ */
+export async function writeAnnouncement(
+  input: WriteAnnouncementInput,
+): Promise<WrittenAnnouncement> {
+  const { adminUserId, id, ...campos } = input;
+  const dados = {
+    title: campos.title,
+    body: campos.body,
+    linkLabel: campos.linkLabel,
+    linkUrl: campos.linkUrl,
+    kind: campos.kind,
+    audience: campos.audience,
+    startsAt: campos.startsAt,
+    endsAt: campos.endsAt,
+  };
+
+  const row = await prisma.$transaction(async (tx) => {
+    if (id === null) {
+      const criado = await tx.announcement.create({
+        data: { ...dados, createdByAdminId: adminUserId },
+        select: { id: true, state: true },
+      });
+      await recordAdminAudit(
+        {
+          adminUserId,
+          action: "announcement.created",
+          metadata: { announcementId: criado.id, ...metadataDoAviso(campos) },
+        },
+        tx,
+      );
+      return { ...criado, jaEstavaPublicado: false };
+    }
+
+    const anterior = await tx.announcement.findUnique({
+      where: { id },
+      select: { id: true, state: true },
+    });
+    if (!anterior) throw new AnnouncementNotFoundError(id);
+
+    const atualizado = await tx.announcement.update({
+      where: { id },
+      data: dados,
+      select: { id: true, state: true },
+    });
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "announcement.updated",
+        metadata: {
+          announcementId: id,
+          estadoNaEdicao: anterior.state,
+          ...metadataDoAviso(campos),
+        },
+      },
+      tx,
+    );
+    return { ...atualizado, jaEstavaPublicado: anterior.state === "PUBLICADO" };
+  });
+
+  return {
+    id: row.id,
+    state: row.state,
+    jaEstavaPublicado: row.jaEstavaPublicado,
+    clinicasAlcancadas: await countAudienceReach(campos.audience),
+  };
+}
+
+/**
+ * Publica um aviso: `RASCUNHO` → `PUBLICADO`, com auditoria atômica.
+ *
+ * Só rascunho publica. Republicar o que já está no ar seria um no-op com cara de
+ * ação, e "publicar" o que foi arquivado ressuscitaria um aviso que alguém tirou
+ * do ar de propósito — os dois viram 422 (`AnnouncementStateError`).
+ *
+ * A contagem de clínicas alcançadas volta junto porque é ela que a UI mostrou na
+ * confirmação, e o número é recalculado AQUI: entre abrir o diálogo e confirmar,
+ * uma clínica pode ter entrado ou mudado de plano.
+ */
+export async function publishAnnouncement(input: {
+  adminUserId: string;
+  id: string;
+}): Promise<{ clinicasAlcancadas: number }> {
+  const audience = await prisma.$transaction(async (tx) => {
+    const atual = await tx.announcement.findUnique({
+      where: { id: input.id },
+      select: { id: true, state: true, audience: true, startsAt: true, endsAt: true },
+    });
+    if (!atual) throw new AnnouncementNotFoundError(input.id);
+    if (atual.state !== "RASCUNHO") throw new AnnouncementStateError(input.id, atual.state);
+
+    await tx.announcement.update({
+      where: { id: input.id },
+      data: { state: "PUBLICADO" },
+      select: { id: true },
+    });
+    await recordAdminAudit(
+      {
+        adminUserId: input.adminUserId,
+        action: "announcement.published",
+        metadata: {
+          announcementId: input.id,
+          audience: atual.audience as Prisma.InputJsonValue,
+          startsAt: atual.startsAt.toISOString(),
+          endsAt: atual.endsAt?.toISOString() ?? null,
+        },
+      },
+      tx,
+    );
+    return parseAudience(atual.audience);
+  });
+
+  return { clinicasAlcancadas: audience ? await countAudienceReach(audience) : 0 };
+}
+
+/**
+ * Arquiva um aviso: some do app dos usuários no próximo render, mas a LINHA
+ * permanece — a trilha de auditoria referencia o id, e um aviso apagado deixaria
+ * a trilha apontando para o nada.
+ *
+ * Arquivar o que já está arquivado é 422; arquivar rascunho é permitido (é o
+ * jeito de aposentar um rascunho sem apagá-lo).
+ */
+export async function archiveAnnouncement(input: {
+  adminUserId: string;
+  id: string;
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const atual = await tx.announcement.findUnique({
+      where: { id: input.id },
+      select: { id: true, state: true },
+    });
+    if (!atual) throw new AnnouncementNotFoundError(input.id);
+    if (atual.state === "ARQUIVADO") throw new AnnouncementStateError(input.id, atual.state);
+
+    await tx.announcement.update({
+      where: { id: input.id },
+      data: { state: "ARQUIVADO" },
+      select: { id: true },
+    });
+    await recordAdminAudit(
+      {
+        adminUserId: input.adminUserId,
+        action: "announcement.archived",
+        metadata: { announcementId: input.id, estadoAnterior: atual.state },
+      },
+      tx,
+    );
+  });
+}
+
+/**
+ * O que da escrita entra no metadata da trilha.
+ *
+ * O CORPO não entra, e a omissão é deliberada: ele tem até 2.000 caracteres e
+ * copiá-lo em cada edição encheria a `AdminAuditLog` — que é append-only e vive
+ * para sempre — de texto que já está na linha do aviso. O que a trilha precisa
+ * responder é "para quem isto foi, em que janela, e havia link" — e o link entra
+ * INTEIRO, porque é o campo que um admin comprometido usaria para phishing e é
+ * ele que uma investigação vai procurar.
+ */
+function metadataDoAviso(campos: Omit<SaveAnnouncementInput, "id">): Prisma.JsonObject {
+  return {
+    title: campos.title,
+    kind: campos.kind,
+    audience: campos.audience,
+    startsAt: campos.startsAt.toISOString(),
+    endsAt: campos.endsAt?.toISOString() ?? null,
+    linkUrl: campos.linkUrl,
+    linkLabel: campos.linkLabel,
   };
 }
 

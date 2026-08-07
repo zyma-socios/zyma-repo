@@ -6,6 +6,7 @@ import {
   type SortDirection,
   type SubscriptionStatus,
 } from "@repo/contracts";
+import { criarNavegacaoEmVoo } from "@/lib/navegacao-em-voo";
 
 /**
  * Estado da lista de clientes — e ele mora na URL, não em React.
@@ -104,131 +105,34 @@ export function buildClientsHref(state: Partial<ClientsListState>): string {
  * Use dentro de handlers, nunca no corpo do render (não existe no servidor).
  */
 export function estadoDaUrlAgora(): ClientsListState {
-  const params = new URLSearchParams(window.location.search);
-  return parseClientsState((chave) => params.get(chave));
+  return nav.estadoDaUrlAgora();
 }
 
 /* ── Navegação em voo ──────────────────────────────────────────────────── */
 
 /**
- * A ÚLTIMA intenção de navegação, enquanto ela ainda não commitou.
+ * A intenção de navegação em voo desta lista.
  *
- * Por que isto existe: no Next 16 o `push`/`replace` roda dentro de um
- * `startTransition`, e quem escreve em `window.history` é um
- * `useInsertionEffect` que só dispara no COMMIT da transição
- * (`app-router.js`, `HistoryUpdater`). Entre disparar e commitar existe o
- * round-trip inteiro do servidor — piso medido de ~255ms nesta tela, sendo
- * 149ms só o INSERT de auditoria.
+ * O mecanismo (as três guardas, o TTL, o listener de `popstate` e a razão de
+ * cada um) mora em `lib/navegacao-em-voo.ts` — ele saiu daqui quando a tela de
+ * avisos passou a precisar do mesmo comportamento, e um SEGUNDO mecanismo com a
+ * mesma intenção é como as duas telas divergiriam no detalhe que ninguém testa.
  *
- * Nessa janela, `window.location` ainda é a URL ANTIGA. Quem montar um destino
- * a partir dela descarta o que o usuário acabou de pedir — e o caso que o gate
- * provou não é sequer uma corrida: digitar, sair do campo (o blur despacha a
- * busca) e clicar no cabeçalho de ordenação perde o termo SEMPRE, porque os
- * ~100ms entre `mousedown` e `click` cabem inteiros dentro do round-trip.
- *
- * `origemUrl` é o que torna isto seguro: se a URL do navegador ainda é aquela
- * de onde a navegação partiu, ela está em voo e o pendente vale. Se mudou —
- * porque commitou, ou porque o usuário usou voltar/avançar — o pendente virou
- * passado e é descartado.
+ * O que fica aqui é só o que é DESTA lista: como ler a URL dela e como montar
+ * o href dela. As funções exportadas abaixo mantêm os nomes originais porque
+ * são a superfície que os controles e os testes de regressão conhecem.
  */
-type NavegacaoPendente = {
-  /** URL de onde a navegação partiu. */
-  origemUrl: string;
-  /** URL que ela pediu — chegar nela significa que commitou. */
-  destinoUrl: string;
-  state: ClientsListState;
-  criadoEm: number;
-};
-
-let pendente: NavegacaoPendente | null = null;
-
-/**
- * Teto de vida da intenção — e ele é BACKSTOP, não a guarda principal.
- *
- * Começou em 1,5s, calibrado contra o piso medido do round-trip (~255ms). O
- * gate mostrou que piso não diz nada sobre cauda: este painel roda contra um
- * Neon que suspende conexão por inatividade, e cada leitura carrega um INSERT
- * de auditoria (149ms medidos). A primeira busca da sessão — conexão fria,
- * função fria — é a candidata natural a passar de 1,5s, e é a primeira coisa
- * que alguém faz ao abrir a tela. Com o teto curto, o termo digitado era
- * descartado exatamente quando a tela demorava, que é quando a pessoa mais
- * mexe em outro controle.
- *
- * Dez segundos porque quem realmente descarta a intenção são as outras duas
- * guardas — consumo no destino e `popstate` —, e as duas agora rodam a partir
- * de QUALQUER controle da lista montado (`useSincronizaListaUrl`). O teto só
- * existe para o caso em que nenhuma delas viu nada acontecer, e aí é melhor
- * ele ser largo o bastante para não atropelar uma navegação lenta legítima.
- */
-const TTL_MS = 10_000;
-
-function urlAtual(): string {
-  return `${window.location.pathname}${window.location.search}`;
-}
-
-/**
- * Voltar/avançar do navegador mata a intenção na hora.
- *
- * Sem isto, a guarda por URL não distingue "ainda não commitou" de "voltei
- * para cá" — as duas situações têm o mesmo texto de URL. O listener é global e
- * instalado uma vez; não depende de componente montado nem de re-render, que
- * era a fragilidade das outras duas defesas.
- */
-let observadorInstalado = false;
-
-function instalarObservadorDeHistorico(): void {
-  if (observadorInstalado || typeof window === "undefined") return;
-  observadorInstalado = true;
-  window.addEventListener("popstate", () => {
-    pendente = null;
-  });
-}
-
-/**
- * A intenção ainda está em voo?
- *
- * Comparar só `origemUrl === urlAtual()` NÃO basta, e essa foi a falha que o
- * gate provou: texto de URL não é identidade de navegação. Sem consumir a
- * intenção no commit, ela vira imortal — ordenar, voltar para a lista pelo
- * menu ou pelo detalhe, e a ordenação abandonada ressuscitava sozinha num
- * `replace`, sem nem criar entrada no histórico para desfazer.
- *
- * São três saídas, e cada uma mata um caminho:
- */
-function pendenteEmVoo(): boolean {
-  if (!pendente) return false;
-
-  // 1. Expirou: nenhuma navegação real demora isto.
-  if (Date.now() - pendente.criadoEm > TTL_MS) {
-    pendente = null;
-    return false;
-  }
-
-  const url = urlAtual();
-
-  // 2. Chegou ao destino: a intenção cumpriu o papel e morre aqui. É o que
-  //    impede a ressurreição quando o usuário volta à URL de origem depois.
-  if (url === pendente.destinoUrl) {
-    pendente = null;
-    return false;
-  }
-
-  // 3. Saiu da origem sem ser para o destino: voltar/avançar, outra rota,
-  //    redirect. A intenção não vale para um recorte que não é o dela.
-  if (url !== pendente.origemUrl) {
-    pendente = null;
-    return false;
-  }
-
-  return true;
-}
+const nav = criarNavegacaoEmVoo<ClientsListState>({
+  parse: parseClientsState,
+  build: buildClientsHref,
+});
 
 /**
  * Estado que os controles devem usar para montar o PRÓXIMO destino: o que está
  * em voo, se houver, senão o da URL. Sempre no cliente, sempre em handler.
  */
 export function estadoAtualDaLista(): ClientsListState {
-  return pendenteEmVoo() && pendente ? pendente.state : estadoDaUrlAgora();
+  return nav.estadoAtual();
 }
 
 /**
@@ -237,11 +141,7 @@ export function estadoAtualDaLista(): ClientsListState {
  * de o servidor responder.
  */
 export function proximoHref(patch: Partial<ClientsListState>): string {
-  const state = { ...estadoAtualDaLista(), ...patch };
-  const destinoUrl = buildClientsHref(state);
-  instalarObservadorDeHistorico();
-  pendente = { origemUrl: urlAtual(), destinoUrl, state, criadoEm: Date.now() };
-  return destinoUrl;
+  return nav.proximoHref(patch);
 }
 
 /**
@@ -249,7 +149,7 @@ export function proximoHref(patch: Partial<ClientsListState>): string {
  * intenção no commit, em vez de esperar o próximo controle tropeçar nela.
  */
 export function sincronizarNavegacaoPendente(): void {
-  pendenteEmVoo();
+  nav.sincronizar();
 }
 
 /**
@@ -257,7 +157,7 @@ export function sincronizarNavegacaoPendente(): void {
  * herda o que ficou pendurado da visita anterior — e pelos testes entre casos.
  */
 export function limparNavegacaoPendente(): void {
-  pendente = null;
+  nav.limpar();
 }
 
 /**

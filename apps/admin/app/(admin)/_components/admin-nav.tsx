@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Building2, CreditCard, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Building2, CreditCard, Megaphone, type LucideIcon } from "lucide-react";
 import { cn } from "@repo/ui/cn";
 
 /**
@@ -43,6 +43,15 @@ const NAV_ITEMS: readonly NavItem[] = [
     label: "Planos",
     icon: CreditCard,
     isActive: (p) => p.startsWith("/planos"),
+  },
+  // Sprint 2: o nav vai de 3 para 4 itens. "Avisos" fica por último porque é a
+  // tela de menor frequência das quatro — o dia a dia do painel é Início e
+  // Clientes, e publicar aviso é evento, não rotina.
+  {
+    href: "/avisos",
+    label: "Avisos",
+    icon: Megaphone,
+    isActive: (p) => p.startsWith("/avisos"),
   },
 ];
 
