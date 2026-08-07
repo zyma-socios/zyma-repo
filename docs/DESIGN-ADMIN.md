@@ -29,7 +29,7 @@ Três itens de navegação, quatro telas (o detalhe do cliente não está na nav
 | `/clientes/[id]` | Organização, assinatura, uso do período, contagem de assentos, custo de API, capacidades com origem, histórico de plano | **Uma coisa só:** editar exceção de entitlement |
 | `/planos` | Preço mensal/anual por plano, badge de sincronia com Stripe, capacidades | Editar preço (cria Price novo — irreversível) e capacidade |
 
-**O que já está pronto e o Yan achava que faltava:** paginação existe (`@repo/ui/pagination`, 50 por página, estado na URL) e filtro por status existe (5 status + "Todos"). O que **não** existe é **busca por texto** — `searchParams` só aceita `{ status, p }` — e ordenação clicável (é `createdAt desc` fixo).
+**O que já está pronto e o Yan achava que faltava:** paginação existe (`@repo/ui/pagination`, 50 por página, estado na URL) e filtro por status existe (5 status + "Todos"). O que **não** existia era **busca por texto** e **ordenação clicável** — ambas entregues no **sprint 1 da `SPEC-ADMIN-OPERACAO`** (done em 06/08/2026), junto do `table.tsx`. ⚠️ Duas ressalvas vivas sobre elas: a busca é **acento-sensível** e só encontra CNPJ **com pontuação** (**B48**, em `docs/BUGS.md`), e a paginação **com filtro** continua sendo feita **em memória** com `.slice()`. As duas estão agrupadas na dívida **DIV8**, com gatilho de volume — ver **D57**.
 
 **Sobre as métricas mencionadas na call.** Três das quatro existem; uma não:
 
@@ -141,7 +141,7 @@ O que falta, em ordem de impacto visual por esforço:
 
 **Densidade e hierarquia na tabela de clientes.** É o coração do painel e hoje é uma `<table>` nativa reescrita à mão, porque `packages/ui` não tem `table.tsx`. Criar esse componente é o item de maior alavancagem do documento inteiro: resolve o admin **e** fica disponível para o `apps/web`, que também vai precisar. Cabeçalho fixo, zebra sutil, alinhamento numérico à direita, célula de status como badge, linha inteira clicável com estado de foco visível.
 
-**Os gráficos.** Hoje são `<div>` com `width`/`height` calculados em React — não existe biblioteca de gráfico em nenhum `package.json` do monorepo. Isso é uma decisão em aberto, não um defeito: as barras funcionam, são leves e não custam bundle. A pergunta é se o painel vai querer tooltip, eixo, série múltipla e comparação de período. Se vai, entre com uma biblioteca agora e não depois — trocar dez gráficos improvisados por uma lib é retrabalho garantido. Se o painel vai continuar com dois gráficos simples, as `div` estão ótimas e a lib é peso morto. **Decida isso antes de A1**, porque a tela de suporte provavelmente vai querer um gráfico de tickets por semana.
+**Os gráficos.** ✅ **Decidido e feito.** Eram `<div>` com `width`/`height` calculados em React; a pergunta era se o painel ia querer tooltip, eixo, série múltipla e comparação de período. A resposta foi **sim**: a **D55** (31/07/2026) trouxe biblioteca de gráfico, o wrapper vive em `packages/ui`, as variáveis de série estão no `theme.css` (light e dark), e o **sprint 1 da `SPEC-ADMIN-OPERACAO`** (done em 06/08) já migrou os dois gráficos do Início. O que resta valendo é a regra: **cor de série vem de token, nunca literal**, e ninguém instala uma segunda lib — visualização nova usa o wrapper existente.
 
 **Cards de KPI.** Os quatro do topo são o primeiro contato com o painel. Falta variação: o número sozinho não diz se está bom. Comparação com o período anterior (que já está calculada para o custo de API) e uma seta de direção resolvem quase tudo. Cuidado com uma armadilha de produto: seta verde em "Gastos" é ambígua — gasto subindo pode ser bom (mais uso) ou ruim (custo fora de controle). Rotule a direção, não a cor.
 
@@ -157,7 +157,7 @@ Sobre a ordem: **faça o `table.tsx` primeiro.** Ele desbloqueia a tela de clien
 
 | Onda | Itens | Por quê nesta ordem |
 |---|---|---|
-| **0** | `packages/ui/src/table.tsx` · decisão sobre biblioteca de gráfico | Desbloqueiam três telas. Decidir a lib depois de construir gráficos improvisados é retrabalho |
+| **0** ✅ | `packages/ui/src/table.tsx` · ~~decisão sobre biblioteca de gráfico~~ → **D55, lib dentro** | Desbloqueiam três telas. Decidir a lib depois de construir gráficos improvisados é retrabalho. **Entregue no sprint 1 da `SPEC-ADMIN-OPERACAO`, done em 06/08/2026** |
 | **1** | A1 — suporte e ouvidoria (modelo + entrada no `apps/web` + lista e thread no admin) | Prioridade explícita dos três. Sem o canal no `apps/web`, a aba nasce vazia |
 | **2** | A2 — membros da clínica, reenviar verificação, reset de senha, convites pendentes, ressincronizar Stripe | Resolve o cenário real de "não consigo entrar", que hoje não tem saída quando o e-mail falha |
 | **3** | A3 — busca, ordenação e correção da paginação com filtro · A6 — tela de auditoria | Baratos, e a auditoria só existe pela metade hoje |
@@ -170,7 +170,7 @@ Sobre a ordem: **faça o `table.tsx` primeiro.** Ele desbloqueia a tela de clien
 
 ## 7. Decisões que dependem de você
 
-1. **Biblioteca de gráfico agora ou nunca?** Se o painel vai crescer em visualização, entre com ela na Onda 0. Se vão continuar dois gráficos simples, as `div` atuais bastam e a lib é peso morto.
+1. ~~**Biblioteca de gráfico agora ou nunca?**~~ ✅ **Respondida em 31/07/2026 → D55: entra.** Wrapper em `packages/ui`, cores de série por token, e o trabalho foi feito no **sprint 1** da `SPEC-ADMIN-OPERACAO` (done em 06/08) em vez de esperar a revisão de design. Ver §5.
 2. **Canal de suporte: dentro do app ou WhatsApp?** Hoje o canal real é o WhatsApp do Eduardo. Um sistema de ticket que ninguém usa é pior que nada. Se a decisão for manter o WhatsApp, A1 vira "registrar manualmente no admin o que chegou por fora" — desenho bem diferente e mais barato.
 3. **Cupom: leitura só, ou criar pela UI também?** Recomendo leitura e desativação. Cada campo de cupom do Stripe é uma chance de errar sem perceber.
 4. **Ressincronizar assinatura com o Stripe entra na Onda 2?** É o que destrava o cenário do bug B4 sem esperar o webhook funcionar.

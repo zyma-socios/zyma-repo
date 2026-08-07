@@ -73,7 +73,7 @@
       "decisao": "`body` é TEXTO PURO — nunca markdown, nunca HTML. O link opcional vive em dois campos próprios (`linkLabel` e `linkUrl`), que andam juntos ou não existem.",
       "razao": "O corpo é renderizado no app de TODA a base — é o vetor de XSS armazenado de maior alcance do painel. Texto puro escapado por JSX elimina a classe inteira na raiz, em vez de sanitizar depois. O link em campo próprio permite validar a URL com `new URL()` e aceitar só `https:`, barrando `javascript:` e `data:`.",
       "dono": "Zyma (05/08/2026)",
-      "aviso_de_reconstrucao": "Entrada RECONSTRUÍDA em 06/08/2026 a partir do espelho .md, depois de um `git checkout` acidental descartar a versão original do .json no working tree. Os campos do schema (linkLabel/linkUrl e os doc-comments) foram recuperados FIÉIS ao espelho; título, decisão e razão foram reescritos a partir do que ele documenta. Quem escreveu a decisão original precisa revisar."
+      "nota_de_reconstrucao": "Entrada reconstruída em 06/08/2026 a partir do espelho .md, depois de um `git checkout` acidental descartar a versão original do .json no working tree — os campos do schema vieram FIÉIS, e título, decisão e razão foram reescritos a partir do que o espelho documenta. CONFERIDA E CONFIRMADA pelo dono no mesmo dia: bate com o que ele decidiu em 05/08. Não é mais pendência."
     },
     {
       "id": "D53",
@@ -82,6 +82,15 @@
       "razao": "Hoje quem responde ticket também altera preço de plano, concede entitlement e — a partir do sprint 4 — cria cupom. Com três sócios é aceitável; com a primeira contratação, não.",
       "consequencia": "Dívida DIV1, com gatilho explícito. Ver também P23: o sprint de cupom pode já justificar antecipar.",
       "dono": "Zyma (29/07/2026)"
+    },
+    {
+      "id": "D57",
+      "titulo": "Filtros novos em /clientes NÃO entram no sprint 5 — viram DIV8 com gatilho de volume",
+      "decisao": "O pedido de 06/08 ('filtros escassos' em /clientes, que hoje só filtra por status) fica FORA do sprint 5 e vira dívida DIV8. Do que o dono reportou naquele dia, o sprint 5 leva só a contagem total visível — que é apresentação, não consulta.",
+      "razao": "Três motivos, em ordem de peso. (1) NATUREZA: filtro por plano e por período de cadastro exige estender ListClientsSchema e a query do Prisma — é fullstack. O sprint 5 tem design-review como evaluator, coder frontend e nenhum gate de backend. Enfiar mudança de consulta no meio de uma revisão de design é o mesmo erro que a nota_de_sequencia do sprint 1 evitou ao mover o gráfico para FORA do sprint de design. (2) BASELINE: são 27 clínicas e uma página só. Filtro que reparte 27 linhas em três grupos não resolve nada que o olho não resolva na mesma tela — e há forte suspeita de que o que o dono sentiu como falta de filtro foi, na verdade, não saber o tamanho da lista, que é o defeito real e está corrigido no sprint 5. Prometer filtro antes de a lista doer é otimizar sem medida. (3) CUSTO CONJUNTO: os filtros tocam o mesmo arquivo do B48 (busca acento-sensível, CNPJ só encontrável com pontuação) e da paginação com filtro, que hoje é feita EM MEMÓRIA — busca todas as assinaturas do status e faz .slice(). Somar um segundo filtro em cima desse desenho multiplica o defeito em vez de somar. Os três andam juntos ou não andam.",
+      "gatilho": "A lista de clientes passar de uma página (mais de 50 clínicas), OU o dono pedir explicitamente mesmo assim. No dia em que qualquer um dos dois acontecer, abre-se um sprint fullstack com a ordem: paginação real com filtro → B48 (busca acento-insensível e CNPJ normalizado) → filtros de plano e período de cadastro. Nessa ordem, porque os dois primeiros são correção e o terceiro é feature em cima deles.",
+      "moscow": "Could — não trava operação hoje e tem substituto (a busca por texto, que já existe).",
+      "dono": "product-manager (06/08/2026). PROPOSTA ao dono, que pediu os filtros na verificação visual do mesmo dia e ainda não respondeu a esta contraproposta. Se ele mantiver o pedido, o caminho é acionar o gatilho antecipadamente e abrir o sprint fullstack — nunca injetar no sprint 5."
     }
   ],
   "stack": [
@@ -225,7 +234,7 @@
     "fonte": "codigo",
     "detalhe": "O admin importa o MESMO theme.css do apps/web (globals.css tem 6 linhas) e usa 15 dos 26 componentes de packages/ui; dark mode funciona via next-themes no root. Espelhos concretos: lista com filtro e paginação em URL → app/(admin)/clientes/page.tsx:42-43; diálogo de edição com motivo obrigatório → clientes/[tenantId]/_components/entitlement-editor.tsx; badge de estado → clientes/_components/status-badge.tsx; shell → (admin)/layout.tsx (sidebar 290px desktop, colapsada no mobile).",
     "regra": "ver dev-pack/skills/criar-specs/references/criterios-ui.md",
-    "restricao": "Não existe biblioteca de gráfico no monorepo — os dois gráficos atuais são <div> com width/height calculados. Decisão em aberto: P20. Não introduzir lib sem essa decisão.",
+    "restricao": "Gráfico RESOLVIDO — P20 virou D55 em 31/07/2026 e a lib entrou no sprint 1 (done em 06/08): o wrapper vive em packages/ui, as variáveis de série estão no theme.css (light e dark) e os dois gráficos do Início já saíram das <div> com altura calculada. A restrição que SOBRA é de cor e de motor: série vem de token, nunca literal, e ninguém introduz uma SEGUNDA lib de gráfico — visualização nova usa o wrapper existente.",
     "skill_de_apoio": "TODAS as telas desta SPEC passam pela skill `design-dashboards` (Passo 2, blueprint) ANTES de virar page_structure implementado — é literalmente um painel admin, o caso de uso central da skill. O blueprint é insumo do coder na sprint frontend, e o Passo 7 (autoauditoria) entra no evaluator."
   },
   "sprints": [
@@ -259,6 +268,7 @@
           "acceptance criterion 'Enter e Space acionam' só é verdade para acionador <button>: link não aciona com Espaço, por desenho do HTML. Reescrever para 'acionador nativo respondendo conforme seu papel'.",
           "ui_referencia.restricao e o sprint 5 ainda mandam DECIDIR P20, que a D55 resolveu em 31/07 — a SPEC se contradiz sozinha. Mesma defasagem em docs/DESIGN-ADMIN.md §7. Tarefa de docs-writer/product-manager."
         ],
+        "divergencias_aplicadas": "06/08/2026 — o product-manager reescreveu os TEXTOS ORIGINAIS das três divergências acima, no .json e no espelho .md: caso_positivo item 4 e o caso alternativo de teclado da feature 1.1, o acceptance criterion de Enter/Espaço, ui_referencia.restricao, a região de gráficos e o caso alternativo do sprint 5, e docs/DESIGN-ADMIN.md §5 e §7. O registro acima fica como HISTÓRICO da arbitragem; os textos vigentes já estão corrigidos. Quem ler isto não precisa corrigir de novo.",
         "fora_do_sprint_com_razao": [
           "B48 — busca acento-sensível ('clinica' alcança 13 de 20 organizações) e CNPJ só encontrável com pontuação. Exige unaccent ou coluna normalizada: mudança de schema, não de sprint de design system.",
           "B49 — 7 colunas dão 927px de largura intrínseca e rolam 243px num notebook de 1024px. Escolher qual coluna cai é decisão de densidade do painel inteiro, que é o sprint 5.",
@@ -291,7 +301,7 @@
             "1. Criar packages/ui/src/table.tsx exportando Table, TableHeader, TableBody, TableRow, TableHead e TableCell.",
             "2. Cabeçalho fixo em lista longa; zebra sutil usando token, nunca cor literal.",
             "3. Alinhamento numérico à direita por prop, não por classe no call-site.",
-            "4. Linha inteira clicável com foco visível: role e tabIndex corretos — NÃO onClick em <tr> sem eles.",
+            "4. Linha inteira clicável por acionador NATIVO (<a> ou <button>) na célula principal, com overlay estendendo o alvo à linha inteira. O foco visível é do acionador. NUNCA onClick cru no <tr>, e NUNCA <tr role=\"button\" tabIndex={0}>: o evaluator mediu com axe-core que esse segundo desenho produz aria-required-children e aria-required-parent, ambos critical. Escolher <a> quando a linha navega (é o caso de clientes: preserva Ctrl+clique e abrir em nova aba) e <button> quando ela dispara ação.",
             "5. Coluna ordenável: o componente expõe o estado e emite aria-sort; a ordenação em si é do call-site.",
             "6. ESCOLHER UM padrão mobile abaixo de 640px — cards empilhados OU colunas secundárias colapsando — e documentar no arquivo. Ficar sem decisão é como nasce tabela com scroll horizontal.",
             "7. Migrar clients-table.tsx para o componente, sem regressão visual."
@@ -300,7 +310,7 @@
             "E se a tabela estiver vazia: slot de estado vazio, não <tbody> em branco.",
             "E se estiver carregando: slot de skeleton com o número de colunas correto, não um spinner de página.",
             "E se uma célula tiver conteúdo longo: truncar com title, não estourar o layout.",
-            "E se o usuário navegar por teclado: linha clicável alcançável por Tab e acionável por Enter e Space.",
+            "E se o usuário navegar por teclado: o acionador da linha é alcançável por Tab e responde CONFORME SEU PAPEL — link por Enter, botão por Enter e Espaço. Link não aciona por Espaço, por desenho do HTML, e forçar isso quebra a expectativa de quem usa leitor de tela.",
             "E se houver 200 linhas: o cabeçalho fixo continua legível e o scroll é do container, não da página.",
             "E se o call-site não passar coluna ordenável: o componente não renderiza affordance de ordenação.",
             "E se o dark mode estiver ativo: zebra e borda vêm de token e continuam legíveis.",
@@ -310,7 +320,7 @@
             "— baseline tipo_ui=listagem de criterios-ui.md aplicado ao call-site migrado: busca, filtros, paginação com contagem, ordenação, estados, mobile sem tabela quebrada —",
             "Manual: a tela de clientes está visualmente igual ou melhor, lado a lado com o antes",
             "Manual: 375px — o padrão mobile escolhido funciona SEM scroll horizontal",
-            "Manual: Tab alcança a linha, Enter e Space acionam, aria-sort presente nas ordenáveis",
+            "Manual: Tab alcança o acionador da linha e ele responde conforme seu papel — link por Enter; botão por Enter e Espaço. Exigir Espaço de um link REPROVA a tela errada. aria-sort presente nas ordenáveis",
             "Manual: slots de vazio e loading renderizam",
             "Comando: grep por 'apps/' em packages/ui/src/table.tsx → zero ocorrências",
             "Manual: dark mode íntegro",
@@ -707,8 +717,14 @@
     {
       "id": 5,
       "nome": "Revisão de UI/UX do admin",
-      "descricao": "Painel revisado com a skill design-dashboards — o 'tema' que o dono pediu na reunião.",
-      "input": ["sprints 1-4 done", "docs/DESIGN-ADMIN.md seção 5", "packages/ui/src/styles/theme.css", "blueprints gerados nos sprints anteriores", "decisão P20 sobre gráfico"],
+      "descricao": "Painel revisado com a skill design-dashboards — o 'tema' que o dono pediu na reunião. Deixou de ser passada uniforme de polimento: a verificação visual de 06/08 aprovou o Início e REPROVOU o detalhe do cliente, que agora é redesenho estrutural com referência nomeada.",
+      "critica_do_dono": {
+        "quando": "2026-08-06",
+        "citacao": "Olhei a pagina inicio, está ok. Olhei a pagina de clientes e está melhor, porém filtros escassos e sem paginação. Sobre a pagina do cliente em si ao clicar na seta, continua ainda bem fraco sendo necessário scrollar para baixo e parecer um mosaico de cards sem sentido. Seria interessante ser similar a propria pagina de paciente especifica.",
+        "traducao_em_escopo": "Três coisas de naturezas diferentes, e o sprint 5 só recebe duas. (1) INÍCIO: aprovado. Não redesenhar sem motivo novo — o esforço deste sprint vai para onde ele reprovou. (2) '/clientes sem paginação': não é a paginação, é a CONTAGEM. A <Pagination> some com totalPages <= 1 (correto) e o total só existe em região sr-only, então quem enxerga não sabe quantos clientes existem — ver a região 'contagem em listagem'. (3) '/clientes filtros escassos': FORA deste sprint por D57, é fullstack e vira DIV8 com gatilho. (4) '/clientes/[tenantId] mosaico de cards sem sentido': a crítica forte, e ganha região própria com a referência que ele mesmo deu.",
+        "por_que_a_citacao_fica_aqui": "É a autoridade do redesenho. Sem ela, 'melhorar o detalhe do cliente' vira gosto do agente da vez; com ela, o critério é o que o dono não conseguiu fazer na tela."
+      },
+      "input": ["sprints 1-4 done", "docs/DESIGN-ADMIN.md seção 5", "packages/ui/src/styles/theme.css", "blueprints gerados nos sprints anteriores", "D55 — o wrapper de gráfico JÁ existe em packages/ui desde o sprint 1; nada a decidir aqui", "critica_do_dono deste sprint (verificação visual de 06/08/2026)", "apps/web/app/(app)/pacientes/[id]/page.tsx e apps/web/components/dashboard/patients/patient-tabs.tsx — referência VIVA para o redesenho do detalhe do cliente", "apps/admin/app/(admin)/clientes/[tenantId]/_components/client-detail.tsx — a tela criticada"],
       "coder_agent_id": "frontend-developer",
       "evaluator": {
         "agente": "design-review",
@@ -718,8 +734,9 @@
       "gates_razao": "Sprint puramente frontend.",
       "release": false,
       "progress": "pending",
-      "entregavel": "As 6 telas do painel revisadas com evidência antes/depois em 375px e desktop, dark mode íntegro, e os KPIs com comparação de período.",
-      "risco": "baixo",
+      "entregavel": "As 6 telas do painel revisadas com evidência antes/depois em 375px e desktop, dark mode íntegro, e os KPIs com comparação de período. MAIS duas entregas nomeadas pela crítica do dono de 06/08: a contagem total visível nas listagens mesmo com uma página só, e o REDESENHO de /clientes/[tenantId] estruturado como a ficha de paciente do apps/web.",
+      "risco": "medio",
+      "risco_razao": "Subiu de baixo para médio em 06/08: o sprint deixou de ser só polimento. O redesenho de /clientes/[tenantId] mexe em estrutura (abas, hero, faixa de métricas, listas com teto) numa tela que hoje tem uma ação de mutação auditada dentro dela — o EntitlementEditor não pode perder o motivo obrigatório nem a auditoria ao mudar de lugar.",
       "pre_requisito": 4,
       "user_stories_ref": [],
       "features": [
@@ -729,14 +746,16 @@
           "tipo_ui": "dashboard",
           "descricao": "Passada de design no painel inteiro.",
           "page_structure": {
-            "rota": "/ (Início) — as demais telas são revisão, não criação",
+            "rota": "/ (Início) para as regiões de KPI e gráfico; /clientes/[tenantId] é REDESENHO com blueprint próprio (ver região dedicada); as demais telas são revisão, não criação",
             "tipo_ui": "dashboard",
             "layout": "apps/admin/app/(admin)/layout.tsx — shell existente, revisar densidade",
             "regioes": [
               { "regiao": "KPIs", "componentes": ["4 cards com comparação de período — origem: evolução dos cards atuais de (admin)/page.tsx:76-100. ARMADILHA: seta verde em 'Gastos' é ambígua — gasto subindo pode ser bom (mais uso) ou ruim (custo fora de controle). Rotular a direção, não só a cor."] },
               { "regiao": "estado indisponível", "componentes": ["KPI de custo sem env → hoje parece ERRO, deve parecer configuração pendente COM caminho para resolver — origem: revisão do comportamento atual, que está correto e honesto e não pode regredir para número inventado"] },
-              { "regiao": "gráficos", "componentes": ["2 gráficos atuais são <div> com width/height — DECIDIR P20 antes de tocar. Se entrar lib, entra agora; se não, as div ficam e o título-pergunta é o que muda."] },
-              { "regiao": "tabelas", "componentes": ["densidade sobre o table.tsx do sprint 1"] },
+              { "regiao": "gráficos", "componentes": ["NADA a decidir: a lib entrou pela D55 e os dois gráficos já foram migrados no sprint 1. Aqui o trabalho é só de design em cima do wrapper de packages/ui — título-pergunta visível, tooltip com valor exato, e cor de série por token. Não reintroduzir <div> com altura calculada, não instalar uma segunda lib."] },
+              { "regiao": "tabelas", "componentes": ["densidade sobre o table.tsx do sprint 1", "B49 aterrissa AQUI: 7 colunas dão 927px de largura intrínseca e rolam 243px num notebook de 1024px. Escolher qual coluna cai é a decisão de densidade deste sprint."] },
+              { "regiao": "contagem em listagem", "componentes": ["A contagem total precisa estar VISÍVEL para quem enxerga em toda listagem, INCLUSIVE quando há uma página só. A <Pagination> some com totalPages <= 1 — comportamento correto do componente, que não se mexe — e hoje o total só vive numa região sr-only. Foi exatamente isso que o dono leu como 'sem paginação' em 06/08, com 27 clínicas e 50 por página. Corrigir na APRESENTAÇÃO da lista (ex.: 'N clientes' junto do cabeçalho ou dos filtros), não no componente de paginação. Vale para /clientes, /avisos, /suporte e /planos — é o baseline de listagem, não um caso especial de uma tela."] },
+              { "regiao": "detalhe do cliente (/clientes/[tenantId])", "componentes": ["REDESENHO, não polimento — a crítica do dono é estrutural ('mosaico de cards sem sentido', 3 a 5 telas de scroll). Referência CONCRETA e viva no próprio monorepo, dada por ele: a ficha de paciente em apps/web/app/(app)/pacientes/[id]/page.tsx. Sete diferenças nomeadas, todas verificáveis no código:", "(1) HERO DE IDENTIDADE — a ficha abre com Avatar + AvatarFallback + initials, nome em text-h2, Badge de estágio e uma linha de metadados, tudo numa <section> própria. O detalhe do cliente tem <header> com <h1> + StatusBadge e nada mais: CNPJ, slug e data de cadastro, que SÃO a identidade do tenant, estão sepultados no primeiro card.", "(2) AÇÕES CONCENTRADAS NO TOPO, COM HIERARQUIA — a ficha tem primária (NewEncounterButton), tonal ('Editar'), utilitária (ExportRecordButton) e overflow destrutivo em DropdownMenu (PatientActionsMenu, com Dialog de confirmação). No detalhe do cliente a ÚNICA ação de mutação, 'Editar exceção', está no rodapé do 6º de 7 cards (entitlement-editor.tsx) — o operador rola a tela inteira para achar o único botão que faz algo.", "(3) NAVEGAÇÃO INTERNA COM ESTADO NA URL — a ficha usa Tabs de @repo/ui/tabs via patient-tabs.tsx, com ?tab= por history.replaceState e conteúdo server-rendered passado como prop. packages/ui/src/tabs.tsx EXISTE e o apps/admin não o usa em lugar nenhum, apesar de @repo/ui ser dependência declarada. Abas candidatas: Visão geral · Assinatura e cobrança · Capacidades · Custos · Histórico. Isso sozinho resolve o 'necessário scrollar para baixo'.", "(4) FAIXA DE MÉTRICAS EM VEZ DE UM CARD POR NÚMERO — a ficha usa MetricGrid columns={4} com MetricCard (apps/web/components/dashboard/). O detalhe do cliente gasta um Card inteiro de meia largura em 'Uso do período' e outro em 'Assentos', cada um para exibir UM inteiro, e joga o custo de API num terceiro card longe dos outros dois. É a origem literal da sensação de mosaico.", "(5) COLUNA SECUNDÁRIA — a visão geral da ficha é grid gap-4 lg:grid-cols-[1fr_20rem], o que tira três cards da pilha vertical e os reordena no mobile. O detalhe do cliente abandona o grid de 2 colunas depois do 4º card e empilha os três blocos mais pesados em largura total.", "(6) LISTAS COM TETO E ESCAPE — a ficha corta encontros em RECENT_LIMIT = 3 e documentos em 3, com 'Ver todos (n)'. No detalhe do cliente, 'Capacidades' itera ENTITLEMENT_KEYS inteiro e 'Histórico de plano' não tem limite nem paginação: o scroll cresce sem teto conforme o cliente envelhece.", "(7) BREADCRUMB PADRONIZADO — a ficha usa PageHeader + @repo/ui/breadcrumb com aria-current. O detalhe do cliente repete à mão o mesmo link 'Voltar para clientes' com ArrowLeft em DOIS arquivos (page.tsx e client-detail.tsx), com as classes copiadas.", "NÃO copiar a ficha de paciente literalmente: o admin não vê dado clínico (guard de check-admin-access.mjs) e o conteúdo é outro. O que se copia é a ESTRUTURA — identidade no topo, ações no topo, abas no lugar de scroll, métricas em faixa, listas com teto."] },
               { "regiao": "estados", "componentes": ["por widget: um widget lento não trava a página"] }
             ],
             "dados": ["readDashboardMetrics() — 5 métricas existentes"],
@@ -746,18 +765,23 @@
             "1. Rodar design-dashboards Passos 1-2 sobre o Início, gerando blueprint antes de mexer.",
             "2. Cards de KPI com comparação de período — a do custo de API já é calculada.",
             "3. Corrigir a apresentação do estado 'Indisponível' do KPI de custo.",
-            "4. Densidade e hierarquia da tabela de clientes, agora sobre o table.tsx.",
-            "5. Revisar as telas novas: avisos, suporte (fila e thread), cupons.",
-            "6. 375px em todas — a tabela é o teste real.",
-            "7. conserta-design-ruim e acessibilidade como passada final."
+            "4. Densidade e hierarquia da tabela de clientes, agora sobre o table.tsx — é onde o B49 é resolvido.",
+            "5. Contagem total visível em /clientes mesmo com uma página só, e o mesmo tratamento nas demais listagens.",
+            "6. REDESENHAR /clientes/[tenantId] contra a ficha de paciente do apps/web. Rodar design-dashboards Passos 1-2 para ESTA tela também, com blueprint próprio — é redesenho estrutural, não passada de polimento, e as sete diferenças da região dedicada são a lista de verificação.",
+            "7. Revisar as telas novas: avisos, suporte (fila e thread), cupons.",
+            "8. 375px em todas — a tabela é o teste real.",
+            "9. conserta-design-ruim e acessibilidade como passada final."
           ],
           "casos_alternativos": [
-            "E se P20 não estiver decidido: NÃO tocar nos gráficos; revisar o resto e registrar o bloqueio.",
+            "E se algum gráfico ainda estiver como <div> com altura calculada: é REGRESSÃO do sprint 1, não decisão pendente — migrar para o wrapper de packages/ui e registrar em docs/BUGS.md.",
             "E se o blueprint divergir do implementado: o blueprint vence e a divergência é registrada.",
             "E se dark mode regredir em alguma tela: bloqueia o done — funciona hoje e não pode piorar, incluindo a scrollbar.",
             "E se a revisão revelar problema estrutural (não cosmético): linha em docs/BUGS.md, não gambiarra de CSS.",
             "E se o KPI de custo continuar 'Indisponível': está CORRETO — o comportamento honesto não pode ser trocado por número inventado; só a apresentação melhora.",
-            "E se um gráfico não responder a uma pergunta nomeável: ele não deveria existir; propor substituição, não embelezar."
+            "E se um gráfico não responder a uma pergunta nomeável: ele não deveria existir; propor substituição, não embelezar.",
+            "E se o redesenho do detalhe do cliente mover o EntitlementEditor: o motivo OBRIGATÓRIO e a escrita em AdminAuditLog vão junto. Mudar de lugar é design; perder a auditoria é regressão de segurança e bloqueia o done.",
+            "E se aparecer vontade de resolver 'filtros escassos' aqui: NÃO. A D57 tirou isso do sprint — é fullstack (ListClientsSchema + query) num sprint de design, e agrava a paginação em memória. Está em DIV8 com gatilho.",
+            "E se a contagem total exigir uma query nova: então NÃO é deste sprint — o total já é conhecido (a região sr-only o anuncia). Se algum call-site não tiver o total, registrar e deixar para o sprint fullstack da DIV8."
           ],
           "acceptance_criteria": [
             "— baseline tipo_ui=dashboard de criterios-ui.md aplicado: hierarquia KPIs → gráficos → tabelas, filtro global de período afetando todos os widgets, estados vazio/carregando POR widget, todo gráfico respondendo uma pergunta nomeável com tooltip de valor exato —",
@@ -767,6 +791,9 @@
             "Manual: zero cor/espaçamento/fonte hardcoded fora dos tokens",
             "Manual: as 4 situações renderizadas em toda tela",
             "Manual: dark mode íntegro em todas, incluindo scrollbar",
+            "Manual: /clientes — a contagem total é visível para quem enxerga COM uma página só; não vale só a região sr-only",
+            "Manual: /clientes/[tenantId] — as sete diferenças da região dedicada estão endereçadas uma a uma, com a evidência dizendo qual virou o quê. Piso objetivo: a tela cabe em ~2 telas de scroll em 1280px (hoje são 3 a 5), a identidade do tenant está acima da dobra, e existe pelo menos uma ação no topo",
+            "Manual: /clientes/[tenantId] — navegação interna com estado na URL, linkável direto para uma seção (hoje a URL só carrega o tenantId)",
             "Gate: conserta-design-ruim e acessibilidade verdes"
           ]
         }
@@ -836,7 +863,8 @@
     { "id": "DIV4", "item": "Lock otimista nas escritas concorrentes", "gatilho": "mais de um admin operando ao mesmo tempo", "razao": "business-data-access.ts:504 — a segunda edição da mesma chave vence em silêncio" },
     { "id": "DIV5", "item": "Reconciliação AUTOMÁTICA de órfão no Stripe", "gatilho": "primeiro órfão real em produção", "razao": "o sprint 4 entrega a listagem manual (listOrphanCoupons); a reconciliação automática fica pendente" },
     { "id": "DIV6", "item": "Guard de acesso rodando no build, não só no lint", "gatilho": "antes do primeiro deploy que pule o lint", "razao": "check-admin-access.mjs:45-46 declara a limitação" },
-    { "id": "DIV7", "item": "Tela de leitura do AdminAuditLog", "gatilho": "quando três pessoas operarem o painel sem RBAC", "razao": "a auditoria é gravada de forma imutável e fail-closed, mas não existe tela que a leia — só SQL direto" }
+    { "id": "DIV7", "item": "Tela de leitura do AdminAuditLog", "gatilho": "quando três pessoas operarem o painel sem RBAC", "razao": "a auditoria é gravada de forma imutável e fail-closed, mas não existe tela que a leia — só SQL direto" },
+    { "id": "DIV8", "item": "Sprint fullstack de /clientes: paginação real com filtro + B48 (busca acento-insensível e CNPJ normalizado) + filtros de plano e período de cadastro", "gatilho": "a lista passar de uma página (>50 clínicas) ou pedido explícito do dono mantido depois da D57", "razao": "hoje só existe filtro de status, e a paginação COM filtro é feita em memória com .slice() sobre todas as assinaturas daquele status — cada filtro novo agrava o defeito em vez de somar valor. Pedido do dono em 06/08/2026 ('filtros escassos'), arbitrado para fora do sprint 5 porque é fullstack num sprint de design", "decisao_ref": "D57" }
   ],
   "decisoes_pendentes_do_dono": [
     { "id": "P20", "sprint": 5, "feature": "5.1", "pergunta": "Entra biblioteca de gráfico agora ou os dois gráficos continuam como <div>?", "impacto": "medio", "estado": "RESOLVIDA em 31/07/2026 — virou D55: a lib ENTRA, e o trabalho foi MOVIDO do sprint 5 para o sprint 1, junto do table.tsx. Cores de série obrigatoriamente por token." },
@@ -848,6 +876,6 @@
     "O PRD-ADMIN cobre o painel v1; avisos, suporte e cupons não estão nele. user_stories_ref está vazio — D50-D53 substituem a rastreabilidade. Retroalimentar o PRD quando a fase fechar.",
     "coder_agent_id usa nomes genéricos. Confirmar que frontend-developer, fullstack-developer, backend-developer, security-auditor e design-review existem em .claude/agents/.",
     "O sprint 3 está BLOQUEADO por SPEC-WEB-SITE sprint 4.1 — não é gap, é dependência declarada, mas se a ordem for invertida a fase para.",
-    "P20 bloqueia parcialmente o sprint 5 (região de gráficos). P23 pode reordenar o sprint 4."
+    "P22 é a única pergunta do dono ainda aberta (sprint 3). P20, P21 e P23 estão resolvidas e NÃO bloqueiam nada — quem encontrar texto mandando 'decidir P20' encontrou defasagem, não bloqueio."
   ]
 }

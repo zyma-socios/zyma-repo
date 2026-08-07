@@ -31,6 +31,7 @@ Nos sprints 1 e 5 o `design-review` aparece como avaliador porque a entrega **é
 | **D54** | **Qualquer `AdminUser` cria cupom** — RBAC não é antecipado | Com três sócios não há "menor confiança" para separar: o RBAC protegeria contra ninguém. As proteções que importam já estão no sprint 4 — auditoria com payload completo, desativar em vez de deletar, confirmação dupla, badge test/live, reconciliação de órfãos | Zyma 31/07 · resolve **P23** |
 | **D55** | **Entra biblioteca de gráfico**, em `packages/ui`, com cores de série vindas de **token** | Trocar gráfico improvisado por lib depois de ter dez é retrabalho; entrar com dois é o momento mais barato. **Movido para o sprint 1** — mesma natureza do `table.tsx`, e evita introduzir dependência no meio de uma revisão de design | Zyma 31/07 · resolve **P20** |
 | **D53** | RBAC **não** entra nesta fase, mas **bloqueia** a entrada da primeira pessoa de suporte | Hoje quem responde ticket também altera preço, concede entitlement e — do sprint 4 — cria cupom. Com três sócios é aceitável; com a primeira contratação, não | Zyma 29/07 |
+| **D57** | **Filtros novos em `/clientes` NÃO entram no sprint 5** — viram **DIV8** com gatilho de volume. Do pedido de 06/08, o sprint 5 leva **só a contagem visível** | **(1) Natureza:** filtro por plano e período exige estender `ListClientsSchema` e a query — é fullstack num sprint com `design-review` de evaluator e zero gate de backend; é o mesmo erro que a `nota_de_sequencia` do sprint 1 evitou ao tirar o gráfico do sprint de design. **(2) Baseline:** 27 clínicas, uma página só — filtro que reparte 27 linhas em três grupos não resolve o que o olho resolve na mesma tela, e há forte suspeita de que o que ele sentiu como falta de filtro foi **não saber o tamanho da lista**, que o sprint 5 corrige. **(3) Custo conjunto:** tocam o mesmo arquivo do **B48** e da paginação com filtro, hoje feita **em memória** com `.slice()` — somar um segundo filtro **multiplica** o defeito. Os três andam juntos ou não andam | `product-manager` 06/08 · **proposta**, aguarda o dono |
 
 ---
 
@@ -210,7 +211,7 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 **Fonte:** código do repo. Espelhos concretos: lista com filtro e paginação em URL → `clientes/page.tsx:42-43` · diálogo de edição com motivo obrigatório → `clientes/[tenantId]/_components/entitlement-editor.tsx` · badge de estado → `clientes/_components/status-badge.tsx` · shell → `(admin)/layout.tsx`.
 
-⚠️ **Não existe biblioteca de gráfico** no monorepo — os dois gráficos atuais são `<div>` com `width`/`height` calculados. **Decisão em aberto: P20.** Não introduzir lib sem ela.
+✅ **Gráfico resolvido.** P20 virou **D55** em 31/07 e a lib entrou no **sprint 1** (done em 06/08): wrapper em `packages/ui`, variáveis de série no `theme.css` (light e dark), e os dois gráficos do Início já fora das `<div>` com altura calculada. A restrição que **sobra** é de cor e de motor: série vem de **token**, nunca literal, e **não se introduz uma segunda lib** — visualização nova usa o wrapper existente.
 
 **Skill de apoio:** **todas** as telas desta SPEC passam pela `design-dashboards` (Passo 2, blueprint) antes de virar `page_structure` implementado — é literalmente um painel admin, o caso de uso central da skill. O blueprint é insumo do coder, e o Passo 7 (autoauditoria) entra no evaluator.
 
@@ -223,7 +224,9 @@ packages/db/prisma/migrations/<ts>_avisos/
 **Evaluator:** `design-review` — clientes antes/depois lado a lado; checklist §4; teclado com `aria-sort`; slots de vazio e loading; 375px real; **dark mode nos gráficos**
 **Gates:** `testar-sistema:features` 🟢 · `conserta-design-ruim` 🟢 · `acessibilidade` 🟢 — resultados e corroboração em `sprints[0].gates_resultado` do `.json`
 
-> **Fechamento (06/08/2026).** Os dois motivos da reprovação de 04/08 estão fechados e reproduzidos: os três gates têm dono e resultado verde (dois com artefato durável em `docs/BUGS.md` — B48 e B49), e o estouro de 375px foi medido em zero nos dois temas com nome de 66 caracteres e slug de 61. Sete dos oito acceptance criteria passaram com evidência do evaluator. **Pendências que saem do sprint, não bloqueantes:** (1) o critério "lado a lado com o antes" continua **não executado** — o B47 já não bloqueia (corrigido em 05/08, migration aplicada), mas a verificação exige autenticar e capturar tela, e fica com **dono humano**; (2) achado novo 🟡 — token contíguo de ~28+ caracteres sem espaço nem hífen ainda estoura o card em 375px (falta `break-words`), **não alcançável na base real** (maior token hoje: 15 caracteres); (3) `ui_referencia.restricao` e o sprint 5 continuam mandando "DECIDIR P20", que a **D55 já resolveu** — a SPEC se contradiz sozinha e isso é tarefa de `docs-writer`/`product-manager`.
+> **Fechamento (06/08/2026).** Os dois motivos da reprovação de 04/08 estão fechados e reproduzidos: os três gates têm dono e resultado verde (dois com artefato durável em `docs/BUGS.md` — B48 e B49), e o estouro de 375px foi medido em zero nos dois temas com nome de 66 caracteres e slug de 61. Sete dos oito acceptance criteria passaram com evidência do evaluator. **Pendências que saem do sprint, não bloqueantes:** (1) o critério "lado a lado com o antes" continua **não executado** — o B47 já não bloqueia (corrigido em 05/08, migration aplicada), mas a verificação exige autenticar e capturar tela, e fica com **dono humano**; (2) achado novo 🟡 — token contíguo de ~28+ caracteres sem espaço nem hífen ainda estoura o card em 375px (falta `break-words`), **não alcançável na base real** (maior token hoje: 15 caracteres); (3) ~~`ui_referencia.restricao` e o sprint 5 continuam mandando "DECIDIR P20"~~ — ✅ **corrigido em 06/08** pelo `product-manager`.
+
+> **Divergências arbitradas — textos já corrigidos (06/08/2026).** As três divergências que o evaluator arbitrou a favor da implementação foram aplicadas **no texto original**, não só no registro: o caso positivo e o caso alternativo de teclado da feature 1.1, o acceptance criterion de Enter/Espaço, a `UI Referência`, e a região de gráficos e o caso alternativo do sprint 5 — mais `docs/DESIGN-ADMIN.md` §5 e §7. O registro em `sprints[0].avaliacao_fechada.divergencias_arbitradas` do `.json` fica como **histórico**. **Quem ler aquilo não precisa corrigir de novo.**
 
 > **Nota de sequência:** o gráfico (**D55**) estava previsto para o sprint 5, na revisão de design. **Movido para cá** — é a mesma natureza de trabalho (primitivo de design system em `packages/ui`), o mesmo coder, e evita introduzir dependência nova **no meio** de uma revisão. Quando o sprint 5 chegar, a ferramenta já existe e a revisão só usa.
 
@@ -245,11 +248,11 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 **Referência:** estrutura atual de `clients-table.tsx` como ponto de partida; blueprint da `design-dashboards` para o padrão de tabela rica.
 
-**Caso positivo:** criar o componente → cabeçalho fixo e zebra por **token**, nunca cor literal → alinhamento numérico por prop, não classe no call-site → linha clicável com `role` e `tabIndex` corretos (**não** `onClick` em `<tr>` sem eles) → coluna ordenável expõe estado e emite `aria-sort`, a ordenação em si é do call-site → **escolher um** padrão mobile abaixo de 640px (cards empilhados **ou** colunas secundárias colapsando) e **documentar no arquivo** → migrar `clients-table.tsx` sem regressão.
+**Caso positivo:** criar o componente → cabeçalho fixo e zebra por **token**, nunca cor literal → alinhamento numérico por prop, não classe no call-site → **linha inteira clicável por acionador NATIVO** (`<a>` ou `<button>`) na célula principal, com overlay estendendo o alvo à linha e foco visível no acionador — **nunca** `onClick` cru no `<tr>`, **nunca** `<tr role="button" tabIndex={0}>` (o evaluator mediu com axe-core: esse desenho produz `aria-required-children` e `aria-required-parent`, ambos **critical**). `<a>` quando a linha navega — é o caso de clientes, que preserva Ctrl+clique — e `<button>` quando dispara ação → coluna ordenável expõe estado e emite `aria-sort`, a ordenação em si é do call-site → **escolher um** padrão mobile abaixo de 640px (cards empilhados **ou** colunas secundárias colapsando) e **documentar no arquivo** → migrar `clients-table.tsx` sem regressão.
 
-**Casos alternativos:** vazia → slot de vazio, não `<tbody>` em branco · carregando → skeleton com colunas corretas, não spinner de página · célula longa → truncar com `title` · teclado → Tab alcança, Enter e Space acionam · 200 linhas → cabeçalho fixo legível, scroll do container não da página · sem coluna ordenável → sem affordance de ordenação · dark mode → zebra e borda por token, legíveis · consumidor é o `apps/web` → **o componente não importa nada de `apps/`**, senão o build do pacote quebra.
+**Casos alternativos:** vazia → slot de vazio, não `<tbody>` em branco · carregando → skeleton com colunas corretas, não spinner de página · célula longa → truncar com `title` · teclado → Tab alcança o **acionador** da linha, que responde **conforme seu papel**: link por Enter, botão por Enter **e** Espaço (link não aciona por Espaço, por desenho do HTML — forçar quebra a expectativa de quem usa leitor de tela) · 200 linhas → cabeçalho fixo legível, scroll do container não da página · sem coluna ordenável → sem affordance de ordenação · dark mode → zebra e borda por token, legíveis · consumidor é o `apps/web` → **o componente não importa nada de `apps/`**, senão o build do pacote quebra.
 
-**Acceptance criteria:** *baseline `listagem` aplicado ao call-site migrado* · clientes igual ou melhor lado a lado · 375px **sem scroll horizontal** · Tab/Enter/Space e `aria-sort` · slots renderizam · `grep 'apps/' packages/ui/src/table.tsx` → zero · dark mode íntegro · o padrão mobile está documentado no topo do arquivo.
+**Acceptance criteria:** *baseline `listagem` aplicado ao call-site migrado* · clientes igual ou melhor lado a lado · 375px **sem scroll horizontal** · Tab alcança o acionador e ele responde conforme seu papel — link por Enter, botão por Enter e Espaço (**exigir Espaço de um link reprova a tela errada**) · `aria-sort` nas ordenáveis · slots renderizam · `grep 'apps/' packages/ui/src/table.tsx` → zero · dark mode íntegro · o padrão mobile está documentado no topo do arquivo.
 
 ---
 
@@ -394,29 +397,62 @@ packages/db/prisma/migrations/<ts>_avisos/
 
 ---
 
-## Sprint 5 — Revisão de UI/UX do admin  `risco: baixo` `pré-req: 4`
+## Sprint 5 — Revisão de UI/UX do admin  `risco: médio` `pré-req: 4`
 
 **Coder:** `frontend-developer` · **Release:** não
 **Evaluator:** `design-review` — checklist §4 em **todas as 6 telas**, mais a autoauditoria do Passo 7 da `design-dashboards` (regiões implementadas, 4 situações por bloco, tokens, cards com CTA ≤2 palavras, gráfico com título-pergunta **visível**, tabela com piso mínimo, 375px real, interativo funcionando); dark mode tela por tela
 **Gates:** `testar-sistema:features` · `conserta-design-ruim` · `acessibilidade`
 
+**Risco subiu de baixo para médio (06/08):** deixou de ser só polimento. O redesenho de `/clientes/[tenantId]` mexe em estrutura numa tela que contém uma ação de mutação auditada — o `EntitlementEditor` não pode perder o **motivo obrigatório** nem a escrita em `AdminAuditLog` ao mudar de lugar.
+
+> ### 🗣️ Crítica do dono — verificação visual de 06/08/2026
+>
+> *"Olhei a pagina inicio, está ok. Olhei a pagina de clientes e está melhor, porém filtros escassos e sem paginação. Sobre a pagina do cliente em si ao clicar na seta, continua ainda bem fraco sendo necessário scrollar para baixo e parecer um mosaico de cards sem sentido. Seria interessante ser similar a propria pagina de paciente especifica."*
+>
+> **Traduzido em escopo — quatro coisas, e este sprint recebe duas:**
+>
+> 1. **Início: aprovado.** Não redesenhar sem motivo novo. O esforço vai para onde ele reprovou.
+> 2. **"sem paginação" → é a CONTAGEM, não a paginação.** A `<Pagination>` some com `totalPages <= 1` (comportamento correto, não se mexe) e o total só vive numa região `sr-only`: quem enxerga não sabe quantos clientes existem. **Entra** — ver a região *contagem em listagem*.
+> 3. **"filtros escassos" → FORA deste sprint** por **D57**. É fullstack (`ListClientsSchema` + query) num sprint de design, e agrava a paginação em memória. Virou **DIV8** com gatilho.
+> 4. **"mosaico de cards sem sentido" em `/clientes/[tenantId]` → a crítica forte.** Vira **redesenho estrutural** com referência nomeada. **Entra.**
+>
+> A citação fica registrada porque **é a autoridade do redesenho**: sem ela, "melhorar o detalhe do cliente" vira gosto do agente da vez; com ela, o critério é o que o dono não conseguiu fazer na tela.
+
 ### Feature 5.1 — Passada de design no painel  `frontend` · `tipo_ui: dashboard`
 
-**`page_structure`** — `/` (Início); as demais telas são revisão, não criação:
+**`page_structure`** — `/` (Início) para KPI e gráfico; **`/clientes/[tenantId]` é redesenho com blueprint próprio**; as demais telas são revisão, não criação:
 
 | Região | Componentes (com origem) |
 |---|---|
 | KPIs | 4 cards com comparação de período — *evolução dos atuais de `(admin)/page.tsx:76-100`*. **Armadilha:** seta verde em "Gastos" é ambígua — gasto subindo pode ser bom (mais uso) ou ruim (custo fora de controle). **Rotular a direção, não só a cor.** |
 | estado indisponível | KPI de custo sem env → hoje parece **erro**, deve parecer **configuração pendente com caminho para resolver**. O comportamento atual é correto e honesto e **não pode regredir** para número inventado |
-| gráficos | os 2 atuais são `<div>` — **decidir P20 antes de tocar**. Se entrar lib, entra agora; se não, o que muda é o título-pergunta |
-| tabelas | densidade sobre o `table.tsx` do sprint 1 |
+| gráficos | **nada a decidir** — a lib entrou pela **D55** e os dois gráficos já foram migrados no sprint 1. Aqui é só design em cima do wrapper de `packages/ui`: título-pergunta visível, tooltip com valor exato, cor de série por token. **Não** reintroduzir `<div>` com altura calculada nem instalar uma segunda lib |
+| tabelas | densidade sobre o `table.tsx` do sprint 1 · **B49 aterrissa aqui**: 7 colunas dão 927px de largura intrínseca e rolam 243px num notebook de 1024px — escolher qual coluna cai é a decisão de densidade deste sprint |
+| contagem em listagem | a contagem total precisa estar **visível para quem enxerga**, inclusive com **uma página só**. A `<Pagination>` some com `totalPages <= 1` (correto — não mexer no componente) e hoje o total só vive em `sr-only`. Corrigir na **apresentação** da lista (ex.: "N clientes" junto do cabeçalho ou dos filtros). Vale para `/clientes`, `/avisos`, `/suporte` e `/planos` — é o baseline de listagem, não caso especial de uma tela |
+| **detalhe do cliente** (`/clientes/[tenantId]`) | **redesenho, não polimento.** Referência concreta e viva, dada pelo próprio dono: a ficha de paciente em `apps/web/app/(app)/pacientes/[id]/page.tsx`. As **sete diferenças** estão na tabela abaixo |
 | estados | **por widget** — um widget lento não trava a página |
 
-**Caso positivo:** rodar `design-dashboards` Passos 1-2 sobre o Início, gerando blueprint **antes** de mexer → KPIs com comparação (a do custo já é calculada) → corrigir a apresentação do "Indisponível" → densidade da tabela de clientes → revisar as telas novas (avisos, suporte fila e thread, cupons) → 375px em todas, a tabela é o teste real → `conserta-design-ruim` e `acessibilidade` como passada final.
+#### O que a ficha de paciente faz e o detalhe do cliente não faz
 
-**Casos alternativos:** **P20 não decidido → não tocar nos gráficos**, revisar o resto e registrar o bloqueio · blueprint divergir do implementado → **o blueprint vence** · dark mode regride → **bloqueia o `done`**, incluindo a scrollbar · problema estrutural (não cosmético) → linha em `docs/BUGS.md`, não gambiarra de CSS · KPI de custo continuar "Indisponível" → **está correto**; o comportamento honesto não vira número inventado, só a apresentação melhora · gráfico que não responde a uma pergunta nomeável → **ele não deveria existir**; propor substituição, não embelezar.
+Tudo verificável no código — é isto que substitui "deixar mais bonito".
 
-**Acceptance criteria:** *baseline `dashboard` (hierarquia KPIs → gráficos → tabelas, filtro global de período afetando todos os widgets, estados por widget, todo gráfico respondendo uma pergunta nomeável com tooltip)* · as 6 telas com evidência antes/depois em 375px e desktop · KPIs com direção **rotulada** · "Indisponível" parece configuração pendente · zero hardcode fora dos tokens · 4 situações em toda tela · dark mode íntegro incluindo scrollbar.
+| # | A ficha de paciente (`apps/web`) | O detalhe do cliente (`apps/admin`) hoje |
+|---|---|---|
+| 1 | **Hero de identidade**: `Avatar` + `initials`, nome em `text-h2`, `Badge` de estágio e linha de metadados numa `<section>` própria | `<header>` com `<h1>` + `StatusBadge` e nada mais — **CNPJ, slug e data de cadastro**, que *são* a identidade do tenant, estão sepultados no 1º card |
+| 2 | **Ações no topo, com hierarquia**: primária (`NewEncounterButton`), tonal ("Editar"), utilitária (`ExportRecordButton`) e overflow destrutivo em `DropdownMenu` com `Dialog` de confirmação | a **única** ação de mutação ("Editar exceção") está no rodapé do **6º de 7 cards** (`entitlement-editor.tsx`) — o operador rola a tela inteira para achar o único botão que faz algo |
+| 3 | **Navegação interna com estado na URL**: `Tabs` de `@repo/ui/tabs` via `patient-tabs.tsx`, `?tab=` por `history.replaceState`, conteúdo server-rendered passado como prop | **zero tabs, zero âncoras.** `packages/ui/src/tabs.tsx` **existe** e o `apps/admin` não o usa em lugar nenhum. Abas candidatas: *Visão geral · Assinatura e cobrança · Capacidades · Custos · Histórico*. **Isto sozinho resolve o "necessário scrollar para baixo"** |
+| 4 | **Faixa de métricas**: `MetricGrid columns={4}` com `MetricCard` | um `Card` inteiro de meia largura para "Uso do período" e outro para "Assentos", **cada um exibindo um inteiro**, com o custo de API num terceiro card longe — é a origem literal da sensação de **mosaico** |
+| 5 | **Coluna secundária**: `grid lg:grid-cols-[1fr_20rem]` tira 3 cards da pilha e os reordena no mobile | abandona o grid de 2 colunas **depois do 4º card** e empilha os três blocos mais pesados em largura total |
+| 6 | **Listas com teto e escape**: `RECENT_LIMIT = 3` + "Ver todos (n)" | "Capacidades" itera `ENTITLEMENT_KEYS` **inteiro** e "Histórico de plano" **não tem limite nem paginação** — o scroll cresce sem teto conforme o cliente envelhece |
+| 7 | **Breadcrumb padronizado**: `PageHeader` + `@repo/ui/breadcrumb` com `aria-current` | o mesmo link "Voltar para clientes" com `ArrowLeft` repetido **à mão em dois arquivos** (`page.tsx` e `client-detail.tsx`), classes copiadas |
+
+⚠️ **Não copiar a ficha de paciente literalmente.** O admin **não vê dado clínico** (guard de `check-admin-access.mjs`) e o conteúdo é outro. O que se copia é a **estrutura**: identidade no topo, ações no topo, abas no lugar de scroll, métricas em faixa, listas com teto.
+
+**Caso positivo:** rodar `design-dashboards` Passos 1-2 sobre o Início, gerando blueprint **antes** de mexer → KPIs com comparação (a do custo já é calculada) → corrigir a apresentação do "Indisponível" → densidade da tabela de clientes, resolvendo o B49 → **contagem total visível em `/clientes` mesmo com uma página só** → **redesenhar `/clientes/[tenantId]`** contra a ficha de paciente, com **blueprint próprio** da `design-dashboards` (é redesenho, não polimento; as sete diferenças são a lista de verificação) → revisar as telas novas (avisos, suporte fila e thread, cupons) → 375px em todas, a tabela é o teste real → `conserta-design-ruim` e `acessibilidade` como passada final.
+
+**Casos alternativos:** algum gráfico ainda como `<div>` com altura calculada → **é regressão do sprint 1**, não decisão pendente: migrar para o wrapper e registrar em `docs/BUGS.md` · o redesenho mover o `EntitlementEditor` → **o motivo obrigatório e a auditoria vão junto**; mudar de lugar é design, perder a auditoria é regressão de segurança e **bloqueia o `done`** · vontade de resolver "filtros escassos" aqui → **não**, a **D57** tirou do sprint (é fullstack e agrava a paginação em memória); está em **DIV8** com gatilho · a contagem exigir query nova → então **não é deste sprint**: o total já é conhecido pela região `sr-only`; se algum call-site não tiver, registrar e deixar para o sprint fullstack da DIV8 · blueprint divergir do implementado → **o blueprint vence** · dark mode regride → **bloqueia o `done`**, incluindo a scrollbar · problema estrutural (não cosmético) → linha em `docs/BUGS.md`, não gambiarra de CSS · KPI de custo continuar "Indisponível" → **está correto**; o comportamento honesto não vira número inventado, só a apresentação melhora · gráfico que não responde a uma pergunta nomeável → **ele não deveria existir**; propor substituição, não embelezar.
+
+**Acceptance criteria:** *baseline `dashboard` (hierarquia KPIs → gráficos → tabelas, filtro global de período afetando todos os widgets, estados por widget, todo gráfico respondendo uma pergunta nomeável com tooltip)* · as 6 telas com evidência antes/depois em 375px e desktop · KPIs com direção **rotulada** · "Indisponível" parece configuração pendente · zero hardcode fora dos tokens · 4 situações em toda tela · dark mode íntegro incluindo scrollbar · **`/clientes`: a contagem total é visível para quem enxerga com uma página só** (não vale só a região `sr-only`) · **`/clientes/[tenantId]`: as sete diferenças endereçadas uma a uma**, com a evidência dizendo qual virou o quê — piso objetivo: a tela cabe em **~2 telas de scroll** em 1280px (hoje são 3 a 5), a identidade do tenant está **acima da dobra** e existe **pelo menos uma ação no topo** · **`/clientes/[tenantId]`: navegação interna com estado na URL**, linkável direto para uma seção (hoje a URL só carrega o `tenantId`).
 
 ---
 
@@ -457,6 +493,7 @@ packages/db/prisma/migrations/<ts>_avisos/
 | DIV5 | Reconciliação **automática** de órfão no Stripe | primeiro órfão real — o sprint 4 entrega só a listagem manual |
 | DIV6 | Guard de acesso no build, não só no lint | antes do primeiro deploy que pule o lint |
 | DIV7 | Tela de leitura do `AdminAuditLog` | quando três pessoas operarem o painel sem RBAC — a auditoria é gravada e ninguém consegue ler sem SQL |
+| DIV8 | **Sprint fullstack de `/clientes`**: paginação real com filtro + **B48** (busca acento-insensível, CNPJ normalizado) + filtros de plano e período de cadastro — **nessa ordem**, porque os dois primeiros são correção e o terceiro é feature em cima deles (**D57**) | a lista passar de **uma página** (>50 clínicas) **ou** pedido explícito do dono mantido depois da D57 |
 
 ## Decisões pendentes do dono
 
@@ -472,4 +509,5 @@ packages/db/prisma/migrations/<ts>_avisos/
 - O `PRD-ADMIN` cobre o painel v1; avisos, suporte e cupons não estão nele. `user_stories_ref` vazio — D50-D53 substituem a rastreabilidade. Retroalimentar quando a fase fechar.
 - `coder_agent_id` usa nomes genéricos. Confirmar que `frontend-developer`, `fullstack-developer`, `backend-developer`, `security-auditor` e `design-review` existem em `.claude/agents/`.
 - O **sprint 3 está bloqueado** por `SPEC-WEB-SITE` 4.1 — dependência declarada, mas se a ordem for invertida a fase para.
-- **P20 bloqueia parcialmente o sprint 5** (região de gráficos). **P23 pode reordenar o sprint 4.**
+- **P22 é a única pergunta do dono ainda aberta** (sprint 3). P20, P21 e P23 estão resolvidas e **não bloqueiam nada** — quem encontrar texto mandando "decidir P20" encontrou **defasagem, não bloqueio**.
+- **D57 aguarda o dono.** Ele pediu filtros em 06/08 e recebeu contraproposta (DIV8 com gatilho). Se mantiver o pedido, o caminho é **acionar o gatilho e abrir o sprint fullstack** — nunca injetar no sprint 5.
