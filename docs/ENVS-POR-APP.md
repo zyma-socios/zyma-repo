@@ -6,10 +6,58 @@
 
 ---
 
+## 🔴 Qual papel vai em qual variável (a matriz)
+
+**Feito em 07/08/2026:** produção passou a ser um **projeto Neon separado**
+(`ep-solitary-paper-…`, `sa-east-1`, PG 17). Antes disso dev e produção eram a
+mesma instância — e foi assim que o banco foi apagado em 06/08 (ver o bloco 🔴
+do `AGENTS.md`).
+
+São **dois eixos independentes**, e confundi-los é a fonte de metade dos erros:
+
+| Eixo | Opções | Do que trata |
+|---|---|---|
+| **Papel** | `zyma_app` · `zyma_admin` · `neondb_owner` | permissão: quem pode o quê, e quem ignora RLS |
+| **Endpoint** | pooled (`-pooler`) · direto | mecânica da conexão |
+
+`DIRECT_URL` significa **"sem passar pelo pooler"**, não "como owner". Migration
+não passa pelo pooler porque o PgBouncer em modo transação não preserva sessão,
+e o advisory lock que impede duas migrations simultâneas se perde.
+
+| Onde | `DATABASE_URL` | `DIRECT_URL` |
+|---|---|---|
+| **Vercel · web** | `zyma_app` + pooled | `zyma_app` + direto |
+| **Vercel · admin** | `zyma_admin` + pooled | `zyma_admin` + direto |
+| **Sua máquina (migrations)** | `neondb_owner` + pooled | `neondb_owner` + direto |
+
+**O `DIRECT_URL` da Vercel recebe o papel RESTRITO, não o owner.** Nada em
+runtime o lê — o `apps/admin/lib/env.ts` só valida que ele existe. Apontá-lo
+para o papel restrito mantém o credencial de owner **fora da Vercel inteira**:
+se alguém tentar rodar migration num build, falha com "permission denied" em vez
+de aplicar. Fail-closed, como o `AGENTS.md` pede.
+
+⚠️ **Senha com caractere especial precisa de percent-encoding.** `#` é o pior:
+ele encerra a autoridade da URL e a string **nem é uma URL válida** (`#`→`%23`,
+`@`→`%40`, `:`→`%3A`, `/`→`%2F`, `?`→`%3F`, `&`→`%26`, `%`→`%25`, `+`→`%2B`).
+As senhas geradas pelo Neon (`npg_…`) são alfanuméricas e não precisam; as que
+você escolhe para `zyma_app`/`zyma_admin`, sim.
+
+⚠️ O Neon **não lista** `zyma_app` nem `zyma_admin` no console: são papéis
+criados por SQL, não gerenciados por ele. Monte a string trocando usuário e
+senha na que ele te dá.
+
+---
+
 ## Antes do primeiro deploy (ordem importa)
 
-1. **Banco de produção no Neon** — um banco separado do dev. Rode as migrations nele: `prisma migrate deploy` (nunca `db push`). O baseline reconstruído no Épico 15 garante que isso reproduz o schema.
-2. **Papel `app_user` sem BYPASSRLS** provisionado no banco de produção (o `DATABASE_URL` usa ele; o `DIRECT_URL` usa o owner só para migrar).
+1. **Projeto Neon de produção** — separado, região `sa-east-1` (residência LGPD
+   do áudio clínico, mesma do bucket S3). Depois: `pnpm --filter @repo/db migrate:prod <host>`,
+   que é o **único** caminho — ele roda só `migrate deploy`, exige que você digite
+   o host de destino e recusa endpoint pooled. Nunca `migrate dev` (cria shadow
+   database sozinho e oferece resetar), nunca `db push`.
+2. **Papéis provisionados** no banco de produção, nesta ordem: `provision-app-role.sql`
+   → `provision-admin-role.sql` → `grant-admin-write.sql` → prova com
+   `check-app-write-grants.mts` (tem que sair ✓ nas quatro tabelas).
 3. **Stripe:** rode `node scripts/stripe-setup.mjs` com a chave **live** — cria produtos, preços, cupom e a **configuração do portal**, e imprime o `STRIPE_PORTAL_CONFIGURATION_ID` live (que difere do de test).
 4. **Webhook do Stripe live:** crie o endpoint apontando para `https://dashboard.zymaclinic.com.br/api/webhooks/stripe`, assinando os 8 eventos, e pegue o `whsec_` dele.
 
@@ -45,6 +93,7 @@
 | `S3_KMS_KEY_ARN` | **Opcional.** Sem ele o S3 usa a criptografia padrão (`kmsKeyArn ?? undefined`). Não bloqueia. |
 | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | fila do scribe não processa. O worker é chamado em `NEXT_PUBLIC_APP_URL/api/worker/scribe` — então esse URL tem que ser o do deploy, não localhost. `QSTASH_URL` (região) é lido pelo SDK, opcional cadastrar. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | e-mail transacional não sai (loga no servidor) |
+| `SUPPORT_INBOX_EMAIL` | **ninguém na Zyma fica sabendo que a clínica abriu chamado.** O `/suporte` está no nav e a fila do admin é o sprint 3 — até lá este e-mail é o ÚNICO sinal. Vazio não quebra a abertura (pula com o motivo no log), e é por isso que a ausência passa despercebida. O e-mail leva só categoria, clínica e id — nunca o assunto nem a mensagem, que são texto livre e podem conter dado de paciente. |
 
 **Opcionais / flags:**
 
@@ -82,9 +131,29 @@ O site é enxuto: marketing + formulário de contato. **Não precisa** de banco,
 
 ---
 
-## App 3 — `admin` (a construir)
+## App 3 — `admin` (backoffice) · Root Directory `apps/admin`
 
-Ainda não existe. Quando construirmos, a lista dele será um **subconjunto do web** e deliberadamente **sem nada clínico**: banco (cliente base, cross-tenant), auth próprio de admin, e leitura de assinatura/uso/custo. Nunca AWS de áudio, nunca chave de IA de processamento, nunca tabela de paciente. Fecho a lista dele no épico do Admin.
+Existe desde o épico do Admin. A lista é deliberadamente **sem nada clínico**:
+nunca AWS de áudio, nunca chave de IA de processamento, nunca tabela de
+paciente. O `scripts/check-admin-access.mjs` reprova o **lint** se qualquer
+arquivo fora de `lib/business-data-access.ts` importar `@repo/db`.
+
+O boot **falha alto** com env obrigatória faltando (`lib/env.ts`, chamado no
+`instrumentation.ts`) — nunca vira erro no meio de uma request.
+
+| Env | Valor em produção |
+|---|---|
+| `DATABASE_URL` | Neon **pooled**, papel `zyma_admin` (BYPASSRLS + GRANT no allowlist) |
+| `DIRECT_URL` | Neon **direto**, `zyma_admin` — ver a matriz acima; **não** ponha o owner |
+| `ADMIN_BETTER_AUTH_SECRET` | `openssl rand -base64 32`. ⚠️ **NUNCA** o `BETTER_AUTH_SECRET` do web: ele assina a sessão E cifra o segredo do TOTP. O schema recusa <32 chars e os placeholders conhecidos. |
+| `ADMIN_BETTER_AUTH_URL` | URL do painel (CSRF e domínio do cookie). Opcional: em dev cai em `http://localhost:3002` |
+| `STRIPE_ADMIN_RESTRICTED_KEY` | ⚠️ o schema **recusa qualquer chave live** hoje ("o Admin opera em modo TEST até liberação explícita de produção") e, em produção, exige `rk_` — nunca a secret completa. Levantar essa trava é decisão consciente, não configuração. |
+| `ADMIN_AVG_COST_CENTS_PER_CONSULT` | opcional; sem ela o custo de IA aparece como "indisponível", nunca como número inventado |
+
+**A conta de admin não sai de env:** `pnpm --filter admin admin:create-user`,
+que pede a senha oculta e imprime o QR do TOTP. Não há self-signup (D1). ⚠️ Ele
+lê o `.env.local` do `apps/admin` — aponte-o para o banco certo antes de rodar,
+ou você cria o admin no ambiente errado.
 
 ---
 
