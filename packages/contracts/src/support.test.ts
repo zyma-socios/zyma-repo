@@ -1,14 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+  ADMIN_SUPPORT_PAGE_SIZE,
   AdminReplySupportTicketSchema,
+  AssignSupportTicketSchema,
   CreateSupportTicketSchema,
+  ListAdminSupportTicketsSchema,
   ListSupportTicketsSchema,
   ReplySupportTicketSchema,
+  ReplyToTicketSchema,
   SUPPORT_BODY_MAX,
+  SUPPORT_CATEGORY_LABEL,
+  SUPPORT_QUEUE_PRIORITY,
   SUPPORT_SEARCH_MAX,
   SUPPORT_SORTS,
+  SUPPORT_STATUS_BADGE,
+  SUPPORT_STATUS_LABEL,
   SUPPORT_SUBJECT_MAX,
+  SupportCategorySchema,
+  SupportStatusSchema,
   aceitaRespostaDoUsuario,
+  aguardandoRespostaDaZyma,
+  chamadoEsquecido,
   nextLastMessageAt,
   nextStatusAfterAdminReply,
   nextStatusAfterUserReply,
@@ -305,5 +317,169 @@ describe("AdminReplySupportTicketSchema", () => {
       AdminReplySupportTicketSchema.safeParse({ ...valido, body: "x".repeat(SUPPORT_BODY_MAX + 1) })
         .success,
     ).toBe(false);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * A FILA DO PAINEL ADMIN (SPEC-ADMIN-OPERACAO sprint 3)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("SUPPORT_QUEUE_PRIORITY — a amarra com a ordem do enum", () => {
+  /*
+   * A ordenação `fila` é `ORDER BY status ASC`, e o Postgres ordena enum pela
+   * ordem de DECLARAÇÃO. Quer dizer: a ordem em que os valores foram escritos no
+   * `CREATE TYPE` É a prioridade da fila do painel. Acrescentar um estado no
+   * MEIO do enum reordena a tela em silêncio, sem uma linha de código mudar.
+   *
+   * Estes dois testes são o alarme. O primeiro trava a intenção; o segundo
+   * garante que ninguém acrescente um estado e esqueça a fila.
+   */
+  it("declara a prioridade que a query assume: aberto → em andamento → respondido → fechado", () => {
+    expect([...SUPPORT_QUEUE_PRIORITY]).toEqual([
+      "ABERTO",
+      "EM_ANDAMENTO",
+      "RESPONDIDO",
+      "FECHADO",
+    ]);
+  });
+
+  it("cobre TODOS os status — status novo sem lugar na fila falha aqui", () => {
+    expect([...SUPPORT_QUEUE_PRIORITY].sort()).toEqual([...SupportStatusSchema.options].sort());
+  });
+});
+
+describe("aguardandoRespostaDaZyma — o eixo do destaque de SLA", () => {
+  it("ABERTO e EM_ANDAMENTO estão com a bola do lado da Zyma", () => {
+    expect(aguardandoRespostaDaZyma("ABERTO")).toBe(true);
+    expect(aguardandoRespostaDaZyma("EM_ANDAMENTO")).toBe(true);
+  });
+
+  it("RESPONDIDO e FECHADO não — a bola voltou para a clínica", () => {
+    // Sem isto, um chamado respondido há três dias apareceria "atrasado" por
+    // estar parado, quando parado ali é o desfecho normal.
+    expect(aguardandoRespostaDaZyma("RESPONDIDO")).toBe(false);
+    expect(aguardandoRespostaDaZyma("FECHADO")).toBe(false);
+  });
+});
+
+describe("chamadoEsquecido — o sinal que evita o ticket esquecido", () => {
+  const AGORA = new Date("2026-08-07T12:00:00.000Z");
+  const horasAtras = (h: number) =>
+    new Date(AGORA.getTime() - h * 60 * 60 * 1000).toISOString();
+
+  it("48h em ponto JÁ conta — a fronteira é inclusiva", () => {
+    expect(
+      chamadoEsquecido({ status: "ABERTO", lastMessageAtISO: horasAtras(48) }, AGORA),
+    ).toBe(true);
+  });
+
+  it("47h59 ainda não", () => {
+    expect(
+      chamadoEsquecido({ status: "ABERTO", lastMessageAtISO: horasAtras(47.9) }, AGORA),
+    ).toBe(false);
+  });
+
+  it("chamado RESPONDIDO há uma semana não é esquecido", () => {
+    expect(
+      chamadoEsquecido({ status: "RESPONDIDO", lastMessageAtISO: horasAtras(168) }, AGORA),
+    ).toBe(false);
+  });
+
+  it("chamado FECHADO há um ano não é esquecido", () => {
+    expect(
+      chamadoEsquecido({ status: "FECHADO", lastMessageAtISO: horasAtras(8760) }, AGORA),
+    ).toBe(false);
+  });
+
+  it("data ilegível não vira destaque — falha para o lado silencioso", () => {
+    // Um `lastMessageAt` corrompido não pode pintar a fila inteira de âmbar: o
+    // destaque perderia o significado exatamente quando o dado está ruim.
+    expect(chamadoEsquecido({ status: "ABERTO", lastMessageAtISO: "isto-não-é-data" }, AGORA)).toBe(
+      false,
+    );
+  });
+
+  it("aceita um limite próprio (o teste do limite, não do número mágico)", () => {
+    expect(
+      chamadoEsquecido({ status: "ABERTO", lastMessageAtISO: horasAtras(3) }, AGORA, 2),
+    ).toBe(true);
+  });
+});
+
+describe("ListAdminSupportTicketsSchema", () => {
+  it("sem nada: fila, página 1, sem filtro, e o pageSize do contrato", () => {
+    const r = ListAdminSupportTicketsSchema.parse({});
+    expect(r).toEqual({
+      q: "",
+      status: null,
+      category: null,
+      ord: "fila",
+      page: 1,
+      pageSize: ADMIN_SUPPORT_PAGE_SIZE,
+    });
+  });
+
+  it("valor inválido de ordenação é RECUSADO na action (a URL é quem cai no padrão)", () => {
+    // A tolerância mora no `parseSupportListState`, que lê a URL. Aqui, no
+    // contrato da action, chave desconhecida é erro — senão um cliente
+    // adulterado escolheria uma ordenação que o servidor não conhece.
+    expect(ListAdminSupportTicketsSchema.safeParse({ ord: "aleatorio" }).success).toBe(false);
+  });
+
+  it("recusa pageSize acima do teto da api_spec", () => {
+    expect(ListAdminSupportTicketsSchema.safeParse({ pageSize: 201 }).success).toBe(false);
+    expect(ListAdminSupportTicketsSchema.safeParse({ pageSize: 200 }).success).toBe(true);
+  });
+});
+
+describe("ReplyToTicketSchema — o teto de 5.000 é do SERVIDOR", () => {
+  it("5.000 caracteres passam", () => {
+    const r = ReplyToTicketSchema.safeParse({ ticketId: "t1", body: "a".repeat(5000) });
+    expect(r.success).toBe(true);
+  });
+
+  it("5.001 caracteres NÃO passam — é o acceptance criterion do sprint", () => {
+    const r = ReplyToTicketSchema.safeParse({ ticketId: "t1", body: "a".repeat(5001) });
+    expect(r.success).toBe(false);
+  });
+
+  it("corpo só de espaço é vazio depois do trim, e vazio não é resposta", () => {
+    expect(ReplyToTicketSchema.safeParse({ ticketId: "t1", body: "   " }).success).toBe(false);
+  });
+
+  it("`novoStatus` ausente vira null — responder sozinho não muda o estado além de RESPONDIDO", () => {
+    const r = ReplyToTicketSchema.parse({ ticketId: "t1", body: "ok" });
+    expect(r.novoStatus).toBeNull();
+  });
+});
+
+describe("AssignSupportTicketSchema", () => {
+  it("`adminUserId` ausente = soltar o chamado", () => {
+    expect(AssignSupportTicketSchema.parse({ ticketId: "t1" }).adminUserId).toBeNull();
+  });
+
+  it("string vazia é recusada — 'ninguém' se diz com null, não com ''", () => {
+    expect(
+      AssignSupportTicketSchema.safeParse({ ticketId: "t1", adminUserId: "" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("os rótulos que os DOIS apps leem", () => {
+  it("cobrem todo status e toda categoria — enum novo sem rótulo não compila, mas o teste também pega", () => {
+    for (const s of SupportStatusSchema.options) {
+      expect(SUPPORT_STATUS_LABEL[s]).toBeTruthy();
+      expect(SUPPORT_STATUS_BADGE[s]).toBeTruthy();
+    }
+    for (const c of SupportCategorySchema.options) {
+      expect(SUPPORT_CATEGORY_LABEL[c]).toBeTruthy();
+    }
+  });
+
+  it("RESPONDIDO é `success` — a leitura é a de quem ABRIU o chamado", () => {
+    // O painel lê a mesma tabela com a intenção inversa (respondido = trabalho
+    // feito), e a cor continua a mesma de propósito: ela nomeia o ESTADO, não a
+    // urgência de quem olha. Quem sinaliza urgência na fila é o SLA.
+    expect(SUPPORT_STATUS_BADGE.RESPONDIDO).toBe("success");
   });
 });

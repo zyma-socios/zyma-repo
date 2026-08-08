@@ -65,7 +65,11 @@ GRANT SELECT ON "TenantEntitlementOverride"   TO zyma_admin;
 GRANT INSERT, UPDATE ON "PlanEntitlement"           TO zyma_admin;
 GRANT INSERT, UPDATE ON "TenantEntitlementOverride" TO zyma_admin;
 -- PlanPricing: criada no Sprint 6 (Feature 6.1). Descomentar/aplicar quando existir.
-GRANT INSERT, UPDATE ON "PlanPricing"               TO zyma_admin;
+-- ⚠️ O SELECT faltava e o catálogo é LIDO em três pontos de
+-- business-data-access.ts (readPlanCatalog e as duas escritas, que releem antes
+-- de gravar). Achado pelo gate verificar-seguranca:full do sprint 3, pelo mesmo
+-- cruzamento GRANT×código que pegou as linhas do suporte abaixo.
+GRANT SELECT, INSERT, UPDATE ON "PlanPricing"       TO zyma_admin;
 
 -- ── AVISOS DE PLATAFORMA (SPEC-ADMIN-OPERACAO Sprint 2) ─────────────────────
 -- Lembrete de por que estas duas linhas existem: NÃO há ALTER DEFAULT
@@ -82,6 +86,85 @@ GRANT SELECT, INSERT, UPDATE ON "Announcement" TO zyma_admin;
 -- Sem INSERT/UPDATE/DELETE o banco impede o Admin de forjar ou apagar leitura —
 -- uma métrica que o próprio medidor pode reescrever não mede nada.
 GRANT SELECT ON "AnnouncementRead" TO zyma_admin;
+
+-- ── SUPORTE (SPEC-ADMIN-OPERACAO Sprint 3) ──────────────────────────────────
+-- Mesmo lembrete das duas linhas acima: sem ALTER DEFAULT PRIVILEGES, tabela
+-- nova NÃO nasce acessível ao Admin. Estas duas foram criadas pelo sprint 4 da
+-- SPEC-WEB-SITE e ficaram sem GRANT até aqui — e a falta NÃO aparece em dev,
+-- porque em dev o painel conecta como `neondb_owner`. Ela aparece no corte para
+-- produção, com a fila de suporte cega.
+--
+-- ⚠️ TRATE O CORPO COMO DADO PESSOAL SENSÍVEL. O assunto e as mensagens são
+-- texto LIVRE da clínica e PODEM conter dado de paciente. A ausência de anexo
+-- (D44), o aviso na tela e o teto de 5.000 caracteres são MITIGAÇÃO de uma
+-- porta, não classificação do dado. O que estas duas linhas concedem é o
+-- MÍNIMO para operar a fila — e o painel nunca edita nem apaga mensagem.
+--
+-- SupportTicket: SELECT para a fila e o detalhe; UPDATE para status, atribuição
+-- (`assignedAdminId`) e `lastMessageAt`. SEM INSERT — quem abre chamado é a
+-- clínica, pelo app; um painel que abre chamado em nome de alguém falsifica a
+-- origem da conversa. SEM DELETE, como no resto do domínio.
+GRANT SELECT, UPDATE ON "SupportTicket" TO zyma_admin;
+-- SupportMessage: SELECT para ler a thread e INSERT para responder. SEM UPDATE
+-- e SEM DELETE de propósito: mensagem de suporte é registro de conversa, e a
+-- SPEC é explícita em que não existe editar mensagem alheia. O banco garante
+-- isso mesmo que alguém escreva o código um dia.
+GRANT SELECT, INSERT ON "SupportMessage" TO zyma_admin;
+
+-- ── AS DUAS TABELAS DO TENANT QUE A RESPOSTA ESCREVE ────────────────────────
+--
+-- ⚠️ LEIA ISTO ANTES DE ACHAR QUE FOI DESCUIDO. `Notification` e `AuditLog` são
+-- tabelas DO TENANT e ficam fora do `MODELS_PERMITIDOS` do guard do painel de
+-- propósito. Ainda assim o painel as escreve — porque responder um chamado é UMA
+-- transação de cinco escritas, e ela mora em `packages/db/src/support-reply.ts`,
+-- compartilhada com o `apps/web` (decisão do dono, 07/08/2026).
+--
+-- O acesso continua ESTREITO onde importa: o módulo tem assinatura fixa
+-- (`{ tenantId, ticketId, adminUserId, body }`) e corpo literal — não há
+-- parâmetro que escolha tabela, tipo de aviso ou ação de auditoria. O GRANT
+-- abaixo concede o mínimo que aquela transação executa, e nada além.
+--
+-- Sem estas quatro linhas a resposta ao chamado NÃO FUNCIONA EM PRODUÇÃO — nem
+-- uma vez. O primeiro `findUnique` em `Notification` volta `permission denied`,
+-- a transação inteira faz rollback e a tela diz "não foi possível enviar".
+-- E não aparece em dev, porque em dev o painel conecta como `neondb_owner`.
+-- Achado pelo gate `verificar-seguranca:full` do sprint 3, com o cruzamento
+-- GRANT×código que virou `apps/admin/scripts/check-grants-vs-code.mjs`.
+--
+-- Notification: SELECT+DELETE+INSERT. O aviso do sino é UMA linha por chamado
+-- (`dedupeKey`), apagada e recriada a cada resposta para o aviso novo não ficar
+-- enterrado — `Notification` não tem `updatedAt` e o sino ordena por `createdAt`.
+-- Sem UPDATE: o módulo não edita aviso, recria.
+GRANT SELECT, INSERT, DELETE ON "Notification" TO zyma_admin;
+-- AuditLog: INSERT e mais nada. É a trilha DA CLÍNICA ("o suporte respondeu
+-- aqui"), distinta da `AdminAuditLog` ("o que a Zyma fez"). Sem SELECT: o painel
+-- grava a linha e nunca lê a trilha do tenant — ler seria enxergar a atividade
+-- interna da clínica, que não é dado de negócio dela. Sem UPDATE/DELETE pelo
+-- mesmo motivo da AdminAuditLog: append-only garantido pelo BANCO.
+GRANT INSERT ON "AuditLog" TO zyma_admin;
+
+-- ── O DESTINATÁRIO DO AVISO DE RESPOSTA — pela view, nunca pela tabela ──────
+--
+-- ⚠️ NOTE O QUE **NÃO** ESTÁ AQUI: `GRANT SELECT ON "user"`. A ausência é
+-- decisão, não esquecimento — do dono, em 07/08/2026.
+--
+-- `resolverDestinatario` (packages/db/src/support-reply.ts) precisa do e-mail de
+-- quem abriu o chamado. Enquanto a função vivia em `apps/web` ela rodava como
+-- `zyma_app`; o sprint 3 a moveu para `packages/db` (a transação de resposta
+-- virou UMA só, compartilhada) e ela passou a rodar também sob a conexão do
+-- painel.
+--
+-- Conceder a tabela resolveria em uma linha e daria muito mais do que o código
+-- pede: `user` tem `name`, `email`, `crm` e `acceptedTermsVersion`, não está sob
+-- RLS, e o painel já tem SELECT em `member` — que liga pessoa a clínica. Somando
+-- as duas, o painel veria a identidade de todo médico de todas as clínicas,
+-- cross-tenant e permanentemente. O código precisa de UMA coluna de UMA linha.
+--
+-- A view (`20260807020000_support_reply_recipient_view`) devolve `id` e `email`
+-- de quem tem vínculo, e mais nada. Leitura que peça `name` ou `crm` falha com
+-- `permission denied` em vez de funcionar em silêncio — que é o ponto de existir
+-- um objeto estreito em vez de um GRANT largo.
+GRANT SELECT ON "support_reply_recipient" TO zyma_admin;
 
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —

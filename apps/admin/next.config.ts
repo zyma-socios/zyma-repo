@@ -1,11 +1,55 @@
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
 
+/**
+ * HEADERS DE SEGURANÇA DO PAINEL — a lacuna que o B39 fechou no `apps/web` e
+ * que o admin nunca teve.
+ *
+ * A config do painel foi copiada da do `apps/site` quando ele nasceu, e o
+ * bloco de headers ficou para trás: até o sprint 3 o backoffice — que tem poder
+ * sobre preço de plano e entitlement de TODA a base — não emitia nenhum dos
+ * seis que o app da clínica emite há meses. Achado pelo gate
+ * `verificar-seguranca:full` do sprint 3.
+ *
+ * O que cada um resolve AQUI, que não é o mesmo que no web:
+ *
+ * - `Strict-Transport-Security`: é o de maior peso. Sem ele, a primeira
+ *   navegação ao painel aceita downgrade para HTTP — e a primeira coisa que
+ *   acontece ali é um login com senha e TOTP. Ignorado pelo browser sobre
+ *   `http://localhost`, então não pina o dev.
+ * - `X-Frame-Options: DENY` + `frame-ancestors 'none'`: clickjacking já está em
+ *   boa parte mitigado de graça (o cookie de sessão do Better Auth é `lax` por
+ *   default e não viaja em iframe cross-site), mas "mitigado por default de
+ *   biblioteca" é garantia que some numa atualização.
+ * - `Permissions-Policy`: o painel NÃO grava áudio (isso é o scribe, no web),
+ *   então `microphone=()` também. É o único item que diverge do web, e a
+ *   divergência é o ponto: o backoffice não tem por que pedir mídia nenhuma.
+ *
+ * ⚠️ A CSP fica de FORA por ora, e de propósito. No web ela roda em
+ * `Report-Only` por decisão, com uma rota de coleta (`/api/csp-report`) que o
+ * painel não tem. Ligá-la aqui em modo enforcing sem coletor é apostar que
+ * nenhuma diretiva quebra a tela — e o painel tem Radix, next-themes e o Sentry.
+ * Entra no sprint 5, junto do redesenho, com o coletor.
+ */
+const securityHeaders = [
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+  },
+];
+
 const nextConfig: NextConfig = {
   // Pacotes internos do monorepo (exportam TS-fonte) transpilados pelo Next.
   // Mesmo conjunto de apps/web: @repo/core carrega a política de scrubbing do
   // Sentry; @repo/db é server-only e não precisa entrar aqui.
   transpilePackages: ["@repo/ui", "@repo/contracts", "@repo/core"],
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders }];
+  },
 };
 
 export default sentryBuildOptions(nextConfig);

@@ -50,6 +50,7 @@ interface LinhaNotificacao {
 const h = vi.hoisted(() => ({
   ticket: null as null | {
     id: string;
+    tenantId: string;
     status: string;
     category: string;
     openedByUserId: string;
@@ -66,13 +67,38 @@ const h = vi.hoisted(() => ({
   /** Comportamento do provedor: uma função por tentativa (a última se repete). */
   comportamentoDoProvedor: [] as (() => Promise<void>)[],
   membroExiste: true,
+  /**
+   * O BANCO NEGA a leitura do destinatário (`permission denied`).
+   *
+   * O cenário nasceu real: até 07/08/2026 o `grant-admin-write.sql` não concedia
+   * acesso nenhum ao e-mail do autor, e em produção isto aconteceria em 100% das
+   * respostas do painel. O dono resolveu criando a view
+   * `support_reply_recipient` e concedendo SELECT só nela — a tabela `user`
+   * segue negada, e é isso que se quer.
+   *
+   * O caso CONTINUA no arquivo porque a negação é uma classe, não um episódio:
+   * um `REVOKE` numa migration futura, um papel provisionado pela metade, um
+   * corte para outro banco. O que este teste trava é o COMPORTAMENTO da negação
+   * — ela LANÇA, não devolve vazio, e por isso o sinal sai como alerta no Sentry
+   * com `attempt: 0` em vez do `info` com `reason`. Ver B60.
+   */
+  bancoNegaLeituraDoUsuario: false,
   agendadas: [] as Promise<unknown>[],
+  /**
+   * Liga o modo "fora de contexto de request": o `after()` do Next LANÇA.
+   *
+   * Não é hipótese — é o que ele faz num job, num script ou numa chamada sem
+   * escopo de request. A porta `agendar` promete tratar isso, e a promessa
+   * precisa de prova.
+   */
+  afterLanca: false,
   seq: 0,
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({
   after: (fn: () => Promise<unknown>) => {
+    if (h.afterLanca) throw new Error("`after` was called outside a request scope.");
     h.agendadas.push(fn());
   },
 }));
@@ -105,7 +131,16 @@ vi.mock("@/lib/observability", () => ({
   },
 }));
 
-vi.mock("@repo/db", () => {
+/**
+ * O DUBLÊ DO BANCO, registrado em TRÊS especificadores.
+ *
+ * A transação da resposta mudou de casa no sprint 3 do painel admin: ela mora em
+ * `@repo/db/support-reply`, que importa `prisma` de `@repo/db/client` e
+ * `withTenant` de `@repo/db/tenant` — os módulos REAIS do pacote, não o índice.
+ * Mockar só `@repo/db` deixaria o `PrismaClient` de verdade subir, e a sabotagem
+ * do PROVEDOR viraria uma suíte tentando falar com o Postgres.
+ */
+const db = vi.hoisted(() => {
   const tx = {
     supportTicket: {
       findUnique: async () => (h.ticket ? { ...h.ticket } : null),
@@ -114,6 +149,25 @@ vi.mock("@repo/db", () => {
           h.ticket = { ...h.ticket, ...(data as Partial<NonNullable<typeof h.ticket>>) };
         }
         return h.ticket;
+      },
+      /*
+       * `avancarLastMessageAt` usa `updateMany` com a comparação NO `where` (a
+       * correção da corrida DIV4): sob READ COMMITTED quem compara é o Postgres,
+       * na hora da escrita. O dublê honra o `lt` em vez de escrever cego — sem
+       * isso, "a thread não anda para trás" passaria aqui por acidente.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; lastMessageAt?: { lt: Date } };
+        data: { lastMessageAt: Date };
+      }) => {
+        if (!h.ticket || h.ticket.id !== where.id) return { count: 0 };
+        const limite = where.lastMessageAt?.lt;
+        if (limite && !(h.ticket.lastMessageAt < limite)) return { count: 0 };
+        h.ticket = { ...h.ticket, ...data };
+        return { count: 1 };
       },
     },
     supportMessage: {
@@ -153,11 +207,26 @@ vi.mock("@repo/db", () => {
     withTenant: async <T,>(_t: string, fn: (t: typeof tx) => Promise<T>) => fn(tx),
     prisma: {
       member: { findFirst: async () => (h.membroExiste ? { id: "member_1" } : null) },
-      user: { findUnique: async () => ({ email: "medico@clinica.test" }) },
+      /*
+       * O e-mail vem da VIEW `support_reply_recipient` por `$queryRaw`, não de
+       * `prisma.user` (decisão do dono, 07/08/2026 — o painel não ganha SELECT
+       * na tabela `user`). A sabotagem continua sendo a mesma: negação de
+       * privilégio LANÇA, não devolve vazio. Só mudou o objeto negado.
+       */
+      $queryRaw: async () => {
+        if (h.bancoNegaLeituraDoUsuario) {
+          throw new Error('permission denied for view "support_reply_recipient"');
+        }
+        return [{ email: "medico@clinica.test" }];
+      },
       organization: { findUnique: async () => ({ name: "Clínica Bem Viver" }) },
     },
   };
 });
+
+vi.mock("@repo/db", () => ({ withTenant: db.withTenant, prisma: db.prisma }));
+vi.mock("@repo/db/tenant", () => ({ withTenant: db.withTenant }));
+vi.mock("@repo/db/client", () => ({ prisma: db.prisma }));
 
 const { recordAdminSupportReply } = await import("@/lib/support-service");
 
@@ -180,6 +249,10 @@ const rateLimit429 = () => {
 };
 /** Provedor LENTO: a promessa nunca assenta. Quem desiste é o prazo. */
 const nuncaResponde = () => new Promise<void>(() => {});
+/** 4xx DEFINITIVO: o Resend recusou o destinatário. Reenviar dá o mesmo erro. */
+const recusaDefinitiva = () => {
+  throw new Error("[email:resend] falha validation_error → 422: `to` é inválido");
+};
 
 function provedor(...passos: (() => Promise<void> | never)[]) {
   h.comportamentoDoProvedor = passos.map((p) => async () => {
@@ -203,6 +276,16 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.ticket = {
     id: "t1",
+    /**
+     * `tenantId` na linha do dublê, e não só na entrada.
+     *
+     * `recordAdminSupportReply` confere `ticket.tenantId !== tenantId` DENTRO da
+     * transação (correção do gate `verificar-seguranca:full` do sprint 3): sob
+     * `BYPASSRLS` — que é como o painel conecta — o RLS não filtra nada, e o par
+     * chamado×clínica precisa ser conferido pelo código. Sem este campo o dublê
+     * devolveria uma linha sem dono e TODA resposta viraria `nao_encontrado`.
+     */
+    tenantId: "org_1",
     status: "ABERTO",
     category: "PROBLEMA",
     openedByUserId: "u1",
@@ -217,7 +300,9 @@ beforeEach(() => {
   h.infos = [];
   h.comportamentoDoProvedor = [];
   h.membroExiste = true;
+  h.bancoNegaLeituraDoUsuario = false;
   h.agendadas = [];
+  h.afterLanca = false;
   h.seq = 0;
 });
 
@@ -432,5 +517,192 @@ describe("autor removido da clínica", () => {
 
     const depoisDoScrub = scrubContext(h.capturas[0]?.contexto) as Record<string, unknown>;
     expect(depoisDoScrub.attempt).toBe(SUPPORT_EMAIL_TENTATIVAS);
+  });
+});
+
+/* ── 5. 4xx definitivo: uma tentativa, um evento ──────────────────────────── */
+
+describe("recusa definitiva do provedor (4xx)", () => {
+  /**
+   * O CONTRASTE COM A QUEDA DE REDE, e o motivo de ele existir.
+   *
+   * Um 422 de destinatário inválido reenviado três vezes gasta o prazo para dar
+   * o mesmo erro e enche o Sentry com o mesmo caso três vezes — ruído que treina
+   * o time a ignorar o alerta. A distinção mora em `ehFalhaTransitoria`, no
+   * domínio; o que se cobra AQUI é que a fiação do web esteja usando essa
+   * distinção de verdade, e não um laço de retry cego.
+   */
+  it("não reenvia, escala uma vez e não espera nada", async () => {
+    provedor(recusaDefinitiva);
+
+    const r = await recordAdminSupportReply(ENTRADA);
+    await deixarOEnvioTerminar();
+
+    expect(r.ok).toBe(true);
+    expect(h.tentativasDeEnvio).toHaveLength(1);
+    expect(h.capturas).toHaveLength(1);
+    expect(h.capturas[0]?.contexto).toMatchObject({ attempt: 1 });
+    // A invariante de sempre: a recusa do provedor não desfaz o que foi gravado.
+    expect(h.mensagens).toHaveLength(1);
+    expect(h.notificacoes).toHaveLength(1);
+    expect(h.ticket?.status).toBe("RESPONDIDO");
+  });
+
+  /**
+   * Sem passar o tempo, a única tentativa JÁ aconteceu — o espelho do teste de
+   * backoff do 429. Lá o segundo envio exige o relógio andar; aqui não há
+   * segundo envio para esperar.
+   */
+  it("a decisão é imediata: não há backoff a cumprir", async () => {
+    provedor(recusaDefinitiva);
+
+    await recordAdminSupportReply(ENTRADA);
+    await Promise.all(h.agendadas);
+
+    expect(h.tentativasDeEnvio).toHaveLength(1);
+    expect(h.capturas).toHaveLength(1);
+  });
+});
+
+/* ── 6. Sem contexto de request: o `after()` LANÇA ────────────────────────── */
+
+describe("fora de contexto de request", () => {
+  /**
+   * O `after()` do Next não é opcional-silencioso: fora de um request ele
+   * LANÇA. Acontece em job, script, seed e em qualquer chamada que não venha de
+   * uma rota — e a porta `agendar` promete, por escrito, que nesse caso a
+   * entrega é AGUARDADA inline.
+   *
+   * O que NÃO pode existir é o meio-termo — `void fn()` solto. Em serverless a
+   * função congela quando a resposta sai e o aviso morre sem rastro: um defeito
+   * que não deixa log, não deixa erro e só aparece como "o suporte respondeu e
+   * a clínica não soube".
+   */
+  it("a entrega acontece inline, antes de a função devolver", async () => {
+    h.afterLanca = true;
+
+    const r = await recordAdminSupportReply(ENTRADA);
+
+    // Sem avançar relógio e sem aguardar promessa nenhuma: o e-mail JÁ saiu.
+    expect(h.agendadas).toHaveLength(0);
+    expect(h.tentativasDeEnvio).toHaveLength(1);
+    expect(h.emailsEntregues).toHaveLength(1);
+    expect(r.ok).toBe(true);
+    expect(h.notificacoes).toHaveLength(1);
+  });
+
+  /**
+   * NENHUMA PROMESSA SOLTA: a entrega inline é AGUARDADA, e a prova é o
+   * provedor lento. Se o envio fosse disparado sem `await`, a função devolveria
+   * na hora com o provedor pendurado — exatamente o vazamento que o comentário
+   * da porta diz não existir.
+   */
+  it("com provedor lento, a função só devolve depois do prazo — não vaza promessa", async () => {
+    h.afterLanca = true;
+    provedor(nuncaResponde);
+
+    let devolveu = false;
+    const chamada = recordAdminSupportReply(ENTRADA).then((r) => {
+      devolveu = true;
+      return r;
+    });
+
+    // O provedor já foi chamado (inline) e a função AINDA não devolveu.
+    await vi.advanceTimersByTimeAsync(SUPPORT_EMAIL_TIMEOUT_MS - 1);
+    expect(h.tentativasDeEnvio).toHaveLength(1);
+    expect(devolveu).toBe(false);
+
+    await deixarOEnvioTerminar();
+    const r = await chamada;
+
+    expect(r.ok).toBe(true);
+    expect(h.tentativasDeEnvio).toHaveLength(SUPPORT_EMAIL_TENTATIVAS);
+    expect(h.capturas).toHaveLength(1);
+    // A resposta e o aviso continuam de pé, como em todos os outros casos.
+    expect(h.mensagens).toHaveLength(1);
+    expect(h.notificacoes).toHaveLength(1);
+  });
+
+  /** O `after()` que lança não vira erro para quem respondeu, em caso nenhum. */
+  it("`after()` lançando + provedor recusando: ainda assim `ok: true`", async () => {
+    h.afterLanca = true;
+    provedor(recusaDefinitiva);
+
+    const r = await recordAdminSupportReply(ENTRADA);
+
+    expect(r.ok).toBe(true);
+    expect(r.data?.avisoCriado).toBe(true);
+    expect(h.capturas).toHaveLength(1);
+  });
+});
+
+/* ── 7. O banco NEGA a leitura do destinatário ────────────────────────────── */
+
+describe("sem permissão para ler o destinatário", () => {
+  /**
+   * O CENÁRIO DE PRODUÇÃO QUE NENHUMA MÁQUINA DE DEV REPRODUZ.
+   *
+   * `resolverDestinatario` lê `user.email` com o cliente BASE. No `apps/web`
+   * isso roda como `zyma_app` e funciona. No painel, a MESMA função roda sob a
+   * conexão do `zyma_admin` — e `grant-admin-write.sql` não concede
+   * `SELECT ON "user"`: está lá como pendência aberta, esperando decisão do
+   * dono entre uma view de destinatário e o GRANT amplo.
+   *
+   * ⚠️ O QUE ESTE TESTE CORRIGE NO ENTENDIMENTO DO CASO. É natural supor que a
+   * negação caia no caminho "autor fora da clínica" — `resolverDestinatario`
+   * devolve `null` quando não acha o usuário, e `null` vira
+   * `autor_fora_da_clinica`. Não é o que acontece: um GRANT negado não devolve
+   * vazio, LANÇA. O `Promise.all` rejeita, a exceção passa por fora de
+   * `entregarAvisoDeResposta` (que nunca chega a ser chamado) e é apanhada pelo
+   * `try/catch` de `agendarEnvioDoAviso`.
+   *
+   * A diferença importa numa investigação: não há `info` com
+   * `reason: autor_fora_da_clinica`, e sim um evento de FALHA no Sentry com
+   * `attempt: 0` — "nem cheguei a tentar enviar". Procurar no lugar errado custa
+   * a primeira hora de qualquer incidente.
+   */
+  it("a resposta sobrevive e a falha é ESCALADA, não registrada como pulo", async () => {
+    h.bancoNegaLeituraDoUsuario = true;
+
+    const r = await recordAdminSupportReply(ENTRADA);
+    await deixarOEnvioTerminar();
+
+    // A invariante de sempre, agora contra uma falha de PERMISSÃO.
+    expect(r.ok).toBe(true);
+    expect(h.mensagens).toHaveLength(1);
+    expect(h.notificacoes).toHaveLength(1);
+    expect(h.ticket?.status).toBe("RESPONDIDO");
+
+    // O provedor nem foi procurado, e o evento diz exatamente isso.
+    expect(h.tentativasDeEnvio).toHaveLength(0);
+    expect(h.capturas).toHaveLength(1);
+    expect(h.capturas[0]?.contexto).toMatchObject({
+      ticketId: "t1",
+      tenantId: "org_1",
+      attempt: 0,
+    });
+    expect((h.capturas[0]?.erro as Error)?.message).toMatch(/permission denied/i);
+  });
+
+  /** E NÃO existe o `info` de pulo — é o outro lado da mesma afirmação. */
+  it("não há log de `autor_fora_da_clinica` para uma negação de GRANT", async () => {
+    h.bancoNegaLeituraDoUsuario = true;
+
+    await recordAdminSupportReply(ENTRADA);
+    await deixarOEnvioTerminar();
+
+    expect(h.infos.filter((i) => i.campos.reason === "autor_fora_da_clinica")).toHaveLength(0);
+  });
+
+  /** `attempt: 0` precisa atravessar o scrub, senão o evento perde o que o distingue. */
+  it("`attempt: 0` sobrevive ao scrub de PHI", async () => {
+    h.bancoNegaLeituraDoUsuario = true;
+
+    await recordAdminSupportReply(ENTRADA);
+    await deixarOEnvioTerminar();
+
+    const depoisDoScrub = scrubContext(h.capturas[0]?.contexto) as Record<string, unknown>;
+    expect(depoisDoScrub.attempt).toBe(0);
+    expect(depoisDoScrub.ticketId).toBe("t1");
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSearchKey,
+  buildTicketSearchKey,
   normalizeText,
   onlyDigits,
   searchTermVariants,
@@ -145,5 +146,52 @@ describe("searchTermVariants", () => {
     // fazendo a mesma coisa é como um deles para de fazer.
     expect(searchTermVariants("%")).toEqual(["%"]);
     expect(searchTermVariants("a_c")).toEqual(["a_c"]);
+  });
+});
+
+describe("buildTicketSearchKey — a herança do sprint 7 aplicada ao ASSUNTO", () => {
+  /*
+   * O sprint 7 resolveu o acento do B48 para o nome da CLÍNICA, e só para ele.
+   * A fila do admin busca por assunto de chamado, que é outra tabela e outro
+   * texto: comparar `subject` cru traria o defeito inteiro de volta.
+   */
+  it("tira acento e caixa: os dois lados da comparação passam pela mesma régua", () => {
+    expect(buildTicketSearchKey("Erro na MANUTENÇÃO do agendamento")).toBe(
+      "erro na manutencao do agendamento",
+    );
+  });
+
+  it("'manutenção' e 'manutencao' produzem a MESMA chave — é o critério do sprint", () => {
+    expect(buildTicketSearchKey("Manutenção")).toBe(buildTicketSearchKey("manutencao"));
+  });
+
+  it("colapsa espaço duplicado — assunto com erro de digitação continua achável", () => {
+    expect(buildTicketSearchKey("Erro  na   receita")).toBe("erro na receita");
+  });
+
+  it("NÃO reduz a dígitos: 'erro 500 na agenda' não pode virar '500'", () => {
+    // A chave da organização aplica `onlyDigits` ao CNPJ. Aplicar o mesmo aqui
+    // apagaria o assunto inteiro — o erro que o comentário de `buildSearchKey`
+    // já documenta para o caso dela.
+    expect(buildTicketSearchKey("Erro 500 na agenda")).toBe("erro 500 na agenda");
+  });
+
+  it("assunto ausente ou vazio vira chave vazia, nunca a string 'null'", () => {
+    expect(buildTicketSearchKey(null)).toBe("");
+    expect(buildTicketSearchKey(undefined)).toBe("");
+    expect(buildTicketSearchKey("   ")).toBe("");
+  });
+
+  it("preserva pontuação — o termo do usuário também a preserva", () => {
+    // `searchTermVariants` não higieniza pontuação (o slug tem hífen), então a
+    // chave também não pode: os dois lados precisam concordar.
+    //
+    // O `ª` sobrevive, e isso é a PAREDE do `NFD` funcionando, não um furo: sob
+    // `NFKD` ele viraria "a" — e `NFKD` é justamente o que `normalizeText`
+    // proíbe, porque sob ele `％` (por-cento de largura completa) viraria `%` e
+    // escaparia do `escapeLikeWildcards`, devolvendo a base inteira. Quem busca
+    // "2a via" não acha "2ª via", e esse é o preço aceito, medido no gate de
+    // segurança do sprint 7.
+    expect(buildTicketSearchKey("Nota fiscal — 2ª via")).toBe("nota fiscal — 2ª via");
   });
 });

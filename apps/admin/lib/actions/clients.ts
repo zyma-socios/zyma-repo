@@ -57,6 +57,13 @@ export type AdminActionErrorCode =
   | "not_found"
   | "unprocessable"
   | "bad_gateway"
+  /**
+   * 429 — teto de chamadas por admin (Sprint 3). Distinto de `internal` de
+   * propósito: nada falhou e nada se perdeu, é só para esperar. A UI precisa
+   * dizer isso em vez de "erro interno", que faria a pessoa achar que a
+   * resposta sumiu e reenviar — piorando exatamente o que o teto limita.
+   */
+  | "rate_limit"
   | "internal";
 
 export type AdminActionResult<T> =

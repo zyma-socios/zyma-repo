@@ -56,7 +56,28 @@ export type AdminAuditAction =
   | "announcement.created"
   | "announcement.updated"
   | "announcement.published"
-  | "announcement.archived";
+  | "announcement.archived"
+  // Controle do suporte (Sprint 3). Cinco ações, e o corte entre elas é o que
+  // uma investigação vai querer filtrar: LER A FILA é rotina (uma linha por
+  // abertura da tela, inclusive por tecla digitada na busca), enquanto ABRIR UM
+  // CHAMADO é ler o texto de uma clínica específica — que pode conter dado de
+  // paciente digitado apesar do aviso. Achatar as duas num "support.viewed"
+  // afogaria a segunda no volume da primeira.
+  //
+  // ⚠️ O metadata NUNCA leva assunto nem corpo, nas cinco. São os dois campos de
+  // texto livre do chamado, e a `AdminAuditLog` é append-only e vive para
+  // sempre: copiar PHI para lá é criar uma cópia que ninguém consegue apagar.
+  // Vai o `ticketId`, que é um cuid opaco, e o `tenantId` como alvo.
+  //
+  // ⚠️ Os nomes divergem do atalho da `api_spec` ("support.listed"): são
+  // `queue_listed` e `ticket_viewed`, como o dono especificou na abertura deste
+  // sprint. Registrado aqui para quem cruzar as duas fontes não achar que é
+  // esquecimento.
+  | "support.queue_listed"
+  | "support.ticket_viewed"
+  | "support.replied"
+  | "support.status_changed"
+  | "support.assigned";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */

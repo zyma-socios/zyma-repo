@@ -1,5 +1,9 @@
 import { PrismaClient } from "@prisma/client";
-import { buildSearchKey, type OrganizationSearchParts } from "./search-key";
+import {
+  buildSearchKey,
+  buildTicketSearchKey,
+  type OrganizationSearchParts,
+} from "./search-key";
 
 /**
  * Cliente Prisma singleton (base, NÃO escopado por tenant).
@@ -99,6 +103,19 @@ async function chaveDeUpdate(where: unknown, data: DadosDeEscrita): Promise<stri
 }
 
 /**
+ * A chave que uma escrita de `SupportTicket` deve gravar — ou `undefined` quando
+ * ela não mexe no assunto e não há o que refazer.
+ *
+ * `null` no assunto (que o schema não permite, mas o tipo de `valorEscrito`
+ * admite) vira chave vazia, e não a string "null" no meio da coluna.
+ */
+function chaveDeAssuntoEscrito(data: DadosDeEscrita): string | undefined {
+  const assunto = valorEscrito(data.subject);
+  if (assunto === undefined) return undefined;
+  return buildTicketSearchKey(assunto);
+}
+
+/**
  * Preenche `organization.searchKey` em TODO caminho de escrita (D58).
  *
  * Por que extensão de cliente e não hook do Better Auth: o plugin `organization`
@@ -108,11 +125,17 @@ async function chaveDeUpdate(where: unknown, data: DadosDeEscrita): Promise<stri
  * saber que a coluna existe. É a garantia que um trigger daria, em TypeScript e
  * versionada no repo.
  *
- * ⚠️ NÃO cobre `updateMany`: refazer a chave ali exigiria ler cada linha
- * afetada, e o Prisma não devolve quais são. Hoje nenhum caminho usa
- * `organization.updateMany` (conferido no sprint 7); quem for usar precisa
- * recalcular a chave por conta própria — ou trocar por N `update`, que a
- * extensão cobre.
+ * ⚠️ NÃO cobre `organization.updateMany`: a chave de `organization` é derivada
+ * de TRÊS campos, então refazê-la num update em lote exigiria ler cada linha
+ * afetada para mesclar os campos que a escrita não tocou — e o Prisma não
+ * devolve quais linhas são. Hoje nenhum caminho usa `organization.updateMany`
+ * (conferido no sprint 7); quem for usar precisa recalcular a chave por conta
+ * própria — ou trocar por N `update`, que a extensão cobre.
+ *
+ * O `supportTicket` abaixo NÃO herda esse buraco, e a diferença é estrutural,
+ * não esforço extra: a chave dele vem de UM campo só (`subject`), então um
+ * `updateMany` que escreve o assunto escreve o MESMO assunto em todas as linhas
+ * do recorte — a chave é calculável sem ler linha nenhuma. Ver o bloco de lá.
  */
 const clienteComSearchKey = clienteBase.$extends({
   name: "organization-search-key",
@@ -142,6 +165,72 @@ const clienteComSearchKey = clienteBase.$extends({
         };
         const chave = await chaveDeUpdate(args.where, args.update);
         if (chave !== null) args.update = { ...args.update, searchKey: chave };
+        return query(args);
+      },
+    },
+
+    /*
+     * ── searchKey de SupportTicket (SPEC-ADMIN-OPERACAO sprint 3) ──────────
+     *
+     * MESMO método do `organization` acima, aplicado ao ASSUNTO do chamado. O
+     * sprint 7 resolveu o acento do B48 para o nome da clínica e SÓ para ele; a
+     * fila do admin busca por assunto, e comparar `subject` cru traria o defeito
+     * de volta ("manutenção" não acha "manutencao").
+     *
+     * Extensão, e não trigger nem coluna gerada, pela razão da D58: a regra fica
+     * em TypeScript, versionada e testável sem banco (`search-key.ts`).
+     *
+     * ⚠️ O `update` do caminho quente NÃO paga nada: responder um chamado grava
+     * `status` e `lastMessageAt`, nunca `subject`, então `chaveDoAssunto` devolve
+     * `undefined` e a escrita passa intacta. Não há leitura extra como no
+     * `organization` — aqui não existe o que mesclar.
+     */
+    supportTicket: {
+      async create({ args, query }) {
+        args.data = { ...args.data, searchKey: chaveDeAssuntoEscrito(args.data) ?? "" };
+        return query(args);
+      },
+      async createMany({ args, query }) {
+        const linhas = Array.isArray(args.data) ? args.data : [args.data];
+        args.data = linhas.map((linha) => ({
+          ...linha,
+          searchKey: chaveDeAssuntoEscrito(linha) ?? "",
+        }));
+        return query(args);
+      },
+      async update({ args, query }) {
+        const chave = chaveDeAssuntoEscrito(args.data);
+        if (chave !== undefined) args.data = { ...args.data, searchKey: chave };
+        return query(args);
+      },
+      /*
+       * O BURACO DO `updateMany`, FECHADO — e só dá para fechar porque a chave
+       * vem de um campo só.
+       *
+       * `updateMany` escreve o MESMO valor em todo o recorte: se ele grava
+       * `subject`, todas as linhas afetadas passam a ter aquele assunto, e a
+       * chave sai dele sem precisar saber quais linhas são. No `organization` a
+       * chave depende de três campos, e os que a escrita não toca teriam que vir
+       * de cada linha — por isso lá o buraco continua.
+       *
+       * Nenhum caminho de hoje usa `supportTicket.updateMany`. Está coberto assim
+       * mesmo: o primeiro que aparecer não vai deixar chamados invisíveis na
+       * busca do painel sem nada denunciar.
+       */
+      async updateMany({ args, query }) {
+        const chave = chaveDeAssuntoEscrito(args.data as DadosDeEscrita);
+        if (chave !== undefined) {
+          args.data = { ...(args.data as DadosDeEscrita), searchKey: chave };
+        }
+        return query(args);
+      },
+      async upsert({ args, query }) {
+        args.create = {
+          ...args.create,
+          searchKey: chaveDeAssuntoEscrito(args.create) ?? "",
+        };
+        const chave = chaveDeAssuntoEscrito(args.update);
+        if (chave !== undefined) args.update = { ...args.update, searchKey: chave };
         return query(args);
       },
     },

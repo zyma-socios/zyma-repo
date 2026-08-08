@@ -189,8 +189,39 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("organization.searchKey", () => {
   });
 
   describe("o backfill da migration concorda com o normalizador", () => {
-    it("nenhuma linha ficou com searchKey nula", async () => {
-      const nulas = await prisma.organization.count({ where: { searchKey: null } });
+    /**
+     * O RECORTE DO BACKFILL — e por que ele não pode ser "todas as linhas".
+     *
+     * Estes dois testes afirmam sobre a base INTEIRA, e isso os tornava
+     * INTERMITENTES: os arquivos de teste rodam em paralelo, e vários irmãos
+     * (`rls.isolation`, `seats.plan-change`, `sharelink.rls`…) criam
+     * organização por SQL CRU — que escapa da extensão do Prisma Client e nasce
+     * com `searchKey` nula, de propósito, porque aqueles testes não são sobre
+     * busca. Se uma dessas linhas existir na janela em que ESTA asserção roda,
+     * ela reprova; some antes, passa. Medido: mesma árvore, duas rodadas
+     * seguidas, 128/130 e depois 130/130.
+     *
+     * A âncora certa não é o relógio (um `beforeAll` daqui já começa com irmãos
+     * em voo) — é o `finished_at` da PRÓPRIA migration, no `_prisma_migrations`.
+     * O que o backfill prometeu foi cuidar das linhas que existiam quando ele
+     * rodou; linha criada depois é responsabilidade da extensão, e é o que os
+     * testes do bloco de cima provam.
+     */
+    let backfilledEm: Date | null = null;
+
+    beforeAll(async () => {
+      const linhas = await prisma.$queryRaw<{ finished_at: Date | null }[]>`
+        SELECT finished_at FROM _prisma_migrations
+        WHERE migration_name = '20260807000000_organization_search_key'
+      `;
+      backfilledEm = linhas[0]?.finished_at ?? null;
+    });
+
+    it("nenhuma linha ANTERIOR ao backfill ficou com searchKey nula", async () => {
+      if (!backfilledEm) return; // banco descartável antes desta migration
+      const nulas = await prisma.organization.count({
+        where: { searchKey: null, createdAt: { lte: backfilledEm } },
+      });
       expect(nulas).toBe(0);
     });
 
@@ -200,7 +231,9 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("organization.searchKey", () => {
        * no lugar do NFD, porque `unaccent` está fora pela D58). Duas cópias
        * divergem em silêncio — este teste é o que impede.
        */
+      if (!backfilledEm) return;
       const linhas = await prisma.organization.findMany({
+        where: { createdAt: { lte: backfilledEm } },
         select: { id: true, name: true, slug: true, cnpj: true, searchKey: true },
       });
       expect(linhas.length).toBeGreaterThan(0);

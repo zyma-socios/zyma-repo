@@ -99,6 +99,32 @@ export function buildSearchKey(parts: OrganizationSearchParts): string {
 }
 
 /**
+ * A `searchKey` de um CHAMADO DE SUPORTE: o assunto normalizado, e só ele
+ * (SPEC-ADMIN-OPERACAO sprint 3, feature 3.2).
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE UMA SEGUNDA COLUNA, E NÃO REUSO DA DE `organization`
+ *
+ * O sprint 7 resolveu o B48 para o NOME DA CLÍNICA. A fila do admin busca por
+ * ASSUNTO DO CHAMADO — outra tabela, outro texto. Comparar `subject` cru com o
+ * termo já passado por `searchTermVariants` traria o bug de volta inteiro:
+ * "manutenção" não acha "manutencao", porque `ILIKE` é case-insensitive e NUNCA
+ * accent-insensitive. O que se herda do sprint 7 é o MÉTODO, não a coluna.
+ *
+ * ⚠️ SÓ O ASSUNTO ENTRA. O corpo das mensagens fica de fora, e não por
+ * performance: ele pode conter dado de paciente digitado apesar do aviso da
+ * tela, e varrê-lo com `contains` espalharia esse conteúdo por mais um caminho
+ * (plano de query, log lento do banco, futuro índice de texto). É a mesma regra
+ * que o `ListSupportTicketsSchema` já declara para o lado do web.
+ *
+ * Sem `onlyDigits` e sem partes múltiplas: o assunto é texto livre de 3 a 120
+ * caracteres, e reduzir dígitos aqui apagaria "erro 500 na agenda".
+ */
+export function buildTicketSearchKey(subject?: string | null): string {
+  return subject ? normalizeText(subject) : "";
+}
+
+/**
  * Um termo é "CNPJ digitado" quando só tem dígitos e a pontuação de CNPJ.
  *
  * É o que separa `00.000.000/0001-00` de `Clínica 24h`: os dois contêm dígito,

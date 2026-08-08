@@ -488,6 +488,25 @@ model SupportTicket {
   openedByUserId String
   category       SupportCategory
   subject        String
+  /// Chave de busca DERIVADA do `subject`: sem acento, em minúsculas, espaço
+  /// colapsado. Ninguém escreve nela à mão — quem preenche é a extensão do
+  /// Prisma Client (`packages/db/src/client.ts`), em todo create/update/
+  /// updateMany/upsert. A derivação vive em `src/search-key.ts`
+  /// (`buildTicketSearchKey`).
+  ///
+  /// Existe porque a fila do admin busca por ASSUNTO, e `mode: "insensitive"`
+  /// do Prisma é case-insensitive e NUNCA accent-insensitive: sem ela,
+  /// "manutenção" e "manutencao" devolvem conjuntos diferentes. É o MESMO
+  /// defeito do B48, que o sprint 7 resolveu só para o nome da clínica —
+  /// `organization.searchKey` não alcança o assunto de um chamado.
+  ///
+  /// Só o assunto entra. O corpo das mensagens fica FORA: ele pode conter dado
+  /// de paciente apesar do aviso da tela, e indexá-lo espalharia esse conteúdo
+  /// por plano de query e log lento do banco.
+  ///
+  /// Nula só em linha criada por código anterior a este sprint e ainda não
+  /// backfilada — a busca tem uma rede para esse caso, ver `readSupportTickets`.
+  searchKey      String?
   status         SupportStatus   @default(ABERTO)
   /// AdminUser.id. Sem FK de propósito: AdminUser vive no domínio de auth do
   /// backoffice, isolado do domínio da clínica.
@@ -504,6 +523,9 @@ model SupportTicket {
   @@index([tenantId, status])
   /// Fila do admin (cross-tenant): abertos, mais antigos sem resposta primeiro.
   @@index([status, lastMessageAt])
+  /// Busca por assunto na fila do admin (sprint 3), espelhando
+  /// `organization_searchKey_idx`.
+  @@index([searchKey])
 }
 
 /// MENSAGEM de uma thread de suporte — do usuário da clínica ou do admin Zyma.
