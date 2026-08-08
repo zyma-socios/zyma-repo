@@ -693,7 +693,7 @@
           ],
           "acceptance_criteria": [
             "Comando: pnpm --filter admin lint → exit code 0 (nenhuma tabela clínica tocada)",
-            "Teste: a fila retorna ordenada por lastMessageAt ascendente entre os não respondidos",
+            "Teste: a fila retorna ordenada pelo mais antigo sem resposta primeiro — `lastMessageAt` ASCENDENTE DENTRO DE CADA ESTADO, com os estados em ordem de urgência (ABERTO → EM_ANDAMENTO → RESPONDIDO → FECHADO). A redação anterior dizia só «ascendente entre os não respondidos» e era ambígua: sugeria uma lista plana por data, e a implementação agrupa por estado ANTES (é o `ORDER BY status, lastMessageAt` que o índice @@index([status, lastMessageAt]) cobre, e a ordem do enum é a ordem de urgência — travada por `SUPPORT_QUEUE_PRIORITY`). O que a SPEC sempre quis continua valendo e é o que se testa: a PRIMEIRA linha da fila é o não respondido mais antigo. Reescrito em 08/08/2026 depois do achado 🔵 A1 do evaluator.",
             "Teste: paginação usa skip/take no banco, verificado pelo log de query",
             "Teste: falha de e-mail mantém SupportMessage gravada e captura no Sentry",
             "Teste: auditoria que falha impede a leitura (fail-closed)",

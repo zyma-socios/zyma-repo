@@ -216,6 +216,50 @@ try {
   if (linhas2fa.length === 0) {
     out("  ⚠️ Nenhuma linha — nenhum autenticador vai funcionar, seja qual for.");
   }
+
+  /*
+   * ── O SEGREDO ATUAL AINDA DECIFRA O QUE ESTÁ GRAVADO? ──────────────────
+   *
+   * Esta checagem existe porque o diagnóstico FALHOU a promessa dele em
+   * 08/08/2026: imprimiu `verified: true`, zero falhas e sem lock — tudo verde
+   * — enquanto o login morria com `invalid tag` a cada tentativa.
+   *
+   * `invalid tag` é falha de decifra AES-GCM, não erro de senha nem de código.
+   * O Better Auth guarda o segredo do TOTP CIFRADO com o
+   * `ADMIN_BETTER_AUTH_SECRET`; se ele mudar, a linha continua íntegra e
+   * perfeitamente saudável no banco, e mesmo assim nenhum código do mundo
+   * entra. Nada em `lib/env.ts` detecta isso — ele valida tamanho e
+   * placeholder, e trocar um segredo válido por outro segredo válido passa.
+   *
+   * O sintoma engana de propósito: a primeira etapa do login FUNCIONA (a senha
+   * é conferida com scrypt, que não usa o segredo), então a pessoa vê o desafio
+   * do 2FA aparecer e conclui que o problema é o autenticador.
+   */
+  const chave = process.env.ADMIN_BETTER_AUTH_SECRET;
+  const comSegredo = linhas2fa?.find((l) => l.secret);
+  if (chave && comSegredo) {
+    out("");
+    try {
+      const { symmetricDecrypt } = await import("better-auth/crypto");
+      await symmetricDecrypt({ key: chave, data: comSegredo.secret });
+      out("Segredo: ✓ o ADMIN_BETTER_AUTH_SECRET atual decifra o TOTP gravado.");
+    } catch {
+      out("Segredo: ⛔ O ADMIN_BETTER_AUTH_SECRET ATUAL **NÃO** DECIFRA O TOTP GRAVADO.");
+      out("");
+      out("  É esta a causa do `invalid tag` no login, e não o autenticador:");
+      out("  o TOTP foi cifrado com OUTRO segredo. A linha acima está saudável");
+      out("  (verified, sem lock) e ainda assim nenhum código entra.");
+      out("");
+      out("  Duas saídas:");
+      out("   1. restaurar o ADMIN_BETTER_AUTH_SECRET anterior no .env.local —");
+      out("      preserva o autenticador que você já tem no celular;");
+      out("   2. rodar este script SEM --diagnostico — regrava o TOTP sob o");
+      out("      segredo atual, com QR e backup codes novos.");
+      out("");
+      out("  ⚠️ Se o segredo mudou por engano, prefira a 1: a 2 invalida o");
+      out("     autenticador atual e os backup codes na hora.");
+    }
+  }
 } catch (error) {
   out(`  (não deu para ler o segundo fator: ${error instanceof Error ? error.message : String(error)})`);
   out("  Se a mensagem citar `failedVerificationCount` ou `lockedUntil`, é o B47:");

@@ -2,9 +2,21 @@
 -- GRANTs escopados do ADMIN (D6) — least-privilege. ARTEFATO DE PRODUÇÃO.
 -- ============================================================================
 --
--- ⚠️ NÃO É MIGRATION E NÃO É APLICADO AGORA. Em dev local o Admin usa o
--- `neondb_owner` (D5); estes GRANTs só valem quando a role escopada `zyma_admin`
--- (prisma/sql/provision-admin-role.sql) substituir o owner, ANTES de produção.
+-- ⚠️ NÃO É MIGRATION. Precisa ser aplicado À MÃO, como owner (DIRECT_URL).
+--
+-- ⚠️⚠️ E O RELÓGIO JÁ VIROU (confirmado pelo dono em 08/08/2026): **produção já
+-- usa o `zyma_admin`**, enquanto dev continua no `neondb_owner` (D5). Isto
+-- deixou de ser "aplicar antes de produção algum dia" e virou **PRÉ-CONDIÇÃO DO
+-- PRIMEIRO DEPLOY DO PAINEL**. Este arquivo NUNCA foi aplicado; subir o
+-- `apps/admin` sem rodá-lo entrega um painel cego — toda tela de dado volta
+-- vazia ou em erro, e nenhum sintoma aparece antes.
+--
+-- ⚠️ E é justamente essa assimetria (owner em dev, role escopada em produção)
+-- que torna a classe de defeito INVISÍVEL no desenvolvimento: em dev tudo
+-- funciona porque o owner pode tudo. O único guarda contra isso é o
+-- `apps/admin/scripts/check-grants-vs-code.mjs`, que roda no `lint` e cruza
+-- estas linhas com o que o código de fato executa. Ele já pegou seis
+-- privilégios faltando que teriam quebrado a resposta a chamado em produção.
 --
 -- Espelha a migration de grants do zyma_app (20260721000001_app_role_grants),
 -- mas com a filosofia INVERTIDA: em vez de GRANT em TODAS as tabelas (o zyma_app
