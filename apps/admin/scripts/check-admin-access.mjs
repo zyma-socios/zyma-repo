@@ -87,6 +87,10 @@ const EXCECOES = new Map([
     join("scripts", "create-admin-user.mjs"),
     "Provisionamento manual do AdminUser (fora do runtime da app).",
   ],
+  [
+    join("scripts", "audit-tail.mjs"),
+    "Lê SÓ A PRÓPRIA TRILHA (prisma.adminAuditLog.findMany) — somente leitura, fora do runtime da app. Existe porque não há tela para a AdminAuditLog (DIV7), então conferir se uma ação virou linha é hoje inverificável. Não lê dado de negócio, e não pode passar a ler: esta entrada libera só TOCAR o banco; as regras de model-allowlist, SQL cru e select clínico continuam valendo para ele. Se um dia precisar de dado de negócio, o caminho é a tela da DIV7, não este script.",
+  ],
 ]);
 
 /**
