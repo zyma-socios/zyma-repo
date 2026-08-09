@@ -108,6 +108,7 @@ type PedidoDeCupom = {
   durationInMonths: number | null;
   maxRedemptions: number | null;
   redeemBy: string | null;
+  primeiraCompraApenas: boolean;
   criadoEm: string;
 };
 
@@ -175,7 +176,24 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
   const duracaoId = useId();
   const mesesId = useId();
   const usosId = useId();
+  const primeiraId = useId();
   const validadeId = useId();
+
+  /**
+   * Os dois rádios precisam de id PRÓPRIO (o grupo não é focável).
+   *
+   * `primeiraId` nomeia o grupo e ancora ajuda e erro; o foco de uma tentativa
+   * recusada vai para o PRIMEIRO rádio, que é o que o leitor de tela consegue
+   * anunciar junto do `aria-describedby` do grupo.
+   *
+   * ⚠️ O "Sim/Não" dos NOMES é o valor de `primeiraCompraApenas`; o "Sim/Não" dos
+   * RÓTULOS responde outra pergunta ("Quem já assinou pode usar?"). Por isso
+   * `primeiraSimId` (a trava ligada) é o rótulo que começa com "Não", e é
+   * `primeiraNaoId` que renderiza primeiro. Quem for mexer na ordem dos rádios
+   * precisa mexer junto no `idsEmOrdem`, que aponta para o primeiro RENDERIZADO.
+   */
+  const primeiraSimId = `${primeiraId}-so-novos`;
+  const primeiraNaoId = `${primeiraId}-qualquer`;
 
   const [open, setOpen] = useState(false);
   const [etapa, setEtapa] = useState<1 | 2>(1);
@@ -188,6 +206,17 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
   const [duracao, setDuracao] = useState<CouponDuration>("once");
   const [meses, setMeses] = useState("");
   const [usos, setUsos] = useState("");
+  /**
+   * A trava do B42 — `null` é "ninguém escolheu ainda", e é ESTADO VÁLIDO.
+   *
+   * `boolean | null` e não `boolean`: `CreateCouponSchema` tirou o `.default`
+   * de propósito (ver o docblock do campo no contrato), porque um default faria
+   * o silêncio de quem não pensou no assunto virar "cupom aberto para todo
+   * mundo" numa restrição que o Stripe não deixa mudar depois. A tela espelha
+   * essa decisão do único jeito honesto: sem valor inicial, e a etapa 2 fica
+   * inalcançável enquanto a pergunta não for respondida.
+   */
+  const [primeiraCompra, setPrimeiraCompra] = useState<boolean | null>(null);
   const [validade, setValidade] = useState("");
 
   const [erros, setErros] = useState<Record<string, string>>({});
@@ -201,24 +230,43 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
   const [pedido, setPedido] = useState<PedidoDeCupom | null>(null);
 
   /**
-   * Foco entre as etapas — explícito, e não por sorte.
+   * Foco entre as etapas — explícito nas DUAS direções, e não por sorte.
    *
    * Trocar de etapa DESMONTA o elemento focado ("Revisar antes de criar" some
-   * junto com o `<form>`). Sem nada aqui, o foco cai no `<body>` e só volta
-   * porque o `FocusScope` do Radix observa mutações e refoca o container: o
-   * comportamento certo, mas por acidente — nada neste arquivo pede por ele, e
-   * um upgrade do Radix o levaria embora sem quebrar teste nenhum.
+   * junto com o `<form>`; "Voltar e editar" some junto com o resumo). Sem nada
+   * aqui, o foco cai no `<body>` e só volta porque o `FocusScope` do Radix
+   * observa mutações e refoca o CONTAINER do diálogo: o comportamento certo, mas
+   * por acidente — nada neste arquivo pede por ele, e um upgrade do Radix o
+   * levaria embora sem quebrar teste nenhum.
    *
-   * Com o foco no resumo, o anúncio na etapa 2 é o CONTEÚDO que a etapa existe
-   * para fazer ler ("LANCAMENTO20, 20% de desconto na primeira cobrança"), e na
-   * volta é o campo que a pessoa foi editar.
+   * Ida (1 → 2): o foco vai para o resumo, então o anúncio é o CONTEÚDO que a
+   * etapa existe para fazer ler ("LANCAMENTO20, 20% de desconto na primeira
+   * cobrança, para qualquer cliente").
+   *
+   * Volta (2 → 1): o foco vai para o PRIMEIRO campo do formulário ("Código").
+   * Não existe "o campo que a pessoa foi editar" para acertar — "Voltar e
+   * editar" é um botão só, e nada na etapa 2 diz qual campo motivou a volta.
+   * Uma versão anterior deste comentário prometia esse acerto e a medição
+   * mostrou o foco caindo no container do diálogo, que é justamente o "por
+   * acidente" descrito acima. Começar pelo topo do formulário é o que dá para
+   * cumprir de verdade, e é o começo natural de uma revisão.
+   *
+   * O contador (e não um booleano) é o que faz o efeito rodar de novo quando a
+   * pessoa vai e volta mais de uma vez.
    */
   const resumoRef = useRef<HTMLDivElement>(null);
   const erroServidorRef = useRef<HTMLDivElement>(null);
+  const [voltas, setVoltas] = useState(0);
 
   useEffect(() => {
     if (open && etapa === 2) resumoRef.current?.focus();
   }, [etapa, open]);
+
+  useEffect(() => {
+    // `voltas === 0` é a ABERTURA do diálogo, e ali o foco inicial é do Radix —
+    // roubá-lo daqui brigaria com o `FocusScope` no mesmo commit.
+    if (open && etapa === 1 && voltas > 0) document.getElementById(codigoId)?.focus();
+  }, [codigoId, etapa, open, voltas]);
 
   /**
    * Quando repetir NÃO é seguro, o foco vai para a explicação.
@@ -258,6 +306,13 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
     ["valor", valorId],
     ["meses", mesesId],
     ["usos", usosId],
+    // ⚠️ `primeiraNaoId` porque ele é o rádio que RENDERIZA PRIMEIRO ("Sim —
+    // para qualquer cliente"), e não porque seja a resposta preferida — não há
+    // resposta preferida. Com nenhuma opção marcada, o primeiro rádio é o ponto
+    // de entrada do grupo (é onde o Tab cai), e é dele que o leitor de tela lê o
+    // rótulo do grupo e o `aria-describedby` com a mensagem. Apontar para o
+    // segundo faria a leitura da pergunta começar pelo meio.
+    ["primeiraCompra", primeiraNaoId],
     ["validade", validadeId],
   ];
 
@@ -270,11 +325,15 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
     setDuracao("once");
     setMeses("");
     setUsos("");
+    // Volta para "não escolhido", nunca para `false`: reabrir o diálogo não é
+    // uma resposta. Ver o docblock do estado.
+    setPrimeiraCompra(null);
     setValidade("");
     setErros({});
     setErroServidor(null);
     setPedido(null);
     setFocoNoCampo(null);
+    setVoltas(0);
   }
 
   function onOpenChange(next: boolean) {
@@ -364,6 +423,21 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
       }
     }
 
+    /*
+     * A ÚNICA validação desta tela que não é espelho de faixa: é espelho de uma
+     * AUSÊNCIA. `primeiraCompraApenas` é `z.boolean()` sem `.default` no
+     * contrato, então um payload sem o campo é 400 — e a tela precisa fazer a
+     * pergunta antes, porque descobrir isso pela rede seria descobrir tarde numa
+     * escrita que cobra dinheiro.
+     *
+     * `null` é o estado de quem não respondeu, e é justamente o que não pode
+     * virar `false` em silêncio: a trava é imutável depois de criada.
+     */
+    if (primeiraCompra === null) {
+      proximos.primeiraCompra =
+        "Escolha quem pode resgatar. Não há opção padrão: a trava é permanente.";
+    }
+
     let redeemBy: string | null = null;
     if (validade.trim() !== "") {
       redeemBy = fimDoDiaEmSaoPaulo(validade);
@@ -390,6 +464,9 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
         durationInMonths,
         maxRedemptions,
         redeemBy,
+        // O `null` já foi barrado acima; o `?? false` existe só para o
+        // estreitamento de tipo, e nunca é o valor que sai daqui.
+        primeiraCompraApenas: primeiraCompra ?? false,
       },
       erros: proximos,
     };
@@ -431,6 +508,7 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
     setPedido(null);
     setErroServidor(null);
     setEtapa(1);
+    setVoltas((n) => n + 1);
   }
 
   function confirmar() {
@@ -463,7 +541,11 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
     <div className="flex w-full flex-col items-start gap-3 sm:w-auto">
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
-          <Button type="button" size="md" className="w-full sm:w-auto">
+          {/* `h-11` no celular: `size="md"` sozinho dá 40px, e este é o ponto de
+              entrada da operação mais cara do painel — o alvo mais apertado da
+              seção não pode ser justamente ele (DS §4.1). Mesma receita já usada
+              nos botões de confirmar deste arquivo e no gatilho de desativar. */}
+          <Button type="button" size="md" className="h-11 w-full sm:h-10 sm:w-auto">
             <Plus aria-hidden className="size-4" strokeWidth={2} />
             Novo cupom
           </Button>
@@ -663,25 +745,116 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
                 </Campo>
               )}
 
-              <Campo
-                id={usosId}
-                rotulo="Limite de usos"
-                erro={erros.usos}
-                ajuda="Teto TOTAL, somando todos os clientes. Em branco = sem teto."
-              >
-                <Input
+              {/*
+                As duas restrições de QUEM/QUANTO resgata moram juntas, e
+                "Válido até" (que é QUANDO) fica de fora.
+
+                O agrupamento não é decoração: a etapa 1 já rolava a 375px
+                (970px de conteúdo numa caixa de 729) antes deste campo existir,
+                e uma lista plana de sete campos soltos só piora. O `<fieldset>`
+                dá ao leitor de tela o mesmo agrupamento que a borda dá a quem
+                enxerga — de graça, sem `aria-*` inventado.
+              */}
+              <fieldset className="flex flex-col gap-4 rounded-md border border-border p-3">
+                <legend className="px-1 text-label text-text-2">
+                  Quem pode resgatar
+                </legend>
+
+                <Campo
                   id={usosId}
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  step={1}
-                  value={usos}
-                  onChange={(e) => setUsos(e.target.value)}
-                  placeholder="Sem limite"
-                  aria-invalid={erros.usos ? true : undefined}
-                  aria-describedby={descrever(usosId, erros.usos)}
-                />
-              </Campo>
+                  rotulo="Limite de usos"
+                  erro={erros.usos}
+                  ajuda="Teto TOTAL, somando todos os clientes. Em branco = sem teto."
+                >
+                  <Input
+                    id={usosId}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    value={usos}
+                    onChange={(e) => setUsos(e.target.value)}
+                    placeholder="Sem limite"
+                    aria-invalid={erros.usos ? true : undefined}
+                    aria-describedby={descrever(usosId, erros.usos)}
+                  />
+                </Campo>
+
+                {/*
+                  ⚠️ DOIS RÁDIOS, E NÃO UMA CAIXA DE SELEÇÃO — a escolha é o
+                  ponto do campo.
+
+                  O dono decidiu que este campo não tem padrão: o contrato tirou
+                  o `.default(false)` para que o silêncio de quem não pensou no
+                  assunto não vire "cupom aberto para todo mundo" numa trava que
+                  o Stripe NÃO deixa mudar depois. Uma caixa de seleção não
+                  consegue expressar isso: desmarcada, ela já É a resposta
+                  "aberto", e a pessoa teria que marcar e desmarcar para
+                  "escolher" o `false` — uma escolha indistinguível do descuido,
+                  que é exatamente o que se quis evitar. Um `<Select>` também
+                  não: o DS não tem seletor de dois valores e o controle certo
+                  para "uma de duas" é o rádio.
+
+                  Com rádios, `null` é um estado que a interface consegue
+                  mostrar (nenhum marcado), o leitor de tela anuncia "1 de 2, não
+                  marcado", e as DUAS respostas são texto afirmativo.
+
+                  O piso de toque vem do `min-h-11` no `<label>` (o quadrado do
+                  rádio tem 16px): o alvo é a linha inteira, não o controle.
+                */}
+                <div
+                  role="radiogroup"
+                  aria-labelledby={`${primeiraId}-label`}
+                  aria-describedby={descrever(primeiraId, erros.primeiraCompra)}
+                  aria-required
+                  aria-invalid={erros.primeiraCompra ? true : undefined}
+                  className="flex flex-col gap-1.5"
+                >
+                  <span id={`${primeiraId}-label`} className="text-label text-text-2">
+                    Quem já assinou pode usar?
+                  </span>
+
+                  <div className="flex flex-col">
+                    <OpcaoDeResgate
+                      id={primeiraNaoId}
+                      name={primeiraId}
+                      checked={primeiraCompra === false}
+                      onChange={() => {
+                        setPrimeiraCompra(false);
+                        setErros((e) => ({ ...e, primeiraCompra: "" }));
+                      }}
+                      rotulo="Sim — para qualquer cliente"
+                    />
+                    <OpcaoDeResgate
+                      id={primeiraSimId}
+                      name={primeiraId}
+                      checked={primeiraCompra === true}
+                      onChange={() => {
+                        setPrimeiraCompra(true);
+                        setErros((e) => ({ ...e, primeiraCompra: "" }));
+                      }}
+                      rotulo="Não — só para quem nunca assinou"
+                    />
+                  </div>
+
+                  {erros.primeiraCompra ? (
+                    <p id={`${primeiraId}-erro`} className="text-small text-danger">
+                      {erros.primeiraCompra}
+                    </p>
+                  ) : null}
+                  {/*
+                    A frase que a pessoa precisa ler ANTES de decidir. É o mesmo
+                    fato que o estado vazio da seção já ensina sobre o FUNDADOR
+                    (B42): a restrição entra no POST de criação do Stripe e não
+                    aceita `update` depois.
+                  */}
+                  <p id={`${primeiraId}-ajuda`} className="text-xs text-text-2">
+                    Não dá para mudar depois: o Stripe só aceita esta trava na
+                    criação. Para corrigir, seria preciso desativar o cupom e
+                    criar outro com código diferente.
+                  </p>
+                </div>
+              </fieldset>
 
               <Campo
                 id={validadeId}
@@ -700,10 +873,15 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
               </Campo>
 
               <DialogFooter>
+                {/* `h-11 sm:h-10` para casar com o irmão: no celular o
+                    `DialogFooter` empilha (`flex-col-reverse`), e 40px ao lado de
+                    44px fica torto além de furar o piso de toque — a mesma razão
+                    que o `AlertDialogCancel` de `coupon-deactivate` já registra. */}
                 <Button
                   type="button"
                   variant="ghost"
                   size="md"
+                  className="h-11 sm:h-10"
                   onClick={() => setOpen(false)}
                 >
                   Cancelar
@@ -767,6 +945,7 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
                     type="button"
                     variant="ghost"
                     size="md"
+                    className="h-11 sm:h-10"
                     disabled={isPending}
                     onClick={voltarParaOFormulario}
                   >
@@ -835,6 +1014,7 @@ function previaDoPedido(pedido: PedidoDeCupom): {
   duracao: CouponDurationView;
   maxResgates: number | null;
   validoAte: string | null;
+  primeiraCompraApenas: boolean;
 } {
   const desconto: CouponDiscountView =
     pedido.percentOff !== null
@@ -851,7 +1031,56 @@ function previaDoPedido(pedido: PedidoDeCupom): {
     duracao,
     maxResgates: pedido.maxRedemptions,
     validoAte: pedido.redeemBy,
+    // A cláusula final da frase da etapa 2 ("…, só para quem nunca assinou.").
+    // É a restrição PERMANENTE do cupom: omiti-la da confirmação desmontaria a
+    // razão de a etapa 2 existir.
+    primeiraCompraApenas: pedido.primeiraCompraApenas,
   };
+}
+
+/**
+ * Uma das duas respostas de "quem pode resgatar".
+ *
+ * `<input type="radio">` nativo com `accent-[var(--primary)]`, e não um
+ * primitivo do Radix: `packages/ui` não tem `RadioGroup` no inventário, e
+ * inventar um aqui seria criar uma variante de componente base dentro de um
+ * sprint de cupom. O nativo é a mesma receita que `avisos/announcement-editor`
+ * já usa para as caixas de audiência — teclado, `radiogroup` e a marca de foco
+ * do navegador vêm prontos.
+ *
+ * `min-h-11` no `<label>` e não no `<input>`: o piso de toque do DS (§4.1) é
+ * sobre o ALVO, e o alvo aqui é a linha inteira — o quadrado de 16px continua
+ * sendo só o desenho.
+ */
+function OpcaoDeResgate({
+  id,
+  name,
+  checked,
+  onChange,
+  rotulo,
+}: {
+  id: string;
+  name: string;
+  checked: boolean;
+  onChange: () => void;
+  rotulo: string;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex min-h-11 items-center gap-2.5 rounded-sm text-small text-text has-[:focus-visible]:outline-none has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring"
+    >
+      <input
+        id={id}
+        type="radio"
+        name={name}
+        checked={checked}
+        onChange={onChange}
+        className="size-4 shrink-0 accent-[var(--primary)]"
+      />
+      {rotulo}
+    </label>
+  );
 }
 
 /** `aria-describedby` com erro e ajuda — nessa ordem, o erro é lido primeiro. */

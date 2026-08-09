@@ -92,6 +92,32 @@ function limiteEstourado<T>(): AdminActionResult<T> {
  * crua da API". Nenhuma string do SDK atravessa esta função — o que chega ao
  * cliente é escrito aqui, em português, e o original vai inteiro para o log.
  *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A RÉGUA DE QUEM ERROU: 502 É DELES, 500 É NOSSO
+ *
+ * As quatro actions usavam os dois códigos para o MESMO tipo de falha — 502 na
+ * criação e na desativação, 500 na listagem e na reconciliação — o que fazia o
+ * código de erro dizer qual função quebrou em vez de o que quebrou. A régua
+ * agora é uma, e vale nas quatro:
+ *
+ *   502 (`bad_gateway`) .. a falha veio do STRIPE. Rede, timeout, 5xx,
+ *                          credencial recusada, rate limit deles. Nós fizemos a
+ *                          nossa parte; o gateway não respondeu. É o significado
+ *                          literal de "bad gateway", e é o que diz a quem lê o
+ *                          log que não adianta procurar defeito no painel.
+ *   500 (`internal`) ..... a falha foi NOSSA. Auditoria que não gravou, banco
+ *                          fora, defeito de código. Fica reservado para isso —
+ *                          e é por isso que o passo 5 de `createCoupon` (Stripe
+ *                          OK, trilha não gravada) continua sendo 500: ali quem
+ *                          falhou foi o nosso lado, depois de o Stripe cumprir.
+ *
+ * ⚠️ DIVERGÊNCIA CONSCIENTE COM A `api_spec`. Ela lista `500: "Stripe
+ * indisponível"` em `listCoupons`, `deactivateCoupon` e `listOrphanCoupons`.
+ * Está uniformizado como 502 aqui de propósito — o `docs-writer` concilia a SPEC
+ * no fechamento do sprint. Manter os dois códigos para a mesma causa era o
+ * achado; escolher o que a SPEC diz seria trocar o achado de lugar, porque aí a
+ * criação (502) é que ficaria fora do padrão.
+ *
  * ⚠️ O ramo `auth` NÃO pode virar erro genérico. Uma restricted key rotacionada,
  * revogada ou vencida derruba a tela de cupons de um jeito indistinguível de "o
  * Stripe está fora" — e as duas coisas pedem providências opostas (esperar ×
@@ -101,7 +127,7 @@ function limiteEstourado<T>(): AdminActionResult<T> {
 function traduzirFalhaDoStripe<T>(
   contexto: string,
   error: unknown,
-  quandoFalhaGenerica: { code: "bad_gateway" | "internal"; error: string },
+  quandoFalhaGenerica: { error: string },
 ): AdminActionResult<T> {
   const kind = error instanceof StripeAdminError ? error.kind : "desconhecido";
 
@@ -130,8 +156,35 @@ function traduzirFalhaDoStripe<T>(
     };
   }
 
+  if (kind === "idempotencia") {
+    /*
+     * `idempotency_error`: a MESMA chave está em voo (dois submits da mesma
+     * confirmação) ou já foi usada com outro corpo. Ramo próprio porque o
+     * desfecho mais provável é SUCESSO — o primeiro submit ganhou a corrida e
+     * está criando o cupom agora. Cair no genérico faria a pessoa ler "não foi
+     * possível criar" logo depois de criar, e tentar de novo; com carimbo novo,
+     * o retry vira um SEGUNDO desconto ativo.
+     */
+    console.warn(`[admin] ${contexto}: chave de idempotência em uso (submit duplo)`, error);
+    return {
+      ok: false,
+      code: "conflict",
+      error:
+        "Esta mesma operação já foi enviada e está sendo processada. NÃO repita — " +
+        "atualize a lista de cupons para conferir o resultado.",
+    };
+  }
+
   console.error(`[admin] ${contexto} falhou`, error);
-  return { ok: false, code: quandoFalhaGenerica.code, error: quandoFalhaGenerica.error };
+  /*
+   * A RÉGUA, MECÂNICA em vez de escrita em cada call-site: só quem veio do
+   * Stripe (`StripeAdminError`) vira 502. Qualquer outra exceção que chegue aqui
+   * é NOSSA — uma auditoria que não gravou, uma leitura de banco que caiu — e sai
+   * como 500. Deixar o código a cargo de quem chama foi como as quatro actions
+   * acabaram divergindo entre si para a mesma causa.
+   */
+  const code = error instanceof StripeAdminError ? "bad_gateway" : "internal";
+  return { ok: false, code, error: quandoFalhaGenerica.error };
 }
 
 /* ── listCoupons() ────────────────────────────────────────────────────────── */
@@ -195,8 +248,11 @@ export async function listCoupons(input: unknown): Promise<AdminActionResult<Lis
       },
     };
   } catch (error) {
+    // O `try` cobre a auditoria E a leitura do Stripe, e os dois erros não têm o
+    // mesmo dono: 502 quando o Stripe não respondeu, 500 quando foi a nossa
+    // gravação que caiu. Quem decide é `traduzirFalhaDoStripe`, pelo tipo do
+    // erro — ver a régua no docblock de lá.
     return traduzirFalhaDoStripe("listCoupons", error, {
-      code: "internal",
       error: "Não foi possível carregar os cupons agora. Tente de novo.",
     });
   }
@@ -221,7 +277,8 @@ export interface CreateCouponData {
  *      de A-Z0-9. NUNCA toca o Stripe — os dois acceptance criteria do sprint
  *      são literalmente isto.
  *   1. Valor implausível ....................................... 422 (unprocessable)
- *      `redeemBy` no passado e carimbo fora da janela de 24h. NUNCA toca o Stripe.
+ *      `redeemBy` no passado e carimbo fora da janela (1h para trás, 5min para
+ *      frente — ver `carimboForaDaJanela`). NUNCA toca o Stripe.
  *   2. Rate limit .............................................. 429 (rate_limit)
  *   3. Pré-checagem do código existente ........................ 409 (conflict)
  *      Uma leitura, para dar mensagem boa no caso comum.
@@ -301,9 +358,12 @@ export async function createCoupon(
     };
   }
   if (carimboForaDaJanela(dados.criadoEm, agora)) {
-    // A chave de idempotência do Stripe expira em 24h: um carimbo mais velho que
-    // isso não protege mais contra duplicata, e um carimbo no futuro é relógio
-    // adiantado. Nos dois casos, prosseguir daria falsa sensação de segurança.
+    // A janela é ASSIMÉTRICA (1h para trás, 5min para frente) e menor que a
+    // retenção de ~24h da chave de idempotência do Stripe, com folga: no limite
+    // exato da retenção a garantia já venceu, e validar até lá seria autorizar
+    // justamente o reenvio que a checagem existe para barrar. Para frente só se
+    // tolera skew de relógio — um carimbo adiantado ALARGA o vazio, então
+    // generosidade ali é o oposto de proteção.
     return {
       ok: false,
       code: "unprocessable",
@@ -332,7 +392,6 @@ export async function createCoupon(
     }
   } catch (error) {
     return traduzirFalhaDoStripe("createCoupon (pré-checagem)", error, {
-      code: "bad_gateway",
       error:
         "Não foi possível consultar os cupons no Stripe. Nada foi criado — tente de novo.",
     });
@@ -351,6 +410,7 @@ export async function createCoupon(
       durationInMonths: dados.durationInMonths,
       maxRedemptions: dados.maxRedemptions,
       redeemBy: dados.redeemBy,
+      primeiraCompraApenas: dados.primeiraCompraApenas,
       adminUserId: ctx.adminUserId,
       criadoEm: dados.criadoEm,
       idempotencyKey,
@@ -361,9 +421,7 @@ export async function createCoupon(
       /*
        * O Coupon nasceu e o Promotion Code não. Sem código de resgate ninguém
        * desconta nada no checkout — é o desfecho menos ruim de uma falha no
-       * meio —, mas ele existe na conta e não tem trilha. Registrar aqui é o que
-       * permite achá-lo depois; a reconciliação da tela não o pega, porque ela
-       * cruza por promotion code.
+       * meio —, mas ele existe na conta e não tem trilha.
        */
       console.error(
         "[admin] INCONSISTÊNCIA (createCoupon): Coupon criado no Stripe mas o " +
@@ -377,6 +435,56 @@ export async function createCoupon(
           error,
         },
       );
+
+      /*
+       * ⚠️ E A TRILHA TAMBÉM RECEBE UMA LINHA — `stdout` não é trilha.
+       *
+       * O acceptance criterion é "toda ação no `AdminAuditLog` com payload
+       * completo", e esta operação MUDOU A CONTA DE COBRANÇA: um Coupon existe
+       * hoje que não existia antes. Antes daqui, o único registro era um
+       * `console.error` — que não se consulta, não se filtra por ação e some com
+       * a retenção de log do provedor.
+       *
+       * ⚠️ LITERAL PRÓPRIA, e nunca `coupon.created`. Reusar aquela ação faria o
+       * `couponId` entrar em `readCouponCreationIds()`, e o cupom parcial
+       * deixaria de aparecer no cruzamento da reconciliação — a linha ESCONDERIA
+       * o problema em vez de registrá-lo. Com literal própria, ele continua
+       * órfão aos olhos do cruzamento (lado `sem_codigo`) E tem registro.
+       *
+       * A gravação vai em `try/catch` PRÓPRIO, ao contrário do passo 5: aqui já
+       * estamos no caminho de erro, e uma auditoria que falhe não pode trocar o
+       * 502 do Stripe por um 500 que apaga a causa real. Se ela falhar, o
+       * `console.error` acima continua sendo a última memória — e o log diz.
+       */
+      try {
+        await recordAdminAudit({
+          adminUserId: ctx.adminUserId,
+          action: "coupon.creation_partial",
+          metadata: {
+            couponId: parcial.couponId,
+            // Não há `promotionCode`: o código é justamente o que não nasceu.
+            code: dados.code,
+            percentOff: dados.percentOff,
+            amountOffCents: dados.amountOffCents,
+            duration: dados.duration,
+            durationInMonths: dados.durationInMonths,
+            maxRedemptions: dados.maxRedemptions,
+            redeemBy: dados.redeemBy,
+            primeiraCompraApenas: dados.primeiraCompraApenas,
+            criadoEm: dados.criadoEm,
+            idempotencyKey,
+            modo: getStripeMode(),
+            falha: error instanceof StripeAdminError ? error.kind : "desconhecido",
+          },
+        });
+      } catch (erroDaTrilha) {
+        console.error(
+          "[admin] INCONSISTÊNCIA CRÍTICA (createCoupon): Coupon parcial criado no " +
+            "Stripe e a linha `coupon.creation_partial` NÃO foi gravada. Só o log " +
+            "acima sabe que este cupom existe.",
+          { couponId: parcial.couponId, code: dados.code, erroDaTrilha },
+        );
+      }
     }
 
     if (error instanceof StripeAdminError && error.kind === "conflict") {
@@ -393,7 +501,6 @@ export async function createCoupon(
     }
 
     return traduzirFalhaDoStripe("createCoupon", error, {
-      code: "bad_gateway",
       error:
         "Não foi possível criar o cupom no Stripe. Confira a lista antes de tentar de novo.",
     });
@@ -423,6 +530,7 @@ export async function createCoupon(
         durationInMonths: dados.durationInMonths,
         maxRedemptions: dados.maxRedemptions,
         redeemBy: dados.redeemBy,
+        primeiraCompraApenas: dados.primeiraCompraApenas,
         criadoEm: dados.criadoEm,
         idempotencyKey,
         modo: getStripeMode(),
@@ -442,6 +550,7 @@ export async function createCoupon(
         durationInMonths: dados.durationInMonths,
         maxRedemptions: dados.maxRedemptions,
         redeemBy: dados.redeemBy,
+        primeiraCompraApenas: dados.primeiraCompraApenas,
         adminUserId: ctx.adminUserId,
         criadoEm: dados.criadoEm,
         idempotencyKey,
@@ -484,6 +593,15 @@ function buildCouponIdempotencyKey(dados: CreateCouponInput): string {
     dados.durationInMonths ?? "",
     dados.maxRedemptions ?? "",
     dados.redeemBy ?? "",
+    /*
+     * A trava do B42 entra no material, e não é detalhe: dois cupons que só
+     * diferem nela são cupons DIFERENTES (um resgatável por quem já paga, o
+     * outro não), e a restrição é imutável depois de criada. Sem este campo aqui,
+     * corrigir a escolha logo depois de errá-la — mesmo código, mesmo desconto,
+     * mesmo carimbo, trava trocada — colidiria na MESMA chave, e o Stripe
+     * devolveria o cupom ERRADO como se tivesse criado o certo.
+     */
+    dados.primeiraCompraApenas ? "1" : "0",
     dados.criadoEm,
   ].join("|");
   const digest = createHash("sha256").update(material).digest("hex").slice(0, 32);
@@ -534,7 +652,6 @@ export async function deactivateCoupon(input: unknown): Promise<AdminActionResul
     alvo = await findStripePromotionCode(promotionCode);
   } catch (error) {
     return traduzirFalhaDoStripe("deactivateCoupon (busca)", error, {
-      code: "bad_gateway",
       error: "Não foi possível consultar o cupom no Stripe. Nada foi alterado.",
     });
   }
@@ -558,7 +675,6 @@ export async function deactivateCoupon(input: unknown): Promise<AdminActionResul
     await deactivateStripePromotionCode(alvo.promotionCodeId);
   } catch (error) {
     return traduzirFalhaDoStripe("deactivateCoupon", error, {
-      code: "bad_gateway",
       error: "Não foi possível desativar o cupom no Stripe. Nada foi alterado.",
     });
   }
@@ -625,13 +741,32 @@ export type ListOrphanCouponsData = ListOrphanCouponsResult;
  * ─────────────────────────────────────────────────────────────────────────
  * O CRUZAMENTO
  *
- *   lado A: `listStripeCouponsByOrigin()` — varre promotion codes do Stripe e
- *           fica com os de origem `admin` (teto de páginas explícito lá).
+ *   lado A: `listStripeCouponsByOrigin()` — varre o Stripe e devolve os cupons
+ *           de origem `admin` pelos DOIS caminhos (promotion codes existentes e
+ *           Coupons sem código nenhum). Teto de páginas explícito lá.
  *   lado B: `readCouponCreationIds()` — os `couponId` que TÊM linha
  *           `coupon.created` na trilha (mora em `business-data-access.ts` pela
  *           invariante 7; é a PRIMEIRA leitura da `AdminAuditLog` no painel).
  *
  * Órfão = está em A e não está em B.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * DOIS TIPOS DE ÓRFÃO, E A DIFERENÇA IMPORTA PARA QUEM VAI AGIR
+ *
+ *   `sem_trilha` .... existe código de resgate e não existe linha de auditoria.
+ *                     É o passo 5 desta action falhando depois de o Stripe
+ *                     confirmar: um DESCONTO ATIVO que ninguém registrou.
+ *   `sem_codigo` .... o Coupon nasceu e o Promotion Code falhou (criação
+ *                     PARCIAL). Ninguém resgata — não há o que digitar no
+ *                     checkout —, mas o cupom está na conta. Ele tem linha
+ *                     `coupon.creation_partial`, que é deliberadamente uma ação
+ *                     DIFERENTE de `coupon.created`: se fosse a mesma, o
+ *                     `couponId` entraria no lado B e o cupom parcial sumiria
+ *                     deste cruzamento — a trilha esconderia o defeito.
+ *
+ * A varredura só olhava promotion codes até o gate `testar-sistema:falhas`, e
+ * por isso enxergava só o primeiro tipo. Isso vale para TODA falha do segundo
+ * passo da criação, não só a rara.
  *
  * A comparação é por `couponId`, e não pelo código: o código pode ser
  * reaproveitado depois de uma desativação (o Stripe só exige unicidade entre
@@ -671,9 +806,16 @@ export async function listOrphanCoupons(): Promise<AdminActionResult<ListOrphanC
       // Órfão encontrado é incidente, não estatística: vai para o log do
       // servidor também, porque a tela pode não ser aberta por dias e o alerta
       // não pode depender de alguém estar olhando.
+      //
+      // Os dois tipos são CONTADOS separado no texto: só `sem_trilha` é desconto
+      // resgatável, e um alerta que somasse os dois faria quem lê o log tratar
+      // uma limpeza de cupom parcial com a mesma urgência de um desconto solto.
+      const semTrilha = orfaos.filter((o) => o.tipo === "sem_trilha").length;
+      const semCodigo = orfaos.length - semTrilha;
       console.error(
         `[admin] RECONCILIAÇÃO: ${orfaos.length} cupom(ns) do painel SEM linha de ` +
-          "auditoria — desconto ativo sem trilha.",
+          `auditoria — ${semTrilha} resgatável(is) sem trilha, ` +
+          `${semCodigo} sem código de resgate (criação parcial).`,
         { orfaos, varreduraCompleta: doStripe.varreduraCompleta },
       );
     }
@@ -684,7 +826,6 @@ export async function listOrphanCoupons(): Promise<AdminActionResult<ListOrphanC
     };
   } catch (error) {
     return traduzirFalhaDoStripe("listOrphanCoupons", error, {
-      code: "internal",
       error: "Não foi possível conferir os cupons órfãos agora. Tente de novo.",
     });
   }

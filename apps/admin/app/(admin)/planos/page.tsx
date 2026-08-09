@@ -5,6 +5,7 @@ import { Badge } from "@repo/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { ENTITLEMENTS, formatBRL, type BillingInterval } from "@repo/contracts";
 import { getPlanCatalog, type PlanCatalogData } from "@/lib/actions/plans";
+import { getStripeMode } from "@/lib/stripe-admin";
 import { RetryButton } from "./_components/retry-button";
 import { PlanPriceEditor } from "./_components/plan-price-editor";
 import { PlanEntitlementEditor } from "./_components/plan-entitlement-editor";
@@ -14,6 +15,7 @@ import {
 } from "./_components/coupons-section";
 import { parseCouponsListState } from "./_components/coupons-list-url";
 import { CouponsAnuncio } from "./_components/coupons-anuncio";
+import { CouponsOrfaos } from "./_components/coupons-orfaos";
 
 /**
  * Tela de planos (US7, Feature 6.5) — e, desde o sprint 4, a casa da seção de
@@ -88,25 +90,53 @@ export default async function PlanosPage({
       </div>
 
       {/*
-        A região viva da seção fica AQUI, irmã do `<Suspense>` e nunca dentro
-        dele: a `key` abaixo remonta a árvore a cada recorte, e uma região viva
-        que nasce junto com o próprio texto não anuncia nada. Ver o docblock de
-        `CouponsAnuncio`.
-      */}
-      <CouponsAnuncio />
+        A região viva ENVOLVE o `<Suspense>` em vez de ser irmã dele, e a
+        diferença é o que faz o desfecho ser anunciado.
 
-      {/*
+        Ela continua fora da `key` (o requisito de sempre: uma região viva que
+        nasce junto com o próprio texto não anuncia nada). O que mudou é que ela
+        também é o PROVEDOR do canal por onde a seção publica o resultado —
+        "Página 2: 12 cupons nesta página" — de dentro da fronteira para fora
+        dela. Ver o docblock de `CouponsAnuncio`.
+
         A `key` amarra a fronteira ao recorte: sem ela, trocar de filtro ou de
         página reusaria a árvore suspensa e a tabela antiga ficaria na tela sem
         skeleton nenhum enquanto o Stripe responde — parada, parecendo já ter
         respondido. Com ela, cada recorte novo mostra o próprio carregando.
       */}
-      <Suspense
-        key={`${cupons.estado}|${cupons.validade}|${cupons.ord}|${cupons.trilha.join(",")}`}
-        fallback={<CouponsSectionSkeleton />}
-      >
-        <CouponsSection state={cupons} />
-      </Suspense>
+      <CouponsAnuncio>
+        <Suspense
+          key={`${cupons.estado}|${cupons.validade}|${cupons.ord}|${cupons.trilha.join(",")}`}
+          fallback={<CouponsSectionSkeleton />}
+        >
+          <CouponsSection state={cupons} />
+        </Suspense>
+      </CouponsAnuncio>
+
+      {/*
+        ⚠️ A RECONCILIAÇÃO FICA FORA DA `key`, E ISSO É CUSTO, NÃO ARRUMAÇÃO.
+
+        Ela morava aninhada dentro de `CouponsSection`, ou seja, dentro da
+        fronteira acima. Cada clique de "Próxima", cada troca de filtro e cada
+        `router.refresh()` mudava a key, remontava a árvore e disparava uma
+        varredura NOVA na conta do Stripe — a mesma cota de rate limit que o
+        checkout dos clientes pagantes usa, gasta para responder de novo uma
+        pergunta que não mudou.
+
+        Aqui ela é um componente de cliente em posição fixa: o React nunca o
+        remonta, então a varredura acontece uma vez por carga de página. E ela
+        continua APARECENDO sozinha, sem botão de "procurar" — a mitigação de
+        D51 é a tela MOSTRAR o órfão.
+
+        ⚠️ `getStripeMode()` aqui é uma DÍVIDA DE CONTRATO, e está reportada.
+        `listCoupons()` devolve `modo` na resposta; `listOrphanCoupons()` não —
+        então o único jeito de o bloco saber para qual dashboard apontar
+        (`/test` × produção) sem voltar para dentro da fronteira é a página ler
+        o modo. É leitura de CONFIGURAÇÃO (derivada do prefixo da chave, sem
+        rede, sem auditoria, sem rate limit), não acesso a dado. Quando `modo`
+        entrar em `ListOrphanCouponsResult`, este import sai.
+      */}
+      <CouponsOrfaos modo={getStripeMode()} />
     </div>
   );
 }

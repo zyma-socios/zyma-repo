@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   COUPON_AMOUNT_OFF_MAX_CENTS,
-  COUPON_CARIMBO_JANELA_MS,
+  COUPON_CARIMBO_FUTURO_MS,
+  COUPON_CARIMBO_PASSADO_MS,
   COUPON_CODE_MAX,
   COUPON_DURATION_MONTHS_MAX,
   CreateCouponSchema,
@@ -33,6 +34,7 @@ const BASE = {
   durationInMonths: null,
   maxRedemptions: null,
   redeemBy: null,
+  primeiraCompraApenas: false,
   criadoEm: CARIMBO,
 };
 
@@ -81,6 +83,7 @@ describe("CreateCouponSchema — o caminho feliz", () => {
       code: "PROMO10",
       percentOff: 10,
       duration: "once",
+      primeiraCompraApenas: false,
       criadoEm: CARIMBO,
     });
     expect(r.success).toBe(true);
@@ -229,6 +232,48 @@ describe("CreateCouponSchema — criadoEm", () => {
   });
 });
 
+/**
+ * A TRAVA DO B42 no contrato (correção do 🔴 de `verificar-seguranca:full`).
+ *
+ * O ponto destes testes é a AUSÊNCIA DE DEFAULT. Um `.default(false)` deixaria
+ * todos eles verdes menos o primeiro — e é justamente o primeiro que impede o
+ * silêncio de virar "cupom aberto para quem já paga", numa restrição que o
+ * Stripe não deixa mudar depois de criada.
+ */
+describe("CreateCouponSchema — primeiraCompraApenas (B42)", () => {
+  it("⚠️ é OBRIGATÓRIO: omitir é 400, e NÃO cai num default silencioso", () => {
+    const semTrava: Record<string, unknown> = { ...BASE };
+    delete semTrava.primeiraCompraApenas;
+
+    const r = CreateCouponSchema.safeParse(semTrava);
+    expect(r.success).toBe(false);
+    expect(erros(semTrava).primeiraCompraApenas).toBeDefined();
+  });
+
+  it("a mensagem pergunta em português, sem citar o campo da API", () => {
+    const semTrava: Record<string, unknown> = { ...BASE };
+    delete semTrava.primeiraCompraApenas;
+
+    const mensagem = erros(semTrava).primeiraCompraApenas?.[0] ?? "";
+    expect(mensagem).toMatch(/nunca assinou/i);
+    expect(mensagem).not.toMatch(/first_time_transaction|restrictions/);
+  });
+
+  it.each([true, false])("aceita a escolha explícita %s", (primeiraCompraApenas) => {
+    const r = CreateCouponSchema.safeParse({ ...BASE, primeiraCompraApenas });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.primeiraCompraApenas).toBe(primeiraCompraApenas);
+  });
+
+  it.each([
+    ["string", "true"],
+    ["número", 1],
+    ["null", null],
+  ])("recusa %s no lugar do booleano — 'quase true' não vira true", (_rotulo, valor) => {
+    expect(erros({ ...BASE, primeiraCompraApenas: valor }).primeiraCompraApenas).toBeDefined();
+  });
+});
+
 describe("DeactivateCouponSchema", () => {
   it("normaliza o código igual à criação — senão o 404 seria por case", () => {
     const r = DeactivateCouponSchema.safeParse({ promotionCode: "promo10" });
@@ -254,6 +299,22 @@ describe("ListCouponsSchema — cursor, não página", () => {
     expect(r.success).toBe(true);
     if (r.success) expect(r.data.cursor).toBe("promo_1AbC");
   });
+
+  /**
+   * O cursor não vai só para `starting_after`: ele é copiado inteiro para o
+   * `metadata` da linha `coupons.viewed` (`coupons.ts`). Sem formato, um link
+   * forjado escreve texto arbitrário numa trilha append-only que vive para
+   * sempre. A regex é a MESMA que a URL da tela já aplica.
+   */
+  it.each([
+    ["espaço e texto livre", "promo_1 ; DROP"],
+    ["vírgula (quebraria a trilha da URL)", "promo_1,promo_2"],
+    ["quebra de linha (forja linha de log)", "promo_1\npromo_2"],
+    ["hífen, que o id do Stripe não tem", "promo-1"],
+    ["longo demais", "p".repeat(256)],
+  ])("recusa cursor com %s", (_rotulo, cursor) => {
+    expect(ListCouponsSchema.safeParse({ cursor }).success).toBe(false);
+  });
 });
 
 describe("redeemByNoPassado — a regra do 422", () => {
@@ -274,24 +335,73 @@ describe("redeemByNoPassado — a regra do 422", () => {
   });
 });
 
-describe("carimboForaDaJanela — os dois sentidos", () => {
+/**
+ * A JANELA ASSIMÉTRICA (correção do 🟡 do gate de segurança).
+ *
+ * A versão anterior era simétrica e de 24h — do tamanho exato da retenção da
+ * chave de idempotência do Stripe. No limite, a garantia já tinha vencido e a
+ * validação ainda passava; e o lado futuro, generoso, ampliava o vazio em vez de
+ * fechá-lo, porque quem carimba é o relógio que não se controla.
+ *
+ * Os testes abaixo travam as DUAS propriedades que importam: a janela do passado
+ * é folgadamente MENOR que a retenção, e a do futuro é muito menor que a do
+ * passado. Escritos sobre as constantes, não sobre números soltos, para que
+ * afrouxar qualquer um dos lados seja uma mudança visível.
+ */
+describe("carimboForaDaJanela — os dois sentidos, com tamanhos diferentes", () => {
+  const RETENCAO_DA_CHAVE_NO_STRIPE_MS = 24 * 60 * 60 * 1000;
+
+  it("⚠️ a janela do passado é MENOR que a retenção da chave no Stripe", () => {
+    // A propriedade que a versão simétrica de 24h violava: validar até o limite
+    // exato da retenção autoriza o reenvio que a checagem existe para barrar.
+    expect(COUPON_CARIMBO_PASSADO_MS).toBeLessThan(RETENCAO_DA_CHAVE_NO_STRIPE_MS);
+  });
+
+  it("⚠️ o lado FUTURO é bem mais apertado que o passado — ele não protege nada", () => {
+    expect(COUPON_CARIMBO_FUTURO_MS).toBeLessThan(COUPON_CARIMBO_PASSADO_MS);
+  });
+
   it("carimbo de agora está dentro", () => {
     expect(carimboForaDaJanela(CARIMBO, AGORA)).toBe(false);
   });
 
-  it("carimbo 23h no passado ainda protege", () => {
-    const iso = new Date(AGORA.getTime() - 23 * 60 * 60 * 1000).toISOString();
+  it("carimbo poucos minutos no passado ainda protege (uso normal)", () => {
+    const iso = new Date(AGORA.getTime() - 5 * 60 * 1000).toISOString();
     expect(carimboForaDaJanela(iso, AGORA)).toBe(false);
   });
 
-  it("carimbo além de 24h no passado não protege mais (a chave do Stripe expirou)", () => {
-    const iso = new Date(AGORA.getTime() - COUPON_CARIMBO_JANELA_MS - 1000).toISOString();
+  it("no limite do passado ainda vale — o último segundo de um prazo conta", () => {
+    const iso = new Date(AGORA.getTime() - COUPON_CARIMBO_PASSADO_MS).toISOString();
+    expect(carimboForaDaJanela(iso, AGORA)).toBe(false);
+  });
+
+  it("passado além da janela é recusado", () => {
+    const iso = new Date(AGORA.getTime() - COUPON_CARIMBO_PASSADO_MS - 1000).toISOString();
     expect(carimboForaDaJanela(iso, AGORA)).toBe(true);
   });
 
-  it("carimbo muito à frente também é recusado (relógio adiantado)", () => {
-    const iso = new Date(AGORA.getTime() + COUPON_CARIMBO_JANELA_MS + 1000).toISOString();
+  it("⚠️ um carimbo de 2h atrás é recusado — a janela simétrica de 24h o aceitava", () => {
+    // O caso concreto que a correção fecha: dentro da retenção do Stripe, mas
+    // longe demais da confirmação para ainda ser "o mesmo clique".
+    const iso = new Date(AGORA.getTime() - 2 * 60 * 60 * 1000).toISOString();
     expect(carimboForaDaJanela(iso, AGORA)).toBe(true);
+  });
+
+  it("skew de relógio para frente é tolerado (dentro do teto do futuro)", () => {
+    const iso = new Date(AGORA.getTime() + COUPON_CARIMBO_FUTURO_MS - 1000).toISOString();
+    expect(carimboForaDaJanela(iso, AGORA)).toBe(false);
+  });
+
+  it("⚠️ relógio adiantado meia hora é recusado — o futuro ALARGA o vazio", () => {
+    const iso = new Date(AGORA.getTime() + 30 * 60 * 1000).toISOString();
+    expect(carimboForaDaJanela(iso, AGORA)).toBe(true);
+  });
+
+  it("os limites são parametrizáveis — nada de relógio nem constante escondida", () => {
+    const doisMinutosAtras = new Date(AGORA.getTime() - 2 * 60 * 1000).toISOString();
+    expect(
+      carimboForaDaJanela(doisMinutosAtras, AGORA, { passadoMs: 60_000, futuroMs: 1_000 }),
+    ).toBe(true);
   });
 
   it("carimbo ilegível é tratado como fora da janela", () => {
@@ -310,10 +420,13 @@ describe("resumoDoCupom — a frase que a etapa 2 do diálogo mostra", () => {
           duracao: { tipo: "repeating", meses: 3 },
           maxResgates: 100,
           validoAte: "2026-12-31T23:59:59.000Z",
+          primeiraCompraApenas: true,
         },
         data,
       ),
-    ).toBe("50% de desconto por 3 meses, até 100 usos, válido até 31/12/2026.");
+    ).toBe(
+      "50% de desconto por 3 meses, até 100 usos, válido até 31/12/2026, só para quem nunca assinou.",
+    );
   });
 
   it("omite limite e prazo quando não existem", () => {
@@ -324,10 +437,11 @@ describe("resumoDoCupom — a frase que a etapa 2 do diálogo mostra", () => {
           duracao: { tipo: "forever" },
           maxResgates: null,
           validoAte: null,
+          primeiraCompraApenas: false,
         },
         data,
       ),
-    ).toBe("20% de desconto em todas as cobranças.");
+    ).toBe("20% de desconto em todas as cobranças, para qualquer cliente.");
   });
 
   it("formata valor fixo em reais, com separador de milhar", () => {
@@ -338,10 +452,11 @@ describe("resumoDoCupom — a frase que a etapa 2 do diálogo mostra", () => {
           duracao: { tipo: "once" },
           maxResgates: 1,
           validoAte: null,
+          primeiraCompraApenas: false,
         },
         data,
       ),
-    ).toBe("R$ 1.234,56 de desconto na primeira cobrança, até 1 uso.");
+    ).toBe("R$ 1.234,56 de desconto na primeira cobrança, até 1 uso, para qualquer cliente.");
   });
 
   it("singulariza mês", () => {
@@ -352,9 +467,76 @@ describe("resumoDoCupom — a frase que a etapa 2 do diálogo mostra", () => {
           duracao: { tipo: "repeating", meses: 1 },
           maxResgates: null,
           validoAte: null,
+          primeiraCompraApenas: false,
         },
         data,
       ),
-    ).toBe("10% de desconto por 1 mês.");
+    ).toBe("10% de desconto por 1 mês, para qualquer cliente.");
+  });
+
+  /**
+   * ⚠️ A RESTRIÇÃO DO B42 NA FRASE — o achado do `design-review`, e não é
+   * cosmético.
+   *
+   * Esta função é a MESMA string da etapa 2 de confirmação, que existe só para a
+   * pessoa conferir o que vai criar. `primeiraCompraApenas` é uma restrição
+   * PERMANENTE (imutável no Stripe) que decide quem consegue tirar dinheiro da
+   * conta; omiti-la da conferência desmonta a razão de a etapa existir.
+   *
+   * Os DOIS valores viram texto de propósito: "para qualquer cliente" é
+   * informação, não ausência dela. Uma frase que só falasse do caso restrito
+   * ensinaria, pelo silêncio, que o caso aberto não tem consequência — e o caso
+   * aberto é exatamente o que o B42 mostrou custar dinheiro.
+   */
+  describe("a restrição de quem pode resgatar aparece SEMPRE (B42)", () => {
+    const base = {
+      desconto: { tipo: "percentual", percentOff: 30 },
+      duracao: { tipo: "once" },
+      maxResgates: null,
+      validoAte: null,
+    } as const;
+
+    it("cupom restrito diz que é só para quem nunca assinou", () => {
+      const frase = resumoDoCupom({ ...base, primeiraCompraApenas: true }, data);
+      expect(frase).toContain("só para quem nunca assinou");
+      expect(frase).not.toContain("para qualquer cliente");
+    });
+
+    it("cupom aberto diz que vale para qualquer cliente — o silêncio não é opção", () => {
+      const frase = resumoDoCupom({ ...base, primeiraCompraApenas: false }, data);
+      expect(frase).toContain("para qualquer cliente");
+      expect(frase).not.toContain("nunca assinou");
+    });
+
+    it("a cláusula fecha a frase, depois dos números", () => {
+      const frase = resumoDoCupom(
+        {
+          desconto: { tipo: "percentual", percentOff: 30 },
+          duracao: { tipo: "once" },
+          maxResgates: 5,
+          validoAte: "2026-12-31T23:59:59.000Z",
+          primeiraCompraApenas: true,
+        },
+        data,
+      );
+      expect(frase.endsWith("só para quem nunca assinou.")).toBe(true);
+      expect(frase.indexOf("até 5 usos")).toBeLessThan(frase.indexOf("nunca assinou"));
+    });
+
+    it("nenhuma variação do resumo sai sem dizer quem pode resgatar", () => {
+      for (const primeiraCompraApenas of [true, false]) {
+        for (const duracao of [
+          { tipo: "once" },
+          { tipo: "forever" },
+          { tipo: "repeating", meses: 2 },
+        ] as const) {
+          const frase = resumoDoCupom(
+            { ...base, duracao, primeiraCompraApenas },
+            data,
+          );
+          expect(frase).toMatch(/nunca assinou|qualquer cliente/);
+        }
+      }
+    });
   });
 });

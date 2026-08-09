@@ -91,16 +91,57 @@ export const COUPON_AMOUNT_OFF_MAX_CENTS = 10_000_000;
 export const COUPON_PAGE_SIZE = 20;
 
 /**
- * Janela de tolerância do carimbo `criadoEm`, em milissegundos (24h).
+ * Forma de um id de cursor do Stripe (`promo_1AbC...`).
+ *
+ * O mesmo saneamento que a URL da tela já aplica
+ * (`coupons-list-url.ts:108`), agora também na BORDA da action — porque o valor
+ * não vai só para `starting_after` do Stripe: ele é copiado inteiro para o
+ * `metadata` da linha `coupons.viewed` (`coupons.ts:183`). Sem o formato, um
+ * link forjado com 255 caracteres livres escreve texto arbitrário numa trilha
+ * append-only que vive para sempre — poluir a auditoria é barato demais para
+ * uma validação que custa uma regex.
+ *
+ * A regex é a MESMA da tela (letras, dígitos e `_`), e não por acaso: dois
+ * saneamentos diferentes para o mesmo valor produziriam um cursor que a URL
+ * aceita e a action recusa, ou o contrário.
+ */
+export const COUPON_CURSOR_RE = /^[A-Za-z0-9_]{1,255}$/;
+
+/**
+ * Janela de tolerância do carimbo `criadoEm` — ASSIMÉTRICA, e os dois lados
+ * existem por motivos diferentes.
  *
  * Ver o docblock de `criadoEm` no schema: o carimbo é do CLIENTE, e é ele que
  * torna a idempotência estável entre retries. Fora desta janela ele deixa de
- * proteger — a chave de idempotência do Stripe expira em 24h, então um carimbo
+ * proteger — a chave de idempotência do Stripe é retida ~24h, então um carimbo
  * mais velho que isso reenviaria o mesmo corpo com uma chave que o Stripe já
- * esqueceu, criando um SEGUNDO cupom. Recusar é melhor que dar a impressão de
- * proteção que já venceu.
+ * esqueceu, criando um SEGUNDO cupom.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * PASSADO — 1h, e NÃO as 24h da retenção
+ *
+ * A versão anterior aceitava até exatamente 24h, que é o tamanho da própria
+ * garantia: no limite da janela a chave já venceu no Stripe e a validação ainda
+ * passava, autorizando justamente o reenvio que ela existe para barrar. Uma
+ * janela de validação precisa ser MENOR que a garantia que a sustenta, com
+ * folga suficiente para o relógio do navegador estar errado por minutos sem
+ * atrapalhar ninguém. Uma hora é ordens de grandeza acima do tempo real entre
+ * confirmar a etapa 2 e a request chegar (segundos), e ordens de grandeza
+ * abaixo do vencimento.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * FUTURO — 5min, e a assimetria é o ponto
+ *
+ * Um carimbo no futuro não protege contra NADA: o vazio de idempotência de um
+ * carimbo adiantado é ainda maior (ele "vale" por mais tempo pela conta do
+ * passado), então tolerar futuro com generosidade é estender o buraco em vez de
+ * fechá-lo — e a tolerância é ditada pelo relógio do CLIENTE, que é exatamente
+ * o que não se confia. Cinco minutos cobrem o skew de um computador
+ * desincronizado; qualquer coisa além disso é relógio errado o bastante para a
+ * pessoa precisar saber.
  */
-export const COUPON_CARIMBO_JANELA_MS = 24 * 60 * 60 * 1000;
+export const COUPON_CARIMBO_PASSADO_MS = 60 * 60 * 1000;
+export const COUPON_CARIMBO_FUTURO_MS = 5 * 60 * 1000;
 
 /* ── Enums ────────────────────────────────────────────────────────────── */
 
@@ -236,6 +277,38 @@ export const CreateCouponSchema = z
       .transform((v) => v ?? null),
     /** Data após a qual o cupom não pode mais ser resgatado. `null` = sem prazo. */
     redeemBy: Iso8601Schema.nullish().transform((v) => v ?? null),
+    /**
+     * O cupom vale SÓ para quem nunca teve cobrança bem-sucedida?
+     *
+     * ─────────────────────────────────────────────────────────────────────
+     * ISTO É A TRAVA DO B42, E ELA É IMUTÁVEL DEPOIS DE CRIADA
+     *
+     * Vira `restrictions[first_time_transaction]` no Promotion Code. O B42
+     * provou o replay: sem a trava, quem JÁ pagou (cancelou e reassinou, ou
+     * simplesmente já é cliente) resgata de novo um cupom pensado para atrair
+     * gente nova. É por isso que `scripts/stripe-setup.mjs` aplica a restrição
+     * e o teto ao FUNDADOR na CRIAÇÃO.
+     *
+     * ⚠️ `restrictions` e `max_redemptions` do Promotion Code NÃO SÃO
+     * EDITÁVEIS. A API do Stripe só aceita os dois no POST de criação — um
+     * `promotion_codes.update` aceita `active` e `metadata`, mais nada. Cupom
+     * que nascer sem a trava fica sem ela PARA SEMPRE, e a única correção é
+     * desativar e criar outro com código diferente. Daí o campo ser decidido
+     * aqui, na borda, e não "ajustado depois".
+     *
+     * ─────────────────────────────────────────────────────────────────────
+     * SEM `default`, POR DECISÃO DO DONO
+     *
+     * Um `.default(false)` faria o silêncio virar "aberto para todo mundo" —
+     * e o silêncio é justamente o estado de quem não pensou no assunto. Sem
+     * default, um payload que não traz o campo é 400: a etapa 1 do diálogo é
+     * obrigada a perguntar, e a etapa 2 é obrigada a mostrar a resposta (ver
+     * `resumoDoCupom`). É a diferença entre uma escolha e um descuido, numa
+     * restrição permanente que afeta dinheiro.
+     */
+    primeiraCompraApenas: z.boolean({
+      error: "Diga se o cupom vale só para quem nunca assinou.",
+    }),
     /** Carimbo do CLIENTE — ver o docblock acima. Obrigatório, nunca derivado. */
     criadoEm: Iso8601Schema,
   })
@@ -306,6 +379,7 @@ export const ListCouponsSchema = z.object({
     .trim()
     .min(1)
     .max(255)
+    .regex(COUPON_CURSOR_RE, "Cursor de paginação inválido.")
     .nullish()
     .transform((v) => v ?? null),
 });
@@ -355,6 +429,15 @@ export interface AdminCouponRow {
   maxResgates: number | null;
   /** Prazo final em ISO 8601, ou `null` para sem prazo. */
   validoAte: string | null;
+  /**
+   * `restrictions.first_time_transaction` do promotion code (a trava do B42).
+   *
+   * Vem da leitura, e não de uma suposição nossa: um cupom criado antes desta
+   * correção, ou direto no dashboard do Stripe, aparece como `false` — que é a
+   * verdade sobre ele. É o valor que `resumoDoCupom` lê para dizer, na tabela e
+   * na confirmação, quem pode resgatar.
+   */
+  primeiraCompraApenas: boolean;
   ativo: boolean;
   origem: "admin" | "externo";
   /** `metadata.criadoEm` quando existe — handle de correlação, não data oficial. */
@@ -375,12 +458,39 @@ export interface ListCouponsResult {
   nextCursor: string | null;
 }
 
+/**
+ * Por que um cupom do painel está órfão. São DOIS desfechos diferentes, e
+ * achatá-los num só faria a tela dar a instrução errada.
+ *
+ *   - `sem_trilha` ..... o cupom TEM código de resgate e não tem linha
+ *                        `coupon.created`. É o desfecho do passo 5 de
+ *                        `createCoupon`: a auditoria falhou depois de o Stripe
+ *                        confirmar. Um DESCONTO ATIVO que ninguém registrou —
+ *                        alguém pode estar resgatando agora.
+ *   - `sem_codigo` ..... o Coupon nasceu e o Promotion Code falhou (a criação
+ *                        PARCIAL). Ninguém consegue resgatar, porque não há
+ *                        código para digitar no checkout; o cupom é lixo na
+ *                        conta, não risco de cobrança. Urgência menor, limpeza
+ *                        igualmente necessária.
+ *
+ * A distinção muda o que a pessoa faz: no primeiro caso ela precisa decidir se
+ * fecha a porta AGORA; no segundo, apagar o Coupon no dashboard resolve.
+ */
+export type OrphanCouponKind = "sem_trilha" | "sem_codigo";
+
 /** Um cupom criado pelo painel sem linha `coupon.created` correspondente. */
 export interface OrphanCouponRow {
   couponId: string;
-  promotionCode: string;
+  /**
+   * O código visível, ou `null` quando o cupom NÃO chegou a ter promotion code
+   * (`tipo: "sem_codigo"`). É a razão de o campo ser anulável: um cupom parcial
+   * não tem código nenhum, e inventar um texto de preenchimento faria a tela
+   * mostrar algo que não existe na conta.
+   */
+  promotionCode: string | null;
   /** `metadata.criadoEm` do Stripe — pode ser `null` num cupom antigo. */
   criadoEm: string | null;
+  tipo: OrphanCouponKind;
 }
 
 /**
@@ -418,19 +528,27 @@ export function redeemByNoPassado(redeemByIso: string | null, agora: Date): bool
 /**
  * O carimbo do cliente está fora da janela em que ele ainda protege?
  *
- * Vale nos DOIS sentidos. Passado demais: a chave de idempotência derivada dele
- * já expirou no Stripe (24h), então um reenvio criaria um cupom novo achando
- * que está repetindo o antigo. Futuro: relógio do navegador adiantado, e o
- * carimbo deixa de ordenar a auditoria de forma útil.
+ * ASSIMÉTRICA de propósito — ver `COUPON_CARIMBO_PASSADO_MS` e
+ * `COUPON_CARIMBO_FUTURO_MS`. Passado (1h): a chave de idempotência derivada
+ * dele precisa continuar viva no Stripe, e a janela é folgadamente menor que a
+ * retenção de ~24h para que a validação nunca autorize um reenvio cuja garantia
+ * já venceu. Futuro (5min): relógio do navegador adiantado só pode alargar o
+ * vazio, então aqui se tolera skew e nada mais.
+ *
+ * Recebe os limites como parâmetro (e "agora" também) para ser determinística no
+ * teste — nenhum `Date.now()` escondido aqui dentro.
  */
 export function carimboForaDaJanela(
   criadoEmIso: string,
   agora: Date,
-  janelaMs: number = COUPON_CARIMBO_JANELA_MS,
+  janela: { passadoMs?: number; futuroMs?: number } = {},
 ): boolean {
+  const passadoMs = janela.passadoMs ?? COUPON_CARIMBO_PASSADO_MS;
+  const futuroMs = janela.futuroMs ?? COUPON_CARIMBO_FUTURO_MS;
   const carimbo = new Date(criadoEmIso).getTime();
   if (Number.isNaN(carimbo)) return true;
-  return Math.abs(agora.getTime() - carimbo) > janelaMs;
+  const deriva = agora.getTime() - carimbo; // > 0 = passado, < 0 = futuro.
+  return deriva > passadoMs || -deriva > futuroMs;
 }
 
 /* ── Resumo em português (a etapa 2 do diálogo) ───────────────────────── */
@@ -446,6 +564,19 @@ export function carimboForaDaJanela(
  * Mora no contrato, e não na tela, porque a MESMA frase aparece em dois lugares
  * (a confirmação da criação e a linha da tabela). Duas implementações
  * divergiriam, e a que diverge é sempre a da confirmação — a que cobra.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * QUEM PODE RESGATAR ENTRA NA FRASE, E NOS DOIS SENTIDOS
+ *
+ * `primeiraCompraApenas` é uma restrição PERMANENTE (imutável no Stripe depois
+ * da criação) que decide quem consegue tirar dinheiro da conta. A etapa 2 do
+ * diálogo existe exatamente para a pessoa conferir o que vai criar antes de
+ * criar; omitir dali a restrição desmonta a razão de a etapa existir.
+ *
+ * Por isso o campo é OBRIGATÓRIO no parâmetro e as DUAS respostas viram texto —
+ * "para qualquer cliente" é informação, não ausência dela. Uma frase que só
+ * falasse do caso restrito ensinaria, pelo silêncio, que o outro caso não tem
+ * consequência; e o outro caso é justamente o que o B42 mostrou ser caro.
  */
 export function resumoDoCupom(
   cupom: {
@@ -453,6 +584,7 @@ export function resumoDoCupom(
     duracao: CouponDurationView;
     maxResgates: number | null;
     validoAte: string | null;
+    primeiraCompraApenas: boolean;
   },
   formatarData: (iso: string) => string,
 ): string {
@@ -475,6 +607,11 @@ export function resumoDoCupom(
     partes.push(cupom.maxResgates === 1 ? "até 1 uso" : `até ${cupom.maxResgates} usos`);
   }
   if (cupom.validoAte !== null) partes.push(`válido até ${formatarData(cupom.validoAte)}`);
+  // Por último de propósito: é a cláusula que responde "quem consegue usar
+  // isto?", e ela fecha a frase em vez de se perder no meio dos números.
+  partes.push(
+    cupom.primeiraCompraApenas ? "só para quem nunca assinou" : "para qualquer cliente",
+  );
   return `${partes.join(", ")}.`;
 }
 

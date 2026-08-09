@@ -99,9 +99,26 @@ export type AdminAuditAction =
   // E lê a própria `AdminAuditLog` (a primeira leitura dela no painel). Saber
   // com que frequência alguém foi conferir órfãos é justamente o que uma
   // investigação de cupom fantasma vai querer olhar primeiro.
+  //
+  // `coupon.creation_partial` é a QUINTA, e nasceu do gate `testar-sistema`.
+  // `createStripeCoupon` são DUAS escritas (Coupon, depois Promotion Code);
+  // quando a segunda falha, o Coupon fica na conta — a operação MUDOU a conta de
+  // cobrança e, até esta linha existir, deixava rastro só em `console.error`, que
+  // não se consulta nem se filtra por ação.
+  //
+  // ⚠️ LITERAL PRÓPRIA, e o corte é o ponto. Reusar `coupon.created` faria o
+  // `couponId` do cupom parcial entrar em `readCouponCreationIds()` e sumir do
+  // cruzamento da reconciliação: a linha ESCONDERIA o defeito em vez de
+  // registrá-lo. Separada, o cupom parcial continua órfão aos olhos do
+  // cruzamento (lado `sem_codigo` de `listStripeCouponsByOrigin`) E tem trilha.
+  //
+  // ⚠️ Quem escrever consulta de auditoria de cupom precisa lembrar das DUAS:
+  // filtrar só por `coupon.created` responde "o que nasceu inteiro", não "o que
+  // a operação de criar produziu na conta".
   | "coupons.viewed"
   | "coupons.reconciliation_viewed"
   | "coupon.created"
+  | "coupon.creation_partial"
   | "coupon.deactivated";
 
 export interface RecordAdminAuditInput {

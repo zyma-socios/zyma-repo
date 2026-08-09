@@ -25,6 +25,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * Só o `Date` é falsificado (`toFake: ["Date"]`): `setTimeout` e microtasks
  * continuam reais, senão o `startTransition` das actions travaria o `waitFor`.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A TERCEIRA COISA QUE ESTE ARQUIVO PROTEGE: `primeiraCompraApenas`
+ *
+ * `restrictions.first_time_transaction` é IMUTÁVEL no Stripe depois da criação —
+ * cupom que nascer aberto fica aberto para sempre, e não há retrofit. Foi o
+ * replay do B42, e o gate de segurança reprovou a versão em que o painel criava
+ * cupom sem a trava.
+ *
+ * Por isso o contrato tirou o `.default` (ver o docblock do campo em
+ * `@repo/contracts/coupon`) e a tela pergunta com DOIS RÁDIOS sem preseleção. O
+ * que os testes abaixo defendem é justamente a ausência de default: um `false`
+ * que aparecesse sozinho passaria em qualquer teste que só olhasse o payload —
+ * ele é um valor legítimo. O que o reprova é o estado inicial NÃO MARCADO e o
+ * erro de formulário ao submeter sem responder.
  */
 
 const h = vi.hoisted(() => ({
@@ -78,13 +93,45 @@ function abrir() {
   return screen.getByRole("dialog");
 }
 
-/** Preenche a etapa 1 com um cupom válido de percentual. */
+/**
+ * As duas respostas de "quem pode resgatar", pelo NOME ACESSÍVEL.
+ *
+ * Buscar por `role: "radio"` e não por texto: as duas frases também aparecem no
+ * resumo da etapa 2 (é o ponto do resumo), e um `getByText` casaria com as duas
+ * telas. O papel separa o controle da prosa.
+ */
+const RESGATE = {
+  /** `primeiraCompraApenas: false` — "Sim — para qualquer cliente". */
+  qualquer: /para qualquer cliente/,
+  /** `primeiraCompraApenas: true` — "Não — só para quem nunca assinou". */
+  novos: /nunca assinou/,
+} as const;
+
+const escolherResgate = (quem: keyof typeof RESGATE) =>
+  fireEvent.click(screen.getByRole("radio", { name: RESGATE[quem] }));
+
+/**
+ * Preenche a etapa 1 com um cupom válido de percentual.
+ *
+ * ⚠️ `quemResgata` tem default no HELPER, e de propósito NÃO na tela: os testes
+ * que não têm nada a dizer sobre a trava precisam de um formulário completo para
+ * chegar à etapa 2, e repetir a escolha em vinte testes esconderia a única coisa
+ * que importa aqui — que a TELA não escolhe por ninguém. `null` é o caminho de
+ * quem quer justamente não responder (ver "a trava do B42").
+ */
 function preencher({
   codigo = "LANCAMENTO20",
   percentual = "20",
   usos = "",
   validade = "",
-}: { codigo?: string; percentual?: string; usos?: string; validade?: string } = {}) {
+  quemResgata = "qualquer",
+}: {
+  codigo?: string;
+  percentual?: string;
+  usos?: string;
+  validade?: string;
+  quemResgata?: keyof typeof RESGATE | null;
+} = {}) {
   fireEvent.change(screen.getByLabelText(/^Código/), { target: { value: codigo } });
   fireEvent.change(screen.getByLabelText(/Percentual de desconto/), {
     target: { value: percentual },
@@ -95,6 +142,7 @@ function preencher({
   if (validade) {
     fireEvent.change(screen.getByLabelText(/Válido até/), { target: { value: validade } });
   }
+  if (quemResgata !== null) escolherResgate(quemResgata);
 }
 
 const irParaConfirmacao = () =>
@@ -104,19 +152,36 @@ const confirmar = (nome: string | RegExp = "Criar cupom") =>
   fireEvent.click(screen.getByRole("button", { name: nome }));
 
 /**
- * Espera o botão existir E estar habilitado antes de clicar.
+ * Espera o botão existir COM O NOME PEDIDO e estar habilitado.
  *
- * `startTransition` limpa o `isPending` num tick posterior ao `setState` do
- * erro, então "o alerta apareceu" não implica "o botão já destravou". Clicar no
- * intervalo é um no-op silencioso — o teste seguia como se o clique tivesse
- * acontecido e só falhava sob carga (suíte inteira em paralelo), que é o pior
- * tipo de teste: verde na máquina de quem escreveu, vermelho no CI.
+ * ⚠️ Duas janelas diferentes se fecham aqui, e a segunda é a que fazia flake.
+ *
+ *   1. `startTransition` limpa o `isPending` num tick POSTERIOR ao `setState` do
+ *      erro, então "o alerta apareceu" não implica "o botão já destravou".
+ *      Clicar no intervalo é um no-op silencioso.
+ *
+ *   2. Enquanto `loading`, o `Button` do DS envolve os filhos num
+ *      `<span aria-hidden>` e publica um `role="status"` com "Carregando…" —
+ *      ou seja, o NOME ACESSÍVEL do botão deixa de ser "Tentar de novo" e passa
+ *      a ser "Carregando…" (`packages/ui/src/button.tsx:89-107`). Uma asserção
+ *      seca de `getByRole("button", { name: /Tentar de novo/ })` logo depois do
+ *      `waitFor` do alerta joga uma moeda contra esse intervalo: passa sozinha e
+ *      falha com a suíte inteira em paralelo. Era a instabilidade reportada pelo
+ *      `qa-tester`.
+ *
+ * `getByRole` com `name` dentro do `waitFor` fecha as duas de uma vez: ele só
+ * encontra o botão quando o nome já voltou, e aí o `disabled` também já é final.
  */
-async function clicarQuandoLiberar(nome: string | RegExp) {
-  await waitFor(() => {
+async function esperarBotao(nome: string | RegExp): Promise<HTMLButtonElement> {
+  return await waitFor(() => {
     const botao = screen.getByRole("button", { name: nome }) as HTMLButtonElement;
     expect(botao.disabled).toBe(false);
+    return botao;
   });
+}
+
+async function clicarQuandoLiberar(nome: string | RegExp) {
+  await esperarBotao(nome);
   fireEvent.click(screen.getByRole("button", { name: nome }));
 }
 
@@ -365,6 +430,168 @@ describe("a validação espelhada barra a etapa 2 sem tocar a rede", () => {
   });
 });
 
+/* ── A trava do B42: `primeiraCompraApenas` ───────────────────────────────── */
+
+describe("quem pode resgatar — a trava que o Stripe não deixa mudar depois", () => {
+  it("abre SEM preseleção — o silêncio não pode virar `false`", () => {
+    /*
+     * O teste que reprova o `.default(false)`.
+     *
+     * Um default passaria despercebido em qualquer asserção sobre o payload:
+     * `false` é um valor legítimo, e a criação funcionaria. O que denuncia o
+     * default é o estado INICIAL — se alguma das duas opções já vem marcada, a
+     * tela respondeu a pergunta no lugar da pessoa, numa restrição permanente
+     * que decide quem consegue tirar dinheiro da conta.
+     */
+    abrir();
+    const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios).toHaveLength(2);
+    expect(radios.every((r) => !r.checked)).toBe(true);
+  });
+
+  it("submeter sem escolher é ERRO de formulário, e não avança nem toca a rede", async () => {
+    abrir();
+    preencher({ quemResgata: null });
+    irParaConfirmacao();
+
+    await waitFor(() =>
+      expect(screen.getByText(/Escolha quem pode resgatar/)).toBeTruthy(),
+    );
+    // O resto do formulário estava VÁLIDO: o único motivo de não avançar é a
+    // ausência de resposta.
+    expect(screen.queryByText(/Confirme o cupom/)).toBeNull();
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("a recusa é dita ao leitor de tela: grupo inválido e mensagem ligada", async () => {
+    // Pintar o texto de vermelho não chega — sem `aria-invalid` no grupo e sem o
+    // `aria-describedby` apontando para a mensagem, quem usa leitor de tela ouve
+    // "grupo de rádio" e nada mais.
+    abrir();
+    preencher({ quemResgata: null });
+    irParaConfirmacao();
+
+    const grupo = await waitFor(() => {
+      const g = screen.getByRole("radiogroup");
+      expect(g.getAttribute("aria-invalid")).toBe("true");
+      return g;
+    });
+    const descrito = grupo.getAttribute("aria-describedby") ?? "";
+    expect(descrito).toMatch(/-erro\b/);
+    const idErro = descrito.split(" ").find((id) => id.endsWith("-erro"))!;
+    expect(document.getElementById(idErro)?.textContent).toMatch(/Escolha quem pode resgatar/);
+  });
+
+  it("o foco recusado vai para o PRIMEIRO rádio do grupo", async () => {
+    /*
+     * Com nenhuma opção marcada, o primeiro rádio é o ponto de entrada do grupo
+     * (é onde o Tab cai) — e é o que o leitor de tela anuncia junto do rótulo do
+     * grupo e do `aria-describedby` com a mensagem. Focar o segundo faria a
+     * leitura começar pelo meio da pergunta.
+     */
+    abrir();
+    preencher({ quemResgata: null });
+    irParaConfirmacao();
+
+    await waitFor(() => {
+      const radios = screen.getAllByRole("radio");
+      expect(document.activeElement).toBe(radios[0]);
+    });
+  });
+
+  it("a ajuda avisa que a trava é PERMANENTE — é o que justifica perguntar", () => {
+    // O mesmo fato que o estado vazio da seção ensina sobre o FUNDADOR (B42). Sem
+    // esta frase, a pergunta parece burocracia e a resposta vira chute.
+    abrir();
+    const grupo = screen.getByRole("radiogroup");
+    const descrito = grupo.getAttribute("aria-describedby") ?? "";
+    const idAjuda = descrito.split(" ").find((id) => id.endsWith("-ajuda"))!;
+    expect(document.getElementById(idAjuda)?.textContent).toMatch(/não dá para mudar depois/i);
+  });
+
+  it("escolher a resposta LIMPA o erro — a tela não fica devendo o vermelho", async () => {
+    abrir();
+    preencher({ quemResgata: null });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Escolha quem pode resgatar/)).toBeTruthy());
+
+    escolherResgate("novos");
+
+    await waitFor(() => expect(screen.queryByText(/Escolha quem pode resgatar/)).toBeNull());
+  });
+});
+
+describe("a etapa 2 mostra a restrição — omiti-la desmontaria a razão da etapa", () => {
+  it("restrito: a frase termina em `só para quem nunca assinou`", async () => {
+    abrir();
+    preencher({ percentual: "50", usos: "100", quemResgata: "novos" });
+    irParaConfirmacao();
+
+    const dialogo = screen.getByRole("dialog");
+    await waitFor(() =>
+      expect(dialogo.textContent).toMatch(
+        /50% de desconto na primeira cobrança, até 100 usos, só para quem nunca assinou\./,
+      ),
+    );
+  });
+
+  it("aberto: a frase diz `para qualquer cliente` — informação, não silêncio", async () => {
+    /*
+     * O caso aberto PRECISA aparecer. Uma frase que só falasse do caso restrito
+     * ensinaria, pelo silêncio, que o outro não tem consequência — e o outro é
+     * justamente o que o B42 mostrou ser caro.
+     */
+    abrir();
+    preencher({ percentual: "50", quemResgata: "qualquer" });
+    irParaConfirmacao();
+
+    const dialogo = screen.getByRole("dialog");
+    await waitFor(() =>
+      expect(dialogo.textContent).toMatch(/50% de desconto na primeira cobrança, para qualquer cliente\./),
+    );
+  });
+
+  it("o payload leva a resposta escolhida, nos DOIS sentidos", async () => {
+    abrir();
+    preencher({ codigo: "SONOVOS", quemResgata: "novos" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
+    confirmar();
+    await waitFor(() => expect(h.chamadas).toHaveLength(1));
+    expect(h.chamadas[0]).toMatchObject({ code: "SONOVOS", primeiraCompraApenas: true });
+
+    cleanup();
+    abrir();
+    preencher({ codigo: "ABERTO", quemResgata: "qualquer" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
+    confirmar();
+    await waitFor(() => expect(h.chamadas).toHaveLength(2));
+    expect(h.chamadas[1]).toMatchObject({ code: "ABERTO", primeiraCompraApenas: false });
+  });
+
+  it("reabrir o diálogo ESQUECE a resposta anterior — reabrir não é responder", async () => {
+    /*
+     * O caso que um `useState(false)` reaproveitado deixaria passar: a pessoa cria
+     * um cupom restrito, abre de novo para criar outro e a tela traz a resposta do
+     * anterior. O segundo cupom herdaria uma trava permanente que ninguém escolheu
+     * para ele.
+     */
+    abrir();
+    preencher({ codigo: "PRIMEIRO", quemResgata: "novos" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
+    confirmar();
+    await waitFor(() => expect(h.chamadas).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /Novo cupom/ }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+
+    const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.every((r) => !r.checked)).toBe(true);
+  });
+});
+
 /* ── Os códigos de erro do servidor ───────────────────────────────────────── */
 
 describe("cada código de erro leva a uma providência diferente", () => {
@@ -382,7 +609,9 @@ describe("cada código de erro leva a uma providência diferente", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.getByRole("alert").textContent).toMatch(/nada foi alterado/i);
-    expect(screen.getByRole("button", { name: /Tentar de novo/ })).toBeTruthy();
+    // `esperarBotao` e não `getByRole` seco: enquanto o `isPending` não limpa, o
+    // nome acessível do botão ainda é "Carregando…". Ver o docblock do helper.
+    expect(await esperarBotao(/Tentar de novo/)).toBeTruthy();
   });
 
   it("429: diz que nada se perdeu, em vez de erro genérico", async () => {

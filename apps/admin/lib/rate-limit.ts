@@ -84,9 +84,20 @@ export const ADMIN_SUPPORT_MUTATE_LIMIT = { max: 60, windowMs: 60_000 } as const
  * cupom não é digitação, é decisão comercial: dez em cinco minutos já é mais do
  * que qualquer sessão honesta de trabalho produz. E o custo de errar não é uma
  * linha a mais numa tabela — é desconto ativo em cobrança real, que continua
- * valendo para quem resgatar antes de alguém perceber. Vale para criar E para
- * desativar: desativar em laço é o que um script faria para derrubar todas as
- * promoções de uma vez.
+ * valendo para quem resgatar antes de alguém perceber.
+ *
+ * ⚠️ SÃO DOIS BALDES DE 10, NÃO UM DE 10 COMPARTILHADO. Esta constante é o VALOR
+ * do teto; o balde é a CHAVE, e a chave é `cupom:${acao}:${adminUserId}`
+ * (`lib/actions/coupons.ts:81`). Logo `criar` e `desativar` contam separado, e o
+ * teto real de escrita por admin é 20 operações em 5 minutos.
+ *
+ * É deliberado — quem acabou de criar dez cupons e percebeu o erro precisa
+ * conseguir desativar os dez, e um balde único faria o limitador travar
+ * justamente a correção. Está escrito aqui porque a redação anterior ("vale para
+ * criar E para desativar") se lia como balde único, e quem dimensionar o
+ * limitador pelo docblock erraria o número pela metade. Unificar os baldes um
+ * dia é decisão, não conserto: `cupons-sabotagem.test.ts` trava o comportamento
+ * atual para que a mudança não passe em silêncio.
  *
  * RECONCILIAÇÃO (12/min) é a leitura mais CARA que o painel tem: uma chamada
  * varre até 25 páginas do Stripe e ainda lê a `AdminAuditLog`. Doze por minuto

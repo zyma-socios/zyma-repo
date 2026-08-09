@@ -1,14 +1,6 @@
-import { Suspense } from "react";
-import {
-  CircleAlert,
-  ExternalLink,
-  SearchX,
-  ShieldAlert,
-  TicketPercent,
-} from "lucide-react";
+import { CircleAlert, SearchX, TicketPercent } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Badge } from "@repo/ui/badge";
-import { Button } from "@repo/ui/button";
 import { Skeleton } from "@repo/ui/skeleton";
 import {
   Table,
@@ -20,8 +12,9 @@ import {
   TableRow,
 } from "@repo/ui/table";
 import type { AdminCouponRow, StripeKeyMode } from "@repo/contracts";
-import { listCoupons, listOrphanCoupons } from "@/lib/actions/coupons";
+import { listCoupons } from "@/lib/actions/coupons";
 import { RetryButton } from "./retry-button";
+import { CouponsResultado } from "./coupons-anuncio";
 import { CouponDeactivate } from "./coupon-deactivate";
 import { CouponEditor } from "./coupon-editor";
 import { CouponFilters } from "./coupon-filters";
@@ -155,6 +148,10 @@ export async function CouponsSection({ state }: { state: CouponsListState }) {
             <RetryButton />
           </div>
         </Alert>
+        {/* O erro também é desfecho: sem isto, quem trocou o filtro e ouviu
+            "carregando" ficaria no silêncio justamente no caso em que a tela
+            não tem nada a mostrar. */}
+        <CouponsResultado mensagem="Não foi possível carregar os cupons do Stripe." />
       </SecaoDeCupons>
     );
   }
@@ -193,22 +190,55 @@ export async function CouponsSection({ state }: { state: CouponsListState }) {
       />
 
       {/*
-        A reconciliação fica ANINHADA (e não lado a lado com a lista) por duas
-        razões. A primeira é o link de investigação, que precisa saber o `modo`
-        para apontar para o dashboard certo — e `modo` chega junto da lista, de
-        propósito (ver `listCoupons`). A segunda é cota: a varredura percorre até
-        25 páginas do Stripe e disputa rate limit com o CHECKOUT dos clientes;
-        dispará-la em paralelo com a listagem dobraria a rajada por visita.
+        A RECONCILIAÇÃO NÃO MORA MAIS AQUI — e a mudança é de custo, não de
+        arrumação.
 
-        `fallback={null}`: na esmagadora maioria das visitas este bloco não
-        existe (não há órfão). Um skeleton que aparece e some para dar lugar a
-        nada é pulo de layout anunciando ausência.
+        Ela ficava aninhada nesta seção, que vive sob `<Suspense key={recorte}>`
+        em `planos/page.tsx`. Cada clique de "Próxima", cada troca de filtro e
+        cada `router.refresh()` mudava a key, remontava a árvore e disparava uma
+        VARREDURA NOVA na conta do Stripe — a mesma cota de rate limit do
+        checkout dos clientes pagantes, gasta para responder de novo uma pergunta
+        que não mudou.
+
+        Hoje ela é `<CouponsOrfaos>`, montada em `page.tsx` fora da key. Continua
+        aparecendo sozinha, sem botão de "procurar": a mitigação de D51 é a tela
+        MOSTRAR o órfão.
       */}
-      <Suspense fallback={null}>
-        <OrphanCoupons modo={modo} />
-      </Suspense>
+      <CouponsResultado mensagem={anuncioDoResultado(state, visiveis.length, rows.length)} />
     </SecaoDeCupons>
   );
+}
+
+/**
+ * O DESFECHO que a região viva anuncia — a metade que faltava.
+ *
+ * A região dizia "carregando" e nunca fechava a frase: quem usa leitor de tela
+ * trocava o filtro, ouvia o começo e caía no silêncio, sem saber se vieram 12
+ * cupons ou nenhum. A `<Pagination>` compartilhada de `packages/ui` já anuncia o
+ * resultado (`pagination.tsx:101`); a nossa, que é por cursor e não pôde reusá-la
+ * (ver `coupons-pagination.tsx`), tinha herdado só a metade do carregamento.
+ *
+ * O texto é montado AQUI, no servidor, junto do ramo que ele descreve — e não no
+ * componente de cliente da região. É a mesma razão de `NotaDeRecorte` existir: a
+ * contagem só é honesta com a ressalva de que o recorte vale para a PÁGINA, e
+ * quem sabe disso é este arquivo.
+ */
+function anuncioDoResultado(
+  state: CouponsListState,
+  visiveis: number,
+  totalNaPagina: number,
+): string {
+  const pagina = `Página ${state.trilha.length + 1}`;
+  const temRecorte = state.estado !== "todos" || state.validade !== "todas";
+
+  if (totalNaPagina === 0) return `${pagina}: nenhum cupom.`;
+  if (visiveis === 0) {
+    return `${pagina}: nenhum dos ${totalNaPagina} cupons desta página casa com o filtro.`;
+  }
+  const contagem = visiveis === 1 ? "1 cupom" : `${visiveis} cupons`;
+  return temRecorte
+    ? `${pagina}: ${contagem} de ${totalNaPagina} nesta página, depois do filtro.`
+    : `${pagina}: ${contagem} nesta página.`;
 }
 
 /** Casca comum: mesma moldura no sucesso, no vazio e no erro. */
@@ -316,7 +346,11 @@ function VazioDeVerdade() {
         </p>
 
         <details className="text-left">
-          <summary className="cursor-pointer rounded-sm py-1 font-medium text-text-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+          {/* `py-3` e não `py-1`: com 14px de texto o gatilho media 29px de
+              altura, abaixo do piso de toque de 44px (DS §4.1). O padding cresce
+              o alvo sem virar `display:flex`, que apagaria o triângulo nativo do
+              `<summary>` — a única afordância de que o bloco abre. */}
+          <summary className="cursor-pointer rounded-sm py-3 font-medium text-text-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
             Quais travas, e por que isso importa
           </summary>
           <p className="mt-2">
@@ -439,7 +473,17 @@ export function CouponsTable({ rows, agora }: { rows: AdminCouponRow[]; agora: D
               */}
               <TableCell mobile="primary">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono font-medium text-text">
+                  {/*
+                    `break-all` e não o `[&_*]:break-words` que o `TableCell` já
+                    aplica: `overflow-wrap: break-word` permite quebrar a linha,
+                    mas NÃO reduz a largura min-content — e largura de coluna em
+                    layout de tabela sai justamente do min-content. Com um código
+                    de 40 caracteres (`COUPON_CODE_MAX`, alcançável por este
+                    formulário) o card de 375px media 378px de conteúdo em 341px
+                    de container: scroll horizontal dentro do modo card, que é o
+                    que o critério "mobile em cards" existe para não ter.
+                  */}
+                  <span className="break-all font-mono font-medium text-text">
                     {row.promotionCode}
                   </span>
                   {row.origem === "externo" && (
@@ -530,141 +574,6 @@ export function CouponsTable({ rows, agora }: { rows: AdminCouponRow[]; agora: D
       </TableBody>
     </Table>
   );
-}
-
-/* ── Reconciliação de órfãos (mitigação obrigatória de D51) ───────────────── */
-
-/**
- * O bloco de órfãos. Renderiza `null` quando não há o que dizer — e "nada a
- * dizer" tem uma definição precisa.
- *
- * Órfão = cupom criado POR ESTE PAINEL cujo registro de auditoria não existe. Na
- * prática: um desconto ativo que ninguém sabe que existe. Ele nasce do passo 5
- * de `createCoupon` — o Stripe confirmou, a gravação da trilha falhou, e não há
- * cópia local para consultar depois (D51).
- *
- * ⚠️ `varreduraCompleta: false` MUDA O SIGNIFICADO DE UMA LISTA VAZIA. A
- * varredura tem teto de 25 páginas; quando ela bate no teto, "zero órfãos" quer
- * dizer "zero entre os que examinei", não "não há". A tela precisa dizer isso —
- * é a única mentira que uma tela de reconciliação não pode contar, e por isso o
- * bloco APARECE mesmo sem órfão nenhum quando a varredura ficou incompleta.
- *
- * ⚠️ ISTO LISTA, NÃO CORRIGE. Reconciliação automática é DIV5, fora do escopo
- * por decisão: apagar sozinho um cupom que "parece" órfão é destruir cobrança
- * com base em heurística. A ação oferecida é investigar — abrir o cupom no
- * dashboard do Stripe, onde dá para ver quem resgatou e decidir com o dado na
- * frente.
- */
-export async function OrphanCoupons({ modo }: { modo: StripeKeyMode }) {
-  const resultado = await listOrphanCoupons();
-
-  if (!resultado.ok) {
-    // Falha aqui NÃO derruba a lista de cupons: é um bloco a mais, com um aviso
-    // seu. Silenciar seria pior que a lista vazia — a tela ficaria idêntica ao
-    // caso "está tudo em ordem", que é a conclusão oposta.
-    return (
-      <Alert variant="default" className="border-warning/40">
-        <ShieldAlert aria-hidden className="text-warning-strong" />
-        <AlertTitle>Não foi possível conferir os cupons órfãos</AlertTitle>
-        <AlertDescription>
-          {resultado.error} Enquanto isso, esta tela não consegue afirmar que não
-          há desconto ativo sem registro.
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
-  const { orfaos, varreduraCompleta } = resultado.data;
-  if (orfaos.length === 0 && varreduraCompleta) return null;
-
-  return (
-    <section
-      aria-labelledby="cupons-orfaos-titulo"
-      // `bg-danger/10`, o mesmo do `Alert` destrutivo do DS: a 5% o bloco fica
-      // quase indistinguível do fundo no tema claro, e este é o bloco que avisa
-      // sobre desconto ativo sem trilha.
-      className="flex flex-col gap-3 rounded-lg border border-danger/40 bg-danger/10 p-4"
-    >
-      <h3
-        id="cupons-orfaos-titulo"
-        className="flex items-center gap-2 text-label uppercase text-danger"
-      >
-        <ShieldAlert aria-hidden className="size-4" strokeWidth={2} />
-        Cupons sem registro de auditoria
-      </h3>
-
-      <p className="max-w-2xl text-small text-text-2">
-        Um cupom órfão é um cupom criado por este painel cujo registro de
-        auditoria não foi gravado — ou seja, um desconto ativo que ninguém sabe
-        que existe. Não existe correção automática: confira cada um no Stripe e
-        decida se ele deve continuar de pé.
-      </p>
-
-      {!varreduraCompleta && (
-        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-small text-warning-strong">
-          A varredura parou no teto de páginas do Stripe. Isto significa que
-          existem cupons que NÃO foram examinados — “
-          {orfaos.length === 0 ? "nenhum órfão" : `${orfaos.length} órfãos`}”
-          aqui quer dizer “entre os que deu para olhar”, não “no total”.
-        </p>
-      )}
-
-      {orfaos.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {orfaos.map((orfao) => (
-            <li
-              key={orfao.couponId}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface px-3 py-2"
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-mono text-small font-medium text-text">
-                  {orfao.promotionCode}
-                </span>
-                <span className="text-xs text-muted">
-                  {/* `break-all`: um id do Stripe é um token contíguo de ~28
-                      caracteres sem espaço nem hífen — a única classe de texto
-                      que estoura o card a 375px (medido no `TableCell`). */}
-                  <span className="break-all font-mono">{orfao.couponId}</span>
-                  {orfao.criadoEm
-                    ? ` · carimbado em ${formatarDataDoCupom(orfao.criadoEm)}`
-                    : " · sem carimbo de origem"}
-                </span>
-              </div>
-              {/* `asChild` em vez de âncora estilizada à mão: desenhar uma
-                  variante de botão que o DS não tem é como o painel ganha um
-                  quinto jeito de fazer o mesmo alvo. */}
-              <Button asChild variant="secondary" size="lg">
-                <a
-                  href={urlDoCupomNoStripe(orfao.couponId, modo)}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                >
-                  Investigar no Stripe
-                  <ExternalLink aria-hidden className="size-4" strokeWidth={1.5} />
-                  <span className="sr-only">
-                    — cupom {orfao.promotionCode}, abre em nova aba
-                  </span>
-                </a>
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/**
- * Endereço do cupom no dashboard do Stripe.
- *
- * O segmento `/test` não é opcional: o dashboard mantém dois espaços separados,
- * e o mesmo id não existe nos dois. Sem ele, quem estiver com chave de teste
- * cairia num 404 do Stripe e concluiria que o órfão não existe — a conclusão
- * exatamente oposta à que este bloco veio dar.
- */
-function urlDoCupomNoStripe(couponId: string, modo: StripeKeyMode): string {
-  const prefixo = modo === "test" ? "test/" : "";
-  return `https://dashboard.stripe.com/${prefixo}coupons/${encodeURIComponent(couponId)}`;
 }
 
 /* ── Skeleton próprio da seção (o fallback do `<Suspense>` da página) ─────── */
