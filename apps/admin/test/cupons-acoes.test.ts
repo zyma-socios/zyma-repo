@@ -627,20 +627,60 @@ describe("createCoupon: o caminho que chega ao Stripe", () => {
    * ⚠️ ACHADO 🟡 (mesmo gate) — `maxRedemptions` é opcional, e `null` significa
    * SEM TETO: nenhum `max_redemptions` é enviado, nem no Coupon nem no código.
    *
-   * Continua sendo o comportamento, e agora é uma escolha defensável em vez de
-   * uma lacuna: a metade cara do achado era a AUSÊNCIA da trava de primeira
-   * compra (um cupom sem teto E sem restrição é resgatável infinitas vezes por
-   * qualquer um), e essa metade virou campo obrigatório. Teto é decisão
-   * comercial legítima — promoção de lançamento sem limite existe —, e a
-   * confirmação da etapa 2 diz em português quando não há teto.
+   * Continua sendo o comportamento QUANDO A TRAVA ESTÁ LIGADA, e as duas metades
+   * do achado hoje estão fechadas. A primeira virou a D60: a trava de primeira
+   * compra é campo obrigatório, sem default. A segunda foi o ajuste da D60: a
+   * COMBINAÇÃO `primeiraCompraApenas: false` + sem teto passou a ser 400 (regra 3
+   * do `superRefine`, `@repo/contracts/coupon`) — ver o `it` seguinte.
+   *
+   * Sobra este caso, que é escolha comercial legítima: cupom restrito a quem
+   * nunca assinou e sem limite de vagas. A trava contém o replay sozinha (cada
+   * cliente resgata no máximo uma vez, na vida) e a confirmação da etapa 2 diz em
+   * português que não há teto.
    */
   it("maxRedemptions ausente cria cupom SEM teto de resgates (decisão, não lacuna)", async () => {
     armarCriacaoFeliz();
-    await createCoupon(payload({ maxRedemptions: null }));
+    await createCoupon(payload({ maxRedemptions: null, primeiraCompraApenas: true }));
     expect(corpoDe("coupons.create")).not.toHaveProperty("max_redemptions");
     expect(corpoDe("promotionCodes.create")).not.toHaveProperty("max_redemptions");
     // …mas a trava do B42 continua lá, que era a parte que dava replay.
     expect(corpoDe("promotionCodes.create")).toHaveProperty("restrictions");
+  });
+
+  /**
+   * ⚠️ O AJUSTE DA D60, DO LADO DA ACTION — e o `expect(h.chamadas).toEqual([])`
+   * é a metade que importa deste teste.
+   *
+   * Cupom ABERTO e sem teto é o B42 sem nenhum limite: resgatável para sempre,
+   * por qualquer cliente, quantas vezes ele quiser. O Stripe aceitaria esse
+   * Promotion Code de bom grado — é a única regra do contrato sem segunda linha
+   * de defesa na API —, e `max_redemptions` NÃO é editável depois da criação, do
+   * mesmo jeito que `restrictions`. Um cupom que nascer assim nasce errado para
+   * sempre.
+   *
+   * Por isso a recusa é do Zod, na borda, e o espião prova que ela é ANTES da
+   * rede: se um dia a regra sair do contrato e o Stripe passar a ser quem
+   * recusa, `h.chamadas` deixa de estar vazio e este teste fica vermelho.
+   */
+  it("⚠️ aberto + sem teto → 400 SEM rede: o B42 sem limite não sai da borda", async () => {
+    const r = await createCoupon(
+      payload({ primeiraCompraApenas: false, maxRedemptions: null }),
+    );
+
+    expect(r).toMatchObject({ ok: false, code: "validation" });
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("aberto COM teto continua criando — a regra é da COMBINAÇÃO, não do campo", async () => {
+    // O contrapeso do teste acima: se alguém tornar o teto obrigatório sempre, é
+    // este que cai — junto do caso restrito sem teto, dois `it` acima.
+    armarCriacaoFeliz();
+    const r = await createCoupon(
+      payload({ primeiraCompraApenas: false, maxRedemptions: 50 }),
+    );
+
+    expect(r.ok).toBe(true);
+    expect(corpoDe("promotionCodes.create").max_redemptions).toBe(50);
   });
 
   it("⚠️ `couponId` na trilha é a ÂNCORA da reconciliação — sem ele ela cega", async () => {

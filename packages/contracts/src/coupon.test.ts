@@ -5,6 +5,7 @@ import {
   COUPON_CARIMBO_PASSADO_MS,
   COUPON_CODE_MAX,
   COUPON_DURATION_MONTHS_MAX,
+  COUPON_TETO_SEM_TRAVA_MSG,
   CreateCouponSchema,
   DeactivateCouponSchema,
   ListCouponsSchema,
@@ -26,6 +27,20 @@ import {
 const CARIMBO = "2026-08-08T12:00:00.000Z";
 const AGORA = new Date(CARIMBO);
 
+/**
+ * Payload válido mínimo.
+ *
+ * ⚠️ `primeiraCompraApenas: true` COM `maxRedemptions: null` não é escolha
+ * estética: é a única forma de a BASE ser válida e ainda deixar o teto em
+ * branco. Desde o ajuste da D60, cupom ABERTO exige teto (regra 3 do
+ * `superRefine`) — a base anterior (`false` + sem teto) é justamente a
+ * combinação que hoje reprova, e ela virou um `it` explícito no bloco de
+ * cruzamentos lá embaixo.
+ *
+ * Manter o teto em `null` aqui preserva o que a BASE existia para dar de graça a
+ * dezenas de testes: um payload em que os campos opcionais estão de fato
+ * ausentes. Quem precisar do caso aberto pede os dois campos juntos.
+ */
 const BASE = {
   code: "PROMO10",
   percentOff: 10,
@@ -34,7 +49,7 @@ const BASE = {
   durationInMonths: null,
   maxRedemptions: null,
   redeemBy: null,
-  primeiraCompraApenas: false,
+  primeiraCompraApenas: true,
   criadoEm: CARIMBO,
 };
 
@@ -83,7 +98,9 @@ describe("CreateCouponSchema — o caminho feliz", () => {
       code: "PROMO10",
       percentOff: 10,
       duration: "once",
-      primeiraCompraApenas: false,
+      // `true` porque o teto está ausente: a regra 3 só permite omitir o teto
+      // quando a trava de primeira compra contém o replay sozinha.
+      primeiraCompraApenas: true,
       criadoEm: CARIMBO,
     });
     expect(r.success).toBe(true);
@@ -259,8 +276,17 @@ describe("CreateCouponSchema — primeiraCompraApenas (B42)", () => {
     expect(mensagem).not.toMatch(/first_time_transaction|restrictions/);
   });
 
-  it.each([true, false])("aceita a escolha explícita %s", (primeiraCompraApenas) => {
-    const r = CreateCouponSchema.safeParse({ ...BASE, primeiraCompraApenas });
+  // O `false` vem acompanhado de teto: sozinho ele cai na regra 3, e o assunto
+  // deste bloco é a AUSÊNCIA DE DEFAULT, não o cruzamento com o teto.
+  it.each([
+    [true, null],
+    [false, 100],
+  ])("aceita a escolha explícita %s", (primeiraCompraApenas, maxRedemptions) => {
+    const r = CreateCouponSchema.safeParse({
+      ...BASE,
+      primeiraCompraApenas,
+      maxRedemptions,
+    });
     expect(r.success).toBe(true);
     if (r.success) expect(r.data.primeiraCompraApenas).toBe(primeiraCompraApenas);
   });
@@ -271,6 +297,119 @@ describe("CreateCouponSchema — primeiraCompraApenas (B42)", () => {
     ["null", null],
   ])("recusa %s no lugar do booleano — 'quase true' não vira true", (_rotulo, valor) => {
     expect(erros({ ...BASE, primeiraCompraApenas: valor }).primeiraCompraApenas).toBeDefined();
+  });
+});
+
+/**
+ * REGRA 3 — cupom ABERTO exige teto de resgates (ajuste da D60).
+ *
+ * A D60 fechou a metade cara do achado do gate: a trava de primeira compra virou
+ * obrigatória e sem default. Sobrou a COMBINAÇÃO — `primeiraCompraApenas: false`
+ * junto de `maxRedemptions: null` é o B42 inteiro de volta e agora sem limite
+ * nenhum: resgatável para sempre, por qualquer cliente, quantas vezes ele
+ * quiser. E o Stripe aceita esse Promotion Code sem reclamar, o que faz desta a
+ * única regra do arquivo que não tem uma segunda linha de defesa na API.
+ *
+ * Os quatro cruzamentos abaixo existem para travar o ESCOPO da regra, não só o
+ * seu efeito: SÓ UM dos quatro reprova. Um `.refine()` mal escrito — teto
+ * obrigatório sempre — deixaria dois vermelhos e encareceria justamente o caso
+ * seguro, que é o que se quer fácil de escolher.
+ */
+describe("CreateCouponSchema — trava × teto: os quatro cruzamentos (D60)", () => {
+  const COM_TETO = 100;
+  const SEM_TETO = null;
+
+  it("restrito + COM teto → PASSA (as duas barreiras juntas)", () => {
+    const r = CreateCouponSchema.safeParse({
+      ...BASE,
+      primeiraCompraApenas: true,
+      maxRedemptions: COM_TETO,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("restrito + SEM teto → PASSA (a trava contém o replay sozinha)", () => {
+    // Promoção de lançamento restrita e sem limite de vagas é caso de uso real,
+    // e cada cliente resgata no máximo uma vez, na vida. Exigir teto aqui seria
+    // encarecer o caminho seguro sem fechar risco nenhum.
+    const r = CreateCouponSchema.safeParse({
+      ...BASE,
+      primeiraCompraApenas: true,
+      maxRedemptions: SEM_TETO,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("aberto + COM teto → PASSA (o teto assume a barreira que a trava não faz)", () => {
+    const r = CreateCouponSchema.safeParse({
+      ...BASE,
+      primeiraCompraApenas: false,
+      maxRedemptions: COM_TETO,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("⚠️ aberto + SEM teto → REPROVA — o ÚNICO dos quatro, e é o B42 sem limite", () => {
+    const e = erros({ ...BASE, primeiraCompraApenas: false, maxRedemptions: SEM_TETO });
+    expect(e.maxRedemptions).toBeDefined();
+  });
+
+  it("o issue aponta `maxRedemptions` — é o campo que a tela marca em vermelho", () => {
+    // Apontar `primeiraCompraApenas` empurraria para a saída que muda QUEM pode
+    // resgatar; a mensagem oferece as duas, mas o destaque vai para a barata.
+    const r = CreateCouponSchema.safeParse({
+      ...BASE,
+      primeiraCompraApenas: false,
+      maxRedemptions: SEM_TETO,
+    });
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    expect(r.error.issues.map((i) => i.path.join("."))).toEqual(["maxRedemptions"]);
+  });
+
+  it("a mensagem explica o PORQUÊ e oferece as duas saídas — não é 'campo obrigatório'", () => {
+    const mensagem =
+      erros({ ...BASE, primeiraCompraApenas: false, maxRedemptions: SEM_TETO })
+        .maxRedemptions?.[0] ?? "";
+
+    expect(mensagem).toBe(COUPON_TETO_SEM_TRAVA_MSG);
+    // O porquê: sem a trava, o teto é a única barreira contra resgate repetido.
+    expect(mensagem).toMatch(/única barreira/i);
+    expect(mensagem).toMatch(/resgatar o cupom de novo/i);
+    // As duas saídas, porque restringir costuma ser o que a pessoa queria.
+    expect(mensagem).toMatch(/limite de usos/i);
+    expect(mensagem).toMatch(/nunca assinou/i);
+    // Nem vocabulário de API, nem a fórmula que faria alguém digitar 1 e seguir.
+    expect(mensagem).not.toMatch(/obrigatóri/i);
+    expect(mensagem).not.toMatch(/max_redemptions|first_time_transaction|restrictions/);
+  });
+
+  it("⚠️ o teto NÃO virou obrigatório sempre — 3 dos 4 cruzamentos passam", () => {
+    // A asserção que impede a próxima simplificação: quem trocar a regra por um
+    // `maxRedemptions` não-anulável derruba ESTE teste, não os outros três.
+    const cruzamentos = [
+      { primeiraCompraApenas: true, maxRedemptions: COM_TETO },
+      { primeiraCompraApenas: true, maxRedemptions: SEM_TETO },
+      { primeiraCompraApenas: false, maxRedemptions: COM_TETO },
+      { primeiraCompraApenas: false, maxRedemptions: SEM_TETO },
+    ];
+    const aprovados = cruzamentos.filter(
+      (c) => CreateCouponSchema.safeParse({ ...BASE, ...c }).success,
+    );
+    expect(aprovados).toHaveLength(3);
+    expect(aprovados).not.toContainEqual({
+      primeiraCompraApenas: false,
+      maxRedemptions: SEM_TETO,
+    });
+  });
+
+  it("teto AUSENTE conta como sem teto — omitir não é uma terceira via", () => {
+    // `nullish().transform(v => v ?? null)` roda ANTES do superRefine, então o
+    // campo omitido chega como `null` e cai na mesma regra. Sem esta asserção, a
+    // tela poderia contornar a validação simplesmente não mandando o campo.
+    const semCampo: Record<string, unknown> = { ...BASE, primeiraCompraApenas: false };
+    delete semCampo.maxRedemptions;
+    expect(erros(semCampo).maxRedemptions).toBeDefined();
   });
 });
 

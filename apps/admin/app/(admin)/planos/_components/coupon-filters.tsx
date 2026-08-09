@@ -68,7 +68,27 @@ export function CouponFilters() {
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <label id={estadoId} className="text-small font-medium text-text-2">
+        {/*
+          `htmlFor` ALÉM do `aria-labelledby` — os dois, e cada um resolve metade.
+
+          O `aria-labelledby` já dava o nome ao gatilho: quem usa leitor de tela
+          ouvia "Estado, caixa de combinação". Mas sem `htmlFor` o rótulo era só
+          texto na tela — clicar em "Estado" não fazia nada, e a palavra parece um
+          alvo. Quem usa mouse ou toque errava o clique em silêncio, justamente no
+          controle mais estreito da seção.
+
+          O `<button>` que o `SelectTrigger` renderiza é elemento ROTULÁVEL (a
+          lista do HTML inclui `button`), então a associação nativa vale e o clique
+          no rótulo é encaminhado ao gatilho. O `id` do `<label>` passou a ser
+          `-label` para o gatilho poder ficar com o `id` limpo — os dois atributos
+          apontam para textos idênticos, e `aria-labelledby` vence a precedência
+          do nome acessível, então não há nome duplicado.
+        */}
+        <label
+          id={`${estadoId}-label`}
+          htmlFor={estadoId}
+          className="text-small font-medium text-text-2"
+        >
           Estado
         </label>
         <Select
@@ -76,7 +96,8 @@ export function CouponFilters() {
           onValueChange={(v) => navegar({ estado: v as CouponEstadoFiltro })}
         >
           <SelectTrigger
-            aria-labelledby={estadoId}
+            id={estadoId}
+            aria-labelledby={`${estadoId}-label`}
             aria-busy={isPending}
             className={`w-full sm:w-48 ${GATILHO_PENDENTE}`}
           >
@@ -93,7 +114,12 @@ export function CouponFilters() {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label id={validadeId} className="text-small font-medium text-text-2">
+        {/* `htmlFor` pelo mesmo motivo do rótulo de "Estado". */}
+        <label
+          id={`${validadeId}-label`}
+          htmlFor={validadeId}
+          className="text-small font-medium text-text-2"
+        >
           Validade
         </label>
         <Select
@@ -101,7 +127,8 @@ export function CouponFilters() {
           onValueChange={(v) => navegar({ validade: v as CouponValidadeFiltro })}
         >
           <SelectTrigger
-            aria-labelledby={validadeId}
+            id={validadeId}
+            aria-labelledby={`${validadeId}-label`}
             aria-busy={isPending}
             className={`w-full sm:w-48 ${GATILHO_PENDENTE}`}
           >
@@ -118,12 +145,18 @@ export function CouponFilters() {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label id={ordId} className="text-small font-medium text-text-2">
+        {/* `htmlFor` pelo mesmo motivo do rótulo de "Estado". */}
+        <label
+          id={`${ordId}-label`}
+          htmlFor={ordId}
+          className="text-small font-medium text-text-2"
+        >
           Ordenar por
         </label>
         <Select value={state.ord} onValueChange={(v) => navegar({ ord: v as CouponsOrd })}>
           <SelectTrigger
-            aria-labelledby={ordId}
+            id={ordId}
+            aria-labelledby={`${ordId}-label`}
             aria-busy={isPending}
             className={`w-full sm:w-60 ${GATILHO_PENDENTE}`}
           >

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { COUPON_TETO_SEM_TRAVA_MSG } from "@repo/contracts";
 
 /**
  * O DIÁLOGO DE CRIAR CUPOM — `planos/_components/coupon-editor.tsx`.
@@ -40,6 +41,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * que aparecesse sozinho passaria em qualquer teste que só olhasse o payload —
  * ele é um valor legítimo. O que o reprova é o estado inicial NÃO MARCADO e o
  * erro de formulário ao submeter sem responder.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * E A QUARTA: A COMBINAÇÃO ABERTO + SEM TETO (D60)
+ *
+ * A trava obrigatória fechou a metade cara do B42 e deixou a outra de pé: um
+ * cupom `primeiraCompraApenas: false` sem `maxRedemptions` é resgatável para
+ * sempre, por qualquer cliente, quantas vezes ele quiser. Hoje é 400 na borda.
+ *
+ * ⚠️ Este arquivo já afirmou o payload que o servidor recusa — a action é um
+ * stub, então "criar sem teto" passava com naturalidade. É o modo de falhar
+ * característico de teste de tela contra action falsa: ele prova o que a tela
+ * MANDA, nunca o que o servidor ACEITA. Os testes da regra 3 comparam o texto
+ * com `COUPON_TETO_SEM_TRAVA_MSG` importado do contrato justamente para amarrar
+ * as duas pontas por algo que o stub não consegue fingir.
  */
 
 const h = vi.hoisted(() => ({
@@ -118,13 +133,21 @@ const escolherResgate = (quem: keyof typeof RESGATE) =>
  * chegar à etapa 2, e repetir a escolha em vinte testes esconderia a única coisa
  * que importa aqui — que a TELA não escolhe por ninguém. `null` é o caminho de
  * quem quer justamente não responder (ver "a trava do B42").
+ *
+ * ⚠️ O default é `"novos"` (o cupom RESTRITO) desde a D60, e não é preferência de
+ * gosto: `"qualquer"` com `usos` em branco deixou de ser um formulário válido —
+ * é 400 na borda e, desde esta correção, nem sai da etapa 1. Um default assim
+ * faria vinte testes que não falam de teto nenhum morrerem numa validação que
+ * eles não estão exercitando. O restrito é o único par que continua completo com
+ * o resto do helper intacto (`usos = ""`), e é o caso SEGURO — que é justamente o
+ * que a regra 3 do `superRefine` quer barato.
  */
 function preencher({
   codigo = "LANCAMENTO20",
   percentual = "20",
   usos = "",
   validade = "",
-  quemResgata = "qualquer",
+  quemResgata = "novos",
 }: {
   codigo?: string;
   percentual?: string;
@@ -521,6 +544,178 @@ describe("quem pode resgatar — a trava que o Stripe não deixa mudar depois", 
   });
 });
 
+/* ── O teto que a trava dispensa (D60) ────────────────────────────────────── */
+
+/**
+ * A regra 3 do `superRefine`: `primeiraCompraApenas: false` EXIGE `maxRedemptions`.
+ *
+ * Cupom aberto SEM teto é o B42 de volta e sem limite nenhum — resgatável para
+ * sempre, por qualquer cliente, quantas vezes ele quiser. O servidor recusa com
+ * 400; o que estes testes defendem é que a TELA diz isso antes, porque as duas
+ * saídas da mensagem não são intercambiáveis: preencher um teto e restringir o
+ * cupom levam a cupons diferentes, e a escolha é de quem está criando.
+ *
+ * ⚠️ O texto vem de `COUPON_TETO_SEM_TRAVA_MSG`, importado do contrato e
+ * comparado com `toBe`. É a asserção que reprova um espelho copiado à mão: uma
+ * cópia continuaria "certa" na tela e passaria a divergir do 400 no primeiro
+ * ajuste de redação do backend, sem quebrar teste nenhum.
+ */
+describe("cupom aberto exige teto — e a tela diz isso antes do submit", () => {
+  const campoDeUsos = () => screen.getByLabelText(/Limite de usos/);
+
+  const descricaoDoTeto = () => {
+    const ids = (campoDeUsos().getAttribute("aria-describedby") ?? "").split(" ");
+    return ids
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+  };
+
+  it("escolher `para qualquer cliente` REVELA o teto como obrigatório, na hora", async () => {
+    abrir();
+    expect(campoDeUsos().getAttribute("aria-required")).toBeNull();
+
+    escolherResgate("qualquer");
+
+    await waitFor(() =>
+      expect(campoDeUsos().getAttribute("aria-required")).toBe("true"),
+    );
+    // Nada de submit até aqui: a regra apareceu no clique do rádio.
+    expect(descricaoDoTeto()).toContain(COUPON_TETO_SEM_TRAVA_MSG);
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("o motivo é a MENSAGEM DO CONTRATO, não um texto paralelo", async () => {
+    abrir();
+    escolherResgate("qualquer");
+
+    const ajuda = await waitFor(() => {
+      const ids = (campoDeUsos().getAttribute("aria-describedby") ?? "").split(" ");
+      const id = ids.find((i) => i.endsWith("-ajuda"))!;
+      const p = document.getElementById(id);
+      expect(p).toBeTruthy();
+      return p!;
+    });
+    // `toBe`, e não `toMatch`: é a asserção anti-divergência.
+    expect(ajuda.textContent).toBe(COUPON_TETO_SEM_TRAVA_MSG);
+  });
+
+  it("restringir o cupom devolve o teto para OPCIONAL — a outra saída é real", async () => {
+    /*
+     * A mensagem oferece duas saídas de propósito, e "restringir a quem nunca
+     * assinou" costuma ser o que a pessoa queria. Se a interface continuasse
+     * exigindo o teto depois dessa escolha, a porta estaria escrita no texto e
+     * fechada no comportamento.
+     */
+    abrir();
+    escolherResgate("qualquer");
+    await waitFor(() =>
+      expect(campoDeUsos().getAttribute("aria-required")).toBe("true"),
+    );
+
+    escolherResgate("novos");
+
+    await waitFor(() => expect(campoDeUsos().getAttribute("aria-required")).toBeNull());
+    expect(descricaoDoTeto()).not.toContain(COUPON_TETO_SEM_TRAVA_MSG);
+  });
+
+  it("aberto e sem teto NÃO avança, e não toca a rede", async () => {
+    abrir();
+    preencher({ quemResgata: "qualquer" });
+    irParaConfirmacao();
+
+    await waitFor(() => expect(screen.getByText(/Informe o limite de usos/)).toBeTruthy());
+    expect(screen.queryByText(/Confirme o cupom/)).toBeNull();
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("a recusa marca o CAMPO DO TETO — é o `path` do issue do Zod", async () => {
+    // `path: ["maxRedemptions"]`, e não `primeiraCompraApenas`: as duas saídas
+    // resolvem, mas apontar a trava empurraria para a decisão mais cara.
+    abrir();
+    preencher({ quemResgata: "qualquer" });
+    irParaConfirmacao();
+
+    await waitFor(() => expect(campoDeUsos().getAttribute("aria-invalid")).toBe("true"));
+    expect(descricaoDoTeto()).toMatch(/Informe o limite de usos/);
+    // O motivo continua ao lado do erro: a saída de restringir o cupom não some
+    // quando a pessoa erra.
+    expect(descricaoDoTeto()).toContain(COUPON_TETO_SEM_TRAVA_MSG);
+    // O grupo de rádios foi RESPONDIDO — marcar os dois campos faria a pessoa
+    // procurar dois problemas onde há um.
+    expect(screen.getByRole("radiogroup").getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("o FOCO vai para o teto, e não fica no botão", async () => {
+    abrir();
+    preencher({ quemResgata: "qualquer" });
+    irParaConfirmacao();
+
+    await waitFor(() => expect(document.activeElement).toBe(campoDeUsos()));
+  });
+
+  it("escolher a OUTRA saída limpa a recusa — e o formulário anda", async () => {
+    abrir();
+    preencher({ quemResgata: "qualquer" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Informe o limite de usos/)).toBeTruthy());
+
+    escolherResgate("novos");
+
+    await waitFor(() => expect(screen.queryByText(/Informe o limite de usos/)).toBeNull());
+    expect(campoDeUsos().getAttribute("aria-invalid")).toBeNull();
+
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
+  });
+
+  it("preencher o teto é a saída que mantém o cupom aberto", async () => {
+    abrir();
+    preencher({ codigo: "ABERTO", usos: "100", quemResgata: "qualquer" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
+    confirmar();
+
+    await waitFor(() => expect(h.chamadas).toHaveLength(1));
+    expect(h.chamadas[0]).toMatchObject({
+      code: "ABERTO",
+      primeiraCompraApenas: false,
+      maxRedemptions: 100,
+    });
+  });
+
+  it("um teto inválido continua sendo erro de FAIXA, não a regra do cupom aberto", async () => {
+    // A regra nova não pode engolir a antiga: "0" é recusado por faixa, com a
+    // mensagem da faixa, esteja o cupom aberto ou restrito.
+    abrir();
+    preencher({ usos: "0", quemResgata: "qualquer" });
+    irParaConfirmacao();
+
+    await waitFor(() =>
+      expect(screen.getByText(/precisa ser de pelo menos 1/)).toBeTruthy(),
+    );
+    expect(screen.queryByText(/Informe o limite de usos/)).toBeNull();
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("restringir NÃO apaga um erro de faixa — só o que a escolha resolve", async () => {
+    /*
+     * Escolher "só para quem nunca assinou" dispensa o TETO, não conserta um
+     * número inválido. Apagar o vermelho aqui esconderia um problema que
+     * continua no campo — e o formulário recusaria de novo no submit seguinte,
+     * sem sinal na tela entre uma coisa e outra.
+     */
+    abrir();
+    preencher({ usos: "0", quemResgata: "qualquer" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/precisa ser de pelo menos 1/)).toBeTruthy());
+
+    escolherResgate("novos");
+
+    expect(screen.getByText(/precisa ser de pelo menos 1/)).toBeTruthy();
+    expect(campoDeUsos().getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
 describe("a etapa 2 mostra a restrição — omiti-la desmontaria a razão da etapa", () => {
   it("restrito: a frase termina em `só para quem nunca assinou`", async () => {
     abrir();
@@ -542,12 +737,16 @@ describe("a etapa 2 mostra a restrição — omiti-la desmontaria a razão da et
      * justamente o que o B42 mostrou ser caro.
      */
     abrir();
-    preencher({ percentual: "50", quemResgata: "qualquer" });
+    // `usos` preenchido porque cupom ABERTO exige teto desde a D60 — sem ele o
+    // formulário nem chega à etapa 2, e o que este teste quer ver é a FRASE.
+    preencher({ percentual: "50", usos: "100", quemResgata: "qualquer" });
     irParaConfirmacao();
 
     const dialogo = screen.getByRole("dialog");
     await waitFor(() =>
-      expect(dialogo.textContent).toMatch(/50% de desconto na primeira cobrança, para qualquer cliente\./),
+      expect(dialogo.textContent).toMatch(
+        /50% de desconto na primeira cobrança, até 100 usos, para qualquer cliente\./,
+      ),
     );
   });
 
@@ -562,12 +761,25 @@ describe("a etapa 2 mostra a restrição — omiti-la desmontaria a razão da et
 
     cleanup();
     abrir();
-    preencher({ codigo: "ABERTO", quemResgata: "qualquer" });
+    /*
+     * ⚠️ `usos: "100"` NÃO é decoração do teste.
+     *
+     * A versão anterior afirmava aqui um payload `{ primeiraCompraApenas: false,
+     * maxRedemptions: null }` — e passava, porque a action é um stub. Esse
+     * payload hoje é 400 na borda (regra 3 do `superRefine`, D60): o teste
+     * "provava" que a tela produz um cupom que o servidor recusa. Cupom aberto
+     * sai daqui COM teto, e é isso que ele passa a afirmar.
+     */
+    preencher({ codigo: "ABERTO", usos: "100", quemResgata: "qualquer" });
     irParaConfirmacao();
     await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
     confirmar();
     await waitFor(() => expect(h.chamadas).toHaveLength(2));
-    expect(h.chamadas[1]).toMatchObject({ code: "ABERTO", primeiraCompraApenas: false });
+    expect(h.chamadas[1]).toMatchObject({
+      code: "ABERTO",
+      primeiraCompraApenas: false,
+      maxRedemptions: 100,
+    });
   });
 
   it("reabrir o diálogo ESQUECE a resposta anterior — reabrir não é responder", async () => {

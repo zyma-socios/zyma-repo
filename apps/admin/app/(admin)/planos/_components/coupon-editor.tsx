@@ -30,6 +30,7 @@ import {
   COUPON_CODE_RE,
   COUPON_DURATION_LABEL,
   COUPON_DURATION_MONTHS_MAX,
+  COUPON_TETO_SEM_TRAVA_MSG,
   resumoDoCupom,
   type CouponDiscountView,
   type CouponDuration,
@@ -64,6 +65,14 @@ import { CouponModeBadge } from "./coupon-mode-badge";
  *   alternativa — deixar o Stripe recusar — devolveria mensagem em inglês com
  *   vocabulário de API, e gastaria uma ida à rede no meio de uma escrita que
  *   cobra dinheiro (ver o cabeçalho de `@repo/contracts/coupon`).
+ *
+ *   Uma das três regras do `superRefine` não é espelhada como ERRO, e sim como
+ *   ESTADO: a que exige teto quando o cupom é aberto (D60). Escolher "para
+ *   qualquer cliente" torna "Limite de usos" obrigatório na hora — asterisco,
+ *   `aria-required` e o motivo escrito abaixo do campo, vindo de
+ *   `COUPON_TETO_SEM_TRAVA_MSG`. Guardar isso para o submit seria transformar uma
+ *   regra que a pessoa precisa ENTENDER (ela tem duas saídas, e uma delas muda
+ *   quem pode resgatar) num tapa na mão depois do fato.
  *
  *   Etapa 2 — a CONFIRMAÇÃO, em português. "repeating, 3, 50" não é conferível
  *   por um humano; "50% de desconto por 3 meses, até 100 usos, válido até
@@ -305,7 +314,6 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
     ["percentual", percentualId],
     ["valor", valorId],
     ["meses", mesesId],
-    ["usos", usosId],
     // ⚠️ `primeiraNaoId` porque ele é o rádio que RENDERIZA PRIMEIRO ("Sim —
     // para qualquer cliente"), e não porque seja a resposta preferida — não há
     // resposta preferida. Com nenhuma opção marcada, o primeiro rádio é o ponto
@@ -313,6 +321,11 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
     // rótulo do grupo e o `aria-describedby` com a mensagem. Apontar para o
     // segundo faria a leitura da pergunta começar pelo meio.
     ["primeiraCompra", primeiraNaoId],
+    // "Limite de usos" desceu para DEPOIS dos rádios quando ele virou
+    // condicionalmente obrigatório — ver o comentário no `<fieldset>`. Esta lista
+    // é a ordem VISUAL, então ela desce junto: um foco de erro que pulasse para
+    // cima mandaria a pessoa procurar o problema no sentido contrário da leitura.
+    ["usos", usosId],
     ["validade", validadeId],
   ];
 
@@ -421,6 +434,24 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
       } else if (maxRedemptions < 1) {
         proximos.usos = "O limite de usos precisa ser de pelo menos 1.";
       }
+    } else if (primeiraCompra === false) {
+      /*
+       * Espelho da regra 3 do `superRefine` (D60): cupom ABERTO exige teto.
+       *
+       * A mensagem CURTA é de propósito. O POR QUÊ — as duas frases de
+       * `COUPON_TETO_SEM_TRAVA_MSG` — já está na tela desde o instante em que a
+       * pessoa escolheu "para qualquer cliente", como ajuda deste campo; repeti-lo
+       * aqui imprimiria o mesmo parágrafo duas vezes, um embaixo do outro. O erro
+       * diz o que FAZER, a ajuda logo abaixo continua dizendo por quê e oferece a
+       * outra saída (restringir o cupom). O leitor de tela ouve os dois, nessa
+       * ordem, pelo `aria-describedby`.
+       *
+       * ⚠️ `primeiraCompra === false`, e não `!primeiraCompra`: com `null`
+       * (ninguém respondeu) a regra ainda não existe, e o erro do grupo de rádios
+       * é que precisa aparecer sozinho — marcar dois campos de vermelho por uma
+       * pergunta não respondida faria a pessoa procurar dois problemas onde há um.
+       */
+      proximos.usos = "Informe o limite de usos.";
     }
 
     /*
@@ -537,6 +568,44 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
 
   const podeRepetir = erroServidor === null || reenvioSeguroDepoisDe(erroServidor.code);
 
+  /**
+   * O teto deixa de ser opcional no instante em que o cupom vira ABERTO.
+   *
+   * É a regra 3 do `superRefine` (D60) dita pela INTERFACE, antes do submit: a
+   * combinação `primeiraCompraApenas: false` + `maxRedemptions: null` é 400 na
+   * borda, e descobrir isso pela rede seria descobrir tarde — numa escrita que
+   * cobra dinheiro e cujo teto, como a trava, o Stripe só aceita na criação.
+   *
+   * `=== false` e não `!primeiraCompra`: `null` é "ninguém respondeu ainda", e
+   * ali a regra ainda não vale. Marcar o campo como obrigatório antes da resposta
+   * exigiria um teto de quem talvez vá restringir o cupom no próximo clique.
+   */
+  const tetoObrigatorio = primeiraCompra === false;
+
+  /**
+   * Responder "quem pode resgatar" — e limpar os DOIS erros que a resposta apaga.
+   *
+   * Restringir o cupom é a segunda saída que `COUPON_TETO_SEM_TRAVA_MSG` oferece,
+   * e é a que a mensagem coloca por último de propósito: costuma ser o que a
+   * pessoa realmente queria. Se escolhê-la deixasse o teto vermelho na tela, a
+   * interface estaria cobrando um campo que a própria regra acabou de dispensar —
+   * a porta ficaria visível no texto e fechada no comportamento.
+   *
+   * O erro do teto só sai quando o campo está VAZIO: um "0" digitado continua
+   * inválido por faixa, e apagar esse vermelho esconderia um problema que a
+   * escolha do rádio não resolveu.
+   */
+  function responder(valor: boolean) {
+    setPrimeiraCompra(valor);
+    setErros((e) => ({
+      ...e,
+      primeiraCompra: "",
+      // `?? ""` por causa do `noUncheckedIndexedAccess`: um `Record` indexado
+      // devolve `string | undefined`, e o estado é de strings.
+      usos: valor && usos.trim() === "" ? "" : (e.usos ?? ""),
+    }));
+  }
+
   return (
     <div className="flex w-full flex-col items-start gap-3 sm:w-auto">
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -609,7 +678,15 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
               </Campo>
 
               <div className="flex flex-col gap-1.5">
-                <Label id={`${tipoId}-label`}>Tipo de desconto</Label>
+                {/* `htmlFor` ALÉM do `aria-labelledby`: o nome acessível já vinha
+                    do `aria-labelledby` (que vence na precedência), mas sem o
+                    `htmlFor` o rótulo era só texto — clicar nele não fazia nada,
+                    e o alvo de 44px que a palavra "Tipo de desconto" parece
+                    oferecer não existia. O `<button>` do gatilho é elemento
+                    rotulável, então a associação nativa funciona. */}
+                <Label id={`${tipoId}-label`} htmlFor={tipoId}>
+                  Tipo de desconto
+                </Label>
                 <Select
                   value={tipo}
                   onValueChange={(v) => {
@@ -680,7 +757,10 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
               )}
 
               <div className="flex flex-col gap-1.5">
-                <Label id={`${duracaoId}-label`}>Duração</Label>
+                {/* `htmlFor` pelo mesmo motivo do rótulo de "Tipo de desconto". */}
+                <Label id={`${duracaoId}-label`} htmlFor={duracaoId}>
+                  Duração
+                </Label>
                 <Select
                   value={duracao}
                   onValueChange={(v) => {
@@ -754,31 +834,16 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
                 e uma lista plana de sete campos soltos só piora. O `<fieldset>`
                 dá ao leitor de tela o mesmo agrupamento que a borda dá a quem
                 enxerga — de graça, sem `aria-*` inventado.
+
+                Desde a D60 o agrupamento também é FUNCIONAL: os dois campos daqui
+                não são só vizinhos temáticos, eles se validam um contra o outro
+                (`primeiraCompraApenas: false` EXIGE `maxRedemptions`). Separá-los
+                colocaria a pergunta e a consequência dela em caixas diferentes.
               */}
               <fieldset className="flex flex-col gap-4 rounded-md border border-border p-3">
                 <legend className="px-1 text-label text-text-2">
                   Quem pode resgatar
                 </legend>
-
-                <Campo
-                  id={usosId}
-                  rotulo="Limite de usos"
-                  erro={erros.usos}
-                  ajuda="Teto TOTAL, somando todos os clientes. Em branco = sem teto."
-                >
-                  <Input
-                    id={usosId}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    step={1}
-                    value={usos}
-                    onChange={(e) => setUsos(e.target.value)}
-                    placeholder="Sem limite"
-                    aria-invalid={erros.usos ? true : undefined}
-                    aria-describedby={descrever(usosId, erros.usos)}
-                  />
-                </Campo>
 
                 {/*
                   ⚠️ DOIS RÁDIOS, E NÃO UMA CAIXA DE SELEÇÃO — a escolha é o
@@ -819,26 +884,31 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
                       id={primeiraNaoId}
                       name={primeiraId}
                       checked={primeiraCompra === false}
-                      onChange={() => {
-                        setPrimeiraCompra(false);
-                        setErros((e) => ({ ...e, primeiraCompra: "" }));
-                      }}
+                      onChange={() => responder(false)}
                       rotulo="Sim — para qualquer cliente"
                     />
                     <OpcaoDeResgate
                       id={primeiraSimId}
                       name={primeiraId}
                       checked={primeiraCompra === true}
-                      onChange={() => {
-                        setPrimeiraCompra(true);
-                        setErros((e) => ({ ...e, primeiraCompra: "" }));
-                      }}
+                      onChange={() => responder(true)}
                       rotulo="Não — só para quem nunca assinou"
                     />
                   </div>
 
                   {erros.primeiraCompra ? (
-                    <p id={`${primeiraId}-erro`} className="text-small text-danger">
+                    // Mesma marca do erro de `Campo` (ícone + `text-danger`): os
+                    // dois erros deste `<fieldset>` são irmãos e não podem ter
+                    // aparências diferentes. Ver o docblock de `Campo`.
+                    <p
+                      id={`${primeiraId}-erro`}
+                      className="flex items-start gap-1.5 text-small text-danger"
+                    >
+                      <CircleAlert
+                        aria-hidden
+                        className="mt-0.5 size-4 shrink-0"
+                        strokeWidth={2}
+                      />
                       {erros.primeiraCompra}
                     </p>
                   ) : null}
@@ -854,6 +924,63 @@ export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
                     criar outro com código diferente.
                   </p>
                 </div>
+
+                {/*
+                  O TETO, e ele muda de natureza conforme a resposta acima.
+
+                  ⚠️ ELE FICA DEPOIS DOS RÁDIOS, E ISSO NÃO É ARRUMAÇÃO
+
+                  Escolher "para qualquer cliente" REVELA o campo como obrigatório
+                  e escreve o motivo ao lado. Uma revelação acima do controle que a
+                  disparou empurraria os próprios rádios para baixo no mesmo
+                  instante do toque — a 375px, com duas frases entrando, o segundo
+                  toque cairia num alvo que se moveu. Abaixo, o que se move é só o
+                  que vem depois, e a leitura fica na ordem em que a decisão
+                  acontece: quem pode resgatar → e quantas vezes, no total.
+
+                  O rótulo ganha o asterisco (`obrigatorio`), o campo ganha
+                  `aria-required`, e a ajuda vira a MENSAGEM DO CONTRATO. Nada
+                  disso espera o submit: a regra aparece no clique do rádio.
+                */}
+                <Campo
+                  id={usosId}
+                  rotulo="Limite de usos"
+                  obrigatorio={tetoObrigatorio}
+                  erro={erros.usos}
+                  /*
+                   * A frase VEM DO CONTRATO (`COUPON_TETO_SEM_TRAVA_MSG`), não é
+                   * escrita aqui: é a mesma string que o `superRefine` devolve no
+                   * 400, e um espelho copiado à mão divergiria no primeiro ajuste
+                   * de redação — a tela passaria a prometer uma regra e o servidor
+                   * a aplicar outra.
+                   */
+                  ajuda={
+                    tetoObrigatorio
+                      ? COUPON_TETO_SEM_TRAVA_MSG
+                      : "Teto TOTAL, somando todos os clientes. Em branco = sem teto."
+                  }
+                  // A regra sai da letra miúda: ela BARRA a criação, e no tamanho
+                  // de dica de campo seria lida como boilerplate — exatamente o
+                  // que faz alguém preencher "1" só para o formulário parar de
+                  // reclamar, em vez de ler a saída que ela oferece.
+                  ajudaEmDestaque={tetoObrigatorio}
+                >
+                  <Input
+                    id={usosId}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    value={usos}
+                    onChange={(e) => setUsos(e.target.value)}
+                    // "Sem limite" viraria mentira no estado obrigatório: é
+                    // justamente o que a regra acabou de proibir.
+                    placeholder={tetoObrigatorio ? "Ex.: 100" : "Sem limite"}
+                    aria-required={tetoObrigatorio ? true : undefined}
+                    aria-invalid={erros.usos ? true : undefined}
+                    aria-describedby={descrever(usosId, erros.usos)}
+                  />
+                </Campo>
               </fieldset>
 
               <Campo
@@ -1094,11 +1221,26 @@ function descrever(id: string, erro?: string): string {
  * Existe para que nenhum dos campos esqueça o par `aria-describedby` ↔ `id` — a
  * forma de esquecer é escrever a mesma estrutura seis vezes à mão. É o único
  * componente "novo" do formulário; todo o resto vem de `packages/ui`.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O ÍCONE NO ERRO — por que ele não é enfeite
+ *
+ * O `Input` do DS declara `aria-invalid:border-danger`, e a borda vermelha é a
+ * única marca do estado que não é texto. Uma revisão de design reportou que ela
+ * não aparecia (🟡 do sprint 4) — a folha compilada mostra a regra aplicável e
+ * vencendo o empate com `focus-visible:border-primary`, mas o campo NÃO PODE
+ * depender disso: `packages/ui` é sprint 5, e a marca que sobra aqui precisa ser
+ * nossa. O ícone dá ao erro uma marca que não é cor nem borda (WCAG 1.4.1) e que
+ * sobrevive a qualquer conserto — ou não-conserto — do componente base.
+ *
+ * `aria-hidden` porque o estado já é anunciado pelo `aria-invalid` do controle e
+ * a mensagem já vem pelo `aria-describedby`: ouvir "imagem" no meio seria ruído.
  */
 function Campo({
   id,
   rotulo,
   ajuda,
+  ajudaEmDestaque = false,
   erro,
   obrigatorio = false,
   children,
@@ -1106,6 +1248,14 @@ function Campo({
   id: string;
   rotulo: string;
   ajuda: string;
+  /**
+   * A ajuda é uma REGRA, e não uma dica — sobe para o corpo do texto.
+   *
+   * Existe por causa do teto condicional: no estado obrigatório a ajuda deixa de
+   * ser "em branco = sem teto" e passa a ser a frase que explica por que o campo
+   * está barrando a criação. No tamanho de dica ela seria lida como boilerplate.
+   */
+  ajudaEmDestaque?: boolean;
   erro?: string;
   obrigatorio?: boolean;
   children: React.ReactNode;
@@ -1117,11 +1267,17 @@ function Campo({
       </Label>
       {children}
       {erro ? (
-        <p id={`${id}-erro`} className="text-small text-danger">
+        <p id={`${id}-erro`} className="flex items-start gap-1.5 text-small text-danger">
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" strokeWidth={2} />
           {erro}
         </p>
       ) : null}
-      <p id={`${id}-ajuda`} className="text-xs text-text-2">
+      <p
+        id={`${id}-ajuda`}
+        className={
+          ajudaEmDestaque ? "text-small text-text-2" : "text-xs text-text-2"
+        }
+      >
         {ajuda}
       </p>
     </div>

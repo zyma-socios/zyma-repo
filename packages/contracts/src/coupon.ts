@@ -143,6 +143,23 @@ export const COUPON_CURSOR_RE = /^[A-Za-z0-9_]{1,255}$/;
 export const COUPON_CARIMBO_PASSADO_MS = 60 * 60 * 1000;
 export const COUPON_CARIMBO_FUTURO_MS = 5 * 60 * 1000;
 
+/**
+ * A mensagem da regra 3 do `superRefine` — cupom aberto EXIGE teto de resgates.
+ *
+ * Exportada, e não escrita duas vezes, porque a etapa 1 do diálogo ESPELHA a
+ * validação do Zod para dar erro sem ida à rede (ver o cabeçalho de
+ * `coupon-editor.tsx`). Espelho que copia texto à mão diverge no primeiro ajuste
+ * de redação, e aqui a redação é a regra: a frase precisa dizer POR QUE o teto
+ * passou a ser exigido, senão a pessoa lê "campo obrigatório", preenche `1` para
+ * o formulário parar de reclamar e cria um cupom que não é o que ela queria.
+ *
+ * Duas frases de propósito: a primeira explica a consequência, a segunda oferece
+ * as DUAS saídas — porque restringir a quem nunca assinou costuma ser o que a
+ * pessoa realmente queria, e a mensagem tem que deixar essa porta visível.
+ */
+export const COUPON_TETO_SEM_TRAVA_MSG =
+  "Sem a trava de primeira compra, o limite de usos é a única barreira contra o mesmo cliente resgatar o cupom de novo. Defina um limite de usos ou restrinja o cupom a quem nunca assinou.";
+
 /* ── Enums ────────────────────────────────────────────────────────────── */
 
 /** Espelha `Coupon.duration` do Stripe — os três valores, sem tradução. */
@@ -189,7 +206,7 @@ const Iso8601Schema = z.iso.datetime({ offset: true });
  * de "400 SEM chamar o Stripe" exercitam.
  *
  * ─────────────────────────────────────────────────────────────────────────
- * AS DUAS EXCLUSÕES MÚTUAS, E POR QUE ELAS SÃO `superRefine`
+ * AS TRÊS REGRAS ENTRE CAMPOS, E POR QUE ELAS SÃO `superRefine`
  *
  * 1. `percentOff` XOR `amountOffCents`. Um cupom do Stripe tem UM dos dois,
  *    nunca os dois nem nenhum. Nenhum dos dois é o caso perigoso: seria um
@@ -201,7 +218,14 @@ const Iso8601Schema = z.iso.datetime({ offset: true });
  *    junto de `once` faz o Stripe recusar a request inteira, e a pessoa veria
  *    uma falha de rede em vez de "meses não se aplica a esta duração".
  *
- * Os dois pares só existem em relação um ao outro, então são `superRefine` (que
+ * 3. `primeiraCompraApenas: false` EXIGE `maxRedemptions` (ajuste da D60). As
+ *    duas primeiras são regras de FORMA — o Stripe recusaria de qualquer jeito,
+ *    nós só recusamos antes e em português. Esta é diferente: o Stripe aceita a
+ *    combinação de bom grado, e ela é o B42 inteiro de volta sem nenhum limite
+ *    (ver o bloco na implementação). É a única das três que existe porque a
+ *    combinação é PERIGOSA, e não porque é malformada.
+ *
+ * Os três pares só existem em relação um ao outro, então são `superRefine` (que
  * enxerga o objeto inteiro) e não validação de campo. O `path` aponta o campo
  * que a tela deve marcar em vermelho.
  *
@@ -268,7 +292,16 @@ export const CreateCouponSchema = z
       )
       .nullish()
       .transform((v) => v ?? null),
-    /** Teto TOTAL de resgates, somando todos os clientes. `null` = sem teto. */
+    /**
+     * Teto TOTAL de resgates, somando todos os clientes. `null` = sem teto.
+     *
+     * ⚠️ OPCIONAL SÓ ENQUANTO `primeiraCompraApenas` FOR `true` — ver a regra 3
+     * do `superRefine`. Num cupom aberto a qualquer cliente, este número é a
+     * única barreira que sobra contra o replay do B42, e aí ele é obrigatório.
+     *
+     * Como `restrictions`, `max_redemptions` NÃO é editável depois da criação
+     * (só é aceito no POST) — o teto que não nascer aqui não nasce nunca.
+     */
     maxRedemptions: z
       .number()
       .int("O limite de usos precisa ser um número inteiro.")
@@ -344,6 +377,47 @@ export const CreateCouponSchema = z
         path: ["durationInMonths"],
         message:
           'A quantidade de meses só vale para a duração "por alguns meses". Remova o valor ou troque a duração.',
+      });
+    }
+
+    /*
+     * 3 — cupom ABERTO exige teto. Ajuste da D60.
+     *
+     * ⚠️ ESTA É A ÚNICA REGRA DO ARQUIVO QUE O STRIPE NÃO REPETIRIA
+     *
+     * As duas de cima são forma: mandar os dois descontos ou `duration_in_months`
+     * com `once` faz a API recusar, e nós só recusamos antes e em português. Esta
+     * o Stripe aceita com prazer — `first_time_transaction: false` sem
+     * `max_redemptions` é um Promotion Code perfeitamente válido. E é exatamente
+     * o B42, agora sem teto nenhum: resgatável para sempre, por qualquer cliente,
+     * quantas vezes ele quiser. As DUAS metades do achado 🟡 do gate juntas.
+     *
+     * A D60 já tinha fechado a metade cara (a trava virou obrigatória, sem
+     * default). O que sobrou foi a COMBINAÇÃO: escolher "para qualquer cliente" e
+     * deixar o teto em branco não é uma decisão comercial, é o descuido que a
+     * própria D60 existe para impedir — só que deslocado um campo à direita.
+     *
+     * ⚠️ NÃO GENERALIZAR PARA "teto sempre obrigatório". Com
+     * `primeiraCompraApenas: true` a trava já contém o replay: cada cliente
+     * resgata no máximo uma vez, na vida. Exigir teto ali encareceria o caso
+     * SEGURO, que é justamente o que se quer fácil de escolher — e promoção de
+     * lançamento restrita e sem teto é um caso de uso legítimo.
+     *
+     * O `path` é `maxRedemptions`, e não `primeiraCompraApenas`, porque o teto é
+     * o campo que a tela marca em vermelho. As duas saídas resolvem (preencher o
+     * teto OU restringir o cupom) e a mensagem diz isso; mas apontar a trava
+     * empurraria para a saída que muda quem pode resgatar, que é a decisão mais
+     * cara das duas para se tomar por inércia de formulário.
+     *
+     * Como as outras: sem tocar o Stripe. Um teto imposto pela API voltaria em
+     * inglês, depois da rede, e — como `max_redemptions` também é imutável — só
+     * depois de o cupom já existir sem ele.
+     */
+    if (v.primeiraCompraApenas === false && v.maxRedemptions === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["maxRedemptions"],
+        message: COUPON_TETO_SEM_TRAVA_MSG,
       });
     }
   });
