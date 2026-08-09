@@ -195,24 +195,41 @@ function countBy(ids: (string | null)[]): Map<string, number> {
 }
 
 /**
- * Aplica a troca PENDENTE quando o webhook confirma o plano novo (1.3.6).
+ * Aplica a troca PENDENTE — passo 3 da ordem (1.3.6).
  *
- * É o passo 3 da ordem, e o único lugar que desativa alguém. Chamado pelo
- * handler do webhook depois de gravar a assinatura — nunca pela UI, nunca
- * antes da confirmação.
+ * É o **único** ponto do sistema que move `PENDENTE → APLICADA`, e por isso o
+ * único que desativa alguém. Dois chamadores, nunca antes do Stripe confirmar:
+ *
+ *   • o webhook, depois de gravar a assinatura (downgrade, no fim do ciclo);
+ *   • `confirmPlanChange`, logo após o Stripe aceitar a troca IMEDIATA.
+ *
+ * ⚠️ O caminho imediato entrou aqui por causa do B70: ele fechava a intenção
+ * como APLICADA por conta própria e **nunca desativava ninguém**. Era alcançável
+ * — upgrade com `requires_choice` (clínica acima do teto do destino) exige a
+ * escolha, grava os ids e ignorava todos. Duplicar a desativação lá teria
+ * mantido dois donos da mesma transição; um dono só é a correção.
  *
  * Idempotente: só age sobre intenção PENDENTE cujo `toPlan` bate com o plano
- * que o Stripe confirmou. Reentrega de webhook não desativa duas vezes.
+ * confirmado. Reentrega de webhook — ou webhook chegando depois do caminho
+ * imediato já ter aplicado — vira no-op.
+ *
+ * @param intentId Restringe a UMA intenção. O caminho imediato passa a que
+ *   acabou de criar; o webhook omite, porque só conhece o plano confirmado.
  */
 export async function applyPendingPlanChange(
   tenantId: string,
   confirmedPlan: PlanId | null,
+  options: { intentId?: string } = {},
 ): Promise<void> {
   if (!confirmedPlan) return;
 
   const intent = await withTenant(tenantId, (tx) =>
     tx.planChangeIntent.findFirst({
-      where: { status: "PENDENTE", toPlan: confirmedPlan },
+      where: {
+        status: "PENDENTE",
+        toPlan: confirmedPlan,
+        ...(options.intentId ? { id: options.intentId } : {}),
+      },
       orderBy: { createdAt: "desc" },
     }),
   );
@@ -234,7 +251,11 @@ export async function applyPendingPlanChange(
       data: {
         seatState: "INACTIVE",
         seatChangedAt: new Date(),
-        seatReason: `downgrade para ${confirmedPlan}`,
+        // Neutro quanto à direção: com o B70 o UPGRADE também chega aqui
+        // (clínica acima do teto do destino), e "downgrade para CLINICA" seria
+        // mentira no histórico que a tela de cobrança mostra a quem perdeu o
+        // assento.
+        seatReason: `troca de plano para ${confirmedPlan}`,
       },
     });
   }
