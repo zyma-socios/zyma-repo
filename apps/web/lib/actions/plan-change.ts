@@ -6,7 +6,12 @@ import { prisma, withTenant } from "@repo/db";
 import { z } from "zod";
 import { requireAppContext } from "@/lib/app-context";
 import { billingProviders, buildPayment, getSubscription } from "@/lib/billing";
-import { previewPlanChange, type PlanChangePreview } from "@/lib/plan-change";
+import {
+  applyPendingPlanChange,
+  previewPlanChange,
+  type PlanChangePreview,
+} from "@/lib/plan-change";
+import { captureIssue, log } from "@/lib/observability";
 
 /**
  * Troca de plano e cancelamento pela UI da Zyma (Épico 21, 1.3).
@@ -15,7 +20,9 @@ import { previewPlanChange, type PlanChangePreview } from "@/lib/plan-change";
  *
  *   1. registra a INTENÇÃO com as desativações escolhidas, em PENDENTE;
  *   2. chama o Stripe;
- *   3. aplica as desativações quando o webhook confirmar o plano novo.
+ *   3. aplica as desativações DEPOIS que o Stripe confirmou — sempre via
+ *      `applyPendingPlanChange`, aqui mesmo no caminho imediato ou no webhook
+ *      quando o ciclo virar. Um dono só para a transição (B70).
  *
  * Se o Stripe falhar, a intenção morre em FALHOU e **nada mudou na clínica**.
  * Nunca desative alguém antes da confirmação — desativar médico por causa de
@@ -221,17 +228,60 @@ export async function confirmPlanChange(input: unknown): Promise<ActionResult> {
   );
 
   /*
-   * (3) UPGRADE aplica na hora, porque o Stripe já efetivou e não há
-   * desativação envolvida. DOWNGRADE fica PENDENTE: quem aplica é o webhook
-   * quando o ciclo virar (ver applyPendingPlanChange).
+   * (3) UPGRADE aplica na hora, porque o Stripe já efetivou. DOWNGRADE fica
+   * PENDENTE: quem aplica é o webhook quando o ciclo virar.
+   *
+   * Best-effort de propósito. O Stripe JÁ trocou o plano — devolver erro aqui
+   * mandaria a clínica repetir uma troca que aconteceu. E falhar no meio não
+   * perde a troca: a intenção continua PENDENTE e o webhook, que roda o MESMO
+   * `applyPendingPlanChange`, termina o serviço na sequência.
    */
   if (preview.timing === "immediate") {
-    await withTenant(ctx.tenantId, (tx) =>
-      tx.planChangeIntent.update({
-        where: { id: intent.id },
-        data: { status: "APLICADA", appliedAt: new Date() },
-      }),
-    );
+    /*
+     * B69 — ESCRITA OTIMISTA LOCAL.
+     *
+     * A fonte da verdade continua sendo o webhook: ele reescreve `plan` com o
+     * snapshot real do Stripe (ver `api/webhooks/stripe/route.ts`, o `update`
+     * do upsert). Isto aqui só fecha a JANELA entre o clique e a entrega do
+     * webhook — 3,1s no teste em dev, mais em produção e pior ainda em retry.
+     * Sem isto, o `router.refresh()` da tela relia o plano ANTIGO e o upgrade
+     * ficava invisível para quem acabou de pagar mais.
+     *
+     * ⚠️ O risco que isto assume: se o Stripe efetivou só em parte, o banco
+     * local fica NA FRENTE da verdade por alguns segundos. É aceitável porque
+     * o webhook corrige — e porque ele não pode corrigir para PIOR: o
+     * `...(snapshot.plan ? … : {})` de lá só sobrescreve quando o snapshot
+     * resolveu um plano de verdade, então um miss de cache não apaga isto.
+     * Se aquela guarda cair, esta escrita vira um bug de cobrança.
+     */
+    try {
+      await withTenant(ctx.tenantId, (tx) =>
+        tx.subscription.update({
+          where: { tenantId: ctx.tenantId },
+          data: { plan: toPlan, billingInterval: interval },
+        }),
+      );
+    } catch (error) {
+      void captureIssue(log.planChange, "escrita otimista do plano falhou", error, {
+        intentId: intent.id,
+        toPlan,
+      });
+    }
+
+    /*
+     * B70 — quem fecha a intenção é `applyPendingPlanChange`, o dono único da
+     * transição PENDENTE → APLICADA. Antes este bloco escrevia APLICADA na mão
+     * e PULAVA as desativações: um upgrade com `requires_choice` (clínica acima
+     * do teto do destino) exigia escolher quem sai e não tirava ninguém.
+     */
+    try {
+      await applyPendingPlanChange(ctx.tenantId, toPlan, { intentId: intent.id });
+    } catch (error) {
+      void captureIssue(log.planChange, "falha ao aplicar a troca imediata", error, {
+        intentId: intent.id,
+        toPlan,
+      });
+    }
   }
 
   revalidatePath(COBRANCA);

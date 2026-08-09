@@ -136,9 +136,15 @@ export function PlanChangeDialog({
         acceptPendingWork: aceitaPendencia,
       });
       if (!res.ok) return void toast.error(res.error);
+      /*
+       * B69: "Plano alterado." era pretérito para algo ainda em curso — a
+       * cobrança no Stripe só se confirma pelo webhook, segundos depois. O
+       * plano novo JÁ vale (a action grava local antes de responder), então a
+       * frase promete exatamente isso e nada além.
+       */
       toast.success(
         preview.timing === "immediate"
-          ? "Plano alterado."
+          ? "Plano atualizado. A confirmação da cobrança chega em instantes."
           : "Troca agendada para o fim do ciclo. Dá para desfazer até lá.",
       );
       onOpenChange(false);
