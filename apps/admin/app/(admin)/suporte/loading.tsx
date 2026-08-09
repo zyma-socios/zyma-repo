@@ -4,8 +4,8 @@ import { Skeleton } from "@repo/ui/skeleton";
  * Carregando a fila de chamados: skeleton, não spinner de tela cheia.
  *
  * A estrutura espelha a real (cabeçalho, busca mais três seletores, cabeçalho da
- * tabela e cinco linhas) para o layout não "pular" quando o dado chega. As telas
- * do painel têm skeleton — a exceção é `/planos`, dívida a corrigir no sprint 4.
+ * tabela e cinco linhas) para o layout não "pular" quando o dado chega. Todas as
+ * telas do painel têm skeleton — `/planos` era a exceção e o sprint 4 fechou.
  */
 export default function SuporteLoading() {
   return (

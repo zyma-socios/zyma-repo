@@ -70,6 +70,46 @@ export const ADMIN_SUPPORT_REPLY_LIMIT = { max: 30, windowMs: 5 * 60_000 } as co
 export const ADMIN_SUPPORT_MUTATE_LIMIT = { max: 60, windowMs: 60_000 } as const;
 
 /**
+ * Os tetos dos CUPONS (Sprint 4). Números próprios, e mais apertados que os do
+ * suporte em todas as três linhas — porque aqui cada chamada sai do produto.
+ *
+ * LEITURA (120/min) é folgada para um humano e menor que a do suporte (180) por
+ * um motivo que não tem a ver com o painel: cada listagem é uma request na conta
+ * Stripe INTEIRA, e a cota de API é compartilhada com o checkout dos clientes.
+ * Um laço de UI aqui não degrada só a tela de cupons — degrada quem está
+ * pagando. Somado ao backoff em leitura (`stripe-admin.ts`), um teto alto
+ * multiplicaria o problema em vez de conter.
+ *
+ * ESCRITA (10 em 5 min) é o teto mais apertado do painel, e de longe. Criar
+ * cupom não é digitação, é decisão comercial: dez em cinco minutos já é mais do
+ * que qualquer sessão honesta de trabalho produz. E o custo de errar não é uma
+ * linha a mais numa tabela — é desconto ativo em cobrança real, que continua
+ * valendo para quem resgatar antes de alguém perceber.
+ *
+ * ⚠️ SÃO DOIS BALDES DE 10, NÃO UM DE 10 COMPARTILHADO. Esta constante é o VALOR
+ * do teto; o balde é a CHAVE, e a chave é `cupom:${acao}:${adminUserId}`
+ * (`lib/actions/coupons.ts:81`). Logo `criar` e `desativar` contam separado, e o
+ * teto real de escrita por admin é 20 operações em 5 minutos.
+ *
+ * É deliberado — quem acabou de criar dez cupons e percebeu o erro precisa
+ * conseguir desativar os dez, e um balde único faria o limitador travar
+ * justamente a correção. Está escrito aqui porque a redação anterior ("vale para
+ * criar E para desativar") se lia como balde único, e quem dimensionar o
+ * limitador pelo docblock erraria o número pela metade. Unificar os baldes um
+ * dia é decisão, não conserto: `cupons-sabotagem.test.ts` trava o comportamento
+ * atual para que a mudança não passe em silêncio.
+ *
+ * RECONCILIAÇÃO (12/min) é a leitura mais CARA que o painel tem: uma chamada
+ * varre até 500 promotion codes no Stripe (5 páginas de 100, por lado) e ainda
+ * lê a `AdminAuditLog`. Doze por minuto é um teto que um humano abrindo a tela e
+ * clicando "atualizar" nunca encosta, e que impede que a tela de planos vire um
+ * varredor da conta Stripe.
+ */
+export const ADMIN_COUPON_LIST_LIMIT = { max: 120, windowMs: 60_000 } as const;
+export const ADMIN_COUPON_WRITE_LIMIT = { max: 10, windowMs: 5 * 60_000 } as const;
+export const ADMIN_COUPON_RECONCILE_LIMIT = { max: 12, windowMs: 60_000 } as const;
+
+/**
  * A frase do 429. Uma só, e no plural do ato — quem bate no teto num painel
  * interno não precisa saber qual dos limitadores foi, precisa saber que é
  * temporário e que nada se perdeu.

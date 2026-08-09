@@ -1,6 +1,16 @@
 import "server-only";
 import Stripe from "stripe";
-import { PLANS, type BillingInterval, type PlanId } from "@repo/contracts";
+import {
+  COUPON_PAGE_SIZE,
+  PLANS,
+  type AdminCouponRow,
+  type BillingInterval,
+  type CouponDiscountView,
+  type CouponDurationView,
+  type OrphanCouponRow,
+  type PlanId,
+  type StripeKeyMode,
+} from "@repo/contracts";
 import { getAdminEnv } from "./env";
 
 /**
@@ -46,15 +56,134 @@ const STRIPE_API_VERSION = "2026-06-24.dahlia";
 const STRIPE_TIMEOUT_MS = 20_000;
 
 /**
+ * Classificação da falha do Stripe, por CÓDIGO — nunca pela mensagem da API.
+ *
+ * A `api_spec` do sprint 4 exige status diferentes para situações que o SDK
+ * entrega como a mesma classe de exceção: 429 no rate limit, 409 no duplicado,
+ * 502 no resto. Sem esta classificação a action teria que ler `error.message`,
+ * que é texto em inglês, mutável sem aviso e escrito para desenvolvedor —
+ * amarrar comportamento a ele é amarrar o painel a uma string da Stripe.
+ *
+ *   - `rate_limit` ....... a API pediu para diminuir o ritmo (429). Nada falhou;
+ *                          em LEITURA o backoff tenta de novo, em ESCRITA não.
+ *   - `auth` ............. credencial inválida, expirada ou sem permissão. É a
+ *                          que NÃO pode virar "erro genérico": uma restricted
+ *                          key rotacionada derrubaria a tela de cupons em
+ *                          silêncio, e ninguém liga "o Stripe está fora" a "a
+ *                          chave venceu". Sai com alerta próprio no log.
+ *   - `conflict` ......... o recurso já existe (código de cupom repetido).
+ *   - `not_found` ........ o recurso não existe (ou não existe mais).
+ *   - `invalid` .......... o Stripe recusou o parâmetro. Se chegou aqui, o Zod
+ *                          deixou passar algo — é defeito NOSSO, e o log diz.
+ *   - `idempotencia` ..... a MESMA chave de idempotência está em voo (ou já foi
+ *                          usada com outro corpo). Ramo PRÓPRIO, e não um
+ *                          "indisponível" a mais: o desfecho provável é que a
+ *                          operação DEU CERTO — dois submits da mesma
+ *                          confirmação, o primeiro ganhando a corrida. Dizer
+ *                          "não foi possível criar" para quem acabou de criar
+ *                          um cupom convida a pessoa a tentar de novo, que é a
+ *                          única coisa que ela não deve fazer aqui.
+ *   - `indisponivel` ..... rede, timeout, 5xx. É o caso do retry em leitura.
+ *   - `desconhecido` ..... nada acima casou.
+ */
+export type StripeAdminErrorKind =
+  | "rate_limit"
+  | "auth"
+  | "conflict"
+  | "not_found"
+  | "invalid"
+  | "idempotencia"
+  | "indisponivel"
+  | "desconhecido";
+
+/**
  * Falha ao falar com o Stripe (rede, timeout, credencial inválida/sem permissão,
  * parâmetro recusado). Erro TIPADO para a action traduzir em 502 sem vazar
  * detalhe do SDK ao cliente. `cause` preserva o erro original para o log.
+ *
+ * `kind` entrou no sprint 4 (cupons) e é OPCIONAL: os chamadores antigos
+ * (`createPlanPrice`) continuam válidos sem ele e seguem virando 502.
+ *
+ * `parcial` carrega o que JÁ foi criado no Stripe quando a falha aconteceu no
+ * meio de uma sequência de escritas — hoje, o `couponId` criado antes de o
+ * promotion code falhar. Sem ele a action não teria o que registrar para a
+ * reconciliação, e o cupom ficaria no Stripe sem ninguém saber.
  */
 export class StripeAdminError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+  readonly kind: StripeAdminErrorKind;
+  readonly parcial?: { couponId?: string };
+
+  constructor(
+    message: string,
+    options?: { cause?: unknown; kind?: StripeAdminErrorKind; parcial?: { couponId?: string } },
+  ) {
     super(message, options);
     this.name = "StripeAdminError";
+    this.kind = options?.kind ?? "desconhecido";
+    this.parcial = options?.parcial;
   }
+}
+
+/**
+ * Lê a classificação de um erro do SDK sem `instanceof`.
+ *
+ * `instanceof Stripe.errors.*` depende de a exceção ter sido criada pela MESMA
+ * instância do pacote que este módulo importa — o que num monorepo com pnpm não
+ * é garantido (duas cópias de `stripe` sob `.pnpm` produzem duas hierarquias de
+ * classe e o `instanceof` devolve `false` em silêncio). Ler os campos que o
+ * `StripeError` publica (`rawType`, `type`, `code`, `statusCode`) funciona
+ * independente de instância — e é o mesmo dado.
+ *
+ * A ordem importa: o `code` é mais específico que o `rawType`, então vem antes.
+ */
+function classificarErroStripe(error: unknown): StripeAdminErrorKind {
+  if (typeof error !== "object" || error === null) return "desconhecido";
+  const e = error as {
+    rawType?: string;
+    type?: string;
+    code?: string;
+    statusCode?: number;
+  };
+
+  if (e.code === "resource_already_exists") return "conflict";
+  if (e.code === "resource_missing") return "not_found";
+
+  switch (e.rawType) {
+    case "rate_limit":
+    case "rate_limit_error":
+      return "rate_limit";
+    case "authentication_error":
+      return "auth";
+    case "invalid_request_error":
+      // 404 do REST com `invalid_request_error` e sem `code` acontece; o status
+      // é mais confiável que a ausência do código.
+      return e.statusCode === 404 ? "not_found" : "invalid";
+    case "idempotency_error":
+      return "idempotencia";
+    case "api_error":
+      return "indisponivel";
+    default:
+      break;
+  }
+
+  // Sem `rawType`: erro de transporte (o SDK não chegou a receber corpo).
+  if (e.type === "StripeConnectionError" || e.type === "StripeAPIError") return "indisponivel";
+  if (e.type === "StripeAuthenticationError" || e.type === "StripePermissionError") return "auth";
+  if (e.type === "StripeRateLimitError") return "rate_limit";
+  if (typeof e.statusCode === "number") {
+    if (e.statusCode === 401 || e.statusCode === 403) return "auth";
+    if (e.statusCode === 404) return "not_found";
+    if (e.statusCode === 409) return "conflict";
+    if (e.statusCode === 429) return "rate_limit";
+    if (e.statusCode >= 500) return "indisponivel";
+  }
+  return "desconhecido";
+}
+
+/** Embrulha qualquer erro do SDK num `StripeAdminError` já classificado. */
+function comoErroDoAdmin(mensagem: string, error: unknown): StripeAdminError {
+  if (error instanceof StripeAdminError) return error;
+  return new StripeAdminError(mensagem, { cause: error, kind: classificarErroStripe(error) });
 }
 
 /** Singleton por processo — o cliente Stripe é stateless e caro de recriar. */
@@ -69,6 +198,48 @@ function getStripe(): Stripe {
     maxNetworkRetries: 0,
   });
   return client;
+}
+
+/* ── Modo da chave (test × live) ──────────────────────────────────────────── */
+
+/**
+ * Deriva o modo do PREFIXO da chave. Função PURA, exportada de propósito.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE PURA E EXPORTADA, se `getStripeMode()` já faz o trabalho
+ *
+ * Porque o ramo `live` é INALCANÇÁVEL por env neste app: `lib/env.ts:52-62`
+ * recusa o boot com `sk_live_`/`rk_live_` (finding Y1), então nenhum teste que
+ * dependa do ambiente consegue produzir "live". Sem uma função que aceite a
+ * chave como PARÂMETRO, a metade mais perigosa desta lógica ficaria sem
+ * cobertura para sempre — e é justamente a metade que decide se o badge da tela
+ * diz "dinheiro de verdade".
+ *
+ * ⚠️ Relaxar aquela recusa é decisão de D8 e pertence ao checklist de go-live.
+ * Não é assunto deste módulo, e não deve ser feito para "testar o live".
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O DEFAULT É `live`, E ISSO NÃO É PESSIMISMO
+ *
+ * Uma chave que não casa com nenhum prefixo conhecido (formato novo da Stripe,
+ * variável truncada, valor colado com aspas) precisa cair para algum lado. Os
+ * dois erros não custam a mesma coisa: mostrar "test" numa conta live faz a
+ * pessoa criar desconto de dinheiro real achando que é ensaio; mostrar "live"
+ * numa conta test faz a pessoa conferir. Erra-se para o lado que faz conferir.
+ */
+export function stripeKeyMode(key: string): StripeKeyMode {
+  const limpa = key.trim();
+  if (limpa.startsWith("sk_test_") || limpa.startsWith("rk_test_")) return "test";
+  return "live";
+}
+
+/**
+ * Modo da chave configurada AGORA. É o `modo` que `listCoupons()` devolve e que
+ * a tela exibe em destaque — criar cupom achando que é produção e não ser (ou o
+ * contrário) é o erro caro que o badge existe para evitar.
+ */
+export function getStripeMode(): StripeKeyMode {
+  return stripeKeyMode(getAdminEnv().STRIPE_ADMIN_RESTRICTED_KEY);
 }
 
 /** lookup_key estável de um [plano, intervalo] — a mesma fonte que o web usa
@@ -181,4 +352,653 @@ export async function createPlanPrice(
       cause: error,
     });
   }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CUPONS (Sprint 4, Feature 4.1) — D51: o Stripe é a ÚNICA fonte da verdade
+ * ══════════════════════════════════════════════════════════════════════════
+ *
+ * Não há tabela local de cupom. Não há migration, não há GRANT, não há cópia
+ * para conferir. O que este bloco fala com o Stripe é o estado real do produto,
+ * e o que ele deixa de fazer não fica registrado em lugar nenhum — daí o
+ * metadata de origem, o log de reconciliação e a auditoria com payload inteiro
+ * do lado da action.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * DUAS PEÇAS, NÃO UMA: Coupon × Promotion Code
+ *
+ * O `Coupon` é a REGRA de desconto (percentual/valor, duração, teto). O
+ * `PromotionCode` é o CÓDIGO que o cliente digita, apontando para um Coupon. É
+ * a distinção que sustenta o "desativar sem deletar":
+ *
+ *   • desativar o Promotion Code (`active: false`) fecha a porta de entrada —
+ *     ninguém mais resgata, e quem já resgatou MANTÉM o desconto, porque o
+ *     desconto dele já virou um `Discount` na assinatura;
+ *   • deletar o Coupon mexeria na regra que as assinaturas vigentes apontam.
+ *     Por isso `deleteStripeCoupon` NÃO EXISTE neste arquivo, e a ausência é
+ *     deliberada: não dá para chamar por engano o que não foi escrito.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A FORMA POLIMÓRFICA DO PROMOTION CODE — SÓ ELA, SEM FALLBACK
+ *
+ * O vínculo código→cupom é `{ promotion: { type: "coupon", coupon: id } }`. O
+ * `coupon` no topo do objeto (a forma antiga) foi removido no changelog de
+ * 2025-09-30 e o SDK instalado (22.x) só tipa a forma nova —
+ * `PromotionCodeCreateParams.promotion` é obrigatório.
+ *
+ * ⚠️ NÃO copie o `try/catch` de fallback de `scripts/stripe-setup.mjs:286-300`.
+ * Aquele script fala REST cru SEM header de versão, então pega a versão DEFAULT
+ * DA CONTA, que pode ser anterior ao changelog — por isso ele tenta a forma nova
+ * e cai na antiga em `parameter_unknown`. Aqui a `apiVersion` é fixada em
+ * `2026-06-24.dahlia`, POSTERIOR à mudança: a forma antiga é recusada sempre, e
+ * um ramo de fallback seria código morto que nunca executa — do tipo que alguém,
+ * daqui a um ano, "conserta" achando que é caminho vivo.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * RETRY: SÓ EM LEITURA. E o motivo é o mesmo `maxNetworkRetries: 0` do topo.
+ *
+ * Leitura é idempotente por natureza — repetir um `list` devolve a mesma coisa.
+ * ESCRITA não: reenviar um `POST /v1/coupons` cria um SEGUNDO cupom. A
+ * idempotência da escrita aqui é EXPLÍCITA, pela `idempotencyKey` determinística
+ * que a action compõe, e não por tentar de novo às cegas.
+ *
+ * ⚠️ Quem for "uniformizar" isto envolvendo `createStripeCoupon` no
+ * `comRetryDeLeitura` estará criando descontos duplicados em produção sob rede
+ * ruim — exatamente o cenário que o teto de resgates não pega, porque cada cupom
+ * duplicado traz o próprio teto.
+ */
+
+/** Tentativas de uma LEITURA (1 original + 2 repetições). */
+const LEITURA_TENTATIVAS = 3;
+
+/**
+ * TETO da espera entre tentativas, em ms — exponencial e com JITTER.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE NÃO É MAIS UM PAR FIXO DE 300/1200
+ *
+ * O caso que quebra o backoff fixo é o `rate_limit`. Um 429 significa que a
+ * conta INTEIRA está sendo estrangulada — a mesma conta em que o checkout do
+ * cliente pagante compra. Repetir rápido e no mesmo compasso que todas as
+ * outras requests em curso não "recupera" a leitura: soma pressão exatamente
+ * onde ela já está doendo, e três operadores com a tela aberta batem no mesmo
+ * milissegundo porque as esperas eram determinísticas.
+ *
+ * Exponencial resolve o ritmo; o jitter resolve a SINCRONIA. Sem ele, dois
+ * clientes que falharam juntos repetem juntos para sempre — o efeito manada que
+ * transforma um 429 passageiro numa fila que não drena.
+ *
+ * O jitter é COMPLETO (`random() * teto`, e não `teto ± 10%`): é a forma que
+ * espalha de verdade, ao custo de a espera às vezes ser curta — aceitável
+ * porque o teto já cresce a cada tentativa. Pior caso desta função: ~4s de
+ * espera acumulada, com um humano olhando a tela e o `timeout` de 20s por
+ * request como limite duro por trás.
+ */
+const LEITURA_BACKOFF_TETO_MS = [800, 3200] as const;
+
+/**
+ * Espera pseudoaleatória em `[0, teto)`. Isolada para ficar legível no perfil de
+ * quem for medir, e para deixar explícito que `Math.random` aqui é jitter de
+ * agendamento — não há nada criptográfico nesta decisão.
+ */
+function esperaComJitter(tetoMs: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * tetoMs)));
+}
+
+/**
+ * Tamanho de página da VARREDURA — 100, o máximo que o Stripe aceita.
+ *
+ * ⚠️ NÃO é o `COUPON_PAGE_SIZE` (20), e a diferença é intencional. Aquele é
+ * quanto CABE NA TELA numa listagem paginada por um humano; este é quanto cabe
+ * numa REQUEST de uma varredura que ninguém lê item a item. Usar 20 aqui pagava
+ * 25 requests pela mesma cobertura que 5 entregam — cinco vezes mais pressão no
+ * rate limit de uma conta compartilhada com o checkout dos clientes, sem
+ * examinar um cupom a mais.
+ */
+const RECONCILIACAO_PAGE_SIZE = 100;
+
+/**
+ * Teto de páginas de uma varredura (reconciliação).
+ *
+ * 5 páginas × `RECONCILIACAO_PAGE_SIZE` = 500 registros examinados por lado,
+ * exatamente a cobertura que 25 páginas de 20 davam antes. O teto é EXPLÍCITO
+ * porque paginação sem teto é laço infinito esperando um cursor bugado, e porque
+ * cada página é uma request cobrada no rate limit da conta inteira — inclusive o
+ * do checkout dos clientes.
+ *
+ * Quando o teto é atingido, quem chama recebe `varreduraCompleta: false` e a
+ * tela avisa. Silenciar isso transformaria "não terminei de olhar" em "não há
+ * órfãos", que é a única mentira que uma tela de reconciliação não pode contar.
+ */
+const RECONCILIACAO_MAX_PAGINAS = 5;
+
+/**
+ * Repete uma LEITURA com backoff, e só nas falhas que passam sozinhas.
+ *
+ * Rate limit e indisponibilidade são transitórias por definição. Credencial
+ * inválida, parâmetro recusado, recurso inexistente e conflito NÃO são: repetir
+ * só atrasa a resposta e gasta cota. Por isso a decisão de repetir olha o `kind`
+ * e não "deu erro".
+ *
+ * ⚠️ O `rate_limit` continua na lista, mas com backoff EXPONENCIAL E COM JITTER
+ * (ver `LEITURA_BACKOFF_TETO_MS`) — repetir um 429 em compasso fixo e curto
+ * multiplica o estrangulamento de uma conta que o checkout dos clientes divide
+ * com o painel.
+ */
+async function comRetryDeLeitura<T>(rotulo: string, fn: () => Promise<T>): Promise<T> {
+  let ultimo: unknown;
+  for (let tentativa = 0; tentativa < LEITURA_TENTATIVAS; tentativa++) {
+    try {
+      return await fn();
+    } catch (error) {
+      ultimo = error;
+      const kind = classificarErroStripe(error);
+      const vale = kind === "rate_limit" || kind === "indisponivel";
+      const teto = LEITURA_BACKOFF_TETO_MS[tentativa];
+      if (!vale || teto === undefined) break;
+      await esperaComJitter(teto);
+    }
+  }
+  throw comoErroDoAdmin(`Falha ao ler ${rotulo} no Stripe.`, ultimo);
+}
+
+/** Segundos do epoch → ISO 8601, preservando o `null` do Stripe. */
+function isoDeUnix(segundos: number | null | undefined): string | null {
+  if (segundos === null || segundos === undefined) return null;
+  return new Date(segundos * 1000).toISOString();
+}
+
+/** ISO 8601 → segundos do epoch (o que o Stripe aceita em `redeem_by`). */
+function unixDeIso(iso: string): number {
+  return Math.floor(new Date(iso).getTime() / 1000);
+}
+
+/**
+ * Resolve o Coupon EXPANDIDO de um promotion code.
+ *
+ * Quando a expansão não veio, `promotion.coupon` é a string do id — e sem os
+ * campos do cupom não há como montar a linha (desconto e duração moram lá, não
+ * no código). Isso só acontece se alguém remover o `expand` de uma chamada, o
+ * que é defeito nosso: por isso levanta em vez de devolver linha degradada. Uma
+ * tabela que mostra "desconto: —" para um cupom ativo é pior que uma tela de
+ * erro, porque parece funcionar.
+ */
+function couponExpandido(pc: Stripe.PromotionCode): Stripe.Coupon {
+  const bruto = pc.promotion.coupon;
+  if (bruto === null || typeof bruto === "string") {
+    throw new StripeAdminError(
+      "Resposta do Stripe sem o cupom expandido — a listagem precisa de `expand: promotion.coupon`.",
+      { kind: "invalid" },
+    );
+  }
+  return bruto;
+}
+
+/** O desconto, na forma estruturada que a tela consome. */
+function descontoDe(coupon: Stripe.Coupon): CouponDiscountView {
+  if (coupon.percent_off !== null) {
+    return { tipo: "percentual", percentOff: coupon.percent_off };
+  }
+  return {
+    tipo: "valor",
+    amountOffCents: coupon.amount_off ?? 0,
+    moeda: coupon.currency ?? "brl",
+  };
+}
+
+/** A duração, idem. `repeating` sem meses não existe no Stripe; cai em 1 mês. */
+function duracaoDe(coupon: Stripe.Coupon): CouponDurationView {
+  if (coupon.duration === "repeating") {
+    return { tipo: "repeating", meses: coupon.duration_in_months ?? 1 };
+  }
+  return coupon.duration === "forever" ? { tipo: "forever" } : { tipo: "once" };
+}
+
+/**
+ * Promotion Code do Stripe → linha da tabela do painel.
+ *
+ * `origem` sai do metadata do CUPOM (com o do código como reforço): é no cupom
+ * que a reconciliação procura, e um código criado à mão apontando para um cupom
+ * nosso continua sendo "nosso" para efeito de trilha.
+ *
+ * `resgates`/`maxResgates` são do CÓDIGO, e não do cupom, de propósito — é o
+ * código que a pessoa desativa, e é o teto dele que ela precisa ver na linha.
+ */
+function paraLinha(pc: Stripe.PromotionCode): AdminCouponRow {
+  const coupon = couponExpandido(pc);
+  const metaCupom = coupon.metadata ?? {};
+  const metaCodigo = pc.metadata ?? {};
+  const origem =
+    metaCupom.origem === "admin" || metaCodigo.origem === "admin" ? "admin" : "externo";
+
+  return {
+    promotionCode: pc.code,
+    promotionCodeId: pc.id,
+    couponId: coupon.id,
+    desconto: descontoDe(coupon),
+    duracao: duracaoDe(coupon),
+    resgates: pc.times_redeemed,
+    maxResgates: pc.max_redemptions ?? null,
+    validoAte: isoDeUnix(pc.expires_at) ?? isoDeUnix(coupon.redeem_by),
+    // A trava do B42, LIDA e não suposta: um código criado antes desta correção
+    // (ou direto no dashboard) volta `false`, que é a verdade sobre ele. É este
+    // valor que `resumoDoCupom` usa para dizer quem consegue resgatar.
+    primeiraCompraApenas: pc.restrictions?.first_time_transaction ?? false,
+    ativo: pc.active,
+    origem,
+    criadoEm: metaCupom.criadoEm ?? metaCodigo.criadoEm ?? null,
+  };
+}
+
+/** O `expand` que TODA leitura de lista de promotion code precisa carregar. */
+const EXPAND_CUPOM = ["data.promotion.coupon"];
+
+export interface ListStripeCouponsInput {
+  /** Itens por página. O Stripe aceita 1–100. */
+  limit?: number;
+  /** `starting_after`: o ID do ÚLTIMO item da página anterior. */
+  startingAfter?: string | null;
+}
+
+export interface ListStripeCouponsResult {
+  rows: AdminCouponRow[];
+  hasMore: boolean;
+  /** Cursor da PRÓXIMA página, ou `null` quando acabou. */
+  nextCursor: string | null;
+}
+
+/**
+ * Lista Promotion Codes com o Coupon expandido, paginado por CURSOR.
+ *
+ * ⚠️ CURSOR, NÃO PÁGINA NUMERADA. O Stripe não tem `offset`: a próxima página é
+ * "o que vem depois deste id". Não existe "ir para a página 3", e tentar
+ * emulá-la só é possível varrendo tudo até lá — que é justamente o defeito B22,
+ * removido no sprint 7. Por isso `nextCursor` sai daqui e viaja no
+ * `searchParams` da tela (`lib/navegacao-em-voo.ts`), em vez de um número.
+ *
+ * `nextCursor` é o id do último item DESTA página, e só é devolvido quando
+ * `has_more` — assim quem chama não tem como pedir uma página vazia.
+ *
+ * Leitura: passa pelo backoff (rate limit e indisponibilidade transitória).
+ */
+export async function listStripeCoupons(
+  input: ListStripeCouponsInput = {},
+): Promise<ListStripeCouponsResult> {
+  const limit = input.limit ?? COUPON_PAGE_SIZE;
+  const stripe = getStripe();
+
+  const pagina = await comRetryDeLeitura("a lista de cupons", () =>
+    stripe.promotionCodes.list({
+      limit,
+      expand: EXPAND_CUPOM,
+      ...(input.startingAfter ? { starting_after: input.startingAfter } : {}),
+    }),
+  );
+
+  const rows = pagina.data.map(paraLinha);
+  const ultimo = pagina.data[pagina.data.length - 1];
+  return {
+    rows,
+    hasMore: pagina.has_more,
+    nextCursor: pagina.has_more && ultimo ? ultimo.id : null,
+  };
+}
+
+/**
+ * Acha UM promotion code pelo código visível, ou `null`.
+ *
+ * Serve dois chamadores com necessidades opostas e a mesma pergunta: a
+ * PRÉ-CHECAGEM da criação (existe? então 409, sem tentar criar) e a
+ * DESATIVAÇÃO (existe? está ativo?).
+ *
+ * ⚠️ O filtro `code` do Stripe é case-insensitive, e é por isso que a
+ * pré-checagem funciona mesmo com o schema normalizando para maiúsculas: um
+ * `promo10` criado por fora do painel é encontrado por `PROMO10`.
+ *
+ * ⚠️ Ela NÃO elimina a corrida. Entre a checagem e a criação cabe outra
+ * confirmação — daí o `conflict` continuar tratado no catch da criação. A
+ * pré-checagem existe para dar mensagem BOA no caso comum, não para garantir
+ * unicidade; quem garante é o Stripe.
+ */
+export async function findStripePromotionCode(code: string): Promise<AdminCouponRow | null> {
+  const stripe = getStripe();
+  const pagina = await comRetryDeLeitura(`o cupom ${code}`, () =>
+    stripe.promotionCodes.list({ code, limit: 1, expand: EXPAND_CUPOM }),
+  );
+  const encontrado = pagina.data[0];
+  return encontrado ? paraLinha(encontrado) : null;
+}
+
+export interface CreateStripeCouponInput {
+  /** Código já normalizado (A-Z0-9) pelo Zod. */
+  code: string;
+  percentOff: number | null;
+  amountOffCents: number | null;
+  duration: "once" | "repeating" | "forever";
+  durationInMonths: number | null;
+  maxRedemptions: number | null;
+  /** ISO 8601 ou `null`. Já validado como futuro (422) pela action. */
+  redeemBy: string | null;
+  /**
+   * A trava do B42: `restrictions[first_time_transaction]` no Promotion Code.
+   *
+   * Sem default e sem `?`: quem chamar esta função é obrigado a dizer, porque
+   * o valor é IMUTÁVEL depois da criação (ver o docblock de `createStripeCoupon`).
+   */
+  primeiraCompraApenas: boolean;
+  /** Metadata de origem — o que torna a reconciliação possível (D51). */
+  adminUserId: string;
+  /** Carimbo do CLIENTE. Handle de correlação, não fonte de verdade temporal. */
+  criadoEm: string;
+  /** Idempotência EXPLÍCITA: sha256 determinístico do payload inteiro. */
+  idempotencyKey: string;
+}
+
+export interface CreatedStripeCoupon {
+  couponId: string;
+  promotionCode: string;
+  promotionCodeId: string;
+}
+
+/**
+ * Cria o Coupon e o Promotion Code que aponta para ele (Feature 4.1).
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * DUAS ESCRITAS, E O QUE ACONTECE SE A SEGUNDA FALHAR
+ *
+ * Não há transação do outro lado da rede. Se o Coupon nascer e o Promotion Code
+ * falhar, sobra um Coupon SEM código de resgate — que é o desfecho MENOS ruim
+ * possível de uma falha no meio: sem promotion code ninguém digita nada no
+ * checkout, então ele não desconta dinheiro de ninguém. Ainda assim não pode
+ * sumir do radar: o erro sobe com `parcial.couponId` para a action registrar.
+ *
+ * A ordem é essa e não a inversa porque o Promotion Code EXIGE um Coupon
+ * existente — não há como criar a porta antes da regra.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * SEM `id` EXPLÍCITO NO COUPON, por decisão
+ *
+ * Seria tentador usar o próprio código como id (é o que `stripe-setup.mjs` faz
+ * com o FUNDADOR). Aqui não: o Stripe exige unicidade do CÓDIGO só entre
+ * promotion codes ATIVOS, mas o id do Coupon é único PARA SEMPRE. Reaproveitar
+ * um código desativado — caso legítimo, e o motivo de desativar em vez de
+ * deletar — colidiria no id e devolveria um 409 que a pessoa não teria como
+ * entender ("mas eu desativei aquele"). Deixar o Stripe gerar o id resolve, e a
+ * correlação código↔cupom vem do metadata, que é para isso.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * IDEMPOTÊNCIA
+ *
+ * Duas chaves DERIVADAS da mesma (`-c` para o cupom, `-p` para o código):
+ * precisam ser distintas porque são endpoints diferentes, e precisam ser
+ * derivadas para que um retry da MESMA confirmação reencontre as duas. Ver o
+ * docblock de `criadoEm` em `@repo/contracts/coupon` — é ele que faz o corpo do
+ * retry ser idêntico ao original.
+ *
+ * SEM retry automático: ver o cabeçalho deste bloco.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ AS TRAVAS DO B42 SÓ EXISTEM NO POST. DEPOIS, NUNCA MAIS.
+ *
+ * `restrictions.first_time_transaction`, `max_redemptions` e `expires_at` do
+ * Promotion Code são aceitos APENAS na criação. Conferido na tipagem do SDK
+ * instalado: `PromotionCodeUpdateParams` (22.3.1) tem `active`, `metadata` e um
+ * `restrictions` que só carrega `currency_options` — `first_time_transaction`
+ * não existe lá. Um cupom que nascer sem a trava fica resgatável
+ * por quem JÁ pagou PARA SEMPRE — foi o replay que o B42 provou, e é por isso
+ * que `scripts/stripe-setup.mjs:278-282` aplica a restrição e o teto ao FUNDADOR
+ * na criação, com um aviso mandando apagar e recriar quem estiver sem.
+ *
+ * Consequência de projeto, não de estilo: `primeiraCompraApenas` vem do
+ * formulário (sem default, ver `CreateCouponSchema`) e é serializado inteiro
+ * aqui. Não existe "corrige depois" — a correção é desativar e criar outro.
+ *
+ * `expires_at` e `max_redemptions` do CÓDIGO, e `redeem_by`/`max_redemptions` do
+ * CUPOM, todos conferidos contra a tipagem do SDK instalado (22.3.1):
+ * `expires_at?: number` (segundos do epoch), `max_redemptions?: number`,
+ * `restrictions?: { first_time_transaction?: boolean }`.
+ */
+export async function createStripeCoupon(
+  input: CreateStripeCouponInput,
+): Promise<CreatedStripeCoupon> {
+  const stripe = getStripe();
+  const metadata = {
+    origem: "admin",
+    adminUserId: input.adminUserId,
+    criadoEm: input.criadoEm,
+  };
+
+  let coupon: Stripe.Coupon;
+  try {
+    coupon = await stripe.coupons.create(
+      {
+        duration: input.duration,
+        metadata,
+        ...(input.percentOff !== null ? { percent_off: input.percentOff } : {}),
+        // `currency` só faz sentido com `amount_off`, e é sempre BRL: o catálogo
+        // inteiro é em real (ver `createPlanPrice`). Mandá-la com `percent_off`
+        // faria o Stripe recusar a request.
+        ...(input.amountOffCents !== null
+          ? { amount_off: input.amountOffCents, currency: "brl" }
+          : {}),
+        ...(input.durationInMonths !== null
+          ? { duration_in_months: input.durationInMonths }
+          : {}),
+        ...(input.maxRedemptions !== null ? { max_redemptions: input.maxRedemptions } : {}),
+        ...(input.redeemBy !== null ? { redeem_by: unixDeIso(input.redeemBy) } : {}),
+        name: `Cupom ${input.code}`,
+      },
+      { idempotencyKey: `${input.idempotencyKey}-c` },
+    );
+  } catch (error) {
+    throw comoErroDoAdmin("Falha ao criar o cupom no Stripe.", error);
+  }
+
+  try {
+    const promotionCode = await stripe.promotionCodes.create(
+      {
+        // A forma polimórfica, e SÓ ela — ver o cabeçalho deste bloco.
+        promotion: { type: "coupon", coupon: coupon.id },
+        code: input.code,
+        metadata,
+        /*
+         * A TRAVA DO B42 — imutável a partir daqui (ver o docblock).
+         *
+         * Vai SEMPRE, nos dois valores, e não só quando é `true`: mandar o campo
+         * com `false` documenta no próprio recurso do Stripe que a escolha foi
+         * feita, enquanto omitir deixa o cupom indistinguível de um criado antes
+         * desta correção. E é o que faz `paraLinha` conseguir dizer a verdade na
+         * tabela.
+         */
+        restrictions: { first_time_transaction: input.primeiraCompraApenas },
+        // O teto vai no CÓDIGO também: o do cupom conta resgates da regra, o do
+        // código conta os daquela porta. Iguais, porque hoje há uma porta só.
+        ...(input.maxRedemptions !== null ? { max_redemptions: input.maxRedemptions } : {}),
+        ...(input.redeemBy !== null ? { expires_at: unixDeIso(input.redeemBy) } : {}),
+      },
+      { idempotencyKey: `${input.idempotencyKey}-p` },
+    );
+    return {
+      couponId: coupon.id,
+      promotionCode: promotionCode.code,
+      promotionCodeId: promotionCode.id,
+    };
+  } catch (error) {
+    const classificado = comoErroDoAdmin("Falha ao criar o código do cupom no Stripe.", error);
+    // O Coupon JÁ existe. Repassa o id para a action registrar — ver o docblock.
+    throw new StripeAdminError(classificado.message, {
+      cause: classificado.cause,
+      kind: classificado.kind,
+      parcial: { couponId: coupon.id },
+    });
+  }
+}
+
+/**
+ * Desativa um Promotion Code (`active: false`).
+ *
+ * É a ÚNICA forma de "tirar um cupom do ar" neste módulo, e a assimetria com o
+ * Coupon é o ponto: quem já resgatou mantém o desconto, porque o desconto dele
+ * já é um `Discount` na assinatura e não depende mais desta porta. A confirmação
+ * da tela precisa dizer isso — senão alguém desativa achando que parou a
+ * cobrança com desconto de quem já está dentro.
+ *
+ * Recebe o `promo_...`, não o código: quem resolveu código→id foi
+ * `findStripePromotionCode`, que a action já chamou para decidir entre 404
+ * (não existe) e 422 (já inativo).
+ *
+ * ESCRITA: sem retry. Um `update` é idempotente por natureza (setar `false` duas
+ * vezes dá no mesmo), mas repetir às cegas mascararia uma indisponibilidade que
+ * a pessoa precisa ver — e desativar cupom não é operação em laço.
+ */
+export async function deactivateStripePromotionCode(promotionCodeId: string): Promise<void> {
+  const stripe = getStripe();
+  try {
+    await stripe.promotionCodes.update(promotionCodeId, { active: false });
+  } catch (error) {
+    throw comoErroDoAdmin("Falha ao desativar o código do cupom no Stripe.", error);
+  }
+}
+
+export interface ListStripeCouponsByOriginResult {
+  rows: OrphanCouponRow[];
+  /** `false` = o teto de páginas foi atingido e há cupons não examinados. */
+  varreduraCompleta: boolean;
+}
+
+/**
+ * Varre a conta e devolve os cupons do painel que precisam ser cruzados contra a
+ * trilha — a matéria-prima da reconciliação. São DOIS LADOS, não um.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE DOIS LADOS
+ *
+ * A versão anterior varria SÓ promotion codes, e por isso enxergava só metade
+ * dos desfechos. `createStripeCoupon` são duas escritas: quando a segunda falha,
+ * o Coupon existe e promotion code NENHUM existe — então o cupom parcial não
+ * aparecia em varredura nenhuma, e a única memória dele era um `console.error`.
+ * Isso vale para TODA falha do segundo passo (timeout, 429, credencial, 409),
+ * não só para a rara. Detectar órfão é mitigação obrigatória de D51; cobrir
+ * metade dos casos é dizer "está tudo em ordem" com meia conta examinada.
+ *
+ *   lado 1 (`sem_trilha`) .. promotion codes com `metadata.origem = "admin"`.
+ *                            Cada um é um DESCONTO RESGATÁVEL. A action cruza
+ *                            contra `coupon.created` e sobra o que não tem dono.
+ *   lado 2 (`sem_codigo`) .. Coupons com `metadata.origem = "admin"` que NÃO
+ *                            apareceram como alvo de nenhum promotion code do
+ *                            lado 1. A criação parcial.
+ *
+ * ⚠️ O FILTRO É NOSSO, NÃO DO STRIPE, nos dois lados. `CouponListParams` e
+ * `PromotionCodeListParams` (SDK 22.3.1) não sabem consultar por metadata, então
+ * a varredura é client-side sobre páginas de cursor. É a razão do teto
+ * `RECONCILIACAO_MAX_PAGINAS` e do `varreduraCompleta` — sem os dois, isto seria
+ * um laço sem fim varrendo a conta inteira a cada abertura da tela de planos.
+ *
+ * ⚠️ NADA DE N+1. Seria possível perguntar `promotionCodes.list({ coupon: id })`
+ * por cupom candidato e ter a resposta exata; seriam N requests numa cota que o
+ * checkout do cliente divide com o painel, e N cresce com o sucesso do produto.
+ * O lado 1 já lê todos os códigos: o conjunto de cupons COM código sai de graça
+ * dele.
+ *
+ * ⚠️ O LADO 2 SÓ RODA COM O LADO 1 COMPLETO. Se a varredura de códigos parou no
+ * teto, "este cupom não tem código" pode significar apenas "o código dele estava
+ * na página que não li" — e um falso órfão numa tela de alarme é como a tela
+ * deixa de ser lida. Varredura incompleta devolve o que deu para provar, com
+ * `varreduraCompleta: false` dizendo o resto.
+ *
+ * Só o que é `origem: "admin"` interessa: o FUNDADOR (criado por script) e
+ * qualquer coisa feita direto no dashboard não têm linha de auditoria esperada,
+ * então apareceriam como órfãos permanentes e a tela de reconciliação viraria
+ * ruído que ninguém lê.
+ */
+export async function listStripeCouponsByOrigin(): Promise<ListStripeCouponsByOriginResult> {
+  const rows: OrphanCouponRow[] = [];
+  /** Todo Coupon que TEM ao menos um promotion code — de qualquer origem. */
+  const comCodigo = new Set<string>();
+
+  let cursor: string | null = null;
+  let codigosCompletos = false;
+
+  for (let pagina = 0; pagina < RECONCILIACAO_MAX_PAGINAS; pagina++) {
+    const resultado: ListStripeCouponsResult = await listStripeCoupons({
+      limit: RECONCILIACAO_PAGE_SIZE,
+      startingAfter: cursor,
+    });
+    for (const linha of resultado.rows) {
+      // O set não filtra por origem de propósito: a pergunta que ele responde é
+      // "existe porta de entrada para este cupom?", e uma porta criada à mão no
+      // dashboard conta tanto quanto uma nossa.
+      comCodigo.add(linha.couponId);
+      if (linha.origem !== "admin") continue;
+      rows.push({
+        couponId: linha.couponId,
+        promotionCode: linha.promotionCode,
+        criadoEm: linha.criadoEm,
+        tipo: "sem_trilha",
+      });
+    }
+    if (!resultado.hasMore || resultado.nextCursor === null) {
+      codigosCompletos = true;
+      break;
+    }
+    cursor = resultado.nextCursor;
+  }
+
+  if (!codigosCompletos) return { rows, varreduraCompleta: false };
+
+  const parciais = await listStripeCouponsSemCodigo(comCodigo);
+  rows.push(...parciais.rows);
+  return { rows, varreduraCompleta: parciais.varreduraCompleta };
+}
+
+/**
+ * Lado 2: Coupons de origem `admin` para os quais NENHUM promotion code existe.
+ *
+ * Recebe o conjunto de cupons COM código já montado pelo lado 1 — não sai
+ * perguntando ao Stripe de novo. Ver o docblock de `listStripeCouponsByOrigin`
+ * para o porquê de cada uma dessas escolhas.
+ */
+async function listStripeCouponsSemCodigo(
+  comCodigo: ReadonlySet<string>,
+): Promise<ListStripeCouponsByOriginResult> {
+  const stripe = getStripe();
+  const rows: OrphanCouponRow[] = [];
+  let cursor: string | null = null;
+  let varreduraCompleta = false;
+
+  for (let pagina = 0; pagina < RECONCILIACAO_MAX_PAGINAS; pagina++) {
+    const atual: string | null = cursor;
+    // Anotação explícita: `cursor` é reatribuído a partir da própria resposta, e
+    // sem ela o TS não consegue fechar a inferência do laço (TS7022).
+    const resposta: Stripe.ApiList<Stripe.Coupon> = await comRetryDeLeitura(
+      "a lista de cupons sem código",
+      () =>
+        stripe.coupons.list({
+          limit: RECONCILIACAO_PAGE_SIZE,
+          ...(atual ? { starting_after: atual } : {}),
+        }),
+    );
+
+    for (const coupon of resposta.data) {
+      if ((coupon.metadata ?? {}).origem !== "admin") continue;
+      if (comCodigo.has(coupon.id)) continue;
+      rows.push({
+        couponId: coupon.id,
+        // Não há código: este cupom nunca teve porta de entrada. Ver o docblock
+        // de `OrphanCouponRow.promotionCode`.
+        promotionCode: null,
+        criadoEm: coupon.metadata?.criadoEm ?? null,
+        tipo: "sem_codigo",
+      });
+    }
+
+    const ultimo = resposta.data[resposta.data.length - 1];
+    if (!resposta.has_more || !ultimo) {
+      varreduraCompleta = true;
+      break;
+    }
+    cursor = ultimo.id;
+  }
+
+  return { rows, varreduraCompleta };
 }

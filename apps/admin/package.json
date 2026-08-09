@@ -10,6 +10,7 @@
     "lint": "node scripts/check-admin-access.mjs && node scripts/check-grants-vs-code.mjs && eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit",
     "admin:auth:generate": "npx @better-auth/cli@latest generate --config ./lib/admin-auth.ts --output ./.admin-auth-schema.prisma -y",
+    "admin:audit-tail": "tsx scripts/audit-tail.mjs",
     "admin:create-user": "tsx scripts/create-admin-user.mjs",
     "admin:reset-password": "tsx scripts/reset-admin-password.mjs",
     "admin:reset-2fa": "tsx scripts/reset-admin-2fa.mjs",
