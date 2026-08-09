@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -24,6 +24,16 @@ import { confirmPlanChange, planChangePreview } from "@/lib/actions/plan-change"
 import type { PlanChangePreview } from "@/lib/plan-change";
 
 /**
+ * Conjunto vazio ESTÁVEL para o reset de `desativar`.
+ *
+ * `new Set()` produz um objeto novo a cada chamada, e o React re-renderiza mesmo
+ * quando nada mudou de fato. Com uma referência fixa o reset vira idempotente:
+ * montar o diálogo fechado, ou fechá-lo, não custa render nenhum. Nunca é
+ * mutado — `toggle` sempre copia (`new Set(prev)`).
+ */
+const SEM_DESATIVACAO: Set<string> = new Set();
+
+/**
  * Troca de plano para quem JÁ é assinante (Épico 21, 1.3.3).
  *
  * O fluxo tem duas telas porque tem duas decisões diferentes: "quanto passa a
@@ -33,6 +43,7 @@ import type { PlanChangePreview } from "@/lib/plan-change";
  *
  * Quem decide se a etapa 2 aparece é o SERVIDOR (`outcome.kind`).
  */
+
 export function PlanChangeDialog({
   target,
   interval,
@@ -44,23 +55,67 @@ export function PlanChangeDialog({
 }) {
   const router = useRouter();
   const [preview, setPreview] = useState<PlanChangePreview | null>(null);
-  const [desativar, setDesativar] = useState<Set<string>>(new Set());
+  const [desativar, setDesativar] = useState<Set<string>>(SEM_DESATIVACAO);
   const [aceitaPendencia, setAceitaPendencia] = useState(false);
   const [pending, startTransition] = useTransition();
-  const [lastTarget, setLastTarget] = useState<PlanId | null>(null);
 
-  // Carrega o preview quando o plano de destino muda.
-  if (target && target !== lastTarget) {
-    setLastTarget(target);
+  /*
+   * Carrega o preview quando o plano de destino muda.
+   *
+   * ─── B67 ───────────────────────────────────────────────────────────────
+   * Isto morava no CORPO da renderização, guardado por um `lastTarget`.
+   * Ajustar estado na renderização é padrão legítimo do React, mas vale para
+   * ESTADO DERIVADO; o que estava pendurado na guarda era um EFEITO (a chamada
+   * da server action) + um `startTransition`, que o React proíbe na renderização
+   * ("Cannot call startTransition while rendering"). A guarda não segurava: o
+   * diálogo aberto disparava `planChangePreview` a cada ~460ms, para sempre.
+   *
+   * O `lastTarget` NÃO existe mais de propósito. A lista de dependências faz
+   * exatamente o trabalho que ele tentava fazer, e manter os dois seria ter duas
+   * guardas respondendo à mesma pergunta — uma delas divergiria.
+   *
+   * O preview também saiu do `startTransition`: é uma LEITURA que alimenta a
+   * tela, e `pending` agora significa uma coisa só — a confirmação em voo.
+   *
+   * ─── Por que os três resets ficam AQUI, antes do early return ──────────
+   * `preview`, `desativar` e `aceitaPendencia` descrevem UM plano de destino.
+   * Sobreviver à troca significaria mostrar o preço de um plano sob o nome de
+   * outro e — pior — levar para o destino novo o "entendo que esse trabalho fica
+   * preso" que a gestão marcou olhando OUTRA lista de profissionais. Consentimento
+   * não se herda.
+   * Eles rodam para qualquer mudança de destino, `target → null` (fechar)
+   * incluído, para que reabrir não pinte um frame com os números da sessão
+   * anterior antes de virar "Calculando...". No fechamento isso não pisca nada:
+   * o Dialog não tem animação de saída, então o conteúdo já está desmontado.
+   */
+  useEffect(() => {
     setPreview(null);
-    setDesativar(new Set());
+    setDesativar(SEM_DESATIVACAO);
     setAceitaPendencia(false);
-    startTransition(async () => {
+
+    // O diálogo existe fechado, com `target: null`. Sem destino não há o que pedir.
+    if (!target) return;
+
+    /*
+     * Guarda de resposta fora de ordem. Trocar de destino rápido
+     * (PRO → CLINICA → PRO) deixa mais de uma chamada em voo, e a mais LENTA
+     * pode chegar por último. Sem esta flag, a resposta do destino ABANDONADO
+     * sobrescreveria o preview certo — preço de um plano com o nome de outro,
+     * numa tela de cobrança.
+     */
+    let cancelado = false;
+
+    void (async () => {
       const res = await planChangePreview(target);
+      if (cancelado) return;
       if (!res.ok) return void toast.error(res.error);
       setPreview(res.data ?? null);
-    });
-  }
+    })();
+
+    return () => {
+      cancelado = true;
+    };
+  }, [target]);
 
   function toggle(userId: string) {
     setDesativar((prev) => {
