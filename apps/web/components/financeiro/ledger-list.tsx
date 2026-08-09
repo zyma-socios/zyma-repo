@@ -309,17 +309,30 @@ export function LedgerList({
         onChange={onFileChosen}
       />
 
-      <SettleDialog
-        row={settleTarget}
-        accounts={accounts}
-        onOpenChange={() => setSettleTarget(null)}
-      />
-      <EditTransactionDialog
-        row={editTarget}
-        categories={categories}
-        accounts={accounts}
-        onOpenChange={() => setEditTarget(null)}
-      />
+      {/*
+        B68: a baixa e a edição são MONTADAS por abertura, não escondidas com
+        `open={false}`. Vivendo montadas, elas guardavam os campos da abertura
+        anterior e reabrir A MESMA linha mostrava dado velho (o alvo é o mesmo
+        objeto, e a guarda por `row.id` não disparava). Montar por alvo faz o
+        `useState` de cada diálogo ler a linha FRESCA que o `router.refresh()`
+        trouxe do servidor. Não custa transição: o `Dialog` do design system
+        não tem animação de saída. Ver o bloco em `transaction-dialogs.tsx`.
+      */}
+      {settleTarget ? (
+        <SettleDialog
+          row={settleTarget}
+          accounts={accounts}
+          onOpenChange={() => setSettleTarget(null)}
+        />
+      ) : null}
+      {editTarget ? (
+        <EditTransactionDialog
+          row={editTarget}
+          categories={categories}
+          accounts={accounts}
+          onOpenChange={() => setEditTarget(null)}
+        />
+      ) : null}
       <CancelTransactionDialog
         row={cancelTarget}
         onOpenChange={() => setCancelTarget(null)}
