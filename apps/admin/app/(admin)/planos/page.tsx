@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Badge } from "@repo/ui/badge";
@@ -7,9 +8,16 @@ import { getPlanCatalog, type PlanCatalogData } from "@/lib/actions/plans";
 import { RetryButton } from "./_components/retry-button";
 import { PlanPriceEditor } from "./_components/plan-price-editor";
 import { PlanEntitlementEditor } from "./_components/plan-entitlement-editor";
+import {
+  CouponsSection,
+  CouponsSectionSkeleton,
+} from "./_components/coupons-section";
+import { parseCouponsListState } from "./_components/coupons-list-url";
+import { CouponsAnuncio } from "./_components/coupons-anuncio";
 
 /**
- * Tela de planos (US7, Feature 6.5).
+ * Tela de planos (US7, Feature 6.5) — e, desde o sprint 4, a casa da seção de
+ * CUPONS (Feature 4.2).
  *
  * Server component: chama `getPlanCatalog()` e renderiza os 3 planos com preço
  * atual (de `PlanPricing active`, ou fallback do `PLANS` hardcoded — D9),
@@ -20,6 +28,19 @@ import { PlanEntitlementEditor } from "./_components/plan-entitlement-editor";
  * A leitura é auditada (`plans.viewed`, US4/G2) dentro da ação/camada de dados —
  * a tela não audita. `dynamic = "force-dynamic"`: preço e sincronização mudam,
  * nunca servir cache.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * OS CUPONS SÃO SEÇÃO, NÃO ROTA — E TÊM `<Suspense>` PRÓPRIA
+ *
+ * "Nova seção, não nova rota", como o dono pediu e a SPEC crava. E ela entra
+ * atrás de uma fronteira de suspense própria porque lê o STRIPE: rede externa,
+ * lenta, que pode estar fora. O `await getPlanCatalog()` acima fala com o nosso
+ * banco e não espera por ela; um timeout do Stripe vira erro DENTRO da seção,
+ * com o catálogo de planos inteiro funcionando acima — que é literalmente o caso
+ * alternativo da 4.2.
+ *
+ * É pelo mesmo motivo que o `loading.tsx` desta rota NÃO desenha o esqueleto dos
+ * cupons: o dele é o estado da página, o dos cupons é `CouponsSectionSkeleton`.
  */
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Planos" };
@@ -29,29 +50,63 @@ const INTERVAL_LABEL: Record<BillingInterval, string> = {
   year: "Anual",
 };
 
-export default async function PlanosPage() {
+export default async function PlanosPage({
+  searchParams,
+}: {
+  // Assinatura aberta de propósito, como em `suporte/page.tsx`: quem conhece as
+  // chaves é o parser, e listá-las aqui só duplicaria a lista num segundo lugar.
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  // O MESMO parser que os controles do cliente usam. Dois lugares lendo a URL
+  // com regras próprias é como o filtro e a paginação começam a discordar.
+  const cupons = parseCouponsListState((chave) => params[chave]);
+
   const result = await getPlanCatalog();
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-h1 text-text">Planos</h1>
-        <p className="text-small text-muted">
-          Catálogo comercial da Zyma: preço e capacidades por plano. Editar o preço
-          cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa
-          cópia — assinaturas ativas continuam no preço antigo.
-        </p>
-      </header>
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-6">
+        <header className="flex flex-col gap-1">
+          <h1 className="text-h1 text-text">Planos</h1>
+          <p className="text-small text-muted">
+            Catálogo comercial da Zyma: preço e capacidades por plano. Editar o preço
+            cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa
+            cópia — assinaturas ativas continuam no preço antigo.
+          </p>
+        </header>
 
-      {!result.ok ? (
-        <ErrorState message={result.error} />
-      ) : (
-        <div className="flex flex-col gap-6">
-          {result.data.map((entry) => (
-            <PlanCard key={entry.plan} entry={entry} />
-          ))}
-        </div>
-      )}
+        {!result.ok ? (
+          <ErrorState message={result.error} />
+        ) : (
+          <div className="flex flex-col gap-6">
+            {result.data.map((entry) => (
+              <PlanCard key={entry.plan} entry={entry} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/*
+        A região viva da seção fica AQUI, irmã do `<Suspense>` e nunca dentro
+        dele: a `key` abaixo remonta a árvore a cada recorte, e uma região viva
+        que nasce junto com o próprio texto não anuncia nada. Ver o docblock de
+        `CouponsAnuncio`.
+      */}
+      <CouponsAnuncio />
+
+      {/*
+        A `key` amarra a fronteira ao recorte: sem ela, trocar de filtro ou de
+        página reusaria a árvore suspensa e a tabela antiga ficaria na tela sem
+        skeleton nenhum enquanto o Stripe responde — parada, parecendo já ter
+        respondido. Com ela, cada recorte novo mostra o próprio carregando.
+      */}
+      <Suspense
+        key={`${cupons.estado}|${cupons.validade}|${cupons.ord}|${cupons.trilha.join(",")}`}
+        fallback={<CouponsSectionSkeleton />}
+      >
+        <CouponsSection state={cupons} />
+      </Suspense>
     </div>
   );
 }

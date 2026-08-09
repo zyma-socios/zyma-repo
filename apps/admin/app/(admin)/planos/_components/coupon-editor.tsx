@@ -1,0 +1,900 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { CircleAlert, CircleCheck, Plus } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Button } from "@repo/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@repo/ui/dialog";
+import { Input } from "@repo/ui/input";
+import { Label } from "@repo/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/select";
+import {
+  COUPON_AMOUNT_OFF_MAX_CENTS,
+  COUPON_CODE_MAX,
+  COUPON_CODE_MIN,
+  COUPON_CODE_RE,
+  COUPON_DURATION_LABEL,
+  COUPON_DURATION_MONTHS_MAX,
+  resumoDoCupom,
+  type CouponDiscountView,
+  type CouponDuration,
+  type CouponDurationView,
+  type StripeKeyMode,
+} from "@repo/contracts";
+import { createCoupon } from "@/lib/actions/coupons";
+import type { AdminActionErrorCode } from "@/lib/actions/clients";
+import {
+  COUPON_ERROR_TITLE,
+  formatarCentavosDoCupom,
+  formatarDataDoCupom,
+  reenvioSeguroDepoisDe,
+} from "./coupons-format";
+import { CouponModeBadge } from "./coupon-mode-badge";
+
+/**
+ * Criar cupom — o diálogo em DUAS ETAPAS que D51 exige.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE DUAS ETAPAS
+ *
+ * D51 tirou a rede de segurança: não há tabela local de cupom, não há transação,
+ * não há constraint. O que sai daqui chega ao Stripe e FICA — e é um desconto
+ * aplicável numa cobrança real. As mitigações compensatórias registradas na
+ * decisão são três; esta tela implementa duas delas (a terceira é a
+ * reconciliação de órfãos, em `coupons-section.tsx`).
+ *
+ *   Etapa 1 — o FORMULÁRIO. Espelha a validação do Zod para dar erro imediato,
+ *   sem ida à rede. Espelhar não é substituir: `CreateCouponSchema` continua
+ *   sendo a autoridade e roda de novo no servidor. O espelho existe porque a
+ *   alternativa — deixar o Stripe recusar — devolveria mensagem em inglês com
+ *   vocabulário de API, e gastaria uma ida à rede no meio de uma escrita que
+ *   cobra dinheiro (ver o cabeçalho de `@repo/contracts/coupon`).
+ *
+ *   Etapa 2 — a CONFIRMAÇÃO, em português. "repeating, 3, 50" não é conferível
+ *   por um humano; "50% de desconto por 3 meses, até 100 usos, válido até
+ *   31/12/2026" é. A frase vem de `resumoDoCupom()`, do contrato, e é a MESMA
+ *   que a tabela e a confirmação de desativação usam — duas implementações
+ *   divergiriam, e a que diverge é sempre a que cobra.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ O CARIMBO `criadoEm` — a parte que quebra em silêncio se for feita errado
+ *
+ * `criadoEm` é ISO 8601 carimbado NO NAVEGADOR, uma única vez, ao ENTRAR na
+ * etapa 2. Ele entra no sha256 que vira a `idempotencyKey` da criação
+ * (`buildCouponIdempotencyKey`), e o cliente do Stripe roda com
+ * `maxNetworkRetries: 0` — ou seja, a estabilidade da chave é a única coisa que
+ * torna um retry seguro.
+ *
+ * Daí o desenho: ao confirmar a etapa 2, o payload INTEIRO (carimbo incluído) é
+ * congelado em `pedido` e é ele que vai para a action. Um retry depois de um 502
+ * reenvia `pedido` byte a byte — mesmo corpo, mesma chave, mesmo cupom. Se em
+ * vez disso remontássemos o payload a cada tentativa, o relógio teria andado, o
+ * corpo mudaria, e o Stripe responderia `idempotency_error` ("mesma chave,
+ * parâmetros diferentes") — ou, pior, a chave mudaria junto e nasceria um
+ * SEGUNDO desconto ativo.
+ *
+ * Voltar para a etapa 1 DESCARTA o pedido congelado: editar é uma confirmação
+ * nova, e confirmação nova = carimbo novo = cupom novo. É a distinção que a
+ * pessoa espera.
+ *
+ * Fechar o diálogo na etapa 2 NÃO cria nada: a única chamada a `createCoupon`
+ * está no clique do botão de confirmar. Não há efeito no fechamento, nem
+ * `useEffect` que dispare ao montar a etapa.
+ */
+
+type TipoDesconto = "percentual" | "valor";
+
+/** O payload congelado da etapa 2 — o que vai para a action, idêntico em todo retry. */
+type PedidoDeCupom = {
+  code: string;
+  percentOff: number | null;
+  amountOffCents: number | null;
+  duration: CouponDuration;
+  durationInMonths: number | null;
+  maxRedemptions: number | null;
+  redeemBy: string | null;
+  criadoEm: string;
+};
+
+const TIPO_LABEL: Record<TipoDesconto, string> = {
+  percentual: "Percentual (%)",
+  valor: "Valor fixo (R$)",
+};
+
+const DURACOES: CouponDuration[] = ["once", "repeating", "forever"];
+
+/** O que cada duração significa em dinheiro, dito antes de a pessoa escolher. */
+const DURACAO_AJUDA: Record<CouponDuration, string> = {
+  once: "O desconto vale só na primeira cobrança.",
+  repeating: "O desconto se repete pelo número de meses que você indicar.",
+  forever: "O desconto vale em TODAS as cobranças, enquanto a assinatura existir.",
+};
+
+/**
+ * Fim do dia no fuso da empresa.
+ *
+ * `<input type="date">` devolve "2026-12-31" sem hora e sem fuso; o schema exige
+ * ISO 8601 COM offset. Interpretar essa string como UTC (o que `new Date("...")`
+ * faz) encurtaria o cupom em três horas — ele venceria às 21h do dia 30 em São
+ * Paulo. O `-03:00` é fixo porque o Brasil não tem horário de verão desde 2019;
+ * se voltar, este é o ponto único a mudar.
+ *
+ * E o prazo fecha às 23:59:59 do dia escolhido, não às 00:00: "válido até
+ * 31/12" significa o dia 31 inteiro para qualquer pessoa que não escreva
+ * software.
+ */
+function fimDoDiaEmSaoPaulo(yyyyMmDd: string): string | null {
+  const d = new Date(`${yyyyMmDd}T23:59:59.000-03:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Inteiro estrito a partir de texto de campo: "3.5", "3px" e "" são recusados. */
+function inteiroDe(texto: string): number | null {
+  const limpo = texto.trim();
+  if (limpo === "") return null;
+  const n = Number(limpo);
+  return Number.isInteger(n) ? n : null;
+}
+
+/**
+ * Reais digitados → centavos. Aceita "49,90" e "49.90".
+ *
+ * `Math.round` sobre a multiplicação, e não `parseInt` do texto: `49.90 * 100`
+ * dá 4989.999... em ponto flutuante, e truncar cobraria um centavo a menos para
+ * sempre.
+ */
+function centavosDe(texto: string): number | null {
+  const limpo = texto.trim().replace(/\./g, "").replace(",", ".");
+  if (limpo === "") return null;
+  const n = Number(limpo);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100);
+}
+
+export function CouponEditor({ modo }: { modo: StripeKeyMode }) {
+  const router = useRouter();
+  const codigoId = useId();
+  const tipoId = useId();
+  const percentualId = useId();
+  const valorId = useId();
+  const duracaoId = useId();
+  const mesesId = useId();
+  const usosId = useId();
+  const validadeId = useId();
+
+  const [open, setOpen] = useState(false);
+  const [etapa, setEtapa] = useState<1 | 2>(1);
+  const [isPending, startTransition] = useTransition();
+
+  const [codigo, setCodigo] = useState("");
+  const [tipo, setTipo] = useState<TipoDesconto>("percentual");
+  const [percentual, setPercentual] = useState("");
+  const [valor, setValor] = useState("");
+  const [duracao, setDuracao] = useState<CouponDuration>("once");
+  const [meses, setMeses] = useState("");
+  const [usos, setUsos] = useState("");
+  const [validade, setValidade] = useState("");
+
+  const [erros, setErros] = useState<Record<string, string>>({});
+  const [erroServidor, setErroServidor] = useState<{
+    code: AdminActionErrorCode;
+    mensagem: string;
+  } | null>(null);
+  const [sucesso, setSucesso] = useState<string | null>(null);
+
+  /** O payload CONGELADO da etapa 2. `null` na etapa 1 — ver o docblock. */
+  const [pedido, setPedido] = useState<PedidoDeCupom | null>(null);
+
+  /**
+   * Foco entre as etapas — explícito, e não por sorte.
+   *
+   * Trocar de etapa DESMONTA o elemento focado ("Revisar antes de criar" some
+   * junto com o `<form>`). Sem nada aqui, o foco cai no `<body>` e só volta
+   * porque o `FocusScope` do Radix observa mutações e refoca o container: o
+   * comportamento certo, mas por acidente — nada neste arquivo pede por ele, e
+   * um upgrade do Radix o levaria embora sem quebrar teste nenhum.
+   *
+   * Com o foco no resumo, o anúncio na etapa 2 é o CONTEÚDO que a etapa existe
+   * para fazer ler ("LANCAMENTO20, 20% de desconto na primeira cobrança"), e na
+   * volta é o campo que a pessoa foi editar.
+   */
+  const resumoRef = useRef<HTMLDivElement>(null);
+  const erroServidorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (open && etapa === 2) resumoRef.current?.focus();
+  }, [etapa, open]);
+
+  /**
+   * Quando repetir NÃO é seguro, o foco vai para a explicação.
+   *
+   * O botão que estava focado ("Criar cupom") é substituído por "Fechar e
+   * conferir a lista" na MESMA posição — o React reaproveita o nó, então o foco
+   * fica onde estava e o botão troca de significado em silêncio. Um Enter
+   * reflexo depois do erro faria a coisa oposta da esperada (WCAG 3.2.2). Levar
+   * o foco ao alerta resolve as duas metades: tira o dedo do gatilho trocado e
+   * lê o texto que explica por que ele sumiu.
+   */
+  const focoNoErro =
+    erroServidor !== null && !reenvioSeguroDepoisDe(erroServidor.code);
+  useEffect(() => {
+    if (focoNoErro) erroServidorRef.current?.focus();
+  }, [focoNoErro]);
+
+  /**
+   * Campo que deve receber o foco depois de uma tentativa recusada.
+   *
+   * Passa por estado (e não por um `focus()` no handler) porque o `setErros`
+   * ainda não pintou o `aria-invalid` nem criou o `<p id="...-erro">` no
+   * instante do clique: focar antes do commit faria o leitor de tela anunciar o
+   * campo SEM a mensagem — que é metade do problema que este foco existe para
+   * resolver. O contador força o efeito a rodar de novo quando a pessoa insiste
+   * no mesmo campo.
+   */
+  const [focoNoCampo, setFocoNoCampo] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    if (focoNoCampo) document.getElementById(focoNoCampo.id)?.focus();
+  }, [focoNoCampo]);
+
+  /** Ordem VISUAL dos campos — é a ordem em que a pessoa procura o erro. */
+  const idsEmOrdem: Array<[chave: string, id: string]> = [
+    ["codigo", codigoId],
+    ["percentual", percentualId],
+    ["valor", valorId],
+    ["meses", mesesId],
+    ["usos", usosId],
+    ["validade", validadeId],
+  ];
+
+  function limpar() {
+    setEtapa(1);
+    setCodigo("");
+    setTipo("percentual");
+    setPercentual("");
+    setValor("");
+    setDuracao("once");
+    setMeses("");
+    setUsos("");
+    setValidade("");
+    setErros({});
+    setErroServidor(null);
+    setPedido(null);
+    setFocoNoCampo(null);
+  }
+
+  function onOpenChange(next: boolean) {
+    // Abrir SEMPRE do zero. Reaproveitar o estado do diálogo anterior traria de
+    // volta um carimbo velho — e um carimbo velho é uma chave de idempotência
+    // que o Stripe já esqueceu (a janela é de 24h, `COUPON_CARIMBO_JANELA_MS`).
+    if (next) {
+      limpar();
+      // A confirmação da criação ANTERIOR também sai: ela fala de um cupom que
+      // não é mais o assunto, e um `role="alert"` obsoleto na tela é pior que
+      // nenhum. Sem isto ela ficava até um reload.
+      setSucesso(null);
+    }
+    setOpen(next);
+  }
+
+  /**
+   * O ESPELHO do Zod. Devolve o payload SEM carimbo quando tudo passa.
+   *
+   * As duas exclusões mútuas de `CreateCouponSchema` aparecem aqui de formas
+   * diferentes, de propósito:
+   *
+   *   - percentual XOR valor vira ESTRUTURA: o seletor de tipo mostra um campo
+   *     só, então "os dois preenchidos" e "nenhum preenchido" não têm como
+   *     acontecer pela tela. É a validação que se elimina em vez de se checar.
+   *   - duração × meses continua sendo checagem, porque o campo de meses é
+   *     condicional e o valor pode ficar preenchido ao trocar a duração — por
+   *     isso ele é ZERADO na troca (`onDuracaoChange`), e a checagem aqui é a
+   *     segunda trava.
+   */
+  function validar(): {
+    dados: Omit<PedidoDeCupom, "criadoEm"> | null;
+    erros: Record<string, string>;
+  } {
+    const proximos: Record<string, string> = {};
+
+    const code = codigo.trim().toUpperCase();
+    if (code.length < COUPON_CODE_MIN) {
+      proximos.codigo = `O código precisa de pelo menos ${COUPON_CODE_MIN} caracteres.`;
+    } else if (code.length > COUPON_CODE_MAX) {
+      proximos.codigo = `O código pode ter até ${COUPON_CODE_MAX} caracteres.`;
+    } else if (!COUPON_CODE_RE.test(code)) {
+      proximos.codigo = "O código aceita apenas letras de A a Z e números de 0 a 9.";
+    }
+
+    let percentOff: number | null = null;
+    let amountOffCents: number | null = null;
+    if (tipo === "percentual") {
+      percentOff = inteiroDe(percentual);
+      if (percentOff === null) {
+        proximos.percentual = "Informe o percentual em número inteiro.";
+      } else if (percentOff < 1) {
+        proximos.percentual = "O percentual precisa ser de pelo menos 1%.";
+      } else if (percentOff > 100) {
+        proximos.percentual = "O percentual não pode passar de 100%.";
+      }
+    } else {
+      amountOffCents = centavosDe(valor);
+      if (amountOffCents === null) {
+        proximos.valor = "Informe o valor do desconto.";
+      } else if (amountOffCents < 1) {
+        proximos.valor = "O valor do desconto precisa ser maior que zero.";
+      } else if (amountOffCents > COUPON_AMOUNT_OFF_MAX_CENTS) {
+        proximos.valor = `O valor do desconto não pode passar de ${formatarCentavosDoCupom(COUPON_AMOUNT_OFF_MAX_CENTS)}.`;
+      }
+    }
+
+    let durationInMonths: number | null = null;
+    if (duracao === "repeating") {
+      durationInMonths = inteiroDe(meses);
+      if (durationInMonths === null) {
+        proximos.meses = "Diga por quantos meses o desconto vale.";
+      } else if (durationInMonths < 1) {
+        proximos.meses = "A quantidade de meses precisa ser de pelo menos 1.";
+      } else if (durationInMonths > COUPON_DURATION_MONTHS_MAX) {
+        proximos.meses = `A quantidade de meses não pode passar de ${COUPON_DURATION_MONTHS_MAX}.`;
+      }
+    }
+
+    let maxRedemptions: number | null = null;
+    if (usos.trim() !== "") {
+      maxRedemptions = inteiroDe(usos);
+      if (maxRedemptions === null) {
+        proximos.usos = "O limite de usos precisa ser um número inteiro.";
+      } else if (maxRedemptions < 1) {
+        proximos.usos = "O limite de usos precisa ser de pelo menos 1.";
+      }
+    }
+
+    let redeemBy: string | null = null;
+    if (validade.trim() !== "") {
+      redeemBy = fimDoDiaEmSaoPaulo(validade);
+      if (redeemBy === null) {
+        proximos.validade = "Data inválida.";
+      } else if (new Date(redeemBy).getTime() < Date.now()) {
+        // Espelho do 422 da action (`redeemByNoPassado`), não do 400: o formato
+        // está certo e o VALOR é que não serve. Avisar aqui evita uma ida à rede
+        // para descobrir o óbvio.
+        proximos.validade =
+          "A data de validade já passou. Escolha uma data futura ou deixe sem prazo.";
+      }
+    }
+
+    setErros(proximos);
+    if (Object.keys(proximos).length > 0) return { dados: null, erros: proximos };
+
+    return {
+      dados: {
+        code,
+        percentOff,
+        amountOffCents,
+        duration: duracao,
+        durationInMonths,
+        maxRedemptions,
+        redeemBy,
+      },
+      erros: proximos,
+    };
+  }
+
+  /**
+   * Etapa 1 → 2. É AQUI que o carimbo nasce, e uma vez só.
+   *
+   * A partir daqui o payload não muda mais: a etapa 2 não tem campo editável, e
+   * o retry reenvia este mesmo objeto. Ver o docblock do arquivo.
+   */
+  function irParaConfirmacao(event: React.FormEvent) {
+    event.preventDefault();
+    setErroServidor(null);
+    const { dados, erros: recusados } = validar();
+    if (!dados) {
+      /*
+       * O `<form>` é `noValidate`, então não há bolha nativa: sem isto, clicar
+       * em "Revisar" com o código vazio pinta os campos, marca `aria-invalid` —
+       * e não diz NADA a quem usa leitor de tela, porque o foco continua no
+       * botão e `aria-invalid`/`aria-describedby` só são lidos ao focar o campo.
+       * A tela simplesmente não responderia (WCAG 3.3.1 / 4.1.3).
+       *
+       * O foco vai para o PRIMEIRO campo inválido na ordem VISUAL — e é ele que
+       * anuncia rótulo, "inválido" e a mensagem do `aria-describedby`, os três
+       * de uma vez.
+       */
+      const alvo = idsEmOrdem.find(([chave]) => recusados[chave]);
+      if (alvo) setFocoNoCampo({ id: alvo[1], n: Date.now() });
+      return;
+    }
+
+    setPedido({ ...dados, criadoEm: new Date().toISOString() });
+    setEtapa(2);
+  }
+
+  /** Etapa 2 → 1. Editar é confirmação NOVA: o carimbo velho é descartado. */
+  function voltarParaOFormulario() {
+    setPedido(null);
+    setErroServidor(null);
+    setEtapa(1);
+  }
+
+  function confirmar() {
+    if (!pedido) return;
+    setErroServidor(null);
+
+    startTransition(async () => {
+      // `pedido` inteiro, sem remontar nada — inclusive `criadoEm`.
+      const resultado = await createCoupon(pedido);
+
+      if (resultado.ok) {
+        setOpen(false);
+        setSucesso(
+          `Cupom ${resultado.data.promotionCode} criado: ${resumoDoCupom(
+            previaDoPedido(pedido),
+            formatarDataDoCupom,
+          )}`,
+        );
+        router.refresh();
+        return;
+      }
+
+      setErroServidor({ code: resultado.code, mensagem: resultado.error });
+    });
+  }
+
+  const podeRepetir = erroServidor === null || reenvioSeguroDepoisDe(erroServidor.code);
+
+  return (
+    <div className="flex w-full flex-col items-start gap-3 sm:w-auto">
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogTrigger asChild>
+          <Button type="button" size="md" className="w-full sm:w-auto">
+            <Plus aria-hidden className="size-4" strokeWidth={2} />
+            Novo cupom
+          </Button>
+        </DialogTrigger>
+
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {etapa === 1 ? "Novo cupom" : "Confirme o cupom"}
+            </DialogTitle>
+            {/*
+              O MODO entra na descrição, e não só no selo abaixo.
+
+              O `DialogDescription` é o que o Radix liga ao diálogo por
+              `aria-describedby` — ou seja, é a frase que o leitor de tela lê na
+              ABERTURA, uma vez, sem depender de região viva. Sem ela, o selo
+              visual avisaria quem enxerga e ninguém mais, no exato momento da
+              decisão que custa dinheiro.
+            */}
+            <DialogDescription>
+              Etapa {etapa} de 2 ·{" "}
+              {modo === "live"
+                ? "MODO REAL: este cupom desconta dinheiro de verdade. "
+                : "Modo de teste: nenhuma cobrança real é afetada. "}
+              {etapa === 1
+                ? "Preencha o desconto e as regras."
+                : "Leia o que este cupom vai fazer antes de criar."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {/*
+            O selo VISUAL aparece dentro do diálogo também, e não só no cabeçalho
+            da seção: o diálogo é modal e cobre a página, então no instante da
+            decisão o selo do cabeçalho não está na tela. Repetir aqui é o que faz
+            "impossível de não ver" valer no momento que importa.
+          */}
+          <CouponModeBadge modo={modo} />
+
+          {etapa === 1 ? (
+            <form onSubmit={irParaConfirmacao} noValidate className="flex flex-col gap-4">
+              <Campo
+                id={codigoId}
+                rotulo="Código"
+                obrigatorio
+                erro={erros.codigo}
+                ajuda="Só letras de A a Z e números. É o que o cliente digita no checkout — vira maiúsculas sozinho."
+              >
+                <Input
+                  id={codigoId}
+                  value={codigo}
+                  onChange={(e) => setCodigo(e.target.value.toUpperCase())}
+                  placeholder="Ex.: LANCAMENTO20"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={COUPON_CODE_MAX}
+                  className="font-mono uppercase"
+                  aria-required
+                  aria-invalid={erros.codigo ? true : undefined}
+                  aria-describedby={descrever(codigoId, erros.codigo)}
+                />
+              </Campo>
+
+              <div className="flex flex-col gap-1.5">
+                <Label id={`${tipoId}-label`}>Tipo de desconto</Label>
+                <Select
+                  value={tipo}
+                  onValueChange={(v) => {
+                    // Trocar de tipo LIMPA o outro campo: é o que torna o
+                    // "percentual XOR valor" impossível pela tela, em vez de
+                    // apenas checado.
+                    setTipo(v as TipoDesconto);
+                    setPercentual("");
+                    setValor("");
+                    setErros((e) => ({ ...e, percentual: "", valor: "" }));
+                  }}
+                >
+                  <SelectTrigger id={tipoId} aria-labelledby={`${tipoId}-label`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(TIPO_LABEL) as TipoDesconto[]).map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {TIPO_LABEL[t]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {tipo === "percentual" ? (
+                <Campo
+                  id={percentualId}
+                  rotulo="Percentual de desconto"
+                  obrigatorio
+                  erro={erros.percentual}
+                  ajuda="Número inteiro de 1 a 100."
+                >
+                  <Input
+                    id={percentualId}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={percentual}
+                    onChange={(e) => setPercentual(e.target.value)}
+                    placeholder="Ex.: 20"
+                    aria-required
+                    aria-invalid={erros.percentual ? true : undefined}
+                    aria-describedby={descrever(percentualId, erros.percentual)}
+                  />
+                </Campo>
+              ) : (
+                <Campo
+                  id={valorId}
+                  rotulo="Valor do desconto (R$)"
+                  obrigatorio
+                  erro={erros.valor}
+                  ajuda="Abatimento fixo em reais, por cobrança."
+                >
+                  <Input
+                    id={valorId}
+                    inputMode="decimal"
+                    value={valor}
+                    onChange={(e) => setValor(e.target.value)}
+                    placeholder="Ex.: 49,90"
+                    aria-required
+                    aria-invalid={erros.valor ? true : undefined}
+                    aria-describedby={descrever(valorId, erros.valor)}
+                  />
+                </Campo>
+              )}
+
+              <div className="flex flex-col gap-1.5">
+                <Label id={`${duracaoId}-label`}>Duração</Label>
+                <Select
+                  value={duracao}
+                  onValueChange={(v) => {
+                    const proxima = v as CouponDuration;
+                    setDuracao(proxima);
+                    // Meses só existe em `repeating`. Deixar o valor para trás
+                    // faria o servidor recusar a request inteira (o Stripe
+                    // rejeita `duration_in_months` com `once`), e a pessoa veria
+                    // uma falha de rede em vez de um erro de campo.
+                    if (proxima !== "repeating") setMeses("");
+                    setErros((e) => ({ ...e, meses: "" }));
+                  }}
+                >
+                  <SelectTrigger
+                    id={duracaoId}
+                    aria-labelledby={`${duracaoId}-label`}
+                    // Sem isto, quem foca "Duração" ouve só "Duração, caixa de
+                    // combinação" e nunca "vale em TODAS as cobranças, enquanto
+                    // a assinatura existir" — que é a frase que separa um
+                    // desconto de um mês de um desconto vitalício. Os campos que
+                    // passam por `Campo` já ganham isto; os dois `<Select>` são
+                    // montados à mão e precisam declarar.
+                    aria-describedby={`${duracaoId}-ajuda`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DURACOES.map((d) => (
+                      <SelectItem key={d} value={d}>
+                        {COUPON_DURATION_LABEL[d]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p id={`${duracaoId}-ajuda`} className="text-xs text-text-2">
+                  {DURACAO_AJUDA[duracao]}
+                </p>
+              </div>
+
+              {duracao === "repeating" && (
+                <Campo
+                  id={mesesId}
+                  rotulo="Por quantos meses"
+                  obrigatorio
+                  erro={erros.meses}
+                  ajuda={`De 1 a ${COUPON_DURATION_MONTHS_MAX} meses. Para desconto permanente, use "para sempre".`}
+                >
+                  <Input
+                    id={mesesId}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={COUPON_DURATION_MONTHS_MAX}
+                    step={1}
+                    value={meses}
+                    onChange={(e) => setMeses(e.target.value)}
+                    placeholder="Ex.: 3"
+                    aria-required
+                    aria-invalid={erros.meses ? true : undefined}
+                    aria-describedby={descrever(mesesId, erros.meses)}
+                  />
+                </Campo>
+              )}
+
+              <Campo
+                id={usosId}
+                rotulo="Limite de usos"
+                erro={erros.usos}
+                ajuda="Teto TOTAL, somando todos os clientes. Em branco = sem teto."
+              >
+                <Input
+                  id={usosId}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  step={1}
+                  value={usos}
+                  onChange={(e) => setUsos(e.target.value)}
+                  placeholder="Sem limite"
+                  aria-invalid={erros.usos ? true : undefined}
+                  aria-describedby={descrever(usosId, erros.usos)}
+                />
+              </Campo>
+
+              <Campo
+                id={validadeId}
+                rotulo="Válido até"
+                erro={erros.validade}
+                ajuda="Último dia em que o código pode ser resgatado, no fuso de São Paulo. Em branco = sem prazo."
+              >
+                <Input
+                  id={validadeId}
+                  type="date"
+                  value={validade}
+                  onChange={(e) => setValidade(e.target.value)}
+                  aria-invalid={erros.validade ? true : undefined}
+                  aria-describedby={descrever(validadeId, erros.validade)}
+                />
+              </Campo>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  onClick={() => setOpen(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" size="md" className="h-11 sm:h-10">
+                  Revisar antes de criar
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : (
+            pedido && (
+              <div className="flex flex-col gap-4">
+                <div
+                  // Alvo do foco ao entrar na etapa 2 (ver o efeito lá em cima):
+                  // o anúncio passa a ser o CONTEÚDO que a etapa existe para
+                  // fazer ler, em vez do silêncio de um foco caído no `<body>`.
+                  // `tabIndex={-1}` o torna focável por código sem entrar na
+                  // ordem de Tab, e o anel de foco fica de fora porque ele não é
+                  // um controle.
+                  ref={resumoRef}
+                  tabIndex={-1}
+                  className="flex flex-col gap-3 rounded-md border border-border bg-surface-2 p-4 focus:outline-none"
+                >
+                  <p className="text-label text-muted">O cupom que será criado</p>
+                  {/* `break-all`: o código pode ter 40 caracteres
+                      (`COUPON_CODE_MAX`) e é fonte mono sem espaço nenhum — o
+                      único texto desta tela capaz de estourar o diálogo a 375px.
+                      Justamente o texto que a etapa 2 existe para a pessoa ler. */}
+                  <p className="break-all font-mono text-h3 text-text">{pedido.code}</p>
+                  {/*
+                    A frase em PORTUGUÊS — a razão de a etapa 2 existir. Vem de
+                    `resumoDoCupom` (contrato), a mesma função que a tabela e a
+                    confirmação de desativação usam.
+                  */}
+                  <p className="text-body text-text">
+                    {resumoDoCupom(previaDoPedido(pedido), formatarDataDoCupom)}
+                  </p>
+                  <p className="text-small text-text-2">
+                    Criar escreve direto na conta do Stripe e não tem desfazer.
+                    Depois de criado, o cupom só pode ser DESATIVADO — e quem já
+                    tiver resgatado mantém o desconto.
+                  </p>
+                </div>
+
+                {erroServidor && (
+                  // O `<div>` existe só para segurar o foco: o `Alert` do DS não
+                  // encaminha `ref`, e envolvê-lo é mais barato — e menos
+                  // invasivo — que dar `forwardRef` a um componente que serve o
+                  // painel inteiro.
+                  <div ref={erroServidorRef} tabIndex={-1} className="focus:outline-none">
+                    <Alert variant="destructive">
+                      <CircleAlert aria-hidden />
+                      <AlertTitle>{COUPON_ERROR_TITLE[erroServidor.code]}</AlertTitle>
+                      <AlertDescription>{erroServidor.mensagem}</AlertDescription>
+                    </Alert>
+                  </div>
+                )}
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="md"
+                    disabled={isPending}
+                    onClick={voltarParaOFormulario}
+                  >
+                    Voltar e editar
+                  </Button>
+                  {/*
+                    O botão de confirmar SOME quando repetir não é seguro
+                    (`internal` = o órfão do passo 5 de `createCoupon`: o cupom
+                    PODE ter sido criado). A mensagem do servidor manda não
+                    repetir e conferir a lista; deixar o botão ali convidaria
+                    exatamente a criar um segundo desconto ativo.
+                  */}
+                  {podeRepetir ? (
+                    <Button
+                      type="button"
+                      size="md"
+                      // 44px no celular (piso de toque do DS §4.1): é a ação que
+                      // escreve numa conta de cobrança, e ela não pode ser o
+                      // alvo mais apertado da tela.
+                      className="h-11 sm:h-10"
+                      loading={isPending}
+                      onClick={confirmar}
+                    >
+                      {erroServidor ? "Tentar de novo" : "Criar cupom"}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="md"
+                      className="h-11 sm:h-10"
+                      onClick={() => setOpen(false)}
+                    >
+                      Fechar e conferir a lista
+                    </Button>
+                  )}
+                </DialogFooter>
+              </div>
+            )
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {sucesso && (
+        <Alert
+          variant="default"
+          // `sm:max-w-md` porque este bloco é item de um `justify-between` no
+          // cabeçalho da seção: sem teto, o `max-content` da frase inteira
+          // (~90 caracteres) disputa largura com a descrição da seção e a
+          // comprime. A receita de cor é a mesma do `entitlement-editor` — o
+          // `color-mix` de `--mint` sobre `--surface`, que o DS ainda não
+          // nomeou (ver o relatório: candidato a `--surface-success`).
+          className="w-full border-primary/30 bg-[color-mix(in_srgb,var(--mint)_18%,var(--surface))] text-primary sm:max-w-md"
+        >
+          <CircleCheck aria-hidden />
+          <AlertDescription className="text-primary">{sucesso}</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+/** O pedido no formato que `resumoDoCupom` entende. */
+function previaDoPedido(pedido: PedidoDeCupom): {
+  desconto: CouponDiscountView;
+  duracao: CouponDurationView;
+  maxResgates: number | null;
+  validoAte: string | null;
+} {
+  const desconto: CouponDiscountView =
+    pedido.percentOff !== null
+      ? { tipo: "percentual", percentOff: pedido.percentOff }
+      : { tipo: "valor", amountOffCents: pedido.amountOffCents ?? 0, moeda: "brl" };
+
+  const duracao: CouponDurationView =
+    pedido.duration === "repeating"
+      ? { tipo: "repeating", meses: pedido.durationInMonths ?? 0 }
+      : { tipo: pedido.duration };
+
+  return {
+    desconto,
+    duracao,
+    maxResgates: pedido.maxRedemptions,
+    validoAte: pedido.redeemBy,
+  };
+}
+
+/** `aria-describedby` com erro e ajuda — nessa ordem, o erro é lido primeiro. */
+function descrever(id: string, erro?: string): string {
+  return [erro ? `${id}-erro` : null, `${id}-ajuda`].filter(Boolean).join(" ");
+}
+
+/**
+ * Um campo do formulário: rótulo, controle, erro e ajuda ligados por id.
+ *
+ * Existe para que nenhum dos campos esqueça o par `aria-describedby` ↔ `id` — a
+ * forma de esquecer é escrever a mesma estrutura seis vezes à mão. É o único
+ * componente "novo" do formulário; todo o resto vem de `packages/ui`.
+ */
+function Campo({
+  id,
+  rotulo,
+  ajuda,
+  erro,
+  obrigatorio = false,
+  children,
+}: {
+  id: string;
+  rotulo: string;
+  ajuda: string;
+  erro?: string;
+  obrigatorio?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id} required={obrigatorio}>
+        {rotulo}
+      </Label>
+      {children}
+      {erro ? (
+        <p id={`${id}-erro`} className="text-small text-danger">
+          {erro}
+        </p>
+      ) : null}
+      <p id={`${id}-ajuda`} className="text-xs text-text-2">
+        {ajuda}
+      </p>
+    </div>
+  );
+}
