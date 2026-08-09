@@ -33,6 +33,9 @@ Nos sprints 1 e 5 o `design-review` aparece como avaliador porque a entrega **é
 | **D53** | RBAC **não** entra nesta fase, mas **bloqueia** a entrada da primeira pessoa de suporte | Hoje quem responde ticket também altera preço, concede entitlement e — do sprint 4 — cria cupom. Com três sócios é aceitável; com a primeira contratação, não | Zyma 29/07 |
 | **D57** | **Filtros novos em `/clientes` NÃO entram no sprint 5** — viram **DIV8** com gatilho de volume. Do pedido de 06/08, o sprint 5 leva **só a contagem visível** | **(1) Natureza:** filtro por plano e período exige estender `ListClientsSchema` e a query — é fullstack num sprint com `design-review` de evaluator e zero gate de backend; é o mesmo erro que a `nota_de_sequencia` do sprint 1 evitou ao tirar o gráfico do sprint de design. **(2) Baseline:** 27 clínicas, uma página só — filtro que reparte 27 linhas em três grupos não resolve o que o olho resolve na mesma tela, e há forte suspeita de que o que ele sentiu como falta de filtro foi **não saber o tamanho da lista**, que o sprint 5 corrige. **(3) Custo conjunto:** tocam o mesmo arquivo do **B48** e da paginação com filtro, hoje feita **em memória** com `.slice()` — somar um segundo filtro **multiplica** o defeito. Os três andam juntos ou não andam | `product-manager` 06/08 · **proposta**, aguarda o dono |
 | **D58** | A normalização de busca mora no **código**, não no banco — coluna `searchKey` derivada, preenchida por **extensão do Prisma Client** | Decisão do dono: centralizar no código. Três coisas fecham esse caminho: **(1)** o Prisma não tem regex para Postgres, e o `search` de full-text é preview e depende de dicionário no banco; **(2)** normalizar só o TERMO não resolve — a comparação acontece no banco contra o dado como está gravado, então `clinica` continuaria não casando com `Clínica`; os dois lados precisam estar normalizados; **(3)** o guard `check-admin-access.mjs` barra SQL cru no admin, e a solução com `unaccent` exigiria abrir exceção — enfraquecer o guard para melhorar uma busca é mau negócio. **Por que `$extends` e não hook:** o Better Auth escreve por `prismaAdapter(prisma)`, o mesmo cliente do `onboarding.ts` — a extensão cobre todos os caminhos de uma vez, inclusive os que alguém escrever depois sem saber da coluna. É a garantia do trigger, em TypeScript | Zyma 06/08 · **sprint 7** |
+| **D60** | **`primeiraCompraApenas` é escolha por cupom — obrigatória, sem default.** `z.boolean()` sem `.default()`; payload sem o campo é 400, o rádio nasce sem preseleção e a etapa 2 mostra a escolha no resumo | Um `.default(false)` faria o **silêncio virar "aberto para todo mundo"** — e silêncio é justamente o estado de quem não pensou no assunto. Foi esse o mecanismo do **B42**. **É permanente:** `restrictions[first_time_transaction]` e `max_redemptions` do Promotion Code **não são editáveis** na API do Stripe (só aceitos no POST de criação; o `update` aceita `active` e `metadata`, mais nada) — cupom que nascer sem a trava fica sem ela **para sempre**, e a única correção é desativar e criar outro com código diferente. Por isso a decisão mora na **borda**, não em "ajustar depois". Registrada a pedido do `security-auditor`: sem ela, o próximo agente relê `stripe-admin.ts:813` como código a simplificar | Zyma 09/08 · fecha o 🔴 do gate (`5819ce4`) |
+
+> **A tabela acima não lista D56 e D59** — as duas existem só no `.json` canônico (`decisoes`). Defasagem do espelho anterior a este sprint, registrada aqui para não passar por "não existe".
 
 ---
 
@@ -166,35 +169,61 @@ Retorna a contagem **antes** de confirmar, para a UI mostrar quantas clínicas r
 
 Cria `SupportMessage` com `authorType=ADMIN`, atualiza `lastMessageAt` e status na mesma transação, e dispara e-mail + `Notification` do lado do web (`SPEC-WEB-SITE` 4.3).
 
-### `listCoupons()` · `lib/actions/coupons.ts`
+> ⚠️ **As quatro actions de cupom foram reconciliadas com o implementado em 09/08/2026** (sprint 4, fechamento). A régua de erro agora é **mecânica e vale nas quatro**: **502 é DELES** (falha do Stripe — rede, timeout, 5xx, credencial recusada) e **500 é NOSSO** (auditoria que não gravou, banco fora). O contrato anterior usava 502 na criação e 500 na listagem para a *mesma* causa, de modo que o código de erro dizia qual **função** quebrou em vez de **o quê**. Régua escrita em `coupons.ts:96-119`.
 
-`{}` → `{ ok, data: { modo: 'test'|'live', rows } }` · erros: 401, 429 (rate limit do Stripe, mensagem clara), 500 (erro **traduzido**, nunca a mensagem crua da API).
-`modo` vem da chave e é exibido **em destaque** — criar cupom achando que é produção e não ser é erro caro.
+### `listCoupons(input)` · `lib/actions/coupons.ts`
+
+`{ cursor?: string|null }` → `{ ok, data: { modo: 'test'|'live', rows, hasMore, nextCursor } }` · erros: 400 (cursor malformado), 401, 429 (teto **nosso**, 120/min por admin, **ou** rate limit do Stripe), **502** (erro **traduzido**, nunca a mensagem crua da API).
+
+`rows`: `{ promotionCode, promotionCodeId, couponId, desconto, duracao, resgates, maxResgates, validoAte, ativo, origem, primeiraCompraApenas, criadoEm }`.
+
+`modo` vem da chave, viaja no **mesmo payload** da lista (não em chamada separada — senão existe um instante com a tabela na tela e o badge ainda não, e é nesse instante que alguém clica) e é exibido **em destaque**.
+**Paginação por cursor**, 20 por página: `cursor` é o **ID do último item** da página anterior (`starting_after`), nunca um número de página — o Stripe responde `has_more` e jamais contagem total. `recordAdminAudit coupons.viewed` **antes** da chamada (fail-closed).
 
 ### `createCoupon(input)` · `lib/actions/coupons.ts`
 
-`{ code (3-40, A-Z0-9), percentOff|null, amountOffCents|null, duration, durationInMonths|null, maxRedemptions|null, redeemBy|null }` → `{ ok, data: { couponId, promotionCode } }`
+`{ code (3-40, A-Z0-9), percentOff|null, amountOffCents|null, duration, durationInMonths|null, maxRedemptions|null, redeemBy|null, primeiraCompraApenas, criadoEm }` → `{ ok, data: { couponId, promotionCode } }`
+
+- **`primeiraCompraApenas: boolean`** — **obrigatório, sem default** (**D60**). Vira `restrictions[first_time_transaction]` e é **imutável** depois da criação.
+- **`criadoEm: ISO8601`** — obrigatório, carimbo do **cliente** (nasce ao confirmar a etapa 2). É material da chave de idempotência e a base da janela anti-replay (1h para trás, 5min para frente). **Não é a hora oficial da criação** — essa é o `createdAt` da `AdminAuditLog`.
 
 | Status | Significado |
 |---|---|
-| 400 | `percentOff` **e** `amountOffCents` juntos (mutuamente exclusivos), ou `duration=repeating` sem `durationInMonths` — **bloquear no zod**, não deixar o Stripe recusar |
+| 400 | `percentOff` **e** `amountOffCents` juntos (ou nenhum dos dois); `duration=repeating` sem `durationInMonths`; **`primeiraCompraApenas` ausente**; código fora de A-Z0-9 — **bloquear no zod**, não deixar o Stripe recusar |
 | 401 | sem sessão/2FA |
-| 409 | promotion code já existe — **traduzir**, não vazar a mensagem da API |
-| 422 | `redeemBy` no passado |
-| 429 | rate limit do Stripe |
-| 500 | **Stripe criou mas a auditoria falhou → órfão.** Registrar para reconciliação e devolver erro explícito dizendo que o cupom **pode** ter sido criado |
+| 409 | promotion code já existe (pré-checagem **ou** corrida na criação) — **traduzir**, não vazar a mensagem da API. Também `idempotency_error`: a mesma confirmação em voo, e a resposta manda **não repetir** |
+| 422 | `redeemBy` no passado, ou `criadoEm` fora da janela — **antes** de tocar o Stripe |
+| 429 | teto **nosso** (10 por 5 min, por admin e por ação) ou rate limit do Stripe |
+| 502 | o Stripe recusou ou não respondeu na criação — nada foi criado do nosso lado |
+| 500 | **Stripe criou mas a auditoria falhou → órfão.** É o **único** 500 desta action, e é o que a régua reserva para falha nossa. Registrar para reconciliação e devolver erro explícito dizendo que o cupom **pode** ter sido criado |
 
-Cria com `metadata { origem: 'admin', adminUserId, criadoEm }` — é o que permite a reconciliação. `recordAdminAudit coupon.created` com o payload **inteiro**.
+Cria com `metadata { origem: 'admin', adminUserId, criadoEm }` **no Coupon e no Promotion Code irmão** — é o que permite a reconciliação. São **duas escritas**, com `idempotencyKey` derivada e distinta por escrita. `recordAdminAudit coupon.created` com o payload **inteiro**.
+⚠️ Quando o Coupon nasce e o Promotion Code falha, a trilha recebe **`coupon.creation_partial`** — literal **própria**, nunca `coupon.created`: reusar aquela faria o `couponId` entrar em `readCouponCreationIds()` e o cupom parcial **sumir** do cruzamento da reconciliação.
 
 ### `deactivateCoupon(input)` · `lib/actions/coupons.ts`
 
-`{ promotionCode }` → `{ ok: true }` · erros: 400, 401, 404, 422 (já inativo), 500.
-Seta `active=false` no Promotion Code. **Nunca deleta o Coupon** — deletar afeta assinaturas que já o usam. A confirmação da UI diz explicitamente que quem já aplicou **mantém** o desconto.
+`{ promotionCode }` → `{ ok: true, data: null }` · erros: 400, 401, 404, 422 (já inativo — clicar duas vezes não devolve sucesso nas duas), 429, **502** (Stripe falhou na busca ou na desativação; **nada foi alterado**) e **500** (desativou no Stripe e a auditoria não gravou — menos grave que o órfão da criação, porque a porta ficou **fechada**, e a resposta diz que repetir é seguro).
+
+Seta `active=false` no Promotion Code. **Nunca deleta o Coupon** — deletar afeta assinaturas que já o usam. A confirmação da UI diz explicitamente que quem já aplicou **mantém** o desconto. A trilha `coupon.deactivated` leva o **estado do cupom no momento** (`resgatesNoMomento`, `maxResgates`, `desconto`, `duracao`, `validoAte`, `modo`).
 
 ### `listOrphanCoupons()` · `lib/actions/coupons.ts`
 
-`{}` → `{ ok, data: { orfaos } }` · erros: 401, 500.
-Lista cupons do Stripe com `metadata.origem='admin'` **sem** `coupon.created` correspondente no `AdminAuditLog`. É a mitigação do cenário de órfão de D51.
+`{}` → `{ ok, data: { orfaos, varreduraCompleta } }` · erros: 401, 429, **502** (Stripe), 500 (falha nossa — a leitura da `AdminAuditLog` caiu).
+
+`orfaos`: `[{ couponId, promotionCode: string|null, criadoEm: string|null, tipo: 'sem_trilha'|'sem_codigo' }]`.
+
+Lista cupons do Stripe com `metadata.origem='admin'` **sem** `coupon.created` correspondente no `AdminAuditLog`. É a mitigação **obrigatória** do cenário de órfão de D51.
+
+⚠️ **A varredura tem dois lados**, não um:
+
+| `tipo` | O que é | Urgência |
+|---|---|---|
+| `sem_trilha` | existe código de resgate e **não** existe linha de auditoria | **desconto ativo que ninguém registrou** — é o passo 5 de `createCoupon` falhando depois de o Stripe confirmar |
+| `sem_codigo` | o Coupon nasceu e o Promotion Code **falhou** (criação parcial) | ninguém resgata (não há o que digitar no checkout), mas o cupom está na conta |
+
+Achatar os dois num número só faria a tela dizer "2 órfãos" escondendo que **só um está sangrando**. O cruzamento é por `couponId` e **nunca** pelo código: código pode ser reaproveitado depois de uma desativação, e cruzar por ele casaria cupons diferentes — o falso **negativo**, que esconde órfão em vez de inventar um.
+
+`varreduraCompleta: false` significa **teto de páginas atingido** (500 registros por lado — ver **DIV9**): lista vazia com varredura incompleta **não é** "não há órfãos", é "não olhei tudo", e a tela precisa dizer isso. É **leitura**, não correção — reconciliação automática é **DIV5**.
 
 ---
 
@@ -472,14 +501,18 @@ medir daqui a seis meses, não achar ganho e desfazer.
 
 **Escreve em cobrança real. É o sprint de maior consequência desta SPEC.**
 
-**Coder:** `backend-developer` · **Release:** não
+**Coder:** `backend-developer` · **Progress:** **`review`** *(evaluator, 09/08/2026 — 1ª rodada)* · **Release:** não
 **Evaluator:** criar cupom pela UI e conferir no Stripe com o metadata; aplicar num checkout de teste e ver o desconto; desativar e confirmar que quem já usa mantém; `repeating` sem `durationInMonths` recusado **antes** de chamar o Stripe; checklist §4
-**Gates:** `testar-sistema:features` · `verificar-seguranca:full` · `testar-sistema:falhas` · `conserta-design-ruim` · `acessibilidade`
+**Gates:** `testar-sistema:features` · `verificar-seguranca:full` · `testar-sistema:falhas` · `conserta-design-ruim` · `acessibilidade` — **os cinco verdes** (o de segurança foi 🔴→🟢: reprovou por reintroduzir o replay do **B42** e passou sobre `5819ce4`)
 → *razão:* `integracao` que **mexe em pagamento** → o piso escala para full sem discussão.
+
+> ⚠️ **`review` NÃO é reprovação, e `review` NÃO é `done`.** Zero defeitos de implementação ficaram em aberto. O que falta é **execução**: **sete** acceptance criteria `Manual:` (os da 4.1 e dois da 4.2) exigem **escrever numa conta real do Stripe**, e criar recurso em conta de cobrança não estava autorizado nem para o `qa-tester` nem para o `evaluator`. Como o entregável deste sprint é literalmente *um cupom que nasce na UI e aparece no Stripe*, marcar `done` seria assinar o entregável sem tê-lo visto. **Qualquer doc que sugira sprint 4 concluído está errada.** O roteiro do dono está em `sprints[3].avaliacao_do_evaluator.nao_executado` no `.json`; vira `done` numa edição só depois dele, como o sprint 3 fez em `1350741`.
 
 ### Feature 4.1 — CRUD contra a API do Stripe  `integracao`
 
 **Caso positivo:** schemas Zod em `packages/contracts/src/coupon.ts` com as regras mutuamente exclusivas → 4 actions → criar com `metadata { origem: 'admin', adminUserId, criadoEm }` (é o que permite reconciliação) → desativar seta `active=false`, **nunca deletar** → `recordAdminAudit` com o payload **inteiro** → expor o modo (`test|live`) → timeout explícito, retry com backoff **só em leitura** (escrita sem idempotency key não tem retry automático).
+
+**Ações de auditoria: são CINCO, não quatro** — `coupons.viewed` · `coupons.reconciliation_viewed` · `coupon.created` · **`coupon.creation_partial`** · `coupon.deactivated` (union tipado de `admin-audit.ts`). A quinta nasceu do gate `testar-sistema` e é **deliberadamente separada** de `coupon.created`: reusar aquela literal faria o `couponId` do cupom parcial entrar em `readCouponCreationIds()` e **sumir** do cruzamento da reconciliação — a trilha esconderia o defeito. Consulta de auditoria de cupom precisa das **duas**.
 
 **Casos alternativos:** `percentOff` + `amountOffCents` juntos → 400 no zod · `repeating` sem `durationInMonths` → 400 no zod, antes do Stripe · code duplicado → 409 **traduzido** · `redeemBy` no passado → 422 · **Stripe cria e a auditoria falha → órfão**: é `plans.ts:188-211`, e aqui o órfão é um **desconto ativo invisível**; registrar para reconciliação e devolver erro dizendo que o cupom **pode** ter sido criado · desativar cupom em uso → quem já aplicou **continua** com desconto, e a confirmação diz isso (senão alguém acha que desativou a cobrança) · chave em test mode → **em destaque na tela** · Stripe fora → erro claro, tela não quebrada · 429 → traduzido, retry em leitura · credencial expira → alerta, não crash silencioso.
 
@@ -492,7 +525,7 @@ medir daqui a seis meses, não achar ganho e desfazer.
 | Região | Componentes (com origem) |
 |---|---|
 | cabeçalho | título "Cupons" + `Badge` do modo (`test|live`) — **novo** (*o modo tem que ser impossível de não ver antes de criar cupom*) · "Novo cupom" — *packages/ui* |
-| conteúdo | `Table` — *packages/ui (sprint 1)* · colunas: código, desconto, duração, resgates/limite, validade, estado · paginação |
+| conteúdo | `Table` — *packages/ui (sprint 1)* · colunas: código, desconto, duração, resgates/limite, validade, estado · paginação — **componente próprio** (`coupons-pagination.tsx`), ver a exceção abaixo |
 | editor | `Dialog` em **duas etapas** — *espelho de `entitlement-editor.tsx` com etapa extra* · prévia em português — **novo** (*"repeating, 3, 50" não é legível; "50% por 3 meses, até 100 usos" é*) |
 | reconciliação | lista de órfãos com ação de investigar — **novo** (*mitigação obrigatória de D51*) |
 | estados | skeleton · vazio explicando que o `FUNDADOR` é criado pelo script · erro do Stripe com retry |
@@ -501,7 +534,11 @@ medir daqui a seis meses, não achar ganho e desfazer.
 
 **Casos alternativos:** sem cupom → vazio explicando o script `stripe-setup.mjs` · Stripe fora → erro na seção, resto da página funcionando · 50 cupons → paginação · fechar na etapa 2 → nada é criado · modo `live` → o `Badge` é **visualmente alarmante**, não decorativo · sem órfão → o bloco **não aparece**, em vez de lista vazia.
 
-**Acceptance criteria:** *baseline `listagem`* · lista os cupons reais incluindo o `FUNDADOR` · criação exige as duas etapas e mostra o resumo · desativar mostra a confirmação · o `Badge` de modo é impossível de não ver · 4 situações · 375px.
+> **Exceção de paginação, registrada em 09/08/2026 — é exceção, não desvio.** Este `page_structure` dizia "paginação — *packages/ui/pagination*". O `<Pagination>` do design system pede `{ page, totalPages, hrefFor(page) }`, e sob **cursor** as duas premissas são falsas: o Stripe responde `has_more` e **nunca** contagem total, e "a página 3" só existe depois de percorrer a 1 e a 2. Reusar exigiria **inventar** `totalPages` e desenhar links numerados que o backend não sabe atender. O componente próprio **reusa a classe de estilo** de `packages/ui` (`alvoClass` ≡ `linkClass` de lá), então não há fork visual — que é o que a regra 6 do AGENTS.md protege. Justificativa em `coupons-pagination.tsx:17-29`. Fica um 🔵 para o **sprint 5**: essa string agora é cópia e pode divergir.
+
+> **Alcance do baseline de listagem.** Filtro e ordenação valem para a **página carregada**, não para a conta inteira — o `promotionCodes.list` do Stripe não aceita nenhum dos dois. É limitação da **API**, não da implementação, e **a tela diz isso**, em vez de deixar concluir que "1 cupom ativo" é o total da conta. O estado dos controles vive na URL sob o prefixo `c` (`cest`, `cval`, `cord`, `cc`) porque a seção é **hóspede** de `/planos`.
+
+**Acceptance criteria:** *baseline `listagem`* (com o alcance acima) · lista os cupons reais incluindo o `FUNDADOR` · criação exige as duas etapas e mostra o resumo · desativar mostra a confirmação · o `Badge` de modo é impossível de não ver · 4 situações · 375px.
 
 ---
 
@@ -594,7 +631,7 @@ Tudo verificável no código — é isto que substitui "deixar mais bonito".
 
 | # | Item | Gatilho |
 |---|---|---|
-| DIV1 | RBAC no admin (`AdminUser.role`) | primeira pessoa de suporte que não seja sócia — **ou o sprint 4**, se P23 disser que cupom já exige |
+| DIV1 | RBAC no admin (`AdminUser.role`) | primeira pessoa de suporte que não seja sócia — **ou a aba Financeiro (A7)**, o que vier primeiro. ⚠️ **O ramo do sprint 4 caiu:** P23 respondeu que cupom não exige (**D54**), e os gates do sprint 4 reconfirmaram em 09/08 que o gatilho **não foi atingido**. Hoje quem dispara primeiro é o **Financeiro** |
 | DIV2 | Snapshot mensal de MRR e contagem por plano | quando a série histórica importar — gravar agora dá a série em seis meses |
 | DIV3 | MRR contando assentos extras | quando o número for usado para decisão (`business-data-access.ts:961-969`) |
 | DIV4 | Lock otimista nas escritas concorrentes | mais de um admin operando ao mesmo tempo (`business-data-access.ts:504`) |
@@ -602,6 +639,7 @@ Tudo verificável no código — é isto que substitui "deixar mais bonito".
 | DIV6 | Guard de acesso no build, não só no lint | antes do primeiro deploy que pule o lint |
 | DIV7 | Tela de leitura do `AdminAuditLog` | quando três pessoas operarem o painel sem RBAC — a auditoria é gravada e ninguém consegue ler sem SQL |
 | DIV8 | **Sprint fullstack de `/clientes`**: paginação real com filtro + **B48** (busca acento-insensível, CNPJ normalizado) + filtros de plano e período de cadastro — **nessa ordem**, porque os dois primeiros são correção e o terceiro é feature em cima deles (**D57**) | a lista passar de **uma página** (>50 clínicas) **ou** pedido explícito do dono mantido depois da D57 |
+| DIV9 | **Os dois tetos da reconciliação de cupons, e o índice que falta embaixo deles.** `readCouponCreationIds()` lê no máximo **1000** linhas `coupon.created` (`business-data-access.ts:2407`) e `listStripeCouponsByOrigin()` varre no máximo **500 registros por lado** (5 páginas × 100, `stripe-admin.ts:458` e `:473`). Agravante: **`AdminAuditLog.action` não tem índice** — o schema indexa `targetTenantId` e `createdAt`, e é o `orderBy createdAt desc` + `take` que segura o custo enquanto a tabela é pequena. A correção certa (índice em `action`, ou composto `[action, createdAt]`) exige **migration**. **Modo de falha:** passando do teto de auditoria, cupons antigos e legítimos viram **falso órfão em silêncio** — alarme que dispara sem incidente é como a tela de alarme deixa de ser lida; e do lado do Stripe, `varreduraCompleta: false` **permanente** faz a mitigação obrigatória da **D51** deixar de mitigar | o que vier primeiro: a **milésima** criação de cupom pelo painel, **ou** a conta passar de **400 promotion codes** (80% do teto — ponto de atenção fixado pelo `qa-tester` no gate do sprint 4, não o ponto de falha) |
 
 ## Decisões pendentes do dono
 
@@ -609,7 +647,7 @@ Tudo verificável no código — é isto que substitui "deixar mais bonito".
 |---|---|---|---|
 | ~~P20~~ | 5 · 5.1 | ~~Biblioteca de gráfico agora, ou os dois seguem como `<div>`?~~ | ✅ **resolvida 31/07** → **D55**, e o trabalho foi movido para o **sprint 1** |
 | ~~P21~~ | 2 · 2.1 | ~~Quer saber quem leu cada aviso?~~ | ✅ **resolvida 31/07** → **sim, tabela no banco**. Ver a nota de desenho sobre `tenantId` + RLS |
-| P22 | 3 · 3.2 | Chamado de clínica cancelada continua na fila ou vai para arquivo? | baixo |
+| ~~P22~~ | 3 · 3.2 | ~~Chamado de clínica cancelada continua na fila ou vai para arquivo?~~ | ✅ **resolvida 07/08** → **continua na fila**, com selo de "assinatura cancelada". Quem cancelou pode ter cancelado **por causa** do problema do chamado; arquivar esconderia justamente o caso que mais importa entender. O selo calibra o tom da resposta, não despriorizar |
 | ~~P23~~ | 4 · 4.1 | ~~Quem pode criar cupom?~~ | ✅ **resolvida 31/07** → **D54**: qualquer `AdminUser`. O gatilho de DIV1 segue igual |
 
 ## Gaps conhecidos
@@ -617,5 +655,8 @@ Tudo verificável no código — é isto que substitui "deixar mais bonito".
 - O `PRD-ADMIN` cobre o painel v1; avisos, suporte e cupons não estão nele. `user_stories_ref` vazio — D50-D53 substituem a rastreabilidade. Retroalimentar quando a fase fechar.
 - `coder_agent_id` usa nomes genéricos. Confirmar que `frontend-developer`, `fullstack-developer`, `backend-developer`, `security-auditor` e `design-review` existem em `.claude/agents/`.
 - O **sprint 3 está bloqueado** por `SPEC-WEB-SITE` 4.1 — dependência declarada, mas se a ordem for invertida a fase para.
-- **P22 é a única pergunta do dono ainda aberta** (sprint 3). P20, P21 e P23 estão resolvidas e **não bloqueiam nada** — quem encontrar texto mandando "decidir P20" encontrou **defasagem, não bloqueio**.
+- **Nenhuma pergunta do dono continua aberta.** P20, P21 e P23 foram resolvidas em 31/07 e P22 em 07/08 — quem encontrar texto mandando "decidir P20" ou "P22 é a única aberta" encontrou **defasagem, não bloqueio**. (Esta linha dizia que P22 seguia aberta e contradizia a própria tabela acima desde 07/08; corrigida em 09/08.)
+- **Processo — relatório de gate não é persistido em lugar nenhum do projeto.** Não há artefato em `docs/` nem campo para ele na SPEC: o único registro é `gates_resultado`, escrito pelo `evaluator` a partir do **sumário** da orquestração. A regra do papel é que gate sem relatório conta como **não rodado**, e no sprint 4 o `evaluator` declarou que **não** aplicou a regra ao pé da letra — os cinco deixaram traço verificável na árvore e ele reproduziu por conta própria as afirmações centrais dos dois de teste. É folga conhecida, não incidente. Fechar exige a SPEC ganhar **onde** guardar relatório de gate. Dono: `product-manager`.
+- **Processo — a regra 6 do AGENTS.md manda o painel passar pela skill `design-dashboards`**, e ela **não está no campo `gates` de nenhum sprint** desta SPEC; os sprints 1, 2, 3 e 7 fecharam `done` sem ela. Aplicá-la agora **reprovaria retroativamente quatro sprints já aceitos**, então não bloqueia — mas é divergência **constituição↔SPEC** e, pela regra 1, se **reporta**. Dono: `product-manager`.
+- **Processo — `sincronizar-docs` é gate universal** pela convenção de avaliação e pela regra 7 do AGENTS.md, mas **não aparece em `gates`** de nenhum sprint. Foi essa ausência que deixou **onze** divergências de `api_spec` chegarem juntas ao fechamento do sprint 4 (todas de mérito, nenhuma devolvida ao coder). Recomendação do `evaluator`: considerar acrescentá-lo aos sprints que mexem em contrato. **Decisão é do `product-manager`** — o `docs-writer` registra, não altera `gates` de sprint alheio.
 - **D57 aguarda o dono.** Ele pediu filtros em 06/08 e recebeu contraproposta (DIV8 com gatilho). Se mantiver o pedido, o caminho é **acionar o gatilho e abrir o sprint fullstack** — nunca injetar no sprint 5.

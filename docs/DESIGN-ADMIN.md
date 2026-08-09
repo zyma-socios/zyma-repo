@@ -111,6 +111,8 @@ A decisão aqui é sobre **onde a verdade mora**, e a resposta certa é: continu
 
 Isso não exige modelo novo no banco.
 
+> ⚠️ **Os dois parágrafos acima são o INVENTÁRIO e a RECOMENDAÇÃO de 27/07, não o estado atual.** O dono decidiu o contrário em 29/07 (**D51**): o painel **cria, lista e desativa** cupom pela UI, escrevendo direto na API do Stripe. A parte que se manteve é a principal — **a verdade continua no Stripe, sem tabela local.** O risco que este texto apontou ("cada campo é uma chance de errar sem perceber") virou requisito de desenho, não foi ignorado: diálogo em duas etapas com resumo em português, `metadata { origem, adminUserId, criadoEm }`, tela de reconciliação de órfãos e `primeiraCompraApenas` obrigatório e sem default (**D60**, fechando a 2ª ocorrência do **B42**). Contrato e estado: `docs/specs/SPEC-ADMIN-OPERACAO.json`, sprint 4 — **em `review`**, esperando a passada humana no Stripe.
+
 ### A6 — Tela de auditoria
 
 Não foi pedido na reunião, mas é a lacuna mais barata do painel: **os dados já estão sendo gravados e não há como lê-los.** Uma lista filtrável por admin, ação, tenant e período, sobre `AdminAuditLog`, que já tem índices em `targetTenantId` e `createdAt`.
@@ -226,6 +228,6 @@ Sobre a ordem: **faça o `table.tsx` primeiro.** Ele desbloqueia a tela de clien
 
 1. ~~**Biblioteca de gráfico agora ou nunca?**~~ ✅ **Respondida em 31/07/2026 → D55: entra.** Wrapper em `packages/ui`, cores de série por token, e o trabalho foi feito no **sprint 1** da `SPEC-ADMIN-OPERACAO` (done em 06/08) em vez de esperar a revisão de design. Ver §5.
 2. **Canal de suporte: dentro do app ou WhatsApp?** Hoje o canal real é o WhatsApp do Eduardo. Um sistema de ticket que ninguém usa é pior que nada. Se a decisão for manter o WhatsApp, A1 vira "registrar manualmente no admin o que chegou por fora" — desenho bem diferente e mais barato.
-3. **Cupom: leitura só, ou criar pela UI também?** Recomendo leitura e desativação. Cada campo de cupom do Stripe é uma chance de errar sem perceber.
+3. ~~**Cupom: leitura só, ou criar pela UI também?**~~ ✅ **Respondida em 29/07/2026 → D51: CRUD completo pela UI**, escrevendo direto na API do Stripe e **sem tabela local**. O dono decidiu contra a recomendação desta seção, e o preço foi pago no desenho, não ignorado: confirmação em duas etapas com resumo em português, `metadata` de origem, tela de reconciliação de órfãos e a trava permanente da **D60**. Ver §A5.
 4. **Ressincronizar assinatura com o Stripe entra na Onda 2?** É o que destrava o cenário do bug B4 sem esperar o webhook funcionar.
 5. **Notificação de aviso reusa o sino do `apps/web` ou vira canal próprio?** Recomendo reusar — dois canais de notificação é como as pessoas param de ler os dois.

@@ -78,7 +78,7 @@ export type AdminAuditAction =
   | "support.replied"
   | "support.status_changed"
   | "support.assigned"
-  // Cupons (Sprint 4, D51). Quatro ações, e o corte entre elas segue a mesma
+  // Cupons (Sprint 4, D51). Cinco ações, e o corte entre elas segue a mesma
   // régua do suporte: separa o que é ROTINA do que é ATO.
   //
   // `coupons.viewed` é rotina (uma linha por abertura da seção de cupons, e

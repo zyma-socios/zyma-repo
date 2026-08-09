@@ -100,9 +100,10 @@ export const ADMIN_SUPPORT_MUTATE_LIMIT = { max: 60, windowMs: 60_000 } as const
  * atual para que a mudança não passe em silêncio.
  *
  * RECONCILIAÇÃO (12/min) é a leitura mais CARA que o painel tem: uma chamada
- * varre até 25 páginas do Stripe e ainda lê a `AdminAuditLog`. Doze por minuto
- * é um teto que um humano abrindo a tela e clicando "atualizar" nunca encosta, e
- * que impede que a tela de planos vire um varredor da conta Stripe.
+ * varre até 500 promotion codes no Stripe (5 páginas de 100, por lado) e ainda
+ * lê a `AdminAuditLog`. Doze por minuto é um teto que um humano abrindo a tela e
+ * clicando "atualizar" nunca encosta, e que impede que a tela de planos vire um
+ * varredor da conta Stripe.
  */
 export const ADMIN_COUPON_LIST_LIMIT = { max: 120, windowMs: 60_000 } as const;
 export const ADMIN_COUPON_WRITE_LIMIT = { max: 10, windowMs: 5 * 60_000 } as const;
