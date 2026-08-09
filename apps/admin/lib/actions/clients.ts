@@ -64,6 +64,26 @@ export type AdminActionErrorCode =
    * resposta sumiu e reenviar — piorando exatamente o que o teto limita.
    */
   | "rate_limit"
+  /**
+   * 409 — o recurso já existe do lado de lá (Sprint 4, `createCoupon`).
+   *
+   * Distinto de `validation` (400) e de `unprocessable` (422), e a diferença é
+   * o que a pessoa precisa FAZER:
+   *
+   *   - `validation` .... o payload está malformado. Conserte o campo.
+   *   - `unprocessable` . o payload está bem formado e o VALOR é implausível
+   *                       (prazo no passado). Troque o valor.
+   *   - `conflict` ...... o payload está perfeito e o mundo é que já tem isto.
+   *                       Nada a consertar no formulário — o código de cupom
+   *                       está em uso, e a saída é outro código ou desativar o
+   *                       que existe.
+   *
+   * Achatar os três em `validation` faria a tela pedir "corrija os dados" para
+   * um formulário que não tem nada errado. E aqui o estado conflitante mora no
+   * STRIPE, não no nosso banco (D51): não há linha local para a tela mostrar,
+   * então a mensagem é a única explicação que a pessoa recebe.
+   */
+  | "conflict"
   | "internal";
 
 export type AdminActionResult<T> =

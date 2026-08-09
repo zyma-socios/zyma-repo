@@ -2392,3 +2392,74 @@ export async function readAdminUsers(): Promise<{ id: string; nome: string }[]> 
   });
   return admins.map((a) => ({ id: a.id, nome: a.name }));
 }
+
+/* ── Reconciliação de cupons (Sprint 4, D51) ──────────────────────────── */
+
+/**
+ * Quantas linhas `coupon.created` a reconciliação examina por vez.
+ *
+ * Teto explícito porque a `AdminAuditLog` é APPEND-ONLY e vive para sempre: sem
+ * ele, esta query cresceria junto com a idade do painel e um dia travaria a tela
+ * de planos. Mil criações de cupom é muito mais do que este produto vai gerar em
+ * anos, e a varredura do lado do Stripe já para em 500 códigos — então o teto
+ * daqui é folgado em relação ao universo que ele precisa cobrir.
+ */
+const RECONCILIACAO_MAX_LINHAS_AUDITORIA = 1000;
+
+/**
+ * Devolve os `couponId` que TÊM linha `coupon.created` na trilha.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A PRIMEIRA LEITURA DA `AdminAuditLog` NO PAINEL
+ *
+ * Até aqui a tabela só era escrita. O `GRANT SELECT` já existia
+ * (`packages/db/prisma/sql/grant-admin-write.sql:186`, concedido junto do INSERT
+ * porque US4 quis a trilha legível), e o guard `check-grants-vs-code.mjs` o
+ * listava como "concedido e não exercido". É esta função que passa a exercê-lo —
+ * nenhum privilégio novo entra por causa dela.
+ *
+ * ⚠️ MORA AQUI, E NÃO NA ACTION, pela invariante 7 do AGENTS.md: `prisma.` só
+ * existe neste módulo. A action de reconciliação orquestra Stripe + este cruzamento.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE ESTA LEITURA NÃO GRAVA UMA LINHA DE AUDITORIA PRÓPRIA
+ *
+ * A régra "toda leitura audita antes de devolver" existe para dado de CLÍNICA:
+ * ela garante que nenhum byte de negócio sai daqui sem rastro. Esta leitura não
+ * traz dado de clínica nenhuma — traz `couponId`, que é um identificador do
+ * Stripe, da nossa própria trilha. Auditar a leitura da trilha faria a tabela
+ * crescer descrevendo a si mesma, e a linha que importa (`coupons.reconciliation_viewed`,
+ * com o admin que pediu) já é gravada pela action ANTES de qualquer leitura.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ DÍVIDA REGISTRADA: `AdminAuditLog.action` NÃO TEM ÍNDICE
+ *
+ * O schema indexa `targetTenantId` e `createdAt`, não `action`. O `orderBy:
+ * createdAt desc` + `take` faz o Postgres usar o índice de data e parar cedo, o
+ * que segura o custo enquanto a tabela é pequena. Um índice em `action` (ou
+ * composto `[action, createdAt]`) é a correção certa — e exige migration, que
+ * este sprint não faz por decisão de escopo. Reportado, não resolvido em silêncio.
+ */
+export async function readCouponCreationIds(): Promise<Set<string>> {
+  const linhas = await prisma.adminAuditLog.findMany({
+    where: { action: "coupon.created" },
+    select: { metadata: true },
+    orderBy: { createdAt: "desc" },
+    take: RECONCILIACAO_MAX_LINHAS_AUDITORIA,
+  });
+
+  const ids = new Set<string>();
+  for (const linha of linhas) {
+    /*
+     * `metadata` é `Json?`: não tem tipo em runtime. Uma linha gravada por outra
+     * versão do código, ou por um caminho que não passou pela action, chega aqui
+     * como qualquer coisa — e é justamente essa linha que a reconciliação
+     * precisa NÃO confundir com um cruzamento válido. Só string entra no set.
+     */
+    const meta = linha.metadata;
+    if (typeof meta !== "object" || meta === null || Array.isArray(meta)) continue;
+    const couponId = (meta as Record<string, unknown>).couponId;
+    if (typeof couponId === "string" && couponId.length > 0) ids.add(couponId);
+  }
+  return ids;
+}

@@ -29,6 +29,7 @@ export * from "./legal";
 export * from "./contact";
 export * from "./support";
 export * from "./announcement";
+export * from "./coupon";
 export * from "./consent";
 export * from "./ports";
 export * from "./job";
