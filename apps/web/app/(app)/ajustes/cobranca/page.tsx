@@ -466,16 +466,32 @@ export default async function CobrancaPage({
                     proporcionalmente.
                   </p>
                 )}
+                {/*
+                 * B71 — o preço do assento extra vivia aqui SEM dizer onde
+                 * adquiri-lo, e não há tela de "comprar assento": o assento
+                 * nasce do convite (`/ajustes/usuarios`), que já mostra o
+                 * diálogo de consentimento com a nova mensalidade antes de
+                 * cobrar. Sem este ponteiro a pessoa procura a compra na
+                 * Cobrança, não acha, e conclui que a feature não existe.
+                 */}
                 {plan && extras === 0 && plan.extraDoctorCents && (
                   <p className="mt-1.5 text-xs text-muted">
                     Além dos inclusos: {formatBRL(plan.extraDoctorCents)}/mês por
-                    profissional.
+                    profissional. Para adicionar,{" "}
+                    <Link href="/ajustes/usuarios" className="underline underline-offset-2">
+                      convide em Usuários
+                    </Link>
+                    {" "}— o custo é confirmado antes.
                   </p>
                 )}
                 {plan && !plan.extraDoctorCents && (
                   <p className="mt-1.5 text-xs text-muted">
                     Este plano não aceita profissional adicional. Para crescer a
-                    equipe, troque de plano.
+                    equipe,{" "}
+                    <Link href="#trocar-de-plano" className="underline underline-offset-2">
+                      troque de plano
+                    </Link>
+                    .
                   </p>
                 )}
               </div>
@@ -509,22 +525,25 @@ export default async function CobrancaPage({
               prontuário — o portal não tem como ter nenhuma das duas
               conversas. Lá ficam cartão e faturas, que é o que ele faz bem.
             */}
-            <SubscriptionManager
-              currentPlan={planId}
-              interval={subscription?.billingInterval === "year" ? "year" : "month"}
-              currentPeriodEndISO={subscription?.currentPeriodEnd?.toISOString() ?? null}
-              cancelScheduled={cancelAgendado}
-              scheduledChange={
-                trocaAgendada
-                  ? {
-                      toPlan: trocaAgendada.toPlan,
-                      effectiveAtISO: trocaAgendada.effectiveAt?.toISOString() ?? null,
-                    }
-                  : null
-              }
-              inactiveSeats={assentosInativos}
-              planMenor={planMenorQueCabe}
-            />
+            {/* B71 — alvo do "troque de plano" da linha de assento extra. */}
+            <div id="trocar-de-plano" className="scroll-mt-24">
+              <SubscriptionManager
+                currentPlan={planId}
+                interval={subscription?.billingInterval === "year" ? "year" : "month"}
+                currentPeriodEndISO={subscription?.currentPeriodEnd?.toISOString() ?? null}
+                cancelScheduled={cancelAgendado}
+                scheduledChange={
+                  trocaAgendada
+                    ? {
+                        toPlan: trocaAgendada.toPlan,
+                        effectiveAtISO: trocaAgendada.effectiveAt?.toISOString() ?? null,
+                      }
+                    : null
+                }
+                inactiveSeats={assentosInativos}
+                planMenor={planMenorQueCabe}
+              />
+            </div>
 
             <form action={openCustomerPortal}>
               <Button type="submit" variant="secondary">
