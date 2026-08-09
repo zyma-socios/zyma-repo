@@ -120,7 +120,11 @@ destino antes de aplicar):
    precisa ter rodado e passado. Aqui **toda** feature que toca paciente,
    prontuário, documento, upload ou pagamento sobe `verificar-seguranca`
    para full — não é opcional por modo de sessão. Gate vermelho ou sem
-   relatório bloqueia o fechamento.
+   relatório bloqueia o fechamento. **O relatório é um arquivo**, escrito
+   por quem RODOU o gate: `docs/gates/<sprint>-<gate>.md`, com data,
+   veredito, o que foi exercido e os achados. O `:` do nome do gate vira
+   `-` (`4-verificar-seguranca-full.md`) — `:` é ilegal em nome de arquivo
+   no Windows. Relato em conversa não é relatório.
 3. **Trabalhe pela SPEC**: implemente a feature designada, com seus casos
    alternativos e acceptance criteria. Escopo fora da SPEC = perguntar antes.
 4. **Git**: padrão da skill `boas-praticas-git-codigo` — branch própria
@@ -132,7 +136,10 @@ destino antes de aplicar):
 6. **UI**: só tokens do design system; estados completos (loading, vazio,
    erro, sucesso); mobile ~375px verificado; autoauditoria com
    `conserta-design-ruim` + `acessibilidade` antes do PR. Dashboard e painel
-   admin passam pela skill `design-dashboards` (blueprint antes de código).
+   admin passam pela skill `design-dashboards` (blueprint antes de código)
+   **uma vez por redesenho de painel, não por sprint**: ela desenha o
+   CONJUNTO das telas, e sprint que acrescenta seção a um painel já
+   desenhado herda o blueprint em vez de refazê-lo.
 7. **Fim de tarefa**: acceptance criteria RODADOS, `progress` da SPEC
    atualizado, docs tocadas se contrato mudou.
 
