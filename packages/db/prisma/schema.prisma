@@ -182,7 +182,7 @@ model member {
   /// mesmo aí os registros que a pessoa assinou permanecem.
   seatState     SeatState @default(ACTIVE)
   seatChangedAt DateTime?
-  /// Por que o assento mudou (ex.: "downgrade para SOLO em 21/07").
+  /// Por que o assento mudou (ex.: "troca de plano para SOLO").
   seatReason    String?
 
   user         user         @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -158,8 +158,13 @@ export async function POST(req: NextRequest) {
    * PASSO 3 da troca de plano (Épico 21, 1.3.6): agora que o Stripe CONFIRMOU
    * o plano novo, as desativações escolhidas pela clínica são aplicadas.
    *
-   * Este é o único ponto do sistema que desativa assento. A UI só registra a
-   * intenção — se o Stripe tivesse falhado lá atrás, nada teria mudado aqui.
+   * ⚠️ Este NÃO é mais o único ponto do sistema que desativa assento — era, até
+   * o B70. Quando a troca é IMEDIATA (upgrade), `confirmPlanChange` chama
+   * `applyPendingPlanChange` na hora (`lib/actions/plan-change.ts`), porque
+   * esperar o webhook deixava a escolha da clínica sem efeito visível. Este
+   * caminho segue valendo para a troca AGENDADA, que é quando o Stripe confirma
+   * depois. Os dois convergem na mesma função, que é idempotente de propósito:
+   * o webhook pode chegar depois de o imediato já ter aplicado.
    *
    * Best-effort e pós-commit: falhar em desativar deixa alguém com acesso a
    * mais, que é recuperável; derrubar o webhook deixaria a assinatura local

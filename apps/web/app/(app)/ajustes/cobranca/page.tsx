@@ -463,7 +463,11 @@ export default async function CobrancaPage({
                       {formatBRL(extrasMensalCents)}/mês
                     </strong>
                     . Removendo alguém, o assento cai e o Stripe credita
-                    proporcionalmente.
+                    proporcionalmente.{" "}
+                    <Link href="/ajustes/usuarios" className="underline underline-offset-2">
+                      Adicionar outro em Usuários
+                    </Link>
+                    .
                   </p>
                 )}
                 {/*
@@ -473,6 +477,13 @@ export default async function CobrancaPage({
                  * diálogo de consentimento com a nova mensalidade antes de
                  * cobrar. Sem este ponteiro a pessoa procura a compra na
                  * Cobrança, não acha, e conclui que a feature não existe.
+                 *
+                 * ⚠️ O ponteiro precisa existir nos DOIS ramos, e a primeira
+                 * correção só cobriu este (`extras === 0`). Quem JÁ tem assento
+                 * extra cai no ramo de cima e caía no MESMO beco, uma casa
+                 * adiante — com o agravante de ser alguém que já demonstrou que
+                 * compra assento. Por isso o texto de lá fala em "outro", não em
+                 * adicionar o primeiro.
                  */}
                 {plan && extras === 0 && plan.extraDoctorCents && (
                   <p className="mt-1.5 text-xs text-muted">
