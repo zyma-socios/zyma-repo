@@ -16,6 +16,8 @@ import {
   PLAN_IDS,
   SUPPORT_STATUS_AGUARDANDO,
   ZERO_ENTITLEMENTS,
+  type SuspensionReason,
+  type TenantSuspensionView,
   avisoNoAr,
   clinicaNoSegmento,
   decodeEntitlementValue,
@@ -2534,4 +2536,244 @@ export async function readCouponCreationIds(): Promise<Set<string>> {
     if (typeof couponId === "string" && couponId.length > 0) ids.add(couponId);
   }
   return ids;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * SUSPENSÃO DE CLÍNICA (Sprint 8, D61–D66)
+ * ══════════════════════════════════════════════════════════════════════════
+ *
+ * O lado do BANCO da operação. O lado do Stripe é `stripe-admin.ts`, e a ORDEM
+ * entre os dois é decisão da action — não deste arquivo. Ver o docblock de
+ * `suspendTenant`.
+ */
+
+/** A clínica não existe (id de link velho, ou removida). 404 na action. */
+export class SuspensionTenantNotFoundError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Clínica não encontrada: ${tenantId}`);
+    this.name = "SuspensionTenantNotFoundError";
+  }
+}
+
+/**
+ * Já existe suspensão aberta para esta clínica.
+ *
+ * Nasce do índice único parcial (`P2002`), não de um `SELECT` prévio — e a
+ * diferença importa: entre ler e gravar cabe outra requisição, e é justamente o
+ * duplo-submit que a idempotência da D61 precisa cobrir. Quem decide é o banco.
+ */
+export class TenantAlreadySuspendedError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Clínica já está suspensa: ${tenantId}`);
+    this.name = "TenantAlreadySuspendedError";
+  }
+}
+
+/** Reativar algo que não está suspenso. Sai do CAS com `count === 0`. */
+export class TenantNotSuspendedError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Clínica não está suspensa: ${tenantId}`);
+    this.name = "TenantNotSuspendedError";
+  }
+}
+
+/**
+ * O que a action precisa saber ANTES de falar com o Stripe.
+ *
+ * ⚠️ LEITURA DE OPERAÇÃO, NÃO DE APRESENTAÇÃO — e por isso não tem linha de
+ * auditoria própria. O resultado nunca sai do servidor: existe só para a action
+ * montar a chamada ao Stripe. A trilha do ato é `tenant.suspended` (ou
+ * `tenant.suspension_partial`), gravada quando a operação de fato acontece.
+ * Auditar esta leitura produziria uma linha por clique que ainda nem decidiu
+ * suspender.
+ */
+export async function readSubscriptionForSuspension(
+  tenantId: string,
+): Promise<{ existe: boolean; stripeSubId: string | null }> {
+  const org = await prisma.organization.findUnique({
+    where: { id: tenantId },
+    select: { id: true },
+  });
+  if (!org) return { existe: false, stripeSubId: null };
+
+  const sub = await prisma.subscription.findUnique({
+    where: { tenantId },
+    select: { stripeSubId: true },
+  });
+
+  // `stripeSubId` é nullable no schema, e a clínica pode nem ter assinatura
+  // (onboarding, INCOMPLETE). Os dois casos viram `null` aqui, e `null` NÃO é
+  // erro: significa "não há cobrança para pausar". Tratar como falha deixaria
+  // sem suspender justamente a clínica que nunca pagou.
+  return { existe: true, stripeSubId: sub?.stripeSubId ?? null };
+}
+
+/**
+ * Grava a suspensão e a trilha, atomicamente.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A ORDEM (Stripe primeiro, isto depois) É DA ACTION — E NÃO É INTUITIVA
+ *
+ * O instinto é escrever local e depois integrar. Aqui isso produz exatamente o
+ * desfecho que a D61 existe para impedir:
+ *
+ *   banco primeiro + Stripe fora → clínica SEM ACESSO e SENDO COBRADA
+ *   Stripe primeiro + banco fora → clínica COM ACESSO e sem ser cobrada
+ *
+ * O segundo é ruim; o primeiro é o pior desfecho possível de uma ação nossa, e o
+ * próximo passo do cliente é chargeback, não chamado. Falha-se para o lado
+ * recuperável.
+ *
+ * ⚠️ Quando ESTA função falha depois de o Stripe já ter pausado, o estado fica
+ * meio-aplicado — e isso não pode ser silencioso (mesma família do B70). Quem
+ * chama registra `tenant.suspension_partial` com os dois identificadores.
+ *
+ * A atomicidade é a mesma garantia de `writeEntitlementOverride`: ou a suspensão
+ * E o rastro entram juntos, ou nada entra.
+ */
+export async function suspendTenant(input: {
+  adminUserId: string;
+  tenantId: string;
+  reason: SuspensionReason;
+  caseRef?: string;
+  /** O que foi pausado no Stripe; `null` = não havia assinatura. */
+  stripeSubId: string | null;
+}): Promise<{ suspensionId: string; suspendedAt: Date }> {
+  const { adminUserId, tenantId, reason, caseRef, stripeSubId } = input;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const org = await tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { id: true },
+      });
+      if (!org) throw new SuspensionTenantNotFoundError(tenantId);
+
+      const row = await tx.tenantSuspension.create({
+        data: { tenantId, reason, suspendedByAdminId: adminUserId, stripeSubId },
+        select: { id: true, suspendedAt: true },
+      });
+
+      await recordAdminAudit(
+        {
+          adminUserId,
+          action: "tenant.suspended",
+          targetTenantId: tenantId,
+          // Só CÓDIGO e identificadores. Nenhum campo aqui aceita prosa — ver o
+          // comentário da literal em `admin-audit.ts`.
+          metadata: {
+            suspensionId: row.id,
+            reason,
+            caseRef: caseRef ?? null,
+            stripeSubId,
+            cobrancaPausada: stripeSubId !== null,
+          },
+        },
+        tx,
+      );
+
+      return { suspensionId: row.id, suspendedAt: row.suspendedAt };
+    });
+  } catch (error) {
+    // P2002 = violação de índice único. Nesta tabela só existe um: o parcial de
+    // suspensão aberta. Traduzir para erro de NEGÓCIO é o que deixa a action
+    // devolver 409 em vez de 500 — e é o caminho normal do duplo-submit.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      throw new TenantAlreadySuspendedError(tenantId);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Fecha a suspensão aberta e grava a trilha.
+ *
+ * O CAS é `updateMany` condicionado a `reactivatedAt: null` — o mesmo molde de
+ * `applyPendingPlanChange` (`apps/web/lib/plan-change.ts`). `count === 0`
+ * significa que não havia suspensão aberta: ou nunca houve, ou outro admin
+ * reativou primeiro. Nos dois casos a resposta certa é recusar, e não "reativar
+ * de novo" — que é o que um `update` por id faria, em silêncio.
+ *
+ * ⚠️ A ORDEM DA REATIVAÇÃO É INVERSA à da suspensão: a action retoma a cobrança
+ * PRIMEIRO e devolve o acesso depois. O raciocínio é o mesmo ao contrário — se a
+ * cobrança falhar ao voltar, a clínica segue sem acesso e sem ser cobrada, que é
+ * recuperável; devolver acesso com a cobrança parada é dar o produto de graça
+ * sem ninguém saber.
+ */
+export async function reactivateTenant(input: {
+  adminUserId: string;
+  tenantId: string;
+}): Promise<{ reactivatedAt: Date }> {
+  const { adminUserId, tenantId } = input;
+  const agora = new Date();
+
+  return prisma.$transaction(async (tx) => {
+    const reivindicada = await tx.tenantSuspension.updateMany({
+      where: { tenantId, reactivatedAt: null },
+      data: { reactivatedAt: agora, reactivatedByAdminId: adminUserId },
+    });
+    if (reivindicada.count === 0) throw new TenantNotSuspendedError(tenantId);
+
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "tenant.reactivated",
+        targetTenantId: tenantId,
+        metadata: { reactivatedAt: agora.toISOString() },
+      },
+      tx,
+    );
+
+    return { reactivatedAt: agora };
+  });
+}
+
+/**
+ * A suspensão ABERTA de uma clínica, ou `null`.
+ *
+ * Sem auditoria própria pelo mesmo motivo de `readSubscriptionForSuspension`:
+ * é chamada DENTRO de leituras que já auditam (`client.viewed`,
+ * `organizations.listed`), e uma linha extra por chamada afogaria a trilha na
+ * própria rotina de abrir a tela.
+ */
+export async function readActiveSuspension(
+  tenantId: string,
+): Promise<TenantSuspensionView | null> {
+  const row = await prisma.tenantSuspension.findFirst({
+    where: { tenantId, reactivatedAt: null },
+    select: {
+      id: true,
+      tenantId: true,
+      reason: true,
+      suspendedAt: true,
+      stripeSubId: true,
+    },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    reason: row.reason,
+    suspendedAtISO: row.suspendedAt.toISOString(),
+    stripeSubId: row.stripeSubId,
+  };
+}
+
+/**
+ * Quais dos `tenantIds` estão suspensos AGORA. Uma query para a lista inteira —
+ * a alternativa (uma por linha) é o N+1 clássico numa tela que já pagina.
+ */
+export async function readActiveSuspensionsFor(
+  tenantIds: string[],
+): Promise<Set<string>> {
+  if (tenantIds.length === 0) return new Set();
+  const rows = await prisma.tenantSuspension.findMany({
+    where: { tenantId: { in: tenantIds }, reactivatedAt: null },
+    select: { tenantId: true },
+  });
+  return new Set(rows.map((r) => r.tenantId));
 }

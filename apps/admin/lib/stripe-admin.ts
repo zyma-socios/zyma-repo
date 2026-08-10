@@ -1002,3 +1002,108 @@ async function listStripeCouponsSemCodigo(
 
   return { rows, varreduraCompleta };
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * SUSPENSÃO DE CLÍNICA (Sprint 8, D61) — pausar e retomar a COBRANÇA
+ * ══════════════════════════════════════════════════════════════════════════
+ *
+ * Até aqui esta porta era somente-leitura sobre assinatura: ela criava Price e
+ * mexia em cupom, mas nunca tocou a `Subscription` de um cliente. A D61 mudou
+ * isso — o dono classificou como inaceitável cortar o acesso de uma clínica e
+ * continuar faturando —, e é a mudança mais delicada que o painel já recebeu:
+ * daqui em diante uma ação de operador altera a cobrança de um terceiro.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ A CHAVE RESTRITA PRECISA GANHAR `subscriptions.write` ANTES DE PRODUÇÃO
+ *
+ * O docblock do topo deste arquivo registra que a `STRIPE_ADMIN_RESTRICTED_KEY`
+ * de produção é least-privilege, "só Prices/Products/Subscription Schedules".
+ * Pausar cobrança é escrita em Subscription — permissão que aquela lista NÃO
+ * cobre.
+ *
+ * O modo de falhar é o pior possível: em DEV a chave é a `sk_test_` completa do
+ * web como stand-in (D8), então isto funciona aqui e quebraria SÓ em produção,
+ * com `auth` — a mesma família do problema dos GRANTs, que também só aparece do
+ * outro lado. Registrado no gate de segurança do sprint e em docs/BUGS.md.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE `behavior: "void"`, E NÃO `keep_as_draft`
+ *
+ * Esta é decisão de DINHEIRO, não de API, e as duas opções produzem faturas
+ * opostas quando a suspensão termina:
+ *
+ *   • `keep_as_draft` acumula as faturas do período pausado como rascunho e as
+ *     finaliza quando a cobrança volta. Ou seja: a clínica passa um mês sem
+ *     acesso e recebe a fatura desse mês ao ser reativada — exatamente o
+ *     desfecho que a D61 existe para impedir, só que adiado.
+ *   • `void` anula as faturas do período. A clínica não é cobrada pelo tempo em
+ *     que não teve o produto.
+ *
+ * Numa suspensão que depois se prove errada, `void` é o único que não deixa
+ * conta para trás. Não passamos `resumes_at`: a pausa dura até alguém reativar,
+ * nunca até uma data que ninguém lembra de conferir.
+ */
+
+/** O que aconteceu do lado do Stripe — a action precisa distinguir. */
+export type PausaDeCobranca =
+  | { pausada: true }
+  /**
+   * A assinatura não existe mais no Stripe (cancelada, ou id defasado da nossa
+   * cópia). NÃO é falha: não há cobrança para pausar, então a suspensão pode
+   * seguir. Bloquear aqui deixaria sem suspender justamente a clínica cuja
+   * assinatura já sumiu.
+   */
+  | { pausada: false; motivo: "assinatura_inexistente" };
+
+/**
+ * Pausa a cobrança de uma assinatura.
+ *
+ * `idempotencyKey` explícita, como manda o padrão deste arquivo — nunca
+ * `maxNetworkRetries`. Reenviar a MESMA operação devolve o mesmo resultado em
+ * vez de produzir uma segunda escrita.
+ */
+export async function pausarCobrancaDaAssinatura(input: {
+  stripeSubId: string;
+  idempotencyKey: string;
+}): Promise<PausaDeCobranca> {
+  const stripe = getStripe();
+  try {
+    await stripe.subscriptions.update(
+      input.stripeSubId,
+      { pause_collection: { behavior: "void" } },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return { pausada: true };
+  } catch (error) {
+    const erro = comoErroDoAdmin("Falha ao pausar a cobrança no Stripe.", error);
+    if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
+    throw erro;
+  }
+}
+
+/**
+ * Retoma a cobrança pausada.
+ *
+ * A API do Stripe desfaz a pausa com o valor VAZIO — `pause_collection: ""` —, e
+ * não com `null`. É o `Emptyable<T>` do SDK: `null` seria "não mexa neste
+ * campo", que faria a reativação passar sem erro e sem efeito, deixando a
+ * clínica com acesso de volta e a cobrança ainda parada. Silencioso e caro.
+ */
+export async function retomarCobrancaDaAssinatura(input: {
+  stripeSubId: string;
+  idempotencyKey: string;
+}): Promise<PausaDeCobranca> {
+  const stripe = getStripe();
+  try {
+    await stripe.subscriptions.update(
+      input.stripeSubId,
+      { pause_collection: "" },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return { pausada: true };
+  } catch (error) {
+    const erro = comoErroDoAdmin("Falha ao retomar a cobrança no Stripe.", error);
+    if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
+    throw erro;
+  }
+}

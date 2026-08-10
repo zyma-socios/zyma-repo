@@ -119,7 +119,30 @@ export type AdminAuditAction =
   | "coupons.reconciliation_viewed"
   | "coupon.created"
   | "coupon.creation_partial"
-  | "coupon.deactivated";
+  | "coupon.deactivated"
+  // Suspensão de clínica (Sprint 8, D61-D66). TRÊS literais, e o corte segue a
+  // mesma régua do cupom: o ato, o desfazer, e o meio-caminho.
+  //
+  // `tenant.suspended` é a ação mais destrutiva do painel — corta o acesso de uma
+  // clínica inteira ao próprio prontuário E pausa a cobrança dela. O metadata
+  // leva o CÓDIGO do motivo (enum fechado, D62), o `caseRef` quando houver, e o
+  // `stripeSubId` pausado. NUNCA prosa: esta trilha é append-only e vive para
+  // sempre, então um campo de texto livre aqui é um registro permanente escrito
+  // no calor de uma suspensão — e o lugar mais provável para alguém digitar nome
+  // de paciente sem perceber.
+  //
+  // ⚠️ `tenant.suspension_partial` é a literal que o B70 ensinou a existir, e
+  // aqui o estado que ela registra é o pior dos dois lados: o Stripe JÁ pausou a
+  // cobrança e a gravação do nosso lado falhou. A clínica fica COM acesso e SEM
+  // ser cobrada — divergência que não aparece em tela nenhuma, porque a tela lê
+  // o nosso banco, e no nosso banco a suspensão não existe. Sem esta linha o
+  // rastro seria só um `console.error`, que não se filtra por ação.
+  //
+  // Reusar `tenant.suspended` para o caso parcial seria pior que não registrar:
+  // faria a trilha AFIRMAR uma suspensão que o produto não tem.
+  | "tenant.suspended"
+  | "tenant.suspension_partial"
+  | "tenant.reactivated";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */
