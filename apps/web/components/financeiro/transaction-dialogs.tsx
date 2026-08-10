@@ -293,43 +293,60 @@ export function NewTransactionDialog({
 
 /* ── Baixa (total ou parcial) ─────────────────────────────────────────── */
 
+/**
+ * B68 — O DIÁLOGO É MONTADO POR ABERTURA, e a linha nunca é `null`.
+ *
+ * Este e o `EditTransactionDialog` nasciam sempre montados e sincronizavam os
+ * campos com uma guarda de estado derivado no corpo do render, cuja identidade
+ * era só o `row.id`:
+ *
+ *     if (row && row.id !== lastId) { setLastId(row.id); …preenche os campos… }
+ *
+ * O `row &&` é o que a tornava errada: ao FECHAR, `row` vira `null` e a guarda
+ * é pulada, então `lastId` continua guardando o id de quem acabou de sair.
+ * Reabrir A MESMA linha caía em `row.id === lastId` e não ressincronizava nada
+ * — a pessoa via o rascunho da sessão anterior (ou o valor velho, se a linha
+ * tinha mudado no servidor) apresentado como se fosse o dado atual, num módulo
+ * que mexe em dinheiro. Confirmar de novo regravava o velho por cima do novo.
+ *
+ * A cura é o pai (`ledger-list.tsx`) montar o diálogo só quando há alvo: a
+ * abertura vira montagem, e `useState` já é "sincronizar na montagem" sem
+ * guarda nenhuma. Não custa transição: o `Dialog` de `@repo/ui` só tem
+ * `data-[state=open]:animate-in` — não há animação de SAÍDA para cortar.
+ *
+ * O contrato com o pai é a prop não-nula: `row: FinanceTxRow`. Se alguém voltar
+ * a aceitar `null` aqui, o diálogo volta a viver montado e o defeito renasce.
+ */
 export function SettleDialog({
   row,
   accounts,
   onOpenChange,
 }: {
-  row: FinanceTxRow | null;
+  /** Linha alvo. Não-nula de propósito — ver o bloco acima (B68). */
+  row: FinanceTxRow;
   accounts: AccountOption[];
   onOpenChange: (o: boolean) => void;
 }) {
   const router = useRouter();
   const active = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
-  const [accountId, setAccountId] = useState<string>("");
-  const [method, setMethod] = useState<PaymentMethod>("PIX");
-  const [paidAt, setPaidAt] = useState(todayISO());
-  const [amount, setAmount] = useState("");
+  const [accountId, setAccountId] = useState(() => row.accountId ?? active[0]?.id ?? "");
+  const [method, setMethod] = useState<PaymentMethod>(row.method ?? "PIX");
+  const [paidAt, setPaidAt] = useState(todayISO);
+  const [amount, setAmount] = useState(() =>
+    (row.amountCents / 100).toFixed(2).replace(".", ","),
+  );
   const [loading, setLoading] = useState(false);
-
-  const [lastId, setLastId] = useState<string | null>(null);
-  if (row && row.id !== lastId) {
-    setLastId(row.id);
-    setAccountId(row.accountId ?? active[0]?.id ?? "");
-    setMethod(row.method ?? "PIX");
-    setPaidAt(todayISO());
-    setAmount((row.amountCents / 100).toFixed(2).replace(".", ","));
-  }
 
   const cents = parseMoneyInput(amount);
   const account = active.find((a) => a.id === accountId);
   const fee =
-    row?.type === "RECEITA" && method === "CARTAO" && account?.cardFeeBps && cents
+    row.type === "RECEITA" && method === "CARTAO" && account?.cardFeeBps && cents
       ? Math.round((cents * account.cardFeeBps) / 10_000)
       : 0;
-  const remainder = row && cents !== null ? row.amountCents - cents : 0;
+  const remainder = cents !== null ? row.amountCents - cents : 0;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!row) return;
     if (cents === null || cents === 0) return void toast.error("Informe um valor válido.");
     setLoading(true);
     const res = await settleTransaction({
@@ -347,14 +364,14 @@ export function SettleDialog({
   }
 
   return (
-    <Dialog open={!!row} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-text">
-            {row?.type === "DESPESA" ? "Registrar pagamento" : "Registrar recebimento"}
+            {row.type === "DESPESA" ? "Registrar pagamento" : "Registrar recebimento"}
           </DialogTitle>
           <DialogDescription>
-            {row ? `${row.description} · previsto ${brl(row.amountCents)}` : null}
+            {`${row.description} · previsto ${brl(row.amountCents)}`}
           </DialogDescription>
         </DialogHeader>
 
@@ -438,43 +455,35 @@ export function SettleDialog({
 
 /* ── Edição (PREVISTO; série: só esta vs esta e futuras) ──────────────── */
 
+/** Montado por abertura, com a linha alvo não-nula — ver `SettleDialog` (B68). */
 export function EditTransactionDialog({
   row,
   categories,
   accounts,
   onOpenChange,
 }: {
-  row: FinanceTxRow | null;
+  /** Linha alvo. Não-nula de propósito — ver o bloco do `SettleDialog` (B68). */
+  row: FinanceTxRow;
   categories: CategoryOption[];
   accounts: AccountOption[];
   onOpenChange: (o: boolean) => void;
 }) {
   const router = useRouter();
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
-  const [dueDate, setDueDate] = useState(todayISO());
-  const [categoryId, setCategoryId] = useState<string>("none");
-  const [accountId, setAccountId] = useState<string>("none");
+  const [description, setDescription] = useState(row.description);
+  const [amount, setAmount] = useState(() =>
+    (row.amountCents / 100).toFixed(2).replace(".", ","),
+  );
+  const [dueDate, setDueDate] = useState(() => row.dueDateISO.slice(0, 10));
+  const [categoryId, setCategoryId] = useState(row.categoryId ?? "none");
+  const [accountId, setAccountId] = useState(row.accountId ?? "none");
   const [scope, setScope] = useState<"uma" | "futuras">("uma");
   const [loading, setLoading] = useState(false);
 
-  const [lastId, setLastId] = useState<string | null>(null);
-  if (row && row.id !== lastId) {
-    setLastId(row.id);
-    setDescription(row.description);
-    setAmount((row.amountCents / 100).toFixed(2).replace(".", ","));
-    setDueDate(row.dueDateISO.slice(0, 10));
-    setCategoryId(row.categoryId ?? "none");
-    setAccountId(row.accountId ?? "none");
-    setScope("uma");
-  }
-
-  const kindCategories = categories.filter((c) => c.type === row?.type);
-  const showScope = !!row?.recurring && !!row?.groupId;
+  const kindCategories = categories.filter((c) => c.type === row.type);
+  const showScope = row.recurring && !!row.groupId;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!row) return;
     const cents = parseMoneyInput(amount);
     if (cents === null || cents === 0) return void toast.error("Informe um valor válido.");
     setLoading(true);
@@ -495,7 +504,7 @@ export function EditTransactionDialog({
   }
 
   return (
-    <Dialog open={!!row} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-text">Editar lançamento</DialogTitle>

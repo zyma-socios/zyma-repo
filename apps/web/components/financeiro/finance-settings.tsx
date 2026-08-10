@@ -374,43 +374,70 @@ export function FinanceSettings({
       {/* ── Preços por tipo (v1) ───────────────────────────────────────── */}
       <PricingCard initial={initialPricing} />
 
-      <AccountDialog target={accountTarget} onOpenChange={() => setAccountTarget(null)} />
-      <CategoryDialog target={categoryTarget} onOpenChange={() => setCategoryTarget(null)} />
-      <RuleDialog
-        target={ruleTarget}
-        professionals={professionals}
-        onOpenChange={() => setRuleTarget(null)}
-      />
+      {/*
+        B68: os três são MONTADOS por abertura, não escondidos com
+        `open={false}`. Ver o bloco no `AccountDialog` — aqui a guarda de
+        sincronia não estava errada por sorte (a identidade passava por `null`
+        ao fechar), mas era uma guarda a mais para manter certa em cada um dos
+        três, e a mesma classe de defeito já havia mordido os diálogos do
+        ledger. Montar por alvo tira o estado derivado do render inteiro.
+      */}
+      {accountTarget ? (
+        <AccountDialog target={accountTarget} onOpenChange={() => setAccountTarget(null)} />
+      ) : null}
+      {categoryTarget ? (
+        <CategoryDialog target={categoryTarget} onOpenChange={() => setCategoryTarget(null)} />
+      ) : null}
+      {ruleTarget ? (
+        <RuleDialog
+          target={ruleTarget}
+          professionals={professionals}
+          onOpenChange={() => setRuleTarget(null)}
+        />
+      ) : null}
     </div>
   );
 }
 
 /* ── Dialogs ──────────────────────────────────────────────────────────── */
 
+/**
+ * B68 — OS DIÁLOGOS DE AJUSTES SÃO MONTADOS POR ABERTURA.
+ *
+ * Os três (conta, categoria, regra) sincronizavam os campos com o alvo por uma
+ * guarda de estado derivado no corpo do render, com uma identidade composta
+ * (`null` fechado · `"new"` criando · o id editando). Ela funcionava — a
+ * identidade passava por `null` ao fechar, então reabrir a MESMA linha
+ * ressincronizava —, mas eram três guardas a manter certas, e a versão sem o
+ * `null` na identidade é justamente o defeito que mordeu os diálogos do ledger
+ * (`transaction-dialogs.tsx`, B68): lá `if (row && …)` pulava o fechamento e a
+ * reabertura da mesma linha trazia dado velho.
+ *
+ * Montar por alvo (`{accountTarget ? <AccountDialog … /> : null}`) elimina a
+ * classe inteira: abertura = montagem, e `useState` sincroniza na montagem sem
+ * guarda nenhuma. `target` chega não-nulo por contrato; `"new"` continua sendo
+ * o alvo do caminho de criação. Custo de transição: nenhum — o `Dialog` de
+ * `@repo/ui` só tem `data-[state=open]:animate-in`, não há animação de saída.
+ */
 function AccountDialog({
   target,
   onOpenChange,
 }: {
-  target: AccountRow | "new" | null;
+  /** Conta em edição ou `"new"`. Não-nulo: o pai monta só quando há alvo. */
+  target: AccountRow | "new";
   onOpenChange: (o: boolean) => void;
 }) {
   const router = useRouter();
-  const editing = target !== null && target !== "new" ? target : null;
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<AccountKind>("BANCO");
-  const [initial, setInitial] = useState("");
-  const [fee, setFee] = useState("");
+  const editing = target === "new" ? null : target;
+  const [name, setName] = useState(editing?.name ?? "");
+  const [kind, setKind] = useState<AccountKind>(editing?.kind ?? "BANCO");
+  const [initial, setInitial] = useState(() =>
+    editing ? (editing.initialCents / 100).toFixed(2) : "",
+  );
+  const [fee, setFee] = useState(() =>
+    editing?.cardFeeBps ? (editing.cardFeeBps / 100).toFixed(2) : "",
+  );
   const [loading, setLoading] = useState(false);
-
-  const [lastKey, setLastKey] = useState<string | null>(null);
-  const key = target === null ? null : target === "new" ? "new" : target.id;
-  if (key !== lastKey) {
-    setLastKey(key);
-    setName(editing?.name ?? "");
-    setKind(editing?.kind ?? "BANCO");
-    setInitial(editing ? (editing.initialCents / 100).toFixed(2) : "");
-    setFee(editing?.cardFeeBps ? (editing.cardFeeBps / 100).toFixed(2) : "");
-  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -436,7 +463,7 @@ function AccountDialog({
   }
 
   return (
-    <Dialog open={target !== null} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-text">
@@ -519,26 +546,22 @@ function AccountDialog({
   );
 }
 
+/** Montado por abertura, com alvo não-nulo — ver `AccountDialog` (B68). */
 function CategoryDialog({
   target,
   onOpenChange,
 }: {
-  target: CategoryRow | "new" | null;
+  /** Categoria em edição ou `"new"`. Não-nulo por contrato com o pai. */
+  target: CategoryRow | "new";
   onOpenChange: (o: boolean) => void;
 }) {
   const router = useRouter();
-  const editing = target !== null && target !== "new" ? target : null;
-  const [name, setName] = useState("");
-  const [type, setType] = useState<"RECEITA" | "DESPESA">("DESPESA");
+  const editing = target === "new" ? null : target;
+  const [name, setName] = useState(editing?.name ?? "");
+  const [type, setType] = useState<"RECEITA" | "DESPESA">(
+    editing && editing.type !== "TRANSFERENCIA" ? editing.type : "DESPESA",
+  );
   const [loading, setLoading] = useState(false);
-
-  const [lastKey, setLastKey] = useState<string | null>(null);
-  const key = target === null ? null : target === "new" ? "new" : target.id;
-  if (key !== lastKey) {
-    setLastKey(key);
-    setName(editing?.name ?? "");
-    setType(editing && editing.type !== "TRANSFERENCIA" ? editing.type : "DESPESA");
-  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -556,7 +579,7 @@ function CategoryDialog({
   }
 
   return (
-    <Dialog open={target !== null} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-text">
@@ -614,34 +637,31 @@ function CategoryDialog({
   );
 }
 
+/** Montado por abertura, com alvo não-nulo — ver `AccountDialog` (B68). */
 function RuleDialog({
   target,
   professionals,
   onOpenChange,
 }: {
-  target: RuleRow | "new" | null;
+  /** Regra em edição ou `"new"`. Não-nulo por contrato com o pai. */
+  target: RuleRow | "new";
   professionals: ProfessionalOption[];
   onOpenChange: (o: boolean) => void;
 }) {
   const router = useRouter();
-  const editing = target !== null && target !== "new" ? target : null;
-  const [professionalId, setProfessionalId] = useState("");
-  const [mode, setMode] = useState<PayoutMode>("PERCENTUAL");
-  const [percent, setPercent] = useState("");
-  const [fixed, setFixed] = useState("");
-  const [base, setBase] = useState<PayoutBase>("BRUTO");
+  const editing = target === "new" ? null : target;
+  const [professionalId, setProfessionalId] = useState(
+    editing?.professionalId ?? professionals[0]?.id ?? "",
+  );
+  const [mode, setMode] = useState<PayoutMode>(editing?.mode ?? "PERCENTUAL");
+  const [percent, setPercent] = useState(() =>
+    editing?.percentBps ? (editing.percentBps / 100).toFixed(2) : "",
+  );
+  const [fixed, setFixed] = useState(() =>
+    editing?.fixedCents ? (editing.fixedCents / 100).toFixed(2) : "",
+  );
+  const [base, setBase] = useState<PayoutBase>(editing?.base ?? "BRUTO");
   const [loading, setLoading] = useState(false);
-
-  const [lastKey, setLastKey] = useState<string | null>(null);
-  const key = target === null ? null : target === "new" ? "new" : target.id;
-  if (key !== lastKey) {
-    setLastKey(key);
-    setProfessionalId(editing?.professionalId ?? (professionals[0]?.id ?? ""));
-    setMode(editing?.mode ?? "PERCENTUAL");
-    setPercent(editing?.percentBps ? (editing.percentBps / 100).toFixed(2) : "");
-    setFixed(editing?.fixedCents ? (editing.fixedCents / 100).toFixed(2) : "");
-    setBase(editing?.base ?? "BRUTO");
-  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -676,7 +696,7 @@ function RuleDialog({
   }
 
   return (
-    <Dialog open={target !== null} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-text">
