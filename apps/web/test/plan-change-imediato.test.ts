@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * O CAMINHO `immediate` DE `confirmPlanChange` — B69 e B70.
+ * `confirmPlanChange` — B69 e B70 no caminho `immediate`, B77 na porta.
  *
  * Os dois bugs moram na mesma dúzia de linhas, e os dois passavam despercebidos
  * pela asserção óbvia: "a action chamou o Stripe?" respondia ✓ no código
@@ -224,7 +224,15 @@ vi.mock("@repo/db", () => {
   };
 });
 
-function criarMedico(userId: string, role = "MEDICO") {
+/**
+ * Membro da clínica com assento ativo, SEM presumir que é médico.
+ *
+ * Existe separado do `criarMedico` por causa do B77: a secretária com papel
+ * `ADMIN` conta como gestão e **não** aparece na lista de profissionais. Sem
+ * poder criar essa pessoa, o caso que separa "contar de `member`" de "contar de
+ * `preview.professionals`" não é escrevível.
+ */
+function criarMembro(userId: string, role: string) {
   h.membros.push({
     id: `m_${userId}`,
     userId,
@@ -235,6 +243,10 @@ function criarMedico(userId: string, role = "MEDICO") {
     seatReason: null,
   });
   h.usuarios.push({ id: userId, name: `Dr. ${userId}`, email: `${userId}@clinica.test` });
+}
+
+function criarMedico(userId: string, role = "MEDICO") {
+  criarMembro(userId, role);
 }
 
 const { confirmPlanChange } = await import("@/lib/actions/plan-change");
@@ -339,5 +351,91 @@ describe("B70 — o upgrade imediato desativa quem foi escolhido", () => {
     await applyPendingPlanChange(TENANT, "CLINICA");
 
     expect(h.membros.every((m) => m.seatState === "ACTIVE")).toBe(true);
+  });
+});
+
+/**
+ * B77 — A PORTA PERGUNTA SOBRE O CONJUNTO, NÃO SOBRE A PESSOA.
+ *
+ * A guarda antiga avaliava `lastAdmin = ehAdmin && adminsAtivos <= 1`, um por
+ * um. Com DOIS admins ativos nenhum dos dois é "o último", então os dois
+ * passavam e a clínica ficaria sem gestão.
+ *
+ * ⚠️ Por que aqui e não no arquivo `.db`: o bug é da PORTA (`confirmPlanChange`),
+ * e a porta decide a partir do preview — que é montado dos mesmos dados que o
+ * dublê já serve. Não há efeito em banco para observar: o desfecho correto é
+ * **não escrever nada**. O arquivo `.db` prova o outro lado da invariante (o
+ * `selecionarAlvos` da aplicação, B73) e continua sendo o lugar dele; duplicar
+ * aqui custaria um banco por um teste que não precisa de um.
+ *
+ * O caso 2 é obrigatório: sem ele, "consertar" tornando qualquer admin
+ * inelegível deixaria o caso 1 verde.
+ */
+describe("B77 — a porta recusa a seleção que leva TODA a gestão", () => {
+  /** 12 médicos para CLINICA (teto 10): `requires_choice`, exige escolher 2. */
+  function clinicaApertada(adminsMedicos: string[]) {
+    for (const id of adminsMedicos) criarMedico(id, "ADMIN,MEDICO");
+    for (let i = 1; i <= 12 - adminsMedicos.length; i += 1) criarMedico(`med_${i}`);
+  }
+
+  it("dois admins ativos, os dois marcados: RECUSA e não escreve nada", async () => {
+    clinicaApertada(["u_admin", "adm_2"]);
+
+    const res = await confirmPlanChange({
+      toPlan: "CLINICA",
+      interval: "month",
+      deactivateUserIds: ["u_admin", "adm_2"],
+    });
+
+    // A asserção que o código antigo reprova: nenhum dos dois é `lastAdmin`,
+    // então a guarda per-pessoa deixava passar.
+    expect(res.ok).toBe(false);
+    expect(res.ok === false && res.error).toMatch(/gestão/);
+
+    // Recusa é ANTES do Stripe e antes da intenção: nada mudou na clínica.
+    expect(h.chamadasStripe).toHaveLength(0);
+    expect(h.intencoes).toHaveLength(0);
+    expect(h.membros.every((m) => m.seatState === "ACTIVE")).toBe(true);
+  });
+
+  it("dois admins ativos, só um marcado: PASSA", async () => {
+    // Contraponto do caso acima. Se a correção fosse "admin não pode ser
+    // desativado", este teste é quem reprova.
+    clinicaApertada(["u_admin", "adm_2"]);
+
+    const res = await confirmPlanChange({
+      toPlan: "CLINICA",
+      interval: "month",
+      deactivateUserIds: ["u_admin", "med_10"],
+    });
+
+    expect(res).toEqual({ ok: true });
+    const porId = new Map(h.membros.map((m) => [m.userId, m.seatState]));
+    expect(porId.get("u_admin")).toBe("INACTIVE");
+    expect(porId.get("med_10")).toBe("INACTIVE");
+    // Sobrou gestão — que é a única coisa que a invariante exige.
+    expect(porId.get("adm_2")).toBe("ACTIVE");
+  });
+
+  it("a gestão coberta por quem NÃO é médico também conta: PASSA", async () => {
+    /*
+     * A armadilha da contagem. `preview.professionals` sai dos MÉDICOS, então a
+     * secretária com papel ADMIN não está lá — mas ela administra a clínica.
+     * Contar admins a partir da lista de profissionais faria esta troca ser
+     * recusada, trocando permissividade por bloqueio.
+     */
+    clinicaApertada(["u_admin"]);
+    criarMembro("sec_1", "ADMIN");
+
+    const res = await confirmPlanChange({
+      toPlan: "CLINICA",
+      interval: "month",
+      deactivateUserIds: ["u_admin", "med_10"],
+    });
+
+    expect(res).toEqual({ ok: true });
+    const porId = new Map(h.membros.map((m) => [m.userId, m.seatState]));
+    expect(porId.get("u_admin")).toBe("INACTIVE");
+    expect(porId.get("sec_1")).toBe("ACTIVE");
   });
 });
