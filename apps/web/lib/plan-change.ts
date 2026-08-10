@@ -204,6 +204,34 @@ function activeAdminIds(
   );
 }
 
+/**
+ * A gestão ativa da clínica, lida do banco — o que a PORTA precisa para
+ * responder "sobra admin depois de tirar TODOS os marcados?" (B77).
+ *
+ * ⚠️ Existe porque a resposta NÃO pode sair de `PlanChangePreview`. As duas
+ * populações são diferentes: `professionals` é montado a partir dos MÉDICOS
+ * (ver `listProfessionalsWithPending`), e gestão não é privilégio de médico —
+ * uma secretária com papel `ADMIN` conta como gestão e não aparece naquela
+ * lista. Contar de lá SUBCONTARIA os admins e passaria a recusar troca
+ * legítima: trocaria um bug de permissividade por um de bloqueio, que é pior,
+ * porque trava a clínica inteira em vez de exigir dois cliques a mais.
+ *
+ * Fica aqui, sobre `activeAdminIds`, para que continue existindo UMA definição
+ * de "admin ativo" — a mesma do `lastAdmin` do preview e a mesma do
+ * `selecionarAlvos` da aplicação (B73). Três leitores, um predicado.
+ *
+ * Lê de `member` com `organizationId` explícito: a tabela é da camada de auth
+ * e não tem policy de RLS (ver `20260721221656_seats_and_plan_change`), então
+ * quem isola por clínica aqui é o `where`.
+ */
+export async function activeAdminIdsOf(tenantId: string): Promise<Set<string>> {
+  const members = await prisma.member.findMany({
+    where: { organizationId: tenantId },
+    select: { userId: true, role: true, seatState: true },
+  });
+  return activeAdminIds(members);
+}
+
 function countBy(ids: (string | null)[]): Map<string, number> {
   const map = new Map<string, number>();
   for (const id of ids) {

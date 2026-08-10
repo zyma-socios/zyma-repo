@@ -7,6 +7,7 @@ import { z } from "zod";
 import { requireAppContext } from "@/lib/app-context";
 import { billingProviders, buildPayment, getSubscription } from "@/lib/billing";
 import {
+  activeAdminIdsOf,
   applyPendingPlanChange,
   previewPlanChange,
   type PlanChangePreview,
@@ -145,6 +146,44 @@ export async function confirmPlanChange(input: unknown): Promise<ActionResult> {
         error:
           `${p.name} tem ${pendencia} item(ns) de trabalho clínico pendente. ` +
           "Só quem conduziu a consulta pode revisar e assinar: desativando agora, esse trabalho fica preso. Confirme explicitamente para continuar.",
+      };
+    }
+  }
+
+  /*
+   * B77 — a mesma invariante, agora perguntada sobre o CONJUNTO.
+   *
+   * O `lastAdmin` do laço acima responde "ESTA pessoa é a última?". Com DOIS
+   * admins ativos nenhum dos dois é o último, então dava para mandar os dois em
+   * `deactivateUserIds` e a porta aceitava — deixando a clínica sem ninguém que
+   * pudesse administrá-la. A pergunta certa é "sobra admin depois de tirar
+   * TODOS os marcados?", e é esta.
+   *
+   * As duas coexistem de propósito: a individual nomeia a pessoa (mensagem
+   * melhor no caso comum) e é o que a UI usa para desabilitar a caixa; esta é a
+   * rede que faltava.
+   *
+   * ⚠️ A contagem vem de `activeAdminIdsOf` (tabela `member`), NÃO de
+   * `preview.professionals` — gestão não é privilégio de médico, e contar da
+   * lista de profissionais recusaria troca legítima de clínica cuja gestão
+   * inclui quem não atende. O porquê inteiro está no docblock daquela função.
+   *
+   * E isto NÃO substitui o `selecionarAlvos` da aplicação (B73): no fim de
+   * ciclo a intenção espera até um mês, e a equipe muda nesse intervalo. Porta
+   * e aplicação checam o mesmo, em momentos diferentes.
+   */
+  if (alvos.size > 0) {
+    const gestaoAtiva = await activeAdminIdsOf(ctx.tenantId);
+    const gestaoRestante = [...gestaoAtiva].filter((id) => !alvos.has(id)).length;
+    // `size > 0` de propósito: clínica que JÁ está sem gestão ativa chegou
+    // assim por outro caminho, e recusar aqui não devolve nenhum admin — só
+    // travaria a troca de plano por um estado que esta action não conserta.
+    if (gestaoAtiva.size > 0 && gestaoRestante === 0) {
+      return {
+        ok: false,
+        error:
+          "Os profissionais selecionados incluem toda a gestão da clínica. " +
+          "A clínica não pode ficar sem gestão: mantenha pelo menos uma pessoa com acesso de gestão.",
       };
     }
   }
