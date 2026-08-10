@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import {
   Breadcrumb,
@@ -73,19 +74,28 @@ export function PageHeader({
       {breadcrumb && breadcrumb.length > 0 ? (
         <Breadcrumb>
           <BreadcrumbList>
+            {/*
+              O separador é IRMÃO do item, nunca filho.
+
+              `BreadcrumbItem` e `BreadcrumbSeparator` são os dois `<li>`, e
+              aninhá-los produz `<li>` dentro de `<li>` — HTML inválido que o
+              React reporta como erro de hidratação. O molde correto já existia
+              em `apps/web/components/dashboard/page-header.tsx:53`; foi ele que
+              esta versão deveria ter espelhado desde o começo.
+            */}
             {breadcrumb.map((crumb, i) => (
-              <BreadcrumbItem key={`${crumb.label}-${i}`}>
-                {crumb.href ? (
-                  <>
+              <Fragment key={`${crumb.label}-${i}`}>
+                {i > 0 ? <BreadcrumbSeparator /> : null}
+                <BreadcrumbItem>
+                  {crumb.href ? (
                     <BreadcrumbLink asChild>
                       <Link href={crumb.href}>{crumb.label}</Link>
                     </BreadcrumbLink>
-                    <BreadcrumbSeparator />
-                  </>
-                ) : (
-                  <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
-                )}
-              </BreadcrumbItem>
+                  ) : (
+                    <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                  )}
+                </BreadcrumbItem>
+              </Fragment>
             ))}
           </BreadcrumbList>
         </Breadcrumb>

@@ -17,6 +17,7 @@ import {
 import { parseCouponsListState } from "./_components/coupons-list-url";
 import { CouponsAnuncio } from "./_components/coupons-anuncio";
 import { CouponsOrfaos } from "./_components/coupons-orfaos";
+import { PlanosTabs } from "./_components/planos-tabs";
 
 /**
  * Tela de planos (US7, Feature 6.5) — e, desde o sprint 4, a casa da seção de
@@ -67,85 +68,109 @@ export default async function PlanosPage({
 
   const result = await getPlanCatalog();
 
+  /*
+   * A aba inicial vem do SERVIDOR: link com recorte de cupons abre nos cupons.
+   * `trilha` (a pilha de cursores da paginação) conta — é o parâmetro que
+   * sobrevive a um "Próxima" sem filtro nenhum.
+   */
+  const temRecorteDeCupons =
+    cupons.estado !== "todos" ||
+    cupons.validade !== "todas" ||
+    cupons.trilha.length > 0;
+
   return (
-    <div className="flex flex-col gap-10">
-      <div className="flex flex-col gap-6">
-        {/*
-          Sem contagem no cabeçalho, e é decisão, não esquecimento.
+    <div className="flex flex-col gap-6">
+      {/*
+        Sem contagem no cabeçalho, e é decisão, não esquecimento.
 
-          As outras três listagens do painel mostram o total do recorte. Aqui o
-          total NÃO EXISTE para ser mostrado: a lista de cupons é paginada por
-          cursor sobre o Stripe, que não devolve contagem — sabê-la exigiria
-          varrer a conta inteira, que é justamente o que a reconciliação faz, com
-          teto de páginas e rate limit disputado com o checkout dos clientes
-          pagantes. A `NotaDeRecorte` da seção já diz quantos estão visíveis e de
-          quantos na página, que é a verdade disponível. Ver o caso alternativo
-          da SPEC: contagem que exige leitura nova não é deste sprint.
-        */}
-        <PageHeader
-          title="Planos"
-          description="Catálogo comercial da Zyma: preço e capacidades por plano. Editar o preço cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa cópia — assinaturas ativas continuam no preço antigo."
-        />
+        As outras três listagens do painel mostram o total do recorte. Aqui o
+        total NÃO EXISTE para ser mostrado: a lista de cupons é paginada por
+        cursor sobre o Stripe, que não devolve contagem — sabê-la exigiria varrer
+        a conta inteira, que é justamente o que a reconciliação faz, com teto de
+        páginas e rate limit disputado com o checkout dos clientes pagantes. A
+        `NotaDeRecorte` da seção já diz quantos estão visíveis e de quantos na
+        página, que é a verdade disponível. Ver o caso alternativo da SPEC:
+        contagem que exige leitura nova não é deste sprint.
+      */}
+      <PageHeader
+        title="Planos"
+        description="Catálogo comercial da Zyma e os cupons de desconto do Stripe. Editar o preço cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa cópia — assinaturas ativas continuam no preço antigo."
+      />
 
-        {!result.ok ? (
-          <ErrorState message={result.error} />
-        ) : (
+      <PlanosTabs
+        abaInicial={temRecorteDeCupons ? "cupons" : "catalogo"}
+        catalogo={
+          !result.ok ? (
+            <ErrorState message={result.error} />
+          ) : (
+            <div className="flex flex-col gap-6">
+              {result.data.map((entry) => (
+                <PlanCard key={entry.plan} entry={entry} />
+              ))}
+            </div>
+          )
+        }
+        cupons={
           <div className="flex flex-col gap-6">
-            {result.data.map((entry) => (
-              <PlanCard key={entry.plan} entry={entry} />
-            ))}
+            {/*
+              A região viva ENVOLVE o `<Suspense>` em vez de ser irmã dele, e a
+              diferença é o que faz o desfecho ser anunciado.
+
+              Ela continua fora da `key` (o requisito de sempre: uma região viva
+              que nasce junto com o próprio texto não anuncia nada). O que mudou
+              é que ela também é o PROVEDOR do canal por onde a seção publica o
+              resultado — "Página 2: 12 cupons nesta página" — de dentro da
+              fronteira para fora dela. Ver o docblock de `CouponsAnuncio`.
+
+              A `key` amarra a fronteira ao recorte: sem ela, trocar de filtro ou
+              de página reusaria a árvore suspensa e a tabela antiga ficaria na
+              tela sem skeleton nenhum enquanto o Stripe responde — parada,
+              parecendo já ter respondido. Com ela, cada recorte novo mostra o
+              próprio carregando.
+            */}
+            <CouponsAnuncio>
+              <Suspense
+                key={`${cupons.estado}|${cupons.validade}|${cupons.ord}|${cupons.trilha.join(",")}`}
+                fallback={<CouponsSectionSkeleton />}
+              >
+                <CouponsSection state={cupons} />
+              </Suspense>
+            </CouponsAnuncio>
+
+            {/*
+              ⚠️ A RECONCILIAÇÃO FICA FORA DA `key`, E ISSO É CUSTO, NÃO
+              ARRUMAÇÃO.
+
+              Ela morava aninhada dentro de `CouponsSection`, ou seja, dentro da
+              fronteira acima. Cada clique de "Próxima", cada troca de filtro e
+              cada `router.refresh()` mudava a key, remontava a árvore e
+              disparava uma varredura NOVA na conta do Stripe — a mesma cota de
+              rate limit que o checkout dos clientes pagantes usa, gasta para
+              responder de novo uma pergunta que não mudou.
+
+              Aqui ela é um componente de cliente em posição fixa: o React nunca
+              o remonta, então a varredura acontece uma vez por carga de página.
+              E ela continua APARECENDO sozinha, sem botão de "procurar" — a
+              mitigação de D51 é a tela MOSTRAR o órfão.
+
+              ⚠️ É por isto também que a aba usa `forceMount` (ver
+              `planos-tabs.tsx`): aba que desmonta o painel inativo dispararia
+              uma varredura nova a cada clique, desfazendo esta decisão em
+              silêncio.
+
+              ⚠️ `getStripeMode()` aqui é uma DÍVIDA DE CONTRATO, e está
+              reportada. `listCoupons()` devolve `modo` na resposta;
+              `listOrphanCoupons()` não — então o único jeito de o bloco saber
+              para qual dashboard apontar (`/test` × produção) sem voltar para
+              dentro da fronteira é a página ler o modo. É leitura de
+              CONFIGURAÇÃO (derivada do prefixo da chave, sem
+              rede, sem auditoria, sem rate limit), não acesso a dado. Quando `modo`
+              entrar em `ListOrphanCouponsResult`, este import sai.
+            */}
+            <CouponsOrfaos modo={getStripeMode()} />
           </div>
-        )}
-      </div>
-
-      {/*
-        A região viva ENVOLVE o `<Suspense>` em vez de ser irmã dele, e a
-        diferença é o que faz o desfecho ser anunciado.
-
-        Ela continua fora da `key` (o requisito de sempre: uma região viva que
-        nasce junto com o próprio texto não anuncia nada). O que mudou é que ela
-        também é o PROVEDOR do canal por onde a seção publica o resultado —
-        "Página 2: 12 cupons nesta página" — de dentro da fronteira para fora
-        dela. Ver o docblock de `CouponsAnuncio`.
-
-        A `key` amarra a fronteira ao recorte: sem ela, trocar de filtro ou de
-        página reusaria a árvore suspensa e a tabela antiga ficaria na tela sem
-        skeleton nenhum enquanto o Stripe responde — parada, parecendo já ter
-        respondido. Com ela, cada recorte novo mostra o próprio carregando.
-      */}
-      <CouponsAnuncio>
-        <Suspense
-          key={`${cupons.estado}|${cupons.validade}|${cupons.ord}|${cupons.trilha.join(",")}`}
-          fallback={<CouponsSectionSkeleton />}
-        >
-          <CouponsSection state={cupons} />
-        </Suspense>
-      </CouponsAnuncio>
-
-      {/*
-        ⚠️ A RECONCILIAÇÃO FICA FORA DA `key`, E ISSO É CUSTO, NÃO ARRUMAÇÃO.
-
-        Ela morava aninhada dentro de `CouponsSection`, ou seja, dentro da
-        fronteira acima. Cada clique de "Próxima", cada troca de filtro e cada
-        `router.refresh()` mudava a key, remontava a árvore e disparava uma
-        varredura NOVA na conta do Stripe — a mesma cota de rate limit que o
-        checkout dos clientes pagantes usa, gasta para responder de novo uma
-        pergunta que não mudou.
-
-        Aqui ela é um componente de cliente em posição fixa: o React nunca o
-        remonta, então a varredura acontece uma vez por carga de página. E ela
-        continua APARECENDO sozinha, sem botão de "procurar" — a mitigação de
-        D51 é a tela MOSTRAR o órfão.
-
-        ⚠️ `getStripeMode()` aqui é uma DÍVIDA DE CONTRATO, e está reportada.
-        `listCoupons()` devolve `modo` na resposta; `listOrphanCoupons()` não —
-        então o único jeito de o bloco saber para qual dashboard apontar
-        (`/test` × produção) sem voltar para dentro da fronteira é a página ler
-        o modo. É leitura de CONFIGURAÇÃO (derivada do prefixo da chave, sem
-        rede, sem auditoria, sem rate limit), não acesso a dado. Quando `modo`
-        entrar em `ListOrphanCouponsResult`, este import sai.
-      */}
-      <CouponsOrfaos modo={getStripeMode()} />
+        }
+      />
     </div>
   );
 }
