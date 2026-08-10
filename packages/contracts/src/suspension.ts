@@ -107,18 +107,48 @@ const CaseRefSchema = z
     "use só letras, números e . _ / # - (é uma referência, não uma descrição)",
   );
 
+/**
+ * Carimbo do instante em que a confirmação foi montada, em ISO. É o material da
+ * `idempotencyKey` da chamada ao Stripe, e a semântica é a MESMA que o sprint 4
+ * estabeleceu para cupom (D60):
+ *
+ *   • RETRY do mesmo submit reenvia o carimbo IDÊNTICO → mesma chave → o Stripe
+ *     devolve o resultado da primeira chamada em vez de pausar de novo;
+ *   • VOLTAR na etapa 1 e reconfirmar é uma confirmação NOVA → carimbo novo.
+ *
+ * Sem ele, a chave teria de ser derivada só do `tenantId` — e aí uma segunda
+ * suspensão legítima (depois de uma reativação) reusaria a chave da primeira e
+ * seria engolida pelo Stripe como duplicata.
+ */
+const CarimboSchema = z.string().datetime();
+
 export const SuspendTenantSchema = z.object({
   tenantId: z.string().min(1),
   reason: SuspensionReasonSchema,
   /** Opcional: nem toda suspensão nasce de um caso formal. */
   caseRef: CaseRefSchema.optional(),
+  criadoEm: CarimboSchema,
 });
 export type SuspendTenantInput = z.infer<typeof SuspendTenantSchema>;
 
 export const ReactivateTenantSchema = z.object({
   tenantId: z.string().min(1),
+  criadoEm: CarimboSchema,
 });
 export type ReactivateTenantInput = z.infer<typeof ReactivateTenantSchema>;
+
+/**
+ * A chave de idempotência das duas operações. Determinística e composta no
+ * SERVIDOR — o cliente manda o carimbo, nunca a chave, senão ele escolheria a
+ * identidade da operação.
+ */
+export function suspensionIdempotencyKey(
+  operacao: "pausar" | "retomar",
+  tenantId: string,
+  criadoEm: string,
+): string {
+  return `tenant-${operacao}-${tenantId}-${criadoEm}`;
+}
 
 /* ── O estado, como as duas pontas o leem ─────────────────────────────── */
 

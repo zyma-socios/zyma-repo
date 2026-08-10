@@ -4,6 +4,7 @@ import {
   prisma,
   Prisma,
   recordAdminSupportReply,
+  resolveTenantAdminEmails,
   searchTermVariants,
   type AdminSupportReplyPorts,
   type SubscriptionStatus,
@@ -2698,11 +2699,18 @@ export async function suspendTenant(input: {
  * reativou primeiro. Nos dois casos a resposta certa é recusar, e não "reativar
  * de novo" — que é o que um `update` por id faria, em silêncio.
  *
- * ⚠️ A ORDEM DA REATIVAÇÃO É INVERSA à da suspensão: a action retoma a cobrança
- * PRIMEIRO e devolve o acesso depois. O raciocínio é o mesmo ao contrário — se a
- * cobrança falhar ao voltar, a clínica segue sem acesso e sem ser cobrada, que é
- * recuperável; devolver acesso com a cobrança parada é dar o produto de graça
- * sem ninguém saber.
+ * ⚠️ A ORDEM DA REATIVAÇÃO É A INVERSA da suspensão: esta função PRIMEIRO
+ * (devolve o acesso), Stripe depois (retoma a cobrança).
+ *
+ * As duas ordens obedecem à MESMA regra, e não a duas regras opostas: a clínica
+ * nunca pode ficar sem acesso E sendo cobrada. Aplicando isso aos dois sentidos:
+ *
+ *   suspender  → Stripe primeiro. Se o banco falhar: pausada, acesso intacto.
+ *   reativar   → banco primeiro.  Se o Stripe falhar: acesso de volta, pausada.
+ *
+ * Nos dois casos o estado meio-aplicado deixa a clínica COM acesso e SEM ser
+ * cobrada — ruim para nós, nunca para ela. Inverter qualquer uma das duas
+ * produz o desfecho que a D61 existe para impedir.
  */
 export async function reactivateTenant(input: {
   adminUserId: string;
@@ -2776,4 +2784,39 @@ export async function readActiveSuspensionsFor(
     select: { tenantId: true },
   });
   return new Set(rows.map((r) => r.tenantId));
+}
+
+/**
+ * Os DEMAIS admins, para o aviso da D64 — com e-mail, que `readAdminUsers` não
+ * traz (lá só o nome importa, para o seletor de responsável do suporte).
+ *
+ * `exceptAdminId` sai da lista de propósito: quem suspendeu não precisa de aviso
+ * do que acabou de fazer, e receber a própria ação de volta treina a pessoa a
+ * filtrar o alerta — que é o oposto do que a D64 quer.
+ */
+export async function readAdminUsersParaAviso(
+  exceptAdminId: string,
+): Promise<{ id: string; nome: string; email: string }[]> {
+  const admins = await prisma.adminUser.findMany({
+    where: { id: { not: exceptAdminId } },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, email: true },
+  });
+  return admins.map((a) => ({ id: a.id, nome: a.name, email: a.email }));
+}
+
+/**
+ * Quem avisar na CLÍNICA. Delega para `@repo/db` — e a delegação é a regra, não
+ * conveniência.
+ *
+ * Resolver isto aqui exigiria `$queryRaw` sobre a view `support_reply_recipient`
+ * (a única leitura de e-mail que a D59 permitiu, no lugar do `GRANT SELECT ON
+ * "user"`), e SQL cru é justamente o que `check-admin-access.mjs` reprova no
+ * painel. O módulo estreito em `packages/db/src/tenant-notice.ts` é o mesmo
+ * caminho que `recordAdminSupportReply` abriu no sprint 3.
+ */
+export async function resolverAvisoDaClinica(
+  tenantId: string,
+): Promise<{ emails: string[]; clinicName: string | null }> {
+  return resolveTenantAdminEmails(tenantId);
 }
