@@ -116,7 +116,29 @@ vi.mock("@repo/db", () => {
       return true;
     });
 
+  /*
+   * O delegate de `member`, servido por DOIS caminhos de propósito: o cliente
+   * base (`previewPlanChange`/`listProfessionalsWithPending` continuam lendo por
+   * lá) e o `tx` da transação, para onde a DESATIVAÇÃO migrou no B74. Um objeto
+   * só para os dois evita que o dublê responda diferente conforme a porta.
+   */
+  const memberDelegate = {
+    findMany: async ({ where }: { where: Record<string, unknown> }) => membrosDe(where),
+    updateMany: async ({
+      where,
+      data,
+    }: {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    }) => {
+      const alvos = membrosDe(where);
+      for (const m of alvos) Object.assign(m, data);
+      return { count: alvos.length };
+    },
+  };
+
   const tx = {
+    member: memberDelegate,
     subscription: {
       update: async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(h.assinatura, data);
@@ -156,6 +178,27 @@ vi.mock("@repo/db", () => {
         if (linha) Object.assign(linha, data);
         return linha;
       },
+      /*
+       * O compare-and-swap do B72. O dublê PRECISA honrar o `status` do `where`
+       * — se ele ignorasse a condição e atualizasse por id, a idempotência
+       * pareceria funcionar aqui mesmo com o CAS quebrado, que é exatamente o
+       * tipo de falso verde que levou a prova do B70 para o banco de verdade.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        const alvos = h.intencoes.filter((i) => {
+          if (where.id && i.id !== where.id) return false;
+          if (where.status && i.status !== where.status) return false;
+          return true;
+        });
+        for (const linha of alvos) Object.assign(linha, data);
+        return { count: alvos.length };
+      },
     },
     auditLog: {
       create: async ({ data }: { data: { action: string; metadata: unknown } }) => {
@@ -171,20 +214,7 @@ vi.mock("@repo/db", () => {
 
   return {
     prisma: {
-      member: {
-        findMany: async ({ where }: { where: Record<string, unknown> }) => membrosDe(where),
-        updateMany: async ({
-          where,
-          data,
-        }: {
-          where: Record<string, unknown>;
-          data: Record<string, unknown>;
-        }) => {
-          const alvos = membrosDe(where);
-          for (const m of alvos) Object.assign(m, data);
-          return { count: alvos.length };
-        },
-      },
+      member: memberDelegate,
       user: {
         findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
           h.usuarios.filter((u) => where.id.in.includes(u.id)),
