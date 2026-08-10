@@ -19,13 +19,36 @@ import { defineConfig } from "vitest/config";
  * `jsx: "preserve"`, que o esbuild sozinho não sabe transformar.
  *
  * ─────────────────────────────────────────────────────────────────────────
- * O QUE ESTE RUNNER NÃO É
+ * O QUE ESTE RUNNER NÃO É — E A EXCEÇÃO NOMINAL
  *
- * Não é runner de integração: nada aqui deve tocar banco ou rede. Os testes de
- * banco moram em `packages/db/test`, atrás do gate `RUN_DB_TESTS=1`, e
- * continuam lá. Como a raiz do vitest é o próprio `apps/web`, o `include`
- * abaixo não alcança outro pacote do monorepo — rodar `test` aqui não arrasta
- * a suíte de ninguém.
+ * A regra continua: este é um runner de COMPONENTE, em jsdom. Teste novo não
+ * toca banco nem rede, e o lugar dos testes de banco é `packages/db/test`,
+ * atrás do gate `RUN_DB_TESTS=1`. Como a raiz do vitest é o próprio `apps/web`,
+ * o `include` abaixo não alcança outro pacote do monorepo — rodar `test` aqui
+ * não arrasta a suíte de ninguém.
+ *
+ * A EXCEÇÃO, e ela é nominal — hoje um arquivo só:
+ *
+ *   • `test/plan-change-aplicacao.db.test.ts` (B70)
+ *
+ * Ele abre com `// @vitest-environment node`, roda atrás do MESMO gate
+ * `RUN_DB_TESTS=1` e fala com o banco de dev de verdade. Não é preguiça de
+ * colocar no lugar certo: `lib/plan-change.ts` abre com `import "server-only"`
+ * e importa `@/lib/clinical-access` e `@/lib/observability`. O stub de
+ * `server-only` e o alias `@/` só existem NESTE arquivo de config, e
+ * `packages/db` não depende de `web` (a direção é a inversa — inverter
+ * quebraria a fronteira de módulo do `docs/arquitetura-mvp.md`). Verificado na
+ * marra: de `packages/db/test` o import morre na linha 1 com "Cannot find
+ * package 'server-only'". É falha dura, não preferência de organização.
+ *
+ * A função que aquele arquivo cobre é a única que TIRA ACESSO DE MÉDICO, e até
+ * o B70 ela nunca havia tocado um Postgres em teste nenhum — só dublês. Por
+ * isso a exceção existe.
+ *
+ * ⚠️ Antes de acrescentar OUTRO teste de banco aqui: se o alvo não tem a mesma
+ * amarra (`server-only` + alias `@/`), ele é alcançável de `packages/db/test` e
+ * é lá que deve morar. A exceção é para o que não cabe, não para o que dá
+ * preguiça de mudar de lugar.
  */
 const raizDoApp = fileURLToPath(new URL(".", import.meta.url)).replace(/\\/g, "/");
 
