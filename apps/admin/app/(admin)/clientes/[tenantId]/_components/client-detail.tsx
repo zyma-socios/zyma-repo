@@ -1,11 +1,14 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { CreditCard, Sparkles, Users, Wallet } from "lucide-react";
+import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { Badge } from "@repo/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
+import { initials } from "@repo/ui/initials";
 import {
   ENTITLEMENTS,
   ENTITLEMENT_KEYS,
   PLANS,
+  formatBRL,
   type EntitlementSource,
   type PlanId,
 } from "@repo/contracts";
@@ -14,15 +17,17 @@ import type {
   ClientDetailData,
   EstimatedApiCost,
 } from "@/lib/actions/clients";
+import { KpiCard, KpiGrid } from "../../../_components/kpi-card";
+import { PageHeader } from "../../../_components/page-header";
 import { StatusBadge } from "../../_components/status-badge";
-import { EntitlementEditor } from "./entitlement-editor";
 import { ApiCostBlock } from "./api-cost-block";
+import { ClientTabs } from "./client-tabs";
+import { EntitlementEditor } from "./entitlement-editor";
 
 /**
- * Detalhe do cliente (US3, Feature 4.4): organização, assinatura, assentos, uso
- * do período, entitlements resolvidos e histórico de plano.
+ * Detalhe do cliente (US3, Feature 4.4) — REDESENHADO no sprint 5.
  *
- * Dois cuidados que a SPEC/PRD cravam e a tela honra:
+ * Dois cuidados que a SPEC/PRD cravam e a tela continua honrando:
  *   - uso `null` vira "sem uso registrado neste período", NUNCA "0" — zero
  *     enganoso e ausência de registro são coisas diferentes para decidir ação;
  *   - entitlement mostra o VALOR e a ORIGEM (plano/exceção/padrão), com a exceção
@@ -30,6 +35,38 @@ import { ApiCostBlock } from "./api-cost-block";
  *
  * A auditoria (`client.viewed`, US4) já foi gravada na camada de dados quando
  * esta página foi montada — a tela NÃO audita nada.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O QUE O SPRINT 5 MUDOU, E CONTRA QUE CRÍTICA
+ *
+ * O dono, na conferência visual de 06/08: *"a página do cliente continua bem
+ * fraca, sendo necessário scrollar para baixo e parecer um mosaico de cards sem
+ * sentido. Seria interessante ser similar à própria página de paciente
+ * específica"*. Isso é autoridade de redesenho, não gosto do agente da vez — e a
+ * referência que ele deu é viva, no mesmo monorepo
+ * (`apps/web/app/(app)/pacientes/[id]`). As sete diferenças que a SPEC nomeou,
+ * uma a uma:
+ *
+ * (1) HERO DE IDENTIDADE. CNPJ, slug e data de cadastro ERAM a identidade do
+ *     tenant e estavam sepultados no primeiro card. Agora são a linha de
+ *     metadados ao lado do nome, com avatar de iniciais e o selo de status.
+ * (2) AÇÕES NO TOPO. "Editar exceção" era a ÚNICA ação de mutação da tela e
+ *     ficava no rodapé do 6º de 7 cards — o operador rolava tudo para achar o
+ *     único botão que faz algo. Subiu para o `PageHeader`. ⚠️ O componente subiu
+ *     INTEIRO: motivo obrigatório e escrita em `AdminAuditLog` vão junto. Mudar
+ *     de lugar é design; perder a auditoria é regressão de segurança.
+ * (3) ABAS COM ESTADO NA URL. Ver `client-tabs.tsx`.
+ * (4) FAIXA DE MÉTRICAS. "Uso do período", "Assentos" e o custo de API gastavam
+ *     um Card inteiro cada para exibir UM número, e o custo ficava longe dos
+ *     outros dois. É a origem literal da sensação de mosaico.
+ * (5) COLUNA SECUNDÁRIA na visão geral, como a ficha de paciente.
+ * (6) LISTAS COM TETO E ESCAPE. A visão geral mostra só as EXCEÇÕES (não as 8
+ *     capacidades) e as 3 últimas mudanças de plano, com link para a lista
+ *     inteira. Antes, "Capacidades" iterava `ENTITLEMENT_KEYS` inteiro e
+ *     "Histórico de plano" não tinha limite: o scroll crescia conforme o cliente
+ *     envelhecia.
+ * (7) BREADCRUMB PADRONIZADO. O link "Voltar para clientes" estava duplicado à
+ *     mão, com as classes copiadas, em `page.tsx` E aqui.
  */
 
 const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
@@ -38,6 +75,11 @@ const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
   year: "numeric",
   timeZone: "America/Sao_Paulo",
 });
+
+const NUM_FMT = new Intl.NumberFormat("pt-BR");
+
+/** Quantas mudanças de plano aparecem na visão geral antes do "ver todas". */
+const HISTORICO_NA_VISAO_GERAL = 3;
 
 function formatDate(date: Date | null | undefined): string {
   return date ? DATE_FMT.format(date) : "—";
@@ -88,53 +130,233 @@ export function ClientDetail({
   const { organization, subscription, planChangeHistory, memberCount, usage, entitlements } =
     data;
 
+  const historicoRecente = planChangeHistory.slice(0, HISTORICO_NA_VISAO_GERAL);
+
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <Link
-          href="/clientes"
-          className="inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-        >
-          <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
-          Voltar para clientes
-        </Link>
-      </div>
+      <PageHeader
+        breadcrumb={[{ label: "Clientes", href: "/clientes" }, { label: organization.name }]}
+        media={
+          // `aria-hidden`: as iniciais são um atalho VISUAL para o nome que
+          // aparece ao lado. Sem isto o leitor de tela anuncia "S L" e em
+          // seguida "Clínica São Lucas" — ruído que não informa nada.
+          <Avatar aria-hidden className="size-11">
+            <AvatarFallback>{initials(organization.name)}</AvatarFallback>
+          </Avatar>
+        }
+        title={organization.name}
+        badge={<StatusBadge status={subscription?.status ?? null} />}
+        meta={
+          <>
+            <span className="font-mono text-xs">{organization.slug}</span>
+            <span aria-hidden>·</span>
+            <span>CNPJ {organization.cnpj ?? "não informado"}</span>
+            <span aria-hidden>·</span>
+            <span>desde {formatDate(organization.createdAt)}</span>
+          </>
+        }
+        actions={
+          <EntitlementEditor
+            tenantId={organization.id}
+            currentValues={entitlements.values}
+          />
+        }
+      />
 
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-h1 text-text">{organization.name}</h1>
-        <StatusBadge status={subscription?.status ?? null} />
-      </header>
+      <FaixaDeMetricas
+        usage={usage}
+        memberCount={memberCount}
+        assentosCobrados={subscription?.quantity ?? null}
+        apiCostCurrent={apiCostCurrent}
+        apiCostPrevious={apiCostPrevious}
+      />
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Section title="Organização">
-          <FieldList>
-            <Field label="Nome">{organization.name}</Field>
-            <Field label="Identificador (slug)">{organization.slug}</Field>
-            <Field label="CNPJ">{organization.cnpj ?? "—"}</Field>
-            <Field label="Cadastrada em">{formatDate(organization.createdAt)}</Field>
-          </FieldList>
+      <ClientTabs
+        visaoGeral={
+          <VisaoGeral
+            entitlements={entitlements}
+            subscription={subscription}
+            historico={historicoRecente}
+            historicoTotal={planChangeHistory.length}
+          />
+        }
+        assinatura={
+          <AbaAssinatura
+            subscription={subscription}
+            apiCostCurrent={apiCostCurrent}
+            apiCostPrevious={apiCostPrevious}
+          />
+        }
+        capacidades={<AbaCapacidades entitlements={entitlements} />}
+        historico={<AbaHistorico historico={planChangeHistory} />}
+      />
+    </div>
+  );
+}
+
+/* ── (4) Faixa de métricas ────────────────────────────────────────────── */
+
+/**
+ * Os quatro números que respondem "como está este cliente", lado a lado e na
+ * mesma altura — em vez de um Card de meia largura por inteiro.
+ *
+ * O custo é o único com comparação, e é comparação REAL: `getEstimatedApiCost`
+ * já é chamado para o período atual E o anterior pela página. Os outros três
+ * são estados de agora e não têm com o que comparar — a mesma regra do Início.
+ */
+function FaixaDeMetricas({
+  usage,
+  memberCount,
+  assentosCobrados,
+  apiCostCurrent,
+  apiCostPrevious,
+}: {
+  usage: ClientDetailData["usage"];
+  memberCount: number;
+  assentosCobrados: number | null;
+  apiCostCurrent: AdminActionResult<EstimatedApiCost>;
+  apiCostPrevious: AdminActionResult<EstimatedApiCost>;
+}) {
+  const custoAtual = apiCostCurrent.ok && apiCostCurrent.data.available ? apiCostCurrent.data : null;
+  const custoAnterior =
+    apiCostPrevious.ok && apiCostPrevious.data.available ? apiCostPrevious.data : null;
+
+  return (
+    <KpiGrid columns={4}>
+      <KpiCard
+        label="Consultas com IA"
+        icon={Sparkles}
+        // `null` é ausência de registro, não zero. A distinção decide ação: uma
+        // clínica sem uso registrado pode não ter começado; uma com 0 usou o
+        // produto e não usou a IA.
+        value={usage.aiConsultsCount === null ? "—" : NUM_FMT.format(usage.aiConsultsCount)}
+        valueMuted={usage.aiConsultsCount === null}
+        hint={
+          usage.aiConsultsCount === null
+            ? `Sem uso registrado em ${periodLabel(usage.period)}`
+            : periodLabel(usage.period)
+        }
+      />
+      <KpiCard
+        label="Custo estimado"
+        icon={Wallet}
+        value={custoAtual ? formatBRL(custoAtual.estimatedTotalCents) : "Não configurado"}
+        valueMuted={!custoAtual}
+        hint={custoAtual ? "estimativa, não valor medido" : undefined}
+        delta={
+          custoAtual && custoAnterior
+            ? {
+                atual: custoAtual.estimatedTotalCents,
+                anterior: custoAnterior.estimatedTotalCents,
+                base: `vs ${periodLabel(custoAnterior.period)}`,
+                formato: "percentual",
+                // Mesma armadilha do Início: custo subindo pode ser bom (a
+                // clínica está usando) ou ruim. A direção vai rotulada.
+                tone: "neutro",
+                nota: { subiu: "mais uso de IA", caiu: "menos uso de IA" },
+              }
+            : undefined
+        }
+        semComparacao={
+          !custoAtual
+            ? "Defina ADMIN_AVG_COST_CENTS_PER_CONSULT para estimar."
+            : undefined
+        }
+      />
+      <KpiCard
+        label="Membros"
+        icon={Users}
+        value={NUM_FMT.format(memberCount)}
+        hint="pessoas na clínica"
+      />
+      <KpiCard
+        label="Assentos cobrados"
+        icon={CreditCard}
+        value={assentosCobrados === null ? "—" : NUM_FMT.format(assentosCobrados)}
+        valueMuted={assentosCobrados === null}
+        hint={assentosCobrados === null ? "sem assinatura" : "quantity da assinatura"}
+      />
+    </KpiGrid>
+  );
+}
+
+/* ── (5) Visão geral: coluna principal + secundária ───────────────────── */
+
+function VisaoGeral({
+  entitlements,
+  subscription,
+  historico,
+  historicoTotal,
+}: {
+  entitlements: ClientDetailData["entitlements"];
+  subscription: ClientDetailData["subscription"];
+  historico: ClientDetailData["planChangeHistory"];
+  historicoTotal: number;
+}) {
+  const excecoes = ENTITLEMENT_KEYS.filter(
+    (key) => entitlements.sources[key] === "override",
+  );
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+      <div className="flex flex-col gap-4">
+        <Section title="Exceções em vigor">
+          {excecoes.length === 0 ? (
+            <div className="flex flex-col gap-3">
+              <p className="text-small text-text-2">
+                Nenhuma exceção — este cliente segue exatamente o plano.
+              </p>
+              <VerTodasAsCapacidades />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <ul className="flex flex-col divide-y divide-border">
+                {excecoes.map((key) => (
+                  <EntitlementRow
+                    key={key}
+                    chave={key}
+                    entitlements={entitlements}
+                    destacar
+                  />
+                ))}
+              </ul>
+              <VerTodasAsCapacidades />
+            </div>
+          )}
         </Section>
 
+        <Section title="Últimas mudanças de plano">
+          {historicoTotal === 0 ? (
+            <p className="text-small text-text-2">Nenhuma mudança de plano registrada.</p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <ul className="flex flex-col divide-y divide-border">
+                {historico.map((change) => (
+                  <PlanChangeRow key={change.id} change={change} />
+                ))}
+              </ul>
+              {historicoTotal > historico.length ? (
+                <LinkDeAba href="?tab=historico">
+                  Ver todas ({NUM_FMT.format(historicoTotal)})
+                </LinkDeAba>
+              ) : null}
+            </div>
+          )}
+        </Section>
+      </div>
+
+      <aside className="flex flex-col gap-4">
         <Section title="Assinatura">
           {subscription ? (
             <FieldList>
               <Field label="Plano">{planName(subscription.plan as PlanId | null)}</Field>
-              <Field label="Status">
-                <StatusBadge status={subscription.status} />
-              </Field>
               <Field label="Cobrança">{intervalLabel(subscription.billingInterval)}</Field>
               <Field label="Próxima cobrança">
                 {formatDate(subscription.currentPeriodEnd)}
               </Field>
-              <Field label="Assentos cobrados">{subscription.quantity}</Field>
               {subscription.cancelAtPeriodEnd ? (
                 <Field label="Cancelamento">Agendado para o fim do ciclo</Field>
               ) : null}
-              <Field label="Price (Stripe)">
-                <span className="break-all font-mono text-xs text-text-2">
-                  {subscription.priceId}
-                </span>
-              </Field>
             </FieldList>
           ) : (
             <p className="text-small text-text-2">
@@ -142,100 +364,190 @@ export function ClientDetail({
             </p>
           )}
         </Section>
+      </aside>
+    </div>
+  );
+}
 
-        <Section title="Uso do período">
-          <p className="text-overline uppercase text-text-2">
-            {periodLabel(usage.period)} · consultas com IA
-          </p>
-          {usage.aiConsultsCount === null ? (
-            <p className="mt-1 text-small text-text-2">
-              Sem uso registrado neste período.
-            </p>
-          ) : (
-            <p className="mt-1 text-h2 tabular-nums text-text">
-              {usage.aiConsultsCount}
-            </p>
-          )}
-        </Section>
+function VerTodasAsCapacidades() {
+  return <LinkDeAba href="?tab=capacidades">Ver todas as capacidades</LinkDeAba>;
+}
 
-        <Section title="Assentos">
-          <p className="text-overline uppercase text-text-2">Membros na clínica</p>
-          <p className="mt-1 text-h2 tabular-nums text-text">{memberCount}</p>
-        </Section>
-      </div>
+/**
+ * O escape das listas com teto. É um `<Link>` de verdade (navegação leve do App
+ * Router) e não um botão que troca estado local: o `?tab=` precisa entrar na URL
+ * para a seção continuar linkável, que é o critério da tela.
+ */
+function LinkDeAba({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex min-h-11 items-center self-start rounded-sm text-small font-medium text-primary transition-colors hover:text-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+    >
+      {children} →
+    </Link>
+  );
+}
 
-      <ApiCostBlock current={apiCostCurrent} previous={apiCostPrevious} />
+/* ── Aba: assinatura e cobrança ───────────────────────────────────────── */
 
-      <Section title="Capacidades (entitlements)">
-        <p className="-mt-1 mb-3 text-small text-text-2">
-          Valor em vigor por capacidade e de onde ele vem. Exceções deste cliente
-          aparecem destacadas.
-        </p>
-        <ul className="flex flex-col divide-y divide-border">
-          {ENTITLEMENT_KEYS.map((key) => {
-            const source = entitlements.sources[key];
-            const isOverride = source === "override";
-            const reason = entitlements.overrides.find((o) => o.key === key)?.reason;
-            return (
-              <li
-                key={key}
-                className={`flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                  isOverride ? "-mx-3 rounded-md bg-warning/10 px-3" : ""
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="text-small font-medium text-text">{ENTITLEMENTS[key].label}</p>
-                  {isOverride && reason ? (
-                    <p className="mt-0.5 text-xs text-text-2">Motivo: {reason}</p>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-small tabular-nums text-text">
-                    {ENTITLEMENTS[key].format(entitlements.values[key])}
-                  </span>
-                  <Badge variant={isOverride ? "warning" : "neutral"}>
-                    {SOURCE_LABEL[source]}
-                  </Badge>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="mt-4 border-t border-border pt-4">
-          <EntitlementEditor
-            tenantId={organization.id}
-            currentValues={entitlements.values}
-          />
-        </div>
-      </Section>
-
-      <Section title="Histórico de plano">
-        {planChangeHistory.length === 0 ? (
-          <p className="text-small text-text-2">Nenhuma mudança de plano registrada.</p>
+function AbaAssinatura({
+  subscription,
+  apiCostCurrent,
+  apiCostPrevious,
+}: {
+  subscription: ClientDetailData["subscription"];
+  apiCostCurrent: AdminActionResult<EstimatedApiCost>;
+  apiCostPrevious: AdminActionResult<EstimatedApiCost>;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <Section title="Assinatura">
+        {subscription ? (
+          <FieldList>
+            <Field label="Plano">{planName(subscription.plan as PlanId | null)}</Field>
+            <Field label="Status">
+              <StatusBadge status={subscription.status} />
+            </Field>
+            <Field label="Cobrança">{intervalLabel(subscription.billingInterval)}</Field>
+            <Field label="Próxima cobrança">
+              {formatDate(subscription.currentPeriodEnd)}
+            </Field>
+            <Field label="Assentos cobrados">{subscription.quantity}</Field>
+            {subscription.cancelAtPeriodEnd ? (
+              <Field label="Cancelamento">Agendado para o fim do ciclo</Field>
+            ) : null}
+            <Field label="Price (Stripe)">
+              <span className="break-all font-mono text-xs text-text-2">
+                {subscription.priceId}
+              </span>
+            </Field>
+          </FieldList>
         ) : (
-          <ul className="flex flex-col divide-y divide-border">
-            {planChangeHistory.map((change) => (
-              <li key={change.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
-                <span className="text-small text-muted tabular-nums">
-                  {formatDate(change.createdAt)}
-                </span>
-                <span className="text-small text-text">
-                  {planName(change.fromPlan as PlanId | null)} →{" "}
-                  {planName(change.toPlan as PlanId)}
-                </span>
-                <span className="text-xs text-text-2">
-                  {intervalLabel(change.interval)}
-                </span>
-                <Badge variant={planChangeVariant(change.status)}>{change.status}</Badge>
-                {change.error ? (
-                  <span className="w-full text-xs text-danger">{change.error}</span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <p className="text-small text-text-2">
+            Clínica sem assinatura — provavelmente em onboarding.
+          </p>
         )}
       </Section>
+
+      {/* O custo mora aqui, junto do que se cobra — e não numa aba própria com
+          um card só dentro. A faixa do topo já dá o número do período; este
+          bloco é a comparação e a memória de cálculo. */}
+      <ApiCostBlock current={apiCostCurrent} previous={apiCostPrevious} />
     </div>
+  );
+}
+
+/* ── Aba: capacidades ─────────────────────────────────────────────────── */
+
+function AbaCapacidades({
+  entitlements,
+}: {
+  entitlements: ClientDetailData["entitlements"];
+}) {
+  return (
+    <Section title="Capacidades (entitlements)">
+      <p className="-mt-1 mb-3 text-small text-text-2">
+        Valor em vigor por capacidade e de onde ele vem. Exceções deste cliente
+        aparecem destacadas.
+      </p>
+      <ul className="flex flex-col divide-y divide-border">
+        {ENTITLEMENT_KEYS.map((key) => (
+          <EntitlementRow
+            key={key}
+            chave={key}
+            entitlements={entitlements}
+            destacar={entitlements.sources[key] === "override"}
+          />
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function EntitlementRow({
+  chave,
+  entitlements,
+  destacar,
+}: {
+  chave: (typeof ENTITLEMENT_KEYS)[number];
+  entitlements: ClientDetailData["entitlements"];
+  destacar: boolean;
+}) {
+  const source = entitlements.sources[chave];
+  const reason = entitlements.overrides.find((o) => o.key === chave)?.reason;
+
+  return (
+    <li
+      className={`flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between ${
+        destacar ? "-mx-3 rounded-md bg-warning/10 px-3" : ""
+      }`}
+    >
+      <div className="min-w-0">
+        <p className="text-small font-medium text-text">{ENTITLEMENTS[chave].label}</p>
+        {destacar && reason ? (
+          <p className="mt-0.5 text-xs text-text-2">Motivo: {reason}</p>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-3">
+        <span className="text-small tabular-nums text-text">
+          {ENTITLEMENTS[chave].format(entitlements.values[chave])}
+        </span>
+        <Badge variant={destacar ? "warning" : "neutral"}>{SOURCE_LABEL[source]}</Badge>
+      </div>
+    </li>
+  );
+}
+
+/* ── Aba: histórico ───────────────────────────────────────────────────── */
+
+function AbaHistorico({
+  historico,
+}: {
+  historico: ClientDetailData["planChangeHistory"];
+}) {
+  return (
+    <Section title="Histórico de plano">
+      {historico.length === 0 ? (
+        <p className="text-small text-text-2">Nenhuma mudança de plano registrada.</p>
+      ) : (
+        <>
+          <p className="-mt-1 mb-3 text-small text-text-2">
+            {NUM_FMT.format(historico.length)}{" "}
+            {historico.length === 1 ? "mudança registrada" : "mudanças registradas"}, da
+            mais recente para a mais antiga.
+          </p>
+          <ul className="flex flex-col divide-y divide-border">
+            {historico.map((change) => (
+              <PlanChangeRow key={change.id} change={change} />
+            ))}
+          </ul>
+        </>
+      )}
+    </Section>
+  );
+}
+
+function PlanChangeRow({
+  change,
+}: {
+  change: ClientDetailData["planChangeHistory"][number];
+}) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+      <span className="text-small tabular-nums text-muted">
+        {formatDate(change.createdAt)}
+      </span>
+      <span className="text-small text-text">
+        {planName(change.fromPlan as PlanId | null)} →{" "}
+        {planName(change.toPlan as PlanId)}
+      </span>
+      <span className="text-xs text-text-2">{intervalLabel(change.interval)}</span>
+      <Badge variant={planChangeVariant(change.status)}>{change.status}</Badge>
+      {change.error ? (
+        <span className="w-full text-xs text-danger">{change.error}</span>
+      ) : null}
+    </li>
   );
 }
 

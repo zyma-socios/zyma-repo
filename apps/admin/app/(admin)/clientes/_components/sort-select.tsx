@@ -14,14 +14,20 @@ import { parseClientsState, proximoHref } from "./list-url";
 import { useSincronizaListaUrl } from "./use-sincroniza-lista";
 
 /**
- * Ordenação no CELULAR.
+ * Ordenação onde NÃO HÁ CABEÇALHO PARA CLICAR.
  *
  * Abaixo de 640px a tabela vira cards e o `<thead>` sai do DOM — junto com ele
  * saem os dois links de ordenação, que vivem nos cabeçalhos. Sem este seletor,
- * a ordenação que este sprint acabou de entregar simplesmente não existiria no
- * formato de tela em que o painel mais é aberto. Por isso ele é `sm:hidden`: no
- * desktop seria um segundo controle para a mesma coisa, e dois controles
- * discordando é como estado de UI começa a mentir.
+ * a ordenação simplesmente não existiria no formato de tela em que o painel
+ * mais é aberto.
+ *
+ * ⚠️ SPRINT 5: o corte virou `xl:hidden` (era `sm:hidden`). A densidade do B49
+ * tirou a coluna "Cadastro" da tabela abaixo de 1280px, e o link de ordenar por
+ * data mora no cabeçalho dela — entre 640 e 1280px a ordenação por cadastro
+ * ficaria inalcançável. O critério do componente não mudou, só ficou explícito:
+ * ele existe exatamente na faixa em que falta cabeçalho. Acima de 1280px
+ * continua escondido, porque dois controles para a mesma coisa é como estado de
+ * UI começa a mentir.
  *
  * As quatro combinações viram quatro opções nomeadas. Um par "campo" +
  * "direção" seria mais elegante e pior de usar: ninguém pensa "cadastro,
@@ -63,7 +69,7 @@ export function SortSelect() {
   }
 
   return (
-    <div className="flex flex-col gap-1.5 sm:hidden">
+    <div className="flex flex-col gap-1.5 xl:hidden">
       <label id={labelId} className="text-small font-medium text-text-2">
         Ordenar por
       </label>
@@ -82,8 +88,9 @@ export function SortSelect() {
         {/*
           A opacidade cai no CONTEÚDO, não na caixa. `opacity` no elemento
           inteiro compõe também a BORDA, e a borda do campo está calibrada em
-          3,06:1 (claro) / 3,05:1 (escuro) — o mínimo exato da WCAG 1.4.11, sem
-          folga: a 70% ela vira 2,11:1 / 2,15:1 (medido). No claro o fundo do
+          3,49:1 (claro) / 3,31:1 (escuro) sobre `--surface` — recalibrada no
+          sprint 5 pelo B66, mas ainda longe de sobreviver a uma composição de
+          70%, que derruba qualquer um dos dois abaixo de 3:1. No claro o fundo do
           campo é branco sobre um `--bg` quase branco, então a borda é a ÚNICA
           coisa que identifica o campo — a mesma razão registrada no theme.css.
           E a isenção de "componente inativo" da 1.4.11 não vale aqui: manter o

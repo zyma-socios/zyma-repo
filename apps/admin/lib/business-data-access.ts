@@ -52,6 +52,7 @@ import { capturarFalha, log } from "./observability";
 import { getAvgCostCentsPerConsult } from "./env";
 import {
   currentPeriodSaoPaulo,
+  previousPeriod,
   recentPeriods,
   saoPauloMonthStartUtc,
   saoPauloPeriodOf,
@@ -1084,9 +1085,32 @@ export interface DashboardMonthlyNewClients {
  * campos `null`/aproximados estão marcados como tais (nunca placeholder que
  * pareça real). A UI decide o rótulo honesto a partir destes campos.
  */
-export interface DashboardMetrics {
-  /** Período corrente AAAA-MM (America/Sao_Paulo) — rótulo dos KPIs do mês. */
+/**
+ * O período ANTERIOR ao consultado, para os dois KPIs que admitem comparação.
+ *
+ * ⚠️ São dois, e não quatro, e isso é decisão e não lacuna. MRR e "assinaturas
+ * ativas" descrevem o estado ATUAL das assinaturas — não existe snapshot
+ * histórico de preço e assinatura (DIV2), então o valor do mês passado teria de
+ * ser reconstruído a partir do que existe hoje. O resultado seria um número
+ * plausível e falso, que é exatamente o que a REGRA-MÃE desta tela proíbe. A UI
+ * mostra o motivo no lugar do delta.
+ */
+export interface DashboardPreviousPeriod {
+  /** Período AAAA-MM imediatamente anterior ao consultado. */
   period: string;
+  /** Σ `UsageCounter.count` do período anterior. REAL. */
+  aiConsultsTotal: number;
+  /** `aiConsultsTotal × avgCost`; `null` pelo mesmo motivo do período corrente. */
+  apiCostCents: number | null;
+  /** Clínicas criadas no período anterior. REAL. */
+  newClients: number;
+}
+
+export interface DashboardMetrics {
+  /** Período consultado AAAA-MM (America/Sao_Paulo) — rótulo dos KPIs do mês. */
+  period: string;
+  /** Comparação com o período imediatamente anterior (só o que é comparável). */
+  previous: DashboardPreviousPeriod;
 
   /* ── Métrica 1 — Custo de API do mês (agregado de todas as clínicas) ── */
   /** Σ `UsageCounter.count` (kind "ai_consults", período corrente). REAL. */
@@ -1096,7 +1120,7 @@ export interface DashboardMetrics {
   /** `aiConsultsTotal × avgCost`; `null` quando o custo é indisponível (env ausente). */
   apiCostCents: number | null;
 
-  /* ── Métrica 2 — Novos clientes no mês corrente ── */
+  /* ── Métrica 2 — Novos clientes no período consultado ── */
   newClientsThisMonth: number;
 
   /* ── Métrica 3 — MRR (receita mensal recorrente APROXIMADA) ── */
@@ -1136,9 +1160,20 @@ export interface DashboardMetrics {
  *    `getEstimatedApiCost`) — mas `aiConsultsTotal` continua REAL e exibível.
  *
  * 2. NOVOS CLIENTES DO MÊS — `newClientsThisMonth`.
- *    `organization.count({ createdAt: { gte: saoPauloMonthStartUtc(period) } })`.
- *    Fronteira ancorada no início do mês em America/Sao_Paulo (Brasil UTC-3
- *    fixo → meia-noite SP = 03:00 UTC do dia 1), o MESMO fuso de `period.ts`.
+ *    Derivado do MESMO bucket mensal da métrica 5 (`saoPauloPeriodOf` sobre
+ *    `organization.createdAt` da janela), lendo a chave do período consultado.
+ *    Fronteira ancorada no mês em America/Sao_Paulo (Brasil UTC-3 fixo →
+ *    meia-noite SP = 03:00 UTC do dia 1), o MESMO fuso de `period.ts`.
+ *      Até o sprint 5 era um `organization.count({ gte: monthStart })` próprio,
+ *      que estava certo para o mês CORRENTE e passaria a mentir com o período
+ *      parametrizável: sem `lt`, escolher um mês passado contaria tudo o que
+ *      veio depois dele também.
+ *
+ * 2b. COMPARAÇÃO COM O PERÍODO ANTERIOR — `previous`.
+ *    Só para as duas métricas que admitem: consultas/custo (o `UsageCounter`
+ *    guarda `period`, então o mês passado é leitura, não reconstrução) e novos
+ *    clientes (mesmo bucket). MRR e assinaturas ativas NÃO entram — ver o
+ *    docblock de `DashboardPreviousPeriod`.
  *
  * 3. MRR — `mrrCents` (APROXIMAÇÃO declarada de preço-base).
  *    Só assinaturas `status === "ACTIVE"` entram (definição de "paga/ativa"):
@@ -1171,24 +1206,43 @@ export interface DashboardMetrics {
  */
 export async function readDashboardMetrics(
   adminUserId: string,
+  periodoPedido?: string,
 ): Promise<DashboardMetrics> {
-  const period = currentPeriodSaoPaulo();
-  const monthStartUtc = saoPauloMonthStartUtc(period);
+  const period = periodoPedido ?? currentPeriodSaoPaulo();
+  const periodoAnterior = previousPeriod(period);
   const seriesPeriods = recentPeriods(DASHBOARD_SERIES_MONTHS); // + antigo → atual
+
+  /*
+   * A janela de `organization.createdAt` cobre a série de 12 meses E o período
+   * anterior ao consultado, o que for mais antigo.
+   *
+   * Isto deixou de ser detalhe quando o período virou parâmetro: a série é
+   * ancorada em HOJE, e um período escolhido perto da borda da janela teria o
+   * seu mês anterior fora dela — a comparação viria 0 sem erro nenhum, que é a
+   * pior forma de errar um número. Com o `min` a derivação abaixo é sempre
+   * verdadeira, sem query extra.
+   */
   const seriesStartUtc = saoPauloMonthStartUtc(seriesPeriods[0] ?? period);
+  const anteriorStartUtc = saoPauloMonthStartUtc(periodoAnterior);
+  const janelaStartUtc =
+    anteriorStartUtc < seriesStartUtc ? anteriorStartUtc : seriesStartUtc;
 
   // Invariante do módulo: AUDITA antes de qualquer leitura (US4, fail-closed).
   await recordAdminAudit({ adminUserId, action: "dashboard.viewed", metadata: { period } });
 
-  const [usageAgg, newClientsThisMonth, activeSubs, activeByPlan, orgsInWindow, activePriceRows] =
+  const [usageAgg, usageAggAnterior, activeSubs, activeByPlan, orgsInWindow, activePriceRows] =
     await Promise.all([
-      // 1) Total de consultas com IA no mês (agregado cross-tenant).
+      // 1) Total de consultas com IA no período (agregado cross-tenant).
       prisma.usageCounter.aggregate({
         where: { kind: AI_CONSULTS_KIND, period },
         _sum: { count: true },
       }),
-      // 2) Novos clientes no mês corrente (fronteira ancorada em SP).
-      prisma.organization.count({ where: { createdAt: { gte: monthStartUtc } } }),
+      // 2) O MESMO agregado no período anterior — a única comparação de custo
+      //    que existe de verdade, porque `UsageCounter` guarda `period`.
+      prisma.usageCounter.aggregate({
+        where: { kind: AI_CONSULTS_KIND, period: periodoAnterior },
+        _sum: { count: true },
+      }),
       // 3) Assinaturas ativas p/ o MRR — só plano + intervalo (nada clínico).
       prisma.subscription.findMany({
         where: { status: "ACTIVE" },
@@ -1200,9 +1254,12 @@ export async function readDashboardMetrics(
         where: { status: "ACTIVE" },
         _count: { _all: true },
       }),
-      // 5) createdAt das clínicas da janela de 12 meses (bucketiza por mês SP).
+      // 5) createdAt das clínicas da janela (bucketiza por mês SP). Alimenta a
+      //    série de 12 meses E as duas contagens de "novos clientes" — a do
+      //    período e a do anterior. Uma leitura, três respostas: a contagem por
+      //    `count()` que existia aqui virou redundante e saiu.
       prisma.organization.findMany({
-        where: { createdAt: { gte: seriesStartUtc } },
+        where: { createdAt: { gte: janelaStartUtc } },
         select: { createdAt: true },
       }),
       // Preço ATIVO do catálogo (D9) por [plano, intervalo] — base do MRR.
@@ -1214,9 +1271,12 @@ export async function readDashboardMetrics(
 
   // ── Métrica 1 — custo de API ──
   const aiConsultsTotal = usageAgg._sum.count ?? 0;
+  const aiConsultsTotalAnterior = usageAggAnterior._sum.count ?? 0;
   const avgCostCentsPerConsult = getAvgCostCentsPerConsult();
   const apiCostCents =
     avgCostCentsPerConsult === null ? null : aiConsultsTotal * avgCostCentsPerConsult;
+  const apiCostCentsAnterior =
+    avgCostCentsPerConsult === null ? null : aiConsultsTotalAnterior * avgCostCentsPerConsult;
 
   // ── Métrica 3 — MRR (preço-base normalizado, ver doc) ──
   const priceByKey = new Map(
@@ -1261,8 +1321,20 @@ export async function readDashboardMetrics(
     count: countByPeriod.get(p) ?? 0,
   }));
 
+  // ── Métrica 2 — novos clientes, do período e do anterior ──
+  // Derivadas do MESMO bucket da série: os dois meses estão garantidamente
+  // dentro da janela (ver `janelaStartUtc`), então não há query a mais.
+  const newClientsThisMonth = countByPeriod.get(period) ?? 0;
+  const newClientsAnterior = countByPeriod.get(periodoAnterior) ?? 0;
+
   return {
     period,
+    previous: {
+      period: periodoAnterior,
+      aiConsultsTotal: aiConsultsTotalAnterior,
+      apiCostCents: apiCostCentsAnterior,
+      newClients: newClientsAnterior,
+    },
     aiConsultsTotal,
     avgCostCentsPerConsult,
     apiCostCents,

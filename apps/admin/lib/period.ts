@@ -89,6 +89,39 @@ export function previousPeriod(period: string): string {
 }
 
 /**
+ * Quantos meses o seletor de período do Início oferece (sprint 5).
+ *
+ * Seis, e não doze: o painel existe para responder "como está o mês", e a
+ * pergunta de tendência longa já tem dono — o gráfico de 12 meses. Um seletor
+ * com 12 opções competiria com ele oferecendo a mesma resposta pior.
+ */
+export const MESES_NO_SELETOR = 6;
+
+/**
+ * Os períodos que o seletor oferece, do mais RECENTE ao mais antigo (é a ordem
+ * em que se lê um seletor de mês).
+ */
+export function periodosDisponiveis(): string[] {
+  return recentPeriods(MESES_NO_SELETOR).reverse();
+}
+
+/**
+ * Normaliza o `?periodo=` da URL: fora da lista oferecida, cai no mês corrente.
+ *
+ * Mesma disciplina dos outros parâmetros de URL do painel (`safeParse` + padrão):
+ * link velho, URL digitada à mão ou período fora da janela de dados trocam o
+ * recorte, nunca derrubam a página — e nunca fazem a tela comparar contra um mês
+ * que a janela de leitura não cobre.
+ */
+export function normalizaPeriodo(raw: string | string[] | undefined | null): string {
+  const valor = Array.isArray(raw) ? raw[0] : raw;
+  const disponiveis = periodosDisponiveis();
+  return valor && disponiveis.includes(valor)
+    ? valor
+    : (disponiveis[0] ?? currentPeriodSaoPaulo());
+}
+
+/**
  * Rótulo AAAA-MM → "julho de 2026" para exibição. Formata em UTC (mesmo fuso da
  * construção da data): sem fixar `timeZone`, num servidor em horário de Brasília
  * o dia 1 às 00:00 UTC recuaria para o mês anterior e o rótulo mostraria o mês

@@ -3,6 +3,7 @@ import { CircleAlert, PartyPopper, SearchX } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { SUPPORT_CATEGORY_LABEL, SUPPORT_STATUS_LABEL } from "@repo/contracts";
 import { listSupportTickets } from "@/lib/actions/support";
+import { PageHeader } from "../_components/page-header";
 import { RetryButton } from "./_components/retry-button";
 import { SearchInput } from "./_components/search-input";
 import { SupportFilters } from "./_components/support-filters";
@@ -80,20 +81,20 @@ export default async function SuportePage({
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-h1 text-text">Suporte</h1>
-          {/*
-            DOIS números, e o primeiro é o que importa: "aguardando" é o que
-            ainda está com a Zyma, e é a única pergunta agregada que esta tela
-            precisa responder no alto. O total do recorte vem depois, porque
-            responde "quantos existem com esse filtro" — outra pergunta.
+      {/*
+        DOIS números, e o primeiro é o que importa: "aguardando" é o que ainda
+        está com a Zyma, e é a única pergunta agregada que esta tela precisa
+        responder no alto. O total do recorte vem depois, porque responde
+        "quantos existem com esse filtro" — outra pergunta.
 
-            No cabeçalho, e não só na paginação: a `<Pagination>` se esconde
-            quando há uma página só, e o total sumiria junto.
-          */}
-          {result.ok ? (
-            <p className="text-small tabular-nums text-muted">
+        No cabeçalho, e não só na paginação: a `<Pagination>` se esconde quando
+        há uma página só, e o total sumiria junto.
+      */}
+      <PageHeader
+        title="Suporte"
+        count={
+          result.ok ? (
+            <>
               <span className="font-medium text-text-2">
                 {NUM_FMT.format(result.data.aguardando)} aguardando
               </span>
@@ -101,14 +102,11 @@ export default async function SuportePage({
               {NUM_FMT.format(result.data.total)}{" "}
               {result.data.total === 1 ? "chamado" : "chamados"}
               {temRecorte ? " no recorte atual" : ""}
-            </p>
-          ) : null}
-        </div>
-        <p className="text-small text-muted">
-          Chamados abertos pelas clínicas. A fila abre pelo mais antigo sem
-          resposta — o que dói é o chamado esquecido.
-        </p>
-      </header>
+            </>
+          ) : undefined
+        }
+        description="Chamados abertos pelas clínicas. A fila abre pelo mais antigo sem resposta — o que dói é o chamado esquecido."
+      />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
         <SearchInput totalResultados={result.ok ? result.data.total : null} />

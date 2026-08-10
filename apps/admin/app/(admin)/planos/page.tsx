@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { ENTITLEMENTS, formatBRL, type BillingInterval } from "@repo/contracts";
 import { getPlanCatalog, type PlanCatalogData } from "@/lib/actions/plans";
 import { getStripeMode } from "@/lib/stripe-admin";
+import { PageHeader } from "../_components/page-header";
 import { RetryButton } from "./_components/retry-button";
 import { PlanPriceEditor } from "./_components/plan-price-editor";
 import { PlanEntitlementEditor } from "./_components/plan-entitlement-editor";
@@ -69,14 +70,22 @@ export default async function PlanosPage({
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-6">
-        <header className="flex flex-col gap-1">
-          <h1 className="text-h1 text-text">Planos</h1>
-          <p className="text-small text-muted">
-            Catálogo comercial da Zyma: preço e capacidades por plano. Editar o preço
-            cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa
-            cópia — assinaturas ativas continuam no preço antigo.
-          </p>
-        </header>
+        {/*
+          Sem contagem no cabeçalho, e é decisão, não esquecimento.
+
+          As outras três listagens do painel mostram o total do recorte. Aqui o
+          total NÃO EXISTE para ser mostrado: a lista de cupons é paginada por
+          cursor sobre o Stripe, que não devolve contagem — sabê-la exigiria
+          varrer a conta inteira, que é justamente o que a reconciliação faz, com
+          teto de páginas e rate limit disputado com o checkout dos clientes
+          pagantes. A `NotaDeRecorte` da seção já diz quantos estão visíveis e de
+          quantos na página, que é a verdade disponível. Ver o caso alternativo
+          da SPEC: contagem que exige leitura nova não é deste sprint.
+        */}
+        <PageHeader
+          title="Planos"
+          description="Catálogo comercial da Zyma: preço e capacidades por plano. Editar o preço cria um Price novo no Stripe (ação irreversível) e sincroniza a nossa cópia — assinaturas ativas continuam no preço antigo."
+        />
 
         {!result.ok ? (
           <ErrorState message={result.error} />

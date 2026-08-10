@@ -1,8 +1,8 @@
-import Link from "next/link";
-import { ArrowLeft, CircleAlert, FileQuestion } from "lucide-react";
+import { CircleAlert, FileQuestion } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { getClientDetail, getEstimatedApiCost } from "@/lib/actions/clients";
 import { currentPeriodSaoPaulo, previousPeriod } from "@/lib/period";
+import { PageHeader } from "../../_components/page-header";
 import { ClientDetail } from "./_components/client-detail";
 import { RetryButton } from "../_components/retry-button";
 
@@ -77,20 +77,21 @@ export default async function ClienteDetalhePage({
   );
 }
 
-/** Casca com o "voltar" para os estados sem dado (404/erro). */
+/**
+ * Casca dos estados sem dado (404/erro).
+ *
+ * O caminho de volta é o BREADCRUMB do `PageHeader`, não o link "Voltar para
+ * clientes" com `ArrowLeft` que estava escrito à mão aqui E em
+ * `client-detail.tsx`, com as classes copiadas entre os dois — a diferença (7)
+ * da crítica do dono. Um lugar só, com `aria-current` de graça.
+ */
 function StatePage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <Link
-          href="/clientes"
-          className="inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-        >
-          <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
-          Voltar para clientes
-        </Link>
-      </div>
-      <h1 className="text-h1 text-text">{title}</h1>
+      <PageHeader
+        breadcrumb={[{ label: "Clientes", href: "/clientes" }, { label: title }]}
+        title={title}
+      />
       {children}
     </div>
   );

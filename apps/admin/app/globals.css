@@ -4,3 +4,42 @@
 
 /* Componentes compartilhados vivem fora do app: o Tailwind precisa escaneá-los. */
 @source "../../../packages/ui/src";
+
+/*
+ * Scrollbar personalizada, tematizada pelos tokens (sprint 5).
+ *
+ * O painel nasceu sem ela e ficou assim por quatro sprints: o `apps/web` tinha
+ * o bloco, o `apps/admin` não — e a scrollbar clara e grossa do navegador é
+ * exatamente o que denuncia dark mode pela metade. A tabela de clientes, que
+ * rola na horizontal, era o lugar onde mais aparecia.
+ *
+ * Mesmos valores do `apps/web` de propósito: é a mesma marca e os mesmos
+ * tokens, e duas scrollbars diferentes entre dois apps do mesmo produto é
+ * divergência que ninguém decidiu.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--input-border) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--input-border);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--primary);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}

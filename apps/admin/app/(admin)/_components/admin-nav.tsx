@@ -10,18 +10,38 @@ import {
   Megaphone,
   type LucideIcon,
 } from "lucide-react";
+import { SheetClose } from "@repo/ui/sheet";
 import { cn } from "@repo/ui/cn";
 
 /**
- * Navegação interativa do shell do Admin (Fase 0 do redesign).
+ * Navegação interativa do shell do Admin.
  *
  * É o ÚNICO pedaço interativo da moldura, por isso vive num Client Component
  * separado: o estado ativo depende da URL (`usePathname`), e o layout pai
  * PRECISA continuar server-side para rodar o gate `requireAdminContext()`.
  *
- * `orientation` reaproveita a mesma lista e a mesma lógica de "ativo" nas duas
- * formas do shell: sidebar vertical (desktop) e barra horizontal (mobile).
- * Uma fonte só para os itens evita a nav divergir entre as duas telas.
+ * ─────────────────────────────────────────────────────────────────────────
+ * SPRINT 5 — A VARIANTE `horizontal` MORREU, E ISSO É O CONSERTO DO B50/B57
+ *
+ * Ela existia para o mobile: a mesma lista virava uma tira horizontal rolável no
+ * topo (`overflow-x-auto` + `min-w-max`). O defeito não era de estilo, era de
+ * TETO — a tira não quebra linha, então cada item novo empurra o último para
+ * fora da tela. Medido no DOM: com 4 itens "Avisos" nascia ~78px fora (B50);
+ * com o 5º ("Suporte") a tira foi a 524px contra 343px úteis em 375px, com
+ * "Avisos" INTEIRO fora e ~20px de "Suporte" visíveis.
+ *
+ * O B57 reclassificou o fix sugerido no B50 — máscara de gradiente na borda —
+ * como paliativo sobre o padrão errado, e ele está certo: não se acrescenta
+ * pista de rolagem a uma tira que não deveria rolar. A decisão do sprint 5 é
+ * DRAWER, e não tab bar de app: `padroes-ui/shell-e-navegacao.md` põe teto de 5
+ * itens em tab bar mobile (e registra que a Apple desaconselha a aba "Mais"),
+ * enquanto `design-dashboards/mobile.md` diz textualmente *drawer para admin
+ * usado ocasionalmente no celular* — que é este painel, aberto pelos sócios no
+ * computador. O painel já está nos 5 e ganha o 6º com a aba Financeiro.
+ *
+ * Uma fonte só para os itens continua valendo: a variante muda a FORMA, nunca a
+ * lista. Nav que diverge entre duas telas é como um destino some sem ninguém
+ * decidir.
  */
 
 type NavItem = {
@@ -60,9 +80,8 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: LifeBuoy,
     isActive: (p) => p.startsWith("/suporte"),
   },
-  // Sprint 2: o nav vai de 3 para 4 itens. "Avisos" fica por último porque é a
-  // tela de menor frequência — o dia a dia do painel é Início, Clientes e agora
-  // Suporte, e publicar aviso é evento, não rotina.
+  // Sprint 2: "Avisos" fica por último porque é a tela de menor frequência — o
+  // dia a dia do painel é Início, Clientes e Suporte, e publicar aviso é evento.
   {
     href: "/avisos",
     label: "Avisos",
@@ -72,46 +91,59 @@ const NAV_ITEMS: readonly NavItem[] = [
 ];
 
 export function AdminNav({
-  orientation = "vertical",
+  variant = "sidebar",
 }: {
-  orientation?: "vertical" | "horizontal";
+  /**
+   * `sidebar` = coluna fixa do desktop · `drawer` = dentro do `Sheet` do mobile.
+   *
+   * O drawer só é renderizado DENTRO de um `Sheet`, e é por isso que ele pode
+   * envolver cada item num `SheetClose`: sem isso o painel ficaria aberto por
+   * cima da tela recém-navegada, que é o defeito clássico de drawer feito com
+   * estado próprio.
+   */
+  variant?: "sidebar" | "drawer";
 }) {
   const pathname = usePathname();
-  const vertical = orientation === "vertical";
+  const drawer = variant === "drawer";
 
   return (
     <nav
       aria-label="Navegação principal"
-      className={cn(
-        "flex",
-        vertical ? "flex-col gap-[15px]" : "flex-wrap gap-2",
-      )}
+      className={cn("flex flex-col", drawer ? "gap-1 p-2" : "gap-1.5")}
     >
       {NAV_ITEMS.map((item) => {
         const active = item.isActive(pathname);
         const Icon = item.icon;
-        return (
+
+        const link = (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center rounded-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-              vertical
-                ? "h-[45px] gap-3 px-3 text-sm"
-                : "min-h-11 gap-2 px-3 py-2 text-sm",
+              "relative flex items-center gap-3 rounded-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+              // 48px no drawer: é alvo de TOQUE, e o piso de toque (44/48px) não
+              // cede à densidade — 24px é piso de PONTEIRO (SC 2.5.8), outra
+              // coisa. No desktop 44px basta e devolve altura à lista.
+              drawer ? "min-h-12 px-3 text-body" : "h-11 px-3 text-small",
               active
-                ? "bg-primary font-semibold text-on-primary"
+                ? // FUNDO preenchido + peso, nunca só cor de texto: cor sozinha
+                  // falha SC 1.4.1 e some para quem não distingue o verde.
+                  "bg-primary font-semibold text-on-primary"
                 : "text-text-2 hover:bg-surface-2 hover:text-text",
             )}
           >
-            <Icon
-              aria-hidden
-              strokeWidth={active ? 2 : 1.75}
-              className={vertical ? "size-6 shrink-0" : "size-5 shrink-0"}
-            />
+            <Icon aria-hidden strokeWidth={active ? 2 : 1.75} className="size-5 shrink-0" />
             {item.label}
           </Link>
+        );
+
+        return drawer ? (
+          <SheetClose key={item.href} asChild>
+            {link}
+          </SheetClose>
+        ) : (
+          link
         );
       })}
     </nav>

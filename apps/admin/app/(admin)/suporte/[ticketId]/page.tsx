@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ArrowLeft, CircleAlert, FileQuestion, TriangleAlert } from "lucide-react";
+import { CircleAlert, FileQuestion, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import {
   SUPPORT_SLA_HORAS,
@@ -8,6 +7,7 @@ import {
 } from "@repo/contracts";
 import { getSupportTicket, listAdminUsers } from "@/lib/actions/support";
 import { tempoDeEspera } from "@/lib/tempo-de-espera";
+import { PageHeader } from "../../_components/page-header";
 import { RetryButton } from "../_components/retry-button";
 import {
   AssinaturaCanceladaSelo,
@@ -117,21 +117,33 @@ function ChamadoDetalhe({
 
   return (
     <div className="flex flex-col gap-6">
-      <VoltarParaFila />
-
       <header className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-h1 break-words text-text">{chamado.subject}</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusChamadoBadge status={chamado.status} />
-            <CategoriaBadge category={chamado.category} />
-            <AssinaturaCanceladaSelo status={chamado.statusAssinatura} />
-            <span className="text-small text-muted">
-              {chamado.clinicaNome ?? "Clínica removida"} · aberto em{" "}
-              {DATA_FMT.format(new Date(chamado.createdAtISO))}
-            </span>
-          </div>
-        </div>
+        {/* O breadcrumb substitui o "Voltar para a fila" que estava escrito à
+            mão aqui e na casca dos estados sem dado — um caminho de volta só,
+            com `aria-current` de graça (sprint 5). */}
+        <PageHeader
+          breadcrumb={[{ label: "Suporte", href: "/suporte" }, { label: chamado.subject }]}
+          title={chamado.subject}
+          meta={
+            <>
+              <StatusChamadoBadge status={chamado.status} />
+              <CategoriaBadge category={chamado.category} />
+              <AssinaturaCanceladaSelo status={chamado.statusAssinatura} />
+              <span>
+                {chamado.clinicaNome ?? "Clínica removida"} · aberto em{" "}
+                {DATA_FMT.format(new Date(chamado.createdAtISO))}
+              </span>
+            </>
+          }
+          actions={
+            <TicketActions
+              ticketId={chamado.id}
+              status={chamado.status}
+              assignedAdminId={chamado.assignedAdminId}
+              admins={admins}
+            />
+          }
+        />
 
         {/*
           O mesmo sinal da fila, repetido aqui: quem chega pelo link do e-mail
@@ -149,13 +161,6 @@ function ChamadoDetalhe({
             </AlertDescription>
           </Alert>
         ) : null}
-
-        <TicketActions
-          ticketId={chamado.id}
-          status={chamado.status}
-          assignedAdminId={chamado.assignedAdminId}
-          admins={admins}
-        />
       </header>
 
       {/*
@@ -178,26 +183,14 @@ function ChamadoDetalhe({
   );
 }
 
-function VoltarParaFila() {
-  return (
-    <div>
-      <Link
-        href="/suporte"
-        className="inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
-        Voltar para a fila
-      </Link>
-    </div>
-  );
-}
-
-/** Casca com o "voltar" para os estados sem dado (404/erro). */
+/** Casca dos estados sem dado (404/erro) — o caminho de volta é o breadcrumb. */
 function StatePage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-6">
-      <VoltarParaFila />
-      <h1 className="text-h1 text-text">{title}</h1>
+      <PageHeader
+        breadcrumb={[{ label: "Suporte", href: "/suporte" }, { label: title }]}
+        title={title}
+      />
       {children}
     </div>
   );
