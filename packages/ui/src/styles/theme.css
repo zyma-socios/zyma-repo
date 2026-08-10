@@ -48,9 +48,41 @@
    * Parte do público é médico de 50+ com baixa visão, abrindo no celular
    * entre consultas. Uma borda de 1,87:1 é um campo que essa pessoa não
    * enxerga — não é conformidade abstrata.
+   *
+   * ── B66, sprint 5: a calibração do Épico 25 mediu o cruzamento errado ──
+   *
+   * #5ba180 foi calibrado contra `--surface` (#ffffff), onde dá 3,06:1 e passa.
+   * Mas as barras de filtro e busca das listagens ficam sobre `--bg` (#f7faf5),
+   * que é mais escuro — e ali o MESMO token dava **2,91:1**, reprovando a
+   * 1.4.11. Não era defeito de uma tela: qualquer campo fora de card tinha.
+   *
+   * O agravante era a margem. Os outros três cruzamentos passavam RASPANDO —
+   * 3,06 / 3,42 / 3,05 — então a folga inteira do tema era de 0,05. Recalibrar
+   * um cruzamento sem reconferir os quatro é como se conserta um e quebra outro
+   * sem ninguém perceber, porque todos passam "quase".
+   *
+   * Medido com `contrast_check.py` nos QUATRO cruzamentos, antes e depois:
+   *
+   *   claro  borda × --bg       2,91 ❌ → 3,32 ✅
+   *   claro  borda × --surface  3,06 ✅ → 3,49 ✅
+   *   escuro borda × --bg       3,42 ✅ → 3,71 ✅
+   *   escuro borda × --surface  3,05 ✅ → 3,31 ✅
+   *
+   * A folga mínima do tema passou de 0,05 para 0,31.
+   *
+   * O ajuste preserva MATIZ E SATURAÇÃO (feito em HSL, mexendo só na
+   * luminosidade). O `--fix` do contrast_check.py desloca os três canais RGB
+   * pelo mesmo passo: bate a razão, mas dessatura e desloca o matiz — devolveria
+   * #519776, um verde levemente mais frio. A borda é da marca; a cor não
+   * desbota para passar num número.
+   *
+   * ⚠️ O escuro também mudou, e não foi por reprovar: 3,05 sobre `--surface` é o
+   * mínimo exato, sem folga para qualquer mexida futura em superfície. Este
+   * token também pinta a scrollbar do `apps/web` (`globals.css`), então a folga
+   * vale duas vezes.
    */
   --input-bg: #ffffff;
-  --input-border: #5ba180;
+  --input-border: #559677;
   /*
    * Anel de foco. Era rgba(0,105,72,0.15) → compõe para rgb(210,228,219) sobre
    * o fundo, **1,26:1**. A WCAG 1.4.11 e a 2.4.7 pedem 3:1 para indicador de
@@ -146,8 +178,14 @@
 
   /* Campos: fundo transparente sobre surface no escuro — nunca tom escuro chapado. */
   --input-bg: transparent;
-  /* Era #3f6b57 → 2,81:1 sobre #181d19. Agora 3,05:1 (WCAG 1.4.11). */
-  --input-border: #42715c;
+  /*
+   * Era #3f6b57 → 2,81:1 sobre #181d19; virou #42715c → 3,05:1 (WCAG 1.4.11).
+   * O sprint 5 clareou para #457761 → 3,31:1 sobre `--surface` e 3,71:1 sobre
+   * `--bg`. Não reprovava: 3,05 era o mínimo EXATO, e o par claro estava sendo
+   * recalibrado (B66) — deixar o escuro sem folga faria o tema depender de
+   * ninguém nunca encostar numa superfície. Ver o bloco do tema claro.
+   */
+  --input-border: #457761;
   /* Era rgba(94,224,164,0.18) → 1,51:1. Agora 4,01:1 (WCAG 2.4.7/1.4.11). */
   --ring: rgba(94, 224, 164, 0.55);
 
@@ -316,6 +354,50 @@
 
 .molecule-nodes {
   animation: molecule-pulse 4s ease-in-out infinite;
+}
+
+/*
+ * Entrada do drawer de navegação (sprint 5 do admin, B50/B57).
+ *
+ * Mora AQUI, e não como classe do Tailwind no componente, por um motivo
+ * concreto: as utilidades `animate-in`/`slide-in-from-*` vêm do
+ * `tw-animate-css`, que só está instalado no `apps/web`. Todo
+ * `data-[state=open]:animate-in` de `packages/ui` é letra morta no `apps/admin`
+ * e no `apps/site` — os componentes funcionam, só não animam. A moldura do
+ * painel não pode depender de um pacote que o app dela não tem, então o
+ * movimento sai do CSS compartilhado, que os três importam.
+ *
+ * Sem regra de `prefers-reduced-motion` própria: o corte global mais abaixo já
+ * zera a duração de qualquer animação, inclusive destas.
+ */
+@keyframes sheet-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes sheet-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.sheet-enter-left {
+  animation: sheet-in-left var(--dur-base) var(--ease-out);
+}
+
+.sheet-enter-right {
+  animation: sheet-in-right var(--dur-base) var(--ease-out);
+}
+
+.sheet-overlay-enter {
+  animation: overlay-in var(--dur-fast) var(--ease-out);
 }
 
 /*
