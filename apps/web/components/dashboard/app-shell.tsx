@@ -757,7 +757,9 @@ function NotificationsMenu({
           <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center">
             <BellOff aria-hidden className="size-5 text-muted" strokeWidth={1.5} />
             <p className="text-sm font-medium text-text">Tudo em dia</p>
-            <p className="text-xs text-text-2">
+            {/* B52: corpo de texto vive no piso da escala (`small`/14px). O
+                `overline`/12px é eyebrow em caixa alta, não parágrafo. */}
+            <p className="text-small text-text-2">
               Avisamos aqui sobre as consultas do dia e retornos que se aproximam.
             </p>
           </div>
@@ -794,7 +796,23 @@ function NotificationsMenu({
                       {tempoRelativo(n.createdAtISO)}
                     </span>
                   </span>
-                  <span className="mt-0.5 block text-xs leading-normal text-text-2">
+                  {/*
+                    B52 — a passada única nos DOIS itens do menu.
+
+                    O corpo estava em `text-xs` (12px), fora da escala do DS: o
+                    menor corpo é `small`/14px, e `overline`/12px é eyebrow em
+                    caixa alta. O §4.1 nomeia o público como "médico de 50+,
+                    alguns com baixa visão, no celular".
+
+                    O bug avisava que meia correção é PIOR que nenhuma, e a
+                    previsão se cumpriu: o `AnnouncementItem` (o aviso de
+                    plataforma, logo abaixo neste mesmo menu) já entrega o corpo
+                    em `text-small`, e esta notificação irmã ficou dois pixels
+                    menor — divergência tipográfica a 40px de distância. O
+                    carimbo de tempo continua em `text-xs` de propósito: ali o
+                    papel É de metadado, e o `AnnouncementItem` faz igual.
+                  */}
+                  <span className="mt-0.5 block text-small leading-normal text-text-2">
                     {n.body}
                   </span>
                 </span>
