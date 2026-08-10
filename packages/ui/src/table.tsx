@@ -44,7 +44,70 @@ import { Skeleton } from "./skeleton";
  * ele mesmo renderiza a partir de `onSort`, ou o acionador que o call-site traz
  * com `<SortIndicator>` dentro. Seta sem controle é promessa quebrada para
  * mouse e teclado.
+ *
+ * ## A PROP `from`: a tabela passa a saber qual coluna importa (B49 + B56)
+ *
+ * Até o sprint 5 a visibilidade tinha UM corte só, em `sm`: ou a célula existia
+ * (card + tabela), ou era `mobile="hidden"` (fora do card, na tabela a partir de
+ * 640px). Um corte único obriga a tabela a escolher entre dois defeitos, e ela
+ * escolheu os dois:
+ *
+ *   - **B49**, no desktop: 7 colunas somam 927px de largura intrínseca e rolam
+ *     243px num notebook de 1024px;
+ *   - **B56**, no mobile: o card empilha as 6 colunas e chega a ~11 linhas por
+ *     registro em 320px.
+ *
+ * É a MESMA causa em eixos opostos — a tabela não tem noção de qual coluna
+ * importa. `from` dá essa noção com um só conceito: **a partir de qual
+ * breakpoint a célula existe no modo tabela**. O card continua sendo governado
+ * por `mobile`.
+ *
+ *   mobile="meta"                 → card + tabela desde 640px  (o de sempre)
+ *   mobile="hidden"               → fora do card, tabela desde 640px   → B56
+ *   mobile="hidden" from="xl"     → fora do card, tabela desde 1280px  → B49
+ *
+ * O tipo IMPEDE `from` sem `mobile="hidden"`: "aparece no card, some no meio e
+ * volta no xl" não é densidade, é bug de leitura. Quem precisar disso está
+ * querendo outra coluna, não outro breakpoint.
+ *
+ * Default (`from` ausente) = comportamento anterior, byte por byte. É por isso
+ * que esta mudança de design system não alcança o `apps/web`: lá nenhum
+ * call-site passa a prop.
  */
+
+/* ── Densidade por breakpoint ─────────────────────────────────────────── */
+
+/**
+ * A partir de qual breakpoint a célula existe no MODO TABELA. Ver o docblock do
+ * arquivo: é o que resolve B49 e B56 com um conceito só.
+ */
+export type TableBreakpoint = "sm" | "md" | "lg" | "xl";
+
+/*
+ * Os mapas são ESTÁTICOS porque o Tailwind varre o código-fonte: uma classe
+ * montada em runtime (`` `${bp}:table-cell` ``) não existe no CSS gerado e o
+ * defeito aparece só em produção, como coluna que nunca reaparece.
+ */
+const TH_FROM: Record<TableBreakpoint, string> = {
+  sm: "", // segue o `<thead>`, que já é `hidden sm:table-header-group`
+  md: "hidden md:table-cell",
+  lg: "hidden lg:table-cell",
+  xl: "hidden xl:table-cell",
+};
+
+const TD_FROM: Record<TableBreakpoint, string> = {
+  sm: "hidden sm:table-cell sm:px-4 sm:py-3 sm:align-middle sm:text-small",
+  md: "hidden md:table-cell md:px-4 md:py-3 md:align-middle md:text-small",
+  lg: "hidden lg:table-cell lg:px-4 lg:py-3 lg:align-middle lg:text-small",
+  xl: "hidden xl:table-cell xl:px-4 xl:py-3 xl:align-middle xl:text-small",
+};
+
+const TD_FROM_NUMERIC: Record<TableBreakpoint, string> = {
+  sm: "sm:text-right sm:tabular-nums",
+  md: "md:text-right md:tabular-nums",
+  lg: "lg:text-right lg:tabular-nums",
+  xl: "xl:text-right xl:tabular-nums",
+};
 
 /* ── Table ────────────────────────────────────────────────────────────── */
 
@@ -266,6 +329,7 @@ export function TableHead({
   children,
   numeric = false,
   srOnly = false,
+  from,
   sortDirection,
   onSort,
   ...props
@@ -274,6 +338,12 @@ export function TableHead({
   numeric?: boolean;
   /** Cabeçalho sem texto visível (coluna de ação/afordância). */
   srOnly?: boolean;
+  /**
+   * Breakpoint a partir do qual a COLUNA existe. Precisa casar com o `from` das
+   * células da mesma coluna: cabeçalho que fica quando o dado sai desalinha a
+   * tabela inteira, e é o erro que este par de props existe para evitar.
+   */
+  from?: TableBreakpoint;
   /**
    * Estado da ordenação. A PRESENÇA desta prop é o que declara a coluna
    * ordenável e emite `aria-sort` — quem ordena continua sendo o call-site.
@@ -305,6 +375,7 @@ export function TableHead({
         // cima das linhas, e transparente deixaria o texto se sobrepor.
         "bg-surface-2 px-4 py-3 text-overline uppercase text-muted",
         numeric && "text-right",
+        from && TH_FROM[from],
         className,
       )}
       {...props}
@@ -333,15 +404,8 @@ export function TableHead({
 
 /* ── Cell ─────────────────────────────────────────────────────────────── */
 
-export function TableCell({
-  className,
-  children,
-  label,
-  numeric = false,
-  truncate = false,
-  mobile = "meta",
-  ...props
-}: React.TdHTMLAttributes<HTMLTableCellElement> & {
+/** O que toda célula aceita, independente do papel dela no card. */
+type TableCellBaseProps = React.TdHTMLAttributes<HTMLTableCellElement> & {
   /**
    * Rótulo da coluna, exibido SÓ no card do mobile (onde o `<thead>` não
    * existe). Some no desktop; nunca é lido duas vezes.
@@ -351,22 +415,50 @@ export function TableCell({
   numeric?: boolean;
   /** Trunca com reticências no desktop. Passe também `title` com o texto completo. */
   truncate?: boolean;
-  /**
-   * Papel da célula no card do mobile:
-   * `primary` = título do card (sem rótulo) · `meta` = par rótulo/valor ·
-   * `hidden` = não aparece no card (afordância que só faz sentido na tabela).
-   */
-  mobile?: "primary" | "meta" | "hidden";
-}) {
+};
+
+/**
+ * Papel no card × visibilidade na tabela, como união: `from` só existe onde faz
+ * sentido. Ver o docblock do arquivo — a combinação proibida ("aparece no card,
+ * some no meio, volta no xl") é bug de leitura, não densidade.
+ */
+type TableCellProps = TableCellBaseProps &
+  (
+    | {
+        /**
+         * Papel da célula no card do mobile:
+         * `primary` = título do card (sem rótulo) · `meta` = par rótulo/valor.
+         */
+        mobile?: "primary" | "meta";
+        from?: never;
+      }
+    | {
+        /** Fora do card — afordância ou coluna secundária que só serve na tabela. */
+        mobile: "hidden";
+        /** Breakpoint a partir do qual a célula aparece na tabela. Default `sm`. */
+        from?: TableBreakpoint;
+      }
+  );
+
+export function TableCell({
+  className,
+  children,
+  label,
+  numeric = false,
+  truncate = false,
+  mobile = "meta",
+  from = "sm",
+  ...props
+}: TableCellProps) {
   if (mobile === "hidden") {
     return (
       <td
         role="cell"
         className={cn(
-          // `sm:text-small` também aqui: sem ele a célula herdava o 16px do
-          // body e ficava 2px maior que as irmãs, na mesma linha.
-          "hidden sm:table-cell sm:px-4 sm:py-3 sm:align-middle sm:text-small",
-          numeric && "sm:text-right sm:tabular-nums",
+          // O `text-small` do breakpoint também aqui: sem ele a célula herdava o
+          // 16px do body e ficava 2px maior que as irmãs, na mesma linha.
+          TD_FROM[from],
+          numeric && TD_FROM_NUMERIC[from],
           className,
         )}
         {...props}
@@ -444,11 +536,19 @@ export function TableEmpty({
 
 export function TableSkeleton({
   columns,
+  columnsFrom,
   rows = 5,
   label = "Carregando…",
 }: {
   /** Mesmo número de colunas da tabela real — skeleton torto anuncia o pulo de layout. */
   columns: number;
+  /**
+   * O `from` de cada coluna, por índice, quando a tabela real usa densidade por
+   * breakpoint. Sem isto o skeleton desenha 7 barras onde a tabela mostra 5, e
+   * o pulo de layout aparece justamente na largura em que o corte existe — que
+   * é o oposto de "skeleton fiel ao layout final".
+   */
+  columnsFrom?: ReadonlyArray<TableBreakpoint | undefined>;
   rows?: number;
   label?: string;
 }) {
@@ -471,15 +571,18 @@ export function TableSkeleton({
           role="row"
           className="mb-3 block rounded-md border border-border p-3 last:mb-0 sm:mb-0 sm:table-row sm:rounded-none sm:border-0 sm:border-b sm:border-border sm:p-0 sm:last:border-b-0"
         >
-          {Array.from({ length: columns }).map((__, colIndex) => (
-            <td
-              key={colIndex}
-              role="cell"
-              className="block py-1 sm:table-cell sm:px-4 sm:py-3"
-            >
-              <Skeleton className="h-4 w-full max-w-[12rem]" />
-            </td>
-          ))}
+          {Array.from({ length: columns }).map((__, colIndex) => {
+            const from = columnsFrom?.[colIndex];
+            return (
+              <td
+                key={colIndex}
+                role="cell"
+                className={from ? TD_FROM[from] : "block py-1 sm:table-cell sm:px-4 sm:py-3"}
+              >
+                <Skeleton className="h-4 w-full max-w-[12rem]" />
+              </td>
+            );
+          })}
         </tr>
       ))}
     </tbody>

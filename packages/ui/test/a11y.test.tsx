@@ -20,6 +20,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../src/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "../src/sheet";
 
 /**
  * Trava de acessibilidade (Épico 25, Bloco 3).
@@ -193,6 +200,29 @@ describe("componentes base — WCAG 2.1 AA", () => {
             </DialogHeader>
           </DialogContent>
         </Dialog>,
+      ),
+    ).toEqual([]);
+  });
+
+  it("Sheet — painel lateral com título e fechar rotulado", async () => {
+    /*
+     * O drawer de navegação do painel admin (sprint 5, B50/B57) monta sobre este
+     * componente. Radix exige um `Title` no conteúdo: sem ele o diálogo se
+     * anuncia sem nome, e quem chega por leitor de tela não sabe o que abriu.
+     */
+    expect(
+      await semViolacoes(
+        <Sheet open>
+          <SheetContent>
+            <SheetHeader>
+              <SheetTitle>Navegação</SheetTitle>
+              <SheetDescription>Telas do painel administrativo.</SheetDescription>
+            </SheetHeader>
+            <nav aria-label="Navegação principal">
+              <a href="/clientes">Clientes</a>
+            </nav>
+          </SheetContent>
+        </Sheet>,
       ),
     ).toEqual([]);
   });
