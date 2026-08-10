@@ -60,6 +60,49 @@ export interface RequireAppContextOptions {
    * barrando o assento inativo, agora a partir da própria página.
    */
   allowInactiveSeat?: boolean;
+  /**
+   * Deixa passar quando a CLÍNICA INTEIRA está suspensa pelo painel (Sprint 8,
+   * D61–D66), em vez de mandar para `/clinica-suspensa`.
+   *
+   * ⚠️ NÃO CONFUNDA COM `allowInactiveSeat`. São dois bloqueios de naturezas
+   * diferentes e o texto que a pessoa lê é outro:
+   *   • assento inativo .... "VOCÊ perdeu acesso a esta clínica" (decisão da
+   *     própria clínica, por downgrade de plano);
+   *   • clínica suspensa ... "A CLÍNICA está suspensa" (decisão da Zyma).
+   * Achatar os dois faria a segunda mandar a pessoa falar com a própria gestão,
+   * que não pode resolver.
+   *
+   * ⚠️ ESTA OPÇÃO TEM DUAS FINALIDADES, E AS DUAS SÃO OBRIGATÓRIAS POR DECISÃO.
+   *
+   * 1. **EXPORTAR O ACERVO (D65).** Reter registro médico por bloqueio comercial
+   *    é risco jurídico maior que qualquer problema que a suspensão resolva: o
+   *    prontuário é do paciente, e a clínica tem dever de guarda de 20 anos
+   *    (CFM 1.821/2007). Suspender é tirar a FERRAMENTA, nunca o ACERVO. É a
+   *    mesma razão pela qual o export já pula o gate de assinatura — ver o
+   *    comentário em `lib/actions/clinical-export.ts:80`, que esta decisão
+   *    apenas estende.
+   * 2. **ABRIR CHAMADO.** É como a clínica contesta uma suspensão errada. Sem
+   *    isso, quem foi suspenso por engano fica sem nenhum canal — e o e-mail que
+   *    a Zyma manda dizendo "abra um chamado" apontaria para uma porta fechada.
+   *
+   * Quem pode passar — a lista INTEIRA, e `test/app-context-suspensao.test.ts`
+   * reprova se aparecer um call-site novo:
+   *   • `lib/actions/clinical-export.ts` → `guard`, `getClinicExportStatus`,
+   *     `getClinicExportUrl`
+   *   • `lib/support-service.ts` → `getSupportThread`
+   *   • `lib/actions/support.ts` → `listSupportTickets`, `createSupportTicket`,
+   *     `replySupportTicket`
+   *   • `app/(app)/layout.tsx` — mesmo motivo do `allowInactiveSeat`: o layout
+   *     roda ANTES da página, e sem ele na lista as portas acima nunca seriam
+   *     alcançadas. Cada página do grupo continua chamando este guard por conta
+   *     própria, então /agenda, /pacientes e as demais seguem barrando.
+   *
+   * ⚠️ A exceção do export é a que MORRE SOZINHA se ninguém a defender: ela é
+   * uma porta que fica aberta enquanto todas as outras fecham, e a próxima
+   * pessoa que acrescentar um gate vai fechá-la por simetria. O teste existe
+   * para essa pessoa.
+   */
+  allowSuspendedTenant?: boolean;
 }
 
 /** Contexto mínimo para rotas de API (sem clinicName/role de exibição). */
@@ -144,14 +187,36 @@ export async function requireAppContext(
   const tenantId = session.session.activeOrganizationId;
   if (!tenantId) redirect("/onboarding");
 
-  const [membership, org] = await Promise.all([
+  const [membership, org, suspensao] = await Promise.all([
     prisma.member.findFirst({
       where: { userId: session.user.id, organizationId: tenantId },
     }),
     prisma.organization.findUnique({ where: { id: tenantId } }),
+    // Na MESMA rodada das outras duas: o guard atravessa toda página e action do
+    // grupo, e uma terceira ida ao banco em série custaria latência em tudo.
+    prisma.tenantSuspension.findFirst({
+      where: { tenantId, reactivatedAt: null },
+      select: { id: true },
+    }),
   ]);
   // Sessão aponta para uma clínica da qual o usuário não é mais membro.
   if (!membership || !org) redirect("/onboarding");
+
+  /*
+   * CLÍNICA SUSPENSA (Sprint 8, D61–D66) — fail-closed NA PORTA, como o assento.
+   *
+   * Vem ANTES da checagem de assento de propósito: a suspensão é decisão da
+   * ZYMA sobre a clínica inteira, e a mensagem dela ("a clínica está suspensa,
+   * fale com a gente") tem que vencer a de assento ("a sua gestão te desativou,
+   * fale com ela"). Na ordem inversa, um médico com assento inativo numa clínica
+   * suspensa seria mandado cobrar a própria gestão por algo que ela não pode
+   * resolver.
+   *
+   * A saída é `allowSuspendedTenant`, e ela existe para o EXPORT (D65) e para o
+   * CHAMADO. Ver a opção — a lista de call-sites é fechada e um teste a
+   * fiscaliza.
+   */
+  if (suspensao && !options?.allowSuspendedTenant) redirect("/clinica-suspensa");
 
   /*
    * ASSENTO INATIVO (Épico 21, 1.3.5) — fail-closed NA PORTA.

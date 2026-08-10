@@ -289,6 +289,9 @@ describe("createSupportTicket", () => {
     expect(h.opcoesDoContexto[0]).toEqual({
       skipBillingGate: true,
       allowInactiveSeat: true,
+      // Sprint 8 (D65): o chamado é como a clínica CONTESTA uma suspensão
+      // errada — a porta continua aberta com a clínica suspensa.
+      allowSuspendedTenant: true,
     });
   });
 

@@ -202,8 +202,19 @@ describe("layout de (app) com o assento ativo", () => {
    * redirecionaria antes de a página do suporte existir, e a BAIXA-3 estaria
    * desfeita sem nenhuma outra tela mudar de comportamento.
    */
-  it("chama o guard com as duas saídas — e só elas", async () => {
+  it("chama o guard com as TRÊS saídas — e só elas", async () => {
     await renderLayout();
-    expect(h.opcoesDoGuard[0]).toEqual({ skipBillingGate: true, allowInactiveSeat: true });
+    /*
+     * A terceira entrou no sprint 8 (D61-D66): o layout roda ANTES da página,
+     * então sem `allowSuspendedTenant` aqui as portas do export e do suporte
+     * nunca seriam alcançadas numa clínica suspensa. Cada página do grupo
+     * continua chamando o guard por conta própria — o mesmo desenho das outras
+     * duas saídas.
+     */
+    expect(h.opcoesDoGuard[0]).toEqual({
+      skipBillingGate: true,
+      allowInactiveSeat: true,
+      allowSuspendedTenant: true,
+    });
   });
 });

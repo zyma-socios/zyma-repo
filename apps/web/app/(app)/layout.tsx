@@ -33,7 +33,11 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
+  const ctx = await requireAppContext({
+    skipBillingGate: true,
+    allowInactiveSeat: true,
+    allowSuspendedTenant: true,
+  });
 
   /*
    * QUADRO REDUZIDO para quem está com o assento pausado.

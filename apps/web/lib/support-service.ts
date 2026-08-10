@@ -108,7 +108,11 @@ export async function carregarChamadoVisivel(
  * acesso" é justamente um dos motivos mais comuns de abrir chamado (D45).
  */
 export async function getSupportThread(ticketId: string): Promise<SupportThread | null> {
-  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
+  const ctx = await requireAppContext({
+    skipBillingGate: true,
+    allowInactiveSeat: true,
+    allowSuspendedTenant: true,
+  });
   return withTenant(ctx.tenantId, async (tx) => {
     const visivel = await carregarChamadoVisivel(tx, {
       ticketId,

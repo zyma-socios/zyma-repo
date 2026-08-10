@@ -55,6 +55,10 @@ vi.mock("@repo/db", () => ({
   prisma: {
     member: { findFirst: async () => h.membership },
     organization: { findUnique: async () => h.org },
+    // Sprint 8: o guard passou a ler a suspensão da clínica na mesma rodada.
+    // Sempre `null` aqui — este arquivo é sobre o ASSENTO, e o gate de suspensão
+    // tem o teste dele em `app-context-suspensao.test.ts`.
+    tenantSuspension: { findFirst: async () => null },
   },
 }));
 
