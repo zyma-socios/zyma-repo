@@ -74,7 +74,29 @@ export default async function CobrancaPage({
     intervalo?: string;
   }>;
 }) {
-  const ctx = await requireAppContext({ skipBillingGate: true });
+  /*
+   * ⚠️ AS DUAS SAÍDAS SÃO OBRIGATÓRIAS AQUI, E A SEGUNDA CUSTOU UM BUG (B87).
+   *
+   * `skipBillingGate` já existia: sem ele a exportação morre exatamente quando é
+   * indispensável — depois que a assinatura cai, e é o próprio diálogo de
+   * cancelamento que manda a pessoa exportar antes de sair.
+   *
+   * `allowSuspendedTenant` faltava, e a consequência era um LAÇO: a clínica
+   * suspensa era mandada para `/clinica-suspensa`, que oferece "Ir para a
+   * exportação →" apontando para ESTA página, que a mandava de volta. A D65
+   * manda manter a exportação aberta durante a suspensão — reter registro médico
+   * por bloqueio comercial é risco jurídico maior que o problema que a suspensão
+   * resolve — e a exceção existia nas três actions de `clinical-export.ts`, mas
+   * ninguém chegava a chamá-las.
+   *
+   * O teste de alcance de `app-context-suspensao.test.ts` não pegou: ele conta
+   * quem TEM a opção, não se o caminho até a porta está aberto. Por isso existe
+   * agora `suspensao-porta-do-export.regressao.test.ts`, que percorre o CAMINHO.
+   */
+  const ctx = await requireAppContext({
+    skipBillingGate: true,
+    allowSuspendedTenant: true,
+  });
   const params = await searchParams;
 
   const subscription = billingProviders.stripe ? await getSubscription(ctx.tenantId) : null;

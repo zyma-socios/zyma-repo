@@ -150,8 +150,11 @@ describe("alcance de allowSuspendedTenant", () => {
   const PERMITIDOS = [
     // Onde a opção é DEFINIDA e aplicada.
     "lib/app-context.ts",
-    // A EXPORTAÇÃO DO ACERVO — a razão de a D65 existir.
+    // A EXPORTAÇÃO DO ACERVO — a razão de a D65 existir. São DOIS arquivos, e
+    // o segundo custou o B87: ter a exceção nas actions não adianta se a PÁGINA
+    // que as renderiza redireciona antes de elas serem chamadas.
     "lib/actions/clinical-export.ts",
+    "app/(app)/ajustes/cobranca/page.tsx",
     // As portas do suporte: é como a clínica contesta uma suspensão errada.
     "lib/actions/support.ts",
     "lib/support-service.ts",
@@ -186,7 +189,7 @@ describe("alcance de allowSuspendedTenant", () => {
     expect(raiz).toBeDefined();
   });
 
-  it("aparece em exatamente cinco arquivos — guard, export, suporte e layout", () => {
+  it("aparece em exatamente seis arquivos — guard, export (action E página), suporte e layout", () => {
     expect(arquivosComAOpcao()).toEqual([...PERMITIDOS].sort());
   });
 

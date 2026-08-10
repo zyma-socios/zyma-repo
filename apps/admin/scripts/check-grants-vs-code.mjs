@@ -46,6 +46,7 @@ import process from "node:process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseGrantLine } from "./grant-line.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url)); // apps/admin/scripts
 const RAIZ = join(AQUI, "..", "..", ".."); // raiz do monorepo
@@ -142,21 +143,25 @@ function neutralizar(src) {
 const sql = readFileSync(join(RAIZ, "packages", "db", "prisma", "sql", "grant-admin-write.sql"), "utf8");
 const concedido = new Map(); // tabela -> Set(privilégio)
 for (const linha of sql.split("\n")) {
-  // Linha comentada é intenção, não concessão — e este arquivo tem várias,
-  // inclusive exemplos de GRANT dentro de comentário.
-  if (linha.trim().startsWith("--")) continue;
   /*
-   * O alvo pode vir CITADO (`"SupportTicket"`, o padrão deste arquivo, porque os
-   * models do Prisma são PascalCase e o Postgres dobraria para minúsculas) ou
-   * CRU (uma view em snake_case não precisa de aspas). Aceitar só a forma citada
-   * fazia o guard ignorar a linha em silêncio e acusar falta de um privilégio
-   * que estava lá — pegou a si mesmo assim na primeira rodada da view.
+   * O parser mora em `grant-line.mjs` desde o B86 — ele precisava ficar
+   * TESTÁVEL, e este arquivo é um CLI que roda no import e termina em
+   * `process.exit()`. Ler o cabeçalho de lá antes de mexer no regex.
+   *
+   * ⚠️ GRANT POR COLUNA conta como concessão do privilégio: `GRANT UPDATE
+   * ("reactivatedAt", "reactivatedByAdminId") ON "TenantSuspension"` concede
+   * UPDATE — restrito, mas concede. O regex antigo não lia a lista entre
+   * parênteses e ignorava a linha inteira, acusando falta de um privilégio que
+   * estava lá (B86), justamente na sintaxe que o critério 8.1 EXIGE.
+   *
+   * O que este guard AINDA não faz, e está registrado no B86: conferir se a
+   * COLUNA que o código escreve está entre as concedidas. Hoje ele responde "o
+   * privilégio existe?"; a pergunta completa é "existe PARA ESTA COLUNA?".
    */
-  const m = linha.match(/GRANT\s+([A-Z,\s]+?)\s+ON\s+(?:"([^"]+)"|([a-z_][a-z0-9_]*))\s+TO\s+zyma_admin/i);
-  if (!m) continue;
-  const alvo = m[2] ?? m[3];
-  if (!concedido.has(alvo)) concedido.set(alvo, new Set());
-  for (const p of m[1].split(",")) concedido.get(alvo).add(p.trim().toUpperCase());
+  const g = parseGrantLine(linha);
+  if (!g) continue;
+  if (!concedido.has(g.alvo)) concedido.set(g.alvo, new Set());
+  for (const p of g.privilegios) concedido.get(g.alvo).add(p);
 }
 
 /* ── Lado B: o que o código executa ──────────────────────────────────────── */
