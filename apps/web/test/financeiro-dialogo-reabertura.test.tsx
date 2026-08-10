@@ -511,13 +511,9 @@ describe("criação (alvo 'new') continua limpa", () => {
  * `Dialog` inteiro, não por `open={false}`: se o `FocusScope` não devolvesse o
  * foco nesse caminho, quem navega por teclado voltaria ao topo do documento.
  *
- * ⚠️ O caso de Ajustes é medido no diálogo de REGRA, não no de conta/categoria,
- * e a escolha é deliberada: esses dois têm `autoFocus` no primeiro campo, e o
- * `autoFocus` do React roda no commit — ANTES do `onOpenAutoFocus` do Radix, de
- * onde `use-restore-focus` captura quem abriu. O que fica guardado é o próprio
- * input, que sai do DOM ao fechar, e o foco cai no `<body>`. É um furo do B36
- * PRÉ-EXISTENTE (reproduz igual antes e depois desta correção) e de outro dono
- * — está relatado, não foi tocado aqui.
+ * O diálogo de REGRA é o controle desta bateria: ele nunca teve `autoFocus` e
+ * já devolvia o foco certo antes do B75. Ele fica aqui para provar que a
+ * correção do B75 (em `packages/ui`) não trocou um bug por outro.
  */
 describe("foco volta para quem abriu, mesmo com o diálogo desmontando (B36)", () => {
   it("Editar lançamento: fechar por Esc devolve o foco ao botão da linha", async () => {
@@ -534,7 +530,7 @@ describe("foco volta para quem abriu, mesmo com o diálogo desmontando (B36)", (
     await waitFor(() => expect(document.activeElement).toBe(gatilho));
   });
 
-  it("Editar regra: fechar por Esc devolve o foco ao botão da linha", async () => {
+  it("Editar regra (SEM autoFocus — o controle): fechar por Esc devolve o foco ao botão da linha", async () => {
     render(<Ajustes />);
     const gatilho = screen.getByRole("button", { name: "Editar regra de Dra. Ana" });
 
@@ -546,5 +542,154 @@ describe("foco volta para quem abriu, mesmo com o diálogo desmontando (B36)", (
     fireEvent.keyDown(d, { key: "Escape" });
 
     await waitFor(() => expect(document.activeElement).toBe(gatilho));
+  });
+});
+
+/* ═══ B75 — `autoFocus` não pode derrotar a devolução de foco ════════════════ */
+
+/**
+ * B75 — DIÁLOGO COM `autoFocus` DEVOLVIA O FOCO AO `<body>`.
+ *
+ * O `autoFocus` do React roda no commit, e o commit visita os FILHOS antes dos
+ * pais: quando o `FocusScope` do Radix roda o efeito de montagem, o foco JÁ está
+ * dentro do conteúdo. O `FocusScope` então nem dispara o `onOpenAutoFocus` —
+ * é o `hasFocusedCandidate` dele —, e era exatamente ali que o
+ * `use-restore-focus` (B36) capturava quem tinha aberto o diálogo. Sem gatilho
+ * capturado, o handler de fechamento não tinha a quem devolver, o handler
+ * interno do Radix dava `preventDefault()` mirando um `DialogTrigger` que não
+ * existe, e o foco terminava no `<body>`.
+ *
+ * ⚠️ A asserção destes casos é POSITIVA — `activeElement === gatilho`. Afirmar
+ * apenas "não é o `<body>`" passa com meia-correção: basta o foco parar em
+ * qualquer nó sobrevivente para o teste ficar verde sem o bug ter saído.
+ *
+ * O primeiro `waitFor` de cada caso não é cerimônia: ele prova que o `autoFocus`
+ * DE FATO agiu (o foco está no primeiro campo, não no primeiro tabulável que o
+ * Radix escolheria). Sem essa prova, o caso poderia estar medindo um diálogo
+ * onde o `autoFocus` nunca rodou — e aí não mediria o B75.
+ */
+describe("foco volta para quem abriu mesmo com autoFocus no primeiro campo (B75)", () => {
+  it("Editar conta: fechar por Esc devolve o foco ao botão da linha", async () => {
+    render(<Ajustes />);
+    const gatilho = screen.getByRole("button", { name: "Editar conta Banco principal" });
+
+    gatilho.focus();
+    fireEvent.click(gatilho);
+    const d = await dialogo();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(d).getByLabelText("Nome")),
+    );
+
+    fireEvent.keyDown(d, { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(gatilho));
+  });
+
+  it("Renomear categoria: fechar pelo Cancelar devolve o foco ao botão da linha", async () => {
+    render(<Ajustes />);
+    const gatilho = screen.getByRole("button", { name: "Renomear categoria Aluguel" });
+
+    gatilho.focus();
+    fireEvent.click(gatilho);
+    const d = await dialogo();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(d).getByLabelText("Nome")),
+    );
+
+    fireEvent.click(within(d).getByRole("button", { name: /^Cancelar$/ }));
+    await fechado();
+
+    await waitFor(() => expect(document.activeElement).toBe(gatilho));
+  });
+
+  it("Nova conta: o botão que abriu recebe o foco de volta", async () => {
+    render(<Ajustes />);
+    const gatilho = screen.getByRole("button", { name: /Nova conta/ });
+
+    gatilho.focus();
+    fireEvent.click(gatilho);
+    const d = await dialogo();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(d).getByLabelText("Nome")),
+    );
+
+    fireEvent.keyDown(d, { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(gatilho));
+  });
+});
+
+/* ═══ B76 — a opção destrutiva não sobrevive ao fechamento ═══════════════════ */
+
+/**
+ * B76 — "EXCLUIR TAMBÉM AS PRÓXIMAS" FICAVA LIGADO ENTRE ABERTURAS.
+ *
+ * O `CancelTransactionDialog` era o irmão que sobrou do B68: continuou vivendo
+ * montado (`open={!!row}`) e só zerava o checkbox no caminho de SUCESSO. Marcar
+ * e desistir deixava a opção ligada, e ela reaparecia marcada na abertura
+ * seguinte — em qualquer linha. O que persistia era a opção que APAGA
+ * lançamentos futuros.
+ *
+ * ⚠️ Um caso que só conferisse o reset DEPOIS de confirmar passa com o bug: o
+ * `setIncludeFuture(false)` do sucesso já existia. Por isso todo caso aqui fecha
+ * SEM confirmar, e o segundo vai até a consequência — o que a ação recebe na
+ * reabertura tem de ser `scope: "uma"`.
+ */
+describe("Excluir lançamento — a opção destrutiva não sobrevive ao fechamento (B76)", () => {
+  const serie = () => linha({ recurring: true, groupId: "grp_1" });
+
+  async function abrirExclusao() {
+    fireEvent.click(screen.getByRole("button", { name: "Excluir Aluguel da sala" }));
+    return dialogo();
+  }
+
+  async function fecharSemConfirmar(d: HTMLElement) {
+    fireEvent.click(within(d).getByRole("button", { name: /^Voltar$/ }));
+    await fechado();
+  }
+
+  it("marcar e desistir não deixa a opção marcada na reabertura da MESMA linha", async () => {
+    render(<Ledger rows={[serie()]} />);
+
+    const d1 = await abrirExclusao();
+    const opcao = within(d1).getByRole("checkbox", { name: /próximas ocorrências/ });
+    fireEvent.click(opcao);
+    expect(opcao).toBeChecked();
+    await fecharSemConfirmar(d1);
+
+    expect(h.salvos).toHaveLength(0); // nada foi excluído: a pessoa desistiu
+
+    const d2 = await abrirExclusao();
+    expect(within(d2).getByRole("checkbox", { name: /próximas ocorrências/ })).not.toBeChecked();
+  });
+
+  it("confirmar na reabertura apaga SÓ a ocorrência — não a série que ninguém pediu", async () => {
+    render(<Ledger rows={[serie()]} />);
+
+    const d1 = await abrirExclusao();
+    fireEvent.click(within(d1).getByRole("checkbox", { name: /próximas ocorrências/ }));
+    await fecharSemConfirmar(d1);
+
+    const d2 = await abrirExclusao();
+    fireEvent.click(within(d2).getByRole("button", { name: /^Excluir$/ }));
+    await waitFor(() => expect(h.salvos).toHaveLength(1));
+
+    expect(h.salvos[0]).toMatchObject({ id: "tx_1", scope: "uma" });
+  });
+
+  it("a opção também não vaza de uma linha para outra", async () => {
+    render(
+      <Ledger
+        rows={[serie(), linha({ id: "tx_2", description: "Internet", recurring: true, groupId: "grp_2" })]}
+      />,
+    );
+
+    const d1 = await abrirExclusao();
+    fireEvent.click(within(d1).getByRole("checkbox", { name: /próximas ocorrências/ }));
+    await fecharSemConfirmar(d1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Excluir Internet" }));
+    const d2 = await dialogo();
+    expect(within(d2).getByRole("checkbox", { name: /próximas ocorrências/ })).not.toBeChecked();
   });
 });
