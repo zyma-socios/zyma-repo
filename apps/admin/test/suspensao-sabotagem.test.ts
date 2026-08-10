@@ -1,0 +1,1354 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * SABOTAGEM DA SUSPENSÃO DE CLÍNICA (Sprint 8, feature 8.3) —
+ * GATE `testar-sistema:falhas`.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE ESTE ARQUIVO É O SPRINT, E NÃO UM EXTRA
+ *
+ * A `gates_razao` da SPEC é explícita: "o caso central deste sprint é o Stripe
+ * fora NO MEIO da operação". Suspender acontece em DOIS sistemas — a cobrança
+ * de um terceiro e o nosso banco — e transação distribuída não existe. O que
+ * existe é ORDEM e IDEMPOTÊNCIA, e as duas só se provam sabotando.
+ *
+ * A regra única que os dez cenários abaixo verificam, em uma linha:
+ *
+ *   ⚠️ A CLÍNICA NUNCA PODE FICAR SEM ACESSO **E** SENDO COBRADA.
+ *
+ *   suspender → Stripe primeiro, banco depois → falha do banco: pausada, acesso intacto
+ *   reativar  → banco primeiro, Stripe depois → falha do Stripe: acesso de volta, ainda pausada
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O QUE É DUBLÊ E O QUE É REAL — a fronteira decide o que o teste prova
+ *
+ * REAIS: `lib/actions/suspension.ts` (a orquestração), `lib/stripe-admin.ts`
+ * (classificação do erro e as duas escritas), `lib/business-data-access.ts`
+ * (a tradução P2002 → `TenantAlreadySuspendedError`, o CAS do `updateMany`, a
+ * atomicidade com a trilha), `lib/admin-audit.ts`, `lib/observability.ts`
+ * (`capturarFalha` de verdade) e `lib/rate-limit.ts`.
+ *
+ * DUBLÊS: o SDK do `stripe`, o `@repo/db` (Prisma), o `@sentry/nextjs`, o
+ * enviador de e-mail e o contexto de sessão.
+ *
+ * Nenhuma chamada de rede, nenhum recurso criado em conta nenhuma, nenhum banco
+ * tocado — nem o de dev.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * OS TRÊS DETALHES QUE FAZEM O DUBLÊ SER PROVA, E NÃO CENÁRIO
+ *
+ *  1. A CONTA STRIPE FALSA TEM ESTADO E HONRA A `idempotencyKey`. Reenviar a
+ *     MESMA chave devolve a resposta guardada SEM produzir segunda pausa. Sem
+ *     isso, o cenário 4 ("duplo-submit") passaria por acidente, e o cenário 5
+ *     ("carimbo novo pausa de novo") não distinguiria uma chave boa de uma
+ *     chave derivada só do `tenantId`.
+ *
+ *  2. O ÍNDICE ÚNICO PARCIAL É RESERVA, NÃO VARREDURA NO COMMIT. Um `create`
+ *     reserva o `tenantId` no ato — como o índice do Postgres, que trava a
+ *     segunda inserção antes de a primeira commitar — e a reserva é desfeita se
+ *     a transação rolar de volta. Um dublê que só olhasse o estado já commitado
+ *     deixaria dois `Promise.all` simultâneos criarem duas linhas e o teste de
+ *     duplo-submit mediria a ordem do event loop, não a idempotência.
+ *
+ *  3. A TRANSAÇÃO DESFAZ DE VERDADE. `$transaction(fn)` trabalha sobre uma
+ *     CÓPIA e só publica se `fn` resolver — o mesmo molde de
+ *     `test/avisos-acoes.test.ts`. É o que permite afirmar "a trilha e a
+ *     suspensão entram juntas ou não entram".
+ */
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ESTADO DOS DUBLÊS
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+interface SuspensaoFalsa {
+  id: string;
+  tenantId: string;
+  reason: string;
+  suspendedByAdminId: string;
+  stripeSubId: string | null;
+  suspendedAt: Date;
+  reactivatedAt: Date | null;
+  reactivatedByAdminId: string | null;
+}
+
+interface AuditoriaFalsa {
+  adminUserId: string;
+  action: string;
+  targetTenantId: string | null;
+  metadata: unknown;
+}
+
+interface EstadoDb {
+  suspensoes: SuspensaoFalsa[];
+  auditoria: AuditoriaFalsa[];
+}
+
+interface AssinaturaFalsa {
+  id: string;
+  /** O que está no campo `pause_collection` da assinatura no Stripe. */
+  pause_collection: { behavior: string } | null;
+}
+
+interface ChamadaStripe {
+  metodo: string;
+  args: unknown[];
+}
+
+const h = vi.hoisted(() => ({
+  /* ── banco ── */
+  db: { suspensoes: [], auditoria: [] } as EstadoDb,
+  orgs: [] as { id: string }[],
+  subs: [] as { tenantId: string; stripeSubId: string | null }[],
+  admins: [] as { id: string; name: string; email: string }[],
+  /**
+   * O índice único PARCIAL `(tenantId) WHERE reactivatedAt IS NULL`, modelado
+   * como reserva imediata — ver o item 2 do cabeçalho.
+   */
+  reservas: new Set<string>(),
+
+  /* ── Stripe ── */
+  assinaturas: [] as AssinaturaFalsa[],
+  chamadas: [] as ChamadaStripe[],
+  /** Respostas já produzidas por chave de idempotência. */
+  idempotencia: new Map<string, unknown>(),
+  /** Quantas vezes a cobrança foi REALMENTE pausada/retomada (replay não conta). */
+  pausasEfetivas: 0,
+  retomadasEfetivas: 0,
+
+  /* ── ordem cronológica dos dois sistemas: o coração do sprint ── */
+  ordem: [] as string[],
+
+  /* ── e-mail ── */
+  emails: [] as { to: string; subject: string; text: string }[],
+  falhaEmailClinica: null as Error | null,
+  falhaEmailAdmins: null as Error | null,
+
+  /* ── Sentry ── */
+  sentry: [] as { erro: unknown; contexto: unknown }[],
+
+  /* ── sabotagens ── */
+  sabotagemStripe: null as null | (() => Error),
+  falhaCreateSuspensao: null as Error | null,
+  falhaUpdateManySuspensao: null as Error | null,
+  /** Ações de auditoria cuja gravação explode. */
+  falhaAuditoriaPara: new Set<string>(),
+
+  adminUserId: "adm_0",
+  seq: 0,
+}));
+
+/* ── Bordas do Next e do ambiente ─────────────────────────────────────────── */
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/server", () => ({ after: (fn: () => unknown) => void fn() }));
+
+vi.mock("@/lib/env", () => ({
+  getAdminEnv: () => ({ STRIPE_ADMIN_RESTRICTED_KEY: "sk_test_chave_falsa_do_teste" }),
+  getAvgCostCentsPerConsult: () => 0,
+}));
+
+vi.mock("@/lib/admin-context", () => ({
+  requireAdminContext: async () => ({
+    adminUserId: h.adminUserId,
+    adminUser: { id: h.adminUserId, name: "Operador de Plantão", email: "op@zyma.app" },
+  }),
+}));
+
+/**
+ * O enviador de e-mail. Falha por DESTINO, e não globalmente, porque o cenário
+ * 10 precisa distinguir "o aviso da clínica não saiu" de "o aviso dos admins não
+ * saiu": são dois `try/catch` diferentes na action, e um cobrindo o outro
+ * esconderia se o segundo laço nem chegou a rodar.
+ */
+vi.mock("@/lib/email", () => ({
+  sendEmail: async (msg: { to: string; subject: string; text: string }) => {
+    if (h.falhaEmailAdmins && msg.to.endsWith("@zyma.app")) throw h.falhaEmailAdmins;
+    if (h.falhaEmailClinica && !msg.to.endsWith("@zyma.app")) throw h.falhaEmailClinica;
+    h.emails.push(msg);
+  },
+}));
+
+/**
+ * O Sentry. `capturarFalha` é a função REAL — o que se dubla é só a saída dela,
+ * como manda o princípio de sabotar o vizinho e não o código sob teste. O DSN é
+ * plantado no `process.env` porque `capturarFalha` sai cedo sem ele (e aí
+ * "Sentry chamado" seria intestável).
+ */
+process.env.NEXT_PUBLIC_SENTRY_DSN = "https://falso@sentry.invalid/1";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: (erro: unknown, contexto: unknown) => {
+    h.sentry.push({ erro, contexto });
+  },
+}));
+
+/* ── O SDK do Stripe ──────────────────────────────────────────────────────── */
+
+vi.mock("stripe", () => {
+  class FakeStripe {
+    subscriptions = {
+      update: async (
+        id: string,
+        corpo: { pause_collection?: unknown },
+        opcoes?: { idempotencyKey?: string },
+      ) => {
+        h.chamadas.push({ metodo: "subscriptions.update", args: [id, corpo, opcoes] });
+        h.ordem.push("stripe.update");
+
+        if (h.sabotagemStripe) throw h.sabotagemStripe();
+
+        const chave = opcoes?.idempotencyKey;
+        // Replay: a MESMA chave devolve a MESMA resposta, sem segundo efeito.
+        if (chave && h.idempotencia.has(chave)) {
+          h.chamadas.push({ metodo: "subscriptions.update:replay", args: [id, chave] });
+          return h.idempotencia.get(chave);
+        }
+
+        const assinatura = h.assinaturas.find((a) => a.id === id);
+        if (!assinatura) {
+          const e = new Error(`No such subscription: '${id}'`);
+          Object.assign(e, {
+            rawType: "invalid_request_error",
+            code: "resource_missing",
+            statusCode: 404,
+          });
+          throw e;
+        }
+
+        if (corpo.pause_collection === "") {
+          assinatura.pause_collection = null;
+          h.retomadasEfetivas += 1;
+        } else {
+          assinatura.pause_collection = corpo.pause_collection as { behavior: string };
+          h.pausasEfetivas += 1;
+        }
+
+        const saida = { id: assinatura.id, pause_collection: assinatura.pause_collection };
+        if (chave) h.idempotencia.set(chave, saida);
+        return saida;
+      },
+    };
+  }
+  return { default: FakeStripe };
+});
+
+/* ── O Prisma ─────────────────────────────────────────────────────────────── */
+
+vi.mock("@repo/db", () => {
+  const clone = (e: EstadoDb): EstadoDb => ({
+    suspensoes: e.suspensoes.map((s) => ({ ...s })),
+    auditoria: e.auditoria.map((a) => ({ ...a })),
+  });
+
+  /** Entrada do diário de reservas do índice único parcial. */
+  type Reserva = { tipo: "reserva" | "liberacao"; tenantId: string };
+
+  const clienteSobre = (estado: EstadoDb, diario: Reserva[]) => ({
+    organization: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        h.orgs.find((o) => o.id === where.id) ?? null,
+    },
+    subscription: {
+      findUnique: async ({ where }: { where: { tenantId: string } }) => {
+        const s = h.subs.find((x) => x.tenantId === where.tenantId);
+        return s ? { stripeSubId: s.stripeSubId } : null;
+      },
+    },
+    tenantSuspension: {
+      create: async ({ data }: { data: Omit<SuspensaoFalsa, "id" | "suspendedAt"> }) => {
+        if (h.falhaCreateSuspensao) throw h.falhaCreateSuspensao;
+
+        // O índice único parcial. A reserva vale JÁ — antes do commit — porque
+        // é assim que o Postgres se comporta com duas inserções em voo.
+        if (h.reservas.has(data.tenantId)) {
+          const e = new Error(
+            "Unique constraint failed on the fields: (`tenantId`)",
+          );
+          Object.assign(e, { code: "P2002", meta: { target: ["tenantId"] } });
+          throw e;
+        }
+        h.reservas.add(data.tenantId);
+        diario.push({ tipo: "reserva", tenantId: data.tenantId });
+
+        h.ordem.push("db.create");
+        const nova: SuspensaoFalsa = {
+          id: `sus_${++h.seq}`,
+          tenantId: data.tenantId,
+          reason: data.reason,
+          suspendedByAdminId: data.suspendedByAdminId,
+          stripeSubId: data.stripeSubId ?? null,
+          suspendedAt: new Date(),
+          reactivatedAt: null,
+          reactivatedByAdminId: null,
+        };
+        estado.suspensoes.push(nova);
+        return nova;
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { tenantId: string; reactivatedAt: null };
+        data: { reactivatedAt: Date; reactivatedByAdminId: string };
+      }) => {
+        if (h.falhaUpdateManySuspensao) throw h.falhaUpdateManySuspensao;
+        const alvos = estado.suspensoes.filter(
+          (s) => s.tenantId === where.tenantId && s.reactivatedAt === null,
+        );
+        for (const s of alvos) {
+          s.reactivatedAt = data.reactivatedAt;
+          s.reactivatedByAdminId = data.reactivatedByAdminId;
+        }
+        if (alvos.length > 0) {
+          h.ordem.push("db.updateMany");
+          h.reservas.delete(where.tenantId);
+          diario.push({ tipo: "liberacao", tenantId: where.tenantId });
+        }
+        return { count: alvos.length };
+      },
+      findFirst: async ({ where }: { where: { tenantId: string; reactivatedAt: null } }) =>
+        estado.suspensoes.find(
+          (s) => s.tenantId === where.tenantId && s.reactivatedAt === null,
+        ) ?? null,
+      findMany: async () => estado.suspensoes.filter((s) => s.reactivatedAt === null),
+    },
+    adminUser: {
+      findMany: async ({ where }: { where?: { id?: { not?: string } } } = {}) =>
+        h.admins
+          .filter((a) => (where?.id?.not ? a.id !== where.id.not : true))
+          .map((a) => ({ ...a })),
+    },
+    adminAuditLog: {
+      create: async ({ data }: { data: AuditoriaFalsa }) => {
+        if (h.falhaAuditoriaPara.has(data.action)) {
+          throw new Error(`trilha indisponível para ${data.action}`);
+        }
+        h.ordem.push(`db.audit:${data.action}`);
+        estado.auditoria.push({ ...data, targetTenantId: data.targetTenantId ?? null });
+        return data;
+      },
+    },
+  });
+
+  const base = clienteSobre(h.db, []);
+
+  return {
+    Prisma: {},
+    prisma: {
+      ...base,
+      $transaction: async <T,>(fn: (tx: ReturnType<typeof clienteSobre>) => Promise<T>) => {
+        const rascunho = clone(h.db);
+        const diario: Reserva[] = [];
+        try {
+          const r = await fn(clienteSobre(rascunho, diario));
+          h.db.suspensoes = rascunho.suspensoes;
+          h.db.auditoria = rascunho.auditoria;
+          return r;
+        } catch (erro) {
+          // ROLLBACK: a cópia é descartada, e as reservas do índice voltam ao
+          // que eram. Sem isto, uma transação que falhasse depois do `create`
+          // deixaria o `tenantId` travado para sempre e o teste seguinte mediria
+          // lixo do anterior.
+          for (const passo of diario.reverse()) {
+            if (passo.tipo === "reserva") h.reservas.delete(passo.tenantId);
+            else h.reservas.add(passo.tenantId);
+          }
+          throw erro;
+        }
+      },
+    },
+    resolveTenantAdminEmails: async (tenantId: string) => {
+      if (h.falhaEmailClinica && h.falhaEmailClinica.message === "resolver-explodiu") {
+        throw h.falhaEmailClinica;
+      }
+      return { emails: [`gestor@${tenantId}.exemplo.br`], clinicName: "Clínica Andorinha" };
+    },
+    recordAdminSupportReply: async () => ({}),
+    searchTermVariants: (t: string) => [t],
+  };
+});
+
+/* ── O código sob teste, importado DEPOIS dos dublês ──────────────────────── */
+
+const { reactivateTenantAction, suspendTenantAction } = await import("@/lib/actions/suspension");
+const { suspensionIdempotencyKey } = await import("@repo/contracts");
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * FALHAS DO SDK, NA FORMA QUE `classificarErroStripe` LÊ
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/** O texto cru que NÃO pode chegar à tela em nenhum cenário. */
+const TEXTO_CRU_DA_API =
+  "Request failed: connect ETIMEDOUT api.stripe.com:443 (request-id req_sus_001)";
+
+const timeoutDeRede = () => {
+  const e = new Error(TEXTO_CRU_DA_API);
+  Object.assign(e, { type: "StripeConnectionError" });
+  return e;
+};
+
+const erro5xx = () => {
+  const e = new Error("Stripe is temporarily unavailable (request-id req_sus_002)");
+  Object.assign(e, { rawType: "api_error", statusCode: 503 });
+  return e;
+};
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * FIXTURES E UTILITÁRIOS
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+const TENANT = "org_andorinha";
+const SUB = "sub_andorinha";
+
+/** Uma clínica com assinatura ativa — o ponto de partida da maioria dos cenários. */
+function semearClinicaComAssinatura(tenantId = TENANT, subId: string | null = SUB) {
+  h.orgs.push({ id: tenantId });
+  h.subs.push({ tenantId, stripeSubId: subId });
+  if (subId) h.assinaturas.push({ id: subId, pause_collection: null });
+}
+
+function payloadSuspender(over: Record<string, unknown> = {}) {
+  return {
+    tenantId: TENANT,
+    reason: "VIOLACAO_DOS_TERMOS",
+    caseRef: "CH-2026-0810",
+    criadoEm: new Date().toISOString(),
+    ...over,
+  };
+}
+
+function payloadReativar(over: Record<string, unknown> = {}) {
+  return { tenantId: TENANT, criadoEm: new Date().toISOString(), ...over };
+}
+
+const suspensoesAbertas = () => h.db.suspensoes.filter((s) => s.reactivatedAt === null);
+const trilhaDe = (acao: string) => h.db.auditoria.filter((a) => a.action === acao);
+const chamadasDe = (metodo: string) => h.chamadas.filter((c) => c.metodo === metodo);
+
+let logErro: ReturnType<typeof vi.spyOn>;
+
+/** Tudo que foi para `console.error`, concatenado — para procurar por termo. */
+function logCompleto(): string {
+  return logErro.mock.calls
+    .map((args) =>
+      args
+        .map((a) => {
+          if (typeof a === "string") return a;
+          if (a instanceof Error) return `${a.name}: ${a.message}`;
+          return JSON.stringify(a, (_k, v) => (v instanceof Error ? v.message : v));
+        })
+        .join(" "),
+    )
+    .join("\n");
+}
+
+/**
+ * Teto generoso, e o motivo é concreto: na PRIMEIRA execução do arquivo (cache
+ * do vite frio) a resolução de `stripe`, `@repo/db` e do `@sentry/nextjs`
+ * importado dinamicamente por `capturarFalha` acontece DENTRO do primeiro teste
+ * que as usa. Estourar o teto ali não reprova só aquele teste: o vitest segue
+ * para o próximo enquanto a chamada abandonada continua mexendo no estado
+ * compartilhado — e o arquivo inteiro vira flaky, com a culpa no teste errado.
+ * O detector de vazamento do `afterEach` é a segunda linha da mesma defesa.
+ */
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
+let seq = 0;
+beforeEach(() => {
+  h.db.suspensoes = [];
+  h.db.auditoria = [];
+  h.orgs.length = 0;
+  h.subs.length = 0;
+  h.admins.length = 0;
+  h.reservas.clear();
+  h.assinaturas.length = 0;
+  h.chamadas.length = 0;
+  h.idempotencia.clear();
+  h.pausasEfetivas = 0;
+  h.retomadasEfetivas = 0;
+  h.ordem.length = 0;
+  h.emails.length = 0;
+  h.falhaEmailClinica = null;
+  h.falhaEmailAdmins = null;
+  h.sentry.length = 0;
+  h.sabotagemStripe = null;
+  h.falhaCreateSuspensao = null;
+  h.falhaUpdateManySuspensao = null;
+  h.falhaAuditoriaPara.clear();
+  h.seq = 0;
+  // Balde novo do rate-limit real a cada teste.
+  h.adminUserId = `sus_adm_${++seq}`;
+  logErro = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
+});
+
+/**
+ * DETECTOR DE VAZAMENTO ENTRE TESTES.
+ *
+ * Toda a sabotagem daqui mora num estado compartilhado (`h`), e o pior modo de
+ * falhar de um arquivo assim não é reprovar — é uma promessa SOLTA de um teste
+ * continuar rodando durante o seguinte e mover o contador que o seguinte está
+ * medindo. O sintoma é uma suite que passa cinco vezes e reprova na sexta, com
+ * a culpa recaindo sobre o teste errado.
+ *
+ * Este `afterEach` cede o event loop uma vez e confere que NADA se mexeu depois
+ * do fim do teste. Se alguma coisa se mexeu, a falha aparece no teste que a
+ * soltou, com nome — que é a diferença entre um flaky e um achado.
+ */
+function retrato(): string {
+  return JSON.stringify({
+    chamadas: h.chamadas.length,
+    pausas: h.pausasEfetivas,
+    retomadas: h.retomadasEfetivas,
+    suspensoes: h.db.suspensoes.length,
+    trilha: h.db.auditoria.length,
+    emails: h.emails.length,
+    sentry: h.sentry.length,
+    reservas: h.reservas.size,
+  });
+}
+
+afterEach(async () => {
+  const antes = retrato();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(
+    retrato(),
+    "trabalho assíncrono continuou DEPOIS do fim do teste (promessa solta) — " +
+      "o próximo teste mediria o resíduo deste",
+  ).toBe(antes);
+  vi.restoreAllMocks();
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 1 — STRIPE FORA AO SUSPENDER
+ *
+ * O caso alternativo da SPEC: "banco INTOCADO, clínica ativa e cobrada — o
+ * estado de hoje, ruim mas conhecido. Nunca sem acesso e cobrada."
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("1. Stripe fora AO SUSPENDER: a clínica continua ativa e o banco intocado", () => {
+  it("timeout de rede: 502, nenhuma linha em TenantSuspension, nenhuma trilha", async () => {
+    semearClinicaComAssinatura();
+    h.sabotagemStripe = timeoutDeRede;
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r).toMatchObject({ ok: false, code: "bad_gateway" });
+    // O banco não foi tocado — nem a tabela, nem a trilha.
+    expect(h.db.suspensoes).toEqual([]);
+    expect(trilhaDe("tenant.suspended")).toEqual([]);
+    expect(trilhaDe("tenant.suspension_partial")).toEqual([]);
+    // E a reserva do índice não ficou pendurada.
+    expect(h.reservas.size).toBe(0);
+    // Nada foi pausado na conta.
+    expect(h.pausasEfetivas).toBe(0);
+    expect(h.assinaturas[0]!.pause_collection).toBeNull();
+  });
+
+  it("5xx do Stripe: mesmo desfecho, e o Sentry recebe a exceção", async () => {
+    semearClinicaComAssinatura();
+    h.sabotagemStripe = erro5xx;
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r).toMatchObject({ ok: false, code: "bad_gateway" });
+    expect(h.db.suspensoes).toEqual([]);
+    expect(h.sentry).toHaveLength(1);
+  });
+
+  it("a mensagem diz o estado REAL (nada foi alterado) e não vaza a string do SDK", async () => {
+    semearClinicaComAssinatura();
+    h.sabotagemStripe = timeoutDeRede;
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    if (r.ok) throw new Error("deveria ter falhado");
+    expect(r.error).toContain("NÃO foi suspensa");
+    expect(r.error).toMatch(/continua com acesso/i);
+    expect(r.error).not.toContain(TEXTO_CRU_DA_API);
+    expect(r.error).not.toMatch(/ETIMEDOUT|api\.stripe\.com|req_/);
+  });
+
+  it("nenhum e-mail sai quando a suspensão não aconteceu", async () => {
+    semearClinicaComAssinatura();
+    h.admins.push({ id: "adm_outro", name: "Outra Pessoa", email: "outra@zyma.app" });
+    h.sabotagemStripe = timeoutDeRede;
+
+    await suspendTenantAction(payloadSuspender());
+
+    expect(h.emails).toEqual([]);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 2 — STRIPE OK, BANCO FALHANDO (o estado meio-aplicado)
+ *
+ * O que a SPEC exige: `tenant.suspension_partial` com os DOIS ids, Sentry, e a
+ * tela com o estado REAL. Nada de sucesso otimista — a família do B70.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("2. Stripe pausou e o banco falhou: trilha parcial, Sentry e erro honesto", () => {
+  beforeEach(() => {
+    semearClinicaComAssinatura();
+    h.falhaCreateSuspensao = new Error("could not connect to server: Connection refused");
+  });
+
+  it("a cobrança FOI pausada de verdade, e a action NÃO devolve sucesso", async () => {
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ code: "internal" });
+    expect(h.pausasEfetivas).toBe(1);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+    expect(suspensoesAbertas()).toEqual([]);
+  });
+
+  it("`tenant.suspension_partial` é gravada COM os dois identificadores", async () => {
+    await suspendTenantAction(payloadSuspender());
+
+    const parcial = trilhaDe("tenant.suspension_partial");
+    expect(parcial).toHaveLength(1);
+    // Identificador 1: a clínica, no alvo da linha.
+    expect(parcial[0]!.targetTenantId).toBe(TENANT);
+    // Identificador 2: a assinatura que ficou pausada no Stripe.
+    expect(parcial[0]!.metadata).toMatchObject({
+      stripeSubId: SUB,
+      cobrancaPausada: true,
+      reason: "VIOLACAO_DOS_TERMOS",
+    });
+    // E NUNCA a linha que afirmaria uma suspensão que não existe.
+    expect(trilhaDe("tenant.suspended")).toEqual([]);
+  });
+
+  it("o Sentry recebe a inconsistência, nomeada", async () => {
+    await suspendTenantAction(payloadSuspender());
+
+    expect(h.sentry).toHaveLength(1);
+    expect(logCompleto()).toMatch(/INCONSIST[ÊE]NCIA/i);
+  });
+
+  it("a mensagem da tela diz que a cobrança FOI pausada — o oposto do sucesso otimista", async () => {
+    const r = await suspendTenantAction(payloadSuspender());
+
+    if (r.ok) throw new Error("deveria ter falhado");
+    // O ponto do B70: quem lê precisa saber que o Stripe MUDOU.
+    expect(r.error).toMatch(/cobran[çc]a FOI pausada/i);
+    expect(r.error).toMatch(/continua com acesso/i);
+    expect(r.error).toMatch(/à m[ãa]o|manual/i);
+  });
+
+  it("o `tenantId` NÃO fica reservado: o operador consegue tentar de novo", async () => {
+    await suspendTenantAction(payloadSuspender());
+    expect(h.reservas.size).toBe(0);
+
+    // Banco de volta; a segunda tentativa (carimbo novo) tem que passar.
+    h.falhaCreateSuspensao = null;
+    const r = await suspendTenantAction(payloadSuspender({ criadoEm: new Date().toISOString() }));
+
+    expect(r.ok).toBe(true);
+    expect(suspensoesAbertas()).toHaveLength(1);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 3 — A TRILHA DO PARCIAL TAMBÉM FALHANDO
+ *
+ * Último anel da corrente: se nem a linha de inconsistência entra, tem que
+ * sobrar `console.error` NOMEANDO o estado. Só o Sentry sabe — e o log.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("3. O parcial falha E a trilha do parcial falha: sobra console.error nomeado", () => {
+  it("o log nomeia a inconsistência crítica, com tenant e assinatura", async () => {
+    semearClinicaComAssinatura();
+    h.falhaCreateSuspensao = new Error("deadlock detected");
+    h.falhaAuditoriaPara.add("tenant.suspension_partial");
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r).toMatchObject({ ok: false, code: "internal" });
+    // Nada em lugar nenhum do banco.
+    expect(h.db.suspensoes).toEqual([]);
+    expect(h.db.auditoria).toEqual([]);
+
+    const log = logCompleto();
+    expect(log).toMatch(/INCONSIST[ÊE]NCIA CR[ÍI]TICA/i);
+    expect(log).toMatch(/suspension_partial/);
+    expect(log).toContain(TENANT);
+    expect(log).toContain(SUB);
+  });
+
+  it("mesmo sem trilha, a cobrança pausada é dita ao operador na tela", async () => {
+    semearClinicaComAssinatura();
+    h.falhaCreateSuspensao = new Error("deadlock detected");
+    h.falhaAuditoriaPara.add("tenant.suspension_partial");
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    if (r.ok) throw new Error("deveria ter falhado");
+    expect(r.error).toMatch(/cobran[çc]a FOI pausada/i);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 4 — DUPLO-SUBMIT (mesma confirmação, mesmo carimbo)
+ *
+ * Uma pausa só e uma linha só. O índice único parcial recusa a segunda
+ * (P2002 → 409, erro de NEGÓCIO e não 500).
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("4. Duplo-submit com o MESMO carimbo: uma pausa, uma linha, 409", () => {
+  it("sequencial: a segunda vira conflict, e o Stripe não pausa duas vezes", async () => {
+    semearClinicaComAssinatura();
+    const p = payloadSuspender();
+
+    const primeira = await suspendTenantAction(p);
+    const segunda = await suspendTenantAction(p);
+
+    expect(primeira.ok).toBe(true);
+    expect(segunda).toMatchObject({ ok: false, code: "conflict" });
+    if (segunda.ok) throw new Error("deveria ter falhado");
+    expect(segunda.error).toMatch(/j[áa] est[áa] suspensa/i);
+
+    // UMA linha só.
+    expect(h.db.suspensoes).toHaveLength(1);
+    expect(trilhaDe("tenant.suspended")).toHaveLength(1);
+    // UMA pausa só — a segunda chamada bateu no replay da chave.
+    expect(h.pausasEfetivas).toBe(1);
+    expect(chamadasDe("subscriptions.update:replay")).toHaveLength(1);
+  });
+
+  it("409 é erro de NEGÓCIO: nada de `internal`, e o Sentry não é acionado", async () => {
+    semearClinicaComAssinatura();
+    const p = payloadSuspender();
+
+    await suspendTenantAction(p);
+    h.sentry.length = 0;
+    const segunda = await suspendTenantAction(p);
+
+    expect(segunda).toMatchObject({ code: "conflict" });
+    expect(segunda).not.toMatchObject({ code: "internal" });
+    // Duplo-submit é caminho NORMAL. Escalar para o Sentry treinaria o time a
+    // ignorar o alerta que importa.
+    expect(h.sentry).toEqual([]);
+  });
+
+  it("simultâneo (`Promise.all`): exatamente 1 sucesso + 1 conflito", async () => {
+    semearClinicaComAssinatura();
+    const p = payloadSuspender();
+
+    const [a, b] = await Promise.all([suspendTenantAction(p), suspendTenantAction(p)]);
+
+    const oks = [a, b].filter((r) => r.ok);
+    const conflitos = [a, b].filter((r) => !r.ok && r.code === "conflict");
+    expect(oks).toHaveLength(1);
+    expect(conflitos).toHaveLength(1);
+    expect(h.db.suspensoes).toHaveLength(1);
+    expect(h.pausasEfetivas).toBe(1);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 5 — CONFIRMAÇÃO NOVA DEPOIS DE UMA REATIVAÇÃO
+ *
+ * Se a chave fosse derivada só do `tenantId`, o Stripe engoliria a segunda
+ * suspensão como duplicata e a clínica ficaria SEM ACESSO E SENDO COBRADA — o
+ * desfecho exato que a D61 existe para impedir.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("5. Suspender de novo depois de reativar: o Stripe NÃO engole a segunda pausa", () => {
+  it("carimbo novo ⇒ chave nova ⇒ segunda pausa REAL", async () => {
+    semearClinicaComAssinatura();
+
+    const um = await suspendTenantAction(payloadSuspender({ criadoEm: "2026-08-10T12:00:00.000Z" }));
+    expect(um.ok).toBe(true);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+
+    const volta = await reactivateTenantAction(
+      payloadReativar({ criadoEm: "2026-08-10T13:00:00.000Z" }),
+    );
+    expect(volta.ok).toBe(true);
+    expect(h.assinaturas[0]!.pause_collection).toBeNull();
+
+    // Confirmação NOVA: outro carimbo.
+    const dois = await suspendTenantAction(
+      payloadSuspender({ criadoEm: "2026-08-10T14:00:00.000Z" }),
+    );
+
+    expect(dois.ok).toBe(true);
+    expect(h.pausasEfetivas).toBe(2);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+    // Nenhuma das três chamadas caiu no replay.
+    expect(chamadasDe("subscriptions.update:replay")).toEqual([]);
+    // Duas suspensões no histórico, UMA aberta — o histórico é o produto numa
+    // denúncia (`restricao_de_modelo` da SPEC).
+    expect(h.db.suspensoes).toHaveLength(2);
+    expect(suspensoesAbertas()).toHaveLength(1);
+  });
+
+  it("prova direta: a chave carrega o carimbo, e não só o `tenantId`", () => {
+    const a = suspensionIdempotencyKey("pausar", TENANT, "2026-08-10T12:00:00.000Z");
+    const b = suspensionIdempotencyKey("pausar", TENANT, "2026-08-10T14:00:00.000Z");
+
+    expect(a).not.toBe(b);
+    expect(a).toContain(TENANT);
+    // E pausar ≠ retomar, senão a reativação viraria replay da suspensão.
+    expect(suspensionIdempotencyKey("retomar", TENANT, "2026-08-10T12:00:00.000Z")).not.toBe(a);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 6 — ASSINATURA INEXISTENTE NO STRIPE (`not_found`)
+ *
+ * NÃO é falha: a suspensão segue, e o metadata registra que seguiu sem pausa.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("6. Assinatura sumiu do Stripe: a suspensão segue, e a trilha diz que seguiu sem pausa", () => {
+  beforeEach(() => {
+    // A nossa cópia tem o id; a conta do Stripe, não (cancelada / id defasado).
+    h.orgs.push({ id: TENANT });
+    h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasado" });
+  });
+
+  it("suspende com sucesso e devolve `cobrancaPausada: false`", async () => {
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaPausada).toBe(false);
+    expect(suspensoesAbertas()).toHaveLength(1);
+    // Tentou de verdade — não é um caminho que pula o Stripe por precaução.
+    expect(chamadasDe("subscriptions.update")).toHaveLength(1);
+  });
+
+  it("o metadata da trilha registra que NÃO houve pausa", async () => {
+    await suspendTenantAction(payloadSuspender());
+
+    const linha = trilhaDe("tenant.suspended")[0]!;
+    expect(linha.metadata).toMatchObject({ cobrancaPausada: false, stripeSubId: null });
+  });
+
+  it("o e-mail da clínica diz que não havia assinatura para pausar", async () => {
+    await suspendTenantAction(payloadSuspender());
+
+    const paraClinica = h.emails.find((e) => !e.to.endsWith("@zyma.app"))!;
+    expect(paraClinica.text).toMatch(/N[ãa]o havia assinatura ativa para pausar/i);
+    // E nunca afirma uma pausa que não houve.
+    expect(paraClinica.text).not.toMatch(/foi PAUSADA/);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 7 — `stripeSubId` NULO (onboarding / INCOMPLETE)
+ *
+ * Suspende normalmente, sem chamar o Stripe. Tratar como falha deixaria sem
+ * suspender justamente quem nunca pagou.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("7. Clínica sem assinatura: suspende sem tocar no Stripe", () => {
+  it("`stripeSubId` nulo: sucesso, zero chamadas ao Stripe", async () => {
+    semearClinicaComAssinatura(TENANT, null);
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaPausada).toBe(false);
+    expect(h.chamadas).toEqual([]);
+    expect(suspensoesAbertas()).toHaveLength(1);
+    expect(trilhaDe("tenant.suspended")[0]!.metadata).toMatchObject({
+      stripeSubId: null,
+      cobrancaPausada: false,
+    });
+  });
+
+  it("clínica sem NENHUMA linha de Subscription: mesmo caminho", async () => {
+    h.orgs.push({ id: TENANT }); // sem `subs`
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("reativar também não chama o Stripe quando não há assinatura", async () => {
+    semearClinicaComAssinatura(TENANT, null);
+    await suspendTenantAction(payloadSuspender());
+    h.chamadas.length = 0;
+
+    const r = await reactivateTenantAction(payloadReativar());
+
+    expect(r.ok).toBe(true);
+    expect(h.chamadas).toEqual([]);
+    expect(suspensoesAbertas()).toEqual([]);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 8 — REATIVAR COM O STRIPE FORA
+ *
+ * O acesso VOLTA e a action diz que a cobrança continua pausada. O erro precisa
+ * ser honesto sobre os DOIS lados.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("8. Reativar com o Stripe fora: acesso volta, cobrança fica, e a tela diz os dois", () => {
+  async function suspenderEDerrubarOStripe() {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender());
+    h.sabotagemStripe = timeoutDeRede;
+    return reactivateTenantAction(payloadReativar());
+  }
+
+  it("o acesso volta MESMO com a falha (o banco já commitou)", async () => {
+    const r = await suspenderEDerrubarOStripe();
+
+    expect(r).toMatchObject({ ok: false, code: "bad_gateway" });
+    // A prova de que o acesso voltou: nenhuma suspensão aberta.
+    expect(suspensoesAbertas()).toEqual([]);
+    expect(h.db.suspensoes[0]!.reactivatedAt).toBeInstanceOf(Date);
+    expect(trilhaDe("tenant.reactivated")).toHaveLength(1);
+  });
+
+  it("a mensagem é honesta sobre os DOIS lados e diz o que fazer", async () => {
+    const r = await suspenderEDerrubarOStripe();
+
+    if (r.ok) throw new Error("deveria ter falhado");
+    expect(r.error).toMatch(/acesso .*foi devolvido/i);
+    expect(r.error).toMatch(/cobran[çc]a continua pausada/i);
+    expect(r.error).toMatch(/painel do Stripe/i);
+    expect(r.error).not.toContain(TEXTO_CRU_DA_API);
+  });
+
+  it("a assinatura continua pausada na conta, e o Sentry sabe", async () => {
+    await suspenderEDerrubarOStripe();
+
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+    expect(h.retomadasEfetivas).toBe(0);
+    expect(h.sentry).toHaveLength(1);
+  });
+
+  it("o operador consegue reativar de novo? NÃO — e é o esperado (409 pelo CAS)", async () => {
+    await suspenderEDerrubarOStripe();
+    h.sabotagemStripe = null;
+
+    // ⚠️ O acesso já voltou, então o CAS recusa. Retomar a cobrança é trabalho
+    // manual no Stripe — que é exatamente o que a mensagem manda fazer.
+    const denovo = await reactivateTenantAction(payloadReativar());
+
+    expect(denovo).toMatchObject({ ok: false, code: "conflict" });
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 9 — REATIVAR ALGO QUE NÃO ESTÁ SUSPENSO
+ *
+ * 409 pelo CAS (`updateMany` com `count === 0`), nunca "reativar de novo" em
+ * silêncio.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("9. Reativar o que não está suspenso: 409 pelo CAS, nunca em silêncio", () => {
+  it("clínica nunca suspensa: conflict, e o Stripe não é chamado", async () => {
+    semearClinicaComAssinatura();
+
+    const r = await reactivateTenantAction(payloadReativar());
+
+    expect(r).toMatchObject({ ok: false, code: "conflict" });
+    if (r.ok) throw new Error("deveria ter falhado");
+    expect(r.error).toMatch(/n[ãa]o est[áa] suspensa/i);
+    expect(h.chamadas).toEqual([]);
+    expect(h.retomadasEfetivas).toBe(0);
+    expect(trilhaDe("tenant.reactivated")).toEqual([]);
+  });
+
+  it("duplo-submit de REATIVAR: a segunda é conflict, e não retoma de novo", async () => {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender());
+    const p = payloadReativar();
+
+    const primeira = await reactivateTenantAction(p);
+    const segunda = await reactivateTenantAction(p);
+
+    expect(primeira.ok).toBe(true);
+    expect(segunda).toMatchObject({ ok: false, code: "conflict" });
+    expect(h.retomadasEfetivas).toBe(1);
+    expect(trilhaDe("tenant.reactivated")).toHaveLength(1);
+  });
+
+  it("reativar já reativada não escreve segunda linha de trilha", async () => {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender());
+    await reactivateTenantAction(payloadReativar());
+    const antes = h.db.auditoria.length;
+
+    await reactivateTenantAction(payloadReativar({ criadoEm: new Date().toISOString() }));
+
+    expect(h.db.auditoria).toHaveLength(antes);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CENÁRIO 10 — E-MAIL FALHANDO
+ *
+ * O aviso é o ÚLTIMO passo, e falhar nele não pode desfazer o que já aconteceu
+ * nos dois sistemas. Trocar um problema de comunicação por um de acesso seria
+ * a pior troca possível.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("10. E-mail falhando: a suspensão, que já aconteceu nos dois sistemas, fica de pé", () => {
+  beforeEach(() => {
+    semearClinicaComAssinatura();
+    h.admins.push({ id: "adm_outro", name: "Outra Pessoa", email: "outra@zyma.app" });
+  });
+
+  it("aviso da CLÍNICA falhando: sucesso mesmo assim, e o admin ainda é avisado", async () => {
+    h.falhaEmailClinica = new Error("Resend: 503 Service Unavailable");
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    expect(suspensoesAbertas()).toHaveLength(1);
+    expect(h.pausasEfetivas).toBe(1);
+    // O segundo laço NÃO foi engolido pelo primeiro.
+    expect(h.emails.map((e) => e.to)).toEqual(["outra@zyma.app"]);
+    expect(h.sentry).toHaveLength(1);
+  });
+
+  it("aviso dos ADMINS falhando: sucesso mesmo assim, e a clínica ainda é avisada", async () => {
+    h.falhaEmailAdmins = new Error("Resend: 429 Too Many Requests");
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    expect(suspensoesAbertas()).toHaveLength(1);
+    expect(h.emails.map((e) => e.to)).toEqual([`gestor@${TENANT}.exemplo.br`]);
+  });
+
+  it("os DOIS avisos falhando: continua sucesso, com dois registros no Sentry", async () => {
+    h.falhaEmailClinica = new Error("Resend fora");
+    h.falhaEmailAdmins = new Error("Resend fora");
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    expect(suspensoesAbertas()).toHaveLength(1);
+    expect(h.emails).toEqual([]);
+    expect(h.sentry).toHaveLength(2);
+  });
+
+  it("resolver QUEM avisar explodindo (o passo antes do envio) também não derruba", async () => {
+    h.falhaEmailClinica = new Error("resolver-explodiu");
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    expect(suspensoesAbertas()).toHaveLength(1);
+  });
+
+  it("CONTA_DE_TESTE: a clínica não é avisada, mas os admins são (D62/D64)", async () => {
+    const r = await suspendTenantAction(payloadSuspender({ reason: "CONTA_DE_TESTE" }));
+
+    expect(r.ok).toBe(true);
+    expect(h.emails.map((e) => e.to)).toEqual(["outra@zyma.app"]);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * A ORDEM — o invariante que os dez cenários existem para proteger
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("A ordem dos dois sistemas, observada e não presumida", () => {
+  it("suspender: STRIPE antes do banco", async () => {
+    semearClinicaComAssinatura();
+
+    await suspendTenantAction(payloadSuspender());
+
+    expect(h.ordem.indexOf("stripe.update")).toBeGreaterThanOrEqual(0);
+    expect(h.ordem.indexOf("stripe.update")).toBeLessThan(h.ordem.indexOf("db.create"));
+  });
+
+  it("reativar: BANCO antes do Stripe", async () => {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender());
+    h.ordem.length = 0;
+
+    await reactivateTenantAction(payloadReativar());
+
+    expect(h.ordem.indexOf("db.updateMany")).toBeGreaterThanOrEqual(0);
+    expect(h.ordem.indexOf("db.updateMany")).toBeLessThan(h.ordem.indexOf("stripe.update"));
+  });
+
+  it("a pausa usa `behavior: void`, e a retomada usa string VAZIA (nunca null)", async () => {
+    semearClinicaComAssinatura();
+
+    await suspendTenantAction(payloadSuspender());
+    const pausa = chamadasDe("subscriptions.update")[0]!.args[1] as Record<string, unknown>;
+    expect(pausa.pause_collection).toEqual({ behavior: "void" });
+    // `keep_as_draft` finalizaria as faturas do período pausado na reativação —
+    // a D61 adiada, não cumprida.
+    expect(JSON.stringify(pausa)).not.toContain("keep_as_draft");
+
+    await reactivateTenantAction(payloadReativar());
+    const retoma = chamadasDe("subscriptions.update")[1]!.args[1] as Record<string, unknown>;
+    // `null` seria "não mexa neste campo": passaria sem erro e sem efeito.
+    expect(retoma.pause_collection).toBe("");
+    expect(retoma.pause_collection).not.toBeNull();
+  });
+
+  it("a trilha e a suspensão entram JUNTAS: trilha falhando ⇒ nada é gravado", async () => {
+    semearClinicaComAssinatura();
+    h.falhaAuditoriaPara.add("tenant.suspended");
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(false);
+    // A linha da tabela foi desfeita junto com a trilha — atomicidade real.
+    expect(h.db.suspensoes).toEqual([]);
+    expect(h.reservas.size).toBe(0);
+    // E o Stripe? Pausado. Este é o caminho do CENÁRIO 2, pelo outro gatilho.
+    expect(h.pausasEfetivas).toBe(1);
+    expect(trilhaDe("tenant.suspension_partial")).toHaveLength(1);
+  });
+
+  it("a trilha da REATIVAÇÃO falhando ⇒ o acesso NÃO volta pela metade", async () => {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender());
+    h.falhaAuditoriaPara.add("tenant.reactivated");
+
+    const r = await reactivateTenantAction(payloadReativar());
+
+    expect(r).toMatchObject({ ok: false, code: "internal" });
+    // A suspensão continua ABERTA — o rollback desfez o `updateMany`.
+    expect(suspensoesAbertas()).toHaveLength(1);
+    // E a cobrança continua pausada, coerente com o acesso ainda cortado.
+    expect(h.retomadasEfetivas).toBe(0);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * DADOS SUJOS E TETO — a borda antes dos dois sistemas
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("Borda: entrada inválida morre antes de qualquer sistema ser tocado", () => {
+  it("motivo fora do enum: 400, e nem o Stripe nem o banco são tocados", async () => {
+    semearClinicaComAssinatura();
+
+    const r = await suspendTenantAction(payloadSuspender({ reason: "PORQUE_SIM" }));
+
+    expect(r).toMatchObject({ ok: false, code: "validation" });
+    expect(h.chamadas).toEqual([]);
+    expect(h.db.suspensoes).toEqual([]);
+  });
+
+  it("`caseRef` com prosa (o campo que não pode virar motivo livre): 400", async () => {
+    semearClinicaComAssinatura();
+
+    const r = await suspendTenantAction(
+      payloadSuspender({ caseRef: "a paciente Maria reclamou do Dr. Silva" }),
+    );
+
+    expect(r).toMatchObject({ ok: false, code: "validation" });
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("carimbo que não é ISO: 400 — a chave de idempotência não nasce de lixo", async () => {
+    semearClinicaComAssinatura();
+
+    const r = await suspendTenantAction(payloadSuspender({ criadoEm: "ontem à tarde" }));
+
+    expect(r).toMatchObject({ ok: false, code: "validation" });
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("clínica inexistente: 404 antes de falar com o Stripe", async () => {
+    const r = await suspendTenantAction(payloadSuspender({ tenantId: "org_fantasma" }));
+
+    expect(r).toMatchObject({ ok: false, code: "not_found" });
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("confirmação NOVA disparada com a primeira ainda em voo: 2 escritas no Stripe, 1 linha", async () => {
+    semearClinicaComAssinatura();
+
+    // O operador volta à etapa 1 e reconfirma antes de a primeira responder:
+    // carimbos DIFERENTES, logo chaves de idempotência diferentes. O Stripe
+    // recebe duas escritas de verdade — e pausar o que já está pausado é
+    // inócuo, o que torna este caminho seguro por acidente feliz, não por
+    // desenho. Fica sob teste para continuar assim.
+    const [a, b] = await Promise.all([
+      suspendTenantAction(payloadSuspender({ criadoEm: "2026-08-10T10:00:00.000Z" })),
+      suspendTenantAction(payloadSuspender({ criadoEm: "2026-08-10T10:00:05.000Z" })),
+    ]);
+
+    expect([a, b].filter((r) => r.ok)).toHaveLength(1);
+    expect([a, b].filter((r) => !r.ok && r.code === "conflict")).toHaveLength(1);
+    expect(h.pausasEfetivas).toBe(2);
+    expect(chamadasDe("subscriptions.update:replay")).toEqual([]);
+    // O que importa: UMA linha, e a assinatura pausada uma vez só no efeito.
+    expect(h.db.suspensoes).toHaveLength(1);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+
+  it("o teto de escrita responde 429 antes de tocar nos dois sistemas", async () => {
+    semearClinicaComAssinatura();
+    // `ADMIN_COUPON_WRITE_LIMIT` = 10 escritas / 5 min por admin.
+    for (let i = 0; i < 10; i += 1) {
+      await suspendTenantAction(payloadSuspender({ tenantId: "org_fantasma" }));
+    }
+    h.chamadas.length = 0;
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r).toMatchObject({ ok: false, code: "rate_limit" });
+    expect(h.chamadas).toEqual([]);
+    expect(h.db.suspensoes).toEqual([]);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ACHADO S8-A — REATIVAR RETOMA A ASSINATURA **ATUAL**, NÃO A QUE FOI PAUSADA
+ *
+ * Fora do roteiro da SPEC, e é o modo de falhar que a `risco_razao` do sprint
+ * nomeia como um dos dois caros: "pausar a cobrança sem cortar acesso (produto
+ * de graça em silêncio)".
+ *
+ * `suspendTenant` GRAVA na linha `TenantSuspension.stripeSubId` exatamente qual
+ * assinatura foi pausada — o dado existe, e `readActiveSuspension` já o devolve.
+ * Mas `reactivateTenantAction` não o lê: ele chama `readSubscriptionForSuspension`
+ * de novo e retoma o que estiver em `Subscription.stripeSubId` NAQUELE momento.
+ *
+ * Enquanto a clínica está suspensa ela não mexe no próprio plano — mas o Stripe
+ * mexe: `INADIMPLENCIA` é um dos seis motivos, e é justamente o caso em que a
+ * assinatura pode ser cancelada durante a suspensão e a nossa cópia ser trocada
+ * (ou zerada) por webhook. Quando isso acontece, a assinatura que NÓS pausamos
+ * com `behavior: void` fica pausada para sempre, sem tela nenhuma que mostre —
+ * porque as telas leem o nosso banco, e no nosso banco a clínica está ativa.
+ *
+ * Os `it.fails` abaixo descrevem o comportamento CORRETO e hoje reprovam de
+ * propósito. No dia em que a correção entrar, eles passam a acusar "esperava
+ * falhar e passou" — e obrigam quem corrigir a apagar o `.fails`. Um `it`
+ * comum documentando o defeito envelheceria calado.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("ACHADO S8-A: a assinatura pausada não é a que a reativação retoma", () => {
+  /** Suspende com `sub_antiga` e simula o webhook trocando a assinatura. */
+  async function suspenderETrocarAAssinatura(nova: string | null) {
+    semearClinicaComAssinatura(TENANT, "sub_antiga");
+    await suspendTenantAction(payloadSuspender());
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+
+    if (nova) h.assinaturas.push({ id: nova, pause_collection: null });
+    h.subs[0]!.stripeSubId = nova;
+
+    return reactivateTenantAction(payloadReativar());
+  }
+
+  it("o estado OBSERVADO: a linha sabia qual assinatura pausou, e ela fica pausada", async () => {
+    const r = await suspenderETrocarAAssinatura("sub_nova");
+
+    // O acesso volta e a action diz "tudo certo".
+    expect(r.ok).toBe(true);
+    // A linha da suspensão guardou o id certo o tempo todo.
+    expect(h.db.suspensoes[0]!.stripeSubId).toBe("sub_antiga");
+    // E a assinatura que nós pausamos continua pausada — sem alarme nenhum.
+    expect(h.assinaturas.find((a) => a.id === "sub_antiga")!.pause_collection).toEqual({
+      behavior: "void",
+    });
+  });
+
+  it.fails("DEVERIA: a reativação retoma a assinatura que a suspensão pausou", async () => {
+    await suspenderETrocarAAssinatura("sub_nova");
+
+    expect(h.assinaturas.find((a) => a.id === "sub_antiga")!.pause_collection).toBeNull();
+  });
+
+  it.fails("DEVERIA: assinatura zerada no nosso lado não vira sucesso silencioso", async () => {
+    // Pior variante: `Subscription.stripeSubId` virou null durante a suspensão.
+    // A reativação não chama o Stripe, devolve `ok: true`, e a assinatura
+    // pausada com `void` nunca mais fatura. Produto de graça, em silêncio.
+    const r = await suspenderETrocarAAssinatura(null);
+
+    expect(r.ok).toBe(false);
+  });
+
+  it("o estado OBSERVADO da variante zerada: `ok: true` e zero chamadas de retomada", async () => {
+    const r = await suspenderETrocarAAssinatura(null);
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaRetomada).toBe(false);
+    expect(h.retomadasEfetivas).toBe(0);
+    // Uma única escrita no Stripe no fluxo inteiro: a PAUSA. Nada a desfez.
+    expect(chamadasDe("subscriptions.update")).toHaveLength(1);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * B78, EXECUTADO — o carimbo REUSADO faz o Stripe repetir a resposta antiga
+ *
+ * O gate `verificar-seguranca:full` deste sprint abriu o B78 por LEITURA. Aqui
+ * ele é REPRODUZIDO: a conta falsa honra a `idempotencyKey` como o Stripe honra
+ * (resposta guardada, operação não executada), e é o único ingrediente que a
+ * teoria precisava.
+ *
+ * O `criadoEm` vem do CLIENTE e é validado só como ISO — sem frescor, sem
+ * vínculo com a tentativa. O Stripe retém a chave por 24h. Então basta reenviar
+ * o payload da etapa 2 (aba parada, replay da server action) DEPOIS de uma
+ * reativação para a sequência abaixo acontecer.
+ *
+ * ⚠️ O desfecho é o que a D61 existe para proibir, e é o oposto do cenário 5:
+ * lá o carimbo NOVO prova que a chave é boa; aqui o carimbo REUSADO prova que
+ * ela não protege nada — pausar já é idempotente por natureza, e a chave só
+ * consegue transformar um sucesso real num sucesso de mentira.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("B78 reproduzido: carimbo reusado ⇒ banco diz suspensa, Stripe nunca pausou", () => {
+  const CARIMBO = "2026-08-10T09:00:00.000Z";
+
+  /** suspende(T1) → reativa(T2) → suspende de novo REUSANDO T1. */
+  async function cicloComCarimboReusado() {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender({ criadoEm: CARIMBO }));
+    await reactivateTenantAction(payloadReativar({ criadoEm: "2026-08-10T10:00:00.000Z" }));
+    expect(h.assinaturas[0]!.pause_collection).toBeNull(); // cobrança de volta
+    return suspendTenantAction(payloadSuspender({ criadoEm: CARIMBO }));
+  }
+
+  it("o estado OBSERVADO: `ok: true`, `cobrancaPausada: true` — e a assinatura ATIVA", async () => {
+    const r = await cicloComCarimboReusado();
+
+    // A action declara sucesso e afirma que a cobrança foi pausada…
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaPausada).toBe(true);
+    // …e a trilha grava a mesma afirmação, que vive para sempre.
+    expect(trilhaDe("tenant.suspended")[1]!.metadata).toMatchObject({ cobrancaPausada: true });
+
+    // ⚠️ Mas a segunda chamada foi um REPLAY: nada foi executado no Stripe.
+    expect(chamadasDe("subscriptions.update:replay")).toHaveLength(1);
+    expect(h.pausasEfetivas).toBe(1); // a do início do ciclo, não a de agora
+    expect(h.assinaturas[0]!.pause_collection).toBeNull();
+  });
+
+  it.fails("DEVERIA: a clínica não fica SEM ACESSO e SENDO COBRADA (D61)", async () => {
+    await cicloComCarimboReusado();
+
+    const suspensaNoBanco = suspensoesAbertas().length === 1;
+    const cobrandoNoStripe = h.assinaturas[0]!.pause_collection === null;
+
+    // A regra do sprint inteiro, numa linha. Hoje as duas são verdadeiras ao
+    // mesmo tempo — e é exatamente a combinação proibida.
+    expect(suspensaNoBanco && cobrandoNoStripe).toBe(false);
+  });
+
+  it.fails("DEVERIA: um replay não passa por pausa confirmada", async () => {
+    const r = await cicloComCarimboReusado();
+
+    // `pausarCobrancaDaAssinatura` conclui "pausada" da AUSÊNCIA de exceção. Um
+    // `subscriptions.retrieve` depois do update (leitura não passa pelo cache de
+    // idempotência) separaria o sucesso real do repetido.
+    expect(r.ok && r.data.cobrancaPausada).toBe(false);
+  });
+});

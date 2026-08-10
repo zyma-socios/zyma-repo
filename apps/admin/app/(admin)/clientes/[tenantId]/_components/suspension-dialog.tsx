@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, CirclePlay, CircleSlash } from "lucide-react";
 import { Alert, AlertDescription } from "@repo/ui/alert";
@@ -92,11 +92,47 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  /*
+   * ⚠️ O FOCO PRECISA SAIR DO BOTÃO AO TROCAR DE ETAPA (gate 8, acessibilidade).
+   *
+   * As duas etapas renderizam o MESMO par de botões na mesma posição do
+   * `DialogFooter`, então o React reconcilia por posição e reaproveita o nó
+   * `<button>`: medido em jsdom, o elemento de "Revisar" e o de "Suspender
+   * agora" são o mesmo objeto DOM, e ele CONTINUA COM O FOCO depois da troca.
+   *
+   * Consequência para quem usa teclado: apertar Enter em "Revisar" deixa o foco
+   * sobre um botão que passou a se chamar "Suspender agora" — um Enter repetido
+   * (tecla segurada) confirma a suspensão sem que a etapa 2 tenha sido lida. A
+   * confirmação em duas etapas, que é a mitigação inteira desta tela, colapsa.
+   *
+   * Para leitor de tela há um segundo defeito no mesmo lugar: o nome acessível
+   * do elemento focado muda sozinho e os três efeitos (que entram ACIMA do foco)
+   * nunca são anunciados.
+   *
+   * Mover o foco para o corpo da etapa resolve os dois: o Enter repetido não
+   * acerta mais nada, e a leitura recomeça no texto novo. `tabIndex={-1}` +
+   * `focus-visible:outline-none` é o mesmo molde do `<main>` do skip link do
+   * painel — foco programático não casa `:focus-visible`, então não aparece anel.
+   *
+   * O `etapaAnterior` existe porque o conteúdo do diálogo REMONTA a cada
+   * abertura (ele vive no `Portal` do Radix) e o `onOpenChange` devolve a etapa
+   * para 1. Sem ele, reabrir depois de ter chegado à etapa 2 contaria como
+   * "troca de etapa" e roubaria o foco que o próprio Radix acabou de posicionar.
+   */
+  const corpoDaEtapaRef = useRef<HTMLDivElement>(null);
+  const etapaAnterior = useRef<1 | 2>(1);
+  useEffect(() => {
+    if (etapa === etapaAnterior.current) return;
+    etapaAnterior.current = etapa;
+    corpoDaEtapaRef.current?.focus();
+  }, [etapa]);
+
   function onOpenChange(next: boolean) {
     if (next) {
       // Toda abertura começa do zero: diálogo que reabre com a escolha anterior
       // preenchida convida a confirmar sem reler.
       setEtapa(1);
+      etapaAnterior.current = 1;
       setReason("");
       setCaseRef("");
       setCriadoEm(null);
@@ -160,7 +196,11 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
         )}
 
         {etapa === 1 ? (
-          <div className="flex flex-col gap-4">
+          <div
+            ref={corpoDaEtapaRef}
+            tabIndex={-1}
+            className="flex flex-col gap-4 focus-visible:outline-none"
+          >
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="motivo-suspensao" required>
                 Motivo
@@ -170,7 +210,19 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
                 append-only, então prosa gravada ali não se corrige depois — e é
                 o lugar mais provável para alguém digitar nome de paciente.
               */}
-              <Select value={reason} onValueChange={(v) => setReason(v as SuspensionReason)}>
+              {/*
+                `required` no Root do Radix é o que emite `aria-required="true"`
+                no gatilho. Sem ele o `*` do `<Label required>` era um sinal
+                exclusivamente VISUAL: quem usa leitor de tela não tinha como
+                saber que o campo é obrigatório (WCAG 3.3.2). O botão "Revisar"
+                já ficava desabilitado sem motivo escolhido, mas "controle
+                desabilitado" não é a mesma informação que "campo obrigatório".
+              */}
+              <Select
+                required
+                value={reason}
+                onValueChange={(v) => setReason(v as SuspensionReason)}
+              >
                 <SelectTrigger id="motivo-suspensao">
                   <SelectValue placeholder="Escolha o motivo" />
                 </SelectTrigger>
@@ -201,7 +253,11 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div
+            ref={corpoDaEtapaRef}
+            tabIndex={-1}
+            className="flex flex-col gap-3 focus-visible:outline-none"
+          >
             <p className="text-small text-text">
               <span className="font-medium">{clinicName}</span> será suspensa por{" "}
               <span className="font-medium">

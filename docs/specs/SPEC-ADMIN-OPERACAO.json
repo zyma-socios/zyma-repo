@@ -1791,7 +1791,7 @@
       ],
       "gates_razao": "`verificar-seguranca:full` não é opcional: o painel passa a ESCREVER na cobrança de um terceiro (regra 2 do AGENTS.md). `testar-sistema:falhas` entra porque o caso central deste sprint é o Stripe fora NO MEIO da operação — não é extra, é o cenário principal.",
       "release": false,
-      "progress": "review",
+      "progress": "in_progress",
       "entregavel": "Suspender e reativar uma clínica pelo painel, com a cobrança acompanhando, trilha em código fechado, aviso à clínica e aos demais admins, e as duas portas que nunca fecham (exportar o acervo e abrir chamado) protegidas por teste.",
       "risco": "alto",
       "risco_razao": "Escreve em cobrança de terceiro e corta acesso a prontuário. Os dois modos de falhar são caros e opostos: cortar acesso sem pausar a cobrança (o que a D61 proíbe) e pausar a cobrança sem cortar acesso (produto de graça em silêncio).",
@@ -1903,7 +1903,46 @@
             "Gate: conserta-design-ruim e acessibilidade verdes"
           ]
         }
-      ]
+      ],
+      "gates_resultado": {
+        "quando": "2026-08-10",
+        "branch": "feat/admin-s8-suspensao",
+        "veredito": "🔴 REPROVADO — 4 achados 🔴. O sprint volta a in_progress; o done depende da rodada de correção.",
+        "artefatos": [
+          "docs/gates/8-testar-sistema-features.md",
+          "docs/gates/8-testar-sistema-falhas.md",
+          "docs/gates/8-verificar-seguranca-full.md",
+          "docs/gates/8-acessibilidade.md",
+          "docs/gates/8-conserta-design-ruim.md"
+        ],
+        "testar-sistema:features": "🔴 reprova por B87 (a porta do export está fechada na prática). Fechou a lacuna de cobertura: 68 testes novos (suspensao-acoes 40 + suspensao-banco 28), cada prova validada por MUTAÇÃO. Números por pacote: admin 634 · web 363 (1 vermelho) · contracts 316 · ui 77 · db 26.",
+        "testar-sistema:falhas": "🔴 reprova. Os 10 cenários obrigatórios passam (52 testes em suspensao-sabotagem.test.ts, com o dublê do Stripe honrando idempotencyKey e o índice parcial modelado como reserva no ato). Reprova pelo que a sabotagem alcançou além deles: B78 REPRODUZIDO em execução, mais B85 e B86.",
+        "verificar-seguranca:full": "🔴 reprova — 2 🔴 (B78, B79), 5 🟡 (B80-B84), 2 🔵. A ORDEM entre os dois sistemas foi confirmada correta nos dois sentidos, linha a linha; os caminhos ruins vêm de a action ACREDITAR no Stripe em vez de verificar.",
+        "acessibilidade": "🟢 passou. Contraste em AA nos dois temas (5,28:1 a 10,32:1), zero cor crua, e o critério dos três efeitos da etapa 2 confirmado por render. Duas correções aplicadas: foco ao trocar de etapa e `required` no Select de motivo.",
+        "conserta-design-ruim": "🔴 reprova — relatório emitido, ZERO correção de design aplicada (portão duro respeitado). Achados: B88 (a confirmação em duas etapas era atravessável num gesto) e B87 (pelo caminho da tela). 5 🟡 aguardando aprovação do dono.",
+        "bugs_abertos": [
+          "B78",
+          "B79",
+          "B80",
+          "B81",
+          "B82",
+          "B83",
+          "B84",
+          "B85",
+          "B86",
+          "B87",
+          "B88"
+        ],
+        "bloqueia_o_done": [
+          "B78",
+          "B79",
+          "B87",
+          "B88 (metade de ponteiro)"
+        ],
+        "decisao_pendente_do_dono": "B84 — a D64 envelheceu. Ela liberou qualquer AdminUser a suspender apoiada em 'reversível num clique', e a D61 acrescentou efeito financeiro: fatura anulada com `void` NÃO volta na reativação. A mitigação que sobrou (avisar os demais admins) falha ABERTA: lista vazia quando só há um admin, e o envio inteiro num catch. Antecipar a DIV1 (RBAC) ou aceitar o risco por escrito é decisão do dono, não do agente.",
+        "observacao_de_processo": "Os quatro gates rodaram em PARALELO na mesma árvore. Os dois qa-tester produziram testes que se sobrepõem em ordem, idempotência e falha parcial (os três arquivos de suspensão somam 120 testes e passam juntos) — reconciliar antes do PR. Erro de orquestração de quem lançou os agentes sem dividir o território, não dos gates.",
+        "nao_verificado": "Nada foi exercido em NAVEGADOR: as telas exigem 2FA TOTP sem self-signup. Tudo do 8.4 que depende de olho humano segue PENDENTE, nunca aprovado — e o B87 foi achado lendo o caminho, o que sugere que navegar acharia mais. Também não existe teste de RLS de TenantSuspension sob papel NOBYPASSRLS: `zyma_admin` não existe em dev, então o GRANT por coluna só será exercido em produção."
+      }
     },
     {
       "id": 9,

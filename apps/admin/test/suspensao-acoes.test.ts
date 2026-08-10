@@ -1,0 +1,759 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SUSPENSION_REASON_EMAIL_LABEL,
+  SUSPENSION_REASON_LABEL,
+  SuspensionReasonSchema,
+} from "@repo/contracts";
+
+/**
+ * AS SERVER ACTIONS DA SUSPENSÃO (Sprint 8, feature 8.3 — D61 a D66).
+ * GATE `testar-sistema:features`.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE ESTE ARQUIVO PRECISOU EXISTIR
+ *
+ * O sprint 8 entrou com o gate `testar-sistema:features` e SEM um único teste
+ * sobre `lib/actions/suspension.ts`. O que existia cobria as pontas: o guard do
+ * `apps/web` (`app-context-suspensao.test.ts`) e o schema em
+ * `@repo/contracts`. O MIOLO — a ordem entre os dois sistemas — não tinha nada.
+ *
+ * E a ordem é o sprint inteiro. Ela é uma linha de código em cada sentido, o
+ * instinto empurra para o lado errado ("escreve local, depois integra"), e o
+ * custo de inverter é o desfecho que a D61 existe para impedir: clínica SEM
+ * acesso e SENDO cobrada. Um comentário de 40 linhas pede para não inverter;
+ * este arquivo REPROVA quem inverter.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O DUBLÊ, E ONDE ELE FICA
+ *
+ * O pacote `stripe` INTEIRO é dublado — na fronteira do PACOTE, não na de
+ * `lib/stripe-admin.ts`, pelo mesmo motivo de `cupons-acoes.test.ts`. Assim
+ * `pausarCobrancaDaAssinatura` roda de verdade, e as duas decisões de DINHEIRO
+ * do sprint ficam sob teste em vez de sob comentário:
+ *
+ *   • `behavior: "void"` ao pausar — `keep_as_draft` mandaria a fatura do mês
+ *     sem acesso na reativação, que é a D61 adiada;
+ *   • `pause_collection: ""` ao retomar — `null` seria "não mexa neste campo",
+ *     e a reativação passaria sem erro e SEM EFEITO.
+ *
+ * O banco não é tocado: `lib/business-data-access` é dublado no limite do
+ * módulo (a transação e o índice parcial são exercitados em
+ * `suspensao-banco.test.ts`).
+ *
+ * `h.ordem` é o coração do arquivo: um log ÚNICO onde Stripe e banco escrevem
+ * na sequência em que foram chamados. Sem ele, "Stripe primeiro" seria uma
+ * afirmação do nome do teste.
+ *
+ * O rate-limit é o MÓDULO REAL, com estado em memória entre testes — daí o
+ * `adminUserId` novo a cada `it`.
+ */
+
+/* ── Estado do dublê ──────────────────────────────────────────────────────── */
+
+interface ChamadaStripe {
+  metodo: string;
+  args: unknown[];
+}
+
+/**
+ * As classes de erro de negócio moram aqui porque o `instanceof` da action
+ * compara com o que o MÓDULO exporta — e o módulo, neste arquivo, é o dublê.
+ * Definir as classes fora do `vi.hoisted` faria cada `throw` do teste ser uma
+ * classe diferente da que a action testa, e todo P2002 cairia no ramo de 500.
+ */
+const h = vi.hoisted(() => {
+  class SuspensionTenantNotFoundError extends Error {
+    constructor(readonly tenantId: string) {
+      super(`Clínica não encontrada: ${tenantId}`);
+      this.name = "SuspensionTenantNotFoundError";
+    }
+  }
+  class TenantAlreadySuspendedError extends Error {
+    constructor(readonly tenantId: string) {
+      super(`Clínica já está suspensa: ${tenantId}`);
+      this.name = "TenantAlreadySuspendedError";
+    }
+  }
+  class TenantNotSuspendedError extends Error {
+    constructor(readonly tenantId: string) {
+      super(`Clínica não está suspensa: ${tenantId}`);
+      this.name = "TenantNotSuspendedError";
+    }
+  }
+
+  return {
+    Erros: {
+      SuspensionTenantNotFoundError,
+      TenantAlreadySuspendedError,
+      TenantNotSuspendedError,
+    },
+    /** TUDO que aconteceu, na ordem — Stripe E banco no MESMO log. */
+    ordem: [] as string[],
+    chamadas: [] as ChamadaStripe[],
+    handlers: new Map<string, (args: unknown[]) => Promise<unknown>>(),
+    auditoria: [] as { adminUserId: string; action: string; metadata?: unknown }[],
+    emails: [] as { to: string; subject: string; text: string }[],
+    sentry: [] as { mensagem: string; campos?: Record<string, unknown> }[],
+    falhaDeEmail: null as Error | null,
+
+    /* Programação do banco dublado */
+    alvo: { existe: true, stripeSubId: "sub_1" as string | null },
+    erroDeLeitura: null as Error | null,
+    erroAoSuspender: null as Error | null,
+    erroAoReativar: null as Error | null,
+    suspendTenantArgs: [] as Record<string, unknown>[],
+    reactivateTenantArgs: [] as Record<string, unknown>[],
+    admins: [{ id: "adm_2", nome: "Bruno", email: "bruno@zyma.app" }],
+    avisoDaClinica: {
+      emails: ["gestor@clinica.test"],
+      clinicName: "Clínica São Lucas" as string | null,
+    },
+
+    adminUserId: "adm_0",
+  };
+});
+
+vi.mock("server-only", () => ({}));
+
+vi.mock("@/lib/env", () => ({
+  getAdminEnv: () => ({ STRIPE_ADMIN_RESTRICTED_KEY: "sk_test_chave_falsa_do_teste" }),
+}));
+
+vi.mock("@/lib/admin-context", () => ({
+  requireAdminContext: async () => ({
+    adminUserId: h.adminUserId,
+    adminUser: {
+      id: h.adminUserId,
+      email: "ana@zyma.app",
+      name: "Ana Operação",
+      twoFactorEnabled: true,
+    },
+  }),
+}));
+
+vi.mock("@/lib/admin-audit", () => ({
+  recordAdminAudit: async (linha: { adminUserId: string; action: string; metadata?: unknown }) => {
+    h.ordem.push(`audit:${linha.action}`);
+    h.auditoria.push(linha);
+  },
+}));
+
+vi.mock("@/lib/email", () => ({
+  sendEmail: async (m: { to: string; subject: string; text: string }) => {
+    if (h.falhaDeEmail) throw h.falhaDeEmail;
+    h.ordem.push(`email:${m.to}`);
+    h.emails.push(m);
+  },
+}));
+
+vi.mock("@/lib/observability", () => ({
+  capturarFalha: async (mensagem: string, _erro: unknown, campos?: Record<string, unknown>) => {
+    h.sentry.push({ mensagem, campos });
+  },
+  log: { suporte: { error: () => {}, info: () => {} } },
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+
+vi.mock("@/lib/business-data-access", () => ({
+  ...h.Erros,
+  readSubscriptionForSuspension: async (tenantId: string) => {
+    h.ordem.push("db:readSubscription");
+    if (h.erroDeLeitura) throw h.erroDeLeitura;
+    void tenantId;
+    return { ...h.alvo };
+  },
+  suspendTenant: async (input: Record<string, unknown>) => {
+    h.ordem.push("db:suspendTenant");
+    h.suspendTenantArgs.push(input);
+    if (h.erroAoSuspender) throw h.erroAoSuspender;
+    return { suspensionId: "susp_1", suspendedAt: new Date("2026-08-10T12:00:00.000Z") };
+  },
+  reactivateTenant: async (input: Record<string, unknown>) => {
+    h.ordem.push("db:reactivateTenant");
+    h.reactivateTenantArgs.push(input);
+    if (h.erroAoReativar) throw h.erroAoReativar;
+    return { reactivatedAt: new Date("2026-08-11T12:00:00.000Z") };
+  },
+  readAdminUsersParaAviso: async (exceptAdminId: string) =>
+    h.admins.filter((a) => a.id !== exceptAdminId),
+  resolverAvisoDaClinica: async () => ({ ...h.avisoDaClinica }),
+}));
+
+/**
+ * O SDK do Stripe, dublado na fronteira do PACOTE. `lib/stripe-admin.ts` roda de
+ * verdade: `pause_collection`, `idempotencyKey`, `maxNetworkRetries: 0` e a
+ * classificação de erro por `code`/`rawType` são todas DE LÁ.
+ */
+vi.mock("stripe", () => {
+  function espiao(metodo: string) {
+    return async (...args: unknown[]) => {
+      h.ordem.push(`stripe:${metodo}`);
+      h.chamadas.push({ metodo, args });
+      const fn = h.handlers.get(metodo);
+      if (!fn) throw new Error(`[teste] chamada não programada ao Stripe: ${metodo}`);
+      return fn(args);
+    };
+  }
+  class FakeStripe {
+    subscriptions = {
+      update: espiao("subscriptions.update"),
+      // Oferecidos SÓ para poder serem reprovados: suspender nunca cancela nem
+      // apaga assinatura, e a única forma de testar uma ausência é ter o método.
+      cancel: espiao("subscriptions.cancel"),
+      del: espiao("subscriptions.del"),
+    };
+  }
+  return { default: FakeStripe };
+});
+
+const { suspendTenantAction, reactivateTenantAction } = await import("@/lib/actions/suspension");
+
+/* ── Fábricas ─────────────────────────────────────────────────────────────── */
+
+/** Mensagem crua do SDK, em inglês, que NÃO pode vazar para a tela. */
+const MENSAGEM_CRUA_DA_API = "No such subscription: 'sub_1'";
+
+function erroStripe(over: {
+  rawType?: string;
+  type?: string;
+  code?: string;
+  statusCode?: number;
+  message?: string;
+}): Error {
+  const e = new Error(over.message ?? MENSAGEM_CRUA_DA_API);
+  Object.assign(e, over);
+  return e;
+}
+
+const CARIMBO = "2026-08-10T11:59:00.000Z";
+
+const suspender = (over: Record<string, unknown> = {}) => ({
+  tenantId: "t1",
+  reason: "INADIMPLENCIA",
+  criadoEm: CARIMBO,
+  ...over,
+});
+
+const reativar = (over: Record<string, unknown> = {}) => ({
+  tenantId: "t1",
+  criadoEm: CARIMBO,
+  ...over,
+});
+
+/** Só as linhas do Stripe e do banco — descarta e-mail e auditoria. */
+const trilhaDeSistemas = () => h.ordem.filter((l) => l.startsWith("stripe:") || l.startsWith("db:"));
+
+let seq = 0;
+
+beforeEach(() => {
+  seq += 1;
+  h.adminUserId = `adm_${seq}`;
+  h.ordem = [];
+  h.chamadas = [];
+  h.auditoria = [];
+  h.emails = [];
+  h.sentry = [];
+  h.falhaDeEmail = null;
+  h.alvo = { existe: true, stripeSubId: "sub_1" };
+  h.erroDeLeitura = null;
+  h.erroAoSuspender = null;
+  h.erroAoReativar = null;
+  h.suspendTenantArgs = [];
+  h.reactivateTenantArgs = [];
+  h.admins = [{ id: "adm_2", nome: "Bruno", email: "bruno@zyma.app" }];
+  h.avisoDaClinica = { emails: ["gestor@clinica.test"], clinicName: "Clínica São Lucas" };
+  h.handlers = new Map();
+  h.handlers.set("subscriptions.update", async () => ({ id: "sub_1" }));
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * A ORDEM — nos dois sentidos
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("a ordem dos dois sistemas", () => {
+  it("SUSPENDER: Stripe ANTES do banco", async () => {
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    expect(trilhaDeSistemas()).toEqual([
+      "db:readSubscription",
+      "stripe:subscriptions.update",
+      "db:suspendTenant",
+    ]);
+  });
+
+  it("REATIVAR: banco ANTES do Stripe — a ordem INVERSA", async () => {
+    const r = await reactivateTenantAction(reativar());
+
+    expect(r.ok).toBe(true);
+    expect(trilhaDeSistemas()).toEqual([
+      "db:readSubscription",
+      "db:reactivateTenant",
+      "stripe:subscriptions.update",
+    ]);
+  });
+
+  it("suspender PAUSA com behavior void — nunca keep_as_draft", async () => {
+    await suspendTenantAction(suspender());
+
+    const [, corpo] = h.chamadas[0]!.args as [string, Record<string, unknown>];
+    expect(corpo.pause_collection).toEqual({ behavior: "void" });
+  });
+
+  /**
+   * `null` seria "não mexa neste campo" no `Emptyable<T>` do SDK: a reativação
+   * passaria sem erro e SEM EFEITO, deixando a clínica com acesso de volta e a
+   * cobrança parada. Silencioso e caro — daí o `toBe("")` estrito.
+   */
+  it("reativar RETOMA com string vazia — nunca null", async () => {
+    await reactivateTenantAction(reativar());
+
+    const [, corpo] = h.chamadas[0]!.args as [string, Record<string, unknown>];
+    expect(corpo.pause_collection).toBe("");
+    expect(corpo.pause_collection).not.toBeNull();
+  });
+
+  it("nem suspender nem reativar CANCELAM a assinatura", async () => {
+    await suspendTenantAction(suspender());
+    await reactivateTenantAction(reativar());
+
+    const metodos = h.chamadas.map((c) => c.metodo);
+    expect(metodos).not.toContain("subscriptions.cancel");
+    expect(metodos).not.toContain("subscriptions.del");
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * FALHA PARCIAL — o cenário central do sprint
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("Stripe fora NO MEIO da suspensão", () => {
+  it("banco INTOCADO, clínica ativa — e a mensagem diz isso", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ type: "StripeConnectionError" });
+    });
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("bad_gateway");
+    expect(r.error).toContain("NÃO foi suspensa");
+    // O que importa de verdade: o banco não foi tocado.
+    expect(h.suspendTenantArgs).toHaveLength(0);
+    expect(trilhaDeSistemas()).toEqual(["db:readSubscription", "stripe:subscriptions.update"]);
+  });
+
+  it("a mensagem CRUA do SDK não vaza para a tela", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ rawType: "api_error", message: MENSAGEM_CRUA_DA_API });
+    });
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.error).not.toContain(MENSAGEM_CRUA_DA_API);
+    expect(r.error).not.toContain("No such subscription");
+  });
+
+  it("chave restrita sem permissão de escrita (auth) também não grava nada", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ rawType: "authentication_error", statusCode: 401 });
+    });
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    expect(h.suspendTenantArgs).toHaveLength(0);
+    expect(h.sentry.at(-1)?.campos?.kind).toBe("auth");
+  });
+});
+
+describe("banco falha DEPOIS de o Stripe pausar — o estado meio-aplicado", () => {
+  beforeEach(() => {
+    h.erroAoSuspender = new Error("connection terminated unexpectedly");
+  });
+
+  it("grava tenant.suspension_partial com os DOIS identificadores", async () => {
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    const parcial = h.auditoria.find((a) => a.action === "tenant.suspension_partial");
+    expect(parcial).toBeDefined();
+    const meta = parcial!.metadata as Record<string, unknown>;
+    expect(meta.stripeSubId).toBe("sub_1");
+    expect(meta.reason).toBe("INADIMPLENCIA");
+    expect(meta.cobrancaPausada).toBe(true);
+  });
+
+  it("NÃO reusa a literal `tenant.suspended` para o caso parcial", async () => {
+    await suspendTenantAction(suspender());
+
+    expect(h.auditoria.map((a) => a.action)).not.toContain("tenant.suspended");
+  });
+
+  it("Sentry recebe a inconsistência", async () => {
+    await suspendTenantAction(suspender());
+
+    expect(h.sentry.some((s) => s.mensagem.includes("INCONSISTÊNCIA"))).toBe(true);
+  });
+
+  /** B70: nada de sucesso otimista — a tela diz o estado REAL. */
+  it("a tela diz que a cobrança FOI pausada e o acesso NÃO foi cortado", async () => {
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.error).toContain("FOI pausada");
+    expect(r.error).toContain("continua com acesso");
+  });
+
+  /** A trilha é a única testemunha além do Sentry; se ELA falhar, o console. */
+  it("nenhum aviso é enviado quando a suspensão não se completou", async () => {
+    await suspendTenantAction(suspender());
+
+    expect(h.emails).toHaveLength(0);
+  });
+});
+
+describe("Stripe fora ao REATIVAR — o acesso já voltou", () => {
+  it("acesso devolvido, cobrança ainda pausada, e a tela diz os dois", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ type: "StripeConnectionError" });
+    });
+
+    const r = await reactivateTenantAction(reativar());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("bad_gateway");
+    expect(r.error).toContain("acesso da clínica foi devolvido");
+    expect(r.error).toContain("continua pausada");
+    // O banco JÁ gravou — é o lado recuperável, e de propósito.
+    expect(h.reactivateTenantArgs).toHaveLength(1);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * IDEMPOTÊNCIA
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("idempotência", () => {
+  it("suspender DUAS vezes com o mesmo carimbo usa a MESMA idempotencyKey", async () => {
+    await suspendTenantAction(suspender());
+    h.erroAoSuspender = new h.Erros.TenantAlreadySuspendedError("t1");
+    await suspendTenantAction(suspender());
+
+    const chaves = h.chamadas.map((c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey);
+    expect(chaves).toHaveLength(2);
+    expect(chaves[0]).toBe(chaves[1]);
+    // A chave é composta NO SERVIDOR a partir do carimbo — o cliente nunca a manda.
+    expect(chaves[0]).toBe(`tenant-pausar-t1-${CARIMBO}`);
+  });
+
+  it("o segundo submit vira 409 de NEGÓCIO, nunca 500", async () => {
+    h.erroAoSuspender = new h.Erros.TenantAlreadySuspendedError("t1");
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("conflict");
+    expect(r.code).not.toBe("internal");
+    expect(r.error).toBe("Esta clínica já está suspensa.");
+    // E o duplo-submit NÃO é tratado como inconsistência: nada de Sentry nem de
+    // `tenant.suspension_partial`. É caminho normal.
+    expect(h.auditoria.map((a) => a.action)).not.toContain("tenant.suspension_partial");
+    expect(h.sentry).toHaveLength(0);
+  });
+
+  it("carimbo NOVO (voltar e reconfirmar) gera chave NOVA", async () => {
+    await suspendTenantAction(suspender());
+    await suspendTenantAction(suspender({ criadoEm: "2026-08-10T12:30:00.000Z" }));
+
+    const chaves = h.chamadas.map((c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey);
+    expect(chaves[0]).not.toBe(chaves[1]);
+  });
+
+  it("pausar e retomar NÃO compartilham chave — senão o Stripe engoliria a segunda", async () => {
+    await suspendTenantAction(suspender());
+    await reactivateTenantAction(reativar());
+
+    const [pausar, retomar] = h.chamadas.map(
+      (c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(pausar).not.toBe(retomar);
+    expect(retomar).toBe(`tenant-retomar-t1-${CARIMBO}`);
+  });
+
+  it("reativar o que não está suspenso é 409, e o Stripe não é chamado", async () => {
+    h.erroAoReativar = new h.Erros.TenantNotSuspendedError("t1");
+
+    const r = await reactivateTenantAction(reativar());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("conflict");
+    expect(h.chamadas).toHaveLength(0);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * `stripeSubId` NULO — não é erro
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("clínica sem assinatura", () => {
+  it("suspende IGUAL, sem chamar o Stripe", async () => {
+    h.alvo = { existe: true, stripeSubId: null };
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.cobrancaPausada).toBe(false);
+    expect(h.chamadas).toHaveLength(0);
+    expect(h.suspendTenantArgs[0]!.stripeSubId).toBeNull();
+  });
+
+  it("o e-mail da clínica DIZ que não havia assinatura — nada de 'pausamos' falso", async () => {
+    h.alvo = { existe: true, stripeSubId: null };
+
+    await suspendTenantAction(suspender());
+
+    const daClinica = h.emails.find((e) => e.to === "gestor@clinica.test");
+    expect(daClinica!.text).toContain("Não havia assinatura ativa para pausar.");
+    expect(daClinica!.text).not.toContain("foi PAUSADA");
+  });
+
+  /**
+   * A assinatura sumiu do Stripe (cancelada, ou id defasado da nossa cópia).
+   * Bloquear aqui deixaria sem suspender justamente quem já não paga.
+   */
+  it("assinatura inexistente no Stripe NÃO impede a suspensão", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ code: "resource_missing", statusCode: 404 });
+    });
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.cobrancaPausada).toBe(false);
+    // E o banco grava `null`, para ninguém ler "suspensa" como "pausada".
+    expect(h.suspendTenantArgs[0]!.stripeSubId).toBeNull();
+  });
+
+  it("clínica que não existe mais é 404, e o Stripe não é chamado", async () => {
+    h.alvo = { existe: false, stripeSubId: null };
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("not_found");
+    expect(h.chamadas).toHaveLength(0);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * MOTIVO É CÓDIGO — nenhuma prosa na trilha
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("motivo é código fechado (D62)", () => {
+  it("os SEIS motivos passam, e nada além deles", async () => {
+    for (const codigo of SuspensionReasonSchema.options) {
+      h.suspendTenantArgs = [];
+      const r = await suspendTenantAction(suspender({ reason: codigo, tenantId: `t_${codigo}` }));
+      expect(r.ok, `motivo ${codigo}`).toBe(true);
+      expect(h.suspendTenantArgs[0]!.reason).toBe(codigo);
+    }
+    expect(SuspensionReasonSchema.options).toHaveLength(6);
+  });
+
+  /**
+   * O teste que o acceptance criterion pede nominalmente: NÃO EXISTE caminho
+   * que grave prosa. Um motivo que não é código é recusado ANTES de qualquer
+   * sistema ser tocado — nem Stripe, nem banco, nem trilha.
+   */
+  it("motivo em PROSA é recusado sem tocar em Stripe, banco nem trilha", async () => {
+    const r = await suspendTenantAction(
+      suspender({ reason: "A clínica cadastrou paciente falso, ver conversa com a Ana" }),
+    );
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("validation");
+    expect(h.chamadas).toHaveLength(0);
+    expect(h.suspendTenantArgs).toHaveLength(0);
+    expect(h.auditoria).toHaveLength(0);
+  });
+
+  it("`caseRef` só aceita protocolo — narrativa é recusada", async () => {
+    const r = await suspendTenantAction(
+      suspender({ caseRef: "paciente Maria reclamou do Dr. Joao" }),
+    );
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("validation");
+    expect(h.chamadas).toHaveLength(0);
+  });
+
+  it("`caseRef` de protocolo passa e chega ao banco como está", async () => {
+    const r = await suspendTenantAction(suspender({ caseRef: "CHAMADO-1234" }));
+
+    expect(r.ok).toBe(true);
+    expect(h.suspendTenantArgs[0]!.caseRef).toBe("CHAMADO-1234");
+  });
+
+  /**
+   * A varredura que pega o caminho que ninguém previu: TODA linha de auditoria
+   * escrita por estas actions só pode conter código, identificador ou booleano.
+   * Se alguém acrescentar um campo de texto ao fluxo, ISTO reprova.
+   */
+  it("nenhuma linha de auditoria carrega texto que não seja código ou id", async () => {
+    h.erroAoSuspender = new Error("banco fora");
+    await suspendTenantAction(suspender({ caseRef: "OFICIO-99" }));
+
+    for (const linha of h.auditoria) {
+      for (const [campo, valor] of Object.entries(
+        (linha.metadata ?? {}) as Record<string, unknown>,
+      )) {
+        if (typeof valor !== "string") continue;
+        expect(valor, `${linha.action}.${campo}`).not.toMatch(/\s/);
+      }
+    }
+  });
+
+  it("o carimbo precisa ser ISO — lixo não vira idempotencyKey", async () => {
+    const r = await suspendTenantAction(suspender({ criadoEm: "ontem de manhã" }));
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("validation");
+    expect(h.chamadas).toHaveLength(0);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * OS DOIS E-MAILS
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("os dois e-mails não dizem a mesma coisa (D62 + D64)", () => {
+  it("a clínica lê o rótulo NEUTRO, nunca o interno", async () => {
+    await suspendTenantAction(suspender({ reason: "USO_ILICITO_OU_FRAUDE" }));
+
+    const daClinica = h.emails.find((e) => e.to === "gestor@clinica.test")!;
+    expect(daClinica.text).toContain(SUSPENSION_REASON_EMAIL_LABEL.USO_ILICITO_OU_FRAUDE);
+    // "Uso ilícito ou fraude" é acusação; ela não sai daqui.
+    expect(daClinica.text).not.toContain(SUSPENSION_REASON_LABEL.USO_ILICITO_OU_FRAUDE);
+  });
+
+  it("o e-mail da clínica nomeia as DUAS portas que continuam abertas", async () => {
+    await suspendTenantAction(suspender());
+
+    const daClinica = h.emails.find((e) => e.to === "gestor@clinica.test")!;
+    expect(daClinica.text).toContain("exportação do acervo clínico");
+    expect(daClinica.text).toContain("abertura de chamado");
+  });
+
+  it("os demais admins leem quem/quem/por quê, com o rótulo INTERNO", async () => {
+    await suspendTenantAction(suspender({ reason: "USO_ILICITO_OU_FRAUDE" }));
+
+    const dosAdmins = h.emails.find((e) => e.to === "bruno@zyma.app")!;
+    expect(dosAdmins.subject).toContain("Ana Operação");
+    expect(dosAdmins.text).toContain("Ana Operação");
+    expect(dosAdmins.text).toContain("t1");
+    expect(dosAdmins.text).toContain(SUSPENSION_REASON_LABEL.USO_ILICITO_OU_FRAUDE);
+  });
+
+  it("quem suspendeu NÃO recebe o próprio aviso", async () => {
+    h.admins = [
+      { id: h.adminUserId, nome: "Ana Operação", email: "ana@zyma.app" },
+      { id: "adm_2", nome: "Bruno", email: "bruno@zyma.app" },
+    ];
+
+    await suspendTenantAction(suspender());
+
+    expect(h.emails.map((e) => e.to)).not.toContain("ana@zyma.app");
+  });
+
+  it("CONTA_DE_TESTE não avisa a clínica — mas avisa os admins", async () => {
+    await suspendTenantAction(suspender({ reason: "CONTA_DE_TESTE" }));
+
+    expect(h.emails.map((e) => e.to)).not.toContain("gestor@clinica.test");
+    expect(h.emails.map((e) => e.to)).toContain("bruno@zyma.app");
+  });
+
+  it("os outros CINCO motivos avisam a clínica", async () => {
+    for (const codigo of SuspensionReasonSchema.options) {
+      if (codigo === "CONTA_DE_TESTE") continue;
+      h.emails = [];
+      await suspendTenantAction(suspender({ reason: codigo, tenantId: `t_${codigo}` }));
+      expect(h.emails.map((e) => e.to), codigo).toContain("gestor@clinica.test");
+    }
+  });
+
+  /** Trocar um problema de comunicação por um de acesso seria pior. */
+  it("e-mail que não sai NÃO derruba a suspensão", async () => {
+    h.falhaDeEmail = new Error("Resend fora do ar");
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    expect(h.sentry.length).toBeGreaterThan(0);
+  });
+
+  it("os avisos só saem DEPOIS de os dois sistemas terem gravado", async () => {
+    await suspendTenantAction(suspender());
+
+    const primeiroEmail = h.ordem.findIndex((l) => l.startsWith("email:"));
+    const gravouNoBanco = h.ordem.indexOf("db:suspendTenant");
+    expect(primeiroEmail).toBeGreaterThan(gravouNoBanco);
+  });
+
+  /**
+   * ⚠️ ACHADO REGISTRADO PELO GATE, NÃO UM BUG DE CÓDIGO: reativar NÃO avisa
+   * ninguém. A D62 fala da suspensão e a D64 do aviso aos admins ao suspender;
+   * nenhuma das duas manda avisar na reativação. Este teste FIXA o
+   * comportamento de hoje para que, se a decisão mudar, a mudança seja
+   * deliberada — e não um efeito colateral.
+   */
+  it("reativar não dispara e-mail nenhum (comportamento de hoje, fixado)", async () => {
+    await reactivateTenantAction(reativar());
+
+    expect(h.emails).toHaveLength(0);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * RATE LIMIT e borda
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("teto de escrita", () => {
+  it("o 11º submit do MESMO admin é recusado sem tocar o Stripe", async () => {
+    for (let i = 0; i < 10; i++) {
+      h.erroAoSuspender = null;
+      await suspendTenantAction(suspender({ tenantId: `t${i}` }));
+    }
+    const antes = h.chamadas.length;
+
+    const r = await suspendTenantAction(suspender({ tenantId: "t99" }));
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("rate_limit");
+    expect(h.chamadas).toHaveLength(antes);
+  });
+
+  /** Baldes separados: gastar o teto de suspender não pode travar a reversão. */
+  it("suspender e reativar têm baldes SEPARADOS", async () => {
+    for (let i = 0; i < 10; i++) await suspendTenantAction(suspender({ tenantId: `t${i}` }));
+
+    const r = await reactivateTenantAction(reativar());
+
+    expect(r.ok).toBe(true);
+  });
+});
