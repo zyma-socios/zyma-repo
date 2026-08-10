@@ -854,6 +854,57 @@ model Subscription {
   @@index([tenantId])
 }
 
+/// Suspensão de acesso de uma clínica (Sprint 8, D61–D66).
+///
+/// ── POR QUE MODELO PRÓPRIO, E NÃO UMA COLUNA EM `organization` ──
+///
+/// Três razões que se somam, e a terceira é a que decide:
+///
+/// 1. `organization` continua com `GRANT SELECT` puro para o `zyma_admin`
+///    (`grant-admin-write.sql:65`). Como a role tem BYPASSRLS, aquele GRANT é a
+///    única parede de banco do painel — abri-lo para UPDATE por causa de um
+///    campo de estado é alargar a parede inteira para caber uma janela.
+/// 2. O HISTÓRICO é o produto. Numa denúncia, "esta clínica já foi suspensa
+///    três vezes, por estes motivos, e reativada por estes admins" é a
+///    informação que importa. Coluna guarda o estado; evento guarda a história.
+/// 3. A DIV4 (lock otimista ausente — "a segunda edição vence em silêncio")
+///    simplesmente NÃO SE APLICA aqui, em vez de ser herdada: não há UPDATE
+///    concorrente a perder. Dois admins suspendendo ao mesmo tempo colidem no
+///    índice único parcial abaixo, e o segundo recebe erro em vez de sobrescrever
+///    o primeiro.
+///
+/// ── O ÍNDICE ÚNICO PARCIAL É A IDEMPOTÊNCIA ──
+///
+/// `UNIQUE (tenantId) WHERE "reactivatedAt" IS NULL` — instalado na migration,
+/// porque o Prisma não expressa índice parcial no schema. Ele garante no BANCO
+/// que existe no máximo UMA suspensão aberta por clínica, que é o requisito de
+/// "suspender duas vezes não cria segunda pausa" sem depender de o código
+/// lembrar de checar antes.
+model TenantSuspension {
+  id       String           @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  reason   SuspensionReason
+
+  suspendedAt        DateTime @default(now())
+  /// `AdminUser.id`. SEM relação Prisma: `AdminUser` é do outro lado da
+  /// fronteira (instância de auth própria do painel), e uma FK aqui obrigaria o
+  /// `apps/web` a conhecer o schema do admin para ler a própria suspensão.
+  suspendedByAdminId String
+
+  reactivatedAt        DateTime?
+  reactivatedByAdminId String?
+
+  /// A assinatura Stripe que foi pausada, quando havia uma. `null` significa
+  /// "não havia o que pausar" — clínica em onboarding ou INCOMPLETE, que é caso
+  /// legítimo e NÃO pode impedir a suspensão. Guardado para a reativação saber
+  /// exatamente o que retomar, sem reconsultar e sem adivinhar.
+  stripeSubId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
 /// Contadores de uso por período (franquia de IA etc.). kind: "ai_consults";
 /// period: "2026-07". Pool POR CLÍNICA (não por médico) — RLS aplica.
 model UsageCounter {
@@ -1232,6 +1283,29 @@ enum Plan {
   SOLO
   CLINICA
   PRO
+}
+
+/// Motivo de uma suspensão de clínica (Sprint 8, D62).
+///
+/// CÓDIGO FECHADO, nunca texto livre, e a razão é a `AdminAuditLog`: ela é
+/// append-only por construção, então prosa escrita no calor de uma suspensão
+/// vira registro permanente que ninguém pode corrigir depois. Fechar o
+/// vocabulário também resolve de graça o risco de um admin digitar nome de
+/// paciente no motivo.
+///
+/// A lista espelha a §11.1 dos Termos de Uso — que é a cláusula que autoriza a
+/// suspensão. Cada código tem um RÓTULO NEUTRO em `@repo/contracts`, e é o
+/// rótulo que vai no e-mail da clínica: o código é para a trilha, o rótulo é
+/// para a pessoa. Acusação nunca vai no e-mail.
+enum SuspensionReason {
+  VIOLACAO_DOS_TERMOS
+  USO_ILICITO_OU_FRAUDE
+  INADIMPLENCIA
+  ORDEM_DE_AUTORIDADE
+  PEDIDO_DA_CLINICA
+  /// Conta interna de teste. ÚNICO código que NÃO dispara e-mail para a
+  /// clínica — e isso mora no código, não na cabeça de quem clica.
+  CONTA_DE_TESTE
 }
 
 /// Estado da assinatura ICP de um Document (Épico 5).

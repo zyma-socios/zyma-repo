@@ -78,6 +78,11 @@ const TABELAS_SO_LEITURA: { tabela: string; porque: string }[] = [
     porque:
       "A QUARTA ocorrência, e a primeira que não é tabela: é VIEW, e o ALTER DEFAULT PRIVILEGES alcança view igual. Esta é AUTO-ATUALIZÁVEL pelo Postgres (um FROM, sem agregação), então escrita aqui reescreveria `user.email` — a coluna de LOGIN — por uma porta que não passa por auth, validação nem auditoria. Leitura o app PRECISA: ele chama a mesma recordAdminSupportReply do painel.",
   },
+  {
+    tabela: "TenantSuspension",
+    porque:
+      "A QUINTA, e a mais irônica: a RLS isola por tenant, mas a linha de suspensão É do tenant — então RLS não salva. Com escrita, o runtime da clínica SUSPENSA poderia apagar a própria suspensão e voltar a usar o app. Quem impede é a ausência de INSERT/UPDATE/DELETE, não a policy. Leitura o app PRECISA: é ela que alimenta o gate de suspensão (D66) e a exceção do export (D65).",
+  },
 ];
 
 const WRITE_PRIVS = ["INSERT", "UPDATE", "DELETE"] as const;

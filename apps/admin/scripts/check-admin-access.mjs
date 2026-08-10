@@ -149,6 +149,12 @@ const MODELS_PERMITIDOS = new Set([
   // quem dispensou — nunca a lista de quem, que é dado de tenant sob RLS.
   "announcement",
   "announcementRead",
+  // Suspensão de clínica (Sprint 8, D61-D66). O painel cria a suspensão e
+  // escreve a reativação; NÃO é PHI — é estado comercial de acesso, com o motivo
+  // em enum fechado justamente para não haver campo onde caiba dado de paciente
+  // (D62). O `zyma_app` só LÊ esta tabela: com escrita, a clínica suspensa
+  // apagaria a própria suspensão (ver a migration `20260810000000`).
+  "tenantSuspension",
   // Infra/auditoria + auth do Admin
   "adminAuditLog",
   "adminUser",
