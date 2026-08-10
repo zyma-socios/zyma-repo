@@ -95,19 +95,22 @@ REVOKE INSERT, UPDATE, DELETE ON "TenantSuspension" FROM zyma_app;
 GRANT  SELECT                  ON "TenantSuspension" TO   zyma_app;
 
 -- ----------------------------------------------------------------------------
--- GRANT DO `zyma_admin` — a dedo, como o allowlist exige.
+-- O GRANT DO `zyma_admin` NÃO MORA AQUI, e a primeira versão desta migration
+-- errava exatamente nisto.
 --
--- `grant-admin-write.sql` é allowlist explícito SEM `ALTER DEFAULT PRIVILEGES`:
--- tabela nova NÃO nasce acessível ao painel. Este bloco é o "a dedo" daquele
--- arquivo, replicado aqui para o banco de dev acompanhar a migration.
+-- Ela trazia os dois GRANTs do painel e falhou ao aplicar em dev com
+-- `42704: role "zyma_admin" does not exist` — a tabela do AGENTS.md registra que
+-- o papel existe em produção e NÃO em dev, onde o painel roda como
+-- `neondb_owner` (D5). Nada foi criado: a migration roda em transação e reverteu
+-- inteira.
 --
--- ⚠️ O UPDATE é POR COLUNA, e isso não é preciosismo: reativar precisa escrever
--- `reactivatedAt`/`reactivatedByAdminId`, e MAIS NADA. Com UPDATE de tabela
--- inteira, um admin poderia reescrever o `reason` de uma suspensão antiga ou
--- trocar quem a aplicou — apagando do registro exatamente o que uma investigação
--- procura. O evento fica imutável no que importa.
+-- A convenção está escrita na migration `20260807020000_support_reply_recipient_view`:
+-- os privilégios do painel são allowlist revisado à mão em
+-- `packages/db/prisma/sql/grant-admin-write.sql`, que NÃO é migration e só é
+-- aplicado no corte para produção. As duas linhas correspondentes já estão lá:
 --
--- Sem DELETE: suspensão não se apaga, se reativa.
+--   GRANT SELECT, INSERT ON "TenantSuspension" TO zyma_admin;
+--   GRANT UPDATE ("reactivatedAt", "reactivatedByAdminId") ON "TenantSuspension" TO zyma_admin;
+--
+-- O UPDATE por COLUNA é a parte que importa daquele bloco, e o porquê está lá.
 -- ----------------------------------------------------------------------------
-GRANT SELECT, INSERT ON "TenantSuspension" TO zyma_admin;
-GRANT UPDATE ("reactivatedAt", "reactivatedByAdminId") ON "TenantSuspension" TO zyma_admin;
