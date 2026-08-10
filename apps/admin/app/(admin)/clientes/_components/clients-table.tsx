@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { Badge } from "@repo/ui/badge";
 import { PLANS } from "@repo/contracts";
 import {
   Table,
@@ -69,9 +70,16 @@ const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
 export function ClientsTable({
   items,
   state,
+  suspensos,
 }: {
   items: OrganizationListItem[];
   state: ClientsListState;
+  /**
+   * Os `tenantId` suspensos AGORA (Sprint 8). Conjunto, e não campo na linha:
+   * `OrganizationListItem` é a forma da leitura compartilhada e não deve
+   * carregar noção de suspensão — o cruzamento é de apresentação.
+   */
+  suspensos: Set<string>;
 }) {
   return (
     <Table label="Lista de clientes" zebra>
@@ -135,8 +143,21 @@ export function ClientsTable({
               >
                 {item.name}
               </Link>
-              <span className="mt-0.5 block text-xs font-normal text-muted sm:truncate">
-                {item.slug}
+              {/*
+                O selo de suspensão mora na célula PRIMÁRIA, junto do nome, e não
+                numa coluna própria. Duas razões: coluna nova custa largura na
+                tela que o B49 acabou de estreitar, e — mais importante — a
+                suspensão é atributo da IDENTIDADE aqui, não uma métrica a
+                comparar entre linhas. No card do mobile ela vem junto do título
+                pelo mesmo motivo, sem gastar uma das linhas eleitas.
+              */}
+              <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-normal text-muted sm:truncate">
+                  {item.slug}
+                </span>
+                {suspensos.has(item.tenantId) ? (
+                  <Badge variant="danger">Suspensa</Badge>
+                ) : null}
               </span>
             </TableCell>
             <TableCell label="Plano">

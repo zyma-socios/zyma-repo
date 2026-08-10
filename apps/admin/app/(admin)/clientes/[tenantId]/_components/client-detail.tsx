@@ -8,6 +8,7 @@ import {
   ENTITLEMENTS,
   ENTITLEMENT_KEYS,
   PLANS,
+  SUSPENSION_REASON_LABEL,
   formatBRL,
   type EntitlementSource,
   type PlanId,
@@ -22,6 +23,7 @@ import { PageHeader } from "../../../_components/page-header";
 import { StatusBadge } from "../../_components/status-badge";
 import { ApiCostBlock } from "./api-cost-block";
 import { ClientTabs } from "./client-tabs";
+import { SuspensionDialog } from "./suspension-dialog";
 import { EntitlementEditor } from "./entitlement-editor";
 
 /**
@@ -145,7 +147,23 @@ export function ClientDetail({
           </Avatar>
         }
         title={organization.name}
-        badge={<StatusBadge status={subscription?.status ?? null} />}
+        badge={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={subscription?.status ?? null} />
+            {/*
+              O selo de suspensão vem ANTES do status da assinatura na leitura,
+              mesmo aparecendo depois: ele é o estado que MANDA. Uma clínica
+              suspensa com assinatura "Ativa" não é contradição — a assinatura
+              existe e está pausada —, mas quem bate o olho precisa ver primeiro
+              que ela não entra no app.
+            */}
+            {data.suspensao ? (
+              <Badge variant="danger">
+                Suspensa · {SUSPENSION_REASON_LABEL[data.suspensao.reason]}
+              </Badge>
+            ) : null}
+          </span>
+        }
         meta={
           <>
             <span className="font-mono text-xs">{organization.slug}</span>
@@ -156,10 +174,24 @@ export function ClientDetail({
           </>
         }
         actions={
-          <EntitlementEditor
-            tenantId={organization.id}
-            currentValues={entitlements.values}
-          />
+          <>
+            {/*
+              A ação mais destrutiva do painel fica ao lado da mais rotineira, e
+              a hierarquia visual é o que as separa: suspender é `secondary`
+              (tonal) quando a clínica está ativa, e reativar é `primary` quando
+              ela está suspensa — porque nesse estado devolver o acesso É a ação
+              principal da tela.
+            */}
+            <SuspensionDialog
+              tenantId={organization.id}
+              clinicName={organization.name}
+              suspensao={data.suspensao}
+            />
+            <EntitlementEditor
+              tenantId={organization.id}
+              currentValues={entitlements.values}
+            />
+          </>
         }
       />
 

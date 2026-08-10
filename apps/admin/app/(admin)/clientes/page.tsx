@@ -102,7 +102,11 @@ export default async function ClientesPage({
         <EmptyState state={state} temRecorte={temRecorte} />
       ) : (
         <div className="flex flex-col gap-4">
-          <ClientsTable items={result.data.items} state={state} />
+          <ClientsTable
+            items={result.data.items}
+            state={state}
+            suspensos={new Set(result.data.suspensos)}
+          />
           <ClientsPagination
             state={state}
             totalPages={Math.max(1, Math.ceil(result.data.total / result.data.pageSize))}

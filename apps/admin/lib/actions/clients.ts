@@ -4,11 +4,14 @@ import {
   GetClientDetailSchema,
   GetEstimatedApiCostSchema,
   ListClientsSchema,
+  type TenantSuspensionView,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
 import { getAvgCostCentsPerConsult } from "@/lib/env";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import {
+  readActiveSuspension,
+  readActiveSuspensionsFor,
   readEntitlements,
   readOrganizationDetail,
   readOrganizations,
@@ -93,7 +96,17 @@ export type AdminActionResult<T> =
 /* ── Tipos de dado devolvidos (re-exportados para as telas consumirem) ────── */
 
 export type { OrganizationListItem } from "@/lib/business-data-access";
-export type ListClientsData = ReadOrganizationsResult;
+export type ListClientsData = ReadOrganizationsResult & {
+  /**
+   * Os `tenantId` suspensos AGORA, dentre os itens desta página (Sprint 8).
+   *
+   * Conjunto e não campo por linha: `readOrganizations` é leitura compartilhada
+   * e não deve carregar noção de suspensão; a lista cruza os dois na
+   * apresentação. Uma query só para a página inteira — por linha seria o N+1
+   * clássico numa tela que já pagina.
+   */
+  suspensos: string[];
+};
 
 /**
  * Detalhe combinado: organização + assinatura + histórico + assentos (de
@@ -104,6 +117,15 @@ export type ListClientsData = ReadOrganizationsResult;
 export type ClientDetailData = OrganizationDetail & {
   usage: UsageCounterSummary;
   entitlements: EntitlementsResult;
+  /**
+   * A suspensão ABERTA desta clínica, ou `null` (Sprint 8, D61-D66).
+   *
+   * Vem junto do detalhe, e não de uma leitura própria da tela, porque o estado
+   * de suspensão muda o que a tela OFERECE: com ela aberta, a ação do topo é
+   * "reativar", não "suspender". Duas leituras separadas abririam janela para a
+   * tela renderizar o botão errado.
+   */
+  suspensao: TenantSuspensionView | null;
 };
 
 /* ── 4.1 — listClients() ──────────────────────────────────────────────────── */
@@ -137,7 +159,8 @@ export async function listClients(
       sortBy: parsed.data.sortBy,
       sortDir: parsed.data.sortDir,
     });
-    return { ok: true, data };
+    const suspensos = await readActiveSuspensionsFor(data.items.map((i) => i.tenantId));
+    return { ok: true, data: { ...data, suspensos: [...suspensos] } };
   } catch (error) {
     console.error("[admin] listClients falhou", error);
     return {
@@ -188,12 +211,15 @@ export async function getClientDetail(
       };
     }
 
-    const [usage, entitlements] = await Promise.all([
+    const [usage, entitlements, suspensao] = await Promise.all([
       readUsageCounter(ctx.adminUserId, tenantId, currentPeriodSaoPaulo()),
       readEntitlements(ctx.adminUserId, tenantId),
+      // Sem auditoria própria: `readOrganizationDetail` acima já gravou
+      // `client.viewed`, e uma linha por leitura de estado afogaria a trilha.
+      readActiveSuspension(tenantId),
     ]);
 
-    return { ok: true, data: { ...detail, usage, entitlements } };
+    return { ok: true, data: { ...detail, usage, entitlements, suspensao } };
   } catch (error) {
     console.error("[admin] getClientDetail falhou", error);
     return {

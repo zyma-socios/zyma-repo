@@ -1,0 +1,364 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { CircleAlert, CirclePlay, CircleSlash } from "lucide-react";
+import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Button } from "@repo/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@repo/ui/dialog";
+import { Input } from "@repo/ui/input";
+import { Label } from "@repo/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/select";
+import {
+  SUSPENSION_CASE_REF_MAX,
+  SUSPENSION_REASON_LABEL,
+  SUSPENSION_REASON_NOTIFICA_CLINICA,
+  SuspensionReasonSchema,
+  type SuspensionReason,
+  type TenantSuspensionView,
+} from "@repo/contracts";
+import { reactivateTenantAction, suspendTenantAction } from "@/lib/actions/suspension";
+
+/**
+ * Suspender e reativar uma clínica (Sprint 8, feature 8.4).
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * DUAS ETAPAS, COMO A D51 FEZ PARA CUPOM — E AQUI É MAIS GRAVE
+ *
+ * Criar cupom errado custa dinheiro. Suspender errado tira de uma clínica o
+ * acesso ao próprio prontuário, no meio de um dia de atendimento. A confirmação
+ * em duas etapas existe pela mesma razão daquela, com o peso maior: a etapa 1
+ * ESCOLHE, a etapa 2 MOSTRA O QUE VAI ACONTECER e só então libera o botão.
+ *
+ * ⚠️ A etapa 2 diz os TRÊS efeitos, e isso é requisito, não capricho de copy:
+ * o que acontece com a COBRANÇA, que a clínica SERÁ AVISADA, e que ela CONTINUA
+ * podendo exportar o acervo. Quem clica precisa saber os três ANTES — descobrir
+ * depois que a cobrança parou (ou que não parou) é o tipo de surpresa que vira
+ * chargeback.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O CARIMBO, E POR QUE ELE NASCE NA ETAPA 2
+ *
+ * `criadoEm` é o material da `idempotencyKey` que a action compõe. Ele é
+ * carimbado ao ENTRAR na etapa 2, e não a cada clique:
+ *
+ *   • RETRY do mesmo submit reenvia o carimbo IDÊNTICO → mesma chave → o Stripe
+ *     devolve o resultado da primeira chamada em vez de pausar de novo;
+ *   • VOLTAR para a etapa 1 e reconfirmar é uma decisão NOVA → carimbo novo.
+ *
+ * É a mesma semântica que `cupons-editor` estabeleceu e que os testes de lá
+ * fixaram.
+ */
+export function SuspensionDialog({
+  tenantId,
+  clinicName,
+  suspensao,
+}: {
+  tenantId: string;
+  clinicName: string;
+  /** `null` = clínica ativa → o botão suspende. Caso contrário, reativa. */
+  suspensao: TenantSuspensionView | null;
+}) {
+  return suspensao ? (
+    <ReactivateDialog tenantId={tenantId} clinicName={clinicName} />
+  ) : (
+    <SuspendDialog tenantId={tenantId} clinicName={clinicName} />
+  );
+}
+
+/* ── Suspender ────────────────────────────────────────────────────────── */
+
+function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [etapa, setEtapa] = useState<1 | 2>(1);
+  const [reason, setReason] = useState<SuspensionReason | "">("");
+  const [caseRef, setCaseRef] = useState("");
+  const [criadoEm, setCriadoEm] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  function onOpenChange(next: boolean) {
+    if (next) {
+      // Toda abertura começa do zero: diálogo que reabre com a escolha anterior
+      // preenchida convida a confirmar sem reler.
+      setEtapa(1);
+      setReason("");
+      setCaseRef("");
+      setCriadoEm(null);
+      setErro(null);
+    }
+    setOpen(next);
+  }
+
+  function irParaRevisao() {
+    if (!SuspensionReasonSchema.safeParse(reason).success) return;
+    setCriadoEm(new Date().toISOString());
+    setEtapa(2);
+  }
+
+  function confirmar() {
+    if (!reason || !criadoEm) return;
+    setErro(null);
+    startTransition(async () => {
+      const r = await suspendTenantAction({
+        tenantId,
+        reason,
+        caseRef: caseRef.trim() || undefined,
+        criadoEm,
+      });
+      if (r.ok) {
+        setOpen(false);
+        router.refresh();
+        return;
+      }
+      setErro(r.error);
+    });
+  }
+
+  const escolhido = reason || null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="secondary" size="md">
+          <CircleSlash aria-hidden className="size-4" strokeWidth={1.5} />
+          Suspender clínica
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {etapa === 1 ? "Suspender a clínica" : "Confirme o que vai acontecer"}
+          </DialogTitle>
+          <DialogDescription>
+            {etapa === 1
+              ? `O acesso de ${clinicName} à Zyma será cortado. Escolha o motivo — ele fica registrado na auditoria.`
+              : "Leia os três efeitos antes de confirmar."}
+          </DialogDescription>
+        </DialogHeader>
+
+        {erro && (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden />
+            <AlertDescription>{erro}</AlertDescription>
+          </Alert>
+        )}
+
+        {etapa === 1 ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="motivo-suspensao" required>
+                Motivo
+              </Label>
+              {/*
+                Lista fechada, sem campo de texto (D62): a `AdminAuditLog` é
+                append-only, então prosa gravada ali não se corrige depois — e é
+                o lugar mais provável para alguém digitar nome de paciente.
+              */}
+              <Select value={reason} onValueChange={(v) => setReason(v as SuspensionReason)}>
+                <SelectTrigger id="motivo-suspensao">
+                  <SelectValue placeholder="Escolha o motivo" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SuspensionReasonSchema.options.map((codigo) => (
+                    <SelectItem key={codigo} value={codigo}>
+                      {SUSPENSION_REASON_LABEL[codigo]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="caseref-suspensao">Referência do caso (opcional)</Label>
+              <Input
+                id="caseref-suspensao"
+                value={caseRef}
+                onChange={(e) => setCaseRef(e.target.value)}
+                maxLength={SUSPENSION_CASE_REF_MAX}
+                placeholder="Ex.: CHAMADO-1234"
+                aria-describedby="caseref-ajuda"
+              />
+              <p id="caseref-ajuda" className="text-xs text-muted">
+                Só o protocolo — número de chamado, ofício ou processo. A
+                descrição do caso mora nele, não aqui.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <p className="text-small text-text">
+              <span className="font-medium">{clinicName}</span> será suspensa por{" "}
+              <span className="font-medium">
+                {escolhido ? SUSPENSION_REASON_LABEL[escolhido] : ""}
+              </span>
+              {caseRef.trim() ? ` (${caseRef.trim()})` : ""}.
+            </p>
+
+            <ul className="flex flex-col gap-2 rounded-md bg-surface-2 p-3 text-small text-text-2">
+              <li>
+                <span className="font-medium text-text">A cobrança será pausada</span>{" "}
+                no Stripe. A clínica não é cobrada enquanto durar a suspensão. Se
+                ela não tiver assinatura ativa, não há o que pausar — e a tela
+                dirá isso.
+              </li>
+              <li>
+                {escolhido && SUSPENSION_REASON_NOTIFICA_CLINICA[escolhido] ? (
+                  <>
+                    <span className="font-medium text-text">A clínica será avisada</span>{" "}
+                    por e-mail, com o motivo em linguagem neutra. Os demais admins
+                    também recebem aviso.
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium text-text">
+                      A clínica NÃO será avisada
+                    </span>{" "}
+                    (conta de teste). Os demais admins recebem aviso mesmo assim.
+                  </>
+                )}
+              </li>
+              <li>
+                <span className="font-medium text-text">
+                  Ela continua podendo exportar o acervo clínico
+                </span>{" "}
+                e abrir chamado. Suspender tira a ferramenta, nunca o acervo.
+              </li>
+            </ul>
+          </div>
+        )}
+
+        <DialogFooter>
+          {etapa === 1 ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                onClick={() => setOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                size="md"
+                onClick={irParaRevisao}
+                disabled={!SuspensionReasonSchema.safeParse(reason).success}
+              >
+                Revisar
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                disabled={isPending}
+                onClick={() => setEtapa(1)}
+              >
+                Voltar
+              </Button>
+              <Button type="button" size="md" loading={isPending} onClick={confirmar}>
+                Suspender agora
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ── Reativar ─────────────────────────────────────────────────────────── */
+
+/**
+ * Reativar é UMA etapa, e a assimetria é deliberada: devolver acesso a quem
+ * está sem ele não tem o custo de tirá-lo por engano. O que a tela precisa dizer
+ * é o efeito na cobrança, que é o que volta junto.
+ */
+function ReactivateDialog({ tenantId, clinicName }: { tenantId: string; clinicName: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  function confirmar() {
+    setErro(null);
+    startTransition(async () => {
+      const r = await reactivateTenantAction({
+        tenantId,
+        criadoEm: new Date().toISOString(),
+      });
+      if (r.ok) {
+        setOpen(false);
+        router.refresh();
+        return;
+      }
+      setErro(r.error);
+    });
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setErro(null);
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button type="button" size="md">
+          <CirclePlay aria-hidden className="size-4" strokeWidth={1.5} />
+          Reativar clínica
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reativar a clínica</DialogTitle>
+          <DialogDescription>
+            {clinicName} volta a ter acesso à Zyma, e a cobrança da assinatura é
+            retomada.
+          </DialogDescription>
+        </DialogHeader>
+
+        {erro && (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden />
+            <AlertDescription>{erro}</AlertDescription>
+          </Alert>
+        )}
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="ghost"
+            size="md"
+            disabled={isPending}
+            onClick={() => setOpen(false)}
+          >
+            Cancelar
+          </Button>
+          <Button type="button" size="md" loading={isPending} onClick={confirmar}>
+            Reativar agora
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
