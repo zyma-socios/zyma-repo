@@ -4,7 +4,7 @@
 |---|---|
 | **Data** | 2026-08-10 |
 | **Dono do gate** | quem rodou o sprint 5 (Claude Code) |
-| **Veredito** | 🟡 **relatório emitido, correções NÃO aplicadas** — a skill tem portão duro: "aplique as correções no código, nunca antes da aprovação" |
+| **Veredito** | 🟢 relatório emitido, **aprovado pelo dono em 10/08/2026**, 🟡 1 aplicado. Zero 🔴 |
 | **Escopo** | As 7 telas do `apps/admin` |
 | **Ordem** | Mobile (~375px) antes do desktop, como a skill manda |
 
@@ -70,7 +70,8 @@ abaixo de 44px. Restam **2 🟡** e **3 🔵**.
 - **Esperado**: **12px** (`text-overline`), o menor tamanho da escala do DS.
   Legenda abaixo de 12px é o piso que a própria skill fixa, e caixa alta reduz a
   legibilidade em cima disso.
-- **Correção**: trocar `text-[10px]` por `text-overline` nos três.
+- **Correção**: trocar `text-[10px]` por `text-overline` nos três. ✅ **Aplicada
+  em 10/08/2026**, depois da aprovação do dono — a skill proíbe aplicar antes.
 - **Agravante que fecha o caso**: o autor do sprint 4 já tinha reconhecido isto.
   Há um comentário em `coupons-section.tsx:495` dizendo textualmente que ali se
   usou *"`text-overline` (12px) e não um `text-[10px]` avulso"*. A decisão certa

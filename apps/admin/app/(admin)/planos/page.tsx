@@ -225,7 +225,7 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
                 <dt className="flex items-center gap-2 text-small text-text-2">
                   {ENTITLEMENTS[ent.key].label}
                   {ent.source === "fallback" && (
-                    <Badge variant="neutral" className="text-[10px] uppercase">
+                    <Badge variant="neutral" className="text-overline uppercase">
                       padrão
                     </Badge>
                   )}
@@ -242,14 +242,23 @@ function PlanCard({ entry }: { entry: PlanCatalogData[number] }) {
   );
 }
 
-/** Distingue "sincronizado com o Stripe" (linha PlanPricing) de "fallback PLANS". */
+/**
+ * Distingue "sincronizado com o Stripe" (linha PlanPricing) de "fallback PLANS".
+ *
+ * `text-overline` (12px) e não `text-[10px]`: 12px é o PISO da escala do DS, e
+ * 10px em caixa alta é o pior caso de legibilidade num público que o §4.1
+ * descreve como "médico de 50+, alguns com baixa visão". A decisão já tinha sido
+ * tomada uma vez — há um comentário em `coupons-section.tsx:495` dizendo
+ * exatamente isto — mas não voltou para estes selos, que são de um sprint
+ * anterior. Achado do gate `conserta-design-ruim` do sprint 5.
+ */
 function SyncBadge({ synced }: { synced: boolean }) {
   return synced ? (
-    <Badge variant="success" className="text-[10px] uppercase">
+    <Badge variant="success" className="text-overline uppercase">
       sincronizado
     </Badge>
   ) : (
-    <Badge variant="neutral" className="text-[10px] uppercase">
+    <Badge variant="neutral" className="text-overline uppercase">
       não sincronizado
     </Badge>
   );
