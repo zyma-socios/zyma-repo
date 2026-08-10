@@ -64,8 +64,23 @@ export const ANNOUNCEMENT_BODY_MAX = 2000;
  */
 export const ANNOUNCEMENT_LINK_LABEL_MAX = 40;
 
-/** Avisos por página na listagem do painel. */
-export const ANNOUNCEMENT_PAGE_SIZE = 20;
+/**
+ * Avisos por página na listagem do painel.
+ *
+ * 10, e não 20, desde 10/08/2026: alinha com `CLIENTS_PAGE_SIZE` pelo mesmo
+ * motivo da D58 — "não ficar rolando" — e resolve o que o dono notou na
+ * conferência do sprint 5 ("não vejo uma paginação ativa"). Com 20 por página e
+ * uma base pequena, a `<Pagination>` nunca renderizava: ela se esconde com uma
+ * página só, comportamento correto do componente, que não se mexe.
+ *
+ * ⚠️ NÃO é performance. Página menor não acelera nada — o banco varre o recorte
+ * inteiro de qualquer jeito e o LIMIT só reduz o que trafega.
+ *
+ * ⚠️ E NÃO vale para a fila de suporte. Lá o 20 é decisão ARGUMENTADA contra o
+ * 10 (ver `ADMIN_SUPPORT_PAGE_SIZE`): fila é lista de TRABALHO, e quem a abre
+ * quer ver o tamanho do que tem pela frente. Aviso é catálogo, não fila.
+ */
+export const ANNOUNCEMENT_PAGE_SIZE = 10;
 
 /** Teto do termo de busca — igual ao do título, que é o campo buscado. */
 export const ANNOUNCEMENT_SEARCH_MAX = ANNOUNCEMENT_TITLE_MAX;
