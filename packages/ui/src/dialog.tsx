@@ -31,11 +31,10 @@ function DialogOverlay({
 function DialogContent({
   className,
   children,
-  onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
-  const { onOpenAutoFocusCapture, onCloseAutoFocusRestore } = useRestoreFocusOnClose();
+  const { capturaDoGatilho, onCloseAutoFocusRestore } = useRestoreFocusOnClose();
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -45,16 +44,15 @@ function DialogContent({
           className,
         )}
         // B36: devolve o foco a quem abriu (ver `use-restore-focus`).
-        onOpenAutoFocus={(evento) => {
-          onOpenAutoFocusCapture();
-          onOpenAutoFocus?.(evento);
-        }}
         onCloseAutoFocus={(evento) => {
           onCloseAutoFocus?.(evento); // o caller decide primeiro
           onCloseAutoFocusRestore(evento);
         }}
         {...props}
       >
+        {/* B75: primeiro filho de propósito — a captura precisa renderizar
+            antes de qualquer `autoFocus` lá dentro. Ver `use-restore-focus`. */}
+        {capturaDoGatilho}
         {children}
         <DialogPrimitive.Close
           aria-label="Fechar"

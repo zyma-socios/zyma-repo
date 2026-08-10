@@ -615,23 +615,42 @@ export function EditTransactionDialog({
 
 /* ── Estorno / exclusão ───────────────────────────────────────────────── */
 
+/**
+ * B76 — A OPÇÃO DESTRUTIVA NÃO PODE SOBREVIVER AO FECHAMENTO.
+ *
+ * Este era o irmão que ficou de fora do B68: continuou vivendo montado
+ * (`open={!!row}`) e zerava o `includeFuture` só no caminho de SUCESSO. Marcar
+ * "excluir também as próximas" e desistir deixava a opção ligada no estado, e
+ * ela reaparecia MARCADA na abertura seguinte — em qualquer linha, inclusive
+ * numa que não é série. É a mesma família do B68, com desfecho pior: o resíduo
+ * não é um campo de texto, é a opção que apaga lançamentos futuros.
+ *
+ * A cura é a do B68, não uma terceira: o pai (`ledger-list.tsx`) monta o diálogo
+ * só quando há alvo, abertura vira montagem e `useState(false)` já é "começa
+ * desmarcado" sem reset nenhum. Guardar o reset no `onOpenChange` seria a
+ * alternativa — e é justamente a guarda manual que o B68 provou frágil: basta um
+ * caminho de saída novo (Esc, clique fora, X) esquecer de chamá-la.
+ *
+ * O contrato com o pai é a prop não-nula: `row: FinanceTxRow`. Se alguém voltar
+ * a aceitar `null` aqui, o diálogo volta a viver montado e o defeito renasce.
+ */
 export function CancelTransactionDialog({
   row,
   onOpenChange,
 }: {
-  row: FinanceTxRow | null;
+  /** Linha alvo. Não-nula de propósito — ver o bloco acima (B76). */
+  row: FinanceTxRow;
   onOpenChange: (o: boolean) => void;
 }) {
   const router = useRouter();
   const [includeFuture, setIncludeFuture] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const isReversal = row?.status === "REALIZADO" && row.type !== "TRANSFERENCIA";
-  const isTransfer = row?.type === "TRANSFERENCIA";
-  const canScope = !!row?.recurring && !!row?.groupId && row.status === "PREVISTO";
+  const isReversal = row.status === "REALIZADO" && row.type !== "TRANSFERENCIA";
+  const isTransfer = row.type === "TRANSFERENCIA";
+  const canScope = row.recurring && !!row.groupId && row.status === "PREVISTO";
 
   async function confirm() {
-    if (!row) return;
     setLoading(true);
     const res = await cancelTransaction({
       id: row.id,
@@ -646,13 +665,12 @@ export function CancelTransactionDialog({
           ? "Transferência cancelada."
           : "Lançamento excluído.",
     );
-    setIncludeFuture(false);
     onOpenChange(false);
     router.refresh();
   }
 
   return (
-    <Dialog open={!!row} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-text">
@@ -667,7 +685,7 @@ export function CancelTransactionDialog({
               ? "O pagamento é desfeito e o lançamento volta a previsto, com o mesmo valor."
               : isTransfer
                 ? "As duas pernas da transferência são removidas e os saldos voltam ao que eram."
-                : `Remove "${row?.description ?? ""}" do financeiro. Sem volta.`}
+                : `Remove "${row.description}" do financeiro. Sem volta.`}
           </DialogDescription>
         </DialogHeader>
 

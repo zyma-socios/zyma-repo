@@ -333,10 +333,18 @@ export function LedgerList({
           onOpenChange={() => setEditTarget(null)}
         />
       ) : null}
-      <CancelTransactionDialog
-        row={cancelTarget}
-        onOpenChange={() => setCancelTarget(null)}
-      />
+      {/*
+        B76: o estorno/exclusão também é montado por alvo. Vivendo montado, o
+        checkbox "excluir também as próximas" — a opção DESTRUTIVA — ficava
+        ligado depois de marcar e desistir, e reaparecia marcado na abertura
+        seguinte, em qualquer linha. Ver o bloco em `transaction-dialogs.tsx`.
+      */}
+      {cancelTarget ? (
+        <CancelTransactionDialog
+          row={cancelTarget}
+          onOpenChange={() => setCancelTarget(null)}
+        />
+      ) : null}
     </>
   );
 }

@@ -141,6 +141,148 @@ describe("AlertDialog aberto por estado — foco volta ao gatilho (B36)", () => 
   });
 });
 
+/* ── B75: `autoFocus` dentro do conteúdo não pode derrotar a devolução ────── */
+
+/**
+ * B75 — O FURO DO B36 QUANDO ALGUÉM LÁ DENTRO TEM `autoFocus`.
+ *
+ * O `autoFocus` do React é aplicado no COMMIT, de baixo para cima: o campo já
+ * está focado quando o `FocusScope` do Radix roda o efeito de montagem. O
+ * `FocusScope` então vê `container.contains(document.activeElement)` e PULA o
+ * bloco inteiro — o `onOpenAutoFocus`, de onde a captura original lia quem tinha
+ * aberto, NUNCA dispara. Sem gatilho guardado, o handler interno do Radix dá
+ * `preventDefault()` mirando um `DialogTrigger` inexistente e o foco morre no
+ * `<body>`.
+ *
+ * Estes casos são a prova no primitivo, que é onde a correção mora — as 35 telas
+ * com `DialogContent`/`AlertDialogContent` herdam daqui.
+ *
+ * ⚠️ A asserção é POSITIVA (`activeElement === gatilho`). "Não é o `<body>`"
+ * passa com meia-correção: qualquer nó sobrevivente satisfaz o negativo.
+ *
+ * O primeiro `waitFor` de cada caso é a PREMISSA, não cerimônia: se o
+ * `autoFocus` não tivesse agido, o caso estaria medindo um diálogo comum e não
+ * mediria o B75 coisa nenhuma.
+ */
+function DialogComAutoFocusHarness() {
+  const [aberto, setAberto] = React.useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setAberto(true)}>
+        Nova conta
+      </button>
+      <Dialog open={aberto} onOpenChange={setAberto}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Nova conta</DialogTitle>
+            <DialogDescription>O primeiro campo pede o foco sozinho.</DialogDescription>
+          </DialogHeader>
+          {/* `autoFocus` aqui é o objeto do teste, não descuido. */}
+          <input aria-label="Nome" autoFocus />
+          <button type="button" onClick={() => setAberto(false)}>
+            Confirmar
+          </button>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+describe("Dialog com autoFocus no conteúdo — foco volta ao gatilho (B75)", () => {
+  it("fechar devolve o foco ao botão que abriu, e não ao <body>", async () => {
+    render(<DialogComAutoFocusHarness />);
+    const gatilho = screen.getByRole("button", { name: /nova conta/i });
+
+    gatilho.focus();
+    fireEvent.click(gatilho);
+    const dialogo = await screen.findByRole("dialog");
+
+    // Premissa: o `autoFocus` agiu — o foco está NO CAMPO, não no primeiro
+    // tabulável que o Radix escolheria.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(dialogo).getByLabelText("Nome")),
+    );
+
+    fireEvent.keyDown(dialogo, { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(gatilho));
+  });
+
+  it("a captura é por ABERTURA: o segundo ciclo devolve o foco ao gatilho do segundo ciclo", async () => {
+    render(
+      <div>
+        <button type="button" data-testid="outro">
+          Outro botão
+        </button>
+        <DialogComAutoFocusHarness />
+      </div>,
+    );
+    const gatilho = screen.getByRole("button", { name: /nova conta/i });
+    const outro = screen.getByTestId("outro");
+
+    // 1º ciclo: quem abre é o gatilho.
+    gatilho.focus();
+    fireEvent.click(gatilho);
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(gatilho));
+
+    // 2º ciclo: alguém DIFERENTE está focado quando o diálogo reabre. Se a
+    // captura tivesse ficado presa na primeira abertura (ref que sobrevive ao
+    // fechamento), o foco voltaria para o gatilho antigo e este caso reprovaria.
+    outro.focus();
+    fireEvent.click(gatilho);
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(outro));
+  });
+});
+
+function AlertDialogComAutoFocusHarness() {
+  const [aberto, setAberto] = React.useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setAberto(true)}>
+        Confirmar exclusão
+      </button>
+      <AlertDialog open={aberto} onOpenChange={setAberto}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Digite para confirmar</AlertDialogTitle>
+            <AlertDialogDescription>Esta ação não pode ser desfeita.</AlertDialogDescription>
+          </AlertDialogHeader>
+          {/* `autoFocus` aqui é o objeto do teste, não descuido. */}
+          <input aria-label="Confirmação" autoFocus />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction>Excluir</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+describe("AlertDialog com autoFocus no conteúdo — foco volta ao gatilho (B75)", () => {
+  it("cancelar devolve o foco ao botão que abriu, e não ao <body>", async () => {
+    render(<AlertDialogComAutoFocusHarness />);
+    const gatilho = screen.getByRole("button", { name: /^confirmar exclusão$/i });
+
+    gatilho.focus();
+    fireEvent.click(gatilho);
+    const dialogo = await screen.findByRole("alertdialog");
+
+    // Premissa: o `autoFocus` ganhou até do foco no Cancel que o AlertDialog
+    // faz na abertura — é exatamente o curto-circuito que apagava a captura.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(dialogo).getByLabelText("Confirmação")),
+    );
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: /cancelar/i }));
+
+    await waitFor(() => expect(document.activeElement).toBe(gatilho));
+  });
+});
+
 /* ── SABOTAGEM (Passo 3): o gatilho SAI do DOM antes do diálogo fechar ─────── */
 
 /**

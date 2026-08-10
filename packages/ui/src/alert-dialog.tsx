@@ -13,11 +13,11 @@ const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
 
 function AlertDialogContent({
   className,
-  onOpenAutoFocus,
+  children,
   onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
-  const { onOpenAutoFocusCapture, onCloseAutoFocusRestore } = useRestoreFocusOnClose();
+  const { capturaDoGatilho, onCloseAutoFocusRestore } = useRestoreFocusOnClose();
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
@@ -27,18 +27,19 @@ function AlertDialogContent({
           className,
         )}
         // B36: devolve o foco a quem abriu (ver `use-restore-focus`). O
-        // AlertDialog foca o Cancel na abertura; capturamos ANTES disso, então
-        // o `activeElement` lido ainda é quem disparou o diálogo.
-        onOpenAutoFocus={(evento) => {
-          onOpenAutoFocusCapture();
-          onOpenAutoFocus?.(evento);
-        }}
+        // AlertDialog foca o Cancel na abertura; a captura é no RENDER do
+        // conteúdo, antes disso — o elemento lido ainda é quem disparou.
         onCloseAutoFocus={(evento) => {
           onCloseAutoFocus?.(evento); // o caller decide primeiro
           onCloseAutoFocusRestore(evento);
         }}
         {...props}
-      />
+      >
+        {/* B75: primeiro filho de propósito — a captura precisa renderizar
+            antes de qualquer `autoFocus` lá dentro. Ver `use-restore-focus`. */}
+        {capturaDoGatilho}
+        {children}
+      </AlertDialogPrimitive.Content>
     </AlertDialogPrimitive.Portal>
   );
 }
