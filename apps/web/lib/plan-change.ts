@@ -1,6 +1,6 @@
 import "server-only";
 import { PLANS, planEntitlementsFromCatalog, limitOf, type PlanId } from "@repo/contracts";
-import { prisma, withTenant } from "@repo/db";
+import { prisma, withTenant, type Prisma } from "@repo/db";
 import { CLINICAL_ACCESS_METADATA_ONLY, readEntries } from "@/lib/clinical-access";
 import { log } from "@/lib/observability";
 
@@ -143,8 +143,7 @@ export async function listProfessionalsWithPending(
     select: { userId: true, role: true, seatState: true },
   });
   const medicos = members.filter((m) => m.role.includes("MEDICO"));
-  const admins = members.filter((m) => m.role.includes("ADMIN"));
-  const adminsAtivos = admins.filter((m) => m.seatState === "ACTIVE");
+  const adminsAtivos = activeAdminIds(members);
 
   if (medicos.length === 0) return [];
 
@@ -179,10 +178,30 @@ export async function listProfessionalsWithPending(
       draftsAwaitingReview: draftsBy.get(m.userId) ?? 0,
       entriesAwaitingSignature: entriesBy.get(m.userId) ?? 0,
       // Mesma invariante do Épico 14, Bloco 3: a clínica nunca fica sem gestão.
-      lastAdmin: ehAdmin && adminsAtivos.length <= 1,
+      lastAdmin: ehAdmin && adminsAtivos.size <= 1,
       seatState: m.seatState,
     };
   });
+}
+
+/**
+ * Quem tem gestão E assento ativo — a definição ÚNICA de "admin ativo".
+ *
+ * Existe como função porque DOIS pontos precisam dela e duas definições
+ * divergiriam: o `lastAdmin` que a porta mostra e valida
+ * (`listProfessionalsWithPending` → `confirmPlanChange`) e o pulo que a
+ * aplicação faz um ciclo depois (`applyPendingPlanChange`, B73). Se algum dia
+ * "gestão" deixar de ser `role.includes("ADMIN")`, muda aqui e os dois seguem
+ * concordando.
+ */
+function activeAdminIds(
+  members: readonly { userId: string; role: string; seatState: string }[],
+): Set<string> {
+  return new Set(
+    members
+      .filter((m) => m.role.includes("ADMIN") && m.seatState === "ACTIVE")
+      .map((m) => m.userId),
+  );
 }
 
 function countBy(ids: (string | null)[]): Map<string, number> {
@@ -213,6 +232,29 @@ function countBy(ids: (string | null)[]): Map<string, number> {
  * confirmado. Reentrega de webhook — ou webhook chegando depois do caminho
  * imediato já ter aplicado — vira no-op.
  *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ POR QUE TUDO NUMA TRANSAÇÃO SÓ, E POR QUE O CAS NÃO A TORNA REDUNDANTE
+ *
+ * As três escritas — reivindicar a intenção, desativar os assentos, registrar
+ * a auditoria — moram na MESMA transação de propósito. O compare-and-swap
+ * sozinho não bastaria, e a transação sozinha também não:
+ *
+ *   • reivindicar DEPOIS de desativar (o que era o B72): duas execuções
+ *     concorrentes passam as duas pelo `findFirst`, e sobra `AuditLog`
+ *     duplicado com `seatChangedAt` reescrito — num registro que existe
+ *     justamente para dizer QUANDO o médico perdeu o assento;
+ *   • reivindicar ANTES, mas FORA de transação: se a desativação falhar no
+ *     passo seguinte, a intenção fica `APLICADA` sem ter aplicado nada. **É o
+ *     B70 de volta, agora silencioso** — e o B70 é o bug que esta função
+ *     existe para não repetir.
+ *
+ * Dentro de UMA transação nenhum dos dois acontece: o Postgres serializa as
+ * concorrentes no lock da linha da intenção (a segunda reavalia o `where` já
+ * com `APLICADA` e casa zero), e um erro no meio faz rollback também da
+ * reivindicação, devolvendo a intenção a `PENDENTE` para a próxima entrega do
+ * webhook. Não mexa em uma sem a outra.
+ * ─────────────────────────────────────────────────────────────────────────
+ *
  * @param intentId Restringe a UMA intenção. O caminho imediato passa a que
  *   acabou de criar; o webhook omite, porque só conhece o plano confirmado.
  */
@@ -223,48 +265,76 @@ export async function applyPendingPlanChange(
 ): Promise<void> {
   if (!confirmedPlan) return;
 
-  const intent = await withTenant(tenantId, (tx) =>
-    tx.planChangeIntent.findFirst({
+  await withTenant(tenantId, async (tx) => {
+    const intent = await tx.planChangeIntent.findFirst({
       where: {
         status: "PENDENTE",
         toPlan: confirmedPlan,
         ...(options.intentId ? { id: options.intentId } : {}),
       },
       orderBy: { createdAt: "desc" },
-    }),
-  );
-  if (!intent) return;
-
-  let userIds: string[] = [];
-  try {
-    const parsed: unknown = JSON.parse(intent.deactivateUserIds);
-    if (Array.isArray(parsed)) userIds = parsed.filter((v): v is string => typeof v === "string");
-  } catch {
-    // JSON corrompido: não desativa ninguém. Fail-closed no lado humano —
-    // deixar médico com acesso é recuperável; tirar por engano, não.
-    log.planChange.warn("deactivateUserIds ilegível na intenção", { intentId: intent.id });
-  }
-
-  if (userIds.length > 0) {
-    await prisma.member.updateMany({
-      where: { organizationId: tenantId, userId: { in: userIds } },
-      data: {
-        seatState: "INACTIVE",
-        seatChangedAt: new Date(),
-        // Neutro quanto à direção: com o B70 o UPGRADE também chega aqui
-        // (clínica acima do teto do destino), e "downgrade para CLINICA" seria
-        // mentira no histórico que a tela de cobrança mostra a quem perdeu o
-        // assento.
-        seatReason: `troca de plano para ${confirmedPlan}`,
-      },
     });
-  }
+    if (!intent) return;
 
-  await withTenant(tenantId, async (tx) => {
-    await tx.planChangeIntent.update({
-      where: { id: intent.id },
+    /*
+     * B72 — COMPARE-AND-SWAP, e é a PRIMEIRA escrita da transação.
+     *
+     * `updateMany` condicionado a `status: "PENDENTE"` em vez de `update` por
+     * id: entre o `findFirst` acima e esta linha havia janela TOCTOU. Quem
+     * chega em segundo lugar casa zero linhas e sai — **sem erro, de
+     * propósito**. Não é caso excepcional: o webhook chegando depois do
+     * caminho imediato é o fluxo NORMAL de todo upgrade, e um `throw` aqui
+     * encheria o Sentry de ruído sobre o caminho feliz.
+     */
+    const reivindicada = await tx.planChangeIntent.updateMany({
+      where: { id: intent.id, status: "PENDENTE" },
       data: { status: "APLICADA", appliedAt: new Date() },
     });
+    if (reivindicada.count === 0) return;
+
+    let userIds: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(intent.deactivateUserIds);
+      if (Array.isArray(parsed)) userIds = parsed.filter((v): v is string => typeof v === "string");
+    } catch {
+      // JSON corrompido: não desativa ninguém. Fail-closed no lado humano —
+      // deixar médico com acesso é recuperável; tirar por engano, não.
+      log.planChange.warn("deactivateUserIds ilegível na intenção", { intentId: intent.id });
+    }
+
+    const { desativar, pulados } = await selecionarAlvos(tx, tenantId, userIds);
+    if (pulados.length > 0) {
+      log.planChange.warn("alvos pulados por serem a última gestão da clínica", {
+        intentId: intent.id,
+        pulados,
+      });
+    }
+
+    if (desativar.length > 0) {
+      /*
+       * B74 — sob `withTenant`, como as outras duas escritas da função.
+       *
+       * ⚠️ Isto NÃO ganha rede de RLS: `member` é tabela da camada de auth e
+       * não tem policy (decisão registrada na migration
+       * `20260721221656_seats_and_plan_change`). Quem isola aqui continua
+       * sendo o `organizationId` do `where` — por isso ele fica, e não vira
+       * "o RLS cobre". O que a mudança compra é ATOMICIDADE com o CAS acima:
+       * a desativação e a reivindicação da intenção vivem ou morrem juntas.
+       */
+      await tx.member.updateMany({
+        where: { organizationId: tenantId, userId: { in: desativar } },
+        data: {
+          seatState: "INACTIVE",
+          seatChangedAt: new Date(),
+          // Neutro quanto à direção: com o B70 o UPGRADE também chega aqui
+          // (clínica acima do teto do destino), e "downgrade para CLINICA" seria
+          // mentira no histórico que a tela de cobrança mostra a quem perdeu o
+          // assento.
+          seatReason: `troca de plano para ${confirmedPlan}`,
+        },
+      });
+    }
+
     await tx.auditLog.create({
       data: {
         tenantId,
@@ -272,11 +342,63 @@ export async function applyPendingPlanChange(
         metadata: {
           intentId: intent.id,
           toPlan: confirmedPlan,
-          deactivated: userIds,
+          deactivated: desativar,
+          // Vazio no caso normal. Cheio, é a explicação de por que alguém que
+          // a clínica mandou desativar continua com acesso.
+          skippedLastAdmin: pulados,
         },
       },
     });
   });
+}
+
+/**
+ * Separa quem realmente perde o assento de quem é PULADO por ser a última
+ * gestão da clínica — B73.
+ *
+ * A guarda de `lastAdmin` existe na porta (`confirmPlanChange`), e no caminho
+ * imediato porta e aplicação acontecem no mesmo request: distância zero. **No
+ * fim de ciclo a intenção espera até um mês**, e a equipe muda nesse intervalo
+ * — o outro admin sai, e quem era só mais um vira o último. Por isso a
+ * revalidação é aqui, contra o estado do MOMENTO DA APLICAÇÃO.
+ *
+ * Pular em vez de abortar é a mesma doutrina do `catch` de JSON corrompido:
+ * fail-closed do lado humano. Deixar um médico com acesso a mais é
+ * recuperável com dois cliques; deixar a clínica sem ninguém que possa
+ * administrá-la, não — e travar a troca inteira por causa de UM alvo puniria
+ * os outros por uma mudança de equipe que não foi decisão de ninguém.
+ *
+ * O `delete` no laço é o que faz a conta valer para o CONJUNTO, não só para o
+ * indivíduo: com dois admins ativos ambos na lista, o primeiro sai (havia
+ * dois) e o segundo é pulado (agora há um). Sem ele, a definição per-pessoa
+ * aprovaria os dois e a clínica ficaria com zero — furo que a porta ainda tem.
+ * Qual dos dois fica depende da ordem da lista; o que a invariante exige é que
+ * SOBRE um, não que seja um específico.
+ */
+async function selecionarAlvos(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  userIds: readonly string[],
+): Promise<{ desativar: string[]; pulados: string[] }> {
+  if (userIds.length === 0) return { desativar: [], pulados: [] };
+
+  const membros = await tx.member.findMany({
+    where: { organizationId: tenantId },
+    select: { userId: true, role: true, seatState: true },
+  });
+  const adminsAtivos = activeAdminIds(membros);
+
+  const desativar: string[] = [];
+  const pulados: string[] = [];
+  for (const userId of userIds) {
+    if (adminsAtivos.has(userId) && adminsAtivos.size <= 1) {
+      pulados.push(userId);
+      continue;
+    }
+    adminsAtivos.delete(userId);
+    desativar.push(userId);
+  }
+  return { desativar, pulados };
 }
 
 /**
