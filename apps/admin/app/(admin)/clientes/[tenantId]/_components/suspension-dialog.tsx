@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CircleAlert, CirclePlay, CircleSlash } from "lucide-react";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
+import { Checkbox } from "@repo/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -89,6 +90,8 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
   const [reason, setReason] = useState<SuspensionReason | "">("");
   const [caseRef, setCaseRef] = useState("");
   const [criadoEm, setCriadoEm] = useState<string | null>(null);
+  /** B88: a etapa 2 só confirma depois que esta caixa é marcada. */
+  const [confirmado, setConfirmado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -136,6 +139,7 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
       setReason("");
       setCaseRef("");
       setCriadoEm(null);
+      setConfirmado(false);
       setErro(null);
     }
     setOpen(next);
@@ -144,6 +148,10 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
   function irParaRevisao() {
     if (!SuspensionReasonSchema.safeParse(reason).success) return;
     setCriadoEm(new Date().toISOString());
+    // A caixa nasce desmarcada a CADA entrada na etapa 2 — voltar, mudar o
+    // motivo e avançar de novo é uma decisão nova, e um "sim" herdado da
+    // decisão anterior é exatamente o que o B88 fechou.
+    setConfirmado(false);
     setEtapa(2);
   }
 
@@ -266,7 +274,10 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
               {caseRef.trim() ? ` (${caseRef.trim()})` : ""}.
             </p>
 
-            <ul className="flex flex-col gap-2 rounded-md bg-surface-2 p-3 text-small text-text-2">
+            <ul
+              id="efeitos-da-suspensao"
+              className="flex flex-col gap-2 rounded-md bg-surface-2 p-3 text-small text-text-2"
+            >
               <li>
                 <span className="font-medium text-text">A cobrança será pausada</span>{" "}
                 no Stripe. A clínica não é cobrada enquanto durar a suspensão. Se
@@ -296,6 +307,39 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
                 e abrir chamado. Suspender tira a ferramenta, nunca o acervo.
               </li>
             </ul>
+
+            {/*
+              ⚠️ A CAIXA É O QUE FAZ A ETAPA 2 CONFIRMAR ALGUMA COISA (B88).
+
+              Sem ela, a etapa 2 era texto e um botão — e o botão herdava o
+              gesto da etapa 1: os dois rodapés ocupam a MESMA posição, então o
+              cursor que clicou "Revisar" já está sobre "Suspender agora"
+              (duplo-clique atravessa as duas etapas) e o foco continuava no
+              mesmo nó DOM (Enter segurado, idem). A metade de teclado foi
+              resolvida movendo o foco para o corpo da etapa; a de PONTEIRO só
+              se resolve por desenho.
+
+              O botão nasce DESABILITADO e é esta caixa que o habilita. Um
+              clique herdado cai num botão inerte — e, diferente de uma trava
+              temporal, isto EXPLICA por que existe: os três efeitos acima
+              deixam de ser decoração e viram algo que a pessoa reconhece ter
+              lido. Decisão do dono em 10/08/2026, entre três alternativas.
+
+              O rótulo cita "os três efeitos acima" de propósito: uma caixa
+              genérica ("confirmo") vira reflexo. Esta obriga a olhar para cima.
+            */}
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border p-3 text-small text-text">
+              <Checkbox
+                checked={confirmado}
+                onCheckedChange={(v) => setConfirmado(v === true)}
+                aria-describedby="efeitos-da-suspensao"
+                className="mt-0.5"
+              />
+              <span>
+                Li os três efeitos acima e quero suspender{" "}
+                <span className="font-medium">{clinicName}</span>.
+              </span>
+            </label>
           </div>
         )}
 
@@ -326,11 +370,26 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
                 variant="ghost"
                 size="md"
                 disabled={isPending}
-                onClick={() => setEtapa(1)}
+                onClick={() => {
+                  setConfirmado(false);
+                  setEtapa(1);
+                }}
               >
                 Voltar
               </Button>
-              <Button type="button" size="md" loading={isPending} onClick={confirmar}>
+              {/*
+                `disabled` até a caixa ser marcada — é ISTO que quebra o gesto
+                herdado da etapa 1 (B88). Um duplo-clique vindo de "Revisar"
+                acerta um botão inerte, e o `disabled` também o tira da ordem de
+                foco, então o Enter segurado não tem onde cair.
+              */}
+              <Button
+                type="button"
+                size="md"
+                loading={isPending}
+                disabled={!confirmado}
+                onClick={confirmar}
+              >
                 Suspender agora
               </Button>
             </>

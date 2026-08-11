@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error — script utilitário em .mjs, sem tipos próprios (o guard é CLI).
 import { parseGrantLine } from "../scripts/grant-line.mjs";
 
 /**
@@ -26,21 +25,19 @@ import { parseGrantLine } from "../scripts/grant-line.mjs";
 describe("parseGrantLine — B86", () => {
   it("lê o GRANT de tabela inteira (a forma que já funcionava)", () => {
     const g = parseGrantLine('GRANT SELECT, INSERT ON "TenantSuspension" TO zyma_admin;');
-    expect(g).not.toBeNull();
-    expect(g.alvo).toBe("TenantSuspension");
-    expect(g.privilegios).toEqual(["SELECT", "INSERT"]);
+    expect(g?.alvo).toBe("TenantSuspension");
+    expect(g?.privilegios).toEqual(["SELECT", "INSERT"]);
     // Tabela inteira: `null` distingue de "concedido para zero colunas".
-    expect(g.colunas).toBeNull();
+    expect(g?.colunas).toBeNull();
   });
 
   it("lê o GRANT POR COLUNA — o que o B86 ignorava", () => {
     const g = parseGrantLine(
       'GRANT UPDATE ("reactivatedAt", "reactivatedByAdminId") ON "TenantSuspension" TO zyma_admin;',
     );
-    expect(g).not.toBeNull();
-    expect(g.alvo).toBe("TenantSuspension");
-    expect(g.privilegios).toEqual(["UPDATE"]);
-    expect(g.colunas).toEqual(["reactivatedAt", "reactivatedByAdminId"]);
+    expect(g?.alvo).toBe("TenantSuspension");
+    expect(g?.privilegios).toEqual(["UPDATE"]);
+    expect(g?.colunas).toEqual(["reactivatedAt", "reactivatedByAdminId"]);
   });
 
   it("aceita alvo CRU, não só citado — é o caso das views", () => {
