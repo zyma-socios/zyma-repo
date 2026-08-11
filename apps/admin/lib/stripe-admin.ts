@@ -186,6 +186,31 @@ function comoErroDoAdmin(mensagem: string, error: unknown): StripeAdminError {
   return new StripeAdminError(mensagem, { cause: error, kind: classificarErroStripe(error) });
 }
 
+/**
+ * O nome exato da permissão que falta, para os erros de escrita em assinatura.
+ *
+ * ⚠️ POR QUE ISTO EXISTE. A chave do painel é RESTRITA, e hoje ela não tem
+ * `subscriptions.write` — as duas operações de suspensão são as primeiras a
+ * precisarem dele. Isso significa que a feature funciona em teste e falha na
+ * PRIMEIRA suspensão real, com um 403 cujo texto genérico ("falha ao pausar")
+ * manda quem estiver de plantão investigar rede, id de assinatura e código —
+ * qualquer coisa menos o campo de um formulário no dashboard do Stripe.
+ *
+ * Nomear a permissão no erro não conserta a configuração: é configuração, não
+ * código. Mas transforma meia hora de investigação em uma frase, e é a única
+ * parte que o código pode fazer.
+ */
+function comoErroDeEscritaDeAssinatura(mensagem: string, error: unknown): StripeAdminError {
+  const erro = comoErroDoAdmin(mensagem, error);
+  if (erro.kind !== "auth") return erro;
+  return new StripeAdminError(
+    `${mensagem} O Stripe recusou por PERMISSÃO: a chave restrita deste painel ` +
+      "precisa de `subscriptions.write` (Dashboard → Developers → API keys → a " +
+      "chave restrita → Subscriptions: Write). Nada foi alterado.",
+    { cause: error, kind: "auth" },
+  );
+}
+
 /** Singleton por processo — o cliente Stripe é stateless e caro de recriar. */
 let client: Stripe | null = null;
 
@@ -1074,7 +1099,7 @@ export async function pausarCobrancaDaAssinatura(input: {
       { idempotencyKey: input.idempotencyKey },
     );
   } catch (error) {
-    const erro = comoErroDoAdmin("Falha ao pausar a cobrança no Stripe.", error);
+    const erro = comoErroDeEscritaDeAssinatura("Falha ao pausar a cobrança no Stripe.", error);
     if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
     throw erro;
   }
@@ -1139,7 +1164,7 @@ export async function retomarCobrancaDaAssinatura(input: {
       { idempotencyKey: input.idempotencyKey },
     );
   } catch (error) {
-    const erro = comoErroDoAdmin("Falha ao retomar a cobrança no Stripe.", error);
+    const erro = comoErroDeEscritaDeAssinatura("Falha ao retomar a cobrança no Stripe.", error);
     if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
     throw erro;
   }
@@ -1163,5 +1188,50 @@ export async function retomarCobrancaDaAssinatura(input: {
   } catch (error) {
     if (error instanceof StripeAdminError) throw error;
     throw comoErroDoAdmin("Falha ao confirmar a retomada da cobrança no Stripe.", error);
+  }
+}
+
+/**
+ * A assinatura que está DE FATO cobrando este cliente, quando o id que guardamos
+ * não serve mais.
+ *
+ * ⚠️ POR QUE ISTO EXISTE, E POR QUE É UMA PERGUNTA DE SEGURANÇA
+ *
+ * `pausarCobrancaDaAssinatura` devolve `assinatura_inexistente` no 404, e a
+ * suspensão seguia daí concluindo "não há cobrança para pausar". A inferência não
+ * se sustenta: 404 no NOSSO id tem duas causas com consequências opostas —
+ *
+ *   • a assinatura foi cancelada de verdade ⇒ não há o que pausar, e seguir está
+ *     certo;
+ *   • o nosso id está DEFASADO (webhook perdido, cliente que cancelou e
+ *     reassinou) ⇒ existe assinatura ATIVA que o 404 não menciona.
+ *
+ * No segundo caso, cortar o acesso e seguir deixa a clínica **sem acesso e sendo
+ * cobrada** — o desfecho que a D61 existe para impedir, chegando pela porta que
+ * ninguém olhou. O cliente é o único fio que sobra para descobrir qual dos dois é.
+ *
+ * Devolve a PRIMEIRA ativa. Mais de uma assinatura ativa por cliente não é caso
+ * deste produto (uma clínica, um plano), e se acontecer o `varias` avisa em vez de
+ * escolher em silêncio.
+ */
+export async function acharAssinaturaAtivaDoCliente(
+  stripeCustomerId: string,
+): Promise<{ stripeSubId: string | null; varias: boolean }> {
+  const stripe = getStripe();
+  try {
+    const lista = await stripe.subscriptions.list({
+      customer: stripeCustomerId,
+      status: "active",
+      limit: 3,
+    });
+    return {
+      stripeSubId: lista.data[0]?.id ?? null,
+      varias: lista.data.length > 1,
+    };
+  } catch (error) {
+    throw comoErroDoAdmin(
+      "Falha ao procurar a assinatura ativa do cliente no Stripe.",
+      error,
+    );
   }
 }

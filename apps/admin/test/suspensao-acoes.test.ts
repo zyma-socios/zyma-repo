@@ -102,11 +102,23 @@ const h = vi.hoisted(() => {
     pausaNoStripe: null as { behavior: string } | null,
     auditoria: [] as { adminUserId: string; action: string; metadata?: unknown }[],
     emails: [] as { to: string; subject: string; text: string }[],
-    sentry: [] as { mensagem: string; campos?: Record<string, unknown> }[],
+    sentry: [] as { mensagem: string; campos?: Record<string, unknown>; erro?: unknown }[],
     falhaDeEmail: null as Error | null,
 
     /* Programação do banco dublado */
-    alvo: { existe: true, stripeSubId: "sub_1" as string | null },
+    alvo: {
+      existe: true,
+      stripeSubId: "sub_1" as string | null,
+      stripeCustomerId: "cus_1" as string | null,
+    },
+    /**
+     * Qual assinatura a suspensão ABERTA registrou — a que a reativação retoma.
+     *
+     * Separado de `alvo.stripeSubId` de propósito: o B85 era exatamente os dois
+     * divergirem (o Stripe troca ou zera a nossa cópia durante uma suspensão
+     * longa) e a reativação seguir a cópia viva em vez da linha.
+     */
+    stripeSubIdPausado: "sub_1" as string | null,
     erroDeLeitura: null as Error | null,
     erroAoSuspender: null as Error | null,
     erroAoReativar: null as Error | null,
@@ -156,8 +168,10 @@ vi.mock("@/lib/email", () => ({
 }));
 
 vi.mock("@/lib/observability", () => ({
-  capturarFalha: async (mensagem: string, _erro: unknown, campos?: Record<string, unknown>) => {
-    h.sentry.push({ mensagem, campos });
+  capturarFalha: async (mensagem: string, erro: unknown, campos?: Record<string, unknown>) => {
+    // O ERRO entra também: é onde mora a mensagem que o operador vai ler, e há
+    // teste que a lê (a permissão nomeada do B80).
+    h.sentry.push({ mensagem, campos, erro });
   },
   log: { suporte: { error: () => {}, info: () => {} } },
 }));
@@ -182,7 +196,16 @@ vi.mock("@/lib/business-data-access", () => ({
     h.ordem.push("db:reactivateTenant");
     h.reactivateTenantArgs.push(input);
     if (h.erroAoReativar) throw h.erroAoReativar;
-    return { reactivatedAt: new Date("2026-08-11T12:00:00.000Z") };
+    /*
+     * ⚠️ `stripeSubIdPausado` sai da LINHA de suspensão que está sendo fechada,
+     * não de uma releitura da `Subscription` (B85). É por isso que a reativação
+     * NÃO chama `readSubscriptionForSuspension` — se voltar a chamar, os testes
+     * de ordem abaixo reprovam.
+     */
+    return {
+      reactivatedAt: new Date("2026-08-11T12:00:00.000Z"),
+      stripeSubIdPausado: h.stripeSubIdPausado,
+    };
   },
   readAdminUsersParaAviso: async (exceptAdminId: string) =>
     h.admins.filter((a) => a.id !== exceptAdminId),
@@ -215,6 +238,14 @@ vi.mock("stripe", () => {
        * mundo em que o conserto não existe.
        */
       retrieve: espiao("subscriptions.retrieve"),
+      /*
+       * `list` entrou com o conserto do B82. O 404 no NOSSO id tem duas causas
+       * opostas — assinatura cancelada (não há o que pausar) ou id defasado com
+       * assinatura ATIVA que o 404 não menciona — e a action passou a perguntar
+       * pelo CLIENTE para distinguir. Sem `list` aqui, o teste do 404 mediria o
+       * mundo em que a inferência errada continua de pé.
+       */
+      list: espiao("subscriptions.list"),
       // Oferecidos SÓ para poder serem reprovados: suspender nunca cancela nem
       // apaga assinatura, e a única forma de testar uma ausência é ter o método.
       cancel: espiao("subscriptions.cancel"),
@@ -295,7 +326,8 @@ beforeEach(() => {
   h.emails = [];
   h.sentry = [];
   h.falhaDeEmail = null;
-  h.alvo = { existe: true, stripeSubId: "sub_1" };
+  h.alvo = { existe: true, stripeSubId: "sub_1", stripeCustomerId: "cus_1" };
+  h.stripeSubIdPausado = "sub_1";
   h.erroDeLeitura = null;
   h.erroAoSuspender = null;
   h.erroAoReativar = null;
@@ -331,6 +363,9 @@ beforeEach(() => {
     id: "sub_1",
     pause_collection: h.pausaNoStripe,
   }));
+  // Default: o cliente NÃO tem outra assinatura viva. Cada teste do B82 que
+  // precisar do contrário programa a sua.
+  h.handlers.set("subscriptions.list", async () => ({ data: [] }));
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -356,8 +391,11 @@ describe("a ordem dos dois sistemas", () => {
     const r = await reactivateTenantAction(reativar());
 
     expect(r.ok).toBe(true);
+    // ⚠️ NÃO há `db:readSubscription` aqui, e a ausência é o conserto do B85: o
+    // id a retomar vem da LINHA de suspensão que o `reactivateTenant` fecha, não
+    // de uma releitura da `Subscription` — que o Stripe pode ter trocado ou
+    // zerado durante a suspensão.
     expect(trilhaDeSistemas()).toEqual([
-      "db:readSubscription",
       "db:reactivateTenant",
       "stripe:subscriptions.update",
       "stripe:subscriptions.retrieve",
@@ -399,6 +437,72 @@ describe("a ordem dos dois sistemas", () => {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("Stripe fora NO MEIO da suspensão", () => {
+  /*
+   * ⚠️ "FALHOU" NÃO É O MESMO QUE "NÃO ACONTECEU" (B83).
+   *
+   * Timeout de 20s: o `update` PODE ter aplicado e a resposta se perdeu. Antes,
+   * isso virava 502 com o banco intocado e nada em lugar nenhum — assinatura
+   * pausada no Stripe sem registro nosso, produto de graça em silêncio, porque as
+   * telas leem o nosso banco. Distinguir os dois casos é impossível (é justamente
+   * a informação que se perdeu), então a trilha registra a DÚVIDA.
+   */
+  describe("o Stripe não RESPONDE — pode ter aplicado", () => {
+    beforeEach(() => {
+      h.handlers.set("subscriptions.update", async () => {
+        throw erroStripe({ type: "StripeConnectionError", message: "socket hang up" });
+      });
+    });
+
+    it("grava `tenant.suspension_partial` com etapa `stripe` e pausa indeterminada", async () => {
+      await suspendTenantAction(suspender());
+
+      const parcial = h.auditoria.find((l) => l.action === "tenant.suspension_partial")!;
+      expect(parcial.metadata).toMatchObject({
+        etapa: "stripe",
+        cobrancaPausada: "indeterminado",
+        kind: "indisponivel",
+      });
+    });
+
+    it("a mensagem manda CONFERIR o Stripe — não afirma que nada mudou", async () => {
+      const r = await suspendTenantAction(suspender());
+
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.code).toBe("bad_gateway");
+      expect(r.error).toContain("pode ter sido aplicada");
+      // A clínica segue com acesso: a dúvida é sobre a COBRANÇA, não o acesso.
+      expect(h.suspendTenantArgs).toHaveLength(0);
+    });
+
+    it("recusa por PERMISSÃO não gera linha de dúvida — nada foi aplicado", async () => {
+      h.handlers.set("subscriptions.update", async () => {
+        throw erroStripe({ rawType: "invalid_request_error", statusCode: 403 });
+      });
+
+      await suspendTenantAction(suspender());
+
+      expect(h.auditoria.filter((l) => l.action === "tenant.suspension_partial")).toHaveLength(0);
+    });
+
+    it("a chave restrita sem permissão NOMEIA `subscriptions.write` no log", async () => {
+      h.handlers.set("subscriptions.update", async () => {
+        throw erroStripe({ type: "StripePermissionError", statusCode: 403 });
+      });
+
+      await suspendTenantAction(suspender());
+
+      // B80: a chave do painel é restrita e hoje não tem essa permissão, então a
+      // feature quebra na PRIMEIRA suspensão real. O texto genérico mandava quem
+      // estivesse de plantão investigar rede e id — qualquer coisa menos um campo
+      // de formulário no dashboard do Stripe.
+      const linha = h.sentry.find((l) => l.campos?.kind === "auth")!;
+      expect((linha.erro as Error).message).toContain("subscriptions.write");
+      // E diz ONDE mexer, senão nomear a permissão só troca um enigma por outro.
+      expect((linha.erro as Error).message).toContain("chave restrita");
+    });
+  });
+
   it("banco INTOCADO, clínica ativa — e a mensagem diz isso", async () => {
     h.handlers.set("subscriptions.update", async () => {
       throw erroStripe({ type: "StripeConnectionError" });
@@ -581,7 +685,7 @@ describe("idempotência", () => {
 
 describe("clínica sem assinatura", () => {
   it("suspende IGUAL, sem chamar o Stripe", async () => {
-    h.alvo = { existe: true, stripeSubId: null };
+    h.alvo = { existe: true, stripeSubId: null, stripeCustomerId: "cus_1" };
 
     const r = await suspendTenantAction(suspender());
 
@@ -593,7 +697,7 @@ describe("clínica sem assinatura", () => {
   });
 
   it("o e-mail da clínica DIZ que não havia assinatura — nada de 'pausamos' falso", async () => {
-    h.alvo = { existe: true, stripeSubId: null };
+    h.alvo = { existe: true, stripeSubId: null, stripeCustomerId: "cus_1" };
 
     await suspendTenantAction(suspender());
 
@@ -603,10 +707,11 @@ describe("clínica sem assinatura", () => {
   });
 
   /**
-   * A assinatura sumiu do Stripe (cancelada, ou id defasado da nossa cópia).
-   * Bloquear aqui deixaria sem suspender justamente quem já não paga.
+   * A assinatura sumiu do Stripe e o CLIENTE também não tem outra viva — só aí
+   * "não há cobrança" é conclusão, e não chute. Bloquear aqui deixaria sem
+   * suspender justamente quem já não paga.
    */
-  it("assinatura inexistente no Stripe NÃO impede a suspensão", async () => {
+  it("assinatura inexistente E cliente sem outra viva: suspende igual", async () => {
     h.handlers.set("subscriptions.update", async () => {
       throw erroStripe({ code: "resource_missing", statusCode: 404 });
     });
@@ -616,12 +721,62 @@ describe("clínica sem assinatura", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.data.cobrancaPausada).toBe(false);
+    // Perguntou pelo cliente ANTES de concluir — é o conserto do B82.
+    expect(h.chamadas.filter((c) => c.metodo === "subscriptions.list")).toHaveLength(1);
     // E o banco grava `null`, para ninguém ler "suspensa" como "pausada".
     expect(h.suspendTenantArgs[0]!.stripeSubId).toBeNull();
   });
 
+  /**
+   * O MESMO 404, causa oposta (B82): o nosso id está defasado — webhook perdido,
+   * ou cliente que cancelou e reassinou — e existe assinatura ATIVA que o 404 não
+   * menciona. Concluir "não há cobrança" aqui deixava a clínica sem acesso e
+   * SENDO COBRADA, que é o desfecho que a ordem dos dois sistemas existe para
+   * impedir, chegando pela porta que ninguém olhou.
+   */
+  it("404 com assinatura ATIVA no cliente: pausa a viva e grava o id dela", async () => {
+    h.handlers.set("subscriptions.update", async (args) => {
+      const [id] = args as [string];
+      if (id === "sub_1") throw erroStripe({ code: "resource_missing", statusCode: 404 });
+      return { id, pause_collection: { behavior: "void" } };
+    });
+    h.handlers.set("subscriptions.list", async () => ({ data: [{ id: "sub_nova" }] }));
+    h.handlers.set("subscriptions.retrieve", async (args) => ({
+      id: (args as [string])[0],
+      pause_collection: { behavior: "void" },
+    }));
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.cobrancaPausada).toBe(true);
+    // O id GRAVADO é o que foi de fato pausado — é ele que a reativação retoma.
+    expect(h.suspendTenantArgs[0]!.stripeSubId).toBe("sub_nova");
+  });
+
+  /** Mais de uma ativa é ambiguidade que ninguém deve descobrir só no Stripe. */
+  it("duas assinaturas ATIVAS no mesmo cliente vão para o Sentry", async () => {
+    h.handlers.set("subscriptions.update", async (args) => {
+      const [id] = args as [string];
+      if (id === "sub_1") throw erroStripe({ code: "resource_missing", statusCode: 404 });
+      return { id, pause_collection: { behavior: "void" } };
+    });
+    h.handlers.set("subscriptions.list", async () => ({
+      data: [{ id: "sub_nova" }, { id: "sub_outra" }],
+    }));
+    h.handlers.set("subscriptions.retrieve", async (args) => ({
+      id: (args as [string])[0],
+      pause_collection: { behavior: "void" },
+    }));
+
+    await suspendTenantAction(suspender());
+
+    expect(h.sentry.some((l) => l.mensagem.includes("mais de uma assinatura ATIVA"))).toBe(true);
+  });
+
   it("clínica que não existe mais é 404, e o Stripe não é chamado", async () => {
-    h.alvo = { existe: false, stripeSubId: null };
+    h.alvo = { existe: false, stripeSubId: null, stripeCustomerId: null };
 
     const r = await suspendTenantAction(suspender());
 
@@ -681,6 +836,38 @@ describe("motivo é código fechado (D62)", () => {
 
     expect(r.ok).toBe(true);
     expect(h.suspendTenantArgs[0]!.caseRef).toBe("CHAMADO-1234");
+  });
+
+  /*
+   * ⚠️ O B81. A trava de espaço em branco parecia fechar a porta da prosa, mas
+   * PONTO é caractere legítimo de protocolo — e com ele a frase entra inteira,
+   * separada por pontos. Num campo que grava em tabela append-only, isso é dado
+   * de paciente que não se apaga (LGPD art. 18 vira impossível de atender).
+   *
+   * A trava que separa referência de frase é o DÍGITO: chamado, ofício,
+   * protocolo e processo têm número — sempre. Frase montada com pontos, não.
+   */
+  it("`caseRef` sem NENHUM dígito é recusado, mesmo sem espaço", async () => {
+    for (const prosa of [
+      "paciente.joao.hiv.positivo",
+      "MARIA.DA.SILVA",
+      "denuncia/grave/urgente",
+    ]) {
+      const r = await suspendTenantAction(suspender({ caseRef: prosa }));
+      expect(r.ok, prosa).toBe(false);
+      if (r.ok) return;
+      expect(r.code, prosa).toBe("validation");
+      expect(h.chamadas, prosa).toHaveLength(0);
+    }
+  });
+
+  it("`caseRef` vazio é AUSÊNCIA — não reprova a suspensão nem vira string vazia", async () => {
+    for (const vazio of ["", "   "]) {
+      h.suspendTenantArgs = [];
+      const r = await suspendTenantAction(suspender({ caseRef: vazio }));
+      expect(r.ok, JSON.stringify(vazio)).toBe(true);
+      expect(h.suspendTenantArgs[0]!.caseRef).toBeUndefined();
+    }
   });
 
   /**
@@ -779,6 +966,59 @@ describe("os dois e-mails não dizem a mesma coisa (D62 + D64)", () => {
 
     expect(r.ok).toBe(true);
     expect(h.sentry.length).toBeGreaterThan(0);
+  });
+
+  /*
+   * ⚠️ O AVISO NÃO É FAIL-CLOSED, E A TRILHA É O PREÇO DISSO (B84).
+   *
+   * Hoje existe UMA conta de admin, então a lista de destinatários do aviso
+   * interno é vazia por construção; derrubar a suspensão por isso tornaria a
+   * feature inutilizável. Mas engolir a falha em silêncio tirava a única forma de
+   * saber se a mitigação que substitui os papéis do painel funcionou. Então: a
+   * suspensão segue E a trilha registra o que saiu.
+   */
+  const notice = () => h.auditoria.find((l) => l.action === "tenant.suspension_notice");
+
+  it("a trilha registra QUANTOS avisos saíram — clínica e admins", async () => {
+    await suspendTenantAction(suspender());
+
+    expect(notice()!.metadata).toMatchObject({ clinica: 1, admins: 1 });
+  });
+
+  it("aviso que FALHOU vira `falhou*: true` na trilha, e a suspensão segue", async () => {
+    h.falhaDeEmail = new Error("Resend fora do ar");
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    expect(notice()!.metadata).toMatchObject({ falhouClinica: true, falhouAdmins: true });
+  });
+
+  it("sem OUTRO admin a quem avisar, a trilha diz `admins: 0` em vez de calar", async () => {
+    h.admins = []; // o mundo de hoje: uma conta só
+
+    await suspendTenantAction(suspender());
+
+    expect(notice()!.metadata).toMatchObject({ admins: 0 });
+  });
+
+  it("motivo interno registra `nao_se_aplica` — distinto de 'mandei para zero'", async () => {
+    await suspendTenantAction(suspender({ reason: "CONTA_DE_TESTE" }));
+
+    // A diferença não é estética: `clinica: 0` seria um problema (clínica sem
+    // e-mail cadastrado); `nao_se_aplica` é a regra funcionando.
+    expect(notice()!.metadata).toMatchObject({ clinica: "nao_se_aplica" });
+  });
+
+  it("a trilha do aviso NÃO carrega a mensagem do erro", async () => {
+    h.falhaDeEmail = new Error("550 mailbox unavailable for gestor@clinica.test");
+
+    await suspendTenantAction(suspender());
+
+    // A mensagem pode conter o e-mail que recusou entrega — dado de pessoa — e
+    // esta tabela é append-only. O texto inteiro vai para o Sentry, que expira.
+    expect(JSON.stringify(notice()!.metadata)).not.toContain("mailbox");
+    expect(JSON.stringify(notice()!.metadata)).not.toContain("@");
   });
 
   it("os avisos só saem DEPOIS de os dois sistemas terem gravado", async () => {

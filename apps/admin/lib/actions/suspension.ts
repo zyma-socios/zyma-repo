@@ -26,6 +26,7 @@ import {
 } from "@/lib/business-data-access";
 import {
   StripeAdminError,
+  acharAssinaturaAtivaDoCliente,
   pausarCobrancaDaAssinatura,
   retomarCobrancaDaAssinatura,
 } from "@/lib/stripe-admin";
@@ -103,12 +104,14 @@ export async function suspendTenantAction(
 
   // ── 0) O que existe do outro lado, antes de tocar em qualquer sistema ──
   let stripeSubId: string | null;
+  let stripeCustomerId: string | null;
   try {
     const alvo = await readSubscriptionForSuspension(tenantId);
     if (!alvo.existe) {
       return { ok: false, code: "not_found", error: "Esta clínica não existe mais." };
     }
     stripeSubId = alvo.stripeSubId;
+    stripeCustomerId = alvo.stripeCustomerId;
   } catch (error) {
     await capturarFalha("[admin] suspendTenant: falha ao ler a assinatura", error, { tenantId });
     return { ok: false, code: "internal", error: "Não foi possível preparar a suspensão." };
@@ -127,26 +130,112 @@ export async function suspendTenantAction(
         idempotencyKey: suspensionIdempotencyKey("pausar", tenantId, criadoEm),
       });
       cobrancaPausada = resultado.pausada;
-      if (!resultado.pausada) {
-        // Assinatura sumiu do Stripe (cancelada, id defasado). Não há cobrança
-        // para pausar, então a suspensão segue — e o metadata registra que ela
-        // seguiu sem pausa, para ninguém ler "suspensa" como "não está sendo
-        // cobrada".
+
+      /*
+       * ⚠️ O 404 TEM DUAS CAUSAS, E ELAS SÃO OPOSTAS.
+       *
+       * "Não existe assinatura com este id" pode significar que ela foi
+       * cancelada (não há o que pausar — seguir está certo) OU que o NOSSO id
+       * está defasado, e existe assinatura ativa que o 404 não menciona: webhook
+       * perdido, cliente que cancelou e reassinou.
+       *
+       * Concluir "não há cobrança" do 404 deixava a clínica sem acesso e SENDO
+       * COBRADA no segundo caso — o desfecho que a D61 existe para impedir,
+       * chegando pela porta que ninguém olhou. Então perguntamos pelo CLIENTE,
+       * que é o fio que sobra.
+       */
+      if (!resultado.pausada && stripeCustomerId) {
+        const viva = await acharAssinaturaAtivaDoCliente(stripeCustomerId);
+        if (viva.stripeSubId) {
+          const segunda = await pausarCobrancaDaAssinatura({
+            stripeSubId: viva.stripeSubId,
+            idempotencyKey: suspensionIdempotencyKey(
+              "pausar",
+              `${tenantId}-viva`,
+              criadoEm,
+            ),
+          });
+          cobrancaPausada = segunda.pausada;
+          // O id que a suspensão GRAVA é o que foi de fato pausado — é ele que a
+          // reativação vai retomar.
+          stripeSubId = segunda.pausada ? viva.stripeSubId : null;
+          if (viva.varias) {
+            await capturarFalha(
+              "[admin] suspendTenant: mais de uma assinatura ATIVA para o mesmo cliente",
+              new Error("multiplas_assinaturas_ativas"),
+              { tenantId, stripeCustomerId, pausada: viva.stripeSubId },
+            );
+          }
+        } else {
+          // Confirmado: não há cobrança em lugar nenhum. A suspensão segue, e o
+          // metadata registra que seguiu sem pausa — para ninguém ler "suspensa"
+          // como "não está sendo cobrada".
+          stripeSubId = null;
+        }
+      } else if (!resultado.pausada) {
         stripeSubId = null;
       }
     } catch (error) {
       // Banco INTOCADO. A clínica continua ativa e cobrada — o estado de hoje,
       // ruim mas conhecido — em vez de sem acesso e cobrada.
+      const kind = error instanceof StripeAdminError ? error.kind : "desconhecido";
       await capturarFalha("[admin] suspendTenant: Stripe recusou a pausa", error, {
         tenantId,
         stripeSubId,
-        kind: error instanceof StripeAdminError ? error.kind : "desconhecido",
+        kind,
       });
+
+      /*
+       * ⚠️ "FALHOU" NÃO É O MESMO QUE "NÃO ACONTECEU".
+       *
+       * O caso que este bloco cobre é o oposto do que a trilha já registrava:
+       * o `subscriptions.update` APLICOU e a resposta se perdeu no caminho
+       * (timeout de 20s, queda de rede). Do nosso lado isso chega como exceção,
+       * e a versão anterior devolvia 502 com o banco intocado — o que deixa a
+       * assinatura PAUSADA no Stripe sem registro nenhum. Produto de graça por
+       * tempo indeterminado, e nenhuma tela sabe, porque as telas leem o nosso
+       * banco e nele nada aconteceu.
+       *
+       * Não temos como distinguir "não aplicou" de "aplicou e não soubemos" —
+       * é exatamente a informação que se perdeu. Então a trilha registra a
+       * DÚVIDA, com o `kind` que a estreita: `indisponivel` é o caso suspeito,
+       * `auth` e `invalid` são recusas antes de qualquer efeito.
+       *
+       * `etapa` é o que distingue os dois sentidos do meio-caminho, porque a
+       * literal da trilha é a mesma: "stripe" = pode ter pausado e não gravamos
+       * nada; "banco" = pausou com certeza e a gravação falhou.
+       */
+      if (kind === "indisponivel" || kind === "desconhecido" || kind === "rate_limit") {
+        try {
+          await recordAdminAudit({
+            adminUserId: ctx.adminUserId,
+            action: "tenant.suspension_partial",
+            targetTenantId: tenantId,
+            metadata: {
+              etapa: "stripe",
+              reason,
+              caseRef: caseRef ?? null,
+              stripeSubId,
+              kind,
+              cobrancaPausada: "indeterminado",
+            },
+          });
+        } catch (erroDaTrilha) {
+          console.error(
+            "[admin] suspendTenant: a pausa pode ter aplicado no Stripe e a linha " +
+              "`tenant.suspension_partial` NÃO foi gravada. Só o Sentry sabe.",
+            { tenantId, stripeSubId, erroDaTrilha },
+          );
+        }
+      }
+
       return {
         ok: false,
         code: "bad_gateway",
         error:
-          "Não foi possível pausar a cobrança no Stripe. A clínica NÃO foi suspensa e continua com acesso — nada foi alterado.",
+          kind === "indisponivel" || kind === "desconhecido" || kind === "rate_limit"
+            ? "Não foi possível confirmar a pausa da cobrança no Stripe. A clínica NÃO foi suspensa e continua com acesso — mas confira a assinatura no Stripe antes de tentar de novo: a pausa pode ter sido aplicada sem a resposta chegar."
+            : "Não foi possível pausar a cobrança no Stripe. A clínica NÃO foi suspensa e continua com acesso — nada foi alterado.",
       };
     }
   }
@@ -182,7 +271,7 @@ export async function suspendTenantAction(
         adminUserId: ctx.adminUserId,
         action: "tenant.suspension_partial",
         targetTenantId: tenantId,
-        metadata: { reason, caseRef: caseRef ?? null, stripeSubId, cobrancaPausada },
+        metadata: { etapa: "banco", reason, caseRef: caseRef ?? null, stripeSubId, cobrancaPausada },
       });
     } catch (erroDaTrilha) {
       console.error(
@@ -200,7 +289,14 @@ export async function suspendTenantAction(
   }
 
   // ── 3) Avisos. Depois do commit, e nunca derrubando a operação ──
-  await avisar({
+  //
+  // ⚠️ NÃO é fail-closed, de propósito: hoje existe UMA conta de admin, então a
+  // lista de destinatários do aviso interno é vazia por construção, e reprovar a
+  // suspensão por isso deixaria a feature inutilizável. Mas o silêncio também não
+  // servia — o aviso é a única mitigação que existe contra alguém agir no escuro
+  // (o painel não tem papéis), e engolir a falha dele tirava a forma de saber se
+  // funcionou. Então a suspensão segue e a TRILHA registra o que saiu.
+  const aviso = await avisar({
     tenantId,
     reason,
     caseRef,
@@ -208,6 +304,18 @@ export async function suspendTenantAction(
     adminNome: ctx.adminUser.name ?? ctx.adminUser.email,
     cobrancaPausada,
   });
+  try {
+    await recordAdminAudit({
+      adminUserId: ctx.adminUserId,
+      action: "tenant.suspension_notice",
+      targetTenantId: tenantId,
+      metadata: { suspensionId: gravado.suspensionId, ...aviso },
+    });
+  } catch (error) {
+    // A trilha do AVISO falhando não pode derrubar a suspensão já commitada —
+    // seria a mesma inversão de gravidade, um nível abaixo.
+    await capturarFalha("[admin] trilha do aviso de suspensão não gravou", error, { tenantId });
+  }
 
   revalidatePath("/clientes");
   revalidatePath(`/clientes/${tenantId}`);
@@ -237,13 +345,19 @@ export async function reactivateTenantAction(
   const { tenantId, criadoEm } = parsed.data;
 
   // ── 1) BANCO PRIMEIRO (ordem inversa — ver o docblock do arquivo) ──
+  //
+  // ⚠️ O `stripeSubId` sai da LINHA DE SUSPENSÃO que está sendo fechada, não de
+  // uma releitura da `Subscription`. Durante uma suspensão longa o Stripe mexe
+  // naquele campo (assinatura cancelada por inadimplência, cliente que reassina,
+  // webhook que troca ou zera a nossa cópia), e retomar "a assinatura de agora"
+  // deixaria a que NÓS pausamos anulada para sempre — em silêncio, porque as
+  // telas leem o nosso banco e nele a clínica está ativa.
   let reactivatedAt: Date;
   let stripeSubId: string | null = null;
   try {
-    const alvo = await readSubscriptionForSuspension(tenantId);
-    stripeSubId = alvo.stripeSubId;
     const r = await reactivateTenant({ adminUserId: ctx.adminUserId, tenantId });
     reactivatedAt = r.reactivatedAt;
+    stripeSubId = r.stripeSubIdPausado;
   } catch (error) {
     if (error instanceof TenantNotSuspendedError) {
       return { ok: false, code: "conflict", error: "Esta clínica não está suspensa." };
@@ -317,8 +431,12 @@ async function avisar(input: {
   adminUserId: string;
   adminNome: string;
   cobrancaPausada: boolean;
-}): Promise<void> {
+}): Promise<AvisoEnviado> {
   const { tenantId, reason, caseRef, adminUserId, adminNome, cobrancaPausada } = input;
+  const saiu: AvisoEnviado = {
+    clinica: SUSPENSION_REASON_NOTIFICA_CLINICA[reason] ? 0 : "nao_se_aplica",
+    admins: 0,
+  };
 
   // 1) A clínica — só nos motivos que a notificam (CONTA_DE_TESTE não).
   if (SUSPENSION_REASON_NOTIFICA_CLINICA[reason]) {
@@ -343,9 +461,11 @@ async function avisar(input: {
             "Responda a este e-mail ou abra um chamado para falar com a gente.",
           ].join("\n"),
         });
+        if (typeof saiu.clinica === "number") saiu.clinica += 1;
       }
     } catch (error) {
       await capturarFalha("[admin] aviso de suspensão à clínica não saiu", error, { tenantId });
+      saiu.falhouClinica = true;
     }
   }
 
@@ -366,8 +486,32 @@ async function avisar(input: {
           "qualquer admin pode suspender, e o aviso é o que impede alguém de agir no escuro.",
         ].join("\n"),
       });
+      saiu.admins += 1;
     }
   } catch (error) {
     await capturarFalha("[admin] aviso de suspensão aos admins não saiu", error, { tenantId });
+    saiu.falhouAdmins = true;
   }
+
+  return saiu;
+}
+
+/**
+ * O que os avisos de fato conseguiram — e é isto que vai para a trilha.
+ *
+ * `"nao_se_aplica"` distingue "não mandamos porque o motivo é interno" de
+ * "mandamos para zero pessoas": a segunda é um problema (clínica sem nenhum
+ * e-mail cadastrado), a primeira é a regra funcionando. Sem essa distinção,
+ * `clinica: 0` na trilha não responderia qual dos dois foi.
+ *
+ * ⚠️ A FALHA É BOOLEANA, e não a mensagem do erro. Escrever a mensagem aqui
+ * pareceu útil por dois minutos: ela pode conter o e-mail que recusou entrega —
+ * dado de pessoa — e esta tabela é append-only, então não se apaga. A mensagem
+ * inteira vai para o Sentry, que expira; a trilha guarda só o fato.
+ */
+interface AvisoEnviado {
+  clinica: number | "nao_se_aplica";
+  admins: number;
+  falhouClinica?: boolean;
+  falhouAdmins?: boolean;
 }

@@ -239,6 +239,19 @@ vi.mock("stripe", () => {
        * não o cache. É o que faz o replay ser pego em vez de virar uma mentira
        * na tela.
        */
+      /*
+       * `list` entrou com o conserto do B82. O 404 no NOSSO `stripeSubId` tem
+       * duas causas OPOSTAS — assinatura cancelada (não há o que pausar) ou id
+       * defasado com assinatura ATIVA que o 404 não menciona — e a action passou
+       * a perguntar pelo CLIENTE para não concluir a errada. Aqui "existir em
+       * `h.assinaturas`" É ser ativa: é o mundo real da conta falsa.
+       */
+      list: async (params: { customer?: string; status?: string; limit?: number }) => {
+        h.chamadas.push({ metodo: "subscriptions.list", args: [params] });
+        h.ordem.push("stripe.list");
+        return { data: h.assinaturas.slice(0, params.limit ?? 10).map((a) => ({ id: a.id })) };
+      },
+
       retrieve: async (id: string) => {
         h.chamadas.push({ metodo: "subscriptions.retrieve", args: [id] });
         h.ordem.push("stripe.retrieve");
@@ -278,7 +291,9 @@ vi.mock("@repo/db", () => {
     subscription: {
       findUnique: async ({ where }: { where: { tenantId: string } }) => {
         const s = h.subs.find((x) => x.tenantId === where.tenantId);
-        return s ? { stripeSubId: s.stripeSubId } : null;
+        // `stripeCustomerId` é o fio que sobra quando o Stripe devolve 404 no
+        // nosso `stripeSubId` (B82) — sem ele o dublê mediria o mundo antigo.
+        return s ? { stripeSubId: s.stripeSubId, stripeCustomerId: "cus_sabotagem" } : null;
       },
     },
     tenantSuspension: {
@@ -315,12 +330,20 @@ vi.mock("@repo/db", () => {
         where,
         data,
       }: {
-        where: { tenantId: string; reactivatedAt: null };
+        where: { id?: string; tenantId?: string; reactivatedAt: null };
         data: { reactivatedAt: Date; reactivatedByAdminId: string };
       }) => {
         if (h.falhaUpdateManySuspensao) throw h.falhaUpdateManySuspensao;
+        /*
+         * O CAS reivindica a LINHA que o `findFirst` leu (`id`), e não "a aberta
+         * deste tenant" — é o par que o conserto do B85 introduziu. O dublê
+         * aceita as duas formas de `where` porque a reserva do índice parcial
+         * continua sendo por `tenantId`.
+         */
         const alvos = estado.suspensoes.filter(
-          (s) => s.tenantId === where.tenantId && s.reactivatedAt === null,
+          (s) =>
+            (where.id ? s.id === where.id : s.tenantId === where.tenantId) &&
+            s.reactivatedAt === null,
         );
         for (const s of alvos) {
           s.reactivatedAt = data.reactivatedAt;
@@ -328,15 +351,29 @@ vi.mock("@repo/db", () => {
         }
         if (alvos.length > 0) {
           h.ordem.push("db.updateMany");
-          h.reservas.delete(where.tenantId);
-          diario.push({ tipo: "liberacao", tenantId: where.tenantId });
+          for (const s of alvos) {
+            h.reservas.delete(s.tenantId);
+            diario.push({ tipo: "liberacao", tenantId: s.tenantId });
+          }
         }
         return { count: alvos.length };
       },
-      findFirst: async ({ where }: { where: { tenantId: string; reactivatedAt: null } }) =>
-        estado.suspensoes.find(
-          (s) => s.tenantId === where.tenantId && s.reactivatedAt === null,
-        ) ?? null,
+      findFirst: async ({
+        where,
+        select,
+      }: {
+        where: { tenantId: string; reactivatedAt: null };
+        select?: Record<string, boolean>;
+      }) => {
+        const linha =
+          estado.suspensoes.find(
+            (s) => s.tenantId === where.tenantId && s.reactivatedAt === null,
+          ) ?? null;
+        if (!linha || !select) return linha;
+        const saida: Record<string, unknown> = {};
+        for (const k of Object.keys(select)) saida[k] = linha[k as keyof SuspensaoFalsa];
+        return saida;
+      },
       findMany: async () => estado.suspensoes.filter((s) => s.reactivatedAt === null),
     },
     adminUser: {
@@ -575,10 +612,25 @@ describe("1. Stripe fora AO SUSPENDER: a clínica continua ativa e o banco intoc
     const r = await suspendTenantAction(payloadSuspender());
 
     expect(r).toMatchObject({ ok: false, code: "bad_gateway" });
-    // O banco não foi tocado — nem a tabela, nem a trilha.
+    // A SUSPENSÃO não aconteceu: nem linha, nem `tenant.suspended`.
     expect(h.db.suspensoes).toEqual([]);
     expect(trilhaDe("tenant.suspended")).toEqual([]);
-    expect(trilhaDe("tenant.suspension_partial")).toEqual([]);
+    /*
+     * ⚠️ MAS a trilha registra a DÚVIDA (B83), e a mudança é deliberada.
+     *
+     * Timeout é o único erro em que "falhou" não quer dizer "não aconteceu": o
+     * `update` pode ter aplicado e a resposta se perdeu. A versão anterior deste
+     * teste exigia trilha VAZIA aqui — ou seja, exigia o silêncio que deixava uma
+     * assinatura pausada no Stripe sem registro nenhum do nosso lado.
+     */
+    const duvida = trilhaDe("tenant.suspension_partial");
+    expect(duvida).toHaveLength(1);
+    expect(duvida[0]!.metadata).toMatchObject({
+      etapa: "stripe",
+      cobrancaPausada: "indeterminado",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/pode ter sido aplicada/i);
     // E a reserva do índice não ficou pendurada.
     expect(h.reservas.size).toBe(0);
     // Nada foi pausado na conta.
@@ -875,6 +927,70 @@ describe("6. Assinatura sumiu do Stripe: a suspensão segue, e a trilha diz que 
     expect(paraClinica.text).toMatch(/N[ãa]o havia assinatura ativa para pausar/i);
     // E nunca afirma uma pausa que não houve.
     expect(paraClinica.text).not.toMatch(/foi PAUSADA/);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * B82 FECHADO — O MESMO 404, A CAUSA OPOSTA
+ *
+ * O cenário 6 acima é o 404 BENIGNO: a assinatura sumiu e o cliente não tem
+ * outra. Este é o 404 com a causa contrária — o NOSSO id está defasado (webhook
+ * perdido, cliente que cancelou e reassinou) e existe assinatura ATIVA que o 404
+ * não menciona.
+ *
+ * A inferência antiga era "404 no nosso id ⇒ não há cobrança em lugar nenhum". Ela
+ * cortava o acesso e deixava a clínica FATURANDO — o desfecho que a ordem dos
+ * dois sistemas existe para impedir, chegando pela porta que ninguém olhou.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("B82 fechado: 404 no nosso id, assinatura VIVA na conta", () => {
+  beforeEach(() => {
+    h.orgs.push({ id: TENANT });
+    h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasado" });
+    // A conta tem OUTRA assinatura, que o 404 do id defasado não menciona.
+    h.assinaturas.push({ id: "sub_viva", pause_collection: null });
+  });
+
+  it("pausa a VIVA em vez de concluir que não há cobrança", async () => {
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaPausada).toBe(true);
+    expect(h.assinaturas.find((a) => a.id === "sub_viva")!.pause_collection).toEqual({
+      behavior: "void",
+    });
+    // Perguntou pelo CLIENTE — não chutou a partir do 404.
+    expect(chamadasDe("subscriptions.list")).toHaveLength(1);
+  });
+
+  it("a linha grava o id que foi de fato pausado, não o defasado", async () => {
+    await suspendTenantAction(payloadSuspender());
+
+    // É este id que a reativação vai retomar (o par com o conserto do B85). Se
+    // gravasse `sub_defasado`, a reativação erraria o alvo de novo.
+    expect(h.db.suspensoes[0]!.stripeSubId).toBe("sub_viva");
+  });
+
+  it("e a reativação devolve a cobrança da VIVA", async () => {
+    await suspendTenantAction(payloadSuspender());
+    const r = await reactivateTenantAction(payloadReativar());
+
+    expect(r.ok).toBe(true);
+    expect(h.assinaturas.find((a) => a.id === "sub_viva")!.pause_collection).toBeNull();
+  });
+
+  it("mais de uma ATIVA no mesmo cliente vai para o Sentry — ambiguidade não cala", async () => {
+    h.assinaturas.push({ id: "sub_outra", pause_collection: null });
+
+    await suspendTenantAction(payloadSuspender());
+
+    // O dublê é o `@sentry/nextjs` cru: o que chega lá é o ERRO capturado.
+    expect(
+      h.sentry.some(
+        (l) => l.erro instanceof Error && l.erro.message === "multiplas_assinaturas_ativas",
+      ),
+    ).toBe(true);
   });
 });
 
@@ -1247,32 +1363,30 @@ describe("Borda: entrada inválida morre antes de qualquer sistema ser tocado", 
 });
 
 /* ══════════════════════════════════════════════════════════════════════════
- * ACHADO S8-A — REATIVAR RETOMA A ASSINATURA **ATUAL**, NÃO A QUE FOI PAUSADA
+ * B85 FECHADO — A REATIVAÇÃO RETOMA A ASSINATURA QUE **NÓS** PAUSAMOS
  *
- * Fora do roteiro da SPEC, e é o modo de falhar que a `risco_razao` do sprint
- * nomeia como um dos dois caros: "pausar a cobrança sem cortar acesso (produto
- * de graça em silêncio)".
- *
- * `suspendTenant` GRAVA na linha `TenantSuspension.stripeSubId` exatamente qual
- * assinatura foi pausada — o dado existe, e `readActiveSuspension` já o devolve.
- * Mas `reactivateTenantAction` não o lê: ele chama `readSubscriptionForSuspension`
- * de novo e retoma o que estiver em `Subscription.stripeSubId` NAQUELE momento.
+ * Este bloco nasceu fora do roteiro da SPEC, descrevendo o defeito: a reativação
+ * lia `Subscription.stripeSubId` de novo e retomava "a assinatura de agora". É o
+ * modo de falhar que a `risco_razao` do sprint nomeia como um dos dois caros —
+ * "pausar a cobrança sem cortar acesso (produto de graça em silêncio)".
  *
  * Enquanto a clínica está suspensa ela não mexe no próprio plano — mas o Stripe
  * mexe: `INADIMPLENCIA` é um dos seis motivos, e é justamente o caso em que a
- * assinatura pode ser cancelada durante a suspensão e a nossa cópia ser trocada
- * (ou zerada) por webhook. Quando isso acontece, a assinatura que NÓS pausamos
- * com `behavior: void` fica pausada para sempre, sem tela nenhuma que mostre —
- * porque as telas leem o nosso banco, e no nosso banco a clínica está ativa.
+ * assinatura é cancelada durante a suspensão e a nossa cópia trocada (ou zerada)
+ * por webhook. A assinatura que pausamos com `void` ficava pausada para sempre,
+ * sem tela nenhuma que mostrasse — porque as telas leem o nosso banco, e nele a
+ * clínica está ativa.
  *
- * Os `it.fails` abaixo descrevem o comportamento CORRETO e hoje reprovam de
- * propósito. No dia em que a correção entrar, eles passam a acusar "esperava
- * falhar e passou" — e obrigam quem corrigir a apagar o `.fails`. Um `it`
- * comum documentando o defeito envelheceria calado.
+ * O CONSERTO: `reactivateTenant` LÊ a linha aberta (`findFirst`), reivindica
+ * AQUELA linha pelo `id` (o CAS), e devolve o `stripeSubId` dela. A action retoma
+ * esse id e nunca mais consulta a `Subscription` viva.
+ *
+ * Os testes abaixo eram `it.fails` descrevendo o comportamento correto. Agora são
+ * `it` comuns, e a troca é o registro de que o conserto entrou.
  * ══════════════════════════════════════════════════════════════════════════ */
 
-describe("ACHADO S8-A: a assinatura pausada não é a que a reativação retoma", () => {
-  /** Suspende com `sub_antiga` e simula o webhook trocando a assinatura. */
+describe("B85 fechado: a reativação retoma a assinatura que a suspensão pausou", () => {
+  /** Suspende com `sub_antiga` e simula o webhook trocando a nossa cópia. */
   async function suspenderETrocarAAssinatura(nova: string | null) {
     semearClinicaComAssinatura(TENANT, "sub_antiga");
     await suspendTenantAction(payloadSuspender());
@@ -1284,44 +1398,33 @@ describe("ACHADO S8-A: a assinatura pausada não é a que a reativação retoma"
     return reactivateTenantAction(payloadReativar());
   }
 
-  it("o estado OBSERVADO: a linha sabia qual assinatura pausou, e ela fica pausada", async () => {
+  it("cópia TROCADA: retoma `sub_antiga`, e não a que o webhook pôs no lugar", async () => {
     const r = await suspenderETrocarAAssinatura("sub_nova");
 
-    // O acesso volta e a action diz "tudo certo".
     expect(r.ok).toBe(true);
-    // A linha da suspensão guardou o id certo o tempo todo.
+    // A linha guardou o id certo o tempo todo — o defeito era não lê-lo.
     expect(h.db.suspensoes[0]!.stripeSubId).toBe("sub_antiga");
-    // E a assinatura que nós pausamos continua pausada — sem alarme nenhum.
-    expect(h.assinaturas.find((a) => a.id === "sub_antiga")!.pause_collection).toEqual({
-      behavior: "void",
-    });
-  });
-
-  it.fails("DEVERIA: a reativação retoma a assinatura que a suspensão pausou", async () => {
-    await suspenderETrocarAAssinatura("sub_nova");
-
+    // E é ELA que voltou a faturar.
     expect(h.assinaturas.find((a) => a.id === "sub_antiga")!.pause_collection).toBeNull();
+    // A nova nunca foi tocada: ela não estava pausada por nós.
+    expect(h.assinaturas.find((a) => a.id === "sub_nova")!.pause_collection).toBeNull();
+    expect(chamadasDe("subscriptions.update").map((c) => c.args[0])).toEqual([
+      "sub_antiga",
+      "sub_antiga",
+    ]);
   });
 
-  it.fails("DEVERIA: assinatura zerada no nosso lado não vira sucesso silencioso", async () => {
-    // Pior variante: `Subscription.stripeSubId` virou null durante a suspensão.
-    // A reativação não chama o Stripe, devolve `ok: true`, e a assinatura
-    // pausada com `void` nunca mais fatura. Produto de graça, em silêncio.
-    const r = await suspenderETrocarAAssinatura(null);
-
-    expect(r.ok).toBe(false);
-  });
-
-  it("o estado OBSERVADO da variante zerada: `ok: true` e zero chamadas de retomada", async () => {
+  it("cópia ZERADA: ainda retoma `sub_antiga` — não vira sucesso silencioso", async () => {
+    // A pior variante: `Subscription.stripeSubId` virou null durante a suspensão.
+    // Antes, a reativação não chamava o Stripe, devolvia `ok: true`, e a
+    // assinatura pausada com `void` nunca mais faturava.
     const r = await suspenderETrocarAAssinatura(null);
 
     expect(r.ok).toBe(true);
     if (!r.ok) throw new Error("inalcançável");
-    expect(r.data.cobrancaRetomada).toBe(false);
-    expect(h.retomadasEfetivas).toBe(0);
-    // Uma única escrita no Stripe no fluxo inteiro: a PAUSA. Nada a desfez.
-    expect(chamadasDe("subscriptions.update")).toHaveLength(1);
-    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+    expect(r.data.cobrancaRetomada).toBe(true);
+    expect(h.retomadasEfetivas).toBe(1);
+    expect(h.assinaturas.find((a) => a.id === "sub_antiga")!.pause_collection).toBeNull();
   });
 });
 

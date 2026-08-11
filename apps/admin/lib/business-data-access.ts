@@ -2590,23 +2590,30 @@ export class TenantNotSuspendedError extends Error {
  */
 export async function readSubscriptionForSuspension(
   tenantId: string,
-): Promise<{ existe: boolean; stripeSubId: string | null }> {
+): Promise<{ existe: boolean; stripeSubId: string | null; stripeCustomerId: string | null }> {
   const org = await prisma.organization.findUnique({
     where: { id: tenantId },
     select: { id: true },
   });
-  if (!org) return { existe: false, stripeSubId: null };
+  if (!org) return { existe: false, stripeSubId: null, stripeCustomerId: null };
 
   const sub = await prisma.subscription.findUnique({
     where: { tenantId },
-    select: { stripeSubId: true },
+    // `stripeCustomerId` vem junto porque o `stripeSubId` pode estar DEFASADO: se
+    // o Stripe responder 404 nele, o cliente é o único fio que sobra para achar
+    // a assinatura que está de fato cobrando. Ver o ramo `not_found` da action.
+    select: { stripeSubId: true, stripeCustomerId: true },
   });
 
   // `stripeSubId` é nullable no schema, e a clínica pode nem ter assinatura
   // (onboarding, INCOMPLETE). Os dois casos viram `null` aqui, e `null` NÃO é
   // erro: significa "não há cobrança para pausar". Tratar como falha deixaria
   // sem suspender justamente a clínica que nunca pagou.
-  return { existe: true, stripeSubId: sub?.stripeSubId ?? null };
+  return {
+    existe: true,
+    stripeSubId: sub?.stripeSubId ?? null,
+    stripeCustomerId: sub?.stripeCustomerId ?? null,
+  };
 }
 
 /**
@@ -2715,13 +2722,39 @@ export async function suspendTenant(input: {
 export async function reactivateTenant(input: {
   adminUserId: string;
   tenantId: string;
-}): Promise<{ reactivatedAt: Date }> {
+}): Promise<{ reactivatedAt: Date; stripeSubIdPausado: string | null }> {
   const { adminUserId, tenantId } = input;
   const agora = new Date();
 
   return prisma.$transaction(async (tx) => {
-    const reivindicada = await tx.tenantSuspension.updateMany({
+    /*
+     * ⚠️ QUAL ASSINATURA RETOMAR: a que NÓS pausamos, não a que está viva agora.
+     *
+     * A action lia `Subscription.stripeSubId` de novo na hora de reativar — e
+     * durante uma suspensão longa o Stripe mexe naquele campo: assinatura
+     * cancelada por inadimplência, cliente que reassina, webhook que troca ou
+     * zera a nossa cópia. Nesses casos a reativação retomava a assinatura NOVA
+     * e deixava a que pausamos com as faturas anuladas para sempre — ou não
+     * chamava o Stripe nenhuma vez e devolvia sucesso.
+     *
+     * Nas duas variantes o resultado é o mesmo e é silencioso: a clínica volta a
+     * ter acesso e ninguém está cobrando. Nenhuma tela mostra, porque as telas
+     * leem o nosso banco, e nele a clínica está ativa.
+     *
+     * A linha da suspensão SABE qual era. É ela a fonte, e é por isso que este
+     * `findFirst` vem antes do CAS.
+     */
+    const aberta = await tx.tenantSuspension.findFirst({
       where: { tenantId, reactivatedAt: null },
+      select: { id: true, stripeSubId: true },
+    });
+    if (!aberta) throw new TenantNotSuspendedError(tenantId);
+
+    // O CAS continua sendo o CAS: condicionado a `reactivatedAt: null`, então
+    // outro admin que tenha reativado entre o `findFirst` e aqui ganha a corrida
+    // e este caminho recusa em vez de reativar duas vezes.
+    const reivindicada = await tx.tenantSuspension.updateMany({
+      where: { id: aberta.id, reactivatedAt: null },
       data: { reactivatedAt: agora, reactivatedByAdminId: adminUserId },
     });
     if (reivindicada.count === 0) throw new TenantNotSuspendedError(tenantId);
@@ -2731,12 +2764,16 @@ export async function reactivateTenant(input: {
         adminUserId,
         action: "tenant.reactivated",
         targetTenantId: tenantId,
-        metadata: { reactivatedAt: agora.toISOString() },
+        metadata: {
+          reactivatedAt: agora.toISOString(),
+          suspensionId: aberta.id,
+          stripeSubId: aberta.stripeSubId,
+        },
       },
       tx,
     );
 
-    return { reactivatedAt: agora };
+    return { reactivatedAt: agora, stripeSubIdPausado: aberta.stripeSubId };
   });
 }
 

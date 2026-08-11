@@ -65,7 +65,7 @@ interface LinhaAuditoria {
 
 const h = vi.hoisted(() => ({
   orgs: [] as { id: string; name: string }[],
-  subs: [] as { tenantId: string; stripeSubId: string | null }[],
+  subs: [] as { tenantId: string; stripeSubId: string | null; stripeCustomerId?: string | null }[],
   suspensoes: [] as LinhaSuspensao[],
   admins: [] as { id: string; name: string; email: string }[],
   auditoria: [] as LinhaAuditoria[],
@@ -129,13 +129,21 @@ vi.mock("@repo/db", () => {
         where,
         data,
       }: {
-        where: { tenantId: string; reactivatedAt: null };
+        where: { id?: string; tenantId?: string; reactivatedAt: null };
         data: Record<string, unknown>;
       }) => {
         h.camposEscritos.push(Object.keys(data));
-        // CAS: só casa a linha ABERTA.
+        /*
+         * CAS: só casa a linha ABERTA — e desde o conserto do B85 ela é
+         * identificada por `id`, não por `tenantId`. A diferença importa: o `id`
+         * vem do `findFirst` que leu qual assinatura foi pausada, e é esse par
+         * (ler a linha, reivindicar aquela linha) que impede a reativação de
+         * retomar uma assinatura diferente da que suspendemos.
+         */
         const alvo = h.suspensoes.find(
-          (s) => s.tenantId === where.tenantId && s.reactivatedAt === null,
+          (s) =>
+            (where.id ? s.id === where.id : s.tenantId === where.tenantId) &&
+            s.reactivatedAt === null,
         );
         if (!alvo || where.reactivatedAt !== null) return { count: 0 };
         Object.assign(alvo, data);
@@ -239,7 +247,7 @@ beforeEach(() => {
     { id: "t1", name: "Clínica São Lucas" },
     { id: "t2", name: "Clínica Bem Viver" },
   ];
-  h.subs = [{ tenantId: "t1", stripeSubId: "sub_1" }];
+  h.subs = [{ tenantId: "t1", stripeSubId: "sub_1", stripeCustomerId: "cus_1" }];
   h.suspensoes = [];
   h.admins = [
     { id: "adm_1", name: "Ana", email: "ana@zyma.app" },
@@ -471,9 +479,16 @@ describe("as leituras que alimentam as duas listagens (8.4)", () => {
 
 describe("as leituras de apoio da action", () => {
   it("readSubscriptionForSuspension devolve o id da assinatura", async () => {
+    /*
+     * `stripeCustomerId` entrou com o conserto do B82: quando o Stripe devolve
+     * 404 no nosso id, é pelo CLIENTE que se descobre se existe assinatura ATIVA
+     * que o 404 não menciona — e é a diferença entre "não há cobrança" e "há
+     * cobrança e cortaríamos o acesso mantendo a fatura".
+     */
     expect(await readSubscriptionForSuspension("t1")).toEqual({
       existe: true,
       stripeSubId: "sub_1",
+      stripeCustomerId: "cus_1",
     });
   });
 
@@ -481,15 +496,17 @@ describe("as leituras de apoio da action", () => {
     expect(await readSubscriptionForSuspension("t2")).toEqual({
       existe: true,
       stripeSubId: null,
+      stripeCustomerId: null,
     });
   });
 
   it("assinatura com stripeSubId nulo (onboarding/INCOMPLETE) também é null", async () => {
-    h.subs = [{ tenantId: "t2", stripeSubId: null }];
+    h.subs = [{ tenantId: "t2", stripeSubId: null, stripeCustomerId: "cus_2" }];
 
     expect(await readSubscriptionForSuspension("t2")).toEqual({
       existe: true,
       stripeSubId: null,
+      stripeCustomerId: "cus_2",
     });
   });
 
@@ -497,6 +514,7 @@ describe("as leituras de apoio da action", () => {
     expect(await readSubscriptionForSuspension("fantasma")).toEqual({
       existe: false,
       stripeSubId: null,
+      stripeCustomerId: null,
     });
   });
 

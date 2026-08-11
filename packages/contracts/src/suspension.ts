@@ -96,16 +96,44 @@ export const SUSPENSION_REASON_NOTIFICA_CLINICA: Record<SuspensionReason, boolea
  */
 export const SUSPENSION_CASE_REF_MAX = 64;
 
-const CaseRefSchema = z
+const CaseRefTexto = z
   .string()
   .trim()
   .max(SUSPENSION_CASE_REF_MAX)
   // Sem espaço em branco no meio e sem pontuação de frase: um protocolo cabe,
   // uma narrativa não. É a trava que impede o campo de virar "motivo livre".
+  //
+  // `+` e não `*`: com `*` a string vazia passava pelo formato e chegava ao banco
+  // como `""` — indistinguível de "havia referência e alguém apagou".
   .regex(
-    /^[A-Za-z0-9._/#-]*$/,
+    /^[A-Za-z0-9._/#-]+$/,
     "use só letras, números e . _ / # - (é uma referência, não uma descrição)",
-  );
+  )
+  /*
+   * ⚠️ E PRECISA TER NÚMERO.
+   *
+   * O formato acima recusa espaço, mas ponto é caractere legítimo de protocolo —
+   * e com ele a prosa entra separada por pontos: `paciente.joao.hiv.positivo`
+   * passava inteiro. Num campo que grava em tabela APPEND-ONLY, isso é dado
+   * clínico impossível de apagar, chegando pela porta que a trava de espaço
+   * parecia ter fechado.
+   *
+   * Exigir dígito é o que separa referência de frase: chamado, protocolo, ofício
+   * e processo têm número — sempre. Frase montada com pontos, não.
+   */
+  .regex(/[0-9]/, "uma referência tem número (nº do chamado, protocolo ou ofício)");
+
+/**
+ * Campo vazio é AUSÊNCIA, não string vazia.
+ *
+ * A tela já manda `undefined` quando o admin não digita nada, mas a action é
+ * chamável direto; `""` ou `"   "` vindo de fora não pode reprovar uma suspensão
+ * legítima por causa de um campo opcional. Normaliza antes de validar.
+ */
+const CaseRefSchema = z.preprocess(
+  (v) => (typeof v === "string" && v.trim().length === 0 ? undefined : v),
+  CaseRefTexto.optional(),
+);
 
 /**
  * Carimbo do instante em que a confirmação foi montada, em ISO. É o material da
@@ -154,6 +182,8 @@ export const SuspendTenantSchema = z.object({
   tenantId: z.string().min(1),
   reason: SuspensionReasonSchema,
   /** Opcional: nem toda suspensão nasce de um caso formal. */
+  // `.optional()` de novo, por fora do `preprocess`: sem ele a CHAVE viraria
+  // obrigatória no tipo (o `optional` de dentro só permite o valor `undefined`).
   caseRef: CaseRefSchema.optional(),
   criadoEm: CarimboSchema,
 });

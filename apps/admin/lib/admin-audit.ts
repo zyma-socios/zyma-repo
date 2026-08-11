@@ -140,8 +140,29 @@ export type AdminAuditAction =
   //
   // Reusar `tenant.suspended` para o caso parcial seria pior que não registrar:
   // faria a trilha AFIRMAR uma suspensão que o produto não tem.
+  //
+  // O meio-caminho tem DOIS sentidos, e `metadata.etapa` os separa:
+  //   • `etapa: "banco"` — o Stripe pausou com CERTEZA e a gravação falhou;
+  //   • `etapa: "stripe"` — o `update` pode ter aplicado e a resposta se perdeu
+  //     (timeout, queda). Aí `cobrancaPausada` é a string `"indeterminado"`, e
+  //     não um booleano: é a única resposta honesta, porque a informação que
+  //     diria sim ou não é justamente a que não chegou.
+  //
+  // ⚠️ `tenant.suspension_notice` existe porque o aviso NÃO É fail-closed, e não
+  // pode ser: com uma única conta de admin a lista de destinatários é vazia, e
+  // derrubar a suspensão porque o e-mail não saiu trocaria um problema de
+  // comunicação por um de acesso. Só que o oposto — engolir a falha em silêncio —
+  // deixava a única mitigação que existe hoje contra "agir no escuro" (não há
+  // papéis no painel) sem forma de auditar se ela funcionou.
+  //
+  // Esta linha registra o QUE FOI ENVIADO: quantos e-mails saíram para a clínica,
+  // quantos para os outros admins, e o erro quando algum lote falhou. É uma linha
+  // SEPARADA de `tenant.suspended` porque aquela commita na transação, antes de
+  // qualquer envio — cravar o resultado do e-mail nela seria impossível sem
+  // afirmar o futuro.
   | "tenant.suspended"
   | "tenant.suspension_partial"
+  | "tenant.suspension_notice"
   | "tenant.reactivated";
 
 export interface RecordAdminAuditInput {
