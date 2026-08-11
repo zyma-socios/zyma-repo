@@ -227,6 +227,33 @@ vi.mock("stripe", () => {
         if (chave) h.idempotencia.set(chave, saida);
         return saida;
       },
+
+      /*
+       * ⚠️ `retrieve` NÃO passa pelo cache de idempotência — e é isso que o
+       * conserto do B78 explora.
+       *
+       * O `update` acima replica fielmente o Stripe: chave repetida devolve a
+       * resposta guardada SEM aplicar efeito. Antes do conserto, a action
+       * concluía "pausada" dessa resposta. Agora ela lê o estado de volta por
+       * aqui, e esta leitura enxerga `h.assinaturas` — o mundo real do dublê —,
+       * não o cache. É o que faz o replay ser pego em vez de virar uma mentira
+       * na tela.
+       */
+      retrieve: async (id: string) => {
+        h.chamadas.push({ metodo: "subscriptions.retrieve", args: [id] });
+        h.ordem.push("stripe.retrieve");
+        const assinatura = h.assinaturas.find((a) => a.id === id);
+        if (!assinatura) {
+          const e = new Error(`No such subscription: '${id}'`);
+          Object.assign(e, {
+            rawType: "invalid_request_error",
+            code: "resource_missing",
+            statusCode: 404,
+          });
+          throw e;
+        }
+        return { id: assinatura.id, pause_collection: assinatura.pause_collection };
+      },
     };
   }
   return { default: FakeStripe };
@@ -527,6 +554,19 @@ afterEach(async () => {
  * estado de hoje, ruim mas conhecido. Nunca sem acesso e cobrada."
  * ══════════════════════════════════════════════════════════════════════════ */
 
+/*
+ * ⚠️ CARIMBOS RELATIVOS A AGORA, nunca datas fixas (B78, segunda metade).
+ *
+ * `criadoEm` ganhou janela de 10 minutos: carimbo velho só chega à action por
+ * replay de payload ou aba parada desde ontem, e nos dois casos a decisão é
+ * velha. Data fixa fazia a suíte reprovar com `validation` assim que o relógio
+ * passasse — teste que depende do dia em que roda é teste que expira.
+ *
+ * `agoraMenos(ms)` mantém a INTENÇÃO dos casos (carimbos distintos, ordem entre
+ * eles) sem amarrar a suíte a um instante do calendário.
+ */
+const agoraMenos = (ms: number) => new Date(Date.now() - ms).toISOString();
+
 describe("1. Stripe fora AO SUSPENDER: a clínica continua ativa e o banco intocado", () => {
   it("timeout de rede: 502, nenhuma linha em TenantSuspension, nenhuma trilha", async () => {
     semearClinicaComAssinatura();
@@ -760,19 +800,19 @@ describe("5. Suspender de novo depois de reativar: o Stripe NÃO engole a segund
   it("carimbo novo ⇒ chave nova ⇒ segunda pausa REAL", async () => {
     semearClinicaComAssinatura();
 
-    const um = await suspendTenantAction(payloadSuspender({ criadoEm: "2026-08-10T12:00:00.000Z" }));
+    const um = await suspendTenantAction(payloadSuspender({ criadoEm: agoraMenos(180_000) }));
     expect(um.ok).toBe(true);
     expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
 
     const volta = await reactivateTenantAction(
-      payloadReativar({ criadoEm: "2026-08-10T13:00:00.000Z" }),
+      payloadReativar({ criadoEm: agoraMenos(120_000) }),
     );
     expect(volta.ok).toBe(true);
     expect(h.assinaturas[0]!.pause_collection).toBeNull();
 
     // Confirmação NOVA: outro carimbo.
     const dois = await suspendTenantAction(
-      payloadSuspender({ criadoEm: "2026-08-10T14:00:00.000Z" }),
+      payloadSuspender({ criadoEm: agoraMenos(60_000) }),
     );
 
     expect(dois.ok).toBe(true);
@@ -1177,8 +1217,8 @@ describe("Borda: entrada inválida morre antes de qualquer sistema ser tocado", 
     // inócuo, o que torna este caminho seguro por acidente feliz, não por
     // desenho. Fica sob teste para continuar assim.
     const [a, b] = await Promise.all([
-      suspendTenantAction(payloadSuspender({ criadoEm: "2026-08-10T10:00:00.000Z" })),
-      suspendTenantAction(payloadSuspender({ criadoEm: "2026-08-10T10:00:05.000Z" })),
+      suspendTenantAction(payloadSuspender({ criadoEm: agoraMenos(30_000) })),
+      suspendTenantAction(payloadSuspender({ criadoEm: agoraMenos(25_000) })),
     ]);
 
     expect([a, b].filter((r) => r.ok)).toHaveLength(1);
@@ -1304,51 +1344,51 @@ describe("ACHADO S8-A: a assinatura pausada não é a que a reativação retoma"
  * consegue transformar um sucesso real num sucesso de mentira.
  * ══════════════════════════════════════════════════════════════════════════ */
 
-describe("B78 reproduzido: carimbo reusado ⇒ banco diz suspensa, Stripe nunca pausou", () => {
-  const CARIMBO = "2026-08-10T09:00:00.000Z";
+describe("B78 fechado: carimbo reusado NÃO produz suspensão que mente", () => {
+  /*
+   * ⚠️ ESTE BLOCO ERA A REPRODUÇÃO DO BUG. Agora é a prova do conserto, e o
+   * histórico fica porque ele explica o que a verificação compra.
+   *
+   * O DEFEITO: a `idempotencyKey` sai do `criadoEm`, que vem do CLIENTE. O Stripe
+   * retém a chave por 24h e REPETE a resposta original SEM EXECUTAR. Então
+   * suspender(T1) → reativar → suspender REUSANDO T1 devolvia um 200 antigo; a
+   * action concluía "pausada" da ausência de exceção, gravava a suspensão e a
+   * trilha — append-only — registrava a afirmação falsa. Clínica SEM acesso e
+   * SENDO cobrada, que é o desfecho que a D61 existe para impedir.
+   *
+   * O CONSERTO: `subscriptions.retrieve` depois do `update`. Leitura não passa
+   * pelo cache de idempotência, então ela vê o estado REAL — e o dublê modela
+   * isso (ver o `retrieve` do mock).
+   */
 
-  /** suspende(T1) → reativa(T2) → suspende de novo REUSANDO T1. */
+  /** suspende(T1) → reativa → suspende de novo REUSANDO T1. */
   async function cicloComCarimboReusado() {
     semearClinicaComAssinatura();
-    await suspendTenantAction(payloadSuspender({ criadoEm: CARIMBO }));
-    await reactivateTenantAction(payloadReativar({ criadoEm: "2026-08-10T10:00:00.000Z" }));
+    const T1 = agoraMenos(120_000);
+    await suspendTenantAction(payloadSuspender({ criadoEm: T1 }));
+    await reactivateTenantAction(payloadReativar({ criadoEm: agoraMenos(60_000) }));
     expect(h.assinaturas[0]!.pause_collection).toBeNull(); // cobrança de volta
-    return suspendTenantAction(payloadSuspender({ criadoEm: CARIMBO }));
+    return suspendTenantAction(payloadSuspender({ criadoEm: T1 }));
   }
 
-  it("o estado OBSERVADO: `ok: true`, `cobrancaPausada: true` — e a assinatura ATIVA", async () => {
+  it("a segunda suspensão é RECUSADA — a action não afirma o que não conferiu", async () => {
     const r = await cicloComCarimboReusado();
 
-    // A action declara sucesso e afirma que a cobrança foi pausada…
-    expect(r.ok).toBe(true);
-    if (!r.ok) throw new Error("inalcançável");
-    expect(r.data.cobrancaPausada).toBe(true);
-    // …e a trilha grava a mesma afirmação, que vive para sempre.
-    expect(trilhaDe("tenant.suspended")[1]!.metadata).toMatchObject({ cobrancaPausada: true });
-
-    // ⚠️ Mas a segunda chamada foi um REPLAY: nada foi executado no Stripe.
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("inalcançável");
+    // O replay ACONTECEU no Stripe (a chave é a mesma)…
     expect(chamadasDe("subscriptions.update:replay")).toHaveLength(1);
-    expect(h.pausasEfetivas).toBe(1); // a do início do ciclo, não a de agora
-    expect(h.assinaturas[0]!.pause_collection).toBeNull();
+    // …e a verificação o pegou: uma pausa efetiva no ciclo, não duas.
+    expect(h.pausasEfetivas).toBe(1);
   });
 
-  it.fails("DEVERIA: a clínica não fica SEM ACESSO e SENDO COBRADA (D61)", async () => {
+  it("a clínica NÃO fica sem acesso e sendo cobrada (D61)", async () => {
     await cicloComCarimboReusado();
 
-    const suspensaNoBanco = suspensoesAbertas().length === 1;
-    const cobrandoNoStripe = h.assinaturas[0]!.pause_collection === null;
-
-    // A regra do sprint inteiro, numa linha. Hoje as duas são verdadeiras ao
-    // mesmo tempo — e é exatamente a combinação proibida.
-    expect(suspensaNoBanco && cobrandoNoStripe).toBe(false);
-  });
-
-  it.fails("DEVERIA: um replay não passa por pausa confirmada", async () => {
-    const r = await cicloComCarimboReusado();
-
-    // `pausarCobrancaDaAssinatura` conclui "pausada" da AUSÊNCIA de exceção. Um
-    // `subscriptions.retrieve` depois do update (leitura não passa pelo cache de
-    // idempotência) separaria o sucesso real do repetido.
-    expect(r.ok && r.data.cobrancaPausada).toBe(false);
+    // O ponto inteiro do conserto: a assinatura segue ATIVA (não pausada) E não
+    // há suspensão gravada. Antes, o banco dizia suspensa sobre uma cobrança
+    // viva.
+    expect(h.assinaturas[0]!.pause_collection).toBeNull();
+    expect(trilhaDe("tenant.suspended")).toHaveLength(1); // só a do início
   });
 });

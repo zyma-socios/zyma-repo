@@ -1073,11 +1073,49 @@ export async function pausarCobrancaDaAssinatura(input: {
       { pause_collection: { behavior: "void" } },
       { idempotencyKey: input.idempotencyKey },
     );
-    return { pausada: true };
   } catch (error) {
     const erro = comoErroDoAdmin("Falha ao pausar a cobrança no Stripe.", error);
     if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
     throw erro;
+  }
+
+  /*
+   * ⚠️ A LEITURA DE VOLTA É O CONSERTO DO B78, E ELA NÃO É PARANOIA.
+   *
+   * A versão anterior concluía "pausada" da AUSÊNCIA DE EXCEÇÃO. Só que o Stripe
+   * retém a `idempotencyKey` por 24h e, na repetição, REPETE A RESPOSTA ORIGINAL
+   * SEM EXECUTAR — resposta 200, nada feito. Como o `criadoEm` que compõe a
+   * chave vem do cliente, a sequência suspender → reativar → suspender
+   * reenviando o mesmo carimbo devolvia um 200 antigo, a função dizia
+   * `pausada: true`, a action gravava a suspensão e a tela afirmava "cobrança
+   * pausada".
+   *
+   * Resultado: clínica SEM acesso e SENDO cobrada — exatamente o desfecho que a
+   * D61 existe para impedir. Aberto por leitura no gate de segurança e
+   * reproduzido em execução no de falhas.
+   *
+   * `retrieve` NÃO passa pelo cache de idempotência (ele vale para escrita), então
+   * é a única forma de saber o estado REAL. Confirmar o `behavior` além da
+   * presença do objeto importa: `keep_as_draft` também é uma pausa, e é a errada
+   * — ela acumula as faturas para finalizar na reativação, que é a D61 adiada.
+   *
+   * O custo é uma chamada a mais por suspensão. Barato para a única operação do
+   * painel que pode deixar uma clínica sem acesso e faturando.
+   */
+  try {
+    const atual = await stripe.subscriptions.retrieve(input.stripeSubId);
+    if (atual.pause_collection?.behavior === "void") return { pausada: true };
+
+    // O update "passou" e a assinatura não está pausada como pedimos. É a
+    // resposta repetida do cache, ou uma divergência que não sabemos nomear —
+    // nos dois casos, afirmar que pausou seria mentir para quem clicou.
+    throw new StripeAdminError(
+      "A cobrança não ficou pausada no Stripe (a resposta pode ter vindo do cache de idempotência). Nada foi suspenso.",
+      { kind: "invalid" },
+    );
+  } catch (error) {
+    if (error instanceof StripeAdminError) throw error;
+    throw comoErroDoAdmin("Falha ao confirmar a pausa da cobrança no Stripe.", error);
   }
 }
 
@@ -1100,10 +1138,30 @@ export async function retomarCobrancaDaAssinatura(input: {
       { pause_collection: "" },
       { idempotencyKey: input.idempotencyKey },
     );
-    return { pausada: true };
   } catch (error) {
     const erro = comoErroDoAdmin("Falha ao retomar a cobrança no Stripe.", error);
     if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
     throw erro;
+  }
+
+  /*
+   * Mesma leitura de volta do B78, por simetria — e aqui ela pega um segundo
+   * modo de falhar: `pause_collection: null` em vez de `""` faria o update
+   * passar SEM EFEITO (`null` é "não mexa neste campo" no `Emptyable` do SDK),
+   * devolvendo acesso à clínica com a cobrança ainda parada. O `retrieve` não
+   * deixa isso passar por silêncio, e o teste de mutação do gate provou que a
+   * troca de `""` por `null` reprova.
+   */
+  try {
+    const atual = await stripe.subscriptions.retrieve(input.stripeSubId);
+    if (!atual.pause_collection) return { pausada: true };
+
+    throw new StripeAdminError(
+      "A cobrança continua pausada no Stripe (a resposta pode ter vindo do cache de idempotência). Retome a assinatura no painel do Stripe.",
+      { kind: "invalid" },
+    );
+  } catch (error) {
+    if (error instanceof StripeAdminError) throw error;
+    throw comoErroDoAdmin("Falha ao confirmar a retomada da cobrança no Stripe.", error);
   }
 }

@@ -91,6 +91,15 @@ const h = vi.hoisted(() => {
     ordem: [] as string[],
     chamadas: [] as ChamadaStripe[],
     handlers: new Map<string, (args: unknown[]) => Promise<unknown>>(),
+    /**
+     * Estado da pausa no Stripe, como o Stripe o guardaria.
+     *
+     * Existe porque o conserto do B78 fez a action LER o estado de volta
+     * (`subscriptions.retrieve`) em vez de concluir "pausada" da ausência de
+     * exceção. Um dublê sem estado devolveria sempre "pausado" e mediria um
+     * mundo em que a verificação não pode falhar.
+     */
+    pausaNoStripe: null as { behavior: string } | null,
     auditoria: [] as { adminUserId: string; action: string; metadata?: unknown }[],
     emails: [] as { to: string; subject: string; text: string }[],
     sentry: [] as { mensagem: string; campos?: Record<string, unknown> }[],
@@ -198,6 +207,14 @@ vi.mock("stripe", () => {
   class FakeStripe {
     subscriptions = {
       update: espiao("subscriptions.update"),
+      /*
+       * `retrieve` entrou com o conserto do B78: a action deixou de concluir
+       * "pausada" da ausência de exceção e passou a LER o estado de volta, porque
+       * o Stripe repete a resposta de uma `idempotencyKey` já usada SEM executar.
+       * O dublê precisa modelar isso — sem `retrieve` aqui, o teste mediria um
+       * mundo em que o conserto não existe.
+       */
+      retrieve: espiao("subscriptions.retrieve"),
       // Oferecidos SÓ para poder serem reprovados: suspender nunca cancela nem
       // apaga assinatura, e a única forma de testar uma ausência é ter o método.
       cancel: espiao("subscriptions.cancel"),
@@ -226,7 +243,30 @@ function erroStripe(over: {
   return e;
 }
 
-const CARIMBO = "2026-08-10T11:59:00.000Z";
+/*
+ * ⚠️ O CARIMBO É RELATIVO A AGORA, e não uma data fixa (B78, segunda metade).
+ *
+ * `criadoEm` passou a ter janela de validade de 10 minutos: carimbo velho só
+ * chega à action por replay de payload ou aba parada desde ontem, e nos dois
+ * casos a decisão é velha. Uma constante fixa como "2026-08-10T11:59:00.000Z"
+ * fazia a suíte inteira reprovar com `validation` assim que o relógio passou —
+ * teste que depende da data em que roda é teste que expira.
+ */
+const CARIMBO = new Date().toISOString();
+
+/**
+ * As chaves de idempotência das ESCRITAS, na ordem.
+ *
+ * Filtra por método de propósito: desde o B78 a action também chama
+ * `subscriptions.retrieve` para conferir o estado, e `retrieve` não recebe
+ * options — ler `args[2]` dele estoura. Um `map` sobre todas as chamadas
+ * misturava leitura com escrita e quebrava por motivo que não era o do teste.
+ */
+function chavesDeIdempotencia(): string[] {
+  return h.chamadas
+    .filter((c) => c.metodo === "subscriptions.update")
+    .map((c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey);
+}
 
 const suspender = (over: Record<string, unknown> = {}) => ({
   tenantId: "t1",
@@ -264,7 +304,33 @@ beforeEach(() => {
   h.admins = [{ id: "adm_2", nome: "Bruno", email: "bruno@zyma.app" }];
   h.avisoDaClinica = { emails: ["gestor@clinica.test"], clinicName: "Clínica São Lucas" };
   h.handlers = new Map();
-  h.handlers.set("subscriptions.update", async () => ({ id: "sub_1" }));
+  /*
+   * ⚠️ O DUBLÊ PASSOU A TER ESTADO, e isso é o conserto do B78 refletido aqui.
+   *
+   * A action deixou de concluir "pausada" da ausência de exceção: ela LÊ o estado
+   * de volta com `subscriptions.retrieve`, porque o Stripe repete a resposta de
+   * uma `idempotencyKey` já usada SEM executar. Um dublê sem estado — `update`
+   * devolvendo `{id}` e `retrieve` devolvendo sempre pausado — mediria um mundo em
+   * que a verificação não pode falhar, que é o oposto do que ela existe para
+   * pegar.
+   *
+   * Aqui `update` GRAVA o que foi pedido e `retrieve` DEVOLVE o que está gravado.
+   * Um teste que queira o cenário do cache sobrescreve o `update` para não
+   * gravar — e a verificação reprova, como reprovaria de verdade.
+   */
+  h.pausaNoStripe = null;
+  h.handlers.set("subscriptions.update", async (args: unknown[]) => {
+    const params = args[1] as { pause_collection?: unknown } | undefined;
+    if (params && "pause_collection" in params) {
+      const pc = params.pause_collection;
+      h.pausaNoStripe = pc === "" || pc === null ? null : (pc as { behavior: string });
+    }
+    return { id: "sub_1" };
+  });
+  h.handlers.set("subscriptions.retrieve", async () => ({
+    id: "sub_1",
+    pause_collection: h.pausaNoStripe,
+  }));
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -276,9 +342,12 @@ describe("a ordem dos dois sistemas", () => {
     const r = await suspendTenantAction(suspender());
 
     expect(r.ok).toBe(true);
+    // `retrieve` faz parte da ordem desde o B78: escreve no Stripe, CONFERE o
+    // estado (leitura não passa pelo cache de idempotência) e só então grava.
     expect(trilhaDeSistemas()).toEqual([
       "db:readSubscription",
       "stripe:subscriptions.update",
+      "stripe:subscriptions.retrieve",
       "db:suspendTenant",
     ]);
   });
@@ -291,6 +360,7 @@ describe("a ordem dos dois sistemas", () => {
       "db:readSubscription",
       "db:reactivateTenant",
       "stripe:subscriptions.update",
+      "stripe:subscriptions.retrieve",
     ]);
   });
 
@@ -342,7 +412,12 @@ describe("Stripe fora NO MEIO da suspensão", () => {
     expect(r.error).toContain("NÃO foi suspensa");
     // O que importa de verdade: o banco não foi tocado.
     expect(h.suspendTenantArgs).toHaveLength(0);
-    expect(trilhaDeSistemas()).toEqual(["db:readSubscription", "stripe:subscriptions.update"]);
+    // Sem `retrieve` aqui, de propósito: o `update` LANÇOU, então não há estado
+    // a conferir — a trilha para na escrita que falhou, e o banco fica intocado.
+    expect(trilhaDeSistemas()).toEqual([
+      "db:readSubscription",
+      "stripe:subscriptions.update",
+    ]);
   });
 
   it("a mensagem CRUA do SDK não vaza para a tela", async () => {
@@ -446,7 +521,7 @@ describe("idempotência", () => {
     h.erroAoSuspender = new h.Erros.TenantAlreadySuspendedError("t1");
     await suspendTenantAction(suspender());
 
-    const chaves = h.chamadas.map((c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey);
+    const chaves = chavesDeIdempotencia();
     expect(chaves).toHaveLength(2);
     expect(chaves[0]).toBe(chaves[1]);
     // A chave é composta NO SERVIDOR a partir do carimbo — o cliente nunca a manda.
@@ -471,9 +546,9 @@ describe("idempotência", () => {
 
   it("carimbo NOVO (voltar e reconfirmar) gera chave NOVA", async () => {
     await suspendTenantAction(suspender());
-    await suspendTenantAction(suspender({ criadoEm: "2026-08-10T12:30:00.000Z" }));
+    await suspendTenantAction(suspender({ criadoEm: new Date(Date.now() - 60_000).toISOString() }));
 
-    const chaves = h.chamadas.map((c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey);
+    const chaves = chavesDeIdempotencia();
     expect(chaves[0]).not.toBe(chaves[1]);
   });
 
@@ -481,9 +556,9 @@ describe("idempotência", () => {
     await suspendTenantAction(suspender());
     await reactivateTenantAction(reativar());
 
-    const [pausar, retomar] = h.chamadas.map(
-      (c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey,
-    );
+    // Pelo helper, que filtra as ESCRITAS — o `retrieve` do B78 entra em
+    // `h.chamadas` e não tem options.
+    const [pausar, retomar] = chavesDeIdempotencia();
     expect(pausar).not.toBe(retomar);
     expect(retomar).toBe(`tenant-retomar-t1-${CARIMBO}`);
   });

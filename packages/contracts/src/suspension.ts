@@ -120,7 +120,35 @@ const CaseRefSchema = z
  * suspensão legítima (depois de uma reativação) reusaria a chave da primeira e
  * seria engolida pelo Stripe como duplicata.
  */
-const CarimboSchema = z.string().datetime();
+/**
+ * Janela em que o carimbo é aceito (B78, segunda metade).
+ *
+ * A verificação de estado no Stripe (`retrieve` depois do `update`) é o conserto
+ * principal: com ela, a action para de AFIRMAR uma pausa que não aconteceu. Esta
+ * janela é a segunda camada, e fecha a porta antes: carimbo de horas atrás só
+ * chega aqui por replay de payload ou aba parada na etapa 2 desde ontem — nos
+ * dois casos, a decisão é velha e quem confirma precisa reconfirmar.
+ *
+ * Dez minutos é folgado para ler os três efeitos e clicar, e curto o bastante
+ * para não alcançar a janela de 24h em que o Stripe repete resposta por chave.
+ */
+export const SUSPENSION_CARIMBO_VALIDO_MS = 10 * 60_000;
+
+const CarimboSchema = z
+  .string()
+  .datetime()
+  .refine(
+    (iso) => {
+      const t = Date.parse(iso);
+      if (Number.isNaN(t)) return false;
+      const idade = Date.now() - t;
+      // Aceita relógio do cliente ADIANTADO em até um minuto: negar por isso
+      // faria a tela recusar a confirmação de quem tem o horário mal ajustado,
+      // que é problema dele e não nosso — e o `retrieve` cobre o resto.
+      return idade <= SUSPENSION_CARIMBO_VALIDO_MS && idade >= -60_000;
+    },
+    "confirmação expirada — reabra o diálogo e confirme de novo",
+  );
 
 export const SuspendTenantSchema = z.object({
   tenantId: z.string().min(1),

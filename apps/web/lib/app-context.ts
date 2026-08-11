@@ -133,9 +133,44 @@ export async function getApiContext(): Promise<
       response: Response.json({ error: "unauthorized" }, { status: 401 }),
     };
   }
-  const membership = await prisma.member.findFirst({
-    where: { userId: session.user.id, organizationId: tenantId },
-  });
+  const [membership, suspensao] = await Promise.all([
+    prisma.member.findFirst({
+      where: { userId: session.user.id, organizationId: tenantId },
+    }),
+    prisma.tenantSuspension.findFirst({
+      where: { tenantId, reactivatedAt: null },
+      select: { id: true },
+    }),
+  ]);
+
+  /*
+   * ⚠️ CLÍNICA SUSPENSA VALE AQUI TAMBÉM, E A LIÇÃO É A MESMA DE DOIS PARÁGRAFOS
+   * ABAIXO — que já estava escrita e não impediu a repetição (B79).
+   *
+   * O sprint 8 pôs o gate da D66 em `requireAppContext` e parou ali. Esta porta
+   * ficou aberta, e o efeito é o oposto do que a suspensão quer: como
+   * `pause_collection` NÃO muda o `status` da assinatura no Stripe, o webhook
+   * copia o status antigo e `assertActiveSubscriptionApi` também deixa passar.
+   * Resultado medido pelo gate de segurança: clínica suspensa continuava
+   * cunhando token do Deepgram e lendo o stream da consulta — ASR e IA rodando
+   * contra o crédito da Zyma, com a cobrança PAUSADA. Produto de graça.
+   *
+   * Aqui NÃO existe a exceção `allowSuspendedTenant`: as duas portas que a D65
+   * mantém abertas (exportar acervo e abrir chamado) são server actions e
+   * páginas, não rotas de API. Uma opção de escape nesta função seria porta sem
+   * uso e com risco — se um dia alguma rota de API precisar, ela nasce
+   * explícita, não herdada.
+   *
+   * 403 e não redirect: esta é a porta das rotas de API, e redirecionar um
+   * `fetch` produz um HTML onde o cliente espera JSON.
+   */
+  if (suspensao) {
+    return {
+      ok: false,
+      response: Response.json({ error: "tenant_suspended" }, { status: 403 }),
+    };
+  }
+
   /*
    * ⚠️ O gate de assento vale AQUI TAMBÉM (Épico 21, 1.3.5).
    *
