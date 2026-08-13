@@ -101,7 +101,12 @@ export function PageHeader({
         </Breadcrumb>
       ) : null}
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      {/*
+        `gap-5` no mobile e `gap-4` do `sm` para cima: empilhado, a faixa de ações
+        encosta na linha de metadados (slug · CNPJ · desde) e as duas leem como um
+        bloco só. Lado a lado, 16px já separam o que a coluna separa sozinha.
+      */}
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="flex min-w-0 items-start gap-3">
           {media ? <div className="shrink-0 pt-0.5">{media}</div> : null}
           <div className="flex min-w-0 flex-col gap-1">
@@ -114,8 +119,11 @@ export function PageHeader({
                   caixa, não texto. O wrapper devolve o alinhamento vertical. */}
               {badge ? <span className="flex items-center self-center">{badge}</span> : null}
             </div>
+            {/* `text-xs` no mobile: metadados são apoio, não conteúdo — em 375px
+                eles competiam com o título e empurravam as ações para fora da
+                dobra. Do `sm` para cima voltam ao tamanho normal. */}
             {meta ? (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted sm:text-small">
                 {meta}
               </div>
             ) : null}
@@ -125,8 +133,13 @@ export function PageHeader({
           </div>
         </div>
 
+        {/* `w-full` no mobile deixa o call-site distribuir as ações na linha
+            inteira (ex.: duas em grade de 2 colunas no detalhe do cliente); do
+            `sm` para cima a faixa volta a ter a largura do conteúdo. */}
         {actions ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+          <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">
+            {actions}
+          </div>
         ) : null}
       </div>
     </header>

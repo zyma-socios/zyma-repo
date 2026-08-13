@@ -179,7 +179,13 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary" size="md" aria-label="Suspender clínica">
+        <Button
+          type="button"
+          variant="secondary"
+          size="md"
+          aria-label="Suspender clínica"
+          className="w-full sm:w-auto"
+        >
           <CircleSlash aria-hidden className="size-4" strokeWidth={1.5} />
           {/*
             ⚠️ RÓTULO CURTO ATÉ `sm`, E O NOME ACESSÍVEL FIXO NO `aria-label`.
@@ -454,7 +460,7 @@ function ReactivateDialog({ tenantId, clinicName }: { tenantId: string; clinicNa
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" size="md" aria-label="Reativar clínica">
+        <Button type="button" size="md" aria-label="Reativar clínica" className="w-full sm:w-auto">
           <CirclePlay aria-hidden className="size-4" strokeWidth={1.5} />
           {/* Mesmo corte do gatilho de suspender — ver a nota lá. */}
           <span className="sm:hidden">Reativar</span>

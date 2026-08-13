@@ -174,7 +174,15 @@ export function ClientDetail({
           </>
         }
         actions={
-          <>
+          /*
+            GRADE DE DUAS COLUNAS NO MOBILE, faixa normal do `sm` para cima.
+
+            Com largura automática, os dois botões ficavam grudados à esquerda e
+            sobrava um vão morto à direita. Em 375px eles são as DUAS ações da
+            tela: dividir a linha em partes iguais é o que diz isso — e de quebra
+            dá alvo de toque maior nos dois.
+          */
+          <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:gap-2">
             {/*
               A ação mais destrutiva do painel fica ao lado da mais rotineira, e
               a hierarquia visual é o que as separa: suspender é `secondary`
@@ -191,7 +199,7 @@ export function ClientDetail({
               tenantId={organization.id}
               currentValues={entitlements.values}
             />
-          </>
+          </div>
         }
       />
 
