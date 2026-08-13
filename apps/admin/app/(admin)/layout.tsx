@@ -94,10 +94,20 @@ export default async function AdminLayout({
         rolar dentro dela em vez de vazar — e o rodapé de identidade continua
         ancorado pelo `mt-auto`, como a régua de shell pede.
 
+        ⚠️ `self-start` É O QUE FAZ O `sticky` FUNCIONAR, e a primeira tentativa
+        de conserto esqueceu dele. Num flex em linha, `align-items: stretch` (o
+        padrão) estica a `aside` até a altura do container — 1223px na tela em
+        que isto foi medido — SOBRESCREVENDO o `h-dvh`. E elemento que já ocupa
+        a linha inteira não tem para onde grudar: `sticky` fica sem efeito, em
+        silêncio, sem erro nenhum no console.
+
+        `self-start` tira a barra do stretch. Só então `h-dvh` vale, e só então
+        `sticky` tem folga para segurar.
+
         Só do `lg` para cima: abaixo disso quem navega é o drawer da barra
         superior, e o `hidden` já cuida disso.
       */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-y-auto xl:w-[280px]">
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:sticky lg:top-0 lg:flex lg:h-dvh lg:self-start lg:overflow-y-auto xl:w-[280px]">
         <div className="flex items-center justify-between gap-2 px-5 py-5">
           <Link
             href="/"
