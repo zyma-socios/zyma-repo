@@ -345,16 +345,48 @@ export function Timeline({
     <div className="flex flex-col gap-6">
       {!temPaginaAnterior ? <AvisoDeInicio /> : null}
 
-      {[...porDia.entries()].map(([chave, doDia]) => (
-        <section key={chave} className="flex flex-col gap-2">
-          <h3 className="text-overline text-muted">{formatarData(doDia[0]!.ocorridoEm)}</h3>
-          <ul className="flex flex-col divide-y divide-border">
-            {doDia.map((e) => (
-              <LinhaDoEvento key={e.id} evento={e} />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {/*
+        ⚠️ TETO DE ALTURA, e ele é sobre a NAVEGAÇÃO, não sobre estética.
+        
+        Uma página são 25 eventos, que em 375px passam de três telas de rolagem.
+        Os links de paginação vivem embaixo da lista — então ir para a página
+        seguinte exigia rolar a página inteira até o fim, toda vez. O teto faz a
+        lista rolar DENTRO da caixa e mantém a navegação sempre à vista.
+
+        `min(60vh, 34rem)`: a fração acompanha telas altas, e o limite absoluto
+        impede que em 4K a caixa volte a ficar mais alta que a paciência de
+        quem rola. 34rem é o mesmo teto que a grade da agenda usa no `apps/web`.
+
+        A scrollbar NÃO é definida aqui: o `globals.css` do painel já tem uma
+        tematizada por tokens desde o sprint 5, valendo para todo elemento que
+        rola. Uma segunda, local, seria a divergência que aquele bloco existe
+        para evitar.
+
+        `tabIndex={0}` não é enfeite: região que rola e não recebe foco é
+        inalcançável por teclado — quem navega sem mouse não teria como ver o
+        que está abaixo da dobra. Com `role="region"` e rótulo, ela também vira
+        um marco anunciado pelo leitor de tela em vez de uma caixa anônima.
+
+        `overscroll-contain` impede que a rolagem "vaze" para a página quando a
+        lista chega ao fim, que é o pulo que faz alguém perder o lugar.
+      */}
+      <div
+        role="region"
+        aria-label="Eventos do histórico"
+        tabIndex={0}
+        className="flex max-h-[min(60vh,34rem)] flex-col gap-6 overflow-y-auto overscroll-contain pr-1"
+      >
+        {[...porDia.entries()].map(([chave, doDia]) => (
+          <section key={chave} className="flex flex-col gap-2">
+            <h3 className="text-overline text-muted">{formatarData(doDia[0]!.ocorridoEm)}</h3>
+            <ul className="flex flex-col divide-y divide-border">
+              {doDia.map((e) => (
+                <LinhaDoEvento key={e.id} evento={e} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
 
       {/*
         `aria-label` porque a página tem TRÊS landmarks de navegação — a
