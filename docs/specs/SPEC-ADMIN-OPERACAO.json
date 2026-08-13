@@ -1800,7 +1800,7 @@
       ],
       "gates_razao": "`verificar-seguranca:full` não é opcional: o painel passa a ESCREVER na cobrança de um terceiro (regra 2 do AGENTS.md). `testar-sistema:falhas` entra porque o caso central deste sprint é o Stripe fora NO MEIO da operação — não é extra, é o cenário principal.",
       "release": false,
-      "progress": "review",
+      "progress": "done",
       "entregavel": "Suspender e reativar uma clínica pelo painel, com a cobrança acompanhando, trilha em código fechado, aviso à clínica e aos demais admins, e as duas portas que nunca fecham (exportar o acervo e abrir chamado) protegidas por teste.",
       "risco": "alto",
       "risco_razao": "Escreve em cobrança de terceiro e corta acesso a prontuário. Os dois modos de falhar são caros e opostos: cortar acesso sem pausar a cobrança (o que a D61 proíbe) e pausar a cobrança sem cortar acesso (produto de graça em silêncio).",
@@ -1935,7 +1935,7 @@
         ],
         "bloqueia_o_done": [],
         "observacao_de_processo": "Os quatro gates rodaram em PARALELO na mesma árvore. Os dois qa-tester produziram testes que se sobrepõem em ordem, idempotência e falha parcial (os três arquivos de suspensão somam 120 testes e passam juntos) — reconciliar antes do PR. Erro de orquestração de quem lançou os agentes sem dividir o território, não dos gates.",
-        "nao_verificado": "Nada foi exercido em NAVEGADOR: as telas exigem 2FA TOTP sem self-signup. Tudo do 8.4 que depende de olho humano segue PENDENTE, nunca aprovado — e o B87 foi achado lendo o caminho, o que sugere que navegar acharia mais. Também não existe teste de RLS de TenantSuspension sob papel NOBYPASSRLS: `zyma_admin` não existe em dev, então o GRANT por coluna só será exercido em produção.",
+        "nao_verificado": "Do 8.4, o que ainda não passou por olho humano: o selo de suspensão na LISTA (o detalhe foi visto), e o dark mode das telas de suspensão. A suspensão em si foi exercida pelo dono no navegador em 12/08. Continua sem teste de RLS sob papel NOBYPASSRLS: `zyma_admin` não existe em dev, então o GRANT por coluna da `TenantSuspension` só será exercido em produção.",
         "rodada_de_correcao": {
           "quando": "2026-08-11",
           "o_que_fechou": [
@@ -1955,7 +1955,8 @@
           ],
           "numeros": "admin 661 · web 361 (6 skipped) · contracts 316 · ui 77 · db 26 (104 skipped, precisam de banco) — todos verdes. Build do admin passa; lint e os dois guards do admin passam."
         },
-        "decisao_do_dono": "B84 RESOLVIDO em 11/08/2026 → D67. O dono não pretende criar várias contas de admin agora; papéis separariam a pessoa dela mesma. O risco é aceito por escrito, e a premissa do achado foi revista: `behavior: void` anula as faturas do período pausado, então uma suspensão errada e desfeita custa zero ao cliente. O RBAC saiu da ordem da fase e voltou a ser dívida com gatilho (DIV1)."
+        "decisao_do_dono": "B84 RESOLVIDO em 11/08/2026 → D67. O dono não pretende criar várias contas de admin agora; papéis separariam a pessoa dela mesma. O risco é aceito por escrito, e a premissa do achado foi revista: `behavior: void` anula as faturas do período pausado, então uma suspensão errada e desfeita custa zero ao cliente. O RBAC saiu da ordem da fase e voltou a ser dívida com gatilho (DIV1).",
+        "rodada_dos_quatro_gates": "13/08/2026 — os quatro gates rodaram de novo sobre a branch, cobrindo o sprint 8 E o 10. O sprint 8 PASSOU: as dez correções de 11/08 foram conferidas uma a uma no código (não pelo texto do commit) e por sonda no catálogo do banco de dev. Os dois achados novos eram do conserto do B82, e ambos foram fechados na mesma rodada: o filtro `status: \"active\"` não via `past_due`/`trialing`/`unpaid` — que cobram, e são o estado da clínica INADIMPLENTE, que é um dos seis motivos de suspensão (B112/B93); e mais de uma assinatura cobrando fazia o código pausar a primeira e seguir afirmando que a cobrança parou (B94). ⚠️ O DONO EXERCITOU A SUSPENSÃO NO NAVEGADOR em 12/08 e ela funcionou — o primeiro critério do 8.4 que deixou de ser 'não verificado'."
       }
     },
     {
@@ -1972,7 +1973,7 @@
       "risco_razao": "Só leitura no painel, e a escrita nova (no webhook do `apps/web`) é derivada de um diff dentro da transação que já existe — herda a idempotência do `StripeEvent`. O que pode dar errado é de conteúdo, não de dado: mostrar ação de leitura como se fosse fato, ou deixar um `take` escondido sumir com evento antigo em silêncio.",
       "coder_agent_id": "fullstack-developer",
       "release": false,
-      "progress": "in_progress",
+      "progress": "review",
       "entregavel": "Aba 'Histórico' na ficha do cliente com a linha do tempo das três fontes, em ordem de data, com data e hora, agrupada por dia, e o `SubscriptionEvent` sendo gravado pelo webhook a partir de agora.",
       "gates": [
         "testar-sistema:features",
@@ -2018,7 +2019,30 @@
             "375px e dark mode íntegros"
           ]
         }
-      ]
+      ],
+      "gates_resultado": {
+        "quando": "2026-08-13",
+        "branch": "feat/admin-s8-suspensao (mesma do sprint 8, por decisão do dono — os gates rodaram uma vez sobre os dois)",
+        "veredito": "🟡 entregue e conferido pelo dono no navegador, com um 🟡 de shell em aberto (B119). Os quatro gates reprovaram na primeira passada e os treze achados que dependiam de código foram fechados; o que restou precisa de decisão de desenho ou de aprovação do dono.",
+        "artefatos": [
+          "docs/gates/8-10-testar-sistema-features.md",
+          "docs/gates/8-10-testar-sistema-falhas.md",
+          "docs/gates/8-10-verificar-seguranca.md",
+          "docs/gates/8-10-conserta-design-ruim.md",
+          "docs/gates/8-10-acessibilidade.md"
+        ],
+        "o_defeito_central": "B91 — a compra de assento NUNCA virava evento, que é a frase literal que originou o sprint. O `apps/web` escreve a cópia local ANTES de o webhook chegar (sync de assentos, escrita otimista do plano, e a linha INCOMPLETE do checkout), então o diff comparava dois estados iguais. Dos sete tipos, os três que nascem de ação da clínica estavam mortos. O conserto foi emitir o evento NA ORIGEM, na mesma transação em que a cópia local muda — e os dois caminhos não duplicam pela mesma propriedade que causou o bug: depois que a cópia muda, o diff não vê diferença; se a escrita local falhar, o webhook registra. Exatamente um dos dois grava.",
+        "conferido_pelo_dono_no_navegador": "13/08 — a aba renderiza, agrupa por dia, mostra as duas linhas reais (suspensão + reativação de 12/08) e, com 30 eventos sintéticos semeados em dev, os sete tipos e a paginação. Foi o dono quem encontrou os dois defeitos de shell desta rodada, navegando: a `aside` que nunca fora fixa (era ALTA, e a primeira tela curta desmascarou) e o B119.",
+        "aberto": [
+          "B119 🟡 — caixa de altura limitada dentro do `main` deixa o documento com a altura de antes do limite. Causa NÃO encontrada; o teto foi removido a pedido do dono, o que faz o sintoma sumir por coincidência de alturas. NÃO reintroduzir `max-h` na aba antes de fechar",
+          "B116/B117 🟡 — concorrência no webhook (dois workers com o mesmo estado anterior; reentrega fora de ordem). Precisam de decisão de desenho, e a tabela é append-only: fato errado não se corrige depois",
+          "B105/B106 🟡 — proximidade da ação destrutiva e altura dos botões, atrás do portão duro do `conserta-design-ruim`",
+          "B96/B97/B98/B108-B111/B114/B115/B118 🔵"
+        ],
+        "nao_verificado": "O webhook gravando evento REAL. Em dev não há Stripe de verdade para disparar, e os 30 eventos que o dono viu são sintéticos, inseridos direto no banco. A derivação está coberta por 21 testes de função pura + 23 de sabotagem, mas o caminho ponta a ponta (Stripe → webhook → tabela → aba) nunca rodou inteiro.",
+        "numeros": "admin 723 · web 412 · contracts 316 · core 535 · ui 77 · db 26 — verdes. Lint, os três guards e os dois builds passam.",
+        "observacao_de_processo": "Os quatro gates rodaram em PARALELO na mesma árvore pela terceira vez, e de novo dois deles acharam o MESMO defeito de paginação por caminhos independentes, consumindo faixas de ID diferentes (B90/B101). A convergência é sinal de que o achado é real, mas o desperdício é de orquestração — de quem lança os agentes sem dividir o território, não dos gates."
+      }
     },
     {
       "id": 9,

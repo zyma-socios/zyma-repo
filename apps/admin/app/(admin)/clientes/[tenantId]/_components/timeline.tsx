@@ -342,43 +342,34 @@ export function Timeline({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 h-full w-full">
       {!temPaginaAnterior ? <AvisoDeInicio /> : null}
 
       {/*
-        ⚠️ TETO DE ALTURA, e ele é sobre a NAVEGAÇÃO, não sobre estética.
+        ⚠️ SEM TETO DE ALTURA, POR DECISÃO DO DONO — e o registro do porquê.
         
-        Uma página são 25 eventos, que em 375px passam de três telas de rolagem.
-        Os links de paginação vivem embaixo da lista — então ir para a página
-        seguinte exigia rolar a página inteira até o fim, toda vez. O teto faz a
-        lista rolar DENTRO da caixa e mantém a navegação sempre à vista.
-
-        `34rem` seco, e não o `min(60vh, 34rem)` da primeira versão. As duas
-        regras chegavam ao CSS compilado, mas o valor com `min()` foi onde o
-        dono bissectou o problema — e a forma simples é a que já roda neste
-        repositório há sprints, na grade da agenda do `apps/web`. Numa caixa que
-        rola, valor exótico é aposta sem prêmio: a fração de viewport mudaria a
-        altura em ~25px entre um notebook e um monitor grande, e custou horas.
-
-        A scrollbar NÃO é definida aqui: o `globals.css` do painel já tem uma
-        tematizada por tokens desde o sprint 5, valendo para todo elemento que
-        rola. Uma segunda, local, seria a divergência que aquele bloco existe
-        para evitar.
-
-        `tabIndex={0}` não é enfeite: região que rola e não recebe foco é
-        inalcançável por teclado — quem navega sem mouse não teria como ver o
-        que está abaixo da dobra. Com `role="region"` e rótulo, ela também vira
-        um marco anunciado pelo leitor de tela em vez de uma caixa anônima.
-
-        `overscroll-contain` impede que a rolagem "vaze" para a página quando a
-        lista chega ao fim, que é o pulo que faz alguém perder o lugar.
+        A lista já teve `max-h` + `overflow-y-auto`, para os links de paginação
+        não exigirem rolar a ficha inteira. Funcionou, e destapou outra coisa:
+        com a caixa limitada, o DOCUMENTO continuava com a altura que teria sem
+        o limite (medido: documento 2976, shell 1223), e sobrava um vazio embaixo
+        da página. As duas regras chegavam corretas ao CSS compilado, e a causa
+        do descolamento entre documento e container NÃO foi encontrada.
+        
+        O teto não criava o espaço; ele o REVELAVA — sem o teto, o container
+        cresce junto com o documento e os dois coincidem. Tirar foi a decisão de
+        quem paga o custo dos dois lados: rolagem mais longa para paginar, em
+        troca de uma tela sem defeito visível.
+        
+        ⚠️ NÃO REINTRODUZA `max-h` aqui sem antes fechar o B119. O sintoma volta,
+        e volta parecendo bug do teto — que é onde esta investigação já gastou
+        três rodadas.
+        
+        Some com o teto some também o que o acompanhava: `overflow-y-auto`,
+        `overscroll-contain`, `role="region"` e `tabIndex={0}`. Região que não
+        rola não precisa receber foco, e uma parada de tabulação sem função é
+        regressão de acessibilidade, não sobra inofensiva.
       */}
-      <div
-        role="region"
-        aria-label="Eventos do histórico"
-        tabIndex={0}
-        className="flex max-h-[34rem] flex-col gap-6 overflow-y-auto overscroll-contain pr-1"
-      >
+      <div className="flex flex-col gap-6">
         {[...porDia.entries()].map(([chave, doDia]) => (
           <section key={chave} className="flex flex-col gap-2">
             <h3 className="text-overline text-muted">{formatarData(doDia[0]!.ocorridoEm)}</h3>
