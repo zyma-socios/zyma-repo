@@ -198,6 +198,21 @@ GRANT SELECT ON "support_reply_recipient" TO zyma_admin;
 GRANT SELECT, INSERT ON "TenantSuspension" TO zyma_admin;
 GRANT UPDATE ("reactivatedAt", "reactivatedByAdminId") ON "TenantSuspension" TO zyma_admin;
 
+-- ----------------------------------------------------------------------------
+-- SubscriptionEvent (Sprint 10): o que a ASSINATURA fez, do lado do Stripe.
+--
+-- SELECT e MAIS NADA. Quem escreve é o webhook do `apps/web` (role `zyma_app`),
+-- porque o fato é do Stripe, não do painel. O painel LÊ para montar a linha do
+-- tempo da ficha do cliente.
+--
+-- A separação não é burocrática: se o painel pudesse escrever aqui, a mesma
+-- tabela passaria a misturar "o que aconteceu com a assinatura" com "o que o
+-- admin disse que aconteceu" — e a primeira perderia o valor que tem numa
+-- denúncia justamente por poder ter sido escrita por quem está sendo auditado.
+-- O que o admin faz vira linha na `AdminAuditLog`, que é outra trilha.
+-- ----------------------------------------------------------------------------
+GRANT SELECT ON "SubscriptionEvent" TO zyma_admin;
+
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
 -- a imutabilidade fica garantida pelo BANCO, não só por convenção da app.

@@ -459,6 +459,7 @@ export class StripePaymentAdapter implements PaymentPort {
   private async normalizeEvent(event: Stripe.Event): Promise<BillingWebhookEvent> {
     const empty: BillingWebhookEvent = {
       id: event.id,
+      criadoEm: new Date(event.created * 1000),
       type: event.type,
       tenantId: null,
       subscription: null,
@@ -471,6 +472,7 @@ export class StripePaymentAdapter implements PaymentPort {
       const sub = await this.retrieveSubscription(session.subscription);
       return {
         id: event.id,
+        criadoEm: new Date(event.created * 1000),
         type: event.type,
         tenantId: session.metadata?.tenantId ?? sub.metadata?.tenantId ?? null,
         subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
@@ -483,6 +485,7 @@ export class StripePaymentAdapter implements PaymentPort {
       const session = event.data.object as Stripe.Checkout.Session;
       return {
         id: event.id,
+        criadoEm: new Date(event.created * 1000),
         type: event.type,
         tenantId: session.metadata?.tenantId ?? null,
         subscription: null,
@@ -498,6 +501,7 @@ export class StripePaymentAdapter implements PaymentPort {
       const sub = await this.retrieveSubscription(subId);
       return {
         id: event.id,
+        criadoEm: new Date(event.created * 1000),
         type: event.type,
         tenantId: sub.metadata?.tenantId ?? null,
         subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
@@ -508,6 +512,7 @@ export class StripePaymentAdapter implements PaymentPort {
     const sub = event.data.object as Stripe.Subscription;
     return {
       id: event.id,
+      criadoEm: new Date(event.created * 1000),
       type: event.type,
       tenantId: sub.metadata?.tenantId ?? null,
       subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),

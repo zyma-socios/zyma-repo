@@ -905,6 +905,88 @@ model TenantSuspension {
   @@index([tenantId])
 }
 
+/// O que a ASSINATURA fez, do lado do Stripe (Sprint 10).
+///
+/// ── POR QUE ESTA TABELA PRECISOU EXISTIR ──
+///
+/// A pergunta do dono era simples — "quando esta clínica comprou um assento?" —
+/// e não tinha resposta. `Subscription.quantity` é um NÚMERO que o webhook
+/// SOBRESCREVE a cada evento: ele diz quantos assentos existem agora, e apaga
+/// quantos existiam antes. `StripeEvent` guarda só `{id, type, processedAt}`,
+/// sem tenant e sem payload — serve à idempotência, não à memória. E a
+/// `AuditLog` do tenant, que registra `subscription.updated`, é da CLÍNICA: o
+/// painel não tem (nem deve ter) `GRANT SELECT` nela.
+///
+/// Resultado: o passado da assinatura era irrecuperável. Esta tabela é a
+/// memória que faltava.
+///
+/// ⚠️ ELA NÃO RECONSTRÓI O PASSADO. Vale do dia em que entrar, e a aba que a
+/// lê é obrigada a dizer isso — senão a ausência de eventos antigos passa a ser
+/// lida como "não aconteceu nada", que é falso e pior que não mostrar.
+///
+/// ── O EVENTO VEM DE UM DIFF, NUNCA DO RECEBIMENTO ──
+///
+/// O webhook do Stripe reentrega, e a maioria dos eventos não muda nada de
+/// interessante. Gravar "recebi um evento" encheria a tabela de linhas que não
+/// respondem pergunta nenhuma. Então quem grava é a COMPARAÇÃO entre a
+/// `Subscription` que estava lá e o snapshot que chegou: sem diferença, sem
+/// linha.
+///
+/// A idempotência é herdada, e de graça: os `create` acontecem DENTRO da mesma
+/// transação que insere o `StripeEvent`, cujo id é PK. Reentrega do mesmo evento
+/// bate no unique e a transação inteira é revertida — não existe caminho em que
+/// o evento entre duas vezes.
+model SubscriptionEvent {
+  id       String                @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  kind     SubscriptionEventKind
+
+  /// Valores antes/depois. Nulos quando o tipo do evento não fala de número
+  /// (ex.: `RENOVACAO`). `fromQuantity` nulo com `toQuantity` preenchido é a
+  /// primeira assinatura, não uma perda de dado.
+  fromQuantity Int?
+  toQuantity   Int?
+  fromPlan     Plan?
+  toPlan       Plan?
+  /// Status da assinatura antes/depois, como string do enum local.
+  fromStatus String?
+  toStatus   String?
+
+  /// O `evt_...` que originou. Rastro para conferir no Stripe quando a linha
+  /// daqui e a de lá discordarem — e a única forma de saber POR QUE algo mudou
+  /// sem depender da memória de quem estava de plantão.
+  stripeEventId String?
+  /// O tipo do evento do Stripe (`customer.subscription.updated` etc.).
+  stripeEventType String?
+
+  /// Quando aconteceu. Separado do `createdAt` porque um webhook atrasado grava
+  /// hoje um fato de ontem, e a linha do tempo ordena pelo FATO.
+  occurredAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, occurredAt])
+}
+
+/// O vocabulário do que a assinatura fez. Fechado de propósito: a linha do
+/// tempo traduz cada um para uma frase em português, e tipo novo sem tradução
+/// apareceria cru na tela.
+enum SubscriptionEventKind {
+  /// Primeira assinatura da clínica (não havia linha antes).
+  ASSINATURA_CRIADA
+  /// `quantity` mudou — é o "comprou um novo assento" (ou devolveu).
+  ASSENTOS_ALTERADOS
+  /// Plano ou periodicidade mudaram.
+  PLANO_ALTERADO
+  /// Status mudou (ativa → inadimplente → cancelada…).
+  STATUS_ALTERADO
+  /// A clínica pediu para não renovar no fim do ciclo.
+  CANCELAMENTO_AGENDADO
+  /// E voltou atrás antes do fim do ciclo.
+  CANCELAMENTO_DESFEITO
+  /// O ciclo virou e a assinatura seguiu ativa.
+  RENOVACAO
+}
+
 /// Contadores de uso por período (franquia de IA etc.). kind: "ai_consults";
 /// period: "2026-07". Pool POR CLÍNICA (não por médico) — RLS aplica.
 model UsageCounter {

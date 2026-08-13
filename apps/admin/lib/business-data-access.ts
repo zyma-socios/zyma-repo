@@ -48,6 +48,7 @@ import {
   type SupportCategory,
   type SupportStatus,
 } from "@repo/contracts";
+import { ACOES_DA_TIMELINE } from "./timeline-acoes";
 import { recordAdminAudit } from "./admin-audit";
 import { sendEmail } from "./email";
 import { escapeLikeWildcards } from "./like-escape";
@@ -2864,4 +2865,157 @@ export async function resolverAvisoDaClinica(
   tenantId: string,
 ): Promise<{ emails: string[]; clinicName: string | null }> {
   return resolveTenantAdminEmails(tenantId);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * LINHA DO TEMPO DO CLIENTE — Sprint 10
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Um evento da linha do tempo, já normalizado. As três fontes viram esta forma
+ * antes de se misturarem, e a tradução para português acontece na TELA — aqui
+ * só sai código e identificador.
+ *
+ * `fonte` sobrevive à normalização de propósito: quando a linha do tempo
+ * discordar do Stripe, a primeira pergunta é "qual das três disse isso?".
+ */
+export type TimelineFonte = "painel" | "assinatura" | "pedido_da_clinica";
+
+export interface TimelineEvento {
+  id: string;
+  fonte: TimelineFonte;
+  /** `AdminAuditAction`, `SubscriptionEventKind` ou `plan_change`. */
+  tipo: string;
+  ocorridoEm: Date;
+  /** Códigos e ids. NUNCA prosa — a tela é que escreve frase. */
+  dados: Record<string, unknown>;
+}
+
+export interface TimelinePagina {
+  eventos: TimelineEvento[];
+  /**
+   * Há mais eventos antes do mais antigo desta página.
+   *
+   * ⚠️ Existe para a aba PODER DIZER isso. A DIV9 registra o custo de tetos
+   * silenciosos (a reconciliação de cupons some com dado antigo sem avisar), e
+   * numa linha do tempo o silêncio é pior: "não tem mais nada" e "não busquei
+   * mais nada" são indistinguíveis para quem lê, e a segunda leitura é falsa.
+   */
+  temMais: boolean;
+  /** Corte para a próxima página — a data do mais antigo desta. */
+  proximoCursor: Date | null;
+}
+
+/** Tamanho da janela. Declarado, nunca escondido dentro de um `take`. */
+export const TIMELINE_PAGINA = 25;
+
+/**
+ * A linha do tempo de UMA clínica, fundindo as três fontes.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * POR QUE TRÊS QUERIES E UM MERGE, E NÃO UM `UNION` NO BANCO
+ *
+ * Um `UNION ALL` paginaria no Postgres e seria mais eficiente — mas exigiria
+ * `$queryRaw`, que `check-admin-access.mjs` reprova no painel por uma razão que
+ * continua valendo: SQL cru aqui é o caminho por onde uma coluna clínica entra
+ * sem passar por revisão de select.
+ *
+ * O merge em memória é honesto no tamanho: cada fonte busca `TIMELINE_PAGINA + 1`
+ * linhas ANTES do cursor, o merge ordena no máximo 78 objetos e corta na janela.
+ * Não é "buscar tudo e ordenar" — é buscar exatamente o que pode entrar.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O `+ 1` DE CADA FONTE É O QUE RESPONDE "TEM MAIS?"
+ *
+ * Sem ele, uma página cheia seria indistinguível do fim do histórico, e a aba
+ * teria de escolher entre mentir ("acabou") ou mentir ("pode ter mais") — as
+ * duas erradas metade das vezes.
+ */
+export async function readClientTimeline(input: {
+  tenantId: string;
+  /** Buscar o que aconteceu ANTES deste instante. Ausente = do começo. */
+  antesDe?: Date;
+}): Promise<TimelinePagina> {
+  const { tenantId, antesDe } = input;
+  const teto = TIMELINE_PAGINA + 1;
+
+  const [daTrilha, daAssinatura, dosPedidos] = await Promise.all([
+    prisma.adminAuditLog.findMany({
+      where: {
+        targetTenantId: tenantId,
+        action: { in: ACOES_DA_TIMELINE },
+        ...(antesDe ? { createdAt: { lt: antesDe } } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: teto,
+      select: { id: true, action: true, metadata: true, createdAt: true, adminUserId: true },
+    }),
+    prisma.subscriptionEvent.findMany({
+      where: { tenantId, ...(antesDe ? { occurredAt: { lt: antesDe } } : {}) },
+      orderBy: { occurredAt: "desc" },
+      take: teto,
+    }),
+    prisma.planChangeIntent.findMany({
+      where: { tenantId, ...(antesDe ? { createdAt: { lt: antesDe } } : {}) },
+      orderBy: { createdAt: "desc" },
+      take: teto,
+      select: PLAN_CHANGE_SELECT,
+    }),
+  ]);
+
+  const eventos: TimelineEvento[] = [
+    ...daTrilha.map((l) => ({
+      id: `trilha:${l.id}`,
+      fonte: "painel" as const,
+      tipo: l.action,
+      ocorridoEm: l.createdAt,
+      dados: {
+        ...((l.metadata ?? {}) as Record<string, unknown>),
+        adminUserId: l.adminUserId,
+      },
+    })),
+    ...daAssinatura.map((e) => ({
+      id: `assinatura:${e.id}`,
+      fonte: "assinatura" as const,
+      tipo: e.kind,
+      ocorridoEm: e.occurredAt,
+      dados: {
+        fromQuantity: e.fromQuantity,
+        toQuantity: e.toQuantity,
+        fromPlan: e.fromPlan,
+        toPlan: e.toPlan,
+        fromStatus: e.fromStatus,
+        toStatus: e.toStatus,
+        stripeEventId: e.stripeEventId,
+      },
+    })),
+    ...dosPedidos.map((p) => ({
+      id: `pedido:${p.id}`,
+      fonte: "pedido_da_clinica" as const,
+      tipo: "plan_change",
+      ocorridoEm: p.createdAt,
+      dados: {
+        fromPlan: p.fromPlan,
+        toPlan: p.toPlan,
+        interval: p.interval,
+        status: p.status,
+        effectiveAt: p.effectiveAt?.toISOString() ?? null,
+        appliedAt: p.appliedAt?.toISOString() ?? null,
+      },
+    })),
+  ];
+
+  // Desempate por `id` para a ordem ser ESTÁVEL entre chamadas: dois eventos no
+  // mesmo milissegundo (um webhook que carrega dois fatos) alternariam de lugar
+  // a cada render, e a paginação por data pularia ou repetiria um deles.
+  eventos.sort(
+    (a, b) => b.ocorridoEm.getTime() - a.ocorridoEm.getTime() || (a.id < b.id ? 1 : -1),
+  );
+
+  const pagina = eventos.slice(0, TIMELINE_PAGINA);
+  return {
+    eventos: pagina,
+    temMais: eventos.length > TIMELINE_PAGINA,
+    proximoCursor: pagina.at(-1)?.ocorridoEm ?? null,
+  };
 }

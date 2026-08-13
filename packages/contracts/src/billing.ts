@@ -263,6 +263,15 @@ export const BillingWebhookEventSchema = z.object({
   /** event.id do Stripe — chave da idempotência (StripeEvent). */
   id: z.string().min(1),
   type: z.string().min(1),
+  /**
+   * Quando o fato aconteceu NO STRIPE (`event.created`), não quando chegou aqui.
+   *
+   * A diferença deixou de ser acadêmica no sprint 10: o Stripe reentrega por até
+   * três dias, e a linha do tempo do cliente ordena e data os eventos pelo FATO.
+   * Usar a hora do processamento faria um evento de terça aparecer como de
+   * sexta — errado na data e, pior, fora de ordem em relação ao que veio depois.
+   */
+  criadoEm: z.date(),
   /** tenantId do metadata (checkout/subscription). null = evento ignorável. */
   tenantId: TenantIdSchema.nullable(),
   /** null quando o evento não carrega assinatura (ex.: checkout expirado). */

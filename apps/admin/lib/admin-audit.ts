@@ -160,6 +160,10 @@ export type AdminAuditAction =
   // SEPARADA de `tenant.suspended` porque aquela commita na transação, antes de
   // qualquer envio — cravar o resultado do e-mail nela seria impossível sem
   // afirmar o futuro.
+  // Leitura da linha do tempo (Sprint 10). É VISITA, não fato — e por isso ela
+  // não aparece na própria aba que a gera, o que evitaria o absurdo de abrir o
+  // histórico e ver "alguém abriu o histórico" como primeiro item.
+  | "client.timeline_viewed"
   | "tenant.suspended"
   | "tenant.suspension_partial"
   | "tenant.suspension_notice"

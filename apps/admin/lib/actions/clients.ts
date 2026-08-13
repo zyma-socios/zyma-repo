@@ -7,11 +7,14 @@ import {
   type TenantSuspensionView,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
+import { recordAdminAudit } from "@/lib/admin-audit";
+import { capturarFalha } from "@/lib/observability";
 import { getAvgCostCentsPerConsult } from "@/lib/env";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import {
   readActiveSuspension,
   readActiveSuspensionsFor,
+  readClientTimeline,
   readEntitlements,
   readOrganizationDetail,
   readOrganizations,
@@ -20,6 +23,7 @@ import {
   type EntitlementsResult,
   type OrganizationDetail,
   type ReadOrganizationsResult,
+  type TimelinePagina,
   type UsageCounterSummary,
 } from "@/lib/business-data-access";
 
@@ -336,5 +340,58 @@ export async function getEstimatedApiCost(
       code: "internal",
       error: "Não foi possível estimar o custo agora. Tente de novo.",
     };
+  }
+}
+
+/* ── 10.2 — getClientTimeline() ───────────────────────────────────────────── */
+
+/**
+ * A linha do tempo de UM cliente (Sprint 10).
+ *
+ * Ação separada de `getClientDetail` de propósito: a aba é paginada, e cada
+ * página é uma leitura nova. Embutir isto no detalhe faria toda visita à ficha
+ * carregar eventos que talvez ninguém abra — e faria a paginação recarregar a
+ * ficha inteira.
+ *
+ * A leitura é AUDITADA, como toda leitura do painel. `client.timeline_viewed` é
+ * classificada como VISITA em `timeline-acoes.ts`, então ela não aparece na
+ * própria aba que a gerou.
+ */
+export async function getClientTimeline(
+  rawTenantId: unknown,
+  rawAte?: unknown,
+): Promise<AdminActionResult<TimelinePagina>> {
+  const ctx = await requireAdminContext();
+
+  const parsed = GetClientDetailSchema.safeParse({ tenantId: rawTenantId });
+  if (!parsed.success) {
+    return { ok: false, code: "validation", error: "Identificador de cliente inválido." };
+  }
+
+  /*
+   * O cursor vem da URL, então ele é entrada de usuário. Data inválida cai no
+   * começo da lista em vez de derrubar a página — mesma disciplina dos
+   * parâmetros de lista, e o pior desfecho é ver a primeira página de novo.
+   */
+  let antesDe: Date | undefined;
+  if (typeof rawAte === "string" && rawAte.length > 0) {
+    const t = Date.parse(rawAte);
+    if (!Number.isNaN(t)) antesDe = new Date(t);
+  }
+
+  try {
+    await recordAdminAudit({
+      adminUserId: ctx.adminUserId,
+      action: "client.timeline_viewed",
+      targetTenantId: parsed.data.tenantId,
+      metadata: { antesDe: antesDe?.toISOString() ?? null },
+    });
+    const pagina = await readClientTimeline({ tenantId: parsed.data.tenantId, antesDe });
+    return { ok: true, data: pagina };
+  } catch (error) {
+    await capturarFalha("[admin] getClientTimeline falhou", error, {
+      tenantId: parsed.data.tenantId,
+    });
+    return { ok: false, code: "internal", error: "Não foi possível carregar o histórico." };
   }
 }

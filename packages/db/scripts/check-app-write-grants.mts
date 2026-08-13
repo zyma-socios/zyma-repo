@@ -54,7 +54,15 @@ const ROLE = "zyma_app";
  * As tabelas que o app LÊ e NÃO escreve. Cada uma com o motivo — muro sem motivo
  * é muro que alguém derruba na próxima migration achando que foi engano.
  */
-const TABELAS_SO_LEITURA: { tabela: string; porque: string }[] = [
+const TABELAS_SO_LEITURA: {
+  tabela: string;
+  porque: string;
+  /**
+   * Quais escritas são PROIBIDAS. Ausente = todas (o caso comum). Presente =
+   * o app grava alguma coisa aqui legitimamente, e só o resto está fechado.
+   */
+  proibidos?: readonly ("INSERT" | "UPDATE" | "DELETE")[];
+}[] = [
   {
     tabela: "PlanEntitlement",
     porque: "Catálogo de capacidade por plano. Escrita é ato comercial do Admin (D6).",
@@ -83,6 +91,23 @@ const TABELAS_SO_LEITURA: { tabela: string; porque: string }[] = [
     porque:
       "A QUINTA, e a mais irônica: a RLS isola por tenant, mas a linha de suspensão É do tenant — então RLS não salva. Com escrita, o runtime da clínica SUSPENSA poderia apagar a própria suspensão e voltar a usar o app. Quem impede é a ausência de INSERT/UPDATE/DELETE, não a policy. Leitura o app PRECISA: é ela que alimenta o gate de suspensão (D66) e a exceção do export (D65).",
   },
+  {
+    tabela: "SubscriptionEvent",
+    // A SEXTA, e a primeira que NÃO é só-leitura: o webhook do `apps/web` grava
+    // aqui, então INSERT é legítimo e barrá-lo quebraria o produto.
+    //
+    // O que precisa ficar fechado é o par UPDATE/DELETE, e por isso esta entrada
+    // existe: sem ela, a tabela não seria verificada por nada, e a promessa de
+    // append-only viveria só no texto da migration.
+    //
+    // Evento que se edita depois não responde "o que aconteceu com esta
+    // clínica", que é a única razão de a tabela existir — e ela vai ser lida
+    // numa denúncia, onde "o registro pode ter sido alterado" derruba o valor
+    // dele inteiro.
+    proibidos: ["UPDATE", "DELETE"],
+    porque:
+      "Registro append-only do que a assinatura fez (Sprint 10). O webhook INSERE — isso é esperado. UPDATE/DELETE não: evento que muda de opinião depois não serve para responder o que aconteceu com a clínica, que é a única razão de a tabela existir.",
+  },
 ];
 
 const WRITE_PRIVS = ["INSERT", "UPDATE", "DELETE"] as const;
@@ -94,7 +119,8 @@ async function main(): Promise<void> {
   try {
     console.log(`\nMuros de escrita de \`${ROLE}\` (has_table_privilege, catálogo real)\n`);
 
-    for (const { tabela, porque } of TABELAS_SO_LEITURA) {
+    for (const entrada of TABELAS_SO_LEITURA) {
+      const { tabela, porque } = entrada;
       const existe = await prisma.$queryRawUnsafe<{ presente: boolean }[]>(
         `SELECT to_regclass($1) IS NOT NULL AS presente`,
         `public."${tabela}"`,
@@ -117,8 +143,11 @@ async function main(): Promise<void> {
         return r[0]?.granted ?? false;
       };
 
+      // Por padrão, TODA escrita é proibida. A entrada pode estreitar isso
+      // quando o app legitimamente grava (ver `SubscriptionEvent`).
+      const proibidos = entrada.proibidos ?? WRITE_PRIVS;
       const escrita: string[] = [];
-      for (const p of WRITE_PRIVS) if (await priv(p)) escrita.push(p);
+      for (const p of proibidos) if (await priv(p)) escrita.push(p);
       const leitura = await priv("SELECT");
 
       if (escrita.length > 0) {
@@ -138,7 +167,9 @@ async function main(): Promise<void> {
         );
         continue;
       }
-      console.log(`  ✓ ${tabela.padEnd(28)} SELECT, sem escrita`);
+      console.log(
+        `  ✓ ${tabela.padEnd(28)} SELECT, sem ${proibidos.join("/")}`,
+      );
     }
 
     if (falhas.length > 0) {

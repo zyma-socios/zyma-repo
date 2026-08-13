@@ -1959,11 +1959,73 @@
       }
     },
     {
+      "id": 10,
+      "nome": "Linha do tempo do cliente",
+      "descricao": "Uma aba na ficha do cliente que responde 'o que já aconteceu com ESTA clínica' — suspensões e reativações com motivo e referência, exceções concedidas, respostas de suporte, e o que a assinatura fez do lado do Stripe (assento comprado, plano trocado, cancelamento agendado, renovação). Data e hora em tudo, e só o admin vê.",
+      "origem": "Pedido do dono em 11/08/2026, durante a conferência do sprint 8 no navegador: 'implementar um registro de logs mostrando quando uma clínica foi suspensa, o motivo, a referência, quando ela foi reativada e se ela foi suspensa de novo ou se ela comprou um novo assento'. É o gatilho da DIV7 sendo puxado por outro motivo — não pelo número de operadores, mas pela pergunta operacional.",
+      "nota_de_sequencia": "Entra ANTES do sprint 9 por decisão do dono (11/08/2026). A razão não é preferência: o Financeiro vai olhar para os MESMOS eventos de assento e de plano, e chegar lá com eles já registrados é mais barato que voltar para instrumentar depois. ⚠️ O sprint foi construído na MESMA branch do sprint 8 (`feat/admin-s8-suspensao`), também por decisão do dono, para os gates rodarem uma vez sobre os dois. Ver `gates_resultado`.",
+      "escopo_e_o_que_fica_de_fora": "É a linha do tempo DE UM CLIENTE, não a da operação. Mostra o que aconteceu COM esta clínica; não mostra o que os admins fizeram em outras. A tela global da trilha continua sendo a DIV7 e continua não existindo.",
+      "restricao_de_modelo": "⚠️ TRÊS FONTES, E NENHUMA DELAS É NOVA POR CAPRICHO. (1) `AdminAuditLog` filtrada por `targetTenantId` e por uma LISTA FECHADA de ações que são FATO — das 24 literais, 11 são leitura (`client.viewed`, `dashboard.viewed`…) e poluiriam a aba a ponto de ninguém mais ler. (2) `PlanChangeIntent`, que já alimenta a aba 'Histórico de plano' e é a INTENÇÃO da clínica. (3) `SubscriptionEvent`, model NOVO, porque o efeito confirmado pelo Stripe não estava sendo gravado em lugar nenhum: `Subscription.quantity` é sobrescrito pelo webhook e `StripeEvent` guarda só `{id, type, processedAt}`. Assento comprado era irrecuperável — só se via o número de agora.",
+      "armadilha_de_retroatividade": "O `SubscriptionEvent` só vale DO DIA EM QUE ENTRAR. Ele não reconstrói o passado, e a aba precisa dizer isso na cara de quem olha — senão a ausência de eventos antigos será lida como 'não aconteceu nada', que é falso.",
+      "pre_requisito": 8,
+      "risco": "baixo",
+      "risco_razao": "Só leitura no painel, e a escrita nova (no webhook do `apps/web`) é derivada de um diff dentro da transação que já existe — herda a idempotência do `StripeEvent`. O que pode dar errado é de conteúdo, não de dado: mostrar ação de leitura como se fosse fato, ou deixar um `take` escondido sumir com evento antigo em silêncio.",
+      "coder_agent_id": "fullstack-developer",
+      "release": false,
+      "progress": "in_progress",
+      "entregavel": "Aba 'Histórico' na ficha do cliente com a linha do tempo das três fontes, em ordem de data, com data e hora, agrupada por dia, e o `SubscriptionEvent` sendo gravado pelo webhook a partir de agora.",
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:piso",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "`database` + `frontend`: model novo com RLS e GRANT, mais tela. Piso, sem escalar: não há PHI (a lista fechada é exatamente o que impede a aba de virar porta para dado da clínica) e não há escrita nova no painel. As duas de UI entram porque a aba é tela.",
+      "features": [
+        {
+          "id": "10.1",
+          "categoria": "database",
+          "descricao": "`SubscriptionEvent`: o que a assinatura fez, derivado do diff no webhook.",
+          "acceptance_criteria": [
+            "Migration aplicada e conferida por sonda: tabela, enum, índice `(tenantId, occurredAt)`, RLS enabled+forced, 1 policy",
+            "`zyma_admin` tem SELECT e MAIS NADA — o painel lê, nunca escreve o que o Stripe disse",
+            "Guard de dado clínico verde com o model novo no allowlist",
+            "Webhook que não muda nada NÃO grava evento — o diff é a condição, não o recebimento",
+            "Reentrega do mesmo evento do Stripe não duplica (herda a transação do `StripeEvent`)"
+          ]
+        },
+        {
+          "id": "10.2",
+          "categoria": "api_endpoint",
+          "descricao": "A leitura que funde as três fontes numa lista só.",
+          "acceptance_criteria": [
+            "Ação de LEITURA da trilha nunca aparece na linha do tempo — com teste que reprova quando uma literal nova entra sem ser classificada",
+            "Eventos de OUTRA clínica nunca aparecem",
+            "Nenhum teto silencioso: a janela é declarada e a aba diz quando há mais",
+            "A leitura da aba é auditada, como toda leitura do painel"
+          ]
+        },
+        {
+          "id": "10.3",
+          "categoria": "frontend",
+          "tipo_ui": "detalhe",
+          "descricao": "A aba, absorvendo a de 'Histórico de plano'.",
+          "acceptance_criteria": [
+            "Cada evento vira uma frase em português, com data e hora — nunca código cru na tela",
+            "Agrupado por dia, do mais recente para o mais antigo",
+            "A aba diz que o registro de assinatura começa na data de entrada, e não antes",
+            "Estado vazio que distingue 'nada aconteceu' de 'ainda não registrávamos'",
+            "375px e dark mode íntegros"
+          ]
+        }
+      ]
+    },
+    {
       "id": 9,
       "nome": "Financeiro da Zyma — DRE, DFC e custos",
       "descricao": "Aba Financeiro do painel para transparência entre os três sócios: lançamentos de custo com motivo e data, DRE e DFC, margem, e o lucro disponível para repasse.",
       "origem": "Pedido do dono em 07/08/2026. O conteúdo é DESIGN-ADMIN.md §A7 — essa é a FONTE; não duplicar aqui.",
-      "nota_de_sequencia": "Entra DEPOIS do sprint 8 por decisão do dono (09/08/2026). O número é ID, não ordem — o sprint 7 rodou em terceiro. O que ordena é o pre_requisito.",
+      "nota_de_sequencia": "Entra DEPOIS do sprint 10 por decisão do dono (11/08/2026) — antes era depois do 8. O número é ID, não ordem: o sprint 7 rodou em terceiro e o 10 nasceu depois do 9. O que ordena é o `pre_requisito`. A razão da inversão: o Financeiro olha para os MESMOS eventos de assento e de plano que o sprint 10 passa a gravar, e chegar aqui com eles registrados é mais barato que voltar para instrumentar.",
       "input": [
         "DESIGN-ADMIN.md §A7",
         "AGENTS.md — o bloco de orçamento de infra, que lista os custos que existem hoje",
@@ -1986,7 +2048,7 @@
       "progress": "pending",
       "entregavel": "Três recargas de IA no mesmo mês aparecem como três lançamentos com motivo e data; o DRE e o DFC divergem corretamente quando o crédito é pré-pago; a margem sai de dado lançado, não de estimativa.",
       "risco": "medio",
-      "pre_requisito": 8,
+      "pre_requisito": 10,
       "decisoes_bloqueantes": [
         "REGRA DE REPASSE É DO CONTADOR, não do software. Distribuição de lucros e pró-labore têm tratamento fiscal distinto no Brasil. A tela calcula o disponível; quem define como se reparte não é este sprint. Sem essa resposta, a feature de repasse não entra.",
         "QUAIS CUSTOS SÃO MEDIDOS E QUAIS SÃO DECLARADOS. Crédito de IA já deixa rastro (AiUsageEvent) e a assinatura BRy terá o equivalente; infra e serviços não têm rastro e são digitados. A divisão muda a tela inteira e precisa estar decidida antes do blueprint.",

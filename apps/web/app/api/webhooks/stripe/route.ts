@@ -4,6 +4,7 @@ import { PaymentError } from "@repo/core";
 import type { BillingWebhookEvent } from "@repo/contracts";
 import { billingProviders, buildPayment } from "@/lib/billing";
 import { applyPendingPlanChange } from "@/lib/plan-change";
+import { derivarEventosDaAssinatura } from "@/lib/subscription-events";
 import { sendBillingEmail, type BillingEmailKind } from "@/lib/billing-emails";
 import { captureIssue, log } from "@/lib/observability";
 
@@ -142,6 +143,44 @@ export async function POST(req: NextRequest) {
           },
         },
       });
+
+      /*
+       * ⚠️ A MEMÓRIA DO QUE MUDOU (Sprint 10) — e ela é DIFERENTE da linha acima.
+       *
+       * A `auditLog` do tenant registra "chegou um evento e o estado agora é
+       * este". É trilha da CLÍNICA, e o painel não tem GRANT para lê-la — de
+       * propósito. Além disso ela guarda o estado FINAL, não a diferença: o
+       * `upsert` logo acima acabou de sobrescrever `quantity`, e com isso o
+       * número anterior deixou de existir em qualquer lugar do sistema.
+       *
+       * Era por isso que "quando esta clínica comprou um assento?" não tinha
+       * resposta. O `existing` lido no começo desta transação é a última chance
+       * de saber o que havia antes, e é dele que os eventos saem.
+       *
+       * Nada é gravado quando nada muda: o diff é a condição. E os `create`
+       * ficam DENTRO desta transação, junto do `StripeEvent` — reentrega do
+       * mesmo evento bate no unique da PK e reverte tudo, então não existe
+       * caminho em que a linha do tempo ganhe duplicata.
+       */
+      const eventos = derivarEventosDaAssinatura({
+        anterior: existing
+          ? {
+              status: existing.status,
+              plan: existing.plan,
+              billingInterval: existing.billingInterval,
+              quantity: existing.quantity,
+              cancelAtPeriodEnd: existing.cancelAtPeriodEnd,
+              currentPeriodEnd: existing.currentPeriodEnd,
+            }
+          : null,
+        snapshot,
+        evento: { id: event.id, type: event.type, criadoEm: event.criadoEm },
+      });
+      if (eventos.length > 0) {
+        await tx.subscriptionEvent.createMany({
+          data: eventos.map((e) => ({ ...e, tenantId })),
+        });
+      }
     });
   } catch (error) {
     // Corrida entre reentregas: outro worker gravou o evento primeiro.

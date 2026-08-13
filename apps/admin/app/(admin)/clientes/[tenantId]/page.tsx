@@ -1,6 +1,6 @@
 import { CircleAlert, FileQuestion } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
-import { getClientDetail, getEstimatedApiCost } from "@/lib/actions/clients";
+import { getClientDetail, getClientTimeline, getEstimatedApiCost } from "@/lib/actions/clients";
 import { currentPeriodSaoPaulo, previousPeriod } from "@/lib/period";
 import { PageHeader } from "../../_components/page-header";
 import { ClientDetail } from "./_components/client-detail";
@@ -23,20 +23,34 @@ export const metadata = { title: "Cliente" };
 
 export default async function ClienteDetalhePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ tenantId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { tenantId } = await params;
+  /*
+   * `ate` é o cursor da linha do tempo (Sprint 10) — a data do evento mais
+   * antigo da página anterior. Paginação por DATA e não por número de página:
+   * a lista cresce por cima (evento novo entra no topo a qualquer momento), e
+   * "página 3" apontaria para um recorte diferente a cada visita.
+   *
+   * Vem da URL, então é entrada de usuário; a validação mora na action, e data
+   * inválida cai no começo da lista em vez de derrubar a página.
+   */
+  const qs = await searchParams;
+  const ate = typeof qs.ate === "string" ? qs.ate : undefined;
   const current = currentPeriodSaoPaulo();
   const previous = previousPeriod(current);
 
   // Detalhe + custo estimado (atual e anterior) em paralelo (US6). Passar o
   // período atual explícito garante que o rótulo bata com o `previous` derivado
   // dele — sem depender de o "hoje" ser recomputado duas vezes.
-  const [result, costCurrent, costPrevious] = await Promise.all([
+  const [result, costCurrent, costPrevious, timeline] = await Promise.all([
     getClientDetail(tenantId),
     getEstimatedApiCost(tenantId, current),
     getEstimatedApiCost(tenantId, previous),
+    getClientTimeline(tenantId, ate),
   ]);
 
   if (result.ok) {
@@ -45,6 +59,10 @@ export default async function ClienteDetalhePage({
         data={result.data}
         apiCostCurrent={costCurrent}
         apiCostPrevious={costPrevious}
+        // A linha do tempo falhando NÃO derruba a ficha: ela é uma aba, e o
+        // resto da tela responde perguntas que não dependem dela.
+        timeline={timeline.ok ? timeline.data : null}
+        timelineCursor={ate ?? null}
       />
     );
   }

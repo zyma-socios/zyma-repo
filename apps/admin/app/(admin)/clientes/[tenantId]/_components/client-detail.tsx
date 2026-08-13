@@ -20,6 +20,8 @@ import type {
 } from "@/lib/actions/clients";
 import { KpiCard, KpiGrid } from "../../../_components/kpi-card";
 import { PageHeader } from "../../../_components/page-header";
+import { Timeline } from "./timeline";
+import type { TimelinePagina } from "@/lib/business-data-access";
 import { StatusBadge } from "../../_components/status-badge";
 import { ApiCostBlock } from "./api-cost-block";
 import { ClientTabs } from "./client-tabs";
@@ -124,10 +126,16 @@ export function ClientDetail({
   data,
   apiCostCurrent,
   apiCostPrevious,
+  timeline,
+  timelineCursor,
 }: {
   data: ClientDetailData;
   apiCostCurrent: AdminActionResult<EstimatedApiCost>;
   apiCostPrevious: AdminActionResult<EstimatedApiCost>;
+  /** `null` = a leitura da linha do tempo falhou; a ficha continua de pé. */
+  timeline: TimelinePagina | null;
+  /** Cursor da URL. Presente = não estamos na primeira página. */
+  timelineCursor: string | null;
 }) {
   const { organization, subscription, planChangeHistory, memberCount, usage, entitlements } =
     data;
@@ -228,7 +236,13 @@ export function ClientDetail({
           />
         }
         capacidades={<AbaCapacidades entitlements={entitlements} />}
-        historico={<AbaHistorico historico={planChangeHistory} />}
+        historico={
+          <AbaHistorico
+            timeline={timeline}
+            tenantId={organization.id}
+            cursor={timelineCursor}
+          />
+        }
       />
     </div>
   );
@@ -541,33 +555,52 @@ function EntitlementRow({
 
 /* ── Aba: histórico ───────────────────────────────────────────────────── */
 
+/**
+ * A aba ABSORVEU a antiga "Histórico de plano" (Sprint 10).
+ *
+ * Ela mostrava uma fonte só — `PlanChangeIntent`, os pedidos de troca de plano
+ * feitos pela clínica — e respondia um pedaço da pergunta que o dono fez em
+ * 11/08: *"quando uma clínica foi suspensa, o motivo, a referência, quando ela
+ * foi reativada, se comprou um novo assento"*. As trocas de plano continuam
+ * aqui, agora ao lado do resto, na mesma ordem cronológica.
+ *
+ * ⚠️ Aba nova para isso teria sido pior: duas abas de histórico, uma com pedidos
+ * de plano e outra com o resto, obrigariam quem investiga a cruzar duas listas
+ * na cabeça para montar uma ordem que o banco já sabe dar.
+ */
 function AbaHistorico({
-  historico,
+  timeline,
+  tenantId,
+  cursor,
 }: {
-  historico: ClientDetailData["planChangeHistory"];
+  timeline: TimelinePagina | null;
+  tenantId: string;
+  cursor: string | null;
 }) {
   return (
-    <Section title="Histórico de plano">
-      {historico.length === 0 ? (
-        <p className="text-small text-text-2">Nenhuma mudança de plano registrada.</p>
+    <Section title="Histórico">
+      {timeline ? (
+        <Timeline pagina={timeline} tenantId={tenantId} temPaginaAnterior={cursor !== null} />
       ) : (
-        <>
-          <p className="-mt-1 mb-3 text-small text-text-2">
-            {NUM_FMT.format(historico.length)}{" "}
-            {historico.length === 1 ? "mudança registrada" : "mudanças registradas"}, da
-            mais recente para a mais antiga.
-          </p>
-          <ul className="flex flex-col divide-y divide-border">
-            {historico.map((change) => (
-              <PlanChangeRow key={change.id} change={change} />
-            ))}
-          </ul>
-        </>
+        // A falha é HONESTA e local: a aba diz que não conseguiu carregar, em
+        // vez de mostrar uma lista vazia — que seria lida como "nada aconteceu".
+        <p className="text-small text-danger">
+          Não foi possível carregar o histórico desta clínica. Recarregue a página; se
+          continuar, o erro está no Sentry.
+        </p>
       )}
     </Section>
   );
 }
 
+/**
+ * A linha de uma troca de plano — usada só na prévia da Visão geral.
+ *
+ * A ABA de histórico não usa mais isto: lá as trocas de plano entram pela linha
+ * do tempo, na mesma ordem cronológica do resto. Aqui ela sobrevive porque a
+ * prévia responde outra pergunta ("o que mudou recentemente no plano?") sem
+ * fazer a pessoa trocar de aba.
+ */
 function PlanChangeRow({
   change,
 }: {

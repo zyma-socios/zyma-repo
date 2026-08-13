@@ -104,6 +104,11 @@ const MODELS_PERMITIDOS = new Set([
   "member",
   "subscription",
   "planChangeIntent",
+  // Sprint 10 — a linha do tempo do cliente. Só LEITURA: quem escreve é o
+  // webhook do `apps/web`. O painel não tem GRANT de escrita nesta tabela, e o
+  // motivo está no `grant-admin-write.sql` — o valor do registro vem de ele NÃO
+  // poder ter sido escrito por quem está sendo auditado.
+  "subscriptionEvent",
   "usageCounter",
   "tenantEntitlementOverride",
   "planEntitlement",
