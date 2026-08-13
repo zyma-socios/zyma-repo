@@ -73,8 +73,31 @@ export default async function AdminLayout({
         </div>
       </header>
 
-      {/* Sidebar — desktop (lg+). */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex xl:w-[280px]">
+      {/*
+        Sidebar — desktop (lg+).
+
+        ⚠️ `sticky top-0 h-dvh` NÃO É ENFEITE, e a ausência dele foi um defeito
+        DISFARÇADO por quatro sprints.
+
+        Num flex em linha, a `aside` estica até a altura do item mais alto — o
+        `main`. Enquanto todas as telas do painel eram longas, ela esticava
+        junto e PARECIA fixa: você rolava e ela continuava lá, porque ia até o
+        fim da página. Não estava fixa; estava alta.
+
+        O disfarce caiu na primeira tela curta (a linha do tempo, depois de
+        ganhar teto de altura): a página encolheu, a sidebar encolheu junto, e a
+        navegação passou a sair de vista ao rolar.
+
+        Com `sticky top-0 h-dvh`, ela ocupa a altura da JANELA e fica onde está,
+        independente do tamanho do conteúdo. `overflow-y-auto` é a companhia
+        obrigatória: com altura fixa, uma lista de destinos que cresça precisa
+        rolar dentro dela em vez de vazar — e o rodapé de identidade continua
+        ancorado pelo `mt-auto`, como a régua de shell pede.
+
+        Só do `lg` para cima: abaixo disso quem navega é o drawer da barra
+        superior, e o `hidden` já cuida disso.
+      */}
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-y-auto xl:w-[280px]">
         <div className="flex items-center justify-between gap-2 px-5 py-5">
           <Link
             href="/"
