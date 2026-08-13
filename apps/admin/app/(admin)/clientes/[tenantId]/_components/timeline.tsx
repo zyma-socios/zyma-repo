@@ -320,7 +320,18 @@ export function Timeline({
         </section>
       ))}
 
-      <nav className="flex flex-wrap items-center justify-between gap-3">
+      {/*
+        `aria-label` porque a página tem TRÊS landmarks de navegação — a
+        principal do painel, o breadcrumb e esta. Sem nome, o leitor de tela
+        anuncia "navegação" três vezes e nenhuma delas se distingue na lista de
+        landmarks (WCAG 1.3.1; piso de paginação da `padroes-ui`). O irmão
+        `planos/_components/coupons-pagination.tsx` já usa esta mesma marcação
+        COM o rótulo — aqui ele se perdeu na cópia.
+      */}
+      <nav
+        aria-label="Paginação do histórico"
+        className="flex flex-wrap items-center justify-between gap-3"
+      >
         {temPaginaAnterior ? (
           <Link
             href={`/clientes/${tenantId}?tab=historico`}

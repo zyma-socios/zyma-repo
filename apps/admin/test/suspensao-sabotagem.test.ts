@@ -87,6 +87,16 @@ interface AssinaturaFalsa {
   id: string;
   /** O que está no campo `pause_collection` da assinatura no Stripe. */
   pause_collection: { behavior: string } | null;
+  /**
+   * O `status` da assinatura na conta. Ausente = `"active"`, que é o que todos
+   * os cenários anteriores a este campo assumiam.
+   *
+   * ⚠️ Entrou com o ACHADO S8-D: `subscriptions.list` do Stripe FILTRA por
+   * status, e `acharAssinaturaAtivaDoCliente` pede só `"active"`. Um dublê que
+   * ignorasse o filtro devolveria a assinatura inadimplente do mesmo jeito e
+   * provaria o contrário do que acontece na conta real.
+   */
+  status?: string;
 }
 
 interface ChamadaStripe {
@@ -127,7 +137,9 @@ const h = vi.hoisted(() => ({
   sentry: [] as { erro: unknown; contexto: unknown }[],
 
   /* ── sabotagens ── */
-  sabotagemStripe: null as null | (() => Error),
+  sabotagemStripe: null as null | (() => Error | null),
+  /** Sabota a LEITURA DE VOLTA (o `retrieve` do conserto do B78). */
+  sabotagemRetrieve: null as null | (() => Error | null),
   falhaCreateSuspensao: null as Error | null,
   falhaUpdateManySuspensao: null as Error | null,
   /** Ações de auditoria cuja gravação explode. */
@@ -195,7 +207,14 @@ vi.mock("stripe", () => {
         h.chamadas.push({ metodo: "subscriptions.update", args: [id, corpo, opcoes] });
         h.ordem.push("stripe.update");
 
-        if (h.sabotagemStripe) throw h.sabotagemStripe();
+        /*
+         * A sabotagem pode devolver `null` para DEIXAR PASSAR esta chamada — é
+         * o que permite falhar só a SEGUNDA escrita (o ACHADO S8-E precisa de
+         * um 404 real na primeira e um timeout na segunda). Quem devolve Error
+         * sempre, como todos os cenários anteriores, não muda de comportamento.
+         */
+        const falha = h.sabotagemStripe?.();
+        if (falha) throw falha;
 
         const chave = opcoes?.idempotencyKey;
         // Replay: a MESMA chave devolve a MESMA resposta, sem segundo efeito.
@@ -249,12 +268,20 @@ vi.mock("stripe", () => {
       list: async (params: { customer?: string; status?: string; limit?: number }) => {
         h.chamadas.push({ metodo: "subscriptions.list", args: [params] });
         h.ordem.push("stripe.list");
-        return { data: h.assinaturas.slice(0, params.limit ?? 10).map((a) => ({ id: a.id })) };
+        // O filtro por `status` é do STRIPE, não nosso: pedir `active` NÃO
+        // devolve a assinatura em `past_due`. Ver o docblock de `status` em
+        // `AssinaturaFalsa`.
+        const visiveis = h.assinaturas.filter(
+          (a) => !params.status || params.status === "all" || (a.status ?? "active") === params.status,
+        );
+        return { data: visiveis.slice(0, params.limit ?? 10).map((a) => ({ id: a.id })) };
       },
 
       retrieve: async (id: string) => {
         h.chamadas.push({ metodo: "subscriptions.retrieve", args: [id] });
         h.ordem.push("stripe.retrieve");
+        const falhaDaLeitura = h.sabotagemRetrieve?.();
+        if (falhaDaLeitura) throw falhaDaLeitura;
         const assinatura = h.assinaturas.find((a) => a.id === id);
         if (!assinatura) {
           const e = new Error(`No such subscription: '${id}'`);
@@ -536,6 +563,7 @@ beforeEach(() => {
   h.falhaEmailAdmins = null;
   h.sentry.length = 0;
   h.sabotagemStripe = null;
+  h.sabotagemRetrieve = null;
   h.falhaCreateSuspensao = null;
   h.falhaUpdateManySuspensao = null;
   h.falhaAuditoriaPara.clear();
@@ -1493,5 +1521,350 @@ describe("B78 fechado: carimbo reusado NÃO produz suspensão que mente", () => 
     // viva.
     expect(h.assinaturas[0]!.pause_collection).toBeNull();
     expect(trilhaDe("tenant.suspended")).toHaveLength(1); // só a do início
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ACHADO S8-D — A ASSINATURA VIVA QUE O `status: "active"` NÃO ENXERGA
+ *
+ * O conserto do B82 pergunta pelo CLIENTE quando o nosso `stripeSubId` dá 404,
+ * e está certo em perguntar. O filtro é que é estreito: `subscriptions.list`
+ * pede `status: "active"`, e no Stripe `past_due`, `unpaid` e `trialing` são
+ * status DIFERENTES de `active` — todos com cobrança viva. `past_due` é a
+ * assinatura em RÉGUA DE COBRANÇA: o Stripe está reemitindo a fatura e vai
+ * cobrar quando o cartão passar.
+ *
+ * E o cruzamento não é teórico: `INADIMPLENCIA` é um dos SEIS motivos de
+ * suspensão da D62. A clínica que mais provavelmente será suspensa é
+ * exatamente a que mais provavelmente está `past_due` — o único caso em que
+ * este filtro erra é o caso mais comum da feature.
+ *
+ * Desfecho: clínica SEM acesso e SENDO cobrada. É a D61 pela terceira porta.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("ACHADO S8-D: o cliente inadimplente tem cobrança viva que a busca não vê", () => {
+  /** Nosso id está defasado; a assinatura que cobra hoje está em `past_due`. */
+  function semearInadimplenteComIdDefasado() {
+    h.orgs.push({ id: TENANT });
+    h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasada" });
+    // `sub_defasada` NÃO existe na conta (404 garantido). A que existe é esta:
+    h.assinaturas.push({ id: "sub_em_cobranca", pause_collection: null, status: "past_due" });
+  }
+
+  it("a busca pergunta ao Stripe SOMENTE por `active`", async () => {
+    semearInadimplenteComIdDefasado();
+    await suspendTenantAction(payloadSuspender());
+
+    const [params] = chamadasDe("subscriptions.list")[0]!.args as [{ status?: string }];
+    expect(params.status).toBe("active");
+  });
+
+  it("a suspensão CONCLUI que não há cobrança — e devolve sucesso", async () => {
+    semearInadimplenteComIdDefasado();
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaPausada).toBe(false);
+  });
+
+  it("⚠️ o acesso é cortado e a assinatura em cobrança continua ATIVA na conta", async () => {
+    semearInadimplenteComIdDefasado();
+    await suspendTenantAction(payloadSuspender());
+
+    // O banco diz suspensa…
+    expect(suspensoesAbertas()).toHaveLength(1);
+    // …e o Stripe segue com a régua de cobrança correndo.
+    expect(h.assinaturas[0]!.pause_collection).toBeNull();
+    expect(h.pausasEfetivas).toBe(0);
+  });
+
+  it("⚠️ e o e-mail afirma à clínica que não havia assinatura para pausar", async () => {
+    semearInadimplenteComIdDefasado();
+    await suspendTenantAction(payloadSuspender());
+
+    const paraClinica = h.emails.find((e) => !e.to.endsWith("@zyma.app"))!;
+    expect(paraClinica.text).toContain("Não havia assinatura ativa para pausar");
+  });
+
+  it.fails("S8-D: a cobrança viva em `past_due` é pausada antes de cortar o acesso", async () => {
+    semearInadimplenteComIdDefasado();
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaPausada).toBe(true);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+
+  it.fails("S8-D: `trialing` (trial que vira cobrança em 14 dias) também é encontrada", async () => {
+    h.orgs.push({ id: TENANT });
+    h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasada" });
+    h.assinaturas.push({ id: "sub_trial", pause_collection: null, status: "trialing" });
+
+    await suspendTenantAction(payloadSuspender());
+
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+
+  it("a assinatura ATIVA continua sendo encontrada — o conserto do B82 não regride", async () => {
+    h.orgs.push({ id: TENANT });
+    h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasada" });
+    h.assinaturas.push({ id: "sub_viva", pause_collection: null, status: "active" });
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ACHADO S8-E — A LINHA DA DÚVIDA APONTA PARA A ASSINATURA ERRADA
+ *
+ * O B83 fez o ramo de falha do Stripe gravar `tenant.suspension_partial` com
+ * `cobrancaPausada: "indeterminado"`. A linha existe para alguém CONFERIR a
+ * assinatura no Stripe depois — é o único registro de que uma pausa pode ter
+ * sido aplicada sem resposta.
+ *
+ * Só que no caminho do B82 há DUAS assinaturas em jogo: a nossa (que deu 404) e
+ * a viva do cliente (que a busca encontrou). Se a segunda escrita — a que pode
+ * ter aplicado — falha por timeout, o `catch` grava o `stripeSubId` que a
+ * variável carrega naquele momento: o DEFASADO. Quem for conferir abre no
+ * Stripe exatamente a assinatura que não existe, conclui "não tem nada aqui" e
+ * fecha o caso. A viva fica pausada em silêncio.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("ACHADO S8-E: a dúvida é registrada sobre o id que NÃO foi tocado", () => {
+  /** 404 no nosso id, `sub_viva` encontrada, e a SEGUNDA escrita dá timeout. */
+  async function timeoutNaSegundaEscrita() {
+    h.orgs.push({ id: TENANT });
+    h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasada" });
+    h.assinaturas.push({ id: "sub_viva", pause_collection: null });
+
+    let escritas = 0;
+    h.sabotagemStripe = () => {
+      escritas += 1;
+      // A 1ª cai no 404 natural do dublê (a `sub_defasada` não existe).
+      return escritas >= 2 ? timeoutDeRede() : null;
+    };
+
+    return suspendTenantAction(payloadSuspender());
+  }
+
+  it("as DUAS escritas aconteceram, e a segunda foi na assinatura viva", async () => {
+    await timeoutNaSegundaEscrita();
+
+    const updates = chamadasDe("subscriptions.update");
+    expect(updates).toHaveLength(2);
+    expect(updates[1]!.args[0]).toBe("sub_viva");
+  });
+
+  it("a suspensão é recusada com o banco intocado — o lado seguro", async () => {
+    const r = await timeoutNaSegundaEscrita();
+
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("inalcançável");
+    expect(r.code).toBe("bad_gateway");
+    expect(suspensoesAbertas()).toHaveLength(0);
+  });
+
+  it("a linha da dúvida É gravada (o B83 funciona) — com a etapa `stripe`", async () => {
+    await timeoutNaSegundaEscrita();
+
+    const parcial = trilhaDe("tenant.suspension_partial");
+    expect(parcial).toHaveLength(1);
+    const meta = parcial[0]!.metadata as Record<string, unknown>;
+    expect(meta.etapa).toBe("stripe");
+    expect(meta.cobrancaPausada).toBe("indeterminado");
+  });
+
+  it("⚠️ mas o `stripeSubId` da linha é o DEFASADO, e não o que pode ter sido pausado", async () => {
+    await timeoutNaSegundaEscrita();
+
+    const meta = trilhaDe("tenant.suspension_partial")[0]!.metadata as Record<string, unknown>;
+    expect(meta.stripeSubId).toBe("sub_defasada");
+  });
+
+  it.fails("S8-E: a dúvida nomeia a assinatura que a operação de fato tocou", async () => {
+    await timeoutNaSegundaEscrita();
+
+    const meta = trilhaDe("tenant.suspension_partial")[0]!.metadata as Record<string, unknown>;
+    expect(meta.stripeSubId).toBe("sub_viva");
+  });
+
+  it.fails("S8-E: o Sentry também recebe o id certo", async () => {
+    await timeoutNaSegundaEscrita();
+
+    const contextos = JSON.stringify(h.sentry.map((s) => s.contexto));
+    expect(contextos).toContain("sub_viva");
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ACHADO S8-F — A LEITURA DE VOLTA NÃO TEM O BACKOFF QUE TODA LEITURA
+ *    DESTE ARQUIVO TEM
+ *
+ * `comRetryDeLeitura` existe em `stripe-admin.ts` e envolve TODAS as leituras
+ * do módulo (lista de cupons, busca por código, varredura), com o argumento
+ * escrito no docblock: rate limit e indisponibilidade são transitórios, e
+ * leitura é idempotente por natureza.
+ *
+ * O `retrieve` do conserto do B78 ficou de fora. E ele não é uma leitura
+ * qualquer: é a que decide se uma ESCRITA JÁ APLICADA será registrada. Um único
+ * 429 — numa conta cujo rate limit o checkout dos clientes divide com o painel
+ * — transforma uma pausa REAL em suspensão recusada.
+ *
+ * O desfecho é do lado seguro (clínica com acesso), e a dúvida É registrada:
+ * por isso é 🔵, e não 🔴. O que custa é o outro lado do B83 — a assinatura fica
+ * pausada de verdade, produto de graça, esperando alguém ler a trilha.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("ACHADO S8-F: um 429 na confirmação joga fora uma pausa que aconteceu", () => {
+  function rateLimitNaConfirmacao() {
+    semearClinicaComAssinatura();
+    h.sabotagemRetrieve = () => {
+      const e = new Error("Too many requests (request-id req_sus_429)");
+      Object.assign(e, { rawType: "rate_limit", statusCode: 429 });
+      return e;
+    };
+    return suspendTenantAction(payloadSuspender());
+  }
+
+  it("a pausa ACONTECEU de verdade na conta", async () => {
+    await rateLimitNaConfirmacao();
+
+    expect(h.pausasEfetivas).toBe(1);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+
+  it("⚠️ e mesmo assim a clínica NÃO é suspensa — produto de graça até alguém ler a trilha", async () => {
+    const r = await rateLimitNaConfirmacao();
+
+    expect(r.ok).toBe(false);
+    expect(suspensoesAbertas()).toHaveLength(0);
+  });
+
+  it("a dúvida do B83 cobre este caso (o `kind` é `rate_limit`)", async () => {
+    await rateLimitNaConfirmacao();
+
+    const meta = trilhaDe("tenant.suspension_partial")[0]!.metadata as Record<string, unknown>;
+    expect(meta.kind).toBe("rate_limit");
+    expect(meta.cobrancaPausada).toBe("indeterminado");
+  });
+
+  it("⚠️ a confirmação é tentada UMA vez só — sem o backoff das outras leituras", async () => {
+    await rateLimitNaConfirmacao();
+
+    expect(chamadasDe("subscriptions.retrieve")).toHaveLength(1);
+  });
+
+  it.fails("S8-F: a leitura de confirmação repete no 429, como toda leitura do módulo", async () => {
+    await rateLimitNaConfirmacao();
+
+    expect(chamadasDe("subscriptions.retrieve").length).toBeGreaterThan(1);
+  });
+
+  it.fails("S8-F: com a repetição, a suspensão que pausou de verdade é gravada", async () => {
+    semearClinicaComAssinatura();
+    let leituras = 0;
+    h.sabotagemRetrieve = () => {
+      leituras += 1;
+      if (leituras > 1) return null; // a segunda tentativa passaria
+      const e = new Error("Too many requests");
+      Object.assign(e, { rawType: "rate_limit", statusCode: 429 });
+      return e;
+    };
+
+    const r = await suspendTenantAction(payloadSuspender());
+    expect(r.ok).toBe(true);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ACHADO S8-G — A REATIVAÇÃO AFIRMA O QUE NÃO CONFERIU, E NÃO REGISTRA A
+ *    DÚVIDA
+ *
+ * A suspensão aprendeu a diferença entre "não aconteceu" e "não sei" (B83): a
+ * mensagem manda CONFERIR e a trilha grava `tenant.suspension_partial`.
+ *
+ * A reativação ficou na versão anterior desse raciocínio. Quando o `update` de
+ * retomada dá timeout — podendo ter aplicado —, ela afirma na tela que "a
+ * cobrança CONTINUA pausada" e manda retomar à mão. Se a retomada tiver
+ * aplicado, o operador vai ao Stripe, encontra a assinatura já ativa e aprende
+ * a não confiar na mensagem. E não sobra registro nenhum do meio-caminho: a
+ * trilha da reativação já foi gravada como sucesso, e nenhuma linha de dúvida a
+ * acompanha.
+ *
+ * O lado do dano é o brando (clínica COM acesso), por isso 🔵 — mas é a mesma
+ * classe do B70 e do B83: afirmar o que não se conferiu.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("ACHADO S8-G: a reativação não distingue 'não retomou' de 'não sei'", () => {
+  async function timeoutNaRetomada() {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender({ criadoEm: agoraMenos(120_000) }));
+    h.sabotagemStripe = timeoutDeRede;
+    return reactivateTenantAction(payloadReativar());
+  }
+
+  it("o acesso volta (o banco commitou primeiro) e a tela devolve 502", async () => {
+    const r = await timeoutNaRetomada();
+
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("inalcançável");
+    expect(r.code).toBe("bad_gateway");
+    expect(suspensoesAbertas()).toHaveLength(0);
+  });
+
+  it("⚠️ a mensagem AFIRMA que a cobrança continua pausada — fato que ninguém conferiu", async () => {
+    const r = await timeoutNaRetomada();
+
+    if (r.ok) throw new Error("inalcançável");
+    expect(r.error).toContain("continua pausada");
+    // A mensagem gêmea do lado da suspensão diz "pode ter sido aplicada".
+    expect(r.error).not.toContain("pode ter");
+  });
+
+  it("⚠️ e NENHUMA linha de dúvida é gravada — só o Sentry sabe", async () => {
+    await timeoutNaRetomada();
+
+    expect(trilhaDe("tenant.suspension_partial")).toHaveLength(0);
+    expect(trilhaDe("tenant.reactivation_partial")).toHaveLength(0);
+    expect(h.sentry.length).toBeGreaterThan(0);
+  });
+
+  it.fails("S8-G: o meio-caminho da reativação vira linha na trilha, como o da suspensão", async () => {
+    await timeoutNaRetomada();
+
+    const duvida = [
+      ...trilhaDe("tenant.suspension_partial"),
+      ...trilhaDe("tenant.reactivation_partial"),
+    ];
+    expect(duvida).toHaveLength(1);
+  });
+
+  it.fails("S8-G: a mensagem não afirma o estado do Stripe quando a resposta se perdeu", async () => {
+    const r = await timeoutNaRetomada();
+
+    if (r.ok) throw new Error("inalcançável");
+    expect(r.error).toMatch(/pode ter|confira|não foi possível confirmar/i);
+  });
+
+  it("recusa por PERMISSÃO é diferente: aí a cobrança NÃO foi retomada mesmo", async () => {
+    semearClinicaComAssinatura();
+    await suspendTenantAction(payloadSuspender({ criadoEm: agoraMenos(120_000) }));
+    h.sabotagemStripe = () => {
+      const e = new Error("permissão insuficiente");
+      Object.assign(e, { rawType: "authentication_error", statusCode: 403 });
+      return e;
+    };
+
+    const r = await reactivateTenantAction(payloadReativar());
+
+    expect(r.ok).toBe(false);
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
   });
 });
