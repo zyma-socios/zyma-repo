@@ -125,8 +125,19 @@ export async function suspendTenantAction(
   let cobrancaPausada = false;
   /** O cliente não existe mais no Stripe — a trilha registra, a operação segue. */
   let clienteInexistenteNoStripe = false;
+  /*
+   * ⚠️ O id que a ÚLTIMA tentativa usou — e ele não é o mesmo que `stripeSubId`.
+   *
+   * Quando a segunda pausa (a da assinatura viva) falha, a atribuição de
+   * `stripeSubId` nunca chega a acontecer: o `await` lançou antes. A linha de
+   * dúvida gravava então o id DEFASADO, e quem fosse conferir abriria no Stripe
+   * justamente a assinatura que não existe — o registro apontando para o lugar
+   * errado é pior que registro nenhum, porque parece resposta.
+   */
+  let idTentado: string | null = null;
   if (stripeSubId) {
     try {
+      idTentado = stripeSubId;
       const resultado = await pausarCobrancaDaAssinatura({
         stripeSubId,
         idempotencyKey: suspensionIdempotencyKey("pausar", tenantId, criadoEm),
@@ -148,7 +159,37 @@ export async function suspendTenantAction(
        */
       if (!resultado.pausada && stripeCustomerId) {
         const viva = await acharAssinaturaAtivaDoCliente(stripeCustomerId);
+
+        /*
+         * ⚠️ MAIS DE UMA COBRANDO É AMBIGUIDADE, E AMBIGUIDADE PARA A OPERAÇÃO.
+         *
+         * A versão anterior pausava a primeira, mandava um aviso ao Sentry e
+         * SEGUIA — gravava a suspensão afirmando `cobrancaPausada: true`
+         * enquanto as outras continuavam faturando. O docblock dizia "avisa em
+         * vez de escolher em silêncio"; ele avisava o Sentry e escolhia em
+         * silêncio para quem tinha clicado.
+         *
+         * Não existe resposta certa automática aqui: qual das duas é a legítima
+         * é informação que só quem olha a conta tem. Recusar deixa a clínica no
+         * estado de HOJE — com acesso e sendo cobrada, ruim mas conhecido — em
+         * vez de sem acesso e cobrada, que é o que a ordem existe para impedir.
+         */
+        if (viva.varias) {
+          await capturarFalha(
+            "[admin] suspendTenant: mais de uma assinatura COBRANDO para o mesmo cliente",
+            new Error("multiplas_assinaturas_cobrando"),
+            { tenantId, stripeCustomerId, primeira: viva.stripeSubId },
+          );
+          return {
+            ok: false,
+            code: "conflict",
+            error:
+              "Este cliente tem MAIS DE UMA assinatura cobrando no Stripe, e o id que guardamos não serve mais. Nada foi alterado: resolva a duplicidade no painel do Stripe antes de suspender, senão a clínica ficaria sem acesso e continuaria sendo cobrada por uma delas.",
+          };
+        }
+
         if (viva.stripeSubId) {
+          idTentado = viva.stripeSubId;
           const segunda = await pausarCobrancaDaAssinatura({
             stripeSubId: viva.stripeSubId,
             idempotencyKey: suspensionIdempotencyKey(
@@ -161,13 +202,6 @@ export async function suspendTenantAction(
           // O id que a suspensão GRAVA é o que foi de fato pausado — é ele que a
           // reativação vai retomar.
           stripeSubId = segunda.pausada ? viva.stripeSubId : null;
-          if (viva.varias) {
-            await capturarFalha(
-              "[admin] suspendTenant: mais de uma assinatura ATIVA para o mesmo cliente",
-              new Error("multiplas_assinaturas_ativas"),
-              { tenantId, stripeCustomerId, pausada: viva.stripeSubId },
-            );
-          }
         } else {
           // Confirmado: não há cobrança em lugar nenhum — nem pelo id que
           // guardamos, nem por nenhuma assinatura viva do cliente (inclusive
@@ -189,7 +223,10 @@ export async function suspendTenantAction(
       const kind = error instanceof StripeAdminError ? error.kind : "desconhecido";
       await capturarFalha("[admin] suspendTenant: Stripe recusou a pausa", error, {
         tenantId,
-        stripeSubId,
+        // O id da TENTATIVA, pelo mesmo motivo da linha de trilha abaixo: quem
+        // for conferir precisa abrir no Stripe a assinatura que a operação
+        // tocou, não a que estava na nossa cópia.
+        stripeSubId: idTentado,
         kind,
       });
 
@@ -223,7 +260,8 @@ export async function suspendTenantAction(
               etapa: "stripe",
               reason,
               caseRef: caseRef ?? null,
-              stripeSubId,
+              // O id que a tentativa usou, não o da nossa cópia.
+              stripeSubId: idTentado,
               kind,
               cobrancaPausada: "indeterminado",
             },

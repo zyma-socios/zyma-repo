@@ -2891,6 +2891,25 @@ export interface TimelineEvento {
   dados: Record<string, unknown>;
 }
 
+/**
+ * O corte para a próxima página. DOIS campos, e o segundo é o conserto.
+ *
+ * ⚠️ Cursor só de data PERDE EVENTO. Quando dois eventos empatam no instante
+ * exato — um webhook que carrega dois fatos, uma suspensão e o aviso dela — e o
+ * empate cai na borda da página, o `lt` estrito da data seguinte pula o irmão
+ * que ficou de fora. Medido: 30 de 31 eventos, e dois gates independentes
+ * chegaram ao mesmo defeito.
+ *
+ * Frouxar para `lte` trocaria o problema pelo oposto (repetir o mesmo evento em
+ * duas páginas). O que resolve é comparar o PAR `(data, id)`, que é único por
+ * construção — é o mesmo desempate que a ordenação já usava e que faltava ao
+ * cursor.
+ */
+export interface TimelineCursor {
+  ocorridoEm: Date;
+  id: string;
+}
+
 export interface TimelinePagina {
   eventos: TimelineEvento[];
   /**
@@ -2902,8 +2921,51 @@ export interface TimelinePagina {
    * mais nada" são indistinguíveis para quem lê, e a segunda leitura é falsa.
    */
   temMais: boolean;
-  /** Corte para a próxima página — a data do mais antigo desta. */
-  proximoCursor: Date | null;
+  /** Corte para a próxima página — o par do mais antigo desta. */
+  proximoCursor: TimelineCursor | null;
+}
+
+/**
+ * Os campos do `metadata` que cada ação leva para a TELA — enumerados, nunca
+ * espalhados.
+ *
+ * ⚠️ A primeira versão fazia `...metadata` e mandava o objeto inteiro para o
+ * navegador. As outras duas fontes já enumeravam campo a campo; só a trilha
+ * abria. A diferença importa porque o `metadata` é o lugar do painel onde os
+ * sprints vão acrescentando chave — o `caseRef` entrou assim, o `etapa` também —
+ * e "vai tudo" significa que a PRÓXIMA chave nasce visível na tela sem ninguém
+ * decidir que ela deve ser, inclusive se for texto livre.
+ *
+ * O `reason` da exceção de capacidade é o exemplo vivo: 500 caracteres de prosa
+ * digitada por um admin, sem a trava de formato que o `caseRef` ganhou. Ele
+ * CONTINUA aparecendo, porque é a justificativa da exceção e é o que alguém quer
+ * ler — mas por decisão explícita e com teto, não por espalhamento.
+ */
+const CAMPOS_POR_ACAO: Record<string, readonly string[]> = {
+  "tenant.suspended": ["reason", "caseRef", "cobrancaPausada", "clienteInexistenteNoStripe"],
+  "tenant.reactivated": ["stripeSubId"],
+  "tenant.suspension_partial": ["etapa", "reason", "kind", "cobrancaPausada"],
+  "entitlement.overridden": ["key", "newValue", "previousValue", "hadPreviousOverride", "reason"],
+  "support.replied": [],
+  "support.status_changed": ["de", "para"],
+  "support.assigned": [],
+};
+
+/** Teto do único campo de texto livre que chega à tela. */
+const TETO_DE_PROSA = 300;
+
+function campanhaDoMetadata(
+  acao: string,
+  metadata: Record<string, unknown>,
+): Record<string, unknown> {
+  const permitidos = CAMPOS_POR_ACAO[acao] ?? [];
+  const saida: Record<string, unknown> = {};
+  for (const campo of permitidos) {
+    const v = metadata[campo];
+    if (v === undefined) continue;
+    saida[campo] = typeof v === "string" && v.length > TETO_DE_PROSA ? `${v.slice(0, TETO_DE_PROSA)}…` : v;
+  }
+  return saida;
 }
 
 /** Tamanho da janela. Declarado, nunca escondido dentro de um `take`. */
@@ -2933,44 +2995,63 @@ export const TIMELINE_PAGINA = 25;
  */
 export async function readClientTimeline(input: {
   tenantId: string;
-  /** Buscar o que aconteceu ANTES deste instante. Ausente = do começo. */
-  antesDe?: Date;
+  /** Buscar o que aconteceu antes deste PAR. Ausente = do começo. */
+  antesDe?: TimelineCursor;
 }): Promise<TimelinePagina> {
   const { tenantId, antesDe } = input;
   const teto = TIMELINE_PAGINA + 1;
+
+  /*
+   * A janela do BANCO é frouxa (`lte` na data) e o corte fino acontece na
+   * memória, contra o par completo.
+   *
+   * O motivo é que as três fontes têm chaves diferentes (`trilha:`, `assinatura:`,
+   * `pedido:`) e o par `(data, id)` só é comparável DEPOIS da normalização —
+   * não dá para expressar "menor que este par" numa query por fonte. Buscar com
+   * `lte` traz os empates de volta e o filtro abaixo descarta exatamente os que
+   * já foram mostrados. O custo é reler os empates da borda, que são poucos por
+   * definição.
+   */
+  const corteDoBanco = antesDe?.ocorridoEm;
+  const jaMostrado = (e: TimelineEvento) =>
+    antesDe !== undefined &&
+    (e.ocorridoEm.getTime() > antesDe.ocorridoEm.getTime() ||
+      (e.ocorridoEm.getTime() === antesDe.ocorridoEm.getTime() && e.id >= antesDe.id));
 
   const [daTrilha, daAssinatura, dosPedidos] = await Promise.all([
     prisma.adminAuditLog.findMany({
       where: {
         targetTenantId: tenantId,
         action: { in: ACOES_DA_TIMELINE },
-        ...(antesDe ? { createdAt: { lt: antesDe } } : {}),
+        ...(corteDoBanco ? { createdAt: { lte: corteDoBanco } } : {}),
       },
       orderBy: { createdAt: "desc" },
       take: teto,
       select: { id: true, action: true, metadata: true, createdAt: true, adminUserId: true },
     }),
     prisma.subscriptionEvent.findMany({
-      where: { tenantId, ...(antesDe ? { occurredAt: { lt: antesDe } } : {}) },
+      where: { tenantId, ...(corteDoBanco ? { occurredAt: { lte: corteDoBanco } } : {}) },
       orderBy: { occurredAt: "desc" },
       take: teto,
     }),
     prisma.planChangeIntent.findMany({
-      where: { tenantId, ...(antesDe ? { createdAt: { lt: antesDe } } : {}) },
+      where: { tenantId, ...(corteDoBanco ? { createdAt: { lte: corteDoBanco } } : {}) },
       orderBy: { createdAt: "desc" },
       take: teto,
       select: PLAN_CHANGE_SELECT,
     }),
   ]);
 
-  const eventos: TimelineEvento[] = [
+  const todos: TimelineEvento[] = [
     ...daTrilha.map((l) => ({
       id: `trilha:${l.id}`,
       fonte: "painel" as const,
       tipo: l.action,
       ocorridoEm: l.createdAt,
       dados: {
-        ...((l.metadata ?? {}) as Record<string, unknown>),
+        ...campanhaDoMetadata(l.action, (l.metadata ?? {}) as Record<string, unknown>),
+        // QUEM fez. É identificador, não prosa, e é metade da pergunta que a aba
+        // responde numa denúncia — "quem suspendeu esta clínica, e quando".
         adminUserId: l.adminUserId,
       },
     })),
@@ -3008,14 +3089,40 @@ export async function readClientTimeline(input: {
   // Desempate por `id` para a ordem ser ESTÁVEL entre chamadas: dois eventos no
   // mesmo milissegundo (um webhook que carrega dois fatos) alternariam de lugar
   // a cada render, e a paginação por data pularia ou repetiria um deles.
+  // O descarte do que a página anterior já mostrou. Precisa vir ANTES do corte
+  // da janela, senão os empates relidos ocupariam vagas da página nova.
+  const eventos = todos.filter((e) => !jaMostrado(e));
+
   eventos.sort(
     (a, b) => b.ocorridoEm.getTime() - a.ocorridoEm.getTime() || (a.id < b.id ? 1 : -1),
   );
 
   const pagina = eventos.slice(0, TIMELINE_PAGINA);
+  const ultimo = pagina.at(-1);
+
+  /*
+   * ⚠️ `temMais` NÃO PODE SAIR SÓ DO `+1` DEPOIS DO FILTRO.
+   *
+   * Com o corte frouxo no banco (`lte`), os empates da borda voltam e são
+   * descartados aqui — e o descarte come justamente o `+1` que sinalizava "tem
+   * mais". Numa varredura de 53 eventos isso fazia a segunda página dizer que o
+   * histórico tinha acabado, escondendo 3 fatos.
+   *
+   * O segundo sinal é a fonte ter voltado CHEIA: se ela devolveu o teto que
+   * pedimos, existe pelo menos mais uma linha atrás do que veio.
+   *
+   * O custo consciente: quando o total é múltiplo exato da página, isto acende
+   * `temMais` uma vez a mais e o link leva a uma página vazia — que agora DIZ
+   * "não há eventos mais antigos" e tem caminho de volta. Errar para o lado de
+   * oferecer uma página a mais é melhor que errar para o lado de afirmar que o
+   * histórico acabou quando não acabou.
+   */
+  const algumaFonteCheia =
+    daTrilha.length === teto || daAssinatura.length === teto || dosPedidos.length === teto;
+
   return {
     eventos: pagina,
-    temMais: eventos.length > TIMELINE_PAGINA,
-    proximoCursor: pagina.at(-1)?.ocorridoEm ?? null,
+    temMais: eventos.length > TIMELINE_PAGINA || algumaFonteCheia,
+    proximoCursor: ultimo ? { ocorridoEm: ultimo.ocorridoEm, id: ultimo.id } : null,
   };
 }

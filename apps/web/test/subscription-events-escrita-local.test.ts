@@ -55,6 +55,23 @@ import { derivarEventosDaAssinatura, type EstadoAnterior } from "@/lib/subscript
  * mesma transação em que muda a `quantity` (ele SABE o `from` e o `to` — já os
  * põe no `auditLog` como `subscription.quantity_synced`), ou parar de escrever
  * a cópia local e deixar o webhook ser o único dono do campo.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ CONSERTADO — E ESTE ARQUIVO PASSOU A PROVAR O CONSERTO.
+ *
+ * O caminho escolhido foi o PRIMEIRO: o evento nasce onde a mudança é
+ * conhecida. `syncSeatQuantity` e a escrita otimista do plano gravam o
+ * `SubscriptionEvent` na MESMA transação em que mudam a cópia local.
+ *
+ * Os dois caminhos não se duplicam, pela mesma propriedade que causou o bug:
+ * depois que a cópia local muda, o diff do webhook não vê diferença nenhuma. Se
+ * a escrita local falhar, o webhook vê o diff e registra. Exatamente um dos
+ * dois grava, sempre.
+ *
+ * Os testes abaixo continuam medindo o DIFF (é o que este arquivo importa), e
+ * agora afirmam o que ele deve fazer: NÃO gravar quando o app já gravou. A
+ * prova de que o evento nasce na origem está nos testes de `syncSeatQuantity` e
+ * de `plan-change`, que é onde a escrita mora.
  */
 
 const raiz = [process.cwd(), `${process.cwd()}/apps/web`]
@@ -68,7 +85,7 @@ const EVENTO = { id: "evt_1", type: "customer.subscription.updated", criadoEm: n
 /** O estado da assinatura de uma clínica com 2 assentos, plano ESSENCIAL. */
 const doisAssentos: EstadoAnterior = {
   status: "ACTIVE",
-  plan: "ESSENCIAL",
+  plan: "CLINICA",
   billingInterval: "month",
   quantity: 2,
   cancelAtPeriodEnd: false,
@@ -83,7 +100,7 @@ const snapshotComTres = {
   priceId: "price_1",
   quantity: 3,
   currentPeriodEnd: new Date("2026-09-01T00:00:00Z"),
-  plan: "ESSENCIAL",
+  plan: "CLINICA",
   billingInterval: "month",
   extraSeatItemId: null,
   cancelAtPeriodEnd: false,
@@ -95,23 +112,46 @@ describe("compra de assento — a corrida entre a escrita local e o webhook", ()
   it("`syncSeatQuantity` escreve a `quantity` na NOSSA cópia (a premissa)", () => {
     const fonte = ler("lib/billing.ts");
     expect(fonte).toContain("syncSeatQuantity");
-    expect(fonte).toMatch(/tx\.subscription\.update\(\s*\{\s*where:\s*\{\s*tenantId\s*\}[^)]*quantity/s);
+    // Virou `updateMany` com o valor ANTIGO no `where` — compare-and-swap, para
+    // duas mudanças em voo não produzirem um evento com um `de` que já mudou.
+    expect(fonte).toMatch(/tx\.subscription\.updateMany\(\s*\{\s*where:[^)]*quantity/s);
   });
 
   it("e ela escreve DEPOIS de mandar o Stripe mudar — o webhook já está a caminho", () => {
     const fonte = ler("lib/billing.ts");
     const doStripe = fonte.indexOf("syncQuantity({");
-    const doBanco = fonte.indexOf("tx.subscription.update");
+    const doBanco = fonte.indexOf("tx.subscription.updateMany");
     expect(doStripe).toBeGreaterThan(-1);
     expect(doBanco).toBeGreaterThan(doStripe);
   });
 
-  it("o webhook é o ÚNICO lugar que deriva evento de assinatura", () => {
+  /*
+   * ⚠️ ESTE TESTE MUDOU DE LADO, e a inversão É o conserto.
+   *
+   * Ele afirmava que o webhook era o ÚNICO a gravar evento de assinatura — e
+   * era exatamente essa exclusividade que fazia a compra de assento sumir: o
+   * app escreve a cópia local antes, e quando o webhook chega o diff está
+   * vazio.
+   *
+   * Agora os TRÊS lugares que mudam a cópia local gravam o evento junto, na
+   * mesma transação. O webhook continua derivando — como rede do que só o
+   * Stripe sabe (falha de pagamento, cancelamento pelo dashboard, renovação).
+   */
+  it("os três lugares que mudam a cópia local gravam o evento junto", () => {
     const rota = ler("app/api/webhooks/stripe/route.ts");
     expect(rota).toContain("derivarEventosDaAssinatura");
-    // Nenhum outro caminho grava a tabela — então o que o diff não pegar, some.
-    expect(ler("lib/billing.ts")).not.toContain("subscriptionEvent");
-    expect(ler("lib/actions/plan-change.ts")).not.toContain("subscriptionEvent");
+
+    // A origem grava o que ela sabe…
+    expect(ler("lib/billing.ts")).toContain("subscriptionEvent");
+    expect(ler("lib/actions/plan-change.ts")).toContain("subscriptionEvent");
+
+    // …e as duas escritas ficam DENTRO da transação da mudança que descrevem:
+    // evento sem a mudança correspondente seria pior que ausência.
+    const billing = ler("lib/billing.ts");
+    const daTransacao = billing.indexOf("withTenant(tenantId, async (tx)");
+    const doEvento = billing.indexOf("tx.subscriptionEvent.create");
+    expect(daTransacao).toBeGreaterThan(-1);
+    expect(doEvento).toBeGreaterThan(daTransacao);
   });
 
   /* ── O controle: quando o webhook chega primeiro, funciona ──────────── */
@@ -125,11 +165,11 @@ describe("compra de assento — a corrida entre a escrita local e o webhook", ()
     expect(eventos.map((e) => e.kind)).toContain("ASSENTOS_ALTERADOS");
   });
 
-  /* ── 🔴 O DEFEITO ───────────────────────────────────────────────────── */
+  /* ── O CONSERTO: quem grava é a ORIGEM, e o diff não duplica ────────── */
 
-  it("o webhook chega DEPOIS da escrita local e o assento não vira evento", () => {
-    // O que `syncSeatQuantity` deixou no banco antes de o webhook chegar:
-    // a mesma linha, já com 3.
+  it("o webhook chega DEPOIS da escrita local e NÃO duplica o evento", () => {
+    // O que `syncSeatQuantity` deixou no banco antes de o webhook chegar: a
+    // mesma linha, já com 3 — E o `SubscriptionEvent` já gravado por ele.
     const jaGravadoPeloApp: EstadoAnterior = { ...doisAssentos, quantity: 3 };
 
     const eventos = derivarEventosDaAssinatura({
@@ -140,21 +180,37 @@ describe("compra de assento — a corrida entre a escrita local e o webhook", ()
 
     expect(
       eventos.map((e) => e.kind),
-      "a compra do 3º assento não produziu `ASSENTOS_ALTERADOS`: `syncSeatQuantity` " +
-        "já havia gravado `quantity: 3` na nossa cópia, então o diff do webhook viu " +
-        "dois estados iguais. O número anterior (2) não existe mais em lugar nenhum, " +
-        "que é exatamente o buraco que o `SubscriptionEvent` foi criado para tapar.",
-    ).toContain("ASSENTOS_ALTERADOS");
+      "o diff do webhook não pode gravar de novo o que a origem já gravou — " +
+        "a ausência aqui é o que impede a linha dobrada na aba",
+    ).not.toContain("ASSENTOS_ALTERADOS");
   });
 
   /**
-   * A mesma classe pelo plano. Menos grave — a aba ainda mostra o PEDIDO da
-   * clínica pela fonte `PlanChangeIntent` — mas a linha do que o Stripe
-   * CONFIRMOU some do mesmo jeito, e é ela que vale numa divergência.
+   * ⚠️ E O CONTRÁRIO TAMBÉM PRECISA VALER: quando a escrita local NÃO acontece
+   * (assento mexido direto no dashboard do Stripe, ou `syncSeatQuantity` que
+   * falhou), o webhook é o único que sabe — e aí ele TEM que gravar.
+   *
+   * É esse par que faz "exatamente um dos dois grava, sempre".
    */
-  it("a escrita otimista do plano (B69) apaga o `PLANO_ALTERADO` confirmado", () => {
-    const jaGravadoPeloApp: EstadoAnterior = { ...doisAssentos, plan: "PROFISSIONAL" };
-    const snapshotProfissional = { ...(snapshotComTres as object), quantity: 2, plan: "PROFISSIONAL" } as never;
+  it("mas quando a origem NÃO gravou, o webhook é quem registra", () => {
+    const eventos = derivarEventosDaAssinatura({
+      anterior: doisAssentos,
+      snapshot: snapshotComTres,
+      evento: EVENTO,
+    });
+
+    expect(eventos.map((e) => e.kind)).toContain("ASSENTOS_ALTERADOS");
+    expect(eventos[0]).toMatchObject({ fromQuantity: 2, toQuantity: 3 });
+  });
+
+  /**
+   * A mesma dupla pelo plano. A aba mostra o PEDIDO da clínica pela fonte
+   * `PlanChangeIntent` e o EFEITO confirmado pelo `SubscriptionEvent` — são
+   * fatos diferentes, e é a segunda que vale numa divergência com o Stripe.
+   */
+  it("a escrita otimista do plano também não duplica — a origem já gravou", () => {
+    const jaGravadoPeloApp: EstadoAnterior = { ...doisAssentos, plan: "PRO" };
+    const snapshotProfissional = { ...(snapshotComTres as object), quantity: 2, plan: "PRO" } as never;
 
     const eventos = derivarEventosDaAssinatura({
       anterior: jaGravadoPeloApp,
@@ -164,8 +220,8 @@ describe("compra de assento — a corrida entre a escrita local e o webhook", ()
 
     expect(
       eventos.map((e) => e.kind),
-      "`confirmPlanChange` grava `plan` localmente antes do webhook (B69), então o " +
-        "diff não enxerga a troca que o Stripe confirmou",
-    ).toContain("PLANO_ALTERADO");
+      "`confirmPlanChange` grava `plan` E o evento na mesma transação, então o " +
+        "diff do webhook não deve registrar a mesma troca uma segunda vez",
+    ).not.toContain("PLANO_ALTERADO");
   });
 });

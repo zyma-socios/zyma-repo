@@ -11,6 +11,7 @@ import {
 import type { PaymentPort } from "@repo/core";
 import { StripePaymentAdapter } from "@repo/core/adapters";
 import { buildPlanPriceResolvers } from "@/lib/plan-pricing";
+import { eventoDeAssentos } from "./subscription-events";
 import { captureIssue, log } from "@/lib/observability";
 
 /**
@@ -179,12 +180,47 @@ export async function syncSeatQuantity(tenantId: string): Promise<void> {
 
     await buildPayment().syncQuantity({ stripeSubId: subscription.stripeSubId, quantity });
     await withTenant(tenantId, async (tx) => {
-      await tx.subscription.update({ where: { tenantId }, data: { quantity } });
+      /*
+       * ⚠️ COMPARE-AND-SWAP, e não um `update` seco.
+       *
+       * Duas mudanças de assento em voo (dois convites aceitos junto) liam o
+       * mesmo `subscription.quantity` no começo desta função e as duas gravavam
+       * — a segunda sobrescrevendo a primeira e produzindo um evento com um
+       * `de` que já não era verdade. O `where` com o valor ANTIGO faz a segunda
+       * não casar linha nenhuma, e aí ela não grava evento.
+       */
+      const trocou = await tx.subscription.updateMany({
+        where: { tenantId, quantity: subscription.quantity },
+        data: { quantity },
+      });
+      if (trocou.count === 0) return;
+
       await tx.auditLog.create({
         data: {
           tenantId,
           action: "subscription.quantity_synced",
           metadata: { from: subscription.quantity, to: quantity },
+        },
+      });
+      /*
+       * O EVENTO DA LINHA DO TEMPO (Sprint 10), e ele nasce AQUI de propósito.
+       *
+       * O webhook chega segundos depois e compara a nossa cópia com o snapshot
+       * do Stripe — mas a cópia já foi atualizada na linha acima, então o diff
+       * dele sai vazio. Esperar o webhook fazia "comprou um assento" nunca virar
+       * evento, que era o defeito exato que o gate do sprint 10 encontrou.
+       *
+       * Na MESMA transação da escrita que ele descreve: ou os dois entram, ou
+       * nenhum. Evento sem a mudança correspondente seria pior que ausência.
+       */
+      await tx.subscriptionEvent.create({
+        data: {
+          tenantId,
+          ...eventoDeAssentos({
+            de: subscription.quantity,
+            para: quantity,
+            motivo: "zyma.seat_sync",
+          }),
         },
       });
     });

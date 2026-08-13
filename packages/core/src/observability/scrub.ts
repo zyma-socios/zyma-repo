@@ -59,6 +59,20 @@ export const SAFE_CONTEXT_KEYS = new Set([
   "customerId",
   "invoiceId",
   /**
+   * Os mesmos dois identificadores, com o nome que o nosso schema usa.
+   *
+   * `subscriptionId` e `customerId` já estavam aqui, mas as colunas do Prisma se
+   * chamam `stripeSubId` e `stripeCustomerId` — então tudo que o painel logava
+   * saía `[removido]`, e a linha de dúvida da suspensão (que existe justamente
+   * para alguém CONFERIR a assinatura no Stripe) chegava ao Sentry sem dizer
+   * qual assinatura conferir. Registro que não responde a própria pergunta.
+   *
+   * São `sub_…` e `cus_…`: opacos, sem significado fora da conta do Stripe, da
+   * mesma natureza dos irmãos acima.
+   */
+  "stripeSubId",
+  "stripeCustomerId",
+  /**
    * Chamado de suporte. Cuid opaco, como os irmãos acima — liga o log ao
    * chamado sem dizer nada sobre ninguém. O CORPO da mensagem continua fora
    * daqui, e de propósito: ele pode ter dado de paciente.

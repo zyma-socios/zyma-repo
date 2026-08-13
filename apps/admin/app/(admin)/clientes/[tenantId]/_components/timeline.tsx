@@ -263,11 +263,47 @@ const formatarData = (d: Date) => DIA.format(d);
 
 /* ── A aba ────────────────────────────────────────────────────────────── */
 
+/*
+ * ⚠️ A COR NÃO É O ÚNICO CANAL — mas quase foi.
+ *
+ * Para a CONFORMIDADE (WCAG 1.4.1) o texto já distinguia: "Suspensa por
+ * inadimplência" e "Assinatura renovada" não se confundem lendo. O problema
+ * medido pelo gate é de VARREDURA: quem corre o olho pela lista procurando o
+ * que deu errado só tem a cor — e `grave` e `bom` ficaram com luminância quase
+ * idêntica (1,04:1 entre si), além de dois ícones (`UserPlus`, `RefreshCw`) se
+ * repetirem em tons opostos.
+ *
+ * O anel de fundo dá FORMA à gravidade: os dois tons que exigem atenção ganham
+ * um círculo preenchido, os outros dois ficam sem. Vira uma diferença de
+ * densidade visível em escala de cinza e a 50cm de distância — que é como
+ * alguém varre uma lista de trinta linhas.
+ */
 const TOM_CLASSE: Record<Tom, string> = {
   neutro: "text-muted",
   atencao: "text-warning",
   grave: "text-danger",
   bom: "text-primary",
+};
+
+/** O anel: preenchido só onde a leitura precisa parar. */
+const TOM_ANEL: Record<Tom, string> = {
+  neutro: "",
+  atencao: "rounded-full bg-[color-mix(in_srgb,var(--warning)_16%,var(--surface))] p-1",
+  grave: "rounded-full bg-[color-mix(in_srgb,var(--danger)_16%,var(--surface))] p-1",
+  bom: "",
+};
+
+/**
+ * E o rótulo textual, para quem NÃO vê a cor nem a forma.
+ *
+ * `sr-only`: não ocupa pixel, e faz o leitor de tela anunciar "atenção:" antes
+ * do título em vez de entregar trinta linhas com o mesmo peso.
+ */
+const TOM_ROTULO: Record<Tom, string | null> = {
+  neutro: null,
+  atencao: "Atenção:",
+  grave: "Grave:",
+  bom: null,
 };
 
 export function Timeline({
@@ -332,16 +368,7 @@ export function Timeline({
         aria-label="Paginação do histórico"
         className="flex flex-wrap items-center justify-between gap-3"
       >
-        {temPaginaAnterior ? (
-          <Link
-            href={`/clientes/${tenantId}?tab=historico`}
-            className="text-small text-primary underline-offset-4 hover:underline"
-          >
-            ← Voltar ao mais recente
-          </Link>
-        ) : (
-          <span />
-        )}
+        {temPaginaAnterior ? <VoltarAoTopo tenantId={tenantId} /> : <span />}
         {/*
           ⚠️ O link só existe quando há mais — e essa é a razão de o `temMais`
           subir da camada de dados em vez de ser adivinhado pelo tamanho da
@@ -350,12 +377,11 @@ export function Timeline({
           erradas metade das vezes.
         */}
         {temMais && proximoCursor ? (
-          <Link
-            href={`/clientes/${tenantId}?tab=historico&ate=${encodeURIComponent(proximoCursor.toISOString())}`}
-            className="text-small text-primary underline-offset-4 hover:underline"
+          <LinkDePagina
+            href={`/clientes/${tenantId}?tab=historico&ate=${encodeURIComponent(`${proximoCursor.ocorridoEm.toISOString()}|${proximoCursor.id}`)}`}
           >
             Ver eventos mais antigos →
-          </Link>
+          </LinkDePagina>
         ) : (
           <p className="text-small text-muted">Este é o começo do registro.</p>
         )}
@@ -365,19 +391,55 @@ export function Timeline({
 }
 
 /**
+ * O link de paginação, com o alvo de toque do design system.
+ *
+ * Texto solto media 21px de altura. Passava no WCAG 2.5.8 pela exceção de
+ * espaçamento — mas passar por exceção não é o mesmo que estar certo, e o resto
+ * do painel usa 44px. `min-h-11` é o token que os outros controles já usam.
+ */
+function LinkDePagina({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex min-h-11 items-center text-small text-primary underline-offset-4 hover:underline"
+    >
+      {children}
+    </Link>
+  );
+}
+
+function VoltarAoTopo({ tenantId }: { tenantId: string }) {
+  return (
+    <LinkDePagina href={`/clientes/${tenantId}?tab=historico`}>
+      ← Voltar ao mais recente
+    </LinkDePagina>
+  );
+}
+
+/**
  * ⚠️ O AVISO QUE IMPEDE A LEITURA FALSA.
  *
- * O registro do que a ASSINATURA fez começou em 11/08/2026 — antes disso o
- * número de assentos era sobrescrito a cada webhook e o anterior deixava de
- * existir. Sem esta frase, uma clínica de 2025 sem eventos de assinatura seria
- * lida como "nunca mexeu no plano", que é falso.
+ * Antes desta funcionalidade, o número de assentos era sobrescrito a cada
+ * webhook e o anterior deixava de existir. Sem esta frase, uma clínica de 2025
+ * sem eventos de assinatura seria lida como "nunca mexeu no plano", que é falso.
+ *
+ * ⚠️ E SEM DATA LITERAL, de propósito. A primeira versão dizia "começou em
+ * 11/08/2026" — a data em que a migration foi ESCRITA. Ela foi aplicada em dev
+ * no dia 13, e em produção ainda não foi: a frase afirmava, com autoridade de
+ * número, uma coisa diferente em cada base. Um aviso que existe para impedir
+ * leitura falsa não pode ele mesmo ser falso.
+ *
+ * Cravar a data de verdade exigiria consultar a `_prisma_migrations` — leitura
+ * de infraestrutura numa tela de produto, para ganhar precisão que ninguém vai
+ * conferir. "Na data em que entrou nesta base" é verdadeiro em qualquer base.
  */
 function AvisoDeInicio() {
   return (
     <p className="text-xs text-muted">
-      O registro do que a assinatura fez (assentos, plano, renovação) começou em{" "}
-      <span className="tabular-nums">11/08/2026</span>. O que aconteceu antes disso
-      não foi guardado.
+      O registro do que a assinatura fez (assentos, plano, renovação) começa na
+      data em que esta funcionalidade entrou <strong>nesta base</strong>. O que
+      aconteceu antes disso não foi guardado — ausência aqui não quer dizer que
+      nada aconteceu.
     </p>
   );
 }
@@ -387,10 +449,16 @@ function LinhaDoEvento({ evento }: { evento: TimelineEvento }) {
 
   return (
     <li className="flex items-start gap-3 py-3">
-      <Icone aria-hidden className={`mt-0.5 size-4 shrink-0 ${TOM_CLASSE[tom]}`} strokeWidth={1.5} />
+      <span className={`mt-0.5 shrink-0 ${TOM_ANEL[tom]}`}>
+        <Icone aria-hidden className={`size-4 ${TOM_CLASSE[tom]}`} strokeWidth={1.5} />
+      </span>
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="text-small text-text">{titulo}</p>
-        {detalhe ? <p className="text-xs text-text-2">{detalhe}</p> : null}
+        {TOM_ROTULO[tom] ? <span className="sr-only">{TOM_ROTULO[tom]}</span> : null}
+        {/* `break-words`: o título pode carregar id ou chave sem espaço (uma
+            referência de caso, uma chave de capacidade), e em 375px string sem
+            espaço estoura o container em vez de quebrar. */}
+        <p className="break-words text-small text-text">{titulo}</p>
+        {detalhe ? <p className="break-words text-xs text-text-2">{detalhe}</p> : null}
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
           <span className="tabular-nums">{HORA.format(evento.ocorridoEm)}</span>
           {/*

@@ -274,7 +274,14 @@ vi.mock("stripe", () => {
         const visiveis = h.assinaturas.filter(
           (a) => !params.status || params.status === "all" || (a.status ?? "active") === params.status,
         );
-        return { data: visiveis.slice(0, params.limit ?? 10).map((a) => ({ id: a.id })) };
+        // O `status` VAI na resposta: o conserto do S8-D pergunta `status: "all"`
+        // e filtra do nosso lado pelos quatro que COBRAM. Um dublê que omitisse
+        // o campo faria o filtro descartar tudo e mediria o mundo errado.
+        return {
+          data: visiveis
+            .slice(0, params.limit ?? 10)
+            .map((a) => ({ id: a.id, status: a.status ?? "active" })),
+        };
       },
 
       retrieve: async (id: string) => {
@@ -1008,15 +1015,26 @@ describe("B82 fechado: 404 no nosso id, assinatura VIVA na conta", () => {
     expect(h.assinaturas.find((a) => a.id === "sub_viva")!.pause_collection).toBeNull();
   });
 
-  it("mais de uma ATIVA no mesmo cliente vai para o Sentry — ambiguidade não cala", async () => {
+  it("mais de uma COBRANDO recusa a suspensão — não escolhe em silêncio", async () => {
     h.assinaturas.push({ id: "sub_outra", pause_collection: null });
 
-    await suspendTenantAction(payloadSuspender());
+    const r = await suspendTenantAction(payloadSuspender());
 
-    // O dublê é o `@sentry/nextjs` cru: o que chega lá é o ERRO capturado.
+    /*
+     * A versão anterior pausava a primeira, avisava o Sentry e SEGUIA: gravava
+     * a suspensão dizendo "cobrança pausada" enquanto a outra continuava
+     * faturando. Qual das duas é a legítima é informação que só quem olha a
+     * conta tem — e recusar deixa a clínica no estado de hoje (com acesso e
+     * sendo cobrada) em vez de sem acesso e cobrada.
+     */
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("inalcançável");
+    expect(r.code).toBe("conflict");
+    expect(suspensoesAbertas()).toHaveLength(0);
+    expect(h.pausasEfetivas).toBe(0);
     expect(
       h.sentry.some(
-        (l) => l.erro instanceof Error && l.erro.message === "multiplas_assinaturas_ativas",
+        (l) => l.erro instanceof Error && l.erro.message === "multiplas_assinaturas_cobrando",
       ),
     ).toBe(true);
   });
@@ -1525,7 +1543,11 @@ describe("B78 fechado: carimbo reusado NÃO produz suspensão que mente", () => 
 });
 
 /* ══════════════════════════════════════════════════════════════════════════
- * ⚠️ ACHADO S8-D — A ASSINATURA VIVA QUE O `status: "active"` NÃO ENXERGA
+ * S8-D FECHADO — A ASSINATURA VIVA QUE O `status: "active"` NÃO ENXERGAVA
+ *
+ * ⚠️ ESTE BLOCO ERA A REPRODUÇÃO DO DEFEITO. Agora prova o conserto: a busca
+ * pergunta `status: "all"` e filtra do NOSSO lado pelos quatro que cobram
+ * (`active`, `trialing`, `past_due`, `unpaid`).
  *
  * O conserto do B82 pergunta pelo CLIENTE quando o nosso `stripeSubId` dá 404,
  * e está certo em perguntar. O filtro é que é estreito: `subscriptions.list`
@@ -1542,7 +1564,7 @@ describe("B78 fechado: carimbo reusado NÃO produz suspensão que mente", () => 
  * Desfecho: clínica SEM acesso e SENDO cobrada. É a D61 pela terceira porta.
  * ══════════════════════════════════════════════════════════════════════════ */
 
-describe("ACHADO S8-D: o cliente inadimplente tem cobrança viva que a busca não vê", () => {
+describe("S8-D fechado: a cobrança viva do inadimplente é encontrada", () => {
   /** Nosso id está defasado; a assinatura que cobra hoje está em `past_due`. */
   function semearInadimplenteComIdDefasado() {
     h.orgs.push({ id: TENANT });
@@ -1551,44 +1573,37 @@ describe("ACHADO S8-D: o cliente inadimplente tem cobrança viva que a busca nã
     h.assinaturas.push({ id: "sub_em_cobranca", pause_collection: null, status: "past_due" });
   }
 
-  it("a busca pergunta ao Stripe SOMENTE por `active`", async () => {
+  it("a busca pergunta ao Stripe por TODOS os status, e filtra do nosso lado", async () => {
     semearInadimplenteComIdDefasado();
     await suspendTenantAction(payloadSuspender());
 
+    // `subscriptions.list` aceita UM status por chamada; pedir os quatro que
+    // cobram seriam quatro chamadas e quatro chances de falhar por um resultado
+    // que cabe numa página.
     const [params] = chamadasDe("subscriptions.list")[0]!.args as [{ status?: string }];
-    expect(params.status).toBe("active");
+    expect(params.status).toBe("all");
   });
 
-  it("a suspensão CONCLUI que não há cobrança — e devolve sucesso", async () => {
-    semearInadimplenteComIdDefasado();
-
-    const r = await suspendTenantAction(payloadSuspender());
-
-    expect(r.ok).toBe(true);
-    if (!r.ok) throw new Error("inalcançável");
-    expect(r.data.cobrancaPausada).toBe(false);
-  });
-
-  it("⚠️ o acesso é cortado e a assinatura em cobrança continua ATIVA na conta", async () => {
+  it("o acesso NÃO é cortado sobre uma cobrança viva", async () => {
     semearInadimplenteComIdDefasado();
     await suspendTenantAction(payloadSuspender());
 
-    // O banco diz suspensa…
     expect(suspensoesAbertas()).toHaveLength(1);
-    // …e o Stripe segue com a régua de cobrança correndo.
-    expect(h.assinaturas[0]!.pause_collection).toBeNull();
-    expect(h.pausasEfetivas).toBe(0);
+    // A régua de cobrança do Stripe PAROU antes de o acesso ser cortado.
+    expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+    expect(h.pausasEfetivas).toBe(1);
   });
 
-  it("⚠️ e o e-mail afirma à clínica que não havia assinatura para pausar", async () => {
+  it("e o e-mail diz a verdade: a cobrança foi pausada", async () => {
     semearInadimplenteComIdDefasado();
     await suspendTenantAction(payloadSuspender());
 
     const paraClinica = h.emails.find((e) => !e.to.endsWith("@zyma.app"))!;
-    expect(paraClinica.text).toContain("Não havia assinatura ativa para pausar");
+    expect(paraClinica.text).toContain("PAUSADA");
+    expect(paraClinica.text).not.toContain("Não havia assinatura ativa para pausar");
   });
 
-  it.fails("S8-D: a cobrança viva em `past_due` é pausada antes de cortar o acesso", async () => {
+  it("S8-D: a cobrança viva em `past_due` é pausada antes de cortar o acesso", async () => {
     semearInadimplenteComIdDefasado();
 
     const r = await suspendTenantAction(payloadSuspender());
@@ -1599,7 +1614,7 @@ describe("ACHADO S8-D: o cliente inadimplente tem cobrança viva que a busca nã
     expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
   });
 
-  it.fails("S8-D: `trialing` (trial que vira cobrança em 14 dias) também é encontrada", async () => {
+  it("S8-D: `trialing` (trial que vira cobrança em 14 dias) também é encontrada", async () => {
     h.orgs.push({ id: TENANT });
     h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasada" });
     h.assinaturas.push({ id: "sub_trial", pause_collection: null, status: "trialing" });
@@ -1607,6 +1622,19 @@ describe("ACHADO S8-D: o cliente inadimplente tem cobrança viva que a busca nã
     await suspendTenantAction(payloadSuspender());
 
     expect(h.assinaturas[0]!.pause_collection).toEqual({ behavior: "void" });
+  });
+
+  it("mas `canceled` NÃO é encontrada — ela não cobra, e pausar não faria sentido", async () => {
+    h.orgs.push({ id: TENANT });
+    h.subs.push({ tenantId: TENANT, stripeSubId: "sub_defasada" });
+    h.assinaturas.push({ id: "sub_morta", pause_collection: null, status: "canceled" });
+
+    const r = await suspendTenantAction(payloadSuspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error("inalcançável");
+    expect(r.data.cobrancaPausada).toBe(false);
+    expect(h.pausasEfetivas).toBe(0);
   });
 
   it("a assinatura ATIVA continua sendo encontrada — o conserto do B82 não regride", async () => {
@@ -1622,7 +1650,7 @@ describe("ACHADO S8-D: o cliente inadimplente tem cobrança viva que a busca nã
 });
 
 /* ══════════════════════════════════════════════════════════════════════════
- * ⚠️ ACHADO S8-E — A LINHA DA DÚVIDA APONTA PARA A ASSINATURA ERRADA
+ * S8-E FECHADO — A LINHA DA DÚVIDA APONTAVA PARA A ASSINATURA ERRADA
  *
  * O B83 fez o ramo de falha do Stripe gravar `tenant.suspension_partial` com
  * `cobrancaPausada: "indeterminado"`. A linha existe para alguém CONFERIR a
@@ -1637,7 +1665,7 @@ describe("ACHADO S8-D: o cliente inadimplente tem cobrança viva que a busca nã
  * fecha o caso. A viva fica pausada em silêncio.
  * ══════════════════════════════════════════════════════════════════════════ */
 
-describe("ACHADO S8-E: a dúvida é registrada sobre o id que NÃO foi tocado", () => {
+describe("S8-E fechado: a dúvida nomeia o id que a operação tocou", () => {
   /** 404 no nosso id, `sub_viva` encontrada, e a SEGUNDA escrita dá timeout. */
   async function timeoutNaSegundaEscrita() {
     h.orgs.push({ id: TENANT });
@@ -1681,21 +1709,14 @@ describe("ACHADO S8-E: a dúvida é registrada sobre o id que NÃO foi tocado", 
     expect(meta.cobrancaPausada).toBe("indeterminado");
   });
 
-  it("⚠️ mas o `stripeSubId` da linha é o DEFASADO, e não o que pode ter sido pausado", async () => {
-    await timeoutNaSegundaEscrita();
-
-    const meta = trilhaDe("tenant.suspension_partial")[0]!.metadata as Record<string, unknown>;
-    expect(meta.stripeSubId).toBe("sub_defasada");
-  });
-
-  it.fails("S8-E: a dúvida nomeia a assinatura que a operação de fato tocou", async () => {
+  it("S8-E: a dúvida nomeia a assinatura que a operação de fato tocou", async () => {
     await timeoutNaSegundaEscrita();
 
     const meta = trilhaDe("tenant.suspension_partial")[0]!.metadata as Record<string, unknown>;
     expect(meta.stripeSubId).toBe("sub_viva");
   });
 
-  it.fails("S8-E: o Sentry também recebe o id certo", async () => {
+  it("S8-E: o Sentry também recebe o id certo", async () => {
     await timeoutNaSegundaEscrita();
 
     const contextos = JSON.stringify(h.sentry.map((s) => s.contexto));

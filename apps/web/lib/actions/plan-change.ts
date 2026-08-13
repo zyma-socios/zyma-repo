@@ -12,6 +12,7 @@ import {
   previewPlanChange,
   type PlanChangePreview,
 } from "@/lib/plan-change";
+import { eventoDePlano } from "@/lib/subscription-events";
 import { captureIssue, log } from "@/lib/observability";
 
 /**
@@ -294,12 +295,27 @@ export async function confirmPlanChange(input: unknown): Promise<ActionResult> {
      * Se aquela guarda cair, esta escrita vira um bug de cobrança.
      */
     try {
-      await withTenant(ctx.tenantId, (tx) =>
-        tx.subscription.update({
-          where: { tenantId: ctx.tenantId },
+      await withTenant(ctx.tenantId, async (tx) => {
+        // CAS pelo plano ANTIGO: se outra escrita chegou primeiro, esta não casa
+        // linha e não grava um evento com um `de` que já não é verdade.
+        const trocou = await tx.subscription.updateMany({
+          where: { tenantId: ctx.tenantId, plan: subscription.plan },
           data: { plan: toPlan, billingInterval: interval },
-        }),
-      );
+        });
+        if (trocou.count === 0) return;
+        /*
+         * O evento da linha do tempo (Sprint 10) nasce AQUI pelo mesmo motivo
+         * que o de assentos nasce no `syncSeatQuantity`: esta escrita otimista
+         * chega ANTES do webhook, e quando ele chega o diff dele já está vazio.
+         * Ver o docblock de `lib/subscription-events.ts`.
+         */
+        await tx.subscriptionEvent.create({
+          data: {
+            tenantId: ctx.tenantId,
+            ...eventoDePlano({ de: subscription.plan, para: toPlan, motivo: "zyma.plan_change" }),
+          },
+        });
+      });
     } catch (error) {
       void captureIssue(log.planChange, "escrita otimista do plano falhou", error, {
         intentId: intent.id,

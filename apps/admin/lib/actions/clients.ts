@@ -23,6 +23,7 @@ import {
   type EntitlementsResult,
   type OrganizationDetail,
   type ReadOrganizationsResult,
+  type TimelineCursor,
   type TimelinePagina,
   type UsageCounterSummary,
 } from "@/lib/business-data-access";
@@ -373,10 +374,19 @@ export async function getClientTimeline(
    * começo da lista em vez de derrubar a página — mesma disciplina dos
    * parâmetros de lista, e o pior desfecho é ver a primeira página de novo.
    */
-  let antesDe: Date | undefined;
+  /*
+   * O cursor é o PAR `data|id`, serializado com uma barra vertical. Data sozinha
+   * perdia evento quando dois empatavam no instante exato da borda da página —
+   * ver o docblock de `TimelineCursor`.
+   *
+   * Formato malformado (link velho de quando o cursor era só a data, URL
+   * digitada à mão) cai na primeira página em vez de derrubar a tela.
+   */
+  let antesDe: TimelineCursor | undefined;
   if (typeof rawAte === "string" && rawAte.length > 0) {
-    const t = Date.parse(rawAte);
-    if (!Number.isNaN(t)) antesDe = new Date(t);
+    const [iso, id] = rawAte.split("|");
+    const t = iso ? Date.parse(iso) : Number.NaN;
+    if (!Number.isNaN(t) && id) antesDe = { ocorridoEm: new Date(t), id };
   }
 
   try {
@@ -384,7 +394,7 @@ export async function getClientTimeline(
       adminUserId: ctx.adminUserId,
       action: "client.timeline_viewed",
       targetTenantId: parsed.data.tenantId,
-      metadata: { antesDe: antesDe?.toISOString() ?? null },
+      metadata: { antesDe: antesDe?.ocorridoEm.toISOString() ?? null },
     });
     const pagina = await readClientTimeline({ tenantId: parsed.data.tenantId, antesDe });
     return { ok: true, data: pagina };

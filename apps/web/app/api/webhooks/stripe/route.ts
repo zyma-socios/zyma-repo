@@ -162,8 +162,21 @@ export async function POST(req: NextRequest) {
        * mesmo evento bate no unique da PK e reverte tudo, então não existe
        * caminho em que a linha do tempo ganhe duplicata.
        */
+      /*
+       * ⚠️ A LINHA `INCOMPLETE` DO CHECKOUT NÃO CONTA COMO "JÁ TINHA ASSINATURA".
+       *
+       * `startCheckout` cria uma linha provisória (status INCOMPLETE, sem
+       * `stripeSubId`) só para guardar o customer. Quando o checkout conclui, o
+       * `existing` não é nulo — e o diff produzia "status incompleta → em teste"
+       * em vez de "assinou o plano X". O evento que interessa a quem lê a ficha
+       * é o segundo.
+       *
+       * A condição é estreita de propósito: INCOMPLETE **e sem assinatura no
+       * Stripe** é, por construção, a linha do checkout que ainda não completou.
+       */
+      const soPlaceholder = existing?.status === "INCOMPLETE" && existing.stripeSubId === null;
       const eventos = derivarEventosDaAssinatura({
-        anterior: existing
+        anterior: existing && !soPlaceholder
           ? {
               status: existing.status,
               plan: existing.plan,

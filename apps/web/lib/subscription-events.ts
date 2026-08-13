@@ -90,6 +90,72 @@ function linha(
   };
 }
 
+/**
+ * ⚠️ O DIFF SOZINHO NÃO BASTA — E ISSO É O DEFEITO QUE O GATE ACHOU.
+ *
+ * O `apps/web` escreve a NOSSA cópia ANTES de o webhook chegar, em três lugares:
+ *
+ *   • `syncSeatQuantity` grava `quantity` logo depois de avisar o Stripe;
+ *   • a "escrita otimista do plano" da troca de plano grava `plan`/`interval`;
+ *   • o checkout cria a linha `INCOMPLETE`.
+ *
+ * Quando o webhook chega, segundos depois, o estado anterior JÁ É o novo. O diff
+ * sai vazio e o evento nunca nasce. Ou seja: os três tipos que dependem de ação
+ * da própria clínica — comprar assento, trocar de plano, assinar — estavam
+ * mortos, e comprar assento é a frase literal que originou este sprint.
+ *
+ * O CONSERTO é emitir o evento ONDE A MUDANÇA É CONHECIDA. Quem escreve a cópia
+ * local já tem `de` e `para` na mão (o `syncSeatQuantity` até grava os dois num
+ * `auditLog`), então não precisa que ninguém redescubra depois.
+ *
+ * E os dois caminhos NÃO se duplicam, pela mesma propriedade que causou o bug:
+ * depois que a cópia local muda, o diff do webhook não vê diferença nenhuma. Se
+ * a escrita local falhar, o webhook vê o diff e registra. Exatamente um dos dois
+ * grava, sempre — a idempotência sai de graça.
+ *
+ * O diff continua sendo a rede de segurança do que só o Stripe sabe: falha de
+ * pagamento, cancelamento pelo dashboard dele, renovação de ciclo.
+ */
+export function eventoDeAssentos(input: {
+  de: number;
+  para: number;
+  motivo: string;
+}): Omit<EventoDerivado, "stripeEventId" | "stripeEventType"> & {
+  stripeEventId: string | null;
+  stripeEventType: string | null;
+} {
+  return {
+    kind: "ASSENTOS_ALTERADOS",
+    fromQuantity: input.de,
+    toQuantity: input.para,
+    fromPlan: null,
+    toPlan: null,
+    fromStatus: null,
+    toStatus: null,
+    // Sem evento do Stripe: a origem foi uma ação NOSSA, e mentir um `evt_` aqui
+    // mandaria quem investiga procurar no dashboard uma linha que não existe.
+    stripeEventId: null,
+    stripeEventType: input.motivo,
+    occurredAt: new Date(),
+  };
+}
+
+/** O mesmo, para a troca de plano confirmada do nosso lado. */
+export function eventoDePlano(input: {
+  de: PlanId | null;
+  para: PlanId;
+  motivo: string;
+}): ReturnType<typeof eventoDeAssentos> {
+  return {
+    ...eventoDeAssentos({ de: 0, para: 0, motivo: input.motivo }),
+    kind: "PLANO_ALTERADO",
+    fromQuantity: null,
+    toQuantity: null,
+    fromPlan: input.de,
+    toPlan: input.para,
+  };
+}
+
 export function derivarEventosDaAssinatura(input: {
   anterior: EstadoAnterior | null;
   snapshot: BillingSubscriptionSnapshot;

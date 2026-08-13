@@ -1241,19 +1241,44 @@ export async function retomarCobrancaDaAssinatura(input: {
  * sem pausar — "não achamos assinatura" e "o cliente não existe" são fatos
  * diferentes, e quem ler a trilha daqui a um ano precisa dos dois.
  */
+/*
+ * ⚠️ "ATIVA" NO STRIPE NÃO É "COBRANDO" — E A DIFERENÇA CAI JUSTO NO CASO MAIS
+ * COMUM DESTA FEATURE.
+ *
+ * A primeira versão perguntava `status: "active"`. Só que no Stripe `trialing`,
+ * `past_due` e `unpaid` são status DIFERENTES de `active`, e os três seguem
+ * gerando fatura. Com o nosso id defasado e a assinatura em atraso, a busca
+ * voltava vazia, a suspensão concluía "não havia assinatura para pausar",
+ * cortava o acesso — e a clínica continuava sendo cobrada.
+ *
+ * A coincidência é o que torna isto grave em vez de teórico: `INADIMPLENCIA` é
+ * um dos seis motivos de suspensão, e clínica inadimplente está em `past_due`
+ * por definição. O único caso que o filtro errava era o caminho mais provável
+ * da feature inteira — e o e-mail ainda diria a ela "não havia assinatura ativa
+ * para pausar", que é o oposto do que estaria acontecendo na fatura.
+ *
+ * `incomplete` e `incomplete_expired` ficam de fora porque não cobram: são
+ * checkout que nunca completou. `canceled` e `paused` também não.
+ */
+const STATUS_QUE_COBRAM = new Set(["active", "trialing", "past_due", "unpaid"]);
+
 export async function acharAssinaturaAtivaDoCliente(
   stripeCustomerId: string,
 ): Promise<{ stripeSubId: string | null; varias: boolean; clienteInexistente: boolean }> {
   const stripe = getStripe();
   try {
+    // `status: "all"` e o filtro do nosso lado — a API aceita UM status por
+    // chamada, e quatro chamadas seriam quatro chances de falhar por um
+    // resultado que cabe numa página.
     const lista = await stripe.subscriptions.list({
       customer: stripeCustomerId,
-      status: "active",
-      limit: 3,
+      status: "all",
+      limit: 20,
     });
+    const cobrando = lista.data.filter((a) => STATUS_QUE_COBRAM.has(a.status));
     return {
-      stripeSubId: lista.data[0]?.id ?? null,
-      varias: lista.data.length > 1,
+      stripeSubId: cobrando[0]?.id ?? null,
+      varias: cobrando.length > 1,
       clienteInexistente: false,
     };
   } catch (error) {

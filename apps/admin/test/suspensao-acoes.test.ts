@@ -740,7 +740,11 @@ describe("clínica sem assinatura", () => {
       if (id === "sub_1") throw erroStripe({ code: "resource_missing", statusCode: 404 });
       return { id, pause_collection: { behavior: "void" } };
     });
-    h.handlers.set("subscriptions.list", async () => ({ data: [{ id: "sub_nova" }] }));
+    // ⚠️ COM `status`: a busca filtra pelos quatro que COBRAM, e um dublê sem o
+    // campo mediria um mundo onde o filtro não existe.
+    h.handlers.set("subscriptions.list", async () => ({
+      data: [{ id: "sub_nova", status: "active" }],
+    }));
     h.handlers.set("subscriptions.retrieve", async (args) => ({
       id: (args as [string])[0],
       pause_collection: { behavior: "void" },
@@ -807,24 +811,83 @@ describe("clínica sem assinatura", () => {
     expect(h.suspendTenantArgs).toHaveLength(0);
   });
 
-  /** Mais de uma ativa é ambiguidade que ninguém deve descobrir só no Stripe. */
-  it("duas assinaturas ATIVAS no mesmo cliente vão para o Sentry", async () => {
+  /*
+   * ⚠️ Ambiguidade PARA a operação — não escolhe em silêncio.
+   *
+   * A versão anterior pausava a primeira, avisava o Sentry e SEGUIA: gravava a
+   * suspensão afirmando que a cobrança tinha sido pausada enquanto a outra
+   * continuava faturando. Qual das duas é a legítima é informação que só quem
+   * olha a conta tem.
+   */
+  it("duas assinaturas COBRANDO recusam a suspensão, e nada é alterado", async () => {
     h.handlers.set("subscriptions.update", async (args) => {
       const [id] = args as [string];
       if (id === "sub_1") throw erroStripe({ code: "resource_missing", statusCode: 404 });
       return { id, pause_collection: { behavior: "void" } };
     });
     h.handlers.set("subscriptions.list", async () => ({
-      data: [{ id: "sub_nova" }, { id: "sub_outra" }],
+      data: [
+        { id: "sub_nova", status: "active" },
+        { id: "sub_outra", status: "past_due" },
+      ],
     }));
     h.handlers.set("subscriptions.retrieve", async (args) => ({
       id: (args as [string])[0],
       pause_collection: { behavior: "void" },
     }));
 
-    await suspendTenantAction(suspender());
+    const r = await suspendTenantAction(suspender());
 
-    expect(h.sentry.some((l) => l.mensagem.includes("mais de uma assinatura ATIVA"))).toBe(true);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("conflict");
+    // Banco INTOCADO: a clínica segue com acesso e sendo cobrada — ruim, mas
+    // conhecido — em vez de sem acesso e cobrada.
+    expect(h.suspendTenantArgs).toHaveLength(0);
+    expect(h.sentry.some((l) => l.mensagem.includes("mais de uma assinatura COBRANDO"))).toBe(true);
+  });
+
+  /*
+   * O caso que o filtro `status: "active"` deixava passar, e que é o CAMINHO
+   * MAIS PROVÁVEL da feature: `INADIMPLENCIA` é um dos seis motivos, e clínica
+   * inadimplente está em `past_due` — que cobra igual e não é `active`.
+   */
+  it("assinatura em `past_due` conta como cobrando — e é pausada", async () => {
+    h.handlers.set("subscriptions.update", async (args) => {
+      const [id] = args as [string];
+      if (id === "sub_1") throw erroStripe({ code: "resource_missing", statusCode: 404 });
+      return { id, pause_collection: { behavior: "void" } };
+    });
+    h.handlers.set("subscriptions.list", async () => ({
+      data: [{ id: "sub_atrasada", status: "past_due" }],
+    }));
+    h.handlers.set("subscriptions.retrieve", async (args) => ({
+      id: (args as [string])[0],
+      pause_collection: { behavior: "void" },
+    }));
+
+    const r = await suspendTenantAction(suspender({ reason: "INADIMPLENCIA" }));
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.cobrancaPausada).toBe(true);
+    expect(h.suspendTenantArgs[0]!.stripeSubId).toBe("sub_atrasada");
+  });
+
+  it("assinatura CANCELADA no cliente não conta — não há o que pausar", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ code: "resource_missing", statusCode: 404 });
+    });
+    h.handlers.set("subscriptions.list", async () => ({
+      data: [{ id: "sub_morta", status: "canceled" }],
+    }));
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.cobrancaPausada).toBe(false);
+    expect(h.suspendTenantArgs[0]!.stripeSubId).toBeNull();
   });
 
   it("clínica que não existe mais é 404, e o Stripe não é chamado", async () => {

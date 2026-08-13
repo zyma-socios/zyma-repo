@@ -111,13 +111,28 @@ vi.mock("@repo/db", () => {
       select?: unknown;
     }) => {
       h.consultas.push({ tabela: campoData, where, take });
-      const corte = (where[campoData] as { lt?: Date } | undefined)?.lt;
+      /*
+       * ⚠️ ACEITA `lt` E `lte`, e a diferença é o conserto do S10-A.
+       *
+       * O dublê nasceu só com `lt` porque era o que a produção usava — e era
+       * justamente o operador estrito que fazia o gêmeo da borda evaporar. O
+       * conserto trocou para `lte` no banco (trazendo os empates de volta) com o
+       * corte fino por `(data, id)` na memória. Um dublê que só entendesse `lt`
+       * mediria o mundo antigo e daria verde ao defeito.
+       */
+      const faixa = where[campoData] as { lt?: Date; lte?: Date } | undefined;
+      const corte = faixa?.lt ?? faixa?.lte;
+      const inclusivo = faixa?.lte !== undefined;
       const acoes = (where.action as { in?: string[] } | undefined)?.in;
 
       const filtradas = (linhas() as Record<string, unknown>[])
         .filter((l) => l[campoTenant] === where[campoTenant])
         .filter((l) => (acoes ? acoes.includes(l.action as string) : true))
-        .filter((l) => (corte ? (l[campoData] as Date).getTime() < corte.getTime() : true))
+        .filter((l) => {
+          if (!corte) return true;
+          const t = (l[campoData] as Date).getTime();
+          return inclusivo ? t <= corte.getTime() : t < corte.getTime();
+        })
         .sort((a, b) => (b[campoData] as Date).getTime() - (a[campoData] as Date).getTime());
 
       return filtradas.slice(0, take);
@@ -141,6 +156,9 @@ vi.mock("@repo/db", () => {
 });
 
 const { TIMELINE_PAGINA, readClientTimeline } = await import("@/lib/business-data-access");
+type TimelineCursor = NonNullable<
+  Awaited<ReturnType<typeof readClientTimeline>>["proximoCursor"]
+>;
 
 /* ══════════════════════════════════════════════════════════════════════════
  * FIXTURES
@@ -200,7 +218,7 @@ function pedido(createdAt: Date, over: Partial<LinhaPedido> = {}): LinhaPedido {
 /** Percorre a paginação até o fim, como a aba faz, e devolve TODOS os ids. */
 async function varrerTudo(maxPaginas = 10): Promise<{ ids: string[]; paginas: number }> {
   const ids: string[] = [];
-  let cursor: Date | undefined;
+  let cursor: TimelineCursor | undefined;
   let paginas = 0;
 
   for (let i = 0; i < maxPaginas; i++) {
@@ -240,7 +258,10 @@ describe("1. A janela e o `+1`: o que a função acerta", () => {
 
     const pagina = await readClientTimeline({ tenantId: TENANT });
     expect(pagina.temMais).toBe(true);
-    expect(pagina.proximoCursor).toEqual(emT(-(TIMELINE_PAGINA - 1) * 1000));
+    // O cursor é o PAR `(data, id)` desde o conserto do S10-A — data sozinha era
+    // exatamente o que perdia o gêmeo da borda.
+    expect(pagina.proximoCursor?.ocorridoEm).toEqual(emT(-(TIMELINE_PAGINA - 1) * 1000));
+    expect(pagina.proximoCursor?.id).toBeTypeOf("string");
   });
 
   it("cada fonte busca PAGINA+1, nunca a tabela inteira", async () => {
@@ -276,15 +297,24 @@ describe("1. A janela e o `+1`: o que a função acerta", () => {
 });
 
 /* ══════════════════════════════════════════════════════════════════════════
- * 2. ⚠️ ACHADO S10-A — O EMPATE NA FRONTEIRA DA PÁGINA
+ * 2. S10-A FECHADO — O EMPATE NA FRONTEIRA DA PÁGINA
  *
- * O cursor é `proximoCursor = ocorridoEm do ÚLTIMO item da página`, e a página
- * seguinte busca `< cursor` (ESTRITO). Quando o item 25 e o item 26 dividem o
- * mesmo instante, o 26 não é `< 25` — ele some, e `temMais` da página seguinte
- * responde `false`. A aba diz "acabou" sobre um histórico que continua.
+ * ⚠️ ESTE BLOCO ERA A REPRODUÇÃO DO DEFEITO. Agora é a prova do conserto, e o
+ * histórico fica porque ele explica o que o cursor composto compra.
+ *
+ * O DEFEITO: o cursor era só `ocorridoEm` do último item da página, e a página
+ * seguinte buscava `< cursor` (ESTRITO). Quando o item 25 e o 26 dividiam o
+ * mesmo instante — um webhook que carrega dois fatos —, o 26 não era `< 25`.
+ * Ele evaporava, e `temMais` da página seguinte respondia `false`: a aba dizia
+ * "acabou" sobre um histórico que continuava.
+ *
+ * O CONSERTO: cursor `(data, id)`. O banco corta frouxo (`lte`, trazendo os
+ * empates de volta) e o corte fino acontece na memória contra o par completo,
+ * que é único por construção. Frouxar sem o par teria trocado a perda pela
+ * repetição — e há teste para os dois lados.
  * ══════════════════════════════════════════════════════════════════════════ */
 
-describe("2. ACHADO S10-A: empate de instante na fronteira da página", () => {
+describe("2. S10-A fechado: empate de instante na fronteira da página", () => {
   /**
    * 24 fatos distintos + DOIS no mesmo milissegundo, exatamente na dobra.
    *
@@ -318,28 +348,42 @@ describe("2. ACHADO S10-A: empate de instante na fronteira da página", () => {
     const pagina = await readClientTimeline({ tenantId: TENANT });
     expect(pagina.eventos).toHaveLength(TIMELINE_PAGINA);
     expect(pagina.temMais).toBe(true);
-    expect(pagina.proximoCursor).toEqual(instante);
+    expect(pagina.proximoCursor?.ocorridoEm).toEqual(instante);
+    // O `id` no cursor é o que distingue os dois gêmeos — sem ele, a página 2
+    // não teria como saber QUAL dos dois já foi mostrado.
+    expect(pagina.proximoCursor?.id).toMatch(/^assinatura:/);
 
     const gemeosNaPagina = pagina.eventos.filter((e) => e.dados.stripeEventId === "evt_gemeo");
     expect(gemeosNaPagina).toHaveLength(1);
   });
 
-  it("⚠️ a página 2 volta VAZIA e dizendo que acabou — o gêmeo evaporou", async () => {
+  it("a página 2 TRAZ o segundo gêmeo — ele não evapora mais", async () => {
     const instante = semearEmpateNaDobra();
     const p1 = await readClientTimeline({ tenantId: TENANT });
 
     const p2 = await readClientTimeline({ tenantId: TENANT, antesDe: p1.proximoCursor! });
 
-    // O comportamento OBSERVADO hoje, fixado para o conserto ter o que virar.
-    expect(p2.eventos).toHaveLength(0);
-    expect(p2.temMais).toBe(false);
-    // E a causa, sem intermediários: o `lt` é estrito sobre o instante empatado.
+    expect(p2.eventos).toHaveLength(1);
+    expect(p2.eventos[0]!.dados.stripeEventId).toBe("evt_gemeo");
+    // E a causa do conserto, sem intermediários: o corte no banco virou
+    // INCLUSIVO, para os empates voltarem e serem filtrados pelo par completo.
     const daAssinatura = h.consultas.filter((c) => c.tabela === "occurredAt").at(-1)!;
-    const corte = daAssinatura.where as { occurredAt: { lt: Date } };
-    expect(corte.occurredAt.lt).toEqual(instante);
+    const corte = daAssinatura.where as { occurredAt: { lte?: Date } };
+    expect(corte.occurredAt.lte).toEqual(instante);
   });
 
-  it.fails(
+  it("e NÃO repete: o gêmeo da página 1 não volta na página 2", async () => {
+    semearEmpateNaDobra();
+    const p1 = await readClientTimeline({ tenantId: TENANT });
+    const p2 = await readClientTimeline({ tenantId: TENANT, antesDe: p1.proximoCursor! });
+
+    // O outro lado da moeda: frouxar o corte sem comparar o `id` teria trocado
+    // a perda pela repetição, que é igualmente errado numa linha do tempo.
+    const idsP1 = new Set(p1.eventos.map((e) => e.id));
+    for (const e of p2.eventos) expect(idsP1.has(e.id)).toBe(false);
+  });
+
+  it(
     "S10-A: nenhum evento some entre páginas (varredura completa == banco completo)",
     async () => {
       semearEmpateNaDobra();
@@ -351,7 +395,7 @@ describe("2. ACHADO S10-A: empate de instante na fronteira da página", () => {
     },
   );
 
-  it.fails("S10-A: o fato perdido é o segundo gêmeo, nomeado", async () => {
+  it("S10-A: os DOIS gêmeos aparecem na varredura completa", async () => {
     semearEmpateNaDobra();
     const { ids } = await varrerTudo();
 
@@ -371,7 +415,10 @@ describe("2. ACHADO S10-A: empate de instante na fronteira da página", () => {
     h.trilha.push(trilha(instante));
 
     const { ids } = await varrerTudo();
-    expect(ids).toHaveLength(TIMELINE_PAGINA); // 26 linhas no banco, 25 vistas
+    // 26 linhas no banco, 26 vistas. O par `(data, id)` é comparável ENTRE
+    // fontes porque o id normalizado carrega o prefixo da fonte.
+    expect(ids).toHaveLength(TIMELINE_PAGINA + 1);
+    expect(new Set(ids).size).toBe(TIMELINE_PAGINA + 1);
   });
 
   it("empate FORA da dobra não perde nada — o defeito é da fronteira, não do empate", async () => {

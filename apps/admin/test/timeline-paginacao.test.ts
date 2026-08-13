@@ -84,29 +84,56 @@ vi.mock("server-only", () => ({}));
  * Postgres o aplicaria: estritamente menor.
  */
 vi.mock("@repo/db", () => {
-  const janela = <T>(linhas: T[], data: (l: T) => Date, lt: Date | undefined, take: number) =>
+  /*
+   * ⚠️ ACEITA `lt` E `lte`. O dublê nasceu só com `lt` porque era o operador da
+   * produção — e era ele que perdia o gêmeo da borda. O conserto trocou para
+   * `lte` no banco, com o corte fino por `(data, id)` na memória; um dublê que
+   * só entendesse `lt` mediria o mundo antigo e daria verde ao defeito.
+   */
+  const janela = <T>(
+    linhas: T[],
+    data: (l: T) => Date,
+    faixa: { lt?: Date; lte?: Date } | undefined,
+    take: number,
+  ) =>
     linhas
-      .filter((l) => (lt ? data(l).getTime() < lt.getTime() : true))
+      .filter((l) => {
+        const t = data(l).getTime();
+        if (faixa?.lte) return t <= faixa.lte.getTime();
+        if (faixa?.lt) return t < faixa.lt.getTime();
+        return true;
+      })
       .sort((a, b) => data(b).getTime() - data(a).getTime())
       .slice(0, take);
+
+  /** A forma do `findMany` que o dublê precisa entender. */
+  type Consulta = {
+    where: {
+      targetTenantId?: string;
+      tenantId?: string;
+      createdAt?: { lt?: Date; lte?: Date };
+      occurredAt?: { lt?: Date; lte?: Date };
+    };
+    take: number;
+  };
 
   return {
     prisma: {
       adminAuditLog: {
-        findMany: async ({ where, take }: any) =>
+        findMany: async ({ where, take }: Consulta) =>
           janela(
             h.trilha.filter((l) => l.targetTenantId === where.targetTenantId),
             (l) => l.createdAt,
-            where.createdAt?.lt,
+            where.createdAt,
             take,
           ),
       },
       subscriptionEvent: {
-        findMany: async ({ where, take }: any) =>
+        findMany: async ({ where, take }: Consulta) =>
           janela(
             h.assinatura.filter((l) => l.tenantId === where.tenantId),
             (l) => l.occurredAt,
-            where.occurredAt?.lt,
+            where.occurredAt,
             take,
           ),
       },
