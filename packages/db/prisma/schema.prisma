@@ -1854,6 +1854,158 @@ model AdminAuditLog {
 ///
 /// ⚠️ A tabela-irmã `AnnouncementRead` NÃO herda esta exceção: ela guarda
 /// `userId`, que é dado de tenant, e entra na RLS como o resto do app.
+/// ─────────── Financeiro DA ZYMA — Sprint 9, D68 ───────────
+///
+/// ⚠️ LEIA O NOME COM ATENÇÃO ANTES DE MEXER: isto NÃO é o financeiro da
+/// clínica. Aquele existe, chama-se `FinanceTransaction`/`FinanceAccount`/
+/// `FinanceCategory`, é por `tenantId` e vive sob RLS. Este é o da EMPRESA:
+/// quanto a Zyma gastou, quanto entrou, quanto sobrou. Mesma palavra, domínios
+/// opostos — misturar os dois seria juntar o caixa da empresa com o caixa dos
+/// clientes.
+///
+/// Global de propósito, como o `Announcement`: sem `tenantId`, sem RLS. Não há
+/// tenant a isolar, porque o dado não é de tenant nenhum. Quem NÃO pode chegar
+/// aqui é o `zyma_app` — o runtime da clínica não tem nada que ver com a
+/// contabilidade da Zyma —, e isso é REVOGADO na migration, porque o
+/// `ALTER DEFAULT PRIVILEGES` de `20260721000001` concede tudo por padrão.
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// CUSTO É FLUXO DE EVENTOS, NÃO VALOR MENSAL
+///
+/// O pedido do dono, literal (07/08/2026): crédito de IA pode acabar no meio do
+/// mês e exigir nova recarga, e CADA RECARGA precisa de motivo, valor e data.
+/// Modelar como "custo do mês" apagaria exatamente isso — três recargas em
+/// agosto são TRÊS LINHAS aqui, e o agregado mensal é leitura, nunca fonte.
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// DUAS DATAS, E A DIVERGÊNCIA ENTRE ELAS É O PRODUTO
+///
+/// `competenceDate` alimenta o DRE (regime de competência: a despesa pertence
+/// ao mês em que o serviço foi consumido) e `cashDate` alimenta o DFC (regime
+/// de caixa: ao mês em que o dinheiro saiu). Com crédito PRÉ-PAGO as duas
+/// divergem por construção: uma recarga feita em agosto e consumida em setembro
+/// cai em meses diferentes nos dois relatórios.
+///
+/// Não é preciosismo contábil — é o que faz o DFC responder "sobrou dinheiro?"
+/// e o DRE responder "o negócio dá lucro?". Com receita mensal e custo pré-pago,
+/// as duas perguntas têm respostas diferentes, e decidir repasse precisa das
+/// duas. Uma data só apagaria uma das respostas.
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// ⚠️ RECARGA É DESPESA. CONSUMO MEDIDO NÃO É.
+///
+/// O `AiUsageEvent` mede CONSUMO — quantas consultas de IA rodaram. Isso é
+/// queima de estoque pré-pago, e serve para ver quanto do crédito já foi. NÃO
+/// vira lançamento aqui: o dinheiro saiu quando a recarga foi paga, e ele já
+/// está registrado como `IA_RECARGA`. Somar os dois contaria a mesma despesa
+/// duas vezes — e é a "otimização" mais provável de alguém tentar um dia.
+/// (Decisão do dono, 13/08/2026, na abertura do sprint 9.)
+model CompanyLedgerEntry {
+  id String @id @default(cuid())
+
+  kind     LedgerEntryKind
+  category LedgerCategory
+
+  /// SEMPRE POSITIVO — quem dá o sinal é o `kind`. Guardar valor negativo
+  /// convidaria a somar tudo numa coluna só e perder a distinção entre "recebi
+  /// menos" e "gastei mais", que são fatos diferentes na margem.
+  amountCents Int
+  currency    String @default("BRL")
+
+  /// O MOTIVO, em texto livre — e aqui ele é legítimo: foi o pedido explícito
+  /// do dono ("cada recarga registrada com motivo"). Diferente da
+  /// `AdminAuditLog`, esta tabela não é append-only imutável e não guarda dado
+  /// de paciente; é o livro-caixa da própria empresa.
+  description String?
+  /// Fornecedor (Anthropic, BRy, Neon…). Texto: a lista muda mais rápido que
+  /// uma migration, e errar o nome aqui não quebra nada.
+  supplier String?
+
+  /// DRE — quando o serviço foi consumido.
+  competenceDate DateTime
+  /// DFC — quando o dinheiro entrou ou saiu.
+  cashDate       DateTime
+
+  source LedgerSource @default(MANUAL)
+
+  /// A fatura do Stripe que originou a receita. ÚNICO: reprocessar a mesma
+  /// fatura não pode virar receita em dobro — é a mesma disciplina de
+  /// idempotência do `StripeEvent`, e aqui o erro seria contado em dinheiro.
+  externalRef String? @unique
+  /// `test` ou `live` — de qual MODO da chave veio. Receita de teste exibida
+  /// sem aviso é o pior tipo de número errado: o que ninguém desconfia.
+  stripeMode  String?
+
+  /// ESTORNO em vez de DELETE, pela mesma régua da D51 ("desativar em vez de
+  /// deletar"). Livro-caixa em que se apaga linha não serve para transparência
+  /// entre sócios — o certo é estornar e lançar de novo, deixando os dois
+  /// registros. Por isso o GRANT do painel é UPDATE por COLUNA, só destes dois.
+  voidedAt   DateTime?
+  voidReason String?
+
+  createdByAdminId String
+  createdAt        DateTime @default(now())
+
+  @@index([competenceDate])
+  @@index([cashDate])
+  @@index([kind, competenceDate])
+}
+
+/// Receita ou custo. O sinal do valor sai daqui, nunca do número.
+enum LedgerEntryKind {
+  RECEITA
+  CUSTO
+}
+
+/// Vocabulário FECHADO de categoria — mesma régua da D62. Categoria digitada à
+/// mão vira "infra", "Infra", "infraestrutura" em três meses, e aí nenhum
+/// relatório soma o que deveria.
+enum LedgerCategory {
+  /// Receita de assinatura (vem do Stripe, faturas pagas).
+  ASSINATURA
+  /// Recarga de crédito de IA — o caso que originou o modelo.
+  IA_RECARGA
+  /// Crédito de assinatura ICP-Brasil (BRy).
+  ICP_BRY
+  INFRAESTRUTURA
+  DOMINIO
+  FERRAMENTA
+  IMPOSTO
+  OUTRO
+}
+
+/// De onde o lançamento veio. `STRIPE` é o único que não passou por humano — e
+/// é por isso que só ele tem `externalRef`.
+enum LedgerSource {
+  MANUAL
+  STRIPE
+}
+
+/// Repasse a sócio — REGISTRO, não cálculo (D68).
+///
+/// ⚠️ A tela NÃO calcula quanto cada um deve receber, e a ausência é
+/// deliberada. Distribuição de lucros e pró-labore têm tratamento fiscal
+/// distinto no Brasil; software que inventa regra fiscal produz número que
+/// PARECE oficial e não é. Aqui se registra o que JÁ FOI repassado — quem,
+/// quanto, quando — e a tela mostra o histórico. O cálculo entra quando o
+/// contador der a regra.
+model PartnerPayout {
+  id String @id @default(cuid())
+
+  /// Nome do sócio, texto. Não é FK para `AdminUser`: sócio pode não ter conta
+  /// no painel, e amarrar o repasse à existência de um login seria inventar uma
+  /// dependência que a vida real não tem.
+  partner     String
+  amountCents Int
+  paidAt      DateTime
+  note        String?
+
+  createdByAdminId String
+  createdAt        DateTime @default(now())
+
+  @@index([paidAt])
+}
+
 model Announcement {
   id        String @id @default(cuid())
   title     String

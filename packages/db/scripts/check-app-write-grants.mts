@@ -62,6 +62,15 @@ const TABELAS_SO_LEITURA: {
    * o app grava alguma coisa aqui legitimamente, e só o resto está fechado.
    */
   proibidos?: readonly ("INSERT" | "UPDATE" | "DELETE")[];
+  /**
+   * `true` = o app não deve NEM LER. Classe nova, criada no sprint 9.
+   *
+   * As outras entradas desta lista mantêm SELECT porque o produto depende dele —
+   * e o guard REPROVA se ele sumir, para um REVOKE largo demais não derrubar o
+   * app em silêncio. Aqui é o contrário: leitura nenhuma é o estado correto, e é
+   * a PRESENÇA dela que precisa reprovar.
+   */
+  semLeitura?: true;
 }[] = [
   {
     tabela: "PlanEntitlement",
@@ -90,6 +99,18 @@ const TABELAS_SO_LEITURA: {
     tabela: "TenantSuspension",
     porque:
       "A QUINTA, e a mais irônica: a RLS isola por tenant, mas a linha de suspensão É do tenant — então RLS não salva. Com escrita, o runtime da clínica SUSPENSA poderia apagar a própria suspensão e voltar a usar o app. Quem impede é a ausência de INSERT/UPDATE/DELETE, não a policy. Leitura o app PRECISA: é ela que alimenta o gate de suspensão (D66) e a exceção do export (D65).",
+  },
+  {
+    tabela: "CompanyLedgerEntry",
+    semLeitura: true,
+    porque:
+      "Financeiro DA ZYMA (Sprint 9). A SÉTIMA vez que o ALTER DEFAULT PRIVILEGES morde — e a primeira em que nem SELECT pode ficar. O runtime da clínica não tem nada que ver com a contabilidade da empresa: uma falha de autorização no apps/web que hoje vazaria dado de outra clínica passaria a poder vazar margem, custo e repasse entre sócios. Porta que nunca precisou existir.",
+  },
+  {
+    tabela: "PartnerPayout",
+    semLeitura: true,
+    porque:
+      "Repasse entre sócios. Mesmo raciocínio do CompanyLedgerEntry, e aqui o dado é ainda mais claramente de fora do produto.",
   },
   {
     tabela: "SubscriptionEvent",
@@ -158,6 +179,21 @@ async function main(): Promise<void> {
         );
         continue;
       }
+      // Classe nova (sprint 9): aqui a PRESENÇA de leitura é que reprova.
+      if (entrada.semLeitura) {
+        if (leitura) {
+          console.error(`  ✗ ${tabela.padEnd(28)} ${ROLE} PODE SELECT (não deveria)`);
+          falhas.push(
+            `${tabela}: ${ROLE} pode SELECT. ${porque}
+` +
+              `      Feche com uma migration:  REVOKE ALL ON "${tabela}" FROM ${ROLE};`,
+          );
+          continue;
+        }
+        console.log(`  ✓ ${tabela.padEnd(28)} sem acesso nenhum`);
+        continue;
+      }
+
       if (!leitura) {
         console.error(`  ✗ ${tabela.padEnd(28)} ${ROLE} NÃO pode SELECT`);
         falhas.push(

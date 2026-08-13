@@ -241,3 +241,31 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminTwoFactor"    TO zyma_admin;
 --  · O zyma_app continua como está (SELECT-only em PlanEntitlement/
 --    TenantEntitlementOverride, escrita REVOKE — Épico 21). Este arquivo NÃO o
 --    altera; a separação de papéis é justamente o ponto do D6.
+
+-- ----------------------------------------------------------------------------
+-- Financeiro DA ZYMA (Sprint 9, D68): `CompanyLedgerEntry` e `PartnerPayout`.
+--
+-- ⚠️ NÃO é o financeiro da clínica. Aquele (`FinanceTransaction` e irmãos) é por
+-- tenant, sob RLS, e o painel não toca. Estes dois são da EMPRESA e o `zyma_app`
+-- não tem privilégio NENHUM neles — nem SELECT (ver o REVOKE ALL na migration
+-- `20260813000000`).
+--
+-- ── POR QUE O UPDATE É POR COLUNA ──
+--
+-- Livro-caixa em que se EDITA valor não serve para transparência entre sócios: o
+-- número muda e ninguém sabe que mudou. O certo é ESTORNAR e lançar de novo,
+-- deixando os dois registros — mesma régua da D51 ("desativar em vez de
+-- deletar"), aplicada a dinheiro.
+--
+-- Por isso o painel pode escrever SÓ `voidedAt` e `voidReason`. Valor, data,
+-- categoria e autor ficam imutáveis pelo BANCO, não pela boa vontade do código.
+-- E não há DELETE: linha apagada de livro-caixa é a diferença entre um erro e
+-- um erro escondido.
+-- ----------------------------------------------------------------------------
+GRANT SELECT, INSERT ON "CompanyLedgerEntry" TO zyma_admin;
+GRANT UPDATE ("voidedAt", "voidReason") ON "CompanyLedgerEntry" TO zyma_admin;
+
+-- O repasse é registro simples: lança e lê. Sem estorno por coluna porque não há
+-- o que estornar — se o valor estiver errado, o conserto é lançar a correção,
+-- que é como se corrige repasse na vida real.
+GRANT SELECT, INSERT ON "PartnerPayout" TO zyma_admin;

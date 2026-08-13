@@ -109,6 +109,13 @@ const MODELS_PERMITIDOS = new Set([
   // motivo está no `grant-admin-write.sql` — o valor do registro vem de ele NÃO
   // poder ter sido escrito por quem está sendo auditado.
   "subscriptionEvent",
+  // Financeiro DA ZYMA (Sprint 9). Dado da EMPRESA, não de clínica e não
+  // clínico: quanto gastamos, quanto entrou, quanto sobrou. Sem `tenantId` e
+  // sem RLS de propósito — não há tenant a isolar. ⚠️ Não confundir com
+  // `financeTransaction` e irmãos, que são o financeiro DA CLÍNICA, por tenant,
+  // sob RLS, e continuam FORA desta lista.
+  "companyLedgerEntry",
+  "partnerPayout",
   "usageCounter",
   "tenantEntitlementOverride",
   "planEntitlement",
