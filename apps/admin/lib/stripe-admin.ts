@@ -200,6 +200,25 @@ function comoErroDoAdmin(mensagem: string, error: unknown): StripeAdminError {
  * código. Mas transforma meia hora de investigação em uma frase, e é a única
  * parte que o código pode fazer.
  */
+/**
+ * O mesmo, para a LEITURA DE FATURAS (Sprint 9).
+ *
+ * A chave restrita do painel também não tem `invoices.read` hoje — é a segunda
+ * permissão que falta, e ela chegou junto com a decisão de tirar a receita das
+ * faturas pagas (D68). Sem nomear, o operador vê "falha ao ler faturas" e vai
+ * investigar rede; com o nome, resolve num campo do dashboard.
+ */
+function comoErroDeLeituraDeFatura(mensagem: string, error: unknown): StripeAdminError {
+  const erro = comoErroDoAdmin(mensagem, error);
+  if (erro.kind !== "auth") return erro;
+  return new StripeAdminError(
+    `${mensagem} O Stripe recusou por PERMISSÃO: a chave restrita deste painel ` +
+      "precisa de `invoices.read` (Dashboard → Developers → API keys → a chave " +
+      "restrita → Invoices: Read). Nenhum lançamento foi criado.",
+    { cause: error, kind: "auth" },
+  );
+}
+
 function comoErroDeEscritaDeAssinatura(mensagem: string, error: unknown): StripeAdminError {
   const erro = comoErroDoAdmin(mensagem, error);
   if (erro.kind !== "auth") return erro;
@@ -1291,4 +1310,116 @@ export async function acharAssinaturaAtivaDoCliente(
     }
     throw erro;
   }
+}
+
+/* ── Receita: o dinheiro que ENTROU (Sprint 9, D68) ────────────────────── */
+
+/**
+ * Uma fatura PAGA, reduzida ao que a contabilidade precisa.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * POR QUE FATURA, E NÃO "PLANO × ASSENTOS × PREÇO"
+ *
+ * A alternativa era derivar receita do nosso banco. Ela responde a pergunta
+ * errada: diz o que DEVERIA ser cobrado. Fatura paga diz o que ENTROU — e a
+ * diferença entre as duas é exatamente inadimplência, cupom e reembolso, que
+ * são as três coisas que corroem margem. Num painel cujo propósito é decidir
+ * repasse entre sócios, estimar receita é o erro mais caro possível.
+ */
+export interface FaturaPaga {
+  /** `in_...` — vira `externalRef` no lançamento, e é o que impede duplicar. */
+  id: string;
+  /** Em centavos, como o Stripe entrega e como o nosso ledger guarda. */
+  amountPaidCents: number;
+  currency: string;
+  /** Quando o dinheiro entrou — a data de CAIXA (DFC). */
+  paidAt: Date;
+  /**
+   * Início do período do serviço — a data de COMPETÊNCIA (DRE).
+   *
+   * Uma anual paga em janeiro pertence a doze meses de competência e a um só de
+   * caixa; guardar a data do pagamento nos dois lugares faria o DRE de janeiro
+   * mostrar um lucro que não existe e os onze seguintes um prejuízo que também
+   * não. Aqui fica o INÍCIO do período; o rateio de anual é decisão do 9.4.
+   */
+  periodStart: Date;
+  periodEnd: Date;
+  stripeCustomerId: string | null;
+}
+
+/** Teto de páginas por varredura — o mesmo espírito do da reconciliação. */
+const RECEITA_MAX_PAGINAS = 10;
+const RECEITA_PAGE_SIZE = 100;
+
+export interface VarreduraDeFaturas {
+  faturas: FaturaPaga[];
+  /**
+   * `false` = o teto de páginas foi atingido e existe fatura mais antiga que
+   * não veio. A tela é OBRIGADA a dizer isso: relatório financeiro incompleto
+   * que se apresenta como completo é pior que relatório nenhum.
+   */
+  varreduraCompleta: boolean;
+}
+
+/**
+ * As faturas PAGAS a partir de um instante.
+ *
+ * `status: "paid"` e não `"open"`/`"draft"`: só entra dinheiro que entrou. O
+ * filtro é do Stripe, não nosso — pedir tudo e filtrar aqui gastaria cota para
+ * jogar fora a maior parte.
+ */
+export async function listarFaturasPagas(desde: Date): Promise<VarreduraDeFaturas> {
+  const stripe = getStripe();
+  const faturas: FaturaPaga[] = [];
+  let cursor: string | null = null;
+
+  for (let pagina = 0; pagina < RECEITA_MAX_PAGINAS; pagina++) {
+    const atual: string | null = cursor;
+    let resposta: Stripe.ApiList<Stripe.Invoice>;
+    try {
+      resposta = await comRetryDeLeitura("a lista de faturas pagas", () =>
+        stripe.invoices.list({
+          status: "paid",
+          created: { gte: Math.floor(desde.getTime() / 1000) },
+          limit: RECEITA_PAGE_SIZE,
+          ...(atual ? { starting_after: atual } : {}),
+        }),
+      );
+    } catch (error) {
+      throw comoErroDeLeituraDeFatura("Falha ao ler as faturas no Stripe.", error);
+    }
+
+    for (const f of resposta.data) {
+      /*
+       * ⚠️ SEM DATA DE PAGAMENTO, SEM LANÇAMENTO.
+       *
+       * `status_transitions.paid_at` é o instante em que o dinheiro entrou, e é
+       * a data de CAIXA. Fatura marcada como paga sem esse carimbo existe (paga
+       * fora do Stripe, importada), e inventar a data — usando `created`, por
+       * exemplo — poria dinheiro no mês errado do DFC. Melhor não lançar e
+       * deixar o total menor do que lançar no mês errado: o primeiro erro
+       * aparece, o segundo não.
+       */
+      const pago = f.status_transitions?.paid_at;
+      const linha = f.lines?.data?.[0];
+      const periodo = linha?.period;
+      if (!pago || !periodo?.start) continue;
+
+      faturas.push({
+        id: f.id!,
+        amountPaidCents: f.amount_paid,
+        currency: f.currency,
+        paidAt: new Date(pago * 1000),
+        periodStart: new Date(periodo.start * 1000),
+        periodEnd: new Date((periodo.end ?? periodo.start) * 1000),
+        stripeCustomerId: typeof f.customer === "string" ? f.customer : (f.customer?.id ?? null),
+      });
+    }
+
+    if (!resposta.has_more) return { faturas, varreduraCompleta: true };
+    cursor = resposta.data.at(-1)?.id ?? null;
+    if (!cursor) return { faturas, varreduraCompleta: true };
+  }
+
+  return { faturas, varreduraCompleta: false };
 }

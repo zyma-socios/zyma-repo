@@ -66,6 +66,18 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
   "coupon.created": "global",
   "coupon.creation_partial": "global",
   "coupon.deactivated": "global",
+  /*
+   * Financeiro DA ZYMA (Sprint 9). "global" no sentido mais literal que esta
+   * lista tem: não é sobre um cliente, é sobre a EMPRESA. Nenhuma delas leva
+   * `targetTenantId`, então nem chegariam à query da linha do tempo — estão
+   * aqui porque o `Record` é exaustivo, e foi ele que exigiu esta decisão no
+   * momento em que as literais nasceram. É o mecanismo funcionando.
+   */
+  "finance.revenue_imported": "global",
+  "finance.entry_created": "global",
+  "finance.entry_voided": "global",
+  "finance.payout_recorded": "global",
+  "finance.viewed": "global",
 
   /* ── Fatos sobre A CLÍNICA ──────────────────────────────────────────── */
   "entitlement.overridden": "fato",

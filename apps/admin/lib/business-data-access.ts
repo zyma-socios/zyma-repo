@@ -3126,3 +3126,119 @@ export async function readClientTimeline(input: {
     proximoCursor: ultimo ? { ocorridoEm: ultimo.ocorridoEm, id: ultimo.id } : null,
   };
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * FINANCEIRO DA ZYMA — Sprint 9, D68
+ *
+ * ⚠️ NÃO é o financeiro da clínica. Aquele é `FinanceTransaction` e irmãos, por
+ * tenant e sob RLS, e o painel não toca. Aqui é o caixa da EMPRESA.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+export interface ReceitaImportada {
+  /** Faturas que viraram lançamento AGORA. */
+  criados: number;
+  /** Faturas que já tinham lançamento — o `externalRef` barrou. */
+  jaExistiam: number;
+  /** `false` = o teto de páginas cortou a varredura e há fatura antiga de fora. */
+  varreduraCompleta: boolean;
+}
+
+/**
+ * Importa as faturas pagas do Stripe como lançamentos de RECEITA.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * A DUPLICATA É O ÚNICO ERRO QUE IMPORTA AQUI
+ *
+ * Esta função vai ser chamada de novo — por botão clicado duas vezes, por
+ * sincronização repetida, por alguém conferindo se funcionou. Se a segunda
+ * chamada recriasse os lançamentos, a receita dobraria num relatório que três
+ * sócios usam para decidir repasse.
+ *
+ * Quem impede é o índice ÚNICO PARCIAL em `externalRef`, no banco — não a
+ * checagem em memória, que perderia a corrida entre dois cliques simultâneos.
+ * O `skipDuplicates` do `createMany` é a forma de aproveitá-lo sem transformar
+ * o caminho normal em tratamento de exceção.
+ *
+ * ⚠️ AS DUAS DATAS VÊM DE LUGARES DIFERENTES, e é o ponto do sprint:
+ * `cashDate` é quando o dinheiro entrou (`paid_at`), `competenceDate` é quando
+ * o serviço foi prestado (o início do período da fatura). Numa anual elas ficam
+ * a onze meses de distância.
+ */
+export async function importarReceitaDoStripe(input: {
+  adminUserId: string;
+  faturas: {
+    id: string;
+    amountPaidCents: number;
+    currency: string;
+    paidAt: Date;
+    periodStart: Date;
+  }[];
+  varreduraCompleta: boolean;
+  /** `test` ou `live` — a tela precisa dizer de onde veio o número. */
+  modo: string;
+}): Promise<ReceitaImportada> {
+  const { adminUserId, faturas, varreduraCompleta, modo } = input;
+
+  /*
+   * Fatura de valor ZERO não vira lançamento. Elas existem (cupom de 100%,
+   * ajuste, período de teste) e não são receita — poluiriam o relatório com
+   * linhas que somam nada e que alguém teria de explicar toda vez.
+   */
+  const comValor = faturas.filter((f) => f.amountPaidCents > 0);
+
+  const resultado = await prisma.companyLedgerEntry.createMany({
+    data: comValor.map((f) => ({
+      kind: "RECEITA" as const,
+      category: "ASSINATURA" as const,
+      amountCents: f.amountPaidCents,
+      currency: f.currency.toUpperCase(),
+      competenceDate: f.periodStart,
+      cashDate: f.paidAt,
+      source: "STRIPE" as const,
+      externalRef: f.id,
+      stripeMode: modo,
+      createdByAdminId: adminUserId,
+    })),
+    skipDuplicates: true,
+  });
+
+  await recordAdminAudit({
+    adminUserId,
+    action: "finance.revenue_imported",
+    // Sem alvo: receita é da empresa, não de uma clínica.
+    metadata: {
+      criados: resultado.count,
+      faturasLidas: faturas.length,
+      semValor: faturas.length - comValor.length,
+      varreduraCompleta,
+      modo,
+    },
+  });
+
+  return {
+    criados: resultado.count,
+    jaExistiam: comValor.length - resultado.count,
+    varreduraCompleta,
+  };
+}
+
+/**
+ * A data a partir da qual buscar faturas.
+ *
+ * O lançamento de CAIXA mais recente que veio do Stripe — e um dia para trás,
+ * porque fatura paga perto da borda pode ter sido criada antes dela. Repetir
+ * algumas faturas é gratuito (o `externalRef` barra); PERDER uma é receita que
+ * some do relatório sem ninguém notar.
+ *
+ * Sem nenhum lançamento ainda, volta 90 dias — o suficiente para a primeira
+ * importação trazer história sem varrer a conta inteira.
+ */
+export async function inicioDaBuscaDeFaturas(): Promise<Date> {
+  const ultimo = await prisma.companyLedgerEntry.findFirst({
+    where: { source: "STRIPE" },
+    orderBy: { cashDate: "desc" },
+    select: { cashDate: true },
+  });
+  const base = ultimo?.cashDate ?? new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  return new Date(base.getTime() - 24 * 60 * 60 * 1000);
+}

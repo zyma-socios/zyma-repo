@@ -167,7 +167,20 @@ export type AdminAuditAction =
   | "tenant.suspended"
   | "tenant.suspension_partial"
   | "tenant.suspension_notice"
-  | "tenant.reactivated";
+  | "tenant.reactivated"
+  // Financeiro DA ZYMA (Sprint 9, D68). Dado da EMPRESA — nenhuma destas leva
+  // `targetTenantId`, e a ausência é informação: se um dia aparecer uma linha
+  // de finanças com alvo de clínica, alguma coisa se misturou.
+  //
+  // `finance.revenue_imported` é a IMPORTAÇÃO, não a receita: ela registra
+  // quantas faturas viraram lançamento e quantas já existiam. O `externalRef`
+  // impede a duplicata no banco; esta linha é como se descobre que alguém
+  // tentou.
+  | "finance.revenue_imported"
+  | "finance.entry_created"
+  | "finance.entry_voided"
+  | "finance.payout_recorded"
+  | "finance.viewed";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */
