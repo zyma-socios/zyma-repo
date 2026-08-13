@@ -353,9 +353,12 @@ export function Timeline({
         seguinte exigia rolar a página inteira até o fim, toda vez. O teto faz a
         lista rolar DENTRO da caixa e mantém a navegação sempre à vista.
 
-        `min(60vh, 34rem)`: a fração acompanha telas altas, e o limite absoluto
-        impede que em 4K a caixa volte a ficar mais alta que a paciência de
-        quem rola. 34rem é o mesmo teto que a grade da agenda usa no `apps/web`.
+        `34rem` seco, e não o `min(60vh, 34rem)` da primeira versão. As duas
+        regras chegavam ao CSS compilado, mas o valor com `min()` foi onde o
+        dono bissectou o problema — e a forma simples é a que já roda neste
+        repositório há sprints, na grade da agenda do `apps/web`. Numa caixa que
+        rola, valor exótico é aposta sem prêmio: a fração de viewport mudaria a
+        altura em ~25px entre um notebook e um monitor grande, e custou horas.
 
         A scrollbar NÃO é definida aqui: o `globals.css` do painel já tem uma
         tematizada por tokens desde o sprint 5, valendo para todo elemento que
@@ -374,7 +377,7 @@ export function Timeline({
         role="region"
         aria-label="Eventos do histórico"
         tabIndex={0}
-        className="flex max-h-[min(60vh,34rem)] flex-col gap-6 overflow-y-auto overscroll-contain pr-1"
+        className="flex max-h-[34rem] flex-col gap-6 overflow-y-auto overscroll-contain pr-1"
       >
         {[...porDia.entries()].map(([chave, doDia]) => (
           <section key={chave} className="flex flex-col gap-2">
