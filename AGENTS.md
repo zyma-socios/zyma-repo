@@ -266,7 +266,10 @@ suspensão real em produção**. Em dev a chave é a `sk_test_` completa do web
 como stand-in, que é justamente o que esconde o problema aqui.
 
 O caminho, quando a conta existir: Dashboard → Developers → API keys → a chave
-restrita → **Subscriptions: Write**. Confirmar no mesmo passo que ela **não**
+restrita → **Subscriptions: Write** e **Invoices: Read**. A segunda entrou em
+13/08/2026 com a D68: o Financeiro lê FATURAS PAGAS para saber quanto entrou de
+verdade — a alternativa (plano × assentos × preço) é o que *deveria* ser cobrado e
+ignora inadimplência, cupom e reembolso, que são as três coisas que corroem margem. Confirmar no mesmo passo que ela **não**
 ganhou `Customers` nem `Invoices` junto. Depois de mexer, atualizar
 `docs/specs/SEGURANCA-ADMIN.md:159-160` e o docblock de `stripe-admin.ts`, que
 passariam a mentir. O erro do painel já **nomeia essa permissão** no texto, para

@@ -177,6 +177,18 @@
       "onde_vive_no_codigo": "Endereços conferidos em 09/08/2026, DEPOIS do ajuste (as linhas antigas `coupon.ts:280-311` e `coupon-editor.tsx:219`/`:436-439` andaram). CONTRATO, `packages/contracts/src/coupon.ts`: `:209-231` o docblock das TRÊS regras entre campos, com o porquê de cada uma · `:295-311` o campo `maxRedemptions` (o tipo NÃO mudou: `number().int().min(1).nullish() → null`) · `:342-344` `primeiraCompraApenas: z.boolean()` sem `.default()` · `:416-422` a REGRA 3 do `superRefine` (`primeiraCompraApenas === false && maxRedemptions === null` → issue com `path: ['maxRedemptions']`) · `:160-161` a constante `COUPON_TETO_SEM_TRAVA_MSG`, exportada para a UI IMPORTAR em vez de copiar — espelho que copia texto à mão diverge no primeiro ajuste de redação, e aqui a redação É a regra. UI, `apps/admin/app/(admin)/planos/_components/coupon-editor.tsx`: `:33` importa a constante · `:228` estado inicial `null`, nenhuma opção `checked` · `:467-469` a ausência da trava é recusada · `:951-959` a mensagem do teto renderizada a partir da constante. O valor entra na trilha `coupon.created` E no material da chave de idempotência.",
       "consequencia_registrada": "✅ FECHADA em 09/08/2026 — era 🟡, virou REGRA DE BORDA. O que estava registrado aqui (julgamento 4 do `evaluator` no sprint 4): a combinação arriscada `primeiraCompraApenas: false` + `maxRedemptions: null` recebia na etapa 2 o mesmo tratamento neutro da combinação segura, o resumo dizia 'para qualquer cliente' e nenhum ramo alertava — encaminhado como sugestão para o sprint 5, não como devolução. ISSO NÃO É MAIS VERDADE, e quem reler o texto antigo encontrou defasagem, não pendência: a combinação deixou de existir, é 400 na borda. Regra 3 do `superRefine`, `path: ['maxRedemptions']`, mensagem `COUPON_TETO_SEM_TRAVA_MSG`, sem tocar o Stripe. QUATRO CRUZAMENTOS, SÓ UM REPROVA: `true`+teto passa · `true`+sem teto passa · `false`+teto passa · `false`+SEM teto → 400. NÃO GENERALIZAR para 'teto sempre obrigatório': com a trava ligada cada cliente resgata no máximo uma vez na vida, e exigir teto ali encareceria o caso SEGURO — que é justamente o que se quer fácil de escolher; promoção de lançamento restrita e sem teto é caso de uso legítimo. POR QUE O `path` É O TETO E NÃO A TRAVA: o teto é o campo que a tela marca em vermelho, e as duas saídas resolvem (preencher o teto OU restringir o cupom); apontar a trava empurraria para a saída que muda QUEM pode resgatar, a decisão mais cara das duas para se tomar por inércia de formulário. A mensagem tem duas frases de propósito — a primeira explica a consequência, a segunda oferece as duas saídas. POR QUE FICA DENTRO DA D60 e não virou `D*` nova: não se re-decidiu nada. A D60 já dizia que silêncio não pode virar valor permissivo; o ajuste aplica o MESMO princípio um campo à direita, fechando a metade que a própria D60 tinha deixado anotada como consequência.",
       "dono": "Zyma (09/08/2026) — decidido no fechamento do 🔴 do gate `verificar-seguranca:full` do sprint 4, commit `5819ce4`"
+    },
+    {
+      "id": "D68",
+      "titulo": "As quatro escolhas que abrem o Financeiro (repasse, custos, receita, visibilidade)",
+      "decisao": "Repasse entra como REGISTRO MANUAL, sem cálculo. Custo de IA é MEDIDO e o resto é DIGITADO. Receita vem do STRIPE (dinheiro que entrou de verdade). A aba é visível a todo AdminUser.",
+      "razao": "Respostas do dono em 13/08/2026, na abertura do sprint 9 montada a partir do §A7.",
+      "repasse": "A tela GUARDA quanto foi repassado a cada sócio, com data, e mostra o histórico — não calcula. Distribuição de lucros e pró-labore têm tratamento fiscal distinto no Brasil, e software que inventa regra fiscal produz número que PARECE oficial e não é. O cálculo entra quando o contador der a regra; até lá, registrar já responde 'quanto já saiu para cada um'.",
+      "custos": "IA é MEDIDA (o `AiUsageEvent` já existe): a tela deriva o CONSUMO e o humano lança só a RECARGA, com valor, data e motivo — que é literalmente o que o dono pediu em 07/08. Infra, domínio e serviços não têm rastro e são digitados. A BRy entra medida quando o sprint 7 do SPEC-WEB-SITE gerar o equivalente; até lá é lançamento manual.",
+      "receita": "Do Stripe, faturas PAGAS. É o único número que responde 'quanto entrou' — a alternativa (plano × assentos × preço) é o que DEVERIA ser cobrado e ignora inadimplência, cupom e reembolso, que são exatamente as três coisas que corroem margem.",
+      "consequencia_registrada": "⚠️ A ESCOLHA DA RECEITA HERDA A MESMA ESPERA DA SUSPENSÃO. A conta Stripe de produção não existe (pendência estrutural do AGENTS.md, travada pelo cadastro de CNPJ), e a chave restrita vai precisar de UMA PERMISSÃO NOVA — leitura de faturas — que se soma à de `subscriptions.write` já pendente. Em dev funciona, porque a chave é a `sk_test_` completa. Consequência de desenho, não de configuração: a tela é OBRIGADA a dizer quando o número veio de modo de TESTE, reusando o selo test/live que o sprint 4 já criou. Painel financeiro mostrando receita de teste sem avisar é o pior tipo de número errado — o que ninguém desconfia.",
+      "visibilidade": "Visível a todo AdminUser, coerente com a D67: hoje é uma conta só, e papéis separariam a pessoa dela mesma. O gate de segurança FICA NO PISO (não escala para full). ⚠️ A DIV1 continua registrada e o gatilho dela continua sendo a primeira pessoa não-sócia com conta — se isso acontecer, esta aba é a primeira que precisa de papel.",
+      "dono": "Zyma (13/08/2026)"
     }
   ],
   "stack": [
@@ -2069,7 +2081,7 @@
       ],
       "gates_razao": "database + api_endpoint com dado financeiro da empresa (não de tenant, não clínico) → piso, sem escalar: não há PHI nem dado de pagamento de terceiro. frontend injeta as duas de UI. ⚠️ Se a decisão da P-de-RBAC fizer esta aba ter visibilidade restrita, o piso ESCALA para full — controle de acesso novo é área 1.",
       "release": false,
-      "progress": "pending",
+      "progress": "in_progress",
       "entregavel": "Três recargas de IA no mesmo mês aparecem como três lançamentos com motivo e data; o DRE e o DFC divergem corretamente quando o crédito é pré-pago; a margem sai de dado lançado, não de estimativa.",
       "risco": "medio",
       "pre_requisito": 10,
@@ -2082,7 +2094,66 @@
       "armadilha_de_nome": "⚠️ JÁ EXISTE UM MÓDULO CHAMADO 'financeiro' NO apps/web — FinanceTransaction, FinanceAccount, FinanceCategory, FinanceRule. Aquilo é o financeiro DA CLÍNICA, por tenant, sob RLS. Este sprint é o financeiro DA ZYMA, da empresa, cross-tenant e sem tenant nenhum. Mesma palavra, domínios opostos. Reusar aqueles models seria misturar o caixa da empresa com o caixa dos clientes — e eles nem estão no allowlist do guard do admin. Os models novos seguem o padrão do Announcement: globais de propósito, sem tenantId, sem RLS, com o porquê no doc-comment, e ENTRAM no MODELS_PERMITIDOS de check-admin-access.mjs e no grant-admin-write.sql a dedo.",
       "nao_confunde_com": "Não é 'métrica de estratégia' (DESIGN-ADMIN.md §4, deixada de fora por virar ruído com poucos clientes). Isto é fato consumado — quanto entrou, quanto saiu, quanto sobrou — e vale mesmo com zero clientes, porque o custo existe antes da receita.",
       "user_stories_ref": [],
-      "features": []
+      "features": [
+        {
+          "id": "9.1",
+          "categoria": "database",
+          "descricao": "`CompanyLedgerEntry` — o lançamento, com DUAS datas.",
+          "acceptance_criteria": [
+            "Migration aplicada e conferida por sonda: tabela, enums, índices por data de competência e de caixa",
+            "Sem `tenantId` e sem RLS — é da empresa, não de clínica. O doc-comment explica por que, para ninguém 'consertar' acrescentando tenant",
+            "DUAS datas obrigatórias: competência e caixa. Uma recarga feita em agosto e consumida em setembro cai em meses DIFERENTES nos dois relatórios — é essa divergência que responde 'sobrou dinheiro?' × 'o negócio dá lucro?'",
+            "`zyma_app` NÃO escreve nem lê: é dado da empresa, e o runtime da clínica não tem nada que ver com ele",
+            "Chave externa única para o que vem do Stripe, para reprocessar fatura não duplicar receita"
+          ]
+        },
+        {
+          "id": "9.2",
+          "categoria": "integracao",
+          "descricao": "Receita: faturas PAGAS do Stripe viram lançamento.",
+          "acceptance_criteria": [
+            "Fatura paga vira UM lançamento de receita, com caixa = data do pagamento e competência = período do serviço",
+            "Reprocessar a mesma fatura NÃO duplica (a chave externa do 9.1)",
+            "A tela DIZ quando o número veio de modo de TESTE — selo test/live do sprint 4",
+            "Chave sem permissão de ler fatura falha NOMEANDO a permissão que falta, como a suspensão faz hoje"
+          ]
+        },
+        {
+          "id": "9.3",
+          "categoria": "api_endpoint",
+          "descricao": "Custo de IA medido + lançamento manual do resto.",
+          "acceptance_criteria": [
+            "Três recargas de IA no MESMO mês aparecem como TRÊS lançamentos com motivo e data — nunca somadas",
+            "O CONSUMO de IA é derivado do `AiUsageEvent`; a RECARGA é lançada pelo humano",
+            "Todo lançamento manual é auditado com autor",
+            "Categoria é código fechado — a `AdminAuditLog` é append-only, e o mesmo raciocínio da D62 vale aqui"
+          ]
+        },
+        {
+          "id": "9.4",
+          "categoria": "api_endpoint",
+          "descricao": "DRE (competência) e DFC (caixa) sobre o mesmo lançamento.",
+          "acceptance_criteria": [
+            "O MESMO lançamento alimenta os dois relatórios por datas diferentes",
+            "Uma recarga feita num mês e consumida no seguinte cai em meses DIFERENTES nos dois — o critério que o evaluator vai rodar",
+            "A margem sai de dado LANÇADO, nunca de estimativa"
+          ]
+        },
+        {
+          "id": "9.5",
+          "categoria": "frontend",
+          "tipo_ui": "dashboard",
+          "descricao": "A aba, e o repasse como registro.",
+          "acceptance_criteria": [
+            "Aba Financeiro no painel, dentro do desenho que o sprint 5 estabeleceu (densidade, cards no mobile, drawer)",
+            "Repasse é REGISTRO: quem, quanto, quando — sem cálculo, e a tela não sugere que calculou",
+            "Receita de modo de teste aparece marcada como tal",
+            "375px e dark mode íntegros"
+          ]
+        }
+      ],
+      "decisoes_bloqueantes_resolvidas": "13/08/2026 → D68. As três estavam registradas como bloqueantes e as três foram respondidas: repasse (registro manual), custos (IA medida, resto digitado) e visibilidade/RBAC (todo admin, gate no piso). A quarta — a fonte da RECEITA — não estava na SPEC e foi levantada na abertura: Stripe, faturas pagas.",
+      "restricao_de_nome_dos_models": "Os models novos NÃO podem se chamar `Finance*`: esse prefixo já é o financeiro DA CLÍNICA no `apps/web`, por tenant e sob RLS. Aqui é o da EMPRESA, sem tenant. Nomes propostos: `CompanyLedgerEntry` (o lançamento) e `PartnerPayout` (o repasse registrado). Globais como o `Announcement`: sem `tenantId`, sem RLS, com o porquê no doc-comment, e entram a dedo no `MODELS_PERMITIDOS` e no `grant-admin-write.sql`."
     },
     {
       "id": 11,
