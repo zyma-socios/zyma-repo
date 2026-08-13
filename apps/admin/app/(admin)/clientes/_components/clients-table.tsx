@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { Badge } from "@repo/ui/badge";
 import { PLANS } from "@repo/contracts";
 import {
   Table,
@@ -33,6 +34,27 @@ import { SortHeaderLink } from "./sort-header-link";
  * nenhum — `stickyHeader` existe no componente para as listas longas de
  * verdade.
  *
+ * ─────────────────────────────────────────────────────────────────────────
+ * SPRINT 5 — QUAL COLUNA CAI, E POR QUE ESSA (B49)
+ *
+ * Sete colunas davam 927px de largura intrínseca e 243px de rolagem horizontal
+ * num notebook de 1024px — "scroll horizontal como padrão no MacBook Air", que
+ * é o que a `design-dashboards` manda evitar e o que o `conserta-design-ruim`
+ * trata como 🔴 de entrega. O sprint 1 mediu e não corrigiu de propósito:
+ * escolher QUAL coluna cai é decisão de densidade do painel inteiro.
+ *
+ * A decisão do dono: abaixo de `xl` (1280px) somem MEMBROS e CADASTRO. Ficam
+ * Cliente · Plano · Status · Próxima cobrança — as quatro que respondem a
+ * pergunta desta tela, que é "quem está pagando e está tudo certo". Cadastro já
+ * não aparecia no card e serve de segundo eixo de ordenação; Membros é uma
+ * contagem que vive no detalhe do cliente.
+ *
+ * Consequência que não é óbvia, e por isso está escrita: com Cadastro fora da
+ * tabela abaixo de 1280px, o LINK de ordenar por data sai do DOM junto. Por isso
+ * o `SortSelect` passou de `sm:hidden` para `xl:hidden` — ele existe exatamente
+ * onde não há cabeçalho para clicar, e antes cobria só o modo card. Sem esse
+ * ajuste, ordenar por cadastro ficaria impossível entre 640 e 1280px.
+ *
  * A ordenação é por LINK, não por botão: o estado mora na URL (`?sort=&dir=`),
  * então o recorte ordenado é compartilhável e o back do navegador desfaz. O
  * `TableHead` cuida do `aria-sort`; o ícone vai DENTRO do link, senão ele fica
@@ -48,16 +70,24 @@ const DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
 export function ClientsTable({
   items,
   state,
+  suspensos,
 }: {
   items: OrganizationListItem[];
   state: ClientsListState;
+  /**
+   * Os `tenantId` suspensos AGORA (Sprint 8). Conjunto, e não campo na linha:
+   * `OrganizationListItem` é a forma da leitura compartilhada e não deve
+   * carregar noção de suspensão — o cruzamento é de apresentação.
+   */
+  suspensos: Set<string>;
 }) {
   return (
     <Table label="Lista de clientes" zebra>
       <TableCaption>
-        Clientes da Zyma com plano, status de assinatura, próxima cobrança,
-        número de membros e data de cadastro. As colunas Cliente e Cadastro são
-        ordenáveis. Selecione um cliente para ver o detalhe.
+        Clientes da Zyma com plano, status de assinatura e próxima cobrança; em
+        telas largas, também número de membros e data de cadastro. As colunas
+        Cliente e Cadastro são ordenáveis. Selecione um cliente para ver o
+        detalhe.
       </TableCaption>
       <TableHeader>
         <TableRow>
@@ -79,8 +109,10 @@ export function ClientsTable({
           <TableHead>Plano</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Próxima cobrança</TableHead>
-          <TableHead numeric>Membros</TableHead>
-          <TableHead sortDirection={sortDirectionOf(state, "createdAt")}>
+          <TableHead numeric from="xl">
+            Membros
+          </TableHead>
+          <TableHead from="xl" sortDirection={sortDirectionOf(state, "createdAt")}>
             <SortHeaderLink
               coluna="createdAt"
               hrefInicial={buildSortHref(state, "createdAt")}
@@ -111,8 +143,21 @@ export function ClientsTable({
               >
                 {item.name}
               </Link>
-              <span className="mt-0.5 block text-xs font-normal text-muted sm:truncate">
-                {item.slug}
+              {/*
+                O selo de suspensão mora na célula PRIMÁRIA, junto do nome, e não
+                numa coluna própria. Duas razões: coluna nova custa largura na
+                tela que o B49 acabou de estreitar, e — mais importante — a
+                suspensão é atributo da IDENTIDADE aqui, não uma métrica a
+                comparar entre linhas. No card do mobile ela vem junto do título
+                pelo mesmo motivo, sem gastar uma das linhas eleitas.
+              */}
+              <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-normal text-muted sm:truncate">
+                  {item.slug}
+                </span>
+                {suspensos.has(item.tenantId) ? (
+                  <Badge variant="danger">Suspensa</Badge>
+                ) : null}
               </span>
             </TableCell>
             <TableCell label="Plano">
@@ -132,14 +177,18 @@ export function ClientsTable({
                 <span className="text-muted">—</span>
               )}
             </TableCell>
-            <TableCell numeric label="Membros">
+            {/* Fora do card E fora da tabela abaixo de 1280px (B49): é
+                contagem, e a contagem de assentos que decide alguma coisa está
+                no detalhe do cliente, ao lado dos assentos COBRADOS. */}
+            <TableCell numeric mobile="hidden" from="xl" label="Membros">
               {item.memberCount}
             </TableCell>
             {/* Fora do card: no celular ninguém varre uma lista procurando data
                 de cadastro, e a linha custava +29px por card (+13%) — sobre 50
-                clientes, ~1.450px de rolagem a mais. No desktop ela fica, que é
-                onde serve de segundo eixo de ordenação. */}
-            <TableCell mobile="hidden" label="Cadastro">
+                clientes, ~1.450px de rolagem a mais. E fora da tabela abaixo de
+                1280px (B49): é o segundo eixo de ordenação, que só faz sentido
+                na tela larga onde a varredura por data acontece. */}
+            <TableCell mobile="hidden" from="xl" label="Cadastro">
               {DATE_FMT.format(item.createdAt)}
             </TableCell>
             {/* A seta é afordância de linha clicável: no card ela não tem

@@ -11,6 +11,16 @@ import { PaymentError } from "../errors";
 const WEBHOOK_SECRET = "whsec_test_secret";
 
 /**
+ * 11/08/2026 14:30 UTC, em SEGUNDOS — o formato do `event.created` do Stripe.
+ *
+ * Entrou com o sprint 10: o `normalizeEvent` deriva daqui o `criadoEm`, que é o
+ * instante do FATO. A linha do tempo do cliente ordena e data por ele, e não
+ * pela hora do processamento, porque o Stripe reentrega por até três dias.
+ */
+const CRIADO_EM_S = Math.floor(Date.UTC(2026, 7, 11, 14, 30) / 1000);
+const CRIADO_EM = new Date(CRIADO_EM_S * 1000);
+
+/**
  * Mock do resolver de classificação (D9.2): stripePriceId → (plano, intervalo).
  *
  * É o coração do critério de aceite de grandfathering: a classificação passa a
@@ -133,7 +143,13 @@ function subscriptionEvent(
   type: string,
   sub: Record<string, unknown> = fakeSubscription(),
 ) {
-  return { id: "evt_1", object: "event", type, data: { object: sub } };
+  /*
+   * `created` acompanha porque o `normalizeEvent` passou a derivar dele o
+   * `criadoEm` — o instante do FATO no Stripe, que a linha do tempo do cliente
+   * (Sprint 10) usa para ordenar e datar. Sem o campo aqui, o adapter produziria
+   * `Invalid Date` e o teste mediria um mundo onde a data não importa.
+   */
+  return { id: "evt_1", object: "event", type, created: CRIADO_EM_S, data: { object: sub } };
 }
 
 describe("mapStripeStatus", () => {
@@ -166,6 +182,7 @@ describe("StripePaymentAdapter.parseWebhook", () => {
 
     expect(event).toEqual({
       id: "evt_1",
+      criadoEm: CRIADO_EM,
       type: "customer.subscription.updated",
       tenantId: "clinica-1",
       subscription: {
@@ -231,6 +248,7 @@ describe("StripePaymentAdapter.parseWebhook", () => {
     const { rawBody, signature } = signedBody({
       id: "evt_2",
       object: "event",
+      created: CRIADO_EM_S,
       type: "checkout.session.completed",
       data: {
         object: {
@@ -252,6 +270,7 @@ describe("StripePaymentAdapter.parseWebhook", () => {
     const { rawBody, signature } = signedBody({
       id: "evt_exp",
       object: "event",
+      created: CRIADO_EM_S,
       type: "checkout.session.expired",
       data: {
         object: {
@@ -282,6 +301,8 @@ describe("StripePaymentAdapter.parseWebhook", () => {
       const { rawBody, signature } = signedBody({
         id: "evt_3",
         object: "event",
+        created: CRIADO_EM_S,
+      created: CRIADO_EM_S,
         type: "invoice.payment_failed",
         data: { object: invoice },
       });
@@ -298,6 +319,7 @@ describe("StripePaymentAdapter.parseWebhook", () => {
     const { rawBody, signature } = signedBody({
       id: "evt_ok",
       object: "event",
+      created: CRIADO_EM_S,
       type: "invoice.payment_succeeded",
       data: { object: { id: "in_9", object: "invoice", subscription: "sub_123" } },
     });
@@ -310,6 +332,7 @@ describe("StripePaymentAdapter.parseWebhook", () => {
     const { rawBody, signature } = signedBody({
       id: "evt_4",
       object: "event",
+      created: CRIADO_EM_S,
       type: "invoice.finalized",
       data: { object: { id: "in_2", object: "invoice" } },
     });

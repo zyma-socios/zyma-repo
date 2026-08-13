@@ -186,6 +186,31 @@ function comoErroDoAdmin(mensagem: string, error: unknown): StripeAdminError {
   return new StripeAdminError(mensagem, { cause: error, kind: classificarErroStripe(error) });
 }
 
+/**
+ * O nome exato da permissão que falta, para os erros de escrita em assinatura.
+ *
+ * ⚠️ POR QUE ISTO EXISTE. A chave do painel é RESTRITA, e hoje ela não tem
+ * `subscriptions.write` — as duas operações de suspensão são as primeiras a
+ * precisarem dele. Isso significa que a feature funciona em teste e falha na
+ * PRIMEIRA suspensão real, com um 403 cujo texto genérico ("falha ao pausar")
+ * manda quem estiver de plantão investigar rede, id de assinatura e código —
+ * qualquer coisa menos o campo de um formulário no dashboard do Stripe.
+ *
+ * Nomear a permissão no erro não conserta a configuração: é configuração, não
+ * código. Mas transforma meia hora de investigação em uma frase, e é a única
+ * parte que o código pode fazer.
+ */
+function comoErroDeEscritaDeAssinatura(mensagem: string, error: unknown): StripeAdminError {
+  const erro = comoErroDoAdmin(mensagem, error);
+  if (erro.kind !== "auth") return erro;
+  return new StripeAdminError(
+    `${mensagem} O Stripe recusou por PERMISSÃO: a chave restrita deste painel ` +
+      "precisa de `subscriptions.write` (Dashboard → Developers → API keys → a " +
+      "chave restrita → Subscriptions: Write). Nada foi alterado.",
+    { cause: error, kind: "auth" },
+  );
+}
+
 /** Singleton por processo — o cliente Stripe é stateless e caro de recriar. */
 let client: Stripe | null = null;
 
@@ -1001,4 +1026,269 @@ async function listStripeCouponsSemCodigo(
   }
 
   return { rows, varreduraCompleta };
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * SUSPENSÃO DE CLÍNICA (Sprint 8, D61) — pausar e retomar a COBRANÇA
+ * ══════════════════════════════════════════════════════════════════════════
+ *
+ * Até aqui esta porta era somente-leitura sobre assinatura: ela criava Price e
+ * mexia em cupom, mas nunca tocou a `Subscription` de um cliente. A D61 mudou
+ * isso — o dono classificou como inaceitável cortar o acesso de uma clínica e
+ * continuar faturando —, e é a mudança mais delicada que o painel já recebeu:
+ * daqui em diante uma ação de operador altera a cobrança de um terceiro.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ A CHAVE RESTRITA PRECISA GANHAR `subscriptions.write` ANTES DE PRODUÇÃO
+ *
+ * O docblock do topo deste arquivo registra que a `STRIPE_ADMIN_RESTRICTED_KEY`
+ * de produção é least-privilege, "só Prices/Products/Subscription Schedules".
+ * Pausar cobrança é escrita em Subscription — permissão que aquela lista NÃO
+ * cobre.
+ *
+ * O modo de falhar é o pior possível: em DEV a chave é a `sk_test_` completa do
+ * web como stand-in (D8), então isto funciona aqui e quebraria SÓ em produção,
+ * com `auth` — a mesma família do problema dos GRANTs, que também só aparece do
+ * outro lado. Registrado no gate de segurança do sprint e em docs/BUGS.md.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE `behavior: "void"`, E NÃO `keep_as_draft`
+ *
+ * Esta é decisão de DINHEIRO, não de API, e as duas opções produzem faturas
+ * opostas quando a suspensão termina:
+ *
+ *   • `keep_as_draft` acumula as faturas do período pausado como rascunho e as
+ *     finaliza quando a cobrança volta. Ou seja: a clínica passa um mês sem
+ *     acesso e recebe a fatura desse mês ao ser reativada — exatamente o
+ *     desfecho que a D61 existe para impedir, só que adiado.
+ *   • `void` anula as faturas do período. A clínica não é cobrada pelo tempo em
+ *     que não teve o produto.
+ *
+ * Numa suspensão que depois se prove errada, `void` é o único que não deixa
+ * conta para trás. Não passamos `resumes_at`: a pausa dura até alguém reativar,
+ * nunca até uma data que ninguém lembra de conferir.
+ */
+
+/** O que aconteceu do lado do Stripe — a action precisa distinguir. */
+export type PausaDeCobranca =
+  | { pausada: true }
+  /**
+   * A assinatura não existe mais no Stripe (cancelada, ou id defasado da nossa
+   * cópia). NÃO é falha: não há cobrança para pausar, então a suspensão pode
+   * seguir. Bloquear aqui deixaria sem suspender justamente a clínica cuja
+   * assinatura já sumiu.
+   */
+  | { pausada: false; motivo: "assinatura_inexistente" };
+
+/**
+ * Pausa a cobrança de uma assinatura.
+ *
+ * `idempotencyKey` explícita, como manda o padrão deste arquivo — nunca
+ * `maxNetworkRetries`. Reenviar a MESMA operação devolve o mesmo resultado em
+ * vez de produzir uma segunda escrita.
+ */
+export async function pausarCobrancaDaAssinatura(input: {
+  stripeSubId: string;
+  idempotencyKey: string;
+}): Promise<PausaDeCobranca> {
+  const stripe = getStripe();
+  try {
+    await stripe.subscriptions.update(
+      input.stripeSubId,
+      { pause_collection: { behavior: "void" } },
+      { idempotencyKey: input.idempotencyKey },
+    );
+  } catch (error) {
+    const erro = comoErroDeEscritaDeAssinatura("Falha ao pausar a cobrança no Stripe.", error);
+    if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
+    throw erro;
+  }
+
+  /*
+   * ⚠️ A LEITURA DE VOLTA É O CONSERTO DO B78, E ELA NÃO É PARANOIA.
+   *
+   * A versão anterior concluía "pausada" da AUSÊNCIA DE EXCEÇÃO. Só que o Stripe
+   * retém a `idempotencyKey` por 24h e, na repetição, REPETE A RESPOSTA ORIGINAL
+   * SEM EXECUTAR — resposta 200, nada feito. Como o `criadoEm` que compõe a
+   * chave vem do cliente, a sequência suspender → reativar → suspender
+   * reenviando o mesmo carimbo devolvia um 200 antigo, a função dizia
+   * `pausada: true`, a action gravava a suspensão e a tela afirmava "cobrança
+   * pausada".
+   *
+   * Resultado: clínica SEM acesso e SENDO cobrada — exatamente o desfecho que a
+   * D61 existe para impedir. Aberto por leitura no gate de segurança e
+   * reproduzido em execução no de falhas.
+   *
+   * `retrieve` NÃO passa pelo cache de idempotência (ele vale para escrita), então
+   * é a única forma de saber o estado REAL. Confirmar o `behavior` além da
+   * presença do objeto importa: `keep_as_draft` também é uma pausa, e é a errada
+   * — ela acumula as faturas para finalizar na reativação, que é a D61 adiada.
+   *
+   * O custo é uma chamada a mais por suspensão. Barato para a única operação do
+   * painel que pode deixar uma clínica sem acesso e faturando.
+   */
+  try {
+    const atual = await stripe.subscriptions.retrieve(input.stripeSubId);
+    if (atual.pause_collection?.behavior === "void") return { pausada: true };
+
+    // O update "passou" e a assinatura não está pausada como pedimos. É a
+    // resposta repetida do cache, ou uma divergência que não sabemos nomear —
+    // nos dois casos, afirmar que pausou seria mentir para quem clicou.
+    throw new StripeAdminError(
+      "A cobrança não ficou pausada no Stripe (a resposta pode ter vindo do cache de idempotência). Nada foi suspenso.",
+      { kind: "invalid" },
+    );
+  } catch (error) {
+    if (error instanceof StripeAdminError) throw error;
+    throw comoErroDoAdmin("Falha ao confirmar a pausa da cobrança no Stripe.", error);
+  }
+}
+
+/**
+ * Retoma a cobrança pausada.
+ *
+ * A API do Stripe desfaz a pausa com o valor VAZIO — `pause_collection: ""` —, e
+ * não com `null`. É o `Emptyable<T>` do SDK: `null` seria "não mexa neste
+ * campo", que faria a reativação passar sem erro e sem efeito, deixando a
+ * clínica com acesso de volta e a cobrança ainda parada. Silencioso e caro.
+ */
+export async function retomarCobrancaDaAssinatura(input: {
+  stripeSubId: string;
+  idempotencyKey: string;
+}): Promise<PausaDeCobranca> {
+  const stripe = getStripe();
+  try {
+    await stripe.subscriptions.update(
+      input.stripeSubId,
+      { pause_collection: "" },
+      { idempotencyKey: input.idempotencyKey },
+    );
+  } catch (error) {
+    const erro = comoErroDeEscritaDeAssinatura("Falha ao retomar a cobrança no Stripe.", error);
+    if (erro.kind === "not_found") return { pausada: false, motivo: "assinatura_inexistente" };
+    throw erro;
+  }
+
+  /*
+   * Mesma leitura de volta do B78, por simetria — e aqui ela pega um segundo
+   * modo de falhar: `pause_collection: null` em vez de `""` faria o update
+   * passar SEM EFEITO (`null` é "não mexa neste campo" no `Emptyable` do SDK),
+   * devolvendo acesso à clínica com a cobrança ainda parada. O `retrieve` não
+   * deixa isso passar por silêncio, e o teste de mutação do gate provou que a
+   * troca de `""` por `null` reprova.
+   */
+  try {
+    const atual = await stripe.subscriptions.retrieve(input.stripeSubId);
+    if (!atual.pause_collection) return { pausada: true };
+
+    throw new StripeAdminError(
+      "A cobrança continua pausada no Stripe (a resposta pode ter vindo do cache de idempotência). Retome a assinatura no painel do Stripe.",
+      { kind: "invalid" },
+    );
+  } catch (error) {
+    if (error instanceof StripeAdminError) throw error;
+    throw comoErroDoAdmin("Falha ao confirmar a retomada da cobrança no Stripe.", error);
+  }
+}
+
+/**
+ * A assinatura que está DE FATO cobrando este cliente, quando o id que guardamos
+ * não serve mais.
+ *
+ * ⚠️ POR QUE ISTO EXISTE, E POR QUE É UMA PERGUNTA DE SEGURANÇA
+ *
+ * `pausarCobrancaDaAssinatura` devolve `assinatura_inexistente` no 404, e a
+ * suspensão seguia daí concluindo "não há cobrança para pausar". A inferência não
+ * se sustenta: 404 no NOSSO id tem duas causas com consequências opostas —
+ *
+ *   • a assinatura foi cancelada de verdade ⇒ não há o que pausar, e seguir está
+ *     certo;
+ *   • o nosso id está DEFASADO (webhook perdido, cliente que cancelou e
+ *     reassinou) ⇒ existe assinatura ATIVA que o 404 não menciona.
+ *
+ * No segundo caso, cortar o acesso e seguir deixa a clínica **sem acesso e sendo
+ * cobrada** — o desfecho que a D61 existe para impedir, chegando pela porta que
+ * ninguém olhou. O cliente é o único fio que sobra para descobrir qual dos dois é.
+ *
+ * Devolve a PRIMEIRA ativa. Mais de uma assinatura ativa por cliente não é caso
+ * deste produto (uma clínica, um plano), e se acontecer o `varias` avisa em vez de
+ * escolher em silêncio.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O CLIENTE TAMBÉM PODE NÃO EXISTIR — E ISSO NÃO PODE DERRUBAR A SUSPENSÃO
+ *
+ * A primeira versão desta função propagava QUALQUER erro, e isso quebrou o
+ * fluxo inteiro na primeira suspensão testada no painel: a clínica semeada em
+ * dev tem `stripeCustomerId = "seed_cus_…"`, que não existe no Stripe. O
+ * `list` responde **400 `resource_missing` — "No such customer"** (e não uma
+ * lista vazia), a exceção subia, e a suspensão era recusada com "não foi
+ * possível pausar a cobrança". Antes desta função existir, essa mesma clínica
+ * suspendia normalmente pelo 404 da assinatura. Ou seja: a defesa contra
+ * "concluir demais" passou a impedir a operação inteira.
+ *
+ * A distinção que resolve é a MESMA que vale no resto deste arquivo — o que a
+ * gente SABE contra o que a gente NÃO SABE:
+ *
+ *   • cliente INEXISTENTE (`not_found`) ⇒ a resposta É informação: cliente que
+ *     não existe não tem assinatura nenhuma. Concluir "não há cobrança" aqui é
+ *     dedução, não chute — e a suspensão segue. Vale para a clínica semeada, e
+ *     para a de produção cujo cliente foi apagado do Stripe.
+ *   • qualquer outro erro (rede, 5xx, credencial, teto) ⇒ a gente NÃO sabe se
+ *     existe cobrança viva. Aí a exceção sobe e a suspensão é recusada com o
+ *     banco intocado, que é o lado seguro.
+ *
+ * `clienteInexistente` sai no retorno para a trilha registrar POR QUE seguiu
+ * sem pausar — "não achamos assinatura" e "o cliente não existe" são fatos
+ * diferentes, e quem ler a trilha daqui a um ano precisa dos dois.
+ */
+/*
+ * ⚠️ "ATIVA" NO STRIPE NÃO É "COBRANDO" — E A DIFERENÇA CAI JUSTO NO CASO MAIS
+ * COMUM DESTA FEATURE.
+ *
+ * A primeira versão perguntava `status: "active"`. Só que no Stripe `trialing`,
+ * `past_due` e `unpaid` são status DIFERENTES de `active`, e os três seguem
+ * gerando fatura. Com o nosso id defasado e a assinatura em atraso, a busca
+ * voltava vazia, a suspensão concluía "não havia assinatura para pausar",
+ * cortava o acesso — e a clínica continuava sendo cobrada.
+ *
+ * A coincidência é o que torna isto grave em vez de teórico: `INADIMPLENCIA` é
+ * um dos seis motivos de suspensão, e clínica inadimplente está em `past_due`
+ * por definição. O único caso que o filtro errava era o caminho mais provável
+ * da feature inteira — e o e-mail ainda diria a ela "não havia assinatura ativa
+ * para pausar", que é o oposto do que estaria acontecendo na fatura.
+ *
+ * `incomplete` e `incomplete_expired` ficam de fora porque não cobram: são
+ * checkout que nunca completou. `canceled` e `paused` também não.
+ */
+const STATUS_QUE_COBRAM = new Set(["active", "trialing", "past_due", "unpaid"]);
+
+export async function acharAssinaturaAtivaDoCliente(
+  stripeCustomerId: string,
+): Promise<{ stripeSubId: string | null; varias: boolean; clienteInexistente: boolean }> {
+  const stripe = getStripe();
+  try {
+    // `status: "all"` e o filtro do nosso lado — a API aceita UM status por
+    // chamada, e quatro chamadas seriam quatro chances de falhar por um
+    // resultado que cabe numa página.
+    const lista = await stripe.subscriptions.list({
+      customer: stripeCustomerId,
+      status: "all",
+      limit: 20,
+    });
+    const cobrando = lista.data.filter((a) => STATUS_QUE_COBRAM.has(a.status));
+    return {
+      stripeSubId: cobrando[0]?.id ?? null,
+      varias: cobrando.length > 1,
+      clienteInexistente: false,
+    };
+  } catch (error) {
+    const erro = comoErroDoAdmin(
+      "Falha ao procurar a assinatura ativa do cliente no Stripe.",
+      error,
+    );
+    if (erro.kind === "not_found") {
+      return { stripeSubId: null, varias: false, clienteInexistente: true };
+    }
+    throw erro;
+  }
 }

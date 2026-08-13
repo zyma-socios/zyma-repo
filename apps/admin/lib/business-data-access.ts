@@ -4,6 +4,7 @@ import {
   prisma,
   Prisma,
   recordAdminSupportReply,
+  resolveTenantAdminEmails,
   searchTermVariants,
   type AdminSupportReplyPorts,
   type SubscriptionStatus,
@@ -16,6 +17,8 @@ import {
   PLAN_IDS,
   SUPPORT_STATUS_AGUARDANDO,
   ZERO_ENTITLEMENTS,
+  type SuspensionReason,
+  type TenantSuspensionView,
   avisoNoAr,
   clinicaNoSegmento,
   decodeEntitlementValue,
@@ -45,6 +48,7 @@ import {
   type SupportCategory,
   type SupportStatus,
 } from "@repo/contracts";
+import { ACOES_DA_TIMELINE } from "./timeline-acoes";
 import { recordAdminAudit } from "./admin-audit";
 import { sendEmail } from "./email";
 import { escapeLikeWildcards } from "./like-escape";
@@ -52,6 +56,7 @@ import { capturarFalha, log } from "./observability";
 import { getAvgCostCentsPerConsult } from "./env";
 import {
   currentPeriodSaoPaulo,
+  previousPeriod,
   recentPeriods,
   saoPauloMonthStartUtc,
   saoPauloPeriodOf,
@@ -1084,9 +1089,32 @@ export interface DashboardMonthlyNewClients {
  * campos `null`/aproximados estão marcados como tais (nunca placeholder que
  * pareça real). A UI decide o rótulo honesto a partir destes campos.
  */
-export interface DashboardMetrics {
-  /** Período corrente AAAA-MM (America/Sao_Paulo) — rótulo dos KPIs do mês. */
+/**
+ * O período ANTERIOR ao consultado, para os dois KPIs que admitem comparação.
+ *
+ * ⚠️ São dois, e não quatro, e isso é decisão e não lacuna. MRR e "assinaturas
+ * ativas" descrevem o estado ATUAL das assinaturas — não existe snapshot
+ * histórico de preço e assinatura (DIV2), então o valor do mês passado teria de
+ * ser reconstruído a partir do que existe hoje. O resultado seria um número
+ * plausível e falso, que é exatamente o que a REGRA-MÃE desta tela proíbe. A UI
+ * mostra o motivo no lugar do delta.
+ */
+export interface DashboardPreviousPeriod {
+  /** Período AAAA-MM imediatamente anterior ao consultado. */
   period: string;
+  /** Σ `UsageCounter.count` do período anterior. REAL. */
+  aiConsultsTotal: number;
+  /** `aiConsultsTotal × avgCost`; `null` pelo mesmo motivo do período corrente. */
+  apiCostCents: number | null;
+  /** Clínicas criadas no período anterior. REAL. */
+  newClients: number;
+}
+
+export interface DashboardMetrics {
+  /** Período consultado AAAA-MM (America/Sao_Paulo) — rótulo dos KPIs do mês. */
+  period: string;
+  /** Comparação com o período imediatamente anterior (só o que é comparável). */
+  previous: DashboardPreviousPeriod;
 
   /* ── Métrica 1 — Custo de API do mês (agregado de todas as clínicas) ── */
   /** Σ `UsageCounter.count` (kind "ai_consults", período corrente). REAL. */
@@ -1096,7 +1124,7 @@ export interface DashboardMetrics {
   /** `aiConsultsTotal × avgCost`; `null` quando o custo é indisponível (env ausente). */
   apiCostCents: number | null;
 
-  /* ── Métrica 2 — Novos clientes no mês corrente ── */
+  /* ── Métrica 2 — Novos clientes no período consultado ── */
   newClientsThisMonth: number;
 
   /* ── Métrica 3 — MRR (receita mensal recorrente APROXIMADA) ── */
@@ -1136,9 +1164,20 @@ export interface DashboardMetrics {
  *    `getEstimatedApiCost`) — mas `aiConsultsTotal` continua REAL e exibível.
  *
  * 2. NOVOS CLIENTES DO MÊS — `newClientsThisMonth`.
- *    `organization.count({ createdAt: { gte: saoPauloMonthStartUtc(period) } })`.
- *    Fronteira ancorada no início do mês em America/Sao_Paulo (Brasil UTC-3
- *    fixo → meia-noite SP = 03:00 UTC do dia 1), o MESMO fuso de `period.ts`.
+ *    Derivado do MESMO bucket mensal da métrica 5 (`saoPauloPeriodOf` sobre
+ *    `organization.createdAt` da janela), lendo a chave do período consultado.
+ *    Fronteira ancorada no mês em America/Sao_Paulo (Brasil UTC-3 fixo →
+ *    meia-noite SP = 03:00 UTC do dia 1), o MESMO fuso de `period.ts`.
+ *      Até o sprint 5 era um `organization.count({ gte: monthStart })` próprio,
+ *      que estava certo para o mês CORRENTE e passaria a mentir com o período
+ *      parametrizável: sem `lt`, escolher um mês passado contaria tudo o que
+ *      veio depois dele também.
+ *
+ * 2b. COMPARAÇÃO COM O PERÍODO ANTERIOR — `previous`.
+ *    Só para as duas métricas que admitem: consultas/custo (o `UsageCounter`
+ *    guarda `period`, então o mês passado é leitura, não reconstrução) e novos
+ *    clientes (mesmo bucket). MRR e assinaturas ativas NÃO entram — ver o
+ *    docblock de `DashboardPreviousPeriod`.
  *
  * 3. MRR — `mrrCents` (APROXIMAÇÃO declarada de preço-base).
  *    Só assinaturas `status === "ACTIVE"` entram (definição de "paga/ativa"):
@@ -1171,24 +1210,43 @@ export interface DashboardMetrics {
  */
 export async function readDashboardMetrics(
   adminUserId: string,
+  periodoPedido?: string,
 ): Promise<DashboardMetrics> {
-  const period = currentPeriodSaoPaulo();
-  const monthStartUtc = saoPauloMonthStartUtc(period);
+  const period = periodoPedido ?? currentPeriodSaoPaulo();
+  const periodoAnterior = previousPeriod(period);
   const seriesPeriods = recentPeriods(DASHBOARD_SERIES_MONTHS); // + antigo → atual
+
+  /*
+   * A janela de `organization.createdAt` cobre a série de 12 meses E o período
+   * anterior ao consultado, o que for mais antigo.
+   *
+   * Isto deixou de ser detalhe quando o período virou parâmetro: a série é
+   * ancorada em HOJE, e um período escolhido perto da borda da janela teria o
+   * seu mês anterior fora dela — a comparação viria 0 sem erro nenhum, que é a
+   * pior forma de errar um número. Com o `min` a derivação abaixo é sempre
+   * verdadeira, sem query extra.
+   */
   const seriesStartUtc = saoPauloMonthStartUtc(seriesPeriods[0] ?? period);
+  const anteriorStartUtc = saoPauloMonthStartUtc(periodoAnterior);
+  const janelaStartUtc =
+    anteriorStartUtc < seriesStartUtc ? anteriorStartUtc : seriesStartUtc;
 
   // Invariante do módulo: AUDITA antes de qualquer leitura (US4, fail-closed).
   await recordAdminAudit({ adminUserId, action: "dashboard.viewed", metadata: { period } });
 
-  const [usageAgg, newClientsThisMonth, activeSubs, activeByPlan, orgsInWindow, activePriceRows] =
+  const [usageAgg, usageAggAnterior, activeSubs, activeByPlan, orgsInWindow, activePriceRows] =
     await Promise.all([
-      // 1) Total de consultas com IA no mês (agregado cross-tenant).
+      // 1) Total de consultas com IA no período (agregado cross-tenant).
       prisma.usageCounter.aggregate({
         where: { kind: AI_CONSULTS_KIND, period },
         _sum: { count: true },
       }),
-      // 2) Novos clientes no mês corrente (fronteira ancorada em SP).
-      prisma.organization.count({ where: { createdAt: { gte: monthStartUtc } } }),
+      // 2) O MESMO agregado no período anterior — a única comparação de custo
+      //    que existe de verdade, porque `UsageCounter` guarda `period`.
+      prisma.usageCounter.aggregate({
+        where: { kind: AI_CONSULTS_KIND, period: periodoAnterior },
+        _sum: { count: true },
+      }),
       // 3) Assinaturas ativas p/ o MRR — só plano + intervalo (nada clínico).
       prisma.subscription.findMany({
         where: { status: "ACTIVE" },
@@ -1200,9 +1258,12 @@ export async function readDashboardMetrics(
         where: { status: "ACTIVE" },
         _count: { _all: true },
       }),
-      // 5) createdAt das clínicas da janela de 12 meses (bucketiza por mês SP).
+      // 5) createdAt das clínicas da janela (bucketiza por mês SP). Alimenta a
+      //    série de 12 meses E as duas contagens de "novos clientes" — a do
+      //    período e a do anterior. Uma leitura, três respostas: a contagem por
+      //    `count()` que existia aqui virou redundante e saiu.
       prisma.organization.findMany({
-        where: { createdAt: { gte: seriesStartUtc } },
+        where: { createdAt: { gte: janelaStartUtc } },
         select: { createdAt: true },
       }),
       // Preço ATIVO do catálogo (D9) por [plano, intervalo] — base do MRR.
@@ -1214,9 +1275,12 @@ export async function readDashboardMetrics(
 
   // ── Métrica 1 — custo de API ──
   const aiConsultsTotal = usageAgg._sum.count ?? 0;
+  const aiConsultsTotalAnterior = usageAggAnterior._sum.count ?? 0;
   const avgCostCentsPerConsult = getAvgCostCentsPerConsult();
   const apiCostCents =
     avgCostCentsPerConsult === null ? null : aiConsultsTotal * avgCostCentsPerConsult;
+  const apiCostCentsAnterior =
+    avgCostCentsPerConsult === null ? null : aiConsultsTotalAnterior * avgCostCentsPerConsult;
 
   // ── Métrica 3 — MRR (preço-base normalizado, ver doc) ──
   const priceByKey = new Map(
@@ -1261,8 +1325,20 @@ export async function readDashboardMetrics(
     count: countByPeriod.get(p) ?? 0,
   }));
 
+  // ── Métrica 2 — novos clientes, do período e do anterior ──
+  // Derivadas do MESMO bucket da série: os dois meses estão garantidamente
+  // dentro da janela (ver `janelaStartUtc`), então não há query a mais.
+  const newClientsThisMonth = countByPeriod.get(period) ?? 0;
+  const newClientsAnterior = countByPeriod.get(periodoAnterior) ?? 0;
+
   return {
     period,
+    previous: {
+      period: periodoAnterior,
+      aiConsultsTotal: aiConsultsTotalAnterior,
+      apiCostCents: apiCostCentsAnterior,
+      newClients: newClientsAnterior,
+    },
     aiConsultsTotal,
     avgCostCentsPerConsult,
     apiCostCents,
@@ -2462,4 +2538,591 @@ export async function readCouponCreationIds(): Promise<Set<string>> {
     if (typeof couponId === "string" && couponId.length > 0) ids.add(couponId);
   }
   return ids;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * SUSPENSÃO DE CLÍNICA (Sprint 8, D61–D66)
+ * ══════════════════════════════════════════════════════════════════════════
+ *
+ * O lado do BANCO da operação. O lado do Stripe é `stripe-admin.ts`, e a ORDEM
+ * entre os dois é decisão da action — não deste arquivo. Ver o docblock de
+ * `suspendTenant`.
+ */
+
+/** A clínica não existe (id de link velho, ou removida). 404 na action. */
+export class SuspensionTenantNotFoundError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Clínica não encontrada: ${tenantId}`);
+    this.name = "SuspensionTenantNotFoundError";
+  }
+}
+
+/**
+ * Já existe suspensão aberta para esta clínica.
+ *
+ * Nasce do índice único parcial (`P2002`), não de um `SELECT` prévio — e a
+ * diferença importa: entre ler e gravar cabe outra requisição, e é justamente o
+ * duplo-submit que a idempotência da D61 precisa cobrir. Quem decide é o banco.
+ */
+export class TenantAlreadySuspendedError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Clínica já está suspensa: ${tenantId}`);
+    this.name = "TenantAlreadySuspendedError";
+  }
+}
+
+/** Reativar algo que não está suspenso. Sai do CAS com `count === 0`. */
+export class TenantNotSuspendedError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Clínica não está suspensa: ${tenantId}`);
+    this.name = "TenantNotSuspendedError";
+  }
+}
+
+/**
+ * O que a action precisa saber ANTES de falar com o Stripe.
+ *
+ * ⚠️ LEITURA DE OPERAÇÃO, NÃO DE APRESENTAÇÃO — e por isso não tem linha de
+ * auditoria própria. O resultado nunca sai do servidor: existe só para a action
+ * montar a chamada ao Stripe. A trilha do ato é `tenant.suspended` (ou
+ * `tenant.suspension_partial`), gravada quando a operação de fato acontece.
+ * Auditar esta leitura produziria uma linha por clique que ainda nem decidiu
+ * suspender.
+ */
+export async function readSubscriptionForSuspension(
+  tenantId: string,
+): Promise<{ existe: boolean; stripeSubId: string | null; stripeCustomerId: string | null }> {
+  const org = await prisma.organization.findUnique({
+    where: { id: tenantId },
+    select: { id: true },
+  });
+  if (!org) return { existe: false, stripeSubId: null, stripeCustomerId: null };
+
+  const sub = await prisma.subscription.findUnique({
+    where: { tenantId },
+    // `stripeCustomerId` vem junto porque o `stripeSubId` pode estar DEFASADO: se
+    // o Stripe responder 404 nele, o cliente é o único fio que sobra para achar
+    // a assinatura que está de fato cobrando. Ver o ramo `not_found` da action.
+    select: { stripeSubId: true, stripeCustomerId: true },
+  });
+
+  // `stripeSubId` é nullable no schema, e a clínica pode nem ter assinatura
+  // (onboarding, INCOMPLETE). Os dois casos viram `null` aqui, e `null` NÃO é
+  // erro: significa "não há cobrança para pausar". Tratar como falha deixaria
+  // sem suspender justamente a clínica que nunca pagou.
+  return {
+    existe: true,
+    stripeSubId: sub?.stripeSubId ?? null,
+    stripeCustomerId: sub?.stripeCustomerId ?? null,
+  };
+}
+
+/**
+ * Grava a suspensão e a trilha, atomicamente.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A ORDEM (Stripe primeiro, isto depois) É DA ACTION — E NÃO É INTUITIVA
+ *
+ * O instinto é escrever local e depois integrar. Aqui isso produz exatamente o
+ * desfecho que a D61 existe para impedir:
+ *
+ *   banco primeiro + Stripe fora → clínica SEM ACESSO e SENDO COBRADA
+ *   Stripe primeiro + banco fora → clínica COM ACESSO e sem ser cobrada
+ *
+ * O segundo é ruim; o primeiro é o pior desfecho possível de uma ação nossa, e o
+ * próximo passo do cliente é chargeback, não chamado. Falha-se para o lado
+ * recuperável.
+ *
+ * ⚠️ Quando ESTA função falha depois de o Stripe já ter pausado, o estado fica
+ * meio-aplicado — e isso não pode ser silencioso (mesma família do B70). Quem
+ * chama registra `tenant.suspension_partial` com os dois identificadores.
+ *
+ * A atomicidade é a mesma garantia de `writeEntitlementOverride`: ou a suspensão
+ * E o rastro entram juntos, ou nada entra.
+ */
+export async function suspendTenant(input: {
+  adminUserId: string;
+  tenantId: string;
+  reason: SuspensionReason;
+  caseRef?: string;
+  /** O que foi pausado no Stripe; `null` = não havia assinatura. */
+  stripeSubId: string | null;
+  /**
+   * O cliente não existe mais no Stripe (id defasado, customer apagado, ou
+   * clínica semeada em dev). Distingue "procuramos e não achamos assinatura" de
+   * "nem cliente existe para ter assinatura" — fatos diferentes para quem ler a
+   * trilha depois, e o segundo explica sozinho por que não houve pausa.
+   */
+  clienteInexistenteNoStripe?: boolean;
+}): Promise<{ suspensionId: string; suspendedAt: Date }> {
+  const { adminUserId, tenantId, reason, caseRef, stripeSubId } = input;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const org = await tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { id: true },
+      });
+      if (!org) throw new SuspensionTenantNotFoundError(tenantId);
+
+      const row = await tx.tenantSuspension.create({
+        data: { tenantId, reason, suspendedByAdminId: adminUserId, stripeSubId },
+        select: { id: true, suspendedAt: true },
+      });
+
+      await recordAdminAudit(
+        {
+          adminUserId,
+          action: "tenant.suspended",
+          targetTenantId: tenantId,
+          // Só CÓDIGO e identificadores. Nenhum campo aqui aceita prosa — ver o
+          // comentário da literal em `admin-audit.ts`.
+          metadata: {
+            suspensionId: row.id,
+            reason,
+            caseRef: caseRef ?? null,
+            stripeSubId,
+            cobrancaPausada: stripeSubId !== null,
+            ...(input.clienteInexistenteNoStripe ? { clienteInexistenteNoStripe: true } : {}),
+          },
+        },
+        tx,
+      );
+
+      return { suspensionId: row.id, suspendedAt: row.suspendedAt };
+    });
+  } catch (error) {
+    // P2002 = violação de índice único. Nesta tabela só existe um: o parcial de
+    // suspensão aberta. Traduzir para erro de NEGÓCIO é o que deixa a action
+    // devolver 409 em vez de 500 — e é o caminho normal do duplo-submit.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      throw new TenantAlreadySuspendedError(tenantId);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Fecha a suspensão aberta e grava a trilha.
+ *
+ * O CAS é `updateMany` condicionado a `reactivatedAt: null` — o mesmo molde de
+ * `applyPendingPlanChange` (`apps/web/lib/plan-change.ts`). `count === 0`
+ * significa que não havia suspensão aberta: ou nunca houve, ou outro admin
+ * reativou primeiro. Nos dois casos a resposta certa é recusar, e não "reativar
+ * de novo" — que é o que um `update` por id faria, em silêncio.
+ *
+ * ⚠️ A ORDEM DA REATIVAÇÃO É A INVERSA da suspensão: esta função PRIMEIRO
+ * (devolve o acesso), Stripe depois (retoma a cobrança).
+ *
+ * As duas ordens obedecem à MESMA regra, e não a duas regras opostas: a clínica
+ * nunca pode ficar sem acesso E sendo cobrada. Aplicando isso aos dois sentidos:
+ *
+ *   suspender  → Stripe primeiro. Se o banco falhar: pausada, acesso intacto.
+ *   reativar   → banco primeiro.  Se o Stripe falhar: acesso de volta, pausada.
+ *
+ * Nos dois casos o estado meio-aplicado deixa a clínica COM acesso e SEM ser
+ * cobrada — ruim para nós, nunca para ela. Inverter qualquer uma das duas
+ * produz o desfecho que a D61 existe para impedir.
+ */
+export async function reactivateTenant(input: {
+  adminUserId: string;
+  tenantId: string;
+}): Promise<{ reactivatedAt: Date; stripeSubIdPausado: string | null }> {
+  const { adminUserId, tenantId } = input;
+  const agora = new Date();
+
+  return prisma.$transaction(async (tx) => {
+    /*
+     * ⚠️ QUAL ASSINATURA RETOMAR: a que NÓS pausamos, não a que está viva agora.
+     *
+     * A action lia `Subscription.stripeSubId` de novo na hora de reativar — e
+     * durante uma suspensão longa o Stripe mexe naquele campo: assinatura
+     * cancelada por inadimplência, cliente que reassina, webhook que troca ou
+     * zera a nossa cópia. Nesses casos a reativação retomava a assinatura NOVA
+     * e deixava a que pausamos com as faturas anuladas para sempre — ou não
+     * chamava o Stripe nenhuma vez e devolvia sucesso.
+     *
+     * Nas duas variantes o resultado é o mesmo e é silencioso: a clínica volta a
+     * ter acesso e ninguém está cobrando. Nenhuma tela mostra, porque as telas
+     * leem o nosso banco, e nele a clínica está ativa.
+     *
+     * A linha da suspensão SABE qual era. É ela a fonte, e é por isso que este
+     * `findFirst` vem antes do CAS.
+     */
+    const aberta = await tx.tenantSuspension.findFirst({
+      where: { tenantId, reactivatedAt: null },
+      select: { id: true, stripeSubId: true },
+    });
+    if (!aberta) throw new TenantNotSuspendedError(tenantId);
+
+    // O CAS continua sendo o CAS: condicionado a `reactivatedAt: null`, então
+    // outro admin que tenha reativado entre o `findFirst` e aqui ganha a corrida
+    // e este caminho recusa em vez de reativar duas vezes.
+    const reivindicada = await tx.tenantSuspension.updateMany({
+      where: { id: aberta.id, reactivatedAt: null },
+      data: { reactivatedAt: agora, reactivatedByAdminId: adminUserId },
+    });
+    if (reivindicada.count === 0) throw new TenantNotSuspendedError(tenantId);
+
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "tenant.reactivated",
+        targetTenantId: tenantId,
+        metadata: {
+          reactivatedAt: agora.toISOString(),
+          suspensionId: aberta.id,
+          stripeSubId: aberta.stripeSubId,
+        },
+      },
+      tx,
+    );
+
+    return { reactivatedAt: agora, stripeSubIdPausado: aberta.stripeSubId };
+  });
+}
+
+/**
+ * A suspensão ABERTA de uma clínica, ou `null`.
+ *
+ * Sem auditoria própria pelo mesmo motivo de `readSubscriptionForSuspension`:
+ * é chamada DENTRO de leituras que já auditam (`client.viewed`,
+ * `organizations.listed`), e uma linha extra por chamada afogaria a trilha na
+ * própria rotina de abrir a tela.
+ */
+export async function readActiveSuspension(
+  tenantId: string,
+): Promise<TenantSuspensionView | null> {
+  const row = await prisma.tenantSuspension.findFirst({
+    where: { tenantId, reactivatedAt: null },
+    select: {
+      id: true,
+      tenantId: true,
+      reason: true,
+      suspendedAt: true,
+      stripeSubId: true,
+    },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    reason: row.reason,
+    suspendedAtISO: row.suspendedAt.toISOString(),
+    stripeSubId: row.stripeSubId,
+  };
+}
+
+/**
+ * Quais dos `tenantIds` estão suspensos AGORA. Uma query para a lista inteira —
+ * a alternativa (uma por linha) é o N+1 clássico numa tela que já pagina.
+ */
+export async function readActiveSuspensionsFor(
+  tenantIds: string[],
+): Promise<Set<string>> {
+  if (tenantIds.length === 0) return new Set();
+  const rows = await prisma.tenantSuspension.findMany({
+    where: { tenantId: { in: tenantIds }, reactivatedAt: null },
+    select: { tenantId: true },
+  });
+  return new Set(rows.map((r) => r.tenantId));
+}
+
+/**
+ * Os DEMAIS admins, para o aviso da D64 — com e-mail, que `readAdminUsers` não
+ * traz (lá só o nome importa, para o seletor de responsável do suporte).
+ *
+ * `exceptAdminId` sai da lista de propósito: quem suspendeu não precisa de aviso
+ * do que acabou de fazer, e receber a própria ação de volta treina a pessoa a
+ * filtrar o alerta — que é o oposto do que a D64 quer.
+ */
+export async function readAdminUsersParaAviso(
+  exceptAdminId: string,
+): Promise<{ id: string; nome: string; email: string }[]> {
+  const admins = await prisma.adminUser.findMany({
+    where: { id: { not: exceptAdminId } },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, email: true },
+  });
+  return admins.map((a) => ({ id: a.id, nome: a.name, email: a.email }));
+}
+
+/**
+ * Quem avisar na CLÍNICA. Delega para `@repo/db` — e a delegação é a regra, não
+ * conveniência.
+ *
+ * Resolver isto aqui exigiria `$queryRaw` sobre a view `support_reply_recipient`
+ * (a única leitura de e-mail que a D59 permitiu, no lugar do `GRANT SELECT ON
+ * "user"`), e SQL cru é justamente o que `check-admin-access.mjs` reprova no
+ * painel. O módulo estreito em `packages/db/src/tenant-notice.ts` é o mesmo
+ * caminho que `recordAdminSupportReply` abriu no sprint 3.
+ */
+export async function resolverAvisoDaClinica(
+  tenantId: string,
+): Promise<{ emails: string[]; clinicName: string | null }> {
+  return resolveTenantAdminEmails(tenantId);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * LINHA DO TEMPO DO CLIENTE — Sprint 10
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Um evento da linha do tempo, já normalizado. As três fontes viram esta forma
+ * antes de se misturarem, e a tradução para português acontece na TELA — aqui
+ * só sai código e identificador.
+ *
+ * `fonte` sobrevive à normalização de propósito: quando a linha do tempo
+ * discordar do Stripe, a primeira pergunta é "qual das três disse isso?".
+ */
+export type TimelineFonte = "painel" | "assinatura" | "pedido_da_clinica";
+
+export interface TimelineEvento {
+  id: string;
+  fonte: TimelineFonte;
+  /** `AdminAuditAction`, `SubscriptionEventKind` ou `plan_change`. */
+  tipo: string;
+  ocorridoEm: Date;
+  /** Códigos e ids. NUNCA prosa — a tela é que escreve frase. */
+  dados: Record<string, unknown>;
+}
+
+/**
+ * O corte para a próxima página. DOIS campos, e o segundo é o conserto.
+ *
+ * ⚠️ Cursor só de data PERDE EVENTO. Quando dois eventos empatam no instante
+ * exato — um webhook que carrega dois fatos, uma suspensão e o aviso dela — e o
+ * empate cai na borda da página, o `lt` estrito da data seguinte pula o irmão
+ * que ficou de fora. Medido: 30 de 31 eventos, e dois gates independentes
+ * chegaram ao mesmo defeito.
+ *
+ * Frouxar para `lte` trocaria o problema pelo oposto (repetir o mesmo evento em
+ * duas páginas). O que resolve é comparar o PAR `(data, id)`, que é único por
+ * construção — é o mesmo desempate que a ordenação já usava e que faltava ao
+ * cursor.
+ */
+export interface TimelineCursor {
+  ocorridoEm: Date;
+  id: string;
+}
+
+export interface TimelinePagina {
+  eventos: TimelineEvento[];
+  /**
+   * Há mais eventos antes do mais antigo desta página.
+   *
+   * ⚠️ Existe para a aba PODER DIZER isso. A DIV9 registra o custo de tetos
+   * silenciosos (a reconciliação de cupons some com dado antigo sem avisar), e
+   * numa linha do tempo o silêncio é pior: "não tem mais nada" e "não busquei
+   * mais nada" são indistinguíveis para quem lê, e a segunda leitura é falsa.
+   */
+  temMais: boolean;
+  /** Corte para a próxima página — o par do mais antigo desta. */
+  proximoCursor: TimelineCursor | null;
+}
+
+/**
+ * Os campos do `metadata` que cada ação leva para a TELA — enumerados, nunca
+ * espalhados.
+ *
+ * ⚠️ A primeira versão fazia `...metadata` e mandava o objeto inteiro para o
+ * navegador. As outras duas fontes já enumeravam campo a campo; só a trilha
+ * abria. A diferença importa porque o `metadata` é o lugar do painel onde os
+ * sprints vão acrescentando chave — o `caseRef` entrou assim, o `etapa` também —
+ * e "vai tudo" significa que a PRÓXIMA chave nasce visível na tela sem ninguém
+ * decidir que ela deve ser, inclusive se for texto livre.
+ *
+ * O `reason` da exceção de capacidade é o exemplo vivo: 500 caracteres de prosa
+ * digitada por um admin, sem a trava de formato que o `caseRef` ganhou. Ele
+ * CONTINUA aparecendo, porque é a justificativa da exceção e é o que alguém quer
+ * ler — mas por decisão explícita e com teto, não por espalhamento.
+ */
+const CAMPOS_POR_ACAO: Record<string, readonly string[]> = {
+  "tenant.suspended": ["reason", "caseRef", "cobrancaPausada", "clienteInexistenteNoStripe"],
+  "tenant.reactivated": ["stripeSubId"],
+  "tenant.suspension_partial": ["etapa", "reason", "kind", "cobrancaPausada"],
+  "entitlement.overridden": ["key", "newValue", "previousValue", "hadPreviousOverride", "reason"],
+  "support.replied": [],
+  "support.status_changed": ["de", "para"],
+  "support.assigned": [],
+};
+
+/** Teto do único campo de texto livre que chega à tela. */
+const TETO_DE_PROSA = 300;
+
+function campanhaDoMetadata(
+  acao: string,
+  metadata: Record<string, unknown>,
+): Record<string, unknown> {
+  const permitidos = CAMPOS_POR_ACAO[acao] ?? [];
+  const saida: Record<string, unknown> = {};
+  for (const campo of permitidos) {
+    const v = metadata[campo];
+    if (v === undefined) continue;
+    saida[campo] = typeof v === "string" && v.length > TETO_DE_PROSA ? `${v.slice(0, TETO_DE_PROSA)}…` : v;
+  }
+  return saida;
+}
+
+/** Tamanho da janela. Declarado, nunca escondido dentro de um `take`. */
+export const TIMELINE_PAGINA = 25;
+
+/**
+ * A linha do tempo de UMA clínica, fundindo as três fontes.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * POR QUE TRÊS QUERIES E UM MERGE, E NÃO UM `UNION` NO BANCO
+ *
+ * Um `UNION ALL` paginaria no Postgres e seria mais eficiente — mas exigiria
+ * `$queryRaw`, que `check-admin-access.mjs` reprova no painel por uma razão que
+ * continua valendo: SQL cru aqui é o caminho por onde uma coluna clínica entra
+ * sem passar por revisão de select.
+ *
+ * O merge em memória é honesto no tamanho: cada fonte busca `TIMELINE_PAGINA + 1`
+ * linhas ANTES do cursor, o merge ordena no máximo 78 objetos e corta na janela.
+ * Não é "buscar tudo e ordenar" — é buscar exatamente o que pode entrar.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O `+ 1` DE CADA FONTE É O QUE RESPONDE "TEM MAIS?"
+ *
+ * Sem ele, uma página cheia seria indistinguível do fim do histórico, e a aba
+ * teria de escolher entre mentir ("acabou") ou mentir ("pode ter mais") — as
+ * duas erradas metade das vezes.
+ */
+export async function readClientTimeline(input: {
+  tenantId: string;
+  /** Buscar o que aconteceu antes deste PAR. Ausente = do começo. */
+  antesDe?: TimelineCursor;
+}): Promise<TimelinePagina> {
+  const { tenantId, antesDe } = input;
+  const teto = TIMELINE_PAGINA + 1;
+
+  /*
+   * A janela do BANCO é frouxa (`lte` na data) e o corte fino acontece na
+   * memória, contra o par completo.
+   *
+   * O motivo é que as três fontes têm chaves diferentes (`trilha:`, `assinatura:`,
+   * `pedido:`) e o par `(data, id)` só é comparável DEPOIS da normalização —
+   * não dá para expressar "menor que este par" numa query por fonte. Buscar com
+   * `lte` traz os empates de volta e o filtro abaixo descarta exatamente os que
+   * já foram mostrados. O custo é reler os empates da borda, que são poucos por
+   * definição.
+   */
+  const corteDoBanco = antesDe?.ocorridoEm;
+  const jaMostrado = (e: TimelineEvento) =>
+    antesDe !== undefined &&
+    (e.ocorridoEm.getTime() > antesDe.ocorridoEm.getTime() ||
+      (e.ocorridoEm.getTime() === antesDe.ocorridoEm.getTime() && e.id >= antesDe.id));
+
+  const [daTrilha, daAssinatura, dosPedidos] = await Promise.all([
+    prisma.adminAuditLog.findMany({
+      where: {
+        targetTenantId: tenantId,
+        action: { in: ACOES_DA_TIMELINE },
+        ...(corteDoBanco ? { createdAt: { lte: corteDoBanco } } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: teto,
+      select: { id: true, action: true, metadata: true, createdAt: true, adminUserId: true },
+    }),
+    prisma.subscriptionEvent.findMany({
+      where: { tenantId, ...(corteDoBanco ? { occurredAt: { lte: corteDoBanco } } : {}) },
+      orderBy: { occurredAt: "desc" },
+      take: teto,
+    }),
+    prisma.planChangeIntent.findMany({
+      where: { tenantId, ...(corteDoBanco ? { createdAt: { lte: corteDoBanco } } : {}) },
+      orderBy: { createdAt: "desc" },
+      take: teto,
+      select: PLAN_CHANGE_SELECT,
+    }),
+  ]);
+
+  const todos: TimelineEvento[] = [
+    ...daTrilha.map((l) => ({
+      id: `trilha:${l.id}`,
+      fonte: "painel" as const,
+      tipo: l.action,
+      ocorridoEm: l.createdAt,
+      dados: {
+        ...campanhaDoMetadata(l.action, (l.metadata ?? {}) as Record<string, unknown>),
+        // QUEM fez. É identificador, não prosa, e é metade da pergunta que a aba
+        // responde numa denúncia — "quem suspendeu esta clínica, e quando".
+        adminUserId: l.adminUserId,
+      },
+    })),
+    ...daAssinatura.map((e) => ({
+      id: `assinatura:${e.id}`,
+      fonte: "assinatura" as const,
+      tipo: e.kind,
+      ocorridoEm: e.occurredAt,
+      dados: {
+        fromQuantity: e.fromQuantity,
+        toQuantity: e.toQuantity,
+        fromPlan: e.fromPlan,
+        toPlan: e.toPlan,
+        fromStatus: e.fromStatus,
+        toStatus: e.toStatus,
+        stripeEventId: e.stripeEventId,
+      },
+    })),
+    ...dosPedidos.map((p) => ({
+      id: `pedido:${p.id}`,
+      fonte: "pedido_da_clinica" as const,
+      tipo: "plan_change",
+      ocorridoEm: p.createdAt,
+      dados: {
+        fromPlan: p.fromPlan,
+        toPlan: p.toPlan,
+        interval: p.interval,
+        status: p.status,
+        effectiveAt: p.effectiveAt?.toISOString() ?? null,
+        appliedAt: p.appliedAt?.toISOString() ?? null,
+      },
+    })),
+  ];
+
+  // Desempate por `id` para a ordem ser ESTÁVEL entre chamadas: dois eventos no
+  // mesmo milissegundo (um webhook que carrega dois fatos) alternariam de lugar
+  // a cada render, e a paginação por data pularia ou repetiria um deles.
+  // O descarte do que a página anterior já mostrou. Precisa vir ANTES do corte
+  // da janela, senão os empates relidos ocupariam vagas da página nova.
+  const eventos = todos.filter((e) => !jaMostrado(e));
+
+  eventos.sort(
+    (a, b) => b.ocorridoEm.getTime() - a.ocorridoEm.getTime() || (a.id < b.id ? 1 : -1),
+  );
+
+  const pagina = eventos.slice(0, TIMELINE_PAGINA);
+  const ultimo = pagina.at(-1);
+
+  /*
+   * ⚠️ `temMais` NÃO PODE SAIR SÓ DO `+1` DEPOIS DO FILTRO.
+   *
+   * Com o corte frouxo no banco (`lte`), os empates da borda voltam e são
+   * descartados aqui — e o descarte come justamente o `+1` que sinalizava "tem
+   * mais". Numa varredura de 53 eventos isso fazia a segunda página dizer que o
+   * histórico tinha acabado, escondendo 3 fatos.
+   *
+   * O segundo sinal é a fonte ter voltado CHEIA: se ela devolveu o teto que
+   * pedimos, existe pelo menos mais uma linha atrás do que veio.
+   *
+   * O custo consciente: quando o total é múltiplo exato da página, isto acende
+   * `temMais` uma vez a mais e o link leva a uma página vazia — que agora DIZ
+   * "não há eventos mais antigos" e tem caminho de volta. Errar para o lado de
+   * oferecer uma página a mais é melhor que errar para o lado de afirmar que o
+   * histórico acabou quando não acabou.
+   */
+  const algumaFonteCheia =
+    daTrilha.length === teto || daAssinatura.length === teto || dosPedidos.length === teto;
+
+  return {
+    eventos: pagina,
+    temMais: eventos.length > TIMELINE_PAGINA || algumaFonteCheia,
+    proximoCursor: ultimo ? { ocorridoEm: ultimo.ocorridoEm, id: ultimo.id } : null,
+  };
 }

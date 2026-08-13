@@ -1,6 +1,7 @@
 "use server";
 
 import { requireAdminContext } from "@/lib/admin-context";
+import { normalizaPeriodo } from "@/lib/period";
 import {
   readDashboardMetrics,
   type DashboardMetrics,
@@ -24,15 +25,24 @@ import type { AdminActionResult } from "./clients";
 // Re-export dos tipos para a tela consumir sem tocar em business-data-access.
 export type {
   DashboardMetrics,
+  DashboardPreviousPeriod,
   DashboardPlanUsage,
   DashboardMonthlyNewClients,
 } from "@/lib/business-data-access";
 
-export async function getDashboardMetrics(): Promise<AdminActionResult<DashboardMetrics>> {
+/**
+ * @param periodo AAAA-MM vindo da URL. Normalizado contra a lista que o seletor
+ *   oferece — período fora dela cai no mês corrente. A validação mora AQUI, na
+ *   borda, e não na camada de dados: é o mesmo padrão dos parâmetros de lista
+ *   (`safeParse` na entrada, padrão silencioso na saída).
+ */
+export async function getDashboardMetrics(
+  periodo?: string | string[] | null,
+): Promise<AdminActionResult<DashboardMetrics>> {
   const ctx = await requireAdminContext();
 
   try {
-    const data = await readDashboardMetrics(ctx.adminUserId);
+    const data = await readDashboardMetrics(ctx.adminUserId, normalizaPeriodo(periodo));
     return { ok: true, data };
   } catch (error) {
     console.error("[admin] getDashboardMetrics falhou", error);

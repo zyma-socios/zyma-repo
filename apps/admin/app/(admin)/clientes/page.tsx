@@ -3,6 +3,7 @@ import { CircleAlert, SearchX, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { SUBSCRIPTION_STATUS_LABEL } from "@repo/contracts";
 import { listClients } from "@/lib/actions/clients";
+import { PageHeader } from "../_components/page-header";
 import { ClientsPagination } from "./_components/clients-pagination";
 import { ClientsTable } from "./_components/clients-table";
 import { RetryButton } from "./_components/retry-button";
@@ -64,38 +65,34 @@ export default async function ClientesPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-h1 text-text">Clientes</h1>
-          {/*
-            A contagem no cabeçalho, e não só na paginação.
+      {/*
+        A contagem no cabeçalho, e não só na paginação.
 
-            A `<Pagination>` se esconde quando há uma página só, e com 50 por
-            página isso era o caso normal desta base — o total não aparecia em
-            lugar nenhum para quem enxerga: existia apenas na região viva do
-            campo de busca, que é `sr-only`. Com 10 por página (sprint 7) a
-            paginação passa a aparecer, mas o cabeçalho continua sendo o lugar
-            certo do número: ele é o total do RECORTE, não o da página, e é isso
-            que responde "quantos clientes eu tenho com esse filtro".
-          */}
-          {result.ok ? (
-            <p className="text-small tabular-nums text-muted">
-              {NUM_FMT.format(result.data.total)}{" "}
-              {result.data.total === 1 ? "cliente" : "clientes"}
-              {temRecorte ? " no recorte atual" : ""}
-            </p>
-          ) : null}
-        </div>
-        <p className="text-small text-muted">
-          Clínicas-cliente da Zyma: plano, status de assinatura e sinal de
-          inadimplência.
-        </p>
-      </header>
+        A `<Pagination>` se esconde quando há uma página só, e com 50 por página
+        isso era o caso normal desta base — o total não aparecia em lugar nenhum
+        para quem enxerga: existia apenas na região viva do campo de busca, que é
+        `sr-only`. Com 10 por página (sprint 7) a paginação passa a aparecer, mas
+        o cabeçalho continua sendo o lugar certo do número: ele é o total do
+        RECORTE, não o da página, e é isso que responde "quantos clientes eu
+        tenho com esse filtro".
+      */}
+      <PageHeader
+        title="Clientes"
+        count={
+          result.ok
+            ? `${NUM_FMT.format(result.data.total)} ${
+                result.data.total === 1 ? "cliente" : "clientes"
+              }${temRecorte ? " no recorte atual" : ""}`
+            : undefined
+        }
+        description="Clínicas-cliente da Zyma: plano, status de assinatura e sinal de inadimplência."
+      />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
         <SearchInput totalResultados={result.ok ? result.data.total : null} />
         <StatusFilter />
-        {/* Só no celular: no desktop os cabeçalhos da tabela já ordenam. */}
+        {/* Abaixo de 1280px: é a faixa em que falta cabeçalho para clicar —
+            ver o docblock do `SortSelect`. */}
         <SortSelect />
       </div>
 
@@ -105,7 +102,11 @@ export default async function ClientesPage({
         <EmptyState state={state} temRecorte={temRecorte} />
       ) : (
         <div className="flex flex-col gap-4">
-          <ClientsTable items={result.data.items} state={state} />
+          <ClientsTable
+            items={result.data.items}
+            state={state}
+            suspensos={new Set(result.data.suspensos)}
+          />
           <ClientsPagination
             state={state}
             totalPages={Math.max(1, Math.ceil(result.data.total / result.data.pageSize))}
@@ -166,7 +167,11 @@ function EmptyState({
             ? buildClientsHref({ ...state, page: 1 })
             : buildClientsHref({ sortBy: state.sortBy, sortDir: state.sortDir })
         }
-        className="inline-flex h-10 items-center rounded-sm border border-border bg-surface px-4 text-small font-medium text-text transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+        // `h-11`, não `h-10`: é a única ação deste estado e, no celular, o alvo
+        // de toque principal da tela. 24px é piso de PONTEIRO (SC 2.5.8); o
+        // piso de TOQUE é 44px e não cede à densidade. Alinha com o mesmo
+        // estado em `/avisos` e `/suporte`, que já estavam em 44.
+        className="inline-flex h-11 items-center rounded-sm border border-border bg-surface px-4 text-small font-medium text-text transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         {soPaginaForaDaFaixa ? "Voltar à primeira página" : "Limpar filtros"}
       </Link>

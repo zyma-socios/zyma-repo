@@ -178,6 +178,41 @@ GRANT INSERT ON "AuditLog" TO zyma_admin;
 -- um objeto estreito em vez de um GRANT largo.
 GRANT SELECT ON "support_reply_recipient" TO zyma_admin;
 
+-- TenantSuspension (Sprint 8, D61-D66): o painel suspende e reativa clínica.
+--
+-- SELECT + INSERT: cada suspensão é um EVENTO novo, nunca uma edição — o
+-- histórico é o produto (ver o docblock do modelo).
+--
+-- ⚠️ O UPDATE é POR COLUNA, e é a parte que importa. Reativar escreve
+-- `reactivatedAt`/`reactivatedByAdminId` e MAIS NADA. Com UPDATE de tabela
+-- inteira, um admin poderia reescrever o `reason` de uma suspensão antiga ou
+-- trocar quem a aplicou — apagando do registro justamente o que uma investigação
+-- de denúncia vai procurar. O evento fica imutável no que importa.
+--
+-- SEM DELETE: suspensão não se apaga, se reativa.
+--
+-- ⚠️ NOTE O QUE NÃO MUDOU: `organization` continua `GRANT SELECT` puro (linha
+-- 65). A suspensão morar em tabela própria é o que permitiu manter aquela
+-- parede intacta — se fosse coluna, o painel precisaria de UPDATE em
+-- `organization` inteira.
+GRANT SELECT, INSERT ON "TenantSuspension" TO zyma_admin;
+GRANT UPDATE ("reactivatedAt", "reactivatedByAdminId") ON "TenantSuspension" TO zyma_admin;
+
+-- ----------------------------------------------------------------------------
+-- SubscriptionEvent (Sprint 10): o que a ASSINATURA fez, do lado do Stripe.
+--
+-- SELECT e MAIS NADA. Quem escreve é o webhook do `apps/web` (role `zyma_app`),
+-- porque o fato é do Stripe, não do painel. O painel LÊ para montar a linha do
+-- tempo da ficha do cliente.
+--
+-- A separação não é burocrática: se o painel pudesse escrever aqui, a mesma
+-- tabela passaria a misturar "o que aconteceu com a assinatura" com "o que o
+-- admin disse que aconteceu" — e a primeira perderia o valor que tem numa
+-- denúncia justamente por poder ter sido escrita por quem está sendo auditado.
+-- O que o admin faz vira linha na `AdminAuditLog`, que é outra trilha.
+-- ----------------------------------------------------------------------------
+GRANT SELECT ON "SubscriptionEvent" TO zyma_admin;
+
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
 -- a imutabilidade fica garantida pelo BANCO, não só por convenção da app.

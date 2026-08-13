@@ -1,0 +1,100 @@
+import type { AdminAuditAction } from "./admin-audit";
+
+/**
+ * Quais ações da trilha do painel são FATO sobre um cliente (Sprint 10).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * POR QUE ESTE ARQUIVO EXISTE SEPARADO
+ *
+ * Das literais de `AdminAuditAction`, quase metade é LEITURA: `client.viewed`,
+ * `usage.viewed`, `dashboard.viewed`, `organizations.listed`… A `AdminAuditLog`
+ * grava todas de propósito — quem olhou o quê é a pergunta que uma auditoria de
+ * acesso faz.
+ *
+ * Mas a linha do tempo do cliente responde OUTRA pergunta: "o que aconteceu com
+ * esta clínica". Numa aba que mistura as duas, cada vez que alguém abre a ficha
+ * nasce uma linha "Fulano visualizou o cliente" — e em uma semana a aba tem
+ * cinquenta linhas de visita para cada fato real. Ninguém lê mais nada, e o
+ * registro que ia servir numa denúncia vira scroll.
+ *
+ * O corte é esse: FATO entra, VISITA não.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ É EXAUSTIVO DE PROPÓSITO — E ISSO É O MECANISMO, NÃO BUROCRACIA
+ *
+ * `Record<AdminAuditAction, ...>` sem chave opcional: o TypeScript recusa
+ * compilar quando uma literal nova entra em `AdminAuditAction` e não é
+ * classificada aqui. Um `Set` de ações permitidas não teria essa propriedade —
+ * a ação nova simplesmente não apareceria, em silêncio, e ninguém descobriria
+ * até alguém perguntar por que a suspensão de terça não está na aba.
+ *
+ * O teste em `timeline-acoes.test.ts` fecha o outro lado: nenhuma ação de
+ * leitura pode estar marcada como fato.
+ */
+
+/**
+ * `"fato"` = aconteceu alguma coisa com esta clínica, e alguém vai querer saber.
+ * `"visita"` = alguém do painel olhou. Fica na trilha, fora da linha do tempo.
+ * `"global"` = não é sobre um cliente (preço de plano, aviso, cupom). Não tem
+ *   `targetTenantId`, então nem chegaria à query — está aqui para o
+ *   exaustivo do TypeScript ter uma resposta em vez de uma exceção.
+ */
+export type ClasseDaAcao = "fato" | "visita" | "global";
+
+export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
+  /* ── Visitas: ficam na trilha, fora da aba ──────────────────────────── */
+  "organizations.listed": "visita",
+  "client.viewed": "visita",
+  "usage.viewed": "visita",
+  "entitlements.viewed": "visita",
+  "plans.viewed": "visita",
+  "dashboard.viewed": "visita",
+  "announcements.listed": "visita",
+  "support.queue_listed": "visita",
+  "support.ticket_viewed": "visita",
+  "coupons.viewed": "visita",
+  "coupons.reconciliation_viewed": "visita",
+  "client.timeline_viewed": "visita",
+
+  /* ── Globais: não são sobre um cliente ──────────────────────────────── */
+  "plan.price_changed": "global",
+  "plan.entitlement_changed": "global",
+  "announcement.created": "global",
+  "announcement.updated": "global",
+  "announcement.published": "global",
+  "announcement.archived": "global",
+  "coupon.created": "global",
+  "coupon.creation_partial": "global",
+  "coupon.deactivated": "global",
+
+  /* ── Fatos sobre A CLÍNICA ──────────────────────────────────────────── */
+  "entitlement.overridden": "fato",
+  "tenant.suspended": "fato",
+  "tenant.reactivated": "fato",
+  /*
+   * O meio-caminho entra, e é o que mais importa entrar.
+   *
+   * `tenant.suspension_partial` marca a divergência entre o Stripe e o nosso
+   * banco — a clínica ficou num estado que nenhuma tela mostra. Se existe um
+   * lugar onde alguém vai procurar por que a cobrança não bate, é aqui.
+   */
+  "tenant.suspension_partial": "fato",
+  /*
+   * ⚠️ `tenant.suspension_notice` fica de FORA, e a escolha é discutível.
+   *
+   * Ela registra se o aviso da suspensão saiu, e isso é operação nossa — não
+   * fato da clínica. Duplicaria cada suspensão em duas linhas, com a segunda
+   * dizendo "o e-mail saiu para 1 pessoa", que é informação de plantão. O dado
+   * continua na trilha e continua consultável; ele só não disputa espaço com o
+   * que a clínica fez.
+   */
+  "tenant.suspension_notice": "visita",
+  "support.replied": "fato",
+  "support.status_changed": "fato",
+  "support.assigned": "fato",
+};
+
+/** As ações que a linha do tempo lê. Derivada, nunca escrita à mão. */
+export const ACOES_DA_TIMELINE: AdminAuditAction[] = (
+  Object.keys(CLASSE_DA_ACAO) as AdminAuditAction[]
+).filter((a) => CLASSE_DA_ACAO[a] === "fato");

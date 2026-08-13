@@ -230,7 +230,7 @@ Ecossistema: `conserta-design-ruim` · `acessibilidade` · `anima-ai` ·
 
 ## Pendências estruturais (não implemente em cima sem checar)
 
-Três coisas estão paradas esperando terceiros ou decisão. Agente que
+Quatro coisas estão paradas esperando terceiros ou decisão. Agente que
 encontrar código relacionado deve REPORTAR, não "consertar" nem construir
 em cima achando que é descuido.
 
@@ -239,6 +239,7 @@ em cima achando que é descuido.
 | **Assinatura ICP-Brasil** | mock, com tarja "SEM VALIDADE" no PDF | **DESTRAVADA em 31/07/2026** — a BRy respondeu, conta criada, 10 créditos de homologação. Virou o **sprint 7** da SPEC-WEB-SITE. **Continua bloqueando go-live** até aquele sprint fechar: documento assinado por mock é juridicamente nulo. |
 | **IA (LLM)** | Gemini com chave gratuita; Anthropic sem crédito | crédito. `LLM_ADAPTER` controla e o kill-switch tem precedência. |
 | **Importação de acervo em LOTE** (SPEC-WEB-SITE sprint 3) | **stand-by**, decidido em 30/07/2026 | o ICP. Ver abaixo. |
+| **Conta Stripe de produção** (e a permissão da chave do painel) | a config de produção do Stripe está deliberadamente por ÚLTIMO | o cadastro de **CNPJ e pessoa física** que vincula a conta. Decisão do dono, 11/08/2026. Ver abaixo. |
 
 **Por que a importação em lote parou:** migrar acervo existe para justificar
 a clínica trocar de sistema. Enquanto o prontuário não tem assinatura com
@@ -250,7 +251,28 @@ ponta errada da corrente.
 **foto única** existe (anexar, extrair, revisar, exportar). O stand-by é só
 do lote — não desfaça o que está no ar.
 
-**Antes de descongelar**, revisitar três coisas nesta ordem: o teto de
+**Por que o Stripe de produção ficou por último:** vincular a conta depende
+do cadastro de CNPJ e pessoa física, que está em andamento. Até isso fechar,
+**nada de produção do Stripe é acionável** — e agente nenhum deve tratar isso
+como descuido de configuração nem tentar contornar em código.
+
+⚠️ **O que fica pendurado nessa espera, e quebra em silêncio se for esquecido:**
+a **restricted key do painel precisa de `subscriptions.write`**. Ela hoje tem
+escrita só em Prices, Products e Subscription Schedules — e `Subscription
+Schedules` **não é** `Subscriptions` na matriz do Stripe. **Suspender uma
+clínica** (`apps/admin/lib/stripe-admin.ts`) chama `subscriptions.update` para
+pausar a cobrança, então a operação **funciona em dev e falha na primeira
+suspensão real em produção**. Em dev a chave é a `sk_test_` completa do web
+como stand-in, que é justamente o que esconde o problema aqui.
+
+O caminho, quando a conta existir: Dashboard → Developers → API keys → a chave
+restrita → **Subscriptions: Write**. Confirmar no mesmo passo que ela **não**
+ganhou `Customers` nem `Invoices` junto. Depois de mexer, atualizar
+`docs/specs/SEGURANCA-ADMIN.md:159-160` e o docblock de `stripe-admin.ts`, que
+passariam a mentir. O erro do painel já **nomeia essa permissão** no texto, para
+quem estiver de plantão não investigar rede e id de assinatura à toa.
+
+**Antes de descongelar** a importação em lote, revisitar três coisas nesta ordem: o teto de
 `ai_imports` (hoje `"unlimited"` em todo plano, e o orçamento é free tier);
 a estratégia de storage (guardar original × comprimir × expirar por janela);
 e o `pre_requisito_bloqueante` A-1 registrado no sprint 3.

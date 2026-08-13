@@ -31,6 +31,14 @@ export {
   type AdminSupportReplyPorts,
   type AdminSupportReplyResult,
 } from "./support-reply";
+
+/**
+ * Resolve quem avisar na clínica (Sprint 8, D62). Mora aqui pelo MESMO motivo do
+ * `support-reply`: o painel não pode rodar SQL cru, e a view que substitui o
+ * `GRANT SELECT ON "user"` (D59) só se lê por `$queryRaw`. Ler o cabeçalho de
+ * `tenant-notice.ts` antes de mexer.
+ */
+export { resolveTenantAdminEmails } from "./tenant-notice";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).

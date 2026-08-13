@@ -100,7 +100,11 @@ const ORDENACAO: Record<SupportSort, Prisma.SupportTicketOrderByWithRelationInpu
 export async function createSupportTicket(
   input: unknown,
 ): Promise<ActionResult<{ ticketId: string }>> {
-  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
+  const ctx = await requireAppContext({
+    skipBillingGate: true,
+    allowInactiveSeat: true,
+    allowSuspendedTenant: true,
+  });
   if (!can(ctx.memberRole, "support", "create")) {
     return {
       ok: false,
@@ -210,7 +214,11 @@ export async function createSupportTicket(
 export async function listSupportTickets(
   input: unknown,
 ): Promise<ActionResultCom<ListSupportTicketsResult>> {
-  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
+  const ctx = await requireAppContext({
+    skipBillingGate: true,
+    allowInactiveSeat: true,
+    allowSuspendedTenant: true,
+  });
   if (!can(ctx.memberRole, "support", "read_own")) {
     return {
       ok: false,
@@ -334,7 +342,11 @@ export async function listSupportTickets(
 export async function replySupportTicket(
   input: unknown,
 ): Promise<ActionResult<{ status: string; reaberto: boolean }>> {
-  const ctx = await requireAppContext({ skipBillingGate: true, allowInactiveSeat: true });
+  const ctx = await requireAppContext({
+    skipBillingGate: true,
+    allowInactiveSeat: true,
+    allowSuspendedTenant: true,
+  });
   if (!can(ctx.memberRole, "support", "create")) {
     return {
       ok: false,

@@ -172,12 +172,20 @@ export function EntitlementEditor({
   }
 
   return (
-    <div className="flex flex-col items-start gap-3">
+    <div className="flex w-full flex-col gap-3 sm:w-auto sm:items-start">
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
-          <Button type="button" variant="secondary" size="md">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            aria-label="Editar exceção"
+            className="w-full sm:w-auto"
+          >
             <Pencil aria-hidden className="size-4" strokeWidth={1.5} />
-            Editar exceção
+            {/* Rótulo curto até `sm` — ver a nota em `suspension-dialog.tsx`. */}
+            <span className="sm:hidden">Editar</span>
+            <span className="hidden sm:inline">Editar exceção</span>
           </Button>
         </DialogTrigger>
         <DialogContent>

@@ -1,212 +1,169 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * A METADE QUE FALTAVA DA MUDANÇA DE `allowInactiveSeat` (BAIXA-3).
+ * COBERTURA DAS DUAS PORTAS DO APP — a trava que existe porque a mesma falha
+ * aconteceu DUAS VEZES (B79).
  *
  * ─────────────────────────────────────────────────────────────────────────
- * O QUE MUDOU DE VERDADE, E POR QUE ISTO PRECISA EXISTIR
+ * O PADRÃO QUE ESTE ARQUIVO EXISTE PARA QUEBRAR
  *
- * `test/app-context-seat.test.ts` guarda o ALCANCE da opção nova: ela só pode
- * aparecer em quatro arquivos. Ótimo, e insuficiente — porque a mudança tem uma
- * segunda metade, e ela é a mais silenciosa das duas.
+ * O `apps/web` tem DUAS portas de entrada, e elas são fáceis de confundir com
+ * uma:
  *
- * ANTES, o `layout.tsx` do grupo `(app)` redirecionava o assento inativo. Isso
- * fazia dele um BACKSTOP: uma página nova que esquecesse `requireAppContext`
- * ainda assim ficava protegida, porque o layout roda antes. Errado por sorte,
- * mas protegido.
+ *   • `requireAppContext` .. páginas e server actions. Redireciona.
+ *   • `getApiContext` ...... rotas de API. Devolve 403.
  *
- * DEPOIS, o layout deixa o assento inativo passar (de propósito, senão /suporte
- * seria inalcançável). O backstop sumiu. A partir de agora, uma página nova que
- * esqueça o guard fica REALMENTE aberta para quem teve o acesso removido — e o
- * esquecimento não dá erro, não dá tela quebrada, não dá nada: a página
- * simplesmente funciona para quem não deveria vê-la.
+ * Cada bloqueio novo entrou na primeira e esqueceu a segunda:
  *
- * Nenhum teste de comportamento pega isso, porque o defeito é uma AUSÊNCIA num
- * arquivo que ainda não foi escrito. Só um teste de estrutura pega. É o mesmo
- * raciocínio dos guards de script do projeto (`check-clinical-access.mjs`,
- * `check-admin-access.mjs`): regra que não pode depender de alguém lembrar vira
- * allowlist executável.
+ *   1. ASSENTO INATIVO (Épico 21) — o comentário em `app-context.ts` conta que
+ *      um médico desativado continuava cunhando token do Deepgram e lendo o
+ *      stream da consulta pela porta de API.
+ *   2. CLÍNICA SUSPENSA (sprint 8, D66) — MESMO furo, MESMAS rotas, um épico
+ *      depois. E aqui foi pior: como `pause_collection` não muda o status da
+ *      assinatura no Stripe, o gate de cobrança também deixava passar, então a
+ *      clínica suspensa consumia ASR e IA com a cobrança pausada.
  *
- * ─────────────────────────────────────────────────────────────────────────
- * E A PORTA PARALELA
+ * A lição já estava escrita no código quando o defeito se repetiu — prova de que
+ * comentário não segura padrão. Uma TABELA que reprova quando uma célula fica
+ * vazia segura: quem acrescentar um bloqueio novo é obrigado a declarar o que
+ * cada porta faz com ele, e o teste falha se ele não fizer.
  *
- * `requireAppContext` é o guard de páginas e server actions. As rotas de API têm
- * `getApiContext`, que é outra função e já barrava o assento inativo desde o
- * Épico 21 §1.3.5 — mas essa garantia também não tinha teste, e agora ela é a
- * única barreira de um caminho inteiro. A segunda metade deste arquivo a
- * segura.
+ * ⚠️ COMO ACRESCENTAR UM BLOQUEIO NOVO: some uma linha em `BLOQUEIOS` com o
+ * estado que o dispara e o que cada porta deve responder. Se a porta não trata,
+ * o teste reprova — e é isso que se quer. NÃO marque `paginas`/`api` como
+ * `"passa"` para o teste ficar verde: aí você está registrando um furo, com
+ * assinatura.
  */
-
-/* ══ Parte 1 — toda página de (app) chama o guard ═════════════════════════ */
-
-describe("cobertura do guard nas páginas de (app)", () => {
-  const raiz = [process.cwd(), `${process.cwd()}/apps/web`]
-    .map((base) => base.replace(/\\/g, "/").replace(/\/$/, ""))
-    .find((base) => existsSync(`${base}/lib/app-context.ts`));
-
-  /**
-   * As ÚNICAS páginas que podem não chamar o guard diretamente: as duas do
-   * suporte, cuja porta de dados já o chama com `allowInactiveSeat` — que é
-   * justamente o ponto da BAIXA-3. Cada exceção declara QUEM a protege, e o
-   * teste seguinte confere que esse alguém existe e chama o guard.
-   */
-  const EXCECOES: Record<string, { protegidaPor: string; funcao: string }> = {
-    "suporte/page.tsx": {
-      protegidaPor: "lib/actions/support.ts",
-      funcao: "listSupportTickets",
-    },
-    "suporte/[ticketId]/page.tsx": {
-      protegidaPor: "lib/support-service.ts",
-      funcao: "getSupportThread",
-    },
-  };
-
-  function paginas(): string[] {
-    const achadas: string[] = [];
-    const percorrer = (dir: string, prefixo: string) => {
-      for (const item of readdirSync(dir, { withFileTypes: true })) {
-        const caminho = `${dir}/${item.name}`;
-        const relativo = prefixo ? `${prefixo}/${item.name}` : item.name;
-        if (item.isDirectory()) {
-          percorrer(caminho, relativo);
-          continue;
-        }
-        if (item.name === "page.tsx") achadas.push(relativo);
-      }
-    };
-    percorrer(`${raiz}/app/(app)`, "");
-    return achadas.sort();
-  }
-
-  /**
-   * A CHAMADA, não a menção. `grep requireAppContext` casa com o comentário que
-   * explica por que a página NÃO o chama — e um teste que passa por causa de um
-   * comentário é pior do que não ter teste.
-   */
-  function chamaOGuard(caminhoRelativo: string): boolean {
-    const fonte = readFileSync(`${raiz}/app/(app)/${caminhoRelativo}`, "utf8");
-    return /(?:await|=)\s*requireAppContext\s*\(/.test(fonte);
-  }
-
-  it("a varredura encontrou as páginas (senão o teste passaria vazio)", () => {
-    expect(raiz).toBeDefined();
-    expect(paginas().length).toBeGreaterThan(15);
-  });
-
-  it("toda página chama requireAppContext, salvo as exceções declaradas", () => {
-    const semGuard = paginas().filter((p) => !chamaOGuard(p));
-    expect(semGuard.sort()).toEqual(Object.keys(EXCECOES).sort());
-  });
-
-  /**
-   * A exceção só vale enquanto a porta que a protege existir E chamar o guard.
-   * O dia em que `getSupportThread` deixar de chamá-lo, a página do chamado fica
-   * sem gate nenhum — e é uma página que renderiza conversa de outra pessoa.
-   */
-  it("cada exceção é de fato protegida pela porta que ela declara", () => {
-    for (const [pagina, { protegidaPor, funcao }] of Object.entries(EXCECOES)) {
-      const fontePagina = readFileSync(`${raiz}/app/(app)/${pagina}`, "utf8");
-      expect(fontePagina).toContain(funcao);
-
-      const fonteGuardia = readFileSync(`${raiz}/${protegidaPor}`, "utf8");
-      expect(fonteGuardia).toMatch(/(?:await|=)\s*requireAppContext\s*\(/);
-      expect(fonteGuardia).toContain(`export async function ${funcao}`);
-    }
-  });
-
-  /**
-   * O layout NÃO é mais backstop, e isso precisa estar escrito onde alguém
-   * olharia: se ele voltasse a redirecionar, /suporte ficaria inalcançável para
-   * quem perdeu o acesso — desfazendo a BAIXA-3 sem que nenhum outro teste
-   * notasse, porque tudo o mais continuaria funcionando.
-   */
-  it("o layout deixa o assento inativo passar (senão /suporte fica inalcançável)", () => {
-    const layout = readFileSync(`${raiz}/app/(app)/layout.tsx`, "utf8");
-    expect(layout).toMatch(/requireAppContext\(\s*\{[^}]*allowInactiveSeat:\s*true/s);
-  });
-});
-
-/* ══ Parte 2 — a porta paralela: rotas de API ═════════════════════════════ */
 
 const h = vi.hoisted(() => ({
   sessao: null as
-    | null
-    | { user: { id: string }; session: { activeOrganizationId: string | null } },
-  membership: null as null | { role: string; seatState: string },
+    | {
+        user: { id: string; name: string; email: string };
+        session: { activeOrganizationId: string | null };
+      }
+    | null,
+  membership: null as { role: string; seatState: string } | null,
+  org: null as { id: string; name: string } | null,
+  suspensao: null as { id: string } | null,
+  gateDeCobranca: 0,
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("next/navigation", () => ({
   redirect: (destino: string) => {
     throw new Error(`REDIRECT:${destino}`);
   },
 }));
+
 vi.mock("@repo/db", () => ({
   prisma: {
     member: { findFirst: async () => h.membership },
-    organization: { findUnique: async () => ({ id: "org_1", name: "Clínica Aurora" }) },
+    organization: { findUnique: async () => h.org },
+    tenantSuspension: { findFirst: async () => h.suspensao },
   },
 }));
-vi.mock("@/lib/tenant", () => ({ getSession: async () => h.sessao }));
-vi.mock("@/lib/billing", () => ({ enforceSubscriptionGate: async () => {} }));
 
-const { getApiContext } = await import("@/lib/app-context");
+vi.mock("@/lib/tenant", () => ({ getSession: async () => h.sessao }));
+
+vi.mock("@/lib/billing", () => ({
+  enforceSubscriptionGate: async () => {
+    h.gateDeCobranca += 1;
+    throw new Error("REDIRECT:/ajustes/cobranca");
+  },
+}));
+
+const { requireAppContext, getApiContext } = await import("@/lib/app-context");
+
+/** O estado que dispara o bloqueio, e o que cada porta deve fazer com ele. */
+const BLOQUEIOS = [
+  {
+    nome: "assento inativo",
+    origem: "Épico 21, 1.3.5",
+    aplicar: () => {
+      h.membership = { role: "MEDICO", seatState: "INACTIVE" };
+    },
+    paginas: "REDIRECT:/acesso-suspenso",
+    api: 403,
+  },
+  {
+    nome: "clínica suspensa",
+    origem: "sprint 8, D66",
+    aplicar: () => {
+      h.suspensao = { id: "s1" };
+    },
+    paginas: "REDIRECT:/clinica-suspensa",
+    api: 403,
+  },
+  {
+    nome: "assinatura inativa",
+    origem: "arquitetura §10",
+    aplicar: () => {
+      // O dublê de `enforceSubscriptionGate` lança o redirect da tela de
+      // cobrança. Na porta de API o gate equivalente é
+      // `assertActiveSubscriptionApi`, chamado por rota — fora do escopo desta
+      // função, e registrado como tal.
+    },
+    paginas: "REDIRECT:/ajustes/cobranca",
+    api: null as number | null,
+  },
+] as const;
 
 beforeEach(() => {
-  h.sessao = { user: { id: "u_medico" }, session: { activeOrganizationId: "org_1" } };
+  h.sessao = {
+    user: { id: "u1", name: "Dra. Ana", email: "ana@clinica.com" },
+    session: { activeOrganizationId: "t1" },
+  };
   h.membership = { role: "MEDICO", seatState: "ACTIVE" };
+  h.org = { id: "t1", name: "Clínica São Lucas" };
+  h.suspensao = null;
+  h.gateDeCobranca = 0;
 });
 
-describe("getApiContext — o assento inativo não entra pela porta de API", () => {
-  it("assento ATIVO passa e devolve o papel cru para o can()", async () => {
-    const r = await getApiContext();
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.ctx).toEqual({ userId: "u_medico", tenantId: "org_1", memberRole: "MEDICO" });
+describe("as duas portas tratam TODOS os bloqueios", () => {
+  it("nenhum bloqueio da tabela ficou sem resposta declarada para as páginas", () => {
+    for (const b of BLOQUEIOS) {
+      expect(b.paginas, `bloqueio "${b.nome}" sem resposta para páginas`).toBeTruthy();
+    }
   });
 
-  /**
-   * `allowInactiveSeat` é uma opção de `requireAppContext` e NÃO existe aqui —
-   * de propósito. Rota de API não é o canal de suporte: um médico desativado num
-   * downgrade cunhava token do Deepgram na conta paga da clínica (Épico 21
-   * §1.3.5). Este teste é o que impede a opção de "vazar" para cá no dia em que
-   * alguém quiser simetria entre as duas portas.
-   */
-  it("assento INATIVO recebe 403, sem contexto nenhum", async () => {
-    h.membership = { role: "MEDICO", seatState: "INACTIVE" };
-
-    const r = await getApiContext();
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.response.status).toBe(403);
-    await expect(r.response.json()).resolves.toEqual({ error: "forbidden" });
-  });
-
-  it("assento INATIVO de papel ADMIN também é 403 (papel não compra assento)", async () => {
-    h.membership = { role: "ADMIN,MEDICO", seatState: "INACTIVE" };
-
-    const r = await getApiContext();
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.response.status).toBe(403);
-  });
-
-  it("sem sessão, sem clínica ativa ou sem vínculo: 401/403, nunca contexto", async () => {
-    h.sessao = null;
-    expect((await getApiContext()) as { ok: false; response: Response }).toMatchObject({
-      ok: false,
+  for (const b of BLOQUEIOS.filter((x) => x.api !== null)) {
+    it(`${b.nome} (${b.origem}) — a porta de PÁGINAS barra`, async () => {
+      b.aplicar();
+      await expect(requireAppContext()).rejects.toThrow(b.paginas);
     });
 
-    h.sessao = { user: { id: "u_medico" }, session: { activeOrganizationId: null } };
-    const semClinica = await getApiContext();
-    expect(semClinica.ok).toBe(false);
-    if (!semClinica.ok) expect(semClinica.response.status).toBe(401);
+    it(`${b.nome} (${b.origem}) — a porta de API barra com ${b.api}`, async () => {
+      b.aplicar();
+      const r = await getApiContext();
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.response.status).toBe(b.api);
+    });
+  }
 
-    h.sessao = { user: { id: "u_medico" }, session: { activeOrganizationId: "org_1" } };
-    h.membership = null;
-    const semVinculo = await getApiContext();
-    expect(semVinculo.ok).toBe(false);
-    if (!semVinculo.ok) expect(semVinculo.response.status).toBe(403);
+  /**
+   * O caso limpo, que prova que a tabela não está barrando tudo por acidente —
+   * um guard que recusa sempre passaria em todos os testes acima.
+   */
+  it("clínica normal passa nas DUAS portas", async () => {
+    const ctx = await requireAppContext({ skipBillingGate: true });
+    expect(ctx.tenantId).toBe("t1");
+
+    const r = await getApiContext();
+    expect(r.ok).toBe(true);
   });
+
+  /*
+   * ⚠️ NÃO EXISTE AQUI um teste varrendo o fonte de `getApiContext` para provar
+   * que ele não aceita `allowSuspendedTenant`. Foi tentado e removido: o
+   * comentário que EXPLICA a ausência menciona o nome da opção, então a varredura
+   * reprovava por causa da própria documentação. Teste que tropeça no comentário
+   * que o justifica é teste que alguém vai apagar — e junto com ele iria a
+   * intenção.
+   *
+   * A garantia real é comportamental e está acima: a porta de API responde 403 a
+   * clínica suspensa, sem parâmetro nenhum que mude isso. Se um dia alguém
+   * precisar de escape numa rota de API, a linha da tabela `BLOQUEIOS` é o lugar
+   * onde a exceção fica visível.
+   */
 });

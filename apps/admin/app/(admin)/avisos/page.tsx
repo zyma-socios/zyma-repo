@@ -6,6 +6,7 @@ import {
   ANNOUNCEMENT_STATE_LABEL,
 } from "@repo/contracts";
 import { listAnnouncements } from "@/lib/actions/announcements";
+import { PageHeader } from "../_components/page-header";
 import { AnnouncementFilters } from "./_components/announcement-filters";
 import { AnnouncementsPagination } from "./_components/announcements-pagination";
 import { AnnouncementsTable } from "./_components/announcements-table";
@@ -70,27 +71,20 @@ export default async function AvisosPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-h1 text-text">Avisos</h1>
-            {/* A contagem no cabeçalho, e não só na paginação: a `<Pagination>`
-                se esconde quando há uma página só, e o total sumiria junto. */}
-            {result.ok ? (
-              <p className="text-small tabular-nums text-muted">
-                {NUM_FMT.format(result.data.total)}{" "}
-                {result.data.total === 1 ? "aviso" : "avisos"}
-                {temRecorte ? " no recorte atual" : ""}
-              </p>
-            ) : null}
-          </div>
-          <NovoAvisoButton />
-        </div>
-        <p className="text-small text-muted">
-          Comunicados da Zyma para as clínicas-cliente: aparecem no sino de quem
-          está no segmento, na janela definida.
-        </p>
-      </header>
+      {/* A contagem no cabeçalho, e não só na paginação: a `<Pagination>` se
+          esconde quando há uma página só, e o total sumiria junto. */}
+      <PageHeader
+        title="Avisos"
+        count={
+          result.ok
+            ? `${NUM_FMT.format(result.data.total)} ${
+                result.data.total === 1 ? "aviso" : "avisos"
+              }${temRecorte ? " no recorte atual" : ""}`
+            : undefined
+        }
+        description="Comunicados da Zyma para as clínicas-cliente: aparecem no sino de quem está no segmento, na janela definida."
+        actions={<NovoAvisoButton />}
+      />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
         <SearchInput totalResultados={result.ok ? result.data.total : null} />

@@ -4,11 +4,17 @@ import {
   GetClientDetailSchema,
   GetEstimatedApiCostSchema,
   ListClientsSchema,
+  type TenantSuspensionView,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
+import { recordAdminAudit } from "@/lib/admin-audit";
+import { capturarFalha } from "@/lib/observability";
 import { getAvgCostCentsPerConsult } from "@/lib/env";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import {
+  readActiveSuspension,
+  readActiveSuspensionsFor,
+  readClientTimeline,
   readEntitlements,
   readOrganizationDetail,
   readOrganizations,
@@ -17,6 +23,8 @@ import {
   type EntitlementsResult,
   type OrganizationDetail,
   type ReadOrganizationsResult,
+  type TimelineCursor,
+  type TimelinePagina,
   type UsageCounterSummary,
 } from "@/lib/business-data-access";
 
@@ -93,7 +101,17 @@ export type AdminActionResult<T> =
 /* ── Tipos de dado devolvidos (re-exportados para as telas consumirem) ────── */
 
 export type { OrganizationListItem } from "@/lib/business-data-access";
-export type ListClientsData = ReadOrganizationsResult;
+export type ListClientsData = ReadOrganizationsResult & {
+  /**
+   * Os `tenantId` suspensos AGORA, dentre os itens desta página (Sprint 8).
+   *
+   * Conjunto e não campo por linha: `readOrganizations` é leitura compartilhada
+   * e não deve carregar noção de suspensão; a lista cruza os dois na
+   * apresentação. Uma query só para a página inteira — por linha seria o N+1
+   * clássico numa tela que já pagina.
+   */
+  suspensos: string[];
+};
 
 /**
  * Detalhe combinado: organização + assinatura + histórico + assentos (de
@@ -104,6 +122,15 @@ export type ListClientsData = ReadOrganizationsResult;
 export type ClientDetailData = OrganizationDetail & {
   usage: UsageCounterSummary;
   entitlements: EntitlementsResult;
+  /**
+   * A suspensão ABERTA desta clínica, ou `null` (Sprint 8, D61-D66).
+   *
+   * Vem junto do detalhe, e não de uma leitura própria da tela, porque o estado
+   * de suspensão muda o que a tela OFERECE: com ela aberta, a ação do topo é
+   * "reativar", não "suspender". Duas leituras separadas abririam janela para a
+   * tela renderizar o botão errado.
+   */
+  suspensao: TenantSuspensionView | null;
 };
 
 /* ── 4.1 — listClients() ──────────────────────────────────────────────────── */
@@ -137,7 +164,8 @@ export async function listClients(
       sortBy: parsed.data.sortBy,
       sortDir: parsed.data.sortDir,
     });
-    return { ok: true, data };
+    const suspensos = await readActiveSuspensionsFor(data.items.map((i) => i.tenantId));
+    return { ok: true, data: { ...data, suspensos: [...suspensos] } };
   } catch (error) {
     console.error("[admin] listClients falhou", error);
     return {
@@ -188,12 +216,15 @@ export async function getClientDetail(
       };
     }
 
-    const [usage, entitlements] = await Promise.all([
+    const [usage, entitlements, suspensao] = await Promise.all([
       readUsageCounter(ctx.adminUserId, tenantId, currentPeriodSaoPaulo()),
       readEntitlements(ctx.adminUserId, tenantId),
+      // Sem auditoria própria: `readOrganizationDetail` acima já gravou
+      // `client.viewed`, e uma linha por leitura de estado afogaria a trilha.
+      readActiveSuspension(tenantId),
     ]);
 
-    return { ok: true, data: { ...detail, usage, entitlements } };
+    return { ok: true, data: { ...detail, usage, entitlements, suspensao } };
   } catch (error) {
     console.error("[admin] getClientDetail falhou", error);
     return {
@@ -310,5 +341,67 @@ export async function getEstimatedApiCost(
       code: "internal",
       error: "Não foi possível estimar o custo agora. Tente de novo.",
     };
+  }
+}
+
+/* ── 10.2 — getClientTimeline() ───────────────────────────────────────────── */
+
+/**
+ * A linha do tempo de UM cliente (Sprint 10).
+ *
+ * Ação separada de `getClientDetail` de propósito: a aba é paginada, e cada
+ * página é uma leitura nova. Embutir isto no detalhe faria toda visita à ficha
+ * carregar eventos que talvez ninguém abra — e faria a paginação recarregar a
+ * ficha inteira.
+ *
+ * A leitura é AUDITADA, como toda leitura do painel. `client.timeline_viewed` é
+ * classificada como VISITA em `timeline-acoes.ts`, então ela não aparece na
+ * própria aba que a gerou.
+ */
+export async function getClientTimeline(
+  rawTenantId: unknown,
+  rawAte?: unknown,
+): Promise<AdminActionResult<TimelinePagina>> {
+  const ctx = await requireAdminContext();
+
+  const parsed = GetClientDetailSchema.safeParse({ tenantId: rawTenantId });
+  if (!parsed.success) {
+    return { ok: false, code: "validation", error: "Identificador de cliente inválido." };
+  }
+
+  /*
+   * O cursor vem da URL, então ele é entrada de usuário. Data inválida cai no
+   * começo da lista em vez de derrubar a página — mesma disciplina dos
+   * parâmetros de lista, e o pior desfecho é ver a primeira página de novo.
+   */
+  /*
+   * O cursor é o PAR `data|id`, serializado com uma barra vertical. Data sozinha
+   * perdia evento quando dois empatavam no instante exato da borda da página —
+   * ver o docblock de `TimelineCursor`.
+   *
+   * Formato malformado (link velho de quando o cursor era só a data, URL
+   * digitada à mão) cai na primeira página em vez de derrubar a tela.
+   */
+  let antesDe: TimelineCursor | undefined;
+  if (typeof rawAte === "string" && rawAte.length > 0) {
+    const [iso, id] = rawAte.split("|");
+    const t = iso ? Date.parse(iso) : Number.NaN;
+    if (!Number.isNaN(t) && id) antesDe = { ocorridoEm: new Date(t), id };
+  }
+
+  try {
+    await recordAdminAudit({
+      adminUserId: ctx.adminUserId,
+      action: "client.timeline_viewed",
+      targetTenantId: parsed.data.tenantId,
+      metadata: { antesDe: antesDe?.ocorridoEm.toISOString() ?? null },
+    });
+    const pagina = await readClientTimeline({ tenantId: parsed.data.tenantId, antesDe });
+    return { ok: true, data: pagina };
+  } catch (error) {
+    await capturarFalha("[admin] getClientTimeline falhou", error, {
+      tenantId: parsed.data.tenantId,
+    });
+    return { ok: false, code: "internal", error: "Não foi possível carregar o histórico." };
   }
 }

@@ -2,6 +2,11 @@
 
 Um arquivo por gate rodado: `docs/gates/<sprint>-<gate>.md`.
 
+> **Sprint 5 (10/08/2026)** — os quatro gates do redesenho do painel:
+> `5-design-dashboards.md`, `5-acessibilidade.md`, `5-conserta-design-ruim.md`
+> e `5-testar-sistema-features.md`. O blueprint que os antecede, com as decisões
+> de conjunto e os desvios da implementação, está em `docs/BLUEPRINT-ADMIN-S5.md`.
+
 A convenção (o que o arquivo precisa ter, quem escreve) mora na **regra 2 do
 `AGENTS.md`**. Aqui não se repete — aqui fica só o índice e o que ainda não
 existe.

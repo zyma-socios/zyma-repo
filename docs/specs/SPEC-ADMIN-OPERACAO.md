@@ -642,7 +642,7 @@ Tudo verificável no código — é isto que substitui "deixar mais bonito".
 
 | # | Item | Gatilho |
 |---|---|---|
-| DIV1 | RBAC no admin (`AdminUser.role`) | primeira pessoa de suporte que não seja sócia — **ou a aba Financeiro (A7)**, o que vier primeiro. ⚠️ **O ramo do sprint 4 caiu:** P23 respondeu que cupom não exige (**D54**), e os gates do sprint 4 reconfirmaram em 09/08 que o gatilho **não foi atingido**. Hoje quem dispara primeiro é o **Financeiro** |
+| DIV1 | RBAC no admin (`AdminUser.role`) | primeira pessoa de suporte que não seja sócia — **ou a aba Financeiro (A7)**, o que vier primeiro. ⚠️ **O ramo do sprint 4 caiu:** P23 respondeu que cupom não exige (**D54**), e os gates do sprint 4 reconfirmaram em 09/08 que o gatilho **não foi atingido**. Hoje quem dispara primeiro é o **Financeiro**. ⚠️ **O ramo do sprint 8 também caiu, em 11/08** (**D67**, no `.json`): suspender NÃO antecipa o RBAC, e o RBAC saiu da ordem da fase — a fase é **8 → 9 → 6**. O dono não pretende criar várias contas de admin agora; com uma conta só, papéis separariam a pessoa dela mesma. A dívida continua, o gatilho continua o mesmo |
 | DIV2 | Snapshot mensal de MRR e contagem por plano | quando a série histórica importar — gravar agora dá a série em seis meses |
 | DIV3 | MRR contando assentos extras | quando o número for usado para decisão (`business-data-access.ts:961-969`) |
 | DIV4 | Lock otimista nas escritas concorrentes | mais de um admin operando ao mesmo tempo (`business-data-access.ts:504`) |

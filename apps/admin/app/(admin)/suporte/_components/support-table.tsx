@@ -26,6 +26,17 @@ import {
  * A fila de chamados, sobre o `Table` do design system (D52) — abaixo de 640px
  * ela vira cards empilhados em vez de rolar na horizontal.
  *
+ * ── O CARD ELEGE 3 CAMPOS (sprint 5, B56) ──
+ *
+ * Ficam Chamado (assunto + clínica), Status, Espera e Responsável. Saem
+ * Categoria e Mensagens, que continuam na tabela do desktop e na tela do
+ * chamado.
+ *
+ * "Responsável" fica de propósito, apesar de ser o quarto: num painel sem lock
+ * otimista (DIV4), saber que o chamado está SEM dono é o que evita duas pessoas
+ * respondendo o mesmo — e no celular, que é onde alguém confere a fila fora do
+ * escritório, esse risco é maior, não menor.
+ *
  * ── O DESTAQUE DE SLA, que é o motivo desta tela existir ──
  *
  * Um chamado sem resposta há mais de 48h ganha borda esquerda e um ícone com
@@ -53,8 +64,9 @@ export function SupportTable({
     <Table label="Fila de chamados de suporte" zebra>
       <TableCaption>
         Chamados abertos pelas clínicas, do mais antigo sem resposta para o mais
-        recente. Cada linha traz a clínica, a categoria, o estado, há quanto
-        tempo está parado e quem está com ele. Chamados sem resposta há mais de{" "}
+        recente. Cada linha traz a clínica, o estado, há quanto tempo está parado
+        e quem está com ele; em telas largas, também a categoria e o número de
+        mensagens. Chamados sem resposta há mais de{" "}
         {SUPPORT_SLA_HORAS} horas aparecem destacados. Selecione um chamado para
         ler a conversa e responder.
       </TableCaption>
@@ -98,7 +110,7 @@ export function SupportTable({
                   <AssinaturaCanceladaSelo status={row.statusAssinatura} />
                 </span>
               </TableCell>
-              <TableCell label="Categoria">
+              <TableCell mobile="hidden" label="Categoria">
                 <CategoriaBadge category={row.category} />
               </TableCell>
               <TableCell label="Status">
@@ -144,7 +156,7 @@ export function SupportTable({
                   </span>
                 )}
               </TableCell>
-              <TableCell numeric label="Mensagens">
+              <TableCell numeric mobile="hidden" label="Mensagens">
                 {row.mensagens}
               </TableCell>
               {/* A seta é afordância de linha clicável: no card ela não tem

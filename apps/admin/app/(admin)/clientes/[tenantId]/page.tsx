@@ -1,8 +1,8 @@
-import Link from "next/link";
-import { ArrowLeft, CircleAlert, FileQuestion } from "lucide-react";
+import { CircleAlert, FileQuestion } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
-import { getClientDetail, getEstimatedApiCost } from "@/lib/actions/clients";
+import { getClientDetail, getClientTimeline, getEstimatedApiCost } from "@/lib/actions/clients";
 import { currentPeriodSaoPaulo, previousPeriod } from "@/lib/period";
+import { PageHeader } from "../../_components/page-header";
 import { ClientDetail } from "./_components/client-detail";
 import { RetryButton } from "../_components/retry-button";
 
@@ -23,20 +23,34 @@ export const metadata = { title: "Cliente" };
 
 export default async function ClienteDetalhePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ tenantId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { tenantId } = await params;
+  /*
+   * `ate` é o cursor da linha do tempo (Sprint 10) — a data do evento mais
+   * antigo da página anterior. Paginação por DATA e não por número de página:
+   * a lista cresce por cima (evento novo entra no topo a qualquer momento), e
+   * "página 3" apontaria para um recorte diferente a cada visita.
+   *
+   * Vem da URL, então é entrada de usuário; a validação mora na action, e data
+   * inválida cai no começo da lista em vez de derrubar a página.
+   */
+  const qs = await searchParams;
+  const ate = typeof qs.ate === "string" ? qs.ate : undefined;
   const current = currentPeriodSaoPaulo();
   const previous = previousPeriod(current);
 
   // Detalhe + custo estimado (atual e anterior) em paralelo (US6). Passar o
   // período atual explícito garante que o rótulo bata com o `previous` derivado
   // dele — sem depender de o "hoje" ser recomputado duas vezes.
-  const [result, costCurrent, costPrevious] = await Promise.all([
+  const [result, costCurrent, costPrevious, timeline] = await Promise.all([
     getClientDetail(tenantId),
     getEstimatedApiCost(tenantId, current),
     getEstimatedApiCost(tenantId, previous),
+    getClientTimeline(tenantId, ate),
   ]);
 
   if (result.ok) {
@@ -45,6 +59,10 @@ export default async function ClienteDetalhePage({
         data={result.data}
         apiCostCurrent={costCurrent}
         apiCostPrevious={costPrevious}
+        // A linha do tempo falhando NÃO derruba a ficha: ela é uma aba, e o
+        // resto da tela responde perguntas que não dependem dela.
+        timeline={timeline.ok ? timeline.data : null}
+        timelineCursor={ate ?? null}
       />
     );
   }
@@ -77,20 +95,21 @@ export default async function ClienteDetalhePage({
   );
 }
 
-/** Casca com o "voltar" para os estados sem dado (404/erro). */
+/**
+ * Casca dos estados sem dado (404/erro).
+ *
+ * O caminho de volta é o BREADCRUMB do `PageHeader`, não o link "Voltar para
+ * clientes" com `ArrowLeft` que estava escrito à mão aqui E em
+ * `client-detail.tsx`, com as classes copiadas entre os dois — a diferença (7)
+ * da crítica do dono. Um lugar só, com `aria-current` de graça.
+ */
 function StatePage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <Link
-          href="/clientes"
-          className="inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-text-2 transition-colors hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-        >
-          <ArrowLeft aria-hidden className="size-4" strokeWidth={1.5} />
-          Voltar para clientes
-        </Link>
-      </div>
-      <h1 className="text-h1 text-text">{title}</h1>
+      <PageHeader
+        breadcrumb={[{ label: "Clientes", href: "/clientes" }, { label: title }]}
+        title={title}
+      />
       {children}
     </div>
   );

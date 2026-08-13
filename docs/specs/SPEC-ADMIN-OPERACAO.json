@@ -113,6 +113,61 @@
       "dono": "Zyma (07/08/2026)"
     },
     {
+      "id": "D61",
+      "titulo": "Suspender PAUSA a cobrança — o sprint cresce (resposta à P27)",
+      "decisao": "Suspensão e cobrança andam juntas. Cortar acesso e continuar faturando é INACEITÁVEL (dono, 09/08/2026). O sprint 8 assume o custo disso e passa a agir na assinatura Stripe da clínica ao suspender, e a desfazer ao reativar.",
+      "razao": "Clínica sem acesso ao próprio prontuário recebendo fatura é o pior desfecho possível de uma ação nossa — some dano ao cliente com dano à reputação, e o próximo passo dele é chargeback, não chamado.",
+      "consequencia_registrada": "⚠️ ISSO AUMENTA a superfície do sprint e do pentest. (Era também o argumento mais forte para antecipar o RBAC; a D67 encerrou esse ramo em 11/08/2026 — a ordem da fase é 8 → 9 → 6.) Três coisas que passam a valer: (1) o painel deixa de ser somente-leitura sobre cobrança de terceiro, então `stripe-admin.ts` ganha operação de pausa/retomada — com a mesma disciplina de `idempotencyKey` explícita e `maxNetworkRetries: 0` que o sprint 4 estabeleceu; (2) suspender vira operação em DOIS sistemas, então precisa de tratamento de falha parcial: acesso cortado com Stripe fora não pode ficar em estado meio-aplicado e silencioso — mesma família do B70; (3) hoje QUALQUER AdminUser dispararia isso (DIV1 aberto), e agora com efeito financeiro.",
+      "dono": "Zyma (09/08/2026)"
+    },
+    {
+      "id": "D62",
+      "titulo": "A clínica é avisada por e-mail, com o motivo — e o motivo é CÓDIGO, não prosa (P25 + P29)",
+      "decisao": "Suspender sempre dispara e-mail para a clínica, em todos os motivos, informando o motivo escolhido pelo admin. O motivo é um CÓDIGO FECHADO de uma lista, nunca texto livre.",
+      "razao": "P25 — cortar acesso em silêncio é o que gera o chamado furioso; e abrir chamado a clínica ainda consegue. P29 — a `AdminAuditLog` é append-only por construção, então texto livre gravado ali não pode ser apagado nem corrigido depois. Prosa escrita no calor de uma suspensão vira registro permanente.",
+      "implementacao": "O código do motivo entra no AdminAuditLog junto da ação, e o e-mail renderiza o RÓTULO NEUTRO daquele código — não uma acusação. Se algum dia for preciso prosa, ela vai para um campo apagável, fora da trilha. Código fechado também resolve de graça o risco de o admin escrever dado de paciente no motivo.",
+      "dono": "Zyma (09/08/2026)"
+    },
+    {
+      "id": "D63",
+      "titulo": "Ver membros da clínica: só na forma mínima da LGPD (resposta à P28)",
+      "decisao": "O painel PODE passar a ver membros (nome, e-mail, papel, último acesso), mas na forma que a LGPD admite: objeto ESTREITO — view dedicada com as colunas necessárias — mais leitura AUDITADA com motivo. NÃO entra `GRANT SELECT ON \"user\"`.",
+      "razao": "Resposta do dono: 'faça consoante a LGPD'. Traduzido para esta decisão: minimização (só as quatro colunas, não a tabela), finalidade declarada (o motivo da leitura) e rastreabilidade (a trilha). A D59 recusou o GRANT amplo justamente para o painel não enxergar a identidade de todo médico de todas as clínicas — isto NÃO reabre a D59, respeita a intenção dela por outro caminho.",
+      "consequencia_registrada": "⚠️ A parede deixa de ser de BANCO e vira de PROCEDIMENTO — a view mais a disciplina de auditar. Procedimento se afrouxa com o tempo e banco não. Duas exigências, não opcionais: a view expõe SOMENTE as quatro colunas (nada de `SELECT *` sobre ela), e a leitura sem motivo é recusada, fail-closed, como o resto do painel. Isso destrava a onda 2 (ver membros, reenviar verificação, reset de senha, convites pendentes).",
+      "dono": "Zyma (09/08/2026)"
+    },
+    {
+      "id": "D64",
+      "titulo": "Qualquer AdminUser suspende, com aviso aos outros admins (resposta à P24)",
+      "decisao": "Suspender não antecipa o RBAC. Qualquer `AdminUser` pode, pela mesma régua da D54 — com uma trava nova: suspender dispara e-mail para os DEMAIS admins, dizendo quem suspendeu quem e por quê.",
+      "razao": "A régua da D54 é reversibilidade: suspensão se desfaz num clique; cupom mal criado tem restrição imutável no Stripe. ⚠️ Mas a D61 mudou o peso disto — com a cobrança pausando junto, suspensão passa a ter efeito financeiro, e reverter no nosso lado não desfaz automaticamente o que aconteceu no Stripe. O aviso aos outros admins é a mitigação que sobra enquanto a DIV1 não fecha: não impede, mas garante que ninguém aja sozinho no escuro.",
+      "dono": "Zyma (09/08/2026)"
+    },
+    {
+      "id": "D65",
+      "titulo": "Clínica suspensa CONTINUA podendo exportar o acervo clínico (resposta à P26)",
+      "decisao": "A exportação do acervo permanece disponível durante a suspensão. Obrigatoriamente.",
+      "razao": "Reter registro médico por inadimplência ou por bloqueio comercial é risco jurídico maior que qualquer problema que a suspensão resolva — o prontuário é do paciente, e a clínica tem dever de guarda de 20 anos (CFM). Suspender é tirar a ferramenta, nunca o acervo.",
+      "implementacao": "O gate de suspensão precisa ter EXCEÇÃO EXPLÍCITA para o caminho de export, e essa exceção precisa de teste próprio — senão a próxima porta que alguém fechar leva a exportação junto sem ninguém notar.",
+      "dono": "Zyma (09/08/2026)"
+    },
+    {
+      "id": "D66",
+      "titulo": "Não existe suspensão parcial na v1 (resposta à P30)",
+      "decisao": "Suspensão é tudo ou nada. Não há 'suspender só o scribe' mantendo agenda e prontuário em leitura.",
+      "razao": "Nenhum dos oito casos levantados pede, e suspensão parcial multiplica os estados a testar em CADA porta do app — o custo é combinatório e o benefício é hipotético. A exceção da D65 (export) não é suspensão parcial: é uma porta que nunca fecha.",
+      "dono": "Zyma (09/08/2026)"
+    },
+    {
+      "id": "D67",
+      "titulo": "RBAC do admin NÃO é antecipado — o risco de suspender sozinho é aceito por escrito (resposta ao B84)",
+      "decisao": "O sprint 8 vai a produção sem controle de papéis no painel. Qualquer AdminUser continua podendo suspender. O RBAC sai da ordem da fase (que passa a ser 8 → 9 → 6) e volta a ser dívida, sem gatilho de sprint.",
+      "razao": "Decisão do dono, 11/08/2026, com a pergunta na mão: 'por que RBAC? não sei nem se vamos criar várias contas de admin — talvez seja só uma, e no futuro eu posso pensar em criar um RBAC dentro do próprio admin'. O gatilho que o B84 assumia atingido (efeito financeiro irreversível) não se sustenta na leitura do produto: `behavior: void` anula as faturas do período pausado, então uma suspensão errada e brevemente desfeita custa ZERO ao cliente e nada nos é devido. Com UMA conta de admin, papéis separariam a pessoa dela mesma.",
+      "o_que_substitui_o_rbac": "Três coisas, todas em código e todas auditáveis: (1) a confirmação em duas etapas com caixa de marcar na etapa 2, que exige um segundo ato deliberado; (2) a trilha append-only registrando quem suspendeu quem, por qual código de motivo e qual assinatura foi pausada; (3) a linha `tenant.suspension_notice`, que registra se o aviso aos outros admins de fato saiu — o aviso NÃO é fail-closed (com uma conta só a lista de destinatários é vazia, e travar a suspensão por isso a tornaria inutilizável), então o que existe é o registro de que ele saiu ou não.",
+      "gatilho_que_reverte": "A primeira pessoa que NÃO seja sócia ganhar conta no painel, ou a aba Financeiro (DESIGN-ADMIN.md §A7) nascer com conteúdo que não deva ser visível a todo AdminUser — o que vier primeiro. Ver DIV1, que continua aberta. ⚠️ O que mudou em 11/08/2026 é a ORDEM, não a dívida: o RBAC deixou de ser pré-requisito de sprint e voltou a ser dívida com gatilho.",
+      "dono": "Zyma (11/08/2026) — resolve B84"
+    },
+    {
       "id": "D60",
       "titulo": "`primeiraCompraApenas` é escolha POR CUPOM, obrigatória e sem default",
       "decisao": "Todo cupom criado pelo painel declara explicitamente se vale só para quem nunca teve cobrança bem-sucedida. O campo é `z.boolean()` SEM `.default()` em `CreateCouponSchema`; payload que não o traz é 400, o rádio da etapa 1 nasce sem preseleção e a etapa 2 é obrigada a mostrar a resposta escolhida no resumo em português. Não existe valor de fábrica, nem no schema, nem na UI, nem na action. AJUSTE DE 09/08/2026, segunda metade da mesma decisão: quando a resposta é `false` (cupom aberto a qualquer cliente), `maxRedemptions` passa a ser OBRIGATÓRIO — é a única barreira que sobra contra o replay. Com `true` continua opcional, porque a trava já contém o replay sozinha. Ver `consequencia_registrada`.",
@@ -125,9 +180,24 @@
     }
   ],
   "stack": [
-    { "tecnologia": "Next.js", "versao": "16.2.0", "razao": "mesma do web; app separado na porta 3002 com auth própria", "decisao_ref": null },
-    { "tecnologia": "Stripe SDK", "versao": "já em apps/admin/lib/stripe-admin.ts", "razao": "cupom é criado e desativado direto na API; a verdade mora lá", "decisao_ref": "D51" },
-    { "tecnologia": "packages/ui", "versao": "workspace", "razao": "o admin importa o MESMO theme.css do web (globals.css tem 6 linhas) e usa 15 dos 26 componentes; componente novo serve os dois apps", "decisao_ref": "D52" }
+    {
+      "tecnologia": "Next.js",
+      "versao": "16.2.0",
+      "razao": "mesma do web; app separado na porta 3002 com auth própria",
+      "decisao_ref": null
+    },
+    {
+      "tecnologia": "Stripe SDK",
+      "versao": "já em apps/admin/lib/stripe-admin.ts",
+      "razao": "cupom é criado e desativado direto na API; a verdade mora lá",
+      "decisao_ref": "D51"
+    },
+    {
+      "tecnologia": "packages/ui",
+      "versao": "workspace",
+      "razao": "o admin importa o MESMO theme.css do web (globals.css tem 6 linhas) e usa 15 dos 26 componentes; componente novo serve os dois apps",
+      "decisao_ref": "D52"
+    }
   ],
   "data_models": {
     "formato": "prisma",
@@ -149,8 +219,22 @@
       "endpoint": "server action saveAnnouncement(input)",
       "arquivo": "apps/admin/lib/actions/announcements.ts",
       "auth": "requireAdminContext() — sessão de AdminUser + 2FA TOTP ativo (fail-closed em admin-context.ts:58-59)",
-      "request": { "id": "string | null (null = criar)", "title": "string (3-120)", "body": "string (10-2000)", "kind": "NOVIDADE|MANUTENCAO|AVISO", "audience": "{ tipo: 'TODOS' } | { tipo: 'PLANO', planos: string[] } | { tipo: 'STATUS_ASSINATURA', status: string[] }", "startsAt": "ISO8601", "endsAt": "ISO8601 | null" },
-      "response_ok": { "ok": true, "data": { "id": "string", "clinicasAlcancadas": 12 } },
+      "request": {
+        "id": "string | null (null = criar)",
+        "title": "string (3-120)",
+        "body": "string (10-2000)",
+        "kind": "NOVIDADE|MANUTENCAO|AVISO",
+        "audience": "{ tipo: 'TODOS' } | { tipo: 'PLANO', planos: string[] } | { tipo: 'STATUS_ASSINATURA', status: string[] }",
+        "startsAt": "ISO8601",
+        "endsAt": "ISO8601 | null"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "id": "string",
+          "clinicasAlcancadas": 12
+        }
+      },
       "erros": {
         "400": "payload inválido (zod) — título/corpo fora dos limites, audience malformada",
         "401": "sem sessão de admin ou 2FA inativo",
@@ -167,26 +251,61 @@
       "endpoint": "server action publishAnnouncement(input)",
       "arquivo": "apps/admin/lib/actions/announcements.ts",
       "auth": "requireAdminContext()",
-      "request": { "id": "string" },
-      "response_ok": { "ok": true, "data": { "clinicasAlcancadas": 12 } },
-      "erros": { "400": "id ausente", "401": "sem sessão/2FA", "404": "aviso não existe", "422": "já publicado ou arquivado", "500": "erro interno" },
+      "request": {
+        "id": "string"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "clinicasAlcancadas": 12
+        }
+      },
+      "erros": {
+        "400": "id ausente",
+        "401": "sem sessão/2FA",
+        "404": "aviso não existe",
+        "422": "já publicado ou arquivado",
+        "500": "erro interno"
+      },
       "notas": "Retorna a contagem ANTES de confirmar, para a UI mostrar quantas clínicas recebem. recordAdminAudit announcement.published."
     },
     {
       "endpoint": "server action listSupportTickets(input)",
       "arquivo": "apps/admin/lib/actions/support.ts",
       "auth": "requireAdminContext()",
-      "request": { "status": "SupportStatus | null", "category": "SupportCategory | null", "page": "number (default 1)", "pageSize": "number (1-200, default 20) — ⚠️ dizia 50 até o sprint 3; corrigido pelo evaluator (ARB-1, 07/08/2026) para o `ADMIN_SUPPORT_PAGE_SIZE` implementado. Mesma razão da D58 no sprint 7 ('não ficar rolando', NÃO performance) e o mesmo número da listagem do lado da clínica (`SUPPORT_PAGE_SIZE`). O teto de 200 não mudou." },
-      "response_ok": { "ok": true, "data": { "rows": "[{ id, tenantId, clinicaNome, category, subject, status, lastMessageAt, assignedAdminId }]", "total": 137 } },
-      "erros": { "400": "page/pageSize fora do range", "401": "sem sessão/2FA", "429": "rate limit", "500": "erro interno" },
+      "request": {
+        "status": "SupportStatus | null",
+        "category": "SupportCategory | null",
+        "page": "number (default 1)",
+        "pageSize": "number (1-200, default 20) — ⚠️ dizia 50 até o sprint 3; corrigido pelo evaluator (ARB-1, 07/08/2026) para o `ADMIN_SUPPORT_PAGE_SIZE` implementado. Mesma razão da D58 no sprint 7 ('não ficar rolando', NÃO performance) e o mesmo número da listagem do lado da clínica (`SUPPORT_PAGE_SIZE`). O teto de 200 não mudou."
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "rows": "[{ id, tenantId, clinicaNome, category, subject, status, lastMessageAt, assignedAdminId }]",
+          "total": 137
+        }
+      },
+      "erros": {
+        "400": "page/pageSize fora do range",
+        "401": "sem sessão/2FA",
+        "429": "rate limit",
+        "500": "erro interno"
+      },
       "notas": "Ordenação padrão: mais ANTIGO sem resposta primeiro. Paginação REAL no banco — não repetir o slice em memória de business-data-access.ts:231-250. recordAdminAudit `support.queue_listed` ANTES da query (fail-closed) — ⚠️ dizia `support.listed` até o sprint 3; corrigido pelo evaluator (ARB-2, 07/08/2026): a fila e a abertura de um chamado são ações SEPARADAS (`support.queue_listed` × `support.ticket_viewed`), porque ler a fila é rotina e abrir um chamado é ler o texto de uma clínica. NENHUMA leitura de tabela clínica."
     },
     {
       "endpoint": "server action replyToTicket(input)",
       "arquivo": "apps/admin/lib/actions/support.ts",
       "auth": "requireAdminContext()",
-      "request": { "ticketId": "string", "body": "string (1-5000)", "novoStatus": "SupportStatus | null" },
-      "response_ok": { "ok": true },
+      "request": {
+        "ticketId": "string",
+        "body": "string (1-5000)",
+        "novoStatus": "SupportStatus | null"
+      },
+      "response_ok": {
+        "ok": true
+      },
       "erros": {
         "400": "corpo vazio ou acima do teto",
         "401": "sem sessão/2FA",
@@ -201,17 +320,48 @@
       "endpoint": "server action listCoupons(input)",
       "arquivo": "apps/admin/lib/actions/coupons.ts",
       "auth": "requireAdminContext()",
-      "request": { "cursor": "string (COUPON_CURSOR_RE) | null — `starting_after` do Stripe: o ID do ÚLTIMO item da página anterior, NÃO um número de página" },
-      "response_ok": { "ok": true, "data": { "modo": "test|live", "rows": "[{ promotionCode, promotionCodeId, couponId, desconto, duracao, resgates, maxResgates, validoAte, ativo, origem, primeiraCompraApenas, criadoEm }]", "hasMore": "boolean (`has_more` do Stripe)", "nextCursor": "string | null" } },
-      "erros": { "400": "cursor malformado (validation)", "401": "sem sessão/2FA", "429": "teto NOSSO (ADMIN_COUPON_LIST_LIMIT, 120/min por admin) OU rate limit do Stripe — os dois viram rate_limit com mensagem clara, não tela quebrada", "502": "falha do STRIPE (rede, timeout, 5xx, credencial recusada) — erro traduzido, nunca a mensagem crua da API" },
+      "request": {
+        "cursor": "string (COUPON_CURSOR_RE) | null — `starting_after` do Stripe: o ID do ÚLTIMO item da página anterior, NÃO um número de página"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "modo": "test|live",
+          "rows": "[{ promotionCode, promotionCodeId, couponId, desconto, duracao, resgates, maxResgates, validoAte, ativo, origem, primeiraCompraApenas, criadoEm }]",
+          "hasMore": "boolean (`has_more` do Stripe)",
+          "nextCursor": "string | null"
+        }
+      },
+      "erros": {
+        "400": "cursor malformado (validation)",
+        "401": "sem sessão/2FA",
+        "429": "teto NOSSO (ADMIN_COUPON_LIST_LIMIT, 120/min por admin) OU rate limit do Stripe — os dois viram rate_limit com mensagem clara, não tela quebrada",
+        "502": "falha do STRIPE (rede, timeout, 5xx, credencial recusada) — erro traduzido, nunca a mensagem crua da API"
+      },
       "notas": "Lê Coupons e Promotion Codes do Stripe. `modo` vem da chave, viaja no MESMO payload da lista (não em chamada separada) e é exibido em destaque — criar cupom achando que é produção e não ser é erro caro. recordAdminAudit coupons.viewed ANTES da chamada (fail-closed). PAGINAÇÃO POR CURSOR, COUPON_PAGE_SIZE=20: o Stripe responde `has_more`, nunca contagem total, então não existe 'página 3' endereçável — ver a exceção de paginação registrada em features[4.2].page_structure. ⚠️ DIVERGÊNCIA CONSCIENTE RECONCILIADA EM 09/08/2026: a versão anterior deste contrato pedia `request {}` e `500` para falha do Stripe. A régua nova é mecânica e vale nas quatro actions — 502 é DELES, 500 é NOSSO —, escrita em coupons.ts:96-119."
     },
     {
       "endpoint": "server action createCoupon(input)",
       "arquivo": "apps/admin/lib/actions/coupons.ts",
       "auth": "requireAdminContext()",
-      "request": { "code": "string (3-40, A-Z0-9)", "percentOff": "number (1-100) | null", "amountOffCents": "number | null", "duration": "once|repeating|forever", "durationInMonths": "number | null", "maxRedemptions": "number | null — OBRIGATÓRIO quando `primeiraCompraApenas === false` (ajuste da D60, regra 3 do `superRefine`). Com a trava LIGADA continua opcional e `null` = sem teto. O TIPO não muda: segue `number().int().min(1).nullish() → null`; a obrigatoriedade é CONDICIONAL e vive no refine, não no campo. `max_redemptions` também é IMUTÁVEL no Stripe — teto que não nascer aqui não nasce nunca", "redeemBy": "ISO8601 | null", "primeiraCompraApenas": "boolean — OBRIGATÓRIO, SEM default (D60). Vira restrictions[first_time_transaction] no Promotion Code, e é IMUTÁVEL depois da criação", "criadoEm": "ISO8601 — OBRIGATÓRIO, carimbo do CLIENTE (nasce ao confirmar a etapa 2 do diálogo). É material da chave de idempotência e a base da janela anti-replay (1h para trás, 5min para frente)" },
-      "response_ok": { "ok": true, "data": { "couponId": "string", "promotionCode": "string" } },
+      "request": {
+        "code": "string (3-40, A-Z0-9)",
+        "percentOff": "number (1-100) | null",
+        "amountOffCents": "number | null",
+        "duration": "once|repeating|forever",
+        "durationInMonths": "number | null",
+        "maxRedemptions": "number | null — OBRIGATÓRIO quando `primeiraCompraApenas === false` (ajuste da D60, regra 3 do `superRefine`). Com a trava LIGADA continua opcional e `null` = sem teto. O TIPO não muda: segue `number().int().min(1).nullish() → null`; a obrigatoriedade é CONDICIONAL e vive no refine, não no campo. `max_redemptions` também é IMUTÁVEL no Stripe — teto que não nascer aqui não nasce nunca",
+        "redeemBy": "ISO8601 | null",
+        "primeiraCompraApenas": "boolean — OBRIGATÓRIO, SEM default (D60). Vira restrictions[first_time_transaction] no Promotion Code, e é IMUTÁVEL depois da criação",
+        "criadoEm": "ISO8601 — OBRIGATÓRIO, carimbo do CLIENTE (nasce ao confirmar a etapa 2 do diálogo). É material da chave de idempotência e a base da janela anti-replay (1h para trás, 5min para frente)"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "couponId": "string",
+          "promotionCode": "string"
+        }
+      },
       "erros": {
         "400": "AS TRÊS REGRAS ENTRE CAMPOS do `superRefine`, todas BLOQUEADAS no zod sem deixar o Stripe recusar: (1) percentOff e amountOffCents juntos (mutuamente exclusivos) ou nenhum dos dois; (2) duration=repeating sem durationInMonths, e o inverso — once/forever COM durationInMonths; (3) `primeiraCompraApenas: false` sem `maxRedemptions` → `path: ['maxRedemptions']`, mensagem `COUPON_TETO_SEM_TRAVA_MSG` (constante exportada de `packages/contracts/src/coupon.ts:160`, importada pela UI em vez de copiada). Mais: primeiraCompraApenas ausente; código fora de A-Z0-9. As duas primeiras são regras de FORMA (o Stripe recusaria de qualquer jeito, nós recusamos antes e em português); a terceira é de RISCO — o Stripe aceita a combinação de bom grado, e ela é o replay do B42 de volta sem nenhum limite.",
         "401": "sem sessão/2FA",
@@ -227,9 +377,22 @@
       "endpoint": "server action deactivateCoupon(input)",
       "arquivo": "apps/admin/lib/actions/coupons.ts",
       "auth": "requireAdminContext()",
-      "request": { "promotionCode": "string" },
-      "response_ok": { "ok": true, "data": null },
-      "erros": { "400": "código ausente ou malformado", "401": "sem sessão/2FA", "404": "promotion code não existe", "422": "já inativo — clicar duas vezes não devolve sucesso nas duas", "429": "teto NOSSO (ADMIN_COUPON_WRITE_LIMIT) ou rate limit do Stripe", "502": "o Stripe falhou na busca ou na desativação — nada foi alterado", "500": "desativou no Stripe e a auditoria NÃO gravou. Menos grave que o órfão da criação (a porta ficou FECHADA, não aberta), mas é mudança de cobrança sem trilha: registrado, e a resposta diz que repetir é seguro" },
+      "request": {
+        "promotionCode": "string"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": null
+      },
+      "erros": {
+        "400": "código ausente ou malformado",
+        "401": "sem sessão/2FA",
+        "404": "promotion code não existe",
+        "422": "já inativo — clicar duas vezes não devolve sucesso nas duas",
+        "429": "teto NOSSO (ADMIN_COUPON_WRITE_LIMIT) ou rate limit do Stripe",
+        "502": "o Stripe falhou na busca ou na desativação — nada foi alterado",
+        "500": "desativou no Stripe e a auditoria NÃO gravou. Menos grave que o órfão da criação (a porta ficou FECHADA, não aberta), mas é mudança de cobrança sem trilha: registrado, e a resposta diz que repetir é seguro"
+      },
       "notas": "Seta active=false no Promotion Code. NUNCA deleta o Coupon — deletar afeta assinaturas que já o usam. A confirmação da UI diz explicitamente que quem já aplicou MANTÉM o desconto. recordAdminAudit coupon.deactivated leva o ESTADO do cupom no momento (resgatesNoMomento, maxResgates, desconto, duracao, validoAte, modo) — é o número que uma investigação futura procura, e ele para de crescer quando a porta fecha. `response_ok.data: null` é a assinatura AdminActionResult<null>, o padrão das demais actions do painel."
     },
     {
@@ -237,8 +400,19 @@
       "arquivo": "apps/admin/lib/actions/coupons.ts",
       "auth": "requireAdminContext()",
       "request": {},
-      "response_ok": { "ok": true, "data": { "orfaos": "[{ couponId, promotionCode: string | null, criadoEm: string | null, tipo: 'sem_trilha' | 'sem_codigo' }]", "varreduraCompleta": "boolean — false = o teto de páginas foi atingido e HÁ cupons não examinados" } },
-      "erros": { "401": "sem sessão/2FA", "429": "teto NOSSO (ADMIN_COUPON_RECONCILE_LIMIT, 12/min por admin) ou rate limit do Stripe", "502": "falha do STRIPE na varredura", "500": "falha NOSSA — a leitura da AdminAuditLog caiu" },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "orfaos": "[{ couponId, promotionCode: string | null, criadoEm: string | null, tipo: 'sem_trilha' | 'sem_codigo' }]",
+          "varreduraCompleta": "boolean — false = o teto de páginas foi atingido e HÁ cupons não examinados"
+        }
+      },
+      "erros": {
+        "401": "sem sessão/2FA",
+        "429": "teto NOSSO (ADMIN_COUPON_RECONCILE_LIMIT, 12/min por admin) ou rate limit do Stripe",
+        "502": "falha do STRIPE na varredura",
+        "500": "falha NOSSA — a leitura da AdminAuditLog caiu"
+      },
       "notas": "Lista cupons do Stripe com metadata.origem='admin' que NÃO têm coupon.created correspondente no AdminAuditLog. É a mitigação obrigatória do cenário de órfão de D51. ⚠️ A VARREDURA TEM DOIS LADOS, e não um: (a) promotion codes existentes cujo Coupon não tem trilha → tipo 'sem_trilha', um DESCONTO ATIVO que ninguém registrou; (b) Coupons de origem 'admin' para os quais NENHUM promotion code existe → tipo 'sem_codigo', a criação PARCIAL — ninguém resgata, mas o cupom está na conta. Achatar os dois num número só faria a tela dizer '2 órfãos' escondendo que só um está sangrando. O cruzamento é por couponId e NUNCA pelo código: código pode ser reaproveitado depois de uma desativação, e cruzar por ele casaria cupons diferentes (o falso NEGATIVO, que esconde órfão). Teto: 500 registros por lado (5 páginas × 100) — ver DIV9. Lista vazia com varreduraCompleta=false NÃO é 'não há órfãos', é 'não olhei tudo', e a tela precisa dizer isso. É LEITURA, não correção: reconciliação automática é DIV5."
     }
   ],
@@ -275,13 +449,21 @@
       "nome": "Fundação de design system: tabela e gráfico",
       "descricao": "packages/ui/src/table.tsx em uso na tela de clientes, sem regressão visual (D52), MAIS o wrapper de gráfico consumindo tokens (D55). Fundação executável desta fase.",
       "nota_de_sequencia": "O gráfico (D55) estava em P20, previsto para o sprint 5 (revisão de design). MOVIDO para cá: é a mesma natureza de trabalho (primitivo de design system em packages/ui), o mesmo coder, e evita introduzir dependência nova NO MEIO de uma revisão de design. Quando o sprint 5 chegar, a ferramenta já existe e a revisão só usa.",
-      "input": ["ui_referencia", "código atual de apps/admin/app/(admin)/clientes/_components/clients-table.tsx", "packages/ui/src/styles/theme.css"],
+      "input": [
+        "ui_referencia",
+        "código atual de apps/admin/app/(admin)/clientes/_components/clients-table.tsx",
+        "packages/ui/src/styles/theme.css"
+      ],
       "coder_agent_id": "frontend-developer",
       "evaluator": {
         "agente": "design-review",
         "como": "abrir a tela de clientes antes e depois lado a lado; checklist de criterios-ui.md §4; navegação por teclado com aria-sort; slots de vazio e loading renderizados; 375px real"
       },
-      "gates": ["testar-sistema:features", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "Sprint puramente frontend — injeta as duas skills de UI e o gate universal.",
       "gates_resultado": {
         "testar-sistema:features": "🟢 qa-tester (06/08/2026, 3ª rodada). Artefato durável: B48 em docs/BUGS.md. Provou contra o banco (um só: dev e prod são a mesma instância Neon) que a paginação ordenada perdia e duplicava cliente sem desempate (25 de 80 rodadas no controle), que o `contains` do Prisma não escapa curinga de LIKE, e a perda determinística de estado por href congelado no DOM. Fechou os quatro com probes que isolam cada guarda com o relógio parado.",
@@ -328,11 +510,33 @@
             "tipo_ui": "listagem",
             "layout": "N/A",
             "regioes": [
-              { "regiao": "API do componente", "componentes": ["Table, TableHeader, TableBody, TableRow, TableHead, TableCell — origem: novo em packages/ui (justificativa: não existe, e três telas do sprint 2-4 precisam; clients-table.tsx:8 documenta a ausência)"] },
-              { "regiao": "slots", "componentes": ["slot de estado vazio", "slot de skeleton com número de colunas correto"] },
-              { "regiao": "comportamento", "componentes": ["cabeçalho fixo em lista longa", "zebra sutil via token", "alinhamento numérico à direita", "linha clicável com foco visível", "coluna ordenável expondo estado + aria-sort"] }
+              {
+                "regiao": "API do componente",
+                "componentes": [
+                  "Table, TableHeader, TableBody, TableRow, TableHead, TableCell — origem: novo em packages/ui (justificativa: não existe, e três telas do sprint 2-4 precisam; clients-table.tsx:8 documenta a ausência)"
+                ]
+              },
+              {
+                "regiao": "slots",
+                "componentes": [
+                  "slot de estado vazio",
+                  "slot de skeleton com número de colunas correto"
+                ]
+              },
+              {
+                "regiao": "comportamento",
+                "componentes": [
+                  "cabeçalho fixo em lista longa",
+                  "zebra sutil via token",
+                  "alinhamento numérico à direita",
+                  "linha clicável com foco visível",
+                  "coluna ordenável expondo estado + aria-sort"
+                ]
+              }
             ],
-            "dados": ["nenhum — o componente é agnóstico; o call-site fornece dados e ordenação"],
+            "dados": [
+              "nenhum — o componente é agnóstico; o call-site fornece dados e ordenação"
+            ],
             "referencia": "estrutura atual de clients-table.tsx (table nativa) como ponto de partida; blueprint da skill design-dashboards para o padrão de tabela rica"
           },
           "caso_positivo": [
@@ -371,13 +575,24 @@
       "id": 2,
       "nome": "Lançamento de avisos",
       "descricao": "Admin publica aviso segmentado e ele aparece no sino das clínicas certas, na janela certa.",
-      "input": ["sprint 1 done", "data_models (Announcement)", "api_spec (saveAnnouncement, publishAnnouncement)", "decisão D50", "blueprint da design-dashboards para /avisos"],
+      "input": [
+        "sprint 1 done",
+        "data_models (Announcement)",
+        "api_spec (saveAnnouncement, publishAnnouncement)",
+        "decisão D50",
+        "blueprint da design-dashboards para /avisos"
+      ],
       "coder_agent_id": "fullstack-developer",
       "evaluator": {
         "agente": "evaluator",
         "como": "migration + rollback verdes; pnpm --filter admin lint verde com a tabela na allowlist; teste de segmentação (clínica dentro e fora do segmento); checklist de UI §4 nas features 2.2 e 2.3"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:piso", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:piso",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "database injeta o piso (escopo, exposição). O aviso NÃO carrega dado pessoal, então o piso não escala para full — mas o corpo é renderizado no app de TODA a base, o que faz do XSS armazenado o risco principal e ele está no piso (área 3, injeção). frontend injeta as duas de UI.",
       "gates_resultado": {
         "verificar-seguranca:piso": "🟢 security-auditor (06/08/2026). Alvo: XSS armazenado (D56). 30 strings de ataque contra `parseHttpsUrl` sem furo. Dois 🟡, os dois corrigidos e RE-VERIFICADOS pelo evaluator contra o banco real: F1 — `zyma_app` herdara INSERT/UPDATE/DELETE em `Announcement` pelo `ALTER DEFAULT PRIVILEGES` de `20260721000001`; fechado por `20260806010000_announcement_revoke_app_write`, provado por `check-app-write-grants.mts` (\"Announcement SELECT, sem escrita\") E em runtime, porque o probe do evaluator levou `42501 permission denied for table Announcement` ao tentar escrever pelo cliente do web. F2 — `parseHttpsUrl` aceitava credencial embutida (`https://zyma.com.br@evil.com`); fechado + 3 testes, e o evaluator rodou 20 payloads próprios (encoding, quebra de linha, `blob:`, `//evil.com`, `javascript://host%0a`) sem um bypass.",
@@ -451,14 +666,55 @@
             "tipo_ui": "listagem",
             "layout": "apps/admin/app/(admin)/layout.tsx — shell herdado (sidebar 290px desktop, colapsada mobile), não recriar",
             "regioes": [
-              { "regiao": "header da página", "componentes": ["PageHeader com título e contagem — origem: espelho de app/(admin)/clientes/page.tsx", "botão 'Novo aviso' — origem: packages/ui"] },
-              { "regiao": "toolbar", "componentes": ["filtro de estado (rascunho/publicado/arquivado) — origem: espelho de clientes/_components/status-filter.tsx", "filtro de tipo"] },
-              { "regiao": "conteúdo", "componentes": ["Table — origem: packages/ui/src/table.tsx (sprint 1, NÃO recriar)", "Badge de estado — origem: espelho de clientes/_components/status-badge.tsx", "paginação — origem: packages/ui/pagination"] },
-              { "regiao": "editor", "componentes": ["Dialog — origem: espelho de clientes/[tenantId]/_components/entitlement-editor.tsx", "Input, Textarea, Select — origem: packages/ui", "AnnouncementPreview — origem: novo (justificativa: o admin precisa ver como o usuário vê antes de publicar para toda a base)"] },
-              { "regiao": "confirmação", "componentes": ["Dialog com contagem de clínicas alcançadas — origem: packages/ui"] },
-              { "regiao": "estados", "componentes": ["skeleton de tabela (5 linhas)", "vazio com CTA 'Criar o primeiro aviso'", "erro com retry — origem: espelho de clientes/_components/retry-button.tsx"] }
+              {
+                "regiao": "header da página",
+                "componentes": [
+                  "PageHeader com título e contagem — origem: espelho de app/(admin)/clientes/page.tsx",
+                  "botão 'Novo aviso' — origem: packages/ui"
+                ]
+              },
+              {
+                "regiao": "toolbar",
+                "componentes": [
+                  "filtro de estado (rascunho/publicado/arquivado) — origem: espelho de clientes/_components/status-filter.tsx",
+                  "filtro de tipo"
+                ]
+              },
+              {
+                "regiao": "conteúdo",
+                "componentes": [
+                  "Table — origem: packages/ui/src/table.tsx (sprint 1, NÃO recriar)",
+                  "Badge de estado — origem: espelho de clientes/_components/status-badge.tsx",
+                  "paginação — origem: packages/ui/pagination"
+                ]
+              },
+              {
+                "regiao": "editor",
+                "componentes": [
+                  "Dialog — origem: espelho de clientes/[tenantId]/_components/entitlement-editor.tsx",
+                  "Input, Textarea, Select — origem: packages/ui",
+                  "AnnouncementPreview — origem: novo (justificativa: o admin precisa ver como o usuário vê antes de publicar para toda a base)"
+                ]
+              },
+              {
+                "regiao": "confirmação",
+                "componentes": [
+                  "Dialog com contagem de clínicas alcançadas — origem: packages/ui"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "skeleton de tabela (5 linhas)",
+                  "vazio com CTA 'Criar o primeiro aviso'",
+                  "erro com retry — origem: espelho de clientes/_components/retry-button.tsx"
+                ]
+              }
             ],
-            "dados": ["Announcement[] paginado", "contagem de clínicas por segmento (calculada no servidor)"],
+            "dados": [
+              "Announcement[] paginado",
+              "contagem de clínicas por segmento (calculada no servidor)"
+            ],
             "referencia": "espelho de app/(admin)/clientes/page.tsx para a listagem e de entitlement-editor.tsx para o diálogo; blueprint da design-dashboards antes de implementar"
           },
           "caso_positivo": [
@@ -502,11 +758,31 @@
             "tipo_ui": "notificacoes",
             "layout": "AppShell do web — herdado",
             "regioes": [
-              { "regiao": "sino", "componentes": ["NotificationsMenu — origem: apps/web/components/dashboard/app-shell.tsx:598 (EXISTENTE, estender e não substituir)"] },
-              { "regiao": "item de aviso", "componentes": ["item com visual distinto de notificação de clínica — origem: novo (justificativa: aviso de plataforma e notificação de tenant têm urgência diferente e não podem parecer a mesma coisa)", "ação de dispensar"] },
-              { "regiao": "estados", "componentes": ["sem aviso e sem notificação → estado vazio já existente", "carregando → skeleton do menu"] }
+              {
+                "regiao": "sino",
+                "componentes": [
+                  "NotificationsMenu — origem: apps/web/components/dashboard/app-shell.tsx:598 (EXISTENTE, estender e não substituir)"
+                ]
+              },
+              {
+                "regiao": "item de aviso",
+                "componentes": [
+                  "item com visual distinto de notificação de clínica — origem: novo (justificativa: aviso de plataforma e notificação de tenant têm urgência diferente e não podem parecer a mesma coisa)",
+                  "ação de dispensar"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "sem aviso e sem notificação → estado vazio já existente",
+                  "carregando → skeleton do menu"
+                ]
+              }
             ],
-            "dados": ["Announcement[] resolvidos por apps/web/lib/announcements.ts (fan-out na leitura)", "Notification[] do tenant, já existentes"],
+            "dados": [
+              "Announcement[] resolvidos por apps/web/lib/announcements.ts (fan-out na leitura)",
+              "Notification[] do tenant, já existentes"
+            ],
             "referencia": "o próprio NotificationsMenu; não criar segundo canal"
           },
           "caso_positivo": [
@@ -536,13 +812,24 @@
       "id": 3,
       "nome": "Controle do suporte",
       "descricao": "Admin vê a fila ordenada pelo mais antigo sem resposta, responde, e o usuário recebe.",
-      "input": ["sprint 1 done", "SPEC-WEB-SITE sprint 4.1 done (modelos SupportTicket e SupportMessage)", "api_spec (listSupportTickets, replyToTicket)", "blueprint da design-dashboards para /suporte"],
+      "input": [
+        "sprint 1 done",
+        "SPEC-WEB-SITE sprint 4.1 done (modelos SupportTicket e SupportMessage)",
+        "api_spec (listSupportTickets, replyToTicket)",
+        "blueprint da design-dashboards para /suporte"
+      ],
       "coder_agent_id": "fullstack-developer",
       "evaluator": {
         "agente": "evaluator",
         "como": "teste de que NENHUMA tabela clínica é lida (pnpm --filter admin lint verde); teste de ordenação por mais antigo sem resposta; teste de que falha de e-mail não perde a resposta; checklist de UI §4"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "testar-sistema:falhas", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "testar-sistema:falhas",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "api_endpoint que lê corpo de ticket — que PODE conter PHI mesmo com o aviso do lado do usuário → o piso escala para full. integracao (e-mail) injeta testar-sistema:falhas. frontend injeta as duas de UI.",
       "release": false,
       "progress": "done",
@@ -556,7 +843,7 @@
       "bloqueio_do_done_RESOLVIDO": "Havia um `bloqueio_do_done` aqui — o `GRANT SELECT ON \"user\"` para o `zyma_admin`. FECHADO em 07/08/2026 pela decisão do dono (opção RECOMENDADA: a view), implementada em `687b32c` e registrada como **D59**. O campo foi removido porque deixou de existir; esta linha fica no lugar dele para que quem procurar o bloqueio na história do arquivo ache o desfecho, e não um silêncio.",
       "fora_do_alcance_do_agente": [
         "🔴 CONTINUA ABERTO NO FECHAMENTO — A senha do `zyma_admin` de PRODUÇÃO está em texto claro num comentário de `apps/admin/.env.local`, colada no bloco `#Prod`. Re-conferido pelo evaluator em 07/08/2026, sem imprimir valor: LINHAS 10 e 11, comentadas, com URL de conexão e credencial embutida. Não vazou no Git (`git ls-files` vazio, `.gitignore:10`, zero commits no histórico do caminho). Exige apagar as duas linhas, ROTACIONAR a senha no console do Neon (remover não desfaz o que já foi digitado) e tirar o bloco `#Prod` do arquivo — a mesma geometria que causou o apagamento do banco em 06/08. ⚠️ O dono foi informado e mandou seguir; o sprint fechou com este item como PENDÊNCIA DO DONO, aceita por ele, e NÃO como defeito da entrega — nada no código do sprint depende disso. Ver `avaliacao_fechada.ressalva_do_evaluator`: é o único ponto em que o fechamento não seguiu a régua literal do papel, e está declarado por isso.",
-          "A conferência visual autenticada continua sem substituto de agente para o veredito estético, mas — diferente do sprint 2 — as duas telas FORAM abertas autenticadas em 375px e 1280px pelo gate de design, com axe e contraste medidos no DOM. O que falta é o 'ficou bom?' humano."
+        "A conferência visual autenticada continua sem substituto de agente para o veredito estético, mas — diferente do sprint 2 — as duas telas FORAM abertas autenticadas em 375px e 1280px pelo gate de design, com axe e contraste medidos no DOM. O que falta é o 'ficou bom?' humano."
       ],
       "guard_novo": "apps/admin/scripts/check-grants-vs-code.mjs, no `lint` junto do check-admin-access.mjs. Cruza os GRANT do SQL com o que o código do painel executa — incluindo `packages/db/src/support-reply.ts`, que o guard antigo NÃO enxerga porque só varre `apps/admin`. Fecha a assimetria estrutural que a decisão de mover `recordAdminSupportReply` abriu: até aqui a única mitigação era um comentário, e comentário não roda no CI. Foi ele que produziu o achado 🔴 1 do gate de segurança.",
       "notas_do_coder": {
@@ -656,7 +943,14 @@
           "Os três arquivos tocados por mutação foram restaurados e conferidos por `git hash-object`: `grant-admin-write.sql` = `98258e46ea53b00ec720d0824b673bd377c03376` e `check-grants-vs-code.mjs` = `bcb50320f624681bc8f96914994483a414840a61`, idênticos aos blobs de `687b32c`."
         ],
         "ressalva_do_evaluator": "O fechamento NÃO seguiu a régua literal do papel em um ponto, e isso está aqui para o dono poder discordar com uma palavra. A regra do `evaluator` diz que `verificar-seguranca` com 🔴 em aberto reprova a entrega sem exceção — e o 🔴 da senha de PRODUÇÃO em texto claro no `apps/admin/.env.local` continua aberto (re-conferido nesta rodada: linhas 10 e 11). O sprint fechou assim mesmo por dois motivos declarados: (1) o achado não é sobre o código entregue — é um arquivo local, gitignorado, que nunca foi rastreado, e nenhuma linha do sprint 3 depende dele; (2) o dono é o titular do risco, foi informado do achado com detalhe e mandou seguir. ⚠️ O avaliador levantou — corretamente — que não tinha como verificar essa autorização, porque ela chegou até ele por relato de agente, e relato de agente não é consentimento. FICA REGISTRADO O CONTRÁRIO, porque a autorização é de PRIMEIRA MÃO: o dono leu o achado completo (arquivo, linhas, o que vazaria, o fato de o Git estar limpo e a recomendação de rotacionar) e respondeu, textualmente, «Ignore a coisa 2» na sessão de 07/08/2026 — e reafirmou ao dizer que a senha «está no meu .env.local». Não é presunção do coordenador nem interpretação de silêncio. O gatilho de reabertura que o avaliador propôs, portanto, NÃO está armado. E em qualquer caso o item NÃO desaparece — ele sobe para bloqueio de go-live e é pré-condição do sprint 6 (`release: true`, pentest do painel), que não pode abrir com ele em pé.",
-        "veredito_humano": {"quando": "2026-08-08", "por": "dono do produto, autenticado no painel", "resultado": "aprovado — «estão aceitáveis»", "o_que_cobre": "As duas telas do sprint 3, /suporte e /suporte/[ticketId]. Fecha o ÚNICO item que nenhum agente substitui e que o sprint 2 deixou pendente por falta de conta e de clínica no banco de dev. Diferente daquele sprint, aqui as telas JÁ tinham sido abertas autenticadas em 375px e 1280px pelo gate de design, com axe-core limpo em sete cenários e contraste medido no DOM nos dois temas — o que faltava era só o juízo estético, que é dele.", "nao_e": "Não é aprovação do redesenho do painel. As críticas estruturais de mobile seguem abertas e são do sprint 5 (B50, B57 do nav; B61, B62, B63, B64 do design system)."}, "nao_executado": [
+        "veredito_humano": {
+          "quando": "2026-08-08",
+          "por": "dono do produto, autenticado no painel",
+          "resultado": "aprovado — «estão aceitáveis»",
+          "o_que_cobre": "As duas telas do sprint 3, /suporte e /suporte/[ticketId]. Fecha o ÚNICO item que nenhum agente substitui e que o sprint 2 deixou pendente por falta de conta e de clínica no banco de dev. Diferente daquele sprint, aqui as telas JÁ tinham sido abertas autenticadas em 375px e 1280px pelo gate de design, com axe-core limpo em sete cenários e contraste medido no DOM nos dois temas — o que faltava era só o juízo estético, que é dele.",
+          "nao_e": "Não é aprovação do redesenho do painel. As críticas estruturais de mobile seguem abertas e são do sprint 5 (B50, B57 do nav; B61, B62, B63, B64 do design system)."
+        },
+        "nao_executado": [
           "Passo 3 (carga/stress) do `testar-sistema:features` não rodou — modo moderado, registrado pelo próprio gate, que por isso não emite veredito de ARQUITETURA. Não bloqueia aqui (`release: false`); é obrigatório no sprint 6.",
           "PRODUÇÃO CONTINUA PENDENTE DE TRÊS COISAS, e nenhuma delas é bloqueio de `done` (são o passo manual do AGENTS §Dois bancos): a migration `20260807010000_support_ticket_search_key`, a migration `20260807020000_support_reply_recipient_view` e a aplicação do `grant-admin-write.sql` — o `zyma_admin` nem existe em dev, então o GRANT da view NÃO pôde ser verificado no catálogo, só no arquivo e pelo guard. As três têm que acontecer na MESMA janela de corte: sem a primeira a fila não abre, sem a segunda e a terceira o e-mail não sai.",
           "O veredito estético humano ('ficou bom?') continua sem substituto de agente. As duas telas foram abertas autenticadas em 375px e 1280px pelo gate de design, com axe e contraste medidos no DOM.",
@@ -724,12 +1018,42 @@
             "tipo_ui": "listagem",
             "layout": "apps/admin/app/(admin)/layout.tsx — shell herdado",
             "regioes": [
-              { "regiao": "header da página", "componentes": ["PageHeader com título e contagem de abertos — origem: espelho de clientes/page.tsx"] },
-              { "regiao": "toolbar", "componentes": ["filtro de status — origem: espelho de clientes/_components/status-filter.tsx", "filtro de categoria", "busca por assunto"] },
-              { "regiao": "conteúdo", "componentes": ["Table — origem: packages/ui/src/table.tsx (sprint 1)", "Badge de status — origem: espelho de status-badge.tsx", "destaque de SLA para >48h sem resposta — origem: novo (justificativa: é o único sinal que evita o ticket esquecido)", "paginação — origem: packages/ui/pagination"] },
-              { "regiao": "estados", "componentes": ["skeleton de tabela", "vazio dizendo 'está tudo respondido' (NÃO uma tabela vazia)", "erro com retry"] }
+              {
+                "regiao": "header da página",
+                "componentes": [
+                  "PageHeader com título e contagem de abertos — origem: espelho de clientes/page.tsx"
+                ]
+              },
+              {
+                "regiao": "toolbar",
+                "componentes": [
+                  "filtro de status — origem: espelho de clientes/_components/status-filter.tsx",
+                  "filtro de categoria",
+                  "busca por assunto"
+                ]
+              },
+              {
+                "regiao": "conteúdo",
+                "componentes": [
+                  "Table — origem: packages/ui/src/table.tsx (sprint 1)",
+                  "Badge de status — origem: espelho de status-badge.tsx",
+                  "destaque de SLA para >48h sem resposta — origem: novo (justificativa: é o único sinal que evita o ticket esquecido)",
+                  "paginação — origem: packages/ui/pagination"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "skeleton de tabela",
+                  "vazio dizendo 'está tudo respondido' (NÃO uma tabela vazia)",
+                  "erro com retry"
+                ]
+              }
             ],
-            "dados": ["listSupportTickets({ status, category, page })", "nome da clínica por tenantId"],
+            "dados": [
+              "listSupportTickets({ status, category, page })",
+              "nome da clínica por tenantId"
+            ],
             "referencia": "espelho de app/(admin)/clientes/page.tsx; blueprint da design-dashboards antes de implementar"
           },
           "caso_positivo": [
@@ -767,13 +1091,45 @@
             "tipo_ui": "detalhe",
             "layout": "apps/admin/app/(admin)/layout.tsx — shell herdado",
             "regioes": [
-              { "regiao": "cabeçalho", "componentes": ["voltar para a fila — origem: espelho de clientes/[tenantId]/page.tsx", "assunto, categoria, Badge de status", "ações: mudar status, atribuir a um admin"] },
-              { "regiao": "thread", "componentes": ["mensagens em ordem com autor e data — origem: novo (justificativa: não existe componente de conversa em nenhum dos apps)"] },
-              { "regiao": "resposta", "componentes": ["Textarea + botão — origem: packages/ui"] },
-              { "regiao": "contexto da clínica", "componentes": ["plano, status de assinatura, data de cadastro, link para /clientes/[tenantId] — origem: espelho de clientes/[tenantId]/_components/client-detail.tsx. NENHUM dado clínico."] },
-              { "regiao": "estados", "componentes": ["skeleton da thread", "ticketId inexistente → 404 amigável", "erro de envio sem perder o texto digitado"] }
+              {
+                "regiao": "cabeçalho",
+                "componentes": [
+                  "voltar para a fila — origem: espelho de clientes/[tenantId]/page.tsx",
+                  "assunto, categoria, Badge de status",
+                  "ações: mudar status, atribuir a um admin"
+                ]
+              },
+              {
+                "regiao": "thread",
+                "componentes": [
+                  "mensagens em ordem com autor e data — origem: novo (justificativa: não existe componente de conversa em nenhum dos apps)"
+                ]
+              },
+              {
+                "regiao": "resposta",
+                "componentes": [
+                  "Textarea + botão — origem: packages/ui"
+                ]
+              },
+              {
+                "regiao": "contexto da clínica",
+                "componentes": [
+                  "plano, status de assinatura, data de cadastro, link para /clientes/[tenantId] — origem: espelho de clientes/[tenantId]/_components/client-detail.tsx. NENHUM dado clínico."
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "skeleton da thread",
+                  "ticketId inexistente → 404 amigável",
+                  "erro de envio sem perder o texto digitado"
+                ]
+              }
             ],
-            "dados": ["SupportTicket + SupportMessage[]", "contexto do tenant: plano, status, createdAt"],
+            "dados": [
+              "SupportTicket + SupportMessage[]",
+              "contexto do tenant: plano, status, createdAt"
+            ],
             "referencia": "espelho de clientes/[tenantId]/page.tsx para o padrão de detalhe"
           },
           "caso_positivo": [
@@ -807,13 +1163,25 @@
       "id": 4,
       "nome": "Controle de cupons",
       "descricao": "Admin cria, lista, vê resgates e desativa cupom sem abrir o dashboard do Stripe. Escreve em cobrança real.",
-      "input": ["sprint 1 done", "api_spec (listCoupons, createCoupon, deactivateCoupon, listOrphanCoupons)", "decisão D51", "apps/admin/lib/stripe-admin.ts", "scripts/stripe-setup.mjs (como o FUNDADOR é criado hoje)"],
+      "input": [
+        "sprint 1 done",
+        "api_spec (listCoupons, createCoupon, deactivateCoupon, listOrphanCoupons)",
+        "decisão D51",
+        "apps/admin/lib/stripe-admin.ts",
+        "scripts/stripe-setup.mjs (como o FUNDADOR é criado hoje)"
+      ],
       "coder_agent_id": "backend-developer",
       "evaluator": {
         "agente": "evaluator",
         "como": "criar cupom pela UI e conferir no dashboard do Stripe com o metadata de origem; aplicar o promotion code num checkout de teste e ver o desconto; desativar e confirmar que quem já usa mantém; teste de que repeating sem durationInMonths é recusado ANTES de chamar o Stripe; checklist de UI §4"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "testar-sistema:falhas", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "testar-sistema:falhas",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "integracao que MEXE EM PAGAMENTO → o piso escala para full sem discussão (autofill-por-categoria.md: api_endpoint/integracao que toca pagamento vira full) + testar-sistema:falhas. frontend injeta as duas de UI.",
       "release": false,
       "progress": "done",
@@ -848,7 +1216,15 @@
           "AC 4.2 baseline `tipo_ui=listagem` — filtros de estado (`todos|ativos|inativos`) e validade (`todas|vigentes|expirados|sem-prazo`), ordenação (`recentes|codigo|resgates|validade`) e paginação existem, com o estado na URL sob prefixo `c` (`cest`, `cval`, `cord`, `cc`) porque a seção é hóspede de `/planos`. ⚠️ Filtro e ordenação valem para a PÁGINA CARREGADA (o `promotionCodes.list` do Stripe não aceita nenhum dos dois) — e a tela DIZ isso, em vez de deixar concluir que '1 cupom ativo' é o total da conta. O avaliador considera essa honestidade parte do critério atendido, não um desvio dele.",
           "AC 4.2 estados — vazio explica que o FUNDADOR nasce de `scripts/stripe-setup.mjs` e não deste formulário (`coupons-section.tsx:309-329`); o bloco de reconciliação some quando não há órfão E a varredura foi completa (`coupons-orfaos.tsx:140`), mas PERMANECE quando a varredura foi incompleta — 'zero' ali não quer dizer 'não há', e há teste para os dois lados (`cupons-tabela.test.tsx:314` e `:321`); a confirmação de desativar diz que quem já usa 'continua com o desconto exatamente como está — isto não cancela' (`coupon-deactivate.tsx:137`)."
         ],
-        "veredito_humano": {"quando": "2026-08-09", "por": "dono do produto, autenticado no painel, com a chave de TESTE", "resultado": "APROVADO — o sprint passa de `review` para `done`", "o_que_cobre": "O roteiro inteiro de `nao_executado`, exercido por CAMINHO REAL contra a conta de teste do Stripe: badge TEST na tela, criação pela UI com as duas etapas e os rádios sem preseleção, a regra nova da D60 recusando teto em branco, `metadata.origem=admin` no dashboard, desconto num checkout de teste, desativação refletida na lista, a reconciliação listando o órfão plantado E NÃO listando o cupom legítimo, e a trilha com `coupon.created` e `announcement.created` de payload completo. Fecha o único bloco que nenhum agente podia executar — escrever em conta de cobrança —, que era a razão inteira do `review`.", "nao_e": "NÃO é aprovação do estado vazio da lista nem do ramo `live` do Badge: os dois continuam provados SÓ por teste unitário, porque nenhum dos dois tem caminho real (ver os dois últimos itens de `nao_executado`, marcados ❌). Também não é aprovação do redesenho do painel — as críticas estruturais de mobile seguem abertas e são do sprint 5 (B66 do design system, entre outras).", "achado_colateral": "⚠️ A verificação encontrou o B67 — laço infinito de server action no diálogo de troca de plano (`apps/web/components/ajustes/plan-change-dialog.tsx`), uma chamada a cada ~460ms enquanto o diálogo fica aberto. É do ÉPICO 21 e FORA DO ESCOPO deste sprint: não tem relação nenhuma com cupom. Corrigido em branch PRÓPRIA, `fix/B67-plan-change-loop` (base `dev`, commit `a473f7c`), e deliberadamente NÃO nesta — misturá-lo aqui tornaria o histórico do sprint 4 mentiroso. O registro completo do bug e do conserto mora em `docs/BUGS.md` (entrada B67), naquela branch; aqui fica só o ponteiro. Está anotado por UMA razão de processo: é evidência a favor da verificação humana — ela achou um 🔴 de OUTRO épico que os cinco gates automáticos deste sprint não pegaram, que nenhuma regra de ESLint desta stack pega, e que só o React denuncia em runtime."}, "nao_executado": [
+        "veredito_humano": {
+          "quando": "2026-08-09",
+          "por": "dono do produto, autenticado no painel, com a chave de TESTE",
+          "resultado": "APROVADO — o sprint passa de `review` para `done`",
+          "o_que_cobre": "O roteiro inteiro de `nao_executado`, exercido por CAMINHO REAL contra a conta de teste do Stripe: badge TEST na tela, criação pela UI com as duas etapas e os rádios sem preseleção, a regra nova da D60 recusando teto em branco, `metadata.origem=admin` no dashboard, desconto num checkout de teste, desativação refletida na lista, a reconciliação listando o órfão plantado E NÃO listando o cupom legítimo, e a trilha com `coupon.created` e `announcement.created` de payload completo. Fecha o único bloco que nenhum agente podia executar — escrever em conta de cobrança —, que era a razão inteira do `review`.",
+          "nao_e": "NÃO é aprovação do estado vazio da lista nem do ramo `live` do Badge: os dois continuam provados SÓ por teste unitário, porque nenhum dos dois tem caminho real (ver os dois últimos itens de `nao_executado`, marcados ❌). Também não é aprovação do redesenho do painel — as críticas estruturais de mobile seguem abertas e são do sprint 5 (B66 do design system, entre outras).",
+          "achado_colateral": "⚠️ A verificação encontrou o B67 — laço infinito de server action no diálogo de troca de plano (`apps/web/components/ajustes/plan-change-dialog.tsx`), uma chamada a cada ~460ms enquanto o diálogo fica aberto. É do ÉPICO 21 e FORA DO ESCOPO deste sprint: não tem relação nenhuma com cupom. Corrigido em branch PRÓPRIA, `fix/B67-plan-change-loop` (base `dev`, commit `a473f7c`), e deliberadamente NÃO nesta — misturá-lo aqui tornaria o histórico do sprint 4 mentiroso. O registro completo do bug e do conserto mora em `docs/BUGS.md` (entrada B67), naquela branch; aqui fica só o ponteiro. Está anotado por UMA razão de processo: é evidência a favor da verificação humana — ela achou um 🔴 de OUTRO épico que os cinco gates automáticos deste sprint não pegaram, que nenhuma regra de ESLint desta stack pega, e que só o React denuncia em runtime."
+        },
+        "nao_executado": [
           "✅ EXECUTADO EM 09/08/2026, pelo dono, autenticado no painel com a chave de TESTE. Este campo DEIXOU de ser roteiro em aberto e passou a ser o REGISTRO do que foi exercido e do resultado — o roteiro que ele seguiu vale como o registro. Os itens abaixo mantêm a numeração original (M1..M9) com o desfecho de cada um. ⚠️ Os DOIS ÚLTIMOS, marcados ❌, são o que continua NÃO exercido por caminho real, e estão aqui exatamente para ninguém ler este bloco como 'está tudo coberto por execução real'.",
           "✅ M1 (4.1) PASSOU — criar cupom pela UI e vê-lo no dashboard do Stripe COM o metadata de origem. EXERCIDO: o cupom foi criado pelo diálogo, que exigiu as DUAS ETAPAS (nada nasce de primeira, D51) e cujos rádios apareceram SEM PRESELEÇÃO — o fechamento do 🔴 do B42 conferido NA TELA, e não só em `coupon-editor.tsx:219`. No dashboard do Stripe em modo teste, o Coupon carrega `metadata.origem='admin'`. ROTEIRO SEGUIDO: subir `apps/admin` com a `STRIPE_ADMIN_RESTRICTED_KEY` de TESTE já configurada, abrir `/planos`, criar um cupom pelo diálogo, e conferir em dashboard.stripe.com/test/coupons que o Coupon tem `metadata.origem='admin'`, `metadata.adminUserId` e `metadata.criadoEm` — e que o Promotion Code irmão carrega o MESMO metadata.",
           "✅ M2 (4.1) PASSOU — aplicar o promotion code num checkout de teste e ver o desconto. EXERCIDO: o código foi aplicado num CHECKOUT REAL DE TESTE e o desconto apareceu antes do pagamento. Este é o item que faz o `entregavel` deixar de ser promessa: o cupom nasceu na UI, foi para o Stripe e mudou um preço. ROTEIRO SEGUIDO: com o cupom de M1, abrir o checkout do `apps/web` em modo teste, aplicar o código e conferir o valor descontado. ⚠️ Se o cupom de M1 nascer com 'Não — só para quem nunca assinou' (o padrão prudente), o checkout precisa ser de um cliente SEM assinatura anterior, senão o Stripe recusa e a recusa é o comportamento CORRETO, não uma falha.",
@@ -944,13 +1320,47 @@
             "tipo_ui": "listagem",
             "layout": "apps/admin/app/(admin)/layout.tsx — shell herdado",
             "regioes": [
-              { "regiao": "cabeçalho da seção", "componentes": ["título 'Cupons' + Badge do modo (test|live) — origem: novo (justificativa: o modo tem que ser impossível de não ver antes de criar cupom)", "botão 'Novo cupom' — origem: packages/ui"] },
-              { "regiao": "conteúdo", "componentes": ["Table — origem: packages/ui/src/table.tsx (sprint 1)", "colunas: código, desconto, duração, resgates/limite, validade, estado", "paginação — origem: componente PRÓPRIO (coupons-pagination.tsx). ⚠️ EXCEÇÃO REGISTRADA em 09/08/2026, não desvio: a versão anterior deste page_structure dizia 'origem: packages/ui/pagination'. O <Pagination> do design system pede { page, totalPages, hrefFor(page) }, e sob paginação por CURSOR as duas premissas são falsas — o Stripe responde has_more e nunca contagem total, e 'a página 3' só existe depois de percorrer a 1 e a 2. Reusar exigiria inventar totalPages e desenhar links numerados que o backend não sabe atender. O componente próprio REUSA a classe de estilo de packages/ui (alvoClass é idêntica ao linkClass de lá), então não há fork visual — que é o que a regra 6 do AGENTS.md protege. Justificativa de contrato em coupons-pagination.tsx:17-29. Fica um 🔵 para o sprint 5: essa string de estilo agora é cópia e pode divergir."] },
-              { "regiao": "editor", "componentes": ["Dialog em DUAS etapas — origem: espelho de entitlement-editor.tsx, com etapa extra", "prévia em português do que o cupom faz — origem: novo (justificativa: 'repeating, 3, 50' não é legível; '50% por 3 meses, até 100 usos' é)"] },
-              { "regiao": "reconciliação", "componentes": ["lista de órfãos com ação de investigar — origem: novo (justificativa: mitigação obrigatória de D51)"] },
-              { "regiao": "estados", "componentes": ["skeleton de tabela", "vazio explicando que o FUNDADOR é criado pelo script", "erro do Stripe com retry"] }
+              {
+                "regiao": "cabeçalho da seção",
+                "componentes": [
+                  "título 'Cupons' + Badge do modo (test|live) — origem: novo (justificativa: o modo tem que ser impossível de não ver antes de criar cupom)",
+                  "botão 'Novo cupom' — origem: packages/ui"
+                ]
+              },
+              {
+                "regiao": "conteúdo",
+                "componentes": [
+                  "Table — origem: packages/ui/src/table.tsx (sprint 1)",
+                  "colunas: código, desconto, duração, resgates/limite, validade, estado",
+                  "paginação — origem: componente PRÓPRIO (coupons-pagination.tsx). ⚠️ EXCEÇÃO REGISTRADA em 09/08/2026, não desvio: a versão anterior deste page_structure dizia 'origem: packages/ui/pagination'. O <Pagination> do design system pede { page, totalPages, hrefFor(page) }, e sob paginação por CURSOR as duas premissas são falsas — o Stripe responde has_more e nunca contagem total, e 'a página 3' só existe depois de percorrer a 1 e a 2. Reusar exigiria inventar totalPages e desenhar links numerados que o backend não sabe atender. O componente próprio REUSA a classe de estilo de packages/ui (alvoClass é idêntica ao linkClass de lá), então não há fork visual — que é o que a regra 6 do AGENTS.md protege. Justificativa de contrato em coupons-pagination.tsx:17-29. Fica um 🔵 para o sprint 5: essa string de estilo agora é cópia e pode divergir."
+                ]
+              },
+              {
+                "regiao": "editor",
+                "componentes": [
+                  "Dialog em DUAS etapas — origem: espelho de entitlement-editor.tsx, com etapa extra",
+                  "prévia em português do que o cupom faz — origem: novo (justificativa: 'repeating, 3, 50' não é legível; '50% por 3 meses, até 100 usos' é)"
+                ]
+              },
+              {
+                "regiao": "reconciliação",
+                "componentes": [
+                  "lista de órfãos com ação de investigar — origem: novo (justificativa: mitigação obrigatória de D51)"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "skeleton de tabela",
+                  "vazio explicando que o FUNDADOR é criado pelo script",
+                  "erro do Stripe com retry"
+                ]
+              }
             ],
-            "dados": ["listCoupons()", "listOrphanCoupons()"],
+            "dados": [
+              "listCoupons()",
+              "listOrphanCoupons()"
+            ],
             "referencia": "espelho de app/(admin)/planos/page.tsx (a seção entra ali) e de entitlement-editor.tsx para o diálogo"
           },
           "caso_positivo": [
@@ -991,16 +1401,59 @@
         "traducao_em_escopo": "Três coisas de naturezas diferentes, e o sprint 5 só recebe duas. (1) INÍCIO: aprovado. Não redesenhar sem motivo novo — o esforço deste sprint vai para onde ele reprovou. (2) '/clientes sem paginação': não é a paginação, é a CONTAGEM. A <Pagination> some com totalPages <= 1 (correto) e o total só existe em região sr-only, então quem enxerga não sabe quantos clientes existem — ver a região 'contagem em listagem'. (3) '/clientes filtros escassos': FORA deste sprint por D57, é fullstack e vira DIV8 com gatilho. (4) '/clientes/[tenantId] mosaico de cards sem sentido': a crítica forte, e ganha região própria com a referência que ele mesmo deu.",
         "por_que_a_citacao_fica_aqui": "É a autoridade do redesenho. Sem ela, 'melhorar o detalhe do cliente' vira gosto do agente da vez; com ela, o critério é o que o dono não conseguiu fazer na tela."
       },
-      "input": ["sprints 1-4 done", "docs/DESIGN-ADMIN.md seção 5", "packages/ui/src/styles/theme.css", "blueprints gerados nos sprints anteriores", "D55 — o wrapper de gráfico JÁ existe em packages/ui desde o sprint 1; nada a decidir aqui", "critica_do_dono deste sprint (verificação visual de 06/08/2026)", "apps/web/app/(app)/pacientes/[id]/page.tsx e apps/web/components/dashboard/patients/patient-tabs.tsx — referência VIVA para o redesenho do detalhe do cliente", "apps/admin/app/(admin)/clientes/[tenantId]/_components/client-detail.tsx — a tela criticada"],
+      "input": [
+        "sprints 1-4 done",
+        "docs/DESIGN-ADMIN.md seção 5",
+        "packages/ui/src/styles/theme.css",
+        "blueprints gerados nos sprints anteriores",
+        "D55 — o wrapper de gráfico JÁ existe em packages/ui desde o sprint 1; nada a decidir aqui",
+        "critica_do_dono deste sprint (verificação visual de 06/08/2026)",
+        "apps/web/app/(app)/pacientes/[id]/page.tsx e apps/web/components/dashboard/patients/patient-tabs.tsx — referência VIVA para o redesenho do detalhe do cliente",
+        "apps/admin/app/(admin)/clientes/[tenantId]/_components/client-detail.tsx — a tela criticada"
+      ],
       "coder_agent_id": "frontend-developer",
       "evaluator": {
         "agente": "design-review",
         "como": "checklist de criterios-ui.md §4 em TODAS as 6 telas, mais a autoauditoria do Passo 7 da design-dashboards (regiões implementadas, 4 situações por bloco, tokens, cards com CTA ≤2 palavras, gráfico com título-pergunta VISÍVEL, tabela com piso mínimo, 375px real, interativo funcionando); dark mode conferido tela por tela"
       },
-      "gates": ["testar-sistema:features", "design-dashboards", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "design-dashboards",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "Sprint puramente frontend. `design-dashboards` entra AQUI e só aqui: pela regra 6 do AGENTS.md ela roda uma vez por REDESENHO DE PAINEL, não por sprint — e este sprint É o redesenho das 6 telas. Não é aplicação retroativa: os sprints 1-4 não foram dispensados da regra, ela nunca pediu uma passada por sprint. Ver gaps_conhecidos.",
       "release": false,
-      "progress": "pending",
+      "progress": "review",
+      "gates_resultado": {
+        "quando": "2026-08-10",
+        "branch": "feat/admin-s5-redesign",
+        "artefatos": [
+          "docs/BLUEPRINT-ADMIN-S5.md",
+          "docs/gates/5-design-dashboards.md",
+          "docs/gates/5-acessibilidade.md",
+          "docs/gates/5-conserta-design-ruim.md",
+          "docs/gates/5-testar-sistema-features.md"
+        ],
+        "testar-sistema:features": "🟢 942 testes verdes (admin 517 · web 348 · packages/ui 77), 0 falhas. `next build` compila as 7 rotas; `tsc` limpo nos três pacotes; guard `check-admin-access.mjs` e eslint verdes. ⚠️ números POR PACOTE, não por turbo — o pnpm está quebrado nesta máquina.",
+        "design-dashboards": "🟡 passou com 2 dos 10 itens da autoauditoria NÃO verificáveis (7 mobile 375px real, 8 interativo em uso). O item 4 foi corrigido durante a própria autoauditoria (cards com parágrafo dentro).",
+        "acessibilidade": "🟢 B66, B53, B52 e um achado novo (painel sem skip link) medidos e corrigidos; 3 🔵 designados. O `Sheet` entrou no lock de axe-core.",
+        "conserta-design-ruim": "🟢 relatório emitido, aprovado pelo dono em 10/08 e o único 🟡 aplicado (selos de `/planos` de `text-[10px]` para `text-overline`). Zero 🔴. ⚠️ A auditoria está declaradamente PELA METADE: a skill manda auditar em ~375px, e o viewport não foi verificável sem sessão.",
+        "bugs_fechados": [
+          "B49",
+          "B50",
+          "B52",
+          "B53",
+          "B56",
+          "B57",
+          "B66"
+        ],
+        "bugs_reclassificados": [
+          "B58 — já estava corrigido em código desde o sprint 7; só o registro em docs/BUGS.md estava defasado"
+        ],
+        "criterios_NAO_verificados": "Três acceptance criteria ficaram sem verificação automatizada porque exigem sessão autenticada (2FA TOTP, sem self-signup), que a sessão de implementação não tinha. DOIS FORAM FECHADOS PELO DONO em 10/08/2026, na conferência dele com o painel logado: (b) dark mode e mobile — 'sobre o dark e mobile está ok'; (c) a largura da tabela depois do corte do B49 — 'a largura tab da tabela está ok', o que substitui a estimativa aritmética de ~660px por observação real. CONTINUA PENDENTE só (a): a evidência antes/depois em imagem, em 375px e desktop, que é registro e não verificação.",
+        "achados_da_conferencia_do_dono": "A mesma conferência de 10/08 encontrou o que a suíte não pega: (1) 🔴 erro de hidratação — `BreadcrumbItem` e `BreadcrumbSeparator` são ambos `<li>` e o PageHeader novo os aninhava; regressão do próprio sprint 5, corrigida (o molde certo já existia em apps/web/components/dashboard/page-header.tsx:53). Nem tsc, nem eslint, nem next build, nem os 942 testes pegam aninhamento inválido de li — só o navegador. (2) /planos empilhava duas ferramentas sem fronteira: virou abas Catálogo|Cupons, com forceMount para não redisparar a varredura do Stripe. (3) /avisos sem paginação visível: era o tamanho de página (20) escondendo a `<Pagination>` numa base pequena — foi para 10, alinhando com a D58. A fila de suporte NÃO foi alinhada: lá o 20 é decisão argumentada contra o 10 (support.ts:463-467), e reverter precisa do dono com esse argumento à vista."
+      },
       "entregavel": "As 6 telas do painel revisadas com evidência antes/depois em 375px e desktop, dark mode íntegro, e os KPIs com comparação de período. MAIS duas entregas nomeadas pela crítica do dono de 06/08: a contagem total visível nas listagens mesmo com uma página só, e o REDESENHO de /clientes/[tenantId] estruturado como a ficha de paciente do apps/web.",
       "risco": "medio",
       "risco_razao": "Subiu de baixo para médio em 06/08: o sprint deixou de ser só polimento. O redesenho de /clientes/[tenantId] mexe em estrutura (abas, hero, faixa de métricas, listas com teto) numa tela que hoje tem uma ação de mutação auditada dentro dela — o EntitlementEditor não pode perder o motivo obrigatório nem a auditoria ao mudar de lugar.",
@@ -1017,15 +1470,61 @@
             "tipo_ui": "dashboard",
             "layout": "apps/admin/app/(admin)/layout.tsx — shell existente, revisar densidade",
             "regioes": [
-              { "regiao": "KPIs", "componentes": ["4 cards com comparação de período — origem: evolução dos cards atuais de (admin)/page.tsx:76-100. ARMADILHA: seta verde em 'Gastos' é ambígua — gasto subindo pode ser bom (mais uso) ou ruim (custo fora de controle). Rotular a direção, não só a cor."] },
-              { "regiao": "estado indisponível", "componentes": ["KPI de custo sem env → hoje parece ERRO, deve parecer configuração pendente COM caminho para resolver — origem: revisão do comportamento atual, que está correto e honesto e não pode regredir para número inventado"] },
-              { "regiao": "gráficos", "componentes": ["NADA a decidir: a lib entrou pela D55 e os dois gráficos já foram migrados no sprint 1. Aqui o trabalho é só de design em cima do wrapper de packages/ui — título-pergunta visível, tooltip com valor exato, e cor de série por token. Não reintroduzir <div> com altura calculada, não instalar uma segunda lib."] },
-              { "regiao": "tabelas", "componentes": ["densidade sobre o table.tsx do sprint 1", "B49 aterrissa AQUI: 7 colunas dão 927px de largura intrínseca e rolam 243px num notebook de 1024px. Escolher qual coluna cai é a decisão de densidade deste sprint."] },
-              { "regiao": "contagem em listagem", "componentes": ["A contagem total precisa estar VISÍVEL para quem enxerga em toda listagem, INCLUSIVE quando há uma página só. A <Pagination> some com totalPages <= 1 — comportamento correto do componente, que não se mexe — e hoje o total só vive numa região sr-only. Foi exatamente isso que o dono leu como 'sem paginação' em 06/08, com 27 clínicas e 50 por página. Corrigir na APRESENTAÇÃO da lista (ex.: 'N clientes' junto do cabeçalho ou dos filtros), não no componente de paginação. Vale para /clientes, /avisos, /suporte e /planos — é o baseline de listagem, não um caso especial de uma tela."] },
-              { "regiao": "detalhe do cliente (/clientes/[tenantId])", "componentes": ["REDESENHO, não polimento — a crítica do dono é estrutural ('mosaico de cards sem sentido', 3 a 5 telas de scroll). Referência CONCRETA e viva no próprio monorepo, dada por ele: a ficha de paciente em apps/web/app/(app)/pacientes/[id]/page.tsx. Sete diferenças nomeadas, todas verificáveis no código:", "(1) HERO DE IDENTIDADE — a ficha abre com Avatar + AvatarFallback + initials, nome em text-h2, Badge de estágio e uma linha de metadados, tudo numa <section> própria. O detalhe do cliente tem <header> com <h1> + StatusBadge e nada mais: CNPJ, slug e data de cadastro, que SÃO a identidade do tenant, estão sepultados no primeiro card.", "(2) AÇÕES CONCENTRADAS NO TOPO, COM HIERARQUIA — a ficha tem primária (NewEncounterButton), tonal ('Editar'), utilitária (ExportRecordButton) e overflow destrutivo em DropdownMenu (PatientActionsMenu, com Dialog de confirmação). No detalhe do cliente a ÚNICA ação de mutação, 'Editar exceção', está no rodapé do 6º de 7 cards (entitlement-editor.tsx) — o operador rola a tela inteira para achar o único botão que faz algo.", "(3) NAVEGAÇÃO INTERNA COM ESTADO NA URL — a ficha usa Tabs de @repo/ui/tabs via patient-tabs.tsx, com ?tab= por history.replaceState e conteúdo server-rendered passado como prop. packages/ui/src/tabs.tsx EXISTE e o apps/admin não o usa em lugar nenhum, apesar de @repo/ui ser dependência declarada. Abas candidatas: Visão geral · Assinatura e cobrança · Capacidades · Custos · Histórico. Isso sozinho resolve o 'necessário scrollar para baixo'.", "(4) FAIXA DE MÉTRICAS EM VEZ DE UM CARD POR NÚMERO — a ficha usa MetricGrid columns={4} com MetricCard (apps/web/components/dashboard/). O detalhe do cliente gasta um Card inteiro de meia largura em 'Uso do período' e outro em 'Assentos', cada um para exibir UM inteiro, e joga o custo de API num terceiro card longe dos outros dois. É a origem literal da sensação de mosaico.", "(5) COLUNA SECUNDÁRIA — a visão geral da ficha é grid gap-4 lg:grid-cols-[1fr_20rem], o que tira três cards da pilha vertical e os reordena no mobile. O detalhe do cliente abandona o grid de 2 colunas depois do 4º card e empilha os três blocos mais pesados em largura total.", "(6) LISTAS COM TETO E ESCAPE — a ficha corta encontros em RECENT_LIMIT = 3 e documentos em 3, com 'Ver todos (n)'. No detalhe do cliente, 'Capacidades' itera ENTITLEMENT_KEYS inteiro e 'Histórico de plano' não tem limite nem paginação: o scroll cresce sem teto conforme o cliente envelhece.", "(7) BREADCRUMB PADRONIZADO — a ficha usa PageHeader + @repo/ui/breadcrumb com aria-current. O detalhe do cliente repete à mão o mesmo link 'Voltar para clientes' com ArrowLeft em DOIS arquivos (page.tsx e client-detail.tsx), com as classes copiadas.", "NÃO copiar a ficha de paciente literalmente: o admin não vê dado clínico (guard de check-admin-access.mjs) e o conteúdo é outro. O que se copia é a ESTRUTURA — identidade no topo, ações no topo, abas no lugar de scroll, métricas em faixa, listas com teto."] },
-              { "regiao": "estados", "componentes": ["por widget: um widget lento não trava a página"] }
+              {
+                "regiao": "KPIs",
+                "componentes": [
+                  "4 cards com comparação de período — origem: evolução dos cards atuais de (admin)/page.tsx:76-100. ARMADILHA: seta verde em 'Gastos' é ambígua — gasto subindo pode ser bom (mais uso) ou ruim (custo fora de controle). Rotular a direção, não só a cor."
+                ]
+              },
+              {
+                "regiao": "estado indisponível",
+                "componentes": [
+                  "KPI de custo sem env → hoje parece ERRO, deve parecer configuração pendente COM caminho para resolver — origem: revisão do comportamento atual, que está correto e honesto e não pode regredir para número inventado"
+                ]
+              },
+              {
+                "regiao": "gráficos",
+                "componentes": [
+                  "NADA a decidir: a lib entrou pela D55 e os dois gráficos já foram migrados no sprint 1. Aqui o trabalho é só de design em cima do wrapper de packages/ui — título-pergunta visível, tooltip com valor exato, e cor de série por token. Não reintroduzir <div> com altura calculada, não instalar uma segunda lib."
+                ]
+              },
+              {
+                "regiao": "tabelas",
+                "componentes": [
+                  "densidade sobre o table.tsx do sprint 1",
+                  "B49 aterrissa AQUI: 7 colunas dão 927px de largura intrínseca e rolam 243px num notebook de 1024px. Escolher qual coluna cai é a decisão de densidade deste sprint."
+                ]
+              },
+              {
+                "regiao": "contagem em listagem",
+                "componentes": [
+                  "A contagem total precisa estar VISÍVEL para quem enxerga em toda listagem, INCLUSIVE quando há uma página só. A <Pagination> some com totalPages <= 1 — comportamento correto do componente, que não se mexe — e hoje o total só vive numa região sr-only. Foi exatamente isso que o dono leu como 'sem paginação' em 06/08, com 27 clínicas e 50 por página. Corrigir na APRESENTAÇÃO da lista (ex.: 'N clientes' junto do cabeçalho ou dos filtros), não no componente de paginação. Vale para /clientes, /avisos, /suporte e /planos — é o baseline de listagem, não um caso especial de uma tela."
+                ]
+              },
+              {
+                "regiao": "detalhe do cliente (/clientes/[tenantId])",
+                "componentes": [
+                  "REDESENHO, não polimento — a crítica do dono é estrutural ('mosaico de cards sem sentido', 3 a 5 telas de scroll). Referência CONCRETA e viva no próprio monorepo, dada por ele: a ficha de paciente em apps/web/app/(app)/pacientes/[id]/page.tsx. Sete diferenças nomeadas, todas verificáveis no código:",
+                  "(1) HERO DE IDENTIDADE — a ficha abre com Avatar + AvatarFallback + initials, nome em text-h2, Badge de estágio e uma linha de metadados, tudo numa <section> própria. O detalhe do cliente tem <header> com <h1> + StatusBadge e nada mais: CNPJ, slug e data de cadastro, que SÃO a identidade do tenant, estão sepultados no primeiro card.",
+                  "(2) AÇÕES CONCENTRADAS NO TOPO, COM HIERARQUIA — a ficha tem primária (NewEncounterButton), tonal ('Editar'), utilitária (ExportRecordButton) e overflow destrutivo em DropdownMenu (PatientActionsMenu, com Dialog de confirmação). No detalhe do cliente a ÚNICA ação de mutação, 'Editar exceção', está no rodapé do 6º de 7 cards (entitlement-editor.tsx) — o operador rola a tela inteira para achar o único botão que faz algo.",
+                  "(3) NAVEGAÇÃO INTERNA COM ESTADO NA URL — a ficha usa Tabs de @repo/ui/tabs via patient-tabs.tsx, com ?tab= por history.replaceState e conteúdo server-rendered passado como prop. packages/ui/src/tabs.tsx EXISTE e o apps/admin não o usa em lugar nenhum, apesar de @repo/ui ser dependência declarada. Abas candidatas: Visão geral · Assinatura e cobrança · Capacidades · Custos · Histórico. Isso sozinho resolve o 'necessário scrollar para baixo'.",
+                  "(4) FAIXA DE MÉTRICAS EM VEZ DE UM CARD POR NÚMERO — a ficha usa MetricGrid columns={4} com MetricCard (apps/web/components/dashboard/). O detalhe do cliente gasta um Card inteiro de meia largura em 'Uso do período' e outro em 'Assentos', cada um para exibir UM inteiro, e joga o custo de API num terceiro card longe dos outros dois. É a origem literal da sensação de mosaico.",
+                  "(5) COLUNA SECUNDÁRIA — a visão geral da ficha é grid gap-4 lg:grid-cols-[1fr_20rem], o que tira três cards da pilha vertical e os reordena no mobile. O detalhe do cliente abandona o grid de 2 colunas depois do 4º card e empilha os três blocos mais pesados em largura total.",
+                  "(6) LISTAS COM TETO E ESCAPE — a ficha corta encontros em RECENT_LIMIT = 3 e documentos em 3, com 'Ver todos (n)'. No detalhe do cliente, 'Capacidades' itera ENTITLEMENT_KEYS inteiro e 'Histórico de plano' não tem limite nem paginação: o scroll cresce sem teto conforme o cliente envelhece.",
+                  "(7) BREADCRUMB PADRONIZADO — a ficha usa PageHeader + @repo/ui/breadcrumb com aria-current. O detalhe do cliente repete à mão o mesmo link 'Voltar para clientes' com ArrowLeft em DOIS arquivos (page.tsx e client-detail.tsx), com as classes copiadas.",
+                  "NÃO copiar a ficha de paciente literalmente: o admin não vê dado clínico (guard de check-admin-access.mjs) e o conteúdo é outro. O que se copia é a ESTRUTURA — identidade no topo, ações no topo, abas no lugar de scroll, métricas em faixa, listas com teto."
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "por widget: um widget lento não trava a página"
+                ]
+              }
             ],
-            "dados": ["readDashboardMetrics() — 5 métricas existentes"],
+            "dados": [
+              "readDashboardMetrics() — 5 métricas existentes"
+            ],
             "referencia": "docs/DESIGN-ADMIN.md seção 5; blueprint da design-dashboards (Passos 1-2) antes de mexer"
           },
           "caso_positivo": [
@@ -1070,13 +1569,21 @@
       "id": 6,
       "nome": "Pentest do admin",
       "descricao": "Teste ofensivo contra o painel, com foco na fronteira de dado clínico e nas superfícies novas.",
-      "input": ["sprints 1-5 done", "docs/specs/SEGURANCA-ADMIN.md", "docs/DESIGN-ADMIN.md", "relatório do pentest do web (SPEC-WEB-SITE sprint 5)"],
+      "input": [
+        "sprints 1-5 done",
+        "docs/specs/SEGURANCA-ADMIN.md",
+        "docs/DESIGN-ADMIN.md",
+        "relatório do pentest do web (SPEC-WEB-SITE sprint 5)"
+      ],
       "coder_agent_id": "security-auditor",
       "evaluator": {
         "agente": "evaluator",
         "como": "relatório com verdicto por alvo; conclusão explícita sobre o XSS em Announcement (o de maior alcance do painel) e sobre o guard rodar no lint e não no build; achados 🔴/🟡 viram linha em docs/BUGS.md com reprodução"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:auth"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:auth"
+      ],
       "gates_razao": "Features auth injetam verificar-seguranca:auth em full. O `pentest` NÃO é gate automático — está aqui como sprint porque o dono pediu. Fecha a fase inteira, por isso release:true.",
       "modo": "OPT-IN, contra ambiente de preview do próprio time.",
       "release": true,
@@ -1264,18 +1771,379 @@
           ]
         }
       ]
+    },
+    {
+      "id": 8,
+      "nome": "Suspensão de clínica",
+      "descricao": "Cortar o acesso de uma clínica ao app E pausar a cobrança dela, como uma operação só — com trilha, aviso e reversão. Nasceu do pedido do dono de 'controle quase completo do cliente'; a proposta DERRUBOU a premissa com argumento (dos oito casos reais levantados, nenhum se resolve editando cadastro) e virou isto.",
+      "origem": "Pedido do dono em 10/08/2026 ('para caso haja alguma denúncia'), levantado pelo product-manager em docs/prompt-claude-code-admin-sprint-8.md e respondido pelas decisões D61 a D66.",
+      "nota_de_sequencia": "A ordem da fase é 8 → 9 → 6. O pentest fica por ÚLTIMO de propósito — rodá-lo antes deste sprint mediria um painel menos perigoso do que o que vai existir, e pediria uma segunda passada. ⚠️ O RBAC SAIU DA ORDEM em 11/08/2026, por decisão do dono: ele não pretende criar várias contas de admin agora, e um controle de papéis dentro do painel fica para quando isso mudar. O que substitui o RBAC neste sprint está em código e é auditável — ver a D67.",
+      "input": [
+        "D61 a D66 (as sete perguntas respondidas)",
+        "docs/prompt-claude-code-admin-sprint-8.md",
+        "apps/admin/lib/stripe-admin.ts — a porta que o sprint estende",
+        "apps/web/lib/plan-change.ts — o molde de CAS + transação",
+        "packages/db/prisma/sql/grant-admin-write.sql",
+        "D51/D54/D59/D60 e a DIV1"
+      ],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "rodar os acceptance criteria um a um, com atenção especial aos DOIS sentidos da ordem (Stripe→banco ao suspender, banco→Stripe ao reativar) e ao teste de alcance que defende a exceção do export"
+      },
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "testar-sistema:falhas",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "`verificar-seguranca:full` não é opcional: o painel passa a ESCREVER na cobrança de um terceiro (regra 2 do AGENTS.md). `testar-sistema:falhas` entra porque o caso central deste sprint é o Stripe fora NO MEIO da operação — não é extra, é o cenário principal.",
+      "release": false,
+      "progress": "done",
+      "entregavel": "Suspender e reativar uma clínica pelo painel, com a cobrança acompanhando, trilha em código fechado, aviso à clínica e aos demais admins, e as duas portas que nunca fecham (exportar o acervo e abrir chamado) protegidas por teste.",
+      "risco": "alto",
+      "risco_razao": "Escreve em cobrança de terceiro e corta acesso a prontuário. Os dois modos de falhar são caros e opostos: cortar acesso sem pausar a cobrança (o que a D61 proíbe) e pausar a cobrança sem cortar acesso (produto de graça em silêncio).",
+      "pre_requisito": 5,
+      "decisoes_bloqueantes": [
+        "D61",
+        "D62",
+        "D63",
+        "D64",
+        "D65",
+        "D66"
+      ],
+      "restricao_de_modelo": "Suspensão é EVENTO (`TenantSuspension`), nunca coluna em `organization`. Três razões: `organization` mantém GRANT SELECT puro (a única parede de banco de um papel com BYPASSRLS), o histórico é o produto numa denúncia, e a DIV4 deixa de se aplicar em vez de ser herdada. A idempotência é do BANCO — índice único parcial `(tenantId) WHERE reactivatedAt IS NULL`.",
+      "armadilha_de_nome": "`/acesso-suspenso` (assento da PESSOA, decisão da clínica) × `/clinica-suspensa` (a CLÍNICA, decisão da Zyma). Achatar as duas telas faria a segunda mandar a pessoa falar com a própria gestão, que não pode resolver.",
+      "nao_confunde_com": "A onda 2 da D63 (ver membros, reenviar verificação, reset de senha, convites) NÃO entra aqui — é sprint próprio. RBAC (DIV1) também não: a D64 decidiu que não antecipa.",
+      "user_stories_ref": [],
+      "features": [
+        {
+          "id": "8.1",
+          "categoria": "database",
+          "descricao": "O estado de suspensão como evento, com os muros de banco.",
+          "caso_positivo": [
+            "1. Modelo `TenantSuspension` + enum `SuspensionReason` de SEIS códigos (D62), espelhando a §11.1 dos Termos.",
+            "2. Índice único PARCIAL `(tenantId) WHERE reactivatedAt IS NULL` — a idempotência mora no banco, não no código.",
+            "3. RLS por tenant, ENABLE + FORCE + policy fail-closed.",
+            "4. REVOKE de escrita do `zyma_app`: sem ele, o runtime da clínica SUSPENSA apagaria a própria suspensão — a RLS não salva, porque a linha é do tenant.",
+            "5. Entradas a dedo em `check-admin-access.mjs`, `grant-admin-write.sql` e `check-app-write-grants.mts`."
+          ],
+          "casos_alternativos": [
+            "E se o GRANT do `zyma_admin` for posto na migration: ela FALHA em dev com 42704 — o papel não existe lá (AGENTS.md). Os grants do painel moram só em `grant-admin-write.sql`, como a migration 20260807020000 já registrava.",
+            "E se alguém propuser coluna em `organization`: reler a `restricao_de_modelo`. Custa o GRANT de UPDATE na tabela que é a única parede do painel."
+          ],
+          "acceptance_criteria": [
+            "Migration aplicada e conferida por sonda: tabela, enum com 6 valores, índice PARCIAL, RLS enabled+forced, 1 policy",
+            "`zyma_app` tem SELECT e MAIS NADA em TenantSuspension (check-app-write-grants verde)",
+            "`grant-admin-write.sql` concede UPDATE POR COLUNA (só reactivatedAt/reactivatedByAdminId) — reason e autor ficam imutáveis",
+            "Guard de dado clínico verde com o model novo no allowlist"
+          ]
+        },
+        {
+          "id": "8.2",
+          "categoria": "backend",
+          "descricao": "O gate no apps/web — e as duas portas que nunca fecham.",
+          "caso_positivo": [
+            "1. `requireAppContext` barra a clínica suspensa e manda para `/clinica-suspensa`.",
+            "2. A checagem vem ANTES da de assento inativo: a mensagem da clínica precisa vencer a da gestão.",
+            "3. Exceção `allowSuspendedTenant` para o EXPORT (D65) e para o CHAMADO.",
+            "4. A leitura entra na MESMA rodada das outras duas do guard — um terceiro round-trip em série custaria latência em todo o app."
+          ],
+          "casos_alternativos": [
+            "E se a exceção do export sumir: o teste de ALCANCE reprova por nome. Ela é uma porta aberta enquanto todas as outras fecham, e morre sozinha sem alguém a defender.",
+            "E se `allowSuspendedTenant` for usado como 'deixa entrar' genérico: há teste provando que ele NÃO afrouxa o gate de assento nem o de cobrança."
+          ],
+          "acceptance_criteria": [
+            "Clínica suspensa é barrada em /agenda, /pacientes e demais",
+            "Clínica suspensa EXPORTA o acervo — com teste que reprova se a porta fechar (D65)",
+            "Clínica suspensa ABRE CHAMADO",
+            "Suspensão vence assento inativo na ordem das mensagens",
+            "A opção aparece em exatamente cinco arquivos do app (teste de alcance)"
+          ]
+        },
+        {
+          "id": "8.3",
+          "categoria": "api_endpoint",
+          "descricao": "A ação: dois sistemas, uma ordem por sentido, idempotência explícita.",
+          "caso_positivo": [
+            "1. Suspender: STRIPE primeiro (pause_collection com behavior void), banco depois.",
+            "2. Reativar: BANCO primeiro, Stripe depois (pause_collection com string vazia — \"\" —, nunca null, que seria 'não mexa neste campo').",
+            "3. `idempotencyKey` determinística composta NO SERVIDOR a partir do carimbo que o cliente manda.",
+            "4. `recordAdminAudit` com o CÓDIGO do motivo — três literais novas no union tipado.",
+            "5. Dois e-mails DIFERENTES: rótulo neutro para a clínica, quem/quem/por quê para os demais admins."
+          ],
+          "casos_alternativos": [
+            "E se o Stripe cair ao suspender: banco INTOCADO, clínica ativa e cobrada — o estado de hoje, ruim mas conhecido. Nunca sem acesso e cobrada.",
+            "E se o banco falhar depois de o Stripe pausar: `tenant.suspension_partial` na trilha com os dois ids, Sentry, e a tela dizendo o estado REAL. Nada de sucesso otimista (B70).",
+            "E se a clínica não tiver assinatura (`stripeSubId` nulo): NÃO é erro — não há o que pausar, e a suspensão segue. Tratar como falha deixaria sem suspender justamente quem nunca pagou.",
+            "E se suspender duas vezes: o índice parcial recusa (P2002 → 409) e a chave de idempotência impede a segunda pausa.",
+            "E se `behavior` for keep_as_draft: ERRADO. As faturas do período pausado seriam finalizadas na reativação — a clínica receberia a conta do mês em que ficou sem acesso, que é a D61 adiada."
+          ],
+          "acceptance_criteria": [
+            "Stripe fora no meio ⇒ clínica ATIVA, banco intocado",
+            "Banco falhando após o Stripe ⇒ Sentry + tenant.suspension_partial com os dois ids + tela com o estado real",
+            "Reativar desfaz os dois lados, na ordem inversa",
+            "Suspender duas vezes não cria segunda pausa nem segunda linha",
+            "Motivo é código: não existe caminho que grave prosa na AdminAuditLog",
+            "E-mail da clínica com rótulo NEUTRO; e-mail dos admins com quem/quem/por quê; CONTA_DE_TESTE não avisa a clínica"
+          ]
+        },
+        {
+          "id": "8.4",
+          "categoria": "frontend",
+          "tipo_ui": "form",
+          "descricao": "A tela: confirmação em duas etapas e o estado visível nas duas listagens.",
+          "caso_positivo": [
+            "1. Duas etapas, como a D51 fez para cupom — e esta ação é mais destrutiva que aquela.",
+            "2. A etapa 2 diz os TRÊS efeitos em texto: cobrança, aviso à clínica e export preservado.",
+            "3. Carimbo `criadoEm` nasce ao ENTRAR na etapa 2; voltar e reconfirmar gera carimbo novo.",
+            "4. Reativar é UMA etapa — devolver acesso não tem o custo de tirá-lo por engano.",
+            "5. Selo de suspensão no detalhe e na lista de clientes."
+          ],
+          "casos_alternativos": [
+            "E se o selo virar coluna própria na lista: NÃO. Custa largura na tela que o B49 acabou de estreitar, e suspensão é atributo de identidade ali, não métrica a comparar.",
+            "E se a etapa 2 omitir o efeito na cobrança: reprova. Quem clica precisa saber os três efeitos ANTES."
+          ],
+          "acceptance_criteria": [
+            "Etapa 2 nomeia os três efeitos, e diz quando a clínica NÃO será avisada (conta de teste)",
+            "Estado de suspensão visível na lista e no detalhe, em 375px e desktop",
+            "Dark mode íntegro",
+            "Gate: conserta-design-ruim e acessibilidade verdes"
+          ]
+        }
+      ],
+      "gates_resultado": {
+        "quando": "2026-08-10 (gates) · 2026-08-11 (rodada de correção)",
+        "branch": "feat/admin-s8-suspensao",
+        "veredito": "🟢 os 4 achados 🔴 estão fechados, e os 🟡 do sprint também — exceto o que é configuração de produção. Rodada de correção em 11/08/2026: B78, B79, B81, B82, B83, B85, B86, B87 e B88 corrigidos com teste; B84 resolvido por decisão do dono (D67); B80 segue aberto porque é permissão de chave no dashboard do Stripe, não código — o que o código passou a fazer é NOMEAR a permissão que falta no erro.",
+        "artefatos": [
+          "docs/gates/8-testar-sistema-features.md",
+          "docs/gates/8-testar-sistema-falhas.md",
+          "docs/gates/8-verificar-seguranca-full.md",
+          "docs/gates/8-acessibilidade.md",
+          "docs/gates/8-conserta-design-ruim.md"
+        ],
+        "testar-sistema:features": "🔴 reprova por B87 (a porta do export está fechada na prática). Fechou a lacuna de cobertura: 68 testes novos (suspensao-acoes 40 + suspensao-banco 28), cada prova validada por MUTAÇÃO. Números por pacote: admin 634 · web 363 (1 vermelho) · contracts 316 · ui 77 · db 26.",
+        "testar-sistema:falhas": "🔴 reprova. Os 10 cenários obrigatórios passam (52 testes em suspensao-sabotagem.test.ts, com o dublê do Stripe honrando idempotencyKey e o índice parcial modelado como reserva no ato). Reprova pelo que a sabotagem alcançou além deles: B78 REPRODUZIDO em execução, mais B85 e B86.",
+        "verificar-seguranca:full": "🔴 reprova — 2 🔴 (B78, B79), 5 🟡 (B80-B84), 2 🔵. A ORDEM entre os dois sistemas foi confirmada correta nos dois sentidos, linha a linha; os caminhos ruins vêm de a action ACREDITAR no Stripe em vez de verificar.",
+        "acessibilidade": "🟢 passou. Contraste em AA nos dois temas (5,28:1 a 10,32:1), zero cor crua, e o critério dos três efeitos da etapa 2 confirmado por render. Duas correções aplicadas: foco ao trocar de etapa e `required` no Select de motivo.",
+        "conserta-design-ruim": "🔴 reprova — relatório emitido, ZERO correção de design aplicada (portão duro respeitado). Achados: B88 (a confirmação em duas etapas era atravessável num gesto) e B87 (pelo caminho da tela). 5 🟡 aguardando aprovação do dono.",
+        "bugs_abertos": [
+          "B80",
+          "B83 (só a tela de reconciliação)"
+        ],
+        "bloqueia_o_done": [],
+        "observacao_de_processo": "Os quatro gates rodaram em PARALELO na mesma árvore. Os dois qa-tester produziram testes que se sobrepõem em ordem, idempotência e falha parcial (os três arquivos de suspensão somam 120 testes e passam juntos) — reconciliar antes do PR. Erro de orquestração de quem lançou os agentes sem dividir o território, não dos gates.",
+        "nao_verificado": "Do 8.4, o que ainda não passou por olho humano: o selo de suspensão na LISTA (o detalhe foi visto), e o dark mode das telas de suspensão. A suspensão em si foi exercida pelo dono no navegador em 12/08. Continua sem teste de RLS sob papel NOBYPASSRLS: `zyma_admin` não existe em dev, então o GRANT por coluna da `TenantSuspension` só será exercido em produção.",
+        "rodada_de_correcao": {
+          "quando": "2026-08-11",
+          "o_que_fechou": [
+            "B78 — a action deixou de concluir 'pausada' da ausência de exceção: `subscriptions.retrieve` depois do `update` (leitura não passa pelo cache de idempotência), mais janela de 10 min no carimbo `criadoEm`",
+            "B79 — `getApiContext` devolve 403 `tenant_suspended` em vez de redirect",
+            "B81 — o campo de referência do caso passou a exigir DÍGITO (`+` no lugar de `*`), porque ponto é separador de prosa igual a espaço: `paciente.joao.hiv.positivo` passava inteiro para uma tabela append-only. Vazio virou ausência, não string vazia",
+            "B82 — no 404 do Stripe a action pergunta pelo CLIENTE (`subscriptions.list`) antes de concluir 'não há cobrança', pausa a assinatura viva que achar e grava o id dela",
+            "B83 — timeout/5xx no `update` passou a gravar `tenant.suspension_partial` com `etapa: 'stripe'` e `cobrancaPausada: 'indeterminado'`: 'falhou' não é o mesmo que 'não aconteceu'",
+            "B85 — a reativação retoma o `stripeSubId` da LINHA de suspensão que está fechando (lida por `findFirst`, reivindicada por `id` no CAS), nunca a `Subscription` viva",
+            "B86 — o parser do guard de GRANT saiu para módulo testável",
+            "B87 — `allowSuspendedTenant: true` na porta do export, com teste de alcance",
+            "B88 — caixa de marcar na etapa 2 da confirmação, além do foco que o gate de acessibilidade já tinha movido"
+          ],
+          "o_que_ficou_aberto": [
+            "B80 — a restricted key de produção não tem `subscriptions.write`. É configuração no dashboard do Stripe, não código; a feature nasce morta em produção até isso mudar. O que o código passou a fazer é nomear a permissão e o caminho no texto do erro, em vez de mandar quem estiver de plantão investigar rede e id de assinatura",
+            "B83, segunda metade — a tela de reconciliação que listaria assinaturas com `pause_collection` ativo sem `TenantSuspension` aberta NÃO foi construída. É feature, e ela precisa de decisão de escopo, não de conserto"
+          ],
+          "numeros": "admin 661 · web 361 (6 skipped) · contracts 316 · ui 77 · db 26 (104 skipped, precisam de banco) — todos verdes. Build do admin passa; lint e os dois guards do admin passam."
+        },
+        "decisao_do_dono": "B84 RESOLVIDO em 11/08/2026 → D67. O dono não pretende criar várias contas de admin agora; papéis separariam a pessoa dela mesma. O risco é aceito por escrito, e a premissa do achado foi revista: `behavior: void` anula as faturas do período pausado, então uma suspensão errada e desfeita custa zero ao cliente. O RBAC saiu da ordem da fase e voltou a ser dívida com gatilho (DIV1).",
+        "rodada_dos_quatro_gates": "13/08/2026 — os quatro gates rodaram de novo sobre a branch, cobrindo o sprint 8 E o 10. O sprint 8 PASSOU: as dez correções de 11/08 foram conferidas uma a uma no código (não pelo texto do commit) e por sonda no catálogo do banco de dev. Os dois achados novos eram do conserto do B82, e ambos foram fechados na mesma rodada: o filtro `status: \"active\"` não via `past_due`/`trialing`/`unpaid` — que cobram, e são o estado da clínica INADIMPLENTE, que é um dos seis motivos de suspensão (B112/B93); e mais de uma assinatura cobrando fazia o código pausar a primeira e seguir afirmando que a cobrança parou (B94). ⚠️ O DONO EXERCITOU A SUSPENSÃO NO NAVEGADOR em 12/08 e ela funcionou — o primeiro critério do 8.4 que deixou de ser 'não verificado'."
+      }
+    },
+    {
+      "id": 10,
+      "nome": "Linha do tempo do cliente",
+      "descricao": "Uma aba na ficha do cliente que responde 'o que já aconteceu com ESTA clínica' — suspensões e reativações com motivo e referência, exceções concedidas, respostas de suporte, e o que a assinatura fez do lado do Stripe (assento comprado, plano trocado, cancelamento agendado, renovação). Data e hora em tudo, e só o admin vê.",
+      "origem": "Pedido do dono em 11/08/2026, durante a conferência do sprint 8 no navegador: 'implementar um registro de logs mostrando quando uma clínica foi suspensa, o motivo, a referência, quando ela foi reativada e se ela foi suspensa de novo ou se ela comprou um novo assento'. É o gatilho da DIV7 sendo puxado por outro motivo — não pelo número de operadores, mas pela pergunta operacional.",
+      "nota_de_sequencia": "Entra ANTES do sprint 9 por decisão do dono (11/08/2026). A razão não é preferência: o Financeiro vai olhar para os MESMOS eventos de assento e de plano, e chegar lá com eles já registrados é mais barato que voltar para instrumentar depois. ⚠️ O sprint foi construído na MESMA branch do sprint 8 (`feat/admin-s8-suspensao`), também por decisão do dono, para os gates rodarem uma vez sobre os dois. Ver `gates_resultado`.",
+      "escopo_e_o_que_fica_de_fora": "É a linha do tempo DE UM CLIENTE, não a da operação. Mostra o que aconteceu COM esta clínica; não mostra o que os admins fizeram em outras. A tela global da trilha continua sendo a DIV7 e continua não existindo.",
+      "restricao_de_modelo": "⚠️ TRÊS FONTES, E NENHUMA DELAS É NOVA POR CAPRICHO. (1) `AdminAuditLog` filtrada por `targetTenantId` e por uma LISTA FECHADA de ações que são FATO — das 24 literais, 11 são leitura (`client.viewed`, `dashboard.viewed`…) e poluiriam a aba a ponto de ninguém mais ler. (2) `PlanChangeIntent`, que já alimenta a aba 'Histórico de plano' e é a INTENÇÃO da clínica. (3) `SubscriptionEvent`, model NOVO, porque o efeito confirmado pelo Stripe não estava sendo gravado em lugar nenhum: `Subscription.quantity` é sobrescrito pelo webhook e `StripeEvent` guarda só `{id, type, processedAt}`. Assento comprado era irrecuperável — só se via o número de agora.",
+      "armadilha_de_retroatividade": "O `SubscriptionEvent` só vale DO DIA EM QUE ENTRAR. Ele não reconstrói o passado, e a aba precisa dizer isso na cara de quem olha — senão a ausência de eventos antigos será lida como 'não aconteceu nada', que é falso.",
+      "pre_requisito": 8,
+      "risco": "baixo",
+      "risco_razao": "Só leitura no painel, e a escrita nova (no webhook do `apps/web`) é derivada de um diff dentro da transação que já existe — herda a idempotência do `StripeEvent`. O que pode dar errado é de conteúdo, não de dado: mostrar ação de leitura como se fosse fato, ou deixar um `take` escondido sumir com evento antigo em silêncio.",
+      "coder_agent_id": "fullstack-developer",
+      "release": false,
+      "progress": "review",
+      "entregavel": "Aba 'Histórico' na ficha do cliente com a linha do tempo das três fontes, em ordem de data, com data e hora, agrupada por dia, e o `SubscriptionEvent` sendo gravado pelo webhook a partir de agora.",
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:piso",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "`database` + `frontend`: model novo com RLS e GRANT, mais tela. Piso, sem escalar: não há PHI (a lista fechada é exatamente o que impede a aba de virar porta para dado da clínica) e não há escrita nova no painel. As duas de UI entram porque a aba é tela.",
+      "features": [
+        {
+          "id": "10.1",
+          "categoria": "database",
+          "descricao": "`SubscriptionEvent`: o que a assinatura fez, derivado do diff no webhook.",
+          "acceptance_criteria": [
+            "Migration aplicada e conferida por sonda: tabela, enum, índice `(tenantId, occurredAt)`, RLS enabled+forced, 1 policy",
+            "`zyma_admin` tem SELECT e MAIS NADA — o painel lê, nunca escreve o que o Stripe disse",
+            "Guard de dado clínico verde com o model novo no allowlist",
+            "Webhook que não muda nada NÃO grava evento — o diff é a condição, não o recebimento",
+            "Reentrega do mesmo evento do Stripe não duplica (herda a transação do `StripeEvent`)"
+          ]
+        },
+        {
+          "id": "10.2",
+          "categoria": "api_endpoint",
+          "descricao": "A leitura que funde as três fontes numa lista só.",
+          "acceptance_criteria": [
+            "Ação de LEITURA da trilha nunca aparece na linha do tempo — com teste que reprova quando uma literal nova entra sem ser classificada",
+            "Eventos de OUTRA clínica nunca aparecem",
+            "Nenhum teto silencioso: a janela é declarada e a aba diz quando há mais",
+            "A leitura da aba é auditada, como toda leitura do painel"
+          ]
+        },
+        {
+          "id": "10.3",
+          "categoria": "frontend",
+          "tipo_ui": "detalhe",
+          "descricao": "A aba, absorvendo a de 'Histórico de plano'.",
+          "acceptance_criteria": [
+            "Cada evento vira uma frase em português, com data e hora — nunca código cru na tela",
+            "Agrupado por dia, do mais recente para o mais antigo",
+            "A aba diz que o registro de assinatura começa na data de entrada, e não antes",
+            "Estado vazio que distingue 'nada aconteceu' de 'ainda não registrávamos'",
+            "375px e dark mode íntegros"
+          ]
+        }
+      ],
+      "gates_resultado": {
+        "quando": "2026-08-13",
+        "branch": "feat/admin-s8-suspensao (mesma do sprint 8, por decisão do dono — os gates rodaram uma vez sobre os dois)",
+        "veredito": "🟡 entregue e conferido pelo dono no navegador, com um 🟡 de shell em aberto (B119). Os quatro gates reprovaram na primeira passada e os treze achados que dependiam de código foram fechados; o que restou precisa de decisão de desenho ou de aprovação do dono.",
+        "artefatos": [
+          "docs/gates/8-10-testar-sistema-features.md",
+          "docs/gates/8-10-testar-sistema-falhas.md",
+          "docs/gates/8-10-verificar-seguranca.md",
+          "docs/gates/8-10-conserta-design-ruim.md",
+          "docs/gates/8-10-acessibilidade.md"
+        ],
+        "o_defeito_central": "B91 — a compra de assento NUNCA virava evento, que é a frase literal que originou o sprint. O `apps/web` escreve a cópia local ANTES de o webhook chegar (sync de assentos, escrita otimista do plano, e a linha INCOMPLETE do checkout), então o diff comparava dois estados iguais. Dos sete tipos, os três que nascem de ação da clínica estavam mortos. O conserto foi emitir o evento NA ORIGEM, na mesma transação em que a cópia local muda — e os dois caminhos não duplicam pela mesma propriedade que causou o bug: depois que a cópia muda, o diff não vê diferença; se a escrita local falhar, o webhook registra. Exatamente um dos dois grava.",
+        "conferido_pelo_dono_no_navegador": "13/08 — a aba renderiza, agrupa por dia, mostra as duas linhas reais (suspensão + reativação de 12/08) e, com 30 eventos sintéticos semeados em dev, os sete tipos e a paginação. Foi o dono quem encontrou os dois defeitos de shell desta rodada, navegando: a `aside` que nunca fora fixa (era ALTA, e a primeira tela curta desmascarou) e o B119.",
+        "aberto": [
+          "B119 🟡 — caixa de altura limitada dentro do `main` deixa o documento com a altura de antes do limite. Causa NÃO encontrada; o teto foi removido a pedido do dono, o que faz o sintoma sumir por coincidência de alturas. NÃO reintroduzir `max-h` na aba antes de fechar",
+          "B116/B117 🟡 — concorrência no webhook (dois workers com o mesmo estado anterior; reentrega fora de ordem). Precisam de decisão de desenho, e a tabela é append-only: fato errado não se corrige depois",
+          "B105/B106 🟡 — proximidade da ação destrutiva e altura dos botões, atrás do portão duro do `conserta-design-ruim`",
+          "B96/B97/B98/B108-B111/B114/B115/B118 🔵"
+        ],
+        "nao_verificado": "O webhook gravando evento REAL. Em dev não há Stripe de verdade para disparar, e os 30 eventos que o dono viu são sintéticos, inseridos direto no banco. A derivação está coberta por 21 testes de função pura + 23 de sabotagem, mas o caminho ponta a ponta (Stripe → webhook → tabela → aba) nunca rodou inteiro.",
+        "numeros": "admin 723 · web 412 · contracts 316 · core 535 · ui 77 · db 26 — verdes. Lint, os três guards e os dois builds passam.",
+        "observacao_de_processo": "Os quatro gates rodaram em PARALELO na mesma árvore pela terceira vez, e de novo dois deles acharam o MESMO defeito de paginação por caminhos independentes, consumindo faixas de ID diferentes (B90/B101). A convergência é sinal de que o achado é real, mas o desperdício é de orquestração — de quem lança os agentes sem dividir o território, não dos gates."
+      }
+    },
+    {
+      "id": 9,
+      "nome": "Financeiro da Zyma — DRE, DFC e custos",
+      "descricao": "Aba Financeiro do painel para transparência entre os três sócios: lançamentos de custo com motivo e data, DRE e DFC, margem, e o lucro disponível para repasse.",
+      "origem": "Pedido do dono em 07/08/2026. O conteúdo é DESIGN-ADMIN.md §A7 — essa é a FONTE; não duplicar aqui.",
+      "nota_de_sequencia": "Entra DEPOIS do sprint 10 por decisão do dono (11/08/2026) — antes era depois do 8. O número é ID, não ordem: o sprint 7 rodou em terceiro e o 10 nasceu depois do 9. O que ordena é o `pre_requisito`. A razão da inversão: o Financeiro olha para os MESMOS eventos de assento e de plano que o sprint 10 passa a gravar, e chegar aqui com eles registrados é mais barato que voltar para instrumentar.",
+      "input": [
+        "DESIGN-ADMIN.md §A7",
+        "AGENTS.md — o bloco de orçamento de infra, que lista os custos que existem hoje",
+        "AiUsageEvent (já no allowlist do guard) como fonte MEDIDA de custo de IA",
+        "o equivalente da BRy, que o sprint 7 do SPEC-WEB-SITE vai gerar"
+      ],
+      "coder_agent_id": "fullstack-developer",
+      "evaluator": {
+        "agente": "evaluator",
+        "como": "lançar três recargas de crédito de IA no MESMO mês, com motivos diferentes, e conferir que as três aparecem individualmente — não somadas; conferir que uma recarga feita num mês e consumida no seguinte cai em meses DIFERENTES no DRE e no DFC; checklist de UI §4"
+      },
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:piso",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "database + api_endpoint com dado financeiro da empresa (não de tenant, não clínico) → piso, sem escalar: não há PHI nem dado de pagamento de terceiro. frontend injeta as duas de UI. ⚠️ Se a decisão da P-de-RBAC fizer esta aba ter visibilidade restrita, o piso ESCALA para full — controle de acesso novo é área 1.",
+      "release": false,
+      "progress": "pending",
+      "entregavel": "Três recargas de IA no mesmo mês aparecem como três lançamentos com motivo e data; o DRE e o DFC divergem corretamente quando o crédito é pré-pago; a margem sai de dado lançado, não de estimativa.",
+      "risco": "medio",
+      "pre_requisito": 10,
+      "decisoes_bloqueantes": [
+        "REGRA DE REPASSE É DO CONTADOR, não do software. Distribuição de lucros e pró-labore têm tratamento fiscal distinto no Brasil. A tela calcula o disponível; quem define como se reparte não é este sprint. Sem essa resposta, a feature de repasse não entra.",
+        "QUAIS CUSTOS SÃO MEDIDOS E QUAIS SÃO DECLARADOS. Crédito de IA já deixa rastro (AiUsageEvent) e a assinatura BRy terá o equivalente; infra e serviços não têm rastro e são digitados. A divisão muda a tela inteira e precisa estar decidida antes do blueprint.",
+        "RBAC (DIV1). Margem e repasse entre sócios é o primeiro conteúdo do painel que provavelmente não deve ser visível para todo AdminUser. Se esta aba nascer antes do RBAC, nasce com esse buraco — e o gatilho da DIV1 já registra que é esta aba que o dispara."
+      ],
+      "restricao_de_modelo": "CUSTO É FLUXO DE EVENTOS, NÃO VALOR MENSAL. O dono foi explícito: crédito de IA pode acabar no meio do mês e exigir nova recarga, e cada recarga precisa de motivo, valor e data. Modelar como 'custo do mês' apaga exatamente o que ele pediu. Tabela de lançamentos primeiro; o agregado mensal é LEITURA, nunca fonte. Cada lançamento carrega DUAS datas — competência e caixa —, porque com crédito pré-pago o DRE (competência) e o DFC (caixa) divergem de propósito, e é justamente essa divergência que responde 'sobrou dinheiro?' × 'o negócio dá lucro?'.",
+      "armadilha_de_nome": "⚠️ JÁ EXISTE UM MÓDULO CHAMADO 'financeiro' NO apps/web — FinanceTransaction, FinanceAccount, FinanceCategory, FinanceRule. Aquilo é o financeiro DA CLÍNICA, por tenant, sob RLS. Este sprint é o financeiro DA ZYMA, da empresa, cross-tenant e sem tenant nenhum. Mesma palavra, domínios opostos. Reusar aqueles models seria misturar o caixa da empresa com o caixa dos clientes — e eles nem estão no allowlist do guard do admin. Os models novos seguem o padrão do Announcement: globais de propósito, sem tenantId, sem RLS, com o porquê no doc-comment, e ENTRAM no MODELS_PERMITIDOS de check-admin-access.mjs e no grant-admin-write.sql a dedo.",
+      "nao_confunde_com": "Não é 'métrica de estratégia' (DESIGN-ADMIN.md §4, deixada de fora por virar ruído com poucos clientes). Isto é fato consumado — quanto entrou, quanto saiu, quanto sobrou — e vale mesmo com zero clientes, porque o custo existe antes da receita.",
+      "user_stories_ref": [],
+      "features": []
     }
   ],
   "dividas_registradas": [
-    { "id": "DIV1", "item": "RBAC no admin (AdminUser.role)", "gatilho": "a primeira pessoa de suporte que não seja sócia — ou a aba Financeiro (A7), o que vier primeiro. ⚠️ O RAMO DO SPRINT 4 CAIU: P23 respondeu que cupom NÃO exige (D54), e os gates do sprint 4 reconfirmaram em 09/08/2026 que o gatilho não foi atingido. Hoje o ramo que dispara primeiro é o Financeiro.", "razao": "quem responde ticket hoje também altera preço de plano e cria cupom. A partir de 07/08/2026 há um agravante: a aba Financeiro pedida pelo dono (DESIGN-ADMIN.md §A7) traz margem e repasse entre sócios, que é o primeiro conteúdo do painel que provavelmente NÃO deve ser visível para todo AdminUser. Se o Financeiro nascer antes do RBAC, nasce com esse buraco.", "decisao_ref": "D53" },
-    { "id": "DIV2", "item": "Snapshot mensal de MRR e contagem por plano", "gatilho": "quando a série histórica de receita importar", "razao": "não é reconstruível do histórico do Stripe de forma barata e precisa; começar a gravar agora dá a série em seis meses" },
-    { "id": "DIV3", "item": "MRR contando assentos extras", "gatilho": "quando o número for usado para decisão", "razao": "usa preço-base sem multiplicar por Subscription.quantity, documentado em business-data-access.ts:961-969" },
-    { "id": "DIV4", "item": "Lock otimista nas escritas concorrentes", "gatilho": "mais de um admin operando ao mesmo tempo", "razao": "business-data-access.ts:504 — a segunda edição da mesma chave vence em silêncio" },
-    { "id": "DIV5", "item": "Reconciliação AUTOMÁTICA de órfão no Stripe", "gatilho": "primeiro órfão real em produção", "razao": "o sprint 4 entrega a listagem manual (listOrphanCoupons); a reconciliação automática fica pendente" },
-    { "id": "DIV6", "item": "Guard de acesso rodando no build, não só no lint", "gatilho": "antes do primeiro deploy que pule o lint", "razao": "check-admin-access.mjs:45-46 declara a limitação" },
-    { "id": "DIV7", "item": "Tela de leitura do AdminAuditLog", "gatilho": "quando três pessoas operarem o painel sem RBAC", "razao": "a auditoria é gravada de forma imutável e fail-closed, mas não existe tela que a leia — só SQL direto" },
-    { "id": "DIV8", "item": "Sprint fullstack de /clientes: paginação real com filtro + B48 (busca acento-insensível e CNPJ normalizado) + filtros de plano e período de cadastro", "gatilho": "a lista passar de uma página (>50 clínicas) ou pedido explícito do dono mantido depois da D57", "razao": "hoje só existe filtro de status, e a paginação COM filtro é feita em memória com .slice() sobre todas as assinaturas daquele status — cada filtro novo agrava o defeito em vez de somar valor. Pedido do dono em 06/08/2026 ('filtros escassos'), arbitrado para fora do sprint 5 porque é fullstack num sprint de design", "decisao_ref": "D57" },
-    { "id": "DIV9", "item": "Os DOIS tetos da reconciliação de cupons, e o índice que falta embaixo deles", "gatilho": "o que vier primeiro: (a) a MILÉSIMA criação de cupom pelo painel; (b) a conta Stripe passar de 400 promotion codes (80% do teto de varredura) — número fixado pelo qa-tester no gate do sprint 4 como o ponto de atenção, não o de falha", "razao": "A reconciliação (`listOrphanCoupons`, mitigação OBRIGATÓRIA da D51) cruza dois lados, e os dois têm teto: `readCouponCreationIds()` lê no máximo 1000 linhas `coupon.created` da AdminAuditLog (`business-data-access.ts:2407`), e `listStripeCouponsByOrigin()` varre no máximo 500 registros POR LADO no Stripe (5 páginas × 100, `stripe-admin.ts:458` e `:473`). O modo de falha dos dois é o MESMO e é silencioso na direção errada: passando do teto de auditoria, cupons antigos e legítimos deixam de ser encontrados no lado B e viram FALSO ÓRFÃO — um alarme que dispara sem incidente é como uma tela de alarme deixa de ser lida. Agravante estrutural: `AdminAuditLog.action` NÃO TEM ÍNDICE (o schema indexa `targetTenantId` e `createdAt`); o `orderBy createdAt desc` + `take` faz o Postgres parar cedo pelo índice de data e segura o custo enquanto a tabela é pequena, mas a correção certa é um índice em `action` (ou composto `[action, createdAt]`), e isso exige migration — fora do escopo do sprint 4 por decisão, reportado e não resolvido em silêncio. Do lado do Stripe o modo de falha é o oposto e já está tratado: `varreduraCompleta: false` chega à tela e ela para de dizer 'está tudo em ordem'. Mas se esse false virar PERMANENTE (é o que acontece passando do teto), a mitigação da D51 deixa de mitigar — a tela passa a avisar sempre e ninguém mais lê o aviso.", "correcao_prevista": "índice em AdminAuditLog.action por migration + filtro por metadata/janela no lado do Stripe (ou paginação incremental persistida) em vez de teto fixo. Nenhuma das duas é conserto de emergência: as duas são trabalho de sprint.", "decisao_ref": "D51" }
+    {
+      "id": "DIV1",
+      "item": "RBAC no admin (AdminUser.role)",
+      "gatilho": "a primeira pessoa de suporte que não seja sócia — ou a aba Financeiro (A7), o que vier primeiro. ⚠️ O RAMO DO SPRINT 4 CAIU: P23 respondeu que cupom NÃO exige (D54), e os gates do sprint 4 reconfirmaram em 09/08/2026 que o gatilho não foi atingido. Hoje o ramo que dispara primeiro é o Financeiro.",
+      "razao": "quem responde ticket hoje também altera preço de plano e cria cupom. A partir de 07/08/2026 há um agravante: a aba Financeiro pedida pelo dono (DESIGN-ADMIN.md §A7) traz margem e repasse entre sócios, que é o primeiro conteúdo do painel que provavelmente NÃO deve ser visível para todo AdminUser. Se o Financeiro nascer antes do RBAC, nasce com esse buraco.",
+      "decisao_ref": "D53"
+    },
+    {
+      "id": "DIV2",
+      "item": "Snapshot mensal de MRR e contagem por plano",
+      "gatilho": "quando a série histórica de receita importar",
+      "razao": "não é reconstruível do histórico do Stripe de forma barata e precisa; começar a gravar agora dá a série em seis meses"
+    },
+    {
+      "id": "DIV3",
+      "item": "MRR contando assentos extras",
+      "gatilho": "quando o número for usado para decisão",
+      "razao": "usa preço-base sem multiplicar por Subscription.quantity, documentado em business-data-access.ts:961-969"
+    },
+    {
+      "id": "DIV4",
+      "item": "Lock otimista nas escritas concorrentes",
+      "gatilho": "mais de um admin operando ao mesmo tempo",
+      "razao": "business-data-access.ts:504 — a segunda edição da mesma chave vence em silêncio"
+    },
+    {
+      "id": "DIV5",
+      "item": "Reconciliação AUTOMÁTICA de órfão no Stripe",
+      "gatilho": "primeiro órfão real em produção",
+      "razao": "o sprint 4 entrega a listagem manual (listOrphanCoupons); a reconciliação automática fica pendente"
+    },
+    {
+      "id": "DIV6",
+      "item": "Guard de acesso rodando no build, não só no lint",
+      "gatilho": "antes do primeiro deploy que pule o lint",
+      "razao": "check-admin-access.mjs:45-46 declara a limitação"
+    },
+    {
+      "id": "DIV7",
+      "item": "Tela de leitura do AdminAuditLog",
+      "gatilho": "quando três pessoas operarem o painel sem RBAC",
+      "razao": "a auditoria é gravada de forma imutável e fail-closed, mas não existe tela que a leia — só SQL direto"
+    },
+    {
+      "id": "DIV8",
+      "item": "Sprint fullstack de /clientes: paginação real com filtro + B48 (busca acento-insensível e CNPJ normalizado) + filtros de plano e período de cadastro",
+      "gatilho": "a lista passar de uma página (>50 clínicas) ou pedido explícito do dono mantido depois da D57",
+      "razao": "hoje só existe filtro de status, e a paginação COM filtro é feita em memória com .slice() sobre todas as assinaturas daquele status — cada filtro novo agrava o defeito em vez de somar valor. Pedido do dono em 06/08/2026 ('filtros escassos'), arbitrado para fora do sprint 5 porque é fullstack num sprint de design",
+      "decisao_ref": "D57"
+    },
+    {
+      "id": "DIV9",
+      "item": "Os DOIS tetos da reconciliação de cupons, e o índice que falta embaixo deles",
+      "gatilho": "o que vier primeiro: (a) a MILÉSIMA criação de cupom pelo painel; (b) a conta Stripe passar de 400 promotion codes (80% do teto de varredura) — número fixado pelo qa-tester no gate do sprint 4 como o ponto de atenção, não o de falha",
+      "razao": "A reconciliação (`listOrphanCoupons`, mitigação OBRIGATÓRIA da D51) cruza dois lados, e os dois têm teto: `readCouponCreationIds()` lê no máximo 1000 linhas `coupon.created` da AdminAuditLog (`business-data-access.ts:2407`), e `listStripeCouponsByOrigin()` varre no máximo 500 registros POR LADO no Stripe (5 páginas × 100, `stripe-admin.ts:458` e `:473`). O modo de falha dos dois é o MESMO e é silencioso na direção errada: passando do teto de auditoria, cupons antigos e legítimos deixam de ser encontrados no lado B e viram FALSO ÓRFÃO — um alarme que dispara sem incidente é como uma tela de alarme deixa de ser lida. Agravante estrutural: `AdminAuditLog.action` NÃO TEM ÍNDICE (o schema indexa `targetTenantId` e `createdAt`); o `orderBy createdAt desc` + `take` faz o Postgres parar cedo pelo índice de data e segura o custo enquanto a tabela é pequena, mas a correção certa é um índice em `action` (ou composto `[action, createdAt]`), e isso exige migration — fora do escopo do sprint 4 por decisão, reportado e não resolvido em silêncio. Do lado do Stripe o modo de falha é o oposto e já está tratado: `varreduraCompleta: false` chega à tela e ela para de dizer 'está tudo em ordem'. Mas se esse false virar PERMANENTE (é o que acontece passando do teto), a mitigação da D51 deixa de mitigar — a tela passa a avisar sempre e ninguém mais lê o aviso.",
+      "correcao_prevista": "índice em AdminAuditLog.action por migration + filtro por metadata/janela no lado do Stripe (ou paginação incremental persistida) em vez de teto fixo. Nenhuma das duas é conserto de emergência: as duas são trabalho de sprint.",
+      "decisao_ref": "D51"
+    }
   ],
   "escopo_futuro_registrado": [
     {
@@ -1293,10 +2161,38 @@
     }
   ],
   "decisoes_pendentes_do_dono": [
-    { "id": "P20", "sprint": 5, "feature": "5.1", "pergunta": "Entra biblioteca de gráfico agora ou os dois gráficos continuam como <div>?", "impacto": "medio", "estado": "RESOLVIDA em 31/07/2026 — virou D55: a lib ENTRA, e o trabalho foi MOVIDO do sprint 5 para o sprint 1, junto do table.tsx. Cores de série obrigatoriamente por token." },
-    { "id": "P21", "sprint": 2, "feature": "2.1", "pergunta": "Quer saber quem leu cada aviso (tabela AnnouncementRead)?", "impacto": "baixo — sem ela, o dispensar vive em localStorage", "estado": "RESOLVIDA em 31/07/2026 — SIM, a tabela entra. Sem ela o dispensar viveria em localStorage e não sobreviveria a troca de dispositivo. (Estado recuperado do espelho .md em 06/08/2026, depois de um `git checkout` acidental descartar a versão do .json no working tree.)" },
-    { "id": "P22", "sprint": 3, "feature": "3.2", "pergunta": "Chamado de clínica cancelada continua na fila ou vai para arquivo?", "impacto": "baixo", "estado": "RESOLVIDA em 07/08/2026 — CONTINUA NA FILA, com selo visual de 'assinatura cancelada'. Razão: quem cancelou pode ter cancelado POR CAUSA do problema do chamado; mandar para arquivo esconde exatamente o caso que mais importa entender. O selo existe para o admin calibrar o tom da resposta, não para despriorizar." },
-    { "id": "P23", "sprint": 4, "feature": "4.1", "pergunta": "Quem pode criar cupom — qualquer admin, ou isso já justifica antecipar o RBAC do DIV1 para ANTES do sprint 4?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D54: qualquer AdminUser cria cupom, RBAC NÃO é antecipado. O gatilho de DIV1 continua o mesmo: antes da primeira pessoa não-sócia ganhar conta no admin." }
+    {
+      "id": "P20",
+      "sprint": 5,
+      "feature": "5.1",
+      "pergunta": "Entra biblioteca de gráfico agora ou os dois gráficos continuam como <div>?",
+      "impacto": "medio",
+      "estado": "RESOLVIDA em 31/07/2026 — virou D55: a lib ENTRA, e o trabalho foi MOVIDO do sprint 5 para o sprint 1, junto do table.tsx. Cores de série obrigatoriamente por token."
+    },
+    {
+      "id": "P21",
+      "sprint": 2,
+      "feature": "2.1",
+      "pergunta": "Quer saber quem leu cada aviso (tabela AnnouncementRead)?",
+      "impacto": "baixo — sem ela, o dispensar vive em localStorage",
+      "estado": "RESOLVIDA em 31/07/2026 — SIM, a tabela entra. Sem ela o dispensar viveria em localStorage e não sobreviveria a troca de dispositivo. (Estado recuperado do espelho .md em 06/08/2026, depois de um `git checkout` acidental descartar a versão do .json no working tree.)"
+    },
+    {
+      "id": "P22",
+      "sprint": 3,
+      "feature": "3.2",
+      "pergunta": "Chamado de clínica cancelada continua na fila ou vai para arquivo?",
+      "impacto": "baixo",
+      "estado": "RESOLVIDA em 07/08/2026 — CONTINUA NA FILA, com selo visual de 'assinatura cancelada'. Razão: quem cancelou pode ter cancelado POR CAUSA do problema do chamado; mandar para arquivo esconde exatamente o caso que mais importa entender. O selo existe para o admin calibrar o tom da resposta, não para despriorizar."
+    },
+    {
+      "id": "P23",
+      "sprint": 4,
+      "feature": "4.1",
+      "pergunta": "Quem pode criar cupom — qualquer admin, ou isso já justifica antecipar o RBAC do DIV1 para ANTES do sprint 4?",
+      "impacto": "alto",
+      "estado": "RESOLVIDA em 31/07/2026 — virou D54: qualquer AdminUser cria cupom, RBAC NÃO é antecipado. O gatilho de DIV1 continua o mesmo: antes da primeira pessoa não-sócia ganhar conta no admin."
+    }
   ],
   "gaps_conhecidos": [
     "O PRD-ADMIN cobre o painel v1; avisos, suporte e cupons não estão nele. user_stories_ref está vazio — D50-D53 substituem a rastreabilidade. Retroalimentar o PRD quando a fase fechar.",

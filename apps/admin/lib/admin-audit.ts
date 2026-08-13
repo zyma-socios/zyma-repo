@@ -119,7 +119,55 @@ export type AdminAuditAction =
   | "coupons.reconciliation_viewed"
   | "coupon.created"
   | "coupon.creation_partial"
-  | "coupon.deactivated";
+  | "coupon.deactivated"
+  // Suspensão de clínica (Sprint 8, D61-D66). TRÊS literais, e o corte segue a
+  // mesma régua do cupom: o ato, o desfazer, e o meio-caminho.
+  //
+  // `tenant.suspended` é a ação mais destrutiva do painel — corta o acesso de uma
+  // clínica inteira ao próprio prontuário E pausa a cobrança dela. O metadata
+  // leva o CÓDIGO do motivo (enum fechado, D62), o `caseRef` quando houver, e o
+  // `stripeSubId` pausado. NUNCA prosa: esta trilha é append-only e vive para
+  // sempre, então um campo de texto livre aqui é um registro permanente escrito
+  // no calor de uma suspensão — e o lugar mais provável para alguém digitar nome
+  // de paciente sem perceber.
+  //
+  // ⚠️ `tenant.suspension_partial` é a literal que o B70 ensinou a existir, e
+  // aqui o estado que ela registra é o pior dos dois lados: o Stripe JÁ pausou a
+  // cobrança e a gravação do nosso lado falhou. A clínica fica COM acesso e SEM
+  // ser cobrada — divergência que não aparece em tela nenhuma, porque a tela lê
+  // o nosso banco, e no nosso banco a suspensão não existe. Sem esta linha o
+  // rastro seria só um `console.error`, que não se filtra por ação.
+  //
+  // Reusar `tenant.suspended` para o caso parcial seria pior que não registrar:
+  // faria a trilha AFIRMAR uma suspensão que o produto não tem.
+  //
+  // O meio-caminho tem DOIS sentidos, e `metadata.etapa` os separa:
+  //   • `etapa: "banco"` — o Stripe pausou com CERTEZA e a gravação falhou;
+  //   • `etapa: "stripe"` — o `update` pode ter aplicado e a resposta se perdeu
+  //     (timeout, queda). Aí `cobrancaPausada` é a string `"indeterminado"`, e
+  //     não um booleano: é a única resposta honesta, porque a informação que
+  //     diria sim ou não é justamente a que não chegou.
+  //
+  // ⚠️ `tenant.suspension_notice` existe porque o aviso NÃO É fail-closed, e não
+  // pode ser: com uma única conta de admin a lista de destinatários é vazia, e
+  // derrubar a suspensão porque o e-mail não saiu trocaria um problema de
+  // comunicação por um de acesso. Só que o oposto — engolir a falha em silêncio —
+  // deixava a única mitigação que existe hoje contra "agir no escuro" (não há
+  // papéis no painel) sem forma de auditar se ela funcionou.
+  //
+  // Esta linha registra o QUE FOI ENVIADO: quantos e-mails saíram para a clínica,
+  // quantos para os outros admins, e o erro quando algum lote falhou. É uma linha
+  // SEPARADA de `tenant.suspended` porque aquela commita na transação, antes de
+  // qualquer envio — cravar o resultado do e-mail nela seria impossível sem
+  // afirmar o futuro.
+  // Leitura da linha do tempo (Sprint 10). É VISITA, não fato — e por isso ela
+  // não aparece na própria aba que a gera, o que evitaria o absurdo de abrir o
+  // histórico e ver "alguém abriu o histórico" como primeiro item.
+  | "client.timeline_viewed"
+  | "tenant.suspended"
+  | "tenant.suspension_partial"
+  | "tenant.suspension_notice"
+  | "tenant.reactivated";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */

@@ -25,6 +25,30 @@ import { KindBadge, StateBadge } from "./state-badge";
  * editado no diálogo. Por isso as linhas não são `interactive` — uma linha com
  * afordância de clique que não navega para lugar nenhum é pior que uma linha
  * comum.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * SPRINT 5 — O CARD ELEGE 3 CAMPOS (B56)
+ *
+ * Esta é a tela onde o B56 foi MEDIDO: em 320px cada aviso ocupava ~11 linhas —
+ * título, corpo e SEIS pares rótulo/valor (ESTADO, TIPO, JANELA, QUEM RECEBE,
+ * CLÍNICAS ALCANÇADAS, LEITURAS) mais as ações. Cabiam menos de dois registros
+ * na tela, e o operador rolava muito para comparar dois avisos — que é
+ * exatamente o que a tela existe para permitir.
+ *
+ * O modo card do `Table` era uma transposição mecânica: cada `<td>` virava uma
+ * linha. O componente não tinha como saber qual coluna importa; agora tem
+ * (`mobile="hidden"`, ver o docblock de `packages/ui/src/table.tsx`).
+ *
+ * FICAM no card: Aviso (título + corpo), Estado, Tipo, Janela e as ações — o que
+ * responde "este aviso está no ar e até quando". SAEM: Quem recebe, Clínicas
+ * alcançadas e Leituras, que são conferência de segmentação e resultado, não
+ * varredura. Os três continuam na tabela do desktop, e o editor — que é o
+ * "detalhe" desta tela — mostra todos eles.
+ *
+ * O que dá para afirmar com número: as células renderizadas no card caíram de
+ * **8 para 5**. As "~11 linhas" do bug incluem a quebra de linha dos valores
+ * longos em 320px (a segmentação por plano quebra em duas), e isso só se mede
+ * em navegador — não neste arquivo.
  */
 const DATA_FMT = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -64,9 +88,9 @@ export function AnnouncementsTable({ rows }: { rows: AnnouncementRow[] }) {
   return (
     <Table label="Lista de avisos" zebra>
       <TableCaption>
-        Avisos de plataforma com estado, tipo, janela de validade, segmentação,
-        quantas clínicas alcançam e quantas pessoas já dispensaram. As ações de
-        cada aviso ficam na última coluna.
+        Avisos de plataforma com estado, tipo e janela de validade; em telas
+        largas, também a segmentação, quantas clínicas alcançam e quantas pessoas
+        já dispensaram. As ações de cada aviso ficam na última coluna.
       </TableCaption>
       <TableHeader>
         <TableRow>
@@ -105,10 +129,10 @@ export function AnnouncementsTable({ rows }: { rows: AnnouncementRow[] }) {
                 {janela(row.startsAtISO, row.endsAtISO)}
               </span>
             </TableCell>
-            <TableCell label="Quem recebe">
+            <TableCell mobile="hidden" label="Quem recebe">
               <span className="text-xs">{audienciaEmTexto(row.audience)}</span>
             </TableCell>
-            <TableCell numeric label="Clínicas alcançadas">
+            <TableCell numeric mobile="hidden" label="Clínicas alcançadas">
               {row.clinicasAlcancadas}
             </TableCell>
             {/*
@@ -116,7 +140,7 @@ export function AnnouncementsTable({ rows }: { rows: AnnouncementRow[] }) {
               tenant, e o painel não vê dado de tenant nominal. O GRANT de
               produção reforça pelo banco (SELECT sem escrita).
             */}
-            <TableCell numeric label="Leituras">
+            <TableCell numeric mobile="hidden" label="Leituras">
               {row.leituras}
             </TableCell>
             {/*

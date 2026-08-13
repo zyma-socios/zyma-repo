@@ -95,7 +95,7 @@ async function guard(
    * Não abre nada além disso: os dois `can()` abaixo continuam valendo, e o
    * dado alcançável é o da própria clínica.
    */
-  const ctx = await requireAppContext({ skipBillingGate: true });
+  const ctx = await requireAppContext({ skipBillingGate: true, allowSuspendedTenant: true });
 
   if (!can(ctx.memberRole, "prontuario", "read_content")) {
     return {
@@ -312,7 +312,7 @@ async function purgeExpiredArtifacts(tenantId: string): Promise<void> {
 
 /** Estado do último pedido da clínica — alimenta a tela de acompanhamento. */
 export async function getClinicExportStatus(): Promise<ClinicExportStatus | null> {
-  const ctx = await requireAppContext({ skipBillingGate: true }); // ver a nota em guard()
+  const ctx = await requireAppContext({ skipBillingGate: true, allowSuspendedTenant: true }); // ver a nota em guard()
   if (!can(ctx.memberRole, "billing", "manage")) return null;
 
   await purgeExpiredArtifacts(ctx.tenantId).catch((e) =>
@@ -349,7 +349,7 @@ export async function getClinicExportStatus(): Promise<ClinicExportStatus | null
 export async function getClinicExportUrl(
   jobId: string,
 ): Promise<ActionResult<{ url: string; fileName: string }>> {
-  const ctx = await requireAppContext({ skipBillingGate: true }); // ver a nota em guard()
+  const ctx = await requireAppContext({ skipBillingGate: true, allowSuspendedTenant: true }); // ver a nota em guard()
   if (
     !can(ctx.memberRole, "billing", "manage") ||
     !can(ctx.memberRole, "prontuario", "read_content")

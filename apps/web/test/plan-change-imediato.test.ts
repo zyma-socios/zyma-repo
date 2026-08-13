@@ -67,6 +67,7 @@ const h = vi.hoisted(() => ({
   /** Argumentos de cada `changePlan` — prova que o Stripe foi chamado. */
   chamadasStripe: [] as Record<string, unknown>[],
   seq: 0,
+  eventosDeAssinatura: [] as Record<string, unknown>[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -144,7 +145,34 @@ vi.mock("@repo/db", () => {
         Object.assign(h.assinatura, data);
         return { ...h.assinatura };
       },
+      /*
+       * A escrita otimista do plano virou COMPARE-AND-SWAP no sprint 10: ela
+       * casa pelo plano ANTIGO, para duas trocas em voo não produzirem um evento
+       * de linha do tempo com um `de` que já não é verdade. O dublê precisa
+       * honrar o `where` — aceitar tudo faria o teste medir um mundo sem CAS.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        const casa = Object.entries(where).every(
+          ([k, v]) => v === undefined || (h.assinatura as Record<string, unknown>)[k] === v,
+        );
+        if (!casa) return { count: 0 };
+        Object.assign(h.assinatura, data);
+        return { count: 1 };
+      },
       findUnique: async () => ({ ...h.assinatura }),
+    },
+    subscriptionEvent: {
+      // A linha do tempo do cliente (Sprint 10) nasce junto da escrita otimista.
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        h.eventosDeAssinatura.push(data);
+        return data;
+      },
     },
     planChangeIntent: {
       create: async ({ data }: { data: Record<string, unknown> }) => {

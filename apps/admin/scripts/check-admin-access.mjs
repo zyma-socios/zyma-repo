@@ -104,6 +104,11 @@ const MODELS_PERMITIDOS = new Set([
   "member",
   "subscription",
   "planChangeIntent",
+  // Sprint 10 — a linha do tempo do cliente. Só LEITURA: quem escreve é o
+  // webhook do `apps/web`. O painel não tem GRANT de escrita nesta tabela, e o
+  // motivo está no `grant-admin-write.sql` — o valor do registro vem de ele NÃO
+  // poder ter sido escrito por quem está sendo auditado.
+  "subscriptionEvent",
   "usageCounter",
   "tenantEntitlementOverride",
   "planEntitlement",
@@ -149,6 +154,12 @@ const MODELS_PERMITIDOS = new Set([
   // quem dispensou — nunca a lista de quem, que é dado de tenant sob RLS.
   "announcement",
   "announcementRead",
+  // Suspensão de clínica (Sprint 8, D61-D66). O painel cria a suspensão e
+  // escreve a reativação; NÃO é PHI — é estado comercial de acesso, com o motivo
+  // em enum fechado justamente para não haver campo onde caiba dado de paciente
+  // (D62). O `zyma_app` só LÊ esta tabela: com escrita, a clínica suspensa
+  // apagaria a própria suspensão (ver a migration `20260810000000`).
+  "tenantSuspension",
   // Infra/auditoria + auth do Admin
   "adminAuditLog",
   "adminUser",
