@@ -2083,6 +2083,45 @@
       "nao_confunde_com": "Não é 'métrica de estratégia' (DESIGN-ADMIN.md §4, deixada de fora por virar ruído com poucos clientes). Isto é fato consumado — quanto entrou, quanto saiu, quanto sobrou — e vale mesmo com zero clientes, porque o custo existe antes da receita.",
       "user_stories_ref": [],
       "features": []
+    },
+    {
+      "id": 11,
+      "nome": "Resolver acesso sem abrir o banco (onda 2 da D63)",
+      "descricao": "Ver os membros de uma clínica (nome, e-mail, papel, e-mail verificado, último acesso), reenviar verificação, disparar o reset de senha pelo fluxo QUE JÁ EXISTE, e listar convites pendentes. Tudo dentro de /clientes/[tenantId], sem rota nova.",
+      "origem": "docs/DESIGN-ADMIN.md §A2 — essa é a FONTE, inclusive do que NÃO fazer. A D63 destravou a onda 2 em 09/08/2026, e o sprint 8 registrou que ela não entrava lá ('é sprint próprio'). Prompt de execução escrito pelo product-manager e trazido pelo dono em 13/08.",
+      "progress": "pending",
+      "release": false,
+      "risco": "alto",
+      "risco_razao": "O painel passa a ler dado pessoal de TODO profissional de TODAS as clínicas, e a disparar ação sobre a conta deles. É exposição nova e permanente, e a D63 admite que aqui a parede deixa de ser de BANCO e vira de PROCEDIMENTO — que afrouxa com o tempo.",
+      "pre_requisito": 10,
+      "gatilho_para_comecar": "⚠️ NÃO COMEÇAR ANTES DO GATILHO — decisão do dono em 13/08/2026, depois de olhar a evidência.\n\nGATILHO: o primeiro chamado REAL de acesso, ou o go-live — o que vier primeiro.\n\nPOR QUE ESPERAR, com o que foi medido: o A2 se apoia no B1 da triagem ('quando o e-mail não sai, o esqueci-minha-senha também não sai'). Só que o B1 JÁ FOI CORRIGIDO, e a causa real do relato era outra: a conta estava VERIFICADA via Google (OAuth auto-verifica), então não havia verificação a enviar — a entrega funcionava. E se o provedor cair de verdade, o botão do admin usa o MESMO `sendEmail` e falha igual: o sprint não conserta 'o e-mail não sai', ele no máximo avisa que não saiu.\n\nSome-se o momento: o produto NÃO ESTÁ NO AR (o ICP-Brasil bloqueia o go-live e a conta Stripe de produção espera o CNPJ), então não existe clínica real com usuário travado. Abrir a superfície agora seria pagar a exposição hoje por uma dor que chega depois.",
+      "o_argumento_que_CONTINUA_de_pe": "O valor deste sprint é DIAGNÓSTICO, não resolução — e é um valor real. O B1 virou um P0 e uma caçada, e a causa era 'a conta já estava verificada'. Uma coluna dizendo `e-mail verificado: sim` teria encerrado o assunto em cinco segundos. Quando o gatilho vier, é isso que justifica o sprint.",
+      "versao_barata_se_a_pressa_vencer": "A metade mais valiosa é LEITURA PURA: mostrar `e-mail verificado` e os CONVITES PENDENTES. Resolve o caso do B1, não tem ação sobre conta de ninguém, e dispensa o `lastLoginAt`. Se um dia o gatilho vier com pressa, entregue só isso — e deixe os dois botões para depois.",
+      "restricoes_inegociaveis": [
+        "⚠️ O admin NUNCA vê, define ou gera senha. 'Disparar reset' = acionar o fluxo EXISTENTE do apps/web, que manda o link para o PRÓPRIO usuário. Senha temporária que o admin conhece é acesso à conta de um médico — e conta de médico ASSINA PRONTUÁRIO. Não é 'risco de segurança': é o painel ganhando a capacidade de produzir registro clínico falso.",
+        "⚠️ Impersonar usuário está FORA (DESIGN-ADMIN.md:80). Nem como flag desligada.",
+        "⚠️ NÃO existe `GRANT SELECT ON \"user\"`. A D59 recusou de propósito e a D63 não a reabre — a leitura é por VIEW estreita, como a `support_reply_recipient` já faz.",
+        "⚠️ NADA de `SELECT *` sobre a view. As colunas são citadas uma a uma: a view é a parede, e `SELECT *` é como parede vira decoração no dia em que alguém acrescentar coluna a ela.",
+        "⚠️ 'Ativar assinatura manualmente' está fora — abre divergência com o que o Stripe cobra. O botão legítimo dessa família é RESSINCRONIZAR com o Stripe, e é de outro sprint (DESIGN-ADMIN.md:82)."
+      ],
+      "decisoes_ja_tomadas_pelo_dono": {
+        "quando": "13/08/2026, na abertura que foi adiada",
+        "modo_de_trabalho": "🔴 full",
+        "motivos_da_leitura": "CÓDIGO FECHADO, cinco: CHAMADO_DE_ACESSO · EMAIL_NAO_CHEGOU · CONFERIR_CONVITE · ORDEM_DE_AUTORIDADE · CONTA_DE_TESTE. Mesma régua da D62: a AdminAuditLog é append-only, e prosa gravada ali não se corrige.",
+        "ultimo_acesso": "Criar `lastLoginAt` no `user` — campo de verdade, carimbado por hook no Better Auth do apps/web. ⚠️ Isto CRESCE o sprint: migration na tabela de auth (sem RLS) e escrita no caminho de login de TODO usuário. Best-effort: falhar em carimbar a data não pode derrubar o login de ninguém.",
+        "cancelar_convite": "FORA. Só reenviar. Cancelar é ação da CLÍNICA sobre a própria equipe, e o convite expira sozinho."
+      },
+      "conflito_de_doc_a_resolver_antes": "🔴 A D63 autoriza QUATRO colunas (nome, e-mail, papel, último acesso); o §A2 e o prompt pedem CINCO — entra `e-mail verificado`. As cinco é o certo (é a coluna que teria resolvido o B1), mas a D63 precisa ser EMENDADA registrando a quinta e o porquê. Decisão dizendo uma coisa e código fazendo outra é como a próxima pessoa conclui que a decisão não vale.",
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "O piso ESCALA para full por dois motivos somados: dado pessoal cross-tenant e ação sobre a conta de terceiro. Alvos obrigatórios do gate: que NÃO existe caminho de leitura sem motivo (provado por teste, não pela UI); que nenhuma resposta vaza coluna fora das cinco; que nenhuma ação devolve, grava ou loga credencial.",
+      "o_teste_que_nao_pode_sumir": "A exigência de motivo é a única coisa que segura a parede de procedimento da D63 — e é a peça mais fácil de 'simplificar' numa refatoração futura. O teste que reprova a leitura SEM motivo precisa de um comentário dizendo por que ele existe, senão ele morre numa limpeza e ninguém percebe.",
+      "coder_agent_id": "fullstack-developer",
+      "branch_sugerida": "feat/admin-s11-acesso (base dev)"
     }
   ],
   "dividas_registradas": [
