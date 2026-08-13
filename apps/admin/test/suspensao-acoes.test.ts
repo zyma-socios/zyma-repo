@@ -755,6 +755,58 @@ describe("clínica sem assinatura", () => {
     expect(h.suspendTenantArgs[0]!.stripeSubId).toBe("sub_nova");
   });
 
+  /*
+   * ⚠️ ESTE É O TESTE QUE FALTAVA QUANDO A BUSCA POR CLIENTE ENTROU.
+   *
+   * A primeira versão propagava qualquer erro do `list`, e isso quebrou a
+   * PRIMEIRA suspensão testada no painel: a clínica semeada em dev tem
+   * `stripeCustomerId = "seed_cus_…"`, o Stripe responde **400 `resource_missing`
+   * — "No such customer"** (não uma lista vazia), a exceção subia e a suspensão
+   * era recusada. Antes da busca existir, essa clínica suspendia normalmente.
+   *
+   * Cliente que não existe não tem assinatura: concluir "não há cobrança" aqui é
+   * dedução, não chute. Só os erros em que a gente NÃO SABE é que derrubam.
+   */
+  it("cliente INEXISTENTE no Stripe não derruba a suspensão", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ code: "resource_missing", statusCode: 404 });
+    });
+    h.handlers.set("subscriptions.list", async () => {
+      throw erroStripe({
+        rawType: "invalid_request_error",
+        code: "resource_missing",
+        statusCode: 400,
+        message: "No such customer: 'seed_cus_fcd0f9fa-d28'",
+      });
+    });
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.cobrancaPausada).toBe(false);
+    // E a trilha diz POR QUE seguiu sem pausar — "não achamos assinatura" e "nem
+    // cliente existe" são fatos diferentes.
+    expect(h.suspendTenantArgs[0]!.clienteInexistenteNoStripe).toBe(true);
+  });
+
+  it("mas erro de REDE ao procurar o cliente derruba — aí não sabemos", async () => {
+    h.handlers.set("subscriptions.update", async () => {
+      throw erroStripe({ code: "resource_missing", statusCode: 404 });
+    });
+    h.handlers.set("subscriptions.list", async () => {
+      throw erroStripe({ type: "StripeConnectionError", message: "socket hang up" });
+    });
+
+    const r = await suspendTenantAction(suspender());
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("bad_gateway");
+    // Banco intocado: pode haver assinatura viva que não conseguimos ver.
+    expect(h.suspendTenantArgs).toHaveLength(0);
+  });
+
   /** Mais de uma ativa é ambiguidade que ninguém deve descobrir só no Stripe. */
   it("duas assinaturas ATIVAS no mesmo cliente vão para o Sentry", async () => {
     h.handlers.set("subscriptions.update", async (args) => {

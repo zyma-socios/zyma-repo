@@ -1213,10 +1213,37 @@ export async function retomarCobrancaDaAssinatura(input: {
  * Devolve a PRIMEIRA ativa. Mais de uma assinatura ativa por cliente não é caso
  * deste produto (uma clínica, um plano), e se acontecer o `varias` avisa em vez de
  * escolher em silêncio.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O CLIENTE TAMBÉM PODE NÃO EXISTIR — E ISSO NÃO PODE DERRUBAR A SUSPENSÃO
+ *
+ * A primeira versão desta função propagava QUALQUER erro, e isso quebrou o
+ * fluxo inteiro na primeira suspensão testada no painel: a clínica semeada em
+ * dev tem `stripeCustomerId = "seed_cus_…"`, que não existe no Stripe. O
+ * `list` responde **400 `resource_missing` — "No such customer"** (e não uma
+ * lista vazia), a exceção subia, e a suspensão era recusada com "não foi
+ * possível pausar a cobrança". Antes desta função existir, essa mesma clínica
+ * suspendia normalmente pelo 404 da assinatura. Ou seja: a defesa contra
+ * "concluir demais" passou a impedir a operação inteira.
+ *
+ * A distinção que resolve é a MESMA que vale no resto deste arquivo — o que a
+ * gente SABE contra o que a gente NÃO SABE:
+ *
+ *   • cliente INEXISTENTE (`not_found`) ⇒ a resposta É informação: cliente que
+ *     não existe não tem assinatura nenhuma. Concluir "não há cobrança" aqui é
+ *     dedução, não chute — e a suspensão segue. Vale para a clínica semeada, e
+ *     para a de produção cujo cliente foi apagado do Stripe.
+ *   • qualquer outro erro (rede, 5xx, credencial, teto) ⇒ a gente NÃO sabe se
+ *     existe cobrança viva. Aí a exceção sobe e a suspensão é recusada com o
+ *     banco intocado, que é o lado seguro.
+ *
+ * `clienteInexistente` sai no retorno para a trilha registrar POR QUE seguiu
+ * sem pausar — "não achamos assinatura" e "o cliente não existe" são fatos
+ * diferentes, e quem ler a trilha daqui a um ano precisa dos dois.
  */
 export async function acharAssinaturaAtivaDoCliente(
   stripeCustomerId: string,
-): Promise<{ stripeSubId: string | null; varias: boolean }> {
+): Promise<{ stripeSubId: string | null; varias: boolean; clienteInexistente: boolean }> {
   const stripe = getStripe();
   try {
     const lista = await stripe.subscriptions.list({
@@ -1227,11 +1254,16 @@ export async function acharAssinaturaAtivaDoCliente(
     return {
       stripeSubId: lista.data[0]?.id ?? null,
       varias: lista.data.length > 1,
+      clienteInexistente: false,
     };
   } catch (error) {
-    throw comoErroDoAdmin(
+    const erro = comoErroDoAdmin(
       "Falha ao procurar a assinatura ativa do cliente no Stripe.",
       error,
     );
+    if (erro.kind === "not_found") {
+      return { stripeSubId: null, varias: false, clienteInexistente: true };
+    }
+    throw erro;
   }
 }

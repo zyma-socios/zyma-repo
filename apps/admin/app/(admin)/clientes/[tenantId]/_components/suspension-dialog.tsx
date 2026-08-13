@@ -179,9 +179,25 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary" size="md">
+        <Button type="button" variant="secondary" size="md" aria-label="Suspender clínica">
           <CircleSlash aria-hidden className="size-4" strokeWidth={1.5} />
-          Suspender clínica
+          {/*
+            ⚠️ RÓTULO CURTO ATÉ `sm`, E O NOME ACESSÍVEL FIXO NO `aria-label`.
+
+            Em 375px os dois botões desta tela somavam ~348px de largura
+            intrínseca contra ~343px disponíveis — cinco pixels, o bastante para
+            o `flex-wrap` empilhar um sobre o outro e espremer ambos no canto.
+            Cortar para o VERBO faz o par caber lado a lado, que é como ele deve
+            ser lido: duas ações irmãs, uma tonal e uma destrutiva.
+
+            O `aria-label` carrega o nome COMPLETO em qualquer viewport, porque
+            `hidden` tira o texto da árvore de acessibilidade — sem ele, quem usa
+            leitor de tela no celular ouviria só "Suspender", sem o objeto. É
+            também o que mantém as buscas por `name:` dos testes determinísticas:
+            no jsdom não há media query, então os dois `<span>` existem no DOM.
+          */}
+          <span className="sm:hidden">Suspender</span>
+          <span className="hidden sm:inline">Suspender clínica</span>
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -438,9 +454,11 @@ function ReactivateDialog({ tenantId, clinicName }: { tenantId: string; clinicNa
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" size="md">
+        <Button type="button" size="md" aria-label="Reativar clínica">
           <CirclePlay aria-hidden className="size-4" strokeWidth={1.5} />
-          Reativar clínica
+          {/* Mesmo corte do gatilho de suspender — ver a nota lá. */}
+          <span className="sm:hidden">Reativar</span>
+          <span className="hidden sm:inline">Reativar clínica</span>
         </Button>
       </DialogTrigger>
       <DialogContent>

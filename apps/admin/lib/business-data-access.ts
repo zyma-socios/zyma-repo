@@ -2646,6 +2646,13 @@ export async function suspendTenant(input: {
   caseRef?: string;
   /** O que foi pausado no Stripe; `null` = não havia assinatura. */
   stripeSubId: string | null;
+  /**
+   * O cliente não existe mais no Stripe (id defasado, customer apagado, ou
+   * clínica semeada em dev). Distingue "procuramos e não achamos assinatura" de
+   * "nem cliente existe para ter assinatura" — fatos diferentes para quem ler a
+   * trilha depois, e o segundo explica sozinho por que não houve pausa.
+   */
+  clienteInexistenteNoStripe?: boolean;
 }): Promise<{ suspensionId: string; suspendedAt: Date }> {
   const { adminUserId, tenantId, reason, caseRef, stripeSubId } = input;
 
@@ -2675,6 +2682,7 @@ export async function suspendTenant(input: {
             caseRef: caseRef ?? null,
             stripeSubId,
             cobrancaPausada: stripeSubId !== null,
+            ...(input.clienteInexistenteNoStripe ? { clienteInexistenteNoStripe: true } : {}),
           },
         },
         tx,

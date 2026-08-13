@@ -123,6 +123,8 @@ export async function suspendTenantAction(
   // cobrança para pausar. Tratar como falha deixaria sem suspender justamente a
   // clínica que nunca pagou — que é um dos casos que mais motiva suspender.
   let cobrancaPausada = false;
+  /** O cliente não existe mais no Stripe — a trilha registra, a operação segue. */
+  let clienteInexistenteNoStripe = false;
   if (stripeSubId) {
     try {
       const resultado = await pausarCobrancaDaAssinatura({
@@ -167,10 +169,16 @@ export async function suspendTenantAction(
             );
           }
         } else {
-          // Confirmado: não há cobrança em lugar nenhum. A suspensão segue, e o
-          // metadata registra que seguiu sem pausa — para ninguém ler "suspensa"
-          // como "não está sendo cobrada".
+          // Confirmado: não há cobrança em lugar nenhum — nem pelo id que
+          // guardamos, nem por nenhuma assinatura viva do cliente (inclusive
+          // quando o PRÓPRIO cliente não existe mais no Stripe, que é o caso da
+          // clínica semeada em dev e da que teve o customer apagado lá). A
+          // suspensão segue, e o metadata registra que seguiu sem pausa — para
+          // ninguém ler "suspensa" como "não está sendo cobrada".
           stripeSubId = null;
+          if (viva.clienteInexistente) {
+            clienteInexistenteNoStripe = true;
+          }
         }
       } else if (!resultado.pausada) {
         stripeSubId = null;
@@ -249,6 +257,7 @@ export async function suspendTenantAction(
       reason,
       caseRef,
       stripeSubId,
+      clienteInexistenteNoStripe,
     });
   } catch (error) {
     if (error instanceof TenantAlreadySuspendedError) {
