@@ -2140,7 +2140,7 @@
       ],
       "gates_razao": "database + api_endpoint com dado financeiro da empresa (não de tenant, não clínico) → piso, sem escalar: não há PHI nem dado de pagamento de terceiro. frontend injeta as duas de UI. ⚠️ Se a decisão da P-de-RBAC fizer esta aba ter visibilidade restrita, o piso ESCALA para full — controle de acesso novo é área 1.",
       "release": false,
-      "progress": "in_progress",
+      "progress": "review",
       "progress_historico": "review → in_progress em 14/08/2026 pelo `evaluator`. NÃO virou `done`: um acceptance criterion da 9.2 REPROVA na execução (B180) e o gate de segurança que o próprio relatório exigiu rerodar ainda não tem artefato. Ver `avaliacao_evaluator`.",
       "entregavel": "Três recargas de IA no mesmo mês aparecem como três lançamentos com motivo e data; o DRE e o DFC divergem corretamente quando o crédito é pré-pago; a margem sai de dado lançado, não de estimativa.",
       "risco": "medio",
@@ -2284,6 +2284,12 @@
           "⚠️ Antes da produção, e independente do B180: a chave restrita precisa de `Invoices: Read`. Enquanto não tiver, nenhuma receita entra — e hoje o erro nem diz por quê."
         ],
         "para_reabrir_como_done": "Na ordem: (1) fechar o **B173** 🔴 — pôr o `createMany` e o `recordAdminAudit` na mesma `$transaction`, como as três irmãs já fazem; (2) fechar o **B172** 🔴-para-o-critério, movendo a checagem de permissão para antes do `switch (e.rawType)` e trocando o teste tautológico por um que construa o erro pela fábrica do SDK; (3) rerodar `verificar-seguranca:piso` até sair 🟢 (dono: `security-auditor`); (4) emitir adendo nos relatórios de `testar-sistema:features` e `conserta-design-ruim`, que seguem 🔴 no disco embora os dois 🔴 que os motivaram (B141, B150) estejam fechados na árvore. O **B181** e o **B182** são dívida de teste — não bloqueiam sozinhos, mas o B181 é exatamente o buraco por onde o B141 passou, e fechá-lo junto do B173 custa pouco."
+      },
+      "conferencia_do_dono": {
+        "quando": "2026-08-14",
+        "o_que_foi_conferido": "A aba Financeiro no navegador, incluindo 375px e tema escuro — o 4º acceptance criterion da 9.5.",
+        "veredito_do_dono": "Aprovado. Palavras do dono: \"Eu já conferi o sprint 9 no navegador e está bom\".",
+        "por_que_isso_importa": "Três gates seguidos (features, design, acessibilidade) marcaram este critério como NÃO VERIFICADO por falta de sessão autenticada — nenhum agente consegue logar no painel. Era a única pendência do sprint que não era código nem decisão: era uma pessoa com sessão."
       }
     },
     {
