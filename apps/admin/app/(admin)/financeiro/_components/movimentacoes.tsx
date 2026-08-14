@@ -149,6 +149,17 @@ export function Movimentacoes({
   return (
     <Card>
       <CardContent className="flex flex-col gap-4 pt-6">
+        {/*
+          ⚠️ O TÍTULO NÃO PODE SUMIR SÓ PORQUE O CONTEÚDO VIROU ABA.
+
+          Os dois cards tinham `<h2>` cada um; ao virarem abas, os dois títulos
+          foram embora com eles e a MAIOR seção da página ficou sem cabeçalho
+          nenhum — quem navega por headings passava direto por ela. `sr-only`
+          porque a `TabsList` logo abaixo já diz visualmente do que se trata:
+          repetir "Movimentações do mês" em cima das abas seria redundância
+          para quem enxerga, e a ausência era silêncio para quem não enxerga.
+        */}
+        <h2 className="sr-only">Movimentações do mês</h2>
         <Tabs value={aba} onValueChange={trocarAba}>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <TabsList>

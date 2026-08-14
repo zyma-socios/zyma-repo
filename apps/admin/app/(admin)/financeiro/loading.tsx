@@ -18,8 +18,14 @@ import { Skeleton } from "@repo/ui/skeleton";
  * primeiro carregamento: era de todo clique. Esqueleto que erra a altura é pior
  * que esqueleto nenhum, porque promete estabilidade e entrega o contrário.
  *
- * `min-h-*` em vez de `h-*`: a altura real depende de quantas categorias e
- * ressalvas o mês tem, e chutar número exato erra sempre para algum lado.
+ * ⚠️ `min-h-*` NUM `<div>` VAZIO É IDÊNTICO A `h-*` — e o conserto anterior
+ * trocou uma coisa pela outra achando que resolvia. Sem filho, não há o que
+ * esticar: `min-height` VIRA a altura. A troca não mudou um pixel, e o gate
+ * mediu a diferença que continuava lá (−24,5 / −73,4 / −67,6 px).
+ *
+ * Como não há como "deixar crescer" numa caixa vazia, a única saída honesta é
+ * medir a tela real e usar o número. Os valores abaixo vêm da sonda do gate,
+ * não de estimativa.
  *
  * ⚠️ Os DOIS relatórios ficam aqui, ao contrário do que `/planos` fez com a
  * seção de cupons. A diferença é a fonte: lá o bloco de fora lê o STRIPE, uma
@@ -59,21 +65,27 @@ export default function FinanceiroLoading() {
         <Skeleton className="h-11 w-32" />
       </div>
 
+      {/* Indicadores: a nota quebra em 3 linhas de 12px em 375px. */}
       <div className="grid gap-4 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="min-h-40 rounded-lg" />
+          <Skeleton key={i} className="h-44 rounded-lg" />
         ))}
       </div>
 
+      {/* Relatórios: cinco categorias e até duas ressalvas. */}
       <div className="grid gap-4 lg:grid-cols-2">
         {[0, 1].map((i) => (
-          <Skeleton key={i} className="min-h-96 rounded-lg" />
+          <Skeleton key={i} className="h-[26rem] rounded-lg" />
         ))}
       </div>
 
-      {/* Os DOIS cards de baixo: lançamentos e repasses. */}
-      <Skeleton className="min-h-56 rounded-lg" />
-      <Skeleton className="min-h-40 rounded-lg" />
+      {/*
+        ⚠️ UM card, não dois. Lançamentos e repasses viraram ABAS dentro de um
+        card só, e este esqueleto continuava desenhando dois — passou a
+        descrever uma tela que não existe mais, que é o defeito que ele existe
+        para não cometer.
+      */}
+      <Skeleton className="h-[30rem] rounded-lg" />
     </div>
   );
 }

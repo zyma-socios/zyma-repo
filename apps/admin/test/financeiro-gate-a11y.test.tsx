@@ -182,7 +182,7 @@ describe("diálogo de lançar", () => {
 describe("diálogo de registrar repasse", () => {
   it("dá nome acessível a todos os campos", async () => {
     render(<RepasseDialog />);
-    const { dialogo } = await abrir(/registrar repasse/i);
+    const { dialogo } = await abrir(/^repasse$/i);
 
     expect(within(dialogo).getByLabelText(/^sócio\s*\*?$/i)).toBeDefined();
     expect(within(dialogo).getByLabelText(/valor repassado/i)).toBeDefined();
@@ -192,7 +192,7 @@ describe("diálogo de registrar repasse", () => {
 
   it("anuncia 'Sócio' e 'Valor repassado' como obrigatórios (WCAG 3.3.2)", async () => {
     render(<RepasseDialog />);
-    const { dialogo } = await abrir(/registrar repasse/i);
+    const { dialogo } = await abrir(/^repasse$/i);
 
     expect(within(dialogo).getByLabelText(/sócio/i).hasAttribute("required")).toBe(true);
     expect(within(dialogo).getByLabelText(/valor repassado/i).hasAttribute("required")).toBe(
@@ -208,7 +208,7 @@ describe("diálogo de registrar repasse", () => {
    */
   it("o envio SEMPRE responde, e o erro diz o que falta (B164 fechado)", async () => {
     render(<RepasseDialog />);
-    const { user, dialogo } = await abrir(/registrar repasse/i);
+    const { user, dialogo } = await abrir(/^repasse$/i);
 
     const enviar = within(dialogo).getByRole("button", { name: /^registrar$/i });
     expect((enviar as HTMLButtonElement).disabled).toBe(false);
@@ -223,7 +223,7 @@ describe("diálogo de registrar repasse", () => {
 
   it("e oferece CANCELAR no rodapé (B156 fechado)", async () => {
     render(<RepasseDialog />);
-    const { dialogo } = await abrir(/registrar repasse/i);
+    const { dialogo } = await abrir(/^repasse$/i);
 
     expect(within(dialogo).getByRole("button", { name: /cancelar/i })).toBeDefined();
   });

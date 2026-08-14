@@ -50,14 +50,21 @@ export function RelatorioCard({
           <Linha rotulo="Entrou" valor={money(entradasCents)} />
           <Linha rotulo="Saiu" valor={money(saidasCents)} />
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-border pt-2">
-            <dt className="text-small font-semibold text-text">Resultado</dt>
+            <dt className="min-w-0 text-small font-semibold text-text">Resultado</dt>
             {/*
               ⚠️ O SINAL VEM NO TEXTO, não só na cor. Quem não distingue verde de
               vermelho precisa ler "sobrou"/"faltou" — e num relatório financeiro
               essa é a única informação que importa de longe (WCAG 1.4.1).
+
+              ⚠️ `ml-auto text-right` COMO NAS OUTRAS DUAS LINHAS. O conserto do
+              B152 tirou o `justify-between` daqui e não pôs nada no lugar: o
+              total — o número mais importante do card — era o ÚNICO valor fora
+              da coluna de dinheiro, encostado no rótulo enquanto "Entrou" e
+              "Saiu" ficavam à direita (medido em 375px: borda direita em 292px
+              contra 334px das outras duas). Regressão do próprio conserto.
             */}
             <dd
-              className={`text-h3 tabular-nums ${sobrou ? "text-primary" : "text-danger"}`}
+              className={`ml-auto text-right text-h3 tabular-nums ${sobrou ? "text-primary" : "text-danger"}`}
             >
               {money(Math.abs(resultadoCents))}{" "}
               <span className="text-small font-normal">{sobrou ? "sobrou" : "faltou"}</span>

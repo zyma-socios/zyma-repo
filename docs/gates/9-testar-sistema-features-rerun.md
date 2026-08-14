@@ -4,7 +4,7 @@
 |---|---|
 | **Data** | 2026-08-14 |
 | **Dono do gate** | `qa-tester` (Claude Code) |
-| **Branch / commit** | `dev` · `bd4bcb8` — ver **ressalva 1**: a working tree se moveu DURANTE esta rerodada, por outra sessão |
+| **Branch / commit** | `dev` · **`bd4bcb8`** (o que o prompt mandou) — e a campanha de mutação foi **refeita inteira em `649f3a0`**, dois commits adiante, porque a árvore andou durante o gate. Ver **ressalva 1** |
 | **Relatório anterior** | `docs/gates/9-testar-sistema-features.md` (🔴, 2026-08-13) — **este arquivo não o substitui**; ele registra a rerodada |
 | **Veredito** | 🟡 **passa com ressalvas** — o 🔴 que motivou a reprovação (B141, a 9.2 sem chamador) está **fechado e provado por execução real no banco de dev**. Nenhum acceptance criterion reprova por comportamento. O que impede o 🟢 limpo é **dívida de malha**: quatro elos da 9.2/9.5 ficam verdes sob mutação (B190–B193), e o critério de tela da 9.5 segue sem executor |
 | **Escopo** | Features 9.1 a 9.5, contra `SPEC-ADMIN-OPERACAO.json`, **D68 e D69** (a mudança de escopo de 14/08), e `DESIGN-ADMIN.md §A7` |
@@ -23,51 +23,54 @@
 
 ## ⚠️ Ressalvas de método — leia antes dos números
 
-### 1. A working tree se moveu DURANTE o gate, e agora está VERMELHA
+### 1. A working tree se moveu DURANTE o gate — DUAS vezes, e uma delas engoliu este arquivo
 
-Este relatório avalia o **commit `bd4bcb8`**, como o prompt mandou. Enquanto ele
-era escrito, **outra sessão passou a reescrever a aba Financeiro na mesma
-working tree** — quase certamente a rerodada do `conserta-design-ruim`, que a
-SPEC lista como pendente. Fatos, não suposição:
+Este relatório foi encomendado contra `bd4bcb8`. Enquanto ele era escrito,
+**outra sessão reescreveu a aba Financeiro na mesma working tree** e commitou
+duas vezes:
 
 ```
- M apps/admin/app/(admin)/financeiro/_components/painel-financeiro.tsx
- M apps/admin/app/(admin)/financeiro/_components/lista-de-lancamentos.tsx
- M apps/admin/app/(admin)/financeiro/_components/importar-receita-button.tsx
- M packages/ui/src/pagination.tsx
-?? apps/admin/app/(admin)/financeiro/_components/movimentacoes.tsx
-?? apps/admin/app/(admin)/financeiro/_components/lista-de-repasses.tsx
+649f3a0  refactor(db,contracts,admin): a categoria de certificado para de nomear o fornecedor
+f01a208  feat(admin,ui): abas, busca e paginação nas movimentações do mês
+bd4bcb8  ← o commit que este gate foi encomendado para avaliar
 ```
 
-O trabalho em voo troca os dois cards empilhados por **abas com busca e
-paginação**, redesenha a navegação de mês para 375px, e acrescenta modo
-`onPageChange` ao `Pagination` do `packages/ui`. **A suíte do `apps/admin` está
-vermelha por causa disso** — 5 falhas em `financeiro-aba.test.tsx`, todas no
-bloco `repasse`, porque o histórico saiu do `Painel` e foi para `Movimentacoes`.
+Em `f01a208` os dois cards empilhados viraram **abas com busca e paginação**
+(`movimentacoes.tsx`, `lista-de-repasses.tsx`, modo `onPageChange` novo no
+`Pagination` do `packages/ui`), e a navegação de mês foi redesenhada para 375px.
+Em `649f3a0` a categoria **`ICP_BRY` virou `ICP`** — enum, migration, rótulo. E
+`649f3a0` **varreu este arquivo de relatório para dentro do commit**, ainda pela
+metade: ele foi criado no disco e outra sessão o commitou junto do refactor dela.
 
-**Consequências para este gate, ditas na cara:**
+**O que fiz por causa disso, e é a parte que importa:**
 
-- **A baseline e todas as mutações abaixo rodaram ANTES do movimento**, contra a
-  árvore de `bd4bcb8`: 848 testes no `apps/admin` e 382 no `packages/contracts`,
-  **verdes**, e cada mutação devolveu o mesmo total de 848 — que é como sei que
-  o resultado é atribuível à mutação e não ao vizinho.
-- **Não escrevi teste novo nesta árvore.** Trava escrita contra um componente
-  que está sendo reescrito no mesmo minuto nasce vácuo — que é exatamente a
-  classe de defeito que este relatório existe para caçar (B182). Os quatro
-  achados de malha vêm com a **especificação exata da trava e da mutação que
-  precisa ficar vermelha**; quem fechar o `conserta-design-ruim` aplica em cima
-  da árvore estabilizada.
-- **Duas coisas do trabalho em voo tocam acceptance criteria e precisam da
-  atenção do dono daquele gate**, e as registro aqui porque este gate as viu:
-  1. o rótulo do botão virou **"Buscar receita"** (era "Buscar receita no
-     Stripe"), o que **quebra a trava do B181** como ela está escrita
-     (`name: /buscar receita no stripe/i`) — se ela for afrouxada para
-     `/buscar receita/i`, sobrevive; se for apagada, o buraco do B141 reabre;
+- **A campanha de mutação foi REFEITA INTEIRA contra `649f3a0`.** Baseline nova:
+  **849 testes verdes** no `apps/admin`. Os cinco resultados se repetiram um a
+  um — os quatro achados de malha (B190–B193) **continuam verdes sob mutação em
+  HEAD**, e a trava do B181 continua acendendo. Nenhum achado deste relatório
+  depende de uma árvore que já não existe.
+- **A primeira passada (contra `bd4bcb8`) ficou como controle**: 848 testes
+  verdes, e cada mutação devolveu o mesmo total de 848 — que é como sei que o
+  resultado é da mutação e não do vizinho. Os números batem com os que a
+  `RERODADA 2` do `verificar-seguranca:piso` publicou para o mesmo commit.
+- **A mutação do `timeZone` (B132) caiu no meio do movimento e ficou
+  inconclusiva.** Ver §3.
+- **Não escrevi teste novo em nenhuma das duas árvores.** Trava escrita contra
+  um componente que está sendo reescrito no mesmo minuto nasce vácuo — que é a
+  classe de defeito que este relatório existe para caçar (B182). Os achados vêm
+  com a **especificação exata da trava e da mutação que precisa ficar vermelha**.
+- **Duas coisas do trabalho concorrente tocavam acceptance criteria. As duas
+  foram reconferidas em HEAD:**
+  1. o rótulo do botão virou "Buscar receita" e a trava do B181 foi afrouxada
+     junto, para `/buscar receita/i` — **ela continua acendendo** (2 vermelhos
+     sob mutação em HEAD). ✅ resolvido por quem fez;
   2. a frase de resultado **perdeu** o *"Origem: Stripe em modo de teste — não é
-     dinheiro real"*. O argumento registrado no código é que o selo já está em
-     cada linha da lista, e ele é defensável — mas o critério 3 da 9.2 é
-     literalmente *"a tela DIZ quando o número veio de modo de TESTE"*, e quem
-     acabou de clicar está olhando para a frase, não para a lista.
+     dinheiro real"*. O critério 3 da 9.2 (*"a tela DIZ quando o número veio de
+     modo de TESTE"*) **continua satisfeito**: o selo textual por linha
+     (`modo de teste` / `origem não confirmada`, com ramo fail-closed) está de
+     pé e tem quatro testes. 🟡 A ressalva que fica: o aviso saiu do **momento
+     do clique** e ficou só na lista, e é no clique que a pessoa está olhando.
+     Decisão do dono do `conserta-design-ruim`, não deste gate.
 
 ### 2. Os números continuam POR PACOTE
 
@@ -96,11 +99,14 @@ pontas?"*. **Provam um elo dos três.** O fio da 9.2 tem esta forma:
 page.tsx  ──[A]──>  FinanceiroAcoes  ──[B]──>  ImportarReceitaButton  ──[C]──>  importarReceitaAction  ──>  Stripe + banco
 ```
 
+Cada linha rodada **duas vezes**: contra `bd4bcb8` (baseline 848) e contra
+`649f3a0` (baseline 849). Os dois resultados coincidiram.
+
 | Elo | Mutação aplicada | Suíte | Veredito |
 |---|---|---|---|
-| **[B]** acoes → botão | `<ImportarReceitaButton />` trocado por `{null}` em `acoes.tsx` | **2 testes VERMELHOS** (`as ações da aba`) | 🟢 **a trava do B181 funciona.** Refiz a mutação do `evaluator` e ela agora acende |
-| **[A]** página → ações | `actions={<FinanceiroAcoes />}` removido de `page.tsx` | **848 verdes** | 🔴 **B190** — o mesmo modo de falha do B141, um elo acima |
-| **[C]** botão → action | a chamada de `importarReceitaAction()` trocada por um objeto literal de sucesso | **848 verdes** | 🔴 **B191** — ninguém clica no botão em teste nenhum |
+| **[B]** acoes → botão | `<ImportarReceitaButton />` trocado por `{null}` em `acoes.tsx` | **2 testes VERMELHOS** nas duas árvores | 🟢 **a trava do B181 funciona.** Refiz a mutação do `evaluator` e ela acende |
+| **[A]** página → ações | `actions={<FinanceiroAcoes />}` removido de `page.tsx` | **848 / 849 verdes** | 🔴 **B190** — o mesmo modo de falha do B141, um elo acima |
+| **[C]** botão → action | a chamada de `importarReceitaAction()` trocada por um objeto literal de sucesso | **848 / 849 verdes** | 🔴 **B191** — ninguém clica no botão em teste nenhum |
 
 Ou seja: **a trava nova cobre o elo que o `evaluator` cutucou, e só ele.**
 Remover as ações da página, ou desconectar o `onClick` da action, devolve a
@@ -163,11 +169,11 @@ Zod, e isso é o desenho: é a fonte medida.
 
 **Mas nada disso está vigiado na TELA.** Três mutações, três verdes:
 
-| Mutação | O que ela faria no produto | Suíte |
+| Mutação | O que ela faria no produto | Suíte (`bd4bcb8` / HEAD) |
 |---|---|---|
-| `CATEGORIAS_DA_TELA` passa a incluir tudo | O formulário volta a oferecer **"Assinatura de cliente"**, que é a única categoria que a D69 manteve fechada | **848 verdes** (B192) |
-| `CATEGORIAS_DA_TELA` volta a filtrar só custo | **A porta que a D69 abriu some da tela.** O contrato aceita, o banco aceita, e não há por onde clicar | **848 verdes** (B192) |
-| `kind: eReceita ? "RECEITA" : "CUSTO"` vira `kind: "CUSTO"` | Escolher "Contrato fechado fora do Stripe" manda `CUSTO+CONTRATO_DIRETO`; o servidor recusa (fail-closed, correto) com *"a categoria não combina com a natureza"* — e a receita direta fica **impossível de lançar**, com uma mensagem que não diz o que fazer | **848 verdes** (B193) |
+| `CATEGORIAS_DA_TELA` passa a incluir tudo | O formulário volta a oferecer **"Assinatura de cliente"**, que é a única categoria que a D69 manteve fechada | **848 / 849 verdes** (B192) |
+| `CATEGORIAS_DA_TELA` volta a filtrar só custo | **A porta que a D69 abriu some da tela.** O contrato aceita, o banco aceita, e não há por onde clicar | **848 / 849 verdes** (B192) |
+| `kind: eReceita ? "RECEITA" : "CUSTO"` vira `kind: "CUSTO"` | Escolher "Contrato fechado fora do Stripe" manda `CUSTO+CONTRATO_DIRETO`; o servidor recusa (fail-closed, correto) com *"a categoria não combina com a natureza"* — e a receita direta fica **impossível de lançar**, com uma mensagem que não diz o que fazer | **848 / 849 verdes** (B193) |
 
 O teste que existe (`"e NÃO oferece assinatura — ela é medida, não digitada"`)
 afirma **duas constantes** — `CATEGORIA_DE_RECEITA_MANUAL.ASSINATURA === false` e
@@ -199,8 +205,8 @@ resultados:
 | M1 | tirar `<ImportarReceitaButton />` de `acoes.tsx` | vermelho | 🟢 **2 vermelhos** |
 | M6 | desfazer o conserto do B172 em `classificarErroStripe` | vermelho | 🟢 **3 vermelhos** |
 | M8 | apagar o `+`/`−` das linhas de `porCategoria` | vermelho | 🟢 **1 vermelho** (B182 realmente fechado) |
-| M2/M3 | quebrar os elos [A] e [C] da 9.2 | vermelho | 🔴 **verde** → B190, B191 |
-| M4/M5 | quebrar o seletor de categorias e a derivação da natureza | vermelho | 🔴 **verde** → B192, B193 |
+| M2/M3 | quebrar os elos [A] e [C] da 9.2 | vermelho | 🔴 **verde nas duas árvores** → B190, B191 |
+| M4/M4b/M5 | quebrar o seletor de categorias (duas direções) e a derivação da natureza | vermelho | 🔴 **verde nas duas árvores** → B192, B193 |
 
 ⚠️ A mutação do `timeZone` do repasse (B132) **não é conclusiva nesta rerodada**:
 ela caiu no meio da reescrita concorrente do `painel-financeiro.tsx` e as falhas
@@ -233,6 +239,12 @@ trilha       finance.revenue_imported 1 · finance.viewed 121
 não escolhe posição. Isso não afeta nada hoje — o relatório ordena por `kind` e
 por valor, nunca pela ordem do enum —, mas quem um dia ordenar por categoria
 precisa saber que a ordem do tipo **não** é a ordem de leitura.
+
+⚠️ **Esta sonda vale para `bd4bcb8`.** Em `649f3a0` o `ICP_BRY` virou `ICP`
+(`RENAME VALUE`, não valor novo — o histórico não se parte), então o enum em
+HEAD lê `… ICP, INFRAESTRUTURA …` no lugar de `ICP_BRY`. O resto do bloco acima
+não mudou: a contagem de valores, os índices, os grants e a ausência de RLS são
+os mesmos.
 
 ---
 
@@ -272,14 +284,19 @@ foi throughput.
 | Pacote | Arquivos | Testes | Tempo | `tsc` |
 |---|---|---|---|---|
 | `packages/contracts` | 18 | **382** | 1,29 s | ✅ limpo |
-| `apps/admin` (em `bd4bcb8`) | 41 | **848** | 11,15 s | não rodado — ver ressalva 1 |
-| **Total exercido** | 59 | **1.230** | ~12,5 s | |
+| `apps/admin` em `bd4bcb8` | 41 | **848** | 11,15 s | — |
+| `apps/admin` em `649f3a0` (HEAD) | 41 | **849** | ~11 s | ✅ limpo |
+| **Total exercido** | 59 | **1.231** | ~12,5 s | |
 
-Contra a rodada anterior: `contracts` 377 → **382**, `admin` 823 → **848**.
+Contra a rodada anterior: `contracts` 377 → **382**, `admin` 823 → **849**. Os
+848 de `bd4bcb8` batem com o que a `RERODADA 2` do `verificar-seguranca:piso`
+publicou para o mesmo commit — duas contagens independentes, mesmo número.
 
-⚠️ **Na árvore ATUAL a suíte do `apps/admin` está VERMELHA** (5 falhas em
-`financeiro-aba.test.tsx`, bloco `repasse`), por trabalho concorrente em voo.
-**Este gate não avalia esse trabalho** e não o reverte.
+⚠️ **Houve uma janela em que a suíte esteve VERMELHA** (5 falhas em
+`financeiro-aba.test.tsx`, bloco `repasse`) enquanto o trabalho concorrente
+estava no meio do caminho. Em `649f3a0` ela voltou ao verde. **Este gate não
+avalia o trabalho de `f01a208` e `649f3a0`** — ele só confirma que os achados
+sobrevivem a eles.
 
 ⚠️ **Não existe CI neste projeto** (`.github` não existe). A regra *"teste roda no
 CI ou não existe"* segue **descumprida por condição do projeto, não deste
@@ -291,9 +308,12 @@ porque alguém rodou mutação à mão**: sem CI, é isso que sustenta a suíte.
 
 ## 7. Achados
 
-Faixa desta rerodada: **B190–B195**, como o prompt reservou (o maior era B183).
-**Nenhuma correção aplicada** — a árvore está sob edição concorrente, e este gate
-não escreveu uma linha de código de produção nem de teste.
+Faixa desta rerodada: **B190–B195**, como o prompt reservou (o maior era B183),
+mais o **B213** de processo. ⚠️ A `RERODADA 2` do `verificar-seguranca:piso`
+ocupou **B200–B212** em paralelo, na mesma noite e na mesma árvore — sem colisão,
+e o B213 é o irmão do B212 pelo lado oposto. **Nenhuma correção aplicada**: a
+árvore está sob edição concorrente, e este gate não escreveu uma linha de código
+de produção nem de teste.
 
 | ID | Sev | Uma linha | Como reproduzir |
 |---|---|---|---|
@@ -303,6 +323,7 @@ não escreveu uma linha de código de produção nem de teste.
 | **B193** | 🟡 | "A natureza vem da categoria" não tem trava: fixar `kind: "CUSTO"` deixa 848 verdes e torna a receita da D69 impossível de lançar pela tela | mutação M5 |
 | **B194** | 🟡 | `onOpenChange(false)` limpa valor, motivo e contraparte, mas **não** a CATEGORIA nem as DUAS DATAS. Depois de lançar uma receita, o diálogo reabre em RECEITA; depois de lançar com data retroativa, reabre com o dia ANTIGO parecendo "nasce preenchido com hoje" | leitura + o próprio argumento registrado no código |
 | **B195** | 🔵 | `relatorio-card.tsx` usa `key={l.category}` enquanto `montarRelatorio` chaveia por `${kind}:${category}`. A mesma categoria nos dois lados — caso que o comentário do `company-ledger.ts` diz existir — daria duas linhas com a MESMA key React | inalcançável pelas bordas hoje; o banco não tem CHECK |
+| **B213** | 🟡 | **Processo**: dois gates escrevendo na mesma working tree. A reescrita da aba contaminou a EXECUÇÃO deste gate (suíte vermelha, uma mutação inconclusiva, a trava do B181 quebrada pelo rótulo novo). É o espelho do **B212**, em que a mutação deste gate contaminou a LEITURA do de segurança | ver ressalva 1 |
 
 **Sem ID novo** (fatos já registrados, reconferidos aqui com trava validada por
 mutação): **B141** (fechado, e provado por dado real no banco), **B172**
@@ -326,9 +347,12 @@ com o `tx` repassado ao `recordAdminAudit`), **B181** (fechado, a mutação do
 
 Na ordem, e nada aqui é código de produção:
 
-1. **Estabilizar a árvore.** A rerodada do `conserta-design-ruim` precisa
-   terminar e deixar a suíte verde. Nenhuma trava nova deve ser escrita antes
-   disso — trava escrita contra componente em reescrita nasce vácuo.
+1. **Estabilizar a árvore** — ✅ **feito durante o gate**: `f01a208` e `649f3a0`
+   commitaram a reescrita e a suíte voltou ao verde (849). As travas abaixo
+   devem ser escritas em cima de HEAD, não de `bd4bcb8`. ⚠️ E o
+   `conserta-design-ruim` ainda tem trabalho **não commitado** em
+   `relatorio-card.tsx` no momento em que este relatório fecha — confira
+   `git status` antes de começar.
 2. **B190** — uma trava que renderize a PÁGINA (o server component `async` é
    awaitable em teste: `render(await FinanceiroPage({ searchParams: Promise.resolve({}) }))`,
    com `getPainelFinanceiro` dublado) e exija os três botões. **A mutação que

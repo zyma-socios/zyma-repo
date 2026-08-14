@@ -156,7 +156,25 @@ export function RepasseDialog() {
           className="h-11 w-full sm:h-10 sm:w-auto"
         >
           <Users aria-hidden className="size-4" strokeWidth={1.5} />
-          Registrar repasse
+          {/*
+            ⚠️ "Repasse", e não "Registrar repasse" — medido, não achado.
+
+            Em 375px a grade de ações dá colunas de 167,5px, e "Registrar
+            repasse" precisa de 177,0px: transbordava 9,5px, com o
+            `whitespace-nowrap` do botão impedindo a quebra. O conserto anterior
+            encurtou o rótulo ERRADO (o de "Lançar", que já sobrava 65px) e
+            deixou este intacto.
+
+            E o efeito é maior que a própria coluna: entre 640 e 668px a faixa
+            de ações inteira empurrava o `<h1>` da página até ele ser desenhado
+            POR CIMA do primeiro botão — 667px é o iPhone SE deitado. Encurtar
+            aqui derruba a faixa de 451px para ~388px e desfaz a sobreposição
+            sem tocar no `PageHeader`, que serve outras seis telas.
+
+            O verbo não se perde: o diálogo que abre se chama "Registrar um
+            repasse", e é lá que a ação é confirmada.
+          */}
+          Repasse
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -192,7 +210,6 @@ export function RepasseDialog() {
               value={socio}
               onChange={(e) => setSocio(e.target.value)}
               maxLength={80}
-              aria-busy={isPending}
               {...propsErro("socio")}
             />
             {erroCampo.socio ? (
@@ -213,7 +230,6 @@ export function RepasseDialog() {
               onChange={(e) => setValor(e.target.value)}
               placeholder="1.234,56"
               inputMode="decimal"
-              aria-busy={isPending}
               aria-invalid={erroCampo.valor ? true : undefined}
               aria-describedby={erroCampo.valor ? `${valorId}-erro` : `${valorId}-ajuda`}
             />
@@ -254,7 +270,6 @@ export function RepasseDialog() {
               required
               value={data}
               onChange={(e) => setData(e.target.value)}
-              aria-busy={isPending}
               {...propsErro("data")}
             />
             {erroCampo.data ? (
@@ -271,7 +286,6 @@ export function RepasseDialog() {
               value={nota}
               onChange={(e) => setNota(e.target.value)}
               maxLength={280}
-              aria-busy={isPending}
               placeholder="Pró-labore de agosto, distribuição do 1º semestre…"
             />
           </div>

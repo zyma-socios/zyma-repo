@@ -386,7 +386,7 @@ describe("as ações da aba", () => {
     render(<FinanceiroAcoes />);
 
     expect(screen.getByRole("button", { name: /^lançar$/i })).toBeDefined();
-    expect(screen.getByRole("button", { name: /registrar repasse/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^repasse$/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /buscar receita/i })).toBeDefined();
   });
 

@@ -130,14 +130,26 @@ function LinhaDoLancamento({ lancamento: l }: { lancamento: LancamentoNaTela }) 
       ) : null}
 
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-        <span className="tabular-nums">pago em {DIA.format(l.cashDate)}</span>
+        {/*
+          ⚠️ O VERBO ACOMPANHA A NATUREZA. "pago em" ao lado de um `+` verde é
+          contradição na mesma linha: dinheiro que ENTROU não foi pago por nós.
+          O formulário já dizia "Data do recebimento" ao lançar receita, e a
+          lista continuava dizendo "pago" — as duas telas do mesmo dado
+          discordando (achado do gate de design).
+        */}
+        <span className="tabular-nums">
+          {l.kind === "RECEITA" ? "recebido" : "pago"} em {DIA.format(l.cashDate)}
+        </span>
         {/*
           A segunda data só aparece quando DIFERE. Mostrar sempre "pago em X,
           consumido em X" treinaria o olho a ignorar as duas — e a divergência
           entre elas é justamente o que precisa saltar quando existe.
         */}
         {datasDiferentes ? (
-          <span className="tabular-nums">consumido em {DIA.format(l.competenceDate)}</span>
+          <span className="tabular-nums">
+            {l.kind === "RECEITA" ? "prestado" : "consumido"} em{" "}
+            {DIA.format(l.competenceDate)}
+          </span>
         ) : null}
         {l.supplier ? <span className="break-words">{l.supplier}</span> : null}
       </p>
@@ -280,7 +292,6 @@ function EstornoDialog({ entryId, descricao }: { entryId: string; descricao: str
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               maxLength={280}
-              aria-busy={isPending}
               placeholder="Valor digitado errado"
               aria-invalid={erroMotivo ? true : undefined}
               aria-describedby={erroMotivo ? `${motivoId}-erro` : `${motivoId}-ajuda`}

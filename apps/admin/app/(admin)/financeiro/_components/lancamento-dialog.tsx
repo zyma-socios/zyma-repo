@@ -285,6 +285,20 @@ export function LancamentoDialog() {
             <Label htmlFor={valorId} required>
               Valor
             </Label>
+            {/*
+              ⚠️ SEM `aria-busy` NO CAMPO, e isso é conserto de um conserto.
+
+              A troca de `disabled={isPending}` por `aria-busy` resolveu o que
+              importava (o foco parava de cair no `<body>`, e a borda parava de
+              ir a 1,50:1 de contraste). Mas a receita `GATILHO_PENDENTE` age em
+              `[&>span]`/`[&>svg]` — e um `<input>` NÃO TEM FILHO. O atributo
+              ficava no DOM sem pintar um pixel: sinal que não sinaliza.
+
+              O estado "enviando" desta tela é carregado pelo botão, que tem
+              `loading` de verdade. E o campo continua editável durante o envio,
+              o que é honesto: se a ação falhar, a pessoa já está com o cursor
+              onde precisa corrigir.
+            */}
             <Input
               id={valorId}
               required
@@ -292,7 +306,6 @@ export function LancamentoDialog() {
               onChange={(e) => setValor(e.target.value)}
               placeholder="1.234,56"
               inputMode="decimal"
-              aria-busy={isPending}
               {...propsErro("valor")}
             />
             {erroCampo.valor ? (
@@ -329,7 +342,6 @@ export function LancamentoDialog() {
                   : "Recarga por alta demanda no fim do mês"
               }
               maxLength={280}
-              aria-busy={isPending}
               aria-describedby={`${descId}-ajuda`}
             />
             <p id={`${descId}-ajuda`} className="text-xs text-muted">
@@ -347,7 +359,6 @@ export function LancamentoDialog() {
               onChange={(e) => setContraparte(e.target.value)}
               placeholder={eReceita ? "Clínica São Lucas" : "Anthropic, Neon, Vercel…"}
               maxLength={80}
-              aria-busy={isPending}
             />
           </div>
 
@@ -367,7 +378,6 @@ export function LancamentoDialog() {
               required
               value={caixa}
               onChange={(e) => setCaixa(e.target.value)}
-              aria-busy={isPending}
               {...propsErro("caixa")}
             />
             {erroCampo.caixa ? (
@@ -381,7 +391,6 @@ export function LancamentoDialog() {
             <Checkbox
               checked={mesmaData}
               onCheckedChange={(v) => setMesmaData(v === true)}
-              aria-busy={isPending}
             />
             <span className="text-small text-text-2">
               {eReceita
@@ -401,8 +410,7 @@ export function LancamentoDialog() {
                 required
                 value={competencia}
                 onChange={(e) => setCompetencia(e.target.value)}
-                aria-busy={isPending}
-                {...propsErro("competencia")}
+                  {...propsErro("competencia")}
               />
               {erroCampo.competencia ? (
                 <p id={`${compId}-erro`} className="text-xs text-danger">
