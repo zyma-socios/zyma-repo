@@ -121,6 +121,8 @@ const MODELS_PERMITIDOS = new Set([
   // RLS, e o `zyma_app` sem acesso nenhum — nem leitura. O guard barrou as duas
   // por default, que é o comportamento certo: tabela nova nasce fechada e entra
   // aqui por revisão, não por conveniência.
+  // Saldo em caixa da Zyma (Sprint 13) — mesma família das de cima.
+  "companyCashBalance",
   "companyCostRule",
   "companyCostTier",
   "usageCounter",

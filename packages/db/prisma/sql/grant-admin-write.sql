@@ -284,3 +284,12 @@ GRANT SELECT, INSERT ON "PartnerPayout" TO zyma_admin;
 -- ----------------------------------------------------------------------------
 GRANT SELECT, INSERT ON "CompanyCostRule" TO zyma_admin;
 GRANT SELECT, INSERT ON "CompanyCostTier" TO zyma_admin;
+
+-- ----------------------------------------------------------------------------
+-- SALDO EM CAIXA (Sprint 13) — INSERT, nunca UPDATE nem DELETE.
+--
+-- Append-only pela mesma razão do livro-caixa: informar de novo cria linha
+-- nova. Editar apagaria a série histórica, e é a série que mostra se o caixa
+-- cresce ou mingua — a pergunta por trás de "quanto tenho".
+-- ----------------------------------------------------------------------------
+GRANT SELECT, INSERT ON "CompanyCashBalance" TO zyma_admin;

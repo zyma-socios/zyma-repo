@@ -101,6 +101,12 @@ const TABELAS_SO_LEITURA: {
       "A QUINTA, e a mais irônica: a RLS isola por tenant, mas a linha de suspensão É do tenant — então RLS não salva. Com escrita, o runtime da clínica SUSPENSA poderia apagar a própria suspensão e voltar a usar o app. Quem impede é a ausência de INSERT/UPDATE/DELETE, não a policy. Leitura o app PRECISA: é ela que alimenta o gate de suspensão (D66) e a exceção do export (D65).",
   },
   {
+    tabela: "CompanyCashBalance",
+    semLeitura: true,
+    porque:
+      "Saldo em caixa da Zyma (Sprint 13). Mesma classe do CompanyLedgerEntry: quanto a empresa tem no banco não é assunto do runtime da clínica. A NONA vez que o ALTER DEFAULT PRIVILEGES morde, e a quarta em que nem SELECT pode ficar.",
+  },
+  {
     tabela: "CompanyCostRule",
     semLeitura: true,
     porque:

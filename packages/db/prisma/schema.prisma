@@ -2021,6 +2021,52 @@ enum LedgerCategory {
   OUTRO
 }
 
+/// O saldo em caixa da Zyma, informado à mão (Sprint 13).
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// ⚠️ ISTO É UMA OBSERVAÇÃO, NÃO UM FATO DO SISTEMA
+///
+/// O Financeiro sabe o que ENTRA e o que SAI — e não sabe quanto tem no banco.
+/// Não há integração bancária, então este número vem de alguém olhando o
+/// extrato e digitando. Toda leitura derivada dele (meses de folga, quanto
+/// falta para a meta) é tão fresca quanto a data em que ele foi observado, e a
+/// tela é OBRIGADA a mostrar essa data ao lado — sem isso, em três meses
+/// alguém decide repasse com saldo de agosto.
+///
+/// ⚠️ APPEND-ONLY, como o livro-caixa. Informar de novo cria linha nova; a
+/// anterior fica. Editar apagaria a série histórica, e é a série que mostra se
+/// o caixa está crescendo ou minguando — que é a pergunta por trás da pergunta.
+///
+/// Sem `tenantId`: é o caixa da EMPRESA. Mesma família do `CompanyLedgerEntry`,
+/// e com o mesmo `REVOKE ALL` do `zyma_app` — quanto a Zyma tem no banco não é
+/// assunto do runtime da clínica.
+model CompanyCashBalance {
+  id          String   @id @default(cuid())
+  /// Quanto havia, em centavos. Positivo; conta negativa é decisão nova.
+  amountCents Int
+  /// O DIA a que o saldo se refere — não é o dia em que alguém digitou.
+  ///
+  /// A distinção importa: conferir o extrato de sexta na segunda-feira produz
+  /// um saldo de sexta. Carimbar a digitação faria a tela dizer que o número é
+  /// mais fresco do que é.
+  observedAt  DateTime
+  /// A meta de folga vigente, em meses.
+  ///
+  /// ⚠️ ELA VIAJA JUNTO com a observação, em vez de morar numa tabela própria.
+  /// Saldo e meta são o mesmo ato — "este é o estado do caixa, e esta é a
+  /// régua que eu uso para lê-lo" —, e separá-los criaria uma segunda tabela
+  /// de uma linha só para um número que muda uma vez por ano.
+  metaMeses   Int
+  note        String?
+
+  createdByAdminId String
+  createdAt        DateTime @default(now())
+
+  /// A leitura pega o mais recente por `observedAt`; o `createdAt` desempata
+  /// duas observações do mesmo dia (a segunda corrige a primeira).
+  @@index([observedAt, createdAt])
+}
+
 /// Qual custo variável a regra descreve (Sprint 12).
 enum CompanyCostKey {
   /// Custo médio de uma consulta com IA. Substitui `ADMIN_AVG_COST_CENTS_PER_CONSULT`.

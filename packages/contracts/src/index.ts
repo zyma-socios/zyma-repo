@@ -36,6 +36,9 @@ export * from "./company-ledger";
 /* Os custos variáveis da própria Zyma (Sprint 12) — vizinhos do livro-caixa
    acima, e pela mesma razão longe do `financeiro` da clínica. */
 export * from "./company-cost";
+/* O capital de giro (Sprint 13) — mesma família, e o único número da tela que
+   não é medido: o saldo vem de alguém olhando o extrato. */
+export * from "./company-cash";
 export * from "./legal";
 export * from "./contact";
 export * from "./support";
