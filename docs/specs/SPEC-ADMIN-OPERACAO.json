@@ -2380,7 +2380,7 @@
         "acessibilidade"
       ],
       "gates_razao": "Escrita nova de catálogo comercial (mesma família do PlanPricing) e número que decide dinheiro.",
-      "progress": "todo",
+      "progress": "review",
       "release": "pos-beta",
       "contrato_do_psc_conforme_o_dono": {
         "quando": "2026-08-14",
@@ -2409,7 +2409,30 @@
         "A tela precisa CALCULAR os meses afetados antes de salvar e mostrá-los — é o que separa 'preencher vazio' de 'substituir o que já valia'.",
         "A trilha grava a lista de meses afetados, não só a chave e o `validFrom`.",
         "⚠️ Quatro docblocks meus afirmam que 'o passado não se reescreve'. Eles precisam passar a dizer o que É verdade: meses fechados não mudam SOZINHOS, e mudá-los é um ato datado, nomeado e avisado."
-      ]
+      ],
+      "gates_resultado": {
+        "quando": "2026-08-14 (os 4 gates) · 2026-08-14 (rodada de correção)",
+        "branch": "dev",
+        "veredito": "🟡 os quatro vereditos 🔴 estão fechados, e as travas que faltavam foram escritas. O sprint fica em `review` — não em `done` — porque o evaluator ainda não rodou e porque a conferência do dono no navegador achou um defeito que os quatro gates não acharam (o selo duplo de 'vigente'), o que é razão suficiente para não carimbar sozinho.",
+        "artefatos": [
+          "docs/gates/12-testar-sistema-features.md",
+          "docs/gates/12-verificar-seguranca.md",
+          "docs/gates/12-acessibilidade.md",
+          "docs/gates/12-conserta-design-ruim.md"
+        ],
+        "testar-sistema:features": "🔴 reprovou por nove mutantes sobreviventes na superfície de servidor — `gastoDeIaNoPeriodo` e as duas actions tinham ZERO testes, e o custo medido nunca produziu número por executor nenhum. A aritmética das faixas PASSOU (23 de 32 mutantes mortos, bordas conferidas). ✅ Fechado: 18 travas novas sobre o caminho do dinheiro, cada uma validada por mutação.",
+        "verificar-seguranca:piso": "🔴 reprovou por B240 (a tela da margem sem trilha de leitura) e B242 (o INSERT retroativo reescrevia meses fechados). ✅ Os dois fechados — a trilha entrou fail-closed, e o retroativo virou a D70. O `REVOKE ALL` passou: primeira vez neste projeto que a armadilha do `ALTER DEFAULT PRIVILEGES` foi fechada na MESMA migration que criou a tabela.",
+        "acessibilidade": "🟡 aprovou com ressalva, com duas correções aplicadas no próprio gate. Contraste sem reprovação nos dois temas. ✅ O 🔴 (foco caindo no `<body>` ao remover a última faixa removível) foi fechado, e exigiu dar `ref` ao `Button` compartilhado.",
+        "conserta-design-ruim": "🔴 reprovou por B269: a 320px o campo de preço tinha 12px de interior útil e \"2,90\" precisa de 34,3px — o campo era mais estreito que o número que guarda. ✅ Fechado: rótulo encurtado, `items-end` fora, e grade com posições explícitas que mantém a ordem do DOM igual nas duas larguras.",
+        "numeros": "910 testes no admin · 420 no contracts · 77 no ui. `lint`, `check-types` e `build` limpos. Três migrations aplicadas no banco de dev.",
+        "o_que_a_conferencia_do_dono_achou_e_os_gates_nao": "⚠️ Depois dos quatro gates, o dono configurou as duas regras no navegador e viu DUAS linhas marcadas como 'vigente'. O selo comparava `validFrom`, e a regra errada e a que a corrigiu dividem o mesmo mês por construção da D70 — a tela afirmava que dois preços valiam ao mesmo tempo. Nenhum teste pegou porque todos montavam histórico com meses DIFERENTES, onde a comparação por mês acerta por acaso. É a terceira vez neste épico que o executor humano acha o que a malha não alcança.",
+        "licao_do_sprint": "TRÊS DUBLÊS QUE TESTAVAM A SI MESMOS, a mesma forma em três arquivos: um ignorava o `orderBy` e deixava trocar `desc` por `asc` sem acender; outro filtrava `voidedAt` por conta própria e aplicava a garantia que o código tinha perdido; o segundo foi escrito HOJE para fechar o buraco do primeiro. A regra que fica: dublê que decide sozinho o que o banco decidiria não testa o código — testa o dublê. Agora eles LEEM o `where` e o `orderBy` que recebem, e explodem no que não sabem interpretar.",
+        "o_que_falta_para_done": [
+          "O evaluator rodando os acceptance criteria contra a árvore corrigida.",
+          "Os 🟡 e 🔵 de design que sobraram (B270, B273–B278) e os 🔵 de segurança (B243–B246) — nenhum bloqueia, e vários já foram fechados na rodada.",
+          "⚠️ Antes da produção: as TRÊS migrations do sprint (`20260814020000`, `20260814030000` e a `20260814010000` do sprint 9) pelo caminho manual, MAIS o `grant-admin-write.sql` reaplicado — as linhas do `zyma_admin` não viajam pela migration."
+        ]
+      }
     },
     {
       "id": 13,
