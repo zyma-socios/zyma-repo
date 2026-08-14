@@ -134,11 +134,32 @@ vi.mock("@repo/db", () => {
         if (publicar) h.regras.push(r);
         return r;
       },
+      /**
+       * ⚠️ ESTE DUBLÊ TIPAVA `orderBy` E NUNCA O LIA — a mesma forma do B222,
+       * sobrevivendo no arquivo escrito para consertá-la (B293).
+       *
+       * O ramo SEM `where` (que `regrasDeCustoParaCalculo` usa) devolvia na
+       * ordem de INSERÇÃO, ignorando a ordenação pedida. Trocar `desc` por
+       * `asc` no código real não acendia nada ali.
+       *
+       * Agora ele lê o `orderBy` nos dois ramos, e EXPLODE no que não sabe
+       * interpretar: silêncio num dublê é o que produziu as três ocorrências
+       * desta noite.
+       */
       findMany: async (args: {
         where?: { key: string; validFrom: { lte: string } };
-        orderBy?: unknown;
+        orderBy?: { validFrom?: "asc" | "desc" } | { validFrom?: "asc" | "desc" }[];
         take?: number;
       }) => {
+        const primeiro = Array.isArray(args.orderBy) ? args.orderBy[0] : args.orderBy;
+        const direcao = primeiro?.validFrom;
+        if (direcao !== "asc" && direcao !== "desc") {
+          throw new Error(
+            `dublê: orderBy.validFrom precisa ser "asc" ou "desc", veio ${JSON.stringify(args.orderBy)}`,
+          );
+        }
+        const sinal = direcao === "desc" ? -1 : 1;
+
         const todas = h.regras.map((r) => ({
           ...r,
           note: null,
@@ -146,11 +167,15 @@ vi.mock("@repo/db", () => {
           createdByAdminId: "adm_1",
           faixas: h.faixas.filter((f) => f.ruleId === r.id),
         }));
-        if (!args.where) return todas;
-        const c = todas
-          .filter((r) => r.key === args.where!.key && r.validFrom <= args.where!.validFrom.lte)
-          .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
-        return c.slice(0, args.take ?? c.length);
+        const filtradas = args.where
+          ? todas.filter(
+              (r) => r.key === args.where!.key && r.validFrom <= args.where!.validFrom.lte,
+            )
+          : todas;
+        const ordenadas = [...filtradas].sort(
+          (a, b) => sinal * a.validFrom.localeCompare(b.validFrom),
+        );
+        return ordenadas.slice(0, args.take ?? ordenadas.length);
       },
     },
     companyCostTier: {
@@ -350,7 +375,13 @@ describe("salvar a regra de custo", () => {
    * o segundo, e isso é 409 de NEGÓCIO: dizer "erro interno" convidaria a
    * tentar de novo uma operação que já aconteceu.
    */
-  it("duas regras para o mesmo mês viram CONFLITO, com a saída na mensagem", async () => {
+  /**
+   * ⚠️ O NOME MUDOU JUNTO COM A D70. Ele dizia "com a saída na mensagem" e
+   * fixava "escolha o mês seguinte" — que era a saída ANTES de existir
+   * correção. Hoje a saída certa para o mesmo mês é CORRIGIR, e um teste que
+   * consagra a orientação vencida a devolve para a tela na próxima refatoração.
+   */
+  it("duas regras ORIGINAIS para o mesmo mês viram conflito de negócio", async () => {
     h.duplicado = true;
 
     const r = await salvarCustoAction(valida);
@@ -358,8 +389,8 @@ describe("salvar a regra de custo", () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.code).toBe("conflict");
-    expect(r.error).toMatch(/mês seguinte/i);
-    // E não vaza o erro do Prisma.
+    // A mensagem orienta, em vez de só recusar — e não vaza o erro do Prisma.
+    expect(r.error.length).toBeGreaterThan(20);
     expect(r.error).not.toMatch(/P2002|constraint/i);
   });
 
@@ -458,6 +489,61 @@ describe("regra retroativa e correção", () => {
     expect(md.mesesAfetados).toContain("2026-07");
     // Junho NÃO muda: ele continua com a regra dele, que começa antes.
     expect(md.mesesAfetados).not.toContain("2026-06");
+  });
+
+  /**
+   * ⚠️ A TRAVA DO B291 — o `corrigeId` vinha do cliente sem conferência.
+   *
+   * O schema aceitava qualquer string. Um payload com `validFrom` de novembro e
+   * `corrigeId` de agosto gravava uma correção apontando para OUTRO mês: a
+   * cadeia parte em dois, a busca da vigente devolve a ponta errada, e o índice
+   * único parcial fica contornável — ele só vale `WHERE corrigeId IS NULL`,
+   * então a "correção" forjada é uma segunda regra para o mês sem passar pela
+   * parede do banco.
+   *
+   * Nenhuma das três conferências cabe no Zod: todas dependem do que EXISTE.
+   */
+  it("recusa correção que aponta para OUTRO mês (B291)", async () => {
+    await salvarCustoAction(emAgosto);
+    const original = h.regras[0]!;
+
+    const r = await salvarCustoAction({
+      ...emAgosto,
+      validFrom: "2026-11",
+      corrigeId: original.id,
+    });
+
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("correção de outro mês foi aceita");
+    expect(r.error).toMatch(/mesmo mês/i);
+    expect(h.regras).toHaveLength(1);
+  });
+
+  it("recusa correção que aponta para regra inexistente", async () => {
+    const r = await salvarCustoAction({ ...emAgosto, corrigeId: "r_que_nunca_existiu" });
+
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("corrigeId fantasma foi aceito");
+    expect(r.error).toMatch(/não existe mais/i);
+  });
+
+  /**
+   * Corrigir uma regra JÁ CORRIGIDA partiria a cadeia em duas pontas para o
+   * mesmo mês — e aí "qual preço vale" volta a depender de desempate, que é o
+   * buraco do B290 por outro caminho.
+   */
+  it("recusa corrigir uma regra que já foi corrigida — a cadeia teria duas pontas", async () => {
+    await salvarCustoAction(emAgosto);
+    const original = h.regras[0]!;
+    await salvarCustoAction({ ...emAgosto, corrigeId: original.id });
+
+    const r = await salvarCustoAction({ ...emAgosto, corrigeId: original.id });
+
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("cadeia bifurcada foi aceita");
+    expect(r.code).toBe("conflict");
+    expect(r.error).toMatch(/correção mais recente/i);
+    expect(h.regras).toHaveLength(2);
   });
 
   it("salvar NÃO produz linha de 'visualizou' — trilha com evento que não aconteceu treina a ignorá-la", async () => {

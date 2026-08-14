@@ -266,12 +266,27 @@ describe("o diálogo de custo", () => {
    * o que NÃO acontece, e descobrir depois de decidir um repasse com o
    * relatório antigo custa confiança.
    */
-  it("ensina o modelo ANTES de salvar: não altera o que já passou", async () => {
+  /**
+   * ⚠️ O NOME E O CORPO MUDARAM JUNTOS (regra do B124). A frase antiga —
+   * "não altera o que já passou" — mentia a três linhas do alerta que lista os
+   * meses fechados que mudam, e o teste a consagrava (B298).
+   */
+  it("ensina o modelo ANTES de salvar: nada muda em silêncio", async () => {
     render(<CustoDialog chave="IA_POR_CONSULTA" faixasAtuais={[]} />);
     await abrir();
 
-    expect(await screen.findByText(/não altera o que já passou/i)).toBeDefined();
-    expect(screen.getByText(/os meses anteriores continuam com o custo que tinham/i)).toBeDefined();
+    /*
+      O texto é partido por um `<strong>`, então o matcher olha o BLOCO inteiro
+      em vez de um nó de texto — `getByText` com regex casa nó a nó, e frase
+      com ênfase no meio nunca é um nó só.
+    */
+    const descricao = await screen.findByText(
+      (_, el) =>
+        el?.tagName === "P" && (el.textContent ?? "").includes("nada muda em silêncio"),
+    );
+    expect(descricao).toBeDefined();
+    // A ênfase no "a partir" é o que carrega o modelo: vale DAQUI em diante.
+    expect(descricao.querySelector("strong")?.textContent).toBe("a partir");
     // E o rótulo do campo diz a mesma coisa em outra forma.
     expect(screen.getByLabelText(/vale a partir de/i)).toBeDefined();
   });

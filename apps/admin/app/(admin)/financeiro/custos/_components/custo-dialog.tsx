@@ -219,10 +219,23 @@ export function CustoDialog({
             que não muda depois de ter decidido um repasse com o relatório
             antigo.
           */}
+          {/*
+            ⚠️ A FRASE MUDOU PORQUE ELA MENTIA A TRÊS LINHAS DE DISTÂNCIA.
+
+            Ela dizia "isto não altera o que já passou" — e logo abaixo o alerta
+            da D70 lista os meses já fechados que MUDAM de valor. Duas
+            afirmações opostas no mesmo diálogo, e a de cima é a que a pessoa lê
+            primeiro (B298).
+
+            O que é verdade: meses fechados não mudam SOZINHOS. Mudá-los é
+            possível, é um ato datado, e a tela diz quais antes de salvar. A
+            diferença entre "não acontece" e "não acontece sem você saber" é o
+            sprint inteiro.
+          */}
           <DialogDescription>
-            Isto não altera o que já passou. Salvar cria uma regra que vale{" "}
-            <strong>a partir</strong> do mês escolhido; os meses anteriores
-            continuam com o custo que tinham.
+            A regra vale <strong>a partir</strong> do mês escolhido. Se ela
+            alcançar meses já fechados, a tela diz quais antes de você salvar —
+            nada muda em silêncio.
           </DialogDescription>
         </DialogHeader>
 

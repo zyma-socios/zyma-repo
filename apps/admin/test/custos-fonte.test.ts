@@ -33,9 +33,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * para impedir.
  */
 
+/**
+ * ⚠️ `id` E `corrigeId` ENTRARAM AQUI COM A D70, e não são enfeite: a fonte
+ * única passou a percorrer a CADEIA DE CORREÇÕES (B290), e uma regra sem eles
+ * não é resolvível. O dublê que os omitisse faria a função devolver `null` e o
+ * teste "provaria" um fallback que não é o comportamento real.
+ */
 interface RegraFalsa {
+  id: string;
   key: string;
   validFrom: string;
+  corrigeId: string | null;
   faixas: { minQty: number; maxQty: number | null; unitCents: number }[];
 }
 
@@ -78,7 +86,7 @@ vi.mock("@repo/db", () => ({
        * silêncio aqui é o que produziu o buraco.
        */
       findMany: async (args: {
-        where: { key: string; validFrom: { lte: string } };
+        where: { id: "r1", corrigeId: null, key: string; validFrom: { lte: string } };
         orderBy?: { validFrom?: "asc" | "desc" };
         take?: number;
       }) => {
@@ -113,7 +121,7 @@ describe("de onde vem o custo por consulta", () => {
    */
   it("a regra do banco GANHA da variável de ambiente", async () => {
     h.regras = [
-      { key: "IA_POR_CONSULTA", validFrom: "2026-08", faixas: [{ minQty: 1, maxQty: null, unitCents: 120 }] },
+      { id: "r2", corrigeId: null, key: "IA_POR_CONSULTA", validFrom: "2026-08", faixas: [{ minQty: 1, maxQty: null, unitCents: 120 }] },
     ];
 
     const r = await custoDeConsultaNoPeriodo("2026-08");
@@ -131,9 +139,9 @@ describe("de onde vem o custo por consulta", () => {
    */
   it("é a regra VIGENTE NO PERÍODO, e não a mais recente", async () => {
     h.regras = [
-      { key: "IA_POR_CONSULTA", validFrom: "2026-01", faixas: [{ minQty: 1, maxQty: null, unitCents: 80 }] },
-      { key: "IA_POR_CONSULTA", validFrom: "2026-08", faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }] },
-      { key: "IA_POR_CONSULTA", validFrom: "2026-11", faixas: [{ minQty: 1, maxQty: null, unitCents: 120 }] },
+      { id: "r3", corrigeId: null, key: "IA_POR_CONSULTA", validFrom: "2026-01", faixas: [{ minQty: 1, maxQty: null, unitCents: 80 }] },
+      { id: "r4", corrigeId: null, key: "IA_POR_CONSULTA", validFrom: "2026-08", faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }] },
+      { id: "r5", corrigeId: null, key: "IA_POR_CONSULTA", validFrom: "2026-11", faixas: [{ minQty: 1, maxQty: null, unitCents: 120 }] },
     ];
 
     expect((await custoDeConsultaNoPeriodo("2026-08")).centavos).toBe(85);
@@ -143,7 +151,7 @@ describe("de onde vem o custo por consulta", () => {
 
   it("mês anterior a toda regra cai na env, e AVISA que caiu", async () => {
     h.regras = [
-      { key: "IA_POR_CONSULTA", validFrom: "2026-08", faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }] },
+      { id: "r6", corrigeId: null, key: "IA_POR_CONSULTA", validFrom: "2026-08", faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }] },
     ];
 
     const r = await custoDeConsultaNoPeriodo("2026-07");
@@ -167,13 +175,80 @@ describe("de onde vem o custo por consulta", () => {
   });
 
   /**
+   * ⚠️ A TRAVA DO B290 — o defeito que o evaluator achou, e que é o IRMÃO do
+   * selo duplo que o dono viu na tela.
+   *
+   * Eu consertei `regraVigenteEm` para percorrer a cadeia de correções e deixei
+   * ESTA função na consulta ingênua (`orderBy validFrom desc` + `take: 1`).
+   * Como correção e corrigida dividem o mesmo `validFrom` por construção da
+   * D70, o desempate virava o que o Postgres devolvesse — nada promete qual das
+   * duas vem primeiro.
+   *
+   * Medido: com agosto corrigido de 85¢ para 120¢, a tela de custos mostrava
+   * R$ 1,20 e o Início devolvia 85. Duas telas do mesmo número discordando —
+   * exatamente o que a "fonte única" existe para não ter, no caminho que decide
+   * margem e repasse.
+   */
+  it("a CORREÇÃO ganha da regra corrigida — a cadeia chega aqui (B290)", async () => {
+    h.regras = [
+      {
+        id: "orig",
+        corrigeId: null,
+        key: "IA_POR_CONSULTA",
+        validFrom: "2026-08",
+        faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }],
+      },
+      {
+        id: "corr",
+        corrigeId: "orig",
+        key: "IA_POR_CONSULTA",
+        validFrom: "2026-08",
+        faixas: [{ minQty: 1, maxQty: null, unitCents: 120 }],
+      },
+    ];
+
+    const r = await custoDeConsultaNoPeriodo("2026-08");
+
+    expect(r.centavos).toBe(120);
+    expect(r.daEnv).toBe(false);
+  });
+
+  /**
+   * A ordem em que o banco devolve não pode decidir o preço. Este é o teste que
+   * a versão anterior passava por SORTE — com `take: 1`, bastava o Postgres
+   * devolver a corrigida primeiro para o número virar 85.
+   */
+  it("e a ordem de retorno do banco não muda o resultado", async () => {
+    const orig = {
+      id: "orig",
+      corrigeId: null,
+      key: "IA_POR_CONSULTA",
+      validFrom: "2026-08",
+      faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }],
+    };
+    const corr = {
+      id: "corr",
+      corrigeId: "orig",
+      key: "IA_POR_CONSULTA",
+      validFrom: "2026-08",
+      faixas: [{ minQty: 1, maxQty: null, unitCents: 120 }],
+    };
+
+    h.regras = [orig, corr];
+    expect((await custoDeConsultaNoPeriodo("2026-08")).centavos).toBe(120);
+
+    h.regras = [corr, orig];
+    expect((await custoDeConsultaNoPeriodo("2026-08")).centavos).toBe(120);
+  });
+
+  /**
    * A regra de OUTRA chave não pode servir de custo de consulta. Parece óbvio
    * até alguém esquecer o `where` — e aí a assinatura digital vira o preço da
    * IA sem nada quebrar.
    */
   it("a regra da assinatura digital NÃO responde pela IA", async () => {
     h.regras = [
-      { key: "ASSINATURA_DIGITAL", validFrom: "2026-01", faixas: [{ minQty: 1, maxQty: null, unitCents: 33 }] },
+      { id: "r7", corrigeId: null, key: "ASSINATURA_DIGITAL", validFrom: "2026-01", faixas: [{ minQty: 1, maxQty: null, unitCents: 33 }] },
     ];
 
     const r = await custoDeConsultaNoPeriodo("2026-08");

@@ -48,7 +48,7 @@ import {
   type SupportCategory,
   type SupportStatus,
 } from "@repo/contracts";
-import type { LancamentoParaRelatorio } from "@repo/contracts";
+import { regraVigenteEm, type LancamentoParaRelatorio } from "@repo/contracts";
 import { ACOES_DA_TIMELINE } from "./timeline-acoes";
 import { recordAdminAudit } from "./admin-audit";
 import { sendEmail } from "./email";
@@ -3309,19 +3309,45 @@ export interface CustoDeConsulta {
 }
 
 export async function custoDeConsultaNoPeriodo(periodo: string): Promise<CustoDeConsulta> {
-  const regras = await prisma.companyCostRule.findMany({
+  /*
+   * ⚠️ TRAZ A CADEIA INTEIRA DO MÊS, e não `take: 1` (B290).
+   *
+   * A versão anterior pedia `orderBy validFrom desc` + `take: 1` — e isso
+   * PARECE certo até a D70 existir. Correção e corrigida dividem o mesmo
+   * `validFrom` por construção, então o desempate entre elas passava a ser o
+   * que o Postgres devolvesse: nada promete qual das duas vem primeiro.
+   *
+   * O desfecho medido: com agosto corrigido de 85¢ para 120¢, a tela de custos
+   * (que percorre a cadeia) mostrava R$ 1,20 e o Início devolvia 85. Duas telas
+   * do mesmo número discordando — exatamente o defeito que a "fonte única"
+   * existe para não ter, e a mesma classe do selo duplo que o dono achou.
+   *
+   * ⚠️ E o conserto é REUSAR `regraVigenteEm`, não repetir a lógica. Foi
+   * duplicar a resolução que produziu a divergência; uma segunda cópia da
+   * correção produziria a terceira.
+   */
+  const doMes = await prisma.companyCostRule.findMany({
     where: { key: "IA_POR_CONSULTA", validFrom: { lte: periodo } },
     orderBy: { validFrom: "desc" },
-    take: 1,
     include: { faixas: { orderBy: { minQty: "asc" } } },
   });
+
+  const vigente = regraVigenteEm(
+    doMes.map((r) => ({
+      id: r.id,
+      validFrom: r.validFrom,
+      corrigeId: r.corrigeId,
+      faixas: r.faixas,
+    })),
+    periodo,
+  );
 
   /*
    * A IA tem faixa única por contrato, mas a leitura não assume isso: pega a
    * faixa que cobre o volume 1, que é a primeira. Se um dia a API passar a
    * cobrar por volume, esta função continua certa sem ninguém lembrar dela.
    */
-  const primeira = regras[0]?.faixas[0];
+  const primeira = vigente?.faixas[0];
   if (primeira) return { centavos: primeira.unitCents, daEnv: false };
 
   return { centavos: getAvgCostCentsPerConsult(), daEnv: true };

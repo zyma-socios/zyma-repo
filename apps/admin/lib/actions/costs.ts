@@ -99,6 +99,52 @@ export async function salvarCustoAction(
      */
     const existentes = await regrasDeCustoParaCalculo();
     const daChave = existentes.filter((r) => r.key === d.key);
+
+    /*
+     * ⚠️ O `corrigeId` VEM DO CLIENTE, e o cliente não é guarda (B291).
+     *
+     * O schema aceitava qualquer string. Um payload com
+     * `{validFrom: "2026-11", corrigeId: "<id de agosto>"}` gravava uma
+     * correção apontando para OUTRO mês: a cadeia parte em dois, `regraVigenteEm`
+     * passa a devolver a ponta errada, e o índice único parcial fica contornável
+     * — ele só vale `WHERE corrigeId IS NULL`, então uma "correção" forjada é
+     * uma segunda regra para o mês sem passar pela parede.
+     *
+     * As três conferências abaixo são o que fecha isso, e nenhuma delas o Zod
+     * poderia fazer sozinho: todas dependem do que EXISTE no banco.
+     */
+    if (d.corrigeId !== undefined) {
+      const alvo = daChave.find((r) => r.id === d.corrigeId);
+      if (!alvo) {
+        return {
+          ok: false,
+          code: "validation",
+          error: "A regra que você está corrigindo não existe mais. Recarregue a página.",
+        };
+      }
+      if (alvo.validFrom !== d.validFrom) {
+        return {
+          ok: false,
+          code: "validation",
+          error:
+            "Uma correção vale para o MESMO mês da regra corrigida — corrigir agosto não move agosto. Para valer de outro mês, crie uma regra nova.",
+        };
+      }
+      /*
+       * Corrigir uma regra que JÁ FOI corrigida partiria a cadeia em duas
+       * pontas para o mesmo mês, e aí "qual preço vale" volta a depender de
+       * desempate — que é o buraco do B290 por outro caminho.
+       */
+      if (daChave.some((r) => r.corrigeId === alvo.id)) {
+        return {
+          ok: false,
+          code: "conflict",
+          error:
+            "Esta regra já foi corrigida. Corrija a correção mais recente — a lista mostra qual é a vigente.",
+        };
+      }
+    }
+
     const afetados = mesesAfetados(daChave, d.validFrom, currentPeriodSaoPaulo());
 
     const { id } = await salvarRegraDeCusto({
