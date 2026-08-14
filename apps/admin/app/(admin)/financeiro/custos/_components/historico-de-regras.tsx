@@ -1,0 +1,100 @@
+import { Badge } from "@repo/ui/badge";
+import { money, nomeDoMes } from "./formato";
+
+/**
+ * O HISTÓRICO DE REGRAS DE CUSTO (Sprint 12, D70).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ POR QUE ISTO É UM COMPONENTE, E NÃO UM BLOCO DENTRO DA PÁGINA
+ *
+ * Enquanto esta lista morava dentro do server component `async` da página, ela
+ * era **intestável**: nenhum teste consegue renderizar uma página que exige
+ * sessão de admin. A trava que existia renderizava uma RÉPLICA do `<li>` — e a
+ * réplica incluía a linha onde o defeito estava, então reverter o conserto na
+ * página não acendia teste nenhum (**B292**).
+ *
+ * O defeito que motivou tudo isto o dono viu no navegador: depois de corrigir a
+ * regra de agosto, DUAS linhas apareciam com o selo "vigente". Agora a mesma
+ * função que a página renderiza é a que o teste renderiza, e a mutação (voltar
+ * a comparar `validFrom`) reprova a suíte.
+ *
+ * Não é `"use client"` de propósito: não há estado nem evento aqui. Server
+ * component puro renderiza no servidor e ainda assim é renderizável pelo
+ * Testing Library — mesmo arranjo do `RelatorioCard` do Financeiro.
+ */
+
+export interface RegraNoHistorico {
+  id: string;
+  validFrom: string;
+  /** `null` = regra original; preenchido = corrige a regra deste id (D70). */
+  corrigeId: string | null;
+  note: string | null;
+  faixas: { minQty: number; maxQty: number | null; unitCents: number }[];
+}
+
+export function HistoricoDeRegras({
+  regras,
+  vigente,
+}: {
+  /** Todas as regras da chave, mais nova primeiro. */
+  regras: RegraNoHistorico[];
+  /**
+   * A regra que vale no período exibido — resolvida por `regraVigenteEm`, a
+   * função de produção que percorre a cadeia de correções.
+   *
+   * ⚠️ Recebe o OBJETO, e não só o id, porque quem chama já o tem e porque a
+   * comparação precisa ficar visível aqui dentro: é ela que o teste exerce.
+   */
+  vigente: { id: string } | null;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-overline uppercase text-text-2">Histórico</h3>
+      <ul className="flex flex-col divide-y divide-border">
+        {regras.map((r) => {
+          /*
+           * ⚠️ O SELO É POR `id`, NUNCA POR `validFrom`.
+           *
+           * A comparação por mês marcava DUAS linhas como vigentes assim que
+           * existisse uma correção — a errada e a que a corrigiu dividem o
+           * mesmo mês por construção da D70. A tela dizia que dois preços
+           * diferentes valiam ao mesmo tempo, que é exatamente a ambiguidade
+           * que o modelo existe para não ter.
+           */
+          const eVigente = r.id === vigente?.id;
+          /* Alguém no histórico aponta para esta: ela foi corrigida. */
+          const foiCorrigida = regras.some((o) => o.corrigeId === r.id);
+
+          return (
+            <li
+              key={r.id}
+              data-testid={`linha-${r.id}`}
+              className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2"
+            >
+              <span className="min-w-0 text-small text-text-2">
+                {r.corrigeId ? "correção de" : "desde"} {nomeDoMes(r.validFrom)}
+              </span>
+              {eVigente ? <Badge variant="neutral">vigente</Badge> : null}
+              {/*
+                A corrigida continua na lista, e o selo diz por que ela não vale
+                mais. Sumir com ela apagaria o engano — e é o engano que explica,
+                meses depois, por que um relatório antigo dizia outra coisa (D70).
+              */}
+              {foiCorrigida ? <Badge variant="warning">corrigida</Badge> : null}
+              <span
+                className={`ml-auto text-right text-small tabular-nums ${
+                  foiCorrigida ? "text-muted line-through" : "text-text"
+                }`}
+              >
+                {r.faixas.length === 1 ? money(r.faixas[0]!.unitCents) : `${r.faixas.length} faixas`}
+              </span>
+              {r.note ? (
+                <span className="w-full break-words text-xs text-muted">{r.note}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

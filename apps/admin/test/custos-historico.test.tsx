@@ -1,6 +1,10 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { regraVigenteEm } from "@repo/contracts";
+import {
+  HistoricoDeRegras,
+  type RegraNoHistorico,
+} from "@/app/(admin)/financeiro/custos/_components/historico-de-regras";
 
 /**
  * O HISTÓRICO DE REGRAS NA TELA (Sprint 12, D70).
@@ -18,19 +22,22 @@ import { regraVigenteEm } from "@repo/contracts";
  * existiam usavam meses diferentes, onde a comparação por mês acerta por
  * acaso.
  *
- * O que se prova aqui é a leitura da cadeia, não a aparência: uma vigente só,
- * a corrigida marcada e riscada, e o engano continuando visível.
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ E A PRIMEIRA VERSÃO DESTE ARQUIVO NÃO GUARDAVA A TELA (B292)
+ *
+ * Ela declarava uma `function Historico` local que **reimplementava o `<li>`**,
+ * incluindo a linha onde o defeito morava. Reverter o conserto na página não
+ * acendia teste nenhum — os seis passavam, porque exercitavam a réplica.
+ *
+ * Agora as DUAS peças são de produção: `regraVigenteEm` resolve a cadeia e
+ * `HistoricoDeRegras` é o mesmo componente que a página renderiza. A montagem
+ * abaixo é a mesma de `page.tsx`, e é só isso que o teste dobra.
+ *
+ * Validado por mutação: trocar o `r.id === vigente?.id` do componente por
+ * comparação de `validFrom` reprova este arquivo.
  */
 
 afterEach(cleanup);
-
-interface Regra {
-  id: string;
-  validFrom: string;
-  corrigeId: string | null;
-  note: string | null;
-  faixas: { minQty: number; maxQty: number | null; unitCents: number }[];
-}
 
 const reg = (
   id: string,
@@ -38,7 +45,7 @@ const reg = (
   unitCents: number,
   corrigeId: string | null = null,
   note: string | null = null,
-): Regra => ({
+): RegraNoHistorico => ({
   id,
   validFrom,
   corrigeId,
@@ -46,34 +53,9 @@ const reg = (
   faixas: [{ minQty: 1, maxQty: null, unitCents }],
 });
 
-/**
- * A mesma leitura que a página faz — extraída para o teste poder exercê-la sem
- * um server component `async` que exige sessão.
- *
- * ⚠️ Isto NÃO é uma reimplementação: `regraVigenteEm` é a função de produção, e
- * o que se dobra aqui é só a montagem do `<li>`. Reimplementar a regra tornaria
- * o teste um espelho de si mesmo — a forma do B222.
- */
-function Historico({ regras }: { regras: Regra[] }) {
-  const vigente = regraVigenteEm(regras, "2026-08");
-  return (
-    <ul>
-      {regras.map((r) => {
-        const eVigente = r.id === vigente?.id;
-        const foiCorrigida = regras.some((o) => o.corrigeId === r.id);
-        return (
-          <li key={r.id} data-testid={`linha-${r.id}`}>
-            <span>
-              {r.corrigeId ? "correção de" : "desde"} {r.validFrom}
-            </span>
-            {eVigente ? <span>vigente</span> : null}
-            {foiCorrigida ? <span>corrigida</span> : null}
-            <span>{(r.faixas[0]!.unitCents / 100).toFixed(2).replace(".", ",")}</span>
-          </li>
-        );
-      })}
-    </ul>
-  );
+/** A composição da página: resolve a vigente e entrega ao componente real. */
+function renderHistorico(regras: RegraNoHistorico[], periodo = "2026-08") {
+  return render(<HistoricoDeRegras regras={regras} vigente={regraVigenteEm(regras, periodo)} />);
 }
 
 describe("o histórico com correção", () => {
@@ -86,13 +68,13 @@ describe("o histórico com correção", () => {
    * ⚠️ O DEFEITO EXATO QUE O DONO VIU: dois selos "vigente" na mesma lista.
    */
   it("apenas UMA linha é vigente, mesmo com duas no mesmo mês", () => {
-    render(<Historico regras={comCorrecao} />);
+    renderHistorico(comCorrecao);
 
     expect(screen.getAllByText("vigente")).toHaveLength(1);
   });
 
   it("e a vigente é a CORREÇÃO, não a que ela corrigiu", () => {
-    render(<Historico regras={comCorrecao} />);
+    renderHistorico(comCorrecao);
 
     expect(within(screen.getByTestId("linha-b")).getByText("vigente")).toBeDefined();
     expect(within(screen.getByTestId("linha-a")).queryByText("vigente")).toBeNull();
@@ -104,16 +86,16 @@ describe("o histórico com correção", () => {
    * coisa (D70).
    */
   it("a corrigida continua visível, marcada como corrigida", () => {
-    render(<Historico regras={comCorrecao} />);
+    renderHistorico(comCorrecao);
 
     expect(within(screen.getByTestId("linha-a")).getByText("corrigida")).toBeDefined();
-    expect(within(screen.getByTestId("linha-a")).getByText("0,85")).toBeDefined();
+    expect(within(screen.getByTestId("linha-a")).getByText(/0,85/)).toBeDefined();
     // E a correção NÃO é marcada como corrigida: ninguém a corrigiu ainda.
     expect(within(screen.getByTestId("linha-b")).queryByText("corrigida")).toBeNull();
   });
 
   it("a linha da correção se anuncia como correção, não como 'desde'", () => {
-    render(<Historico regras={comCorrecao} />);
+    renderHistorico(comCorrecao);
 
     expect(within(screen.getByTestId("linha-b")).getByText(/correção de/)).toBeDefined();
     expect(within(screen.getByTestId("linha-a")).getByText(/desde/)).toBeDefined();
@@ -124,11 +106,11 @@ describe("o histórico com correção", () => {
    * vigente. Sem isso, a cadeia com três elos mostraria duas vigentes de novo.
    */
   it("com dois elos de correção, a ponta é a única vigente", () => {
-    render(
-      <Historico
-        regras={[reg("a", "2026-08", 85), reg("b", "2026-08", 86, "a"), reg("c", "2026-08", 88, "b")]}
-      />,
-    );
+    renderHistorico([
+      reg("a", "2026-08", 85),
+      reg("b", "2026-08", 86, "a"),
+      reg("c", "2026-08", 88, "b"),
+    ]);
 
     expect(screen.getAllByText("vigente")).toHaveLength(1);
     expect(within(screen.getByTestId("linha-c")).getByText("vigente")).toBeDefined();
@@ -140,9 +122,45 @@ describe("o histórico com correção", () => {
    * revelava o defeito. Meses diferentes, uma vigente: continua certo.
    */
   it("meses diferentes continuam com uma vigente só", () => {
-    render(<Historico regras={[reg("a", "2026-01", 80), reg("b", "2026-08", 85)]} />);
+    renderHistorico([reg("a", "2026-01", 80), reg("b", "2026-08", 85)]);
 
     expect(screen.getAllByText("vigente")).toHaveLength(1);
     expect(within(screen.getByTestId("linha-b")).getByText("vigente")).toBeDefined();
+  });
+
+  /**
+   * ⚠️ A TRAVA QUE SÓ EXISTE PORQUE O COMPONENTE É DE PRODUÇÃO.
+   *
+   * O mês exibido é quem decide a vigente, e a réplica anterior deixava isso
+   * passar: com regra de janeiro e regra de agosto, olhar MARÇO tem de marcar a
+   * de janeiro. É a mesma leitura que alimenta o relatório do mês.
+   */
+  it("o selo segue o mês exibido, não a regra mais recente da lista", () => {
+    renderHistorico([reg("a", "2026-01", 80), reg("b", "2026-08", 85)], "2026-03");
+
+    expect(within(screen.getByTestId("linha-a")).getByText("vigente")).toBeDefined();
+    expect(within(screen.getByTestId("linha-b")).queryByText("vigente")).toBeNull();
+  });
+
+  /**
+   * Regra multifaixa não imprime preço unitário — imprime a contagem. Citar a
+   * primeira faixa seria a mesma mentira do B296, aqui na lista.
+   */
+  it("regra com mais de uma faixa mostra a contagem, não um preço", () => {
+    renderHistorico([
+      {
+        id: "m",
+        validFrom: "2026-08",
+        corrigeId: null,
+        note: null,
+        faixas: [
+          { minQty: 1, maxQty: 100, unitCents: 33 },
+          { minQty: 101, maxQty: null, unitCents: 22 },
+        ],
+      },
+    ]);
+
+    expect(within(screen.getByTestId("linha-m")).getByText("2 faixas")).toBeDefined();
+    expect(within(screen.getByTestId("linha-m")).queryByText(/0,33/)).toBeNull();
   });
 });

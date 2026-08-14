@@ -42,14 +42,26 @@ export type { RegraDeCustoNaTela } from "@/lib/business-data-access";
  * ═══════════════════════════════════════════════════════════════════════════
  * ⚠️ ESTE ARQUIVO NÃO TEM "EDITAR" NEM "APAGAR", E A AUSÊNCIA É O DESENHO
  *
- * A regra de custo é VERSIONADA. Mudar o custo cria uma linha nova com o mês a
- * partir do qual ela vale; a de agosto fica como está, para sempre. Editar
- * abriria exatamente o buraco que o versionamento fecha — o relatório de
+ * A regra de custo é VERSIONADA: nada aqui sobrescreve nem remove uma linha
+ * gravada. Editar abriria o buraco que o versionamento fecha — o relatório de
  * agosto, já lido e já usado para decidir repasse, passaria a mostrar outro
- * número sem nada indicando que mudou.
+ * número **sem nada indicando que mudou**.
  *
- * O banco concorda: o `zyma_admin` tem `INSERT` e `SELECT`, e nem `UPDATE` nem
- * `DELETE`. A garantia é do GRANT, não da boa vontade deste arquivo.
+ * ⚠️ ISSO NÃO QUER DIZER QUE AGOSTO NUNCA MUDA — E O TEXTO AQUI JÁ AFIRMOU O
+ * CONTRÁRIO (B298). A **D70** abriu o caminho de CORRIGIR: uma linha nova, com
+ * o mesmo `validFrom` da errada e um `corrigeId` apontando para ela. Agosto
+ * passa a valer outro número, sim — a diferença é que a regra revogada
+ * continua na tela, marcada como corrigida, com autor e data na trilha, e a
+ * tela é obrigada a listar quais meses fechados mudam ANTES de salvar. O que o
+ * modelo garante não é imutabilidade do valor; é que **nenhuma mudança
+ * acontece em silêncio**.
+ *
+ * O banco sustenta a metade que lhe cabe: o `zyma_admin` tem `INSERT` e
+ * `SELECT`, e nem `UPDATE` nem `DELETE` — o passado não se apaga. A outra
+ * metade (corrigir só o que existe, no mês certo, uma vez) é conferida NESTE
+ * arquivo, porque depende do que está gravado e nenhum GRANT sabe disso.
+ * ⚠️ Não escreva "a garantia é do GRANT": ela é das duas coisas, e foi
+ * confiar só na primeira que produziu o B291 e o B243.
  *
  * ⚠️ `requireAdminContext()` fica FORA de todo `try/catch`: ele sinaliza a
  * ausência de sessão com `redirect()` (exceção de controle do Next), e engoli-la
@@ -166,11 +178,24 @@ export async function salvarCustoAction(
      * "erro interno" convidaria a tentar de novo uma operação que já aconteceu.
      */
     if (error instanceof RegraDeCustoJaExisteError) {
+      /*
+       * ⚠️ A ORIENTAÇÃO MUDOU COM A D70 (B294).
+       *
+       * O texto dizia "crie uma regra a partir do mês seguinte" — que era a
+       * saída ANTES de existir correção, e que sob a D70 é o conselho errado:
+       * ele deixa o mês errado como está, que é exatamente o desfecho que a
+       * decisão existe para evitar. Mensagem de erro que ensina o caminho
+       * vencido é pior que mensagem que só recusa, porque é seguida.
+       *
+       * O diálogo já detecta o mês ocupado e vira correção sozinho, então este
+       * 409 hoje só alcança corrida entre dois admins (ou duplo-clique): a
+       * instrução certa é reabrir e deixar a tela oferecer a correção.
+       */
       return {
         ok: false,
         code: "conflict",
         error:
-          "Já existe uma regra deste custo valendo a partir desse mês. Para corrigir, crie uma regra a partir do mês seguinte.",
+          "Já existe uma regra deste custo neste mês — outra pessoa pode ter acabado de gravá-la. Feche e abra o formulário de novo: com o mês já ocupado, ele passa a oferecer a correção da regra existente, que é o caminho para mudar um mês que já valia.",
       };
     }
     await capturarFalha("[admin] salvarCusto falhou", error, {

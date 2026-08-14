@@ -281,12 +281,32 @@ export function regraVigenteEm<T extends RegraCorrigivel>(
  * A conta é feita até o mês CORRENTE: o que vem depois ainda não foi lido por
  * ninguém, e listar dezoito meses futuros afogaria a informação que importa.
  *
- * Cada item diz o que o mês tinha ANTES — `null` para "nada", que é o caso em
- * que a escrita está preenchendo vazio e não substituindo nada.
+ * Cada item diz o que o mês tinha ANTES.
  */
 export interface MesAfetado {
   periodo: string;
-  /** O que valia antes. `null` = o mês não tinha regra nenhuma. */
+  /**
+   * O mês JÁ tinha regra. É isto — e não `antesCents` — que separa "substituir
+   * o que já valia" de "preencher vazio".
+   *
+   * ⚠️ OS DOIS CAMPOS EXISTEM SEPARADOS DE PROPÓSITO (B296). Enquanto a tela
+   * separava os dois casos por `antesCents !== null`, um mês coberto por regra
+   * MULTIFAIXA — que não tem um preço unitário só para citar — teria de ser
+   * anunciado como mês vazio para não mentir o valor, e aí a tela diria
+   * "nenhum relatório muda de valor" sobre um mês que muda. Trocar uma mentira
+   * de centavo por uma mentira de consequência é pior negócio.
+   */
+  tinhaRegra: boolean;
+  /**
+   * Quanto o mês custava por unidade, em centavos — para citar entre
+   * parênteses no aviso.
+   *
+   * `null` em dois casos DIFERENTES, e por isso ele não serve para classificar:
+   * o mês não tinha regra, ou tinha uma regra de MAIS DE UMA FAIXA. No segundo
+   * caso não existe "o preço do mês": o preço dependeu do volume, e citar a
+   * primeira faixa afirmaria um número que só vale se o volume caiu nela.
+   * `ASSINATURA_DIGITAL` é exatamente a chave modelada com faixas.
+   */
   antesCents: number | null;
 }
 
@@ -307,7 +327,10 @@ export function mesesAfetados<T extends RegraCorrigivel & { faixas: Faixa[] }>(
     if (antes !== null && antes.validFrom > novoValidFrom) continue;
     afetados.push({
       periodo: cursor,
-      antesCents: antes ? (antes.faixas[0]?.unitCents ?? null) : null,
+      tinhaRegra: antes !== null,
+      /* Uma faixa só ⇒ existe UM preço para citar. Mais de uma ⇒ não existe. */
+      antesCents:
+        antes !== null && antes.faixas.length === 1 ? (antes.faixas[0]?.unitCents ?? null) : null,
     });
   }
   return afetados;

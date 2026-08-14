@@ -28,6 +28,7 @@ import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { salvarCustoAction } from "@/lib/actions/costs";
 import { EditorDeFaixas, type LinhaDeFaixa } from "./editor-de-faixas";
+import { money, nomeDoMes } from "./formato";
 
 /**
  * Definir um custo a partir de um mês (Sprint 12).
@@ -62,20 +63,6 @@ export interface RegraConhecida {
   corrigeId: string | null;
   faixas: Faixa[];
 }
-
-const MES_LONGO = new Intl.DateTimeFormat("pt-BR", {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-function nomeDoMes(periodo: string): string {
-  const [ano, mes] = periodo.split("-").map(Number) as [number, number];
-  const t = MES_LONGO.format(new Date(Date.UTC(ano, mes - 1, 1)));
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-
-const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 export function CustoDialog({
   chave,
@@ -124,8 +111,15 @@ export function CustoDialog({
    * entre ler o aviso e clicar em salvar outro admin pode ter mexido.
    */
   const afetados = mesesAfetados(regras, validFrom, mesCorrente());
-  const substituindo = afetados.filter((m) => m.antesCents !== null);
-  const preenchendo = afetados.filter((m) => m.antesCents === null);
+  /*
+   * ⚠️ A SEPARAÇÃO É POR `tinhaRegra`, NUNCA POR `antesCents` (B296).
+   *
+   * `antesCents` é `null` tanto para "não havia regra" quanto para "havia, mas
+   * com faixas" — e usá-lo aqui mandava o segundo caso para o texto tranquilo
+   * ("nenhum relatório muda de valor") sobre meses que mudam.
+   */
+  const substituindo = afetados.filter((m) => m.tinhaRegra);
+  const preenchendo = afetados.filter((m) => !m.tinhaRegra);
 
   /*
    * A regra ORIGINAL daquele mês, se existir: é ela que uma correção corrige.
@@ -294,8 +288,19 @@ export function CustoDialog({
                 <strong>
                   {substituindo.length} mês(es) já fechado(s) mudam de valor:
                 </strong>{" "}
+                {/*
+                  ⚠️ O PARÊNTESE SÓ APARECE QUANDO EXISTE UM PREÇO A CITAR.
+                  Regra de mais de uma faixa não tem "o preço do mês" — ele
+                  dependeu do volume. Citar a primeira faixa afirmava um número
+                  que só valia se o volume tivesse caído nela (B296), e a chave
+                  modelada com faixas é justamente a da assinatura digital.
+                */}
                 {substituindo
-                  .map((m) => `${nomeDoMes(m.periodo)} (era ${BRL.format(m.antesCents! / 100)})`)
+                  .map((m) =>
+                    m.antesCents === null
+                      ? nomeDoMes(m.periodo)
+                      : `${nomeDoMes(m.periodo)} (era ${money(m.antesCents)})`,
+                  )
                   .join(", ")}
                 .
               </AlertDescription>

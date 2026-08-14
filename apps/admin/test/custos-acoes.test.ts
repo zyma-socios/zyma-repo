@@ -392,6 +392,17 @@ describe("salvar a regra de custo", () => {
     // A mensagem orienta, em vez de só recusar — e não vaza o erro do Prisma.
     expect(r.error.length).toBeGreaterThan(20);
     expect(r.error).not.toMatch(/P2002|constraint/i);
+    /*
+     * ⚠️ E A ORIENTAÇÃO PRECISA SER A DA D70 (B294).
+     *
+     * O texto anterior mandava "criar uma regra a partir do mês seguinte" — o
+     * caminho que deixa o mês errado como está, que é justamente o desfecho que
+     * a decisão existe para evitar. Afrouxar esta asserção para "tem mais de 20
+     * caracteres" deixa o conselho vencido voltar sem acender nada, e mensagem
+     * de erro é seguida: ela é instrução, não decoração.
+     */
+    expect(r.error).toMatch(/corre[çc]ão|corrigi/i);
+    expect(r.error).not.toMatch(/mês seguinte/i);
   });
 
   it("os PREÇOS vão para a trilha — 'por que subiu 40%' precisa de resposta sem o banco atual", async () => {

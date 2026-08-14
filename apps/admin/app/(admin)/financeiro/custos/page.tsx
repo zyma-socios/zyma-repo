@@ -7,13 +7,14 @@ import {
   type CompanyCostKey,
 } from "@repo/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
-import { Badge } from "@repo/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { getPainelDeCustos, type CustoNaTela } from "@/lib/actions/costs";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import { PageHeader } from "../../_components/page-header";
 import { RetryButton } from "../../clientes/_components/retry-button";
 import { CustoDialog } from "./_components/custo-dialog";
+import { money, nomeDoMes } from "./_components/formato";
+import { HistoricoDeRegras } from "./_components/historico-de-regras";
 
 /**
  * Os custos variáveis da Zyma (Sprint 12).
@@ -33,24 +34,6 @@ import { CustoDialog } from "./_components/custo-dialog";
  */
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Custos variáveis" };
-
-const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const money = (c: number) => BRL.format(c / 100);
-
-const MES = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
-/**
- * ⚠️ A MAIÚSCULA É AQUI, E NÃO NO CSS.
- *
- * `capitalize` do Tailwind maiusculiza TODA palavra: "julho de 2026" virava
- * **"Julho De 2026"**, com o "De" no meio. Medido pelo gate de design, não
- * deduzido (B271). Português tem preposição no meio do nome do mês, e nenhuma
- * classe de CSS sabe disso — quem sabe é quem escreve a string.
- */
-function nomeDoMes(periodo: string): string {
-  const [ano, mes] = periodo.split("-").map(Number) as [number, number];
-  const texto = MES.format(new Date(Date.UTC(ano, mes - 1, 1)));
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
-}
 
 export default async function CustosPage({
   searchParams,
@@ -207,7 +190,14 @@ function Numero({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <dt className="text-overline text-muted">{rotulo}</dt>
+      {/*
+        ⚠️ `uppercase` E `text-text-2` PARA IGUALAR AO `KpiCard` (B276).
+        `text-overline` traz `letter-spacing: 0.08em` — tracking desenhado para
+        caixa alta. Sem o `uppercase` junto, o rótulo saía em caixa normal com
+        espaçamento de caixa alta, e a mesma palavra tinha duas gramáticas a um
+        clique de distância da faixa de KPIs.
+      */}
+      <dt className="text-overline uppercase text-text-2">{rotulo}</dt>
       <dd className={`text-h3 tabular-nums ${valor === null ? "text-muted" : "text-text"}`}>
         {valor ?? "—"}
         {sufixo ? (
@@ -305,53 +295,7 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
           afirmação sem prova, e ninguém consegue responder desde quando.
         */}
         {custo.historico.length > 1 ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-overline text-muted">Histórico</h3>
-            <ul className="flex flex-col divide-y divide-border">
-              {custo.historico.map((r) => {
-                /*
-                 * ⚠️ O SELO É POR `id`, NUNCA POR `validFrom`.
-                 *
-                 * A comparação por mês marcava DUAS linhas como vigentes assim
-                 * que existisse uma correção — a errada e a que a corrigiu
-                 * dividem o mesmo mês por construção da D70. A tela dizia que
-                 * dois preços diferentes valiam ao mesmo tempo, que é
-                 * exatamente a ambiguidade que o modelo existe para não ter.
-                 */
-                const eVigente = r.id === custo.vigente?.id;
-                /* Alguém no histórico aponta para esta: ela foi corrigida. */
-                const foiCorrigida = custo.historico.some((o) => o.corrigeId === r.id);
-
-                return (
-                  <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
-                    <span className="min-w-0 text-small text-text-2">
-                      {r.corrigeId ? "correção de" : "desde"} {nomeDoMes(r.validFrom)}
-                    </span>
-                    {eVigente ? <Badge variant="neutral">vigente</Badge> : null}
-                    {/*
-                      A corrigida continua na lista, e o selo diz por que ela
-                      não vale mais. Sumir com ela apagaria o engano — e é o
-                      engano que explica, meses depois, por que um relatório
-                      antigo dizia outra coisa (D70).
-                    */}
-                    {foiCorrigida ? <Badge variant="warning">corrigida</Badge> : null}
-                    <span
-                      className={`ml-auto text-right text-small tabular-nums ${
-                        foiCorrigida ? "text-muted line-through" : "text-text"
-                      }`}
-                    >
-                      {r.faixas.length === 1
-                        ? money(r.faixas[0]!.unitCents)
-                        : `${r.faixas.length} faixas`}
-                    </span>
-                    {r.note ? (
-                      <span className="w-full break-words text-xs text-muted">{r.note}</span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+          <HistoricoDeRegras regras={custo.historico} vigente={custo.vigente} />
         ) : null}
       </CardContent>
     </Card>

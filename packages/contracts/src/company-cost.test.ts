@@ -177,6 +177,7 @@ describe("quais meses mudam de valor", () => {
     const r = mesesAfetados([], "2026-06", "2026-08");
 
     expect(r.map((m) => m.periodo)).toEqual(["2026-06", "2026-07", "2026-08"]);
+    expect(r.every((m) => m.tinhaRegra === false)).toBe(true);
     expect(r.every((m) => m.antesCents === null)).toBe(true);
   });
 
@@ -190,10 +191,39 @@ describe("quais meses mudam de valor", () => {
 
     // Todos os três eram cobertos pela regra de janeiro: os três mudam.
     expect(r).toEqual([
-      { periodo: "2026-01", antesCents: 80 },
-      { periodo: "2026-02", antesCents: 80 },
-      { periodo: "2026-03", antesCents: 80 },
+      { periodo: "2026-01", tinhaRegra: true, antesCents: 80 },
+      { periodo: "2026-02", tinhaRegra: true, antesCents: 80 },
+      { periodo: "2026-03", tinhaRegra: true, antesCents: 80 },
     ]);
+  });
+
+  /**
+   * ⚠️ A TRAVA DO B296, E ELA GUARDA A CLASSIFICAÇÃO, NÃO O CENTAVO.
+   *
+   * Regra de MAIS DE UMA FAIXA não tem "o preço do mês" — ele dependeu do
+   * volume, e citar a primeira faixa afirmava um número que só valia se o
+   * volume tivesse caído nela. Mas o mês MUDA do mesmo jeito, e é por isso que
+   * `tinhaRegra` existe separado: enquanto a tela classificava por
+   * `antesCents !== null`, zerar o preço mandaria este mês para o texto que
+   * diz "nenhum relatório muda de valor" — trocando uma mentira de centavo por
+   * uma mentira de consequência.
+   */
+  it("regra MULTIFAIXA: o mês muda, mas não há um preço único a citar", () => {
+    const multifaixa = {
+      id: "m",
+      validFrom: "2026-01",
+      corrigeId: null,
+      faixas: [faixa(1, 100, 33), faixa(101, null, 22)],
+    };
+
+    const r = mesesAfetados([multifaixa], "2026-01", "2026-02");
+
+    expect(r).toEqual([
+      { periodo: "2026-01", tinhaRegra: true, antesCents: null },
+      { periodo: "2026-02", tinhaRegra: true, antesCents: null },
+    ]);
+    // O que NÃO pode acontecer: o mês ser lido como vazio.
+    expect(r.some((m) => !m.tinhaRegra)).toBe(false);
   });
 
   /**
@@ -205,6 +235,7 @@ describe("quais meses mudam de valor", () => {
     const r = mesesAfetados([reg("a", "2026-03", 90)], "2026-01", "2026-05");
 
     expect(r.map((m) => m.periodo)).toEqual(["2026-01", "2026-02"]);
+    expect(r.every((m) => m.tinhaRegra === false)).toBe(true);
     expect(r.every((m) => m.antesCents === null)).toBe(true);
   });
 

@@ -189,18 +189,37 @@ describe("aria-describedby", () => {
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * 3. 🔴 O FOCO — o achado que motivou este arquivo (WCAG 2.4.3)
+ * 3. O FOCO — o achado que motivou este arquivo (WCAG 2.4.3)
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("gestão de foco", () => {
   /**
-   * 🔴 Ir de DUAS faixas para UMA desmonta TODOS os botões de remover
+   * ✅ **B260, fechado em `8f29521`.**
+   *
+   * Ir de DUAS faixas para UMA desmonta TODOS os botões de remover
    * (`porFaixa && linhas.length > 1`), inclusive aquele que acabou de ser
-   * acionado e que está com o foco. O navegador devolve o foco ao `<body>`:
-   * a pessoa perde o lugar no formulário e a próxima tabulação recomeça do topo
-   * do documento.
+   * acionado e que está com o foco. Sem destino, o foco caía no `<body>` e a
+   * próxima tabulação recomeçava do topo do documento. O conserto manda o foco
+   * para "Acrescentar faixa": o controle que continua existindo, fica logo
+   * abaixo, e é a ação inversa da que acabou de acontecer.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ⚠️ ESTE TESTE AFIRMAVA O DEFEITO, E SOBREVIVEU 40 MINUTOS AO CONSERTO
+   *
+   * Ele nasceu em `89e7e7a` documentando o B260 como aberto
+   * (`expect(document.activeElement).toBe(document.body)`), e `8f29521`
+   * corrigiu o B260 sem apagá-lo. O que manteve a suíte verde foi uma CORRIDA:
+   * o conserto move o foco dentro de um `requestAnimationFrame`, e a asserção
+   * lia `document.activeElement` sem esperar por ele. Medido com sonda de 25
+   * rodadas: **12 vezes o foco já estava em "Acrescentar faixa" (teste
+   * reprovava) e 13 vezes ainda no `<body>` (teste passava)**.
+   *
+   * Ou seja: ele passava exatamente quando o conserto NÃO tinha surtido efeito.
+   * Trava invertida é pior que trava ausente — ela reprova quem consertar de
+   * novo e absolve quem quebrar. Duas leituras da mesma suíte discordarem é o
+   * sintoma; a causa é asserção sem `waitFor` sobre efeito assíncrono.
    */
-  it("remover a penúltima faixa deixa o foco órfão no body", async () => {
+  it("removendo a penúltima faixa, o foco vai para 'Acrescentar faixa'", async () => {
     const u = userEvent.setup();
     render(
       <EditorVivo
@@ -218,9 +237,18 @@ describe("gestão de foco", () => {
 
     await u.click(botoes[1]!);
 
-    // sobra uma faixa -> nenhum botão de remover -> foco no body
+    // Sobra uma faixa, e ela não é removível: os dois botões saíram juntos.
     expect(screen.queryAllByRole("button", { name: /remover/i })).toHaveLength(0);
-    expect(document.activeElement).toBe(document.body);
+
+    /* ⚠️ `waitFor` NÃO É ENFEITE: o destino é escolhido num
+       `requestAnimationFrame`, e ler sem esperar foi o que produziu a corrida
+       descrita acima. */
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /acrescentar faixa/i }),
+      );
+    });
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   /**
