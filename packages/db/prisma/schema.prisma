@@ -2021,6 +2021,81 @@ enum LedgerCategory {
   OUTRO
 }
 
+/// Qual custo variável a regra descreve (Sprint 12).
+enum CompanyCostKey {
+  /// Custo médio de uma consulta com IA. Substitui `ADMIN_AVG_COST_CENTS_PER_CONSULT`.
+  IA_POR_CONSULTA
+  /// Custo de uma assinatura digital no PSC contratado. Cobrado POR FAIXA de volume.
+  ASSINATURA_DIGITAL
+}
+
+/// Quanto um custo variável VALIA, a partir de quando (Sprint 12).
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// ⚠️ VERSIONADO POR PERÍODO, E ISSO É O PONTO INTEIRO DO MODELO
+///
+/// A tentação é guardar UM valor e editá-lo. Isso reescreveria o passado em
+/// silêncio: mudar o custo da IA em outubro faria o relatório de agosto — já
+/// lido, já usado para decidir repasse — passar a mostrar outro número, sem
+/// nada indicando que ele mudou. Num painel que três sócios usam para se
+/// acertar, história que se reescreve sozinha é a pior classe de erro, porque
+/// ninguém desconfia de um número que sempre esteve ali.
+///
+/// Cada mudança nasce como LINHA NOVA, com o período a partir do qual vale. O
+/// relatório de um mês procura a regra vigente NAQUELE mês, e meses fechados
+/// ficam fechados.
+///
+/// Sem `tenantId`: catálogo comercial GLOBAL, mesma família do `PlanPricing` e
+/// do `CompanyLedgerEntry` — logo sem RLS. E como o `CompanyLedgerEntry`, o
+/// `zyma_app` não tem acesso NENHUM, nem leitura: quanto a Zyma paga por
+/// consulta não é assunto do runtime da clínica.
+model CompanyCostRule {
+  id  String         @id @default(cuid())
+  key CompanyCostKey
+
+  /// "2026-08" — a partir de qual mês esta regra vale. Mesmo formato do período
+  /// do Financeiro e do `UsageCounter`, para os três casarem.
+  validFrom String
+
+  /// Por que mudou. Texto livre: daqui a um ano "por que o custo subiu 40%?" é
+  /// a pergunta que a linha precisa responder sozinha.
+  note String?
+
+  createdByAdminId String
+  createdAt        DateTime @default(now())
+
+  faixas CompanyCostTier[]
+
+  /// Duas regras para a mesma chave no mesmo mês seria ambiguidade sobre
+  /// dinheiro: qual delas o relatório usaria?
+  @@unique([key, validFrom])
+  @@index([key, validFrom])
+}
+
+/// Uma faixa de volume de uma regra de custo (Sprint 12).
+///
+/// ⚠️ PREÇO ÚNICO É UMA FAIXA SÓ — e é por isso que não existem dois mecanismos.
+///
+/// O custo da IA é um número; o da assinatura digital varia por volume mensal
+/// (decisão do dono, 14/08/2026, e o PSC ainda pode mudar). Modelar os dois
+/// separadamente daria duas telas, dois contratos e duas chances de divergir.
+/// Uma tabela de faixas com UMA linha é exatamente um preço fixo.
+model CompanyCostTier {
+  id     String          @id @default(cuid())
+  ruleId String
+  rule   CompanyCostRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  /// Quantidade mínima da faixa, inclusiva. A primeira faixa começa em 1.
+  minQty Int
+  /// Máxima, inclusiva. `null` = "daí para cima" — a última faixa, sempre aberta.
+  maxQty Int?
+  /// Preço UNITÁRIO nesta faixa, em centavos.
+  unitCents Int
+
+  @@unique([ruleId, minQty])
+  @@index([ruleId])
+}
+
 /// De onde o lançamento veio. `STRIPE` é o único que não passou por humano — e
 /// é por isso que só ele tem `externalRef`.
 enum LedgerSource {

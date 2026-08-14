@@ -101,6 +101,18 @@ const TABELAS_SO_LEITURA: {
       "A QUINTA, e a mais irônica: a RLS isola por tenant, mas a linha de suspensão É do tenant — então RLS não salva. Com escrita, o runtime da clínica SUSPENSA poderia apagar a própria suspensão e voltar a usar o app. Quem impede é a ausência de INSERT/UPDATE/DELETE, não a policy. Leitura o app PRECISA: é ela que alimenta o gate de suspensão (D66) e a exceção do export (D65).",
   },
   {
+    tabela: "CompanyCostRule",
+    semLeitura: true,
+    porque:
+      "Custos variáveis da Zyma (Sprint 12). Mesma classe do CompanyLedgerEntry: quanto a empresa paga por consulta não é assunto do runtime da clínica. A OITAVA vez que o ALTER DEFAULT PRIVILEGES morde, e a terceira em que nem SELECT pode ficar.",
+  },
+  {
+    tabela: "CompanyCostTier",
+    semLeitura: true,
+    porque:
+      "As faixas de volume da regra de custo. Sem a regra elas não dizem nada, mas o preço unitário sozinho já é margem exposta — e o app nunca precisou de nenhum dos dois.",
+  },
+  {
     tabela: "CompanyLedgerEntry",
     semLeitura: true,
     porque:

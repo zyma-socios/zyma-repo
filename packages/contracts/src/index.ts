@@ -33,6 +33,9 @@ export * from "./financeiro";
  * errado, e o import errado aqui mistura o dinheiro dos clientes com o nosso.
  */
 export * from "./company-ledger";
+/* Os custos variáveis da própria Zyma (Sprint 12) — vizinhos do livro-caixa
+   acima, e pela mesma razão longe do `financeiro` da clínica. */
+export * from "./company-cost";
 export * from "./legal";
 export * from "./contact";
 export * from "./support";

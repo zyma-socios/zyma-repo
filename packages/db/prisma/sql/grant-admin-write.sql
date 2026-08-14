@@ -269,3 +269,18 @@ GRANT UPDATE ("voidedAt", "voidReason") ON "CompanyLedgerEntry" TO zyma_admin;
 -- o que estornar — se o valor estiver errado, o conserto é lançar a correção,
 -- que é como se corrige repasse na vida real.
 GRANT SELECT, INSERT ON "PartnerPayout" TO zyma_admin;
+
+-- ----------------------------------------------------------------------------
+-- CUSTOS VARIÁVEIS (Sprint 12) — INSERT, nunca UPDATE.
+--
+-- A regra de custo é VERSIONADA: mudar o custo cria uma linha nova com o mês a
+-- partir do qual ela vale. Dar UPDATE aqui abriria exatamente o buraco que o
+-- versionamento existe para fechar — editar a linha de agosto faria o relatório
+-- de agosto passar a mostrar outro número, sem nada indicando que mudou.
+--
+-- Sem DELETE pelo mesmo motivo: apagar a regra de um mês fechado deixaria
+-- aquele mês sem custo nenhum, e o relatório voltaria a dizer "indisponível"
+-- para um período que já foi lido e usado.
+-- ----------------------------------------------------------------------------
+GRANT SELECT, INSERT ON "CompanyCostRule" TO zyma_admin;
+GRANT SELECT, INSERT ON "CompanyCostTier" TO zyma_admin;
