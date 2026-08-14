@@ -2390,7 +2390,8 @@
         "acessibilidade"
       ],
       "gates_razao": "Escrita nova de catálogo comercial (mesma família do PlanPricing) e número que decide dinheiro.",
-      "progress": "review",
+      "progress": "in_progress",
+      "progress_historico": "review → in_progress em 14/08/2026 pelo `evaluator`, sobre `dev` @ `0fb1264`. NÃO virou `done`: a cadeia de correções da D70 não chega ao Início nem ao detalhe do cliente (B290 🔴, provado por execução — 85 onde a tela de custos mostra 120), o `corrigeId` chega do cliente sem conferência no servidor (B291 🔴), e os quatro gates auditaram `3d1e41c`, uma árvore ANTERIOR à D70 inteira (B295). A metade visível da D70 e a aritmética das faixas PASSAM. Ver `avaliacao_evaluator`.",
       "release": "pos-beta",
       "contrato_do_psc_conforme_o_dono": {
         "quando": "2026-08-14",
@@ -2442,7 +2443,57 @@
           "Os 🟡 e 🔵 de design que sobraram (B270, B273–B278) e os 🔵 de segurança (B243–B246) — nenhum bloqueia, e vários já foram fechados na rodada.",
           "⚠️ Antes da produção: as TRÊS migrations do sprint (`20260814020000`, `20260814030000` e a `20260814010000` do sprint 9) pelo caminho manual, MAIS o `grant-admin-write.sql` reaplicado — as linhas do `zyma_admin` não viajam pela migration."
         ]
-      }
+      },
+      "avaliacao_evaluator": {
+        "quando": "2026-08-14",
+        "agente": "evaluator",
+        "arvore": "branch `dev`, commit `0fb1264`",
+        "veredito": "🔴 **NÃO merece `done`** — `review` volta a `in_progress`. O sprint não tem campo `features`/`acceptance_criteria` (o sprint 9 tem), então a avaliação rodou contra `escopo` (5 itens), `restricoes_inegociaveis` (3) e `pendencia_da_D70` (4). Das cinco partes do escopo, **4 passam** e **1 reprova** (as três telas NÃO leem a mesma fonte depois de uma correção). As três restrições inegociáveis passam. Da D70, dois dos quatro pontos passam, um tem buraco de borda e um NÃO foi feito. Dois 🔴 novos (B290, B291), cinco 🟡 (B292–B295, B298) e dois 🔵 (B296, B297).",
+        "como_foi_rodado": "Suítes na árvore limpa: `apps/admin` **910 ✓**, `@repo/contracts` **420 ✓**, `packages/ui` **77 ✓** — os três números da `gates_resultado` conferem. Três sondas próprias, escritas, executadas e **apagadas depois**: (a) `custoDeConsultaNoPeriodo` com cadeia de correção, com dublê fiel que lê `where` e `orderBy` e não inventa desempate entre `validFrom` iguais → falhou com `expected 85 to be 120`; (b) `SalvarCustoSchema` e `regraVigenteEm` com `corrigeId` de outro mês → aceito, cadeia partida, único parcial contornado; (c) **render real** do `CustoDialog` de produção com a prop `regras` preenchida → os três avisos da D70 aparecem. Mais varredura provando que nenhum teste renderiza `custos/page.tsx`.",
+        "passou": [
+          "**Escopo 1 — tela dos custos com trilha de quem mudou e quando**: `/financeiro/custos` existe como sub-rota, `finance.cost_rule_set` grava autor, chave, `validFrom`, preços, `corrigeId` e `mesesAfetados` na MESMA transação da regra e das faixas; trilha que falha desfaz tudo (executado).",
+          "**Escopo 2 — custo de IA como valor único editável, substituindo a env**: a regra do banco ganha da env e a env vira ponte declarada (`vemDaEnv`), com o aviso na tela.",
+          "**Escopo 3 — assinatura digital em TABELA DE FAIXAS**: `FaixasSchema` recusa buraco, sobreposição, última faixa fechada e lista vazia, dizendo ONDE; `precoUnitario` é preço da faixa em que o volume caiu, não progressivo. A aritmética resistiu às bordas.",
+          "**Escopo 4 — indicador de custo MEDIDO ao lado do estimado, com a diferença visível**: `custoMedidoPorUnidade` = recarga ÷ consultas por competência, estornado fora; a diferença sai em pontos percentuais COM as palavras 'acima'/'abaixo do estimado'.",
+          "**Restrição 1 — a estimativa NUNCA inventa número**: sem regra e sem env, `centavos` é `null` e a tela diz 'indisponível', não zero (executado).",
+          "**Restrição 2 — medido e estimado SEPARADOS e rotulados**: três `<dt>`/`<dd>` distintos ('Estimado', 'Medido', 'Diferença'), nunca fundidos.",
+          "**Restrição 3 — mês sem recarga não vira R$ 0,00**: `gastoCents <= 0` devolve `null`, e a tela distingue TRÊS ausências (sem recarga e sem consulta · sem recarga · sem consulta).",
+          "**D70 — a tela mostra antes de salvar**: provado por RENDER do componente de produção com histórico preenchido — 'Isto é uma correção', 'N mês(es) já fechado(s) mudam de valor (era R$ 0,85)' e, sem histórico, nenhum dos dois.",
+          "**D70 — corrigir cria linha nova sem apagar**: `create` com `corrigeId`, GRANT sem `UPDATE`/`DELETE`, único parcial `WHERE corrigeId IS NULL`, e a corrigida continua na tela marcada e riscada.",
+          "**D70 — os meses afetados são calculados no SERVIDOR e gravados na trilha**: `salvarCustoAction` refaz o cálculo sobre `regrasDeCustoParaCalculo()` e grava a lista em `metadata.mesesAfetados` (executado). A separação `readRegrasDeCusto` × `regrasDeCustoParaCalculo` evita a linha de 'visualizou' que ninguém visualizou."
+        ],
+        "reprova": [
+          "**B290 🔴 — escopo 5, 'as três telas passam a ler a MESMA fonte'**: passam a ler a mesma TABELA, não o mesmo valor. `custoDeConsultaNoPeriodo` resolve por `orderBy validFrom desc` + `take: 1` e não percorre a cadeia de `corrigeId`; `getPainelDeCustos` usa `regraVigenteEm` e percorre. Com agosto corrigido de 85¢ para 120¢, a tela de custos mostra R$ 1,20 e o Início/detalhe do cliente devolvem 85. É a mesma classe do defeito do selo que o dono achou, sobrevivendo no caminho que decide margem e repasse.",
+          "**B291 🔴 — a borda da D70**: `corrigeId` vem do cliente e o servidor não confere existência, `key` nem `validFrom`. O schema aceita corrigir agosto com `validFrom` de novembro; a cadeia parte e o índice único parcial fica contornável, porque ele só vale `WHERE corrigeId IS NULL`.",
+          "**B295 🟡 — gate sobre árvore anterior**: os quatro relatórios auditam `3d1e41c`; a D70 (migration `20260814030000`, FK, único parcial, `corrigeId` na borda, blocos novos de tela) entrou depois, em `46e97be`. O veredito registrado no arquivo do `verificar-seguranca` continua 🔴 REPROVA e não há rerun. Pela REGRA 2 do AGENTS.md o campo `gates_resultado` desta SPEC não substitui o arquivo. Os dois 🔴 acima caíram exatamente nessa superfície não auditada.",
+          "**B292 🟡 — a regressão do dono não tem trava**: `custos-historico.test.tsx` reimplementa o `<li>` do histórico dentro do próprio teste, incluindo a linha que continha o defeito. Nenhum teste do repositório renderiza `custos/page.tsx`, então reverter a correção do selo não acende nada.",
+          "**B293 🟡 — sobrou um quarto dublê que decide sozinho**: o `companyCostRule.findMany` de `custos-acoes.test.ts` tipa `orderBy?: unknown` e nunca o lê; o ramo sem `where` — o que `regrasDeCustoParaCalculo` usa — devolve na ordem de inserção. A `licao_do_sprint` vale para dois dos três arquivos, não para este.",
+          "**B294 🟡 — texto vencido pela D70 (regra do B124)**: a mensagem de conflito manda 'crie uma regra a partir do mês seguinte', que sob a D70 deixa o mês errado errado; e o teste fixa o texto vencido numa asserção cujo nome promete 'a saída'.",
+          "**B298 🟡 — `pendencia_da_D70` item 4 NÃO foi feito**: dos quatro docblocks que prometiam que o passado não se reescreve, só o de `company-cost.ts` foi corrigido. Sobraram o de `costs.ts` ('a de agosto fica como está, para sempre') e — pior — a `DialogDescription` de `custo-dialog.tsx`, que é COPY DE INTERFACE dizendo 'Isto não altera o que já passou' poucas linhas acima do alerta obrigatório que diz quais meses fechados mudam de valor. O operador lê as duas afirmações opostas no momento da decisão. E a copy vencida está travada por um teste cujo nome a consagra (`custos-editor.test.tsx:269`)."
+        ],
+        "nao_bloqueia": "B296 (o 'era R$ X' do aviso usa a primeira faixa, não o preço do volume do mês — a lista de QUAIS meses, que é o que a D70 exige, está certa) e B297 (B240 e B242 continuam marcados 'aberto' no BUGS.md embora fechados no código).",
+        "pendente_do_dono": [
+          "**A conferência no navegador continua sem executor de agente.** Sem sessão autenticada (2FA TOTP, sem autocadastro) nenhum agente abre `/financeiro/custos`. Ficaram sem execução: leitor de tela real, foco visível renderizado, zoom 200%/400%, teclado virtual sobre o diálogo e o `<input type=\"month\">` em Safari iOS/Firefox (B278b). O dono já achou por essa via o defeito do selo — é a terceira vez no épico.",
+          "**O que confirmar quando repetir a conferência**: configurar uma regra, CORRIGI-LA, e comparar o número da tela de custos com o do Início e o do detalhe do cliente no MESMO mês. É o B290 visível a olho nu.",
+          "**Continuam abertas do contrato do PSC**: o percentual do excedente, se dá para assinar vários documentos de uma vez, e a troca de modelo de cobrança acima de 40 mil assinaturas/mês.",
+          "**Fora do sprint**: a cap de 100 KB na exportação de documentos, que é o que sustenta o modelo de uma dimensão só."
+        ],
+        "nota_de_processo": "⚠️ Durante esta avaliação a árvore foi MODIFICADA por outra sessão — `packages/db/prisma/schema.prisma` ganhou o model `CompanyCashBalance` (sprint 13) entre duas leituras de `git status`. É a QUARTA ocorrência da classe B212/B213, e a segunda a atingir um agente que estava avaliando em vez de implementar. A modificação foi deixada intacta e não afeta as sondas (rodaram em `apps/admin` e `packages/contracts`), mas os números de suíte acima valem para a árvore como estava às 15:33."
+      },
+      "acceptance_criteria": [
+        "Definir o custo de IA na tela faz o Início, o detalhe do cliente e a aba de custos mostrarem o MESMO número — provado por leitura das três, não por inspeção do código.",
+        "Corrigir a regra de agosto faz as três telas mostrarem o valor CORRIGIDO em agosto. (Este critério nasceu do B290: a correção chegava a uma tela e não às outras.)",
+        "A regra de agosto não muda quando entra uma regra de novembro.",
+        "Sem regra configurada e sem a variável de ambiente, a estimativa é 'indisponível' — nunca zero, nunca um número inventado.",
+        "O custo MEDIDO e o ESTIMADO aparecem separados e rotulados, com a diferença dita em palavras ('acima'/'abaixo do estimado').",
+        "Mês sem recarga, mês sem consulta e mês sem os dois produzem TRÊS frases diferentes — nenhuma delas R$ 0,00.",
+        "Tabela de faixas com buraco, com sobreposição ou com a última fechada é recusada dizendo ONDE está o problema.",
+        "Salvar uma regra que alcança meses já fechados MOSTRA quais mudam, com o valor que eles tinham, antes de salvar.",
+        "Corrigir cria linha nova: a errada continua visível, marcada, e apenas UMA linha do histórico é a vigente.",
+        "A tela de custos não pode ser aberta sem deixar rastro (`finance.costs_viewed`), e salvar não produz linha de 'visualizou'.",
+        "⚠️ Sem executor automatizado (exige sessão): conferência em 375px, tema escuro, leitor de tela, zoom 200%."
+      ],
+      "gap_de_spec_registrado": "⚠️ Estes critérios foram escritos DEPOIS da implementação, em 14/08/2026, porque o sprint 12 nasceu sem `acceptance_criteria` — o evaluator avaliou contra `escopo` + `restricoes_inegociaveis` e registrou o gap. É o SEGUNDO sprint deste épico a voltar do evaluator por isso. Critério escrito depois é melhor que nenhum, e é pior que critério escrito antes: ele tende a descrever o que foi feito em vez do que era preciso. Antes de girar o ciclo de novo, vale o `product-manager` na abertura do sprint 13."
     },
     {
       "id": 13,
