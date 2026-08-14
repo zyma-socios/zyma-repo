@@ -2317,7 +2317,7 @@
       "nome": "Resolver acesso sem abrir o banco (onda 2 da D63)",
       "descricao": "Ver os membros de uma clínica (nome, e-mail, papel, e-mail verificado, último acesso), reenviar verificação, disparar o reset de senha pelo fluxo QUE JÁ EXISTE, e listar convites pendentes. Tudo dentro de /clientes/[tenantId], sem rota nova.",
       "origem": "docs/DESIGN-ADMIN.md §A2 — essa é a FONTE, inclusive do que NÃO fazer. A D63 destravou a onda 2 em 09/08/2026, e o sprint 8 registrou que ela não entrava lá ('é sprint próprio'). Prompt de execução escrito pelo product-manager e trazido pelo dono em 13/08.",
-      "progress": "pending",
+      "progress": "archived",
       "release": false,
       "risco": "alto",
       "risco_razao": "O painel passa a ler dado pessoal de TODO profissional de TODAS as clínicas, e a disparar ação sobre a conta deles. É exposição nova e permanente, e a D63 admite que aqui a parede deixa de ser de BANCO e vira de PROCEDIMENTO — que afrouxa com o tempo.",
@@ -2349,7 +2349,17 @@
       "gates_razao": "O piso ESCALA para full por dois motivos somados: dado pessoal cross-tenant e ação sobre a conta de terceiro. Alvos obrigatórios do gate: que NÃO existe caminho de leitura sem motivo (provado por teste, não pela UI); que nenhuma resposta vaza coluna fora das cinco; que nenhuma ação devolve, grava ou loga credencial.",
       "o_teste_que_nao_pode_sumir": "A exigência de motivo é a única coisa que segura a parede de procedimento da D63 — e é a peça mais fácil de 'simplificar' numa refatoração futura. O teste que reprova a leitura SEM motivo precisa de um comentário dizendo por que ele existe, senão ele morre numa limpeza e ninguém percebe.",
       "coder_agent_id": "fullstack-developer",
-      "branch_sugerida": "feat/admin-s11-acesso (base dev)"
+      "branch_sugerida": "feat/admin-s11-acesso (base dev)",
+      "arquivamento": {
+        "quando": "2026-08-14",
+        "decisao_do_dono": "Arquivado — mas o VALOR foi reconhecido, não descartado.",
+        "palavras_do_dono": "\"acho interessante ter esse controle de cada médico de cada clínica, é interessante\"",
+        "⚠️_o_que_arquivado_NAO_significa": "Não significa 'concluímos que não serve'. Significa que a exposição é permanente e a dor ainda não existe: o produto não está no ar, o B1 que motivou o sprint já foi corrigido, e a causa real daquele relato era outra (conta verificada via Google). Quem ler isto daqui a seis meses precisa saber que a decisão foi de MOMENTO, não de mérito — arquivo sem essa distinção é como uma boa ideia morre por interpretação.",
+        "gatilho_continua_valendo": "O primeiro chamado REAL de acesso, ou o go-live — o que vier primeiro.",
+        "caminho_barato_quando_voltar": "A metade de LEITURA PURA (e-mail verificado + convites pendentes) resolve o caso que originou o sprint, não tem ação sobre conta de ninguém, e dispensa criar o `lastLoginAt` — que é a parte que cresce o trabalho, porque exige migration na tabela de auth e escrita no caminho de login de TODO usuário.",
+        "sugestao_de_carona": "Essa metade cabe junto do sprint 14 (histórico de cobrança do cliente): as duas mexem em `/clientes/[tenantId]` e as duas são leitura sobre um cliente. Uma migration de auth a menos, e uma rodada de gate a menos.",
+        "pendencia_que_nao_expira": "🔴 A D63 autoriza QUATRO colunas e o §A2 pede CINCO — a quinta é `e-mail verificado`, justamente a que teria encerrado o B1. Antes de descongelar, a D63 precisa ser EMENDADA. Decisão dizendo uma coisa e código fazendo outra é como a próxima pessoa conclui que a decisão não vale."
+      }
     },
     {
       "id": 12,
