@@ -326,6 +326,26 @@ describe("DRE e DFC na mesma tela", () => {
     expect(screen.getAllByText(/nenhum lançamento neste mês/i)).toHaveLength(2);
   });
 
+  /**
+   * ⚠️ A ENTRADA PARA OS CUSTOS DIVIDE A LINHA COM A NAVEGAÇÃO DE MÊS.
+   *
+   * Ela nasceu como link solto ocupando uma faixa inteira da página, e o dono
+   * apontou em 14/08/2026: espaço vertical demais para um destino visitado uma
+   * vez por trimestre, numa tela que ele já achou densa.
+   *
+   * Em 375px o rótulo some e sobra o ícone — por isso o nome acessível vem do
+   * `aria-label`, e não do texto. Trava contra o conserto óbvio-e-errado de
+   * "esconder o texto" sem dar nome ao controle: quem usa leitor de tela
+   * encontraria um botão sem nome nenhum.
+   */
+  it("a entrada para os custos tem nome acessível que sobrevive ao texto sumir", () => {
+    render(<Painel dados={dados()} />);
+
+    const atalho = screen.getByRole("link", { name: /custos variáveis/i });
+    expect(atalho.getAttribute("href")).toBe("/financeiro/custos");
+    expect(atalho.getAttribute("aria-label")).toBe("Custos variáveis");
+  });
+
   it("o mês navegado vai para a URL — um mês específico é compartilhável", () => {
     render(<Painel dados={dados()} />);
 

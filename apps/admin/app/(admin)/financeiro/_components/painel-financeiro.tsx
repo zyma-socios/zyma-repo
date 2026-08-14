@@ -7,6 +7,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
+import { Button } from "@repo/ui/button";
 import { KpiCard, KpiGrid } from "../../_components/kpi-card";
 import type { PainelFinanceiro } from "@/lib/actions/finance";
 import { RelatorioCard, money } from "./relatorio-card";
@@ -82,42 +83,62 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
         das movimentações, que são estado local — ver o docblock de
         `movimentacoes.tsx` para a régua entre os dois.
       */}
-      <nav
-        aria-label="Mês do relatório"
-        className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3"
-      >
-        <LinkDeMes href={`/financeiro?periodo=${anterior}`} rotulo={`Ir para ${nomeDoMes(anterior)}`}>
-          <ChevronLeft aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
-          <span className="capitalize sm:hidden">{mesCurto(anterior)}</span>
-          <span className="hidden capitalize sm:inline">{nomeDoMes(anterior)}</span>
-        </LinkDeMes>
+      <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
+        <nav
+          aria-label="Mês do relatório"
+          className="flex min-w-0 items-center gap-2 sm:gap-3"
+        >
+          <LinkDeMes
+            href={`/financeiro?periodo=${anterior}`}
+            rotulo={`Ir para ${nomeDoMes(anterior)}`}
+          >
+            <ChevronLeft aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+            <span className="capitalize sm:hidden">{mesCurto(anterior)}</span>
+            <span className="hidden capitalize sm:inline">{nomeDoMes(anterior)}</span>
+          </LinkDeMes>
 
-        <span className="text-small font-semibold capitalize text-text">
-          {nomeDoMes(periodo)}
-        </span>
+          <span className="text-small font-semibold capitalize text-text">
+            {nomeDoMes(periodo)}
+          </span>
 
-        <LinkDeMes href={`/financeiro?periodo=${proximo}`} rotulo={`Ir para ${nomeDoMes(proximo)}`}>
-          <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
-          <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
-          <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
-        </LinkDeMes>
-      </nav>
+          <LinkDeMes
+            href={`/financeiro?periodo=${proximo}`}
+            rotulo={`Ir para ${nomeDoMes(proximo)}`}
+          >
+            <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
+            <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
+            <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+          </LinkDeMes>
+        </nav>
 
-      {/*
-        A entrada para os custos variáveis mora AQUI, junto da navegação, e não
-        na faixa de ações do cabeçalho: aquela faixa já bateu no limite de
-        largura uma vez — o título era desenhado por cima do primeiro botão
-        entre 640 e 668px — e um quarto controle a reabriria.
+        {/*
+          ⚠️ A ENTRADA PARA OS CUSTOS É INLINE, e não uma linha própria.
 
-        E é navegação, não ação: leva a outra tela em vez de mudar esta.
-      */}
-      <Link
-        href="/financeiro/custos"
-        className="inline-flex min-h-11 items-center gap-1 self-start rounded-sm text-small text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
-        <SlidersHorizontal aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
-        Custos variáveis
-      </Link>
+          A primeira versão era um link solto ocupando uma faixa inteira da
+          página — desperdício de espaço vertical numa tela que o dono já achou
+          densa, para um destino que se visita uma vez por trimestre.
+
+          Aqui ela divide a linha com a navegação de mês, e as duas convivem
+          porque uma é curta: em 375px o rótulo some e sobra o ícone (com
+          `aria-label`, que é o nome acessível que sobrevive ao texto sumir), e
+          o alvo continua com 44px.
+
+          E não foi para a faixa de ações do cabeçalho porque aquela já bateu no
+          limite de largura uma vez — o título era desenhado por cima do
+          primeiro botão entre 640 e 668px, e um quarto controle a reabriria.
+        */}
+        <Button
+          asChild
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-11 shrink-0 sm:h-9"
+        >
+          <Link href="/financeiro/custos" aria-label="Custos variáveis">
+            <SlidersHorizontal aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+            <span className="hidden sm:inline">Custos variáveis</span>
+          </Link>
+        </Button>
+      </div>
 
       {/*
         ⚠️ `KpiCard`/`KpiGrid` DO SPRINT 5, e não uma cópia local.
