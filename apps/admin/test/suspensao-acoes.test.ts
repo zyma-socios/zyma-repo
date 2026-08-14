@@ -485,9 +485,30 @@ describe("Stripe fora NO MEIO da suspensão", () => {
       expect(h.auditoria.filter((l) => l.action === "tenant.suspension_partial")).toHaveLength(0);
     });
 
+    /**
+     * ⚠️ O FIXTURE DESTE TESTE ESTAVA INCOMPLETO, E FOI POR AÍ QUE O DEFEITO
+     * ATRAVESSOU DOIS SPRINTS.
+     *
+     * Ele montava o erro só com `type: "StripePermissionError"` e `statusCode`,
+     * SEM `rawType`. O SDK real manda os três: um 403 de chave restrita chega
+     * como `{type:"StripePermissionError", rawType:"invalid_request_error",
+     * statusCode:403}`. Com o `rawType` presente, o `switch` de
+     * `classificarErroStripe` decidia primeiro e devolvia `"invalid"` — e as
+     * duas funções que existem só para NOMEAR a permissão que falta começam com
+     * `if (erro.kind !== "auth") return erro`.
+     *
+     * Ou seja: o teste passava, e a garantia que ele diz provar não existia em
+     * produção. Dublê incompleto é pior que dublê ausente, porque ele
+     * TRANQUILIZA. Achado por execução contra o SDK real, por dois caminhos
+     * independentes (B172).
+     */
     it("a chave restrita sem permissão NOMEIA `subscriptions.write` no log", async () => {
       h.handlers.set("subscriptions.update", async () => {
-        throw erroStripe({ type: "StripePermissionError", statusCode: 403 });
+        throw erroStripe({
+          type: "StripePermissionError",
+          rawType: "invalid_request_error",
+          statusCode: 403,
+        });
       });
 
       await suspendTenantAction(suspender());

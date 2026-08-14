@@ -155,8 +155,34 @@ function classificarErroStripe(error: unknown): StripeAdminErrorKind {
     case "authentication_error":
       return "auth";
     case "invalid_request_error":
-      // 404 do REST com `invalid_request_error` e sem `code` acontece; o status
-      // é mais confiável que a ausência do código.
+      /*
+       * ⚠️ O 403 DE PERMISSÃO CHEGA AQUI, E ESTE `case` JÁ O ENGOLIU UMA VEZ.
+       *
+       * Chave restrita SEM a permissão não produz `authentication_error`: o
+       * Stripe responde `StripePermissionError`, com `rawType`
+       * `invalid_request_error` e `statusCode` 403. Como este `case` devolvia
+       * `"invalid"` para tudo que não fosse 404, o `return` acontecia ANTES das
+       * checagens de `type === "StripePermissionError"` (l. abaixo) e de
+       * `statusCode === 403` — elas eram inalcançáveis para o caminho que mais
+       * importa.
+       *
+       * O estrago não era teórico: as duas funções que existem só para NOMEAR a
+       * permissão que falta (`invoices.read` na leitura de fatura,
+       * `subscriptions.write` na suspensão) começam com `if (erro.kind !==
+       * "auth") return erro`. Classificado como `"invalid"`, o erro saía
+       * genérico — e a promessa registrada no `AGENTS.md` de que a primeira
+       * suspensão real diria qual campo do dashboard falta não se cumpria.
+       *
+       * 401 é chave ERRADA; 403 é chave certa com escopo de menos. São os dois
+       * erros que este painel mais vai ver antes da produção, e o segundo é o
+       * único que o código consegue explicar. Os dois status entram aqui porque
+       * o 401 também chega com `rawType` de `invalid_request_error` em parte
+       * das respostas. Achado por execução contra o SDK real (B172), por dois
+       * caminhos independentes na mesma noite.
+       *
+       * O status é mais confiável que a ausência de `code` também no 404.
+       */
+      if (e.statusCode === 401 || e.statusCode === 403) return "auth";
       return e.statusCode === 404 ? "not_found" : "invalid";
     case "idempotency_error":
       return "idempotencia";

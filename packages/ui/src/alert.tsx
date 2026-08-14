@@ -17,13 +17,28 @@ const alertVariants = cva(
   },
 );
 
+/**
+ * ⚠️ `ref` É PROP NORMAL AQUI (React 19), e ela existe por um motivo de uso.
+ *
+ * `role="alert"` faz o leitor de tela FALAR a mensagem — e só isso. Num diálogo
+ * rolável, quem apertou o botão do rodapé continua vendo o rodapé, com o erro
+ * fora da viewport: o botão parece não ter feito nada. Os formulários do
+ * financeiro focam este elemento depois de `setErro` justamente para o erro
+ * chegar a quem enxerga também, e sem a `ref` isso não tinha como ser feito.
+ *
+ * `tabIndex={-1}` fica com o call-site: nem todo alerta precisa receber foco, e
+ * um alerta focável na ordem de tabulação seria ruído.
+ */
 export function Alert({
   className,
   variant,
+  ref,
   ...props
-}: React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants>) {
+}: React.HTMLAttributes<HTMLDivElement> &
+  VariantProps<typeof alertVariants> & { ref?: React.Ref<HTMLDivElement> }) {
   return (
     <div
+      ref={ref}
       role="alert"
       className={cn(alertVariants({ variant }), className)}
       {...props}

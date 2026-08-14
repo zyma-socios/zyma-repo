@@ -1,0 +1,29 @@
+-- ============================================================================
+-- Receita de contrato fechado FORA do Stripe (decisão do dono, 14/08/2026).
+-- ============================================================================
+--
+-- SQL escrito à MÃO, pelo mesmo motivo das anteriores: o `migrate diff` recusa
+-- a URL desta conexão (Accelerate), e apontar shadow database é proibido por
+-- hook desde 07/08/2026, depois de o banco ter sido apagado exatamente assim.
+--
+-- ── POR QUE UMA CATEGORIA NOVA, E NÃO SOLTAR A `ASSINATURA` ──
+--
+-- O sprint 9 fechou a `ASSINATURA` para lançamento manual, e a razão continua
+-- de pé: aquele número existe para BATER com o que o Stripe cobrou, e ele só
+-- bate enquanto ninguém puder digitá-lo. Uma linha digitada ali faria o
+-- relatório divergir da fatura sem deixar rastro de qual das duas está certa.
+--
+-- Contrato fechado por fora é outra coisa: é receita de verdade, não tem
+-- fatura no Stripe para conferir, e ficar de fora do relatório seria mentira
+-- por omissão num painel que decide repasse entre sócios. A saída é uma porta
+-- própria — `CONTRATO_DIRETO` entra à mão, `ASSINATURA` não —, e a lista já
+-- mostra a origem de cada linha.
+--
+-- ⚠️ `ADD VALUE` NÃO É REVERSÍVEL no PostgreSQL: não existe `DROP VALUE` num
+-- enum. Se um dia a categoria tiver de sair, o caminho é criar o tipo novo,
+-- migrar as linhas e trocar a coluna. É por isso que este arquivo não tem
+-- "down" — e por isso a decisão de acrescentar valor a enum é decisão de
+-- verdade, não ajuste.
+-- ----------------------------------------------------------------------------
+
+ALTER TYPE "LedgerCategory" ADD VALUE IF NOT EXISTS 'CONTRATO_DIRETO';

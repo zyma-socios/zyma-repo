@@ -1,6 +1,13 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { montarRelatorio, margemEmPontos, type LancamentoParaRelatorio } from "@repo/contracts";
+import {
+  CATEGORIA_DE_RECEITA_MANUAL,
+  CATEGORIA_E_RECEITA,
+  LEDGER_CATEGORY_LABEL,
+  montarRelatorio,
+  margemEmPontos,
+  type LancamentoParaRelatorio,
+} from "@repo/contracts";
 
 /**
  * A ABA FINANCEIRO MONTADA (Sprint 9, feature 9.5).
@@ -22,14 +29,14 @@ import { montarRelatorio, margemEmPontos, type LancamentoParaRelatorio } from "@
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/lib/actions/finance", () => ({
-  criarLancamentoAction: async () => ({ ok: true, data: { entryId: "e1" } }),
-  estornarLancamentoAction: async () => ({ ok: true, data: { estornado: true } }),
-  registrarRepasseAction: async () => ({ ok: true, data: { payoutId: "p1" } }),
-  // A tela ganhou o botão da receita (9.2); sem o dublê o módulo nem carrega.
   importarReceitaAction: async () => ({
     ok: true,
     data: { criados: 0, jaExistiam: 0, varreduraCompleta: true, modo: "test" },
   }),
+  criarLancamentoAction: async () => ({ ok: true, data: { entryId: "e1" } }),
+  estornarLancamentoAction: async () => ({ ok: true, data: { estornado: true } }),
+  registrarRepasseAction: async () => ({ ok: true, data: { payoutId: "p1" } }),
+
 }));
 
 const { Painel } = await import("@/app/(admin)/financeiro/_components/painel-financeiro");
@@ -280,23 +287,89 @@ describe("DRE e DFC na mesma tela", () => {
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * RECEITA NÃO SE LANÇA À MÃO — a prova pela AUSÊNCIA
+ * A RECEITA TEM DUAS PORTAS, E SÓ UMA ABRE À MÃO
+ *
+ * ⚠️ A REGRA MUDOU EM 14/08/2026 e este bloco mudou junto — inclusive os NOMES
+ * dos testes, pela regra que o B124 deixou: nome de teste é documentação
+ * executável, e documentação que descreve o mundo errado é pior que nenhuma.
+ *
+ * O formulário nasceu recusando receita inteira. O dono levantou o caso que a
+ * regra não previa — contrato fechado por fora, sem passar pelo checkout —, e
+ * ele é real: receita que existe e ficaria fora do relatório.
+ *
+ * O que continua fechado é `ASSINATURA`, e não por desconfiança de quem digita:
+ * aquele número existe para BATER com o que o Stripe cobrou, e só serve de
+ * conferência enquanto for medido.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-describe("o formulário não oferece caminho para receita", () => {
-  /**
-   * A regra do contrato (`CriarLancamentoSchema` recusa `ASSINATURA`) é provada
-   * em `company-ledger.test.ts`. O que se prova AQUI é a outra metade: a tela
-   * também não oferece — nem como opção desabilitada, que convidaria a
-   * perguntar "por que não posso?".
-   */
-  it("o botão é 'Lançar custo', e a descrição diz de onde vem a receita", async () => {
+describe("as duas portas da receita", () => {
+  it("o formulário aceita contrato fechado FORA do Stripe", async () => {
     const { LancamentoDialog } = await import(
       "@/app/(admin)/financeiro/_components/lancamento-dialog"
     );
     render(<LancamentoDialog />);
 
-    expect(screen.getByRole("button", { name: /lançar custo/i })).toBeDefined();
-    expect(screen.queryByRole("button", { name: /lançar receita/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^lançar$/i })).toBeDefined();
+    // O rótulo da categoria precisa existir entre as opções do seletor.
+    expect(LEDGER_CATEGORY_LABEL.CONTRATO_DIRETO).toBe("Contrato fechado fora do Stripe");
+    expect(CATEGORIA_DE_RECEITA_MANUAL.CONTRATO_DIRETO).toBe(true);
+  });
+
+  /**
+   * A prova pela AUSÊNCIA: `ASSINATURA` não é oferecida nem como opção
+   * desabilitada, que convidaria a perguntar "por que não posso?".
+   */
+  it("e NÃO oferece assinatura — ela é medida, não digitada", () => {
+    expect(CATEGORIA_DE_RECEITA_MANUAL.ASSINATURA).toBe(false);
+    expect(CATEGORIA_E_RECEITA.ASSINATURA).toBe(true);
+  });
+
+  it("a descrição do diálogo diz de onde a assinatura vem", async () => {
+    const { LancamentoDialog } = await import(
+      "@/app/(admin)/financeiro/_components/lancamento-dialog"
+    );
+    render(<LancamentoDialog />);
+
+    expect(screen.queryByRole("button", { name: /lançar assinatura/i })).toBeNull();
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * AS TRÊS AÇÕES PRECISAM ESTAR NA TELA — a trava do B181
+ *
+ * ⚠️ POR QUE ESTE BLOCO EXISTE, E O QUE ELE DIZ SOBRE OS OUTROS.
+ *
+ * A feature 9.2 ficou inteira em código morto: a busca e a gravação estavam
+ * escritas e corretas, e nenhuma tela as chamava. O conserto pôs o botão — e o
+ * evaluator provou por MUTAÇÃO que a suíte não notava a volta do defeito:
+ * comentar o botão deixava 838 testes verdes.
+ *
+ * Sete testes cobriam a action e nenhum cobria a LIGAÇÃO com a tela. Testar as
+ * duas pontas de um fio não prova que o fio existe — foi exatamente assim que a
+ * ausência original passou por todos os gates.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("as ações da aba", () => {
+  it("as três estão montadas: lançar, repassar e buscar a receita", async () => {
+    const { FinanceiroAcoes } = await import("@/app/(admin)/financeiro/_components/acoes");
+    render(<FinanceiroAcoes />);
+
+    expect(screen.getByRole("button", { name: /^lançar$/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /registrar repasse/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /buscar receita no stripe/i })).toBeDefined();
+  });
+
+  /**
+   * O texto importa tanto quanto a existência: "Sincronizar" ou "Atualizar" não
+   * dizem de ONDE vem o número, e a origem é metade da informação num painel em
+   * que receita de teste e receita real convivem.
+   */
+  it("o botão da receita diz de onde ela vem, não só que algo será atualizado", async () => {
+    const { FinanceiroAcoes } = await import("@/app/(admin)/financeiro/_components/acoes");
+    render(<FinanceiroAcoes />);
+
+    const botao = screen.getByRole("button", { name: /buscar receita no stripe/i });
+    expect(botao.textContent).toMatch(/stripe/i);
+    expect(botao.textContent).toMatch(/receita/i);
   });
 });

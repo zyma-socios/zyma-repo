@@ -1992,6 +1992,14 @@ enum LedgerEntryKind {
 enum LedgerCategory {
   /// Receita de assinatura (vem do Stripe, faturas pagas).
   ASSINATURA
+  /// Receita de contrato fechado FORA do Stripe — lançada à mão, de propósito.
+  ///
+  /// Decisão do dono em 14/08/2026. A categoria é separada da `ASSINATURA` por
+  /// um motivo só: `ASSINATURA` é o número que precisa BATER com o que o Stripe
+  /// cobrou, e ele só bate enquanto ninguém puder digitá-lo. Contrato fechado
+  /// por fora é receita de verdade e precisa entrar no relatório — mas por uma
+  /// porta que não estraga a conferência da outra.
+  CONTRATO_DIRETO
   /// Recarga de crédito de IA — o caso que originou o modelo.
   IA_RECARGA
   /// Crédito de assinatura ICP-Brasil (BRy).

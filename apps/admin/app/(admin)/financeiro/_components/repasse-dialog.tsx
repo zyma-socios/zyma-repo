@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Users } from "lucide-react";
 import { centavosDeTexto } from "@repo/contracts";
@@ -37,11 +37,14 @@ import { registrarRepasseAction } from "@/lib/actions/finance";
 const hojeEmSaoPaulo = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 
+type Campo = "socio" | "valor" | "data";
+
 export function RepasseDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
+  const [erroCampo, setErroCampo] = useState<Partial<Record<Campo, string>>>({});
 
   const [socio, setSocio] = useState("");
   const [valor, setValor] = useState("");
@@ -52,13 +55,42 @@ export function RepasseDialog() {
   const valorId = useId();
   const dataId = useId();
   const notaId = useId();
+  const alertaRef = useRef<HTMLDivElement>(null);
 
   const centavos = centavosDeTexto(valor);
+
+  const idDoCampo: Record<Campo, string> = { socio: socioId, valor: valorId, data: dataId };
+  /** A ordem VISUAL — e ela decide qual erro leva o foco. */
+  const ORDEM: Campo[] = ["socio", "valor", "data"];
+
+  /**
+   * O FOCO VAI ATE O ERRO. O `Alert` tem `role="alert"` e o leitor de tela
+   * FALA — mas a mensagem entra no topo de um dialogo rolavel, e quem apertou
+   * "Registrar" esta no rodape: ve o botao nao fazer nada. Mesma conclusao do
+   * `announcement-editor`.
+   */
+  function focarPrimeiroErro(campos: Partial<Record<Campo, string>>) {
+    const primeiro = ORDEM.find((c) => campos[c] !== undefined);
+    requestAnimationFrame(() => {
+      if (primeiro) document.getElementById(idDoCampo[primeiro])?.focus();
+      else alertaRef.current?.focus();
+    });
+  }
+
+  /** `aria-invalid` + `aria-describedby` juntos — um sem o outro nao serve. */
+  function propsErro(campo: Campo) {
+    const msg = erroCampo[campo];
+    return {
+      "aria-invalid": msg ? (true as const) : undefined,
+      "aria-describedby": msg ? `${idDoCampo[campo]}-erro` : undefined,
+    };
+  }
 
   function onOpenChange(next: boolean) {
     setOpen(next);
     if (!next) {
       setErro(null);
+      setErroCampo({});
       setSocio("");
       setValor("");
       setNota("");
@@ -71,9 +103,24 @@ export function RepasseDialog() {
     // (ver o rodapé) — a guarda faz o papel que ele fazia, sem levar o foco.
     if (isPending) return;
     setErro(null);
+    setErroCampo({});
 
+    /*
+     * VALIDA NO ENVIO, EM VEZ DE NASCER DESABILITADO. Botao inerte e o
+     * antipadrao n. 2 da `padroes-ui`: quem usa leitor de tela encontra um
+     * controle que nao responde e nenhuma explicacao do que falta.
+     */
+    const problemas: Partial<Record<Campo, string>> = {};
+    if (socio.trim().length < 2) problemas.socio = "Diga a quem foi o repasse.";
     if (centavos === null) {
-      setErro("Valor inválido. Use o formato brasileiro, como 1.234,56.");
+      problemas.valor = valor.trim()
+        ? "Nao consegui ler este valor. Use o formato brasileiro, como 1.234,56."
+        : "Informe o valor repassado.";
+    }
+    if (!data) problemas.data = "Escolha a data do repasse.";
+    if (Object.keys(problemas).length > 0 || centavos === null) {
+      setErroCampo(problemas);
+      focarPrimeiroErro(problemas);
       return;
     }
 
@@ -90,13 +137,24 @@ export function RepasseDialog() {
         return;
       }
       setErro(r.error);
+      focarPrimeiroErro({});
     });
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary" size="md" className="w-full sm:w-auto">
+        {/*
+          `h-11` NO CELULAR: `size="md"` sozinho da 40px e o piso de toque do
+          projeto e 44. A receita ja existe em `coupon-editor.tsx`; esta tela
+          repetia o call-site sem ela.
+        */}
+        <Button
+          type="button"
+          variant="secondary"
+          size="md"
+          className="h-11 w-full sm:h-10 sm:w-auto"
+        >
           <Users aria-hidden className="size-4" strokeWidth={1.5} />
           Registrar repasse
         </Button>
@@ -112,7 +170,7 @@ export function RepasseDialog() {
 
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           {erro ? (
-            <Alert variant="destructive">
+            <Alert variant="destructive" ref={alertaRef} tabIndex={-1}>
               <CircleAlert aria-hidden />
               <AlertDescription>{erro}</AlertDescription>
             </Alert>
@@ -134,8 +192,14 @@ export function RepasseDialog() {
               value={socio}
               onChange={(e) => setSocio(e.target.value)}
               maxLength={80}
-              disabled={isPending}
+              aria-busy={isPending}
+              {...propsErro("socio")}
             />
+            {erroCampo.socio ? (
+              <p id={`${socioId}-erro`} className="text-xs text-danger">
+                {erroCampo.socio}
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -149,17 +213,24 @@ export function RepasseDialog() {
               onChange={(e) => setValor(e.target.value)}
               placeholder="1.234,56"
               inputMode="decimal"
-              disabled={isPending}
-              aria-describedby={`${valorId}-ajuda`}
+              aria-busy={isPending}
+              aria-invalid={erroCampo.valor ? true : undefined}
+              aria-describedby={erroCampo.valor ? `${valorId}-erro` : `${valorId}-ajuda`}
             />
-            <p id={`${valorId}-ajuda`} className="text-xs text-muted">
-              {centavos === null
-                ? "Formato brasileiro: 1.234,56"
-                : `Vai registrar ${new Intl.NumberFormat("pt-BR", {
-                    style: "currency",
-                    currency: "BRL",
-                  }).format(centavos / 100)}`}
-            </p>
+            {erroCampo.valor ? (
+              <p id={`${valorId}-erro`} className="text-xs text-danger">
+                {erroCampo.valor}
+              </p>
+            ) : (
+              <p id={`${valorId}-ajuda`} className="text-xs text-muted">
+                {centavos === null
+                  ? "Formato brasileiro: 1.234,56"
+                  : `Vai registrar ${new Intl.NumberFormat("pt-BR", {
+                      style: "currency",
+                      currency: "BRL",
+                    }).format(centavos / 100)}`}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -183,8 +254,14 @@ export function RepasseDialog() {
               required
               value={data}
               onChange={(e) => setData(e.target.value)}
-              disabled={isPending}
+              aria-busy={isPending}
+              {...propsErro("data")}
             />
+            {erroCampo.data ? (
+              <p id={`${dataId}-erro`} className="text-xs text-danger">
+                {erroCampo.data}
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -194,7 +271,7 @@ export function RepasseDialog() {
               value={nota}
               onChange={(e) => setNota(e.target.value)}
               maxLength={280}
-              disabled={isPending}
+              aria-busy={isPending}
               placeholder="Pró-labore de agosto, distribuição do 1º semestre…"
             />
           </div>
@@ -206,12 +283,22 @@ export function RepasseDialog() {
               "Registrando…" nunca é lido. Ver a nota irmã no
               `lancamento-dialog.tsx`.
             */}
+            {/*
+              "Cancelar" existe porque o "X" do dialogo e `absolute` DENTRO do
+              conteiner de rolagem: em 375px, quem chega ao rodape nao o ve
+              mais. Sobrava `Esc` (nao existe em celular) ou tocar no overlay
+              (ninguem descobre).
+            */}
             <Button
-              type="submit"
+              type="button"
+              variant="ghost"
               size="md"
-              loading={isPending}
-              disabled={centavos === null || socio.trim().length < 2}
+              className="h-11 sm:h-10"
+              onClick={() => onOpenChange(false)}
             >
+              Cancelar
+            </Button>
+            <Button type="submit" size="md" className="h-11 sm:h-10" loading={isPending}>
               Registrar
             </Button>
           </DialogFooter>

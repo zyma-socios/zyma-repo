@@ -87,6 +87,8 @@ const h = vi.hoisted(() => ({
   /** O que a varredura de faturas do Stripe devolve — ou explode. */
   varredura: { faturas: [] as unknown[], varreduraCompleta: true },
   falhaNoStripe: null as Error | null,
+  /** Sabotagem: o teto de chamadas recusa. */
+  tetoEstourado: false,
   seq: 0,
 }));
 
@@ -103,9 +105,13 @@ vi.mock("@/lib/admin-context", () => ({
     adminUser: { id: "adm_1", email: "socio@zyma.app", name: "Sócio", twoFactorEnabled: true },
   }),
 }));
-/** O teto de escrita não é o assunto aqui — ele tem teste próprio no painel. */
+/**
+ * O teto passa por um interruptor em vez de ser sempre `true`: a importação é a
+ * única action do financeiro cujo custo é de REDE EXTERNA, e o teste dela
+ * precisa provar que o teto barra antes de o Stripe ser chamado.
+ */
 vi.mock("@/lib/rate-limit", () => ({
-  rateLimit: () => true,
+  rateLimit: () => !h.tetoEstourado,
   ADMIN_COUPON_WRITE_LIMIT: { max: 10, windowMs: 300_000 },
   ADMIN_COUPON_LIST_LIMIT: { max: 120, windowMs: 60_000 },
   ADMIN_COUPON_RECONCILE_LIMIT: { max: 12, windowMs: 60_000 },
@@ -335,6 +341,7 @@ beforeEach(() => {
   h.consumoDeIa = 0;
   h.varredura = { faturas: [], varreduraCompleta: true };
   h.falhaNoStripe = null;
+  h.tetoEstourado = false;
   h.seq = 0;
 });
 
@@ -741,6 +748,48 @@ describe("importar a receita pela tela", () => {
     if (r.ok) throw new Error("falha foi engolida");
     expect(r.error).not.toContain("ECONNRESET");
     expect(r.error).toContain("Nenhum lançamento foi criado");
+    expect(h.db.entradas).toHaveLength(0);
+  });
+
+  /**
+   * ⚠️ A TRAVA QUE FALTAVA — E É POR ELA QUE O DEFEITO PASSOU.
+   *
+   * As três outras escritas do financeiro têm este teste desde o primeiro dia;
+   * a importação não tinha. Sem ele, `importarReceitaDoStripe` gravava o
+   * livro-caixa e SÓ DEPOIS a trilha, fora de transação: trilha que falhasse
+   * deixava a receita gravada sem autor, e a tela dizia "Nenhum lançamento foi
+   * criado" — a pior combinação possível, porque a frase é falsa e quem clicar
+   * de novo vê "0 novos, N já estavam" sem ter como distinguir de sucesso.
+   *
+   * Era inerte enquanto a 9.2 era código morto. O commit que ligou o botão
+   * acordou o defeito, e a rerodada do gate de segurança o pegou (B173/B175).
+   */
+  it("trilha que falha DESFAZ a importação — receita não entra sem autor", async () => {
+    h.varredura = { faturas: [fatura()], varreduraCompleta: true };
+    h.falhaAuditoria = new Error("trilha indisponível");
+
+    const r = await importarReceitaAction();
+
+    expect(r.ok).toBe(false);
+    expect(h.db.entradas).toHaveLength(0);
+    expect(h.db.auditoria).toHaveLength(0);
+  });
+
+  /**
+   * O teto aqui não é a defesa contra duplicata — quem impede isso é o índice
+   * único no banco. Ele existe para o botão não virar torneira de cota do
+   * Stripe, e é a única action do financeiro cujo custo é de rede externa.
+   */
+  it("tem teto próprio: estourado, nem chega a falar com o Stripe", async () => {
+    h.varredura = { faturas: [fatura()], varreduraCompleta: true };
+    h.falhaNoStripe = new Error("não deveria ser chamado");
+    h.tetoEstourado = true;
+
+    const r = await importarReceitaAction();
+
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("teto não foi aplicado");
+    expect(r.code).toBe("rate_limit");
     expect(h.db.entradas).toHaveLength(0);
   });
 

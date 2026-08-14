@@ -5,6 +5,7 @@ import { getPainelFinanceiro } from "@/lib/actions/finance";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import { PageHeader } from "../_components/page-header";
 import { RetryButton } from "../clientes/_components/retry-button";
+import { FinanceiroAcoes } from "./_components/acoes";
 import { Painel } from "./_components/painel-financeiro";
 
 /**
@@ -52,9 +53,24 @@ export default async function FinanceiroPage({
 
   return (
     <div className="flex flex-col gap-6">
+      {/*
+        ⚠️ AS AÇÕES MORAM NO `PageHeader`, e não numa faixa solta.
+
+        A primeira versão pendurou os dois diálogos num `<div>` ao lado da
+        navegação de mês: o cabeçalho ficava só com título, e a linha de baixo
+        acumulava NAVEGAR e AGIR — dois gestos diferentes disputando a mesma
+        faixa. O `PageHeader` tem slot `actions` desde o sprint 5, e as outras
+        cinco telas do painel usam; esta era a exceção (achado do gate).
+
+        As três estão num componente próprio (`_components/acoes.tsx`) porque
+        esta página é um server component `async` que exige sessão — intestável
+        em jsdom. A trava que impede a busca de receita de virar código morto de
+        novo precisa RENDERIZAR as ações, e é ele que dá o alvo.
+      */}
       <PageHeader
         title="Financeiro"
         description="Quanto entrou, quanto saiu e quanto sobrou — da Zyma, não das clínicas."
+        actions={<FinanceiroAcoes />}
       />
 
       {resultado.ok ? (

@@ -4,10 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { KpiCard, KpiGrid } from "../../_components/kpi-card";
 import type { PainelFinanceiro } from "@/lib/actions/finance";
 import { RelatorioCard, money } from "./relatorio-card";
-import { ImportarReceitaButton } from "./importar-receita-button";
-import { LancamentoDialog } from "./lancamento-dialog";
 import { ListaDeLancamentos } from "./lista-de-lancamentos";
-import { RepasseDialog } from "./repasse-dialog";
 
 /**
  * A aba Financeiro da Zyma (Sprint 9, feature 9.5).
@@ -60,7 +57,10 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
     <div className="flex flex-col gap-6">
       {/* Navegação de mês. Links, não estado: a URL é o período, e um mês
           específico precisa ser compartilhável entre os sócios. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Só a navegação de mês: as AÇÕES subiram para o `PageHeader`, onde o
+          resto do painel as põe. Navegar e agir são gestos diferentes e não
+          disputam mais a mesma faixa (achado do gate de design). */}
+      <div className="flex flex-col gap-3">
         <nav aria-label="Mês do relatório" className="flex flex-wrap items-center gap-3">
           <LinkDeMes href={`/financeiro?periodo=${anterior}`}>← {nomeDoMes(anterior)}</LinkDeMes>
           <span className="text-small font-semibold capitalize text-text">
@@ -68,17 +68,6 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
           </span>
           <LinkDeMes href={`/financeiro?periodo=${proximo}`}>{nomeDoMes(proximo)} →</LinkDeMes>
         </nav>
-        {/* As escritas da tela, em grade no mobile — o mesmo padrão que o
-            detalhe do cliente adotou depois da conferência do dono em 375px.
-            O botão da receita ocupa a linha inteira porque o resultado dele é
-            uma FRASE que nasce embaixo, e não caberia numa meia-coluna. */}
-        <div className="grid w-full grid-cols-2 items-start gap-3 sm:flex sm:w-auto sm:gap-2">
-          <LancamentoDialog />
-          <RepasseDialog />
-          <div className="col-span-2 sm:col-auto">
-            <ImportarReceitaButton />
-          </div>
-        </div>
       </div>
 
       {/*
@@ -194,10 +183,13 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
               {repasses.map((r) => (
                 <li
                   key={r.id}
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3"
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-3"
                 >
-                  <span className="break-words text-small text-text">{r.partner}</span>
-                  <span className="flex items-center gap-3">
+                  <span className="min-w-0 break-words text-small text-text">{r.partner}</span>
+                  {/* `ml-auto` em vez de `justify-between`: com um item na linha,
+                      `space-between` alinha à esquerda e a coluna de dinheiro
+                      dança entre as linhas (achado do gate de design). */}
+                  <span className="ml-auto flex items-center gap-3">
                     <span className="text-xs tabular-nums text-muted">{DIA.format(r.paidAt)}</span>
                     <span className="text-small tabular-nums text-text">
                       {money(r.amountCents)}

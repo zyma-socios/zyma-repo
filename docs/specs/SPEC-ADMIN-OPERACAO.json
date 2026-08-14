@@ -189,6 +189,17 @@
       "consequencia_registrada": "⚠️ A ESCOLHA DA RECEITA HERDA A MESMA ESPERA DA SUSPENSÃO. A conta Stripe de produção não existe (pendência estrutural do AGENTS.md, travada pelo cadastro de CNPJ), e a chave restrita vai precisar de UMA PERMISSÃO NOVA — leitura de faturas — que se soma à de `subscriptions.write` já pendente. Em dev funciona, porque a chave é a `sk_test_` completa. Consequência de desenho, não de configuração: a tela é OBRIGADA a dizer quando o número veio de modo de TESTE, reusando o selo test/live que o sprint 4 já criou. Painel financeiro mostrando receita de teste sem avisar é o pior tipo de número errado — o que ninguém desconfia.",
       "visibilidade": "Visível a todo AdminUser, coerente com a D67: hoje é uma conta só, e papéis separariam a pessoa dela mesma. O gate de segurança FICA NO PISO (não escala para full). ⚠️ A DIV1 continua registrada e o gatilho dela continua sendo a primeira pessoa não-sócia com conta — se isso acontecer, esta aba é a primeira que precisa de papel.",
       "dono": "Zyma (13/08/2026)"
+    },
+    {
+      "id": "D69",
+      "titulo": "Receita de contrato fechado FORA do Stripe entra à mão — em categoria própria",
+      "decisao": "Existe uma segunda categoria de receita, `CONTRATO_DIRETO`, que É lançada à mão. `ASSINATURA` continua fechada para digitação e segue vindo só das faturas pagas do Stripe.",
+      "razao": "Pedido do dono em 14/08/2026: \"talvez possamos fechar contratos por fora que não necessitem do Stripe\". A regra original da D68 — receita não se digita — previa um mundo em que toda receita passa pelo checkout, e esse mundo não é o real. Receita que existe e fica de fora do relatório é mentira por omissão, e num painel que decide repasse entre sócios ela custa o mesmo que número inventado.",
+      "por_que_categoria_separada_e_nao_soltar_a_ASSINATURA": "Porque as duas não têm a mesma natureza de PROVA. O número da `ASSINATURA` existe para BATER com o que o Stripe cobrou — é a única ferramenta que temos para detectar erro de importação, e ele só serve enquanto for medido. Uma linha digitada ali faz o total divergir da fatura sem deixar rastro de qual dos dois está certo, e a conferência morre em silêncio. `CONTRATO_DIRETO` não tem fatura contra a qual conferir, por definição: digitar é a ÚNICA forma de ele existir.",
+      "onde_a_regra_mora": "`CATEGORIA_DE_RECEITA_MANUAL` em `packages/contracts/src/company-ledger.ts` — um mapa, não um `if`. Quem acrescentar receita nova é obrigado a responder à mesma pergunta: existe fonte externa contra a qual este número é conferido? Se existe, ele NÃO entra na lista.",
+      "o_que_muda_na_tela": "O diálogo deixou de se chamar \"Lançar custo\" e virou \"Lançar\": ele aceita os dois. A NATUREZA vem da categoria escolhida, não de um seletor separado — pedir \"receita ou custo?\" e depois \"qual categoria?\" deixaria montar a combinação impossível e descobrir só no envio. Os rótulos dos campos acompanham a escolha (\"Fornecedor\" vira \"Cliente\", \"Data do pagamento\" vira \"Data do recebimento\"), e uma linha embaixo do seletor diz se aquilo vai entrar como receita ou como custo.",
+      "migration": "`20260814000000_ledger_contrato_direto` — `ALTER TYPE ... ADD VALUE`, aplicada no banco de dev em 14/08/2026. ⚠️ Não é reversível: o PostgreSQL não tem `DROP VALUE` em enum.",
+      "pendencia_de_producao": "A migration precisa ser aplicada em produção pelo caminho manual (`migrate:prod`), como toda migration deste projeto."
     }
   ],
   "stack": [
@@ -2130,6 +2141,7 @@
       "gates_razao": "database + api_endpoint com dado financeiro da empresa (não de tenant, não clínico) → piso, sem escalar: não há PHI nem dado de pagamento de terceiro. frontend injeta as duas de UI. ⚠️ Se a decisão da P-de-RBAC fizer esta aba ter visibilidade restrita, o piso ESCALA para full — controle de acesso novo é área 1.",
       "release": false,
       "progress": "in_progress",
+      "progress_historico": "review → in_progress em 14/08/2026 pelo `evaluator`. NÃO virou `done`: um acceptance criterion da 9.2 REPROVA na execução (B180) e o gate de segurança que o próprio relatório exigiu rerodar ainda não tem artefato. Ver `avaliacao_evaluator`.",
       "entregavel": "Três recargas de IA no mesmo mês aparecem como três lançamentos com motivo e data; o DRE e o DFC divergem corretamente quando o crédito é pré-pago; a margem sai de dado lançado, não de estimativa.",
       "risco": "medio",
       "pre_requisito": 10,
@@ -2201,7 +2213,78 @@
         }
       ],
       "decisoes_bloqueantes_resolvidas": "13/08/2026 → D68. As três estavam registradas como bloqueantes e as três foram respondidas: repasse (registro manual), custos (IA medida, resto digitado) e visibilidade/RBAC (todo admin, gate no piso). A quarta — a fonte da RECEITA — não estava na SPEC e foi levantada na abertura: Stripe, faturas pagas.",
-      "restricao_de_nome_dos_models": "Os models novos NÃO podem se chamar `Finance*`: esse prefixo já é o financeiro DA CLÍNICA no `apps/web`, por tenant e sob RLS. Aqui é o da EMPRESA, sem tenant. Nomes propostos: `CompanyLedgerEntry` (o lançamento) e `PartnerPayout` (o repasse registrado). Globais como o `Announcement`: sem `tenantId`, sem RLS, com o porquê no doc-comment, e entram a dedo no `MODELS_PERMITIDOS` e no `grant-admin-write.sql`."
+      "restricao_de_nome_dos_models": "Os models novos NÃO podem se chamar `Finance*`: esse prefixo já é o financeiro DA CLÍNICA no `apps/web`, por tenant e sob RLS. Aqui é o da EMPRESA, sem tenant. Nomes propostos: `CompanyLedgerEntry` (o lançamento) e `PartnerPayout` (o repasse registrado). Globais como o `Announcement`: sem `tenantId`, sem RLS, com o porquê no doc-comment, e entram a dedo no `MODELS_PERMITIDOS` e no `grant-admin-write.sql`.",
+      "gates_resultado": {
+        "quando": "2026-08-13 (os 4 gates) · 2026-08-13 (rodada de correção, commit df0b9b1)",
+        "branch": "dev",
+        "veredito": "🟡 os dois vereditos 🔴 estão fechados. O gate de features reprovava por UM motivo — a feature 9.2 não tinha chamador (B141) — e o de design por UM 🔴 (B150). Ambos corrigidos com teste. Fechados na mesma rodada: B130, B131, B132, B133, B140, B142, B143, B144, B168 e B169. Seguem ABERTOS, e por isso o sprint não é `done`: (a) seis achados 🟡 de design/comportamento que mudam a tela e precisam da palavra do dono — B151, B152, B153, B154, B156, B164, B165, B166; (b) a rerodada de `verificar-seguranca:piso` que o próprio gate exigiu quando a 9.2 ganhasse chamador; (c) a conferência do dono no navegador (375px, tema escuro), que nenhum gate conseguiu fazer por falta de sessão autenticada.",
+        "artefatos": [
+          "docs/gates/9-testar-sistema-features.md",
+          "docs/gates/9-verificar-seguranca.md",
+          "docs/gates/9-conserta-design-ruim.md",
+          "docs/gates/9-acessibilidade.md"
+        ],
+        "testar-sistema:features": "🔴 reprovou por B141 — a 9.2 inteira era código morto: `importarReceitaDoStripe` e `inicioDaBuscaDeFaturas` sem UM chamador em toda a árvore, provado por grep repo-wide. As outras quatro features passaram (9.1 provada por sonda no catálogo do banco de dev; 9.3 provada por render, não por leitura). ✅ **FECHADO** em df0b9b1: `importarReceitaAction()` + o botão, com sete testes novos que trancam a ligação (segundo clique não duplica, erro de permissão chega inteiro, falha desconhecida não vaza detalhe).",
+        "verificar-seguranca:piso": "🟢 passou com zero 🔴 — dois 🟡 (B140, B141) e dois 🔵 (B142, B143), todos fechados em df0b9b1. ⚠️ **O relatório exigiu rerodada** quando a 9.2 ganhasse chamador, porque isso amplia o escopo da chave restrita (`Invoices: Read`) e põe dado de faturamento em trânsito. A rerodada está em `docs/gates/9-verificar-seguranca-rerun.md`.",
+        "conserta-design-ruim": "🔴 reprovou por B150 (a tela inventou um `Indicador` privado divergente do `KpiCard` do sprint 5 — card reusado é card que herda conserto). ✅ **FECHADO** em df0b9b1. Os seis 🟡 restantes (B151-B154, B156, B164-B166) foram deixados de propósito: mudam desenho ou comportamento e o próprio gate os marcou como `precisa de aprovação do dono`.",
+        "acessibilidade": "🟡 aprovou com ressalva, com três correções aplicadas no próprio gate: B161 🔴 (o foco caía no `<body>` ao enviar, nos três diálogos — regressão do Épico 25), B162 🟡 (campo obrigatório não anunciado) e B163 🟡 (os links de mês sem o anel de foco do projeto). Nenhum critério AA fica reprovado em aberto. Em df0b9b1 fecharam também B168 e B169, e as três datas ganharam `required` — o argumento de que 'nascem preenchidas' não se sustenta, o campo é limpável pelo próprio controle do navegador.",
+        "numeros": "2257 testes verdes (admin 830 · core 535 · web 412 · contracts 377 · ui 77 · db 26 + 104 pulados). `lint`, `check-types` e `build` limpos no monorepo inteiro.",
+        "o_que_falta_para_done": [
+          "A palavra do dono sobre os seis 🟡 de design/comportamento (B151, B152, B153, B154, B156, B164, B165, B166).",
+          "A conferência do dono no navegador: 375px e tema escuro na aba Financeiro. Nenhum gate conseguiu fazer — sem sessão autenticada.",
+          "O evaluator rodando os acceptance criteria das cinco features contra a árvore corrigida.",
+          "⚠️ Antes da produção: a chave restrita do Stripe precisa de `Invoices: Read` (soma-se à `subscriptions.write` que o sprint 8 já deixou pendente). Enquanto não tiver, a importação falha NOMEANDO a permissão que falta — que é o comportamento correto, mas nenhuma receita entra. ⚠️ CORRIGIDO PELO EVALUATOR: ela NÃO nomeia. Ver B180."
+        ],
+        "rodada_de_correcao_14_08": {
+          "veredito": "🟡 os dois 🔴 da rerodada (B172, B173) e os NOVE 🟡 de design/comportamento estão fechados, com trava e validação por mutação. O sprint segue fora do `done` por três coisas que não são código: a conferência do dono no navegador, a permissão `Invoices: Read` na chave restrita, e a rerodada dos gates de features e de design contra esta árvore.",
+          "o_que_fechou": [
+            "B172 🔴 — o 403 de chave restrita era classificado como `invalid` e as duas funções que nomeiam a permissão ficavam inalcançáveis. O dublê que 'provava' isso omitia o `rawType`, e foi por essa omissão que o defeito atravessou dois sprints.",
+            "B173 🔴 — a importação gravava o livro-caixa fora de transação com a trilha; agora usa `$transaction` como as três irmãs.",
+            "B174, B175, B181, B182, B183 — o ano do período, as travas que faltavam, a ligação do botão, a sonda que virou vácuo e a contabilidade da doc.",
+            "B151 a B156, B164 a B168 — os nove achados de design e comportamento que esperavam a palavra do dono. Ele mandou aplicar o recomendado em 14/08/2026."
+          ],
+          "mudanca_de_escopo": "A D69 entrou nesta rodada: receita de contrato fechado fora do Stripe passa a ser lançável à mão, em categoria própria. Não é conserto de gate — é decisão nova do dono, e ela muda o critério de aceite da 9.5 (o formulário deixou de recusar receita inteira).",
+          "o_que_falta": [
+            "⚠️ Rerodar `testar-sistema:features` e `conserta-design-ruim`: os relatórios no disco seguem 🔴 e descrevem uma árvore anterior. Os dois 🔴 estão fechados, mas relato em conversa não é relatório.",
+            "⚠️ Rerodar `verificar-seguranca:piso` de novo — a D69 abriu um caminho de escrita de RECEITA que não existia quando a rerodada anterior avaliou a superfície.",
+            "A conferência do dono no navegador: 375px e tema escuro. É o 4º critério da 9.5 e nenhum gate conseguiu executá-lo por falta de sessão autenticada.",
+            "Antes da produção: `Invoices: Read` na chave restrita do Stripe (soma-se à `subscriptions.write` do sprint 8), e a migration `20260814000000` aplicada por `migrate:prod`."
+          ]
+        }
+      },
+      "avaliacao_evaluator": {
+        "quando": "2026-08-14",
+        "agente": "evaluator",
+        "arvore": "branch `dev`, commit `df0b9b1` (+ `docs/specs/SPEC-ADMIN-OPERACAO.json` não commitado)",
+        "veredito": "🔴 **NÃO merece `done`** — `review` volta a `in_progress`. Dos 20 acceptance criteria das cinco features, 18 passam com evidência executada, **1 REPROVA** (9.2, critério 4) e **1 continua sem execução de ninguém** (9.5, critério 4 — 375px e tema escuro). Some-se a isso um gate exigido que não tem artefato. Dois blocos separados de pendência: o que precisa de CODER (abaixo) e o que precisa do DONO (`pendente_do_dono`).",
+        "como_foi_rodado": "Sonda somente-leitura no catálogo do banco de dev (`to_regclass`, `pg_class.relrowsecurity`, `pg_policies`, `pg_indexes`, `_prisma_migrations`, `has_table_privilege`) para a 9.1; `pnpm test` (2257 verdes), `pnpm lint` e `pnpm check-types` limpos no monorepo; render em jsdom para os critérios de tela; três sondas próprias — a aritmética dos dois regimes, o erro REAL do SDK do Stripe e a mutação do chamador da 9.2 — todas apagadas depois de rodar.",
+        "reprova": [
+          "**B172 🔴 para o critério — 9.2, critério 4** (*'Chave sem permissão de ler fatura falha NOMEANDO a permissão que falta'*). O ramo que nomeia `invoices.read` só dispara com `kind === 'auth'`, e `classificarErroStripe` nunca produz `auth` para a falha de permissão real: o 403 do Stripe chega com `rawType: 'invalid_request_error'`, o `switch` retorna `invalid` e encerra antes das checagens de `type`/`statusCode`. Provado com o erro fabricado pela fábrica REAL do SDK. Colateral do mesmo defeito: a promessa de `subscriptions.write` do sprint 8, registrada no `AGENTS.md`, também não se cumpre. (Aberto pelo evaluator como B180 e pela rerodada de segurança como B172 — ver `colisao_de_id`.)",
+          "**B173 🔴 — gate `verificar-seguranca:piso` (rerodada)**. Não é acceptance criterion, é invariante do projeto: a importação grava sem trilha atômica. Bloqueia o `done` por si só."
+        ],
+        "gate_rerodado": "`verificar-seguranca:piso` — a **rerodada** que o próprio relatório exigiu (`docs/gates/9-verificar-seguranca.md:44-55`) estava PENDENTE quando esta avaliação começou e **publicou durante ela**: `docs/gates/9-verificar-seguranca-rerun.md`. Veredito **🔴 REPROVA** — um 🔴 (B173), um 🟡 (B172) e dois 🔵 (B174, B175). **Gate vermelho bloqueia o `done`, sem exceção.**",
+        "b173_conferido_pelo_evaluator": "🔴 **B173 confirmado na árvore por leitura independente.** `importarReceitaDoStripe` (`business-data-access.ts:3190-3217`) chama `prisma.companyLedgerEntry.createMany(...)` e, DEPOIS, um `recordAdminAudit(...)` solto — sem `$transaction`. As três irmãs (`criarLancamento:3266`, `estornarLancamento:3330`, `registrarRepasse:3356`) usam `prisma.$transaction`. Trilha que falha deixa a receita gravada sem autor, e a action devolve *'Nenhum lançamento foi criado'* — texto que passa a mentir. Quebra a invariante 8 do `AGENTS.md` (*'Auditoria do admin é fail-closed: sem `recordAdminAudit`, sem dado'*). Ficou inerte enquanto a 9.2 era código morto; o conserto do B141 ligou o botão e acordou o defeito.",
+        "colisao_de_id": "⚠️ O `evaluator` abriu como **B180** o mesmo defeito que a rerodada de segurança abriu como **B172** — dois caminhos independentes, na mesma noite, para o mesmo achado do Stripe. O ID que vale é o **B172**; o B180 virou ponteiro no `BUGS.md`. Que o achado tenha surgido duas vezes por métodos diferentes é o sinal mais forte de que ele é real.",
+        "artefato_de_gate_desatualizado": "Os relatórios de `testar-sistema:features` e de `conserta-design-ruim` seguem no disco com veredito **🔴**, e os dois 🔴 que os motivaram (B141 e B150) estão de fato fechados — conferi na árvore: o chamador existe e o `Indicador` privado sumiu em favor do `KpiCard`/`KpiGrid`. Mas *relato em conversa não é relatório* (REGRA 2): o `gates_resultado` narra o fechamento e o artefato não. Cada um precisa de adendo do seu dono (`qa-tester` e `design-review`), não do evaluator.",
+        "achados_fora_dos_criteria": [
+          "**B181 🟡** — a solda da 9.2 não está trancada: comentar `<ImportarReceitaButton />` de `painel-financeiro.tsx:79` deixa os 838 testes do `apps/admin` verdes. O modo de falha do B141 pode voltar sem nada acender.",
+          "**B182 🟡** — `financeiro-gate-a11y.test.tsx:279` ainda se chama *'SONDA: Por categoria mistura receita e custo sem sinal nenhum'* depois de o B131 ter sido fechado, e virou vácuo: o seletor `^R\\$` deixou de alcançar as linhas de categoria quando elas ganharam o `+`/`−`. É a regra que o B124 deixou — nome de teste é documentação executável.",
+          "**B183 🔵** — `gates_resultado` diz *'seis achados 🟡'* e lista oito; o **B167** (🟡, aberto) não aparece em lista nenhuma; e sobrou a linha órfã `B171-PLACEHOLDER-ANCORA` no `BUGS.md`."
+        ],
+        "passou_com_evidencia": {
+          "9.1": "🟢 5/5 — migration `20260813000000_company_ledger` aplicada (`finished_at` preenchido, `rolled_back_at` nulo); as duas tabelas existem; `relrowsecurity=false` e ZERO policies; nenhuma coluna `tenantId`; `competenceDate` e `cashDate` ambas NOT NULL, cada uma com índice próprio (+ o composto `kind,competenceDate`); índice ÚNICO PARCIAL `CompanyLedgerEntry_externalRef_key … WHERE externalRef IS NOT NULL`; `has_table_privilege` confirma `zyma_app` **sem acesso nenhum** nas duas.",
+          "9.2": "🟡 3/4 — a fatura paga vira UM lançamento com `cashDate = paid_at` e `competenceDate = period.start`; o reprocessamento não duplica (índice único no banco + `skipDuplicates`); o selo de modo de teste chega à tela pelo `stripeMode`. **O critério 4 reprova (B180).** O caminho executável ponta a ponta EXISTE e foi verificado por grep repo-wide: `page.tsx` → `Painel` → `ImportarReceitaButton` → `importarReceitaAction` → `inicioDaBuscaDeFaturas` + `listarFaturasPagas` + `importarReceitaDoStripe`.",
+          "9.3": "🟢 4/4 — três recargas do mesmo mês saem como TRÊS linhas com motivo e data próprios, provado por render (`financeiro-lista.test.tsx`, e o total somado R$ 1.350,00 não aparece em lugar nenhum); o consumo vem do `AiUsageEvent` e fica FORA dos dois relatórios; todo lançamento manual grava `finance.entry_created` com autor na MESMA transação (fail-closed provado por sabotagem de trilha); a categoria é enum fechado nos três lugares — Postgres, Zod e seletor —, e categoria inventada é recusada.",
+          "9.4": "🟢 3/3 — sonda própria: a recarga paga em 20/08 e consumida em 10/09 dá `DFC ago = 30000 / DRE ago = 0` e `DFC set = 0 / DRE set = 30000`, dos MESMOS lançamentos, mudando só qual data recorta o mês; a margem é `null` sem receita lançada e 70,0% com ela — nunca estimativa. Casos alternativos rodados: moeda estrangeira fica fora do total COM a ressalva acesa, estornado sai da conta mas é contado, mês 13 é recusado pelo schema, `1.234,56` não vira R$ 12,34.",
+          "9.5": "🟡 3/4 — a aba é o 6º item da navegação e usa o `KpiCard`/`KpiGrid` do sprint 5 (B150 fechado, conferido na árvore); o repasse é registro e a tela diz isso em texto, sem valor sugerido; a receita de modo de teste aparece marcada. **O 4º critério (375px e tema escuro íntegros) NÃO FOI VERIFICADO POR NINGUÉM** — nenhum gate teve sessão autenticada, e ele é do dono."
+        },
+        "pendente_do_dono": [
+          "Os **nove** 🟡 de design/comportamento em aberto: B151, B152, B153, B154, B156, B164, B165, B166 e **B167** (este último faltava na lista anterior — ver B183). Todos mudam desenho ou comportamento e o portão duro da skill exige a palavra do dono.",
+          "A conferência no navegador: **375px e tema escuro** na aba Financeiro — o 4º acceptance criterion da 9.5, que segue sem execução de ninguém.",
+          "⚠️ Antes da produção, e independente do B180: a chave restrita precisa de `Invoices: Read`. Enquanto não tiver, nenhuma receita entra — e hoje o erro nem diz por quê."
+        ],
+        "para_reabrir_como_done": "Na ordem: (1) fechar o **B173** 🔴 — pôr o `createMany` e o `recordAdminAudit` na mesma `$transaction`, como as três irmãs já fazem; (2) fechar o **B172** 🔴-para-o-critério, movendo a checagem de permissão para antes do `switch (e.rawType)` e trocando o teste tautológico por um que construa o erro pela fábrica do SDK; (3) rerodar `verificar-seguranca:piso` até sair 🟢 (dono: `security-auditor`); (4) emitir adendo nos relatórios de `testar-sistema:features` e `conserta-design-ruim`, que seguem 🔴 no disco embora os dois 🔴 que os motivaram (B141, B150) estejam fechados na árvore. O **B181** e o **B182** são dívida de teste — não bloqueiam sozinhos, mas o B181 é exatamente o buraco por onde o B141 passou, e fechá-lo junto do B173 custa pouco."
+      }
     },
     {
       "id": 11,

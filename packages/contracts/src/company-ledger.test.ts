@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CATEGORIA_DE_RECEITA_MANUAL,
   CATEGORIA_E_RECEITA,
   centavosDeTexto,
   CriarLancamentoSchema,
@@ -115,9 +116,43 @@ describe("categoria e natureza precisam combinar", () => {
     }
   });
 
-  it("ASSINATURA é a ÚNICA receita", () => {
+  /**
+   * ⚠️ A REGRA MUDOU EM 14/08/2026, E O NOME MUDOU JUNTO (regra do B124).
+   *
+   * O sprint nasceu com uma receita só. O dono levantou o caso de contrato
+   * fechado por fora, sem passar pelo checkout — receita real que ficaria de
+   * fora do relatório. A porta abriu, mas não a mesma porta: `ASSINATURA`
+   * continua fechada para digitação, porque é o número que CONFERE com o que o
+   * Stripe cobrou, e ele só serve de conferência enquanto for medido.
+   */
+  it("as receitas são duas, e só uma delas entra à mão", () => {
     const receitas = LedgerCategorySchema.options.filter((c) => CATEGORIA_E_RECEITA[c]);
-    expect(receitas).toEqual(["ASSINATURA"]);
+    expect(receitas).toEqual(["ASSINATURA", "CONTRATO_DIRETO"]);
+
+    const digitaveis = receitas.filter((c) => CATEGORIA_DE_RECEITA_MANUAL[c]);
+    expect(digitaveis).toEqual(["CONTRATO_DIRETO"]);
+  });
+
+  it("todo CUSTO é digitável — a restrição é só da receita medida", () => {
+    for (const c of LedgerCategorySchema.options) {
+      if (CATEGORIA_E_RECEITA[c]) continue;
+      // Custo nunca tem fonte externa contra a qual conferir: quem digita é a
+      // única fonte, e travar isso deixaria o relatório sem despesa nenhuma.
+      expect(CATEGORIA_DE_RECEITA_MANUAL[c], c).toBe(false);
+      expect(criar({ kind: "CUSTO", category: c }).success, c).toBe(true);
+    }
+  });
+
+  it("contrato direto entra como RECEITA e é aceito", () => {
+    const r = criar({ kind: "RECEITA", category: "CONTRATO_DIRETO" });
+    expect(r.success).toBe(true);
+  });
+
+  it("e continua impossível digitar receita de ASSINATURA", () => {
+    const r = criar({ kind: "RECEITA", category: "ASSINATURA" });
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    expect(r.error.issues[0]!.message).toMatch(/faturas pagas do Stripe/i);
   });
 });
 

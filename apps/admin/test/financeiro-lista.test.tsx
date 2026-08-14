@@ -209,6 +209,42 @@ describe("o selo de modo de teste", () => {
     expect(screen.queryByText(/modo de teste/i)).toBeNull();
   });
 
+  /**
+   * ⚠️ O RAMO QUE FALHA FECHADO NÃO TINHA TRAVA — e é o ramo que importa.
+   *
+   * A primeira versão do selo perguntava `stripeMode === "test"`: avisava só
+   * quando tinha CERTEZA. Campo nulo, ou valor que ninguém previu, passava
+   * calado e a linha seguia exibindo "do Stripe" como se fosse dinheiro real.
+   * O conserto inverteu a pergunta — `live` é o único valor que autoriza
+   * silêncio —, mas os dois testes de então cobriam só `"test"` e `"live"`, os
+   * dois casos em que a versão bugada também acertava.
+   *
+   * Ou seja: o conserto passou, e o defeito voltaria sem nada ficar vermelho.
+   * Achado pela rerodada do gate de segurança (B175). Aviso que falha para o
+   * lado silencioso é pior que aviso nenhum, porque cria confiança.
+   */
+  it("origem NÃO confirmada avisa, em vez de passar por dinheiro real", () => {
+    for (const modo of [null, "", "sandbox", "LIVE", "desconhecido"]) {
+      cleanup();
+      render(
+        <ListaDeLancamentos
+          lancamentos={[
+            lanc({
+              kind: "RECEITA",
+              category: "ASSINATURA",
+              source: "STRIPE",
+              stripeMode: modo as never,
+              amountCents: 12_900,
+            }),
+          ]}
+        />,
+      );
+
+      // Nenhum destes é `live`, e nenhum pode passar sem aviso.
+      expect(screen.getByText(/origem não confirmada|modo de teste/i)).toBeDefined();
+    }
+  });
+
   it("receita entra com sinal de MAIS; custo com sinal de menos", () => {
     const { container } = render(
       <ListaDeLancamentos

@@ -49,7 +49,7 @@ export function RelatorioCard({
         <dl className="flex flex-col gap-2">
           <Linha rotulo="Entrou" valor={money(entradasCents)} />
           <Linha rotulo="Saiu" valor={money(saidasCents)} />
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border pt-2">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-border pt-2">
             <dt className="text-small font-semibold text-text">Resultado</dt>
             {/*
               ⚠️ O SINAL VEM NO TEXTO, não só na cor. Quem não distingue verde de
@@ -72,9 +72,9 @@ export function RelatorioCard({
               {porCategoria.map((l) => (
                 <div
                   key={l.category}
-                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
                 >
-                  <dt className="break-words text-small text-text-2">
+                  <dt className="min-w-0 break-words text-small text-text-2">
                     {LEDGER_CATEGORY_LABEL[l.category as LedgerCategory]}
                   </dt>
                   {/*
@@ -84,7 +84,7 @@ export function RelatorioCard({
                     `+`/`−` é o canal textual; a cor apenas acompanha.
                   */}
                   <dd
-                    className={`text-small tabular-nums ${l.kind === "RECEITA" ? "text-primary" : "text-text"}`}
+                    className={`ml-auto text-right text-small tabular-nums ${l.kind === "RECEITA" ? "text-primary" : "text-text"}`}
                   >
                     {l.kind === "RECEITA" ? "+" : "−"} {money(l.totalCents)}
                   </dd>
@@ -127,9 +127,9 @@ export function RelatorioCard({
 
 function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <dt className="text-small text-text-2">{rotulo}</dt>
-      <dd className="text-small tabular-nums text-text">{valor}</dd>
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <dt className="min-w-0 text-small text-text-2">{rotulo}</dt>
+      <dd className="ml-auto text-right text-small tabular-nums text-text">{valor}</dd>
     </div>
   );
 }

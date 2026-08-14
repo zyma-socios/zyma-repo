@@ -3187,40 +3187,63 @@ export async function importarReceitaDoStripe(input: {
    */
   const comValor = faturas.filter((f) => f.amountPaidCents > 0);
 
-  const resultado = await prisma.companyLedgerEntry.createMany({
-    data: comValor.map((f) => ({
-      kind: "RECEITA" as const,
-      category: "ASSINATURA" as const,
-      amountCents: f.amountPaidCents,
-      currency: f.currency.toUpperCase(),
-      competenceDate: f.periodStart,
-      cashDate: f.paidAt,
-      source: "STRIPE" as const,
-      externalRef: f.id,
-      stripeMode: modo,
-      createdByAdminId: adminUserId,
-    })),
-    skipDuplicates: true,
-  });
+  /*
+   * ⚠️ A GRAVAÇÃO E A TRILHA NA MESMA TRANSAÇÃO — invariante 8 do AGENTS.md.
+   *
+   * Esta função era a única das quatro escritas do financeiro sem transação:
+   * `criarLancamento`, `estornarLancamento` e `registrarRepasse` já usavam, e
+   * ela não. O defeito ficou INERTE enquanto a 9.2 era código morto, e acordou
+   * no commit que ligou o botão — é o padrão de sempre: o conserto de uma
+   * ausência expõe o que a ausência escondia.
+   *
+   * O desfecho sem ela é o pior possível num livro-caixa: o `createMany` entra,
+   * a trilha explode, o `catch` da action devolve "Nenhum lançamento foi
+   * criado" — e a receita ESTÁ lá, sem autor e sem registro de quem trouxe.
+   * Quem clicar de novo vê "0 novos, N já estavam" e não tem como distinguir
+   * isso de uma importação que funcionou. Achado pela rerodada do gate de
+   * segurança (B173).
+   */
+  return prisma.$transaction(async (tx) => {
+    const resultado = await tx.companyLedgerEntry.createMany({
+      data: comValor.map((f) => ({
+        kind: "RECEITA" as const,
+        category: "ASSINATURA" as const,
+        amountCents: f.amountPaidCents,
+        currency: f.currency.toUpperCase(),
+        competenceDate: f.periodStart,
+        cashDate: f.paidAt,
+        source: "STRIPE" as const,
+        externalRef: f.id,
+        stripeMode: modo,
+        createdByAdminId: adminUserId,
+      })),
+      skipDuplicates: true,
+    });
 
-  await recordAdminAudit({
-    adminUserId,
-    action: "finance.revenue_imported",
-    // Sem alvo: receita é da empresa, não de uma clínica.
-    metadata: {
+    // O `tx` é o segundo argumento — sem ele a trilha sairia pelo cliente de
+    // fora e a transação não a cobriria, que é exatamente o defeito de origem.
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "finance.revenue_imported",
+        // Sem alvo: receita é da empresa, não de uma clínica.
+        metadata: {
+          criados: resultado.count,
+          faturasLidas: faturas.length,
+          semValor: faturas.length - comValor.length,
+          varreduraCompleta,
+          modo,
+        },
+      },
+      tx,
+    );
+
+    return {
       criados: resultado.count,
-      faturasLidas: faturas.length,
-      semValor: faturas.length - comValor.length,
+      jaExistiam: comValor.length - resultado.count,
       varreduraCompleta,
-      modo,
-    },
+    };
   });
-
-  return {
-    criados: resultado.count,
-    jaExistiam: comValor.length - resultado.count,
-    varreduraCompleta,
-  };
 }
 
 /**

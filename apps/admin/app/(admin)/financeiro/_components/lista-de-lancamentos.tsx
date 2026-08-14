@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Undo2 } from "lucide-react";
 import { LEDGER_CATEGORY_LABEL, type LedgerCategory } from "@repo/contracts";
@@ -64,8 +64,22 @@ function LinhaDoLancamento({ lancamento: l }: { lancamento: LancamentoNaTela }) 
 
   return (
     <li className="flex flex-col gap-1 py-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="flex flex-wrap items-center gap-2">
+      {/*
+        ⚠️ `ml-auto`, E NÃO `justify-between` — o valor precisa ficar à direita
+        SEMPRE, inclusive quando desce de linha.
+
+        `justify-content: space-between` com UM item na linha põe o item no
+        INÍCIO. Em 375px o rótulo longo empurra o valor para a linha de baixo, e
+        ele pulava da direita para a esquerda — só nas linhas de rótulo longo,
+        que é o pior tipo de inconsistência: a que parece aleatória. Numa tela
+        cujo único trabalho é comparar números entre linhas, a coluna de dinheiro
+        não pode mudar de lugar (achado do gate de design).
+
+        O `min-w-0` no rótulo é o par disso: sem ele o `flex` recusa encolher o
+        texto e o `break-words` nunca chega a agir.
+      */}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           <span
             className={`break-words text-small ${estornado ? "text-muted line-through" : "text-text"}`}
           >
@@ -93,7 +107,7 @@ function LinhaDoLancamento({ lancamento: l }: { lancamento: LancamentoNaTela }) 
           {estornado ? <Badge variant="neutral">estornado</Badge> : null}
         </span>
         <span
-          className={`text-small tabular-nums ${estornado ? "text-muted line-through" : l.kind === "RECEITA" ? "text-primary" : "text-text"}`}
+          className={`ml-auto text-right text-small tabular-nums ${estornado ? "text-muted line-through" : l.kind === "RECEITA" ? "text-primary" : "text-text"}`}
         >
           {l.kind === "RECEITA" ? "+" : "−"} {money(l.amountCents)}
         </span>
@@ -126,24 +140,41 @@ function LinhaDoLancamento({ lancamento: l }: { lancamento: LancamentoNaTela }) 
          * Stripe é reflexo de uma fatura paga; estorná-lo aqui faria o nosso
          * relatório divergir do que foi cobrado, e o conserto certo é no Stripe.
          */
-        l.source === "MANUAL" && <EstornoDialog entryId={l.id} />
+l.source === "MANUAL" && (
+          <EstornoDialog
+            entryId={l.id}
+            /*
+             * ⚠️ O NOME ACESSÍVEL PRECISA DIZER O QUÊ. Numa lista de vinte
+             * lançamentos, a lista de botões do leitor de tela era vinte vezes
+             * "Estornar", sem nada que distinguisse um do outro. O contexto
+             * existe no `<li>`, então a 2.4.6 é defensável — mas quem navega
+             * pulando de botão em botão não passa pelo contexto.
+             */
+            descricao={`${LEDGER_CATEGORY_LABEL[l.category as LedgerCategory]}, ${money(
+              l.amountCents,
+            )}, ${DIA.format(l.cashDate)}`}
+          />
+        )
       )}
     </li>
   );
 }
 
-function EstornoDialog({ entryId }: { entryId: string }) {
+function EstornoDialog({ entryId, descricao }: { entryId: string; descricao: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
   const [motivo, setMotivo] = useState("");
+  const [erroMotivo, setErroMotivo] = useState<string | null>(null);
   const motivoId = useId();
+  const alertaRef = useRef<HTMLDivElement>(null);
 
   function onOpenChange(next: boolean) {
     setOpen(next);
     if (!next) {
       setErro(null);
+      setErroMotivo(null);
       setMotivo("");
     }
   }
@@ -154,6 +185,19 @@ function EstornoDialog({ entryId }: { entryId: string }) {
     // (ver o rodapé) — a guarda faz o papel que ele fazia, sem levar o foco.
     if (isPending) return;
     setErro(null);
+    setErroMotivo(null);
+
+    /*
+     * ⚠️ VALIDA NO ENVIO, EM VEZ DE NASCER DESABILITADO — antipadrão nº 2 da
+     * `padroes-ui`. E o foco vai até o campo: a mensagem sozinha, no topo de um
+     * diálogo, não alcança quem apertou o botão do rodapé.
+     */
+    if (motivo.trim().length < 3) {
+      setErroMotivo("Diga por que está estornando — sem motivo, o par de lançamentos não se explica.");
+      requestAnimationFrame(() => document.getElementById(motivoId)?.focus());
+      return;
+    }
+
     startTransition(async () => {
       const r = await estornarLancamentoAction({ entryId, voidReason: motivo.trim() });
       if (r.ok) {
@@ -162,13 +206,26 @@ function EstornoDialog({ entryId }: { entryId: string }) {
         return;
       }
       setErro(r.error);
+      requestAnimationFrame(() => alertaRef.current?.focus());
     });
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="self-start">
+        {/*
+          `h-11` no celular: `size="sm"` dá 32px e o piso de toque do projeto é
+          44 — a mesma receita que o `announcement-actions.tsx` registrou
+          (`size='sm'` dá 32, então a altura é forçada e volta a `sm:h-8` no
+          desktop). 24px é piso de PONTEIRO (SC 2.5.8), outra coisa.
+        */}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-11 self-start sm:h-8"
+          aria-label={`Estornar: ${descricao}`}
+        >
           <Undo2 aria-hidden className="size-3.5" strokeWidth={1.5} />
           Estornar
         </Button>
@@ -189,7 +246,7 @@ function EstornoDialog({ entryId }: { entryId: string }) {
 
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           {erro ? (
-            <Alert variant="destructive">
+            <Alert variant="destructive" ref={alertaRef} tabIndex={-1}>
               <CircleAlert aria-hidden />
               <AlertDescription>{erro}</AlertDescription>
             </Alert>
@@ -211,14 +268,21 @@ function EstornoDialog({ entryId }: { entryId: string }) {
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               maxLength={280}
-              disabled={isPending}
+              aria-busy={isPending}
               placeholder="Valor digitado errado"
-              aria-describedby={`${motivoId}-ajuda`}
+              aria-invalid={erroMotivo ? true : undefined}
+              aria-describedby={erroMotivo ? `${motivoId}-erro` : `${motivoId}-ajuda`}
             />
-            <p id={`${motivoId}-ajuda`} className="text-xs text-muted">
-              Obrigatório. Sem motivo, quem abrir o relatório em janeiro vê dois
-              lançamentos que se anulam e nenhuma razão.
-            </p>
+            {erroMotivo ? (
+              <p id={`${motivoId}-erro`} className="text-xs text-danger">
+                {erroMotivo}
+              </p>
+            ) : (
+              <p id={`${motivoId}-ajuda`} className="text-xs text-muted">
+                Obrigatório. Sem motivo, quem abrir o relatório em janeiro vê dois
+                lançamentos que se anulam e nenhuma razão.
+              </p>
+            )}
           </div>
 
           <DialogFooter>
@@ -229,12 +293,20 @@ function EstornoDialog({ entryId }: { entryId: string }) {
               no `<body>` deixa a pessoa sem lugar nenhum durante a espera. É a
               mesma conclusão do `announcement-actions.tsx`.
             */}
+            {/*
+              "Cancelar" existe porque o "X" do diálogo é `absolute` DENTRO do
+              contêiner de rolagem, e rola junto com o conteúdo.
+            */}
             <Button
-              type="submit"
+              type="button"
+              variant="ghost"
               size="md"
-              loading={isPending}
-              disabled={motivo.trim().length < 3}
+              className="h-11 sm:h-10"
+              onClick={() => onOpenChange(false)}
             >
+              Cancelar
+            </Button>
+            <Button type="submit" size="md" className="h-11 sm:h-10" loading={isPending}>
               Estornar
             </Button>
           </DialogFooter>

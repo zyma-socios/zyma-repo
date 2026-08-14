@@ -194,6 +194,32 @@ describe("sabotagem do período", () => {
     expect(PeriodoSchema.safeParse("2026-99").success).toBe(false);
   });
 
+  /**
+   * ⚠️ O PRIMEIRO CONSERTO FECHOU SÓ METADE DA CLASSE — e é o padrão que este
+   * projeto já viu três vezes.
+   *
+   * O `refine` do mês entrou e o ano ficou aberto. `Date.UTC` REMAPEIA ano de
+   * dois dígitos para 1900+ano — regra da linguagem, não do nosso código —,
+   * então `0050-03` passava e a janela virava março de **1950**: uma varredura
+   * de setenta e cinco anos atrás, gravada na trilha como se alguém tivesse
+   * pedido. Achado pela rerodada do gate de segurança (B174).
+   *
+   * A lição não é sobre datas: quando um conserto fecha UM valor de um campo,
+   * vale perguntar quais outros valores do MESMO campo têm o mesmo destino.
+   */
+  it("recusa ano que a linguagem reescreve — a outra metade do B130 (B174)", () => {
+    expect(PeriodoSchema.safeParse("0050-03").success).toBe(false);
+    expect(PeriodoSchema.safeParse("0099-12").success).toBe(false);
+    expect(PeriodoSchema.safeParse("0000-01").success).toBe(false);
+    // E o ano de verdade continua passando.
+    expect(PeriodoSchema.safeParse("2026-08").success).toBe(true);
+  });
+
+  it("o remapeamento que o schema barra continua real na aritmética (B174)", () => {
+    // A prova de que a regra é da linguagem: a aritmética pura não valida nada.
+    expect(intervaloDoPeriodo("0050-03").de.toISOString()).toBe("1950-03-01T00:00:00.000Z");
+  });
+
   it("e o transbordo que o schema agora barra continua real na aritmética (B130)", () => {
     /*
      * ⚠️ O CONSERTO FICOU NO SCHEMA, e este teste documenta POR QUE ele

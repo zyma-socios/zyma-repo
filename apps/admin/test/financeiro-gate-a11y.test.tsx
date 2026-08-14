@@ -52,10 +52,10 @@ async function abrir(nomeDoGatilho: RegExp) {
   return { user, dialogo: await screen.findByRole("dialog") };
 }
 
-describe("diálogo de lançar custo", () => {
+describe("diálogo de lançar", () => {
   it("dá nome acessível a TODOS os campos", async () => {
     render(<LancamentoDialog />);
-    const { dialogo } = await abrir(/lançar custo/i);
+    const { dialogo } = await abrir(/^lançar$/i);
 
     // Um campo sem nome é um campo que o leitor de tela anuncia como "editar
     // texto" e nada mais (WCAG 4.1.2).
@@ -73,7 +73,7 @@ describe("diálogo de lançar custo", () => {
 
   it("liga cada ajuda ao campo por aria-describedby, e o alvo EXISTE", async () => {
     render(<LancamentoDialog />);
-    const { dialogo } = await abrir(/lançar custo/i);
+    const { dialogo } = await abrir(/^lançar$/i);
 
     for (const campo of within(dialogo).getAllByRole("textbox")) {
       const ids = (campo.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
@@ -86,7 +86,7 @@ describe("diálogo de lançar custo", () => {
 
   it("a caixa das duas datas tem nome acessível", async () => {
     render(<LancamentoDialog />);
-    const { dialogo } = await abrir(/lançar custo/i);
+    const { dialogo } = await abrir(/^lançar$/i);
 
     const caixa = within(dialogo).getByRole("checkbox");
     expect(caixa.textContent ?? "").toBeDefined();
@@ -99,7 +99,7 @@ describe("diálogo de lançar custo", () => {
 
   it("anuncia 'Valor' como obrigatório (WCAG 3.3.2)", async () => {
     render(<LancamentoDialog />);
-    const { dialogo } = await abrir(/lançar custo/i);
+    const { dialogo } = await abrir(/^lançar$/i);
 
     // Corrigido pelo gate: `<Label required>` (o `*` visual) + `required` no
     // campo (o `aria-required` do leitor de tela). "Controle desabilitado" não
@@ -110,7 +110,7 @@ describe("diálogo de lançar custo", () => {
 
   it("não derruba o foco no `<body>` ao enviar (WCAG 2.4.3)", async () => {
     render(<LancamentoDialog />);
-    const { user, dialogo } = await abrir(/lançar custo/i);
+    const { user, dialogo } = await abrir(/^lançar$/i);
 
     await user.type(within(dialogo).getByLabelText(/valor/i), "1.234,56");
     const enviar = within(dialogo).getByRole("button", { name: /^lançar$/i });
@@ -123,24 +123,59 @@ describe("diálogo de lançar custo", () => {
     expect(document.activeElement).toBe(enviar);
   });
 
-  it("SONDA: o envio é bloqueado por `disabled`, sem dizer o que falta", async () => {
+  /**
+   * ⚠️ ESTA SONDA DOCUMENTAVA O ANTIPADRÃO E AGORA TRANCA O CONSERTO.
+   *
+   * O envio nascia `disabled` até o formulário ficar válido — antipadrão nº 2
+   * da `padroes-ui`: quem usa leitor de tela encontra um controle que não
+   * responde e NENHUMA explicação do que falta. Agora o botão sempre envia, a
+   * validação acontece no envio e o erro aparece por campo, com o foco indo até
+   * o primeiro inválido. Nome mudou junto com o corpo (regra do B124).
+   */
+  it("o envio SEMPRE responde, e o erro diz o que falta (B164 fechado)", async () => {
     render(<LancamentoDialog />);
-    const { dialogo } = await abrir(/lançar custo/i);
+    const { user, dialogo } = await abrir(/^lançar$/i);
 
     const enviar = within(dialogo).getByRole("button", { name: /^lançar$/i });
-    // Antipadrão conhecido: submit desabilitado até o formulário ficar válido.
-    // Quem usa leitor de tela encontra um botão inerte e nenhuma explicação.
-    expect((enviar as HTMLButtonElement).disabled).toBe(true);
+    expect((enviar as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(enviar);
+
+    // Sem valor, o erro é do CAMPO — não um silêncio nem um alerta genérico.
+    expect(await within(dialogo).findByText(/informe o valor/i)).toBeDefined();
+    expect(within(dialogo).getByLabelText(/valor/i).getAttribute("aria-invalid")).toBe("true");
   });
 
-  it("não oferece caminho de CANCELAR no rodapé", async () => {
+  /**
+   * O foco é a outra metade: num diálogo rolável de seis campos, a mensagem
+   * sozinha não alcança quem apertou o botão do rodapé — ela nasce no topo,
+   * fora da viewport, e a tela parece não ter reagido (B165).
+   */
+  it("e o foco VAI até o campo que recusou", async () => {
     render(<LancamentoDialog />);
-    const { dialogo } = await abrir(/lançar custo/i);
+    const { user, dialogo } = await abrir(/^lançar$/i);
 
-    // O padrão do sprint 5 (announcement-editor) tem "Cancelar" ao lado do
-    // envio. Aqui só existe o "Fechar" absoluto do topo — que rola para fora
-    // num formulário longo, porque o contêiner é o próprio scroller.
-    expect(within(dialogo).queryByRole("button", { name: /cancelar/i })).toBeNull();
+    await user.click(within(dialogo).getByRole("button", { name: /^lançar$/i }));
+    await within(dialogo).findByText(/informe o valor/i);
+
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(within(dialogo).getByLabelText(/valor/i));
+    });
+  });
+
+  /**
+   * ⚠️ O "X" DO DIÁLOGO ROLA PARA FORA DA TELA, e é por isso que "Cancelar"
+   * precisa existir. O fechar do `DialogContent` é `absolute top-3` DENTRO do
+   * contêiner de rolagem, e elemento absoluto num scroller rola junto: neste
+   * formulário — seis campos, sete quando a caixa das datas é desmarcada — quem
+   * chega ao rodapé em 375px não o vê mais. Sobrava `Esc` (não existe em
+   * celular) ou tocar no overlay (ninguém descobre) — B156.
+   */
+  it("oferece CANCELAR no rodapé, junto do envio (B156 fechado)", async () => {
+    render(<LancamentoDialog />);
+    const { dialogo } = await abrir(/^lançar$/i);
+
+    expect(within(dialogo).getByRole("button", { name: /cancelar/i })).toBeDefined();
   });
 });
 
@@ -165,17 +200,32 @@ describe("diálogo de registrar repasse", () => {
     );
   });
 
-  it("SONDA: o envio nasce inerte, e nada explica o que falta", async () => {
+  /**
+   * ⚠️ SONDA VIRADA EM TRAVA. O envio nascia inerte até o formulário ficar
+   * válido, e quem usa leitor de tela encontrava um botão que não responde sem
+   * nenhuma explicação do que falta. Agora ele sempre envia e diz, por campo, o
+   * que recusou — com o foco indo até lá (B164/B165 fechados).
+   */
+  it("o envio SEMPRE responde, e o erro diz o que falta (B164 fechado)", async () => {
+    render(<RepasseDialog />);
+    const { user, dialogo } = await abrir(/registrar repasse/i);
+
+    const enviar = within(dialogo).getByRole("button", { name: /^registrar$/i });
+    expect((enviar as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(enviar);
+
+    expect(await within(dialogo).findByText(/diga a quem foi o repasse/i)).toBeDefined();
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(within(dialogo).getByLabelText(/sócio/i));
+    });
+  });
+
+  it("e oferece CANCELAR no rodapé (B156 fechado)", async () => {
     render(<RepasseDialog />);
     const { dialogo } = await abrir(/registrar repasse/i);
 
-    // Antipadrão de submit desabilitado até o formulário ficar válido: quem usa
-    // leitor de tela encontra um botão inerte e nenhuma explicação. Fica no
-    // relatório do gate — mexer nisso é mudar comportamento, e depende do dono.
-    expect(
-      (within(dialogo).getByRole("button", { name: /^registrar$/i }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(within(dialogo).getByRole("button", { name: /cancelar/i })).toBeDefined();
   });
 });
 
@@ -224,17 +274,35 @@ describe("lista de lançamentos", () => {
     expect(screen.getByText(/modo de teste/i)).toBeDefined();
   });
 
-  it("SONDA: 'Estornar' é o único botão da linha e nasce em 32px (size sm)", () => {
+  /**
+   * ⚠️ SONDA VIRADA EM TRAVA — o alvo de toque (B153).
+   *
+   * `size="sm"` do design system é `h-8` = 32px, e a régua interna do projeto é
+   * 44 (ver `admin-nav.tsx`: *"o piso de toque não cede à densidade — 24px é
+   * piso de PONTEIRO (SC 2.5.8), outra coisa"*). A receita já existia aplicada
+   * duas vezes no painel, e o financeiro repetia os call-sites sem ela.
+   *
+   * O jsdom não mede pixel, então o teste afirma sobre a CLASSE — que é o que
+   * decide a altura.
+   */
+  it("'Estornar' respeita o piso de toque no celular (B153 fechado)", () => {
     render(<ListaDeLancamentos lancamentos={[base] as never} />);
 
     const botao = screen.getByRole("button", { name: /estornar/i });
-    // A régua interna do projeto é 44px de alvo de toque (ver `admin-nav.tsx`).
-    // `size="sm"` do design system é `h-8` = 32px. O jsdom não mede, então o
-    // teste afirma sobre a CLASSE, que é o que decide a altura.
-    expect(botao.className).toContain("h-8");
+    expect(botao.className).toContain("h-11");
+    // E volta a 32px no desktop, onde o alvo é de ponteiro.
+    expect(botao.className).toContain("sm:h-8");
   });
 
-  it("SONDA: 'Estornar' repete o mesmo nome acessível em toda linha", () => {
+  /**
+   * ⚠️ SONDA VIRADA EM TRAVA — o nome acessível (B167).
+   *
+   * Numa lista de vinte lançamentos, a lista de botões do leitor de tela era
+   * vinte vezes "Estornar" sem dizer O QUÊ. O contexto existe no `<li>`, então
+   * a 2.4.6 era defensável — mas quem navega pulando de botão em botão não
+   * passa pelo contexto.
+   */
+  it("cada 'Estornar' diz O QUE vai estornar (B167 fechado)", () => {
     render(
       <ListaDeLancamentos
         lancamentos={[
@@ -244,10 +312,13 @@ describe("lista de lançamentos", () => {
       />,
     );
 
-    // Numa lista de vinte lançamentos, o leitor de tela lê "Estornar, botão"
-    // vinte vezes sem dizer O QUÊ. Falta o contexto no nome acessível.
-    const botoes = screen.getAllByRole("button", { name: /^estornar$/i });
+    const botoes = screen.getAllByRole("button", { name: /^estornar:/i });
     expect(botoes.length).toBe(2);
+    // E os dois nomes são DIFERENTES: é o ponto inteiro do achado.
+    const nomes = botoes.map((b) => b.getAttribute("aria-label"));
+    expect(new Set(nomes).size).toBe(2);
+    // O nome carrega categoria, valor e data — o suficiente para escolher.
+    expect(nomes[0]).toMatch(/R\$/);
   });
 });
 
@@ -276,8 +347,24 @@ describe("relatório", () => {
     expect(screen.getByText(/faltou/i)).toBeDefined();
   });
 
-  it("SONDA: 'Por categoria' mistura receita e custo sem sinal nenhum", () => {
-    render(
+  /**
+   * ⚠️ ESTA SONDA VIROU VÁCUO ANTES DE VIRAR TRAVA — E O VÁCUO É A LIÇÃO.
+   *
+   * Ela nasceu afirmando que "Por categoria" misturava receita e custo sem
+   * sinal, e conferia isso com `getAllByText(/^R\$/)`. Quando o conserto pôs o
+   * `+`/`−` nas linhas, o texto virou `"+ R$ 1.200,00"` — e o seletor, ancorado
+   * em `^R$`, DEIXOU DE ALCANÇAR justamente as linhas que ele existia para
+   * vigiar. Sobraram três valores de outra parte do card, todos sem sinal, e o
+   * teste seguiu verde afirmando o contrário do que o código passou a fazer.
+   *
+   * Um teste que fica verde tanto com o defeito quanto com o conserto não vale
+   * nada — e este ficava verde de novo se alguém apagasse o `+`/`−` amanhã.
+   * Achado pelo evaluator (B182). A trava abaixo olha as linhas de categoria
+   * pelo que elas SÃO (os `<dd>` do quadro), não por um prefixo de texto que o
+   * conserto podia mover.
+   */
+  it("'Por categoria' diz o SINAL de cada linha, e a receita não se disfarça de custo", () => {
+    const { container } = render(
       <RelatorioCard
         titulo="Resultado (DRE)"
         pergunta="O negócio deu lucro este mês?"
@@ -295,12 +382,23 @@ describe("relatório", () => {
       />,
     );
 
-    // As duas linhas saem com a MESMA aparência e sem "+"/"−": quem lê não
-    // distingue o que entrou do que saiu dentro do mesmo quadro.
-    const valores = screen.getAllByText(/^R\$/);
-    expect(valores.length).toBeGreaterThanOrEqual(2);
-    for (const v of valores) {
-      expect(v.textContent).not.toMatch(/[+−]/);
-    }
+    /*
+     * O quadro por categoria é o `<dl>` que vem depois do título "Por
+     * categoria" — ancorar no HEADING é o que sobrevive a mudança de texto,
+     * porque o heading é conteúdo com significado, e não formatação.
+     */
+    const titulo = screen.getByText(/por categoria/i);
+    const quadro = titulo.parentElement!.querySelector("dl");
+    expect(quadro).not.toBeNull();
+
+    const valores = Array.from(quadro!.querySelectorAll("dd")).map((d) => d.textContent ?? "");
+    expect(valores).toHaveLength(2);
+    // TODA linha carrega sinal — nenhuma fica ambígua.
+    for (const v of valores) expect(v).toMatch(/^[+−]\s/);
+    // E os dois sinais são DIFERENTES: é o ponto do quadro.
+    expect(valores.some((v) => v.startsWith("+"))).toBe(true);
+    expect(valores.some((v) => v.startsWith("−"))).toBe(true);
+
+    expect(container).toBeDefined();
   });
 });

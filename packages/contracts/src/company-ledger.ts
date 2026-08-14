@@ -23,6 +23,7 @@ export type LedgerKind = z.infer<typeof LedgerKindSchema>;
  */
 export const LedgerCategorySchema = z.enum([
   "ASSINATURA",
+  "CONTRATO_DIRETO",
   "IA_RECARGA",
   "ICP_BRY",
   "INFRAESTRUTURA",
@@ -35,6 +36,7 @@ export type LedgerCategory = z.infer<typeof LedgerCategorySchema>;
 
 export const LEDGER_CATEGORY_LABEL: Record<LedgerCategory, string> = {
   ASSINATURA: "Assinatura de cliente",
+  CONTRATO_DIRETO: "Contrato fechado fora do Stripe",
   IA_RECARGA: "Recarga de crédito de IA",
   ICP_BRY: "Crédito de assinatura ICP (BRy)",
   INFRAESTRUTURA: "Infraestrutura",
@@ -47,13 +49,12 @@ export const LEDGER_CATEGORY_LABEL: Record<LedgerCategory, string> = {
 /**
  * Qual categoria combina com qual natureza.
  *
- * `ASSINATURA` é a única receita, e ela não é lançada à mão: vem das faturas
- * pagas do Stripe (9.2). Deixar um humano lançar receita de assinatura abriria
- * a porta para o número do relatório divergir do que o Stripe cobrou — e a
- * receita existe justamente para ser o dado que não se estima.
+ * As duas receitas são `ASSINATURA` e `CONTRATO_DIRETO`, e a diferença entre
+ * elas é de PROCEDÊNCIA, não de valor — ver `CATEGORIA_DE_RECEITA_MANUAL`.
  */
 export const CATEGORIA_E_RECEITA: Record<LedgerCategory, boolean> = {
   ASSINATURA: true,
+  CONTRATO_DIRETO: true,
   IA_RECARGA: false,
   ICP_BRY: false,
   INFRAESTRUTURA: false,
@@ -104,6 +105,45 @@ const CentavosSchema = z
 const dataSchema = (qual: string) =>
   z.string().datetime({ message: `${qual} inválida — escolha um dia no calendário` });
 
+/**
+ * Quais receitas PODEM ser digitadas — e por que as duas não são a mesma coisa.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * A REGRA MUDOU EM 14/08/2026, E A METADE QUE FICOU É A QUE IMPORTA
+ *
+ * O sprint 9 nasceu com uma regra só: receita não se digita, ela vem das
+ * faturas pagas do Stripe. O dono levantou o caso que a regra não previa —
+ * contrato fechado por fora, sem passar pelo checkout —, e ele é real: receita
+ * que existe e que ficaria fora do relatório. Mentira por omissão num painel
+ * que decide repasse entre sócios é tão cara quanto número inventado.
+ *
+ * Então a porta abriu, mas não a mesma porta. `ASSINATURA` continua FECHADA
+ * para digitação, e o motivo não é desconfiança de quem digita: é que aquele
+ * número existe para BATER com o que o Stripe cobrou. Ele só serve de
+ * conferência enquanto for medido; uma linha digitada ali faz o total divergir
+ * da fatura sem deixar rastro de qual dos dois está certo, e some a única
+ * ferramenta que temos para detectar erro de importação.
+ *
+ * `CONTRATO_DIRETO` não tem fatura para conferir — por definição. Digitar é a
+ * ÚNICA forma de ele existir, e a lista mostra a origem de cada linha, então
+ * ninguém confunde um com o outro ao ler.
+ *
+ * ⚠️ Quem acrescentar receita nova aqui precisa responder à mesma pergunta:
+ * existe uma fonte externa contra a qual este número é conferido? Se existe,
+ * ele NÃO entra nesta lista.
+ */
+export const CATEGORIA_DE_RECEITA_MANUAL: Record<LedgerCategory, boolean> = {
+  ASSINATURA: false,
+  CONTRATO_DIRETO: true,
+  IA_RECARGA: false,
+  ICP_BRY: false,
+  INFRAESTRUTURA: false,
+  DOMINIO: false,
+  FERRAMENTA: false,
+  IMPOSTO: false,
+  OUTRO: false,
+};
+
 export const CriarLancamentoSchema = z
   .object({
     kind: LedgerKindSchema,
@@ -117,12 +157,12 @@ export const CriarLancamentoSchema = z
   })
   .refine((v) => CATEGORIA_E_RECEITA[v.category] === (v.kind === "RECEITA"), {
     message:
-      "a categoria não combina com a natureza do lançamento — assinatura é receita, o resto é custo",
+      "a categoria não combina com a natureza do lançamento — assinatura e contrato direto são receita, o resto é custo",
     path: ["category"],
   })
-  .refine((v) => !(v.kind === "RECEITA" && v.category === "ASSINATURA"), {
+  .refine((v) => v.kind !== "RECEITA" || CATEGORIA_DE_RECEITA_MANUAL[v.category], {
     message:
-      "receita de assinatura não se lança à mão: ela vem das faturas pagas do Stripe. Lançar aqui faria o relatório divergir do que foi cobrado.",
+      "receita de assinatura não se lança à mão: ela vem das faturas pagas do Stripe, e é o número que confere com o que foi cobrado. Contrato fechado por fora entra como “Contrato fechado fora do Stripe”.",
     path: ["category"],
   });
 export type CriarLancamentoInput = z.infer<typeof CriarLancamentoSchema>;
@@ -180,7 +220,22 @@ export const PeriodoSchema = z
   .refine((v) => {
     const mes = Number(v.slice(5));
     return mes >= 1 && mes <= 12;
-  }, "mês inválido — use 01 a 12");
+  }, "mês inválido — use 01 a 12")
+  /*
+   * ⚠️ O ANO TAMBÉM, E O PRIMEIRO CONSERTO FECHOU SÓ METADE DA CLASSE.
+   *
+   * `Date.UTC` remapeia ano de DOIS DÍGITOS para 1900+ano — é regra da
+   * linguagem, não do nosso código. Com o mês já fechado, `0050-03` ainda
+   * passava e a janela virava março de **1950**: um período que não existe
+   * pedindo uma varredura de setenta e cinco anos atrás, gravada na trilha como
+   * se alguém tivesse pedido. Achado pela rerodada do gate de segurança (B174).
+   *
+   * O piso é 2000 e não 2025 de propósito: a régua aqui é "ano que a linguagem
+   * não reescreve", não "ano em que a empresa existe". Mês futuro é assunto de
+   * outro achado (o link do próximo mês, que hoje vai até onde a pessoa
+   * clicar) e não se resolve com validação de formato.
+   */
+  .refine((v) => Number(v.slice(0, 4)) >= 2000, "ano inválido — use um ano a partir de 2000");
 
 /**
  * O intervalo de um período, em UTC.

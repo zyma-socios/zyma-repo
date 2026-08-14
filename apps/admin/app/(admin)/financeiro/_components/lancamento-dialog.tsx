@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Plus } from "lucide-react";
 import {
+  CATEGORIA_DE_RECEITA_MANUAL,
   CATEGORIA_E_RECEITA,
   LEDGER_CATEGORY_LABEL,
   LedgerCategorySchema,
@@ -32,26 +33,35 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { criarLancamentoAction } from "@/lib/actions/finance";
+import { GATILHO_PENDENTE } from "./pendente";
 
 /**
- * Lançar um custo (Sprint 9, feature 9.5).
+ * Lançar um custo — ou uma receita de contrato direto (Sprint 9, feature 9.5).
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * SÓ CUSTO — E A AUSÊNCIA DE "RECEITA" NO FORMULÁRIO É O DESENHO
+ * A PORTA DA RECEITA ABRIU EM 14/08/2026 — MAS SÓ UMA DELAS
  *
- * `ASSINATURA` é a única categoria de receita, e ela vem das faturas PAGAS do
- * Stripe (9.2). O contrato recusa receita lançada à mão, e a tela não oferece a
- * opção: um campo desabilitado convidaria a perguntar "por que não posso?", e a
- * resposta certa é que a receita não é digitada — ela é medida.
+ * Este formulário nasceu recusando receita inteira: ela vinha das faturas pagas
+ * do Stripe e ponto. O dono levantou o caso que a regra não previa — contrato
+ * fechado por fora, sem passar pelo checkout —, e ele é real: receita que
+ * existe e que ficaria fora do relatório. Omissão num painel que decide repasse
+ * entre sócios custa o mesmo que número inventado.
  *
- * Deixar alguém digitar receita faria o relatório divergir do que o Stripe
- * cobrou, que é exatamente o erro que a escolha do dono (D68) existe para não
- * cometer.
+ * O que ficou fechado é `ASSINATURA`, e o motivo não é desconfiança de quem
+ * digita: aquele número existe para BATER com o que o Stripe cobrou, e só serve
+ * de conferência enquanto for medido. O seletor abaixo lista o que o contrato
+ * aceita à mão — a `ASSINATURA` simplesmente não está lá, e não como opção
+ * desabilitada, que convidaria a perguntar "por que não posso?".
+ *
+ * ⚠️ A NATUREZA VEM DA CATEGORIA, não de um seletor separado. Pedir "receita ou
+ * custo?" e depois "qual categoria?" deixaria a pessoa montar a combinação
+ * impossível ("custo de contrato direto") e só descobrir no envio. Aqui a
+ * escolha é uma só, e ela não tem como estar errada.
  */
 
-/** As categorias de custo, na ordem em que aparecem no seletor. */
-const CATEGORIAS_DE_CUSTO = LedgerCategorySchema.options.filter(
-  (c) => !CATEGORIA_E_RECEITA[c],
+/** O que este formulário oferece: todo custo + as receitas que entram à mão. */
+const CATEGORIAS_DA_TELA = LedgerCategorySchema.options.filter(
+  (c) => !CATEGORIA_E_RECEITA[c] || CATEGORIA_DE_RECEITA_MANUAL[c],
 ) as LedgerCategory[];
 
 /** Hoje, em `AAAA-MM-DD` no fuso de São Paulo — o padrão dos dois campos. */
@@ -62,23 +72,26 @@ function hojeEmSaoPaulo(): string {
 /** `AAAA-MM-DD` do `<input type="date">` vira ISO em UTC, sem surpresa de fuso. */
 const isoDoDia = (dia: string) => `${dia}T00:00:00.000Z`;
 
+type Campo = "valor" | "caixa" | "competencia";
+
 export function LancamentoDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
+  const [erroCampo, setErroCampo] = useState<Partial<Record<Campo, string>>>({});
 
   const [categoria, setCategoria] = useState<LedgerCategory>("IA_RECARGA");
   const [valor, setValor] = useState("");
   const [descricao, setDescricao] = useState("");
-  const [fornecedor, setFornecedor] = useState("");
+  const [contraparte, setContraparte] = useState("");
   const [caixa, setCaixa] = useState(hojeEmSaoPaulo);
   const [competencia, setCompetencia] = useState(hojeEmSaoPaulo);
   /*
-   * ⚠️ A MAIORIA DOS CUSTOS TEM AS DUAS DATAS IGUAIS — infra, domínio,
+   * ⚠️ A MAIORIA DOS LANÇAMENTOS TEM AS DUAS DATAS IGUAIS — infra, domínio,
    * ferramenta: paga e consome no mesmo mês. Obrigar a digitar duas vezes
-   * treinaria a pessoa a copiar sem pensar, e aí no dia da RECARGA (o único
-   * caso em que elas diferem de verdade) ela copiaria também.
+   * treinaria a pessoa a copiar sem pensar, e aí no dia da RECARGA (ou da
+   * anual recebida adiantada) ela copiaria também.
    *
    * A caixa marcada é o padrão; desmarcá-la é o ato consciente de dizer "estas
    * duas datas são diferentes", que é exatamente quando o modelo importa.
@@ -87,22 +100,62 @@ export function LancamentoDialog() {
 
   const valorId = useId();
   const descId = useId();
-  const fornId = useId();
+  const contraId = useId();
   const caixaId = useId();
   const compId = useId();
   const catId = useId();
+  const alertaRef = useRef<HTMLDivElement>(null);
 
   const centavos = centavosDeTexto(valor);
+  const eReceita = CATEGORIA_E_RECEITA[categoria];
+
+  const idDoCampo: Record<Campo, string> = {
+    valor: valorId,
+    caixa: caixaId,
+    competencia: compId,
+  };
+  /** A ordem VISUAL — é ela que decide qual erro leva o foco. */
+  const ORDEM: Campo[] = ["valor", "caixa", "competencia"];
 
   function onOpenChange(next: boolean) {
     setOpen(next);
     if (!next) {
       setErro(null);
+      setErroCampo({});
       setValor("");
       setDescricao("");
-      setFornecedor("");
+      setContraparte("");
       setMesmaData(true);
     }
+  }
+
+  /**
+   * ⚠️ O FOCO VAI ATÉ O ERRO — num diálogo rolável isso não é refinamento.
+   *
+   * O `Alert` tem `role="alert"`, então o leitor de tela FALA. O problema é
+   * visual e de posição: a mensagem entra no topo de um formulário de seis
+   * campos dentro de um `overflow-y-auto`, e quem apertou "Lançar" está no
+   * rodapé — vê o botão não fazer nada. É a mesma conclusão do
+   * `announcement-editor`, que resolveu isso primeiro.
+   *
+   * `requestAnimationFrame` porque o React ainda não pintou o `aria-invalid`, e
+   * alguns navegadores ignoram `focus()` num elemento em vias de re-renderizar.
+   */
+  function focarPrimeiroErro(campos: Partial<Record<Campo, string>>) {
+    const primeiro = ORDEM.find((c) => campos[c] !== undefined);
+    requestAnimationFrame(() => {
+      if (primeiro) document.getElementById(idDoCampo[primeiro])?.focus();
+      else alertaRef.current?.focus();
+    });
+  }
+
+  /** `aria-invalid` + `aria-describedby` juntos — um sem o outro não serve. */
+  function propsErro(campo: Campo) {
+    const msg = erroCampo[campo];
+    return {
+      "aria-invalid": msg ? (true as const) : undefined,
+      "aria-describedby": msg ? `${idDoCampo[campo]}-erro` : `${idDoCampo[campo]}-ajuda`,
+    };
   }
 
   function onSubmit(e: React.FormEvent) {
@@ -115,19 +168,40 @@ export function LancamentoDialog() {
      */
     if (isPending) return;
     setErro(null);
+    setErroCampo({});
 
+    /*
+     * ⚠️ VALIDA NO ENVIO, EM VEZ DE NASCER DESABILITADO.
+     *
+     * O botão inerte era o antipadrão nº 2 da `padroes-ui`: quem usa leitor de
+     * tela encontrava um controle que não responde e NENHUMA explicação do que
+     * falta. Deixar enviar e dizer o que está errado é mais barato de entender,
+     * e é o padrão que o resto do painel já segue.
+     */
+    const problemas: Partial<Record<Campo, string>> = {};
     if (centavos === null) {
-      setErro("Valor inválido. Use o formato brasileiro, como 1.234,56.");
+      problemas.valor = valor.trim()
+        ? "Não consegui ler este valor. Use o formato brasileiro, como 1.234,56."
+        : "Informe o valor.";
+    }
+    if (!caixa) problemas.caixa = "Escolha a data em que o dinheiro entrou ou saiu.";
+    if (!mesmaData && !competencia) {
+      problemas.competencia = "Escolha a data do serviço, ou marque que ela é a mesma.";
+    }
+    if (Object.keys(problemas).length > 0 || centavos === null) {
+      setErroCampo(problemas);
+      focarPrimeiroErro(problemas);
       return;
     }
 
     startTransition(async () => {
       const r = await criarLancamentoAction({
-        kind: "CUSTO",
+        // A natureza vem da CATEGORIA: não há como escolher a combinação errada.
+        kind: eReceita ? "RECEITA" : "CUSTO",
         category: categoria,
         amountCents: centavos,
         description: descricao.trim() || undefined,
-        supplier: fornecedor.trim() || undefined,
+        supplier: contraparte.trim() || undefined,
         cashDate: isoDoDia(caixa),
         competenceDate: isoDoDia(mesmaData ? caixa : competencia),
       });
@@ -137,28 +211,36 @@ export function LancamentoDialog() {
         return;
       }
       setErro(r.error);
+      focarPrimeiroErro({});
     });
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" size="md" className="w-full sm:w-auto">
+        {/*
+          ⚠️ `h-11` NO CELULAR. `size="md"` sozinho dá 40px, e o piso de toque
+          do projeto é 44 — a receita já existe em `coupon-editor.tsx` e em
+          `announcement-actions.tsx`, e esta tela repetia os call-sites sem ela.
+          24px é piso de PONTEIRO (SC 2.5.8), outra coisa.
+        */}
+        <Button type="button" size="md" className="h-11 w-full sm:h-10 sm:w-auto">
           <Plus aria-hidden className="size-4" strokeWidth={1.5} />
-          Lançar custo
+          Lançar
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Lançar um custo</DialogTitle>
+          <DialogTitle>Lançar no livro-caixa</DialogTitle>
           <DialogDescription>
-            Receita não se lança aqui — ela vem das faturas pagas do Stripe.
+            Custo, ou receita de contrato fechado fora do Stripe. A assinatura vem
+            das faturas pagas — ela é medida, não digitada.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           {erro ? (
-            <Alert variant="destructive">
+            <Alert variant="destructive" ref={alertaRef} tabIndex={-1}>
               <CircleAlert aria-hidden />
               <AlertDescription>{erro}</AlertDescription>
             </Alert>
@@ -166,38 +248,39 @@ export function LancamentoDialog() {
 
           <div className="flex flex-col gap-1.5">
             {/*
-              `htmlFor`, e não `aria-labelledby`: o nome acessível funcionava
-              dos dois jeitos, mas só o `htmlFor` faz o CLIQUE NO RÓTULO abrir o
-              seletor — e deixa de sobrar um `<label>` sem controle associado no
-              HTML. É a forma que o `suspension-dialog.tsx` já usa (B168).
+              `htmlFor`, e não `aria-labelledby`: o nome acessível funcionava dos
+              dois jeitos, mas só o `htmlFor` faz o CLIQUE NO RÓTULO abrir o
+              seletor — e deixa de sobrar um `<label>` sem controle associado.
             */}
             <Label htmlFor={catId}>Categoria</Label>
-            <Select
-              value={categoria}
-              onValueChange={(v) => setCategoria(v as LedgerCategory)}
-              disabled={isPending}
-            >
-              <SelectTrigger id={catId}>
+            <Select value={categoria} onValueChange={(v) => setCategoria(v as LedgerCategory)}>
+              <SelectTrigger id={catId} aria-busy={isPending} className={GATILHO_PENDENTE}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {CATEGORIAS_DE_CUSTO.map((c) => (
+                {CATEGORIAS_DA_TELA.map((c) => (
                   <SelectItem key={c} value={c}>
                     {LEDGER_CATEGORY_LABEL[c]}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {/*
+              A frase muda com a escolha e é o único lugar em que a natureza do
+              lançamento aparece ANTES do envio. Sem ela, "Contrato fechado fora
+              do Stripe" no meio de uma lista de custos não avisa que o sinal do
+              valor vai ser outro.
+            */}
+            <p className="text-xs text-muted">
+              {eReceita ? "Entra como RECEITA no relatório." : "Entra como CUSTO no relatório."}
+            </p>
           </div>
 
           <div className="flex flex-col gap-1.5">
             {/*
-              ⚠️ `required` NOS DOIS LADOS (WCAG 3.3.2) — gate de acessibilidade
-              do sprint 9. O `*` do `<Label required>` avisa quem enxerga; o
-              `required` do campo vira `aria-required` e avisa quem não enxerga.
-              O envio já ficava inerte sem valor, mas "controle desabilitado"
-              não é a mesma informação que "campo obrigatório" — é a mesma
-              conclusão que o `suspension-dialog.tsx` registrou.
+              ⚠️ `required` NOS DOIS LADOS (WCAG 3.3.2). O `*` do
+              `<Label required>` avisa quem enxerga; o `required` do campo vira
+              `aria-required` e avisa quem não enxerga.
             */}
             <Label htmlFor={valorId} required>
               Valor
@@ -209,23 +292,29 @@ export function LancamentoDialog() {
               onChange={(e) => setValor(e.target.value)}
               placeholder="1.234,56"
               inputMode="decimal"
-              disabled={isPending}
-              aria-describedby={`${valorId}-ajuda`}
+              aria-busy={isPending}
+              {...propsErro("valor")}
             />
-            {/*
-              A prévia é a defesa contra o erro de 100×: quem digita "50" vê
-              "R$ 50,00" antes de confirmar, e quem digita "1.234,56" confere que
-              não virou R$ 1,23. Ler o número de volta é mais barato que
-              descobrir no fechamento do mês.
-            */}
-            <p id={`${valorId}-ajuda`} className="text-xs text-muted">
-              {centavos === null
-                ? "Formato brasileiro: 1.234,56"
-                : `Vai lançar ${new Intl.NumberFormat("pt-BR", {
-                    style: "currency",
-                    currency: "BRL",
-                  }).format(centavos / 100)}`}
-            </p>
+            {erroCampo.valor ? (
+              <p id={`${valorId}-erro`} className="text-xs text-danger">
+                {erroCampo.valor}
+              </p>
+            ) : (
+              /*
+                A prévia é a defesa contra o erro de 100×: quem digita "50" vê
+                "R$ 50,00" antes de confirmar, e quem digita "1.234,56" confere
+                que não virou R$ 1,23. Ler o número de volta é mais barato que
+                descobrir no fechamento do mês.
+              */
+              <p id={`${valorId}-ajuda`} className="text-xs text-muted">
+                {centavos === null
+                  ? "Formato brasileiro: 1.234,56"
+                  : `Vai lançar ${new Intl.NumberFormat("pt-BR", {
+                      style: "currency",
+                      currency: "BRL",
+                    }).format(centavos / 100)}`}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -234,43 +323,43 @@ export function LancamentoDialog() {
               id={descId}
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
-              placeholder="Recarga por alta demanda no fim do mês"
+              placeholder={
+                eReceita
+                  ? "Contrato anual fechado por fora, pago em boleto"
+                  : "Recarga por alta demanda no fim do mês"
+              }
               maxLength={280}
-              disabled={isPending}
+              aria-busy={isPending}
               aria-describedby={`${descId}-ajuda`}
             />
             <p id={`${descId}-ajuda`} className="text-xs text-muted">
-              Opcional, mas é o que responde “por que recarregamos três vezes em
-              agosto?” daqui a seis meses.
+              {eReceita
+                ? "Opcional, mas é o que explica de onde veio um dinheiro que não tem fatura no Stripe."
+                : "Opcional, mas é o que responde “por que recarregamos três vezes em agosto?” daqui a seis meses."}
             </p>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={fornId}>Fornecedor</Label>
+            <Label htmlFor={contraId}>{eReceita ? "Cliente" : "Fornecedor"}</Label>
             <Input
-              id={fornId}
-              value={fornecedor}
-              onChange={(e) => setFornecedor(e.target.value)}
-              placeholder="Anthropic, BRy, Neon…"
+              id={contraId}
+              value={contraparte}
+              onChange={(e) => setContraparte(e.target.value)}
+              placeholder={eReceita ? "Clínica São Lucas" : "Anthropic, BRy, Neon…"}
               maxLength={80}
-              disabled={isPending}
+              aria-busy={isPending}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             {/*
-              ⚠️ `required` TAMBÉM NAS DATAS, e elas nascem preenchidas.
-              
-              O gate de acessibilidade deixou os três campos de data de fora com
-              o argumento de que campo já preenchido não precisa avisar. Mas ele
-              é limpável: o `<input type="date">` tem o próprio botão de apagar,
-              o formulário é `noValidate`, e o valor vazio chegava ao servidor —
-              que respondia em inglês (B142). A mensagem virou pt-BR e nomeia
-              QUAL das duas datas; o `*` e o `aria-required` são a outra metade,
-              a que avisa ANTES de a pessoa apagar.
+              ⚠️ `required` TAMBÉM NAS DATAS, e elas nascem preenchidas. O campo
+              é limpável pelo próprio controle do navegador, o formulário é
+              `noValidate`, e o valor vazio chegava ao servidor — que respondia
+              em inglês. O `*` avisa ANTES de a pessoa apagar.
             */}
             <Label htmlFor={caixaId} required>
-              Data do pagamento (caixa)
+              {eReceita ? "Data do recebimento (caixa)" : "Data do pagamento (caixa)"}
             </Label>
             <Input
               id={caixaId}
@@ -278,25 +367,33 @@ export function LancamentoDialog() {
               required
               value={caixa}
               onChange={(e) => setCaixa(e.target.value)}
-              disabled={isPending}
+              aria-busy={isPending}
+              {...propsErro("caixa")}
             />
+            {erroCampo.caixa ? (
+              <p id={`${caixaId}-erro`} className="text-xs text-danger">
+                {erroCampo.caixa}
+              </p>
+            ) : null}
           </div>
 
           <label className="flex items-start gap-2">
             <Checkbox
               checked={mesmaData}
               onCheckedChange={(v) => setMesmaData(v === true)}
-              disabled={isPending}
+              aria-busy={isPending}
             />
             <span className="text-small text-text-2">
-              O serviço foi consumido no mesmo mês em que foi pago
+              {eReceita
+                ? "O serviço foi prestado no mesmo mês em que o dinheiro entrou"
+                : "O serviço foi consumido no mesmo mês em que foi pago"}
             </span>
           </label>
 
           {!mesmaData ? (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={compId} required>
-                Data do consumo (competência)
+                {eReceita ? "Data do serviço (competência)" : "Data do consumo (competência)"}
               </Label>
               <Input
                 id={compId}
@@ -304,27 +401,50 @@ export function LancamentoDialog() {
                 required
                 value={competencia}
                 onChange={(e) => setCompetencia(e.target.value)}
-                disabled={isPending}
-                aria-describedby={`${compId}-ajuda`}
+                aria-busy={isPending}
+                {...propsErro("competencia")}
               />
-              <p id={`${compId}-ajuda`} className="text-xs text-muted">
-                É o caso da recarga: paga agora, consumida depois. O pagamento
-                entra no caixa deste mês e o custo no resultado do mês do consumo.
-              </p>
+              {erroCampo.competencia ? (
+                <p id={`${compId}-erro`} className="text-xs text-danger">
+                  {erroCampo.competencia}
+                </p>
+              ) : (
+                <p id={`${compId}-ajuda`} className="text-xs text-muted">
+                  {eReceita
+                    ? "É o caso da anual fechada por fora: recebida de uma vez, prestada ao longo do ano."
+                    : "É o caso da recarga: paga agora, consumida depois. O pagamento entra no caixa deste mês e o custo no resultado do mês do consumo."}
+                </p>
+              )}
             </div>
           ) : null}
 
           <DialogFooter>
             {/*
+              ⚠️ "Cancelar" EXISTE PORQUE O "X" ROLA PARA FORA DA TELA. O fechar
+              do `DialogContent` é `absolute top-3` DENTRO do contêiner de
+              rolagem, e elemento absoluto num scroller rola junto: neste
+              formulário — seis campos, sete quando a caixa é desmarcada — quem
+              chega ao rodapé em 375px não vê mais o X. Sobrava `Esc` (não
+              existe em celular) ou tocar no overlay (ninguém descobre).
+            */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              className="h-11 sm:h-10"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancelar
+            </Button>
+            {/*
               ⚠️ `loading`, NUNCA `disabled={isPending}` (Épico 25, WCAG 2.4.3).
               `disabled` num botão que está com o foco tira o elemento da árvore
               de acessibilidade e o navegador joga o foco no `<body>`: a pessoa
               aperta Enter em "Lançar", perde o lugar, e o "Lançando…" nunca é
-              lido. O `loading` do design system anuncia o estado por
-              `aria-busy` + `role="status"` e mantém o foco onde estava — é o
-              padrão que todo o resto do painel já segue.
+              lido. O `loading` anuncia por `aria-busy` + `role="status"` e
+              mantém o foco onde estava.
             */}
-            <Button type="submit" size="md" loading={isPending} disabled={centavos === null}>
+            <Button type="submit" size="md" className="h-11 sm:h-10" loading={isPending}>
               Lançar
             </Button>
           </DialogFooter>
