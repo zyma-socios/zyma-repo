@@ -200,6 +200,26 @@
       "o_que_muda_na_tela": "O diálogo deixou de se chamar \"Lançar custo\" e virou \"Lançar\": ele aceita os dois. A NATUREZA vem da categoria escolhida, não de um seletor separado — pedir \"receita ou custo?\" e depois \"qual categoria?\" deixaria montar a combinação impossível e descobrir só no envio. Os rótulos dos campos acompanham a escolha (\"Fornecedor\" vira \"Cliente\", \"Data do pagamento\" vira \"Data do recebimento\"), e uma linha embaixo do seletor diz se aquilo vai entrar como receita ou como custo.",
       "migration": "`20260814000000_ledger_contrato_direto` — `ALTER TYPE ... ADD VALUE`, aplicada no banco de dev em 14/08/2026. ⚠️ Não é reversível: o PostgreSQL não tem `DROP VALUE` em enum.",
       "pendencia_de_producao": "A migration precisa ser aplicada em produção pelo caminho manual (`migrate:prod`), como toda migration deste projeto."
+    },
+    {
+      "id": "D70",
+      "titulo": "Regra de custo retroativa: os DOIS casos legítimos, e o que continua proibido",
+      "decisao": "Escrever para o passado é permitido nos dois casos que o dono nomeou, e em nenhum outro. A régua não é a data — é se a escrita PREENCHE um vazio ou SUBSTITUI algo que já valia.",
+      "razao": "Resposta do dono em 14/08/2026, depois de o gate de segurança provar que o INSERT retroativo reescrevia meses fechados (B242) — um buraco que as duas garantias que eu tinha (sem UPDATE/DELETE e busca por `validFrom <= periodo`) não cobriam, e que quatro docblocks meus afirmavam estar fechado.",
+      "caso_1_correcao_de_regra_errada": {
+        "o_que_e": "No fim do mês percebe-se que a regra cadastrada estava equivocada.",
+        "palavras_do_dono": "\"precisaríamos atualizar essa regra sem tirar do registro que ela esteve errada\"",
+        "como_fica": "A correção é uma LINHA NOVA que aponta para a que corrige. A errada continua no banco e na tela, marcada como corrigida. Nada é editado e nada é apagado — o GRANT continua sem `UPDATE` e sem `DELETE`, e a garantia passa a ser mais forte que antes: a história não só não se perde, como fica LEGÍVEL.",
+        "por_que_nao_e_UPDATE": "Um `UPDATE` apagaria o fato de que houve engano. E é justamente o engano que explica, meses depois, por que um relatório antigo dizia outra coisa — quem lê a trilha precisa poder distinguir 'o custo mudou' de 'o custo estava errado'."
+      },
+      "caso_2_preenchimento_de_periodo_sem_regra": {
+        "o_que_e": "Passa a existir um tipo de custo que o financeiro não capturava, e os meses que já correram precisam recebê-lo.",
+        "palavras_do_dono": "\"os outros meses que já existiam mas não estavam no admin seria possível cadastrar\"",
+        "como_fica": "INSERT retroativo livre, porque não SUBSTITUI nada: preenche um vazio. Nenhum relatório muda de valor — ele passa a ter um valor onde não tinha."
+      },
+      "o_que_continua_proibido": "Escrever uma regra retroativa que passe por cima de meses que JÁ TINHAM regra própria, sem dizer. É o caso que o gate provou: com regras em março e agosto, inserir em maio reescreve meses fechados em silêncio. A tela é obrigada a CALCULAR e MOSTRAR quais meses mudam de valor antes de salvar, e a trilha grava a lista.",
+      "a_regua_em_uma_frase": "Preencher vazio é livre; substituir o que já valia exige dizer o quê, e fica registrado como correção.",
+      "consequencia_no_modelo": "O índice único `(key, validFrom)` passa a ser PARCIAL — uma regra ORIGINAL por mês, mais a cadeia de correções dela. A busca da vigente escolhe o `validFrom` mais recente até o período e, dentro dele, a última correção da cadeia."
     }
   ],
   "stack": [
@@ -2383,7 +2403,13 @@
         "o_que": "A exportação de documentos precisa CAPAR em 100 KB.",
         "por_que_importa_aqui": "É o que sustenta o modelo de uma dimensão só. Enquanto a cap existir, o preço por assinatura é função do volume e nada mais. Se a cap for afrouxada um dia sem ninguém lembrar disto, a estimativa passa a subestimar em silêncio — e o sintoma aparece na fatura, não na tela.",
         "dono": "Fora do sprint 12: é trabalho no `apps/web`, onde a exportação mora."
-      }
+      },
+      "pendencia_da_D70": [
+        "O campo de correção no modelo e a migration do índice único parcial.",
+        "A tela precisa CALCULAR os meses afetados antes de salvar e mostrá-los — é o que separa 'preencher vazio' de 'substituir o que já valia'.",
+        "A trilha grava a lista de meses afetados, não só a chave e o `validFrom`.",
+        "⚠️ Quatro docblocks meus afirmam que 'o passado não se reescreve'. Eles precisam passar a dizer o que É verdade: meses fechados não mudam SOZINHOS, e mudá-los é um ato datado, nomeado e avisado."
+      ]
     },
     {
       "id": 13,
