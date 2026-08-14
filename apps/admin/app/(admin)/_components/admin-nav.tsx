@@ -8,6 +8,7 @@ import {
   CreditCard,
   LifeBuoy,
   Megaphone,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { SheetClose } from "@repo/ui/sheet";
@@ -87,6 +88,21 @@ const NAV_ITEMS: readonly NavItem[] = [
     label: "Avisos",
     icon: Megaphone,
     isActive: (p) => p.startsWith("/avisos"),
+  },
+  /*
+   * Sprint 9: "Financeiro" é o SEXTO item, e entra depois de "Avisos" pela
+   * mesma régua de frequência — fechar o mês é ritual mensal, não rotina.
+   *
+   * ⚠️ Ele é o item que o comentário do topo deste arquivo antecipava: o
+   * painel estava nos 5 e a tira horizontal do mobile já estourava com o 5º. O
+   * drawer que o sprint 5 escolheu absorve o 6º sem nenhum ajuste — que é
+   * exatamente o argumento que a decisão registrou na época.
+   */
+  {
+    href: "/financeiro",
+    label: "Financeiro",
+    icon: Wallet,
+    isActive: (p) => p.startsWith("/financeiro"),
   },
 ];
 
