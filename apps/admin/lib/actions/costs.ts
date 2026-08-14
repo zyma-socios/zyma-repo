@@ -24,6 +24,7 @@ import {
   rateLimit,
 } from "@/lib/rate-limit";
 import {
+  RegraDeCustoJaCorrigidaError,
   RegraDeCustoJaExisteError,
   consumoDeIaNoPeriodo,
   gastoDeIaNoPeriodo,
@@ -177,6 +178,25 @@ export async function salvarCustoAction(
      * índice único recusou o segundo, e isso é 409 de NEGÓCIO, não 500: dizer
      * "erro interno" convidaria a tentar de novo uma operação que já aconteceu.
      */
+    /*
+     * ⚠️ A CORRIDA QUE A CONFERÊNCIA DA §B291 NÃO ALCANÇA (B300).
+     *
+     * As três conferências acima leem `regrasDeCustoParaCalculo()` FORA da
+     * transação que escreve. Sequencialmente elas bastam; concorrentemente, dois
+     * admins corrigindo a MESMA regra passavam os dois, e a cadeia se partia em
+     * duas pontas para o mesmo mês — com `regraVigenteEm` escolhendo entre elas
+     * por desempate alfabético. Agora quem recusa é o índice único parcial, e a
+     * conferência de cima virou caminho rápido com mensagem melhor.
+     */
+    if (error instanceof RegraDeCustoJaCorrigidaError) {
+      return {
+        ok: false,
+        code: "conflict",
+        error:
+          "Esta regra acabou de ser corrigida por outra pessoa. Recarregue a página: para mudar o valor de novo, corrija a correção mais recente — a lista mostra qual é a vigente.",
+      };
+    }
+
     if (error instanceof RegraDeCustoJaExisteError) {
       /*
        * ⚠️ A ORIENTAÇÃO MUDOU COM A D70 (B294).

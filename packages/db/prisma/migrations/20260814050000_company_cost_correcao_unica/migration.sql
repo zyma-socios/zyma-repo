@@ -1,0 +1,60 @@
+-- ============================================================================
+-- Uma regra é corrigida no MÁXIMO uma vez — B300 (14/08/2026).
+-- ============================================================================
+--
+-- SQL escrito à MÃO, pelo mesmo motivo das anteriores: o `migrate diff` recusa
+-- a URL desta conexão (Accelerate), e apontar shadow database é proibido por
+-- hook desde 07/08/2026.
+--
+-- ── O QUE ESTA MIGRATION CONSERTA ──
+--
+-- A rerodada do gate `verificar-seguranca:piso` provou, por execução, que a
+-- cadeia de correções da D70 BIFURCA sob concorrência:
+--
+--   sequencial:  a segunda correção é recusada        (a action confere)
+--   concorrente: as DUAS passam                       (a action lê fora da tx)
+--   resultado:   duas linhas com o mesmo `corrigeId`, e `regraVigenteEm`
+--                escolhendo entre 999¢ e 120¢ por `id.localeCompare`
+--
+-- A conferência existia e estava certa — `salvarCustoAction` recusa corrigir
+-- uma regra já corrigida. O que faltava era o respaldo: ela lê
+-- `regrasDeCustoParaCalculo()` FORA da `$transaction` que escreve, e nenhum
+-- índice único tocava a coluna. TOCTOU de manual.
+--
+-- ⚠️ E UM DOCBLOCK AFIRMAVA QUE O BANCO JÁ IMPEDIA ISSO.
+-- `company-cost.ts` dizia que "o índice único parcial impede isso no banco".
+-- Não impedia: o parcial de `(key, validFrom)` vale `WHERE "corrigeId" IS NULL`
+-- e por construção IGNORA toda correção. Foi acreditar nessa frase que fez
+-- ninguém modelar a cadeia bifurcada em teste — ela seria impossível.
+--
+-- Terceira vez neste sprint que um comentário promete garantia de banco que não
+-- existe (B243, B291, B300). A partir daqui a frase passa a ser verdade.
+--
+-- ── POR QUE PARCIAL, E NÃO ÚNICO TOTAL ──
+--
+-- `corrigeId` é NULL em toda regra ORIGINAL, e NULL não conflita com NULL no
+-- Postgres — então um único total funcionaria por acidente. Parcial em
+-- `WHERE "corrigeId" IS NOT NULL` diz a intenção em vez de depender do
+-- comportamento de NULL, e é o mesmo formato do irmão que já está na tabela.
+--
+-- ── O QUE ELE NÃO FECHA, E FICA DITO ──
+--
+-- Ele impede DUAS correções da mesma regra. Não impede corrigir a correção —
+-- isso é a cadeia de vários elos, que a D70 permite de propósito e que
+-- `regraVigenteEm` resolve seguindo até a ponta.
+--
+-- ── SEM GRANT NOVO ──
+--
+-- Índice não é objeto com ACL próprio, e a tabela não muda de privilégio.
+-- `CREATE UNIQUE INDEX` não dispara o `ALTER DEFAULT PRIVILEGES`.
+--
+-- ⚠️ SE ESTA MIGRATION FALHAR com "could not create unique index", o banco já
+-- TEM uma cadeia bifurcada gravada. Não force: a linha perdedora não pode ser
+-- apagada (o GRANT não tem DELETE), então o caminho é registrar qual das duas
+-- vale e decidir com o dono — o mesmo tratamento de qualquer engano que virou
+-- histórico nesta tabela.
+-- ----------------------------------------------------------------------------
+
+CREATE UNIQUE INDEX "CompanyCostRule_corrigeId_key"
+  ON "CompanyCostRule"("corrigeId")
+  WHERE "corrigeId" IS NOT NULL;

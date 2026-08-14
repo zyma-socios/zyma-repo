@@ -465,6 +465,60 @@ describe("os avisos da D70 na tela", () => {
    * mentira de centavo por mentira de consequência é o pior negócio possível
    * numa tela que decide rateio.
    */
+  /* ═════════════════════════════════════════════════════════════════════════
+   * ENTRADA PARCIAL NO CAMPO DE MÊS (B302)
+   *
+   * Dois caminhos reais levam lixo ao `validFrom` durante a renderização: em
+   * Chrome o campo pode ser ESVAZIADO, e em Firefox/Safari iOS ele degrada para
+   * texto livre (B278b). Antes do conserto, `""` lançava `RangeError` e
+   * derrubava o diálogo com o formulário preenchido dentro; `"2026-"` produzia
+   * "Dezembro de 2025" e a tela anunciava que aquele mês mudava de valor.
+   *
+   * O segundo é o pior dos dois: não quebra, MENTE — e mente exatamente no
+   * bloco que existe para provar que ninguém foi pego de surpresa.
+   * ═════════════════════════════════════════════════════════════════════════ */
+
+  it("esvaziar o campo de mês não derruba o diálogo, e não inventa aviso", async () => {
+    render(
+      <CustoDialog
+        chave="IA_POR_CONSULTA"
+        faixasAtuais={faixaUnica(33)}
+        regras={[
+          { id: "r_1", validFrom: "2026-01", corrigeId: null, faixas: faixaUnicaGravada(33) },
+        ]}
+      />,
+    );
+    await abrirEEscolher("");
+
+    /* O diálogo continua de pé: o campo e o envio ainda estão lá. */
+    expect(await screen.findByLabelText(/vale a partir de/i)).toBeDefined();
+    expect(screen.getByRole("button", { name: /^salvar$/i })).toBeDefined();
+    /* E nenhum dos dois avisos é emitido sobre um mês que não existe. */
+    expect(screen.queryByText(/mudam de valor/i)).toBeNull();
+    expect(screen.queryByText(/sem regra passam a ter uma/i)).toBeNull();
+  });
+
+  /**
+   * ⚠️ O CASO QUE MENTE EM SILÊNCIO. `"2026-"` parseia como mês 0, que o
+   * `Date.UTC` remapeia para dezembro do ano anterior. Sem o conserto, a tela
+   * afirmava que **dezembro de 2025** mudava de valor.
+   */
+  it("mês pela metade não vira o mês anterior, nem emite aviso", async () => {
+    render(
+      <CustoDialog
+        chave="IA_POR_CONSULTA"
+        faixasAtuais={faixaUnica(33)}
+        regras={[
+          { id: "r_1", validFrom: "2025-01", corrigeId: null, faixas: faixaUnicaGravada(33) },
+        ]}
+      />,
+    );
+    await abrirEEscolher("2026-");
+
+    expect(screen.queryByText(/dezembro de 2025/i)).toBeNull();
+    expect(screen.queryByText(/mudam de valor/i)).toBeNull();
+  });
+
   it("mês COM regra anterior MULTIFAIXA: anuncia a mudança, sem prometer preço", async () => {
     render(
       <CustoDialog

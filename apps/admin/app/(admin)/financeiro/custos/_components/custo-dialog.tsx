@@ -8,6 +8,7 @@ import {
   COMPANY_COST_LABEL,
   COMPANY_COST_UNIDADE,
   centavosDeTexto,
+  PeriodoDeVigenciaSchema,
   mesesAfetados,
   regraVigenteEm,
   type CompanyCostKey,
@@ -121,7 +122,20 @@ export function CustoDialog({
    * O cálculo é REFEITO no servidor antes de gravar — cliente não é guarda, e
    * entre ler o aviso e clicar em salvar outro admin pode ter mexido.
    */
-  const afetados = mesesAfetados(regras, validFrom, mesCorrente());
+  /*
+   * ⚠️ SEM MÊS VÁLIDO, NÃO HÁ AVISO — e nem um aviso vazio (B302).
+   *
+   * Enquanto a pessoa digita (ou depois de esvaziar o campo), `validFrom` é
+   * `""`, `"2026-"` ou lixo. `mesesAfetados` é aritmética pura: com `""` ela
+   * devolvia DOIS meses sem sentido, e a tela anunciava que eles mudavam de
+   * valor. Um aviso errado é pior que aviso nenhum justamente aqui, porque
+   * este bloco existe para ser a prova de que ninguém foi pego de surpresa.
+   *
+   * O `safeParse` é o MESMO schema da borda — não uma segunda régua que possa
+   * divergir dela.
+   */
+  const mesValido = PeriodoDeVigenciaSchema.safeParse(validFrom).success;
+  const afetados = mesValido ? mesesAfetados(regras, validFrom, mesCorrente()) : [];
   /*
    * ⚠️ A SEPARAÇÃO É POR `tinhaRegra`, NUNCA POR `antesCents` (B296).
    *

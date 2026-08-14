@@ -2127,12 +2127,25 @@ model CompanyCostRule {
 
   faixas CompanyCostTier[]
 
-  /// ⚠️ O ÚNICO É PARCIAL, e o Prisma não expressa isso — a cláusula
-  /// `WHERE "corrigeId" IS NULL` está na migration escrita à mão.
+  /// ⚠️ SÃO DOIS ÚNICOS PARCIAIS, e o Prisma não expressa nenhum dos dois — as
+  /// cláusulas `WHERE` estão nas migrations escritas à mão.
   ///
-  /// Uma regra ORIGINAL por mês (duas seriam ambiguidade sobre dinheiro: qual
-  /// o relatório usaria?), mas a cadeia de correções DAQUELE mês pode ter
-  /// quantos elos precisar. Um único total impediria corrigir.
+  /// 1. `(key, validFrom) WHERE "corrigeId" IS NULL` — uma regra ORIGINAL por
+  ///    mês. Duas seriam ambiguidade sobre dinheiro: qual o relatório usaria?
+  ///    Um único TOTAL aqui impediria corrigir, porque a correção divide o mês
+  ///    com a corrigida por construção.
+  /// 2. `("corrigeId") WHERE "corrigeId" IS NOT NULL` — uma regra é corrigida
+  ///    no máximo UMA vez (migration `20260814050000`, achado B300).
+  ///
+  /// ⚠️ O SEGUNDO NASCEU DE UM COMENTÁRIO QUE MENTIA. Antes dele,
+  /// `company-cost.ts` afirmava que "o índice único parcial impede" duas
+  /// cadeias no mesmo mês — e não impedia: o primeiro único ignora toda linha
+  /// com `corrigeId`. Duas correções concorrentes da MESMA regra entravam, e
+  /// `regraVigenteEm` passava a escolher entre elas por `id.localeCompare`.
+  ///
+  /// A cadeia com VÁRIOS elos continua permitida, e é deliberado: corrigir a
+  /// correção é caso legítimo da D70. O que o segundo único proíbe é a cadeia
+  /// se partir em duas pontas.
   @@index([key, validFrom])
 }
 

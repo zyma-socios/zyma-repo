@@ -259,10 +259,24 @@ export function regraVigenteEm<T extends RegraCorrigivel>(
   const ponta = doMes.filter((r) => !corrigidos.has(r.id));
 
   /*
-   * Mais de uma ponta significa duas cadeias para o mesmo mês — o índice único
-   * parcial impede isso no banco. Se acontecer, a mais recente ganha, e o
-   * desempate é por `id` para a leitura ser DETERMINÍSTICA: número que muda
-   * entre duas aberturas da tela é pior que número errado.
+   * Mais de uma ponta significa a cadeia partida em duas para o mesmo mês.
+   *
+   * ⚠️ ESTE COMENTÁRIO JÁ AFIRMOU QUE "o índice único parcial impede isso no
+   * banco", E ERA FALSO (B300). O parcial de `(key, validFrom)` vale
+   * `WHERE "corrigeId" IS NULL` e por construção IGNORA toda correção — duas
+   * correções concorrentes da MESMA regra entravam, e a escolha abaixo passava
+   * a decidir entre 120¢ e 999¢ por ordem alfabética de `id`.
+   *
+   * Foi acreditar nesta frase que fez ninguém modelar a cadeia bifurcada em
+   * teste: ela seria impossível. **A lição não é sobre índices — é que
+   * comentário que promete garantia de banco é o que a próxima pessoa cita ao
+   * decidir que não precisa conferir.**
+   *
+   * Hoje a garantia existe de verdade: `CompanyCostRule_corrigeId_key`,
+   * único parcial em `("corrigeId") WHERE "corrigeId" IS NOT NULL`
+   * (migration `20260814050000`). O desempate abaixo virou defesa em
+   * profundidade — inalcançável pelo banco, e mantido determinístico porque
+   * número que muda entre duas aberturas da tela é pior que número errado.
    */
   return ponta.sort((a, b) => b.id.localeCompare(a.id))[0] ?? null;
 }

@@ -3438,6 +3438,39 @@ export class RegraDeCustoJaExisteError extends Error {
 }
 
 /**
+ * A regra apontada por `corrigeId` JÁ FOI corrigida — recusado pelo banco.
+ *
+ * ⚠️ ESTE ERRO EXISTE PORQUE O `P2002` DEIXOU DE SER UM SÓ (B300).
+ *
+ * Até a migration `20260814050000` havia um único índice único alcançável nesta
+ * transação, e mapear qualquer `P2002` para "já existe regra deste mês"
+ * acertava por falta de alternativa. Agora há dois, e os dois são alcançáveis
+ * por corrida entre dois admins:
+ *
+ *   `(key, validFrom) WHERE corrigeId IS NULL`   → duas ORIGINAIS no mesmo mês
+ *   `(corrigeId) WHERE corrigeId IS NOT NULL`    → duas CORREÇÕES da mesma regra
+ *
+ * Os dois pedem providências opostas de quem lê: no primeiro, a regra do mês já
+ * existe e o caminho é corrigi-la; no segundo, ela já foi corrigida e o caminho
+ * é corrigir a CORREÇÃO. Uma mensagem só para os dois mandaria metade das
+ * pessoas para o lugar errado — que é exatamente o que o B294 acabou de
+ * consertar no texto anterior.
+ *
+ * A separação é por `meta.target`, e não por ordem de tentativa: o Prisma diz
+ * QUAL índice falhou, e adivinhar seria reintroduzir o problema por outro
+ * caminho.
+ */
+export class RegraDeCustoJaCorrigidaError extends Error {
+  constructor() {
+    super("Esta regra já foi corrigida.");
+    this.name = "RegraDeCustoJaCorrigidaError";
+  }
+}
+
+/** O nome do índice que garante "uma correção por regra" (B300). */
+const INDICE_CORRECAO_UNICA = "CompanyCostRule_corrigeId_key";
+
+/**
  * Grava uma regra de custo — a regra, as faixas e a trilha, ou nada.
  *
  * ⚠️ TRÊS ESCRITAS NUMA TRANSAÇÃO SÓ, e cada uma sozinha seria um estrago
@@ -3519,6 +3552,22 @@ export async function salvarRegraDeCusto(input: {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
+      /*
+       * ⚠️ QUAL DOS DOIS ÚNICOS FALHOU — e a pergunta passou a existir (B300).
+       *
+       * O `meta.target` do Prisma carrega o nome do índice. Adivinhar por
+       * "tinha `corrigeId`?" pareceria equivalente e não é: uma correção
+       * também pode colidir no PRIMEIRO índice se alguém forjar `corrigeId`
+       * nulo no meio da corrida, e aí a mensagem mentiria de novo.
+       *
+       * O `target` vem como string ou array conforme o conector; normalizo os
+       * dois em vez de escolher um e torcer.
+       */
+      const alvo = (error.meta as { target?: unknown } | undefined)?.target;
+      const nomes = Array.isArray(alvo) ? alvo.map(String) : [String(alvo ?? "")];
+      if (nomes.some((n) => n.includes(INDICE_CORRECAO_UNICA))) {
+        throw new RegraDeCustoJaCorrigidaError();
+      }
       throw new RegraDeCustoJaExisteError(key, validFrom);
     }
     throw error;

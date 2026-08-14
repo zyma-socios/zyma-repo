@@ -49,6 +49,47 @@ const h = vi.hoisted(() => ({
 
 class P2002 extends Error {
   code = "P2002";
+  meta: { target: string[] };
+  constructor(alvo: string) {
+    super("Unique constraint failed");
+    this.meta = { target: [alvo] };
+  }
+}
+
+/**
+ * OS DOIS ÍNDICES ÚNICOS PARCIAIS DA TABELA, EM MINIATURA.
+ *
+ * ⚠️ MODELAR OS DOIS É O PONTO, e a versão anterior modelava zero: o `create`
+ * lançava `P2002` só quando um interruptor (`h.duplicado`) mandava, o que testa
+ * o interruptor. O B300 nasceu exatamente do buraco que isso escondia — a
+ * conferência de "já foi corrigida" mora na aplicação e lê fora da transação,
+ * então duas correções CONCORRENTES da mesma regra passavam as duas.
+ *
+ * Aqui as duas cláusulas `WHERE` são reproduzidas como no Postgres:
+ *
+ *   `(key, validFrom) WHERE "corrigeId" IS NULL`  → duas ORIGINAIS no mesmo mês
+ *   `("corrigeId") WHERE "corrigeId" IS NOT NULL` → duas CORREÇÕES da mesma regra
+ *
+ * E o `meta.target` viaja junto, porque é ele que o código de produção lê para
+ * saber QUAL dos dois falhou — sem isso, a trava não distinguiria as duas
+ * mensagens, que pedem providências opostas.
+ */
+function checarUnicos(
+  existentes: { key: string; validFrom: string; corrigeId: string | null }[],
+  data: { key: string; validFrom: string; corrigeId?: string | null },
+) {
+  const corrigeId = data.corrigeId ?? null;
+  if (
+    corrigeId === null &&
+    existentes.some(
+      (r) => r.key === data.key && r.validFrom === data.validFrom && r.corrigeId === null,
+    )
+  ) {
+    throw new P2002("CompanyCostRule_key_validFrom_original_key");
+  }
+  if (corrigeId !== null && existentes.some((r) => r.corrigeId === corrigeId)) {
+    throw new P2002("CompanyCostRule_corrigeId_key");
+  }
 }
 
 vi.mock("server-only", () => ({}));
@@ -124,7 +165,8 @@ vi.mock("@repo/db", () => {
       }: {
         data: { key: string; validFrom: string; corrigeId?: string | null };
       }) => {
-        if (h.duplicado) throw new P2002("Unique constraint failed");
+        if (h.duplicado) throw new P2002("CompanyCostRule_key_validFrom_original_key");
+        checarUnicos(h.regras, data);
         const r = {
           id: `r_${++h.seq}`,
           key: data.key,
@@ -216,7 +258,9 @@ vi.mock("@repo/db", () => {
             }: {
               data: { key: string; validFrom: string; corrigeId?: string | null };
             }) => {
-              if (h.duplicado) throw new P2002("Unique constraint failed");
+              if (h.duplicado) throw new P2002("CompanyCostRule_key_validFrom_original_key");
+              /* Vê o que já está publicado E o que esta transação já criou. */
+              checarUnicos([...h.regras, ...pendente.regras], data);
               const r = {
                 id: `r_${++h.seq}`,
                 key: data.key,
@@ -251,7 +295,7 @@ vi.mock("@repo/db", () => {
   };
 });
 
-const { gastoDeIaNoPeriodo } = await import("@/lib/business-data-access");
+const { gastoDeIaNoPeriodo, salvarRegraDeCusto } = await import("@/lib/business-data-access");
 const { salvarCustoAction, getPainelDeCustos } = await import("@/lib/actions/costs");
 
 const AGO = { de: new Date("2026-08-01T00:00:00Z"), ate: new Date("2026-09-01T00:00:00Z") };
@@ -403,6 +447,72 @@ describe("salvar a regra de custo", () => {
      */
     expect(r.error).toMatch(/corre[çc]ão|corrigi/i);
     expect(r.error).not.toMatch(/mês seguinte/i);
+  });
+
+  /* ═════════════════════════════════════════════════════════════════════════
+   * A CORRIDA QUE A CONFERÊNCIA DA APLICAÇÃO NÃO ALCANÇAVA (B300)
+   *
+   * As três conferências de `salvarCustoAction` leem `regrasDeCustoParaCalculo()`
+   * FORA da transação que escreve. Sequencialmente elas bastam — e a rerodada do
+   * gate de segurança provou por execução que concorrentemente NÃO: dois admins
+   * corrigindo a mesma regra passavam os dois, a cadeia se partia em duas pontas
+   * para o mesmo mês, e `regraVigenteEm` escolhia entre 120¢ e 999¢ por ordem
+   * alfabética de `id`.
+   *
+   * Quem recusa agora é o índice único parcial `("corrigeId") WHERE
+   * "corrigeId" IS NOT NULL`. Estes testes exercitam o dublê que o modela.
+   * ═════════════════════════════════════════════════════════════════════════ */
+
+  it("corrigir uma regra JÁ corrigida é recusado pelo BANCO, não só pela action", async () => {
+    /* A original e a correção dela já existem, direto no estado do dublê —
+       pulando a conferência da action de propósito, que é o que a corrida faz. */
+    h.regras.push(
+      { id: "r_orig", key: "ASSINATURA_DIGITAL", validFrom: "2026-08", corrigeId: null },
+      { id: "r_corr", key: "ASSINATURA_DIGITAL", validFrom: "2026-08", corrigeId: "r_orig" },
+    );
+
+    /* Direto na camada de dados: a conferência da action fica de fora, que é
+       exatamente a condição da corrida. */
+    const nome = await salvarRegraDeCusto({
+      adminUserId: "adm_1",
+      key: "ASSINATURA_DIGITAL",
+      validFrom: "2026-08",
+      faixas: [{ minQty: 1, maxQty: null, unitCents: 99 }],
+      corrigeId: "r_orig",
+    }).then(
+      () => "gravou",
+      (e: Error) => e.name,
+    );
+
+    expect(nome).toBe("RegraDeCustoJaCorrigidaError");
+    /* E nada entrou: a transação inteira desfez. */
+    expect(h.regras.filter((x) => x.corrigeId === "r_orig")).toHaveLength(1);
+  });
+
+  /**
+   * ⚠️ AS DUAS COLISÕES PEDEM PROVIDÊNCIAS OPOSTAS, e por isso não podem
+   * compartilhar mensagem. "A regra do mês já existe" → corrija-a. "Ela já foi
+   * corrigida" → corrija a CORREÇÃO. Mapear os dois `P2002` para o mesmo texto
+   * mandaria metade das pessoas para o lugar errado — que é exatamente o que o
+   * B294 acabou de consertar no texto anterior.
+   */
+  it("as duas colisões de índice único produzem mensagens DIFERENTES", async () => {
+    h.regras.push(
+      { id: "r_orig", key: "ASSINATURA_DIGITAL", validFrom: "2026-08", corrigeId: null },
+      { id: "r_corr", key: "ASSINATURA_DIGITAL", validFrom: "2026-08", corrigeId: "r_orig" },
+    );
+
+    /* Colisão no índice das ORIGINAIS. */
+    const original = await salvarCustoAction(valida);
+    /* Colisão no índice das CORREÇÕES, forjando o `corrigeId` de uma já corrigida. */
+    const correcao = await salvarCustoAction({ ...valida, corrigeId: "r_orig" });
+
+    expect(original.ok).toBe(false);
+    expect(correcao.ok).toBe(false);
+    if (original.ok || correcao.ok) return;
+
+    expect(original.error).not.toBe(correcao.error);
+    expect(correcao.error).toMatch(/já foi corrigida|acabou de ser corrigida/i);
   });
 
   it("os PREÇOS vão para a trilha — 'por que subiu 40%' precisa de resposta sem o banco atual", async () => {
