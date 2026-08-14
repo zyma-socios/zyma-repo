@@ -308,24 +308,48 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
           <div className="flex flex-col gap-2">
             <h3 className="text-overline text-muted">Histórico</h3>
             <ul className="flex flex-col divide-y divide-border">
-              {custo.historico.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
-                  <span className="min-w-0 text-small text-text-2">
-                    desde {nomeDoMes(r.validFrom)}
-                  </span>
-                  {r.validFrom === custo.vigente?.validFrom ? (
-                    <Badge variant="neutral">vigente</Badge>
-                  ) : null}
-                  <span className="ml-auto text-right text-small tabular-nums text-text">
-                    {r.faixas.length === 1
-                      ? money(r.faixas[0]!.unitCents)
-                      : `${r.faixas.length} faixas`}
-                  </span>
-                  {r.note ? (
-                    <span className="w-full break-words text-xs text-muted">{r.note}</span>
-                  ) : null}
-                </li>
-              ))}
+              {custo.historico.map((r) => {
+                /*
+                 * ⚠️ O SELO É POR `id`, NUNCA POR `validFrom`.
+                 *
+                 * A comparação por mês marcava DUAS linhas como vigentes assim
+                 * que existisse uma correção — a errada e a que a corrigiu
+                 * dividem o mesmo mês por construção da D70. A tela dizia que
+                 * dois preços diferentes valiam ao mesmo tempo, que é
+                 * exatamente a ambiguidade que o modelo existe para não ter.
+                 */
+                const eVigente = r.id === custo.vigente?.id;
+                /* Alguém no histórico aponta para esta: ela foi corrigida. */
+                const foiCorrigida = custo.historico.some((o) => o.corrigeId === r.id);
+
+                return (
+                  <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+                    <span className="min-w-0 text-small text-text-2">
+                      {r.corrigeId ? "correção de" : "desde"} {nomeDoMes(r.validFrom)}
+                    </span>
+                    {eVigente ? <Badge variant="neutral">vigente</Badge> : null}
+                    {/*
+                      A corrigida continua na lista, e o selo diz por que ela
+                      não vale mais. Sumir com ela apagaria o engano — e é o
+                      engano que explica, meses depois, por que um relatório
+                      antigo dizia outra coisa (D70).
+                    */}
+                    {foiCorrigida ? <Badge variant="warning">corrigida</Badge> : null}
+                    <span
+                      className={`ml-auto text-right text-small tabular-nums ${
+                        foiCorrigida ? "text-muted line-through" : "text-text"
+                      }`}
+                    >
+                      {r.faixas.length === 1
+                        ? money(r.faixas[0]!.unitCents)
+                        : `${r.faixas.length} faixas`}
+                    </span>
+                    {r.note ? (
+                      <span className="w-full break-words text-xs text-muted">{r.note}</span>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}

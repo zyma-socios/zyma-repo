@@ -139,8 +139,15 @@ export async function salvarCustoAction(
 
 export interface CustoNaTela {
   key: CompanyCostKey;
-  /** A regra que vale no período pedido — `null` quando não há nenhuma. */
-  vigente: { validFrom: string; faixas: Faixa[]; note: string | null } | null;
+  /**
+   * A regra que vale no período pedido — `null` quando não há nenhuma.
+   *
+   * ⚠️ O `id` VAI JUNTO, e não é detalhe: a tela precisa dele para saber QUAL
+   * linha do histórico é a vigente. Comparar por `validFrom` marcava as duas
+   * como vigentes quando havia correção — a errada e a que a corrigiu dividem
+   * o mesmo mês, por construção da D70.
+   */
+  vigente: { id: string; validFrom: string; faixas: Faixa[]; note: string | null } | null;
   /** Todas as regras da chave, mais nova primeiro — é o histórico da tela. */
   historico: RegraDeCustoNaTela[];
   /**
@@ -225,7 +232,12 @@ export async function getPainelDeCustos(
         return {
           key,
           vigente: vigente
-            ? { validFrom: vigente.validFrom, faixas: vigente.faixas, note: vigente.note }
+            ? {
+                id: vigente.id,
+                validFrom: vigente.validFrom,
+                faixas: vigente.faixas,
+                note: vigente.note,
+              }
             : null,
           historico,
           /*
