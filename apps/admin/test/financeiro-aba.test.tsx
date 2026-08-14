@@ -602,3 +602,84 @@ describe("as ações da aba", () => {
     expect(botao.textContent).toMatch(/buscar/i);
   });
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * A SOLDA DO CARD DO CAPITAL DE GIRO (B303, B304)
+ *
+ * ⚠️ ESTA SEÇÃO EXISTE PORQUE O SPRINT 13 INTEIRO PODIA SUMIR DA TELA.
+ *
+ * Mutação do `evaluator`, executada: apagar o `<CapitalDeGiroCard>` de
+ * `painel-financeiro.tsx` — o card com as três leituras E o gatilho do diálogo
+ * de saldo — deixava **973 testes verdes**.
+ *
+ * É a TERCEIRA ocorrência da mesma forma neste épico: B141 (a busca de receita
+ * sem chamador, 838 verdes), B190 (a faixa de ações, 973 verdes) e agora esta.
+ *
+ * ⚠️ E o agravante é de método, não de código. O gate
+ * `13-testar-sistema-features.md` ABRE citando a lição — "cobrir as duas pontas
+ * não prova o fio" — e conclui dela que `montarCapitalDeGiro` deveria ser
+ * função pura. As 20 mutações então cobriram a função pura e o card isolado,
+ * que são as duas pontas, e nenhuma tocou o fio. A campanha foi rigorosa no que
+ * mediu; o buraco foi de escopo, e caiu na costura entre dois gates escritos
+ * pela mesma pessoa.
+ *
+ * A régua que fica: **feature nova só está entregue quando existe uma mutação
+ * que a APAGA da tela e fica vermelha.** Cobertura das partes não substitui.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("o card do capital de giro está soldado ao painel", () => {
+  /**
+   * ⚠️ A MUTAÇÃO QUE PRECISA FICAR VERMELHA: remover o `<CapitalDeGiroCard>` de
+   * `painel-financeiro.tsx`. Se este teste passar com o card apagado, ele não
+   * serve para nada.
+   */
+  it("o painel renderiza o card, com as três leituras", () => {
+    render(<Painel dados={dados()} />);
+
+    expect(screen.getByText(/capital de giro/i)).toBeDefined();
+    expect(screen.getByText(/em caixa/i)).toBeDefined();
+    expect(screen.getByText(/^folga$/i)).toBeDefined();
+    expect(screen.getByText(/meta de \d+ (mês|meses)/i)).toBeDefined();
+  });
+
+  /**
+   * O gatilho do diálogo vem junto, e por um motivo específico: sem saldo
+   * informado o card inteiro é ausência, e o botão é a ÚNICA saída dela. Um
+   * card que diz "informe o saldo" sem oferecer onde informar é um beco.
+   */
+  it("e o gatilho de informar saldo vem junto — a saída da ausência", () => {
+    render(<Painel dados={dados()} />);
+
+    expect(screen.getByRole("button", { name: /informar saldo/i })).toBeDefined();
+  });
+
+  /**
+   * ⚠️ A POSIÇÃO É DECISÃO, NÃO ARRANJO (B304).
+   *
+   * O card é o único bloco desta página que NÃO pertence ao mês selecionado:
+   * "quanto tem no banco" é pergunta de hoje, e navegar para julho não faz o
+   * saldo voltar a julho. Abaixo do seletor, ele seria lido como parte do
+   * recorte.
+   *
+   * Sem esta asserção a decisão vivia só em comentário — e o gate de design a
+   * apresentou ao dono como conferida. Mover o bloco para depois da navegação
+   * deixava 973 verdes.
+   */
+  it("e fica ACIMA da navegação de mês, porque não pertence ao mês", () => {
+    const { container } = render(<Painel dados={dados()} />);
+
+    const card = screen.getByText(/capital de giro/i);
+    const nav = container.querySelector('nav[aria-label="Mês do relatório"]')!;
+    expect(nav).not.toBeNull();
+
+    /*
+     * `compareDocumentPosition` em vez de comparar índices de `children`: os
+     * dois não são irmãos diretos, e a pergunta é de ORDEM no documento.
+     */
+    const posicao = card.compareDocumentPosition(nav);
+    expect(
+      posicao & Node.DOCUMENT_POSITION_FOLLOWING,
+      "o card do capital de giro precisa vir ANTES da navegação de mês",
+    ).toBeTruthy();
+  });
+});
