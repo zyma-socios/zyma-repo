@@ -5,6 +5,7 @@ import {
   custoEstimado,
   custoMedidoPorUnidade,
   desvioDaEstimativa,
+  mesesAfetados,
   precoUnitario,
   regraVigenteEm,
   type Faixa,
@@ -38,11 +39,15 @@ const faixa = (minQty: number, maxQty: number | null, unitCents: number): Faixa 
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("qual regra vale em qual mês", () => {
-  const regras = [
-    { validFrom: "2026-01", unitCents: 80 },
-    { validFrom: "2026-08", unitCents: 85 },
-    { validFrom: "2026-11", unitCents: 120 },
-  ];
+  /** Uma regra ORIGINAL — sem correção apontando para ela. */
+  const reg = (id: string, validFrom: string, unitCents: number, corrigeId: string | null = null) => ({
+    id,
+    validFrom,
+    corrigeId,
+    faixas: [faixa(1, null, unitCents)],
+  });
+
+  const regras = [reg("a", "2026-01", 80), reg("b", "2026-08", 85), reg("c", "2026-11", 120)];
 
   /**
    * ⚠️ O TESTE CENTRAL DO SPRINT.
@@ -55,10 +60,10 @@ describe("qual regra vale em qual mês", () => {
    * esteve ali.
    */
   it("agosto continua com o custo de agosto depois de novembro mudar", () => {
-    expect(regraVigenteEm(regras, "2026-08")?.unitCents).toBe(85);
-    expect(regraVigenteEm(regras, "2026-09")?.unitCents).toBe(85);
-    expect(regraVigenteEm(regras, "2026-11")?.unitCents).toBe(120);
-    expect(regraVigenteEm(regras, "2027-03")?.unitCents).toBe(120);
+    expect(regraVigenteEm(regras, "2026-08")?.faixas[0]!.unitCents).toBe(85);
+    expect(regraVigenteEm(regras, "2026-09")?.faixas[0]!.unitCents).toBe(85);
+    expect(regraVigenteEm(regras, "2026-11")?.faixas[0]!.unitCents).toBe(120);
+    expect(regraVigenteEm(regras, "2027-03")?.faixas[0]!.unitCents).toBe(120);
   });
 
   it("mês ANTERIOR à primeira regra não tem custo — e isso é `null`, não zero", () => {
@@ -68,12 +73,153 @@ describe("qual regra vale em qual mês", () => {
   });
 
   it("a regra vale a partir do PRÓPRIO mês, não do seguinte", () => {
-    expect(regraVigenteEm(regras, "2026-01")?.unitCents).toBe(80);
+    expect(regraVigenteEm(regras, "2026-01")?.faixas[0]!.unitCents).toBe(80);
   });
 
   it("a ordem de entrada não importa — quem decide é a data", () => {
     const embaralhadas = [regras[2]!, regras[0]!, regras[1]!];
-    expect(regraVigenteEm(embaralhadas, "2026-09")?.unitCents).toBe(85);
+    expect(regraVigenteEm(embaralhadas, "2026-09")?.faixas[0]!.unitCents).toBe(85);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * A CADEIA DE CORREÇÕES — D70
+ *
+ * ⚠️ POR QUE ISTO EXISTE. Eu afirmava que "meses fechados ficam fechados", e o
+ * gate de segurança provou que era falso: um INSERT retroativo mudava três
+ * meses de uma vez, sem passar por UPDATE nem DELETE (B242).
+ *
+ * A resposta do dono separou dois casos que eu tinha juntado, e a régua que
+ * saiu deles é: **preencher vazio é livre; substituir o que já valia exige
+ * dizer o quê.** Corrigir não pode apagar o fato de que houve engano — é ele
+ * que explica, meses depois, por que um relatório antigo dizia outra coisa.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("a cadeia de correções", () => {
+  const reg = (
+    id: string,
+    validFrom: string,
+    unitCents: number,
+    corrigeId: string | null = null,
+  ) => ({ id, validFrom, corrigeId, faixas: [faixa(1, null, unitCents)] });
+
+  /**
+   * ⚠️ A CORREÇÃO GANHA, E A ERRADA CONTINUA NO CONJUNTO.
+   *
+   * Nada é editado e nada é apagado — o GRANT segue sem `UPDATE` e sem
+   * `DELETE`. A garantia fica MAIS forte que antes: a história não só não se
+   * perde, como fica legível.
+   */
+  it("a correção vence a regra que ela corrige", () => {
+    const regras = [reg("a", "2026-08", 85), reg("b", "2026-08", 90, "a")];
+
+    expect(regraVigenteEm(regras, "2026-08")?.id).toBe("b");
+    expect(regraVigenteEm(regras, "2026-08")?.faixas[0]!.unitCents).toBe(90);
+  });
+
+  it("e a corrente segue até a ponta, com mais de uma correção", () => {
+    const regras = [
+      reg("a", "2026-08", 85),
+      reg("b", "2026-08", 90, "a"),
+      reg("c", "2026-08", 88, "b"),
+    ];
+
+    expect(regraVigenteEm(regras, "2026-08")?.faixas[0]!.unitCents).toBe(88);
+  });
+
+  /**
+   * Corrigir agosto não pode MOVER agosto: a correção herda o `validFrom` da
+   * regra corrigida. Se ela pudesse trazer outro, corrigir viraria um jeito
+   * oblíquo de retroagir sem dizer.
+   */
+  it("corrigir agosto não mexe em setembro, que tem regra própria", () => {
+    const regras = [
+      reg("a", "2026-08", 85),
+      reg("b", "2026-08", 90, "a"),
+      reg("c", "2026-09", 100),
+    ];
+
+    expect(regraVigenteEm(regras, "2026-08")?.faixas[0]!.unitCents).toBe(90);
+    expect(regraVigenteEm(regras, "2026-09")?.faixas[0]!.unitCents).toBe(100);
+  });
+
+  /**
+   * A ordem de entrada não pode decidir o preço — e o `createdAt` não serve de
+   * desempate porque duas correções podem cair no mesmo milissegundo.
+   */
+  it("a ordem do array não muda o resultado", () => {
+    const a = reg("a", "2026-08", 85);
+    const b = reg("b", "2026-08", 90, "a");
+
+    expect(regraVigenteEm([a, b], "2026-08")?.id).toBe("b");
+    expect(regraVigenteEm([b, a], "2026-08")?.id).toBe("b");
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * OS MESES AFETADOS — o que a tela é obrigada a mostrar antes de salvar
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("quais meses mudam de valor", () => {
+  const reg = (
+    id: string,
+    validFrom: string,
+    unitCents: number,
+    corrigeId: string | null = null,
+  ) => ({ id, validFrom, corrigeId, faixas: [faixa(1, null, unitCents)] });
+
+  /**
+   * ⚠️ O CASO QUE A D70 LIBEROU: preencher vazio. Nenhum relatório muda de
+   * valor — eles passam a TER valor onde não tinham. Por isso os `antesCents`
+   * vêm `null`: é a diferença entre "vai mudar" e "vai passar a existir".
+   */
+  it("sem regra nenhuma, tudo o que se preenche é vazio", () => {
+    const r = mesesAfetados([], "2026-06", "2026-08");
+
+    expect(r.map((m) => m.periodo)).toEqual(["2026-06", "2026-07", "2026-08"]);
+    expect(r.every((m) => m.antesCents === null)).toBe(true);
+  });
+
+  /**
+   * ⚠️ O CASO QUE A D70 PROIBIU EM SILÊNCIO: passar por cima. Com regra em
+   * março, inserir em janeiro muda janeiro e fevereiro — e a tela precisa
+   * dizer QUAIS, com o valor que eles tinham.
+   */
+  it("com regra existente, os meses cobertos por ela aparecem com o valor ANTIGO", () => {
+    const r = mesesAfetados([reg("a", "2026-01", 80)], "2026-01", "2026-03");
+
+    // Todos os três eram cobertos pela regra de janeiro: os três mudam.
+    expect(r).toEqual([
+      { periodo: "2026-01", antesCents: 80 },
+      { periodo: "2026-02", antesCents: 80 },
+      { periodo: "2026-03", antesCents: 80 },
+    ]);
+  });
+
+  /**
+   * ⚠️ O MÊS COBERTO POR REGRA MAIS RECENTE NÃO MUDA — e este é o teste que
+   * impede a tela de assustar à toa. Inserir em janeiro com regra em março
+   * mexe em janeiro e fevereiro; março em diante continua com a dele.
+   */
+  it("mês com regra POSTERIOR ao novo validFrom não é afetado", () => {
+    const r = mesesAfetados([reg("a", "2026-03", 90)], "2026-01", "2026-05");
+
+    expect(r.map((m) => m.periodo)).toEqual(["2026-01", "2026-02"]);
+    expect(r.every((m) => m.antesCents === null)).toBe(true);
+  });
+
+  it("regra que só vale do mês que vem não afeta nada", () => {
+    expect(mesesAfetados([reg("a", "2026-01", 80)], "2026-09", "2026-08")).toEqual([]);
+  });
+
+  it("a conta para no mês corrente — o futuro ainda não foi lido por ninguém", () => {
+    const r = mesesAfetados([], "2026-11", "2026-12");
+    expect(r.map((m) => m.periodo)).toEqual(["2026-11", "2026-12"]);
+  });
+
+  it("atravessa a virada do ano sem transbordar", () => {
+    const r = mesesAfetados([], "2026-11", "2027-01");
+    expect(r.map((m) => m.periodo)).toEqual(["2026-11", "2026-12", "2027-01"]);
   });
 });
 

@@ -3341,6 +3341,8 @@ export interface RegraDeCustoNaTela {
   validFrom: string;
   note: string | null;
   createdAt: Date;
+  /** `null` = regra original; preenchido = corrige a regra deste id (D70). */
+  corrigeId: string | null;
   faixas: { minQty: number; maxQty: number | null; unitCents: number }[];
 }
 
@@ -3354,18 +3356,18 @@ export interface RegraDeCustoNaTela {
  * O volume é de dezenas de linhas por ano: paginar aqui seria complexidade sem
  * problema para resolver.
  */
-export async function readRegrasDeCusto(adminUserId: string): Promise<RegraDeCustoNaTela[]> {
-  /*
-   * ⚠️ A TRILHA VEM ANTES DA LEITURA, e é fail-closed de propósito.
-   *
-   * Se a gravação do rastro falhar, a leitura não acontece. Parece severo para
-   * uma consulta — e é o mesmo desenho do `finance.viewed`, pelo mesmo motivo:
-   * o painel não tem papéis, então a trilha é a ÚNICA mitigação contra agir no
-   * escuro. Uma tela que serve a margem da empresa sem deixar rastro é
-   * exatamente onde essa ausência custa mais caro (B240).
-   */
-  await recordAdminAudit({ adminUserId, action: "finance.costs_viewed" });
-
+/**
+ * As regras, para uso INTERNO — sem trilha.
+ *
+ * ⚠️ A SEPARAÇÃO É O PONTO. `finance.costs_viewed` significa "alguém ABRIU a
+ * tela dos custos", e a escrita também precisa ler as regras (para calcular
+ * quais meses ela muda). Se as duas usassem a mesma função, salvar produziria
+ * uma linha de "visualizou" que ninguém visualizou — e a trilha, que existe
+ * para ser lida por humanos, passaria a ter eventos que não aconteceram.
+ *
+ * Ruído em trilha de auditoria não é inofensivo: ele treina quem lê a ignorá-la.
+ */
+export async function regrasDeCustoParaCalculo(): Promise<RegraDeCustoNaTela[]> {
   const linhas = await prisma.companyCostRule.findMany({
     orderBy: [{ validFrom: "desc" }, { createdAt: "desc" }],
     include: { faixas: { orderBy: { minQty: "asc" } } },
@@ -3377,12 +3379,28 @@ export async function readRegrasDeCusto(adminUserId: string): Promise<RegraDeCus
     validFrom: r.validFrom,
     note: r.note,
     createdAt: r.createdAt,
+    corrigeId: r.corrigeId,
     faixas: r.faixas.map((f) => ({
       minQty: f.minQty,
       maxQty: f.maxQty,
       unitCents: f.unitCents,
     })),
   }));
+}
+
+/**
+ * As regras PARA A TELA — com a trilha que a abertura exige.
+ *
+ * ⚠️ A TRILHA VEM ANTES DA LEITURA, e é fail-closed de propósito: se o rastro
+ * não entra, a leitura não acontece. Parece severo para uma consulta, e é o
+ * mesmo desenho do `finance.viewed`, pelo mesmo motivo — o painel não tem
+ * papéis, então a trilha é a ÚNICA mitigação contra agir no escuro. Uma tela
+ * que serve a margem da empresa sem deixar rastro é onde essa ausência custa
+ * mais caro (B240).
+ */
+export async function readRegrasDeCusto(adminUserId: string): Promise<RegraDeCustoNaTela[]> {
+  await recordAdminAudit({ adminUserId, action: "finance.costs_viewed" });
+  return regrasDeCustoParaCalculo();
 }
 
 /** O erro de "já existe regra desta chave para este mês". */
@@ -3413,8 +3431,12 @@ export async function salvarRegraDeCusto(input: {
   validFrom: string;
   faixas: { minQty: number; maxQty: number | null; unitCents: number }[];
   note?: string;
+  /** A regra que esta CORRIGE (D70). Ausente = regra nova. */
+  corrigeId?: string;
+  /** Os meses que mudam de valor — vão para a trilha, não só para a tela. */
+  mesesAfetados?: string[];
 }): Promise<{ id: string }> {
-  const { adminUserId, key, validFrom, faixas, note } = input;
+  const { adminUserId, key, validFrom, faixas, note, corrigeId, mesesAfetados } = input;
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -3423,6 +3445,7 @@ export async function salvarRegraDeCusto(input: {
           key: key as never,
           validFrom,
           note: note ?? null,
+          corrigeId: corrigeId ?? null,
           createdByAdminId: adminUserId,
         },
       });
@@ -3448,6 +3471,16 @@ export async function salvarRegraDeCusto(input: {
             // Os preços vão para a trilha: "por que o custo subiu 40%?" é a
             // pergunta que ela precisa responder sem o banco atual na mão.
             precos: faixas.map((f) => f.unitCents),
+            /*
+             * ⚠️ A TRILHA GRAVA O QUE MUDOU, e não só o que foi escrito (D70).
+             *
+             * "Corrigiu a regra de agosto" e "criou regra a partir de agosto"
+             * produzem linhas quase idênticas — e pedem reações opostas de quem
+             * lê. E a lista de meses afetados é a única prova, meses depois, de
+             * que alguém foi avisado antes de substituir o que já valia.
+             */
+            corrigeId: corrigeId ?? null,
+            mesesAfetados: mesesAfetados ?? [],
           },
         },
         tx,

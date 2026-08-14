@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import {
   PeriodoSchema,
   SalvarCustoSchema,
+  mesesAfetados,
   custoMedidoPorUnidade,
   desvioDaEstimativa,
   intervaloDoPeriodo,
@@ -13,6 +14,7 @@ import {
   type Faixa,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
+import { currentPeriodSaoPaulo } from "@/lib/period";
 import { getAvgCostCentsPerConsult } from "@/lib/env";
 import { capturarFalha } from "@/lib/observability";
 import {
@@ -26,6 +28,7 @@ import {
   consumoDeIaNoPeriodo,
   gastoDeIaNoPeriodo,
   readRegrasDeCusto,
+  regrasDeCustoParaCalculo,
   salvarRegraDeCusto,
   type RegraDeCustoNaTela,
 } from "@/lib/business-data-access";
@@ -84,12 +87,28 @@ export async function salvarCustoAction(
   const d = parsed.data;
 
   try {
+    /*
+     * ⚠️ OS MESES AFETADOS SÃO CALCULADOS AQUI, no servidor, e não confiados à
+     * tela (D70).
+     *
+     * A tela mostra a lista antes de salvar — mas ela é um cliente, e cliente
+     * não é guarda. Quem grava a lista na trilha é este cálculo, sobre o estado
+     * que o banco tem AGORA: entre a pessoa ler o aviso e clicar em salvar,
+     * outro admin pode ter criado uma regra que muda o que está sendo
+     * substituído.
+     */
+    const existentes = await regrasDeCustoParaCalculo();
+    const daChave = existentes.filter((r) => r.key === d.key);
+    const afetados = mesesAfetados(daChave, d.validFrom, currentPeriodSaoPaulo());
+
     const { id } = await salvarRegraDeCusto({
       adminUserId: ctx.adminUserId,
       key: d.key,
       validFrom: d.validFrom,
       faixas: d.faixas,
       note: d.note,
+      corrigeId: d.corrigeId,
+      mesesAfetados: afetados.map((m) => m.periodo),
     });
     revalidatePath("/financeiro");
     revalidatePath("/");

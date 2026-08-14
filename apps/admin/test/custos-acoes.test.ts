@@ -36,7 +36,7 @@ interface EntradaFalsa {
 
 const h = vi.hoisted(() => ({
   entradas: [] as EntradaFalsa[],
-  regras: [] as { id: string; key: string; validFrom: string }[],
+  regras: [] as { id: string; key: string; validFrom: string; corrigeId: string | null }[],
   faixas: [] as { ruleId: string; minQty: number; maxQty: number | null; unitCents: number }[],
   auditoria: [] as { action: string; metadata: unknown }[],
   /** Sabotagem: a gravação da trilha explode. */
@@ -119,9 +119,18 @@ vi.mock("@repo/db", () => {
       },
     },
     companyCostRule: {
-      create: async ({ data }: { data: { key: string; validFrom: string } }) => {
+      create: async ({
+        data,
+      }: {
+        data: { key: string; validFrom: string; corrigeId?: string | null };
+      }) => {
         if (h.duplicado) throw new P2002("Unique constraint failed");
-        const r = { id: `r_${++h.seq}`, key: data.key, validFrom: data.validFrom };
+        const r = {
+          id: `r_${++h.seq}`,
+          key: data.key,
+          validFrom: data.validFrom,
+          corrigeId: data.corrigeId ?? null,
+        };
         if (publicar) h.regras.push(r);
         return r;
       },
@@ -177,9 +186,18 @@ vi.mock("@repo/db", () => {
           { regras: [], faixas: [], auditoria: [] };
         const tx = {
           companyCostRule: {
-            create: async ({ data }: { data: { key: string; validFrom: string } }) => {
+            create: async ({
+              data,
+            }: {
+              data: { key: string; validFrom: string; corrigeId?: string | null };
+            }) => {
               if (h.duplicado) throw new P2002("Unique constraint failed");
-              const r = { id: `r_${++h.seq}`, key: data.key, validFrom: data.validFrom };
+              const r = {
+                id: `r_${++h.seq}`,
+                key: data.key,
+                validFrom: data.validFrom,
+                corrigeId: data.corrigeId ?? null,
+              };
               pendente.regras.push(r);
               return r;
             },
@@ -365,6 +383,87 @@ describe("salvar a regra de custo", () => {
     if (r.ok) return;
     expect(r.error).toMatch(/buraco entre 100 e 200/i);
     expect(h.regras).toHaveLength(0);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * A D70 — o que a trilha registra sobre escrever para trás
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("regra retroativa e correção", () => {
+  const emAgosto = {
+    key: "IA_POR_CONSULTA" as const,
+    validFrom: "2026-08",
+    faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }],
+  };
+
+  /**
+   * ⚠️ O CASO QUE A D70 LIBEROU: preencher vazio. Não substitui nada — os
+   * meses passam a TER valor onde não tinham. A trilha registra a lista mesmo
+   * assim, porque "não mudou nada" também é um fato que alguém pode precisar
+   * conferir depois.
+   */
+  it("a trilha grava QUAIS meses a regra alcança", async () => {
+    await salvarCustoAction(emAgosto);
+
+    const md = h.auditoria.find((l) => l.action === "finance.cost_rule_set")!
+      .metadata as { mesesAfetados: string[]; corrigeId: string | null };
+    expect(md.mesesAfetados.length).toBeGreaterThan(0);
+    expect(md.mesesAfetados[0]).toBe("2026-08");
+    expect(md.corrigeId).toBeNull();
+  });
+
+  /**
+   * ⚠️ CORRIGIR NÃO APAGA. A regra errada continua no banco, e a trilha diz
+   * QUAL foi corrigida — sem isso, quem lê em janeiro não distingue "o custo
+   * mudou" de "o custo estava errado", e as duas pedem reações opostas.
+   */
+  it("a correção aponta para a regra corrigida, e a errada continua lá", async () => {
+    await salvarCustoAction(emAgosto);
+    const original = h.regras[0]!;
+
+    const r = await salvarCustoAction({
+      ...emAgosto,
+      faixas: [{ minQty: 1, maxQty: null, unitCents: 90 }],
+      corrigeId: original.id,
+      note: "o valor estava errado",
+    });
+
+    expect(r.ok).toBe(true);
+    // Duas linhas: a errada e a correção. Nada foi editado nem apagado.
+    expect(h.regras).toHaveLength(2);
+    expect(h.regras[1]!.corrigeId).toBe(original.id);
+
+    const md = h.auditoria.filter((l) => l.action === "finance.cost_rule_set").at(-1)!
+      .metadata as { corrigeId: string | null };
+    expect(md.corrigeId).toBe(original.id);
+  });
+
+  /**
+   * ⚠️ O CÁLCULO É DO SERVIDOR, e refeito na hora de gravar. A tela mostra a
+   * lista antes de salvar — mas ela é cliente, e cliente não é guarda: entre
+   * ler o aviso e clicar, outro admin pode ter criado uma regra que muda o que
+   * está sendo substituído.
+   */
+  it("regra retroativa registra os meses que ela SUBSTITUI", async () => {
+    // Primeiro uma regra a partir de junho.
+    await salvarCustoAction({ ...emAgosto, validFrom: "2026-06" });
+    h.auditoria.length = 0;
+
+    // Agora uma a partir de julho: julho em diante deixa de usar a de junho.
+    await salvarCustoAction({ ...emAgosto, validFrom: "2026-07" });
+
+    const md = h.auditoria.find((l) => l.action === "finance.cost_rule_set")!
+      .metadata as { mesesAfetados: string[] };
+    expect(md.mesesAfetados).toContain("2026-07");
+    // Junho NÃO muda: ele continua com a regra dele, que começa antes.
+    expect(md.mesesAfetados).not.toContain("2026-06");
+  });
+
+  it("salvar NÃO produz linha de 'visualizou' — trilha com evento que não aconteceu treina a ignorá-la", async () => {
+    await salvarCustoAction(emAgosto);
+
+    expect(h.auditoria.some((l) => l.action === "finance.costs_viewed")).toBe(false);
   });
 });
 

@@ -2064,11 +2064,29 @@ model CompanyCostRule {
   createdByAdminId String
   createdAt        DateTime @default(now())
 
+  /// A regra que ESTA corrige (D70). `null` = regra original.
+  ///
+  /// ⚠️ CORRIGIR NÃO É EDITAR. No fim do mês percebe-se que a regra cadastrada
+  /// estava equivocada; a correção entra como LINHA NOVA apontando para a
+  /// errada, e a errada continua no banco e na tela, marcada. Nada é editado e
+  /// nada é apagado — o GRANT segue sem `UPDATE` e sem `DELETE`.
+  ///
+  /// O motivo não é purismo: é que o engano EXPLICA, meses depois, por que um
+  /// relatório antigo dizia outra coisa. Quem lê a trilha precisa distinguir
+  /// "o custo mudou" de "o custo estava errado" — são coisas que pedem reações
+  /// opostas.
+  corrigeId String?
+  corrige   CompanyCostRule?  @relation("CorrecaoDeCusto", fields: [corrigeId], references: [id], onDelete: Restrict)
+  corrigidaPor CompanyCostRule[] @relation("CorrecaoDeCusto")
+
   faixas CompanyCostTier[]
 
-  /// Duas regras para a mesma chave no mesmo mês seria ambiguidade sobre
-  /// dinheiro: qual delas o relatório usaria?
-  @@unique([key, validFrom])
+  /// ⚠️ O ÚNICO É PARCIAL, e o Prisma não expressa isso — a cláusula
+  /// `WHERE "corrigeId" IS NULL` está na migration escrita à mão.
+  ///
+  /// Uma regra ORIGINAL por mês (duas seriam ambiguidade sobre dinheiro: qual
+  /// o relatório usaria?), mas a cadeia de correções DAQUELE mês pode ter
+  /// quantos elos precisar. Um único total impediria corrigir.
   @@index([key, validFrom])
 }
 

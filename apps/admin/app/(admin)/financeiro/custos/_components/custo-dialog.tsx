@@ -2,13 +2,16 @@
 
 import { useRef, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CircleAlert, Pencil } from "lucide-react";
+import { CircleAlert, Pencil, TriangleAlert } from "lucide-react";
 import {
   COBRA_POR_FAIXA,
   COMPANY_COST_LABEL,
   COMPANY_COST_UNIDADE,
   centavosDeTexto,
+  mesesAfetados,
+  regraVigenteEm,
   type CompanyCostKey,
+  type Faixa,
 } from "@repo/contracts";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
@@ -52,13 +55,44 @@ function mesCorrente(): string {
   return f.format(new Date()).slice(0, 7);
 }
 
+/** O que a tela precisa saber de cada regra já gravada, para calcular o aviso. */
+export interface RegraConhecida {
+  id: string;
+  validFrom: string;
+  corrigeId: string | null;
+  faixas: Faixa[];
+}
+
+const MES_LONGO = new Intl.DateTimeFormat("pt-BR", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function nomeDoMes(periodo: string): string {
+  const [ano, mes] = periodo.split("-").map(Number) as [number, number];
+  const t = MES_LONGO.format(new Date(Date.UTC(ano, mes - 1, 1)));
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
 export function CustoDialog({
   chave,
   faixasAtuais,
+  regras = [],
 }: {
   chave: CompanyCostKey;
   /** As faixas vigentes, para o formulário nascer no que já vale. */
   faixasAtuais: { minQty: number; unitCents: number }[];
+  /**
+   * Todas as regras JÁ GRAVADAS desta chave — a base do aviso da D70.
+   *
+   * Default vazio porque "nenhuma regra ainda" é um estado real (a primeira
+   * configuração), e não uma omissão de quem chama: sem histórico, todo mês
+   * que a nova regra alcança está sendo PREENCHIDO, nunca substituído.
+   */
+  regras?: RegraConhecida[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -72,6 +106,34 @@ export function CustoDialog({
   const alertaRef = useRef<HTMLDivElement>(null);
 
   const porFaixa = COBRA_POR_FAIXA[chave];
+
+  /*
+   * ═══════════════════════════════════════════════════════════════════════
+   * ⚠️ O AVISO DA D70 — o que separa "preencher vazio" de "substituir"
+   *
+   * A régua que o dono formulou: preencher vazio é livre; substituir o que já
+   * valia exige dizer o quê. Esta conta é o "dizer o quê", e ela se refaz a
+   * cada mudança do mês escolhido — antes de salvar, não depois.
+   *
+   * Sem ela, o caso que o gate de segurança provou acontece exatamente como
+   * acontecia: com regras em março e agosto, escolher maio reescreve meses
+   * fechados em silêncio, e alguém só descobre comparando um relatório com o
+   * que lembrava dele (B242).
+   *
+   * O cálculo é REFEITO no servidor antes de gravar — cliente não é guarda, e
+   * entre ler o aviso e clicar em salvar outro admin pode ter mexido.
+   */
+  const afetados = mesesAfetados(regras, validFrom, mesCorrente());
+  const substituindo = afetados.filter((m) => m.antesCents !== null);
+  const preenchendo = afetados.filter((m) => m.antesCents === null);
+
+  /*
+   * A regra ORIGINAL daquele mês, se existir: é ela que uma correção corrige.
+   * `regraVigenteEm` devolve a ponta da cadeia, que é o alvo certo — corrigir
+   * a correção anterior, e não a errada original.
+   */
+  const jaExisteNoMes = regras.some((r) => r.validFrom === validFrom);
+  const aCorrigir = jaExisteNoMes ? regraVigenteEm(regras, validFrom) : null;
 
   function onOpenChange(next: boolean) {
     setOpen(next);
@@ -123,6 +185,12 @@ export function CustoDialog({
         validFrom,
         faixas,
         note: nota.trim() || undefined,
+        /*
+         * Mês que já tem regra: isto é CORREÇÃO, e a errada continua no banco
+         * marcada. Sem o `corrigeId`, o índice único parcial recusaria — que é
+         * exatamente o que impede duas ORIGINAIS para o mesmo mês.
+         */
+        corrigeId: aCorrigir?.id,
       });
       if (r.ok) {
         onOpenChange(false);
@@ -179,10 +247,55 @@ export function CustoDialog({
               aria-describedby={`${mesId}-ajuda`}
             />
             <p id={`${mesId}-ajuda`} className="text-xs text-muted">
-              Já existe regra neste mês? Escolha o mês seguinte — o mesmo mês não
-              pode ter dois preços.
+              {aCorrigir
+                ? "Já existe regra neste mês: salvar vai CORRIGI-LA."
+                : "A regra passa a valer deste mês em diante."}
             </p>
           </div>
+
+          {/*
+            ⚠️ ESTE BLOCO É A METADE VISÍVEL DA D70.
+
+            Ele existe porque o gate provou que escrever para trás reescrevia
+            meses fechados em silêncio. Agora a tela DIZ o quê, antes de salvar
+            — e diz separando os dois casos, porque eles não pedem a mesma
+            atenção: preencher um mês vazio não muda relatório nenhum;
+            substituir muda um número que alguém já leu.
+          */}
+          {aCorrigir ? (
+            <Alert>
+              <TriangleAlert aria-hidden />
+              <AlertDescription>
+                <strong>Isto é uma correção.</strong> A regra atual de{" "}
+                {nomeDoMes(aCorrigir.validFrom)} continua registrada, marcada como
+                corrigida — o engano não some, porque é ele que explica um
+                relatório antigo.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {substituindo.length > 0 ? (
+            <Alert>
+              <TriangleAlert aria-hidden />
+              <AlertDescription>
+                <strong>
+                  {substituindo.length} mês(es) já fechado(s) mudam de valor:
+                </strong>{" "}
+                {substituindo
+                  .map((m) => `${nomeDoMes(m.periodo)} (era ${BRL.format(m.antesCents! / 100)})`)
+                  .join(", ")}
+                .
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {preenchendo.length > 0 ? (
+            <p className="text-xs text-muted">
+              {preenchendo.length} mês(es) sem regra passam a ter uma:{" "}
+              {preenchendo.map((m) => nomeDoMes(m.periodo)).join(", ")}. Nenhum
+              relatório muda de valor — eles passam a ter um.
+            </p>
+          ) : null}
 
           <EditorDeFaixas
             linhas={linhas}

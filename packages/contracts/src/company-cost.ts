@@ -173,6 +173,18 @@ export const SalvarCustoSchema = z.object({
   faixas: FaixasSchema,
   /** Por que mudou — daqui a um ano é a linha que responde sozinha. */
   note: z.string().trim().max(280).optional(),
+  /**
+   * ⚠️ O ID DA REGRA QUE ESTA CORRIGE (D70) — e a ausência dele é o caso comum.
+   *
+   * Preenchido, isto é uma CORREÇÃO: a regra apontada continua no banco e na
+   * tela, marcada como corrigida, e o `validFrom` precisa ser o dela (corrigir
+   * agosto não move agosto). Vazio, é regra nova.
+   *
+   * A diferença não é de mecânica — é de LEITURA. Sem ela, quem abre a trilha
+   * em janeiro não consegue distinguir "o custo mudou" de "o custo estava
+   * errado", e são coisas que pedem reações opostas.
+   */
+  corrigeId: z.string().min(1).optional(),
 });
 export type SalvarCustoInput = z.infer<typeof SalvarCustoSchema>;
 
@@ -186,23 +198,126 @@ export interface RegraDeCusto {
 }
 
 /**
- * A regra vigente num período — a mais recente que começou ATÉ ele.
+ * A regra vigente num período — a mais recente que começou ATÉ ele, já
+ * considerando as CORREÇÕES (D70).
  *
- * ⚠️ MESES FECHADOS FICAM FECHADOS. Uma regra que passa a valer em outubro não
- * mexe no relatório de agosto: agosto procura a regra vigente EM AGOSTO. É o
- * ponto inteiro de versionar por período em vez de guardar um valor editável.
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ MESES FECHADOS NÃO MUDAM SOZINHOS — e essa é a frase certa.
+ *
+ * A primeira versão deste docblock dizia "meses fechados ficam fechados", e o
+ * gate de segurança mostrou que era falso: um INSERT retroativo mudava
+ * fevereiro, maio e julho de uma vez, sem passar por `UPDATE` nem `DELETE`
+ * (B242). As duas garantias que eu afirmava ter existem, funcionam, e não
+ * cobriam esse caminho.
+ *
+ * A régua da D70 é outra, e o dono a formulou melhor do que eu tinha pedido:
+ * **preencher vazio é livre; substituir o que já valia exige dizer o quê.**
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * A CADEIA DE CORREÇÕES
+ *
+ * Corrigir uma regra NÃO a edita nem a apaga — cria outra apontando para ela.
+ * A errada continua no banco e na tela, marcada. É o que permite distinguir,
+ * meses depois, "o custo mudou" de "o custo estava errado": sem essa
+ * diferença, ninguém consegue explicar por que um relatório antigo dizia outra
+ * coisa.
+ *
+ * Aqui isso significa duas etapas: primeiro achar o `validFrom` que vale no
+ * período, depois seguir a cadeia de correções DESSE `validFrom` até a ponta.
  *
  * `null` quando não há regra nenhuma vigente — e `null` é "indisponível", nunca
  * zero. Zero diria que a consulta é de graça.
  */
-export function regraVigenteEm<T extends { validFrom: string }>(
+export interface RegraCorrigivel {
+  id: string;
+  validFrom: string;
+  /** `null` = regra original. Preenchido = corrige a regra deste id. */
+  corrigeId: string | null;
+}
+
+export function regraVigenteEm<T extends RegraCorrigivel>(
   regras: T[],
   periodo: string,
 ): T | null {
-  const candidatas = regras
-    .filter((r) => r.validFrom <= periodo)
-    .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
-  return candidatas[0] ?? null;
+  const ateOPeriodo = regras.filter((r) => r.validFrom <= periodo);
+  if (ateOPeriodo.length === 0) return null;
+
+  /*
+   * O `validFrom` que vale é o maior até o período. Correções herdam o
+   * `validFrom` da regra que corrigem — corrigir agosto não move agosto.
+   */
+  const vigente = ateOPeriodo.reduce((a, b) => (b.validFrom > a.validFrom ? b : a)).validFrom;
+  const doMes = ateOPeriodo.filter((r) => r.validFrom === vigente);
+
+  /*
+   * A ponta da cadeia é a regra que ninguém corrigiu. Percorrer a partir da
+   * original evita depender de `createdAt` — que empataria se duas correções
+   * entrassem no mesmo milissegundo, e que nem sempre está na mão de quem
+   * chama esta função.
+   */
+  const corrigidos = new Set(doMes.map((r) => r.corrigeId).filter((x): x is string => x !== null));
+  const ponta = doMes.filter((r) => !corrigidos.has(r.id));
+
+  /*
+   * Mais de uma ponta significa duas cadeias para o mesmo mês — o índice único
+   * parcial impede isso no banco. Se acontecer, a mais recente ganha, e o
+   * desempate é por `id` para a leitura ser DETERMINÍSTICA: número que muda
+   * entre duas aberturas da tela é pior que número errado.
+   */
+  return ponta.sort((a, b) => b.id.localeCompare(a.id))[0] ?? null;
+}
+
+/**
+ * Quais meses MUDAM DE VALOR se uma regra passar a valer a partir de um mês.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ É ISTO QUE SEPARA "PREENCHER VAZIO" DE "SUBSTITUIR O QUE JÁ VALIA"
+ *
+ * A tela é obrigada a mostrar esta lista antes de salvar. Sem ela, o caso
+ * proibido pela D70 — passar por cima de meses que já tinham regra — acontece
+ * exatamente como acontecia: em silêncio, e descoberto quando alguém for
+ * comparar um relatório com o que lembrava dele.
+ *
+ * A conta é feita até o mês CORRENTE: o que vem depois ainda não foi lido por
+ * ninguém, e listar dezoito meses futuros afogaria a informação que importa.
+ *
+ * Cada item diz o que o mês tinha ANTES — `null` para "nada", que é o caso em
+ * que a escrita está preenchendo vazio e não substituindo nada.
+ */
+export interface MesAfetado {
+  periodo: string;
+  /** O que valia antes. `null` = o mês não tinha regra nenhuma. */
+  antesCents: number | null;
+}
+
+export function mesesAfetados<T extends RegraCorrigivel & { faixas: Faixa[] }>(
+  regrasExistentes: T[],
+  novoValidFrom: string,
+  mesCorrente: string,
+): MesAfetado[] {
+  if (novoValidFrom > mesCorrente) return [];
+
+  const afetados: MesAfetado[] = [];
+  for (let cursor = novoValidFrom; cursor <= mesCorrente; cursor = mesSeguinte(cursor)) {
+    const antes = regraVigenteEm(regrasExistentes, cursor);
+    /*
+     * Um mês que já era coberto por uma regra que começa DEPOIS do novo
+     * `validFrom` não muda: a dele continua ganhando, porque é mais recente.
+     */
+    if (antes !== null && antes.validFrom > novoValidFrom) continue;
+    afetados.push({
+      periodo: cursor,
+      antesCents: antes ? (antes.faixas[0]?.unitCents ?? null) : null,
+    });
+  }
+  return afetados;
+}
+
+/** "2026-12" → "2027-01". Aritmética de mês, sem `Date` e sem transbordo. */
+function mesSeguinte(periodo: string): string {
+  const ano = Number(periodo.slice(0, 4));
+  const mes = Number(periodo.slice(5));
+  return mes === 12 ? `${ano + 1}-01` : `${ano}-${String(mes + 1).padStart(2, "0")}`;
 }
 
 /**

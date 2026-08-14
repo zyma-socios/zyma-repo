@@ -237,6 +237,14 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
           <CustoDialog
             chave={chave}
             faixasAtuais={custo.vigente?.faixas ?? []}
+            /* O histórico inteiro da chave: é sobre ele que o aviso da D70 é
+               calculado — quais meses mudam de valor se esta regra entrar. */
+            regras={custo.historico.map((r) => ({
+              id: r.id,
+              validFrom: r.validFrom,
+              corrigeId: r.corrigeId,
+              faixas: r.faixas,
+            }))}
           />
         </div>
       </CardHeader>
