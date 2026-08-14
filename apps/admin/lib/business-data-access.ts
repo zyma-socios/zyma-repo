@@ -3267,6 +3267,162 @@ export async function inicioDaBuscaDeFaturas(): Promise<Date> {
   return new Date(base.getTime() - 24 * 60 * 60 * 1000);
 }
 
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * CUSTOS VARIÁVEIS DA ZYMA — Sprint 12
+ *
+ * ⚠️ O que estas funções substituem: `ADMIN_AVG_COST_CENTS_PER_CONSULT`, uma
+ * variável de ambiente com 85 digitado à mão. Mudar exigia deploy e ninguém
+ * sabia dizer quando mudou.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+export interface RegraDeCustoNaTela {
+  id: string;
+  key: string;
+  validFrom: string;
+  note: string | null;
+  createdAt: Date;
+  faixas: { minQty: number; maxQty: number | null; unitCents: number }[];
+}
+
+/**
+ * TODAS as regras de custo, mais nova primeiro.
+ *
+ * ⚠️ Traz o HISTÓRICO inteiro, e não só a vigente. Um relatório de agosto
+ * precisa da regra de agosto, e a tela precisa mostrar que o custo mudou em
+ * novembro — as duas coisas morrem se a leitura devolver só a última.
+ *
+ * O volume é de dezenas de linhas por ano: paginar aqui seria complexidade sem
+ * problema para resolver.
+ */
+export async function readRegrasDeCusto(): Promise<RegraDeCustoNaTela[]> {
+  const linhas = await prisma.companyCostRule.findMany({
+    orderBy: [{ validFrom: "desc" }, { createdAt: "desc" }],
+    include: { faixas: { orderBy: { minQty: "asc" } } },
+  });
+
+  return linhas.map((r) => ({
+    id: r.id,
+    key: r.key,
+    validFrom: r.validFrom,
+    note: r.note,
+    createdAt: r.createdAt,
+    faixas: r.faixas.map((f) => ({
+      minQty: f.minQty,
+      maxQty: f.maxQty,
+      unitCents: f.unitCents,
+    })),
+  }));
+}
+
+/** O erro de "já existe regra desta chave para este mês". */
+export class RegraDeCustoJaExisteError extends Error {
+  constructor(key: string, validFrom: string) {
+    super(`Já existe regra de ${key} valendo a partir de ${validFrom}.`);
+    this.name = "RegraDeCustoJaExisteError";
+  }
+}
+
+/**
+ * Grava uma regra de custo — a regra, as faixas e a trilha, ou nada.
+ *
+ * ⚠️ TRÊS ESCRITAS NUMA TRANSAÇÃO SÓ, e cada uma sozinha seria um estrago
+ * diferente: regra sem faixa é um custo sem preço (o relatório para de sair);
+ * faixa sem regra é linha órfã; e regra sem trilha é mudança de dinheiro sem
+ * autor, num painel que três sócios leem. É a invariante 8 do AGENTS.md, e a
+ * importação de receita já mostrou o que acontece quando ela é esquecida.
+ *
+ * ⚠️ QUEM IMPEDE A DUPLICATA É O BANCO. O índice único `(key, validFrom)` é
+ * que decide, não uma pré-checagem: entre o `findFirst` e o `create` cabem dois
+ * admins salvando ao mesmo tempo, e o desfecho seria duas regras para o mesmo
+ * mês — ambiguidade sobre qual preço o relatório usa.
+ */
+export async function salvarRegraDeCusto(input: {
+  adminUserId: string;
+  key: string;
+  validFrom: string;
+  faixas: { minQty: number; maxQty: number | null; unitCents: number }[];
+  note?: string;
+}): Promise<{ id: string }> {
+  const { adminUserId, key, validFrom, faixas, note } = input;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const regra = await tx.companyCostRule.create({
+        data: {
+          key: key as never,
+          validFrom,
+          note: note ?? null,
+          createdByAdminId: adminUserId,
+        },
+      });
+
+      await tx.companyCostTier.createMany({
+        data: faixas.map((f) => ({
+          ruleId: regra.id,
+          minQty: f.minQty,
+          maxQty: f.maxQty,
+          unitCents: f.unitCents,
+        })),
+      });
+
+      await recordAdminAudit(
+        {
+          adminUserId,
+          action: "finance.cost_rule_set",
+          // Sem alvo: custo é da empresa, não de uma clínica.
+          metadata: {
+            key,
+            validFrom,
+            faixas: faixas.length,
+            // Os preços vão para a trilha: "por que o custo subiu 40%?" é a
+            // pergunta que ela precisa responder sem o banco atual na mão.
+            precos: faixas.map((f) => f.unitCents),
+          },
+        },
+        tx,
+      );
+
+      return { id: regra.id };
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new RegraDeCustoJaExisteError(key, validFrom);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Quanto se GASTOU com recarga de IA num período — a metade medida do custo.
+ *
+ * ⚠️ POR COMPETÊNCIA, e não por caixa. A pergunta é "quanto custou a consulta
+ * DESTE mês", e a consulta deste mês queima o crédito atribuído a este mês. Uma
+ * recarga paga em agosto e consumida em setembro pertence a setembro nesta
+ * conta — é o mesmo regime do DRE, e usar o caixa aqui produziria um custo por
+ * consulta altíssimo no mês da compra e zero no mês do uso.
+ *
+ * Estornado fica de fora: dinheiro que voltou não foi gasto.
+ */
+export async function gastoDeIaNoPeriodo(input: {
+  de: Date;
+  ate: Date;
+}): Promise<number> {
+  const soma = await prisma.companyLedgerEntry.aggregate({
+    where: {
+      kind: "CUSTO",
+      category: "IA_RECARGA",
+      voidedAt: null,
+      competenceDate: { gte: input.de, lt: input.ate },
+    },
+    _sum: { amountCents: true },
+  });
+  return soma._sum.amountCents ?? 0;
+}
+
 /* ── 9.3 — lançar, estornar, e o consumo que NÃO é despesa ────────────── */
 
 /**

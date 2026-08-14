@@ -2361,7 +2361,25 @@
       ],
       "gates_razao": "Escrita nova de catálogo comercial (mesma família do PlanPricing) e número que decide dinheiro.",
       "progress": "todo",
-      "release": "pos-beta"
+      "release": "pos-beta",
+      "contrato_do_psc_conforme_o_dono": {
+        "quando": "2026-08-14",
+        "fornecedor": "Certillion (provável — ainda não fechado)",
+        "produto_inicial": "Assinatura AD-RB — é por onde a operação começa.",
+        "preco_hoje": "R$ 0,33 por assinatura.",
+        "condicao_de_tamanho": "⚠️ O preço de R$ 0,33 vale para documento de ATÉ 100 KB. O que acontece acima disso o dono ainda não informou.",
+        "degrau_das_faixas": "O preço cai ~33% a cada mudança de faixa, até 40 mil assinaturas.",
+        "acima_de_40_mil": "⚠️ A FORMA DE COBRANÇA MUDA — não é mais faixa. O modelo atual não expressa isso, e o dia em que a Zyma passar de 40 mil assinaturas/mês é o dia em que esta tela para de servir.",
+        "excedente": "Se passar no fim do mês, o PSC repassa uma porcentagem — percentual não confirmado pelo dono.",
+        "duvida_aberta_do_dono": "Se dá para assinar vários documentos de uma vez (o dono ia sondar). Muda o volume cobrado e, portanto, a faixa."
+      },
+      "o_que_o_modelo_de_faixas_NAO_expressa": [
+        "⚠️ A CONDIÇÃO DE TAMANHO (100 KB). A tabela de faixas é uma função do VOLUME apenas. Com um limite de tamanho no contrato, o preço real é volume × faixa-de-tamanho — duas dimensões. Enquanto todo documento couber em 100 KB isso é invisível; no primeiro que não couber, o custo estimado fica errado e nada avisa.",
+        "⚠️ O EXCEDENTE POR PORCENTAGEM. Um percentual sobre o que passou não é preço unitário de faixa, e a aritmética atual não o calcula.",
+        "⚠️ A TROCA DE MODELO ACIMA DE 40 MIL. Não é uma faixa a mais: é outra forma de cobrar.",
+        "Nenhuma das três bloqueia a entrega — o volume da Zyma hoje está longe delas, e o modelo de faixas é o certo para o regime atual. Elas estão aqui para que a próxima pessoa não descubra sozinha, e para o dia em que o contrato for assinado de verdade a conferência ser contra uma lista, não contra a memória."
+      ],
+      "tipo_de_assinatura": "O modelo guarda UMA regra para `ASSINATURA_DIGITAL`, sem distinguir tipo (AD-RB, AD-RT…). Começar com um tipo só é o certo — inventar a dimensão antes de existir o segundo tipo seria complicar por antecipação. Quando o segundo aparecer, a chave do enum é onde ele entra."
     },
     {
       "id": 13,

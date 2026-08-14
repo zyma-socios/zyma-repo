@@ -77,6 +77,7 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
   "finance.entry_created": "global",
   "finance.entry_voided": "global",
   "finance.payout_recorded": "global",
+  "finance.cost_rule_set": "global",
   "finance.viewed": "global",
 
   /* ── Fatos sobre A CLÍNICA ──────────────────────────────────────────── */

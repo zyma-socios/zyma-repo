@@ -180,6 +180,12 @@ export type AdminAuditAction =
   | "finance.entry_created"
   | "finance.entry_voided"
   | "finance.payout_recorded"
+  // ⚠️ `cost_rule_set`, e nunca `cost_rule_changed`: a regra de custo é
+  // VERSIONADA. Mudar o custo não edita a linha de agosto — cria uma nova, com
+  // o mês a partir do qual vale. O verbo no nome da ação carrega essa diferença,
+  // e quem ler a trilha em janeiro precisa dela para não procurar um UPDATE que
+  // nunca existiu (Sprint 12).
+  | "finance.cost_rule_set"
   | "finance.viewed";
 
 export interface RecordAdminAuditInput {

@@ -1,0 +1,232 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import {
+  SalvarCustoSchema,
+  custoMedidoPorUnidade,
+  desvioDaEstimativa,
+  intervaloDoPeriodo,
+  precoUnitario,
+  regraVigenteEm,
+  type CompanyCostKey,
+  type Faixa,
+} from "@repo/contracts";
+import { requireAdminContext } from "@/lib/admin-context";
+import { getAvgCostCentsPerConsult } from "@/lib/env";
+import { capturarFalha } from "@/lib/observability";
+import {
+  ADMIN_COUPON_LIST_LIMIT,
+  ADMIN_COUPON_WRITE_LIMIT,
+  ADMIN_RATE_LIMIT_MSG,
+  rateLimit,
+} from "@/lib/rate-limit";
+import {
+  RegraDeCustoJaExisteError,
+  consumoDeIaNoPeriodo,
+  gastoDeIaNoPeriodo,
+  readRegrasDeCusto,
+  salvarRegraDeCusto,
+  type RegraDeCustoNaTela,
+} from "@/lib/business-data-access";
+import type { AdminActionResult } from "./clients";
+
+export type { RegraDeCustoNaTela } from "@/lib/business-data-access";
+
+/**
+ * Os custos variáveis da Zyma (Sprint 12).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ESTE ARQUIVO NÃO TEM "EDITAR" NEM "APAGAR", E A AUSÊNCIA É O DESENHO
+ *
+ * A regra de custo é VERSIONADA. Mudar o custo cria uma linha nova com o mês a
+ * partir do qual ela vale; a de agosto fica como está, para sempre. Editar
+ * abriria exatamente o buraco que o versionamento fecha — o relatório de
+ * agosto, já lido e já usado para decidir repasse, passaria a mostrar outro
+ * número sem nada indicando que mudou.
+ *
+ * O banco concorda: o `zyma_admin` tem `INSERT` e `SELECT`, e nem `UPDATE` nem
+ * `DELETE`. A garantia é do GRANT, não da boa vontade deste arquivo.
+ *
+ * ⚠️ `requireAdminContext()` fica FORA de todo `try/catch`: ele sinaliza a
+ * ausência de sessão com `redirect()` (exceção de controle do Next), e engoli-la
+ * num catch transformaria "sem sessão" em "erro interno".
+ */
+
+const chave = (acao: string, adminUserId: string) => `custos:${acao}:${adminUserId}`;
+
+function limiteEstourado<T>(): AdminActionResult<T> {
+  return { ok: false, code: "rate_limit", error: ADMIN_RATE_LIMIT_MSG };
+}
+
+export async function salvarCustoAction(
+  input: unknown,
+): Promise<AdminActionResult<{ ruleId: string }>> {
+  const ctx = await requireAdminContext();
+  if (!rateLimit(chave("salvar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+    return limiteEstourado();
+  }
+
+  const parsed = SalvarCustoSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: "validation",
+      /*
+       * A mensagem do Zod VAI para a tela, como no resto do Financeiro. As
+       * regras aqui são de NEGÓCIO — "buraco entre 100 e 200", "a última faixa
+       * precisa ser aberta" — e um "dados inválidos" genérico deixaria a pessoa
+       * conferindo faixa por faixa para achar qual recusou.
+       */
+      error: parsed.error.issues[0]?.message ?? "Dados inválidos para a regra de custo.",
+    };
+  }
+  const d = parsed.data;
+
+  try {
+    const { id } = await salvarRegraDeCusto({
+      adminUserId: ctx.adminUserId,
+      key: d.key,
+      validFrom: d.validFrom,
+      faixas: d.faixas,
+      note: d.note,
+    });
+    revalidatePath("/financeiro");
+    revalidatePath("/");
+    return { ok: true, data: { ruleId: id } };
+  } catch (error) {
+    /*
+     * Dois admins salvando o mesmo mês ao mesmo tempo, ou um duplo-clique. O
+     * índice único recusou o segundo, e isso é 409 de NEGÓCIO, não 500: dizer
+     * "erro interno" convidaria a tentar de novo uma operação que já aconteceu.
+     */
+    if (error instanceof RegraDeCustoJaExisteError) {
+      return {
+        ok: false,
+        code: "conflict",
+        error:
+          "Já existe uma regra deste custo valendo a partir desse mês. Para corrigir, crie uma regra a partir do mês seguinte.",
+      };
+    }
+    await capturarFalha("[admin] salvarCusto falhou", error, {
+      key: d.key,
+      validFrom: d.validFrom,
+    });
+    return { ok: false, code: "internal", error: "Não foi possível salvar a regra de custo." };
+  }
+}
+
+/* ── A leitura, e a ponte com a variável de ambiente ───────────────────── */
+
+export interface CustoNaTela {
+  key: CompanyCostKey;
+  /** A regra que vale no período pedido — `null` quando não há nenhuma. */
+  vigente: { validFrom: string; faixas: Faixa[]; note: string | null } | null;
+  /** Todas as regras da chave, mais nova primeiro — é o histórico da tela. */
+  historico: RegraDeCustoNaTela[];
+  /**
+   * `true` quando o número vem da variável de ambiente, não do banco.
+   *
+   * ⚠️ A TELA É OBRIGADA A DIZER ISSO. Durante a transição o valor antigo
+   * continua servindo, e um número sem origem visível é indistinguível de um
+   * número configurado — a pessoa acharia que já mexeu quando não mexeu.
+   */
+  vemDaEnv: boolean;
+}
+
+export interface PainelDeCustos {
+  periodo: string;
+  custos: CustoNaTela[];
+  /** Consultas com IA medidas no período. */
+  consultasDeIa: number;
+  /** Quanto se gastou de recarga no período, por competência. */
+  gastoDeIaCents: number;
+  /** O que o livro-caixa prova: gasto ÷ consultas. `null` sem um dos dois. */
+  custoMedidoDeIaCents: number | null;
+  /** O que a regra diz. `null` quando não há regra nem env. */
+  custoEstimadoDeIaCents: number | null;
+  /** Distância entre os dois, em pontos percentuais. `null` sem os dois. */
+  desvioEmPontos: number | null;
+}
+
+/**
+ * O painel de custos de um período.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ A VARIÁVEL DE AMBIENTE É PONTE, NÃO FONTE
+ *
+ * `ADMIN_AVG_COST_CENTS_PER_CONSULT` continua valendo enquanto não houver regra
+ * no banco — senão o Início e o detalhe do cliente perderiam a estimativa no
+ * dia do deploy, e "indisponível" apareceria em três telas por causa de uma
+ * migração de lugar, não de uma decisão.
+ *
+ * Mas ela é o ÚLTIMO recurso, e a tela diz quando está usando. Assim que a
+ * primeira regra for salva, o banco ganha e a env vira decoração — que é o
+ * momento de apagá-la do `.env`, e não antes.
+ */
+export async function getPainelDeCustos(
+  periodo: string,
+): Promise<AdminActionResult<PainelDeCustos>> {
+  const ctx = await requireAdminContext();
+  if (!rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+    return limiteEstourado();
+  }
+
+  try {
+    const { de, ate } = intervaloDoPeriodo(periodo);
+    const [regras, consultasDeIa, gastoDeIaCents] = await Promise.all([
+      readRegrasDeCusto(),
+      consumoDeIaNoPeriodo(periodo),
+      gastoDeIaNoPeriodo({ de, ate }),
+    ]);
+
+    const daEnv = getAvgCostCentsPerConsult();
+
+    const custos: CustoNaTela[] = (["IA_POR_CONSULTA", "ASSINATURA_DIGITAL"] as const).map(
+      (key) => {
+        const historico = regras.filter((r) => r.key === key);
+        const vigente = regraVigenteEm(historico, periodo);
+        return {
+          key,
+          vigente: vigente
+            ? { validFrom: vigente.validFrom, faixas: vigente.faixas, note: vigente.note }
+            : null,
+          historico,
+          /*
+           * Só a IA tem ponte: a assinatura digital nunca teve variável de
+           * ambiente, então "sem regra" ali significa mesmo que ninguém
+           * configurou — e a tela precisa dizer isso, não fingir um valor.
+           */
+          vemDaEnv: key === "IA_POR_CONSULTA" && vigente === null && daEnv !== null,
+        };
+      },
+    );
+
+    const regraDaIa = custos.find((c) => c.key === "IA_POR_CONSULTA")!;
+    /*
+     * A estimativa por consulta é o preço da faixa em que o VOLUME do mês caiu
+     * — e para a IA, que tem faixa única, isso é o próprio preço. Com o volume
+     * em zero não há faixa, e aí a ponte da env é o que sobra.
+     */
+    const custoEstimadoDeIaCents = regraDaIa.vigente
+      ? precoUnitario(regraDaIa.vigente.faixas, Math.max(consultasDeIa, 1))
+      : daEnv;
+
+    const custoMedidoDeIaCents = custoMedidoPorUnidade(gastoDeIaCents, consultasDeIa);
+
+    return {
+      ok: true,
+      data: {
+        periodo,
+        custos,
+        consultasDeIa,
+        gastoDeIaCents,
+        custoMedidoDeIaCents,
+        custoEstimadoDeIaCents,
+        desvioEmPontos: desvioDaEstimativa(custoEstimadoDeIaCents, custoMedidoDeIaCents),
+      },
+    };
+  } catch (error) {
+    await capturarFalha("[admin] getPainelDeCustos falhou", error, { periodo });
+    return { ok: false, code: "internal", error: "Não foi possível ler os custos." };
+  }
+}

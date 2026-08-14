@@ -116,6 +116,13 @@ const MODELS_PERMITIDOS = new Set([
   // sob RLS, e continuam FORA desta lista.
   "companyLedgerEntry",
   "partnerPayout",
+  // Custos variáveis da Zyma (Sprint 12). Mesma família das duas acima: quanto
+  // a EMPRESA paga por consulta e por assinatura digital. Sem `tenantId`, sem
+  // RLS, e o `zyma_app` sem acesso nenhum — nem leitura. O guard barrou as duas
+  // por default, que é o comportamento certo: tabela nova nasce fechada e entra
+  // aqui por revisão, não por conveniência.
+  "companyCostRule",
+  "companyCostTier",
   "usageCounter",
   "tenantEntitlementOverride",
   "planEntitlement",
