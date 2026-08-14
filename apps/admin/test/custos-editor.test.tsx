@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -102,7 +103,10 @@ describe("o editor de faixas", () => {
     );
 
     expect(screen.queryByLabelText(/^a partir de/i)).toBeNull();
-    expect(screen.getByLabelText(/preço por consulta/i)).toBeDefined();
+    expect(screen.getByLabelText(/^preço/i)).toBeDefined();
+    // A unidade não se perdeu: ela foi para a linha de apoio, onde qualifica
+    // um número concreto em vez de engordar o rótulo (B269).
+    expect(screen.getByText(/por consulta/i)).toBeDefined();
     expect(screen.queryByRole("button", { name: /acrescentar faixa/i })).toBeNull();
   });
 
@@ -173,6 +177,64 @@ describe("o editor de faixas", () => {
     expect(mudancas[0]).toEqual([{ minQty: "1", preco: "1,20" }]);
   });
 
+  /**
+   * ⚠️ O FOCO NÃO PODE CAIR NO `<body>` (B260).
+   *
+   * Removendo a penúltima faixa, TODOS os botões de remover somem — sobra uma
+   * linha só, que não é removível. O foco estava no botão que acabou de
+   * desaparecer, e sem destino ele cai no `<body>`: quem navega por teclado
+   * volta ao começo do diálogo sem entender o que aconteceu.
+   *
+   * "Acrescentar faixa" é o destino certo: continua existindo, fica logo
+   * abaixo, e é a ação inversa da que acabou de acontecer.
+   */
+  it("removendo a penúltima faixa, o foco vai para 'Acrescentar faixa'", async () => {
+    const user = userEvent.setup();
+    function Controlado() {
+      const [l, setL] = useState([
+        { minQty: "1", preco: "1,50" },
+        { minQty: "101", preco: "1,20" },
+      ]);
+      return (
+        <EditorDeFaixas linhas={l} onChange={setL} porFaixa unidade="por documento assinado" />
+      );
+    }
+    render(<Controlado />);
+
+    await user.click(screen.getByRole("button", { name: /começa em 101$/i }));
+
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /acrescentar faixa/i }),
+      );
+    });
+  });
+
+  /**
+   * A contraprova do "termina antes de começar": digitar fora de ordem produz
+   * a tabela quebrada, e a tela precisa dizer NA HORA — o `Math.max` da versão
+   * anterior exibia um "até" plausível e adiava a descoberta para o
+   * salvamento (B225).
+   */
+  it("faixa fora de ordem fica marcada na hora, em vez de parecer certa", () => {
+    render(
+      <EditorDeFaixas
+        linhas={[
+          { minQty: "1", preco: "1,50" },
+          { minQty: "500", preco: "1,20" },
+          { minQty: "200", preco: "0,90" },
+        ]}
+        onChange={() => {}}
+        porFaixa
+        unidade="por documento assinado"
+      />,
+    );
+
+    expect(screen.getByText(/termina antes de começar/i)).toBeDefined();
+    // E nenhum "até" plausível é inventado para a faixa quebrada.
+    expect(screen.queryByText("até 199")).toBeNull();
+  });
+
   it("com uma faixa só não há o que remover", () => {
     render(
       <EditorDeFaixas
@@ -230,7 +292,7 @@ describe("o diálogo de custo", () => {
     );
     await abrir();
 
-    const precos = (await screen.findAllByLabelText(/preço por documento/i)) as HTMLInputElement[];
+    const precos = (await screen.findAllByLabelText(/^preço/i)) as HTMLInputElement[];
     expect(precos.map((p) => p.value)).toEqual(["0,33", "0,22"]);
   });
 
@@ -244,7 +306,7 @@ describe("o diálogo de custo", () => {
     render(<CustoDialog chave="ASSINATURA_DIGITAL" faixasAtuais={[]} />);
     await abrir();
 
-    await user.type(await screen.findByLabelText(/preço por documento/i), "0,33");
+    await user.type(await screen.findByLabelText(/^preço/i), "0,33");
     await user.click(screen.getByRole("button", { name: /acrescentar faixa/i }));
 
     /*
@@ -257,7 +319,7 @@ describe("o diálogo de custo", () => {
     const campos = screen.getAllByLabelText(/^a partir de/i) as HTMLInputElement[];
     await user.clear(campos[1]!);
     await user.type(campos[1]!, "1001");
-    const precos = screen.getAllByLabelText(/preço por documento/i) as HTMLInputElement[];
+    const precos = screen.getAllByLabelText(/^preço/i) as HTMLInputElement[];
     await user.type(precos[1]!, "0,22");
 
     await user.click(screen.getByRole("button", { name: /^salvar$/i }));

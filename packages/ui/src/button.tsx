@@ -47,6 +47,16 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   loading?: boolean;
+  /**
+   * ⚠️ `ref` É PROP NORMAL (React 19), e existe por um motivo de uso.
+   *
+   * Quando um controle SOME da tela — a última faixa removível do editor de
+   * custos, por exemplo —, o foco cai no `<body>` e quem navega por teclado
+   * volta ao começo do diálogo sem entender o que aconteceu. Mandar o foco para
+   * um irmão que continua existindo exige alcançá-lo, e sem esta prop não havia
+   * como (o mesmo motivo que fez o `Alert` ganhar `ref` no sprint 9).
+   */
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 export function Button({
