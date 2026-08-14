@@ -1,5 +1,12 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Sparkles, TrendingUp, Users } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  Sparkles,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import { KpiCard, KpiGrid } from "../../_components/kpi-card";
 import type { PainelFinanceiro } from "@/lib/actions/finance";
 import { RelatorioCard, money } from "./relatorio-card";
@@ -95,6 +102,22 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
           <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
         </LinkDeMes>
       </nav>
+
+      {/*
+        A entrada para os custos variáveis mora AQUI, junto da navegação, e não
+        na faixa de ações do cabeçalho: aquela faixa já bateu no limite de
+        largura uma vez — o título era desenhado por cima do primeiro botão
+        entre 640 e 668px — e um quarto controle a reabriria.
+
+        E é navegação, não ação: leva a outra tela em vez de mudar esta.
+      */}
+      <Link
+        href="/financeiro/custos"
+        className="inline-flex min-h-11 items-center gap-1 self-start rounded-sm text-small text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
+        <SlidersHorizontal aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+        Custos variáveis
+      </Link>
 
       {/*
         ⚠️ `KpiCard`/`KpiGrid` DO SPRINT 5, e não uma cópia local.
