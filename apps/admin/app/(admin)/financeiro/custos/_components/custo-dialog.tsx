@@ -34,16 +34,27 @@ import { money, nomeDoMes } from "./formato";
  * Definir um custo a partir de um mês (Sprint 12).
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * ⚠️ ISTO NÃO É "EDITAR". É "PASSAR A VALER".
+ * ⚠️ ISTO NÃO É "EDITAR". É "PASSAR A VALER" — OU "CORRIGIR", E SÓ DIZENDO.
  *
  * A palavra importa e está no título, no botão e na ajuda do campo de mês. A
  * regra de custo é versionada: salvar cria uma linha NOVA a partir do mês
- * escolhido, e o mês anterior fica como está — para sempre.
+ * escolhido. Nada é sobrescrito e nada é apagado.
  *
- * Quem lê "editar" espera que o número mude em todo lugar, inclusive nos meses
- * já fechados. É exatamente o que NÃO acontece, e descobrir isso depois de
- * decidir um repasse seria caro. A tela precisa ensinar o modelo antes de a
- * pessoa salvar, não depois.
+ * ⚠️ ESTE TEXTO JÁ TERMINOU EM "e o mês anterior fica como está — para
+ * sempre" (B298, o quarto dos quatro). Sob a **D70** isso é falso: um mês
+ * fechado PODE mudar de valor, por duas vias — uma regra retroativa que
+ * alcança meses ainda vazios, e uma correção (`corrigeId`) que revoga a regra
+ * de um mês que já valia. O que o modelo garante não é que o passado fique
+ * parado; é que ele não se mexe **em silêncio**.
+ *
+ * É por isso que os dois alertas abaixo não são enfeite: eles são a metade
+ * visível da garantia. Antes de salvar, a tela é obrigada a listar QUAIS meses
+ * fechados mudam de valor, e a dizer quando o que está acontecendo é uma
+ * correção — que deixa a regra revogada na tela, marcada, com autor e data na
+ * trilha.
+ *
+ * Quem lê "editar" espera que o número mude em todo lugar sem cerimônia. O que
+ * esta tela ensina, antes de a pessoa salvar, é a cerimônia.
  */
 
 /** O mês corrente em São Paulo — o padrão de "a partir de quando". */

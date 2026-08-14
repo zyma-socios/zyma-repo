@@ -35,7 +35,13 @@ const faixa = (minQty: number, maxQty: number | null, unitCents: number): Faixa 
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * A REGRA VIGENTE — o passado não se reescreve
+ * A REGRA VIGENTE — o passado não se reescreve SOZINHO
+ *
+ * ⚠️ O título dizia "o passado não se reescreve", e a D70 tornou isso falso
+ * (B298): um mês fechado muda de valor por regra retroativa ou por correção.
+ * O que estes testes guardam é a outra afirmação, a que continua verdadeira —
+ * a busca resolve a cadeia de `corrigeId` e devolve UMA ponta por mês, de
+ * forma determinística, e nada aqui sobrescreve ou apaga linha gravada.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("qual regra vale em qual mês", () => {
