@@ -2503,6 +2503,7 @@
         "quando": "2026-08-14",
         "o_que_foi_conferido": "Depois de corrigir uma regra de custo, o valor que a tela do CLIENTE mostra é o vigente (o corrigido), não o antigo.",
         "veredito_do_dono": "Aprovado. Palavras do dono: \"o valor que aparece é o atualizado e não o antigo, ou seja, o vigente\".",
+        "segunda_conferencia": "2026-08-14, depois da rerodada dos gates e dos consertos B292/B294/B296/B298: \"Fiz a conferencia visual e pode seguir\". Cobre a tela dos custos como ela ficou — inclusive o selo 'vigente'/'corrigida' no histórico, que foi o defeito que o dono achou por conta própria e que motivou o B292.",
         "qual_criterio_isso_fecha": "O segundo da lista: 'corrigir a regra de agosto faz as três telas mostrarem o valor CORRIGIDO'. Ele nasceu do B290 — `custoDeConsultaNoPeriodo` usava `take: 1` e o desempate entre correção e corrigida era o que o Postgres devolvesse, porque as duas dividem o mesmo `validFrom` por construção da D70.",
         "por_que_so_o_dono_podia_fechar": "Nenhum agente autentica no painel. A trava automatizada prova a função (`custos-fonte.test.ts`, validada por mutação); só a conferência no navegador prova que a TELA lê dela. Foi a mesma divisão de trabalho que fechou o sprint 9, e é a terceira vez neste épico que o executor humano confirma o que a malha não alcança."
       }
@@ -2556,8 +2557,15 @@
         "conserta-design-ruim": "🟡 APROVA com ressalva DECLARADA. Zero cor/espaçamento à mão; rótulos já nascidos no vocabulário do `KpiCard` (a lição do B276 chegou antes do defeito). Estados de ausência completos e distintos POR CAUSA. ⚠️ Contraste medido e transbordo em 375px ficaram FORA DO ALCANCE — exigem a tela aberta, e nenhum agente autentica no painel. Nomeado em vez de presumido, porque o achado equivalente do sprint 12 foi uma sobra de 0,1px que nenhuma leitura de código acharia. O ponto a olhar na conferência é o rótulo 'Meta de N meses', o mais longo dos três.",
         "⚠️_gate_ausente_por_decisao_da_SPEC": "`verificar-seguranca:piso` NÃO está na lista de gates deste sprint, e o `gates_razao` diz 'sem escrita sensível nova'. Registro a divergência sem resolvê-la: o sprint TEM escrita nova (`informarSaldoAction`), tabela nova e campo novo vindo do cliente — a mesma forma do sprint 12, que teve o piso. O que o sprint NÃO tem é dado de paciente, pagamento de terceiro ou credencial nova, então a `gates_razao` está defensável. Quem decide é o `product-manager`; o coder reporta."
       },
+      "conferencia_do_dono": {
+        "quando": "2026-08-14",
+        "o_que_foi_conferido": "O card do capital de giro no navegador — a única coisa que os três gates deste sprint não alcançaram.",
+        "veredito_do_dono": "Aprovado. Palavras do dono: \"Fiz a conferencia visual e pode seguir\".",
+        "por_que_isso_importa": "O gate `conserta-design-ruim` deste sprint declarou DUAS medições fora do alcance (contraste real e transbordo em 375px), porque nenhum agente autentica no painel. Esta conferência é o que fecha aquele buraco — e o gate nomeou o ponto a olhar (o rótulo 'Meta de N meses', o mais longo dos três) justamente para a conferência não ser um 'está bom' genérico.",
+        "⚠️_o_que_ela_NAO_cobre": "As quatro medições pendentes do sprint 9 (B200, B201, B203, B208) continuam pendentes: são de outra tela, e o gate do sprint 12 registrou que não foram reavaliadas. Aprovar o card do sprint 13 não as alcança."
+      },
       "progress": "review",
-      "progress_historico": "todo → review em 14/08/2026, sobre `dev` @ `230ad2f`+. Fundação (modelo, migration, aritmética) tinha entrado em `fd7bfab`; esta sessão fechou camada de dados, action, card e os três gates. Falta a conferência do dono no navegador.",
+      "progress_historico": "todo → review em 14/08/2026, sobre `dev` @ `230ad2f`+. Fundação (modelo, migration, aritmética) tinha entrado em `fd7bfab`; esta sessão fechou camada de dados, action, card e os três gates. A conferência do dono no navegador aconteceu em 14/08 e está registrada em `conferencia_do_dono` — resta o `evaluator`.",
       "release": "pos-beta"
     },
     {
