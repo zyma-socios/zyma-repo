@@ -2493,7 +2493,14 @@
         "A tela de custos não pode ser aberta sem deixar rastro (`finance.costs_viewed`), e salvar não produz linha de 'visualizou'.",
         "⚠️ Sem executor automatizado (exige sessão): conferência em 375px, tema escuro, leitor de tela, zoom 200%."
       ],
-      "gap_de_spec_registrado": "⚠️ Estes critérios foram escritos DEPOIS da implementação, em 14/08/2026, porque o sprint 12 nasceu sem `acceptance_criteria` — o evaluator avaliou contra `escopo` + `restricoes_inegociaveis` e registrou o gap. É o SEGUNDO sprint deste épico a voltar do evaluator por isso. Critério escrito depois é melhor que nenhum, e é pior que critério escrito antes: ele tende a descrever o que foi feito em vez do que era preciso. Antes de girar o ciclo de novo, vale o `product-manager` na abertura do sprint 13."
+      "gap_de_spec_registrado": "⚠️ Estes critérios foram escritos DEPOIS da implementação, em 14/08/2026, porque o sprint 12 nasceu sem `acceptance_criteria` — o evaluator avaliou contra `escopo` + `restricoes_inegociaveis` e registrou o gap. É o SEGUNDO sprint deste épico a voltar do evaluator por isso. Critério escrito depois é melhor que nenhum, e é pior que critério escrito antes: ele tende a descrever o que foi feito em vez do que era preciso. Antes de girar o ciclo de novo, vale o `product-manager` na abertura do sprint 13.",
+      "conferencia_do_dono": {
+        "quando": "2026-08-14",
+        "o_que_foi_conferido": "Depois de corrigir uma regra de custo, o valor que a tela do CLIENTE mostra é o vigente (o corrigido), não o antigo.",
+        "veredito_do_dono": "Aprovado. Palavras do dono: \"o valor que aparece é o atualizado e não o antigo, ou seja, o vigente\".",
+        "qual_criterio_isso_fecha": "O segundo da lista: 'corrigir a regra de agosto faz as três telas mostrarem o valor CORRIGIDO'. Ele nasceu do B290 — `custoDeConsultaNoPeriodo` usava `take: 1` e o desempate entre correção e corrigida era o que o Postgres devolvesse, porque as duas dividem o mesmo `validFrom` por construção da D70.",
+        "por_que_so_o_dono_podia_fechar": "Nenhum agente autentica no painel. A trava automatizada prova a função (`custos-fonte.test.ts`, validada por mutação); só a conferência no navegador prova que a TELA lê dela. Foi a mesma divisão de trabalho que fechou o sprint 9, e é a terceira vez neste épico que o executor humano confirma o que a malha não alcança."
+      }
     },
     {
       "id": 13,
