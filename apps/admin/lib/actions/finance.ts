@@ -4,15 +4,23 @@ import { revalidatePath } from "next/cache";
 import {
   CriarLancamentoSchema,
   EstornarLancamentoSchema,
+  PeriodoSchema,
   RegistrarRepasseSchema,
+  intervaloDoPeriodo,
+  margemEmPontos,
+  montarRelatorio,
+  type Relatorio,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
 import { capturarFalha } from "@/lib/observability";
 import { ADMIN_COUPON_WRITE_LIMIT, ADMIN_RATE_LIMIT_MSG, rateLimit } from "@/lib/rate-limit";
 import {
   LancamentoJaEstornadoError,
+  consumoDeIaNoPeriodo,
   criarLancamento,
   estornarLancamento,
+  readLancamentosDoPeriodo,
+  readRepassesDoPeriodo,
   registrarRepasse,
 } from "@/lib/business-data-access";
 import type { AdminActionResult } from "./clients";
@@ -163,5 +171,66 @@ export async function registrarRepasseAction(
   } catch (error) {
     await capturarFalha("[admin] registrarRepasse falhou", error, { partner: d.partner });
     return { ok: false, code: "internal", error: "Não foi possível registrar o repasse." };
+  }
+}
+
+/* ── 9.4 — os dois relatórios e a margem ──────────────────────────────── */
+
+export interface PainelFinanceiro {
+  periodo: string;
+  /** Regime de COMPETÊNCIA — responde "o negócio dá lucro?". */
+  dre: Relatorio;
+  /** Regime de CAIXA — responde "sobrou dinheiro?". */
+  dfc: Relatorio;
+  /** `null` quando não há receita. Ver `margemEmPontos`. */
+  margemEmPontos: number | null;
+  /** Consumo de IA medido: queima de estoque, NÃO despesa. */
+  consultasDeIa: number;
+  repasses: { id: string; partner: string; amountCents: number; paidAt: Date; note: string | null }[];
+}
+
+/**
+ * O painel de um mês.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * OS DOIS RELATÓRIOS SAEM DOS MESMOS LANÇAMENTOS
+ *
+ * Uma leitura, duas montagens. Ler duas vezes abriria a porta para os dois
+ * relatórios discordarem por terem visto o banco em instantes diferentes — e
+ * discordância entre DRE e DFC é ESPERADA por regime, nunca por corrida.
+ *
+ * ⚠️ `consultasDeIa` vem junto e NÃO entra em nenhum dos dois. É queima de
+ * estoque pré-pago: o dinheiro saiu na recarga, que já está lançada. Somar
+ * contaria a mesma despesa duas vezes (decisão do dono, 13/08).
+ */
+export async function getPainelFinanceiro(
+  rawPeriodo: unknown,
+): Promise<AdminActionResult<PainelFinanceiro>> {
+  const ctx = await requireAdminContext();
+
+  const parsed = PeriodoSchema.safeParse(rawPeriodo);
+  if (!parsed.success) {
+    return { ok: false, code: "validation", error: "Período inválido — use AAAA-MM." };
+  }
+  const periodo = parsed.data;
+  const { de, ate } = intervaloDoPeriodo(periodo);
+
+  try {
+    const [lancamentos, repasses, consultasDeIa] = await Promise.all([
+      readLancamentosDoPeriodo({ adminUserId: ctx.adminUserId, de, ate }),
+      readRepassesDoPeriodo({ de, ate }),
+      consumoDeIaNoPeriodo(periodo),
+    ]);
+
+    const dre = montarRelatorio(lancamentos, periodo, "competencia");
+    const dfc = montarRelatorio(lancamentos, periodo, "caixa");
+
+    return {
+      ok: true,
+      data: { periodo, dre, dfc, margemEmPontos: margemEmPontos(dre), consultasDeIa, repasses },
+    };
+  } catch (error) {
+    await capturarFalha("[admin] getPainelFinanceiro falhou", error, { periodo });
+    return { ok: false, code: "internal", error: "Não foi possível montar o financeiro." };
   }
 }

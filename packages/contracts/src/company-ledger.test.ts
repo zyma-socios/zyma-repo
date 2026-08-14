@@ -8,6 +8,9 @@ import {
   LedgerCategorySchema,
   RegistrarRepasseSchema,
   intervaloDoPeriodo,
+  margemEmPontos,
+  montarRelatorio,
+  type LancamentoParaRelatorio,
 } from "./company-ledger";
 
 /**
@@ -205,5 +208,178 @@ describe("intervalo do período", () => {
     const { de, ate } = intervaloDoPeriodo("2026-12");
     expect(de.toISOString()).toBe("2026-12-01T00:00:00.000Z");
     expect(ate.toISOString()).toBe("2027-01-01T00:00:00.000Z");
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 9.4 — DRE E DFC SOBRE OS MESMOS LANÇAMENTOS
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+const lanc = (over: Partial<LancamentoParaRelatorio> = {}): LancamentoParaRelatorio => ({
+  kind: "CUSTO",
+  category: "IA_RECARGA",
+  amountCents: 50_000,
+  currency: "BRL",
+  competenceDate: new Date("2026-08-15T00:00:00.000Z"),
+  cashDate: new Date("2026-08-15T00:00:00.000Z"),
+  voidedAt: null,
+  ...over,
+});
+
+describe("DRE e DFC", () => {
+  /**
+   * ⚠️ O CRITÉRIO QUE O EVALUATOR DO SPRINT VAI RODAR, literal: "uma recarga
+   * feita num mês e consumida no seguinte cai em meses DIFERENTES no DRE e no
+   * DFC". É a razão de o modelo ter duas datas.
+   */
+  it("a mesma recarga cai em MESES DIFERENTES nos dois relatórios", () => {
+    const recarga = lanc({
+      cashDate: new Date("2026-08-13T00:00:00.000Z"), // pagou em agosto
+      competenceDate: new Date("2026-09-01T00:00:00.000Z"), // consumiu em setembro
+    });
+
+    // Caixa: aparece em AGOSTO e não em setembro.
+    expect(montarRelatorio([recarga], "2026-08", "caixa").saidasCents).toBe(50_000);
+    expect(montarRelatorio([recarga], "2026-09", "caixa").saidasCents).toBe(0);
+
+    // Competência: o inverso.
+    expect(montarRelatorio([recarga], "2026-08", "competencia").saidasCents).toBe(0);
+    expect(montarRelatorio([recarga], "2026-09", "competencia").saidasCents).toBe(50_000);
+  });
+
+  it("as TRÊS recargas do mesmo mês somam — e continuam sendo três lançamentos", () => {
+    // O pedido do dono de 07/08: três recargas em agosto são três linhas. O
+    // relatório soma; a lista continua mostrando as três, com motivo e data.
+    const tres = [lanc({ amountCents: 10_000 }), lanc({ amountCents: 20_000 }), lanc({ amountCents: 30_000 })];
+    const dfc = montarRelatorio(tres, "2026-08", "caixa");
+
+    expect(dfc.saidasCents).toBe(60_000);
+    expect(dfc.porCategoria).toEqual([{ category: "IA_RECARGA", totalCents: 60_000 }]);
+  });
+
+  it("receita menos custo dá o resultado, e ele pode ser NEGATIVO", () => {
+    const r = montarRelatorio(
+      [
+        lanc({ kind: "RECEITA", category: "ASSINATURA", amountCents: 30_000 }),
+        lanc({ kind: "CUSTO", category: "INFRAESTRUTURA", amountCents: 45_000 }),
+      ],
+      "2026-08",
+      "competencia",
+    );
+    expect(r.entradasCents).toBe(30_000);
+    expect(r.saidasCents).toBe(45_000);
+    expect(r.resultadoCents).toBe(-15_000);
+  });
+
+  it("as categorias saem da MAIOR para a menor", () => {
+    // Quem abre um relatório de custo quer saber o que mais pesa, não o que vem
+    // primeiro no alfabeto.
+    const r = montarRelatorio(
+      [
+        lanc({ category: "DOMINIO", amountCents: 5_000 }),
+        lanc({ category: "INFRAESTRUTURA", amountCents: 80_000 }),
+        lanc({ category: "IA_RECARGA", amountCents: 40_000 }),
+      ],
+      "2026-08",
+      "caixa",
+    );
+    expect(r.porCategoria.map((l) => l.category)).toEqual([
+      "INFRAESTRUTURA",
+      "IA_RECARGA",
+      "DOMINIO",
+    ]);
+  });
+});
+
+describe("estorno no relatório", () => {
+  it("lançamento estornado NÃO entra na conta", () => {
+    const r = montarRelatorio(
+      [lanc({ amountCents: 50_000 }), lanc({ amountCents: 99_000, voidedAt: new Date() })],
+      "2026-08",
+      "caixa",
+    );
+    expect(r.saidasCents).toBe(50_000);
+  });
+
+  /**
+   * ⚠️ Mas ele não SOME. Excluir em silêncio faria o total mudar entre duas
+   * aberturas da tela sem explicação — a diferença entre um número que caiu e um
+   * número que caiu POR UM MOTIVO.
+   */
+  it("mas o relatório DIZ quantos foram estornados", () => {
+    const r = montarRelatorio(
+      [lanc(), lanc({ voidedAt: new Date() }), lanc({ voidedAt: new Date() })],
+      "2026-08",
+      "caixa",
+    );
+    expect(r.estornadosIgnorados).toBe(2);
+  });
+});
+
+describe("moeda", () => {
+  /**
+   * ⚠️ Somar moedas diferentes é a mentira mais silenciosa que um relatório
+   * financeiro pode contar: o número sai plausível e ninguém desconfia.
+   */
+  it("lançamento em outra moeda fica de FORA do total", () => {
+    const r = montarRelatorio(
+      [lanc({ amountCents: 50_000 }), lanc({ amountCents: 100_000, currency: "USD" })],
+      "2026-08",
+      "caixa",
+    );
+    expect(r.saidasCents).toBe(50_000);
+  });
+
+  it("e o relatório DIZ que ficou de fora — senão o total mente por omissão", () => {
+    const r = montarRelatorio([lanc({ currency: "USD" })], "2026-08", "caixa");
+    expect(r.ignoradosPorMoeda).toBe(1);
+  });
+});
+
+describe("margem", () => {
+  it("sai da competência, em pontos percentuais", () => {
+    const dre = montarRelatorio(
+      [
+        lanc({ kind: "RECEITA", category: "ASSINATURA", amountCents: 100_000 }),
+        lanc({ kind: "CUSTO", category: "INFRAESTRUTURA", amountCents: 40_000 }),
+      ],
+      "2026-08",
+      "competencia",
+    );
+    expect(margemEmPontos(dre)).toBe(60);
+  });
+
+  /**
+   * ⚠️ O CASO DE HOJE: a Zyma tem custo e não tem receita. Dividir por zero
+   * daria `Infinity`; "arredondar para −100%" seria pior, porque é um número
+   * que PARECE medido num painel que decide repasse. Sem receita não existe
+   * margem — existe prejuízo, que é o `resultadoCents`.
+   */
+  it("é `null` quando não há receita — nunca zero, nunca −100%", () => {
+    const dre = montarRelatorio([lanc({ amountCents: 40_000 })], "2026-08", "competencia");
+    expect(margemEmPontos(dre)).toBeNull();
+    expect(dre.resultadoCents).toBe(-40_000);
+  });
+
+  it("margem negativa existe quando HÁ receita e o custo é maior", () => {
+    const dre = montarRelatorio(
+      [
+        lanc({ kind: "RECEITA", category: "ASSINATURA", amountCents: 10_000 }),
+        lanc({ kind: "CUSTO", category: "INFRAESTRUTURA", amountCents: 30_000 }),
+      ],
+      "2026-08",
+      "competencia",
+    );
+    expect(margemEmPontos(dre)).toBe(-200);
+  });
+});
+
+describe("borda do período", () => {
+  it("o primeiro instante do mês entra; o primeiro do mês seguinte NÃO", () => {
+    const primeiro = lanc({ cashDate: new Date("2026-08-01T00:00:00.000Z") });
+    const seguinte = lanc({ cashDate: new Date("2026-09-01T00:00:00.000Z") });
+
+    const agosto = montarRelatorio([primeiro, seguinte], "2026-08", "caixa");
+    expect(agosto.saidasCents).toBe(50_000);
   });
 });

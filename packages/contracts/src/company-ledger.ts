@@ -170,3 +170,137 @@ export function intervaloDoPeriodo(periodo: string): { de: Date; ate: Date } {
     ate: new Date(Date.UTC(ano, mes, 1)),
   };
 }
+
+/* ── 9.4 — DRE e DFC sobre os MESMOS lançamentos ──────────────────────── */
+
+/**
+ * Um lançamento, reduzido ao que os dois relatórios precisam.
+ *
+ * Deliberadamente estrutural, e não o tipo do Prisma: a montagem dos relatórios
+ * é aritmética pura, e amarrá-la ao ORM tornaria impossível testá-la sem banco —
+ * justamente a parte do sprint em que errar não produz sintoma nenhum.
+ */
+export interface LancamentoParaRelatorio {
+  kind: LedgerKind;
+  category: LedgerCategory;
+  amountCents: number;
+  currency: string;
+  competenceDate: Date;
+  cashDate: Date;
+  voidedAt: Date | null;
+}
+
+export interface LinhaPorCategoria {
+  category: LedgerCategory;
+  totalCents: number;
+}
+
+export interface Relatorio {
+  /** "2026-08" */
+  periodo: string;
+  moeda: string;
+  entradasCents: number;
+  saidasCents: number;
+  /** Entradas menos saídas. Pode ser negativo, e frequentemente será. */
+  resultadoCents: number;
+  porCategoria: LinhaPorCategoria[];
+  /** Quantos lançamentos ESTORNADOS foram excluídos do cálculo. */
+  estornadosIgnorados: number;
+  /**
+   * Quantos lançamentos ficaram de fora por estarem em OUTRA moeda.
+   *
+   * ⚠️ Somar moedas diferentes é a mentira mais silenciosa que um relatório
+   * financeiro pode contar: o número sai plausível e ninguém desconfia. Quando
+   * isto for maior que zero, a tela precisa DIZER — o total está incompleto.
+   */
+  ignoradosPorMoeda: number;
+}
+
+/**
+ * O DRE (competência) e o DFC (caixa) saem dos MESMOS lançamentos, mudando só
+ * qual data decide o mês.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * É A MESMA FUNÇÃO PORQUE É A MESMA CONTA
+ *
+ * A tentação é escrever `montarDRE` e `montarDFC` separadas, e elas divergem na
+ * primeira manutenção — alguém corrige o tratamento de estorno num lado e
+ * esquece o outro, e aí os dois relatórios discordam sem ninguém saber qual
+ * está certo. A ÚNICA diferença legítima entre eles é qual data recorta o mês.
+ *
+ * Com crédito PRÉ-PAGO os dois divergem de propósito: uma recarga paga em
+ * agosto e consumida em setembro entra no DFC de agosto e no DRE de setembro.
+ * É essa divergência que faz o DFC responder "sobrou dinheiro?" e o DRE "o
+ * negócio dá lucro?".
+ */
+export function montarRelatorio(
+  lancamentos: LancamentoParaRelatorio[],
+  periodo: string,
+  regime: "competencia" | "caixa",
+  moeda = "BRL",
+): Relatorio {
+  const { de, ate } = intervaloDoPeriodo(periodo);
+  const dataDoRegime = (l: LancamentoParaRelatorio) =>
+    regime === "competencia" ? l.competenceDate : l.cashDate;
+
+  /*
+   * ⚠️ ESTORNADO SAI DA CONTA, MAS NÃO SOME DO RELATÓRIO.
+   *
+   * Excluir em silêncio faria o total mudar entre duas aberturas da tela sem
+   * explicação visível. O `estornadosIgnorados` é o que permite a tela dizer
+   * "dois lançamentos foram estornados neste período" — a diferença entre um
+   * número que caiu e um número que caiu POR UM MOTIVO.
+   */
+  const noPeriodo = lancamentos.filter((l) => {
+    const d = dataDoRegime(l).getTime();
+    return d >= de.getTime() && d < ate.getTime();
+  });
+
+  const estornadosIgnorados = noPeriodo.filter((l) => l.voidedAt !== null).length;
+  const vivos = noPeriodo.filter((l) => l.voidedAt === null);
+
+  const ignoradosPorMoeda = vivos.filter((l) => l.currency !== moeda).length;
+  const daMoeda = vivos.filter((l) => l.currency === moeda);
+
+  let entradasCents = 0;
+  let saidasCents = 0;
+  const porCategoria = new Map<LedgerCategory, number>();
+
+  for (const l of daMoeda) {
+    if (l.kind === "RECEITA") entradasCents += l.amountCents;
+    else saidasCents += l.amountCents;
+    porCategoria.set(l.category, (porCategoria.get(l.category) ?? 0) + l.amountCents);
+  }
+
+  return {
+    periodo,
+    moeda,
+    entradasCents,
+    saidasCents,
+    resultadoCents: entradasCents - saidasCents,
+    porCategoria: [...porCategoria.entries()]
+      .map(([category, totalCents]) => ({ category, totalCents }))
+      // Maior primeiro: quem abre um relatório de custo quer saber o que mais
+      // pesa, não o que vem primeiro no alfabeto.
+      .sort((a, b) => b.totalCents - a.totalCents),
+    estornadosIgnorados,
+    ignoradosPorMoeda,
+  };
+}
+
+/**
+ * A margem, em pontos percentuais — ou `null`.
+ *
+ * ⚠️ `null` QUANDO NÃO HÁ RECEITA, e isto não é preciosismo. Hoje a Zyma tem
+ * custo e não tem receita: dividir por zero daria `Infinity`, e "arredondar
+ * para −100%" seria pior ainda — um número que PARECE medido, num painel que
+ * três sócios usam para decidir. Sem receita não existe margem; existe prejuízo,
+ * que é o `resultadoCents`.
+ *
+ * Sai da COMPETÊNCIA (DRE), não do caixa: margem é sobre o negócio, não sobre o
+ * fluxo do mês.
+ */
+export function margemEmPontos(dre: Relatorio): number | null {
+  if (dre.entradasCents <= 0) return null;
+  return (dre.resultadoCents / dre.entradasCents) * 100;
+}

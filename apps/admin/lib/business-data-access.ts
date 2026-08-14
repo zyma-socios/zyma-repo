@@ -48,6 +48,7 @@ import {
   type SupportCategory,
   type SupportStatus,
 } from "@repo/contracts";
+import type { LancamentoParaRelatorio } from "@repo/contracts";
 import { ACOES_DA_TIMELINE } from "./timeline-acoes";
 import { recordAdminAudit } from "./admin-audit";
 import { sendEmail } from "./email";
@@ -3401,4 +3402,59 @@ export async function consumoDeIaNoPeriodo(periodo: string): Promise<number> {
     _sum: { quantity: true },
   });
   return soma._sum.quantity ?? 0;
+}
+
+/**
+ * Os lançamentos que alcançam um período — por QUALQUER uma das duas datas.
+ *
+ * ⚠️ O `OR` não é folga: um lançamento cuja competência é setembro e cujo caixa
+ * é agosto pertence aos DOIS meses, em relatórios diferentes. Filtrar por uma
+ * data só traria metade do que o mês precisa, e a metade que falta é justamente
+ * a que o modelo de duas datas existe para não perder.
+ *
+ * A montagem (somar, separar por categoria, descontar estorno) é aritmética
+ * PURA e vive em `@repo/contracts` — testável sem banco, que é onde erro de
+ * relatório não produz sintoma nenhum.
+ */
+export async function readLancamentosDoPeriodo(input: {
+  adminUserId: string;
+  de: Date;
+  ate: Date;
+}): Promise<LancamentoParaRelatorio[]> {
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "finance.viewed",
+    metadata: { de: input.de.toISOString(), ate: input.ate.toISOString() },
+  });
+
+  const linhas = await prisma.companyLedgerEntry.findMany({
+    where: {
+      OR: [
+        { competenceDate: { gte: input.de, lt: input.ate } },
+        { cashDate: { gte: input.de, lt: input.ate } },
+      ],
+    },
+    select: {
+      kind: true,
+      category: true,
+      amountCents: true,
+      currency: true,
+      competenceDate: true,
+      cashDate: true,
+      voidedAt: true,
+    },
+  });
+  return linhas as LancamentoParaRelatorio[];
+}
+
+/** Os repasses já registrados num período. Registro, nunca cálculo (D68). */
+export async function readRepassesDoPeriodo(input: {
+  de: Date;
+  ate: Date;
+}): Promise<{ id: string; partner: string; amountCents: number; paidAt: Date; note: string | null }[]> {
+  return prisma.partnerPayout.findMany({
+    where: { paidAt: { gte: input.de, lt: input.ate } },
+    orderBy: { paidAt: "desc" },
+    select: { id: true, partner: true, amountCents: true, paidAt: true, note: true },
+  });
 }
