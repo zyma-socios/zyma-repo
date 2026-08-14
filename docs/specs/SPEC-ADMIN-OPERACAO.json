@@ -2324,6 +2324,116 @@
       "o_teste_que_nao_pode_sumir": "A exigência de motivo é a única coisa que segura a parede de procedimento da D63 — e é a peça mais fácil de 'simplificar' numa refatoração futura. O teste que reprova a leitura SEM motivo precisa de um comentário dizendo por que ele existe, senão ele morre numa limpeza e ninguém percebe.",
       "coder_agent_id": "fullstack-developer",
       "branch_sugerida": "feat/admin-s11-acesso (base dev)"
+    },
+    {
+      "id": 12,
+      "nome": "Custos variáveis configuráveis — e o custo MEDIDO por consulta",
+      "descricao": "Tirar da variável de ambiente os custos que variam, e pôr ao lado do custo ESTIMADO o custo MEDIDO, que hoje ninguém calcula apesar de os dois pedaços já existirem.",
+      "origem": "Pergunta do dono em 14/08/2026: \"como o custo da IA está sendo calculado? 0,85 de onde?\"",
+      "o_que_o_dono_descobriu": "R$ 0,85 é `ADMIN_AVG_COST_CENTS_PER_CONSULT=85` em `apps/admin/.env.local` — um número digitado à mão, documentado como \"midpoint da faixa R$0,80–R$1,00 pesquisada em 25/07/2026\". É ESTIMATIVA, nunca foi confrontada com fatura, e mudar exige deploy.",
+      "o_buraco_que_ninguem_tinha_visto": "⚠️ O `AiUsageEvent` guarda `quantity`, `kind`, `refId` e `period` — e NADA de token nem de custo. O produto CONTA consultas com precisão e não MEDE o que elas custam. Mas desde o sprint 9 a outra metade existe: a recarga de IA é um lançamento real, com valor e data. O custo verdadeiro por consulta é uma divisão que ninguém está fazendo — recargas do período ÷ consultas do período — e ela serve para conferir se 0,85 ainda faz sentido.",
+      "escopo": [
+        "Tela (aba ou modal) onde os custos variáveis moram, com trilha de quem mudou e quando.",
+        "Custo de IA por consulta: valor único, editável, substituindo a env var.",
+        "Custo de assinatura digital: TABELA DE FAIXAS por volume mensal (decisão do dono, 14/08/2026) — não é um número, e por isso não cabe em campo único.",
+        "Indicador de custo MEDIDO por consulta (recarga ÷ consultas do período), ao lado do estimado, com a diferença entre os dois visível.",
+        "A env var vira fallback de leitura durante a transição, e sai depois."
+      ],
+      "restricoes_inegociaveis": [
+        "⚠️ A estimativa NUNCA inventa número. Sem configuração, a tela diz \"indisponível\" — é a regra que a US6 estabeleceu e que a env var opcional existe para honrar.",
+        "O custo medido e o estimado aparecem SEPARADOS e rotulados. Fundir os dois num número só apaga justamente a informação que o sprint existe para dar.",
+        "Mês sem recarga não produz custo medido zero: produz \"sem recarga no período\". Zero seria mentira aritmética."
+      ],
+      "pre_requisito": "Sprint 9 em `done`.",
+      "risco": "médio",
+      "risco_razao": "Mexe no número que aparece no Início e no detalhe do cliente — três telas passam a ler da mesma fonte.",
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:piso",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "Escrita nova de catálogo comercial (mesma família do PlanPricing) e número que decide dinheiro.",
+      "progress": "todo",
+      "release": "pos-beta"
+    },
+    {
+      "id": 13,
+      "nome": "Capital de giro",
+      "descricao": "Quanto tem, quanto tempo aguenta e quanto precisa ficar parado — num card só.",
+      "origem": "Pedido do dono em 14/08/2026.",
+      "decisao_do_dono": "Opção C, escolhida em 14/08/2026: saldo, meses de folga e meta LADO A LADO no mesmo card. As opções A (só \"aguenta N meses\") e B (só \"quanto deixar parado\") foram apresentadas e descartadas — o dono quer as duas leituras juntas.",
+      "o_que_falta_no_sistema": "⚠️ O Financeiro sabe o que ENTRA e o que SAI, e não sabe QUANTO TEM NO BANCO. Não existe saldo em lugar nenhum do modelo. Qualquer uma das três formas depende desse número vindo de fora — hoje digitado.",
+      "escopo": [
+        "Campo de saldo em caixa, digitado, com a DATA da última atualização sempre à vista.",
+        "Meta de folga em meses, configurável (padrão a decidir com o dono).",
+        "Card com as três leituras: saldo atual, meses de folga no ritmo atual, e quanto falta/sobra para a meta.",
+        "O custo médio mensal que serve de divisor sai do próprio livro-caixa."
+      ],
+      "restricoes_inegociaveis": [
+        "⚠️ SALDO DIGITADO ENVELHECE. Todo número derivado dele carrega \"atualizado em DD/MM\" ao lado — sem isso, em três meses alguém decide repasse com saldo de agosto.",
+        "Saldo ausente não vira zero: vira \"informe o saldo para calcular\". Zero diria que a empresa quebrou.",
+        "⚠️ A recarga de IA distorce o custo médio: um mês de recarga grande derruba a folga sem nada ter piorado. A tela precisa dizer sobre quantos meses a média foi tirada."
+      ],
+      "pre_requisito": "Sprint 12 (o custo médio mensal depende dos custos estarem certos).",
+      "risco": "baixo",
+      "gates": [
+        "testar-sistema:features",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "Sem escrita sensível nova; o risco é de leitura errada, não de dado.",
+      "progress": "todo",
+      "release": "pos-beta"
+    },
+    {
+      "id": 14,
+      "nome": "Histórico de cobrança do cliente",
+      "descricao": "Responder \"fui cobrado duas vezes\" sem abrir o Stripe.",
+      "origem": "Pergunta do dono em 14/08/2026.",
+      "por_que_nao_e_uma_coluna": "⚠️ NÃO é acrescentar campo numa tela. Quando a importação de receita lê as faturas, ela RECEBE o `stripeCustomerId` e DESCARTA de propósito: o livro-caixa da empresa não tem `tenantId` porque é o caixa da Zyma, não da clínica — e a rerodada do gate de segurança (14/08/2026) registrou esse descarte como acerto, provando que receita digitada não consegue se disfarçar de importada. Guardar cobrança POR CLIENTE é dado novo, com dono novo e com RLS a decidir. É sprint, não ajuste.",
+      "escopo": [
+        "Onde a cobrança por cliente é guardada, e sob qual isolamento — a decisão de modelo é o primeiro item, não um detalhe.",
+        "As cobranças na linha do tempo do cliente: quando, quanto, e qual fatura.",
+        "Cobrança duplicada precisa SALTAR, não precisar ser garimpada — é o caso de uso que originou o sprint."
+      ],
+      "decisoes_pendentes_do_dono": [
+        "O histórico mostra só as faturas PAGAS, ou também as tentativas que falharam? A denúncia de cobrança dupla costuma vir de tentativa recusada e recobrada."
+      ],
+      "pre_requisito": "Sprint 9 em `done`.",
+      "risco": "alto",
+      "risco_razao": "Toca o desenho que separa o caixa da empresa do dado da clínica — a fronteira que o gate de segurança elogiou.",
+      "gates": [
+        "testar-sistema:features",
+        "testar-sistema:falhas",
+        "verificar-seguranca:full",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
+      "gates_razao": "Dado de faturamento por tenant é a categoria mais sensível que o painel toca.",
+      "progress": "todo",
+      "release": "pos-beta"
+    },
+    {
+      "id": 15,
+      "nome": "Playbook de resposta a denúncia de cobrança",
+      "descricao": "O que fazer quando um cliente diz que foi cobrado duas vezes — para quem responde não ser o dono.",
+      "origem": "Pedido do dono em 14/08/2026: \"pode não ser eu como respondente\".",
+      "nota_de_sequencia": "⚠️ DEPOIS do sprint 14, e a ordem não é preferência. Playbook escrito antes seria um documento mandando a pessoa abrir o Stripe — exatamente o que o dono quer evitar.",
+      "escopo": [
+        "O roteiro: como conferir, o que responder, quando estornar, quando escalar.",
+        "O que a pessoa de suporte pode fazer sozinha e o que exige o dono.",
+        "Onde o roteiro vive para ser achado na hora (não num doc que ninguém abre)."
+      ],
+      "pre_requisito": "Sprint 14.",
+      "risco": "baixo",
+      "risco_razao": "É documentação. O risco é ela envelhecer sem ninguém notar.",
+      "gates": [
+        "sincronizar-docs"
+      ],
+      "gates_razao": "Não há código; o gate que importa é o de documentação viva.",
+      "progress": "todo",
+      "release": "pos-beta"
     }
   ],
   "dividas_registradas": [

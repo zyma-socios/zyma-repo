@@ -126,6 +126,24 @@ export function LancamentoDialog() {
       setDescricao("");
       setContraparte("");
       setMesmaData(true);
+      /*
+       * ⚠️ CATEGORIA E DATAS TAMBÉM, e o segundo desfecho é o caro.
+       *
+       * O reset limpava metade do formulário. Depois de lançar uma receita de
+       * contrato direto, o diálogo REABRIA em `CONTRATO_DIRETO` — e a próxima
+       * recarga de IA nascia como RECEITA, com os rótulos todos invertidos
+       * ("Cliente", "Data do recebimento") esperando que alguém percebesse.
+       *
+       * Pior: as datas ficavam com o valor do lançamento ANTERIOR, parecendo
+       * "hoje" porque é assim que elas nascem. Lançar dois custos no mesmo dia
+       * funciona; lançar um hoje e outro semana que vem carimba o segundo com a
+       * data do primeiro, e ninguém desconfia de um campo de data preenchido.
+       *
+       * Achado pelo gate de features (B194).
+       */
+      setCategoria("IA_RECARGA");
+      setCaixa(hojeEmSaoPaulo());
+      setCompetencia(hojeEmSaoPaulo());
     }
   }
 

@@ -78,7 +78,14 @@ export function RelatorioCard({
             <dl className="flex flex-col divide-y divide-border">
               {porCategoria.map((l) => (
                 <div
-                  key={l.category}
+                  /*
+                    A `key` casa com a CHAVE DO MAPA (`kind:category`), e não só
+                    com a categoria: o conserto do B131 passou a chavear por
+                    natureza justamente para a mesma categoria poder aparecer
+                    nos dois lados. Com `key={l.category}` as duas linhas
+                    dividiriam a chave, e o React reusaria a errada.
+                  */
+                  key={`${l.kind}:${l.category}`}
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
                 >
                   <dt className="min-w-0 break-words text-small text-text-2">

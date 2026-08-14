@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CATEGORIA_DE_RECEITA_MANUAL,
-  CATEGORIA_E_RECEITA,
   LEDGER_CATEGORY_LABEL,
   montarRelatorio,
   margemEmPontos,
@@ -29,12 +28,28 @@ import {
  */
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+/*
+ * ⚠️ OS DUBLÊS REGISTRAM O QUE RECEBERAM, e não só devolvem `ok`.
+ *
+ * Dublê que só responde prova que a tela não quebra; dublê que GUARDA prova que
+ * a tela chamou, e com quê. A diferença é o B191 e o B193 inteiros: os dois
+ * defeitos eram fios cortados entre peças que, cada uma sozinha, funcionavam.
+ */
+const enviados: unknown[] = [];
+const importacoes: unknown[] = [];
+
 vi.mock("@/lib/actions/finance", () => ({
-  importarReceitaAction: async () => ({
-    ok: true,
-    data: { criados: 0, jaExistiam: 0, varreduraCompleta: true, modo: "test" },
-  }),
-  criarLancamentoAction: async () => ({ ok: true, data: { entryId: "e1" } }),
+  importarReceitaAction: async () => {
+    importacoes.push(true);
+    return {
+      ok: true,
+      data: { criados: 3, jaExistiam: 2, varreduraCompleta: true, modo: "test" },
+    };
+  },
+  criarLancamentoAction: async (input: unknown) => {
+    enviados.push(input);
+    return { ok: true, data: { entryId: "e1" } };
+  },
   estornarLancamentoAction: async () => ({ ok: true, data: { estornado: true } }),
   registrarRepasseAction: async () => ({ ok: true, data: { payoutId: "p1" } }),
 
@@ -42,7 +57,11 @@ vi.mock("@/lib/actions/finance", () => ({
 
 const { Painel } = await import("@/app/(admin)/financeiro/_components/painel-financeiro");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  enviados.length = 0;
+  importacoes.length = 0;
+});
 
 type Dados = Parameters<typeof Painel>[0]["dados"];
 
@@ -347,12 +366,83 @@ describe("as duas portas da receita", () => {
   });
 
   /**
-   * A prova pela AUSÊNCIA: `ASSINATURA` não é oferecida nem como opção
-   * desabilitada, que convidaria a perguntar "por que não posso?".
+   * ⚠️ ESTE TESTE AFIRMAVA DUAS CONSTANTES E NUNCA OLHAVA UMA OPÇÃO.
+   *
+   * A versão anterior conferia `CATEGORIA_DE_RECEITA_MANUAL.ASSINATURA === false`
+   * e `CATEGORIA_E_RECEITA.ASSINATURA === true` — os dois mapas do contrato, que
+   * já têm teste próprio no `contracts`. O SELETOR podia oferecer `ASSINATURA` e
+   * esconder `CONTRATO_DIRETO` que este teste continuava verde: mesma classe do
+   * B182, trava que não alcança o que diz vigiar (B192).
+   *
+   * Agora ele ABRE o seletor e lê as opções renderizadas. A mutação que precisa
+   * ficar vermelha: trocar o filtro de `CATEGORIAS_DA_TELA` por
+   * `LedgerCategorySchema.options` (que passaria a oferecer `ASSINATURA`).
    */
-  it("e NÃO oferece assinatura — ela é medida, não digitada", () => {
-    expect(CATEGORIA_DE_RECEITA_MANUAL.ASSINATURA).toBe(false);
-    expect(CATEGORIA_E_RECEITA.ASSINATURA).toBe(true);
+  it("o seletor oferece contrato direto e NÃO oferece assinatura (B192)", async () => {
+    const user = userEvent.setup();
+    const { LancamentoDialog } = await import(
+      "@/app/(admin)/financeiro/_components/lancamento-dialog"
+    );
+    render(<LancamentoDialog />);
+
+    await user.click(screen.getByRole("button", { name: /^lançar$/i }));
+    await user.click(await screen.findByRole("combobox", { name: /categoria/i }));
+
+    const opcoes = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
+
+    // A receita que ENTRA à mão está lá.
+    expect(opcoes).toContain(LEDGER_CATEGORY_LABEL.CONTRATO_DIRETO);
+    // A que é MEDIDA não está — nem como opção desabilitada, que convidaria a
+    // perguntar "por que não posso?".
+    expect(opcoes).not.toContain(LEDGER_CATEGORY_LABEL.ASSINATURA);
+    // E os custos continuam todos lá: fechar receita não pode fechar despesa.
+    expect(opcoes).toContain(LEDGER_CATEGORY_LABEL.IA_RECARGA);
+    expect(opcoes).toContain(LEDGER_CATEGORY_LABEL.ICP);
+  });
+
+  /**
+   * ⚠️ A DECISÃO CENTRAL DA D69 NÃO TINHA TRAVA (B193).
+   *
+   * "A natureza vem da CATEGORIA, não de um seletor separado" é o que impede a
+   * pessoa de montar a combinação impossível. Fixar `kind: "CUSTO"` no lugar de
+   * `kind: eReceita ? "RECEITA" : "CUSTO"` deixava 848 testes verdes — e com
+   * essa regressão, escolher "Contrato fechado fora do Stripe" mandaria uma
+   * receita como CUSTO. O servidor recusaria (o `.refine` segura), mas a pessoa
+   * levaria um erro de validação sem entender o que fez de errado.
+   *
+   * A mutação que precisa ficar vermelha: fixar o `kind` no envio.
+   */
+  it("escolher contrato direto manda RECEITA para a action (B193)", async () => {
+    const user = userEvent.setup();
+    const { LancamentoDialog } = await import(
+      "@/app/(admin)/financeiro/_components/lancamento-dialog"
+    );
+    render(<LancamentoDialog />);
+
+    await user.click(screen.getByRole("button", { name: /^lançar$/i }));
+    await user.click(await screen.findByRole("combobox", { name: /categoria/i }));
+    await user.click(await screen.findByRole("option", { name: LEDGER_CATEGORY_LABEL.CONTRATO_DIRETO }));
+
+    await user.type(screen.getByLabelText(/^valor/i), "1.500,00");
+    await user.click(screen.getByRole("button", { name: /^lançar$/i }));
+
+    await vi.waitFor(() => expect(enviados.length).toBe(1));
+    expect(enviados[0]).toMatchObject({ kind: "RECEITA", category: "CONTRATO_DIRETO" });
+  });
+
+  it("e escolher uma categoria de custo manda CUSTO (a contraprova)", async () => {
+    const user = userEvent.setup();
+    const { LancamentoDialog } = await import(
+      "@/app/(admin)/financeiro/_components/lancamento-dialog"
+    );
+    render(<LancamentoDialog />);
+
+    await user.click(screen.getByRole("button", { name: /^lançar$/i }));
+    await user.type(screen.getByLabelText(/^valor/i), "300,00");
+    await user.click(screen.getByRole("button", { name: /^lançar$/i }));
+
+    await vi.waitFor(() => expect(enviados.length).toBe(1));
+    expect(enviados[0]).toMatchObject({ kind: "CUSTO", category: "IA_RECARGA" });
   });
 
   it("a descrição do diálogo diz de onde a assinatura vem", async () => {
@@ -395,6 +485,73 @@ describe("as ações da aba", () => {
    * dizem de ONDE vem o número, e a origem é metade da informação num painel em
    * que receita de teste e receita real convivem.
    */
+  /**
+   * ⚠️ NINGUÉM CLICAVA NO BOTÃO (B191).
+   *
+   * Sete testes cobriam `importarReceitaAction` e dois cobriam a existência do
+   * botão — e nada ligava um ao outro. Trocar `await importarReceitaAction()`
+   * por um objeto literal deixava 849 verdes: o botão continuava lá, a action
+   * continuava certa, e o fio entre os dois não existia. É o B141 outra vez,
+   * numa escala menor.
+   *
+   * A mutação que precisa ficar vermelha: substituir a chamada por um literal.
+   */
+  it("clicar no botão CHAMA a action de importação (B191)", async () => {
+    const user = userEvent.setup();
+    const { FinanceiroAcoes } = await import("@/app/(admin)/financeiro/_components/acoes");
+    render(<FinanceiroAcoes />);
+
+    await user.click(screen.getByRole("button", { name: /buscar receita/i }));
+
+    await vi.waitFor(() => expect(importacoes.length).toBe(1));
+  });
+
+  it("e o resultado da action chega à tela, em vez de sumir", async () => {
+    const user = userEvent.setup();
+    const { FinanceiroAcoes } = await import("@/app/(admin)/financeiro/_components/acoes");
+    render(<FinanceiroAcoes />);
+
+    await user.click(screen.getByRole("button", { name: /buscar receita/i }));
+
+    // O dublê devolve 3 novas e 2 já existentes — os dois números precisam sair
+    // do outro lado. Sem isto, a frase poderia ser texto fixo.
+    expect(await screen.findByText(/3 nova/i)).toBeDefined();
+    expect(screen.getByText(/2 já estavam/i)).toBeDefined();
+  });
+
+  /**
+   * ⚠️ O DIÁLOGO PRECISA VOLTAR AO ESTADO DE FÁBRICA (B194).
+   *
+   * O reset limpava valor, motivo e contraparte — e deixava CATEGORIA e as duas
+   * DATAS como estavam. Depois de lançar uma receita de contrato direto, a
+   * próxima recarga de IA nascia como RECEITA, com os rótulos invertidos; e a
+   * data ficava a do lançamento anterior, parecendo "hoje" porque é assim que
+   * ela nasce. Campo de data preenchido não desperta desconfiança.
+   */
+  it("reabrir o diálogo volta à categoria de fábrica (B194)", async () => {
+    const user = userEvent.setup();
+    const { LancamentoDialog } = await import(
+      "@/app/(admin)/financeiro/_components/lancamento-dialog"
+    );
+    render(<LancamentoDialog />);
+
+    // Abre, troca para a receita, e fecha sem enviar.
+    await user.click(screen.getByRole("button", { name: /^lançar$/i }));
+    await user.click(await screen.findByRole("combobox", { name: /categoria/i }));
+    await user.click(
+      await screen.findByRole("option", { name: LEDGER_CATEGORY_LABEL.CONTRATO_DIRETO }),
+    );
+    await user.click(screen.getByRole("button", { name: /cancelar/i }));
+
+    // Reabre: precisa estar de volta no custo, com os rótulos de custo.
+    await user.click(screen.getByRole("button", { name: /^lançar$/i }));
+    const seletor = await screen.findByRole("combobox", { name: /categoria/i });
+    expect(seletor.textContent).toContain(LEDGER_CATEGORY_LABEL.IA_RECARGA);
+    expect(screen.getByText(/entra como custo/i)).toBeDefined();
+    // O rótulo do campo acompanha: "Cliente" é da receita.
+    expect(screen.getByLabelText(/fornecedor/i)).toBeDefined();
+  });
+
   it("o botão da receita diz O QUE busca, não só que algo será atualizado", async () => {
     const { FinanceiroAcoes } = await import("@/app/(admin)/financeiro/_components/acoes");
     render(<FinanceiroAcoes />);

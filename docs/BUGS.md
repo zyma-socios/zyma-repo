@@ -1623,3 +1623,144 @@ escrita. Os itens (1) e (2) do B183 seguem válidos.
 | B173 | 2026-08-14 | 🔴 | admin/financeiro · atomicidade da importação | SPEC-ADMIN-OPERACAO sprint 9 (9.2) · D68 · **AGENTS.md invariante 8** | **CORRIGIDO.** `importarReceitaDoStripe` passou a rodar dentro de `prisma.$transaction`, com o `tx` repassado ao `recordAdminAudit` — igual às três irmãs. Trava em `financeiro-acoes.test.ts` (*"trilha que falha DESFAZ a importação"*), validada por mutação: escrevendo pelo cliente de fora, o teste acusa a receita órfã | **corrigido** | **aberto** — 🔴 bloqueia o `done` do sprint; se o dono decidir seguir assim, registrar decisão com data e dono |
 | B174 | 2026-08-14 | 🔵 | contracts/financeiro · ano do período | SPEC-ADMIN-OPERACAO sprint 9 (9.4) · conserto do **B130** | **CORRIGIDO.** Segundo `.refine` no `PeriodoSchema`: `Number(v.slice(0, 4)) >= 2000`. O piso é 2000 e não 2025 de propósito — a régua é *"ano que a linguagem não reescreve"*, não *"ano em que a empresa existe"*. Trava com os três casos (`0050-03`, `0099-12`, `0000-01`) mais a prova de que a aritmética pura continua remapeando, que é por que a validação tem de estar na borda | **corrigido** | **aberto** |
 | B175 | 2026-08-14 | 🔵 | admin/financeiro · travas que faltam | SPEC-ADMIN-OPERACAO sprint 9 (9.2, 9.5) · padrão **B124** | **CORRIGIDO, os três.** (1) O ramo fail-closed do selo ganhou trava com cinco valores que não são `live` (nulo, vazio, `sandbox`, `LIVE`, desconhecido) — os dois testes anteriores cobriam só `test` e `live`, os dois casos em que a versão bugada TAMBÉM acertava. (2) O teto da importação tem teste que prova que ele barra antes de o Stripe ser chamado, o que exigiu trocar o dublê de `rateLimit` por um interruptor. (3) O `falhaAuditoria` da importação é a trava do B173 | **corrigido** | **aberto** |
+
+## Linhas da RERODADA 2 do gate `verificar-seguranca:piso` do sprint 9 (2026-08-14)
+
+Escritas pelo `security-auditor` a partir de
+`docs/gates/9-verificar-seguranca-rerun-2.md`, sobre o commit `bd4bcb8` — o PR
+que fechou os dois 🔴 da rerodada anterior **e** ligou a **D69** (receita de
+contrato fechado fora do Stripe, lançável à mão em `CONTRATO_DIRETO`). A
+rerodada existe por causa da D69: ela abre um caminho de ESCRITA DE RECEITA que
+não existia na árvore auditada.
+
+**Veredito: 🟢 APROVA — zero 🔴, zero 🟡, três 🔵.**
+
+**Os quatro achados da rerodada anterior estão FECHADOS e RETESTADOS**: B172
+(a checagem de 401/403 entrou dentro do `case "invalid_request_error"`, e a
+classe está coberta para tudo que o Stripe consegue produzir — ver abaixo),
+B173 (`importarReceitaDoStripe` roda em `prisma.$transaction` com o `tx`
+repassado ao `recordAdminAudit`, que o aceita como 2º parâmetro por desenho),
+B174 e B175. Suítes verdes: 848 testes do admin, 382 do contracts.
+
+**Sobre a exaustividade do conserto do B172**, que o dono pediu para confirmar:
+o SDK (`generateV1Error`) despacha **só pelo `statusCode`** — 403 é sempre
+`StripePermissionError` e 401 sempre `StripeAuthenticationError`, e o
+`statusCode` é a chave do despacho, então "403 sem `statusCode`" é impossível
+por construção. Matriz executada contra a função real: a forma canônica e três
+variantes degradadas do 403 **nomeiam** `invoices.read`, o 401 idem nas três
+formas, e a contraprova segura (404/400/429/500/rede não ganham o texto).
+Sobraram quatro combinações que ainda escapam — elas viram o **B210 🔵**, e
+**não reabrem o B172**: exigem um 403 cujo corpo traga `code` ou outro `type`, o
+que a API v1 não produz para recusa de permissão.
+
+**O que a rerodada CONFIRMOU por execução** (e por isso não virou achado): os
+dois payloads-alvo são recusados fora da tela (`RECEITA+ASSINATURA` e
+`CUSTO+CONTRATO_DIRETO`), junto com enum hostil, `__proto__`, casing e arrays;
+mass-assignment de `source`/`externalRef`/`stripeMode`/`createdByAdminId` é
+fechado em DUAS camadas independentes (o Zod descarta, e a action enumera os
+campos à mão), então **receita digitada não se disfarça de receita importada**;
+`CATEGORIA_DE_RECEITA_MANUAL` é exaustivo e falha FECHADO no que não conhece
+(categoria futura sem entrada no mapa nasce recusada para receita, não
+liberada); a migration de enum **não mexe em GRANT nenhum** — `zyma_app`
+continua sem acesso nenhum a `CompanyLedgerEntry` e `PartnerPayout`, provado no
+catálogo real em leitura (`has_table_privilege` + `relacl`); e o `ref` novo do
+`packages/ui/src/alert.tsx` é aditivo, sem capacidade nova em runtime e sem
+consumidor fora do admin que o use.
+
+⚠️ **A árvore estava sendo MUTADA durante esta auditoria.** Uma leitura de
+`lancamento-dialog.tsx` pelo sistema de arquivos trouxe
+`kind: "CUSTO", // MUTACAO M5` — que **não existe no commit auditado**
+(`git status` limpo, `git show bd4bcb8:` mostra `kind: eReceita ? "RECEITA" :
+"CUSTO"`, e `grep MUTACAO` não acha nada em código-fonte). Era o `qa-tester`
+rodando campanha de mutação na mesma árvore. Foi descartado e o resto da
+auditoria correu contra o blob do commit — mas o simétrico é o risco de
+verdade, e vira o **B212**.
+
+| ID | Data | Sev | Módulo | SPEC/US afetado | Causa raiz | Fix | Status |
+|----|------|-----|--------|------------------|-----------|-----|--------|
+| B210 | 2026-08-14 | 🔵 | admin/stripe-admin · ordem da classificação | SPEC-ADMIN-OPERACAO sprint 9 (9.2) · sprint 8 (8.3) · resíduo do **B172** | A checagem `statusCode === 401/403 → "auth"` continua **subordinada** aos dois `return` por `e.code` (`resource_already_exists`, `resource_missing`) e aos ramos `api_error`/`idempotency_error`/`rate_limit` do `switch` — todos decidem ANTES dela. Matriz executada: um 403 com `code=resource_missing`, `code=resource_already_exists`, `rawType=api_error` ou `rawType=idempotency_error` volta a sair genérico; nos ramos `api_error`/`rate_limit` ainda queima o backoff de leitura (3 tentativas com jitter) antes de falhar. **Não reabre o B172** — provado pelo SDK que a API v1 não produz essas combinações num 403 (`generateV1Error` despacha só por `statusCode`; a recusa de chave restrita vem como `type: invalid_request_error` sem `code`). É a MESMA FORMA de armadilha que o B172 era: checagem correta morando abaixo de um `return` anterior, que é o padrão B42/B124 desta base | Hoistar `if (e.statusCode === 401 \|\| e.statusCode === 403) return "auth";` para ANTES dos dois `if (e.code === …)` e do `switch`. Uma linha movida, nenhuma semântica nova: nenhum 401/403 legítimo deve ser classificado por outro eixo. Trava: estender a matriz de `financeiro-faturas-stripe.test.ts` com as quatro combinações | **aberto** |
+| B211 | 2026-08-14 | 🔵 | admin/financeiro · docblock contradiz a decisão | **D69** · SPEC-ADMIN-OPERACAO sprint 9 (9.5) · AGENTS.md regra 1 (divergência doc↔código se REPORTA) | O docblock de `apps/admin/lib/actions/finance.ts:51-59` continua afirmando *"Não lança RECEITA. Ela vem das faturas pagas do Stripe (9.2)… deixar um humano digitar receita abriria a porta para o relatório divergir do que o Stripe cobrou"* — e o próprio arquivo passou a lançar receita em 14/08 pela D69 (`CONTRATO_DIRETO`). O cabeçalho também segue dizendo "As três escritas", com quatro actions no arquivo. É o texto que um agente lê antes de mexer aqui, e ele instrui a FECHAR uma porta que o dono abriu de propósito — o caminho mais provável para a D69 ser desfeita por alguém "consertando" | Reescrever o parágrafo para o que a D69 decidiu: lança receita **de `CONTRATO_DIRETO`**, e `ASSINATURA` é que continua fechada, com o motivo (aquele número existe para BATER com a fatura). O docblock de `CATEGORIA_DE_RECEITA_MANUAL` em `packages/contracts/src/company-ledger.ts` já está certo e serve de fonte | **aberto** |
+| B212 | 2026-08-14 | 🔵 | processo dos gates · isolamento de árvore | AGENTS.md regra 2 (gate sem relatório confiável bloqueia o fechamento) | Campanha de mutação rodando no **checkout compartilhado** enquanto outros gates leem a mesma árvore. Nesta sessão o `security-auditor` leu `lancamento-dialog.tsx` no meio de uma janela em que o `qa-tester` tinha injetado `kind: "CUSTO", // MUTACAO M5` — código que não está no commit auditado. Foi detectado (`git status` limpo + `git show` do blob) e descartado, e virou achado falso evitado. **O risco real é o simétrico**: uma mutação que MASCARE um defeito durante a leitura de outro gate produz relatório verde sobre código vermelho, e nada no processo detecta — o gate afirmaria uma garantia que não existe, que é exatamente o que o B172 ensinou a temer (*"dublê incompleto é pior que dublê ausente, porque ele tranquiliza"*) | Campanha de mutação roda em `git worktree` isolado, nunca no checkout compartilhado. Enquanto isso não for regra, todo gate que audita código deve ler pelo blob do commit (`git show <sha>:<path>`) e não pelo working tree, e registrar o `git status` no relatório. Precedente: o item (3) do B183, que foi o mesmo fenômeno em `docs/BUGS.md` | **aberto** — decisão de processo, não de código |
+
+## Linhas da RERODADA do gate `testar-sistema:features` do sprint 9 (2026-08-14)
+
+Escritas pelo `qa-tester` a partir de
+`docs/gates/9-testar-sistema-features-rerun.md`, sobre o commit `bd4bcb8` — o PR
+que fechou o B141 (a feature 9.2 sem chamador, que reprovou a rodada anterior) e
+que ligou a **D69**. Faixa **B190–B195**, reservada pelo prompt; o maior ID no
+momento da reserva era o B183, e a `RERODADA 2` do `verificar-seguranca:piso`
+ocupou B200–B212 em paralelo, sem colisão.
+
+**Veredito do gate: 🟡 passa com ressalvas.** As cinco features passam — a 9.2
+saiu de 🔴 para 🟢, e a prova definitiva não veio da suíte e sim do BANCO: o
+livro-caixa de dev tem **4 linhas reais** vindas do Stripe (`source=STRIPE`,
+`stripeMode=test`, `externalRef=in_…`, autor preenchido) e uma linha de trilha
+`finance.revenue_imported`. O caminho inteiro rodou de verdade.
+
+**Nenhuma correção foi aplicada, e nenhum teste novo foi escrito** — ver o B213
+abaixo: a working tree estava sendo reescrita por outra sessão enquanto este
+gate rodava, e trava escrita contra componente em reescrita nasce vácuo, que é
+exatamente a classe de defeito que este gate existe para caçar (B182).
+
+**Os seis achados são de MALHA, não de comportamento.** Nenhum deles quebra o
+produto hoje; todos descrevem uma regressão que voltaria **sem nada acender**.
+Cinco vêm de mutação executada, um de leitura. As três travas que os gates
+anteriores fecharam foram **revalidadas por mutação e acendem**: tirar
+`<ImportarReceitaButton />` de `acoes.tsx` (2 vermelhos, B181), desfazer o
+conserto do B172 em `classificarErroStripe` (3 vermelhos, incluindo o colateral
+do sprint 8), e apagar o `+`/`−` das linhas de `porCategoria` (1 vermelho, B182).
+
+| ID | Data | Sev | Módulo | SPEC/US afetado | Causa raiz | Fix | Status |
+|----|------|-----|--------|------------------|-----------|-----|--------|
+| B190 | 2026-08-14 | 🟡 | admin/financeiro · solda da 9.2 com a página | SPEC-ADMIN-OPERACAO sprint 9 (9.2) · resíduo do **B141** · irmão do **B181** | **A trava do B181 cobre UM elo de TRÊS, e não o de cima.** O fio da 9.2 é `page.tsx → FinanceiroAcoes → ImportarReceitaButton → importarReceitaAction`. O B181 fechou o elo do meio (`acoes.tsx` contém o botão) e o teste acende — refiz a mutação do `evaluator` e ela ficou vermelha em 2 testes. Mas **remover `actions={<FinanceiroAcoes />}` de `page.tsx:73` deixa os 848 testes do `apps/admin` VERDES**: com essa única linha fora, os TRÊS botões da aba somem da tela (lançar, repassar e buscar receita), o painel volta a mostrar receita zero e nada acende — o modo de falha exato do B141, um elo acima. O `eslint` emite só um **warning** (`no-unused-vars`), que não reprova o `lint` do projeto e desaparece se o import for removido junto com o uso. O componente foi extraído para `acoes.tsx` justamente para dar um alvo renderizável, e o alvo ficou testado sem o chamador dele | Trava que renderize a PÁGINA e exija os três botões. O server component `async` É awaitable em teste: `render(await FinanceiroPage({ searchParams: Promise.resolve({}) }))` com `getPainelFinanceiro` e `requireAdminContext` dublados. **A mutação que precisa ficar vermelha**: remover `actions={<FinanceiroAcoes />}` | **aberto** |
+| B191 | 2026-08-14 | 🟡 | admin/financeiro · o clique da importação | SPEC-ADMIN-OPERACAO sprint 9 (9.2) | **CORRIGIDO.** Dois testes que CLICAM no botão: um prova que a action foi chamada, outro que o resultado dela (3 novas, 2 já existentes) chega ao texto da tela — sem o segundo, a frase poderia ser fixa. O dublê passou a REGISTRAR o que recebeu em vez de só responder `ok`: dublê que responde prova que a tela não quebra; dublê que guarda prova que ela chamou. Validado por mutação (substituir a chamada por literal deixa 2 vermelhos) | **corrigido** | **aberto** |
+| B192 | 2026-08-14 | 🟡 | admin/financeiro · seletor de categorias | **D69** · SPEC-ADMIN-OPERACAO sprint 9 (9.5) · classe do **B182** | **CORRIGIDO.** O teste ABRE o seletor e lê as opções renderizadas: exige `CONTRATO_DIRETO` presente, `ASSINATURA` ausente, e os custos todos lá — fechar receita não pode fechar despesa. Validado por mutação (trocar o filtro por `LedgerCategorySchema.options` fica vermelho), o que a versão que afirmava duas constantes não fazia | **corrigido** | **aberto** |
+| B193 | 2026-08-14 | 🟡 | admin/financeiro · natureza derivada da categoria | **D69** · SPEC-ADMIN-OPERACAO sprint 9 (9.5) | **CORRIGIDO.** Dois testes de envio: escolher contrato direto manda `kind: "RECEITA"`, e a contraprova de que categoria de custo manda `CUSTO`. Validado por mutação — fixar `kind: "CUSTO"` fica vermelho | **corrigido** | **aberto** |
+| B194 | 2026-08-14 | 🟡 | admin/financeiro · reset do diálogo de lançar | SPEC-ADMIN-OPERACAO sprint 9 (9.3, 9.5) · **D69** | **CORRIGIDO.** `onOpenChange(false)` passou a resetar categoria e as duas datas. O desfecho caro era o segundo: data do lançamento ANTERIOR parecendo "hoje", num campo preenchido que não desperta desconfiança. Trava que abre, troca para receita, cancela e reabre — validada por mutação | **corrigido** | **aberto** |
+| B195 | 2026-08-14 | 🔵 | admin/financeiro · key do React no quadro por categoria | SPEC-ADMIN-OPERACAO sprint 9 (9.4) · resíduo do conserto do **B131** | **CORRIGIDO.** `key={`${l.kind}:${l.category}`}`, casando com a chave do mapa que o conserto do B131 introduziu | **corrigido** | **aberto** |
+
+## Linha de PROCESSO da rerodada do `testar-sistema:features` (2026-08-14)
+
+| ID | Data | Sev | Módulo | SPEC/US afetado | Causa raiz | Fix | Status |
+|----|------|-----|--------|------------------|-----------|-----|--------|
+| B213 | 2026-08-14 | 🟡 | processo dos gates · árvore compartilhada | AGENTS.md regra 2 · **B212** (o simétrico, aberto pelo `security-auditor` na mesma noite) | **A working tree foi reescrita POR OUTRA SESSÃO no meio desta rerodada, e a suíte do `apps/admin` passou por uma janela VERMELHA.** ⚠️ A outra sessão commitou duas vezes durante o gate (`f01a208`, `649f3a0`) e **varreu o relatório deste gate para dentro do commit dela, ainda pela metade** (`docs/gates/9-testar-sistema-features-rerun.md` entrou no `649f3a0`, que é um refactor de enum). A campanha de mutação foi **refeita inteira contra `649f3a0`** e os cinco resultados se repetiram — nenhum achado depende da árvore que sumiu —, mas isso custou a rodada dobrada. Enquanto este gate rodava, a rerodada do `conserta-design-ruim` trocou os dois cards empilhados por abas com busca e paginação (`movimentacoes.tsx` e `lista-de-repasses.tsx` novos, `painel-financeiro.tsx`, `lista-de-lancamentos.tsx` e `importar-receita-button.tsx` modificados, e modo `onPageChange` novo no `Pagination` do `packages/ui`). Efeitos concretos: (a) 5 testes de `financeiro-aba.test.tsx` (bloco `repasse`) ficaram vermelhos porque o histórico saiu do `Painel`; (b) uma das mutações deste gate (o `timeZone` do B132) caiu dentro da janela de reescrita e **ficou inconclusiva**; (c) o rótulo do botão da 9.2 virou "Buscar receita", o que **quebra a trava do B181 como ela está escrita** (`name: /buscar receita no stripe/i`); (d) a frase de resultado **perdeu** o *"Origem: Stripe em modo de teste — não é dinheiro real"*, e o critério 3 da 9.2 é literalmente *"a tela DIZ quando o número veio de modo de TESTE"* — o selo continua em cada linha da lista, mas quem acabou de clicar está olhando para a frase. É o **espelho do B212**: lá, mutação de um gate contaminou a LEITURA de outro; aqui, a reescrita de um gate contaminou a EXECUÇÃO de outro. Os dois são o mesmo defeito de processo | Gate que roda suíte ou campanha de mutação trabalha em `git worktree` isolado — a mesma conclusão do B212, pelo lado oposto. Enquanto não for regra: (1) todo relatório de gate registra o `git status` do início E do fim; (2) dois gates não escrevem código na mesma árvore ao mesmo tempo — quem chegar depois espera ou isola; (3) o veredito diz explicitamente contra qual COMMIT vale, e não contra "a árvore". Os itens (c) e (d) precisam da palavra do dono do `conserta-design-ruim`, não deste gate | **aberto** — decisão de processo |
+
+## Rerodada do `conserta-design-ruim` do sprint 9 (2026-08-14)
+
+Encomendada contra `dev` @ `bd4bcb8`; **terminada contra `f01a208`** — a árvore
+avançou no meio da rodada (é o **B213**, e a atribuição dele está trocada: a
+reescrita das abas **não** foi deste gate; ver `docs/gates/9-conserta-design-ruim-rerun.md` §
+"Correção de atribuição"). Cada linha abaixo diz contra qual commit vale.
+
+Diferença de método em relação à rodada de 13/08: **a tela foi aberta e medida**.
+Sonda com o CSS compilado do próprio `apps/admin` e as fontes Inter reais do
+repositório, servida em `localhost` e medida em 320/360/375/640px. A estimativa
+de glifos que o relatório anterior marcou como o seu ponto fraco virou número.
+
+Dos onze consertos encomendados: **8 fechados · 1 fechado por outra mão · 2 pela
+metade** — e um dos dois abriu o 🔴 desta rodada. **1 correção aplicada (B202).**
+
+| ID | Data | Sev | Módulo | SPEC/US afetado | Causa raiz | Fix | Status |
+|----|------|-----|--------|------------------|-----------|-----|--------|
+| B200 | 2026-08-14 | 🔴 | admin/financeiro · cabeçalho da página | SPEC-ADMIN-OPERACAO sprint 9 (9.5) · **regressão do conserto do B151** | **O `<h1>Financeiro</h1>` é desenhado POR CIMA do botão "Lançar" entre 640px e 668px de largura** — faixa que inclui os 667px do iPhone SE/6/7/8 deitado. Medido em `bd4bcb8` a 640px: h1 em `left 24 → right 178`, botão em `left 100,5 → right 202,9`, mesma faixa vertical (`top 32` nos dois) — **sobreposição de 77,5 × 34,5 px**; a coluna do título cai a 60,5px e a descrição vira 210px de altura. Em `f01a208` o rótulo da 9.2 encolheu e a faixa de ações caiu de 515,5 para 451,0px: a sobreposição virou **13,0 × 34,5 px** e a faixa quebrada, 640–668px. Mecânica: (1) o slot de ações do `PageHeader` é `shrink-0`, então nunca cede largura; (2) `FinanceiroAcoes` vira `sm:flex` **sem `flex-wrap`** com três botões `whitespace-nowrap`, largura mínima inegociável; (3) o `<h1>` é item de flex **sem `min-w-0`**, então `break-words` não age e ele estoura a coluna em vez de quebrar. **Não existia antes**: as ações moravam num `<div>` solto ao lado da navegação de mês, e foi o conserto do B151 que as pôs no `PageHeader` | Quatro tentativas foram medidas na sonda a 640px e **só uma funciona**: `sm:flex-wrap` na faixa → ainda sobrepõe · `sm:contents` → ainda sobrepõe · só tirar `shrink-0` → ainda sobrepõe · **tirar `shrink-0` do slot do `PageHeader` E deixar a faixa quebrar → coluna do título 280,2px, sem sobreposição**. Como isso mexe no `PageHeader` (outras 6 telas usam `actions`), **não foi aplicado**. Alternativa sem tocar no compartilhado: encurtar dois rótulos (B201), o que derruba a faixa para ≈388px | **aberto** — dono designado: `frontend-developer` |
+| B201 | 2026-08-14 | 🟡 | admin/financeiro · faixa de ações em 375px | SPEC-ADMIN-OPERACAO sprint 9 (9.5) · **B151 (metade 2, não fechada)** | **CORRIGIDO.** O rótulo virou "Repasse". O verbo não se perde: o diálogo que abre se chama "Registrar um repasse" | **corrigido** | **aberto** |
+| B202 | 2026-08-14 | 🟡 | admin/financeiro · relatórios DRE/DFC | SPEC-ADMIN-OPERACAO sprint 9 (9.4) · **regressão do conserto do B152** | **O total do relatório saiu da coluna de dinheiro.** O conserto do B152 trocou `justify-between` por `min-w-0` + `ml-auto text-right` em **quatro** dos cinco lugares; no quinto — a linha "Resultado" de `relatorio-card.tsx:52-64` — ele **removeu o `justify-between` e não pôs o `ml-auto`**. Medido em 375px: borda direita do valor em "Entrou" **334px**, "Saiu" **334px**, **"Resultado" 292px** — 42px à esquerda da coluna. O estado depois do conserto é **pior que antes dele**: o `justify-between` pelo menos alinhava à direita enquanto coubesse, e agora o total — o número que a pessoa veio ver, em `text-h3` — fica colado no rótulo **sempre**, nas duas larguras e nos dois temas. Numa tela cujo trabalho é comparar números entre linhas, é o pior lugar possível para quebrar a coluna | `min-w-0` no `<dt>` e `ml-auto text-right` no `<dd>`, a mesma receita das outras quatro linhas. Verificado na sonda: desalinhamento **42px → 0px**. Só classes; nenhum comportamento muda | **corrigido** (2026-08-14, nesta rodada) |
+| B203 | 2026-08-14 | 🟡 | admin/financeiro · esqueleto de carregamento | SPEC-ADMIN-OPERACAO sprint 9 (9.5) · **B154 não fecha** | **CORRIGIDO.** Os `min-h-*` viraram `h-*` com os números que a sonda do gate mediu, e o esqueleto passou a desenhar UM card no lugar de dois — desde as abas ele descrevia uma tela que não existe mais | **corrigido** | **aberto** |
+| B204 | 2026-08-14 | 🟡 | admin/financeiro · estado "salvando" dos campos | SPEC-ADMIN-OPERACAO sprint 9 (9.3, 9.5) · **B166 (metade)** | **Os sete campos do formulário ficaram sem sinal visual nenhum de "salvando".** `GATILHO_PENDENTE` (`pendente.tsx:29`) é `aria-busy:[&>span]:opacity-70 aria-busy:[&>svg]:opacity-70` — nasceu para o `SelectTrigger`, que tem um `<span>` dentro. Um `<input>` é elemento **vazio**: não tem `[&>span]` nem `[&>svg]` para atenuar. E a constante sequer está nos `<Input>`; eles levam só `aria-busy={isPending}`, e nem o `Input` nem o `Button` de `packages/ui` têm regra de estilo para `aria-busy`. Saldo do conserto: **quem usa leitor de tela ganhou** (o `aria-busy` é anunciado e o foco parou de cair — era o 🔴, e está certo); **quem enxerga perdeu**, porque o `disabled:opacity-40` anterior era feio (borda a 1,50:1) mas dizia "estou salvando". Agora os sete campos ficam idênticos durante a espera, e o único sinal é o spinner do botão de envio — que no celular está abaixo da dobra num formulário de sete campos | Uma regra `aria-busy` no `Input` de `packages/ui` que atenue **o texto e o cursor, nunca a borda** (`aria-busy:text-muted aria-busy:cursor-progress`), com o mesmo docblock do `pendente.tsx`. **Não aplicado: componente compartilhado + escolha de tratamento visual** | **aberto** |
+| B205 | 2026-08-14 | 🟡 | admin · `KpiGrid` de 3 colunas | sprint 5 (`kpi-card.tsx`) · consequência do conserto do **B150** | **A faixa de KPIs vira três colunas de 187px entre 640px e 767px.** Medido a 640px: colunas de **186,7px** e cards de **251,6px de altura** — três torres estreitas de texto. O próprio docblock do componente registra a régua, na variante de 4 colunas: *"1 por linha no celular de propósito: o card tem delta + linha extra e NÃO cabe na variante compacta em ~165px"*. 186,7px é o mesmo problema com 20px a mais, e os cards do Financeiro têm **exatamente** o que a nota descreve — `semComparacao` com ícone e `hint` de duas linhas. Não é defeito criado pelo B150 (reusar o componente compartilhado foi a decisão certa, e o resultado é melhor que o `Indicador` privado): é uma fraqueza do `KPI_GRID[3]` que só apareceu agora porque é nesta tela que os três cards têm nota longa | `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3` no `KPI_GRID[3]` de `kpi-card.tsx:177-182`, conferindo as outras telas que o consomem. **Não aplicado: componente compartilhado** | **aberto** |
+| B206 | 2026-08-14 | 🟡 | admin/financeiro · rótulos da D69 | **D69** · SPEC-ADMIN-OPERACAO sprint 9 (9.3, 9.5) | **CORRIGIDO.** O verbo acompanha a natureza: "recebido em"/"prestado em" na receita, "pago em"/"consumido em" no custo | **corrigido** | **aberto** |
+| B207 | 2026-08-14 | 🟡 | admin/financeiro · card de movimentações | SPEC-ADMIN-OPERACAO sprint 9 (9.5) · **superfície nova de `f01a208`, nunca revisada** | **CORRIGIDO.** `<h2 className="sr-only">Movimentações do mês</h2>` — a `TabsList` já diz visualmente do que se trata, e a ausência era silêncio só para quem navega por headings | **corrigido** | **aberto** |
+| B208 | 2026-08-14 | 🟡 | admin/financeiro · barra de abas em 375px | SPEC-ADMIN-OPERACAO sprint 9 (9.5) · **superfície nova de `f01a208`, nunca revisada** | **A barra de abas estoura a largura útil do card no celular.** `TabsList` é `inline-flex`, `TabsTrigger` é `whitespace-nowrap`, e os dois selos de contagem são `Badge` (`px-2.5`, `text-xs`, `whitespace-nowrap`). Medido em 375px, card de 343px com `p-6` → **295px úteis**: contagem `3` → 287,3px (sobra +7,7) · contagem `128` → **299,9px (−4,9)** · contagem `1.284` → **311,7px (−16,7)**. A partir de **três dígitos** a barra invade o padding direito do card e deixa de alinhar com a lista abaixo; em **360px** (largura Android mais comum) o card tem 280px úteis e ela estoura **já com um dígito**. Não gera rolagem horizontal na página — o excesso é absorvido pelo padding —, mas a régua da barra e a da lista deixam de coincidir, que é a coisa que abas existem para fazer. E a contagem é `lancamentos.length`, o mês **inteiro**: quatro dígitos é cenário real | `TabsList` com `w-full` e `TabsTrigger` com `flex-1 min-w-0`, ou os selos de contagem só a partir do `sm` | **aberto** |
+| B209 | 2026-08-14 | 🔵 | admin/financeiro · acabamento | SPEC-ADMIN-OPERACAO sprint 9 · absorve o **B157** | Quatro acabamentos, nenhum bloqueante. **(1)** `max-h-[90dvh] overflow-y-auto` **ainda duplicado no call-site** (`lancamento-dialog.tsx:232`, `repasse-dialog.tsx:162`): as duas classes já estão na base do `DialogContent` (`packages/ui/dialog.tsx:42`), o `cn` deduplica e o resultado é byte a byte o mesmo — era o B157, que nunca entrou na lista aprovada; o custo é a próxima pessoa achar que a tela precisou sobrepor o primitivo. **(2)** `sm:col-auto` é **classe morta** (`acoes.tsx:35`): do `sm` para cima o pai vira `flex`, e propriedade de grid não se aplica a item de flex. **(3)** **Indentação quebrada** em `lista-de-lancamentos.tsx`: a linha `l.source === "MANUAL" && (` está na coluna 0 no meio de um bloco indentado a 8 — resíduo visível de edição apressada. **(4)** Três textos: "Lançar" é verbo sem objeto numa faixa com "Registrar repasse" e "Buscar receita" · o `placeholder` do Motivo em receita diz *"…pago em boleto"*, quando quem pagou foi o cliente · e `dataSchema("Data do pagamento (caixa)")` (`company-ledger.ts:105-106`) devolve mensagem que **nomeia um campo que a tela não mostra** quando a categoria é receita — hoje quase inalcançável, porque a validação do cliente pega data vazia antes, mas o docblock daquele arquivo declara que toda mensagem dele **é texto de interface** | (1) remover as duas classes do call-site · (2) remover `sm:col-auto` · (3) reindentar · (4) "Novo lançamento"; "recebido em boleto"; mensagem de data neutra ou parametrizada pela natureza | **aberto** |
+
+**Contraste dos elementos novos — medido no DOM renderizado, nos dois temas,
+tudo passa:** erro por campo (`text-xs text-danger` × `--surface`) **6,46:1** /
+**10,07:1** · "Entra como RECEITA/CUSTO" (`text-xs text-muted`) **5,63:1** /
+**7,52:1** · `*` do `<Label required>` **6,46:1** / **10,07:1** · `hint` do
+`KpiCard` (`text-small text-muted`) **5,63:1** / **7,52:1**. Mínimo AA 4,5:1.
+Nenhuma cor crua nos arquivos novos e alterados.
+
+**Fechados de verdade pela rodada anterior, e revalidados aqui:** B150 (o 🔴 — o
+`Indicador` privado sumiu e o painel voltou a ter um vocabulário só), B153 (8 de
+8 alvos ≥44px hoje; o `ImportarReceitaButton` foi o último, e fechou em
+`f01a208`), B156, B164, B165, B167, B168, B169.
