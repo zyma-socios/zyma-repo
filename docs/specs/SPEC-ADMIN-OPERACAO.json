@@ -2533,7 +2533,31 @@
         "acessibilidade"
       ],
       "gates_razao": "Sem escrita sensível nova; o risco é de leitura errada, não de dado.",
-      "progress": "todo",
+      "decisoes_tomadas_na_implementacao": [
+        "⚠️ O DIVISOR É REGIME DE CAIXA, não de competência. O que esvazia a conta bancária é dinheiro saindo; competência responde 'quanto custou o mês' e caixa responde 'quanto o mês tirou do banco' — e é esta a pergunta que 'quantos meses aguento' faz. Uma compra parcelada pesa no mês em que a parcela sai.",
+        "⚠️ O MÊS CORRENTE FICA DE FORA da média — ele está pela metade. Incluí-lo diria 'aguento 9 meses' no dia 3, porque só houve três dias de despesa. Mesmo erro que o dono barrou para mês zerado, chegando por outro caminho.",
+        "⚠️ MÊS SEM CUSTO LANÇADO fica fora da média — CONFIRMADO PELO DONO em 14/08. Mês zerado quase sempre significa 'ainda não lançaram', e incluí-lo puxaria a média para baixo, inflando a folga. As três decisões erram para o lado que faz CONFERIR, nunca para o que autoriza tirar dinheiro.",
+        "A média sai de 6 meses fechados, e não 12 nem 3: doze meses atrás a Zyma tinha outro tamanho, e três deixariam uma recarga de IA grande dominar a média inteira — a distorção que a `restricoes_inegociaveis` nomeia.",
+        "⚠️ DATA NO FUTURO É RECUSADA NA ACTION, e não no Zod: o schema não pode saber que dia é hoje sem carimbar 'agora' dentro de um contrato compartilhado com o cliente. E o estrago de aceitar é IRREVERSÍVEL pela tela — sem `DELETE` no GRANT, um extrato datado de 2027 vira 'o mais recente' e nenhuma observação real o substitui até 2027 chegar.",
+        "O `capitalDeGiro` viaja dentro de `getPainelFinanceiro` em vez de ter action própria: a abertura da tela já grava `finance.viewed` fail-closed, e uma segunda action significaria uma segunda linha de trilha por abertura da MESMA tela — o ruído que o par `readRegrasDeCusto`/`regrasDeCustoParaCalculo` foi desenhado para evitar. O campo é o único do payload que NÃO é do período selecionado, e está documentado como tal.",
+        "O card fica ACIMA da navegação de mês. É o único bloco da página que não pertence ao mês: abaixo do seletor seria lido como 'o caixa de julho'. A defesa em profundidade é a data da observação em toda leitura derivada."
+      ],
+      "gates_resultado": {
+        "quando": "2026-08-14",
+        "branch": "dev",
+        "veredito": "🟢 os três gates passaram. Fica em `review` — não em `done` — porque quem carimba é o evaluator, e porque a conferência do dono no navegador não aconteceu (nenhum agente autentica no painel).",
+        "artefatos": [
+          "docs/gates/13-testar-sistema-features.md",
+          "docs/gates/13-acessibilidade.md",
+          "docs/gates/13-conserta-design-ruim.md"
+        ],
+        "testar-sistema:features": "🟢 PASSA — 20 mutações no caminho do dinheiro, 20 mortas, medidas contra as DUAS suítes. Nenhuma sobrevivência. Nove cenários de falha, incluindo os três de ausência que definem a tela (sem saldo, sem divisor, sem os dois) e a sabotagem da trilha (nada é gravado). ⚠️ Achou uma trava ausente em código ALHEIO: o dublê de `companyLedgerEntry.findMany` em `financeiro-acoes.test.ts` tinha `if (!where?.OR) return true` e devolvia a tabela INTEIRA para qualquer consulta de forma nova — a média do sprint 13 teria somado receita e estornado sem nada acusar. Quinta ocorrência da forma do B222; corrigida no mesmo lote.",
+        "acessibilidade": "🟡 APROVA com uma correção aplicada no gate. Um 🟡 medido por sonda no DOM: três dos quatro campos do diálogo tinham a ajuda visível e MUDA (`aria-describedby` só era definido no caso de erro), e o texto perdido era o que carrega a decisão do campo de data — 'o dia a que o saldo se refere, não o dia em que você está digitando'. Corrigido, com a armadilha da referência pendente fechada junto (id inexistente faz o leitor anunciar o campo como descrito e não ler nada). O resto passou: `<dl>` com 3 `<dt>`/`<dd>`, zero ícone sem nome acessível, `role=alert` no aviso de saldo velho, foco indo ao primeiro campo com problema, `loading` em vez de `disabled` no submit.",
+        "conserta-design-ruim": "🟡 APROVA com ressalva DECLARADA. Zero cor/espaçamento à mão; rótulos já nascidos no vocabulário do `KpiCard` (a lição do B276 chegou antes do defeito). Estados de ausência completos e distintos POR CAUSA. ⚠️ Contraste medido e transbordo em 375px ficaram FORA DO ALCANCE — exigem a tela aberta, e nenhum agente autentica no painel. Nomeado em vez de presumido, porque o achado equivalente do sprint 12 foi uma sobra de 0,1px que nenhuma leitura de código acharia. O ponto a olhar na conferência é o rótulo 'Meta de N meses', o mais longo dos três.",
+        "⚠️_gate_ausente_por_decisao_da_SPEC": "`verificar-seguranca:piso` NÃO está na lista de gates deste sprint, e o `gates_razao` diz 'sem escrita sensível nova'. Registro a divergência sem resolvê-la: o sprint TEM escrita nova (`informarSaldoAction`), tabela nova e campo novo vindo do cliente — a mesma forma do sprint 12, que teve o piso. O que o sprint NÃO tem é dado de paciente, pagamento de terceiro ou credencial nova, então a `gates_razao` está defensável. Quem decide é o `product-manager`; o coder reporta."
+      },
+      "progress": "review",
+      "progress_historico": "todo → review em 14/08/2026, sobre `dev` @ `230ad2f`+. Fundação (modelo, migration, aritmética) tinha entrado em `fd7bfab`; esta sessão fechou camada de dados, action, card e os três gates. Falta a conferência do dono no navegador.",
       "release": "pos-beta"
     },
     {

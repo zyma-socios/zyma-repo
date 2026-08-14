@@ -1,7 +1,7 @@
 # SPEC — Zyma · apps/admin (operação) (v2.0 · rascunho)
 
 > Fonte canônica: `SPEC-ADMIN-OPERACAO.json` · PRD: `docs/PRD-ADMIN.md` (cobre só o painel v1 — ver gaps)
-> Escopo: lançamento de avisos, controle do suporte, controle de cupons, revisão de UI/UX e pentest do painel.
+> Escopo: lançamento de avisos, controle do suporte, controle de cupons, revisão de UI/UX e pentest do painel — mais a **fase de operação** (sprints 8 a 15): suspensão, linha do tempo, financeiro, custos variáveis, capital de giro e cobrança.
 > `apps/web` e `apps/site` têm SPEC própria: `SPEC-WEB-SITE.json`. Contexto e inventário: `docs/DESIGN-ADMIN.md`.
 
 ⚠️ **Dependência dura:** o **Sprint 3** precisa de `SupportTicket` e `SupportMessage`, criados no **Sprint 4 de `SPEC-WEB-SITE`**. Sem eles não há o que operar. Rodar esta SPEC antes daquela deixa a fase parada.
@@ -638,6 +638,202 @@ Tudo verificável no código — é isto que substitui "deixar mais bonito".
 
 ---
 
+## Sprints 8 a 15 — a fase de operação
+
+> ⚠️ **Estas oito seções estavam AUSENTES do espelho até 14/08/2026.** O `.md`
+> parava no sprint 6 enquanto o `.json` já tinha oito sprints a mais, três
+> deles em `review` ou `in_progress`. Quem lesse este arquivo para se situar
+> concluía que a fase terminava no pentest — e a divergência não estava
+> registrada em lugar nenhum.
+>
+> O `.json` continua sendo a **fonte canônica**: features, acceptance criteria,
+> casos alternativos, decisões bloqueantes e `gates_resultado` moram lá. O que
+> segue é o mapa para achar o caminho, não a substituição do conteúdo.
+
+### Sprint 8 — Suspensão de clínica  `risco: ALTO` `pré-req: 5` · **done**
+
+Cortar o acesso de uma clínica ao app **e** pausar a cobrança dela como uma
+operação só. Nasceu do pedido do dono de "controle quase completo do cliente", e
+a proposta **derrubou a premissa com argumento**: suspender é o ato, não o
+inventário de botões.
+
+**Gates:** `testar-sistema:features` · `verificar-seguranca:full` ·
+`testar-sistema:falhas` · `conserta-design-ruim` · `acessibilidade`
+
+| Feature | O quê |
+|---|---|
+| 8.1 | O estado de suspensão como **evento**, com os muros de banco |
+| 8.2 | O gate no `apps/web` — e **as duas portas que nunca fecham** |
+| 8.3 | A ação: dois sistemas, uma ordem por sentido, idempotência explícita |
+| 8.4 | A tela: confirmação em duas etapas e o estado visível nas duas listagens |
+
+⚠️ **As duas portas que nunca fecham** — exportar o acervo e abrir chamado —
+continuam abertas para clínica suspensa, e estão protegidas por teste. Prontuário
+é do paciente e retenção é de 20 anos (CFM 1.821/2007): cortar o acesso ao
+próprio acervo por inadimplência seria transformar cobrança em retenção de
+documento clínico.
+
+⚠️ **D67 (11/08):** suspender **não** antecipa o RBAC, e o RBAC saiu da ordem da
+fase. A ordem é **8 → 9 → 6**.
+
+### Sprint 10 — Linha do tempo do cliente  `risco: baixo` `pré-req: 8` · **review**
+
+Uma aba na ficha do cliente que responde "o que já aconteceu com ESTA clínica":
+suspensões e reativações com motivo, exceções concedidas, respostas de suporte, e
+o que a assinatura fez do lado do Stripe.
+
+**Gates:** `testar-sistema:features` · `verificar-seguranca:piso` ·
+`conserta-design-ruim` · `acessibilidade`
+
+| Feature | O quê |
+|---|---|
+| 10.1 | `SubscriptionEvent`: o que a assinatura fez, derivado do diff no webhook |
+| 10.2 | A leitura que funde as três fontes numa lista só |
+| 10.3 | A aba, absorvendo a de "Histórico de plano" |
+
+⚠️ **A armadilha de retroatividade está registrada no `.json`**: o
+`SubscriptionEvent` passa a ser gravado **a partir de agora**. A linha do tempo
+não reconstrói o passado do Stripe, e a tela precisa dizer isso — senão o
+silêncio antes da data de corte se lê como "não aconteceu nada".
+
+### Sprint 9 — Financeiro da Zyma  `risco: médio` `pré-req: 10` · **review**
+
+DRE, DFC, margem e custos — para transparência entre os três sócios.
+
+**Gates:** `testar-sistema:features` · `verificar-seguranca:piso` ·
+`conserta-design-ruim` · `acessibilidade`
+
+| Feature | O quê |
+|---|---|
+| 9.1 | `CompanyLedgerEntry` — o lançamento, com **duas** datas |
+| 9.2 | Receita: faturas **pagas** do Stripe viram lançamento |
+| 9.3 | Custo de IA medido + lançamento manual do resto |
+| 9.4 | DRE (competência) e DFC (caixa) sobre o mesmo lançamento |
+| 9.5 | A aba, e o repasse como **registro** |
+
+⚠️ **D68:** o Financeiro lê **faturas pagas**, e não plano × assentos × preço. A
+segunda conta é o que *deveria* ser cobrado e ignora inadimplência, cupom e
+reembolso — as três coisas que corroem margem. Consequência fora do código: a
+chave restrita do Stripe precisa de `Invoices: Read`.
+
+⚠️ **O consumo de IA NÃO entra nos relatórios** (decisão do dono, 13/08): o
+dinheiro saiu na recarga, que já está lançada. Somar contaria a mesma saída duas
+vezes.
+
+⚠️ **O repasse é registro, não cálculo.** Não há "valor sugerido" nem percentual
+por sócio: distribuição de lucros e pró-labore têm tratamento fiscal distinto no
+Brasil, e um número calculado aqui pareceria oficial sem ser.
+
+### Sprint 11 — Resolver acesso sem abrir o banco  `risco: ALTO` · **archived**
+
+Ver os membros de uma clínica, reenviar verificação, disparar reset de senha pelo
+fluxo que já existe, e listar convites pendentes.
+
+⚠️ **Arquivado em 14/08/2026 — por MOMENTO, não por mérito.** As palavras do
+dono estão no `.json` e reconhecem o valor. O que decidiu foi outra coisa: a
+exposição é permanente (é dado de acesso de médico), a dor ainda não existe (o
+produto não está no ar), o B1 que motivou o sprint já foi corrigido, e a causa
+real daquele relato era outra — conta verificada via Google.
+
+O `.json` guarda o gatilho para desarquivar e os três caminhos de volta. **Quem
+ler "archived" e concluir "não servia" leu errado**, e é para evitar isso que o
+motivo está escrito.
+
+### Sprint 12 — Custos variáveis configuráveis  `risco: médio` `pré-req: 9` · **review**
+
+Quanto a Zyma paga por consulta com IA e por assinatura digital — versionado por
+período, e o custo **medido** ao lado do estimado.
+
+**Gates:** `testar-sistema:features` · `verificar-seguranca:piso` ·
+`conserta-design-ruim` · `acessibilidade` — os quatro rodados sobre `3d1e41c`, e
+**os dois primeiros reemitidos** sobre a árvore entregue (`dc6acbf`) por causa do
+**B295**.
+
+⚠️ **D70 — a régua que o sprint precisou ganhar no meio do caminho:**
+*preencher vazio é livre; substituir o que já valia exige dizer o quê.* O gate de
+segurança provou que uma regra retroativa reescrevia meses fechados em silêncio
+(B242). A decisão não proibiu retroagir — obrigou a **corrigir** em vez de
+sobrescrever: linha nova com o mesmo `validFrom` e um `corrigeId` apontando para
+a revogada, que continua na tela marcada, e a tela é obrigada a **listar quais
+meses fechados mudam de valor** antes de salvar.
+
+⚠️ **O que o modelo garante não é imutabilidade do valor — é que nenhuma mudança
+acontece em silêncio.** Quatro docblocks afirmavam o contrário e foram corrigidos
+(B298).
+
+⚠️ **Aberto e não bloqueante:** **B300** — a cadeia de correções bifurca sob
+concorrência, porque a conferência de "já foi corrigida" lê fora da transação e
+nenhum índice único toca `corrigeId`. Merece a migration antes de produção.
+
+### Sprint 13 — Capital de giro  `risco: baixo` `pré-req: 12` · **review**
+
+Quanto tem, quanto tempo aguenta e quanto precisa ficar parado — num card só.
+
+**Gates:** `testar-sistema:features` · `conserta-design-ruim` · `acessibilidade`
+
+⚠️ **O único número desta tela que não é medido.** Não há integração bancária: o
+saldo vem de alguém olhando o extrato. Por isso `observedAt` existe separado de
+`createdAt` — conferir o extrato de sexta na segunda produz um saldo de **sexta**
+—, e por isso toda leitura derivada carrega a data ao lado.
+
+**Opção C, escolhida pelo dono em 14/08:** saldo, meses de folga e meta **lado a
+lado**. As opções A ("só aguenta N meses") e B ("só quanto deixar parado") foram
+apresentadas e descartadas: cada uma sozinha responde metade da pergunta.
+
+**As três restrições inegociáveis:**
+
+1. saldo digitado **envelhece** — passados 45 dias entra selo e alerta, e o
+   número continua exibido;
+2. saldo ausente **não vira zero** — "R$ 0,00 em caixa" diria que a empresa
+   quebrou;
+3. a recarga de IA **distorce** o custo médio, e a defesa acordada não é
+   consertar a aritmética (exigiria um rateio que o contador não deu) — é
+   **declarar a base**: "média de 2 meses fechados".
+
+⚠️ **Três decisões no divisor, todas errando para o lado que faz conferir:**
+regime de **caixa** (o que esvazia a conta é dinheiro saindo), o **mês corrente
+fica de fora** (está pela metade), e **mês zerado sai da média** (confirmado pelo
+dono — mês sem custo quase sempre significa "ainda não lançaram", e incluí-lo
+inflaria a folga).
+
+**Gates rodados em 14/08 — os três 🟢:** `13-testar-sistema-features.md` (20
+mutações, 20 mortas), `13-acessibilidade.md` (um 🟡 corrigido no próprio gate) e
+`13-conserta-design-ruim.md` (com a ressalva declarada: contraste e 375px reais
+ficaram fora do alcance).
+
+⚠️ **Divergência registrada, não resolvida:** `verificar-seguranca:piso` **não
+está** nos `gates` deste sprint, e o `gates_razao` diz "sem escrita sensível
+nova". O sprint tem escrita nova, tabela nova e campo vindo do cliente — a mesma
+forma do sprint 12, que teve o piso. O que ele não tem é dado de paciente,
+pagamento de terceiro nem credencial nova, então a razão é defensável. **Quem
+decide é o `product-manager`; o coder reporta.**
+
+### Sprint 14 — Histórico de cobrança do cliente  `risco: ALTO` `pré-req: 9 done` · **todo**
+
+Responder "fui cobrado duas vezes" sem abrir o Stripe.
+
+**Gates:** `testar-sistema:features` · `testar-sistema:falhas` ·
+`verificar-seguranca:full` · `conserta-design-ruim` · `acessibilidade`
+
+- Onde a cobrança por cliente é guardada, e sob qual isolamento — **a decisão de
+  modelo é o primeiro item**, não um detalhe.
+- As cobranças na linha do tempo do cliente: quando, quanto, qual fatura.
+- Cobrança duplicada precisa **saltar**, não precisar ser garimpada — é o caso de
+  uso que originou o sprint.
+
+### Sprint 15 — Playbook de resposta a denúncia de cobrança  `risco: baixo` `pré-req: 14` · **todo**
+
+O que fazer quando um cliente diz que foi cobrado duas vezes — **para quem
+responde não ser o dono**.
+
+**Gates:** `sincronizar-docs`
+
+- O roteiro: como conferir, o que responder, quando estornar, quando escalar.
+- O que a pessoa de suporte pode fazer sozinha e o que exige o dono.
+- Onde o roteiro vive para ser achado na hora, e não num doc que ninguém abre.
+
+---
+
 ## Dívidas registradas, com gatilho
 
 | # | Item | Gatilho |
@@ -671,3 +867,4 @@ Tudo verificável no código — é isto que substitui "deixar mais bonito".
 - **Processo — ✅ RESOLVIDO em 09/08 (`docs-writer`): `design-dashboards` × regra 6.** A skill entrou nos `gates` do **sprint 5** e a regra 6 do `AGENTS.md` foi emendada para "uma vez por **redesenho de painel**, não por sprint". **A leitura que resolve:** `design-dashboards` desenha o **conjunto** das telas, não uma seção; rodá-la por sprint faria cada sprint redesenhar o painel inteiro para acrescentar uma tabela — trabalho jogado fora e fonte de deriva visual. O sprint 5 **é** o redesenho das 6 telas: o momento para o qual a skill foi feita. **Os sprints 1-4 não foram dispensados da regra** — a regra nunca quis dizer o que a leitura literal sugeria, e a emenda alinhou o texto ao uso real em vez de alinhar o passado a um texto ambíguo. **Sem aplicação retroativa:** reprovar quatro sprints aceitos por motivo **formal**, sem defeito encontrado em nenhum, custaria a confiança nos gates sem melhorar uma tela. Defeito de painel que apareça nos sprints 1-4 entra por `BUGS.md` e se resolve no sprint 5.
 - **Processo — `sincronizar-docs` é gate universal** pela convenção de avaliação e pela regra 7 do AGENTS.md, mas **não aparece em `gates`** de nenhum sprint. Foi essa ausência que deixou **onze** divergências de `api_spec` chegarem juntas ao fechamento do sprint 4 (todas de mérito, nenhuma devolvida ao coder). Recomendação do `evaluator`: considerar acrescentá-lo aos sprints que mexem em contrato. **Decisão é do `product-manager`** — o `docs-writer` registra, não altera `gates` de sprint alheio.
 - **D57 aguarda o dono.** Ele pediu filtros em 06/08 e recebeu contraproposta (DIV8 com gatilho). Se mantiver o pedido, o caminho é **acionar o gatilho e abrir o sprint fullstack** — nunca injetar no sprint 5.
+- **Processo — ✅ RESOLVIDO em 14/08: o espelho parou de mentir por omissão.** Este `.md` terminava no **sprint 6** enquanto o `.json` já tinha oito sprints a mais — três deles em `review` ou `in_progress`, com decisões (D67, D68, D70) que não existiam em lugar nenhum fora do JSON. Quem abrisse o espelho para se situar concluía que a fase acabava no pentest. **A divergência não estava registrada**, o que é o agravante: doc defasada com aviso é mapa incompleto; sem aviso, é mapa errado. As oito seções entraram acima, em nível de mapa — o `.json` continua canônico para features, acceptance criteria e `gates_resultado`. ⚠️ **O que fica de lição de processo:** o gate `sincronizar-docs` não aparece em `gates` de nenhum sprint (ver o item acima, aberto desde 09/08), e foi exatamente por isso que a defasagem atravessou sete sprints sem ninguém notar.

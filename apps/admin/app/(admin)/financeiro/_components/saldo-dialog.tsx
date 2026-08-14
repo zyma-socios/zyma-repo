@@ -78,12 +78,24 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
     });
   }
 
-  /** `aria-invalid` + `aria-describedby` juntos — um sem o outro não serve. */
+  /**
+   * `aria-invalid` + `aria-describedby` juntos — um sem o outro não serve.
+   *
+   * ⚠️ E O `aria-describedby` APONTA PARA A AJUDA QUANDO NÃO HÁ ERRO.
+   *
+   * A primeira versão só o definia no caso de erro, e a ajuda ficava num `<p>`
+   * solto: visível para quem enxerga, mudo para leitor de tela. O texto que se
+   * perdia era justamente o que carrega a decisão do campo — *"o dia a que o
+   * saldo se refere, não o dia em que você está digitando"* —, que é a
+   * distinção sobre a qual a tela inteira é construída. Medido pelo gate de
+   * acessibilidade, não deduzido.
+   */
   function propsErro(campo: Campo) {
     const msg = erroCampo[campo];
+    const base = idDoCampo[campo];
     return {
       "aria-invalid": msg ? (true as const) : undefined,
-      "aria-describedby": msg ? `${idDoCampo[campo]}-erro` : undefined,
+      "aria-describedby": msg ? `${base}-erro` : `${base}-ajuda`,
     };
   }
 
@@ -203,11 +215,19 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
               placeholder="40.000,00"
               {...propsErro("valor")}
             />
+            {/* ⚠️ A AJUDA EXISTE MESMO SEM ERRO — e não é enfeite: o
+                `aria-describedby` do campo aponta para ela, e uma referência
+                pendente (id que não existe no DOM) é pior que ausente, porque
+                o leitor de tela anuncia o campo como descrito e não lê nada. */}
             {erroCampo.valor ? (
               <p id={`${valorId}-erro`} className="text-xs text-danger">
                 {erroCampo.valor}
               </p>
-            ) : null}
+            ) : (
+              <p id={`${valorId}-ajuda`} className="text-xs text-muted">
+                O total disponível na conta, no formato brasileiro — 40.000,00.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -225,7 +245,7 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
                 {erroCampo.data}
               </p>
             ) : (
-              <p className="text-xs text-muted">
+              <p id={`${dataId}-ajuda`} className="text-xs text-muted">
                 O dia a que o saldo se refere — não o dia em que você está
                 digitando.
               </p>
@@ -246,7 +266,7 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
                 {erroCampo.meta}
               </p>
             ) : (
-              <p className="text-xs text-muted">
+              <p id={`${metaId}-ajuda`} className="text-xs text-muted">
                 Quantos meses de custo você quer deixar parados no caixa. Ela
                 viaja junto com esta observação.
               </p>
