@@ -1,4 +1,5 @@
 import { CircleAlert } from "lucide-react";
+import { PeriodoSchema } from "@repo/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { getPainelFinanceiro } from "@/lib/actions/finance";
 import { currentPeriodSaoPaulo } from "@/lib/period";
@@ -28,11 +29,24 @@ export default async function FinanceiroPage({
 }) {
   const qs = await searchParams;
   /*
-   * Período inválido na URL cai no mês corrente em vez de derrubar a página —
-   * mesma disciplina dos parâmetros de lista do painel. O pior desfecho é ver o
-   * mês de hoje, que é o que a pessoa provavelmente queria.
+   * ⚠️ O COMENTÁRIO PROMETIA UMA COISA E O CÓDIGO FAZIA OUTRA.
+   *
+   * A versão anterior dizia aqui que período inválido "cai no mês corrente", e
+   * repassava a string crua: quem colasse `/financeiro?periodo=agosto` levava um
+   * cartão de erro vermelho — a validação está na action, e ela recusa, como
+   * deve. O comentário descrevia a intenção; o código entregava o contrário.
+   *
+   * Agora a queda para o mês corrente acontece de verdade, AQUI, antes da
+   * action. É a mesma disciplina dos parâmetros de lista do painel: o pior
+   * desfecho de uma URL torta é ver o mês de hoje, que é o que a pessoa
+   * provavelmente queria — não uma tela de erro por causa de um link velho.
+   *
+   * A action continua validando por conta própria: ela é chamável de outros
+   * lugares, e uma borda não delega a sua guarda para quem a chama (B133).
    */
-  const periodo = typeof qs.periodo === "string" ? qs.periodo : currentPeriodSaoPaulo();
+  const daUrl = typeof qs.periodo === "string" ? qs.periodo : null;
+  const periodo =
+    daUrl !== null && PeriodoSchema.safeParse(daUrl).success ? daUrl : currentPeriodSaoPaulo();
 
   const resultado = await getPainelFinanceiro(periodo);
 

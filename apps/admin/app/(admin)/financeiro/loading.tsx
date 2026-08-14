@@ -18,7 +18,15 @@ import { Skeleton } from "@repo/ui/skeleton";
 export default function FinanceiroLoading() {
   return (
     <div className="flex flex-col gap-6" aria-busy>
-      <span className="sr-only" role="status">
+      {/*
+        ⚠️ `aria-live="polite"` JUNTO do `role="status"`, e o texto já nasce
+        dentro. Região viva anuncia MUDANÇA de conteúdo; conteúdo presente na
+        montagem costuma passar em silêncio, e era o caso aqui — a página é
+        `force-dynamic`, então este estado aparece a CADA navegação de mês, que
+        é o gesto principal da tela. O `aria-live` explícito faz o leitor de
+        tela tratar a região como viva desde a inserção dela (B169).
+      */}
+      <span className="sr-only" role="status" aria-live="polite">
         Carregando o financeiro…
       </span>
 

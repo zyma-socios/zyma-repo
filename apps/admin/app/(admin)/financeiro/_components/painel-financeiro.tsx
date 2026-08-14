@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Sparkles, TrendingUp, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
+import { KpiCard, KpiGrid } from "../../_components/kpi-card";
 import type { PainelFinanceiro } from "@/lib/actions/finance";
 import { RelatorioCard, money } from "./relatorio-card";
+import { ImportarReceitaButton } from "./importar-receita-button";
 import { LancamentoDialog } from "./lancamento-dialog";
 import { ListaDeLancamentos } from "./lista-de-lancamentos";
 import { RepasseDialog } from "./repasse-dialog";
@@ -20,7 +22,19 @@ const MES = new Intl.DateTimeFormat("pt-BR", {
   year: "numeric",
   timeZone: "UTC",
 });
-const DIA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" });
+/*
+ * ⚠️ `UTC`, E NÃO `America/Sao_Paulo` — o erro estava aqui.
+ *
+ * A data do repasse é gravada como `AAAA-MM-DDT00:00:00.000Z`: meia-noite UTC,
+ * porque quem digita escolhe um DIA, não um instante. Formatar em Brasília
+ * (UTC−3) devolvia as 21h do dia ANTERIOR, e a tela mostrava sempre um dia a
+ * menos. No dia 1º isso atravessava o mês: um repasse de agosto aparecia como
+ * 31/07 — data errada num registro que existe para os sócios se acertarem.
+ *
+ * Achado pelo gate de features (B132). A regra: data-sem-hora se formata no
+ * fuso em que foi gravada, e aqui esse fuso é UTC por construção.
+ */
+const DIA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
 
 function nomeDoMes(periodo: string): string {
   const [ano, mes] = periodo.split("-").map(Number) as [number, number];
@@ -54,51 +68,71 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
           </span>
           <LinkDeMes href={`/financeiro?periodo=${proximo}`}>{nomeDoMes(proximo)} →</LinkDeMes>
         </nav>
-        {/* As duas escritas da tela, em grade no mobile — o mesmo padrão que o
-            detalhe do cliente adotou depois da conferência do dono em 375px. */}
-        <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:gap-2">
+        {/* As escritas da tela, em grade no mobile — o mesmo padrão que o
+            detalhe do cliente adotou depois da conferência do dono em 375px.
+            O botão da receita ocupa a linha inteira porque o resultado dele é
+            uma FRASE que nasce embaixo, e não caberia numa meia-coluna. */}
+        <div className="grid w-full grid-cols-2 items-start gap-3 sm:flex sm:w-auto sm:gap-2">
           <LancamentoDialog />
           <RepasseDialog />
+          <div className="col-span-2 sm:col-auto">
+            <ImportarReceitaButton />
+          </div>
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Indicador
-          titulo="Margem"
-          icone={TrendingUp}
+      {/*
+        ⚠️ `KpiCard`/`KpiGrid` DO SPRINT 5, e não uma cópia local.
+        
+        A primeira versão desta tela tinha um `Indicador` privado que divergia do
+        compartilhado em sombra, caixa alta do rótulo, tamanho de ícone e
+        semântica — e reimplementava à mão exatamente a prop `semComparacao`. O
+        gate de design abriu isso como o achado central: a tela tinha inventado
+        um segundo vocabulário visual dentro do desenho que o sprint 5
+        estabeleceu justamente para não haver dois.
+        
+        Card reusado é card que herda conserto. O privado herdaria nada.
+      */}
+      <KpiGrid columns={3}>
+        <KpiCard
+          label="Margem"
+          icon={TrendingUp}
           /*
            * ⚠️ `null` NÃO VIRA ZERO NEM −100%. Hoje a Zyma tem custo e não tem
            * receita; um número aqui seria inventado, e inventado num painel que
-           * decide repasse. "Sem receita no mês" é a resposta honesta, e o
-           * prejuízo já está no resultado do DRE ao lado.
+           * decide repasse. `semComparacao` é a prop que o sprint 5 criou
+           * exatamente para este caso — dizer POR QUE não há número, em vez de
+           * mostrar um traço mudo.
            */
-          valor={margemEmPontos === null ? "—" : `${margemEmPontos.toFixed(1)}%`}
-          nota={
+          value={margemEmPontos === null ? "—" : `${margemEmPontos.toFixed(1)}%`}
+          valueMuted={margemEmPontos === null}
+          semComparacao={
             margemEmPontos === null
               ? "Sem receita no mês — margem não existe, e o prejuízo está no resultado."
-              : "Sobre a competência (DRE), não sobre o caixa."
+              : undefined
           }
+          hint={margemEmPontos === null ? undefined : "Sobre a competência (DRE), não sobre o caixa."}
         />
-        <Indicador
-          titulo="Consultas com IA"
-          icone={Sparkles}
-          valor={consultasDeIa.toLocaleString("pt-BR")}
+        <KpiCard
+          label="Consultas com IA"
+          icon={Sparkles}
+          value={consultasDeIa.toLocaleString("pt-BR")}
           /*
            * ⚠️ A NOTA É O PONTO DESTE CARD. Consumo é queima de estoque
            * pré-pago: o dinheiro saiu na RECARGA, que já está lançada como
-           * custo. Sem esta frase, alguém soma os dois e conta a mesma despesa
-           * duas vezes — que é a leitura mais natural de um número de consumo
-           * ao lado de um relatório de custo.
+           * custo. Sem esta frase, a leitura natural de um número de consumo ao
+           * lado de um relatório de custo é somar os dois — contando a mesma
+           * despesa duas vezes (decisão do dono, 13/08).
            */
-          nota="Queima do crédito já comprado. NÃO é despesa deste mês — o gasto foi na recarga."
+          hint="Queima do crédito já comprado. NÃO é despesa deste mês — o gasto foi na recarga."
         />
-        <Indicador
-          titulo="Repasses no mês"
-          icone={Users}
-          valor={money(repasses.reduce((t, r) => t + r.amountCents, 0))}
-          nota={`${repasses.length} registro(s). A tela registra o que já foi repassado — não calcula.`}
+        <KpiCard
+          label="Repasses no mês"
+          icon={Users}
+          value={money(repasses.reduce((t, r) => t + r.amountCents, 0))}
+          hint={`${repasses.length} registro(s). A tela registra o que já foi repassado — não calcula.`}
         />
-      </div>
+      </KpiGrid>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <RelatorioCard
@@ -186,38 +220,19 @@ function LinkDeMes({ href, children }: { href: string; children: React.ReactNode
   return (
     <Link
       href={href}
-      className="inline-flex min-h-11 items-center text-small text-primary underline-offset-4 hover:underline"
+      /*
+       * ⚠️ O ANEL DE FOCO DO PROJETO, não o do navegador (gate de
+       * acessibilidade do sprint 9). Estes eram os únicos controles da tela sem
+       * `focus-visible:ring-ring` — e o `--ring` foi calibrado para 3,79:1 no
+       * claro e 4,01:1 no escuro justamente porque o contorno padrão do
+       * navegador não é controlado por token nenhum (WCAG 2.4.7/1.4.11).
+       *
+       * E `focus-visible:underline` junto do `hover:underline`: sublinhado que
+       * só responde ao mouse deixa quem navega por teclado sem o mesmo sinal.
+       */
+      className="inline-flex min-h-11 items-center rounded-sm text-small text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       {children}
     </Link>
-  );
-}
-
-function Indicador({
-  titulo,
-  icone: Icone,
-  valor,
-  nota,
-}: {
-  titulo: string;
-  icone: typeof TrendingUp;
-  valor: string;
-  nota: string;
-}) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-2 pb-2">
-        <CardTitle as="h2" className="text-overline text-muted">
-          {titulo}
-        </CardTitle>
-        <span className="rounded-md bg-surface-2 p-2">
-          <Icone aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
-        </span>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-1">
-        <p className="text-h2 tabular-nums text-text">{valor}</p>
-        <p className="break-words text-xs text-text-2">{nota}</p>
-      </CardContent>
-    </Card>
   );
 }

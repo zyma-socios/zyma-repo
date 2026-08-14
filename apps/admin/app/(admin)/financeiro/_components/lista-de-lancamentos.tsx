@@ -73,11 +73,23 @@ function LinhaDoLancamento({ lancamento: l }: { lancamento: LancamentoNaTela }) 
           </span>
           {l.source === "STRIPE" ? <Badge variant="neutral">do Stripe</Badge> : null}
           {/*
-            ⚠️ O SELO DE MODO DE TESTE É OBRIGAÇÃO DA D68. Receita vinda de
-            faturas de teste exibida sem aviso é o pior tipo de número errado: o
-            que ninguém desconfia. O painel já tem o selo desde o sprint 4.
+            ⚠️ O SELO DE MODO DE TESTE É OBRIGAÇÃO DA D68, E ELE FALHA FECHADO.
+            
+            A primeira versão perguntava `stripeMode === "test"` — ou seja,
+            avisava só quando tinha CERTEZA. Campo nulo, ou valor que ninguém
+            previu, passava sem aviso nenhum e a linha seguia exibindo "do
+            Stripe" como se fosse dinheiro real. Aviso que falha para o lado
+            silencioso é pior que aviso nenhum, porque cria confiança.
+            
+            Agora o `live` — o único valor que autoriza silêncio — é que fica no
+            `if`, e TODO O RESTO avisa. É a mesma forma que o sprint 4 usa no
+            badge de chave, e o gate de segurança apontou a divergência (B140).
           */}
-          {l.stripeMode === "test" ? <Badge variant="warning">modo de teste</Badge> : null}
+          {l.source === "STRIPE" && l.stripeMode !== "live" ? (
+            <Badge variant="warning">
+              {l.stripeMode === "test" ? "modo de teste" : "origem não confirmada"}
+            </Badge>
+          ) : null}
           {estornado ? <Badge variant="neutral">estornado</Badge> : null}
         </span>
         <span
@@ -138,6 +150,9 @@ function EstornoDialog({ entryId }: { entryId: string }) {
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Reentrância: o envio deixou de usar `disabled` enquanto a ação corre
+    // (ver o rodapé) — a guarda faz o papel que ele fazia, sem levar o foco.
+    if (isPending) return;
     setErro(null);
     startTransition(async () => {
       const r = await estornarLancamentoAction({ entryId, voidReason: motivo.trim() });
@@ -181,9 +196,18 @@ function EstornoDialog({ entryId }: { entryId: string }) {
           ) : null}
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={motivoId}>Por que está estornando?</Label>
+            {/*
+              ⚠️ `required` NOS DOIS LADOS (WCAG 3.3.2) — gate de acessibilidade
+              do sprint 9. A ajuda abaixo já dizia "Obrigatório", mas texto de
+              apoio não é estado do campo: quem tabula direto para o `<input>`
+              ouvia "editar texto" e nada mais.
+            */}
+            <Label htmlFor={motivoId} required>
+              Por que está estornando?
+            </Label>
             <Input
               id={motivoId}
+              required
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               maxLength={280}
@@ -198,8 +222,20 @@ function EstornoDialog({ entryId }: { entryId: string }) {
           </div>
 
           <DialogFooter>
-            <Button type="submit" size="md" disabled={isPending || motivo.trim().length < 3}>
-              {isPending ? "Estornando…" : "Estornar"}
+            {/*
+              ⚠️ `loading`, NUNCA `disabled={isPending}` (Épico 25, WCAG 2.4.3).
+              Aqui morde duas vezes: o diálogo devolve o foco ao gatilho ao
+              fechar (`use-restore-focus.ts`), e um envio que já derrubou o foco
+              no `<body>` deixa a pessoa sem lugar nenhum durante a espera. É a
+              mesma conclusão do `announcement-actions.tsx`.
+            */}
+            <Button
+              type="submit"
+              size="md"
+              loading={isPending}
+              disabled={motivo.trim().length < 3}
+            >
+              Estornar
             </Button>
           </DialogFooter>
         </form>

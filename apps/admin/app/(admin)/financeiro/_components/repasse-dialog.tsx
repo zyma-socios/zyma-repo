@@ -67,6 +67,9 @@ export function RepasseDialog() {
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Reentrância: o envio deixou de usar `disabled` enquanto a ação corre
+    // (ver o rodapé) — a guarda faz o papel que ele fazia, sem levar o foco.
+    if (isPending) return;
     setErro(null);
 
     if (centavos === null) {
@@ -116,9 +119,18 @@ export function RepasseDialog() {
           ) : null}
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={socioId}>Sócio</Label>
+            {/*
+              ⚠️ `required` NOS DOIS LADOS (WCAG 3.3.2) — gate de acessibilidade
+              do sprint 9. Sem o `*`, quem enxerga só descobre que o campo é
+              obrigatório porque o botão não liga; sem o `aria-required`, quem
+              usa leitor de tela não descobre de jeito nenhum.
+            */}
+            <Label htmlFor={socioId} required>
+              Sócio
+            </Label>
             <Input
               id={socioId}
+              required
               value={socio}
               onChange={(e) => setSocio(e.target.value)}
               maxLength={80}
@@ -127,9 +139,12 @@ export function RepasseDialog() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={valorId}>Valor repassado</Label>
+            <Label htmlFor={valorId} required>
+              Valor repassado
+            </Label>
             <Input
               id={valorId}
+              required
               value={valor}
               onChange={(e) => setValor(e.target.value)}
               placeholder="1.234,56"
@@ -148,10 +163,24 @@ export function RepasseDialog() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={dataId}>Data do repasse</Label>
+            {/*
+              ⚠️ `required` TAMBÉM NAS DATAS, e elas nascem preenchidas.
+              
+              O gate de acessibilidade deixou os três campos de data de fora com
+              o argumento de que campo já preenchido não precisa avisar. Mas ele
+              é limpável: o `<input type="date">` tem o próprio botão de apagar,
+              o formulário é `noValidate`, e o valor vazio chegava ao servidor —
+              que respondia em inglês (B142). A mensagem virou pt-BR e nomeia
+              QUAL das duas datas; o `*` e o `aria-required` são a outra metade,
+              a que avisa ANTES de a pessoa apagar.
+            */}
+            <Label htmlFor={dataId} required>
+              Data do repasse
+            </Label>
             <Input
               id={dataId}
               type="date"
+              required
               value={data}
               onChange={(e) => setData(e.target.value)}
               disabled={isPending}
@@ -171,12 +200,19 @@ export function RepasseDialog() {
           </div>
 
           <DialogFooter>
+            {/*
+              ⚠️ `loading`, NUNCA `disabled={isPending}` (Épico 25, WCAG 2.4.3):
+              `disabled` num botão focado derruba o foco no `<body>` e o
+              "Registrando…" nunca é lido. Ver a nota irmã no
+              `lancamento-dialog.tsx`.
+            */}
             <Button
               type="submit"
               size="md"
-              disabled={isPending || centavos === null || socio.trim().length < 2}
+              loading={isPending}
+              disabled={centavos === null || socio.trim().length < 2}
             >
-              {isPending ? "Registrando…" : "Registrar"}
+              Registrar
             </Button>
           </DialogFooter>
         </form>

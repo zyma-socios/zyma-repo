@@ -302,7 +302,6 @@ describe("StripePaymentAdapter.parseWebhook", () => {
         id: "evt_3",
         object: "event",
         created: CRIADO_EM_S,
-      created: CRIADO_EM_S,
         type: "invoice.payment_failed",
         data: { object: invoice },
       });

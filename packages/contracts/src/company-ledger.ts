@@ -88,8 +88,21 @@ const CentavosSchema = z
  * construção — uma recarga paga em agosto e consumida em setembro pertence a
  * agosto no DFC e a setembro no DRE. Quem lança é obrigado a pensar nas duas,
  * porque só ele sabe qual é qual.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ A MENSAGEM É EM PORTUGUÊS, E NOMEIA QUAL DAS DUAS DATAS.
+ *
+ * As actions do financeiro devolvem `issues[0].message` direto para o usuário —
+ * decisão deliberada, porque as regras aqui são de NEGÓCIO e um "dados
+ * inválidos" genérico deixaria a pessoa adivinhando qual campo recusou. O preço
+ * disso é que TODA mensagem deste arquivo é texto de interface.
+ *
+ * A do Zod não era: campo de data em branco produzia `"Invalid ISO datetime"`,
+ * em inglês, num painel inteiro em português — e sem dizer QUAL data, num
+ * formulário que tem duas.
  */
-const DataSchema = z.string().datetime();
+const dataSchema = (qual: string) =>
+  z.string().datetime({ message: `${qual} inválida — escolha um dia no calendário` });
 
 export const CriarLancamentoSchema = z
   .object({
@@ -99,8 +112,8 @@ export const CriarLancamentoSchema = z
     /** O MOTIVO — pedido explícito do dono para as recargas de IA. */
     description: z.string().trim().max(280).optional(),
     supplier: z.string().trim().max(80).optional(),
-    competenceDate: DataSchema,
-    cashDate: DataSchema,
+    competenceDate: dataSchema("Data do consumo (competência)"),
+    cashDate: dataSchema("Data do pagamento (caixa)"),
   })
   .refine((v) => CATEGORIA_E_RECEITA[v.category] === (v.kind === "RECEITA"), {
     message:
@@ -144,7 +157,7 @@ export type EstornarLancamentoInput = z.infer<typeof EstornarLancamentoSchema>;
 export const RegistrarRepasseSchema = z.object({
   partner: z.string().trim().min(2).max(80),
   amountCents: CentavosSchema,
-  paidAt: DataSchema,
+  paidAt: dataSchema("Data do repasse"),
   note: z.string().trim().max(280).optional(),
 });
 export type RegistrarRepasseInput = z.infer<typeof RegistrarRepasseSchema>;
@@ -152,7 +165,22 @@ export type RegistrarRepasseInput = z.infer<typeof RegistrarRepasseSchema>;
 /* ── Período ──────────────────────────────────────────────────────────── */
 
 /** "2026-08" — o mesmo formato do `UsageCounter`, para os dois casarem. */
-export const PeriodoSchema = z.string().regex(/^\d{4}-\d{2}$/, "use AAAA-MM");
+/**
+ * ⚠️ O MÊS PRECISA EXISTIR NO CALENDÁRIO.
+ *
+ * A primeira versão só conferia o FORMATO, e aceitava `2026-13` e `2026-00`. O
+ * `Date.UTC` não reclama: ele transborda em silêncio, e `2026-13` vira janeiro
+ * de 2027. A tela mostraria um mês com o rótulo de outro, e a trilha
+ * `finance.viewed` gravaria a janela transbordada como se fosse o que foi
+ * pedido. Achado pelo gate de features (B130).
+ */
+export const PeriodoSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}$/, "use AAAA-MM")
+  .refine((v) => {
+    const mes = Number(v.slice(5));
+    return mes >= 1 && mes <= 12;
+  }, "mês inválido — use 01 a 12");
 
 /**
  * O intervalo de um período, em UTC.
@@ -193,6 +221,17 @@ export interface LancamentoParaRelatorio {
 export interface LinhaPorCategoria {
   category: LedgerCategory;
   totalCents: number;
+  /**
+   * ⚠️ RECEITA E CUSTO NA MESMA LISTA PRECISAM DE SINAL.
+   *
+   * A primeira versão somava os dois num `totalCents` só e ordenava por
+   * tamanho — então a maior RECEITA liderava um quadro que o olho lê como lista
+   * de despesas. O total geral estava certo; a leitura, não. É o tipo de erro
+   * que não produz sintoma: ninguém confere um quadro que "faz sentido".
+   *
+   * Achado pelos gates de features e de design, pelos dois caminhos (B131).
+   */
+  kind: LedgerKind;
 }
 
 export interface Relatorio {
@@ -264,12 +303,19 @@ export function montarRelatorio(
 
   let entradasCents = 0;
   let saidasCents = 0;
-  const porCategoria = new Map<LedgerCategory, number>();
+  // A chave é o PAR categoria+natureza: a mesma categoria pode aparecer nos dois
+  // lados (um estorno de assinatura vira custo), e achatar as duas numa linha só
+  // esconderia justamente o caso estranho que alguém precisa ver.
+  const porCategoria = new Map<string, LinhaPorCategoria>();
 
   for (const l of daMoeda) {
     if (l.kind === "RECEITA") entradasCents += l.amountCents;
     else saidasCents += l.amountCents;
-    porCategoria.set(l.category, (porCategoria.get(l.category) ?? 0) + l.amountCents);
+
+    const chave = `${l.kind}:${l.category}`;
+    const atual = porCategoria.get(chave);
+    if (atual) atual.totalCents += l.amountCents;
+    else porCategoria.set(chave, { category: l.category, kind: l.kind, totalCents: l.amountCents });
   }
 
   return {
@@ -278,11 +324,12 @@ export function montarRelatorio(
     entradasCents,
     saidasCents,
     resultadoCents: entradasCents - saidasCents,
-    porCategoria: [...porCategoria.entries()]
-      .map(([category, totalCents]) => ({ category, totalCents }))
-      // Maior primeiro: quem abre um relatório de custo quer saber o que mais
-      // pesa, não o que vem primeiro no alfabeto.
-      .sort((a, b) => b.totalCents - a.totalCents),
+    porCategoria: [...porCategoria.values()].sort(
+      // CUSTO primeiro, e dentro dele o maior no topo: quem abre este quadro
+      // quer saber o que mais pesa. Receita no fim porque ela já está no
+      // "Entrou" acima, e aqui é detalhe — não a manchete.
+      (a, b) => (a.kind === b.kind ? b.totalCents - a.totalCents : a.kind === "CUSTO" ? -1 : 1),
+    ),
     estornadosIgnorados,
     ignoradosPorMoeda,
   };
@@ -338,5 +385,13 @@ export function centavosDeTexto(bruto: string): number | null {
   // "12,5" é doze reais e cinquenta centavos, não doze e cinco.
   const cent = centavos.padEnd(2, "0");
   const total = Number(reais) * 100 + Number(cent);
-  return Number.isSafeInteger(total) ? total : null;
+  if (!Number.isSafeInteger(total)) return null;
+  /*
+   * ⚠️ ZERO É RECUSA, e o docblock acima já prometia isso sem o código cumprir
+   * (B144). Lançamento de R$ 0,00 não existe: o `CentavosSchema` já o rejeita no
+   * servidor, mas devolver `0` aqui fazia a tela mostrar "Vai lançar R$ 0,00"
+   * com o botão habilitado — a pessoa clicava e só então descobria. Recusar na
+   * leitura mantém a prévia e o botão contando a mesma história.
+   */
+  return total > 0 ? total : null;
 }

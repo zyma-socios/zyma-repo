@@ -12,13 +12,26 @@ import {
   type Relatorio,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
+import {
+  StripeAdminError,
+  getStripeMode,
+  listarFaturasPagas,
+} from "@/lib/stripe-admin";
 import { capturarFalha } from "@/lib/observability";
-import { ADMIN_COUPON_WRITE_LIMIT, ADMIN_RATE_LIMIT_MSG, rateLimit } from "@/lib/rate-limit";
+import {
+  ADMIN_COUPON_LIST_LIMIT,
+  ADMIN_COUPON_RECONCILE_LIMIT,
+  ADMIN_COUPON_WRITE_LIMIT,
+  ADMIN_RATE_LIMIT_MSG,
+  rateLimit,
+} from "@/lib/rate-limit";
 import {
   LancamentoJaEstornadoError,
   consumoDeIaNoPeriodo,
   criarLancamento,
   estornarLancamento,
+  importarReceitaDoStripe,
+  inicioDaBuscaDeFaturas,
   readLancamentosDoPeriodo,
   readRepassesDoPeriodo,
   type LancamentoNaTela,
@@ -183,6 +196,85 @@ export async function registrarRepasseAction(
   }
 }
 
+/* ── 9.2 — a receita que vem do Stripe ────────────────────────────────── */
+
+export interface ReceitaSincronizada {
+  criados: number;
+  jaExistiam: number;
+  /** `false` = o teto de páginas cortou a varredura. A tela é obrigada a dizer. */
+  varreduraCompleta: boolean;
+  modo: string;
+}
+
+/**
+ * Traz as faturas PAGAS do Stripe para o livro-caixa (feature 9.2).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ POR QUE ISTO É UM BOTÃO, E NÃO UM WEBHOOK OU UM CRON
+ *
+ * O webhook do `apps/web` existe e trata assinatura; estender ele para gravar
+ * no livro-caixa da EMPRESA misturaria dois domínios que a D68 separou de
+ * propósito — um é por tenant e sob RLS, o outro não tem tenant nenhum. E cron
+ * este projeto não tem: não há CI, e um agendador que ninguém observa é o tipo
+ * de peça que falha em silêncio por seis meses.
+ *
+ * Botão é a escolha honesta enquanto o volume é este: quem abre o mês para
+ * decidir repasse clica antes de olhar, e a data da última importação fica
+ * visível na trilha. Quando virar volume de verdade, aí é decisão nova.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * CLICAR DUAS VEZES É SEGURO, E ISSO NÃO DEPENDE DESTE ARQUIVO
+ *
+ * O que impede a receita de dobrar é o índice único parcial em `externalRef`,
+ * no banco. O teto aqui é contra gastar cota do Stripe à toa — não é a defesa
+ * contra duplicata, e não deve ser confundido com ela.
+ */
+export async function importarReceitaAction(): Promise<AdminActionResult<ReceitaSincronizada>> {
+  const ctx = await requireAdminContext();
+  if (!rateLimit(chave("importar", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT)) {
+    return limiteEstourado();
+  }
+
+  try {
+    /*
+     * A janela começa no último lançamento vindo do Stripe, um dia para trás.
+     * Repetir fatura é gratuito (o índice barra); PERDER uma é receita que some
+     * do relatório sem ninguém notar — e o relatório é o que decide repasse.
+     */
+    const desde = await inicioDaBuscaDeFaturas();
+    const varredura = await listarFaturasPagas(desde);
+
+    const r = await importarReceitaDoStripe({
+      adminUserId: ctx.adminUserId,
+      faturas: varredura.faturas,
+      varreduraCompleta: varredura.varreduraCompleta,
+      modo: getStripeMode(),
+    });
+
+    revalidatePath("/financeiro");
+    return { ok: true, data: { ...r, modo: getStripeMode() } };
+  } catch (error) {
+    /*
+     * A mensagem do Stripe VAI para a tela quando ela nomeia a permissão que
+     * falta (`invoices.read`). Trocá-la por "erro interno" mandaria alguém
+     * caçar no log uma resposta que o próprio erro já dá — é a mesma conclusão
+     * que a suspensão registrou no sprint 8.
+     */
+    if (error instanceof StripeAdminError) {
+      await capturarFalha("[admin] importarReceita falhou no Stripe", error, {
+        kind: error.kind,
+      });
+      return { ok: false, code: "internal", error: error.message };
+    }
+    await capturarFalha("[admin] importarReceita falhou", error);
+    return {
+      ok: false,
+      code: "internal",
+      error: "Não foi possível importar a receita do Stripe. Nenhum lançamento foi criado.",
+    };
+  }
+}
+
 /* ── 9.4 — os dois relatórios e a margem ──────────────────────────────── */
 
 export interface PainelFinanceiro {
@@ -218,6 +310,22 @@ export async function getPainelFinanceiro(
   rawPeriodo: unknown,
 ): Promise<AdminActionResult<PainelFinanceiro>> {
   const ctx = await requireAdminContext();
+  /*
+   * ⚠️ TETO NA LEITURA, e o motivo aqui não é custo de banco.
+   *
+   * Cada abertura grava `finance.viewed` numa tabela APPEND-ONLY. Segurar F5 na
+   * navegação de mês — ou um link em loop — enche a trilha de auditoria com
+   * milhares de linhas idênticas, e trilha inflada é trilha que ninguém lê:
+   * o registro que importa some no meio do ruído. É o mesmo raciocínio que
+   * `ADMIN_COUPON_LIST_LIMIT` usa nas listas do painel (B143).
+   *
+   * O teto é o de LISTA, não o de escrita: navegar entre meses é uso normal, e
+   * dez aberturas em cinco minutos seria apertado demais para quem está
+   * comparando julho com agosto.
+   */
+  if (!rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+    return limiteEstourado();
+  }
 
   const parsed = PeriodoSchema.safeParse(rawPeriodo);
   if (!parsed.success) {

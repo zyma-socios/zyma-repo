@@ -107,6 +107,13 @@ export function LancamentoDialog() {
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    /*
+     * Reentrância: o botão de envio deixou de usar `disabled` enquanto a ação
+     * corre (ver o rodapé), então ele continua clicável — e clicável significa
+     * que este handler pode ser chamado duas vezes. A guarda substitui o
+     * `disabled` no único papel que ele tinha aqui, sem levar o foco junto.
+     */
+    if (isPending) return;
     setErro(null);
 
     if (centavos === null) {
@@ -158,13 +165,19 @@ export function LancamentoDialog() {
           ) : null}
 
           <div className="flex flex-col gap-1.5">
-            <Label id={`${catId}-label`}>Categoria</Label>
+            {/*
+              `htmlFor`, e não `aria-labelledby`: o nome acessível funcionava
+              dos dois jeitos, mas só o `htmlFor` faz o CLIQUE NO RÓTULO abrir o
+              seletor — e deixa de sobrar um `<label>` sem controle associado no
+              HTML. É a forma que o `suspension-dialog.tsx` já usa (B168).
+            */}
+            <Label htmlFor={catId}>Categoria</Label>
             <Select
               value={categoria}
               onValueChange={(v) => setCategoria(v as LedgerCategory)}
               disabled={isPending}
             >
-              <SelectTrigger id={catId} aria-labelledby={`${catId}-label`}>
+              <SelectTrigger id={catId}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -178,9 +191,20 @@ export function LancamentoDialog() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={valorId}>Valor</Label>
+            {/*
+              ⚠️ `required` NOS DOIS LADOS (WCAG 3.3.2) — gate de acessibilidade
+              do sprint 9. O `*` do `<Label required>` avisa quem enxerga; o
+              `required` do campo vira `aria-required` e avisa quem não enxerga.
+              O envio já ficava inerte sem valor, mas "controle desabilitado"
+              não é a mesma informação que "campo obrigatório" — é a mesma
+              conclusão que o `suspension-dialog.tsx` registrou.
+            */}
+            <Label htmlFor={valorId} required>
+              Valor
+            </Label>
             <Input
               id={valorId}
+              required
               value={valor}
               onChange={(e) => setValor(e.target.value)}
               placeholder="1.234,56"
@@ -234,10 +258,24 @@ export function LancamentoDialog() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={caixaId}>Data do pagamento (caixa)</Label>
+            {/*
+              ⚠️ `required` TAMBÉM NAS DATAS, e elas nascem preenchidas.
+              
+              O gate de acessibilidade deixou os três campos de data de fora com
+              o argumento de que campo já preenchido não precisa avisar. Mas ele
+              é limpável: o `<input type="date">` tem o próprio botão de apagar,
+              o formulário é `noValidate`, e o valor vazio chegava ao servidor —
+              que respondia em inglês (B142). A mensagem virou pt-BR e nomeia
+              QUAL das duas datas; o `*` e o `aria-required` são a outra metade,
+              a que avisa ANTES de a pessoa apagar.
+            */}
+            <Label htmlFor={caixaId} required>
+              Data do pagamento (caixa)
+            </Label>
             <Input
               id={caixaId}
               type="date"
+              required
               value={caixa}
               onChange={(e) => setCaixa(e.target.value)}
               disabled={isPending}
@@ -257,10 +295,13 @@ export function LancamentoDialog() {
 
           {!mesmaData ? (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={compId}>Data do consumo (competência)</Label>
+              <Label htmlFor={compId} required>
+                Data do consumo (competência)
+              </Label>
               <Input
                 id={compId}
                 type="date"
+                required
                 value={competencia}
                 onChange={(e) => setCompetencia(e.target.value)}
                 disabled={isPending}
@@ -274,8 +315,17 @@ export function LancamentoDialog() {
           ) : null}
 
           <DialogFooter>
-            <Button type="submit" size="md" disabled={isPending || centavos === null}>
-              {isPending ? "Lançando…" : "Lançar"}
+            {/*
+              ⚠️ `loading`, NUNCA `disabled={isPending}` (Épico 25, WCAG 2.4.3).
+              `disabled` num botão que está com o foco tira o elemento da árvore
+              de acessibilidade e o navegador joga o foco no `<body>`: a pessoa
+              aperta Enter em "Lançar", perde o lugar, e o "Lançando…" nunca é
+              lido. O `loading` do design system anuncia o estado por
+              `aria-busy` + `role="status"` e mantém o foco onde estava — é o
+              padrão que todo o resto do painel já segue.
+            */}
+            <Button type="submit" size="md" loading={isPending} disabled={centavos === null}>
+              Lançar
             </Button>
           </DialogFooter>
         </form>

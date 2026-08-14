@@ -255,7 +255,9 @@ describe("DRE e DFC", () => {
     const dfc = montarRelatorio(tres, "2026-08", "caixa");
 
     expect(dfc.saidasCents).toBe(60_000);
-    expect(dfc.porCategoria).toEqual([{ category: "IA_RECARGA", totalCents: 60_000 }]);
+    expect(dfc.porCategoria).toEqual([
+      { category: "IA_RECARGA", kind: "CUSTO", totalCents: 60_000 },
+    ]);
   });
 
   it("receita menos custo dá o resultado, e ele pode ser NEGATIVO", () => {

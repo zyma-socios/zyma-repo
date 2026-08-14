@@ -77,7 +77,17 @@ export function RelatorioCard({
                   <dt className="break-words text-small text-text-2">
                     {LEDGER_CATEGORY_LABEL[l.category as LedgerCategory]}
                   </dt>
-                  <dd className="text-small tabular-nums text-text">{money(l.totalCents)}</dd>
+                  {/*
+                    ⚠️ O SINAL É O CONSERTO DO B131. Sem ele, receita e custo
+                    apareciam na mesma lista ordenada por tamanho, e a maior
+                    RECEITA liderava um quadro que o olho lê como despesas. O
+                    `+`/`−` é o canal textual; a cor apenas acompanha.
+                  */}
+                  <dd
+                    className={`text-small tabular-nums ${l.kind === "RECEITA" ? "text-primary" : "text-text"}`}
+                  >
+                    {l.kind === "RECEITA" ? "+" : "−"} {money(l.totalCents)}
+                  </dd>
                 </div>
               ))}
             </dl>
