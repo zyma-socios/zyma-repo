@@ -34,16 +34,29 @@ import { money, nomeDoMes } from "@/app/(admin)/financeiro/custos/_components/fo
  */
 
 describe("nomeDoMes com entrada válida", () => {
-  it("formata em português, com a maiúscula só na primeira palavra", () => {
-    expect(nomeDoMes("2026-07")).toBe("Julho de 2026");
-    expect(nomeDoMes("2026-01")).toBe("Janeiro de 2026");
-    expect(nomeDoMes("2026-12")).toBe("Dezembro de 2026");
+  /**
+   * ⚠️ ESTA TRAVA JÁ FIXOU O ERRADO, E POR ISSO ELA EXPLICA DUAS VOLTAS.
+   *
+   * A primeira versão afirmava `toBe("Julho de 2026")` — com maiúscula — e o
+   * gate `conserta-design-ruim` do sprint 12 mediu a consequência (**B309**):
+   * nenhum dos OITO chamadores desta pasta começa frase. Todos dizem "em …",
+   * "desde …", "correção de …", e o resultado na tela era
+   * "desde **O**utubro de 2026".
+   *
+   * A maiúscula tinha vindo do conserto do **B271**, que tirou o `capitalize`
+   * do Tailwind (ele maiusculizava TODA palavra e produzia "Julho **De** 2026")
+   * e a pôs no formatador. Trocou dois defeitos por oito — e travou o novo.
+   *
+   * **Maiúscula é decisão de FRASE, não de dado.** O formatador não sabe onde
+   * vai ser colado; quem sabe é o ponto de uso.
+   */
+  it("devolve o mês em MINÚSCULA — maiúscula é decisão de quem monta a frase", () => {
+    expect(nomeDoMes("2026-07")).toBe("julho de 2026");
+    expect(nomeDoMes("2026-01")).toBe("janeiro de 2026");
+    expect(nomeDoMes("2026-12")).toBe("dezembro de 2026");
   });
 
-  /**
-   * ⚠️ A MAIÚSCULA É AQUI, E NÃO NO CSS (B271). `capitalize` do Tailwind
-   * maiusculiza TODA palavra e produzia "Julho De 2026", com o "De" no meio.
-   */
+  /** A lição do B271 continua valendo: a preposição do meio nunca sobe. */
   it("a preposição do meio fica em minúscula", () => {
     expect(nomeDoMes("2026-07")).toContain(" de ");
     expect(nomeDoMes("2026-07")).not.toContain(" De ");

@@ -26,14 +26,28 @@ export function money(centavos: number): string {
 const MES = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /**
- * AAAA-MM → "Julho de 2026". Devolve o próprio texto quando não parseia.
+ * AAAA-MM → "julho de 2026". Devolve o próprio texto quando não parseia.
  *
- * ⚠️ A MAIÚSCULA É AQUI, E NÃO NO CSS.
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ MINÚSCULA, E O CAMINHO ATÉ AQUI TEM DUAS VOLTAS ERRADAS
  *
- * `capitalize` do Tailwind maiusculiza TODA palavra: "julho de 2026" virava
- * **"Julho De 2026"**, com o "De" no meio. Medido pelo gate de design, não
- * deduzido (B271). Português tem preposição no meio do nome do mês, e nenhuma
- * classe de CSS sabe disso — quem sabe é quem escreve a string.
+ * 1. A tela usava `capitalize` do Tailwind, que maiusculiza TODA palavra:
+ *    "julho de 2026" virava **"Julho De 2026"**, com o "De" no meio. Medido
+ *    pelo gate de design (**B271**) — português tem preposição no meio do nome
+ *    do mês, e nenhuma classe de CSS sabe disso.
+ *
+ * 2. O conserto tirou o CSS e pôs a maiúscula AQUI, no formatador. Trocou dois
+ *    "Julho **De** 2026" por oito "desde **O**utubro de 2026" (**B309**) — e
+ *    ainda travou o errado num teste, que é a forma do B124.
+ *
+ * A régua que fecha as duas: **maiúscula é decisão de FRASE, não de dado.**
+ * Este formatador não sabe onde vai ser colado, e nenhum dos oito chamadores
+ * desta pasta começa frase — todos dizem "em …", "desde …", "correção de …".
+ * Em português, mês no meio de frase é minúsculo.
+ *
+ * Se algum dia um chamador ABRIR frase com o mês, a maiúscula é dele: uma
+ * linha no ponto de uso, onde a informação sobre a frase existe. Pôr aqui é
+ * empurrar essa decisão para oito lugares que não a têm.
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * ⚠️ ENTRADA PARCIAL: ELA CHEGA AQUI, E ANTES DERRUBAVA A TELA (B302)
@@ -72,6 +86,6 @@ export function nomeDoMes(periodo: string): string {
   if (!Number.isInteger(ano) || !Number.isInteger(mes)) return periodo;
   if (ano! < 1000 || mes! < 1 || mes! > 12) return periodo;
 
-  const texto = MES.format(new Date(Date.UTC(ano!, mes! - 1, 1)));
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
+  /* Como o `Intl` devolve: minúsculo, com a preposição no meio. Sem retoque. */
+  return MES.format(new Date(Date.UTC(ano!, mes! - 1, 1)));
 }
