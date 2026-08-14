@@ -1229,9 +1229,14 @@ export async function retomarCobrancaDaAssinatura(input: {
  * cobrada** — o desfecho que a D61 existe para impedir, chegando pela porta que
  * ninguém olhou. O cliente é o único fio que sobra para descobrir qual dos dois é.
  *
- * Devolve a PRIMEIRA ativa. Mais de uma assinatura ativa por cliente não é caso
- * deste produto (uma clínica, um plano), e se acontecer o `varias` avisa em vez de
- * escolher em silêncio.
+ * Devolve a PRIMEIRA que cobra, e sinaliza `varias` quando há mais de uma.
+ *
+ * ⚠️ QUEM DECIDE O QUE FAZER COM `varias` É A ACTION, E ELA RECUSA. Este
+ * docblock dizia "avisa em vez de escolher em silêncio", descrevendo um
+ * comportamento que o B94 derrubou: pausar a primeira e seguir gravava a
+ * suspensão AFIRMANDO que a cobrança parou, enquanto as outras faturavam.
+ * Hoje a suspensão é recusada com o banco intocado. Corrigido em 13/08 (B126) —
+ * o texto tinha sobrevivido ao conserto e descrevia a decisão antiga.
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * ⚠️ O CLIENTE TAMBÉM PODE NÃO EXISTIR — E ISSO NÃO PODE DERRUBAR A SUSPENSÃO

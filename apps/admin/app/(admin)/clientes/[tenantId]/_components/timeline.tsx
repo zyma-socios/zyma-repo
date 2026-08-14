@@ -274,13 +274,48 @@ const formatarData = (d: Date) => DIA.format(d);
  * repetirem em tons opostos.
  *
  * O anel de fundo dá FORMA à gravidade: os dois tons que exigem atenção ganham
- * um círculo preenchido, os outros dois ficam sem. Vira uma diferença de
- * densidade visível em escala de cinza e a 50cm de distância — que é como
- * alguém varre uma lista de trinta linhas.
+ * um círculo preenchido, os outros dois ficam sem.
+ *
+ * ⚠️ E AQUI FICA UMA AFIRMAÇÃO MINHA QUE A MEDIÇÃO NÃO SUSTENTOU. Este
+ * comentário dizia que o anel produz "diferença de densidade visível em escala
+ * de cinza e a 50cm de distância". A re-emissão do gate mediu: o anel fica
+ * entre 1,18:1 e 1,42:1 contra a superfície. Isso é um sussurro, não um sinal —
+ * escrevi uma alegação de percepção sem medir nada, e ela sobreviveu num
+ * comentário que parece autoridade. Ver B123, aberto.
+ *
+ * O que o anel realmente entrega hoje: um segundo canal FRACO, que soma ao
+ * texto (que é o canal que de fato distingue, e é o que satisfaz a WCAG 1.4.1).
+ * Um anel NEUTRO — cinza, com contraste de verdade contra a superfície —
+ * fecharia isso, mas muda pixel e espera aprovação do dono.
+ *
+ * ⚠️ E o anel teve um custo que ninguém previu: ele pinta 16% do tom ATRÁS do
+ * ícone, ou seja, mexeu no fundo dele. `--warning` sobre `--surface` já era
+ * 3,25:1 (margem fina, certificada na primeira emissão do gate); sobre o anel
+ * caiu para 2,76:1 — ABAIXO dos 3:1 da WCAG 1.4.11. Introduzi um defeito de
+ * contraste consertando um defeito de contraste. Daí `text-warning-strong`
+ * abaixo, que é o token que o resto do painel já usa para ícone de aviso — a
+ * linha do tempo é que era a exceção (B122).
+ */
+/*
+ * ⚠️ `atencao` usa `--warning-strong`, NÃO `--warning`, e o motivo é aritmético.
+ *
+ * O anel abaixo pinta 16% do próprio tom atrás do ícone. Isso melhora a
+ * varredura, mas mexe no FUNDO do ícone — e no tema claro derrubou
+ * `--warning` (#b8860b) de 3,25:1 sobre `--surface` para **2,76:1 sobre o
+ * anel**, abaixo dos 3:1 que a WCAG 1.4.11 exige de elemento gráfico que
+ * carrega informação. O anel foi feito justamente para o ícone informar.
+ *
+ * `--warning-strong` devolve **5,02:1 sobre o anel** no claro e não muda nada no
+ * escuro, onde os dois tokens são o mesmo valor (#f0c000) — a conferência de
+ * dark mode feita pelo dono em 13/08 continua valendo byte a byte.
+ *
+ * E este é o token que o resto do painel já usa para ícone de aviso
+ * (`coupons-orfaos.tsx:129`, `announcement-editor.tsx:398`,
+ * `support-table.tsx:123`). A linha do tempo era a exceção.
  */
 const TOM_CLASSE: Record<Tom, string> = {
   neutro: "text-muted",
-  atencao: "text-warning",
+  atencao: "text-warning-strong",
   grave: "text-danger",
   bom: "text-primary",
 };

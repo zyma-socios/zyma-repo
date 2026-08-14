@@ -1,18 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * 🔴 REPRODUÇÃO — A PAGINAÇÃO DA LINHA DO TEMPO PERDE EVENTO NO EMPATE DE DATA.
+ * ✅ TRAVA — A PAGINAÇÃO DA LINHA DO TEMPO NÃO PERDE EVENTO NO EMPATE DE DATA.
  * Sprint 10, feature 10.2, acceptance criterion "Nenhum teto silencioso: a
  * janela é declarada e a aba diz quando há mais". Escrito pelo gate
- * `testar-sistema:features` (13/08/2026).
+ * `testar-sistema:features` (13/08/2026) como REPRODUÇÃO; virou trava com o
+ * conserto do B90, no mesmo dia.
  *
- * ⚠️ ESTE ARQUIVO NASCE VERMELHO, DE PROPÓSITO. Ele prova que o defeito
- * reproduz; quando o coder consertar, ele fica verde e vira a trava permanente.
- * Não o marque como `skip` — a régua do projeto é "prova que reproduz, prova
- * que consertou".
+ * ⚠️ ESTE CABEÇALHO JÁ MENTIU, E A MENTIRA DUROU UM DIA. Ele dizia "NASCE
+ * VERMELHO, de propósito" e os testes se chamavam "o gêmeo SOME entre as duas
+ * páginas" — depois de o defeito estar consertado e o arquivo estar VERDE. Os
+ * corpos foram atualizados no conserto; os nomes e o cabeçalho, não.
+ *
+ * É a família do B100 pela porta oposta. O B100 afirmava um conserto que não
+ * existia; isto afirmava um defeito que não existe mais. E esta é a versão
+ * PIOR: mentira contra o produto faz alguém investigar e descobrir; mentira A
+ * FAVOR fica verde, e ninguém desconfia de verde. Achado pela re-emissão do
+ * gate `testar-sistema:falhas` — ver B124.
+ *
+ * A régua que sobra disto: quando um teste de reprodução vira trava, o NOME
+ * muda junto com o corpo. Nome de teste é documentação executável, e
+ * documentação que descreve o mundo errado é pior que documentação nenhuma.
  *
  * ─────────────────────────────────────────────────────────────────────────
- * O DEFEITO, EM TRÊS PASSOS
+ * O DEFEITO QUE ESTE ARQUIVO IMPEDE DE VOLTAR, EM TRÊS PASSOS
  *
  * 1. `readClientTimeline` ordena o merge por data e DESEMPATA POR `id`, e o
  *    comentário no código diz por quê: "dois eventos no mesmo milissegundo (um
@@ -200,7 +211,7 @@ describe("linha do tempo — paginação com empate de data (Sprint 10, 10.2)", 
    * 🔴 O DEFEITO. Dois eventos do MESMO webhook (mesmo instante) caem na borda:
    * um é o 25º, o outro seria o 26º. A página 2 pede `< T` e o gêmeo evapora.
    */
-  it("empate NA BORDA: o evento gêmeo do 25º some entre as duas páginas", async () => {
+  it("empate NA BORDA: o gêmeo do 25º aparece na página 2 — não some", async () => {
     // 24 eventos mais recentes, distintos.
     for (let i = 0; i < 24; i++) h.assinatura.push(evento(`novo${i}`, BASE - i * 1000));
     // O par simultâneo — um webhook que mudou assentos E plano no mesmo instante.
@@ -233,7 +244,7 @@ describe("linha do tempo — paginação com empate de data (Sprint 10, 10.2)", 
    * mesmo instante. É o caso real de uma suspensão cuja reativação dispara
    * webhook de status no mesmo segundo.
    */
-  it("empate na borda ENTRE FONTES diferentes some do mesmo jeito", async () => {
+  it("empate na borda ENTRE FONTES diferentes também não perde nada", async () => {
     for (let i = 0; i < 24; i++) h.assinatura.push(evento(`novo${i}`, BASE - i * 1000));
     const T = BASE - 24 * 1000;
     h.assinatura.push(evento("doStripe", T));
