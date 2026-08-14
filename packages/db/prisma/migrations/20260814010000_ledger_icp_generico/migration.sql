@@ -1,0 +1,34 @@
+-- ============================================================================
+-- A categoria de certificado digital deixa de nomear o fornecedor (14/08/2026).
+-- ============================================================================
+--
+-- SQL escrito à MÃO, pelo mesmo motivo das anteriores: o `migrate diff` recusa
+-- a URL desta conexão (Accelerate), e apontar shadow database é proibido por
+-- hook desde 07/08/2026.
+--
+-- ── POR QUE RENOMEAR ──
+--
+-- `ICP_BRY` carregava o nome de UM fornecedor dentro de uma categoria de
+-- despesa. Decisão do dono em 14/08/2026: o contrato provavelmente fecha com
+-- outro PSC, e pode mudar de novo. Categoria de livro-caixa descreve a NATUREZA
+-- do gasto — "crédito de assinatura digital" —, não de quem se comprou: trocar
+-- de fornecedor não pode obrigar a mexer no enum, e menos ainda partir o
+-- histórico em duas categorias que ninguém soma junto.
+--
+-- Quem o gasto foi PAGO A continua registrado, no campo `supplier` de cada
+-- lançamento. É lá que o nome do fornecedor pertence: texto por linha, que muda
+-- quando a vida muda, e não vocabulário fechado do banco.
+--
+-- ── POR QUE `RENAME VALUE` E NÃO UM VALOR NOVO ──
+--
+-- `RENAME VALUE` preserva as linhas existentes: o mesmo gasto continua na mesma
+-- categoria, com outro nome. Criar `ICP` e deprecar `ICP_BRY` deixaria o
+-- histórico dividido entre dois rótulos que somam a mesma coisa — exatamente o
+-- que a categoria fechada existe para evitar.
+--
+-- ⚠️ Se esta migration rodar em um banco onde `ICP_BRY` já não existe (porque
+-- alguém aplicou fora de ordem), o `ALTER TYPE` falha. É o comportamento certo:
+-- renomear valor de enum é operação que precisa saber o que está renomeando.
+-- ----------------------------------------------------------------------------
+
+ALTER TYPE "LedgerCategory" RENAME VALUE 'ICP_BRY' TO 'ICP';

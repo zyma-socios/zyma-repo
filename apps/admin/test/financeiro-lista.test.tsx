@@ -318,9 +318,9 @@ describe("mês sem lançamento", () => {
 
 describe("vocabulário", () => {
   it("a categoria sai por RÓTULO, nunca pelo código do enum", () => {
-    render(<ListaDeLancamentos lancamentos={[lanc({ category: "ICP_BRY" })]} />);
+    render(<ListaDeLancamentos lancamentos={[lanc({ category: "ICP" })]} />);
 
-    expect(screen.getByText("Crédito de assinatura ICP (BRy)")).toBeDefined();
-    expect(screen.queryByText("ICP_BRY")).toBeNull();
+    expect(screen.getByText("Crédito de assinatura digital")).toBeDefined();
+    expect(screen.queryByText("ICP")).toBeNull();
   });
 });

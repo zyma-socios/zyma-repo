@@ -1946,8 +1946,13 @@ model CompanyLedgerEntry {
   /// `AdminAuditLog`, esta tabela não é append-only imutável e não guarda dado
   /// de paciente; é o livro-caixa da própria empresa.
   description String?
-  /// Fornecedor (Anthropic, BRy, Neon…). Texto: a lista muda mais rápido que
-  /// uma migration, e errar o nome aqui não quebra nada.
+  /// Fornecedor (Anthropic, Neon, Vercel…) — ou o CLIENTE, quando o lançamento
+  /// é receita de contrato fechado fora do Stripe.
+  ///
+  /// Texto livre, e é aqui que o NOME DO FORNECEDOR pertence: a lista muda mais
+  /// rápido que uma migration, e errar o nome numa linha não quebra nada. Foi
+  /// por isso que a categoria de certificado digital parou de se chamar pelo
+  /// PSC contratado — natureza do gasto no enum, fornecedor no texto.
   supplier String?
 
   /// DRE — quando o serviço foi consumido.
@@ -2002,8 +2007,13 @@ enum LedgerCategory {
   CONTRATO_DIRETO
   /// Recarga de crédito de IA — o caso que originou o modelo.
   IA_RECARGA
-  /// Crédito de assinatura ICP-Brasil (BRy).
-  ICP_BRY
+  /// Crédito de assinatura digital ICP-Brasil.
+  ///
+  /// ⚠️ SEM NOME DE FORNECEDOR, de propósito (14/08/2026). A categoria descreve
+  /// a NATUREZA do gasto; quem recebeu o dinheiro vive no `supplier` de cada
+  /// lançamento. Trocar de PSC não pode obrigar a mexer no enum nem partir o
+  /// histórico em duas categorias que somam a mesma coisa.
+  ICP
   INFRAESTRUTURA
   DOMINIO
   FERRAMENTA

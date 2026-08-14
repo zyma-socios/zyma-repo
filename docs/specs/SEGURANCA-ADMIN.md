@@ -156,9 +156,25 @@ Em dev a `STRIPE_ADMIN_RESTRICTED_KEY` aponta, **por decisão do founder**, para
 equivalente Stripe da role de banco: **owner em dev → escopo mínimo em prod**.
 
 **Antes de expor o Admin a produção** (ou de dar a ele qualquer chave `live`):
-1. Criar no dashboard do Stripe uma **restricted key** com permissão de escrita
-   **só** em `Prices`, `Products` e `Subscription Schedules` — nada de Customers,
-   Charges, Payouts, webhooks, refunds. É o least-privilege que o D8 exige.
+1. Criar no dashboard do Stripe uma **restricted key** com o escopo MÍNIMO que
+   o painel usa hoje — nada além disto, e nada de Customers, Charges, Payouts,
+   webhooks ou refunds. É o least-privilege que o D8 exige.
+
+   | Escopo | Nível | Quem usa | Desde |
+   |---|---|---|---|
+   | `Prices`, `Products`, `Subscription Schedules` | **write** | planos e preços | sprint 6 (D8) |
+   | `Subscriptions` | **write** | suspender e reativar clínica | sprint 8 (B80) |
+   | `Invoices` | **read** | importar a receita das faturas pagas | sprint 9 (D68) |
+
+   ⚠️ **`Invoices` é LEITURA, e só.** `listarFaturasPagas` não usa `expand`, então
+   nenhuma leitura de `Customer` acontece por tabela — dar `Customers` junto seria
+   escopo que ninguém pediu. E escrita em `Invoices` não existe no código: o
+   painel lê faturas, nunca emite nem altera.
+
+   ⚠️ **As duas primeiras linhas ainda NÃO estão configuradas** na conta real (o
+   cadastro de CNPJ está em andamento). Enquanto não estiverem, as duas operações
+   falham NOMEANDO a permissão que falta — comportamento correto, mas nenhuma
+   suspensão real acontece e nenhuma receita entra no livro-caixa.
 2. Apontar `STRIPE_ADMIN_RESTRICTED_KEY` de produção para essa chave. O código já
    lê **essa env** (nunca a `STRIPE_SECRET_KEY` do web) — a troca é só de valor.
 3. Enquanto a chave for a `sk_test_` completa, o **AC "key sem a permissão certa

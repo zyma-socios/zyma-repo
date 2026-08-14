@@ -77,7 +77,7 @@ describe("valor", () => {
 
 describe("categoria e natureza precisam combinar", () => {
   it("custo com categoria de custo passa", () => {
-    for (const c of ["IA_RECARGA", "ICP_BRY", "INFRAESTRUTURA", "DOMINIO", "FERRAMENTA", "IMPOSTO", "OUTRO"] as const) {
+    for (const c of ["IA_RECARGA", "ICP", "INFRAESTRUTURA", "DOMINIO", "FERRAMENTA", "IMPOSTO", "OUTRO"] as const) {
       expect(criar({ kind: "CUSTO", category: c }).success, c).toBe(true);
     }
   });

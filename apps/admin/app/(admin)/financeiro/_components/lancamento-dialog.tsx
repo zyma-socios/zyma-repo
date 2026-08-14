@@ -345,7 +345,7 @@ export function LancamentoDialog() {
               id={contraId}
               value={contraparte}
               onChange={(e) => setContraparte(e.target.value)}
-              placeholder={eReceita ? "Clínica São Lucas" : "Anthropic, BRy, Neon…"}
+              placeholder={eReceita ? "Clínica São Lucas" : "Anthropic, Neon, Vercel…"}
               maxLength={80}
               aria-busy={isPending}
             />
