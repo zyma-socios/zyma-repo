@@ -49,6 +49,12 @@ interface AssinaturaFalsa {
   billingInterval: string | null;
   extraSeatItemId: string | null;
   cancelAtPeriodEnd: boolean;
+  /**
+   * O relógio do conserto do B116/B117: o `event.created` do último evento
+   * APLICADO. O dublê precisa dele porque ele entra no `where` da escrita — um
+   * dublê sem o campo aceitaria qualquer gravação e mediria o mundo antigo.
+   */
+  lastStripeEventAt: Date | null;
 }
 
 interface EventoDaLinhaDoTempo {
@@ -173,21 +179,59 @@ vi.mock("@repo/db", () => {
         }
         return achada ? { ...achada } : null;
       },
-      upsert: async ({
+      create: async ({ data }: { data: AssinaturaFalsa }) => {
+        escrever(pendentes, () => estado.assinaturas.push({ ...data }));
+        return data;
+      },
+      /*
+       * ⚠️ O `where` É HONRADO, e é isso que o dublê tem de medir.
+       *
+       * O conserto do B116 é um compare-and-swap: a escrita só vale se o
+       * `lastStripeEventAt` continuar sendo o que este fluxo LEU. Um dublê que
+       * ignorasse o `where` gravaria sempre, devolveria `count: 1`, e o teste
+       * daria verde sobre um código sem trava nenhuma.
+       *
+       * ⚠️ E a comparação acontece na hora de APLICAR (dentro do `escrever`),
+       * não na hora de enfileirar: dentro de transação as operações ficam
+       * pendentes até o commit, e comparar cedo mediria um estado que ainda não
+       * é o do commit — que é exatamente a corrida em questão.
+       */
+      updateMany: async ({
         where,
-        create,
-        update,
+        data,
       }: {
-        where: { tenantId: string };
-        create: AssinaturaFalsa;
-        update: Partial<AssinaturaFalsa>;
+        where: { tenantId: string; lastStripeEventAt: Date | null };
+        data: Partial<AssinaturaFalsa>;
       }) => {
+        /*
+         * ⚠️ A COMPARAÇÃO É AVALIADA AGORA; só a ESCRITA é enfileirada.
+         *
+         * A primeira versão deste dublê avaliava tudo dentro do `escrever`, e
+         * como as operações ficam pendentes até o commit, o `count` voltava
+         * zero SEMPRE — o webhook concluía que tinha perdido a corrida em toda
+         * entrega, inclusive nas solitárias.
+         *
+         * Avaliar na hora é o que o Postgres faz: sob READ COMMITTED, o `where`
+         * de um `UPDATE` enxerga o que já foi COMMITADO por outras transações
+         * no instante em que a instrução roda. No entrelaçamento do teste, o
+         * worker B commita inteiro antes de A chegar aqui — então A precisa
+         * enxergar o relógio de B e perder. É exatamente isso que se quer medir.
+         */
+        const i = estado.assinaturas.findIndex((s) => s.tenantId === where.tenantId);
+        if (i < 0) return { count: 0 };
+        const atual = estado.assinaturas[i]!.lastStripeEventAt;
+        const esperado = where.lastStripeEventAt;
+        const casa =
+          atual === null || esperado === null
+            ? atual === esperado
+            : atual.getTime() === esperado.getTime();
+        if (!casa) return { count: 0 };
+
         escrever(pendentes, () => {
-          const i = estado.assinaturas.findIndex((s) => s.tenantId === where.tenantId);
-          if (i < 0) estado.assinaturas.push({ ...create });
-          else estado.assinaturas[i] = { ...estado.assinaturas[i]!, ...update };
+          const j = estado.assinaturas.findIndex((s) => s.tenantId === where.tenantId);
+          if (j >= 0) estado.assinaturas[j] = { ...estado.assinaturas[j]!, ...data };
         });
-        return create;
+        return { count: 1 };
       },
       deleteMany: async () => ({ count: 0 }),
     },
@@ -298,6 +342,9 @@ function semearAssinatura(over: Partial<AssinaturaFalsa> = {}) {
     billingInterval: "month",
     extraSeatItemId: null,
     cancelAtPeriodEnd: false,
+    // Assinatura semeada nunca aplicou evento — é o estado das linhas que já
+    // existiam quando a coluna nasceu (a migration é aditiva e nullable).
+    lastStripeEventAt: null,
     ...over,
   });
 }
@@ -376,7 +423,7 @@ describe("1. Reentrega do MESMO evento não duplica a memória", () => {
  * docs/BUGS.md: comparação em memória entre leitura e escrita.
  * ══════════════════════════════════════════════════════════════════════════ */
 
-describe("2. ACHADO S10-B: dois eventos concorrentes derivam do mesmo estado", () => {
+describe("2. S10-B fechado: dois eventos concorrentes, um só vence", () => {
   /**
    * Entrelaça de verdade: o worker A para logo depois de ler o `anterior`, o
    * worker B roda inteiro, e só então A segue e commita.
@@ -400,23 +447,30 @@ describe("2. ACHADO S10-B: dois eventos concorrentes derivam do mesmo estado", (
     return a;
   }
 
-  it("os dois eventos são aceitos — nenhum erro aparece para o Stripe", async () => {
+  it("o PERDEDOR da corrida recebe 500 — para o Stripe reentregar", async () => {
     const a = await doisWorkersEntrelacados();
-    expect(a.status).toBe(200);
-    expect(linhaDoTempo()).toHaveLength(2);
+
+    /*
+     * 500 aqui é o desenho funcionando, não falha. O worker A leu o estado
+     * antes de B gravar; quando foi escrever, o relógio já era outro e o
+     * compare-and-swap recusou. Responder 200 perderia o evento em silêncio —
+     * o 500 é a única resposta que faz o Stripe tentar de novo, e na segunda
+     * passada A lê o estado fresco.
+     */
+    expect(a.status).toBe(500);
+    expect(await a.json()).toMatchObject({ retry: true });
   });
 
-  it("⚠️ os DOIS partem de `2`: o segundo não enxergou o primeiro", async () => {
+  it("só o VENCEDOR grava — nada de dois fatos partindo do mesmo valor", async () => {
     await doisWorkersEntrelacados();
 
     const assentos = linhaDoTempo().filter((e) => e.kind === "ASSENTOS_ALTERADOS");
-    expect(assentos.map((e) => [e.fromQuantity, e.toQuantity])).toEqual([
-      [2, 4],
-      [2, 3],
-    ]);
+    // Antes eram DOIS, ambos saindo de 2 (`[2,4]` e `[2,3]`), quando a
+    // realidade foi 2→3→4. Agora só o de B entra; o de A volta pela reentrega.
+    expect(assentos.map((e) => [e.fromQuantity, e.toQuantity])).toEqual([[2, 4]]);
   });
 
-  it.fails(
+  it(
     "S10-B: a cadeia de assentos é contínua (o `to` de um é o `from` do seguinte)",
     async () => {
       await doisWorkersEntrelacados();
@@ -431,11 +485,15 @@ describe("2. ACHADO S10-B: dois eventos concorrentes derivam do mesmo estado", (
     },
   );
 
-  it("⚠️ e a `Subscription` fica com o valor de quem commitou por ÚLTIMO, não com o mais novo", async () => {
+  it("e a `Subscription` fica com o valor do evento mais NOVO", async () => {
     await doisWorkersEntrelacados();
-    // O evento mais NOVO (evt_B, 4 assentos) commitou primeiro; o mais velho
-    // (evt_A, 3) sobrescreveu depois. O gate de acesso passa a decidir por 3.
-    expect(assinaturaAtual().quantity).toBe(3);
+    /*
+     * ⚠️ ESTE É O ESTRAGO QUE NÃO ERA SOBRE A ABA. Antes, o evento mais velho
+     * (evt_A, 3 assentos) sobrescrevia o mais novo (evt_B, 4) porque commitava
+     * depois — e quem lê `quantity` é o GATE DE ACESSO. A clínica pagava por 4
+     * assentos e o produto liberava 3.
+     */
+    expect(assinaturaAtual().quantity).toBe(4);
   });
 });
 
@@ -450,7 +508,7 @@ describe("2. ACHADO S10-B: dois eventos concorrentes derivam do mesmo estado", (
  * derivado descreve o caminho INVERSO, datado na terça.
  * ══════════════════════════════════════════════════════════════════════════ */
 
-describe("3. ACHADO S10-C: o evento atrasado conta a história ao contrário", () => {
+describe("3. S10-C fechado: o evento atrasado é descartado, não invertido", () => {
   /** Terça: 2 → 3 assentos. Sexta: 3 → 5. O de terça chega DEPOIS. */
   async function forDeOrdem() {
     semearAssinatura({ quantity: 2 });
@@ -469,19 +527,26 @@ describe("3. ACHADO S10-C: o evento atrasado conta a história ao contrário", (
     await entregar(terca);
   }
 
-  it("o evento atrasado é aceito e datado pelo FATO, não pelo processamento", async () => {
+  /**
+   * ⚠️ DESCARTAR É A RESPOSTA CERTA, e vale dizer por quê.
+   *
+   * Não dá para reconstruir um fato que chegou fora de ordem: o snapshot de
+   * terça descreve um mundo que já não existe, e compará-lo com o de hoje só
+   * produz o caminho inverso. O que dá para fazer é não INVENTAR outro no
+   * lugar — e registrar que houve descarte, para ninguém procurar depois por
+   * que aquele evento não aparece.
+   */
+  it("o evento atrasado NÃO vira linha na aba", async () => {
     await forDeOrdem();
-    const atrasado = linhaDoTempo().find((e) => e.stripeEventId === "evt_terca")!;
-    expect(atrasado.occurredAt).toEqual(emT(0));
+    expect(linhaDoTempo().find((e) => e.stripeEventId === "evt_terca")).toBeUndefined();
   });
 
-  it("⚠️ mas ele foi derivado contra o estado de SEXTA: a linha diz 5 → 3 na terça", async () => {
+  it("e o descarte é REGISTRADO — não some em silêncio", async () => {
     await forDeOrdem();
-    const atrasado = linhaDoTempo().find((e) => e.stripeEventId === "evt_terca")!;
-    expect([atrasado.fromQuantity, atrasado.toQuantity]).toEqual([5, 3]);
+    expect(h.db.auditoria.map((a) => a.action)).toContain("subscription.stale_event_ignored");
   });
 
-  it.fails("S10-C: a leitura cronológica da aba não inverte a realidade", async () => {
+  it("S10-C: a leitura cronológica da aba não inverte a realidade", async () => {
     await forDeOrdem();
 
     const cronologica = linhaDoTempo()
@@ -493,12 +558,15 @@ describe("3. ACHADO S10-C: o evento atrasado conta a história ao contrário", (
     expect(cronologica[0]!.fromQuantity).toBe(2);
   });
 
-  it("⚠️ a `Subscription` também retrocede — o payload velho sobrescreve o novo", async () => {
+  it("e a `Subscription` NÃO retrocede", async () => {
     await forDeOrdem();
-    expect(assinaturaAtual().quantity).toBe(3);
+    // O estrago que não era sobre a aba: `quantity` é o que o gate de acesso
+    // lê. Antes, o payload de terça derrubava a clínica de 5 para 3 assentos —
+    // tirando acesso de quem tinha pago.
+    expect(assinaturaAtual().quantity).toBe(5);
   });
 
-  it("o mesmo vale para o STATUS: cancelamento antigo reabre o que já tinha mudado", async () => {
+  it("o mesmo vale para o STATUS: evento antigo não reabre o que já mudou", async () => {
     semearAssinatura({ status: "ACTIVE" });
     await entregar(
       evento({ id: "evt_novo", criadoEm: emT(1000), subscription: snapshot({ status: "PAST_DUE" }) }),
@@ -507,12 +575,10 @@ describe("3. ACHADO S10-C: o evento atrasado conta a história ao contrário", (
       evento({ id: "evt_velho", criadoEm: emT(0), subscription: snapshot({ status: "ACTIVE" }) }),
     );
 
-    expect(assinaturaAtual().status).toBe("ACTIVE");
+    // O status fica no do evento MAIS NOVO, e a aba registra uma mudança só.
+    expect(assinaturaAtual().status).toBe("PAST_DUE");
     const status = linhaDoTempo().filter((e) => e.kind === "STATUS_ALTERADO");
-    expect(status.map((e) => [e.fromStatus, e.toStatus])).toEqual([
-      ["ACTIVE", "PAST_DUE"],
-      ["PAST_DUE", "ACTIVE"],
-    ]);
+    expect(status.map((e) => [e.fromStatus, e.toStatus])).toEqual([["ACTIVE", "PAST_DUE"]]);
   });
 });
 

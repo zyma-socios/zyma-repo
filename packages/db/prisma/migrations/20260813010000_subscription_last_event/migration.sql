@@ -1,0 +1,30 @@
+-- ============================================================================
+-- `Subscription.lastStripeEventAt` — o relógio que ordena o webhook (B116/B117).
+-- ============================================================================
+--
+-- Aditiva e nullable: nenhuma linha existente precisa de valor, e a primeira
+-- escrita de cada assinatura o preenche. `NULL` significa "nunca apliquei
+-- evento nesta linha", que é exatamente o estado das assinaturas de hoje.
+--
+-- ── O QUE ELE CONSERTA ──
+--
+-- O webhook aplicava o snapshot do Stripe sem perguntar se era a informação
+-- mais NOVA que já tinha visto. Dois desfechos, os dois medidos com
+-- entrelaçamento real em teste:
+--
+--   • dois eventos simultâneos liam o mesmo estado anterior e gravavam dois
+--     fatos partindo do mesmo valor (2→3 e 2→4, quando a realidade foi
+--     2→3→4), com a `quantity` terminando no de quem commitou por último;
+--   • um evento atrasado (o Stripe reentrega por até 3 dias) era comparado
+--     contra o estado de HOJE e escrevia o caminho inverso ("5 → 3", datado na
+--     terça), fazendo a `quantity` RETROCEDER.
+--
+-- O segundo é o pior, e não é sobre a linha do tempo: quem lê `quantity` é o
+-- gate de acesso. Payload velho sobrescrevendo o novo tira assento de quem
+-- pagou.
+--
+-- ⚠️ SEM ÍNDICE, de propósito. A coluna nunca é filtro de busca: ela aparece no
+-- `where` de um `updateMany` que já casa por `tenantId`, que é único nesta
+-- tabela. Índice aqui só custaria escrita.
+-- ----------------------------------------------------------------------------
+ALTER TABLE "Subscription" ADD COLUMN "lastStripeEventAt" TIMESTAMP(3);

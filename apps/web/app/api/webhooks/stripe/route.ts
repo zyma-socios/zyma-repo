@@ -22,6 +22,21 @@ export const runtime = "nodejs";
  * e responde 200 sem duplicar efeito. E-mails saem APÓS o commit
  * (best-effort) — nunca dentro da transação.
  */
+/**
+ * Perdemos a corrida: outro worker aplicou um evento nesta assinatura entre a
+ * nossa leitura e a nossa escrita (B116).
+ *
+ * Vira 500 DE PROPÓSITO. É a única resposta que faz o Stripe reentregar — e na
+ * reentrega este mesmo código lê o estado fresco e ou aplica certo, ou descarta
+ * por ser velho. Responder 200 aqui perderia o evento em silêncio.
+ */
+class CorridaNoWebhookError extends Error {
+  constructor(tenantId: string, eventId: string) {
+    super(`Corrida no webhook: ${eventId} perdeu para outro evento em ${tenantId}.`);
+    this.name = "CorridaNoWebhookError";
+  }
+}
+
 export async function POST(req: NextRequest) {
   if (!billingProviders.stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
     return NextResponse.json({ error: "stripe_not_configured" }, { status: 503 });
@@ -93,43 +108,112 @@ export async function POST(req: NextRequest) {
       previousStatus = existing?.status ?? null;
 
       await tx.stripeEvent.create({ data: { id: event.id, type: event.type } });
-      await tx.subscription.upsert({
-        where: { tenantId },
-        create: {
-          tenantId,
-          stripeCustomerId: snapshot.stripeCustomerId,
-          stripeSubId: snapshot.stripeSubId,
-          status: snapshot.status,
-          priceId: snapshot.priceId ?? "desconhecido",
-          quantity: snapshot.quantity ?? 1,
-          currentPeriodEnd: snapshot.currentPeriodEnd,
-          plan: snapshot.plan,
-          billingInterval: snapshot.billingInterval,
-          extraSeatItemId: snapshot.extraSeatItemId,
-          cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
-        },
-        update: {
-          stripeCustomerId: snapshot.stripeCustomerId,
-          stripeSubId: snapshot.stripeSubId,
-          status: snapshot.status,
-          ...(snapshot.priceId ? { priceId: snapshot.priceId } : {}),
-          ...(snapshot.quantity ? { quantity: snapshot.quantity } : {}),
-          currentPeriodEnd: snapshot.currentPeriodEnd,
-          // D9.2: `plan`/`billingInterval` vêm de `classifyItems`/`resolvePriceRef`
-          // (catálogo `PlanPricing` com cache de processo). Um miss TRANSITÓRIO do
-          // cache (ex.: instância com snapshot velho logo após uma edição de preço)
-          // devolveria `plan:null` — e sobrescrever aqui APAGARIA o plano correto
-          // que o `startCheckout` já gravou (INCOMPLETE com `plan: planId`). Só
-          // sobrescreve quando o snapshot REALMENTE resolveu um plano; caso null,
-          // preserva o que já está (fail-closed sem destruir dado bom). Assinatura
-          // legada per-seat tem plano null legítimo e assim continua null.
-          ...(snapshot.plan
-            ? { plan: snapshot.plan, billingInterval: snapshot.billingInterval }
-            : {}),
-          extraSeatItemId: snapshot.extraSeatItemId,
-          cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
-        },
-      });
+
+      /*
+       * ═══════════════════════════════════════════════════════════════════
+       * ⚠️ EVENTO VELHO NÃO SOBRESCREVE ESTADO NOVO (B117).
+       *
+       * O Stripe reentrega por até TRÊS DIAS. Um aviso de terça chegando na
+       * sexta traz um snapshot de terça — e até aqui o código o aplicava
+       * contra o estado de SEXTA. Dois estragos de uma vez: a linha do tempo
+       * ganhava um fato invertido ("5 → 3", datado na terça) e a `quantity`
+       * RETROCEDIA.
+       *
+       * O segundo é o pior, e não é sobre a aba: quem lê `quantity` é o gate
+       * de acesso. Payload velho sobrescrevendo o novo tira assento de quem
+       * pagou.
+       *
+       * Descartar É a resposta certa. Não dá para reconstruir um fato que
+       * chegou fora de ordem — o que dá é não INVENTAR outro no lugar. O
+       * `StripeEvent` já foi gravado acima, então o Stripe para de reentregar;
+       * e a `auditLog` registra o descarte, para ninguém procurar depois por
+       * que aquele evento não aparece em lugar nenhum.
+       * ═══════════════════════════════════════════════════════════════════
+       */
+      if (existing?.lastStripeEventAt && event.criadoEm <= existing.lastStripeEventAt) {
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            action: "subscription.stale_event_ignored",
+            metadata: {
+              eventId: event.id,
+              type: event.type,
+              eventoEm: event.criadoEm.toISOString(),
+              ultimoAplicadoEm: existing.lastStripeEventAt.toISOString(),
+            },
+          },
+        });
+        return;
+      }
+      /*
+       * ═══════════════════════════════════════════════════════════════════
+       * ⚠️ COMPARE-AND-SWAP NO RELÓGIO (B116) — E A PRÉ-CONDIÇÃO É O `where`.
+       *
+       * Dois eventos simultâneos liam o mesmo `existing` antes de qualquer um
+       * gravar (READ COMMITTED, sem lock) e escreviam dois fatos partindo do
+       * MESMO valor: 2→3 e 2→4, quando a realidade foi 2→3→4. Pior, a
+       * `quantity` terminava com o valor de quem commitou por ÚLTIMO — o
+       * evento mais velho vencendo o mais novo.
+       *
+       * O `where` casa pelo `lastStripeEventAt` que ESTE fluxo leu. Se outro
+       * worker aplicou alguma coisa nesse meio-tempo, o relógio mudou, nenhuma
+       * linha casa, e a transação inteira é revertida — incluindo o
+       * `StripeEvent`. O Stripe reentrega, e na segunda passada este mesmo
+       * código lê o estado fresco e ou aplica certo, ou cai na guarda de
+       * evento velho acima. Perder a corrida vira 500 de propósito: é a única
+       * resposta que faz o Stripe tentar de novo.
+       *
+       * ⚠️ TIRAR `lastStripeEventAt` DO `where` DESFAZ O CONSERTO e não deixa
+       * nada vermelho — o `data` continuaria gravando o relógio, e o código
+       * pareceria certo. É por isso que este comentário existe.
+       *
+       * `upsert` não serve aqui: ele não aceita pré-condição no `where` além
+       * da chave única. Por isso a criação e a atualização foram separadas.
+       * ═══════════════════════════════════════════════════════════════════
+       */
+      if (existing) {
+        const aplicou = await tx.subscription.updateMany({
+          where: { tenantId, lastStripeEventAt: existing.lastStripeEventAt },
+          data: {
+            stripeCustomerId: snapshot.stripeCustomerId,
+            stripeSubId: snapshot.stripeSubId,
+            status: snapshot.status,
+            ...(snapshot.priceId ? { priceId: snapshot.priceId } : {}),
+            ...(snapshot.quantity ? { quantity: snapshot.quantity } : {}),
+            currentPeriodEnd: snapshot.currentPeriodEnd,
+            // D9.2: `plan`/`billingInterval` vêm de `classifyItems`/`resolvePriceRef`
+            // (catálogo `PlanPricing` com cache de processo). Um miss TRANSITÓRIO do
+            // cache devolveria `plan:null` — e sobrescrever aqui APAGARIA o plano
+            // correto que o `startCheckout` já gravou. Só sobrescreve quando o
+            // snapshot REALMENTE resolveu um plano.
+            ...(snapshot.plan
+              ? { plan: snapshot.plan, billingInterval: snapshot.billingInterval }
+              : {}),
+            extraSeatItemId: snapshot.extraSeatItemId,
+            cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
+            lastStripeEventAt: event.criadoEm,
+          },
+        });
+        if (aplicou.count === 0) throw new CorridaNoWebhookError(tenantId, event.id);
+      } else {
+        await tx.subscription.create({
+          data: {
+            tenantId,
+            stripeCustomerId: snapshot.stripeCustomerId,
+            stripeSubId: snapshot.stripeSubId,
+            status: snapshot.status,
+            priceId: snapshot.priceId ?? "desconhecido",
+            quantity: snapshot.quantity ?? 1,
+            currentPeriodEnd: snapshot.currentPeriodEnd,
+            plan: snapshot.plan,
+            billingInterval: snapshot.billingInterval,
+            extraSeatItemId: snapshot.extraSeatItemId,
+            cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
+            lastStripeEventAt: event.criadoEm,
+          },
+        });
+      }
+
       await tx.auditLog.create({
         data: {
           tenantId,
@@ -199,6 +283,22 @@ export async function POST(req: NextRequest) {
     // Corrida entre reentregas: outro worker gravou o evento primeiro.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ ok: true, duplicate: true });
+    }
+    /*
+     * A corrida do B116 também sai por 500, mas NÃO é falha: é o desenho
+     * funcionando. Dois eventos chegaram juntos, um perdeu, e o 500 existe para
+     * o Stripe reentregar o perdedor contra o estado já atualizado.
+     *
+     * Fica fora do `captureIssue` de propósito. Alarme que dispara no
+     * comportamento esperado é como todo mundo aprende a ignorar o alarme — e o
+     * caso do parágrafo seguinte, que é de verdade grave, se perderia no meio.
+     */
+    if (error instanceof CorridaNoWebhookError) {
+      log.webhook.info("corrida entre eventos do Stripe — o perdedor será reentregue", {
+        tenantId,
+        eventId: event.id,
+      });
+      return NextResponse.json({ error: "corrida", retry: true }, { status: 500 });
     }
     // O pior caso do arquivo: o Stripe mudou a assinatura e o banco não
     // acompanhou. O gate de acesso passa a decidir pelo dado errado.
