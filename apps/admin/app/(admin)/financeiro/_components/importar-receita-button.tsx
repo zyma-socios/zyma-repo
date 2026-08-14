@@ -49,17 +49,30 @@ export function ImportarReceitaButton() {
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
+      {/*
+        ⚠️ O RÓTULO ENCOLHEU, e o motivo é o mesmo do B151.
+
+        Era "Buscar receita no Stripe" — a frase mais longa da faixa de ações,
+        num botão que ainda por cima carregava a mensagem de resultado embaixo.
+        O conjunto esticava o cabeçalho inteiro e roubava o destaque da ação
+        principal, que é lançar. Conferência do dono em 14/08/2026: "não está
+        muito legal esse botão com o info, ficou muito grande".
+
+        "Buscar receita" diz o suficiente no botão; de ONDE ela vem é o que a
+        mensagem de resultado conta, e ela só existe depois do clique. O selo
+        de origem continua em cada linha da lista, que é onde ele decide algo.
+      */}
       <Button
         type="button"
         variant="secondary"
         size="md"
         loading={isPending}
         onClick={importar}
-        className="w-full sm:w-auto"
+        className="h-11 w-full sm:h-10 sm:w-auto"
       >
         <DownloadCloud aria-hidden className="size-4" strokeWidth={1.5} />
-        Buscar receita no Stripe
+        Buscar receita
       </Button>
 
       {erro ? (
@@ -76,15 +89,26 @@ export function ImportarReceitaButton() {
             o número muda dentro da página, sem navegação, e sem isto a mudança
             passaria em silêncio.
           */}
+          {/*
+            ⚠️ A FRASE ENCURTOU E PAROU DE REPETIR A LISTA.
+
+            Ela dizia também "Origem: Stripe em modo de teste — não é dinheiro
+            real", e isso já está estampado em TODA linha importada, no selo que
+            a D68 exigiu. Repetir aqui não acrescentava aviso nenhum: só
+            engordava o cabeçalho, que era a queixa.
+
+            O que sobra é o que só esta frase sabe — quantas entraram agora e
+            quantas já estavam. `role="status"` porque o número muda dentro da
+            página, sem navegação, e sem isso a mudança passaria em silêncio.
+          */}
           <p role="status" className="flex items-start gap-1.5 text-xs text-text-2">
             <CircleCheck aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} />
             <span>
               {feito.criados === 0
-                ? "Nenhuma fatura nova — o relatório já estava em dia."
-                : `${feito.criados} fatura(s) nova(s) lançada(s).`}
-              {feito.jaExistiam > 0 ? ` ${feito.jaExistiam} já estavam no livro.` : ""}
-              {feito.modo !== "live"
-                ? " Origem: Stripe em modo de teste — não é dinheiro real."
+                ? "Nada novo — já estava em dia."
+                : `${feito.criados} nova(s)`}
+              {feito.criados > 0 && feito.jaExistiam > 0
+                ? ` · ${feito.jaExistiam} já estavam`
                 : ""}
             </span>
           </p>

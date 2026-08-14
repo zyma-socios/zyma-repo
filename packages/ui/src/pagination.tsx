@@ -25,8 +25,28 @@ export interface PaginationProps {
   /**
    * Constrói o href de uma página. Quem chama preserva os filtros da URL —
    * paginação que perde o filtro é pior do que não paginar.
+   *
+   * Opcional SÓ quando `onPageChange` é passado no lugar. Um dos dois precisa
+   * existir: paginação sem destino nenhum é ruído.
    */
-  hrefFor: (page: number) => string;
+  hrefFor?: (page: number) => string;
+  /**
+   * ⚠️ MODO CALLBACK — a exceção, e ela precisa ser justificada no call-site.
+   *
+   * O padrão desta casa é href, pelos três motivos do topo do arquivo, e ele
+   * continua sendo o certo para lista servida pelo servidor. Este modo existe
+   * para o caso oposto: quando os itens JÁ ESTÃO no cliente e navegar por URL
+   * significaria uma ida ao servidor para reordenar um array que está na mão.
+   *
+   * No Financeiro isso não é só desperdício. A página é `force-dynamic` e cada
+   * abertura grava uma linha de `finance.viewed` numa tabela append-only que
+   * ninguém pode limpar — paginar por href encheria a trilha de auditoria de
+   * ruído a cada clique (é a mesma preocupação que fez o B143 existir).
+   *
+   * A régua para escolher: se o servidor precisa BUSCAR outra coisa, use href.
+   * Se ele só devolveria o mesmo dado numa ordem diferente, use isto.
+   */
+  onPageChange?: (page: number) => void;
   /**
    * Rótulo do conjunto, para leitor de tela e para a linha de contagem.
    * Ex.: "consultas", "documentos".
@@ -82,6 +102,7 @@ export function Pagination({
   page,
   totalPages,
   hrefFor,
+  onPageChange,
   label,
   total,
   filtered = true,
@@ -92,6 +113,19 @@ export function Pagination({
 
   const prev = page > 1 ? page - 1 : null;
   const next = page < totalPages ? page + 1 : null;
+
+  /*
+   * Um destino por página, no modo que o call-site escolheu. `null` significa
+   * "não vai a lugar nenhum" (página atual, ou ponta da lista) e o `PageLink`
+   * o transforma num `<span aria-disabled>` — âncora sem destino é focável e
+   * clicável sem fazer nada, o que é pior que não existir.
+   */
+  const destino = (p: number | null) =>
+    p === null
+      ? {}
+      : onPageChange
+        ? { onSelect: () => onPageChange(p) }
+        : { href: hrefFor ? hrefFor(p) : null };
 
   return (
     <nav
@@ -107,10 +141,7 @@ export function Pagination({
 
       <ul className="flex flex-wrap items-center gap-1">
         <li>
-          <PageLink
-            href={prev ? hrefFor(prev) : null}
-            aria-label={`Página anterior de ${label}`}
-          >
+          <PageLink {...destino(prev)} aria-label={`Página anterior de ${label}`}>
             <ChevronLeft aria-hidden className="size-4" strokeWidth={1.5} />
             <span className="hidden sm:inline">Anterior</span>
           </PageLink>
@@ -126,7 +157,7 @@ export function Pagination({
           ) : (
             <li key={p} className="hidden sm:block">
               <PageLink
-                href={p === page ? null : hrefFor(p)}
+                {...destino(p === page ? null : p)}
                 current={p === page}
                 aria-label={`Página ${p}`}
               >
@@ -137,10 +168,7 @@ export function Pagination({
         )}
 
         <li>
-          <PageLink
-            href={next ? hrefFor(next) : null}
-            aria-label={`Próxima página de ${label}`}
-          >
+          <PageLink {...destino(next)} aria-label={`Próxima página de ${label}`}>
             <span className="hidden sm:inline">Próxima</span>
             <ChevronRight aria-hidden className="size-4" strokeWidth={1.5} />
           </PageLink>
@@ -156,15 +184,17 @@ export function Pagination({
  */
 function PageLink({
   href,
+  onSelect,
   current = false,
   children,
   ...props
 }: {
-  href: string | null;
+  href?: string | null;
+  onSelect?: () => void;
   current?: boolean;
   children: React.ReactNode;
 } & React.HTMLAttributes<HTMLElement>) {
-  if (!href) {
+  if (!href && !onSelect) {
     return (
       <span
         aria-disabled={!current || undefined}
@@ -182,8 +212,25 @@ function PageLink({
     );
   }
 
+  const aparencia = cn(linkClass, "text-text-2 hover:bg-surface-2 hover:text-text");
+
+  /*
+   * ⚠️ `<button>` no modo callback, e NUNCA uma âncora com `onClick`. Âncora
+   * sem `href` some da navegação por teclado e da lista de links do leitor de
+   * tela; âncora com `href="#"` polui o histórico e pula o topo da página. O
+   * elemento certo para "faz algo aqui mesmo" é botão, e o custo disso é só o
+   * `type="button"` que impede envio acidental dentro de formulário.
+   */
+  if (onSelect) {
+    return (
+      <button type="button" onClick={onSelect} className={aparencia} {...props}>
+        {children}
+      </button>
+    );
+  }
+
   return (
-    <a href={href} className={cn(linkClass, "text-text-2 hover:bg-surface-2 hover:text-text")} {...props}>
+    <a href={href!} className={aparencia} {...props}>
       {children}
     </a>
   );

@@ -44,9 +44,21 @@ const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" 
 const money = (c: number) => BRL.format(c / 100);
 const DIA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
 
-export function ListaDeLancamentos({ lancamentos }: { lancamentos: LancamentoNaTela[] }) {
+export function ListaDeLancamentos({
+  lancamentos,
+  /*
+   * O texto do vazio vem de fora porque "não existe" e "não achei" são coisas
+   * diferentes. Mês sem lançamento nenhum é um fato do mês; lista vazia com
+   * busca ativa é resultado de filtro, e trocar uma frase pela outra faria a
+   * pessoa achar que perdeu dados.
+   */
+  vazio = "Nenhum lançamento neste mês.",
+}: {
+  lancamentos: LancamentoNaTela[];
+  vazio?: string;
+}) {
   if (lancamentos.length === 0) {
-    return <p className="text-small text-text-2">Nenhum lançamento neste mês.</p>;
+    return <p className="text-small text-text-2">{vazio}</p>;
   }
 
   return (

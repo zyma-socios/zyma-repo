@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { Sparkles, TrendingUp, Users } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
+import { ChevronLeft, ChevronRight, Sparkles, TrendingUp, Users } from "lucide-react";
 import { KpiCard, KpiGrid } from "../../_components/kpi-card";
 import type { PainelFinanceiro } from "@/lib/actions/finance";
 import { RelatorioCard, money } from "./relatorio-card";
-import { ListaDeLancamentos } from "./lista-de-lancamentos";
+import { Movimentacoes } from "./movimentacoes";
 
 /**
  * A aba Financeiro da Zyma (Sprint 9, feature 9.5).
@@ -20,18 +19,19 @@ const MES = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "UTC",
 });
 /*
- * ⚠️ `UTC`, E NÃO `America/Sao_Paulo` — o erro estava aqui.
- *
- * A data do repasse é gravada como `AAAA-MM-DDT00:00:00.000Z`: meia-noite UTC,
- * porque quem digita escolhe um DIA, não um instante. Formatar em Brasília
- * (UTC−3) devolvia as 21h do dia ANTERIOR, e a tela mostrava sempre um dia a
- * menos. No dia 1º isso atravessava o mês: um repasse de agosto aparecia como
- * 31/07 — data errada num registro que existe para os sócios se acertarem.
- *
- * Achado pelo gate de features (B132). A regra: data-sem-hora se formata no
- * fuso em que foi gravada, e aqui esse fuso é UTC por construção.
+ * A formatação de DATA-SEM-HORA mudou de casa: ela vive agora em
+ * `lista-de-repasses.tsx`, junto da única lista que a usa. O docblock com a
+ * regra (data-sem-hora se formata no fuso em que foi gravada — B132) foi
+ * junto, porque regra sem o código que ela governa vira folclore.
  */
-const DIA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
+
+/** "ago." — o mês abreviado, para as setas caberem em 375px. */
+const MES_CURTO = new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" });
+
+function mesCurto(periodo: string): string {
+  const [ano, mes] = periodo.split("-").map(Number) as [number, number];
+  return MES_CURTO.format(new Date(Date.UTC(ano, mes - 1, 1)));
+}
 
 function nomeDoMes(periodo: string): string {
   const [ano, mes] = periodo.split("-").map(Number) as [number, number];
@@ -55,20 +55,46 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Navegação de mês. Links, não estado: a URL é o período, e um mês
-          específico precisa ser compartilhável entre os sócios. */}
-      {/* Só a navegação de mês: as AÇÕES subiram para o `PageHeader`, onde o
-          resto do painel as põe. Navegar e agir são gestos diferentes e não
-          disputam mais a mesma faixa (achado do gate de design). */}
-      <div className="flex flex-col gap-3">
-        <nav aria-label="Mês do relatório" className="flex flex-wrap items-center gap-3">
-          <LinkDeMes href={`/financeiro?periodo=${anterior}`}>← {nomeDoMes(anterior)}</LinkDeMes>
-          <span className="text-small font-semibold capitalize text-text">
-            {nomeDoMes(periodo)}
-          </span>
-          <LinkDeMes href={`/financeiro?periodo=${proximo}`}>{nomeDoMes(proximo)} →</LinkDeMes>
-        </nav>
-      </div>
+      {/*
+        ⚠️ A NAVEGAÇÃO DE MÊS EM 375px — o achado da conferência do dono.
+
+        A versão anterior era `flex-wrap` com três itens de largura natural:
+        "← julho de 2026", "Agosto de 2026" e "setembro de 2026 →". Os nomes
+        por extenso somam mais que 343px, então a linha quebrava e o "próximo"
+        caía sozinho numa terceira linha, longe do "anterior" — dois controles
+        do MESMO gesto separados por um rótulo.
+
+        Agora é uma barra de três posições fixas: seta à esquerda, mês no
+        centro, seta à direita. No celular as setas mostram só o mês ABREVIADO
+        (jul. / set.), e o nome por extenso volta a partir do `sm`. O alvo
+        continua com 44px, e os dois controles ficam nas bordas — que é onde o
+        polegar alcança.
+
+        Links, e não estado: a URL É o período, e um mês específico precisa ser
+        compartilhável entre os sócios. Isso é o oposto da busca e da paginação
+        das movimentações, que são estado local — ver o docblock de
+        `movimentacoes.tsx` para a régua entre os dois.
+      */}
+      <nav
+        aria-label="Mês do relatório"
+        className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3"
+      >
+        <LinkDeMes href={`/financeiro?periodo=${anterior}`} rotulo={`Ir para ${nomeDoMes(anterior)}`}>
+          <ChevronLeft aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+          <span className="capitalize sm:hidden">{mesCurto(anterior)}</span>
+          <span className="hidden capitalize sm:inline">{nomeDoMes(anterior)}</span>
+        </LinkDeMes>
+
+        <span className="text-small font-semibold capitalize text-text">
+          {nomeDoMes(periodo)}
+        </span>
+
+        <LinkDeMes href={`/financeiro?periodo=${proximo}`} rotulo={`Ir para ${nomeDoMes(proximo)}`}>
+          <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
+          <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
+          <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+        </LinkDeMes>
+      </nav>
 
       {/*
         ⚠️ `KpiCard`/`KpiGrid` DO SPRINT 5, e não uma cópia local.
@@ -138,80 +164,38 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
         />
       </div>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle as="h2" className="text-h3">
-            Lançamentos do mês
-          </CardTitle>
-          {/*
-            ⚠️ A LISTA NÃO É REDUNDANTE COM O QUADRO POR CATEGORIA. O agregado
-            responde "quanto gastamos com IA"; só a lista responde "por que
-            recarregamos três vezes", que é o pedido literal do dono em 07/08 e
-            o critério que o evaluator vai rodar.
-          */}
-          <p className="text-small text-text-2">
-            Um a um, com motivo e data. Três recargas no mesmo mês são três
-            linhas — nunca uma só.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <ListaDeLancamentos lancamentos={lancamentos} />
-        </CardContent>
-      </Card>
+      {/*
+        ⚠️ LANÇAMENTOS E REPASSES VIRARAM ABAS, com busca e paginação.
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle as="h2" className="text-h3">
-            Repasses registrados
-          </CardTitle>
-          {/*
-            ⚠️ A FRASE EXISTE PARA A TELA NÃO SUGERIR QUE CALCULOU (D68).
-            Distribuição de lucros e pró-labore têm tratamento fiscal distinto
-            no Brasil, e um valor "sugerido" aqui viraria número que parece
-            oficial sem ser. Quem define a regra é o contador.
-          */}
-          <p className="text-small text-text-2">
-            O que já foi repassado a cada sócio. Esta tela <strong>registra</strong>, não
-            calcula — a regra do repasse é do contador.
-          </p>
-        </CardHeader>
-        <CardContent>
-          {repasses.length === 0 ? (
-            <p className="text-small text-text-2">Nenhum repasse registrado neste mês.</p>
-          ) : (
-            <ul className="flex flex-col divide-y divide-border">
-              {repasses.map((r) => (
-                <li
-                  key={r.id}
-                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-3"
-                >
-                  <span className="min-w-0 break-words text-small text-text">{r.partner}</span>
-                  {/* `ml-auto` em vez de `justify-between`: com um item na linha,
-                      `space-between` alinha à esquerda e a coluna de dinheiro
-                      dança entre as linhas (achado do gate de design). */}
-                  <span className="ml-auto flex items-center gap-3">
-                    <span className="text-xs tabular-nums text-muted">{DIA.format(r.paidAt)}</span>
-                    <span className="text-small tabular-nums text-text">
-                      {money(r.amountCents)}
-                    </span>
-                  </span>
-                  {r.note ? (
-                    <span className="w-full break-words text-xs text-text-2">{r.note}</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+        Eram dois cards empilhados: em 375px isso punha os repasses abaixo da
+        dobra sempre, e comparar duas coisas do MESMO mês exigia rolar a página
+        inteira. Conferência do dono em 14/08/2026.
+
+        Os relatórios acima NÃO viraram abas de propósito: DFC e DRE precisam
+        ser lidos juntos, porque a divergência entre eles é a informação. Abas
+        servem para conteúdo irmão que raramente se compara lado a lado, e é o
+        caso destas duas listas.
+      */}
+      <Movimentacoes lancamentos={lancamentos} repasses={repasses} />
     </div>
   );
 }
 
-function LinkDeMes({ href, children }: { href: string; children: React.ReactNode }) {
+function LinkDeMes({
+  href,
+  rotulo,
+  children,
+}: {
+  href: string;
+  /* O nome acessível diz o DESTINO por extenso mesmo quando a tela mostra a
+     abreviação — "jul." sozinho não é um nome de link utilizável. */
+  rotulo: string;
+  children: React.ReactNode;
+}) {
   return (
     <Link
       href={href}
+      aria-label={rotulo}
       /*
        * ⚠️ O ANEL DE FOCO DO PROJETO, não o do navegador (gate de
        * acessibilidade do sprint 9). Estes eram os únicos controles da tela sem
@@ -222,7 +206,7 @@ function LinkDeMes({ href, children }: { href: string; children: React.ReactNode
        * E `focus-visible:underline` junto do `hover:underline`: sublinhado que
        * só responde ao mouse deixa quem navega por teclado sem o mesmo sinal.
        */
-      className="inline-flex min-h-11 items-center rounded-sm text-small text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-sm text-small text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       {children}
     </Link>

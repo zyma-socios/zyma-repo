@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CATEGORIA_DE_RECEITA_MANUAL,
@@ -162,9 +163,34 @@ const repasse = (over: Partial<Dados["repasses"][number]> = {}): Dados["repasses
   ...over,
 });
 
+/**
+ * ⚠️ OS REPASSES MORAM NUMA ABA DESDE 14/08/2026, e por isso estes testes
+ * CLICAM antes de afirmar.
+ *
+ * Eram dois cards empilhados; em 375px isso punha os repasses abaixo da dobra
+ * sempre. O Radix desmonta o conteúdo da aba inativa, então `getByText` sem o
+ * clique não acha nada — e é bom que seja assim: o teste passa a provar também
+ * que a aba ABRE, que é a metade nova do comportamento.
+ */
+async function abrirRepasses() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("tab", { name: /repasses/i }));
+  return user;
+}
+
 describe("repasse", () => {
-  it("a tela diz que REGISTRA e não calcula — em texto, não em subentendido", () => {
+  it("a aba de repasses existe e diz quantos são, antes de ser aberta", () => {
     render(<Painel dados={dados({ repasses: [repasse()] })} />);
+
+    // A contagem no gatilho é metade da decisão de clicar: sem ela, a pessoa
+    // abre a aba só para descobrir que está vazia.
+    const gatilho = screen.getByRole("tab", { name: /repasses/i });
+    expect(gatilho.textContent).toContain("1");
+  });
+
+  it("a tela diz que REGISTRA e não calcula — em texto, não em subentendido", async () => {
+    render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    await abrirRepasses();
 
     // O verbo está em `<strong>`, sozinho: é o contraste com "não calcula".
     expect(screen.getByText("registra", { selector: "strong" })).toBeDefined();
@@ -174,16 +200,18 @@ describe("repasse", () => {
     expect(screen.getAllByText(/não\s+calcula/i).length).toBeGreaterThanOrEqual(2);
   });
 
-  it("não oferece nenhum valor sugerido nem 'disponível para repasse'", () => {
+  it("não oferece nenhum valor sugerido nem 'disponível para repasse'", async () => {
     // D68: software que inventa regra fiscal produz número que PARECE oficial.
     render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    await abrirRepasses();
 
     expect(screen.queryByText(/sugerido/i)).toBeNull();
     expect(screen.queryByText(/disponível para repasse/i)).toBeNull();
   });
 
-  it("mês sem repasse diz isso", () => {
+  it("mês sem repasse diz isso", async () => {
     render(<Painel dados={dados()} />);
+    await abrirRepasses();
     expect(screen.getByText(/nenhum repasse registrado neste mês/i)).toBeDefined();
   });
 
@@ -206,22 +234,25 @@ describe("repasse", () => {
    * "hoje imprime o dia anterior" descrevendo código consertado é documentação
    * que aponta para o mundo errado.
    */
-  it("imprime o dia que foi digitado (B132 fechado)", () => {
+  it("imprime o dia que foi digitado (B132 fechado)", async () => {
     render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    await abrirRepasses();
     expect(screen.getByText("13/08/2026")).toBeDefined();
   });
 
-  it("e o dia anterior, que era o defeito, não aparece em lugar nenhum", () => {
+  it("e o dia anterior, que era o defeito, não aparece em lugar nenhum", async () => {
     render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    await abrirRepasses();
     expect(screen.queryByText("12/08/2026")).toBeNull();
   });
 
-  it("no dia 1º a data continua em agosto, sem atravessar para julho (B132)", () => {
+  it("no dia 1º a data continua em agosto, sem atravessar para julho (B132)", async () => {
     render(
       <Painel
         dados={dados({ repasses: [repasse({ paidAt: new Date("2026-08-01T00:00:00.000Z") })] })}
       />,
     );
+    await abrirRepasses();
     expect(screen.getByText("01/08/2026")).toBeDefined();
     // O caso mais caro do defeito: data de JULHO dentro do quadro de AGOSTO.
     expect(screen.queryByText("31/07/2026")).toBeNull();
@@ -356,7 +387,7 @@ describe("as ações da aba", () => {
 
     expect(screen.getByRole("button", { name: /^lançar$/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /registrar repasse/i })).toBeDefined();
-    expect(screen.getByRole("button", { name: /buscar receita no stripe/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /buscar receita/i })).toBeDefined();
   });
 
   /**
@@ -364,12 +395,13 @@ describe("as ações da aba", () => {
    * dizem de ONDE vem o número, e a origem é metade da informação num painel em
    * que receita de teste e receita real convivem.
    */
-  it("o botão da receita diz de onde ela vem, não só que algo será atualizado", async () => {
+  it("o botão da receita diz O QUE busca, não só que algo será atualizado", async () => {
     const { FinanceiroAcoes } = await import("@/app/(admin)/financeiro/_components/acoes");
     render(<FinanceiroAcoes />);
 
-    const botao = screen.getByRole("button", { name: /buscar receita no stripe/i });
-    expect(botao.textContent).toMatch(/stripe/i);
+    const botao = screen.getByRole("button", { name: /buscar receita/i });
     expect(botao.textContent).toMatch(/receita/i);
+    // "Sincronizar" ou "Atualizar" não dizem O QUE será atualizado.
+    expect(botao.textContent).toMatch(/buscar/i);
   });
 });
