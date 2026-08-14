@@ -42,8 +42,31 @@
  */
 import { PrismaClient } from "@prisma/client";
 
+/**
+ * ⚠️ `--pular-sem-banco` EXISTE PARA ESTE GUARD PODER MORAR NO `lint`.
+ *
+ * Ele estava escrito, correto e provado — e não rodava em lugar nenhum. Em
+ * 14/08/2026 as dez paredes caíram de uma vez (`db:grants` executado por
+ * engano durante a rerodada do gate 12) e **nada acusou**: o único jeito de
+ * descobrir foi ler o catálogo à mão. Guard que ninguém chama é documentação.
+ *
+ * Sem a flag, ausência de `DIRECT_URL` continua ABORTANDO — invocação
+ * explícita que não consegue medir precisa falhar alto. COM a flag, ela é
+ * "pulei, e digo que pulei": o `lint` roda em máquina sem `.env` e em CI sem
+ * segredo, e não pode virar vermelho por isso. O que a flag NUNCA faz é
+ * silenciar uma parede aberta — havendo banco, o veredito é o mesmo.
+ */
+const PULAR_SEM_BANCO = process.argv.includes("--pular-sem-banco");
+
 const DIRECT_URL = process.env.DIRECT_URL;
 if (!DIRECT_URL) {
+  if (PULAR_SEM_BANCO) {
+    console.log(
+      "  ⏭️  muros de escrita do zyma_app: PULADO (sem DIRECT_URL).\n" +
+        "     Rode `pnpm --filter @repo/db db:check-grants` numa máquina com .env.\n",
+    );
+    process.exit(0);
+  }
   console.error("ABORT: DIRECT_URL ausente — necessário para ler o catálogo como owner.");
   process.exit(1);
 }

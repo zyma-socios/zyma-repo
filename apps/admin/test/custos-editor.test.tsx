@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -365,5 +365,129 @@ describe("o diálogo de custo", () => {
     await abrir();
 
     expect(await screen.findByRole("button", { name: /cancelar/i })).toBeDefined();
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * OS DOIS AVISOS DA D70 — a metade VISÍVEL da decisão
+ *
+ * ⚠️ ESTA SEÇÃO NÃO EXISTIA, E É A OBRIGAÇÃO CENTRAL DA D70.
+ *
+ * A decisão do dono diz, literalmente, que "a tela é obrigada a CALCULAR e
+ * MOSTRAR quais meses mudam de valor" antes de salvar — é isso que separa
+ * "preencher vazio" (livre) de "substituir o que já valia" (exige dizer o
+ * quê). Havia trava para a aritmética em `packages/contracts` e nenhuma para
+ * a tela.
+ *
+ * O gate `testar-sistema:features` mediu o buraco por mutação: trocar a
+ * classificação da tela de `tinhaRegra` de volta para `antesCents !== null`
+ * — o defeito exato do B296 — **sobrevivia às 917 travas do admin**, porque
+ * as duas pontas estavam cobertas e o fio não.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("os avisos da D70 na tela", () => {
+  /** `mesCorrente()` é a data real: hoje é 2026-08, e os meses abaixo assumem isso. */
+  const faixaUnica = (unitCents: number) => [{ minQty: 1, maxQty: null, unitCents }];
+
+  /**
+   * ⚠️ `fireEvent.change` COM O VALOR INTEIRO, e não `clear` + `type`.
+   *
+   * Não é conveniência: é fidelidade. Um `<input type="month">` de verdade não
+   * emite "2", "20", "202"… enquanto a pessoa digita — ele emite o mês
+   * COMPLETO, ou string vazia. Digitar caractere a caractere simularia um
+   * campo que não existe.
+   *
+   * ⚠️ E o caminho do `clear` derruba o diálogo hoje — `nomeDoMes("")` lança
+   * `RangeError: Invalid time value`. Está registrado como **B302** pelo gate
+   * `testar-sistema:features`; não é contornado aqui, é evitado por ser
+   * simulação errada. A trava do B302 mora no relatório do gate até o conserto.
+   */
+  async function abrirEEscolher(mes: string) {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /definir|corrigir/i }));
+    const campo = await screen.findByLabelText(/vale a partir de/i);
+    fireEvent.change(campo, { target: { value: mes } });
+    return user;
+  }
+
+  /** O bloco do alerta, inteiro — a frase é partida por `<strong>`. */
+  const blocoQueDiz = (trecho: string) =>
+    screen.queryByText(
+      (_, el) =>
+        el?.tagName === "DIV" &&
+        (el.textContent ?? "").includes(trecho) &&
+        !Array.from(el.children).some((c) => (c.textContent ?? "").includes(trecho)),
+    );
+
+  it("mês SEM regra anterior: texto tranquilo, e nenhum alerta de mudança", async () => {
+    render(<CustoDialog chave="IA_POR_CONSULTA" faixasAtuais={[]} regras={[]} />);
+    await abrirEEscolher("2026-06");
+
+    expect(await screen.findByText(/sem regra passam a ter uma/i)).toBeDefined();
+    expect(screen.queryByText(/mudam de valor/i)).toBeNull();
+  });
+
+  it("mês COM regra anterior de faixa única: alerta com o preço que o mês tinha", async () => {
+    render(
+      <CustoDialog
+        chave="IA_POR_CONSULTA"
+        faixasAtuais={faixaUnica(33)}
+        regras={[
+          { id: "r_1", validFrom: "2026-01", corrigeId: null, faixas: faixaUnica(33) },
+        ]}
+      />,
+    );
+    await abrirEEscolher("2026-05");
+
+    const alerta = await screen.findByText(/mudam de valor/i);
+    expect(alerta).toBeDefined();
+    // O parêntese existe porque HÁ um preço unitário a citar.
+    expect(blocoQueDiz("era R$")).not.toBeNull();
+    // E o texto tranquilo NÃO aparece: nenhum destes meses estava vazio.
+    expect(screen.queryByText(/sem regra passam a ter uma/i)).toBeNull();
+  });
+
+  /**
+   * ⚠️ A TRAVA QUE O GATE PEDIU (B296).
+   *
+   * Regra anterior MULTIFAIXA não tem "o preço do mês" — ele dependeu do
+   * volume. Duas coisas precisam valer ao mesmo tempo, e é a combinação que o
+   * defeito quebrava:
+   *
+   *   a) o mês continua sendo anunciado como mês que MUDA (`tinhaRegra`), e
+   *   b) nenhum preço unitário é prometido entre parênteses (`antesCents`).
+   *
+   * Classificar por `antesCents` fazia (b) custar (a): o mês ia para o texto
+   * que diz "nenhum relatório muda de valor" sendo um mês que muda. Trocar
+   * mentira de centavo por mentira de consequência é o pior negócio possível
+   * numa tela que decide rateio.
+   */
+  it("mês COM regra anterior MULTIFAIXA: anuncia a mudança, sem prometer preço", async () => {
+    render(
+      <CustoDialog
+        chave="ASSINATURA_DIGITAL"
+        faixasAtuais={[{ minQty: 1, maxQty: null, unitCents: 110 }]}
+        regras={[
+          {
+            id: "r_1",
+            validFrom: "2026-01",
+            corrigeId: null,
+            faixas: [
+              { minQty: 1, maxQty: 100, unitCents: 33 },
+              { minQty: 101, maxQty: null, unitCents: 22 },
+            ],
+          },
+        ]}
+      />,
+    );
+    await abrirEEscolher("2026-05");
+
+    // (a) o mês MUDA, e a tela diz isso
+    expect(await screen.findByText(/mudam de valor/i)).toBeDefined();
+    expect(screen.queryByText(/sem regra passam a ter uma/i)).toBeNull();
+
+    // (b) e não promete um preço unitário que não existe
+    expect(blocoQueDiz("era R$")).toBeNull();
+    expect(screen.queryByText(/0,33/)).toBeNull();
   });
 });
