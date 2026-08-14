@@ -3416,11 +3416,20 @@ export async function consumoDeIaNoPeriodo(periodo: string): Promise<number> {
  * PURA e vive em `@repo/contracts` — testável sem banco, que é onde erro de
  * relatório não produz sintoma nenhum.
  */
+export interface LancamentoNaTela extends LancamentoParaRelatorio {
+  id: string;
+  description: string | null;
+  supplier: string | null;
+  source: string;
+  voidReason: string | null;
+  stripeMode: string | null;
+}
+
 export async function readLancamentosDoPeriodo(input: {
   adminUserId: string;
   de: Date;
   ate: Date;
-}): Promise<LancamentoParaRelatorio[]> {
+}): Promise<LancamentoNaTela[]> {
   await recordAdminAudit({
     adminUserId: input.adminUserId,
     action: "finance.viewed",
@@ -3434,17 +3443,35 @@ export async function readLancamentosDoPeriodo(input: {
         { cashDate: { gte: input.de, lt: input.ate } },
       ],
     },
+    /*
+     * ⚠️ A LISTA VEM COM `id` E `description`, e não é excesso.
+     *
+     * O acceptance criterion do 9.3 é literal: "três recargas de IA no mesmo mês
+     * aparecem como TRÊS lançamentos com motivo e data — nunca somadas". O
+     * agregado por categoria responde "quanto gastamos com IA"; só a lista
+     * responde "por que recarregamos três vezes", que é o que o dono pediu em
+     * 07/08. E é dela que sai o estorno, que precisa do `id`.
+     */
     select: {
+      id: true,
       kind: true,
       category: true,
       amountCents: true,
       currency: true,
+      description: true,
+      supplier: true,
+      source: true,
       competenceDate: true,
       cashDate: true,
       voidedAt: true,
+      voidReason: true,
+      stripeMode: true,
     },
+    // Mais recente primeiro pelo CAIXA: quem abre o mês quer ver o que saiu por
+    // último, e é a data que a pessoa lembra (a do extrato, não a do consumo).
+    orderBy: { cashDate: "desc" },
   });
-  return linhas as LancamentoParaRelatorio[];
+  return linhas as LancamentoNaTela[];
 }
 
 /** Os repasses já registrados num período. Registro, nunca cálculo (D68). */

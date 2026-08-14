@@ -304,3 +304,39 @@ export function margemEmPontos(dre: Relatorio): number | null {
   if (dre.entradasCents <= 0) return null;
   return (dre.resultadoCents / dre.entradasCents) * 100;
 }
+
+/* ── Dinheiro digitado por humano ─────────────────────────────────────── */
+
+/**
+ * Converte o que a pessoa digitou em CENTAVOS.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ESTA É A FUNÇÃO QUE CORROMPE DINHEIRO EM SILÊNCIO SE ESTIVER ERRADA
+ *
+ * `parseFloat("1.234,56")` devolve `1.234` em JavaScript — o ponto é lido como
+ * decimal e a vírgula encerra o número. Uma recarga de mil e duzentos reais
+ * viraria um real e vinte e três, e o relatório sairia plausível.
+ *
+ * Por isso a leitura é explícita e não confia em `parseFloat`:
+ *   • o PONTO é separador de milhar (pt-BR) e é descartado;
+ *   • a VÍRGULA é o decimal, e só a primeira conta;
+ *   • sem vírgula, o número é inteiro em REAIS ("50" = R$ 50,00), porque é
+ *     assim que uma pessoa digita valor redondo — e assumir centavos aqui
+ *     transformaria cinquenta reais em cinquenta centavos.
+ *
+ * Devolve `null` no que não dá para ler. `null` é recusa; zero seria um valor,
+ * e valor errado num livro-caixa é pior que campo vazio.
+ */
+export function centavosDeTexto(bruto: string): number | null {
+  const limpo = bruto.trim().replace(/^R\$\s*/i, "").replace(/\s/g, "");
+  if (limpo.length === 0) return null;
+  if (!/^\d{1,3}(\.\d{3})*(,\d{1,2})?$|^\d+(,\d{1,2})?$/.test(limpo)) return null;
+
+  const [reais, centavos = ""] = limpo.replace(/\./g, "").split(",") as [string, string?];
+  if (!/^\d+$/.test(reais)) return null;
+
+  // "12,5" é doze reais e cinquenta centavos, não doze e cinco.
+  const cent = centavos.padEnd(2, "0");
+  const total = Number(reais) * 100 + Number(cent);
+  return Number.isSafeInteger(total) ? total : null;
+}

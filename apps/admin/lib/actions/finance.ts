@@ -21,9 +21,18 @@ import {
   estornarLancamento,
   readLancamentosDoPeriodo,
   readRepassesDoPeriodo,
+  type LancamentoNaTela,
   registrarRepasse,
 } from "@/lib/business-data-access";
 import type { AdminActionResult } from "./clients";
+
+/*
+ * Reexportado para os componentes da aba: eles não podem importar de
+ * `business-data-access` (o guard `check-admin-access.mjs` reserva aquele
+ * módulo para quem toca `@repo/db`), e o tipo é a forma do que esta action
+ * devolve.
+ */
+export type { LancamentoNaTela } from "@/lib/business-data-access";
 
 /**
  * As três escritas do Financeiro da Zyma (Sprint 9, features 9.3 e 9.5).
@@ -186,6 +195,8 @@ export interface PainelFinanceiro {
   margemEmPontos: number | null;
   /** Consumo de IA medido: queima de estoque, NÃO despesa. */
   consultasDeIa: number;
+  /** Os lançamentos do mês, um a um — o agregado não substitui a lista. */
+  lancamentos: LancamentoNaTela[];
   repasses: { id: string; partner: string; amountCents: number; paidAt: Date; note: string | null }[];
 }
 
@@ -227,7 +238,15 @@ export async function getPainelFinanceiro(
 
     return {
       ok: true,
-      data: { periodo, dre, dfc, margemEmPontos: margemEmPontos(dre), consultasDeIa, repasses },
+      data: {
+        periodo,
+        dre,
+        dfc,
+        margemEmPontos: margemEmPontos(dre),
+        consultasDeIa,
+        lancamentos,
+        repasses,
+      },
     };
   } catch (error) {
     await capturarFalha("[admin] getPainelFinanceiro falhou", error, { periodo });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CATEGORIA_E_RECEITA,
+  centavosDeTexto,
   CriarLancamentoSchema,
   EstornarLancamentoSchema,
   LANCAMENTO_MAX_CENTS,
@@ -381,5 +382,45 @@ describe("borda do período", () => {
 
     const agosto = montarRelatorio([primeiro, seguinte], "2026-08", "caixa");
     expect(agosto.saidasCents).toBe(50_000);
+  });
+});
+
+describe("dinheiro digitado por humano", () => {
+  /**
+   * ⚠️ O CASO QUE MOTIVA A FUNÇÃO. `parseFloat("1.234,56")` devolve `1.234` —
+   * o ponto vira decimal e a vírgula encerra o número. Mil e duzentos reais
+   * viram um real e vinte e três, e o relatório sai plausível.
+   */
+  it("lê o formato brasileiro: ponto é milhar, vírgula é decimal", () => {
+    expect(centavosDeTexto("1.234,56")).toBe(123_456);
+    expect(centavosDeTexto("1.234.567,89")).toBe(123_456_789);
+  });
+
+  it("sem vírgula, o número é em REAIS — não em centavos", () => {
+    // Assumir centavos aqui transformaria cinquenta reais em cinquenta centavos,
+    // que é o erro na direção mais difícil de notar (o total só fica pequeno).
+    expect(centavosDeTexto("50")).toBe(5_000);
+  });
+
+  it("uma casa decimal completa a segunda", () => {
+    expect(centavosDeTexto("12,5")).toBe(1_250);
+  });
+
+  it("aceita o R$ que a pessoa cola junto", () => {
+    expect(centavosDeTexto("R$ 89,90")).toBe(8_990);
+  });
+
+  it("recusa o que não dá para ler — `null`, nunca zero", () => {
+    // Zero seria um VALOR, e valor errado num livro-caixa é pior que campo
+    // vazio: o total fecha e ninguém procura.
+    for (const lixo of ["", "abc", "1,234", "12,345", "1.23", "-50", "50,00,00"]) {
+      expect(centavosDeTexto(lixo), lixo).toBeNull();
+    }
+  });
+
+  it("o formato americano NÃO é aceito por engano", () => {
+    // "1,234.56" em pt-BR não é número — aceitar seria adivinhar a intenção de
+    // quem digitou, e adivinhar dinheiro é como se erra por 100×.
+    expect(centavosDeTexto("1,234.56")).toBeNull();
   });
 });

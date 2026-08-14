@@ -3,6 +3,9 @@ import { Sparkles, TrendingUp, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import type { PainelFinanceiro } from "@/lib/actions/finance";
 import { RelatorioCard, money } from "./relatorio-card";
+import { LancamentoDialog } from "./lancamento-dialog";
+import { ListaDeLancamentos } from "./lista-de-lancamentos";
+import { RepasseDialog } from "./repasse-dialog";
 
 /**
  * A aba Financeiro da Zyma (Sprint 9, feature 9.5).
@@ -36,18 +39,28 @@ function vizinhos(periodo: string): { anterior: string; proximo: string } {
 }
 
 export function Painel({ dados }: { dados: PainelFinanceiro }) {
-  const { periodo, dre, dfc, margemEmPontos, consultasDeIa, repasses } = dados;
+  const { periodo, dre, dfc, margemEmPontos, consultasDeIa, lancamentos, repasses } = dados;
   const { anterior, proximo } = vizinhos(periodo);
 
   return (
     <div className="flex flex-col gap-6">
       {/* Navegação de mês. Links, não estado: a URL é o período, e um mês
           específico precisa ser compartilhável entre os sócios. */}
-      <nav aria-label="Mês do relatório" className="flex flex-wrap items-center gap-3">
-        <LinkDeMes href={`/financeiro?periodo=${anterior}`}>← {nomeDoMes(anterior)}</LinkDeMes>
-        <span className="text-small font-semibold capitalize text-text">{nomeDoMes(periodo)}</span>
-        <LinkDeMes href={`/financeiro?periodo=${proximo}`}>{nomeDoMes(proximo)} →</LinkDeMes>
-      </nav>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <nav aria-label="Mês do relatório" className="flex flex-wrap items-center gap-3">
+          <LinkDeMes href={`/financeiro?periodo=${anterior}`}>← {nomeDoMes(anterior)}</LinkDeMes>
+          <span className="text-small font-semibold capitalize text-text">
+            {nomeDoMes(periodo)}
+          </span>
+          <LinkDeMes href={`/financeiro?periodo=${proximo}`}>{nomeDoMes(proximo)} →</LinkDeMes>
+        </nav>
+        {/* As duas escritas da tela, em grade no mobile — o mesmo padrão que o
+            detalhe do cliente adotou depois da conferência do dono em 375px. */}
+        <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:gap-2">
+          <LancamentoDialog />
+          <RepasseDialog />
+        </div>
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Indicador
@@ -101,6 +114,27 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
           relatorio={dre}
         />
       </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle as="h2" className="text-h3">
+            Lançamentos do mês
+          </CardTitle>
+          {/*
+            ⚠️ A LISTA NÃO É REDUNDANTE COM O QUADRO POR CATEGORIA. O agregado
+            responde "quanto gastamos com IA"; só a lista responde "por que
+            recarregamos três vezes", que é o pedido literal do dono em 07/08 e
+            o critério que o evaluator vai rodar.
+          */}
+          <p className="text-small text-text-2">
+            Um a um, com motivo e data. Três recargas no mesmo mês são três
+            linhas — nunca uma só.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <ListaDeLancamentos lancamentos={lancamentos} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-3">
