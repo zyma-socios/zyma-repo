@@ -387,7 +387,10 @@ describe("o diálogo de custo", () => {
 
 describe("os avisos da D70 na tela", () => {
   /** `mesCorrente()` é a data real: hoje é 2026-08, e os meses abaixo assumem isso. */
-  const faixaUnica = (unitCents: number) => [{ minQty: 1, maxQty: null, unitCents }];
+  /* O formulário nasce nas faixas VIGENTES, que não carregam `maxQty` — ele é
+     derivado da faixa seguinte. O histórico carrega, porque já foi gravado. */
+  const faixaUnica = (unitCents: number) => [{ minQty: 1, unitCents }];
+  const faixaUnicaGravada = (unitCents: number) => [{ minQty: 1, maxQty: null, unitCents }];
 
   /**
    * ⚠️ `fireEvent.change` COM O VALOR INTEIRO, e não `clear` + `type`.
@@ -433,7 +436,7 @@ describe("os avisos da D70 na tela", () => {
         chave="IA_POR_CONSULTA"
         faixasAtuais={faixaUnica(33)}
         regras={[
-          { id: "r_1", validFrom: "2026-01", corrigeId: null, faixas: faixaUnica(33) },
+          { id: "r_1", validFrom: "2026-01", corrigeId: null, faixas: faixaUnicaGravada(33) },
         ]}
       />,
     );
@@ -466,7 +469,7 @@ describe("os avisos da D70 na tela", () => {
     render(
       <CustoDialog
         chave="ASSINATURA_DIGITAL"
-        faixasAtuais={[{ minQty: 1, maxQty: null, unitCents: 110 }]}
+        faixasAtuais={[{ minQty: 1, unitCents: 110 }]}
         regras={[
           {
             id: "r_1",

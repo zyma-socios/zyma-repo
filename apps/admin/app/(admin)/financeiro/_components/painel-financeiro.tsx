@@ -12,6 +12,8 @@ import { KpiCard, KpiGrid } from "../../_components/kpi-card";
 import type { PainelFinanceiro } from "@/lib/actions/finance";
 import { RelatorioCard, money } from "./relatorio-card";
 import { Movimentacoes } from "./movimentacoes";
+import { CapitalDeGiroCard } from "./capital-de-giro";
+import { SaldoDialog } from "./saldo-dialog";
 
 /**
  * A aba Financeiro da Zyma (Sprint 9, feature 9.5).
@@ -58,11 +60,30 @@ function vizinhos(periodo: string): { anterior: string; proximo: string } {
 }
 
 export function Painel({ dados }: { dados: PainelFinanceiro }) {
-  const { periodo, dre, dfc, margemEmPontos, consultasDeIa, lancamentos, repasses } = dados;
+  const { periodo, dre, dfc, margemEmPontos, consultasDeIa, lancamentos, repasses, capitalDeGiro } =
+    dados;
   const { anterior, proximo } = vizinhos(periodo);
 
   return (
     <div className="flex flex-col gap-6">
+      {/*
+        ⚠️ O CAPITAL DE GIRO VEM ANTES DA NAVEGAÇÃO DE MÊS, e a posição é a
+        decisão.
+
+        Ele é o único bloco desta página que NÃO pertence ao mês selecionado:
+        "quanto tem no banco" é pergunta de hoje, e navegar para julho não faz o
+        saldo voltar a julho. Colocado abaixo do seletor, ele seria lido como
+        parte do recorte — o mesmo erro de leitura que o `daEnv` do sprint 12
+        existe para evitar, por outro caminho.
+
+        Acima do seletor, e com a data da observação em toda leitura derivada,
+        ele se anuncia como o que é: o estado atual da empresa, não o retrato do
+        mês que está na tela.
+      */}
+      <CapitalDeGiroCard
+        dados={capitalDeGiro}
+        acao={<SaldoDialog metaAtual={capitalDeGiro.metaMeses} />}
+      />
       {/*
         ⚠️ A NAVEGAÇÃO DE MÊS EM 375px — o achado da conferência do dono.
 

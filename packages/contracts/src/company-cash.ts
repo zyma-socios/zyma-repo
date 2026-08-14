@@ -156,3 +156,50 @@ export function diasDesde(observadoEm: Date, agora: Date): number {
 
 /** A partir de quantos dias a tela para de tratar o saldo como fresco. */
 export const SALDO_VELHO_DIAS = 45;
+
+/**
+ * Monta as três leituras a partir do que o banco devolveu.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ESTA FUNÇÃO É O FIO, E ELA MORA AQUI POR ISSO
+ *
+ * As quatro peças acima (`mesesDeFolga`, `faltaParaMeta`, `custoMedioMensal`,
+ * `diasDesde`) já eram testáveis uma a uma. A montagem — quem recebe `null` de
+ * quem, e qual ausência contamina qual leitura — não era, e ficaria dentro de
+ * uma action que só roda com banco e sessão.
+ *
+ * O sprint 12 pagou exatamente essa conta: as duas pontas travadas e o fio não,
+ * e o defeito morava no fio. Aqui a montagem inteira é exercitável com quatro
+ * argumentos e nenhum mock.
+ *
+ * ⚠️ `agora` ENTRA COMO ARGUMENTO em vez de sair de `new Date()` aqui dentro.
+ * Sem isso, "o saldo está velho?" seria intestável — e é a pergunta que evita
+ * alguém decidir repasse em novembro com o extrato de agosto.
+ */
+export function montarCapitalDeGiro(
+  saldo: { amountCents: number; observedAt: Date; metaMeses: number } | null,
+  custoPorMesCents: number[],
+  agora: Date,
+): CapitalDeGiro {
+  const { mediaCents, meses } = custoMedioMensal(custoPorMesCents);
+
+  /*
+   * ⚠️ SEM SALDO, A META CAI NO PADRÃO — e não em zero. A meta viaja junto com
+   * a observação (ver o modelo), então "nenhuma observação" também significa
+   * "nenhuma meta escolhida". Mostrar 0 diria que o dono decidiu não guardar
+   * nada, quando o que houve foi ninguém ter respondido ainda.
+   */
+  const metaMeses = saldo?.metaMeses ?? META_MESES_PADRAO;
+  const saldoCents = saldo?.amountCents ?? null;
+
+  return {
+    saldoCents,
+    observadoEm: saldo?.observedAt ?? null,
+    diasDesdeAObservacao: saldo ? diasDesde(saldo.observedAt, agora) : null,
+    metaMeses,
+    custoMedioMensalCents: mediaCents,
+    mesesNaMedia: meses,
+    mesesDeFolga: mesesDeFolga(saldoCents, mediaCents),
+    faltaParaMetaCents: faltaParaMeta(saldoCents, mediaCents, metaMeses),
+  };
+}

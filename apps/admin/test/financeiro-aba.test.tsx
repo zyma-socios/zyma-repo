@@ -1,9 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CATEGORIA_DE_RECEITA_MANUAL,
   LEDGER_CATEGORY_LABEL,
+  montarCapitalDeGiro,
   montarRelatorio,
   margemEmPontos,
   type LancamentoParaRelatorio,
@@ -87,6 +88,15 @@ function dados(over: Partial<Dados> = {}, lancamentos: LancamentoParaRelatorio[]
     consultasDeIa: 0,
     lancamentos: [],
     repasses: [],
+    /*
+     * ⚠️ O CAPITAL DE GIRO ENTRA VAZIO POR PADRÃO (Sprint 13), e não é
+     * preenchimento burocrático: este arquivo prova o que a aba diz sobre o MÊS
+     * selecionado, e o card do caixa é o único bloco que não pertence ao mês.
+     * Vazio, ele exibe "informe o saldo" e não contamina nenhuma asserção
+     * daqui. Quem prova o card é `caixa-card.test.tsx`, com as duas peças de
+     * produção.
+     */
+    capitalDeGiro: montarCapitalDeGiro(null, [], new Date("2026-08-14T12:00:00Z")),
     ...over,
   } as Dados;
 }
@@ -104,8 +114,18 @@ describe("margem sem receita", () => {
   it("mostra travessão e a frase honesta — nunca 0% nem −100%", () => {
     render(<Painel dados={dados({}, [lanc({ amountCents: 40_000 })])} />);
 
-    expect(screen.getByText("—")).toBeDefined();
-    expect(screen.getByText(/sem receita no mês/i)).toBeDefined();
+    /*
+     * ⚠️ O TRAVESSÃO É PROCURADO DENTRO DO CARD DA MARGEM, e não na página.
+     *
+     * Desde o sprint 13 o travessão é o vocabulário COMUM da ausência nesta
+     * tela: o card do capital de giro também o usa nas três leituras quando
+     * não há saldo informado. Um `getByText("—")` global passou a achar
+     * quatro, e afrouxá-lo para `getAllByText` teria sido pior — a asserção
+     * deixaria de dizer QUAL número está ausente, que é a coisa que ela
+     * existe para provar.
+     */
+    const cardDaMargem = screen.getByText(/sem receita no mês/i).closest("div")!.parentElement!;
+    expect(within(cardDaMargem).getByText("—")).toBeDefined();
     expect(screen.queryByText("0,0%")).toBeNull();
     expect(screen.queryByText("-100,0%")).toBeNull();
     expect(screen.queryByText("−100,0%")).toBeNull();

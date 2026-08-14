@@ -3793,3 +3793,161 @@ export async function readRepassesDoPeriodo(input: {
     select: { id: true, partner: true, amountCents: true, paidAt: true, note: true },
   });
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * SPRINT 13 — CAPITAL DE GIRO
+ *
+ * O Financeiro sabia o que entra e o que sai, e não sabia QUANTO TEM NO BANCO.
+ * Sem integração bancária, esse número vem de alguém olhando o extrato — e é a
+ * única coisa nesta tela que não é medida. Tudo o que se deriva dele é tão
+ * fresco quanto a data em que ele foi observado.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/** A observação de saldo mais recente. `null` quando ninguém informou ainda. */
+export interface SaldoInformado {
+  amountCents: number;
+  observedAt: Date;
+  metaMeses: number;
+  note: string | null;
+  createdAt: Date;
+}
+
+/**
+ * O saldo mais recente — por `observedAt`, com `createdAt` desempatando.
+ *
+ * ⚠️ A ORDEM DOS DOIS CAMPOS É O DESENHO. Duas observações do MESMO dia
+ * significam que alguém corrigiu a primeira; a segunda ganha, e a primeira fica
+ * no banco. Ordenar só por `observedAt` deixaria o desempate para o Postgres —
+ * o buraco exato do B290, e aqui ele escolheria entre dois saldos.
+ *
+ * ⚠️ SEM TRILHA PRÓPRIA, e é deliberado: esta leitura só acontece dentro de
+ * `getPainelFinanceiro`, cuja abertura já grava `finance.viewed` de forma
+ * fail-closed. Uma segunda linha por abertura da mesma tela seria ruído — e a
+ * lição do `readRegrasDeCusto`/`regrasDeCustoParaCalculo` é que trilha inflada
+ * é trilha que ninguém lê. Se um dia isto ganhar chamador FORA daquela tela, a
+ * ação de leitura própria passa a ser obrigatória (invariante 8).
+ */
+export async function readSaldoMaisRecente(): Promise<SaldoInformado | null> {
+  const linha = await prisma.companyCashBalance.findFirst({
+    orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }],
+    select: {
+      amountCents: true,
+      observedAt: true,
+      metaMeses: true,
+      note: true,
+      createdAt: true,
+    },
+  });
+  return linha ?? null;
+}
+
+/**
+ * O custo de CAIXA de cada um dos últimos `meses` meses FECHADOS.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ TRÊS DECISÕES MORAM AQUI, E AS TRÊS ERRAM PARA O MESMO LADO
+ *
+ * A pergunta é "quantos meses o saldo aguenta", e a resposta autoriza (ou não)
+ * tirar dinheiro da empresa. Por isso as três escolhas erram na direção que
+ * faz CONFERIR, nunca na que faz gastar:
+ *
+ * 1. **Regime de CAIXA, não de competência.** O que esvazia a conta bancária é
+ *    dinheiro saindo, não despesa reconhecida. Uma compra parcelada pesa no mês
+ *    em que a parcela sai. Competência responde "quanto custou o mês"; caixa
+ *    responde "quanto o mês tirou do banco", e é esta a pergunta.
+ *
+ * 2. **O mês CORRENTE fica de fora.** Ele está pela metade: incluí-lo baixaria
+ *    a média e inflaria a folga — dizer "aguento 9 meses" no dia 3 porque só
+ *    houve três dias de despesa. Mesmo erro que o dono já barrou para mês
+ *    zerado, por outro caminho.
+ *
+ * 3. **Mês com custo ZERO sai da média** — mas isso não é decidido aqui, e sim
+ *    em `custoMedioMensal` (`@repo/contracts`), junto com a contagem de quantos
+ *    meses sobraram. A separação é de propósito: esta função MEDE, e a
+ *    aritmética que decide o que entra na média é testável sem banco.
+ *
+ * Devolve um valor por mês, do mais antigo ao mais recente — inclusive os
+ * zeros, porque quem decide o que fazer com eles é quem calcula a média.
+ */
+export async function custoMensalDeCaixa(meses: number): Promise<number[]> {
+  /*
+   * `recentPeriods(meses + 1)` traz do mais antigo ao mais recente TERMINANDO
+   * no mês corrente; o `slice(0, -1)` derruba o corrente (decisão 2 acima).
+   */
+  const periodos = recentPeriods(meses + 1).slice(0, -1);
+  if (periodos.length === 0) return [];
+
+  const inicio = saoPauloMonthStartUtc(periodos[0]!);
+  const fim = saoPauloMonthStartUtc(currentPeriodSaoPaulo());
+
+  const linhas = await prisma.companyLedgerEntry.findMany({
+    where: {
+      kind: "CUSTO",
+      voidedAt: null,
+      cashDate: { gte: inicio, lt: fim },
+    },
+    select: { amountCents: true, cashDate: true },
+  });
+
+  /* Balde por período, na ordem dos `periodos` — mês sem linha fica em zero. */
+  const porPeriodo = new Map(periodos.map((p) => [p, 0]));
+  for (const l of linhas) {
+    const p = saoPauloPeriodOf(l.cashDate);
+    const atual = porPeriodo.get(p);
+    if (atual !== undefined) porPeriodo.set(p, atual + l.amountCents);
+  }
+  return periodos.map((p) => porPeriodo.get(p) ?? 0);
+}
+
+/**
+ * Grava uma observação de saldo — a linha e a trilha, ou nenhuma das duas.
+ *
+ * ⚠️ APPEND-ONLY: não existe `update` nem `delete` aqui, e o GRANT do
+ * `zyma_admin` é `SELECT, INSERT`. Informar de novo cria linha nova; a anterior
+ * fica. Editar apagaria a série, e é a série que responde a pergunta por trás
+ * de "quanto tenho" — se o caixa cresce ou mingua.
+ */
+export async function informarSaldo(input: {
+  adminUserId: string;
+  amountCents: number;
+  observedAt: Date;
+  metaMeses: number;
+  note?: string;
+}): Promise<{ id: string }> {
+  const { adminUserId, amountCents, observedAt, metaMeses, note } = input;
+
+  return prisma.$transaction(async (tx) => {
+    const linha = await tx.companyCashBalance.create({
+      data: {
+        amountCents,
+        observedAt,
+        metaMeses,
+        note: note ?? null,
+        createdByAdminId: adminUserId,
+      },
+    });
+
+    await recordAdminAudit(
+      {
+        adminUserId,
+        action: "finance.cash_balance_reported",
+        // Sem alvo: caixa é da empresa, não de uma clínica.
+        metadata: {
+          amountCents,
+          /*
+           * ⚠️ `observedAt` NA TRILHA, separado do `createdAt` que a própria
+           * linha de auditoria carimba. Ler "informou R$ 40.000 em 14/08" sem
+           * saber que o extrato era de 02/08 é ler um número mais fresco do que
+           * ele é — e a trilha existe justamente para reconstituir a decisão
+           * meses depois.
+           */
+          observedAt: observedAt.toISOString(),
+          metaMeses,
+        },
+      },
+      tx,
+    );
+
+    return { id: linha.id };
+  });
+}

@@ -4,10 +4,13 @@ import { revalidatePath } from "next/cache";
 import {
   CriarLancamentoSchema,
   EstornarLancamentoSchema,
+  InformarSaldoSchema,
   PeriodoSchema,
   RegistrarRepasseSchema,
+  type CapitalDeGiro,
   intervaloDoPeriodo,
   margemEmPontos,
+  montarCapitalDeGiro,
   montarRelatorio,
   type Relatorio,
 } from "@repo/contracts";
@@ -29,11 +32,14 @@ import {
   LancamentoJaEstornadoError,
   consumoDeIaNoPeriodo,
   criarLancamento,
+  custoMensalDeCaixa,
   estornarLancamento,
   importarReceitaDoStripe,
+  informarSaldo,
   inicioDaBuscaDeFaturas,
   readLancamentosDoPeriodo,
   readRepassesDoPeriodo,
+  readSaldoMaisRecente,
   type LancamentoNaTela,
   registrarRepasse,
 } from "@/lib/business-data-access";
@@ -196,6 +202,89 @@ export async function registrarRepasseAction(
   }
 }
 
+/* ── 13 — o saldo em caixa, que é digitado ────────────────────────────── */
+
+/**
+ * Informa o saldo em caixa e a meta de folga (Sprint 13).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ISTO NÃO É "ATUALIZAR O SALDO". É "REGISTRAR UMA OBSERVAÇÃO".
+ *
+ * A palavra está no nome, no botão e na trilha (`cash_balance_reported`, nunca
+ * `updated`). Informar de novo cria linha nova e a anterior fica: é a série que
+ * responde a pergunta por trás de "quanto tenho" — se o caixa cresce ou mingua.
+ * O GRANT do `zyma_admin` é `SELECT, INSERT`, sem `UPDATE` e sem `DELETE`.
+ *
+ * ⚠️ A DATA QUE IMPORTA É A DO EXTRATO, não a da digitação. `observedAt` vem do
+ * formulário e `createdAt` é carimbado pelo banco; conferir o extrato de sexta
+ * na segunda produz um saldo de SEXTA, e fundir os dois faria toda leitura
+ * derivada parecer mais fresca do que é.
+ *
+ * ⚠️ `requireAdminContext()` fica FORA do try/catch, como as irmãs: ele sinaliza
+ * ausência de sessão com `redirect()`, e engoli-la num catch transformaria "sem
+ * sessão" em "erro interno".
+ */
+export async function informarSaldoAction(
+  input: unknown,
+): Promise<AdminActionResult<{ balanceId: string }>> {
+  const ctx = await requireAdminContext();
+  /* Teto ANTES do parse — a lição do B143, mantida. */
+  if (!rateLimit(chave("saldo", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+    return limiteEstourado();
+  }
+
+  const parsed = InformarSaldoSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: "validation",
+      error: parsed.error.issues[0]?.message ?? "Dados inválidos para o saldo.",
+    };
+  }
+  const d = parsed.data;
+
+  /*
+   * ⚠️ O FUTURO É RECUSADO NA ACTION, e não no Zod (B291, a mesma forma).
+   *
+   * O schema garante que `observedAt` é uma data; ele não pode saber que dia é
+   * hoje sem carimbar "agora" dentro de um schema — que é compartilhado com o
+   * cliente e vira teste dependente de relógio. Aqui o servidor tem o relógio
+   * que vale.
+   *
+   * E o estrago de aceitar é silencioso: um extrato datado de 2027 vira o "mais
+   * recente" para sempre, e como não há `DELETE`, nenhuma observação futura
+   * consegue substituí-lo até a data chegar.
+   */
+  const observedAt = new Date(d.observedAt);
+  if (observedAt.getTime() > Date.now()) {
+    return {
+      ok: false,
+      code: "validation",
+      error:
+        "A data do saldo está no futuro. Informe o dia a que o extrato se refere — e ele não pode ser depois de hoje.",
+    };
+  }
+
+  try {
+    const { id } = await informarSaldo({
+      adminUserId: ctx.adminUserId,
+      amountCents: d.amountCents,
+      observedAt,
+      metaMeses: d.metaMeses,
+      note: d.note,
+    });
+    revalidatePath("/financeiro");
+    return { ok: true, data: { balanceId: id } };
+  } catch (error) {
+    await capturarFalha("[admin] informarSaldo falhou", error, {
+      /* Sem o valor: a mensagem de falha não precisa carregar o caixa da empresa. */
+      observedAt: d.observedAt,
+      metaMeses: d.metaMeses,
+    });
+    return { ok: false, code: "internal", error: "Não foi possível registrar o saldo." };
+  }
+}
+
 /* ── 9.2 — a receita que vem do Stripe ────────────────────────────────── */
 
 export interface ReceitaSincronizada {
@@ -290,7 +379,32 @@ export interface PainelFinanceiro {
   /** Os lançamentos do mês, um a um — o agregado não substitui a lista. */
   lancamentos: LancamentoNaTela[];
   repasses: { id: string; partner: string; amountCents: number; paidAt: Date; note: string | null }[];
+  /**
+   * O capital de giro (Sprint 13).
+   *
+   * ⚠️ ESTE CAMPO NÃO É DO PERÍODO SELECIONADO, e é o único assim neste
+   * payload. "Quanto tem no banco" é uma pergunta de HOJE: navegar para julho
+   * não faz o saldo voltar a julho. Ele viaja aqui, e não numa action própria,
+   * porque a abertura desta tela já grava `finance.viewed` fail-closed — uma
+   * segunda action significaria uma segunda linha de trilha por abertura da
+   * MESMA tela, que é o ruído que o `readRegrasDeCusto` foi desenhado para
+   * evitar.
+   *
+   * Quem renderiza é obrigado a mostrar a data da observação junto, e é isso
+   * que impede o número de ser lido como "do mês que está na tela".
+   */
+  capitalDeGiro: CapitalDeGiro;
 }
+
+/**
+ * Sobre quantos meses fechados a média de custo é tirada.
+ *
+ * Seis, e não doze: doze meses atrás a Zyma tinha outro tamanho, e a pergunta
+ * "quanto tempo o caixa aguenta" é sobre o ritmo ATUAL. Não é três porque uma
+ * recarga de IA grande num trimestre dominaria a média inteira — e é justamente
+ * a distorção que a `restricoes_inegociaveis` do sprint nomeia.
+ */
+const MESES_NA_MEDIA_DE_CUSTO = 6;
 
 /**
  * O painel de um mês.
@@ -335,10 +449,12 @@ export async function getPainelFinanceiro(
   const { de, ate } = intervaloDoPeriodo(periodo);
 
   try {
-    const [lancamentos, repasses, consultasDeIa] = await Promise.all([
+    const [lancamentos, repasses, consultasDeIa, saldo, custoPorMes] = await Promise.all([
       readLancamentosDoPeriodo({ adminUserId: ctx.adminUserId, de, ate }),
       readRepassesDoPeriodo({ de, ate }),
       consumoDeIaNoPeriodo(periodo),
+      readSaldoMaisRecente(),
+      custoMensalDeCaixa(MESES_NA_MEDIA_DE_CUSTO),
     ]);
 
     const dre = montarRelatorio(lancamentos, periodo, "competencia");
@@ -354,6 +470,7 @@ export async function getPainelFinanceiro(
         consultasDeIa,
         lancamentos,
         repasses,
+        capitalDeGiro: montarCapitalDeGiro(saldo, custoPorMes, new Date()),
       },
     };
   } catch (error) {

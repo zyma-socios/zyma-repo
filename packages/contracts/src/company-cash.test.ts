@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   InformarSaldoSchema,
+  META_MESES_PADRAO,
   SALDO_VELHO_DIAS,
   custoMedioMensal,
   diasDesde,
   faltaParaMeta,
   mesesDeFolga,
+  montarCapitalDeGiro,
 } from "./company-cash";
 
 /**
@@ -202,5 +204,129 @@ describe("informar o saldo", () => {
     expect(r.success).toBe(false);
     if (r.success) return;
     expect(r.error.issues[0]!.message).toMatch(/data do saldo/i);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * A MONTAGEM — O FIO
+ *
+ * ⚠️ ESTA SEÇÃO EXISTE POR CAUSA DO SPRINT 12.
+ *
+ * Lá as quatro funções de aritmética estavam travadas uma a uma, e a MONTAGEM
+ * — quem recebe `null` de quem, e qual ausência contamina qual leitura — morava
+ * dentro de uma tela, sem trava nenhuma. O defeito estava na montagem. "Cobrir
+ * as duas pontas não prova o fio" foi a lição, e `montarCapitalDeGiro` existe
+ * como função pura para o fio ser exercível sem banco e sem sessão.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("a montagem das três leituras", () => {
+  const AGORA = new Date("2026-08-14T12:00:00Z");
+  const saldo = (amountCents: number, observedAt: string, metaMeses = 6) => ({
+    amountCents,
+    observedAt: new Date(observedAt),
+    metaMeses,
+  });
+
+  it("com saldo e custo, as três leituras saem juntas", () => {
+    const r = montarCapitalDeGiro(
+      saldo(4_000_000, "2026-08-01T00:00:00Z"),
+      [500_000, 500_000, 500_000],
+      AGORA,
+    );
+
+    expect(r.saldoCents).toBe(4_000_000);
+    expect(r.custoMedioMensalCents).toBe(500_000);
+    expect(r.mesesNaMedia).toBe(3);
+    expect(r.mesesDeFolga).toBe(8);
+    // meta 6 × 500.000 = 3.000.000; sobra 1.000.000 além dela.
+    expect(r.faltaParaMetaCents).toBe(-1_000_000);
+    expect(r.diasDesdeAObservacao).toBe(13);
+  });
+
+  /**
+   * ⚠️ A AUSÊNCIA DE SALDO CONTAMINA AS DUAS LEITURAS DERIVADAS, E SÓ ELAS.
+   *
+   * O custo médio continua existindo e sendo exibível — é medido, não digitado.
+   * Zerar tudo junto esconderia que o divisor está pronto e só falta o saldo,
+   * que é exatamente a informação que faz a pessoa saber o que fazer.
+   */
+  it("sem saldo: folga e meta viram `null`, mas a média sobrevive", () => {
+    const r = montarCapitalDeGiro(null, [500_000, 500_000], AGORA);
+
+    expect(r.saldoCents).toBeNull();
+    expect(r.observadoEm).toBeNull();
+    expect(r.diasDesdeAObservacao).toBeNull();
+    expect(r.mesesDeFolga).toBeNull();
+    expect(r.faltaParaMetaCents).toBeNull();
+    // o que É medido continua lá:
+    expect(r.custoMedioMensalCents).toBe(500_000);
+    expect(r.mesesNaMedia).toBe(2);
+  });
+
+  /**
+   * ⚠️ A META CAI NO PADRÃO, E NÃO EM ZERO. Ela viaja junto com a observação,
+   * então "nenhuma observação" significa "ninguém escolheu meta ainda". Zero
+   * diria que o dono decidiu não guardar nada — uma decisão que ele não tomou.
+   */
+  it("sem saldo, a meta é a padrão — nunca zero", () => {
+    expect(montarCapitalDeGiro(null, [], AGORA).metaMeses).toBe(META_MESES_PADRAO);
+    expect(META_MESES_PADRAO).toBeGreaterThan(0);
+  });
+
+  it("a meta gravada vence a padrão", () => {
+    const r = montarCapitalDeGiro(saldo(1_000_000, "2026-08-10T00:00:00Z", 12), [100_000], AGORA);
+    expect(r.metaMeses).toBe(12);
+    // e ela É o multiplicador: 12 × 100.000 − 1.000.000 = 200.000 faltando.
+    expect(r.faltaParaMetaCents).toBe(200_000);
+  });
+
+  /**
+   * ⚠️ SEM MÊS FECHADO, A FOLGA NÃO É INFINITA — é desconhecida. Saldo sem
+   * divisor produziria divisão por zero, e o que sairia dali ("Infinity meses
+   * de folga") é a leitura mais perigosa que esta tela poderia emitir.
+   */
+  it("com saldo e SEM custo nenhum, a folga é desconhecida — não infinita", () => {
+    const r = montarCapitalDeGiro(saldo(4_000_000, "2026-08-01T00:00:00Z"), [], AGORA);
+
+    expect(r.saldoCents).toBe(4_000_000);
+    expect(r.custoMedioMensalCents).toBeNull();
+    expect(r.mesesNaMedia).toBe(0);
+    expect(r.mesesDeFolga).toBeNull();
+    expect(r.faltaParaMetaCents).toBeNull();
+  });
+
+  /**
+   * A restrição inegociável do sprint: a recarga de IA distorce a média, e a
+   * defesa é dizer sobre quantos meses ela foi tirada. Aqui se prova que os
+   * meses zerados NÃO entram na contagem — senão "média de 6 meses" seria uma
+   * afirmação falsa sobre uma média de 2.
+   */
+  it("meses zerados não contam na base declarada da média", () => {
+    const r = montarCapitalDeGiro(
+      saldo(1_000_000, "2026-08-01T00:00:00Z"),
+      [0, 0, 300_000, 0, 500_000, 0],
+      AGORA,
+    );
+
+    expect(r.mesesNaMedia).toBe(2);
+    expect(r.custoMedioMensalCents).toBe(400_000);
+    expect(r.mesesDeFolga).toBe(2.5);
+  });
+
+  /**
+   * ⚠️ `agora` É ARGUMENTO, e esta trava é o que garante que continue sendo.
+   *
+   * Se alguém trocar por `new Date()` lá dentro, "o saldo está velho?" volta a
+   * depender do relógio de quem roda o teste — e a pergunta que evita decidir
+   * repasse em novembro com o extrato de agosto fica sem guarda.
+   */
+  it("a idade do saldo é medida contra o `agora` recebido, não contra o relógio", () => {
+    const observado = saldo(1_000_000, "2026-06-01T00:00:00Z");
+
+    expect(montarCapitalDeGiro(observado, [], new Date("2026-06-01T00:00:00Z"))
+      .diasDesdeAObservacao).toBe(0);
+    expect(montarCapitalDeGiro(observado, [], new Date("2026-07-16T00:00:00Z"))
+      .diasDesdeAObservacao).toBe(45);
+    expect(SALDO_VELHO_DIAS).toBe(45);
   });
 });

@@ -192,6 +192,16 @@ export type AdminAuditAction =
   // escuro. Faltava justamente na tela do número que decide o rateio entre
   // sócios — as outras treze telas do painel gravam (B240).
   | "finance.costs_viewed"
+  // ⚠️ `cash_balance_reported`, e nunca `cash_balance_updated`: o saldo é
+  // APPEND-ONLY como o livro-caixa. Informar de novo cria linha nova e a
+  // anterior fica — é a série que mostra se o caixa cresce ou mingua, que é a
+  // pergunta por trás de "quanto tenho". O verbo carrega isso, pelo mesmo
+  // motivo do `cost_rule_set` (Sprint 13).
+  //
+  // O metadata leva `observedAt` SEPARADO de `createdAt`: conferir o extrato de
+  // sexta na segunda produz um saldo de sexta, e a trilha precisa distinguir
+  // "quando o dinheiro estava lá" de "quando alguém digitou".
+  | "finance.cash_balance_reported"
   | "finance.viewed";
 
 export interface RecordAdminAuditInput {

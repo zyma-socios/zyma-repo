@@ -74,10 +74,12 @@ interface EstadoDb {
   entradas: EntradaFalsa[];
   repasses: RepasseFalso[];
   auditoria: AuditoriaFalsa[];
+  /** Observações de saldo (Sprint 13) — vazias neste arquivo, de propósito. */
+  saldos: { amountCents: number; observedAt: Date; metaMeses: number }[];
 }
 
 const h = vi.hoisted(() => ({
-  db: { entradas: [], repasses: [], auditoria: [] } as EstadoDb,
+  db: { entradas: [], repasses: [], auditoria: [], saldos: [] } as EstadoDb,
   /** Sabotagem: a gravação da trilha explode. */
   falhaAuditoria: null as Error | null,
   /** Sabotagem: a escrita do lançamento explode. */
@@ -148,6 +150,7 @@ vi.mock("@repo/db", () => {
     entradas: e.entradas.map((x) => ({ ...x })),
     repasses: e.repasses.map((x) => ({ ...x })),
     auditoria: e.auditoria.map((x) => ({ ...x })),
+    saldos: e.saldos.map((x) => ({ ...x })),
   });
 
   /** `{ gte, lt }` do Prisma, aplicado a uma data. */
@@ -229,17 +232,51 @@ vi.mock("@repo/db", () => {
         return { count: alvos.length };
       },
 
+      /**
+       * ⚠️ ELE LÊ AS DUAS FORMAS DE `where`, E LANÇA NO QUE NÃO CONHECE.
+       *
+       * A versão anterior entendia só o `OR` de duas datas (o painel do mês) e
+       * tinha `if (!where?.OR) return true` — devolvia TUDO para qualquer outra
+       * consulta. Quando o sprint 13 acrescentou `custoMensalDeCaixa`, que
+       * filtra por `kind`/`voidedAt`/`cashDate`, o dublê passou a servir a
+       * tabela inteira sem que nada acusasse: a média sairia somando receita e
+       * lançamento estornado, e nenhuma trava daqui reprovaria.
+       *
+       * É a forma do B222 pela quinta vez neste projeto. Agora cada filtro só
+       * age se o `where` o trouxe, e chave desconhecida EXPLODE — ignorar em
+       * silêncio é o que fazia o dublê aplicar uma garantia que o código não
+       * tinha.
+       */
       findMany: async ({
         where,
       }: {
-        where?: { OR?: { competenceDate?: { gte: Date; lt: Date }; cashDate?: { gte: Date; lt: Date } }[] };
+        where?: {
+          OR?: { competenceDate?: { gte: Date; lt: Date }; cashDate?: { gte: Date; lt: Date } }[];
+          kind?: string;
+          voidedAt?: null;
+          cashDate?: { gte?: Date; lt?: Date };
+          competenceDate?: { gte?: Date; lt?: Date };
+        };
       } = {}) => {
-        const linhas = estado.entradas.filter((e) => {
-          if (!where?.OR) return true;
-          return where.OR.some(
-            (c) => naJanela(e.competenceDate, c.competenceDate) && naJanela(e.cashDate, c.cashDate),
-          );
-        });
+        const w = where ?? {};
+        const conhecidos = ["OR", "kind", "voidedAt", "cashDate", "competenceDate", "category"];
+        for (const k of Object.keys(w)) {
+          if (!conhecidos.includes(k)) {
+            throw new Error(`dublê não sabe filtrar por "${k}" — ensine-o antes de confiar nele`);
+          }
+        }
+        const linhas = estado.entradas.filter(
+          (e) =>
+            (w.OR === undefined ||
+              w.OR.some(
+                (c) =>
+                  naJanela(e.competenceDate, c.competenceDate) && naJanela(e.cashDate, c.cashDate),
+              )) &&
+            (w.kind === undefined || e.kind === w.kind) &&
+            (!("voidedAt" in w) || e.voidedAt === null) &&
+            naJanela(e.cashDate, w.cashDate) &&
+            naJanela(e.competenceDate, w.competenceDate),
+        );
         return [...linhas].sort((a, b) => b.cashDate.getTime() - a.cashDate.getTime());
       },
 
@@ -264,6 +301,15 @@ vi.mock("@repo/db", () => {
 
     aiUsageEvent: {
       aggregate: async () => ({ _sum: { quantity: h.consumoDeIa } }),
+    },
+
+    /**
+     * O saldo em caixa (Sprint 13). Vazio por padrão: este arquivo prova o
+     * painel do MÊS, e o card do caixa não pertence ao mês. Quem o prova é
+     * `caixa-acoes.test.ts`, com o dublê que lê o `orderBy`.
+     */
+    companyCashBalance: {
+      findFirst: async () => estado.saldos[0] ?? null,
     },
 
     adminAuditLog: {
