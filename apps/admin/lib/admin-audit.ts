@@ -186,6 +186,12 @@ export type AdminAuditAction =
   // e quem ler a trilha em janeiro precisa dela para não procurar um UPDATE que
   // nunca existiu (Sprint 12).
   | "finance.cost_rule_set"
+  // A LEITURA da tela de custos. Ela existe pelo mesmo motivo que
+  // `finance.viewed`: o painel não tem papéis, e o `SEGURANCA-ADMIN.md`
+  // registra a trilha como a única mitigação que existe hoje contra agir no
+  // escuro. Faltava justamente na tela do número que decide o rateio entre
+  // sócios — as outras treze telas do painel gravam (B240).
+  | "finance.costs_viewed"
   | "finance.viewed";
 
 export interface RecordAdminAuditInput {

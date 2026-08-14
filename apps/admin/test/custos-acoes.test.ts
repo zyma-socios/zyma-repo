@@ -1,0 +1,417 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * AS DUAS ACTIONS DO SPRINT 12, E O GASTO QUE ALIMENTA O CUSTO MEDIDO.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ESTE ARQUIVO EXISTE PORQUE SEIS MUTAÇÕES FICARAM VERDES
+ *
+ * O gate `testar-sistema:features` apontou que `gastoDeIaNoPeriodo`,
+ * `salvarRegraDeCusto`, `salvarCustoAction` e `getPainelDeCustos` tinham ZERO
+ * testes — e são o caminho do dinheiro do sprint inteiro. Seis mutações sobre
+ * elas passaram despercebidas por 884 testes.
+ *
+ * O que se prova aqui erra tudo para o lado do dinheiro, e nada quebra tela:
+ *
+ *   • o gasto é por COMPETÊNCIA, não por caixa (o regime decide o mês);
+ *   • lançamento ESTORNADO não conta como gasto;
+ *   • só a categoria de recarga de IA entra;
+ *   • a regra e a trilha entram juntas, ou nenhuma das duas;
+ *   • o índice único vira 409 de negócio, não erro interno.
+ *
+ * ⚠️ E o dublê deste arquivo JÁ FOI a armadilha que ele existe para pegar: ele
+ * filtrava por conta própria, então apagar `voidedAt: null` do código real
+ * deixava tudo verde. Ver a nota no `aggregate` — é a terceira vez esta noite
+ * que a mesma forma aparece (B182, B222, aqui).
+ */
+
+interface EntradaFalsa {
+  kind: string;
+  category: string;
+  amountCents: number;
+  voidedAt: Date | null;
+  competenceDate: Date;
+  cashDate: Date;
+}
+
+const h = vi.hoisted(() => ({
+  entradas: [] as EntradaFalsa[],
+  regras: [] as { id: string; key: string; validFrom: string }[],
+  faixas: [] as { ruleId: string; minQty: number; maxQty: number | null; unitCents: number }[],
+  auditoria: [] as { action: string; metadata: unknown }[],
+  /** Sabotagem: a gravação da trilha explode. */
+  falhaAuditoria: null as Error | null,
+  /** Sabotagem: o índice único recusa. */
+  duplicado: false,
+  consumo: 0,
+  seq: 0,
+}));
+
+class P2002 extends Error {
+  code = "P2002";
+}
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/server", () => ({ after: (fn: () => void) => fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/env", () => ({
+  getAdminEnv: () => ({ STRIPE_ADMIN_RESTRICTED_KEY: "rk_test_falsa" }),
+  getAvgCostCentsPerConsult: () => 85,
+}));
+vi.mock("@/lib/admin-context", () => ({
+  requireAdminContext: async () => ({
+    adminUserId: "adm_1",
+    adminUser: { id: "adm_1", email: "socio@zyma.app", name: "Sócio", twoFactorEnabled: true },
+  }),
+}));
+vi.mock("@/lib/rate-limit", () => ({
+  rateLimit: () => true,
+  ADMIN_COUPON_WRITE_LIMIT: { max: 10, windowMs: 300_000 },
+  ADMIN_COUPON_LIST_LIMIT: { max: 120, windowMs: 60_000 },
+  ADMIN_RATE_LIMIT_MSG: "Muitas operações seguidas.",
+}));
+vi.mock("@/lib/observability", () => ({
+  capturarFalha: async () => {},
+  log: new Proxy({}, { get: () => new Proxy({}, { get: () => () => {} }) }),
+}));
+
+vi.mock("@repo/db", () => {
+  const naJanela = (d: Date, f?: { gte?: Date; lt?: Date }) =>
+    !f || ((!f.gte || d >= f.gte) && (!f.lt || d < f.lt));
+
+  const cliente = (publicar: boolean) => ({
+    companyLedgerEntry: {
+      /**
+       * ⚠️ ESTE DUBLÊ FILTRAVA POR CONTA PRÓPRIA — o mesmo erro do B222, que eu
+       * tinha acabado de consertar noutro arquivo.
+       *
+       * A primeira versão exigia `e.voidedAt === null` e `e.category === …`
+       * SEMPRE, em vez de ler o que o `where` pedia. Resultado: apagar
+       * `voidedAt: null` do código real deixava os 14 testes verdes — o dublê
+       * aplicava a garantia que o código tinha perdido. Trava que testa o dublê
+       * em vez do código.
+       *
+       * Agora cada filtro só age se o `where` o trouxe. Apagar qualquer um dos
+       * três acende, porque a linha que deveria ficar de fora passa a entrar na
+       * soma — que é o sintoma real em produção.
+       */
+      aggregate: async (args: {
+        where: {
+          kind?: string;
+          category?: string;
+          voidedAt?: null;
+          competenceDate?: { gte?: Date; lt?: Date };
+          cashDate?: { gte?: Date; lt?: Date };
+        };
+      }) => {
+        const w = args.where;
+        const soma = h.entradas
+          .filter(
+            (e) =>
+              (w.kind === undefined || e.kind === w.kind) &&
+              (w.category === undefined || e.category === w.category) &&
+              (!("voidedAt" in w) || e.voidedAt === null) &&
+              naJanela(e.competenceDate, w.competenceDate) &&
+              (w.cashDate === undefined || naJanela(e.cashDate, w.cashDate)),
+          )
+          .reduce((t, e) => t + e.amountCents, 0);
+        return { _sum: { amountCents: soma || null } };
+      },
+    },
+    companyCostRule: {
+      create: async ({ data }: { data: { key: string; validFrom: string } }) => {
+        if (h.duplicado) throw new P2002("Unique constraint failed");
+        const r = { id: `r_${++h.seq}`, key: data.key, validFrom: data.validFrom };
+        if (publicar) h.regras.push(r);
+        return r;
+      },
+      findMany: async (args: {
+        where?: { key: string; validFrom: { lte: string } };
+        orderBy?: unknown;
+        take?: number;
+      }) => {
+        const todas = h.regras.map((r) => ({
+          ...r,
+          note: null,
+          createdAt: new Date(),
+          createdByAdminId: "adm_1",
+          faixas: h.faixas.filter((f) => f.ruleId === r.id),
+        }));
+        if (!args.where) return todas;
+        const c = todas
+          .filter((r) => r.key === args.where!.key && r.validFrom <= args.where!.validFrom.lte)
+          .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
+        return c.slice(0, args.take ?? c.length);
+      },
+    },
+    companyCostTier: {
+      createMany: async ({ data }: { data: (typeof h.faixas)[number][] }) => {
+        if (publicar) h.faixas.push(...data);
+        return { count: data.length };
+      },
+    },
+    adminAuditLog: {
+      create: async ({ data }: { data: { action: string; metadata: unknown } }) => {
+        if (h.falhaAuditoria) throw h.falhaAuditoria;
+        if (publicar) h.auditoria.push({ action: data.action, metadata: data.metadata });
+        return data;
+      },
+    },
+    aiUsageEvent: {
+      aggregate: async () => ({ _sum: { quantity: h.consumo || null } }),
+    },
+  });
+
+  return {
+    Prisma: { PrismaClientKnownRequestError: P2002 },
+    prisma: {
+      ...cliente(true),
+      /**
+       * ⚠️ A TRANSAÇÃO TRABALHA SOBRE UMA CÓPIA e só publica se o callback
+       * resolver. Um dublê que escrevesse direto passaria no teste de
+       * fail-closed sem provar nada — foi assim que a importação de receita
+       * chegou a produção sem transação no sprint 9.
+       */
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+        const pendente: { regras: typeof h.regras; faixas: typeof h.faixas; auditoria: typeof h.auditoria } =
+          { regras: [], faixas: [], auditoria: [] };
+        const tx = {
+          companyCostRule: {
+            create: async ({ data }: { data: { key: string; validFrom: string } }) => {
+              if (h.duplicado) throw new P2002("Unique constraint failed");
+              const r = { id: `r_${++h.seq}`, key: data.key, validFrom: data.validFrom };
+              pendente.regras.push(r);
+              return r;
+            },
+          },
+          companyCostTier: {
+            createMany: async ({ data }: { data: (typeof h.faixas)[number][] }) => {
+              pendente.faixas.push(...data);
+              return { count: data.length };
+            },
+          },
+          adminAuditLog: {
+            create: async ({ data }: { data: { action: string; metadata: unknown } }) => {
+              if (h.falhaAuditoria) throw h.falhaAuditoria;
+              pendente.auditoria.push({ action: data.action, metadata: data.metadata });
+              return data;
+            },
+          },
+        };
+        const r = await fn(tx);
+        h.regras.push(...pendente.regras);
+        h.faixas.push(...pendente.faixas);
+        h.auditoria.push(...pendente.auditoria);
+        return r;
+      },
+    },
+  };
+});
+
+const { gastoDeIaNoPeriodo } = await import("@/lib/business-data-access");
+const { salvarCustoAction, getPainelDeCustos } = await import("@/lib/actions/costs");
+
+const AGO = { de: new Date("2026-08-01T00:00:00Z"), ate: new Date("2026-09-01T00:00:00Z") };
+
+const recarga = (over: Partial<EntradaFalsa> = {}): EntradaFalsa => ({
+  kind: "CUSTO",
+  category: "IA_RECARGA",
+  amountCents: 100_000,
+  voidedAt: null,
+  competenceDate: new Date("2026-08-15T00:00:00Z"),
+  cashDate: new Date("2026-08-15T00:00:00Z"),
+  ...over,
+});
+
+beforeEach(() => {
+  h.entradas = [];
+  h.regras = [];
+  h.faixas = [];
+  h.auditoria = [];
+  h.falhaAuditoria = null;
+  h.duplicado = false;
+  h.consumo = 0;
+  h.seq = 0;
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * O GASTO QUE ALIMENTA O CUSTO MEDIDO
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("o gasto de IA do período", () => {
+  it("soma as recargas do mês", async () => {
+    h.entradas = [recarga(), recarga({ amountCents: 50_000 })];
+    expect(await gastoDeIaNoPeriodo(AGO)).toBe(150_000);
+  });
+
+  /**
+   * ⚠️ POR COMPETÊNCIA, NÃO POR CAIXA — e o caso que separa os dois é o que
+   * dá nome ao modelo: recarga PAGA em agosto e CONSUMIDA em setembro.
+   *
+   * Pelo caixa, o custo por consulta ficaria altíssimo no mês da compra e zero
+   * no mês do uso. A pergunta é "quanto custou a consulta DESTE mês", e a
+   * consulta deste mês queima o crédito atribuído a este mês.
+   */
+  it("é por COMPETÊNCIA: recarga paga em agosto e consumida em setembro NÃO é de agosto", async () => {
+    h.entradas = [
+      recarga({
+        cashDate: new Date("2026-08-20T00:00:00Z"),
+        competenceDate: new Date("2026-09-05T00:00:00Z"),
+      }),
+    ];
+
+    expect(await gastoDeIaNoPeriodo(AGO)).toBe(0);
+    expect(
+      await gastoDeIaNoPeriodo({
+        de: new Date("2026-09-01T00:00:00Z"),
+        ate: new Date("2026-10-01T00:00:00Z"),
+      }),
+    ).toBe(100_000);
+  });
+
+  /** Dinheiro que voltou não foi gasto. */
+  it("lançamento ESTORNADO não conta", async () => {
+    h.entradas = [recarga(), recarga({ voidedAt: new Date() })];
+    expect(await gastoDeIaNoPeriodo(AGO)).toBe(100_000);
+  });
+
+  /**
+   * Sem o filtro de categoria, infraestrutura e domínio virariam "custo de IA"
+   * — e o custo por consulta sairia inflado sem nada parecer errado.
+   */
+  it("só a recarga de IA entra — infraestrutura não é custo de consulta", async () => {
+    h.entradas = [recarga(), recarga({ category: "INFRAESTRUTURA", amountCents: 900_000 })];
+    expect(await gastoDeIaNoPeriodo(AGO)).toBe(100_000);
+  });
+
+  it("mês sem recarga é ZERO aqui — quem transforma isso em 'indisponível' é a aritmética", async () => {
+    expect(await gastoDeIaNoPeriodo(AGO)).toBe(0);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * SALVAR — a regra, as faixas e a trilha, ou nada
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("salvar a regra de custo", () => {
+  const valida = {
+    key: "ASSINATURA_DIGITAL" as const,
+    validFrom: "2026-08",
+    faixas: [
+      { minQty: 1, maxQty: 1000, unitCents: 33 },
+      { minQty: 1001, maxQty: null, unitCents: 22 },
+    ],
+  };
+
+  it("grava a regra, as faixas e a trilha", async () => {
+    const r = await salvarCustoAction(valida);
+
+    expect(r.ok).toBe(true);
+    expect(h.regras).toHaveLength(1);
+    expect(h.faixas).toHaveLength(2);
+    expect(h.auditoria[0]!.action).toBe("finance.cost_rule_set");
+  });
+
+  /**
+   * ⚠️ FAIL-CLOSED (invariante 8): sem trilha, sem dado. Regra de custo sem
+   * autor é mudança de dinheiro que apareceu sozinha — num painel que três
+   * sócios leem para decidir repasse.
+   */
+  it("trilha que falha DESFAZ a regra inteira", async () => {
+    h.falhaAuditoria = new Error("trilha indisponível");
+
+    const r = await salvarCustoAction(valida);
+
+    expect(r.ok).toBe(false);
+    expect(h.regras).toHaveLength(0);
+    expect(h.faixas).toHaveLength(0);
+  });
+
+  /**
+   * Dois admins salvando o mesmo mês, ou duplo-clique. O índice único recusou
+   * o segundo, e isso é 409 de NEGÓCIO: dizer "erro interno" convidaria a
+   * tentar de novo uma operação que já aconteceu.
+   */
+  it("duas regras para o mesmo mês viram CONFLITO, com a saída na mensagem", async () => {
+    h.duplicado = true;
+
+    const r = await salvarCustoAction(valida);
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("conflict");
+    expect(r.error).toMatch(/mês seguinte/i);
+    // E não vaza o erro do Prisma.
+    expect(r.error).not.toMatch(/P2002|constraint/i);
+  });
+
+  it("os PREÇOS vão para a trilha — 'por que subiu 40%' precisa de resposta sem o banco atual", async () => {
+    await salvarCustoAction(valida);
+
+    expect(h.auditoria[0]!.metadata).toMatchObject({ precos: [33, 22] });
+  });
+
+  /** A validação é da borda, e a mensagem de negócio vai para a tela. */
+  it("recusa tabela com buraco, dizendo ONDE está o buraco", async () => {
+    const r = await salvarCustoAction({
+      ...valida,
+      faixas: [
+        { minQty: 1, maxQty: 100, unitCents: 33 },
+        { minQty: 200, maxQty: null, unitCents: 22 },
+      ],
+    });
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.error).toMatch(/buraco entre 100 e 200/i);
+    expect(h.regras).toHaveLength(0);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * O PAINEL
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("o painel de custos", () => {
+  /**
+   * ⚠️ A CLASSE DO B174, que reabriu na action irmã: `intervaloDoPeriodo` é
+   * aritmética pura e `Date.UTC` remapeia ano de dois dígitos. `0050-03`
+   * produzia a janela de 1950.
+   */
+  it("recusa período malformado ANTES de tocar o banco", async () => {
+    for (const ruim of ["2026-13", "0050-03", "agosto", ""]) {
+      const r = await getPainelDeCustos(ruim);
+      expect(r.ok, ruim).toBe(false);
+      if (r.ok) continue;
+      expect(r.code).toBe("validation");
+    }
+    expect(h.auditoria).toHaveLength(0);
+  });
+
+  it("a leitura deixa RASTRO — a tela da margem não pode ser aberta no escuro", async () => {
+    await getPainelDeCustos("2026-08");
+
+    expect(h.auditoria.some((l) => l.action === "finance.costs_viewed")).toBe(true);
+  });
+
+  it("mês sem recarga e sem consulta não produz custo medido — e não produz zero", async () => {
+    const r = await getPainelDeCustos("2026-08");
+    if (!r.ok) throw new Error(r.error);
+
+    expect(r.data.custoMedidoDeIaCents).toBeNull();
+    expect(r.data.gastoDeIaCents).toBe(0);
+    expect(r.data.consultasDeIa).toBe(0);
+  });
+
+  it("com recarga e consulta, o medido é a divisão", async () => {
+    h.entradas = [recarga({ amountCents: 120_000 })];
+    h.consumo = 1_500;
+
+    const r = await getPainelDeCustos("2026-08");
+    if (!r.ok) throw new Error(r.error);
+
+    expect(r.data.custoMedidoDeIaCents).toBe(80);
+    // E o desvio contra a estimativa da env (85) é negativo: gastamos menos.
+    expect(r.data.desvioEmPontos).toBeLessThan(0);
+  });
+});

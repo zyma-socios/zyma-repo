@@ -127,11 +127,23 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
           limite de largura uma vez — o título era desenhado por cima do
           primeiro botão entre 640 e 668px, e um quarto controle a reabriria.
         */}
+        {/*
+          ⚠️ `w-11` NO CELULAR, e não só `h-11`.
+
+          Com o rótulo escondido sobra o ícone, e `size="sm"` dá `px-3`: 12 + 16
+          + 12 = **40px de largura** contra 44 de altura. O piso de toque do
+          projeto é 44 nos DOIS eixos (B153), e alvo só de ícone é justamente
+          onde ele existe para valer — não há texto ao lado para perdoar a mira.
+          Medido na sonda: a linha tem 80,1px de folga em 375px, então alargar
+          4px não empurra nada.
+
+          `sm:w-auto` devolve a largura ao conteúdo assim que o rótulo volta.
+        */}
         <Button
           asChild
           variant="ghost"
           size="sm"
-          className="ml-auto h-11 shrink-0 sm:h-9"
+          className="ml-auto h-11 w-11 shrink-0 sm:h-9 sm:w-auto"
         >
           <Link href="/financeiro/custos" aria-label="Custos variáveis">
             <SlidersHorizontal aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />

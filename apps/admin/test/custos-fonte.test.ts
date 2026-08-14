@@ -22,6 +22,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *   • a regra é a VIGENTE NO PERÍODO pedido, não a de hoje;
  *   • sem regra, a env é o último recurso — e a tela é avisada disso.
  *
+ * ⚠️ E a segunda garantia depende do DUBLÊ ser fiel. A primeira versão deste
+ * arquivo ordenava por conta própria e ignorava o `orderBy` da consulta: a
+ * trava contra trava vazia era, ela mesma, uma trava vazia (B222). Ver a nota
+ * no `findMany` — é o erro mais instrutivo desta noite inteira.
+ *
  * O segundo é o que sustenta o sprint inteiro: se a leitura devolvesse "o custo
  * atual", o relatório de um mês fechado passaria a ser recalculado com o preço
  * de hoje, que é a reescrita silenciosa do passado que o versionamento existe
@@ -57,19 +62,36 @@ vi.mock("@repo/db", () => ({
   prisma: {
     companyCostRule: {
       /**
-       * ⚠️ O DUBLÊ IMITA O `WHERE validFrom <= periodo` + `ORDER BY DESC` +
-       * `TAKE 1` — que é a consulta inteira. Um dublê que devolvesse a lista
-       * crua deixaria a ORDENAÇÃO sem prova, e a ordenação é o que decide qual
-       * preço vale: é literalmente a garantia que este arquivo existe para
-       * trancar.
+       * ⚠️ ESTE DUBLÊ JÁ FOI UMA TRAVA VAZIA — dentro do arquivo que existe
+       * para impedir travas vazias.
+       *
+       * A primeira versão prometia imitar o `ORDER BY DESC` e ORDENAVA POR
+       * CONTA PRÓPRIA, ignorando o `args.orderBy`. Trocar `desc` por `asc` no
+       * código real deixava TUDO verde — inclusive o teste chamado "é a regra
+       * VIGENTE NO PERÍODO", que é a garantia central do sprint. Em produção
+       * isso congelaria as três telas no preço mais VELHO, para sempre.
+       *
+       * O erro tem nome e já tinha mordido duas vezes esta noite (B182, B222):
+       * dublê que decide sozinho o que o banco decidiria não testa o código —
+       * testa o dublê. Agora ele LÊ o `orderBy` e o `where` que recebeu, e um
+       * `orderBy` que ele não saiba interpretar EXPLODE em vez de adivinhar:
+       * silêncio aqui é o que produziu o buraco.
        */
       findMany: async (args: {
         where: { key: string; validFrom: { lte: string } };
+        orderBy?: { validFrom?: "asc" | "desc" };
         take?: number;
       }) => {
+        const direcao = args.orderBy?.validFrom;
+        if (direcao !== "asc" && direcao !== "desc") {
+          throw new Error(
+            `dublê: orderBy.validFrom precisa ser "asc" ou "desc", veio ${JSON.stringify(args.orderBy)}`,
+          );
+        }
+        const sinal = direcao === "desc" ? -1 : 1;
         const candidatas = h.regras
           .filter((r) => r.key === args.where.key && r.validFrom <= args.where.validFrom.lte)
-          .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
+          .sort((a, b) => sinal * a.validFrom.localeCompare(b.validFrom));
         return candidatas.slice(0, args.take ?? candidatas.length);
       },
     },

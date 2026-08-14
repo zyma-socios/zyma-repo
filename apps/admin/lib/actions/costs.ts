@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import {
+  PeriodoSchema,
   SalvarCustoSchema,
   custoMedidoPorUnidade,
   desvioDaEstimativa,
@@ -164,17 +165,34 @@ export interface PainelDeCustos {
  * momento de apagá-la do `.env`, e não antes.
  */
 export async function getPainelDeCustos(
-  periodo: string,
+  rawPeriodo: unknown,
 ): Promise<AdminActionResult<PainelDeCustos>> {
   const ctx = await requireAdminContext();
   if (!rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
     return limiteEstourado();
   }
 
+  /*
+   * ⚠️ A CLASSE DO B174, REABERTA NA ACTION IRMÃ E NO MESMO SPRINT.
+   *
+   * `intervaloDoPeriodo` é aritmética PURA: ela não valida, e `Date.UTC`
+   * remapeia ano de dois dígitos — `"0050-03"` produzia a janela de março de
+   * 1950. Quem valida é o schema, na borda, e esta action era borda sem guarda.
+   *
+   * A lição que fica é sobre a forma de errar, não sobre datas: quando uma
+   * função pura é chamada de dois lugares, a validação precisa estar nos DOIS.
+   * O `getPainelFinanceiro` tinha; este não.
+   */
+  const parsed = PeriodoSchema.safeParse(rawPeriodo);
+  if (!parsed.success) {
+    return { ok: false, code: "validation", error: "Período inválido — use AAAA-MM." };
+  }
+  const periodo = parsed.data;
+
   try {
     const { de, ate } = intervaloDoPeriodo(periodo);
     const [regras, consultasDeIa, gastoDeIaCents] = await Promise.all([
-      readRegrasDeCusto(),
+      readRegrasDeCusto(ctx.adminUserId),
       consumoDeIaNoPeriodo(periodo),
       gastoDeIaNoPeriodo({ de, ate }),
     ]);

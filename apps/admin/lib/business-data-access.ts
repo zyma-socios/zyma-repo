@@ -3354,7 +3354,18 @@ export interface RegraDeCustoNaTela {
  * O volume é de dezenas de linhas por ano: paginar aqui seria complexidade sem
  * problema para resolver.
  */
-export async function readRegrasDeCusto(): Promise<RegraDeCustoNaTela[]> {
+export async function readRegrasDeCusto(adminUserId: string): Promise<RegraDeCustoNaTela[]> {
+  /*
+   * ⚠️ A TRILHA VEM ANTES DA LEITURA, e é fail-closed de propósito.
+   *
+   * Se a gravação do rastro falhar, a leitura não acontece. Parece severo para
+   * uma consulta — e é o mesmo desenho do `finance.viewed`, pelo mesmo motivo:
+   * o painel não tem papéis, então a trilha é a ÚNICA mitigação contra agir no
+   * escuro. Uma tela que serve a margem da empresa sem deixar rastro é
+   * exatamente onde essa ausência custa mais caro (B240).
+   */
+  await recordAdminAudit({ adminUserId, action: "finance.costs_viewed" });
+
   const linhas = await prisma.companyCostRule.findMany({
     orderBy: [{ validFrom: "desc" }, { createdAt: "desc" }],
     include: { faixas: { orderBy: { minQty: "asc" } } },

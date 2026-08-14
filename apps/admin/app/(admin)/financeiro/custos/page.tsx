@@ -38,9 +38,18 @@ const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" 
 const money = (c: number) => BRL.format(c / 100);
 
 const MES = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+/**
+ * ⚠️ A MAIÚSCULA É AQUI, E NÃO NO CSS.
+ *
+ * `capitalize` do Tailwind maiusculiza TODA palavra: "julho de 2026" virava
+ * **"Julho De 2026"**, com o "De" no meio. Medido pelo gate de design, não
+ * deduzido (B271). Português tem preposição no meio do nome do mês, e nenhuma
+ * classe de CSS sabe disso — quem sabe é quem escreve a string.
+ */
 function nomeDoMes(periodo: string): string {
   const [ano, mes] = periodo.split("-").map(Number) as [number, number];
-  return MES.format(new Date(Date.UTC(ano, mes - 1, 1)));
+  const texto = MES.format(new Date(Date.UTC(ano, mes - 1, 1)));
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
 export default async function CustosPage({
@@ -109,24 +118,47 @@ export default async function CustosPage({
                       : money(resultado.data.custoMedidoDeIaCents)
                   }
                   /*
-                   * ⚠️ AS DUAS AUSÊNCIAS TÊM CAUSAS DIFERENTES, e dizer "—" nas
-                   * duas esconderia qual delas é. Sem recarga: o crédito
-                   * queimado foi comprado antes. Sem consulta: não há por que
-                   * dividir. Nenhuma das duas é R$ 0,00 — e zero seria o número
-                   * mais atraente e mais errado da tela.
+                   * ⚠️ SÃO TRÊS AUSÊNCIAS, NÃO DUAS — e a terceira era a que
+                   * faltava. Com gasto zero E consumo zero, a tela dizia "o
+                   * crédito usado foi comprado antes" num mês em que crédito
+                   * nenhum foi usado, com o rodapé imprimindo "R$ 0,00 de
+                   * recarga" logo abaixo, contradizendo a frase (B220).
+                   *
+                   * Cada causa tem consequência diferente para quem lê: mês
+                   * parado não precisa de ação, mês que consumiu sem recarregar
+                   * queimou estoque, e mês que recarregou sem consumir comprou
+                   * estoque. Uma frase só para as três apagaria justamente a
+                   * diferença.
                    */
                   vazio={
-                    resultado.data.gastoDeIaCents === 0
-                      ? "Sem recarga neste mês — o crédito usado foi comprado antes."
-                      : "Sem consulta neste mês."
+                    resultado.data.gastoDeIaCents === 0 && resultado.data.consultasDeIa === 0
+                      ? "Mês sem recarga e sem consulta — nada a medir."
+                      : resultado.data.gastoDeIaCents === 0
+                        ? "Sem recarga neste mês — o crédito usado foi comprado antes."
+                        : "Sem consulta neste mês — a recarga virou estoque."
                   }
                 />
+                {/*
+                  ⚠️ O SINAL SOZINHO NÃO DIZ O QUE SIGNIFICA. "+18%" pode ser
+                  lido como "gastamos 18% a mais que o previsto" ou como "a
+                  estimativa está 18% acima" — e as duas leituras levam a ações
+                  opostas. O painel irmão resolveu o mesmo problema com
+                  "sobrou"/"faltou"; aqui a palavra é "acima"/"abaixo do
+                  estimado", em TEXTO, porque cor e sinal não bastam (B273).
+                */}
                 <Numero
                   rotulo="Diferença"
                   valor={
                     resultado.data.desvioEmPontos === null
                       ? null
-                      : `${resultado.data.desvioEmPontos > 0 ? "+" : ""}${resultado.data.desvioEmPontos.toFixed(0)}%`
+                      : `${Math.abs(resultado.data.desvioEmPontos).toFixed(0)}%`
+                  }
+                  sufixo={
+                    resultado.data.desvioEmPontos === null
+                      ? undefined
+                      : resultado.data.desvioEmPontos >= 0
+                        ? "acima do estimado"
+                        : "abaixo do estimado"
                   }
                   vazio="Precisa dos dois lados."
                 />
@@ -165,16 +197,22 @@ function Numero({
   rotulo,
   valor,
   vazio,
+  sufixo,
 }: {
   rotulo: string;
   valor: string | null;
   vazio: string;
+  /** A leitura em palavras — "acima do estimado". Cor e sinal não bastam. */
+  sufixo?: string;
 }) {
   return (
     <div className="flex flex-col gap-1">
       <dt className="text-overline text-muted">{rotulo}</dt>
       <dd className={`text-h3 tabular-nums ${valor === null ? "text-muted" : "text-text"}`}>
         {valor ?? "—"}
+        {sufixo ? (
+          <span className="ml-1 text-small font-normal text-text-2">{sufixo}</span>
+        ) : null}
       </dd>
       {valor === null ? <p className="text-xs text-muted">{vazio}</p> : null}
     </div>
@@ -224,7 +262,7 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
           <div className="flex flex-col gap-2">
             <p className="text-small text-text-2">
               Vigente em {nomeDoMes(periodo)}, valendo desde{" "}
-              <strong className="capitalize">{nomeDoMes(custo.vigente.validFrom)}</strong>.
+              <strong>{nomeDoMes(custo.vigente.validFrom)}</strong>.
             </p>
             <dl className="flex flex-col divide-y divide-border">
               {custo.vigente.faixas.map((f) => (
@@ -264,7 +302,7 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
             <ul className="flex flex-col divide-y divide-border">
               {custo.historico.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
-                  <span className="min-w-0 text-small capitalize text-text-2">
+                  <span className="min-w-0 text-small text-text-2">
                     desde {nomeDoMes(r.validFrom)}
                   </span>
                   {r.validFrom === custo.vigente?.validFrom ? (
