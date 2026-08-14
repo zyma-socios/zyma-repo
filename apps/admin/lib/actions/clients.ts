@@ -9,7 +9,6 @@ import {
 import { requireAdminContext } from "@/lib/admin-context";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { capturarFalha } from "@/lib/observability";
-import { getAvgCostCentsPerConsult } from "@/lib/env";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import {
   readActiveSuspension,
@@ -18,6 +17,7 @@ import {
   readEntitlements,
   readOrganizationDetail,
   readOrganizations,
+  custoDeConsultaNoPeriodo,
   readUsageCounter,
   readUsageForCostEstimate,
   type EntitlementsResult,
@@ -315,7 +315,18 @@ export async function getEstimatedApiCost(
 
     // null (sem registro no período) → 0 consultas → custo 0. Não omite a linha.
     const aiConsultsCount = usage.aiConsultsCount ?? 0;
-    const avgCostCentsPerConsult = getAvgCostCentsPerConsult();
+    /*
+     * ⚠️ O CUSTO VEM DA REGRA DO PERÍODO (Sprint 12), não mais da env direto.
+     *
+     * Esta tela, o Início e a aba de custos mostram o mesmo número. Enquanto
+     * duas delas liam a variável de ambiente e uma lia o banco, bastava uma
+     * regra nova para elas discordarem — e a discordância seria invisível,
+     * porque cada uma sozinha pareceria certa.
+     *
+     * E é o custo VIGENTE NO PERÍODO pedido: abrir o consumo de agosto tem de
+     * mostrar o que agosto custava, não o que custa hoje.
+     */
+    const { centavos: avgCostCentsPerConsult } = await custoDeConsultaNoPeriodo(period);
 
     if (avgCostCentsPerConsult === null) {
       return {

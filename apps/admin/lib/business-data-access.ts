@@ -1277,11 +1277,22 @@ export async function readDashboardMetrics(
   // ── Métrica 1 — custo de API ──
   const aiConsultsTotal = usageAgg._sum.count ?? 0;
   const aiConsultsTotalAnterior = usageAggAnterior._sum.count ?? 0;
-  const avgCostCentsPerConsult = getAvgCostCentsPerConsult();
+  /*
+   * ⚠️ O CUSTO VEM DA REGRA DO PERÍODO, e não mais da env direto (Sprint 12).
+   *
+   * O período anterior usa o custo VIGENTE NELE, não o de hoje: comparar dois
+   * meses com preços diferentes usando o preço de um só produziria uma variação
+   * que é da tabela, não do consumo — e o card diria "o custo subiu 40%" quando
+   * o que mudou foi a régua.
+   */
+  const [custoAtual, custoAnterior] = await Promise.all([
+    custoDeConsultaNoPeriodo(period),
+    custoDeConsultaNoPeriodo(periodoAnterior),
+  ]);
   const apiCostCents =
-    avgCostCentsPerConsult === null ? null : aiConsultsTotal * avgCostCentsPerConsult;
+    custoAtual.centavos === null ? null : aiConsultsTotal * custoAtual.centavos;
   const apiCostCentsAnterior =
-    avgCostCentsPerConsult === null ? null : aiConsultsTotalAnterior * avgCostCentsPerConsult;
+    custoAnterior.centavos === null ? null : aiConsultsTotalAnterior * custoAnterior.centavos;
 
   // ── Métrica 3 — MRR (preço-base normalizado, ver doc) ──
   const priceByKey = new Map(
@@ -1341,7 +1352,7 @@ export async function readDashboardMetrics(
       newClients: newClientsAnterior,
     },
     aiConsultsTotal,
-    avgCostCentsPerConsult,
+    avgCostCentsPerConsult: custoAtual.centavos,
     apiCostCents,
     newClientsThisMonth,
     activeSubscriptions: activeSubs.length,
@@ -3267,6 +3278,54 @@ export async function inicioDaBuscaDeFaturas(): Promise<Date> {
   return new Date(base.getTime() - 24 * 60 * 60 * 1000);
 }
 
+
+
+/**
+ * O custo estimado de UMA consulta com IA, no período pedido (Sprint 12).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ A FONTE ÚNICA — TRÊS TELAS LIAM A MESMA COISA DE DOIS LUGARES
+ *
+ * O Início, o detalhe do cliente e a aba de custos mostram o mesmo número. Até
+ * aqui, os dois primeiros liam `ADMIN_AVG_COST_CENTS_PER_CONSULT` direto, e o
+ * terceiro lia a regra do banco. Bastava uma regra nova para as telas
+ * discordarem entre si — e a discordância seria invisível: cada uma sozinha
+ * pareceria certa.
+ *
+ * ⚠️ E ELA É POR PERÍODO. O custo de agosto é o custo VIGENTE em agosto, não o
+ * de hoje: o relatório de um mês fechado precisa continuar dizendo o que dizia.
+ * Uma função que devolvesse "o custo atual" reintroduziria exatamente a
+ * reescrita silenciosa do passado que o versionamento existe para impedir.
+ *
+ * A variável de ambiente é o ÚLTIMO recurso, e só enquanto não houver regra: no
+ * dia do deploy, sem ela, três telas passariam a dizer "indisponível" por causa
+ * de uma mudança de lugar, não de uma decisão. Quem exibe é obrigado a dizer de
+ * onde veio (`daEnv`), porque número sem origem visível é indistinguível de
+ * número configurado.
+ */
+export interface CustoDeConsulta {
+  centavos: number | null;
+  daEnv: boolean;
+}
+
+export async function custoDeConsultaNoPeriodo(periodo: string): Promise<CustoDeConsulta> {
+  const regras = await prisma.companyCostRule.findMany({
+    where: { key: "IA_POR_CONSULTA", validFrom: { lte: periodo } },
+    orderBy: { validFrom: "desc" },
+    take: 1,
+    include: { faixas: { orderBy: { minQty: "asc" } } },
+  });
+
+  /*
+   * A IA tem faixa única por contrato, mas a leitura não assume isso: pega a
+   * faixa que cobre o volume 1, que é a primeira. Se um dia a API passar a
+   * cobrar por volume, esta função continua certa sem ninguém lembrar dela.
+   */
+  const primeira = regras[0]?.faixas[0];
+  if (primeira) return { centavos: primeira.unitCents, daEnv: false };
+
+  return { centavos: getAvgCostCentsPerConsult(), daEnv: true };
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * CUSTOS VARIÁVEIS DA ZYMA — Sprint 12
