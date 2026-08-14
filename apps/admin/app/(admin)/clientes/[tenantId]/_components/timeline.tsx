@@ -319,14 +319,32 @@ export function Timeline({
 
   if (eventos.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center">
-        <History aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
-        <p className="text-small text-text-2">
-          {temPaginaAnterior
-            ? "Não há eventos mais antigos que este ponto."
-            : "Nenhum evento registrado para esta clínica."}
-        </p>
-        {!temPaginaAnterior ? <AvisoDeInicio /> : null}
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center">
+          <History aria-hidden className="size-8 text-muted" strokeWidth={1.5} />
+          <p className="text-small text-text-2">
+            {temPaginaAnterior
+              ? "Não há eventos mais antigos que este ponto."
+              : "Nenhum evento registrado para esta clínica."}
+          </p>
+          {!temPaginaAnterior ? <AvisoDeInicio /> : null}
+        </div>
+        {/*
+          ⚠️ O CAMINHO DE VOLTA VIVE AQUI, E ESTA LINHA JÁ FOI DADA COMO ESCRITA
+          UMA VEZ SEM EXISTIR.
+          
+          O gate de design abriu o B100 em 13/08: paginar para um ponto vazio —
+          link compartilhado, URL favoritada com `?ate=` — renderizava ZERO links
+          e ZERO botões, e só se saía pelo botão voltar do navegador. O conserto
+          foi anunciado, commitado e contado entre os achados fechados. Ele nunca
+          entrou: o script que o aplicaria falhou antes de escrever, e ninguém
+          conferiu porque este arquivo não tinha NENHUM teste de render.
+          
+          É a família do B70 — marcar "aplicada" sem aplicar. O que impede a
+          terceira vez é `timeline-vazio.test.tsx`, que renderiza este ramo e
+          conta as saídas.
+        */}
+        {temPaginaAnterior ? <VoltarAoTopo tenantId={tenantId} /> : null}
       </div>
     );
   }
