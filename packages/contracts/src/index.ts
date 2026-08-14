@@ -25,6 +25,14 @@ export * from "./permissions";
 export * from "./team";
 export * from "./signature";
 export * from "./financeiro";
+/*
+ * ⚠️ `company-ledger` NÃO é o vizinho de cima. `financeiro` é o caixa DA
+ * CLÍNICA (por tenant, sob RLS, no apps/web); este é o da EMPRESA — quanto a
+ * Zyma gastou e quanto entrou. O nome do arquivo diz "company" justamente
+ * porque "finance.ts" ao lado de "financeiro.ts" seria um convite ao import
+ * errado, e o import errado aqui mistura o dinheiro dos clientes com o nosso.
+ */
+export * from "./company-ledger";
 export * from "./legal";
 export * from "./contact";
 export * from "./support";

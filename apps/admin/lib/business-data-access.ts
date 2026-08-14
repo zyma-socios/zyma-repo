@@ -3242,3 +3242,163 @@ export async function inicioDaBuscaDeFaturas(): Promise<Date> {
   const base = ultimo?.cashDate ?? new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
   return new Date(base.getTime() - 24 * 60 * 60 * 1000);
 }
+
+/* ── 9.3 — lançar, estornar, e o consumo que NÃO é despesa ────────────── */
+
+/**
+ * Cria um lançamento manual no livro-caixa da empresa.
+ *
+ * A transação existe para o mesmo motivo de sempre: ou o lançamento E a trilha
+ * entram, ou nenhum dos dois. Lançamento sem trilha num livro que três sócios
+ * leem é dinheiro que apareceu sem autor.
+ */
+export async function criarLancamento(input: {
+  adminUserId: string;
+  kind: "RECEITA" | "CUSTO";
+  category: string;
+  amountCents: number;
+  description?: string;
+  supplier?: string;
+  competenceDate: Date;
+  cashDate: Date;
+}): Promise<{ id: string }> {
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.companyLedgerEntry.create({
+      data: {
+        kind: input.kind,
+        category: input.category as never,
+        amountCents: input.amountCents,
+        description: input.description ?? null,
+        supplier: input.supplier ?? null,
+        competenceDate: input.competenceDate,
+        cashDate: input.cashDate,
+        source: "MANUAL",
+        createdByAdminId: input.adminUserId,
+      },
+      select: { id: true },
+    });
+
+    await recordAdminAudit(
+      {
+        adminUserId: input.adminUserId,
+        action: "finance.entry_created",
+        // Sem `targetTenantId`: é dinheiro da EMPRESA. Se um dia aparecer uma
+        // linha de finanças com alvo de clínica, alguma coisa se misturou.
+        metadata: {
+          entryId: row.id,
+          kind: input.kind,
+          category: input.category,
+          amountCents: input.amountCents,
+          // A descrição NÃO vai para a trilha: ela é texto livre, e a
+          // `AdminAuditLog` é append-only. O valor, a categoria e o id bastam
+          // para reconstruir o que foi lançado; o motivo vive no próprio
+          // lançamento, onde PODE ser corrigido por estorno.
+        },
+      },
+      tx,
+    );
+
+    return row;
+  });
+}
+
+/** O lançamento já estava estornado — segundo clique, ou dois admins juntos. */
+export class LancamentoJaEstornadoError extends Error {
+  constructor(entryId: string) {
+    super(`Lançamento ${entryId} já estava estornado.`);
+    this.name = "LancamentoJaEstornadoError";
+  }
+}
+
+/**
+ * Estorna um lançamento. NÃO apaga.
+ *
+ * ⚠️ O `updateMany` com `voidedAt: null` no `where` é compare-and-swap, não
+ * preciosismo: dois cliques ou dois admins produziriam dois estornos do mesmo
+ * lançamento, e a trilha registraria duas vezes um fato que aconteceu uma. O
+ * segundo não casa linha e vira erro de negócio.
+ *
+ * Só duas colunas mudam, e o GRANT do painel só permite essas duas — o muro
+ * está no banco, não na boa vontade desta função.
+ */
+export async function estornarLancamento(input: {
+  adminUserId: string;
+  entryId: string;
+  voidReason: string;
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const reivindicado = await tx.companyLedgerEntry.updateMany({
+      where: { id: input.entryId, voidedAt: null },
+      data: { voidedAt: new Date(), voidReason: input.voidReason },
+    });
+    if (reivindicado.count === 0) throw new LancamentoJaEstornadoError(input.entryId);
+
+    await recordAdminAudit(
+      {
+        adminUserId: input.adminUserId,
+        action: "finance.entry_voided",
+        metadata: { entryId: input.entryId },
+      },
+      tx,
+    );
+  });
+}
+
+/** Registra um repasse já feito. Registro, nunca cálculo (D68). */
+export async function registrarRepasse(input: {
+  adminUserId: string;
+  partner: string;
+  amountCents: number;
+  paidAt: Date;
+  note?: string;
+}): Promise<{ id: string }> {
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.partnerPayout.create({
+      data: {
+        partner: input.partner,
+        amountCents: input.amountCents,
+        paidAt: input.paidAt,
+        note: input.note ?? null,
+        createdByAdminId: input.adminUserId,
+      },
+      select: { id: true },
+    });
+    await recordAdminAudit(
+      {
+        adminUserId: input.adminUserId,
+        action: "finance.payout_recorded",
+        metadata: { payoutId: row.id, amountCents: input.amountCents },
+      },
+      tx,
+    );
+    return row;
+  });
+}
+
+/**
+ * Quanto de IA foi CONSUMIDO num período, somando todas as clínicas.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ISTO NÃO É DESPESA, E A DISTINÇÃO É DECISÃO DO DONO (13/08/2026).
+ *
+ * O dinheiro saiu quando a RECARGA foi paga, e ela já está lançada como
+ * `IA_RECARGA`. Este número é queima de estoque pré-pago: serve para ver quanto
+ * do crédito comprado já foi embora, e para prever a próxima recarga.
+ *
+ * Somar os dois no DRE contaria a mesma despesa duas vezes — e é a "otimização"
+ * mais provável de alguém tentar, porque parece que falta custo de IA no
+ * relatório quando o mês não teve recarga.
+ *
+ * ⚠️ ARQUITETURA, registrado sem ação: `AiUsageEvent` indexa `(tenantId,
+ * period)`, e esta query filtra só por `period` — ela varre. Com 22 clínicas e
+ * poucos eventos é irrelevante. Gatilho para acrescentar `@@index([period])`:
+ * a tabela passar da casa das dezenas de milhares de linhas, ou esta leitura
+ * aparecer em perfil de lentidão.
+ */
+export async function consumoDeIaNoPeriodo(periodo: string): Promise<number> {
+  const soma = await prisma.aiUsageEvent.aggregate({
+    where: { period: periodo, kind: AI_CONSULTS_KIND },
+    _sum: { quantity: true },
+  });
+  return soma._sum.quantity ?? 0;
+}
