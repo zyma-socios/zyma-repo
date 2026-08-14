@@ -208,8 +208,15 @@ describe("linha do tempo — paginação com empate de data (Sprint 10, 10.2)", 
   });
 
   /**
-   * 🔴 O DEFEITO. Dois eventos do MESMO webhook (mesmo instante) caem na borda:
-   * um é o 25º, o outro seria o 26º. A página 2 pede `< T` e o gêmeo evapora.
+   * ✅ O CASO QUE ERA O DEFEITO. Dois eventos do MESMO webhook (mesmo instante)
+   * caem na borda: um é o 25º, o outro seria o 26º. Com o cursor só de data, a
+   * página 2 pedia `< T` e o gêmeo evaporava; com o par `(data, id)` ele vem.
+   *
+   * ⚠️ Este comentário ficou para trás quando o B124 reescreveu o cabeçalho e os
+   * NOMES deste arquivo — ele seguia dizendo "🔴 O DEFEITO … o gêmeo evapora"
+   * logo acima de um teste verde que prova o contrário. Resíduo achado na
+   * rerodada do gate de 14/08. A régua do B124 vale para o arquivo INTEIRO, e
+   * não só para o que o relatório de execução imprime.
    */
   it("empate NA BORDA: o gêmeo do 25º aparece na página 2 — não some", async () => {
     // 24 eventos mais recentes, distintos.
