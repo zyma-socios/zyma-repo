@@ -136,21 +136,22 @@ export function AnnouncementItem({
         <div className="flex items-start justify-between gap-2">
           <span className={cn("flex items-center gap-1.5 text-xs font-semibold", tone)}>
             {/*
-              `!` nos dois utilitários, e não é preguiça: no sino este item vive
-              dentro de um `DropdownMenuItem`, que traz
-              `[&_svg]:size-4 [&_svg]:text-muted` (`dropdown-menu.tsx`). É
-              seletor DESCENDENTE — especificidade (0,1,1) — e vence o
-              `size-3.5`/`currentColor` aplicados no próprio ícone (0,1,0). Sem
-              o `!`, o ícone sai cinza e a 16px no sino e colorido a 14px na
+              ✅ B51 CORRIGIDO NA RAIZ (15/08/2026), e o `!` saiu daqui.
+
+              O `DropdownMenuItem` trazia `[&_svg]:size-4 [&_svg]:text-muted` —
+              seletor DESCENDENTE, especificidade (0,1,1) — e vencia o
+              `size-3.5`/`currentColor` aplicados no ícone PRÓPRIO (0,1,0). Sem
+              o `!`, o ícone saía cinza e a 16px no sino e colorido a 14px na
               prévia do painel: o mesmo componente com dois desenhos, que é
               exatamente a invariante que este arquivo existe para manter.
 
-              A correção de raiz é `[&_svg]` → `[&>svg]` no `dropdown-menu.tsx`,
-              que escoparia o padrão ao ícone próprio do item em vez de alcançar
-              conteúdo composto. Fica registrado no BUGS.md: são 24 usos em 6
-              arquivos e a varredura não cabe neste sprint.
+              O seletor virou `[&>svg]` (filho direto), então o padrão do menu
+              escopa o ícone dele e para de alcançar conteúdo composto. O `!`
+              deixou de ser necessário — e mantê-lo esconderia uma regressão
+              futura, porque `!important` vence qualquer coisa, inclusive o que
+              deveria reclamar.
             */}
-            <Icon aria-hidden className="!size-3.5 shrink-0 !text-current" strokeWidth={1.75} />
+            <Icon aria-hidden className="size-3.5 shrink-0 text-current" strokeWidth={1.75} />
             {label}
           </span>
           {meta ? <span className="shrink-0 text-xs text-muted">{meta}</span> : null}

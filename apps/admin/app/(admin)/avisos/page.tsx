@@ -178,7 +178,7 @@ function ErrorState({ message }: { message: string }) {
   return (
     <Alert variant="destructive">
       <CircleAlert aria-hidden />
-      <AlertTitle>Não foi possível carregar os avisos</AlertTitle>
+      <AlertTitle as="h2">Não foi possível carregar os avisos</AlertTitle>
       <AlertDescription>{message}</AlertDescription>
       <div className="mt-3">
         <RetryButton />

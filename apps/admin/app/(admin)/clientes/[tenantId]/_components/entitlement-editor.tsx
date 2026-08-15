@@ -315,12 +315,11 @@ export function EntitlementEditor({
       </Dialog>
 
       {success && (
-        <Alert
-          variant="default"
-          className="w-full border-primary/30 bg-[color-mix(in_srgb,var(--mint)_18%,var(--surface))] text-primary"
-        >
+        // B111: a receita do `color-mix` virou `variant="success"` no design
+        // system. Mesmo pixel, e agora com um dono só.
+        <Alert variant="success" className="w-full">
           <CircleCheck aria-hidden />
-          <AlertDescription className="text-primary">{success}</AlertDescription>
+          <AlertDescription>{success}</AlertDescription>
         </Alert>
       )}
     </div>

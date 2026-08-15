@@ -175,7 +175,21 @@ function DeltaLine({ delta }: { delta: KpiDelta }) {
 
 /** Grade da faixa de métricas — mesmos degraus em todas as telas do painel. */
 const KPI_GRID: Record<3 | 4, string> = {
-  3: "grid-cols-1 sm:grid-cols-3",
+  /*
+   * ⚠️ B205 — O DEGRAU DE 2 COLUNAS FALTAVA, e ele é o que salva a faixa entre
+   * 640 e 767px.
+   *
+   * Era `grid-cols-1 sm:grid-cols-3`: a partir de 640px a faixa saltava direto
+   * para três colunas de **186,7px**, com cards de **251,6px de altura** — três
+   * torres estreitas de texto. A régua já estava escrita na variante de 4
+   * colunas, logo abaixo ("o card tem delta + linha extra e NÃO cabe na variante
+   * compacta em ~165px"); 186,7px é o mesmo problema com 20px a mais.
+   *
+   * Não era defeito de quem reusou o componente: é fraqueza do degrau, e ela só
+   * apareceu quando três cards com `semComparacao` e `hint` de duas linhas
+   * caíram na mesma faixa.
+   */
+  3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
   // 1 por linha no celular de propósito: o card tem delta + linha extra e NÃO
   // cabe na variante compacta em ~165px (design-dashboards/mobile.md).
   4: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4",

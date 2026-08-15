@@ -393,9 +393,11 @@ export function AnnouncementEditor({
         </DialogHeader>
 
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+          {/* B61: o remendo (`border-warning/40` + ícone recolorido à mão) virou
+              variante do design system. Mesmo desenho, um dono só. */}
           {editandoPublicado && (
-            <Alert variant="default" className="border-warning/40">
-              <TriangleAlert aria-hidden className="text-warning-strong" />
+            <Alert variant="warning">
+              <TriangleAlert aria-hidden />
               <AlertDescription>
                 Este aviso já está publicado. Quem já o dispensou{" "}
                 <strong>não verá a correção</strong> — a leitura é marcada por

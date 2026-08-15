@@ -78,7 +78,7 @@ export default async function FinanceiroPage({
       ) : (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />
-          <AlertTitle>Não foi possível montar o financeiro</AlertTitle>
+          <AlertTitle as="h2">Não foi possível montar o financeiro</AlertTitle>
           <AlertDescription>{resultado.error}</AlertDescription>
           <div className="mt-3">
             <RetryButton />

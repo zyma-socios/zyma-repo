@@ -41,8 +41,29 @@ const badgeVariants = cva(
         primary: "bg-sec-container text-on-sec-container",
         success:
           "bg-[color-mix(in_srgb,var(--mint)_18%,var(--surface))] text-primary",
+        /*
+         * ⚠️ B159 — 15% → 24%, E O 24 É TETO, NÃO PREFERÊNCIA.
+         *
+         * A 15% o selo dava **1,17:1 contra o card** no claro: pílula que não se
+         * distingue do fundo lê como texto solto e perde a função de saltar. Não
+         * é falha WCAG (o TEXTO sempre passou), é o mesmo sintoma que o B53
+         * corrigiu no `neutral`. Mordia mais aqui porque a D68 pôs este selo como
+         * a defesa contra "receita de teste exibida sem aviso".
+         *
+         * Medido canal a canal, resolvendo o `color-mix`:
+         *
+         *                  claro                    escuro
+         *   fundo×surface  1,17 → **1,29**          1,38 → **1,75**
+         *   texto×fundo    5,06 → **4,59** ✅ AA     7,21 → **5,71** ✅ AA
+         *
+         * 1,29 é exatamente a régua que o B53 deixou (`neutral` a 1,28).
+         *
+         * ⚠️ E 24% é o TETO no tema claro: a 28% o texto cai para **4,39** e
+         * reprova a AA. Subir a pílula custa contraste do texto, e o texto é o
+         * canal que de fato informa — quem for mexer nisto de novo mede os dois.
+         */
         warning:
-          "bg-[color-mix(in_srgb,var(--warning)_15%,var(--surface))] text-warning-strong",
+          "bg-[color-mix(in_srgb,var(--warning)_24%,var(--surface))] text-warning-strong",
         info: "bg-[color-mix(in_srgb,var(--info)_14%,var(--surface))] text-info",
         danger:
           "bg-[color-mix(in_srgb,var(--danger)_12%,var(--surface))] text-danger",

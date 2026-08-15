@@ -127,7 +127,7 @@ export function CouponsOrfaos({ modo }: { modo: StripeKeyMode }) {
     return (
       <Alert variant="default" className="border-warning/40">
         <ShieldAlert aria-hidden className="text-warning-strong" />
-        <AlertTitle>Não foi possível conferir os cupons órfãos</AlertTitle>
+        <AlertTitle as="h2">Não foi possível conferir os cupons órfãos</AlertTitle>
         <AlertDescription>
           {estado.mensagem} Enquanto isso, esta tela não consegue afirmar que não
           há desconto ativo sem registro.

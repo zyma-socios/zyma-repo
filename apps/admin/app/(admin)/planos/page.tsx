@@ -293,7 +293,7 @@ function ErrorState({ message }: { message: string }) {
   return (
     <Alert variant="destructive">
       <CircleAlert aria-hidden />
-      <AlertTitle>Não foi possível carregar os planos</AlertTitle>
+      <AlertTitle as="h2">Não foi possível carregar os planos</AlertTitle>
       <AlertDescription>{message}</AlertDescription>
       <div className="mt-3">
         <RetryButton />

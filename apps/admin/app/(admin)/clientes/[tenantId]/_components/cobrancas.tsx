@@ -117,7 +117,8 @@ function AlertaDeDuplicata({ duplicata }: { duplicata: Duplicata }) {
     return (
       <Alert>
         <RotateCcw aria-hidden />
-        <AlertTitle>Cobrança duplicada já estornada</AlertTitle>
+        {/* h3: o bloco vive dentro da `Section`, cujo título é h2 (B62). */}
+        <AlertTitle as="h3">Cobrança duplicada já estornada</AlertTitle>
         <AlertDescription>
           <span className="block">
             Houve {MOTIVO[duplicata.motivo]}, e o estorno já foi registrado:{" "}
@@ -134,7 +135,7 @@ function AlertaDeDuplicata({ duplicata }: { duplicata: Duplicata }) {
   return (
     <Alert variant="destructive">
       <TriangleAlert aria-hidden />
-      <AlertTitle>Cobrança duplicada — o cliente foi debitado mais de uma vez</AlertTitle>
+      <AlertTitle as="h3">Cobrança duplicada — o cliente foi debitado mais de uma vez</AlertTitle>
       <AlertDescription>
         <span className="block">
           Foram {MOTIVO[duplicata.motivo]}: {duplicata.sucessos} cobranças
@@ -178,7 +179,9 @@ export function AvisoDeDuplicataNoTopo({
   return (
     <Alert variant="destructive">
       <TriangleAlert aria-hidden />
-      <AlertTitle>
+      {/* h2: o aviso do topo vem logo depois do `<h1>` do `PageHeader`, fora
+          das abas — com o `<h5>` fixo antigo a ordem pulava h1 → h5 (B62). */}
+      <AlertTitle as="h2">
         {pendentes.length === 1
           ? "Este cliente tem uma cobrança duplicada"
           : `Este cliente tem ${pendentes.length} cobranças duplicadas`}

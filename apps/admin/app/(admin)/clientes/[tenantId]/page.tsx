@@ -102,7 +102,7 @@ export default async function ClienteDetalhePage({
     <StatePage title="Erro ao carregar o cliente">
       <Alert variant="destructive">
         <CircleAlert aria-hidden />
-        <AlertTitle>Não foi possível carregar este cliente</AlertTitle>
+        <AlertTitle as="h2">Não foi possível carregar este cliente</AlertTitle>
         <AlertDescription>{result.error}</AlertDescription>
         <div className="mt-3">
           <RetryButton />

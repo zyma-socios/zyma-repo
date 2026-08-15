@@ -94,7 +94,7 @@ export default async function ChamadoPage({
     <StatePage title="Erro ao carregar o chamado">
       <Alert variant="destructive">
         <CircleAlert aria-hidden />
-        <AlertTitle>Não foi possível carregar este chamado</AlertTitle>
+        <AlertTitle as="h2">Não foi possível carregar este chamado</AlertTitle>
         <AlertDescription>{result.error}</AlertDescription>
         <div className="mt-3">
           <RetryButton />
@@ -151,9 +151,22 @@ function ChamadoDetalhe({
           TEXTO, nunca cor sozinha.
         */}
         {esquecido ? (
-          <Alert>
+          /*
+            ✅ B61 — `variant="warning"`, e antes daqui saía CINZA.
+
+            O mesmo sinal de SLA era âmbar na fila (`border-l-warning` +
+            `text-warning-strong`) e cinza aqui, porque `<Alert>` sem variante cai
+            no `default` (`bg-surface-2`, texto na cor do corpo) e variante de
+            aviso não existia no design system. Mesmo estado, duas cores, na
+            mesma feature.
+
+            ⚠️ O `as="h2"` é o B62: este alerta aparece em estado NORMAL de
+            leitura, entre o `<h1>` do chamado e o `<h2>` do contexto da clínica —
+            com o `<h5>` fixo antigo, quem navega por títulos pulava h1 → h5 → h2.
+          */
+          <Alert variant="warning">
             <TriangleAlert strokeWidth={1.75} />
-            <AlertTitle>
+            <AlertTitle as="h2">
               Sem resposta {tempoDeEspera(chamado.lastMessageAtISO, agora)}
             </AlertTitle>
             <AlertDescription>

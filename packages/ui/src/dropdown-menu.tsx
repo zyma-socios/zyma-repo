@@ -40,7 +40,25 @@ function DropdownMenuItem({
       className={cn(
         "relative flex min-h-10 cursor-default select-none items-center gap-2 rounded-[6px] px-2.5 py-2 text-sm outline-none transition-colors",
         "focus:bg-surface-2 focus:text-text data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
-        "[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted",
+        /*
+         * ⚠️ `[&>svg]`, FILHO DIRETO — não `[&_svg]` (B51).
+         *
+         * O seletor DESCENDENTE tem especificidade (0,1,1) e vencia o
+         * `size-3.5`/`currentColor` aplicado no PRÓPRIO ícone de qualquer
+         * conteúdo composto posto dentro do item (0,1,0). O `AnnouncementItem`
+         * saía cinza e 16px no sino e colorido e 14px na prévia do painel — o
+         * mesmo componente com dois desenhos, quebrando a invariante do sprint 2
+         * de que a prévia É a entrega.
+         *
+         * O sintoma estava espalhado: cinco call-sites escrevem
+         * `[&_svg]:text-primary`/`text-danger` só para vencer este `text-muted`.
+         * Eles continuam funcionando (filho direto também é descendente), e
+         * viram redundância a limpar, não regressão.
+         *
+         * O escopo certo é o ícone do PRÓPRIO item — que é o que o padrão
+         * pretendia. Ícone dentro de componente aninhado passa a mandar em si.
+         */
+        "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted",
         className,
       )}
       {...props}

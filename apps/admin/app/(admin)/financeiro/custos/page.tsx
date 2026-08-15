@@ -165,7 +165,7 @@ export default async function CustosPage({
       ) : (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />
-          <AlertTitle>Não foi possível ler os custos</AlertTitle>
+          <AlertTitle as="h2">Não foi possível ler os custos</AlertTitle>
           <AlertDescription>{resultado.error}</AlertDescription>
           <div className="mt-3">
             <RetryButton />
