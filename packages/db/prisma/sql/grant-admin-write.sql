@@ -229,6 +229,38 @@ GRANT SELECT ON "SubscriptionEvent" TO zyma_admin;
 -- ----------------------------------------------------------------------------
 GRANT SELECT ON "TenantCharge" TO zyma_admin;
 
+-- ----------------------------------------------------------------------------
+-- ⚠️ `_prisma_migrations` — E ESTA LINHA É UM ACHADO DE GATE, NÃO CONVENIÊNCIA.
+--
+-- Achada pelo `verificar-seguranca:full` do sprint 14 (15/08/2026), e é a MESMA
+-- armadilha dev × produção que este arquivo já descreve no cabeçalho: em DEV o
+-- painel roda como `neondb_owner`, que é DONO desta tabela e enxerga tudo; em
+-- PRODUÇÃO ele roda como `zyma_admin`, cujos privilégios saem exclusivamente
+-- daqui (o `provision-admin-role.sql` só concede CONNECT, e não há
+-- `ALTER DEFAULT PRIVILEGES`, de propósito).
+--
+-- Sem esta linha, `chargeRegistryStart()` — que responde "desde quando esta base
+-- registra cobrança" — falharia com `permission denied for table
+-- _prisma_migrations` na primeira leitura real em produção. E falharia de um
+-- jeito que ninguém investiga: desde o gate `testar-sistema:falhas` a leitura
+-- DEGRADA para "não sei desde quando" em vez de derrubar o histórico. O
+-- acceptance criterion 12 do sprint 14 — a tela DIZ a data — simplesmente nunca
+-- seria satisfeito em produção, e nada ficaria vermelho.
+--
+-- ⚠️ POR QUE NENHUM GUARD PEGARIA: `check-grants-vs-code.mjs` varre `apps/admin`
+-- procurando `prisma.<model>`. Esta leitura é `$queryRaw` dentro de um módulo
+-- estreito de `packages/db` (o painel não pode rodar SQL cru), então ela é
+-- INVISÍVEL para o guard — o mesmo custo consciente já registrado para o
+-- `recordAdminSupportReply`. A trava que fecha a classe é
+-- `apps/admin/test/grants-dos-modulos-estreitos.test.ts`.
+--
+-- O que se expõe: nome, checksum e data das migrations desta base. É metadado da
+-- própria infraestrutura do painel, e SELECT é o mínimo que satisfaz o critério.
+-- Escrita continua fora de questão — reescrever `_prisma_migrations` é como se
+-- corrompe um histórico de schema.
+-- ----------------------------------------------------------------------------
+GRANT SELECT ON "_prisma_migrations" TO zyma_admin;
+
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
 -- a imutabilidade fica garantida pelo BANCO, não só por convenção da app.

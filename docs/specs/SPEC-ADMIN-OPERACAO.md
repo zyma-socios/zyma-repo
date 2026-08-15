@@ -40,6 +40,7 @@ Nos sprints 1 e 5 o `design-review` aparece como avaliador porque a entrega **é
 | **D60** | **`primeiraCompraApenas` é escolha por cupom — obrigatória, sem default.** `z.boolean()` sem `.default()`; payload sem o campo é 400, o rádio nasce sem preseleção e a etapa 2 mostra a escolha no resumo | Um `.default(false)` faria o **silêncio virar "aberto para todo mundo"** — e silêncio é justamente o estado de quem não pensou no assunto. Foi esse o mecanismo do **B42**. **É permanente:** `restrictions[first_time_transaction]` e `max_redemptions` do Promotion Code **não são editáveis** na API do Stripe (só aceitos no POST de criação; o `update` aceita `active` e `metadata`, mais nada) — cupom que nascer sem a trava fica sem ela **para sempre**, e a única correção é desativar e criar outro com código diferente. Por isso a decisão mora na **borda**, não em "ajustar depois". Registrada a pedido do `security-auditor`: sem ela, o próximo agente relê `stripe-admin.ts:813` como código a simplificar. **Ajuste de 09/08 — segunda metade da mesma decisão:** com `primeiraCompraApenas: false`, `maxRedemptions` passa a ser **obrigatório** (regra 3 do `superRefine`) — é a única barreira que sobra contra o replay. Com `true` continua opcional: a trava já contém o replay sozinha. Dos quatro cruzamentos **só `false`+sem teto reprova**. Não virou `D*` nova porque **não se re-decidiu nada** — é o princípio da própria D60 (silêncio não vira valor permissivo) aplicado um campo à direita, fechando o 🟡 que ela tinha deixado anotado como consequência | Zyma 09/08 · fecha o 🔴 do gate (`5819ce4`) |
 
 | **D71** | O histórico de cobrança guarda faturas **pagas E tentativas que falharam** | A denúncia de cobrança dupla costuma vir de tentativa **recusada** e recobrada, e a recusada aparece como lançamento pendente no cartão do cliente. Só com as pagas, a tela mostra **uma** cobrança para quem está vendo **duas** — não explica o caso de uso que originou o sprint. Guardar só o que deu certo é guardar a metade que ninguém contesta. **Consequência de modelo:** derruba `stripeInvoiceId @unique` (mais de uma linha por fatura) e obriga a separar "tentativa recusada" de "cobrança duplicada" na tela, porque as ações são opostas — explicar × estornar | Zyma 14/08 · resolve a pendência do **sprint 14** |
+| **D76** | A cobrança fica **separada** da linha do tempo | Palavras do dono: *"n é necessário colocar na timeline do cliente as cobranças, pode deixar separado até para facilitar a consulta ao longo do tempo ja que é uma parte mais sensível (envolve dinheiro)"*. A razão é de **sensibilidade**, e ela vem primeiro: dinheiro se consulta ao longo do tempo, e diluir as movimentações numa lista que também tem suspensão, troca de plano e resposta de suporte faria a consulta mais sensível do painel depender de garimpo. A razão técnica (a linha do tempo é cronológica e **não sabe agrupar**, e o critério 2 exige as linhas da mesma fatura juntas) vira consequência, não justificativa. ⚠️ **Separado ≠ escondido**: o alerta de duplicata continua no TOPO da ficha, fora das abas, porque o escopo manda a duplicata SALTAR | Zyma 15/08 · arbitra o ponto que o coder levantou ao entregar o **sprint 14** |
 | **D72** | **O webhook escreve** o histórico de cobrança; a varredura por botão fica como conciliação de faturas pagas | O fato é um **evento**, não um estado: `invoices.list` devolve `paid` para a fatura que falhou e depois foi paga, e a tentativa recusada não está lá — reconstruí-la por varredura seria N+1 sobre `charges`/`payment_intents` e ainda chegaria depois do fato. ⚠️ **O argumento da D68 não vale aqui:** ele fala do livro-caixa, que não tem tenant; `TenantCharge` tem tenant e vive sob RLS — é o mesmo domínio em que o webhook já escreve. **Efeito colateral bom:** webhook é entrega autenticada por assinatura, não leitura por API, então o caminho das tentativas deixa de depender de `Invoices: Read`, que está pendurado no CNPJ | `product-manager` 14/08 · **não exige o dono** (arquitetura dentro de fronteira já decidida); o dono precisa **saber** que em produção o histórico nasce vazio |
 
 > **A tabela acima não lista D56, D59 e as D61–D70** — todas existem só no `.json` canônico (`decisoes`). Defasagem do espelho, registrada aqui para não passar por "não existe". As mais citadas fora dela: **D67** (RBAC não é antecipado), **D68** (as quatro escolhas que abrem o Financeiro), **D69** (`CONTRATO_DIRETO`) e **D70** (regra de custo retroativa).
@@ -916,7 +917,33 @@ guarda-se o código do Stripe e mostra-se a frase em pt-BR.
    volta: duplicata já estornada não pode continuar dizendo "estorne" — o alerta
    olha o **saldo**, sucessos menos estornos.
 
-**Entregue pelo coder em 15/08/2026 — em `review`, e os SEIS gates NÃO rodaram.**
+**Os SEIS gates rodaram em 15/08/2026** — relatórios em `docs/gates/14-*.md`.
+Veredito: 🟢 features · 🟡 falhas · 🟡 segurança · 🟡 design · 🟡 acessibilidade ·
+🟢 docs. **Nenhum 🔴.** ⚠️ Rodados pelo mesmo agente que codou, a pedido do dono,
+e os seis declaram isso.
+
+**Três achados mudaram o código**, e é o que os gates entregaram de mais valioso:
+
+1. **features** — `chargeFactFromInvoice`/`chargeFactFromRefund` não tinham **um
+   teste**, e três mutações sobreviveram: tentativa recusada gravada com **R$
+   0,00** (`amount_paid` é zero numa fatura recusada), `decline_code` específico
+   trocado pelo `code` genérico, e o estorno usando `amount_refunded`
+   **cumulativo** (o segundo parcial contaria o primeiro de novo). Nenhuma quebra
+   nada — as três **mentem um número** na tela que responde uma disputa de
+   dinheiro. Ponto cego exato ENTRE as duas camadas testadas.
+2. **falhas** — uma consulta ao **catálogo** do banco (`_prisma_migrations`, para
+   uma frase de rodapé) derrubava o histórico inteiro. O suporte veria "não foi
+   possível carregar" com as cobranças existindo no banco.
+3. **segurança** — o `zyma_admin` **não tinha grant** em `_prisma_migrations`. Em
+   dev o painel é dono da tabela; em produção falharia — e, depois do conserto do
+   item 2, falharia **em silêncio**, deixando o critério 12 nunca satisfeito lá.
+
+Três achados 🔵 ficaram **registrados sem conserto** (**B331**, **B332**,
+**B333**): os três são de `packages/ui`/design system e alcançam telas fora deste
+sprint — a lição do B66 é que token e componente compartilhado não se mexem
+dentro de um sprint.
+
+**Entregue pelo coder em 15/08/2026 — em `review`.**
 Tabela `TenantCharge` + migration com RLS aplicada em dev, ingestão pelos três
 eventos (`invoice.payment_succeeded`, `invoice.payment_failed`,
 `charge.refunded`), classificador puro em `@repo/contracts`, recusa em pt-BR, e a
@@ -924,14 +951,20 @@ seção **Histórico de cobrança** na aba Histórico da ficha, com o aviso de
 duplicata no **topo** da ficha (fora das abas, para ele saltar em qualquer aba).
 Isolamento e append-only **provados por sonda** contra o banco de dev
 (`pnpm --filter @repo/db db:sonda-rls-cobranca`), não por leitura de código.
-Cinco mutações aplicadas e revertidas para provar que os testes matam — inclusive
-"remover a seção da aba", que era a classe do B320. ⚠️ **O que falta para `done`
-está no `.json`, em `entrega_do_coder`:** nenhum dos seis gates tem relatório em
-`docs/gates/`, e o critério 14 (375px, tema escuro, leitor de tela) não tem
-executor automatizado. E há **uma decisão de desenho para o `product-manager`
-arbitrar**: as cobranças ficaram em seção PRÓPRIA, não fundidas na
-`readClientTimeline` — a linha do tempo é cronológica e não sabe agrupar, e o
-critério 2 exige o agrupamento por fatura.
+Vinte e sete mutações aplicadas e revertidas para provar que os testes matam —
+inclusive "remover a seção da aba", que era a classe do B320.
+
+✅ **A decisão de desenho foi arbitrada pelo dono** (**D76**, 15/08): a cobrança
+fica **separada** da linha do tempo, e a razão dele é de sensibilidade —
+*"envolve dinheiro"*, e dinheiro se consulta ao longo do tempo. A razão técnica
+do coder (a linha do tempo é cronológica e não sabe agrupar) vira consequência,
+não justificativa. Onde o escopo e os critérios dizem "na linha do tempo",
+leia-se "na aba Histórico, em seção própria" — nenhum critério perdeu efeito.
+
+⚠️ **O que continua fora do alcance dos gates** (declarado nos seis relatórios e
+em `gates_resultado`, no `.json`): carga e stress de arquitetura, leitor de tela
+de verdade, a ficha inteira a 375px com sessão autenticada, captura de tela, e a
+entrega real do Stripe para duas cobranças na mesma fatura.
 
 ### Sprint 15 — Playbook de resposta a denúncia de cobrança  `risco: baixo` `pré-req: 14` · **todo**
 

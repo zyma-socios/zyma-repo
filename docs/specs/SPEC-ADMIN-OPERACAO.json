@@ -241,6 +241,19 @@
       "a_armadilha_que_vem_junto": "⚠️ O handler tem DOIS retornos cedo — o descarte de evento fora de ordem (B117) e o `if (!event.tenantId || !event.subscription)`. Os dois existem para proteger um snapshot MUTÁVEL de assinatura. Log append-only de tentativa não tem esse problema, e a tentativa que chega fora de ordem é a mais provável em cobrança recusada e recobrada. A escrita da cobrança acontece ANTES desses retornos, e isso tem trava própria nos acceptance criteria do sprint 14.",
       "o_que_isto_NAO_decide": "Não decide importação retroativa: não há o que importar (a conta Stripe de produção não existe e o banco de produção está vazio de clínicas). A consequência é de produto e é obrigatória — a tela diz DESDE QUANDO registra.",
       "dono": "`product-manager` (14/08/2026). ⚠️ NÃO exige o dono: é escolha de arquitetura dentro de fronteira já decidida pela D68, e nenhuma das opções muda o que o produto entrega ao cliente. O que o dono precisa SABER, e está escrito no sprint, é que em produção o histórico nasce vazio e se enche a partir da primeira cobrança real."
+    },
+    {
+      "id": "D76",
+      "titulo": "A cobrança fica SEPARADA da linha do tempo, e a separação é por sensibilidade — não por conveniência de layout",
+      "data": "15/08/2026",
+      "decisao": "D76, 15/08/2026 — o dono confirmou a decisão de desenho que o coder levantou ao entregar o sprint 14. Palavras dele: \"n é necessário colocar na timeline do cliente as cobranças, pode deixar separado até para facilitar a consulta ao longo do tempo ja que é uma parte mais sensível (envolve dinheiro)\".",
+      "o_que_muda_no_texto_do_sprint": "O escopo do sprint 14 e quatro dos `acceptance_criteria` dizem 'na linha do tempo'. Leia-se: **na aba Histórico da ficha do cliente**, em seção própria. Nenhum critério perde efeito — a exigência de que a fatura paga e a tentativa recusada apareçam AS DUAS, com quando/quanto/qual fatura, continua valendo palavra por palavra; o que muda é em qual lista elas aparecem.",
+      "as_duas_razoes_e_a_ordem_delas": [
+        "A do DONO, e é a que decide: cobrança é dinheiro, e dinheiro se consulta ao longo do tempo. Diluir as movimentações numa lista que também tem suspensão, troca de plano e resposta de suporte faria a consulta mais sensível do painel depender de garimpo.",
+        "A TÉCNICA, que já estava na entrega e agora vira consequência e não justificativa: a linha do tempo é cronológica e não sabe AGRUPAR. O critério 2 exige que as linhas da MESMA fatura apareçam juntas, com a frase 'houve UMA cobrança e N tentativas' — e essa frase é propriedade da FATURA, não do instante. Fundir as duas listas obrigaria quem viu dois lançamentos no cartão a contar linhas, que é o trabalho que o sprint existe para tirar do suporte."
+      ],
+      "⚠️_o_que_a_separacao_NAO_autoriza": "Esconder a duplicata numa aba. O alerta continua no TOPO da ficha, fora das abas, porque o escopo manda a cobrança duplicada SALTAR e quem abre a ficha para investigar uma reclamação começa na visão geral. Separado ≠ escondido — e é por isso que a tela tem as duas superfícies (o aviso no topo, com o caminho; os números e as faturas na seção).",
+      "consequencia_para_o_sprint_15": "O playbook aponta para UMA tela, e não para 'a aba de histórico, role até achar'. Isso torna o roteiro mais curto e mais executável por quem não é o dono — que é a premissa do sprint 15."
     }
   ],
   "stack": [
@@ -2812,8 +2825,36 @@
           "CINCO mutações aplicadas e revertidas, para provar que os testes matam: (1) `gravarCobranca` movido para depois da guarda do B117 → 1 reprovação; (2) `!event.subscription` de volta ao `return` cedo → 2; (3) `externalRef` virando a fatura → 3; (4) a seção de cobrança removida da aba → 5; (5) o aviso do topo removido → 1."
         ],
         "o_que_NAO_foi_rodado_e_bloqueia_o_done": "Os SEIS gates do campo `gates`. Nenhum relatório existe em `docs/gates/` para o sprint 14. O coder rodou os testes que escreveu — isso NÃO é o gate `testar-sistema:features`, que é passada independente, e não é nada dos outros cinco. ⚠️ O `verificar-seguranca:full` é obrigatório aqui pela REGRA 2 do AGENTS.md (dado de faturamento por tenant) e o `conserta-design-ruim`/`acessibilidade` cobrem o critério 14, que não tem executor automatizado (375px, tema escuro e a lista AGRUPADA no leitor de tela). O `sincronizar-docs` também não rodou como gate — esta seção é registro do coder, não o artefato dele.",
-        "decisao_de_desenho_que_o_evaluator_precisa_conferir": "O escopo e quatro critérios dizem 'na linha do tempo'. A entrega NÃO fundiu as cobranças na `readClientTimeline`: elas são uma SEÇÃO PRÓPRIA no topo da mesma aba (Histórico). Razão: a linha do tempo é cronológica e não sabe AGRUPAR, e o critério 2 exige que as linhas da mesma fatura apareçam juntas com a frase 'houve UMA cobrança e N tentativas'. Misturá-las na sequência de fatos obrigaria quem viu dois lançamentos no cartão a contar linhas — o trabalho que o sprint existe para tirar do suporte. Se o `product-manager` ler isso como fuga do escopo, é ponto a arbitrar, não a implementar em silêncio.",
+        "decisao_de_desenho_que_o_evaluator_precisa_conferir": "✅ ARBITRADA em 15/08/2026 pelo dono → D76: fica SEPARADA, e a razão dele é de sensibilidade ('envolve dinheiro'), não de layout. A razão técnica do coder (a linha do tempo não sabe agrupar) vira consequência, não justificativa. Não é mais ponto em aberto para o evaluator.",
         "limite_conhecido_da_ingestao": "Duas cobranças bem-sucedidas sobre a MESMA fatura só viram duas linhas se o Stripe entregar dois `invoice.payment_succeeded` para ela. O classificador cobre o caso (porta 1 da D73) e o modelo o representa; o que depende do Stripe é a ENTREGA. O cenário 2 do dono, na prática, costuma gerar faturas distintas — coberto pela porta 2 (período sobreposto). Registrado para não ser descoberto numa denúncia real."
+      },
+      "decisao_de_desenho_arbitrada": "✅ D76, 15/08/2026 — o dono CONFIRMOU a separação. O que estava em `entrega_do_coder.decisao_de_desenho_que_o_evaluator_precisa_conferir` deixa de ser ponto em aberto: 'na linha do tempo', no escopo e nos critérios, lê-se 'na aba Histórico, em seção própria'. Nenhum critério perdeu efeito.",
+      "gates_resultado": {
+        "data": "15/08/2026",
+        "quem_rodou": "O mesmo agente que codou o sprint, a pedido do dono. ⚠️ Declarado em TODOS os seis relatórios: onde a prova é de EXECUÇÃO (sonda de RLS, catálogo de privilégios, mutação, contraste lido do DOM), a falta de independência pesa pouco — o banco e o navegador respondem igual a quem pergunta. Onde a prova é de LEITURA (o que ficou FORA da lista), ela pesa. O `evaluator` deve tratar isto como prova forte do que foi medido, não como prova de que a lista era a certa.",
+        "artefatos": [
+          "docs/gates/14-testar-sistema-features.md — 🟢 PASSA. 27 mutações, 27 mortas. ⚠️ TRÊS sobreviveram na primeira passada.",
+          "docs/gates/14-testar-sistema-falhas.md — 🟡 PASSA COM ACHADO CORRIGIDO. 22 cenários; 1 falhava mal.",
+          "docs/gates/14-verificar-seguranca-full.md — 🟡 PASSA COM UM 🟡 CORRIGIDO. Nenhum 🔴.",
+          "docs/gates/14-conserta-design-ruim.md — 🟡 APROVA COM RESSALVA. 0 🔴, 11 de 11 pares de contraste passam a AA nos dois temas.",
+          "docs/gates/14-acessibilidade.md — 🟡 APROVA COM RESSALVA. 0 falha de nível A/AA.",
+          "docs/gates/14-sincronizar-docs.md — 🟢 PASSA."
+        ],
+        "os_tres_achados_que_mudaram_o_codigo": [
+          "FEATURES — `chargeFactFromInvoice`/`chargeFactFromRefund` não tinham UM teste, e três mutações sobreviveram: tentativa recusada gravada com R$ 0,00 (`amount_paid` é zero numa fatura recusada), `decline_code` específico trocado pelo `code` genérico, e o estorno usando o `amount_refunded` CUMULATIVO (o segundo parcial contaria o primeiro de novo). Nenhuma quebra nada — as três MENTEM um número na tela que responde uma disputa de dinheiro. Fechado por `packages/core/src/adapters/stripe-cobranca.test.ts` (19 testes); as três mutações reaplicadas e mortas.",
+          "FALHAS — `chargeRegistryStart()` lê `_prisma_migrations` (INFRAESTRUTURA) para uma frase de rodapé, e vivia no mesmo `Promise.all` das leituras que importam: qualquer falha nela derrubava o histórico INTEIRO. O suporte veria 'não foi possível carregar' com as cobranças existindo no banco. Consertado com `.catch` que degrada para `null` E registra em observabilidade — o grau de degradação certo já existia (`registroDesde: null` faz a tela dizer que não sabe), faltava chegar até ele. Travado por M20 e M28.",
+          "SEGURANÇA — `zyma_admin` NÃO tinha grant em `_prisma_migrations`. Em dev o painel roda como `neondb_owner`, que é DONO da tabela; em produção falharia com `permission denied`, e o critério 12 nunca seria satisfeito lá — em silêncio, porque desde o gate de falhas a leitura degrada em vez de quebrar. `check-grants-vs-code.mjs` não pega: ele varre `apps/admin` por `prisma.<model>`, e esta leitura é `$queryRaw` num módulo estreito de `packages/db`. Fechado com o GRANT + `apps/admin/test/grants-dos-modulos-estreitos.test.ts`."
+        ],
+        "achados_registrados_sem_conserto": "B331 (🔵 `--border` a 1,18:1 sobre `--surface` — o agrupamento visual é um sussurro em todo card do painel), B332 (🔵 `AlertTitle` é `<h5>` fixo e a hierarquia de títulos pula níveis), B333 (🔵 alvo de toque de 41,8px no link do aviso). Os três são de `packages/ui`/design system e alcançam telas fora deste sprint — a lição do B66 é que token e componente compartilhado não se mexem dentro de um sprint.",
+        "o_que_os_gates_NAO_mediram": [
+          "Carga e stress de arquitetura (passos 3 e 4 do `testar-sistema`): a superfície é uma escrita a mais numa transação que já roda e uma leitura com teto de 100 linhas. Sem clínica em produção não há pico realista. NÃO MEDIDO, não aprovado.",
+          "Leitor de tela de verdade (NVDA/JAWS/VoiceOver): o que foi medido é a ESTRUTURA que eles leem. O critério 14 continua pedindo uma passada humana.",
+          "A ficha INTEIRA a 375px: a bancada isola o bloco (sem grade, sem abas, sem PageHeader). Exige sessão com 2FA.",
+          "Captura de tela: o painel do navegador não estava sendo exibido e o `screenshot` falhou por falta de composição de frames. As medidas vêm de `getComputedStyle`.",
+          "Zoom a 200% (1.4.4) e espaçamento de texto (1.4.12).",
+          "Entrega real do Stripe: nada prova que ele entrega dois `invoice.payment_succeeded` quando a mesma fatura é paga duas vezes. Ver `limite_conhecido_da_ingestao`."
+        ],
+        "suites_no_fechamento": "admin 1080 · web 443 (+6 skipped) · contracts 473 · core 554. Lint e tipos limpos, pacote a pacote."
       }
     },
     {

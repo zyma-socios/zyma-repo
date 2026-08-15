@@ -266,7 +266,36 @@ export function HistoricoDeCobrancaBloco({
  */
 function GrupoDeFatura({ grupo }: { grupo: GrupoDeCobranca }) {
   return (
-    <li className="rounded-lg border border-border p-3">
+    /*
+      O FUNDO DO GRUPO — e uma medição que NÃO sustenta o que eu ia escrever.
+      Achado do gate `conserta-design-ruim` (15/08/2026).
+
+      A caixa era só `border border-border`. Medido no navegador, a 375px, com a
+      folha COMPILADA do painel: a borda dá **1,18:1 no claro** e **1,32:1 no
+      escuro** contra o `--surface` do card. É um sussurro — a linha existe no
+      CSS e quase não existe no olho.
+
+      `bg-surface-2` é o degrau que o próprio design system usa para superfície
+      aninhada (o `Alert` default faz igual), e resolve sem tocar TOKEN nenhum —
+      a lição do B66 é que mexer em token do DS afeta as seis telas e os dois
+      temas de uma vez, e isso é decisão de design system, não de polish de
+      sprint.
+
+      ⚠️ MAS O GANHO MEDIDO É PEQUENO, E EU IA ESCREVER O CONTRÁRIO. A primeira
+      versão deste comentário dizia que "preenchimento fraco lê muito melhor que
+      fio fraco". Medi depois de escrever: grupo × card dá **1,10:1 no claro** e
+      **1,14:1 no escuro** — MENOS que a borda. O que muda é a ÁREA em que a
+      diferença se aplica (um bloco inteiro, não um fio de 1px), e isso é
+      alegação de PERCEPÇÃO que esta bancada não mede. É exatamente o erro que o
+      B123 registra na linha do tempo, e ele não se repete aqui: a frase fica com
+      o número ao lado.
+
+      O que de fato carrega o agrupamento é o TEXTO (`resumoDoGrupo`) — é ele que
+      satisfaz o critério e é ele que chega ao leitor de tela. O fundo é um
+      segundo canal FRACO, que soma. A separação de verdade é decisão do DS e
+      está registrada como bug.
+    */
+    <li className="rounded-lg border border-border bg-surface-2 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="break-all font-mono text-xs text-text-2">
           {grupo.stripeInvoiceId ?? "cobrança sem fatura"}

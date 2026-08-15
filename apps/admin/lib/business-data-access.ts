@@ -3211,8 +3211,28 @@ export async function readTenantCharges(input: {
      * a data (critério não cumprido) e cravar uma constante que é FALSA em
      * metade das bases — que foi exatamente o defeito do aviso equivalente do
      * sprint 10.
+     *
+     * ⚠️ E ELA FALHA SOZINHA — ACHADO DO GATE `testar-sistema:falhas` (15/08).
+     *
+     * Antes deste `catch`, uma falha aqui derrubava o histórico INTEIRO: a tela
+     * dizia "não foi possível carregar" e o suporte ia ao Stripe por causa de
+     * uma consulta ao CATÁLOGO do banco. Isso inverte a hierarquia — a frase de
+     * rodapé é a parte dispensável; as cobranças são o produto.
+     *
+     * O grau de degradação certo já existia e faltava chegar até ele: o
+     * componente sabe tratar `registroDesde: null` e diz, com todas as letras,
+     * que não conseguiu determinar desde quando a base registra — e manda
+     * conferir no Stripe antes de responder ao cliente.
+     *
+     * A degradação NÃO é silenciosa: sem o `capturarFalha`, a base inteira
+     * passaria a dizer "não sei desde quando" e ninguém descobriria por quê.
      */
-    chargeRegistryStart(),
+    chargeRegistryStart().catch(async (erro: unknown) => {
+      await capturarFalha("[admin] início do registro de cobrança indisponível", erro, {
+        tenantId,
+      });
+      return null;
+    }),
   ]);
 
   const classificado = classificarCobrancas(
