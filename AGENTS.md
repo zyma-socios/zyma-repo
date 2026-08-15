@@ -127,6 +127,15 @@ destino antes de aplicar):
    no Windows. Relato em conversa não é relatório.
 3. **Trabalhe pela SPEC**: implemente a feature designada, com seus casos
    alternativos e acceptance criteria. Escopo fora da SPEC = perguntar antes.
+   **Nenhum sprint entra em `review` sem `acceptance_criteria`.** Quem os
+   escreve é o `product-manager`, na **abertura** do sprint — antes do coder.
+   Coder que receber sprint sem critério **para antes de codar** e chama o
+   `product-manager`; `evaluator` que receber sprint sem critério devolve para
+   `in_progress` sem avaliar. Critério escrito **depois** da implementação é
+   prova mais fraca — descreve o que foi feito, não o que era preciso: se for
+   inevitável, nasce marcado com data e motivo, e o `evaluator` o trata como
+   tal. Régua para escrever: critério é o que se **roda**, com o resultado
+   observável dito; lista em que tudo passa é lista escrita para caber.
 4. **Git**: padrão da skill `boas-praticas-git-codigo` — branch própria
    `tipo/spec-ref-slug`, conventional commits, PR pelo template com
    briefing. NUNCA force push; NUNCA commitar segredo. Base é `dev`.
