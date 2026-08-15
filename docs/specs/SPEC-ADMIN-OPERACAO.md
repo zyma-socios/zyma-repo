@@ -844,7 +844,7 @@ novos desta leitura:
 O `.json` é canônico para a lista inteira (`acceptance_criteria`,
 `origem_dos_criterios`, `criterios_que_a_arvore_atual_NAO_satisfaz`).
 
-### Sprint 14 — Histórico de cobrança do cliente  `risco: ALTO` `pré-req: 9 done` · **review** (achados do `evaluator` fechados em 15/08)
+### Sprint 14 — Histórico de cobrança do cliente  `risco: ALTO` `pré-req: 9 done` · **done** (`evaluator`, 15/08 — 2ª rodada)
 
 Responder "fui cobrado duas vezes" sem abrir o Stripe.
 
@@ -945,11 +945,20 @@ e os seis declaram isso.
 > e na `resposta_do_coder_a_avaliacao`, no `.json`. O sprint voltou para
 > `review`.
 >
-> ⚠️ **O que NÃO foi fechado**, e continua registrado: os critérios **8 e 9**
-> (isolamento por sonda e muros de escrita) seguem com a execução do CODER como
-> prova — o `evaluator` auditou o instrumento e o aprovou, mas a sessão dele
-> estava sem rede e ele não pôde reexecutar. É prova pendente de par
-> independente, não conserto pendente.
+> ✅ **E o resíduo fechou na 2ª rodada (15/08).** Os critérios **8 e 9**
+> (isolamento por sonda e muros de escrita) tinham ficado com a execução do
+> CODER como única prova, porque a sessão do `evaluator` estava **sem rede**. Na
+> reavaliação havia rede, e ele **executou os dois**: `db:sonda-rls-cobranca`
+> (seis verificações verdes contra o banco de dev, como `zyma_app` — incluindo
+> "o tenant B NÃO vê a linha do tenant A" e o append-only pelo banco) e
+> `db:check-grants` (catálogo real: `TenantCharge  SELECT, sem UPDATE/DELETE`).
+> Era o único pedaço da prova sem par independente, e deixou de ser.
+>
+> ⚠️ **Dois 🔵 novos**, achados por mutação na superfície que o conserto do A1
+> criou: **B334** (o ramo LEGADO do `paymentIntentIdFromInvoice` não tem trava —
+> mesma classe do A4, e a deriva de versão da API do Stripe o transforma no A1
+> de novo) e **B335** (a retaguarda de finalização, realismo baixo). Nenhum
+> bloqueia: o par da era ATUAL do payload está travado dos dois lados.
 
 **Três achados mudaram o código**, e é o que os gates entregaram de mais valioso:
 
@@ -972,7 +981,7 @@ Três achados 🔵 ficaram **registrados sem conserto** (**B331**, **B332**,
 sprint — a lição do B66 é que token e componente compartilhado não se mexem
 dentro de um sprint.
 
-**Entregue pelo coder em 15/08/2026 — em `review`.**
+**Entregue pelo coder em 15/08/2026; `done` pelo `evaluator` no mesmo dia, na 2ª rodada.**
 Tabela `TenantCharge` + migration com RLS aplicada em dev, ingestão pelos três
 eventos (`invoice.payment_succeeded`, `invoice.payment_failed`,
 `charge.refunded`), classificador puro em `@repo/contracts`, recusa em pt-BR, e a
