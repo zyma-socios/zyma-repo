@@ -28,7 +28,9 @@ vi.mock("@/lib/actions/costs", () => ({
   },
 }));
 
-const { EditorDeFaixas } = await import(
+type LinhaDeFaixa = { id: string; minQty: string; preco: string };
+
+const { EditorDeFaixas, novaLinhaDeFaixa } = await import(
   "@/app/(admin)/financeiro/custos/_components/editor-de-faixas"
 );
 const { CustoDialog } = await import(
@@ -57,8 +59,8 @@ describe("o editor de faixas", () => {
     render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "1,50" },
-          { minQty: "101", preco: "1,20" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "1,50" }),
+          novaLinhaDeFaixa({ minQty: "101", preco: "1,20" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -77,7 +79,7 @@ describe("o editor de faixas", () => {
   it("a primeira faixa não é editável — ela começa em 1 por construção", () => {
     render(
       <EditorDeFaixas
-        linhas={[{ minQty: "1", preco: "0,33" }]}
+        linhas={[novaLinhaDeFaixa({ minQty: "1", preco: "0,33" })]}
         onChange={() => {}}
         porFaixa
         unidade="por documento assinado"
@@ -95,7 +97,7 @@ describe("o editor de faixas", () => {
   it("sem faixa, some a coluna de volume e sobra o preço", () => {
     render(
       <EditorDeFaixas
-        linhas={[{ minQty: "1", preco: "0,85" }]}
+        linhas={[novaLinhaDeFaixa({ minQty: "1", preco: "0,85" })]}
         onChange={() => {}}
         porFaixa={false}
         unidade="por consulta"
@@ -113,7 +115,7 @@ describe("o editor de faixas", () => {
   it("a prévia lê o preço de volta, com a unidade junto", () => {
     render(
       <EditorDeFaixas
-        linhas={[{ minQty: "1", preco: "0,33" }]}
+        linhas={[novaLinhaDeFaixa({ minQty: "1", preco: "0,33" })]}
         onChange={() => {}}
         porFaixa
         unidade="por documento assinado"
@@ -132,7 +134,7 @@ describe("o editor de faixas", () => {
     const mudancas: unknown[] = [];
     render(
       <EditorDeFaixas
-        linhas={[{ minQty: "1", preco: "1,50" }]}
+        linhas={[novaLinhaDeFaixa({ minQty: "1", preco: "1,50" })]}
         onChange={(l) => mudancas.push(l)}
         porFaixa
         unidade="por documento assinado"
@@ -141,7 +143,13 @@ describe("o editor de faixas", () => {
 
     await user.click(screen.getByRole("button", { name: /acrescentar faixa/i }));
 
-    expect(mudancas[0]).toEqual([
+    /*
+      ⚠️ O `id` da linha é OPACO e sai da comparação (B264): ele existe para o
+      React saber qual nó é qual, não para o teste afirmar um valor. Comparar o
+      id acoplaria a suíte a um contador de módulo que muda com a ordem dos
+      testes — flake garantido.
+    */
+    expect((mudancas[0] as LinhaDeFaixa[]).map((l) => ({ minQty: l.minQty, preco: l.preco }))).toEqual([
       { minQty: "1", preco: "1,50" },
       { minQty: "2", preco: "" },
     ]);
@@ -158,8 +166,8 @@ describe("o editor de faixas", () => {
     render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "1,50" },
-          { minQty: "101", preco: "1,20" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "1,50" }),
+          novaLinhaDeFaixa({ minQty: "101", preco: "1,20" }),
         ]}
         onChange={(l) => mudancas.push(l)}
         porFaixa
@@ -174,7 +182,10 @@ describe("o editor de faixas", () => {
      */
     await user.click(screen.getByRole("button", { name: /começa em 1$/i }));
 
-    expect(mudancas[0]).toEqual([{ minQty: "1", preco: "1,20" }]);
+    // O `id` sai da comparação — ver a nota acima.
+    expect((mudancas[0] as LinhaDeFaixa[]).map((l) => ({ minQty: l.minQty, preco: l.preco }))).toEqual([
+      { minQty: "1", preco: "1,20" },
+    ]);
   });
 
   /**
@@ -192,8 +203,8 @@ describe("o editor de faixas", () => {
     const user = userEvent.setup();
     function Controlado() {
       const [l, setL] = useState([
-        { minQty: "1", preco: "1,50" },
-        { minQty: "101", preco: "1,20" },
+        novaLinhaDeFaixa({ minQty: "1", preco: "1,50" }),
+        novaLinhaDeFaixa({ minQty: "101", preco: "1,20" }),
       ]);
       return (
         <EditorDeFaixas linhas={l} onChange={setL} porFaixa unidade="por documento assinado" />
@@ -220,9 +231,9 @@ describe("o editor de faixas", () => {
     render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "1,50" },
-          { minQty: "500", preco: "1,20" },
-          { minQty: "200", preco: "0,90" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "1,50" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "1,20" }),
+          novaLinhaDeFaixa({ minQty: "200", preco: "0,90" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -238,7 +249,7 @@ describe("o editor de faixas", () => {
   it("com uma faixa só não há o que remover", () => {
     render(
       <EditorDeFaixas
-        linhas={[{ minQty: "1", preco: "0,33" }]}
+        linhas={[novaLinhaDeFaixa({ minQty: "1", preco: "0,33" })]}
         onChange={() => {}}
         porFaixa
         unidade="por documento assinado"

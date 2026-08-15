@@ -74,7 +74,7 @@ export default async function FinanceiroPage({
       />
 
       {resultado.ok ? (
-        <Painel dados={resultado.data} />
+        <Painel dados={resultado.data} periodoCorrente={currentPeriodSaoPaulo()} />
       ) : (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />

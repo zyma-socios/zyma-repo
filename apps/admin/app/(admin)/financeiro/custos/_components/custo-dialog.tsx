@@ -28,7 +28,11 @@ import {
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { salvarCustoAction } from "@/lib/actions/costs";
-import { EditorDeFaixas, type LinhaDeFaixa } from "./editor-de-faixas";
+import {
+  EditorDeFaixas,
+  novaLinhaDeFaixa,
+  type LinhaDeFaixa,
+} from "./editor-de-faixas";
 import { money, nomeDoMes } from "./formato";
 
 /**
@@ -99,7 +103,7 @@ export function CustoDialog({
   const [erro, setErro] = useState<string | null>(null);
   const [validFrom, setValidFrom] = useState(mesCorrente);
   const [nota, setNota] = useState("");
-  const [linhas, setLinhas] = useState<LinhaDeFaixa[]>([{ minQty: "1", preco: "" }]);
+  const [linhas, setLinhas] = useState<LinhaDeFaixa[]>([novaLinhaDeFaixa({ minQty: "1", preco: "" })]);
   const mesId = useId();
   const notaId = useId();
   const alertaRef = useRef<HTMLDivElement>(null);
@@ -164,11 +168,13 @@ export function CustoDialog({
        */
       setLinhas(
         faixasAtuais.length > 0
-          ? faixasAtuais.map((f) => ({
-              minQty: String(f.minQty),
-              preco: (f.unitCents / 100).toFixed(2).replace(".", ","),
-            }))
-          : [{ minQty: "1", preco: "" }],
+          ? faixasAtuais.map((f) =>
+              novaLinhaDeFaixa({
+                minQty: String(f.minQty),
+                preco: (f.unitCents / 100).toFixed(2).replace(".", ","),
+              }),
+            )
+          : [novaLinhaDeFaixa({ minQty: "1", preco: "" })],
       );
       setValidFrom(mesCorrente());
       setNota("");

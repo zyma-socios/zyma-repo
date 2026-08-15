@@ -59,10 +59,22 @@ export type { LancamentoNaTela } from "@/lib/business-data-access";
  * ═══════════════════════════════════════════════════════════════════════════
  * O QUE ESTE ARQUIVO NÃO FAZ, E É DE PROPÓSITO
  *
- * Não lança RECEITA. Ela vem das faturas pagas do Stripe (9.2), e o contrato
- * recusa `ASSINATURA` lançada à mão — deixar um humano digitar receita abriria
- * a porta para o relatório divergir do que o Stripe cobrou, que é justamente o
- * erro que a escolha da D68 existe para não cometer.
+ * ⚠️ Não lança receita de `ASSINATURA` — e essa palavra é a correção do B211.
+ *
+ * Este parágrafo dizia "não lança RECEITA", ponto, e o arquivo passou a lançar
+ * receita em 14/08 com a **D69**. Doc que contradiz o código no mesmo arquivo é
+ * pior que doc ausente: a próxima pessoa acredita no texto e procura o bug em
+ * outro lugar.
+ *
+ * O que a D69 decidiu: receita de **`CONTRATO_DIRETO`** entra à mão, porque
+ * contrato fechado fora do Stripe não tem de onde ser importado — e sem ele o
+ * relatório mostraria menos receita do que a empresa teve.
+ *
+ * `ASSINATURA` continua fechada, e o motivo é o da D68: ela vem das faturas
+ * pagas do Stripe (9.2), e aquele número existe para BATER com o que o Stripe
+ * cobrou. Deixar um humano digitá-lo abriria a porta para o relatório divergir
+ * da cobrança — que é o erro que a escolha existe para não cometer. O contrato
+ * recusa `ASSINATURA` lançada à mão.
  *
  * Não CALCULA repasse. Distribuição de lucros e pró-labore têm tratamento
  * fiscal distinto no Brasil; a tela registra o que já foi repassado e para aí.

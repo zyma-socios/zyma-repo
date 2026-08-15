@@ -54,10 +54,33 @@ import { Label } from "@repo/ui/label";
  */
 
 export interface LinhaDeFaixa {
+  /**
+   * ⚠️ IDENTIDADE ESTÁVEL DA LINHA (B264) — e ela não é enfeite de React.
+   *
+   * A lista usava `key={i}`. Remover uma faixa do MEIO fazia o React
+   * reaproveitar o mesmo nó de DOM para a faixa seguinte: o foco permanecia no
+   * elemento, mas o elemento passava a comandar OUTRA faixa, com outro
+   * `aria-label`, e **nada era anunciado**. O próximo Enter apagava uma linha
+   * diferente da que a pessoa pensava estar apagando.
+   *
+   * Com id próprio, o React desmonta o nó removido e o foco cai — o que é
+   * honesto, e é o caso que o B260 já tratou mandando o foco para "Acrescentar".
+   */
+  id: string;
   /** Onde a faixa começa. Texto porque o campo é de digitação. */
   minQty: string;
   /** Preço unitário, no formato brasileiro. */
   preco: string;
+}
+
+/**
+ * Id de linha. `crypto.randomUUID` existe no navegador e no Node 19+; o
+ * contador é a retaguarda para ambiente de teste sem `crypto` global.
+ */
+let seqDeFaixa = 0;
+export function novaLinhaDeFaixa(over: Partial<LinhaDeFaixa> = {}): LinhaDeFaixa {
+  seqDeFaixa += 1;
+  return { id: `faixa_${seqDeFaixa}`, minQty: "", preco: "", ...over };
 }
 
 const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -92,7 +115,7 @@ export function EditorDeFaixas({
      */
     const ultima = linhas.at(-1);
     const sugestao = ultima ? String((Number(ultima.minQty) || 0) + 1) : "1";
-    onChange([...linhas, { minQty: sugestao, preco: "" }]);
+    onChange([...linhas, novaLinhaDeFaixa({ minQty: sugestao })]);
   }
 
   function remover(i: number) {
@@ -135,7 +158,7 @@ export function EditorDeFaixas({
 
         return (
           <div
-            key={i}
+            key={l.id}
             className={
               porFaixa
                 ? /* As posições são EXPLÍCITAS em vez de auto-fluxo: assim a
@@ -235,7 +258,18 @@ export function EditorDeFaixas({
                   className="mt-6 size-11 shrink-0 p-0 sm:size-9"
                   onClick={() => remover(i)}
                   disabled={disabled}
-                  aria-label={`Remover a faixa que começa em ${l.minQty}`}
+                  /*
+                    ⚠️ B266 — CAMPO VAZIO NÃO PODE PRODUZIR UM NOME PENDURADO.
+                    Com `minQty` em branco o botão se chamava "Remover a faixa
+                    que começa em " — e é justamente quando a pessoa mais
+                    precisa saber qual linha some. O ordinal é o desempate: ele
+                    sempre existe e sempre distingue.
+                  */
+                  aria-label={
+                    l.minQty
+                      ? `Remover a faixa que começa em ${l.minQty}`
+                      : `Remover a faixa ${i + 1}`
+                  }
                 >
                   <Trash2 aria-hidden className="size-4" strokeWidth={1.5} />
                 </Button>

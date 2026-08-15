@@ -246,7 +246,20 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
           a pessoa acharia que já mexeu quando não mexeu.
         */}
         {custo.vemDaEnv ? (
-          <Alert>
+          /*
+            B275 — `variant="warning"`, porque o docblock acima é categórico e o
+            tratamento não acompanhava: `default` é `bg-surface-2` + borda neutra,
+            ou seja, o aviso que a tela é OBRIGADA a dar tinha a mesma pintura de
+            um bloco informativo qualquer. A variante existe desde o B61.
+
+            B268 — `role="note"`, e não o `role="alert"` que o primitivo trazia.
+            Isto é renderizado no SERVIDOR e está presente desde o load: região
+            viva anuncia MUDANÇA, e conteúdo que já estava lá ou passa em silêncio
+            (o caso comum) ou interrompe a leitura da página sem motivo. O
+            `role="alert"` fica reservado ao erro do formulário, onde já está
+            certo.
+          */
+          <Alert variant="warning" role="note">
             <TriangleAlert aria-hidden />
             <AlertDescription>
               Este número ainda vem da configuração do servidor, não daqui. Definir

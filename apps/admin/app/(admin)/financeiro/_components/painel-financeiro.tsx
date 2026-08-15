@@ -59,10 +59,40 @@ function vizinhos(periodo: string): { anterior: string; proximo: string } {
   };
 }
 
-export function Painel({ dados }: { dados: PainelFinanceiro }) {
+export function Painel({
+  dados,
+  periodoCorrente,
+}: {
+  dados: PainelFinanceiro;
+  /**
+   * ⚠️ O MÊS DE HOJE VEM POR PROP, E O COMPONENTE NÃO LÊ O RELÓGIO.
+   *
+   * A primeira versão do B160 chamava `currentPeriodSaoPaulo()` aqui dentro.
+   * Funciona — e torna o componente dependente do tempo REAL: o mesmo teste
+   * passa hoje e muda de comportamento no mês que vem, sem ninguém tocar em
+   * nada. É a família do B9 (fuso resolvido no lugar errado) e a de qualquer
+   * teste que envelhece.
+   *
+   * A página já conhece o mês corrente — ela o usa para decidir o período
+   * padrão. Passá-lo adiante custa uma prop e devolve determinismo.
+   */
+  periodoCorrente: string;
+}) {
   const { periodo, dre, dfc, margemEmPontos, consultasDeIa, lancamentos, repasses, capitalDeGiro } =
     dados;
   const { anterior, proximo } = vizinhos(periodo);
+  /*
+   * ⚠️ B160 — O FUTURO NÃO É NAVEGÁVEL.
+   *
+   * O link do mês seguinte era renderizado SEMPRE: dava para chegar a dezembro
+   * de 2027 clicando, e a tela mostrava um mês vazio com o estado genérico
+   * "Nenhum lançamento neste mês" — que é verdade e não é a informação. Mês no
+   * futuro não está vazio: ele ainda não aconteceu, e a frase não carrega isso.
+   *
+   * O corte é o mês CORRENTE no fuso da clínica, a mesma régua que o resto da
+   * tela usa para decidir o que é "agora".
+   */
+  const noFuturo = proximo > periodoCorrente;
 
   return (
     <div className="flex flex-col gap-6">
@@ -122,14 +152,32 @@ export function Painel({ dados }: { dados: PainelFinanceiro }) {
             {nomeDoMes(periodo)}
           </span>
 
-          <LinkDeMes
-            href={`/financeiro?periodo=${proximo}`}
-            rotulo={`Ir para ${nomeDoMes(proximo)}`}
-          >
-            <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
-            <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
-            <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
-          </LinkDeMes>
+          {noFuturo ? (
+            /*
+              Presente e DESABILITADO, não ausente: some com ele e a barra muda
+              de largura conforme o mês, e quem chegou ao mês corrente não
+              entende se o controle sumiu ou nunca existiu. `aria-disabled` em
+              vez de `hidden` mantém a estrutura estável e diz o motivo.
+            */
+            <span
+              aria-disabled="true"
+              className="inline-flex min-h-11 cursor-not-allowed items-center gap-1 rounded-sm px-2 text-small text-muted opacity-50"
+              title="O mês seguinte ainda não começou"
+            >
+              <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
+              <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+            </span>
+          ) : (
+            <LinkDeMes
+              href={`/financeiro?periodo=${proximo}`}
+              rotulo={`Ir para ${nomeDoMes(proximo)}`}
+            >
+              <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
+              <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+            </LinkDeMes>
+          )}
         </nav>
 
         {/*

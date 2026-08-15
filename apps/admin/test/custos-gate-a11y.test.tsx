@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { LinhaDeFaixa } from "@/app/(admin)/financeiro/custos/_components/editor-de-faixas";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,9 +16,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * acessível, `aria-describedby` com alvo existente, `required` dos dois lados,
  * e — o que motivou o arquivo — PARA ONDE O FOCO VAI.
  *
- * Os dois casos marcados 🔴/🟡 abaixo estão escritos como o comportamento
- * OBSERVADO hoje, não como o desejado: eles são a evidência do relatório, e
- * viram trava de regressão quando o dono decidir a correção.
+ * ⚠️ ESTE ARQUIVO NASCEU COM TRAVAS INVERTIDAS, E ELAS FORAM VIRADAS EM 15/08.
+ *
+ * Os casos marcados 🔴/🟡 estavam escritos como o comportamento OBSERVADO, não
+ * como o desejado — evidência de relatório congelada em asserção. O custo disso
+ * só aparece no dia do conserto: enquanto o defeito existia eles ficavam verdes,
+ * e ao consertar eles ficavam VERMELHOS. Ou seja, a suíte empurrava de volta
+ * quem tentasse corrigir.
+ *
+ * Com o dono aprovando as correções de design (15/08/2026), o B264 (identidade
+ * da linha sob o foco) e o B266 (nome do botão com campo vazio) foram
+ * consertados, e os dois testes passaram a afirmar o que DEVE valer.
+ *
+ * A régua que fica: teste de gate documenta achado na forma do comportamento
+ * CORRETO, com o achado explicado no docblock. A evidência do que estava errado
+ * mora no relatório do gate e no `BUGS.md` — não numa asserção que precisa ser
+ * derrubada para o código melhorar.
  */
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
@@ -25,7 +39,7 @@ vi.mock("@/lib/actions/costs", () => ({
   salvarCustoAction: async () => ({ ok: true, data: { ruleId: "r1" } }),
 }));
 
-const { EditorDeFaixas } = await import(
+const { EditorDeFaixas, novaLinhaDeFaixa } = await import(
   "@/app/(admin)/financeiro/custos/_components/editor-de-faixas"
 );
 const { CustoDialog } = await import(
@@ -35,7 +49,7 @@ const { CustoDialog } = await import(
 afterEach(cleanup);
 
 /** O editor com estado de VERDADE, como o diálogo o usa. */
-function EditorVivo({ inicial }: { inicial: { minQty: string; preco: string }[] }) {
+function EditorVivo({ inicial }: { inicial: LinhaDeFaixa[] }) {
   const [linhas, setLinhas] = useState(inicial);
   return (
     <EditorDeFaixas
@@ -56,9 +70,9 @@ describe("nome acessível", () => {
     render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "500", preco: "2,40" },
-          { minQty: "2000", preco: "1,95" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "2,40" }),
+          novaLinhaDeFaixa({ minQty: "2000", preco: "1,95" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -78,17 +92,27 @@ describe("nome acessível", () => {
   });
 
   /**
-   * 🟡 O nome acessível é montado com o valor CRU do campo. Esvaziar o "A
-   * partir de" deixa o botão chamado "Remover a faixa que começa em " — nome
-   * truncado, e o estado em que a pessoa mais precisa saber qual linha está
-   * apagando é justamente aquele em que ela ainda não digitou o número.
+   * ☠️ B266 — E ESTE TESTE ERA UMA TRAVA INVERTIDA.
+   *
+   * Ele AFIRMAVA o defeito: `expect(nomes[1]).toBe("Remover a faixa que começa
+   * em ")`. Enquanto o bug existisse, ele ficava verde; no dia do conserto, ele
+   * ficaria VERMELHO — ou seja, o teste defendia o defeito contra a correção.
+   *
+   * Teste de gate que documenta um achado tem de ser escrito na forma do que
+   * DEVE valer, não na do que vale hoje: senão a suíte passa a empurrar de volta
+   * quem tenta consertar. É a mesma família registrada em
+   * `travas-invertidas-e-dubles`.
+   *
+   * O que ele afirma agora: campo vazio cai no ORDINAL, e os nomes continuam
+   * distintos entre si — que é a propriedade que importa para a lista de botões
+   * do leitor de tela.
    */
-  it("com o campo vazio, o nome do botão fica pendurado", () => {
+  it("com o campo vazio, o nome cai no ordinal — e continua distinto", () => {
     render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "", preco: "" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "", preco: "" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -98,7 +122,9 @@ describe("nome acessível", () => {
     const nomes = screen
       .getAllByRole("button", { name: /remover/i })
       .map((b) => b.getAttribute("aria-label"));
-    expect(nomes[1]).toBe("Remover a faixa que começa em ");
+    expect(nomes[1]).toBe("Remover a faixa 2");
+    expect(nomes[1]).not.toMatch(/começa em $/);
+    expect(new Set(nomes).size).toBe(nomes.length);
   });
 });
 
@@ -111,8 +137,8 @@ describe("aria-describedby", () => {
     const { container } = render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "500", preco: "" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -132,8 +158,8 @@ describe("aria-describedby", () => {
     const { rerender, container } = render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "500", preco: "2,40" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "2,40" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -148,8 +174,8 @@ describe("aria-describedby", () => {
     rerender(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "800", preco: "2,40" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "800", preco: "2,40" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -168,8 +194,8 @@ describe("aria-describedby", () => {
     const { container } = render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "500", preco: "2,40" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "2,40" }),
         ]}
         onChange={() => {}}
         porFaixa
@@ -224,8 +250,8 @@ describe("gestão de foco", () => {
     render(
       <EditorVivo
         inicial={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "500", preco: "2,40" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "2,40" }),
         ]}
       />,
     );
@@ -252,20 +278,30 @@ describe("gestão de foco", () => {
   });
 
   /**
-   * 🟡 `key={i}` no `.map`: remover uma faixa do MEIO faz o React reaproveitar
-   * o mesmo nó de DOM para a faixa seguinte. O foco permanece no elemento — mas
-   * o elemento passou a comandar OUTRA faixa, com outro `aria-label`, e nada é
-   * anunciado. O próximo Enter apaga uma linha diferente da que a pessoa
-   * pensava estar apagando.
+   * ☠️ B264 — E ESTE TESTE TAMBÉM ERA UMA TRAVA INVERTIDA.
+   *
+   * Ele AFIRMAVA o defeito: com `key={i}`, remover uma faixa do MEIO fazia o
+   * React reaproveitar o mesmo nó de DOM para a faixa seguinte. O foco
+   * permanecia no elemento — mas o elemento passara a comandar OUTRA faixa, com
+   * outro `aria-label`, e nada era anunciado. O próximo Enter apagaria uma linha
+   * diferente da que a pessoa pensava estar apagando.
+   *
+   * Com identidade estável (`key={l.id}`), o React DESMONTA o nó removido. O
+   * foco cai — o que é honesto e visível — em vez de continuar num botão que
+   * mudou de significado por baixo. Silêncio com o alvo trocado é pior que
+   * silêncio com o alvo ausente.
+   *
+   * ⚠️ O foco cair só é aceitável porque o B260 já trata o caso extremo: quando
+   * sobra uma faixa só, o foco vai para "Acrescentar faixa".
    */
-  it("remover uma faixa do meio troca a identidade do botão sob o foco", async () => {
+  it("remover uma faixa do meio NÃO troca a identidade do botão sob o foco", async () => {
     const u = userEvent.setup();
     render(
       <EditorVivo
         inicial={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "500", preco: "2,40" },
-          { minQty: "2000", preco: "1,95" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "2,40" }),
+          novaLinhaDeFaixa({ minQty: "2000", preco: "1,95" }),
         ]}
       />,
     );
@@ -276,9 +312,19 @@ describe("gestão de foco", () => {
     noMeio.focus();
     await u.click(noMeio);
 
-    // o MESMO nó continua com o foco, mas agora é o botão de outra faixa
-    expect(document.activeElement).toBe(noMeio);
-    expect(noMeio.getAttribute("aria-label")).toBe("Remover a faixa que começa em 2000");
+    // O nó foi DESMONTADO: ele não está mais no documento, e o rótulo dele
+    // continua sendo o da faixa que ele comandava — não passou a comandar outra.
+    expect(noMeio.isConnected).toBe(false);
+    expect(document.activeElement).not.toBe(noMeio);
+
+    // E as faixas que sobraram têm nomes coerentes com o que elas são.
+    const depois = screen
+      .getAllByRole("button", { name: /remover/i })
+      .map((b) => b.getAttribute("aria-label"));
+    expect(depois).toEqual([
+      "Remover a faixa que começa em 1",
+      "Remover a faixa que começa em 2000",
+    ]);
   });
 });
 
@@ -296,8 +342,8 @@ describe("estado salvando", () => {
     const { container } = render(
       <EditorDeFaixas
         linhas={[
-          { minQty: "1", preco: "2,90" },
-          { minQty: "500", preco: "2,40" },
+          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "2,40" }),
         ]}
         onChange={() => {}}
         porFaixa

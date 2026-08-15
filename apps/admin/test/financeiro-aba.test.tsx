@@ -112,7 +112,7 @@ describe("margem sem receita", () => {
    * painel cujo propósito declarado é decidir repasse entre três sócios.
    */
   it("mostra travessão e a frase honesta — nunca 0% nem −100%", () => {
-    render(<Painel dados={dados({}, [lanc({ amountCents: 40_000 })])} />);
+    render(<Painel dados={dados({}, [lanc({ amountCents: 40_000 })])} periodoCorrente="2026-09" />);
 
     /*
      * ⚠️ O TRAVESSÃO É PROCURADO DENTRO DO CARD DA MARGEM, e não na página.
@@ -138,6 +138,7 @@ describe("margem sem receita", () => {
           lanc({ kind: "RECEITA", category: "ASSINATURA", amountCents: 100_000 }),
           lanc({ kind: "CUSTO", category: "INFRAESTRUTURA", amountCents: 40_000 }),
         ])}
+      periodoCorrente="2026-09"
       />,
     );
 
@@ -160,7 +161,7 @@ describe("consumo de IA não é despesa", () => {
   it("o número do consumo NÃO entra em nenhum dos dois relatórios", () => {
     // Um mês com consumo alto e NENHUM lançamento: os dois relatórios têm de
     // ficar zerados. Se o consumo vazasse para a conta, apareceria aqui.
-    render(<Painel dados={dados({ consultasDeIa: 1_200 })} />);
+    render(<Painel dados={dados({ consultasDeIa: 1_200 })} periodoCorrente="2026-09" />);
 
     expect(screen.getByText("1.200")).toBeDefined();
     // Três lugares dizem que não há lançamento: os dois cards de relatório e a
@@ -171,7 +172,7 @@ describe("consumo de IA não é despesa", () => {
   });
 
   it("e a tela DIZ, em texto, que não é despesa do mês", () => {
-    render(<Painel dados={dados({ consultasDeIa: 1_200 })} />);
+    render(<Painel dados={dados({ consultasDeIa: 1_200 })} periodoCorrente="2026-09" />);
 
     // Sem esta frase, um número de consumo ao lado de um relatório de custo se
     // lê como custo. A frase é o único lugar em que a decisão do dono vive na UI.
@@ -180,7 +181,7 @@ describe("consumo de IA não é despesa", () => {
   });
 
   it("com recarga lançada, o total do mês é o da recarga — não recarga + consumo", () => {
-    render(<Painel dados={dados({ consultasDeIa: 900 }, [lanc({ amountCents: 50_000 })])} />);
+    render(<Painel dados={dados({ consultasDeIa: 900 }, [lanc({ amountCents: 50_000 })])} periodoCorrente="2026-09" />);
 
     // R$ 500,00 aparece nos dois relatórios (saiu + categoria), e em nenhum
     // lugar existe um total inflado pelo consumo.
@@ -219,7 +220,7 @@ async function abrirRepasses() {
 
 describe("repasse", () => {
   it("a aba de repasses existe e diz quantos são, antes de ser aberta", () => {
-    render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    render(<Painel dados={dados({ repasses: [repasse()] })} periodoCorrente="2026-09" />);
 
     // A contagem no gatilho é metade da decisão de clicar: sem ela, a pessoa
     // abre a aba só para descobrir que está vazia.
@@ -228,7 +229,7 @@ describe("repasse", () => {
   });
 
   it("a tela diz que REGISTRA e não calcula — em texto, não em subentendido", async () => {
-    render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    render(<Painel dados={dados({ repasses: [repasse()] })} periodoCorrente="2026-09" />);
     await abrirRepasses();
 
     // O verbo está em `<strong>`, sozinho: é o contraste com "não calcula".
@@ -241,7 +242,7 @@ describe("repasse", () => {
 
   it("não oferece nenhum valor sugerido nem 'disponível para repasse'", async () => {
     // D68: software que inventa regra fiscal produz número que PARECE oficial.
-    render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    render(<Painel dados={dados({ repasses: [repasse()] })} periodoCorrente="2026-09" />);
     await abrirRepasses();
 
     expect(screen.queryByText(/sugerido/i)).toBeNull();
@@ -249,7 +250,7 @@ describe("repasse", () => {
   });
 
   it("mês sem repasse diz isso", async () => {
-    render(<Painel dados={dados()} />);
+    render(<Painel dados={dados()} periodoCorrente="2026-09" />);
     await abrirRepasses();
     expect(screen.getByText(/nenhum repasse registrado neste mês/i)).toBeDefined();
   });
@@ -274,13 +275,13 @@ describe("repasse", () => {
    * que aponta para o mundo errado.
    */
   it("imprime o dia que foi digitado (B132 fechado)", async () => {
-    render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    render(<Painel dados={dados({ repasses: [repasse()] })} periodoCorrente="2026-09" />);
     await abrirRepasses();
     expect(screen.getByText("13/08/2026")).toBeDefined();
   });
 
   it("e o dia anterior, que era o defeito, não aparece em lugar nenhum", async () => {
-    render(<Painel dados={dados({ repasses: [repasse()] })} />);
+    render(<Painel dados={dados({ repasses: [repasse()] })} periodoCorrente="2026-09" />);
     await abrirRepasses();
     expect(screen.queryByText("12/08/2026")).toBeNull();
   });
@@ -289,6 +290,7 @@ describe("repasse", () => {
     render(
       <Painel
         dados={dados({ repasses: [repasse({ paidAt: new Date("2026-08-01T00:00:00.000Z") })] })}
+      periodoCorrente="2026-09"
       />,
     );
     await abrirRepasses();
@@ -303,6 +305,7 @@ describe("repasse", () => {
         dados={dados({
           repasses: [repasse({ amountCents: 300_000 }), repasse({ id: "p2", partner: "João", amountCents: 200_000 })],
         })}
+      periodoCorrente="2026-09"
       />,
     );
 
@@ -331,6 +334,7 @@ describe("DRE e DFC na mesma tela", () => {
             competenceDate: new Date("2026-09-02T00:00:00.000Z"),
           }),
         ])}
+      periodoCorrente="2026-09"
       />,
     );
 
@@ -359,7 +363,7 @@ describe("DRE e DFC na mesma tela", () => {
    * encontraria um botão sem nome nenhum.
    */
   it("a entrada para os custos tem nome acessível que sobrevive ao texto sumir", () => {
-    render(<Painel dados={dados()} />);
+    render(<Painel dados={dados()} periodoCorrente="2026-09" />);
 
     const atalho = screen.getByRole("link", { name: /custos variáveis/i });
     expect(atalho.getAttribute("href")).toBe("/financeiro/custos");
@@ -367,12 +371,40 @@ describe("DRE e DFC na mesma tela", () => {
   });
 
   it("o mês navegado vai para a URL — um mês específico é compartilhável", () => {
-    render(<Painel dados={dados()} />);
+    render(<Painel dados={dados()} periodoCorrente="2026-09" />);
 
     const anterior = screen.getByRole("link", { name: /julho de 2026/i });
     const proximo = screen.getByRole("link", { name: /setembro de 2026/i });
     expect(anterior.getAttribute("href")).toBe("/financeiro?periodo=2026-07");
     expect(proximo.getAttribute("href")).toBe("/financeiro?periodo=2026-09");
+  });
+
+  /**
+   * ☠️ B160 — O FUTURO NÃO É NAVEGÁVEL.
+   *
+   * O link do mês seguinte era renderizado SEMPRE: dava para chegar a dezembro
+   * de 2027 clicando, e a tela mostrava o estado vazio genérico ("Nenhum
+   * lançamento neste mês") — que é verdade e não é a informação. Mês no futuro
+   * não está vazio: ele ainda não aconteceu.
+   *
+   * ⚠️ E o mês corrente entra por PROP. A primeira versão deste conserto lia
+   * `currentPeriodSaoPaulo()` dentro do componente, o que o tornava dependente
+   * do tempo REAL — o mesmo teste passaria hoje e mudaria de comportamento no
+   * mês seguinte, sem ninguém tocar em nada. Este par de testes só é
+   * determinístico porque o relógio virou prop.
+   */
+  it("no mês CORRENTE, o link do mês seguinte não é link — e diz por quê", () => {
+    render(<Painel dados={dados()} periodoCorrente="2026-08" />);
+
+    expect(screen.queryByRole("link", { name: /setembro de 2026/i })).toBeNull();
+    const desabilitado = screen.getByTitle(/ainda não começou/i);
+    expect(desabilitado.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("e o mês ANTERIOR continua navegável — só o futuro é barrado", () => {
+    render(<Painel dados={dados()} periodoCorrente="2026-08" />);
+
+    expect(screen.getByRole("link", { name: /julho de 2026/i })).toBeTruthy();
   });
 });
 
@@ -634,7 +666,7 @@ describe("o card do capital de giro está soldado ao painel", () => {
    * serve para nada.
    */
   it("o painel renderiza o card, com as três leituras", () => {
-    render(<Painel dados={dados()} />);
+    render(<Painel dados={dados()} periodoCorrente="2026-09" />);
 
     expect(screen.getByText(/capital de giro/i)).toBeDefined();
     expect(screen.getByText(/em caixa/i)).toBeDefined();
@@ -648,7 +680,7 @@ describe("o card do capital de giro está soldado ao painel", () => {
    * card que diz "informe o saldo" sem oferecer onde informar é um beco.
    */
   it("e o gatilho de informar saldo vem junto — a saída da ausência", () => {
-    render(<Painel dados={dados()} />);
+    render(<Painel dados={dados()} periodoCorrente="2026-09" />);
 
     expect(screen.getByRole("button", { name: /informar saldo/i })).toBeDefined();
   });
@@ -666,7 +698,7 @@ describe("o card do capital de giro está soldado ao painel", () => {
    * deixava 973 verdes.
    */
   it("e fica ACIMA da navegação de mês, porque não pertence ao mês", () => {
-    const { container } = render(<Painel dados={dados()} />);
+    const { container } = render(<Painel dados={dados()} periodoCorrente="2026-09" />);
 
     const card = screen.getByText(/capital de giro/i);
     const nav = container.querySelector('nav[aria-label="Mês do relatório"]')!;
