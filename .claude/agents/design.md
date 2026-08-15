@@ -32,7 +32,7 @@ alto contraste, tipografia minimalista, aparência premium.
 | Extrair/atualizar tokens e componentes da base | `design-system-figma` |
 | Autoavaliação de toda tela antes de entregar | `conserta-design-ruim` |
 | Movimento, micro-interações, efeitos | `anima-ai` |
-| Experiências 3D/WebGL em hero/landing | `3d-wow` |
+| Experiências 3D/WebGL em hero/landing — e o arsenal 2D (clip-path, blend, grain) ANTES do 3D | `3d-wow` (+ `references/efeitos-css-svg.md`) |
 | Texto de interface (headlines, CTAs, microcopy) | `copywriting-persuasivo` |
 | Semântica, contraste e foco desde o desenho | `acessibilidade` |
 

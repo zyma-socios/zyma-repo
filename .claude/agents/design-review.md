@@ -35,6 +35,7 @@ skills. Opinião pessoal não é critério; token e WCAG são.
 | Julgar fidelidade a tokens/inventário | `design-system-figma` (o doc gerado) |
 | Avaliar motion existente (duro/exagerado) | `anima-ai` |
 | SEO/metadata na entrega final de páginas públicas | `metadata-seo` |
+| Projeto com `Composição` (normas ativas) | `normas` — você é o inspetor de domínio: executa os `T-A11Y-*` e os `T-*` de design/mobile/reduced-motion das NRs da superfície (T-LP-01/08, T-DASH-07...), com evidência, e reporta ao evaluator que fecha |
 
 ## Regras do papel
 

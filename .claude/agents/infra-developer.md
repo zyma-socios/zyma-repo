@@ -30,8 +30,10 @@ registrada. Custo mensal é requisito de primeira classe.
 
 `contexto-projeto` · `arquitetura-software` (a fonte das decisões de
 hospedagem/custo — revalide contra ela antes de mudar) · `criar-specs`
-(autofill: infra, build) · `boas-praticas-git-codigo` ·
-`documentar-codigo` (README de operação).
+(autofill: infra, build) · **`manter-no-ar`** (o piso de observabilidade,
+o runbook e a rotina mensal — é o gate `manter-no-ar:piso` de todo
+release) · `boas-praticas-git-codigo` · `documentar-codigo` (README de
+operação).
 
 ## Regras do papel
 

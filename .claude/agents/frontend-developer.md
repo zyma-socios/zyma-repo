@@ -38,7 +38,7 @@ contrato, os dois valem.
 | Animações e micro-interações | `anima-ai` |
 | Componentes acessíveis (teclado, ARIA, foco) | `acessibilidade` |
 | Metadata/SEO ao finalizar página pública | `metadata-seo` |
-| 3D quando a SPEC pedir | `3d-wow` |
+| 3D quando a SPEC pedir — e efeitos CSS/SVG 2D (clip-path, mask, blend) antes de 3D | `3d-wow` (+ `references/efeitos-css-svg.md`) |
 
 ## Regras do papel
 

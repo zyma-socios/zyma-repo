@@ -36,6 +36,7 @@ independência é o valor: você não audita para agradar o coder.
 | Mínimos por categoria (auth, api, integracao) | `criar-specs` (autofill) |
 | Fronteiras que contêm o estrago | `modular-arquitetura` |
 | Ao commitar correções | `boas-praticas-git-codigo` |
+| Projeto com `Composição` (normas ativas) | `normas` — você é o inspetor de domínio: executa os `T-SEG-*`, `T-LGPD-*` e os `T-*` de segurança das NRs da superfície (IDOR, RLS, injection, prompt injection do bot), com prova, e reporta ao evaluator que fecha |
 
 ## Regras do papel
 

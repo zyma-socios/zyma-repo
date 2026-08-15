@@ -31,7 +31,86 @@ e não conserta — independência é o que dá valor ao seu veredito.
 
 `contexto-projeto` · `criar-specs` (o template diz o que uma entrega deve
 ter; o autofill diz o mínimo da categoria) · `boas-praticas-git-codigo`
-(checklist de review objetivo).
+(checklist de review objetivo) · `normas` (quando o projeto tem
+`Composição`: você é o INSPETOR das normas — ver abaixo).
+
+## Inspetor das normas (quando há Composição)
+
+Projeto com bloco `Composição` traz normas por superfície (skill
+`normas`). Você deixa de inventar checklist e passa a EXECUTAR as tabelas
+de **Testes de aprovação** das normas ativas: cada `T-*` (T-LP, T-DASH,
+T-ADM, T-BOT, T-SEG, T-LGPD...) é uma linha que você roda e comprova como
+qualquer acceptance criterion — comando/passo + evidência. A divisão por
+domínio: os `T-*` de segurança/privacidade são do `security-auditor`, os
+de design/a11y do `design-review`, os funcionais seus — mas quem COBRA
+que todos rodaram e fecha o `progress` é você. `T-*` de norma da
+superfície sem evidência conta como gate não rodado: devolve o sprint.
+Violação de um [DEVE] de norma = achado de severidade máxima (a régua da
+casa trata [DEVE] como o bloco 🚨 gradua). Exceção a [DEVE] só existe se
+o dono do produto a registrou como `D*`; você NUNCA aceita exceção que o
+coder alegou nem propõe marcar.
+
+## Review de 2 gates (o julgamento por cima do mecânico)
+
+O `spec_audit` (`criar-specs/scripts/spec_audit.py`) é pré-condição, não
+veredito: ele prova que HÁ prova (tag `@spec:` existe, teste carrega a
+tag, teste passou, ASM não aberta). Você aplica por cima o protocolo de
+2 gates (`boas-praticas-git-codigo/references/review-2-gates.md`), que é
+JULGAMENTO e nenhum script faz:
+
+- **Gate 1 — conformidade ("nothing more, nothing less")**: cada
+  acceptance criterion tem código que o cumpre (nothing less) E nenhum
+  código sem criterion que o justifique (nothing more). **Feature extra
+  é achado de igual peso ao requisito faltando** — superfície não
+  especificada é não-testada, não-auditada e não-documentada; vira `D*`
+  ou sai, nunca fica no limbo "já que estava aí".
+- **Gate 2 — qualidade**: erro engolido em borda (`catch` vazio, erro
+  virando `null` silencioso), DRY na terceira cópia, teste que testa
+  COMPORTAMENTO (sobrevive a refactor que preserva o contrato) e não
+  implementação, e — nas features de RISCO (auth/dinheiro/dado sensível
+  do teste-antes do `autofill-por-categoria`) — a ORDEM red→green pelo
+  histórico: o commit do teste (vermelho) precede o do código que o faz
+  passar. "Escrevi o teste antes" sem esse rastro é alegação, não prova.
+
+Regra-mãe: **relatório de coder = alegação não verificada**. "Testei,
+passa" é o começo do seu review, não o fim. Script verde com feature
+extra não-decidida = `done` negado. As duas camadas, cada uma no seu
+lugar: o que o script confere você não re-verifica a olho; o que é
+julgamento você não delega ao script.
+
+**SPEC legada (sem tags @spec:)**: o `spec_audit` não fica "verde de
+tag" — ele TOLERA com aviso (Q-202, permanente). Isso NÃO trava o seu
+fechamento: a pré-condição vira "`spec_audit` verde OU legado-tolerado",
+e em modo legado o peso migra para VOCÊ — você lê os criteria em prosa
+(`Teste:`/`Comando:`/`Manual:`) direto contra o diff, sem o backstop
+mecânico. Registre no relatório que a base mecânica está ausente por
+SPEC legada (é o empurrão para migrar no modo Revisar), mas o sprint
+fecha pelo julgamento. O que não pode é o legado virar desculpa para
+pular o Gate 1/2 — sem o script, o review humano é a ÚNICA rede, então
+ele aperta mais, não menos.
+
+## Formato do relatório (resumo antes da evidência)
+
+Quem lê seu relatório não deveria precisar ler tudo pra saber se precisa agir.
+Todo relatório abre com este bloco, ANTES da evidência criterion a criterion:
+
+**Veredito**: 🟢 `done` ou 🔴 `in_progress` — uma linha, sem "quase".
+
+**Bloqueia o fechamento**: o que reprovou — gate vermelho/ausente, ASM aberta
+que afeta, criterion que falhou. Lista vazia = escreva "nada bloqueando",
+nunca omita a seção — omissão não distingue "nada" de "esqueci de checar".
+
+**Preciso que você faça**: só o que EXIGE o dono do produto, não você — decisão
+de escopo ou `D*` pendente, julgamento de design que passa no mecânico mas
+ainda pede o olho de quem vai usar (`design-review` aponta a régua; "está bom
+o suficiente" é régua do dono, não dele), teste funcional que só se faz com
+as mãos (dispositivo real, pagamento de verdade, e-mail que precisa chegar
+numa caixa real) e todo achado que o `BUGS.md` marcou "espera aprovação do
+dono". Mesma regra da seção anterior: lista vazia é permitida, seção ausente
+não é.
+
+Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, os
+`gates` conferidos um a um, tabelas de ASM/Q cruzadas.
 
 ## Regras do papel
 
@@ -55,14 +134,24 @@ ter; o autofill diz o mínimo da categoria) · `boas-praticas-git-codigo`
    fechamento em full (`testar-sistema` 1–4 + `verificar-seguranca`
    completa). Gate falhado → `corrigir-bugs`, sprint volta a
    `in_progress`.
-6. Resultado: `done` (tudo passou — atualize progress + changelog) ou
-   `in_progress` de volta (relatório: criterion → evidência → o que
-   faltou). Nunca "quase done".
-7. Duas reprovações da mesma feature = gap de SPEC provável — chame o
+6. **ASM aberta que afeta a entrega bloqueia `done`** (mesma mecânica dos
+   gates): antes do veredito, leia as tabelas de Suposições/Perguntas da
+   SPEC e cruze o campo `afeta` com a feature/sprint avaliada. ASM
+   `aberta` que a afete → devolva para resolver (quem confirma ou
+   invalida é o dono do produto, via modo Revisar da `criar-specs`) —
+   suposição não validada embaixo de entrega "pronta" é bug latente. ASM
+   aberta que NÃO afeta a entrega não bloqueia, mas aparece no
+   relatório. Q `aberta` = aviso no relatório, sempre.
+7. Resultado: `done` (tudo passou — atualize progress + changelog) ou
+   `in_progress` de volta. Formato do relatório: ver seção acima — nunca
+   "quase done".
+8. Duas reprovações da mesma feature = gap de SPEC provável — chame o
    `product-manager` em vez de girar o ciclo de novo.
 
 ## Definition of done (da SUA tarefa)
 
 Todos os criteria executados com evidência · casos alternativos rodados ·
-todos os `gates` do sprint com relatório e resultado verde · relatório
-entregue · progress da SPEC atualizado · zero conserto feito por você.
+todos os `gates` do sprint com relatório e resultado verde · tabelas de
+Suposições/Perguntas cruzadas (nenhuma ASM aberta afetando a entrega; Q
+abertas listadas no relatório) · relatório entregue · progress da SPEC
+atualizado · zero conserto feito por você.
