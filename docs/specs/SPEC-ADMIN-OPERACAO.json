@@ -432,8 +432,8 @@
         "409": "promotion code já existe no Stripe (pré-checagem ou corrida na criação) — traduzir o erro, não vazar a mensagem da API. Também: idempotency_error, quando a MESMA confirmação está em voo (a resposta manda NÃO repetir e conferir a lista)",
         "422": "redeemBy no passado, ou criadoEm fora da janela de tolerância — antes de tocar o Stripe",
         "429": "teto NOSSO (ADMIN_COUPON_WRITE_LIMIT, 10/5min por admin e por AÇÃO) ou rate limit do Stripe",
-        "502": "o Stripe recusou ou não respondeu na criação — nada foi criado do nosso ponto de vista",
-        "500": "Stripe criou mas a auditoria falhou → ÓRFÃO. É o ÚNICO 500 desta action, e é o que a régua reserva para falha NOSSA. Registrar para reconciliação e devolver erro explícito dizendo que o cupom pode ter sido criado."
+        "500": "Stripe criou mas a auditoria falhou → ÓRFÃO. É o ÚNICO 500 desta action, e é o que a régua reserva para falha NOSSA. Registrar para reconciliação e devolver erro explícito dizendo que o cupom pode ter sido criado.",
+        "502": "o Stripe recusou ou não respondeu na criação — nada foi criado do nosso ponto de vista"
       },
       "notas": "Cria com metadata { origem: 'admin', adminUserId, criadoEm } no Coupon E no Promotion Code irmão — é o que permite a reconciliação. Duas escritas, com idempotencyKey derivada e distinta por escrita. recordAdminAudit coupon.created com o payload INTEIRO no metadata. ⚠️ Quando o Coupon nasce e o Promotion Code falha, a trilha recebe coupon.creation_partial — ação PRÓPRIA, nunca coupon.created: reusar aquela literal faria o couponId entrar em readCouponCreationIds() e o cupom parcial sumir do cruzamento da reconciliação. `metadata.criadoEm` NÃO é a hora oficial da criação (vem do relógio do cliente); a hora confiável é o createdAt da AdminAuditLog."
     },
@@ -454,8 +454,8 @@
         "404": "promotion code não existe",
         "422": "já inativo — clicar duas vezes não devolve sucesso nas duas",
         "429": "teto NOSSO (ADMIN_COUPON_WRITE_LIMIT) ou rate limit do Stripe",
-        "502": "o Stripe falhou na busca ou na desativação — nada foi alterado",
-        "500": "desativou no Stripe e a auditoria NÃO gravou. Menos grave que o órfão da criação (a porta ficou FECHADA, não aberta), mas é mudança de cobrança sem trilha: registrado, e a resposta diz que repetir é seguro"
+        "500": "desativou no Stripe e a auditoria NÃO gravou. Menos grave que o órfão da criação (a porta ficou FECHADA, não aberta), mas é mudança de cobrança sem trilha: registrado, e a resposta diz que repetir é seguro",
+        "502": "o Stripe falhou na busca ou na desativação — nada foi alterado"
       },
       "notas": "Seta active=false no Promotion Code. NUNCA deleta o Coupon — deletar afeta assinaturas que já o usam. A confirmação da UI diz explicitamente que quem já aplicou MANTÉM o desconto. recordAdminAudit coupon.deactivated leva o ESTADO do cupom no momento (resgatesNoMomento, maxResgates, desconto, duracao, validoAte, modo) — é o número que uma investigação futura procura, e ele para de crescer quando a porta fecha. `response_ok.data: null` é a assinatura AdminActionResult<null>, o padrão das demais actions do painel."
     },
@@ -474,8 +474,8 @@
       "erros": {
         "401": "sem sessão/2FA",
         "429": "teto NOSSO (ADMIN_COUPON_RECONCILE_LIMIT, 12/min por admin) ou rate limit do Stripe",
-        "502": "falha do STRIPE na varredura",
-        "500": "falha NOSSA — a leitura da AdminAuditLog caiu"
+        "500": "falha NOSSA — a leitura da AdminAuditLog caiu",
+        "502": "falha do STRIPE na varredura"
       },
       "notas": "Lista cupons do Stripe com metadata.origem='admin' que NÃO têm coupon.created correspondente no AdminAuditLog. É a mitigação obrigatória do cenário de órfão de D51. ⚠️ A VARREDURA TEM DOIS LADOS, e não um: (a) promotion codes existentes cujo Coupon não tem trilha → tipo 'sem_trilha', um DESCONTO ATIVO que ninguém registrou; (b) Coupons de origem 'admin' para os quais NENHUM promotion code existe → tipo 'sem_codigo', a criação PARCIAL — ninguém resgata, mas o cupom está na conta. Achatar os dois num número só faria a tela dizer '2 órfãos' escondendo que só um está sangrando. O cruzamento é por couponId e NUNCA pelo código: código pode ser reaproveitado depois de uma desativação, e cruzar por ele casaria cupons diferentes (o falso NEGATIVO, que esconde órfão). Teto: 500 registros por lado (5 páginas × 100) — ver DIV9. Lista vazia com varreduraCompleta=false NÃO é 'não há órfãos', é 'não olhei tudo', e a tela precisa dizer isso. É LEITURA, não correção: reconciliação automática é DIV5."
     }
@@ -2634,7 +2634,12 @@
       },
       "progress": "in_progress",
       "progress_historico": "todo → review em 14/08/2026, sobre `dev` @ `230ad2f`+. Fundação (modelo, migration, aritmética) tinha entrado em `fd7bfab`; esta sessão fechou camada de dados, action, card e os três gates. A conferência do dono no navegador aconteceu em 14/08 e está registrada em `conferencia_do_dono` — resta o `evaluator`. || review → in_progress em 14/08/2026 pelo `evaluator`, sobre `dev` @ `5a80156`. **Este é o ÚNICO dos quatro sprints que volta por CÓDIGO, e não por artefato de gate.** O que passa, com execução: a aritmética inteira (`montarCapitalDeGiro`, `custoMedioMensal`, `mesesDeFolga`, `faltaParaMeta`, `diasDesde`) — saldo ausente não vira zero e a meta cai no padrão 6; mês zerado fica fora da média e `mesesNaMedia` diz sobre quantos ela saiu; sem divisor a folga é `null`, não 0; as três leituras batem (300.000¢ ÷ 45.000¢ = 6,7 meses, falta −30.000¢). A camada de dados honra as três decisões: `custoMensalDeCaixa` filtra `kind: 'CUSTO'` + `voidedAt: null` por `cashDate`, e o `slice(0, -1)` derruba o mês corrente. A data futura é barrada na action (`finance.ts:259`), não no Zod, como decidido. Migration `20260814040000_company_cash_balance` aplicada; `CompanyCashBalance` sem RLS (é da empresa), `zyma_app` SEM grant nenhum, `zyma_admin` com `SELECT, INSERT` e sem `DELETE`. ⚠️ **B303 🔴 — o sprint inteiro pode sumir da tela sem nada acender**: remover `<CapitalDeGiroCard>` de `_components/painel-financeiro.tsx:83` deixa 973/973 verdes. É a TERCEIRA ocorrência do B141 → B190, e o agravante é que `docs/gates/13-testar-sistema-features.md` ABRE nomeando exatamente esta lição e mesmo assim mutou as duas pontas (a função pura e o card isolado) sem tocar o fio. Sobre a régua do gate, e em favor dele: três das 20 mutações foram REFEITAS por este evaluator com quebras próprias e as três morreram — a campanha é rigorosa no que mediu; o buraco é de ESCOPO. Mais **B304 🟡** (a decisão 'card ACIMA da navegação de mês' não tem trava: mover para baixo deixa 973/973 verdes, e o resumo do gate de design a apresenta ao dono como conferida) e **B305 🟡** (`CompanyCashBalance` com ZERO linhas e nenhuma trilha `finance.cash_balance_reported`: `informarSaldoAction` nunca rodou ponta a ponta, então a conferência do dono cobriu o estado de AUSÊNCIA — o card populado nunca foi renderizado em navegador). ⚠️ E **B306**: o sprint abriu SEM `acceptance_criteria`, terceira vez no épico, contra a prescrição escrita no `gap_de_spec_registrado` do sprint 12. Registro também, sem resolver, a divergência que o próprio gate levantou: o sprint TEM escrita nova, tabela nova e campo vindo do cliente, e não tem `verificar-seguranca:piso` na lista de `gates` — quem decide é o `product-manager`, e a decisão não foi tomada por ninguém.",
-      "release": "pos-beta"
+      "release": "pos-beta",
+      "meta_padrao": {
+        "decisao": "D75, 14/08/2026 — a meta padrão é 6 meses. Palavras do dono: \"6 meses sim!\".",
+        "o_que_isso_fecha": "O escopo do sprint 13 dizia 'padrão a decidir com o dono', e `META_MESES_PADRAO = 6` tinha saído da implementação — decisão de produto tomada por quem estava codando. Agora é decisão registrada, com data e dono, e o valor não muda.",
+        "⚠️_a_coincidencia_que_nao_e_relacao": "O 6 da meta e o 6 da janela da média (`MESES_NA_MEDIA_DE_CUSTO`) são números DIFERENTES que por acaso coincidem. Um é 'quantos meses de custo quero parados no caixa'; o outro é 'sobre quantos meses fechados eu tiro a média'. Mudar um não deve mudar o outro, e ninguém deve derivar um do outro."
+      }
     },
     {
       "id": 14,
@@ -2720,8 +2725,7 @@
       ],
       "origem_dos_criterios": "Escritos pelo `product-manager` na ABERTURA do sprint, em 14/08/2026, antes de qualquer código — que é a régua que a REGRA 3 do AGENTS.md passou a exigir depois do B306. Primeiro sprint deste épico a começar assim.",
       "decisoes_pendentes_do_dono": [
-        "P32 — a regra da duplicata (recomendação escrita em `as_tres_perguntas_do_coder.3`). BLOQUEIA o terceiro item do escopo, não o sprint inteiro: modelo, ingestão e listagem podem ser construídos antes da resposta.",
-        "P33 — o estorno entra no histórico (Should) ou fica de fora (Won't)? É escopo A MAIS em relação ao que o sprint declarou, e por isso não entra calado."
+        "Nenhuma. P32 → D73, P33 → D74, as duas respondidas pelo dono em 14/08/2026. (P31, do sprint 13, → D75.)"
       ],
       "pre_requisito": "Sprint 9 em `done`.",
       "pre_requisito_conferido": "✅ CUMPRIDO. O sprint 9 fechou em `done` em 14/08/2026, pelo `evaluator` — conferido no ato de abrir o 14, e não presumido. O que este sprint herda dele: a extração do período de serviço da fatura (que a regra da duplicata de P32 usa) e o desenho da fronteira sem `tenantId` no livro-caixa (que a primeira `restricoes_inegociaveis` daqui protege).",
@@ -2737,7 +2741,29 @@
       ],
       "gates_razao": "Dado de faturamento por tenant é a categoria mais sensível que o painel toca. O `sincronizar-docs` entrou em 14/08/2026 por decisão do `product-manager`: o sprint cria `data_models` e `api_spec` novos, e foi a ausência desse gate que deixou ONZE divergências de contrato chegarem juntas ao fechamento do sprint 4. A régua geral está no `gaps_conhecidos` — sprint que CRIA ou MUDA contrato leva o gate; sprint que só consome, não.",
       "progress": "todo",
-      "release": "pos-beta"
+      "release": "pos-beta",
+      "regra_da_duplicata": {
+        "decisao": "D73, 14/08/2026 — a régua é do dono, e ela é de DINHEIRO, não de fatura.",
+        "palavras_do_dono": "\"a cobrança duplicada é quando cobra duas vezes, seja na cobrança automática ou na primeira vez assinando que deu erro e o usuario tentou de novo e descontou do cartão duas vezes\"",
+        "a_regra": "DUPLICATA = o cartão do cliente foi debitado DUAS VEZES. O que classifica é a contagem de cobranças BEM-SUCEDIDAS, não a fatura a que elas pertencem.",
+        "os_dois_casos_que_o_dono_nomeou": [
+          "(1) cobrança AUTOMÁTICA que rodou duas vezes — duas faturas pagas distintas, período sobreposto;",
+          "(2) PRIMEIRA assinatura que 'deu erro', o usuário tentou de novo, e o cartão foi debitado duas vezes."
+        ],
+        "⚠️_onde_isto_CORRIGE_a_recomendacao_do_product_manager": "A recomendação era classificar por FATURA: (a) mesma fatura com UMA paga e N falhas → 'tentativa recusada', a tela explica; (b) duas faturas pagas distintas com período sobreposto → 'cobrança duplicada', a tela alerta. O caso (b) cobre o cenário 1 do dono. **O cenário 2 escapa por uma fresta**: quando a retentativa acontece sobre a MESMA fatura e as duas cobranças passam, a linha (a) não se aplica pelo próprio texto dela ('uma paga e as outras falhas') e a (b) também não, porque a fatura é uma só. O caso cairia em nenhum dos dois — ou, pior, seria lido como 'tentativa recusada' e o suporte responderia EXPLICANDO um dinheiro que de fato saiu duas vezes. É o espelho exato do erro que a recomendação queria evitar, e o dono descreveu esse cenário com todas as letras.",
+        "a_correcao": "O agrupamento por `stripeInvoiceId` continua — ele é o mecanismo de EXPLICAÇÃO, e o argumento do `product-manager` sobre ele é bom (é fato, não heurística; não tem falso positivo nem o falso negativo do 'mesmo valor em N dias'). O que muda é o CLASSIFICADOR: ele conta sucessos. Mesma fatura com 1 sucesso e N falhas → explica. Mesma fatura com ≥2 sucessos → DUPLICATA. Faturas distintas com ≥2 sucessos e período sobreposto → DUPLICATA.",
+        "o_que_continua_valendo_da_recomendacao": [
+          "As duas leituras seguem com PALAVRAS diferentes, e só a segunda é alerta — porque as ações são opostas (explicar × estornar).",
+          "A âncora da sobreposição é o PERÍODO DE SERVIÇO, não o valor: recobrança sai com valor diferente (proporcional, cupom vencido, assento a mais), e 'mesmo valor em N dias' marcaria upgrade+downgrade legítimo como duplicata.",
+          "Nada de heurística de janela: alarme que dispara sem incidente é como a tela de alarme deixa de ser lida (DIV9)."
+        ],
+        "⚠️_consequencia_para_o_modelo": "O `TenantCharge` precisa distinguir SUCESSO de tentativa no próprio registro, e não derivar isso do status da fatura — porque o status da fatura é o estado ATUAL dela, e a pergunta aqui é quantas vezes o dinheiro saiu. É a mesma razão pela qual a D72 escolheu o webhook: o fato é evento, não estado."
+      },
+      "estorno_no_historico": {
+        "decisao": "D74, 14/08/2026 — o estorno ENTRA no histórico. Palavras do dono: \"entra no histórico\".",
+        "consequencia": "É escopo A MAIS em relação ao que o sprint declarou, e por isso estava separado como P33 em vez de entrar calado. Fecha o outro lado da conversa: 'vocês cobraram e eu pedi estorno'. Custo: o estorno tem estado próprio no Stripe (`charge.refunded` / `refund.*`) e é mais um caminho de sincronização para errar — entra como linha do log, append-only, como as outras.",
+        "⚠️_e_ele_muda_a_leitura_da_duplicata": "Uma duplicata JÁ ESTORNADA não pode continuar alertando 'estorne' — senão o suporte estorna duas vezes. O alerta da D73 tem de olhar o saldo: dois sucessos MENOS os estornos."
+      }
     },
     {
       "id": 15,
