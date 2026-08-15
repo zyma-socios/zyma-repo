@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TenantIdSchema } from "./common";
+import { BillingChargeFactSchema } from "./tenant-charge";
 
 /**
  * Billing (Stripe) — M3 + Épico 2 (planos). A assinatura é POR CLÍNICA
@@ -276,6 +277,17 @@ export const BillingWebhookEventSchema = z.object({
   tenantId: TenantIdSchema.nullable(),
   /** null quando o evento não carrega assinatura (ex.: checkout expirado). */
   subscription: BillingSubscriptionSnapshotSchema.nullable(),
+  /**
+   * O FATO de cobrança que o evento carrega (Sprint 14, D72). `null` na maioria
+   * dos tipos — só `invoice.payment_*` e `charge.refunded` movem dinheiro.
+   *
+   * ⚠️ CAMPO IRMÃO DE `subscription`, NÃO FILHO. Um evento pode ter cobrança e
+   * NÃO ter assinatura utilizável (é o caso do estorno, cujo objeto é um
+   * `charge`), e o handler precisa gravar a cobrança mesmo assim. Aninhar isto
+   * dentro de `subscription` faria a linha se perder exatamente nos eventos que
+   * o sprint existe para registrar.
+   */
+  cobranca: BillingChargeFactSchema.nullable().default(null),
 });
 export type BillingWebhookEvent = z.infer<typeof BillingWebhookEventSchema>;
 

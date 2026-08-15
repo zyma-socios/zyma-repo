@@ -3,6 +3,7 @@ import { after } from "next/server";
 import {
   prisma,
   Prisma,
+  chargeRegistryStart,
   recordAdminSupportReply,
   resolveTenantAdminEmails,
   searchTermVariants,
@@ -20,6 +21,7 @@ import {
   type SuspensionReason,
   type TenantSuspensionView,
   avisoNoAr,
+  classificarCobrancas,
   clinicaNoSegmento,
   decodeEntitlementValue,
   encodeEntitlementValue,
@@ -37,6 +39,7 @@ import {
   type EntitlementKey,
   type EntitlementSource,
   type EntitlementValue,
+  type HistoricoDeCobranca,
   type ListAdminSupportTicketsInput,
   type ListAdminSupportTicketsResult,
   type ListAnnouncementsInput,
@@ -3137,6 +3140,98 @@ export async function readClientTimeline(input: {
     temMais: eventos.length > TIMELINE_PAGINA || algumaFonteCheia,
     proximoCursor: ultimo ? { ocorridoEm: ultimo.ocorridoEm, id: ultimo.id } : null,
   };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * HISTÓRICO DE COBRANÇA DO CLIENTE — Sprint 14, D71-D74
+ *
+ * ⚠️ NÃO CONFUNDIR COM O BLOCO SEGUINTE. Este é o dinheiro do CLIENTE (com
+ * `tenantId`, sob RLS, escrito pelo webhook); o de baixo é o caixa da EMPRESA
+ * (sem `tenantId`, de propósito). A fronteira entre os dois é o que impede
+ * receita digitada de se disfarçar de importada, e este sprint não a atravessa.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Quantas movimentações a tela lê de uma vez.
+ *
+ * ⚠️ TETO DECLARADO, E A TELA DIZ QUANDO ELE CORTOU. A DIV9 registra o custo de
+ * teto silencioso (a reconciliação de cupons some com dado antigo sem avisar), e
+ * aqui o silêncio seria pior: cortar uma cobrança antiga faria o classificador
+ * deixar de ver uma duplicata que existe. Quando corta, o painel diz.
+ */
+export const COBRANCAS_TETO = 100;
+
+export interface HistoricoDeCobrancaDoCliente extends HistoricoDeCobranca {
+  /** Quantas linhas existem ao todo — para a tela dizer o que ficou de fora. */
+  total: number;
+  /** `true` = o teto cortou; há movimentação mais antiga que não foi lida. */
+  truncado: boolean;
+  /**
+   * Quando o registro de cobrança começou NESTA base (a data em que a migration
+   * foi aplicada). `null` = não deu para saber.
+   *
+   * ⚠️ ISTO NÃO É ENFEITE, É A RESTRIÇÃO INEGOCIÁVEL Nº 3. Lista vazia sem esta
+   * data responde "nunca foi cobrado" a uma pergunta em que isso é falso — e em
+   * produção, no primeiro dia, TODA lista estará vazia por construção.
+   */
+  registroDesde: Date | null;
+}
+
+/**
+ * O histórico de cobrança de UMA clínica, já classificado (D73/D74).
+ *
+ * A classificação (agrupar por fatura, achar duplicata, abater estorno) mora em
+ * `@repo/contracts` e é função pura: é a regra que decide quando o painel manda
+ * um humano DEVOLVER DINHEIRO, e regra dessa consequência precisa ser
+ * exercitável sem banco, sem sessão e sem tela.
+ *
+ * Aqui só se lê e se normaliza — a frase em português é montada na TELA, como na
+ * linha do tempo do sprint 10.
+ */
+export async function readTenantCharges(input: {
+  tenantId: string;
+}): Promise<HistoricoDeCobrancaDoCliente> {
+  const { tenantId } = input;
+
+  const [linhas, total, registroDesde] = await Promise.all([
+    prisma.tenantCharge.findMany({
+      where: { tenantId },
+      // ⚠️ Pelo FATO (`occurredAt`), nunca pela gravação (`createdAt`). Webhook
+      // atrasa por desenho, e cobrança recusada e recobrada é justamente o caso
+      // mais provável de chegar fora de ordem: ordenar pela gravação poria o
+      // fato de ontem no topo de hoje.
+      orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      take: COBRANCAS_TETO,
+    }),
+    prisma.tenantCharge.count({ where: { tenantId } }),
+    /*
+     * A data vem do `_prisma_migrations` por um módulo estreito de `@repo/db` —
+     * o painel não pode rodar SQL cru. Ler infraestrutura numa tela de produto é
+     * um custo real; ele se paga porque a alternativa é escolher entre não dizer
+     * a data (critério não cumprido) e cravar uma constante que é FALSA em
+     * metade das bases — que foi exatamente o defeito do aviso equivalente do
+     * sprint 10.
+     */
+    chargeRegistryStart(),
+  ]);
+
+  const classificado = classificarCobrancas(
+    linhas.map((l) => ({
+      id: l.id,
+      kind: l.kind,
+      amountCents: l.amountCents,
+      currency: l.currency,
+      stripeInvoiceId: l.stripeInvoiceId,
+      stripeChargeId: l.stripeChargeId,
+      periodStart: l.periodStart,
+      periodEnd: l.periodEnd,
+      failureCode: l.failureCode,
+      failureMessage: l.failureMessage,
+      ocorridoEm: l.occurredAt,
+    })),
+  );
+
+  return { ...classificado, total, truncado: total > linhas.length, registroDesde };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

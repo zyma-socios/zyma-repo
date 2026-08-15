@@ -36,6 +36,9 @@ const h = vi.hoisted(() => ({
   falhaDoPortao: null as Error | null,
   falhaDaAuditoria: null as Error | null,
   falhaDaLeitura: null as Error | null,
+  /** Sprint 14 — a leitura de cobrança percorre a MESMA borda. */
+  chamadasDeCobranca: [] as { tenantId: string }[],
+  falhaDaCobranca: null as Error | null,
   observabilidade: [] as string[],
 }));
 
@@ -78,6 +81,12 @@ vi.mock("@/lib/business-data-access", () => ({
     if (h.falhaDaLeitura) throw h.falhaDaLeitura;
     return { eventos: [], temMais: false, proximoCursor: null };
   },
+  readTenantCharges: async (input: { tenantId: string }) => {
+    h.log.push("leitura");
+    h.chamadasDeCobranca.push(input);
+    if (h.falhaDaCobranca) throw h.falhaDaCobranca;
+    return { grupos: [], duplicatas: [], total: 0, truncado: false, registroDesde: null };
+  },
   readActiveSuspension: async () => null,
   readActiveSuspensionsFor: async () => new Map(),
   readEntitlements: async () => ({}),
@@ -88,7 +97,7 @@ vi.mock("@/lib/business-data-access", () => ({
   readUsageForCostEstimate: async () => null,
 }));
 
-const { getClientTimeline } = await import("@/lib/actions/clients");
+const { getClientTimeline, getTenantCharges } = await import("@/lib/actions/clients");
 
 const TENANT = "org_abc123";
 
@@ -100,6 +109,8 @@ beforeEach(() => {
   h.falhaDoPortao = null;
   h.falhaDaAuditoria = null;
   h.falhaDaLeitura = null;
+  h.chamadasDeCobranca = [];
+  h.falhaDaCobranca = null;
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -295,5 +306,74 @@ describe("a linha do tempo falhando não derruba a ficha", () => {
       expect(r.error).not.toContain("ECONNREFUSED");
       expect(r.error).not.toContain("5432");
     }
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 5. A MESMA BORDA, PARA O HISTÓRICO DE COBRANÇA (Sprint 14)
+ *
+ * ⚠️ Borda NOVA é borda SEM DONO — foi o que a rerodada do gate mediu na aba da
+ * linha do tempo: três mutações sobreviveram com 972 testes verdes, e a
+ * auditoria da leitura era acceptance criterion literal, sustentado por leitura
+ * de código em duas avaliações seguidas. A trava nasce junto da borda desta vez.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("a leitura do histórico de cobrança tem a mesma borda", () => {
+  /** ☠️ Mata o portão engolido: nenhum dado de dinheiro sai sem sessão. */
+  it("sem sessão de admin, não lê NADA e a exceção sobe", async () => {
+    h.falhaDoPortao = new Error("NEXT_REDIRECT");
+
+    await expect(getTenantCharges(TENANT)).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(h.chamadasDeCobranca).toHaveLength(0);
+    expect(h.trilha).toHaveLength(0);
+  });
+
+  /**
+   * ☠️ Mata `if (false) await recordAdminAudit(…)`.
+   *
+   * A literal é PRÓPRIA (`client.charges_viewed`), e não a da ficha: numa
+   * denúncia de cobrança duplicada, "quem do painel abriu o dinheiro deste
+   * cliente" é uma pergunta diferente de "quem abriu a ficha".
+   */
+  it("a leitura é auditada com literal própria, ANTES de ler", async () => {
+    await getTenantCharges(TENANT);
+
+    expect(h.trilha).toHaveLength(1);
+    expect(h.trilha[0]!.action).toBe("client.charges_viewed");
+    expect(h.trilha[0]!.targetTenantId).toBe(TENANT);
+    expect(h.log).toEqual(["portao", "auditoria", "leitura"]);
+  });
+
+  /** Fail-closed: auditoria que falha impede a leitura (invariante 8). */
+  it("auditoria falhando NÃO devolve dado", async () => {
+    h.falhaDaAuditoria = new Error("trilha fora");
+
+    const r = await getTenantCharges(TENANT);
+
+    expect(r.ok).toBe(false);
+    expect(h.chamadasDeCobranca).toHaveLength(0);
+  });
+
+  it("identificador inválido é recusado na borda, sem tocar a trilha", async () => {
+    const r = await getTenantCharges(42);
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.code).toBe("validation");
+    expect(h.trilha).toHaveLength(0);
+  });
+
+  /** A ficha monta tudo em paralelo: erro aqui é resultado, nunca exceção. */
+  it("erro na leitura vira `internal` e não vaza o motivo técnico", async () => {
+    h.falhaDaCobranca = new Error("connect ECONNREFUSED 10.0.0.4:5432");
+
+    const r = await getTenantCharges(TENANT);
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe("internal");
+      expect(r.error).not.toContain("ECONNREFUSED");
+    }
+    expect(h.observabilidade).toHaveLength(1);
   });
 });

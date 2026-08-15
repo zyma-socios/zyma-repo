@@ -20,6 +20,13 @@ export * from "./anamnese";
 export * from "./estoque";
 export * from "./audit";
 export * from "./billing";
+/*
+ * O histórico de cobrança POR CLIENTE (Sprint 14) — e ele é vizinho do
+ * `billing` acima, não do `company-ledger` abaixo. A distinção é a fronteira que
+ * o gate de segurança do sprint 9 elogiou: aqui é o dinheiro do CLIENTE, com
+ * tenant e sob RLS; lá é o caixa da EMPRESA, sem tenant de propósito.
+ */
+export * from "./tenant-charge";
 export * from "./entitlements";
 export * from "./permissions";
 export * from "./team";

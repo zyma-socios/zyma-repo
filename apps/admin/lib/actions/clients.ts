@@ -15,12 +15,14 @@ import {
   readActiveSuspensionsFor,
   readClientTimeline,
   readEntitlements,
+  readTenantCharges,
   readOrganizationDetail,
   readOrganizations,
   custoDeConsultaNoPeriodo,
   readUsageCounter,
   readUsageForCostEstimate,
   type EntitlementsResult,
+  type HistoricoDeCobrancaDoCliente,
   type OrganizationDetail,
   type ReadOrganizationsResult,
   type TimelineCursor,
@@ -414,5 +416,49 @@ export async function getClientTimeline(
       tenantId: parsed.data.tenantId,
     });
     return { ok: false, code: "internal", error: "Não foi possível carregar o histórico." };
+  }
+}
+
+/* ── 14.2 — getTenantCharges() ────────────────────────────────────────────── */
+
+/**
+ * O histórico de COBRANÇA de um cliente (Sprint 14).
+ *
+ * Ação separada da linha do tempo por um motivo de conteúdo, não de arquitetura:
+ * a linha do tempo é uma sequência de fatos e não sabe AGRUPAR. A resposta a
+ * "fui cobrado duas vezes" é uma leitura por FATURA — uma cobrança e N
+ * tentativas juntas —, e quem viu dois lançamentos no cartão precisa achar a
+ * explicação sem contar linhas numa lista cronológica.
+ *
+ * A leitura é AUDITADA, como toda leitura do painel. `client.charges_viewed` é
+ * classificada como VISITA em `timeline-acoes.ts`, então ela não polui a própria
+ * ficha que a gerou.
+ */
+export async function getTenantCharges(
+  rawTenantId: unknown,
+): Promise<AdminActionResult<HistoricoDeCobrancaDoCliente>> {
+  const ctx = await requireAdminContext();
+
+  const parsed = GetClientDetailSchema.safeParse({ tenantId: rawTenantId });
+  if (!parsed.success) {
+    return { ok: false, code: "validation", error: "Identificador de cliente inválido." };
+  }
+
+  try {
+    await recordAdminAudit({
+      adminUserId: ctx.adminUserId,
+      action: "client.charges_viewed",
+      targetTenantId: parsed.data.tenantId,
+    });
+    return { ok: true, data: await readTenantCharges({ tenantId: parsed.data.tenantId }) };
+  } catch (error) {
+    await capturarFalha("[admin] getTenantCharges falhou", error, {
+      tenantId: parsed.data.tenantId,
+    });
+    return {
+      ok: false,
+      code: "internal",
+      error: "Não foi possível carregar o histórico de cobrança.",
+    };
   }
 }

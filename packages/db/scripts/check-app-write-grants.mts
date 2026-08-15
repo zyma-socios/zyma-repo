@@ -170,6 +170,22 @@ const TABELAS_SO_LEITURA: {
     porque:
       "Registro append-only do que a assinatura fez (Sprint 10). O webhook INSERE — isso é esperado. UPDATE/DELETE não: evento que muda de opinião depois não serve para responder o que aconteceu com a clínica, que é a única razão de a tabela existir.",
   },
+  {
+    tabela: "TenantCharge",
+    // A DÉCIMA, e a segunda da forma "INSERT sim, o resto não": o webhook do
+    // `apps/web` grava cada movimentação do cartão, então barrar INSERT quebraria
+    // o produto.
+    //
+    // UPDATE é o privilégio perigoso AQUI, e não por simetria com a tabela de
+    // cima. Uma tentativa que falhou continua tendo falhado depois de a fatura
+    // ser paga — é esse par que explica ao cliente os dois lançamentos no cartão.
+    // Com UPDATE, o runtime da própria clínica poderia reescrever `kind` e virar
+    // uma FALHA em SUCESSO (ou o contrário), que é mexer no registro de uma
+    // disputa de dinheiro pelo lado de quem está na disputa.
+    proibidos: ["UPDATE", "DELETE"],
+    porque:
+      "Histórico de cobrança por cliente, append-only (Sprint 14). O webhook INSERE — esperado. UPDATE/DELETE não: é o registro que o painel lê numa denúncia de cobrança duplicada, e ele vale por não poder ser reescrito por quem está sendo questionado.",
+  },
 ];
 
 const WRITE_PRIVS = ["INSERT", "UPDATE", "DELETE"] as const;

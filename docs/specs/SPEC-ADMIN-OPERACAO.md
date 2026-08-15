@@ -843,7 +843,7 @@ novos desta leitura:
 O `.json` é canônico para a lista inteira (`acceptance_criteria`,
 `origem_dos_criterios`, `criterios_que_a_arvore_atual_NAO_satisfaz`).
 
-### Sprint 14 — Histórico de cobrança do cliente  `risco: ALTO` `pré-req: 9 done` · **todo**
+### Sprint 14 — Histórico de cobrança do cliente  `risco: ALTO` `pré-req: 9 done` · **review**
 
 Responder "fui cobrado duas vezes" sem abrir o Stripe.
 
@@ -901,17 +901,37 @@ guarda-se o código do Stripe e mostra-se a frase em pt-BR.
    já enfileirada e tentativas falhas custariam uma **terceira** — não pedir agora.
    **Não precisa do dono para decidir; precisa que ele saiba** que o histórico
    nasce vazio em produção.
-3. **Como a duplicata salta — precisa do dono (P32).** Duas leituras, duas
-   palavras, e só a segunda é alerta: **tentativa recusada** (linhas da MESMA
-   fatura — houve UMA cobrança e N movimentos no cartão; a tela explica) e
-   **cobrança duplicada** (duas faturas PAGAS distintas com **período de serviço
-   sobreposto** — dinheiro saiu duas vezes; a tela alerta). Agrupar por fatura é
-   **fato**, não palpite, e não tem o falso negativo do "mesmo valor em N dias"
-   quando a recobrança sai com valor diferente. Ancorar no **período** e não no
-   valor porque duplicata, para o cliente, é "me cobraram duas vezes por agosto".
-   ⚠️ Fundir as duas faria o suporte **estornar dinheiro que nunca saiu** — pior
-   que não alertar. Bloqueia **só o terceiro item** do escopo; modelo, ingestão e
-   listagem andam antes.
+3. **Como a duplicata salta — ✅ respondida pelo dono em 14/08 (D73).** Duas
+   leituras, duas palavras, e só a segunda é alerta: **tentativa recusada** (a
+   tela explica) e **cobrança duplicada** (a tela alerta). ⚠️ **A régua do dono
+   corrige a recomendação num ponto estreito e caro: a duplicata é de DINHEIRO,
+   não de fatura.** O classificador conta cobranças **bem-sucedidas** — dois
+   sucessos são duplicata, na mesma fatura ou não. Classificar por fatura deixava
+   escapar o cenário que ele descreveu com todas as letras (assinatura que "deu
+   erro", usuário tentou de novo, cartão debitado duas vezes na MESMA fatura):
+   ele não casava com "uma paga e as outras falhas" nem com "duas faturas
+   distintas", e seria lido como tentativa recusada — o suporte explicaria um
+   dinheiro que de fato saiu duas vezes. O agrupamento por fatura **continua**,
+   como mecanismo de EXPLICAÇÃO. E a **D74** (o estorno entra) tem efeito de
+   volta: duplicata já estornada não pode continuar dizendo "estorne" — o alerta
+   olha o **saldo**, sucessos menos estornos.
+
+**Entregue pelo coder em 15/08/2026 — em `review`, e os SEIS gates NÃO rodaram.**
+Tabela `TenantCharge` + migration com RLS aplicada em dev, ingestão pelos três
+eventos (`invoice.payment_succeeded`, `invoice.payment_failed`,
+`charge.refunded`), classificador puro em `@repo/contracts`, recusa em pt-BR, e a
+seção **Histórico de cobrança** na aba Histórico da ficha, com o aviso de
+duplicata no **topo** da ficha (fora das abas, para ele saltar em qualquer aba).
+Isolamento e append-only **provados por sonda** contra o banco de dev
+(`pnpm --filter @repo/db db:sonda-rls-cobranca`), não por leitura de código.
+Cinco mutações aplicadas e revertidas para provar que os testes matam — inclusive
+"remover a seção da aba", que era a classe do B320. ⚠️ **O que falta para `done`
+está no `.json`, em `entrega_do_coder`:** nenhum dos seis gates tem relatório em
+`docs/gates/`, e o critério 14 (375px, tema escuro, leitor de tela) não tem
+executor automatizado. E há **uma decisão de desenho para o `product-manager`
+arbitrar**: as cobranças ficaram em seção PRÓPRIA, não fundidas na
+`readClientTimeline` — a linha do tempo é cronológica e não sabe agrupar, e o
+critério 2 exige o agrupamento por fatura.
 
 ### Sprint 15 — Playbook de resposta a denúncia de cobrança  `risco: baixo` `pré-req: 14` · **todo**
 
@@ -950,15 +970,15 @@ responde não ser o dono**.
 | ~~P23~~ | 4 · 4.1 | ~~Quem pode criar cupom?~~ | ✅ **resolvida 31/07** → **D54**: qualquer `AdminUser`. O gatilho de DIV1 segue igual |
 | ~~P24–P30~~ | 8 | ~~As sete perguntas da abertura da suspensão~~ | ✅ **resolvidas 09/08 e 11/08** → **D61–D67**. ⚠️ Nunca apareceram nesta tabela: nasceram em `docs/prompt-claude-code-admin-sprint-8.md`, e as `D*` as citam por número. Registradas em bloco em 14/08 porque a numeração **aparentava** pular de P23 para P31 — e as perguntas novas abaixo nasceram P25–P27, colidindo, antes de serem renumeradas |
 | **P31** | 13 | **Qual é o padrão da meta de folga em meses?** O escopo diz "padrão a decidir com o dono" e `META_MESES_PADRAO = 6` saiu da implementação | **baixo** — a meta é editável na primeira observação; o padrão só decide o que a tela sugere. **Recomendação:** manter 6 e **registrar** em vez de deixar como acaso. ⚠️ Ao confirmar, notar que o 6 da meta e o 6 da janela da média são coisas diferentes e hoje coincidem por acaso |
-| **P32** | 14 | **A regra que faz a duplicata saltar:** duas faturas **pagas** distintas, do mesmo cliente, com **período de serviço sobreposto** — e tentativa recusada da mesma fatura tratada como outra coisa, com outra palavra e sem alerta. Confirma? | **ALTO** — define quando o painel diz a um humano "estorne". O que precisa da confirmação não é a aritmética, é a **separação**: juntar as duas faria o suporte devolver dinheiro que nunca saiu. Bloqueia **só o terceiro item** do escopo do sprint 14 |
-| **P33** | 14 | **O estorno entra no histórico (Should) ou fica de fora (Won't)?** | **médio**. **Recomendação: Should, como linha própria** — nunca como status, que quebraria o append-only. Quem pergunta "fui cobrado duas vezes?" precisa ver "e já devolvemos", senão o painel provoca o segundo estorno. É escopo **a mais** que o sprint declarou, e por isso não entrou calado. Se for Won't, vira `escopo_futuro_registrado` com gatilho no primeiro estorno real, e o sprint 15 ganha um passo de "confira no Stripe antes de estornar" |
+| ~~P32~~ | 14 | ~~A regra que faz a duplicata saltar~~ | ✅ **resolvida 14/08** → **D73**, e a régua do dono **corrigiu** a recomendação: a duplicata é de **dinheiro**, não de fatura — o classificador conta cobranças **bem-sucedidas**, e dois sucessos são duplicata na mesma fatura ou não. A recomendação por fatura deixava escapar o cenário 2 do dono (retentativa na MESMA fatura com as duas passando), que seria lido como "tentativa recusada" — o suporte explicaria um dinheiro que saiu duas vezes. O agrupamento por fatura continua, como mecanismo de **explicação** |
+| ~~P33~~ | 14 | ~~O estorno entra no histórico?~~ | ✅ **resolvida 14/08** → **D74: entra**, como linha própria, nunca como status (status quebraria o append-only). ⚠️ E ele muda a leitura da duplicata: uma duplicata **já estornada** não pode continuar dizendo "estorne", senão o suporte devolve duas vezes — o alerta olha o **saldo**, sucessos menos estornos |
 
 ## Gaps conhecidos
 
 - O `PRD-ADMIN` cobre o painel v1; avisos, suporte e cupons não estão nele. `user_stories_ref` vazio — D50-D53 substituem a rastreabilidade. Retroalimentar quando a fase fechar.
 - `coder_agent_id` usa nomes genéricos. Confirmar que `frontend-developer`, `fullstack-developer`, `backend-developer`, `security-auditor` e `design-review` existem em `.claude/agents/`.
 - O **sprint 3 está bloqueado** por `SPEC-WEB-SITE` 4.1 — dependência declarada, mas se a ordem for invertida a fase para.
-- ⚠️ **Atualizado em 14/08: TRÊS perguntas do dono voltaram a estar abertas** — **P31** (padrão da meta, sprint 13), **P32** (a regra da duplicata, sprint 14) e **P33** (o estorno no histórico, sprint 14). As três nasceram **com recomendação escrita**, para o dono confirmar ou recusar em vez de decidir em folha em branco. O que continua verdade: P20, P21 e P23 foram resolvidas em 31/07 e P22 em 07/08 — quem encontrar texto mandando "decidir P20" encontrou **defasagem, não bloqueio**. E **P24–P30 existem e estão resolvidas** (D61–D67), mas nasceram fora desta tabela: por isso as novas começam em **P31**. Quem abrir a próxima confere a tabela **e** as `decisoes`, porque as `D*` citam `P*` por número.
+- ⚠️ **Atualizado em 15/08: NENHUMA pergunta do dono continua aberta.** As três de 14/08 foram respondidas: **P31** → **D75** (meta de folga = 6 meses), **P32** → **D73** (a duplicata é de dinheiro, não de fatura) e **P33** → **D74** (o estorno entra). As três nasceram **com recomendação escrita**, para o dono confirmar ou recusar em vez de decidir em folha em branco — e a **P32 é o caso que justifica o formato**: o dono não confirmou, corrigiu. O que continua verdade: P20, P21 e P23 foram resolvidas em 31/07 e P22 em 07/08 — quem encontrar texto mandando "decidir P20" encontrou **defasagem, não bloqueio**. E **P24–P30 existem e estão resolvidas** (D61–D67), mas nasceram fora desta tabela: por isso as novas começam em **P31**. Quem abrir a próxima confere a tabela **e** as `decisoes`, porque as `D*` citam `P*` por número.
 - **Processo — ✅ RESOLVIDO em 09/08 (`docs-writer`): relatório de gate agora é artefato.** `docs/gates/<sprint>-<gate>.md`, com data, veredito, o que foi exercido e achados; convenção na **regra 2 do `AGENTS.md`**, ponteiro na convenção de avaliação acima. **Por que no `AGENTS.md` e não na SPEC:** `docs/gates/` é caminho do repositório e o problema é de todo sprint de todo projeto — copiar a convenção para cada SPEC nova seria o mesmo fato em N lugares, decaindo em N ritmos. Não entrou regra nova: entraram 4 linhas **dentro** da regra 2, que já dizia "gate sem relatório bloqueia" e citava um artefato sem lugar definido — estava incumprível, não incompleta. **Retroatividade:** só o **sprint 4** ganhou relatório (reconstruído do registro denso de `sprints[3]`, declarando no cabeçalho que é reconstrução). Sprints 1, 2, 3 e 7 **não** ganharam — relatório fabricado de gate que rodou em julho tem aparência de prova e conteúdo de lembrança, o que é pior que a ausência; a ausência está registrada em `docs/gates/README.md`. **Fica aberto:** (a) `sprints[3].gates_resultado` não aponta para os cinco arquivos — é campo do `evaluator`; (b) ✅ **fechado no mesmo dia** — os 3 🟡 do gate de acessibilidade do sprint 4 **não estavam perdidos**, estavam com o `design-review`: um **corrigido** (`<label>` sem `htmlFor` em `coupon-filters.tsx`), um **investigado e fechado como provável falso positivo** (`aria-invalid` em `packages/ui/src/input.tsx` **vence** na folha compilada — o que se viu foi o atributo omitido fora do erro), e um **confirmado**, que virou **B66** (borda de campo a **2,91:1** sobre `--bg`, só no tema claro, vale para toda lista do painel, conserto do DS no sprint 5). Detalhe em `docs/gates/4-acessibilidade.md`. **Lição de processo:** o conteúdo existia e mesmo assim ficou irrecuperável por um dia, porque morava só na conversa de quem rodou o gate — o buraco exato que o artefato fecha.
 - **Processo — ✅ RESOLVIDO em 09/08 (`docs-writer`): `design-dashboards` × regra 6.** A skill entrou nos `gates` do **sprint 5** e a regra 6 do `AGENTS.md` foi emendada para "uma vez por **redesenho de painel**, não por sprint". **A leitura que resolve:** `design-dashboards` desenha o **conjunto** das telas, não uma seção; rodá-la por sprint faria cada sprint redesenhar o painel inteiro para acrescentar uma tabela — trabalho jogado fora e fonte de deriva visual. O sprint 5 **é** o redesenho das 6 telas: o momento para o qual a skill foi feita. **Os sprints 1-4 não foram dispensados da regra** — a regra nunca quis dizer o que a leitura literal sugeria, e a emenda alinhou o texto ao uso real em vez de alinhar o passado a um texto ambíguo. **Sem aplicação retroativa:** reprovar quatro sprints aceitos por motivo **formal**, sem defeito encontrado em nenhum, custaria a confiança nos gates sem melhorar uma tela. Defeito de painel que apareça nos sprints 1-4 entra por `BUGS.md` e se resolve no sprint 5.
 - **Processo — ✅ RESOLVIDO em 14/08 (`product-manager`), aberto desde 09/08: `sincronizar-docs` nos `gates`.** A régua: sprint que **cria ou muda** contrato (`data_models` ou `api_spec`) leva o gate na lista; sprint que só **consome** contrato existente, não. Universal continua universal (regra 7 do AGENTS.md) — o que a lista acrescenta é o **artefato cobrável**, do mesmo jeito que a regra 2 fez com os relatórios de gate: obrigação sem artefato é obrigação que ninguém consegue provar que cumpriu. Foi essa ausência que deixou **onze** divergências de `api_spec` chegarem juntas ao fechamento do sprint 4. **Primeira aplicação: sprint 14.** **Sem retroatividade**, pelo mesmo raciocínio do gap do `design-dashboards` — os sprints 9, 10, 12 e 13 estão em voo e não ganham gate no meio do caminho.

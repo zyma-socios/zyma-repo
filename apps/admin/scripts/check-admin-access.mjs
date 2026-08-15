@@ -109,6 +109,18 @@ const MODELS_PERMITIDOS = new Set([
   // motivo está no `grant-admin-write.sql` — o valor do registro vem de ele NÃO
   // poder ter sido escrito por quem está sendo auditado.
   "subscriptionEvent",
+  // Sprint 14 — o histórico de cobrança do cliente. Mesma forma da de cima: só
+  // LEITURA, quem escreve é o webhook do `apps/web`, e o painel não tem GRANT de
+  // escrita. NÃO é PHI: é dinheiro — valor, fatura, período de serviço e o
+  // código de recusa do Stripe. Não há campo onde caiba texto do usuário.
+  //
+  // ⚠️ A vizinhança aqui engana. `tenantCharge` fica ao lado de
+  // `companyLedgerEntry` na lista e as duas falam de dinheiro, mas são domínios
+  // opostos: esta é do CLIENTE, com `tenantId` e sob RLS; aquela é da EMPRESA,
+  // sem `tenantId` de propósito. Quem for acrescentar leitura nova aqui confere
+  // de qual dos dois lados está — misturar os dois é exatamente o que o gate de
+  // segurança do sprint 9 elogiou não ter acontecido.
+  "tenantCharge",
   // Financeiro DA ZYMA (Sprint 9). Dado da EMPRESA, não de clínica e não
   // clínico: quanto gastamos, quanto entrou, quanto sobrou. Sem `tenantId` e
   // sem RLS de propósito — não há tenant a isolar. ⚠️ Não confundir com

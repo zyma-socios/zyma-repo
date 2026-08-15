@@ -1016,6 +1016,112 @@ enum SubscriptionEventKind {
   RENOVACAO
 }
 
+/// Quantas vezes o cartão DESTA clínica foi movimentado, e com que desfecho
+/// (Sprint 14, D71-D74).
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// A PERGUNTA QUE ELA RESPONDE, E POR QUE NENHUMA TABELA EXISTENTE RESPONDIA
+///
+/// "Fui cobrado duas vezes." Hoje isso só se responde abrindo o Stripe.
+///
+/// O `CompanyLedgerEntry` NÃO serve, e a distância é de desenho, não de esforço:
+/// ele é o livro-caixa da EMPRESA e não tem `tenantId` — a importação de receita
+/// do sprint 9 recebe o `stripeCustomerId` e o DESCARTA de propósito, e o gate de
+/// segurança registrou esse descarte como acerto (é ele que impede receita
+/// digitada de se disfarçar de importada). Acrescentar cliente lá dissolveria a
+/// fronteira. Aqui é o contrário: o dado É do tenant, e nasce sob RLS.
+///
+/// O `SubscriptionEvent` também não: ele conta o que a ASSINATURA fez (assentos,
+/// plano, status). Cobrança recusada não muda assinatura nenhuma — e é justamente
+/// ela que explica os dois lançamentos que o cliente está vendo no cartão.
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// ⚠️ APPEND-ONLY, E A CHAVE DE DEDUPLICAÇÃO É A ENTREGA — NÃO A FATURA.
+///
+/// `stripeInvoiceId` é ÍNDICE e não é único, e esse par de decisões é o coração
+/// do modelo. Uma fatura recusada e recobrada é UMA fatura e DUAS linhas: um
+/// `@unique` ali colapsaria exatamente o par que a tabela existe para mostrar.
+/// Quem deduplica é `externalRef` (o `evt_...` do Stripe), que é a ENTREGA —
+/// mesmo padrão do `CompanyLedgerEntry.externalRef` e do `StripeEvent.id`.
+///
+/// São duas garantias OPOSTAS e é entre elas que a chave erra: não colapsar
+/// tentativas × não duplicar entrega.
+///
+/// ⚠️ ESTA TABELA NÃO RECONSTRÓI O PASSADO. Vale do dia em que o webhook for
+/// ligado nesta base — e a tela é obrigada a DIZER essa data, porque lista vazia
+/// calada responde "nunca foi cobrado" a uma pergunta em que isso é falso.
+model TenantCharge {
+  id       String           @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  kind     TenantChargeKind
+
+  /// SEMPRE POSITIVO — quem dá o sinal é o `kind`, como no `CompanyLedgerEntry`.
+  /// No `ESTORNO` é o valor DEVOLVIDO, que pode ser parcial.
+  amountCents Int
+  currency    String @default("brl")
+
+  /// A fatura a que a movimentação pertence. INDEXADA, NUNCA única: agrupar por
+  /// ela é o mecanismo de EXPLICAÇÃO ("uma cobrança e duas tentativas"), e
+  /// travar por ela apagaria a segunda tentativa.
+  stripeInvoiceId String?
+  /// O `ch_...`/`pi_...`. É por ele que o estorno se liga à cobrança que devolveu.
+  stripeChargeId  String?
+
+  /// O PERÍODO DE SERVIÇO da fatura — "vocês me cobraram duas vezes por agosto"
+  /// é uma frase sobre período, não sobre valor. Sem ele a duplicata entre
+  /// faturas distintas viraria heurística de "mesmo valor em N dias", que erra
+  /// nos dois sentidos (recobrança sai com valor diferente; upgrade seguido de
+  /// downgrade volta ao mesmo preço).
+  periodStart DateTime?
+  periodEnd   DateTime?
+
+  /// A recusa, CRUA. O código serve para escalar ao Stripe; a frase em português
+  /// que o suporte lê é montada na BORDA (`@repo/contracts`), não aqui — quem
+  /// responde não vai ser quem escreveu isto, e `card_declined` não é resposta.
+  failureCode    String?
+  failureMessage String?
+
+  /// Por qual caminho a linha entrou. Mesma disciplina do `LedgerSource`: dado
+  /// que chegou por caminho diferente não pode se passar por dado do caminho
+  /// medido. Hoje só existe `WEBHOOK`; `VARREDURA` fica reservado para a
+  /// conciliação, que este sprint deliberadamente NÃO construiu.
+  origem TenantChargeOrigem @default(WEBHOOK)
+
+  /// ⚠️ A CHAVE DE DEDUPLICAÇÃO É A ENTREGA. Ver o cabeçalho.
+  externalRef     String  @unique
+  /// O tipo do evento do Stripe (`invoice.payment_failed` etc.).
+  stripeEventType String?
+
+  /// Quando o dinheiro se moveu NO STRIPE. Separado do `createdAt` porque o
+  /// webhook atrasa por desenho — e cobrança recusada e recobrada é justamente
+  /// o caso mais provável de chegar fora de ordem. A lista ordena pelo FATO.
+  occurredAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, occurredAt])
+  @@index([tenantId, stripeInvoiceId])
+}
+
+/// O desfecho de UMA movimentação. Fechado de propósito: o classificador da D73
+/// conta `SUCESSO` menos `ESTORNO`, e valor novo sem tratamento entraria mudo
+/// numa conta que decide se o painel manda um humano estornar dinheiro.
+enum TenantChargeKind {
+  /// O cartão foi debitado. É o único que conta para a duplicata.
+  SUCESSO
+  /// A tentativa foi recusada — nenhum dinheiro saiu. Deixa uma autorização
+  /// pendente no cartão, que cai sozinha; NÃO se responde estornando.
+  FALHA
+  /// Devolvemos (total ou parcial). Fato NOVO, nunca status da linha anterior —
+  /// virar status implicaria editar, que é o que o append-only proíbe (D74).
+  ESTORNO
+}
+
+/// De onde a linha veio.
+enum TenantChargeOrigem {
+  WEBHOOK
+  VARREDURA
+}
+
 /// Contadores de uso por período (franquia de IA etc.). kind: "ai_consults";
 /// period: "2026-07". Pool POR CLÍNICA (não por médico) — RLS aplica.
 model UsageCounter {

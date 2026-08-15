@@ -21,7 +21,11 @@ import type {
 import { KpiCard, KpiGrid } from "../../../_components/kpi-card";
 import { PageHeader } from "../../../_components/page-header";
 import { Timeline } from "./timeline";
-import type { TimelinePagina } from "@/lib/business-data-access";
+import { AvisoDeDuplicataNoTopo, HistoricoDeCobrancaBloco } from "./cobrancas";
+import type {
+  HistoricoDeCobrancaDoCliente,
+  TimelinePagina,
+} from "@/lib/business-data-access";
 import { StatusBadge } from "../../_components/status-badge";
 import { ApiCostBlock } from "./api-cost-block";
 import { ClientTabs } from "./client-tabs";
@@ -128,6 +132,7 @@ export function ClientDetail({
   apiCostPrevious,
   timeline,
   timelineCursor,
+  cobrancas,
 }: {
   data: ClientDetailData;
   apiCostCurrent: AdminActionResult<EstimatedApiCost>;
@@ -136,6 +141,8 @@ export function ClientDetail({
   timeline: TimelinePagina | null;
   /** Cursor da URL. Presente = não estamos na primeira página. */
   timelineCursor: string | null;
+  /** `null` = a leitura da cobrança falhou; a ficha continua de pé. */
+  cobrancas: HistoricoDeCobrancaDoCliente | null;
 }) {
   const { organization, subscription, planChangeHistory, memberCount, usage, entitlements } =
     data;
@@ -211,6 +218,20 @@ export function ClientDetail({
         }
       />
 
+      {/*
+        ⚠️ O ALERTA DE DUPLICATA VEM ANTES DE TUDO, E FORA DAS ABAS.
+
+        O escopo do sprint diz que a cobrança duplicada precisa SALTAR, não
+        precisar ser garimpada. Um alerta que só existisse dentro da aba
+        "Histórico" — que não é a aba padrão — precisaria ser garimpado: quem
+        abre a ficha para investigar uma reclamação começa na visão geral e pode
+        nunca trocar de aba.
+
+        Aqui vai só o AVISO e o caminho; os números e as faturas ficam no bloco,
+        junto das linhas que os sustentam.
+      */}
+      <AvisoDeDuplicataNoTopo historico={cobrancas} />
+
       <FaixaDeMetricas
         usage={usage}
         memberCount={memberCount}
@@ -241,6 +262,7 @@ export function ClientDetail({
             timeline={timeline}
             tenantId={organization.id}
             cursor={timelineCursor}
+            cobrancas={cobrancas}
           />
         }
       />
@@ -572,24 +594,46 @@ function AbaHistorico({
   timeline,
   tenantId,
   cursor,
+  cobrancas,
 }: {
   timeline: TimelinePagina | null;
   tenantId: string;
   cursor: string | null;
+  cobrancas: HistoricoDeCobrancaDoCliente | null;
 }) {
   return (
-    <Section title="Histórico">
-      {timeline ? (
-        <Timeline pagina={timeline} tenantId={tenantId} temPaginaAnterior={cursor !== null} />
-      ) : (
-        // A falha é HONESTA e local: a aba diz que não conseguiu carregar, em
-        // vez de mostrar uma lista vazia — que seria lida como "nada aconteceu".
-        <p className="text-small text-danger">
-          Não foi possível carregar o histórico desta clínica. Recarregue a página; se
-          continuar, o erro está no Sentry.
-        </p>
-      )}
-    </Section>
+    <div className="flex flex-col gap-4">
+      {/*
+        ⚠️ A COBRANÇA VEM PRIMEIRO, E É UMA SEÇÃO PRÓPRIA — não uma fonte a mais
+        da linha do tempo (Sprint 14).
+
+        A linha do tempo é cronológica e não sabe AGRUPAR; a resposta a "fui
+        cobrado duas vezes" é uma leitura POR FATURA. Misturar as cobranças na
+        sequência de fatos faria quem viu dois lançamentos no cartão ter de
+        contar linhas para descobrir que houve UMA cobrança e duas tentativas —
+        que é exatamente o trabalho que este sprint existe para tirar dele.
+
+        E vem antes porque é a pergunta que traz alguém a esta aba hoje: as
+        outras (quando suspendeu, quando comprou assento) já eram respondidas
+        pela lista de baixo.
+      */}
+      <Section title="Histórico de cobrança">
+        <HistoricoDeCobrancaBloco historico={cobrancas} />
+      </Section>
+
+      <Section title="Histórico">
+        {timeline ? (
+          <Timeline pagina={timeline} tenantId={tenantId} temPaginaAnterior={cursor !== null} />
+        ) : (
+          // A falha é HONESTA e local: a aba diz que não conseguiu carregar, em
+          // vez de mostrar uma lista vazia — que seria lida como "nada aconteceu".
+          <p className="text-small text-danger">
+            Não foi possível carregar o histórico desta clínica. Recarregue a página; se
+            continuar, o erro está no Sentry.
+          </p>
+        )}
+      </Section>
+    </div>
   );
 }
 

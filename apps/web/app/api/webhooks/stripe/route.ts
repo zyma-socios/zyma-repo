@@ -93,10 +93,41 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  // Evento sem tenant/assinatura = tipo não tratado (ou checkout de outro
-  // modo). Nada a persistir — 200 para o Stripe não reentregar.
-  if (!event.tenantId || !event.subscription) {
+  // Evento sem tenant = tipo não tratado (ou checkout de outro modo). Nada a
+  // persistir — 200 para o Stripe não reentregar.
+  if (!event.tenantId) {
     return NextResponse.json({ ok: true, ignored: true });
+  }
+
+  /*
+   * ═══════════════════════════════════════════════════════════════════════
+   * ⚠️ EVENTO COM COBRANÇA E SEM ASSINATURA — E ELE EXISTE (Sprint 14, D74).
+   *
+   * Até aqui, "sem `subscription`" era sinônimo de "nada a persistir", e o
+   * `return` de cima cobria os dois casos numa condição só. O estorno quebrou
+   * essa equivalência: o objeto dele é um `charge`, não uma assinatura, e ele
+   * é justamente o fato que impede o painel de mandar estornar duas vezes.
+   *
+   * Deixar o `!event.subscription` no `return` de cima faria o sprint perder,
+   * em silêncio e com tudo verde, a metade da D74 — a mesma forma do defeito
+   * que dominou a sessão anterior (feature entregue, nada vermelho ao apagá-la).
+   * ═══════════════════════════════════════════════════════════════════════
+   */
+  if (!event.subscription) {
+    if (!event.cobranca) return NextResponse.json({ ok: true, ignored: true });
+    try {
+      await withTenant(event.tenantId, async (tx) => {
+        await tx.stripeEvent.create({ data: { id: event.id, type: event.type } });
+        await gravarCobranca(tx, event);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return NextResponse.json({ ok: true, duplicate: true });
+      }
+      void captureIssue(log.webhook, "falha ao persistir a cobrança do Stripe", error);
+      return NextResponse.json({ error: "persist_failed" }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
   }
 
   const { tenantId } = event;
@@ -108,6 +139,27 @@ export async function POST(req: NextRequest) {
       previousStatus = existing?.status ?? null;
 
       await tx.stripeEvent.create({ data: { id: event.id, type: event.type } });
+
+      /*
+       * ═══════════════════════════════════════════════════════════════════
+       * ⚠️ A COBRANÇA VEM ANTES DO DESCARTE DE EVENTO VELHO. NÃO MOVA PARA BAIXO.
+       *
+       * A guarda do B117, logo abaixo, dá `return` e sai da transação. Ela existe
+       * para proteger um snapshot MUTÁVEL de assinatura, onde aplicar o passado
+       * sobre o presente inverte o estado.
+       *
+       * Log append-only de cobrança NÃO tem esse problema: uma tentativa que
+       * chegou atrasada continua sendo um fato verdadeiro sobre o passado. E, em
+       * cobrança recusada e recobrada, ela é o fato MAIS provável de chegar fora
+       * de ordem — o Stripe reentrega por até três dias, e é exatamente essa
+       * linha que explica ao cliente os dois lançamentos no cartão.
+       *
+       * Escrever isto DEPOIS do `return` faria o sprint perder em silêncio
+       * justamente as linhas para as quais ele foi feito, e nada ficaria
+       * vermelho. `webhook-cobranca.test.ts` prova a ordem.
+       * ═══════════════════════════════════════════════════════════════════
+       */
+      await gravarCobranca(tx, event);
 
       /*
        * ═══════════════════════════════════════════════════════════════════
@@ -333,6 +385,67 @@ export async function POST(req: NextRequest) {
   if (email) await sendBillingEmail(tenantId, email);
 
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * A movimentação no cartão do cliente vira UMA linha (Sprint 14, D71-D74).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * POR QUE O WEBHOOK, E NÃO UMA VARREDURA POR BOTÃO (D72)
+ *
+ * O que se registra aqui é um EVENTO (uma tentativa), não um estado.
+ * `invoices.list` devolve o estado ATUAL da fatura: uma fatura que falhou e
+ * depois foi paga aparece como `paid`, e a tentativa recusada — a linha que
+ * explica os dois lançamentos que o cliente está vendo — simplesmente não está
+ * lá. Reconstruí-la exigiria descer a `payment_intents`/`charges` fatura a
+ * fatura, o que é N+1 e ainda assim chega depois do fato.
+ *
+ * ⚠️ E ISSO NÃO ATRAVESSA A FRONTEIRA QUE A D68 DESENHOU. O docblock de
+ * `importarReceitaAction` diz que estender o webhook "misturaria dois domínios":
+ * aquilo vale para o LIVRO-CAIXA da empresa, que não tem tenant. `TenantCharge`
+ * TEM tenant e vive sob RLS — é o mesmo domínio em que este handler já escreve
+ * (`SubscriptionEvent`, algumas linhas acima). O webhook fica do lado dele.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ A CHAVE É A ENTREGA (`evt_...`), NUNCA A FATURA.
+ *
+ * `externalRef` é o id do evento. Duas tentativas da MESMA fatura são dois
+ * eventos e viram DUAS linhas; a reentrega do MESMO evento bate no `@unique` e
+ * reverte a transação inteira. São duas garantias opostas — não colapsar
+ * tentativas × não duplicar entrega — e é entre elas que a chave erra.
+ */
+async function gravarCobranca(
+  tx: Prisma.TransactionClient,
+  event: BillingWebhookEvent,
+): Promise<void> {
+  const { cobranca, tenantId } = event;
+  if (!cobranca || !tenantId) return;
+
+  await tx.tenantCharge.create({
+    data: {
+      tenantId,
+      kind: cobranca.kind,
+      amountCents: cobranca.amountCents,
+      currency: cobranca.currency,
+      stripeInvoiceId: cobranca.stripeInvoiceId,
+      stripeChargeId: cobranca.stripeChargeId,
+      periodStart: cobranca.periodStart,
+      periodEnd: cobranca.periodEnd,
+      failureCode: cobranca.failureCode,
+      failureMessage: cobranca.failureMessage,
+      externalRef: event.id,
+      stripeEventType: event.type,
+      // `origem` fica no default WEBHOOK: é o único caminho que existe hoje, e
+      // deixá-lo explícito aqui esconderia que a coluna serve para distinguir
+      // dele uma conciliação futura.
+      //
+      // ⚠️ `occurredAt` é o instante do FATO no Stripe (`event.created`), NÃO o
+      // da gravação. Um webhook que chega hoje sobre um fato de ontem precisa
+      // aparecer em ONTEM na tela — a mesma lição do `observedAt` do sprint 13,
+      // e aqui ela vale mais, porque webhook atrasa por desenho.
+      occurredAt: event.criadoEm,
+    },
+  });
 }
 
 /** Qual e-mail (se algum) o evento dispara. */

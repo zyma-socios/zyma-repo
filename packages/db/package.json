@@ -24,7 +24,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:check-grants": "node --env-file=.env --import tsx scripts/check-app-write-grants.mts",
-    "db:grants": "node --env-file=.env --import tsx scripts/reabrir-grants-do-app.mts"
+    "db:grants": "node --env-file=.env --import tsx scripts/reabrir-grants-do-app.mts",
+    "db:sonda-rls-cobranca": "node --env-file=.env --import tsx scripts/sonda-rls-tenant-charge.mts"
   },
   "prisma": {
     "schema": "prisma/schema.prisma"

@@ -55,6 +55,13 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
   "coupons.viewed": "visita",
   "coupons.reconciliation_viewed": "visita",
   "client.timeline_viewed": "visita",
+  /*
+   * Sprint 14. Visita, e a razão é a mesma da linha acima levada ao extremo:
+   * abrir a aba de cobrança para investigar uma denúncia criaria uma linha "o
+   * histórico de cobrança foi aberto" DENTRO da própria investigação. O dado
+   * continua na `AdminAuditLog`, que é onde uma auditoria de acesso o procura.
+   */
+  "client.charges_viewed": "visita",
 
   /* ── Globais: não são sobre um cliente ──────────────────────────────── */
   "plan.price_changed": "global",

@@ -40,6 +40,11 @@ const h = vi.hoisted(() => ({
     code?: string;
     error?: string;
   },
+  /** Sprint 14 — o histórico de cobrança percorre o mesmo fio. */
+  cobrancas: {
+    ok: true,
+    data: { grupos: [], duplicatas: [], total: 0, truncado: false, registroDesde: null },
+  } as { ok: boolean; data?: unknown; code?: string; error?: string },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -51,6 +56,7 @@ vi.mock("@/lib/actions/clients", () => ({
     h.cursorRecebido = ate;
     return h.timeline;
   },
+  getTenantCharges: async () => h.cobrancas,
 }));
 
 /*
@@ -81,6 +87,10 @@ beforeEach(() => {
     data: { eventos: [{ id: "assinatura:e1" }], temMais: true, proximoCursor: null },
   };
   h.detalhe = { ok: true, data: { tenantId: TENANT } };
+  h.cobrancas = {
+    ok: true,
+    data: { grupos: [], duplicatas: [], total: 0, truncado: false, registroDesde: null },
+  };
 });
 
 describe("a página entrega à ficha o que a ação leu", () => {
@@ -144,5 +154,30 @@ describe("a página entrega à ficha o que a ação leu", () => {
 
     const comCursor = await abrir({ ate: "2026-08-12T13:30:00.000Z|assinatura:e1" });
     expect(props(comCursor).timelineCursor).toBe("2026-08-12T13:30:00.000Z|assinatura:e1");
+  });
+
+  /**
+   * ☠️ Mata a mutação `cobrancas={null}` (Sprint 14).
+   *
+   * Exatamente o mesmo fio da linha do tempo, e escrito no mesmo dia em que o
+   * segundo consumidor nasceu — porque a lição do B320/B329 é que o fio novo é
+   * o que fica sem dono. Com `cobrancas={null}`, o bloco inteiro passaria a
+   * dizer "não foi possível carregar" para todo mundo, sempre, e o alerta de
+   * duplicata nunca apareceria: o sprint estaria apagado da tela com a suíte
+   * verde.
+   */
+  it("o histórico de cobrança lido chega à ficha", async () => {
+    const el = await abrir();
+
+    expect(props(el).cobrancas).toBe(h.cobrancas.data);
+  });
+
+  it("cobrança com erro não derruba a ficha: a ficha recebe `null` e o resto vive", async () => {
+    h.cobrancas = { ok: false, code: "internal", error: "falhou" };
+
+    const el = await abrir();
+
+    expect(props(el).cobrancas).toBeNull();
+    expect(props(el).data).toBe(h.detalhe.data);
   });
 });

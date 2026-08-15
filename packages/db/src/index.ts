@@ -39,6 +39,14 @@ export {
  * `tenant-notice.ts` antes de mexer.
  */
 export { resolveTenantAdminEmails } from "./tenant-notice";
+
+/**
+ * Desde quando ESTA base guarda cobrança por cliente (Sprint 14). Mora aqui pelo
+ * mesmo motivo dos dois acima: a resposta só existe em `_prisma_migrations`, que
+ * não tem model do Prisma e só se lê por `$queryRaw` — proibido no painel. Ler o
+ * cabeçalho de `charge-registry-start.ts` antes de mexer.
+ */
+export { chargeRegistryStart, _resetChargeRegistryStart } from "./charge-registry-start";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).

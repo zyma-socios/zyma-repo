@@ -164,6 +164,11 @@ export type AdminAuditAction =
   // não aparece na própria aba que a gera, o que evitaria o absurdo de abrir o
   // histórico e ver "alguém abriu o histórico" como primeiro item.
   | "client.timeline_viewed"
+  // Leitura do histórico de COBRANÇA (Sprint 14). Também visita, pelo mesmo
+  // motivo — mas registrada com literal PRÓPRIA, e isso não é detalhe: numa
+  // denúncia de cobrança duplicada, "quem do painel abriu o dinheiro deste
+  // cliente, e quando" é uma pergunta diferente de "quem abriu a ficha".
+  | "client.charges_viewed"
   | "tenant.suspended"
   | "tenant.suspension_partial"
   | "tenant.suspension_notice"

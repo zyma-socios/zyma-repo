@@ -3,6 +3,7 @@ import {
   BillingWebhookEventSchema,
   PLANS,
   planFromLookupKey,
+  type BillingChargeFact,
   type BillingInterval,
   type BillingSubscriptionSnapshot,
   type BillingWebhookEvent,
@@ -89,6 +90,15 @@ const HANDLED_EVENTS = new Set([
   "customer.subscription.trial_will_end",
   "invoice.payment_failed",
   "invoice.payment_succeeded",
+  /*
+   * Sprint 14 / D74 — o estorno ENTRA no histórico. Sem ele, uma duplicata já
+   * devolvida continuaria dizendo "estorne" e o suporte devolveria duas vezes,
+   * que é um erro mais caro que o primeiro.
+   *
+   * É o ÚNICO tipo desta lista que não fala de assinatura: o objeto é um
+   * `charge`, e o tenant se descobre subindo dele até a fatura e à assinatura.
+   */
+  "charge.refunded",
 ]);
 
 /**
@@ -463,6 +473,7 @@ export class StripePaymentAdapter implements PaymentPort {
       type: event.type,
       tenantId: null,
       subscription: null,
+      cobranca: null,
     };
     if (!HANDLED_EVENTS.has(event.type)) return empty;
 
@@ -476,6 +487,7 @@ export class StripePaymentAdapter implements PaymentPort {
         type: event.type,
         tenantId: session.metadata?.tenantId ?? sub.metadata?.tenantId ?? null,
         subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
+        cobranca: null,
       };
     }
 
@@ -489,6 +501,7 @@ export class StripePaymentAdapter implements PaymentPort {
         type: event.type,
         tenantId: session.metadata?.tenantId ?? null,
         subscription: null,
+        cobranca: null,
       };
     }
 
@@ -505,6 +518,51 @@ export class StripePaymentAdapter implements PaymentPort {
         type: event.type,
         tenantId: sub.metadata?.tenantId ?? null,
         subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
+        /*
+         * ⚠️ A COBRANÇA SAI DO PAYLOAD, E A ASSINATURA SAI DO LIVE. Os dois
+         * juntos, de propósito, e a diferença é a razão de o sprint 14 existir.
+         *
+         * O snapshot da assinatura precisa ser o estado CORRENTE (é estado). A
+         * cobrança é um FATO datado: ler o estado atual da fatura para descrever
+         * uma tentativa que falhou há três dias devolveria `paid`, e a linha que
+         * explica os dois lançamentos no cartão do cliente sumiria.
+         */
+        cobranca: chargeFactFromInvoice(invoice, event.type),
+      };
+    }
+
+    /*
+     * ESTORNO (D74). O objeto é um `charge` e não carrega tenant — ele se
+     * descobre subindo: charge → invoice → subscription → metadata. São duas
+     * leituras a mais, e elas só acontecem em estorno, que é raro por natureza.
+     *
+     * Sem fatura não há como saber de quem é o estorno, e inventar seria pior
+     * que perder: cai em `empty` e o handler ignora.
+     */
+    if (event.type === "charge.refunded") {
+      const charge = event.data.object as Stripe.Charge;
+      const invoiceId = await this.invoiceIdFromCharge(charge);
+      if (!invoiceId) return empty;
+
+      const invoice = await this.retrieveInvoice(invoiceId);
+      const subId = subscriptionIdFromInvoice(invoice);
+      if (!subId) return empty;
+      const sub = await this.retrieveSubscription(subId);
+
+      return {
+        id: event.id,
+        criadoEm: new Date(event.created * 1000),
+        type: event.type,
+        tenantId: sub.metadata?.tenantId ?? null,
+        /*
+         * ⚠️ `subscription: null` DE PROPÓSITO. Estorno não muda assinatura, e
+         * mandar um snapshot aqui faria o handler carimbar `lastStripeEventAt`
+         * com o relógio de um evento que não fala de estado — o que faria o
+         * PRÓXIMO evento de assinatura ser descartado como "velho" pela guarda
+         * do B117. O sprint ganharia o estorno e perderia uma troca de plano.
+         */
+        subscription: null,
+        cobranca: chargeFactFromRefund(charge, invoice),
       };
     }
 
@@ -516,7 +574,52 @@ export class StripePaymentAdapter implements PaymentPort {
       type: event.type,
       tenantId: sub.metadata?.tenantId ?? null,
       subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
+      cobranca: null,
     };
+  }
+
+  private async retrieveInvoice(id: string): Promise<Stripe.Invoice> {
+    try {
+      return await this.stripe.invoices.retrieve(id);
+    } catch (error) {
+      throw new PaymentError("Falha ao carregar a fatura no Stripe.", { cause: error });
+    }
+  }
+
+  /**
+   * De qual FATURA é este estorno.
+   *
+   * ⚠️ `charge.invoice` NÃO EXISTE MAIS na versão de API deste SDK (22.x). O
+   * caminho atual é ao contrário: a `InvoicePayment` é que aponta para os dois
+   * lados, e se consulta pelo `payment_intent`. Sem isto, o estorno chegaria sem
+   * fatura, o `charge.refunded` cairia em `empty`, e a D74 existiria só no texto
+   * da SPEC — que é justamente a classe de defeito que este sprint fechou (a
+   * feature apagada da tela sem nada ficar vermelho).
+   *
+   * A forma legada continua aceita primeiro, como em `subscriptionIdFromInvoice`:
+   * payload gravado antes do bump de API ainda a carrega.
+   */
+  private async invoiceIdFromCharge(charge: Stripe.Charge): Promise<string | null> {
+    const legacy = (charge as Stripe.Charge & { invoice?: string | { id: string } | null }).invoice;
+    if (legacy) return typeof legacy === "string" ? legacy : legacy.id;
+
+    const pi =
+      typeof charge.payment_intent === "string"
+        ? charge.payment_intent
+        : (charge.payment_intent?.id ?? null);
+    if (!pi) return null;
+
+    try {
+      const pagamentos = await this.stripe.invoicePayments.list({
+        payment: { type: "payment_intent", payment_intent: pi },
+        limit: 1,
+      });
+      const invoice = pagamentos.data[0]?.invoice;
+      if (!invoice) return null;
+      return typeof invoice === "string" ? invoice : invoice.id;
+    } catch (error) {
+      throw new PaymentError("Falha ao ligar o estorno à fatura no Stripe.", { cause: error });
+    }
   }
 
   private async retrieveSubscription(
@@ -558,6 +661,133 @@ function subscriptionIdFromInvoice(invoice: Stripe.Invoice): string | null {
   const parentSub = invoice.parent?.subscription_details?.subscription;
   if (parentSub) return typeof parentSub === "string" ? parentSub : parentSub.id;
   return null;
+}
+
+/* ── O FATO DE COBRANÇA (Sprint 14) ───────────────────────────────────────── */
+
+/**
+ * O PERÍODO DE SERVIÇO da fatura — a âncora da duplicata entre faturas.
+ *
+ * Mesma extração que a importação de receita do sprint 9 já faz
+ * (`listarFaturasPagas`): a primeira linha da fatura. Não é leitura nova nem
+ * permissão nova; o dado já vem no payload do webhook.
+ *
+ * Fatura sem período (avulsa, ajuste manual) devolve `null` nos dois — e o
+ * classificador simplesmente não aplica a regra de sobreposição a ela, em vez de
+ * cair numa heurística de valor.
+ */
+function servicePeriodOf(invoice: Stripe.Invoice): {
+  periodStart: Date | null;
+  periodEnd: Date | null;
+} {
+  const periodo = invoice.lines?.data?.[0]?.period;
+  if (!periodo?.start) return { periodStart: null, periodEnd: null };
+  return {
+    periodStart: new Date(periodo.start * 1000),
+    periodEnd: new Date((periodo.end ?? periodo.start) * 1000),
+  };
+}
+
+/**
+ * O `ch_...` da fatura. O Stripe mudou o caminho entre versões de API e o campo
+ * é expansível, então nenhuma das formas está garantida — aceita as três e
+ * devolve `null` quando não achar.
+ *
+ * Ele NÃO é a chave de nada: serve para o estorno reencontrar a cobrança que
+ * devolveu quando o evento do estorno chega sem a fatura.
+ */
+function chargeIdFromInvoice(invoice: Stripe.Invoice): string | null {
+  const legacy = (invoice as Stripe.Invoice & { charge?: string | { id: string } | null }).charge;
+  if (legacy) return typeof legacy === "string" ? legacy : legacy.id;
+  const pagamento = (
+    invoice as Stripe.Invoice & {
+      payments?: { data?: { payment?: { charge?: string | { id: string } | null } }[] };
+    }
+  ).payments?.data?.[0]?.payment?.charge;
+  if (pagamento) return typeof pagamento === "string" ? pagamento : pagamento.id;
+  return null;
+}
+
+/**
+ * A cobrança que um `invoice.payment_*` carrega.
+ *
+ * ⚠️ SUCESSO E FALHA LEEM CAMPOS DIFERENTES, e trocar os dois é silencioso.
+ * `amount_paid` é o que ENTROU; numa fatura recusada ele é zero, e uma tentativa
+ * recusada registrada com valor zero na tela responde "não foi cobrado nada" a
+ * quem está vendo uma autorização de R$ 249 pendente no cartão. Na falha o
+ * número certo é o que se TENTOU cobrar (`amount_due`).
+ */
+function chargeFactFromInvoice(
+  invoice: Stripe.Invoice,
+  tipo: "invoice.payment_succeeded" | "invoice.payment_failed",
+): BillingChargeFact {
+  const sucesso = tipo === "invoice.payment_succeeded";
+  const { periodStart, periodEnd } = servicePeriodOf(invoice);
+  const recusa = (
+    invoice as Stripe.Invoice & {
+      last_finalization_error?: { code?: string; decline_code?: string; message?: string } | null;
+    }
+  ).last_finalization_error;
+
+  /*
+   * ⚠️ OS `??` NÃO SÃO DESLEIXO — SÃO A ESCOLHA DE NÃO PERDER O EVENTO INTEIRO.
+   *
+   * Este fato é montado dentro do `parseWebhook`, e o resultado passa por um
+   * `BillingWebhookEventSchema.parse`. Um campo ausente num payload atípico
+   * (fatura de ajuste, bump de API que renomeia um campo) faria o Zod LANÇAR —
+   * e aí não se perde só a linha de cobrança: se perde o evento todo, incluindo
+   * o snapshot da assinatura, que é o que decide acesso ao produto.
+   *
+   * Trocar um valor por `0`/`brl` degrada UMA linha da tela de cobrança.
+   * Derrubar o parse degrada o gate de acesso da clínica. A escolha não é dura.
+   */
+  return {
+    kind: sucesso ? "SUCESSO" : "FALHA",
+    amountCents: (sucesso ? invoice.amount_paid : invoice.amount_due) ?? 0,
+    currency: invoice.currency ?? "brl",
+    stripeInvoiceId: invoice.id ?? null,
+    stripeChargeId: chargeIdFromInvoice(invoice),
+    periodStart,
+    periodEnd,
+    /*
+     * O `decline_code` é mais específico que o `code` (`insufficient_funds` vs.
+     * `card_declined`) e é ele que o suporte precisa: "o banco recusou" e "não
+     * tem limite" levam a conversas diferentes com o cliente.
+     */
+    failureCode: sucesso ? null : (recusa?.decline_code ?? recusa?.code ?? null),
+    failureMessage: sucesso ? null : (recusa?.message ?? null),
+  };
+}
+
+/**
+ * O estorno (D74), a partir de `charge.refunded`.
+ *
+ * ⚠️ `amount_refunded` É CUMULATIVO, E ESSA É A ARMADILHA DESTE EVENTO. Dois
+ * estornos parciais disparam DOIS `charge.refunded`, e o segundo traz a SOMA dos
+ * dois. Gravar esse número nas duas linhas contaria o primeiro estorno duas
+ * vezes — e o saldo da duplicata passaria a dizer "já devolvemos" com dinheiro
+ * do cliente ainda parado aqui.
+ *
+ * Por isso o valor sai do estorno MAIS RECENTE da lista (o Stripe a devolve do
+ * mais novo para o mais antigo). O cumulativo fica como último recurso, para o
+ * caso de a lista não vir no payload — e aí o erro é sobrestimar a devolução,
+ * que empurra o painel para "confira no Stripe" em vez de para "estorne de novo".
+ */
+function chargeFactFromRefund(charge: Stripe.Charge, invoice: Stripe.Invoice): BillingChargeFact {
+  const ultimo = charge.refunds?.data?.[0];
+  const { periodStart, periodEnd } = servicePeriodOf(invoice);
+
+  return {
+    kind: "ESTORNO",
+    amountCents: ultimo?.amount ?? charge.amount_refunded ?? 0,
+    currency: charge.currency ?? "brl",
+    stripeInvoiceId: invoice.id ?? null,
+    stripeChargeId: charge.id,
+    periodStart,
+    periodEnd,
+    failureCode: null,
+    failureMessage: null,
+  };
 }
 
 /**

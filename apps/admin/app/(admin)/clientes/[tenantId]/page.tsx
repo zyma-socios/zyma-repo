@@ -1,6 +1,11 @@
 import { CircleAlert, FileQuestion } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
-import { getClientDetail, getClientTimeline, getEstimatedApiCost } from "@/lib/actions/clients";
+import {
+  getClientDetail,
+  getClientTimeline,
+  getEstimatedApiCost,
+  getTenantCharges,
+} from "@/lib/actions/clients";
 import { currentPeriodSaoPaulo, previousPeriod } from "@/lib/period";
 import { PageHeader } from "../../_components/page-header";
 import { ClientDetail } from "./_components/client-detail";
@@ -46,11 +51,19 @@ export default async function ClienteDetalhePage({
   // Detalhe + custo estimado (atual e anterior) em paralelo (US6). Passar o
   // período atual explícito garante que o rótulo bata com o `previous` derivado
   // dele — sem depender de o "hoje" ser recomputado duas vezes.
-  const [result, costCurrent, costPrevious, timeline] = await Promise.all([
+  const [result, costCurrent, costPrevious, timeline, cobrancas] = await Promise.all([
     getClientDetail(tenantId),
     getEstimatedApiCost(tenantId, current),
     getEstimatedApiCost(tenantId, previous),
     getClientTimeline(tenantId, ate),
+    /*
+     * O histórico de cobrança (Sprint 14). Sem paginação por cursor, ao
+     * contrário da linha do tempo: a leitura é POR FATURA e agrupada, e paginar
+     * no meio de um grupo partiria a única coisa que a tela existe para mostrar
+     * junta — "uma cobrança e N tentativas". O teto está declarado em
+     * `COBRANCAS_TETO` e a tela diz quando ele corta.
+     */
+    getTenantCharges(tenantId),
   ]);
 
   if (result.ok) {
@@ -63,6 +76,10 @@ export default async function ClienteDetalhePage({
         // resto da tela responde perguntas que não dependem dela.
         timeline={timeline.ok ? timeline.data : null}
         timelineCursor={ate ?? null}
+        // Mesma disciplina da linha do tempo: a leitura de cobrança falhando não
+        // derruba a ficha — o bloco diz que não carregou, em vez de mostrar uma
+        // lista vazia, que aqui seria lida como "nunca foi cobrado".
+        cobrancas={cobrancas.ok ? cobrancas.data : null}
       />
     );
   }

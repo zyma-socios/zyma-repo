@@ -213,6 +213,22 @@ GRANT UPDATE ("reactivatedAt", "reactivatedByAdminId") ON "TenantSuspension" TO 
 -- ----------------------------------------------------------------------------
 GRANT SELECT ON "SubscriptionEvent" TO zyma_admin;
 
+-- ----------------------------------------------------------------------------
+-- TenantCharge (Sprint 14): quantas vezes o cartão do cliente foi movimentado.
+--
+-- SELECT e MAIS NADA, e aqui a regra vale ainda mais que na tabela de cima. Esta
+-- é a tabela que o painel lê quando um cliente diz "vocês me cobraram duas
+-- vezes" — o valor dela numa denúncia vem de ela NÃO poder ter sido escrita por
+-- quem está sendo questionado. Quem grava é o webhook do `apps/web` (role
+-- `zyma_app`), a partir do que o Stripe entregou assinado.
+--
+-- ⚠️ Não confundir com `CompanyLedgerEntry` logo abaixo: aquele é o caixa da
+-- EMPRESA e não tem `tenantId`; este é do CLIENTE e vive sob RLS. A fronteira
+-- entre os dois é o que impede receita digitada de se disfarçar de importada, e
+-- o sprint 14 foi construído para não atravessá-la.
+-- ----------------------------------------------------------------------------
+GRANT SELECT ON "TenantCharge" TO zyma_admin;
+
 -- ── AUDITORIA ───────────────────────────────────────────────────────────────
 -- AdminAuditLog é APPEND-ONLY (US4): só INSERT + SELECT, SEM UPDATE/DELETE —
 -- a imutabilidade fica garantida pelo BANCO, não só por convenção da app.

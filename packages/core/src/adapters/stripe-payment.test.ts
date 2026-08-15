@@ -199,6 +199,10 @@ describe("StripePaymentAdapter.parseWebhook", () => {
         // webhook é a fonte da verdade desse estado, e a UI só lê.
         cancelAtPeriodEnd: false,
       },
+      // Sprint 14: só `invoice.payment_*` e `charge.refunded` movem dinheiro.
+      // Evento de assinatura não carrega cobrança — e o `toEqual` exige que
+      // continue sendo assim, em vez de deixar um campo aparecer sem decisão.
+      cobranca: null,
     });
   });
 
