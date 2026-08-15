@@ -182,7 +182,12 @@ function SuspendDialog({ tenantId, clinicName }: { tenantId: string; clinicName:
         <Button
           type="button"
           variant="secondary"
-          size="md"
+          size="lg"  /* B106: 44px, a régua do AGENTS §6 e do DS §2.1. `md` é h-10
+                       (40px) — passa o piso de PONTEIRO da WCAG 2.5.8 (24px) e
+                       reprova a régua do projeto, que é de DEDO. A grade de duas
+                       colunas do cabeçalho já dizia dar "alvo de toque maior nos
+                       dois", mas só cresceu a LARGURA; a altura, que é a dimensão
+                       curta, ficou para trás. */
           aria-label="Suspender clínica"
           className="w-full sm:w-auto"
         >
@@ -460,7 +465,7 @@ function ReactivateDialog({ tenantId, clinicName }: { tenantId: string; clinicNa
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" size="md" aria-label="Reativar clínica" className="w-full sm:w-auto">
+        <Button type="button" size="lg" aria-label="Reativar clínica" className="w-full sm:w-auto">
           <CirclePlay aria-hidden className="size-4" strokeWidth={1.5} />
           {/* Mesmo corte do gatilho de suspender — ver a nota lá. */}
           <span className="sm:hidden">Reativar</span>

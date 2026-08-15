@@ -178,7 +178,7 @@ export function EntitlementEditor({
           <Button
             type="button"
             variant="secondary"
-            size="md"
+            size="lg" /* B106 — ver a nota em `suspension-dialog.tsx`. */
             aria-label="Editar exceção"
             className="w-full sm:w-auto"
           >

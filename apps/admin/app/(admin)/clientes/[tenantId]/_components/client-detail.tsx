@@ -197,22 +197,43 @@ export function ClientDetail({
             tela: dividir a linha em partes iguais é o que diz isso — e de quebra
             dá alvo de toque maior nos dois.
           */
-          <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:gap-2">
+          /*
+            ⚠️ B105 — A DESTRUTIVA FICA SEPARADA DA ROTINEIRA, POR DISTÂNCIA.
+
+            Era `grid-cols-2 gap-3 sm:gap-2`: "Suspender" a **12px no mobile e
+            8px no desktop** de "Editar exceção", com a mais destrutiva do painel
+            colada na mais corriqueira. `padroes-ui/estados-e-feedback.md` §6
+            (Piso): *"Separe fisicamente a opção destrutiva da benigna —
+            proximidade causa erro"* (NN/g, *Proximity of Consequential
+            Options*), e no mobile o polegar erra mais.
+
+            O que muda: a ORDEM (a rotineira primeiro, que é a que se busca) e um
+            vão explícito entre as duas. No mobile as duas continuam ocupando a
+            largura toda — em 375px elas são as duas ações da tela e dividir a
+            linha é o que diz isso —, mas o `gap` sobe para 16px e a destrutiva
+            vai para a direita, longe do polegar de quem só queria editar.
+
+            ⚠️ Atenuante que já pesava na severidade e continua valendo: suspender
+            abre um diálogo de duas etapas com caixa de confirmação (B88), então
+            o toque errado abre um diálogo — não suspende.
+          */
+          <div className="grid w-full grid-cols-2 gap-4 sm:flex sm:w-auto sm:gap-6">
             {/*
-              A ação mais destrutiva do painel fica ao lado da mais rotineira, e
-              a hierarquia visual é o que as separa: suspender é `secondary`
-              (tonal) quando a clínica está ativa, e reativar é `primary` quando
-              ela está suspensa — porque nesse estado devolver o acesso É a ação
-              principal da tela.
+              A hierarquia visual separa as duas: suspender é `secondary`
+              (CONTORNO — `border border-primary bg-transparent`, não tonal; o
+              comentário anterior dizia "tonal" e mentia sobre o token, que é o
+              tipo de coisa que a próxima pessoa copia. B110) quando a clínica
+              está ativa, e reativar é `primary` quando ela está suspensa —
+              porque nesse estado devolver o acesso É a ação principal da tela.
             */}
+            <EntitlementEditor
+              tenantId={organization.id}
+              currentValues={entitlements.values}
+            />
             <SuspensionDialog
               tenantId={organization.id}
               clinicName={organization.name}
               suspensao={data.suspensao}
-            />
-            <EntitlementEditor
-              tenantId={organization.id}
-              currentValues={entitlements.values}
             />
           </div>
         }
@@ -660,7 +681,9 @@ function PlanChangeRow({
         {planName(change.toPlan as PlanId)}
       </span>
       <span className="text-xs text-text-2">{intervalLabel(change.interval)}</span>
-      <Badge variant={planChangeVariant(change.status)}>{change.status}</Badge>
+      <Badge variant={planChangeVariant(change.status)}>
+        {PLAN_CHANGE_LABEL[change.status] ?? change.status}
+      </Badge>
       {change.error ? (
         <span className="w-full text-xs text-danger">{change.error}</span>
       ) : null}
@@ -695,6 +718,29 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </div>
   );
 }
+
+/**
+ * ⚠️ B109 — O ENUM DO BANCO NÃO É COPY DE INTERFACE.
+ *
+ * A prévia mostrava `{change.status}` cru: `APLICADA`, `PENDENTE`, `FALHOU`,
+ * `CANCELADA` em caixa alta, direto do banco, dentro de um `<Badge>`. A linha do
+ * tempo do sprint 10 traduziu TUDO ("Aplicada.", "Cancelada antes de valer.") e
+ * esta prévia, na MESMA página, continuava mostrando o código — duas gerações de
+ * copy convivendo a uma rolagem de distância.
+ *
+ * As frases reusam as da linha do tempo, sem o ponto final: aqui elas são
+ * RÓTULO de selo, não sentença. Regra de idioma do AGENTS.md: copy de interface
+ * em pt-BR.
+ *
+ * ⚠️ Sem `default` que invente frase — status novo aparece CRU, e é isso que faz
+ * alguém vir aqui traduzir. Mesma disciplina da `timeline.tsx`.
+ */
+const PLAN_CHANGE_LABEL: Record<string, string> = {
+  APLICADA: "Aplicada",
+  PENDENTE: "Agendada",
+  FALHOU: "Falhou",
+  CANCELADA: "Cancelada",
+};
 
 /** Status da intenção de troca de plano → cor do badge (texto sempre junto). */
 function planChangeVariant(

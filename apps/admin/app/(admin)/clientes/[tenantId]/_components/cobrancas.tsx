@@ -1,5 +1,12 @@
 import Link from "next/link";
-import { CircleCheck, CircleSlash, Receipt, RotateCcw, TriangleAlert } from "lucide-react";
+import {
+  CircleCheck,
+  CircleSlash,
+  Info,
+  Receipt,
+  RotateCcw,
+  TriangleAlert,
+} from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Badge } from "@repo/ui/badge";
 import { formatBRL, traduzirRecusa, type Duplicata, type GrupoDeCobranca } from "@repo/contracts";
@@ -72,7 +79,14 @@ const DIA = new Intl.DateTimeFormat("pt-BR", {
  */
 function DesdeQuando({ registroDesde }: { registroDesde: Date | null }) {
   return (
-    <p className="text-xs text-muted">
+    /*
+      Mesmo tratamento que o `AvisoDeInicio` da linha do tempo recebeu no B108:
+      era 12px na cor mais fraca ocupando a posicao de cabecalho da lista. A
+      ressalva que impede a leitura falsa nao pode ter peso de nota de rodape.
+    */
+    <Alert role="note">
+      <Info aria-hidden />
+      <AlertDescription>
       {registroDesde ? (
         <>
           O registro de cobrança desta base começou em{" "}
@@ -87,7 +101,8 @@ function DesdeQuando({ registroDesde }: { registroDesde: Date | null }) {
           confira no Stripe antes de responder ao cliente.
         </>
       )}
-    </p>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -188,9 +203,17 @@ export function AvisoDeDuplicataNoTopo({
       </AlertTitle>
       <AlertDescription>
         O cartão foi debitado mais de uma vez e o valor ainda não foi devolvido.{" "}
+        {/*
+          B333 — `inline-flex min-h-11` para o alvo chegar aos 44px da regua do
+          painel. A 41,8px ele passava a WCAG 2.5.8 (piso de 24) e caia na
+          excecao de link em linha — mas `LinkDePagina`, na linha do tempo, ja
+          registra que *"passar por excecao nao e o mesmo que estar certo"*. E
+          este e o link que leva da visao geral ao historico durante uma
+          reclamacao de cobranca, com o cliente na linha.
+        */}
         <Link
           href="?tab=historico"
-          className="font-medium underline underline-offset-4"
+          className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
         >
           Ver o histórico de cobrança
         </Link>

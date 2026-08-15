@@ -60,9 +60,26 @@ const alertVariants = cva(
  * `tabIndex={-1}` fica com o call-site: nem todo alerta precisa receber foco, e
  * um alerta focável na ordem de tabulação seria ruído.
  */
+/**
+ * ⚠️ `role="alert"` É REGIÃO VIVA ASSERTIVA — E NEM TODO `Alert` É UM ALERTA.
+ *
+ * O padrão continua `"alert"`, porque a maioria dos usos é erro de formulário ou
+ * falha de operação: coisas que PRECISAM interromper o leitor de tela.
+ *
+ * Mas a caixa também é o componente certo, visualmente, para uma ressalva
+ * PERMANENTE de escopo da tela ("o registro desta base começou em X"). Essas não
+ * interrompem nada — elas são conteúdo lateral, e anunciá-las de forma assertiva
+ * a cada render é ruído para quem usa leitor de tela.
+ *
+ * `role="note"` é o que a ARIA reserva para conteúdo "parentético ou auxiliar ao
+ * conteúdo principal". Foi o que o B108 pediu sem perceber: promover a ressalva
+ * para a caixa do design system trouxe junto uma semântica de urgência que a
+ * frase não tem — e três testes acusaram, contando `role="alert"` na tela.
+ */
 export function Alert({
   className,
   variant,
+  role = "alert",
   ref,
   ...props
 }: React.HTMLAttributes<HTMLDivElement> &
@@ -70,7 +87,7 @@ export function Alert({
   return (
     <div
       ref={ref}
-      role="alert"
+      role={role}
       className={cn(alertVariants({ variant }), className)}
       {...props}
     />

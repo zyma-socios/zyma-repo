@@ -6,6 +6,7 @@ import {
   CirclePlay,
   CircleSlash,
   History,
+  Info,
   LifeBuoy,
   Pencil,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { PLANS, SUSPENSION_REASON_LABEL, type PlanId } from "@repo/contracts";
+import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Badge } from "@repo/ui/badge";
 import type { TimelineEvento, TimelinePagina } from "@/lib/business-data-access";
 
@@ -268,33 +270,19 @@ const formatarData = (d: Date) => DIA.format(d);
  *
  * Para a CONFORMIDADE (WCAG 1.4.1) o texto já distinguia: "Suspensa por
  * inadimplência" e "Assinatura renovada" não se confundem lendo. O problema
- * medido pelo gate é de VARREDURA: quem corre o olho pela lista procurando o
- * que deu errado só tem a cor — e `grave` e `bom` ficaram com luminância quase
+ * medido pelo gate foi de VARREDURA: quem corre o olho pela lista procurando o
+ * que deu errado só tinha a cor — e `grave` e `bom` ficaram com luminância quase
  * idêntica (1,04:1 entre si), além de dois ícones (`UserPlus`, `RefreshCw`) se
  * repetirem em tons opostos.
  *
- * O anel de fundo dá FORMA à gravidade: os dois tons que exigem atenção ganham
- * um círculo preenchido, os outros dois ficam sem.
+ * Hoje há TRÊS canais, e o primeiro deles é o único que a medição sustenta:
  *
- * ⚠️ E AQUI FICA UMA AFIRMAÇÃO MINHA QUE A MEDIÇÃO NÃO SUSTENTOU. Este
- * comentário dizia que o anel produz "diferença de densidade visível em escala
- * de cinza e a 50cm de distância". A re-emissão do gate mediu: o anel fica
- * entre 1,18:1 e 1,42:1 contra a superfície. Isso é um sussurro, não um sinal —
- * escrevi uma alegação de percepção sem medir nada, e ela sobreviveu num
- * comentário que parece autoridade. Ver B123, aberto.
- *
- * O que o anel realmente entrega hoje: um segundo canal FRACO, que soma ao
- * texto (que é o canal que de fato distingue, e é o que satisfaz a WCAG 1.4.1).
- * Um anel NEUTRO — cinza, com contraste de verdade contra a superfície —
- * fecharia isso, mas muda pixel e espera aprovação do dono.
- *
- * ⚠️ E o anel teve um custo que ninguém previu: ele pinta 16% do tom ATRÁS do
- * ícone, ou seja, mexeu no fundo dele. `--warning` sobre `--surface` já era
- * 3,25:1 (margem fina, certificada na primeira emissão do gate); sobre o anel
- * caiu para 2,76:1 — ABAIXO dos 3:1 da WCAG 1.4.11. Introduzi um defeito de
- * contraste consertando um defeito de contraste. Daí `text-warning-strong`
- * abaixo, que é o token que o resto do painel já usa para ícone de aviso — a
- * linha do tempo é que era a exceção (B122).
+ *   1. a BARRA de 4px à esquerda (`TOM_BARRA`) — 3,25:1 no claro e 9,97:1 no
+ *      escuro contra a superfície. Ver a nota lá: ela substituiu um anel tonal
+ *      que media 1,18:1 e não varria nada (B123);
+ *   2. o TEXTO do título, que é o que satisfaz a 1.4.1;
+ *   3. o rótulo `sr-only` ("Atenção:", "Grave:"), para quem não vê nem um nem
+ *      outro.
  */
 /*
  * ⚠️ `atencao` usa `--warning-strong`, NÃO `--warning`, e o motivo é aritmético.
@@ -320,11 +308,43 @@ const TOM_CLASSE: Record<Tom, string> = {
   bom: "text-primary",
 };
 
-/** O anel: preenchido só onde a leitura precisa parar. */
-const TOM_ANEL: Record<Tom, string> = {
+/**
+ * ⚠️ B123 — O ANEL SAIU. BARRA NO LUGAR, E A ESCOLHA FOI POR MEDIÇÃO.
+ *
+ * O anel tonal do B104 existia para responder "o que aqui é grave?" de relance
+ * numa lista de 25 itens. Ele nunca fez isso: medido, dava **1,18:1 (atenção)** e
+ * **1,32:1 (grave)** contra a superfície no tema claro. O comentário antigo
+ * chamava aquilo de "diferença de densidade visível a 50cm" — alegação de
+ * percepção escrita sem medir nada, que é o próprio B123.
+ *
+ * ⚠️ E O ANEL NÃO TINHA CONSERTO. Medi as saídas antes de escolher:
+ *
+ *   | opção                    | anel × superfície | ícone × anel (piso 3:1) |
+ *   |--------------------------|-------------------|-------------------------|
+ *   | neutro (`--surface-2`)   | **1,10** claro    | 5,36 ✅                  |
+ *   | tonal 30%                | 1,38 / 1,71       | 4,30 / 3,77 ✅           |
+ *   | tonal 45%                | 1,63 / 2,31       | 3,62 / **2,80** ❌       |
+ *   | **barra 4px saturada**   | **3,25 / 6,46**   | (o ícone volta à surface)|
+ *
+ * O anel NEUTRO que o registro do bug sugeria é **pior** que o tonal (1,10 contra
+ * 1,18) — a sugestão não tinha sido medida. E subir o tonal esbarra num teto: a
+ * 45% ele ainda não chega a 3:1 e já derrubou o ícone abaixo da WCAG 1.4.11.
+ * Preenchimento fraco atrás de um ícone de 16px não vira canal de varredura em
+ * proporção nenhuma.
+ *
+ * A barra chega. E ela não é invenção: é o padrão que o `support-table.tsx` já
+ * usa para o chamado esquecido (`border-l-4 border-l-warning`), na mesma
+ * família de problema.
+ *
+ * ✅ FECHA O B122 DE QUEBRA: sem o anel, o ícone volta a ficar sobre `--surface`,
+ * onde `--warning-strong` dá 5,91:1. O `-strong` FICA — é o token que o resto do
+ * painel usa para ícone de aviso, e a razão dele deixou de ser aritmética de
+ * fundo para ser consistência.
+ */
+const TOM_BARRA: Record<Tom, string> = {
   neutro: "",
-  atencao: "rounded-full bg-[color-mix(in_srgb,var(--warning)_16%,var(--surface))] p-1",
-  grave: "rounded-full bg-[color-mix(in_srgb,var(--danger)_16%,var(--surface))] p-1",
+  atencao: "border-l-4 border-l-warning pl-3",
+  grave: "border-l-4 border-l-danger pl-3",
   bom: "",
 };
 
@@ -514,12 +534,27 @@ function VoltarAoTopo({ tenantId }: { tenantId: string }) {
  */
 function AvisoDeInicio() {
   return (
-    <p className="text-xs text-muted">
+    /*
+      B108 — ERA `text-xs text-muted` NA POSICAO DE CABECALHO DA LISTA.
+      O menor texto da escala (12px) na cor mais fraca, acima do primeiro grupo
+      de dia e repetido em toda primeira pagina: peso de nota de rodape num
+      lugar de titulo. Nao era falha de contraste (media 5,63:1 no claro), era
+      falha de HIERARQUIA.
+
+      `Alert variant="default"` e o componente que o design system ja tem para
+      "aviso persistente de escopo da tela" — e ele traz `role="alert"`, que faz
+      o leitor de tela anunciar a ressalva antes da lista em vez de deixa-la
+      como um paragrafo qualquer no meio do caminho.
+    */
+    <Alert role="note">
+      <Info aria-hidden />
+      <AlertDescription>
       O registro do que a assinatura fez (assentos, plano, renovação) começa na
       data em que esta funcionalidade entrou <strong>nesta base</strong>. O que
-      aconteceu antes disso não foi guardado — ausência aqui não quer dizer que
-      nada aconteceu.
-    </p>
+        aconteceu antes disso não foi guardado — ausência aqui não quer dizer que
+        nada aconteceu.
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -527,8 +562,8 @@ function LinhaDoEvento({ evento }: { evento: TimelineEvento }) {
   const { titulo, detalhe, tom, Icone } = descreverEvento(evento);
 
   return (
-    <li className="flex items-start gap-3 py-3">
-      <span className={`mt-0.5 shrink-0 ${TOM_ANEL[tom]}`}>
+    <li className={`flex items-start gap-3 py-3 ${TOM_BARRA[tom]}`}>
+      <span className="mt-0.5 shrink-0">
         <Icone aria-hidden className={`size-4 ${TOM_CLASSE[tom]}`} strokeWidth={1.5} />
       </span>
       <div className="flex min-w-0 flex-col gap-1">
