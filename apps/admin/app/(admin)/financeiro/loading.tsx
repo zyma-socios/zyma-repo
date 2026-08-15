@@ -58,11 +58,29 @@ export default function FinanceiroLoading() {
         </div>
       </div>
 
-      {/* Navegação de mês. */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Skeleton className="h-11 w-32" />
+      {/*
+        ⚠️ O CAPITAL DE GIRO É O PRIMEIRO BLOCO DO PAINEL DESDE O SPRINT 13, e
+        este esqueleto não o desenhava — 481,9px ausentes a 375px, medidos pelo
+        gate. Com a página em `force-dynamic`, o salto acontecia a CADA clique
+        de mês, que é o gesto principal da tela.
+
+        A altura vem da medição do gate, não de chute: 481,9px a 375px (as três
+        leituras empilhadas) e 244,3px do `sm` para cima (elas em linha).
+
+        ⚠️ E É A TERCEIRA VEZ QUE ESTE ARQUIVO MENTE PELA MESMA CAUSA — B154,
+        B203, e agora. O mecanismo é o desenho: esqueleto feito de retângulos de
+        altura ADIVINHADA fica errado sempre que alguém mexe no painel, e quem
+        mexe não tem motivo para lembrar dele. Números medidos consertam ESTA
+        vez; o que fecharia a classe é o esqueleto derivar dos componentes reais
+        em vez de imitá-los. Está registrado como dívida no achado.
+      */}
+      <Skeleton className="h-[30.125rem] rounded-lg sm:h-[15.25rem]" />
+
+      {/* Navegação de mês — `h-11` nas setas, que é o alvo de toque real. */}
+      <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
+        <Skeleton className="h-11 w-24 sm:w-36" />
         <Skeleton className="h-5 w-28" />
-        <Skeleton className="h-11 w-32" />
+        <Skeleton className="h-11 w-24 sm:w-36" />
       </div>
 
       {/* Indicadores: a nota quebra em 3 linhas de 12px em 375px. */}

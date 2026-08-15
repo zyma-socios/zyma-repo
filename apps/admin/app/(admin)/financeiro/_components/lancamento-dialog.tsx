@@ -247,7 +247,7 @@ export function LancamentoDialog() {
           Lançar
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Lançar no livro-caixa</DialogTitle>
           <DialogDescription>

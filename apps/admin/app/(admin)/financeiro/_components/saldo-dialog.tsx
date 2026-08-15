@@ -187,7 +187,7 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
         </Button>
       </DialogTrigger>
 
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Informar o saldo em caixa</DialogTitle>
           <DialogDescription>

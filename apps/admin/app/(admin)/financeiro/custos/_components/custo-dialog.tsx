@@ -229,7 +229,7 @@ export function CustoDialog({
           Definir
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{COMPANY_COST_LABEL[chave]}: a partir de quando</DialogTitle>
           {/*

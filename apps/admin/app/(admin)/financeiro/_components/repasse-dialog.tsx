@@ -177,7 +177,7 @@ export function RepasseDialog() {
           Repasse
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Registrar um repasse</DialogTitle>
           <DialogDescription>
