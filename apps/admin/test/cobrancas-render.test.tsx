@@ -202,6 +202,72 @@ describe("critério 2 — 'uma cobrança e N tentativas', escrito", () => {
 });
 
 /* ══════════════════════════════════════════════════════════════════════════
+ * A FRASE DE RESUMO, RAMO A RAMO — achado 🔵 A3 do `evaluator` (15/08/2026)
+ *
+ * `resumoDoGrupo` tem cinco ramos e só um estava travado. A mutação do
+ * evaluator — trocar `g.sucessos >= 2` por `>= 3` no primeiro ramo — passou nas
+ * 1080: a fatura paga DUAS vezes caía no último ramo e passava a dizer *"Só há
+ * estorno registrado aqui"*, que é uma frase falsa sobre dinheiro, na tela que
+ * responde uma disputa de dinheiro.
+ *
+ * O alerta continuava acendendo (o classificador é outro código), então nenhum
+ * critério caía — e era exatamente por isso que ninguém veria.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("a frase de resumo cobre os cinco ramos", () => {
+  const frase = (linhas: CobrancaLinha[]) => {
+    render(<HistoricoDeCobrancaBloco historico={historico(linhas)} />);
+    return texto();
+  };
+
+  /** ☠️ A mutação A3 do evaluator: `>= 2` virando `>= 3`. */
+  it("DUAS pagas na mesma fatura: a frase diz que foi paga duas vezes", () => {
+    const t = frase([
+      linha({ kind: "SUCESSO", ocorridoEm: T("2026-08-01T13:00:00Z") }),
+      linha({ kind: "SUCESSO", ocorridoEm: T("2026-08-01T13:02:00Z") }),
+    ]);
+
+    expect(t).toMatch(/Esta fatura foi paga 2 vezes/);
+    expect(t, "caiu no ramo do estorno solto").not.toMatch(/Só há estorno registrado/);
+  });
+
+  it("uma paga sem falha: aprovada na primeira tentativa", () => {
+    expect(frase([linha({ kind: "SUCESSO" })])).toMatch(/aprovada na primeira tentativa/);
+  });
+
+  it("uma paga com falhas: uma cobrança e N tentativas", () => {
+    const t = frase([
+      linha({ kind: "FALHA", failureCode: "card_declined" }),
+      linha({ kind: "SUCESSO" }),
+    ]);
+
+    expect(t).toMatch(/Houve UMA cobrança e 2 tentativas/);
+  });
+
+  it("só falhas: nenhum valor debitado", () => {
+    expect(frase([linha({ kind: "FALHA", failureCode: "card_declined" })])).toMatch(
+      /NENHUM valor foi debitado/,
+    );
+  });
+
+  /** O ramo que a mutação sequestrava — ele existe e tem caso próprio. */
+  it("só estorno no grupo: a cobrança original é anterior ao início do registro", () => {
+    const t = frase([linha({ kind: "ESTORNO", stripeInvoiceId: "in_antiga" })]);
+
+    expect(t).toMatch(/Só há estorno registrado aqui/);
+  });
+
+  it("o estorno é contado na frase de qualquer ramo", () => {
+    const t = frase([
+      linha({ kind: "SUCESSO", ocorridoEm: T("2026-08-01T13:00:00Z") }),
+      linha({ kind: "ESTORNO", ocorridoEm: T("2026-08-03T13:00:00Z") }),
+    ]);
+
+    expect(t).toMatch(/Um estorno foi registrado/);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
  * Critérios 3 e 4 — o alerta, e a ausência dele
  * ══════════════════════════════════════════════════════════════════════════ */
 

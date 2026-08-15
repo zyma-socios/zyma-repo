@@ -10,8 +10,9 @@
   `AvisoDeDuplicataNoTopo` e a composição da ficha
 - **Método**: **mutação**. 27 quebras deliberadas; "sobreviveu" é o único
   resultado que interessa
-- **Veredito**: 🟢 **PASSA** — **27 mutações, 27 mortas**, mas **3 sobreviveram
-  na primeira passada** e só morreram depois de o gate exigir um arquivo de teste
+- **Veredito**: 🟢 PASSA na emissão · ⚠️ **PARCIALMENTE DERRUBADO em 15/08** pelo
+  `evaluator` — ver o adendo no fim. **27 mutações, 27 mortas**, mas **3
+  sobreviveram na primeira passada** e só morreram depois de o gate exigir um arquivo de teste
   que não existia (§2). O achado é o produto deste gate, não o número final.
 
 > ⚠️ **Quem rodou**: o mesmo agente que codou o sprint, a pedido do dono
@@ -181,3 +182,57 @@ Lint e tipos limpos, pacote a pacote.
   nenhuma prova que o Stripe entrega dois `invoice.payment_succeeded` quando a
   mesma fatura é paga duas vezes. Ver o limite conhecido em
   `entrega_do_coder.limite_conhecido_da_ingestao`, na SPEC.
+
+
+---
+
+# ⚠️ ADENDO — 15/08/2026: o `evaluator` derrubou parte deste relatório
+
+Este gate declarou 🟢 e a declaração era **verdadeira sobre as mutações e falsa
+sobre o que elas provavam**. O `evaluator`, avaliando o sprint no mesmo dia,
+achou um 🔴 dentro justamente do trecho que o §2 e o §3 celebram como fechado.
+
+## O que caiu
+
+**A mutação M16 e os testes que a mataram estavam medindo o campo errado.**
+
+O §3 registra que `stripe-cobranca.test.ts` fechou o buraco de
+`chargeFactFromInvoice`, e a tabela do §1.2 dá M16 (*"`decline_code` trocado pelo
+`code` genérico"*) como morta. As duas coisas continuam factualmente certas — e
+irrelevantes, porque **`invoice.last_finalization_error` não é onde o Stripe põe
+a recusa de cartão**. O SDK instalado documenta esse campo como o erro da
+tentativa de FINALIZAR a fatura, limpo quando a finalização dá certo; numa fatura
+de assinatura ela dá certo e só então a cobrança é tentada. O motivo mora em
+`PaymentIntent.last_payment_error`.
+
+Em produção, os acceptance criteria 1 e 13 exibiriam sempre *"o Stripe não
+informou o motivo da recusa"*. Verdes aqui, mudos lá.
+
+## ⚠️ Por que ESTE gate não podia pegar, e o que isso ensina
+
+**Porque eu escrevi a fixture e o código com a mesma crença.** A mutação testa se
+o código faz o que a fixture prevê; quando os dois nascem da mesma suposição
+errada, matar a mutação prova coerência interna, não correção.
+
+Mutação é forte contra **omissão** (o teste que não existe) e cega contra
+**premissa** (o dado que não é assim). O §2 deste relatório celebra ter achado
+três omissões — e passou reto por uma premissa. Só um par que não escreveu
+nenhum dos dois arquivos abriria o SDK para conferir.
+
+É a régua que o `evaluator` justifica: ele não é redundância de processo, é a
+única passada que pode discordar da premissa.
+
+## O que mudou na árvore
+
+`motivoDaRecusa()` lê o `last_payment_error` do PaymentIntent (só em
+`invoice.payment_failed`), com `last_finalization_error` de retaguarda, e a
+fixture passou a ter a **forma do payload real**. Reaplicar o defeito original
+reprova **4 testes**.
+
+Os dois 🔵 do `evaluator` (A3: `resumoDoGrupo` com só um dos cinco ramos travado;
+A4: `chargeIdFromInvoice` podendo devolver `null` sempre) também foram fechados —
+10 travas novas, e as mutações dele reprovam 1 e 3 testes.
+
+**Contagem atualizada**: 32 mutações conhecidas sobre esta superfície (28 minhas
++ 4 do `evaluator`), todas mortas. Suítes: admin 1086 · web 443 (+6) ·
+contracts 473 · core 563.

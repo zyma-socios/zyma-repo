@@ -844,7 +844,7 @@ novos desta leitura:
 O `.json` é canônico para a lista inteira (`acceptance_criteria`,
 `origem_dos_criterios`, `criterios_que_a_arvore_atual_NAO_satisfaz`).
 
-### Sprint 14 — Histórico de cobrança do cliente  `risco: ALTO` `pré-req: 9 done` · **review**
+### Sprint 14 — Histórico de cobrança do cliente  `risco: ALTO` `pré-req: 9 done` · **review** (achados do `evaluator` fechados em 15/08)
 
 Responder "fui cobrado duas vezes" sem abrir o Stripe.
 
@@ -921,6 +921,35 @@ guarda-se o código do Stripe e mostra-se a frase em pt-BR.
 Veredito: 🟢 features · 🟡 falhas · 🟡 segurança · 🟡 design · 🟡 acessibilidade ·
 🟢 docs. **Nenhum 🔴.** ⚠️ Rodados pelo mesmo agente que codou, a pedido do dono,
 e os seis declaram isso.
+
+> 🔴 **O `evaluator` DEVOLVEU o sprint em 15/08/2026 — e o achado dele era real.**
+> Os seis gates tinham artefato e nenhum vermelho; 13 dos 14 critérios passaram
+> por execução independente dele (duas sondas próprias: 15 cenários de render + 8
+> do webhook com dublê próprio) e nove mutações fora da lista das 28 acharam
+> **dois sobreviventes**. O que bloqueou foi outra coisa: **a recusa era lida de
+> `invoice.last_finalization_error`**, que o SDK documenta como erro de
+> **finalização** da fatura — não é onde o Stripe põe a recusa de cartão de um
+> `invoice.payment_failed`. Em produção, os critérios **1 e 13** exibiriam sempre
+> "o Stripe não informou o motivo" e nunca guardariam o código para escalar, sem
+> nada ficar vermelho.
+>
+> ⚠️ **E o conserto de verdade foi a FIXTURE.** Os 19 testes que o gate de
+> features exigiu confirmavam a SUPOSIÇÃO de quem escreveu código e fixture
+> juntos — payload construído à mão com o campo que o código esperava. Foi
+> preciso alguém de FORA ler o SDK. É o argumento mais forte desta sessão a favor
+> de o `evaluator` não ser quem codou.
+>
+> ✅ **Os quatro achados foram fechados no mesmo dia** (**A1** 🔴, **A2** 🟡,
+> **A3** e **A4** 🔵), e as quatro mutações do `evaluator` foram reaplicadas e
+> **as quatro reprovam** agora. Detalhe em `sprints[14].avaliacao_do_evaluator`
+> e na `resposta_do_coder_a_avaliacao`, no `.json`. O sprint voltou para
+> `review`.
+>
+> ⚠️ **O que NÃO foi fechado**, e continua registrado: os critérios **8 e 9**
+> (isolamento por sonda e muros de escrita) seguem com a execução do CODER como
+> prova — o `evaluator` auditou o instrumento e o aprovou, mas a sessão dele
+> estava sem rede e ele não pôde reexecutar. É prova pendente de par
+> independente, não conserto pendente.
 
 **Três achados mudaram o código**, e é o que os gates entregaram de mais valioso:
 

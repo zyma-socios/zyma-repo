@@ -527,7 +527,16 @@ export class StripePaymentAdapter implements PaymentPort {
          * uma tentativa que falhou há três dias devolveria `paid`, e a linha que
          * explica os dois lançamentos no cartão do cliente sumiria.
          */
-        cobranca: chargeFactFromInvoice(invoice, event.type),
+        /*
+         * ⚠️ A RECUSA EXIGE UMA LEITURA A MAIS, E SÓ NA FALHA. Ver
+         * `motivoDaRecusa` — o payload da fatura NÃO carrega o motivo do
+         * cartão ter sido recusado.
+         */
+        cobranca: chargeFactFromInvoice(
+          invoice,
+          event.type,
+          event.type === "invoice.payment_failed" ? await this.motivoDaRecusa(invoice) : null,
+        ),
       };
     }
 
@@ -576,6 +585,73 @@ export class StripePaymentAdapter implements PaymentPort {
       subscription: await snapshotFromSubscription(sub, this.resolvePriceRef),
       cobranca: null,
     };
+  }
+
+  /**
+   * POR QUE O CARTÃO FOI RECUSADO — e por que isso custa uma leitura a mais.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ⚠️ ACHADO 🔴 DO `evaluator` (15/08/2026). A PRIMEIRA VERSÃO LIA O CAMPO ERRADO.
+   *
+   * Ela usava `invoice.last_finalization_error`, e o SDK é explícito sobre o que
+   * esse campo é: *"o erro encontrado na tentativa anterior de FINALIZAR a
+   * fatura — limpo quando a fatura finaliza com sucesso"*. Recusa de cartão não
+   * é falha de finalização: a fatura de assinatura **finaliza bem** e só então a
+   * cobrança é tentada. Em `invoice.payment_failed` aquele campo vem NULO.
+   *
+   * Consequência do defeito, se tivesse ido a produção: toda tentativa recusada
+   * mostraria "O Stripe não informou o motivo da recusa", o código cru nunca
+   * seria guardado, e o mapa `MOTIVO_DE_RECUSA` (21 entradas) mais o insumo do
+   * sprint 15 virariam código morto. Os acceptance criteria 1 e 13 ficariam
+   * verdes em teste e MUDOS em produção.
+   *
+   * ⚠️ E os 19 testes não pegaram porque a FIXTURE foi escrita a partir da mesma
+   * crença errada do código. Teste que constrói o payload à mão confirma a
+   * SUPOSIÇÃO de quem o escreveu, não o comportamento do Stripe. É por isso que
+   * a fixture de `stripe-cobranca.test.ts` agora carrega as duas formas.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O CAMINHO CERTO, E O CUSTO DELE
+   *
+   * O motivo mora em `PaymentIntent.last_payment_error` (`decline_code`, `code`,
+   * `message`), e o PaymentIntent não vem expandido no payload do webhook — só o
+   * id. Então é UMA leitura a mais, e ela acontece **somente em
+   * `invoice.payment_failed`**: sucesso não tem motivo de recusa, e falha é rara
+   * por natureza. Mesma forma da leitura que o estorno já faz.
+   *
+   * ⚠️ FALHAR AQUI NÃO PODE CUSTAR A LINHA. Se a leitura do PaymentIntent cair,
+   * a cobrança ainda tem de ser gravada — perder o MOTIVO degrada a tela (ela
+   * diz que o Stripe não informou); perder a LINHA apaga o fato de que houve
+   * tentativa, e é ela que explica o lançamento que o cliente está vendo no
+   * cartão. Por isso o `catch` devolve o que der: o `last_finalization_error`,
+   * que continua sendo o campo certo quando a falha foi mesmo de finalização
+   * (erro de imposto, dado fiscal faltando), ou nada.
+   */
+  private async motivoDaRecusa(invoice: Stripe.Invoice): Promise<RecusaDoStripe | null> {
+    const daFinalizacao = finalizationErrorOf(invoice);
+    const pi = paymentIntentIdFromInvoice(invoice);
+    if (!pi) return daFinalizacao;
+
+    try {
+      const intent = await this.stripe.paymentIntents.retrieve(pi);
+      const erro = intent.last_payment_error;
+      if (!erro) return daFinalizacao;
+      return {
+        // `decline_code` é mais específico que `code` (`insufficient_funds` vs.
+        // `card_declined`), e é ele que muda a conversa com o cliente.
+        code: erro.decline_code ?? erro.code ?? null,
+        message: erro.message ?? null,
+        /** O `ch_...` da tentativa — o payload da fatura recusada não o traz. */
+        chargeId: idDe(intent.latest_charge),
+      };
+    } catch {
+      /*
+       * Sem `captureIssue` aqui de propósito: `packages/core` é a camada
+       * portável e não conhece observabilidade. Quem perde é a FRASE, não o
+       * fato — e a tela já sabe dizer que não soube o motivo.
+       */
+      return daFinalizacao;
+    }
   }
 
   private async retrieveInvoice(id: string): Promise<Stripe.Invoice> {
@@ -698,14 +774,73 @@ function servicePeriodOf(invoice: Stripe.Invoice): {
  */
 function chargeIdFromInvoice(invoice: Stripe.Invoice): string | null {
   const legacy = (invoice as Stripe.Invoice & { charge?: string | { id: string } | null }).charge;
-  if (legacy) return typeof legacy === "string" ? legacy : legacy.id;
-  const pagamento = (
+  if (legacy) return idDe(legacy);
+  const pagamento = pagamentoDaFatura(invoice)?.charge;
+  return pagamento ? idDe(pagamento) : null;
+}
+
+/** Id de um campo que o Stripe alterna entre string e objeto expandido. */
+function idDe(ref: string | { id: string } | null | undefined): string | null {
+  if (!ref) return null;
+  return typeof ref === "string" ? ref : ref.id;
+}
+
+/** O primeiro `InvoicePayment` do payload — onde moram o charge e o PI. */
+function pagamentoDaFatura(
+  invoice: Stripe.Invoice,
+): { charge?: string | { id: string } | null; payment_intent?: string | { id: string } | null } | null {
+  return (
+    (
+      invoice as Stripe.Invoice & {
+        payments?: {
+          data?: {
+            payment?: {
+              charge?: string | { id: string } | null;
+              payment_intent?: string | { id: string } | null;
+            };
+          }[];
+        };
+      }
+    ).payments?.data?.[0]?.payment ?? null
+  );
+}
+
+/**
+ * O PaymentIntent da fatura. Formato atual (`payments[].payment.payment_intent`)
+ * e o legado (`invoice.payment_intent`), na mesma disciplina do
+ * `subscriptionIdFromInvoice`.
+ */
+function paymentIntentIdFromInvoice(invoice: Stripe.Invoice): string | null {
+  const legacy = (
+    invoice as Stripe.Invoice & { payment_intent?: string | { id: string } | null }
+  ).payment_intent;
+  if (legacy) return idDe(legacy);
+  return idDe(pagamentoDaFatura(invoice)?.payment_intent);
+}
+
+/** A recusa já normalizada, venha ela do PaymentIntent ou da finalização. */
+interface RecusaDoStripe {
+  code: string | null;
+  message: string | null;
+  /** `ch_...` da tentativa, quando o PaymentIntent o entrega. */
+  chargeId?: string | null;
+}
+
+/**
+ * O erro de FINALIZAÇÃO da fatura — imposto, dado fiscal faltando, etc.
+ *
+ * ⚠️ Ele NÃO é a recusa do cartão (foi confundir os dois que gerou o 🔴 do
+ * `evaluator`), mas continua sendo um motivo de falha legítimo e é o único que
+ * existe quando a fatura nem chegou a ser cobrada. Fica como retaguarda.
+ */
+function finalizationErrorOf(invoice: Stripe.Invoice): RecusaDoStripe | null {
+  const e = (
     invoice as Stripe.Invoice & {
-      payments?: { data?: { payment?: { charge?: string | { id: string } | null } }[] };
+      last_finalization_error?: { code?: string; decline_code?: string; message?: string } | null;
     }
-  ).payments?.data?.[0]?.payment?.charge;
-  if (pagamento) return typeof pagamento === "string" ? pagamento : pagamento.id;
-  return null;
+  ).last_finalization_error;
+  if (!e) return null;
+  return { code: e.decline_code ?? e.code ?? null, message: e.message ?? null };
 }
 
 /**
@@ -720,14 +855,14 @@ function chargeIdFromInvoice(invoice: Stripe.Invoice): string | null {
 function chargeFactFromInvoice(
   invoice: Stripe.Invoice,
   tipo: "invoice.payment_succeeded" | "invoice.payment_failed",
+  /**
+   * A recusa JÁ RESOLVIDA por `motivoDaRecusa` — que é assíncrona, porque o
+   * motivo mora no PaymentIntent e ele não vem no payload. `null` no sucesso.
+   */
+  recusa: RecusaDoStripe | null,
 ): BillingChargeFact {
   const sucesso = tipo === "invoice.payment_succeeded";
   const { periodStart, periodEnd } = servicePeriodOf(invoice);
-  const recusa = (
-    invoice as Stripe.Invoice & {
-      last_finalization_error?: { code?: string; decline_code?: string; message?: string } | null;
-    }
-  ).last_finalization_error;
 
   /*
    * ⚠️ OS `??` NÃO SÃO DESLEIXO — SÃO A ESCOLHA DE NÃO PERDER O EVENTO INTEIRO.
@@ -746,15 +881,15 @@ function chargeFactFromInvoice(
     amountCents: (sucesso ? invoice.amount_paid : invoice.amount_due) ?? 0,
     currency: invoice.currency ?? "brl",
     stripeInvoiceId: invoice.id ?? null,
-    stripeChargeId: chargeIdFromInvoice(invoice),
+    /*
+     * ⚠️ O `ch_...` da FALHA só existe no PaymentIntent. Numa fatura recusada o
+     * payload não traz charge nenhum — e é por ele que o estorno reencontra a
+     * cobrança quando o evento do estorno chega sem a fatura.
+     */
+    stripeChargeId: chargeIdFromInvoice(invoice) ?? recusa?.chargeId ?? null,
     periodStart,
     periodEnd,
-    /*
-     * O `decline_code` é mais específico que o `code` (`insufficient_funds` vs.
-     * `card_declined`) e é ele que o suporte precisa: "o banco recusou" e "não
-     * tem limite" levam a conversas diferentes com o cliente.
-     */
-    failureCode: sucesso ? null : (recusa?.decline_code ?? recusa?.code ?? null),
+    failureCode: sucesso ? null : (recusa?.code ?? null),
     failureMessage: sucesso ? null : (recusa?.message ?? null),
   };
 }

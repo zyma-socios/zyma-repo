@@ -49,12 +49,19 @@ function makeAdapter(stubs: {
   subscriptionRetrieve?: (...a: unknown[]) => Promise<unknown>;
   invoiceRetrieve?: (...a: unknown[]) => Promise<unknown>;
   invoicePaymentsList?: (...a: unknown[]) => Promise<unknown>;
+  paymentIntentRetrieve?: (...a: unknown[]) => Promise<unknown>;
 } = {}) {
   const client = new Stripe("sk_test_fake");
   const subs = client.subscriptions as unknown as Record<string, unknown>;
   const invoices = client.invoices as unknown as Record<string, unknown>;
   const pagamentos = client.invoicePayments as unknown as Record<string, unknown>;
+  const intents = client.paymentIntents as unknown as Record<string, unknown>;
   subs.retrieve = stubs.subscriptionRetrieve ?? (async () => assinatura());
+  intents.retrieve =
+    stubs.paymentIntentRetrieve ??
+    (async () => {
+      throw new Error("nenhum PaymentIntent armado neste teste");
+    });
   if (stubs.invoiceRetrieve) invoices.retrieve = stubs.invoiceRetrieve;
   if (stubs.invoicePaymentsList) pagamentos.list = stubs.invoicePaymentsList;
   return new StripePaymentAdapter({
@@ -90,9 +97,17 @@ const assinatura = (over: Record<string, unknown> = {}) => ({
 });
 
 /**
- * Uma fatura como o Stripe a entrega no payload do webhook. `amount_paid` e
- * `amount_due` são CAMPOS DIFERENTES e é o par deles que a M15 mostrou valer
- * um teste: numa fatura recusada, `amount_paid` é ZERO.
+ * Uma fatura como o Stripe a entrega no payload do webhook.
+ *
+ * ⚠️ ELA CARREGA `payments[].payment.payment_intent`, E ISSO É O CONSERTO DO 🔴.
+ *
+ * A versão anterior desta fixture punha o motivo da recusa em
+ * `last_finalization_error` — o mesmo campo que o código lia. Os 19 testes
+ * confirmavam a SUPOSIÇÃO de quem escreveu os dois, não o comportamento do
+ * Stripe: numa fatura de assinatura a finalização dá certo e o campo vem NULO;
+ * a recusa do cartão mora no `last_payment_error` do PaymentIntent.
+ *
+ * Teste que constrói o payload à mão só vale se a forma do payload for a real.
  */
 const fatura = (over: Record<string, unknown> = {}) => ({
   id: "in_agosto",
@@ -101,7 +116,18 @@ const fatura = (over: Record<string, unknown> = {}) => ({
   amount_paid: 24_900,
   amount_due: 24_900,
   subscription: "sub_123",
+  payments: { data: [{ payment: { type: "payment_intent", payment_intent: "pi_1" } }] },
   lines: { data: [{ period: { start: AGOSTO.inicio, end: AGOSTO.fim } }] },
+  ...over,
+});
+
+/** O PaymentIntent de uma tentativa RECUSADA — onde o motivo de verdade vive. */
+const intentRecusado = (erro: Record<string, unknown> | null, over: Record<string, unknown> = {}) => ({
+  id: "pi_1",
+  object: "payment_intent",
+  status: "requires_payment_method",
+  latest_charge: "ch_falha",
+  last_payment_error: erro,
   ...over,
 });
 
@@ -182,70 +208,226 @@ describe("invoice.payment_succeeded → SUCESSO", () => {
  * ══════════════════════════════════════════════════════════════════════════ */
 
 describe("invoice.payment_failed → FALHA", () => {
+  /** O adapter com o PaymentIntent que carrega a recusa. */
+  const comRecusa = (erro: Record<string, unknown> | null, intentOver: Record<string, unknown> = {}) =>
+    makeAdapter({ paymentIntentRetrieve: async () => intentRecusado(erro, intentOver) });
+
+  const recusada = (over: Record<string, unknown> = {}) =>
+    fatura({ amount_paid: 0, amount_due: 24_900, ...over });
+
   /**
    * ☠️ M15, o lado que importa. `amount_paid` numa fatura recusada é ZERO — e
    * uma tentativa recusada registrada com R$ 0,00 responde "não foi cobrado
    * nada" a quem está vendo uma autorização de R$ 249 pendente no cartão.
    */
   it("o valor da FALHA é o que se TENTOU cobrar (`amount_due`), nunca o zero de `amount_paid`", async () => {
-    const e = await entregar(
-      makeAdapter(),
-      "invoice.payment_failed",
-      fatura({ amount_paid: 0, amount_due: 24_900 }),
-    );
+    const e = await entregar(comRecusa(null), "invoice.payment_failed", recusada());
 
     expect(e.cobranca).toMatchObject({ kind: "FALHA", amountCents: 24_900 });
   });
 
   /**
-   * ☠️ M16 — `decline_code` é mais específico que `code`, e a diferença muda a
-   * conversa com o cliente: "o banco recusou" e "não tem limite" levam a
-   * respostas diferentes. Guardar o genérico quando o específico existe joga
-   * fora exatamente a informação que o suporte usa.
+   * ☠️☠️ O ACHADO 🔴 DO `evaluator` (15/08/2026), e a razão de esta fixture ter
+   * sido reescrita.
+   *
+   * O motivo da recusa mora em `PaymentIntent.last_payment_error` — NÃO em
+   * `invoice.last_finalization_error`, que é o erro de FINALIZAÇÃO e vem nulo
+   * numa fatura de assinatura (ela finaliza bem e só então é cobrada).
+   *
+   * A fatura aqui NÃO tem `last_finalization_error` nenhum, de propósito: é a
+   * forma do payload real. Com o código antigo este teste devolve `null` e
+   * reprova.
    */
-  it("guarda o `decline_code` específico quando ele existe, não o `code` genérico", async () => {
+  it("a recusa vem do `last_payment_error` do PaymentIntent, não da fatura", async () => {
     const e = await entregar(
-      makeAdapter(),
-      "invoice.payment_failed",
-      fatura({
-        amount_paid: 0,
-        last_finalization_error: {
-          code: "card_declined",
-          decline_code: "insufficient_funds",
-          message: "Your card has insufficient funds.",
-        },
+      comRecusa({
+        code: "card_declined",
+        decline_code: "insufficient_funds",
+        message: "Your card has insufficient funds.",
       }),
+      "invoice.payment_failed",
+      recusada(),
     );
 
     expect(e.cobranca!.failureCode).toBe("insufficient_funds");
     expect(e.cobranca!.failureMessage).toBe("Your card has insufficient funds.");
   });
 
+  /**
+   * ☠️ M16 — `decline_code` é mais específico que `code`, e a diferença muda a
+   * conversa: "o banco recusou" e "não tem limite" levam a respostas diferentes.
+   */
+  it("prefere o `decline_code` específico ao `code` genérico", async () => {
+    const e = await entregar(
+      comRecusa({ code: "card_declined", decline_code: "expired_card" }),
+      "invoice.payment_failed",
+      recusada(),
+    );
+
+    expect(e.cobranca!.failureCode).toBe("expired_card");
+  });
+
   it("sem `decline_code`, cai no `code` — melhor o genérico que nenhum", async () => {
     const e = await entregar(
-      makeAdapter(),
+      comRecusa({ code: "processing_error" }),
       "invoice.payment_failed",
-      fatura({ amount_paid: 0, last_finalization_error: { code: "processing_error" } }),
+      recusada(),
     );
 
     expect(e.cobranca!.failureCode).toBe("processing_error");
   });
 
-  it("sem erro nenhum no payload, o código é `null` e a tela é que diz que não sabe", async () => {
-    const e = await entregar(makeAdapter(), "invoice.payment_failed", fatura({ amount_paid: 0 }));
+  /**
+   * ⚠️ O `ch_...` da FALHA só existe no PaymentIntent — o payload de uma fatura
+   * recusada não traz charge nenhum. É por ele que o estorno reencontra a
+   * cobrança quando o evento do estorno chega sem a fatura.
+   */
+  it("o charge da tentativa vem do `latest_charge` do PaymentIntent", async () => {
+    const e = await entregar(
+      comRecusa({ code: "card_declined" }),
+      "invoice.payment_failed",
+      recusada(),
+    );
+
+    expect(e.cobranca!.stripeChargeId).toBe("ch_falha");
+  });
+
+  /**
+   * O erro de FINALIZAÇÃO continua sendo um motivo legítimo — imposto, dado
+   * fiscal faltando — e é o ÚNICO que existe quando a fatura nem chegou a ser
+   * cobrada. Fica como retaguarda, não como fonte principal.
+   */
+  it("sem PaymentIntent, cai no erro de FINALIZAÇÃO da fatura", async () => {
+    const e = await entregar(
+      makeAdapter(),
+      "invoice.payment_failed",
+      recusada({
+        payments: { data: [] },
+        last_finalization_error: { code: "tax_id_invalid", message: "Invalid tax ID." },
+      }),
+    );
+
+    expect(e.cobranca!.failureCode).toBe("tax_id_invalid");
+    expect(e.cobranca!.failureMessage).toBe("Invalid tax ID.");
+  });
+
+  /**
+   * ☠️ PERDER O MOTIVO NÃO PODE CUSTAR A LINHA. Se a leitura do PaymentIntent
+   * cair (Stripe fora do ar, rede), a cobrança ainda tem de ser gravada: sem ela
+   * some o fato de que houve tentativa, e é ele que explica o lançamento que o
+   * cliente está vendo no cartão.
+   */
+  it("PaymentIntent inacessível degrada o MOTIVO, nunca a linha", async () => {
+    const adapter = makeAdapter({
+      paymentIntentRetrieve: async () => {
+        throw new Error("connect ETIMEDOUT");
+      },
+    });
+
+    const e = await entregar(adapter, "invoice.payment_failed", recusada());
+
+    expect(e.cobranca).toMatchObject({ kind: "FALHA", amountCents: 24_900 });
+    expect(e.cobranca!.failureCode).toBeNull();
+  });
+
+  it("e nesse caso o erro de finalização, se houver, ainda é aproveitado", async () => {
+    const adapter = makeAdapter({
+      paymentIntentRetrieve: async () => {
+        throw new Error("connect ETIMEDOUT");
+      },
+    });
+
+    const e = await entregar(
+      adapter,
+      "invoice.payment_failed",
+      recusada({ last_finalization_error: { code: "tax_id_invalid" } }),
+    );
+
+    expect(e.cobranca!.failureCode).toBe("tax_id_invalid");
+  });
+
+  it("PaymentIntent sem erro nenhum: o código é `null` e a tela é que diz que não sabe", async () => {
+    const e = await entregar(comRecusa(null), "invoice.payment_failed", recusada());
 
     expect(e.cobranca!.failureCode).toBeNull();
     expect(e.cobranca!.failureMessage).toBeNull();
   });
 
-  it("sucesso NUNCA carrega motivo de recusa, mesmo com o campo presente no payload", async () => {
+  /**
+   * ⚠️ SUCESSO NÃO PAGA A LEITURA A MAIS. A recusa só é buscada em
+   * `invoice.payment_failed` — uma fatura paga não tem motivo de recusa, e
+   * cobrar um `paymentIntents.retrieve` de todo pagamento bem-sucedido seria uma
+   * chamada de API por cobrança do produto inteiro.
+   */
+  it("o sucesso NÃO lê o PaymentIntent, e nunca carrega motivo de recusa", async () => {
+    let leu = false;
+    const adapter = makeAdapter({
+      paymentIntentRetrieve: async () => {
+        leu = true;
+        return intentRecusado({ code: "card_declined" });
+      },
+    });
+
     const e = await entregar(
-      makeAdapter(),
+      adapter,
       "invoice.payment_succeeded",
       fatura({ last_finalization_error: { decline_code: "insufficient_funds" } }),
     );
 
+    expect(leu).toBe(false);
     expect(e.cobranca!.failureCode).toBeNull();
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * O `ch_...` DA FATURA — achado 🔵 A4 do `evaluator` (15/08/2026)
+ *
+ * `chargeIdFromInvoice` devolvendo SEMPRE `null` passava nos 554 testes do core:
+ * nada afirmava que o charge era extraído. Ele não é chave de nada, mas é por
+ * ele que o estorno reencontra a cobrança quando o evento do estorno chega sem a
+ * fatura — sem ele, a duplicata já estornada volta a dizer "estorne", que é o
+ * segundo erro que a D74 existe para impedir.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("o charge da fatura é extraído das três formas", () => {
+  it("forma LEGADA (`invoice.charge`)", async () => {
+    const e = await entregar(
+      makeAdapter(),
+      "invoice.payment_succeeded",
+      fatura({ charge: "ch_legado" }),
+    );
+
+    expect(e.cobranca!.stripeChargeId).toBe("ch_legado");
+  });
+
+  it("forma ATUAL (`payments[].payment.charge`)", async () => {
+    const e = await entregar(
+      makeAdapter(),
+      "invoice.payment_succeeded",
+      fatura({ payments: { data: [{ payment: { type: "charge", charge: "ch_atual" } }] } }),
+    );
+
+    expect(e.cobranca!.stripeChargeId).toBe("ch_atual");
+  });
+
+  it("expandido (objeto em vez de id)", async () => {
+    const e = await entregar(
+      makeAdapter(),
+      "invoice.payment_succeeded",
+      fatura({ charge: { id: "ch_expandido", object: "charge" } }),
+    );
+
+    expect(e.cobranca!.stripeChargeId).toBe("ch_expandido");
+  });
+
+  it("sem charge nenhum no payload de SUCESSO: `null`, sem inventar", async () => {
+    const e = await entregar(
+      makeAdapter(),
+      "invoice.payment_succeeded",
+      fatura({ payments: { data: [] } }),
+    );
+
+    expect(e.cobranca!.stripeChargeId).toBeNull();
   });
 });
 

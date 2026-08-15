@@ -1,6 +1,8 @@
 import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { classificarCobrancas, type CobrancaLinha } from "@repo/contracts";
 import {
   AvisoDeDuplicataNoTopo,
@@ -29,15 +31,30 @@ import type { HistoricoDeCobrancaDoCliente } from "@/lib/business-data-access";
  * ficha, não há abas, não há `PageHeader`. Ela responde "este bloco está legível
  * e acessível", e não "a ficha inteira está". A segunda continua exigindo sessão.
  *
- * Roda sob demanda (arquivo `.gate.`, fora do padrão do `vitest run`):
- *   pnpm --filter admin exec vitest run test/cobrancas-bancada.gate.test.tsx
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ELE RODA NA SUÍTE PADRÃO, E O DOCBLOCK JÁ AFIRMOU O CONTRÁRIO
+ *
+ * A primeira versão dizia "roda sob demanda, fora do padrão do `vitest run`".
+ * Era **falso**: o `include` do `vitest.config.ts` do admin é
+ * `test/**\/*.test.tsx`, e `cobrancas-bancada.gate.test.tsx` casa — ele rodou nas
+ * 1080 desde o primeiro dia. Pior, escrevia num caminho ABSOLUTO com o id da
+ * sessão que o escreveu: em outra máquina a suíte inteira do admin quebrava com
+ * `ENOENT`. Achado do `evaluator` (15/08/2026).
+ *
+ * Duas correções, e a segunda é a que importa:
+ *   · a saída vai para `os.tmpdir()`, que existe em qualquer máquina;
+ *   · ele passou a AFIRMAR alguma coisa. Um "teste" cujo corpo só tem efeito
+ *     colateral não pode reprovar — ficaria verde com a bancada vazia, que é o
+ *     mesmo formato de defeito que este sprint perseguiu a sessão inteira.
+ *
+ * O caminho da saída é impresso na execução, para o gate saber onde ler.
  */
 
 afterEach(cleanup);
 
 const T = (iso: string) => new Date(iso);
-const SAIDA =
-  "C:/Users/fabio/AppData/Local/Temp/claude/C--Users-fabio-dev-medicine/6586ae61-4126-476a-8ae9-f270292e3402/scratchpad";
+/** `os.tmpdir()`: existe em qualquer máquina, e não polui o repositório. */
+const SAIDA = join(tmpdir(), "zyma-bancada-cobrancas.html");
 
 let seq = 0;
 function linha(over: Partial<CobrancaLinha> = {}): CobrancaLinha {
@@ -116,8 +133,8 @@ const CENARIOS: { id: string; titulo: string; no: () => React.ReactElement }[] =
   },
 ];
 
-describe("bancada", () => {
-  it("despeja a marcação real dos quatro cenários", () => {
+describe("bancada dos gates de UI", () => {
+  it("despeja a marcação real dos quatro cenários — e ela não pode sair vazia", () => {
     const partes: string[] = [];
     for (const c of CENARIOS) {
       const { container } = render(<div className="flex flex-col gap-4">{c.no()}</div>);
@@ -127,6 +144,26 @@ describe("bancada", () => {
       );
       cleanup();
     }
-    writeFileSync(`${SAIDA}/cobrancas-cenarios.html`, partes.join("\n"), "utf8");
+    const html = partes.join("\n");
+    writeFileSync(SAIDA, html, "utf8");
+
+    /*
+      ⚠️ AS AFIRMAÇÕES SÃO O QUE FAZ DISTO UM TESTE.
+
+      Sem elas a bancada ficaria verde despejando marcação vazia — e os gates de
+      design e acessibilidade teriam medido contraste de uma página em branco,
+      relatando aprovação sobre nada. É a mesma forma do defeito que este sprint
+      perseguiu a sessão inteira: o artefato existe, ninguém confere que ele tem
+      conteúdo.
+    */
+    for (const c of CENARIOS) expect(html, c.id).toContain(`data-cenario="${c.id}"`);
+    expect(html).toContain("Paga");
+    expect(html).toContain("Recusada");
+    expect(html).toContain("Estornada");
+    expect(html).toMatch(/Houve UMA cobrança e 3 tentativas/);
+    // Três: os dois da cena "duplicata" (topo + bloco) e o da "estornada".
+    expect(html.match(/role="alert"/g) ?? []).toHaveLength(3);
+
+    console.log(`[bancada] marcação em ${SAIDA}`);
   });
 });
