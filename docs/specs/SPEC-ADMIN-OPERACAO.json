@@ -2982,7 +2982,9 @@
         "mutacao": "As 14 provas foram verificadas uma a uma por um harness que remove o trecho do arquivo e roda: 14 de 14 morreram. Mais três mutações precisas (a entrada da lista de eventos, os dois `redirect`) e a mutação do evaluator para o B339.",
         "achados_no_caminho": "Duas fraquezas da MESMA família — trava que prova prosa em vez de código. (1) A prova de `/ajustes/cobranca` apontava para `app-context.ts`, onde a string só existe num docblock; o `redirect` real mora em `billing.ts`. (2) A de `charge.refunded` procurava no arquivo inteiro, onde ela aparece cinco vezes: tirar a entrada do `HANDLED_EVENTS` passava batido. Nasceu o campo `dentroDe`, que recorta o bloco antes de procurar.",
         "bugs_fechados": "B337, B338, B339, B340, B341 — abertos pelo evaluator na primeira volta.",
-        "pendencia_de_go_live": "Inscrever o endpoint de produção em `charge.refunded` — seção A2 do docs/CHECKLIST-LANCAMENTO.md."
+        "pendencia_de_go_live": "Inscrever o endpoint de produção em `charge.refunded` — seção A2 do docs/CHECKLIST-LANCAMENTO.md.",
+        "segunda_volta_do_evaluator": "Reprovado de novo em 16/08 com seis achados. Fechados: B343 (parcial — as afirmações que alcançam módulo importável viraram asserção de verdade, e o docblock parou de prometer garantia de comportamento), B344 (as duas provas que apontavam para prosa), B345 (o regex da ligação virou parse de AST — o evaluator o vencia com um comentário JSX), B346 (o diagnóstico de lentidão que eu INVENTEI: o sintoma virou coleta, porque a única lentidão medida nesta base é o B22 e a causa dele é round-trip × latência), B348 (o docblock que apontava para o arquivo apagado no mesmo commit) e B349 (a forma arrow do export). ABERTOS e fora do meu alcance: B347 (o texto da resposta de duplicata promete devolução e prazo — régua do dono), B350 partes 2 e 3 (rótulos reais da ficha nos passos de conferência) e B351.",
+        "achado_desmembrado": "⚠️ B351 — três mutações do evaluator passam no repositório INTEIRO, não só nas travas do playbook: matar o gate de assinatura, remover o descarte do áudio na recusa por franquia e inverter a decisão do feed ICS deixam web 445/445 verde. Não é achado do playbook: é cobertura do produto. O do áudio é o mais grave — é dado de paciente, e o descarte está escrito como intencional."
       },
       "avaliacao_do_evaluator": {
         "quando": "2026-08-16",
@@ -3032,7 +3034,73 @@
           "B342 🟡"
         ],
         "zero_conserto_feito_pelo_avaliador": "Nenhum arquivo do produto alterado. As 9 mutações foram restauradas de backup e a árvore conferida (`git diff --stat` limpo em `docs/`, `packages/core/`, `apps/admin/`). O que este avaliador escreveu: as seis linhas de B337–B342 em `docs/BUGS.md` e este bloco."
-      }
+      },
+      "avaliacao_do_evaluator_2a_rodada": {
+        "quando": "2026-08-17",
+        "por": "evaluator (2ª rodada)",
+        "commit_avaliado": "f3a4fc3, branch `dev`. ⚠️ O HEAD MUDOU DURANTE a avaliação: `19d6ed6` (bancada de medição da gaveta, 1 arquivo de teste, +60 linhas) entrou no meio. O delta é aditivo e não toca `playbook.ts`, a gaveta nem as duas travas — nenhum achado depende dele.",
+        "veredito": "🔴 REPROVADO — `progress` volta para `in_progress`. O bloqueio FORMAL é mecânico e é o mesmo da 1ª rodada em outra casa: o sprint entrou em `review` PELA SEGUNDA VEZ sem `acceptance_criteria`, e a REGRA 3 do AGENTS.md manda o evaluator devolver sem avaliar. O bloqueio de MÉRITO é que o mecanismo `provas` — o conserto central desta volta — não fecha o B337: ele trocou 'documento prova a si mesmo' por 'documento faz grep no fonte do produto', que é progresso real e continua cego a comportamento. ✅ O que PASSOU e não passava: o gate existe e é bom, o item 3 do escopo está CUMPRIDO, e o B339 foi consertado de verdade (a mutação da 1ª rodada agora reprova, reconferida).",
+        "o_que_caiu_desde_a_1a_rodada": [
+          "✅ GATE `sincronizar-docs` — `docs/gates/15-sincronizar-docs.md` existe, é substantivo e é honesto na seção 4 sobre o que NÃO mede (se o conteúdo está certo, se os sete sintomas são os mais comuns, se a gaveta é usável). O bloqueio formal da 1ª rodada CAIU. B342 fechado de verdade: o espelho `.md` agora diz `review` e descreve a entrega.",
+          "✅ ITEM 3 DO ESCOPO — CUMPRIDO. Os três argumentos da 1ª rodada caíram, conferidos um a um: (1) não é mais fragmento e sim um botão NOMEADO 'Playbook' que abre o roteiro inteiro; (2) não é mais condicional — `suporte/page.tsx:119` monta no `actions` do `PageHeader` e `suporte/[ticketId]/page.tsx:202` monta acima do `ReplyForm`, os dois sem guarda; (3) o remédio que a 1ª rodada declarou suficiente ('ponteiro na tela do CHAMADO, a primeira sozinha basta') foi o que se fez. ⚠️ `docs/README.md` e o mapa do `AGENTS.md` seguem sem citar o playbook — o gate registrou a recusa com argumento (duas audiências que não se cruzam), e como alternativa declarada não bloqueia.",
+          "✅ B339 — a varredura passou a ler `lib/actions/` inteiro com allowlist nomeada. Reexecutada a mutação da 1ª rodada (`export async function refundDuplicateCharge` em `suspension.ts`): REPROVA, nomeando arquivo e função. Resíduo em B349 (🔵, arrow const).",
+          "✅ A circularidade estrita foi fechada: há trava explícita de que nenhuma prova aponta para o próprio playbook, e de que todo sintoma tem ao menos uma prova."
+        ],
+        "o_que_bloqueia": [
+          "🔴 FORMAL — `acceptance_criteria` AUSENTE pela segunda vez. Conferido: `sprints[15]` tem 15 campos e nenhum deles é `acceptance_criteria`. A REGRA 3 do AGENTS.md ('evaluator que receber sprint sem critério devolve para in_progress sem avaliar') e a `convencao_de_avaliacao.criterio_de_aceite` desta SPEC são explícitas. A 1ª rodada já registrou o desvio e disse que na reabertura quem escreve os criteria é o `product-manager`; isso não foi feito. Este item sozinho bloqueia o `done`.",
+          "🟡 MÉRITO — B343: as 14 `provas` são `readFileSync` + `includes`. Seis mutações cirúrgicas (comportamento quebrado, literal preservado) deixam 26/26 verdes; TRÊS delas não acendem nada em lugar nenhum do repositório (`pnpm --filter web test` 445/445 verde com o gate de assinatura morto, o descarte de áudio removido e a decisão do feed ICS invertida).",
+          "🟡 MÉRITO — B345: a trava da ligação com as telas é regex de fonte e um comentário JSX a vence. Comentado o `<PlaybookSheet />` nas DUAS páginas, a suíte dá 9/9 verde com o playbook inalcançável no painel — isto é, o B340 reaberto sem nada acender. Só o `eslint --max-warnings 0` segura, por import órfão.",
+          "🟡 MÉRITO — B346: o diagnóstico de `sistema-lento` ('quase sempre o banco hiberna') não tem lastro e é contradito pelo B22, a única lentidão medida nesta base (round-trip × latência × queries sequenciais).",
+          "🟡 MÉRITO — B347: a resposta de 'Duplicata de verdade' compromete devolução e prazo com botão 'Copiar e adaptar', enquanto o mesmo sintoma diz que isso exige o dono e manda escalar.",
+          "🟡 B348: o B341 foi fechado pela metade — `cobrancas.tsx:435-442` segue apontando para uma tabela que não existe mais e para um arquivo de teste deletado neste commit."
+        ],
+        "mutacoes_executadas": {
+          "metodo": "8 mutações no total, aplicadas e restauradas de backup próprio (cópia para o scratchpad; nunca `git checkout --` sobre arquivo de produto). Árvore reconferida limpa ao fim: `git diff --stat` vazio. Baseline reconfirmada depois: `pnpm --filter admin test playbook` 36/36 (26 + 9 + 1 da bancada do 19d6ed6).",
+          "cirurgicas_que_as_provas_NAO_pegaram": [
+            "MUT-A — `event.type === \"charge.refunded_v2\"` em `stripe-payment.ts:551`, entrada intacta no `HANDLED_EVENTS`: provas VERDES. (core reprova, 7 falhas — trava do sprint 14.)",
+            "MUT-B — `if (false && !isSubscriptionActive(...)) redirect(\"/ajustes/cobranca\")` em `billing.ts:94`: provas VERDES e **web 445/445 VERDE**. Ninguém pega.",
+            "MUT-C — descarte do áudio removido do ramo de recusa por franquia (`worker/scribe/route.ts:95-97`), mantido o do `finally`: provas VERDES e **web 445/445 VERDE**. Ninguém pega. ⚠️ É uma afirmação de privacidade dita ao cliente.",
+            "MUT-D — valor `feed` de 'clínica suspensa' invertido para 'BLOQUEIA': provas VERDES e **web 445/445 VERDE**, inclusive o próprio `app-guard-cobertura` 7/7. Ninguém pega.",
+            "MUT-E — frase da hibernação invertida no RUNBOOK preservando o substring `dorme após`: prova VERDE afirmando o contrário do roteiro.",
+            "MUT-F — ramo `Houve UMA cobrança e` tornado inalcançável em `cobrancas.tsx:456`: provas VERDES. (admin reprova, 4 falhas — trava do sprint 14.)",
+            "MUT-G — `<PlaybookSheet />` comentado nas duas páginas: `playbook-na-tela` 9/9 VERDE. Só o lint pega."
+          ],
+          "mutacao_de_controle_que_MORREU": "`export async function refundDuplicateCharge` em `lib/actions/suspension.ts` — REPROVA com a mensagem certa. Confirma o conserto do B339. Já a forma `export const … = async () =>` passa (B349, 🔵: nenhuma action da casa usa arrow hoje)."
+        },
+        "itens_do_escopo": [
+          "ITEM 1 — o roteiro (conferir / responder / estornar / escalar): 🟡 PASSA COM RESSALVA. A forma está certa e é melhor que a da 1ª rodada. Os fatos conferidos contra o código batem: o áudio É descartado na recusa por franquia (`worker/scribe/route.ts:96`); `charge.refunded` ESTÁ no `HANDLED_EVENTS` e tem handler; o feed ICS REALMENTE passa com clínica suspensa (`app-guard-cobertura.test.ts:113-124`, `feed: \"passa — decisão declarada…\"`); 'Reativar clínica' existe (`suspension-dialog.tsx:468`). Ressalvas: B346 (lentidão) e B350 (rótulos de conferência que não existem na ficha).",
+          "ITEM 2 — suporte × dono: 🟡 PASSA COM RESSALVA. A divisão está escrita em todos os sete sintomas e a gaveta a mostra lado a lado ('Você resolve' / 'Precisa do dono'). A ressalva é o B347: a gaveta dá o mesmo gesto de copiar para a resposta que o próprio dado diz ser do dono, e a trava fixa essa indistinção em vez de a impedir.",
+          "ITEM 3 — onde o roteiro vive: ✅ PASSA. Ver `o_que_caiu_desde_a_1a_rodada`. ⚠️ Mas a GARANTIA de que continua vivendo lá é o B345 — hoje ela é regex de fonte vencível por comentário."
+        ],
+        "gates": {
+          "sincronizar-docs": "🟢 PASSA. `docs/gates/15-sincronizar-docs.md`, 86 linhas, com o que foi conciliado, o que não mudou e por quê, a divergência doc↔código que ele mesmo achou (o `gates_razao` dizia 'não há código') e uma seção 4 honesta sobre o que não mede. ⚠️ Duas coisas escaparam dele e viram B348 e B350 — a mais séria é o docblock de `cobrancas.tsx`, que ele declarou conciliado e não estava.",
+          "nota": "Nenhum outro gate é exigido por este sprint. `release: pos-beta` e `release` não é `true`, então o bloco de fechamento em full não se aplica."
+        },
+        "suposicoes_e_perguntas_cruzadas": "Nenhuma ASM/Q aberta afetando a entrega, reconferido: `decisoes_pendentes_do_dono` não tem nenhum item sem 'RESOLVIDA' (P20–P33 todas fechadas), e o `gaps_conhecidos` confirma em 15/08. Nada bloqueia por esse lado.",
+        "desvio_de_processo_registrado": "⚠️ SEGUNDA VEZ. O sprint voltou para `review` sem `acceptance_criteria`. A 1ª rodada avaliou assim por instrução explícita e registrou que o peso migrava inteiro para o julgamento; esta rodada faz o mesmo e registra que a base mecânica de aceite continua ausente. O item 3, que foi o mais discutível das duas voltas, é exatamente o que a 1ª rodada mandou nascer com resultado observável ('a pessoa que abre o chamado X chega ao roteiro em N passos') — ele foi cumprido, mas por julgamento, não por critério escrito.",
+        "achados_abertos": [
+          "B343 🟡",
+          "B344 🟡",
+          "B345 🟡",
+          "B346 🟡",
+          "B347 🟡",
+          "B348 🟡",
+          "B349 🔵",
+          "B350 🔵"
+        ],
+        "bugs_da_1a_rodada_reconferidos": "B337 parcial (a circularidade estrita morreu com o markdown; a família continua em B343/B344) · B338 fechado (não há mais tabela de markdown) · B339 FECHADO, mutação reexecutada e reprovando (resíduo 🔵 em B349) · B340 fechado (item 3), com a garantia fraca do B345 · B341 MEIO fechado → B348 · B342 fechado.",
+        "zero_conserto_feito_pelo_avaliador": "Nenhum arquivo de produto alterado. As 8 mutações foram restauradas de backup próprio e a árvore conferida (`git diff --stat` vazio). Único arquivo tocado além disto: `apps/admin/next-env.d.ts`, que o próprio `vitest`/Next reescreve ao rodar a suíte — restaurado. O que este avaliador escreveu: as oito linhas B343–B350 em `docs/BUGS.md` e este bloco."
+      },
+      "acceptance_criteria": [
+        "1. A gaveta ABRE pelo botão «Playbook», nas duas telas de suporte — a fila (`/suporte`) e o chamado (`/suporte/[ticketId]`). Observável: clicar no botão põe um `role=\"dialog\"` na tela com o título «Playbook técnico».",
+        "2. A gaveta FECHA por Esc e pelo botão de fechar, e o foco volta para o gatilho que a abriu.",
+        "3. O filtro de busca FUNCIONA: digitar um trecho do que o cliente diz reduz a lista aos sintomas que casam, e apagar devolve todos. Busca sem resultado NÃO devolve uma lista vazia muda — diz o que fazer (escalar).",
+        "4. Os guias FUNCIONAM: cada sintoma abre e mostra, na tela, os passos de conferência, as causas com o sinal que as distingue, a resposta pronta, a divisão suporte × dono e quando escalar. Nenhum sintoma chega à gaveta com bloco faltando.",
+        "5. Os botões de COPIAR funcionam: cada resposta tem um, ele escreve o texto na área de transferência e confirma na tela que copiou. Falha de permissão de clipboard não quebra a gaveta.",
+        "6. A UI está de acordo com o design system nas duas larguras. Medido no navegador com a folha COMPILADA do painel, não alegado: contraste do corpo, do aviso e da resposta acima de 4,5:1 nos DOIS temas; nenhum alvo de toque abaixo de 44px a 375px; nada transborda a gaveta; e a grade de duas colunas colapsa para uma no celular.",
+        "⚠️ O critério 6 é o que exige bancada. O painel vive atrás de login com 2FA e jsdom não faz layout — a prova é `playbook-bancada.gate.test.tsx` mais a folha compilada baixada do dev server, e o relatório precisa trazer os NÚMEROS, não a palavra 'ok'."
+      ],
+      "acceptance_criteria_origem": "Escritos pelo dono em 16/08/2026, depois de o evaluator devolver o sprint duas vezes por ausência deles: \"Critérios de Aceite é o ui do playbook funcionando em telas de desktop e design. Filtro de busca está funcionando, sheet está funcionando, e os guias de correção estarem funcionando, e os botões de copiar estarem funcionando.\" ⚠️ O critério 6 lê \"desktop e design\" como as DUAS larguras mais a conformidade com o design system — é a régua que o dono aplicou em todos os sprints anteriores (375px e o tema escuro sempre entraram), e reduzir a desktop deixaria de fora justamente a largura em que os três sócios abrem o painel."
     }
   ],
   "dividas_registradas": [

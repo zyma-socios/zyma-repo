@@ -112,6 +112,81 @@ describe("as provas do playbook batem com o código", () => {
 });
 
 /* ══════════════════════════════════════════════════════════════════════════
+ * O QUE DÁ PARA EXECUTAR — e por que isto é uma seção separada
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * ☠️ B343 — `provas` DETECTA ROTEIRO DESATUALIZADO. NÃO GARANTE COMPORTAMENTO.
+ *
+ * O `evaluator` mediu a diferença com seis mutações cirúrgicas, e o resultado é
+ * o motivo desta seção existir: **26/26 verdes em todas**. Trocar o tipo do
+ * evento no handler mantendo a entrada na lista, matar o gate de assinatura
+ * deixando o `redirect` no lugar, remover o descarte do áudio, inverter a
+ * decisão do feed — a busca por literal sobrevive a todas, porque literal não é
+ * comportamento.
+ *
+ * ⚠️ E TRÊS DELAS NÃO ACENDERAM NADA NO REPOSITÓRIO INTEIRO. Isso é um achado
+ * sobre a COBERTURA do produto, não sobre esta trava, e está registrado como
+ * bug próprio em vez de escondido aqui.
+ *
+ * O que dá para fazer daqui é o que está abaixo: as afirmações que alcançam um
+ * módulo importável viram asserção de verdade. As que moram no `apps/web` (os
+ * dois `redirect`, o descarte do áudio, a decisão do feed) não alcançam — o
+ * playbook do admin não deve importar o runtime do app clínico só para se
+ * provar. Para essas, `provas` é o que há, e o docblock do tipo diz isso com
+ * essas palavras em vez de prometer mais.
+ */
+describe("as afirmações que alcançam um módulo importável", () => {
+  /**
+   * ☠️ A que o evaluator matou primeiro. `"charge.refunded"` aparece cinco vezes
+   * no `stripe-payment.ts`; o que o roteiro precisa é que ele esteja no SET.
+   */
+  it("o estorno do Stripe é um evento tratado — perguntado ao Set, não ao arquivo", async () => {
+    const { HANDLED_EVENTS } = await import("@repo/core/adapters");
+
+    expect(HANDLED_EVENTS.has("charge.refunded")).toBe(true);
+  });
+
+  /**
+   * ⚠️ O sintoma `cobranca-duplicada` manda decidir pela FRASE da tela, e cita
+   * trechos dela nos `sinal`. Aqui a função é CHAMADA: se ela parar de produzir
+   * o texto que o roteiro manda procurar, isto reprova.
+   */
+  it("a tela produz as frases que o roteiro manda procurar", async () => {
+    const { resumoDoGrupo } = await import(
+      "@/app/(admin)/clientes/[tenantId]/_components/cobrancas"
+    );
+    const grupo = (over: Record<string, unknown>) =>
+      ({
+        chave: "in_1",
+        stripeInvoiceId: "in_1",
+        linhas: [],
+        sucessos: 1,
+        falhas: 0,
+        estornos: 0,
+        ocorridoEm: new Date("2026-08-01T13:00:00Z"),
+        periodStart: null,
+        periodEnd: null,
+        ...over,
+      }) as Parameters<typeof resumoDoGrupo>[0];
+
+    expect(resumoDoGrupo(grupo({ sucessos: 1, falhas: 2 }))).toContain("Houve UMA cobrança e ");
+    expect(resumoDoGrupo(grupo({ sucessos: 2 }))).toContain("foi paga");
+    expect(resumoDoGrupo(grupo({ sucessos: 0, falhas: 3 }))).toContain(
+      "NENHUM valor foi debitado",
+    );
+  });
+
+  /** As duas capacidades que os sintomas citam existem, e com esses nomes. */
+  it("as capacidades citadas existem no contrato", async () => {
+    const { ENTITLEMENT_KEYS } = await import("@repo/contracts");
+
+    expect(ENTITLEMENT_KEYS).toContain("ai_consults_per_month");
+    expect(ENTITLEMENT_KEYS).toContain("included_doctors");
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
  * A FORMA DO ROTEIRO — o que faz dele um roteiro, e não uma lista de sintomas
  * ══════════════════════════════════════════════════════════════════════════ */
 

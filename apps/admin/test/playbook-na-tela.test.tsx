@@ -108,15 +108,23 @@ describe("a gaveta do playbook", () => {
   });
 
   /**
-   * ⚠️ O BOTÃO DE COPIAR DIZ "ADAPTE". Resposta colada crua soa a robô e erra o
-   * tom em metade dos casos — o texto é ponto de partida, e dizer isso no rótulo
-   * é mais barato que consertar a conversa depois.
+   * ⚠️ CADA RESPOSTA TEM O SEU BOTÃO — critério 5. O rótulo é só "Copiar" por
+   * decisão do dono: a ressalva de adaptar aparecia em dezessete botões, e
+   * instrução repetida dezessete vezes deixa de ser lida. Ela subiu uma vez
+   * para o cabeçalho, e o teste seguinte é quem garante que subiu.
    */
-  it("a resposta pronta vem com o gesto de copiar, e o rótulo pede adaptação", async () => {
+  it("cada resposta tem botão de copiar", async () => {
     const { gaveta } = await abrir();
 
-    const copiar = within(gaveta).getAllByRole("button", { name: /copiar e adaptar/i });
+    const copiar = within(gaveta).getAllByRole("button", { name: /^copiar$/i });
     expect(copiar.length).toBe(PLAYBOOK.reduce((t, s) => t + s.causas.length, 0));
+  });
+
+  /** ☠️ E a ressalva não pode ter sumido junto com o rótulo antigo. */
+  it("a gaveta diz uma vez que a resposta é ponto de partida", async () => {
+    const { gaveta } = await abrir();
+
+    expect(within(gaveta).getByText(/adapte ao tom da conversa/i)).toBeDefined();
   });
 });
 
@@ -153,8 +161,15 @@ describe("o painel continua sem estornar no Stripe", () => {
 
     for (const arquivo of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
       const fonte = readFileSync(join(dir, arquivo), "utf8");
-      for (const m of fonte.matchAll(/export\s+(?:async\s+)?function\s+(\w+)/g)) {
-        const nome = m[1]!;
+      /*
+       * ⚠️ B349 — AS DUAS FORMAS. A versão anterior só via `export function`, e
+       * `export const refundX = async () => {}` escapava. Nenhuma action da casa
+       * usa arrow hoje, mas a trava não pode depender de um estilo de escrita.
+       */
+      for (const m of fonte.matchAll(
+        /export\s+(?:async\s+)?function\s+(\w+)|export\s+const\s+(\w+)\s*[:=]/g,
+      )) {
+        const nome = m[1] ?? m[2]!;
         if (!/refund|estorn/i.test(nome)) continue;
         if (LEGITIMAS.has(nome)) continue;
         suspeitas.push(`${arquivo}: ${nome}`);
@@ -189,11 +204,41 @@ describe("as duas telas de suporte montam a gaveta", () => {
     it(`${tela}: monta <PlaybookSheet />`, async () => {
       const { readFileSync } = await import("node:fs");
       const { join } = await import("node:path");
+      const ts = (await import("typescript")).default;
 
       const fonte = readFileSync(join(process.cwd(), arquivo), "utf8");
 
-      expect(fonte).toMatch(/<PlaybookSheet\s*\/>/);
-      expect(fonte).toMatch(/import \{ PlaybookSheet \}/);
+      /*
+       * ⚠️ B345 — A VERSÃO ANTERIOR ERA UM REGEX, E O `evaluator` A VENCEU COM UM
+       * COMENTÁRIO. Trocar `actions={<PlaybookSheet />}` por
+       * `actions={null /* <PlaybookSheet /> *\/}` deixava 9/9 VERDE com o botão
+       * fora das duas telas — o B340 reaberto sem nada acender. Reproduzi a
+       * mutação antes de consertar: passa mesmo.
+       *
+       * ⚠️ E O QUE SEGURAVA NÃO ERA ESTA TRAVA: era o `eslint --max-warnings 0`
+       * reclamando do import órfão. Garantia dada por outra ferramenta não é
+       * garantia desta, e ela cai no dia em que o import continuar sendo usado
+       * para outra coisa.
+       *
+       * O compilador do TypeScript descarta comentário por construção: aqui se
+       * caminha a árvore atrás de um `JsxSelfClosingElement` de nome
+       * `PlaybookSheet`. Não é um parser meu — é o mesmo que compila o app.
+       */
+      const arvore = ts.createSourceFile(arquivo, fonte, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+      let montado = false;
+      const visitar = (no: import("typescript").Node): void => {
+        if (
+          (ts.isJsxSelfClosingElement(no) || ts.isJsxOpeningElement(no)) &&
+          no.tagName.getText(arvore) === "PlaybookSheet"
+        ) {
+          montado = true;
+        }
+        ts.forEachChild(no, visitar);
+      };
+      visitar(arvore);
+
+      expect(montado, `<PlaybookSheet /> não é montado em ${arquivo}`).toBe(true);
     });
   }
 });

@@ -434,12 +434,17 @@ const APARENCIA: Record<
 /**
  * ⚠️ EXPORTADA PARA O PLAYBOOK (sprint 15), e não para a tela.
  *
- * `docs/PLAYBOOK-cobranca-duplicada.md` CITA estas frases numa tabela que manda
- * a pessoa de suporte decidir por elas. Se elas mudarem aqui e não lá, o roteiro
- * passa a mandar procurar um texto que não existe — que é exatamente como um
- * playbook morre sem ninguém notar, e é o risco que o próprio sprint registra.
+ * O sintoma `cobranca-duplicada` de `apps/admin/lib/playbook.ts` manda a pessoa
+ * de suporte decidir pela FRASE que esta função produz — e cita trechos dela nos
+ * `sinal` de cada causa. Se elas mudarem aqui e não lá, o roteiro passa a mandar
+ * procurar um texto que não existe, que é como um playbook morre sem ninguém
+ * notar. `playbook.test.ts` chama esta função e compara as duas pontas.
  *
- * `playbook-cobranca.test.ts` compara as duas pontas e reprova na divergência.
+ * ☠️ ESTE DOCBLOCK JÁ MENTIU, E MENTIU SOBRE ISSO. Ele dizia que o `.md` "CITA
+ * estas frases numa tabela" (o `.md` virou ponteiro de três parágrafos, sem
+ * tabela) e mandava ver `playbook-cobranca.test.ts` — **apagado no mesmo commit
+ * que escreveu a frase**. A tese do sprint violada dentro da entrega dele, e o
+ * meu próprio gate declarou isso conciliado. Achado do `evaluator` (B348).
  */
 export function resumoDoGrupo(g: GrupoDeCobranca): string {
   const estorno =

@@ -56,11 +56,23 @@ export interface CausaProvavel {
 /**
  * Uma afirmação sobre o código que sustenta o sintoma.
  *
- * ⚠️ É O QUE SEPARA ESTE ARQUIVO DE UM DOCUMENTO. `arquivo` é relativo à raiz do
- * repositório e `contem` é um trecho que precisa existir nele. `playbook.test.ts`
- * lê os dois e reprova na divergência — então renomear a rota de bloqueio, tirar
- * um evento da lista de tratados ou mudar a chave de capacidade quebra o teste
- * ANTES de a pessoa de suporte ler um roteiro errado com o cliente na linha.
+ * `arquivo` é relativo à raiz do repositório e `contem` é um trecho que precisa
+ * existir nele. `playbook.test.ts` lê os dois e reprova na divergência.
+ *
+ * ⚠️ ISTO DETECTA ROTEIRO DESATUALIZADO. NÃO GARANTE COMPORTAMENTO — e a
+ * primeira versão deste docblock prometia mais do que entrega.
+ *
+ * O `evaluator` mediu a diferença com seis mutações cirúrgicas: trocar o tipo do
+ * evento no handler mantendo a entrada na lista, matar o gate de assinatura
+ * deixando o `redirect` no lugar, remover o descarte do áudio, inverter a
+ * decisão do feed. **Todas passaram.** Busca por literal sobrevive a mutação de
+ * comportamento, por construção.
+ *
+ * O que É garantia está na seção "as afirmações que alcançam um módulo
+ * importável" de `playbook.test.ts`: o Set de eventos tratados, as frases que a
+ * tela produz e as chaves de capacidade são PERGUNTADOS, não procurados. O que
+ * mora no `apps/web` fica com `provas` mesmo — o playbook do painel não vai
+ * importar o runtime do app clínico só para se provar.
  */
 export interface ProvaNoCodigo {
   /** O que esta prova garante, em português. */
@@ -362,54 +374,85 @@ export const PLAYBOOK: readonly SintomaDoPlaybook[] = [
     id: "sistema-lento",
     oQueOClienteDiz: "O sistema está lento / demorou para abrir",
     resumo:
-      "Quase sempre é a primeira requisição depois de um tempo parado — o banco hiberna e precisa acordar.",
+      "Colete e escale. A única lentidão que já medimos nesta base era DEFEITO, não característica.",
     onde: "fora do painel",
+    /*
+     * ☠️ B346 — A PRIMEIRA VERSÃO DESTE SINTOMA INVENTOU UM DIAGNÓSTICO.
+     *
+     * Ela dizia que lentidão é "quase sempre" o banco acordando da hibernação, e
+     * dava a isso aparência de lastro com uma `prova` que apontava para a frase
+     * de um `.md`. Nada disso foi medido: o tempo de acordar nunca foi
+     * cronometrado, o plano do Neon nunca foi registrado por nome, e as duas
+     * menções a hibernação no repositório falam de FATURA DE COMPUTE, não de
+     * latência sentida.
+     *
+     * ⚠️ E O ÚNICO CASO REAL DIZ O CONTRÁRIO. O B22 — lentidão relatada ao vivo
+     * por dois testadores, medida e corrigida — tem causa registrada: "não é
+     * volume; é round-trip × latência. Cada query tenant-scoped custa ~200ms no
+     * Neon sa-east-1, e o financeiro fazia ~17 SEQUENCIAIS (~3,3s)". O conserto
+     * foi paralelizar.
+     *
+     * Um roteiro que manda explicar a lentidão como normal treinaria o suporte a
+     * fechar como "é assim mesmo" justamente o sintoma cuja única ocorrência
+     * conhecida era defeito nosso. Este sintoma virou COLETA: as perguntas que
+     * tornam o relato investigável, e a escalada.
+     */
     primeiroEngano:
-      "«Lento» quase nunca é lentidão contínua. Pergunte se foi UMA tela demorada ou se está devagar o tempo todo: são problemas diferentes, e o primeiro se explica sozinho.",
+      "Não explique a lentidão como normal. A tentação é dizer «é o banco acordando» — nunca medimos isso, e a única lentidão real que esta base viu foi defeito de código, já corrigido. Colete e escale.",
     conferir: [
-      "Pergunte: demorou uma vez só, ou continua devagar?",
-      "Pergunte o horário — começo do dia e depois do almoço são os campeões.",
-      "Pergunte se outras pessoas da clínica sentiram o mesmo no mesmo momento.",
+      "Pergunte: demorou UMA vez, ou está devagar sempre?",
+      "Pergunte QUAL tela — a lentidão que já tivemos era de uma tela específica, não do sistema todo.",
+      "Pergunte o horário aproximado e se outras pessoas da clínica sentiram junto.",
+      "Anote as respostas no chamado antes de escalar: sem elas, do outro lado não há o que investigar.",
     ],
     causas: [
       {
-        causa: "Banco hibernado (a primeira requisição depois de ociosidade)",
-        sinal: "Demorou uma vez, no primeiro acesso do período, e depois normalizou.",
+        causa: "Uma tela específica, para mais de uma pessoa",
+        sinal: "O relato nomeia a tela e se repete. É a forma do B22, que era defeito.",
         resposta:
-          "Isso costuma acontecer no primeiro acesso depois de um período sem uso: o banco de dados hiberna para economizar e leva alguns segundos para acordar. Os acessos seguintes voltam ao normal. Se estiver devagar o tempo todo, me avise que eu reporto.",
+          "Obrigado por avisar — isso ajuda de verdade. Pode me dizer qual tela estava aberta e mais ou menos que horas? Vou levar para o time técnico olhar.",
       },
       {
-        causa: "Lentidão contínua, sentida por várias pessoas",
-        sinal: "Mais de uma pessoa, mais de uma tela, por um período.",
+        causa: "Demora só depois de gravar uma consulta",
+        sinal: "A espera é na tela da consulta, logo depois de a gravação terminar.",
         resposta:
-          "(Não trate como caso isolado — ver «quando escalar».)",
+          "Nesse caso não é lentidão: o texto da consulta é gerado depois que a gravação termina e leva alguns minutos. A tela avisa quando fica pronto — não precisa esperar com ela aberta.",
       },
       {
-        causa: "Processamento de IA em andamento",
-        sinal: "A demora é só na tela da consulta, logo depois de gravar.",
+        causa: "Uma demora isolada, que não voltou",
+        sinal: "Aconteceu uma vez, a pessoa não soube dizer a tela, e normalizou.",
         resposta:
-          "O texto da consulta é gerado depois que a gravação termina, e leva alguns minutos. A tela avisa quando fica pronto — não precisa ficar esperando com ela aberta.",
+          "Registrei aqui. Se acontecer de novo, me avise qual tela e que horas — com isso o time consegue investigar. Não é para ser assim.",
       },
     ],
     suporteFazSozinho: [
-      "Separar demora pontual de lentidão contínua com três perguntas.",
-      "Responder o caso da primeira requisição.",
+      "Coletar tela, horário e quantas pessoas — é o que torna o relato investigável.",
+      "Responder o caso do processamento de IA, que não é lentidão.",
     ],
-    exigeODono: ["Qualquer investigação de infraestrutura."],
+    exigeODono: [
+      "Qualquer investigação de desempenho. ⚠️ Não prometa causa nem prazo: na última vez, a causa não era a que parecia.",
+    ],
     quandoEscalar: [
-      "Mais de uma clínica no mesmo dia — isso é incidente, não chamado.",
-      "Lentidão contínua confirmada por mais de uma pessoa da mesma clínica.",
+      "Sempre que o relato nomear uma tela — mesmo com uma pessoa só.",
+      "Mais de uma clínica no mesmo dia: isso é incidente, não chamado.",
       "Erro 500 ou tela em branco, que não é lentidão e sim falha.",
     ],
     provas: [
       {
-        descricao: "A hibernação do banco é característica conhecida e documentada.",
-        arquivo: "docs/RUNBOOK-lembretes-whatsapp.md",
-        contem: "dorme após",
+        /*
+         * ⚠️ APONTA PARA O CÓDIGO QUE CONSERTOU O B22, e não para a frase de um
+         * documento. A prova anterior procurava "dorme após" num `.md` — o
+         * `evaluator` inverteu a frase para "o banco NÃO dorme após…", o
+         * substring sobreviveu, e a prova seguiu verde afirmando o contrário do
+         * roteiro (B344).
+         */
+        descricao:
+          "A lentidão medida era round-trip sequencial, e o conserto foi paralelizar (B22).",
+        arquivo: "apps/admin/lib/business-data-access.ts",
+        contem: "Promise.all",
       },
     ],
   },
-
   {
     id: "lembrete-whatsapp",
     oQueOClienteDiz: "Os lembretes de consulta por WhatsApp não estão chegando",
@@ -479,10 +522,17 @@ export const PLAYBOOK: readonly SintomaDoPlaybook[] = [
         contem: "withFeedToken",
       },
       {
+        /*
+         * ⚠️ ANTES ISTO PROCURAVA "feed ICS", que mora dentro da MENSAGEM DE
+         * FALHA de um `expect` — texto, não comportamento (B344). O que sustenta
+         * a afirmação é a COLUNA `feed` da tabela de bloqueios: ela obriga cada
+         * bloqueio a responder pela porta do calendário, e foi o B98 que a criou.
+         */
         descricao:
-          "Clínica suspensa continua servindo o feed — decisão declarada, com o motivo, na tabela de bloqueios.",
+          "Cada bloqueio responde pela porta do calendário, e a resposta declarada é passa.",
         arquivo: "apps/web/test/app-guard-cobertura.test.ts",
-        contem: "feed ICS",
+        contem: "feed:",
+        dentroDe: "const BLOQUEIOS",
       },
     ],
   },

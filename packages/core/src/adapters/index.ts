@@ -29,6 +29,9 @@ export { StubIntentAdapter } from "./stub-intent";
 export { INTENT_SYSTEM_PROMPT, intentUserContent } from "./intent-prompt";
 export {
   StripePaymentAdapter,
+  /* Sprint 15: o playbook afirma que o estorno volta pelo webhook, e a trava
+     precisa perguntar ao Set em vez de procurar a string no arquivo. */
+  HANDLED_EVENTS,
   mapStripeStatus,
   snapshotFromSubscription,
   type StripePaymentOptions,

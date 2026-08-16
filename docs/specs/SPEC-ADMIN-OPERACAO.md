@@ -1043,6 +1043,20 @@ num docblock; e a de `charge.refunded` procurava no arquivo inteiro, onde ela
 aparece cinco vezes, então tirar a entrada da lista de eventos tratados passava
 batido. Daí o campo `dentroDe`, que recorta o bloco antes de procurar.
 
+🔴 **2ª avaliação (17/08/2026) — REPROVADO, volta para `in_progress`.** Caíram os
+bloqueios da 1ª volta: o gate `sincronizar-docs` existe e passa, o **item 3 está
+cumprido** (botão nomeado nas duas telas, sem condicional) e o **B339 foi
+consertado de verdade** — a mutação da 1ª rodada agora reprova. O que bloqueia:
+(1) o sprint entrou em `review` **pela segunda vez sem `acceptance_criteria`**,
+contra a REGRA 3 do `AGENTS.md`; (2) as 14 `provas` são `readFileSync` +
+`includes` — **grep de fonte, não de comportamento**. Seis mutações cirúrgicas
+(comportamento quebrado, literal preservado) deixam 26/26 verdes, e **três delas
+não acendem nada no repositório inteiro**: matar o gate de assinatura, remover o
+descarte do áudio na recusa por franquia e inverter a decisão do feed ICS deixam
+`web` em 445/445. (3) A trava da ligação com as telas é vencida por um comentário
+JSX: comentado o `<PlaybookSheet />` nas duas páginas, a suíte dá 9/9 verde com o
+playbook inalcançável — o B340 reaberto sem nada acender. Achados: **B343–B350**.
+
 ---
 
 ## Dívidas registradas, com gatilho

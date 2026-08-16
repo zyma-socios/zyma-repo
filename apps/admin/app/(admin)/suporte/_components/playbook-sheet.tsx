@@ -79,7 +79,9 @@ export function PlaybookSheet() {
           <SheetTitle>Playbook técnico</SheetTitle>
           <SheetDescription>
             O que conferir, o que responder e quando escalar — pelos sintomas que
-            chegam no chamado.
+            chegam no chamado. As respostas são ponto de partida:{" "}
+            <strong className="font-medium text-text-2">adapte ao tom da conversa</strong>{" "}
+            antes de enviar.
           </SheetDescription>
         </SheetHeader>
 
@@ -216,9 +218,12 @@ function Lista({ itens }: { itens: readonly string[] }) {
 /**
  * O texto pronto, com o gesto que vem depois de lê-lo.
  *
- * ⚠️ O RÓTULO DIZ "ADAPTE". Resposta colada crua soa a robô e erra o tom em
- * metade dos casos — o texto é ponto de partida, e dizer isso no botão é mais
- * barato que consertar a conversa depois.
+ * ⚠️ O RÓTULO É "COPIAR", E ISSO MUDOU. A primeira versão dizia "Copiar e
+ * adaptar", para lembrar que resposta colada crua soa a robô. O dono pediu só
+ * "Copiar" — e está certo por um motivo que eu não tinha visto: a ressalva
+ * aparecia em DEZESSETE botões, e instrução repetida dezessete vezes deixa de
+ * ser lida. Ela subiu uma vez para o topo da gaveta, onde é lida uma vez e vale
+ * para todas.
  */
 function Resposta({ texto }: { texto: string }) {
   const [copiado, setCopiado] = useState(false);
@@ -254,7 +259,7 @@ function Resposta({ texto }: { texto: string }) {
         ) : (
           <Copy aria-hidden className="size-4" strokeWidth={1.5} />
         )}
-        {copiado ? "Copiado" : "Copiar e adaptar"}
+        {copiado ? "Copiado" : "Copiar"}
       </Button>
     </div>
   );

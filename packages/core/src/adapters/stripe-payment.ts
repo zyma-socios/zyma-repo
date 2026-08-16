@@ -80,8 +80,17 @@ export interface StripePaymentOptions {
   client?: Stripe;
 }
 
-/** Eventos que alteram a Subscription local ou disparam side effects. */
-const HANDLED_EVENTS = new Set([
+/**
+ * Eventos que alteram a Subscription local ou disparam side effects.
+ *
+ * ⚠️ EXPORTADO PARA O PLAYBOOK (sprint 15), e a razão é uma trava que falhou.
+ * O sintoma `cobranca-duplicada` manda conferir que a linha de estorno apareceu
+ * no painel, e isso só é verdade se `charge.refunded` estiver AQUI. A trava
+ * anterior procurava a string no arquivo — e ela aparece cinco vezes, então
+ * tirar a entrada da lista passava batido. Com o Set exportado, o teste afirma
+ * o FATO em vez de procurar o texto.
+ */
+export const HANDLED_EVENTS = new Set([
   "checkout.session.completed",
   "checkout.session.expired",
   "customer.subscription.created",
