@@ -265,6 +265,40 @@ describe("quais meses mudam de valor", () => {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("a tabela de faixas", () => {
+  /**
+   * ☠️ B228 — O `.sort` DO `superRefine` NÃO ERA EXERCIDO POR NADA.
+   *
+   * Trocar `[...faixas].sort((a, b) => a.minQty - b.minQty)` por `[...faixas]`
+   * sobrevivia aos 410 testes: todos os casos existentes já chegavam ordenados,
+   * então a ordenação nunca fazia diferença.
+   *
+   * E ela é carga real no sentido de ACEITAR: sem o `sort`, uma tabela VÁLIDA
+   * digitada fora de ordem seria recusada com "a primeira faixa precisa começar
+   * em 1" — sobre uma tabela cuja primeira faixa começa em 1. A mensagem estaria
+   * errada e a pessoa não teria como consertar o que já está certo.
+   *
+   * A UI ordena antes de enviar, então isto nunca apareceu na tela. O contrato é
+   * quem recusa, e ele precisa valer sozinho — quem chama pode ser outro amanhã.
+   */
+  it("aceita a tabela VÁLIDA digitada fora de ordem", () => {
+    const r = FaixasSchema.safeParse([
+      { minQty: 500, maxQty: null, unitCents: 240 },
+      { minQty: 1, maxQty: 499, unitCents: 290 },
+    ]);
+
+    expect(r.success).toBe(true);
+  });
+
+  /** E continua recusando o que é de fato inválido, mesmo fora de ordem. */
+  it("mas recusa a que não começa em 1, na ordem que vier", () => {
+    const r = FaixasSchema.safeParse([
+      { minQty: 500, maxQty: null, unitCents: 240 },
+      { minQty: 10, maxQty: 499, unitCents: 290 },
+    ]);
+
+    expect(r.success).toBe(false);
+  });
+
   it("aceita a tabela bem formada", () => {
     const r = FaixasSchema.safeParse([
       faixa(1, 100, 150),
@@ -450,6 +484,55 @@ describe("salvar uma regra", () => {
 
   it("a nota é opcional, mas cabe um motivo", () => {
     const r = SalvarCustoSchema.safeParse({ ...valido, note: "Anthropic subiu o preço do Sonnet" });
+    expect(r.success).toBe(true);
+  });
+});
+
+describe("a chave de preço único (B226)", () => {
+  const base = { key: "IA_POR_CONSULTA" as const, validFrom: "2026-08" };
+
+  /**
+   * ☠️ `salvarCustoAction` é Server Action — logo endpoint — e recebe `unknown`.
+   * `COBRA_POR_FAIXA` governava só a TELA (se oferece o botão "acrescentar
+   * faixa"); o schema aceitava até 12 faixas para qualquer chave. Duas faixas na
+   * IA fazem `custoDeConsultaNoPeriodo` (faixa do volume 1) e a aba de custos
+   * (faixa do volume do mês) devolverem números diferentes — as três telas
+   * voltam a discordar, que é o defeito que o sprint existe para fechar.
+   */
+  it("recusa a segunda faixa numa chave que não cobra por faixa", () => {
+    const r = SalvarCustoSchema.safeParse({
+      ...base,
+      faixas: [
+        { minQty: 1, maxQty: 100, unitCents: 85 },
+        { minQty: 101, maxQty: null, unitCents: 70 },
+      ],
+    });
+
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    expect(r.error.issues[0]!.message).toMatch(/preço único/i);
+  });
+
+  it("e aceita a faixa única — que é a forma normal dela", () => {
+    const r = SalvarCustoSchema.safeParse({
+      ...base,
+      faixas: [{ minQty: 1, maxQty: null, unitCents: 85 }],
+    });
+
+    expect(r.success).toBe(true);
+  });
+
+  /** ⚠️ E a chave que COBRA por faixa continua livre — o teto é por chave. */
+  it("a assinatura digital continua aceitando várias", () => {
+    const r = SalvarCustoSchema.safeParse({
+      key: "ASSINATURA_DIGITAL",
+      validFrom: "2026-08",
+      faixas: [
+        { minQty: 1, maxQty: 100, unitCents: 250 },
+        { minQty: 101, maxQty: null, unitCents: 190 },
+      ],
+    });
+
     expect(r.success).toBe(true);
   });
 });

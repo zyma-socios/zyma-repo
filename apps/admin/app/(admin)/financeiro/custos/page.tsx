@@ -308,7 +308,11 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
           afirmação sem prova, e ninguém consegue responder desde quando.
         */}
         {custo.historico.length > 1 ? (
-          <HistoricoDeRegras regras={custo.historico} vigente={custo.vigente} />
+          <HistoricoDeRegras
+            regras={custo.historico}
+            vigente={custo.vigente}
+            periodo={periodo}
+          />
         ) : null}
       </CardContent>
     </Card>

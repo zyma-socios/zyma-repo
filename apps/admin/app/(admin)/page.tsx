@@ -146,7 +146,21 @@ export default async function AdminHomePage({
               tone: "neutro",
               nota: { subiu: "mais uso de IA", caiu: "menos uso de IA" },
             }}
-            footer={custoAtual === null ? <CustoNaoConfigurado /> : null}
+            /*
+             * ☠️ B244 — O NÚMERO DIZ DE ONDE VEIO.
+             *
+             * O rodapé só aparecia quando NÃO havia número. Havendo, "R$ 850,00"
+             * saía igual vindo do `.env` e vindo de uma regra do banco — e a
+             * diferença entre as duas é a pergunta que abriu o sprint 12 ("0,85
+             * de onde?"), feita justamente nesta tela.
+             */
+            footer={
+              custoAtual === null ? (
+                <CustoNaoConfigurado />
+              ) : m.avgCostVemDaEnv ? (
+                <CustoVemDaEnv />
+              ) : null
+            }
           />
           <KpiCard
             label="Novos clientes"
@@ -241,6 +255,32 @@ function CustoNaoConfigurado() {
       <span>
         Defina <code className="font-mono">ADMIN_AVG_COST_CENTS_PER_CONSULT</code> para
         estimar o custo. As consultas continuam sendo contadas.
+      </span>
+    </p>
+  );
+}
+
+/**
+ * O rodapé do card quando o custo unitário ainda vem do `.env` (B244).
+ *
+ * ⚠️ TOM DE AVISO, E NÃO NEUTRO. O irmão (`CustoNaoConfigurado`) é neutro de
+ * propósito: lá não há número, e o card inteiro já diz "Não configurado". Aqui
+ * HÁ número, ele parece definitivo, e o que a linha precisa comunicar é que ele
+ * ainda não é — que é o que o `--warning` faz e o `surface-2` não.
+ *
+ * O link vai para a aba de custos porque é lá que a resposta muda; mandar a
+ * pessoa procurar seria repetir a viagem que originou o sprint.
+ */
+function CustoVemDaEnv() {
+  return (
+    <p className="flex items-start gap-1.5 rounded-md bg-surface-warning px-2.5 py-2 text-xs text-warning-strong">
+      <Settings2 aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
+      <span>
+        Base vinda da configuração do servidor, não de uma regra.{" "}
+        <Link href="/financeiro/custos" className="underline underline-offset-2">
+          Definir em Custos
+        </Link>
+        .
       </span>
     </p>
   );

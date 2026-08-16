@@ -55,7 +55,13 @@ const reg = (
 
 /** A composição da página: resolve a vigente e entrega ao componente real. */
 function renderHistorico(regras: RegraNoHistorico[], periodo = "2026-08") {
-  return render(<HistoricoDeRegras regras={regras} vigente={regraVigenteEm(regras, periodo)} />);
+  return render(
+    <HistoricoDeRegras
+      regras={regras}
+      vigente={regraVigenteEm(regras, periodo)}
+      periodo={periodo}
+    />,
+  );
 }
 
 describe("o histórico com correção", () => {
@@ -162,5 +168,63 @@ describe("o histórico com correção", () => {
 
     expect(within(screen.getByTestId("linha-m")).getByText("2 faixas")).toBeDefined();
     expect(within(screen.getByTestId("linha-m")).queryByText(/0,33/)).toBeNull();
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * B274 / B316 — "sem selo" queria dizer duas coisas OPOSTAS
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+describe("a regra PROGRAMADA para o futuro", () => {
+  /**
+   * ☠️ O diálogo convida explicitamente a programar uma regra para meses à
+   * frente, e a lista devolve TODAS as regras da chave sob o título "Histórico".
+   * Uma regra com `validFrom` maior que o mês aberto caía sem selo nenhum —
+   * exatamente como as regras VELHAS. A tela dizia que algo passado é o que
+   * ainda vai valer.
+   */
+  it("ganha selo próprio, e não se confunde com a velha", () => {
+    renderHistorico(
+      [
+        reg("futura", "2026-10", 70, null, "acordo novo"),
+        reg("atual", "2026-08", 85, null, "vale agora"),
+        reg("velha", "2026-05", 90, null, "valia antes"),
+      ],
+      "2026-08",
+    );
+
+    expect(screen.getByText(/a partir de outubro/i)).toBeTruthy();
+    // A velha continua sem selo — e agora "sem selo" só quer dizer uma coisa.
+    const velha = screen.getByTestId("linha-velha");
+    expect(velha.textContent).not.toMatch(/a partir de|vigente/i);
+  });
+
+  /** E ela NÃO é a vigente: quem vale no mês aberto continua sendo a de agosto. */
+  it("a programada não rouba o selo de vigente", () => {
+    renderHistorico(
+      [
+        reg("futura", "2026-10", 70, null, null),
+        reg("atual", "2026-08", 85, null, null),
+      ],
+      "2026-08",
+    );
+
+    expect(screen.getByTestId("linha-atual").textContent).toMatch(/vigente/i);
+    expect(screen.getByTestId("linha-futura").textContent).not.toMatch(/vigente/i);
+  });
+
+  /** No mês em que ela passa a valer, o selo de programada some. */
+  it("chegado o mês dela, ela vira a vigente e perde o selo de programada", () => {
+    renderHistorico(
+      [
+        reg("futura", "2026-10", 70, null, null),
+        reg("atual", "2026-08", 85, null, null),
+      ],
+      "2026-10",
+    );
+
+    const linha = screen.getByTestId("linha-futura");
+    expect(linha.textContent).toMatch(/vigente/i);
+    expect(linha.textContent).not.toMatch(/a partir de/i);
   });
 });

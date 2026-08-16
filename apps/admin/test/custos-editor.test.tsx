@@ -13,9 +13,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * a suíte cobria as duas pontas e não o fio. A lição ficou: tela sem trava é
  * feature ausente que parece pronta.
  *
- * O que se prova aqui não é aparência. É que o editor TORNA IMPOSSÍVEL produzir
- * a tabela quebrada — buraco entre faixas e faixa sobreposta são as duas falhas
+ * O que se prova aqui não é aparência. É que o editor torna a tabela quebrada
+ * IMPROVÁVEL — buraco entre faixas e faixa sobreposta são as duas falhas
  * silenciosas ao salvar e caras no fechamento do mês.
+ *
+ * ⚠️ "IMPROVÁVEL", E NÃO "IMPOSSÍVEL" — a primeira versão deste docblock dizia
+ * a segunda palavra, e ela é FALSA (B225). Digitando os começos 1, 500 e 200 a
+ * faixa do meio termina antes de começar, e quem recusa é o `FaixasSchema`, não
+ * a tela. Três docblocks afirmavam a garantia forte; um deles concluía que o
+ * contrato "nunca precisa recusar por esses dois motivos" — o que faria quem
+ * fosse simplificar o schema um dia apagar um ramo VIVO.
  */
 
 const enviados: unknown[] = [];
@@ -74,6 +81,72 @@ describe("o editor de faixas", () => {
     // O "até" da primeira aparece como TEXTO, calculado.
     expect(screen.getByText("até 100")).toBeDefined();
     expect(screen.getByText(/daí para cima/i)).toBeDefined();
+  });
+
+  /**
+   * ☠️ COMENTÁRIO DE JSX FORA DE CHAVES VIRA TEXTO NA TELA — e passou por 82
+   * testes sem acender nada.
+   *
+   * Um bloco `/* … *\/` escrito direto entre irmãos de JSX não é comentário: é
+   * conteúdo de texto. A tela do B312 ficou, por um commit, com o parágrafo
+   * inteiro do docblock impresso ao lado do botão de apagar. Nenhum teste olhava
+   * o texto CRU do componente — todos consultavam por papel e por rótulo, que
+   * continuam certos com o lixo no meio.
+   *
+   * ⚠️ Esta trava é da CLASSE, não do caso: ela roda sobre o editor inteiro em
+   * suas duas formas, e qualquer comentário que vazar de novo cai aqui.
+   */
+  it("⚠️ nenhum comentário de código vaza para o texto da tela", () => {
+    for (const porFaixa of [true, false]) {
+      const { container, unmount } = render(
+        <EditorDeFaixas
+          linhas={[
+            novaLinhaDeFaixa({ minQty: "1", preco: "1,50" }),
+            novaLinhaDeFaixa({ minQty: "101", preco: "1,20" }),
+          ]}
+          onChange={() => {}}
+          porFaixa={porFaixa}
+          unidade="por documento assinado"
+        />,
+      );
+
+      const texto = container.textContent ?? "";
+      expect(texto, `porFaixa=${porFaixa}`).not.toMatch(/\/\*|\*\//);
+      expect(texto, `porFaixa=${porFaixa}`).not.toMatch(/\bB\d{2,3}\b/);
+      expect(texto, `porFaixa=${porFaixa}`).not.toMatch(/WCAG|className|aria-/);
+      unmount();
+    }
+  });
+
+  /**
+   * ☠️ B263 — VERMELHO NÃO É MENSAGEM.
+   *
+   * A linha fora de ordem pintava o texto de apoio de `text-danger` e só. Cor
+   * como único portador de informação é a 1.4.1; e o campo continuava anunciado
+   * como válido para quem usa leitor de tela, que é a 3.3.1.
+   */
+  it("a faixa fora de ordem marca o CAMPO como inválido, não só a cor do texto", () => {
+    render(
+      <EditorDeFaixas
+        linhas={[
+          novaLinhaDeFaixa({ minQty: "1", preco: "1,50" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "1,20" }),
+          novaLinhaDeFaixa({ minQty: "200", preco: "1,10" }),
+        ]}
+        onChange={() => {}}
+        porFaixa
+        unidade="por documento assinado"
+      />,
+    );
+
+    const campos = screen.getAllByLabelText(/^a partir de/i);
+    /* A 2ª (500) é a que quebra: a seguinte começa em 200. */
+    expect(campos[1]!.getAttribute("aria-invalid")).toBe("true");
+    /* A 3ª é a última — não há seguinte, logo não há como estar fora de ordem. */
+    expect(campos[2]!.getAttribute("aria-invalid")).toBeNull();
+    /* E o texto que a descreve EXPLICA, em vez de exibir um "até" plausível. */
+    expect(screen.getByText(/termina antes de começar/i)).toBeDefined();
+    expect(screen.queryByText("até 199")).toBeNull();
   });
 
   it("a primeira faixa não é editável — ela começa em 1 por construção", () => {

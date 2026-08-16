@@ -329,6 +329,24 @@ GRANT SELECT, INSERT ON "PartnerPayout" TO zyma_admin;
 -- Sem DELETE pelo mesmo motivo: apagar a regra de um mês fechado deixaria
 -- aquele mês sem custo nenhum, e o relatório voltaria a dizer "indisponível"
 -- para um período que já foi lido e usado.
+--
+-- ⚠️ E AQUI ESTÁ O QUE ESTE GRANT **NÃO** GARANTE (B243).
+--
+-- Ele protege a LINHA da regra, não o SIGNIFICADO dela. `zyma_admin` tem INSERT
+-- em `CompanyCostTier` **sem restrição por `ruleId`**: uma faixa NOVA apontando
+-- para uma regra ANTIGA muda o custo de um mês já fechado, e nenhuma coluna
+-- registra que isso aconteceu — o versionamento da REGRA não alcança as faixas
+-- dela.
+--
+-- Quem impede hoje é a APLICAÇÃO: `salvarCustoAction` sempre cria regra nova com
+-- as faixas juntas, e não existe caminho de UI que acrescente faixa a uma regra
+-- existente. Ou seja, a garantia é de código, não de banco — e a diferença
+-- importa porque este arquivo é lido como se fosse a última parede.
+--
+-- O fecho de verdade seria uma constraint que amarre a faixa à regra no ato da
+-- criação (ou um gatilho que recuse INSERT em regra já referenciada por
+-- relatório fechado). Registrado como B243; não fechado porque exige migration
+-- e decisão de modelo.
 -- ----------------------------------------------------------------------------
 GRANT SELECT, INSERT ON "CompanyCostRule" TO zyma_admin;
 GRANT SELECT, INSERT ON "CompanyCostTier" TO zyma_admin;

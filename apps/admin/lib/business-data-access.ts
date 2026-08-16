@@ -51,7 +51,11 @@ import {
   type SupportCategory,
   type SupportStatus,
 } from "@repo/contracts";
-import { regraVigenteEm, type LancamentoParaRelatorio } from "@repo/contracts";
+import {
+  CompanyCostKeySchema,
+  regraVigenteEm,
+  type LancamentoParaRelatorio,
+} from "@repo/contracts";
 import { ACOES_DA_TIMELINE } from "./timeline-acoes";
 import { recordAdminAudit } from "./admin-audit";
 import { sendEmail } from "./email";
@@ -1123,8 +1127,20 @@ export interface DashboardMetrics {
   /* ── Métrica 1 — Custo de API do mês (agregado de todas as clínicas) ── */
   /** Σ `UsageCounter.count` (kind "ai_consults", período corrente). REAL. */
   aiConsultsTotal: number;
-  /** Custo médio por consulta em centavos (env D2); `null` = env não configurada. */
+  /** Custo médio por consulta em centavos; `null` = sem regra e sem env. */
   avgCostCentsPerConsult: number | null;
+  /**
+   * ⚠️ B244 — DE ONDE VEM O NÚMERO, e esta é a pergunta que originou o sprint.
+   *
+   * `custoDeConsultaNoPeriodo` devolve `{ centavos, daEnv }` e o docblock dela
+   * afirma que quem exibe é OBRIGADO a dizer a origem, porque número sem origem
+   * visível é indistinguível de número configurado. Os dois consumidores criados
+   * no mesmo commit descartavam o flag — só a aba de custos o usava. Resultado:
+   * o Início e a ficha do cliente mostravam "R$ 0,85" sem dizer se veio do banco
+   * ou do `.env`, deixando sem resposta exatamente a pergunta do dono nas duas
+   * telas onde ele a fez.
+   */
+  avgCostVemDaEnv: boolean;
   /** `aiConsultsTotal × avgCost`; `null` quando o custo é indisponível (env ausente). */
   apiCostCents: number | null;
 
@@ -1356,6 +1372,7 @@ export async function readDashboardMetrics(
     },
     aiConsultsTotal,
     avgCostCentsPerConsult: custoAtual.centavos,
+    avgCostVemDaEnv: custoAtual.daEnv,
     apiCostCents,
     newClientsThisMonth,
     activeSubscriptions: activeSubs.length,
@@ -3508,10 +3525,43 @@ export interface RegraDeCustoNaTela {
  *
  * Ruído em trilha de auditoria não é inofensivo: ele treina quem lê a ignorá-la.
  */
+/**
+ * ⚠️ B245 — O TETO É POR CHAVE, E ESSA PARTE NÃO É DETALHE.
+ *
+ * A leitura era `findMany` SEM `take`, com `include` de todas as faixas, e o
+ * resultado inteiro ia para o payload da tela como `historico`. O docblock
+ * justificava com "o volume é de dezenas de linhas por ano" — verdade HOJE, e
+ * exatamente a forma de teto silencioso que a classe do B143 registra: a tabela
+ * é append-only sem `DELETE`, a escrita permite ~2.880 regras/dia por admin, e
+ * o crescimento é monotônico.
+ *
+ * ☠️ UM `take` GLOBAL SERIA PIOR QUE NENHUM. A ordem é `validFrom desc`, e a
+ * vigente de cada chave sai de `regraVigenteEm` sobre ESTA MESMA lista. Uma
+ * chave movimentada empurraria a única regra (antiga) da outra chave para fora
+ * do corte — e a tela mostraria "sem regra configurada" para um custo que ESTÁ
+ * configurado, caindo na ponte da env. O corte tem que ser por chave.
+ *
+ * 60 por chave ≈ 5 anos de histórico mensal, e o que cai fora é sempre o mais
+ * antigo — nunca a vigente, que por construção é a mais nova que não é futura.
+ */
+export const REGRAS_DE_CUSTO_TETO_POR_CHAVE = 60;
+
 export async function regrasDeCustoParaCalculo(): Promise<RegraDeCustoNaTela[]> {
-  const linhas = await prisma.companyCostRule.findMany({
-    orderBy: [{ validFrom: "desc" }, { createdAt: "desc" }],
-    include: { faixas: { orderBy: { minQty: "asc" } } },
+  const porChave = await Promise.all(
+    CompanyCostKeySchema.options.map((key) =>
+      prisma.companyCostRule.findMany({
+        where: { key },
+        orderBy: [{ validFrom: "desc" }, { createdAt: "desc" }],
+        include: { faixas: { orderBy: { minQty: "asc" } } },
+        take: REGRAS_DE_CUSTO_TETO_POR_CHAVE,
+      }),
+    ),
+  );
+
+  /* A ordem global do payload é a mesma de antes — a tela filtra por chave. */
+  const linhas = porChave.flat().sort((a, b) => {
+    if (a.validFrom !== b.validFrom) return a.validFrom < b.validFrom ? 1 : -1;
+    return b.createdAt.getTime() - a.createdAt.getTime();
   });
 
   return linhas.map((r) => ({

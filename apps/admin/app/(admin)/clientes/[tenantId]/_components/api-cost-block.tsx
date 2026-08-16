@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
+import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { formatBRL } from "@repo/contracts";
 import { formatPeriodLabel } from "@/lib/period";
@@ -30,6 +32,26 @@ function avgCostFrom(
   return null;
 }
 
+/**
+ * ⚠️ B244 — DE ONDE VEIO O NÚMERO, e é a pergunta que originou o sprint 12.
+ *
+ * `custoDeConsultaNoPeriodo` sempre devolveu `{ centavos, daEnv }`, com um
+ * docblock que obriga quem exibe a declarar a origem: número sem origem visível
+ * é indistinguível de número configurado. Esta tela descartava o flag — mostrava
+ * "R$ 0,85" sem dizer se veio da regra do banco ou do `.env`, deixando a
+ * pergunta do dono sem resposta na tela onde ele a fez.
+ *
+ * Lê do MESMO resultado de onde saiu o `avgCostFrom`: os dois períodos podem ter
+ * origens diferentes (regra criada no meio do caminho), e misturar as duas
+ * respostas diria uma coisa sobre um número que é de outra.
+ */
+function vemDaEnvFrom(...results: AdminActionResult<EstimatedApiCost>[]): boolean {
+  for (const r of results) {
+    if (r.ok && r.data.available) return r.data.avgCostVemDaEnv;
+  }
+  return false;
+}
+
 export function ApiCostBlock({
   current,
   previous,
@@ -38,6 +60,7 @@ export function ApiCostBlock({
   previous: AdminActionResult<EstimatedApiCost>;
 }) {
   const avgCostCents = avgCostFrom(current, previous);
+  const vemDaEnv = vemDaEnvFrom(current, previous);
   // "Indisponível" só quando a leitura teve SUCESSO mas a constante não está setada.
   const unconfigured =
     (current.ok && !current.data.available) || (previous.ok && !previous.data.available);
@@ -60,24 +83,52 @@ export function ApiCostBlock({
           ) : null}
         </p>
 
+        {/*
+          ⚠️ ERA UMA CAIXA À MÃO — `border-warning/40 bg-warning/10` com o ícone
+          em `text-warning` puro. O design system tem `Alert variant="warning"`
+          desde o B61, e a diferença não é de estilo: o `--warning` puro sobre o
+          fundo tingido dá 2,94:1 e reprova a 1.4.11 (é a aritmética do B122), o
+          que a variante já resolve usando o `-strong`.
+
+          `role="note"`, e não o `role="alert"` que o primitivo traz por padrão
+          (B268): isto vem do servidor e está presente desde o load. Região viva
+          anuncia MUDANÇA; conteúdo que já estava lá interromperia a leitura da
+          página sem motivo.
+        */}
         {unconfigured ? (
-          <div
-            className="mb-4 flex items-start gap-2.5 rounded-md border border-warning/40 bg-warning/10 px-3 py-2.5"
-          >
-            <TriangleAlert
-              aria-hidden
-              className="mt-0.5 size-4 shrink-0 text-warning"
-              strokeWidth={1.5}
-            />
-            <p className="text-small text-text-2">
-              Estimativa indisponível: a constante de custo médio por consulta não
-              está configurada. Defina{" "}
-              <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-xs text-text">
-                ADMIN_AVG_COST_CENTS_PER_CONSULT
-              </code>{" "}
-              (em centavos) para habilitar o cálculo. Nenhum valor é estimado até lá.
-            </p>
-          </div>
+          <Alert variant="warning" role="note" className="mb-4">
+            <TriangleAlert aria-hidden />
+            <AlertDescription>
+              Estimativa indisponível: o custo médio por consulta não está
+              configurado. Defina uma regra em{" "}
+              <Link href="/financeiro/custos" className="underline underline-offset-2">
+                Financeiro › Custos
+              </Link>{" "}
+              para habilitar o cálculo. Nenhum valor é estimado até lá.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {/*
+          ☠️ B244 — O NÚMERO DIZ DE ONDE VEIO.
+
+          Sem esta linha, "R$ 0,85" vindo do `.env` e "R$ 0,85" vindo de uma
+          regra do banco são a MESMA tela — e a diferença entre as duas é
+          exatamente a pergunta que abriu o sprint 12. Quem lê aqui precisa saber
+          se mexer na aba de custos muda este número ou não.
+        */}
+        {vemDaEnv ? (
+          <Alert variant="warning" role="note" className="mb-4">
+            <TriangleAlert aria-hidden />
+            <AlertDescription>
+              Este custo ainda vem da configuração do servidor, não de uma regra.
+              Definir uma em{" "}
+              <Link href="/financeiro/custos" className="underline underline-offset-2">
+                Financeiro › Custos
+              </Link>{" "}
+              passa a mandar aqui também.
+            </AlertDescription>
+          </Alert>
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">

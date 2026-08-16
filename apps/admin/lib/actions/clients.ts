@@ -263,6 +263,16 @@ export interface EstimatedApiCostAvailable {
   aiConsultsCount: number;
   avgCostCentsPerConsult: number;
   estimatedTotalCents: number;
+  /**
+   * ⚠️ B244 — O NÚMERO DIZ DE ONDE VEIO.
+   *
+   * `custoDeConsultaNoPeriodo` sempre devolveu `{ centavos, daEnv }`, e o
+   * docblock dela obriga quem exibe a declarar a origem. Este consumidor
+   * desestruturava só `centavos` — a ficha do cliente mostrava o valor sem
+   * dizer se veio da regra do banco ou da variável de ambiente, que é a
+   * pergunta que originou o sprint 12.
+   */
+  avgCostVemDaEnv: boolean;
 }
 export interface EstimatedApiCostUnavailable {
   available: false;
@@ -328,7 +338,7 @@ export async function getEstimatedApiCost(
      * E é o custo VIGENTE NO PERÍODO pedido: abrir o consumo de agosto tem de
      * mostrar o que agosto custava, não o que custa hoje.
      */
-    const { centavos: avgCostCentsPerConsult } = await custoDeConsultaNoPeriodo(period);
+    const { centavos: avgCostCentsPerConsult, daEnv } = await custoDeConsultaNoPeriodo(period);
 
     if (avgCostCentsPerConsult === null) {
       return {
@@ -345,6 +355,7 @@ export async function getEstimatedApiCost(
         aiConsultsCount,
         avgCostCentsPerConsult,
         estimatedTotalCents: aiConsultsCount * avgCostCentsPerConsult,
+        avgCostVemDaEnv: daEnv,
       },
     };
   } catch (error) {

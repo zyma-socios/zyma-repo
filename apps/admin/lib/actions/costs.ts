@@ -71,6 +71,35 @@ export type { RegraDeCustoNaTela } from "@/lib/business-data-access";
 
 const chave = (acao: string, adminUserId: string) => `custos:${acao}:${adminUserId}`;
 
+/**
+ * A mensagem de validação que vai para a tela (B246).
+ *
+ * ⚠️ `custom` é o código que o Zod dá ao que NÓS escrevemos — os `superRefine`
+ * do `FaixasSchema` e do `SalvarCustoSchema`, que já saem em português e dizem
+ * ONDE está o problema ("faixas se sobrepõem em 200"). Todo o resto é o Zod
+ * falando de forma, em inglês, e às vezes enumerando o schema.
+ *
+ * ⚠️ E OS `message` DE CAMPO NÃO SE PERDEM: os schemas de centavo e de período
+ * têm texto próprio em pt-BR ("o valor é em centavos — sem decimal", "use
+ * AAAA-MM"), e esses issues NÃO são `custom` — são `invalid_type`/`too_small`
+ * com mensagem substituída. Por isso a peneira é dupla: passa o que é `custom`,
+ * e passa o que não tem cara de mensagem do Zod.
+ */
+function mensagemDeValidacao(issues: readonly { code: string; message: string }[]): string {
+  const generica = "Dados inválidos para a regra de custo — confira os campos.";
+  const primeira = issues[0];
+  if (!primeira) return generica;
+  if (primeira.code === "custom") return primeira.message;
+
+  /*
+   * As do Zod cru começam sempre por um destes prefixos. Escrevi a peneira
+   * pelo que o Zod PRODUZ, e não pelo que os nossos schemas dizem, porque a
+   * segunda lista cresce a cada campo novo e esta não.
+   */
+  const doZod = /^(Invalid|Too big|Too small|Expected|Unrecognized|Required)\b/;
+  return doZod.test(primeira.message) ? generica : primeira.message;
+}
+
 function limiteEstourado<T>(): AdminActionResult<T> {
   return { ok: false, code: "rate_limit", error: ADMIN_RATE_LIMIT_MSG };
 }
@@ -93,8 +122,21 @@ export async function salvarCustoAction(
        * regras aqui são de NEGÓCIO — "buraco entre 100 e 200", "a última faixa
        * precisa ser aberta" — e um "dados inválidos" genérico deixaria a pessoa
        * conferindo faixa por faixa para achar qual recusou.
+       *
+       * ⚠️ B246 — MAS SÓ AS DE NEGÓCIO. Os erros de TIPO do Zod passavam pelo
+       * mesmo cano, crus e em inglês: *"Invalid input: expected int, received
+       * number"*, *"Too big: expected string to have <=280 characters"* e
+       * *"Invalid option: expected one of IA_POR_CONSULTA|ASSINATURA_DIGITAL"* —
+       * este último enumerando os membros do enum. O `AGENTS.md` manda mensagem
+       * de erro em pt-BR, e varri as 62 da bateria: nenhuma leva caminho de
+       * arquivo, tabela, SQL ou stack, então é quebra de idioma, não vazamento.
+       *
+       * O filtro é por CÓDIGO, e não por lista de mensagens: `custom` é o que a
+       * gente escreveu (os `superRefine` e os `message` dos schemas), o resto é
+       * o Zod falando de forma. Assim a regra futura já nasce coberta, que é o
+       * que a alternativa — traduzir mensagem a mensagem — não faz.
        */
-      error: parsed.error.issues[0]?.message ?? "Dados inválidos para a regra de custo.",
+      error: mensagemDeValidacao(parsed.error.issues),
     };
   }
   const d = parsed.data;
@@ -351,6 +393,33 @@ export async function getPainelDeCustos(
       ? precoUnitario(regraDaIa.vigente.faixas, Math.max(consultasDeIa, 1))
       : daEnv;
 
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ⚠️ B227 — UMA DIVISÃO, DUAS DEFINIÇÕES DE MÊS. A RÉGUA FICA DECLARADA
+     *
+     * O numerador (`gastoDeIaNoPeriodo`) recorta por `intervaloDoPeriodo`, que
+     * é **UTC por decisão registrada** (`company-ledger.ts`: as duas datas do
+     * lançamento são digitadas por humano olhando a nota, e um recorte de fuso
+     * moveria de mês algo que a pessoa escreveu à mão).
+     *
+     * O denominador (`consumoDeIaNoPeriodo`) compara `AiUsageEvent.period`, uma
+     * string gravada no fuso de **São Paulo** (`period.ts`, o mesmo fuso do
+     * `UsageCounter.period` — trocá-lo desalinharia a cobrança do cliente).
+     *
+     * As duas escolhas estão certas ISOLADAS; o sprint 12 as pôs na mesma
+     * fração e ninguém tinha declarado qual manda. **Manda o denominador**: o
+     * mês do custo medido é o mês de São Paulo do CONSUMO, e a janela do gasto
+     * é UTC porque a data é digitada.
+     *
+     * O descasamento de 3 h só morde consulta feita entre 21:00 e 00:00 de
+     * Brasília do último dia do mês — um punhado de consultas no denominador,
+     * na virada. Não vira número errado; vira ruído sazonal.
+     *
+     * ⚠️ ALINHAR OS DOIS (usar `saoPauloMonthStartUtc` na janela do gasto) MEXE
+     * NO DRE DO SPRINT 9 JUNTO — os mesmos lançamentos mudariam de mês no
+     * relatório. Isso é decisão do dono, não conserto; fica registrado no B227
+     * e na lista de pendências de go-live.
+     */
     const custoMedidoDeIaCents = custoMedidoPorUnidade(gastoDeIaCents, consultasDeIa);
 
     return {

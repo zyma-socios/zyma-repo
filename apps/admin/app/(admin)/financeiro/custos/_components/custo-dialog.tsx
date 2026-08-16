@@ -149,6 +149,20 @@ export function CustoDialog({
    */
   const substituindo = afetados.filter((m) => m.tinhaRegra);
   const preenchendo = afetados.filter((m) => !m.tinhaRegra);
+  /*
+   * ⚠️ B310 — O MÊS CORRENTE NÃO ESTÁ FECHADO, E ELE É O PADRÃO DO CAMPO.
+   *
+   * `mesesAfetados` varre `cursor <= mesCorrente`, então o mês de hoje ENTRA na
+   * lista — e o texto chamava todos de "já fechado(s)". Como o campo nasce
+   * preenchido com o mês corrente, o caso mais comum de todos (definir o custo
+   * de agora) exibia um aviso grave sobre um mês que ninguém fechou.
+   *
+   * Alarme que dispara sem incidente é como a tela de alarme deixa de ser lida
+   * — a mesma lição da DIV9. O corrente sai da contagem de fechados e é citado
+   * à parte, com a palavra certa.
+   */
+  const fechados = substituindo.filter((m) => m.periodo < mesCorrente());
+  const correnteSubstituido = substituindo.some((m) => m.periodo === mesCorrente());
 
   /*
    * A regra ORIGINAL daquele mês, se existir: é ela que uma correção corrige.
@@ -300,6 +314,25 @@ export function CustoDialog({
             atenção: preencher um mês vazio não muda relatório nenhum;
             substituir muda um número que alguém já leu.
           */}
+          {/*
+            ⚠️ B317 — UMA REGIÃO VIVA POLIDA, E NÃO TRÊS ALERTAS ASSERTIVOS.
+            
+            O `Alert` de `packages/ui` traz `role="alert"` = `aria-live`
+            ASSERTIVO e atômico. Aqui havia até TRÊS deles no mesmo diálogo, e
+            dois eram REFEITOS a cada tecla do campo de mês: quem usa leitor de
+            tela era interrompido em rajada enquanto digitava, e o texto do campo
+            que estava sendo editado ficava por baixo do anúncio.
+            
+            ⚠️ Mas tirar o `role` sozinho trocaria "gritar" por "não contar": a
+            pessoa mudaria o mês e nada diria que apareceu consequência. Por isso
+            o contêiner tem `aria-live="polite"` — ele espera a pausa da
+            digitação e então lê o que MUDOU, uma vez.
+            
+            `role="alert"` fica reservado ao erro do formulário, acima, onde ele
+            é exatamente o certo: aquilo é resposta a um envio e precisa
+            interromper.
+          */}
+          <div aria-live="polite" className="flex flex-col gap-4 empty:hidden">
           {aCorrigir ? (
             /*
               ⚠️ B314 — O BLOCO QUE A D70 EXISTE PARA TORNAR IMPOSSÍVEL DE IGNORAR
@@ -317,7 +350,7 @@ export function CustoDialog({
               tingido (abaixo da 1.4.11); a variante usa `--warning-strong`, que
               é a mesma aritmética do B122.
             */
-            <Alert variant="warning">
+            <Alert variant="warning" role="note">
               <TriangleAlert aria-hidden />
               <AlertDescription>
                 <strong>Isto é uma correção.</strong> A regra atual de{" "}
@@ -329,11 +362,13 @@ export function CustoDialog({
           ) : null}
 
           {substituindo.length > 0 ? (
-            <Alert variant="warning">
+            <Alert variant="warning" role="note">
               <TriangleAlert aria-hidden />
               <AlertDescription>
                 <strong>
-                  {substituindo.length} mês(es) já fechado(s) mudam de valor:
+                  {fechados.length > 0
+                    ? `${fechados.length} mês(es) já fechado(s) mudam de valor:`
+                    : "O mês corrente muda de valor:"}
                 </strong>{" "}
                 {/*
                   ⚠️ O PARÊNTESE SÓ APARECE QUANDO EXISTE UM PREÇO A CITAR.
@@ -342,7 +377,7 @@ export function CustoDialog({
                   que só valia se o volume tivesse caído nela (B296), e a chave
                   modelada com faixas é justamente a da assinatura digital.
                 */}
-                {substituindo
+                {(fechados.length > 0 ? fechados : substituindo)
                   .map((m) =>
                     m.antesCents === null
                       ? nomeDoMes(m.periodo)
@@ -350,6 +385,13 @@ export function CustoDialog({
                   )
                   .join(", ")}
                 .
+                {fechados.length > 0 && correnteSubstituido ? (
+                  <>
+                    {" "}
+                    O mês corrente também muda — ele ainda está aberto, então
+                    nenhum relatório fechado depende dele.
+                  </>
+                ) : null}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -361,6 +403,24 @@ export function CustoDialog({
               relatório muda de valor — eles passam a ter um.
             </p>
           ) : null}
+
+          {/*
+            ⚠️ B311 — A AUSÊNCIA DO BLOCO QUERIA DIZER CINCO COISAS, E SÓ UMA ERA
+            "nada muda".
+
+            O B302 calou o bloco quando o mês não passa no
+            `PeriodoDeVigenciaSchema` — o que consertou a mentira do campo
+            parcial e criou um silêncio ambíguo: mês vazio, mês pela metade, mês
+            inválido e mês sem consequência ficavam todos iguais.
+
+            Mês por preencher é um ESTADO, não um vazio. A frase o distingue.
+          */}
+          {!mesValido ? (
+            <p className="text-xs text-muted">
+              Escolha um mês para ver o que muda.
+            </p>
+          ) : null}
+          </div>
 
           <EditorDeFaixas
             linhas={linhas}

@@ -189,7 +189,7 @@ vi.mock("@repo/db", () => {
        * desta noite.
        */
       findMany: async (args: {
-        where?: { key: string; validFrom: { lte: string } };
+        where?: { key: string; validFrom?: { lte: string } };
         orderBy?: { validFrom?: "asc" | "desc" } | { validFrom?: "asc" | "desc" }[];
         take?: number;
       }) => {
@@ -209,10 +209,24 @@ vi.mock("@repo/db", () => {
           createdByAdminId: "adm_1",
           faixas: h.faixas.filter((f) => f.ruleId === r.id),
         }));
+        /*
+         * ⚠️ B245 — O `where` PASSOU A VIR EM DUAS FORMAS, e o dublê explodia na
+         * segunda: `regrasDeCustoParaCalculo` agora corta POR CHAVE (um `take`
+         * global cortaria a vigente de uma chave pouco movimentada), então ele
+         * manda `{ key }` sem `validFrom`. O ramo antigo lia
+         * `args.where.validFrom.lte` incondicionalmente e derrubava cinco
+         * testes com "Cannot read properties of undefined" — que a action
+         * traduzia para `internal`, escondendo a causa.
+         *
+         * O corte por `validFrom` continua OPCIONAL e continua sendo lido: quem
+         * pergunta "qual regra valia em março" ainda depende dele.
+         */
         const filtradas = args.where
-          ? todas.filter(
-              (r) => r.key === args.where!.key && r.validFrom <= args.where!.validFrom.lte,
-            )
+          ? todas.filter((r) => {
+              if (r.key !== args.where!.key) return false;
+              const lte = args.where!.validFrom?.lte;
+              return lte === undefined || r.validFrom <= lte;
+            })
           : todas;
         const ordenadas = [...filtradas].sort(
           (a, b) => sinal * a.validFrom.localeCompare(b.validFrom),
@@ -295,7 +309,9 @@ vi.mock("@repo/db", () => {
   };
 });
 
-const { gastoDeIaNoPeriodo, salvarRegraDeCusto } = await import("@/lib/business-data-access");
+const { gastoDeIaNoPeriodo, salvarRegraDeCusto, REGRAS_DE_CUSTO_TETO_POR_CHAVE } = await import(
+  "@/lib/business-data-access"
+);
 const { salvarCustoAction, getPainelDeCustos } = await import("@/lib/actions/costs");
 
 const AGO = { de: new Date("2026-08-01T00:00:00Z"), ate: new Date("2026-09-01T00:00:00Z") };
@@ -536,6 +552,49 @@ describe("salvar a regra de custo", () => {
     expect(r.error).toMatch(/buraco entre 100 e 200/i);
     expect(h.regras).toHaveLength(0);
   });
+
+  /**
+   * ☠️ B246 — O ERRO DE TIPO DO ZOD SAÍA EM INGLÊS, PELO MESMO CANO.
+   *
+   * A action devolvia `issues[0].message` cru. Para as regras de NEGÓCIO isso é
+   * certo e continua valendo (o teste acima). Para as de forma, saía *"Invalid
+   * input: expected int, received number"* e, no pior caso, *"Invalid option:
+   * expected one of IA_POR_CONSULTA|ASSINATURA_DIGITAL"* — enumerando o schema.
+   * O `AGENTS.md` manda mensagem de erro em pt-BR.
+   */
+  it("erro de TIPO sai em português e sem enumerar o schema", async () => {
+    const casos: unknown[] = [
+      { ...valida, key: "NAO_EXISTE" },
+      { ...valida, faixas: [{ minQty: 1.5, maxQty: null, unitCents: 33 }] },
+      "isto nem é objeto",
+      { ...valida, note: "x".repeat(400) },
+    ];
+
+    for (const caso of casos) {
+      const r = await salvarCustoAction(caso);
+      expect(r.ok, JSON.stringify(caso).slice(0, 40)).toBe(false);
+      if (r.ok) continue;
+      expect(r.error).not.toMatch(/invalid|expected|received|too big|too small/i);
+      expect(r.error).not.toMatch(/IA_POR_CONSULTA\|ASSINATURA_DIGITAL/);
+    }
+  });
+
+  /**
+   * ⚠️ E A PENEIRA NÃO PODE ENGOLIR O TEXTO DOS CAMPOS. Os schemas de centavo e
+   * de período têm `message` próprio em pt-BR, e esses issues NÃO são `custom` —
+   * um filtro que passasse só `custom` trocaria "o preço é sempre positivo" por
+   * um genérico, que é o oposto do que o B246 pede.
+   */
+  it("mas a mensagem pt-BR de campo continua chegando inteira", async () => {
+    const r = await salvarCustoAction({
+      ...valida,
+      faixas: [{ minQty: 1, maxQty: null, unitCents: -5 }],
+    });
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.error).toMatch(/preço é sempre positivo/i);
+  });
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -719,5 +778,58 @@ describe("o painel de custos", () => {
     expect(r.data.custoMedidoDeIaCents).toBe(80);
     // E o desvio contra a estimativa da env (85) é negativo: gastamos menos.
     expect(r.data.desvioEmPontos).toBeLessThan(0);
+  });
+
+  /**
+   * ☠️ B245 — O TETO EXISTE, E ELE É POR CHAVE.
+   *
+   * A leitura não tinha `take` nenhum. A tabela é append-only sem `DELETE` e a
+   * escrita permite ~2.880 regras/dia por admin, então o payload da tela crescia
+   * sem piso — a classe do B143.
+   */
+  it("a leitura tem teto — o histórico não cresce sem piso", async () => {
+    h.regras = Array.from({ length: 80 }, (_, i) => ({
+      id: `r_ia_${i}`,
+      key: "IA_POR_CONSULTA",
+      /* 2020-01 em diante, um por mês. */
+      validFrom: `${2020 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`,
+      corrigeId: null,
+    }));
+
+    const r = await getPainelDeCustos("2026-08");
+    if (!r.ok) throw new Error(r.error);
+
+    const ia = r.data.custos.find((c) => c.key === "IA_POR_CONSULTA")!;
+    expect(ia.historico.length).toBe(REGRAS_DE_CUSTO_TETO_POR_CHAVE);
+    expect(ia.historico.length).toBeLessThan(80);
+  });
+
+  /**
+   * ☠️ E UM `take` GLOBAL SERIA PIOR QUE NENHUM — este é o teste que separa os
+   * dois consertos, e o único que reprova a versão "simples".
+   *
+   * A ordem é `validFrom desc` e a vigente de cada chave sai de `regraVigenteEm`
+   * sobre a MESMA lista. Com um corte global, as 80 regras recentes da IA
+   * empurram para fora a única regra (de 2019) da assinatura digital — e a tela
+   * diz "sem regra configurada" para um custo que ESTÁ configurado.
+   */
+  it("⚠️ e o teto NÃO deixa a chave movimentada empurrar a vigente da outra", async () => {
+    h.regras = [
+      ...Array.from({ length: 80 }, (_, i) => ({
+        id: `r_ia_${i}`,
+        key: "IA_POR_CONSULTA",
+        validFrom: `${2020 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`,
+        corrigeId: null,
+      })),
+      { id: "r_ass", key: "ASSINATURA_DIGITAL", validFrom: "2019-01", corrigeId: null },
+    ];
+    h.faixas = [{ ruleId: "r_ass", minQty: 1, maxQty: null, unitCents: 250 }];
+
+    const r = await getPainelDeCustos("2026-08");
+    if (!r.ok) throw new Error(r.error);
+
+    const assinatura = r.data.custos.find((c) => c.key === "ASSINATURA_DIGITAL")!;
+    expect(assinatura.vigente).not.toBeNull();
+    expect(assinatura.vigente!.id).toBe("r_ass");
   });
 });

@@ -35,6 +35,7 @@ export interface RegraNoHistorico {
 export function HistoricoDeRegras({
   regras,
   vigente,
+  periodo,
 }: {
   /** Todas as regras da chave, mais nova primeiro. */
   regras: RegraNoHistorico[];
@@ -46,6 +47,18 @@ export function HistoricoDeRegras({
    * comparação precisa ficar visível aqui dentro: é ela que o teste exerce.
    */
   vigente: { id: string } | null;
+  /**
+   * O mês aberto na tela (AAAA-MM).
+   *
+   * ⚠️ B274/B316 — SEM ELE, "SEM SELO" QUERIA DIZER DUAS COISAS OPOSTAS.
+   *
+   * `readRegrasDeCusto` devolve TODAS as regras da chave, e o diálogo convida
+   * explicitamente a programar uma regra para o futuro. Uma regra com
+   * `validFrom` maior que o mês aberto caía sem selo nenhum, exatamente como as
+   * regras VELHAS — num bloco intitulado "Histórico". A lista dizia que algo
+   * passado é o que ainda vai valer.
+   */
+  periodo: string;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -62,6 +75,12 @@ export function HistoricoDeRegras({
            * que o modelo existe para não ter.
            */
           const eVigente = r.id === vigente?.id;
+          /*
+           * Programada: começa DEPOIS do mês aberto. Comparação de string serve
+           * porque `AAAA-MM` ordena lexicograficamente — é a mesma régua que o
+           * resto do painel usa para período.
+           */
+          const eProgramada = r.validFrom > periodo;
           /* Alguém no histórico aponta para esta: ela foi corrigida. */
           const foiCorrigida = regras.some((o) => o.corrigeId === r.id);
 
@@ -91,6 +110,15 @@ export function HistoricoDeRegras({
                 o olho ia para a resposta errada.
               */}
               {eVigente ? <Badge variant="success">vigente</Badge> : null}
+              {/*
+                B274/B316 — o selo que faltava. `info` é o papel de
+                "Processando" no mapa do design system, e é o mais próximo do que
+                isto é: algo em trânsito, que ainda não produz efeito. Nem
+                `success` (não está valendo) nem `warning` (não há o que fazer).
+              */}
+              {eProgramada ? (
+                <Badge variant="info">a partir de {nomeDoMes(r.validFrom)}</Badge>
+              ) : null}
               {/*
                 A corrigida continua na lista, e o selo diz por que ela não vale
                 mais. Sumir com ela apagaria o engano — e é o engano que explica,

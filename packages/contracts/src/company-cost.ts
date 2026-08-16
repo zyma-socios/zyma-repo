@@ -53,6 +53,15 @@ export const COMPANY_COST_UNIDADE: Record<CompanyCostKey, string> = {
  * IA não. As duas moram na mesma tabela de faixas — preço único é uma faixa só
  * —, e este mapa existe só para a TELA saber se oferece o botão de acrescentar
  * faixa ou um campo simples.
+ *
+ * ⚠️ E ELE PASSOU A GOVERNAR A BORDA TAMBÉM (B226). Enquanto governava só a
+ * tela, `salvarCustoAction` — que é Server Action, logo endpoint, e recebe
+ * `unknown` — aceitava até 12 faixas para a IA. Isso bastava para nascer a
+ * divergência: `custoDeConsultaNoPeriodo` (Início e ficha do cliente) pega a
+ * faixa que cobre o volume 1, e a aba de custos pega a faixa em que o volume do
+ * mês caiu. Com uma faixa só os dois dão o mesmo número — e é por isso que
+ * ninguém via. Com duas, as três telas voltam a discordar, que é exatamente o
+ * defeito que o sprint 12 existe para fechar.
  */
 export const COBRA_POR_FAIXA: Record<CompanyCostKey, boolean> = {
   IA_POR_CONSULTA: false,
@@ -167,7 +176,7 @@ export const PeriodoDeVigenciaSchema = z
   }, "mês inválido — use 01 a 12")
   .refine((v) => Number(v.slice(0, 4)) >= 2000, "ano inválido — use um ano a partir de 2000");
 
-export const SalvarCustoSchema = z.object({
+const SalvarCustoBaseSchema = z.object({
   key: CompanyCostKeySchema,
   validFrom: PeriodoDeVigenciaSchema,
   faixas: FaixasSchema,
@@ -185,6 +194,25 @@ export const SalvarCustoSchema = z.object({
    * errado", e são coisas que pedem reações opostas.
    */
   corrigeId: z.string().min(1).optional(),
+});
+
+export const SalvarCustoSchema = SalvarCustoBaseSchema.superRefine((v, ctx) => {
+  /*
+   * ☠️ B226 — A CHAVE QUE NÃO COBRA POR FAIXA NÃO PODE RECEBER DUAS.
+   *
+   * Não é preferência de tela: são duas aritméticas do "preço vigente" que só
+   * coincidem enquanto houver uma faixa. Fechar a torneira aqui é o conserto
+   * barato; unificar as duas leituras é o caro, e ele fica registrado no B226
+   * como o que fazer quando a IA passar a cobrar por volume — a hora de mexer
+   * é a de virar `COBRA_POR_FAIXA.IA_POR_CONSULTA` para `true`, junto.
+   */
+  if (!COBRA_POR_FAIXA[v.key] && v.faixas.length > 1) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["faixas"],
+      message: "este custo tem preço único — uma faixa só",
+    });
+  }
 });
 export type SalvarCustoInput = z.infer<typeof SalvarCustoSchema>;
 

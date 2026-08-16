@@ -211,6 +211,16 @@ export function EditorDeFaixas({
                   */
                   aria-busy={i === 0 ? undefined : disabled || undefined}
                   disabled={i === 0}
+                  /*
+                   * ⚠️ B263 — VERMELHO NÃO É MENSAGEM. A linha fora de ordem já
+                   * pintava o texto de apoio de `text-danger`, e só isso: quem
+                   * não distingue cor (WCAG 1.4.1) e quem usa leitor de tela
+                   * ficavam sem o sinal. `aria-invalid` põe o campo em estado de
+                   * erro na árvore de acessibilidade, e o `aria-describedby` que
+                   * já existia entrega o texto que EXPLICA — os dois juntos são
+                   * a 3.3.1, que pede identificação E descrição.
+                   */
+                  aria-invalid={invertida || undefined}
                   aria-describedby={`${minId}-ate`}
                 />
                 {/*
@@ -235,7 +245,7 @@ export function EditorDeFaixas({
             <div
               className={
                 porFaixa
-                  ? "col-span-2 row-start-2 flex min-w-0 flex-col gap-1.5 sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                  ? "col-start-1 row-start-2 flex min-w-0 flex-col gap-1.5 sm:col-start-2 sm:row-start-1"
                   : "flex min-w-0 flex-col gap-1.5"
               }
             >
@@ -268,8 +278,22 @@ export function EditorDeFaixas({
               </p>
             </div>
 
+            {/*
+              ⚠️ B312 — NO CELULAR O TAB DESCIA ATÉ O PREÇO E VOLTAVA PARA CIMA.
+
+              A grade que consertou o B269 punha, abaixo do `sm`: linha 1 =
+              [A partir de] + [🗑], linha 2 = [Preço, largura toda]. O DOM segue
+              a ordem de escrita — "A partir de", "Preço", "Remover" —, então o
+              foco descia para o preço e SUBIA para o botão de apagar. Ordem
+              visual e ordem de tabulação discordando é a forma clássica de a
+              pessoa apagar a linha errada (WCAG 1.3.2, *Meaningful Sequence*).
+
+              O 🗑 desce para a linha 2, ao lado do preço: visual e DOM passam a
+              coincidir nas DUAS larguras. No `sm` nada muda — lá os três já
+              estavam na mesma linha.
+            */}
             {removivel ? (
-              <div className="col-start-2 row-start-1 flex sm:col-start-3">
+              <div className="col-start-2 row-start-2 flex sm:col-start-3 sm:row-start-1">
                 {/*
                   O alvo tem 44px no celular. `mt-6` alinha o botão com o CAMPO
                   e não com o rótulo — sem isso ele flutuava na altura do
