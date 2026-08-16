@@ -2971,8 +2971,16 @@
         "sincronizar-docs"
       ],
       "gates_razao": "Não há código; o gate que importa é o de documentação viva.",
-      "progress": "todo",
-      "release": "pos-beta"
+      "progress": "review",
+      "release": "pos-beta",
+      "entregue": {
+        "roteiro": "docs/PLAYBOOK-cobranca-duplicada.md — conferir (tabela de vereditos), responder (três textos prontos), quem faz o quê, estornar, quando escalar, e o que o roteiro NÃO cobre.",
+        "onde_vive": "Duas pontas, e a divisão é a decisão do sprint. O documento tem o roteiro longo; a FICHA DO CLIENTE ganhou a única frase que não se deduz da tela — que o painel não estorna, e que confirmar vem antes de prometer prazo. O escopo pedia 'achado na hora (não num doc que ninguém abre)', e um link para markdown de dentro do painel não existe: a frase decisiva foi para onde a decisão acontece.",
+        "desvio_do_gates_razao": "⚠️ A SPEC dizia 'não há código'. Houve: uma frase no `AvisoDeDuplicataNoTopo` e a exportação de `resumoDoGrupo` para a trava. Sem isso o item 3 do escopo ficaria aspiracional — o roteiro existiria e ninguém o abriria na hora. Registrado aqui em vez de escondido.",
+        "trava": "apps/admin/test/playbook-cobranca.test.tsx — 10 travas. As frases de veredito citadas no playbook são comparadas com as que `resumoDoGrupo` PRODUZ, por âncora e por cenário; a premissa de que o painel não estorna é verificada contra os exports de `actions/clients`; e a frase da ficha é lida do RENDER, não do fonte.",
+        "achado_no_caminho": "A primeira versão da trava da tela casava no ARQUIVO com /painel não estorna/i — e o docblock que eu tinha acabado de escrever ao lado do JSX contém essa mesma frase. Ela ficaria verde com o texto apagado da tela e o comentário intacto. Trocada por render + textContent.",
+        "pendencia_de_go_live": "Inscrever o endpoint de produção em `charge.refunded` — acrescentado à seção A2 do docs/CHECKLIST-LANCAMENTO.md. Enquanto não estiver, o passo 3 da seção 4 do playbook falha SEMPRE, e a falha não significa refund perdido."
+      }
     }
   ],
   "dividas_registradas": [

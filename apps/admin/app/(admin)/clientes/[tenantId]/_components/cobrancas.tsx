@@ -204,6 +204,21 @@ export function AvisoDeDuplicataNoTopo({
       <AlertDescription>
         O cartão foi debitado mais de uma vez e o valor ainda não foi devolvido.{" "}
         {/*
+          ⚠️ SPRINT 15 — O PRÓXIMO PASSO MORA AQUI, e não só no playbook.
+
+          O escopo do sprint diz, com todas as letras, que o roteiro precisa ser
+          achado "na hora (não num doc que ninguém abre)". Este aviso é a hora:
+          é o que a pessoa está olhando com o cliente na linha.
+
+          A frase que entra é a ÚNICA que ela não consegue deduzir da tela — que
+          o painel NÃO estorna. Sem ela, a reação natural é procurar um botão que
+          não existe, e depois prometer devolução antes de alguém ter devolvido
+          coisa nenhuma. O resto do roteiro (como conferir, como responder)
+          continua no documento, porque é longo e não cabe num alerta.
+        */}
+        <strong>Quem devolve é o dono, pelo Stripe</strong> — o painel não estorna.
+        Confirme antes de prometer prazo ao cliente.{" "}
+        {/*
           B333 — `inline-flex min-h-11` para o alvo chegar aos 44px da regua do
           painel. A 41,8px ele passava a WCAG 2.5.8 (piso de 24) e caia na
           excecao de link em linha — mas `LinkDePagina`, na linha do tempo, ja
@@ -416,7 +431,17 @@ const APARENCIA: Record<
  * importa: o caso de DUPLICATA vem primeiro, porque é o único em que a frase
  * precisa contradizer a leitura tranquilizadora de "uma cobrança e N tentativas".
  */
-function resumoDoGrupo(g: GrupoDeCobranca): string {
+/**
+ * ⚠️ EXPORTADA PARA O PLAYBOOK (sprint 15), e não para a tela.
+ *
+ * `docs/PLAYBOOK-cobranca-duplicada.md` CITA estas frases numa tabela que manda
+ * a pessoa de suporte decidir por elas. Se elas mudarem aqui e não lá, o roteiro
+ * passa a mandar procurar um texto que não existe — que é exatamente como um
+ * playbook morre sem ninguém notar, e é o risco que o próprio sprint registra.
+ *
+ * `playbook-cobranca.test.ts` compara as duas pontas e reprova na divergência.
+ */
+export function resumoDoGrupo(g: GrupoDeCobranca): string {
   const estorno =
     g.estornos > 0
       ? ` ${g.estornos === 1 ? "Um estorno foi registrado" : `${g.estornos} estornos foram registrados`}.`
