@@ -213,7 +213,7 @@ export function RepasseDialog() {
               {...propsErro("socio")}
             />
             {erroCampo.socio ? (
-              <p id={`${socioId}-erro`} className="text-xs text-danger">
+              <p id={`${socioId}-erro`} className="text-caption text-danger">
                 {erroCampo.socio}
               </p>
             ) : null}
@@ -234,11 +234,11 @@ export function RepasseDialog() {
               aria-describedby={erroCampo.valor ? `${valorId}-erro` : `${valorId}-ajuda`}
             />
             {erroCampo.valor ? (
-              <p id={`${valorId}-erro`} className="text-xs text-danger">
+              <p id={`${valorId}-erro`} className="text-caption text-danger">
                 {erroCampo.valor}
               </p>
             ) : (
-              <p id={`${valorId}-ajuda`} className="text-xs text-muted">
+              <p id={`${valorId}-ajuda`} className="text-caption text-muted">
                 {centavos === null
                   ? "Formato brasileiro: 1.234,56"
                   : `Vai registrar ${new Intl.NumberFormat("pt-BR", {
@@ -273,7 +273,7 @@ export function RepasseDialog() {
               {...propsErro("data")}
             />
             {erroCampo.data ? (
-              <p id={`${dataId}-erro`} className="text-xs text-danger">
+              <p id={`${dataId}-erro`} className="text-caption text-danger">
                 {erroCampo.data}
               </p>
             ) : null}

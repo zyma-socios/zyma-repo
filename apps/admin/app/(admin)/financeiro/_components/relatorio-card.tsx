@@ -44,7 +44,7 @@ export function RelatorioCard({
         <p className="text-small text-text-2">{pergunta}</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <p className="text-xs text-muted">{explicacao}</p>
+        <p className="text-caption text-muted">{explicacao}</p>
 
         <dl className="flex flex-col gap-2">
           <Linha rotulo="Entrou" valor={money(entradasCents)} />
@@ -159,7 +159,7 @@ function Ressalva({
 }) {
   return (
     <p
-      className={`flex items-start gap-2 text-xs ${grave ? "text-warning-strong" : "text-muted"}`}
+      className={`flex items-start gap-2 text-caption ${grave ? "text-warning-strong" : "text-muted"}`}
     >
       <Icone aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} />
       <span className="break-words">{texto}</span>

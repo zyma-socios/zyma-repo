@@ -220,11 +220,11 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
                 pendente (id que não existe no DOM) é pior que ausente, porque
                 o leitor de tela anuncia o campo como descrito e não lê nada. */}
             {erroCampo.valor ? (
-              <p id={`${valorId}-erro`} className="text-xs text-danger">
+              <p id={`${valorId}-erro`} className="text-caption text-danger">
                 {erroCampo.valor}
               </p>
             ) : (
-              <p id={`${valorId}-ajuda`} className="text-xs text-muted">
+              <p id={`${valorId}-ajuda`} className="text-caption text-muted">
                 O total disponível na conta, no formato brasileiro — 40.000,00.
               </p>
             )}
@@ -241,11 +241,11 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
               {...propsErro("data")}
             />
             {erroCampo.data ? (
-              <p id={`${dataId}-erro`} className="text-xs text-danger">
+              <p id={`${dataId}-erro`} className="text-caption text-danger">
                 {erroCampo.data}
               </p>
             ) : (
-              <p id={`${dataId}-ajuda`} className="text-xs text-muted">
+              <p id={`${dataId}-ajuda`} className="text-caption text-muted">
                 O dia a que o saldo se refere — não o dia em que você está
                 digitando.
               </p>
@@ -262,11 +262,11 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
               {...propsErro("meta")}
             />
             {erroCampo.meta ? (
-              <p id={`${metaId}-erro`} className="text-xs text-danger">
+              <p id={`${metaId}-erro`} className="text-caption text-danger">
                 {erroCampo.meta}
               </p>
             ) : (
-              <p id={`${metaId}-ajuda`} className="text-xs text-muted">
+              <p id={`${metaId}-ajuda`} className="text-caption text-muted">
                 Quantos meses de custo você quer deixar parados no caixa. Ela
                 viaja junto com esta observação.
               </p>
@@ -283,7 +283,7 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
               placeholder="Conferido no extrato do Inter"
               aria-describedby={`${notaId}-ajuda`}
             />
-            <p id={`${notaId}-ajuda`} className="text-xs text-muted">
+            <p id={`${notaId}-ajuda`} className="text-caption text-muted">
               Opcional. Daqui a seis meses, é o que explica um salto na série.
             </p>
           </div>

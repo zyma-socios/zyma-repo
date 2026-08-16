@@ -101,7 +101,7 @@ export function ImportarReceitaButton() {
             quantas já estavam. `role="status"` porque o número muda dentro da
             página, sem navegação, e sem isso a mudança passaria em silêncio.
           */}
-          <p role="status" className="flex items-start gap-1.5 text-xs text-text-2">
+          <p role="status" className="flex items-start gap-1.5 text-caption text-text-2">
             <CircleCheck aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} />
             <span>
               {feito.criados === 0
@@ -129,7 +129,7 @@ export function ImportarReceitaButton() {
              * dois é isto: não é erro (a importação funcionou), e "default"
              * pesaria igual à linha de sucesso logo acima.
              */
-            <p role="status" className="flex items-start gap-1.5 text-xs text-warning-strong">
+            <p role="status" className="flex items-start gap-1.5 text-caption text-warning-strong">
               <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} />
               <span className="break-words">
                 A busca atingiu o limite de páginas e há faturas mais antigas de fora.

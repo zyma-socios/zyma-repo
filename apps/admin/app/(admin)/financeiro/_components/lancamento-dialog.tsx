@@ -289,7 +289,7 @@ export function LancamentoDialog() {
               do Stripe" no meio de uma lista de custos não avisa que o sinal do
               valor vai ser outro.
             */}
-            <p className="text-xs text-muted">
+            <p className="text-caption text-muted">
               {eReceita ? "Entra como RECEITA no relatório." : "Entra como CUSTO no relatório."}
             </p>
           </div>
@@ -327,7 +327,7 @@ export function LancamentoDialog() {
               {...propsErro("valor")}
             />
             {erroCampo.valor ? (
-              <p id={`${valorId}-erro`} className="text-xs text-danger">
+              <p id={`${valorId}-erro`} className="text-caption text-danger">
                 {erroCampo.valor}
               </p>
             ) : (
@@ -337,7 +337,7 @@ export function LancamentoDialog() {
                 que não virou R$ 1,23. Ler o número de volta é mais barato que
                 descobrir no fechamento do mês.
               */
-              <p id={`${valorId}-ajuda`} className="text-xs text-muted">
+              <p id={`${valorId}-ajuda`} className="text-caption text-muted">
                 {centavos === null
                   ? "Formato brasileiro: 1.234,56"
                   : `Vai lançar ${new Intl.NumberFormat("pt-BR", {
@@ -362,7 +362,7 @@ export function LancamentoDialog() {
               maxLength={280}
               aria-describedby={`${descId}-ajuda`}
             />
-            <p id={`${descId}-ajuda`} className="text-xs text-muted">
+            <p id={`${descId}-ajuda`} className="text-caption text-muted">
               {eReceita
                 ? "Opcional, mas é o que explica de onde veio um dinheiro que não tem fatura no Stripe."
                 : "Opcional, mas é o que responde “por que recarregamos três vezes em agosto?” daqui a seis meses."}
@@ -399,7 +399,7 @@ export function LancamentoDialog() {
               {...propsErro("caixa")}
             />
             {erroCampo.caixa ? (
-              <p id={`${caixaId}-erro`} className="text-xs text-danger">
+              <p id={`${caixaId}-erro`} className="text-caption text-danger">
                 {erroCampo.caixa}
               </p>
             ) : null}
@@ -431,11 +431,11 @@ export function LancamentoDialog() {
                   {...propsErro("competencia")}
               />
               {erroCampo.competencia ? (
-                <p id={`${compId}-erro`} className="text-xs text-danger">
+                <p id={`${compId}-erro`} className="text-caption text-danger">
                   {erroCampo.competencia}
                 </p>
               ) : (
-                <p id={`${compId}-ajuda`} className="text-xs text-muted">
+                <p id={`${compId}-ajuda`} className="text-caption text-muted">
                   {eReceita
                     ? "É o caso da anual fechada por fora: recebida de uma vez, prestada ao longo do ano."
                     : "É o caso da recarga: paga agora, consumida depois. O pagamento entra no caixa deste mês e o custo no resultado do mês do consumo."}

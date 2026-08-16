@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ChevronLeft, CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import {
   COMPANY_COST_LABEL,
   COMPANY_COST_UNIDADE,
@@ -55,13 +54,17 @@ export default async function CustosPage({
         description="Quanto custa uma consulta com IA e uma assinatura digital — e o que o livro-caixa prova."
       />
 
-      <Link
-        href="/financeiro"
-        className="inline-flex min-h-11 items-center gap-1 self-start rounded-sm text-small text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
-        <ChevronLeft aria-hidden className="size-4" strokeWidth={1.5} />
-        Voltar ao Financeiro
-      </Link>
+      {/*
+        ☠️ B277 — O LINK DE VOLTAR SAIU, e o achado é que ele era o MESMO defeito
+        que o dono já tinha apontado, na direção contrária.
+        O commit `fe4cca2` existe porque ele reclamou que a ENTRADA dos custos
+        era "link solto ocupando uma faixa inteira — espaço vertical demais". A
+        tela de destino abria com a mesma construção: um `<Link>` sozinho numa
+        linha, com `min-h-11`, a menos de 60px de um `PageHeader` cujo breadcrumb
+        JÁ liga "Financeiro" a `/financeiro`. Dois links para o mesmo destino, e
+        o de baixo custando uma faixa inteira numa página que o mesmo dono chamou
+        de densa. O breadcrumb é o padrão das outras sub-rotas.
+      */}
 
       {resultado.ok ? (
         <>
@@ -75,8 +78,15 @@ export default async function CustosPage({
           */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle as="h2" className="text-h3">
-                Consulta com IA em {nomeDoMes(periodo)}
+              {/*
+                ⚠️ B267 — ERA "Consulta com IA em agosto de 2026", quase homônimo
+                do `<h2>` do card de baixo ("Consulta com IA"), e eles são coisas
+                DIFERENTES: este compara estimado × medido no mês; aquele é a
+                régua de preço. Quem navega por cabeçalhos ouvia dois títulos
+                parecidos e não tinha como distingui-los.
+              */}
+              <CardTitle as="h2" className="text-h3" id="estimado-medido-titulo">
+                Estimado × medido em {nomeDoMes(periodo)}
               </CardTitle>
               <p className="text-small text-text-2">
                 O que achamos que custa, e o que o livro-caixa prova.
@@ -147,7 +157,7 @@ export default async function CustosPage({
                 />
               </dl>
 
-              <p className="flex items-start gap-2 text-xs text-muted">
+              <p className="flex items-start gap-2 text-caption text-muted">
                 <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} />
                 <span>
                   O medido é a recarga do mês dividida pelas consultas do mês, por
@@ -158,9 +168,22 @@ export default async function CustosPage({
             </CardContent>
           </Card>
 
-          {resultado.data.custos.map((c) => (
-            <CustoCard key={c.key} custo={c} periodo={periodo} />
-          ))}
+          {/*
+            ⚠️ B267 — AS REGIÕES GANHARAM NOME. A árvore de cabeçalhos já estava
+            certa e sem salto, mas nenhuma faixa da página era região nomeada,
+            enquanto o Início envolve faixas equivalentes em `<section
+            aria-label=…>`. `aria-labelledby` apontando para o `<h2>` que já
+            existe, e não um `aria-label` novo: dois textos para a mesma coisa
+            divergem no primeiro que alguém reescrever.
+          */}
+          <section
+            aria-label="Réguas de preço"
+            className="flex flex-col gap-6"
+          >
+            {resultado.data.custos.map((c) => (
+              <CustoCard key={c.key} custo={c} periodo={periodo} />
+            ))}
+          </section>
         </>
       ) : (
         <Alert variant="destructive">
@@ -204,7 +227,7 @@ function Numero({
           <span className="ml-1 text-small font-normal text-text-2">{sufixo}</span>
         ) : null}
       </dd>
-      {valor === null ? <p className="text-xs text-muted">{vazio}</p> : null}
+      {valor === null ? <p className="text-caption text-muted">{vazio}</p> : null}
     </div>
   );
 }
@@ -293,7 +316,7 @@ function CustoCard({ custo, periodo }: { custo: CustoNaTela; periodo: string }) 
               ))}
             </dl>
             {custo.vigente.note ? (
-              <p className="break-words text-xs text-muted">{custo.vigente.note}</p>
+              <p className="break-words text-caption text-muted">{custo.vigente.note}</p>
             ) : null}
           </div>
         ) : custo.vemDaEnv ? null : (

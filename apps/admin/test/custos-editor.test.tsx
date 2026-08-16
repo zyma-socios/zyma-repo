@@ -75,12 +75,17 @@ describe("o editor de faixas", () => {
       />,
     );
 
-    // Existem dois "a partir de" e nenhum campo de máximo.
-    expect(screen.getAllByLabelText(/^a partir de/i)).toHaveLength(2);
+    /*
+     * ⚠️ UM campo, e não dois: a primeira faixa deixou de ser `<input>` (B315).
+     * Ela sempre começa em 1 por construção do formulário, então o campo nascia
+     * e morria `disabled` — com asterisco de obrigatório, instruindo a preencher
+     * o que ninguém pode preencher. Virou texto.
+     */
+    expect(screen.getAllByLabelText(/^a partir de/i)).toHaveLength(1);
     expect(screen.queryByLabelText(/até/i)).toBeNull();
-    // O "até" da primeira aparece como TEXTO, calculado.
-    expect(screen.getByText("até 100")).toBeDefined();
-    expect(screen.getByText(/daí para cima/i)).toBeDefined();
+    /* E o intervalo de cada faixa é TEXTO, fechado dos dois lados (B265). */
+    expect(screen.getByText("de 1 a 100")).toBeDefined();
+    expect(screen.getByText(/de 101 daí para cima/i)).toBeDefined();
   });
 
   /**
@@ -139,27 +144,47 @@ describe("o editor de faixas", () => {
       />,
     );
 
+    /* A 1ª faixa não é campo (B315), então o índice 0 é a faixa 2. */
     const campos = screen.getAllByLabelText(/^a partir de/i);
-    /* A 2ª (500) é a que quebra: a seguinte começa em 200. */
-    expect(campos[1]!.getAttribute("aria-invalid")).toBe("true");
-    /* A 3ª é a última — não há seguinte, logo não há como estar fora de ordem. */
-    expect(campos[2]!.getAttribute("aria-invalid")).toBeNull();
+    /* A de 500 é a que quebra: a seguinte começa em 200. */
+    expect(campos[0]!.getAttribute("aria-invalid")).toBe("true");
+    /* A de 200 é a última — não há seguinte, logo não há como estar fora de ordem. */
+    expect(campos[1]!.getAttribute("aria-invalid")).toBeNull();
     /* E o texto que a descreve EXPLICA, em vez de exibir um "até" plausível. */
     expect(screen.getByText(/termina antes de começar/i)).toBeDefined();
     expect(screen.queryByText("até 199")).toBeNull();
   });
 
-  it("a primeira faixa não é editável — ela começa em 1 por construção", () => {
-    render(
+  /**
+   * ☠️ B315 — A PRIMEIRA FAIXA NÃO É CAMPO, e a versão anterior deste teste
+   * travava o contrário: ela afirmava `disabled === true` como se a garantia
+   * fosse o campo existir apagado.
+   *
+   * O `disabled` nunca teve relação com o envio — a primeira faixa SEMPRE
+   * começa em 1, por construção do formulário —, então o campo nascia e morria
+   * inerte, com `required` e o `*` do `<Label>`: a tela instruía a preencher o
+   * que ninguém pode preencher. E `disabled:opacity-40` levava a borda a 1,56:1
+   * e o "1" a 2,48:1, que a 1.4.3 ISENTA — a isenção estava guardando o dado
+   * que responde "a partir de quanto vale este preço?".
+   */
+  it("a primeira faixa é TEXTO, não um campo apagado", () => {
+    const { container } = render(
       <EditorDeFaixas
-        linhas={[novaLinhaDeFaixa({ minQty: "1", preco: "0,33" })]}
+        linhas={[
+          novaLinhaDeFaixa({ minQty: "1", preco: "0,33" }),
+          novaLinhaDeFaixa({ minQty: "500", preco: "0,22" }),
+        ]}
         onChange={() => {}}
         porFaixa
         unidade="por documento assinado"
       />,
     );
 
-    expect((screen.getByLabelText(/^a partir de/i) as HTMLInputElement).disabled).toBe(true);
+    /* O "1" está na tela como dado legível, e o intervalo dele junto. */
+    expect(screen.getByText("de 1 a 499")).toBeDefined();
+    /* ⚠️ E não sobrou campo apagado nenhum — nem com asterisco de obrigatório. */
+    expect(container.querySelectorAll("input:disabled")).toHaveLength(0);
+    expect(screen.getAllByLabelText(/^a partir de/i)).toHaveLength(1);
   });
 
   /**
@@ -416,8 +441,9 @@ describe("o diálogo de custo", () => {
      * O teste ficava vermelho apontando para o código, que estava certo.
      */
     const campos = screen.getAllByLabelText(/^a partir de/i) as HTMLInputElement[];
-    await user.clear(campos[1]!);
-    await user.type(campos[1]!, "1001");
+    /* Índice 0 é a faixa 2: a primeira não é campo desde o B315. */
+    await user.clear(campos[0]!);
+    await user.type(campos[0]!, "1001");
     const precos = screen.getAllByLabelText(/^preço/i) as HTMLInputElement[];
     await user.type(precos[1]!, "0,22");
 

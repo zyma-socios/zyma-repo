@@ -299,6 +299,26 @@
   --text-overline--line-height: 1.4;
   --text-overline--font-weight: 600;
   --text-overline--letter-spacing: 0.08em;
+  /*
+   * ⚠️ B158 — O APOIO DE 12px GANHOU NOME, e o achado é que ele não tinha.
+   *
+   * A escala nomeada descia até `--text-overline`, que é 12px mas com peso 600
+   * e `letter-spacing` — o RÓTULO em caixa alta, não texto corrido. Quem
+   * precisava de uma linha de apoio de 12px em peso normal (nota de lançamento,
+   * "consumido em…", ajuda de campo) não tinha token, e escrevia `text-xs`: a
+   * escala PADRÃO do Tailwind, exatamente o que o docblock acima manda não
+   * fazer. Eram 44 ocorrências só no Financeiro.
+   *
+   * `caption` e não `overline`: o nome diz que é legenda de conteúdo, e a
+   * diferença de peso e de espaçamento entre os dois é o que impede alguém de
+   * usar um no lugar do outro por engano.
+   *
+   * ⚠️ 12px É O PISO, e ele não desce. Onde três linhas destas empilham em
+   * 375px — a linha de lançamento do Financeiro — o call-site sobe para
+   * `text-small` no celular e volta a `caption` do `sm` para cima.
+   */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.5;
 
   /*
    * Escala de MARKETING (Épico 17, só o site usa). Tokens NOVOS de propósito:

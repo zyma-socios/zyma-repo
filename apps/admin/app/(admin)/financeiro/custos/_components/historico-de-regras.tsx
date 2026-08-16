@@ -140,7 +140,7 @@ export function HistoricoDeRegras({
                 {r.faixas.length === 1 ? money(r.faixas[0]!.unitCents) : `${r.faixas.length} faixas`}
               </span>
               {r.note ? (
-                <span className="w-full break-words text-xs text-muted">{r.note}</span>
+                <span className="w-full break-words text-caption text-muted">{r.note}</span>
               ) : null}
             </li>
           );

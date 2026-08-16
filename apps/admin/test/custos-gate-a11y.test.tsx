@@ -154,43 +154,53 @@ describe("aria-describedby", () => {
     }
   });
 
-  it("o 'até' derivado é a descrição do campo, e acompanha a faixa seguinte", () => {
-    const { rerender, container } = render(
+  /**
+   * ✅ **B265, fechado.** ⚠️ ESTE TESTE AFIRMAVA O DEFEITO.
+   *
+   * A versão anterior travava que a descrição do campo da faixa 1 era "até 499"
+   * e que ela mudava para "até 799" quando a faixa 2 mudava — descrevendo isso
+   * como a garantia. É o contrário: o campo descrevia o efeito da linha DE
+   * BAIXO, e quem digitava na 2 alterava a descrição da 1 sem ter como saber.
+   *
+   * Agora cada campo descreve o PRÓPRIO intervalo, fechado nos dois lados.
+   */
+  it("cada campo descreve o intervalo DELE, fechado nos dois lados", () => {
+    const { container } = render(
       <EditorDeFaixas
         linhas={[
           novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
           novaLinhaDeFaixa({ minQty: "500", preco: "2,40" }),
+          novaLinhaDeFaixa({ minQty: "2000", preco: "2,10" }),
         ]}
         onChange={() => {}}
         porFaixa
         unidade="por documento assinado"
       />,
     );
-    const primeiro = screen.getAllByLabelText(/A partir de/)[0]!;
-    const idAte = primeiro.getAttribute("aria-describedby")!;
-    expect(container.querySelector(`[id="${idAte}"]`)!.textContent).toBe("até 499");
 
-    // a faixa SEGUINTE muda -> a descrição da PRIMEIRA muda junto
-    rerender(
-      <EditorDeFaixas
-        linhas={[
-          novaLinhaDeFaixa({ minQty: "1", preco: "2,90" }),
-          novaLinhaDeFaixa({ minQty: "800", preco: "2,40" }),
-        ]}
-        onChange={() => {}}
-        porFaixa
-        unidade="por documento assinado"
-      />,
+    /* A 1ª não é campo (B315) — é texto, e diz o intervalo dela. */
+    expect(screen.getByText("de 1 a 499")).toBeDefined();
+
+    /* A 2ª: o campo que a pessoa edita diz o que ELE fecha. */
+    const segundo = screen.getAllByLabelText(/A partir de/)[0]!;
+    const idDoSegundo = segundo.getAttribute("aria-describedby")!;
+    expect(container.querySelector(`[id="${idDoSegundo}"]`)!.textContent).toBe("de 500 a 1999");
+
+    /* E a última é aberta, dizendo de onde começa. */
+    const terceiro = screen.getAllByLabelText(/A partir de/)[1]!;
+    const idDoTerceiro = terceiro.getAttribute("aria-describedby")!;
+    expect(container.querySelector(`[id="${idDoTerceiro}"]`)!.textContent).toBe(
+      "de 2000 daí para cima",
     );
-    expect(container.querySelector(`[id="${idAte}"]`)!.textContent).toBe("até 799");
   });
 
   /**
-   * 🟡 O texto derivado muda, e NADA o anuncia — nem é região viva, nem é a
-   * descrição do campo que a pessoa está editando. Quem digita "800" no campo
-   * da faixa 2 altera a descrição da faixa 1 e não tem como perceber.
+   * ⚠️ E CONTINUA SEM SER REGIÃO VIVA, de propósito. `aria-live` aqui
+   * dispararia a cada tecla, em até cinco textos vivos no mesmo formulário — o
+   * gate que achou o B265 recomendou explicitamente NÃO usar. O que consertou o
+   * achado foi o campo passar a descrever o próprio efeito, lido no foco.
    */
-  it("o 'até' que muda não é região viva nem descreve o campo que o alterou", () => {
+  it("⚠️ e a descrição NÃO é região viva — seria ruído a cada tecla", () => {
     const { container } = render(
       <EditorDeFaixas
         linhas={[
@@ -202,15 +212,12 @@ describe("aria-describedby", () => {
         unidade="por documento assinado"
       />,
     );
-    const ate = Array.from(container.querySelectorAll("p")).find((p) => /^até /.test(p.textContent ?? ""))!;
-    expect(ate.getAttribute("aria-live")).toBeNull();
-    expect(ate.getAttribute("role")).toBeNull();
 
-    // o campo da faixa 2 (quem CAUSA a mudança) é descrito por "daí para cima",
-    // e não pelo intervalo que ele acabou de fechar na faixa 1
-    const segundo = screen.getAllByLabelText(/A partir de/)[1]!;
-    const idDoSegundo = segundo.getAttribute("aria-describedby")!;
-    expect(container.querySelector(`[id="${idDoSegundo}"]`)!.textContent).toBe("daí para cima");
+    const descricao = Array.from(container.querySelectorAll("p")).find((p) =>
+      /^de \d/.test(p.textContent ?? ""),
+    )!;
+    expect(descricao.getAttribute("aria-live")).toBeNull();
+    expect(descricao.getAttribute("role")).toBeNull();
   });
 });
 
@@ -349,10 +356,12 @@ describe("estado salvando", () => {
    * preciso a regra `aria-busy:text-muted aria-busy:cursor-progress` no `Input`
    * de `packages/ui` primeiro, atenuando o TEXTO e nunca a borda.
    *
-   * O único `disabled` que sobra é o da primeira faixa, e ele não é estado de
-   * salvamento: ela sempre começa em 1, por regra do formulário.
+   * ⚠️ E DEPOIS DO B315 NÃO SOBRA `disabled` NENHUM. O último era o da primeira
+   * faixa, que nunca foi estado de salvamento — ela sempre começa em 1, por
+   * regra do formulário. Campo permanentemente apagado com asterisco de
+   * obrigatório instruía a preencher o que ninguém pode preencher; virou texto.
    */
-  it("os controles do editor usam aria-busy, e só a 1ª faixa fica disabled", () => {
+  it("os controles do editor usam aria-busy, e nenhum fica disabled", () => {
     const { container } = render(
       <EditorDeFaixas
         linhas={[
@@ -369,13 +378,13 @@ describe("estado salvando", () => {
       container.querySelectorAll("input:disabled, button:disabled"),
     );
     /*
-     * SÓ a primeira faixa — e por regra de formulário, não por salvamento: ela
-     * sempre começa em 1. Os outros seis controles continuam na árvore de
-     * acessibilidade e alcançáveis pelo teclado.
+     * ☠️ ZERO. Era 1 (a primeira faixa) e o B315 tirou o campo da tela: o que
+     * não pode ser preenchido não é campo. Os seis controles restantes
+     * continuam na árvore de acessibilidade e alcançáveis pelo teclado.
      */
-    expect(desabilitados.length).toBe(1);
+    expect(desabilitados.length).toBe(0);
 
-    // 2 preços + 1 mínimo (o da 1ª é o inerte) + 2 remover + 1 acrescentar
+    // 2 preços + 1 mínimo (a 1ª faixa não tem mais campo) + 2 remover + 1 acrescentar
     expect(container.querySelectorAll("[aria-busy]")).toHaveLength(6);
 
     /*
@@ -415,29 +424,55 @@ describe("o formulário do diálogo", () => {
     expect(asteriscos.length).toBeGreaterThan(0);
   });
 
-  it("o erro é falado e recebe o foco", async () => {
+  it("o erro é falado — o alerta continua sendo o resumo", async () => {
     const u = await abrir();
     const dlg = screen.getByRole("dialog");
     await u.clear(within(dlg).getByLabelText(/pre[çc]o/i));
     await u.click(within(dlg).getByRole("button", { name: /salvar/i }));
     const alerta = await screen.findByRole("alert");
     expect(alerta.textContent).toMatch(/informe o pre[çc]o/i);
-    expect(document.activeElement).toBe(alerta);
   });
 
   /**
-   * 🟡 O sprint 9 fechou o B165 com `focarPrimeiroErro` + `aria-invalid` +
-   * erro POR CAMPO nos dois diálogos irmãos. Aqui o erro é global: o foco vai
-   * para o alerta, nenhum campo fica `aria-invalid`, e com cinco faixas a
-   * mensagem não diz QUAL preço falta.
+   * ✅ **B263, fechado.** ⚠️ ESTE TESTE AFIRMAVA O DEFEITO — o nome dele era
+   * *"nenhum campo é marcado como inválido — o erro é só global"*, e ele estava
+   * VERDE justamente porque o defeito existia. Viraria vermelho no conserto.
+   *
+   * O sprint 9 já tinha fechado a mesma classe (B165) nos dois diálogos irmãos,
+   * com `aria-invalid` e erro por campo. Aqui o erro era global: o foco ia para
+   * o alerta no topo e, com cinco faixas num diálogo que rola 864px, a mensagem
+   * não dizia QUAL preço faltava.
    */
-  it("nenhum campo é marcado como inválido — o erro é só global", async () => {
+  it("o campo culpado fica inválido e RECEBE o foco", async () => {
     const u = await abrir();
     const dlg = screen.getByRole("dialog");
-    await u.clear(within(dlg).getByLabelText(/pre[çc]o/i));
+    const preco = within(dlg).getByLabelText(/pre[çc]o/i);
+    await u.clear(preco);
     await u.click(within(dlg).getByRole("button", { name: /salvar/i }));
     await screen.findByRole("alert");
-    expect(dlg.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0);
+
+    expect(preco.getAttribute("aria-invalid")).toBe("true");
+    /* ⚠️ O DESTINO É O CAMPO, não o alerta: é lá que a pessoa tem o que fazer. */
+    expect(document.activeElement).toBe(preco);
+  });
+
+  /**
+   * ⚠️ E A MARCA SOME QUANDO A PESSOA TENTA DE NOVO. Erro que fica pendurado
+   * depois de corrigido é a forma de treinar a ignorá-lo.
+   */
+  it("a marca de inválido é limpa no envio seguinte", async () => {
+    const u = await abrir();
+    const dlg = screen.getByRole("dialog");
+    const preco = within(dlg).getByLabelText(/pre[çc]o/i);
+    await u.clear(preco);
+    await u.click(within(dlg).getByRole("button", { name: /salvar/i }));
+    await screen.findByRole("alert");
+    expect(preco.getAttribute("aria-invalid")).toBe("true");
+
+    await u.type(preco, "2,90");
+    await u.click(within(dlg).getByRole("button", { name: /salvar/i }));
+
+    expect(preco.getAttribute("aria-invalid")).toBeNull();
   });
 
   it("o rodapé oferece Cancelar, e o envio usa loading (não disabled)", async () => {

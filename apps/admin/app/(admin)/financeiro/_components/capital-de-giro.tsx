@@ -177,12 +177,12 @@ export function CapitalDeGiroCard({
           sozinho seria pretensão.
         */}
         {custoMedioMensalCents === null ? (
-          <p className="text-xs text-muted">
+          <p className="text-caption text-muted">
             O divisor sai do livro-caixa: assim que houver um mês fechado com
             custo lançado, a folga passa a ser calculada.
           </p>
         ) : (
-          <p className="text-xs text-muted">
+          <p className="text-caption text-muted">
             Divisor: {money(custoMedioMensalCents)} por mês, média de{" "}
             {mesesNaMedia === 1 ? "1 mês fechado" : `${mesesNaMedia} meses fechados`}. Meses sem
             custo lançado ficam de fora — incluí-los inflaria a folga. Recarga de
@@ -217,9 +217,9 @@ function Leitura({
         {valor ?? "—"}
       </dd>
       {valor === null ? (
-        <p className="text-xs text-muted">{vazio}</p>
+        <p className="text-caption text-muted">{vazio}</p>
       ) : sufixo ? (
-        <p className="text-xs text-text-2">{sufixo}</p>
+        <p className="text-caption text-text-2">{sufixo}</p>
       ) : null}
     </div>
   );

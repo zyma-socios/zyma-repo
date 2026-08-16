@@ -31,6 +31,7 @@ import { salvarCustoAction } from "@/lib/actions/costs";
 import {
   EditorDeFaixas,
   novaLinhaDeFaixa,
+  PREFIXO_DO_PRECO,
   type LinhaDeFaixa,
 } from "./editor-de-faixas";
 import { money, nomeDoMes } from "./formato";
@@ -101,6 +102,13 @@ export function CustoDialog({
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
+  /**
+   * As linhas cujo PREÇO foi recusado no envio (B263).
+   *
+   * ⚠️ POR `id` DE LINHA, e não por índice: apagar uma faixa do meio renumera os
+   * índices e a marca migraria para outra linha — a classe do B264.
+   */
+  const [errosDePreco, setErrosDePreco] = useState<ReadonlySet<string>>(new Set());
   const [validFrom, setValidFrom] = useState(mesCorrente);
   const [nota, setNota] = useState("");
   const [linhas, setLinhas] = useState<LinhaDeFaixa[]>([novaLinhaDeFaixa({ minQty: "1", preco: "" })]);
@@ -200,6 +208,7 @@ export function CustoDialog({
     e.preventDefault();
     if (isPending) return;
     setErro(null);
+    setErrosDePreco(new Set());
 
     const faixas = linhas.map((l, i) => ({
       minQty: i === 0 ? 1 : Number(l.minQty),
@@ -212,9 +221,30 @@ export function CustoDialog({
       unitCents: centavosDeTexto(l.preco) ?? 0,
     }));
 
-    if (faixas.some((f) => f.unitCents === 0)) {
-      setErro("Informe o preço de todas as faixas, no formato brasileiro (0,33).");
-      requestAnimationFrame(() => alertaRef.current?.focus());
+    /*
+     * ☠️ B263 — O ERRO PRECISA DIZER QUAL FAIXA, E LEVAR A PESSOA ATÉ ELA.
+     *
+     * A mensagem era *"Informe o preço de todas as faixas"* e o foco ia para o
+     * alerta no topo. Com cinco faixas num diálogo que rola 864px (B270), isso
+     * é a pessoa lendo uma instrução e depois procurando o campo — e o alerta
+     * fica exatamente onde ela não está quando volta.
+     *
+     * Agora as linhas culpadas ficam `aria-invalid` com texto próprio, e o foco
+     * vai para a PRIMEIRA delas. O alerta continua existindo (ele é o resumo
+     * para quem chega pelo `role="alert"`), mas deixou de ser o destino.
+     */
+    const semPreco = linhas.filter((_, i) => faixas[i]!.unitCents === 0);
+    if (semPreco.length > 0) {
+      setErrosDePreco(new Set(semPreco.map((l) => l.id)));
+      setErro(
+        semPreco.length === linhas.length
+          ? "Informe o preço de todas as faixas, no formato brasileiro (0,33)."
+          : `Falta o preço de ${semPreco.length} faixa${semPreco.length > 1 ? "s" : ""} — as marcadas abaixo.`,
+      );
+      requestAnimationFrame(() => {
+        const campo = document.getElementById(`${PREFIXO_DO_PRECO}${semPreco[0]!.id}`);
+        (campo ?? alertaRef.current)?.focus();
+      });
       return;
     }
 
@@ -298,7 +328,7 @@ export function CustoDialog({
               onChange={(e) => setValidFrom(e.target.value)}
               aria-describedby={`${mesId}-ajuda`}
             />
-            <p id={`${mesId}-ajuda`} className="text-xs text-muted">
+            <p id={`${mesId}-ajuda`} className="text-caption text-muted">
               {aCorrigir
                 ? "Já existe regra neste mês: salvar vai CORRIGI-LA."
                 : "A regra passa a valer deste mês em diante."}
@@ -397,7 +427,7 @@ export function CustoDialog({
           ) : null}
 
           {preenchendo.length > 0 ? (
-            <p className="text-xs text-muted">
+            <p className="text-caption text-muted">
               {preenchendo.length} mês(es) sem regra passam a ter uma:{" "}
               {preenchendo.map((m) => nomeDoMes(m.periodo)).join(", ")}. Nenhum
               relatório muda de valor — eles passam a ter um.
@@ -416,7 +446,7 @@ export function CustoDialog({
             Mês por preencher é um ESTADO, não um vazio. A frase o distingue.
           */}
           {!mesValido ? (
-            <p className="text-xs text-muted">
+            <p className="text-caption text-muted">
               Escolha um mês para ver o que muda.
             </p>
           ) : null}
@@ -428,6 +458,7 @@ export function CustoDialog({
             porFaixa={porFaixa}
             unidade={COMPANY_COST_UNIDADE[chave]}
             disabled={isPending}
+            errosDePreco={errosDePreco}
           />
 
           <div className="flex flex-col gap-1.5">
@@ -440,7 +471,7 @@ export function CustoDialog({
               placeholder="A Anthropic subiu o preço do modelo"
               aria-describedby={`${notaId}-ajuda`}
             />
-            <p id={`${notaId}-ajuda`} className="text-xs text-muted">
+            <p id={`${notaId}-ajuda`} className="text-caption text-muted">
               Opcional, mas é o que responde “por que o custo subiu 40%?” daqui a
               um ano — quando ninguém mais lembrar.
             </p>

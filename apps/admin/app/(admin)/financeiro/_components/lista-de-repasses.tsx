@@ -53,11 +53,11 @@ export function ListaDeRepasses({
             as linhas — só nas de rótulo longo, o que faz parecer aleatório.
           */}
           <span className="ml-auto flex items-center gap-3">
-            <span className="text-xs tabular-nums text-muted">{DIA.format(r.paidAt)}</span>
+            <span className="text-caption tabular-nums text-muted">{DIA.format(r.paidAt)}</span>
             <span className="text-small tabular-nums text-text">{money(r.amountCents)}</span>
           </span>
           {r.note ? (
-            <span className="w-full break-words text-xs text-text-2">{r.note}</span>
+            <span className="w-full break-words text-caption text-text-2">{r.note}</span>
           ) : null}
         </li>
       ))}

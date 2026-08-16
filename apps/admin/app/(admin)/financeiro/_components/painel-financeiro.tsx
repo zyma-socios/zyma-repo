@@ -145,7 +145,18 @@ export function Painel({
           >
             <ChevronLeft aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
             <span className="capitalize sm:hidden">{mesCurto(anterior)}</span>
-            <span className="hidden capitalize sm:inline">{nomeDoMes(anterior)}</span>
+            {/*
+              ⚠️ B278(a) — `whitespace-nowrap` na JANELA DE 5px QUE A SONDA ACHOU.
+              A barra não transborda em 375 (+76,1), 320 (+21,1) nem 640 (+24,7),
+              mas no pior nome de mês possível — janeiro, entre "dezembro de 2025"
+              e "fevereiro de 2026" — a soma dá 592,1 contra 592,0 disponíveis, e
+              o rótulo vizinho quebra em duas linhas DENTRO do link, que as
+              absorve por ter `min-h-11`. Viewport 640–644, só em janeiro.
+              O custo declarado: o rótulo pode encostar no mês central nessa
+              faixa. Encostar é melhor que quebrar — um mês em duas linhas não
+              parece rótulo de navegação, parece defeito.
+            */}
+            <span className="hidden whitespace-nowrap capitalize sm:inline">{nomeDoMes(anterior)}</span>
           </LinkDeMes>
 
           <span className="text-small font-semibold capitalize text-text">
@@ -165,7 +176,7 @@ export function Painel({
               title="O mês seguinte ainda não começou"
             >
               <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
-              <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
+              <span className="hidden whitespace-nowrap capitalize sm:inline">{nomeDoMes(proximo)}</span>
               <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
             </span>
           ) : (
@@ -174,7 +185,7 @@ export function Painel({
               rotulo={`Ir para ${nomeDoMes(proximo)}`}
             >
               <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
-              <span className="hidden capitalize sm:inline">{nomeDoMes(proximo)}</span>
+              <span className="hidden whitespace-nowrap capitalize sm:inline">{nomeDoMes(proximo)}</span>
               <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
             </LinkDeMes>
           )}
@@ -233,6 +244,18 @@ export function Painel({
         
         Card reusado é card que herda conserto. O privado herdaria nada.
       */}
+      {/*
+        ⚠️ B170 — AS REGIÕES GANHARAM NOME. A ordem de cabeçalhos já estava certa
+        e sem salto; o que faltava era a faixa se anunciar como região, enquanto o
+        Início envolve a faixa equivalente em `<section aria-label="Indicadores de
+        …">`. Sem isso, quem navega por regiões atravessa a página inteira como
+        um bloco só — e esta tela tem quatro assuntos distintos.
+
+        O nome carrega o MÊS porque os indicadores são do mês selecionado, e a
+        mesma página existe em doze recortes: "Indicadores" sozinho não distingue
+        um do outro na lista de regiões.
+      */}
+      <section aria-label={`Indicadores de ${nomeDoMes(periodo)}`}>
       <KpiGrid columns={3}>
         <KpiCard
           label="Margem"
@@ -273,8 +296,15 @@ export function Painel({
           hint={`${repasses.length} registro(s). A tela registra o que já foi repassado — não calcula.`}
         />
       </KpiGrid>
+      </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* ⚠️ DFC e DRE são UMA região: a divergência entre os dois é a informação
+          (é por isso que eles não viraram abas), e separá-los em duas regiões
+          diria o contrário para quem navega por landmark. */}
+      <section
+        aria-label={`Relatórios de ${nomeDoMes(periodo)}`}
+        className="grid gap-4 lg:grid-cols-2"
+      >
         <RelatorioCard
           titulo="Caixa (DFC)"
           pergunta="Sobrou dinheiro este mês?"
@@ -287,7 +317,7 @@ export function Painel({
           explicacao="Conta pela data em que o serviço foi consumido. Uma recarga paga em agosto e consumida em setembro pertence a setembro aqui."
           relatorio={dre}
         />
-      </div>
+      </section>
 
       {/*
         ⚠️ LANÇAMENTOS E REPASSES VIRARAM ABAS, com busca e paginação.
@@ -301,7 +331,9 @@ export function Painel({
         servem para conteúdo irmão que raramente se compara lado a lado, e é o
         caso destas duas listas.
       */}
-      <Movimentacoes lancamentos={lancamentos} repasses={repasses} />
+      <section aria-label={`Movimentações de ${nomeDoMes(periodo)}`}>
+        <Movimentacoes lancamentos={lancamentos} repasses={repasses} />
+      </section>
     </div>
   );
 }

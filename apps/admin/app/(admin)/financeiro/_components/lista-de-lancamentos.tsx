@@ -125,11 +125,27 @@ function LinhaDoLancamento({ lancamento: l }: { lancamento: LancamentoNaTela }) 
         </span>
       </div>
 
+      {/*
+        ⚠️ B158 — AQUI O APOIO SOBE NO CELULAR, e é a única linha do painel onde
+        isso se justifica.
+
+        `text-caption` é 12px e é o token certo para apoio (a alternativa era
+        `text-xs`, escala padrão do Tailwind, que a escala nomeada manda não
+        usar). Mas nesta linha chegam TRÊS apoios empilhados — descrição, "pago
+        em… / consumido em… / fornecedor", e "Estornado: motivo" — em 375px,
+        para três sócios que abrem isto no celular. Três blocos de 12px seguidos
+        deixam de ser apoio e viram um parágrafo ilegível.
+
+        `text-small` no celular (14px) e `sm:text-caption` de volta no desktop,
+        onde o espaço horizontal já separa os três. O critério é o mesmo do
+        `page-header.tsx`, na direção contrária e pela mesma razão: lá o apoio
+        competia com o título e ENCOLHE; aqui ele compete consigo mesmo e CRESCE.
+      */}
       {l.description ? (
-        <p className="break-words text-xs text-text-2">{l.description}</p>
+        <p className="break-words text-small text-text-2 sm:text-caption">{l.description}</p>
       ) : null}
 
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted sm:text-caption">
         {/*
           ⚠️ O VERBO ACOMPANHA A NATUREZA. "pago em" ao lado de um `+` verde é
           contradição na mesma linha: dinheiro que ENTROU não foi pago por nós.
@@ -155,7 +171,7 @@ function LinhaDoLancamento({ lancamento: l }: { lancamento: LancamentoNaTela }) 
       </p>
 
       {estornado ? (
-        <p className="break-words text-xs text-warning-strong">
+        <p className="break-words text-small text-warning-strong sm:text-caption">
           Estornado: {l.voidReason ?? "sem motivo registrado"}
         </p>
       ) : (
@@ -297,11 +313,11 @@ function EstornoDialog({ entryId, descricao }: { entryId: string; descricao: str
               aria-describedby={erroMotivo ? `${motivoId}-erro` : `${motivoId}-ajuda`}
             />
             {erroMotivo ? (
-              <p id={`${motivoId}-erro`} className="text-xs text-danger">
+              <p id={`${motivoId}-erro`} className="text-caption text-danger">
                 {erroMotivo}
               </p>
             ) : (
-              <p id={`${motivoId}-ajuda`} className="text-xs text-muted">
+              <p id={`${motivoId}-ajuda`} className="text-caption text-muted">
                 Obrigatório. Sem motivo, quem abrir o relatório em janeiro vê dois
                 lançamentos que se anulam e nenhuma razão.
               </p>

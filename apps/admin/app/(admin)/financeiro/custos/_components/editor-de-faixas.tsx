@@ -86,12 +86,23 @@ export function novaLinhaDeFaixa(over: Partial<LinhaDeFaixa> = {}): LinhaDeFaixa
 
 const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
+/**
+ * O prefixo do `id` do campo de preço (B263).
+ *
+ * ⚠️ EXPORTADO DE PROPÓSITO: quem valida o formulário mora no diálogo, e o foco
+ * precisa ir para o campo culpado — não para o alerta no topo, a 864px de
+ * rolagem de distância. Com o prefixo público, o chamador acha o campo por
+ * `l.id` sem o editor precisar devolver refs.
+ */
+export const PREFIXO_DO_PRECO = "custo-preco-";
+
 export function EditorDeFaixas({
   linhas,
   onChange,
   porFaixa,
   unidade,
   disabled = false,
+  errosDePreco,
 }: {
   linhas: LinhaDeFaixa[];
   onChange: (linhas: LinhaDeFaixa[]) => void;
@@ -116,6 +127,17 @@ export function EditorDeFaixas({
    * `Input` de `packages/ui` primeiro.
    */
   disabled?: boolean;
+  /**
+   * Os `id`s das linhas cujo PREÇO foi recusado no envio (B263).
+   *
+   * ⚠️ POR `id` DE LINHA, e não por índice: apagar uma faixa do meio renumera
+   * os índices e a marca de erro migraria para outra linha — a mesma classe do
+   * B264, que trocou `key={i}` por identidade estável exatamente por isso.
+   *
+   * A mensagem sozinha era *"Informe o preço de todas as faixas"*: com cinco
+   * faixas num diálogo que rola 864px, ela não diz QUAL.
+   */
+  errosDePreco?: ReadonlySet<string>;
 }) {
   const baseId = useId();
   const acrescentarRef = useRef<HTMLButtonElement>(null);
@@ -170,8 +192,37 @@ export function EditorDeFaixas({
           proxima !== undefined && Number(proxima.minQty) <= (Number(l.minQty) || 1);
         const centavos = centavosDeTexto(l.preco);
         const minId = `${baseId}-min-${i}`;
-        const precoId = `${baseId}-preco-${i}`;
+        /*
+         * ⚠️ O id DO PREÇO É DERIVADO DA LINHA, e não do índice (B263). Quem
+         * chama precisa poder mandar o foco para o campo culpado, e o índice
+         * muda quando uma faixa do meio some — mandaria o foco para outra linha,
+         * que é o defeito do B264 pela porta dos fundos. `l.id` vem de um
+         * contador de módulo: é único entre instâncias do editor também.
+         */
+        const precoId = `${PREFIXO_DO_PRECO}${l.id}`;
         const removivel = porFaixa && linhas.length > 1;
+        const semPreco = errosDePreco?.has(l.id) ?? false;
+
+        /*
+         * ☠️ B265 — O CAMPO DESCREVIA O EFEITO DA FAIXA SEGUINTE, NÃO O DELE.
+         *
+         * O texto era "até 499" e se recalculava a partir da linha DE BAIXO:
+         * mudar a faixa 2 de 500 para 800 trocava a descrição da faixa 1 para
+         * "até 799", e quem estava digitando na 2 não tinha como saber. Pior, o
+         * campo que a pessoa editava era descrito por "daí para cima", que não
+         * menciona o intervalo que ela acabou de fechar.
+         *
+         * ⚠️ `aria-live` AQUI SERIA RUÍDO, e o gate que achou isto não o
+         * recomendou: dispararia a cada tecla, em até cinco textos vivos no
+         * mesmo formulário. A correção é o campo descrever o PRÓPRIO intervalo
+         * — fechado nos dois lados —, lido no foco, que é quando importa.
+         */
+        const comeco = i === 0 ? "1" : l.minQty || "?";
+        const alcance = invertida
+          ? `termina antes de começar — a seguinte começa em ${proxima!.minQty}`
+          : proxima
+            ? `de ${comeco} a ${Number(proxima.minQty) - 1}`
+            : `de ${comeco} daí para cima`;
 
         return (
           <div
@@ -186,7 +237,31 @@ export function EditorDeFaixas({
                 : "flex flex-col gap-1.5"
             }
           >
-            {porFaixa ? (
+            {porFaixa && i === 0 ? (
+              /*
+               * ☠️ B315 — A PRIMEIRA FAIXA DEIXOU DE SER CAMPO, PORQUE NUNCA FOI.
+               *
+               * Era um `<input disabled required>` com o `*` do `<Label>`: a
+               * tela instruía a preencher um campo que ninguém pode preencher.
+               * O `disabled` não tinha relação com o envio — a primeira faixa
+               * SEMPRE começa em 1, por construção do formulário —, então ele
+               * nascia e morria apagado, com `disabled:opacity-40` levando a
+               * borda a 1,56:1 e o "1" a 2,48:1.
+               *
+               * ⚠️ E A 1.4.3 ISENTA COMPONENTE INATIVO — é esse o ponto do
+               * achado. A isenção estava guardando justamente o dado que
+               * responde "a partir de quanto vale este preço?".
+               *
+               * Virar texto não desfaz o B261 (`required` nos dois `<Input>`):
+               * o que some é o campo, e com ele a obrigação de preenchê-lo. Os
+               * campos que continuam campos continuam com os dois lados.
+               */
+              <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
+                <p className="text-sm font-medium text-text-2">A partir de</p>
+                <p className="flex h-11 items-center text-base tabular-nums text-text">1</p>
+                <p className="text-caption text-muted">{alcance}</p>
+              </div>
+            ) : porFaixa ? (
               <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor={minId} required>
                   A partir de
@@ -202,15 +277,7 @@ export function EditorDeFaixas({
                   required
                   value={l.minQty}
                   onChange={(e) => mudar(i, "minQty", e.target.value.replace(/\D/g, ""))}
-                  /*
-                    A PRIMEIRA faixa não recebe `aria-busy`: ela já é
-                    permanentemente inerte (começa sempre em 1, por regra do
-                    formulário), e anunciar "ocupado" num campo que nunca aceita
-                    digitação é ruído. `disabled` aqui NÃO é estado de
-                    salvamento — é a natureza do campo.
-                  */
-                  aria-busy={i === 0 ? undefined : disabled || undefined}
-                  disabled={i === 0}
+                  aria-busy={disabled || undefined}
                   /*
                    * ⚠️ B263 — VERMELHO NÃO É MENSAGEM. A linha fora de ordem já
                    * pintava o texto de apoio de `text-danger`, e só isso: quem
@@ -231,13 +298,9 @@ export function EditorDeFaixas({
                 */}
                 <p
                   id={`${minId}-ate`}
-                  className={`text-xs ${invertida ? "text-danger" : "text-muted"}`}
+                  className={`text-caption ${invertida ? "text-danger" : "text-muted"}`}
                 >
-                  {proxima
-                    ? invertida
-                      ? `termina antes de começar — a seguinte começa em ${proxima.minQty}`
-                      : `até ${Number(proxima.minQty) - 1}`
-                    : "daí para cima"}
+                  {alcance}
                 </p>
               </div>
             ) : null}
@@ -269,12 +332,24 @@ export function EditorDeFaixas({
                 onChange={(e) => mudar(i, "preco", e.target.value)}
                 placeholder="0,33"
                 aria-busy={disabled || undefined}
+                /*
+                 * ☠️ B263 — O ERRO MARCAVA A TELA, NÃO O CAMPO. O alerta do topo
+                 * tinha `role="alert"` e recebia o foco (as metades boas), mas
+                 * nenhum `<Input>` ficava `aria-invalid` e a pessoa acabava no
+                 * topo do diálogo, longe da faixa que faltava preencher.
+                 */
+                aria-invalid={semPreco || undefined}
                 aria-describedby={`${precoId}-ajuda`}
               />
-              <p id={`${precoId}-ajuda`} className="text-xs text-muted">
-                {centavos === null
-                  ? `Formato brasileiro: 0,33 — ${unidade}`
-                  : `${BRL.format(centavos / 100)} ${unidade}`}
+              <p
+                id={`${precoId}-ajuda`}
+                className={`text-caption ${semPreco ? "text-danger" : "text-muted"}`}
+              >
+                {semPreco
+                  ? `Falta o preço desta faixa — formato brasileiro: 0,33 (${unidade})`
+                  : centavos === null
+                    ? `Formato brasileiro: 0,33 — ${unidade}`
+                    : `${BRL.format(centavos / 100)} ${unidade}`}
               </p>
             </div>
 
