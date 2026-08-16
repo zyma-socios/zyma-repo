@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BookOpen, Check, Copy, Search } from "lucide-react";
+import { BookOpen, Check, Copy, Lock, Search } from "lucide-react";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import {
@@ -173,7 +173,7 @@ function Sintoma({ sintoma }: { sintoma: SintomaDoPlaybook }) {
               <li key={c.causa} className="rounded-md border border-border bg-surface p-3">
                 <p className="text-caption font-semibold text-text">{c.causa}</p>
                 <p className="mt-1 text-caption text-muted">{c.sinal}</p>
-                <Resposta texto={c.resposta} />
+                <Resposta texto={c.resposta} exigeODono={c.exigeODono} />
               </li>
             ))}
           </ul>
@@ -225,7 +225,7 @@ function Lista({ itens }: { itens: readonly string[] }) {
  * ser lida. Ela subiu uma vez para o topo da gaveta, onde é lida uma vez e vale
  * para todas.
  */
-function Resposta({ texto }: { texto: string }) {
+function Resposta({ texto, exigeODono }: { texto: string; exigeODono?: true }) {
   const [copiado, setCopiado] = useState(false);
 
   async function copiar() {
@@ -247,20 +247,47 @@ function Resposta({ texto }: { texto: string }) {
       <p className="whitespace-pre-line rounded-md bg-surface-2 p-2.5 text-caption text-text">
         {texto}
       </p>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={copiar}
-        className="h-11 self-start sm:h-9"
-      >
-        {copiado ? (
-          <Check aria-hidden className="size-4" strokeWidth={1.75} />
-        ) : (
-          <Copy aria-hidden className="size-4" strokeWidth={1.5} />
-        )}
-        {copiado ? "Copiado" : "Copiar"}
-      </Button>
+
+      {exigeODono ? (
+        /*
+          ☠️ B347 — SEM BOTÃO, E O AVISO NO LUGAR DELE.
+
+          Esta resposta promete devolução e prazo, e o mesmo sintoma diz que
+          isso exige o dono. Oferecer o botão de copiar aqui era pedir para a
+          pessoa fazer exatamente o que as duas listas mandam não fazer — e
+          entre ler duas listas e clicar no botão que a tela oferece, o clique
+          ganha sempre.
+
+          ⚠️ O TEXTO FICA VISÍVEL de propósito. Escondê-lo faria a pessoa
+          escrever o dela na hora, provavelmente pior; o que ele precisa é de
+          uma trava antes do envio, não de censura.
+        */
+        <p
+          role="note"
+          className="flex items-start gap-2 rounded-md bg-surface-warning px-2.5 py-2 text-caption text-warning-strong"
+        >
+          <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
+          <span>
+            <strong className="font-semibold">Alinhe com o dono antes de enviar.</strong> Esta
+            resposta compromete devolução e prazo — por isso ela não vem com botão de copiar.
+          </span>
+        </p>
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={copiar}
+          className="h-11 self-start sm:h-9"
+        >
+          {copiado ? (
+            <Check aria-hidden className="size-4" strokeWidth={1.75} />
+          ) : (
+            <Copy aria-hidden className="size-4" strokeWidth={1.5} />
+          )}
+          {copiado ? "Copiado" : "Copiar"}
+        </Button>
+      )}
     </div>
   );
 }

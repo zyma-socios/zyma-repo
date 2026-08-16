@@ -111,13 +111,49 @@ describe("a gaveta do playbook", () => {
    * ⚠️ CADA RESPOSTA TEM O SEU BOTÃO — critério 5. O rótulo é só "Copiar" por
    * decisão do dono: a ressalva de adaptar aparecia em dezessete botões, e
    * instrução repetida dezessete vezes deixa de ser lida. Ela subiu uma vez
-   * para o cabeçalho, e o teste seguinte é quem garante que subiu.
+   * para o cabeçalho, e há um teste garantindo que subiu.
+   *
+   * ☠️ E A CONTA NÃO É "TOTAL DE CAUSAS" — era, e a trava anterior FIXAVA o
+   * defeito do B347. Enquanto ela exigisse um botão por causa, marcar uma como
+   * de dono deixava o teste VERMELHO: a trava defendia a versão em que a gaveta
+   * oferecia copiar-e-enviar numa resposta que compromete devolução e prazo.
+   * É a quinta trava desta série a afirmar o defeito em vez do conserto.
    */
-  it("cada resposta tem botão de copiar", async () => {
+  it("as causas que o suporte responde têm botão de copiar", async () => {
     const { gaveta } = await abrir();
 
+    const semDono = PLAYBOOK.reduce(
+      (t, s) => t + s.causas.filter((c) => !c.exigeODono).length,
+      0,
+    );
     const copiar = within(gaveta).getAllByRole("button", { name: /^copiar$/i });
-    expect(copiar.length).toBe(PLAYBOOK.reduce((t, s) => t + s.causas.length, 0));
+
+    expect(copiar.length).toBe(semDono);
+    expect(semDono, "o roteiro perdeu as respostas que o suporte dá sozinho").toBeGreaterThan(0);
+  });
+
+  /**
+   * ☠️ B347 — E A CAUSA DE DONO NÃO TEM BOTÃO, TEM AVISO.
+   *
+   * O sintoma da duplicata dizia duas coisas contraditórias: o `exigeODono`
+   * listava "prometer prazo de devolução", o `quandoEscalar` listava "o veredito
+   * é duplicata" — e a resposta pronta, que promete exatamente isso, vinha com o
+   * mesmo botão das outras. Entre ler duas listas e clicar no botão que a tela
+   * oferece, o clique ganha sempre.
+   */
+  it("⚠️ a resposta que compromete devolução não oferece copiar", async () => {
+    const { gaveta } = await abrir();
+
+    const deDono = PLAYBOOK.flatMap((s) => s.causas).filter((c) => c.exigeODono);
+    expect(deDono.length, "o roteiro deixou de marcar causa de dono").toBeGreaterThan(0);
+
+    for (const c of deDono) {
+      /* O texto continua visível: esconder faria a pessoa escrever o dela, pior. */
+      expect(within(gaveta).getByText(c.resposta)).toBeDefined();
+    }
+    expect(within(gaveta).getAllByText(/alinhe com o dono antes de enviar/i).length).toBe(
+      deDono.length,
+    );
   });
 
   /** ☠️ E a ressalva não pode ter sumido junto com o rótulo antigo. */

@@ -51,6 +51,21 @@ export interface CausaProvavel {
   sinal: string;
   /** O que dizer ao cliente. Texto pronto, para ser adaptado — não colado cru. */
   resposta: string;
+  /**
+   * ☠️ B347 — ESTA CAUSA NÃO SE RESPONDE SOZINHO, e a gaveta precisa SABER.
+   *
+   * O roteiro dizia duas coisas contraditórias sobre a duplicata confirmada: o
+   * `exigeODono` do sintoma listava "prometer prazo de devolução", o
+   * `quandoEscalar` listava "o veredito é duplicata" — e a resposta pronta, que
+   * promete exatamente devolução e prazo, vinha com o mesmo botão de copiar das
+   * outras. Quem estivesse com o cliente na linha copiaria e enviaria, porque é
+   * o que a tela oferece; ler os dois avisos e desobedecer ao botão é o
+   * comportamento improvável.
+   *
+   * Marcado aqui, a gaveta troca o botão por um aviso. A regra passa a viver no
+   * DADO, e não na esperança de que a pessoa leia duas listas antes de clicar.
+   */
+  exigeODono?: true;
 }
 
 /**
@@ -149,6 +164,7 @@ export const PLAYBOOK: readonly SintomaDoPlaybook[] = [
       {
         causa: "Duplicata de verdade",
         sinal: 'A frase começa com "⚠️ Esta fatura foi paga N vezes…".',
+        exigeODono: true,
         resposta:
           "Você tem razão: identificamos duas cobranças para o mesmo período e vamos devolver a duplicada. A devolução é feita pela operadora do cartão e costuma aparecer na fatura em até 10 dias úteis, dependendo do banco. Assim que for processada, te aviso por este mesmo chamado.",
       },
@@ -262,9 +278,15 @@ export const PLAYBOOK: readonly SintomaDoPlaybook[] = [
     oQueOClienteDiz: "Um médico da equipe perdeu o acesso",
     resumo: "Assento inativo: a clínica está bem, a pessoa é que está fora.",
     onde: "ficha do cliente › Capacidades",
+    /*
+     * ⚠️ B350 — MESMO CASO: em uso e incluído estão em abas diferentes. O card
+     * «Assentos cobrados» da Visão geral é o que a clínica PAGA; a capacidade
+     * «Profissionais de saúde inclusos», na aba Capacidades, é o que o plano dá.
+     */
     conferir: [
       "Confirme que só uma pessoa foi afetada — se for a clínica toda, é o outro sintoma.",
-      "Na ficha, veja quantos assentos o plano inclui e quantos estão em uso.",
+      "Aba «Visão geral»: os cards «Membros» e «Assentos cobrados» dão o que está em uso.",
+      "Aba «Capacidades»: «Profissionais de saúde inclusos» e «Teto de profissionais de saúde» dão o que o plano permite.",
       "Assento inativo manda a pessoa para a tela «acesso suspenso», não para a de cobrança.",
     ],
     causas: [
@@ -303,6 +325,16 @@ export const PLAYBOOK: readonly SintomaDoPlaybook[] = [
         arquivo: "packages/contracts/src/entitlements.ts",
         contem: "included_doctors",
       },
+      {
+        descricao: 'O card do uso se chama "Assentos cobrados" na Visão geral.',
+        arquivo: "apps/admin/app/(admin)/clientes/[tenantId]/_components/client-detail.tsx",
+        contem: 'label="Assentos cobrados"',
+      },
+      {
+        descricao: 'A capacidade se chama "Profissionais de saúde inclusos".',
+        arquivo: "packages/contracts/src/entitlements.ts",
+        contem: '"Profissionais de saúde inclusos"',
+      },
     ],
   },
 
@@ -310,13 +342,25 @@ export const PLAYBOOK: readonly SintomaDoPlaybook[] = [
     id: "ia-nao-gerou",
     oQueOClienteDiz: "Gravei a consulta e a IA não gerou o texto",
     resumo: "O rascunho terminou em FALHOU. Duas famílias de causa, com respostas opostas.",
-    onde: "fora do painel",
+    onde: "ficha do cliente › Capacidades",
     primeiroEngano:
       "Franquia esgotada e falha de processamento produzem a MESMA tela para o cliente. A diferença muda tudo: uma se resolve com plano ou exceção, a outra é gravar de novo.",
+    /*
+     * ⚠️ B350 — OS DOIS NÚMEROS MORAM EM ABAS DIFERENTES, e a primeira versão
+     * destes passos mandava "ver o consumo contra a franquia" como se
+     * estivessem lado a lado. Não estão: o consumo é o KPI "Consultas com IA"
+     * da Visão geral, e o teto é a capacidade "Consultas com IA por mês", na
+     * aba Capacidades. Quem seguisse o passo procuraria na tela errada.
+     *
+     * O conserto de verdade seria pôr os dois juntos na ficha — está registrado
+     * no B350 como o caminho caro. Enquanto não vier, o roteiro diz onde cada
+     * um está, com o rótulo exato que a tela usa.
+     */
     conferir: [
       "Pergunte a data e o horário aproximado da consulta.",
-      "Na ficha do cliente, veja o consumo de IA do mês contra a franquia do plano.",
-      "Consumo no teto = franquia. Consumo abaixo do teto = falha de processamento.",
+      "Na ficha do cliente, aba «Visão geral»: o card «Consultas com IA» dá o CONSUMO do mês.",
+      "Na aba «Capacidades»: a linha «Consultas com IA por mês» dá o TETO do plano.",
+      "Consumo no teto = franquia esgotada. Consumo abaixo do teto = falha de processamento.",
     ],
     causas: [
       {
@@ -366,6 +410,18 @@ export const PLAYBOOK: readonly SintomaDoPlaybook[] = [
         descricao: "A franquia mensal é uma capacidade do plano.",
         arquivo: "packages/contracts/src/entitlements.ts",
         contem: "ai_consults_per_month",
+      },
+      {
+        /* ⚠️ B350: o roteiro cita rótulos de tela. Renomeá-los sem mexer aqui
+           mandaria a pessoa procurar um card que não existe. */
+        descricao: 'O card do consumo se chama "Consultas com IA" na Visão geral.',
+        arquivo: "apps/admin/app/(admin)/clientes/[tenantId]/_components/client-detail.tsx",
+        contem: 'label="Consultas com IA"',
+      },
+      {
+        descricao: 'O teto se chama "Consultas com IA por mês" nas Capacidades.',
+        arquivo: "packages/contracts/src/entitlements.ts",
+        contem: '"Consultas com IA por mês"',
       },
     ],
   },

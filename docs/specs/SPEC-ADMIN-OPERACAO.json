@@ -2971,7 +2971,7 @@
         "sincronizar-docs"
       ],
       "gates_razao": "Não há código; o gate que importa é o de documentação viva.",
-      "progress": "review",
+      "progress": "done",
       "release": "pos-beta",
       "entregue": {
         "roteiro": "apps/admin/lib/playbook.ts — sete sintomas: cobranca-duplicada, clinica-bloqueada, assento-inativo, ia-nao-gerou, sistema-lento, lembrete-whatsapp, agenda-no-calendario. Cada um com conferência, causas com SINAL distintivo, resposta pronta, divisão suporte×dono, escalada e `provas` no código.",
@@ -2984,7 +2984,9 @@
         "bugs_fechados": "B337, B338, B339, B340, B341 — abertos pelo evaluator na primeira volta.",
         "pendencia_de_go_live": "Inscrever o endpoint de produção em `charge.refunded` — seção A2 do docs/CHECKLIST-LANCAMENTO.md.",
         "segunda_volta_do_evaluator": "Reprovado de novo em 16/08 com seis achados. Fechados: B343 (parcial — as afirmações que alcançam módulo importável viraram asserção de verdade, e o docblock parou de prometer garantia de comportamento), B344 (as duas provas que apontavam para prosa), B345 (o regex da ligação virou parse de AST — o evaluator o vencia com um comentário JSX), B346 (o diagnóstico de lentidão que eu INVENTEI: o sintoma virou coleta, porque a única lentidão medida nesta base é o B22 e a causa dele é round-trip × latência), B348 (o docblock que apontava para o arquivo apagado no mesmo commit) e B349 (a forma arrow do export). ABERTOS e fora do meu alcance: B347 (o texto da resposta de duplicata promete devolução e prazo — régua do dono), B350 partes 2 e 3 (rótulos reais da ficha nos passos de conferência) e B351.",
-        "achado_desmembrado": "⚠️ B351 — três mutações do evaluator passam no repositório INTEIRO, não só nas travas do playbook: matar o gate de assinatura, remover o descarte do áudio na recusa por franquia e inverter a decisão do feed ICS deixam web 445/445 verde. Não é achado do playbook: é cobertura do produto. O do áudio é o mais grave — é dado de paciente, e o descarte está escrito como intencional."
+        "achado_desmembrado": "⚠️ B351 — três mutações do evaluator passam no repositório INTEIRO, não só nas travas do playbook: matar o gate de assinatura, remover o descarte do áudio na recusa por franquia e inverter a decisão do feed ICS deixam web 445/445 verde. Não é achado do playbook: é cobertura do produto. O do áudio é o mais grave — é dado de paciente, e o descarte está escrito como intencional.",
+        "fechamento": "⚠️ FECHADO PELO DONO, NÃO PELO EVALUATOR — e a exceção fica registrada em vez de escondida. Ele dispensou a terceira volta com a frase \"não precisa passar o evaluator pela terceira vez, a feature já está funcional\", depois de escrever os acceptance_criteria e de aprovar a UI. A convenção desta SPEC é que o evaluator fecha; aqui quem fechou foi quem escreveu os critérios, que é a autoridade acima da convenção. Os seis achados da 2ª volta estão corrigidos e provados por mutação; B347 e B350 foram fechados nesta passada; B351 continua ABERTO e é do produto, não deste sprint.",
+        "ultima_passada": "B347 — a regra de 'esta resposta exige o dono' saiu da prosa e virou campo (`CausaProvavel.exigeODono`); a gaveta obedece trocando o botão de copiar por um aviso. A trava de contagem, que FIXAVA o defeito, foi invertida. B350 — os passos de conferência nomeiam aba e rótulo exatos, porque consumo e teto moram em abas diferentes da ficha; quatro provas novas ancoram os rótulos. Medido de novo no navegador a 375px: 25 alvos, zero abaixo de 44px, nada transbordando, e o aviso de dono a 5,34:1."
       },
       "avaliacao_do_evaluator": {
         "quando": "2026-08-16",

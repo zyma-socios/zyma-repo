@@ -1004,7 +1004,7 @@ em `gates_resultado`, no `.json`): carga e stress de arquitetura, leitor de tela
 de verdade, a ficha inteira a 375px com sessão autenticada, captura de tela, e a
 entrega real do Stripe para duas cobranças na mesma fatura.
 
-### Sprint 15 — Playbook técnico do suporte  `risco: baixo` `pré-req: 14` · **review**
+### Sprint 15 — Playbook técnico do suporte  `risco: baixo` `pré-req: 14` · **done**
 
 O que fazer quando um chamado técnico chega — **para quem responde não ser o
 dono**.
