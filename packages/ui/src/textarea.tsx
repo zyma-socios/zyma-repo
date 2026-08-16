@@ -13,6 +13,9 @@ export function Textarea({
         "transition-[border-color,box-shadow] duration-150 ease-out",
         "focus-visible:outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-ring",
         "disabled:cursor-not-allowed disabled:opacity-40",
+        // Mesma regra do `Input` (B204): "salvando" atenua o TEXTO, nunca a
+        // borda — no tema claro ela é a única coisa que delimita o campo.
+        "aria-busy:text-muted aria-busy:cursor-progress",
         "aria-invalid:border-danger",
         className,
       )}

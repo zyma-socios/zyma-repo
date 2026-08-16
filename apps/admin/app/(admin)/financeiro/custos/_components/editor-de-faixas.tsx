@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { centavosDeTexto } from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
+import { GATILHO_PENDENTE } from "../../_components/pendente";
 import { Label } from "@repo/ui/label";
 
 /**
@@ -98,6 +99,22 @@ export function EditorDeFaixas({
   porFaixa: boolean;
   /** "por consulta", "por documento assinado" — vai para a ajuda, não o rótulo. */
   unidade: string;
+  /**
+   * ⚠️ "SALVANDO" — E ELE NÃO DESABILITA NADA (B262).
+   *
+   * O nome ficou por compatibilidade com o call-site, mas o comportamento
+   * mudou: em vez de `disabled`, os controles recebem `aria-busy`. As duas
+   * razões estão medidas em `financeiro/_components/pendente.tsx`, num arquivo
+   * cujo título é literalmente *"por que isto existe em vez de
+   * `disabled={isPending}`"* — e este editor era o único lugar do painel que
+   * ainda fazia o contrário: **7 controles saíam da árvore de acessibilidade** e
+   * **zero** recebiam `aria-busy`.
+   *
+   * ⚠️ Trocar por `GATILHO_PENDENTE` sozinho NÃO resolvia: aquela constante age
+   * em `[&>span]`/`[&>svg]`, e `<input>` é elemento vazio — os campos ficariam
+   * sem sinal visual nenhum, que é o B204. Foi preciso a regra `aria-busy` no
+   * `Input` de `packages/ui` primeiro.
+   */
   disabled?: boolean;
 }) {
   const baseId = useId();
@@ -185,7 +202,15 @@ export function EditorDeFaixas({
                   required
                   value={l.minQty}
                   onChange={(e) => mudar(i, "minQty", e.target.value.replace(/\D/g, ""))}
-                  disabled={disabled || i === 0}
+                  /*
+                    A PRIMEIRA faixa não recebe `aria-busy`: ela já é
+                    permanentemente inerte (começa sempre em 1, por regra do
+                    formulário), e anunciar "ocupado" num campo que nunca aceita
+                    digitação é ruído. `disabled` aqui NÃO é estado de
+                    salvamento — é a natureza do campo.
+                  */
+                  aria-busy={i === 0 ? undefined : disabled || undefined}
+                  disabled={i === 0}
                   aria-describedby={`${minId}-ate`}
                 />
                 {/*
@@ -233,7 +258,7 @@ export function EditorDeFaixas({
                 value={l.preco}
                 onChange={(e) => mudar(i, "preco", e.target.value)}
                 placeholder="0,33"
-                disabled={disabled}
+                aria-busy={disabled || undefined}
                 aria-describedby={`${precoId}-ajuda`}
               />
               <p id={`${precoId}-ajuda`} className="text-xs text-muted">
@@ -255,9 +280,9 @@ export function EditorDeFaixas({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="mt-6 size-11 shrink-0 p-0 sm:size-9"
+                  className={`mt-6 size-11 shrink-0 p-0 sm:size-9 ${GATILHO_PENDENTE}`}
                   onClick={() => remover(i)}
-                  disabled={disabled}
+                  aria-busy={disabled || undefined}
                   /*
                     ⚠️ B266 — CAMPO VAZIO NÃO PODE PRODUZIR UM NOME PENDURADO.
                     Com `minQty` em branco o botão se chamava "Remover a faixa
@@ -287,7 +312,7 @@ export function EditorDeFaixas({
           size="md"
           className="h-11 self-start sm:h-10"
           onClick={acrescentar}
-          disabled={disabled}
+          aria-busy={disabled || undefined}
         >
           Acrescentar faixa
         </Button>

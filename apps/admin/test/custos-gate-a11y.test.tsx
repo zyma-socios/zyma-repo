@@ -329,16 +329,30 @@ describe("gestão de foco", () => {
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * 4. 🟡 `disabled={isPending}` — o padrão que o sprint 9 fechou, de volta
+ * 4. ✅ "SALVANDO" É `aria-busy` — e este era o TERCEIRO teste invertido
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("estado salvando", () => {
   /**
-   * `pendente.tsx`, no diretório irmão, existe para dizer por que isto NÃO se
-   * faz: `disabled` derruba o foco e o `disabled:opacity-40` leva a borda do
-   * campo a 1,50:1. O editor reintroduziu o padrão em quatro controles.
+   * ☠️ B262 — A TERCEIRA TRAVA INVERTIDA DESTE ARQUIVO, e o nome dela denunciava:
+   * *"os controles do editor usam disabled, não aria-busy"*.
+   *
+   * `pendente.tsx`, no diretório irmão, existe para dizer por que isso NÃO se
+   * faz, com as duas razões medidas: `disabled` derruba o foco (o navegador joga
+   * no `<body>`, e num diálogo a pessoa perde o lugar no formulário) e o
+   * `disabled:opacity-40` leva a borda do campo a **1,50:1** — no tema claro a
+   * borda é a única coisa que diz onde o campo começa e termina.
+   *
+   * ⚠️ E o conserto não era trocar por `GATILHO_PENDENTE`. Aquela constante age
+   * em `[&>span]`/`[&>svg]`, e `<input>` é elemento VAZIO: os campos ficariam
+   * com o `aria-busy` certo e **sinal visual nenhum** — que é o B204. Foi
+   * preciso a regra `aria-busy:text-muted aria-busy:cursor-progress` no `Input`
+   * de `packages/ui` primeiro, atenuando o TEXTO e nunca a borda.
+   *
+   * O único `disabled` que sobra é o da primeira faixa, e ele não é estado de
+   * salvamento: ela sempre começa em 1, por regra do formulário.
    */
-  it("os controles do editor usam disabled, não aria-busy", () => {
+  it("os controles do editor usam aria-busy, e só a 1ª faixa fica disabled", () => {
     const { container } = render(
       <EditorDeFaixas
         linhas={[
@@ -354,11 +368,26 @@ describe("estado salvando", () => {
     const desabilitados = Array.from(
       container.querySelectorAll("input:disabled, button:disabled"),
     );
-    // 2 preços + 2 mínimos (o da 1ª faixa já nasce inerte) + 2 remover
-    // + 1 acrescentar = 7 controles retirados da árvore de acessibilidade
-    expect(desabilitados.length).toBe(7);
-    expect(container.querySelectorAll("[aria-busy]")).toHaveLength(0);
-    expect(container.querySelector('[class*="aria-busy"]')).toBeNull();
+    /*
+     * SÓ a primeira faixa — e por regra de formulário, não por salvamento: ela
+     * sempre começa em 1. Os outros seis controles continuam na árvore de
+     * acessibilidade e alcançáveis pelo teclado.
+     */
+    expect(desabilitados.length).toBe(1);
+
+    // 2 preços + 1 mínimo (o da 1ª é o inerte) + 2 remover + 1 acrescentar
+    expect(container.querySelectorAll("[aria-busy]")).toHaveLength(6);
+
+    /*
+     * E o sinal VISUAL existe: sem isto o `aria-busy` estaria certo para o
+     * leitor de tela e a tela ficaria muda para quem enxerga — que é o B204.
+     */
+    const campo = container.querySelector("input[aria-busy]")!;
+    expect(campo.className).toMatch(/aria-busy:text-muted/);
+    expect(campo.className).toMatch(/aria-busy:cursor-progress/);
+    // ⚠️ E a BORDA não entra na atenuação: é ela que delimita o campo no claro.
+    expect(campo.className).not.toMatch(/aria-busy:border/);
+    expect(campo.className).not.toMatch(/aria-busy:opacity/);
   });
 });
 

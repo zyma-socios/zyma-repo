@@ -74,13 +74,36 @@ export function HistoricoDeRegras({
               <span className="min-w-0 text-small text-text-2">
                 {r.corrigeId ? "correção de" : "desde"} {nomeDoMes(r.validFrom)}
               </span>
-              {eVigente ? <Badge variant="neutral">vigente</Badge> : null}
+              {/*
+                ⚠️ B313 — A ÚNICA LINHA COM COR ERA A QUE NÃO VALE.
+
+                O `badge.tsx` escreve o mapa de papéis do design system:
+                `success` = Pronto, `warning` = Em revisão, `info` = Processando,
+                `neutral` = Rascunho. Esta lista escolhia `neutral` para
+                **vigente** e `warning` para **corrigida** — ou seja, a regra que
+                está valendo levava o papel de rascunho, e o âmbar ficava na
+                revogada.
+
+                Os dois passam a AA (7,31:1 e 5,06:1 no claro), então nunca foi
+                achado de WCAG: é HIERARQUIA. As luminâncias dos dois fundos são
+                quase iguais (1,28 × 1,17 no claro), então quem separa as linhas
+                é a MATIZ — e numa lista cuja pergunta é *"qual está valendo?"*,
+                o olho ia para a resposta errada.
+              */}
+              {eVigente ? <Badge variant="success">vigente</Badge> : null}
               {/*
                 A corrigida continua na lista, e o selo diz por que ela não vale
                 mais. Sumir com ela apagaria o engano — e é o engano que explica,
                 meses depois, por que um relatório antigo dizia outra coisa (D70).
               */}
-              {foiCorrigida ? <Badge variant="warning">corrigida</Badge> : null}
+              {/*
+                A corrigida vira `neutral`: ela é registro histórico, não um
+                estado que pede atenção. O âmbar existe para "olhe isto agora", e
+                aqui não há nada a fazer — o que ela precisa é ficar legível e
+                fora do caminho. A linha riscada e o "correção de" já dizem o
+                resto.
+              */}
+              {foiCorrigida ? <Badge variant="neutral">corrigida</Badge> : null}
               <span
                 className={`ml-auto text-right text-small tabular-nums ${
                   foiCorrigida ? "text-muted line-through" : "text-text"

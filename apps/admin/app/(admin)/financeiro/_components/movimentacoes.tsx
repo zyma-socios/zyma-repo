@@ -162,20 +162,40 @@ export function Movimentacoes({
         <h2 className="sr-only">Movimentações do mês</h2>
         <Tabs value={aba} onValueChange={trocarAba}>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <TabsList>
+            {/*
+              ⚠️ B208 — A BARRA ESTOURAVA O CARD NO CELULAR, E O SELO ERA O QUE
+              CRESCIA.
+
+              Medido a 375px: card de 343px com `p-6` → **295px úteis**. Com
+              contagem `3` sobravam +7,7px; com `128` faltavam −4,9; com `1.284`,
+              −16,7. Ou seja, a tela quebrava conforme o negócio crescia — o pior
+              tipo de defeito de layout, porque ele não aparece em base de teste.
+
+              `w-full` + `flex-1 min-w-0` faz os dois gatilhos dividirem a linha
+              em vez de somarem larguras naturais. ⚠️ E o `min-w-0` sozinho só
+              trocaria transbordo por texto cortado: por isso os SELOS somem
+              abaixo do `sm`. A contagem é um apoio à decisão de clicar, não a
+              informação da aba — e no celular ela custa a largura que o rótulo
+              precisa para existir inteiro.
+            */}
+            <TabsList className="w-full sm:w-auto">
               {/*
                 A contagem fica NO gatilho: em abas, o número é metade da
                 decisão de clicar — sem ele a pessoa abre "Repasses" só para
                 descobrir que está vazio. É contagem da BASE, não do filtro,
                 porque ela precisa fazer sentido antes de a aba abrir.
               */}
-              <TabsTrigger value="lancamentos" className="gap-2">
-                Lançamentos
-                <Badge variant="neutral">{lancamentos.length}</Badge>
+              <TabsTrigger value="lancamentos" className="min-w-0 flex-1 gap-2 sm:flex-none">
+                <span className="truncate">Lançamentos</span>
+                <Badge variant="neutral" className="hidden sm:inline-flex">
+                  {lancamentos.length}
+                </Badge>
               </TabsTrigger>
-              <TabsTrigger value="repasses" className="gap-2">
-                Repasses
-                <Badge variant="neutral">{repasses.length}</Badge>
+              <TabsTrigger value="repasses" className="min-w-0 flex-1 gap-2 sm:flex-none">
+                <span className="truncate">Repasses</span>
+                <Badge variant="neutral" className="hidden sm:inline-flex">
+                  {repasses.length}
+                </Badge>
               </TabsTrigger>
             </TabsList>
 

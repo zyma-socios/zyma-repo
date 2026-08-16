@@ -72,7 +72,28 @@ function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
 function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+      className={cn(
+        /*
+         * ⚠️ B270 — O RODAPÉ NÃO ROLA JUNTO, E ISSO É SOBRE FORMULÁRIO LONGO.
+         *
+         * Medido no diálogo de custos a 375×812 com cinco faixas: conteúdo de
+         * **1.593px** contra 729px de janela ⇒ 864px de rolagem interna, com o
+         * "Salvar" em y=1.514 — **785px abaixo da dobra**. A 320px vai a 1.089px
+         * de rolagem. Somado ao erro global no topo, o ciclo de correção virava:
+         * rolar até o fim para enviar → rolar até o topo para ler o erro →
+         * rolar até o fim de novo.
+         *
+         * O `DialogContent` já é `flex-col` + `overflow-y-auto`, então o
+         * `sticky` cola no rodapé da caixa de rolagem sem mudar mais nada. O
+         * fundo e a margem negativa com padding devolvem a sangria do `p-6` do
+         * container — sem eles o conteúdo passaria por baixo, translúcido.
+         *
+         * Diálogo curto não muda: `sticky` sem overflow é `static` na prática.
+         */
+        "sticky bottom-0 -mx-6 -mb-6 mt-2 flex flex-col-reverse gap-2 border-t border-border bg-surface px-6 py-4",
+        "sm:flex-row sm:justify-end",
+        className,
+      )}
       {...props}
     />
   );

@@ -301,7 +301,23 @@ export function CustoDialog({
             substituir muda um número que alguém já leu.
           */}
           {aCorrigir ? (
-            <Alert>
+            /*
+              ⚠️ B314 — O BLOCO QUE A D70 EXISTE PARA TORNAR IMPOSSÍVEL DE IGNORAR
+              ERA DESENHADO COMO PARÁGRAFO.
+
+              Sem `variant`, o `Alert` cai no `default` (`bg-surface-2`,
+              `border-border`, texto na cor do corpo): medido contra o
+              `DialogContent`, fundo **1,10:1** no claro. Ou seja, a caixa que
+              avisa que um número já lido vai mudar tinha a mesma presença de um
+              bloco informativo qualquer.
+
+              A variante `warning` nasceu no B61 e é o consumidor certo. ⚠️ E ela
+              resolve de quebra o ponto que o registro do B314 previa como
+              reprovação: o ícone em `--warning` daria **2,94:1** sobre o fundo
+              tingido (abaixo da 1.4.11); a variante usa `--warning-strong`, que
+              é a mesma aritmética do B122.
+            */
+            <Alert variant="warning">
               <TriangleAlert aria-hidden />
               <AlertDescription>
                 <strong>Isto é uma correção.</strong> A regra atual de{" "}
@@ -313,7 +329,7 @@ export function CustoDialog({
           ) : null}
 
           {substituindo.length > 0 ? (
-            <Alert>
+            <Alert variant="warning">
               <TriangleAlert aria-hidden />
               <AlertDescription>
                 <strong>
