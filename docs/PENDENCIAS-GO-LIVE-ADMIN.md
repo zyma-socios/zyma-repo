@@ -62,7 +62,7 @@ migration já aplicada, nunca apontar shadow para o real.
 
 ---
 
-## 2. Bloqueia por decisão — precisa da sua palavra, não de código
+## 2. Decisões do dono — não são código, e duas ainda estão em aberto
 
 ### 2.1 O fuso do custo medido (B227)
 
@@ -100,18 +100,19 @@ garantido por job, não por esperança; (3) a recusa por franquia continua
 descartando na hora, e a tela diz por quê. Enquanto (1) não acontece, o
 comportamento atual é o defensável.
 
-### 2.3 RBAC no painel — a DIV1 teve o gatilho atingido
+### 2.3 RBAC no painel — ⚠️ NÃO BLOQUEIA (decisão do dono, 16/08/2026)
 
-O gatilho registrado é *"a primeira pessoa de suporte que não seja sócia"*. O
-sprint 15 nasceu exatamente disso — a sua frase foi *"pode não ser eu como
-respondente"*.
+O gatilho da DIV1 é *"a primeira pessoa de suporte que não seja sócia"*, e o
+sprint 15 nasceu disso — a frase foi *"pode não ser eu como respondente"*. Eu
+tinha listado como bloqueador; **o dono decidiu que é feature futura**, e a
+decisão fica aqui em vez de eu insistir na lista.
 
-Hoje o painel **não tem papéis**: quem entra vê tudo, e pode suspender clínica,
-mexer em preço e lançar no livro-caixa. O playbook do suporte escreve a divisão
-"você resolve / precisa do dono" como **convenção**, e diz que é convenção.
-
-Não é bloqueador enquanto só sócios entrarem. Passa a ser no dia em que a
-primeira pessoa de fora receber acesso.
+O que continua verdade, para quando alguém retomar: o painel **não tem papéis**,
+quem entra vê tudo, e o playbook do suporte escreve a divisão "você resolve /
+precisa do dono" como **convenção declarada** — não como trava de software. Isso
+é aceitável enquanto só sócios entrarem; no dia em que a primeira pessoa de fora
+receber acesso, a convenção passa a ser a única coisa entre ela e o botão de
+suspender clínica.
 
 ---
 
