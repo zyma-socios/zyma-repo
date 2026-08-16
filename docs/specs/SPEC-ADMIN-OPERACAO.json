@@ -2955,9 +2955,9 @@
     },
     {
       "id": 15,
-      "nome": "Playbook de resposta a denúncia de cobrança",
-      "descricao": "O que fazer quando um cliente diz que foi cobrado duas vezes — para quem responde não ser o dono.",
-      "origem": "Pedido do dono em 14/08/2026: \"pode não ser eu como respondente\".",
+      "nome": "Playbook técnico do suporte",
+      "descricao": "O que fazer quando um chamado técnico chega — para quem responde não ser o dono.",
+      "origem": "Pedido do dono em 14/08/2026: \"pode não ser eu como respondente\". ⚠️ REDEFINIDO pelo dono em 16/08/2026, depois da primeira volta do evaluator: \"isso não fica acessível para quem acessa o admin\" e \"não é nada exclusivamente de cobrança, mas um playbook geral de passos para possíveis coisas técnicas, como cobrança, lentidão, IA etc.\"",
       "nota_de_sequencia": "⚠️ DEPOIS do sprint 14, e a ordem não é preferência. Playbook escrito antes seria um documento mandando a pessoa abrir o Stripe — exatamente o que o dono quer evitar.",
       "escopo": [
         "O roteiro: como conferir, o que responder, quando estornar, quando escalar.",
@@ -2974,12 +2974,64 @@
       "progress": "review",
       "release": "pos-beta",
       "entregue": {
-        "roteiro": "docs/PLAYBOOK-cobranca-duplicada.md — conferir (tabela de vereditos), responder (três textos prontos), quem faz o quê, estornar, quando escalar, e o que o roteiro NÃO cobre.",
-        "onde_vive": "Duas pontas, e a divisão é a decisão do sprint. O documento tem o roteiro longo; a FICHA DO CLIENTE ganhou a única frase que não se deduz da tela — que o painel não estorna, e que confirmar vem antes de prometer prazo. O escopo pedia 'achado na hora (não num doc que ninguém abre)', e um link para markdown de dentro do painel não existe: a frase decisiva foi para onde a decisão acontece.",
-        "desvio_do_gates_razao": "⚠️ A SPEC dizia 'não há código'. Houve: uma frase no `AvisoDeDuplicataNoTopo` e a exportação de `resumoDoGrupo` para a trava. Sem isso o item 3 do escopo ficaria aspiracional — o roteiro existiria e ninguém o abriria na hora. Registrado aqui em vez de escondido.",
-        "trava": "apps/admin/test/playbook-cobranca.test.tsx — 10 travas. As frases de veredito citadas no playbook são comparadas com as que `resumoDoGrupo` PRODUZ, por âncora e por cenário; a premissa de que o painel não estorna é verificada contra os exports de `actions/clients`; e a frase da ficha é lida do RENDER, não do fonte.",
-        "achado_no_caminho": "A primeira versão da trava da tela casava no ARQUIVO com /painel não estorna/i — e o docblock que eu tinha acabado de escrever ao lado do JSX contém essa mesma frase. Ela ficaria verde com o texto apagado da tela e o comentário intacto. Trocada por render + textContent.",
-        "pendencia_de_go_live": "Inscrever o endpoint de produção em `charge.refunded` — acrescentado à seção A2 do docs/CHECKLIST-LANCAMENTO.md. Enquanto não estiver, o passo 3 da seção 4 do playbook falha SEMPRE, e a falha não significa refund perdido."
+        "roteiro": "apps/admin/lib/playbook.ts — sete sintomas: cobranca-duplicada, clinica-bloqueada, assento-inativo, ia-nao-gerou, sistema-lento, lembrete-whatsapp, agenda-no-calendario. Cada um com conferência, causas com SINAL distintivo, resposta pronta, divisão suporte×dono, escalada e `provas` no código.",
+        "onde_vive": "Gaveta (`Sheet`) aberta por botão. Na fila do suporte ele é a ação do cabeçalho (o slot estava vazio); no chamado ele fica junto do formulário de resposta — NÃO no `actions` do `PageHeader`, porque aquele slot já carrega os dois seletores do `TicketActions` e o B200 mediu o `<h1>` desenhado por cima do primeiro controle entre 640 e 668px.",
+        "markdown": "docs/PLAYBOOK-cobranca-duplicada.md virou um ponteiro de três parágrafos: diz onde o conteúdo mora, por que mudou de lugar e como mexer. Sem duplicação — duas cópias divergiriam.",
+        "desvio_do_gates_razao": "⚠️ A SPEC dizia 'não há código'. Há: o dado, a gaveta e duas travas. Sem código o item 3 do escopo ficaria aspiracional, que é o que o evaluator reprovou na primeira volta (B340).",
+        "travas": "playbook.test.ts (26) executa as `provas` contra o código; playbook-na-tela.test.tsx (9) prova a gaveta, o conteúdo renderizado, a busca, o vazio que manda escalar, a premissa de que o painel não estorna e a montagem nas duas telas.",
+        "mutacao": "As 14 provas foram verificadas uma a uma por um harness que remove o trecho do arquivo e roda: 14 de 14 morreram. Mais três mutações precisas (a entrada da lista de eventos, os dois `redirect`) e a mutação do evaluator para o B339.",
+        "achados_no_caminho": "Duas fraquezas da MESMA família — trava que prova prosa em vez de código. (1) A prova de `/ajustes/cobranca` apontava para `app-context.ts`, onde a string só existe num docblock; o `redirect` real mora em `billing.ts`. (2) A de `charge.refunded` procurava no arquivo inteiro, onde ela aparece cinco vezes: tirar a entrada do `HANDLED_EVENTS` passava batido. Nasceu o campo `dentroDe`, que recorta o bloco antes de procurar.",
+        "bugs_fechados": "B337, B338, B339, B340, B341 — abertos pelo evaluator na primeira volta.",
+        "pendencia_de_go_live": "Inscrever o endpoint de produção em `charge.refunded` — seção A2 do docs/CHECKLIST-LANCAMENTO.md."
+      },
+      "avaliacao_do_evaluator": {
+        "quando": "2026-08-16",
+        "por": "evaluator (1ª rodada)",
+        "commit_avaliado": "000f6da, branch `dev`",
+        "veredito": "🔴 REPROVADO — `progress` PERMANECE `review`. O bloqueio formal é um só e é objetivo: o único gate do sprint (`sincronizar-docs`) não tem relatório em `docs/gates/`, e pela REGRA 2 do AGENTS.md e pela `convencao_de_avaliacao` desta SPEC gate sem relatório conta como não rodado. O bloqueio de mérito é o item 3 do escopo: o roteiro continua sem ser achável por quem precisa dele. O item 1 e o item 2 passaram, e o playbook está factualmente CERTO hoje — conferido linha a linha contra o código.",
+        "itens_do_escopo_avaliados_como_criteria": [
+          "ITEM 1 — o roteiro (conferir / responder / estornar / escalar): ✅ PASSOU. As cinco frases de veredito citadas na tabela da seção 1 batem com os cinco ramos de `resumoDoGrupo` (`cobrancas.tsx:444-476`), conferidas uma a uma. As três respostas prontas, a seção 4 e a seção 5 são coerentes com o que a tela mostra. As afirmações factuais foram verificadas contra o código, não aceitas: `charge.refunded` ESTÁ em `HANDLED_EVENTS` (`packages/core/src/adapters/stripe-payment.ts:101`); a ressalva do início do registro existe e trata os DOIS ramos, inclusive o de data indeterminada que o playbook manda escalar (`DesdeQuando`, `cobrancas.tsx:80-107`); o aviso vermelho aparece no topo da ficha ANTES das abas (`client-detail.tsx:254`); o `in_...` aparece em fonte monoespaçada; 'Abrir o cliente' existe no chamado (`suporte/[ticketId]/_components/clinic-context.tsx:89`).",
+          "ITEM 2 — o que o suporte faz sozinho e o que exige o dono: ✅ PASSOU. E a afirmação mais arriscada da seção 3 foi conferida e está CERTA: o painel não tem papéis. `AdminUser` (schema.prisma:1844-1860) não tem campo de papel, e `business-data-access.ts:2488` registra isso em prosa. O playbook declara a separação como convenção de operação e não como trava de software — que é a leitura honesta. ⚠️ Ver `nota_sobre_a_DIV1`.",
+          "ITEM 3 — onde o roteiro vive para ser achado na hora: 🔴 NÃO PASSOU. Ver `julgamento_do_desvio_do_gates_razao` e o B340."
+        ],
+        "julgamento_do_desvio_do_gates_razao": {
+          "o_desvio_em_si": "ACEITO, e registrá-lo em vez de escondê-lo é o comportamento certo. Escrever código num sprint que dizia 'não há código' não é falta quando o escopo pede uma superfície que só existe em código, e o `entregue.desvio_do_gates_razao` declara o quê e o porquê.",
+          "o_argumento_nao_se_sustenta": "⚠️ O que NÃO se sustenta é a conclusão de que isso CUMPRE o item 3. O argumento é 'sem isso o item 3 ficaria aspiracional' — e ele continua aspiracional, com uma frase a menos para dizer. Três motivos, todos verificados: (1) o que entrou na tela é um FRAGMENTO DO CONTEÚDO, não um PONTEIRO — a frase não menciona que existe um playbook nem como chegar nele, então quem lê o aviso aprende um fato e continua sem saber que o roteiro existe; (2) o aviso só renderiza quando `duplicatas.some(d => d.exigeEstorno)`, isto é, só na duplicata confirmada com dinheiro parado — a MINORIA que o próprio documento declara na primeira frase ('na maioria das vezes não houve duas cobranças'), e no caso majoritário (recusa + aprovada) não há nada na tela apontando para lugar nenhum; (3) varredura do repositório: as únicas referências ao playbook vêm de DENTRO para FORA (docblock de `cobrancas.tsx`, o próprio teste, o CHECKLIST, a SPEC). Nem `docs/README.md`, nem o mapa de documentação do AGENTS.md, nem a tela do CHAMADO — que é onde a reclamação chega — citam o arquivo.",
+          "a_premissa_nao_foi_testada": "'Não existe link para markdown de dentro do painel' é constatação do que não foi construído, não impossibilidade. Uma linha na tela do chamado (`clinic-context.tsx`, que já tem o botão 'Abrir o cliente'), uma rota estática, ou uma entrada no índice de docs custam menos que a frase que entrou.",
+          "o_que_faltaria_para_fechar_o_item_3": "Qualquer uma das três fecha, e a primeira sozinha basta: (1) ponteiro nomeando o roteiro na tela do CHAMADO, que é onde a pessoa começa antes de saber se é duplicata; (2) o aviso da ficha citar o playbook além de afirmar o fato; (3) entrada em `docs/README.md` e no mapa do AGENTS.md, para quem não está dentro de `cobrancas.tsx` conseguir chegar."
+        },
+        "travas_verificadas_por_mutacao": {
+          "metodo": "9 mutações aplicadas ao código/documento, suíte rodada, arquivo restaurado de backup próprio (nunca `git checkout --`). Árvore conferida limpa ao fim. Baseline: `pnpm --filter admin test playbook-cobranca` 10/10 verde; suíte completa do admin 1132/1132 em 65 arquivos, o que confere com o número da mensagem do commit.",
+          "travas_que_seguram_de_verdade": [
+            "M1 — apagar a frase do JSX do `AvisoDeDuplicataNoTopo` MANTENDO o docblock ao lado: REPROVA. O conserto do dublê que o commit descreve é real: a trava lê `container.textContent`, não o fonte.",
+            "M2 — trocar 'foi paga N vezes' por outro vocabulário em `resumoDoGrupo`: REPROVA no cenário da duplicata.",
+            "M3 — trocar 'NENHUM valor foi debitado': REPROVA no cenário de só-recusas.",
+            "M9 (controle) — `export async function refundDuplicateCharge` em `lib/actions/clients.ts`: REPROVA, com a mensagem certa."
+          ],
+          "mutacoes_que_sobreviveram": [
+            "M5 — remover `\"charge.refunded\"` de `HANDLED_EVENTS`: 10/10 VERDE. A seção 4 inteira do playbook passa a mandar conferir uma linha que nunca chega, e a trava (`expect(PLAYBOOK).toMatch(/charge\\.refunded/)`) só prova que o markdown contém a própria string. → B337",
+            "M6 — apagar `<DesdeQuando registroDesde={...} />` do bloco: 10/10 VERDE. A 'segunda armadilha' manda procurar uma ressalva que saiu da tela. → B337",
+            "M7 — filtrar as linhas `kind === \"FALHA\"` do grupo: 10/10 VERDE. A 'armadilha número um' ('recusa também vira linha, de propósito') vira mentira, e é a origem declarada da maioria das reclamações. → B337",
+            "M4 — apagar a PRIMEIRA linha da tabela de vereditos (o falso alarme mais comum): 10/10 VERDE. `expect(PLAYBOOK).toContain(ancora)` varre o arquivo inteiro, e as três âncoras do cenário sobrevivem na linha 4 da tabela e na Resposta A. As outras quatro linhas têm âncora exclusiva e reprovariam — o buraco é assimétrico e cai na linha mais usada. → B338",
+            "M8 — `export async function refundDuplicateCharge` em `lib/actions/suspension.ts` (o arquivo de actions que JÁ fala com o Stripe de cobrança): 10/10 VERDE. A trava importa só `actions/clients`, que é leitura. ⚠️ E alargar o regex para o diretório não é o fix óbvio: `actions/finance.ts` já exporta `estornarLancamentoAction` (livro-caixa, legítimo). O escopo estreito é load-bearing e o docblock não registra isso. → B339"
+          ],
+          "conclusao": "Das 10 travas, 4 provam o DOCUMENTO contra ele mesmo — a mesma família de dublê que o commit descreve ter consertado na décima. Consertada uma, sobraram quatro no mesmo arquivo. Não são 🔴 porque o playbook está factualmente certo HOJE (conferido); são 🟡 porque a entrega existe justamente para impedir que ele envelheça calado, e para essas quatro afirmações ela não impede."
+        },
+        "gates": {
+          "sincronizar-docs": "🔴 SEM RELATÓRIO. `docs/gates/15-sincronizar-docs.md` não existe (conferido em `docs/gates/`, que tem 44 relatórios de outros sprints). Gate sem relatório = não rodado, e é o ÚNICO gate deste sprint. E ele teria pego duas coisas: o espelho `docs/specs/SPEC-ADMIN-OPERACAO.md:1007` ainda marca o sprint 15 como **todo** enquanto o JSON diz `review` (B342), e dois documentos citam a trava com o nome errado (`.test.ts` em vez de `.test.tsx` — B341)."
+        },
+        "suposicoes_e_perguntas_cruzadas": "Nenhuma ASM/Q aberta afetando a entrega. `decisoes_pendentes_do_dono`: P20–P33 todas RESOLVIDAS (o `gaps_conhecidos` confirma: 'NENHUMA pergunta do dono continua aberta'). Nada bloqueia por esse lado.",
+        "nota_sobre_a_DIV1": "⚠️ Para o dono, não é bloqueio: a `origem` deste sprint é 'pode não ser eu como respondente', que é LITERALMENTE o gatilho da DIV1 ('a primeira pessoa de suporte que não seja sócia'). A seção 3 do playbook escreve uma tabela Suporte × Dono em que suporte é ❌ para suspender clínica e para lançar/estornar no livro-caixa — e o painel não impede nenhuma das duas, porque não tem papéis. O playbook é honesto ao chamar isso de convenção. Mas se a pessoa de suporte de verdade existir, a DIV1 deixou de ser dívida com gatilho futuro e passou a ser gatilho atingido. Decisão do dono, não do evaluator.",
+        "desvio_de_processo_registrado": "⚠️ O sprint entrou em `review` SEM `acceptance_criteria`, contra a REGRA 3 do AGENTS.md e contra a `convencao_de_avaliacao` desta própria SPEC. A regra manda o evaluator devolver para `in_progress` sem avaliar. Esta avaliação foi feita por instrução explícita de tratar os três itens de `escopo` como os criteria, por ser o que existe — fica registrado que a base mecânica de aceite estava ausente e que o peso migrou inteiro para o julgamento. Na reabertura, quem escrever os criteria é o `product-manager`, e o item 3 precisa nascer com um resultado observável ('a pessoa que abre o chamado X chega ao roteiro em N passos'), porque foi exatamente a ausência disso que deixou o item 3 discutível.",
+        "achados_abertos": [
+          "B337 🟡",
+          "B338 🟡",
+          "B339 🟡",
+          "B340 🟡",
+          "B341 🔵",
+          "B342 🟡"
+        ],
+        "zero_conserto_feito_pelo_avaliador": "Nenhum arquivo do produto alterado. As 9 mutações foram restauradas de backup e a árvore conferida (`git diff --stat` limpo em `docs/`, `packages/core/`, `apps/admin/`). O que este avaliador escreveu: as seis linhas de B337–B342 em `docs/BUGS.md` e este bloco."
       }
     }
   ],

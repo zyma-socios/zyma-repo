@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { SUPPORT_CATEGORY_LABEL, SUPPORT_STATUS_LABEL } from "@repo/contracts";
 import { listSupportTickets } from "@/lib/actions/support";
 import { PageHeader } from "../_components/page-header";
+import { PlaybookSheet } from "./_components/playbook-sheet";
 import { RetryButton } from "./_components/retry-button";
 import { SearchInput } from "./_components/search-input";
 import { SupportFilters } from "./_components/support-filters";
@@ -106,6 +107,16 @@ export default async function SuportePage({
           ) : undefined
         }
         description="Chamados abertos pelas clínicas. A fila abre pelo mais antigo sem resposta — o que dói é o chamado esquecido."
+        /*
+         * ⚠️ SPRINT 15 — O ROTEIRO PRECISA SER ACHADO NA HORA.
+         *
+         * A primeira entrega deste sprint foi um `.md`, e o dono devolveu com a
+         * frase que decide: "isso não fica acessível para quem acessa o admin".
+         * Esta é a tela onde a pessoa começa o turno, e o slot de ações do
+         * cabeçalho estava vazio — a ação primária desta fila é consultar o
+         * roteiro, não criar nada.
+         */
+        actions={<PlaybookSheet />}
       />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">

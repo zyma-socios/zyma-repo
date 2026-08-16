@@ -14,6 +14,7 @@ import {
   CategoriaBadge,
   StatusChamadoBadge,
 } from "../_components/support-badges";
+import { PlaybookSheet } from "../_components/playbook-sheet";
 import { ClinicContext } from "./_components/clinic-context";
 import { ReplyForm } from "./_components/reply-form";
 import { TicketActions } from "./_components/ticket-actions";
@@ -186,6 +187,20 @@ function ChamadoDetalhe({
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <TicketThread mensagens={chamado.thread} clinicaNome={chamado.clinicaNome} />
+          {/*
+            ⚠️ O PLAYBOOK MORA JUNTO DA RESPOSTA, e não no `actions` do
+            cabeçalho (sprint 15).
+
+            Duas razões. A primeira é de fluxo: o roteiro é consultado ENQUANTO
+            se escreve, e o gesto é ler-copiar-adaptar — a poucos centímetros do
+            campo, não a uma tela de distância. A segunda é medida: o slot de
+            ações desta página já carrega os dois seletores do `TicketActions`, e
+            o B200 mediu o `<h1>` sendo desenhado POR CIMA do primeiro controle
+            entre 640 e 668px. Um terceiro ali reabriria o defeito.
+          */}
+          <div className="flex justify-end">
+            <PlaybookSheet />
+          </div>
           <ReplyForm ticketId={chamado.id} statusAtual={chamado.status} />
         </div>
         <div className="w-full lg:w-72 lg:shrink-0">

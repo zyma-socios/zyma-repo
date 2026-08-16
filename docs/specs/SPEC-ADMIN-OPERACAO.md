@@ -1004,16 +1004,44 @@ em `gates_resultado`, no `.json`): carga e stress de arquitetura, leitor de tela
 de verdade, a ficha inteira a 375px com sessão autenticada, captura de tela, e a
 entrega real do Stripe para duas cobranças na mesma fatura.
 
-### Sprint 15 — Playbook de resposta a denúncia de cobrança  `risco: baixo` `pré-req: 14` · **todo**
+### Sprint 15 — Playbook técnico do suporte  `risco: baixo` `pré-req: 14` · **review**
 
-O que fazer quando um cliente diz que foi cobrado duas vezes — **para quem
-responde não ser o dono**.
+O que fazer quando um chamado técnico chega — **para quem responde não ser o
+dono**.
 
 **Gates:** `sincronizar-docs`
 
-- O roteiro: como conferir, o que responder, quando estornar, quando escalar.
+- O roteiro: como conferir, o que responder, quando escalar.
 - O que a pessoa de suporte pode fazer sozinha e o que exige o dono.
 - Onde o roteiro vive para ser achado na hora, e não num doc que ninguém abre.
+
+**Entregue.** O roteiro é dado tipado (`apps/admin/lib/playbook.ts`) e chega pelo
+botão **Playbook** na fila do suporte e no chamado, numa gaveta lateral. Sete
+sintomas: cobrança duplicada, clínica bloqueada, assento inativo, IA que não
+gerou o texto, lentidão, lembrete de WhatsApp e agenda no calendário.
+
+⚠️ **O nome do sprint mudou, e a mudança é do dono.** A primeira entrega foi um
+`.md` só de cobrança, e ele devolveu com duas correções: *"isso não fica
+acessível para quem acessa o admin"* e *"não é nada exclusivamente de cobrança,
+mas um playbook geral de passos para possíveis coisas técnicas"*. O `escopo`
+original continua valendo palavra por palavra — o que mudou foi a superfície e a
+abrangência.
+
+⚠️ **E o `gates_razao` dizia "não há código".** Há: o dado, a gaveta e duas
+travas. Sem código o item 3 do escopo ficaria aspiracional, que foi exatamente o
+que o `evaluator` reprovou na primeira volta (B340).
+
+**Travas.** `playbook.test.ts` executa as `provas` de cada sintoma — pares
+arquivo+trecho — contra o código; `playbook-na-tela.test.tsx` prova que a gaveta
+chega às duas telas e que nenhuma action do painel estorna no Stripe. As 14
+provas foram verificadas por mutação, uma a uma: 14 de 14 morreram.
+
+⚠️ **Duas fraquezas foram achadas e fechadas no caminho**, e as duas eram da
+mesma família — trava que prova prosa em vez de código. A prova de
+`/ajustes/cobranca` apontava para o `app-context.ts`, onde a string só existe
+num docblock; e a de `charge.refunded` procurava no arquivo inteiro, onde ela
+aparece cinco vezes, então tirar a entrada da lista de eventos tratados passava
+batido. Daí o campo `dentroDe`, que recorta o bloco antes de procurar.
 
 ---
 
