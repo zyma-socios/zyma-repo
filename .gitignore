@@ -57,4 +57,7 @@ yarn-error.log*
 docs/Zyma-Validacao-Juridica-Advogado.pdf
 docs/Zyma-Validacao-Juridica-Advogado.html
 docs/topicos-validacao-juridica-advogado.md
-docs/mensagens-dudu-jv.md
+# privado: caminho-independente, para reorganizacao de pasta nao reexpor
+**/mensagens-dudu-jv.md
+.claude/.sessao-aberta.json
+.claude/*.bak-*

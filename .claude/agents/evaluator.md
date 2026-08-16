@@ -141,7 +141,9 @@ Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, o
    invalida é o dono do produto, via modo Revisar da `criar-specs`) —
    suposição não validada embaixo de entrega "pronta" é bug latente. ASM
    aberta que NÃO afeta a entrega não bloqueia, mas aparece no
-   relatório. Q `aberta` = aviso no relatório, sempre.
+   relatório. Q `aberta` = aviso no relatório, sempre. **Use o prefixo do
+   PROJETO**: se a SPEC numera as perguntas como `P*`, seu relatório diz
+   `P*` (regra "um projeto, um prefixo", `GLOSSARIO.md`).
 7. Resultado: `done` (tudo passou — atualize progress + changelog) ou
    `in_progress` de volta. Formato do relatório: ver seção acima — nunca
    "quase done".

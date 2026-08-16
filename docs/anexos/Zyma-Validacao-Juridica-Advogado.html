@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Zyma — Documento de Validação Jurídica</title>
+<style>
+  @page { size: A4; margin: 2.5cm; }
+  body {
+    font-family: "Georgia", "Times New Roman", serif;
+    font-size: 11.5pt;
+    line-height: 1.5;
+    color: #1a1a1a;
+    max-width: 720px;
+    margin: 40px auto;
+    padding: 0 24px;
+  }
+  h1 {
+    font-size: 20pt;
+    margin-bottom: 2px;
+    border-bottom: 2px solid #1a1a1a;
+    padding-bottom: 8px;
+  }
+  h2 {
+    font-size: 14pt;
+    margin-top: 28px;
+    margin-bottom: 6px;
+    color: #0b3d2e;
+    border-bottom: 1px solid #cfcfcf;
+    padding-bottom: 3px;
+  }
+  h3 { font-size: 12pt; margin-top: 16px; margin-bottom: 4px; }
+  .sub { color: #555; font-size: 10.5pt; margin-top: 0; }
+  .meta { color: #555; font-size: 10pt; margin: 4px 0 24px; }
+  p { margin: 8px 0; text-align: justify; }
+  ul { margin: 6px 0 10px; padding-left: 22px; }
+  li { margin: 4px 0; }
+  .box {
+    background: #f4f6f5;
+    border-left: 3px solid #0b3d2e;
+    padding: 10px 14px;
+    margin: 12px 0;
+    font-size: 10.8pt;
+  }
+  .q { font-weight: bold; color: #0b3d2e; }
+  .ref { font-size: 10pt; color: #444; font-style: italic; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 10.5pt; }
+  th, td { border: 1px solid #bbb; padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: #eaeeec; }
+  .prio { font-weight: bold; }
+  footer { margin-top: 32px; border-top: 1px solid #cfcfcf; padding-top: 10px; font-size: 9.5pt; color: #666; }
+</style>
+</head>
+<body>
+
+<h1>Zyma — Documento de Validação Jurídica</h1>
+<p class="sub">Pontos para análise com advogado especialista em Direito Médico e Proteção de Dados</p>
+<p class="meta">Elaborado por: Yan Ferreira · Data: 23/07/2026 · Uso: interno / envio ao escritório jurídico</p>
+
+<p>Este documento reúne, de forma organizada, todos os pontos do produto <strong>Zyma</strong> que precisam de validação jurídica antes do lançamento comercial. Ele não é um parecer — é um mapa do que o software faz e das dúvidas legais correspondentes, para orientar a análise do advogado. Cada seção traz <em>o que o produto faz</em>, <em>o que precisa ser validado</em> e <em>as normas de referência</em> que julgamos aplicáveis (a confirmar).</p>
+
+<h2>0. O que é a Zyma (contexto para a análise)</h2>
+<p>A Zyma é um sistema web (SaaS) para consultórios e clínicas privadas. Seu diferencial central é o registro clínico assistido por inteligência artificial:</p>
+<ul>
+  <li>Durante a consulta, o <strong>áudio ambiente é gravado</strong> mediante consentimento do paciente.</li>
+  <li>O áudio é <strong>transcrito automaticamente</strong> (fornecedor de reconhecimento de voz) e usado para <strong>estruturar o prontuário</strong> por IA.</li>
+  <li>O <strong>médico revisa e aprova</strong> todo o conteúdo antes de ele virar registro ou documento — a autoria e a responsabilidade são sempre do profissional.</li>
+  <li>O <strong>áudio é descartado</strong> após o processamento (minimização de dados).</li>
+  <li>A plataforma emite documentos (receita comum, atestado, pedido de exame), gera prontuário, e permite compartilhamento seguro com o paciente por link.</li>
+  <li>Modelo de negócio: assinatura mensal/anual por clínica, com teste gratuito. A clínica é a <strong>Controladora</strong> dos dados do paciente; a Zyma atua como <strong>Operadora</strong>.</li>
+</ul>
+<p>O produto está em fase pré-lançamento e <strong>nunca operou com paciente real</strong> — todos os ambientes usaram apenas dados de teste.</p>
+
+<h2>Prioridades</h2>
+<table>
+  <tr><th>Prioridade</th><th>Tema</th><th>Por que</th></tr>
+  <tr><td class="prio">Bloqueia lançamento</td><td>Política de Privacidade e Termos (Seção 1)</td><td>Consentimento sobre texto incompleto não sustenta base legal.</td></tr>
+  <tr><td class="prio">Bloqueia lançamento</td><td>IA e transferência internacional — DeepSeek (Seção 2)</td><td>Dado de saúde processado sob jurisdição chinesa.</td></tr>
+  <tr><td class="prio">Bloqueia lançamento</td><td>Receituário e controlados (Seção 3)</td><td>Definir o que emitimos sem o SNCR e como nos resguardar.</td></tr>
+  <tr><td class="prio">Bloqueia lançamento</td><td>Validade dos documentos sem ICP (Seção 4)</td><td>Saber o que podemos emitir hoje e com qual ressalva.</td></tr>
+  <tr><td>Sólido antes do cliente</td><td>Prontuário, compartilhamento, portabilidade, consumidor (Seção 5)</td><td>Reduz risco regulatório e de responsabilidade.</td></tr>
+</table>
+
+<h2>1. Política de Privacidade e Termos de Uso</h2>
+<p>Já existe uma minuta (v1.0). A base é boa — papéis de Controlador/Operador, bases legais, retenção, aceite eletrônico —, mas há lacunas materiais em relação ao que o produto realmente faz:</p>
+
+<h3>1.1 Cláusula de gravação de áudio e uso de IA (crítica — hoje ausente)</h3>
+<p>O documento atual <strong>não menciona</strong> a gravação de áudio nem o uso de IA, que é o coração do produto. Precisa de cláusula própria cobrindo: o que é gravado, a finalidade, quem processa (subprocessadores), o <strong>descarte do áudio</strong> após o processamento, que o rascunho da IA é <strong>sempre revisado e aprovado pelo médico</strong>, e a existência de uma alternativa sem gravação (modo manual).</p>
+<p class="box"><span class="q">Validar:</span> redação da cláusula de gravação/IA e sua adequação ao art. 6º (finalidade, adequação, necessidade) e ao art. 11 da LGPD (dado sensível de saúde).</p>
+
+<h3>1.2 Termo de consentimento de gravação (artefato separado)</h3>
+<p>Além da política geral, o produto precisa de um <strong>termo curto, em linguagem leiga</strong>, exibido ao paciente no início da consulta, específico para a gravação. Hoje é um texto provisório no sistema. Ele registra o consentimento com versão e data.</p>
+<p class="box"><span class="q">Validar / redigir:</span> o texto do termo de consentimento de gravação, curto e claro, citando gravação, IA, descarte do áudio e o direito de recusar.</p>
+
+<h3>1.3 Consentimento do paciente sem cadastro próprio</h3>
+<p>No produto, <strong>o paciente não tem conta</strong>: é registrado pela clínica, e o consentimento é colhido presencialmente pelo médico (que atesta o consentimento verbal do paciente, registrado com versão/data). O acesso do paciente é apenas por link compartilhado. A minuta atual pressupõe, equivocadamente, que o paciente se cadastra na plataforma.</p>
+<p class="box"><span class="q">Validar:</span> reescrever a seção de consentimento do paciente para refletir a coleta pelo médico; tratar o caso de <strong>menores</strong> (consentimento pelo responsável legal — o produto atende pediatria).</p>
+
+<h3>1.4 Identificação da Controladora e canal do titular/DPO</h3>
+<p>Faltam a razão social, o CNPJ e o endereço da pessoa jurídica, e um e-mail de privacidade publicado. Vamos criar <strong>privacidade@zymaclinic.com.br</strong> como canal do titular.</p>
+<p class="box"><span class="q">Validar:</span> dados obrigatórios da Controladora e a suficiência do canal do DPO (art. 41 da LGPD).</p>
+
+<h3>1.5 Evidência de aceite</h3>
+<p>O sistema registra data, hora, IP, identificador do usuário e versão do termo aceita, e exige novo aceite quando a versão muda.</p>
+<p class="box"><span class="q">Validar:</span> a suficiência dessa evidência como prova de consentimento — entendemos que o encaixe natural é o <strong>art. 8º, §1º a §6º da LGPD</strong> (a minuta citava o art. 6º, IX). Confirmar.</p>
+
+<h2>2. Inteligência Artificial e transferência internacional de dados</h2>
+<p>Decidimos usar o provedor de IA <strong>DeepSeek</strong> (por custo e desempenho). O ponto sensível é a jurisdição: o processamento ocorre <strong>sob jurisdição chinesa</strong>. A transcrição de voz usa outro fornecedor, nos <strong>Estados Unidos</strong> (Deepgram). Em toda consulta com IA há, portanto, transferência internacional sistemática de <strong>dado de saúde</strong>.</p>
+<p>Entendemos que esta é a questão de maior risco do projeto e a que pode nos fazer rever a escolha do provedor.</p>
+<p class="box">
+  <span class="q">Validar:</span><br>
+  a) Transferir dado de saúde de paciente brasileiro para processamento <strong>na China</strong> é sustentável sob a LGPD? Qual base legal de transferência internacional (art. 33)?<br>
+  b) Há diferença material frente ao processamento nos EUA (alternativa que temos)?<br>
+  c) O que precisamos exigir contratualmente do DeepSeek (acordo de operador/DPA sob lei brasileira, cláusulas-padrão, residência de dados) para viabilizar?<br>
+  d) Como descrever a categoria de subprocessadores de IA e a transferência na política, sem necessariamente nomear cada fornecedor?
+</p>
+<p class="ref">Referência: LGPD arts. 33 a 36 (transferência internacional); art. 11 (dado sensível).</p>
+
+<h2>3. Receituário e medicamentos controlados</h2>
+<p>Decidimos, no médio prazo, atender especialidades que prescrevem controlados (psiquiatria, neurologia). <strong>Porém isso não entra no lançamento inicial.</strong> Tecnicamente, o sistema hoje <strong>não emite receita controlada</strong>: emite apenas <strong>receita comum</strong> (documento de texto livre). A receita de controle especial é um artefato regulatório distinto (Notificação de Receita A/B/B2), com registro no Sistema Nacional de Controle de Receituários (SNCR), que ainda não implementamos.</p>
+<p>Nossa intenção de curto prazo é lançar apenas com a receita comum, deixando claro — no documento e nos termos — que a ferramenta não serve para medicamentos de controle especial.</p>
+<p class="box">
+  <span class="q">Validar:</span><br>
+  a) Podemos emitir <strong>receita comum sem o SNCR</strong>? Que texto/ressalva no próprio documento e nos termos protege a Zyma e o médico?<br>
+  b) Como deixar juridicamente seguro que a ferramenta <strong>não deve ser usada</strong> para prescrever controlado enquanto não integramos o SNCR (risco de uso indevido em campo de texto livre)?<br>
+  c) Para quando formos integrar: o que exatamente a <strong>RDC ANVISA nº 1.000/2025</strong> exige, e a partir de quando?
+</p>
+<p class="ref">Referência: RDC ANVISA nº 1.000/2025 (SNCR / prescrição eletrônica de controlados).</p>
+
+<h2>4. Assinatura digital (ICP-Brasil) e validade dos documentos</h2>
+<p>Estamos buscando integrar assinatura digital com validade jurídica (ICP-Brasil, via provedor de assinatura em nuvem). Enquanto essa integração não entra, os documentos (receita, atestado, prontuário) são emitidos sem assinatura ICP.</p>
+<p class="box">
+  <span class="q">Validar:</span><br>
+  a) Qual a <strong>validade jurídica</strong> de receita e atestado emitidos hoje, sem assinatura ICP? Podemos emiti-los, e com qual ressalva ao paciente/clínica?<br>
+  b) Quando a ICP entrar, confirmar o enquadramento com a <strong>CFM nº 2.299/2021</strong> (documentos médicos eletrônicos) e a <strong>MP 2.200-2/2001</strong> (validade jurídica da assinatura).
+</p>
+
+<h2>5. Demais pontos (para deixar sólido antes do cliente real)</h2>
+
+<h3>5.1 Prontuário — imutabilidade e retificação por adendo</h3>
+<p>Decidimos que, após um curto período (30 minutos) ou após a assinatura, o prontuário <strong>não aceita mais edição direta</strong>: correções posteriores entram como <strong>adendo assinado</strong>, preservando o registro original. Apenas o médico que conduziu a consulta edita o próprio prontuário. A retenção seguirá o padrão do CFM (20 anos).</p>
+<p class="box"><span class="q">Validar:</span> se o desenho de retificação por adendo está correto perante o CFM, o prazo/regras da retificação, e as regras de guarda e retenção.</p>
+<p class="ref">Referência: CFM nº 1.821/2007 (guarda de prontuário); normas de prontuário eletrônico.</p>
+
+<h3>5.2 Responsabilidade sobre o conteúdo gerado por IA</h3>
+<p>O médico revisa e aprova todo rascunho da IA antes de ele virar registro ou documento — desenhamos assim justamente para que não haja decisão automatizada sem intervenção humana.</p>
+<p class="box"><span class="q">Validar:</span> se esse desenho é suficiente frente ao art. 20 da LGPD (decisões automatizadas) e à responsabilidade profissional do médico.</p>
+
+<h3>5.3 Compartilhamento seguro de documentos com o paciente</h3>
+<p>A plataforma gera um link seguro (com token e segundo fator) para o paciente acessar prontuário e documentos, com registro de cada acesso.</p>
+<p class="box"><span class="q">Validar:</span> conformidade da exposição de dado sensível por link, requisitos mínimos (expiração, autenticação, registro) e eventual aviso de privacidade a exibir ao paciente no acesso.</p>
+
+<h3>5.4 Portabilidade e acesso aos dados clínicos</h3>
+<p>Estamos implementando a exportação do registro clínico (por paciente e da clínica inteira), em formato legível e em formato interoperável.</p>
+<p class="box"><span class="q">Validar:</span> o que é obrigatório entregar sob o direito de portabilidade e acesso (arts. 18 e 15 da LGPD) e em qual formato.</p>
+
+<h3>5.5 Relação de consumo (CDC)</h3>
+<p>Assinatura com teste gratuito de 14 dias, cancelamento e cupom promocional de fundador.</p>
+<p class="box"><span class="q">Validar:</span> que os termos cobrem o CDC — em especial que o cancelamento seja tão simples quanto a contratação, e as regras do teste e do cupom.</p>
+
+<h3>5.6 Acordo Controlador–Operador (DPA)</h3>
+<p>A clínica é Controladora dos dados do paciente; a Zyma, Operadora.</p>
+<p class="box"><span class="q">Validar:</span> necessidade e conteúdo de um acordo de operador (DPA) entre a Zyma e as clínicas, sobretudo as maiores.</p>
+
+<h2>Encaminhamento</h2>
+<p>Combinamos um prazo de aproximadamente uma semana para as validações. Pedimos ao advogado que indique, dentro desse prazo: (i) o que consegue entregar de imediato — em especial as cláusulas que bloqueiam o lançamento (Seções 1 a 4); e (ii) o que exige mais tempo ou informação adicional. Temos documentação técnica detalhada de cada ponto e a minuta v1.0 à disposição, que enviamos conforme a necessidade.</p>
+
+<footer>
+Documento interno da Zyma para fins de validação jurídica. Não constitui parecer. As referências normativas são indicativas e sujeitas à confirmação pelo advogado.
+</footer>
+
+</body>
+</html>

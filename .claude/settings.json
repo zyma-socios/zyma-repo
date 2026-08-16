@@ -19,6 +19,28 @@
             "statusMessage": "Conferindo comando de banco…"
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/sessao.py\" --gate",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/sessao.py\" --contexto",
+            "timeout": 15,
+            "statusMessage": "Carregando estado do projeto..."
+          }
+        ]
       }
     ]
   }

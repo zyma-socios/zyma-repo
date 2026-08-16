@@ -4,7 +4,7 @@
 > Cada item foi confirmado (ou refutado) contra o código.
 > Classificação segue a skill `corrigir-bugs`: **bug de código** · **lacuna de spec** · **expectativa desalinhada** · **pedido de feature**.
 > Complementa `docs/CONTEXTO-BETA-DEPLOY.md` e `docs/ROTEIRO-TESTE-DUDU-JV.md`.
-> A fila de execução virou SPEC em `docs/SPEC-CORRECOES-BETA.md`. O painel admin, discutido na mesma reunião, tem doc próprio em `docs/DESIGN-ADMIN.md`.
+> A fila de execução virou SPEC em `docs/specs/SPEC-CORRECOES-BETA.md`. O painel admin, discutido na mesma reunião, tem doc próprio em `docs/DESIGN-ADMIN.md`.
 
 ---
 

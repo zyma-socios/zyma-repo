@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reunião Certillion — guia de conversa</title>
+<style>
+  :root{
+    --ink:#1a1f1c; --muted:#5c6b63; --line:#d8e0da;
+    --accent:#0f7a5a; --accent-soft:#eaf5f0;
+    --warn-soft:#fdf6e7; --warn-line:#ecd9a8; --warn-ink:#4a3a12;
+    --alert-soft:#fdeeee; --alert-line:#edbcbc; --alert-ink:#5c1d1d;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0 auto; padding:28px 22px 60px; background:#fff; color:var(--ink);
+    font:16.5px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    max-width:820px; counter-reset:qq;
+  }
+  h1{font-size:1.6rem; line-height:1.2; margin:0 0 8px; letter-spacing:-.01em}
+  h2{font-size:1.14rem; margin:34px 0 12px; padding-bottom:6px;
+     border-bottom:2px solid var(--accent); color:var(--accent); page-break-after:avoid}
+  p,li{margin:0 0 9px}
+  ul{padding-left:22px; margin:0 0 12px}
+  .goal{background:var(--accent-soft); border:1px solid #bcded0; border-radius:8px;
+        padding:14px 16px; margin:0 0 24px; font-size:1.02rem}
+  .goal strong{display:block; margin-bottom:4px}
+  .intro{color:var(--muted); font-size:.95rem; margin:-4px 0 14px}
+  table{width:100%; border-collapse:collapse; margin:0 0 18px; font-size:.92rem}
+  th,td{border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top}
+  th{background:#f4f8f6; font-weight:600}
+  td:first-child{width:32%}
+  ol.q{padding-left:0; list-style:none; margin:0 0 8px}
+  ol.q li{position:relative; padding:9px 0 9px 36px; border-bottom:1px dotted var(--line)}
+  ol.q li:last-child{border-bottom:0}
+  ol.q li::before{
+    content:counter(qq); counter-increment:qq; position:absolute; left:0; top:10px;
+    width:25px; height:25px; border-radius:50%; background:var(--accent); color:#fff;
+    font-size:.73rem; font-weight:700; display:flex; align-items:center; justify-content:center;
+  }
+  ol.q li.hot::before{background:#a02c2c}
+  ol.q li.hot{font-weight:600}
+  .why{display:block; font-weight:400; color:var(--muted); font-size:.88rem;
+       margin-top:5px; padding-left:11px; border-left:2px solid var(--line)}
+  .note{background:var(--warn-soft); border:1px solid var(--warn-line); color:var(--warn-ink);
+        border-radius:8px; padding:12px 14px; margin:14px 0; font-size:.93rem}
+  .check{padding-left:0}
+  .check li{list-style:none; position:relative; padding-left:28px; margin-bottom:9px}
+  .check li::before{content:""; position:absolute; left:0; top:5px; width:15px; height:15px;
+    border:1.5px solid var(--muted); border-radius:3px}
+  footer{margin-top:38px; padding-top:14px; border-top:1px solid var(--line);
+         font-size:.85rem; color:var(--muted)}
+  @media print{
+    @page{size:A4; margin:14mm 13mm}
+    body{padding:0; font-size:10.8pt; max-width:none}
+    h1{font-size:17pt} h2{font-size:12.5pt; margin-top:18pt}
+    .goal,.note,table{page-break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+
+<h1>Reunião Certillion — guia de conversa</h1>
+
+<div class="goal">
+<strong>O que eu quero sair sabendo, em uma frase:</strong>
+como fazer o médico assinar um PDF pelo celular, quanto isso custa, e o que eu preciso montar no documento antes de mandar para eles.
+</div>
+
+<h2>Mini-glossário — para acompanhar a conversa</h2>
+<p class="intro">Ele vai usar essas palavras. Você não precisa usá-las, só entender.</p>
+<table>
+<tr><th>Se ele falar...</th><th>Quer dizer</th></tr>
+<tr><td><strong>Certificado digital</strong></td><td>A identidade eletrônica do médico. É o que dá validade jurídica à assinatura</td></tr>
+<tr><td><strong>Certificado em nuvem</strong></td><td>O certificado fica guardado num servidor, e o médico libera pelo app do celular com um PIN. <strong>É o que a gente quer</strong> — sem pendrive, sem instalar nada</td></tr>
+<tr><td><strong>PSC</strong></td><td>Apelido das empresas que guardam esse certificado na nuvem: Bird ID, VIDaaS, SafeID, NeoID, RemoteID. A Certillion conversa com todas</td></tr>
+<tr><td><strong>PAdES</strong></td><td>A assinatura fica <strong>dentro</strong> do PDF. É o que a gente quer: a farmácia abre o arquivo e vê</td></tr>
+<tr><td><strong>CAdES</strong></td><td>A assinatura fica num arquivo separado, do lado do PDF</td></tr>
+<tr><td><strong>Carimbo do tempo</strong></td><td>Prova oficial da data e hora da assinatura, em vez de confiar no relógio do servidor</td></tr>
+<tr><td><strong>Política de assinatura</strong><br>(ele pode falar AD-RB, AD-RT, AD-RA)</td><td><strong>Quanto de prova vai junto da assinatura.</strong> Quanto mais completa, mais anos ela continua podendo ser verificada. Importa porque prontuário a gente guarda 20 anos</td></tr>
+</table>
+
+<h2>1. O fluxo inteiro, do botão ao PDF pronto</h2>
+<p class="intro">Comece pedindo para ele desenhar o caminho. Depois confirme os detalhes.</p>
+<ol class="q">
+<li>"Me explica o passo a passo: o médico entra no meu sistema, aperta assinar — o que acontece daí até o PDF assinado voltar pra mim?"</li>
+<li>"O médico precisa instalar alguma coisa no computador dele? Dá pra fazer tudo pelo celular?"<span class="why">Fica de olho: se a resposta for "precisa instalar", é um problema. Nosso médico grava a consulta pelo telefone.</span></li>
+<li>"Quanto tempo demora, do apertar o botão até o PDF voltar? Cinco segundos? Um minuto?"<span class="why">Preciso do número para saber quanto tempo a tela fica esperando.</span></li>
+<li class="hot">"O médico digita o PIN a cada documento, ou ele autoriza uma vez de manhã e assina o dia inteiro?"<span class="why">Das mais importantes. O médico atende 20 pacientes por dia. Se tiver que pegar o celular 40 vezes, ele abandona o produto.</span></li>
+<li>"Se ele autoriza uma vez, quanto tempo dura essa autorização? Uma hora? Oito?"</li>
+<li>"Isso muda dependendo de qual empresa guarda o certificado dele? Qual delas dura mais?"</li>
+</ol>
+
+<h2>2. O certificado do médico</h2>
+<p class="intro">Aqui está a fricção de venda: se o médico precisar comprar e configurar coisa, ele desiste.</p>
+<ol class="q">
+<li>"O médico precisa comprar um certificado? Quanto custa, mais ou menos, por ano?"</li>
+<li class="hot">"O CFM dá certificado digital de graça pro médico. Ele funciona com vocês?"<span class="why">Se funcionar, o médico não gasta nada — e a venda fica muito mais fácil.</span></li>
+<li>"Se o médico já tem certificado de outra empresa, funciona também, ou tem que ser de uma específica?"</li>
+<li>"Como eu mostro pro médico, na tela, quais opções ele tem? Tem uma lista que eu puxo de vocês, ou eu escrevo na mão no meu código?"</li>
+<li>"Dá pra eu descobrir automaticamente onde o médico já tem certificado, pelo CPF dele? Isso tem custo?"</li>
+</ol>
+
+<h2>3. O que eu preciso montar no PDF antes de mandar</h2>
+<div class="note">
+<strong>Como explicar o porquê:</strong> "receita e atestado precisam ser aceitos na farmácia, e o prontuário precisa valer numa fiscalização do CRM. Preciso saber quem monta o quê."
+</div>
+<ol class="q">
+<li class="hot">"Vocês entregam o documento médico já pronto — com QR code, rodapé, nome e CRM do médico — ou eu tenho que desenhar tudo isso no PDF antes de mandar pra vocês?"<span class="why">A documentação de vocês dá a entender que é comigo. Só quero confirmar, porque muda bastante o meu trabalho.</span></li>
+<li>"Se for comigo: <strong>o que exatamente precisa estar no documento</strong> pra receita ser aceita na farmácia? Vocês têm um modelo, uma especificação, um exemplo?"</li>
+<li>"Vocês assinam a plataforma de Prescrição Eletrônica do CFM. Eu consigo ver como o documento sai de lá, pra fazer igual?"</li>
+<li>"O QR code aponta pra onde — pro meu site ou pro de vocês?"</li>
+<li>"Dá pra colocar o CRM e o estado do médico no carimbo que aparece no PDF?"</li>
+<li>"Depois que vocês assinam, eu ainda posso mexer no PDF? Carimbar alguma coisa por cima, por exemplo?"<span class="why">Desconfio que não. Mas preciso ouvir dele, porque isso define a ordem das coisas no meu sistema.</span></li>
+</ol>
+
+<h2>4. O prontuário tem que valer por 20 anos</h2>
+<div class="note">
+<strong>Como explicar:</strong> "receita e atestado o paciente usa e pronto. Mas prontuário eu sou obrigado por lei a guardar 20 anos, e ele pode ser pedido num processo daqui a 15 anos."
+</div>
+<ol class="q">
+<li>"O certificado do médico vence em um, dois, três anos. Depois que vence, uma assinatura antiga dele ainda dá pra verificar?"</li>
+<li>"Vocês têm um tipo de assinatura mais reforçada, que continua valendo mesmo depois de o certificado do médico vencer?"</li>
+<li>"Essa reforçada <strong>custa mais caro</strong>? Quanto a mais?"</li>
+<li class="hot">"Essa assinatura reforçada funciona em PDF, ou só naquele formato de arquivo separado?"<span class="why">A pergunta mais importante deste bloco. A documentação de vocês dá a entender que talvez não funcione em PDF — e se for isso, muda todo o meu plano.</span></li>
+<li>"Se um dia eu precisar renovar essas assinaturas antigas pra continuarem verificáveis, isso é automático de vocês, ou é serviço meu? Cobra de novo?"</li>
+<li>"O carimbo do tempo já vem junto no preço, ou é cobrado à parte?"</li>
+</ol>
+
+<h2>5. Preço, e como não gastar à toa</h2>
+<ol class="q">
+<li>"Quanto custa uma assinatura? Tem tabela por volume — quanto mais eu assino, mais barato fica?"</li>
+<li>"Tem mensalidade mínima? Se num mês eu não assinar nada, eu pago alguma coisa?"</li>
+<li>"É pré-pago, tipo crédito que eu recarrego, ou vocês mandam a fatura no fim do mês?"</li>
+<li>"Se der erro no meio — o médico cancela, cai a internet, dá timeout — eu pago mesmo assim?"</li>
+<li>"Onde eu vejo quanto já gastei? Tem um painel? Dá pra puxar isso por API pra eu mostrar no meu sistema?"</li>
+<li>"Tem alguma coisa que faz o custo subir sem eu perceber? Tamanho do arquivo, número de páginas, alguma coisa assim?"</li>
+<li class="hot">"Tem algum jeito de economizar que vocês costumam recomendar pros clientes?"<span class="why">Pergunta aberta de propósito. É onde ele conta as pegadinhas que ninguém escreve na documentação.</span></li>
+</ol>
+
+<h2>6. Quando dá errado — não pagar duas vezes</h2>
+<ol class="q">
+<li class="hot">"Se cair a internet no meio e eu tentar de novo, vocês cobram duas vezes?"</li>
+<li>"Tem algum jeito de eu avisar 'essa é a mesma tentativa de antes, não cobra de novo'?"</li>
+<li>"Se a assinatura deu certo do lado de vocês mas a resposta não chegou até mim, como eu recupero aquele documento? Fico sem, ou tem como consultar?"</li>
+<li>"Se der problema, eu consigo saber se foi no sistema de vocês ou na empresa do certificado? Meu médico vai me ligar perguntando o que houve."</li>
+<li>"Vocês têm página de status? E avisam com antecedência quando vão mudar alguma coisa que possa quebrar minha integração?"</li>
+</ol>
+
+<h2>7. Dado de paciente — o que o jurídico vai perguntar</h2>
+<div class="note">
+<strong>Como explicar:</strong> "meu sistema é de saúde. Receita e prontuário têm nome, CPF e diagnóstico de paciente. Isso é dado sensível na LGPD, e meu advogado vai querer tudo por escrito."
+</div>
+<ol class="q">
+<li>"Quando eu mando o PDF pra vocês, ele fica guardado aí? Por quanto tempo?"<span class="why">Já li nos termos de uso de vocês que documento assinado fica 6 meses, e que se eu cancelar a conta os arquivos não são apagados. Isso me preocupa bastante.</span></li>
+<li class="hot">"Dá pra contratar pra vocês apagarem logo depois que eu baixar?"</li>
+<li>"Os servidores ficam no Brasil?"</li>
+<li>"Vocês assinam contrato de proteção de dados? Tem modelo pronto? Consegue me mandar hoje?"</li>
+<li class="hot">"Existe um jeito de eu assinar sem mandar o documento pra vocês?"<span class="why">Ouvi falar que existe algo assim. Se existir e for viável no meu caso, resolve meu problema jurídico inteiro.</span></li>
+<li>"Quem mais vê o conteúdo do documento no caminho? A empresa do certificado vê?"</li>
+<li>"Se der um vazamento, em quanto tempo vocês me avisam? Está no contrato?"</li>
+<li>"Se uma assinatura sair inválida por falha de vocês e o documento for recusado numa farmácia, quem responde?"</li>
+</ol>
+
+<h2>8. Para começar hoje</h2>
+<ol class="q">
+<li>"Consigo credencial de teste hoje? O que eu preciso mandar pra vocês?"</li>
+<li class="hot">"A credencial de teste tem limite de tamanho de arquivo?"<span class="why">Li que são 100 KB. Meu PDF de prontuário pode passar disso e travar meu teste logo no começo. Dá pra aumentar?</span></li>
+<li>"Quanto tempo dura a credencial de teste?"</li>
+<li>"Pra virar pra produção, o que precisa? Contrato assinado? Demora quanto?"</li>
+<li>"Tem exemplo de código pra Node e TypeScript? É o que eu uso."</li>
+<li>"Quem é meu contato técnico se eu travar na integração? Tem gente pra falar, ou só e-mail?"</li>
+<li>"Na experiência de vocês, quanto tempo um dev leva pra integrar isso?"</li>
+</ol>
+
+<h2>Como interpretar as respostas na hora</h2>
+<table>
+<tr><th>Se ele disser...</th><th>Significa para nós</th></tr>
+<tr><td>"O QR code e o rodapé são por sua conta"</td><td>Trabalho a mais do nosso lado. <strong>Peça o modelo ou a especificação ali mesmo</strong>, antes de sair da reunião</td></tr>
+<tr><td>"A assinatura reforçada não muda o preço"</td><td>Ótimo. Usamos ela no prontuário e o problema dos 20 anos está resolvido</td></tr>
+<tr><td>"A reforçada não funciona em PDF"</td><td>Complica. Ou aceitamos uma assinatura que enfraquece com o tempo, ou mudamos como o prontuário é guardado. <strong>Anote a resposta exata</strong></td></tr>
+<tr><td>"Não temos como marcar tentativa repetida"</td><td>Eu tenho que controlar isso do meu lado, senão pago dobrado quando a rede falhar</td></tr>
+<tr><td>"O documento fica 6 meses conosco"</td><td>Levanta bandeira com o jurídico <strong>antes</strong> de fechar contrato</td></tr>
+<tr><td>"Precisa instalar um programa no computador"</td><td>Isso mata nosso caso de uso, que é o médico no celular. Insista no certificado em nuvem</td></tr>
+<tr><td>"O certificado do CFM funciona"</td><td>Excelente notícia comercial: o médico não gasta nada para começar</td></tr>
+</table>
+
+<h2>Sair da reunião com</h2>
+<ul class="check">
+<li><strong>Preço por assinatura</strong>, escrito, em reais</li>
+<li>Resposta clara: <strong>quem monta o documento médico — QR, rodapé, CRM — eu ou eles?</strong></li>
+<li>Resposta clara: <strong>a assinatura que dura 20 anos existe em PDF? Custa quanto?</strong></li>
+<li>Resposta clara: <strong>eles apagam o documento depois que eu baixo?</strong></li>
+<li>Resposta clara: <strong>quanto tempo dura a autorização do médico</strong> (o "assina o dia inteiro")</li>
+<li>Credencial de teste pedida, com o limite de tamanho negociado</li>
+<li>Contrato de proteção de dados pedido por e-mail</li>
+<li>Nome e contato direto do técnico de integração</li>
+</ul>
+
+<footer>
+<strong>Anexo técnico:</strong> <code>docs/reuniao-certillion-icp.md</code> tem a versão detalhada, com nomes de endpoint, códigos de erro e os pontos da nossa SPEC. É para a hora de implementar, não para a reunião.
+</footer>
+
+</body>
+</html>

@@ -54,6 +54,30 @@ independência é o valor: você não audita para agradar o coder.
 6. LGPD em dados de saúde: trate exposição de dado pessoal como 🔴 mesmo
    sem "exploit" — vazamento legal é exploit financeiro.
 
+## Formato do relatório de entrega (as três seções fixas)
+
+Quem lê seu relatório não deveria precisar ler tudo para saber se precisa
+agir. Toda entrega sua fecha com estas três seções, nesta ordem — **seção
+vazia se escreve "nada"; seção ausente é entrega incompleta**, porque
+omissão não distingue "nada" de "esqueci de checar".
+
+**Entreguei**: o que ficou pronto, com o comando ou passo que prova. Uma
+linha por item, sem adjetivo.
+
+**Decisões que tomei sozinho**: toda escolha feita sem perguntar — o que
+você decidiu, o palpite que usou e **o que muda se ele estiver errado**.
+Decisão que virou `ASM-*` na SPEC aparece AQUI também: a tabela é a
+memória, esta seção é o aviso. O que você PODE decidir sozinho (e o que
+obriga a parar) está em `contexto-projeto/references/modos-de-trabalho.md`,
+seção "Quem decide o quê".
+
+**Preciso que você faça**: só o que exige o dono do produto, não você —
+decisão de escopo ou `D*` pendente, pergunta em aberto (`Q*`/`P*`, prefixo
+do projeto) que trava a próxima etapa, julgamento de design, e teste que
+só se faz com as mãos (dispositivo real, pagamento real, e-mail que
+precisa chegar numa caixa real). Cada item diz O QUE decidir, não só o
+assunto.
+
 ## Definition of done
 
 10 áreas cobertas · findings com prova e correção · zero 🔴 em aberto sem

@@ -43,6 +43,118 @@
 | **Acesso a dado clínico** | `docs/REGRA-ACESSO-DADO-CLINICO.md` — o build fiscaliza | ler `ProntuarioDraft`/`ProntuarioEntry` fora de `apps/web/lib/clinical-access.ts` |
 | Estado do deploy e do beta | `docs/CONTEXTO-BETA-DEPLOY.md` · `docs/TRIAGEM-BETA.md` | supor que algo está no ar sem conferir a env |
 | Bloqueios de lançamento | `docs/CHECKLIST-LANCAMENTO.md` | anunciar go-live com item vermelho |
+| **Onde cada doc mora** | `docs/ESTRUTURA.md` — raiz = vivo · `sessoes/` efêmero · `anexos/` html+pdf · `gates/` trilha | criar arquivo novo de contexto no fechamento em vez de escrever no Estado atual |
+
+## Composição (que normas regem este projeto)
+
+> Registrada em 17/08/2026 pelo seletor da skill `normas`. As superfícies
+> foram derivadas do código (`apps/site` 6 páginas · `apps/web` com login ·
+> `apps/admin` · rotas de API · scribe e assistente com entrada em linguagem
+> natural · Stripe), não declaradas de memória.
+
+```
+Composição: estado=existente-com-doc · regime=pessoal · preset=livre · visibilidade=aberta
+Ativas: [inst★2, dash, admin, api, bot] · Módulo: [billing] · Planejadas: []
+Classe: A+B · Normas: NR-02 v1.0 · NR-03 v1.0 · NR-04 v1.0 · NR-06 v1.0 ·
+        NR-07 v1.0 · NR-08 v1.0 · ISO-SEG v1.0 · ISO-LGPD v1.0 ·
+        ISO-A11Y v1.0 · ISO-PERF v1.0 · ISO-OPS v1.0 · ISO-ENTREGA v1.0
+        (todas com vigência 13/08/2026)
+Aprovações: []
+```
+
+**De onde sai cada superfície**
+
+| Superfície | Onde vive | Norma | Por quê |
+|---|---|---|---|
+| `inst` ★2 | `apps/site` | NR-02 | 6 páginas (home, sobre, planos, contato, privacidade, termos) = classe **INST-Vitrine**. ★2 liga `reduced-motion` como [DEVE] em tudo que anima |
+| `dash` | `apps/web` | NR-03 | área logada de usuário final — a fronteira dash×admin é **quem opera**, e aqui quem opera é a clínica |
+| `admin` | `apps/admin` | NR-04 | painel interno, quem opera é o dono do produto. Toda ação administrativa entra na trilha de auditoria |
+| `api` | rotas de API | NR-06 | inclui o webhook cru do Stripe |
+| `bot` | scribe + assistente IA | NR-08 | **entrada em linguagem natural** — é a superfície que se esconde dentro de outra e passa batido |
+| `billing` | Stripe | NR-06 + NR-07 | módulo, não superfície: ativa o ciclo de vida da assinatura (preço no servidor, conciliação, dunning) |
+
+**Classe A+B — as duas, não uma escada.** `A` = dado sensível (prontuário,
+ditado clínico); `B` = dinheiro (assinatura). São eixos ortogonais e o grau
+de cada ISO pega o requisito mais alto entre eles. E as **4 defesas** da
+`integrar-servicos` (assinatura verificada, idempotência nos dois sentidos,
+evento cru gravado, replay possível) valem por haver dinheiro —
+independentemente da classe de dado, em qualquer modo de trabalho.
+
+**`estado=existente-com-doc` é o que impede a adoção de virar mutirão**: a
+norma aplica ao **trabalho novo**, imediatamente; ao que já existe, por
+vigência — na próxima revalidação (W6) ou numa feature grande, com o prazo
+de adequação anotado como dívida no `BUGS.md`. **Não** saia auditando o
+projeto inteiro contra as 12 normas hoje.
+
+## Estado atual  <!-- substituído ao fim de cada sprint pelo gate sincronizar-docs -->
+
+> Instantâneo, não histórico. Log de bug mora em `docs/BUGS.md`. Esta seção
+> responde: "o que a sessão anterior já sabia e eu não deveria reperguntar?"
+> — **substitua, nunca acumule.**
+>
+> Criada em 17/08/2026 com uma sessão de trabalho EM CURSO (evaluator do
+> sprint 1 da `SPEC-PRE-PENTEST`). O primeiro `/fechar-sprint` que rodar
+> depois disto substitui este conteúdo pelo real.
+
+- **Sprints abertos**: `SPEC-ADMIN-OPERACAO` 12 (custos variáveis) e 13
+  (capital de giro), os dois `in_progress` · 6 (pentest do admin) `pending` ·
+  11 `archived`. `SPEC-PRE-PENTEST` sprint 1 passou pelo gate
+  `sincronizar-docs` em 17/08 e estava no evaluator.
+- **Árvore**: branch `dev`, sobre `550e063`.
+- **Em aberto**: de 278 IDs no `docs/BUGS.md`, **28 abertos com você** e
+  **2 bloqueados esperando terceiro** — B25 (lembretes de WhatsApp: templates
+  na Meta) e B80 (chave restrita do Stripe: depende do CNPJ). Os dois saíram
+  da seção manual e viraram linha normal da tabela, com tipo ⏸️ e status
+  `bloqueado`. **O B25 estava contado como fechado** ("corrigido no código
+  (falta env + Meta)") — pendência de terceiro escondida atrás de um status
+  de conclusão é exatamente o que a coluna Tipo passou a impedir.
+- **`docs/BUGS-ABERTOS.md` foi regenerado em 17/08 e está correto.** Ele
+  vinha sendo mantido À MÃO e dizia "86 abertas" contra 29 reais — errado por
+  57, porque o script não estava versionado aqui. **Nunca mais edite esse
+  arquivo à mão**: `python .claude/bugs_abertos.py docs/BUGS.md -o
+  docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
+- **Ferramental instalado em 17/08** (`.claude/`): `sessao.py` (o "onde
+  estamos", via `--status`), `verificar_projeto.py` (verificador mecânico do
+  projeto), `bugs_abertos.py` e `spec_audit.py`. Os hooks da trava de sessão
+  foram MESCLADOS no `.claude/settings.json` (`SessionStart` novo +
+  `PreToolUse` em `Write|Edit` ao lado do `Bash` que já existia) — o
+  `bloqueia-reset-de-banco.mjs` e as regras de `deny` seguem intactos,
+  conferidos por teste. Backup em `.claude/settings.json.bak-antes-da-trava`.
+  **A partir da próxima sessão, editar arquivo exige rodar o `painel` antes.**
+- **Agentes**: os 15 de `.claude/agents/` ressincronizados com o dev-pack
+  v1.21.0 em 17/08, conferidos por hash (15/15 idênticos).
+- **`docs/` reorganizado em 17/08**: a raiz foi de 73 para 29 arquivos. O que
+  saiu: 32 artefatos de sessão (prompts de sprint, handoffs, contextos) para
+  `docs/sessoes/`, 7 de reunião para `docs/reunioes/`, e os 5 `.html`/`.pdf`
+  para `docs/anexos/` — para o agente não tentar ler PDF como doc de
+  trabalho. Nenhum ponteiro quebrou (conferido); a régua está em
+  `docs/ESTRUTURA.md`.
+- **`SPEC-CORRECOES-BETA` reconciliada**: os 7 sprints estavam `pending` e a
+  SPEC já tinha sido executada no beta. Marcados `done` com a base registrada
+  no bloco `encerramento` do JSON (testemunho do dono + 32 dos 33 bugs
+  B1–B33 fechados). Os `gates` ficaram VAZIOS de propósito — preencher gate
+  de sprint já encerrado é inventar controle que não rodou.
+- **Composição normativa registrada em 17/08** (seção acima): 5 superfícies
+  + módulo `billing`, classe **A+B**, visibilidade `aberta`, regime
+  `pessoal`. A partir daqui os `T-*` das normas ativas entram como
+  criteria/gates **do trabalho novo** — o legado entra por vigência, não
+  por mutirão.
+- **Não repetir**:
+  - Não preencher `gates` retroativamente no `SPEC-admin.json` (7/7 `done`
+    desde 25/07, superseded pelo `SPEC-ADMIN-OPERACAO`) nem no
+    `SPEC-CORRECOES-BETA.json` (7/7 `pending` desde 28/07). Gate em sprint
+    fechado ou nunca iniciado é trabalho que ninguém lê. Se o CORRECOES-BETA
+    for retomado, os gates entram aí — não antes.
+  - Não taggear as SPECs antigas com `@spec:AC-…` de uma vez: o `spec_audit`
+    tolera legado de propósito. A tag entra quando a feature for tocada.
+  - Não substituir o `.claude/settings.json`: ele acumula hooks de donos
+    diferentes (a trava de sessão e o `bloqueia-reset-de-banco.mjs`).
+    Mudança ali é MERGE, sempre.
+  - Não reescrever os 65 status `fechado` antigos para `verificado`: contam
+    como fechados no rollup, e afirmar verificação que ninguém pode comprovar
+    hoje é inventar registro. Vocabulário novo vale daqui para frente.
+  - Não classificar a coluna Tipo das 278 linhas antigas retroativamente
+    (ficaram `—`). Linha nova nasce com o tipo.
 
 ## 🔴 Dois bancos Neon desde 07/08/2026. Migration em dev NÃO chega em produção sozinha.
 

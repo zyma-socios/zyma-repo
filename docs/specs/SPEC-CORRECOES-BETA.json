@@ -16,11 +16,31 @@
     "packSize no estoque (B31 versão conversão) — decisão pendente, ver TRIAGEM-BETA seção 5"
   ],
   "stack": [
-    { "tecnologia": "Next.js", "versao": "16.2.0", "razao": "já em produção nos três apps; App Router com RSC" },
-    { "tecnologia": "React", "versao": "19.2.7", "razao": "acompanha o Next 16" },
-    { "tecnologia": "Prisma + PostgreSQL", "versao": "packages/db", "razao": "já em produção; RLS por tenant" },
-    { "tecnologia": "Better Auth", "versao": "1.6.20", "razao": "já em produção; plugin organization para multi-tenant" },
-    { "tecnologia": "Vitest", "versao": "conforme packages/*", "razao": "suíte de teste existente em packages/core e packages/contracts" }
+    {
+      "tecnologia": "Next.js",
+      "versao": "16.2.0",
+      "razao": "já em produção nos três apps; App Router com RSC"
+    },
+    {
+      "tecnologia": "React",
+      "versao": "19.2.7",
+      "razao": "acompanha o Next 16"
+    },
+    {
+      "tecnologia": "Prisma + PostgreSQL",
+      "versao": "packages/db",
+      "razao": "já em produção; RLS por tenant"
+    },
+    {
+      "tecnologia": "Better Auth",
+      "versao": "1.6.20",
+      "razao": "já em produção; plugin organization para multi-tenant"
+    },
+    {
+      "tecnologia": "Vitest",
+      "versao": "conforme packages/*",
+      "razao": "suíte de teste existente em packages/core e packages/contracts"
+    }
   ],
   "ui_referencia": {
     "fonte": "código existente do repo",
@@ -42,9 +62,13 @@
       "pre_requisito": null,
       "coder_agent_id": "infra",
       "duracao_estimada": "20 min",
-      "input": ["docs/TRIAGEM-BETA.md seção 2 (Onda 0)", "docs/ENVS-POR-APP.md", "acesso ao projeto Vercel e ao painel AWS"],
+      "input": [
+        "docs/TRIAGEM-BETA.md seção 2 (Onda 0)",
+        "docs/ENVS-POR-APP.md",
+        "acesso ao projeto Vercel e ao painel AWS"
+      ],
       "evaluator": "Checklist manual + verificação de log na Vercel. Nenhum código muda neste sprint.",
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "As três dependências externas (Resend, S3, QStash) respondendo em produção, verificadas por um envio real de cada.",
       "features": [
         {
@@ -122,9 +146,13 @@
       "pre_requisito": "S0",
       "coder_agent_id": "fullstack-developer",
       "duracao_estimada": "1 dia",
-      "input": ["docs/TRIAGEM-BETA.md B2, B3, B29, B11", "packages/contracts/src/permissions.ts", "packages/contracts/src/entitlements.ts"],
+      "input": [
+        "docs/TRIAGEM-BETA.md B2, B3, B29, B11",
+        "packages/contracts/src/permissions.ts",
+        "packages/contracts/src/entitlements.ts"
+      ],
       "evaluator": "Suíte Vitest de packages/contracts + testes de integração das server actions + checklist de UI manual com uma conta ADMIN pura e uma ADMIN,MEDICO.",
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Um usuário novo cria clínica, escolhe 'eu também atendo', e consegue registrar um encontro sem convidar ninguém. Um usuário já existente e preso como ADMIN consegue se promover pela UI.",
       "features": [
         {
@@ -132,7 +160,11 @@
           "bug": "B2 + B3",
           "categoria": "auth",
           "descricao": "Criação de clínica não pode ser barrada pelo teto de assentos do plano que ainda não existe.",
-          "arquivos": ["apps/web/lib/actions/onboarding.ts", "apps/web/app/(onboarding)/onboarding/page.tsx", "apps/web/lib/entitlements.ts"],
+          "arquivos": [
+            "apps/web/lib/actions/onboarding.ts",
+            "apps/web/app/(onboarding)/onboarding/page.tsx",
+            "apps/web/lib/entitlements.ts"
+          ],
           "caso_positivo": [
             "1. completeOnboardingProfile detecta que a organização não tem Subscription (ou tem em INCOMPLETE) e trata como bootstrap.",
             "2. No bootstrap, assertDoctorWithinPlan não é chamado — o criador é o assento 1.",
@@ -197,15 +229,35 @@
           "categoria": "frontend",
           "tipo_ui": "auth_acesso",
           "descricao": "Quem acessar /encontros/novo sem permissão recebe explicação, não um redirect mudo.",
-          "arquivos": ["apps/web/app/(app)/encontros/novo/page.tsx:29"],
+          "arquivos": [
+            "apps/web/app/(app)/encontros/novo/page.tsx:29"
+          ],
           "page_structure": {
             "rota": "/encontros/novo (estado sem permissão)",
             "layout": "app/(app)/layout.tsx — AppShell padrão",
             "regioes": [
-              { "regiao": "header", "componentes": ["PageHeader"], "origem": "apps/web/components/dashboard/page-header.tsx (existente)" },
-              { "regiao": "corpo", "componentes": ["Alert", "AlertTitle", "AlertDescription", "Button"], "origem": "packages/ui (existente)" }
+              {
+                "regiao": "header",
+                "componentes": [
+                  "PageHeader"
+                ],
+                "origem": "apps/web/components/dashboard/page-header.tsx (existente)"
+              },
+              {
+                "regiao": "corpo",
+                "componentes": [
+                  "Alert",
+                  "AlertTitle",
+                  "AlertDescription",
+                  "Button"
+                ],
+                "origem": "packages/ui (existente)"
+              }
             ],
-            "dados_consumidos": ["ctx.memberRole", "nome da clínica"],
+            "dados_consumidos": [
+              "ctx.memberRole",
+              "nome da clínica"
+            ],
             "conteudo": "Título: 'Registrar encontro é do profissional de saúde'. Corpo: explica que a conta está como Gestão e que o papel pode ser alterado em Ajustes > Equipe. Ações: 'Ir para Equipe' (primária) e 'Voltar para a agenda' (secundária).",
             "referencia": "padrão de Alert + ações de apps/web/app/(app)/ajustes/cobranca/page.tsx:86-99, mas COM ações — o defeito daquele é justamente não ter"
           },
@@ -231,7 +283,10 @@
           "categoria": "frontend",
           "tipo_ui": "formulario",
           "descricao": "Membro pode trocar o próprio papel, desde que mantenha o acesso de gestão.",
-          "arquivos": ["apps/web/components/ajustes/team-client.tsx:299-318", "apps/web/lib/actions/team.ts:300-306"],
+          "arquivos": [
+            "apps/web/components/ajustes/team-client.tsx:299-318",
+            "apps/web/lib/actions/team.ts:300-306"
+          ],
           "caso_positivo": [
             "1. No popover da própria linha, além de 'Editar meu perfil', aparece 'Trocar papel'.",
             "2. O ChangeRoleDialog abre com ROLE_OPTIONS (team-client.tsx:85) já existente.",
@@ -261,9 +316,13 @@
       "pre_requisito": "S1",
       "coder_agent_id": "fullstack-developer",
       "duracao_estimada": "2 dias",
-      "input": ["docs/TRIAGEM-BETA.md B5, B6, B7, B8, B13", "docs/handoff-scribe.md", "HANDOFF-SCRIBE-YAN.md"],
+      "input": [
+        "docs/TRIAGEM-BETA.md B5, B6, B7, B8, B13",
+        "docs/handoff-scribe.md",
+        "HANDOFF-SCRIBE-YAN.md"
+      ],
       "evaluator": "Vitest em packages/core (adapters) + teste de componente do recorder com AudioContext e MediaRecorder mockados + gravação real de 30s ponta a ponta em produção.",
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Uma consulta gravada no computador, com F5 no meio, chega à revisão com conteúdo real do áudio.",
       "features": [
         {
@@ -271,7 +330,11 @@
           "bug": "B7 + B8",
           "categoria": "ia_agent",
           "descricao": "Seleção de adapter respeita o kill-switch, produção nunca cai em placeholder, e conteúdo de demonstração não pode virar registro assinado.",
-          "arquivos": ["apps/web/lib/scribe-services.ts:33,38-40,45-49", "packages/core/src/adapters/placeholder.ts", "apps/web/lib/actions/scribe.ts:769-817"],
+          "arquivos": [
+            "apps/web/lib/scribe-services.ts:33,38-40,45-49",
+            "packages/core/src/adapters/placeholder.ts",
+            "apps/web/lib/actions/scribe.ts:769-817"
+          ],
           "caso_positivo": [
             "1. buildLLM() avalia disponibilidade e kill-switch ANTES do despacho por LLM_ADAPTER.",
             "2. buildASR() ganha guarda isProd espelhando buildStorage() (scribe-services.ts:104-106): sem DEEPGRAM_API_KEY em produção, lança.",
@@ -332,7 +395,9 @@
           "categoria": "frontend",
           "tipo_ui": "fluxo_multietapa",
           "descricao": "Encerrar a gravação nunca deixa a UI em 'Enviando' permanente.",
-          "arquivos": ["apps/web/components/scribe/recorder.tsx:142-177,270,288,294-298"],
+          "arquivos": [
+            "apps/web/components/scribe/recorder.tsx:142-177,270,288,294-298"
+          ],
           "caso_positivo": [
             "1. Todo o corpo de finish() dentro de try/catch/finally.",
             "2. O finally restaura um estado clicável e o catch mostra o erro real.",
@@ -362,7 +427,9 @@
           "categoria": "frontend",
           "tipo_ui": "fluxo_multietapa",
           "descricao": "O usuário vê que o microfone está captando.",
-          "arquivos": ["apps/web/components/scribe/recorder.tsx:49,61-66,90-91,245"],
+          "arquivos": [
+            "apps/web/components/scribe/recorder.tsx:49,61-66,90-91,245"
+          ],
           "caso_positivo": [
             "1. O AudioContext passa a viver num ref.",
             "2. await ctx.resume() é chamado dentro do onClick de 'Começar a gravar' (gesto do usuário) e também logo após o getUserMedia.",
@@ -391,9 +458,12 @@
       "pre_requisito": "S0",
       "coder_agent_id": "backend-developer",
       "duracao_estimada": "2 dias, em duas passadas",
-      "input": ["docs/TRIAGEM-BETA.md B9 (seção 4 tem a lista completa) e B10", "packages/core/src/time/sao-paulo.ts"],
+      "input": [
+        "docs/TRIAGEM-BETA.md B9 (seção 4 tem a lista completa) e B10",
+        "packages/core/src/time/sao-paulo.ts"
+      ],
       "evaluator": "Suíte rodada com TZ=UTC (o ambiente real da Vercel) + inspeção visual de um PDF emitido às 23h de Brasília.",
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Nenhuma data exibida ou carimbada usa o fuso do processo. Regra de lint impede a reintrodução.",
       "features": [
         {
@@ -401,7 +471,11 @@
           "bug": "B9",
           "categoria": "backend",
           "descricao": "Passada 1 — o que tem consequência legal e o que o testador vê primeiro.",
-          "arquivos": ["apps/web/lib/pdf.ts:78,151,267,310", "apps/web/lib/actions/signature.ts:234,407", "apps/web/app/(app)/page.tsx:57,73,116,136"],
+          "arquivos": [
+            "apps/web/lib/pdf.ts:78,151,267,310",
+            "apps/web/lib/actions/signature.ts:234,407",
+            "apps/web/app/(app)/page.tsx:57,73,116,136"
+          ],
           "caso_positivo": [
             "1. Criar apps/web/lib/date-format.ts exportando formatClinicDate, formatClinicDateTime e formatClinicTime, todos com timeZone: CLINIC_TIMEZONE de packages/core/src/time/sao-paulo.ts:19.",
             "2. Substituir as formatações dos arquivos acima.",
@@ -445,7 +519,10 @@
           "bug": "B10",
           "categoria": "backend",
           "descricao": "Erro de configuração da exportação para de ser indistinguível de erro de dado.",
-          "arquivos": ["apps/web/lib/actions/clinical-export.ts:127-128,182-185", "apps/web/lib/rate-limit.ts"],
+          "arquivos": [
+            "apps/web/lib/actions/clinical-export.ts:127-128,182-185",
+            "apps/web/lib/rate-limit.ts"
+          ],
           "caso_positivo": [
             "1. buildStorage() sai de dentro do try, ou o catch distingue um StorageConfigError.",
             "2. A mensagem devolvida é acionável, não 'Não foi possível gerar a exportação agora.'",
@@ -472,9 +549,11 @@
       "pre_requisito": "S1",
       "coder_agent_id": "fullstack-developer",
       "duracao_estimada": "1 dia",
-      "input": ["docs/TRIAGEM-BETA.md B4, B12"],
+      "input": [
+        "docs/TRIAGEM-BETA.md B4, B12"
+      ],
       "evaluator": "Checklist manual com conta bloqueada + teste de componente do empty state.",
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Nenhum estado do app deixa o usuário sem uma ação possível.",
       "features": [
         {
@@ -483,16 +562,45 @@
           "categoria": "frontend",
           "tipo_ui": "auth_acesso",
           "descricao": "Membro não-ADMIN em clínica com assinatura inativa tem saída.",
-          "arquivos": ["apps/web/app/(app)/ajustes/cobranca/page.tsx:84-100", "apps/web/lib/auth.ts:157-168", "apps/web/components/dashboard/app-shell.tsx"],
+          "arquivos": [
+            "apps/web/app/(app)/ajustes/cobranca/page.tsx:84-100",
+            "apps/web/lib/auth.ts:157-168",
+            "apps/web/components/dashboard/app-shell.tsx"
+          ],
           "page_structure": {
             "rota": "/ajustes/cobranca (ramo não-ADMIN com assinatura inativa)",
             "layout": "app/(app)/layout.tsx",
             "regioes": [
-              { "regiao": "header", "componentes": ["PageHeader"], "origem": "existente" },
-              { "regiao": "aviso", "componentes": ["Alert", "AlertTitle", "AlertDescription"], "origem": "packages/ui (existente, já usado aqui)" },
-              { "regiao": "acoes", "componentes": ["Button", "Card"], "origem": "packages/ui — NOVO neste ramo, hoje não existe ação nenhuma" }
+              {
+                "regiao": "header",
+                "componentes": [
+                  "PageHeader"
+                ],
+                "origem": "existente"
+              },
+              {
+                "regiao": "aviso",
+                "componentes": [
+                  "Alert",
+                  "AlertTitle",
+                  "AlertDescription"
+                ],
+                "origem": "packages/ui (existente, já usado aqui)"
+              },
+              {
+                "regiao": "acoes",
+                "componentes": [
+                  "Button",
+                  "Card"
+                ],
+                "origem": "packages/ui — NOVO neste ramo, hoje não existe ação nenhuma"
+              }
             ],
-            "dados_consumidos": ["nome da clínica", "nome e e-mail do(s) ADMIN", "outras memberships do usuário"],
+            "dados_consumidos": [
+              "nome da clínica",
+              "nome e e-mail do(s) ADMIN",
+              "outras memberships do usuário"
+            ],
             "conteudo": "Além do aviso atual: contato de quem administra, botão Sair, link Meu perfil, e seletor de clínica quando houver outra membership."
           },
           "caso_positivo": [
@@ -521,7 +629,10 @@
           "categoria": "frontend",
           "tipo_ui": "listagem",
           "descricao": "Botão 'Novo paciente' do estado vazio abre o diálogo.",
-          "arquivos": ["apps/web/components/dashboard/patients/board.tsx:243-248", "apps/web/components/dashboard/patients/patients-page-client.tsx:32,93-95"],
+          "arquivos": [
+            "apps/web/components/dashboard/patients/board.tsx:243-248",
+            "apps/web/components/dashboard/patients/patients-page-client.tsx:32,93-95"
+          ],
           "caso_positivo": [
             "1. Adicionar onRequestNewPatient à plumbing de callbacks que já existe em patients-page-client.tsx:93-95 (onRequestCreateStage, onRequestRename, onRequestDelete).",
             "2. Trocar o <Link href='/pacientes?novo=1'> do empty state por <Button onClick={onRequestNewPatient}>.",
@@ -547,9 +658,12 @@
       "pre_requisito": "S3",
       "coder_agent_id": "fullstack-developer",
       "duracao_estimada": "2 dias",
-      "input": ["docs/TRIAGEM-BETA.md B14, B15, B16, B17, B22", "docs/handoff-dashboard.md"],
+      "input": [
+        "docs/TRIAGEM-BETA.md B14, B15, B16, B17, B22",
+        "docs/handoff-dashboard.md"
+      ],
       "evaluator": "Medição antes/depois em ms registrada no docs/BUGS.md + checklist de UI.",
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Ficha do paciente e financeiro abrem em tempo aceitável, e a timeline mostra o que o médico precisa para identificar o encontro.",
       "features": [
         {
@@ -582,7 +696,10 @@
           "categoria": "frontend",
           "tipo_ui": "detalhe",
           "descricao": "Timeline do paciente mostra observação e tipo, e as abas param de duplicar conteúdo.",
-          "arquivos": ["apps/web/app/(app)/pacientes/[id]/page.tsx:261-301,400,415", "apps/web/components/dashboard/patients/patient-tabs.tsx:48-49"],
+          "arquivos": [
+            "apps/web/app/(app)/pacientes/[id]/page.tsx:261-301,400,415",
+            "apps/web/components/dashboard/patients/patient-tabs.tsx:48-49"
+          ],
           "caso_positivo": [
             "1. A <li> da timeline renderiza a.notes (o campo já vem carregado — findMany sem select em :91) e o rótulo do tipo do agendamento.",
             "2. A aba da ficha volta a se chamar 'Consultas' ou 'Agendamentos' — ela lista Appointment, enquanto a sidebar /encontros lista ConsultationSession. handoff-dashboard.md:24 mandava não fundir.",
@@ -607,7 +724,11 @@
           "categoria": "frontend",
           "tipo_ui": "formulario",
           "descricao": "Busca por texto nos campos de paciente e profissional do agendamento.",
-          "arquivos": ["packages/ui/src/command.tsx (novo)", "packages/ui/src/combobox.tsx (novo)", "apps/web/components/agenda/appointment-dialog.tsx:151,239"],
+          "arquivos": [
+            "packages/ui/src/command.tsx (novo)",
+            "packages/ui/src/combobox.tsx (novo)",
+            "apps/web/components/agenda/appointment-dialog.tsx:151,239"
+          ],
           "caso_positivo": [
             "1. Criar packages/ui/src/command.tsx (cmdk) e combobox.tsx sobre o packages/ui/src/popover.tsx já existente.",
             "2. Trocar os dois <Select> do Radix por Combobox.",
@@ -661,9 +782,11 @@
       "pre_requisito": "S1",
       "coder_agent_id": "frontend-developer",
       "duracao_estimada": "1 dia",
-      "input": ["docs/TRIAGEM-BETA.md B18, B19, B20, B21, B30, B31, B32"],
+      "input": [
+        "docs/TRIAGEM-BETA.md B18, B19, B20, B21, B30, B31, B32"
+      ],
       "evaluator": "Revisão de texto com a skill copywriting-persuasivo + teste manual do formulário de captação com 5 envios do mesmo IP.",
-      "progress": "pending",
+      "progress": "done",
       "entregavel": "Nenhum texto da interface expõe jargão interno, e o formulário do evento aguenta uma fila de pessoas no mesmo WiFi.",
       "features": [
         {
@@ -695,7 +818,10 @@
           "bug": "B30",
           "categoria": "auth",
           "descricao": "Duração de sessão configurada explicitamente.",
-          "arquivos": ["apps/web/lib/auth.ts", "apps/admin/lib/admin-auth.ts"],
+          "arquivos": [
+            "apps/web/lib/auth.ts",
+            "apps/admin/lib/admin-auth.ts"
+          ],
           "caso_positivo": [
             "1. Confirmar com o Dudu a data/hora do login e do logout forçado — se deu ~3 dias e não ~7, a causa está fora do código (troca entre URL de preview e produção, limpeza de cookies, outro device).",
             "2. Definir session.expiresIn e session.updateAge explicitamente em vez de herdar o default. Nenhuma das duas apps define a DURAÇÃO hoje: o admin tem session: { modelName: 'AdminSession' } (admin-auth.ts:44) e o web tem databaseHooks.session.create.before (auth.ts:144-174), mas nenhum toca expiresIn/updateAge. O default do Better Auth 1.6.20 é 7 dias / 24h.",
@@ -767,17 +893,58 @@
     "Passada de acessibilidade em formulário e fluxo crítico (S1.F3, S1.F4, S2, S5.F3, S6.F3)"
   ],
   "decisoes_pendentes_do_dono": [
-    { "id": "P1", "sprint": "S6.F1", "pergunta": "O logo no onboarding leva ao site institucional ou a /?", "impacto": "baixo" },
-    { "id": "P2", "sprint": "S6.F2", "pergunta": "Qual duração de sessão? 7 dias (hoje), 30 dias, ou mais com reautenticação em ação sensível?", "impacto": "médio — segurança de dado clínico em computador compartilhado" },
-    { "id": "P3", "sprint": "S6.F3", "pergunta": "Rota /evento nova ou alterar o formulário de contato?", "impacto": "médio — alterar o de contato causa regressão no canal comercial" },
-    { "id": "P4", "sprint": "S5.F2", "pergunta": "Na ficha do paciente: a Visão geral vira resumo com 'ver todos', ou a aba de consultas some?", "impacto": "baixo" },
-    { "id": "P5", "sprint": "fora", "pergunta": "Encontro avulso (appointmentId null) deve aparecer na ficha do paciente?", "impacto": "médio — hoje some da ficha" },
-    { "id": "P6", "sprint": "S2.F1", "pergunta": "A marca de draft de demonstração vira coluna `ProntuarioDraft.isDemo` (migração) ou mora dentro do campo `structured` (sem migração)?", "impacto": "médio — é a única migração possível desta SPEC" }
+    {
+      "id": "P1",
+      "sprint": "S6.F1",
+      "pergunta": "O logo no onboarding leva ao site institucional ou a /?",
+      "impacto": "baixo"
+    },
+    {
+      "id": "P2",
+      "sprint": "S6.F2",
+      "pergunta": "Qual duração de sessão? 7 dias (hoje), 30 dias, ou mais com reautenticação em ação sensível?",
+      "impacto": "médio — segurança de dado clínico em computador compartilhado"
+    },
+    {
+      "id": "P3",
+      "sprint": "S6.F3",
+      "pergunta": "Rota /evento nova ou alterar o formulário de contato?",
+      "impacto": "médio — alterar o de contato causa regressão no canal comercial"
+    },
+    {
+      "id": "P4",
+      "sprint": "S5.F2",
+      "pergunta": "Na ficha do paciente: a Visão geral vira resumo com 'ver todos', ou a aba de consultas some?",
+      "impacto": "baixo"
+    },
+    {
+      "id": "P5",
+      "sprint": "fora",
+      "pergunta": "Encontro avulso (appointmentId null) deve aparecer na ficha do paciente?",
+      "impacto": "médio — hoje some da ficha"
+    },
+    {
+      "id": "P6",
+      "sprint": "S2.F1",
+      "pergunta": "A marca de draft de demonstração vira coluna `ProntuarioDraft.isDemo` (migração) ou mora dentro do campo `structured` (sem migração)?",
+      "impacto": "médio — é a única migração possível desta SPEC"
+    }
   ],
   "itens_pendentes_de_informacao": [
     "B20 — o modal de consentimento lista todos os pacientes ou só o da consulta? Precisa de print do Dudu.",
     "B28 — se o JV viu corte de registros na visão geral, qual número ele viu (3/50/5/20/15)?",
     "B1 — o Dudu alternou entre a URL de preview e a de produção? Decide se a intermitência é de env ou do erro engolido.",
     "B30 — data e hora exatas do login e do logout forçado do Dudu."
-  ]
+  ],
+  "encerramento": {
+    "data": "2026-08-17",
+    "estado": "executada — progress reconciliado retroativamente",
+    "base": [
+      "testemunho do dono (17/08/2026): a SPEC foi usada no beta interno",
+      "AGENTS.md: 'beta interno encerrado — a triagem B1–B33 foi corrigida e mergeada em dev'",
+      "docs/BUGS.md: 32 dos 33 bugs B1–B33 fechados; o único aberto é o B25, bloqueado na Meta (não em código)"
+    ],
+    "ressalva": "O `progress` foi marcado `done` no fechamento do ciclo, NÃO sprint a sprint durante a execução — não há relatório de evaluator por sprint aqui. A prova é o log de bugs, não o gate. Não use esta SPEC como exemplo de ciclo bem instrumentado.",
+    "gates": "Deixados VAZIOS de propósito: preencher gate em sprint já encerrado é inventar um controle que não rodou."
+  }
 }
