@@ -671,6 +671,41 @@ describe("5. ACHADO S10-D: a memória falhando leva a assinatura junto", () => {
     // nova quebrada. O estrago fica restrito a quem MEXEU no plano.
     expect(res.status).toBe(200);
   });
+
+  /**
+   * ☠️ B125 — O ACHADO ESTAVA DESCRITO E NÃO ESTAVA AFIRMADO.
+   *
+   * Os quatro irmãos deste gate (B114, B115, B116, B117) têm um `it.fails`
+   * dizendo o que DEVERIA valer; o B118 era o único sem. Um `it` que descreve o
+   * estado atual documenta o defeito; só o `it.fails` obriga a voltar aqui
+   * quando ele for consertado — sem ele, o conserto passa e o registro fica
+   * afirmando um mundo que deixou de existir.
+   *
+   * ⚠️ CONVENÇÃO: enquanto o defeito existir, este teste PASSA (a asserção
+   * falha, e é isso que o `.fails` espera). No dia em que a memória sair da
+   * transação com idempotência própria, a asserção passa, o `.fails` REPROVA, e
+   * quem consertou é obrigado a trocar por um `it` comum.
+   *
+   * ⚠️ E O CONSERTO NÃO É ÓBVIO — o registro do B118 diz isso, e é por isso que
+   * ele continua aberto: mover a memória para pós-commit troca uma falha rara e
+   * BARULHENTA (500 + reentrega do Stripe) por linhas duplicadas silenciosas,
+   * porque a tabela ainda não tem único em `(stripeEventId, kind)`. A barulhenta
+   * pode ser a certa. O que este teste trava é a DECISÃO ser tomada, não herdada.
+   */
+  it.fails(
+    "B118: a memória falhando NÃO deveria derrubar a sincronização da assinatura",
+    async () => {
+      semearAssinatura({ quantity: 2 });
+      h.falhaCreateMany = new Error("permission denied for table SubscriptionEvent");
+
+      const res = await entregar(evento({ subscription: snapshot({ quantity: 9 }) }));
+
+      /* O pretendido: o Stripe manda 9, o nosso estado vira 9, e o que se perde
+         é a LINHA da linha do tempo — não a assinatura. */
+      expect(res.status).toBe(200);
+      expect(assinaturaAtual().quantity).toBe(9);
+    },
+  );
 });
 
 /* ══════════════════════════════════════════════════════════════════════════

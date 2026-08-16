@@ -25,11 +25,22 @@ import { withSentryConfig } from "@sentry/nextjs";
  *   então `microphone=()` também. É o único item que diverge do web, e a
  *   divergência é o ponto: o backoffice não tem por que pedir mídia nenhuma.
  *
- * ⚠️ A CSP fica de FORA por ora, e de propósito. No web ela roda em
- * `Report-Only` por decisão, com uma rota de coleta (`/api/csp-report`) que o
- * painel não tem. Ligá-la aqui em modo enforcing sem coletor é apostar que
- * nenhuma diretiva quebra a tela — e o painel tem Radix, next-themes e o Sentry.
- * Entra no sprint 5, junto do redesenho, com o coletor.
+ * ⚠️ A CSP FICA DE FORA, E O COMENTÁRIO ANTERIOR MENTIA SOBRE ISSO (B97).
+ *
+ * Ele dizia "entra no sprint 5, junto do redesenho, com o coletor". O sprint 5
+ * está mergeado, o redesenho está na tela, e não há `Content-Security-Policy`,
+ * nem `Report-Only`, nem rota `/api/csp-report` no painel. Prazo vencido escrito
+ * como promessa é pior que ausência declarada: quem lê acredita que já foi.
+ *
+ * O que continua VERDADE é o motivo de não ligá-la de qualquer jeito: no web ela
+ * roda em `Report-Only` com uma rota de coleta que o painel não tem, e ligar
+ * enforcing sem coletor é apostar que nenhuma diretiva quebra a tela — o painel
+ * tem Radix, next-themes e o Sentry.
+ *
+ * ⚠️ ESTADO REAL: ausente, e é PENDÊNCIA DE GO-LIVE (B97). O caminho é portar o
+ * par que o `apps/web` já tem — `Report-Only` + `/api/csp-report` —, coletar por
+ * uma semana e só então decidir enforcing. Sem data prometida aqui: a data mora
+ * no documento de go-live, que é onde alguém a cobra.
  */
 const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },

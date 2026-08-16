@@ -76,6 +76,25 @@ vi.mock("@/lib/billing", () => ({
 const { requireAppContext, getApiContext } = await import("@/lib/app-context");
 
 /** O estado que dispara o bloqueio, e o que cada porta deve fazer com ele. */
+/**
+ * ⚠️ B98 — EXISTE UMA TERCEIRA PORTA, E A TABELA SÓ CONHECIA DUAS.
+ *
+ * `app/api/calendar/[token]/route.ts` autentica por TOKEN no path: ela não passa
+ * por `requireAppContext` nem por `getApiContext`. A tabela foi escrita depois
+ * do B79 justamente para nenhuma porta ser esquecida, e esqueceu essa.
+ *
+ * A coluna `feed` obriga cada bloqueio a responder por ela — ainda que a
+ * resposta seja "passa, e aqui está o porquê", que é o caso HOJE nos três. A
+ * declaração é o produto: o próximo bloqueio a entrar nesta tabela não consegue
+ * mais ser escrito sem alguém decidir o que a porta do calendário faz com ele.
+ *
+ * ⚠️ E O "PASSA" É DEFENSÁVEL, não descuido — a diferença para o B79, onde o
+ * Deepgram virava produto de graça: o feed **não tem PHI** (todo `VEVENT` é
+ * `SUMMARY:Consulta (Zyma)`, só horário, duração e status), não consome IA nem
+ * ASR, e passa por RLS (`withFeedToken` + `withTenant`). O que uma clínica
+ * suspensa continua obtendo é a própria agenda que ela já tinha, sem custo
+ * marginal para nós.
+ */
 const BLOQUEIOS = [
   {
     nome: "assento inativo",
@@ -85,6 +104,10 @@ const BLOQUEIOS = [
     },
     paginas: "REDIRECT:/acesso-suspenso",
     api: 403,
+    feed:
+      "passa — o token é do TENANT, não do assento: o feed nem sabe qual " +
+      "profissional pediu, e revogá-lo por assento inativo derrubaria a agenda " +
+      "da clínica inteira",
   },
   {
     nome: "clínica suspensa",
@@ -94,6 +117,10 @@ const BLOQUEIOS = [
     },
     paginas: "REDIRECT:/clinica-suspensa",
     api: 403,
+    feed:
+      "passa — decisão declarada, não descuido: o feed não tem PHI, não consome " +
+      "IA nem ASR, e é a agenda que a clínica já tinha. Suspensão corta o que " +
+      "custa e o que é sensível; um .ics de horários não é nenhum dos dois",
   },
   {
     nome: "assinatura inativa",
@@ -106,6 +133,9 @@ const BLOQUEIOS = [
     },
     paginas: "REDIRECT:/ajustes/cobranca",
     api: null as number | null,
+    feed:
+      "passa — mesma razão da suspensão, e com o mesmo limite: no dia em que o " +
+      "feed carregar qualquer coisa além de horário, esta linha muda antes",
   },
 ] as const;
 
@@ -120,10 +150,30 @@ beforeEach(() => {
   h.gateDeCobranca = 0;
 });
 
-describe("as duas portas tratam TODOS os bloqueios", () => {
+describe("as TRÊS portas tratam TODOS os bloqueios", () => {
   it("nenhum bloqueio da tabela ficou sem resposta declarada para as páginas", () => {
     for (const b of BLOQUEIOS) {
       expect(b.paginas, `bloqueio "${b.nome}" sem resposta para páginas`).toBeTruthy();
+    }
+  });
+
+  /**
+   * ☠️ B98 — A PORTA DO CALENDÁRIO TAMBÉM RESPONDE, mesmo que a resposta seja
+   * "passa". A tabela existe para o PRÓXIMO bloqueio não esquecer uma porta, e
+   * um bloqueio novo escrito sem a coluna `feed` reprova aqui.
+   *
+   * ⚠️ E A RESPOSTA PRECISA TER MOTIVO. Uma string curta como "passa" satisfaz
+   * um `toBeTruthy` e não satisfaz ninguém que leia a tabela em seis meses: o
+   * piso de tamanho é o que força a assinatura embaixo da decisão, que é o que
+   * o docblock desta tabela já exige das outras duas colunas.
+   */
+  it("nem sem resposta declarada para a porta do CALENDÁRIO (B98)", () => {
+    for (const b of BLOQUEIOS) {
+      expect(b.feed, `bloqueio "${b.nome}" sem resposta para o feed ICS`).toBeTruthy();
+      expect(
+        b.feed.length,
+        `bloqueio "${b.nome}": a resposta do feed precisa dizer o PORQUÊ`,
+      ).toBeGreaterThan(40);
     }
   });
 

@@ -167,6 +167,52 @@ describe("chave restrita sem permissão de ler fatura", () => {
 
     expect(erro.message).not.toMatch(/invoices\.read/);
   });
+
+  /**
+   * ☠️ B210 — A MATRIZ QUE MOSTRA POR QUE 401/403 PRECISA DECIDIR PRIMEIRO.
+   *
+   * A checagem de status morava DENTRO do `case "invalid_request_error"`,
+   * abaixo dos dois `return` por `code` e ao lado dos ramos `api_error` /
+   * `idempotency_error` / `rate_limit`. Cada combinação abaixo tem um eixo que
+   * decidia antes — e todas voltavam a sair genéricas, sem nomear a permissão.
+   *
+   * ⚠️ E DUAS DELAS CUSTAVAM MAIS QUE A FRASE: nos ramos `api_error` e
+   * `rate_limit` a leitura ainda queimava o backoff (três tentativas com
+   * jitter) antes de falhar por uma credencial que não melhora com espera.
+   *
+   * A API v1 não produz estas combinações hoje (`generateV1Error` despacha só
+   * por `statusCode`) — o que se trava aqui é a ORDEM, que é a armadilha do
+   * B172, do B42 e do B124: checagem correta morando abaixo de um `return`.
+   */
+  it("⚠️ 403 continua sendo permissão sob QUALQUER outro eixo", async () => {
+    const combinacoes = [
+      { nome: "com code=resource_missing", extra: { code: "resource_missing" } },
+      { nome: "com code=resource_already_exists", extra: { code: "resource_already_exists" } },
+      { nome: "com rawType=api_error", extra: { rawType: "api_error" } },
+      { nome: "com rawType=idempotency_error", extra: { rawType: "idempotency_error" } },
+      { nome: "com rawType=rate_limit", extra: { rawType: "rate_limit" } },
+    ];
+
+    for (const { nome, extra } of combinacoes) {
+      h.responder = () => {
+        throw erroDoSdk({ type: "StripePermissionError", statusCode: 403, ...extra });
+      };
+
+      const erro = await pegarErro();
+      expect(erro.message, nome).toMatch(/invoices\.read/);
+    }
+  });
+
+  it("⚠️ e 401 também", async () => {
+    for (const extra of [{ code: "resource_missing" }, { rawType: "api_error" }]) {
+      h.responder = () => {
+        throw erroDoSdk({ type: "StripeAuthenticationError", statusCode: 401, ...extra });
+      };
+
+      const erro = await pegarErro();
+      expect(erro.message, JSON.stringify(extra)).toMatch(/invoices\.read/);
+    }
+  });
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════

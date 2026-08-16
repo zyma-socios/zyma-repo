@@ -105,6 +105,20 @@ export const ADMIN_SUPPORT_MUTATE_LIMIT = { max: 60, windowMs: 60_000 } as const
  * clicando "atualizar" nunca encosta, e que impede que a tela de planos vire um
  * varredor da conta Stripe.
  */
+/**
+ * A leitura da ficha do cliente (B96).
+ *
+ * ⚠️ TETO NOMEADO ONDE NÃO HAVIA NENHUM. `getClientTimeline` é chamada em TODA
+ * abertura de ficha, junto do detalhe, e cada página da linha do tempo é uma
+ * leitura nova — recarregar a aba num laço (F5 preso, script) multiplicava
+ * consultas paginadas e linhas de auditoria sem nada segurando.
+ *
+ * 240/min é folgado de propósito: o painel é de três sócios e a navegação
+ * legítima entre páginas do histórico é rápida. O balde existe para o laço, não
+ * para a pessoa.
+ */
+export const ADMIN_CLIENT_READ_LIMIT = { max: 240, windowMs: 60_000 } as const;
+
 export const ADMIN_COUPON_LIST_LIMIT = { max: 120, windowMs: 60_000 } as const;
 export const ADMIN_COUPON_WRITE_LIMIT = { max: 10, windowMs: 5 * 60_000 } as const;
 export const ADMIN_COUPON_RECONCILE_LIMIT = { max: 12, windowMs: 60_000 } as const;

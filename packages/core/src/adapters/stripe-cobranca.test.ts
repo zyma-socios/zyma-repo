@@ -354,6 +354,67 @@ describe("invoice.payment_failed → FALHA", () => {
   });
 
   /**
+   * ☠️ B335 — A RETAGUARDA DE FINALIZAÇÃO NÃO TINHA TRAVA NO RAMO COMBINADO.
+   *
+   * O `evaluator` mutou `if (!erro) return daFinalizacao` para `return null` e
+   * os 563 testes passaram. O caso que perderia informação é este: uma fatura
+   * COM `last_finalization_error` e um PaymentIntent cujo `last_payment_error`
+   * é nulo — a leitura do intent dá certo e não acrescenta nada, e o que a
+   * tela tem para mostrar é o erro da fatura.
+   *
+   * ⚠️ O REGISTRO DO BUG CHAMAVA ISTO DE "realismo baixo", e a medição mostrou
+   * que a razão estava errada: o argumento era que falha de finalização
+   * significa que nem chegou a existir PaymentIntent, caindo no ramo anterior
+   * (`if (!pi)`). Mas o payload da fatura de assinatura traz `payments[]`
+   * SEMPRE, independentemente de a finalização ter falhado — então o ramo é
+   * alcançável, e um mutante que o apagasse silenciaria o único motivo
+   * disponível. Não era mutante equivalente.
+   */
+  it("PaymentIntent sem erro E fatura com erro de finalização: vale o da fatura", async () => {
+    const e = await entregar(
+      comRecusa(null),
+      "invoice.payment_failed",
+      recusada({ last_finalization_error: { code: "tax_id_invalid", message: "Invalid tax ID." } }),
+    );
+
+    expect(e.cobranca!.failureCode).toBe("tax_id_invalid");
+    expect(e.cobranca!.failureMessage).toBe("Invalid tax ID.");
+  });
+
+  /**
+   * ☠️ B334 — A FORMA LEGADA DO PAYLOAD, COERENTE E INTEIRA.
+   *
+   * `paymentIntentIdFromInvoice` aceita `payments[].payment.payment_intent`
+   * (atual) e `invoice.payment_intent` (legado), mas todos os testes de recusa
+   * usavam a forma atual — a linha do legado nunca era exercida. A fixture aqui
+   * é a era ANTIGA por inteiro: `subscription` na fatura, `payment_intent` na
+   * fatura, e `payments` AUSENTE. É o payload que uma versão velha da API do
+   * Stripe entrega, e o que uma reentrega de evento arquivado ainda pode trazer.
+   */
+  it("forma LEGADA do payload (`invoice.payment_intent`): a recusa ainda é lida", async () => {
+    const legada = {
+      id: "in_agosto",
+      object: "invoice",
+      currency: "brl",
+      amount_paid: 0,
+      amount_due: 24_900,
+      subscription: "sub_123",
+      payment_intent: "pi_1",
+      lines: { data: [{ period: { start: AGOSTO.inicio, end: AGOSTO.fim } }] },
+    };
+
+    const e = await entregar(
+      comRecusa({ code: "card_declined", decline_code: "expired_card", message: "Card expired." }),
+      "invoice.payment_failed",
+      legada,
+    );
+
+    expect(e.cobranca).toMatchObject({ kind: "FALHA", amountCents: 24_900 });
+    expect(e.cobranca!.failureCode).toBe("expired_card");
+    expect(e.cobranca!.failureMessage).toBe("Card expired.");
+  });
+
+  /**
    * ⚠️ SUCESSO NÃO PAGA A LEITURA A MAIS. A recusa só é buscada em
    * `invoice.payment_failed` — uma fatura paga não tem motivo de recusa, e
    * cobrar um `paymentIntents.retrieve` de todo pagamento bem-sucedido seria uma

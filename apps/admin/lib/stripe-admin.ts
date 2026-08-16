@@ -145,6 +145,32 @@ function classificarErroStripe(error: unknown): StripeAdminErrorKind {
     statusCode?: number;
   };
 
+  /*
+   * ☠️ B210 — 401/403 DECIDE PRIMEIRO, E ANTES ELE DECIDIA POR ÚLTIMO.
+   *
+   * A checagem morava dentro do `case "invalid_request_error"`, abaixo dos dois
+   * `return` por `code` e ao lado dos ramos `api_error`/`idempotency_error`/
+   * `rate_limit` — todos decidindo antes dela. Matriz executada: um 403 com
+   * `code=resource_missing`, com `code=resource_already_exists`, com
+   * `rawType=api_error` ou com `rawType=idempotency_error` voltava a sair
+   * genérico; e nos ramos `api_error`/`rate_limit` ainda queimava o backoff de
+   * leitura (três tentativas com jitter) antes de falhar por uma credencial que
+   * não vai melhorar com espera.
+   *
+   * ⚠️ ISSO NÃO REABRE O B172, e a diferença importa: provado contra o SDK que a
+   * API v1 não produz essas combinações num 403 (`generateV1Error` despacha só
+   * por `statusCode`, e a recusa de chave restrita vem como
+   * `invalid_request_error` SEM `code`). É a mesma FORMA de armadilha do B172 —
+   * checagem correta morando abaixo de um `return` anterior —, e é a forma que
+   * esta base já viu no B42 e no B124.
+   *
+   * Nenhuma semântica nova: nenhum 401/403 legítimo deve ser classificado por
+   * outro eixo. Estas são as duas coisas que este painel mais vai ver antes da
+   * produção, e as duas funções que existem só para NOMEAR a permissão que falta
+   * começam com `if (erro.kind !== "auth") return erro`.
+   */
+  if (e.statusCode === 401 || e.statusCode === 403) return "auth";
+
   if (e.code === "resource_already_exists") return "conflict";
   if (e.code === "resource_missing") return "not_found";
 
@@ -182,7 +208,7 @@ function classificarErroStripe(error: unknown): StripeAdminErrorKind {
        *
        * O status é mais confiável que a ausência de `code` também no 404.
        */
-      if (e.statusCode === 401 || e.statusCode === 403) return "auth";
+      /* 401/403 já saiu no topo (B210) — aqui sobra o 404 e o resto. */
       return e.statusCode === 404 ? "not_found" : "invalid";
     case "idempotency_error":
       return "idempotencia";

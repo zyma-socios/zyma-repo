@@ -8,6 +8,7 @@ import {
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
 import { recordAdminAudit } from "@/lib/admin-audit";
+import { rateLimit, ADMIN_CLIENT_READ_LIMIT, ADMIN_RATE_LIMIT_MSG } from "@/lib/rate-limit";
 import { capturarFalha } from "@/lib/observability";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import {
@@ -374,9 +375,26 @@ export async function getEstimatedApiCost(
  * A linha do tempo de UM cliente (Sprint 10).
  *
  * Ação separada de `getClientDetail` de propósito: a aba é paginada, e cada
- * página é uma leitura nova. Embutir isto no detalhe faria toda visita à ficha
- * carregar eventos que talvez ninguém abra — e faria a paginação recarregar a
- * ficha inteira.
+ * página é uma leitura nova. Embutir isto no detalhe faria a paginação
+ * recarregar a ficha inteira.
+ *
+ * ⚠️ B96 — E O DOCBLOCK DIZIA MAIS DO QUE O CÓDIGO FAZ.
+ *
+ * A versão anterior seguia: *"…faria toda visita à ficha carregar eventos que
+ * talvez ninguém abra"* — descrevendo como evitado exatamente o que acontece.
+ * A página chama esta ação no mesmo `Promise.all` do detalhe, em TODA visita,
+ * e as abas são client-side (Radix): quem nunca abre "Histórico" paga a
+ * leitura e a linha de auditoria assim mesmo.
+ *
+ * A cobrança fica como está, e o motivo é a aba ser client-side: carregar só
+ * com `?tab=historico` exige a aba virar link server-side, o que troca a troca
+ * instantânea por uma navegação — decisão de produto, não de leitura, e está
+ * registrada no B96. O custo é uma consulta paginada (teto de página) por
+ * abertura de ficha, em painel de três sócios.
+ *
+ * O que ESTA passada fecha é a divergência: o texto agora diz o que o código
+ * faz, e a leitura ganhou balde próprio (`ADMIN_CLIENT_READ_LIMIT`) para que a
+ * repetição tenha um teto nomeado em vez de nenhum.
  *
  * A leitura é AUDITADA, como toda leitura do painel. `client.timeline_viewed` é
  * classificada como VISITA em `timeline-acoes.ts`, então ela não aparece na
@@ -387,6 +405,9 @@ export async function getClientTimeline(
   rawAte?: unknown,
 ): Promise<AdminActionResult<TimelinePagina>> {
   const ctx = await requireAdminContext();
+  if (!rateLimit(`clientes:timeline:${ctx.adminUserId}`, ADMIN_CLIENT_READ_LIMIT)) {
+    return { ok: false, code: "rate_limit", error: ADMIN_RATE_LIMIT_MSG };
+  }
 
   const parsed = GetClientDetailSchema.safeParse({ tenantId: rawTenantId });
   if (!parsed.success) {
