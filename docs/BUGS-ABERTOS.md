@@ -1,8 +1,16 @@
 # Bugs abertos — gerado de `C:/Users/fabio/dev/medicine/docs/BUGS.md`
 
-261 linhas no total · **88 abertas** · 173 fechadas (corrigido/fechado/verificado/resolvido).
+261 linhas no total · **86 abertas** · 175 fechadas (corrigido/fechado/verificado/resolvido).
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
+
+> ⚠️ **`bugs_abertos.py` NÃO está versionado neste repositório** — conferido em
+> 17/08/2026 (`find` na árvore inteira, fora `node_modules`). A instrução acima
+> só funciona para quem tem o script na máquina. Enquanto ele não entrar,
+> **quem fecha um bug edita este arquivo à mão**: a linha sai da seção da
+> severidade, o contador da seção cai e os três números do topo acompanham.
+> Atualizado assim em 17/08/2026, com o fechamento de B64 e B65 (sprint 1 da
+> `SPEC-PRE-PENTEST`).
 
 
 ## 🔴 (1)
@@ -11,7 +19,7 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 |----|------|--------|---------|--------|
 | B100 | 2026-08-13 | admin/histórico · estado vazio | SPEC-ADMIN-OPERACAO sprint 10 (10.3) | **reaberto e AGORA corrigido (13/08)** — ⚠️ ESTE BUG FOI DADO COMO FECHADO SEM TER SIDO. Ele entrou na contagem dos "treze achados fechados" da rodada de correção, virou linha de commit e resumo — e o `return` antecipado do estado vazio nunca foi tocado. Causa: o script que aplicaria a mudança juntava o conserto a outras edições, falhou numa asserção ANTES de escrever o arquivo, e o reexecutado continha só as outras partes. Ninguém reconferiu. É a família do B70 — marcar "aplicada" sem aplicar —, e desta vez a afirmação falsa durou dias, dentro de um documento que existe para ser confiável. Derrubada por um EVALUATOR que reproduziu por render, não pelo texto do commit. ⚠️ E passou porque `timeline.tsx` não tinha NENHUM teste de render: não havia o que ficar vermelho. O conserto real: `VoltarAoTopo` no ramo vazio, mais `apps/admin/test/timeline-vazio.test.tsx` (5 testes), validado por MUTAÇÃO — removido o conserto, o teste devolve `expected 0 to be greater than 0`, que é o beco cego literal |
 
-## 🟡 (39)
+## 🟡 (37)
 
 | ID | Data | Módulo | SPEC/US | Status |
 |----|------|--------|---------|--------|
@@ -48,8 +56,6 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B80 | 2026-08-10 | admin/Stripe · credencial | SPEC-ADMIN-OPERACAO sprint 8 (8.3) · D8 · D61 | **aberto — é configuração, não código** — dono: dono/infra. ⚠️ Mitigação de código aplicada em 11/08: as duas escritas em assinatura passam pelo `comoErroDeEscritaDeAssinatura`, que ao classificar `auth` reescreve a mensagem para NOMEAR a permissão que falta (`subscriptions.write`) e o caminho no dashboard. Não conserta a chave — transforma meia hora investigando rede e id de assinatura numa frase. Coberto por teste que lê a mensagem, não só o `kind` |
 | B72 | 2026-08-09 | web/assentos · corrida na conclusão da intenção | Épico 21 · achado pelo `qa-tester` ao escrever a prova de banco do B70 | **aberto** — dono: `backend-developer` |
 | B68 | 2026-08-09 | web/financeiro · diálogo reabre com dado velho | Épico de financeiro — achado na **varredura de irmãos do B67**, não é da mesma classe | **aberto** — dono: `frontend-developer` |
-| B65 | 2026-08-07 | web/suporte · corrida de `lastMessageAt` | SPEC-WEB-SITE sprint 4 (4.2/4.3) | **aberto** — dono: `fullstack-developer` |
-| B64 | 2026-08-07 | admin/suporte · o diálogo de fechar abre sem o foco | SPEC-ADMIN-OPERACAO sprint 3 (3.3) | **aberto** — dono: `frontend-developer` |
 | B63 | 2026-08-07 | design system · `Select` aberto quebra `aria-hidden-focus` | SPEC-ADMIN-OPERACAO sprint 1 (componente) · medido no sprint 3 | **aberto** — dono: `frontend-developer` |
 | B61 | 2026-08-07 | design system · `Alert` sem variante de aviso | SPEC-ADMIN-OPERACAO sprint 3 (3.3) | **aberto** — dono: `frontend-developer` (ou o sprint 5, que redesenha as 6 telas) |
 | B60 | 2026-08-07 | admin/suporte · e-mail de resposta em produção | SPEC-ADMIN-OPERACAO sprint 3 (3.3) · SPEC-WEB-SITE 4.3 | **aberto** — dono: decisão do dono no GRANT (view `support_reply_recipient` × `GRANT SELECT ON "user"`, as duas saídas registradas em `grant-admin-write.sql`); o comportamento já está travado por teste |

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertDialog,
@@ -11,8 +11,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@repo/ui/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Button } from "@repo/ui/button";
 import {
   Select,
   SelectContent,
@@ -20,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@repo/ui/select";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck } from "lucide-react";
 import {
   SUPPORT_QUEUE_PRIORITY,
   SUPPORT_STATUS_LABEL,
@@ -43,6 +45,40 @@ import { assignSupportTicket, changeSupportStatus } from "@/lib/actions/support"
  *
  * O caso alternativo da SPEC é explícito: "E se o admin fechar sem responder:
  * permitido, com confirmação na UI."
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * B64 — E POR ISSO FECHAR NÃO É UM ITEM DO SELETOR (sprint 1, SPEC-PRE-PENTEST)
+ *
+ * Até 17/08/2026 "Fechado" era a quarta opção do `Select`, e escolhê-la abria o
+ * `AlertDialog` de dentro do `onValueChange`. Montar o diálogo no MESMO commit
+ * em que o popover do Select desmonta põe dois `FocusScope` do Radix disputando
+ * o foco, e o do Select ganha: o modal abria SEM levar o teclado junto, com o
+ * foco parado no gatilho, ATRÁS do overlay. A mitigação era um temporizador de
+ * zero milissegundo que adiava a abertura por um tick — e o comentário dela
+ * dizia, com todas as letras, que a PRIMEIRA abertura depois de carregar a
+ * página continuava falhando, porque naquela vez o popover monta pela primeira
+ * vez e o restauro dele chega ainda mais tarde.
+ *
+ * ⚠️ O nome daquela função de agendamento não aparece mais neste arquivo, nem
+ * como código nem como exemplo — de propósito. Quem auditar por busca de
+ * literal acha zero, e zero é a resposta certa; escrevê-lo aqui, ainda que só
+ * para contar a história, devolveria um falso positivo a quem confere. Quem
+ * quiser a prova de comportamento tem a trava "o diálogo abre no MESMO turno do
+ * clique" em
+ * `test/suporte-fechar-dialogo-foco.test.tsx`, que é a única que reprova se o
+ * adiamento voltar com qualquer nome.
+ *
+ * A cura é de DESENHO, não de temporização: fechar é uma AÇÃO, não um valor de
+ * estado, e ação tem botão. Com um `AlertDialogTrigger` de verdade não há
+ * popover desmontando junto, há um `FocusScope` só, e o Radix faz o que sempre
+ * soube fazer — leva o foco para dentro na abertura e o devolve ao gatilho no
+ * fechamento (com o `useRestoreFocusOnClose` do B36 por cima). Nada é adiado
+ * para o próximo tick porque não há nada de que fugir.
+ *
+ * ⚠️ Consequência declarada: o seletor passa a listar TRÊS estados. "Fechado"
+ * só aparece nele quando o chamado JÁ está fechado — senão o `Select` fica sem
+ * item correspondente ao `value` e o gatilho aparece EM BRANCO, que é a mesma
+ * armadilha do `RESPONSAVEL_DESCONHECIDO` logo abaixo.
  *
  * ─────────────────────────────────────────────────────────────────────────
  * A ATRIBUIÇÃO NÃO PROMETE EXCLUSIVIDADE (DIV4)
@@ -85,6 +121,19 @@ const GATILHO_PENDENTE = "aria-busy:[&>span]:opacity-70 aria-busy:[&>svg]:opacit
 const FALHA_DE_TRANSPORTE =
   "Não foi possível aplicar a mudança. Tente de novo em instantes.";
 
+/**
+ * Os estados que o SELETOR oferece — todos menos "Fechado" (B64).
+ *
+ * "Fechado" volta à lista SÓ quando o chamado já está fechado, e não para poder
+ * ser escolhido de novo: é para o `Select` ter um item casando com o `value` e
+ * conseguir rotular o gatilho. Sem ele a caixa fica em branco, e caixa em branco
+ * num painel de operação é lida como "sem estado".
+ */
+function estadosDoSeletor(atual: SupportStatus): readonly SupportStatus[] {
+  const abertos = SUPPORT_QUEUE_PRIORITY.filter((s) => s !== "FECHADO");
+  return atual === "FECHADO" ? [...abertos, "FECHADO"] : abertos;
+}
+
 export function TicketActions({
   ticketId,
   status,
@@ -100,31 +149,38 @@ export function TicketActions({
   const statusId = useId();
   const responsavelId = useId();
   const [erro, setErro] = useState<string | null>(null);
-  const [confirmandoFechar, setConfirmandoFechar] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   /*
-   * O GATILHO A QUEM DEVOLVER O FOCO — e por que o `useRestoreFocusOnClose`
-   * do `AlertDialogContent` (B36) não dá conta sozinho aqui.
+   * O DESTINO DO FOCO DEPOIS QUE O CHAMADO FECHA — e por que ele não é o
+   * temporizador de antes com outro nome.
    *
-   * Aquele hook captura o `document.activeElement` no `onOpenAutoFocus` e só
-   * restaura se o elemento ainda estiver no DOM (`document.contains`). Neste
-   * diálogo o elemento ativo naquele instante é o `<div role="option">`
-   * "Fechado" do Radix Select — que DESMONTA junto com o popover. O teste do
-   * `contains` falha, o hook desiste (corretamente: focar nó removido é pior) e
-   * o foco cai no `<body>`. Medido com teclado: abrir o seletor, escolher
-   * "Fechado", cancelar com Esc → `document.activeElement === document.body`.
-   * É o mesmo defeito do B36 (WCAG 2.4.3, Focus Order) por uma porta que o
-   * primitivo não tem como enxergar — nenhuma outra tela do painel abre
-   * diálogo de dentro de um `onValueChange`.
+   * O `AlertDialog` devolve o foco ao próprio gatilho quando fecha, e é o que
+   * queremos em TODOS os desfechos menos um: no desfecho "fechou mesmo", o
+   * `router.refresh()` traz `status = FECHADO` e o botão "Fechar chamado"
+   * DESAPARECE da tela, porque fechar um chamado já fechado não é ação. Quem
+   * navega por teclado ficaria com o foco num nó removido — e o navegador o joga
+   * no `<body>` (WCAG 2.4.3, o mesmo alvo do B36).
    *
-   * A saída é o call-site nomear o destino: o gatilho do seletor, que continua
-   * montado. Vale para os dois desfechos (cancelar e confirmar) — depois de
-   * fechar o chamado, o seletor é justamente o controle que mudou de valor.
-   * Medido depois: 100% das aberturas devolvem o foco ao gatilho, nenhuma ao
-   * `<body>`.
+   * Então o call-site nomeia o sucessor: o gatilho do seletor de estado, que
+   * está sempre montado e é justamente o controle cujo valor acabou de mudar.
+   *
+   * ⚠️ A diferença para a mitigação antiga é de natureza, não de tamanho:
+   * aquilo adiava a ABERTURA para escapar de uma disputa de `FocusScope` (e
+   * falhava na primeira vez); isto reage a um nó que a PRÓPRIA ação removeu, e
+   * só nesse caso. Ele espera o estado novo chegar em vez de cronometrar.
    */
   const gatilhoStatus = useRef<HTMLButtonElement>(null);
+  const [devolverFocoAoSeletor, setDevolverFocoAoSeletor] = useState(false);
+
+  useEffect(() => {
+    // Só depois de o estado novo chegar do servidor: antes disso o botão de
+    // fechar ainda está lá, com o foco dele, e mexer seria roubar o foco de
+    // quem não pediu.
+    if (!devolverFocoAoSeletor || status !== "FECHADO") return;
+    setDevolverFocoAoSeletor(false);
+    gatilhoStatus.current?.focus();
+  }, [devolverFocoAoSeletor, status]);
 
   /** O id atribuído que não achou par em `admins` — ver `RESPONSAVEL_DESCONHECIDO`. */
   const responsavelForaDaLista =
@@ -138,11 +194,16 @@ export function TicketActions({
       const resultado = await changeSupportStatus({ ticketId, status: novo });
       if (!resultado.ok) {
         setErro(resultado.error);
+        // O chamado NÃO fechou: o botão continua na tela com o foco dele, e a
+        // promessa de sucessor não vale mais. Deixá-la de pé faria o foco pular
+        // para o seletor num fechamento futuro que ninguém pediu agora.
+        setDevolverFocoAoSeletor(false);
         return;
       }
       startTransition(() => router.refresh());
     } catch {
       setErro(FALHA_DE_TRANSPORTE);
+      setDevolverFocoAoSeletor(false);
     }
   }
 
@@ -175,35 +236,8 @@ export function TicketActions({
             onValueChange={(v) => {
               const novo = v as SupportStatus;
               if (novo === status) return;
-              // Fechar passa pelo diálogo; o resto aplica direto.
-              if (novo === "FECHADO") {
-                /*
-                 * ABRIR NO PRÓXIMO TICK, não aqui dentro.
-                 *
-                 * Montar o diálogo no MESMO commit em que o popover do Select
-                 * desmonta põe dois `FocusScope` do Radix disputando o foco: o
-                 * do diálogo foca "Cancelar" na montagem, e o do Select devolve
-                 * o foco ao gatilho depois, num agendamento próprio — e ganha.
-                 * Medido com teclado nesta tela: sem o adiamento, 0 de 4
-                 * aberturas levaram o foco para dentro do diálogo (ele fica no
-                 * gatilho, ATRÁS do overlay: modal que abre sem levar o teclado
-                 * junto). Com o adiamento, 4 de 5.
-                 *
-                 * O tick deixa o Select terminar de fechar: o diálogo monta com
-                 * o gatilho já focado, é o único `FocusScope` em jogo, e o
-                 * `onOpenAutoFocusCapture` do B36 lê o elemento certo. Para
-                 * mouse e para a lógica, nada muda.
-                 *
-                 * ⚠️ É MITIGAÇÃO, não cura: a que ainda falha é a PRIMEIRA
-                 * abertura depois de carregar a página, quando o popover do
-                 * Select monta pela primeira vez e o restauro dele chega mais
-                 * tarde ainda. O resto está no B64 — a cura é tirar "Fechar" do
-                 * seletor e dar a ele um `AlertDialogTrigger` próprio, o que
-                 * muda o desenho da ação e não cabe num gate de polish.
-                 */
-                setTimeout(() => setConfirmandoFechar(true), 0);
-                return;
-              }
+              // Nenhum destes pede confirmação: os três são reversíveis de
+              // graça. Fechar saiu daqui e virou botão — ver o cabeçalho (B64).
               void aplicarStatus(novo);
             }}
           >
@@ -216,7 +250,7 @@ export function TicketActions({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {SUPPORT_QUEUE_PRIORITY.map((s) => (
+              {estadosDoSeletor(status).map((s) => (
                 <SelectItem key={s} value={s}>
                   {SUPPORT_STATUS_LABEL[s]}
                 </SelectItem>
@@ -262,6 +296,54 @@ export function TicketActions({
             </SelectContent>
           </Select>
         </div>
+
+        {/* Fechar é AÇÃO, e ação mora em botão — não em item de seletor (B64).
+            Some quando o chamado já está fechado: não há o que confirmar, e um
+            botão que não faz nada é convite a descobrir isso clicando. */}
+        {status !== "FECHADO" ? (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                // 44px no celular, 40px no desktop — o piso de toque do DS
+                // (§4.1) na mesma linha de base dos dois seletores.
+                className="h-11 w-full sm:h-10 sm:w-auto"
+              >
+                <CircleCheck aria-hidden className="size-4" strokeWidth={1.5} />
+                Fechar chamado
+              </Button>
+            </AlertDialogTrigger>
+
+            {/* Sem `onCloseAutoFocus` no call-site: com gatilho de verdade o
+                Radix devolve o foco a ele sozinho, e o `useRestoreFocusOnClose`
+                (B36) cobre o resto. O destino do desfecho "fechou mesmo" é
+                tratado no efeito lá em cima, porque ali o gatilho some. */}
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Fechar este chamado?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Ele sai da fila e deixa de aparecer como aguardando. A conversa
+                  continua visível para a clínica, e se ela responder o chamado
+                  REABRE e volta para cá — fechar não encerra o assunto à força.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel className="h-11 sm:h-10">Cancelar</AlertDialogCancel>
+                <AlertDialogAction
+                  className="h-11 sm:h-10"
+                  onClick={() => {
+                    setDevolverFocoAoSeletor(true);
+                    void aplicarStatus("FECHADO");
+                  }}
+                >
+                  Fechar chamado
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        ) : null}
       </div>
 
       {erro ? (
@@ -271,41 +353,6 @@ export function TicketActions({
           <AlertDescription>{erro}</AlertDescription>
         </Alert>
       ) : null}
-
-      <AlertDialog open={confirmandoFechar} onOpenChange={setConfirmandoFechar}>
-        <AlertDialogContent
-          // O caller decide primeiro (é o contrato do `AlertDialogContent`):
-          // barrar o default neutraliza o handler interno do Radix E o
-          // `onCloseAutoFocusRestore`, e o foco volta para o seletor. Ver o
-          // bloco `gatilhoStatus` no topo do componente.
-          onCloseAutoFocus={(evento) => {
-            const alvo = gatilhoStatus.current;
-            if (!alvo) return;
-            evento.preventDefault();
-            alvo.focus();
-          }}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>Fechar este chamado?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Ele sai da fila e deixa de aparecer como aguardando. A conversa
-              continua visível para a clínica, e se ela responder o chamado
-              REABRE e volta para cá — fechar não encerra o assunto à força.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setConfirmandoFechar(false);
-                void aplicarStatus("FECHADO");
-              }}
-            >
-              Fechar chamado
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

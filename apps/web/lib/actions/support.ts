@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma, withTenant, type Prisma } from "@repo/db";
+import { avancarLastMessageAt } from "@repo/db/support-reply";
 import { resolvePage } from "@repo/ui/pagination";
 import {
   CreateSupportTicketSchema,
@@ -15,7 +16,6 @@ import {
   SUPPORT_REPLY_RATE_LIMIT,
   aceitaRespostaDoUsuario,
   can,
-  nextLastMessageAt,
   nextStatusAfterUserReply,
   supportVisibility,
   type ListSupportTicketsResult,
@@ -149,12 +149,17 @@ export async function createSupportTicket(
           body,
         },
       });
-      // COMPARAÇÃO também na abertura: o default do ticket e o `createdAt` da
-      // mensagem vêm de relógios que podem discordar por milissegundos.
-      await tx.supportTicket.update({
-        where: { id: ticket.id },
-        data: { lastMessageAt: nextLastMessageAt(ticket.lastMessageAt, mensagem.createdAt) },
-      });
+      /*
+       * COMPARAÇÃO também na abertura: o default do ticket e o `createdAt` da
+       * mensagem vêm de relógios que podem discordar por milissegundos.
+       *
+       * Aqui NÃO há concorrência — a linha acabou de nascer nesta transação e
+       * ninguém mais conhece o id antes do commit. Ainda assim é a MESMA
+       * chamada dos outros pontos, de propósito: ter uma forma só para o campo
+       * é o que impede a próxima pessoa de copiar a versão em memória do
+       * vizinho. Ver `avancarLastMessageAt` (B65).
+       */
+      await avancarLastMessageAt(tx, ticket.id, mensagem.createdAt);
       await tx.auditLog.create({
         data: {
           tenantId: ctx.tenantId,
@@ -391,11 +396,23 @@ export async function replySupportTicket(
       const reaberto = ticket.status === "FECHADO";
       await tx.supportTicket.update({
         where: { id: ticketId },
-        data: {
-          status,
-          lastMessageAt: nextLastMessageAt(ticket.lastMessageAt, mensagem.createdAt),
-        },
+        data: { status },
       });
+      /*
+       * O CARIMBO É ESCRITA À PARTE, E A COMPARAÇÃO É DO BANCO (B65).
+       *
+       * Este é o ponto sobreposto de verdade: a clínica responde enquanto o
+       * admin responde, as duas transações leem o MESMO `ticket.lastMessageAt`
+       * antes de qualquer uma escrever, e a última a commitar gravaria o máximo
+       * que calculou com a leitura já obsoleta. A thread anda PARA TRÁS, e a
+       * fila do painel ordena por este campo.
+       *
+       * `avancarLastMessageAt` põe a comparação no `where` do `updateMany`:
+       * quem compara passa a ser o Postgres, no instante da escrita. O docblock
+       * dela explica a mecânica sob READ COMMITTED — leia lá antes de mexer.
+       * Vale para a resposta e para a REABERTURA: as duas passam por aqui.
+       */
+      await avancarLastMessageAt(tx, ticketId, mensagem.createdAt);
       await tx.auditLog.create({
         data: {
           tenantId: ctx.tenantId,

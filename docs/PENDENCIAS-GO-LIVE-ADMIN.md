@@ -124,7 +124,7 @@ suspender clínica.
 | **B305** | O caminho de escrita do capital de giro nunca foi exercido | Feature do sprint 13 que ninguém rodou uma vez com dado real |
 | **B119** | O documento estica além do conteúdo no shell | Vazio no fim da página em telas de detalhe. Visual, mas é a primeira coisa que se vê |
 | **B54** | Fuso do editor de avisos | Aviso agendado pode sair no dia errado |
-| **B64 · B65** | Foco do diálogo de fechar chamado · corrida do `lastMessageAt` | Os dois no suporte, que é a superfície que mais roda no dia um |
+| ~~**B64 · B65**~~ | ~~Foco do diálogo de fechar chamado · corrida do `lastMessageAt`~~ | ✅ **fechados em 17/08/2026** — sprint 1 da `SPEC-PRE-PENTEST`. Fechar virou botão com `AlertDialogTrigger` próprio; a comparação do carimbo passou para o `where` do `updateMany` nos três pontos do `apps/web`, e `nextLastMessageAt` foi apagada. ⚠️ Uma ressalva sobrevive ao fechamento: a medição de FOCO em navegador não foi refeita (o painel exige 2FA) e o jsdom não reproduz o defeito antigo — ver `docs/gates/1-acessibilidade.md` §3.1 |
 | **B63** | `Select` aberto quebra `aria-hidden-focus` | É do Radix (2.3.3, com 2.3.7 publicado). ⚠️ **Não foi consertado de propósito**: bumpar a dependência sem poder rodar axe contra o painel autenticado é trocar um defeito medido por uma esperança |
 | **B97** | CSP ausente no painel | O `apps/web` tem `Report-Only` + coletor; o painel não tem nem isso. O caminho é portar o par, coletar uma semana, só então decidir enforcing |
 

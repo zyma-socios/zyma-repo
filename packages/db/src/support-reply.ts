@@ -89,6 +89,21 @@ import { withTenant } from "./tenant";
  *
  * Não mexe na `searchKey`: a extensão do cliente só recalcula quando `subject`
  * está no `data`, e `support-ticket-search-key.test.ts` trava isso.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * DESDE 17/08/2026 ESTA É A ÚNICA FORMA DE ESCREVER O CAMPO (B65)
+ *
+ * Ela nasceu aqui, no lado do PAINEL, e por dez dias o lado da CLÍNICA continuou
+ * com o `Math.max` em memória — o mesmo defeito, sobrevivendo no outro lado do
+ * balcão porque o conserto tinha sido registrado como "de outra SPEC". O sprint
+ * 1 da SPEC-PRE-PENTEST fechou isso: `apps/web/lib/actions/support.ts` chama
+ * ESTA função nos seus três pontos (abertura, resposta e reabertura), e
+ * `nextLastMessageAt` foi APAGADA de `@repo/contracts`.
+ *
+ * ⚠️ Portanto: não existe segunda forma para reintroduzir por imitação, e é
+ * assim que deve continuar. Quem precisar avançar o carimbo chama daqui — ainda
+ * que o call-site pareça não ter concorrência, porque "parece não ter" foi
+ * literalmente o raciocínio que manteve o defeito vivo.
  */
 export async function avancarLastMessageAt(
   tx: Prisma.TransactionClient,

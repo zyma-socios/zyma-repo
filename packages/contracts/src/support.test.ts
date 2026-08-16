@@ -21,7 +21,6 @@ import {
   aceitaRespostaDoUsuario,
   aguardandoRespostaDaZyma,
   chamadoEsquecido,
-  nextLastMessageAt,
   nextStatusAfterAdminReply,
   nextStatusAfterUserReply,
   podeVerChamado,
@@ -151,27 +150,25 @@ describe("ListSupportTicketsSchema", () => {
   });
 });
 
-/**
- * `lastMessageAt` é COMPARAÇÃO, nunca sobrescrita cega: duas mensagens quase
- * simultâneas podem ser gravadas fora de ordem, e a thread não pode andar para
- * trás na fila do admin.
+/*
+ * ☠️ OS TRÊS TESTES DE `nextLastMessageAt` FORAM APAGADOS COM ELA — B65,
+ * sprint 1 da SPEC-PRE-PENTEST. Ver a lápide em `support.ts`.
+ *
+ * ⚠️ E o motivo de eles saírem INTEIROS, em vez de serem reapontados para a
+ * função nova, é a lição do próprio bug: eles provavam a comparação em MEMÓRIA,
+ * e passavam com o defeito de pé. A regra que sobrou não é testável sem um
+ * banco ou sem entrelaçar duas transações — comparação que o Postgres faz não
+ * se prova com `expect(f(a, b))`. As provas vivas hoje são:
+ *
+ *   • `apps/web/test/support-corrida-lastmessageat.test.ts` — as duas
+ *     transações entrelaçadas, com a segunda rodando INTEIRA entre a leitura e
+ *     a escrita da primeira (critério 1 do sprint);
+ *   • `packages/db/test/support-last-message-race.test.ts` — a mesma corrida
+ *     contra o Postgres de verdade, atrás de `RUN_DB_TESTS=1`.
+ *
+ * Um teste sequencial aqui daria verde nos dois códigos, e é exatamente por
+ * isso que o defeito sobreviveu a uma suíte inteira.
  */
-describe("nextLastMessageAt", () => {
-  const antes = new Date("2026-08-03T10:00:00.000Z");
-  const depois = new Date("2026-08-03T10:00:05.000Z");
-
-  it("avança quando a mensagem nova é mais recente", () => {
-    expect(nextLastMessageAt(antes, depois)).toEqual(depois);
-  });
-
-  it("NÃO retrocede quando a mensagem nova é mais antiga (escrita fora de ordem)", () => {
-    expect(nextLastMessageAt(depois, antes)).toEqual(depois);
-  });
-
-  it("empate mantém o valor atual (idempotente)", () => {
-    expect(nextLastMessageAt(antes, new Date(antes.getTime()))).toEqual(antes);
-  });
-});
 
 /**
  * D45 no `where` da query — os quatro papéis do acceptance criterion da 4.2.

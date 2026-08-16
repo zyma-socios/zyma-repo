@@ -9,10 +9,17 @@ import { avancarLastMessageAt } from "../src/support-reply";
  * O caso alternativo da feature 3.1 diz: "E se dois admins responderem ao mesmo
  * tempo: as duas mensagens entram na thread, em ordem. Sem lock (DIV4)."
  *
- * `nextLastMessageAt` promete no comentário que a thread "não pode andar para
+ * `nextLastMessageAt` prometia no comentário que a thread "não pode andar para
  * trás". O teste que existe (`support.rls.test.ts`) prova isso para escritas
  * SEQUENCIAIS. Este arquivo pergunta a outra metade: a promessa sobrevive a duas
  * transações CONCORRENTES?
+ *
+ * ⚠️ O PASSADO NO VERBO CERTO: ela NÃO sobreviveu, e é por isso que
+ * `avancarLastMessageAt` existe. `nextLastMessageAt` foi apagada de
+ * `@repo/contracts` em 17/08/2026 (B65, sprint 1 da SPEC-PRE-PENTEST), quando o
+ * lado da CLÍNICA — que ficara para trás por dez dias — passou a chamar esta
+ * função também. Hoje ela é a única forma de escrever o campo, nos dois lados,
+ * e este arquivo é a prova dela contra o Postgres de verdade.
  *
  * RUN_DB_TESTS=1 pnpm --filter @repo/db test
  */

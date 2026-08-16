@@ -38,7 +38,7 @@ const h = vi.hoisted(() => {
       openedByUserId: string;
       lastMessageAt: Date;
     },
-    /** Relógio da mensagem nova — controlado para testar `nextLastMessageAt`. */
+    /** Relógio da mensagem nova — controlado para testar `avancarLastMessageAt`. */
     proximoCreatedAt: new Date("2026-08-03T12:00:00.000Z"),
     mensagens: [] as { ticketId: string; authorType: string; authorId: string; body: string }[],
     notificacoes: [] as LinhaNotificacao[],

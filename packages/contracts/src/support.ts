@@ -417,22 +417,39 @@ export function aceitaRespostaDoUsuario(atual: SupportStatus): boolean {
   return atual !== "FECHADO";
 }
 
-/**
- * Próximo valor de `SupportTicket.lastMessageAt` — COMPARAÇÃO, nunca
- * sobrescrita cega.
+/*
+ * ☠️ AQUI MORAVA `nextLastMessageAt`, E ELA FOI APAGADA — B65, sprint 1 da
+ * SPEC-PRE-PENTEST (17/08/2026). Se você veio procurar a regra de
+ * `SupportTicket.lastMessageAt`, ela existe: mudou de camada, não sumiu.
  *
- * Duas mensagens que chegam quase juntas podem ser gravadas fora de ordem (o
- * relógio do banco não é o da aplicação, e a transação mais lenta escreve por
- * último). Atribuir `lastMessageAt = createdAt da minha mensagem` faria a thread
- * ANDAR PARA TRÁS na fila do admin — o chamado com resposta mais recente
- * apareceria como o mais parado. Fica sempre a data mais recente das duas.
+ * A regra continua a mesma — o carimbo NUNCA retrocede, porque a fila do painel
+ * ordena por ele e um chamado que anda para trás volta a parecer o mais parado
+ * (e chega a disparar o destaque de SLA de 48h sem ter esperado).
  *
- * Puro de propósito: a regra é testável sem banco, e as features 4.2/4.3
- * aplicam o resultado dentro da MESMA transação da mensagem nova.
+ * O QUE MUDOU É QUEM COMPARA. `nextLastMessageAt` era um `Math.max` em memória:
+ * ler, comparar em JS, escrever. Isso só vale para escritas SEQUENCIAIS. Com
+ * duas transações sobrepostas — a clínica respondendo enquanto o admin responde
+ * — as duas leem o mesmo valor antigo antes de qualquer uma escrever, e a última
+ * a commitar grava o máximo calculado sobre a leitura obsoleta: a comparação
+ * vira exatamente a sobrescrita cega que ela existia para impedir. Medido contra
+ * o banco de dev em `packages/db/test/support-last-message-race.test.ts`.
+ *
+ * Hoje quem compara é o Postgres, no instante da escrita:
+ * `avancarLastMessageAt` (`packages/db/src/support-reply.ts`) faz
+ * `updateMany({ where: { id, lastMessageAt: { lt: carimbo } } })`. Ler o
+ * docblock DE LÁ é o caminho — ele explica a mecânica sob READ COMMITTED e por
+ * que é `updateMany` e não `update`.
+ *
+ * ⚠️ POR QUE APAGADA E NÃO "RESTRITA A ONDE NÃO HÁ CONCORRÊNCIA" (a outra saída
+ * que o critério 3 do sprint permitia): sobrou UM ponto sem concorrência — a
+ * abertura do chamado, onde a linha nasce dentro da própria transação — e ele
+ * passou a chamar `avancarLastMessageAt` como todo mundo. Manter uma segunda
+ * forma viva para um único call-site é o resíduo que faz a próxima pessoa
+ * copiar a versão em memória para um lugar onde ela não vale. Uma forma só.
+ *
+ * Este comentário é a lápide, e ela fica: função exportada que some sem deixar
+ * endereço é como o defeito volta com outro nome.
  */
-export function nextLastMessageAt(atual: Date, mensagemNova: Date): Date {
-  return mensagemNova.getTime() > atual.getTime() ? mensagemNova : atual;
-}
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * A FILA DO PAINEL ADMIN (SPEC-ADMIN-OPERACAO sprint 3)

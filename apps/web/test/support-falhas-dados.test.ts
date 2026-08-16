@@ -120,6 +120,25 @@ vi.mock("@repo/db", () => {
         if (i >= 0) h.chamados[i] = { ...h.chamados[i]!, ...data };
         return h.chamados[i];
       },
+      /*
+       * B65: quem compara o carimbo é o BANCO, no `where` do `updateMany` — ver
+       * `avancarLastMessageAt`. O dublê honra a condição para não "consertar" a
+       * corrida por conta própria.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; lastMessageAt?: { lt?: Date } };
+        data: Partial<ChamadoFalso>;
+      }) => {
+        const i = h.chamados.findIndex((t) => t.id === where.id);
+        if (i < 0) return { count: 0 };
+        const limite = where.lastMessageAt?.lt;
+        if (limite && !(h.chamados[i]!.lastMessageAt < limite)) return { count: 0 };
+        h.chamados[i] = { ...h.chamados[i]!, ...data };
+        return { count: 1 };
+      },
     },
     supportMessage: {
       create: async ({ data }: { data: { ticketId: string; body: string } }) => {
@@ -284,7 +303,21 @@ describe("duas mensagens simultâneas no mesmo chamado", () => {
     expect(h.chamados[0]?.lastMessageAt).toEqual(new Date("2026-08-03T12:00:00.000Z"));
   });
 
-  it("duas respostas disparadas em paralelo deixam o campo no máximo das duas", async () => {
+  /**
+   * ⚠️ ESTE CASO NÃO PROVA CONCORRÊNCIA, apesar do `Promise.all` — e a
+   * confissão fica aqui porque ele já passou por prova disso uma vez (B65).
+   *
+   * Os dublês resolvem no microtask seguinte, então a primeira resposta
+   * atravessa INTEIRA antes de a segunda começar: é escrita sequencial com
+   * outro nome, e passava também com o `Math.max` em memória de pé. O que ele
+   * cobre de verdade — e por isso continua aqui — é que duas chamadas
+   * disparadas juntas não se atropelam no dublê.
+   *
+   * A corrida de verdade (a segunda transação rodando entre a leitura e a
+   * escrita da primeira) está em `support-corrida-lastmessageat.test.ts`, e
+   * contra Postgres em `packages/db/test/support-last-message-race.test.ts`.
+   */
+  it("duas respostas disparadas juntas deixam o campo no máximo das duas", async () => {
     const t = semearChamado({ lastMessageAt: new Date("2026-08-03T10:00:00.000Z") });
     h.relogios = [
       new Date("2026-08-03T11:00:00.000Z"),

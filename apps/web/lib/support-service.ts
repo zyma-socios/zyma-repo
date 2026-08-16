@@ -69,6 +69,13 @@ export interface SupportThread {
  * chamado de outra clínica (o RLS já o torna invisível) e chamado que o papel
  * não pode ver (D45). Quem chama traduz os três no MESMO 404. Distinguir seria
  * confirmar que o recurso existe — é isso que um teste de IDOR procura.
+ *
+ * ⚠️ NÃO DEVOLVE `lastMessageAt`, e a ausência é a correção do B65. Este era o
+ * valor que a resposta lia aqui, comparava em MEMÓRIA e regravava — e entre esta
+ * leitura e aquela escrita cabe a transação de outra pessoa inteira. Hoje quem
+ * compara é o banco, no `where` do `updateMany` (`avancarLastMessageAt`), então
+ * ninguém precisa do valor antigo em mãos. Devolvê-lo de novo é oferecer de
+ * volta o ingrediente do defeito.
  */
 export async function carregarChamadoVisivel(
   tx: Prisma.TransactionClient,
@@ -77,11 +84,10 @@ export async function carregarChamadoVisivel(
   id: string;
   status: SupportStatus;
   openedByUserId: string;
-  lastMessageAt: Date;
 } | null> {
   const ticket = await tx.supportTicket.findUnique({
     where: { id: args.ticketId },
-    select: { id: true, status: true, openedByUserId: true, lastMessageAt: true },
+    select: { id: true, status: true, openedByUserId: true },
   });
   if (!ticket) return null;
   if (

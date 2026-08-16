@@ -123,6 +123,28 @@ vi.mock("@repo/db", () => {
         if (i >= 0) h.chamados[i] = { ...h.chamados[i]!, ...data };
         return h.chamados[i];
       },
+      /*
+       * B65: o carimbo da thread passou a ser escrito por `avancarLastMessageAt`
+       * (`@repo/db/support-reply`), que compara NO BANCO —
+       * `updateMany({ where: { id, lastMessageAt: { lt } } })`. O dublê precisa
+       * honrar a condição, senão ele "conserta" a corrida por conta própria e a
+       * suíte para de medir o que existe. A corrida em si é medida em
+       * `support-corrida-lastmessageat.test.ts`.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; lastMessageAt?: { lt?: Date } };
+        data: Partial<ChamadoFalso>;
+      }) => {
+        const i = h.chamados.findIndex((t) => t.id === where.id);
+        if (i < 0) return { count: 0 };
+        const limite = where.lastMessageAt?.lt;
+        if (limite && !(h.chamados[i]!.lastMessageAt < limite)) return { count: 0 };
+        h.chamados[i] = { ...h.chamados[i]!, ...data };
+        return { count: 1 };
+      },
     },
     supportMessage: {
       create: async ({ data }: { data: (typeof h.mensagens)[number] }) => {

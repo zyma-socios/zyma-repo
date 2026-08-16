@@ -17,8 +17,11 @@ import { prisma, withTenant } from "../src/index";
  *  - FK de `ticketId` violada → erro de banco (base do "chamado não encontrado"
  *    como erro de negócio, nunca uma mensagem órfã);
  *  - mensagem nova + `lastMessageAt` na MESMA transação, com o valor decidido
- *    por COMPARAÇÃO (nextLastMessageAt, em @repo/contracts): mensagem gravada
- *    fora de ordem não faz a thread andar para trás na fila do admin.
+ *    por COMPARAÇÃO: mensagem gravada fora de ordem não faz a thread andar para
+ *    trás na fila do admin. ⚠️ A regra mudou de lugar em 17/08/2026 (B65): ela
+ *    era `nextLastMessageAt`, um `Math.max` em JS de `@repo/contracts`, e hoje é
+ *    `avancarLastMessageAt` (`src/support-reply.ts`), que compara no `where` do
+ *    `updateMany`. A função antiga foi APAGADA — não a procure.
  *
  * SQL cru de propósito: o que está sob teste é a POLICY, e o predicado dela é
  * SQL. Ir pelo model do Prisma acrescentaria uma camada entre o teste e o que
@@ -154,8 +157,9 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("RLS — suporte (Sprint 4, feature 4
         INSERT INTO "SupportMessage" ("id","ticketId","authorType","authorId","body","createdAt")
         VALUES (${msgId}, ${ticketAId}, 'ADMIN'::"SupportAuthorType", 'admin-fake', 'resposta', ${nova})
       `;
-      // GREATEST = a mesma regra de nextLastMessageAt (@repo/contracts) no SQL:
-      // comparação, não sobrescrita cega.
+      // GREATEST = a mesma regra de `avancarLastMessageAt` escrita no SQL:
+      // comparação, não sobrescrita cega. (Até 17/08/2026 esta linha citava
+      // `nextLastMessageAt`, que era a versão em memória — apagada no B65.)
       await tx.$executeRaw`
         UPDATE "SupportTicket"
            SET "lastMessageAt" = GREATEST("lastMessageAt", ${nova}), "updatedAt" = now()
