@@ -3,6 +3,8 @@
 > Escrito em 22/07/2026, ao fim da série de épicos 13–26. É o mapa entre hoje e o primeiro cliente pagante.
 > Regra de leitura: **um item bloqueia o lançamento ou não bloqueia.** Bloqueador é o que não pode ter cliente real sem ele. O resto é melhoria que pode entrar depois do primeiro cliente.
 > Dono de cada item marcado: **[Fabio]** operacional, **[Dudu]** jurídico, **[Código]** épico ou tarefa de engenharia.
+>
+> ⚠️ **O recorte do PAINEL tem documento próprio**: `docs/PENDENCIAS-GO-LIVE-ADMIN.md` (16/08/2026). Ele cobre credencial do Stripe, o `grant-admin-write.sql`, as migrations pendentes, o fuso do custo medido e a retenção do áudio. Onde os dois se tocam há ponteiro, não cópia — duas listas com o mesmo item divergem na primeira vez que alguém marca só uma.
 
 ---
 
