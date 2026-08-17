@@ -31,6 +31,7 @@ import {
   COUPON_DURATION_LABEL,
   COUPON_DURATION_MONTHS_MAX,
   COUPON_TETO_SEM_TRAVA_MSG,
+  fimDoDiaNoFusoDoNegocio,
   resumoDoCupom,
   type CouponDiscountView,
   type CouponDuration,
@@ -141,16 +142,27 @@ const DURACAO_AJUDA: Record<CouponDuration, string> = {
  * `<input type="date">` devolve "2026-12-31" sem hora e sem fuso; o schema exige
  * ISO 8601 COM offset. Interpretar essa string como UTC (o que `new Date("...")`
  * faz) encurtaria o cupom em três horas — ele venceria às 21h do dia 30 em São
- * Paulo. O `-03:00` é fixo porque o Brasil não tem horário de verão desde 2019;
- * se voltar, este é o ponto único a mudar.
+ * Paulo.
  *
  * E o prazo fecha às 23:59:59 do dia escolhido, não às 00:00: "válido até
  * 31/12" significa o dia 31 inteiro para qualquer pessoa que não escreva
  * software.
+ *
+ * ⚠️ ATÉ 17/08/2026 O OFFSET ESTAVA ESCRITO DENTRO DA STRING (`-03:00`), com o
+ * comentário prometendo: *"se voltar [o horário de verão], este é o ponto único
+ * a mudar"*. A promessa não se sustentava — o mesmo offset estava escrito à mão
+ * em `saoPauloMonthStartUtc`, e "ponto único" que existe em dois lugares é o
+ * ponto que fica para trás. A D77 tirou os dois: quem converte fuso agora
+ * importa de `@repo/contracts`, e o banco de fusos do runtime responde.
  */
 function fimDoDiaEmSaoPaulo(yyyyMmDd: string): string | null {
-  const d = new Date(`${yyyyMmDd}T23:59:59.000-03:00`);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  try {
+    return fimDoDiaNoFusoDoNegocio(yyyyMmDd).toISOString();
+  } catch {
+    // A função lança em data fora do calendário; aqui o contrato é `null`,
+    // porque quem chama trata "não deu para ler" mostrando erro no campo.
+    return null;
+  }
 }
 
 /** Inteiro estrito a partir de texto de campo: "3.5", "3px" e "" são recusados. */

@@ -4,7 +4,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "node scripts/check-disabled-code.mjs && turbo run lint",
+    "lint": "node scripts/check-disabled-code.mjs && node scripts/check-fuso.mjs && turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
     "test": "turbo run test",
@@ -15,7 +15,8 @@
     "db:seed": "pnpm --filter @repo/db seed",
     "auth:generate": "pnpm --filter web auth:generate",
     "lint:clinical": "node scripts/check-clinical-access.mjs",
-    "lint:disabled-code": "node scripts/check-disabled-code.mjs"
+    "lint:disabled-code": "node scripts/check-disabled-code.mjs",
+    "lint:fuso": "node scripts/check-fuso.mjs"
   },
   "devDependencies": {
     "prettier": "^3.7.4",

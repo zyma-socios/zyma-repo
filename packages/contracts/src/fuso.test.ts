@@ -186,7 +186,16 @@ describe("B352 — a régua do mês é uma só", () => {
       const instante = new Date(Date.UTC(2026, 8, 1, horaUtc, 0, 0));
       expect(usagePeriod(instante)).toBe("2026-08");
     }
-    // 1º/09 00h em São Paulo = 03h UTC: aqui já é o mês novo.
-    expect(usagePeriod(new Date(Date.UTC(2026, 8, 1, 3, 0, 0)))).toBe("2026-09");
+    /*
+     * A borda de cima, escrita pelo HELPER e não com `Date.UTC(..., 3)`.
+     *
+     * ⚠️ A primeira versão desta linha somava a hora 3 à mão — e a trava
+     * `scripts/check-fuso.mjs` a pegou, com razão: era exatamente a forma do
+     * `saoPauloMonthStartUtc` antigo, dentro do teste que existe para provar
+     * que aquela forma acabou. Teste que reintroduz o padrão que ele condena é
+     * como o padrão volta.
+     */
+    const { inicioDoMesNoFusoDoNegocio } = await import("./fuso");
+    expect(usagePeriod(inicioDoMesNoFusoDoNegocio(2026, 9))).toBe("2026-09");
   });
 });

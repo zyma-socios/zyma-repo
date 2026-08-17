@@ -9,6 +9,7 @@
  * são síncronos e usados tanto pelas actions (`lib/actions/clients.ts`) quanto
  * pelo server component da página de detalhe (US6) — por isso moram aqui.
  */
+import { inicioDoMesNoFusoDoNegocio } from "@repo/contracts";
 
 /** Formata AAAA-MM de uma data no fuso de faturamento (America/Sao_Paulo). */
 const PERIOD_FMT = new Intl.DateTimeFormat("en-CA", {
@@ -40,20 +41,33 @@ export function currentPeriodSaoPaulo(): string {
  * Início do mês de `period` (AAAA-MM) como instante UTC — a fronteira para
  * `createdAt >= ...` do dashboard (novos clientes no mês).
  *
- * O Brasil é UTC-3 FIXO desde 2019 (aboliu o horário de verão), então a
- * meia-noite do dia 1 em America/Sao_Paulo é sempre 03:00 UTC do mesmo dia.
- * Ancoramos somando 3h ao 1º dia em UTC — o MESMO fuso em que os períodos são
- * calculados acima, de modo que a fronteira e a bucketização não divergem na
- * virada do mês. Simplificação declarada: assume o offset fixo -03:00 (válido
- * para qualquer data ≥ 2019; datas com DST antigo não se aplicam aqui).
+ * ⚠️ ATÉ 17/08/2026 ISTO SOMAVA 3 HORAS À MÃO (D77), com a simplificação
+ * declarada no comentário: *"o Brasil é UTC-3 FIXO desde 2019"*. Era verdade
+ * hoje e falso ontem — medido com a biblioteca:
+ *
+ *     meia-noite de 01/01/2026 em São Paulo → 2026-01-01T03:00:00Z  (UTC−3)
+ *     meia-noite de 01/01/2018 em São Paulo → 2018-01-01T02:00:00Z  (UTC−2)
+ *
+ * O offset escrito à mão erra por uma hora em qualquer data anterior a 2019, e
+ * erraria de novo, em silêncio, no dia em que o Brasil reintroduzir horário de
+ * verão. O dono rejeitou o offset fixo por escrito na D77; agora quem responde
+ * é o banco de fusos do runtime, via `date-fns-tz`.
+ *
+ * O comportamento para as datas de hoje é IDÊNTICO — 03:00Z — então nada na
+ * tela muda. O que muda é o que acontece no dia em que a regra mudar.
  */
 export function saoPauloMonthStartUtc(period: string): Date {
   const [yearStr, monthStr] = period.split("-");
   const year = Number.parseInt(yearStr ?? "", 10);
   const month = Number.parseInt(monthStr ?? "", 10);
+  /*
+   * O fallback tolerante fica: esta função é chamada com período já validado
+   * na borda, mas ela nasceu defensiva e trocar isso por um throw seria mudar
+   * contrato fora do escopo do sprint. 1970-01 continua sendo o "não sei".
+   */
   const y = Number.isFinite(year) ? year : 1970;
-  const m = Number.isFinite(month) ? month : 1;
-  return new Date(Date.UTC(y, m - 1, 1, 3, 0, 0));
+  const m = Number.isFinite(month) && month >= 1 && month <= 12 ? month : 1;
+  return inicioDoMesNoFusoDoNegocio(y, m);
 }
 
 /**

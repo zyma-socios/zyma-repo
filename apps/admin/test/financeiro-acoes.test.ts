@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { inicioDoDiaNoFusoDoNegocio } from "@repo/contracts";
 
 /**
  * A CAMADA DE DADOS DO FINANCEIRO, COM O PRISMA DUBLADO (Sprint 9, 9.2 a 9.4).
@@ -915,9 +916,11 @@ describe("o painel de um mês", () => {
 
     const vista = h.db.auditoria.filter((a) => a.action === "finance.viewed");
     expect(vista).toHaveLength(1);
+    // A janela auditada é a de SÃO PAULO desde a D77 (17/08/2026): a trilha
+    // registra `T03:00:00.000Z` — meia-noite de Brasília —, não `T00:00`.
     expect(vista[0]!.metadata).toMatchObject({
-      de: "2026-08-01T00:00:00.000Z",
-      ate: "2026-09-01T00:00:00.000Z",
+      de: "2026-08-01T03:00:00.000Z",
+      ate: "2026-09-01T03:00:00.000Z",
     });
   });
 
@@ -992,16 +995,30 @@ describe("o painel de um mês", () => {
     expect(h.db.auditoria).toHaveLength(0);
   });
 
+  /**
+   * ⚠️ AS DATAS VÊM DO HELPER DESDE 17/08/2026 (D77), e a troca é a prova de
+   * que as duas metades do fuso andam juntas.
+   *
+   * Antes: `paidAt: "2026-09-01T00:00:00.000Z"`, querendo dizer "1º de
+   * setembro". Com a janela recortando em São Paulo, aquele instante é **31 de
+   * agosto às 21h** — o repasse do "mês vizinho" passou a cair DENTRO de agosto
+   * e o teste reprovou. Não era regressão: a fixture codificava a convenção de
+   * GRAVAÇÃO antiga, que este mesmo sprint trocou no `repasse-dialog`.
+   *
+   * Escrevendo "o dia que a pessoa digitou" e deixando a conversão para a mesma
+   * função que a produção usa, o teste passa a afirmar comportamento em vez de
+   * representação.
+   */
   it("os repasses do mês vêm pela data de pagamento, e o mês vizinho não entra", async () => {
     await registrarRepasseAction({
       partner: "Eduardo",
       amountCents: 300_000,
-      paidAt: "2026-08-13T00:00:00.000Z",
+      paidAt: inicioDoDiaNoFusoDoNegocio("2026-08-13").toISOString(),
     });
     await registrarRepasseAction({
       partner: "João",
       amountCents: 200_000,
-      paidAt: "2026-09-01T00:00:00.000Z",
+      paidAt: inicioDoDiaNoFusoDoNegocio("2026-09-01").toISOString(),
     });
 
     const r = await getPainelFinanceiro("2026-08");

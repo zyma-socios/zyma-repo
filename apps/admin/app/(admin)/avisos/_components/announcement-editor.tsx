@@ -42,6 +42,8 @@ import {
   PLANS,
   PLAN_IDS,
   SUBSCRIPTION_STATUS_LABEL,
+  deCampoDataHora,
+  paraCampoDataHora,
   type AnnouncementAudience,
   type AnnouncementKind,
   type AnnouncementRow,
@@ -106,27 +108,26 @@ const STATUS_ORDER: SubscriptionStatus[] = [
 ];
 
 /**
- * `datetime-local` fala no fuso do NAVEGADOR e o Date fala em UTC.
+ * `datetime-local` fala hora de PAREDE, sem fuso; o `Date` fala em UTC. Estas
+ * duas funções são a ponte — e agora a parede é **São Paulo** nos dois sentidos.
  *
- * Estas duas funções são a ponte, e a conversão precisa existir dos dois lados:
- * ler um aviso agendado para "10/08 às 03:00" e mostrar "06:00" faria o operador
- * reagendá-lo para consertar um erro que não existe. O `getTimezoneOffset`
- * desloca o instante para que o `toISOString` recorte os componentes LOCAIS.
+ * ☠️ ATÉ 17/08/2026 ELAS USAVAM O FUSO DO NAVEGADOR (`getTimezoneOffset`), e
+ * isso era o **B54**. A tabela ao lado (`announcements-table.tsx`) sempre
+ * formatou com `America/Sao_Paulo` FIXO: um operador fora do Brasil agendava um
+ * aviso para 14h e lia outro horário na linha logo abaixo, na mesma tela.
+ *
+ * O comentário antigo defendia o fuso do navegador — *"o operador é a Zyma e o
+ * fuso certo é o dele"*. O argumento não sobrevive à tela ao lado discordando:
+ * a régua tem de ser UMA. Escolhido São Paulo porque é o fuso em que a empresa
+ * opera e o que a tabela já usava; alinhar o editor à tabela é uma mudança, e
+ * alinhar a tabela ao navegador seriam duas telas mudando de comportamento
+ * conforme quem abre.
  *
  * (A regra de ESLint que proíbe `toLocaleDateString` cru vale para `apps/web`,
- * onde a data tem de sair no fuso da CLÍNICA. Aqui o operador é a Zyma e o fuso
- * certo é o dele — é o mesmo fuso em que ele está pensando ao agendar.)
+ * onde a data sai no fuso da CLÍNICA. Aqui o fuso é o da empresa.)
  */
-function paraInputLocal(d: Date): string {
-  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-function deInputLocal(v: string): Date | null {
-  if (!v) return null;
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
+const paraInputLocal = paraCampoDataHora;
+const deInputLocal = deCampoDataHora;
 
 /** Estado inicial: edição pré-preenche, criação começa daqui a uma hora. */
 function estadoInicial(aviso: AnnouncementRow | null) {

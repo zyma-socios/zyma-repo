@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inicioDoMesNoFusoDoNegocio } from "./fuso";
 
 /**
  * Financeiro DA ZYMA — vocabulário e contratos (Sprint 9, D68).
@@ -238,19 +239,71 @@ export const PeriodoSchema = z
   .refine((v) => Number(v.slice(0, 4)) >= 2000, "ano inválido — use um ano a partir de 2000");
 
 /**
- * O intervalo de um período, em UTC.
+ * O intervalo de um período, **no fuso de São Paulo** (D77).
  *
- * ⚠️ UTC e não São Paulo, de propósito, e a escolha tem consequência: um
- * lançamento feito no dia 1º às 00:30 de Brasília cai no mês anterior aqui. É
- * aceitável porque as duas datas do lançamento são escolhidas por um humano
- * olhando a nota fiscal — ele digita o dia que a nota diz —, e não carimbadas
- * pelo relógio do servidor. Fuso importaria se a data fosse automática.
+ * ⚠️ ATÉ 17/08/2026 ERA UTC, e o comentário aqui defendia a escolha: as datas do
+ * lançamento são digitadas por um humano olhando a nota fiscal, não carimbadas
+ * pelo relógio do servidor, então o fuso "não importaria". O argumento tinha um
+ * furo: a data digitada era GRAVADA como `T00:00:00.000Z` e a janela recortava
+ * em UTC — as duas metades erradas na mesma direção, fechando por coincidência.
+ * Bastava alguém mexer numa para o sistema começar a mentir.
+ *
+ * Hoje as duas falam São Paulo: a gravação usa `inicioDoDiaNoFusoDoNegocio` e a
+ * janela usa `inicioDoMesNoFusoDoNegocio`. Um lançamento digitado como 1º de
+ * agosto é gravado em `2026-08-01T03:00:00.000Z` e cai em agosto — que é o que
+ * quem digitou quis dizer.
+ *
+ * ⚠️ E ISSO IMPORTA PARA O QUE NÃO É DIGITADO: a receita importada do Stripe
+ * carrega o INSTANTE real do pagamento. Uma fatura paga às 22h do dia 31 (hora
+ * de Brasília) tem `paidAt` já no dia 1º em UTC — sob a janela antiga ela caía
+ * no mês seguinte. Para ela, São Paulo não é preferência: é a resposta certa.
+ *
+ * Intervalo meio-aberto `[de, ate)`, como sempre foi.
  */
 export function intervaloDoPeriodo(periodo: string): { de: Date; ate: Date } {
   const [ano, mes] = periodo.split("-").map(Number) as [number, number];
+
+  /*
+   * ☠️ A GUARDA QUE O `Date.UTC` NUNCA TEVE — e por que ela vive AQUI (B130/B174).
+   *
+   * A aritmética anterior não recusava nada: `"2026-13"` rolava para janeiro de
+   * 2027 e `"0050-03"` virava março de **1950**, porque a linguagem remapeia ano
+   * de dois dígitos. Os dois casos tinham teste, escritos não como
+   * comportamento desejado, mas como LEMBRETE de que quem valida é o
+   * `PeriodoSchema` na borda — e o B174 nasceu de uma action que era borda e
+   * estava sem a guarda.
+   *
+   * Trocar a biblioteca não conserta isso sozinho: `date-fns-tz` aceita de bom
+   * grado `"0050-03-01"` e devolve o ano 50 d.C. (com o offset `-03:06:28` que
+   * São Paulo tinha antes dos fusos padronizados). Seria a mesma janela
+   * absurda com outro número.
+   *
+   * Então a recusa é EXPLÍCITA, e não efeito colateral de formatação. Isto NÃO
+   * substitui a validação de borda — é defesa em profundidade sobre um relatório
+   * de DINHEIRO, onde a falha silenciosa não produz sintoma nenhum. O piso 2000
+   * é o mesmo do `PeriodoSchema`, de propósito: duas réguas diferentes para a
+   * mesma pergunta é como elas divergem.
+   *
+   * ⚠️ MUDANÇA DE COMPORTAMENTO NÃO PEDIDA PELOS CRITÉRIOS DO SPRINT, declarada
+   * no relatório do gate: os dois call-sites reais (`costs.ts`, `finance.ts`)
+   * validam com o schema ANTES, então nenhum caminho de produção muda. O que
+   * some é o modo de falhar em silêncio.
+   */
+  if (!Number.isInteger(ano) || !Number.isInteger(mes) || mes < 1 || mes > 12 || ano < 2000) {
+    throw new RangeError(
+      `Período fora da faixa representável: "${periodo}". ` +
+        `Valide na borda (PeriodoSchema) antes de chamar a aritmética.`,
+    );
+  }
+
   return {
-    de: new Date(Date.UTC(ano, mes - 1, 1)),
-    ate: new Date(Date.UTC(ano, mes, 1)),
+    de: inicioDoMesNoFusoDoNegocio(ano, mes),
+    // Dezembro precisa do rollover EXPLÍCITO: com o mês agora recusado fora de
+    // 1..12, não há mais `Date.UTC(ano, 12, 1)` normalizando por baixo do pano.
+    ate:
+      mes === 12
+        ? inicioDoMesNoFusoDoNegocio(ano + 1, 1)
+        : inicioDoMesNoFusoDoNegocio(ano, mes + 1),
   };
 }
 

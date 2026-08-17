@@ -14,6 +14,7 @@ import {
   montarRelatorio,
   type LancamentoParaRelatorio,
 } from "./company-ledger";
+import { inicioDoDiaNoFusoDoNegocio } from "./fuso";
 
 /**
  * O contrato do livro-caixa da Zyma (Sprint 9, D68).
@@ -232,18 +233,45 @@ describe("repasse", () => {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("intervalo do período", () => {
-  it("vai do dia 1º ao dia 1º do mês seguinte, em UTC", () => {
+  /**
+   * ⚠️ AS DUAS ASSERÇÕES ABAIXO ERAM `T00:00:00.000Z` ATÉ 17/08/2026 (D77).
+   *
+   * A janela passou a recortar em **São Paulo**, então a fronteira do mês é
+   * `T03:00:00.000Z` — meia-noite de Brasília. Não é ajuste cosmético: é
+   * metade de uma virada, e a outra metade é a GRAVAÇÃO (o diálogo do
+   * lançamento, que também deixou de escrever `T00:00:00.000Z`). Mexer numa sem
+   * a outra faria todo lançamento digitado no dia 1º cair no mês anterior.
+   */
+  it("vai da meia-noite de São Paulo à meia-noite do mês seguinte", () => {
     const { de, ate } = intervaloDoPeriodo("2026-08");
-    expect(de.toISOString()).toBe("2026-08-01T00:00:00.000Z");
-    expect(ate.toISOString()).toBe("2026-09-01T00:00:00.000Z");
+    expect(de.toISOString()).toBe("2026-08-01T03:00:00.000Z");
+    expect(ate.toISOString()).toBe("2026-09-01T03:00:00.000Z");
   });
 
   it("vira o ANO corretamente em dezembro", () => {
-    // O erro clássico de `mes + 1` sem tratar dezembro: aqui o `Date.UTC` faz o
-    // rollover sozinho, e o teste existe para ninguém "otimizar" isso à mão.
+    // O erro clássico de `mes + 1` sem tratar dezembro. O `Date.UTC` fazia o
+    // rollover sozinho; com o recorte em São Paulo o caso é explícito no
+    // código, e é por isso que este teste ficou MAIS necessário, não menos.
     const { de, ate } = intervaloDoPeriodo("2026-12");
-    expect(de.toISOString()).toBe("2026-12-01T00:00:00.000Z");
-    expect(ate.toISOString()).toBe("2027-01-01T00:00:00.000Z");
+    expect(de.toISOString()).toBe("2026-12-01T03:00:00.000Z");
+    expect(ate.toISOString()).toBe("2027-01-01T03:00:00.000Z");
+  });
+
+  /**
+   * ☠️ O CRITÉRIO 3 DO SPRINT, e o caso que só o fuso resolve.
+   *
+   * A receita importada do Stripe carrega o INSTANTE real do pagamento — não é
+   * data digitada. Uma fatura paga às 22h do dia 31 (Brasília) tem `paidAt` já
+   * no dia 1º em UTC. Sob a janela antiga ela caía no mês SEGUINTE, e o mês que
+   * de fato recebeu o dinheiro aparecia menor.
+   */
+  it("uma receita paga às 22h do último dia cai no mês de SÃO PAULO", () => {
+    const pagoAs22hDoDia31 = new Date("2026-09-01T01:00:00.000Z");
+    const agosto = intervaloDoPeriodo("2026-08");
+    const setembro = intervaloDoPeriodo("2026-09");
+
+    expect(pagoAs22hDoDia31 >= agosto.de && pagoAs22hDoDia31 < agosto.ate).toBe(true);
+    expect(pagoAs22hDoDia31 >= setembro.de).toBe(false);
   });
 });
 
@@ -269,9 +297,24 @@ describe("DRE e DFC", () => {
    * DFC". É a razão de o modelo ter duas datas.
    */
   it("a mesma recarga cai em MESES DIFERENTES nos dois relatórios", () => {
+    /*
+     * ⚠️ AS DATAS VÊM DO HELPER, NÃO DE UM LITERAL — e a troca é a lição do
+     * B352 aplicada à fixture (17/08/2026).
+     *
+     * Antes: `competenceDate: new Date("2026-09-01T00:00:00.000Z")`, com o
+     * comentário "consumiu em setembro". Sob o recorte em São Paulo aquele
+     * instante é **31 de agosto às 21h**, então o teste passou a reprovar — não
+     * por regressão, mas porque a fixture codificava a convenção de gravação
+     * ANTIGA. Fixture escrita a partir da crença do código é como uma suíte
+     * inteira concorda com o defeito.
+     *
+     * Escrever "o dia que a pessoa digitou" e deixar a conversão para a mesma
+     * função que a produção usa torna o teste imune à representação — que é o
+     * ponto de ter uma fonte única de conversão.
+     */
     const recarga = lanc({
-      cashDate: new Date("2026-08-13T00:00:00.000Z"), // pagou em agosto
-      competenceDate: new Date("2026-09-01T00:00:00.000Z"), // consumiu em setembro
+      cashDate: inicioDoDiaNoFusoDoNegocio("2026-08-13"), // pagou em agosto
+      competenceDate: inicioDoDiaNoFusoDoNegocio("2026-09-01"), // consumiu em setembro
     });
 
     // Caixa: aparece em AGOSTO e não em setembro.

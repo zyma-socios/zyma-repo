@@ -1,6 +1,7 @@
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { paraCampoDataHora } from "@repo/contracts";
 
 /**
  * O EDITOR DE AVISO MONTADO — `avisos/_components/announcement-editor.tsx`.
@@ -116,10 +117,19 @@ async function salvar() {
   });
 }
 
-/** `datetime-local` no formato que o input entende, deslocado do agora. */
+/**
+ * `datetime-local` no formato que o input entende, deslocado do agora.
+ *
+ * ⚠️ USA A MESMA RÉGUA DO COMPONENTE (São Paulo), e passou a usar em 17/08/2026
+ * junto com o conserto do B54. Antes ela montava a string com
+ * `getTimezoneOffset()` — o fuso do NAVEGADOR — enquanto o editor agora lê a
+ * parede como São Paulo. Nesta máquina os dois coincidem e nada aparecia;
+ * conferido sob `TZ=UTC` que a suíte ainda passava, então não havia defeito
+ * ativo. Mas duas réguas para a mesma string é como o B54 nasceu, e um teste
+ * com janela curta (`emMinutos(5)`) quebraria só no CI.
+ */
 function emMinutos(min: number): string {
-  const d = new Date(Date.now() + min * 60_000);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  return paraCampoDataHora(new Date(Date.now() + min * 60_000));
 }
 
 /** Abre "Novo aviso" e espera o diálogo montar. */

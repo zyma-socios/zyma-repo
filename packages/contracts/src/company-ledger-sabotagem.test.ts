@@ -215,22 +215,44 @@ describe("sabotagem do período", () => {
     expect(PeriodoSchema.safeParse("2026-08").success).toBe(true);
   });
 
-  it("o remapeamento que o schema barra continua real na aritmética (B174)", () => {
-    // A prova de que a regra é da linguagem: a aritmética pura não valida nada.
-    expect(intervaloDoPeriodo("0050-03").de.toISOString()).toBe("1950-03-01T00:00:00.000Z");
+  /**
+   * ☠️ ESTES DOIS CASOS FORAM VIRADOS EM 17/08/2026 (D77), e a virada é a
+   * notícia — não um detalhe de migração.
+   *
+   * Eles afirmavam o comportamento do `Date.UTC`, que **nunca recusa nada**:
+   * `"0050-03"` virava março de **1950** (a linguagem remapeia ano de dois
+   * dígitos) e `"2026-13"` rolava para janeiro de 2027. Estavam escritos como
+   * LEMBRETE — "a aritmética é pura, quem valida é o schema na borda" —, e o
+   * B174 nasceu justamente de uma action que era borda e não tinha a guarda.
+   *
+   * Com `date-fns-tz` esses valores não produzem mais uma janela plausível, e
+   * `inicioDoDiaNoFusoDoNegocio` passou a **LANÇAR** em vez de devolver
+   * `Invalid Date` — o porquê está no docblock de `garantirInstanteValido`.
+   * Resumo: janela de relatório de dinheiro que não dá para calcular não tem
+   * resposta correta para devolver, e falhar longe da causa é o mesmo defeito
+   * adiado.
+   *
+   * ⚠️ A LIÇÃO DO B130/B174 NÃO FOI REVOGADA, ela foi REFORÇADA: a validação na
+   * borda continua obrigatória (`PeriodoSchema` nos dois call-sites reais), e
+   * agora quem esquecer descobre na hora, com o valor ofensor na mensagem, em
+   * vez de receber um relatório de 1950 com cara de normal.
+   */
+  it("ano que a linguagem remapeava agora é RECUSADO, não vira 1950 (B174)", () => {
+    expect(() => intervaloDoPeriodo("0050-03")).toThrow(RangeError);
+    // A mensagem carrega o valor ofensor — é o que torna o erro acionável.
+    expect(() => intervaloDoPeriodo("0050-03")).toThrow(/"0050-03"/);
   });
 
-  it("e o transbordo que o schema agora barra continua real na aritmética (B130)", () => {
-    /*
-     * ⚠️ O CONSERTO FICOU NO SCHEMA, e este teste documenta POR QUE ele
-     * precisava existir lá. `intervaloDoPeriodo` continua transbordando em
-     * silêncio se receber `2026-13` — o `Date.UTC` não reclama, ele rola para
-     * janeiro de 2027. A função é aritmética pura e não valida; quem valida é
-     * o `PeriodoSchema`, na borda. Se alguém um dia chamar a aritmética sem
-     * passar pelo schema, o transbordo volta — e é isso que esta linha lembra.
-     */
-    expect(intervaloDoPeriodo("2026-13").de.toISOString()).toBe("2027-01-01T00:00:00.000Z");
-    expect(intervaloDoPeriodo("2026-00").de.toISOString()).toBe("2025-12-01T00:00:00.000Z");
+  it("e o transbordo de mês também é recusado, em vez de rolar em silêncio (B130)", () => {
+    expect(() => intervaloDoPeriodo("2026-13")).toThrow(RangeError);
+    expect(() => intervaloDoPeriodo("2026-00")).toThrow(RangeError);
+  });
+
+  it("o período VÁLIDO continua passando — a recusa não pegou geral", () => {
+    // A trava contra "consertei recusando tudo", que é o modo de errar mais
+    // barato depois de uma mudança dessas.
+    expect(() => intervaloDoPeriodo("2026-08")).not.toThrow();
+    expect(intervaloDoPeriodo("2026-08").de.toISOString()).toBe("2026-08-01T03:00:00.000Z");
   });
 
   it("a janela é semiaberta: o primeiro instante entra, o do mês seguinte não", () => {

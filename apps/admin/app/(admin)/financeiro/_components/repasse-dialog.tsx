@@ -3,7 +3,7 @@
 import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Users } from "lucide-react";
-import { centavosDeTexto } from "@repo/contracts";
+import { centavosDeTexto, inicioDoDiaNoFusoDoNegocio } from "@repo/contracts";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import {
@@ -128,7 +128,11 @@ export function RepasseDialog() {
       const r = await registrarRepasseAction({
         partner: socio.trim(),
         amountCents: centavos,
-        paidAt: `${data}T00:00:00.000Z`,
+        // A data digitada vira o instante da meia-noite dela em São Paulo, e
+        // não em UTC (D77) — a mesma virada do `isoDoDia` do lançamento. Os
+        // dois diálogos gravavam `T00:00:00.000Z` e a janela do relatório
+        // recortava em UTC; as duas metades mudaram no mesmo passo.
+        paidAt: inicioDoDiaNoFusoDoNegocio(data).toISOString(),
         note: nota.trim() || undefined,
       });
       if (r.ok) {

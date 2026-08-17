@@ -9,6 +9,7 @@ import {
   LEDGER_CATEGORY_LABEL,
   LedgerCategorySchema,
   centavosDeTexto,
+  inicioDoDiaNoFusoDoNegocio,
   type LedgerCategory,
 } from "@repo/contracts";
 import { Alert, AlertDescription } from "@repo/ui/alert";
@@ -69,8 +70,21 @@ function hojeEmSaoPaulo(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
 
-/** `AAAA-MM-DD` do `<input type="date">` vira ISO em UTC, sem surpresa de fuso. */
-const isoDoDia = (dia: string) => `${dia}T00:00:00.000Z`;
+/**
+ * `AAAA-MM-DD` do `<input type="date">` vira o INSTANTE da meia-noite daquele
+ * dia **em São Paulo** (D77).
+ *
+ * ⚠️ ATÉ 17/08/2026 ERA `${dia}T00:00:00.000Z` — meia-noite em UTC —, e o
+ * comentário dizia "sem surpresa de fuso". Não havia surpresa porque a JANELA
+ * do relatório também recortava em UTC: as duas metades erradas na mesma
+ * direção, fechando por coincidência. A D77 virou as duas no mesmo passo, e é
+ * por isso que esta linha não podia mudar sozinha — trocar só a janela faria
+ * todo lançamento digitado no dia 1º cair no mês anterior.
+ *
+ * O que a pessoa digita é o dia que a NOTA FISCAL diz. O que vai para o banco
+ * passa a ser a fronteira daquele dia no fuso em que a empresa opera.
+ */
+const isoDoDia = (dia: string) => inicioDoDiaNoFusoDoNegocio(dia).toISOString();
 
 type Campo = "valor" | "caixa" | "competencia";
 

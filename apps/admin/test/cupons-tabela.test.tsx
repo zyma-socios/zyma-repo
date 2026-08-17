@@ -134,10 +134,15 @@ describe("os três avisos silenciosos — em TEXTO, nunca só em cor", () => {
      * formatador sem `timeZone` mostraria o DIA SEGUINTE (o B9 do `apps/web`,
      * que já carimbou hora errada em documento assinado uma vez). A data que a
      * pessoa escolheu é a que tem que aparecer.
+     *
+     * ⚠️ A fixture está na forma Z desde 17/08/2026 (D77) — é o que
+     * `.toISOString()` do `fimDoDiaNoFusoDoNegocio` produz. Antes ela trazia o
+     * offset `-03:00` escrito na string, que descrevia a gravação ANTIGA do
+     * `coupon-editor`. Mesmo instante, outra grafia.
      */
     render(
       <CouponsTable
-        rows={[linha({ validoAte: "2026-01-01T23:59:59.000-03:00" })]}
+        rows={[linha({ validoAte: "2026-01-02T02:59:59.000Z" })]}
         agora={AGORA}
       />,
     );
