@@ -3,7 +3,11 @@
 import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Landmark } from "lucide-react";
-import { META_MESES_PADRAO, centavosDeTexto } from "@repo/contracts";
+import {
+  META_MESES_PADRAO,
+  centavosDeTexto,
+  inicioDoDiaNoFusoDoNegocio,
+} from "@repo/contracts";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import {
@@ -157,7 +161,30 @@ export function SaldoDialog({ metaAtual }: { metaAtual?: number }) {
     startTransition(async () => {
       const r = await informarSaldoAction({
         amountCents: centavos,
-        observedAt: `${data}T12:00:00.000Z`,
+        /*
+         * ☠️ ERA `${data}T12:00:00.000Z`, E ISSO ERA O B355 — nove horas por dia
+         * em que este formulário recusava o próprio valor padrão.
+         *
+         * O campo nasce preenchido com `hojeEmSaoPaulo()`. A gravação carimbava
+         * MEIO-DIA EM UTC — um número escolhido à mão, sem relação com o fuso.
+         * E `informarSaldoAction` recusa `observedAt > Date.now()`, porque
+         * extrato datado no futuro vira "o mais recente" para sempre (não há
+         * `DELETE` no GRANT).
+         *
+         * As duas coisas juntas: às 06h de São Paulo (09:00Z), o campo trazia
+         * hoje, a gravação virava 12:00Z, e `12:00Z > 09:00Z` → *"A data do
+         * saldo está no futuro"*. Das 00:00 às 09:00, todo dia, informar o saldo
+         * de HOJE era impossível — com a mensagem culpando quem digitou.
+         *
+         * Agora é a fronteira do dia em São Paulo, a mesma régua do
+         * `lancamento-dialog` e do `repasse-dialog` (D77). Meia-noite de hoje
+         * nunca é maior que agora.
+         *
+         * ⚠️ Achado pelo `evaluator` do sprint 2 — não pela varredura do
+         * inventário e não pela trava `check-fuso.mjs`, que não vê esta forma
+         * (sem offset literal, sem `Date.UTC`, sem `getTimezoneOffset`).
+         */
+        observedAt: inicioDoDiaNoFusoDoNegocio(data).toISOString(),
         metaMeses: metaNum,
         note: nota.trim() || undefined,
       });

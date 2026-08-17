@@ -148,6 +148,29 @@ const PROIBIDOS = [
     dica: "o `-03:00` escrito na string é o `coupon-editor` antigo. Use `fimDoDiaNoFusoDoNegocio`.",
     re: /\d{2}:\d{2}(:\d{2})?(\.\d+)?[-+]0[0-9]:\d{2}/,
   },
+  {
+    nome: "hora fixa colada numa data digitada (`${dia}T…Z`)",
+    dica: "carimbar hora à mão numa data de campo é o B355. Use `inicioDoDiaNoFusoDoNegocio`/`fimDoDiaNoFusoDoNegocio`.",
+    /*
+     * ☠️ ESTE PADRÃO FOI ACRESCENTADO EM 17/08/2026 PORQUE A TRAVA NÃO VIU O B355.
+     *
+     * `saldo-dialog.tsx` gravava `` `${data}T12:00:00.000Z` ``, e nenhum dos
+     * quatro padrões anteriores casava: não tem offset literal (é `Z`), não tem
+     * `Date.UTC`, não tem `getTimezoneOffset`. O resultado é que informar o
+     * saldo de HOJE entre 00:00 e 09:00 de São Paulo era recusado — nove horas
+     * por dia, e a trava do sprint que existe para eliminar essa classe passou
+     * ao lado.
+     *
+     * A lição não é sobre datas: **eu escrevi a trava mirando as formas que já
+     * conhecia.** Um template com hora fixa colada a uma variável é a quinta
+     * forma, e ela é a mais fácil de escrever sem perceber.
+     *
+     * A mira é template literal (`${…}` seguido de `T` + hora + `Z`), não string
+     * inteira — `"2026-08-01T00:00:00.000Z"` constante é fixture de teste e
+     * continua livre.
+     */
+    re: /\$\{[^}]+\}T\d{2}:\d{2}(:\d{2})?(\.\d+)?Z/,
+  },
 ];
 
 function* arquivos(dir) {
