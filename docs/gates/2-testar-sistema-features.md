@@ -26,7 +26,7 @@
 | 6 | Editor de avisos e tabela mostram o MESMO horário | `avisos-fuso-editor-vs-tabela.test.tsx` — as DUAS telas, sob `TZ=UTC` | 🟢 (§7) |
 | 7 | Com caixa de altura limitada, a altura do documento acompanha o conteúdo | **medido no NAVEGADOR** — §2 | 🟢 |
 | 8 | Não sobra aritmética de fuso à mão, com allowlist nomeada | `scripts/check-fuso.mjs`, ligado ao `lint` da raiz | 🟢 |
-| 9 | `date-fns-tz` é a única fonte de conversão | 🟡 **com ressalva** — §3 | 🟡 |
+| 9 | O fuso do DINHEIRO tem fonte única (**critério reescrito**, §8) | `check-fuso.mjs` + `equivalencia-com-contracts.test.ts` | 🟢 sob o texto novo |
 
 ### 1.1 As duas metades, e por que cada uma precisou da própria trava
 
@@ -109,9 +109,9 @@ Ele **não migra**, e o motivo está escrito na allowlist da trava e no B353:
   que não existe (buraco de horário de verão) — semântica que `date-fns-tz`
   trata diferente. É mudança de comportamento no caminho clínico.
 
-Por isso o **critério 9 fica 🟡**: a letra dele ("nenhum arquivo reimplementa")
-não está cumprida, a razão está. Registrado como **B353**, com a pergunta
-explícita para o dono: vale um sprint próprio?
+Por isso o critério 9 ficava 🟡 na 1ª rodada: a letra ("nenhum arquivo
+reimplementa") não estava cumprida, a razão sim. **O dono decidiu em 17/08
+reescrever o critério** — ver §8, e a natureza da prova que isso produz.
 
 ---
 
@@ -212,3 +212,39 @@ cegaria estes testes para os quatro padrões para sempre (é a crítica F5 do
 | F6 | `repasse-dialog` sem guarda | segue — o `saldo` e o `lançamento` têm |
 | F7 | `AGENTS.md` sem commit | **corrigido** |
 | F8 | B354 reproduziu 1 em 2, não 1 em 4 | registrado no B354 |
+
+
+---
+
+## 8. ⚠️ O critério 9 foi REESCRITO, e isso enfraquece a prova de propósito
+
+**Decisão do dono em 17/08/2026**, depois de ler a medição. O texto original
+fica preservado na SPEC (`criterio_9_reescrito.texto_original`) para a
+comparação ser possível.
+
+| | |
+|---|---|
+| **Antes** | "`date-fns-tz` é a única fonte de conversão; nenhum arquivo reimplementa" |
+| **Depois** | "o fuso do **DINHEIRO** tem fonte única", com o módulo da clínica fora do escopo e a equivalência **provada por teste** |
+
+⚠️ **A regra 3 do AGENTS.md é explícita**: critério escrito DEPOIS da
+implementação é prova mais fraca — descreve o que foi feito, não o que era
+preciso. O `evaluator` deve tratá-lo como tal, e este parágrafo existe para que
+ele não precise descobrir sozinho.
+
+**O que justifica a reescrita**, e não é argumento — é medição: o critério
+original foi escrito sem que `packages/core/src/time/sao-paulo.ts` fosse
+conhecido (não está no `inventario_do_fuso`; foi a trava do critério 8 que o
+achou). A letra proibia o que a D77 nunca quis proibir: a razão dela é não
+carregar offset escrito à mão, e aquele módulo não tem nenhum.
+
+**A dispensa é travada, não confiada**:
+`packages/core/src/time/equivalencia-com-contracts.test.ts` compara as duas
+implementações instante a instante — **3780 comparações, 1 divergência**. A
+única é a meia-noite de 15/10/2017, o dia em que o horário de verão começou e
+aquela hora não existiu: o módulo à mão devolve `null`, o novo inventa `02:00Z`.
+☠️ **O código antigo é o mais cuidadoso dos dois.**
+
+**O que a reescrita NÃO dispensa**: a migração segue desejável e aberta no
+**B353**. E se o horário de verão voltar, a divergência deixa de ser teórica —
+o lado do dinheiro passaria a aceitar em silêncio uma meia-noite inexistente.
