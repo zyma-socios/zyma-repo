@@ -29,6 +29,7 @@ import { diaNoFusoDoNegocio, inicioDoDiaNoFusoDoNegocio } from "@repo/contracts"
 
 const enviados: { competenceDate?: string; cashDate?: string }[] = [];
 const saldosEnviados: { observedAt?: string }[] = [];
+const repassesEnviados: { paidAt?: string }[] = [];
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
@@ -41,17 +42,23 @@ vi.mock("@/lib/actions/finance", () => ({
     saldosEnviados.push(input);
     return { ok: true, data: { balanceId: "s1" } };
   },
+  registrarRepasseAction: async (input: { paidAt?: string }) => {
+    repassesEnviados.push(input);
+    return { ok: true, data: { payoutId: "p1" } };
+  },
 }));
 
 const { LancamentoDialog } = await import(
   "@/app/(admin)/financeiro/_components/lancamento-dialog"
 );
 const { SaldoDialog } = await import("@/app/(admin)/financeiro/_components/saldo-dialog");
+const { RepasseDialog } = await import("@/app/(admin)/financeiro/_components/repasse-dialog");
 
 afterEach(() => {
   cleanup();
   enviados.length = 0;
   saldosEnviados.length = 0;
+  repassesEnviados.length = 0;
 });
 
 /** Abre o diálogo e preenche o mínimo que o formulário exige. */
@@ -154,6 +161,41 @@ describe("B355 — a gravação do saldo nunca cai no futuro", () => {
     for (const dia of ["2026-08-01", "2026-08-17", "2026-12-31"]) {
       expect(diaNoFusoDoNegocio(inicioDoDiaNoFusoDoNegocio(dia))).toBe(dia);
     }
+  });
+});
+
+/* ── N2: o repasse, que estava migrado SEM GUARDA ─────────────────────────── */
+
+/**
+ * ☠️ ACHADO N2 DO `evaluator` (2ª rodada): revertendo só o `paidAt` do
+ * `repasse-dialog`, a suíte inteira do admin ficava VERDE — 1197 testes.
+ *
+ * ⚠️ E eu havia declarado no gate que este era o ÚNICO ponto sem guarda. Eram
+ * três (`repasse-dialog`, `coupon-editor`, `saoPauloMonthStartUtc`). Declarar
+ * uma lacuna pela metade é pior que não declarar: parece que alguém contou.
+ */
+describe("N2 — o repasse grava a meia-noite de São Paulo", () => {
+  it("a data digitada chega à action como `T03:00:00.000Z`", async () => {
+    const user = userEvent.setup();
+    render(<RepasseDialog />);
+    // O gatilho é "Repasse" e o submit é "Registrar" — decisão de copy do
+    // próprio componente, registrada no docblock dele.
+    await user.click(screen.getByRole("button", { name: /^Repasse$/ }));
+
+    await user.type(await screen.findByLabelText(/sócio/i), "Eduardo");
+
+    const valor = screen.getByLabelText(/valor/i);
+    await user.clear(valor);
+    await user.type(valor, "3.000,00");
+
+    const data = screen.getByLabelText(/data do repasse/i);
+    await user.clear(data);
+    await user.type(data, "2026-08-10");
+
+    await user.click(screen.getByRole("button", { name: /^Registrar$/ }));
+
+    expect(repassesEnviados).toHaveLength(1);
+    expect(repassesEnviados[0]?.paidAt).toBe("2026-08-10T03:00:00.000Z");
   });
 });
 

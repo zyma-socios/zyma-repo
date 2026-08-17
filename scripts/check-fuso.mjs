@@ -152,24 +152,38 @@ const PROIBIDOS = [
     nome: "hora fixa colada numa data digitada (`${dia}T…Z`)",
     dica: "carimbar hora à mão numa data de campo é o B355. Use `inicioDoDiaNoFusoDoNegocio`/`fimDoDiaNoFusoDoNegocio`.",
     /*
-     * ☠️ ESTE PADRÃO FOI ACRESCENTADO EM 17/08/2026 PORQUE A TRAVA NÃO VIU O B355.
+     * ☠️ ESTE PADRÃO NASCEU EM 17/08/2026 PORQUE A TRAVA NÃO VIU O B355 — E FOI
+     * AMPLIADO NO MESMO DIA PORQUE A PRIMEIRA VERSÃO DELE TAMBÉM ERA ESTREITA.
      *
      * `saldo-dialog.tsx` gravava `` `${data}T12:00:00.000Z` ``, e nenhum dos
      * quatro padrões anteriores casava: não tem offset literal (é `Z`), não tem
-     * `Date.UTC`, não tem `getTimezoneOffset`. O resultado é que informar o
-     * saldo de HOJE entre 00:00 e 09:00 de São Paulo era recusado — nove horas
-     * por dia, e a trava do sprint que existe para eliminar essa classe passou
-     * ao lado.
+     * `Date.UTC`, não tem `getTimezoneOffset`. Resultado: informar o saldo de
+     * HOJE entre 00:00 e 09:00 de São Paulo era recusado, nove horas por dia, e
+     * a trava do sprint que existe para eliminar essa classe passou ao lado.
      *
-     * A lição não é sobre datas: **eu escrevi a trava mirando as formas que já
-     * conhecia.** Um template com hora fixa colada a uma variável é a quinta
-     * forma, e ela é a mais fácil de escrever sem perceber.
+     * ⚠️ E A PRIMEIRA CORREÇÃO MIROU SÓ O TEMPLATE LITERAL. O `evaluator`
+     * (achado N3) mostrou que `data + "T00:00:00.000Z"` — **mesma semântica,
+     * mesmo defeito, outra grafia** — passava reto. Ele mutou o `repasse-dialog`
+     * e o `coupon-editor` assim, sem nenhum sinal.
      *
-     * A mira é template literal (`${…}` seguido de `T` + hora + `Z`), não string
-     * inteira — `"2026-08-01T00:00:00.000Z"` constante é fixture de teste e
-     * continua livre.
+     * A lição, duas vezes seguidas: **eu escrevo a trava mirando as formas que
+     * já vi.**
+     *
+     * ⚠️ E A TERCEIRA TENTATIVA TAMBÉM ERROU — para o outro lado. Mirar só o
+     * sufixo (`"T00:00:00.000Z"` em qualquer lugar) reprovou o NOME de um teste
+     * que legitimamente cita o formato esperado. Trava que grita no certo é
+     * trava que alguém desliga, e essa lição já apareceu três vezes neste
+     * mesmo arquivo.
+     *
+     * A mira que ficou é o ATO DE COLAR, não o texto: ou o sufixo vem dentro de
+     * um template com interpolação, ou vem depois de um `+`. As duas são "estou
+     * grudando uma hora fixa numa data"; nenhuma outra escrita é.
+     *
+     * ⚠️ Assim ficam livres, de propósito: data completa em fixture
+     * (`"2026-08-01T00:00:00.000Z"`), nome de teste que cita o formato, e
+     * asserção que compara contra o valor esperado.
      */
-    re: /\$\{[^}]+\}T\d{2}:\d{2}(:\d{2})?(\.\d+)?Z/,
+    re: /\$\{[^}]+\}T\d{2}:\d{2}(:\d{2})?(\.\d+)?Z|\+\s*["'`]T\d{2}:\d{2}(:\d{2})?(\.\d+)?Z["'`]/,
   },
 ];
 

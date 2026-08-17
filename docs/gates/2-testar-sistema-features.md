@@ -159,9 +159,9 @@ Alinhado à mesma régua.
 | Pacote | Antes | Depois |
 |---|---|---|
 | `@repo/contracts` | 475 | **488** |
-| `admin` | 1184 | **1190** |
+| `admin` | 1184 | **1204** |
 | `web` | 458 (+6 skipped) | 458 (+6 skipped) |
-| `@repo/core` | 565 | 565 |
+| `@repo/core` | 565 | **573** |
 
 `check-types` e `lint` verdes nos seis pacotes. `scripts/check-fuso.mjs` verde
 (6 exceções nomeadas). Todos os arquivos de teste **carregando** — conferido por
@@ -208,8 +208,11 @@ cegaria estes testes para os quatro padrões para sempre (é a crítica F5 do
 |---|---|---|
 | F2 | **B355** — `saldo-dialog` gravava `${data}T12:00:00.000Z`; informar o saldo de HOJE entre 00:00 e 09:00 de São Paulo era recusado. Nove horas por dia | **corrigido**, com teste que entra pelo formulário |
 | F4 | "140 call-sites em 16 arquivos" não reproduz — são **11 arquivos e ~30 invocações** | **corrigido nos 4 lugares** |
-| F5 | A trava é mais frouxa e mais grosseira do que declara | **parcialmente**: o padrão do B355 entrou; os buracos do `Date.UTC(…, 3)` e do `3 * 3600 * 1000` seguem declarados |
-| F6 | `repasse-dialog` sem guarda | segue — o `saldo` e o `lançamento` têm |
+| F5 | A trava é mais frouxa e mais grosseira do que declara | **parcialmente**: o padrão do B355 entrou e foi AMPLIADO para pegar concatenação (N3); os buracos do `Date.UTC(…, 3)` e do `3 * 3600 * 1000` seguem declarados no script |
+| F6 / N2 | **eram TRÊS pontos sem guarda, não um** (`repasse-dialog`, `coupon-editor`, `saoPauloMonthStartUtc`) | **fechados** — ver §9 |
+| N1 | trava que AFIRMA o defeito no `equivalencia-com-contracts.test.ts` | **corrigida** — o teste aceita o conserto em vez de barrá-lo |
+| N3 | a trava cai com concatenação de string | **fechado** — a mira passou a ser o ATO DE COLAR (`${}` ou `+`), não o texto |
+| N5 | esta tabela de suítes estava desatualizada | **corrigida** nesta linha |
 | F7 | `AGENTS.md` sem commit | **corrigido** |
 | F8 | B354 reproduziu 1 em 2, não 1 em 4 | registrado no B354 |
 
@@ -246,3 +249,49 @@ implementações instante a instante — a varredura passa por **todos os dias d
 **O que a reescrita NÃO dispensa**: a migração segue desejável e aberta no
 **B353**. E se o horário de verão voltar, a divergência deixa de ser teórica —
 o lado do dinheiro passaria a aceitar em silêncio uma meia-noite inexistente.
+
+
+---
+
+## 9. ⚠️ N2 — eram TRÊS pontos sem guarda, e eu declarei UM
+
+O `evaluator` mutou os sete pontos do `inventario_do_fuso`, um a um. Cinco
+reprovavam. **Três reverteram com 1197 testes verdes**: `repasse-dialog`,
+`coupon-editor` e `saoPauloMonthStartUtc`.
+
+Eu havia escrito no §6 que era só o `repasse-dialog`. **Declarar uma lacuna pela
+metade é pior que não declarar** — dá a impressão de que alguém contou.
+
+| Ponto | Guarda que passou a existir | Mutação reprova? |
+|---|---|---|
+| `repasse-dialog` (`paidAt`) | `financeiro-gravacao-fuso.test.tsx`, entra pelo formulário | ✅ `'…T00:00:00.000Z' to be '…T03:00:00.000Z'` |
+| `coupon-editor` (`redeemBy`) | `cupons-editor.test.tsx`, 2 casos | ✅ `'2026-12-31T23:59:59.000Z' to be '2027-01-01T02:59:59.000Z'` |
+| `saoPauloMonthStartUtc` | `fuso-pontos-sem-guarda.test.ts` | ⚠️ **NÃO, e não dá** — §9.1 |
+
+### 9.1 O ponto que não tem teste possível, e por que isso é honesto
+
+Somar 3h à mão e perguntar ao banco de fusos dão **exatamente o mesmo instante**
+para qualquer data de 2019 em diante — o Brasil aboliu o horário de verão naquele
+ano. A migração do `saoPauloMonthStartUtc` foi um **no-op comportamental** para
+toda data que o produto vai usar.
+
+Só uma data pré-2019 distinguiria as duas, e o dono foi explícito: horário de
+verão *"não é algo que está implementado mais no Brasil"*. Escrever um teste que
+só falha em 2018 é inventar cobertura para um caso que não acontece.
+
+O que o teste guarda, então, é a regressão **real**: alguém trocar por
+`Date.UTC(y, m-1, 1)` **sem hora**, que joga a fronteira do mês três horas para
+trás. Essa é pega. Quem garante a régua única no ponto indistinguível é a trava,
+não o teste — e a distinção está escrita no arquivo em vez de subentendida.
+
+### 9.2 A trava errou TRÊS vezes de calibragem, no mesmo sprint
+
+1. offset em ms: `\d+ * 60 * 60 * 1000` → 24 falsos positivos (duração ≠ offset);
+2. `Date.UTC` com hora → 4 falsos positivos (fixture ≠ ancoragem);
+3. o padrão do B355 → primeiro só template (deixava concatenação passar), depois
+   sufixo solto (reprovou o **nome de um teste** que cita o formato). A mira que
+   ficou é o **ato de colar**: `${…}T…Z` ou `+ "T…Z"`.
+
+A lição, escrita no próprio script: **eu miro a trava nas formas que já vi.** Ela
+não substitui prova de comportamento — cobre a grafia, e a grafia é o que muda
+primeiro.

@@ -982,3 +982,47 @@ describe("a confirmação de sucesso", () => {
     await waitFor(() => expect(screen.queryByText(/Cupom PROMO10 criado/)).toBeNull());
   });
 });
+
+/* ── N2: o `redeemBy`, que estava migrado SEM GUARDA ──────────────────────── */
+
+/**
+ * ☠️ ACHADO N2 DO `evaluator` (2ª rodada do sprint 2 da SPEC-PRE-PENTEST):
+ * revertendo só o `fimDoDiaEmSaoPaulo` deste editor, a suíte inteira do admin
+ * ficava VERDE — 1197 testes. Código certo, escopo declarado, zero guarda.
+ *
+ * O campo é "Válido até" e a promessa da tela é *"o dia 31 inteiro"* — então o
+ * instante gravado é o ÚLTIMO segundo daquele dia **em São Paulo**, não em UTC.
+ * Antes da D77 o offset `-03:00` estava escrito dentro da string; hoje quem
+ * responde é `fimDoDiaNoFusoDoNegocio`.
+ *
+ * ⚠️ E a trava `check-fuso.mjs` não pegava isto por concatenação (achado N3),
+ * então prova de comportamento é o que sobra — e é o que vale.
+ */
+describe("N2 — o `Válido até` grava o fim do dia em São Paulo", () => {
+  it("31/12 vira `2027-01-01T02:59:59.000Z` — o último segundo do dia 31 em SP", async () => {
+    abrir();
+    preencher({ codigo: "FIMDEANO", validade: "2026-12-31" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
+    confirmar();
+
+    await waitFor(() => expect(h.chamadas).toHaveLength(1));
+    /*
+     * 23:59:59 de 31/12 em São Paulo = 02:59:59 de 1º/01 em UTC. O dia VIRA na
+     * representação, e é por isso que o valor parece de outro ano — a data que
+     * a pessoa escolheu continua sendo 31/12 no fuso dela.
+     */
+    expect(h.chamadas[0]?.redeemBy).toBe("2027-01-01T02:59:59.000Z");
+  });
+
+  it("em branco continua sendo sem prazo — a ausência não virou uma data", async () => {
+    abrir();
+    preencher({ codigo: "SEMPRAZO", validade: "" });
+    irParaConfirmacao();
+    await waitFor(() => expect(screen.getByText(/Confirme o cupom/)).toBeTruthy());
+    confirmar();
+
+    await waitFor(() => expect(h.chamadas).toHaveLength(1));
+    expect(h.chamadas[0]?.redeemBy ?? null).toBeNull();
+  });
+});
