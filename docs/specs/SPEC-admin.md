@@ -1,5 +1,26 @@
-# SPEC — Zyma Admin (`apps/admin`) · v0.1 · rascunho
+# SPEC — Zyma Admin (`apps/admin`) · v0.1 · **encerrada, superseded**
 > Fonte canônica: `docs/specs/SPEC-admin.json` · PRD: `docs/PRD-ADMIN.md`
+
+> ## ⚠️ NÃO USE ESTA SPEC COMO MODELO
+>
+> Ela foi **executada e encerrada** (7/7 `done` desde 25/07/2026), mas os
+> `gates` dos sprints estão **vazios** — é anterior à régua de gate por sprint
+> que o `AGENTS.md` (regra 2) passou a exigir.
+>
+> **Procurando um exemplo de como uma SPEC deste projeto se parece?** Abra
+> `SPEC-PRE-PENTEST.json` ou `SPEC-ADMIN-OPERACAO.json`: aquelas têm `gates`
+> por sprint, `acceptance_criteria` escritos **antes** do coder, e
+> `gates_resultado` apontando para relatório em `docs/gates/`.
+>
+> **Por que os gates ficam vazios:** preencher gate de sprint já encerrado é
+> inventar um controle que nunca rodou. A ausência é honesta; a lista
+> preenchida seria mentira.
+>
+> **Para o verificador:** `spec_audit.py` e `verificar_projeto.py` vão
+> continuar apontando "sprint sem gates" aqui. É esperado, está reconhecido,
+> e **não é dívida a pagar** — não abra bug e não "conserte".
+>
+> **Trabalho novo no painel** entra pela `SPEC-ADMIN-OPERACAO`, nunca aqui.
 
 ## Notas importantes
 

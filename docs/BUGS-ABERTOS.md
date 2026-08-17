@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-279 linhas no total · **27 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 250 fechadas.
+280 linhas no total · **28 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 250 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -23,15 +23,16 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B294 | 2026-08-14 | — | admin/actions/costs · mensagem de conflito | **regra do B124** (texto/nome que descreve o mundo errado) · **D70** | corrigi/` e PROÍBE `/mês seguinte/`, senão o conselho vencido volta sem acender nada |
 | B272 | 2026-08-14 | — | admin/custos + financeiro · alvo de toque | piso de 44px do projeto (**B153**) — *passa* na SC 2.5.8 (24px) da norma externa | **(a) e (b) corrigidos** — (b) fechado junto do B269 em `8f29521`: o botão de remover saiu de `size="sm"` (40px) para `size-11` = **44px** no celular (`editor-de-faixas.tsx:235`), e não rouba largura do preço porque a grade nova o pôs em coluna própria. Reconferido no rerun (B318). ⚠️ Fica `sm:size-9` = 36px no desktop, contra o `sm:h-10` = 40px de todos os outros botões do diálogo — divergência de ritmo, não de norma (passa folgado na SC 2.5.8), a alinhar junto do **B312** |
 | B213 | 2026-08-14 | — | processo dos gates · árvore compartilhada | AGENTS.md regra 2 · **B212** (o simétrico, aberto pelo `security-auditor` na mesma noite) | **aberto** — decisão de processo |
-| B119 | 2026-08-13 | — | admin/shell · altura do documento | SPEC-ADMIN-OPERACAO sprint 10 (10.3) | **aberto** — dono: `frontend-developer`. ⚠️ Enquanto estiver aberto, NÃO reintroduzir `max-h` na linha do tempo: o sintoma volta e volta parecendo bug do teto |
+| B119 | 2026-08-13 | — | admin/shell · altura do documento | SPEC-ADMIN-OPERACAO sprint 10 (10.3) | **NÃO REPRODUZ (17/08)** — ⚠️ **e "não reproduz" NÃO é "consertei": a causa do desaparecimento não foi encontrada, e isso é o que mais importa neste registro.** Medido no NAVEGADOR, em `next dev`, na tela original (`/clientes/[id]?tab=historico`), com o teto aplicado ao vivo pelo console — sem tocar no código, respeitando o aviso do próprio arquivo. Linha do tempo inflada por clonagem até passar dos 2976px do relato: **sem teto → documento 5669 · shell 5669 · caixa 3872 · sobra 0**; **com teto de 420px → documento 2218 · shell 2218 · caixa 420 · sobra 0**. A caixa encolheu 3452px e o documento encolheu 3451px (1px de arredondamento). O documento ACOMPANHA o container, que é exatamente o que o defeito negava. O passo que faltava também foi feito: os filhos DIRETOS do `body` são o shell mais scripts `display:none` e dois `absolute` de altura zero (`next-route-announcer`) — nada estica. E uma bancada à parte, com a folha compilada e o shell reproduzido fora do Next, deu `documento 720 = janela 720 = shell 720`: a estrutura do shell é inocente. **Entre 13/08 e 17/08 passaram sete commits pelo shell, pela ficha do cliente e pelo `globals.css`** (`f900974`, `8542b0c`, `3b16155`, `0496ebe` entre eles) — algum deles fechou isto de carona, e nenhum sabia. ⚠️ **Consequência prática**: o `max-h` da linha do tempo pode voltar, e o comentário do `timeline.tsx` foi atualizado para dizer isso. Mas a volta é **decisão do dono** — o teto saiu por escolha dele (rolagem mais longa em troca de tela sem defeito), e a medição só remove o impedimento técnico. ⚠️ **Risco residual declarado**: bug que some sem causa conhecida pode voltar sem aviso; se voltar, comece pelos números acima em vez de repetir a investigação do zero |
 | B83 | 2026-08-10 | — | admin/suspensão · reconciliação | SPEC-ADMIN-OPERACAO sprint 8 (8.3) · D61 | **(a) corrigido (11/08) · (b) ABERTO** — (a) o ramo de falha do Stripe grava `tenant.suspension_partial` com `etapa: "stripe"`, o `kind` do erro e `cobrancaPausada: "indeterminado"` — string, e não booleano, porque a informação que diria sim ou não é justamente a que se perdeu. Só nos `kind` em que a dúvida existe (`indisponivel`, `rate_limit`, `desconhecido`); `auth` e `invalid` são recusas ANTES de qualquer efeito e não geram linha. `metadata.etapa` entrou porque a literal da trilha é a mesma nos dois sentidos do meio-caminho (`"banco"` = pausou com certeza e não gravamos). A mensagem na tela deixou de afirmar "nada foi alterado" e passou a mandar conferir o Stripe. (b) segue aberto: é FEATURE (tela nova de reconciliação), não conserto — precisa de decisão de escopo |
 | B63 | 2026-08-07 | — | design system · `Select` aberto quebra `aria-hidden-focus` | SPEC-ADMIN-OPERACAO sprint 1 (componente) · medido no sprint 3 | **aberto** — dono: `frontend-developer` |
 | B60 | 2026-08-07 | — | admin/suporte · e-mail de resposta em produção | SPEC-ADMIN-OPERACAO sprint 3 (3.3) · SPEC-WEB-SITE 4.3 | **aberto** — dono: decisão do dono no GRANT (view `support_reply_recipient` × `GRANT SELECT ON "user"`, as duas saídas registradas em `grant-admin-write.sql`); o comportamento já está travado por teste |
 
-## 🔵 (14)
+## 🔵 (15)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B354 | 2026-08-17 | teste | admin/testes · `playbook.test.ts` falha por TEMPO sob carga | SPEC-PRE-PENTEST sprint 2 (observado no gate `testar-sistema:features`) | **aberto** — dono: `qa-tester` |
 | B353 | 2026-08-17 | dívida | contracts+core · DUAS implementações de conversão de fuso | SPEC-PRE-PENTEST sprint 2 (critério 9) · D77 | **aberto** — decisão do dono: vale um sprint próprio? |
 | B331 | 2026-08-15 | — | design system · `--border` sobre `--surface` (agrupamento visual) | SPEC-ADMIN-OPERACAO sprint 14 (gate `conserta-design-ruim`) · vale para **todo** card e todo `divide-border` do painel | **aberto** |
 | B328 | 2026-08-14 | — | processo · worktree vencido na árvore | higiene de busca de código — **não é achado de design** | **aberto** — dono: orquestração |
@@ -65,6 +66,7 @@ O combinado é `aberto` · `investigando` · `corrigido` · `verificado` · `blo
 - `parcialmente` — 2 linha(s), contadas como **aberto**
 - `resolvido` — 1 linha(s), contadas como **fechado**
 - `reaberto` — 1 linha(s), contadas como **aberto**
+- `não` — 1 linha(s), contadas como **aberto**
 - `403)` — 1 linha(s), contadas como **aberto**
 - `decidido` — 1 linha(s), contadas como **aberto**
 - `corrigi/` — 1 linha(s), contadas como **aberto**

@@ -1,10 +1,16 @@
 {
+  "aviso_de_leitura": {
+    "⚠️_NAO_USE_COMO_MODELO": "Esta SPEC foi EXECUTADA e está encerrada (7/7 `done` desde 25/07/2026), mas os `gates` dos sprints estão VAZIOS — ela é anterior à régua de gate por sprint que o AGENTS.md (regra 2) passou a exigir. Se você abriu este arquivo procurando um exemplo de como uma SPEC deste projeto se parece, FECHE e abra `SPEC-PRE-PENTEST.json` ou `SPEC-ADMIN-OPERACAO.json`: aquelas têm `gates` por sprint, `acceptance_criteria` escritos ANTES do coder, e `gates_resultado` com relatório em `docs/gates/`.",
+    "por_que_os_gates_ficam_vazios": "Preencher `gates` retroativamente em sprint que já fechou é inventar um controle que nunca rodou — o registro passaria a afirmar uma verificação que ninguém fez. A ausência é honesta; a lista preenchida seria mentira. Decisão registrada no `AGENTS.md`, seção Estado atual → 'Não repetir'.",
+    "o_que_ela_ainda_serve": "Referência HISTÓRICA do épico `apps/admin` (o que foi construído e por quê) e fonte dos contratos que aquele épico fixou. Foi SUPERSEDED pela `SPEC-ADMIN-OPERACAO.json` — trabalho novo no painel entra por lá, nunca aqui.",
+    "para_o_verificador": "`spec_audit.py` e o `verificar_projeto.py` vão continuar apontando 'sprint sem gates' neste arquivo. É esperado e não é dívida a pagar: o achado está reconhecido aqui e no AGENTS.md. Não abra bug e não 'conserte'."
+  },
   "meta": {
     "projeto": "Zyma Admin (apps/admin)",
     "versao": "0.1",
     "prd_ref": "docs/PRD-ADMIN.md",
-    "status": "rascunho",
-    "atualizado_em": "2026-07-25",
+    "status": "encerrada — superseded pela SPEC-ADMIN-OPERACAO",
+    "atualizado_em": "2026-08-17",
     "notas": [
       "Os 15 agents do dev-pack (dev-pack/agents/*.md) precisam ser copiados pra medicine/.claude/agents/ antes do Claude Code invocá-los automaticamente por description (cópia manual — o Write ficou bloqueado pra essa pasta nesta sessão). Os nomes usados em coder_agent_id/evaluator abaixo já são os nomes exatos desses agents: fullstack-developer, backend-developer, evaluator, security-auditor, qa-tester.",
       "Sprint 6 (US7, catálogo de planos + Stripe) é o ponto de maior risco financeiro do épico — o evaluator inclui security-auditor dedicado (OBRIGATÓRIO), não só ao final do épico inteiro (ver Restrições do PRD).",

@@ -1,8 +1,28 @@
-# SPEC — Correções do beta interno
+# SPEC — Correções do beta interno · **encerrada**
 
 > Espelho legível de `SPEC-CORRECOES-BETA.json` (fonte canônica, parseável por agentes).
 > Origem: `docs/TRIAGEM-BETA.md` (28/07/2026) + reunião Zyma de 27/07/2026.
 > Painel admin tem doc próprio: `docs/DESIGN-ADMIN.md`.
+
+> ## ⚠️ NÃO USE ESTA SPEC COMO MODELO
+>
+> Ela foi **executada no beta interno** e está encerrada (7/7 `done`), mas os
+> `gates` dos sprints estão **vazios** e o `progress` foi reconciliado
+> **retroativamente**, em 17/08/2026 — não sprint a sprint durante a execução.
+> **Não há relatório de evaluator por sprint aqui.**
+>
+> **Procurando um exemplo de como uma SPEC deste projeto se parece?** Abra
+> `SPEC-PRE-PENTEST.json` ou `SPEC-ADMIN-OPERACAO.json`.
+>
+> **Por que os gates ficam vazios:** preencher gate em sprint já encerrado é
+> inventar um controle que não rodou. A prova do que esta SPEC entregou é o
+> **log de bugs** (32 dos 33 B1–B33 fechados em `docs/BUGS.md`), não o gate.
+>
+> **Para o verificador:** `spec_audit.py` e `verificar_projeto.py` vão
+> continuar apontando "sprint sem gates" aqui. É esperado e **não é dívida a
+> pagar** — não abra bug e não "conserte". ⚠️ **Se** esta SPEC for retomada
+> (sprint voltando para `in_progress`), aí sim os `gates` entram — na
+> retomada, não antes.
 
 **Objetivo:** levar o beta de "os dois testadores não conseguem completar o roteiro" para "o roteiro de `docs/ROTEIRO-TESTE-DUDU-JV.md` roda ponta a ponta sem workaround".
 

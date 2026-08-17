@@ -1,0 +1,174 @@
+# Gate `testar-sistema:features` — Sprint 2 da **SPEC-PRE-PENTEST** (Fuso em São Paulo, e o vazio no fim da página)
+
+> ⚠️ Pasta compartilhada: `4-` a `15-` são da `SPEC-ADMIN-OPERACAO`. Este `2-` é
+> da `SPEC-PRE-PENTEST` — que também tem sprint 2, e é este.
+
+- **Data**: 2026-08-17
+- **Skill**: `testar-sistema`, passo 1 (features contra a SPEC)
+- **Árvore**: branch `fix/pre-pentest-s1-corridas-do-suporte`, sobre `7a7357b`
+- **Modo**: 🔴 full (risco `alto` declarado pela própria SPEC)
+- **Veredito**: 🟢 **PASSA** — os nove critérios exercitados, cada um com o lado
+  vermelho medido. **Dois achados novos** (§4) e **uma divergência da SPEC**
+  (§3), nenhum bloqueando.
+
+---
+
+## 1. Critério a critério
+
+| # | Critério (resumido) | Onde se roda | Resultado |
+|---|---|---|---|
+| 1 | Lançamento digitado no dia 1º aparece NESSE mês, no DRE e no DFC | `financeiro-acoes.test.ts` "critério 1" + `financeiro-gravacao-fuso.test.tsx` | 🟢 |
+| 2 | Lançamento no ÚLTIMO dia não vaza para o seguinte | idem, "critério 2" | 🟢 |
+| 3 | Receita do Stripe paga 21h–00h do último dia cai no mês de São Paulo | `financeiro-acoes.test.ts` "critério 3" + `company-ledger.test.ts` | 🟢 |
+| 4 | ☠️ B352 — consulta às 22h debita a franquia do mês CORRENTE | `packages/contracts/src/fuso.test.ts` (11 casos, `TZ` forçado) | 🟢 |
+| 5 | Numerador e denominador respondem ao MESMO mês, e é São Paulo | idem, "a régua do mês é uma só" | 🟢 |
+| 6 | Editor de avisos e tabela mostram o MESMO horário | `avisos-editor.test.tsx` + a régua única em `fuso.ts` | 🟢 |
+| 7 | Com caixa de altura limitada, a altura do documento acompanha o conteúdo | **medido no NAVEGADOR** — §2 | 🟢 |
+| 8 | Não sobra aritmética de fuso à mão, com allowlist nomeada | `scripts/check-fuso.mjs`, ligado ao `lint` da raiz | 🟢 |
+| 9 | `date-fns-tz` é a única fonte de conversão | 🟡 **com ressalva** — §3 | 🟡 |
+
+### 1.1 As duas metades, e por que cada uma precisou da própria trava
+
+A SPEC avisa que a janela e a gravação mudam no mesmo passo e que *"o teste tem
+de reprovar com só metade feita"*. **A primeira leva de testes não cumpria isso**,
+e a mutação é que mostrou:
+
+| Mutação | O que reprova |
+|---|---|
+| Só a JANELA volta para UTC (gravação nova fica) | 2 casos de `financeiro-acoes.test.ts` (critério 3 e a janela auditada) |
+| Só a GRAVAÇÃO volta para UTC (janela nova fica) | **nenhum**, na primeira leva — os testes de action semeiam o banco com o helper e nunca passam pelo diálogo |
+
+Por isso nasceu `apps/admin/test/financeiro-gravacao-fuso.test.tsx`: 3 casos que
+entram pelo formulário e afirmam o que chega à action. Refeita a mutação da
+gravação, **os 3 reprovam**. As duas metades agora têm guarda própria.
+
+---
+
+## 2. Critério 7 (B119) — medido no navegador, com sessão do dono
+
+O critério exige navegador porque o jsdom devolve zero em
+`getBoundingClientRect` (B127). O painel exige 2FA; **o dono autenticou e a
+medição foi feita na tela real** (`/clientes/[id]?tab=historico`, `next dev`).
+
+O teto de altura foi aplicado **ao vivo pelo console**, sem tocar no código —
+o `timeline.tsx` pede explicitamente que ninguém reintroduza `max-h` antes de
+fechar o B119, e reproduzir sem editar respeita isso.
+
+| Estado | documento | shell | caixa | **sobra** |
+|---|---|---|---|---|
+| Linha do tempo real, sem teto | 2136 | 2136 | 338 | **0** |
+| Mesma, com teto de 200px | 1998 | 1998 | 200 | **0** |
+| **Inflada** (30 seções clonadas), sem teto | 5669 | 5669 | 3872 | **0** |
+| **Inflada, com teto de 420px** | 2218 | 2218 | 420 | **0** |
+
+A caixa perdeu 3452px e o documento perdeu 3451px (1px de arredondamento). **O
+documento acompanha o container** — que é exatamente o que o defeito negava — e
+a medição foi feita a 5669px, bem além dos 2976px do relato original.
+
+O passo que o registro do bug dizia nunca ter sido feito também foi feito: os
+**filhos diretos do `body`** são o shell mais scripts `display:none` e dois
+`absolute` de altura zero (`next-route-announcer`). Nada estica.
+
+⚠️ **E "não reproduz" NÃO é "consertei".** A causa do desaparecimento não foi
+encontrada. Entre o registro (13/08) e a medição passaram sete commits pelo
+shell, pela ficha do cliente e pelo `globals.css`; algum fechou isto de carona.
+Bug que some sem causa conhecida pode voltar sem aviso — está escrito assim no
+`BUGS.md` e no `timeline.tsx`.
+
+### 2.1 Uma bancada que quase mentiu
+
+Antes da sessão autenticada, montei uma bancada fora do Next reproduzindo o
+shell com a folha compilada. A primeira medição deu **sobra 0** — e não valia
+nada: `max-h-[420px]` **não existe no CSS compilado**, porque o Tailwind v4 só
+gera classe que aparece no fonte, e essa classe não aparece em lugar nenhum do
+`apps/admin`. A condição do defeito estava ausente e eu teria concluído "não
+reproduz". Só apareceu porque conferi o `getComputedStyle` (`maxHeight: "none"`)
+antes de acreditar no número. Com o teto por estilo inline, a bancada deu
+`documento 720 = janela 720 = shell 720` — a estrutura do shell é inocente.
+
+---
+
+## 3. ⚠️ Divergência da SPEC, reportada (AGENTS, regra 1) — e o critério 9
+
+**O `inventario_do_fuso` está incompleto.** A D77 diz "migra tudo junto" e lista
+7 pontos. Existe um oitavo que ela não menciona:
+`packages/core/src/time/sao-paulo.ts` (+ `clinic-date.ts`), um módulo inteiro de
+conversão de fuso — **achado pela trava do critério 8, não pela leitura da
+spec**. Ou seja: a D77 foi decidida sem que ele fosse conhecido.
+
+Ele **não migra**, e o motivo está escrito na allowlist da trava e no B353:
+
+- é o fuso da **CLÍNICA** (`CLINIC_TIMEZONE`), outro domínio, previsto virar
+  coluna em `Clinic`;
+- **não usa offset fixo** — resolve por `Intl.DateTimeFormat` com IANA time
+  zone, inclusive histórico, que é exatamente o que a D77 quer. Cumpre a RAZÃO
+  da decisão;
+- migrar são **140 call-sites em 16 arquivos**, incluindo `agenda/availability.ts`
+  e os lembretes de WhatsApp, e `fromZonedWallClock` devolve `null` para hora
+  que não existe (buraco de horário de verão) — semântica que `date-fns-tz`
+  trata diferente. É mudança de comportamento no caminho clínico.
+
+Por isso o **critério 9 fica 🟡**: a letra dele ("nenhum arquivo reimplementa")
+não está cumprida, a razão está. Registrado como **B353**, com a pergunta
+explícita para o dono: vale um sprint próprio?
+
+---
+
+## 4. Os dois achados novos
+
+### 4.1 `intervaloDoPeriodo` passou a LANÇAR (mudança não pedida, declarada)
+
+`Date.UTC` nunca recusava nada: `"2026-13"` rolava para janeiro de 2027 e
+`"0050-03"` virava março de **1950**. Trocar de biblioteca não conserta isso —
+`date-fns-tz` aceita `"0050-03-01"` de bom grado e devolve o ano 50 d.C. (com o
+offset `-03:06:28` que São Paulo tinha antes dos fusos padronizados).
+
+A recusa agora é **explícita**, não efeito colateral de formatação de string. Os
+dois call-sites reais (`costs.ts`, `finance.ts`) validam com `PeriodoSchema`
+antes, então nenhum caminho de produção muda — o que some é o modo de falhar em
+silêncio. Os dois testes de sabotagem que **afirmavam** o transbordo foram
+virados, com o porquê no lugar.
+
+### 4.2 O helper de teste do editor de avisos usava a régua antiga
+
+`emMinutos` em `avisos-editor.test.tsx` montava a string do campo com
+`getTimezoneOffset()` enquanto o componente passou a ler São Paulo. Nesta
+máquina os dois coincidem; **conferido sob `TZ=UTC` que a suíte ainda passava**,
+então não havia defeito ativo — mas um caso de janela curta quebraria só no CI.
+Alinhado à mesma régua.
+
+---
+
+## 5. ⚠️ O que este gate NÃO cobriu
+
+- **Escrita real no livro-caixa pela tela.** Provar os critérios 1–3 clicando
+  exigiria inserir um lançamento no livro-caixa da Zyma em dev — registro
+  financeiro do dono, que não se apaga (estorno deixa trilha). **Não feito sem
+  autorização.** A costura está provada no nível da action e do formulário, que
+  é repetível; o clique não é.
+- **Build de PRODUÇÃO.** O B119 foi medido em `next dev`, como o relato
+  original. A hipótese "só acontece em dev" ficou sem teste — mas perdeu
+  urgência, porque não reproduz nem em dev.
+- **Carga e stress** (passos 3 e 4 da skill).
+
+---
+
+## 6. Suítes
+
+| Pacote | Antes | Depois |
+|---|---|---|
+| `@repo/contracts` | 475 | **488** |
+| `admin` | 1184 | **1190** |
+| `web` | 458 (+6 skipped) | 458 (+6 skipped) |
+| `@repo/core` | 565 | 565 |
+
+`check-types` e `lint` verdes nos seis pacotes. `scripts/check-fuso.mjs` verde
+(6 exceções nomeadas). Todos os arquivos de teste **carregando** — conferido por
+`Test Files`, não só pela contagem de casos (§ do gate irmão).
+
+⚠️ **Uma falha intermitente observada**: `playbook.test.ts` reprovou 1 vez em 4
+execuções da suíte cheia, por TEMPO (import pesado dentro do caso, arquivo em
+3287ms sob carga). Passa isolado. Registrado como **B354** em vez de tratado
+como flake — a régua deste projeto é "suíte que alterna de contagem não é flake
+até prova". ⚠️ E não afirmo que é pré-existente: o sprint acrescentou 2 arquivos
+ao `apps/admin` e pode ter sido o que tombou.

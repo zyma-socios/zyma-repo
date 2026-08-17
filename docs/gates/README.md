@@ -40,6 +40,10 @@ existe.
 | 1 | `testar-sistema:falhas` | 🟢 | [`1-testar-sistema-falhas.md`](1-testar-sistema-falhas.md) |
 | 1 | `acessibilidade` | 🟢 no que dá para medir sem sessão | [`1-acessibilidade.md`](1-acessibilidade.md) |
 | 1 | `sincronizar-docs` | 🟢 | [`1-sincronizar-docs.md`](1-sincronizar-docs.md) |
+| 2 | `testar-sistema:features` | 🟢 (critério 9 em 🟡) | [`2-testar-sistema-features.md`](2-testar-sistema-features.md) |
+| 2 | `testar-sistema:falhas` | 🟢 | [`2-testar-sistema-falhas.md`](2-testar-sistema-falhas.md) |
+| 2 | `conserta-design-ruim` | 🟢 | [`2-conserta-design-ruim.md`](2-conserta-design-ruim.md) |
+| 2 | `sincronizar-docs` | 🟢 | [`2-sincronizar-docs.md`](2-sincronizar-docs.md) |
 
 A ressalva do `features` é a mesma do `acessibilidade`, e está nos dois de
 propósito: **o jsdom não reproduz o defeito de foco do B64**, então a trava do

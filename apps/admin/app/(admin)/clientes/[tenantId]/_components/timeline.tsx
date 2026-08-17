@@ -433,9 +433,24 @@ export function Timeline({
         quem paga o custo dos dois lados: rolagem mais longa para paginar, em
         troca de uma tela sem defeito visível.
         
-        ⚠️ NÃO REINTRODUZA `max-h` aqui sem antes fechar o B119. O sintoma volta,
-        e volta parecendo bug do teto — que é onde esta investigação já gastou
-        três rodadas.
+        ⚠️ ATUALIZADO EM 17/08/2026 — O IMPEDIMENTO TÉCNICO CAIU, A DECISÃO NÃO.
+
+        O B119 **não reproduz mais**. Medido no navegador, nesta tela, com o teto
+        aplicado ao vivo pelo console (sem tocar neste arquivo): com a linha do
+        tempo inflada até 3872px, aplicar teto de 420px encolheu o documento de
+        5669 para 2218 — 3451px, contra os 3452px que a caixa perdeu. **Sobra
+        zero.** O documento acompanha o container.
+
+        ⚠️ MAS A CAUSA DO DESAPARECIMENTO NÃO FOI ENCONTRADA. Entre o registro do
+        bug (13/08) e a medição passaram sete commits pelo shell, pela ficha e
+        pelo design system; algum fechou isto de carona. "Não reproduz" é mais
+        fraco que "consertei", e a diferença importa: pode voltar sem aviso.
+
+        Então o teto PODE voltar — mas voltar é decisão do dono, não consequência
+        da medição. Foi ele quem escolheu tirá-lo, pesando rolagem mais longa
+        contra tela sem defeito visível, e essa conta continua de pé. Se voltar,
+        voltam junto `overflow-y-auto`, `overscroll-contain`, `role="region"` e
+        `tabIndex={0}` — ver o parágrafo abaixo.
         
         Some com o teto some também o que o acompanhava: `overflow-y-auto`,
         `overscroll-contain`, `role="region"` e `tabIndex={0}`. Região que não

@@ -898,6 +898,84 @@ describe("o painel de um mês", () => {
     expect(agosto.data.dre.saidasCents).toBe(50_000); // o que CONSUMIU em agosto
   });
 
+  /* ── D77: as duas BORDAS do mês, que é o que a virada de fuso decide ───── */
+
+  /**
+   * ☠️ OS CRITÉRIOS 1, 2 E 3 DO SPRINT 2 DA SPEC-PRE-PENTEST, no ponto em que a
+   * gravação e a janela se encontram.
+   *
+   * A SPEC é explícita sobre por que estes três andam juntos: *"é o caso que a
+   * mudança de janela quebraria se a gravação não mudasse junto — o teste tem de
+   * reprovar com só metade feita"*. Antes da D77 as duas metades eram coerentes
+   * EM UTC (janela `Date.UTC`, gravação `T00:00:00.000Z`): erradas na mesma
+   * direção, fechando por coincidência.
+   *
+   * ⚠️ AS DATAS VÊM DO HELPER, NUNCA DE UM LITERAL. Escrever
+   * `"2026-08-01T00:00:00.000Z"` aqui seria codificar a convenção ANTIGA na
+   * fixture e obter um verde que descreve o mundo errado — foi assim que dois
+   * testes deste arquivo reprovaram na migração, e eles estavam certos em
+   * reprovar.
+   */
+  it("critério 1 — lançamento digitado no dia 1º aparece NESSE mês, no DRE e no DFC", async () => {
+    // A pessoa digita "01/08/2026" nos dois campos, olhando a nota fiscal.
+    const primeiroDeAgosto = inicioDoDiaNoFusoDoNegocio("2026-08-01");
+    semear({ cashDate: primeiroDeAgosto, competenceDate: primeiroDeAgosto });
+
+    const agosto = await getPainelFinanceiro("2026-08");
+    const julho = await getPainelFinanceiro("2026-07");
+    if (!agosto.ok || !julho.ok) throw new Error("período válido recusado");
+
+    expect(agosto.data.dfc.saidasCents).toBe(50_000);
+    expect(agosto.data.dre.saidasCents).toBe(50_000);
+    // E NÃO vaza para trás — que é o que a janela antiga faria com a gravação
+    // nova: `2026-08-01T03:00:00Z` cairia em julho sob recorte UTC.
+    expect(julho.data.dfc.saidasCents).toBe(0);
+    expect(julho.data.dre.saidasCents).toBe(0);
+  });
+
+  it("critério 2 — lançamento no ÚLTIMO dia não vaza para o mês seguinte", async () => {
+    const ultimoDeAgosto = inicioDoDiaNoFusoDoNegocio("2026-08-31");
+    semear({ cashDate: ultimoDeAgosto, competenceDate: ultimoDeAgosto });
+
+    const agosto = await getPainelFinanceiro("2026-08");
+    const setembro = await getPainelFinanceiro("2026-09");
+    if (!agosto.ok || !setembro.ok) throw new Error("período válido recusado");
+
+    expect(agosto.data.dfc.saidasCents).toBe(50_000);
+    expect(setembro.data.dfc.saidasCents).toBe(0);
+    expect(setembro.data.dre.saidasCents).toBe(0);
+  });
+
+  /**
+   * ☠️ CRITÉRIO 3 — e é o caso em que São Paulo não é preferência, é a resposta
+   * certa.
+   *
+   * A receita importada do Stripe NÃO é data digitada: ela carrega o instante
+   * real do pagamento. Uma fatura paga às 22h do dia 31 (Brasília) tem `paidAt`
+   * já no dia 1º em UTC — e sob a janela antiga ela era classificada no mês
+   * SEGUINTE. O mês que de fato recebeu o dinheiro aparecia menor, e ninguém
+   * tinha como notar olhando a tela.
+   *
+   * O instante aqui é literal DE PROPÓSITO, ao contrário dos de cima: ele
+   * representa o que o Stripe manda, não o que alguém digitou.
+   */
+  it("critério 3 — receita paga às 22h do dia 31 cai no mês de SÃO PAULO", async () => {
+    const pagoAs22hDoDia31 = new Date("2026-09-01T01:00:00.000Z");
+    semear({
+      kind: "RECEITA",
+      category: "ASSINATURA",
+      cashDate: pagoAs22hDoDia31,
+      competenceDate: pagoAs22hDoDia31,
+    });
+
+    const agosto = await getPainelFinanceiro("2026-08");
+    const setembro = await getPainelFinanceiro("2026-09");
+    if (!agosto.ok || !setembro.ok) throw new Error("período válido recusado");
+
+    expect(agosto.data.dfc.entradasCents).toBe(50_000);
+    expect(setembro.data.dfc.entradasCents).toBe(0);
+  });
+
   it("o mesmo lançamento aparece nos dois meses que ele toca", async () => {
     semear({ cashDate: new Date("2026-08-29T00:00:00.000Z"), competenceDate: new Date("2026-09-02T00:00:00.000Z") });
 

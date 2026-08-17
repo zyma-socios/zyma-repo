@@ -1,4 +1,10 @@
 {
+  "aviso_de_leitura": {
+    "⚠️_NAO_USE_COMO_MODELO": "Esta SPEC foi EXECUTADA no beta interno e está encerrada (7/7 `done`), mas os `gates` dos sprints estão VAZIOS e o `progress` foi reconciliado RETROATIVAMENTE, em 17/08/2026 — não sprint a sprint durante a execução. Não há relatório de evaluator por sprint aqui. Se você abriu este arquivo procurando um exemplo de como uma SPEC deste projeto se parece, FECHE e abra `SPEC-PRE-PENTEST.json` ou `SPEC-ADMIN-OPERACAO.json`.",
+    "por_que_os_gates_ficam_vazios": "Preencher `gates` em sprint já encerrado é inventar um controle que não rodou. A prova do que esta SPEC entregou é o LOG DE BUGS (32 dos 33 B1–B33 fechados em `docs/BUGS.md`), não o gate. Ver o bloco `encerramento` no fim deste arquivo.",
+    "o_que_ela_ainda_serve": "Referência HISTÓRICA da triagem do beta interno: o que quebrou, o que foi corrigido e o que virou backlog de produto. Os itens de `nao_escopo` continuam válidos como registro do que foi deliberadamente adiado.",
+    "para_o_verificador": "`spec_audit.py` e o `verificar_projeto.py` vão continuar apontando 'sprint sem gates' neste arquivo. É esperado e não é dívida a pagar. Não abra bug e não 'conserte'. ⚠️ SE esta SPEC for RETOMADA (sprint voltando para `in_progress`), aí sim os `gates` entram — na retomada, não antes."
+  },
   "spec_id": "SPEC-CORRECOES-BETA",
   "versao": "1.0",
   "data": "2026-07-28",
