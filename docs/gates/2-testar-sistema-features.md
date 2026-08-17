@@ -103,7 +103,7 @@ Ele **não migra**, e o motivo está escrito na allowlist da trava e no B353:
 - **não usa offset fixo** — resolve por `Intl.DateTimeFormat` com IANA time
   zone, inclusive histórico, que é exatamente o que a D77 quer. Cumpre a RAZÃO
   da decisão;
-- migrar são **140 call-sites em 16 arquivos**, incluindo `agenda/availability.ts`
+- migrar são **11 arquivos e ~30 invocações** fora do próprio módulo, incluindo `agenda/availability.ts`
   e os lembretes de WhatsApp, e `fromZonedWallClock` devolve `null` para hora
   que não existe (buraco de horário de verão) — semântica que `date-fns-tz`
   trata diferente. É mudança de comportamento no caminho clínico.

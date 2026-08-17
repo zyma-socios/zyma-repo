@@ -92,15 +92,30 @@ projeto inteiro contra as 12 normas hoje.
 > responde: "o que a sessão anterior já sabia e eu não deveria reperguntar?"
 > — **substitua, nunca acumule.**
 >
-> Criada em 17/08/2026 com uma sessão de trabalho EM CURSO (evaluator do
-> sprint 1 da `SPEC-PRE-PENTEST`). O primeiro `/fechar-sprint` que rodar
-> depois disto substitui este conteúdo pelo real.
+> Atualizada em 17/08/2026, ao fim da sessão que fechou o sprint 1 da
+> `SPEC-PRE-PENTEST` e abriu o sprint 2.
 
-- **Sprints abertos**: `SPEC-ADMIN-OPERACAO` 12 (custos variáveis) e 13
-  (capital de giro), os dois `in_progress` · 6 (pentest do admin) `pending` ·
-  11 `archived`. `SPEC-PRE-PENTEST` sprint 1 passou pelo gate
-  `sincronizar-docs` em 17/08 e estava no evaluator.
-- **Árvore**: branch `dev`, sobre `550e063`.
+- **Sprint em curso**: `SPEC-PRE-PENTEST` **sprint 2** (fuso em São Paulo +
+  B119), aberto em 17/08 no workflow **W2**, modo **full** — risco `alto`
+  declarado pela própria SPEC. ⚠️ **É o item com PRAZO**: fica barato só
+  enquanto produção não tiver lançamento no livro-caixa; depois vira migração
+  sobre dado de dinheiro. A ordem que a SPEC crava: **B352 primeiro e
+  sozinho** (`usagePeriod`, que hoje debita franquia do mês errado), o resto
+  depois e junto (janela e gravação mudam no mesmo passo, senão todo
+  lançamento do dia 1º cai no mês anterior).
+- **Fechado nesta sessão**: `SPEC-PRE-PENTEST` sprint 1 (B65 corrida de
+  `lastMessageAt` · B64 foco do diálogo de fechar) — `done`, avaliado pelo
+  evaluator, com os 4 gates em `docs/gates/1-*.md`. ⚠️ **Uma lacuna
+  sobreviveu ao `done` e está registrada**: a medição de FOCO em navegador do
+  B64 não foi refeita (o painel exige sessão com 2FA), e o **jsdom não
+  reproduz** o defeito antigo — a trava do critério 4 vale como regressão
+  daqui para a frente, não como prova de que o defeito existia.
+- **Outros sprints**: `SPEC-ADMIN-OPERACAO` 12 (custos variáveis) e 13
+  (capital de giro), os dois `in_progress` · 6 (pentest do admin) `pending`,
+  e é ele que a `SPEC-PRE-PENTEST` existe para destravar · 11 `archived`.
+- **Árvore**: branch **`fix/pre-pentest-s1-corridas-do-suporte`**, 2 commits à
+  frente de `dev` (`a37f500` o sprint 1, `2fe965f` a adoção do dev-pack
+  v1.21.2). **Ainda sem PR e não mergeada** — `dev` segue em `550e063`.
 - **Em aberto**: de 278 IDs no `docs/BUGS.md`, **28 abertos com você** e
   **2 bloqueados esperando terceiro** — B25 (lembretes de WhatsApp: templates
   na Meta) e B80 (chave restrita do Stripe: depende do CNPJ). Os dois saíram
@@ -142,9 +157,15 @@ projeto inteiro contra as 12 normas hoje.
 - **Não repetir**:
   - Não preencher `gates` retroativamente no `SPEC-admin.json` (7/7 `done`
     desde 25/07, superseded pelo `SPEC-ADMIN-OPERACAO`) nem no
-    `SPEC-CORRECOES-BETA.json` (7/7 `pending` desde 28/07). Gate em sprint
-    fechado ou nunca iniciado é trabalho que ninguém lê. Se o CORRECOES-BETA
-    for retomado, os gates entram aí — não antes.
+    `SPEC-CORRECOES-BETA.json` (7/7 `done`, reconciliado retroativamente em
+    17/08). Gate em sprint já encerrado é inventar controle que não rodou. Se
+    o CORRECOES-BETA for retomado, os gates entram aí — não antes.
+    ⚠️ **Os dois arquivos já carregam o aviso** (bloco `aviso_de_leitura` no
+    `.json`, caixa no topo do `.md`, desde 17/08): dizem que estão sem gates,
+    **que NÃO são modelo de referência** — quem quiser um exemplo bom abre
+    `SPEC-PRE-PENTEST` ou `SPEC-ADMIN-OPERACAO` — e que o achado do
+    `spec_audit`/`verificar_projeto` sobre eles é **esperado, não é dívida**.
+    Agente que vir "sprint sem gates" nesses dois não abre bug e não conserta.
   - Não taggear as SPECs antigas com `@spec:AC-…` de uma vez: o `spec_audit`
     tolera legado de propósito. A tag entra quando a feature for tocada.
   - Não substituir o `.claude/settings.json`: ele acumula hooks de donos
