@@ -92,24 +92,32 @@ projeto inteiro contra as 12 normas hoje.
 > responde: "o que a sessão anterior já sabia e eu não deveria reperguntar?"
 > — **substitua, nunca acumule.**
 >
-> Atualizada em 17/08/2026, ao fim da sessão que fechou o sprint 1 da
-> `SPEC-PRE-PENTEST` e abriu o sprint 2.
+> Atualizada em 17/08/2026, ao fim da sessão que fechou os sprints 1 e 2 da
+> `SPEC-PRE-PENTEST`.
 
-- **Sprint em curso**: `SPEC-PRE-PENTEST` **sprint 2** (fuso em São Paulo +
-  B119), aberto em 17/08 no workflow **W2**, modo **full** — risco `alto`
-  declarado pela própria SPEC. ⚠️ **É o item com PRAZO**: fica barato só
-  enquanto produção não tiver lançamento no livro-caixa; depois vira migração
-  sobre dado de dinheiro. A ordem que a SPEC crava: **B352 primeiro e
-  sozinho** (`usagePeriod`, que hoje debita franquia do mês errado), o resto
-  depois e junto (janela e gravação mudam no mesmo passo, senão todo
-  lançamento do dia 1º cai no mês anterior).
-- **Fechado nesta sessão**: `SPEC-PRE-PENTEST` sprint 1 (B65 corrida de
-  `lastMessageAt` · B64 foco do diálogo de fechar) — `done`, avaliado pelo
-  evaluator, com os 4 gates em `docs/gates/1-*.md`. ⚠️ **Uma lacuna
-  sobreviveu ao `done` e está registrada**: a medição de FOCO em navegador do
-  B64 não foi refeita (o painel exige sessão com 2FA), e o **jsdom não
-  reproduz** o defeito antigo — a trava do critério 4 vale como regressão
-  daqui para a frente, não como prova de que o defeito existia.
+- **Sprint em curso**: nenhum. O próximo em fila é o `SPEC-PRE-PENTEST`
+  **sprint 3** (franquia de IA como feature + retry do scribe), `todo`.
+- **Fechados em 17/08**: `SPEC-PRE-PENTEST` sprints **1 e 2**. ⚠️ **O sprint 2
+  fechou por DECISÃO DO DONO, não por aprovação do `evaluator`** — ele reprovou
+  três vezes e não houve quarta rodada. A distinção está escrita na SPEC
+  (`fechamento_por_decisao_do_dono`), e ela importa: `done` que parece veredito
+  de avaliação e não é vira a afirmação falsa do B100/B70/B336.
+  ⚠️ **O que fica sem guarda, por decisão registrada (D80)**: o
+  `saoPauloMonthStartUtc`. E a trava `check-fuso.mjs` tem **6 furos medidos**,
+  declarados no próprio script — ela cobre grafia, não comportamento.
+  ⚠️ **Regra de processo RECUSADA pelo dono** ("não vale a pena"): o
+  `product-manager` propôs exigir que número em relatório venha com o comando
+  que o produz. A razão da proposta continua de pé — nesta sessão o coder
+  publicou CINCO números sem contar (140→11→22 arquivos; 3780→2916→4926
+  comparações; 1→2 divergências). Sem regra, o remédio é medir antes de
+  escrever, e não há mecanismo novo guardando isso.
+- **Sprint 1**: `done` com aprovação do `evaluator`, 4 gates em
+  `docs/gates/1-*.md`. ⚠️ Uma lacuna sobreviveu: a medição de FOCO em navegador
+  do B64 não foi refeita (o painel exige 2FA) e o **jsdom não reproduz** o
+  defeito antigo.
+- **Sprint 2**: 4 gates em `docs/gates/2-*.md`. Suítes no fechamento —
+  contracts 488 · core 573 · db 26 (+104 skipped) · ui 92 · web 458 (+6
+  skipped) · admin 1204; `tsc` e `eslint` limpos nos seis; trava de fuso verde.
 - **Outros sprints**: `SPEC-ADMIN-OPERACAO` 12 (custos variáveis) e 13
   (capital de giro), os dois `in_progress` · 6 (pentest do admin) `pending`,
   e é ele que a `SPEC-PRE-PENTEST` existe para destravar · 11 `archived`.

@@ -41,22 +41,27 @@ describe("N2 — `saoPauloMonthStartUtc` (apps/admin/lib/period.ts)", () => {
    * `inicioDoMesNoFusoDoNegocio`.
    *
    * ═════════════════════════════════════════════════════════════════════════
-   * ⚠️ MEDIDO: REVERTER PARA O OFFSET SOMADO **NÃO** É PEGO POR TESTE NENHUM —
-   * E NÃO DÁ PARA PEGAR, DE UM JEITO QUE IMPORTE.
+   * ⚠️ ESTE PONTO FICA SEM GUARDA DISCRIMINANTE — POR DECISÃO REGISTRADA (D80),
+   * NÃO POR AFIRMAÇÃO MINHA.
    *
-   * Somar 3h à mão e perguntar ao banco de fusos dão **exatamente o mesmo
-   * instante** para qualquer data de 2019 em diante, porque o Brasil aboliu o
-   * horário de verão naquele ano. A migração deste ponto foi um **no-op
-   * comportamental** para toda data que o produto vai usar.
+   * ☠️ E a distinção é a lição desta sessão. A primeira versão deste bloco dizia
+   * *"não é pego por teste nenhum e NÃO DÁ PARA PEGAR"*. O `evaluator` derrubou
+   * na 3ª rodada, medindo: **dá para pegar** — `saoPauloMonthStartUtc("2018-01")`
+   * devolve `03:00Z` à mão contra `02:00Z` pela biblioteca. Uma linha no laço
+   * abaixo bastaria. E ele apontou a incoerência: este mesmo arquivo testa
+   * `saoPauloMonthStartUtc("abacaxi")`, entrada que também não acontece — então
+   * "o caso não ocorre" não era o critério que eu de fato aplicava.
    *
-   * Só uma data anterior a 2019 distinguiria as duas (02:00Z contra 03:00Z), e
-   * o dono foi explícito sobre isso em 17/08: horário de verão *"não é algo que
-   * está implementado mais no Brasil"*. Escrever um teste que só falha em 2018
-   * seria inventar cobertura para um caso que não acontece.
+   * O que vale: somar 3h à mão e perguntar ao banco de fusos dão o **mesmo
+   * instante** para toda data de 2019 em diante, e os 4 call-sites reais
+   * (`business-data-access.ts:1249,1250,4094,4095`) são fronteira de mês sobre
+   * clínicas que nasceram em 2026. O dono dispensou o teste com isso na mão:
+   * *"pode ignorar"*. **Risco aceito: sem guarda contra mudança sem efeito
+   * observável.** Ver `D80` na SPEC-PRE-PENTEST.
    *
-   * ⚠️ Então o que este bloco guarda é o OUTRO erro — o que importa: alguém
-   * trocar por `Date.UTC(y, m - 1, 1)` **sem hora**, que dá 00:00Z e joga a
-   * fronteira do mês três horas para trás. Isso é pego, e é a regressão real.
+   * ⚠️ O que este bloco AINDA guarda é a regressão distinguível: trocar por
+   * `Date.UTC(y, m - 1, 1)` **sem hora** dá 00:00Z e joga a fronteira do mês três
+   * horas para trás. Essa é pega.
    * ═════════════════════════════════════════════════════════════════════════
    */
   it("o começo do mês é a meia-noite de São Paulo, não meia-noite em UTC", () => {
@@ -68,11 +73,15 @@ describe("N2 — `saoPauloMonthStartUtc` (apps/admin/lib/period.ts)", () => {
   /**
    * ☠️ E ELE TEM DE CONCORDAR COM A FONTE ÚNICA, não só com um literal.
    *
-   * ⚠️ E este caso NÃO pega o offset somado à mão, pelo motivo do bloco acima —
-   * os dois valores coincidem. Ele pega o que É distinguível: perder a hora,
-   * inverter o sinal, errar o mês. O que garante a régua única no ponto onde ela
-   * é indistinguível não é teste, é a trava `check-fuso.mjs` (que reprova
-   * `Date.UTC(..., 3)`) — e essa distinção está declarada em vez de subentendida.
+   * ⚠️ E este caso NÃO pega o offset somado à mão: os dois valores coincidem em
+   * 2026. Ele pega o que É distinguível aqui — perder a hora, inverter o sinal,
+   * errar o mês.
+   *
+   * ⚠️ E NÃO diga que "quem garante é a trava": eu escrevi isso e o `evaluator`
+   * furou a trava neste mesmo ponto de três formas (`Date.UTC(y,m-1,1) + 3*3600*1000`
+   * entre elas). A guarda deste ponto é a **D80** — uma exceção registrada —, não
+   * um mecanismo. Chamar exceção de guarda é como o item se declara fechado sem
+   * estar.
    */
   it("responde o MESMO que a fonte única, mês a mês, num ano inteiro", () => {
     for (let mes = 1; mes <= 12; mes += 1) {
