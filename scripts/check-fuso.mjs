@@ -40,6 +40,35 @@
  * acrescentar uma linha aqui, confira se o valor construído é COMPARADO ou
  * GRAVADO em algum lugar — se for, não é exceção, é o próximo bug.
  *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O QUE ESTA TRAVA NÃO É — MEDIDO, NÃO SUPOSTO (3ª rodada do `evaluator`)
+ *
+ * Ela cobre GRAFIA, e grafia é o que muda primeiro. Seis formas de grudar hora
+ * fixa numa data passam por ela, todas produzindo o mesmo instante errado:
+ *
+ *     data.concat("T00:00:00.000Z")
+ *     [data, "T00:00:00.000Z"].join("")
+ *     `${data}T00:00:00.000` + "Z"
+ *     data + SUFIXO        (com `const SUFIXO = "T00:…Z"`)  ← o refactor natural
+ *     `${data}t00:00:00.000z`   (minúsculas)
+ *     `${data}T${"00"}:00:00.000Z`
+ *
+ * Mais os dois já declarados nos padrões: `3 * 3600 * 1000` e o `Date.UTC(…, 3)`
+ * casando qualquer argumento igual a 3.
+ *
+ * ⚠️ E A MIRA DELA FOI CALIBRADA ERRADO TRÊS VEZES neste mesmo sprint: offset em
+ * ms deu 24 falsos positivos (duração ≠ offset), `Date.UTC` com hora deu 4
+ * (fixture ≠ ancoragem), e o padrão do B355 primeiro deixou concatenação passar
+ * e depois reprovou o NOME de um teste que citava o formato.
+ *
+ * A lição é sobre quem escreve: **eu miro a trava nas formas que já vi.** Então
+ * ela é uma REDE PARA A FORMA ÓBVIA — vale por isso, e não mais que isso. Quem
+ * guarda de verdade é prova de comportamento (teste que entra pela tela e
+ * reprova na mutação), e é ela que existe nos pontos que importam.
+ *
+ * ⚠️ NÃO trate um verde daqui como "não há aritmética de fuso à mão". Trate como
+ * "não há na forma que esta trava conhece".
+ *
  * Uso: `node scripts/check-fuso.mjs` (roda no `lint` da raiz).
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";

@@ -40,15 +40,21 @@ import {
  * réguas para a mesma pergunta machucarem.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * O RESULTADO MEDIDO (17/08/2026, RECONTADO): 2916 comparações, 2 divergências
+ * O RESULTADO MEDIDO (17/08/2026): 2 divergências, e a lista é FECHADA
  *
  * ⚠️ OS NÚMEROS DA PRIMEIRA VERSÃO DESTE CABEÇALHO ESTAVAM ERRADOS, e o
  * registro fica porque eles viraram ARGUMENTO — foram para a SPEC, para o B353
  * e para o gate, e o dono decidiu reescrever o critério 9 depois de lê-los.
- * Diziam "3780 comparações, 1 divergência". São **2916** (a 2ª varredura foi
- * contada com a grade da 1ª) e **2 divergências**: a segunda (04/11/2018) era
- * inalcançável, porque a amostragem de dias nunca a visitava e o laço pulava
- * em silêncio a classe do desacordo. Achado pelo `evaluator`, 2ª rodada.
+ * Diziam "3780 comparações, 1 divergência". A divergência era 2 — a segunda
+ * (04/11/2018) era inalcançável, porque a amostragem de dias nunca a visitava
+ * e o laço pulava em silêncio a classe do desacordo (achado do `evaluator`,
+ * 2ª rodada). Depois publiquei "2916 comparações", e esse número também estava
+ * errado — são 4926 (achado da 3ª rodada).
+ *
+ * ☠️ TRÊS TOTAIS ERRADOS SEGUIDOS, ENTÃO O TOTAL SAIU DAQUI. Ele não servia a
+ * nada: o que importa é O QUE se varre e que a lista de divergências seja
+ * FECHADA — as duas coisas estão nos `it` abaixo, onde o leitor confere em vez
+ * de confiar. Número que não serve a nada é número que apodrece.
  *
  * As duas divergências são instrutivas do mesmo jeito: mostram que o módulo
  * ESCRITO À MÃO é o mais cuidadoso dos dois no caso limite, não o contrário.

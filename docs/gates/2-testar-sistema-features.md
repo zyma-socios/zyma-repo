@@ -25,7 +25,7 @@
 | 5 | Numerador e denominador respondem ao MESMO mês, e é São Paulo | idem, "a régua do mês é uma só" | 🟢 |
 | 6 | Editor de avisos e tabela mostram o MESMO horário | `avisos-fuso-editor-vs-tabela.test.tsx` — as DUAS telas, sob `TZ=UTC` | 🟢 (§7) |
 | 7 | Com caixa de altura limitada, a altura do documento acompanha o conteúdo | **medido no NAVEGADOR** — §2 | 🟢 |
-| 8 | Não sobra aritmética de fuso à mão, com allowlist nomeada | `scripts/check-fuso.mjs`, ligado ao `lint` da raiz | 🟢 |
+| 8 | Não sobra aritmética de fuso à mão, com allowlist nomeada | `scripts/check-fuso.mjs`, ligado ao `lint` da raiz | 🟢 **com os furos MEDIDOS** — §10 |
 | 9 | O fuso do DINHEIRO tem fonte única (**critério reescrito**, §8) | `check-fuso.mjs` + `equivalencia-com-contracts.test.ts` | 🟢 sob o texto novo |
 
 ### 1.1 As duas metades, e por que cada uma precisou da própria trava
@@ -207,7 +207,7 @@ cegaria estes testes para os quatro padrões para sempre (é a crítica F5 do
 | # | Achado | Estado |
 |---|---|---|
 | F2 | **B355** — `saldo-dialog` gravava `${data}T12:00:00.000Z`; informar o saldo de HOJE entre 00:00 e 09:00 de São Paulo era recusado. Nove horas por dia | **corrigido**, com teste que entra pelo formulário |
-| F4 | "140 call-sites em 16 arquivos" não reproduz — são **11 arquivos e ~30 invocações** | **corrigido nos 4 lugares** |
+| F4 | "140 call-sites em 16 arquivos" não reproduz — são **22 arquivos** (⚠️ publiquei 11 como "correção" e ele também estava errado; o 22 foi confirmado pelo `evaluator` na 3ª rodada) | **corrigido nos 4 lugares** |
 | F5 | A trava é mais frouxa e mais grosseira do que declara | **parcialmente**: o padrão do B355 entrou e foi AMPLIADO para pegar concatenação (N3); os buracos do `Date.UTC(…, 3)` e do `3 * 3600 * 1000` seguem declarados no script |
 | F6 / N2 | **eram TRÊS pontos sem guarda, não um** (`repasse-dialog`, `coupon-editor`, `saoPauloMonthStartUtc`) | **fechados** — ver §9 |
 | N1 | trava que AFIRMA o defeito no `equivalencia-com-contracts.test.ts` | **corrigida** — o teste aceita o conserto em vez de barrá-lo |
@@ -295,3 +295,35 @@ não o teste — e a distinção está escrita no arquivo em vez de subentendida
 A lição, escrita no próprio script: **eu miro a trava nas formas que já vi.** Ela
 não substitui prova de comportamento — cobre a grafia, e a grafia é o que muda
 primeiro.
+
+
+---
+
+## 10. ⚠️ O que a trava é, e o que ela NÃO é — com os furos medidos
+
+Nas duas primeiras rodadas eu escrevi que a trava do critério 8 estava "fechada".
+O `evaluator` da 3ª rodada mediu, e **seis formas de grudar hora fixa numa data
+passam por ela**, todas produzindo o mesmo instante errado:
+
+```
+data.concat("T00:00:00.000Z")                 PASSA
+[data, "T00:00:00.000Z"].join("")             PASSA
+`${data}T00:00:00.000` + "Z"                  PASSA
+data + SUFIXO   (const SUFIXO = "T00:…Z")     PASSA   ← o refactor mais natural
+`${data}t00:00:00.000z`  (minúsculas)         PASSA
+`${data}T${"00"}:00:00.000Z`                  PASSA
+```
+
+Mais os dois que o próprio script já declarava: `3 * 3600 * 1000` e o
+`Date.UTC(..., 3)` casando qualquer argumento igual a 3.
+
+**Isto não vira "fechado" nesta rodada, e a razão é a lição do sprint**: uma
+trava por expressão regular cobre **grafia**, e grafia é o que muda primeiro. Ela
+é uma rede para a forma óbvia — vale por isso e não mais que isso. Fingir que é
+prova foi o que me fez declarar item fechado três vezes sem medir.
+
+**O que de fato guarda** é prova de comportamento, e ela existe nos pontos que
+importam: os três diálogos (`lançamento`, `saldo`, `repasse`), o cupom e o editor
+de avisos têm teste que entra pelo formulário e reprova na mutação. O único ponto
+onde a trava era a guarda ÚNICA é o `saoPauloMonthStartUtc` — e ele passou a ter
+exceção registrada (**D80**) em vez de guarda imaginária.
