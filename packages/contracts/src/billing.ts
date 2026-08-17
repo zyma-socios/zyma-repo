@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TenantIdSchema } from "./common";
+import { mesNoFusoDoNegocio } from "./fuso";
 import { BillingChargeFactSchema } from "./tenant-charge";
 
 /**
@@ -305,9 +306,27 @@ export const AI_USAGE_KIND = "ai_consults";
  */
 export const AI_IMPORTS_USAGE_KIND = "ai_imports";
 
-/** Período corrente no formato do UsageCounter ("2026-07"). */
+/**
+ * Período corrente no formato do UsageCounter ("2026-07"), **no fuso de São
+ * Paulo** — nunca no fuso do processo (B352, D77).
+ *
+ * ⚠️ ATÉ 17/08/2026 ESTA FUNÇÃO USAVA `getFullYear()`/`getMonth()`, que são hora
+ * LOCAL DO PROCESSO. Não há `TZ` configurado no repositório e na Vercel o
+ * runtime é UTC, então **toda consulta feita entre 21h e meia-noite do último
+ * dia do mês era debitada da franquia do mês SEGUINTE**. A clínica perdia uma
+ * consulta de um mês que ainda nem tinha começado — e o defeito era invisível
+ * para quem desenvolve, porque a máquina de quem desenvolve está em São Paulo.
+ *
+ * É ela que grava `UsageCounter.period` e `AiUsageEvent.period`, então o erro
+ * não era de relatório: era de FRANQUIA, o que a clínica pode ou não fazer.
+ *
+ * ⚠️ E isto corrige uma afirmação que estava escrita no docblock do B227 em
+ * `costs.ts`: que o período do consumo era "gravado no fuso de São Paulo". A
+ * LEITURA era; a ESCRITA não. O descasamento do B227 nunca foi numerador ×
+ * denominador — era o denominador brigando consigo mesmo.
+ */
 export function usagePeriod(date: Date = new Date()): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  return mesNoFusoDoNegocio(date);
 }
 
 /** Código de erro estável quando a franquia de IA do mês estourou. */

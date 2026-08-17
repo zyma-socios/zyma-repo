@@ -19,6 +19,12 @@ export * from "./encounter";
 export * from "./anamnese";
 export * from "./estoque";
 export * from "./audit";
+/*
+ * O FUSO DO NEGÓCIO (D77) — antes do `billing`, de propósito: `usagePeriod` lê
+ * daqui, e quem abrir este índice procurando "onde mora a regra de fuso" acha
+ * na primeira olhada em vez de caçar dentro de um módulo de cobrança.
+ */
+export * from "./fuso";
 export * from "./billing";
 /*
  * O histórico de cobrança POR CLIENTE (Sprint 14) — e ele é vizinho do

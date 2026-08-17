@@ -4,6 +4,7 @@
   "globalEnv": [
     "NODE_ENV",
     "LOG_LEVEL",
+    "TZ",
     "NEXT_PUBLIC_SENTRY_DSN",
     "SENTRY_ORG",
     "SENTRY_PROJECT",
