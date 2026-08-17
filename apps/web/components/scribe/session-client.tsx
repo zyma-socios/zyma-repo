@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import {
+  Ban,
   Keyboard,
   Laptop,
   Mic,
@@ -31,6 +32,13 @@ import {
   retryProcessing,
   startManualEntry,
 } from "@/lib/actions/scribe";
+import {
+  aiQuotaAfterRecordingMessage,
+  aiQuotaRefusalMessage,
+  aiQuotaResetLabel,
+  aiQuotaWarning,
+  type AiQuotaView,
+} from "@/lib/ai-quota-notice";
 import { Recorder } from "./recorder";
 
 interface SessionSnapshot {
@@ -39,6 +47,12 @@ interface SessionSnapshot {
   captureMethod: CaptureMethod | null;
   draftState: string | null;
   error: string | null;
+  /**
+   * A sessão foi a FALHOU por RECUSA DE FRANQUIA (não por falha do pipeline)?
+   * Vem do stream, não do prop de render: o estouro pode acontecer DURANTE a
+   * gravação (ver o comentário no `/api/consulta/[id]/stream`).
+   */
+  aiQuotaBlocked: boolean;
 }
 
 /**
@@ -53,7 +67,7 @@ export function SessionClient({
   captureMethod: initialCaptureMethod,
   isPairedDevice,
   canStart,
-  aiBlocked = false,
+  aiQuota,
   isAdmin = false,
 }: {
   sessionId: string;
@@ -64,8 +78,17 @@ export function SessionClient({
   /** Este aparelho entrou via QR (celular)? */
   isPairedDevice: boolean;
   canStart: boolean;
-  /** Franquia de IA do mês esgotada (Épico 2) — só o modo manual segue. */
-  aiBlocked?: boolean;
+  /**
+   * Estado da franquia de consultas com IA (D78) — os três números que a tela
+   * precisa para dizer o quê, quantas e quando volta.
+   *
+   * ⚠️ OBRIGATÓRIA de propósito, e substituiu um `aiBlocked?: boolean` opcional.
+   * Booleano opcional deixava a tela dizer "esgotada" sem dizer quanto o plano
+   * inclui nem quando volta, e um chamador que esquecesse de passá-lo não
+   * quebraria nada — é a "ligação sem dono" que este repositório já pagou cinco
+   * vezes (B141, B190, B303, B320, B329). Agora quem esquece não compila.
+   */
+  aiQuota: AiQuotaView;
   /** Mostra CTA de upgrade (billing.manage). */
   isAdmin?: boolean;
 }) {
@@ -76,11 +99,23 @@ export function SessionClient({
     captureMethod: initialCaptureMethod,
     draftState: null,
     error: null,
+    aiQuotaBlocked: false,
   });
   // "Este aparelho escolheu gravar aqui" — decidido na hora (setChoseHere). No
   // F5 esse sinal some, mas o método persistido em `snap.captureMethod`
   // reconstrói quem grava via deviceRecordsCapture (B5).
   const [choseHere, setChoseHere] = useState(false);
+  /**
+   * ☠️ A franquia estourou ao ENCERRAR a gravação (o `Recorder` avisou).
+   *
+   * ⚠️ Vive fora do `snap` de propósito. O `snap` é o espelho do servidor, e neste
+   * caminho o servidor recusou ANTES de criar rascunho ou mudar a sessão — ela
+   * segue em CAPTURANDO no banco. Escrever "FALHOU" no `snap` seria mentir sobre o
+   * estado do servidor, e o próximo quadro do SSE sobrescreveria de volta,
+   * devolvendo o médico à tela de gravação que não serve mais. É condição
+   * terminal DESTE cliente, então mora no cliente.
+   */
+  const [franquiaAposGravar, setFranquiaAposGravar] = useState(false);
   const navigatedRef = useRef(false);
 
   /* ── SSE: estado da sessão em tempo real ───────────────────────────── */
@@ -124,6 +159,18 @@ export function SessionClient({
     );
   }
 
+  /*
+   * ⚠️ ANTES DOS RAMOS DE ESTADO, e a ordem é o mecanismo: a sessão continua
+   * CAPTURANDO no servidor (a recusa foi antes de ele mudar nada), então qualquer
+   * checagem baseada em `snap.state` devolveria o médico ao gravador — que é
+   * exatamente a tela que não serve mais para nada.
+   */
+  if (franquiaAposGravar) {
+    return (
+      <FranquiaEsgotadaCard sessionId={sessionId} descricao={aiQuotaAfterRecordingMessage()} />
+    );
+  }
+
   /* ── PROCESSANDO / FALHOU / DESCARTADA ─────────────────────────────── */
 
   if (snap.state === "PROCESSANDO") {
@@ -131,6 +178,31 @@ export function SessionClient({
   }
 
   if (snap.state === "FALHOU") {
+    /*
+     * ⚠️ DUAS FALHAS DIFERENTES, E ELAS LEVAM A LUGARES DIFERENTES (D78/D79,
+     * critério 9).
+     *
+     * Falha de pipeline pode dar certo na próxima tentativa — e agora, com o
+     * retry dentro do worker, chegar aqui já significa "as tentativas do servidor
+     * acabaram". O "Tentar novamente" continua existindo porque ele reprocessa a
+     * partir do transcript preservado, que é um caminho de verdade.
+     *
+     * Recusa por FRANQUIA não. Ela é definitiva até virar o mês, então oferecer
+     * "Tentar novamente" ali é oferecer um botão que só repete a negativa. O que
+     * resta é o registro manual — e ele vira a ação PRIMÁRIA, não a alternativa.
+     */
+    if (snap.aiQuotaBlocked) {
+      return (
+        <FranquiaEsgotadaCard
+          sessionId={sessionId}
+          descricao={`${
+            snap.error ??
+            "Este áudio não foi processado porque a franquia de consultas com IA do mês acabou."
+          } A franquia volta em ${aiQuotaResetLabel()}.`}
+        />
+      );
+    }
+
     return (
       <ErrorCard
         title="O processamento falhou"
@@ -153,7 +225,10 @@ export function SessionClient({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => startManualEntry({ sessionId })}
+              onClick={async () => {
+                const res = await startManualEntry({ sessionId });
+                if (!res.ok) toast.error(res.error);
+              }}
             >
               Continuar no modo manual
             </Button>
@@ -178,7 +253,12 @@ export function SessionClient({
     const recordsHere = choseHere || deviceRecordsCapture(snap.captureMethod, isPairedDevice);
     if (recordsHere) {
       return (
-        <Recorder sessionId={sessionId} patientName={patientName} onSent={onRecorderSent} />
+        <Recorder
+          sessionId={sessionId}
+          patientName={patientName}
+          onSent={onRecorderSent}
+          onAiQuotaExhausted={() => setFranquiaAposGravar(true)}
+        />
       );
     }
     // Não é este aparelho que grava (desktop esperando o celular, ou pós-F5 sem
@@ -230,51 +310,59 @@ export function SessionClient({
   return (
     <MethodChooser
       sessionId={sessionId}
-      aiBlocked={aiBlocked}
+      aiQuota={aiQuota}
       isAdmin={isAdmin}
       onComputer={async () => {
         const res = await chooseCapture({ sessionId, method: "COMPUTADOR" });
-        if (!res.ok) {
-          toast.error(
-            res.error === AI_QUOTA_ERROR
-              ? "A franquia de consultas com IA do mês acabou. Use o modo manual ou faça upgrade."
-              : res.error,
-          );
-          return;
-        }
+        if (!res.ok) return void avisarRecusa(res.error);
         setChoseHere(true);
         setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "COMPUTADOR" }));
       }}
       onCelular={async () => {
         const res = await chooseCapture({ sessionId, method: "CELULAR" });
-        if (!res.ok) {
-          toast.error(
-            res.error === AI_QUOTA_ERROR
-              ? "A franquia de consultas com IA do mês acabou. Use o modo manual."
-              : res.error,
-          );
-          return;
-        }
+        if (!res.ok) return void avisarRecusa(res.error);
         setChoseHere(true);
         setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "CELULAR" }));
       }}
       onDitar={async () => {
         const res = await chooseCapture({ sessionId, method: "DITADO" });
-        if (!res.ok) {
-          toast.error(
-            res.error === AI_QUOTA_ERROR
-              ? "A franquia de consultas com IA do mês acabou. Use o modo manual ou faça upgrade."
-              : res.error,
-          );
-          return;
-        }
+        if (!res.ok) return void avisarRecusa(res.error);
         setChoseHere(true);
         setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "DITADO" }));
       }}
-      onManual={() => startManualEntry({ sessionId })}
+      onManual={async () => {
+        const res = await startManualEntry({ sessionId });
+        if (!res.ok) toast.error(res.error);
+      }}
       onDiscard={() => discardSession({ sessionId })}
     />
   );
+}
+
+/**
+ * Avisa a recusa pelo CANAL certo.
+ *
+ * ⚠️ Franquia esgotada saía por `toast.error`, e o sonner o anuncia como erro
+ * (`richColors` pinta de vermelho, o leitor de tela ouve "erro"). Mas a D78 diz,
+ * com estas palavras, que o limite atingido "é feature de produto, não erro de
+ * sistema" — e as outras quatro superfícies desta feature já o tratam como aviso.
+ * Um mesmo fato saindo como aviso em quatro lugares e como erro no quinto é a
+ * contradição que faz o médico procurar defeito onde não há.
+ *
+ * ⚠️ Só a FRANQUIA muda de canal. "Sessão não encontrada." continua erro, porque
+ * é erro.
+ *
+ * A redação vem de `aiQuotaRefusalMessage` (`lib/ai-quota-notice.ts`): ela tem
+ * dois call-sites — esta tela e o `recorder.tsx` — e copiá-la para lá teria criado
+ * a terceira redação divergente, que é o defeito que este sprint consolidou.
+ */
+function avisarRecusa(error: string): void {
+  const mensagem = aiQuotaRefusalMessage(error);
+  if (error === AI_QUOTA_ERROR) {
+    toast.warning(mensagem);
+    return;
+  }
+  toast.error(mensagem);
 }
 
 /* ── QR de pareamento (reutilizado no seletor e no WaitingCard) ─────────── */
@@ -341,7 +429,7 @@ function PairingQr({ sessionId }: { sessionId: string }) {
 // dos cartões (headings nível 3). Continua um subcomponente interno da tela.
 export function MethodChooser({
   sessionId,
-  aiBlocked,
+  aiQuota,
   isAdmin,
   onComputer,
   onCelular,
@@ -350,12 +438,13 @@ export function MethodChooser({
   onDiscard,
 }: {
   sessionId: string;
-  aiBlocked: boolean;
+  /** Ver a prop homônima do `SessionClient`: os três números, não um booleano. */
+  aiQuota: AiQuotaView;
   isAdmin: boolean;
   onComputer: () => Promise<void>;
   onCelular: () => Promise<void>;
   onDitar: () => Promise<void>;
-  onManual: () => void;
+  onManual: () => void | Promise<void>;
   onDiscard: () => void;
 }) {
   const [isMobile, setIsMobile] = useState(false);
@@ -364,142 +453,284 @@ export function MethodChooser({
     setIsMobile(window.matchMedia("(max-width: 767px)").matches);
   }, []);
 
+  const aiBlocked = aiQuota.exhausted;
+  const aviso = aiQuotaWarning(aiQuota);
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       <h2 className="text-center text-h2 text-text">Como registrar?</h2>
 
+      {/*
+        BLOQUEIO POR FRANQUIA — as TRÊS coisas (D78, critério 1).
+
+        Antes daqui a tela dizia só "esgotada", e o caminho do celular chegava a
+        mostrar a string crua `franquia_ia_esgotada`. Faltavam as duas metades que
+        transformam um erro em informação: QUANTAS o plano inclui (para a clínica
+        saber se o problema é o plano ou o mês) e QUANDO volta (para ela saber se
+        espera ou faz upgrade).
+
+        `role="note"` e não o `role="alert"` padrão: a caixa está presente desde o
+        primeiro render, então o leitor de tela a lê na ordem do documento de
+        qualquer forma — interromper de forma assertiva a cada render seria o
+        ruído que o B108 documenta no próprio componente.
+      */}
       {aiBlocked && (
-        <Alert>
-          <TriangleAlert strokeWidth={1.5} />
-          <AlertTitle>Franquia de consultas com IA do mês esgotada</AlertTitle>
+        <Alert variant="warning" role="note">
+          {/*
+            `aria-hidden`: o ícone repete o que o título ao lado diz (DS §4.1,
+            regra 2). Contado no monorepo: 54 ícones filhos diretos de `<Alert>`,
+            **45 com `aria-hidden` e 9 sem** — e os 9 são quase todos do `apps/web`
+            (6 na cobrança, 1 no `encontros/novo`, 1 no `ticket-thread`; o admin
+            tem 1). Estes dois eram do lote sem. Ver o achado do relatório: os 9
+            restantes ficaram para o dono daqueles arquivos.
+
+            `leading-snug` no título: o `AlertTitle` do DS traz `leading-none`,
+            que serve a título de UMA linha. Em 375px este título quebra em DUAS
+            (medido: 28px de altura para 14px de fonte com entrelinha de 14px), e
+            aí as duas linhas se encostam. Ver o achado 🟡 do relatório: a
+            correção definitiva é no `packages/ui/src/alert.tsx` e mexe em ~20
+            call-sites, então aqui vai o remendo local.
+          */}
+          <Ban aria-hidden strokeWidth={1.5} />
+          <AlertTitle as="h3" className="leading-snug">
+            A franquia de consultas com IA do mês acabou
+          </AlertTitle>
           <AlertDescription>
-            O registro manual continua liberado.{" "}
-            {isAdmin ? (
-              <>
-                Para continuar com IA ainda este mês,{" "}
-                <Link
-                  href="/ajustes/cobranca"
-                  className="font-semibold text-primary underline-offset-4 hover:underline"
-                >
-                  faça upgrade do plano
-                </Link>
-                .
-              </>
-            ) : (
-              "Para continuar com IA ainda este mês, peça à gestão da clínica um upgrade do plano."
-            )}
+            <p>
+              {aiQuota.limit !== null
+                ? `Seu plano inclui ${aiQuota.limit} consultas com IA por mês, e elas já foram usadas.`
+                : "As consultas com IA deste mês já foram usadas."}{" "}
+              A franquia volta em <strong>{aiQuotaResetLabel()}</strong>.
+            </p>
+            <p className="mt-1.5">
+              Até lá o <strong>registro manual continua liberado</strong> — a
+              consulta acontece normalmente e você digita o prontuário.{" "}
+              {isAdmin ? (
+                <>
+                  Para voltar a usar a IA ainda este mês,{" "}
+                  {/*
+                    ☠️ SUBLINHADO PERMANENTE, e não `hover:underline` — WCAG 1.4.1.
+                    Este link mudou de fundo neste sprint: saiu do `Alert` cinza
+                    (`bg-surface-2`, texto `--text`) para o âmbar. E ali o
+                    `--primary` do link contra o `--warning-strong` do texto ao
+                    redor dá **1,14:1 no claro e 1,04:1 no escuro** (medido na
+                    folha compilada) — ou seja, o link e o texto têm praticamente
+                    a MESMA luminosidade e só se distinguem por matiz. Para quem
+                    tem deuteranopia, ou numa tela sob sol, o link desaparece no
+                    parágrafo até alguém passar o mouse — e no celular não há
+                    mouse. O sublinhado é o distintivo não-cromático, do mesmo
+                    jeito que o call-site de referência do admin faz.
+                  */}
+                  <Link
+                    href="/ajustes/cobranca"
+                    className="font-semibold text-primary underline underline-offset-4"
+                  >
+                    faça upgrade do plano
+                  </Link>
+                  .
+                </>
+              ) : (
+                "Para voltar a usar a IA ainda este mês, peça à gestão da clínica um upgrade do plano."
+              )}
+            </p>
           </AlertDescription>
         </Alert>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Celular (recomendado) */}
-        <section className="flex flex-col rounded-lg border-2 border-primary/40 bg-surface p-4">
-          {/* Título do cartão como <h3> (não <p>): dá nome acessível à
-              <section> e entra na lista de títulos do leitor de tela. O visual
-              não muda — as classes de texto são as mesmas. */}
-          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
-            <Smartphone aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
-            Pelo celular
-            <span className="rounded-full bg-sec-container px-2 py-0.5 text-[0.625rem] font-bold uppercase text-on-sec-container">
-              Recomendado
-            </span>
-          </h3>
-          {aiBlocked ? (
-            <p className="mt-2 flex-1 text-xs text-text-2">
-              Indisponível este mês: a franquia de consultas com IA do plano
-              acabou.
-            </p>
-          ) : isMobile ? (
-            <>
+      {/*
+        AVISO DE PROXIMIDADE — a partir de 75% do teto (D78, critério 3).
+
+        Some quando a franquia esgota: aí quem fala é a caixa acima, e as duas
+        juntas seriam o mesmo assunto dito duas vezes, com a de cima certa e esta
+        desatualizada. E NUNCA aparece em plano sem teto — a conta que decide isso
+        está em `aiQuotaWarning` (lib/ai-quota-notice.ts), com o motivo escrito lá.
+      */}
+      {aviso && (
+        <Alert variant="warning" role="note">
+          {/* `aria-hidden` e `leading-snug` pelos mesmos motivos da caixa acima. */}
+          <TriangleAlert aria-hidden strokeWidth={1.5} />
+          <AlertTitle as="h3" className="leading-snug">
+            {aviso.remaining === 1
+              ? "Resta 1 consulta com IA neste mês"
+              : `Restam ${aviso.remaining} consultas com IA neste mês`}
+          </AlertTitle>
+          <AlertDescription>
+            Seu plano inclui {aviso.limit} por mês e {aviso.used} já foram usadas.
+            Quando acabarem, o registro manual continua liberado e a franquia volta
+            em <strong>{aiQuotaResetLabel()}</strong>.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/*
+        ☠️ A ORDEM E O DESTAQUE DOS CARTÕES MUDAM QUANDO A FRANQUIA ACABA — e isto
+        entrou pela auditoria de design deste sprint, com número medido.
+
+        Em 375px (que é onde o scribe é usado, com paciente na sala) a grade é de
+        UMA coluna e a tela de bloqueio inteira mede 1217px. O "Digitar o
+        prontuário" — a ÚNICA ação possível na tela — ficava em y=1000, ou seja
+        **244px abaixo da dobra útil** (756px, descontada a barra inferior fixa),
+        atrás de três cartões sem botão que repetem a mesma frase. A tela
+        cumpria o critério 2 no DOM e o enterrava no pixel.
+
+        Três consequências, todas de ênfase — nenhuma muda comportamento:
+        1. com a franquia esgotada, o cartão do registro manual vem PRIMEIRO;
+        2. o destaque (`border-2`) vai para ele, e sai dos cartões mortos;
+        3. o selo "Recomendado" desaparece do cartão do celular — recomendar o
+           que a tela acabou de declarar indisponível é hierarquia invertida.
+      */}
+      {(() => {
+        const cartaoCelular = (
+          <section
+            key="celular"
+            className={cn(
+              "flex flex-col rounded-lg bg-surface p-4",
+              aiBlocked ? "border border-border" : "border-2 border-primary/40",
+            )}
+          >
+            {/* Título do cartão como <h3> (não <p>): dá nome acessível à
+                <section> e entra na lista de títulos do leitor de tela. O visual
+                não muda — as classes de texto são as mesmas. */}
+            <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+              <Smartphone aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
+              Pelo celular
+              {!aiBlocked && (
+                <span className="rounded-full bg-sec-container px-2 py-0.5 text-[0.625rem] font-bold uppercase text-on-sec-container">
+                  Recomendado
+                </span>
+              )}
+            </h3>
+            {aiBlocked ? (
               <p className="mt-2 flex-1 text-xs text-text-2">
-                Você já está no celular: é só tocar em gravar.
+                Indisponível este mês: a franquia de consultas com IA do plano
+                acabou.
               </p>
-              <Button type="button" className="mt-3 w-full" onClick={onCelular}>
-                Gravar neste aparelho
-              </Button>
-            </>
-          ) : (
-            <>
-              <ol className="mt-2 flex-1 list-decimal space-y-1 pl-4 text-xs text-text-2">
-                <li>Aponte a câmera do celular para o QR.</li>
-                <li>Entre com sua conta (se pedir).</li>
-                <li>Grave perto do paciente: o áudio fica melhor.</li>
-              </ol>
-              <div className="mt-3 flex flex-col items-center gap-2">
-                <PairingQr sessionId={sessionId} />
-                <p aria-live="polite" className="text-xs text-muted">
-                  Aguardando o celular…
+            ) : isMobile ? (
+              <>
+                <p className="mt-2 flex-1 text-xs text-text-2">
+                  Você já está no celular: é só tocar em gravar.
                 </p>
-              </div>
-            </>
-          )}
-        </section>
+                <Button type="button" className="mt-3 w-full" onClick={onCelular}>
+                  Gravar neste aparelho
+                </Button>
+              </>
+            ) : (
+              <>
+                <ol className="mt-2 flex-1 list-decimal space-y-1 pl-4 text-xs text-text-2">
+                  <li>Aponte a câmera do celular para o QR.</li>
+                  <li>Entre com sua conta (se pedir).</li>
+                  <li>Grave perto do paciente: o áudio fica melhor.</li>
+                </ol>
+                <div className="mt-3 flex flex-col items-center gap-2">
+                  <PairingQr sessionId={sessionId} />
+                  <p aria-live="polite" className="text-xs text-muted">
+                    Aguardando o celular…
+                  </p>
+                </div>
+              </>
+            )}
+          </section>
+        );
 
-        {/* Computador */}
-        <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
-          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
-            <Laptop aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
-            Pelo computador
-          </h3>
-          {aiBlocked ? (
-            <p className="mt-2 flex-1 text-xs text-text-2">
-              Indisponível este mês: a franquia de consultas com IA do plano
-              acabou.
-            </p>
-          ) : (
-            <>
-              <ol className="mt-2 flex-1 list-decimal space-y-1 pl-4 text-xs text-text-2">
-                <li>Permita o microfone quando o navegador pedir.</li>
-                <li>Posicione-o voltado para a conversa.</li>
-                <li>Confira o nível de áudio antes de começar.</li>
-              </ol>
-              <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onComputer}>
-                Usar o microfone do PC
-              </Button>
-            </>
-          )}
-        </section>
-
-        {/* Ditado */}
-        <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
-          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
-            <Mic aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
-            Por ditado
-          </h3>
-          {aiBlocked ? (
-            <p className="mt-2 flex-1 text-xs text-text-2">
-              Indisponível este mês: a franquia de consultas com IA do plano
-              acabou.
-            </p>
-          ) : (
-            <>
+        const cartaoComputador = (
+          <section
+            key="computador"
+            className="flex flex-col rounded-lg border border-border bg-surface p-4"
+          >
+            <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+              <Laptop aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
+              Pelo computador
+            </h3>
+            {aiBlocked ? (
               <p className="mt-2 flex-1 text-xs text-text-2">
-                Você narra o resumo da consulta (após o atendimento) e a IA
-                organiza no prontuário. Fala de um locutor só, não a conversa.
+                Indisponível este mês: a franquia de consultas com IA do plano
+                acabou.
               </p>
-              <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onDitar}>
-                Ditar pelo microfone
-              </Button>
-            </>
-          )}
-        </section>
+            ) : (
+              <>
+                <ol className="mt-2 flex-1 list-decimal space-y-1 pl-4 text-xs text-text-2">
+                  <li>Permita o microfone quando o navegador pedir.</li>
+                  <li>Posicione-o voltado para a conversa.</li>
+                  <li>Confira o nível de áudio antes de começar.</li>
+                </ol>
+                <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onComputer}>
+                  Usar o microfone do PC
+                </Button>
+              </>
+            )}
+          </section>
+        );
 
-        {/* Manual */}
-        <section className="flex flex-col rounded-lg border border-border bg-surface p-4">
-          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
-            <Keyboard aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
-            Sem gravação
-          </h3>
-          <p className="mt-2 flex-1 text-xs text-text-2">
-            Sem áudio: você digita os campos do prontuário direto na tela de
-            revisão. Bom para retornos rápidos ou quando não dá para gravar.
-          </p>
-          <Button type="button" variant="secondary" className="mt-3 w-full" onClick={onManual}>
-            Digitar o prontuário
-          </Button>
-        </section>
-      </div>
+        const cartaoDitado = (
+          <section
+            key="ditado"
+            className="flex flex-col rounded-lg border border-border bg-surface p-4"
+          >
+            <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+              <Mic aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
+              Por ditado
+            </h3>
+            {aiBlocked ? (
+              <p className="mt-2 flex-1 text-xs text-text-2">
+                Indisponível este mês: a franquia de consultas com IA do plano
+                acabou.
+              </p>
+            ) : (
+              <>
+                <p className="mt-2 flex-1 text-xs text-text-2">
+                  Você narra o resumo da consulta (após o atendimento) e a IA
+                  organiza no prontuário. Fala de um locutor só, não a conversa.
+                </p>
+                <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onDitar}>
+                  Ditar pelo microfone
+                </Button>
+              </>
+            )}
+          </section>
+        );
+
+        const cartaoManual = (
+          <section
+            key="manual"
+            className={cn(
+              "flex flex-col rounded-lg bg-surface p-4",
+              aiBlocked ? "border-2 border-primary/40" : "border border-border",
+            )}
+          >
+            <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-text">
+              <Keyboard aria-hidden className="size-4 text-primary" strokeWidth={1.5} />
+              Sem gravação
+            </h3>
+            <p className="mt-2 flex-1 text-xs text-text-2">
+              Sem áudio: você digita os campos do prontuário direto na tela de
+              revisão. Bom para retornos rápidos ou quando não dá para gravar.
+            </p>
+            {/*
+              Com a franquia esgotada este é o único botão da grade, então ele é o
+              primário — e a regra do DS §2.1 ("um primário por tela/seção")
+              continua valendo, porque os outros três não têm botão nenhum. Com
+              franquia disponível ele segue secundário: ali o primário é o
+              "Gravar neste aparelho", que é o caminho recomendado.
+            */}
+            <Button
+              type="button"
+              variant={aiBlocked ? "primary" : "secondary"}
+              className="mt-3 w-full"
+              onClick={onManual}
+            >
+              Digitar o prontuário
+            </Button>
+          </section>
+        );
+
+        return (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {aiBlocked
+              ? [cartaoManual, cartaoCelular, cartaoComputador, cartaoDitado]
+              : [cartaoCelular, cartaoComputador, cartaoDitado, cartaoManual]}
+          </div>
+        );
+      })()}
 
       <Button
         type="button"
@@ -592,19 +823,93 @@ function WaitingCard({
   );
 }
 
+/**
+ * A tela de "acabou a franquia, o caminho é o manual" — UMA fonte, dois caminhos.
+ *
+ * Chega aqui por dois lados: a recusa do WORKER (a sessão vai a FALHOU e o stream
+ * marca `aiQuotaBlocked`) e a recusa do `finalizeRecording` DEPOIS de gravar (o
+ * `Recorder` avisa o pai). Os dois merecem a mesma tela — o que muda é só a
+ * descrição, porque num deles a consulta acabou de ser gravada.
+ *
+ * ⚠️ Componente compartilhado em vez de dois blocos parecidos: duas cópias desta
+ * tela viveriam divergindo, que é o defeito que este sprint passou a sessão
+ * inteira consolidando.
+ */
+function FranquiaEsgotadaCard({
+  sessionId,
+  descricao,
+}: {
+  sessionId: string;
+  descricao: string;
+}) {
+  return (
+    <ErrorCard
+      tone="notice"
+      title="A franquia de consultas com IA do mês acabou"
+      description={descricao}
+      action={
+        <div className="flex w-full flex-wrap justify-center gap-2">
+          {/*
+            `w-full sm:w-auto`: o rótulo tem 318px com o `whitespace-nowrap` do
+            Button, e em 375px a área interna do cartão é de 247px (medido) — o
+            botão vazava a folga do cartão e chegava a 12px da borda. Cheio no
+            celular resolve sem encurtar o rótulo, que é o que diz a ação de
+            verdade.
+          */}
+          <Button
+            type="button"
+            className="w-full sm:w-auto"
+            onClick={async () => {
+              const res = await startManualEntry({ sessionId });
+              if (!res.ok) toast.error(res.error);
+            }}
+          >
+            <Keyboard aria-hidden className="size-4" strokeWidth={1.5} />
+            Registrar o prontuário manualmente
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
 function ErrorCard({
   title,
   description,
   action,
+  tone = "danger",
 }: {
   title: string;
   description: string;
   action?: React.ReactNode;
+  /**
+   * `danger` = algo quebrou. `notice` = limite de plano atingido — é feature de
+   * produto, não erro de sistema (D78, com estas palavras). Vermelho de erro num
+   * bloqueio previsto e explicado faz o médico procurar defeito onde não há.
+   */
+  tone?: "danger" | "notice";
 }) {
+  const isNotice = tone === "notice";
   return (
     <div className="flex min-h-[60vh] items-center justify-center">
-      <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-xl border border-danger/40 bg-surface p-12 text-center">
-        <TriangleAlert aria-hidden className="size-12 text-danger" strokeWidth={1.5} />
+      {/*
+        `p-6 sm:p-12` — o 48px era incondicional e é padding de desktop. Em 375px
+        o cartão tem 343px de largura, então os 48px de cada lado deixavam 247px
+        de coluna útil (medido): o título de 30px quebrava em QUATRO linhas e a
+        ação primária não caberia na folga. 24px é o padding de card do DS §1.3;
+        do `sm` para cima nada muda.
+      */}
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-xl border bg-surface p-6 text-center sm:p-12",
+          isNotice ? "border-warning/40" : "border-danger/40",
+        )}
+      >
+        {isNotice ? (
+          <Ban aria-hidden className="size-12 text-warning-strong" strokeWidth={1.5} />
+        ) : (
+          <TriangleAlert aria-hidden className="size-12 text-danger" strokeWidth={1.5} />
+        )}
         <h2 className="text-h1 text-text">{title}</h2>
         <p className="max-w-md break-words text-sm text-text-2">{description}</p>
         {action}

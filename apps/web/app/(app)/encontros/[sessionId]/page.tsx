@@ -1,7 +1,9 @@
 import { notFound, redirect } from "next/navigation";
+import { Ban } from "lucide-react";
 import { AI_QUOTA_ERROR, can } from "@repo/contracts";
 import { requireAppContext } from "@/lib/app-context";
 import { getAiQuota } from "@/lib/ai-quota";
+import { aiQuotaResetLabel } from "@/lib/ai-quota-notice";
 import { tenantDb } from "@/lib/tenant";
 import { CLINICAL_ACCESS_METADATA_ONLY, readDraft } from "@/lib/clinical-access";
 import { claimPairing } from "@/lib/actions/scribe";
@@ -44,17 +46,52 @@ export default async function ConsultaSessionPage({
     const claim = await claimPairing(sessionId, pairingToken);
     if (!claim.ok) {
       const quotaHit = claim.error === AI_QUOTA_ERROR;
+      /*
+       * A franquia esgotada também é bloqueio na HORA DE INICIAR — só que pelo
+       * celular (D78, critério 1). A leitura só acontece neste ramo de erro: no
+       * caminho normal a `getAiQuota` já é feita abaixo, junto do paciente.
+       */
+      const blocked = quotaHit ? await getAiQuota(ctx.tenantId) : null;
       return (
         <div className="relative mx-auto flex max-w-md flex-col gap-4 pt-10 text-center">
           <PageBackdrop />
+          {/*
+            O MESMO SINAL DE TOM DAS OUTRAS TRÊS SUPERFÍCIES (revisão de design do
+            sprint 3). O bloqueio por franquia aparece em quatro lugares — a caixa
+            da escolha de método, o aviso de proximidade, o cartão de FALHOU e
+            AQUI, o celular que chegou pelo QR. Os três primeiros carregam o par
+            "ícone `Ban` + âmbar"; este era o único que anunciava o mesmo fato sem
+            nenhum sinal visual, só texto. Ícone decorativo (`aria-hidden`): o h1
+            ao lado já diz o que aconteceu.
+
+            `--warning-strong` e não `--warning`: aqui o ícone fica sobre `--bg`
+            (não há cartão), e o par medido nessa superfície é 5,62:1 no claro —
+            acima do 3:1 da WCAG 1.4.11. É a aritmética do B122.
+          */}
+          {quotaHit && (
+            <Ban
+              aria-hidden
+              className="mx-auto size-10 text-warning-strong"
+              strokeWidth={1.5}
+            />
+          )}
           <h1 className="text-h1 text-text">
-            {quotaHit ? "Franquia de IA esgotada" : "Pareamento expirado"}
-          </h1>
-          <p className="text-sm text-text-2">
             {quotaHit
-              ? "A franquia de consultas com IA do mês acabou. Use o modo manual no computador ou peça um upgrade do plano."
-              : claim.error}
-          </p>
+              ? "A franquia de consultas com IA do mês acabou"
+              : "Pareamento expirado"}
+          </h1>
+          {blocked ? (
+            <p className="text-sm text-text-2">
+              {blocked.limit !== null
+                ? `Seu plano inclui ${blocked.limit} consultas com IA por mês, e elas já foram usadas.`
+                : "As consultas com IA deste mês já foram usadas."}{" "}
+              A franquia volta em <strong>{aiQuotaResetLabel()}</strong>. Até lá o
+              registro manual continua liberado: volte ao computador e escolha
+              &ldquo;Digitar o prontuário&rdquo;.
+            </p>
+          ) : (
+            <p className="text-sm text-text-2">{claim.error}</p>
+          )}
         </div>
       );
     }
@@ -109,7 +146,7 @@ export default async function ConsultaSessionPage({
           captureMethod={session.captureMethod}
           isPairedDevice={isPairedDevice}
           canStart={can(ctx.memberRole, "prontuario", "create")}
-          aiBlocked={aiQuota.exhausted}
+          aiQuota={aiQuota}
           isAdmin={can(ctx.memberRole, "billing", "manage")}
         />
       </Reveal>

@@ -331,3 +331,23 @@ export function usagePeriod(date: Date = new Date()): string {
 
 /** Código de erro estável quando a franquia de IA do mês estourou. */
 export const AI_QUOTA_ERROR = "franquia_ia_esgotada";
+
+/**
+ * Mensagem gravada no rascunho quando o WORKER recusa o job por franquia — e o
+ * sinal que a tela usa para saber que "Tentar novamente" não tem chance.
+ *
+ * ⚠️ POR QUE UMA CONSTANTE COMPARTILHADA E NÃO PROSA SOLTA (D78, critério 9).
+ *
+ * Chegar a FALHOU por franquia e chegar a FALHOU porque o Deepgram caiu levam a
+ * lugares DIFERENTES: o segundo pode dar certo na próxima tentativa, o primeiro
+ * não dá até virar o mês. A tela oferecia "Tentar novamente" nos dois — um botão
+ * que, no caso da franquia, só repete a negativa.
+ *
+ * O worker escreve esta string em `ProntuarioDraft.errorMessage`; o stream SSE
+ * compara a `errorMessage` com ESTA constante e publica um booleano. Comparar
+ * contra o símbolo (e não contra um trecho de frase) é o que impede que uma
+ * revisão de copy desligue a lógica em silêncio: quem edita o texto edita as
+ * duas pontas de uma vez, porque só existe um texto.
+ */
+export const AI_QUOTA_DRAFT_FAILURE =
+  "A franquia de consultas com IA do mês acabou, então este áudio não foi processado. O registro manual continua disponível.";

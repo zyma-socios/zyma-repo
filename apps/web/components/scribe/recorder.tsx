@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Mic, MicOff, Pause, Play, Square } from "lucide-react";
 import { toast } from "sonner";
+import { AI_QUOTA_ERROR } from "@repo/contracts";
 import { isMicHearing, micLevelFromTimeDomain } from "@repo/core";
 import { Button } from "@repo/ui/button";
 import { finalizeRecording, getAudioUploadUrl } from "@/lib/actions/scribe";
+import { aiQuotaAfterRecordingMessage } from "@/lib/ai-quota-notice";
 
 type RecState = "pedindo-permissao" | "sem-permissao" | "pronto" | "gravando" | "pausado" | "enviando";
 
@@ -18,10 +20,22 @@ export function Recorder({
   sessionId,
   patientName,
   onSent,
+  onAiQuotaExhausted,
 }: {
   sessionId: string;
   patientName: string;
   onSent: () => void;
+  /**
+   * ☠️ A FRANQUIA ACABOU DEPOIS DE A CONSULTA JÁ TER SIDO GRAVADA.
+   *
+   * Nos outros pontos a franquia barra por antecipação e a pessoa perde a OPÇÃO.
+   * Aqui ela perde o TRABALHO: gravou a consulta inteira com o paciente na sala e
+   * só descobre ao encerrar. Um toast que apenas informa deixaria o médico numa
+   * tela de gravação que não serve mais para nada — por isso o pai é avisado, e
+   * quem assume é a mesma tela que o critério 9 já usa para falha irrecuperável,
+   * com o botão do registro manual.
+   */
+  onAiQuotaExhausted?: () => void;
 }) {
   const [state, setState] = useState<RecState>("pedindo-permissao");
   const [elapsed, setElapsed] = useState(0);
@@ -240,6 +254,28 @@ export function Recorder({
         durationSeconds: elapsed,
       });
       if (!done.ok) {
+        /*
+         * ☠️ ERA AQUI QUE O CÓDIGO CRU CHEGAVA AO MÉDICO — e este é o pior lugar
+         * de todos para isso acontecer.
+         *
+         * `finalizeRecording` devolve `AI_QUOTA_ERROR` quando a franquia estourou
+         * (o gate por antecipação da action), e este `toast.error(done.error)`
+         * escrevia `franquia_ia_esgotada` na tela. Nos outros três pontos que este
+         * sprint consertou a franquia barra ANTES de gravar; aqui a consulta já
+         * aconteceu, o áudio já subiu, e é o momento em que a mensagem mais
+         * importa.
+         *
+         * ⚠️ A frase é OUTRA, não a das telas de escolha: ver
+         * `aiQuotaAfterRecordingMessage`. E `warning`, não `error` — limite de
+         * plano é feature de produto (D78), o que quebrou não foi o sistema.
+         */
+        if (done.error === AI_QUOTA_ERROR) {
+          toast.warning(aiQuotaAfterRecordingMessage());
+          // Não volta para "pausado": encerrar de novo daria a mesma recusa. Quem
+          // assume é o pai, com a saída para o registro manual.
+          onAiQuotaExhausted?.();
+          return;
+        }
         toast.error(done.error);
         setState("pausado");
         return;

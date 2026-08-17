@@ -70,9 +70,22 @@ As operações que o código realmente faz (definem a permissão IAM): `PutObjec
 - Só se quiser SSE-KMS em vez da criptografia padrão do S3. Cria uma chave simétrica, copia o ARN → `S3_KMS_KEY_ARN`, e adiciona `kms:GenerateDataKey` e `kms:Decrypt` (nessa chave) à policy do usuário.
 - **Dispensável para o beta** — sem ele o código usa a criptografia padrão do S3. O `.env.example` já trata como opcional.
 
-**6. (Recomendado) Regras de ciclo de vida** (bucket → Management → Lifecycle rules) — rede de segurança:
-- Prefixo `tmp-audio/`: expirar em 1 dia. O código já apaga o áudio após processar; a regra é o backstop caso algo falhe no meio.
-- Prefixo de exportação (`exports/` ou o que o pacote usar): expirar em alguns dias. O pacote de portabilidade é PHI e não deve ficar eterno.
+**6. 🔴 Regras de ciclo de vida** (bucket → Management → Lifecycle rules) — **não é "recomendado": é controle de PHI com dono.**
+
+> ⚠️ Este item dizia **"(Recomendado)"** até 17/08/2026. Deixou de ser
+> recomendação porque o gate `testar-sistema:falhas` do sprint 3 da
+> `SPEC-PRE-PENTEST` mediu o caso que a torna necessária: se a invocação do
+> worker do scribe é **morta pelo runtime** (estouro de `maxDuration`), nada do
+> `catch`/`finally` roda e o áudio da consulta **fica no bucket**. O que o apaga
+> nesse caminho é esta regra, e mais nada.
+
+- **Prefixo `tmp-audio/`: ✅ ATIVA em produção — confirmada no console pelo dono em 17/08/2026.**
+  - Bucket **`zyma-prod-storage`** · regra **`audio-cycle`** · status **Habilitado**
+  - Escopo filtrado, prefixo **`tmp-audio/`** · versão atual: Dia 0 (objetos carregados) → **Dia 1: objetos expiram**
+  - Carregamentos multipart incompletos: excluídos após **1 dia** · sem limite mínimo/máximo de tamanho
+  - ✅ **O prefixo bate com o que produção escreve de verdade**: `tmp-audio/{tenantId}/{sessionId}/{ts}.webm` (`apps/web/lib/actions/scribe.ts:563`). Não era garantido — o achado F7 do mesmo gate encontrou fixtures usando `audio/…`, e regra apontada para o prefixo errado não pega objeto nenhum.
+  - ✅ **As duas perguntas que ficaram abertas em 17/08 FECHARAM no mesmo dia, com resposta do dono** (B365 e B366, as duas fechadas em `docs/BUGS.md`): (a) o **versionamento do `zyma-prod-storage` está DESABILITADO** — logo expirar a versão atual apaga o objeto **de verdade**, e o bloco *"Ações de versões desatualizadas"* da regra dizer "Nenhuma ação definida" **não é problema**: não há versão desatualizada para sobreviver ao *delete marker*. ⚠️ **Quem habilitar versionamento neste bucket no futuro reabre exatamente este furo** e precisa acrescentar a expiração de versões desatualizadas à regra `audio-cycle`. (b) **Existe bucket de storage de dev, com as MESMAS configurações** — a cobertura de retenção vale nos dois ambientes, o que satisfaz o *"não existe 'é dado de teste, tudo bem' nem em dev"* do `AGENTS.md`: a voz gravada numa sessão de QA expira pela mesma regra.
+- Prefixo de exportação (`exports/` ou o que o pacote usar): expirar em alguns dias. O pacote de portabilidade é PHI e não deve ficar eterno. ⏳ **Ainda pendente** — rastreado no `docs/CHECKLIST-LANCAMENTO.md`.
 
 ## Envs a setar (no projeto `web` da Vercel + seu `.env.local`)
 

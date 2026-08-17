@@ -49,6 +49,24 @@ export function formatClinicLongDate(instant: Date): string {
   return `${p.weekday}, ${p.day} de ${p.month}`;
 }
 
+/**
+ * "1º de setembro de 2026" — data longa POR EXTENSO com o ano.
+ *
+ * Existe para o "quando volta" da franquia de IA (D78), que cai sempre no dia 1
+ * do mês seguinte. Em pt-BR só o dia 1 é ordinal ("1º de setembro"); do 2 em
+ * diante é cardinal ("2 de setembro"), e é por isso que o "º" é condicional em
+ * vez de fixo — grudá-lo em todo dia produziria "2º de setembro", que ninguém
+ * escreve.
+ *
+ * Difere do `formatClinicDayMonth` ("23 de julho") por levar o ANO: a frase é
+ * uma promessa de data futura, e "1º de janeiro" sem ano vira ambíguo na virada
+ * de dezembro, que é exatamente quando ela mais aparece.
+ */
+export function formatClinicLongDayMonthYear(instant: Date): string {
+  const p = clinicWallParts(instant);
+  return `${p.day === "1" ? "1º" : p.day} de ${p.monthLong} de ${p.year}`;
+}
+
 /** Saudação do Início pela hora de parede da clínica (não a do servidor). */
 export function clinicGreeting(instant: Date): string {
   const hour = toZonedParts(instant).hour;

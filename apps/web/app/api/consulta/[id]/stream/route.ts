@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { withTenant } from "@repo/db";
 import { CLINICAL_ACCESS_METADATA_ONLY, readDraft } from "@/lib/clinical-access";
-import { can } from "@repo/contracts";
+import { AI_QUOTA_DRAFT_FAILURE, can } from "@repo/contracts";
 import { apiForbidden, getApiContext } from "@/lib/app-context";
 import { assertActiveSubscriptionApi } from "@/lib/billing";
 
@@ -72,6 +72,24 @@ export async function GET(
               captureMethod: s.captureMethod,
               draftState: draft?.state ?? null,
               error: draft?.errorMessage ?? null,
+              /*
+               * ESTA FALHA FOI POR FRANQUIA? (D78, critério 9.)
+               *
+               * A tela de FALHOU oferecia "Tentar novamente" em qualquer falha —
+               * inclusive na recusa por franquia, que é definitiva até virar o
+               * mês. Tentar de novo ali só repete a negativa.
+               *
+               * ⚠️ Não basta o `aiQuota.exhausted` renderizado no servidor: a
+               * página é montada ANTES da gravação, e o estouro pode acontecer
+               * durante ela (outro médico da clínica consome os últimos créditos
+               * enquanto esta consulta é gravada). O prop chegaria `false` e a
+               * tela ofereceria o botão que não pode funcionar. Por isso o sinal
+               * vem daqui, junto do estado — que é o que o cliente re-lê.
+               *
+               * A comparação é com a CONSTANTE que o worker gravou, não com um
+               * trecho de frase (ver `AI_QUOTA_DRAFT_FAILURE`).
+               */
+              aiQuotaBlocked: draft?.errorMessage === AI_QUOTA_DRAFT_FAILURE,
             };
           });
           if (!row) {

@@ -92,98 +92,130 @@ projeto inteiro contra as 12 normas hoje.
 > responde: "o que a sessão anterior já sabia e eu não deveria reperguntar?"
 > — **substitua, nunca acumule.**
 >
-> Atualizada em 17/08/2026, ao fim da sessão que fechou os sprints 1 e 2 da
-> `SPEC-PRE-PENTEST`.
+> Atualizada em 17/08/2026, ao fim da sessão do **sprint 3 da
+> `SPEC-PRE-PENTEST`** (franquia de IA como feature + retry do scribe), depois da
+> **segunda** passada do `sincronizar-docs`.
 
-- **Sprint em curso**: nenhum. O próximo em fila é o `SPEC-PRE-PENTEST`
-  **sprint 3** (franquia de IA como feature + retry do scribe), `todo`.
-- **Fechados em 17/08**: `SPEC-PRE-PENTEST` sprints **1 e 2**. ⚠️ **O sprint 2
-  fechou por DECISÃO DO DONO, não por aprovação do `evaluator`** — ele reprovou
-  três vezes e não houve quarta rodada. A distinção está escrita na SPEC
-  (`fechamento_por_decisao_do_dono`), e ela importa: `done` que parece veredito
-  de avaliação e não é vira a afirmação falsa do B100/B70/B336.
-  ⚠️ **O que fica sem guarda, por decisão registrada (D80)**: o
-  `saoPauloMonthStartUtc`. E a trava `check-fuso.mjs` tem **6 furos medidos**,
-  declarados no próprio script — ela cobre grafia, não comportamento.
-  ⚠️ **Regra de processo RECUSADA pelo dono** ("não vale a pena"): o
-  `product-manager` propôs exigir que número em relatório venha com o comando
-  que o produz. A razão da proposta continua de pé — nesta sessão o coder
-  publicou CINCO números sem contar (140→11→22 arquivos; 3780→2916→4926
-  comparações; 1→2 divergências). Sem regra, o remédio é medir antes de
-  escrever, e não há mecanismo novo guardando isso.
-- **Sprint 1**: `done` com aprovação do `evaluator`, 4 gates em
-  `docs/gates/1-*.md`. ⚠️ Uma lacuna sobreviveu: a medição de FOCO em navegador
-  do B64 não foi refeita (o painel exige 2FA) e o **jsdom não reproduz** o
-  defeito antigo.
-- **Sprint 2**: 4 gates em `docs/gates/2-*.md`. Suítes no fechamento —
-  contracts 488 · core 573 · db 26 (+104 skipped) · ui 92 · web 458 (+6
-  skipped) · admin 1204; `tsc` e `eslint` limpos nos seis; trava de fuso verde.
-- **Outros sprints**: `SPEC-ADMIN-OPERACAO` 12 (custos variáveis) e 13
-  (capital de giro), os dois `in_progress` · 6 (pentest do admin) `pending`,
-  e é ele que a `SPEC-PRE-PENTEST` existe para destravar · 11 `archived`.
-- **Árvore**: branch **`fix/pre-pentest-s1-corridas-do-suporte`**, 2 commits à
-  frente de `dev` (`a37f500` o sprint 1, `2fe965f` a adoção do dev-pack
-  v1.21.2). **Ainda sem PR e não mergeada** — `dev` segue em `550e063`.
-- **Em aberto**: de 278 IDs no `docs/BUGS.md`, **28 abertos com você** e
-  **2 bloqueados esperando terceiro** — B25 (lembretes de WhatsApp: templates
-  na Meta) e B80 (chave restrita do Stripe: depende do CNPJ). Os dois saíram
-  da seção manual e viraram linha normal da tabela, com tipo ⏸️ e status
-  `bloqueado`. **O B25 estava contado como fechado** ("corrigido no código
-  (falta env + Meta)") — pendência de terceiro escondida atrás de um status
-  de conclusão é exatamente o que a coluna Tipo passou a impedir.
-- **`docs/BUGS-ABERTOS.md` foi regenerado em 17/08 e está correto.** Ele
-  vinha sendo mantido À MÃO e dizia "86 abertas" contra 29 reais — errado por
-  57, porque o script não estava versionado aqui. **Nunca mais edite esse
-  arquivo à mão**: `python .claude/bugs_abertos.py docs/BUGS.md -o
-  docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
-- **Ferramental instalado em 17/08** (`.claude/`): `sessao.py` (o "onde
-  estamos", via `--status`), `verificar_projeto.py` (verificador mecânico do
-  projeto), `bugs_abertos.py` e `spec_audit.py`. Os hooks da trava de sessão
-  foram MESCLADOS no `.claude/settings.json` (`SessionStart` novo +
-  `PreToolUse` em `Write|Edit` ao lado do `Bash` que já existia) — o
-  `bloqueia-reset-de-banco.mjs` e as regras de `deny` seguem intactos,
-  conferidos por teste. Backup em `.claude/settings.json.bak-antes-da-trava`.
-  **A partir da próxima sessão, editar arquivo exige rodar o `painel` antes.**
-- **Agentes**: os 15 de `.claude/agents/` ressincronizados com o dev-pack
-  v1.21.0 em 17/08, conferidos por hash (15/15 idênticos).
-- **`docs/` reorganizado em 17/08**: a raiz foi de 73 para 29 arquivos. O que
-  saiu: 32 artefatos de sessão (prompts de sprint, handoffs, contextos) para
-  `docs/sessoes/`, 7 de reunião para `docs/reunioes/`, e os 5 `.html`/`.pdf`
-  para `docs/anexos/` — para o agente não tentar ler PDF como doc de
-  trabalho. Nenhum ponteiro quebrou (conferido); a régua está em
-  `docs/ESTRUTURA.md`.
-- **`SPEC-CORRECOES-BETA` reconciliada**: os 7 sprints estavam `pending` e a
-  SPEC já tinha sido executada no beta. Marcados `done` com a base registrada
-  no bloco `encerramento` do JSON (testemunho do dono + 32 dos 33 bugs
-  B1–B33 fechados). Os `gates` ficaram VAZIOS de propósito — preencher gate
-  de sprint já encerrado é inventar controle que não rodou.
-- **Composição normativa registrada em 17/08** (seção acima): 5 superfícies
-  + módulo `billing`, classe **A+B**, visibilidade `aberta`, regime
-  `pessoal`. A partir daqui os `T-*` das normas ativas entram como
-  criteria/gates **do trabalho novo** — o legado entra por vigência, não
-  por mutirão.
+- **Sprint 3 da `SPEC-PRE-PENTEST`**: **cinco gates passaram**
+  (`docs/gates/3-*.md`), 9 acceptance criteria exercidos com mutação nomeada E
+  rodada, e **cinco** achados nasceram e morreram na execução — F1 (orçamento de
+  tempo do worker), F2 (reentrega derrubando sessão PRONTA), F4 (órfão de PHI), o
+  canal do toast, e ☠️ **o código cru `franquia_ia_esgotada` chegando ao médico no
+  fim da gravação**. ✅ **O F3 entrou depois dos gates, autorizado pelo dono** — o
+  lease de `apps/web/lib/scribe-lease.ts` fecha a **B357**.
+  ✅ **`progress: done`, e este `done` É APROVAÇÃO DO `evaluator`, por avaliação**
+  — ao contrário do sprint 2, que fechou por **decisão do dono**. A distinção é o
+  que o sprint 2 ensinou e fica escrita nos dois lugares. Os 9 critérios rodados
+  com **20 mutações** (árvore conferida por md5 a cada volta), e o `evaluator`
+  exerceu por conta própria o **lease do F3**, que nenhum gate de teste viu.
+  Veredito em `sprints[2].avaliacao_do_evaluator`. ⚠️ Dali nascem **B370** (`limit
+  === null` é redundante em runtime, e o docblock a defende como load-bearing),
+  **B371** (`check-types` da raiz reprova) e **B372** (`zonedNextMonthStart` sem
+  guarda, segundo ponto com a forma da D80).
+- **Antes dele**: sprints 1 e 2 mergeados em `dev`. ⚠️ O 2 fechou por **DECISÃO
+  DO DONO, não por aprovação do `evaluator`** (ele reprovou três vezes) — importa
+  porque `done` que parece veredito e não é vira a afirmação falsa do
+  B100/B70/B336. Dele seguem valendo `saoPauloMonthStartUtc` **sem guarda**
+  (**D80**) e `check-fuso.mjs` com **6 furos medidos**.
+  **Outros**: `SPEC-ADMIN-OPERACAO` 12 e 13 `in_progress` · 6 (pentest do painel)
+  `pending`, que é o que esta SPEC existe para destravar · 11 `archived`.
+- **Árvore**: branch **`feat/pre-pentest-s3-franquia-e-retry`**, **no mesmo commit
+  que `dev`** (`4826b1d`) — **todo o sprint 3 está na árvore de trabalho, NÃO
+  COMMITADO**; `dev` local está 93 commits à frente de `origin/dev`. ⚠️ Quem
+  commitar inclui `AGENTS.md`, os dois arquivos da SPEC, `docs/BUGS.md`,
+  `docs/BUGS-ABERTOS.md`, `docs/guia-setup-aws-sentry.md`,
+  `docs/CHECKLIST-LANCAMENTO.md` e os cinco `docs/gates/3-*.md` — o sprint 2
+  registrou 33 linhas de `Estado atual` que ficaram sem commit.
+- **Suítes no fechamento**: `web` **52 (51+1 skipped) · 541 (535+6)** · `core`
+  45/584 · `contracts` 22/488 · `admin` 71/1204 · `db` 26 (+104 skipped) · `ui`
+  92. **`pnpm lint --force` 7/7 com 0 cached**, `check-fuso` ✓,
+  `check-clinical-access` ✓. ⚠️ **`pnpm check-types` da raiz REPROVA**: 6 de 8,
+  `site#check-types` falha por `@sentry/nextjs` com symlink pendurado —
+  ambiental, anterior ao sprint (**B371**). Limpo em `web`, `core`, `contracts`,
+  `admin`. Números menores circulam nos gates e na 1ª passada do
+  `sincronizar-docs`: instantes de uma árvore que se moveu, não erro.
+- ☠️ **Duas armadilhas de medição, e as duas mordem quem está com pressa:**
+  (1) **número medido enquanto outro agente edita a árvore não é número** — mordeu
+  três agentes aqui (suíte "não-determinística" que era mutação concorrente;
+  `check-types` vermelho falso; contraste 21:1 em tudo porque a aba estava numa
+  rota 404 sem CSS). Remédios: árvore estável antes de medir (`*.mutbkp` vazio +
+  `md5sum` com intervalo) e **sentinela de bancada** (abortar se um token conhecido
+  não resolver). A direção perigosa é o **verde falso**.
+  (2) ☠️ **"limpo" sem dizer EM QUÊ é afirmação de escopo — e escopo não declarado
+  vira escopo inteiro na cabeça de quem lê.** O `sincronizar-docs` rodou
+  `check-types` em três pacotes e publicou "check-types limpo" como se fosse do
+  monorepo; a raiz reprovava (**B371**). **Todo número de trava sai com o escopo
+  colado nele**, e `pnpm lint` 7/7 vindo do cache não é medição — use `--force`.
+- ☠️ **Travar o MECANISMO, não o PALPITE.** O `ASR_TIMEOUT_SECONDS` foi a 150 e
+  **voltou a 90 sem uma linha de teste tocada**, porque a trava do adapter afirma
+  que o teto existe e é finito (`maxRetries: 0`), nunca o valor. O orçamento do
+  worker é 280s: com 150 a 2ª tentativa nem inicia. ⚠️ **A dívida permanece** —
+  ninguém cronometrou uma transcrição real de 30–40 min (**B363**, antes do
+  sprint 6).
+- ✅ **Retenção de áudio no S3: RESOLVIDA, não pergunte de novo.** Regra
+  `audio-cycle` ativa no `zyma-prod-storage`, prefixo `tmp-audio/`, expira em 1
+  dia; **versionamento desabilitado** (apaga de verdade) e **há bucket de dev com
+  as mesmas configurações**. Registrada como **controle de PHI com dono** no guia
+  da AWS e no `CHECKLIST-LANCAMENTO.md`.
+- **Em aberto**: de **298** IDs no `docs/BUGS.md`, **40 abertos com você** e
+  **2 bloqueados esperando terceiro** — B25 (templates de WhatsApp na Meta) e B80
+  (chave restrita do Stripe, depende do CNPJ). As linhas do sprint 3 são
+  **B357–B369**; **B357, B365 e B366 fecharam**.
+- **Ferramental em `.claude/`**: `sessao.py` (`--status`), `verificar_projeto.py`,
+  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO, nunca
+  editado à mão** (`python .claude/bugs_abertos.py docs/BUGS.md -o
+  docs/BUGS-ABERTOS.md`) — já esteve errado por **57 unidades** por ser mantido à
+  mão. Os hooks da trava de sessão estão MESCLADOS no `.claude/settings.json`, ao
+  lado do `bloqueia-reset-de-banco.mjs`. **Editar arquivo exige rodar o `painel`
+  antes.**
+- **Regra de processo RECUSADA pelo dono** ("não vale a pena"): exigir que número
+  em relatório venha com o comando que o produz. **Sem regra, o remédio é medir
+  antes de escrever, e não há mecanismo guardando isso.**
 - **Não repetir**:
-  - Não preencher `gates` retroativamente no `SPEC-admin.json` (7/7 `done`
-    desde 25/07, superseded pelo `SPEC-ADMIN-OPERACAO`) nem no
-    `SPEC-CORRECOES-BETA.json` (7/7 `done`, reconciliado retroativamente em
-    17/08). Gate em sprint já encerrado é inventar controle que não rodou. Se
-    o CORRECOES-BETA for retomado, os gates entram aí — não antes.
-    ⚠️ **Os dois arquivos já carregam o aviso** (bloco `aviso_de_leitura` no
-    `.json`, caixa no topo do `.md`, desde 17/08): dizem que estão sem gates,
-    **que NÃO são modelo de referência** — quem quiser um exemplo bom abre
-    `SPEC-PRE-PENTEST` ou `SPEC-ADMIN-OPERACAO` — e que o achado do
-    `spec_audit`/`verificar_projeto` sobre eles é **esperado, não é dívida**.
-    Agente que vir "sprint sem gates" nesses dois não abre bug e não conserta.
-  - Não taggear as SPECs antigas com `@spec:AC-…` de uma vez: o `spec_audit`
-    tolera legado de propósito. A tag entra quando a feature for tocada.
-  - Não substituir o `.claude/settings.json`: ele acumula hooks de donos
-    diferentes (a trava de sessão e o `bloqueia-reset-de-banco.mjs`).
-    Mudança ali é MERGE, sempre.
-  - Não reescrever os 65 status `fechado` antigos para `verificado`: contam
-    como fechados no rollup, e afirmar verificação que ninguém pode comprovar
-    hoje é inventar registro. Vocabulário novo vale daqui para frente.
-  - Não classificar a coluna Tipo das 278 linhas antigas retroativamente
-    (ficaram `—`). Linha nova nasce com o tipo.
+  - ☠️ **Lista de endereços num prompt é PISTA, nunca INVENTÁRIO — ela FECHA a
+    busca sem avisar.** Caso de 17/08: o prompt listou três lugares onde
+    `franquia_ia_esgotada` apareceria; **quatro agentes** trabalharam pela lista e
+    **nenhum dos três era o que importava** (o vazamento estava em
+    `components/scribe/recorder.tsx`). Pior: o `sincronizar-docs` conferiu os
+    mesmos três e **registrou a afirmação como falsa** — correção que quase
+    enterrou o defeito. **A pergunta certa é "QUEM MAIS PRODUZ ESTE CÓDIGO DE
+    ERRO?"**, e ela é um `grep` pela constante. ⚠️ **Prova parcial não sustenta
+    afirmação total** — vale em dobro para corrigir registro, que afirma sobre o
+    repositório inteiro. Irmã da armadilha de escopo do B371.
+  - ☠️ **Nesta base, trava por varredura de texto cobre GRAFIA, não
+    COMPORTAMENTO** — o `check-fuso.mjs` é a prova, com 6 furos declarados no
+    próprio script. Quem propuser trava nova por `grep` **declara os furos no
+    primeiro dia ou não a propõe**. Caso concreto: o `check-audit-actions.mjs`
+    (`auditLog.create` × `AuditActionSchema`, ligado ao lint) foi **avaliado e
+    RECUSADO em 17/08** — **não o reproponha**. Consequência aceita e escrita:
+    typo em nome de ação entra na trilha sem ninguém reclamar; manter a lista é
+    **convenção, não mecanismo**, e isso está dito no próprio
+    `packages/contracts/src/audit.ts`. Ver **B368**.
+  - ☠️ **Não mexer nas duas escolhas do lease do scribe**, as duas com a razão
+    escrita nos arquivos: (a) o perdedor devolve **409, não 200** — 200 é "feito"
+    (é o F2) e encerraria a mensagem no QStash, deixando o rascunho **encalhar**
+    na janela de ~60s entre a morte do worker (300s) e o TTL (360s); (b) o
+    **fail-open** de `scribe-lease.ts` fica aberto — o lease é guarda de **custo**,
+    não invariante de segurança, e falhar fechado trocaria "pagar duas vezes" por
+    "perder a consulta e deixar PHI no bucket".
+  - ☠️ **Não propor teste de banco atrás de `RUN_DB_TESTS=1`** para o SQL do
+    lease. **Avaliado e RECUSADO em 17/08**: `packages/db` já tem **104 testes
+    skipped**, e teste que ninguém roda é **cobertura cega**. A lacuna fica
+    **nomeada** (**B369**) — quem mexer naquele SQL precisa saber que os 10 casos
+    verdes não cobrem MVCC nem travamento de linha.
+  - Não preencher `gates` retroativamente no `SPEC-admin.json` nem no
+    `SPEC-CORRECOES-BETA.json` (os dois 7/7 `done`) — gate em sprint encerrado é
+    inventar controle que não rodou. Os dois já carregam o `aviso_de_leitura`
+    dizendo que estão sem gates e que **não são modelo de referência**; o achado
+    do `spec_audit` sobre eles é **esperado**. Não abra bug, não conserte.
+  - Não taggear as SPECs antigas com `@spec:AC-…` de uma vez (o `spec_audit`
+    tolera legado); não substituir o `.claude/settings.json` (acumula hooks de
+    donos diferentes — mudança ali é **MERGE**); não reescrever os 65 status
+    `fechado` antigos para `verificado` nem classificar a coluna Tipo das 278
+    linhas antigas (vocabulário novo vale daqui para frente).
+  - Não "consertar" `apps/web/app/api/deepgram/token/route.ts:33`, que devolve o
+    código de franquia num **402**: ela **não tem consumidor no app**, e código
+    estável em 402 é design correto de API. Deliberado, 17/08.
 
 ## 🔴 Dois bancos Neon desde 07/08/2026. Migration em dev NÃO chega em produção sozinha.
 

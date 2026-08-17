@@ -34,8 +34,8 @@ function renderChooser() {
   return render(
     <MethodChooser
       sessionId="sess_1"
-      // aiBlocked evita renderizar QR/gravador — o teste é sobre os títulos.
-      aiBlocked
+      // Franquia esgotada evita renderizar QR/gravador — o teste é sobre os títulos.
+      aiQuota={{ used: 50, limit: 50, exhausted: true }}
       isAdmin={false}
       onComputer={async () => {}}
       onCelular={async () => {}}
@@ -50,8 +50,15 @@ describe("MethodChooser — títulos dos cartões são headings nível 3", () =>
   it("os quatro métodos são <h3>, um por cartão", () => {
     renderChooser();
 
+    /*
+     * CINCO e não quatro: com a franquia esgotada a tela mostra a caixa de
+     * bloqueio (D78, sprint 3 da SPEC-PRE-PENTEST), e o título dela também é
+     * `h3` — é irmão dos cartões no documento, ambos filhos da seção sob o
+     * `h2` "Como registrar?". A contagem exata continua valendo como trava:
+     * um cartão que volte a ser `<p>` negrito derruba este número.
+     */
     const titulos = screen.getAllByRole("heading", { level: 3 });
-    expect(titulos).toHaveLength(4);
+    expect(titulos).toHaveLength(5);
 
     // Cada método listável por título (o "Pelo celular" carrega o selo "Recomendado").
     expect(screen.getByRole("heading", { level: 3, name: /pelo celular/i })).toBeInTheDocument();

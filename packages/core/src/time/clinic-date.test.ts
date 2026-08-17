@@ -8,13 +8,19 @@ import {
   formatClinicDayMonthTime,
   formatClinicDayMonthYearTime,
   formatClinicLongDate,
+  formatClinicLongDayMonthYear,
   formatClinicRelative,
   formatClinicShortDay,
   formatClinicShortDayDe,
   formatClinicShortDayTime,
   formatClinicTime,
 } from "./clinic-date";
-import { zonedDayRangeAt, zonedMonthRange, zonedWeekRange } from "./sao-paulo";
+import {
+  zonedDayRangeAt,
+  zonedMonthRange,
+  zonedNextMonthStart,
+  zonedWeekRange,
+} from "./sao-paulo";
 
 /**
  * B9 — a Vercel roda em UTC; data/janela no fuso do PROCESSO sai 3h deslocada.
@@ -180,5 +186,59 @@ describe("clinicDaysBetween — dias civis da clínica (B9)", () => {
     const a = new Date("2026-07-24T00:30:00Z"); // 23/07 21:30 BRT
     const b = new Date("2026-07-24T02:59:00Z"); // 23/07 23:59 BRT
     expect(clinicDaysBetween(b, a)).toBe(0);
+  });
+});
+
+/**
+ * O "QUANDO A FRANQUIA DE IA VOLTA" (D78 do sprint 3 da SPEC-PRE-PENTEST).
+ *
+ * O contador de uso (`UsageCounter`) é chaveado pelo MÊS NO FUSO DO NEGÓCIO, e
+ * não pelo mês UTC. Então o dia que a tela promete ao médico é o primeiro do mês
+ * seguinte NA CLÍNICA — e os dois divergem por três horas em cada virada de mês.
+ *
+ * ☠️ A mutação que estes casos reprovam: trocar `zonedNextMonthStart` por
+ * aritmética no fuso do processo (`new Date(Date.UTC(y, m + 1, 1))` ou um
+ * `setMonth`). Rodando com TZ=UTC — o ambiente da Vercel — o caso das 23h de
+ * 31/08 anunciaria OUTUBRO, um mês inteiro errado, por uma noite a cada mês.
+ */
+describe("zonedNextMonthStart + formatClinicLongDayMonthYear (D78)", () => {
+  it("no meio do mês: aponta para o dia 1 do mês seguinte, por extenso", () => {
+    const meioDeAgosto = new Date("2026-08-17T15:00:00Z");
+    expect(formatClinicLongDayMonthYear(zonedNextMonthStart(meioDeAgosto))).toBe(
+      "1º de setembro de 2026",
+    );
+  });
+
+  /** ☠️ 01:00Z de 01/09 ainda é 31/08 22:00 na clínica — o mês NÃO virou. */
+  it("22h BRT do último dia do mês: continua apontando para o mês seguinte", () => {
+    const ultimaNoiteDeAgosto = new Date("2026-09-01T01:00:00Z");
+    expect(formatClinicLongDayMonthYear(zonedNextMonthStart(ultimaNoiteDeAgosto))).toBe(
+      "1º de setembro de 2026",
+    );
+  });
+
+  /** ⚠️ E às 00:30 BRT de 01/09 a franquia JÁ voltou: o próximo é outubro. */
+  it("depois da virada na clínica, aponta para o mês seguinte a esse", () => {
+    const madrugadaDeSetembro = new Date("2026-09-01T03:30:00Z");
+    expect(formatClinicLongDayMonthYear(zonedNextMonthStart(madrugadaDeSetembro))).toBe(
+      "1º de outubro de 2026",
+    );
+  });
+
+  it("dezembro rola o ANO", () => {
+    const natal = new Date("2026-12-25T15:00:00Z");
+    expect(formatClinicLongDayMonthYear(zonedNextMonthStart(natal))).toBe(
+      "1º de janeiro de 2027",
+    );
+  });
+
+  /**
+   * ⚠️ O ordinal é do dia 1 e SÓ dele. Em pt-BR ninguém escreve "2º de setembro",
+   * então o "º" é condicional — uma implementação que o grudasse em todo dia
+   * passaria em todos os casos acima e morreria aqui.
+   */
+  it("não inventa ordinal em dia que não é o primeiro", () => {
+    const dia23 = new Date("2026-07-23T15:00:00Z");
+    expect(formatClinicLongDayMonthYear(dia23)).toBe("23 de julho de 2026");
   });
 });

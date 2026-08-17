@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { EarOff, Mic, ShieldCheck } from "lucide-react";
+import { EarOff, Keyboard, Mic, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
@@ -72,11 +72,35 @@ export function ConsentGate({
             A conversa da consulta será transcrita para rascunhar o prontuário,
             que você revisa e aprova.
           </li>
+          {/*
+            ⚠️ AS DUAS METADES DO AVISO (D79, opção 2, critério 8).
+            A primeira já existia. A segunda faltava, e é a que tem consequência
+            prática: como o áudio não fica salvo, uma falha irrecuperável (a
+            conexão cai no meio do envio e o áudio nunca chega ao servidor) não
+            tem como ser tentada de novo. Dizer isso ANTES é diferente de dizer
+            depois — depois é desculpa, antes é escolha informada, e a pessoa que
+            sabe pode anotar o essencial durante a consulta.
+          */}
           <li className="flex gap-2.5">
             <EarOff aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={1.5} />
             <span>
               <strong className="text-text">O áudio não é guardado</strong>: é
               descartado automaticamente assim que a transcrição termina.
+            </span>
+          </li>
+          <li className="flex gap-2.5">
+            <Keyboard
+              aria-hidden
+              className="mt-0.5 size-4 shrink-0 text-primary"
+              strokeWidth={1.5}
+            />
+            <span>
+              Como o áudio não fica salvo,{" "}
+              <strong className="text-text">
+                se a transcrição falhar o caminho é o registro manual
+              </strong>{" "}
+              — o sistema tenta algumas vezes sozinho, e se não conseguir você
+              digita o prontuário na tela de revisão.
             </span>
           </li>
           <li className="flex gap-2.5">

@@ -199,6 +199,24 @@ export function zonedWeekRange(
 }
 
 /**
+ * Instante do PRIMEIRO DIA do mês civil SEGUINTE ao de `instant`, no fuso da
+ * clínica. É o "quando volta" da franquia mensal de IA (D78): o `UsageCounter`
+ * é chaveado por `usagePeriod()`, que é o mês no fuso do negócio, então a
+ * franquia zera exatamente na virada deste instante — não na meia-noite UTC.
+ *
+ * Delega a aritmética ao `zonedMonthRange`, que aceita `month = 13` e rola o
+ * ano. Nenhuma hora somada à mão: a D77 proíbe, e um `Date.UTC(y, m, 1, 3)`
+ * erraria por uma hora em qualquer data sob horário de verão.
+ */
+export function zonedNextMonthStart(
+  instant: Date,
+  timeZone: string = CLINIC_TIMEZONE,
+): Date {
+  const parts = toZonedParts(instant, timeZone);
+  return zonedMonthRange(parts.year, parts.month + 1, timeZone).start;
+}
+
+/**
  * Janela UTC de UM mês civil da clínica. `month` é 1-based e aceita valores fora
  * de 1..12 (rola o ano) — `zonedMonthRange(2026, 0)` = dezembro/2025,
  * `zonedMonthRange(2026, 13)` = janeiro/2027. `end` é INCLUSIVO (último instante
