@@ -104,7 +104,7 @@ Ele **não migra**, e o motivo está escrito na allowlist da trava e no B353:
 - **não usa offset fixo** — resolve por `Intl.DateTimeFormat` com IANA time
   zone, inclusive histórico, que é exatamente o que a D77 quer. Cumpre a RAZÃO
   da decisão;
-- migrar são **11 arquivos e ~30 invocações** fora do próprio módulo, incluindo `agenda/availability.ts`
+- migrar são **22 arquivos** (⚠️ eu publiquei 11 primeiro, contando só o `sao-paulo.ts` e deixando o `clinic-date.ts` de fora — derrubado pelo `evaluator` na 2ª rodada), incluindo `agenda/availability.ts`
   e os lembretes de WhatsApp, e `fromZonedWallClock` devolve `null` para hora
   que não existe (buraco de horário de verão) — semântica que `date-fns-tz`
   trata diferente. É mudança de comportamento no caminho clínico.
@@ -240,9 +240,7 @@ carregar offset escrito à mão, e aquele módulo não tem nenhum.
 
 **A dispensa é travada, não confiada**:
 `packages/core/src/time/equivalencia-com-contracts.test.ts` compara as duas
-implementações instante a instante — **3780 comparações, 1 divergência**. A
-única é a meia-noite de 15/10/2017, o dia em que o horário de verão começou e
-aquela hora não existiu: o módulo à mão devolve `null`, o novo inventa `02:00Z`.
+implementações instante a instante — a varredura passa por **todos os dias de 6 anos** e a lista de divergências é **FECHADA em DUAS** — 15/10/2017 e 04/11/2018, os dias em que o horário de verão começou e a meia-noite não existiu. ⚠️ Eu publiquei "3780 comparações, 1 divergência": o total estava errado (a 2ª varredura foi contada com a grade da 1ª) e a segunda divergência era inalcançável, porque a amostragem de dias nunca a visitava. O módulo à mão devolve `null`; o novo inventa um instante — que nem cai no dia pedido.
 ☠️ **O código antigo é o mais cuidadoso dos dois.**
 
 **O que a reescrita NÃO dispensa**: a migração segue desejável e aberta no

@@ -40,11 +40,18 @@ import {
  * réguas para a mesma pergunta machucarem.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * O RESULTADO MEDIDO (17/08/2026): 3780 comparações, 1 divergência
+ * O RESULTADO MEDIDO (17/08/2026, RECONTADO): 2916 comparações, 2 divergências
  *
- * E a única divergência é instrutiva — ver o último bloco. Ela mostra que o
- * módulo ESCRITO À MÃO é o mais cuidadoso dos dois no caso limite, não o
- * contrário.
+ * ⚠️ OS NÚMEROS DA PRIMEIRA VERSÃO DESTE CABEÇALHO ESTAVAM ERRADOS, e o
+ * registro fica porque eles viraram ARGUMENTO — foram para a SPEC, para o B353
+ * e para o gate, e o dono decidiu reescrever o critério 9 depois de lê-los.
+ * Diziam "3780 comparações, 1 divergência". São **2916** (a 2ª varredura foi
+ * contada com a grade da 1ª) e **2 divergências**: a segunda (04/11/2018) era
+ * inalcançável, porque a amostragem de dias nunca a visitava e o laço pulava
+ * em silêncio a classe do desacordo. Achado pelo `evaluator`, 2ª rodada.
+ *
+ * As duas divergências são instrutivas do mesmo jeito: mostram que o módulo
+ * ESCRITO À MÃO é o mais cuidadoso dos dois no caso limite, não o contrário.
  */
 
 /** Anos com e sem horário de verão: o Brasil aboliu em 2019. */
@@ -101,20 +108,62 @@ describe("as duas implementações de fuso concordam", () => {
     }
   });
 
-  it("PAREDE → instante: idêntico em todo dia que EXISTIU", () => {
+  /**
+   * ☠️ ESTE CASO FOI REESCRITO EM 17/08/2026, E O MOTIVO É O ACHADO N1 DA 2ª
+   * RODADA DO `evaluator` — a versão anterior MEDIA MENOS DO QUE DIZIA.
+   *
+   * Ela varria uma AMOSTRA de dias (`[1, 15, 16, 17, 28]`) e fazia
+   * `if (doCore === null) continue` — ou seja, **pulava em silêncio exatamente
+   * a classe onde as duas discordam**. Resultado: o arquivo anunciava "1
+   * divergência" quando há **2** nos anos varridos, e a segunda (04/11/2018)
+   * era inalcançável porque o dia 4 nunca entrava na grade.
+   *
+   * O número virou argumento: ele foi para a SPEC, para o B353 e para o gate, e
+   * o dono decidiu reescrever o critério 9 depois de lê-lo. Amostra apresentada
+   * como varredura é pior que amostra assumida.
+   *
+   * Agora varre TODOS os dias dos anos escolhidos, e as divergências não são
+   * puladas — são COLETADAS e conferidas contra a lista esperada. Uma
+   * divergência nova aparece como falha, com a data no erro.
+   */
+  it("PAREDE → instante: varre TODO dia, e a lista de divergências é FECHADA", () => {
+    /** Os dias em que a meia-noite não existiu — início do horário de verão. */
+    const DIVERGENCIAS_ESPERADAS = ["2017-10-15", "2018-11-04"];
+    const achadas: string[] = [];
+
     for (const ano of ANOS) {
-      for (const mes of MESES) {
-        for (const dia of [1, 15, 16, 17, 28]) {
+      for (let mes = 1; mes <= 12; mes += 1) {
+        for (let dia = 1; dia <= 31; dia += 1) {
+          /*
+           * ⚠️ 30 DE FEVEREIRO NÃO É DIVERGÊNCIA DE FUSO — é data que não existe
+           * no calendário, e as DUAS implementações a recusam. Misturá-la com o
+           * buraco do horário de verão encheria a lista de 44 entradas e
+           * afogaria as 2 que importam. O filtro é o round-trip do `Date.UTC`.
+           */
+          const teste = new Date(Date.UTC(ano, mes - 1, dia));
+          if (teste.getUTCMonth() !== mes - 1 || teste.getUTCDate() !== dia) continue;
+
           const d = `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
           const doCore = fromZonedWallClock(d, "00:00");
-          // `null` = meia-noite que não existiu; é o caso do bloco abaixo.
-          if (doCore === null) continue;
+
+          if (doCore === null) {
+            // Não pula: REGISTRA. É a classe inteira do desacordo.
+            achadas.push(d);
+            continue;
+          }
           expect(inicioDoDiaNoFusoDoNegocio(d).toISOString(), `meia-noite de ${d}`).toBe(
             doCore.toISOString(),
           );
         }
       }
     }
+
+    /*
+     * Lista FECHADA, não `toContain`: se um dia novo passar a divergir — outra
+     * regra de fuso, outra versão do banco de fusos —, isto reprova com a data
+     * no erro em vez de engolir.
+     */
+    expect(achadas.sort()).toEqual(DIVERGENCIAS_ESPERADAS);
   });
 });
 
@@ -149,10 +198,56 @@ describe("☠️ o buraco do horário de verão — onde as duas DISCORDAM", () 
     expect(fromZonedWallClock(DIA_SEM_MEIA_NOITE, "00:00")).toBeNull();
   });
 
-  it("o módulo do dinheiro ACEITA e escolhe 02:00Z — a fraqueza, documentada", () => {
-    expect(inicioDoDiaNoFusoDoNegocio(DIA_SEM_MEIA_NOITE).toISOString()).toBe(
-      "2017-10-15T02:00:00.000Z",
-    );
+  /**
+   * ☠️ ESTE CASO ERA UMA TRAVA QUE AFIRMAVA O DEFEITO, E FOI VIRADO EM 17/08.
+   *
+   * Ele cravava `expect(inicioDoDiaNoFusoDoNegocio("2017-10-15").toISOString())
+   * .toBe("2017-10-15T02:00:00.000Z")` — igualdade dura sobre a hora inventada.
+   *
+   * O problema: no dia em que alguém consertar o lado do dinheiro para RECUSAR
+   * a meia-noite inexistente — o conserto que este próprio arquivo argumenta ser
+   * o certo —, aquele teste ficaria VERMELHO e o conserto pareceria a
+   * regressão. É a sexta ocorrência do padrão nesta base, e a `SPEC-PRE-PENTEST`
+   * o lista entre os `principios_herdados`: *"trava que AFIRMA o defeito é pior
+   * que trava ausente"*. Achado pelo `evaluator`, na 2ª rodada.
+   *
+   * O que fica é a AFIRMAÇÃO CERTA: as duas discordam aqui, e a discordância é
+   * do tipo "uma recusa, a outra não". Ela continua reprovando se as duas
+   * passarem a concordar por acidente — mas ACEITA o conserto, porque não crava
+   * qual valor a implementação nova devolve.
+   */
+  it("as duas DISCORDAM aqui — e o teste aceita o conserto, em vez de barrá-lo", () => {
+    const doCore = fromZonedWallClock(DIA_SEM_MEIA_NOITE, "00:00");
+    expect(doCore, "o módulo da clínica recusa").toBeNull();
+
+    let doDinheiro: Date | null = null;
+    try {
+      doDinheiro = inicioDoDiaNoFusoDoNegocio(DIA_SEM_MEIA_NOITE);
+    } catch {
+      // ✅ O DIA DO CONSERTO: se o lado do dinheiro passar a recusar também, as
+      // duas concordam e a divergência acaba. Este caminho é sucesso, não falha.
+      doDinheiro = null;
+    }
+
+    if (doDinheiro === null) {
+      // Migrado/consertado: nada a documentar, e o teste NÃO atrapalha.
+      return;
+    }
+
+    /*
+     * Estado ATUAL: o lado do dinheiro escolhe um instante para uma hora que
+     * não houve. A asserção é sobre a FORMA do desacordo — "ele devolve alguma
+     * coisa" —, não sobre o valor: `02:00Z` é o que `date-fns-tz` devolve hoje,
+     * e cravá-lo transformaria uma troca de versão da biblioteca numa falha
+     * inexplicável.
+     *
+     * ⚠️ E o instante que ele escolhe NEM SEQUER cai no dia pedido: `02:00Z` é
+     * 23:00 do dia 14 em São Paulo, porque a transição só acontece às 03:00Z.
+     * Ou seja, pedir a meia-noite de 15/10 devolve um instante do dia ANTERIOR
+     * — o que torna o silêncio ainda pior que o valor.
+     */
+    expect(doDinheiro).toBeInstanceOf(Date);
+    expect(diaNoFusoDoNegocio(doDinheiro)).toBe("2017-10-14");
   });
 
   it("uma hora que EXISTIU naquele mesmo dia volta a concordar", () => {

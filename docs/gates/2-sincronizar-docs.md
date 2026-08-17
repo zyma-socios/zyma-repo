@@ -68,7 +68,7 @@ B353.
 
 | ID | Sev | O que é | Por que não foi resolvido agora |
 |---|---|---|---|
-| **B353** | 🔵 dívida | Duas implementações de conversão de fuso, contra a letra do critério 9 | **11 arquivos e ~30 invocações** no caminho clínico (agenda, WhatsApp), com semântica de hora inexistente diferente. ⚠️ **MEDIDO depois**: as duas concordam em 3779 de 3780 comparações — ver §7 |
+| **B353** | 🔵 dívida | Duas implementações de conversão de fuso, contra a letra do critério 9 | **22 arquivos** no caminho clínico (agenda, WhatsApp), com semântica de hora inexistente diferente. ⚠️ **MEDIDO, e os dois números que publiquei primeiro estavam errados** — ver §7 |
 | **B354** | 🔵 teste | `playbook.test.ts` reprova por TEMPO sob carga (1 em 4 rodadas aqui; **1 em 2** na máquina do `evaluator`) | Conserto proposto (subir o import pesado para o topo), mas é arquivo de outro sprint |
 | **B355** | 🟡 | `saldo-dialog` gravava `${data}T12:00:00.000Z`: informar o saldo de HOJE entre 00:00 e 09:00 de São Paulo era recusado, nove horas por dia | **corrigido** por decisão do dono. Achado pelo `evaluator`, não pela minha varredura nem pela trava |
 
@@ -113,13 +113,11 @@ agora depende de `date-fns-tz` + `date-fns`. A D77 declara e aceita isso; o
 ## 7. A equivalência das duas implementações, MEDIDA (B353)
 
 O dono fez a pergunta que resolve: *"são arquivos diferentes mas resultam no
-mesmo horário?"*. Medi em vez de argumentar — **3780 comparações, 1
-divergência** —, e a trava fica em
+mesmo horário?"*. Medi em vez de argumentar — todos os dias de 6 anos varridos e a lista de divergências **fechada em 2** —, e a trava fica em
 `packages/core/src/time/equivalencia-com-contracts.test.ts` (8 casos). Ela mora
 no `core` porque `core → contracts` é permitido e a inversa seria ciclo.
 
-☠️ A única divergência é a **meia-noite de 15/10/2017**, o dia em que o horário
-de verão começou e aquela hora não existiu: o módulo à mão devolve `null` (faz
+☠️ As duas divergências são as **meia-noites de 15/10/2017 e 04/11/2018**, os dias em que o horário de verão começou: o módulo à mão devolve `null` (faz
 round-trip e percebe); o meu, com `date-fns-tz`, devolve `02:00Z` e inventa. **O
 código antigo é o mais cuidadoso dos dois.**
 
