@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-278 linhas no total · **28 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 248 fechadas.
+279 linhas no total · **27 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 250 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -11,11 +11,10 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 |----|------|------|--------|---------|--------|
 | B100 | 2026-08-13 | — | admin/histórico · estado vazio | SPEC-ADMIN-OPERACAO sprint 10 (10.3) | **reaberto e AGORA corrigido (13/08)** — ⚠️ ESTE BUG FOI DADO COMO FECHADO SEM TER SIDO. Ele entrou na contagem dos "treze achados fechados" da rodada de correção, virou linha de commit e resumo — e o `return` antecipado do estado vazio nunca foi tocado. Causa: o script que aplicaria a mudança juntava o conserto a outras edições, falhou numa asserção ANTES de escrever o arquivo, e o reexecutado continha só as outras partes. Ninguém reconferiu. É a família do B70 — marcar "aplicada" sem aplicar —, e desta vez a afirmação falsa durou dias, dentro de um documento que existe para ser confiável. Derrubada por um EVALUATOR que reproduziu por render, não pelo texto do commit. ⚠️ E passou porque `timeline.tsx` não tinha NENHUM teste de render: não havia o que ficar vermelho. O conserto real: `VoltarAoTopo` no ramo vazio, mais `apps/admin/test/timeline-vazio.test.tsx` (5 testes), validado por MUTAÇÃO — removido o conserto, o teste devolve `expected 0 to be greater than 0`, que é o beco cego literal |
 
-## 🟡 (14)
+## 🟡 (12)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
-| B352 | 2026-08-17 | — | contracts/franquia · o período do consumo é gravado no fuso do SERVIDOR | SPEC-PRE-PENTEST sprint 2 · `AGENTS.md` invariante 9 (fuso) · corrige a premissa do **B227** | **aberto — entra no sprint 2 da SPEC-PRE-PENTEST** |
 | B351 | 2026-08-16 | — | web/testes · cobertura de três comportamentos que ninguém guarda | SPEC-ADMIN-OPERACAO sprint 15 · desmembrado do **B343** | **(b) corrigido — (a) e (c) seguem abertos** — o descarte do áudio ganhou trava: `apps/web/test/scribe-worker-audio.test.ts`, seis testes, e o worker do scribe não tinha NENHUM antes disto. Cobre os DOIS caminhos de descarte, que são diferentes e uma refatoração unificadora perderia um: a recusa por franquia (apaga antes de processar, num `catch` próprio, 200 para não reentregar) e o `finally` (caminho feliz e falha de pipeline). Mais o zeramento do `audioKey` no rascunho — apagar do bucket e deixar o ponteiro é fazer a próxima pessoa acreditar que o áudio existe — e a porta de confiança. As duas mutações do evaluator reprovam. ⚠️ (a) o gate de assinatura e (c) a decisão do feed ICS continuam sem guarda; e o DONO propôs janela de retenção curta para reprocessar, que é decisão de produto com dependência jurídica — está no documento de go-live, não aqui |
 | B343 | 2026-08-17 | — | processo/testes · `apps/admin/test/playbook.test.ts` (`provas`) | SPEC-ADMIN-OPERACAO sprint 15 (`risco_razao`: *"o risco é ela envelhecer sem ninguém notar"*) · sucessor do **B337** | **parcialmente corrigido, e o resto virou B351** — as afirmações que alcançam um módulo importável passaram a ser PERGUNTADAS: `HANDLED_EVENTS.has("charge.refunded")` (o Set foi exportado do `@repo/core` para isso), `resumoDoGrupo` é CHAMADA e comparada com os `sinal` do roteiro, e as chaves de capacidade vêm do `ENTITLEMENT_KEYS`. ⚠️ E o docblock do tipo parou de prometer o que não entrega: `provas` DETECTA ROTEIRO DESATUALIZADO, não garante comportamento — as quatro afirmações que moram no `apps/web` continuam com busca por literal, porque o playbook do painel não vai importar o runtime do app clínico para se provar. O achado maior — três mutações que não acendem NADA no repositório inteiro — é de cobertura do produto e está no **B351** |
 | B330 | 2026-08-14 | — | admin/financeiro · cabeçalho da página | SPEC-ADMIN-OPERACAO sprint 9 (9.5) · **B200**, fechado por folga · `packages/ui` `PageHeader` | **(a) aberto, (b) corrigido** — (b) a contagem de ações do cabeçalho passou a ser afirmada: uma QUARTA ação chega vermelha no teste em vez de chegar em produção, e quem a acrescentar lê o porquê do B200 antes de seguir. (a) tirar o `shrink-0` do slot do `PageHeader` mexe em componente que seis telas usam e **continua aberto** — dono: `frontend-developer`/`design-mobile` |
@@ -28,12 +27,12 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B83 | 2026-08-10 | — | admin/suspensão · reconciliação | SPEC-ADMIN-OPERACAO sprint 8 (8.3) · D61 | **(a) corrigido (11/08) · (b) ABERTO** — (a) o ramo de falha do Stripe grava `tenant.suspension_partial` com `etapa: "stripe"`, o `kind` do erro e `cobrancaPausada: "indeterminado"` — string, e não booleano, porque a informação que diria sim ou não é justamente a que se perdeu. Só nos `kind` em que a dúvida existe (`indisponivel`, `rate_limit`, `desconhecido`); `auth` e `invalid` são recusas ANTES de qualquer efeito e não geram linha. `metadata.etapa` entrou porque a literal da trilha é a mesma nos dois sentidos do meio-caminho (`"banco"` = pausou com certeza e não gravamos). A mensagem na tela deixou de afirmar "nada foi alterado" e passou a mandar conferir o Stripe. (b) segue aberto: é FEATURE (tela nova de reconciliação), não conserto — precisa de decisão de escopo |
 | B63 | 2026-08-07 | — | design system · `Select` aberto quebra `aria-hidden-focus` | SPEC-ADMIN-OPERACAO sprint 1 (componente) · medido no sprint 3 | **aberto** — dono: `frontend-developer` |
 | B60 | 2026-08-07 | — | admin/suporte · e-mail de resposta em produção | SPEC-ADMIN-OPERACAO sprint 3 (3.3) · SPEC-WEB-SITE 4.3 | **aberto** — dono: decisão do dono no GRANT (view `support_reply_recipient` × `GRANT SELECT ON "user"`, as duas saídas registradas em `grant-admin-write.sql`); o comportamento já está travado por teste |
-| B54 | 2026-08-06 | — | admin/fuso do editor de avisos | SPEC-ADMIN-OPERACAO sprint 2 | **aberto** — dono: `fullstack-developer` |
 
-## 🔵 (13)
+## 🔵 (14)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B353 | 2026-08-17 | dívida | contracts+core · DUAS implementações de conversão de fuso | SPEC-PRE-PENTEST sprint 2 (critério 9) · D77 | **aberto** — decisão do dono: vale um sprint próprio? |
 | B331 | 2026-08-15 | — | design system · `--border` sobre `--surface` (agrupamento visual) | SPEC-ADMIN-OPERACAO sprint 14 (gate `conserta-design-ruim`) · vale para **todo** card e todo `divide-border` do painel | **aberto** |
 | B328 | 2026-08-14 | — | processo · worktree vencido na árvore | higiene de busca de código — **não é achado de design** | **aberto** — dono: orquestração |
 | B326 | 2026-08-14 | — | processo · árvore compartilhada entre gates | `observacao_de_processo` do sprint 10, **quarta ocorrência** | **aberto** |
