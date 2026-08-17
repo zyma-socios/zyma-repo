@@ -395,30 +395,37 @@ export async function getPainelDeCustos(
 
     /*
      * ═══════════════════════════════════════════════════════════════════════
-     * ⚠️ B227 — UMA DIVISÃO, DUAS DEFINIÇÕES DE MÊS. A RÉGUA FICA DECLARADA
+     * ✅ B227 — RESOLVIDO EM 17/08/2026 PELA D77. AS DUAS PONTAS SÃO SÃO PAULO.
      *
-     * O numerador (`gastoDeIaNoPeriodo`) recorta por `intervaloDoPeriodo`, que
-     * é **UTC por decisão registrada** (`company-ledger.ts`: as duas datas do
-     * lançamento são digitadas por humano olhando a nota, e um recorte de fuso
-     * moveria de mês algo que a pessoa escreveu à mão).
+     * ⚠️ ESTE BLOCO DESCREVIA O MUNDO ANTIGO ATÉ AQUI, e a doc desatualizada no
+     * ponto exato de uma divisão de dinheiro é o que a regra 1 do AGENTS.md
+     * manda reportar. Ele dizia: numerador em UTC "por decisão registrada",
+     * denominador em São Paulo, "manda o denominador", e alinhar os dois seria
+     * "decisão do dono". As três coisas deixaram de valer.
      *
-     * O denominador (`consumoDeIaNoPeriodo`) compara `AiUsageEvent.period`, uma
-     * string gravada no fuso de **São Paulo** (`period.ts`, o mesmo fuso do
-     * `UsageCounter.period` — trocá-lo desalinharia a cobrança do cliente).
+     * O QUE ACONTECEU:
      *
-     * As duas escolhas estão certas ISOLADAS; o sprint 12 as pôs na mesma
-     * fração e ninguém tinha declarado qual manda. **Manda o denominador**: o
-     * mês do custo medido é o mês de São Paulo do CONSUMO, e a janela do gasto
-     * é UTC porque a data é digitada.
+     *   • o dono decidiu (D77) padronizar o fuso do dinheiro em São Paulo,
+     *     enquanto produção ainda não tem lançamento — a janela em que a
+     *     mudança não custa backfill;
+     *   • `intervaloDoPeriodo` (o numerador) passou a recortar em São Paulo, e
+     *     a GRAVAÇÃO das datas digitadas mudou no mesmo passo — as duas metades
+     *     eram coerentes em UTC e teriam se descasado se só uma mudasse;
+     *   • ☠️ e o denominador NÃO era São Paulo como este bloco afirmava. Era o
+     *     **B352**: `usagePeriod` derivava o mês com `getFullYear()`/
+     *     `getMonth()`, hora LOCAL do processo — e na Vercel o processo é UTC.
+     *     A LEITURA era São Paulo; a ESCRITA não. O descasamento nunca foi
+     *     numerador × denominador: era o denominador brigando consigo mesmo, e
+     *     consulta feita entre 21h e meia-noite do último dia do mês era
+     *     debitada da franquia do mês SEGUINTE.
      *
-     * O descasamento de 3 h só morde consulta feita entre 21:00 e 00:00 de
-     * Brasília do último dia do mês — um punhado de consultas no denominador,
-     * na virada. Não vira número errado; vira ruído sazonal.
+     * Hoje os dois lados respondem à mesma pergunta, com a mesma fonte
+     * (`@repo/contracts/fuso`, com `date-fns-tz`): o mês é o de São Paulo, na
+     * janela do gasto e no período do consumo. Não há mais régua que "manda".
      *
-     * ⚠️ ALINHAR OS DOIS (usar `saoPauloMonthStartUtc` na janela do gasto) MEXE
-     * NO DRE DO SPRINT 9 JUNTO — os mesmos lançamentos mudariam de mês no
-     * relatório. Isso é decisão do dono, não conserto; fica registrado no B227
-     * e na lista de pendências de go-live.
+     * A trava que impede a volta: `scripts/check-fuso.mjs` no `lint` da raiz, e
+     * `packages/contracts/src/fuso.test.ts` com o `TZ` forçado — sem forçar, o
+     * defeito é invisível na máquina de quem desenvolve.
      */
     const custoMedidoDeIaCents = custoMedidoPorUnidade(gastoDeIaCents, consultasDeIa);
 

@@ -62,16 +62,23 @@ migration já aplicada, nunca apontar shadow para o real.
 
 ---
 
-## 2. Decisões do dono — não são código, e duas ainda estão em aberto
+## 2. Decisões do dono — não são código. **Uma segue em aberto** (2.2)
 
-### 2.1 O fuso do custo medido (B227)
+### 2.1 ~~O fuso do custo medido (B227)~~ ✅ **DECIDIDO E FEITO em 17/08/2026**
 
-O numerador (gasto) recorta em **UTC**; o denominador (consumo) em **São Paulo**.
-As duas escolhas estão certas isoladas, e o sprint 12 as pôs na mesma fração.
+O dono decidiu (**D77**) padronizar o fuso do dinheiro em **São Paulo**, e o
+sprint 2 da `SPEC-PRE-PENTEST` executou. Os dois lados da fração agora
+respondem à mesma pergunta; não há mais régua que "manda".
 
-A régua está **declarada** no código: manda o denominador. Alinhar de verdade
-mexe no **DRE do sprint 9** junto — os mesmos lançamentos mudariam de mês no
-relatório. Por isso é decisão, não conserto.
+⚠️ **A janela era o argumento**: fazer isso custaria um backfill sobre dado de
+dinheiro depois do primeiro lançamento em produção. Produção estava vazia, e foi
+por isso que a decisão saiu agora.
+
+⚠️ **E o diagnóstico original estava errado num ponto**: o denominador não era
+São Paulo. Era o **B352** — `usagePeriod` derivava o mês em hora local do
+processo (UTC na Vercel), então consulta feita entre 21h e meia-noite do último
+dia do mês era debitada da franquia do mês seguinte. O descasamento não era
+numerador × denominador: era o denominador brigando consigo mesmo.
 
 ### 2.2 Retenção do áudio da consulta — a sua proposta de 16/08
 
@@ -122,8 +129,8 @@ suspender clínica.
 |---|---|---|
 | **B60** | E-mail de resposta do suporte em produção | O suporte responde e o cliente não recebe — a falha aparece na primeira semana |
 | **B305** | O caminho de escrita do capital de giro nunca foi exercido | Feature do sprint 13 que ninguém rodou uma vez com dado real |
-| **B119** | O documento estica além do conteúdo no shell | Vazio no fim da página em telas de detalhe. Visual, mas é a primeira coisa que se vê |
-| **B54** | Fuso do editor de avisos | Aviso agendado pode sair no dia errado |
+| ~~**B119**~~ | ~~O documento estica além do conteúdo no shell~~ | ✅ **não reproduz (17/08)** — medido no navegador, com sessão autenticada: linha do tempo inflada a 3872px, teto de 420px encolheu o documento de 5669 para 2218, **sobra zero**. ⚠️ A causa do desaparecimento NÃO foi encontrada — sete commits passaram pelo shell entre o registro e a medição. Pode voltar sem aviso |
+| ~~**B54**~~ | ~~Fuso do editor de avisos~~ | ✅ **corrigido (17/08)** — sprint 2 da `SPEC-PRE-PENTEST`. Editor e tabela passaram a usar a mesma régua (São Paulo), com trava que renderiza as DUAS telas sob `TZ=UTC` e compara. Reverter o B54 hoje reprova com `expected '06:00' to be '03:00'` |
 | ~~**B64 · B65**~~ | ~~Foco do diálogo de fechar chamado · corrida do `lastMessageAt`~~ | ✅ **fechados em 17/08/2026** — sprint 1 da `SPEC-PRE-PENTEST`. Fechar virou botão com `AlertDialogTrigger` próprio; a comparação do carimbo passou para o `where` do `updateMany` nos três pontos do `apps/web`, e `nextLastMessageAt` foi apagada. ⚠️ Uma ressalva sobrevive ao fechamento: a medição de FOCO em navegador não foi refeita (o painel exige 2FA) e o jsdom não reproduz o defeito antigo — ver `docs/gates/1-acessibilidade.md` §3.1 |
 | **B63** | `Select` aberto quebra `aria-hidden-focus` | É do Radix (2.3.3, com 2.3.7 publicado). ⚠️ **Não foi consertado de propósito**: bumpar a dependência sem poder rodar axe contra o painel autenticado é trocar um defeito medido por uma esperança |
 | **B97** | CSP ausente no painel | O `apps/web` tem `Report-Only` + coletor; o painel não tem nem isso. O caminho é portar o par, coletar uma semana, só então decidir enforcing |

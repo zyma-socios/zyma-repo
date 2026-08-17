@@ -6,8 +6,11 @@
 - **Data**: 2026-08-17
 - **Skill**: `sincronizar-docs` (gate universal de fechamento)
 - **Árvore**: branch `fix/pre-pentest-s1-corridas-do-suporte`, sobre `7a7357b`
-- **Veredito**: 🟢 **PASSA** — sete documentos conciliados, **dois bugs novos
-  abertos** e **uma divergência da SPEC** reportada em vez de resolvida em
+- **Veredito**: 🟢 **PASSA na 2ª rodada** (17/08).
+  ⚠️ **A 1ª rodada foi REPROVADA pelo `evaluator`**: eu deixei o **B227** — que é
+  a `origem` declarada deste sprint — descrevendo o mundo pré-D77 em TRÊS
+  documentos. Conciliado no §6. Ao todo: nove documentos conciliados, **três
+  bugs novos** e **uma divergência da SPEC** reportada em vez de resolvida em
   silêncio.
 
 ---
@@ -65,8 +68,9 @@ B353.
 
 | ID | Sev | O que é | Por que não foi resolvido agora |
 |---|---|---|---|
-| **B353** | 🔵 dívida | Duas implementações de conversão de fuso no repo, contra a letra do critério 9 | 140 call-sites em 16 arquivos, no caminho clínico (agenda, WhatsApp), com semântica de hora inexistente diferente. É sprint próprio — **pergunta explícita ao dono** |
-| **B354** | 🔵 teste | `playbook.test.ts` reprova por TEMPO sob carga (1 em 4 rodadas) | Conserto proposto (subir o import pesado para o topo), mas é arquivo de outro sprint e o gate não conserta o que não é dele |
+| **B353** | 🔵 dívida | Duas implementações de conversão de fuso, contra a letra do critério 9 | **11 arquivos e ~30 invocações** no caminho clínico (agenda, WhatsApp), com semântica de hora inexistente diferente. ⚠️ **MEDIDO depois**: as duas concordam em 3779 de 3780 comparações — ver §7 |
+| **B354** | 🔵 teste | `playbook.test.ts` reprova por TEMPO sob carga (1 em 4 rodadas aqui; **1 em 2** na máquina do `evaluator`) | Conserto proposto (subir o import pesado para o topo), mas é arquivo de outro sprint |
+| **B355** | 🟡 | `saldo-dialog` gravava `${data}T12:00:00.000Z`: informar o saldo de HOJE entre 00:00 e 09:00 de São Paulo era recusado, nove horas por dia | **corrigido** por decisão do dono. Achado pelo `evaluator`, não pela minha varredura nem pela trava |
 
 ⚠️ O B353 **nasceu de uma pergunta do dono** ("esse módulo de São Paulo não dá
 para reutilizar?"), não de uma varredura minha. A resposta honesta era "dá, mas
@@ -102,5 +106,47 @@ agora depende de `date-fns-tz` + `date-fns`. A D77 declara e aceita isso; o
   decisão de produto.
 - **Sprint 3 desta spec segue `todo`** — franquia de IA como feature + retry do
   scribe.
-- ⚠️ **Nada foi mergeado.** A branch tem 5 commits à frente de `dev` e continua
-  sem PR.
+- ⚠️ **Nada foi mergeado.** A branch está 10 commits à frente de `dev`, sem PR.
+
+---
+
+## 7. A equivalência das duas implementações, MEDIDA (B353)
+
+O dono fez a pergunta que resolve: *"são arquivos diferentes mas resultam no
+mesmo horário?"*. Medi em vez de argumentar — **3780 comparações, 1
+divergência** —, e a trava fica em
+`packages/core/src/time/equivalencia-com-contracts.test.ts` (8 casos). Ela mora
+no `core` porque `core → contracts` é permitido e a inversa seria ciclo.
+
+☠️ A única divergência é a **meia-noite de 15/10/2017**, o dia em que o horário
+de verão começou e aquela hora não existiu: o módulo à mão devolve `null` (faz
+round-trip e percebe); o meu, com `date-fns-tz`, devolve `02:00Z` e inventa. **O
+código antigo é o mais cuidadoso dos dois.**
+
+Isso muda a natureza da dívida: não são duas réguas que podem divergir em
+silêncio — são duas implementações provadamente equivalentes, com uma diferença
+nomeada e travada.
+
+
+---
+
+## 6. ⚠️ O B227, que a 1ª rodada deixou passar
+
+O `evaluator` reprovou este gate por um motivo simples e certo: **o B227 é a
+`origem` declarada do sprint**, e continuava descrevendo o comportamento antigo
+em três lugares. Doc desatualizada no ponto exato de uma divisão de dinheiro é o
+que a regra 1 do AGENTS.md manda reportar — e eu era quem devia ter reportado.
+
+| Onde | O que dizia | Agora |
+|---|---|---|
+| `apps/admin/lib/actions/costs.ts` (docblock de `getPainelDeCustos`) | "o numerador… é **UTC por decisão registrada**"; "manda o denominador"; "alinhar os dois é decisão do dono" | reescrito: os dois lados são São Paulo, não há régua que "manda" |
+| `docs/BUGS.md`, linha B227 | "decidido e declarado — manda o denominador" | **RESOLVIDO (17/08)** pela D77 |
+| `docs/PENDENCIAS-GO-LIVE-ADMIN.md §2.1` | listado como **decisão do dono em aberto** | ✅ decidido e feito; o cabeçalho da seção passou de "duas em aberto" para "uma" |
+
+⚠️ **E a conciliação corrigiu o diagnóstico original do B227**: ele dizia que o
+denominador era São Paulo. Não era — era o **B352**, hora local do processo. O
+descasamento nunca foi numerador × denominador; era o denominador brigando
+consigo mesmo. Isso só apareceu ao migrar.
+
+Na mesma passada, a tabela §3 do `PENDENCIAS` deixou de listar **B119** e **B54**
+como abertos — os dois fecharam neste sprint e continuavam lá.

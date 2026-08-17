@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-281 linhas no total · **28 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 251 fechadas.
+281 linhas no total · **27 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 252 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -28,7 +28,7 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B63 | 2026-08-07 | — | design system · `Select` aberto quebra `aria-hidden-focus` | SPEC-ADMIN-OPERACAO sprint 1 (componente) · medido no sprint 3 | **aberto** — dono: `frontend-developer` |
 | B60 | 2026-08-07 | — | admin/suporte · e-mail de resposta em produção | SPEC-ADMIN-OPERACAO sprint 3 (3.3) · SPEC-WEB-SITE 4.3 | **aberto** — dono: decisão do dono no GRANT (view `support_reply_recipient` × `GRANT SELECT ON "user"`, as duas saídas registradas em `grant-admin-write.sql`); o comportamento já está travado por teste |
 
-## 🔵 (15)
+## 🔵 (14)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
@@ -38,7 +38,6 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B328 | 2026-08-14 | — | processo · worktree vencido na árvore | higiene de busca de código — **não é achado de design** | **aberto** — dono: orquestração |
 | B326 | 2026-08-14 | — | processo · árvore compartilhada entre gates | `observacao_de_processo` do sprint 10, **quarta ocorrência** | **aberto** |
 | B278 | 2026-08-14 | — | admin/financeiro + custos · dois acabamentos | medição do gate | **(a) corrigido, (b) aberto** — (a) `whitespace-nowrap` nos dois rótulos do `sm`, fechando a janela de 5px (viewport 640–644, só em janeiro, quando "dezembro de 2025" + "fevereiro de 2026" dão 592,1 contra 592,0). Custo declarado: o rótulo pode encostar no mês central nessa faixa — encostar é melhor que quebrar. (b) o `<input type="month">` sem suporte em Safari iOS e Firefox continua **aberto**, e virou pendência de go-live |
-| B227 | 2026-08-14 | — | admin · numerador e denominador do custo medido | SPEC-ADMIN-OPERACAO sprint 12 (`escopo` item 4) · `AGENTS.md` invariante 9 (fuso) | **decidido e declarado** — a régua está escrita em `getPainelDeCustos`: manda o denominador (o mês do custo medido é o mês de São Paulo do CONSUMO), e a janela do gasto é UTC porque a data é digitada à mão. ⚠️ ALINHAR os dois mexe no DRE do sprint 9 junto — é decisão do dono, e está na lista de pendências de go-live |
 | B212 | 2026-08-14 | — | processo dos gates · isolamento de árvore | AGENTS.md regra 2 (gate sem relatório confiável bloqueia o fechamento) | **aberto** — decisão de processo, não de código |
 | B210 | 2026-08-14 | — | admin/stripe-admin · ordem da classificação | SPEC-ADMIN-OPERACAO sprint 9 (9.2) · sprint 8 (8.3) · resíduo do **B172** | 403) return "auth"` hoistado para ANTES dos dois `return` por `code` e do `switch`. Matriz de sete combinações travada em `financeiro-faturas-stripe.test.ts`; devolver a checagem para dentro do `case` reprova nas duas. ⚠️ Duas das combinações custavam mais que a frase: nos ramos `api_error` e `rate_limit` a leitura queimava o backoff de três tentativas antes de falhar por uma credencial que não melhora com espera |
 | B127 | 2026-08-13 | — | admin/testes · layout sem malha | SPEC-ADMIN-OPERACAO sprint 5 (5.1) e sprint 10 (10.2) | **aberto** — dono: `qa-tester`/`infra-developer` |
@@ -63,12 +62,11 @@ O combinado é `aberto` · `investigando` · `corrigido` · `verificado` · `blo
 
 - `fechado` — 65 linha(s), contadas como **fechado**
 - `(a)` — 4 linha(s), contadas como **aberto**
+- `resolvido` — 2 linha(s), contadas como **fechado**
 - `parcialmente` — 2 linha(s), contadas como **aberto**
-- `resolvido` — 1 linha(s), contadas como **fechado**
 - `reaberto` — 1 linha(s), contadas como **aberto**
 - `não` — 1 linha(s), contadas como **aberto**
 - `403)` — 1 linha(s), contadas como **aberto**
-- `decidido` — 1 linha(s), contadas como **aberto**
 - `corrigi/` — 1 linha(s), contadas como **aberto**
 - `(b)` — 1 linha(s), contadas como **aberto**
 

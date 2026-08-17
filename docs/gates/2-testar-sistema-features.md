@@ -7,9 +7,10 @@
 - **Skill**: `testar-sistema`, passo 1 (features contra a SPEC)
 - **Árvore**: branch `fix/pre-pentest-s1-corridas-do-suporte`, sobre `7a7357b`
 - **Modo**: 🔴 full (risco `alto` declarado pela própria SPEC)
-- **Veredito**: 🟢 **PASSA** — os nove critérios exercitados, cada um com o lado
-  vermelho medido. **Dois achados novos** (§4) e **uma divergência da SPEC**
-  (§3), nenhum bloqueando.
+- **Veredito**: 🟢 **PASSA na 2ª rodada** (17/08). ⚠️ A 1ª rodada foi REPROVADA
+  pelo `evaluator`, e o motivo está no §7 — o critério 6 estava marcado 🟢 com
+  prova por CONSTRUÇÃO, e o conserto do B54 era integralmente revertível sem um
+  vermelho. Este relatório foi corrigido, não reescrito: o erro fica visível.
 
 ---
 
@@ -22,7 +23,7 @@
 | 3 | Receita do Stripe paga 21h–00h do último dia cai no mês de São Paulo | `financeiro-acoes.test.ts` "critério 3" + `company-ledger.test.ts` | 🟢 |
 | 4 | ☠️ B352 — consulta às 22h debita a franquia do mês CORRENTE | `packages/contracts/src/fuso.test.ts` (11 casos, `TZ` forçado) | 🟢 |
 | 5 | Numerador e denominador respondem ao MESMO mês, e é São Paulo | idem, "a régua do mês é uma só" | 🟢 |
-| 6 | Editor de avisos e tabela mostram o MESMO horário | `avisos-editor.test.tsx` + a régua única em `fuso.ts` | 🟢 |
+| 6 | Editor de avisos e tabela mostram o MESMO horário | `avisos-fuso-editor-vs-tabela.test.tsx` — as DUAS telas, sob `TZ=UTC` | 🟢 (§7) |
 | 7 | Com caixa de altura limitada, a altura do documento acompanha o conteúdo | **medido no NAVEGADOR** — §2 | 🟢 |
 | 8 | Não sobra aritmética de fuso à mão, com allowlist nomeada | `scripts/check-fuso.mjs`, ligado ao `lint` da raiz | 🟢 |
 | 9 | `date-fns-tz` é a única fonte de conversão | 🟡 **com ressalva** — §3 | 🟡 |
@@ -172,3 +173,42 @@ execuções da suíte cheia, por TEMPO (import pesado dentro do caso, arquivo em
 como flake — a régua deste projeto é "suíte que alterna de contagem não é flake
 até prova". ⚠️ E não afirmo que é pré-existente: o sprint acrescentou 2 arquivos
 ao `apps/admin` e pode ter sido o que tombou.
+
+
+---
+
+## 7. ⚠️ A 2ª rodada — o que o `evaluator` derrubou, e o que mudou
+
+**A 1ª versão deste gate deu 🟢 no critério 6 citando "a régua única em
+`fuso.ts`".** Isso é prova por CONSTRUÇÃO. O `evaluator` mediu: revertendo o
+B54 inteiro e rodando a suíte do admin com `TZ=UTC` — a condição literal do
+critério — passavam **69 arquivos e 1190 testes, zero vermelho**.
+
+É a forma de falha que esta base nomeou cinco vezes: as duas pontas certas e o
+fio sem dono. Aqui as pontas são duas TELAS.
+
+**O que passou a existir**: `apps/admin/test/avisos-fuso-editor-vs-tabela.test.tsx`
+— o mesmo aviso renderizado nas duas telas, na mesma execução, com `TZ=UTC`
+forçado e sonda conferindo que pegou. Revertendo o B54 hoje:
+
+```
+× o EDITOR mostra a MESMA hora que a tabela → expected '2026-08-10T06:00' to be '2026-08-10T03:00'
+× editor e tabela concordam                 → expected '06:00' to be '03:00'
+```
+
+⚠️ **E a trava do critério 8 reprovou o teste novo**, porque a sonda de ambiente
+usava `getTimezoneOffset()`. A saída fácil seria a allowlist; a certa foi trocar
+por `getHours()`, que discrimina igual — allowlist é por arquivo inteiro e
+cegaria estes testes para os quatro padrões para sempre (é a crítica F5 do
+`evaluator`, aplicada).
+
+### O que o `evaluator` achou e este gate não tinha visto
+
+| # | Achado | Estado |
+|---|---|---|
+| F2 | **B355** — `saldo-dialog` gravava `${data}T12:00:00.000Z`; informar o saldo de HOJE entre 00:00 e 09:00 de São Paulo era recusado. Nove horas por dia | **corrigido**, com teste que entra pelo formulário |
+| F4 | "140 call-sites em 16 arquivos" não reproduz — são **11 arquivos e ~30 invocações** | **corrigido nos 4 lugares** |
+| F5 | A trava é mais frouxa e mais grosseira do que declara | **parcialmente**: o padrão do B355 entrou; os buracos do `Date.UTC(…, 3)` e do `3 * 3600 * 1000` seguem declarados |
+| F6 | `repasse-dialog` sem guarda | segue — o `saldo` e o `lançamento` têm |
+| F7 | `AGENTS.md` sem commit | **corrigido** |
+| F8 | B354 reproduziu 1 em 2, não 1 em 4 | registrado no B354 |
