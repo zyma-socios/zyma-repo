@@ -22,9 +22,12 @@ export {
 export {
   DeepSeekIntentAdapter,
   DEEPSEEK_DEFAULT_MODEL,
-  toStrictJsonSchema,
   type DeepSeekIntentOptions,
 } from "./deepseek-intent";
+/* `toStrictJsonSchema` foi para `@repo/contracts` (o catálogo de ferramentas do
+   assistente a usa, e contracts não pode importar core). O re-export fica: ela
+   era exportada daqui e quebrar o import de quem já a usa não tem ganho. */
+export { toStrictJsonSchema } from "@repo/contracts";
 export { StubIntentAdapter } from "./stub-intent";
 export { INTENT_SYSTEM_PROMPT, intentUserContent } from "./intent-prompt";
 export {
@@ -43,5 +46,28 @@ export {
   PlaceholderASRAdapter,
   PlaceholderLLMAdapter,
 } from "./placeholder";
+/* Os três adapters do assistente (SPEC-ASSISTENTE-IA, sprint 1). */
+export {
+  StubAssistantAdapter,
+  type StubAssistantOptions,
+  type StubAssistantStep,
+} from "./stub-assistant";
+export {
+  AnthropicAssistantAdapter,
+  ANTHROPIC_ASSISTANT_DEFAULT_MODEL,
+  systemBlocks,
+  toAnthropicMessages,
+  toAnthropicTool,
+  type AnthropicAssistantOptions,
+} from "./anthropic-assistant";
+export {
+  GeminiAssistantAdapter,
+  GEMINI_ASSISTANT_DEFAULT_MODEL,
+  toGeminiContents,
+  toGeminiFunctionDeclaration,
+  toGeminiToolSchema,
+  type GeminiAssistantOptions,
+  type GeminiToolSchema,
+} from "./gemini-assistant";
 export { MockSignatureAdapter } from "./mock-signature";
 export { BrySignatureAdapter, type BrySignatureOptions } from "./bry-signature";

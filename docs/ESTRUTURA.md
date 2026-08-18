@@ -26,7 +26,7 @@ permanente do projeto (contrato, regra, guia de operação, log), fica aqui.
 | Pasta | O que vai | Regra |
 |---|---|---|
 | `specs/` | `SPEC-*.json` (canônico) + `.md` espelho | **fonte da verdade do que construir**. JSON manda; o `.md` pode estar defasado |
-| `gates/` | relatórios de gate por sprint (`<sprint>-<skill>.md`) | trilha de auditoria — **não apague**, é a prova de que o gate rodou |
+| `gates/` | relatórios de gate por sprint (`<sprint>-<skill>.md`, ou `<spec>-<sprint>-<skill>.md` quando duas SPECs têm o mesmo número de sprint) | trilha de auditoria — **não apague**, é a prova de que o gate rodou. ⚠️ **A pasta atende mais de uma SPEC**: confira antes de escolher o nome, ou você sobrescreve o gate de outra. A regra do desempate mora no `gates/README.md`; ela pegou pela primeira vez em 17/08/2026 |
 | `sessoes/` | prompt de execução, handoff, contexto de sessão | **efêmero por design**. O prompt de sprint é texto para colar, não fonte da verdade — ele CITA a SPEC, nunca a substitui |
 | `reunioes/` | pauta, notas, recap, mensagens | registro do que foi combinado com sócios/parceiros |
 | `anexos/` | `.html`, `.pdf`, binários | **nada de markdown aqui**. Serve para o agente não tentar ler um PDF como se fosse doc de trabalho |

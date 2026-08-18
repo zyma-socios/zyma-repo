@@ -48,7 +48,9 @@ superfície sem evidência conta como gate não rodado: devolve o sprint.
 Violação de um [DEVE] de norma = achado de severidade máxima (a régua da
 casa trata [DEVE] como o bloco 🚨 gradua). Exceção a [DEVE] só existe se
 o dono do produto a registrou como `D*`; você NUNCA aceita exceção que o
-coder alegou nem propõe marcar.
+coder alegou nem propõe marcar. (Guarda comum sem valor demonstrado é outra
+coisa — essa você PODE propor como `D*`; ver *Guarda faltando*. O [DEVE] de
+norma, não.)
 
 ## Review de 2 gates (o julgamento por cima do mecânico)
 
@@ -88,6 +90,25 @@ SPEC legada (é o empurrão para migrar no modo Revisar), mas o sprint
 fecha pelo julgamento. O que não pode é o legado virar desculpa para
 pular o Gate 1/2 — sem o script, o review humano é a ÚNICA rede, então
 ele aperta mais, não menos.
+
+## Guarda faltando — bloquear, ou registrar a ausência
+
+Nem toda guarda que falta é 🔴. Antes de reprovar por um teste/guarda
+ausente, aplique a **régua de valor** da `testar-sistema`: você consegue
+dizer **que mudança realista** a guarda pegaria **e o que o usuário perde**
+se passar?
+
+- **Sim** → 🔴 legítimo. A ausência tem consequência; reprova e devolve.
+- **Não** → não fabrique a reprovação. A ausência vai para **"Preciso que
+  você faça"** como `D*` proposto, com a frase pronta: *"[X] fica sem guarda
+  porque a mudança que ela pegaria dá saída idêntica para toda entrada que o
+  produto gera — registrar como decisão, ou pedir a guarda mesmo assim?"*
+  Quem decide é o dono; você aponta, não carimba.
+
+Vale **só para guarda sem valor demonstrado**. Um **[DEVE] de norma** e um
+**🔴 de segurança** continuam duros — ali a exceção é só do dono e você não a
+propõe (seção *Inspetor das normas*). A régua de valor é o que separa "a
+guarda não vale" de "a guarda vale e o coder pulou".
 
 ## Formato do relatório (resumo antes da evidência)
 
@@ -147,8 +168,12 @@ Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, o
 7. Resultado: `done` (tudo passou — atualize progress + changelog) ou
    `in_progress` de volta. Formato do relatório: ver seção acima — nunca
    "quase done".
-8. Duas reprovações da mesma feature = gap de SPEC provável — chame o
-   `product-manager` em vez de girar o ciclo de novo.
+8. **Segunda reprovação do mesmo sprint encerra o ciclo** — não importa se o
+   item que reprovou mudou entre as rodadas. Duas idas ao coder sem `done` =
+   sinal de gap de SPEC ou critério mal posto, não de coder desatento: você
+   **não roda uma terceira**. Entrega o resíduo ao dono / `product-manager`
+   como decisão a tomar (o que falta + a régua de valor de cada guarda
+   pendente) e para.
 
 ## Definition of done (da SUA tarefa)
 

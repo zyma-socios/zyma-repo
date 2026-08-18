@@ -118,3 +118,34 @@ export class IntentError extends DomainError {
     super("intent.failed", message, options);
   }
 }
+
+/* ── Assistente (SPEC-ASSISTENTE-IA) ──────────────────────────────────── */
+
+/**
+ * O motivo da falha, tipado — é ele que o laço lê para decidir o que dizer.
+ *
+ * Sem isto o laço precisaria olhar a MENSAGEM do erro para distinguir "o
+ * provedor está sobrecarregado" de "a resposta veio quebrada", e mensagem é
+ * texto que muda sem ninguém avisar.
+ */
+export type AssistantFailure =
+  | "rate_limited"
+  | "invalid_response"
+  | "unavailable"
+  | "timeout"
+  | "unconfigured";
+
+/**
+ * Falha ao conversar com o provedor do assistente.
+ *
+ * ⚠️ NUNCA derruba o processo por conta própria: o laço a converte em mensagem
+ * ao usuário. `reason` é a chave estável para essa conversão.
+ */
+export class AssistantError extends DomainError {
+  readonly reason: AssistantFailure;
+
+  constructor(reason: AssistantFailure, message: string, options?: { cause?: unknown }) {
+    super(`assistant.${reason}`, message, options);
+    this.reason = reason;
+  }
+}

@@ -55,6 +55,12 @@ export {
 } from "./prontuario/process-job";
 // Escolha de adapter do scribe (decisão pura, testável — B7/B8)
 export * from "./scribe/adapter-choice";
+
+/* O assistente (SPEC-ASSISTENTE-IA). A ORDEM de provedores (D128) é pura e vive
+   ao lado da escolha do scribe de propósito: as duas são a mesma lição do B7. */
+export * from "./assistant/adapter-choice";
+export * from "./assistant/build";
+export { serializeToolResult, validateToolCall } from "./assistant/tool-call";
 // Nível do microfone (medidor de gravação — B13)
 export * from "./scribe/mic-level";
 

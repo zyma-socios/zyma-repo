@@ -104,7 +104,30 @@ senha na que ele te dá.
 | `SIGNATURE_ADAPTER=mock` | ICP; `bry` + `BRY_CLIENT_ID/SECRET/BRY_ENV` quando a BRy entrar |
 | `NEXT_PUBLIC_TERMS_DRAFT=1` | mantém o banner "versão preliminar" até o Dudu aprovar |
 | `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`, `LOG_LEVEL` | observabilidade (só `SENTRY_AUTH_TOKEN` é segredo) |
-| `GEMINI_API_KEYS` | só se `LLM_ADAPTER=gemini` |
+| `GEMINI_API_KEYS` | só se `LLM_ADAPTER=gemini` — **e também** o assistente conversacional (abaixo), que é outro port |
+
+**Assistente conversacional (`AssistantPort` — SPEC-ASSISTENTE-IA):**
+
+Port PRÓPRIO, separado do `LLM_ADAPTER` do scribe (D100): os dois podem rodar
+em provedores diferentes, e é para isso que port existe. Nenhuma destas envs é
+obrigatória — sem chave nenhuma, em dev, o assistente cai no stub e o fluxo
+roda; em produção, faltar provedor utilizável é **fail-closed**, não stub.
+
+| Env | Nota |
+|---|---|
+| `ASSISTANT_DISABLED` | `1` desliga o assistente inteiro (D113). **Precedência sobre todas as outras** — com ela ligada o adapter não é nem instanciado. |
+| `ASSISTANT_ADAPTER` | `gemini` \| `anthropic` \| `stub`. Define a **CABEÇA da fila**, não a fila (D128) — provedor não utilizável nunca entra na ordem. Vazio: `gemini` primeiro (chave gratuita, D114). Valor **desconhecido é tratado como ausente**, com aviso no log. 🔴 Nenhum valor produz `deepseek` (D129) — o adapter existe no repo, e a trava é de teste. |
+| `ASSISTANT_ANTHROPIC_MODEL` / `ASSISTANT_GEMINI_MODEL` | override de modelo. Sem eles: `claude-haiku-4-5` e `gemini-2.0-flash`. |
+
+⚠️ As chaves são as MESMAS de cima (`ANTHROPIC_API_KEY`, `GEMINI_API_KEYS`) —
+o assistente não tem chave própria. Consequência prática: revogar a chave do
+Gemini mexe no scribe **e** no assistente.
+
+⚠️ `ASSISTANT_FAB` (exposição gradual da interface) e
+`ASSISTANT_MONTHLY_BUDGET_CENTS` (teto de gasto da empresa) ainda **não têm
+consumidor**: a primeira só esconde a maquete do botão hoje e vira interruptor
+de rollout no sprint 4 (D122); o segundo depende do `AiCallUsage`, que nasce no
+sprint 2. Entram nesta tabela quando forem lidos de verdade.
 
 ---
 

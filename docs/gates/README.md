@@ -50,6 +50,32 @@ propósito: **o jsdom não reproduz o defeito de foco do B64**, então a trava d
 critério 4 vale como regressão daqui para a frente e não como prova de que o
 defeito existia. Medição em navegador continua pendente (o painel exige 2FA).
 
+### `SPEC-ASSISTENTE-IA`
+
+⚠️ **A primeira spec a usar o desempate por prefixo.** O sprint 1 dela colidiria
+com o sprint 1 da `SPEC-PRE-PENTEST`, que já tem os quatro `1-*.md`. A regra do
+topo deste arquivo previa o caso; 17/08/2026 foi o dia em que ela pegou.
+
+| Sprint | Gate | Veredito | Arquivo |
+|---|---|---|---|
+| 1 | `testar-sistema:features` | 🟢 (2 ressalvas 🟡) | [`assistente-ia-1-testar-sistema-features.md`](assistente-ia-1-testar-sistema-features.md) |
+| 1 | `testar-sistema:falhas` | 🟡 (2 achados: 1 morto, 1 virou `P6`) · **deixou passar o E1** | [`assistente-ia-1-testar-sistema-falhas.md`](assistente-ia-1-testar-sistema-falhas.md) |
+| 1 | `sincronizar-docs` | 🟢 · **2 passadas** (a 1ª rodou antes do `evaluator` e envelheceu) | [`assistente-ia-1-sincronizar-docs.md`](assistente-ia-1-sincronizar-docs.md) |
+
+O `falhas` produziu dois achados, e nenhum era regressão. O **F2** (corpo do
+erro do provedor entrando na mensagem, com PHI provado por sabotagem) **nasceu
+e morreu no sprint**, por decisão do dono — nos DOIS adapters, incluindo o
+`cause`, que o Sentry serializa. O **F1** (contexto estourado tipado como
+`unavailable`, o que enganaria a queda automática da D128) virou **`P6`** na
+SPEC, porque mexe na taxonomia de erro, que é contrato.
+
+☠️ **O gate também achou três sites do mesmo padrão FORA deste sprint** —
+`gemini-llm.ts:133` (o scribe, ditado clínico, em produção), `deepseek-intent.ts:115`
+e `meta-whatsapp.ts:95`. Não foram tocados; o do scribe é mais grave que o que
+foi consertado aqui. ✅ O `sincronizar-docs` os registrou como **B373** no
+`docs/BUGS.md` — cinco sites, um único mecanismo, e a regra derivada está no
+"Não repetir" do `AGENTS.md` citando o ID.
+
 ### `SPEC-ADMIN-OPERACAO`
 
 | Sprint | Gate | Veredito | Arquivo |

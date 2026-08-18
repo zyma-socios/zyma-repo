@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { IntentExtractionResultSchema, type IntentExtractionRequest } from "@repo/contracts";
+import {
+  IntentExtractionResultSchema,
+  // Mudou de casa na SPEC-ASSISTENTE-IA (sprint 1); o teste continua o mesmo.
+  toStrictJsonSchema,
+  type IntentExtractionRequest,
+} from "@repo/contracts";
 import { IntentError } from "../errors";
 import { PRONTUARIO_FIELDS } from "./prompt";
 import { INTENT_SYSTEM_PROMPT } from "./intent-prompt";
-import {
-  DEEPSEEK_DEFAULT_MODEL,
-  DeepSeekIntentAdapter,
-  toStrictJsonSchema,
-} from "./deepseek-intent";
+import { DEEPSEEK_DEFAULT_MODEL, DeepSeekIntentAdapter } from "./deepseek-intent";
 
 type DeepSeekBody = {
   model: string;

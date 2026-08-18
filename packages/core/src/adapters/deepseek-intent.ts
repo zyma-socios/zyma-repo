@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   IntentExtractionResultSchema,
+  toStrictJsonSchema,
   type IntentExtractionRequest,
   type IntentExtractionResult,
 } from "@repo/contracts";
@@ -33,65 +34,13 @@ const TOOL_NAME = "registrar_resposta_do_paciente";
  */
 export const DEEPSEEK_DEFAULT_MODEL = "deepseek-v4-flash";
 
-/** Chaves de JSON Schema que o strict mode aceita. */
-const ALLOWED_SCHEMA_KEYS = new Set([
-  "type",
-  "enum",
-  "anyOf",
-  "items",
-  "properties",
-  "required",
-  "additionalProperties",
-  "description",
-]);
-
-/**
- * JSON Schema do Zod → dialeto aceito pelo strict mode.
- *
- * Cópia por whitelist: `$schema`, `pattern`, `format`, `minLength` e afins são
- * **recusados** pelo strict mode e ficam de fora por construção. Não perdemos
- * validação — o `IntentExtractionResultSchema` revalida a resposta do modelo
- * com todas as regras, inclusive as regex que não foram enviadas.
- *
- * Também garante as duas exigências do modo: todo objeto declara
- * `additionalProperties: false` e lista **todas** as propriedades em
- * `required`. É por isso que o contrato usa `nullable` e nunca `optional`.
+/*
+ * `toStrictJsonSchema` mudou de casa (SPEC-ASSISTENTE-IA, sprint 1): mora em
+ * `@repo/contracts/json-schema.ts`, porque o catálogo de ferramentas do
+ * assistente também a usa e vive lá — `contracts` não pode importar `core`.
+ * Uma definição só; `adapters/index.ts` mantém o re-export para quem já a
+ * importava daqui.
  */
-export function toStrictJsonSchema(node: unknown): Record<string, unknown> {
-  const source = node as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(source)) {
-    if (!ALLOWED_SCHEMA_KEYS.has(key)) continue;
-
-    if (key === "properties") {
-      const properties = value as Record<string, unknown>;
-      out.properties = Object.fromEntries(
-        Object.entries(properties).map(([name, schema]) => [name, toStrictJsonSchema(schema)]),
-      );
-      continue;
-    }
-
-    if (key === "items") {
-      out.items = toStrictJsonSchema(value);
-      continue;
-    }
-
-    if (key === "anyOf") {
-      out.anyOf = (value as unknown[]).map((schema) => toStrictJsonSchema(schema));
-      continue;
-    }
-
-    out[key] = value;
-  }
-
-  if (out.type === "object" && out.properties) {
-    out.additionalProperties = false;
-    out.required = Object.keys(out.properties as Record<string, unknown>);
-  }
-
-  return out;
-}
 
 /** Derivado do contrato — mudar o schema Zod atualiza o que vai para a API. */
 const INTENT_JSON_SCHEMA = toStrictJsonSchema(z.toJSONSchema(IntentExtractionResultSchema));

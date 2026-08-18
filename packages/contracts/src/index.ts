@@ -63,3 +63,13 @@ export * from "./ports";
 export * from "./job";
 export * from "./whatsapp";
 export * from "./admin";
+/*
+ * O dialeto de JSON Schema que os provedores de IA aceitam em strict mode.
+ * Veio de `core/src/adapters/deepseek-intent.ts` na SPEC-ASSISTENTE-IA: o
+ * catálogo do assistente (abaixo) precisa dela e mora AQUI, e `contracts` não
+ * pode importar `core` sem fechar um ciclo de dependência.
+ */
+export * from "./json-schema";
+/* O assistente (SPEC-ASSISTENTE-IA): a conversa e o catálogo de ferramentas. */
+export * from "./assistant";
+export * from "./assistant-tools";

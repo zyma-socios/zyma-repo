@@ -9,6 +9,24 @@
 > aprovação. Dali nasceram **D128** (fallback é ordem de preferência),
 > **D129** (DeepSeek fora do assistente) e **D130** (alerta em 75%/95%), e os
 > 8 sprints ganharam `progress: pending`.
+>
+> ⚠️ **Reconciliado com o JSON em 17/08/2026** pelo gate `sincronizar-docs` do
+> sprint 1 (`docs/gates/assistente-ia-1-sincronizar-docs.md`). O que mudou aqui:
+> o **P6** (que nasceu na execução), o gap do truncamento da D107, o resultado
+> dos dois gates do sprint 1 e a tabela de Envs, que virou ponteiro.
+>
+> ✅ **O sprint 1 está `done` desde 17/08/2026**, movido pelo `evaluator` na 2ª
+> rodada — **por avaliação dele, não por decisão do dono**. A rodada 1 reprovou
+> (achado **E1**: timeout da Anthropic saindo como `unavailable`); o conserto
+> voltou, foi **mutado** e a trava morde. O histórico das duas rodadas está em
+> `sprints[0].avaliacao_do_evaluator` do JSON — a reprovação se registra, não se
+> apaga.
+>
+> ⚠️ **2ª passada do `sincronizar-docs` em 17/08/2026**, depois da aprovação: os
+> números finais (`653/50`, **78** tags), o veredito 🟡 do gate de falhas e o
+> fechamento do resíduo **E2**. A 1ª passada rodou ANTES do `evaluator` e por
+> isso publicou coisa que envelheceu no mesmo dia — as duas ficam registradas no
+> relatório do gate, como as duas rodadas dele.
 
 ---
 
@@ -564,6 +582,56 @@ desconhecido é tratado como ausente, com aviso. 🔴 Nenhum valor de env produz
 adapter existe no repo e está a um import de distância. 🔴 E teto global
 cruzado **não consulta a ordem nem instancia adapter**, com spy provando.
 
+**Resultado dos gates (17/08/2026)** — `progress` = **`done`**, movido pelo
+`evaluator` na 2ª rodada.
+
+| Gate | Veredito | Relatório |
+|---|---|---|
+| `testar-sistema:features` | 🟢 com 2 ressalvas 🟡 | [`assistente-ia-1-testar-sistema-features.md`](../gates/assistente-ia-1-testar-sistema-features.md) |
+| `testar-sistema:falhas` | 🟡, 2 achados · deixou passar o **E1** | [`assistente-ia-1-testar-sistema-falhas.md`](../gates/assistente-ia-1-testar-sistema-falhas.md) |
+| `sincronizar-docs` | 🟢 | [`assistente-ia-1-sincronizar-docs.md`](../gates/assistente-ia-1-sincronizar-docs.md) |
+
+São **17** acceptance criteria (4 + 8 + 5), não 16 — o prompt do sprint errou a
+conta e o JSON é que vale. **6 mutações aplicadas e todas mortas** pelo gate,
+mais 6 do `evaluator` na rodada 1 e 4 na rodada 2.
+
+⚠️ **A contagem de testes taggeados envelheceu TRÊS vezes neste sprint**, e o
+número que vale é sempre o último medido por execução: **73** (gates) → **75**
+(rodada 1, depois do conserto do F2) → **77** (rodada 2, depois do conserto do
+E1: +2 travas de timeout, uma por adapter) → **78** (depois do conserto do **E2**).
+Mesma mecânica do `648 → 650 → 652 → 653` de `@repo/core`. Doc de gate não é
+reescrita quando o ciclo gira — a correção fica registrada aqui e na avaliação.
+
+Do gate de falhas saíram dois achados. O **F2** — o corpo do erro do provedor
+entrando na mensagem da exceção, com nome de paciente provado por sabotagem —
+**nasceu e morreu dentro do sprint**, nos dois adapters, incluindo o `cause`
+(que o Sentry serializa). O **F1** virou o **P6** das pendências do dono, porque
+o conserto mexe na taxonomia de erro, que é contrato. ☠️ O mesmo padrão do F2
+existe em **três adapters fora deste sprint** e virou **B373** — um deles é o
+scribe, em produção, com ditado clínico.
+
+⚠️ **Números FINAIS, com o escopo colado** (árvore parada, medidos na 2ª passada
+do `sincronizar-docs`, depois do conserto do **E2**): `@repo/core` **653/50** ·
+`@repo/contracts` **497/23** · `check-types` e `lint` exit 0 **em `core` e
+`contracts`, cada um na sua pasta** · **78** testes taggeados (**69** + **9**).
+A raiz do monorepo continua reprovando por **B371** (`site#check-types` ×
+`@sentry/nextjs`, ambiental e anterior), e **`apps/` não aparece no diff** — a
+suíte de `web` não é evidência deste sprint.
+
+✅ **Resíduo `E2` FECHADO depois da aprovação, por decisão do dono.** O
+`evaluator` entregou-o como `D*` proposto e não-bloqueante, com um achado honesto
+contra a própria aprovação: apagar `timeout:` das opções do cliente da Anthropic
+deixava a suíte inteira verde e produção herdava os **10 min** do SDK em vez de
+60s. Das duas saídas oferecidas — *registrar como decisão* ou *pedir a guarda* —
+o dono pediu **a guarda**, e ela foi feita nesta sessão em vez de no sprint 4: a
+trava constrói o adapter **SEM opção de tempo, como produção**, usa fake timers e
+exige o estouro numa janela de 5 min. ☠️ **Calibrada nos dois sentidos**: mata
+herdar os 10 min, tolera 60s→90s — a regra do `ASR_TIMEOUT_SECONDS`, que trava o
+mecanismo e nunca o valor. Detalhe em
+`sprints[0].residuo_E2_fechado_depois_da_aprovacao`; a pergunta original, em
+`…avaliacao_do_evaluator.rodada_2.residuo_para_o_dono`. ⚠️ Nenhum `D*` novo foi
+cunhado — **`D131` está livre** se você quiser o ato numerado.
+
 ### Sprint 2 — medir o que já se gasta
 `AiCallUsage`, `AiModelPrice`, `UsageSinkPort` e o **retrofit no scribe e na
 importação**. Migration pela forma **offline** do `AGENTS.md`
@@ -721,21 +789,66 @@ de código, e o que o Gemini respeitava o Haiku pode não respeitar.
 
 ## Envs
 
-| Env | Papel | Precedência |
-|---|---|---|
-| `ASSISTANT_DISABLED` | mata o assistente inteiro | **maior** |
-| `ASSISTANT_MONTHLY_BUDGET_CENTS` | teto de gasto da empresa no mês | depois do kill-switch |
-| `ASSISTANT_ADAPTER` | `gemini` \| `anthropic` \| `stub` — define a **cabeça** da fila, não a fila (D128) | — |
-| `ASSISTANT_FAB` | exposição gradual da interface | **menor** |
+**A tabela completa mora em `docs/ENVS-POR-APP.md`**, que é onde env mora neste
+projeto — aqui fica só a precedência, que é decisão de SPEC:
 
-Entram em `docs/ENVS-POR-APP.md` no sprint 8, com a ordem escrita — um teste
-garante que `ASSISTANT_DISABLED=1` vence `ASSISTANT_FAB=1`.
+`ASSISTANT_DISABLED` (**maior** — com ela ligada o adapter não é nem instanciado)
+→ teto de gasto da empresa no mês → `ASSISTANT_ADAPTER` (define a **cabeça** da
+fila, não a fila, D128) → `ASSISTANT_FAB` (**menor**). Um teste garante que
+`ASSISTANT_DISABLED=1` vence `ASSISTANT_FAB=1`.
+
+> ⚠️ **Corrigido em 17/08/2026.** Esta seção dizia que as envs entrariam no
+> `ENVS-POR-APP.md` "no sprint 8"; o sprint 1 já as documentou. E ela listava
+> quatro envs quando o código tem **seis** — faltavam
+> `ASSISTANT_ANTHROPIC_MODEL` e `ASSISTANT_GEMINI_MODEL` (overrides de modelo,
+> `anthropic-assistant.ts:70` e `gemini-assistant.ts:92`), que nunca estiveram
+> nesta SPEC. Ter a lista em dois lugares foi o que produziu a divergência, e é
+> por isso que ela virou ponteiro em vez de tabela.
+>
+> ⚠️ Isso **não** cumpre o critério **AC-8.2.4**: `ASSISTANT_FAB` e o teto de
+> gasto estão lá declarados como **sem consumidor** (o teto depende do
+> `AiCallUsage`, que nasce no sprint 2). Quem avaliar o sprint 8 não deve dar o
+> critério por cumprido só por achar o arquivo mexido.
 
 ---
 
 ## Pendências do dono
 
-**Nenhuma.** As cinco foram respondidas pelo dono em 16/08/2026:
+### 🟠 `P6` — ABERTA (nasceu em 17/08/2026, na execução do sprint 1)
+
+**O port precisa distinguir "o provedor caiu" de "este payload é grande
+demais"?** Hoje um 400 de contexto estourado sai como `assistant.unavailable`,
+o mesmo código de um 500.
+
+Achado **F1** do gate `testar-sistema:falhas`, medido com `fetch` injetado: um
+400 com `The input token count (1048577) exceeds the maximum...` vira
+`unavailable`. **Não é defeito hoje** — nada consome esse código ainda. Vira
+defeito quando a **queda automática** da D128 existir: `unavailable` significa
+"tente de novo", e uma política de queda lendo isso tentaria o **segundo**
+provedor com o mesmo payload impossível. Duas chamadas pagas falhando onde
+deveria haver um erro honesto e imediato.
+
+**Recomendação**: `context_too_long` na taxonomia de `AssistantError`, que a
+queda automática saiba **não** retentar. Não foi feito no sprint 1 porque
+taxonomia de erro é **contrato da SPEC**, e a válvula de escape manda registrar
+em vez de improvisar. **Decidir antes do sprint que construir a queda.** Note
+que o truncamento de histórico da D107 (ver Gaps conhecidos) é a outra metade do
+mesmo assunto: os dois são "o que fazer quando o contexto estoura".
+
+⚠️ **Leia junto com o `E1`** (o achado que reprovou a rodada 1 do `evaluator`):
+é o **mesmo mecanismo** — um erro se disfarçando de `unavailable`, que significa
+"tente de novo". O conserto do E1 **estreitou** este P6 em vez de alargá-lo: o
+timeout saiu da lista do que vira `unavailable` indevidamente, e o contexto
+estourado é o que sobra. A diferença que explica por que um foi defeito e o
+outro é decisão sua: `timeout` **já existe** na taxonomia (`errors.ts:135` — o
+ramo estava escrito e era código morto), e `context_too_long` **não existe**;
+criá-lo é mexer em contrato.
+
+### ✅ As cinco de abertura, respondidas pelo dono em 16/08/2026
+
+> ⚠️ Esta tabela **não significa mais "nada em aberto"** — o `P6` acima nasceu
+> depois dela, na execução. Ela fica aqui porque documento que não mostra o que
+> já foi decidido convida a redecidir.
 
 | # | Pergunta | Decisão do dono | Vira |
 |---|---|---|---|
@@ -747,9 +860,6 @@ garante que `ASSISTANT_DISABLED=1` vence `ASSISTANT_FAB=1`.
 
 E uma instrução que não era pergunta aberta: **a IA responde somente sobre a
 Zyma** → D127.
-
-> A tabela fica aqui, e não é apagada, de propósito: documento que não mostra o
-> que já foi decidido convida a redecidir.
 
 ---
 
@@ -768,6 +878,22 @@ intenção.
 
 ## Gaps conhecidos
 
+- ⚠️ **O truncamento de histórico da D107 não existe.** É um caso alternativo
+  **declarado** da feature 1.3 ("trunca pelas mensagens mais antigas,
+  PRESERVANDO o prefixo congelado"), e não foi implementado no sprint 1 nem tem
+  teste. Achado do gate `testar-sistema:falhas`. **Passou batido porque o caso
+  alternativo não virou acceptance criterion, e o `evaluator` cobra criteria** —
+  esse é o dado que importa aqui, mais que o gap em si. Não é defeito no sprint
+  1: nada ali produz histórico longo (não há laço nem thread persistida). O
+  lugar certo é `lib/assistant/loop.ts`, no sprint 4, que é quem monta o
+  histórico — truncar no adapter poria a regra longe de quem tem o dado. Irmão
+  do **P6**.
+- ⚠️ **O `anyOf` de `resumo_financeiro` nunca foi exercido contra o Gemini
+  real.** O `periodo` aceita `'YYYY-MM'` **ou** `{de, ate}`; nenhum teste do
+  sprint 1 toca rede, por decisão do sprint. A documentação do provedor aceita
+  `anyOf`; se na prática ele recusar, o sintoma é **400 na primeira pergunta
+  financeira** e o conserto é uma linha de schema. Não abriu bug: não há defeito
+  observado, há suposição não exercida. Confrontar no sprint 4.
 - **Rate limit em `Map`** (dívida do `AGENTS.md`): em multi-instância o teto real
   é por instância. Mitigado pelo teto de gasto global, que é medido no banco e
   sobrevive ao furo. A troca por Upstash Redis continua sendo a dívida certa e

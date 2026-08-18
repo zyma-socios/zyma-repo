@@ -1,0 +1,296 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import {
+  toStrictJsonSchema,
+  type AssistantMessage,
+  type AssistantToolCall,
+  type AssistantTurn,
+  type ToolDefinition,
+} from "@repo/contracts";
+import type { AssistantPort, AssistantTurnRequest } from "../ports/assistant";
+import { AssistantError } from "../errors";
+import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
+
+/**
+ * AnthropicAssistantAdapter — o assistente no Claude (D114).
+ *
+ * PAPEL: implementa o `AssistantPort` com tool-use livre (`tool_choice: auto`),
+ * schemas em strict mode e cache de prompt no prefixo congelado (D107).
+ *
+ * CUIDADO: três particularidades do `claude-haiku-4-5` que NÃO valem para os
+ * modelos maiores e que este arquivo respeita de propósito:
+ * - `effort` não é aceito por ele (a chamada ERRA), e não é enviado;
+ * - pensamento estendido fica DESLIGADO: o assistente responde pergunta
+ *   operacional e chama ferramenta, e token gasto em raciocínio não paga;
+ * - `cache_control` vai no ÚLTIMO bloco do system, que é onde o prefixo
+ *   cacheável termina. Prefixo abaixo de 4.096 tokens simplesmente não cacheia,
+ *   sem erro nenhum — some só o desconto.
+ *
+ * ⚠️ `maxRetries: 0` no cliente: a política de retry é NOSSA (uma repetição, só
+ * para corpo malformado). Deixar o SDK repetir sozinho um 429 gastaria tempo do
+ * usuário para chegar ao mesmo lugar, e um erro tipado é o que o laço quer.
+ */
+
+/** O modelo pago mais barato com tool-use confiável (D114). */
+export const ANTHROPIC_ASSISTANT_DEFAULT_MODEL = "claude-haiku-4-5";
+
+const DEFAULT_MAX_TOKENS = 1024;
+/** Timeout explícito, nunca o default do SDK (10 min — mais que a rota vive). */
+const DEFAULT_TIMEOUT_MS = 60_000;
+
+export interface AnthropicAssistantOptions {
+  /** Lida de ANTHROPIC_API_KEY quando omitida. */
+  apiKey?: string;
+  model?: string;
+  maxTokens?: number;
+  timeoutMs?: number;
+  /** Injetado pelo teste para inspecionar o payload SEM tocar a rede. */
+  fetch?: typeof fetch;
+}
+
+export class AnthropicAssistantAdapter implements AssistantPort {
+  private readonly client: Anthropic;
+  private readonly model: string;
+  private readonly maxTokens: number;
+
+  constructor(options: AnthropicAssistantOptions = {}) {
+    const apiKey = (options.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "").trim();
+    if (!apiKey) {
+      throw new AssistantError(
+        "unconfigured",
+        "AnthropicAssistantAdapter: sem chave (opções ou ANTHROPIC_API_KEY).",
+      );
+    }
+    this.client = new Anthropic({
+      apiKey,
+      timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      maxRetries: 0,
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    });
+    this.model = options.model ?? process.env.ASSISTANT_ANTHROPIC_MODEL ?? ANTHROPIC_ASSISTANT_DEFAULT_MODEL;
+    this.maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
+  }
+
+  async converse(request: AssistantTurnRequest): Promise<AssistantTurn> {
+    try {
+      return await this.callOnce(request);
+    } catch (error) {
+      // UM retry, e só para resposta ilegível — 429 e indisponibilidade sobem
+      // na hora. Repetir um 429 aqui gastaria o tempo do usuário para chegar ao
+      // mesmo lugar; quem decide esperar é o laço, que fala com ele.
+      if (error instanceof AssistantError && error.reason === "invalid_response") {
+        return await this.callOnce(request);
+      }
+      throw error;
+    }
+  }
+
+  private async callOnce(request: AssistantTurnRequest): Promise<AssistantTurn> {
+    let message: Anthropic.Messages.Message;
+    try {
+      message = await this.client.messages.create({
+        model: this.model,
+        max_tokens: request.maxOutputTokens ?? this.maxTokens,
+        system: systemBlocks(request.system),
+        tools: request.tools.map(toAnthropicTool),
+        tool_choice: { type: "auto" },
+        messages: toAnthropicMessages(request.messages),
+      });
+    } catch (error) {
+      throw toAssistantError(error);
+    }
+
+    // Resposta sem bloco nenhum não é turno — vira `invalid_response` para
+    // cair no retry acima, em vez de virar uma mensagem vazia para o usuário.
+    if (!Array.isArray(message.content) || message.content.length === 0) {
+      throw new AssistantError("invalid_response", "O provedor devolveu um turno vazio.");
+    }
+
+    const text = message.content
+      .filter((block): block is Anthropic.Messages.TextBlock => block.type === "text")
+      .map((block) => block.text)
+      .join("");
+
+    // Argumento do modelo REVALIDADO contra o Zod do catálogo antes de sair
+    // daqui: inválido vira erro de ferramenta, não exceção (AC-1.3.4).
+    const toolCalls: AssistantToolCall[] = message.content
+      .filter((block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use")
+      .map((block) =>
+        validateToolCall({ id: block.id, name: block.name, args: block.input }, request.tools),
+      );
+
+    return {
+      text,
+      toolCalls,
+      stopReason:
+        message.stop_reason === "tool_use"
+          ? "tool_use"
+          : message.stop_reason === "max_tokens"
+            ? "max_tokens"
+            : "end",
+      usage: {
+        provider: "anthropic",
+        model: this.model,
+        inputTokens: message.usage.input_tokens,
+        outputTokens: message.usage.output_tokens,
+        cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0,
+        cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+      },
+    };
+  }
+}
+
+/**
+ * O system como blocos, com `cache_control` no ÚLTIMO.
+ *
+ * Um bloco só hoje — e a marcação é posicional mesmo assim, para que acrescentar
+ * um bloco amanhã mova o ponto de corte junto em vez de deixar o cache parado
+ * num pedaço do meio.
+ *
+ * ⚠️ Os `pedacos` variádicos existem para a TRAVA, e a razão está no achado 4 do
+ * evaluator do sprint 1: com um bloco só, "primeiro" e "último" são o mesmo
+ * objeto, e um teste com um bloco aprova as duas regras. O primeiro é exigido
+ * pelo tipo para que "nenhum bloco" não exista — a produção passa um.
+ */
+export function systemBlocks(
+  system: string,
+  ...pedacos: string[]
+): Anthropic.Messages.TextBlockParam[] {
+  const blocos: Anthropic.Messages.TextBlockParam[] = [system, ...pedacos].map((text) => ({
+    type: "text",
+    text,
+  }));
+  const ultimo = blocos[blocos.length - 1]!;
+  blocos[blocos.length - 1] = { ...ultimo, cache_control: { type: "ephemeral" } };
+  return blocos;
+}
+
+/** Uma ferramenta do catálogo → a forma que o Claude aceita, em strict mode. */
+export function toAnthropicTool(tool: ToolDefinition): Anthropic.Messages.Tool {
+  return {
+    name: tool.name,
+    description: tool.descricao,
+    input_schema: toStrictJsonSchema(
+      z.toJSONSchema(tool.input),
+    ) as Anthropic.Messages.Tool.InputSchema,
+    // Garante validação de nome e de entrada no lado do provedor. É o que torna
+    // `nullable` obrigatório no catálogo: `required` precisa listar tudo.
+    strict: true,
+  };
+}
+
+/**
+ * O histórico do port → mensagens do Claude.
+ *
+ * ⚠️ Resultados de ferramenta CONSECUTIVOS entram numa mensagem só. A API exige
+ * que todos os `tool_result` de um mesmo turno do assistente venham juntos —
+ * mandar um por mensagem devolve 400, e só com chamada paralela (que o laço já
+ * permite), o que faria a falha aparecer tarde e de forma intermitente.
+ */
+export function toAnthropicMessages(
+  messages: readonly AssistantMessage[],
+): Anthropic.Messages.MessageParam[] {
+  const out: Anthropic.Messages.MessageParam[] = [];
+
+  for (const message of messages) {
+    if (message.role === "user") {
+      out.push({ role: "user", content: message.content });
+      continue;
+    }
+
+    if (message.role === "assistant") {
+      const content: Anthropic.Messages.ContentBlockParam[] = [];
+      // Bloco de texto vazio é recusado pela API — o turno que só chamou
+      // ferramenta não tem texto, e isso é normal.
+      if (message.content.trim()) content.push({ type: "text", text: message.content });
+      for (const call of message.toolCalls ?? []) {
+        if (call.error) continue;
+        content.push({
+          type: "tool_use",
+          id: call.id,
+          name: call.name,
+          input: call.args as Record<string, unknown>,
+        });
+      }
+      if (content.length > 0) out.push({ role: "assistant", content });
+      continue;
+    }
+
+    const bloco: Anthropic.Messages.ToolResultBlockParam = {
+      type: "tool_result",
+      tool_use_id: message.toolCallId,
+      content: serializeToolResult(message.name, message.result),
+      is_error: !message.result.ok,
+    };
+    const anterior = out[out.length - 1];
+    if (anterior && anterior.role === "user" && Array.isArray(anterior.content)) {
+      (anterior.content as Anthropic.Messages.ContentBlockParam[]).push(bloco);
+    } else {
+      out.push({ role: "user", content: [bloco] });
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Erro do provedor → erro TIPADO que o laço sabe transformar em mensagem.
+ *
+ * Nenhum deles derruba o processo: 429 vira `rate_limited` (o laço diz "tente
+ * de novo em instantes"), corpo quebrado vira `invalid_response`, e o resto vira
+ * `unavailable`. Sem isso o laço teria que ler a mensagem do erro para decidir.
+ */
+function toAssistantError(error: unknown): AssistantError {
+  if (error instanceof AssistantError) return error;
+
+  /*
+   * ☠️ ANTES do `APIError`, e a ordem é o conserto: no SDK 0.104.2
+   * `APIConnectionTimeoutError extends APIConnectionError extends APIError`,
+   * então o ramo genérico capturava o timeout primeiro e este aqui era código
+   * morto — `status` vinha `undefined`, não batia o 429, e um timeout saía como
+   * `unavailable` ("tente de novo"), que a queda automática da D128 leria como
+   * provedor caído.
+   *
+   * As outras subclasses de `APIError` no `.d.ts` instalado — `BadRequest`(400),
+   * `Authentication`(401), `PermissionDenied`(403), `NotFound`(404),
+   * `Conflict`(409), `UnprocessableEntity`(422), `RateLimit`(429),
+   * `InternalServer` — todas têm `status` concreto e são decididas pelo status
+   * abaixo, então a ordem entre elas não importa. As duas SEM status são
+   * `APIConnectionError` e `APIUserAbortError`, e ambas já caem no `unavailable`
+   * que é o destino certo delas.
+   */
+  if (error instanceof Anthropic.APIConnectionTimeoutError) {
+    return new AssistantError("timeout", "O provedor demorou além do limite.", { cause: error });
+  }
+
+  if (error instanceof Anthropic.APIError) {
+    if (error.status === 429) {
+      return new AssistantError("rate_limited", "O provedor recusou por excesso de chamadas.", {
+        cause: error,
+      });
+    }
+    /*
+     * ☠️ Nem a mensagem NEM o `cause` (invariante 5). A mensagem de um 400 da
+     * Anthropic pode citar o conteúdo do request, e o assistente trafega nome de
+     * paciente — medido no gate `testar-sistema:falhas` do sprint 1.
+     *
+     * O `cause` sai junto de propósito, e é a parte que quase passou batido: o
+     * Sentry SERIALIZA a cadeia de `cause`, então preservar o erro original aqui
+     * reabriria a mesma porta por dentro. As outras construções deste arquivo
+     * mantêm `cause` porque ali ele é um erro LOCAL (timeout, parse), sem corpo
+     * de provedor dentro.
+     */
+    return new AssistantError("unavailable", `Anthropic HTTP ${error.status ?? "?"}.`);
+  }
+
+  // Corpo vazio ou JSON quebrado chega aqui como erro de parse do SDK.
+  if (error instanceof SyntaxError) {
+    return new AssistantError("invalid_response", "O provedor devolveu uma resposta ilegível.", {
+      cause: error,
+    });
+  }
+
+  return new AssistantError("unavailable", "Falha ao falar com o provedor do assistente.", {
+    cause: error,
+  });
+}
