@@ -17,6 +17,8 @@
  *   2. `PlanPricing`  — achado F1/D9.5, fechado por `20260726120000_plan_pricing_revoke_app_write`
  *   3. `Announcement` — achado do gate `verificar-seguranca:piso` do sprint 2 de
  *      SPEC-ADMIN-OPERACAO, fechado por `20260806010000_announcement_revoke_app_write`
+ *   4. `AdminAuditLog` — achado B376, pentest do sprint 6 de SPEC-ADMIN-OPERACAO,
+ *      fechado por `20260820120000_admin_audit_log_revoke_app_write`
  *
  * Este script substitui o `check-plan-pricing-grants.mts`, que provava o mesmo
  * para UMA tabela. A lição da terceira ocorrência é que o problema não é a
@@ -122,6 +124,12 @@ const TABELAS_SO_LEITURA: {
     tabela: "TenantSuspension",
     porque:
       "A QUINTA, e a mais irônica: a RLS isola por tenant, mas a linha de suspensão É do tenant — então RLS não salva. Com escrita, o runtime da clínica SUSPENSA poderia apagar a própria suspensão e voltar a usar o app. Quem impede é a ausência de INSERT/UPDATE/DELETE, não a policy. Leitura o app PRECISA: é ela que alimenta o gate de suspensão (D66) e a exceção do export (D65).",
+  },
+  {
+    tabela: "AdminAuditLog",
+    semLeitura: true,
+    porque:
+      "Trilha de auditoria do que um ADMIN fez (invariante 8 do AGENTS.md: fail-closed, sem recordAdminAudit não há dado). Sem tenantId, sem RLS — o GRANT é o único freio. O runtime da clínica (zyma_app) não lê nem escreve aqui: quem grava e lê é só o painel (owner em dev, zyma_admin em produção, allowlist própria em grant-admin-write.sql). Achado B376, pentest do sprint 6 de SPEC-ADMIN-OPERACAO.",
   },
   {
     tabela: "CompanyCashBalance",
