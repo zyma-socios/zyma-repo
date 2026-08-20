@@ -1,4 +1,9 @@
 import type { LLMStructureRequest, StructuredProntuario } from "@repo/contracts";
+import {
+  reportarChamadaDeIa,
+  type AiCallContext,
+  type MedidaDaChamada,
+} from "../ports/usage-sink";
 
 /**
  * System prompt compartilhado pelos adapters de LLM. A IA AUXILIA; o médico
@@ -108,19 +113,47 @@ function hintsBlock(hints?: Record<string, string>): string {
 }
 
 /**
- * Registro de consumo de tokens por chamada (2.1). O volume da migração de
- * acervo é o maior custo do produto, então cada chamada é observável. Log
- * estruturado e greppável; o agregado real fica no Sentry/logs do provedor.
+ * Registro de consumo de tokens por chamada (2.1) — e, desde a feature 2.3, o
+ * ponto em que o consumo vira LINHA DE BANCO (D110).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O LOG CONTINUA EXATAMENTE COMO ERA, E ISSO É O CRITÉRIO AC-2.3.3
+ *
+ * `console.info` primeiro, mesma string, mesmo `tokens=?` quando o provedor não
+ * conta. Ele não é redundância do banco: é o que sobra quando o banco está fora,
+ * quando a linha não pôde ser gravada, e quando alguém está com o `vercel logs`
+ * aberto no meio de um incidente. A medição acrescentou um destino; não
+ * substituiu o que já existia.
+ *
+ * ⚠️ `info.kind` é o kind do REQUEST (`texto`/`imagem`), que é o que este log
+ * sempre disse. O `kind` da linha de consumo (`scribe`/`ai_import`/`assistant`)
+ * é outro vocabulário e vem do CONTEXTO — os dois nomes iguais falando de coisas
+ * diferentes é a confusão que este parágrafo existe para evitar.
+ *
+ * ⚠️ VIROU `async`, E OS DOIS CHAMADORES PRECISAM `await`. Sem o `await` a
+ * gravação vira promessa solta, e num runtime serverless a resposta pode ser
+ * devolvida antes de a linha existir — o consumo sumiria de forma intermitente,
+ * que é a pior maneira de perder telemetria. Sem contexto a função continua
+ * resolvendo no mesmo tick, sem tocar em banco nenhum.
+ *
+ * @param info.usage    identidade da chamada. AUSENTE = só o log (comportamento antigo).
+ * @param info.detalhe  a contagem por tipo de token. AUSENTE = nada é gravado —
+ *   é o caso "o provedor falhou antes de dizer quanto gastou", e linha de
+ *   consumo sem consumo suja a soma.
  */
-export function recordLlmUsage(info: {
+export async function recordLlmUsage(info: {
   provider: string;
   model: string;
   kind: string;
   tokens?: number;
-}): void {
+  usage?: AiCallContext | null;
+  detalhe?: MedidaDaChamada | null;
+}): Promise<void> {
   console.info(
     `[llm:usage] provider=${info.provider} model=${info.model} kind=${info.kind} tokens=${info.tokens ?? "?"}`,
   );
+  if (!info.usage || !info.detalhe) return;
+  await reportarChamadaDeIa(info.usage, info.detalhe);
 }
 
 /**

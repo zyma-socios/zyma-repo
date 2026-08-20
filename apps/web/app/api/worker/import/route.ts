@@ -10,6 +10,7 @@ import { IMPORT_EXTRACTION_FAILURE } from "@repo/contracts";
 import { mergeStructuredProntuarios, type LLMPort } from "@repo/core";
 import { withTenant } from "@repo/db";
 import { consumeAiImport } from "@/lib/ai-quota";
+import { contextoDeConsumo } from "@/lib/ai-usage";
 import { buildLLM, buildStorage, internalWorkerSecret } from "@/lib/scribe-services";
 import { captureIssue, log } from "@/lib/observability";
 
@@ -188,7 +189,16 @@ export async function POST(req: NextRequest) {
   try {
     // Em produção, faltar LLM utilizável é fail-closed (lança) — nunca conteúdo
     // fictício. A mensagem é de CONFIGURAÇÃO; alerta no Sentry, não crash calado.
-    llm = buildLLM();
+    //
+    // O contexto de consumo (feature 2.3) marca `kind='ai_import'` e
+    // `refId=importedRecordId`. ⚠️ CADA chamada de visão vira UMA linha, e este
+    // worker faz várias: um lote de 5 páginas por vez, mais o retry do
+    // `structureWithRetry`. É assim que tem de ser — a linha é por CHAMADA
+    // (D120), e é justamente na importação que o custo por registro se esconde:
+    // um prontuário de 20 páginas custa quatro chamadas, não uma.
+    llm = buildLLM(
+      contextoDeConsumo({ kind: "ai_import", tenantId, refId: importedRecordId }),
+    );
   } catch (error) {
     void captureIssue(
       log.scribe,

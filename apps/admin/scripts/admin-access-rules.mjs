@@ -155,6 +155,31 @@ export const MODELS_PERMITIDOS = new Set([
   "companyCashBalance",
   "companyCostRule",
   "companyCostTier",
+  // Consumo MEDIDO de IA (SPEC-ASSISTENTE-IA Sprint 2, D110/D111). O painel lê
+  // o custo por kind/modelo/cliente e lê+ESCREVE a tabela de preços.
+  //
+  // ⚠️ `aiCallUsage` NÃO é PHI, e a afirmação é estrutural, não uma promessa:
+  // todos os campos são identificador, contagem e dinheiro — provider, model,
+  // kind, tokens, `costMicros`, `period`, mais `refId` (o id do rascunho ou da
+  // mensagem). NÃO EXISTE campo onde caiba texto do usuário, prompt ou resposta
+  // do modelo, e é assim que a tabela tem de continuar: quem for acrescentar
+  // coluna aqui e quiser guardar conteúdo está criando outra tabela, não
+  // ampliando esta.
+  //
+  // ⚠️ A ESCRITA DO CONSUMO É DO `apps/web`, não do painel: quem grava a linha é
+  // o runtime que fez a chamada de IA, no instante em que ela aconteceu (é o que
+  // permite carimbar `costMicros` com o preço vigente). O painel só SOMA.
+  //
+  // ⚠️ A vizinhança engana, como em `tenantCharge`: as duas linhas abaixo estão
+  // lado a lado e são de domínios opostos. `aiCallUsage` tem `tenantId` e está
+  // sob RLS (é consumo DA CLÍNICA — e a linha de tenant NULO, que é consumo da
+  // própria Zyma, só o papel com BYPASSRLS enxerga); `aiModelPrice` não tem
+  // `tenantId` nem RLS de propósito, é preço que a EMPRESA paga ao provedor,
+  // mesma família de `companyCostRule`. O `zyma_app` LÊ o preço para carimbar o
+  // custo e não pode escrevê-lo (migration `20260820130100`, guard em
+  // `packages/db/scripts/check-app-write-grants.mts`).
+  "aiCallUsage",
+  "aiModelPrice",
   "usageCounter",
   "tenantEntitlementOverride",
   "planEntitlement",

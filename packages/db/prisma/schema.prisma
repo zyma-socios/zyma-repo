@@ -2399,3 +2399,140 @@ enum AnnouncementState {
   PUBLICADO
   ARQUIVADO
 }
+
+/// Consumo MEDIDO de IA — uma linha por CHAMADA ao provedor (SPEC-ASSISTENTE-IA,
+/// D110/D120). APPEND-ONLY: nasce, nunca é editada nem apagada.
+///
+/// ⚠️ POR CHAMADA, não por turno. O laço de ferramenta do assistente faz várias
+/// chamadas para responder uma pergunta, e é justamente esse laço que precisa
+/// ficar visível — uma linha por turno esconderia o custo que ele produz.
+///
+/// ⚠️ NÃO CONFUNDIR COM `AiUsageEvent`/`UsageCounter`, que medem FRANQUIA (o que
+/// o cliente pode consumir, idempotente por rascunho). Esta tabela mede o que a
+/// ZYMA PAGOU ao provedor: reprocessar um rascunho não debita franquia de novo,
+/// mas gera uma segunda linha aqui, porque foi uma segunda chamada de verdade.
+/// O `kind` usa o MESMO vocabulário do `UsageCounter` de propósito, para as duas
+/// séries poderem ser postas lado a lado sem tabela de-para.
+model AiCallUsage {
+  id String @id @default(cuid())
+
+  /// → organization.id (RLS). OPCIONAL de propósito: linha de `tenantId` NULO é
+  /// chamada que não é de clínica (nenhuma hoje). O campo já nasce nulável em
+  /// vez de mentir com string vazia — string vazia entraria nas somas por tenant
+  /// como se fosse uma clínica.
+  ///
+  /// ⚠️ CONSEQUÊNCIA DA RLS: linha com `tenantId` NULO é INVISÍVEL sob a policy
+  /// (`NULL = 'x'` é NULL, nunca TRUE) e só se escreve/lê por papel com
+  /// BYPASSRLS — `zyma_admin` em produção, `neondb_owner` em dev. É o mesmo
+  /// desenho do `CompanyLedgerEntry`: o runtime da clínica não precisa saber o
+  /// total da Zyma.
+  tenantId String?
+
+  /// 'scribe' | 'ai_import' | 'assistant'. String, não enum: o vocabulário
+  /// acompanha o do `UsageCounter`, que também é String.
+  kind String
+
+  /// 'anthropic' | 'gemini' | 'deepseek' | 'stub'.
+  provider String
+
+  /// O id EXATO enviado ao provedor (ex.: `claude-sonnet-4-5-20250929`). É a
+  /// chave que casa com `AiModelPrice.model` — versão do modelo tem preço
+  /// próprio, e guardar um nome "bonito" aqui quebraria o casamento.
+  model String
+
+  /// draftId, importedRecordId ou messageId — para casar com o `AiUsageEvent` da
+  /// franquia. Nulável porque nem toda chamada tem entidade de referência.
+  refId String?
+
+  inputTokens      Int @default(0)
+  outputTokens     Int @default(0)
+  cacheWriteTokens Int @default(0)
+  cacheReadTokens  Int @default(0)
+
+  /// Custo em MILIONÉSIMOS de real, CARIMBADO na escrita pelo preço vigente
+  /// (D110). Micros e não centavos porque uma mensagem barata custa menos de um
+  /// centavo, e arredondar na linha perderia a soma do mês inteiro.
+  ///
+  /// Mudar `AiModelPrice` depois NÃO reescreve o passado — mesma disciplina do
+  /// livro-caixa da Zyma. Relatório que muda sozinho quando alguém edita uma
+  /// tabela é pior que relatório nenhum.
+  costMicros Int
+
+  /// → `AiModelPrice.id` que produziu o custo. SEM FK de propósito, mesmo padrão
+  /// de `Announcement.createdByAdminId`: a linha de consumo é append-only e não
+  /// pode depender da vida da linha de preço. Nulo = não havia preço cadastrado
+  /// no instante da chamada (aí `costMicros` é 0 e os TOKENS continuam gravados
+  /// — perder a medição por falta de preço seria trocar o dado pelo derivado).
+  priceRuleId String?
+
+  /// '2026-08' — mesmo formato do `UsageCounter`.
+  period String
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, period])
+  /// Soma global do mês por tipo de chamada — a leitura do painel da Zyma, que
+  /// roda cross-tenant e por isso não pode depender do índice acima.
+  @@index([period, kind])
+  @@index([createdAt])
+}
+
+/// Preço de um modelo de IA, por milhão de tokens, vigente a partir de
+/// `effectiveFrom` (D111). DADO NO BANCO, editável pelo admin — não constante em
+/// código: preço de LLM muda por anúncio de fornecedor, não por ciclo de deploy.
+///
+/// ⚠️ SEM `tenantId` e SEM RLS, de propósito: é custo da EMPRESA, mesma família
+/// de `CompanyCostRule`/`CompanyLedgerEntry`. E COM REVOKE de escrita para o
+/// `zyma_app` (migration `20260820130100`): o runtime da clínica LÊ o preço para
+/// carimbar o custo e não pode alterá-lo — quem escreve é o painel.
+model AiModelPrice {
+  id String @id @default(cuid())
+
+  provider String
+  /// O id EXATO do modelo, igual ao gravado em `AiCallUsage.model`.
+  model    String
+
+  /// Micros de real por MILHÃO de tokens. Cache tem default 0 porque provedor
+  /// sem cache não cobra por ele — e 0 é a resposta certa, não "desconhecido".
+  inputMicrosPerMTok      Int
+  outputMicrosPerMTok     Int
+  cacheWriteMicrosPerMTok Int @default(0)
+  cacheReadMicrosPerMTok  Int @default(0)
+
+  currency String @default("BRL")
+
+  /// A cotação usada para converter o preço em dólar do fornecedor. Nula quando
+  /// o preço já foi informado em real.
+  ///
+  /// ⚠️ SNAPSHOT: nunca rebuscada depois (D111). Um relatório de julho que muda
+  /// de número em setembro porque o dólar mudou é pior que relatório nenhum — a
+  /// mesma razão de o `costMicros` ser carimbado.
+  ///
+  /// `Decimal(12,6)` e não o default do Prisma (`decimal(65,30)`): o PTAX tem 4
+  /// casas, e uma coluna com 30 casas convida a acreditar em precisão que a
+  /// fonte não tem.
+  usdToBrl       Decimal?  @db.Decimal(12, 6)
+  /// De que DIA é a cotação. PTAX só sai em dia útil, então nem sempre é a data
+  /// do cadastro — e a tela é obrigada a mostrar qual é (mesma disciplina do
+  /// `CompanyCashBalance`, que mostra a data da observação ao lado do saldo).
+  usdToBrlDate   DateTime?
+  /// 'ptax' | 'manual'. Sem isto, uma cotação BUSCADA e uma DIGITADA são a mesma
+  /// linha na tela — e a diferença entre as duas é justamente a auditabilidade.
+  usdToBrlSource String?
+
+  /// A partir de quando este preço vale. A escolha é o de MAIOR `effectiveFrom`
+  /// MENOR OU IGUAL ao instante da chamada (feature 2.2).
+  effectiveFrom DateTime
+
+  /// `AdminUser.id`. SEM FK e SEM cascade, mesmo padrão de `Announcement`: a
+  /// autoria sobrevive à remoção da conta.
+  createdByAdminId String
+
+  createdAt DateTime @default(now())
+
+  /// Um preço por (provedor, modelo, vigência). Dois preços com a MESMA vigência
+  /// tornariam o custo do mês dependente da ordem em que o banco devolveu as
+  /// linhas.
+  @@unique([provider, model, effectiveFrom])
+  @@index([provider, model, effectiveFrom])
+}

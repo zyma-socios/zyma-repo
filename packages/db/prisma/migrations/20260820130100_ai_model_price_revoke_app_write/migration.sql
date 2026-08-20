@@ -1,0 +1,52 @@
+-- ============================================================================
+-- AiModelPrice: REVOKE de escrita para `zyma_app` (SPEC-ASSISTENTE-IA Sprint 2,
+-- feature 2.1 — D111) — fecha o muro da tabela que DECIDE quanto cada chamada
+-- de IA custou.
+-- ============================================================================
+--
+-- `AiModelPrice` é a fonte do `costMicros` carimbado em `AiCallUsage` (D110). O
+-- runtime da clínica (`zyma_app`, NOBYPASSRLS) LÊ o preço vigente para carimbar
+-- o custo no instante da escrita — e não pode alterá-lo. Com escrita, o mesmo
+-- runtime que consome IA poderia reescrever o preço do que consumiu: o número
+-- que dois sócios usam para decidir repasse passaria a ser editável por quem
+-- está sendo medido. Quem escreve é o painel (owner em dev, `zyma_admin` em
+-- produção), por `apps/admin/lib/business-data-access.ts`, com auditoria.
+--
+-- POR QUE ESTA MIGRATION EXISTE: `AiModelPrice` nasce na migration anterior
+-- (`20260820130000_ai_usage`), DEPOIS de `20260721000001_app_role_grants`, cujo
+-- `ALTER DEFAULT PRIVILEGES` concede SELECT/INSERT/UPDATE/DELETE ao `zyma_app`
+-- em TODA tabela nova. Toda tabela nova neste repo nasce gravável pelo app —
+-- é o mesmo gotcha já fechado em `PlanEntitlement`/`TenantEntitlementOverride`,
+-- `PlanPricing`, `Announcement`, `CompanyLedgerEntry`/`PartnerPayout` e
+-- `AdminAuditLog` (B376), todos listados em
+-- `packages/db/scripts/check-app-write-grants.mts`. A diferença aqui é que
+-- desta vez o muro foi previsto ANTES da tabela existir, não descoberto por
+-- auditoria meses depois.
+--
+-- POR QUE SÓ A ESCRITA (e não `REVOKE ALL`, como em `CompanyLedgerEntry` e
+-- `AdminAuditLog`): o SELECT é caminho de request do `apps/web`. É ele que
+-- resolve o preço vigente para carimbar `AiCallUsage.costMicros` na hora da
+-- chamada (feature 2.2). Um REVOKE largo demais aqui não quebraria nada
+-- barulhentamente — gravaria `costMicros = 0` em silêncio, que é exatamente a
+-- classe de falha que a D110 existe para eliminar.
+--
+-- Roda como OWNER (migrations usam DIRECT_URL) — que é quem concedeu os grants
+-- e portanto pode revogá-los. Idempotente: REVOKE de um privilégio já ausente é
+-- no-op no Postgres, então reaplicar não falha.
+--
+-- ROLLBACK: para reverter (devolver a escrita ao app — não recomendado, reabre
+-- o muro), rode como owner:
+--   GRANT INSERT, UPDATE, DELETE ON "AiModelPrice" TO zyma_app;
+-- ----------------------------------------------------------------------------
+
+REVOKE INSERT, UPDATE, DELETE ON "AiModelPrice" FROM zyma_app;
+
+-- Leitura o app PRECISA: é ela que resolve o preço vigente no momento de gravar
+-- o consumo. Reafirmada aqui por clareza (o GRANT já existe do default
+-- privileges; GRANT é idempotente).
+GRANT SELECT ON "AiModelPrice" TO zyma_app;
+
+-- O GRANT do `zyma_admin` NÃO mora aqui: o papel não existe em dev, e uma
+-- migration que o mencione falha com `42704` e reverte inteira. Ele vive como
+-- allowlist revisada à mão em `packages/db/prisma/sql/grant-admin-write.sql`,
+-- aplicada na janela de corte para produção.

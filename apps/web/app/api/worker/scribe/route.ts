@@ -406,7 +406,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, reason: "in_progress" }, { status: 409 });
   }
 
-  const service = buildScribeService(tenantId);
+  /*
+   * O `draftId` desce junto (feature 2.3): é ele que vira `AiCallUsage.refId` e
+   * casa a linha de CUSTO com a linha de FRANQUIA (`AiUsageEvent`) do mesmo
+   * rascunho. Sem ele o gasto existiria como total do mês e ninguém saberia de
+   * qual consulta veio.
+   */
+  const service = buildScribeService(tenantId, draftId);
   const storage = buildStorage();
 
   try {

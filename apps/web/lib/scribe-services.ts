@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { PresignedUrl, PutAudioRequest } from "@repo/contracts";
 import { ProntuarioService, StorageConfigError, resolveASRChoice, resolveLLMChoice } from "@repo/core";
-import type { ASRPort, LLMPort, QueuePort, StoragePort } from "@repo/core";
+import type { AiCallContext, ASRPort, LLMPort, QueuePort, StoragePort } from "@repo/core";
 import {
   AnthropicLLMAdapter,
   DeepgramASRAdapter,
@@ -17,6 +17,7 @@ import {
   StubLLMAdapter,
 } from "@repo/core/adapters";
 import { createTenantRepositories } from "@repo/db";
+import { contextoDeConsumo } from "@/lib/ai-usage";
 
 /**
  * Seleção de adapters do scribe: usa o provedor REAL quando a env existe e o
@@ -45,7 +46,18 @@ export function buildASR(): ASRPort {
   return r.choice === "deepgram" ? new DeepgramASRAdapter() : new PlaceholderASRAdapter();
 }
 
-export function buildLLM(): LLMPort {
+/**
+ * @param usage QUEM paga a chamada (D110) — desce até o adapter e vira
+ *   `AiCallUsage`. Ausente = nada é medido, e o comportamento é o de antes da
+ *   feature 2.3 (AC-2.3.3).
+ *
+ * ☠️ **NÃO MEMOIZE ESTA FUNÇÃO.** O contexto fica preso à INSTÂNCIA do adapter:
+ * um `buildLLM` cacheado carimbaria todas as linhas com o `refId` do primeiro
+ * job da vida do processo, sem quebrar nada e sem avisar ninguém. As somas do mês
+ * continuariam certas e a atribuição por rascunho ficaria errada — que é o pior
+ * tipo de defeito de painel. A razão longa está em `AiCallContext`, no core.
+ */
+export function buildLLM(usage?: AiCallContext | null): LLMPort {
   // A DECISÃO mora em resolveLLMChoice (pura, testável). `scribeProviders.llm`
   // já embute o kill-switch ANTHROPIC_LLM_DISABLED: antes o despacho por
   // LLM_ADAPTER=anthropic vinha ANTES dessa checagem e devolvia um adapter sem
@@ -63,11 +75,14 @@ export function buildLLM(): LLMPort {
   }
   switch (r.choice) {
     case "gemini":
-      return new GeminiLLMAdapter();
+      return new GeminiLLMAdapter({ usage });
     case "stub":
+      /* Stub e placeholder NÃO medem: nenhum dos dois fala com provedor, e uma
+         linha de consumo para uma chamada que nunca saiu do processo é medição
+         inventada — pior que ausência, porque entra na soma do mês. */
       return new StubLLMAdapter();
     case "anthropic":
-      return new AnthropicLLMAdapter();
+      return new AnthropicLLMAdapter({ usage });
     case "placeholder":
       return new PlaceholderLLMAdapter();
   }
@@ -184,14 +199,27 @@ export function internalWorkerSecret(): string {
   return `dev-${process.env.BETTER_AUTH_SECRET ?? "zyma"}`;
 }
 
-/** ProntuarioService completo, escopado ao tenant, com os adapters da vez. */
-export function buildScribeService(tenantId: string): ProntuarioService {
+/**
+ * ProntuarioService completo, escopado ao tenant, com os adapters da vez.
+ *
+ * @param draftId o rascunho que este service vai processar. Presente = a chamada
+ *   de LLM vira linha de `AiCallUsage` com `kind='scribe'` e `refId=draftId`
+ *   (AC-2.3.1). Opcional porque `approveDraft` também constrói o service e não
+ *   chama LLM nenhum — exigir um `draftId` ali seria pedir identidade para uma
+ *   medição que não vai acontecer.
+ *
+ * ⚠️ UM SERVICE POR RASCUNHO. Reaproveitar a instância para outro `draftId`
+ * carimba o consumo do segundo com o `refId` do primeiro. Ver `buildLLM`.
+ */
+export function buildScribeService(tenantId: string, draftId?: string): ProntuarioService {
   const { prontuario, audit } = createTenantRepositories(tenantId);
   return new ProntuarioService({
     repo: prontuario,
     audit,
     asr: buildASR(),
-    llm: buildLLM(),
+    llm: buildLLM(
+      draftId ? contextoDeConsumo({ kind: "scribe", tenantId, refId: draftId }) : null,
+    ),
     storage: buildStorage(),
   });
 }

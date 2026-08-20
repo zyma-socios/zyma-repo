@@ -52,6 +52,10 @@ export * from "./company-cost";
 /* O capital de giro (Sprint 13) — mesma família, e o único número da tela que
    não é medido: o saldo vem de alguém olhando o extrato. */
 export * from "./company-cash";
+/* O consumo de IA MEDIDO (SPEC-ASSISTENTE-IA, D110/D111) — o outro lado da
+   moeda do `company-cost` acima, que é o ESTIMADO. Os dois moram lado a lado e
+   NÃO se fundem: a diferença entre eles é que diz se a estimativa ainda serve. */
+export * from "./ai-usage";
 export * from "./legal";
 export * from "./contact";
 export * from "./support";

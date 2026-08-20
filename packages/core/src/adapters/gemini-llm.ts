@@ -5,6 +5,7 @@ import {
   type LLMStructureResult,
 } from "@repo/contracts";
 import type { LLMPort } from "../ports/llm";
+import type { AiCallContext, MedidaDaChamada } from "../ports/usage-sink";
 import { LLMError } from "../errors";
 import {
   SCRIBE_IMPORT_PROMPT,
@@ -58,11 +59,58 @@ export function toGeminiSchema(node: unknown): GeminiSchema {
 /** Derivado do contrato — renomear campo no schema Zod atualiza aqui sozinho. */
 const RESPONSE_SCHEMA = toGeminiSchema(z.toJSONSchema(StructuredProntuarioSchema));
 
+/**
+ * `usageMetadata` do Gemini → a medida que vira linha de `AiCallUsage` (D110).
+ *
+ * ⚠️ DEVOLVE `null` QUANDO NÃO HÁ `usageMetadata`, e é isso que impede a linha
+ * fantasma: uma resposta 200 sem contagem (acontece em bloqueio de safety) viraria
+ * uma chamada de 0 token no painel — indistinguível de uma chamada barata de
+ * verdade. Ausência de medição se representa como ausência de linha.
+ *
+ * ⚠️ `promptTokenCount` do Gemini INCLUI a parte servida do cache
+ * (`cachedContentTokenCount`); `AiCallUsage` separa as duas, porque elas têm
+ * preços diferentes na `AiModelPrice`. Por isso a subtração — sem ela o token
+ * cacheado seria cobrado como token de entrada cheio. **Hoje este produto não usa
+ * `cachedContent` em chamada nenhuma**, então o campo vem ausente e as duas
+ * leituras dão o mesmo número; a subtração existe para o dia em que passar a vir.
+ */
+function medidaDoGemini(
+  model: string,
+  em: Date,
+  usageMetadata:
+    | { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number }
+    | undefined,
+): MedidaDaChamada | null {
+  if (!usageMetadata) return null;
+  const cacheRead = usageMetadata.cachedContentTokenCount;
+  const prompt = usageMetadata.promptTokenCount;
+  return {
+    provider: "gemini",
+    model,
+    em,
+    ...(prompt !== undefined
+      ? { inputTokens: Math.max(0, prompt - (cacheRead ?? 0)) }
+      : {}),
+    ...(usageMetadata.candidatesTokenCount !== undefined
+      ? { outputTokens: usageMetadata.candidatesTokenCount }
+      : {}),
+    ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+    /* O Gemini não cobra ESCRITA de cache implícito e não a reporta: 0 aqui é a
+       resposta certa, não "desconhecido". */
+  };
+}
+
 export interface GeminiLLMOptions {
   /** 1..N chaves usadas em round-robin. Lido de GEMINI_API_KEYS (CSV) se omitido. */
   apiKeys?: string[];
   /** ID do modelo. Override por opção ou env GEMINI_MODEL; padrão gemini-2.0-flash. */
   model?: string;
+  /**
+   * QUEM paga esta chamada (D110). Ausente = só o log de sempre.
+   *
+   * ⚠️ Uma instância serve a UM `refId`. Ver o alerta em `AiCallContext`.
+   */
+  usage?: AiCallContext | null;
 }
 
 /**
@@ -73,9 +121,11 @@ export interface GeminiLLMOptions {
 export class GeminiLLMAdapter implements LLMPort {
   private readonly keys: string[];
   private readonly model: string;
+  private readonly usage: AiCallContext | null;
   private cursor = 0;
 
   constructor(options: GeminiLLMOptions = {}) {
+    this.usage = options.usage ?? null;
     const raw = options.apiKeys ?? process.env.GEMINI_API_KEYS?.split(",") ?? [];
     this.keys = raw.map((key) => key.trim()).filter((key) => key.length > 0);
     if (this.keys.length === 0) {
@@ -93,6 +143,11 @@ export class GeminiLLMAdapter implements LLMPort {
   }
 
   async structure(request: LLMStructureRequest): Promise<LLMStructureResult> {
+    /* O instante da CHAMADA, não o da gravação: é ele que escolhe o preço
+       vigente (AC-2.2.2). Entre um e outro há a latência do provedor — segundos
+       na maior parte, dois minutos no timeout —, e uma virada de vigência no
+       meio carimbaria a chamada com o preço que ainda não valia quando ela saiu. */
+    const em = new Date();
     try {
       // Variante IMAGEM (D43): system = prompt de importação; as mídias vão como
       // `inline_data` (base64) + uma instrução de texto. O Gemini de visão lê
@@ -152,14 +207,21 @@ export class GeminiLLMAdapter implements LLMPort {
 
       const json = (await res.json()) as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
-        usageMetadata?: { totalTokenCount?: number };
+        usageMetadata?: {
+          totalTokenCount?: number;
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+          cachedContentTokenCount?: number;
+        };
       };
       // Tokens por chamada: migração de acervo é o maior consumo do produto.
-      recordLlmUsage({
+      await recordLlmUsage({
         provider: "gemini",
         model: this.model,
         kind: request.kind,
         tokens: json.usageMetadata?.totalTokenCount,
+        usage: this.usage,
+        detalhe: medidaDoGemini(this.model, em, json.usageMetadata),
       });
       const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
       // Sem texto (safety block, MAX_TOKENS): erro explícito — um "{}" passaria
