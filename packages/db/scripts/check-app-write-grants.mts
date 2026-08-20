@@ -20,10 +20,39 @@
  *   4. `AdminAuditLog` — achado B376, pentest do sprint 6 de SPEC-ADMIN-OPERACAO,
  *      fechado por `20260820120000_admin_audit_log_revoke_app_write`
  *
+ * ⚠️ `AiModelPrice` (SPEC-ASSISTENTE-IA sprint 2, D111) é a PRIMEIRA entrada
+ * desta lista escrita ANTES de a tabela existir: o REVOKE nasceu junto da
+ * migration que a cria, e o par "guard reprova antes / passa depois" foi rodado
+ * de propósito para provar o muro em vez de presumi-lo (AC-2.1.3). É o que a
+ * lição abaixo pede — a lista é o passo que fecha, e ele não precisa esperar a
+ * próxima auditoria.
+ *
  * Este script substitui o `check-plan-pricing-grants.mts`, que provava o mesmo
  * para UMA tabela. A lição da terceira ocorrência é que o problema não é a
- * tabela: é a classe. Acrescentar a tabela nova a `TABELAS_SO_LEITURA` abaixo é
- * o passo que fecha a quarta.
+ * tabela: é a classe. Acrescentar a tabela nova a `TABELAS_SO_LEITURA` é o
+ * passo que fecha a quarta.
+ *
+ * ⚠️ E ELE CONTINUOU MORDENDO. `AiCallUsage` (achado S1 do gate
+ * `verificar-seguranca:full` do mesmo sprint 2 da SPEC-ASSISTENTE-IA) foi a
+ * SÉTIMA ocorrência — e a primeira em que a tabela ficou de fora da lista **por
+ * decisão escrita e errada**, não por esquecimento: a justificativa registrada
+ * era "quem isola é a RLS por tenant", que separa tenant A de tenant B e não
+ * impede A de reescrever as próprias linhas. Fechada por `20260820130200`.
+ *
+ * ⚠️⚠️ DEPOIS DELA, A LISTA DEIXOU DE DEPENDER DE MEMÓRIA. O passo que faltava
+ * não era mais uma tabela: era um mecanismo. `test/append-only-tem-muro.test.ts`
+ * lê o `schema.prisma`, coleta TODO model cujo comentário de doc se declare
+ * APPEND-ONLY e exige que ele esteja em `TABELAS_SO_LEITURA` com UPDATE e
+ * DELETE proibidos. A promessa escrita no schema passou a ser cobrada pelo CI —
+ * a próxima tabela append-only não depende de alguém lembrar deste arquivo.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ONDE A LISTA MORA
+ *
+ * `TABELAS_SO_LEITURA` foi extraída para `./tabelas-so-leitura.mts` — dado puro,
+ * sem efeito colateral — para que o teste acima possa importá-la. Este arquivo
+ * FAZ COISAS ao ser carregado (lê `DIRECT_URL`, pode `process.exit`, conecta e
+ * roda `main()`), então não é importável. Acrescentar tabela: mexe LÁ.
  *
  * ─────────────────────────────────────────────────────────────────────────
  * O QUE ELE COBRA, POR TABELA
@@ -43,6 +72,7 @@
  * em banco descartável de CI que talvez esteja numa migration anterior.
  */
 import { PrismaClient } from "@prisma/client";
+import { TABELAS_SO_LEITURA, WRITE_PRIVS } from "./tabelas-so-leitura.mts";
 
 /**
  * ⚠️ `--pular-sem-banco` EXISTE PARA ESTE GUARD PODER MORAR NO `lint`.
@@ -75,128 +105,6 @@ if (!DIRECT_URL) {
 
 const ROLE = "zyma_app";
 
-/**
- * As tabelas que o app LÊ e NÃO escreve. Cada uma com o motivo — muro sem motivo
- * é muro que alguém derruba na próxima migration achando que foi engano.
- */
-const TABELAS_SO_LEITURA: {
-  tabela: string;
-  porque: string;
-  /**
-   * Quais escritas são PROIBIDAS. Ausente = todas (o caso comum). Presente =
-   * o app grava alguma coisa aqui legitimamente, e só o resto está fechado.
-   */
-  proibidos?: readonly ("INSERT" | "UPDATE" | "DELETE")[];
-  /**
-   * `true` = o app não deve NEM LER. Classe nova, criada no sprint 9.
-   *
-   * As outras entradas desta lista mantêm SELECT porque o produto depende dele —
-   * e o guard REPROVA se ele sumir, para um REVOKE largo demais não derrubar o
-   * app em silêncio. Aqui é o contrário: leitura nenhuma é o estado correto, e é
-   * a PRESENÇA dela que precisa reprovar.
-   */
-  semLeitura?: true;
-}[] = [
-  {
-    tabela: "PlanEntitlement",
-    porque: "Catálogo de capacidade por plano. Escrita é ato comercial do Admin (D6).",
-  },
-  {
-    tabela: "TenantEntitlementOverride",
-    porque: "Exceção negociada por cliente. Escrita é ato comercial do Admin (D6).",
-  },
-  {
-    tabela: "PlanPricing",
-    porque:
-      "Fronteira de COBRANÇA desde D9.2 — o web resolve a base de preço por aqui. Escrita indevida = preço errado cobrado.",
-  },
-  {
-    tabela: "Announcement",
-    porque:
-      "O corpo é renderizado no app de TODA a base (D56). Escrita pelo runtime publicaria para todo mundo sem passar pelo Zod, pela action nem pelo AdminAuditLog — e a trilha é a mitigação declarada do DIV1.",
-  },
-  {
-    tabela: "support_reply_recipient",
-    porque:
-      "A QUARTA ocorrência, e a primeira que não é tabela: é VIEW, e o ALTER DEFAULT PRIVILEGES alcança view igual. Esta é AUTO-ATUALIZÁVEL pelo Postgres (um FROM, sem agregação), então escrita aqui reescreveria `user.email` — a coluna de LOGIN — por uma porta que não passa por auth, validação nem auditoria. Leitura o app PRECISA: ele chama a mesma recordAdminSupportReply do painel.",
-  },
-  {
-    tabela: "TenantSuspension",
-    porque:
-      "A QUINTA, e a mais irônica: a RLS isola por tenant, mas a linha de suspensão É do tenant — então RLS não salva. Com escrita, o runtime da clínica SUSPENSA poderia apagar a própria suspensão e voltar a usar o app. Quem impede é a ausência de INSERT/UPDATE/DELETE, não a policy. Leitura o app PRECISA: é ela que alimenta o gate de suspensão (D66) e a exceção do export (D65).",
-  },
-  {
-    tabela: "AdminAuditLog",
-    semLeitura: true,
-    porque:
-      "Trilha de auditoria do que um ADMIN fez (invariante 8 do AGENTS.md: fail-closed, sem recordAdminAudit não há dado). Sem tenantId, sem RLS — o GRANT é o único freio. O runtime da clínica (zyma_app) não lê nem escreve aqui: quem grava e lê é só o painel (owner em dev, zyma_admin em produção, allowlist própria em grant-admin-write.sql). Achado B376, pentest do sprint 6 de SPEC-ADMIN-OPERACAO.",
-  },
-  {
-    tabela: "CompanyCashBalance",
-    semLeitura: true,
-    porque:
-      "Saldo em caixa da Zyma (Sprint 13). Mesma classe do CompanyLedgerEntry: quanto a empresa tem no banco não é assunto do runtime da clínica. A NONA vez que o ALTER DEFAULT PRIVILEGES morde, e a quarta em que nem SELECT pode ficar.",
-  },
-  {
-    tabela: "CompanyCostRule",
-    semLeitura: true,
-    porque:
-      "Custos variáveis da Zyma (Sprint 12). Mesma classe do CompanyLedgerEntry: quanto a empresa paga por consulta não é assunto do runtime da clínica. A OITAVA vez que o ALTER DEFAULT PRIVILEGES morde, e a terceira em que nem SELECT pode ficar.",
-  },
-  {
-    tabela: "CompanyCostTier",
-    semLeitura: true,
-    porque:
-      "As faixas de volume da regra de custo. Sem a regra elas não dizem nada, mas o preço unitário sozinho já é margem exposta — e o app nunca precisou de nenhum dos dois.",
-  },
-  {
-    tabela: "CompanyLedgerEntry",
-    semLeitura: true,
-    porque:
-      "Financeiro DA ZYMA (Sprint 9). A SÉTIMA vez que o ALTER DEFAULT PRIVILEGES morde — e a primeira em que nem SELECT pode ficar. O runtime da clínica não tem nada que ver com a contabilidade da empresa: uma falha de autorização no apps/web que hoje vazaria dado de outra clínica passaria a poder vazar margem, custo e repasse entre sócios. Porta que nunca precisou existir.",
-  },
-  {
-    tabela: "PartnerPayout",
-    semLeitura: true,
-    porque:
-      "Repasse entre sócios. Mesmo raciocínio do CompanyLedgerEntry, e aqui o dado é ainda mais claramente de fora do produto.",
-  },
-  {
-    tabela: "SubscriptionEvent",
-    // A SEXTA, e a primeira que NÃO é só-leitura: o webhook do `apps/web` grava
-    // aqui, então INSERT é legítimo e barrá-lo quebraria o produto.
-    //
-    // O que precisa ficar fechado é o par UPDATE/DELETE, e por isso esta entrada
-    // existe: sem ela, a tabela não seria verificada por nada, e a promessa de
-    // append-only viveria só no texto da migration.
-    //
-    // Evento que se edita depois não responde "o que aconteceu com esta
-    // clínica", que é a única razão de a tabela existir — e ela vai ser lida
-    // numa denúncia, onde "o registro pode ter sido alterado" derruba o valor
-    // dele inteiro.
-    proibidos: ["UPDATE", "DELETE"],
-    porque:
-      "Registro append-only do que a assinatura fez (Sprint 10). O webhook INSERE — isso é esperado. UPDATE/DELETE não: evento que muda de opinião depois não serve para responder o que aconteceu com a clínica, que é a única razão de a tabela existir.",
-  },
-  {
-    tabela: "TenantCharge",
-    // A DÉCIMA, e a segunda da forma "INSERT sim, o resto não": o webhook do
-    // `apps/web` grava cada movimentação do cartão, então barrar INSERT quebraria
-    // o produto.
-    //
-    // UPDATE é o privilégio perigoso AQUI, e não por simetria com a tabela de
-    // cima. Uma tentativa que falhou continua tendo falhado depois de a fatura
-    // ser paga — é esse par que explica ao cliente os dois lançamentos no cartão.
-    // Com UPDATE, o runtime da própria clínica poderia reescrever `kind` e virar
-    // uma FALHA em SUCESSO (ou o contrário), que é mexer no registro de uma
-    // disputa de dinheiro pelo lado de quem está na disputa.
-    proibidos: ["UPDATE", "DELETE"],
-    porque:
-      "Histórico de cobrança por cliente, append-only (Sprint 14). O webhook INSERE — esperado. UPDATE/DELETE não: é o registro que o painel lê numa denúncia de cobrança duplicada, e ele vale por não poder ser reescrito por quem está sendo questionado.",
-  },
-];
-
-const WRITE_PRIVS = ["INSERT", "UPDATE", "DELETE"] as const;
 
 async function main(): Promise<void> {
   const prisma = new PrismaClient({ datasources: { db: { url: DIRECT_URL } } });

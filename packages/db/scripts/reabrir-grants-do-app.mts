@@ -48,6 +48,11 @@ const AS_PAREDES = [
   "PlanEntitlement · TenantEntitlementOverride (sem escrita)",
   "support_reply_recipient              (sem escrita)",
   "SubscriptionEvent                    (sem UPDATE/DELETE)",
+  "TenantCharge                         (sem UPDATE/DELETE — sprint 14)",
+  "AdminAuditLog                        (REVOKE ALL — B376)",
+  "AiModelPrice                         (sem escrita — D111)",
+  "AiCallUsage                          (sem UPDATE/DELETE — D110, achado S1)",
+  "terms_acceptance                     (sem UPDATE/DELETE — aceite dos Termos)",
 ];
 
 if (!process.argv.includes(CONFIRMA)) {

@@ -1,0 +1,86 @@
+-- ============================================================================
+-- terms_acceptance: append-only com parede de BANCO — a OITAVA ocorrência,
+-- achada pelo guard de CLASSE no mesmo dia em que ele nasceu.
+-- ============================================================================
+--
+-- ⚠️ ESTA MIGRATION É SEPARÁVEL DE PROPÓSITO. Ela NÃO faz parte do achado S1 do
+-- gate `verificar-seguranca:full` (esse é `20260820130200`, em `AiCallUsage`).
+-- Ela está numa migration própria justamente para poder ser descartada sozinha
+-- se o dono decidir que a erasure da LGPD (ver "O QUE FICOU EM ABERTO", abaixo)
+-- muda a conclusão — sem mexer no trabalho do sprint.
+--
+-- COMO ELA APARECEU
+--
+-- `test/append-only-tem-muro.test.ts` nasceu para fechar a CLASSE em vez do
+-- caso: lê o `schema.prisma`, coleta todo model cujo comentário de doc se
+-- declare append-only e exige entrada em `TABELAS_SO_LEITURA` com UPDATE e
+-- DELETE proibidos. Na primeira execução ele achou quatro models e reprovou um:
+-- este. O guard pagou o próprio custo antes de o dia acabar.
+--
+-- O QUE O SCHEMA PROMETE (schema.prisma:53-56, doc do model `TermsAcceptance`):
+--
+--     Evidência de aceite dos Termos/Política (Épico 7, §3.3 do documento):
+--     quem, qual versão, quando, de onde. […] Nova versão publicada ⇒ novo
+--     registro (nunca update): a trilha é append-only.
+--
+-- E o catálogo de dev entregava `zyma_app` com SELECT, INSERT, UPDATE e DELETE.
+--
+-- ⚠️ AQUI A ORIGEM DO GRANT É OUTRA, e vale registrar: `terms_acceptance` é
+-- criada em `0_init`, ANTES de `20260721000001_app_role_grants`. Ela não herdou
+-- do `ALTER DEFAULT PRIVILEGES` (que só alcança tabela nova) e sim do
+-- `GRANT … ON ALL TABLES IN SCHEMA public` do corpo daquela migration. Mesmo
+-- efeito, porta diferente — e é a porta que as sete ocorrências anteriores não
+-- documentaram, porque todas eram tabelas nascidas depois.
+--
+-- POR QUE O MURO IMPORTA MAIS AQUI DO QUE PARECE
+--
+-- Esta tabela não é dado de produto: é a EVIDÊNCIA JURÍDICA de que um usuário
+-- aceitou determinada versão dos Termos, com IP e user-agent. O valor dela é
+-- inteiramente derivado de não poder ter sido alterada depois — exatamente como
+-- `TenantCharge` numa disputa de cobrança. Um registro de consentimento
+-- editável pelo runtime que se beneficia dele não prova consentimento nenhum.
+--
+-- ALÉM DISSO, `terms_acceptance` NÃO TEM `tenantId` e NÃO TEM RLS (é camada
+-- AUTH, e o aceite pode preceder a clínica — está escrito no próprio schema).
+-- Então aqui não há nem a proteção parcial que existia em `AiCallUsage`: o
+-- GRANT é a ÚNICA parede, e com UPDATE/DELETE abertos qualquer falha de
+-- autorização no `apps/web` alcançava a trilha de aceite de TODA a base, não a
+-- de um tenant.
+--
+-- SEGURANÇA DA APLICAÇÃO — verificado antes de aplicar, não presumido:
+-- varredura repo-wide por `termsAcceptance` / `terms_acceptance` /
+-- `TermsAcceptance` em `apps/` e `packages/` acha exatamente três acessos ao
+-- banco, e nenhum deles muta linha existente:
+--
+--   · `apps/web/lib/actions/legal.ts`      — `findFirst` + `create`
+--   · `apps/web/lib/auth.ts`               — `create` (hook de signup)
+--   · `apps/web/lib/terms-acceptance.ts`   — `findFirst`
+--
+-- E não há FK apontando para cá nem daqui para `user` (conferido em `0_init`:
+-- a tabela tem só a PK), então apagar um usuário não dispara `ON DELETE
+-- CASCADE` nesta tabela — não existe caminho implícito de DELETE.
+--
+-- Roda como OWNER (migrations usam DIRECT_URL). Idempotente: REVOKE de
+-- privilégio já ausente é no-op no Postgres.
+--
+-- ROLLBACK: para reverter, rode como owner:
+--   GRANT UPDATE, DELETE ON "terms_acceptance" TO zyma_app;
+--
+-- ─────────────────────────────────────────────────────────────────────────
+-- O QUE FICOU EM ABERTO (decisão do dono, não desta migration)
+--
+-- Direito à eliminação (LGPD art. 18, VI). Não existe hoje nenhuma rotina de
+-- erasure neste repositório — por isso este REVOKE não quebra nada agora. Se
+-- uma for construída e apagar a evidência de aceite, ela terá de rodar como
+-- `neondb_owner`/`zyma_admin` (o papel do painel, auditado), e NÃO como o
+-- runtime da clínica. O modo de falha, se alguém tentar pelo `zyma_app`, é
+-- `permission denied for table terms_acceptance` — ALTO, não silencioso, que é
+-- o lado certo para errar. Registrado como pergunta em aberto no relatório.
+-- ----------------------------------------------------------------------------
+
+REVOKE UPDATE, DELETE ON "terms_acceptance" FROM zyma_app;
+
+-- SELECT e INSERT o app PRECISA: é ele que grava o aceite no signup (hook do
+-- Better Auth) e no TermsGate, e que lê a versão aceita para decidir se mostra
+-- o gate. Reafirmados por clareza; GRANT é idempotente.
+GRANT SELECT, INSERT ON "terms_acceptance" TO zyma_app;
