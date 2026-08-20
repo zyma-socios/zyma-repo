@@ -457,7 +457,7 @@ export function MethodChooser({
   const aviso = aiQuotaWarning(aiQuota);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
       <h2 className="text-center text-h2 text-text">Como registrar?</h2>
 
       {/*
@@ -653,7 +653,7 @@ export function MethodChooser({
                   <li>Posicione-o voltado para a conversa.</li>
                   <li>Confira o nível de áudio antes de começar.</li>
                 </ol>
-                <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onComputer}>
+                <Button type="button" variant="tonal" className="mt-3 text-xs w-full" onClick={onComputer}>
                   Usar o microfone do PC
                 </Button>
               </>
@@ -681,7 +681,7 @@ export function MethodChooser({
                   Você narra o resumo da consulta (após o atendimento) e a IA
                   organiza no prontuário. Fala de um locutor só, não a conversa.
                 </p>
-                <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onDitar}>
+                <Button type="button" variant="tonal" className="mt-3 text-xs w-full" onClick={onDitar}>
                   Ditar pelo microfone
                 </Button>
               </>
@@ -715,7 +715,7 @@ export function MethodChooser({
             <Button
               type="button"
               variant={aiBlocked ? "primary" : "secondary"}
-              className="mt-3 w-full"
+              className="mt-3 text-xs w-full"
               onClick={onManual}
             >
               Digitar o prontuário
@@ -724,7 +724,7 @@ export function MethodChooser({
         );
 
         return (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="w-full grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {aiBlocked
               ? [cartaoManual, cartaoCelular, cartaoComputador, cartaoDitado]
               : [cartaoCelular, cartaoComputador, cartaoDitado, cartaoManual]}
