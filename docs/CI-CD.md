@@ -62,13 +62,26 @@ rodou o guard", não a de "alguém pode pular o CI".
 Duas amarras fecham isso, e nenhuma delas o agente de infra consegue
 aplicar sem acesso ao painel do GitHub/Vercel:
 
-### (a) Branch protection no GitHub — passo manual do dono
+### (a) Branch protection no GitHub — TENTADA, não aplicável neste plano
 
-Settings → Branches → regra para `main` (e idealmente `dev`) → "Require
-status checks to pass before merging" → marcar os jobs `guards-e-tipos`
-e `testes` deste workflow como obrigatórios. Sem isto, o CI roda e pode
-ficar vermelho num PR que é mergeado assim mesmo — ele vira um sinal
-ignorável, não uma trava.
+**Atualização 20/08/2026, pelo dono.** As regras foram criadas nos dois
+formatos que o GitHub oferece — **Rulesets** (`Settings → Rulesets`) e
+**Branch protection rules clássicas** (`Settings → Branches → Add rule`,
+exigindo os jobs `guards-e-tipos`/`testes`) — e **as duas** mostram o
+mesmo aviso: *"Your \[protected branch/ruleset\] rules for your branch
+won't be enforced on this private repository until you move to a GitHub
+Team or Enterprise organization account."* Confirmado nos dois formatos,
+não é um formato certo e outro errado — **é o repositório privado numa
+conta de organização, sem plano Team/Enterprise, que bloqueia os dois**.
+
+**Decisão do dono: não upgradar o plano do GitHub** (orçamento free-tier,
+mesma régua do `AGENTS.md`). Por isso este item **não é um TODO com
+prazo — é um limite aceito da conta atual**. As regras ficam configuradas
+e visíveis (documentam a intenção), mas **nenhuma delas bloqueia merge
+hoje**: um PR com o CI vermelho pode ser mergeado normalmente. Se algum
+dia o plano mudar (ex.: a conta virar Team por outro motivo), as regras
+já criadas passam a valer sem trabalho adicional — não precisam ser
+recriadas.
 
 ### (b) Build Command da Vercel incluindo lint — proposto em código, não aplicado sozinho
 
@@ -85,25 +98,31 @@ próprio build da Vercel** — se `check-admin-access.mjs` ou
 `check-clinical-access.mjs` falhar, o build falha e **nada é publicado**.
 É a peça que fecha deploy-time de verdade, não só PR-time.
 
-⚠️ **Isto está proposto, não verificado em produção.** Duas coisas que
-só o dono resolve:
+⚠️ **Isto está proposto, não verificado em produção.** Estado por app,
+confirmado pelo dono em 20/08:
 
-1. **Confirmar que a Vercel respeita o `vercel.json` do app** em vez do
-   Build Command customizado que hoje está escrito no painel — se o
-   painel tiver um Build Command explícito, ele normalmente **tem
-   prioridade** sobre o `vercel.json` do repo. Ou o dono apaga o Build
-   Command customizado do painel (deixando a Vercel usar o do
-   `vercel.json`), ou copia o mesmo comando (`cd ../.. && pnpm turbo run
-   lint build --filter=<app>`) para lá.
-2. **Não consegui rodar `pnpm` nesta máquina** (a política de Device
-   Guard da organização bloqueia o binário do pnpm neste ambiente) —
-   então o comando do `vercel.json` foi escrito a partir da leitura de
-   `package.json`/`turbo.json`, não confirmado por execução local. A
-   primeira validação real acontece no **preview deploy do próprio PR**
-   (a Vercel builda PRs automaticamente, se o projeto já estiver
-   conectado ao GitHub) — **olhe o log do preview antes de mergear**, e
-   se `cd ../..` ou o filtro do turbo se comportar diferente do esperado
-   no ambiente da Vercel, ajuste ali antes de promover para `main`.
+- **`apps/web` (já deployado)**: no painel, `Settings → Build and
+  Deployment → Build Command` está com o toggle **"Override" desligado**
+  e o campo vazio (placeholder cinza `turbo run build`, o default
+  detectado). **Sem Build Command customizado escrito ali**, o que é a
+  condição boa — nada no painel compete com o `apps/web/vercel.json`
+  novo. Mas isso **ainda não é a prova**: o painel reflete o último
+  deploy feito a partir do branch de produção da Vercel (provavelmente
+  `main`), e o `vercel.json` só chega lá quando este PR mergear e um
+  deploy novo rodar a partir dele. **Falta**: depois do merge, olhar o
+  log do deploy seguinte e confirmar que ele mostra `cd ../.. && pnpm
+  turbo run lint build --filter=web` (não `turbo run build` puro) —
+  só aí o achado (b) fecha de verdade para o `web`.
+- **`apps/admin` (ainda NÃO deployado na Vercel — roda só local, fase D4
+  de `docs/specs/SEGURANCA-ADMIN.md`)**: não há projeto na Vercel para
+  conferir Build Command hoje. O `apps/admin/vercel.json` fica pronto e
+  inerte até o dia do primeiro deploy — quando isso acontecer, repetir a
+  mesma checagem do `web` faz parte do checklist de ir ao ar do admin,
+  não deste sprint.
+- **Não consegui rodar `pnpm` nesta máquina** (a política de Device
+  Guard da organização bloqueia o binário do pnpm neste ambiente) —
+  então o comando do `vercel.json` foi escrito a partir da leitura de
+  `package.json`/`turbo.json`, não confirmado por execução local.
 
 ## Segredos que os apps precisam para RODAR (não para este CI)
 
@@ -126,7 +145,8 @@ cadastrar por causa deste CI.
   o preview deploy do PR na Vercel (uma vez que o `vercel.json` estiver
   ativo) — o log de build mostra `pnpm turbo run lint build` e, dentro
   dele, a saída de `check-admin-access.mjs`/`check-clinical-access.mjs`.
-- **Branch protection não está configurada** (hoje, 20/08/2026, não
-  está — nenhum agente tem acesso para configurar): até o dono aplicar
-  o passo (a) acima, um PR pode ser mergeado com o CI vermelho. Trate
-  isso como conhecido, não como "resolvido".
+- **Branch protection está configurada mas NÃO é aplicada** (repo
+  privado de organização, sem plano Team/Enterprise — decisão consciente
+  de não pagar o upgrade, ver (a) acima): um PR pode ser mergeado com o
+  CI vermelho mesmo com as regras criadas. Trate isso como limite
+  aceito da conta, não como pendência com dono.

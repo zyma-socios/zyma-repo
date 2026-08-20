@@ -19,6 +19,24 @@
   confirmar o Build Command no painel da Vercel. Nenhuma dessas três coisas
   este agente pode fazer sozinho (acesso de painel/GitHub que não tenho).
 
+> **Atualização 20/08/2026, pelo dono, depois deste gate.** Push feito (
+> `origin/dev` em `65bde84`, inclui este sprint inteiro). Os outros dois
+> itens foram TENTADOS e o resultado muda o veredito de "pendente" para
+> "limite conhecido, não pendência aberta":
+> - **Branch protection**: criada nos dois formatos do GitHub (Rulesets e
+>   Branch protection rules clássicas) — as duas mostram "won't be
+>   enforced on this private repository until you move to a GitHub Team
+>   or Enterprise organization account". Decisão do dono: **não pagar o
+>   upgrade** (orçamento free-tier). Ver `docs/CI-CD.md` §(a) — detalhe
+>   completo e atualizado lá; este gate não repete.
+> - **Build Command da Vercel**: `apps/web` (já deployado) está com
+>   "Override" desligado e o campo vazio — sem Build Command customizado
+>   competindo com o `vercel.json` novo. Falta só confirmar no PRÓXIMO
+>   deploy (depois do merge) que o log mostra o comando com `lint`. `apps/
+>   admin` **ainda não tem projeto na Vercel** (roda só local, fase D4) —
+>   este item fica para quando o admin for deployado. Ver `docs/CI-CD.md`
+>   §(b) para o detalhe completo.
+
 ---
 
 ## 1. O que foi exercido/entregue
