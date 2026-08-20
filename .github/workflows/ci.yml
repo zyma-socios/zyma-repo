@@ -1,0 +1,93 @@
+name: CI
+
+# Roda em todo PR e a cada push em dev/main. Cobre os DOIS guards de
+# fronteira de dado clínico (invariantes 3 e 7 do AGENTS.md) que hoje
+# rodavam só no `lint` local — nunca no build/deploy da Vercel.
+# Ver docs/CI-CD.md para o que isto cobre e o que NÃO cobre (PR-time vs
+# deploy-time).
+
+on:
+  pull_request:
+  push:
+    branches:
+      - dev
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards-e-tipos:
+    name: Guards de fronteira, lint e check-types (admin + web)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Habilitar pnpm (via corepack, versão do package.json)
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: Node 20 com cache do pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Instalar dependências (lockfile travado)
+        run: pnpm install --frozen-lockfile
+
+      - name: Gerar o Prisma Client (@repo/db)
+        run: pnpm --filter @repo/db db:generate
+
+      # O guard clínico do admin (check-admin-access.mjs) e o do web
+      # (check-clinical-access.mjs) vivem dentro destes dois comandos —
+      # é este passo que fecha a lacuna DIV6/B37 no nível de PR/push.
+      - name: Lint do admin (inclui check-admin-access + check-grants-vs-code)
+        run: pnpm --filter admin lint
+
+      - name: Lint do web (inclui check-clinical-access)
+        run: pnpm --filter web lint
+
+      - name: check-types do admin
+        run: pnpm --filter admin check-types
+
+      - name: check-types do web
+        run: pnpm --filter web check-types
+
+  testes:
+    name: Testes (admin + web)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Habilitar pnpm (via corepack, versão do package.json)
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: Node 20 com cache do pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Instalar dependências (lockfile travado)
+        run: pnpm install --frozen-lockfile
+
+      - name: Gerar o Prisma Client (@repo/db)
+        run: pnpm --filter @repo/db db:generate
+
+      # Testes de `apps/admin` e `apps/web` rodam em jsdom com Prisma
+      # dublado — nenhum toca banco real. O único teste que fala com banco
+      # de verdade (`apps/web/test/plan-change-aplicacao.db.test.ts`) fica
+      # atrás de RUN_DB_TESTS=1, que este workflow NÃO seta — continua
+      # skipado aqui, como já é local sem a flag.
+      - name: Testes do admin
+        run: pnpm --filter admin test
+
+      - name: Testes do web
+        run: pnpm --filter web test

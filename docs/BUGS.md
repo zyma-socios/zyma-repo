@@ -1312,10 +1312,29 @@ Nenhum bloqueia; todos precisam de decisão ou de ambiente que o agente não tem
    `script-src 'unsafe-inline'` para nonce por request (o `proxy.ts` é o lugar), e
    apertar os wildcards de S3 para o host exato do bucket — só DEPOIS de observar os
    reports (errar quebra a hidratação e o app fica em branco).
-4. **B37/DIV6 — guard no build do `apps/admin` + CI.** O fix do B37 pôs o guard clínico
-   no build do `apps/web`; o guard do admin (`check-admin-access.mjs`) ainda roda só no
-   lint (DIV6 da SPEC-ADMIN-OPERACAO), e **não existe `.github/workflows`**. Criar CI que
-   rode lint+guard+testes antes do deploy cobre os dois apps de uma vez.
+4. **B37/DIV6 — guard no build do `apps/admin` + CI.** ⚠️ **Parcialmente resolvido em
+   20/08/2026** (sprint 6 da `SPEC-ADMIN-OPERACAO`, follow-up do gate
+   `6-verificar-seguranca-auth.md` alvo b, que confirmou por execução — inclusive
+   com o Build Command real da Vercel, `next build` puro — que nada garantia o
+   guard antes de um deploy real). **O que ficou resolvido por código**:
+   `.github/workflows/ci.yml` agora roda `pnpm --filter admin lint` (guard
+   `check-admin-access.mjs` + `check-grants-vs-code.mjs`) e `pnpm --filter web
+   lint` (guard `check-clinical-access.mjs`), mais `check-types` e os testes dos
+   dois apps, em todo PR e push para `dev`/`main` — ver `docs/CI-CD.md`. Também
+   entraram `apps/admin/vercel.json` e `apps/web/vercel.json`, propondo
+   `buildCommand: cd ../.. && pnpm turbo run lint build --filter=<app>`, que
+   colocaria o guard DENTRO do build da Vercel (o pedaço que faltava desde o B37
+   original, que só cobriu o `apps/web`). **O que continua `aberto`, e por que
+   isto NÃO fecha a linha**: (i) o `vercel.json` está proposto, não verificado —
+   se o painel da Vercel tiver um Build Command customizado escrito ali, ele
+   normalmente tem prioridade sobre o do repo, e só o dono tem acesso para
+   confirmar/ajustar isso; (ii) **branch protection não está configurada** —
+   hoje um PR com o CI vermelho ainda pode ser mergeado, e só o dono configura
+   isso no GitHub (Settings → Branches → required status checks); sem os dois,
+   um deploy direto pela Vercel (fora de um PR) continua não passando pelo
+   guard. Os passos manuais exatos estão listados em `docs/CI-CD.md`, seção
+   "O que NÃO existe". **Não marcar `corrigido`** enquanto (i) e (ii)
+   dependerem só do dono.
 5. **Envs de produção a setar**: `CONTACT_FORM_SECRET` (B45 — o fallback é público) e
    recriar o cupom/promotion code do Stripe **live** com as restrições do B42 (imutáveis,
    os atuais nasceram sem).
