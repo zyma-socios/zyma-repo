@@ -1710,7 +1710,12 @@
       "gates_razao": "Features auth injetam verificar-seguranca:auth em full. O `pentest` NÃO é gate automático — está aqui como sprint porque o dono pediu. Fecha a fase inteira, por isso release:true.",
       "modo": "OPT-IN, contra ambiente de preview do próprio time.",
       "release": true,
-      "progress": "pending",
+      "progress": "in_progress",
+      "avaliacao_evaluator": {
+        "quando": "2026-08-20",
+        "veredito": "in_progress. Relatório do gate/evaluator: docs/gates/6-evaluator.md. 6/7 acceptance criteria pass com evidência; criterion 7 (bloco de fechamento em full) falha: verificar-seguranca:auth está 🔴 NÃO PASSA por registro próprio (B375), sem relatório de reteste após os fixes (que existem em branches não mergeadas e foram verificados por execução independente do evaluator); testar-sistema Passos 3-4 ausentes; configurar-ci-cd feito em código (chore/admin-s6-ci-cd, e4e640d) mas sem relatório-arquivo formal.",
+        "nao_bloqueia_mas_pendente": "Multi-branch não mergeada (chore/admin-s6-pentest 37892bb, fix/B375-guard-alias-bracket 42ee9a0, fix/B376-revoke-admin-audit-log 64be6e9, chore/admin-s6-ci-cd e4e640d) — nada disto está em dev. Não bloqueia o progress do sprint (o entregável é o relatório, que existe), mas é condição adicional para produção."
+      },
       "entregavel": "Relatório de achados do painel, com verdicto por alvo, pronto para virar entrada de corrigir-bugs.",
       "risco": "alto",
       "pre_requisito": 5,
