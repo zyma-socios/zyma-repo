@@ -45,7 +45,7 @@ divergiram silenciosamente.
 | # | Alvo | Veredito | Prova |
 |---|---|---|---|
 | **a** | Fronteira de dado clínico (`Patient`, `ProntuarioEntry`, `Document`, `ConsultationSession`, `ImportedRecord`) — qualquer caminho, inclusive tabelas de suporte | 🔴 **EXPLORÁVEL COM POC** — via bypass do guard (B375) | §2 |
-| **b** | Guard no lint, não no build; CI garante lint antes do deploy? | 🔴 **CONFIRMADO, NÃO CORRIGIDO** (DIV6) — e a pergunta sobre o Vercel fica **inconclusiva** (sem acesso ao painel) | §3 |
+| **b** | Guard no lint, não no build; CI garante lint antes do deploy? | 🔴 **CONFIRMADO, NÃO CORRIGIDO** (DIV6) — Vercel confirmada pelo dono em 20/08: `next build` puro, sem lint | §3 |
 | **c** | XSS armazenado em `Announcement` | ✅ **NÃO EXPLORÁVEL** — defesa em três camadas provada por leitura de código + ausência total de `dangerouslySetInnerHTML`/`innerHTML`/`eval` no repo | §4 |
 | **d** | Escrita no Stripe (cupons) — CSRF, payload fora do schema | ✅ **NÃO EXPLORÁVEL** — CSRF pela proteção nativa de Server Actions do Next (Origin×Host, sem `allowedOrigins` customizado); payload validado por Zod com as 3 regras `superRefine` + 422 na plausibilidade temporal, **antes de qualquer byte ir ao Stripe** | §5 |
 | **e** | Ausência de RBAC | ⚠️ **CONFIRMADO POR DESENHO, NÃO É BUG** — é a D54, registrada e assumida pelo dono; ver conclusão §6 | §6 |
@@ -144,7 +144,15 @@ deste gate).
 
 ---
 
-## 3. Alvo (b) — Guard no lint, não no build: CONFIRMADO (DIV6), Vercel inconclusivo
+## 3. Alvo (b) — Guard no lint, não no build: CONFIRMADO (DIV6), Vercel confirmada 🔴
+
+> **Atualização 20/08/2026, pelo dono, em resposta direta a este gate**: o
+> Build Command da Vercel **é `next build` puro** — sem lint customizado. A
+> pergunta em aberto da seção 3.2 está respondida. O achado deixa de ser
+> "confirmado por leitura + inconclusivo por acesso" e passa a **confirmado
+> nos dois sentidos**: nada no repositório e nada no painel da Vercel garante
+> o guard antes do deploy. Vira 🔴 imediato, como o caso alternativo da SPEC
+> já previa. `configurar-ci-cd` disparado em seguida (fora deste gate).
 
 ### 3.1 O que o repositório prova, por leitura E execução
 
