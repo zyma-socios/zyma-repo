@@ -16,12 +16,23 @@
   (b) uma sonda **somente-leitura** contra o catálogo do Postgres de dev (via
   `DIRECT_URL`, sem DDL/DML), no mesmo molde das sondas já usadas nos gates
   anteriores desta SPEC (`sonda-rls-tenant-charge.mts` etc.).
-- **Veredito**: 🔴 **NÃO PASSA** — **um achado 🔴 novo** (B375, guard
-  contornável por alias/colchete) e **um achado 🟡 novo** (B376, grant de
-  `zyma_app` sobre `AdminAuditLog`). Nenhum dos dois é herdado — os dois foram
-  produzidos por execução real nesta auditoria. DIV6 (guard só no lint) segue
-  **confirmada e não corrigida**, como já registrada — não é achado novo, é
-  veredito formal sobre item já conhecido, que este gate foi mandado emitir.
+- **Veredito original (20/08/2026)**: 🔴 **NÃO PASSA** — **um achado 🔴 novo**
+  (B375, guard contornável por alias/colchete) e **um achado 🟡 novo** (B376,
+  grant de `zyma_app` sobre `AdminAuditLog`). Nenhum dos dois é herdado — os
+  dois foram produzidos por execução real nesta auditoria. DIV6 (guard só no
+  lint) seguia **confirmada e não corrigida**, como já registrada — não era
+  achado novo, era veredito formal sobre item já conhecido, que este gate foi
+  mandado emitir.
+- **Veredito atualizado (20/08/2026, reteste pós-merge — ver §14)**: 🟡
+  **PASSA COM RESSALVA**. B375 e B376 estão **corrigidos e reprovados por
+  execução real na árvore integrada** (`dev`, commit `f49ead8`) — zero 🔴 em
+  aberto hoje. A ressalva que impede o "✅ PASSA" limpo é o alvo (b)/DIV6: o
+  CI (`ci.yml`) e os `vercel.json` existem e cobrem PR/push-time, mas o
+  fechamento de deploy-time (branch protection + confirmação de que a Vercel
+  respeita o `vercel.json` em vez do Build Command do painel) depende de ação
+  manual do dono, ainda não executada — não é um achado novo deste reteste, é
+  dívida já registrada em `docs/CI-CD.md` que este gate não infla nem finge
+  fechada.
 
 ---
 
@@ -502,11 +513,11 @@ nesta sessão — e fica como pergunta explícita para o dono.
 - [x] Achados 🔴/🟡 viraram linha em `docs/BUGS.md` (B375, B376) com
       reprodução
 - [x] Nenhum dado real de paciente nem credencial real usada
-- [ ] **Zero 🔴** — NÃO cumprido: B375 é 🔴 e bloqueia o `done` do sprint até
-      correção + reteste, por regra do próprio caso alternativo da SPEC
-- [ ] Correção aplicada — **não apliquei**: acender 🔴 não autoriza corrigir
-      sozinho (regra do papel); aguardando decisão do dono antes de tocar em
-      `check-admin-access.mjs`
+- [x] **Zero 🔴** — cumprido no reteste de 20/08/2026 (§14): B375 corrigido e
+      reprovado por execução na árvore integrada (`dev`, `f49ead8`)
+- [x] Correção aplicada e retestada — por `backend-developer` (autorização do
+      dono), não por este auditor; reteste independente em §14 confirma por
+      execução, não por leitura do changelog do `docs/BUGS.md`
 
 ---
 
@@ -538,3 +549,113 @@ nesta sessão — e fica como pergunta explícita para o dono.
 5. **Ausência de RBAC e o fato de qualquer admin ver qualquer chamado de
    suporte são escolhas suas já registradas, não bugs** — só confirmei que
    continuam sendo o que a documentação diz que são.
+
+---
+
+## 14. Reteste na árvore integrada (dev, pós-merge)
+
+- **Data**: 2026-08-20
+- **Auditor**: `security-auditor`, mesmo papel do pentest original — não é o
+  `backend-developer`/`infra-developer` que aplicaram as correções
+- **Motivo**: as 4 branches deste sprint (relatório do pentest, fix de B375,
+  fix de B376, CI/CD) foram todas mergeadas em `dev` (`bbbff9d`, `3f119cc`,
+  `593a79a`, `f49ead8`). Mandato: não repetir a auditoria inteira — confirmar
+  por execução, na árvore integrada, que os dois achados fecharam de fato, e
+  emitir veredito formal atualizado.
+- **Árvore**: `dev` local, commit `f49ead8` (HEAD no início deste reteste),
+  working tree limpo antes de começar (`git status --short` vazio).
+- **Escopo do reteste**: só B375, B376 e a existência dos artefatos de CI/CD
+  do alvo (b). Não repeti os alvos (c)–(j) — nada mudou neles desde o gate
+  original e o mandato não pediu.
+
+### 14.1 B375 — reteste do guard `check-admin-access.mjs`
+
+| Passo | Comando | Resultado |
+|---|---|---|
+| 1. Baseline antes de plantar PoC | `node apps/admin/scripts/check-admin-access.mjs` | `exit 0` — `✓ acesso a dado do Admin: … sem dado clínico` |
+| 2. Plantar os 2 PoCs originais em `apps/admin/lib/business-data-access.ts` (colchete `(prisma as any)["patient"]` e alias `const db = prisma; db.patient`) | — | árvore com diff de 9 linhas, confirmado por `git diff --stat` |
+| 3. Guard com PoCs plantados | `node apps/admin/scripts/check-admin-access.mjs` | **`exit 1`** — aponta as duas linhas exatas: `lib/business-data-access.ts:4175 [model-fora-allowlist]` (`db.patient`, trecho `db.patient`) e `:4170 [model-fora-allowlist-colchete]` (`(prisma as any)["patient"]`), citando explicitamente "o mesmo furo da B37" |
+| 4. Remover os 2 PoCs | `git checkout -- apps/admin/lib/business-data-access.ts` | `git status --short` e `git diff` do arquivo **vazios** — árvore limpa, sem resíduo |
+| 5. Guard depois da remoção | `node apps/admin/scripts/check-admin-access.mjs` | `exit 0` de novo — volta ao baseline |
+| 6. Suíte de regressão nova, isolada | `pnpm exec vitest run test/admin-access-guard.test.ts` (a partir de `apps/admin`) | **16/16 testes passando**, `exit 0` |
+
+**Veredito**: **B375 fechado, confirmado por execução real na árvore
+integrada.** O guard agora detecta as duas variantes exatas do PoC original
+(colchete e alias) que antes passavam verde, e volta ao estado limpo depois
+de removidas. A suíte de regressão dedicada (16 casos) está presente e verde.
+
+Nota lateral (fora do escopo do reteste, não é regressão de B375): ao rodar a
+suíte completa de `admin` via `pnpm --filter admin test -- admin-access-guard`
+(que ignorou o filtro e rodou todos os 72 arquivos), um teste não-relacionado
+falhou por timeout — `test/playbook.test.ts`, `"o estorno do Stripe é um
+evento tratado"`. Rodado em isolamento, `admin-access-guard.test.ts` passa
+limpo (16/16); o timeout do `playbook.test.ts` é de um teste de webhook do
+Stripe, sem relação com o guard de acesso a dado clínico. Não investiguei
+mais fundo — fora do mandato deste reteste — mas registro para não esconder
+um sinal vermelho visto durante a execução.
+
+### 14.2 B376 — reteste do grant de `AdminAuditLog`
+
+| Passo | Comando | Resultado |
+|---|---|---|
+| 1. Guard oficial contra o banco de dev | `node --env-file=.env --import tsx scripts/check-app-write-grants.mts` (a partir de `packages/db`) | `exit 0` — `AdminAuditLog` aparece na lista com **"sem acesso nenhum"**, junto com `CompanyCashBalance`/`CompanyCostRule`/`CompanyCostTier`/`CompanyLedgerEntry`/`PartnerPayout` |
+| 2. Sonda independente, somente-leitura, via `DIRECT_URL` (owner) | script temporário rodando `has_table_privilege('zyma_app','"AdminAuditLog"', <priv>)` para os 4 privilégios | `{ SELECT: false, INSERT: false, UPDATE: false, DELETE: false }` — os quatro `false`, confirmando o relato do guard por uma via de prova separada do próprio guard |
+
+A sonda também tentou ler `relacl` via `pg_class` para exibir o ACL completo,
+mas essa segunda query falhou (`ERROR: no binary output function available
+for type aclitem`, um problema de serialização do driver do Prisma com o
+tipo `aclitem`, não uma falha de acesso) — **irrelevante para o veredito**,
+porque o `has_table_privilege` (o dado que importa) já retornou antes desse
+erro, com os quatro `false` confirmados. O script temporário
+(`packages/db/scripts/__probe-b376-reteste.mjs`) foi apagado logo após a
+execução; nenhuma DDL/DML foi rodada, nenhum dado real de paciente foi
+tocado, produção não foi acessada.
+
+**Veredito**: **B376 fechado, confirmado por execução real E por prova
+independente do relato do próprio guard.** `zyma_app` não tem mais nenhum
+privilégio sobre `AdminAuditLog` — nem leitura, nem escrita.
+
+### 14.3 Alvo (b)/DIV6 — CI/CD: existe na árvore, fechamento de deploy-time é dívida do dono
+
+Não é mais "achado a corrigir neste sprint" — a correção completa depende de
+ação manual do dono no painel da Vercel/GitHub, fora do alcance de qualquer
+agente. Confirmei que o que `configurar-ci-cd` prometeu (`docs/CI-CD.md`)
+está de fato na árvore mergeada:
+
+- `.github/workflows/ci.yml` existe: dois jobs (`guards-e-tipos`, `testes`),
+  disparados em todo PR e em push para `dev`/`main`. `guards-e-tipos` roda
+  `pnpm --filter admin lint` (que inclui `check-admin-access.mjs`) e
+  `pnpm --filter web lint` (que inclui `check-clinical-access.mjs`), mais
+  `check-types` dos dois apps. `testes` roda `pnpm --filter admin test` e
+  `pnpm --filter web test`.
+- `apps/admin/vercel.json` e `apps/web/vercel.json` existem, cada um com
+  `buildCommand": "cd ../.. && pnpm turbo run lint build --filter=<app>"` —
+  a proposta que faria o guard rodar dentro do próprio build da Vercel,
+  falhando o deploy se `check-admin-access.mjs`/`check-clinical-access.mjs`
+  reprovarem.
+- `docs/CI-CD.md` documenta, com honestidade, exatamente os dois passos
+  manuais que faltam e que nenhum agente pode aplicar: (a) branch protection
+  no GitHub exigindo os dois jobs antes de merge, e (b) confirmar que a
+  Vercel usa o `buildCommand` do `vercel.json` do repo em vez do Build
+  Command customizado do painel (que hoje é `next build` puro, por
+  confirmação do dono no gate original).
+
+**Veredito**: os artefatos prometidos existem e cobrem PR/push-time
+integralmente. **Deploy-time não está fechado** — não porque falte código,
+mas porque as duas amarras finais são ação humana fora do repositório. Isto
+não é um achado novo deste reteste: é a mesma dívida que `docs/CI-CD.md` já
+registra abertamente, e este gate não a infla para "corrigido" nem a rebaixa
+para "não fez nada" — os dois estariam errados.
+
+### 14.4 Veredito consolidado do reteste
+
+| Item | Veredito original | Veredito no reteste (pós-merge) |
+|---|---|---|
+| B375 (guard bypassável) | 🔴 explorável com PoC | ✅ **corrigido, reprovado por execução** — guard pega as 2 variantes, 16/16 testes de regressão verdes |
+| B376 (grant aberto) | 🟡 explorável em teoria | ✅ **corrigido, reprovado por execução + sonda independente** — zero privilégio de `zyma_app` sobre `AdminAuditLog` |
+| Alvo (b)/DIV6 (CI/deploy) | 🔴 confirmado, nada garantia o guard antes do deploy | 🟡 **CI existe e cobre PR/push-time**; deploy-time depende de 2 ações manuais do dono, ainda pendentes — dívida aberta, não achado novo |
+
+**Zero 🔴 em aberto hoje.** O sprint 6 não tem mais bloqueador de segurança
+por código — o que resta é uma dependência de ação humana fora do
+repositório (branch protection + Build Command da Vercel), já documentada e
+já sinalizada ao dono desde o gate original.

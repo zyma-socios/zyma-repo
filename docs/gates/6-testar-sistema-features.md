@@ -87,3 +87,101 @@ Nenhum destes bloqueia o sprint sozinho — são material para o `security-audit
 ## Para o `evaluator`
 
 Os 3 gates de release do sprint 6 são independentes: este (`testar-sistema:features`) cobre "as suítes existentes provam o quê", `verificar-seguranca:auth` (do `security-auditor`) cobre a exploração ativa dos 10 alvos com veredito e PoC, e o relatório do `security-auditor` em si é o `evaluator.como` da feature 6.1. Este relatório não substitui nenhum dos dois — é insumo para o primeiro item do checklist de release do sprint ("testar-sistema Passos 1-4").
+
+---
+
+## Passos 3-4 — carga e evolução de arquitetura
+
+Rodado numa sessão separada, na árvore já mergeada (`dev`, `f49ead8` — "merge:
+CI/CD do sprint 6 — lint e guards de fronteira antes do deploy"), depois dos
+fixes de B375/B376 e do CI novo. Escopo confirmado com o dono do prompt: o
+sprint não adiciona rota de produto nova (foi pentest + correção de
+guard/grant/CI), então "carga" aqui é sobre os dois guards e o CI, não sobre
+tráfego de usuário — `apps/admin` é painel interno de 3 operadores
+(`docs/DESIGN-ADMIN.md`).
+
+### Suíte completa, de novo
+
+```
+corepack pnpm --filter admin test
+```
+
+| Rodada | Arquivos | Testes | Resultado | Duração |
+|---|---|---|---|---|
+| 1ª | 72 | 1220 | 🔴 1 falha — `test/playbook.test.ts` ("o estorno do Stripe é um evento tratado — perguntado ao Set, não ao arquivo") | 40.14s |
+| 2ª | 72 | 1220 | 🟢 tudo verde, exit 0 | 28.85s |
+| Isolado (`vitest run test/playbook.test.ts`) | 1 | 33 | 🟢 verde, o mesmo teste em 1384ms | 2.34s |
+
+**Diagnóstico**: não é regressão de B375/B376/CI. `test/playbook.test.ts:144`
+faz `await import("@repo/core/adapters")` (import dinâmico, primeira
+resolução de módulo) com `testTimeout` padrão de 5000ms — na 1ª rodada, sob
+paralelismo pleno da suíte inteira (72 arquivos competindo por CPU/IO), o
+import dinâmico levou mais que 5s; isolado, e na 2ª rodada com o cache do
+Vitest já quente, levou 1.38s. **Suíte NÃO regrediu** entre os fixes deste
+sprint — os **1204 testes originais + os 16 novos de
+`admin-access-guard.test.ts` seguem íntegros juntos**, exit 0 confirmado na
+2ª rodada. O achado é de **saúde da suíte**, não do sprint: um teste com
+import dinâmico e timeout padrão é sensível a contenção de CPU, e isto vai
+piorar (não melhorar) conforme a suíte cresce. Recomendo ao `evaluator`/dono
+do arquivo: `testTimeout` explícito mais folgado (10s) só neste `it`, ou
+mover o import dinâmico para um `beforeAll` do arquivo — não abro linha em
+`BUGS.md` (é flake de suíte, não bug de produto), mas fica registrado aqui
+porque "suíte é produto" e flaky sob carga é exatamente o que este passo
+existe para achar.
+
+### Passo 3 — carga básica: o guard não ficou proibitivamente mais lento
+
+Sem rota de produto nova, a única superfície com custo que este sprint
+mexeu é o próprio guard (`check-admin-access.mjs` + a lógica que migrou para
+`admin-access-rules.mjs`, agora rastreando o CONJUNTO de aliases do client
+`prisma`, não só o literal). Medido antes/depois por execução real (não só
+leitura), reconstruindo a versão pré-B375 a partir do git (`49d63c6~1`) e
+rodando as duas no mesmo arquivo-alvo:
+
+| Versão | Linhas de lógica | Tempo (3 execuções) |
+|---|---|---|
+| Antes de B375 (`check-admin-access.mjs` monolítico, `49d63c6~1`) | 465 | 84ms / 84ms / 87ms |
+| Depois de B375 (entrypoint 69 + `admin-access-rules.mjs` 564) | 633 | 97ms / 92ms / 91ms |
+
+**+~10ms absolutos** (~12% relativo) sobre 137 arquivos varridos
+(`app`+`lib`+`scripts` de `apps/admin`). Causa: o guard passou de casar só o
+literal `prisma.` para rastrear um CONJUNTO de identificadores (aliases) e
+rodar a detecção de colchete numa segunda passada sobre a fonte com strings
+preservadas — ainda é análise estática linear no tamanho do arquivo
+(`O(arquivos × linhas)`), sem I/O de rede nem banco, então o crescimento é
+absoluto, não composto. No `lint` completo do admin (`check-admin-access.mjs`
++ `check-grants-vs-code.mjs` + `eslint --max-warnings 0`), medido em
+4.85s total, o guard é **~2% do tempo** — o ESLint domina. **Veredito: 🟢
+confortável.** Não há gatilho de carga aqui — nenhuma dependência de rede,
+banco ou volume de dado de negócio; o único eixo de crescimento é o número
+de arquivos do `apps/admin` (137 hoje), e a 137 arquivos por ~95ms o guard
+precisaria crescer ~50x em contagem de arquivos para se aproximar de 1
+segundo sozinho.
+
+### Passo 4 — diagnóstico de evolução de arquitetura
+
+Nenhum dos itens abaixo bloqueia o sprint — são gatilhos nomeados, no
+formato que o projeto já usa (`DIV6`/`B37` em `docs/BUGS.md:1315`), para o
+`evaluator`/dono decidir se algum vira linha nova.
+
+| # | Ponto | Hoje | Gatilho de escala | Faixa |
+|---|---|---|---|---|
+| 1 | `check-app-write-grants.mts` — lista `TABELAS_SO_LEITURA` | 13 entradas manuais, uma por tabela que precisou de REVOKE (a mais recente: `AdminAuditLog`, B376). Cada tabela nova que deveria ser só-leitura do `zyma_app` exige alguém LEMBRAR de acrescentá-la — o próprio comentário do arquivo documenta que isto já "mordeu" o projeto **9 vezes**, sempre descoberto depois da tabela já existir | Custo de manutenção é O(tabelas de negócio criadas), não O(volume de dado) — cresce com o RITMO DE SPRINTS, não com uso do produto. Owner do risco é o processo de criação de tabela (a checklist de "toda tabela nova nasce gravável", já documentada em `MEMORY.md`/`AGENTS.md`), não o script em si, que é rápido (`report-only`, consulta `has_table_privilege`, sem custo perceptível) | 🟡 **atenção** — não pelo tempo de execução (desprezível), mas pelo padrão "achado depois, nunca antes": nenhum gate AUTOMÁTICO roda `check-app-write-grants.mts` na CRIAÇÃO da migration, só quando alguém lembra de rodar `db:check-grants` ou um pentest futuro acha de novo. Recomendação (não aplico): mover a checagem para o próprio fluxo de `prisma migrate dev`/CI de `packages/db`, não deixar depender de lembrança humana |
+| 2 | `.github/workflows/ci.yml` — roda a suíte INTEIRA (admin + web) em todo PR/push | Hoje: admin 72 arquivos/1220 testes em ~29-40s + web (45 arquivos de teste, não medido nesta rodada) + 2× `lint` + 2× `check-types`, tudo em paralelo em 2 jobs. Ordem de grandeza total do workflow: menos de 2 minutos por job, dentro do orçamento comum de CI de PR (a régua usual é "vermelho se > 10min", da própria skill `testar-sistema`) | Cresce com o número de testes por sprint (o próprio sprint 6 acrescentou 16) e com o tempo de cada teste. À taxa atual (~16 testes novos/sprint, sprints ~semanais), o admin sozinho levaria dezenas de sprints para se aproximar dos 10 minutos — não é urgente, mas a suíte JÁ mostrou sensibilidade a paralelismo (o flake do `playbook.test.ts` acima), que é o primeiro sintoma que aparece antes do tempo total virar problema | 🟢 **confortável hoje**, com o sintoma de atenção já visível (flake sob contenção de CPU, não sob volume de teste). Gatilho nomeado para o futuro: se o tempo do job `testes` ultrapassar ~5min OU a taxa de flake por contenção voltar a aparecer, é a hora de paralelizar por `--shard`/rodar admin e web em jobs separados (já são jobs distintos hoje) ou mover E2E futuro para rodada noturna — nenhuma das duas ações é necessária agora |
+| 3 | Guard do admin (`admin-access-rules.mjs`) diverge do guard do web (`clinical-access-rules.mjs`) por natureza — os dois protegem a MESMA invariante (7) mas são cópias independentes, não uma lib compartilhada | B375 é o segundo caso registrado (depois da B37 original) em que um hardening feito num guard não foi herdado automaticamente pelo outro — só por auditoria manual | Cada novo hardening de um dos dois guards (nova forma de bypass achada) precisa ser PORTADO manualmente para o outro, e nada AUTOMÁTICO lembra disso — é o mesmo padrão do item 1 (achado depois, não antes) | 🟡 **atenção** — não é urgente (só 2 guards existem hoje), mas é o tipo de duplicação que, com um 3º guard futuro (ex.: um app novo com a mesma invariante), vira dívida de manutenção O(guards²). Fora do escopo deste gate propor extração para lib compartilhada — é decisão de arquitetura (`A*`) do time |
+
+### Conclusão dos Passos 3-4
+
+**Carga (Passo 3)**: 🟢 confortável. O guard do B375 não introduziu custo
+perceptível — a mudança é análise estática linear, sem rede/banco, e o
+overhead medido (~10ms) é ruído frente ao ESLint (4.7s) que domina o `lint`.
+
+**Evolução de arquitetura (Passo 4)**: nenhum ponto exige ação AGORA. Dois
+gatilhos 🟡 nomeados (a lista manual de `TABELAS_SO_LEITURA` e a divergência
+entre os dois guards de fronteira) compartilham o mesmo padrão de risco —
+"só se descobre depois que já mordeu" — e valem como candidatos a virar
+`DIV*` formal se o `evaluator`/dono concordar; não abro a linha em
+`docs/BUGS.md` porque a decisão de severidade/registro é do `evaluator`
+(regra do meu papel). Um achado de saúde de suíte (flake por timeout em
+`test/playbook.test.ts` sob paralelismo pleno) também fica registrado acima,
+fora de `BUGS.md` pelo mesmo motivo.
