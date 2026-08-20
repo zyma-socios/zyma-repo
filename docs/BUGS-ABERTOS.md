@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-299 linhas no total · **41 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 256 fechadas.
+300 linhas no total · **41 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 257 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -9,7 +9,7 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
-| B373 | 2026-08-17 | 🐛 | core/adapters · o corpo do erro do provedor entra na mensagem da exceção, em TRÊS adapters de produção | sistêmico (fora do escopo da `SPEC-ASSISTENTE-IA` sprint 1) · achado do gate `docs/gates/assistente-ia-1-testar-sistema-falhas.md` §3 · invariante 5 da `SPEC-ASSISTENTE-IA` (*"o corpo de conversa nunca vai para o Sentry nem para log"*) | **aberto** |
+| B374 | 2026-08-18 | 🐛 | core/adapters · `bry-signature.ts` passa 500 chars do corpo do provedor no `cause`, em 4 sites | resíduo declarado da **B373** (sprint 4 da `SPEC-PRE-PENTEST`) · decisão do dono de 18/08, reafirmada depois do veredito do `evaluator` | **aberto** — dono: `backend-developer` · a decisão de remover é do dono (18/08); o que falta é o sprint que executa |
 | B100 | 2026-08-13 | — | admin/histórico · estado vazio | SPEC-ADMIN-OPERACAO sprint 10 (10.3) | **reaberto e AGORA corrigido (13/08)** — ⚠️ ESTE BUG FOI DADO COMO FECHADO SEM TER SIDO. Ele entrou na contagem dos "treze achados fechados" da rodada de correção, virou linha de commit e resumo — e o `return` antecipado do estado vazio nunca foi tocado. Causa: o script que aplicaria a mudança juntava o conserto a outras edições, falhou numa asserção ANTES de escrever o arquivo, e o reexecutado continha só as outras partes. Ninguém reconferiu. É a família do B70 — marcar "aplicada" sem aplicar —, e desta vez a afirmação falsa durou dias, dentro de um documento que existe para ser confiável. Derrubada por um EVALUATOR que reproduziu por render, não pelo texto do commit. ⚠️ E passou porque `timeline.tsx` não tinha NENHUM teste de render: não havia o que ficar vermelho. O conserto real: `VoltarAoTopo` no ramo vazio, mais `apps/admin/test/timeline-vazio.test.tsx` (5 testes), validado por MUTAÇÃO — removido o conserto, o teste devolve `expected 0 to be greater than 0`, que é o beco cego literal |
 
 ## 🟡 (14)

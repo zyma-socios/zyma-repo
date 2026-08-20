@@ -46,6 +46,25 @@ A rede (`/security-review`) pega todos, mas é reativa. Esta regra é para o err
 
 Na dúvida sobre um campo novo, a pergunta é: *isto revela algo sobre a saúde do paciente?* Se sim, é conteúdo.
 
+### ☠️ A terceira categoria, descoberta em 18/08/2026: o campo de METADADO que carrega texto de ORIGEM EXTERNA
+
+**Campo de erro é metadado pela intenção e conteúdo pelo conteúdo.** `ProntuarioDraft.errorMessage` e `ImportedRecord.extractionError` estavam na lista de metadado — corretamente, pela intenção: "este rascunho falhou" é estado, não saúde. Só que quem os preenchia era `error.message`, e a API do Google **ecoa o payload enviado** no corpo do 400. O ditado clínico voltava para dentro de um campo que o `DRAFT_METADATA` **declarava por escrito** livre de saúde do paciente — e que é servido justamente a quem não tem `read_content`, além de publicado no SSE. Ver **B373** e o sprint 4 da `SPEC-PRE-PENTEST`.
+
+A regra que fica, e que a lista acima não cobria:
+
+> **Campo de metadado alimentado por string de origem que você não controla é CONTEÚDO até prova em contrário.** A classificação segue a origem do texto, não o nome da coluna. Origem não controlada = provedor externo, SDK de terceiro, entrada do usuário, qualquer `error.message` que atravesse uma fronteira de rede.
+
+O que fazer, nas **duas** pontas (uma só não basta):
+
+1. **Escrita** — o campo aceita só **constante nossa**, escolhida por classificação do erro. Nunca interpolação de texto externo. Se a distinção entre falhas importa para quem lê, ela vira **catálogo fechado** (uma constante por classe), não texto livre.
+2. **Leitura** — **allowlist** no ponto único de leitura: valor fora do catálogo vira a mensagem genérica. É o que cobre a **linha já gravada** antes do conserto — porque consertar quem escreve resolve o futuro, não o passado.
+
+⚠️ **Allowlist, não blocklist, e não regex.** Não existe padrão que reconheça prosa clínica ou nome de paciente — o `scrub.ts` do Sentry admite isso por escrito, e é por isso que o scrubbing **não** é mitigação aqui. Só dá para afirmar sobre o que se conhece.
+
+⚠️ **Allowlist que achata tudo é trava mal feita.** A primeira versão desta no `extractionError` transformava qualquer valor não-nulo na genérica — e comeu duas mensagens legítimas que diziam ao usuário **o que fazer** ("use 'reprocessar'"). Elas viraram constantes e entraram na lista. Trava de segurança que apaga a instrução de quem está do outro lado troca um problema por outro.
+
+⚠️ **Comentário não é trava.** O docblock que diz "nada aqui revela saúde do paciente" já foi falso uma vez, dentro de um arquivo que o build usa como régua. O que sustenta a afirmação é o teste (`apps/web/test/clinical-access-metadata.test.ts`), não a frase.
+
 ---
 
 ## Como aplicar no servidor
@@ -106,6 +125,7 @@ Em uma frase: **o Admin enxerga a clínica como cliente pagante, não como pront
 - [ ] É código do Admin? Então não toca tabela clínica nenhuma — confirmado?
 - [ ] Caminho novo que cria/lê um objeto que um caminho antigo também criava (segunda porta)? Herdou as mesmas travas?
 - [ ] A trava é fail-closed (`if (!pode) barra`), não fail-open (`if (existe && pode)`)?
+- [ ] Algum campo do lado **metadado** recebe string de **origem que não controlamos** (`error.message` de provedor, SDK, entrada do usuário)? Se sim: constante na escrita **e** allowlist na leitura — ver a seção da B373 acima.
 
 ---
 

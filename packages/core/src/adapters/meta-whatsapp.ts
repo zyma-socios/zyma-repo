@@ -91,8 +91,10 @@ export class MetaWhatsAppAdapter implements WhatsAppPort {
       });
 
       if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        throw new WhatsAppError(`Meta HTTP ${res.status}: ${detail.slice(0, 300)}`);
+        // ☠️ Corpo do provedor fora da mensagem (B373). O payload aqui carrega
+        // corpo de mensagem, telefone e nome de paciente. Ver o docblock do
+        // `gemini-llm.ts` para o mecanismo.
+        throw new WhatsAppError(`Meta HTTP ${res.status}.`);
       }
 
       const json = (await res.json()) as MetaSendResponse;

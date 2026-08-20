@@ -129,8 +129,25 @@ export class GeminiLLMAdapter implements LLMPort {
       });
 
       if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        throw new LLMError(`Gemini HTTP ${res.status}: ${detail.slice(0, 300)}`);
+        /*
+         * ☠️ O corpo do erro NÃO entra na mensagem, e nem no `cause` (B373).
+         *
+         * A API do Google ECOA o payload em 400 de schema ("...at
+         * contents[0].parts[0].text: <o texto enviado>"), e o payload DESTE
+         * adapter é ditado clínico (scribe) ou prontuário importado (importação).
+         * Medido por sabotagem no sprint 1 da SPEC-ASSISTENTE-IA: com o corpo
+         * embutido, nome de paciente e CPF apareciam na mensagem do erro.
+         *
+         * O estrago não é o `throw` — é o destino. Esta mensagem virava
+         * `ProntuarioDraft.errorMessage` e `ImportedRecord.extractionError`, que
+         * moram no lado METADADO da fronteira de autorização clínica: o lado que
+         * vai para quem NÃO pode ler conteúdo. E o scrubbing do Sentry não pega,
+         * porque é regex e não existe padrão para prosa clínica.
+         *
+         * O status HTTP é o que diz ONDE olhar; quem depura de verdade tem o
+         * painel do provedor.
+         */
+        throw new LLMError(`Gemini HTTP ${res.status}.`);
       }
 
       const json = (await res.json()) as {

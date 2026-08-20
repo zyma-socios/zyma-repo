@@ -4,7 +4,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "node scripts/check-disabled-code.mjs && node scripts/check-fuso.mjs && turbo run lint",
+    "lint": "node scripts/check-disabled-code.mjs && node scripts/check-fuso.mjs && node scripts/check-provider-error-body.mjs && node scripts/check-spec-tags.mjs && turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
     "test": "turbo run test",
@@ -16,7 +16,9 @@
     "auth:generate": "pnpm --filter web auth:generate",
     "lint:clinical": "node scripts/check-clinical-access.mjs",
     "lint:disabled-code": "node scripts/check-disabled-code.mjs",
-    "lint:fuso": "node scripts/check-fuso.mjs"
+    "lint:fuso": "node scripts/check-fuso.mjs",
+    "lint:provider-error": "node scripts/check-provider-error-body.mjs",
+    "lint:spec-tags": "node scripts/check-spec-tags.mjs"
   },
   "devDependencies": {
     "prettier": "^3.7.4",

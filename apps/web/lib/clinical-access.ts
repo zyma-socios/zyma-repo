@@ -1,4 +1,5 @@
 import "server-only";
+import { safeDraftFailureMessage, safeImportExtractionError } from "@repo/contracts";
 import { clinicalAccessFromRole, splitClinical, type ClinicalAccess } from "@repo/core";
 import type { Prisma, TenantPrismaClient } from "@repo/db";
 import type { AppContext } from "./app-context";
@@ -65,6 +66,29 @@ export function clinicalAccessFor(ctx: AppContext): ClinicalAccess {
 /**
  * Metadado do rascunho: existência, estado, datas. É o que `read_metadata`
  * autoriza — nada aqui revela saúde do paciente.
+ *
+ * ☠️ ESSA ÚLTIMA FRASE JÁ FOI FALSA, e o que a torna verdadeira é código, não
+ * ela mesma (B373, sprint 4 da SPEC-PRE-PENTEST).
+ *
+ * `errorMessage` recebia `error.message` do worker, e o adapter do Gemini punha
+ * ali o corpo do 400 — que ECOA o ditado enviado. Ou seja: este select, que é
+ * servido justamente a quem NÃO pode ler conteúdo clínico, carregava conteúdo
+ * clínico. E o campo é publicado no SSE por `api/consulta/[id]/stream`.
+ *
+ * As DUAS pontas foram fechadas, e as duas são necessárias:
+ *   • escrita — o worker só grava constante de `@repo/contracts`, escolhida
+ *     pela CLASSE do erro (`draftFailureMessage`), nunca texto de provedor;
+ *   • leitura — `splitDraft` passa o campo por `safeDraftFailureMessage`, que é
+ *     ALLOWLIST: valor fora do catálogo vira a mensagem genérica. É o que cobre
+ *     linha gravada ANTES do conserto, cuja limpeza (P7) é ato manual do dono.
+ *
+ * ⚠️ Comentário não é trava. Quem mexer aqui responde a DOIS arquivos, e eles
+ * cobrem coisas diferentes:
+ *   • `clinical-access-metadata.test.ts` — a função de saneamento faz o certo;
+ *   • `clinical-access-fiacao.test.ts` — ela continua LIGADA nos leitores
+ *     públicos (`readDraft`/`readImportedRecord`). Sem este, arrancar a
+ *     chamada daqui deixava a suíte inteira verde: foi o achado da 1ª rodada
+ *     do evaluator no sprint 4.
  */
 const DRAFT_METADATA = {
   id: true,
@@ -125,7 +149,11 @@ const splitDraft = (
 ): ClinicalDraft => {
   const { transcript, structured, editedFields, ...meta } = row;
   return splitClinical(
-    meta,
+    // ☠️ `errorMessage` SANEADO NA LEITURA (B373, sprint 4 da SPEC-PRE-PENTEST).
+    // Consertar quem escreve resolve o futuro; linha gravada ANTES do conserto
+    // pode ter o corpo do provedor dentro, e a limpeza do histórico (P7) é ato
+    // manual do dono. Enquanto isso, o leitor não confia no que está lá.
+    { ...meta, errorMessage: safeDraftFailureMessage(meta.errorMessage) },
     {
       transcript: transcript ?? null,
       structured: structured ?? null,
@@ -343,7 +371,14 @@ const splitImported = (
   access: ClinicalAccess,
 ): ClinicalImportedRecord => {
   const { extraction, ...meta } = row;
-  return splitClinical(meta, { extraction: extraction ?? null }, access);
+  // ☠️ `extractionError` saneado na leitura, mesmo motivo do `splitDraft`
+  // (B373). O worker de importação usa `buildLLM`, logo o mesmo `gemini-llm`
+  // cujo 400 ecoava o conteúdo — e o conteúdo aqui é prontuário importado.
+  return splitClinical(
+    { ...meta, extractionError: safeImportExtractionError(meta.extractionError) },
+    { extraction: extraction ?? null },
+    access,
+  );
 };
 
 const importedSelect = (access: ClinicalAccess) =>

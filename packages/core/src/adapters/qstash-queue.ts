@@ -49,7 +49,12 @@ export class QStashQueueAdapter implements QueuePort {
       body: JSON.stringify(body),
     });
     if (!res.ok) {
-      throw new QueueError(`QStash publish falhou: ${res.status} ${await res.text()}`);
+      // ☠️ Corpo do provedor fora da mensagem (B373). Este site é o de FORMA
+      // pior do lote: o corpo entrava INTEIRO, sem nem o `slice(0, 300)` dos
+      // outros. O payload publicado é de ids (tenant, sessão, rascunho) e não
+      // prosa clínica, então a severidade é menor que a do `gemini-llm.ts` — mas
+      // "menor" não é "nenhuma", e a forma não se defende sozinha.
+      throw new QueueError(`QStash publish falhou: HTTP ${res.status}.`);
     }
   }
 }

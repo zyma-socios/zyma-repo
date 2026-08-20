@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Receiver } from "@upstash/qstash";
 import { AI_QUOTA_DRAFT_FAILURE, ScribeJobSchema } from "@repo/contracts";
-import { InvalidTransitionError } from "@repo/core";
+import { InvalidTransitionError, draftFailureMessage } from "@repo/core";
 import { withTenant } from "@repo/db";
 import { consumeAiConsult } from "@/lib/ai-quota";
 import { CLINICAL_ACCESS_METADATA_ONLY, readDraft } from "@/lib/clinical-access";
@@ -477,10 +477,25 @@ export async function POST(req: NextRequest) {
 
     console.error("[worker:scribe] pipeline falhou:", error);
     try {
-      await service.failDraft(
-        draftId,
-        error instanceof Error ? error.message : "Falha no processamento.",
-      );
+      /*
+       * ☠️ CONSTANTE, nunca `error.message` (B373, sprint 4 da SPEC-PRE-PENTEST).
+       *
+       * `errorMessage` mora no lado METADADO da fronteira de autorização
+       * clínica, que é o lado servido a quem NÃO pode ler conteúdo. Antes daqui
+       * ia `error.message`, e o `gemini-llm` punha nele o corpo do 400 do
+       * Google — que ecoa o ditado enviado. Texto de origem externa não entra
+       * numa coluna declarada livre de PHI.
+       *
+       * O diagnóstico de verdade está no `console.error` acima e no painel do
+       * provedor. Aqui só vai o que o médico pode ler.
+       *
+       * ⚠️ `draftFailureMessage` mapeia a CLASSE do erro para uma constante —
+       * ele NÃO achata tudo numa frase só. A regra do sprint 3 continua de pé e
+       * é o que dá sentido a isto: `error` aqui é o PRIMEIRO erro do laço (ver
+       * `processWithRetry`), então a classe que o médico lê é a que
+       * diagnostica, não a da consequência.
+       */
+      await service.failDraft(draftId, draftFailureMessage(error));
     } catch {
       /* draft pode já estar FALHOU */
     }

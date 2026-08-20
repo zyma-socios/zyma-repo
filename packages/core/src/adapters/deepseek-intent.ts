@@ -111,8 +111,11 @@ export class DeepSeekIntentAdapter implements IntentPort {
       });
 
       if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        throw new IntentError(`DeepSeek HTTP ${res.status}: ${detail.slice(0, 300)}`);
+        // ☠️ Corpo do provedor fora da mensagem (B373). O payload deste adapter
+        // é a resposta LIVRE do paciente confirmando consulta — dado pessoal.
+        // Mesmo motivo e mesma forma do `gemini-llm.ts`, onde o docblock longo
+        // explica o mecanismo inteiro.
+        throw new IntentError(`DeepSeek HTTP ${res.status}.`);
       }
 
       const json = (await res.json()) as DeepSeekResponse;

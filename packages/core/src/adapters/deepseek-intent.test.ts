@@ -195,6 +195,34 @@ describe("DeepSeekIntentAdapter", () => {
       IntentError,
     );
   });
+
+  /**
+   * ☠️ O corpo do erro do provedor não entra na mensagem — B373, sprint 4 da
+   * SPEC-PRE-PENTEST. O payload DESTE adapter é a resposta livre do paciente
+   * confirmando consulta: dado pessoal, ainda que não clínico.
+   *
+   * ⚠️ Trava DESTE adapter. Cada um tem a sua — ver a razão no irmão do
+   * `gemini-llm.test.ts`.
+   */
+  it("o corpo do erro do provedor NÃO entra na mensagem @spec:AC-4.1 @spec:AC-4.2", async () => {
+    const corpoQueEcoaOPayload = JSON.stringify({
+      error: { message: 'Invalid request: messages[1].content: "pode ser dia 12, sou a Maria"' },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 400, text: async () => corpoQueEcoaOPayload })),
+    );
+
+    const erro = (await new DeepSeekIntentAdapter({ apiKey: "k1" })
+      .extract(request)
+      .catch((e: unknown) => e)) as IntentError;
+
+    expect(erro).toBeInstanceOf(IntentError);
+    expect(erro.message).toContain("400");
+    expect(erro.message).not.toContain("Maria");
+    expect(erro.message).not.toContain("messages[1]");
+    expect(JSON.stringify(erro.cause ?? null)).not.toContain("Maria");
+  });
 });
 
 /**

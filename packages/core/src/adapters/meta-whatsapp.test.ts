@@ -156,6 +156,40 @@ describe("send", () => {
       adapter().send({ kind: "text", to: "5511987654321", body: "oi" }),
     ).rejects.toThrow(WhatsAppError);
   });
+
+  /**
+   * ☠️ O corpo do erro do provedor não entra na mensagem — B373, sprint 4 da
+   * SPEC-PRE-PENTEST. O payload DESTE adapter carrega corpo de mensagem,
+   * telefone e nome de paciente, e a Meta ecoa o `messages[0]` em erro de
+   * validação.
+   *
+   * ⚠️ Trava DESTE adapter. Cada um tem a sua — ver a razão no irmão do
+   * `gemini-llm.test.ts`.
+   */
+  it("o corpo do erro do provedor NÃO entra na mensagem @spec:AC-4.1 @spec:AC-4.2", async () => {
+    const corpoQueEcoaOPayload = JSON.stringify({
+      error: {
+        code: 100,
+        message:
+          'Invalid parameter: messages[0].text.body "Maria Silva, sua consulta é amanhã" / to "5511987654321"',
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 400, text: async () => corpoQueEcoaOPayload })),
+    );
+
+    const erro = (await adapter()
+      .send({ kind: "text", to: "5511987654321", body: "oi" })
+      .catch((e: unknown) => e)) as WhatsAppError;
+
+    expect(erro).toBeInstanceOf(WhatsAppError);
+    expect(erro.message).toContain("400");
+    expect(erro.message).not.toContain("Maria Silva");
+    expect(erro.message).not.toContain("5511987654321");
+    expect(erro.message).not.toContain("messages[0]");
+    expect(JSON.stringify(erro.cause ?? null)).not.toContain("Maria Silva");
+  });
 });
 
 describe("verifySignature", () => {

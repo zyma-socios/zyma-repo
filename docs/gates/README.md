@@ -44,6 +44,27 @@ existe.
 | 2 | `testar-sistema:falhas` | 🟢 | [`2-testar-sistema-falhas.md`](2-testar-sistema-falhas.md) |
 | 2 | `conserta-design-ruim` | 🟢 | [`2-conserta-design-ruim.md`](2-conserta-design-ruim.md) |
 | 2 | `sincronizar-docs` | 🟢 | [`2-sincronizar-docs.md`](2-sincronizar-docs.md) |
+| 3 | `testar-sistema:features` | 🟢 (9/9 por mutação) | [`3-testar-sistema-features.md`](3-testar-sistema-features.md) |
+| 3 | `testar-sistema:falhas` | 🟢 (4 achados; 3 travados) | [`3-testar-sistema-falhas.md`](3-testar-sistema-falhas.md) |
+| 3 | `conserta-design-ruim` | 🟢 (7 correções aplicadas pelo gate) | [`3-conserta-design-ruim.md`](3-conserta-design-ruim.md) |
+| 3 | `acessibilidade` | 🟢 (3 correções aplicadas pelo gate) | [`3-acessibilidade.md`](3-acessibilidade.md) |
+| 3 | `sincronizar-docs` | 🟢 · **2 passadas** | [`3-sincronizar-docs.md`](3-sincronizar-docs.md) |
+| **4** | `verificar-seguranca:full` | 🟢 (1 achado 🟡 morto no gate) | [`pre-pentest-4-verificar-seguranca-full.md`](pre-pentest-4-verificar-seguranca-full.md) |
+| **4** | `testar-sistema:features` | 🟢 (8/8 · 5 mutações mortas) | [`pre-pentest-4-testar-sistema-features.md`](pre-pentest-4-testar-sistema-features.md) |
+| **4** | `testar-sistema:falhas` | 🟢 (1 achado 🔴 morto no gate) | [`pre-pentest-4-testar-sistema-falhas.md`](pre-pentest-4-testar-sistema-falhas.md) |
+| **4** | `sincronizar-docs` | 🟢 | [`pre-pentest-4-sincronizar-docs.md`](pre-pentest-4-sincronizar-docs.md) |
+| **4** | `sincronizar-docs` (rerun) | 🟢 (passada corretiva **pós-`evaluator`**) | [`pre-pentest-4-sincronizar-docs-rerun.md`](pre-pentest-4-sincronizar-docs-rerun.md) |
+
+⚠️ **As linhas do sprint 3 faltavam neste índice** — os cinco arquivos existiam
+desde 17/08 e a tabela parava no sprint 2. Índice que omite não mente menos que
+texto errado: quem procurava o gate do sprint 3 concluía que não houve.
+Acrescentadas em 18/08 pelo `sincronizar-docs` do sprint 4.
+
+☠️ **O sprint 4 é o primeiro desta spec a usar o desempate por prefixo, e a
+regra pegou pela SEGUNDA vez** (a primeira foi a `SPEC-ASSISTENTE-IA`): os
+`4-*.md` desta pasta **já são da `SPEC-ADMIN-OPERACAO`**. Os `1-` a `3-` desta
+spec não colidiram e ficam como estão — renomear arquivo de gate quebraria as
+referências já escritas em três SPECs e no `AGENTS.md`. **Arquivo novo prefixa.**
 
 A ressalva do `features` é a mesma do `acessibilidade`, e está nos dois de
 propósito: **o jsdom não reproduz o defeito de foco do B64**, então a trava do

@@ -55,6 +55,7 @@ export {
 } from "./prontuario/process-job";
 // Escolha de adapter do scribe (decisão pura, testável — B7/B8)
 export * from "./scribe/adapter-choice";
+export * from "./scribe/failure-message";
 
 /* O assistente (SPEC-ASSISTENTE-IA). A ORDEM de provedores (D128) é pura e vive
    ao lado da escolha do scribe de propósito: as duas são a mesma lição do B7. */

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DRAFT_FAILURE_BY_CLASS } from "@repo/contracts";
 import { ASRError, LLMError, ProntuarioService } from "@repo/core";
 import {
   ASRSabotavel,
@@ -306,18 +307,56 @@ describe("a conta do fornecedor no cenário de falha permanente", () => {
    * ⚠️ A MENSAGEM QUE CHEGA AO MÉDICO É A DA PRIMEIRA FALHA — aqui provada com a
    * mensagem passando pelo `failDraft` real e pelo repositório, não por um dublê
    * que só guarda a string.
+   *
+   * ☠️ REESCRITO em 18/08/2026 pelo sprint 4 (B373), com a regra INTACTA.
+   *
+   * Antes comparava o texto CRU do erro. Isso só funcionava porque o worker
+   * gravava `error.message` em `errorMessage` — o mesmo caminho que trazia o
+   * corpo do 400 do provedor (com o ditado ecoado) para um campo publicado no
+   * SSE e servido a quem não pode ler conteúdo clínico. A regra do sprint 3 não
+   * mudou; mudou o que se compara: a CLASSE do primeiro erro, mapeada para uma
+   * constante nossa.
    */
-  it("o rascunho guarda a mensagem da PRIMEIRA falha, não a da última", async () => {
+  it("o rascunho guarda a classe da PRIMEIRA falha, não a da última", async () => {
+    // ASR primeiro, LLM depois: se o worker passasse a usar o ÚLTIMO erro, a
+    // asserção viraria a constante de `llm` e este caso morre.
     bancada([
       new ASRError("Deepgram fora do ar"),
-      new ASRError("erro derivado 2"),
-      new ASRError("erro derivado 3"),
+      new LLMError("erro derivado 2"),
+      new LLMError("erro derivado 3"),
     ]);
 
     await POST(pedido());
 
     const escrita = h.repo.escritas.find((e) => e.data.state === "FALHOU");
-    expect(escrita?.data.errorMessage).toBe("Deepgram fora do ar");
+    expect(escrita?.data.errorMessage).toBe(DRAFT_FAILURE_BY_CLASS.asr);
+  });
+
+  /**
+   * ☠️ A TRAVA DO B373, no caminho REAL: `ProntuarioService` de produção,
+   * repositório de verdade, e o corpo que a API do Google devolve quando ecoa o
+   * payload. O que se assere é o que ficou GRAVADO na coluna — que é o que o SSE
+   * publica e o que atravessa a fronteira de autorização clínica.
+   */
+  it("nenhum texto de provedor chega à coluna, nem quando o erro o carrega @spec:AC-4.3", async () => {
+    bancada([
+      new ASRError(
+        'Gemini HTTP 400: {"error":{"message":"Invalid JSON payload received. Unknown name \\"x\\" at contents[0].parts[0].text: \\"a paciente Maria Silva, CPF 123.456.789-00, relatou\\""}}',
+      ),
+      new ASRError("derivado 2"),
+      new ASRError("derivado 3"),
+    ]);
+
+    await POST(pedido());
+
+    const gravado = String(
+      h.repo.escritas.find((e) => e.data.state === "FALHOU")?.data.errorMessage ?? "",
+    );
+    expect(gravado).toBe(DRAFT_FAILURE_BY_CLASS.asr);
+    expect(gravado).not.toContain("Maria Silva");
+    expect(gravado).not.toContain("123.456.789-00");
+    expect(gravado).not.toContain("contents[0]");
+    expect(gravado).not.toContain("Invalid JSON payload");
   });
 });
 

@@ -351,3 +351,135 @@ export const AI_QUOTA_ERROR = "franquia_ia_esgotada";
  */
 export const AI_QUOTA_DRAFT_FAILURE =
   "A franquia de consultas com IA do mês acabou, então este áudio não foi processado. O registro manual continua disponível.";
+
+/**
+ * As DUAS mensagens de falha genérica dos workers — irmãs da constante acima, e
+ * pelo mesmo motivo dela, mais um (B373, sprint 4 da SPEC-PRE-PENTEST).
+ *
+ * ☠️ POR QUE O CAMPO NUNCA PODE RECEBER `error.message`.
+ *
+ * Os dois campos que essas mensagens alimentam —
+ * `ProntuarioDraft.errorMessage` e `ImportedRecord.extractionError` — moram no
+ * lado METADADO da fronteira de autorização clínica (`DRAFT_METADATA` e
+ * `IMPORTED_METADATA` em `apps/web/lib/clinical-access.ts`). Esse é o lado que
+ * vai para quem NÃO pode ler conteúdo clínico: `draftSelect` devolve só o
+ * metadado quando `canReadContent` é falso.
+ *
+ * Enquanto o worker escrevia `error.message`, qualquer erro podia carregar
+ * payload para dentro desse campo — e carregava: a API do Google ecoa o
+ * conteúdo enviado em 400 de schema. Escrever `error.message` ali é escrever
+ * texto de origem NÃO CONTROLADA num campo declarado livre de PHI.
+ *
+ * A regra que fica: o campo aceita SÓ constante daqui. Erro de origem externa
+ * vai para o logger (que varre por allowlist) e para o painel do provedor —
+ * nunca para uma coluna que atravessa a fronteira de autorização.
+ *
+ * ⚠️ Elas também são visíveis ao médico, como a da franquia. Texto novo aqui é
+ * mudança de copy: edite pensando em quem vai ler na tela.
+ */
+export const DRAFT_GENERIC_FAILURE =
+  "Não foi possível processar este áudio. Tente novamente; o registro manual continua disponível.";
+
+/**
+ * As falhas do scribe POR CLASSE — o que o médico lê quando o rascunho falha.
+ *
+ * ⚠️ ESTE BLOCO EXISTE PARA NÃO DESFAZER O QUE O SPRINT 3 CONSTRUIU.
+ *
+ * Aquele sprint decidiu, de propósito, que o rascunho guarda a mensagem da
+ * PRIMEIRA falha e não a da última: a primeira é a que DIAGNOSTICA ("o Deepgram
+ * caiu"), a última costuma ser consequência do estado em que a primeira deixou
+ * o rascunho. Trocar isso por uma mensagem única fecharia o vazamento do B373 e
+ * apagaria a distinção junto — e ela é visível, porque
+ * `api/consulta/[id]/stream/route.ts` publica `errorMessage` no SSE.
+ *
+ * A saída é separar as duas coisas que estavam grudadas: **QUAL erro** (a
+ * seleção — segue sendo o primeiro) e **COMO ele é dito** (agora uma constante
+ * daqui, escolhida pela CLASSE do erro, nunca o texto do provedor).
+ *
+ * O médico continua sabendo se o áudio não transcreveu ou se a nota não se
+ * organizou — que é a diferença que muda o que ele faz a seguir. O texto cru do
+ * provedor, que era o que carregava o ditado de volta, sai de cena.
+ */
+export const DRAFT_FAILURE_BY_CLASS = {
+  /** Falhou ao transcrever: o áudio não virou texto. */
+  asr: "Não foi possível transcrever o áudio desta consulta. Tente novamente; o registro manual continua disponível.",
+  /** Transcreveu, mas não organizou: existe texto, falta estrutura. */
+  llm: "O áudio foi transcrito, mas não foi possível organizar a nota. Tente novamente pela tela do rascunho.",
+  /** Fila/infra: nem chegou a processar. */
+  fila: "Este áudio não chegou a ser processado por uma falha interna. Tente novamente; o registro manual continua disponível.",
+  /** Qualquer outra — o balde honesto, sem fingir diagnóstico que não temos. */
+  desconhecida: DRAFT_GENERIC_FAILURE,
+} as const;
+
+export type DraftFailureClass = keyof typeof DRAFT_FAILURE_BY_CLASS;
+
+/**
+ * ☠️ A TRAVA DO LADO DA LEITURA — a segunda metade do B373.
+ *
+ * Consertar quem ESCREVE resolve o futuro. Não resolve o passado: linha gravada
+ * antes do conserto pode ter o corpo do provedor dentro, e a decisão de apagar
+ * essas linhas (o P7 do sprint 4) foi autorizada pelo dono mas é ato manual —
+ * pode não ter acontecido ainda, e pode falhar em um dos dois bancos.
+ *
+ * Enquanto isso, o campo continua atravessando a fronteira de autorização
+ * clínica e sendo publicado no SSE. Então o leitor não confia no que está lá:
+ * valor que não seja uma constante CONHECIDA vira a mensagem genérica.
+ *
+ * ⚠️ Allowlist, não blocklist, e a diferença é o motivo de esta função existir
+ * em vez de um regex: não há padrão que reconheça prosa clínica — o `scrub.ts`
+ * já diz isso por escrito. Só dá para afirmar sobre o que se conhece; tudo que
+ * não está na lista é tratado como suspeito, e o custo de errar para esse lado
+ * é uma mensagem menos específica.
+ */
+const MENSAGENS_DE_FALHA_CONHECIDAS: readonly string[] = [
+  AI_QUOTA_DRAFT_FAILURE,
+  DRAFT_GENERIC_FAILURE,
+  DRAFT_FAILURE_BY_CLASS.asr,
+  DRAFT_FAILURE_BY_CLASS.llm,
+  DRAFT_FAILURE_BY_CLASS.fila,
+];
+
+/** `errorMessage` do rascunho, saneado na leitura. `null` continua `null`. */
+export function safeDraftFailureMessage(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return MENSAGENS_DE_FALHA_CONHECIDAS.includes(value) ? value : DRAFT_GENERIC_FAILURE;
+}
+
+
+export const IMPORT_EXTRACTION_FAILURE =
+  "Não foi possível extrair o conteúdo deste documento. O arquivo continua salvo e pode ser lido manualmente.";
+
+/**
+ * As falhas de ENFILEIRAMENTO da importação — irmãs da de cima, e diferentes
+ * dela num ponto que importa para o usuário: elas dizem O QUE FAZER.
+ *
+ * ⚠️ Elas já existiam como literais soltos em `lib/actions/imported-records.ts`.
+ * Viraram constantes porque o gate `verificar-seguranca` do sprint 4 perguntou
+ * "quem MAIS escreve neste campo?" e achou as duas — que a allowlist da leitura
+ * teria achatado na mensagem genérica, apagando justamente a parte acionável.
+ * Uma trava de segurança que come a instrução ao usuário é uma trava mal feita.
+ */
+export const IMPORT_ENQUEUE_FAILURE =
+  "Não foi possível iniciar a extração. Use 'reprocessar'.";
+
+export const IMPORT_REENQUEUE_FAILURE =
+  "Não foi possível iniciar a extração. Tente novamente.";
+
+/**
+ * `extractionError` do registro importado, saneado na leitura — allowlist, no
+ * mesmo molde da irmã do rascunho.
+ *
+ * ⚠️ Ela já foi "qualquer valor não-nulo vira a constante", e isso estava
+ * ERRADO: as mensagens de falha de enfileiramento dizem ao usuário o que fazer,
+ * e achatá-las apagava a instrução. O gate de segurança do sprint 4 pegou.
+ */
+const ERROS_DE_IMPORTACAO_CONHECIDOS: readonly string[] = [
+  IMPORT_EXTRACTION_FAILURE,
+  IMPORT_ENQUEUE_FAILURE,
+  IMPORT_REENQUEUE_FAILURE,
+];
+
+export function safeImportExtractionError(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return ERROS_DE_IMPORTACAO_CONHECIDOS.includes(value) ? value : IMPORT_EXTRACTION_FAILURE;
+}

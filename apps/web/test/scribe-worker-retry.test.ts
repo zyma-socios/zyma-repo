@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_QUOTA_DRAFT_FAILURE } from "@repo/contracts";
-import { InvalidTransitionError } from "@repo/core";
+import { AI_QUOTA_DRAFT_FAILURE, DRAFT_FAILURE_BY_CLASS } from "@repo/contracts";
+import { ASRError, InvalidTransitionError, LLMError } from "@repo/core";
 
 /**
  * ✅ O WORKER TENTA DE NOVO ANTES DE DESISTIR (D79, opção 1 — critérios 5, 6 e 9
@@ -228,17 +228,50 @@ describe("o retry tem teto declarado", () => {
    * primeiro é o que diagnostica; o último costuma ser consequência do estado em
    * que a primeira falha deixou o rascunho. Sem isto, o médico lê a sequela em
    * vez da causa.
+   *
+   * ☠️ REESCRITO em 18/08/2026 pelo sprint 4 (B373), com a regra INTACTA.
+   *
+   * Antes, este teste provava a regra comparando o texto CRU do erro
+   * (`"Deepgram fora do ar"`). Isso só funcionava porque o worker gravava
+   * `error.message` em `ProntuarioDraft.errorMessage` — e era exatamente esse
+   * caminho que trazia o corpo do erro do provedor (com o ditado ecoado dentro)
+   * para um campo publicado no SSE e servido a quem não pode ler conteúdo.
+   *
+   * A regra do sprint 3 não mudou; mudou o que se compara. Agora o worker mapeia
+   * a CLASSE do primeiro erro para uma constante nossa, e é a constante que se
+   * assere. A distinção que o médico precisa (não transcreveu × não organizou)
+   * continua de pé; o texto de origem externa saiu.
    */
-  it("a mensagem mostrada ao médico é a da PRIMEIRA falha", async () => {
+  it("a mensagem mostrada ao médico é a da classe da PRIMEIRA falha", async () => {
+    // Primeiro erro é de ASR; os derivados são de LLM. Se o worker passasse a
+    // usar o ÚLTIMO, a asserção viraria a constante de `llm` e este teste morre.
     h.falhasPorTentativa = [
-      new Error("Deepgram fora do ar"),
-      new Error("erro derivado 2"),
-      new Error("erro derivado 3"),
+      new ASRError("Deepgram fora do ar"),
+      new LLMError("erro derivado 2"),
+      new LLMError("erro derivado 3"),
     ];
 
     await POST(pedido());
 
-    expect(h.falhaReportada).toBe("Deepgram fora do ar");
+    expect(h.falhaReportada).toBe(DRAFT_FAILURE_BY_CLASS.asr);
+    // E a trava do B373: nada do texto do erro original atravessa.
+    expect(h.falhaReportada).not.toContain("Deepgram");
+  });
+
+  it("classe desconhecida não vira texto do erro — cai no balde honesto @spec:AC-4.3", async () => {
+    // Erro sem `code` de domínio: o worker NÃO pode "aproveitar" a mensagem.
+    // ⚠️ TRÊS erros, não um: com um só, a 2ª tentativa tem sucesso e o
+    // `failDraft` nunca é chamado — o teste passaria por não exercitar nada.
+    h.falhasPorTentativa = [
+      new Error("Gemini HTTP 400: a paciente Maria Silva relatou"),
+      new Error("derivado 2"),
+      new Error("derivado 3"),
+    ];
+
+    await POST(pedido());
+
+    expect(h.falhaReportada).toBe(DRAFT_FAILURE_BY_CLASS.desconhecida);
+    expect(h.falhaReportada).not.toContain("Maria Silva");
   });
 
   /**

@@ -12,6 +12,8 @@ import {
   PresignImportedUploadSchema,
   ReprocessImportedRecordSchema,
   UpdateImportedRecordExtractionSchema,
+  IMPORT_ENQUEUE_FAILURE,
+  IMPORT_REENQUEUE_FAILURE,
 } from "@repo/contracts";
 import { finalizeImportedUpload, StorageConfigError, type FinalizeImportedResult } from "@repo/core";
 import { requireAppContext } from "@/lib/app-context";
@@ -221,7 +223,7 @@ export async function finalizeImportedRecord(input: unknown): Promise<
         where: { id: recordId },
         data: {
           extractionState: "FALHOU",
-          extractionError: "Não foi possível iniciar a extração. Use 'reprocessar'.",
+          extractionError: IMPORT_ENQUEUE_FAILURE,
         },
       }),
     ).catch(() => undefined);
@@ -431,7 +433,7 @@ export async function reprocessImportedRecord(input: unknown): Promise<ActionRes
         where: { id: importedRecordId },
         data: {
           extractionState: "FALHOU",
-          extractionError: "Não foi possível iniciar a extração. Tente novamente.",
+          extractionError: IMPORT_REENQUEUE_FAILURE,
         },
       }),
     ).catch(() => undefined);

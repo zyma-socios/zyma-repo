@@ -141,4 +141,45 @@ describe("GeminiLLMAdapter", () => {
       new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ kind: "texto", transcript: "t" }),
     ).rejects.toThrow(LLMError);
   });
+
+  /**
+   * ☠️ O CORPO DO ERRO NÃO ENTRA NA MENSAGEM — B373, sprint 4 da SPEC-PRE-PENTEST.
+   *
+   * Este é o pior dos sites do lote: o `LLMPort` serve o SCRIBE e a IMPORTAÇÃO, o
+   * payload é ditado clínico e prontuário importado, e está em produção. A API do
+   * Google ECOA o conteúdo enviado em 400 de schema — o corpo abaixo é a forma
+   * real que ela devolve.
+   *
+   * ⚠️ A trava é DESTE adapter e não vale pelos irmãos: cada um tem a sua, porque
+   * o gate do sprint 1 da SPEC-ASSISTENTE-IA publicou uma linha verde
+   * generalizando um teste que exercia um adapter só, e foi assim que o E1 passou.
+   */
+  it("o corpo do erro do provedor NÃO entra na mensagem @spec:AC-4.1 @spec:AC-4.2", async () => {
+    const corpoQueEcoaOPayload = JSON.stringify({
+      error: {
+        code: 400,
+        message:
+          'Invalid JSON payload received. Unknown name "x" at contents[0].parts[0].text: "paciente Maria Silva, CPF 123.456.789-00, queixa de dor torácica"',
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 400, text: async () => corpoQueEcoaOPayload })),
+    );
+
+    const erro = (await new GeminiLLMAdapter({ apiKeys: ["k1"] })
+      .structure({ kind: "texto", transcript: "t" })
+      .catch((e: unknown) => e)) as LLMError;
+
+    expect(erro).toBeInstanceOf(LLMError);
+    // O status fica: é o que diz ONDE olhar.
+    expect(erro.message).toContain("400");
+    // O corpo, não.
+    expect(erro.message).not.toContain("Maria Silva");
+    expect(erro.message).not.toContain("123.456.789-00");
+    expect(erro.message).not.toContain("dor torácica");
+    expect(erro.message).not.toContain("contents[0]");
+    // Nem por dentro: o Sentry serializa a cadeia de `cause`.
+    expect(JSON.stringify(erro.cause ?? null)).not.toContain("Maria Silva");
+  });
 });

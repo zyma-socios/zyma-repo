@@ -6,6 +6,7 @@ import {
   type LLMImage,
   type StructuredProntuario,
 } from "@repo/contracts";
+import { IMPORT_EXTRACTION_FAILURE } from "@repo/contracts";
 import { mergeStructuredProntuarios, type LLMPort } from "@repo/core";
 import { withTenant } from "@repo/db";
 import { consumeAiImport } from "@/lib/ai-quota";
@@ -298,11 +299,17 @@ export async function POST(req: NextRequest) {
       error,
       { tenantId, importedRecordId, pageCount: record.pageCount, mimeType: record.mimeType },
     );
-    await markFailed(
-      tenantId,
-      importedRecordId,
-      error instanceof Error ? error.message : "Falha ao extrair o prontuário.",
-    );
+    /*
+     * ☠️ CONSTANTE, nunca `error.message` (B373, sprint 4 da SPEC-PRE-PENTEST).
+     *
+     * `extractionError` mora no lado METADADO da fronteira de autorização
+     * clínica (`IMPORTED_METADATA`), servido a quem NÃO pode ler conteúdo. E o
+     * payload DESTE worker é prontuário importado: ele chama `buildLLM`, logo o
+     * mesmo `gemini-llm` cujo 400 ecoava o conteúdo enviado.
+     *
+     * O diagnóstico está no `captureIssue` acima, que varre por allowlist.
+     */
+    await markFailed(tenantId, importedRecordId, IMPORT_EXTRACTION_FAILURE);
     return NextResponse.json({ error: "extraction_failed" }, { status: 500 });
   }
 }
