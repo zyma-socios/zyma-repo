@@ -30,7 +30,8 @@ par de discussão do founder, não o cartório dele: discorde com argumento.
 
 | Momento | Skill |
 |---|---|
-| Estruturar/revalidar produto | `criar-prd` (incl. perguntas-descoberta) |
+| Estruturar/revalidar produto | `criar-prd` |
+| Descoberta com cliente antes do PRD | `descoberta-cliente` (KOE) |
 | Quebrar em sprints executáveis / revisar SPEC | `criar-specs` (modo entrevista) |
 | Entender o estado real antes de opinar | `contexto-projeto` |
 | Viabilidade/custo de uma direção técnica | `arquitetura-software` |

@@ -93,113 +93,138 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituída em 18/08/2026, ao fim do **sprint 4 da `SPEC-PRE-PENTEST`** —
-> e **reescrita DEPOIS do `evaluator`**, na passada corretiva que ele pediu.
-> ☠️ **A passada anterior foi escrita ANTES dele e envelheceu em horas**, como
-> ela própria avisou que aconteceria: o `progress`, a contagem de gates, o
-> número do `web` e a cobertura por tag saíram todos errados daqui. Não há mais
-> nenhum **⏳** nesta seção — o que está abaixo é medido e pós-veredito.
->
-> Tamanho **medido, não estimado** (contado no arquivo com `awk`, não estimado a
-> olho): **113** linhas até o "Não repetir" — a passada anterior tinha **84**.
-> Seção inteira: **179** (era 141). ⚠️ **Esta passada CRESCEU a seção em 38
-> linhas, e o crescimento é dívida**: veio de registrar por que cinco números
-> envelheceram, e a próxima substituição deve engolir isso — quando o sprint 4
-> virar história, a explicação vai junto para a SPEC. Corte por substituição,
-> não por compressão.
+> Substituída em 20/08/2026, ao fim do **sprint 2 da `SPEC-ASSISTENTE-IA`**.
+> Tamanho **medido com `awk`, não a olho** — e os dois números medem coisas
+> diferentes, por isso vão separados: o **instantâneo** (até o "Não repetir")
+> caiu de **113** para **103** linhas; a **seção inteira** subiu de **180** para
+> **205**, e o crescimento está TODO no "Não repetir", que ganhou **duas regras
+> permanentes** (o `refId` memoizado e as duas portas do grant). Isso não é
+> dívida: o instantâneo é o que se substitui, e regra permanente só sai quando o
+> motivo dela deixa de valer. ✅ **A dívida que a passada anterior deixou por
+> escrito — 38 linhas de crescimento, com a instrução de que a próxima "deve
+> engolir isso" — foi engolida por SUBSTITUIÇÃO, não por compressão**: o sprint 4
+> da `SPEC-PRE-PENTEST` virou história e a explicação de por que cinco números
+> dele envelheceram foi junto para a SPEC.
 
-- ✅ **Sprint 4 da `SPEC-PRE-PENTEST` — a B373** (o corpo do erro do provedor
-  deixa de carregar payload clínico). `progress` = **`done`**, e **por aprovação
-  do `evaluator`, não por decisão do dono** — a distinção importa porque o
-  **sprint 2 desta mesma SPEC** fechou por decisão do dono. Foram **duas
-  rodadas**: a 1ª reprovou os criteria 6 e 7 (observável não executado, prova
-  parcial sustentando afirmação total); a 2ª rodou os oito do zero e refez **8
-  mutações**, todas mortas. Entregue: **4 adapters** sem o corpo (`gemini-llm`,
-  `deepseek-intent`, `meta-whatsapp`, `qstash-queue`), os **dois campos da
-  fronteira de autorização** (`ProntuarioDraft.errorMessage`,
-  `ImportedRecord.extractionError`) recebendo **constante por CLASSE do erro**
-  (`packages/core/src/scribe/failure-message.ts`), **allowlist na leitura** em
-  `apps/web/lib/clinical-access.ts` (cobre linha legada) e **duas travas** no
-  `lint` da raiz — `scripts/check-provider-error-body.mjs` e
-  `scripts/check-spec-tags.mjs`. **QUATRO** gates em `docs/gates/pre-pentest-4-*`,
-  os quatro 🟢: **segurança** (1 achado 🟡 morto no gate) · **features** (8/8, 5
-  mutações mortas) · **falhas** (1 achado 🔴 morto no gate) · **sincronizar-docs**
-  (+ o `-rerun` desta passada corretiva).
-- ☠️ **Dois testes do sprint 3 foram REESCRITOS** (`scribe-worker-retry`,
-  `scribe-worker-asr-sabotagem`), **com autorização do dono**, e a regra do
-  sprint 3 **está intacta**: o rascunho guarda a **primeira** falha, não a
-  última. Mudou **o que se compara** — a classe do erro, não o texto do
-  provedor. Quem prova é a mutação M2 do gate de features, que mata **5 testes
-  em 3 arquivos** (`clinical-access-metadata` 2 · `asr-sabotagem` 2 · `retry` 1).
-  **Não "conserte" isso de volta.** ⚠️ Este número esteve publicado como "5
-  arquivos" em três registros — corrigido pelo `evaluator` por medição, e é a
-  segunda vez que a mesma contagem errada precisou ser derrubada.
-- ⛔ **`bry-signature.ts` continua com o defeito, DE PROPÓSITO** (decisão do
-  dono, 18/08, **reafirmada depois do veredito**): o adapter **vai sair** — não
-  vai ser mantido. O conserto foi feito e **revertido**. A B373 fecha sem ele, e
-  a remoção virou linha própria: **B374**. Quem decidir MANTÊ-LO em vez de
-  removê-lo reabre o item da B373.
-- ✅ **P7 RESOLVIDO por decisão do dono** (18/08): apagar o dado já gravado está
-  **autorizado**, sem nova consulta. Dev **medido em ZERO** (22 clínicas, 42
-  rascunhos) com `packages/db/scripts/sonda-vazamento-erro-provedor.mts`.
-  ⚠️ **Produção NÃO foi medida** — ato manual seu; a sonda só lê. Não virou `D*`.
-- **Antes dele**: **sprint 1 da `SPEC-ASSISTENTE-IA` `done` e COMMITADO** —
-  `646f200`, **no `origin`**, PR **não aberto** (não verificado por mim: não há
-  `gh` nesta máquina). `dev` = **`9c1c875`** e **igual a `origin/dev`** ⚠️ (a
-  passada anterior dizia "95 commits à frente"; foi empurrado). **Outros**:
-  `SPEC-PRE-PENTEST` 1, 2 e 3 `done` (o 2 por **decisão do dono**, os outros por
-  aprovação do `evaluator`) · `SPEC-ADMIN-OPERACAO` 12 e 13 `in_progress` · 6
-  (pentest do painel) `pending`, que é o que esta SPEC destrava · 11 `archived`.
-- **Árvore**: branch **`fix/pre-pentest-s4-erro-de-provedor`**, empilhada sobre
-  `646f200` e **não sobre `dev`** — de propósito, porque o modelo de conserto
-  (o F2) só existe naquele commit. **Nada do sprint 4 está commitado.** ⚠️ O PR
-  vai mostrar **dois** commits até o sprint 1 mergear. ☠️ Descrição de árvore
-  envelhece em horas — confira com `git status`.
-- **Suítes no fechamento**, medidas **pelo `evaluator`** com a árvore parada:
-  `contracts` **497 passed / 23** · `core` **659 / 51** · `web` **557 passed (+6
-  skipped) / 55**, os três exit 0 · `check-types` e `lint` exit 0 **em contracts,
-  core e web, cada um na sua pasta** · **`pnpm lint` da RAIZ exit 0, 7 tasks** ·
-  `check-provider-error-body` exit 0 sobre **19 adapters** · `check-spec-tags`
-  exit 0. Cobertura por tag em título de `it(`: **AC-4.1: 6 · 4.2: 6 · 4.3: 2 ·
-  4.4: 2 · 4.5: 5 · 4.6: 13**; **4.7 e 4.8 são manuais** por natureza (lista
-  escrita e mecanismo declarado) e estão nomeados como tais. ⚠️ **`check-types`
-  da RAIZ não foi medido** e segue reprovando por `site#check-types` ×
-  `@sentry/nextjs` — **B371**, ambiental e anterior; **`apps/site` não foi
-  tocado**. ☠️ **"Limpo" sem dizer EM QUÊ é afirmação de escopo**: é literalmente
-  o B371. ⚠️ Os números do `web` (552→557) e do AC-4.6 (8→13) subiram porque a
-  **2ª rodada** acrescentou `clinical-access-fiacao.test.ts`; ficaram vencidos
-  na SPEC até esta passada.
-- ☠️ **Número de doc envelhece a cada volta do ciclo** — aqui o `web` saiu
-  **548 → 549 → 552** entre os três relatórios de gate do MESMO sprint, e
-  nenhum estava errado. **Relatório de gate NÃO se reescreve**: ele é
-  instantâneo de quem o rodou; a conciliação mora nesta seção e na SPEC. Exija
-  árvore estável antes de medir.
-- **Em aberto**: de **300** IDs no `docs/BUGS.md`, **41 abertos com você**
-  [🔴2 🔵25 🟡14] e **2 bloqueados esperando terceiro** (B25 templates na Meta ·
-  B80 chave restrita do Stripe, depende do CNPJ). **B373 continua `corrigido`**,
-  **não `verificado`**: o `evaluator` aprovou, mas **falta merge** — e a régua
-  desta seção sempre foi evaluator **E** merge, então o veredito sozinho não a
-  fecha. 🔴 **B374 é NOVA** (18/08): a remoção do `bry-signature.ts`, que o dono
-  decidiu tirar. ⚠️ **`P6` da `SPEC-ASSISTENTE-IA` espera decisão sua** —
-  `context_too_long` na taxonomia do port, a decidir **antes** do sprint da
-  queda automática da D128.
+- 🟡 **Sprint 2 da `SPEC-ASSISTENTE-IA` — "medir o que já se gasta"**: os **três
+  gates 🟢** (`testar-sistema:features`, 2 rodadas — a 1ª reprovou 🔴 ·
+  `testar-sistema:falhas` · `verificar-seguranca:full`, 2 rodadas — a 1ª achou o
+  S1). `progress` = **`in_progress`**, e é assim que tem de estar: **quem move
+  para `done` é o `evaluator`**, e ele é o próximo passo. Entregue: `AiCallUsage`
+  + `AiModelPrice` com RLS, `UsageSinkPort`, o retrofit no scribe e na
+  importação, **4 migrations** e o script `ai-usage:report`. **13/13** criteria
+  com evidência, **8/8** mutações matando teste.
+- ⚠️ **Este sprint estreia o campo `gates_executados`** no JSON da SPEC — não
+  existia em nenhuma SPEC deste repo. **Copie a forma, não reinvente**: ela está
+  em `convencao_de_avaliacao.gates_executados`. É o campo que destrava o `done`.
+- ☠️ **O gate de segurança achou o que o sprint deixou passar**: murou-se o
+  **derivado** (`AiModelPrice`) e ficaram **UPDATE/DELETE abertos** no **número
+  medido** (`AiCallUsage`) — **B385**. O conserto gerou **mecanismo, não só
+  parede**: o guard de classe `packages/db/test/append-only-tem-muro.test.ts`,
+  que **no dia em que nasceu achou sozinho a 8ª ocorrência** (**B386**).
+- **Oito IDs novos, B380–B387** (a história de cada um no `BUGS.md`). **B385–B387
+  corrigidos e verificados**; **B380–B384 abertos**, para o bloco pré-sprint-3 —
+  todos do **leitor** (`ai-usage-report.mts`, o único critério sem rede
+  automatizada) ou de código anterior. Nenhum perde dinheiro na gravação: todos
+  fazem o relatório dizer `R$ 0,00` onde a resposta certa seria "não sei". A
+  **B384** **não será consertada agora**, por decisão sua.
+- **Suítes no fechamento, medidas com a árvore parada e EM SÉRIE** (paralelismo
+  contra o mesmo Neon é o que gerou a B379): `@repo/contracts` **517/24** ·
+  `@repo/core` **678/54** · `apps/web` **570 +6 skipped /59** · `@repo/db` com
+  `RUN_DB_TESTS=1` **142, 0 skipped /18**. ⚠️ `check-types` da RAIZ segue
+  vermelho por **B371** (ambiental). ☠️ **`@repo/core` NÃO é typechecado pelo
+  CI** — foi por esse buraco que a **B377** chegou até o gate, e a B377 fechou o
+  sintoma, não o buraco. Decisão de pipeline, sua, recomendada **antes do sprint
+  3**, que mexe em `packages/core` de novo.
+- **Decidido nesta sessão** (⚠️ **nenhum `D*` foi cunhado — `D131` em diante está
+  livre**; numerar é ato seu): `whatsapp_intent` entra no `AI_USAGE_KINDS` e a
+  fiação do `deepseek-intent` é do **sprint 3** — ☠️ **até lá o total medido é
+  PISO, não custo** · **`P6` RESOLVIDO**: o port distingue "payload grande
+  demais" de "provedor caiu", implementação no sprint 3, **antes** da queda
+  automática da D128 · `AiModelPrice` **não** ganha UPDATE para o `zyma_admin`
+  (preço se corrige por vigência nova, que é a série histórica da D111) · o
+  índice redundante de `AiModelPrice` **fica** (consciente — não "conserte") ·
+  erasure da LGPD roda **como painel** (`apps/admin`), não pelo runtime.
+- **Escopo NOVO do sprint 3**: o **contador de perdas** (F4+F5 do gate de
+  falhas). Hoje, se o Gemini parar de mandar `usageMetadata`, o custo medido cai
+  a quase zero, **nada quebra e ninguém é avisado**.
+- ⚠️ **Os `P*` passam a ser únicos no PROJETO, não por SPEC.** Havia colisão: o
+  `P7` citado acima nesta seção era da `SPEC-PRE-PENTEST`, e a
+  `SPEC-ASSISTENTE-IA` ia numerar o próprio `P7` por cima. A rodada nova pulou
+  para **`P8`–`P12`**; **o próximo ID livre é `P13`**. Abertos de verdade: `P8`
+  (fusível de host no relatório) e `P12` (duas listas manuais); `P9` só decidiu
+  o *onde* da erasure — **a política de retenção POR TABELA continua sem
+  resposta e precisa existir antes do sprint 7**.
+- **Outras SPECs**: `SPEC-ASSISTENTE-IA` 1 `done` (commitado, `646f200`, no
+  `origin`) · `SPEC-PRE-PENTEST` 1, 2, 3 e 4 `done` · `SPEC-ADMIN-OPERACAO` 12 e
+  13 `in_progress`, 6 `pending`, 11 `archived`.
+- **Árvore**: branch **`feat/assistente-ia-s2-medir-custo`** sobre `9f541cb`.
+  **Nada do sprint 2 está commitado** — inclusive as 4 migrations, que **já foram
+  aplicadas no Neon de DEV** e **não** em produção (o passo de produção é manual;
+  ver a seção dos dois bancos). ☠️ Descrição de árvore envelhece em horas —
+  confira com `git status`.
+- **Em aberto**: de **313** IDs no `docs/BUGS.md`, **47 abertos com você**
+  [🔴2 🟡20 🔵25] e **2 bloqueados esperando terceiro** (B25 templates na Meta ·
+  B80 chave restrita do Stripe, depende do CNPJ). ⚠️ **B373 continua
+  `corrigido`, não `verificado`** — falta merge. 🔴 **B374** (remoção do
+  `bry-signature.ts`) segue aberta.
+- ⚠️ **`python .claude/sessao.py --status` está apontando para o sprint ERRADO**:
+  reporta `12 · SPEC-ADMIN-OPERACAO` como `in_progress`, com os gates
+  `verificar-seguranca:piso` etc. — não o sprint 2 da `SPEC-ASSISTENTE-IA`, cujos
+  gates são os três acima. **Do jeito que está, o `evaluator` vai cobrar os gates
+  do sprint 12.** Acerte o marcador antes de chamá-lo. (Registrado nas duas
+  rodadas do gate de segurança e ainda não corrigido.)
+- 🔴 **DOIS agentes divergem do pacote por hash, e um deles é o `evaluator`** —
+  que é justamente o próximo a rodar. A passada anterior registrava **um** só
+  (`product-manager.md`, 14/15). ⚠️ **A cópia local do `evaluator` está ATRÁS do
+  pacote, não customizada**: faltam-lhe **38 linhas**, entre elas a régua de que
+  *criterion de UI se OBSERVA, não se descreve* (sem navegador, declare o limite
+  e trate como não provado) e o tratamento do gate
+  `testar-sistema:discriminacao`. Não recopiei: mexer no roster é seu.
+  `python .claude/verificar_projeto.py --reparar` faz isso, se for o que você
+  quer.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
-  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO,
-  nunca editado à mão** (`python .claude/bugs_abertos.py docs/BUGS.md -o
-  docs/BUGS-ABERTOS.md`) — já esteve errado por **57 unidades** por ser mantido
-  à mão. **Editar arquivo exige rodar o `painel` antes.** ⚠️ **Só o
-  `agents/product-manager.md` diverge do pacote** (14/15 batem por hash).
-- 🔎 **Observação, NÃO regra** (achado do `evaluator`, sem lastro para virar
-  lei — uma ocorrência): `packages/core/src/scribe/failure-message.ts` mora no
-  `core`, mas **o guarda dele mora inteiro em `apps/web`**. Sob a mutação M2 o
-  `@repo/core` fica **verde em 659** — quem mexer no mapeamento por classe
-  rodando só a suíte do pacote onde o arquivo está **não é avisado**. Não
-  bloqueou nada: o guarda existe e mata. Vira regra se acontecer de novo por
-  esta causa.
-- **Regra de processo RECUSADA pelo dono** ("não vale a pena"): exigir que número
-  em relatório venha com o comando que o produz. Sem regra, o remédio é medir
-  antes de escrever, e **não há mecanismo guardando isso**.
+  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO, nunca
+  editado à mão** (`python .claude/bugs_abertos.py docs/BUGS.md -o
+  docs/BUGS-ABERTOS.md`) — já esteve errado por **57 unidades** por ser mantido à
+  mão, e **estava vencido de novo nesta passada** (dizia 300 linhas / 41 abertas
+  contra 305 / 42 reais). **Editar arquivo exige rodar o `painel` antes.**
 - **Não repetir** (a história de cada uma está no ID citado):
+  - ☠️ **O contexto de consumo é injetado na CONSTRUÇÃO do adapter de IA — quem
+    memoizar `buildLLM()` carimba TODAS as linhas de `AiCallUsage` com o `refId`
+    do primeiro job do processo.** E **não quebra nada**: as somas do mês seguem
+    certas, o total bate com a fatura, nenhum teste fica vermelho — só a
+    atribuição POR RASCUNHO fica errada, que é justamente o que o sprint 7 vai
+    desenhar em tela e o que decide repasse entre sócios. Cachear construtor
+    parece otimização óbvia e barata; aqui é o `refId` de todo mundo virando um
+    só. **Mesma família do B67**: defeito que o ESLint não pega, o teste não
+    acende e a leitura casual do código aprova. Se precisar de cache, cacheie o
+    que não carrega contexto — nunca o adapter já construído. **A razão longa já
+    está no código, e esta linha é PONTEIRO, não cópia**:
+    `apps/web/lib/scribe-services.ts:55-60` (o `buildLLM`) e o alerta em
+    `AiCallContext` (`packages/core/src/ports/usage-sink.ts`), repetido nos dois
+    adapters — *"uma instância serve a UM `refId`"*. ⚠️ **O que não existe é
+    MECANISMO**: nada impede a memoização, nenhum teste acende, e por isso a
+    regra mora aqui — hoje ela depende de alguém lembrar.
+  - ☠️ **Neste banco TODA tabela é gravável pelo `zyma_app` por padrão, por DUAS
+    portas — não só a tabela NOVA.** A porta nova é o `ALTER DEFAULT PRIVILEGES`
+    (linhas 52-53 de `20260721000001_app_role_grants`), que alcança tudo que
+    nascer depois. A porta ANTIGA é o `GRANT … ON ALL TABLES IN SCHEMA public`
+    (linha 48 do MESMO arquivo), que alcançou de uma vez as **33 tabelas do
+    `0_init`** — e dessas, até 20/08/2026, **só UMA tinha muro**. ⚠️ **A
+    formulação "toda tabela NOVA nasce gravável" é INCOMPLETA, e o custo dela
+    está medido**: `terms_acceptance` — evidência jurídica de consentimento, com
+    IP, sem `tenantId` e sem RLS, onde o GRANT é a ÚNICA parede — passou **oito
+    ocorrências** da classe despercebida, porque toda vez que alguém revisava a
+    regra ela mandava olhar só para o que era novo. Tabela só-leitura exige
+    `REVOKE` **e** entrada em `TABELAS_SO_LEITURA`
+    (`packages/db/scripts/check-app-write-grants.mts`); tabela que se declara
+    append-only tem ainda o guard de classe
+    (`packages/db/test/append-only-tem-muro.test.ts`), que casa a PALAVRA e não o
+    conceito — furo declarado, ver `P10`. ⛔ **Isto NÃO autoriza um REVOKE em
+    massa nas 33**: boa parte tem mutação legítima e a varredura quebraria o
+    produto (`P11`, decidido: não agora). **Lastro: B385, B386, B387**, mais as
+    oito ocorrências anteriores que o guard de grants já lista.
   - ☠️ **NUNCA embutir o corpo do erro do provedor na mensagem da exceção NEM no
     `cause`.** Ele pode conter o payload enviado (prontuário, fala do paciente,
     telefone), e o **Sentry serializa a cadeia de `cause`** — tirar da string e

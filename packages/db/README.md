@@ -87,6 +87,38 @@ pnpm --filter @repo/db exec tsx prisma/migrate-finance-v1.ts --apply    # execut
 Diagnósticos só-leitura ficam em `scripts/` (`diag-cross-tenant.mjs`,
 `diag-calendarfeed.mjs`).
 
+## Comandos de operação (só-leitura, seguros de rodar)
+
+| Comando | O que faz |
+|---|---|
+| `pnpm --filter @repo/db ai-usage:report [AAAA-MM]` | Soma o consumo medido de IA do período, por `kind` e por `provider/model`. Sem argumento, usa o mês corrente. É a conferência manual da fatura do provedor **enquanto não existe tela** (sprint 7). |
+| `pnpm --filter @repo/db db:check-grants` | Confere, contra o catálogo real, que nenhuma tabela de leitura ficou gravável pelo `zyma_app`. Roda também no `lint` do pacote, com `--pular-sem-banco`. |
+| `pnpm --filter @repo/db db:sonda-rls-cobranca` | Sonda de RLS em `TenantCharge`. |
+
+⛔ **`db:grants` NÃO é desta lista.** Apesar do nome, ele **derruba** paredes de
+escrita (`GRANT … ON ALL TABLES`), e já foi rodado por engano uma vez — **B301**.
+Ele recusa sem `--sim-eu-quero-reabrir` e imprime o que vai derrubar. Se rodar
+por acidente, o conserto é `prisma/sql/restaurar-revokes-zyma-app.sql`.
+
+⚠️ **Ao ler o `ai-usage:report`, saiba o que ele ainda não sabe** (todos abertos
+no `docs/BUGS.md`, e todos produzem `R$ 0,00` que se lê como "não gastamos
+nada"):
+
+- **B380** — argumento **vazio** (`ai-usage:report "$MES"` com a variável não
+  definida, o caso normal em cron) imprime "mês corrente" **sem ter consultado o
+  mês corrente**. Passe o período explicitamente até isto fechar.
+- **B381** — a validação confere a **forma**, não a **faixa**: `2026-13` é aceito
+  e imprime zero com exit 0.
+- **B382** — o relatório **só enxerga linha cujo tenant é uma `Organization`**.
+  Clínica que saiu leva o gasto dela junto da conta. O total é um piso.
+- **B383** — o aviso de `priceRuleId` NULO **afirma** que não havia preço
+  cadastrado. Pode ter sido falha ao **ler** o preço, e as duas ficam idênticas
+  no banco.
+
+A saída já traz o escopo impresso (papel, número de clínicas varridas) e uma nota
+de que zero sob RLS pode ser escopo, não ausência de gasto. **Leia essa nota** —
+ela é o que separa "não gastamos" de "não pude ver".
+
 ## Testes
 
 `test/rls.isolation.test.ts` prova o isolamento (inclusive que a FK composta

@@ -5,7 +5,7 @@
     "prd_ref": null,
     "prd_gap": "Não existe PRD do produto (ver AGENTS.md). As decisões D100-D124 foram tomadas nesta SPEC e substituem a rastreabilidade de US*. Se a feature crescer para além do escopo aqui, rodar `criar-prd`.",
     "status": "aprovado pelo dono em 17/08/2026 — revisado pelo modo Revisar da criar-specs na mesma data (D128, D129 e D130 nasceram aqui)",
-    "atualizado_em": "2026-08-17",
+    "atualizado_em": "2026-08-20",
     "escopo": "Um assistente conversacional dentro do apps/web: o botão flutuante que já existe como maquete ganha cérebro, conhecimento da plataforma, VOZ PRÓPRIA de marca (D125), capacidade de LER dados operacionais da clínica e de EXECUTAR um conjunto fechado de ações em nome do usuário. Sempre dentro do RBAC de quem pergunta e sempre com confirmação humana para escrita. Inclui a infraestrutura de MEDIÇÃO de custo por chamada de IA (que hoje não existe) e as telas do apps/admin que passam a mostrar custo medido, consumo por cliente e o controle da franquia por plano.",
     "nao_escopo": [
       "Assistente DENTRO do apps/admin (o painel da Zyma). O admin aqui é só CONSUMIDOR da medição de custo — não ganha chat.",
@@ -25,7 +25,8 @@
       "apps/admin/app/(admin)/clientes/[tenantId]/_components/api-cost-block.tsx — a tela que hoje só sabe estimar",
       "docs/REGRA-ACESSO-DADO-CLINICO.md — a fronteira que o build fiscaliza"
     ],
-    "numeracao_das_decisoes": "Esta SPEC começa em D100 de propósito. As decisões do projeto vão até D68 e há OUTRA SPEC sendo escrita em paralelo pelo dono — a faixa D69-D99 fica livre para ela, e nenhuma das duas precisa esperar a outra para numerar."
+    "numeracao_das_decisoes": "Esta SPEC começa em D100 de propósito. As decisões do projeto vão até D68 e há OUTRA SPEC sendo escrita em paralelo pelo dono — a faixa D69-D99 fica livre para ela, e nenhuma das duas precisa esperar a outra para numerar.",
+    "ultima_conciliacao": "20/08/2026 — gate `sincronizar-docs` do fechamento do **sprint 2**. Entraram: `gates_executados` (campo NOVO, primeiro uso em qualquer SPEC deste repositório — a forma canônica está em `convencao_de_avaliacao.gates_executados`), `suites_no_fechamento` do sprint 2, o AC-2.3.3 sem número, o `file_structure` com as QUATRO migrations, o `P6` resolvido, `P8`–`P12` novos (o `P7` é pulado: já existe na `SPEC-PRE-PENTEST`), as decisões do dono em `decisoes_do_dono_ja_resolvidas.sprint_2_fechamento_20_08_2026` e o contador de perdas no escopo do sprint 3. ⛔ **`progress` NÃO foi tocado** — quem move o sprint 2 para `done` é o `evaluator`. Oito IDs novos no `docs/BUGS.md`: **B380–B387**."
   },
   "decisoes": [
     {
@@ -865,7 +866,12 @@
     ],
     "packages/db": [
       "prisma/migrations/…_assistant/ — AssistantThread, AssistantMessage, AssistantProposal + RLS",
-      "prisma/migrations/…_ai_usage/ — AiCallUsage, AiModelPrice + RLS + REVOKE de escrita em AiModelPrice",
+      "prisma/migrations/20260820130000_ai_usage/ — AiCallUsage, AiModelPrice + RLS",
+      "prisma/migrations/20260820130100_ai_model_price_revoke_app_write/ — o REVOKE de escrita em AiModelPrice",
+      "prisma/migrations/20260820130200_ai_call_usage_revoke_app_update_delete/ — REVOKE UPDATE/DELETE mantendo INSERT+SELECT (B385)",
+      "prisma/migrations/20260820130300_terms_acceptance_revoke_app_update_delete/ — a 8ª ocorrência da classe, achada pelo guard (B386)",
+      "test/append-only-tem-muro.test.ts + scripts/tabelas-so-leitura.mts — o guard de CLASSE: toda tabela que se declara APPEND-ONLY tem de ter parede de banco",
+      "⚠️ **Esta entrada previa UMA migration `…_ai_usage/` e foram entregues QUATRO. A divisão é DELIBERADA, não descuido — não a 'consertem' de volta para uma.** As duas primeiras existem separadas porque o **AC-2.1.3 exige um estado em que o guard REPROVA**, e esse estado só existe se a tabela nascer gravável (130000) antes do REVOKE (130100): fundidas, a metade 'reprova ANTES' do critério deixa de ser provável sem sabotar o banco à mão. A 130200 nasceu do achado S1 do gate de segurança (B385) e é cirúrgica de propósito — REVOKE largo demais em `AiCallUsage` não quebraria barulhento, **pararia de medir em silêncio**. A 130300 é de OUTRA tabela (`terms_acceptance`, B386) e ficou separada para poder ser descartada sozinha se a política de erasure (`P9`) mudar a conclusão, sem tocar no sprint.",
       "scripts/purge-assistant-threads.mts — purga de 30 dias (D115)"
     ]
   },
@@ -885,7 +891,8 @@
   "convencao_de_avaliacao": {
     "regra": "Nenhum sprint entra em `review` sem `acceptance_criteria` escritos pelo product-manager na ABERTURA (AGENTS.md regra 3). Critério é o que se RODA, com resultado observável dito.",
     "runner": "apps/web já tem vitest + Testing Library (D47). Componente novo nasce com teste; não existe 'human step' para dirty state, foco, ARIA e estado vazio.",
-    "o_que_nao_e_criterio": "'O assistente responde bem' não é critério. 'Perguntado \"quantas consultas amanhã\", chama `resumo_da_agenda` com {de,ate} = amanhã e nenhuma outra ferramenta' é."
+    "o_que_nao_e_criterio": "'O assistente responde bem' não é critério. 'Perguntado \"quantas consultas amanhã\", chama `resumo_da_agenda` com {de,ate} = amanhã e nenhuma outra ferramenta' é.",
+    "gates_executados": "⚠️ **O campo `gates_executados` estreia neste sprint (2 da SPEC-ASSISTENTE-IA) e não existia em NENHUMA SPEC deste repositório.** Ele nasceu para fechar uma folga que a própria SPEC-ADMIN-OPERACAO já tinha registrado por escrito no sprint 12 — *'não há relatório de gate persistido em docs/ nem campo para ele na SPEC… o lugar de fechá-la é a SPEC ganhar onde guardar relatório de gate'*. **Forma canônica, para o próximo sprint copiar em vez de reinventar**: uma LISTA (não um objeto), na ordem em que os gates rodaram, com um objeto por gate e quatro campos obrigatórios — `gate` (o nome exato do campo `gates` do sprint), `quando` (AAAA-MM-DD), `resultado` (🟢/🟡/🔴) e `evidencia` (o CAMINHO do relatório, a partir da raiz do repo). Dois campos opcionais: `rodadas` (inteiro, quando o gate rodou mais de uma vez) e `nota` (prosa: o que a rodada anterior reprovou, o que virou ID no BUGS.md, o que fica aberto). **Por que lista de objetos e não dicionário de prosa** (que é a forma do `gates_resultado` antigo): `evidencia` isolado num campo próprio é verificável por máquina — dá para um script afirmar que o arquivo existe, que o gate está no `gates` do sprint e que nenhum ficou sem relatório, que é exatamente a regra 2 do AGENTS.md. Prosa não se confere. O `gates_resultado` do sprint 1 fica como está, não reescrito. **Este é o campo que destrava o `done`**: gate sem linha aqui conta como não rodado."
   },
   "invariantes_que_nao_podem_quebrar": [
     "1. Nenhuma ferramenta lê ou escreve conteúdo clínico (D103). `scripts/check-clinical-access.mjs` já falha o build; o sprint 3 acrescenta um teste que varre o catálogo.",
@@ -1127,7 +1134,7 @@
           "acceptance_criteria": [
             "Após `processJob` de um rascunho, existe UMA linha `AiCallUsage` com `kind='scribe'` e `refId=draftId`. @spec:AC-2.3.1",
             "Reprocessamento (`retryProcessing`) gera uma SEGUNDA linha — porque foi uma segunda chamada de verdade. ⚠️ Isto é DIFERENTE da franquia, que é idempotente por rascunho: franquia mede o que o cliente pode, `AiCallUsage` mede o que a Zyma pagou. Um teste com os dois assertando lado a lado grava a distinção. @spec:AC-2.3.2",
-            "As 519 asserções de `@repo/core` e as suítes de `apps/web` continuam verdes — o `recordLlmUsage` sem sink mantém o comportamento antigo. @spec:AC-2.3.3",
+            "As suítes de `@repo/core` e de `apps/web` continuam verdes — o `recordLlmUsage` sem sink mantém o comportamento antigo. ⚠️ **Sem número no critério, de propósito** (este texto dizia \"as 519 asserções de `@repo/core`\", e eram **678** no fechamento do sprint 2): contagem de suíte muda a cada sprint e prende o critério a um número que envelhece — foi o 🔵 F3 do gate `testar-sistema:features`, que registrou o mesmo número envelhecendo DE NOVO entre as duas rodadas do próprio gate (677 → 678). O número do fechamento mora em `suites_no_fechamento`, que é onde se atualiza. @spec:AC-2.3.3",
             "Um script `pnpm --filter @repo/db ai-usage:report <periodo>` imprime a soma por kind e por modelo, para conferência manual antes de existir tela. @spec:AC-2.3.4"
           ],
           "casos_alternativos": [
@@ -1139,7 +1146,34 @@
           "categoria_razao": "instrumenta chamadas de IA existentes — 'registrar tokens por chamada' é o autofill de ia_agent"
         }
       ],
-      "progress": "pending"
+      "progress": "in_progress",
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "quando": "2026-08-20",
+          "resultado": "🟢",
+          "evidencia": "docs/gates/assistente-ia-2-testar-sistema-features.md",
+          "rodadas": 2,
+          "nota": "A 1ª rodada REPROVOU 🔴 por `@repo/core check-types` em exit 2 (8 erros TS2345) — virou **B377**, corrigida entre as rodadas, e o conserto foi só em teste (o auditor provou por `diff` contra cópia da 1ª rodada que produção ficou byte a byte igual). A 2ª foi remedida do zero: 13/13 acceptance criteria com evidência e **8 de 8 mutações matando teste** (na 1ª eram 7 de 8 — a sobrevivente era `temContagem`, presa agora pelo teste que a **B378** acrescentou). Inclui sabotagem de GRANT no Neon de dev, com REVOKE reaplicado e conferido, provando a metade *'reprova ANTES'* do AC-2.1.3 por DUAS travas independentes (o guard de catálogo e o teste de RLS). Ressalvas abertas que NÃO bloqueiam: F7 (`@repo/core` fora do `check-types` do CI — decisão de pipeline, do dono, ver `docs/BUGS.md`) e F6 (flake do DIV4, que virou **B379** — ⚠️ com o arquivo apontado ERRADO, corrigido no `BUGS.md` por esta conciliação)."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "quando": "2026-08-20",
+          "resultado": "🟢",
+          "evidencia": "docs/gates/assistente-ia-2-testar-sistema-falhas.md",
+          "rodadas": 1,
+          "nota": "Foi a 3ª TENTATIVA: as duas primeiras morreram antes de medir (reinício do processo; e uma parada deliberada por `.claude/.sessao-aberta.json` ausente). Os 7 cenários foram exercidos **contra o Postgres real**, com a cadeia de produção ligada — só o provedor de IA é dublê. Isso fecha os 🔵 F4 e F5 do gate de features, que registravam que o AC-2.2.4 estava provado com Postgres dublê e que o `prismaUsageSink` de produção nunca tinha sido acionado. Seis dos sete cenários se sustentaram: a chamada de IA não cai com o INSERT revogado nem com o banco travado 8 s; os tokens sobrevivem à falta de preço; append-only aguenta 2 e 10 chamadas simultâneas; a franquia não debita duas vezes sob corrida real; a RLS é fail-closed em **cinco de cinco**. ⚠️ **Todos os achados 🟡 estão no 7º cenário** — o `ai-usage-report.mts`, único critério do sprint sem rede automatizada — e viraram **B380, B381, B382, B383**; mais a **B384** (código anterior ao sprint). Nenhum perde dinheiro na gravação: todos fazem o LEITOR dizer `R$ 0,00` onde a resposta certa seria 'não sei'."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "quando": "2026-08-20",
+          "resultado": "🟢",
+          "evidencia": "docs/gates/assistente-ia-2-verificar-seguranca-full.md",
+          "rodadas": 2,
+          "nota": "A 1ª rodada saiu 🟢 **com ressalva** e o achado que pesava era o **S1**: `AiCallUsage`, declarada APPEND-ONLY, com UPDATE e DELETE abertos para o `zyma_app` — o sprint murou o derivado (`AiModelPrice`) e deixou aberto o número medido, contradizendo o próprio argumento do AC-2.1.3. Virou **B385**, fechada por migration `…130200` e pelo **guard de classe** `packages/db/test/append-only-tem-muro.test.ts`. ☠️ **O guard achou a 8ª ocorrência no dia em que nasceu**: `terms_acceptance` (**B386**), evidência jurídica de consentimento sem `tenantId` e sem RLS — e revelou que a classe tem **DUAS portas**, não uma. Mais a **B387** (o arquivo de recuperação incompleto em cinco linhas, três anteriores ao sprint). A 2ª rodada remediu do zero S1, S2, o `restaurar-revokes-zyma-app.sql`, o guard de classe, `terms_acceptance` e a afirmação sobre a origem do grant — e validou o guard **pelo outro lado**, sabotando o `schema.prisma` e restaurando byte a byte com hash conferido. Nenhum 🔴 em nenhuma das duas rodadas. Abertos: S3 e S4 (viraram `P8` e `P9`); S7, S8, S9 (viraram `P10`, `P11`, `P12`); S2 encaminhado, esperando a janela de corte para produção."
+        }
+      ],
+      "suites_no_fechamento": "⚠️ **Números medidos pelo `sincronizar-docs` em 20/08/2026, com a árvore parada** na branch `feat/assistente-ia-s2-medir-custo` sobre `9f541cb`, com o sprint **não commitado** — e RODADOS, não copiados dos relatórios de gate. **Escopo colado em cada número**: `@repo/contracts` **517 passed / 24 arquivos** · `@repo/core` **678 passed / 54 arquivos** · `apps/web` **570 passed + 6 skipped / 59 arquivos** · `@repo/db` com `RUN_DB_TESTS=1` **142 passed, 0 skipped / 18 arquivos**. As quatro em SÉRIE, nunca em paralelo — foi o paralelismo contra o mesmo Neon que gerou a **B379**. ☠️ **Uma divergência entre gates, conciliada aqui**: o gate `testar-sistema:falhas` publicou `web` em **60 arquivos / 34 skipped** e `@repo/db` em **140 / 17**, contra 59/6 e 142/18 dos outros dois. Não é erro de ninguém — o gate de falhas rodou com os dois arquivos `ZZ-*` não rastreados de uma tentativa morta ainda na árvore (o 🔵 F10 dele), e um deles era uma bancada de sabotagem de GRANT viva atrás de `RUN_DB_TESTS=1`. **Os arquivos já não estão na árvore** e a contagem voltou. Os relatórios de gate NÃO foram reescritos: cada um publica o número do dia em que rodou. ⚠️ `pnpm check-types` da RAIZ continua reprovando por `site#check-types` × `@sentry/nextjs` — **B371**, ambiental e anterior. E `@repo/core` **não é typechecado pelo CI** (F7 do gate de features), que é como a **B377** chegou até o gate."
     },
     {
       "id": 3,
@@ -1236,7 +1270,15 @@
           "categoria_razao": "prompt de produção e prefixo congelado"
         }
       ],
-      "progress": "pending"
+      "progress": "pending",
+      "escopo_acrescentado_no_fechamento_do_sprint_2": {
+        "quando": "2026-08-20",
+        "quem": "decisão do dono, no gate `sincronizar-docs` do sprint 2",
+        "o_que": "**O CONTADOR DE PERDAS** — hoje nada conta a linha de consumo que se perdeu nem a chamada de IA que aconteceu e não foi medida. Origem: achados 🟡 **F4** e **F5** do gate `testar-sistema:falhas`.",
+        "por_que_agora": "☠️ **É o modo de falha mais caro deste desenho, porque ele não faz barulho.** Se o Gemini parar de mandar `usageMetadata` numa atualização de API, o custo medido cai para perto de zero, **nada quebra, nenhum alerta dispara**, e o número que a D110 promete como base factual vira ficção otimista. Medido no gate: resposta 200 sem `usageMetadata` e 200 com `usageMetadata` presente e vazia produzem, as duas, prontuário entregue e **zero linha** — corretamente, porque não houve contagem — e ninguém conta as não medidas. O mesmo vale para a linha perdida: com o INSERT revogado, `structure()` conclui e a linha some, e o único rastro é um log RASPADO onde `model`, `period`, `costMicros` e as duas contagens de token viraram `[removido]` (ver **B383**).",
+        "o_que_separa_a_faixa_verde_da_amarela": "O diagnóstico de arquitetura do gate de falhas põe o desenho na faixa 🟢 e nomeia dois gatilhos para a 🟡: (a) a latência do banco entrar no orçamento de RESPOSTA AO USUÁRIO, e (b) **a taxa de perda deixar de ser observável**. O (b) já vale hoje. O (a) tem data: o **sprint 4**, cuja rota de streaming responde em tempo de conversa e não dilui os 8 s que a chamada esperou com o banco travado (F4) — pede também um orçamento de tempo explícito no sink, não só o contador.",
+        "cobre_tambem": "O contador fecha, de carona, a lacuna do `deepseek-intent`: são mecanismos diferentes (lá falta `kind`, aqui o provedor muda de comportamento) com a mesma consequência — chamada paga que não entra na soma."
+      }
     },
     {
       "id": 4,
@@ -1861,7 +1903,57 @@
       "contexto": "Achado F1 do gate `testar-sistema:falhas` do sprint 1, medido com `fetch` injetado: um 400 com `The input token count (1048577) exceeds the maximum...` sai como `assistant.unavailable`. Não é defeito hoje — nada consome esse código ainda. Vira defeito quando a QUEDA AUTOMÁTICA da D128 existir: `unavailable` significa 'tente de novo', e uma política de queda lendo isso tentaria o SEGUNDO provedor com o mesmo payload impossível. Duas chamadas pagas falhando onde deveria haver um erro honesto e imediato. O código de erro de hoje é a premissa da feature de amanhã.",
       "recomendacao": "Acrescentar `context_too_long` à taxonomia de `AssistantError`, que a queda automática saiba NÃO retentar. Não foi feito no sprint 1 porque a taxonomia é contrato da SPEC, e a válvula de escape manda registrar em vez de improvisar. Decidir ANTES do sprint que construir a queda — e note que o truncamento de histórico da D107 (também não implementado, ver gaps_conhecidos) é a outra metade do mesmo assunto.",
       "relacao_com_o_E1": "⚠️ **O E1 (achado que reprovou a rodada 1 do `evaluator`) é o MESMO mecanismo desta pendência**: um erro que se disfarça de `unavailable`, e `unavailable` significa 'tente de novo'. O E1 foi consertado e travado por adapter, o que **ESTREITA** o P6 em vez de alargá-lo — o timeout saiu da lista do que vira `unavailable` indevidamente, e o contexto estourado é o que sobra. Diferença que explica por que um virou defeito e o outro é decisão sua: o `timeout` **já existe** na taxonomia (`errors.ts:135`, o ramo estava escrito e morto), enquanto `context_too_long` **não existe** — criá-lo é mexer em contrato. Quem for decidir o P6 lê os dois juntos.",
-    "estado": "ABERTA — nasceu em 17/08/2026 na execução do sprint 1"
+      "estado": "✅ **RESOLVIDA por decisão do dono em 20/08/2026, no fechamento do sprint 2.** O port **passa a distinguir** 'este payload é grande demais' de 'o provedor caiu'. A implementação é do **sprint 3**, e tem de estar de pé **antes** do sprint que construir a queda automática da D128 — que é a razão de a pergunta existir: `unavailable` significa 'tente de novo', e uma política de queda lendo isso tentaria o SEGUNDO provedor com o mesmo payload impossível, duas chamadas pagas falhando onde caberia um erro honesto e imediato. ⚠️ Nasceu em 17/08/2026 na execução do sprint 1. ⚠️ **Nenhum `D*` foi cunhado por esta conciliação** — `D131` em diante segue livre; numerar o ato é do dono, e o precedente é o do resíduo E2 do sprint 1."
+    },
+    {
+      "id": "P8",
+      "sprint": 2,
+      "origem": "achado S3 do gate `verificar-seguranca:full`",
+      "pergunta": "O `packages/db/scripts/ai-usage-report.mts` deve ganhar um FUSÍVEL DE HOST, que aborte se a `DATABASE_URL` apontar para o endpoint de produção?",
+      "impacto": "medio",
+      "contexto": "O script é de leitura, mas é rodado à mão por um operador, em fechamento de mês, e o projeto tem DOIS bancos Neon desde 07/08 com o bloco `#Prod` do `packages/db/.env` comentado — descomentá-lo é um ato de uma linha. Hoje o script só tem `process.exit` para `DATABASE_URL` AUSENTE; `grep` por `--prod`/host não devolve nada. Precedente na casa: a bancada do gate `testar-sistema:falhas` TINHA esse fusível, e por isso pôde sabotar GRANTs sem risco. ⚠️ Este sprint AUMENTOU o risco operacional em vez de criar: agora existe um script que se roda periodicamente contra o banco.",
+      "recomendacao": "Fusível de host, no padrão da bancada do gate. Barato, e o modo de falha sem ele é silencioso: o relatório roda contra produção e ninguém percebe, porque ele imprime número em vez de erro. ⚠️ **A numeração pula o `P7`, de propósito.** O `P7` deste projeto já existe e é da `SPEC-PRE-PENTEST` (resolvido em 18/08, apagar dado já gravado) — está citado no `AGENTS.md`, e reusar o número aqui criaria duas perguntas diferentes com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. Os `P*` passam a ser únicos no PROJETO, não por SPEC. **Próximo ID livre depois desta rodada: `P13`.**",
+      "estado": "ABERTA — nasceu em 20/08/2026, no gate de segurança do sprint 2"
+    },
+    {
+      "id": "P9",
+      "sprint": 2,
+      "origem": "achado S4 do gate `verificar-seguranca:full` (reavaliado na 2ª rodada)",
+      "pergunta": "Qual é a política de retenção **POR TABELA**? Ela não existe, e uma rotina de erasure da LGPD não pode ser escrita sem ela.",
+      "impacto": "alto",
+      "contexto": "☠️ **Erasure e retenção obrigatória se contradizem, e a contradição é por tabela — não há resposta única.** `ProntuarioEntry` **não pode** ser apagado: invariante 4 do `AGENTS.md`, retenção de 20 anos (CFM 1.821/2007). `AiCallUsage` provavelmente pode ser **anonimizada** (desligar o `refId`) em vez de apagada — ela é append-only e guarda `tenantId` + `refId` + `createdAt`, que é metadado de tratamento de dado de saúde, hoje guardado indefinidamente inclusive após churn (mesma família de **B81** e **B95**). `terms_acceptance` é evidência de que o titular concordou: **apagá-la pode prejudicar o próprio titular** numa disputa. ⚠️ E há uma decisão de ARQUITETURA embutida, que precisa ser tomada ANTES de a rotina ser escrita e não descoberta durante: com o DELETE revogado (B386), uma erasure escrita como job assíncrono moraria naturalmente em `apps/web/app/api/worker/*`, que roda como `zyma_app`, e bateria no muro.",
+      "recomendacao": "**Decidido pelo dono em 20/08/2026 quanto ao ONDE: a erasure roda como PAINEL (`apps/admin`, papel `zyma_admin`), não pelo runtime** — e portanto o REVOKE da B386 está certo e fica. Quatro razões, do gate: erasure é ato administrativo (pedido do titular, verificação de identidade, trilha de quem executou), não de request; `terms_acceptance` não tem RLS, então dar DELETE ao runtime devolveria ao `apps/web` o poder de apagar aceite de QUALQUER usuário da base; o modo de falha do muro é o certo (`permission denied`, alto e imediato, não silencioso); e o precedente da casa já é esse para `AdminAuditLog` e `CompanyLedgerEntry` — o que é evidência não se apaga pelo runtime. **O que continua em aberto é a política por tabela**, que é decisão de produto e jurídica, e que precisa existir antes do sprint 7. ⚠️ **A numeração pula o `P7`, de propósito.** O `P7` deste projeto já existe e é da `SPEC-PRE-PENTEST` (resolvido em 18/08, apagar dado já gravado) — está citado no `AGENTS.md`, e reusar o número aqui criaria duas perguntas diferentes com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. Os `P*` passam a ser únicos no PROJETO, não por SPEC. **Próximo ID livre depois desta rodada: `P13`.**",
+      "estado": "PARCIALMENTE RESOLVIDA — o 'onde' foi decidido em 20/08/2026; a política por tabela segue ABERTA"
+    },
+    {
+      "id": "P10",
+      "sprint": 2,
+      "origem": "achado S7 do gate `verificar-seguranca:full`",
+      "pergunta": "A imutabilidade de `ProntuarioEntry` é LÓGICA, não de GRANT — e nada registra essa diferença. Como registrar sem induzir alguém ao REVOKE?",
+      "impacto": "medio",
+      "contexto": "O guard de classe da B385 casa a palavra `/append[\\s\\-_]*only/i`. `ProntuarioEntry` promete imutabilidade em português claro, com OUTRA palavra — *'Prontuário final — imutável após aprovação (sem updatedAt por design)'* (`schema.prisma:634`) — e o guard não a vê; provado, porque bastou acrescentar a palavra para ele reprovar. ☠️ **Mas a conclusão NÃO é 'falta um muro'**: há **três `update` legítimos** — `prontuario.ts:230` (a janela de correção de 30 min do invariante 1, com o hash antigo indo para a `AuditLog`) e `signature.ts:395` e `:417` (metadado de assinatura). **Um `REVOKE UPDATE ON \"ProntuarioEntry\"` quebraria a assinatura ICP em produção.** O risco real é de LEITURA: quem rodar o guard e ler 'imutável' no schema conclui ou que está coberta (não está), ou que basta um REVOKE (quebraria).",
+      "recomendacao": "**Decidido pelo dono em 20/08/2026: só nota documental, NÃO revogar.** Uma linha no doc do model dizendo que a imutabilidade é **lógica** — janela de 30 min, depois adendo — e que o GRANT não é o instrumento porque a assinatura escreve metadado; mais uma nota no guard distinguindo *append-only* (muro de banco) de *imutável por regra* (muro de código + trilha). São desenhos diferentes e os DOIS são legítimos: em `AiCallUsage` não havia caminho legítimo nenhum, aqui há três. ⚠️ Caso SEPARADO e não decidido: `DELETE` em `ProntuarioEntry` é potencialmente revogável (invariante 4 diz que prontuário nunca é apagado, e o único caminho de código é `apps/web/scripts/seed-dev.ts:239`) — mas o seed importa `prisma` de `@repo/db` e roda como `zyma_app`, então um REVOKE quebraria o seed de dev até ele passar a rodar como owner. Custo declarado, decisão do dono, fora deste sprint. ⚠️ **A numeração pula o `P7`, de propósito.** O `P7` deste projeto já existe e é da `SPEC-PRE-PENTEST` (resolvido em 18/08, apagar dado já gravado) — está citado no `AGENTS.md`, e reusar o número aqui criaria duas perguntas diferentes com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. Os `P*` passam a ser únicos no PROJETO, não por SPEC. **Próximo ID livre depois desta rodada: `P13`.**",
+      "estado": "RESOLVIDA quanto ao UPDATE (só nota documental) — o DELETE segue sem decisão"
+    },
+    {
+      "id": "P11",
+      "sprint": 2,
+      "origem": "achado S8 do gate `verificar-seguranca:full`",
+      "pergunta": "A porta ANTIGA do grant (`GRANT … ON ALL TABLES IN SCHEMA public`) alcança 33 tabelas e nunca foi auditada como classe. Quando entra a passada dedicada?",
+      "impacto": "alto",
+      "contexto": "☠️ **A classe é maior do que a documentação dela dizia.** São DUAS portas em `20260721000001_app_role_grants`: a **linha 48** (`GRANT … ON ALL TABLES`, alcança tudo que já existia) e as **linhas 52-53** (`ALTER DEFAULT PRIVILEGES`, alcança tudo que viesse depois). As sete ocorrências anteriores eram todas tabelas nascidas DEPOIS, então a formulação corrente — *'toda tabela NOVA nasce gravável'* — descrevia só a segunda porta, e foi por isso que `terms_acceptance` passou oito ocorrências despercebida. Alcance medido da porta antiga: **33 tabelas do `0_init`, das quais só UMA tinha muro** (a que a B386 acabou de fechar). As demais incluem `AuditLog`, `Consent`, `ShareAccessLog`, `StripeEvent`, `Document` e `ProntuarioEntry`. ⚠️ **Isto NÃO é 'faltam 32 muros'**: amostragem por código mostra mutação legítima em boa parte delas (`consent.updateMany` em dois caminhos de produção, `auditLog.deleteMany` dentro de `withTenant`, `document.update` na assinatura) — **um REVOKE em massa quebraria o produto**.",
+      "recomendacao": "**Decidido pelo dono em 20/08/2026: NÃO entra agora.** É trabalho próprio, tabela a tabela, e fazê-lo de carona num sprint de medição de custo seria exatamente o tipo de escopo que quebra produto. O que ENTRA agora é a correção da formulação da classe, que é de graça e é o que impediria a próxima B386: a regra permanente do `AGENTS.md` passa a dizer **duas portas**, e a migration `20260820130300` já a descreve no cabeçalho. ⚠️ **A numeração pula o `P7`, de propósito.** O `P7` deste projeto já existe e é da `SPEC-PRE-PENTEST` (resolvido em 18/08, apagar dado já gravado) — está citado no `AGENTS.md`, e reusar o número aqui criaria duas perguntas diferentes com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. Os `P*` passam a ser únicos no PROJETO, não por SPEC. **Próximo ID livre depois desta rodada: `P13`.**",
+      "estado": "RESOLVIDA quanto ao QUANDO (não agora) — a passada dedicada continua a agendar"
+    },
+    {
+      "id": "P12",
+      "sprint": 2,
+      "origem": "achado S9 do gate `verificar-seguranca:full`",
+      "pergunta": "Duas listas manuais que o guard de classe não cobre: o piso anti-vácuo é uma constante `4`, e o `reabrir-grants-do-app.mts` mantém lista própria. Derivar ou deixar?",
+      "impacto": "baixo",
+      "contexto": "(a) `PISO_DE_TABELAS_APPEND_ONLY = 4` existe para a heurística quebrada não passar verde varrendo zero — desenho certo, e hoje a varredura acha exatamente 4, então qualquer remoção reprova, que é apertado do jeito certo. **Mas o piso não sobe sozinho**: quando a 5ª tabela append-only entrar, alguém precisa incrementá-lo à mão — e depender de memória é justamente o que o guard existe para substituir. (b) `reabrir-grants-do-app.mts` (o `db:grants`, o GATILHO do acidente de 14/08, não o conserto) mantém, em prosa, a sua própria lista das paredes que vai derrubar; ela concorda hoje com a de `restaurar-revokes-zyma-app.sql` (**B387**), e **nada cobra que continue concordando**.",
+      "recomendacao": "(a) derivar o piso de `TABELAS_SO_LEITURA.filter(...)`, ou exigir igualdade EXATA em vez de mínimo, o que força a atualização consciente. (b) as duas listas passarem a sair da mesma fonte (`scripts/tabelas-so-leitura.mts`, que já existe e já é módulo de dado inerte). Nenhum dos dois é urgente; os dois são o tipo de manutenção que só dói depois. ⚠️ **A numeração pula o `P7`, de propósito.** O `P7` deste projeto já existe e é da `SPEC-PRE-PENTEST` (resolvido em 18/08, apagar dado já gravado) — está citado no `AGENTS.md`, e reusar o número aqui criaria duas perguntas diferentes com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. Os `P*` passam a ser únicos no PROJETO, não por SPEC. **Próximo ID livre depois desta rodada: `P13`.**",
+      "estado": "ABERTA — nasceu em 20/08/2026, no gate de segurança do sprint 2"
     }
   ],
   "decisoes_do_dono_ja_resolvidas": {
@@ -1870,7 +1962,14 @@
     "P3": "Retenção de conversa: 30 dias, não 90 → D115",
     "P4": "SECRETARIA vê o assistente no dia 1 → D126",
     "P5": "Cotação do dólar BUSCADA (PTAX do Banco Central), com queda para manual INSTRUÍDO quando a busca falha ou o dia não tem publicação → D111",
-    "instrucao_extra": "A IA responde SOMENTE sobre a Zyma → D127. Não era pergunta aberta; foi instrução do dono na mesma data."
+    "instrucao_extra": "A IA responde SOMENTE sobre a Zyma → D127. Não era pergunta aberta; foi instrução do dono na mesma data.",
+    "sprint_2_fechamento_20_08_2026": {
+      "nota_de_numeracao": "⚠️ **Nenhum `D*` novo foi cunhado por esta conciliação.** `D131` em diante está livre. O precedente é o do resíduo E2 do sprint 1: o `sincronizar-docs` REGISTRA o ato do dono com o texto inteiro, e **numerar é ato do dono** — decisão de produto não se auto-atribui um ID. Se você quiser os quatro atos abaixo numerados, eles são candidatos diretos a `D131`–`D134`.",
+      "whatsapp_intent_e_o_piso": "**`whatsapp_intent` ENTRA no `AI_USAGE_KINDS`, e a fiação do `deepseek-intent` é do SPRINT 3.** Consequência que precisa estar escrita porque o modo de falha é silencioso: **enquanto a fiação não existir, o total medido é PISO, não custo.** Hoje piso = total, porque a flag `DEEPSEEK_API_KEY` está desligada. No dia em que ela ligar, nada quebra, nenhum alerta dispara e o número que a **D110** promete como base factual passa a ser menor que a fatura. O sprint 7 vai desenhar TELA sobre esse número. (Achado do gate `testar-sistema:features`, seção 'Sobre o `deepseek-intent`'.)",
+      "ai_model_price_sem_update_para_o_admin": "**`AiModelPrice` NÃO recebe UPDATE para o `zyma_admin`.** Preço se corrige cadastrando **vigência nova**, nunca editando a linha antiga — que é exatamente o que preserva a série histórica que a **D111** existe para manter. Editar um preço passado reescreveria, retroativamente, o custo de chamadas que já aconteceram: o `costMicros` é carimbado na escrita justamente para isso não ser possível. O catálogo hoje: `AiModelPrice SELECT=true INSERT=false UPDATE=false DELETE=false` para o `zyma_app`; o `grant-admin-write.sql` concede ao `zyma_admin` o que o painel precisa, e UPDATE não está nessa lista.",
+      "indice_redundante_fica": "**O índice redundante de `AiModelPrice` FICA.** Decisão consciente, não descuido — quem o encontrar em auditoria futura não deve 'consertá-lo': a tabela é minúscula (uma linha por provider/model/vigência) e o custo de escrita do índice extra é irrelevante perto do custo de uma leitura de preço errada no caminho de toda chamada de IA.",
+      "erasure_roda_como_painel": "**A erasure da LGPD roda como PAINEL (`apps/admin`), não pelo runtime.** Registrada por inteiro em `P9`, com as quatro razões e o contraponto honesto (uma erasure escrita como job assíncrono moraria em `apps/web/app/api/worker/*`, que roda como `zyma_app`, e bateria no muro da B386). O que segue aberto é a política **por tabela**, não o onde."
+    }
   },
   "follow_ups_com_data": [
     {
