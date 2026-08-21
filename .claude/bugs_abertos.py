@@ -109,6 +109,7 @@ def parse_linhas(texto):
         celulas = _celulas(bruta)
         if len(celulas) < 8:
             continue
+        n_celulas = len(celulas)
 
         def pega(chave, padrao_posicional, default=""):
             if mapa and chave in mapa and mapa[chave] < len(celulas):
@@ -133,9 +134,36 @@ def parse_linhas(texto):
                 "modulo": pega("modulo", 3),
                 "spec": pega("spec", 4),
                 "status": status,
+                # Quantas células a linha REALMENTE tem — ver `desalinhadas`.
+                "n_celulas": n_celulas,
             }
         )
     return linhas
+
+
+def desalinhadas(linhas, esperado=9):
+    """Linhas cuja contagem de células foge do cabeçalho — e por que isso mata.
+
+    ☠️ B400. GFM exige `\\|` para um `|` literal dentro de uma célula.
+    `_celulas` já respeita o escape; o que faltava era alguém reparar quando ele
+    NÃO foi escrito. Sem escape, a linha ganha células e o texto do Status é
+    partido ao meio.
+
+    A mitigação antiga — *"Status é SEMPRE a última célula"* — cobre o caso em
+    que o pipe solto está ANTES do Status (a última célula continua sendo ele).
+    Ela FALHA quando o pipe solto está DENTRO do Status: aí a última célula é um
+    PEDAÇO do status, e a classificação vira sorte.
+
+    ⚠️ Medido em 21/08/2026 sobre 325 linhas: **14 desalinhadas**, e **duas
+    classificadas errado** — a B294 (`/correção|corrigi/`, um regex) e a B210,
+    ambas FECHADAS e contadas como ABERTAS. O rollup dizia 40 abertas onde havia
+    38. Este arquivo é gerado e tratado como autoritativo pelo AGENTS.md; um erro
+    silencioso aqui é pior que não ter o arquivo.
+
+    ⚠️ ISTO NÃO CONSERTA A LINHA — só a torna VISÍVEL. Trava que corrige sozinha
+    esconde o problema; o conserto é escrever `\\|` na fonte.
+    """
+    return [l for l in linhas if l.get("n_celulas") not in (None, esperado)]
 
 
 def _normaliza(status_cru):
@@ -228,6 +256,24 @@ def montar_relatorio(linhas, fonte):
                 "código — cobre o dono da vez.\n"
             )
             _tabela(partes, bloqueados, com_tipo)
+
+    tortas = desalinhadas(linhas)
+    if tortas:
+        partes.append("\n## ⚠️ Linhas com colunas DESALINHADAS (B400)\n")
+        partes.append(
+            "Um `|` literal dentro de uma célula sem o escape `\\\\|` parte a linha em "
+            "células a mais. Quando o pipe solto cai DENTRO do Status, a última "
+            "célula vira um PEDAÇO do status e a classificação abaixo é sorte — "
+            "foi assim que duas linhas FECHADAS apareceram como abertas.\n\n"
+            "⚠️ O conserto é na FONTE (`docs/BUGS.md`), escrevendo `\\\\|`. Este "
+            "aviso não conserta nada — ele só impede que o erro seja silencioso:\n"
+        )
+        for l in sorted(tortas, key=lambda x: x["num"]):
+            partes.append(
+                f"- **{l['id']}** — {l['n_celulas']} células (esperado 9) · "
+                f"lido como **{classificar(l['status'])}**"
+            )
+        partes.append("")
 
     estranhos = fora_do_vocabulario(linhas)
     if estranhos:
