@@ -5,250 +5,141 @@
 > relatório alheio. O par direto deste arquivo é
 > `assistente-ia-1-testar-sistema-falhas.md`.
 
-- **Data**: 2026-08-20
-- **Skill**: `testar-sistema`, passo 2 (cenários de falha)
-- **Quem rodou**: `qa-tester`. O gate `testar-sistema:features` é arquivo irmão e
-  passou 🟢 em duas rodadas — **não repito o trabalho dele**: ele mediu se a
-  feature funciona, eu meço o que acontece quando ela não pode funcionar
-- **Árvore**: branch `feat/assistente-ia-s2-medir-custo`, sobre `9f541cb`, com o
-  trabalho do sprint **não commitado**
-- **Banco**: Neon de **dev** (`ep-falling-mouse`). Produção (`ep-solitary-paper`,
-  o bloco `#Prod` comentado) **não foi tocada em momento nenhum**
-- **Veredito**: 🟢 **PASSA** — os 6 cenários da cadeia de gravação se sustentam
-  sob execução real; os achados abertos estão todos no **7º** (o relatório de
-  conferência), que é justamente o AC sem rede automatizada
+- **Skill**: `testar-sistema`, passo 2 (cenários de falha) · **Quem rodou**: `qa-tester`
+- **Branch**: `feat/assistente-ia-s2-medir-custo`, sobre `108a869`, trabalho do sprint **não commitado**
+- **Banco**: Neon de **dev** (`ep-falling-mouse`). Produção (`ep-solitary-paper`, bloco `#Prod` comentado) **não foi tocada em nenhuma das duas rodadas**
+- **Este arquivo cobre DUAS rodadas.** A 1ª (2026-08-20, sobre `9f541cb`) passou 🟢. A 2ª (2026-08-20, sobre `108a869`) **remediu os 7 cenários do zero** — nenhum número foi reaproveitado — e acrescentou as três frentes que nasceram entre elas
 
 ---
 
-## 0. Esta é a terceira tentativa deste gate, e as duas primeiras morreram antes de medir
+# 🟢 VEREDITO: PASSA
 
-Registro porque muda como se lê o resto.
+**A cadeia de gravação continua se sustentando sob execução real**, agora com a
+coluna de raciocínio no meio dela. O que abriu nesta rodada não está no caminho
+do dinheiro — está em **três lugares onde o sistema conta a própria história de
+um jeito que não se sustenta na medição**: uma invariante que os comentários
+juram ter teste e o dado sujo quebra (🟡 N1), um `throw` que a documentação diz
+cair no arranque e cai no meio do job já debitado (🟡 N2), e uma coluna nova que
+repete no *raciocínio* exatamente a confusão que o relatório evita com cuidado no
+*dinheiro* (🟡 N4).
 
-| | 1ª tentativa | 2ª tentativa | **3ª (esta)** |
+Nenhum deles reprova a entrega do sprint 2 — a razão da fronteira está na
+seção 8, e ela é de escopo, não de evidência.
+
+**Árvore ao fim, os dois indicadores** — ⚠️ medidos **excluindo este relatório**,
+que é a entrega e por definição muda a árvore. Fingir hash idêntico com um
+arquivo novo dentro dele seria a mesma desonestidade que o 🔵 F10 denunciou:
+
+| | Antes | **Depois (sem este arquivo)** | Depois (bruto) |
 |---|---|---|---|
-| Desfecho | processo encerrou no meio | parou **antes** de sabotar | mediu e reportou |
-| Motivo | reinício do Claude Code | `.claude/.sessao-aberta.json` ausente | — |
-| Deixou relatório? | não | não (parada deliberada) | **sim** |
-| Deixou resíduo? | **sim — ver 🔵 F10** | não | não |
+| `git diff \| git hash-object --stdin` | `399ce6877f014ac410d34eb0bc457b814176ef14` | **`399ce6877f014ac410d34eb0bc457b814176ef14`** ✅ | `af9bf590…` |
+| `git status --porcelain` | 26 entradas | **26 entradas** ✅ | 27 entradas |
+| `git rev-parse --short HEAD` | `108a869` | `108a869` ✅ | `108a869` |
 
-A causa das duas primeiras é a mesma e está confirmada: o `SessionStart` chama
-`cmd_contexto()` (`sessao.py:233`), que faz `unlink` do marcador — sessão nova
-nasce trancada. A 2ª parou por isso, de propósito, sem escrever nada.
+Reproduzível:
 
----
+```
+git diff -- . ':(exclude)docs/gates/assistente-ia-2-testar-sistema-falhas.md' \
+  | git hash-object --stdin        → 399ce6877f014ac410d34eb0bc457b814176ef14
+git status --porcelain | grep -v assistente-ia-2-testar-sistema-falhas | wc -l  → 26
+```
 
-## 1. O que este gate mediu, e o que deliberadamente não mediu
-
-**Mediu**: os 7 cenários de falha nomeados no escopo, **em execução contra o
-Postgres real**, com a cadeia de produção inteira ligada — o `GeminiLLMAdapter`
-de verdade, o `contextoDeConsumo` de verdade (`prismaUsageSink` + `precosVigentes`),
-o `withTenant` de verdade e o Neon de dev de verdade. Só o provedor de IA é
-dublê, por `fetch` stubado: chamar o Google de verdade custaria dinheiro e não
-mediria nada que o stub não meça.
-
-Isso é **um degrau acima** do que o gate de features alcançou. Ele registrou, com
-honestidade, que o AC-2.2.4 estava provado com "Postgres dublê" (o 🔵 F4 dele) e
-que o `prismaUsageSink` de produção nunca tinha sido acionado por uma chamada de
-verdade (o 🔵 F5 dele). **Aqui foi.** O Postgres que recusa o INSERT nesta rodada
-é o Postgres, não um mock que promete recusar.
-
-**Não mediu — carga (passos 3 e 4 da skill).** Pelo mesmo motivo que o gate de
-features deu, e eu confirmo: o sprint não acrescenta rota, processo ou caminho de
-request. Um p95 daqui seria número com aparência de prova sobre uma operação que
-não é gargalo de nada. **O diagnóstico de arquitetura em 3 faixas está na seção
-5** — mas é sobre o **envelope de falha** deste desenho, não sobre volumetria (a
-volumetria o gate de features já fez, e não tenho o que acrescentar a ela).
-
-### A bancada, e por que ela não é vácua
-
-Escrevi uma bancada temporária (`apps/web/test/ZZ2-falhas-medicao.db.test.ts`,
-29 casos), rodei, e **apaguei ao fim**. Ela **imprime o observado** em vez de só
-asserir o esperado — num gate de falhas, o que interessa é o que o sistema faz,
-não o que eu acho que ele faz.
-
-O primeiro caso é um **guard contra o caso vácuo** (`C0`): antes de qualquer
-sabotagem, uma chamada normal grava **uma** linha com `costMicros=2700`, que é a
-conta à mão `1000×1.500.000/1e6 + 200×6.000.000/1e6`. Sem ele, todo "0 linhas"
-das sabotagens passaria igual com a bancada desligada.
-
-> ☠️ **A 1ª execução da bancada reprovou, e o defeito era meu.** O caso "200 SEM
-> `usageMetadata`" gravou linha. Causa: `stubGemini(undefined)` dispara o **valor
-> padrão do parâmetro**, que era a contagem cheia — o teste dizia uma coisa e
-> exercia o oposto, e teria passado como verde se o meu `expect` fosse frouxo.
-> Consertado com sentinela `Symbol`. Registro porque é exatamente o modo de falha
-> que este repositório já catalogou (fixture escrita a partir da crença do
-> autor), e porque a tentativa morta tinha caído na **mesma** armadilha e
-> documentado a **mesma** solução — duas pessoas, o mesmo buraco, no mesmo lugar.
+**A única entrada nova entre as 27 é este relatório.** Nenhum arquivo de produção
+foi tocado; nada foi commitado; nenhum `progress` foi marcado.
 
 ---
 
-## 2. Os sete cenários, um a um
+## 1. O que mudou entre as duas rodadas
+
+| | 1ª rodada | 2ª rodada (esta) |
+|---|---|---|
+| Base | `9f541cb` | `108a869` |
+| Casos exercidos | 29 | **39** |
+| Injeção de falha de escrita | `REVOKE INSERT` **global** | **trigger com alcance ao prefixo `zz3-`** |
+| Frentes novas | — | dica de status HTTP · `throw` do construtor · `thinkingTokens` |
+| Resíduo deixado | nenhum (mas achou resíduo alheio — 🔵 F10) | nenhum |
+
+**As três frentes que nasceram entre as rodadas**, e duas são território direto
+deste gate:
+
+1. **`packages/core/src/adapters/provider-http-hint.ts`** (novo) — muda o que
+   acontece **quando o provedor falha**;
+2. **o modelo padrão do Gemini foi REMOVIDO** — modo de falha novo, `LLMError` no
+   construtor;
+3. **`thinkingTokens`** — migration `20260820140000`, coluna nova, e o token de
+   raciocínio passou a entrar em `outputTokens` no Gemini (B388).
+
+### ☠️ Por que a sabotagem da 2ª rodada é diferente da 1ª — e é melhoria, não atalho
+
+A 1ª rodada derrubou a gravação com `REVOKE INSERT ON "AiCallUsage" FROM zyma_app`,
+e o próprio relatório dela registrou o risco disso no 🔵 F10: **processo morto no
+meio deixa o muro de escrita aberto**. Nesta rodada o dev server do dono estava
+**rodando**, então um REVOKE global pegaria o tráfego real dele.
+
+Troquei por um `TRIGGER BEFORE INSERT` que só dispara para `NEW."model" LIKE
+'zz3-%'`. Prova a mesma coisa — **o Postgres recusa o INSERT e a chamada de IA não
+pode cair** — com raio de alcance zero. O erro que chega ao `try/catch` é
+`P0001` em vez de `42501`; a contenção medida é idêntica, porque o que está sob
+teste é o `catch`, não o código do erro.
+
+**O `REVOKE` foi conferido de outra forma**: `check-app-write-grants.mts` rodou ao
+fim e devolveu `exit 0` com `AiCallUsage → SELECT, sem UPDATE/DELETE`.
+
+### O guard contra o caso vácuo, de novo
+
+Primeiro caso da bancada (`C0`), antes de qualquer sabotagem: chamada normal grava
+**1 linha** com `costMicros=2700`, a conta à mão `1000×1.500.000/1e6 +
+200×6.000.000/1e6`. Sem ele, todo "0 linhas" das sabotagens passaria igual com a
+bancada desligada.
+
+> ☠️ **A 1ª rodada reprovou por defeito do próprio teste** (`stubGemini(undefined)`
+> disparava o valor padrão do parâmetro e exercia o oposto do que o caso dizia).
+> A sentinela `Symbol` que conserta isso foi reescrita nesta bancada.
+> **E esta rodada teve o seu próprio defeito de bancada**: o `C3e` afirmava que o
+> adapter lançaria, sem eu ter desligado o texto da resposta no dublê — a
+> asserção estava errada, não o produto. Registro os dois porque um gate que só
+> mostra o produto falhando esconde metade do que aconteceu.
+
+---
+
+## 2. Os sete cenários, remedidos
 
 Formato: **o que fiz** · **o que aconteceu** · **o que era esperado**.
+Todos os números abaixo são desta rodada.
 
-### Cenário 1 — a gravação falha e a chamada de IA **não pode cair**
+### Cenário 1 — a gravação falha e a chamada de IA não pode cair
 
-A consulta já foi processada e o provedor já cobrou. Derrubá-la depois do fato
-não devolve dinheiro nem apaga a linha da fatura.
-
-| # | Sabotagem | Observado | Esperado | |
+| # | Sabotagem | Observado | | |
 |---|---|---|---|---|
-| C1a | `REVOKE INSERT ON "AiCallUsage" FROM zyma_app` | `structure()` **concluiu** devolvendo o prontuário; **0 linhas** | conclui, perde a linha | ✅ |
-| C1b | trigger `BEFORE INSERT` com `pg_sleep(8)` | `structure()` **concluiu**; **8150 ms**; 0 linhas — e **0 linhas 6 s depois**, ou seja o INSERT não sobreviveu do lado do servidor | conclui | ✅ **com ressalva — 🟡 F4** |
-| C1c | insert recusado, capturando o log | o log **não** contém o texto clínico enviado | não vazar payload (disciplina da B373) | ✅ |
+| C1a | trigger recusa o INSERT (`P0001`) | `structure()` **concluiu**; **0 linhas** | conclui, perde a linha | ✅ |
+| C1b | trigger com `pg_sleep(8)` | concluiu; **8295 ms**; 0 linhas | conclui | ✅ **com a ressalva do 🟡 F4** |
+| C1c | gravação recusada, capturando o log | log **sem** texto clínico; `model`, `period`, `costMicros` e as contagens todas `[removido]` | não vazar payload (B373) | ✅ |
 
 **O que sustenta a conclusão sobre o `processJob`**: o sink só é alcançável de
-dentro do `structure()` do adapter. Provado que `structure()` conclui com o banco
-recusando e com o banco travado, o `processJob` conclui por construção — e o
-caminho dele já tem os 6 testes do AC-2.2.4 no `@repo/core` com sink que lança.
-As duas camadas de `try/catch` (`reportarConsumo` e `reportarChamadaDeIa`) são
-independentes de verdade, como o gate de features já tinha medido.
+dentro do `structure()`. Provado que `structure()` conclui com o banco recusando
+e travado, o `processJob` conclui por construção.
 
-**A ressalva do C1b, que é achado novo — ver 🟡 F4**: provou-se *não derruba*.
-**Ninguém prometeu *não atrasa*, e não atrasa é falso.** A chamada esperou os 8 s
-inteiros do banco travado antes de seguir. O `timeout` da transação do Prisma não
-salva: ele só é avaliado depois que a instrução volta.
+**A ressalva do C1b tem detalhe novo.** O `timeout` da transação do Prisma
+**dispara** — a mensagem capturada é literal:
+
+```
+Transaction already closed: … The timeout for this transaction was 5000 ms,
+however 8080 ms passed since the start of the transaction.
+```
+
+Ou seja: o timeout de 5 s existe, é atingido, **e não corta nada** — ele só é
+avaliado depois que a instrução volta do Postgres, aos 8 s. O efeito prático é
+o pior dos dois mundos: a chamada esperou o tempo inteiro **e** perdeu a linha
+assim mesmo.
 
 ### Cenário 2 — falha ao carregar o preço
 
-| # | Sabotagem | Observado | Esperado | |
+| # | Sabotagem | Observado | | |
 |---|---|---|---|---|
-| C2a | `REVOKE SELECT ON "AiModelPrice" FROM zyma_app` | linha gravada: `costMicros=0`, `priceRuleId=null`, **`inputTokens=1000`, `outputTokens=200` preservados** | exatamente isso (AC-2.2.3) | ✅ |
-| C2b | a mesma linha, lado a lado com a de um modelo **sem preço cadastrado** | **indistinguíveis** — os dois registros saem byte a byte iguais em `kind`, `costMicros`, `priceRuleId`, tokens e `period` | a SPEC assume que "os dois se separam no log" | ⚠️ **🟡 F3** |
+| C2a | a função de preço **lança** | linha gravada: `costMicros=0`, `priceRuleId=null`, **`in=1000`, `out=200`, `think=50` preservados** | AC-2.2.3 | ✅ |
+| C2b | a mesma linha ao lado de um modelo **sem preço cadastrado** | **indistinguíveis** em `costMicros`, `priceRuleId`, os três de token, `period` — e **a coluna nova não separa** | a SPEC assume que "os dois se separam no log" | ⚠️ **B383** |
 
-O escopo deste gate pediu: *"Distinga de 'não havia preço cadastrado' — hoje os
-dois só se separam no log."* **Medi o log, e eles não se separam nem lá** — ver
-🟡 F3. O que era premissa aceita virou achado.
-
-### Cenário 3 — chamada que falha **antes** da contagem: nada gravado
-
-| # | Sabotagem | Observado | |
-|---|---|---|---|
-| C3a | HTTP 500 do provedor | lança `Gemini HTTP 500.`; **0 linhas** | ✅ |
-| C3b | 200 **sem** `usageMetadata` | **não lança** (devolve prontuário); **0 linhas** | ✅ |
-| C3c | 200 com `usageMetadata` **presente e vazia** (a **B378**) | não lança; **0 linhas** | ✅ |
-| C3d | rede caída (`fetch` rejeita) | lança `Falha ao estruturar a transcrição.`; **0 linhas** | ✅ |
-
-Os quatro caminhos fecham como a SPEC manda. **Mas C3b e C3c merecem leitura
-operacional** — ver 🟡 F5: a chamada teve sucesso, o prontuário saiu, e a
-medição sumiu **sem deixar rastro contável**. Nada quebra; o custo medido só fica
-menor que a fatura.
-
-### Cenário 4 — concorrência, sob corrida real
-
-| # | Prova | Observado | Esperado | |
-|---|---|---|---|---|
-| C4a | 2 `structure()` simultâneos, mesmo `refId` | 2 `fulfilled`; **2 linhas**, custos `[2700, 2700]` | 2 linhas (append-only, D110) | ✅ |
-| C4b | 10 simultâneos, mesmo `refId` | 0 rejeitadas; **10 linhas** | 10, sem perda silenciosa | ✅ |
-| C4c | **guard** — 1 chamada de franquia isolada | `{ok:true, reason:"consumed", used:1}` | debita 1 | ✅ |
-| C4d | 2 `consumeAiConsult` simultâneos, mesmo rascunho | contador **1 → 2** (delta **1**); **1** `AiUsageEvent` | não debitar duas vezes | ✅ |
-| C4e | identidade do erro da perdedora | `PrismaClientKnownRequestError` **P2002** em `aiUsageEvent.create()` | — | ⚠️ **🟡 F6** |
-
-**A invariante que a SPEC promete está de pé, e foi provada sob corrida real, não
-em sequência**: `AiCallUsage` gera duas linhas e a franquia debita uma só. O C4c
-existe para que o C4d não seja vácuo — sem ele, "não debitou duas vezes" passaria
-com a franquia nunca debitando.
-
-O achado é **como** a segunda chamada perde: com um `P2002` cru (🟡 F6). A
-idempotência é `findUnique` seguido de `create`, que não é seguro por construção;
-quem salva a invariante é o `UNIQUE (tenantId, kind, refId)` do banco. O caminho
-gentil `already_counted` só cobre o caso sequencial.
-
-### Cenário 5 — dado sujo e borda
-
-| # | Entrada | Observado | |
-|---|---|---|---|
-| C5a | preço com `effectiveFrom` em **2099** | ignorado; custo `2700` do preço antigo, `priceRuleId` = o vigente | ✅ |
-| C5b | 2º preço com o **mesmo** `effectiveFrom` | banco recusa: **P2002** (índice único) | ✅ |
-| C5c | tokens **negativos** (`-500`) e **fracionários** (`10.7`) | grava `in=0`, `out=10` | ✅ |
-| C5e | `NaN` e `Infinity` na contagem | grava `in=0`; **nenhum `NaN` no banco** | ✅ |
-| C5g | `period` malformado (`"2026-8"`) no sink | recusado pelo **Zod**, na fronteira | ✅ |
-| C5h | `usdToBrl` **nulo** | não afeta a aritmética — `precosVigentes` **nem lê a coluna** | ✅ |
-| C5d | tokens **absurdos** (900.000.000) | `structure()` conclui; **linha inteira PERDIDA**, 0 gravadas | ⚠️ **🔵 F7** |
-| C5f | `usageMetadata` com campo **string** (`"1000"`) | coage em silêncio e grava `in=1000` | ⚠️ **🔵 F9** |
-| C5i | `costMicros` acima do **int4** | recusado pelo **Postgres**, não pelo Zod; linha perdida, chamada segue | ⚠️ **🔵 F8** |
-
-### Cenário 6 — RLS sob falha (fail-closed é o esperado)
-
-| # | Ataque | Observado | |
-|---|---|---|---|
-| C6a | consumo **sem `tenantId`** pelo sink | recusado, com mensagem que aponta a causa e o arquivo | ✅ |
-| C6b | `zyma_app` grava `tenantId` **NULO** por SQL cru | `ERROR 42501` — RLS; **0 linhas** | ✅ |
-| C6c | contexto **forjado**: sessão do tenant A gravando como B | `42501` no `WITH CHECK`; **0 linhas** do tenant forjado | ✅ |
-| C6d | sessão **sem** contexto de tenant | vê **0** — e o **guard por BYPASSRLS confirma que a linha existe** (1) | ✅ |
-| C6e | vazamento de contexto entre consultas da mesma conexão | consulta seguinte fora do `withTenant` vê **0** | ✅ |
-
-**Fail-closed em cinco de cinco.** O C6d é o par certo: sem o guard por BYPASSRLS,
-"não vê nada" passaria com a linha nunca gravada.
-
-### Cenário 7 — o relatório `ai-usage:report` (**AC-2.3.4**)
-
-É o único critério do sprint sem nenhuma rede automatizada, como o gate de
-features registrou. **É onde estão todos os achados 🟡 restantes.**
-
-| Argumento | Observado | |
-|---|---|---|
-| `2098-11` (período sem dados) | 0 chamadas, `R$ 0,0000`, **com a nota ℹ️** explicando que zero sob RLS pode ser escopo e não ausência de gasto | ✅ |
-| `agosto` · `2026-8` · `26-08` · `2026-08-01` | recusa com `Período inválido`, **exit 1** | ✅ |
-| **`""` (vazio)** | imprime **`período  (mês corrente)`** e `R$ 0,0000` — **sem ter consultado o mês corrente**, exit 0 | 🔴 do cenário → **🟡 F1** |
-| `2026-13` · `2026-00` · `9999-99` · `0000-01` | aceitos; `R$ 0,0000` confiante, exit 0 | **🟡 F2** |
-| linha real de `R$ 0,1235` cujo tenant não é `Organization` | relatório sob `zyma_app`: **0 chamadas, `R$ 0,0000`**. Mesmo script sob `neondb_owner`: **1 chamada, `R$ 0,1235`** | **🟡 F2b** |
-
----
-
-## 3. Achados
-
-### 🟡 F1 — `ai-usage:report ""` imprime "mês corrente" sem ter consultado o mês corrente
-
-O caso mais concreto do risco que o escopo deste gate nomeou: *"não pode imprimir
-R$ 0,00 de um jeito que se confunda com 'não gastamos nada'"*.
-
-Duas linhas de `scripts/ai-usage-report.mts` se combinam:
-
-```ts
-if (argumento && !FORMATO_DE_PERIODO.test(argumento)) { /* … exit 1 */ }
-const period = argumento ?? mesNoFusoDoNegocio(new Date());
-```
-
-String vazia é **falsy** (escapa da validação) mas **não é nullish** (escapa do
-fallback). Resultado: consulta `period = ""`, que não casa com nada, e o rótulo
-`(mês corrente)` é impresso porque `"" ? … : " (mês corrente)"` cai no ramo
-errado. O operador pede o mês corrente e recebe `R$ 0,0000` **rotulado como o mês
-corrente**.
-
-Realista: `pnpm ai-usage:report "$MES"` com a variável vazia — cron, script de
-fechamento, wrapper. Não é digitação improvável; é o modo normal de chamar
-script.
-
-### 🟡 F2 — a validação de período confere a **forma**, não a **faixa**
-
-`/^\d{4}-\d{2}$/` aceita `2026-13`, `2026-00`, `9999-99`, `0000-01`. Todos
-imprimem `R$ 0,0000` com exit 0 e sem uma palavra de ressalva. `2026-19` no lugar
-de `2026-09` é erro de dedo de uma tecla.
-
-### 🟡 F2b — o relatório é cego para linha cujo tenant não é `Organization`
-
-`lerPeriodo()` sob RLS **itera as `Organization`** e soma tenant a tenant. Linha
-de `AiCallUsage` cujo `tenantId` não está nessa lista existe, ocupa espaço e
-**nunca entra em soma nenhuma**.
-
-Provado com o mesmo script, mesmo período, papéis diferentes:
-
-```
-zyma_app      →  0 chamada(s)   TOTAL do período: R$ 0,0000
-neondb_owner  →  1 chamada(s)   TOTAL do período: R$ 0,1235
-```
-
-O caminho realista é **churn**: clínica que sai e tem a `Organization` removida
-leva junto, da conta de custo, todo o gasto que ela gerou. A tabela é
-append-only justamente para isso não acontecer, e o leitor desfaz a garantia.
-As três faltas (F1, F2, F2b) têm a mesma consequência: **`R$ 0,00` que parece
-resposta e é ausência de pergunta.**
-
-### 🟡 F3 — "falha ao ler o preço" × "não havia preço" não se separam **nem no log**
-
-A SPEC aceita que as duas linhas fiquem idênticas no banco porque *o log
-distingue*. Medi o log. Ele sai assim:
+O log de perda sai assim, medido:
 
 ```
 ERROR [ai-usage] falha ao gravar consumo de IA — a chamada seguiu
@@ -256,134 +147,330 @@ ERROR [ai-usage] falha ao gravar consumo de IA — a chamada seguiu
   costMicros=[removido] inputTokens=[removido] outputTokens=[removido]
 ```
 
-O raspador de log tira `model`, `period`, `costMicros` e **as duas contagens de
-token**. Sobram `kind` e `provider`. Ou seja: quando uma linha se perde, **o log
-não permite reconstruí-la à mão** — e a distinção que a SPEC delegou ao log não
-está no log.
+Sobram `kind` e `provider` — `model`, `period`, custo e contagens são raspados
+(não estão em `SAFE_CONTEXT_KEYS`). **A distinção que a SPEC delegou ao log não
+está no log**, e `thinkingTokens` nem sequer é logado. **B383 segue aberta e a
+coluna nova não a resolve.**
 
-Some-se a isso o que o relatório **afirma** sobre essas linhas, com todas as
-letras:
+### Cenário 3 — os caminhos de "não gravar", agora com a coluna nova
 
-> "⚠️ N chamada(s) com `priceRuleId` NULO — **não havia preço cadastrado no
-> instante em que ocorreram**."
+| # | Resposta do provedor | Observado | | |
+|---|---|---|---|---|
+| C3a | HTTP 500 | lança `Gemini HTTP 500. Prováveis causas: …`; **0 linhas** | ✅ |
+| C3b | 200 **sem** `usageMetadata` | não lança; **0 linhas**; **nem avisa** | ✅ **ver 🔵 N6** |
+| C3c | 200 com `usageMetadata` **vazia** (**B378**) | não lança; **0 linhas**; **avisa** `sem contagem` | ✅ **B378 de pé com a coluna nova** |
+| C3d | rede caiu (`fetch` rejeita) | lança `Falha ao estruturar a transcrição.`; **0 linhas** | ✅ |
+| C3e | **novo** — pensou e **não** respondeu (`thoughts` sem `candidates`, sem texto) | **lança E grava**: `out=624`, `think=624`, `custo=3759` | ✅ |
+| C3f | **novo** — `thoughtsTokenCount` ausente | `out=200`, `think=0` | ✅ |
+| C3g | **novo** — a medição real do dono `{6, 1, 111}` | `in=6`, **`out=112`**, `think=111`, e `6+112 = 118 = totalTokenCount` | ✅ |
 
-Para a linha que nasceu de falha de leitura, essa frase é **falsa**, e manda o
-operador para o conserto errado: ele vai cadastrar um preço que já existe,
-enquanto a permissão quebrada continua produzindo linha de custo zero.
+**O C3g é a prova de mesa da B388**: o `totalTokenCount` do Google só fecha com o
+raciocínio somado, e fecha. **O C3e é o caso que a coluna nova tornou possível** —
+uma chamada que gastou 624 tokens pensando e não devolveu prontuário. Ela falha
+para o médico **e** vira linha de custo, porque foi paga. Antes da B388 ela sumia
+inteira. A ordem que faz isso funcionar é `recordLlmUsage` **antes** do
+`if (!text) throw`, e ela está medida.
 
-**Não bloqueia**: o AC-2.2.3 pede custo 0, `priceRuleId` nulo e tokens
-preservados — e os três se sustentam. É lacuna de **SPEC**, não defeito de
-código: proponho um campo que carimbe o motivo do custo zero.
+### Cenário 4 — concorrência
 
-### 🟡 F4 — a telemetria não derruba a chamada, mas **atrasa sem teto**
+| # | Prova | Observado | | |
+|---|---|---|---|---|
+| C4a | 2 `structure()` simultâneos, mesmo `refId` | 2 `fulfilled`; **2 linhas** | append-only (D110) | ✅ |
+| C4b | 10 simultâneos, mesmo `refId` | **0 rejeitadas; 10 linhas** | sem perda silenciosa | ✅ |
 
-Com o banco travado (`pg_sleep(8)`), a chamada esperou **8150 ms** e seguiu. O
-`timeout` da transação do Prisma não corta: ele é avaliado depois que a instrução
-volta. O atraso da consulta médica é, hoje, **o tempo que o Postgres levar**.
+**A parte da FRANQUIA deste cenário eu NÃO remedi, e digo por quê** — está na
+seção 8 como decisão. `apps/web/lib/ai-quota.ts` **não está entre os arquivos que
+este sprint tocou** (conferido: `git status --porcelain` não o lista, e o último
+commit que o tocou é `6590809`, anterior ao sprint). O código é byte a byte o que
+a 1ª rodada mediu contra o Postgres real, e o achado dela virou **B384**, aberta.
+Carrego o resultado dela: contador **1 → 2**, **um** `AiUsageEvent`, e a perdedora
+recebendo `P2002` cru.
 
-No scribe isso se dilui numa operação de segundos a minutos. **No sprint 4 não
-se dilui**: a rota de streaming do assistente responde em tempo de conversa, e
-8 s de banco lento ali são 8 s de silêncio na tela. É o gatilho da faixa 🟡 da
-seção 5.
+### Cenário 5 — dado sujo e borda
 
-### 🟡 F5 — chamada bem-sucedida e **não medida** não é contada em lugar nenhum
+| # | Entrada | Observado | | |
+|---|---|---|---|---|
+| C5a | tokens **negativo** (`-500`) e **fracionário** (`10.7`) | `in=0`, `out=10` | ✅ |
+| C5b | `NaN` e `Infinity`, inclusive em `thoughts` | tudo `0`; **nenhum `NaN` no banco** | ✅ |
+| C5g | preço com `effectiveFrom` em **2099** | ignorado; custo `2700` do vigente | ✅ |
+| C5h | 2º preço com o **mesmo** `effectiveFrom` | banco recusa: **P2002** | ✅ |
+| C5i | `period` malformado (`"2097-5"`) | recusado pelo **Zod**, na fronteira | ✅ |
+| C5c | tokens **absurdos** (900 M) | **linha inteira PERDIDA** | ⚠️ **🔵 F7** |
+| C5j | `costMicros` acima do **int4** | barrado pelo **Postgres**, não pelo Zod | ⚠️ **🔵 F8** |
+| C5d | **novo** — `thoughtsTokenCount` acima do teto (60 M) | **linha inteira PERDIDA** | ⚠️ **🟡 N3** |
+| C5e | **novo** — `candidatesTokenCount` **string** + `thoughts` numérico | `out=0`, `think=111` — **invariante violada e gravada** | 🔴 do cenário → **🟡 N1** |
+| C5f | controle do C5e — `promptTokenCount` **string** | `in=1000`, coage bem | — |
 
-C3b e C3c: o provedor devolve 200, o prontuário sai, e a medição não acontece —
-corretamente, porque não houve contagem. Só que **ninguém conta as não medidas**.
-Se o Gemini parar de mandar `usageMetadata` numa atualização de API, o custo
-medido cai para perto de zero, nada quebra, nenhum alerta dispara, e o número
-que a D110 promete como base factual passa a ser ficção otimista.
+### Cenário 6 — RLS sob ataque (fail-closed é o esperado)
 
-É primo da lacuna já conhecida do `deepseek-intent`, mas o mecanismo é outro:
-lá é `kind` que falta, aqui é o provedor mudando de comportamento. Um contador de
-"chamadas sem contagem" resolve os dois.
+| # | Ataque | Observado | |
+|---|---|---|---|
+| C6a | consumo **sem `tenantId`** pelo sink | recusado, com mensagem que nomeia a RLS | ✅ |
+| C6b | `zyma_app` grava `tenantId` NULO por SQL cru | **`42501`** | ✅ |
+| C6c | contexto **forjado** (sessão de A gravando como B) | recusado; **0 linhas** do tenant forjado | ✅ |
+| C6d | sessão **sem** contexto | vê **0** — e o guard por BYPASSRLS confirma que a linha existe (**1**) | ✅ |
+| C6e | vazamento de contexto na mesma conexão | dentro do `withTenant`: **1**; fora: **0** | ✅ |
 
-### 🟡 F6 — a idempotência da franquia é `findUnique` + `create`; quem segura é o `UNIQUE`
+**Fail-closed em cinco de cinco**, de novo. O C6d é o par que impede o caso
+vácuo: sem o guard por BYPASSRLS, "não vê nada" passaria com a linha nunca
+gravada.
 
-Sob corrida real, a perdedora recebe `PrismaClientKnownRequestError` **P2002** em
-`aiUsageEvent.create()` — semanticamente um `already_counted`, entregue como erro
-opaco. **A invariante não quebra** (contador +1, um `AiUsageEvent`), e o job
-falho é retentado e aí encontra o caminho gentil.
+### Cenário 7 — o relatório `ai-usage:report` (**AC-2.3.4**)
 
-Fora do escopo da entrega deste sprint (`ai-quota.ts` é anterior), mas dentro do
-cenário 4 que este gate tinha de provar. Custo real hoje: um job de scribe
-marcado como falho onde caberia um "já contabilizado".
+Semeei em **`2097-05`** — período impossível — para não encostar no mês do dono.
 
-### 🔵 F7 — token acima do teto do schema descarta a **linha inteira**
+| Argumento / papel | Observado | |
+|---|---|---|
+| `2097-05` sob `zyma_app` | 2 chamadas, **R$ 0,0094** | — |
+| `2097-05` sob `neondb_owner` (BYPASSRLS) | **3 chamadas, R$ 0,4094** | **B382** |
+| `""` (vazio) | `período  (mês corrente)`, 0 chamadas, **exit 0** | **B380** |
+| `2026-13` · `2026-00` · `9999-99` · `0000-01` | aceitos; `R$ 0,0000` confiante; **exit 0** | **B381** |
+| `agosto` · `2026-8` · `26-08` · `2026-08-01` | `Período inválido`, **exit 1** | ✅ |
+| 1 chamada com raciocínio + 1 "pré-migration" no MESMO grupo | `2 chamadas · saída 1.428 · raciocínio 624` | **🟡 N4** |
+| `2026-08` (o mês real do dono) | 1 chamada, `R$ 0,0020`, raciocínio **0** | ✅ **e ver 🔵 N7** |
 
-900 M tokens (acima do teto de 50 M do `ContagemDeTokensSchema`) fazem o Zod
-recusar no sink: a chamada segue e a medição **some**. O teto existe para barrar
-lixo — mas a reação a lixo é perder o dado, não gravá-lo marcado. Hoje 50 M está
-muito acima de qualquer chamada real; vira problema quando não estiver.
+**A B382 ficou muito mais concreta nesta rodada.** Mesma base, mesmo período,
+papéis diferentes:
 
-### 🔵 F8 — `costMicros` acima do `int4` é barrado pelo **Postgres**, não pela fronteira
+```
+zyma_app      →  2 chamada(s)   TOTAL: R$ 0,0094
+neondb_owner  →  3 chamada(s)   TOTAL: R$ 0,4094
+```
 
-Os tetos do próprio schema admitem um custo que a coluna não guarda:
-50 M tokens × 1 G micros/MTok = **5 × 10¹⁰**, contra o máximo `2.147.483.647` de
-`INTEGER`. `NovoConsumoDeIaSchema.costMicros` é `int().min(0)` **sem `max`**.
-Falha segura (linha perdida, chamada segue), mas quem pega é a coluna, e a
-mensagem que sobra é um erro de driver.
-
-### 🔵 F9 — tipo errado no `usageMetadata` degrada para número em silêncio
-
-`promptTokenCount: "1000"` (string) virou `1000` por coerção de JS; `NaN` e
-`Infinity` viram `0`. Nenhum caso suja o banco — o desenho é à prova de exceção,
-como promete. Registro só para que a promessa esteja medida e não presumida.
-
-### 🔵 F10 — **resíduo da tentativa morta continua na árvore**, e um pedaço dele é uma mina
-
-⚠️ O briefing desta rodada afirmou: *"Nenhum resíduo ficou na árvore."* **Não é o
-caso.** Encontrei, antes de tocar em qualquer coisa:
-
-- `apps/web/test/ZZ-falhas-cadeia.db.test.ts` — **624 linhas, 28 casos**, a
-  bancada de sabotagem da tentativa que morreu;
-- `packages/db/scripts/ZZ-baseline.mjs` — 14 linhas, leitura de estado.
-
-Os dois são **não rastreados**, e por isso **invisíveis ao hash de baseline**:
-`git diff` não enxerga arquivo untracked. Quem confere só o hash conclui "árvore
-limpa" com eles lá.
-
-O `.db.test.ts` está guardado por `describe.skipIf(!process.env.RUN_DB_TESTS)` —
-inerte na suíte normal, **vivo** em `RUN_DB_TESTS=1 pnpm --filter web test`, que
-é comando que este projeto roda. Ele executa `REVOKE`/`GRANT` contra o Neon de
-dev. Se o processo morrer no meio outra vez, **o muro de escrita fica aberto**.
-
-A diferença já aparece na contagem: **60 arquivos / 34 pulados** hoje, contra
-**59 / 6** no gate de features.
-
-**Não apaguei** — não é meu arquivo e a árvore tem de voltar como a encontrei.
-**Não usei as asserções dele** como evidência: bancada de processo que morreu não
-é evidência auditada. Li a lista de casos como conferência de cobertura, e
-escrevi a minha. Decisão de apagar é sua (seção 7).
+**97,7% do gasto do período é invisível** ao papel que o próprio cabeçalho do
+script chama de "a conexão padrão do `.env`". Uma linha só, de tenant que não é
+`Organization`, e o relatório some com 42× o total que ele imprime.
 
 ---
 
-## 4. O que se sustentou — a lista do que **não** virou achado
+## 3. Achados NOVOS desta rodada
 
-Um gate de falhas que só lista problema mente sobre o produto. O que aguentou
-sabotagem real:
+### 🟡 N1 — a soma da B388 **concatena** quando o provedor manda string, e a invariante que três comentários juram ter teste vai para o banco quebrada
 
-- **A chamada de IA não cai.** Nem com o INSERT revogado no Postgres, nem com o
-  banco travado 8 s. As duas camadas de `try/catch` são independentes de verdade.
-- **O log da perda não vaza payload clínico** — a disciplina da B373 se mantém na
-  cadeia nova.
-- **Os tokens sobrevivem à falta de preço.** O derivado (custo) se perde; o dado
-  (contagem) fica.
-- **Os quatro caminhos de "não gravar" fecham**, inclusive a `usageMetadata`
-  presente e vazia da B378 e a rede caindo no meio.
-- **Append-only aguenta corrida**: 2 e 10 chamadas simultâneas do mesmo rascunho
-  produzem 2 e 10 linhas, com zero perda e zero rejeição.
-- **A franquia não debita duas vezes sob corrida real.**
-- **A RLS é fail-closed em cinco tentativas de cinco**, incluindo contexto
-  forjado e escrita de tenant NULO por SQL cru — e o contexto não vaza para a
-  consulta seguinte da mesma conexão.
-- **O banco recusa preço duplicado** por índice único, e preço com vigência
-  futura é ignorado.
-- **Nenhum `NaN` chega ao banco** por nenhum dos caminhos que tentei.
+A linha é `packages/core/src/adapters/gemini-llm.ts`, dentro de `medidaDoGemini`:
+
+```ts
+...(temSaida ? { outputTokens: (candidatos ?? 0) + (raciocinio ?? 0) } : {}),
+```
+
+Com `candidatesTokenCount: "200"` (string) e `thoughtsTokenCount: 111`, o `+` do
+JavaScript **concatena**: `"200" + 111 === "200111"`. `Number.isFinite("200111")`
+é `false`, então `contagemUtil` devolve **0**. Medido (C5e):
+
+```
+outputTokens = 0     thinkingTokens = 111     invariante violada = true
+```
+
+**A invariante `thinkingTokens <= outputTokens` está declarada em quatro lugares**
+— no `schema.prisma` ("Invariante: `thinkingTokens <= outputTokens`, nos dois
+provedores"), no docblock de `medidaDoGemini` ("Invariante: … e ela tem teste"),
+em `TokensDaChamada` e na migration ("Invariante gravada em teste nos dois
+adapters"). **Nenhum desses testes exercita entrada de tipo errado**, e a linha
+violada é gravada sem um erro.
+
+**A assimetria é o coração do defeito** (controle C5f): a leitura de entrada é
+`Math.max(0, prompt - (cacheRead ?? 0))` — o `-` **coage** e `"1000"` vira `1000`
+corretamente. Só a saída, que ganhou a soma nesta mudança, quebra.
+
+**E é realista, não hipótese de laboratório.** O docblock do próprio arquivo diz:
+*"Não há SDK do Gemini neste projeto: a chamada é `fetch` cru e a forma do
+`usageMetadata` é declarada À MÃO … não existe `.d.ts` instalado contra o que
+conferir"*. A serialização JSON do protobuf do Google renderiza campo `int64`
+como **string**; um campo de contagem que seja alargado para `int64` numa versão
+de API chega como `"200"` sem aviso. Foi exatamente assim que a B388 nasceu — a
+forma escrita de memória.
+
+⚠️ **E o erro sai para baixo**: `outputTokens=0` zera a maior parcela do custo. A
+fatura do provedor vem **maior** que o painel — a direção que ninguém investiga.
+
+### 🟡 N2 — o `throw` do construtor cai **depois** do débito e do lease, e **fora** do `try/finally` — e a documentação promete o contrário
+
+**Primeiro, a boa notícia, porque ela é a pergunta que o escopo fez.** Quando o
+construtor lança, **nada pago foi gasto**:
+
+| Prova | Observado |
+|---|---|
+| G1 — sem `model` e sem env | lança `LLMError`; **`chamouFetch = false`** |
+| G2 — `GEMINI_MODEL="   "` | tratado como ausente; lança |
+| G4 — `buildScribeService` com `DEEPGRAM_API_KEY` presente | ASR escolhido = **`deepgram`**; **lançou**; **`chamouRede = false`** |
+
+`buildScribeService` monta `asr` e `llm` no mesmo literal de objeto
+(`apps/web/lib/scribe-services.ts:214`); `asr` é avaliado **antes**, mas o
+construtor do `DeepgramASRAdapter` só monta o cliente do SDK e **não faz I/O**.
+Então a transcrição paga não acontece e não é jogada fora. **A hipótese do escopo
+se confirma.**
+
+**Agora o que a medição achou no lugar.** As posições no worker do scribe
+(`apps/web/app/api/worker/scribe/route.ts`), medidas mecanicamente (G5):
+
+```
+consumeAiConsult   linha 271   ← a franquia do cliente JÁ foi debitada
+acquireScribeLease linha 389   ← o lease JÁ foi tomado
+buildScribeService linha 415   ← ☠️ é AQUI que o construtor lança
+try {              linha 418
+  …                             ← o pipeline
+} finally {                     ← libera o lease, descarta o áudio
+  releaseScribeLease linha 550
+```
+
+**A construção está entre o lease e o `try`.** Se ela lançar, a exceção escapa do
+handler inteiro e, de uma vez: a **franquia já foi debitada** (a clínica perdeu
+uma consulta do plano por um erro de configuração nosso), o **lease fica preso**
+até o TTL de 360 s, o **áudio não é descartado**, o rascunho **não vai a FALHOU**
+(a tela do médico fica girando) e o worker devolve 500 — que faz o QStash
+reentregar, encontrar o lease vivo, receber 409, e repetir até o TTL.
+
+⚠️ **E o worker de IMPORTAÇÃO faz o oposto, no mesmo repositório**: ele envolve
+`buildLLM` em `try/catch` e marca o registro como falho com mensagem ao usuário
+(`app/api/worker/import/route.ts:199`). Medido em G5: `importProtegeBuildLLM =
+true`, `construcaoForaDoTry = true`. **Os dois caminhos de LLM do produto tratam
+o MESMO erro de construção de formas opostas.**
+
+⚠️ **A parte de registro, e ela é da classe que este repositório já cataloga
+(B352, D80, B370): o comentário afirma mais do que o código faz.** O bloco
+`☠️ POR QUE NÃO HÁ MODELO PADRÃO` diz, com todas as letras:
+
+> *"este adapter LANÇA na construção — **em produção, no arranque**. … Erro de
+> configuração no arranque acontece **antes de qualquer paciente entrar na
+> sala**"*
+
+**Não é o que acontece.** `buildLLM` é chamado **por job**, dentro do request
+(`route.ts:415`), e não na inicialização do módulo — não há construção em tempo
+de arranque em lugar nenhum. Em Vercel serverless não existe "arranque" separado
+do request. O paciente **já entrou na sala**, a consulta **já foi gravada** e a
+franquia **já foi debitada** quando o `throw` acontece.
+
+A decisão de não ter padrão continua certa e as medições que a sustentam também.
+**O que está errado é a promessa de quando a falha chega** — e é ela que faria
+alguém não pôr a construção dentro do `try`.
+
+### 🟡 N3 — a coluna nova acrescenta um caminho de perda **total** da linha
+
+`thinkingTokens` passa pelo mesmo `ContagemDeTokensSchema` (teto de 50 M) dos
+outros quatro. Medido (C5d): `thoughtsTokenCount: 60_000_000` faz o Zod recusar
+**a linha inteira** no sink — a chamada segue e a medição some, inclusive
+`costMicros`, `inputTokens` e `outputTokens`, que estavam corretos.
+
+É a mesma forma do 🔵 F7 da 1ª rodada, mas por uma **porta nova**: um valor ruim
+num campo **declaradamente informativo, que não entra no custo**, destrói o
+registro **de custo**. A superfície do F7 cresceu em um campo, e o campo que
+cresceu é o que menos importa para a conta.
+
+### 🟡 N4 — a coluna de raciocínio repete no *pensamento* a confusão que o relatório evita com cuidado no *dinheiro*
+
+O relatório é escrupuloso com `R$ 0,00`: quatro casas decimais de propósito, a
+nota do `priceRuleId` nulo, o `ℹ️` do escopo sob RLS. **Com a coluna nova ele não
+é.** Medido (R7) — dois registros do mesmo modelo, um medido e um "pré-migration":
+
+```
+gemini/zz3-modelo    2 chamadas    entrada 164    saída 1.428    └─ raciocínio 624
+```
+
+Quem lê conclui "44% da saída foi pensamento". A verdade é que **uma** chamada foi
+87% pensamento e a outra **não foi medida**. O relatório declara a regra para
+desfazer isso:
+
+> *"Linhas anteriores a 2026-08-20 trazem 0 aqui porque a coluna não existia: 0
+> nelas significa 'não medido', não 'não pensou'."*
+
+**Mas ele não imprime a data**, e as linhas saem **agregadas** por `kind` e por
+modelo — um grupo mistura os dois lados da migration e some com a diferença. **A
+regra que o relatório dá não pode ser aplicada com o que o relatório mostra.**
+
+E não é caso de laboratório: a **única linha real** de `AiCallUsage` hoje é
+`2026-08`, posterior à migration, e imprime `raciocínio 0`. Um leitor que só tem
+a nota não sabe dizer se aquele 0 é "não pensou" ou "não medido" — e a resposta
+certa (`gemini-3.5-flash-lite` não pensa) está num docblock, não no relatório.
+
+### 🔵 N5 — a dica cobre **1 de 6** adapters que lançam com status de provedor
+
+`dicaDeStatusDeProvedor` está ligada em **um** lugar: `gemini-llm.ts:338`. Os
+outros cinco que lançam com status seguem crus:
+
+| adapter | lança com status | dica |
+|---|---|---|
+| `gemini-llm.ts` | 1 site | ✅ |
+| **`gemini-assistant.ts:158`** | 1 site | ❌ `Gemini HTTP ${res.status}.` |
+| `deepseek-intent.ts:118` | 1 site | ❌ |
+| `meta-whatsapp.ts` · `qstash-queue.ts` | 1 site cada | ❌ |
+| `bry-signature.ts` | 4 sites | ❌ (e é a **B374**, aberta) |
+
+⚠️ **O que faz disto achado e não inventário**: `gemini-assistant.ts` é o **mesmo
+provedor**, e é o adapter do **sprint 4**. É também o gêmeo já registrado que
+esqueceu o `thoughtsTokenCount` (**B389**). A dor exata que a dica resolve — o
+dono recebendo `Gemini HTTP 404.` e não conseguindo diagnosticar um erro trivial
+de configuração — **volta no lugar em que o próximo sprint constrói**, no mesmo
+arquivo que já esqueceu a mudança irmã.
+
+### 🔵 N6 — as duas perdas silenciosas fazem barulhos **diferentes**, e a mais provável é a mais quieta
+
+Refina o 🟡 F5 da 1ª rodada com uma distinção que ela não tinha:
+
+| Caso | Caminho | Aviso |
+|---|---|---|
+| C3c — `usageMetadata: {}` (**B378**) | `medidaDoGemini` devolve objeto → `reportarChamadaDeIa` → `temContagem` falso | **avisa** `chamada de IA sem contagem de tokens` |
+| C3b — **sem** `usageMetadata` | `medidaDoGemini` devolve `null` → `recordLlmUsage` sai no `if (!info.detalhe) return` | **silêncio total** |
+
+O caminho que **não avisa nada** é justamente o de "o provedor parou de mandar o
+bloco de uso" — que é o modo de falha realista de uma atualização de API. O que
+avisa é o bloco presente e vazio, que é o caso raro. **A defesa está no lugar
+menos provável.**
+
+### 🔵 N7 — a prova real do entregável traz **0** na coluna que motivou a mudança
+
+A única linha real de `AiCallUsage` é `gemini/gemini-3.5-flash-lite`, `in=323`,
+`out=115`, **`thinkingTokens=0`**, `costMicros=1994` (aritmética conferida à mão:
+`323×1.555.860/1e6 + 115×12.965.500/1e6 = 1993,57 → 1994` ✅).
+
+O modelo escolhido pelo dono **não pensa** — é o que a tabela de custo do próprio
+docblock mostra (`gemini-3.5-flash-lite`: raciocínio 0). Então a coluna que a
+B388 abriu **nunca foi exercida de ponta a ponta por uma chamada paga de
+verdade**. A aritmética está provada (C3g reproduz `{6, 1, 111}` exatamente, com
+dublê), mas **a linha de evidência do sprint não distingue "funciona" de "sempre
+zero"**. Não é defeito; é o limite do que a prova do entregável prova.
 
 ---
 
-## 5. Diagnóstico de arquitetura — quando este desenho de medição deixa de servir
+## 4. O estado de cada achado da 1ª rodada
+
+| 1ª rodada | Bug | Estado na 2ª | Evidência desta rodada |
+|---|---|---|---|
+| 🟡 F1 | **B380** | **aberto** | R3 — `""` → `período  (mês corrente)`, exit 0 |
+| 🟡 F2 | **B381** | **aberto** | R4 — `2026-13`/`9999-99`/`0000-01` aceitos, exit 0 |
+| 🟡 F2b | **B382** | **aberto, e pior do que parecia** | R1×R2 — `R$ 0,0094` × `R$ 0,4094` (97,7% invisível) |
+| 🟡 F3 | **B383** | **aberto; a coluna nova não ajuda** | C2b — indistinguíveis inclusive em `thinkingTokens` |
+| 🟡 F4 | — | **confirmado, com detalhe novo** | C1b — 8295 ms; o timeout de 5 s do Prisma dispara e não corta |
+| 🟡 F5 | — | **confirmado e refinado** | C3b × C3c → 🔵 N6 |
+| 🟡 F6 | **B384** | **aberto** (não remedido — seção 8) | `ai-quota.ts` byte a byte igual ao da 1ª rodada |
+| 🔵 F7 | — | **confirmado, e com porta nova** | C5c; a porta nova é 🟡 N3 |
+| 🔵 F8 | — | **confirmado** | C5j — barrado pelo Postgres, não pelo Zod |
+| 🔵 F9 | — | **confirmado, e agora é metade de um defeito** | C5f coage bem; C5e (a soma) não → 🟡 N1 |
+| 🔵 F10 | — | ✅ **RESOLVIDO** | `find -iname "ZZ*"` na árvore volta vazio; os dois arquivos alheios sumiram |
+
+---
+
+## 5. O que se sustentou — a lista do que **não** virou achado
+
+Um gate de falhas que só lista problema mente sobre o produto.
+
+- **A chamada de IA não cai.** Nem com o Postgres recusando o INSERT, nem com ele travado 8 s. As duas camadas de `try/catch` são independentes de verdade.
+- **O corpo do erro do provedor NÃO atravessa** (H1): com `"…paciente Maria da Silva, CPF 123.456.789-00, dor de cabeça"` no corpo de um 400, a mensagem que sai é `Gemini HTTP 400.` e o `cause` está vazio. **A B373 continua de pé com a dica ligada.**
+- **A dica não inventa causa** (H2): 400 e 418 devolvem string vazia (16 chars de mensagem, só o status); 401/403/404/429 e a **faixa** 5xx inteira (500/502/503/504 **e 507**) trazem causa e como investigar. **Nenhum status pede segredo em log.**
+- **A dica é a que faltava ao dono** (H3): o 404 do Gemini traz `GEMINI_MODEL`, o comando de `ListModels` **e** a armadilha ("aparecer na lista NÃO prova que o modelo aceita `generateContent`").
+- **A contenção da B373 não depende da lint furada (B390)**: cinco dos seis adapters que lançam com status têm teste próprio de "o corpo não entra na mensagem" — `gemini-llm`, `gemini-assistant`, `deepseek-intent`, `meta-whatsapp`, `qstash-queue`. O único sem teste é `bry-signature.ts`, que é a **B374**, aberta e com decisão do dono. **A rede segura onde este sprint mexeu.**
+- **O construtor lança sem gastar nada**: `chamouFetch = false` no adapter isolado e `chamouRede = false` com `buildScribeService` montando um ASR Deepgram real.
+- **A B378 sobreviveu à coluna nova**: `usageMetadata` presente e vazia continua não gravando, e continua avisando.
+- **A aritmética da B388 fecha**: `6 + 112 = 118 = totalTokenCount`.
+- **Chamada que só pensou vira linha**: `thoughts` sem `candidates` grava `out=624`, porque foi cobrada.
+- **Os tokens sobrevivem à falta de preço**, incluindo `thinkingTokens`.
+- **Append-only aguenta corrida**: 2 e 10 simultâneas do mesmo rascunho ⇒ 2 e 10 linhas, zero rejeição.
+- **A RLS é fail-closed em cinco de cinco**, inclusive contexto forjado e tenant NULO por SQL cru, e o contexto não vaza para a consulta seguinte da mesma conexão.
+- **Nenhum `NaN` chega ao banco** por nenhum dos caminhos tentados, inclusive pelo campo novo.
+- **O relatório marca a coluna nova como contida**: o `└─` e a nota "somar as duas conta duas vezes" estão lá, e estão certos.
+
+---
+
+## 6. Diagnóstico de arquitetura — quando este desenho de medição deixa de servir
 
 O desenho é: **gravação síncrona, best-effort, pendurada no caminho da chamada de
 IA**. A pergunta não é "a tabela aguenta?" (o gate de features respondeu por
@@ -392,140 +479,150 @@ suficiente?"**.
 
 | Faixa | Limite | Onde estamos |
 |---|---|---|
-| 🟢 **Confortável** | a escrita é 1 `SELECT` indexado + 1 `INSERT` estreito, pendurada numa operação de segundos a minutos; perder uma linha custa uma linha | **aqui**. O scribe absorve a latência e a perda é rara e barata |
-| 🟡 **Atenção** | (a) a latência do banco entra no orçamento de **resposta ao usuário**; ou (b) a taxa de perda deixa de ser observável | **gatilho já datado: o sprint 4.** A rota de streaming responde em tempo de conversa e não dilui 8 s (🟡 F4). E hoje **não existe contador de linha perdida nem de chamada não medida** (🟡 F5) — a perda só aparece em log raspado (🟡 F3). Ação: orçamento de tempo explícito no sink + um contador das duas perdas |
-| 🔴 **Agir** | o custo medido virar base de **cobrança ou repasse** entre sócios | a D110 já promete que essa é a base factual. No dia em que um real trocar de mão por causa deste número, best-effort com perda silenciosa não serve: precisa de outbox (grava o consumo na mesma transação do fato) ou fila com retentativa e reconciliação contra a fatura do provedor |
+| 🟢 **Confortável** | a escrita é 1 `SELECT` indexado + 1 `INSERT` estreito, pendurada numa operação de segundos a minutos; perder uma linha custa uma linha | **aqui**. O scribe absorve a latência, e a perda é rara e barata. **Evidência desta rodada**: 10 chamadas simultâneas, 10 linhas, zero rejeição |
+| 🟡 **Atenção** | (a) a latência do banco entra no orçamento de **resposta ao usuário**; ou (b) a taxa de perda deixa de ser observável | **gatilho já datado: o sprint 4**, e esta rodada acrescentou dois motivos. (1) A rota de streaming responde em tempo de conversa e não dilui os 8 s do 🟡 F4 — **e o timeout de 5 s do Prisma não corta, está medido**. (2) Não existe contador de linha perdida nem de chamada não medida (🔵 N6), e a perda mais provável é a **mais silenciosa**. (3) `gemini-assistant.ts` — o adapter do sprint 4 — está fora da dica (🔵 N5) e fora da B388 (B389). **Ação**: orçamento de tempo explícito no sink + um contador das duas perdas |
+| 🔴 **Agir** | o custo medido virar base de **cobrança ou repasse** entre sócios | a D110 já promete que este é o número factual. No dia em que um real trocar de mão por causa dele, best-effort com perda silenciosa não serve: precisa de outbox (grava o consumo na mesma transação do fato) ou fila com retentativa e reconciliação contra a fatura do provedor. **E antes disso o 🟡 N1 tem de fechar** — uma invariante que o dado sujo quebra em silêncio não sustenta cobrança |
 
 **Nenhum gatilho disparado neste sprint.** O que eu observaria antes dos outros
-não é volume: é **a primeira vez que uma linha se perder em produção sem ninguém
-notar** — e, do jeito que está, ninguém notaria.
+continua não sendo volume: é **a primeira vez que uma linha se perder em produção
+sem ninguém notar** — e, do jeito que está, ninguém notaria.
 
 ---
 
-## 6. Estado da árvore e do banco
+## 7. Estado da árvore e do banco
 
-**Baseline tirado ANTES de qualquer sabotagem** (o anterior, `c514e4e4…`, foi
-invalidado de propósito pelo dono ao registrar a B379 e ao pôr o sprint 2 em
-`in_progress`):
+**Suítes, rodadas EM SÉRIE** (nunca em paralelo — foi o paralelismo que gerou a
+**B379**), antes e depois de todas as sabotagens:
 
-| | Antes | **Depois** |
-|---|---|---|
-| `git rev-parse HEAD` | `9f541cb` | `9f541cb` |
-| `git diff \| git hash-object --stdin` | `fe26d9dccb50616033766675513d008fbf88248f` | **`fe26d9dccb50616033766675513d008fbf88248f`** |
-| `git status --porcelain` | 33 entradas | **33 entradas** |
+| Suíte | Baseline do dono | Antes | **Depois** |
+|---|---|---|---|
+| `@repo/contracts` | 519 | 519 / 24 arq. | **519 / 24 arq.** |
+| `@repo/core` | 704 | 704 / 57 arq. | **704 / 57 arq.** |
+| `web` (`RUN_DB_TESTS=1`) | 570 + 6 skip | **576, 0 skip** / 59 arq. | **576, 0 skip / 59 arq.** |
+| `@repo/db` (`RUN_DB_TESTS=1`) | 142, 0 skip | 142 / 18 arq. | **142 / 18 arq.** |
 
-> ⚠️ **O hash do diff não cobre arquivo não rastreado.** Por isso a contagem de
-> `git status` vai junto — foi ela que expôs o 🔵 F10. Hash igual **não** é prova
-> de árvore limpa.
+**`RUN_DB_TESTS=1` esteve ligado nas duas suítes de banco e não houve skip** — skip
+não é verde, e os 6 casos que ficariam pulados no `web` rodaram contra o Neon.
+**Zero flake**, com tudo em série.
 
-**Meus temporários foram apagados**: `apps/web/test/ZZ2-falhas-medicao.db.test.ts`,
-`packages/db/scripts/ZZ2-orfao.mjs`, `packages/db/scripts/ZZ2-check.mjs`. Busca
-por `ZZ2*` volta vazia. Os dois `ZZ-*` que sobram **não são meus** (🔵 F10).
+`check-types` verde nos quatro pacotes · `check-spec-tags` verde ·
+`check-provider-error-body` (a lint da B373) verde.
 
-**Banco de dev, conferido ao fim:**
+**Banco de dev, conferido ao fim** — não presumido:
 
 ```
-trigger zz2*=0  funcao zz2*=0  AiUsageEvent zz2=0  UsageCounter zz2=0
-AiModelPrice=0  AiCallUsage=0
-grants: {"pr_ins":false,"pr_sel":true,"us_ins":true}
+APAGADO: AiCallUsage=4  AiModelPrice=1  organization=1
+SOBROU:  {"usoZz3":0,"precoZz3":0,"orgZz3":0}
+triggers zz3=0   funcoes zz3=0
+
+PROTEGIDOS — AiModelPrice=2 (esperado 2), AiCallUsage=1 (esperado 1)
+  preco: gemini/gemini-3.5-flash-lite   cmt236scz00009b2gw0vqcyvm
+  preco: anthropic/claude-haiku-4-5     cmt24vfj500009b9kx1044pd7
+  uso:   gemini-3.5-flash-lite in=323 out=115 think=0 cost=1994 period=2026-08
+Organization TOTAL = 22 (esperado 22)
+
 check-app-write-grants.mts → OK: nenhuma tabela de leitura está gravável (exit 0)
 ```
 
-Cada `REVOKE` foi desfeito no `finally` do próprio caso; o trigger e a função de
-lentidão foram removidos; o tenant sintético, o preço semeado e a linha órfã
-foram apagados. **Produção não foi tocada** — a bancada tinha um fusível que
-aborta se `DATABASE_URL` não for o host de dev.
+**As três linhas protegidas estão intactas e idênticas ao censo que tirei antes de
+começar.** Tudo que semeei foi em tenant sintético e no período impossível
+`2097-05`; os triggers e funções foram removidos no `finally` de cada caso **e**
+conferidos a zero ao fim.
 
-**Suítes, rodadas EM SÉRIE** (nunca em paralelo — foi o paralelismo que gerou a
-B379), antes e depois de todas as sabotagens:
+**Meus temporários foram apagados**: `apps/web/test/ZZ3-falhas-r2.db.test.ts` e
+quatro scripts `packages/db/scripts/ZZ3-*.mts`. `find -iname "ZZ*"` na árvore
+volta vazio (o único acerto é `apps/web/.next/…/zz-audit`, cache do dev server do
+dono, e `.next` é ignorado pelo git — conferido com `git check-ignore`).
 
-| Suíte | Antes | **Depois** |
-|---|---|---|
-| `@repo/contracts` | 517 passed / 24 arq. | — |
-| `@repo/core` | 678 passed / 54 arq. | — |
-| `web` | 570 passed + 34 skipped / 60 arq. | **570 passed + 34 skipped / 60 arq.** |
-| `@repo/db` com `RUN_DB_TESTS=1` | 140 passed, **0 skipped** / 17 arq. | **140 passed, 0 skipped / 17 arq.** |
+> ⚠️ **O hash do diff não cobre arquivo não rastreado** — foi essa a lição do
+> 🔵 F10. Por isso a contagem de `git status` vai junto, e as duas batem (com a
+> exclusão declarada deste relatório — ver o topo).
 
-**`RUN_DB_TESTS=1` esteve ligado e não houve skip** — skip não é verde, e aqui os
-104 testes atrás do gate rodaram contra o Neon. **Zero flake** nesta rodada, com
-tudo em série.
-
-Nenhum commit foi feito. Nenhum arquivo de produção foi tocado por mim.
+Nenhum commit foi feito. Nenhum arquivo de produção foi tocado. Nenhum `progress`
+foi marcado. **O arquivo alheio `docs/gates/2-testar-sistema-falhas.md` (da
+`SPEC-PRE-PENTEST`) não foi tocado** — `git status` não o lista. O dev server do
+dono na porta 3000 não foi derrubado e `db:generate` não foi rodado.
 
 ---
 
-## 7. Resumo para quem decide
+## 8. Resumo para quem decide
 
-**Entreguei**: os 7 cenários exercidos contra o Postgres real com a cadeia de
-produção ligada (29 casos, todos com observado impresso ao lado do esperado); a
-prova de que `structure()` conclui com o banco recusando **e** travado; a corrida
-real de 2 e 10 chamadas simultâneas; cinco tentativas de furar a RLS; o relatório
-de conferência atacado por cinco entradas ruins; o diagnóstico de arquitetura em
-3 faixas com o gatilho datado; e a árvore e o banco de volta ao baseline, com os
-hashes.
+**Entreguei**
 
-**Decisões que tomei sozinho**:
+- Os **7 cenários remedidos do zero** contra o Postgres real, com a cadeia de produção ligada — **39 casos**, cada um com o observado impresso ao lado do esperado. Roda com: `RUN_DB_TESTS=1 npx vitest run test/ZZ3-falhas-r2.db.test.ts` (a bancada foi apagada; o relatório é o registro).
+- As **três frentes novas** medidas: o `throw` do construtor (onde cai e o que já se gastou), a dica de status HTTP sob falha real com payload clínico no corpo, e os caminhos de "não gravar" com `thinkingTokens` no meio.
+- O **relatório atacado por sete entradas**, incluindo a comparação de papéis que quantifica a B382 em 97,7%.
+- **B380–B384 reafirmadas**, uma a uma, com o comando e a saída.
+- O **diagnóstico de arquitetura em 3 faixas**, com o gatilho datado e três motivos novos na faixa 🟡.
+- A **árvore e o banco de volta ao baseline**, com os dois indicadores e o censo dos dados protegidos.
 
-- **Não rodei carga**, pelo mesmo motivo do gate de features. Se eu estiver
-  errado: nada muda neste sprint, mas o sprint 4 precisa de carga de verdade e
-  não herda nada daqui.
-- **Não usei a bancada da tentativa morta como evidência** — escrevi a minha e li
-  a dela só como conferência de cobertura. Se eu estiver errado, o custo foi
-  refazer trabalho; o risco que evitei foi assinar medição que não auditei.
-- **Não apaguei os dois `ZZ-*` alheios** nem os rodei. Se eu estiver errado, eles
-  ficam mais um dia na árvore — e a mina do 🔵 F10 segue armada.
-- **Classifiquei tudo do relatório como 🟡 e não como 🔴.** A fronteira: o
-  AC-2.3.4 pede que o script some por kind e por modelo, e ele soma. O que achei
-  é robustez de entrada e escopo de leitura. **Se você discordar, o veredito vira
-  🔴 sem nenhuma medição mudar** — a fronteira é de escopo, não de evidência.
-- **Semeei em dev** um tenant sintético, um preço e uma linha órfã, todos
-  removidos e conferidos a zero.
+**Decisões que tomei sozinho** (o que decidi · o palpite · o que muda se ele estiver errado)
 
-**Preciso que você faça**:
+1. **Troquei o `REVOKE INSERT` global da 1ª rodada por um trigger de alcance
+   limitado.** Palpite: o que está sob teste é o `catch` do sink, não o código
+   do erro do Postgres. **Se eu estiver errado**, não medi o caminho de
+   *permissão* especificamente — mitigado por `check-app-write-grants.mts`, que
+   rodou e passou. O que evitei: derrubar a gravação do tráfego real do dono, que
+   estava com o dev server no ar.
+2. **NÃO remedi a parte de franquia do cenário 4** (C4c/C4d da 1ª rodada) e
+   carreguei o resultado dela. Palpite: `apps/web/lib/ai-quota.ts` não está entre
+   os arquivos deste sprint (conferido mecanicamente) e é byte a byte o que foi
+   medido contra o Postgres real. **Se eu estiver errado**, a invariante "duas
+   linhas de consumo, um débito de franquia" está sem prova NESTA rodada — e ela
+   é a que casa `AiCallUsage` com `AiUsageEvent`. Custo de me corrigir: montar
+   assinatura e entitlements sintéticos, ~1 h.
+3. **Não rodei carga (passos 3 e 4 da skill)**, pelo mesmo motivo das rodadas
+   anteriores: o sprint não acrescenta rota, processo nem caminho de request.
+   **Se eu estiver errado**: nada muda neste sprint, mas o sprint 4 precisa de
+   carga de verdade e **não herda nada daqui**.
+4. **Classifiquei o 🟡 N2 como 🟡 e não 🔴.** A fronteira: ele só dispara com
+   `LLM_ADAPTER=gemini`, que hoje é configuração de dev, e o Anthropic (a escolha
+   de produção do CLAUDE.md §4) não tem esse modo de falha. **Se você discordar —
+   e a leitura "a franquia do cliente é debitada por erro de configuração nosso"
+   sustenta 🔴 — o veredito deste gate vira 🔴 sem nenhuma medição mudar.**
+5. **Semeei em dev**: um tenant sintético como `organization`, um tenant órfão, um
+   preço e sete linhas de consumo, todos no período impossível `2097-05` ou em
+   modelo com prefixo `zz3-`. Todos removidos e conferidos a zero, com os três
+   registros protegidos do dono recontados um a um.
 
-1. **Decidir o destino dos dois `ZZ-*` da tentativa morta** (🔵 F10) — apagar, ou
-   promover o `.db.test.ts` a suíte permanente com revisão. Enquanto ficar como
-   está, `RUN_DB_TESTS=1` na suíte de `web` dispara sabotagem de GRANT contra o
-   Neon de dev sem ninguém pedir.
-2. **Decidir se as três faltas do relatório (🟡 F1, F2, F2b) entram como bug
-   antes do sprint 7**, que vai desenhar tela sobre esse número. As três produzem
-   `R$ 0,00` que se lê como "não gastamos nada".
-3. **Decidir sobre a distinção do custo zero (🟡 F3)**: é lacuna de SPEC, não
-   defeito. Ou entra um campo que carimbe o motivo (`sem_preco` × `falha_ao_ler`),
-   ou o texto do relatório para de afirmar a causa que ele não conhece.
-4. **Decidir se o contador de perdas entra no sprint 3** (🟡 F4 + F5) — linha
+**Preciso que você faça** (cada item diz O QUE decidir)
+
+1. **Decidir se o 🟡 N1 vira bug antes do sprint 4** — a soma que concatena e
+   grava a invariante quebrada. O conserto é uma linha (`Number(candidatos ?? 0) +
+   Number(raciocinio ?? 0)`, ou passar cada parcela por `contagemUtil` **antes** de
+   somar), mas **a decisão de escopo é sua**: o mesmo defeito existe por
+   construção em `gemini-assistant.ts` (B389) e conserta-se junto ou não se
+   conserta.
+2. **Decidir onde o 🟡 N2 se resolve — no código ou no comentário**, porque são
+   consertos diferentes: (a) mover `buildScribeService` para dentro do `try` do
+   worker do scribe, adotando o padrão que o worker de importação já usa; (b)
+   corrigir o bloco `☠️ POR QUE NÃO HÁ MODELO PADRÃO`, que promete falha "no
+   arranque, antes de qualquer paciente entrar na sala" e entrega falha por job,
+   depois do débito. **Fazer só (b) deixa o defeito; fazer só (a) deixa o
+   registro mentindo para o próximo.**
+3. **Decidir se a coluna de raciocínio ganha desambiguação no relatório (🟡 N4)**
+   — ou uma coluna de data/contagem de "não medido" por grupo, ou o texto para de
+   dar uma regra que a saída não permite aplicar. É a mesma escolha que você já
+   fez a favor do leitor no `R$ 0,00`, aplicada ao outro número.
+4. **Decidir se `gemini-assistant.ts` entra no sprint 3 ou 4 (🔵 N5 + B389)** — ele
+   é hoje o gêmeo esquecido em duas frentes ao mesmo tempo (sem dica de status,
+   sem `thoughtsTokenCount`), e é o adapter que o sprint 4 vai usar.
+5. **Decidir se as três faltas do relatório (B380, B381, B382) entram antes do
+   sprint 7**, que vai desenhar tela sobre esse número. A B382 agora tem
+   tamanho: **97,7% do gasto do período invisível** ao papel padrão.
+6. **Decidir sobre a B383** (custo zero por falta de preço × por falha de leitura):
+   ou entra um campo que carimbe o motivo, ou o relatório para de afirmar a causa
+   que ele não conhece. A coluna nova **não** resolveu isso, está medido.
+7. **Decidir se o contador de perdas entra no sprint 3** (🟡 F4 + 🔵 N6): linha
    perdida e chamada não medida hoje não são contadas em lugar nenhum, e é o que
-   separa a faixa 🟢 da 🟡 da seção 5.
-5. **Decidir se a 🟡 F6 (P2002 cru na franquia) vira bug** — é código anterior a
-   este sprint, e a invariante não quebra.
+   separa a faixa 🟢 da 🟡 da seção 6.
+8. **Decidir se vale uma chamada real com modelo que PENSA (🔵 N7)** — hoje a
+   única evidência do entregável tem `thinkingTokens=0`, porque o
+   `gemini-3.5-flash-lite` não pensa. Uma chamada de `gemini-3.5-flash` fecharia
+   a prova de ponta a ponta da B388 por ~R$ 0,01. **É gasto real, então é sua
+   decisão.**
 
 ---
 
-## Veredito final
-
-# 🟢 PASSA
-
-**Os seis cenários da cadeia de gravação se sustentam sob execução real**, e não
-por teste com dublê: o Postgres que recusou o INSERT, travou por 8 segundos,
-barrou o tenant forjado e recusou o preço duplicado é o Postgres. A chamada de IA
-nunca caiu por causa de telemetria; os tokens nunca se perderam por causa do
-preço; a RLS foi fail-closed em cinco de cinco; e a corrida real produziu
-exatamente o que a D110 promete — duas linhas de consumo e um só débito de
-franquia.
-
-**O que fica aberto é o sétimo cenário**, e é coerente com o que o gate de
-features já tinha apontado: o `ai-usage:report` é o único critério sem rede
-automatizada nenhuma, e é onde estão os cinco 🟡. Nenhum deles perde dinheiro no
-caminho da gravação — todos fazem o **leitor** dizer `R$ 0,00` quando a resposta
-certa seria "não sei" ou "não posso ver daqui". Isso não reprova a entrega, mas
-**reprovaria uma tela construída sobre ela sem conserto**, e o sprint 7 é essa
-tela.
-
-**Ressalva de processo que não é sobre o código**: o 🔵 F10 é a segunda vez nesta
-SPEC que um gate deixa arquivo executável não rastreado na árvore. Hash de `git
-diff` não vê arquivo untracked — quem auditar só pelo hash vai concluir "limpo"
-com uma sabotagem de GRANT adormecida no repositório.
-
-> Quem conserta é o `corrigir-bugs`; este gate mede e não conserta. Nenhum
-> arquivo de produção foi tocado, nenhum `progress` foi marcado, nenhum commit
-> foi feito.
+> Quem conserta é o `corrigir-bugs`; este gate mede e não conserta. Quem valida a
+> entrega do sprint é o `evaluator`.

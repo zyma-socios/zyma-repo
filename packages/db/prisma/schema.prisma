@@ -2444,10 +2444,36 @@ model AiCallUsage {
   /// franquia. Nulável porque nem toda chamada tem entidade de referência.
   refId String?
 
+  /// ⚠️ `outputTokens` é o TOTAL COBRADO COMO SAÍDA, nos dois provedores — e as
+  /// duas APIs chegam nesse total por caminhos OPOSTOS (B388):
+  ///
+  ///   · Anthropic: `output_tokens` já é o total inclusivo e autoritativo para
+  ///     cobrança; o raciocínio está DENTRO dele.
+  ///   · Gemini: `candidatesTokenCount` NÃO inclui o raciocínio, que vem em
+  ///     `thoughtsTokenCount` — a soma dos dois é o que o Google cobra.
+  ///
+  /// Quem "uniformizar" os dois adapters para o mesmo mapeamento reabre a B388
+  /// num lado ou cria contagem dupla no outro.
   inputTokens      Int @default(0)
   outputTokens     Int @default(0)
   cacheWriteTokens Int @default(0)
   cacheReadTokens  Int @default(0)
+
+  /// Tokens de RACIOCÍNIO — quantos dos `outputTokens` o modelo gastou pensando.
+  ///
+  /// ⚠️ SUBCONJUNTO INFORMATIVO, NÃO PARCELA DE CUSTO (decisão do dono, B388).
+  /// Ele JÁ ESTÁ contido em `outputTokens` e **não entra na conta**: somá-lo ao
+  /// custo cobraria o raciocínio duas vezes. Serve para responder "quanto do que
+  /// pagamos foi pensamento", que é a pergunta que decide trocar de modelo.
+  ///
+  /// Invariante: `thinkingTokens <= outputTokens`, nos dois provedores. Se um dia
+  /// quebrar, é sinal de que a polaridade de algum provedor mudou — e não de que
+  /// a invariante estava errada.
+  ///
+  /// `@default(0)` para a linha que já existe não virar nula: as chamadas
+  /// anteriores a esta coluna são de modelos sem pensamento, e 0 é a resposta
+  /// certa para elas, não "desconhecido".
+  thinkingTokens Int @default(0)
 
   /// Custo em MILIONÉSIMOS de real, CARIMBADO na escrita pelo preço vigente
   /// (D110). Micros e não centavos porque uma mensagem barata custa menos de um

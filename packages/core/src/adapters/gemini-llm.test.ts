@@ -9,6 +9,13 @@ import {
 } from "./prompt";
 import { GeminiLLMAdapter, toGeminiSchema } from "./gemini-llm";
 
+/**
+ * Modelo EXPLÍCITO em todo construtor: o adapter não tem padrão, e a ausência
+ * é `LLMError` no construtor (20/08/2026). O valor aqui é só um id plausível —
+ * nenhum teste deste arquivo fala com a API de verdade.
+ */
+const MODELO = "gemini-3.5-flash-lite";
+
 type GeminiBody = {
   systemInstruction: { parts: { text: string }[] };
   contents: { role: string; parts: { text: string }[] }[];
@@ -76,11 +83,87 @@ describe("GeminiLLMAdapter", () => {
   it("sem chave (opções e GEMINI_API_KEYS vazios) → LLMError na construção", () => {
     vi.stubEnv("GEMINI_API_KEYS", "");
     expect(() => new GeminiLLMAdapter()).toThrow(LLMError);
+    /* Afirma QUAL das duas checagens do construtor disparou: sem isto, o dia em
+       que a checagem de chave sumir este teste continua verde pela checagem de
+       modelo, que também lança aqui. */
+    expect(() => new GeminiLLMAdapter()).toThrow(/nenhuma chave de API/);
+  });
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ NÃO HÁ MODELO PADRÃO — e a falta dele é erro de ARRANQUE.
+   *
+   * O padrão em código apodreceu DUAS vezes (`gemini-2.0-flash`, e antes dele o
+   * comentário culpava o `gemini-2.5-flash`); em 20/08/2026 o `2.0-flash` estava
+   * dando 404 no `generateContent` e derrubou uma consulta real. A troca é
+   * deliberada: sem `GEMINI_MODEL`, produção quebra no arranque em vez de
+   * quebrar no meio da consulta, depois de o ASR já ter sido pago.
+   *
+   * Esta trava mora em `@repo/core` porque é aqui que a decisão mora — quem
+   * rodar só a suíte deste pacote precisa ser avisado (regra do `AGENTS.md`:
+   * *trava mora no pacote onde o comportamento mora*).
+   * ═════════════════════════════════════════════════════════════════════════
+   */
+  it("sem `model` e sem GEMINI_MODEL → LLMError na construção, com o próximo passo junto", () => {
+    /* ☠️ `undefined`, NÃO `""`. Esta trava nasceu INVERTIDA com `stubEnv(…, "")`:
+       string vazia não é nullish, o `??` para nela e o ramo do padrão nunca é
+       executado — o teste ficava VERDE com `?? "gemini-2.0-flash"` de volta no
+       construtor, que é exatamente a mutação que ele existe para matar.
+       `vi.stubEnv(nome, undefined)` APAGA a variável; é o único jeito de o
+       terceiro operando do `??` chegar a rodar. */
+    vi.stubEnv("GEMINI_MODEL", undefined);
+
+    const erro = (() => {
+      try {
+        new GeminiLLMAdapter({ apiKeys: ["k1"] });
+        return null;
+      } catch (e) {
+        return e as LLMError;
+      }
+    })();
+
+    expect(erro).toBeInstanceOf(LLMError);
+    const msg = erro!.message;
+    // (1) o que setar
+    expect(msg).toContain("GEMINI_MODEL");
+    // (2) como descobrir os válidos
+    expect(msg).toContain("https://generativelanguage.googleapis.com/v1beta/models");
+    // (3) a armadilha: ListModels não prova generateContent
+    expect(msg).toContain("ListModels");
+    expect(msg).toContain("generateContent");
+    // (4) e não lança um padrão de volta disfarçado de sugestão obrigatória
+    expect(msg).toContain("Não existe padrão em código");
+  });
+
+  it("string em branco NÃO conta como modelo (GEMINI_MODEL='   ')", () => {
+    vi.stubEnv("GEMINI_MODEL", "   ");
+    expect(() => new GeminiLLMAdapter({ apiKeys: ["k1"] })).toThrow(/modelo não definido/);
+  });
+
+  it("GEMINI_MODEL do ambiente é o modelo usado na URL (o outro sentido da trava)", async () => {
+    vi.stubEnv("GEMINI_MODEL", "gemini-3.1-flash-lite");
+    const calls = stubFetch("{}");
+
+    await new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ kind: "texto", transcript: "t" });
+
+    expect(calls[0]?.url).toContain("gemini-3.1-flash-lite:generateContent");
+  });
+
+  it("`model` nas opções vence a env", async () => {
+    vi.stubEnv("GEMINI_MODEL", "gemini-3.1-flash-lite");
+    const calls = stubFetch("{}");
+
+    await new GeminiLLMAdapter({ apiKeys: ["k1"], model: "gemini-3.5-flash" }).structure({
+      kind: "texto",
+      transcript: "t",
+    });
+
+    expect(calls[0]?.url).toContain("gemini-3.5-flash:generateContent");
   });
 
   it("mode DITADO envia o prompt de narração; sem modo, o de diálogo", async () => {
     const calls = stubFetch('{"queixaPrincipal":"dor de cabeça"}');
-    const adapter = new GeminiLLMAdapter({ apiKeys: ["k1"] });
+    const adapter = new GeminiLLMAdapter({ apiKeys: ["k1"], model: MODELO });
 
     await adapter.structure({ kind: "texto", transcript: "t", mode: "DITADO" });
     await adapter.structure({ kind: "texto", transcript: "t" });
@@ -91,7 +174,7 @@ describe("GeminiLLMAdapter", () => {
 
   it("transcript + hints entram no user message compartilhado", async () => {
     const calls = stubFetch("{}");
-    await new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({
+    await new GeminiLLMAdapter({ apiKeys: ["k1"], model: MODELO }).structure({
       kind: "texto",
       transcript: "paciente com tosse",
       hints: { especialidade: "pneumo" },
@@ -104,7 +187,7 @@ describe("GeminiLLMAdapter", () => {
 
   it("valida com o schema e devolve o JSON estruturado do modelo", async () => {
     stubFetch('{"queixaPrincipal":"dor","medicacoesEmUso":["losartana 50 mg"]}');
-    const result = await new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({
+    const result = await new GeminiLLMAdapter({ apiKeys: ["k1"], model: MODELO }).structure({
       kind: "texto",
       transcript: "t",
     });
@@ -115,7 +198,7 @@ describe("GeminiLLMAdapter", () => {
 
   it("chave viaja no header x-goog-api-key (não na URL), com round-robin", async () => {
     const calls = stubFetch("{}");
-    const adapter = new GeminiLLMAdapter({ apiKeys: ["k1", "k2"] });
+    const adapter = new GeminiLLMAdapter({ apiKeys: ["k1", "k2"], model: MODELO });
 
     await adapter.structure({ kind: "texto", transcript: "t" });
     await adapter.structure({ kind: "texto", transcript: "t" });
@@ -128,7 +211,7 @@ describe("GeminiLLMAdapter", () => {
   it("resposta sem candidato/texto → LLMError (não prontuário vazio 'válido')", async () => {
     stubFetch(undefined);
     await expect(
-      new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ kind: "texto", transcript: "t" }),
+      new GeminiLLMAdapter({ apiKeys: ["k1"], model: MODELO }).structure({ kind: "texto", transcript: "t" }),
     ).rejects.toThrow(LLMError);
   });
 
@@ -138,7 +221,7 @@ describe("GeminiLLMAdapter", () => {
       vi.fn(async () => ({ ok: false, status: 400, text: async () => "INVALID_ARGUMENT" })),
     );
     await expect(
-      new GeminiLLMAdapter({ apiKeys: ["k1"] }).structure({ kind: "texto", transcript: "t" }),
+      new GeminiLLMAdapter({ apiKeys: ["k1"], model: MODELO }).structure({ kind: "texto", transcript: "t" }),
     ).rejects.toThrow(LLMError);
   });
 
@@ -167,7 +250,7 @@ describe("GeminiLLMAdapter", () => {
       vi.fn(async () => ({ ok: false, status: 400, text: async () => corpoQueEcoaOPayload })),
     );
 
-    const erro = (await new GeminiLLMAdapter({ apiKeys: ["k1"] })
+    const erro = (await new GeminiLLMAdapter({ apiKeys: ["k1"], model: MODELO })
       .structure({ kind: "texto", transcript: "t" })
       .catch((e: unknown) => e)) as LLMError;
 

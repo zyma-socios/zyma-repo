@@ -226,6 +226,9 @@ export async function reportarChamadaDeIa(
         outputTokens: medida.outputTokens ?? 0,
         cacheWriteTokens: medida.cacheWriteTokens ?? 0,
         cacheReadTokens: medida.cacheReadTokens ?? 0,
+        /* Subconjunto de `outputTokens`, não parcela de custo (B388). Ausente
+           vira 0 porque modelo que não pensa não reporta o campo. */
+        thinkingTokens: medida.thinkingTokens ?? 0,
       },
       precos,
     );
@@ -242,7 +245,15 @@ export async function reportarChamadaDeIa(
   }
 }
 
-/** Houve ALGUMA contagem? Ausente nos quatro campos = o provedor não disse nada. */
+/**
+ * Houve ALGUMA contagem? Ausente nos quatro campos = o provedor não disse nada.
+ *
+ * ⚠️ `thinkingTokens` NÃO entra nesta pergunta, de propósito (B388). Ele é
+ * subconjunto de `outputTokens`: uma resposta que trouxesse raciocínio e nenhum
+ * dos quatro seria incoerente, e aceitá-la aqui gravaria uma linha cujo total de
+ * saída é 0 com pensamento positivo — quebrando a própria invariante
+ * `thinkingTokens <= outputTokens` que os adapters mantêm.
+ */
 function temContagem(tokens: Partial<TokensDaChamada>): boolean {
   return (
     tokens.inputTokens !== undefined ||

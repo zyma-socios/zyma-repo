@@ -92,7 +92,24 @@ export class AnthropicLLMAdapter implements LLMPort {
       timeout: 120_000,
       ...(options.apiKey ? { apiKey: options.apiKey } : {}),
     });
-    this.model = options.model ?? "claude-opus-4-8";
+    /*
+     * ⚠️ O PADRÃO É O TIER MAIS CARO — B391. `claude-opus-4-8` custa, na consulta
+     * real medida neste sprint (323 tokens de entrada / 115 de saída),
+     * **11,7× o `gemini-3.5-flash-lite`**: R$ 0,02328 contra R$ 0,00199. O
+     * `claude-haiku-4-5` sai a 2,3× (R$ 0,00466).
+     *
+     * ☠️ É a mesma classe do padrão morto que o `gemini-llm.ts` tinha — INVERTIDA,
+     * e por isso pior: aquele FALHAVA (404 barulhento, consertado em horas); este
+     * FUNCIONA e cobra. Falha silenciosa de custo não tem sintoma até a fatura.
+     *
+     * A env existe para que escolher modelo mais barato seja configuração, não
+     * mudança de código. ⚠️ Ao contrário do `gemini-llm.ts`, aqui o padrão NÃO foi
+     * removido, e a assimetria é deliberada: o Gemini é o adapter PRIMÁRIO (falhar
+     * alto é certo), e este é o FALLBACK da D128 — um fallback que lança por env
+     * faltando é um fallback que não existe justamente no dia em que o primário
+     * cai. Se o padrão sai ou fica é decisão do dono, registrada na B391.
+     */
+    this.model = options.model ?? process.env.ANTHROPIC_MODEL ?? "claude-opus-4-8";
     this.maxTokens = options.maxTokens ?? 4096;
   }
 
@@ -144,6 +161,37 @@ export class AnthropicLLMAdapter implements LLMPort {
          * fração disso, e é justamente essa fração que a `AiModelPrice` guarda
          * em coluna própria. Conferido no `messages.d.ts` do SDK instalado, onde
          * os dois campos de cache são `number | null`.
+         *
+         * ═══════════════════════════════════════════════════════════════════
+         * ☠️ RACIOCÍNIO: AQUI NÃO SE SOMA NADA — E É O OPOSTO DO GEMINI (B388)
+         *
+         * A polaridade dos dois provedores é INVERTIDA, e este é o lado que já
+         * estava certo:
+         *
+         *   · **AQUI (Anthropic)**: `output_tokens` **permanece o total
+         *     inclusivo e autoritativo para cobrança** — o raciocínio já está
+         *     DENTRO dele. `output_tokens_details.thinking_tokens` é uma
+         *     decomposição *read-only*, sempre ≤ `output_tokens`. Conferido no
+         *     `.d.ts` do SDK instalado (`@anthropic-ai/sdk@0.104.2`,
+         *     `resources/messages/messages.d.ts`, `OutputTokensDetails`, linhas
+         *     ~836-848, que dizem isso com todas as letras). **Somar
+         *     `thinking_tokens` a `output_tokens` cobraria o pensamento duas
+         *     vezes.**
+         *   · **LÁ (Gemini)**: `candidatesTokenCount` EXCLUI o raciocínio, que
+         *     vem em `thoughtsTokenCount` — e lá a soma é obrigatória, senão a
+         *     saída sai subestimada (era a B388).
+         *
+         * Os dois adapters produzem o MESMO significado de `outputTokens` — o
+         * total cobrado como saída — fazendo coisas OPOSTAS. Quem alinhar os
+         * dois "para ficar igual" quebra um dos lados em silêncio.
+         *
+         * `thinkingTokens` vai como INFORMAÇÃO (quanto da saída foi pensamento),
+         * nunca como parcela de custo: `custoEmMicros` não o lê, de propósito.
+         *
+         * ⚠️ `output_tokens_details` é `OutputTokensDetails | null` no SDK — daí
+         * o `?.` e o `?? 0`. Ausência é "o modelo não pensou", que é a verdade
+         * para todo modelo sem thinking ligado, e 0 satisfaz a invariante
+         * `thinkingTokens <= outputTokens` trivialmente.
          */
         detalhe: {
           provider: "anthropic",
@@ -153,6 +201,7 @@ export class AnthropicLLMAdapter implements LLMPort {
           outputTokens: message.usage.output_tokens,
           cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0,
           cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+          thinkingTokens: message.usage.output_tokens_details?.thinking_tokens ?? 0,
         },
       });
 

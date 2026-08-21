@@ -328,4 +328,54 @@ describe("montarConsumoDeChamada", () => {
     );
     expect(linha.period).toBe("2026-08");
   });
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ `thinkingTokens` É SUBCONJUNTO DE `outputTokens`, NÃO A QUINTA PARCELA
+   * (B388 — decisão do dono, letra B)
+   *
+   * Os testes acima são de MESA e nenhum deles passa `thinkingTokens`: por
+   * isso, quando alguém acrescenta um quinto termo em `custoEmMicros`, **este
+   * arquivo inteiro continua verde**. Medido: a mutação que soma
+   * `thinkingTokens × outputMicrosPerMTok` matava 3 testes em `@repo/core` e
+   * ZERO aqui — na camada que é dona da aritmética.
+   *
+   * A trava tem que morar onde a conta mora. Se ela só existisse nos adapters,
+   * bastaria alguém trocar um adapter de lugar para a decisão evaporar.
+   */
+  it("thinkingTokens NÃO entra no custo — é subconjunto de outputTokens @spec:AC-2.3.1", () => {
+    /* Mesmíssima chamada, uma delas declarando que 800 dos 800 tokens de saída
+       foram raciocínio. O custo TEM que ser idêntico: o raciocínio já foi
+       cobrado dentro de `outputTokens`. */
+    const semRaciocinio = montarConsumoDeChamada(base, [preco({ id: "p_ago" })]);
+    const comRaciocinio = montarConsumoDeChamada({ ...base, thinkingTokens: 800 }, [
+      preco({ id: "p_ago" }),
+    ]);
+
+    expect(semRaciocinio.thinkingTokens).toBe(0);
+    expect(comRaciocinio.thinkingTokens).toBe(800);
+    // 39.600 micros nos dois — a conta conferida à mão lá em cima não muda.
+    expect(comRaciocinio.costMicros).toBe(39_600);
+    expect(comRaciocinio.costMicros).toBe(semRaciocinio.costMicros);
+    expect(NovoConsumoDeIaSchema.safeParse(comRaciocinio).success).toBe(true);
+  });
+
+  /**
+   * O campo passa pelo MESMO `contagemUtil` dos outros quatro — a defesa que
+   * existe para o `NaN` nunca chegar à multiplicação. Um campo de contagem que
+   * escapasse dela seria a única porta aberta que sobrou.
+   */
+  it("thinkingTokens ausente, negativo ou fracionário vira inteiro útil @spec:AC-2.3.1", () => {
+    const precos = [preco({ id: "p_ago" })];
+    expect(montarConsumoDeChamada(base, precos).thinkingTokens).toBe(0);
+    expect(
+      montarConsumoDeChamada({ ...base, thinkingTokens: -5 }, precos).thinkingTokens,
+    ).toBe(0);
+    expect(
+      montarConsumoDeChamada({ ...base, thinkingTokens: 12.9 }, precos).thinkingTokens,
+    ).toBe(12);
+    expect(
+      montarConsumoDeChamada({ ...base, thinkingTokens: Number.NaN }, precos).thinkingTokens,
+    ).toBe(0);
+  });
 });

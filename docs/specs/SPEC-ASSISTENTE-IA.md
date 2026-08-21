@@ -21,7 +21,11 @@
 > `P7`, que já é da `SPEC-PRE-PENTEST`); as quatro decisões do dono do
 > fechamento; e o **contador de perdas** entrando no escopo do sprint 3. Oito
 > IDs novos no `docs/BUGS.md`: **B380–B387**. ⛔ O `progress` do sprint 2
-> **não** foi tocado — ele é do `evaluator`.
+> **não** foi tocado por aquela passada — ele é do `evaluator`.
+>
+> ✅ **E o `evaluator` o moveu para `done` em 20/08/2026, na 2ª rodada** (a 1ª
+> reprovou só pelo `entregavel`). Ver o fim da seção do sprint 2 e o bloco
+> `avaliacao_do_evaluator` no `.json`.
 >
 > ✅ **O sprint 1 está `done` desde 17/08/2026**, movido pelo `evaluator` na 2ª
 > rodada — **por avaliação dele, não por decisão do dono**. A rodada 1 reprovou
@@ -651,23 +655,59 @@ Distinção que o teste grava lado a lado: reprocessar um rascunho gera uma
 **nenhum** débito novo de franquia (que é idempotente por rascunho). Franquia
 mede o que o cliente pode; `AiCallUsage` mede o que a Zyma pagou.
 
-**Resultado dos gates (20/08/2026)** — os três 🟢. ⛔ `progress` continua
-`in_progress`: quem o move é o `evaluator`, não o `sincronizar-docs`.
+**Resultado dos gates (20/08/2026)** — os três 🟢.
+
+✅ **`progress` = `done` desde 20/08/2026, movido pelo `evaluator` na 2ª rodada
+— por avaliação dele, não por decisão do dono.** A rodada 1 reprovou em **um
+único item**, o `entregavel` (faltava a consulta real processada pelo scribe), e
+essa reprovação **se pagou**: o passe real falhou com `Gemini HTTP 404` e
+desenterrou a **B388**, a **B393**, a **B391** e mais seis IDs — nenhum deles
+alcançável por dado semeado. A rodada 2 reconferiu a linha gravada por leitura
+direta do banco (inclusive a **procedência**: rascunho → franquia → LLM →
+consumo, nos carimbos de tempo), remediu as quatro suítes do zero e rodou cada
+acceptance criterion isolado por filtro de tag. O relatório completo é o bloco
+`avaliacao_do_evaluator` do sprint 2 no `.json`.
+
+⚠️ **Dois julgamentos que o `evaluator` foi chamado a arbitrar, e o resultado
+de cada um** — (a) os consertos da **B393** e da metade de env da **B391**
+entraram **depois** da 3ª e última rodada do gate `testar-sistema:features` e
+foram verificados de forma **dirigida**: julgou que **basta**, sem 4ª rodada,
+porque as duas garantias que uma rodada nova compraria (não houve regressão; a
+trava nova morde) ele obteve por execução própria — e deixou escrito o
+**precedente** com as três condições que tornam isso legítimo. (b) A **D110
+segue cumprida parcialmente** (o Deepgram, metade do custo de uma consulta, não
+reporta): julgou que o `done` **é honesto**, porque é afirmação sobre o contrato
+deste sprint e a lacuna está declarada por escrito — com **um** conserto de
+honestidade cobrado como resíduo, que é o `ai-usage-report.mts` imprimir um
+`TOTAL do período` sem dizer que o ASR está fora.
 
 | Gate | Veredito | Rodadas | Relatório |
 |---|---|---|---|
-| `testar-sistema:features` | 🟢 | **2** (a 1ª reprovou 🔴) | [`assistente-ia-2-testar-sistema-features.md`](../gates/assistente-ia-2-testar-sistema-features.md) |
-| `testar-sistema:falhas` | 🟢 | 1 (3ª *tentativa*) | [`assistente-ia-2-testar-sistema-falhas.md`](../gates/assistente-ia-2-testar-sistema-falhas.md) |
-| `verificar-seguranca:full` | 🟢 | **2** (a 1ª achou o S1) | [`assistente-ia-2-verificar-seguranca-full.md`](../gates/assistente-ia-2-verificar-seguranca-full.md) |
+| `testar-sistema:features` | 🟢 | **3** (a 1ª reprovou 🔴) | [`assistente-ia-2-testar-sistema-features.md`](../gates/assistente-ia-2-testar-sistema-features.md) |
+| `verificar-seguranca:full` | 🟢 | **3** (a 1ª achou o S1) | [`assistente-ia-2-verificar-seguranca-full.md`](../gates/assistente-ia-2-verificar-seguranca-full.md) |
+| `testar-sistema:falhas` | 🟢 | **2** (bancada de 29 → **39 casos**) | [`assistente-ia-2-testar-sistema-falhas.md`](../gates/assistente-ia-2-testar-sistema-falhas.md) |
+
+⚠️ **A contagem acima foi CORRIGIDA em 20/08/2026, na 2ª passada do
+`sincronizar-docs`** — a tabela anterior dizia 2 · 2 · 1 e descrevia um estado
+que já não existia. Os três gates **rodaram de novo** depois daquele registro,
+sobre `108a869`. E uma distinção que o registro antigo embaralhava: no gate de
+falhas, **tentativa não é rodada** — as duas que morreram antes de medir
+(reinício de processo; parada deliberada por `.claude/.sessao-aberta.json`
+ausente) não produziram medição e não contam.
 
 ⚠️ **Este sprint estreia o campo `gates_executados`** no JSON canônico — ele não
 existia em nenhuma SPEC deste repositório, e a forma canônica (lista de objetos
 com `gate` · `quando` · `resultado` · `evidencia`) está em
 `convencao_de_avaliacao.gates_executados`, para o próximo sprint copiar em vez
-de reinventar. É o campo que destrava o `done`.
+de reinventar. É o campo que destrava o `done`. ✅ **Ele ganhou um quinto campo,
+`achados_abertos`, a pedido do `evaluator`** — que é o consumidor: uma lista em
+que cada linha começa pelo ID (`B###`, `P##`) ou, quando não há ID, pelo rótulo
+local do gate (`F9`, `S10`, `N5`) dizendo **por que** não tem. Existe para não
+se garimpar ID na prosa do `nota`.
 
-**13 de 13** acceptance criteria com evidência e **8 de 8 mutações matando
-teste** na 2ª rodada do gate de features (na 1ª eram 7 de 8). A 1ª rodada
+**13 de 13** acceptance criteria com evidência e **16 de 16 mutações matando
+teste** na 3ª rodada do gate de features (8 refeitas + 8 novas; na 2ª eram 8 de
+8, na 1ª 7 de 8), com **75 asserções taggeadas em 11 arquivos**. A 1ª rodada
 reprovou por `@repo/core` não compilar — **B377** —, e o conserto foi só em
 teste, provado por `diff` contra cópia da 1ª rodada.
 
@@ -681,20 +721,74 @@ classe tem **duas portas**, não uma. Mais a **B387** (arquivo de recuperação
 incompleto em cinco linhas, três anteriores ao sprint). Os três **corrigidos e
 verificados**.
 
-Os cinco 🟡 do gate de falhas estão **todos no `ai-usage-report.mts`** — o único
-critério do sprint sem rede automatizada — ou em código anterior: **B380** a
-**B384**, todos **abertos**, para o bloco pré-sprint-3. Nenhum perde dinheiro na
-gravação; todos fazem o **leitor** dizer `R$ 0,00` onde a resposta certa seria
-"não sei".
+Os 🟡 da **1ª** rodada do gate de falhas estão **todos no `ai-usage-report.mts`**
+— o único critério do sprint sem rede automatizada — ou em código anterior:
+**B380** a **B384**, todos **abertos**, para o bloco pré-sprint-3. Nenhum perde
+dinheiro na gravação; todos fazem o **leitor** dizer `R$ 0,00` onde a resposta
+certa seria "não sei". A **2ª** rodada acrescentou **B393** (corrigida), **B394**,
+**B395** e **B396**.
 
-⚠️ **Números FINAIS, medidos com a árvore parada** (rodados no fechamento, não
-copiados dos gates): `@repo/contracts` **517/24** · `@repo/core` **678/54** ·
-`apps/web` **570 +6 skipped /59** · `@repo/db` com `RUN_DB_TESTS=1` **142, 0
-skipped /18**. Os quatro em SÉRIE — foi o paralelismo contra o mesmo Neon que
-gerou a B379. ☠️ O gate de falhas publicou `web` 60/34 e `db` 140/17 porque
-rodou com dois arquivos `ZZ-*` não rastreados de uma tentativa morta ainda na
-árvore; **eles já saíram** e a contagem voltou. Relatório de gate não se
-reescreve — a conciliação mora aqui e em `suites_no_fechamento`.
+#### ✅ O entregável foi CUMPRIDO (20/08/2026)
+
+O dono processou uma **consulta real** pelo scribe em dev. A linha gravada:
+`kind=scribe` · `gemini/gemini-3.5-flash-lite` · `refId` do rascunho ·
+`inputTokens=323` · `outputTokens=115` · `thinkingTokens=0` ·
+**`costMicros=1994`** · `priceRuleId` preenchido · `period=2026-08`.
+
+**A conta bate à mão**, que é a segunda metade literal do `entregavel`:
+`323 × 1.555.860 + 115 × 12.965.500 = 1.993.575.280`; `÷ 1e6 = 1.993,58 → 1.994`.
+Reconferido nesta conciliação por `pnpm --filter @repo/db ai-usage:report`
+(1 chamada, **TOTAL R$ 0,0020 = 1.994 micros**) e por leitura direta de
+`AiModelPrice`, que traz **2 linhas reais** — `gemini/gemini-3.5-flash-lite` e
+`anthropic/claude-haiku-4-5`, ambas com **PTAX 5,1862 de 20/08** e
+`usdToBrlSource='ptax'`: a **D111 cumprida com câmbio de fonte oficial**.
+
+☠️ **O que este número NÃO prova.** 323 tokens de entrada é uma consulta
+**curta**: ele prova que a cadeia inteira mede e carimba custo corretamente — o
+que o sprint prometia —, e **não** é o custo típico de uma consulta de 30-40 min.
+E é **metade do custo**: o Deepgram segue sem medição
+(`docs/analise-pipeline-scribe-custo-e-duracao.md`).
+
+⚠️ **Números FINAIS, medidos com a árvore parada na 2ª passada** (rodados, não
+copiados dos gates): `@repo/contracts` **519/24** · `@repo/core` **706/57** ·
+`apps/web` **570 +6 skipped /59** (os 6 passam com `RUN_DB_TESTS=1`: 576/576) ·
+`@repo/db` com `RUN_DB_TESTS=1` **142, 0 skipped /18**. `check-types` exit 0 nos
+quatro; `check-spec-tags`, `check-provider-error-body` (20 adapters) e
+`db:check-grants` verdes. Os quatro em SÉRIE — foi o paralelismo contra o mesmo
+Neon que gerou a B379.
+
+☠️ **`@repo/core` saiu de 701/56 (o valor dos gates) para 706/57, e a diferença
+tem nome**: 3 testes no arquivo novo `anthropic-llm-modelo.test.ts` (a metade de
+env da **B391**) + 2 travas de coerção (o conserto da **B393**). **Os dois
+consertos são posteriores à última rodada de gate**, e a verificação deles foi
+**dirigida** — suíte do pacote dono e mutação matando as travas novas —, **não uma
+4ª rodada de gate. Quem julga se isso basta é o `evaluator`**, e o registro
+completo está no `nota` do gate de features.
+
+☠️ O gate de falhas publicou `web` 60/34 e `db` 140/17 na 1ª rodada porque rodou
+com dois arquivos `ZZ-*` não rastreados de uma tentativa morta ainda na árvore;
+**eles já saíram** e a contagem voltou. Relatório de gate não se reescreve — a
+conciliação mora aqui e em `suites_no_fechamento`.
+
+#### Decisões do dono no fechamento
+
+⚠️ **Nenhum `D*` foi cunhado — `D131` em diante segue livre.**
+
+- **`gemini-3.5-flash-lite` é o modelo do scribe**, por custo/benefício
+  **medido**: mesmo acerto que o `gemini-3.5-flash` numa extração estruturada
+  realista, com **4,3× menos tokens** (185 contra 796 — o `flash` gastou **624 de
+  raciocínio**, o `lite` gastou 0). ✅ Comparação que **só existiu porque a B388
+  fez `thinkingTokens` existir**.
+- ☠️ **O modelo é fixado por env, nunca alias móvel.** `gemini-flash-latest` foi
+  **recusado**: o nome do modelo é **chave de preço** em `AiModelPrice` (D111), e
+  um alias faz o Google trocar o modelo sem trocar a chave — a série passaria a
+  somar dois preços sob um nome, **append-only, sem correção posterior**.
+  `GEMINI_MODEL` já está setada na Vercel.
+- **`ANTHROPIC_MODEL` acrescentada** (metade da B391). **Se o default
+  `claude-opus-4-8` sai ou fica continua EM ABERTO**, e não é simétrico ao
+  Gemini: lá o adapter é primário, aqui é o **fallback da D128** — e fallback que
+  lança por env faltando não existe justamente no dia em que o primário cai.
+- O `terms_acceptance` (**B386**) **fica nesta branch**.
 
 ### Sprint 3 — conhecimento, voz e leitura
 
@@ -711,6 +805,38 @@ travado, e que pede também orçamento de tempo explícito no sink.
 ⚠️ E a **fiação do `deepseek-intent`** é deste sprint: `whatsapp_intent` entra no
 `AI_USAGE_KINDS`. Enquanto ela não existir, **o total medido é PISO, não
 custo** — hoje piso = total só porque a flag `DEEPSEEK_API_KEY` está desligada.
+
+☠️ **A B389 é PRÉ-REQUISITO da fiação do assistente ao sink, e é deste sprint**
+(decisão do dono, 20/08). Ela é a gêmea da B388 em `gemini-assistant.ts` — o
+`thoughtsTokenCount` fica FORA do `candidatesTokenCount`, então quem soma só os
+candidatos subestima a saída paga. **O conserto vem ANTES de ligar o sink**:
+ligar primeiro faz o assistente **nascer medindo errado**. E aqui o erro é **por
+PASSO do laço de tool-use**, não por consulta como no scribe — uma conversa de N
+passos multiplica o desvio por N. Como o número medido é série append-only
+(D111, mais o muro de UPDATE/DELETE da B385), linha gravada errada **não se
+corrige depois, só se explica**.
+
+⚠️ **E os DOIS lados na mesma passada — Gemini e Anthropic.** O Anthropic já tem
+o custo CERTO (`output_tokens` é inclusivo e autoritativo); falta só a
+**discriminação** do `thinking_tokens`. Em duas passadas haveria um período em
+que `thinkingTokens` significa **coisas diferentes por provedor** — a armadilha
+de assimetria de polaridade que a rodada da B388 documentou. Campo com dois
+significados simultâneos é pior que campo ausente.
+
+☠️ **Na MESMA passada da B389, sai o default do `GeminiAssistantAdapter`**
+(acrescentado em 20/08, na 2ª passada do `sincronizar-docs`). Ele ainda carrega
+`GEMINI_ASSISTANT_DEFAULT_MODEL = gemini-2.0-flash`
+(`packages/core/src/adapters/gemini-assistant.ts:31`) — e esse modelo **está
+morto**: 404 no `generateContent`, medido por chamada real em 20/08. O
+`GeminiLLMAdapter` do scribe **perdeu o default no mesmo dia**, pela mesma razão;
+o do assistente não. Enquanto isso durar, `ASSISTANT_GEMINI_MODEL` é
+**obrigatória na prática** — e **nada no código declara essa obrigatoriedade**.
+Mesmo arquivo da B389, mesmo modo de falha.
+
+⚠️ **O contador de perdas** (escopo acrescentado no fechamento do sprint 2) tem
+**duas** origens no gate de falhas: o 🟡 F4/F5 da 1ª rodada e o 🔵 **N6** da 2ª,
+que refina o F5 com a distinção que faltava — **as duas perdas fazem barulhos
+diferentes, e a mais provável é a mais quieta**.
 
 ⚠️ O **`P6` foi RESOLVIDO** (20/08): o port passa a distinguir "payload grande
 demais" de "provedor caiu", e a implementação é **deste sprint** — tem de estar

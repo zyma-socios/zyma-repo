@@ -120,6 +120,10 @@ export const prismaUsageSink: UsageSinkPort = {
           outputTokens: dados.outputTokens,
           cacheWriteTokens: dados.cacheWriteTokens,
           cacheReadTokens: dados.cacheReadTokens,
+          /* Subconjunto de `outputTokens`, não parcela de custo (B388) — a
+             coluna é `NOT NULL DEFAULT 0`, e a linha chega com o campo já
+             normalizado por `montarConsumoDeChamada`. */
+          thinkingTokens: dados.thinkingTokens,
           costMicros: dados.costMicros,
           priceRuleId: dados.priceRuleId,
           period: dados.period,

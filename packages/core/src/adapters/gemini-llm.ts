@@ -7,6 +7,7 @@ import {
 import type { LLMPort } from "../ports/llm";
 import type { AiCallContext, MedidaDaChamada } from "../ports/usage-sink";
 import { LLMError } from "../errors";
+import { dicaDeStatusDeProvedor } from "./provider-http-hint";
 import {
   SCRIBE_IMPORT_PROMPT,
   recordLlmUsage,
@@ -73,17 +74,97 @@ const RESPONSE_SCHEMA = toGeminiSchema(z.toJSONSchema(StructuredProntuarioSchema
  * cacheado seria cobrado como token de entrada cheio. **Hoje este produto não usa
  * `cachedContent` em chamada nenhuma**, então o campo vem ausente e as duas
  * leituras dão o mesmo número; a subtração existe para o dia em que passar a vir.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A SAÍDA É `candidatesTokenCount + thoughtsTokenCount` — E A POLARIDADE É
+ * INVERTIDA EM RELAÇÃO À ANTHROPIC (B388)
+ *
+ * Esta é a linha que não pode ser "uniformizada" com a do `anthropic-llm.ts`:
+ *
+ *   · **AQUI (Gemini)**: `candidatesTokenCount` **NÃO INCLUI** o raciocínio. Os
+ *     tokens de pensamento são COBRADOS e vêm em `thoughtsTokenCount`, campo
+ *     próprio. Sem a soma, a linha de consumo nasce com a saída subestimada e o
+ *     mês fica menor que a fatura — que era exatamente a B388.
+ *   · **LÁ (Anthropic)**: `output_tokens` já é o total inclusivo e autoritativo
+ *     para cobrança, com o raciocínio DENTRO dele. Somar `thinking_tokens` lá
+ *     contaria o pensamento duas vezes.
+ *
+ * Ou seja: os dois adapters chegam ao MESMO significado de `outputTokens` (o
+ * total cobrado como saída) fazendo coisas OPOSTAS. Quem alinhar o código dos
+ * dois "para ficar igual" quebra um dos lados, e o erro é silencioso nos dois
+ * sentidos — nada lança, o número só muda.
+ *
+ * `thinkingTokens` vai junto como INFORMAÇÃO, não como parcela de custo: ele já
+ * está contido em `outputTokens` e `custoEmMicros` não o lê (decisão do dono).
+ * Invariante: `thinkingTokens <= outputTokens`, e ela tem teste.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ DE ONDE VEM ESTA FORMA — porque foi a falta desta linha que criou a B388
+ *
+ * **Não há SDK do Gemini neste projeto**: a chamada é `fetch` cru e a forma do
+ * `usageMetadata` é declarada À MÃO, aqui embaixo. Não existe `.d.ts` instalado
+ * contra o que conferir, então a única defesa é registrar a procedência. A forma
+ * original foi escrita de memória — e foi assim que `thoughtsTokenCount` passou
+ * despercebido por um sprint inteiro.
+ *
+ * `thoughtsTokenCount` foi acrescentado a partir de uma MEDIÇÃO na API real, com
+ * a chave do projeto, em **2026-08-20**, modelo **`gemini-3.5-flash`**:
+ *
+ *     {"promptTokenCount":6, "candidatesTokenCount":1,
+ *      "thoughtsTokenCount":111, "totalTokenCount":118}
+ *
+ * 6 + 1 + 111 = 118 — o `totalTokenCount` fecha SÓ com o raciocínio somado, e é
+ * essa aritmética que prova que ele está fora do `candidatesTokenCount`.
+ *
+ * Quem acrescentar campo novo aqui: meça antes, e escreva a medição com data.
  */
 function medidaDoGemini(
   model: string,
   em: Date,
   usageMetadata:
-    | { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number }
+    | {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        cachedContentTokenCount?: number;
+        thoughtsTokenCount?: number;
+      }
     | undefined,
 ): MedidaDaChamada | null {
   if (!usageMetadata) return null;
-  const cacheRead = usageMetadata.cachedContentTokenCount;
-  const prompt = usageMetadata.promptTokenCount;
+  /*
+   * ☠️ COAGIR PARA NÚMERO NÃO É PARANOIA — É A ÚNICA DEFESA QUE EXISTE AQUI.
+   *
+   * Este adapter declara a forma do `usageMetadata` À MÃO, porque não há SDK do
+   * Gemini neste projeto: a resposta é `JSON.parse` de `fetch` cru, e o
+   * `as { … }` do TypeScript é apagado em runtime. O tipo diz `number`; o que
+   * chega é o que o Google mandar.
+   *
+   * E o mapeamento protobuf→JSON serializa inteiro largo como STRING. Se um
+   * desses campos vier `"200"` em vez de `200`, a aritmética abaixo muda de
+   * significado sem erro nenhum:
+   *
+   *   ("200" ?? 0) + (111 ?? 0)  ===  "200111"   ← concatena
+   *   ("1000" ?? 0) - (0 ?? 0)   ===  1000       ← coage
+   *
+   * A assimetria é o que torna isto traiçoeiro: `inputTokens` usa SUBTRAÇÃO e
+   * sobrevive; `outputTokens` usa SOMA e vira lixo. E o lixo não explode — vira
+   * `"200111"`, que reprova a validação, cai como saída ZERO e grava a linha com
+   * `thinkingTokens > outputTokens`: a invariante que este sprint declara ter
+   * testada, quebrada, indo para o banco. O erro é sempre PARA BAIXO — mede-se
+   * menos do que se paga, que é o defeito que a D110 existe para eliminar.
+   *
+   * Achado N1 do gate `testar-sistema:falhas` (2ª rodada), provado por execução.
+   */
+  const num = (v: number | undefined): number | undefined =>
+    v === undefined ? undefined : Number(v);
+  const cacheRead = num(usageMetadata.cachedContentTokenCount);
+  const prompt = num(usageMetadata.promptTokenCount);
+  const candidatos = num(usageMetadata.candidatesTokenCount);
+  const raciocinio = num(usageMetadata.thoughtsTokenCount);
+  /* Basta UM dos dois para haver saída medida: um modelo que pensa e não
+     responde (MAX_TOKENS gasto no raciocínio) traz `thoughtsTokenCount` sem
+     `candidatesTokenCount`, e essa chamada foi cobrada igual. */
+  const temSaida = candidatos !== undefined || raciocinio !== undefined;
   return {
     provider: "gemini",
     model,
@@ -91,9 +172,8 @@ function medidaDoGemini(
     ...(prompt !== undefined
       ? { inputTokens: Math.max(0, prompt - (cacheRead ?? 0)) }
       : {}),
-    ...(usageMetadata.candidatesTokenCount !== undefined
-      ? { outputTokens: usageMetadata.candidatesTokenCount }
-      : {}),
+    ...(temSaida ? { outputTokens: (candidatos ?? 0) + (raciocinio ?? 0) } : {}),
+    ...(raciocinio !== undefined ? { thinkingTokens: raciocinio } : {}),
     ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
     /* O Gemini não cobra ESCRITA de cache implícito e não a reporta: 0 aqui é a
        resposta certa, não "desconhecido". */
@@ -103,7 +183,11 @@ function medidaDoGemini(
 export interface GeminiLLMOptions {
   /** 1..N chaves usadas em round-robin. Lido de GEMINI_API_KEYS (CSV) se omitido. */
   apiKeys?: string[];
-  /** ID do modelo. Override por opção ou env GEMINI_MODEL; padrão gemini-2.0-flash. */
+  /**
+   * ID do modelo. **NÃO há padrão em código** — vem daqui ou da env
+   * `GEMINI_MODEL`, e a ausência dos dois é `LLMError` no CONSTRUTOR.
+   * A razão inteira está no bloco `☠️ POR QUE NÃO HÁ MODELO PADRÃO`, abaixo.
+   */
   model?: string;
   /**
    * QUEM paga esta chamada (D110). Ausente = só o log de sempre.
@@ -114,6 +198,57 @@ export interface GeminiLLMOptions {
 }
 
 /**
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE NÃO HÁ MODELO PADRÃO — leia antes de "consertar" pondo um de volta
+ *
+ * ⛔ **CONSEQUÊNCIA OPERACIONAL, e ela é DELIBERADA: sem `GEMINI_MODEL` no
+ * ambiente, este adapter LANÇA na construção — em produção, no arranque.**
+ * Quem for para a Vercel tem de setar `GEMINI_MODEL` no projeto ANTES do
+ * deploy. A troca escolhida pelo dono é *falha barulhenta e cedo* em vez de
+ * *silenciosa e tarde*: um modelo aposentado só se anuncia como **404 no meio
+ * da consulta**, que custa o tempo do médico e queima a transcrição JÁ PAGA
+ * (o ASR roda antes do LLM). Erro de configuração no arranque acontece antes
+ * de qualquer paciente entrar na sala; 404 no `structure()` acontece depois.
+ *
+ * **O padrão em código já apodreceu DUAS vezes.** Um valor que precisa de
+ * manutenção externa para continuar verdadeiro não é padrão, é dívida com
+ * data de vencimento que ninguém anotou.
+ *
+ * ⚠️ **MEDIDO em 20/08/2026 por CHAMADA REAL a `:generateContent` com a chave
+ * do projeto — não por documentação.** O método importa: a documentação do
+ * Google lista os `2.5` como estáveis, e eles dão 404.
+ *
+ *   404 no `generateContent`:  `gemini-2.0-flash` · `gemini-2.5-flash` ·
+ *                              `gemini-2.5-flash-lite`
+ *   respondem:                 `gemini-3.5-flash-lite` · `gemini-3.1-flash-lite` ·
+ *                              `gemini-3.5-flash`
+ *
+ * ☠️ **A ARMADILHA: aparecer no `ListModels` NÃO prova que o modelo aceita
+ * `generateContent`.** `gemini-2.5-flash` e `gemini-2.5-flash-lite` aparecem
+ * na listagem e devolvem 404 na chamada — medido no mesmo dia. Descobrir
+ * candidatos é `GET {ENDPOINT}?key=…`; **confirmar** é uma chamada real.
+ *
+ * ⚠️ **CORREÇÃO DE UMA AFIRMAÇÃO QUE ESTAVA AQUI E ERA FALSA.** A linha antiga
+ * dizia *"gemini-2.5-flash foi aposentado para contas novas sem aviso"* — ao
+ * lado de um padrão que era `gemini-2.0-flash`. Ela mandava o próximo
+ * investigador para o modelo ERRADO: o `2.5` também dá 404 hoje, mas não era
+ * ele que estava no padrão. Comentário que nomeia a peça errada é pior que
+ * comentário nenhum, porque fecha a busca.
+ *
+ * Custo medido no mesmo dia (extração estruturada realista: 82 tokens de
+ * entrada, mesmo prompt clínico, os três acertando os 5 campos) — é o que
+ * fundamenta a escolha do dono, e é por isso que ela vive em `.env.local` e
+ * NÃO aqui:
+ *
+ *   | modelo                  | saída | raciocínio | total |
+ *   | gemini-3.5-flash-lite   |   103 |          0 |   185 |  ← escolhido
+ *   | gemini-3.1-flash-lite   |    99 |          0 |   181 |
+ *   | gemini-3.5-flash        |    90 |        624 |   796 |
+ *
+ * O `3.5-flash` custa 4× o total dos `lite` para a MESMA saída — o raciocínio
+ * é a diferença inteira, e é ele que a B388 ensinou a medir (`thinkingTokens`).
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
  * Adapter Gemini do LLMPort — para TESTE/fallback (Claude é a escolha de
  * produção, CLAUDE.md §4). REST puro via fetch (sem SDK), saída estruturada
  * por responseSchema derivado do contrato, revalidada com Zod na fronteira.
@@ -131,9 +266,23 @@ export class GeminiLLMAdapter implements LLMPort {
     if (this.keys.length === 0) {
       throw new LLMError("GeminiLLMAdapter: nenhuma chave de API (opções ou GEMINI_API_KEYS).");
     }
-    // Modelo por env (GEMINI_MODEL) para sobreviver à rotatividade do Google —
-    // gemini-2.5-flash foi aposentado para contas novas sem aviso.
-    this.model = options.model ?? process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
+    /* Sem padrão, e no mesmo espírito do `GEMINI_API_KEYS` acima: falta de
+       configuração é erro de ARRANQUE, não 404 no meio da consulta. A razão
+       longa e as medições estão no bloco `☠️ POR QUE NÃO HÁ MODELO PADRÃO`
+       acima da classe — esta linha é ponteiro, não cópia. */
+    const model = (options.model ?? process.env.GEMINI_MODEL ?? "").trim();
+    if (model.length === 0) {
+      throw new LLMError(
+        "GeminiLLMAdapter: modelo não definido. Passe `model` nas opções ou defina a env GEMINI_MODEL " +
+          '(ex.: GEMINI_MODEL="gemini-3.5-flash-lite"). Não existe padrão em código de propósito: ' +
+          "o padrão anterior apodreceu duas vezes e o sintoma foi 404 no meio da consulta. " +
+          "Para descobrir candidatos: GET https://generativelanguage.googleapis.com/v1beta/models?key=SUA_CHAVE. " +
+          "⚠️ Aparecer no ListModels NÃO prova que o modelo aceita generateContent — confirme com uma chamada " +
+          "real a :generateContent (medido em 20/08/2026: gemini-2.5-flash e gemini-2.5-flash-lite aparecem " +
+          "na listagem e devolvem 404 na chamada).",
+      );
+    }
+    this.model = model;
   }
 
   private nextKey(): string {
@@ -199,10 +348,21 @@ export class GeminiLLMAdapter implements LLMPort {
          * vai para quem NÃO pode ler conteúdo. E o scrubbing do Sentry não pega,
          * porque é regex e não existe padrão para prosa clínica.
          *
-         * O status HTTP é o que diz ONDE olhar; quem depura de verdade tem o
-         * painel do provedor.
+         * O status HTTP é o que diz ONDE olhar.
+         *
+         * ⚠️ E SÓ O STATUS NÃO BASTAVA. O dono levou `Gemini HTTP 404.` e mais
+         * nada, e não conseguiu diagnosticar um erro TRIVIAL de configuração (o
+         * modelo padrão tinha sido aposentado). Daí o `dicaDeStatusDeProvedor`:
+         * ele acrescenta prováveis causas e como investigar.
+         *
+         * ⛔ NADA DISSO VEM DO PROVEDOR. A dica é texto NOSSO, constante, e a
+         * única coisa que atravessa a fronteira continua sendo o NÚMERO do
+         * status. A trava da B373 segue de pé e não foi afrouxada — ver o
+         * cabeçalho de `provider-http-hint.ts`.
          */
-        throw new LLMError(`Gemini HTTP ${res.status}.`);
+        throw new LLMError(
+          `Gemini HTTP ${res.status}.${dicaDeStatusDeProvedor("gemini", res.status)}`,
+        );
       }
 
       const json = (await res.json()) as {
@@ -212,6 +372,9 @@ export class GeminiLLMAdapter implements LLMPort {
           promptTokenCount?: number;
           candidatesTokenCount?: number;
           cachedContentTokenCount?: number;
+          /* Tokens de RACIOCÍNIO — cobrados e FORA do `candidatesTokenCount`.
+             Ver a procedência medida no docblock de `medidaDoGemini` (B388). */
+          thoughtsTokenCount?: number;
         };
       };
       // Tokens por chamada: migração de acervo é o maior consumo do produto.

@@ -168,10 +168,24 @@ export const NovoConsumoDeIaSchema = z.object({
   model: z.string().min(1),
   /** `draftId`, `importedRecordId` ou `messageId` — é o que casa esta linha com o `AiUsageEvent` da franquia. */
   refId: z.string().min(1).nullable(),
+  /**
+   * ⚠️ `outputTokens` é o TOTAL COBRADO COMO SAÍDA — nos dois provedores, por
+   * caminhos OPOSTOS. Ver `TokensDaChamada` logo abaixo, onde a assimetria está
+   * escrita por extenso.
+   */
   inputTokens: ContagemDeTokensSchema,
   outputTokens: ContagemDeTokensSchema,
   cacheWriteTokens: ContagemDeTokensSchema,
   cacheReadTokens: ContagemDeTokensSchema,
+  /**
+   * Quantos dos `outputTokens` foram RACIOCÍNIO (B388).
+   *
+   * ⚠️ SUBCONJUNTO, NÃO PARCELA: já está dentro de `outputTokens` e **não entra
+   * no custo**. Obrigatório aqui (como os outros quatro) porque a coluna é
+   * `NOT NULL DEFAULT 0` e porque campo de contagem opcional na LINHA convida ao
+   * `undefined` que vira `NaN` três funções adiante.
+   */
+  thinkingTokens: ContagemDeTokensSchema,
   /** Custo em MILIONÉSIMOS de real, já carimbado (D110). Micros e não centavos porque uma mensagem barata custa menos de um centavo. */
   costMicros: z.number().int().min(0),
   /** O preço que produziu o custo. `null` = não havia preço cadastrado; sem este campo ninguém audita o número. */
@@ -196,12 +210,38 @@ export type AiCallUsage = z.infer<typeof AiCallUsageSchema>;
  * furo. Os acceptance criteria da 2.2 abreviam estes campos como `cacheWrite` e
  * `cacheRead`; o nome completo é o do `data_models`, para a linha do banco e o
  * argumento da conta não divergirem de nome no meio do caminho.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ `outputTokens` É O TOTAL COBRADO COMO SAÍDA — E OS PROVEDORES CHEGAM NELE
+ * POR CAMINHOS OPOSTOS (B388)
+ *
+ * Esta é a linha que precisa sobreviver a quem "uniformizar" os adapters daqui a
+ * seis meses:
+ *
+ *   · **Anthropic** — `output_tokens` já é o total inclusivo e autoritativo para
+ *     cobrança; o raciocínio está DENTRO dele. Nada a somar, nada a subtrair.
+ *   · **Gemini** — `candidatesTokenCount` **exclui** o raciocínio, que vem em
+ *     `thoughtsTokenCount`. O total cobrado é a SOMA dos dois.
+ *
+ * O adapter é quem faz essa tradução, cada um do seu jeito. Quem chega aqui só
+ * vê o resultado: um número que significa a mesma coisa nos dois.
  */
 export interface TokensDaChamada {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheWriteTokens?: number;
   readonly cacheReadTokens?: number;
+  /**
+   * Quantos dos `outputTokens` foram raciocínio do modelo.
+   *
+   * ⚠️ OPCIONAL, como os de cache, e pela mesma razão: modelo que não pensa não
+   * reporta o campo, e ausente é 0. ⚠️ **NÃO É PARCELA DE CUSTO** — `custoEmMicros`
+   * não o lê de propósito (decisão do dono, B388): ele já foi cobrado dentro de
+   * `outputTokens`, e somá-lo cobraria o pensamento duas vezes.
+   *
+   * Invariante mantida pelos adapters: `thinkingTokens <= outputTokens`.
+   */
+  readonly thinkingTokens?: number;
 }
 
 /* ── A aritmética ─────────────────────────────────────────────────────── */
@@ -255,6 +295,20 @@ function contagemUtil(valor: number | undefined | null): number {
  *
  * `preco === null` ⇒ **0**, nunca exceção (AC-2.2.3): a falta de preço não pode
  * apagar a medição dos tokens, que é o dado; o custo é o derivado.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ SÃO QUATRO COMPONENTES, E `thinkingTokens` NÃO É O QUINTO (B388)
+ *
+ * A ausência dele aqui é DELIBERADA e é a decisão do dono, não esquecimento —
+ * escrita neste ponto porque é aqui que alguém, vendo um campo de token que não
+ * aparece na soma, vai querer "consertar".
+ *
+ * `thinkingTokens` é um SUBCONJUNTO de `outputTokens`, não um irmão dele: os dois
+ * adapters entregam `outputTokens` já contendo o raciocínio (no Gemini por soma
+ * explícita, na Anthropic porque a API já entrega assim). Acrescentar um quinto
+ * termo aqui cobraria o pensamento DUAS VEZES, e o erro sairia para cima — que é
+ * a única direção que ninguém investiga, porque a fatura do provedor viria menor
+ * que o painel e todo mundo comemora.
  */
 export function custoEmMicros(tokens: TokensDaChamada, preco: PrecoDeModelo | null): number {
   if (preco === null) return 0;
@@ -382,6 +436,9 @@ export function montarConsumoDeChamada(
     outputTokens: contagemUtil(chamada.outputTokens),
     cacheWriteTokens: contagemUtil(chamada.cacheWriteTokens),
     cacheReadTokens: contagemUtil(chamada.cacheReadTokens),
+    /* Passa pelo mesmo `contagemUtil` dos outros — e NÃO entra em
+       `custoEmMicros` (B388): é subconjunto de `outputTokens`, não parcela. */
+    thinkingTokens: contagemUtil(chamada.thinkingTokens),
     costMicros: custoEmMicros(chamada, preco),
     priceRuleId: preco?.id ?? null,
     period: mesNoFusoDoNegocio(em),

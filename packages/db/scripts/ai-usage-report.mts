@@ -65,6 +65,8 @@ interface Soma {
   outputTokens: number;
   cacheWriteTokens: number;
   cacheReadTokens: number;
+  /** Quanto da SAÍDA foi raciocínio. JÁ ESTÁ dentro de `outputTokens` (B388). */
+  thinkingTokens: number;
   costMicros: number;
   /** Chamadas sem preço cadastrado — custo 0 que NÃO significa "de graça". */
   semPreco: number;
@@ -78,6 +80,7 @@ const COLUNAS = {
   outputTokens: true,
   cacheWriteTokens: true,
   cacheReadTokens: true,
+  thinkingTokens: true,
   costMicros: true,
   priceRuleId: true,
 } as const;
@@ -90,6 +93,7 @@ type LinhaLida = {
   outputTokens: number;
   cacheWriteTokens: number;
   cacheReadTokens: number;
+  thinkingTokens: number;
   costMicros: number;
   priceRuleId: string | null;
 };
@@ -140,6 +144,7 @@ function somarPor(linhas: LinhaLida[], chave: (l: LinhaLida) => string): Soma[] 
         outputTokens: 0,
         cacheWriteTokens: 0,
         cacheReadTokens: 0,
+        thinkingTokens: 0,
         costMicros: 0,
         semPreco: 0,
       };
@@ -148,6 +153,7 @@ function somarPor(linhas: LinhaLida[], chave: (l: LinhaLida) => string): Soma[] 
     atual.outputTokens += linha.outputTokens;
     atual.cacheWriteTokens += linha.cacheWriteTokens;
     atual.cacheReadTokens += linha.cacheReadTokens;
+    atual.thinkingTokens += linha.thinkingTokens;
     atual.costMicros += linha.costMicros;
     if (linha.priceRuleId === null) atual.semPreco += 1;
     mapa.set(rotulo, atual);
@@ -179,12 +185,14 @@ function imprimirTabela(titulo: string, somas: Soma[], larguraRotulo: number): v
   }
   console.log(
     `   ${"".padEnd(larguraRotulo)}  ${"chamadas".padStart(9)}  ${"entrada".padStart(12)}  ` +
-      `${"saída".padStart(12)}  ${"cache".padStart(12)}  ${"custo".padStart(14)}`,
+      `${"saída".padStart(12)}  ${"└─ raciocínio".padStart(14)}  ${"cache".padStart(12)}  ` +
+      `${"custo".padStart(14)}`,
   );
   for (const s of somas) {
     console.log(
       `   ${s.rotulo.padEnd(larguraRotulo)}  ${n(s.chamadas).padStart(9)}  ` +
         `${n(s.inputTokens).padStart(12)}  ${n(s.outputTokens).padStart(12)}  ` +
+        `${n(s.thinkingTokens).padStart(14)}  ` +
         `${n(s.cacheWriteTokens + s.cacheReadTokens).padStart(12)}  ` +
         `${emReais(s.costMicros).padStart(14)}` +
         (s.semPreco > 0 ? `  ⚠️ ${s.semPreco} sem preço cadastrado` : ""),
@@ -205,6 +213,16 @@ async function main(): Promise<void> {
   console.log(`\n📊 Consumo de IA MEDIDO — período ${period}${argumento ? "" : " (mês corrente)"}`);
   console.log(`   Papel: ${escopo}`);
   console.log(`   ${linhas.length} chamada(s) em \`AiCallUsage\`.`);
+
+  /* ⚠️ O `└─` da coluna de raciocínio não é enfeite: ele diz que a coluna está
+     DENTRO da de saída, não ao lado. Sem essa marca, quem lê a tabela soma
+     "saída + raciocínio" e conclui um total que ninguém cobrou (B388). */
+  console.log(
+    "   ⚠️  `raciocínio` está DENTRO de `saída`, não ao lado — é quanto da saída\n" +
+      "      cobrada o modelo gastou pensando. Somar as duas conta duas vezes.\n" +
+      "      Linhas anteriores a 2026-08-20 trazem 0 aqui porque a coluna não\n" +
+      "      existia: 0 nelas significa \"não medido\", não \"não pensou\".",
+  );
 
   imprimirTabela("Por TIPO DE CHAMADA (`kind`):", somarPor(linhas, (l) => l.kind), 14);
   imprimirTabela(

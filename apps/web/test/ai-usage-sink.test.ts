@@ -64,6 +64,7 @@ function consumo(over: Partial<NovoConsumoDeIa> = {}): NovoConsumoDeIa {
     outputTokens: 200,
     cacheWriteTokens: 0,
     cacheReadTokens: 0,
+    thinkingTokens: 0,
     costMicros: 2_700,
     priceRuleId: "price-1",
     period: "2026-08",
@@ -93,6 +94,10 @@ describe("prismaUsageSink", () => {
       outputTokens: 200,
       cacheWriteTokens: 0,
       cacheReadTokens: 0,
+      /* B388: a coluna existe e o sink a repassa. Se ela sumisse do `create`,
+         a linha nasceria com o `DEFAULT 0` do banco — silenciosamente, porque
+         nada lança e o custo continua certo. Este `toEqual` é o que impede. */
+      thinkingTokens: 0,
       costMicros: 2_700,
       priceRuleId: "price-1",
       period: "2026-08",

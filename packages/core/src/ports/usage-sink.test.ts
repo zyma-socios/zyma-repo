@@ -32,6 +32,7 @@ const consumo: NovoConsumoDeIa = {
   outputTokens: 800,
   cacheWriteTokens: 0,
   cacheReadTokens: 0,
+  thinkingTokens: 0,
   costMicros: 39_600,
   priceRuleId: "p_ago",
   period: "2026-08",
