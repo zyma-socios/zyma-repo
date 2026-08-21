@@ -68,9 +68,16 @@ jobs:
       # atrás de falha VELHA. Foi por esse buraco que a B377 chegou até um gate
       # manual, e "não é rede, é sorte com testemunha".
       #
-      # ⚠️ `apps/site` continua FORA de propósito — é a B371, ambiental e
-      # anterior. Acrescentá-lo aqui deixaria o CI vermelho por algo que não é
-      # do PR, e um CI que vive vermelho não é lido por ninguém.
+      # ⚠️ `apps/site` continua FORA — mas a RAZÃO ORIGINAL MORREU em 20/08 e
+      # esta nota não pode fingir o contrário. Ela dizia: "é a B371, ambiental,
+      # acrescentá-lo deixaria o CI vermelho por algo que não é do PR". A B371
+      # FECHOU (o `check-types` da raiz dá 8/8), e o CI nunca teve o defeito de
+      # todo modo, porque instala do zero com `--frozen-lockfile`.
+      #
+      # Ou seja: incluir o `site` aqui provavelmente passaria. Não foi incluído
+      # porque **escopo de pipeline é decisão do dono**, e este escopo foi
+      # decidido por ele em 20/08 — mexer nele de carona numa leva de bugs
+      # seria re-decidir o que já foi decidido. Fica como recomendação.
       - name: check-types do core
         run: pnpm --filter @repo/core check-types
 
