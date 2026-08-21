@@ -202,13 +202,24 @@ export interface GeminiLLMOptions {
  * ☠️ POR QUE NÃO HÁ MODELO PADRÃO — leia antes de "consertar" pondo um de volta
  *
  * ⛔ **CONSEQUÊNCIA OPERACIONAL, e ela é DELIBERADA: sem `GEMINI_MODEL` no
- * ambiente, este adapter LANÇA na construção — em produção, no arranque.**
- * Quem for para a Vercel tem de setar `GEMINI_MODEL` no projeto ANTES do
- * deploy. A troca escolhida pelo dono é *falha barulhenta e cedo* em vez de
- * *silenciosa e tarde*: um modelo aposentado só se anuncia como **404 no meio
- * da consulta**, que custa o tempo do médico e queima a transcrição JÁ PAGA
- * (o ASR roda antes do LLM). Erro de configuração no arranque acontece antes
- * de qualquer paciente entrar na sala; 404 no `structure()` acontece depois.
+ * ambiente, este adapter LANÇA na construção.** Quem for para a Vercel tem de
+ * setar `GEMINI_MODEL` no projeto ANTES do deploy. A troca escolhida pelo dono é
+ * *falha barulhenta e cedo* em vez de *silenciosa e tarde*: um modelo aposentado
+ * só se anuncia como **404 no meio da consulta**, que custa o tempo do médico e
+ * queima a transcrição JÁ PAGA (o ASR roda antes do LLM).
+ *
+ * ☠️ **CORREÇÃO DE 20/08/2026 — "NO ARRANQUE" ERA FALSO, E A FRASE CUSTOU A
+ * B394.** Este parágrafo dizia *"em produção, no arranque … antes de qualquer
+ * paciente entrar na sala"*. Não é verdade: `buildLLM` roda **POR JOB**, dentro
+ * do request do worker. A promessa foi escrita pelo coordenador e propagada ao
+ * código, e quem confiou nela deixou a construção depois do débito de franquia
+ * e do lease — então um erro de configuração NOSSO consumia a cota do CLIENTE.
+ *
+ * O que vale hoje, e é o que se pode afirmar: a falha acontece **no primeiro job
+ * depois do deploy**, e o worker do scribe constrói o serviço **antes de debitar
+ * qualquer coisa** (`apps/web/app/api/worker/scribe/route.ts`, logo depois do
+ * parse do job) justamente para que essa falha não custe nada ao cliente.
+ * ⚠️ Quem mudar aquela ordem reabre a B394.
  *
  * **O padrão em código já apodreceu DUAS vezes.** Um valor que precisa de
  * manutenção externa para continuar verdadeiro não é padrão, é dívida com
