@@ -101,8 +101,11 @@ projeto inteiro contra as 12 normas hoje.
 > Não é fechamento de sprint: nenhum sprint mudou de estado aqui.
 >
 > **Medido com `awk`** (de `## Estado atual` até a linha anterior a `- **Não
-> repetir**`): o instantâneo foi de **136** para **98** linhas — **caiu 38**, e
-> caiu por SUBSTITUIÇÃO. Saiu a minúcia da auditoria de registro de 20/08 (os
+> repetir**`): o instantâneo foi de **136** para **116** linhas — caiu 20, e caiu
+> por SUBSTITUIÇÃO. ⚠️ **Ele foi a 98 e VOLTOU a subir 13 linhas na mesma tarde**,
+> quando o dono conferiu no navegador e achou que o conserto da B63 matava o
+> painel (B401). Essas 13 linhas são o preço de uma reversão que não pode ser
+> descoberta de novo do zero — e ficam. Saiu a minúcia da auditoria de registro de 20/08 (os
 > cinco épicos do checklist, o veredito da duplicação, a rodada do sprint 2), que
 > já está nas SPECs e no `BUGS.md`. O **"Não repetir" ganhou UMA regra** (a do
 > worktree isolado, B213) e não perdeu nenhuma.
@@ -114,20 +117,33 @@ projeto inteiro contra as 12 normas hoje.
   coisa "porque parece óbvio", procure em `decisoes` da SPEC do assunto e em
   "Não repetir" abaixo. ⚠️ **Nada disto autoriza pressa**: o modo de falha desta
   semana não é lentidão, é decisão tomada duas vezes em sentidos opostos.
-- ✅ **A LEVA DE BUGS 🔴/🟡 FECHOU: de 53 abertos para 31, e sobrou UM 🔴.**
+- ✅ **A LEVA DE BUGS 🔴/🟡: de 53 abertos para 32** [🔴1 🟡6 🔵25].
   Fechados: **B390 B371 B379 B343 B213** (lote 3) · **B380 B381 B382 B383 B395
-  B396** (lote 1) · **B389 B394** (lote 2) · **B63 B330 B272 B351 B306 B60 B100**
-  (lote 4). Abertos nesta leva e já fechados: **B397 B398 B399 B400**.
+  B396** (lote 1) · **B389 B394** (lote 2) · **B330 B272 B351 B306 B60 B100**
+  (lote 4). Abertos nesta leva e já fechados: **B397 B398 B399 B400 B401**.
   ⚠️ O 🔴 restante é a **B374**, e ela é para NÃO ser tocada aqui: o
   `bry-signature.ts` sai inteiro pela `SPEC-ICP-CERTILLION` (D50, feature 1.1).
   Ele está em `EXCECOES` da lint com o motivo escrito, e **a exceção morre junto
   com o arquivo** — há teste afirmando que ela esconde 4 achados REAIS, então o
   dia em que o adapter sair, o teste manda tirar a exceção.
-- ⚠️ **Três coisas continuam abertas de propósito, e nenhuma é falta de tempo:**
+- ☠️ **A B63 SAIU DA LISTA DE FECHADOS: o conserto dela foi REVERTIDO (B401), e
+  esta é a lição mais cara da leva.** O `inert` no `Select` deixava o diálogo e a
+  sidebar do painel **mortos até recarregar a página** — o dono achou na primeira
+  conferência visual, minutos depois de eu declarar tudo fechado. ⚠️ **E passou
+  por `admin` 1223, `web` 577, `ui` 97, lint 7/7 e check-types 8/8, todos
+  verdes**, porque eu escrevi no código o caso de risco (*"um `Select` dentro de
+  um `Dialog`"*) e **testei só o caso fácil**. Trava que cobre o fácil e declara o
+  difícil no comentário é a família do **B343** — desta vez o custo não foi
+  cobertura, foi o produto. ⛔ **Quem reatacar a B63 lê a linha dela ANTES**: as
+  duas posições óbvias para o efeito montam com o select FECHADO, e o `axe` em
+  jsdom dá **zero** sobre o defeito montado. O caminho não tentado é
+  `suppressOthers`/`inertOthers` do `aria-hidden@1.2.6`.
+- ⚠️ **Quatro coisas continuam abertas de propósito, e nenhuma é falta de tempo:**
   **B305** é do dono (abrir o card POPULADO de capital de giro no navegador — o
   caminho de escrita tem teste, falta a conferência visual) · **B83(b)** é
   FEATURE (tela de reconciliação), não conserto · **B119** é "não reproduz" com
-  causa desconhecida, e fechá-la seria afirmar o que ninguém mediu.
+  causa desconhecida, e fechá-la seria afirmar o que ninguém mediu · **B63**
+  espera navegador com sessão autenticada, que esta ferramenta não tem.
 - ☠️ **O rollup de bugs estava MENTINDO, e a causa vale mais que o número**
   (**B400**). `docs/BUGS-ABERTOS.md` contava **2 bugs FECHADOS como abertos**
   porque 14 linhas do `BUGS.md` tinham `|` literal sem escape, e o texto do
@@ -147,10 +163,12 @@ projeto inteiro contra as 12 normas hoje.
   defeito volta se outra resolução coletar a pasta. O CI nunca teve o problema
   (instala do zero com `--frozen-lockfile`).
 - **Suítes, medidas ao fim da leva, EM SÉRIE**: `@repo/contracts` **525** ·
-  `@repo/core` **732** · `@repo/ui` **96** · `apps/web` **577 + 6 skipped** ·
+  `@repo/core` **732** · `@repo/ui` **92** · `apps/web` **577 + 6 skipped** ·
   `@repo/db` **169** com `RUN_DB_TESTS=1` (0 skipped) · `apps/admin` **1223**.
-  `pnpm lint` 7/7 e `pnpm check-types` 8/8 na raiz. Branch **`dev`**, **13
-  commits** desta leva, **nada empurrado para o `origin`** — decisão do dono.
+  `pnpm lint` 7/7 na raiz (o `check-types` 8/8 foi medido antes de o dev server
+  voltar; com ele de pé o `db:generate` reprova por `EPERM`, e isso é ambiental).
+  Branch **`dev`**,
+  **17 commits** desta leva, **nada empurrado para o `origin`** — decisão do dono.
   ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e NÃO
   commitados: são de outra sessão e não foram tocados.
 - ☠️ **DUAS MUDANÇAS DE COMPORTAMENTO QUE NÃO SÃO ÓBVIAS PELO NOME DO BUG:**
