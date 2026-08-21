@@ -216,10 +216,9 @@ projeto inteiro contra as 12 normas hoje.
 - **O que a leva NÃO fez, e é honesto listar**: nenhum gate foi rodado (`testar-
   sistema`, `verificar-seguranca`, `conserta-design-ruim`, `acessibilidade`) —
   isto foi correção de bug, não fechamento de sprint, e o `evaluator` não foi
-  chamado. ⚠️ **Uma conferência visual segue pendente**: a tela NOVA da B83
-  (reconciliação de suspensão, em `/clientes`) foi verificada por BANCO (a trilha
-  `tenant.suspension_reconciliation_viewed` gravou), mas o dono ainda não olhou o
-  layout dela. E ⚠️ **o Deepgram do SCRIBE segue sem medição de custo** — a B363
+  chamado. ✅ **Todas as conferências visuais da leva foram fechadas pelo dono**
+  (B305, B119, B63, e o layout da tela nova da B83). ⚠️ **O Deepgram do SCRIBE
+  segue sem medição de CUSTO** — a B363
   mediu a DURAÇÃO (para o timeout), não o preço; o total de custo de IA continua
   sendo PISO, não total.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
