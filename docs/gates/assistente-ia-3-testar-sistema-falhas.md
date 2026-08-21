@@ -105,10 +105,15 @@ mesmo resolvedor.
 Mutações **M16** e **M17** (voltar o regex frouxo nas duas portas): as duas
 morrem.
 
-⚠️ **O que este achado NÃO cobre**: o `B381` original, no relatório do admin,
-**continua aberto** — não é este arquivo e não foi tocado. O que fica registrado
-aqui é que a mesma classe reapareceu num lugar novo, o que é o argumento para o
-conserto lá também.
+☠️ **E a reincidência é o achado de verdade.** A **B381** foi **corrigida em
+20/08/2026** no `ai-usage-report.mts`, com trava e mutação matando 6. **Um dia
+depois**, o MESMO mecanismo — `\d{2}` casando a forma e não a faixa — nasceu de
+novo, em outro arquivo, escrito por quem tinha acabado de ler o relatório onde
+a B381 estava descrita.
+
+O conserto de 20/08 foi local ao script do relatório, e não podia ser outra
+coisa. O que faltava era a **regra**, e é por isso que ela entrou no
+"Não repetir" do `AGENTS.md` neste fechamento, citando as duas ocorrências.
 
 ---
 

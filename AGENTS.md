@@ -95,140 +95,88 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 21/08/2026 ao fim de uma **LEVA DE CORREÇÃO DE BUGS** em DUAS
-> rodadas: a primeira de madrugada (lotes 3, 1, 2, 4 do
-> `docs/sessoes/prompt-bugs-vermelhos-e-amarelos.md`) com o dono dormindo; a
-> segunda com ele acordado, fechando o que dependia dele (B305, B119, B363, B63)
-> e a tela nova da B83. Não é fechamento de sprint: nenhum sprint mudou de estado.
->
-> **Medido com `awk`** (de `## Estado atual` até a linha anterior a `- **Não
-> repetir**`): o instantâneo está em **138** linhas. Ele subiu da 1ª rodada por
-> um bom motivo — a leva rendeu HISTÓRIA que a próxima sessão não deve redescobrir
-> do zero: a B401 (por que o conserto óbvio da B63 mata o painel), a lição do
-> browser pane que não renderiza `loading.tsx`, e o fecho por MEDIÇÃO da B363.
-> ⚠️ **Quando esta seção for substituída de novo, é AQUI que se corta** — a
-> história das duas rodadas mora nas SPECs e no `BUGS.md`. Saiu a minúcia da
-> auditoria de registro de 20/08 (os cinco épicos do checklist, o veredito da
-> duplicação, a rodada do sprint 2), que
-> já está nas SPECs e no `BUGS.md`. O **"Não repetir" ganhou UMA regra** (a do
-> worktree isolado, B213) e não perdeu nenhuma.
+> Substituído em 21/08/2026 ao fim do **sprint 3 da `SPEC-ASSISTENTE-IA`**, que
+> foi a `review` com os três gates verdes. **Cortada aqui a história das duas
+> rodadas da leva de bugs de 21/08**, como a versão anterior desta seção mandava
+> cortar: ela mora nas SPECs e no `BUGS.md`. O instantâneo caiu de **138** para
+> ~60 linhas.
 
 - 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
   depois disso não terá nem ele ao lado nem o histórico de conversa — **só estes
-  arquivos**. Consequência prática, e é a razão de esta seção existir: **o que
-  não estiver escrito aqui ou numa SPEC não existe.** Antes de decidir qualquer
-  coisa "porque parece óbvio", procure em `decisoes` da SPEC do assunto e em
-  "Não repetir" abaixo. ⚠️ **Nada disto autoriza pressa**: o modo de falha desta
-  semana não é lentidão, é decisão tomada duas vezes em sentidos opostos.
-- ✅ **A LEVA DE BUGS 🔴/🟡: de 53 abertos para 26** [🔴1 🟡0 🔵25].
-  **Nenhum 🟡 aberto.** Fechados: **B390 B371 B379 B343 B213** (lote 3) · **B380
-  B381 B382 B383 B395 B396** (lote 1) · **B389 B394** (lote 2) · **B330 B272 B351
-  B306 B60 B100** (lote 4) · **B83 B384 B119 B305 B363 B63** (segunda rodada, com
-  o dono acordado). Abertos nesta leva e já fechados: **B397 B398 B399 B400 B401**.
-  ⚠️ O ÚNICO não-🔵 restante é o 🔴 **B374**, e ele é para NÃO ser tocado aqui: o
-  `bry-signature.ts` sai inteiro pela `SPEC-ICP-CERTILLION` (D50, feature 1.1).
-  Está em `EXCECOES` da lint com o motivo escrito, e **a exceção morre junto com
-  o arquivo** — há teste afirmando que ela esconde 4 achados REAIS.
-- ☠️ **A B63 foi CONSERTADA NA TERCEIRA TENTATIVA, e a história é a lição.** As
-  duas primeiras marcavam `inert` a partir de um efeito que montava com o select
-  FECHADO (uma no wrapper `SelectContent`, que o React monta sempre; outra num
-  filho do `Content` do Radix, que renderiza mesmo fechado) — e deixavam o
-  **painel morto até recarregar** (B401). Passou por `admin` 1229, `ui` 97, lint
-  7/7, tudo verde, porque eu escrevi no código o caso de risco (*"`Select` dentro
-  de `Dialog`"*) e **testei só o caso fácil** — família do B343, e desta vez o
-  custo foi o produto. ✅ **A que funcionou** amarra o efeito ao estado de
-  abertura DE VERDADE, que só o `Root` conhece: `Select` virou wrapper que compõe
-  o `onOpenChange`. A trava agora TEM o caso do diálogo, não usa `axe` (no jsdom
-  ele dá zero sobre o defeito montado — a regra depende de foco, e foco passa por
-  visibilidade), e mata a mutação da B401. **Verificado no navegador pelo dono.**
-- ✅ **B363 fechada por MEDIÇÃO REAL, não mais palpite**: o dono deu áudios de
-  domínio público e a transcrição foi cronometrada no Deepgram — 31 min → 3,8 s
-  (0,002×). O teto de 90 s tem folga de ~24×. Ressalvas escritas no adapter (dois
-  pontos, áudio limpo, `transcribeFile` mede TETO porque paga upload que a
-  produção não paga).
-- ⚠️ **Três coisas continuam abertas de propósito, e nenhuma é falta de tempo:**
-  **B374** (o 🔴) sai pela SPEC do ICP · **B83(b)** foi ENTREGUE como tela de
-  reconciliação nesta leva (a metade (a) já era de 11/08), então a B83 está
-  **fechada** — o que fica pendente é só a **conferência visual da tela nova**,
-  que o dono ainda não fez · e os **25 🔵** de higiene, fora da leva de propósito.
-- ☠️ **O rollup de bugs estava MENTINDO, e a causa vale mais que o número**
-  (**B400**). `docs/BUGS-ABERTOS.md` contava **2 bugs FECHADOS como abertos**
-  porque 14 linhas do `BUGS.md` tinham `|` literal sem escape, e o texto do
-  Status era partido ao meio. O script já tratava `\|` corretamente — o furo era
-  na FONTE, e a mitigação declarada nele (*"Status é SEMPRE a última célula"*) é
-  o que escondia o estrago: ela cobre o pipe ANTES do Status e falha quando ele
-  está DENTRO. **Agora o script DETECTA linha desalinhada e a reporta no arquivo
-  gerado** — ele não conserta, de propósito. ⚠️ **Consequência para quem lê
-  números daqui**: contagem de bug anterior a 21/08 pode estar errada para mais.
-- ⚠️ **`pnpm lint` da RAIZ estava VERMELHO desde 20/08 e ninguém via** (**B397**):
-  `ANTHROPIC_MODEL` não estava no `globalEnv` do `turbo.json`, e turbo ABORTA no
-  primeiro erro — `admin`, `web`, `site`, `db` e `ui` nem chegavam a rodar. Hoje
-  é **7/7**. ✅ **E o `check-types` da raiz voltou a 8/8** (**B371**): era um
-  symlink pendurado do `@sentry/nextjs` em `apps/site`; o `pnpm install` recriou
-  a pasta que faltava no store, com **zero churn no lockfile**. ☠️ **O conserto
-  da B371 NÃO TEM ARTEFATO** — vive no `node_modules` desta máquina, e o mesmo
-  defeito volta se outra resolução coletar a pasta. O CI nunca teve o problema
-  (instala do zero com `--frozen-lockfile`).
-- **Suítes, medidas ao fim da SEGUNDA rodada, EM SÉRIE**: `@repo/contracts`
-  **525** · `@repo/core` **732** · `@repo/ui` **97** · `apps/web` **582 + 6
-  skipped** · `@repo/db` **169** com `RUN_DB_TESTS=1` (0 skipped) · `apps/admin`
-  **1229**. `pnpm lint` **7/7** na raiz. ⚠️ Se o `check-types` reprovar em
-  `@repo/db#db:generate` com `EPERM`, é o dev server segurando o engine do Prisma
-  — pare o `next dev` e rode de novo (ambiental). ⚠️ O `playbook.test.ts` do
-  admin dá **flake por carga** (B354): reprova sob 4 vitest concorrentes e passa
-  sozinho — não é regressão, reexecute a suíte. Branch **`dev`**, tudo
-  **empurrado para `origin/dev`**. ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION`
-  seguem modificados e NÃO commitados: são de outra sessão e não foram tocados.
-- ⚠️ **O `apps/site` ENTROU no CI** (lint + check-types), por decisão do dono — a
-  razão de ele estar fora era a B371, que fechou. Ele é o único app sem suíte de
-  testes, então lint+check-types é o teto do que dá para cobrar dele.
-- ☠️ **O browser pane desta máquina NÃO renderiza página com `loading.tsx`** —
-  fica presa em "Carregando o painel…" e o conteúdo entra no DOM com `height:0`.
-  A área `(admin)` inteira tem `loading.tsx`; o `/login` não, por isso ele
-  aparece e o resto não. `getBoundingClientRect` funciona (foi como os 18 nós da
-  B63 foram medidos), mas o `axe` não roda, e screenshot exige o pane visível na
-  tela do dono. **Conferência visual de tela autenticada do painel é do DONO,
-  não desta ferramenta.** Está na memória `zyma-dev-environment`, linha 57.
-- ☠️ **DUAS MUDANÇAS DE COMPORTAMENTO QUE NÃO SÃO ÓBVIAS PELO NOME DO BUG:**
-  (1) **`ASSISTANT_GEMINI_MODEL` virou OBRIGATÓRIA** para o Gemini do assistente
-  (**B399**) — o default `gemini-2.0-flash` estava morto (404 medido) e **saiu
-  sem substituto**, porque escolher modelo é escolher custo e a escolha é do
-  dono. Sem a env, o Gemini deixa de ser `usable` e **nem entra na fila** (D128),
-  então a recusa continua sendo estado de PRODUTO — `buildAssistant` promete que
-  nada ali lança, e um `throw` de construtor viraria 500 onde há 503.
-  (2) **O worker do scribe constrói o serviço ANTES de debitar franquia**
-  (**B394**) — erro de configuração nosso não custa mais cota do cliente. Quem
-  mudar essa ordem reabre o bug; há teste afirmando que ninguém debitou.
-- **O trabalho ATIVO continua sendo o sprint 3 da `SPEC-ASSISTENTE-IA`**, e ele
-  está **destravado**: a B389 (que bloqueava a fiação do assistente ao sink) foi
-  fechada nesta leva, junto com o lado Anthropic. ⚠️ **`python .claude/sessao.py
-  --status` NÃO aponta o trabalho de verdade** — ele diz sprint 13 da
-  `SPEC-ADMIN-OPERACAO` porque pega o primeiro `in_progress` que encontra.
-  Acerte o marcador antes de chamar o `evaluator`. ✅ **O prompt EXISTE**:
-  `docs/sessoes/prompt-sprint-3-assistente-ia.md`, escrito em 20/08 e atualizado
-  em 21/08. ☠️ **Esta linha dizia "NÃO existe prompt do sprint 3" e era FALSA —
-  e a mentira custou o arquivo.** Ela ficou defasada quando o commit `4efab30` o
-  criou; eu li a frase, não conferi o diretório, repeti a afirmação aqui, e
-  depois SOBRESCREVI o prompt de 236 linhas com uma versão minha. Recuperado do
-  git e restaurado. ⚠️ **A lição não é sobre este arquivo**: é que afirmação de
-  AUSÊNCIA escrita num documento envelhece em silêncio, porque nada a reconfere.
-  Antes de agir sobre um "não existe" daqui, **rode o `ls`**.
-- **O que a leva NÃO fez, e é honesto listar**: nenhum gate foi rodado (`testar-
-  sistema`, `verificar-seguranca`, `conserta-design-ruim`, `acessibilidade`) —
-  isto foi correção de bug, não fechamento de sprint, e o `evaluator` não foi
-  chamado. ✅ **Todas as conferências visuais da leva foram fechadas pelo dono**
-  (B305, B119, B63, e o layout da tela nova da B83). ⚠️ **O Deepgram do SCRIBE
-  segue sem medição de CUSTO** — a B363
-  mediu a DURAÇÃO (para o timeout), não o preço; o total de custo de IA continua
-  sendo PISO, não total.
+  arquivos**. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
+  não existe.** Antes de decidir qualquer coisa "porque parece óbvio", procure em
+  `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
+  autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
+  tomada duas vezes em sentidos opostos.
+- ✅ **SPRINT 3 DO ASSISTENTE EM `review`**, na branch local
+  **`feat/assistente-ia-s3-conhecimento-voz-ferramentas`** (6 commits sobre
+  `dev`=`11471e9`, **nada empurrado**). Entregou: o pacote de conhecimento com
+  25 fatias `.md` compiladas num módulo TS (D106), a voz da D125 com os quatro
+  registros de cargo, o registry com os 10 executores de leitura sob gate duplo
+  (D102), o registro fechado de superfícies (D108) e o **contador de perdas**.
+  Os três gates são 🟢 contra o commit **`6dafa9c`**; os relatórios estão em
+  `docs/gates/assistente-ia-3-*`. **Falta o `evaluator`.**
+- ☠️ **A CAMPANHA DE MUTAÇÃO É A PARTE QUE VALE LER**: 17 mutações, 17 mortas ao
+  fim, mas **TRÊS sobreviveram na primeira rodada** — e as três eram travas que o
+  CÓDIGO tinha e o TESTE não cobrava. (1) As três perguntas do teste de "lista
+  vazia" não tinham sobreposição NENHUMA com o corpus, então passavam sem
+  exercitar o filtro que o docblock alegava estar sendo testado. (2) **Comparar
+  duas chamadas seguidas não prova invariância quando a variação é rápida**:
+  `PREFIXO_CONGELADO + Date.now()` devolve a mesma coisa dentro do mesmo
+  milissegundo, e o teste do prefixo congelado passava **verde com o cache já
+  morto**. O que segura agora é a **aridade da função** e um relógio dublado.
+- ⚠️ **Três achados 🟡 nasceram nos gates e morreram neles** (sem ID no
+  `BUGS.md`, pela regra): a exceção da leitura **atravessava** o executor e
+  derrubaria a conversa · `periodo: "2026-13"` era aceito e **rolava para
+  janeiro de 2027** · o erro da ferramenta ia para o log **sem scrubbing de
+  PHI**. Os dois últimos são reincidência de família conhecida (B381 e B373), e o
+  primeiro tinha um sinal no próprio código que ninguém leu: o `reason: "failed"`
+  estava declarado e **inalcançável**.
+- ⚠️ **O que ficou ABERTO do sprint 3, e está na SPEC em `gaps_conhecidos`**: a
+  busca lexical devolve fatia para conversa fiada ("me conta uma piada" → 3
+  fatias), e está **medido** que um piso de score não separa as classes (legítima
+  mínima 2,48 < ruim máxima 4,06). Não bloqueia — a defesa é a D127 no prefixo e
+  a fatia de recusa. **Reexercitar no sprint 4.**
+- 🙋 **UMA PERGUNTA NOVA PARA O DONO, e ela bloqueia o GO-LIVE do assistente**
+  (`P12` na SPEC): **nome de paciente vai para o provedor de LLM** e nenhuma
+  decisão nomeia essa fronteira. A D103 cuidou do CONTEÚDO clínico e está
+  provada; nome de pessoa atendida numa clínica é dado pessoal em contexto de
+  saúde. O contrato com o provedor cobre isso, e o aviso ao titular menciona?
+- ☠️ **DÍVIDA DE FIDELIDADE DECLARADA, não de segurança** (`data.ts` do
+  assistente): a D101 manda a ferramenta ser invólucro sobre "a action/serviço
+  que a tela já usa" — mas **para LEITURA essas actions NÃO EXISTEM**: as telas
+  consultam o Prisma dentro do próprio server component. Foi feita uma camada de
+  SERVIÇO (o outro termo que a D101 admite), e **as telas continuam com a query
+  delas**. Enquanto as duas existirem, mudança de regra precisa ser feita nos
+  dois lugares. Refatorar as ~9 telas para consumirem daqui é decisão do dono.
+- ☠️ **A REGRA DO WORKTREE (B213) NÃO É CUMPRÍVEL NESTE REPO HOJE, e a razão é
+  técnica**: um `git worktree` com `node_modules` por junção dá isolamento
+  **FALSO** — os links do workspace (`node_modules/@repo/core` →
+  `../packages/core`) resolvem relativos ao ALVO da junção, ou seja, para o
+  código da árvore principal. A suíte rodaria contra o fonte de fora do worktree
+  parecendo isolada. Isolar de verdade exige `pnpm install` por worktree. **É
+  dívida do ferramental**, e as mitigações usadas estão na §0 do relatório de
+  `assistente-ia-3-testar-sistema-features.md`.
+- **Suítes, medidas ao fim do sprint 3, EM SÉRIE**: `@repo/contracts` **525** ·
+  `@repo/core` **754** · `@repo/ui` **97** · `apps/web` **611 + 6 skipped** ·
+  `@repo/db` **169** com `RUN_DB_TESTS=1` (0 skipped) · `apps/admin` **1229**.
+  `pnpm lint` **7/7**. ⚠️ **`check-types` da raiz NÃO roda enquanto houver
+  `next dev` de outra sessão**: `@repo/db#db:generate` dá `EPERM` no
+  `query_engine-windows.dll.node`. Contorno sem derrubar servidor alheio: `tsc
+  --noEmit` direto em cada pacote (7/7 OK). ⚠️ O `playbook.test.ts` do admin dá
+  **flake por carga** (B354): reprova sob vitest concorrentes e passa sozinho.
+- ⚠️ **Mexeu em `knowledge/*.md`? rode
+  `node packages/core/scripts/compile-knowledge.mjs`.** O `.md` é a fonte e o
+  módulo TS é o que o runtime importa (D106 — ler o disco em runtime funcionaria
+  no vitest e falharia na Vercel). Há teste de sincronia que reprova o gerado
+  defasado, e a mensagem dele traz o comando.
+- ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
+  commitados**: são de outra sessão e não foram tocados.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
-  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO,
-  nunca editado à mão** (`python .claude/bugs_abertos.py docs/BUGS.md -o
-  docs/BUGS-ABERTOS.md`). ✅ **O `spec_audit.py` ganhou uma régua nova**
-  (**B306**): sprint sem critério NENHUM — nem no sprint nem em nenhuma feature
-  — passa a ser reportado. ⚠️ A primeira versão dela acusava **30+ sprints em
-  quatro SPECs** e viraria ruído; virou conjunção e hoje acusa **um** (o sprint
-  11 do admin). **Editar arquivo exige rodar o `painel` antes.**
+  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO**
+  (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`).
+  ⚠️ **`sessao.py --status` NÃO aponta o trabalho de verdade** — pega o primeiro
+  `in_progress` de qualquer SPEC. **Editar arquivo exige rodar o `painel` antes.**
 
 - **Não repetir** (a história de cada uma está no ID citado):
   - ☠️ **O contexto de consumo é injetado na CONSTRUÇÃO do adapter de IA — quem
@@ -376,6 +324,22 @@ projeto inteiro contra as 12 normas hoje.
     cujo mecanismo (transação estourando o teto de 5 s do Prisma) não tem nada a
     ver com árvore. Isolar árvore e **rodar suíte em série** são regras
     diferentes, e as duas valem.
+  - ☠️ **Regex de data/mês casa a FORMA e não a FAIXA: `\d{2}` aceita `13`, e o
+    `Date` rola em SILÊNCIO para o ano seguinte.** Não vira erro; vira **resposta
+    errada com cara de certa**, que é a pior classe deste produto. Medido:
+    `zonedMonthRange(2026, 13)` devolve **janeiro de 2027** e `2026-99` devolve
+    **março de 2034**. Quem digitou errado sabe que digitou; quem **recebe um
+    número** acredita. Forma certa: `^\d{4}-(0[1-9]|1[0-2])$`, e a mensagem de
+    recusa diz QUAL metade falhou (forma ou faixa), senão o próximo conserta a
+    errada. ⚠️ **Lastro de REINCIDÊNCIA, não de impressão**: **B381** (o
+    `ai-usage-report.mts` aceitava `2026-13` com exit 0) foi corrigida em
+    **20/08/2026**, com trava e mutação matando 6 — e **um dia depois** o mesmo
+    mecanismo nasceu de novo no catálogo de ferramentas do assistente (achado
+    **F2** do gate `testar-sistema:falhas` do sprint 3), escrito por quem tinha
+    acabado de ler o relatório onde a B381 estava descrita. O conserto da B381
+    era local ao script e não podia ser outra coisa; **o que faltava era esta
+    linha.** Vale para toda faixa fechada, não só mês: dia, hora, percentual,
+    basis points.
 
 ## 🔴 Dois bancos Neon desde 07/08/2026. Migration em dev NÃO chega em produção sozinha.
 

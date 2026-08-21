@@ -3,7 +3,7 @@
 > Espelho legível de `docs/specs/SPEC-ASSISTENTE-IA.json`. **O JSON é canônico** —
 > divergiu, vale o JSON e este arquivo é que está errado.
 >
-> **Status**: **aprovado pelo dono em 17/08/2026** · **Atualizado**: 20/08/2026
+> **Status**: **aprovado pelo dono em 17/08/2026** · **Atualizado**: 21/08/2026
 >
 > Revisado pelo modo Revisar da `criar-specs` em 17/08, na mesma sessão da
 > aprovação. Dali nasceram **D128** (fallback é ordem de preferência),
@@ -791,6 +791,39 @@ conciliação mora aqui e em `suites_no_fechamento`.
 - O `terms_acceptance` (**B386**) **fica nesta branch**.
 
 ### Sprint 3 — conhecimento, voz e leitura
+
+✅ **`progress` = `review` desde 21/08/2026**, com os **três gates 🟢** contra o
+commit **`6dafa9c`** (branch local `feat/assistente-ia-s3-conhecimento-voz-ferramentas`,
+nada empurrado). Relatórios: `docs/gates/assistente-ia-3-testar-sistema-features.md`,
+`…-falhas.md` e `…-verificar-seguranca-full.md`. **Falta o `evaluator`.**
+
+Suítes no fechamento, em série: `contracts` 525 · `core` 754 · `ui` 97 ·
+`web` 611 (+6 skipped) · `db` 169 com `RUN_DB_TESTS=1` e 0 skipped ·
+`admin` 1229. Lint 7/7; `check-types` 7/7 rodado por pacote (o turbo não passa
+enquanto houver `next dev` de outra sessão segurando o engine do Prisma).
+
+☠️ **A campanha de mutação rendeu mais que o verde**: 17 mutações, 17 mortas ao
+fim, mas **TRÊS sobreviveram na primeira rodada**, e as três eram travas que o
+código tinha e o teste não cobrava — inclusive a do prefixo congelado, que
+passava verde **com o cache já morto** porque comparava duas chamadas dentro do
+mesmo milissegundo.
+
+⚠️ **Três achados 🟡 nasceram nos gates e foram corrigidos dentro deles**, sem ID
+no `BUGS.md` (regra do `AGENTS.md` para achado que nasce e morre no sprint): a
+exceção da leitura atravessava o executor · `periodo: "2026-13"` era aceito e
+rolava para **janeiro de 2027** (reincidência da **B381**, que virou regra
+permanente no `AGENTS.md`) · o erro da ferramenta ia para o log sem scrubbing de
+PHI (família da **B373**).
+
+🙋 **Uma pergunta nova para o dono, que bloqueia o go-live**: o **P12** — nome de
+paciente vai para o provedor de LLM e nenhuma decisão nomeia essa fronteira.
+
+☠️ **Dívida de fidelidade declarada**: a D101 manda a ferramenta ser invólucro
+sobre a action/serviço que a tela usa, mas **para leitura essas actions não
+existem** (as telas consultam o Prisma no próprio server component). Foi feita
+uma camada de serviço, e **as telas continuam com a query delas**. Refatorá-las
+para consumirem dali é decisão do dono.
+
 
 ⚠️ **Escopo ACRESCENTADO no fechamento do sprint 2 (20/08/2026): o contador de
 perdas.** Hoje nada conta a linha de consumo que se perdeu nem a chamada de IA

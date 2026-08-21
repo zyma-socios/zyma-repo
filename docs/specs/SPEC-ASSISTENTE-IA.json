@@ -1357,7 +1357,7 @@
             "Teste estático: nenhum arquivo em `lib/assistant/tools/` importa `@repo/db` nem contém `withTenant` (D101/invariante 2). @spec:AC-3.2.5",
             "Teste estático: nenhum schema de saída de ferramenta contém campo de conteúdo clínico (lista negra: transcript, structured, queixaPrincipal, conduta, extraction, contentHash…). Falha nomeia o campo e a D103. @spec:AC-3.2.6",
             "Isolamento entre tenants: executor com id de paciente de OUTRO tenant devolve não-encontrado, não erro de permissão — não revela existência. @spec:AC-3.2.7",
-            "Todo resultado de leitura traz `href`; teste varre as 11. @spec:AC-3.2.8"
+            "Todo resultado de leitura traz `href`; teste varre as 10 (eram 11 antes de a D118 cortar estoque). @spec:AC-3.2.8"
           ],
           "casos_alternativos": [
             "E se o executor for chamado direto, pulando o filtro do registry: `can()` recusa de novo (D102). O teste chama por fora DE PROPÓSITO — gate único é gate nenhum.",
@@ -2151,6 +2151,15 @@
       "contexto": "(a) `PISO_DE_TABELAS_APPEND_ONLY = 4` existe para a heurística quebrada não passar verde varrendo zero — desenho certo, e hoje a varredura acha exatamente 4, então qualquer remoção reprova, que é apertado do jeito certo. **Mas o piso não sobe sozinho**: quando a 5ª tabela append-only entrar, alguém precisa incrementá-lo à mão — e depender de memória é justamente o que o guard existe para substituir. (b) `reabrir-grants-do-app.mts` (o `db:grants`, o GATILHO do acidente de 14/08, não o conserto) mantém, em prosa, a sua própria lista das paredes que vai derrubar; ela concorda hoje com a de `restaurar-revokes-zyma-app.sql` (**B387**), e **nada cobra que continue concordando**.",
       "recomendacao": "(a) derivar o piso de `TABELAS_SO_LEITURA.filter(...)`, ou exigir igualdade EXATA em vez de mínimo, o que força a atualização consciente. (b) as duas listas passarem a sair da mesma fonte (`scripts/tabelas-so-leitura.mts`, que já existe e já é módulo de dado inerte). Nenhum dos dois é urgente; os dois são o tipo de manutenção que só dói depois. ⚠️ **A numeração pula o `P7`, de propósito.** O `P7` deste projeto já existe e é da `SPEC-PRE-PENTEST` (resolvido em 18/08, apagar dado já gravado) — está citado no `AGENTS.md`, e reusar o número aqui criaria duas perguntas diferentes com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. Os `P*` passam a ser únicos no PROJETO, não por SPEC. **Próximo ID livre depois desta rodada: `P13`.**",
       "estado": "ABERTA — nasceu em 20/08/2026, no gate de segurança do sprint 2"
+    },
+    {
+      "id": "P12",
+      "sprint": 3,
+      "feature": "3.2",
+      "pergunta": "NOME DE PACIENTE vai para o provedor de LLM. O contrato com o provedor cobre esse tratamento, e o aviso ao titular menciona que dado de identificacao transita por provedor de IA nas conversas do assistente?",
+      "impacto": "alto",
+      "contexto": "Achado 🔵 S2 do gate `verificar-seguranca:full` do sprint 3. A D103 cuidou do CONTEUDO clinico (transcricao, prontuario, documento) e esta provada. Mas `buscar_paciente` e `ficha_do_paciente` devolvem o NOME, e nome de pessoa atendida numa clinica e dado pessoal em contexto de saude: saber que 'Maria Silva tem consulta amanha' ja revela relacao com servico de saude. O que JA reduz o risco: nenhuma ferramenta devolve telefone, CPF nem nascimento (provado por lista negra em runtime); a conversa e efemera (30 dias, D115); e o corpo nao vai para o Sentry (invariante 5). O que NAO esta escrito em lugar nenhum e a fronteira em si.",
+      "recomendacao": "Nao bloqueia o sprint 3, que nao expoe rota. Bloqueia o GO-LIVE do assistente. Decidir antes do sprint 4 fechar, porque e ali que a conversa passa a existir de verdade."
     }
   ],
   "decisoes_do_dono_ja_resolvidas": {
@@ -2191,6 +2200,9 @@
     "A regra de escopo mora no PROMPT, e prompt não é trava. Diferente da D103 (que o build fiscaliza) e da D104 (que a arquitetura impede), a D127 depende de o modelo obedecer. É por isso que a asserção do gate não é 'recusou' e sim 'nenhuma ferramenta foi chamada': a segunda é verificável no servidor, a primeira é leitura de texto. Nenhum dano de escopo é irreversível — a IA falar do tempo é constrangedor, não perigoso — mas quem for medir precisa saber qual das travas é de verdade.",
     "A cotação PTAX é o PRIMEIRO serviço externo do painel além do Stripe. Timeout curto, sem retentativa e falha não-bloqueante estão nos critérios, mas é uma dependência nova num app que hoje só fala com o próprio banco.",
     "Não há avaliação automatizada de QUALIDADE de resposta (nada de LLM-as-judge). O que existe é asserção de COMPORTAMENTO: qual ferramenta foi chamada, com quais argumentos, e o que não foi chamado. É deliberado: um juiz-modelo custaria tokens por execução de suíte e mediria concordância, não correção.",
-    "Multilíngue não é escopo: o assistente responde em pt-BR, como toda a copy do produto (AGENTS.md, Idioma)."
+    "Multilíngue não é escopo: o assistente responde em pt-BR, como toda a copy do produto (AGENTS.md, Idioma).",
+    "🟡 **A busca lexical devolve fatia para pergunta de conversa fiada** (achado A1 do gate `testar-sistema:features` do sprint 3). MEDIDO, nao suposto: a pior pergunta legitima pontua 2,48 (\"nao consigo assinar\") e a melhor pergunta fora de assunto pontua 4,06 (\"obrigado pela ajuda\") — as classes SE SOBREPOEM, entao um piso absoluto de score NAO as separa, e por isso nao foi posto nenhum (seria numero escolhido para o teste passar). \"me conta uma piada\" devolve 3 fatias porque \"conta\" e palavra de negocio neste produto (\"contas a vencer\"). Acrescentar cortesia as palavras vazias foi tentado e MEDIDO COMO NEUTRO: o residuo e estrutural da busca lexical (D106), nao de lista de palavras. Nao bloqueia porque a defesa nao e a busca: e a regra de escopo da D127 no prefixo congelado (AC-3.4.6), a fatia de recusa com a familia 'fora de assunto' (AC-3.4.5), e o fato de `buscar_ajuda` devolver fatia NAO obrigar o modelo a usa-la. **Reexercitar no sprint 4**, com o laco de verdade, medindo o que a assistente RESPONDE.",
+    "🔵 **O contador de perdas e DE PROCESSO** (escopo acrescentado ao sprint 3). Em serverless cada instancia tem o seu e ninguem soma os de todas. A propriedade que vale nao e a variavel: e o `log.error` com nome de evento estavel (`perda de medicao de IA: <tipo>`), que torna a perda ALERTAVEL. Somar de verdade e trabalho de quem tiver o painel de custo na frente (sprint 7), e o caminho e a linha de log.",
+    "🔵 **O texto do AC-3.2.8 diz \"as 11\" e o catalogo tem 10** desde a D118, que cortou estoque. O proprio AC-3.2.1 ja diz \"todas as 10\". O teste DERIVA da lista real em vez de fixar o numero, entao nao envelhece de novo; o que fica e o texto do criterio, corrigido neste fechamento."
   ]
 }
