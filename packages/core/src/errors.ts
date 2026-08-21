@@ -133,7 +133,24 @@ export type AssistantFailure =
   | "invalid_response"
   | "unavailable"
   | "timeout"
-  | "unconfigured";
+  | "unconfigured"
+  /**
+   * ☠️ ESTE PAYLOAD É GRANDE DEMAIS — e ele existe porque `unavailable`
+   * significa "tente de novo", e este caso é o oposto: tentar de novo com o
+   * MESMO payload falha de novo, de graça para o provedor e pago por nós.
+   *
+   * Resolve o `P6`, decidido pelo dono em 20/08/2026. ⚠️ A implementação estava
+   * marcada para o sprint 3 e não aconteceu; entrou no 4 porque é aqui que o
+   * histórico longo passa a existir (D107) — as duas coisas são as duas metades
+   * do mesmo assunto: o que fazer quando o contexto estoura.
+   *
+   * ⚠️ **É A PREMISSA DA QUEDA AUTOMÁTICA (D128), e é por isso que ela precisa
+   * existir ANTES dela**: uma política de queda que lesse `unavailable` tentaria
+   * o SEGUNDO provedor com o mesmo payload impossível. Duas chamadas pagas
+   * falhando onde cabe um erro honesto e imediato. Quem construir a D128 lê
+   * este código como "não retente, encurte".
+   */
+  | "context_too_long";
 
 /**
  * Falha ao conversar com o provedor do assistente.

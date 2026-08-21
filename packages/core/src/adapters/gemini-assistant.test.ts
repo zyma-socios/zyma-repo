@@ -248,6 +248,69 @@ describe("sabotagem do provedor", () => {
     expect((erro as AssistantError).reason).toBe("unavailable");
   });
 
+  it("400 de CONTEXTO ESTOURADO vira `context_too_long`, não `unavailable` @spec:P6", async () => {
+    /*
+     * ☠️ `unavailable` significa "tente de novo". Contexto estourado é o oposto:
+     * retentar com o MESMO payload falha de novo, e a queda automática da D128
+     * gastaria uma segunda chamada PAGA no outro provedor para descobrir isso.
+     *
+     * Resolve o `P6`, decidido pelo dono em 20/08/2026 — cuja implementação
+     * estava marcada para o sprint 3 e chegou no 4.
+     */
+    const corpoReal = {
+      error: {
+        code: 400,
+        message:
+          "The input token count (1048577) exceeds the maximum number of tokens allowed (1048576).",
+        status: "INVALID_ARGUMENT",
+      },
+    };
+    const { adapter } = comFetch(resposta(corpoReal, 400));
+    const erro = await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e);
+    expect((erro as AssistantError).reason).toBe("context_too_long");
+  });
+
+  it("☠️ e o erro NÃO carrega uma letra do corpo do provedor @spec:AC-4.2.7", async () => {
+    /*
+     * A metade que importa da mudança do `P6`: para classificar, o adapter
+     * passou a LER o corpo do 400 — e o corpo do Google ECOA o payload, que no
+     * assistente carrega nome de paciente. Inspecionar é permitido; carregar
+     * adiante não é (invariante 5).
+     *
+     * ⚠️ A asserção varre o erro SERIALIZADO, com a cadeia de `cause` junto,
+     * porque é assim que o Sentry o envia. Olhar só `.message` deixaria passar
+     * exatamente o retorno do defeito que o sprint 1 mediu: o texto escondido
+     * um nível abaixo.
+     */
+    const NOME = "Maria Aparecida da Silva";
+    const corpoQueEcoaOPayload = {
+      error: {
+        code: 400,
+        message: `Invalid value at 'contents[0].parts[0].text': ${NOME}, CPF 000.000.000-00`,
+        status: "INVALID_ARGUMENT",
+      },
+    };
+    const { adapter } = comFetch(resposta(corpoQueEcoaOPayload, 400));
+    const erro = (await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e)) as AssistantError;
+
+    // Não é contexto estourado — é um 400 de schema. Continua `unavailable`.
+    expect(erro.reason).toBe("unavailable");
+
+    const serializado = JSON.stringify({
+      message: erro.message,
+      cause: erro.cause,
+      stack: erro.stack,
+      todo: erro,
+    });
+    expect(serializado).not.toContain(NOME);
+    expect(serializado).not.toContain("CPF");
+    expect(serializado).not.toContain("contents[0]");
+  });
+
   it("timeout é EXPLÍCITO e finito — nunca o default @spec:AC-1.3.5", async () => {
     /*
      * A trava é do MECANISMO: existe um sinal de abort com prazo. O NÚMERO não

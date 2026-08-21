@@ -258,6 +258,75 @@ describe("sabotagem do provedor", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("400 de CONTEXTO ESTOURADO vira `context_too_long`, não `unavailable` @spec:P6", async () => {
+    /*
+     * `unavailable` significa "tente de novo"; contexto estourado é o oposto —
+     * o mesmo payload falha de novo, e a queda automática da D128 gastaria uma
+     * segunda chamada PAGA no outro provedor para descobrir.
+     *
+     * A frase é a real da Anthropic. Resolve o `P6` (dono, 20/08/2026).
+     */
+    const { adapter } = comFetch(
+      resposta(
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: "prompt is too long: 250000 tokens > 200000 maximum",
+          },
+        },
+        400,
+      ),
+    );
+    const erro = await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e);
+
+    expect(erro).toBeInstanceOf(AssistantError);
+    expect((erro as AssistantError).reason).toBe("context_too_long");
+  });
+
+  it("☠️ e o 400 que ECOA o payload continua sem vazar nada @spec:AC-4.2.7", async () => {
+    /*
+     * A outra metade do `P6`: para classificar, o tradutor passou a LER
+     * `error.message` — e a mensagem de um 400 da Anthropic pode citar o
+     * conteúdo do request, que aqui carrega nome de paciente. Inspecionar é
+     * permitido; carregar adiante não é (invariante 5).
+     *
+     * ⚠️ Varre o erro SERIALIZADO com a cadeia de `cause`, porque é assim que o
+     * Sentry o manda — e foi por dentro do `cause` que o vazamento quase
+     * escapou no sprint 1.
+     */
+    const NOME = "Maria Aparecida da Silva";
+    const { adapter } = comFetch(
+      resposta(
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: `messages.0.content: ${NOME}, CPF 000.000.000-00 is not valid`,
+          },
+        },
+        400,
+      ),
+    );
+    const erro = (await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e)) as AssistantError;
+
+    // 400 de schema, não de contexto: continua `unavailable`.
+    expect(erro.reason).toBe("unavailable");
+
+    const serializado = JSON.stringify({
+      message: erro.message,
+      cause: erro.cause,
+      stack: erro.stack,
+      todo: erro,
+    });
+    expect(serializado).not.toContain(NOME);
+    expect(serializado).not.toContain("CPF");
+  });
+
   it("JSON quebrado: UM retry e depois erro tipado @spec:AC-1.3.5", async () => {
     const { adapter, fetchSpy } = comFetch(
       resposta("{isto não é json"),

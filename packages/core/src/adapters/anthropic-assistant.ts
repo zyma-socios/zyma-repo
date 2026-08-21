@@ -9,6 +9,7 @@ import {
 } from "@repo/contracts";
 import type { AssistantPort, AssistantTurnRequest } from "../ports/assistant";
 import { AssistantError } from "../errors";
+import { ehContextoEstourado } from "../assistant/contexto-estourado";
 import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
 
 /**
@@ -290,6 +291,22 @@ function toAssistantError(error: unknown): AssistantError {
       return new AssistantError("rate_limited", "O provedor recusou por excesso de chamadas.", {
         cause: error,
       });
+    }
+    /*
+     * ☠️ ESTE PAYLOAD É GRANDE DEMAIS ≠ O PROVEDOR CAIU (`P6`, decidido pelo dono
+     * em 20/08/2026). Os dois chegam como 400 e o `type` é `invalid_request_error`
+     * nos dois — o único sinal é a FRASE.
+     *
+     * ⚠️ INSPECIONAR NÃO É PROPAGAR. `ehContextoEstourado` lê a mensagem para
+     * decidir uma classe e o texto morre lá dentro; nada dele entra na mensagem,
+     * no `cause`, no log ou no Sentry. A regra que continua valendo, inteira, é a
+     * do parágrafo abaixo.
+     */
+    if (ehContextoEstourado(error.message)) {
+      return new AssistantError(
+        "context_too_long",
+        "A conversa ficou longa demais para o provedor.",
+      );
     }
     /*
      * ☠️ Nem a mensagem NEM o `cause` (invariante 5). A mensagem de um 400 da

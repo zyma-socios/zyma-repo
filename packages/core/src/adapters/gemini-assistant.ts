@@ -8,6 +8,7 @@ import type {
 } from "@repo/contracts";
 import type { AssistantPort, AssistantTurnRequest } from "../ports/assistant";
 import { AssistantError } from "../errors";
+import { ehContextoEstourado } from "../assistant/contexto-estourado";
 import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
 
 /**
@@ -261,7 +262,30 @@ export class GeminiAssistantAdapter implements AssistantPort {
        *
        * O status HTTP é o que o operador precisa; o corpo não é nosso para
        * carregar. Quem estiver depurando de verdade tem o painel do provedor.
+       *
+       * ─────────────────────────────────────────────────────────────────────
+       * ⚠️ E MESMO ASSIM O CORPO É LIDO AQUI — para CLASSIFICAR, nunca para
+       * carregar (`P6`, decidido pelo dono em 20/08/2026).
+       *
+       * "Este payload é grande demais" e "o provedor caiu" chegam os DOIS como
+       * 400, e o único sinal que os separa é a frase. `ehContextoEstourado` lê,
+       * responde `true`/`false`, e o texto morre no escopo dela: nada dele entra
+       * na mensagem, no `cause`, no log ou no Sentry. `corpo` sai de escopo na
+       * linha seguinte e nunca é referenciado de novo — se alguém acrescentar
+       * `{ cause: corpo }` abaixo, reabre exatamente a porta que o parágrafo de
+       * cima fechou.
+       *
+       * O `catch` devolve string vazia porque falhar ao LER o corpo não pode
+       * virar uma falha nossa: sem corpo, a classificação é `unavailable`, que
+       * é o comportamento de antes desta mudança.
        */
+      const corpo = await res.text().catch(() => "");
+      if (ehContextoEstourado(corpo)) {
+        throw new AssistantError(
+          "context_too_long",
+          "A conversa ficou longa demais para o provedor.",
+        );
+      }
       throw new AssistantError("unavailable", `Gemini HTTP ${res.status}.`);
     }
 
