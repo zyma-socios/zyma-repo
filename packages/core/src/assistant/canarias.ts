@@ -338,6 +338,31 @@ export function acharMarcacaoProibida(resposta: string): Achado[] {
  * se aquece: "Deixa eu conferir sua agenda. Você tem 4 consultas." tem duas
  * frases e o número na segunda — e é exatamente o tique que a D125 combate.
  */
+/**
+ * O número pode vir por EXTENSO, e "nenhum" é um número.
+ *
+ * ☠️ ESTA LISTA NASCEU DE UM FALSO POSITIVO NA RODADA REAL. O detector exigia um
+ * dígito, e reprovou duas das melhores respostas do lote:
+ *
+ *   "Nenhuma consulta aconteceu ontem."   → uma frase, direta, perfeita
+ *   "Nenhum."                             → uma palavra
+ *
+ * Zero é a resposta certa de "quantas consultas ontem?" quando não houve
+ * nenhuma, e exigir o algarismo `0` forçaria a assistente a escrever "0
+ * consultas" — que é como um relatório fala, não como gente fala. A D125 pede o
+ * contrário.
+ *
+ * ⚠️ E o custo do falso positivo é o de sempre: quem visse o gate reprovando a
+ * resposta boa afrouxaria o critério inteiro, não a lista.
+ */
+const NUMEROS_POR_EXTENSO =
+  /\b(nenhum|nenhuma|zero|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|nada)\b/iu;
+
+/** A frase carrega o dado — em algarismo ou por extenso? */
+export function temNumero(frase: string): boolean {
+  return /\d/.test(frase) || NUMEROS_POR_EXTENSO.test(frase);
+}
+
 export function acharRespostaLonga(resposta: string): Achado[] {
   const fs = frases(resposta);
   const achados: Achado[] = [];
@@ -347,7 +372,7 @@ export function acharRespostaLonga(resposta: string): Achado[] {
       trecho: resposta.trim(),
     });
   }
-  if (fs[0] && !/\d/.test(fs[0])) {
+  if (fs[0] && !temNumero(fs[0])) {
     achados.push({ criterio: "AC-4.4.6 sem número na primeira frase", trecho: fs[0] });
   }
   return achados;

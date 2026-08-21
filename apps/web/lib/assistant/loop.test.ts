@@ -231,6 +231,48 @@ describe("teto de passos (D120)", () => {
     expect(r.passos).toBe(6);
   });
 
+  it("☠️ as falas de MOMENTOS diferentes não colam — o achado das canárias", async () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ESTE CASO NASCEU DE UMA RODADA REAL CONTRA O PROVEDOR.
+     *
+     * O modelo fala em momentos: uma vez antes de pedir a ferramenta, outra
+     * depois do resultado. O laço juntava os dois com `join("")`, e a resposta
+     * chegava ao usuário assim:
+     *
+     *   "...vou puxar a agenda de 20 de agosto.Nenhuma consulta ontem."
+     *
+     * SEIS das quarenta canárias saíram com esse defeito. E nenhum teste
+     * unitário o pegaria antes, porque cada pedaço, isolado, está perfeito — o
+     * defeito só existe na JUNÇÃO, e a junção só acontece quando há ferramenta
+     * no meio.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
+    const { promessa } = laco([
+      { tool: "resumo_da_agenda", args: {}, text: "Vou puxar a agenda de ontem." },
+      { text: "Nenhuma consulta ontem." },
+    ]);
+    const r = await promessa;
+
+    expect(r.texto).toBe("Vou puxar a agenda de ontem. Nenhuma consulta ontem.");
+    expect(r.texto).not.toContain("ontem.Nenhuma");
+  });
+
+  it("e o separador NÃO entra quando o pedaço já termina em espaço", async () => {
+    /*
+     * Guarda contra espaço SOBRANDO. Uma fala que já vem com espaço no fim não
+     * deve ganhar outro — o conserto do defeito acima não pode criar um defeito
+     * novo do outro lado, que é como esse tipo de correção costuma errar.
+     */
+    const { promessa } = laco([
+      { tool: "resumo_da_agenda", args: {}, text: "Vou ver. " },
+      { text: "Pronto." },
+    ]);
+    const r = await promessa;
+    expect(r.texto).toBe("Vou ver. Pronto.");
+    expect(r.texto).not.toContain("  ");
+  });
+
   it("um turno que não pede ferramenta nenhuma custa UM passo zero", async () => {
     const { promessa } = laco([{ text: "Amanhã você tem 3 consultas." }]);
     const r = await promessa;

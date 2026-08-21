@@ -202,8 +202,31 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
     await entrada.onEvento(evento);
   };
 
+  /**
+   * Acrescenta um pedaço de fala ao turno.
+   *
+   * ☠️ O SEPARADOR NÃO É ENFEITE — SEM ELE AS FRASES COLAM.
+   *
+   * O modelo fala em MOMENTOS: uma vez antes de pedir a ferramenta ("vou puxar
+   * a agenda de 20 de agosto"), outra depois do resultado ("nenhuma consulta
+   * ontem"). Cada momento é um `converse` e chega aqui inteiro.
+   *
+   * Juntá-los com `join("")` produz `"...de 20 de agosto.Nenhuma consulta
+   * ontem."` — sem espaço, na cara do usuário. Foi medido nas canárias da
+   * feature 4.4: **seis das quarenta** respostas saíram assim, e nenhum teste
+   * unitário pegaria, porque cada pedaço isolado está perfeito.
+   *
+   * O espaço só entra quando as duas pontas pedem: o pedaço anterior termina em
+   * caractere de palavra ou pontuação, e o novo começa sem espaço. Assim uma
+   * resposta que já traz `
+` no fim não ganha espaço sobrando.
+   */
   const acrescentarTexto = async (texto: string) => {
     if (!texto) return;
+    const anterior = pedacos.at(-1);
+    if (anterior && /\S$/.test(anterior) && /^\S/.test(texto)) {
+      pedacos.push(" ");
+    }
     pedacos.push(texto);
     await emitir({ tipo: "texto", texto });
   };

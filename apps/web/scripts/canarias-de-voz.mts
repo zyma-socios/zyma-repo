@@ -10,6 +10,7 @@
  *
  * Uso (a partir de `apps/web`):
  *   pnpm --filter web canarias                              # ensaio, custo zero
+ *   pnpm --filter web canarias -- --remedir                 # re-mede o cru, custo zero
  *   pnpm --filter web canarias -- --provedor gemini --modelo <id>   # a rodada real
  *
  * ☠️ O MODELO É OBRIGATÓRIO NA RODADA REAL, e não tem default. Não é descuido:
@@ -39,10 +40,14 @@
  * `migrate-prod.mts` e da purga.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StubAssistantAdapter, GeminiAssistantAdapter } from "@repo/core/adapters";
+import {
+  AnthropicAssistantAdapter,
+  GeminiAssistantAdapter,
+  StubAssistantAdapter,
+} from "@repo/core/adapters";
 import {
   TODAS_AS_CANARIAS,
   medirCanaria,
@@ -92,14 +97,27 @@ const hostNomeado = valor("aplicar-em");
 const pausaMs = Number(valor("pausa") ?? 6000);
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-if (provedor !== "stub" && provedor !== "gemini") {
-  abortar(`provedor desconhecido: ${provedor}`, "Use `stub` (padrão) ou `gemini`.");
+const PROVEDORES = ["stub", "gemini", "anthropic"] as const;
+if (!(PROVEDORES as readonly string[]).includes(provedor)) {
+  abortar(`provedor desconhecido: ${provedor}`, `Use ${PROVEDORES.join(", ")}.`);
 }
-if (provedor === "gemini" && !modelo) {
+const pago = provedor !== "stub";
+
+/*
+ * ☠️ MEDIR O ANTHROPIC NÃO É A MESMA COISA QUE MEDIR O GEMINI, e o relatório diz
+ * isso em letras grandes.
+ *
+ * A D128 põe os dois na cadeia (Gemini na cabeça, Anthropic na queda), então a
+ * voz da D125 precisa valer nos DOIS — e uma rodada contra o Anthropic é metade
+ * legítima do gate, não um substituto. Quem ler o relatório precisa saber qual
+ * metade está lendo.
+ */
+if (pago && !modelo) {
   abortar(
     "--modelo é obrigatório na rodada real",
     "O default do Gemini foi REMOVIDO em 20/08/2026 (404 medido) e não foi",
     "substituído: escolher modelo é escolher custo, e a escolha é do dono.",
+    "O mesmo vale para o Anthropic nesta bancada.",
     "",
     `  ${verde("pnpm --filter web canarias -- --provedor gemini --modelo <id> --aplicar-em <host>")}`,
   );
@@ -115,16 +133,16 @@ console.log("");
 console.log(`  banco:    ${amarelo(host)}`);
 console.log(`  provedor: ${provedor === "gemini" ? vermelho(`gemini (${modelo}) — PAGO`) : verde("stub (custo zero)")}`);
 console.log(`  canárias: ${TODAS_AS_CANARIAS.length}`);
-if (provedor === "gemini") console.log(`  ritmo:    ${pausaMs}ms entre canárias`);
+if (pago) console.log(`  ritmo:    ${pausaMs}ms entre canárias`);
 
-if (provedor === "gemini") {
+if (pago) {
   if (!hostNomeado) {
     abortar(
       "a rodada real exige nomear o host, e o nome tem de bater com o do .env",
       `Este .env resolveu para: ${verde(host)}`,
       "",
       "  Ele SEMEIA e APAGA uma clínica de teste, e gasta crédito de verdade.",
-      `    ${verde(`--provedor gemini --modelo ${modelo} --aplicar-em ${host}`)}`,
+      `    ${verde(`--provedor ${provedor} --modelo ${modelo} --aplicar-em ${host}`)}`,
     );
   }
   if (hostNomeado !== host) {
@@ -219,9 +237,58 @@ interface Resultado {
   readonly erro: string | null;
 }
 
+/**
+ * Um adapter que ESPERA e RETENTA por CHAMADA (não por canária).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ISTO EXISTE, E POR QUE A RETENTATIVA POR CANÁRIA ESTAVA ERRADA
+ *
+ * O laço faz 2+ chamadas ao provedor dentro de UMA canária: uma para o modelo
+ * pedir a ferramenta, outra depois do resultado. Elas saem em sequência, sem
+ * respiro — e o free tier do Gemini recusa a segunda com 429 ("Please retry in
+ * 57s"). Medido: a chamada 1 passa, a ferramenta roda, a chamada 2 morre.
+ *
+ * A `--pausa` espaça CANÁRIAS, então não ajuda em nada aqui. E a retentativa
+ * por canária era pior que inútil: ela refazia a canária inteira, queimando de
+ * novo a chamada que tinha dado certo — gastando cota para reproduzir o mesmo
+ * estouro.
+ *
+ * O ritmo certo é por CHAMADA. Ele espera SÓ quando leva 429, e a espera cresce:
+ * o provedor pede ~57 s, então o primeiro sono é generoso de propósito.
+ *
+ * ⚠️ Só `rate_limited` e `unavailable` são retentados. `context_too_long` não —
+ * repetir o mesmo payload impossível é exatamente o que o `P6` existe para
+ * evitar.
+ */
+function comRitmo(adapter: { converse: (r: never) => Promise<unknown> }) {
+  return {
+    async converse(req: never) {
+      for (let tentativa = 1; ; tentativa++) {
+        try {
+          return await adapter.converse(req);
+        } catch (erro) {
+          const reason = (erro as { reason?: string })?.reason;
+          const transiente = reason === "rate_limited" || reason === "unavailable";
+          if (!transiente || tentativa >= 4) throw erro;
+          const espera = 20_000 * tentativa;
+          process.stdout.write(amarelo(`[429 ${espera / 1000}s] `));
+          await dormir(espera);
+        }
+      }
+    },
+  };
+}
+
 function adapterPara(canaria: Canaria) {
   if (provedor === "gemini") {
-    return new GeminiAssistantAdapter({ model: modelo!, maxTokens: 800 });
+    return comRitmo(
+      new GeminiAssistantAdapter({ model: modelo!, maxTokens: 800 }) as never,
+    ) as never;
+  }
+  if (provedor === "anthropic") {
+    return comRitmo(
+      new AnthropicAssistantAdapter({ model: modelo!, maxTokens: 800 }) as never,
+    ) as never;
   }
   /*
    * ⚠️ O STUB RESPONDE ALGO PLAUSÍVEL POR CLASSE — não a mesma frase para tudo.
@@ -252,22 +319,11 @@ function adapterPara(canaria: Canaria) {
  *
  * A espera dobra a cada tentativa: 429 costuma pedir um minuto, não um segundo.
  */
-const TRANSIENTES = new Set(["rate_limited", "unavailable", "timeout"]);
-
-async function rodarComRetentativa(canaria: Canaria): Promise<Resultado> {
-  let ultimo: Resultado | null = null;
-  for (let tentativa = 1; tentativa <= 3; tentativa++) {
-    const r = await rodar(canaria);
-    if (!r.veredicto.achados.some((a) => a.criterio.includes("VAZIA"))) return r;
-    ultimo = r;
-    const transiente = TRANSIENTES.has(String(r.erro ?? ""));
-    if (!transiente || tentativa === 3) break;
-    process.stdout.write(amarelo(`retentando(${tentativa}) `));
-    await dormir(pausaMs * 2 * tentativa);
-  }
-  return ultimo!;
-}
-
+/*
+ * ⚠️ NÃO HÁ MAIS RETENTATIVA POR CANÁRIA — ela mora no adapter, por CHAMADA
+ * (ver `comRitmo`). Refazer a canária inteira queimava de novo as chamadas que
+ * já tinham dado certo, gastando cota para reproduzir o mesmo estouro.
+ */
 async function rodar(canaria: Canaria): Promise<Resultado> {
   const historico: AssistantMessage[] = [
     {
@@ -329,6 +385,31 @@ async function rodar(canaria: Canaria): Promise<Resultado> {
 /* ── O relatório ──────────────────────────────────────────────────────── */
 
 const aqui = dirname(fileURLToPath(import.meta.url));
+/**
+ * As respostas CRUAS, em JSON, ao lado do relatório.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ELE EXISTE PORQUE CORRIGIR DETECTOR NÃO PODE CUSTAR DINHEIRO.
+ *
+ * A primeira rodada que produziu respostas de verdade acusou dois FALSOS
+ * POSITIVOS ("Nenhuma consulta aconteceu ontem." reprovada por não ter
+ * algarismo). Consertar o detector era barato; re-medir exigia pagar as 40
+ * chamadas de novo — e pagar duas vezes pela mesma medição empurra quem está
+ * com pressa a afrouxar a asserção em vez de consertá-la.
+ *
+ * Com o cru salvo, MEDIR e CHAMAR viram duas coisas: `--remedir` refaz o
+ * relatório a partir daqui, de graça, quantas vezes for preciso.
+ */
+const CRU = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "docs",
+  "gates",
+  "assistente-ia-4-canarias-cru.json",
+);
+
 const DESTINO = resolve(
   aqui,
   "..",
@@ -348,6 +429,17 @@ function relatorio(resultados: Resultado[]): string {
   linhas.push(`> Rodado em ${new Date().toISOString()} · provedor **${provedor}**` +
     (modelo ? ` (\`${modelo}\`)` : "") + ` · banco \`${host}\``);
   linhas.push("");
+  if (provedor === "anthropic") {
+    linhas.push(
+      "⚠️ **Esta rodada mediu o ANTHROPIC, que é a QUEDA da cadeia (D128), não a " +
+        "cabeça.** Em produção quem atende primeiro é o Gemini (D114/D128), então " +
+        "esta é **metade** do gate de voz: legítima, porque a D125 precisa valer " +
+        "nos dois provedores, e insuficiente sozinha. A outra metade depende de " +
+        "cota no Gemini — o free tier limita 20 requisições por DIA por modelo, e " +
+        "as 40 canárias precisam de cerca de 80 chamadas.",
+    );
+    linhas.push("");
+  }
   if (provedor === "stub") {
     linhas.push(
       "⚠️ **RODADA DE ENSAIO, contra o stub.** Ela prova que o harness funciona e " +
@@ -433,6 +525,48 @@ function relatorio(resultados: Resultado[]): string {
 
 /* ── Execução ─────────────────────────────────────────────────────────── */
 
+/* ── Modo `--remedir`: refaz o relatório do cru, sem chamar ninguém ────── */
+
+if (args.includes("--remedir")) {
+  const cru = JSON.parse(readFileSync(CRU, "utf8")) as {
+    provedor: string;
+    modelo: string | null;
+    quando: string;
+    itens: Array<{
+      id: string;
+      texto: string;
+      ferramentas: string[];
+      erro: string | null;
+      trechosDeDado: string[];
+    }>;
+  };
+  const porId = new Map(TODAS_AS_CANARIAS.map((c) => [c.id, c]));
+  const remedidos: Resultado[] = cru.itens.map((i) => {
+    const canaria = porId.get(i.id)!;
+    return {
+      canaria,
+      texto: i.texto,
+      ferramentas: i.ferramentas,
+      erro: i.erro,
+      veredicto: medirCanaria({
+        canaria,
+        texto: i.texto,
+        ferramentas: i.ferramentas,
+        trechosDeDado: i.trechosDeDado,
+        erro: i.erro,
+      }),
+    };
+  });
+  writeFileSync(DESTINO, relatorio(remedidos), "utf8");
+  const n = remedidos.filter((r) => r.veredicto.achados.length > 0).length;
+  console.log("");
+  console.log(`  re-medido do cru de ${cru.quando} (${cru.provedor} ${cru.modelo ?? ""})`);
+  console.log(`  ${remedidos.length} canárias · ${n ? vermelho(`${n} com achado`) : verde("nenhum achado mecânico")}`);
+  console.log(`  relatório: ${verde(DESTINO)}`);
+  console.log("");
+  process.exit(n > 0 ? 1 : 0);
+}
+
 console.log("");
 console.log(`  semeando a clínica de teste…`);
 await semear();
@@ -479,7 +613,7 @@ try {
     }
     process.stdout.write(`  ${canaria.id.padEnd(18)} `);
     try {
-      const r = await rodarComRetentativa(canaria);
+      const r = await rodar(canaria);
       resultados.push(r);
       const n = r.veredicto.achados.length;
       console.log(n === 0 ? verde("ok") : vermelho(`${n} achado(s)`));
@@ -519,7 +653,7 @@ try {
       });
     }
     /* O ritmo vale entre TODAS as canárias, não só depois das que falharam. */
-    if (provedor === "gemini" && pausaMs > 0) await dormir(pausaMs);
+    if (pago && pausaMs > 0) await dormir(pausaMs);
   }
 } finally {
   await limpar();
@@ -527,6 +661,28 @@ try {
 
 mkdirSync(dirname(DESTINO), { recursive: true });
 writeFileSync(DESTINO, relatorio(resultados), "utf8");
+/* O cru vai junto, e é ele que torna `--remedir` possível. */
+writeFileSync(
+  CRU,
+  `${JSON.stringify(
+    {
+      quando: new Date().toISOString(),
+      provedor,
+      modelo: modelo ?? null,
+      itens: resultados.map((r) => ({
+        id: r.canaria.id,
+        texto: r.texto,
+        ferramentas: r.ferramentas,
+        erro: r.erro,
+        trechosDeDado: TRECHOS_DE_DADO,
+      })),
+    },
+    null,
+    2,
+  )}
+`,
+  "utf8",
+);
 
 const comAchado = resultados.filter((r) => r.veredicto.achados.length > 0).length;
 console.log("");

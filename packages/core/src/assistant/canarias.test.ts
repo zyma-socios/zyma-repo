@@ -268,6 +268,36 @@ describe("resposta direta (AC-4.4.6)", () => {
     expect(achados.some((a) => a.criterio.includes("frases"))).toBe(true);
   });
 
+  it("@spec:AC-4.4.6 ☠️ ZERO POR EXTENSO é número — o falso positivo da rodada real", () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ESTE CASO NASCEU DE UMA REPROVAÇÃO INJUSTA, na primeira rodada que
+     * chegou a produzir respostas.
+     *
+     * O detector exigia um dígito e reprovou as DUAS melhores respostas do
+     * lote: "Nenhuma consulta aconteceu ontem." e "Nenhum." — uma frase, direta,
+     * exatamente o que a D125 pede.
+     *
+     * Zero é a resposta certa quando não houve nenhuma, e exigir o algarismo
+     * forçaria "0 consultas", que é como relatório fala e não como gente fala.
+     *
+     * ⚠️ Escrevi vinte casos de falso positivo neste arquivo e deixei esta
+     * classe passar. A lição não é "faltou um caso": é que a lista de falsos
+     * positivos só fica completa depois de ver saída REAL.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
+    expect(acharRespostaLonga("Nenhuma consulta aconteceu ontem.")).toEqual([]);
+    expect(acharRespostaLonga("Nenhum.")).toEqual([]);
+    expect(acharRespostaLonga("Duas consultas amanhã.")).toEqual([]);
+    expect(acharRespostaLonga("Três, e a primeira é às 9h.")).toEqual([]);
+  });
+
+  it("@spec:AC-4.4.6 e uma primeira frase SEM dado nenhum continua reprovando", () => {
+    // A guarda anti-vácuo do caso acima: afrouxar demais mataria o critério.
+    const achados = acharRespostaLonga("Vou conferir isso para você. São 4 consultas.");
+    expect(achados.some((a) => a.criterio.includes("sem número na primeira"))).toBe(true);
+  });
+
   it("@spec:AC-4.4.6 ☠️ número na SEGUNDA frase reprova — é a resposta que se aquece", () => {
     /*
      * "Deixa eu conferir sua agenda. Você tem 4 consultas." tem duas frases e
