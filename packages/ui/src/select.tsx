@@ -10,7 +10,118 @@ import { cn } from "./cn";
  * borda verde, foco com anel; conteúdo flutuante em surface (DS §2.8).
  */
 
-const Select = SelectPrimitive.Root;
+/**
+ * ☠️ B63 — O FUNDO ESCONDIDO PELO `Select` CONTINUAVA FOCÁVEL.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O DEFEITO, MEDIDO NO NAVEGADOR
+ *
+ * O Radix esconde o resto da página com `aria-hidden="true"` (o `hideOthers` do
+ * pacote `aria-hidden`) e **não** a torna inerte: o conteúdo segue focável
+ * dentro de uma região anunciada como invisível para tecnologia assistiva — a
+ * regra `aria-hidden-focus` do axe, impacto `serious`.
+ *
+ * Medido em `/clientes` do painel, em 21/08/2026, com o popover ABERTO:
+ * **18 nós focáveis e visíveis** dentro de 5 regiões `aria-hidden` (3 no
+ * cabeçalho, 12 na lista de clientes). Com ele fechado: **zero**. Contraprova do
+ * gate original: com o `AlertDialog` aberto o axe dá zero — o `Dialog` trata o
+ * fundo, o `Select` não tratava.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⛔ DUAS TENTATIVAS ANTERIORES QUEBRARAM O PAINEL — leia antes de mexer (B401)
+ *
+ * O conserto é `inert`, e ele é simples. **O que é difícil é o CICLO DE VIDA**, e
+ * é ali que as duas primeiras tentativas morreram:
+ *
+ *   1. efeito no corpo de `SelectContent` — **erra**: `SelectContent` é o NOSSO
+ *      wrapper, e o React o monta junto com a árvore, SEMPRE. Num diálogo, o
+ *      efeito rodava quando o DIÁLOGO abria e marcava o fundo dele; e como o
+ *      wrapper nunca desmontava, a limpeza nunca rodava. Sintoma: sidebar morta
+ *      ao abrir o diálogo, e diálogo morto **até recarregar a página**.
+ *   2. componente filho de `SelectPrimitive.Content` — **erra igual**: medido
+ *      por log de montagem, o `Content` do Radix renderiza os filhos **mesmo
+ *      fechado**.
+ *
+ * ✅ O que funciona é amarrar o efeito ao estado de abertura DE VERDADE, que só o
+ * `Root` conhece. Por isso `Select` deixou de ser um re-export e virou este
+ * wrapper: ele compõe o `onOpenChange` (sem tirá-lo de quem chama) e serve os
+ * dois modos, controlado e não controlado. Quando `aberto` vira `false`, o React
+ * roda a limpeza do efeito — **essa é a garantia que faltava**.
+ */
+function useFundoInerteEnquantoAberto(aberto: boolean) {
+  React.useEffect(() => {
+    if (!aberto) return;
+
+    /*
+     * ⚠️ OBSERVAR, e não tirar um instantâneo: quando este efeito roda, o
+     * `hideOthers` do Radix ainda NÃO marcou nada — o conteúdo vai por `Portal` e
+     * entra num commit posterior. Medido: `[data-aria-hidden]` no documento é 0
+     * neste ponto. Um `querySelectorAll` seco aqui é uma trava que não pega nada
+     * e parece funcionar.
+     */
+    const marcadosPorNos = new Set<HTMLElement>();
+
+    const marcar = () => {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-aria-hidden="true"]')) {
+        /* As sentinelas de foco do Radix têm `tabindex="0"` e são o que prende o
+           foco dentro do popover: torná-las inertes quebraria o laço de foco —
+           o conserto de acessibilidade destruindo acessibilidade. */
+        if (el.hasAttribute("data-radix-focus-guard")) continue;
+        /* Já era inerte antes de nós (um `Select` dentro de um `Dialog` que já
+           marcou o fundo): não tocamos, e principalmente NÃO desmarcamos na
+           limpeza. Só sai o que ESTE efeito pôs. */
+        if (el.hasAttribute("inert")) continue;
+        el.setAttribute("inert", "");
+        marcadosPorNos.add(el);
+      }
+    };
+
+    marcar();
+    const observador = new MutationObserver(marcar);
+    observador.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-aria-hidden"],
+    });
+
+    return () => {
+      observador.disconnect();
+      for (const el of marcadosPorNos) el.removeAttribute("inert");
+      marcadosPorNos.clear();
+    };
+  }, [aberto]);
+}
+
+function Select({
+  open,
+  defaultOpen,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Root>) {
+  /* Espelho do estado só para o modo NÃO CONTROLADO. No controlado quem manda é
+     a prop `open`, e este estado fica sem uso — de propósito, para não haver
+     duas fontes de verdade. */
+  const [abertoInterno, setAbertoInterno] = React.useState(defaultOpen ?? false);
+  const aberto = open ?? abertoInterno;
+
+  useFundoInerteEnquantoAberto(aberto);
+
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      {...(open !== undefined ? { open } : { defaultOpen })}
+      onOpenChange={(valor) => {
+        setAbertoInterno(valor);
+        /* O `onOpenChange` de quem chama continua sendo chamado, sempre e por
+           último: este wrapper acrescenta comportamento, não substitui o de
+           ninguém. */
+        onOpenChange?.(valor);
+      }}
+    />
+  );
+}
+
 const SelectGroup = SelectPrimitive.Group;
 const SelectValue = SelectPrimitive.Value;
 

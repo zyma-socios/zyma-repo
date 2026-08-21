@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-327 linhas no total · **27 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 298 fechadas.
+327 linhas no total · **26 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 299 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -10,12 +10,6 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
 | B374 | 2026-08-18 | 🐛 | core/adapters · `bry-signature.ts` passa 500 chars do corpo do provedor no `cause`, em 4 sites | resíduo declarado da **B373** (sprint 4 da `SPEC-PRE-PENTEST`) · decisão do dono de 18/08, reafirmada depois do veredito do `evaluator` | **aberto** — dono: `backend-developer` · a decisão de remover é do dono (18/08), **REAFIRMADA em 20/08/2026: o `bry-signature.ts` VAI DEIXAR DE EXISTIR**. ⚠️ **O que mudou em 20/08 não é a decisão, é o COMO: a remoção NÃO se faz solta.** O `BrySignatureAdapter` é o adapter de **assinatura digital ICP**, e a **SPEC do ICP EXISTE desde 20/08/2026: `docs/specs/SPEC-ICP-CERTILLION.json`** (escrita por outra sessão enquanto esta auditoria rodava; o levantamento antigo ficou em `RASCUNHO-SPEC-ICP-BRASIL.md`). ✅ **Ela JÁ ABSORVEU esta remoção, e é lá que ela acontece**: a **D50** decide *'Certillion substitui a BRy; o adapter da BRy é REMOVIDO do código'*, `file_structure.removidos` lista `packages/core/src/adapters/bry-signature.ts` **e os 5 testes de BRy em `signature.test.ts`**, e o **passo 3 da feature 1.1** manda VERIFICAR se o arquivo ainda existe e removê-lo — com o caso alternativo *'se já foi feita, confirmar por grep e registrar, sem refazer'*. Arrancar o adapter antes de a SPEC dizer o que entra no lugar deixa `apps/web/lib/signature.ts:29` sem o ramo real e o produto com **só o `MockSignatureAdapter`**, que carrega a tarja *"ASSINATURA DE TESTE — SEM VALIDADE JURÍDICA"*. ☠️ **A remoção é trabalho DA SPEC DO ICP, não de um sprint de limpeza** — quem pegar esta linha isolada e apagar o arquivo troca um vazamento em `cause` (que ninguém mediu na BRy) por um produto que não assina. **Consumidores hoje**: `apps/web/lib/signature.ts` (import + construção) e o `SignaturePort` em `packages/core`. **Dependência registrada nos dois lados**: aqui e em `docs/specs/SPEC-WEB-SITE.json` → `sprints[2].standby.⚠️_dependencia_da_SPEC_DO_ICP` |
-
-## 🟡 (1)
-
-| ID | Data | Tipo | Módulo | SPEC/US | Status |
-|----|------|------|--------|---------|--------|
-| B63 | 2026-08-07 | — | design system · `Select` aberto quebra `aria-hidden-focus` | SPEC-ADMIN-OPERACAO sprint 1 (componente) · medido no sprint 3 | **REABERTO em 21/08/2026 — a tentativa de conserto foi REVERTIDA (ver B401)** — ⚠️ **o conserto por `inert` foi tentado, quebrou o painel e voltou atrás.** O que fica desta rodada não é código, é DIAGNÓSTICO — e ele encurta muito o próximo ataque. **(1)** Reproduzido em jsdom, estruturalmente: com o popover aberto o DOM tem `<div data-aria-hidden="true">` envolvendo um `<button>` — a violação inteira, montada. ☠️ **E `axe.run` devolve ZERO violações**, porque a regra depende de o nó ser FOCÁVEL e a checagem de foco do axe passa por VISIBILIDADE, que jsdom não calcula. **Nenhum teste em jsdom vai reprovar este bug**; é por isso que o `a11y.test.tsx` nunca o pegou, e é por isso que quem atacar de novo mede em NAVEGADOR ou não mede. **(2)** ⛔ **NÃO marque `inert` de um efeito no wrapper `SelectContent` NEM de um filho do `SelectPrimitive.Content`** — medido nos DOIS lugares: **o efeito monta mesmo com o select FECHADO**. O wrapper é nosso e o React o monta junto com a árvore; e o `Content` do Radix **renderiza os filhos mesmo fechado**. Sem estado de abertura de verdade, o efeito marca o fundo do DIÁLOGO assim que o diálogo abre — e nunca desmonta para limpar. **(3)** O sintoma que isso produziu, relatado pelo dono: com o diálogo aberto a **sidebar já nascia morta**, e depois de escolher um valor no select **o diálogo parava de aceitar clique até RECARREGAR a página**. Confirmado em `avisos/announcement-editor`, `clientes/[id]/entitlement-editor`, `financeiro/lancamento-dialog` e `suspension-dialog`; `agenda/appointment-dialog` e `scribe/anamnese-dialog` no `apps/web` não apresentaram o sintoma. ☠️ **Isso é MUITO pior que o bug original**: troca um achado de leitor de tela por um painel morto. **(4)** ✅ **O caminho que parece certo, e que NÃO foi tentado**: o pacote `aria-hidden@1.2.6` — o MESMO que o Radix já usa — exporta **`inertOthers`** e **`suppressOthers`**, com **contador por elemento** e `undo` próprio. É a diferença entre a biblioteca saber quantos donos um elemento tem e nós adivinharmos. A outra saída é **atualizar `@radix-ui/react-select`** (hoje `^2.3.3`). ⚠️ Qualquer das duas exige verificação em navegador com `Select` DENTRO de `Dialog` — **16 arquivos no `apps/web` e 7 no `apps/admin`** —, que é exatamente o que não dá para fazer sem sessão autenticada. **Dono: `frontend-developer`, com o dono ao lado.** ⚠️ **E o bug original segue de pé**: 6 nós em `/suporte`, 7 em `/avisos` |
 
 ## 🔵 (25)
 
@@ -62,7 +56,6 @@ O combinado é `aberto` · `investigando` · `corrigido` · `verificado` · `blo
 
 - `fechado` — 69 linha(s), contadas como **fechado**
 - `resolvido` — 2 linha(s), contadas como **fechado**
-- `reaberto` — 1 linha(s), contadas como **aberto**
 - `parcialmente` — 1 linha(s), contadas como **aberto**
 - `(a)` — 1 linha(s), contadas como **aberto**
 
