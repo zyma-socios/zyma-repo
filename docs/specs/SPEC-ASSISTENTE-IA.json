@@ -1407,7 +1407,7 @@
           "categoria_razao": "prompt de produção e prefixo congelado"
         }
       ],
-      "progress": "pending",
+      "progress": "review",
       "escopo_acrescentado_no_fechamento_do_sprint_2": {
         "quando": "2026-08-20",
         "quem": "decisão do dono, no gate `sincronizar-docs` do sprint 2",
@@ -1431,7 +1431,44 @@
         "por_que_a_ordem": "No scribe o desvio é **por CONSULTA**; no assistente o laço de tool-use erra **por PASSO**, e uma conversa de N passos multiplica o mesmo desvio por N — o mesmo defeito custa uma ordem de grandeza a mais aqui. Some-se que o número medido é série histórica **append-only** (D111, e o muro de UPDATE/DELETE que a B385 levantou em `AiCallUsage`): linha gravada errada **não se corrige depois**, só se explica. Medir errado desde o primeiro dia é pior que não medir, porque o relatório fica confiante.",
         "os_dois_lados": "⚠️ **Gemini E Anthropic na MESMA passada** — decisão do dono, junto com a de cima. O lado Anthropic já tem o **custo certo** (o `output_tokens` dele é inclusivo e autoritativo) e falta só a **discriminação** do `thinking_tokens`. Fazer em duas passadas abriria um período em que `thinkingTokens` significa **coisas diferentes conforme o provedor** — exatamente a armadilha de assimetria de polaridade que a rodada da B388 documentou. Um campo com dois significados simultâneos é pior que um campo ausente: quem lê não tem como saber qual dos dois está olhando.",
         "nao_implementar_antes": "Isto é registro de ESCOPO, não autorização de código. Nada da B389 se implementa fora deste sprint."
-      }
+      },
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "quando": "2026-08-21",
+          "resultado": "🟢 passou",
+          "veredito_vale_contra_o_commit": "6dafa9c",
+          "evidencia": "docs/gates/assistente-ia-3-testar-sistema-features.md",
+          "rodadas": 3,
+          "suites": "contracts 525 · core 754 · ui 97 · web 611 (+6 skipped) · db 169 com RUN_DB_TESTS=1 e 0 skipped · admin 1229. lint 7/7. check-types 7/7 por pacote.",
+          "campanha_de_mutacao": "17 mutacoes, 17 mortas ao fim. Na 1a rodada TRES sobreviveram (M1/M2 do AC-3.1.4 e M3 do AC-3.4.2) e viraram fortalecimento de trava no commit bb2fee7.",
+          "achados_abertos": "🟡 A1 — a busca lexical devolve fatia para pergunta de conversa fiada; medido que um piso absoluto de score NAO separa as classes (legitima minima 2,48 < ruim maxima 4,06). Nao bloqueia: a defesa e a D127 no prefixo + a fatia de recusa. Reexercitar no sprint 4 com o laco de verdade. 🔵 A2 — o texto do AC-3.2.8 diz 'as 11' e o catalogo tem 10 desde a D118. 🔵 A3 — o href e provado na camada, nao na borda (a borda e o sprint 4)."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "quando": "2026-08-21",
+          "resultado": "🟢 passou",
+          "veredito_vale_contra_o_commit": "6dafa9c",
+          "evidencia": "docs/gates/assistente-ia-3-testar-sistema-falhas.md",
+          "rodadas": 1,
+          "cenarios": "17 cenarios executados (banco fora, erro com dado na mensagem, mes invalido, papel vazio e inventado, busca vazia/gigante/simbolos, superficie com __proto__, provedor sem bloco de uso, INSERT revogado).",
+          "achados_fechados_dentro_do_sprint": "🟡 F1 — a excecao da camada de leitura ATRAVESSAVA o executor e derrubaria a conversa; corrigido em 7522c88, e fechou de carona o reason 'failed' que estava declarado e inalcancavel. 🟡 F2 — periodo '2026-13' era aceito e rolava para JANEIRO DE 2027 ('2026-99' para marco de 2034): resposta errada com cara de certa sobre dinheiro, familia do B381; corrigido nas duas portas em e8ccdb9.",
+          "achados_abertos": "Nenhum neste sprint. Herda para o sprint 4: orcamento de TEMPO explicito no sink (o 🟡 F4 do sprint 2 mediu 8.295 ms com o banco travado e o timeout de 5 s do Prisma nao corta).",
+          "diagnostico_de_arquitetura": "🟢 verde. O gatilho (b) da faixa amarela do sprint 2 — a taxa de perda deixar de ser observavel — FECHOU com o contador de perdas. O gatilho (a), latencia do banco no orcamento de resposta ao usuario, segue pendente e tem data: o sprint 4."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "quando": "2026-08-21",
+          "resultado": "🟢 passou",
+          "veredito_vale_contra_o_commit": "6dafa9c",
+          "evidencia": "docs/gates/assistente-ia-3-verificar-seguranca-full.md",
+          "rodadas": 1,
+          "areas": "10 areas varridas. Zero dependencia nova, zero SQL cru, zero segredo novo. Gate duplo e isolamento entre tenants provados por teste e por mutacao. Sabotagem de prompt injection (D109) virou trava PERMANENTE em vez de script de gate.",
+          "achados_fechados_dentro_do_sprint": "🟡 S1 — o erro da ferramenta ia para o log com console.error cru; erro de banco ecoa o VALOR que falhou (nome de paciente, telefone) e o Sentry serializa a cadeia de cause. E a B373 por dentro, e contraria a invariante 5. Passa a usar log.assistant, com scrubbing de PHI. Corrigido em 6dafa9c.",
+          "achados_abertos": "🔵 S2 — NOME DE PACIENTE vai para o provedor de LLM e nenhuma decisao da SPEC nomeia essa fronteira (a D103 cuidou do CONTEUDO clinico). Nao e defeito e nao bloqueia; e pergunta para o dono antes do go-live: o contrato com o provedor cobre isso, e o aviso ao titular menciona? 🔵 S3 — o contador de perdas e de PROCESSO; o que vale e o log alertavel, nao a variavel.",
+          "nao_coberto": "Rate limiting, autenticacao da rota (o caso '401 antes de resolver superficie' nao pode ser exercido porque a rota e o sprint 4), CSP e renderizacao da resposta. Pentest e opt-in e nao foi pedido."
+        }
+      ]
     },
     {
       "id": 4,
@@ -1791,13 +1828,13 @@
       "risco": "medio",
       "pre_requisito": "2",
       "entregavel": "Em `/financeiro/ia` o sócio vê quanto a Zyma gastou de IA no mês, quebrado por scribe/importação/assistente e por modelo; em `/clientes` ordena por consumo; e na ficha do cliente vê estimado e medido lado a lado com a diferença visível.",
-   "⚠️_relacao_com_o_sprint_12_do_admin": {
-    "pergunta_do_dono": "20/08/2026: este sprint 7 parece ser o sprint 12 da `SPEC-ADMIN-OPERACAO` ('Custos variáveis configuráveis — e o custo MEDIDO por consulta') descrito numa segunda SPEC. É o mesmo trabalho?",
-    "resposta": "**NÃO — e ESTE SPRINT NÃO DEVE SER CANCELADO por 'o custo medido já existe'.** Auditado por código em 20/08/2026 pelo `docs-writer`. O sprint 12 do admin **já está implementado** (em `review`), e o 'medido' dele é OUTRO NÚMERO: `recarga de IA do período ÷ consultas do período` (`custoMedidoPorUnidade`, `packages/contracts/src/company-cost.ts:428`), tirado do livro-caixa da Zyma. O 'medido' desta SPEC é `AiCallUsage.costMicros` — **tokens × preço, por chamada, com `tenantId` e `refId`**. Um é conferência contra a FATURA; o outro é ATRIBUIÇÃO por cliente.",
-    "o_que_este_sprint_entrega_que_NAO_existe_em_lugar_nenhum": "A rota **`/financeiro/ia` não existe** (conferido: `apps/admin/app/(admin)/financeiro/` tem só `page.tsx` e `custos/`) · **não há CRUD de `AiModelPrice`** — as 2 linhas de preço que existem hoje foram gravadas fora de tela · **não há coluna de consumo** na lista de clientes · **não há alerta de teto por e-mail** (D130).",
-    "☠️_a_armadilha_de_vocabulario_da_feature_7_2": "**Depois deste sprint o painel terá DOIS 'Medido' com aritméticas diferentes**: o de `/financeiro/custos` (recarga ÷ consultas, sprint 12) e o desta 7.2 (soma de `AiCallUsage` por tenant). **Eles não vão bater, e estarão os dois certos** — a recarga é dinheiro COMPRADO e não queimado, e o `AiCallUsage` cobre só o LLM (**o Deepgram segue sem medição**, então a soma por chamada é PISO). ⛔ **Rotule os dois pela FONTE** ('medido por chamada' × 'medido pela recarga'). Rótulo idêntico para números que discordam é como nasce o bug de número errado que não tem número errado — mesma classe do selo duplo de 'vigente' que o dono achou no sprint 12.",
-    "onde_mais_isto_esta": "`docs/specs/SPEC-ADMIN-OPERACAO.json` → `sprints[11].⚠️_NAO_HA_DUPLICACAO_COM_A_SPEC_ASSISTENTE_IA`, com a versão longa."
-   },
+      "⚠️_relacao_com_o_sprint_12_do_admin": {
+        "pergunta_do_dono": "20/08/2026: este sprint 7 parece ser o sprint 12 da `SPEC-ADMIN-OPERACAO` ('Custos variáveis configuráveis — e o custo MEDIDO por consulta') descrito numa segunda SPEC. É o mesmo trabalho?",
+        "resposta": "**NÃO — e ESTE SPRINT NÃO DEVE SER CANCELADO por 'o custo medido já existe'.** Auditado por código em 20/08/2026 pelo `docs-writer`. O sprint 12 do admin **já está implementado** (em `review`), e o 'medido' dele é OUTRO NÚMERO: `recarga de IA do período ÷ consultas do período` (`custoMedidoPorUnidade`, `packages/contracts/src/company-cost.ts:428`), tirado do livro-caixa da Zyma. O 'medido' desta SPEC é `AiCallUsage.costMicros` — **tokens × preço, por chamada, com `tenantId` e `refId`**. Um é conferência contra a FATURA; o outro é ATRIBUIÇÃO por cliente.",
+        "o_que_este_sprint_entrega_que_NAO_existe_em_lugar_nenhum": "A rota **`/financeiro/ia` não existe** (conferido: `apps/admin/app/(admin)/financeiro/` tem só `page.tsx` e `custos/`) · **não há CRUD de `AiModelPrice`** — as 2 linhas de preço que existem hoje foram gravadas fora de tela · **não há coluna de consumo** na lista de clientes · **não há alerta de teto por e-mail** (D130).",
+        "☠️_a_armadilha_de_vocabulario_da_feature_7_2": "**Depois deste sprint o painel terá DOIS 'Medido' com aritméticas diferentes**: o de `/financeiro/custos` (recarga ÷ consultas, sprint 12) e o desta 7.2 (soma de `AiCallUsage` por tenant). **Eles não vão bater, e estarão os dois certos** — a recarga é dinheiro COMPRADO e não queimado, e o `AiCallUsage` cobre só o LLM (**o Deepgram segue sem medição**, então a soma por chamada é PISO). ⛔ **Rotule os dois pela FONTE** ('medido por chamada' × 'medido pela recarga'). Rótulo idêntico para números que discordam é como nasce o bug de número errado que não tem número errado — mesma classe do selo duplo de 'vigente' que o dono achou no sprint 12.",
+        "onde_mais_isto_esta": "`docs/specs/SPEC-ADMIN-OPERACAO.json` → `sprints[11].⚠️_NAO_HA_DUPLICACAO_COM_A_SPEC_ASSISTENTE_IA`, com a versão longa."
+      },
       "features": [
         {
           "id": "7.1",
