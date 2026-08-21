@@ -111,7 +111,12 @@ export function PageHeader({
           {media ? <div className="shrink-0 pt-0.5">{media}</div> : null}
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="text-h1 break-words text-text">{title}</h1>
+              {/* ⚠️ `min-w-0` (B330a): sem ele o `<h1>` carrega uma largura
+                  mínima automática de item flex e se recusa a ceder, então
+                  `break-words` nunca chega a agir e quem transborda é a linha
+                  inteira. É a metade do conserto que mora AQUI; a outra está no
+                  slot de ações, logo abaixo. */}
+              <h1 className="min-w-0 text-h1 break-words text-text">{title}</h1>
               {count ? (
                 <p className="text-small tabular-nums text-muted">{count}</p>
               ) : null}
@@ -135,9 +140,22 @@ export function PageHeader({
 
         {/* `w-full` no mobile deixa o call-site distribuir as ações na linha
             inteira (ex.: duas em grade de 2 colunas no detalhe do cliente); do
-            `sm` para cima a faixa volta a ter a largura do conteúdo. */}
+            `sm` para cima a faixa volta a ter a largura do conteúdo.
+
+            ☠️ O `shrink-0` SAIU DAQUI (B330a), e é a causa que o B200 tratou
+            pelo sintoma. Com ele, a faixa de ações se recusava a ceder um pixel:
+            a partir da terceira ação ela empurrava o título, que — sem
+            `min-w-0`, ver o `<h1>` acima — também não cedia, e o cabeçalho
+            transbordava em vez de quebrar. Sem `shrink-0` o `flex-wrap` que já
+            está aqui faz o que sempre deveria: as ações descem de linha.
+
+            ⚠️ Isto mexe em SEIS telas do painel. A trava que existe é a de
+            CONTAGEM de ações (B330b) mais a de classe em `page-header-*.test`;
+            nenhuma das duas mede layout, porque jsdom não calcula geometria.
+            Conferência visual das seis é auditoria de navegador, e continua
+            pendente — está dito na linha do B330. */}
         {actions ? (
-          <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {actions}
           </div>
         ) : null}

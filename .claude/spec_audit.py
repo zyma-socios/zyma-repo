@@ -405,6 +405,7 @@ def checar_estrutura(spec, rep, exigir):
 
     tem_frontend = False
     sem_gates, sem_progress, sem_entregavel = [], [], []
+    sprints_sem_ac = []
     sem_ac, sem_alt, sem_categoria, sem_tipo_ui, sem_page_structure = [], [], [], [], []
     ac_sem_tag = []
 
@@ -412,6 +413,29 @@ def checar_estrutura(spec, rep, exigir):
         sid = sprint.get("id")
         if not sprint.get("gates"):
             sem_gates.append(str(sid))
+        # ☠️ B306 — SPRINT SEM NADA VERIFICÁVEL PARA O EVALUATOR COBRAR.
+        #
+        # A convenção desta base é critério por FEATURE (checado logo abaixo em
+        # `sem_ac`); critério de SPRINT é a exceção, adotada nos sprints 12 e 13
+        # do admin. Por isso a condição aqui é CONJUNTA: só acusa o sprint que
+        # não tem critério nem no nível dele NEM em nenhuma feature.
+        #
+        # ⚠️ A primeira versão desta checagem acusava todo sprint sem critério
+        # PRÓPRIO — e marcou 30+ sprints em quatro SPECs, ou seja, viraria ruído.
+        # O AGENTS.md já decidiu esse ponto para os `gates`: achado esperado em
+        # SPEC legada não vira bug. Trava que acusa todo mundo não é lida.
+        #
+        # O que ela pega é o caso real do B306: sprint aberto sem contrato
+        # nenhum, em que o `evaluator` acaba avaliando contra `escopo`,
+        # `restricoes` e `decisoes_tomadas_na_implementacao` — todos escritos
+        # pelo próprio coder DEPOIS de implementar. Critério que o autor escreve
+        # a partir do que construiu não é contrato, é descrição; foi nessa
+        # costura que o B303 e o B304 passaram.
+        if not sprint.get("acceptance_criteria") and not any(
+            (feat.get("acceptance_criteria") or [])
+            for feat in (sprint.get("features") or [])
+        ):
+            sprints_sem_ac.append(str(sid))
         if not sprint.get("progress"):
             sem_progress.append(str(sid))
         if not sprint.get("entregavel"):
@@ -453,6 +477,9 @@ def checar_estrutura(spec, rep, exigir):
     # --ci; o modo normal avisa e deixa a migração ser gradual.
     reporta(sem_gates, "sprint(s) sem `gates` — o evaluator não tem o que "
                        "cobrar antes do done")
+    reporta(sprints_sem_ac, "sprint(s) sem criterio NENHUM (nem no sprint nem "
+                            "nas features) — o evaluator acaba avaliando contra "
+                            "texto escrito DEPOIS de implementar (B306)")
     reporta(sem_ac, "feature(s) sem `acceptance_criteria` — entrega sem prova")
     reporta(sem_alt, "feature(s) sem `casos_alternativos` (o autofill da "
                      "categoria é o piso, aplique-o)")
@@ -470,7 +497,7 @@ def checar_estrutura(spec, rep, exigir):
         falha("SPEC tem feature frontend e nenhuma `ui_referencia` — sem "
               "referência declarada o coder produz UI de esforço mínimo")
 
-    if not (sem_gates or sem_ac or sem_alt or ac_sem_tag or sem_tipo_ui):
+    if not (sem_gates or sprints_sem_ac or sem_ac or sem_alt or ac_sem_tag or sem_tipo_ui):
         n_feats = sum(len(s.get("features") or []) for s in sprints)
         rep.ok(f"estrutura completa: {len(sprints)} sprint(s), {n_feats} feature(s) "
                f"— gates, criteria e casos alternativos preenchidos")

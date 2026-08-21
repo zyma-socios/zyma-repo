@@ -379,7 +379,18 @@ export function EditorDeFaixas({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className={`mt-6 size-11 shrink-0 p-0 sm:size-9 ${GATILHO_PENDENTE}`}
+                  /*
+                   * ⚠️ `sm:size-10` e não `sm:size-9` (B272, resíduo de ritmo).
+                   *
+                   * O alvo de 44px no celular (`size-11`) já estava certo desde
+                   * o B269 — o que ficou torto foi o DESKTOP: 36px aqui contra
+                   * `sm:h-10` (40px) em todos os outros botões deste mesmo
+                   * diálogo (ver o de baixo, linha ~412). Passa folgado na
+                   * SC 2.5.8 nos dois valores, então isto é ritmo visual, não
+                   * norma — e ritmo quebrado dentro de um único diálogo é o tipo
+                   * de coisa que ninguém reporta e todo mundo sente.
+                   */
+                  className={`mt-6 size-11 shrink-0 p-0 sm:size-10 ${GATILHO_PENDENTE}`}
                   onClick={() => remover(i)}
                   aria-busy={disabled || undefined}
                   /*
