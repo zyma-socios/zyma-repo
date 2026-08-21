@@ -40,92 +40,12 @@ function SelectTrigger({
   );
 }
 
-/**
- * ☠️ B63 — O `Select` ABERTO DEIXAVA O FUNDO `aria-hidden` E AINDA FOCÁVEL.
- *
- * ═══════════════════════════════════════════════════════════════════════════
- * O QUE ACONTECIA
- *
- * O Radix esconde o resto da página com `aria-hidden="true"` (o `hideOthers` do
- * pacote `aria-hidden`) e **não** torna esse resto INERTE. O conteúdo continua
- * focável dentro de uma região marcada como invisível para tecnologia assistiva
- * — que é literalmente a regra `aria-hidden-focus` do axe, impacto `serious`.
- *
- * Medido no navegador pelo gate `acessibilidade` do sprint 3: **6 nós** em
- * `/suporte` e **7** em `/avisos`. ⚠️ Não é defeito daquele sprint: é do
- * COMPONENTE, e vale para as 6 telas do painel desde o sprint 1. Contraprova do
- * próprio gate: com o `AlertDialog` aberto, na mesma tela, o axe dá **zero** —
- * o `Dialog` do Radix trata o fundo e o `Select` não.
- *
- * ═══════════════════════════════════════════════════════════════════════════
- * O CONSERTO, E O QUE ELE NÃO É
- *
- * `inert` nos elementos que o Radix marcou. `inert` é a forma padrão de dizer
- * "isto não recebe foco nem interação" — e é o que faltava para o
- * `aria-hidden` daquele fundo ser verdade em vez de promessa.
- *
- * ⛔ **Os `[data-radix-focus-guard]` ficam DE FORA, e isso não é descuido.**
- * Eles são as sentinelas com `tabindex="0"` que o Radix usa para prender o foco
- * dentro do popover; torná-las inertes quebraria o próprio laço de foco — o
- * conserto de acessibilidade destruiria um comportamento de acessibilidade.
- * ⚠️ **Consequência declarada**: as sentinelas continuam `aria-hidden` e
- * focáveis, então um axe em navegador pode seguir apontando ESSES nós. O que
- * este conserto tira do caminho é o conteúdo REAL da aplicação, que é onde
- * moravam os 6 e os 7 nós medidos.
- *
- * ⚠️ E a limpeza importa tanto quanto a marcação: o que já era inerte antes
- * **continua** inerte no fim; só o que este efeito marcou é desmarcado. Sem
- * isso, um `Select` dentro de um `Dialog` deixaria o diálogo inerte ao fechar,
- * e o sintoma seria uma tela viva que não aceita clique.
- */
-function useFundoInerteEnquantoAberto() {
-  React.useEffect(() => {
-    /*
-     * ⚠️ OBSERVAR, E NÃO TIRAR UM INSTANTÂNEO — a primeira versão deste efeito
-     * fazia um `querySelectorAll` e pronto, e **não marcava nada**. Medido:
-     * quando este efeito roda, `[data-aria-hidden]` no documento é **0**; a
-     * marcação do Radix acontece DEPOIS, porque o conteúdo vai por `Portal` e
-     * entra num commit posterior. Um instantâneo aqui é uma trava que não pega
-     * nada e parece funcionar — o modo de falha desta casa.
-     */
-    const marcadosPorNos = new Set<HTMLElement>();
-
-    const marcar = () => {
-      for (const el of document.querySelectorAll<HTMLElement>('[data-aria-hidden="true"]')) {
-        if (el.hasAttribute("data-radix-focus-guard")) continue;
-        /* Já era inerte antes de nós: não tocamos, e principalmente NÃO
-           desmarcamos na limpeza — é o caso do `Select` dentro de um `Dialog`. */
-        if (el.hasAttribute("inert")) continue;
-        el.setAttribute("inert", "");
-        marcadosPorNos.add(el);
-      }
-    };
-
-    marcar();
-    const observador = new MutationObserver(marcar);
-    observador.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["data-aria-hidden"],
-    });
-
-    return () => {
-      observador.disconnect();
-      for (const el of marcadosPorNos) el.removeAttribute("inert");
-    };
-  }, []);
-}
-
 function SelectContent({
   className,
   children,
   position = "popper",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
-  /* Só monta quando o popover abre — então o ciclo do efeito É o ciclo do
-     popover, sem precisar de estado espelhado que possa dessincronizar. */
-  useFundoInerteEnquantoAberto();
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
