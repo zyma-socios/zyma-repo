@@ -1,0 +1,67 @@
+-- A mensagem do assistente passa a ter FK COMPOSTA com o tenant
+-- (SPEC-ASSISTENTE-IA Sprint 4, feature 4.1 — achado do gate, corrigido dentro
+-- do sprint).
+--
+-- ☠️ O QUE ESTA MIGRATION CONSERTA, e como o furo foi encontrado.
+--
+-- A migration anterior (20260821130000 é a sucessora de 20260821120000) criou
+-- `AssistantMessage` com FK simples: `threadId` → `AssistantThread(id)`. Com
+-- ela, a clínica A conseguia GRAVAR uma mensagem DENTRO da thread da clínica B,
+-- desde que a mensagem fosse carimbada com o `tenantId` de A:
+--
+--   * a POLICY de RLS aprovava — ela olha `"tenantId" = current_setting(...)`,
+--     e o valor era o de A, legítimo;
+--   * a FK aprovava — e esta é a parte não óbvia: **checagem de integridade
+--     referencial no Postgres NÃO passa por RLS**. A FK enxerga a thread de B
+--     mesmo numa sessão em que `SELECT` sobre ela volta vazio.
+--
+-- Duas travas legítimas, cada uma fazendo o seu trabalho, e o furo passando
+-- exatamente pelo meio das duas. Nenhuma leitura de código tinha pegado; quem
+-- pegou foi `test/assistant-thread.rls.test.ts` rodando contra o banco real —
+-- o caso "A não grava mensagem própria DENTRO da thread de B" falhou com
+-- `promise resolved "1" instead of rejecting`.
+--
+-- ⚠️ O dano era LIMITADO e não nulo: a linha ia carimbada como A, então B nunca
+-- a leria (a policy de leitura estava e está correta, e há teste). O que ficava
+-- era escrita cross-tenant — poluição da conversa alheia, e um degrau para
+-- qualquer consulta futura que viesse a juntar por `threadId` sem filtrar
+-- tenant. Fronteira que depende de ninguém escrever a query errada não é
+-- fronteira.
+--
+-- A CORREÇÃO é do BANCO, não da aplicação: com a FK apontando para o PAR
+-- `(id, tenantId)`, o Postgres procura por `(thread-de-B, tenant-A)` e não
+-- acha. Não há caminho de aplicação que contorne, e não depende de o
+-- desenvolvedor lembrar.
+--
+-- ⚠️ POR QUE UMA MIGRATION NOVA em vez de corrigir a anterior: a
+-- `20260821120000` já foi APLICADA (no banco de dev), e migration aplicada não
+-- se edita — o Prisma guarda o checksum e o `migrate deploy` passaria a
+-- reprovar. A regra está no AGENTS.md. O par de migrations também é registro
+-- honesto: a segunda existe porque um teste achou o que a primeira não viu.
+--
+-- ⚠️ SQL GERADO PELA FORMA OFFLINE do AGENTS.md, sem conectar em banco nenhum:
+--
+--   prisma migrate diff \
+--     --from-schema-datamodel <cópia do schema ANTES da FK composta>.prisma \
+--     --to-schema-datamodel prisma/schema.prisma --script
+--
+-- NUNCA com `--shadow-database-url`.
+--
+-- O `DROP CONSTRAINT` abaixo é o único ALTER destrutivo do sprint, e ele troca
+-- uma trava por outra ESTRITAMENTE MAIS FORTE: todo par que a nova aceita, a
+-- antiga também aceitava. Nenhuma linha existente pode violá-la — as duas
+-- tabelas nasceram nesta mesma leva e não há dado de produção. Rollback:
+--
+--   ALTER TABLE "AssistantMessage" DROP CONSTRAINT "AssistantMessage_threadId_tenantId_fkey";
+--   DROP INDEX IF EXISTS "AssistantThread_id_tenantId_key";
+--   ALTER TABLE "AssistantMessage" ADD CONSTRAINT "AssistantMessage_threadId_fkey"
+--     FOREIGN KEY ("threadId") REFERENCES "AssistantThread"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- DropForeignKey
+ALTER TABLE "AssistantMessage" DROP CONSTRAINT "AssistantMessage_threadId_fkey";
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AssistantThread_id_tenantId_key" ON "AssistantThread"("id", "tenantId");
+
+-- AddForeignKey
+ALTER TABLE "AssistantMessage" ADD CONSTRAINT "AssistantMessage_threadId_tenantId_fkey" FOREIGN KEY ("threadId", "tenantId") REFERENCES "AssistantThread"("id", "tenantId") ON DELETE CASCADE ON UPDATE CASCADE;

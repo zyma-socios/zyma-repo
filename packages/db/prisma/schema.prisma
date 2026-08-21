@@ -2562,3 +2562,98 @@ model AiModelPrice {
   @@unique([provider, model, effectiveFrom])
   @@index([provider, model, effectiveFrom])
 }
+
+/// Uma CONVERSA com o assistente (SPEC-ASSISTENTE-IA Sprint 4, D115).
+///
+/// ⚠️ ESTA TABELA NÃO É REGISTRO CLÍNICO, e a fronteira precisa estar escrita
+/// aqui antes que alguém a confunda. Prontuário tem retenção de 20 anos (CFM
+/// 1.821/2007, invariante 4 do AGENTS.md) e nunca é apagado; conversa com o
+/// assistente é operacional, efêmera, e se apaga sozinha em 30 DIAS. Guardar
+/// conversa é acumular passivo de LGPD sem contrapartida: o valor de um
+/// histórico de chat cai a quase zero em semanas, e o risco de ele conter dado
+/// pessoal digitado à mão pelo usuário não cai nunca.
+///
+/// Nada aqui vira prontuário, adendo, documento ou evidência de ato clínico.
+model AssistantThread {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+
+  /// Quem conversou. Sem FK, mesmo padrão de `Announcement.createdByAdminId`:
+  /// a conversa não deve impedir a remoção da conta, e a purga de 30 dias
+  /// resolve o resto sozinha.
+  userId String
+
+  /// Título curto para a lista de histórico. Derivado da primeira pergunta.
+  title String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages AssistantMessage[]
+
+  /// ☠️ ALVO DA CHAVE ESTRANGEIRA COMPOSTA DA MENSAGEM, e é só para isso que
+  /// existe. `id` já é único sozinho; o par existe porque uma FK só pode
+  /// apontar para colunas com unicidade declarada, e é o par que faz o BANCO
+  /// recusar mensagem de um tenant dentro da thread de outro. Ver o comentário
+  /// da relação em `AssistantMessage`.
+  @@unique([id, tenantId])
+
+  /// A lista de histórico é sempre "as minhas conversas, mais recentes
+  /// primeiro" — o índice espelha exatamente essa leitura.
+  @@index([tenantId, userId, updatedAt])
+  /// A purga varre por IDADE, cross-user dentro do tenant (feature 4.1).
+  @@index([tenantId, createdAt])
+}
+
+/// Uma MENSAGEM da conversa — do usuário ou da assistente (D115).
+///
+/// ⚠️ `content` guarda texto que o USUÁRIO digitou, e ele pode ter digitado
+/// qualquer coisa, inclusive dado clínico que nenhuma ferramenta devolveria
+/// (D103 governa o que SAI das ferramentas, não o que a pessoa escreve). É por
+/// isso que a retenção é curta e que o corpo nunca vai para log nem para o
+/// Sentry (invariante 5).
+model AssistantMessage {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  threadId String
+
+  /// 'user' | 'assistant'. String e não enum de propósito: o vocabulário é o do
+  /// port (`@repo/contracts`), e um enum no banco obrigaria migration para cada
+  /// papel novo que o protocolo do provedor venha a ter.
+  role String
+
+  content String
+
+  /// ☠️ MARCA DE INCOMPLETA (AC-4.2.6). `true` quando o provedor caiu no meio do
+  /// stream e a resposta parcial foi persistida assim mesmo. A mensagem NUNCA
+  /// some: sumir com o que o usuário já leu na tela é pior que o erro, porque
+  /// ele fica sem saber se o que leu valia. A interface mostra a marca.
+  incomplete Boolean @default(false)
+
+  /// Quantas iterações de ferramenta este turno consumiu (D120, teto de 6).
+  /// Fica na mensagem para o histórico poder mostrar o passo de ferramenta ao
+  /// reabrir a conversa, sem uma segunda tabela só para isso.
+  toolSteps Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  /// ☠️ FK COMPOSTA, E A RAZÃO FOI MEDIDA, NÃO SUPOSTA. Com a FK simples
+  /// (`threadId` → `id`), a clínica A conseguia GRAVAR mensagem dentro da
+  /// thread da clínica B: a policy aprovava, porque a mensagem ia carimbada
+  /// como A; e a FK aprovava, porque **checagem de integridade referencial no
+  /// Postgres não passa por RLS** — ela enxerga a thread de B mesmo quando a
+  /// sessão de A não enxerga. Duas travas legítimas, e o furo passava pelo meio
+  /// das duas. Quem pegou foi o teste `assistant-thread.rls.test.ts`, contra o
+  /// banco real; nenhuma leitura de código tinha pegado.
+  ///
+  /// Com o par, o banco procura por `(threadId, tenantId)` e simplesmente não
+  /// acha `(thread-de-B, tenant-A)`. A trava passa a ser do BANCO, não da
+  /// aplicação — que é onde ela tem de morar.
+  thread AssistantThread @relation(fields: [threadId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  /// A conversa é lida inteira, em ordem cronológica.
+  @@index([tenantId, threadId, createdAt])
+  /// A purga apaga MENSAGEM por idade (a thread pode ser mais velha que o corte
+  /// e ainda ter mensagem recente).
+  @@index([tenantId, createdAt])
+}
