@@ -17,6 +17,26 @@
  * o adapter que ainda não foi escrito.
  *
  * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A UNIDADE DE VARREDURA É O **BLOCO**, NÃO A LINHA FÍSICA (B390)
+ *
+ * Até 20/08/2026 esta trava fazia `split("\n")` e testava a regex **linha a
+ * linha**. Consequência medida por execução, com seis variantes plantadas em
+ * `gemini-llm.ts`: o MESMO código, com o MESMO comportamento e a MESMA AST,
+ * recebia veredito OPOSTO conforme onde o Prettier tivesse posto a quebra de
+ * linha. Uma linha → reprovava; três linhas → `exit 0`.
+ *
+ * Isso não é rigor com folga: `gemini-llm.ts:363` — o site que o parágrafo
+ * acima nomeia como razão de existir desta trava — JÁ é um `throw` multilinha.
+ * Bastava acrescentar `${await res.text()}` ao template que já está lá.
+ * Inventário do dia: **16 `throw` multilinha em 9 adapters** fora do alcance.
+ *
+ * `blocosDeThrow()` extrai cada `throw new *Error(...)` como bloco balanceado
+ * (respeitando aspas, template literals, interpolação e escape), achata os
+ * espaços em UMA LINHA LÓGICA, e só então aplica as regexes. Por isso os
+ * padrões abaixo NÃO têm mais a âncora `throw new \w*Error\(`: o bloco já é o
+ * throw.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
  * ☠️ OS FUROS DESTA TRAVA — declarados porque o AGENTS.md exige, e porque quem
  * confia numa trava sem saber o que ela NÃO pega está pior do que sem ela.
  *
@@ -28,67 +48,178 @@
  *     `throw new X(corpo)` passa liso: a leitura e o `throw` estão em linhas e
  *     funções diferentes, e não há análise de fluxo aqui. Foi EXATAMENTE assim
  *     que o `bry-signature.ts` escondeu o defeito por trás de um `safeText()`.
+ *     ⚠️ O padrão nº 3 (`cause`) fechou o CASO CONCRETO dele casando o NOME
+ *     `safeText`, mas casar nome não é análise de fluxo: um auxiliar chamado
+ *     `ler` escapa igual.
  *  2. **Só olha `await res.text()` e `await res.json()`.** Um `res.body`
  *     consumido por stream, ou um SDK que já entrega o corpo parseado no objeto
  *     de erro (foi o caso do `@anthropic-ai/sdk`), não casa nada.
  *  3. **Não sabe o que é PHI.** Ela reprova a FORMA. Um adapter cujo provedor
  *     nunca ecoa payload é reprovado igual, e a saída é a lista de exceções
- *     abaixo — com o motivo escrito, nunca um silêncio.
+ *     abaixo — com o motivo escrito, nunca um silêncio. As exceções são
+ *     IMPRESSAS a cada execução, justamente para não virarem silêncio.
  *  4. **Escopo fixo.** Varre `packages/core/src/adapters/`. Adapter que nascer
  *     fora dessa pasta não é visto.
+ *  5. **A unidade é o bloco do `throw`** (acrescentado com a correção da B390).
+ *     Corpo que atravessa por chamada de função em OUTRA linha continua
+ *     invisível — é o furo nº 1 visto pelo lado da unidade de varredura. E o
+ *     extrator é um parser de chaves, não um parser de JavaScript: comentário
+ *     com parêntese desbalanceado dentro do bloco, ou `}` de objeto literal
+ *     dentro de uma interpolação, podem encurtar o bloco.
  *
  * O que ela pega, e é o que justifica existir: a forma COPIADA. Todos os cinco
  * sites da B373 eram o mesmo trecho colado, e o sexto seria também.
+ *
+ * ⚠️ **ESTA TRAVA TEM TESTE DELA MESMA** desde a correção da B390 —
+ * `packages/core/src/adapters/check-provider-error-body.test.ts`. Foi a
+ * AUSÊNCIA dele que deixou o furo da linha física sobreviver a duas rodadas do
+ * gate `verificar-seguranca`. Mexeu aqui, roda lá.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
-const PASTA = "packages/core/src/adapters";
+export const PASTA = "packages/core/src/adapters";
 
-/** Interpolação do corpo lido direto no argumento de um `throw new XError(...)`. */
-const PADROES = [
+/**
+ * Os padrões, aplicados ao BLOCO achatado de um `throw new *Error(...)`.
+ * Sem âncora de `throw`: quem entrega o texto já garantiu que é um throw.
+ */
+export const PADROES = [
   {
     nome: "corpo interpolado na mensagem do erro",
-    // `${detail}` / `${await res.text()}` / `${body.slice(...)}` dentro de um throw
-    re: /throw new \w*Error\(\s*`[^`]*\$\{[^}]*\b(detail|body|corpo|texto|raw|payload|await res\.(text|json)\(\))\b[^}]*\}/,
+    // `${detail}` / `${await res.text()}` / `${body.slice(...)}`
+    re: /`[^`]*\$\{[^}]*\b(detail|body|corpo|texto|raw|payload|await res\.(text|json)\(\))\b[^}]*\}/,
   },
   {
     nome: "corpo lido e lançado na mesma expressão",
-    re: /throw new \w*Error\([^)]*await res\.(text|json)\(\)/,
+    re: /await res\.(text|json)\(\)/,
+  },
+  {
+    /*
+     * A SEGUNDA PORTA, e a mais fácil de esquecer: o Sentry SERIALIZA a cadeia
+     * de `cause`. Tirar o corpo da string e pendurá-lo aqui reabre a mesma
+     * porta por dentro. `cause` com erro LOCAL (`{ cause: error }`) é a forma
+     * CERTA e não casa — o que casa é nome que denuncia corpo de provedor.
+     *
+     * ⚠️ É o mais fraco dos três: casa por NOME. Vale porque cobre a forma que
+     * esta base realmente usa (`safeText`), não porque é completo — ver o furo
+     * nº 1.
+     */
+    nome: "corpo do provedor pendurado no `cause`",
+    re: /\bcause\s*:\s*[^,}]*(\bsafeText\b|\blerCorpo\b|\breadBody\b|\bbody\b|\bcorpo\b|\btexto\b|\braw\b|\bpayload\b|\bdetail\b|res\.text\(\)|res\.json\(\))/,
   },
 ];
 
 /**
  * Exceções, com o MOTIVO. Lista vazia é o estado saudável — cada linha aqui é
- * uma dívida com nome.
+ * uma dívida com nome, impressa a cada execução.
  */
-const EXCECOES = new Map([
-  // (nenhuma hoje: os cinco sites da B373 foram fechados ou removidos do escopo)
+export const EXCECOES = new Map([
+  [
+    "bry-signature.ts",
+    "B374 — 4 sites passam 500 chars do corpo no `cause`. NÃO se conserta aqui: " +
+      "o arquivo INTEIRO sai pela SPEC-ICP-CERTILLION (D50, feature 1.1), que " +
+      "troca o fornecedor de BRy para Certillion. Consertar o `cause` de um " +
+      "adapter que vai deixar de existir é trabalho jogado fora; arrancá-lo " +
+      "solto deixa o produto só com o MockSignatureAdapter, que tem tarja de " +
+      "'sem validade jurídica'. A exceção MORRE junto com o arquivo.",
+  ],
 ]);
 
-let achados = 0;
-const arquivos = readdirSync(PASTA).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
-
-for (const arquivo of arquivos) {
-  if (EXCECOES.has(arquivo)) continue;
-  const caminho = join(PASTA, arquivo);
-  const linhas = readFileSync(caminho, "utf8").split("\n");
-
-  linhas.forEach((linha, i) => {
-    for (const { nome, re } of PADROES) {
-      if (re.test(linha)) {
-        achados += 1;
-        console.error(`\n🔴 ${caminho}:${i + 1} — ${nome}`);
-        console.error(`   ${linha.trim().slice(0, 120)}`);
+/**
+ * Extrai cada `throw new *Error(...)` como BLOCO balanceado, respeitando
+ * aspas, template literals, interpolação e escape.
+ *
+ * Devolve `{ linha, texto }`, com `texto` já achatado em UMA LINHA LÓGICA —
+ * que é exatamente o que faz A e B (o mesmo código, quebrado diferente) terem
+ * o mesmo veredito.
+ */
+export function blocosDeThrow(src) {
+  const out = [];
+  const re = /throw new \w*Error\(/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    const inicio = m.index;
+    let i = re.lastIndex;
+    let depth = 1;
+    let modo = null;
+    let cru = 0;
+    while (i < src.length && depth > 0) {
+      const c = src[i];
+      if (c === "\\") {
+        i += 2;
+        continue;
       }
+      if (modo) {
+        if (c === modo && !(modo === "`" && cru > 0)) modo = null;
+        else if (modo === "`" && c === "$" && src[i + 1] === "{") {
+          cru += 1;
+          i += 2;
+          continue;
+        } else if (modo === "`" && cru > 0 && c === "}") cru -= 1;
+        i += 1;
+        continue;
+      }
+      if (c === "'" || c === '"' || c === "`") {
+        modo = c;
+        i += 1;
+        continue;
+      }
+      if (c === "(") depth += 1;
+      else if (c === ")") depth -= 1;
+      i += 1;
     }
-  });
+    out.push({
+      linha: src.slice(0, inicio).split("\n").length,
+      texto: src.slice(inicio, i).replace(/\s+/g, " "),
+    });
+  }
+  return out;
 }
 
-if (achados > 0) {
-  console.error(`
+/**
+ * Varre UM fonte e devolve os achados. Puro: não lê disco, não imprime, não
+ * sai do processo — é esta função que o teste da trava exercita.
+ */
+export function varrerFonte(src) {
+  const achados = [];
+  for (const bloco of blocosDeThrow(src)) {
+    for (const { nome, re } of PADROES) {
+      if (re.test(bloco.texto)) {
+        achados.push({ linha: bloco.linha, nome, trecho: bloco.texto.slice(0, 160) });
+      }
+    }
+  }
+  return achados;
+}
+
+/** Varre a pasta inteira, pulando as exceções declaradas. */
+export function varrerPasta(pasta = PASTA) {
+  const arquivos = readdirSync(pasta).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+  const achados = [];
+  for (const arquivo of arquivos) {
+    if (EXCECOES.has(arquivo)) continue;
+    const caminho = join(pasta, arquivo);
+    for (const a of varrerFonte(readFileSync(caminho, "utf8"))) {
+      achados.push({ ...a, arquivo, caminho });
+    }
+  }
+  return { arquivos, achados };
+}
+
+function main() {
+  const { arquivos, achados } = varrerPasta();
+
+  for (const a of achados) {
+    console.error(`\n🔴 ${a.caminho}:${a.linha} — ${a.nome}`);
+    console.error(`   ${a.trecho}`);
+  }
+
+  if (achados.length > 0) {
+    console.error(`
 ─────────────────────────────────────────────────────────────────────
-${achados} ocorrência(s) do padrão da B373.
+${achados.length} ocorrência(s) do padrão da B373.
 
 O corpo da resposta do provedor NÃO entra na exceção — nem na mensagem,
 nem no \`cause\` (o Sentry serializa a cadeia de \`cause\`). Deixe o status
@@ -105,7 +236,16 @@ autorização clínica.
 declarados no topo deste arquivo: indireção por função auxiliar passa
 liso, e foi assim que o \`bry-signature.ts\` escondeu o mesmo defeito.
 ─────────────────────────────────────────────────────────────────────`);
-  process.exit(1);
+    process.exit(1);
+  }
+
+  const varridos = arquivos.length - EXCECOES.size;
+  console.log(`✓ check-provider-error-body: ${varridos} adapter(s) sem o padrão da B373`);
+
+  // A exceção é dívida, e dívida em silêncio some. Imprime SEMPRE.
+  for (const [arquivo, motivo] of EXCECOES) {
+    console.log(`⚠️  exceção declarada: ${arquivo}\n    ${motivo}`);
+  }
 }
 
-console.log(`✓ check-provider-error-body: ${arquivos.length} adapter(s) sem o padrão da B373`);
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

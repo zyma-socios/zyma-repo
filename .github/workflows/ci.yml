@@ -83,9 +83,17 @@ jobs:
       # Os dois guards de fronteira que rodavam SÓ no lint local:
       # `check-spec-tags` (toda tag @spec: no título de um caso de teste) e
       # `check-provider-error-body` (a trava da B373 — corpo do erro do
-      # provedor não carrega payload clínico). ⚠️ O segundo tem furo conhecido:
-      # casa LINHA A LINHA e não vê `throw` multilinha (B390). Verde dele é
-      # evidência de ausência do padrão *escrito numa linha só*.
+      # provedor não carrega payload clínico).
+      #
+      # ✅ 20/08/2026 — o furo da B390 FECHOU: o segundo varria LINHA A LINHA e
+      # não via `throw` multilinha (o Prettier decidia o veredito). Agora a
+      # unidade é o BLOCO balanceado do `throw`, e a trava passou a ter teste
+      # dela mesma em `@repo/core` (que este workflow roda, no job de testes).
+      # ⚠️ Verde dele continua NÃO sendo prova de ausência de vazamento: ele
+      # cobre GRAFIA, não comportamento, e os 5 furos estão declarados no topo
+      # do próprio script — inclusive a indireção por função auxiliar.
+      # ⚠️ `bry-signature.ts` está em EXCECOES (B374): o arquivo inteiro sai
+      # pela SPEC-ICP-CERTILLION, e a exceção morre junto com ele.
       - name: Guards da raiz (spec-tags + provider-error-body)
         run: node scripts/check-spec-tags.mjs && node scripts/check-provider-error-body.mjs
 
