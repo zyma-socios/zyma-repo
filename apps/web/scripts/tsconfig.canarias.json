@@ -1,0 +1,35 @@
+{
+  /*
+   * tsconfig EXCLUSIVO do runner das canárias (feature 4.4).
+   *
+   * ☠️ POR QUE ELE EXISTE, E POR QUE O MAPEAMENTO NÃO PODE MORAR NO tsconfig
+   * PRINCIPAL.
+   *
+   * O runner importa `lib/assistant/loop.ts`, que abre com `import "server-only"`.
+   * Esse pacote é um MARCADOR que vem de dentro do `next` e não resolve fora do
+   * bundler dele — sob `tsx`, o script morre com `ERR_MODULE_NOT_FOUND`.
+   *
+   * A tentação é acrescentar `"server-only": [...]` ao `paths` do
+   * `apps/web/tsconfig.json`. **Não.** Aquele arquivo é lido pelo `next build`, e
+   * um alias ali faria o marcador resolver para um stub inerte — ou seja,
+   * desligaria a guarda que impede código de servidor de vazar para o cliente,
+   * em PRODUÇÃO, para que um script de teste rodasse.
+   *
+   * Aqui o alias vale só para quem passar `--tsconfig` apontando para este
+   * arquivo, que é exatamente o `pnpm --filter web canarias`. O `next build`
+   * nunca o vê.
+   *
+   * É o mesmo raciocínio (e o mesmo stub) do alias que o `vitest.config.ts`
+   * declara, com o mesmo comentário lá: o alias não afrouxa a fronteira que o
+   * marcador impõe — quem fiscaliza é `scripts/check-clinical-access.mjs`, no
+   * lint.
+   */
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "..",
+    "paths": {
+      "@/*": ["./*"],
+      "server-only": ["./test/stubs/server-only.ts"]
+    }
+  }
+}
