@@ -159,19 +159,20 @@ projeto: `P*` (não `Q*`).
 
 ---
 
-## As decisões que o dono precisa tomar ANTES (ou durante)
+## As decisões — cinco já tomadas, duas em aberto
 
-Sem elas, o executor vai parar — ou, pior, escolher sozinho.
+> ✅ **ATUALIZADO em 20/08/2026, mais tarde no mesmo dia**: cinco das sete já
+> foram decididas, e **duas já estão implementadas**. Não refaça.
 
-| # | Bug | A pergunta | Recomendação registrada |
+| # | Bug | Estado | O que fazer |
 |---|---|---|---|
-| 1 | **B374** 🔴 | O `bry-signature.ts` **sai** (como decidido em 18/08) ou **fica** porque a SPEC de ICP-Brasil vai reescrevê-lo? Se ficar, o vazamento de 500 chars precisa ser consertado agora | Amarrar à SPEC de ICP: se ela reescreve o adapter, o conserto mora lá e a B374 vira dependência dela |
-| 2 | **B391** (b) | O default `claude-opus-4-8` sai, muda ou fica? | **Não é simétrico ao Gemini**: lá o adapter é primário e falhar alto é certo; aqui é o **fallback da D128**, e fallback que lança por env faltando não existe justamente no dia em que o primário cai |
-| 3 | **B382** | O relatório passa a **enxergar toda linha** do período, ou continua como está e **imprime a diferença** ("N linhas fora do escopo desta leitura")? | Imprimir a diferença — é mais honesto sobre o que o script pode saber sob RLS |
-| 4 | **B394** | Conserta no código, no comentário, ou nos dois? | Nos dois: mover a construção para dentro do `try` **e** corrigir o texto que promete arranque |
-| 5 | **B363** | Depende de um **experimento**, não de código: cronometrar uma transcrição real de 30-40 min em dev | Rodar o experimento antes de mexer no número; recalibrar depois custa uma linha e nenhum teste |
-| 6 | — | **O CI passa a rodar mais que `admin` e `web`?** Decidido pelo dono, não implementado. Medido: **12 das 16 mutações do gate passariam verdes** no `ci.yml` de hoje | Fazer antes do sprint 3 — é a pendência capaz de fazer todo o resto envelhecer em silêncio |
-| 7 | — | **Deepgram**: como registrar consumo por MINUTO numa tabela desenhada para TOKEN? | Ver `docs/analise-pipeline-scribe-custo-e-duracao.md`. Antes do sprint 7, que desenha tela sobre esse número |
+| 1 | **B374** 🔴 | ✅ **DECIDIDO E ABSORVIDO** | O `bry-signature.ts` **vai deixar de existir**. E a `SPEC-ICP-CERTILLION.json` (fornecedor trocado de BRy para **Certillion**, D50) **já absorveu a B374**: a feature 1.1 dela manda remover o arquivo e os 5 testes. ⛔ **NÃO mexa neste bug nesta leva** — o conserto mora naquele sprint |
+| 2 | **B391** | ✅ **FECHADA — as duas metades** | (a) `ANTHROPIC_MODEL` existe; (b) o padrão foi **TROCADO** de `claude-opus-4-8` para **`claude-haiku-4-5`**, com 3 travas em `anthropic-llm-modelo.test.ts`. ⛔ Não está mais na lista |
+| 3 | **B382** | ✅ **DECIDIDO: letra (b)** | O relatório **continua como está e IMPRIME A DIFERENÇA** (*"N linhas fora do escopo desta leitura"*). Rodar como owner para ver tudo trocaria honestidade por privilégio, e privilégio em script de rotina é como este banco foi apagado em agosto |
+| 4 | **B394** | ✅ **DECIDIDO: os dois** | Mover a construção para **dentro do `try`** (ou validar a env antes do débito de franquia) **E** corrigir o docblock e o `ENVS-POR-APP.md`, que prometem falha "no arranque" e entregam falha por job |
+| 5 | **B363** | ⏳ **em aberto, mas o enquadramento mudou** | ⚠️ O experimento **NÃO precisa de consulta encenada** — mede-se a taxa de transcrição contra a **duração do áudio**, não o conteúdo. **Qualquer áudio de 30-40 min serve**: um podcast, uma reunião gravada, alguém lendo em voz alta. O dono recusou (com razão) fingir uma consulta médica; a recusa não bloqueia a medição |
+| 6 | CI | ✅ **JÁ IMPLEMENTADO** | O `.github/workflows/ci.yml` **já roda** `check-types` de core/contracts/db, testes de core/contracts, e os guards `check-spec-tags` + `check-provider-error-body`. `apps/site` fica fora de propósito (B371) e `@repo/db` também (sem `RUN_DB_TESTS=1` rodaria 104 casos SKIPADOS, e skip verde é pior que ausência). ⛔ **Não refaça** |
+| 7 | Deepgram | ⏳ **em aberto, com número estimado** | Segue sem medição — mas **estimado em 95-98% do custo** de uma consulta (Nova-3 Multilingual, US$ 0,0052/min, cruzado com a medição real de 24s). ⚠️ **Consequência**: a escolha de modelo do LLM mexe em 2-5% da conta; **o ASR é a conta**. Ver `docs/analise-pipeline-scribe-custo-e-duracao.md`, que deixou de ser discussão e virou decisão |
 
 ## O que NÃO está nesta leva, e por quê
 
