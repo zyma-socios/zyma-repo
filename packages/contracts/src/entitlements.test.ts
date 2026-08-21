@@ -10,6 +10,7 @@ import {
   fitsWithin,
   limitOf,
   planEntitlementsFromCatalog,
+  ZERO_ENTITLEMENTS,
   type ResolvedEntitlements,
 } from "./entitlements";
 
@@ -31,6 +32,9 @@ describe("seed reproduz os limites atuais de PLANS", () => {
       expect(seed.extra_doctor_cents).toBe(plan.extraDoctorCents);
       expect(seed.free_secretaries).toBe(plan.freeSecretaries);
       expect(seed.ai_consults_per_month).toBe(plan.aiConsultsPerMonth);
+      expect(seed.ai_assistant_messages_per_month).toBe(
+        plan.aiAssistantMessagesPerMonth,
+      );
       // `maxDoctors: null` em PLANS quer dizer "sem teto"; no catálogo isso é
       // explícito, porque null-significa-infinito foi a origem dos caminhos
       // que hoje liberam tudo por omissão.
@@ -51,6 +55,7 @@ describe("seed reproduz os limites atuais de PLANS", () => {
       free_secretaries: 1,
       ai_consults_per_month: 50,
       ai_imports_per_month: "unlimited",
+      ai_assistant_messages_per_month: 150,
     });
     expect(PLAN_ENTITLEMENT_SEED.CLINICA).toEqual({
       included_doctors: 3,
@@ -59,6 +64,7 @@ describe("seed reproduz os limites atuais de PLANS", () => {
       free_secretaries: "unlimited",
       ai_consults_per_month: 200,
       ai_imports_per_month: "unlimited",
+      ai_assistant_messages_per_month: 500,
     });
     expect(PLAN_ENTITLEMENT_SEED.PRO).toEqual({
       included_doctors: 6,
@@ -67,6 +73,7 @@ describe("seed reproduz os limites atuais de PLANS", () => {
       free_secretaries: "unlimited",
       ai_consults_per_month: "unlimited",
       ai_imports_per_month: "unlimited",
+      ai_assistant_messages_per_month: 1500,
     });
   });
 
@@ -95,6 +102,7 @@ describe("fail-closed: ausência e corrupção nunca viram ilimitado", () => {
     free_secretaries: "unlimited",
     ai_consults_per_month: 200,
     ai_imports_per_month: "unlimited",
+    ai_assistant_messages_per_month: 500,
   };
 
   it('"unlimited" é o ÚNICO valor que significa sem teto', () => {
@@ -191,5 +199,81 @@ describe("catálogo e tabela do site", () => {
     expect(extra).toContain("129");
     expect(extra.endsWith("/mês")).toBe(true);
     expect(ENTITLEMENTS.extra_doctor_cents.format(null)).toBe("Não disponível");
+  });
+});
+
+/* ── Sprint 4, feature 4.1 (D112) ─────────────────────────────────────── */
+
+describe("a franquia do assistente existe nas QUATRO derivações", () => {
+  /*
+   * ☠️ POR QUE QUATRO ASSERÇÕES E NÃO UMA.
+   *
+   * `ENTITLEMENT_KEYS` é a lista; `ENTITLEMENTS` é o catálogo com rótulo e
+   * formatação; `planEntitlementsFromCatalog` é o que vira seed e fallback; e
+   * `ZERO_ENTITLEMENTS` é o fail-closed. Estar em três e faltar na quarta é um
+   * defeito SILENCIOSO diferente em cada uma:
+   *
+   * - fora de `ENTITLEMENT_KEYS` → o editor de `/planos` não lista a capacidade
+   *   (ele itera a lista), e o teto vira código em vez de dado;
+   * - fora de `ENTITLEMENTS` → o `Record` não compila, então esta é a única das
+   *   quatro que o compilador já pegaria;
+   * - fora de `planEntitlementsFromCatalog` → idem, não compila;
+   * - fora de `ZERO_ENTITLEMENTS` → idem.
+   *
+   * ⚠️ Ou seja: TRÊS das quatro o compilador cobra sozinho, e a que ele NÃO
+   * cobra é justamente a primeira — acrescentar a chave em `ENTITLEMENT_KEYS`
+   * é o que faz as outras três passarem a ser exigidas. O teste que vale é o
+   * da lista; os outros três são registro de que a exigência é de compilação,
+   * não de runtime. Escrevo os quatro assim mesmo, e escrevo o porquê, para
+   * ninguém "simplificar" isto para uma linha achando que cobre o mesmo.
+   */
+  it("@spec:AC-4.1.2 a chave está na lista, no catálogo, no seed e no zero", () => {
+    const keys: readonly string[] = ENTITLEMENT_KEYS;
+    expect(keys).toContain("ai_assistant_messages_per_month");
+    expect(ENTITLEMENTS.ai_assistant_messages_per_month.key).toBe(
+      "ai_assistant_messages_per_month",
+    );
+    for (const planId of PLAN_IDS) {
+      expect(
+        planEntitlementsFromCatalog(planId).ai_assistant_messages_per_month,
+      ).toBe(PLANS[planId].aiAssistantMessagesPerMonth);
+    }
+    expect(ZERO_ENTITLEMENTS.ai_assistant_messages_per_month).toBe(0);
+  });
+
+  it("@spec:AC-4.1.2 o ZERO é 0, e 0 não cabe nem uma mensagem", () => {
+    // O fail-closed inteiro: sem assinatura, sem plano resolvido ou com algo
+    // dando errado, a franquia é ZERO e a primeira mensagem já não passa.
+    // `null` aqui seria "não se aplica", que `limitOf` também lê como 0 — a
+    // asserção é sobre o valor gravado, não sobre o efeito, porque os dois
+    // caminhos convergem e só um deles é o desenho.
+    expect(ZERO_ENTITLEMENTS.ai_assistant_messages_per_month).not.toBeNull();
+    expect(fitsWithin(ZERO_ENTITLEMENTS, "ai_assistant_messages_per_month", 0)).toBe(
+      false,
+    );
+  });
+
+  it("@spec:AC-4.1.2 fica FORA da tabela comparativa do site", () => {
+    expect(ENTITLEMENTS.ai_assistant_messages_per_month.hiddenInComparison).toBe(
+      true,
+    );
+    expect(COMPARISON_KEYS).not.toContain("ai_assistant_messages_per_month");
+  });
+
+  it("@spec:AC-4.1.3 os três planos são 150 / 500 / 1500, e NENHUM é ilimitado", () => {
+    expect(PLAN_ENTITLEMENT_SEED.SOLO.ai_assistant_messages_per_month).toBe(150);
+    expect(PLAN_ENTITLEMENT_SEED.CLINICA.ai_assistant_messages_per_month).toBe(500);
+    expect(PLAN_ENTITLEMENT_SEED.PRO.ai_assistant_messages_per_month).toBe(1500);
+    /*
+     * ⚠️ O Pro é `"unlimited"` em consultas e NÃO é aqui, e isso é desenho, não
+     * esquecimento (D113): consulta gasta porque alguém foi atendido, o
+     * assistente gasta porque alguém está curioso. Sem esta linha, alguém
+     * "corrige" a assimetria um dia achando que é bug.
+     */
+    for (const planId of PLAN_IDS) {
+      expect(
+        limitOf(PLAN_ENTITLEMENT_SEED[planId], "ai_assistant_messages_per_month"),
+      ).not.toBeNull();
+    }
   });
 });
