@@ -103,7 +103,26 @@ export function definirExecutor<T>(
         return { ok: false, reason: "invalid_args", mensagem: "argumentos inválidos" };
       }
 
-      return handler(ctx, conferido.data as T);
+      /*
+       * 3. CONTENÇÃO DE FALHA.
+       *
+       * ☠️ Achado do gate `testar-sistema:falhas` deste sprint: sem isto, um
+       * banco fora do ar faz a exceção ATRAVESSAR o executor e derrubar a
+       * conversa inteira. Uma ferramenta que falha é um resultado ruim, não o
+       * fim do diálogo: o laço recebe `failed`, o modelo diz que não conseguiu
+       * (a fatia de recusa tem a frase, na voz) e a pessoa pode perguntar outra
+       * coisa.
+       *
+       * ⚠️ O erro NÃO é engolido: ele vai para o log com o nome da ferramenta.
+       * E não viaja para o modelo — mensagem de erro de banco carrega nome de
+       * coluna, e às vezes o valor que falhou.
+       */
+      try {
+        return await handler(ctx, conferido.data as T);
+      } catch (erro) {
+        console.error(`[assistant:tool] ${nome} falhou`, erro);
+        return { ok: false, reason: "failed" };
+      }
     },
   };
 }

@@ -151,6 +151,28 @@ describe("registry do assistente", () => {
     expect(resultado).not.toMatchObject({ reason: "forbidden" });
   });
 
+  it("☠️ banco fora do ar vira resultado ruim, não conversa derrubada", async () => {
+    /*
+     * Achado do gate de falhas: sem contenção, a exceção da camada de leitura
+     * atravessa o executor e mata o laço inteiro. Uma ferramenta que falha
+     * precisa ser um RESULTADO — o modelo diz que não conseguiu e a pessoa
+     * segue perguntando.
+     *
+     * ⚠️ E a mensagem do erro NÃO viaja para o modelo: erro de banco carrega
+     * nome de coluna e, às vezes, o valor que falhou.
+     */
+    lerFichaDoPaciente.mockRejectedValueOnce(new Error('relation "Patient" does not exist'));
+
+    const resultado = await executarFerramenta(
+      { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      "ficha_do_paciente",
+      { pacienteId: "p1" },
+    );
+
+    expect(resultado).toEqual({ ok: false, reason: "failed" });
+    expect(JSON.stringify(resultado)).not.toContain("relation");
+  });
+
   it("ferramenta inventada pelo modelo não derruba o laço", async () => {
     const resultado = await executarFerramenta(
       { tenantId: "t1", userId: "u1", memberRole: "ADMIN" },
