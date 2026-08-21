@@ -78,6 +78,25 @@ export const SAFE_CONTEXT_KEYS = new Set([
    * daqui, e de propósito: ele pode ter dado de paciente.
    */
   "ticketId",
+  /**
+   * A CONVERSA do assistente (SPEC-ASSISTENTE-IA sprint 4). Mesmo caso do
+   * `ticketId` logo acima, e pela mesma razão: cuid opaco que liga o log ao
+   * turno sem dizer nada sobre ninguém.
+   *
+   * ☠️ O CORPO DA CONVERSA CONTINUA FORA DAQUI, e aqui isso é mais forte que no
+   * chamado de suporte: o que a pessoa digita para a assistente pode ser
+   * qualquer coisa, inclusive dado clínico que ferramenta nenhuma devolveria
+   * (invariante 5). Estes dois campos são id, e só.
+   */
+  "threadId",
+  "messageId",
+  /**
+   * Quantas iterações de ferramenta o turno gastou, e se ele parou no meio
+   * (D120 / AC-4.2.6). Metadado operacional puro — é o que responde "este turno
+   * ficou caro?" e "o usuário viu resposta pela metade?" sem abrir a conversa.
+   */
+  "passos",
+  "incompleta",
   "requestId",
   "traceId",
   // Metadado operacional.
