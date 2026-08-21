@@ -101,8 +101,18 @@ direto em cada pacote, que não depende do `db:generate`: **7/7 OK**
 | AC-3.4.5 quatro famílias de recusa | `system-prompt.test.ts` | ✅ |
 | AC-3.4.6 regra da D127 no prefixo, com a pergunta escrita | `system-prompt.test.ts` | ✅ |
 
-São **21** criteria, todos com teste que roda. O escopo acrescentado (contador
-de perdas) tem trava própria em `perdas-de-medicao.test.ts`.
+⚠️ **Correção da 1ª rodada do `evaluator`**: esta frase dizia *"são 21 criteria,
+todos com teste que roda"*, e isso era **falso por um**. São **20 com trava
+própria** e **1 coberto pela trava de outro**: o `AC-3.4.4` (a fatia de voz cabe
+no orçamento) não tem nenhum teste carregando a tag — quem o prova é o teste de
+tamanho do `AC-3.1.1`, porque `voz.md` entra em `FATIAS` e `textoDoPacote()`
+percorre `FATIAS` inteira. A substância está provada; a contagem estava errada.
+É a **quinta** ocorrência da família `@spec:`, por causa nova (criterion sem tag
+em teste nenhum), e é o furo nº 3 que o `check-spec-tags.mjs` já declara no topo
+— ele confere que toda tag está num `it(`, não que todo criterion tem tag.
+
+O escopo acrescentado (contador de perdas) tem trava própria em
+`perdas-de-medicao.test.ts`.
 
 ---
 

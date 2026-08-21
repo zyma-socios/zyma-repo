@@ -138,7 +138,7 @@ projeto inteiro contra as 12 normas hoje.
   mínima 2,48 < ruim máxima 4,06). Não bloqueia — a defesa é a D127 no prefixo e
   a fatia de recusa. **Reexercitar no sprint 4.**
 - 🙋 **UMA PERGUNTA NOVA PARA O DONO, e ela bloqueia o GO-LIVE do assistente**
-  (`P12` na SPEC): **nome de paciente vai para o provedor de LLM** e nenhuma
+  (`P13` na SPEC): **nome de paciente vai para o provedor de LLM** e nenhuma
   decisão nomeia essa fronteira. A D103 cuidou do CONTEÚDO clínico e está
   provada; nome de pessoa atendida numa clínica é dado pessoal em contexto de
   saúde. O contrato com o provedor cobre isso, e o aviso ao titular menciona?

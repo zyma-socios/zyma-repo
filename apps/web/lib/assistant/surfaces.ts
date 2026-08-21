@@ -69,7 +69,7 @@ function definirSuperficie<R extends Resource, T>(s: Superficie<R, T>): Superfic
  * e "ignorado" e "descartado" só parecem a mesma coisa até alguém ler o objeto
  * cru em vez do validado.
  */
-const SUPERFICIES = {
+const SUPERFICIES: Record<string, Superficie<Resource, never>> = Object.assign(Object.create(null), {
   "financeiro.resumo": definirSuperficie({
     /* Mesmo aperto do catálogo: `\d{2}` aceita mês 13, e mês 13 rola para
        janeiro do ano seguinte em vez de dar erro. Ver o MesSchema em
@@ -140,12 +140,12 @@ const SUPERFICIES = {
       return `${p.total} rascunho(s) esperando revisão. Tela: ${p.href}`;
     },
   }),
-} as const;
+});
 
-export type SuperficieId = keyof typeof SUPERFICIES;
+export type SuperficieId = string;
 
 /** Os ids registrados. Existe para teste e para a UI não inventar id. */
-export const IDS_DE_SUPERFICIE = Object.keys(SUPERFICIES) as SuperficieId[];
+export const IDS_DE_SUPERFICIE: SuperficieId[] = Object.keys(SUPERFICIES);
 
 function reais(cents: number): string {
   return `R$ ${(cents / 100).toFixed(2).replace(".", ",")}`;
@@ -180,7 +180,26 @@ export async function resolverContexto(
   ctx: ContextoDaFerramenta,
   pedido: PedidoDeContexto,
 ): Promise<ResultadoDeContexto> {
-  const superficie = (SUPERFICIES as Record<string, Superficie<Resource, unknown>>)[pedido.id];
+  /*
+   * ☠️ `Object.create(null)` E `Object.hasOwn`, e as duas coisas por causa do
+   * MESMO defeito, achado pelo `evaluator` na 1ª rodada do sprint 3.
+   *
+   * Com um objeto literal, `SUPERFICIES["__proto__"]` devolve o PROTOTYPE — que
+   * é truthy. O `if (!superficie)` não disparava, o fluxo seguia para o `can()`
+   * com `resource === undefined`, e quem fechava o "registro fechado" era o
+   * `?? false` do `can()`, **por acidente**. O sintoma media exatamente o que
+   * o docblock acima proíbe: `__proto__` respondia **403**, não 400 — ou seja,
+   * uma superfície inexistente respondia "sem permissão", que é a resposta que
+   * CONTA que ela existe para alguém. Mesma classe para `constructor`,
+   * `toString`, `valueOf` e `hasOwnProperty`.
+   *
+   * ⚠️ E a trava daqui passava verde: ela afirmava só `resultado.ok === false`,
+   * e o 403 é `ok:false`. É a TERCEIRA vez neste sprint que um teste passa por
+   * um motivo mais fraco do que o que ele afirma.
+   */
+  const superficie = Object.hasOwn(SUPERFICIES, pedido.id)
+    ? SUPERFICIES[pedido.id]
+    : undefined;
   if (!superficie) {
     return { ok: false, status: 400, motivo: `superfície desconhecida: ${pedido.id}` };
   }

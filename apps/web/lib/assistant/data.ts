@@ -36,8 +36,13 @@ import {
  *
  * ⚠️ FICA UMA DÍVIDA DECLARADA, e ela é de FIDELIDADE, não de segurança: as
  * telas continuam com a query delas. Enquanto as duas existirem, uma mudança de
- * regra precisa ser feita nos dois lugares. A pergunta de refatorar as telas
- * para consumirem daqui está registrada como pergunta aberta do sprint.
+ * regra precisa ser feita nos dois lugares, e o sintoma de esquecer um é a
+ * assistente e a tela DISCORDAREM sobre o mesmo número.
+ *
+ * Registrada em `gaps_conhecidos` da `SPEC-ASSISTENTE-IA.json`. ⚠️ Esta frase
+ * já disse "está registrada" quando NÃO estava (achado E6 da 1ª rodada do
+ * evaluator do sprint 3) — afirmação de registro é do tipo que envelhece em
+ * silêncio, porque nada a reconfere. Antes de confiar nela, `grep`.
  *
  * ⛔ NADA AQUI DEVOLVE CONTEÚDO CLÍNICO (D103, invariante 3). Metadado sim
  * (existe, quando, de quem, quantos, em que estado); `transcript`,

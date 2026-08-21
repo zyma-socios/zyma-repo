@@ -44,9 +44,24 @@ describe("registro de superfícies", () => {
 
   it("o registro é FECHADO: só os ids declarados resolvem @spec:AC-3.3.1", async () => {
     expect(IDS_DE_SUPERFICIE.length).toBeGreaterThan(0);
-    for (const id of ["", "..", "__proto__", "constructor", "toString"]) {
+
+    /*
+     * ☠️ AFIRMA **400**, NÃO `ok === false`. A versão anterior deste teste
+     * conferia só `resultado.ok`, e passou verde durante todo o sprint com um
+     * defeito real dentro: `SUPERFICIES` era objeto literal, então
+     * `SUPERFICIES["__proto__"]` devolvia o prototype (truthy), o `if` de
+     * registro fechado não disparava, e a chave respondia **403** — a resposta
+     * que CONTA que a superfície existe para alguém. `ok:false` cobria as duas.
+     *
+     * Achado pelo `evaluator` na 1ª rodada. É a terceira vez neste sprint que
+     * um teste passa por um motivo mais fraco do que o que ele afirma.
+     */
+    for (const id of ["", "..", "__proto__", "constructor", "toString", "valueOf", "hasOwnProperty"]) {
       const resultado = await resolverContexto(gestao, { id, params: {} });
-      expect(resultado.ok, `"${id}" não pode resolver`).toBe(false);
+      expect(resultado, `"${id}" tem de ser 400, e não 403`).toMatchObject({
+        ok: false,
+        status: 400,
+      });
     }
   });
 

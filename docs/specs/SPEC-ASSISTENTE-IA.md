@@ -815,7 +815,7 @@ rolava para **janeiro de 2027** (reincidência da **B381**, que virou regra
 permanente no `AGENTS.md`) · o erro da ferramenta ia para o log sem scrubbing de
 PHI (família da **B373**).
 
-🙋 **Uma pergunta nova para o dono, que bloqueia o go-live**: o **P12** — nome de
+🙋 **Uma pergunta nova para o dono, que bloqueia o go-live**: o **P13** — nome de
 paciente vai para o provedor de LLM e nenhuma decisão nomeia essa fronteira.
 
 ☠️ **Dívida de fidelidade declarada**: a D101 manda a ferramenta ser invólucro
@@ -1048,7 +1048,7 @@ fila, não a fila, D128) → `ASSISTANT_FAB` (**menor**). Um teste garante que
 > é da `SPEC-PRE-PENTEST` (resolvido em 18/08 — apagar dado já gravado), e está
 > citado no `AGENTS.md`. Reusar o número aqui criaria duas perguntas diferentes
 > com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. **Os `P*`
-> passam a ser únicos no PROJETO, não por SPEC.** Próximo ID livre: **`P13`**.
+> passam a ser únicos no PROJETO, não por SPEC.** Próximo ID livre: **`P14`** (o `P13` foi cunhado no fechamento do sprint 3).
 
 ### ✅ `P6` — RESOLVIDA em 20/08/2026, no fechamento do sprint 2
 
