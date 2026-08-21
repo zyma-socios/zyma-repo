@@ -46,10 +46,13 @@ devolve `not_found`, nunca `forbidden`. A diferença é de segurança, não de
 estilo — "sem permissão" **confirma que o registro existe**. Mutação M10 (trocar
 por `forbidden`) morre.
 
-⚠️ **O RLS em si não é provado aqui**, e é honesto dizer: o que este sprint prova
-é a **tradução** (`null` do RLS → `not_found`). O RLS segue provado onde sempre
-esteve, em `@repo/db`: 169 testes com `RUN_DB_TESTS=1`, **0 skipped**, contra o
-Neon de dev.
+⚠️ **Isto valia na 1ª rodada e DEIXOU DE VALER na 2ª.** O texto original dizia:
+*"o RLS em si não é provado aqui; o que este sprint prova é a tradução"*. Era
+verdade, e era a lacuna que o `evaluator` cobrou como **E3**. Agora
+`test/assistant-ferramentas.db.test.ts` roda as dez ferramentas contra o Neon de
+dev: o `null` para paciente de outra clínica vem do **Postgres**, e o caso ainda
+confere que o paciente da vizinha EXISTE — senão a prova seria vazia. O RLS
+segue também provado em `@repo/db` (169 testes, 0 skipped).
 
 **Ordem das recusas na superfície**: id desconhecido (400) vem **antes** do
 `can()` (403). Inverter faria o 403 de uma superfície inexistente contar que ela
@@ -179,3 +182,63 @@ número que a D110 promete como base factual viraria ficção otimista.
   como texto/markdown restrito, sem HTML e sem link auto-seguido. É UI, e a UI é
   o sprint 4.
 - **Pentest.** É opt-in e não foi pedido.
+
+---
+
+## 2ª rodada — 21/08/2026, depois da reprovação do `evaluator`
+
+**Veredito atualizado**: 🟢, agora contra o commit **`946db0b`**.
+
+**`git status` da 2ª rodada** — ☠️ **registrado TARDE, e a falha é o achado N1.**
+A obrigação nº 1 do B213 (registrar o `git status` do início E do fim) foi
+cumprida na 1ª rodada e **esquecida na 2ª** — e foi exatamente nessa janela que
+um `git add docs/` varreu para dentro de um commit meu os dois arquivos da
+`SPEC-ICP-CERTILLION`, que **são de outra sessão** e que estes mesmos relatórios
+declaram como não tocados. O commit foi refeito sem eles, com o conteúdo dos dois
+conferido byte a byte como intacto (`git hash-object` igual antes e depois).
+A disciplina que teria pego isso é a que eu não segui.
+
+Estado ao fim da 2ª rodada, agora conferido: só `docs/specs/SPEC-ICP-CERTILLION.{json,md}`
+modificados e **não commitados**, de outra sessão, não tocados.
+
+
+O `evaluator` reprovou a 1ª rodada com três bloqueadores. **Nenhum deles era
+sobre os acceptance criteria** — os 20 taggeados rodavam verdes e continuam. Os
+três eram sobre escopo e sobre uma classe de entradas que ninguém tinha tocado.
+Todos foram conferidos por sonda própria antes de qualquer correção, e os três
+se confirmaram.
+
+| Achado | O que era | Onde foi parar |
+|---|---|---|
+| **E1** | a fiação do `deepseek-intent` era escopo do sprint 3 e não foi entregue | implementada (`fbfd7fd`), por decisão do dono |
+| **E2** | `SUPERFICIES["__proto__"]` devolvia o prototype e a chave respondia **403** em vez de 400 | corrigido (`3612574`) |
+| **E3** | as 10 ferramentas nunca tocaram um Postgres | provado contra o Neon de dev (`946db0b`) |
+
+### Suítes ao fim da 2ª rodada
+
+| Pacote | 1ª rodada | 2ª rodada |
+|---|---|---|
+| `@repo/contracts` | 525 | **525** |
+| `@repo/core` | 754 | **764** |
+| `@repo/ui` | 97 | **97** |
+| `apps/web` | 611 + 6 skipped | **622, 0 skipped** com `RUN_DB_TESTS=1` |
+| `@repo/db` | 169 | **169** |
+| `apps/admin` | 1229 | **1229** |
+
+`pnpm lint` 7/7. `tsc --noEmit` limpo por pacote.
+
+### A campanha, agora em 22 mutações
+
+Entraram M16–M22b. **E uma delas expôs um defeito no próprio harness**: o M22
+apontava para um arquivo de teste que eu não tinha escrito, o `vitest` saiu 1 —
+e o harness contou como **mutante morto**. Kill falso.
+
+☠️ **A régua vale para a ferramenta também.** O harness ganhou uma linha de base:
+ele roda o comando SEM mutação primeiro, e se já falhar, reporta `ERRO` em vez de
+cantar vitória. Sem isso, um relatório de gate pode afirmar que existe trava onde
+não existe — que é a mesma classe do M1/M2/E2, agora um nível acima.
+
+O que ficou no lugar do M22 é melhor que um teste: `buildIntent` passou a exigir
+o contexto de consumo como parâmetro **obrigatório**, com `null` sendo escolha
+escrita. Quem esquecer não compila. É a mesma ideia do `can()` que mora na
+fábrica dos executores: garantia estrutural em vez de memória.

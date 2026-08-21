@@ -792,14 +792,20 @@ conciliação mora aqui e em `suites_no_fechamento`.
 
 ### Sprint 3 — conhecimento, voz e leitura
 
-✅ **`progress` = `review` desde 21/08/2026**, com os **três gates 🟢** contra o
-commit **`6dafa9c`** (branch local `feat/assistente-ia-s3-conhecimento-voz-ferramentas`,
+⚠️ **REPROVADO pelo `evaluator` na 1ª rodada e devolvido a `review` na 2ª**, em
+21/08/2026. Os três bloqueadores — escopo do `deepseek-intent` não entregue,
+superfície do prototype respondendo 403 em vez de 400, e o entregável nunca
+exercido contra banco — foram conferidos por sonda própria, confirmados e
+fechados. Duas decisões do dono nesta rodada: implementar a fiação **agora**, e
+**aceitar** a duplicação do caminho de leitura (**D131**).
+
+✅ **`progress` = `review`**, com os **três gates 🟢** contra o
+commit **`946db0b`** (branch local `feat/assistente-ia-s3-conhecimento-voz-ferramentas`,
 nada empurrado). Relatórios: `docs/gates/assistente-ia-3-testar-sistema-features.md`,
 `…-falhas.md` e `…-verificar-seguranca-full.md`. **Falta o `evaluator`.**
 
-Suítes no fechamento, em série: `contracts` 525 · `core` 754 · `ui` 97 ·
-`web` 611 (+6 skipped) · `db` 169 com `RUN_DB_TESTS=1` e 0 skipped ·
-`admin` 1229. Lint 7/7; `check-types` 7/7 rodado por pacote (o turbo não passa
+Suítes no fechamento, em série: `contracts` 525 · `core` **764** · `ui` 97 ·
+`web` **622 com `RUN_DB_TESTS=1` e 0 skipped** · `db` 169 · `admin` 1229. Lint 7/7; `check-types` 7/7 rodado por pacote (o turbo não passa
 enquanto houver `next dev` de outra sessão segurando o engine do Prisma).
 
 ☠️ **A campanha de mutação rendeu mais que o verde**: 17 mutações, 17 mortas ao
