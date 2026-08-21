@@ -95,18 +95,21 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 21/08/2026 ao fim de uma **LEVA DE CORREÇÃO DE BUGS** (lotes 3,
-> 1, 2 e 4 do `docs/sessoes/prompt-bugs-vermelhos-e-amarelos.md`), executada de
-> madrugada com o dono dormindo e as sete decisões dele tomadas ANTES de começar.
-> Não é fechamento de sprint: nenhum sprint mudou de estado aqui.
+> Substituído em 21/08/2026 ao fim de uma **LEVA DE CORREÇÃO DE BUGS** em DUAS
+> rodadas: a primeira de madrugada (lotes 3, 1, 2, 4 do
+> `docs/sessoes/prompt-bugs-vermelhos-e-amarelos.md`) com o dono dormindo; a
+> segunda com ele acordado, fechando o que dependia dele (B305, B119, B363, B63)
+> e a tela nova da B83. Não é fechamento de sprint: nenhum sprint mudou de estado.
 >
 > **Medido com `awk`** (de `## Estado atual` até a linha anterior a `- **Não
-> repetir**`): o instantâneo foi de **136** para **116** linhas — caiu 20, e caiu
-> por SUBSTITUIÇÃO. ⚠️ **Ele foi a 98 e VOLTOU a subir 13 linhas na mesma tarde**,
-> quando o dono conferiu no navegador e achou que o conserto da B63 matava o
-> painel (B401). Essas 13 linhas são o preço de uma reversão que não pode ser
-> descoberta de novo do zero — e ficam. Saiu a minúcia da auditoria de registro de 20/08 (os
-> cinco épicos do checklist, o veredito da duplicação, a rodada do sprint 2), que
+> repetir**`): o instantâneo está em **138** linhas. Ele subiu da 1ª rodada por
+> um bom motivo — a leva rendeu HISTÓRIA que a próxima sessão não deve redescobrir
+> do zero: a B401 (por que o conserto óbvio da B63 mata o painel), a lição do
+> browser pane que não renderiza `loading.tsx`, e o fecho por MEDIÇÃO da B363.
+> ⚠️ **Quando esta seção for substituída de novo, é AQUI que se corta** — a
+> história das duas rodadas mora nas SPECs e no `BUGS.md`. Saiu a minúcia da
+> auditoria de registro de 20/08 (os cinco épicos do checklist, o veredito da
+> duplicação, a rodada do sprint 2), que
 > já está nas SPECs e no `BUGS.md`. O **"Não repetir" ganhou UMA regra** (a do
 > worktree isolado, B213) e não perdeu nenhuma.
 
@@ -117,33 +120,37 @@ projeto inteiro contra as 12 normas hoje.
   coisa "porque parece óbvio", procure em `decisoes` da SPEC do assunto e em
   "Não repetir" abaixo. ⚠️ **Nada disto autoriza pressa**: o modo de falha desta
   semana não é lentidão, é decisão tomada duas vezes em sentidos opostos.
-- ✅ **A LEVA DE BUGS 🔴/🟡: de 53 abertos para 32** [🔴1 🟡6 🔵25].
-  Fechados: **B390 B371 B379 B343 B213** (lote 3) · **B380 B381 B382 B383 B395
-  B396** (lote 1) · **B389 B394** (lote 2) · **B330 B272 B351 B306 B60 B100**
-  (lote 4). Abertos nesta leva e já fechados: **B397 B398 B399 B400 B401**.
-  ⚠️ O 🔴 restante é a **B374**, e ela é para NÃO ser tocada aqui: o
+- ✅ **A LEVA DE BUGS 🔴/🟡: de 53 abertos para 26** [🔴1 🟡0 🔵25].
+  **Nenhum 🟡 aberto.** Fechados: **B390 B371 B379 B343 B213** (lote 3) · **B380
+  B381 B382 B383 B395 B396** (lote 1) · **B389 B394** (lote 2) · **B330 B272 B351
+  B306 B60 B100** (lote 4) · **B83 B384 B119 B305 B363 B63** (segunda rodada, com
+  o dono acordado). Abertos nesta leva e já fechados: **B397 B398 B399 B400 B401**.
+  ⚠️ O ÚNICO não-🔵 restante é o 🔴 **B374**, e ele é para NÃO ser tocado aqui: o
   `bry-signature.ts` sai inteiro pela `SPEC-ICP-CERTILLION` (D50, feature 1.1).
-  Ele está em `EXCECOES` da lint com o motivo escrito, e **a exceção morre junto
-  com o arquivo** — há teste afirmando que ela esconde 4 achados REAIS, então o
-  dia em que o adapter sair, o teste manda tirar a exceção.
-- ☠️ **A B63 SAIU DA LISTA DE FECHADOS: o conserto dela foi REVERTIDO (B401), e
-  esta é a lição mais cara da leva.** O `inert` no `Select` deixava o diálogo e a
-  sidebar do painel **mortos até recarregar a página** — o dono achou na primeira
-  conferência visual, minutos depois de eu declarar tudo fechado. ⚠️ **E passou
-  por `admin` 1223, `web` 577, `ui` 97, lint 7/7 e check-types 8/8, todos
-  verdes**, porque eu escrevi no código o caso de risco (*"um `Select` dentro de
-  um `Dialog`"*) e **testei só o caso fácil**. Trava que cobre o fácil e declara o
-  difícil no comentário é a família do **B343** — desta vez o custo não foi
-  cobertura, foi o produto. ⛔ **Quem reatacar a B63 lê a linha dela ANTES**: as
-  duas posições óbvias para o efeito montam com o select FECHADO, e o `axe` em
-  jsdom dá **zero** sobre o defeito montado. O caminho não tentado é
-  `suppressOthers`/`inertOthers` do `aria-hidden@1.2.6`.
-- ⚠️ **Quatro coisas continuam abertas de propósito, e nenhuma é falta de tempo:**
-  **B305** é do dono (abrir o card POPULADO de capital de giro no navegador — o
-  caminho de escrita tem teste, falta a conferência visual) · **B83(b)** é
-  FEATURE (tela de reconciliação), não conserto · **B119** é "não reproduz" com
-  causa desconhecida, e fechá-la seria afirmar o que ninguém mediu · **B63**
-  espera navegador com sessão autenticada, que esta ferramenta não tem.
+  Está em `EXCECOES` da lint com o motivo escrito, e **a exceção morre junto com
+  o arquivo** — há teste afirmando que ela esconde 4 achados REAIS.
+- ☠️ **A B63 foi CONSERTADA NA TERCEIRA TENTATIVA, e a história é a lição.** As
+  duas primeiras marcavam `inert` a partir de um efeito que montava com o select
+  FECHADO (uma no wrapper `SelectContent`, que o React monta sempre; outra num
+  filho do `Content` do Radix, que renderiza mesmo fechado) — e deixavam o
+  **painel morto até recarregar** (B401). Passou por `admin` 1229, `ui` 97, lint
+  7/7, tudo verde, porque eu escrevi no código o caso de risco (*"`Select` dentro
+  de `Dialog`"*) e **testei só o caso fácil** — família do B343, e desta vez o
+  custo foi o produto. ✅ **A que funcionou** amarra o efeito ao estado de
+  abertura DE VERDADE, que só o `Root` conhece: `Select` virou wrapper que compõe
+  o `onOpenChange`. A trava agora TEM o caso do diálogo, não usa `axe` (no jsdom
+  ele dá zero sobre o defeito montado — a regra depende de foco, e foco passa por
+  visibilidade), e mata a mutação da B401. **Verificado no navegador pelo dono.**
+- ✅ **B363 fechada por MEDIÇÃO REAL, não mais palpite**: o dono deu áudios de
+  domínio público e a transcrição foi cronometrada no Deepgram — 31 min → 3,8 s
+  (0,002×). O teto de 90 s tem folga de ~24×. Ressalvas escritas no adapter (dois
+  pontos, áudio limpo, `transcribeFile` mede TETO porque paga upload que a
+  produção não paga).
+- ⚠️ **Três coisas continuam abertas de propósito, e nenhuma é falta de tempo:**
+  **B374** (o 🔴) sai pela SPEC do ICP · **B83(b)** foi ENTREGUE como tela de
+  reconciliação nesta leva (a metade (a) já era de 11/08), então a B83 está
+  **fechada** — o que fica pendente é só a **conferência visual da tela nova**,
+  que o dono ainda não fez · e os **25 🔵** de higiene, fora da leva de propósito.
 - ☠️ **O rollup de bugs estava MENTINDO, e a causa vale mais que o número**
   (**B400**). `docs/BUGS-ABERTOS.md` contava **2 bugs FECHADOS como abertos**
   porque 14 linhas do `BUGS.md` tinham `|` literal sem escape, e o texto do
@@ -162,15 +169,26 @@ projeto inteiro contra as 12 normas hoje.
   da B371 NÃO TEM ARTEFATO** — vive no `node_modules` desta máquina, e o mesmo
   defeito volta se outra resolução coletar a pasta. O CI nunca teve o problema
   (instala do zero com `--frozen-lockfile`).
-- **Suítes, medidas ao fim da leva, EM SÉRIE**: `@repo/contracts` **525** ·
-  `@repo/core` **732** · `@repo/ui` **92** · `apps/web` **577 + 6 skipped** ·
-  `@repo/db` **169** com `RUN_DB_TESTS=1` (0 skipped) · `apps/admin` **1223**.
-  `pnpm lint` 7/7 na raiz (o `check-types` 8/8 foi medido antes de o dev server
-  voltar; com ele de pé o `db:generate` reprova por `EPERM`, e isso é ambiental).
-  Branch **`dev`**,
-  **17 commits** desta leva, **nada empurrado para o `origin`** — decisão do dono.
-  ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e NÃO
-  commitados: são de outra sessão e não foram tocados.
+- **Suítes, medidas ao fim da SEGUNDA rodada, EM SÉRIE**: `@repo/contracts`
+  **525** · `@repo/core` **732** · `@repo/ui` **97** · `apps/web` **582 + 6
+  skipped** · `@repo/db` **169** com `RUN_DB_TESTS=1` (0 skipped) · `apps/admin`
+  **1229**. `pnpm lint` **7/7** na raiz. ⚠️ Se o `check-types` reprovar em
+  `@repo/db#db:generate` com `EPERM`, é o dev server segurando o engine do Prisma
+  — pare o `next dev` e rode de novo (ambiental). ⚠️ O `playbook.test.ts` do
+  admin dá **flake por carga** (B354): reprova sob 4 vitest concorrentes e passa
+  sozinho — não é regressão, reexecute a suíte. Branch **`dev`**, tudo
+  **empurrado para `origin/dev`**. ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION`
+  seguem modificados e NÃO commitados: são de outra sessão e não foram tocados.
+- ⚠️ **O `apps/site` ENTROU no CI** (lint + check-types), por decisão do dono — a
+  razão de ele estar fora era a B371, que fechou. Ele é o único app sem suíte de
+  testes, então lint+check-types é o teto do que dá para cobrar dele.
+- ☠️ **O browser pane desta máquina NÃO renderiza página com `loading.tsx`** —
+  fica presa em "Carregando o painel…" e o conteúdo entra no DOM com `height:0`.
+  A área `(admin)` inteira tem `loading.tsx`; o `/login` não, por isso ele
+  aparece e o resto não. `getBoundingClientRect` funciona (foi como os 18 nós da
+  B63 foram medidos), mas o `axe` não roda, e screenshot exige o pane visível na
+  tela do dono. **Conferência visual de tela autenticada do painel é do DONO,
+  não desta ferramenta.** Está na memória `zyma-dev-environment`, linha 57.
 - ☠️ **DUAS MUDANÇAS DE COMPORTAMENTO QUE NÃO SÃO ÓBVIAS PELO NOME DO BUG:**
   (1) **`ASSISTANT_GEMINI_MODEL` virou OBRIGATÓRIA** para o Gemini do assistente
   (**B399**) — o default `gemini-2.0-flash` estava morto (404 medido) e **saiu
@@ -198,10 +216,12 @@ projeto inteiro contra as 12 normas hoje.
 - **O que a leva NÃO fez, e é honesto listar**: nenhum gate foi rodado (`testar-
   sistema`, `verificar-seguranca`, `conserta-design-ruim`, `acessibilidade`) —
   isto foi correção de bug, não fechamento de sprint, e o `evaluator` não foi
-  chamado. Duas verificações ficaram declaradas como pendentes de NAVEGADOR: o
-  axe numa tela real depois da B63, e a conferência visual das seis telas do
-  painel depois da B330. E **o Deepgram segue sem medição** — todo total de
-  custo medido hoje é PISO, não total.
+  chamado. ⚠️ **Uma conferência visual segue pendente**: a tela NOVA da B83
+  (reconciliação de suspensão, em `/clientes`) foi verificada por BANCO (a trilha
+  `tenant.suspension_reconciliation_viewed` gravou), mas o dono ainda não olhou o
+  layout dela. E ⚠️ **o Deepgram do SCRIBE segue sem medição de custo** — a B363
+  mediu a DURAÇÃO (para o timeout), não o preço; o total de custo de IA continua
+  sendo PISO, não total.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
   `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO,
   nunca editado à mão** (`python .claude/bugs_abertos.py docs/BUGS.md -o
