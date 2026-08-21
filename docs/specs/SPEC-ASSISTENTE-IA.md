@@ -102,6 +102,7 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D130** | O teto **avisa antes de matar**: e-mail em **75% e 95%** do gasto do mês |
 | **D131** | A **duplicação** do caminho de leitura entre telas e ferramentas é **aceita**, e a consequência fica escrita |
 | **D132** | 🔴 Nome de paciente vai **encurtado ao primeiro nome em TODAS as ferramentas** — busca e ficha inclusive |
+| **D133** | 🔴 O teto global de gasto sai de uma **view agregada** — o runtime não consegue somar a empresa por causa da RLS |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.
@@ -919,6 +920,27 @@ não do 8.
 Ordem verificada por teste, **na porta**: kill-switch → teto global → rate limit
 → sessão/assento/suspensão → franquia → modelo. Com `ASSISTANT_DISABLED=1` o
 adapter **não é instanciado** (spy prova) — precedência do B7.
+
+⚠️ **Divergência declarada, decidida pelo dono em 21/08/2026**: a ordem
+implementada troca os dois do meio — *sessão/assento/suspensão* vem **antes** do
+*rate limit*. A letra é inimplementável: os baldes são por USUÁRIO e por CLÍNICA,
+e não há como chavear por usuário antes de saber quem é o usuário. Quem resolve
+identidade aqui é o `getApiContext()`, que aplica assento e suspensão na mesma
+chamada — e o `app-context.ts` registra o mesmo furo acontecendo **duas vezes**
+(B79) por alguém ter refeito essas checagens fora da porta. As duas propriedades
+que o critério existe para garantir seguem provadas: o kill-switch vence tudo, e
+o adapter é o último a nascer.
+
+☠️ **Dois achados de arquitetura, os dois encontrados TENTANDO, não lendo:**
+
+- **O runtime não conseguia ler o teto global.** `AiCallUsage` tem RLS por
+  tenant e o `zyma_app` é NOBYPASSRLS — a soma da empresa voltava **zero, sem
+  erro**. Um gate que lê zero está sempre aberto. Saiu a **D133** (view
+  agregada, no molde da D59).
+- **O `P6` nunca tinha sido implementado.** O dono decidiu em 20/08, a SPEC
+  dizia "a implementação é do sprint 3", e o sprint 3 fechou `done` sem ela —
+  ninguém notou porque nenhum criterion a cobrava. Entrou aqui, que é onde dói:
+  este é o sprint que constrói histórico longo.
 
 Foco devolvido ao botão que abriu o painel: o B36 é sistêmico neste repositório
 e não pode nascer de novo num componente novo.
