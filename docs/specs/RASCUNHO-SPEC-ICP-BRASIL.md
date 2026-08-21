@@ -1,5 +1,30 @@
 # Rascunho para a SPEC própria — Assinatura ICP-Brasil de verdade (BRy)
 
+> # ⚠️ CONSUMIDO — não use como insumo de novo
+>
+> **A SPEC existe: `docs/specs/SPEC-ICP-CERTILLION.json`** (20/08/2026).
+> O fornecedor mudou de **BRy para Certillion** (decisão D50) — este rascunho ficou
+> **historicamente correto e operacionalmente obsoleto**. Vá para a SPEC.
+>
+> Rastreabilidade do que virou o quê:
+>
+> | Aqui | Na SPEC nova |
+> |---|---|
+> | L1 corrida do `icpSignedAt` | feature **4.2**, com `signingStartedAt` gravado antes do upload |
+> | L2 UI não distingue mock | feature **2.2** |
+> | L3 acervo assinado por mock | feature **2.2**, via `signatureAdapter` no banco |
+> | L4 lista de provedores hardcoded | feature **1.3**, via `GET /psc-info` |
+> | L5 API de Assinatura Médica | **caducou** — era produto específico da BRy. O equivalente virou pergunta aberta ao fornecedor sobre metadados CFM/CFF (gap G2) |
+> | L6 falha de autorização silenciosa | feature **2.2** |
+> | L7 retry pode cobrar duas vezes | feature **4.1**, com o modelo `SignatureAttempt` |
+> | L8 pontos cegos de teste no adapter BRy | **caducou** com o adapter. O equivalente está nos acceptance criteria da **1.2** |
+> | Esboços 7.1–7.4 | reescritos nos sprints **1 a 5** |
+>
+> O que **não** foi para a SPEC nova, de propósito: tudo que era específico da BRy —
+> endpoints, custo em créditos, perfis ADRB/ADRT no vocabulário deles, e a decisão D48.
+>
+> ---
+
 > **Origem**: este conteúdo era o sprint 7 da `SPEC-WEB-SITE.json`, removido de
 > lá em 20/08/2026 por decisão do dono — a assinatura ICP vira **SPEC própria**,
 > escrita **depois** de implementar a `SPEC-ASSISTENTE-IA` (sprints 2-8). Este

@@ -1,12 +1,15 @@
 # Pipeline do scribe: custo, duração e a premissa que ninguém mediu
 
-> **Status: DISCUSSÃO ABERTA — não é tarefa da leva atual.**
+> **Status: ✅ DECIDIDO PELO DONO em 20/08/2026.** Deixou de ser discussão.
 > Registrado em 20/08/2026, a pedido do dono, durante o fechamento do sprint 2
 > da `SPEC-ASSISTENTE-IA`. A decisão fica para **depois** que as pendências
 > abertas daquele sprint fecharem. Este documento existe para a discussão
 > começar do ponto onde parou, e não do zero.
 >
-> ⚠️ **Nada aqui deve ser implementado sem decisão do dono.** É levantamento.
+> ⚠️ **As decisões estão na seção "O que o dono decidiu", no fim.** O resto do
+> documento é o levantamento que as sustenta — e a seção de custo foi
+> **CORRIGIDA**: o argumento de custo que eu havia escrito contra fundir estava
+> **invertido**. Leia a correção antes de usar este doc para decidir de novo.
 
 ## O desenho de hoje
 
@@ -191,3 +194,103 @@ relação ao instrumento**.
 - `packages/contracts/src/ai-usage.ts` — `AI_PROVIDERS` (hoje sem `deepgram`)
 - `packages/db/prisma/schema.prisma` — `ProntuarioDraft.transcript`,
   `AiCallUsage`, `AiModelPrice`
+
+
+---
+
+# O que o dono decidiu (20/08/2026)
+
+> Estas são decisões, não recomendações. Quem discordar precisa de fato novo,
+> não de argumento novo — e o fato que reabriria cada uma está escrito junto.
+
+## 1. ✅ Manter o par Deepgram + Gemini — mas o MOTIVO mudou
+
+**Decisão**: as duas etapas continuam separadas, com dois fornecedores.
+
+⚠️ **E aqui vai a correção mais importante deste documento.** A versão anterior
+argumentava que fundir seria caro (*"áudio no Gemini é token de entrada, e
+entrada cresce com a duração"*). **Isso estava errado, e por uma margem grande.**
+
+O Gemini fatura áudio a **25 tokens por segundo**, ao **mesmo preço do texto**
+(documentação oficial, consultada em 20/08). Então, para 30 minutos:
+
+| | Conta | Custo |
+|---|---|---|
+| **Deepgram** Nova-3 Multilingual | 30 min × US$ 0,0052 × PTAX 5,1862 | **R$ 0,809** |
+| **Gemini** `flash-lite` como ASR | 45.000 tokens × R$ 1,555860/1M | **R$ 0,070** |
+
+**O Gemini transcreveria ~11,6× mais barato.** Mesmo com três tentativas
+(R$ 0,21) sairia 4× mais barato que uma passada única do Deepgram. A mil
+consultas/mês a diferença é ~**R$ 740/mês**.
+
+**Ou seja: o custo argumenta A FAVOR de fundir, forte.** A decisão de manter o
+par se sustenta nos outros três motivos, que continuam de pé e não dependem de
+número nenhum:
+
+1. **Resiliência, vivida e não imaginada** — em 20/08 o Gemini devolveu 404 e o
+   `transcript` sobreviveu; "tentar novamente" reprocessou só a estruturação.
+2. **O transcript é artefato clínico**, não passo intermediário. Fundir faz a
+   interpretação do modelo virar o único registro do que foi dito na sala.
+3. **Não depender de um fornecedor só** — e foi justamente este que aposentou
+   dois modelos debaixo do projeto no mesmo dia.
+
+**O que reabriria**: aperto de caixa que torne R$ 740/mês material, ou o
+Deepgram degradar em qualidade.
+
+## 2. 📋 A terceira opção, documentada e NÃO escolhida
+
+Existe um caminho intermediário que ninguém tinha considerado: **trocar o
+Deepgram pelo Gemini como transcritor, mantendo as duas etapas separadas** —
+chamada 1 (áudio → transcrição), chamada 2 (transcrição → prontuário).
+
+- ✅ o `transcript` continua persistido: artefato clínico e resiliência preservados;
+- ✅ ~11× mais barato no lado que é 95-98% da conta;
+- ❌ perde a diversidade de fornecedor;
+- ❓ **qualidade desconhecida**: Deepgram Nova-3 é ASR especializado; Gemini é
+  multimodal generalista. Para vocabulário clínico em pt-BR isso pode importar
+  muito — ou nada.
+
+**O experimento que decide é barato e NÃO precisa de consulta encenada**:
+qualquer áudio em português de 5-10 min, mandado pelos dois, comparando as
+transcrições. É o mesmo arquivo que resolve a B363 (cronometrar a duração).
+
+## 3. ✅ Guarda contra descontrole — SIM, com aviso antes de cortar
+
+**Decisão**: existe limite de duração de gravação, **alto**, e ele **avisa antes
+de cortar**. Nunca corte silencioso.
+
+⚠️ **NÃO é controle de custo** — o enquadramento importa. Isto é produto médico:
+truncar uma consulta perde conteúdo clínico, e o pedaço perdido é o **final**,
+onde costumam estar conduta e prescrição. A alavanca comercial já existe e é
+outra: a franquia por clínica (`UsageCounter`/`AiUsageEvent`).
+
+## 4. 🔢 O Deepgram é 95-98% do custo — estimado por pesquisa, não medido
+
+O dono não tem como medir hoje. Estimativa de 20/08, a partir do preço público
+(US$ 0,0052/min, Nova-3 Multilingual — português exige o multilíngue) cruzado
+com **a única medição real que existe** (consulta de 24s: 323/115 tokens,
+1.994 micros):
+
+| | Deepgram | LLM medido/estimado | Deepgram é |
+|---|---|---|---|
+| Consulta real de **24s** | 10.787 micros | **1.994 (medido)** | **84%** |
+| Consulta de **30 min** | 809.040 micros | ~17.000–45.000 | **95% a 98%** |
+
+⚠️ **A consequência que reorienta o resto**: a escolha de modelo do LLM
+(`flash-lite` × `flash` × Claude) mexe em **2 a 5%** da conta. **O ASR é a
+conta.** Otimizar o LLM antes do ASR é otimizar o lugar errado.
+
+⚠️ **É estimativa, não medição.** A faixa larga do lado LLM vem de não se saber
+quanto dos 323 tokens é prompt fixo e quanto é transcrição. Mas mesmo no pior
+caso para o LLM, o Deepgram domina — a conclusão não depende da precisão.
+
+## 5. ⏳ O que continua em aberto
+
+- **Medir o Deepgram de verdade** (registrar consumo por MINUTO numa tabela
+  desenhada para TOKEN) — as duas opções estão na seção "A dependência que
+  ordena tudo". Enquanto não entrar, **o total do painel é PISO, não custo**, e
+  isso precisa estar escrito na tela do sprint 7.
+- **A premissa dos 90 segundos** (`ASR_TIMEOUT_SECONDS`) segue **não medida**.
+  ⚠️ Correção de enquadramento: o experimento **não precisa de consulta
+  encenada** — mede-se a taxa de transcrição contra a duração do áudio, não o
+  conteúdo. Qualquer áudio de 30-40 min serve.

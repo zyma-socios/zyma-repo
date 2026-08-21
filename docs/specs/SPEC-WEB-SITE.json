@@ -647,9 +647,9 @@
       "gates": ["testar-sistema:features", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
       "gates_razao": "api_endpoint que grava dado pessoal em massa → piso escala para full. frontend injeta as duas skills de UI.",
       "release": false,
-      "progress": "pending",
       "entregavel": "Lote de 200 arquivos processado com progresso visível e retomada após fechar a aba; planilha de 10.000 linhas importada parcialmente com relatório por linha e zero duplicata.",
       "progress": "standby",
+      "⚠️_chave_progress_duplicada_removida": "Este sprint tinha DUAS chaves `progress` no mesmo objeto — `\"pending\"` antes do `entregavel` e `\"standby\"` depois. JSON com chave repetida não é erro de parse: o último vence em silêncio, então a SPEC lia `standby` e QUALQUER leitor humano que parasse na primeira lia `pending`. A `pending` foi removida em 20/08/2026 pelo `docs-writer`; o valor verdadeiro sempre foi `standby`. Se aparecer de novo, é sinal de edição por concatenação em vez de por chave.",
       "risco": "medio",
       "pre_requisito": 2,
       "user_stories_ref": [],
@@ -658,7 +658,18 @@
         "decidido_por": "dono do produto",
         "razao": "Migração de acervo existe para justificar a clínica trocar de sistema. Enquanto o prontuário não tem assinatura ICP com validade jurídica (mock, aguardando retorno da BRy que não veio), migrar o acervo para a Zyma não resolve o problema da clínica — ela continua dependendo do papel. Construir o lote agora é investir na ponta errada da corrente.",
         "escopo_do_congelamento": "APENAS o lote (features 3.1 e 3.2). Os sprints 1 e 2 estão mergeados em dev e o caminho de FOTO ÚNICA existe: anexar, extrair, revisar, exportar. Não desfazer.",
-        "descongelar_quando": "a assinatura ICP tiver validade real (SPEC própria, ainda não escrita — ver docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md), ou a decisão de produto mudar.",
+        "descongelar_quando": "a assinatura ICP tiver validade real (SPEC própria, ver docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md — EM ESCRITA desde 20/08/2026), ou a decisão de produto mudar.",
+        "⚠️_reclassificado_em_20_08_2026": {
+          "decisao_do_dono": "MIGRAÇÃO EM LOTE É FEATURE DO FUTURO. Não é pendência de curto prazo, não entra em fila de lançamento, e não deve ser lida como 'o sprint que falta' da SPEC-WEB-SITE.",
+          "o_que_muda_na_pratica": "O `standby` de 30/07 podia ser lido como 'congelado por algumas semanas, descongela quando a ICP sair'. Não é isso. Mesmo com a ICP pronta, o lote NÃO volta automaticamente para a fila: ele volta a ser CANDIDATO, e a priorização é decisão nova do dono. Quem for montar o roadmap não deve alocar este sprint sem perguntar.",
+          "por_que_registrado_assim": "Sprint em `standby` com um `descongelar_quando` objetivo se parece com trabalho agendado. A cada leitura, alguém recalculava se 'já dava para descongelar'. Esta linha existe para essa conta parar de ser refeita.",
+          "quem_e_quando": "dono do produto, 20/08/2026, registrado pelo `docs-writer`."
+        },
+        "⚠️_dependencia_da_SPEC_DO_ICP": {
+          "fato": "A SPEC do ICP EXISTE desde 20/08/2026: **`docs/specs/SPEC-ICP-CERTILLION.json`**, 5 sprints, todos `pending` (o levantamento antigo ficou em `RASCUNHO-SPEC-ICP-BRASIL.md`). ⚠️ **O fornecedor MUDOU: Certillion, não BRy** (D50 de lá). Ela é a condição de descongelamento DESTE sprint e, ao mesmo tempo, é onde mora a remoção do `bry-signature.ts` (B374).",
+          "o_laco_que_ninguem_deve_desfazer_sozinho": "O `BrySignatureAdapter` é o adapter de assinatura digital ICP e está condenado (B374, decisão do dono de 18/08 reafirmada em 20/08). Remover o adapter é trabalho da SPEC do ICP — e ela JÁ o absorveu (feature 1.1, passo 3). Este sprint depende do resultado dela, não o contrário. Quem mexer num lado precisa olhar o outro.",
+          "onde_mais_isso_esta_registrado": "docs/BUGS.md linha da B374 e a seção `Estado atual` do AGENTS.md."
+        },
         "revisitar_antes_de_descongelar": [
           "P10 — teto de ai_imports. Hoje é 'unlimited' em todo plano (entitlements.ts:201) e o orçamento é free tier + crédito de IA.",
           "Estratégia de storage — guardar original × comprimir no cliente × comprimir e expirar por janela (S3 lifecycle, que o projeto já usa em tmp-audio/ e exports/). A discussão de 30/07 concluiu que a premissa de D40 ('o arquivo é o registro') é imprecisa: o PAPEL é o registro, e a cópia na Zyma é referência — o que libera compressão e expiração. Confirmar com o jurídico.",
@@ -1083,7 +1094,7 @@
       ]
     }
   ],
-  "sprint_7_nota": "REMOVIDO em 20/08/2026 por decisão do dono: a assinatura ICP-Brasil vira SPEC própria, escrita depois da SPEC-ASSISTENTE-IA. O levantamento original (contexto, o que já existe, lacunas L1-L8, esboço de features) foi preservado em docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md. O sprint 3 (migração em lote) continua em standby, condicionado a 'a assinatura ICP ter validade real' — revisitar quando a SPEC nova fechar.",
+  "sprint_7_nota": "REMOVIDO em 20/08/2026 por decisão do dono: a assinatura ICP-Brasil virou SPEC própria. O levantamento original foi preservado em docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md. ATUALIZAÇÃO de 20/08/2026, mesmo dia: a SPEC nova JÁ EXISTE — docs/specs/SPEC-ICP-CERTILLION.json — e o fornecedor mudou de BRy para Certillion (decisão D50). O rascunho está marcado como CONSUMIDO; a fonte da verdade da assinatura ICP é a SPEC nova. Sobre a ORDEM: a decisão do dono era escrever a SPEC depois da SPEC-ASSISTENTE-IA; escrever foi antecipado porque as credenciais chegaram, mas a IMPLEMENTAÇÃO precisa de confirmação do dono antes de começar. O sprint 3 (migração em lote) continua em standby, condicionado a 'a assinatura ICP ter validade real' — revisitar quando a SPEC nova fechar.",
   "decisoes_pendentes_do_dono": [
     { "id": "P10", "sprint": 2, "feature": "2.2", "pergunta": "Qual o custo por página de extração, e ele entra na franquia atual ou vira cobrança separada?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D46: teto padrão numérico (sugestão 100/mês por clínica), igual para todos os planos, com override por tenant no admin. A precificação por plano fica para quando houver dado de uso." },
     { "id": "P11", "sprint": 3, "feature": "3.1", "pergunta": "Teto de arquivos por lote de migração?", "impacto": "medio" },

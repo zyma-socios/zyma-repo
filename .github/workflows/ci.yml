@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   guards-e-tipos:
-    name: Guards de fronteira, lint e check-types (admin + web)
+    name: Guards de fronteira, lint e check-types (admin, web, core, contracts, db)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -57,8 +57,40 @@ jobs:
       - name: check-types do web
         run: pnpm --filter web check-types
 
+      # ⚠️ ACRESCENTADOS EM 20/08/2026 — decisão do dono, achado F7/F9 do gate
+      # `testar-sistema:features` do sprint 2 da SPEC-ASSISTENTE-IA.
+      #
+      # ☠️ POR QUE: até aqui o CI olhava só `admin` e `web`. Medido pelo gate:
+      # **12 das 16 mutações passariam VERDES** por este pipeline — inclusive
+      # as duas que apagavam o custo de raciocínio da medição de IA. O único
+      # comando que alcançava `core` era o `check-types` da RAIZ, que já está
+      # vermelho pela B371 (`site` × `@sentry/nextjs`): falha NOVA escondida
+      # atrás de falha VELHA. Foi por esse buraco que a B377 chegou até um gate
+      # manual, e "não é rede, é sorte com testemunha".
+      #
+      # ⚠️ `apps/site` continua FORA de propósito — é a B371, ambiental e
+      # anterior. Acrescentá-lo aqui deixaria o CI vermelho por algo que não é
+      # do PR, e um CI que vive vermelho não é lido por ninguém.
+      - name: check-types do core
+        run: pnpm --filter @repo/core check-types
+
+      - name: check-types do contracts
+        run: pnpm --filter @repo/contracts check-types
+
+      - name: check-types do db
+        run: pnpm --filter @repo/db check-types
+
+      # Os dois guards de fronteira que rodavam SÓ no lint local:
+      # `check-spec-tags` (toda tag @spec: no título de um caso de teste) e
+      # `check-provider-error-body` (a trava da B373 — corpo do erro do
+      # provedor não carrega payload clínico). ⚠️ O segundo tem furo conhecido:
+      # casa LINHA A LINHA e não vê `throw` multilinha (B390). Verde dele é
+      # evidência de ausência do padrão *escrito numa linha só*.
+      - name: Guards da raiz (spec-tags + provider-error-body)
+        run: node scripts/check-spec-tags.mjs && node scripts/check-provider-error-body.mjs
+
   testes:
-    name: Testes (admin + web)
+    name: Testes (admin, web, core, contracts)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -91,3 +123,18 @@ jobs:
 
       - name: Testes do web
         run: pnpm --filter web test
+
+      # ⚠️ ACRESCENTADOS EM 20/08/2026 (mesma razão do job acima): 706 casos do
+      # `core` e 519 do `contracts` — que é onde mora a aritmética de custo de
+      # IA — não rodavam em PR nenhum.
+      #
+      # ⚠️ `@repo/db` fica FORA deste job de propósito: a suíte dele exige
+      # `RUN_DB_TESTS=1` e um Neon acessível. Sem a flag ela roda 104 casos
+      # SKIPADOS, e skip verde é pior que ausência — dá a impressão de
+      # cobertura que não existe. O dia em que houver banco de CI, entra aqui
+      # com a flag ligada, nunca sem ela.
+      - name: Testes do core
+        run: pnpm --filter @repo/core test
+
+      - name: Testes do contracts
+        run: pnpm --filter @repo/contracts test

@@ -5,27 +5,30 @@ import { AnthropicLLMAdapter } from "./anthropic-llm";
  * QUAL MODELO DA ANTHROPIC VAI PARA A REDE — e por que isso é uma trava de CUSTO.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * ☠️ B391: O PADRÃO DESTE ADAPTER É O TIER MAIS CARO
+ * B391 — O PADRÃO ERA O TIER MAIS CARO, E FOI TROCADO
  *
- * `claude-opus-4-8` custa, na consulta REAL medida no sprint 2 (323 tokens de
- * entrada / 115 de saída, PTAX 5,1862), **11,7× o `gemini-3.5-flash-lite`**:
- * R$ 0,02328 contra R$ 0,00199 medidos. O `claude-haiku-4-5` sai a 2,3×.
- *
- * Antes desta env, escolher modelo mais barato exigia MUDANÇA DE CÓDIGO — não
- * havia `process.env` nenhum aqui, ao contrário do `gemini-llm.ts`. Trocar
+ * Até 20/08/2026 o padrão era `claude-opus-4-8`, que custa — na consulta REAL
+ * medida no sprint 2 (323 tokens de entrada / 115 de saída, PTAX 5,1862) —
+ * **11,7× o `gemini-3.5-flash-lite`**: R$ 0,02328 contra R$ 0,00199. E não
+ * havia `process.env` nenhum aqui, ao contrário do `gemini-llm.ts`: trocar
  * `LLM_ADAPTER=anthropic` (o caminho que a D128 prevê quando o Gemini cai)
- * significava pagar tier Opus sem nenhuma configuração capaz de evitar isso.
+ * significava pagar tier Opus sem NENHUMA configuração capaz de evitar.
  *
- * ⚠️ POR QUE O PADRÃO CONTINUA EXISTINDO, ao contrário do `gemini-llm.ts`, que
- * perdeu o dele no mesmo dia: o Gemini é o adapter PRIMÁRIO, e ali falhar alto é
- * certo. Este é o FALLBACK da D128 — um fallback que lança por env faltando é um
- * fallback que não existe justamente no dia em que o primário cai. A assimetria
- * é deliberada e a decisão de removê-lo é do dono (B391).
+ * O dono decidiu (20/08) **trocar** o padrão, não removê-lo. Removê-lo seria
+ * simétrico ao `gemini-llm.ts`, que perdeu o dele no mesmo dia — e a simetria
+ * seria errada: o Gemini é o adapter PRIMÁRIO, onde falhar alto é certo; este é
+ * o FALLBACK da D128, e um fallback que lança por env faltando não existe
+ * justamente no dia em que o primário cai. `claude-haiku-4-5` é 3× mais barato
+ * que o Sonnet nos dois lados e é o único com preço já em `AiModelPrice`.
  *
- * O que estes casos travam: que a env EXISTE e VENCE o padrão. Se alguém
- * reverter a linha para `options.model ?? "claude-opus-4-8"`, o custo por
- * chamada multiplica por ~5 em silêncio — sem erro, sem log, sem sintoma até a
- * fatura. É o modo de falha que a D110 existe para eliminar.
+ * ☠️ O QUE ESTES CASOS TRAVAM, e a armadilha que eles já sofreram:
+ *
+ * Travam que a env EXISTE e VENCE o padrão. ⚠️ Para isso, o valor da env no
+ * teste tem que ser DIFERENTE do padrão — senão o caso passa mesmo com a env
+ * sendo ignorada, e a trava nasce invertida. Isso aconteceu de verdade aqui: a
+ * primeira versão usava `claude-haiku-4-5` na env quando o padrão ainda era
+ * `claude-opus-4-8`; ao trocar o padrão PARA haiku, o caso virou tautologia até
+ * ser corrigido para um modelo terceiro.
  */
 
 /** Captura o corpo enviado à rede — é lá que o `model` de verdade aparece. */
@@ -73,7 +76,8 @@ describe("AnthropicLLMAdapter — escolha de modelo (B391)", () => {
      * APAGA a variável; é o único jeito de o ramo do padrão ser exercitado.
      */
     const { corpos } = capturarCorpo();
-    vi.stubEnv("ANTHROPIC_MODEL", "claude-haiku-4-5");
+    /* Um modelo que NÃO é o padrão — senão o caso passa com a env ignorada. */
+    vi.stubEnv("ANTHROPIC_MODEL", "claude-sonnet-5");
 
     await new AnthropicLLMAdapter({ apiKey: "sk-ant-teste" }).structure({
       kind: "texto",
@@ -81,10 +85,10 @@ describe("AnthropicLLMAdapter — escolha de modelo (B391)", () => {
     });
 
     expect(corpos).toHaveLength(1);
-    expect(corpos[0]?.model).toBe("claude-haiku-4-5");
+    expect(corpos[0]?.model).toBe("claude-sonnet-5");
   });
 
-  it("@spec:AC-2.3.1 sem ANTHROPIC_MODEL cai no padrão — que é o tier MAIS CARO", async () => {
+  it("@spec:AC-2.3.1 sem ANTHROPIC_MODEL cai no padrão — o tier econômico (B391)", async () => {
     const { corpos } = capturarCorpo();
     vi.stubEnv("ANTHROPIC_MODEL", undefined);
 
@@ -95,10 +99,10 @@ describe("AnthropicLLMAdapter — escolha de modelo (B391)", () => {
 
     /*
      * Este caso NÃO afirma que o padrão é bom — afirma que ele é ESTE, e que
-     * mudá-lo é ato deliberado com um teste vermelho no caminho. O custo dele
-     * está no docblock do arquivo e na B391.
+     * mudá-lo é ato deliberado com um teste vermelho no caminho. O padrão era
+     * `claude-opus-4-8` (11,7× o Gemini) até o dono trocá-lo em 20/08.
      */
-    expect(corpos[0]?.model).toBe("claude-opus-4-8");
+    expect(corpos[0]?.model).toBe("claude-haiku-4-5");
   });
 
   it("@spec:AC-2.3.1 `options.model` vence a env (o ponto de chamada manda)", async () => {

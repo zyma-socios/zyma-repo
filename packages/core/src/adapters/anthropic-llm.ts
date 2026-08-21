@@ -62,7 +62,7 @@ function systemPrompt(mode?: LLMStructureRequest["mode"]): string {
 export interface AnthropicLLMOptions {
   /** Lido de ANTHROPIC_API_KEY se omitido. */
   apiKey?: string;
-  /** ID do modelo. Padrão: claude-opus-4-8 (Opus atual). */
+  /** ID do modelo. Padrão: `claude-haiku-4-5` — o tier econômico (B391). */
   model?: string;
   maxTokens?: number;
   /**
@@ -93,7 +93,8 @@ export class AnthropicLLMAdapter implements LLMPort {
       ...(options.apiKey ? { apiKey: options.apiKey } : {}),
     });
     /*
-     * ⚠️ O PADRÃO É O TIER MAIS CARO — B391. `claude-opus-4-8` custa, na consulta
+     * ✅ PADRÃO TROCADO PARA O TIER ECONÔMICO (B391, decisão do dono 20/08).
+     * Era `claude-opus-4-8` — o tier MAIS caro. `claude-opus-4-8` custa, na consulta
      * real medida neste sprint (323 tokens de entrada / 115 de saída),
      * **11,7× o `gemini-3.5-flash-lite`**: R$ 0,02328 contra R$ 0,00199. O
      * `claude-haiku-4-5` sai a 2,3× (R$ 0,00466).
@@ -107,9 +108,12 @@ export class AnthropicLLMAdapter implements LLMPort {
      * removido, e a assimetria é deliberada: o Gemini é o adapter PRIMÁRIO (falhar
      * alto é certo), e este é o FALLBACK da D128 — um fallback que lança por env
      * faltando é um fallback que não existe justamente no dia em que o primário
-     * cai. Se o padrão sai ou fica é decisão do dono, registrada na B391.
+     * cai. O dono decidiu (20/08) TROCAR o padrão em vez de removê-lo:
+     * `claude-haiku-4-5`, 3× mais barato que o Sonnet nos dois lados, e o único
+     * com preço já cadastrado em `AiModelPrice`. Fallback barato que funciona
+     * vale mais que fallback caro — e muito mais que fallback que não sobe.
      */
-    this.model = options.model ?? process.env.ANTHROPIC_MODEL ?? "claude-opus-4-8";
+    this.model = options.model ?? process.env.ANTHROPIC_MODEL ?? "claude-haiku-4-5";
     this.maxTokens = options.maxTokens ?? 4096;
   }
 
