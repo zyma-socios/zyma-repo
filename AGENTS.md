@@ -346,6 +346,30 @@ projeto inteiro contra as 12 normas hoje.
     ID é para o defeito que **sobreviveu**; o que
     nasceu e morreu tem sua evidência no relatório do gate. Contagem inflada por
     trabalho que funcionou é o que faz o rollup mentir.
+  - ☠️ **Gate que roda suíte ou campanha de mutação trabalha em ÁRVORE ISOLADA
+    (`git worktree`), e o veredito diz contra qual COMMIT vale — nunca "contra a
+    árvore".** Árvore compartilhada não é inconveniência de agenda: ela troca o
+    OBJETO da medição no meio da medição. **Lastro: os DOIS sentidos do mesmo
+    defeito, na mesma noite** — no **B212** a mutação de um gate contaminou a
+    LEITURA de outro; no **B213** a reescrita de um gate contaminou a EXECUÇÃO de
+    outro, com a outra sessão commitando duas vezes durante o gate e varrendo o
+    relatório dele, **ainda pela metade**, para dentro de um commit de refactor.
+    Custo medido: campanha de mutação **refeita inteira** (os cinco resultados se
+    repetiram, então nenhum achado dependia da árvore que sumiu — mas a rodada
+    saiu dobrada), uma mutação **inconclusiva** por cair dentro da janela de
+    reescrita, e duas travas quebradas por mudança de rótulo que ninguém do outro
+    gate viu. ⚠️ **Enquanto não houver mecanismo, três obrigações**: (1) todo
+    relatório de gate registra o `git status` do **início E do fim**; (2) dois
+    gates não escrevem código na mesma árvore ao mesmo tempo — **quem chega
+    depois espera ou isola**; (3) o veredito nomeia o **commit**. ⚠️ **Não há
+    MECANISMO**: nada impede duas sessões de escreverem na mesma árvore, e
+    `.claude/worktrees/` existe mas não é obrigatório — por isso a regra mora
+    aqui. ⛔ **E isto NÃO autoriza rodar gates em paralelo dentro da mesma
+    máquina achando que o worktree resolve tudo**: worktree isola ARQUIVO, não
+    CPU nem banco. Quatro vitest concorrentes contra o mesmo Neon foi a **B379**,
+    cujo mecanismo (transação estourando o teto de 5 s do Prisma) não tem nada a
+    ver com árvore. Isolar árvore e **rodar suíte em série** são regras
+    diferentes, e as duas valem.
 
 ## 🔴 Dois bancos Neon desde 07/08/2026. Migration em dev NÃO chega em produção sozinha.
 
