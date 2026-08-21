@@ -1,0 +1,264 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * As DEZ FERRAMENTAS DE LEITURA contra o banco de verdade.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * POR QUE ESTE ARQUIVO EXISTE
+ *
+ * Achado **E3** da 1ª rodada do `evaluator` no sprint 3. O `entregavel` do
+ * sprint pede que *"cada uma das 10 ferramentas devolve **dado real do
+ * tenant**"* — e os cinco arquivos de teste de `lib/assistant/` começam todos
+ * com `vi.mock("@repo/db")`. Nenhuma delas jamais tinha tocado um Postgres.
+ *
+ * ☠️ O QUE UM DUBLÊ NÃO PODE PROVAR, e é exatamente o que este arquivo prova:
+ *
+ * 1. **Que os `select` existem.** Um dublê concorda com qualquer campo que você
+ *    escreva. Contra o schema vivo, um campo renomeado é erro na hora.
+ * 2. **Que o `groupBy` do financeiro roda.** É a única consulta agregada do
+ *    conjunto, e a que mais depende de forma.
+ * 3. **Que o RLS devolve `null` de verdade** para paciente de outra clínica. O
+ *    AC-3.2.7 só conhecia esse `null` por dublê — ou seja, conhecia a nossa
+ *    CRENÇA sobre o RLS, não o RLS.
+ *
+ * O precedente é desta mesma SPEC: a 1ª rodada do `evaluator` no sprint 2
+ * reprovou por este mesmo motivo, e a prova real "se pagou" com B388, B391,
+ * B393 e mais seis.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * POR QUE AQUI, E NÃO EM `packages/db/test`
+ *
+ * Mesma amarra do `plan-change-aplicacao.db.test.ts` (a exceção nominal
+ * registrada no cabeçalho do `vitest.config.ts`): `lib/assistant/data.ts` abre
+ * com `import "server-only"` e importa `@/lib/ai-quota`, `@/lib/entitlements`,
+ * `@/lib/billing` e `@/lib/clinical-access`. O stub de `server-only` e o alias
+ * `@/` só existem no config DESTE app, e `packages/db` não depende de `web`.
+ *
+ * RUN_DB_TESTS=1 pnpm --filter web test -- assistant-ferramentas.db
+ *
+ * Sem o gate, os casos são PULADOS, não passam em silêncio. O banco é o de DEV:
+ * tudo que este arquivo cria ele apaga no `afterAll`, e nada aqui toca schema.
+ */
+
+const aqui = dirname(fileURLToPath(import.meta.url));
+try {
+  process.loadEnvFile?.(join(aqui, "..", "..", "..", "packages", "db", ".env"));
+} catch {
+  // Ausente: os casos abaixo falham com erro de conexão claro, não em silêncio.
+}
+
+const { prisma, withTenant } = await import("@repo/db");
+const { executarFerramenta, buildRegistry } = await import("@/lib/assistant/registry");
+
+const T = randomUUID();
+/** Clínica VIZINHA — existe só para o caso de isolamento do AC-3.2.7. */
+const T_VIZINHA = randomUUID();
+const MEDICO = randomUUID();
+const PACIENTE = randomUUID();
+const PACIENTE_VIZINHO = randomUUID();
+const CONSULTA = randomUUID();
+
+const ctx = { tenantId: T, userId: MEDICO, memberRole: "ADMIN,MEDICO" };
+
+/** Hoje, no fuso da clínica, no formato que as ferramentas aceitam. */
+const HOJE = new Date().toISOString().slice(0, 10);
+
+describe.skipIf(!process.env.RUN_DB_TESTS)(
+  "as ferramentas do assistente contra o banco de dev",
+  () => {
+    beforeAll(async () => {
+      await prisma.organization.create({
+        data: { id: T, name: "Clínica Assistente", slug: `s3-${T.slice(0, 8)}` },
+      });
+      await prisma.organization.create({
+        data: { id: T_VIZINHA, name: "Clínica Vizinha", slug: `s3v-${T_VIZINHA.slice(0, 8)}` },
+      });
+      await prisma.user.create({
+        data: { id: MEDICO, name: "Dra. Teste", email: `${MEDICO}@teste.dev`, emailVerified: true },
+      });
+      await prisma.member.create({
+        data: { id: randomUUID(), userId: MEDICO, organizationId: T, role: "ADMIN,MEDICO" },
+      });
+
+      await withTenant(T, async (tx) => {
+        await tx.patient.create({
+          data: { id: PACIENTE, tenantId: T, name: "Maria Aparecida Teste", phone: "11999990000" },
+        });
+        await tx.appointment.create({
+          data: {
+            id: CONSULTA,
+            tenantId: T,
+            patientId: PACIENTE,
+            doctorId: MEDICO,
+            startsAt: new Date(`${HOJE}T14:00:00.000Z`),
+          },
+        });
+        await tx.prontuarioDraft.create({
+          data: { tenantId: T, appointmentId: CONSULTA, state: "AGUARDANDO_REVISAO" },
+        });
+        await tx.financeTransaction.createMany({
+          data: [
+            {
+              tenantId: T,
+              type: "RECEITA",
+              status: "REALIZADO",
+              description: "Consulta",
+              amountCents: 30_000,
+              competenceAt: new Date(`${HOJE}T12:00:00.000Z`),
+              dueDate: new Date(`${HOJE}T12:00:00.000Z`),
+              professionalId: MEDICO,
+            },
+            {
+              tenantId: T,
+              type: "DESPESA",
+              status: "PREVISTO",
+              description: "Aluguel",
+              amountCents: 100_000,
+              competenceAt: new Date(`${HOJE}T12:00:00.000Z`),
+              dueDate: new Date(`${HOJE}T12:00:00.000Z`),
+            },
+          ],
+        });
+        await tx.supportTicket.create({
+          data: {
+            tenantId: T,
+            openedByUserId: MEDICO,
+            category: "DUVIDA",
+            subject: "Teste do sprint 3",
+          },
+        });
+      });
+
+      // O paciente da VIZINHA. É o alvo do caso de isolamento.
+      await withTenant(T_VIZINHA, (tx) =>
+        tx.patient.create({
+          data: { id: PACIENTE_VIZINHO, tenantId: T_VIZINHA, name: "Paciente de Outra Clínica" },
+        }),
+      );
+    });
+
+    afterAll(async () => {
+      for (const tenant of [T, T_VIZINHA]) {
+        await prisma.$executeRawUnsafe(`DELETE FROM "SupportTicket" WHERE "tenantId" = $1`, tenant);
+        await prisma.$executeRawUnsafe(
+          `DELETE FROM "FinanceTransaction" WHERE "tenantId" = $1`,
+          tenant,
+        );
+        await prisma.$executeRawUnsafe(
+          `DELETE FROM "ProntuarioDraft" WHERE "tenantId" = $1`,
+          tenant,
+        );
+        await prisma.$executeRawUnsafe(`DELETE FROM "Appointment" WHERE "tenantId" = $1`, tenant);
+        await prisma.$executeRawUnsafe(`DELETE FROM "Patient" WHERE "tenantId" = $1`, tenant);
+      }
+      await prisma.member.deleteMany({ where: { organizationId: { in: [T, T_VIZINHA] } } });
+      await prisma.user.deleteMany({ where: { id: MEDICO } });
+      await prisma.organization.deleteMany({ where: { id: { in: [T, T_VIZINHA] } } });
+      await prisma.$disconnect();
+    });
+
+    it("as 10 ferramentas do papel rodam contra o schema vivo sem estourar", async () => {
+      /*
+       * ☠️ ESTE CASO É SOBRE OS `select`, e é o mais barato de todos: um dublê
+       * concorda com qualquer campo que você escreva, então nenhum teste
+       * anterior podia dizer se `patient.cpf` ou `draft.state` ainda existem com
+       * esse nome. Aqui, um campo renomeado é erro na hora.
+       */
+      const argumentos: Record<string, unknown> = {
+        buscar_ajuda: { pergunta: "como cadastro um paciente?" },
+        resumo_da_agenda: { de: HOJE, ate: HOJE, profissionalId: null },
+        buscar_paciente: { termo: "Aparecida", incluirArquivados: null },
+        ficha_do_paciente: { pacienteId: PACIENTE },
+        resumo_financeiro: { periodo: HOJE.slice(0, 7) },
+        meu_resumo_financeiro: { periodo: HOJE.slice(0, 7) },
+        contas_a_vencer: { dias: 30 },
+        meus_chamados: { apenasAbertos: null },
+        estado_do_plano: {},
+        pendencias_de_revisao: {},
+      };
+
+      const nomes = buildRegistry(ctx.memberRole).map((t) => t.name);
+      expect(nomes).toHaveLength(10);
+
+      for (const nome of nomes) {
+        const resultado = await executarFerramenta(ctx, nome, argumentos[nome]);
+        expect(resultado, `${nome} não devolveu ok`).toMatchObject({ ok: true });
+      }
+    });
+
+    it("o dado que volta é o dado REAL do tenant", async () => {
+      const agenda = await executarFerramenta(ctx, "resumo_da_agenda", {
+        de: HOJE,
+        ate: HOJE,
+        profissionalId: null,
+      });
+      expect(agenda).toMatchObject({ ok: true });
+      const consultas = (agenda as { dados: { paciente: string; href: string }[] }).dados;
+      expect(consultas).toHaveLength(1);
+      expect(consultas[0]?.paciente).toBe("Maria Aparecida Teste");
+      expect(consultas[0]?.href).toBe("/agenda");
+
+      const pendencias = await executarFerramenta(ctx, "pendencias_de_revisao", {});
+      expect((pendencias as { dados: { total: number } }).dados.total).toBe(1);
+    });
+
+    it("o groupBy do financeiro soma de verdade", async () => {
+      /* A única consulta agregada do conjunto, e a que mais depende de forma. */
+      const resumo = await executarFerramenta(ctx, "resumo_financeiro", {
+        periodo: HOJE.slice(0, 7),
+      });
+      expect((resumo as { dados: { receitaCents: number } }).dados).toMatchObject({
+        receitaCents: 30_000,
+        // A despesa é PREVISTO, e o resumo só conta REALIZADO.
+        despesaCents: 0,
+        saldoCents: 30_000,
+      });
+
+      const contas = await executarFerramenta(ctx, "contas_a_vencer", { dias: 30 });
+      const lista = (contas as { dados: { descricao: string }[] }).dados;
+      expect(lista.map((c) => c.descricao)).toContain("Aluguel");
+    });
+
+    it("🔴 paciente de OUTRA clínica é não-encontrado, provado pelo RLS @spec:AC-3.2.7", async () => {
+      /*
+       * ☠️ ESTE É O CASO QUE SÓ O BANCO PODE PROVAR. O teste com dublê provava a
+       * TRADUÇÃO (`null` → `not_found`), o que é dizer: provava a nossa crença
+       * de que o RLS devolveria `null`. Aqui quem devolve o `null` é o Postgres.
+       *
+       * E a resposta precisa ser `not_found`, nunca `forbidden`: "sem permissão"
+       * CONFIRMA que o registro existe em alguma clínica.
+       */
+      const resultado = await executarFerramenta(ctx, "ficha_do_paciente", {
+        pacienteId: PACIENTE_VIZINHO,
+      });
+
+      expect(resultado).toEqual({ ok: false, reason: "not_found" });
+
+      // E o paciente da vizinha EXISTE mesmo — senão o caso acima é vazio.
+      const daVizinha = await withTenant(T_VIZINHA, (tx) =>
+        tx.patient.findFirst({ where: { id: PACIENTE_VIZINHO }, select: { id: true } }),
+      );
+      expect(daVizinha?.id).toBe(PACIENTE_VIZINHO);
+
+      // E a busca por termo também não atravessa a fronteira.
+      const busca = await executarFerramenta(ctx, "buscar_paciente", {
+        termo: "Outra Clínica",
+        incluirArquivados: null,
+      });
+      expect((busca as { dados: unknown[] }).dados).toHaveLength(0);
+    });
+
+    it("nenhum campo clínico atravessa, agora com linha de verdade @spec:AC-3.2.6", async () => {
+      const ficha = await executarFerramenta(ctx, "ficha_do_paciente", { pacienteId: PACIENTE });
+      const chaves = Object.keys((ficha as { dados: Record<string, unknown> }).dados);
+      for (const proibido of ["transcript", "structured", "contentHash", "errorMessage"]) {
+        expect(chaves, `a ficha devolveu ${proibido}`).not.toContain(proibido);
+      }
+      expect(chaves).toContain("prontuariosAprovados");
+    });
+  },
+);

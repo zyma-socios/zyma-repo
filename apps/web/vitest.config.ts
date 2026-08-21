@@ -27,9 +27,16 @@ import { defineConfig } from "vitest/config";
  * o `include` abaixo não alcança outro pacote do monorepo — rodar `test` aqui
  * não arrasta a suíte de ninguém.
  *
- * A EXCEÇÃO, e ela é nominal — hoje um arquivo só:
+ * A EXCEÇÃO, e ela é nominal — hoje DOIS arquivos:
  *
  *   • `test/plan-change-aplicacao.db.test.ts` (B70)
+ *   • `test/assistant-ferramentas.db.test.ts` (achado E3 da 1ª rodada do
+ *     `evaluator` no sprint 3 da `SPEC-ASSISTENTE-IA`) — as dez ferramentas de
+ *     leitura do assistente contra o banco. Mesma amarra: `lib/assistant/data.ts`
+ *     abre com `server-only` e importa quatro módulos por `@/`. O que ele prova e
+ *     nenhum dublê provava: que os `select` existem no schema vivo, que o
+ *     `groupBy` do financeiro roda, e que o `null` do RLS para paciente de outra
+ *     clínica é do Postgres, não da nossa crença sobre ele.
  *
  * Ele abre com `// @vitest-environment node`, roda atrás do MESMO gate
  * `RUN_DB_TESTS=1` e fala com o banco de dev de verdade. Não é preguiça de
