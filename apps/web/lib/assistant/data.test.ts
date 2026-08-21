@@ -49,11 +49,17 @@ const linhaDeConsulta = {
   status: "AGENDADO",
   type: "ROTINA",
   doctorId: "d1",
-  patient: { name: "Maria" },
+  patientId: "p1",
+  patient: { name: "Maria Aparecida Silva" },
   ...SUJEIRA_CLINICA,
 };
 
-const linhaDePaciente = { id: "p1", name: "Maria", archived: false, ...SUJEIRA_CLINICA };
+const linhaDePaciente = {
+  id: "p1",
+  name: "Maria Aparecida Silva",
+  archived: false,
+  ...SUJEIRA_CLINICA,
+};
 
 const tx = {
   appointment: {
@@ -185,6 +191,46 @@ describe("camada de leitura do assistente", () => {
         ).toBeTruthy();
       }
     }
+  });
+
+  it("☠️ a agenda devolve só o PRIMEIRO nome, nunca o sobrenome", async () => {
+    /*
+     * Minimização (LGPD art. 6º, III): "quantos pacientes amanhã?" não precisa
+     * de sobrenome nenhum, e a agenda levava o nome COMPLETO de todo o
+     * intervalo. O primeiro nome cobre a voz da D125 ("uma delas é retorno da
+     * Maria") e corta o resto.
+     *
+     * ⚠️ Esta trava NÃO é sobre o P13. A pergunta de contrato com o provedor
+     * continua aberta e é dela que depende o go-live; isto reduz o volume, não
+     * a natureza do dado.
+     */
+    const consultas = await data.lerResumoDaAgenda(ctx, {
+      de: "2026-08-21",
+      ate: "2026-08-21",
+      profissionalId: null,
+    });
+
+    expect(consultas[0]?.paciente).toBe("Maria");
+    expect(
+      JSON.stringify(consultas),
+      "o sobrenome atravessou a minimização",
+    ).not.toContain("Aparecida");
+    expect(JSON.stringify(consultas)).not.toContain("Silva");
+
+    /* E a capacidade de desambiguar sobrevive: sem o id, duas Marias no mesmo
+       dia ficariam indistinguíveis e a conversa morreria ali. */
+    expect(consultas[0]?.pacienteId).toBe("p1");
+  });
+
+  it("a busca e a ficha CONTINUAM com o nome completo", async () => {
+    /* A minimização é por CONTEXTO, não por campo: aqui a pessoa perguntou por
+       alguém específico, e um resultado de busca sem sobrenome não serve para
+       escolher entre homônimos — que é exatamente para o que a busca existe. */
+    const achados = await data.buscarPacientes(ctx, { termo: "maria", incluirArquivados: null });
+    expect(achados[0]?.nome).toBe("Maria Aparecida Silva");
+
+    const ficha = await data.lerFichaDoPaciente(ctx, { pacienteId: "p1" });
+    expect(ficha?.nome).toBe("Maria Aparecida Silva");
   });
 
   it("a ficha traz CONTAGEM de prontuário, não o texto", async () => {

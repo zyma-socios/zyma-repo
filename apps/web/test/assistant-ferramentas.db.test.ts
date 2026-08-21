@@ -197,9 +197,16 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
         profissionalId: null,
       });
       expect(agenda).toMatchObject({ ok: true });
-      const consultas = (agenda as { dados: { paciente: string; href: string }[] }).dados;
+      const consultas = (agenda as {
+        dados: { paciente: string; pacienteId: string; href: string }[];
+      }).dados;
       expect(consultas).toHaveLength(1);
-      expect(consultas[0]?.paciente).toBe("Maria Aparecida Teste");
+      /* Minimização: só o primeiro nome sai na listagem. O paciente semeado se
+         chama "Maria Aparecida Teste" — se o sobrenome aparecer aqui, a
+         minimização foi desfeita contra o banco de verdade. */
+      expect(consultas[0]?.paciente).toBe("Maria");
+      expect(JSON.stringify(consultas)).not.toContain("Aparecida");
+      expect(consultas[0]?.pacienteId).toBe(PACIENTE);
       expect(consultas[0]?.href).toBe("/agenda");
 
       const pendencias = await executarFerramenta(ctx, "pendencias_de_revisao", {});

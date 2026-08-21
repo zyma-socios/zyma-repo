@@ -59,9 +59,42 @@ export interface ContextoDeLeitura {
 
 /* ── Agenda ───────────────────────────────────────────────────────────── */
 
+/**
+ * Só o PRIMEIRO nome. Minimização (LGPD art. 6º, III).
+ *
+ * ☠️ POR QUE NÃO TOKENIZAR: o que um mapa reversível `PACIENTE_7 ↔ Maria` faria
+ * é PSEUDONIMIZAÇÃO, que a LGPD trata como medida de segurança (art. 13 §4) e
+ * NÃO como saída do escopo — anonimizado (art. 12) é o que não se reverte, e um
+ * token que a resposta precisa desfazer é reversível por construção. Fora que o
+ * nome entra pela porta da frente de qualquer jeito: a pergunta do usuário
+ * ("como está a agenda da Maria?") vai inteira para o provedor, e o `termo` da
+ * `buscar_paciente` É o nome que ele digitou.
+ *
+ * O que sobra de ganho REAL é mandar menos: uma pergunta como "quantos pacientes
+ * amanhã?" não precisa de nenhum sobrenome, e hoje levava o nome completo de
+ * toda a agenda do intervalo.
+ *
+ * ⚠️ ISTO NÃO RESPONDE O `P13`. A pergunta de contrato com o provedor e de aviso
+ * ao titular continua aberta, e é dela que depende o go-live. Quem ler este
+ * comentário e concluir "a exposição foi resolvida" leu errado.
+ */
+function primeiroNome(nome: string): string {
+  return nome.trim().split(/\s+/)[0] ?? nome;
+}
+
 export interface ConsultaResumida {
   readonly id: string;
+  /** PRIMEIRO nome apenas — ver `primeiroNome`. */
   readonly paciente: string;
+  /**
+   * O id do paciente, para o assistente poder desambiguar sem o nome completo.
+   *
+   * Sem ele, a minimização custaria capacidade: duas Marias no mesmo dia
+   * ficariam indistinguíveis e a conversa morreria ali. Com ele, o caminho é
+   * `ficha_do_paciente` — que passa pelo MESMO `can()` de sempre, então nenhuma
+   * fronteira nova se abre.
+   */
+  readonly pacienteId: string;
   readonly inicio: string;
   readonly status: string;
   readonly tipo: string;
@@ -95,6 +128,7 @@ export async function lerResumoDaAgenda(
       },
       select: {
         id: true,
+        patientId: true,
         startsAt: true,
         status: true,
         type: true,
@@ -109,7 +143,8 @@ export async function lerResumoDaAgenda(
 
     return consultas.map((c) => ({
       id: c.id,
-      paciente: c.patient.name,
+      paciente: primeiroNome(c.patient.name),
+      pacienteId: c.patientId,
       inicio: c.startsAt.toISOString(),
       status: c.status,
       tipo: c.type,
