@@ -116,4 +116,13 @@ export const log = {
   suporte: createLogger("suporte"),
   /** Violações de CSP (report-only). Log de servidor, NUNCA Sentry (volume). */
   csp: createLogger("csp"),
+  /**
+   * Ferramentas do assistente (sprint 3). NUNCA recebe corpo de conversa nem
+   * argumento de ferramenta — só o NOME da ferramenta e o erro já raspado.
+   *
+   * ⚠️ A razão de passar pelo `createLogger` em vez de `console.error`: o erro
+   * de banco pode ecoar o valor que falhou (nome de paciente, telefone), e o
+   * Sentry serializa a cadeia de `cause`. É a mesma porta da B373, por dentro.
+   */
+  assistant: createLogger("assistant"),
 };

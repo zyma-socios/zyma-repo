@@ -1,3 +1,4 @@
+import { log } from "@/lib/observability";
 import {
   PUBLIC_TOOL_RESOURCE,
   can,
@@ -120,7 +121,11 @@ export function definirExecutor<T>(
       try {
         return await handler(ctx, conferido.data as T);
       } catch (erro) {
-        console.error(`[assistant:tool] ${nome} falhou`, erro);
+        /* ⚠️ `log.assistant`, não `console.error`: o logger do projeto raspa PHI
+           antes de mandar para o Sentry, e erro de banco pode ecoar o valor que
+           falhou (nome de paciente, telefone). Só o NOME da ferramenta entra em
+           campo estruturado — nunca o argumento, que veio da conversa. */
+        log.assistant.error("ferramenta do assistente falhou", erro, { ferramenta: nome });
         return { ok: false, reason: "failed" };
       }
     },
