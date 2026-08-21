@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NovoConsumoDeIa, PrecoDeModelo } from "@repo/contracts";
 import type { AiCallContext, UsageSinkPort } from "../ports/usage-sink";
 import { AnthropicLLMAdapter } from "./anthropic-llm";
+import { medidaDoAssistenteGemini } from "./gemini-assistant";
 import { GeminiLLMAdapter } from "./gemini-llm";
 
 /**
@@ -434,5 +435,101 @@ describe("B388/N1 — número como string não pode virar concatenação", () =>
        `outputTokens: 0` — a invariante invertida, gravada sem erro. */
     expect(linha!.outputTokens).toBe(112);
     expect(linha!.thinkingTokens).toBeLessThanOrEqual(linha!.outputTokens);
+  });
+});
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B389 — O GÊMEO NO ASSISTENTE
+ *
+ * ☠️ POR QUE ESTES CASOS MORAM NESTE ARQUIVO, e não num novo: os dois provedores
+ * precisam ficar LADO A LADO. Separados, cada metade lida sozinha parece
+ * capricho, e a "limpeza" que uniformiza os adapters passa verde nos dois — foi
+ * exatamente esse o raciocínio que pôs os do scribe aqui na B388, e o assistente
+ * é o mesmo problema no arquivo ao lado.
+ *
+ * ⚠️ E O ASSISTENTE É O PIOR LUGAR PARA ESTE DEFEITO: o laço de ferramenta faz
+ * VÁRIAS chamadas por pergunta (D120, uma linha de consumo por chamada). O erro
+ * não aconteceria uma vez por consulta — aconteceria uma vez por PASSO do laço.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("B389 — Gemini do assistente: a saída é candidatos + raciocínio", () => {
+  it("soma o raciocínio na saída — 1 candidato + 111 pensados = 112 cobrados", () => {
+    /*
+     * Os números são a medição REAL de 2026-08-20 com `gemini-3.5-flash`:
+     * {promptTokenCount:6, candidatesTokenCount:1, thoughtsTokenCount:111}.
+     * Antes deste conserto o assistente gravaria 1 token de saída onde o Google
+     * cobrou 112 — e gravaria em SILÊNCIO, porque a linha existe e o custo é
+     * plausível, só menor que a fatura.
+     */
+    const usage = medidaDoAssistenteGemini("gemini-3.5-flash", {
+      promptTokenCount: 6,
+      candidatesTokenCount: 1,
+      thoughtsTokenCount: 111,
+    });
+    expect(usage.outputTokens).toBe(112);
+    expect(usage.thinkingTokens).toBe(111);
+    expect(usage.inputTokens).toBe(6);
+  });
+
+  it("modelo que não pensa continua igual — o conserto não infla quem não pensou", () => {
+    /*
+     * O par obrigatório: sem ele, um `outputTokens` que somasse qualquer coisa
+     * passaria no caso de cima. E `thinkingTokens` fica AUSENTE, não zero —
+     * "não disse" e "disse que não pensou" são estados diferentes.
+     */
+    const usage = medidaDoAssistenteGemini("gemini-3.5-flash-lite", {
+      promptTokenCount: 323,
+      candidatesTokenCount: 115,
+    });
+    expect(usage.outputTokens).toBe(115);
+    expect(usage.thinkingTokens).toBeUndefined();
+  });
+
+  it("só raciocínio, sem candidato — MAX_TOKENS gasto pensando ainda foi cobrado", () => {
+    const usage = medidaDoAssistenteGemini("gemini-3.5-flash", { thoughtsTokenCount: 40 });
+    expect(usage.outputTokens).toBe(40);
+    expect(usage.thinkingTokens).toBe(40);
+  });
+
+  it("contagem como STRING soma, não concatena (B393, pago uma vez no scribe)", () => {
+    /*
+     * ☠️ O mapeamento protobuf→JSON serializa inteiro largo como STRING, e o
+     * `as { … }` some em runtime. Sem coerção: ("200" ?? 0) + (111 ?? 0) dá
+     * "200111" — que reprova a validação, cai como saída ZERO e grava a linha
+     * com `thinkingTokens > outputTokens`, quebrando a invariante que quatro
+     * lugares declaram ter testada. O erro é sempre PARA BAIXO.
+     */
+    const usage = medidaDoAssistenteGemini("gemini-3.5-flash", {
+      promptTokenCount: "6" as unknown as number,
+      candidatesTokenCount: "200" as unknown as number,
+      thoughtsTokenCount: "111" as unknown as number,
+    });
+    expect(usage.outputTokens).toBe(311);
+    expect(usage.inputTokens).toBe(6);
+    expect(usage.thinkingTokens).toBe(111);
+  });
+
+  it("sem `usageMetadata` nenhum, devolve zeros e não `NaN`", () => {
+    const usage = medidaDoAssistenteGemini("gemini-3.5-flash", undefined);
+    expect(usage.outputTokens).toBe(0);
+    expect(usage.inputTokens).toBe(0);
+    expect(Number.isNaN(usage.outputTokens)).toBe(false);
+    expect(usage.thinkingTokens).toBeUndefined();
+  });
+
+  it("a invariante `thinkingTokens <= outputTokens` vale aqui também", () => {
+    /*
+     * Não é decoração: é o DETECTOR de que a polaridade de um provedor mudou.
+     * Sem ela a mudança seria invisível, porque nada lança e o número só desliza.
+     */
+    for (const meta of [
+      { candidatesTokenCount: 1, thoughtsTokenCount: 111 },
+      { candidatesTokenCount: 500, thoughtsTokenCount: 0 },
+      { thoughtsTokenCount: 40 },
+    ]) {
+      const usage = medidaDoAssistenteGemini("gemini-3.5-flash", meta);
+      expect(usage.thinkingTokens ?? 0).toBeLessThanOrEqual(usage.outputTokens);
+    }
   });
 });

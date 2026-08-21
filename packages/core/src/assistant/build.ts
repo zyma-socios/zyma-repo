@@ -74,7 +74,20 @@ export function assistantEnvFlags(env: NodeJS.ProcessEnv = process.env): Assista
   return {
     assistantAdapter: env.ASSISTANT_ADAPTER,
     anthropicUsable: !disabled && !!env.ANTHROPIC_API_KEY?.trim(),
-    geminiUsable: !disabled && !!env.GEMINI_API_KEYS?.trim(),
+    /*
+     * ☠️ CHAVE **E** MODELO — o Gemini só é utilizável com os dois (B389).
+     *
+     * O default `gemini-2.0-flash` foi removido em 20/08/2026 porque estava
+     * MORTO (404 medido). Sem esta linha, faltar `ASSISTANT_GEMINI_MODEL` poria
+     * o Gemini na CABEÇA da fila e o construtor lançaria — transformando em 500
+     * o que este módulo promete tratar como recusa de produto.
+     *
+     * Não é regra nova: o `docs/ENVS-POR-APP.md` já dizia *"provedor não
+     * utilizável nunca entra na ordem"* (D128) e já registrava que a env era
+     * *"obrigatória na prática"*. Isto só move a obrigação de "na prática" para
+     * "no código", que é a diferença entre uma nota e uma garantia.
+     */
+    geminiUsable: !disabled && !!env.GEMINI_API_KEYS?.trim() && !!env.ASSISTANT_GEMINI_MODEL?.trim(),
     isProd: env.NODE_ENV === "production",
     disabled,
   };

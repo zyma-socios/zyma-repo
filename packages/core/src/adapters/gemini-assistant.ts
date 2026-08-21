@@ -3,6 +3,7 @@ import type {
   AssistantMessage,
   AssistantToolCall,
   AssistantTurn,
+  AssistantUsage,
   ToolDefinition,
 } from "@repo/contracts";
 import type { AssistantPort, AssistantTurnRequest } from "../ports/assistant";
@@ -26,9 +27,6 @@ import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
  */
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
-
-/** Chave gratuita, modelo barato — trocável por env como no `gemini-llm.ts`. */
-export const GEMINI_ASSISTANT_DEFAULT_MODEL = "gemini-2.0-flash";
 
 const DEFAULT_MAX_TOKENS = 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -69,6 +67,87 @@ interface GeminiResponse {
     promptTokenCount?: number;
     candidatesTokenCount?: number;
     cachedContentTokenCount?: number;
+    /**
+     * ☠️ B389 — O CAMPO QUE FALTAVA, E A PROCEDÊNCIA DELE, COM DATA.
+     *
+     * Não há SDK do Gemini neste projeto: a resposta é `JSON.parse` de `fetch`
+     * cru e esta forma é declarada À MÃO. Foi exatamente uma forma declarada de
+     * memória que criou a **B388** no adapter do scribe, e este arquivo era o
+     * gêmeo dela.
+     *
+     * **Medido na API real em 2026-08-20**, `gemini-3.5-flash`:
+     * `{"promptTokenCount":6,"candidatesTokenCount":1,"thoughtsTokenCount":111,"totalTokenCount":118}`
+     * — 6+1+111=118. É essa aritmética que PROVA que o raciocínio está FORA do
+     * `candidatesTokenCount`, em vez de acreditar na documentação.
+     */
+    thoughtsTokenCount?: number;
+  };
+}
+
+/**
+ * O `usageMetadata` do Gemini → `AssistantUsage` (B389).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A POLARIDADE É INVERTIDA ENTRE PROVEDORES — NÃO "UNIFORME" OS DOIS
+ *
+ * `outputTokens` significa **o total cobrado como saída** nos dois adapters do
+ * assistente, e eles chegam a esse mesmo significado fazendo coisas OPOSTAS:
+ *
+ *   · Gemini    — `candidatesTokenCount` **exclui** o raciocínio, que vem em
+ *                 `thoughtsTokenCount`. A soma dos dois é o que o Google cobra.
+ *                 Ler só o primeiro é dinheiro perdido: medido, 112 tokens
+ *                 cobrados e **1** registrado.
+ *   · Anthropic — `output_tokens` já é o total inclusivo e autoritativo para
+ *                 cobrança; o raciocínio está DENTRO dele. Somar de novo seria
+ *                 contar duas vezes.
+ *
+ * Quem "uniformizar" os dois reabre a B388 num lado ou cria contagem dupla no
+ * outro. A assimetria está escrita nos DOIS arquivos de propósito.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ COAGIR PARA NÚMERO NÃO É PARANOIA (B393, pago uma vez no `gemini-llm`)
+ *
+ * O mapeamento protobuf→JSON serializa inteiro largo como STRING, e o `as { … }`
+ * do TypeScript é apagado em runtime. Se `candidatesTokenCount` vier `"200"`:
+ *
+ *   ("200" ?? 0) + (111 ?? 0)  ===  "200111"   ← concatena
+ *   ("1000" ?? 0) - (0 ?? 0)   ===  1000       ← coage
+ *
+ * A assimetria é o veneno: a entrada usa SUBTRAÇÃO e sobrevive; a saída usa SOMA
+ * e vira lixo. E o erro é sempre PARA BAIXO — mede-se menos do que se paga.
+ */
+export function medidaDoAssistenteGemini(
+  model: string,
+  usageMetadata:
+    | {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        cachedContentTokenCount?: number;
+        thoughtsTokenCount?: number;
+      }
+    | undefined,
+): AssistantUsage {
+  const num = (v: number | undefined): number | undefined =>
+    v === undefined ? undefined : Number(v);
+  const prompt = num(usageMetadata?.promptTokenCount);
+  const candidatos = num(usageMetadata?.candidatesTokenCount);
+  const raciocinio = num(usageMetadata?.thoughtsTokenCount);
+  const cacheRead = num(usageMetadata?.cachedContentTokenCount);
+
+  return {
+    provider: "gemini",
+    model,
+    inputTokens: prompt ?? 0,
+    /* É a SOMA — ver a polaridade acima. `?? 0` nos dois porque modelo que não
+       pensa não reporta `thoughtsTokenCount`, e modelo que gastou tudo pensando
+       (MAX_TOKENS no raciocínio) pode não reportar `candidatesTokenCount`. */
+    outputTokens: (candidatos ?? 0) + (raciocinio ?? 0),
+    // O Gemini não cobra escrita de cache implícito; só reporta leitura.
+    cacheWriteTokens: 0,
+    cacheReadTokens: cacheRead ?? 0,
+    /* Ausente continua ausente: `undefined` é "o provedor não disse", e `0` é
+       "disse que não pensou". Achatá-los aqui apagaria a diferença. */
+    ...(raciocinio !== undefined ? { thinkingTokens: raciocinio } : {}),
   };
 }
 
@@ -89,7 +168,35 @@ export class GeminiAssistantAdapter implements AssistantPort {
         "GeminiAssistantAdapter: nenhuma chave de API (opções ou GEMINI_API_KEYS).",
       );
     }
-    this.model = options.model ?? process.env.ASSISTANT_GEMINI_MODEL ?? GEMINI_ASSISTANT_DEFAULT_MODEL;
+    /*
+     * ☠️ O DEFAULT SAIU, E NÃO FOI TROCADO POR OUTRO (decisão do dono, 20/08).
+     *
+     * Era `gemini-2.0-flash`, e ele estava MORTO: **404 no `generateContent`**,
+     * medido por chamada real em 20/08/2026 — o mesmo modelo aposentado que
+     * derrubou o scribe no mesmo dia. Um default que dá 404 é pior que default
+     * nenhum: faz o adapter parecer configurado e falhar só na rede.
+     *
+     * ⚠️ NÃO foi substituído por um modelo vivo, de propósito: escolher modelo é
+     * escolher CUSTO (a B391 mediu 11,7× entre tiers), e essa escolha é do dono,
+     * por env — e **nunca alias móvel**, decisão já tomada e já recusada.
+     *
+     * ⛔ E POR QUE ISTO NÃO DERRUBA O PRODUTO: `buildAssistant` promete no
+     * docblock dele que **nada ali lança** — recusa é estado de PRODUTO, e a rota
+     * traduz cada `reason` num texto próprio. Se este construtor fosse a única
+     * guarda, faltar a env viraria 500 onde hoje há 503. Por isso a guarda de
+     * verdade está ANTES, em `assistantEnvFlags`: sem `ASSISTANT_GEMINI_MODEL` o
+     * Gemini não é `usable` e **nem entra na ordem** (D128), e a fila cai para o
+     * próximo provedor. Este `throw` é defesa em profundidade, para quem
+     * construir o adapter direto.
+     */
+    const modelo = options.model ?? process.env.ASSISTANT_GEMINI_MODEL?.trim();
+    if (!modelo) {
+      throw new AssistantError(
+        "unconfigured",
+        "GeminiAssistantAdapter: ASSISTANT_GEMINI_MODEL ausente (o default `gemini-2.0-flash` foi removido — 404 medido em 20/08/2026).",
+      );
+    }
+    this.model = modelo;
     this.maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetch ?? fetch;
@@ -201,15 +308,7 @@ export class GeminiAssistantAdapter implements AssistantPort {
       toolCalls,
       stopReason:
         toolCalls.length > 0 ? "tool_use" : finish === "MAX_TOKENS" ? "max_tokens" : "end",
-      usage: {
-        provider: "gemini",
-        model: this.model,
-        inputTokens: json.usageMetadata?.promptTokenCount ?? 0,
-        outputTokens: json.usageMetadata?.candidatesTokenCount ?? 0,
-        // O Gemini não cobra escrita de cache implícito; só reporta leitura.
-        cacheWriteTokens: 0,
-        cacheReadTokens: json.usageMetadata?.cachedContentTokenCount ?? 0,
-      },
+      usage: medidaDoAssistenteGemini(this.model, json.usageMetadata),
     };
   }
 }

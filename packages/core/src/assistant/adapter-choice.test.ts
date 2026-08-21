@@ -58,6 +58,11 @@ describe("ASSISTANT_DISABLED — o kill-switch (D113)", () => {
     const flags = assistantEnvFlags({
       ANTHROPIC_API_KEY: "sk-ant-teste",
       GEMINI_API_KEYS: "chave-teste",
+      /* ⚠️ Desde 20/08/2026 a chave NÃO basta para o Gemini ser utilizável: o
+         modelo também é obrigatório, porque o default morreu (404 medido) e a
+         guarda mora aqui para que faltar env vire recusa de PRODUTO em vez de
+         500 no construtor. Ver B389 e o comentário em `assistantEnvFlags`. */
+      ASSISTANT_GEMINI_MODEL: "gemini-3.5-flash",
     } as NodeJS.ProcessEnv);
     expect(flags.anthropicUsable).toBe(true);
     expect(flags.geminiUsable).toBe(true);
@@ -213,5 +218,69 @@ describe("🔴 o DeepSeek fica FORA do assistente (D129)", () => {
 
   it("o conjunto de provedores possíveis tem exatamente gemini, anthropic e stub @spec:AC-1.2.7", () => {
     expect(new Set(ASSISTANT_ADAPTER_VALUES)).toEqual(new Set(["gemini", "anthropic", "stub"]));
+  });
+});
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B389 — O GEMINI SÓ É UTILIZÁVEL COM CHAVE **E** MODELO
+ *
+ * ☠️ POR QUE ESTA GUARDA EXISTE, e por que ela mora em `assistantEnvFlags` e não
+ * no construtor: o default `gemini-2.0-flash` foi REMOVIDO em 20/08/2026 porque
+ * estava morto — 404 no `generateContent`, medido por chamada real. Sem a
+ * guarda, faltar `ASSISTANT_GEMINI_MODEL` poria o Gemini na CABEÇA da fila e o
+ * construtor lançaria; `buildAssistant` promete no docblock que **nada ali
+ * lança**, então isso viraria 500 exatamente onde o produto tem um 503 com texto
+ * próprio.
+ *
+ * ⚠️ Não é regra nova: o `ENVS-POR-APP.md` já dizia "provedor não utilizável
+ * nunca entra na ordem" (D128) e já registrava a env como "obrigatória na
+ * prática". Isto move a obrigação de *na prática* para *no código*.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("B389 — ASSISTANT_GEMINI_MODEL faz parte de ser utilizável", () => {
+  it("chave SEM modelo: o Gemini não é utilizável e NÃO entra na ordem", () => {
+    const flags = assistantEnvFlags({
+      GEMINI_API_KEYS: "chave-teste",
+      ANTHROPIC_API_KEY: "sk-ant-teste",
+    } as NodeJS.ProcessEnv);
+
+    expect(flags.geminiUsable).toBe(false);
+    /* E a consequência que interessa: a fila cai para o próximo provedor em vez
+       de estourar. É isto que mantém a recusa como estado de PRODUTO. */
+    const escolha = resolveAssistantChoice({ ...flags, isProd: true });
+    expect(escolha).toEqual({ order: ["anthropic"] });
+  });
+
+  it("modelo SEM chave também não basta — a guarda é conjunção, não substituição", () => {
+    /*
+     * O par que impede o conserto de virar troca: se alguém trocar `&&` por
+     * `||`, ou passar a exigir só o modelo, este caso reprova.
+     */
+    const flags = assistantEnvFlags({
+      ASSISTANT_GEMINI_MODEL: "gemini-3.5-flash",
+    } as NodeJS.ProcessEnv);
+    expect(flags.geminiUsable).toBe(false);
+  });
+
+  it("com os DOIS, volta a ser utilizável", () => {
+    const flags = assistantEnvFlags({
+      GEMINI_API_KEYS: "chave-teste",
+      ASSISTANT_GEMINI_MODEL: "gemini-3.5-flash",
+    } as NodeJS.ProcessEnv);
+    expect(flags.geminiUsable).toBe(true);
+  });
+
+  it("modelo só com espaços é ausente — `trim` não é enfeite", () => {
+    /*
+     * ⚠️ Irmão do B380 e da armadilha do `vi.stubEnv(nome, "")` registrada no
+     * AGENTS.md: string vazia (ou só espaço) NÃO é nullish, e sem o `trim` ela
+     * passaria por env presente.
+     */
+    const flags = assistantEnvFlags({
+      GEMINI_API_KEYS: "chave-teste",
+      ASSISTANT_GEMINI_MODEL: "   ",
+    } as NodeJS.ProcessEnv);
+    expect(flags.geminiUsable).toBe(false);
   });
 });

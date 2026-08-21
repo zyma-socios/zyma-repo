@@ -132,9 +132,31 @@ export class AnthropicAssistantAdapter implements AssistantPort {
         provider: "anthropic",
         model: this.model,
         inputTokens: message.usage.input_tokens,
+        /*
+         * ☠️ NÃO SOMAR NADA AQUI — a polaridade é OPOSTA à do Gemini (B389).
+         *
+         * `output_tokens` da Anthropic já é o total INCLUSIVO e autoritativo
+         * para cobrança: o raciocínio está DENTRO dele. O `.d.ts` instalado
+         * (`@anthropic-ai/sdk@0.104.2`, `resources/messages/messages.d.ts`,
+         * `OutputTokensDetails`) diz literalmente que
+         * `output_tokens - thinking_tokens` aproxima a saída não-raciocínio.
+         * No `gemini-assistant.ts` é preciso SOMAR; aqui, somar contaria duas
+         * vezes. Os dois arquivos chegam ao mesmo significado por caminhos
+         * inversos, e isso está escrito nos dois de propósito.
+         */
         outputTokens: message.usage.output_tokens,
         cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0,
         cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+        /*
+         * O que faltava deste lado é só a DISCRIMINAÇÃO, não o custo (B389): sem
+         * ela o relatório do assistente ficaria MEIO CEGO — respondendo "quanto
+         * custou" e não "quanto disso foi pensamento", que é a pergunta que
+         * decide trocar de modelo. `output_tokens_details` é nulável no SDK;
+         * ausente continua ausente, e não vira zero.
+         */
+        ...(message.usage.output_tokens_details
+          ? { thinkingTokens: message.usage.output_tokens_details.thinking_tokens }
+          : {}),
       },
     };
   }

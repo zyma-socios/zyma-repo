@@ -62,7 +62,7 @@ export {
 } from "./anthropic-assistant";
 export {
   GeminiAssistantAdapter,
-  GEMINI_ASSISTANT_DEFAULT_MODEL,
+
   toGeminiContents,
   toGeminiFunctionDeclaration,
   toGeminiToolSchema,

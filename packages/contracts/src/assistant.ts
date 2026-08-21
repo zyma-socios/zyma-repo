@@ -76,9 +76,30 @@ export interface AssistantUsage {
   /** O id exato enviado ao provedor, não o apelido do adapter. */
   readonly model: string;
   readonly inputTokens: number;
+  /**
+   * ⚠️ O TOTAL COBRADO COMO SAÍDA — nos dois provedores, por caminhos OPOSTOS
+   * (B388/B389). Anthropic: `output_tokens` já é o total inclusivo. Gemini:
+   * `candidatesTokenCount` **não** inclui o raciocínio, então é a SOMA dele com
+   * `thoughtsTokenCount`. Quem "uniformizar" os dois adapters reabre a perda num
+   * lado ou cria contagem dupla no outro.
+   */
   readonly outputTokens: number;
   readonly cacheWriteTokens: number;
   readonly cacheReadTokens: number;
+  /**
+   * Quantos dos `outputTokens` foram RACIOCÍNIO — SUBCONJUNTO, não parcela
+   * (B388, letra B do dono): já está dentro de `outputTokens` e **não entra no
+   * custo**. Somá-lo cobraria o raciocínio duas vezes.
+   *
+   * ☠️ ESTE CAMPO É O QUE FALTAVA PARA O ASSISTENTE MEDIR CERTO (B389). Sem ele,
+   * mexer só no `gemini-assistant.ts` não levava o valor até o sink: o
+   * assistente usa ESTE tipo, e não o `TokensDaChamada` que a B388 alterou — é o
+   * passo que passa batido em quem olha só o adapter.
+   *
+   * Opcional porque provedor que não reporta raciocínio não deve ser forçado a
+   * inventar zero: ausente é "não disse", `0` é "disse que não pensou".
+   */
+  readonly thinkingTokens?: number;
 }
 
 /** Por que o modelo parou. `tool_use` = há `toolCalls` para o laço resolver. */

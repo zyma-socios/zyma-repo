@@ -7,8 +7,18 @@ import {
   type AssistantMessage,
 } from "@repo/contracts";
 import { AssistantError } from "../errors";
+
+/**
+ * O modelo usado pelos casos deste arquivo.
+ *
+ * ⚠️ NÃO é o "padrão de produção" — desde 20/08/2026 não existe padrão: o
+ * `gemini-2.0-flash` foi REMOVIDO por estar morto (404 medido) e
+ * `ASSISTANT_GEMINI_MODEL` passou a ser obrigatória. Fixar aqui um valor de
+ * teste é o certo: se algum dia voltar a existir default, estes casos continuam
+ * medindo o que existem para medir, e não o default.
+ */
+const MODELO_DO_TESTE = "gemini-3.5-flash";
 import {
-  GEMINI_ASSISTANT_DEFAULT_MODEL,
   GeminiAssistantAdapter,
   toGeminiContents,
   toGeminiFunctionDeclaration,
@@ -43,6 +53,10 @@ function turno(parts: unknown[], finishReason = "STOP") {
 function comFetch(...respostas: Response[]) {
   const fetchSpy = vi.fn(async () => respostas.shift() ?? resposta(turno([{ text: "fim" }])));
   const adapter = new GeminiAssistantAdapter({
+    /* O default `gemini-2.0-flash` SAIU (404 medido, 20/08/2026): o modelo passou
+       a ser obrigatório. O valor aqui é do TESTE, não uma afirmação sobre o
+       padrão de produção — que agora não existe, e é por env. */
+    model: MODELO_DO_TESTE,
     apiKeys: ["chave-teste"],
     fetch: fetchSpy as unknown as typeof fetch,
   });
@@ -67,6 +81,7 @@ function comFetchQueNuncaResponde(timeoutMs: number) {
       }),
   );
   const adapter = new GeminiAssistantAdapter({
+    model: MODELO_DO_TESTE,
     apiKeys: ["chave-teste"],
     // O NÚMERO é do teste, não uma asserção sobre o default de produção.
     timeoutMs,
@@ -317,7 +332,7 @@ describe("consumo medido por chamada", () => {
     const t = await adapter.converse({ system: "p", messages: MENSAGENS, tools: TOOLS });
     expect(t.usage).toEqual({
       provider: "gemini",
-      model: GEMINI_ASSISTANT_DEFAULT_MODEL,
+      model: MODELO_DO_TESTE,
       inputTokens: 120,
       outputTokens: 30,
       cacheWriteTokens: 0,
