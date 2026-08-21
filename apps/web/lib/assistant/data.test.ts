@@ -222,15 +222,65 @@ describe("camada de leitura do assistente", () => {
     expect(consultas[0]?.pacienteId).toBe("p1");
   });
 
-  it("a busca e a ficha CONTINUAM com o nome completo", async () => {
-    /* A minimização é por CONTEXTO, não por campo: aqui a pessoa perguntou por
-       alguém específico, e um resultado de busca sem sobrenome não serve para
-       escolher entre homônimos — que é exatamente para o que a busca existe. */
+  it("☠️ a busca e a ficha TAMBÉM devolvem só o primeiro nome (D132)", async () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ⚠️ ESTE CASO AFIRMAVA O CONTRÁRIO ATÉ 21/08/2026, e a razão de antes
+     * estava escrita: "a pessoa perguntou por alguém específico, e um resultado
+     * de busca sem sobrenome não serve para escolher entre homônimos".
+     *
+     * A D132 reverteu por um motivo que a razão antiga não cobria: com a
+     * minimização valendo só para a agenda, a exposição do nome passava a
+     * depender de QUAL ferramenta o modelo escolhesse para responder. A mesma
+     * pergunta mandava `Maria` ou `Maria Aparecida Silva` conforme um sorteio
+     * que ninguém controla nem observa.
+     *
+     * ☠️ O CUSTO CONTINUA REAL, e está aceito, não resolvido: com homônimos, o
+     * resultado da busca fica textualmente idêntico. Quem desambigua agora é o
+     * `pacienteId` mais as contagens e datas da ficha. Se um dia isto voltar a
+     * doer na prática, a saída NÃO é devolver o sobrenome caladamente — é
+     * reabrir a D132.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
     const achados = await data.buscarPacientes(ctx, { termo: "maria", incluirArquivados: null });
-    expect(achados[0]?.nome).toBe("Maria Aparecida Silva");
+    expect(achados[0]?.nome).toBe("Maria");
+    expect(
+      JSON.stringify(achados),
+      "o sobrenome atravessou a busca",
+    ).not.toContain("Aparecida");
+    expect(JSON.stringify(achados)).not.toContain("Silva");
+    /* O id sobrevive: é ele que liga o resultado à ficha, sob o mesmo `can()`. */
+    expect(achados[0]?.id).toBe("p1");
 
     const ficha = await data.lerFichaDoPaciente(ctx, { pacienteId: "p1" });
-    expect(ficha?.nome).toBe("Maria Aparecida Silva");
+    expect(ficha?.nome).toBe("Maria");
+    expect(JSON.stringify(ficha)).not.toContain("Aparecida");
+    expect(JSON.stringify(ficha)).not.toContain("Silva");
+  });
+
+  it("☠️ NENHUMA ferramenta devolve sobrenome — é a trava que não envelhece (D132)", async () => {
+    /*
+     * O caso anterior nomeia duas ferramentas; este varre o conjunto. A D132 diz
+     * "nenhuma ferramenta entrega nome completo ao provedor", e uma trava que
+     * cite ferramentas por nome cobre as de hoje e aprova em silêncio a
+     * DÉCIMA-PRIMEIRA que alguém acrescentar amanhã.
+     *
+     * ⚠️ A varredura é por SOBRENOME conhecido da fixture, não por "tem espaço":
+     * o teste precisa reprovar quando o sobrenome vaza, e não quando um campo
+     * qualquer contém espaço — que é quase todo campo de texto.
+     */
+    const saidas = JSON.stringify([
+      await data.lerResumoDaAgenda(ctx, {
+        de: "2026-08-21",
+        ate: "2026-08-21",
+        profissionalId: null,
+      }),
+      await data.buscarPacientes(ctx, { termo: "maria", incluirArquivados: null }),
+      await data.lerFichaDoPaciente(ctx, { pacienteId: "p1" }),
+    ]);
+    expect(saidas).toContain("Maria");
+    expect(saidas, "sobrenome vazou por alguma ferramenta").not.toContain("Aparecida");
+    expect(saidas).not.toContain("Silva");
   });
 
   it("a ficha traz CONTAGEM de prontuário, não o texto", async () => {

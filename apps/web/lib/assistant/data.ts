@@ -71,8 +71,28 @@ export interface ContextoDeLeitura {
  * `buscar_paciente` É o nome que ele digitou.
  *
  * O que sobra de ganho REAL é mandar menos: uma pergunta como "quantos pacientes
- * amanhã?" não precisa de nenhum sobrenome, e hoje levava o nome completo de
+ * amanhã?" não precisa de nenhum sobrenome, e antes levava o nome completo de
  * toda a agenda do intervalo.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ☠️ VALE PARA TODAS AS FERRAMENTAS DESDE 21/08/2026 (D132), busca e ficha
+ * inclusive — e a versão anterior deste arquivo dizia o contrário, com razão
+ * escrita. Vale saber por que a decisão virou:
+ *
+ * A minimização parcial deixava a fronteira dependendo de QUAL ferramenta o
+ * modelo escolhesse. A mesma pergunta do usuário mandava `Maria` se fosse
+ * respondida pela agenda e `Maria Aparecida da Silva` se fosse pela busca —
+ * quer dizer, a exposição do dado passava a ser decidida por um sorteio que
+ * ninguém controla nem observa. Fronteira que varia conforme o caminho não é
+ * fronteira.
+ *
+ * ⚠️ O CUSTO FOI DECLARADO E ACEITO PELO DONO, e não é pequeno: `buscarPacientes`
+ * devolve até 20 linhas, e com homônimos elas ficam textualmente idênticas
+ * (`Maria`, `Maria`, `Maria`). Desambiguar passa a depender do `pacienteId` e da
+ * `ficha_do_paciente`, que traz `totalDeEncontros`, `ultimoEncontro` e
+ * `proximoEncontro` — separam homônimos sem sobrenome. Quem for "consertar" a
+ * busca devolvendo o nome completo de novo está desfazendo a D132, não
+ * corrigindo um esquecimento.
  *
  * ⚠️ ISTO NÃO RESPONDE O `P13`. A pergunta de contrato com o provedor e de aviso
  * ao titular continua aberta, e é dela que depende o go-live. Quem ler este
@@ -158,6 +178,7 @@ export async function lerResumoDaAgenda(
 
 export interface PacienteResumido {
   readonly id: string;
+  /** PRIMEIRO nome apenas — ver `primeiroNome` e a D132. */
   readonly nome: string;
   readonly arquivado: boolean;
   readonly href: string;
@@ -185,7 +206,8 @@ export async function buscarPacientes(
 
     return achados.map((p) => ({
       id: p.id,
-      nome: p.name,
+      // PRIMEIRO nome apenas (D132) — ver `primeiroNome` para o custo aceito.
+      nome: primeiroNome(p.name),
       arquivado: p.archived,
       href: `/pacientes/${p.id}`,
     }));
@@ -194,6 +216,7 @@ export async function buscarPacientes(
 
 export interface FichaDoPaciente {
   readonly id: string;
+  /** PRIMEIRO nome apenas — ver `primeiroNome` e a D132. */
   readonly nome: string;
   readonly arquivado: boolean;
   readonly totalDeEncontros: number;
@@ -247,7 +270,9 @@ export async function lerFichaDoPaciente(
 
     return {
       id: paciente.id,
-      nome: paciente.name,
+      // PRIMEIRO nome apenas (D132). As contagens e datas abaixo são o que
+      // separa homônimos agora que o sobrenome não sai.
+      nome: primeiroNome(paciente.name),
       arquivado: paciente.archived,
       totalDeEncontros: total,
       ultimoEncontro: ultimo?.startsAt.toISOString() ?? null,
