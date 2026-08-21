@@ -1,0 +1,109 @@
+import {
+  PUBLIC_TOOL_RESOURCE,
+  can,
+  findAssistantTool,
+  type Resource,
+  type ToolDefinition,
+} from "@repo/contracts";
+
+/**
+ * O contrato dos executores de ferramenta e o gate duplo da D102.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE O `can()` MORA NA FÁBRICA, E NÃO DENTRO DE CADA EXECUTOR
+ *
+ * A D102 exige DUAS checagens com papéis diferentes: o catálogo é FILTRADO
+ * antes de virar payload (economia e UX: a secretária não paga token por uma
+ * ferramenta que não pode usar, e modelo que não vê a ferramenta não a
+ * alucina), e o executor CHECA de novo ao rodar (segurança: o payload do modelo
+ * é dado, não autoridade).
+ *
+ * A segunda checagem é a que se esquece. Dez executores, dez oportunidades de
+ * escrever o `if` errado ou de não escrevê-lo. Aqui ela é estrutural: não
+ * existe caminho para registrar um executor sem passar por `definirExecutor`, e
+ * o `can()` acontece ANTES de o handler ser chamado. Um executor novo nasce com
+ * o gate, mesmo que quem o escreveu nunca tenha lido a D102.
+ *
+ * ⚠️ A checagem NÃO consulta a lista que foi enviada ao modelo. Ela refaz o
+ * `can()` com o papel da sessão — se um dia a filtragem tiver um bug, ou se o
+ * histórico da conversa carregar uma chamada de quando o papel do usuário era
+ * outro, o executor recusa sozinho.
+ */
+
+/** Quem está perguntando. Vem da sessão já validada, nunca do payload. */
+export interface ContextoDaFerramenta {
+  readonly tenantId: string;
+  readonly userId: string;
+  /** `member.role` cru (CSV, ex. "ADMIN,MEDICO") — a entrada do `can()`. */
+  readonly memberRole: string;
+}
+
+/**
+ * Por que a ferramenta não devolveu dado.
+ *
+ * ⚠️ `forbidden` e `not_found` NÃO são intercambiáveis, e a diferença é de
+ * segurança: responder "sem permissão" para um id de outro tenant CONFIRMA que
+ * o registro existe. Quando o papel não alcança o recurso, é `forbidden`;
+ * quando o registro não aparece sob o RLS de quem perguntou, é `not_found`,
+ * exatamente como se ele não existisse.
+ */
+export type MotivoDeRecusa = "forbidden" | "not_found" | "invalid_args" | "failed";
+
+export type ResultadoDeFerramenta =
+  | { readonly ok: true; readonly dados: unknown }
+  | { readonly ok: false; readonly reason: MotivoDeRecusa; readonly mensagem?: string };
+
+export interface ExecutorRegistrado {
+  readonly definicao: ToolDefinition;
+  executar(
+    ctx: ContextoDaFerramenta,
+    argumentos: unknown,
+  ): Promise<ResultadoDeFerramenta>;
+}
+
+/** O papel alcança esta ferramenta? Ferramenta pública alcança todo mundo. */
+export function papelAlcanca(memberRole: string, definicao: ToolDefinition): boolean {
+  if (definicao.resource === PUBLIC_TOOL_RESOURCE) return true;
+  // O par vem do catálogo, que o compilador já validou contra a matriz.
+  return can(memberRole, definicao.resource as Resource, definicao.action as never);
+}
+
+/**
+ * Declara um executor com validação de argumento e `can()` já embutidos.
+ *
+ * A definição sai do CATÁLOGO pelo nome: `resource`, `action` e o schema de
+ * entrada não se redigitam aqui. Redigitá-los abriria a porta para uma
+ * ferramenta cujo gate aponta para um par diferente do que o catálogo declara,
+ * que é um furo impossível de ver lendo qualquer um dos dois arquivos sozinho.
+ */
+export function definirExecutor<T>(
+  nome: string,
+  handler: (ctx: ContextoDaFerramenta, argumentos: T) => Promise<ResultadoDeFerramenta>,
+): ExecutorRegistrado {
+  const definicao = findAssistantTool(nome);
+  if (!definicao) {
+    // Erro de programação, não de runtime do usuário: o nome não está no catálogo.
+    throw new Error(`ferramenta "${nome}" não existe no catálogo de @repo/contracts`);
+  }
+
+  return {
+    definicao,
+    async executar(ctx, argumentos) {
+      /* 1. O GATE (D102). Antes da validação de argumento de propósito: quem
+         não alcança a ferramenta não merece nem a mensagem de erro de schema,
+         que já conta o formato do que existe do outro lado. */
+      if (!papelAlcanca(ctx.memberRole, definicao)) {
+        return { ok: false, reason: "forbidden" };
+      }
+
+      /* 2. REVALIDAÇÃO DO ARGUMENTO. O modelo devolve JSON livre; o mesmo
+         schema que virou JSON Schema no payload confere a volta. */
+      const conferido = definicao.input.safeParse(argumentos);
+      if (!conferido.success) {
+        return { ok: false, reason: "invalid_args", mensagem: "argumentos inválidos" };
+      }
+
+      return handler(ctx, conferido.data as T);
+    },
+  };
+}

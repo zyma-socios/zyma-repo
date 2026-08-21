@@ -92,8 +92,16 @@ describe("reportarConsumo", () => {
     const sink: UsageSinkPort = { record: () => Promise.reject(new Error("insert recusado")) };
 
     await expect(reportarConsumo(sink, consumo)).resolves.toBeUndefined();
+    /*
+     * ⚠️ UMA linha, não duas. O sprint 3 trouxe o CONTADOR DE PERDAS e a
+     * gravação recusada passou a ser contada por ele, que emite este mesmo
+     * `error` com os mesmos campos mais o `tipo`. A mensagem mudou de
+     * "falha ao gravar consumo de IA" para o nome do evento de perda; o que o
+     * critério exige (a falha fica VISÍVEL sem `onErro`) continua valendo, e
+     * agora ela é ALERTÁVEL por um nome estável.
+     */
     expect(erro).toHaveBeenCalledTimes(1);
-    expect(String(erro.mock.calls[0]?.[0])).toContain("falha ao gravar consumo de IA");
+    expect(String(erro.mock.calls[0]?.[0])).toContain("linha_nao_gravada");
   });
 
   /**

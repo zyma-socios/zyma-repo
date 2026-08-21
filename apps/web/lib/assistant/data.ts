@@ -1,0 +1,477 @@
+import "server-only";
+import { withTenant } from "@repo/db";
+import { zonedDayRange, zonedDayRangeAt, zonedMonthRange } from "@repo/core";
+import { getAiQuota, getImportsQuota } from "@/lib/ai-quota";
+import { entitlementLimit } from "@/lib/entitlements";
+import { countMedicoSeats } from "@/lib/billing";
+import {
+  CLINICAL_ACCESS_METADATA_ONLY,
+  countDrafts,
+  countEntries,
+  readDrafts,
+} from "@/lib/clinical-access";
+
+/**
+ * As LEITURAS que as ferramentas do assistente servem (D101).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ POR QUE ESTA CAMADA EXISTE, E O QUE ELA DEVE À D101
+ *
+ * A D101 manda a ferramenta ser invólucro fino sobre "a server action / serviço
+ * que a interface já usa", porque a action carrega cinco coisas que ninguém
+ * quer reimplementar: `requireAppContext`, o `can()`, a validação Zod, o RLS
+ * por tenant e o `AuditLog`.
+ *
+ * ☠️ ACONTECE QUE, PARA LEITURA, ESSAS ACTIONS NÃO EXISTEM. No App Router as
+ * telas leem dentro do próprio server component (`app/(app)/agenda/page.tsx`
+ * abre `withTenant` na página), e não há função compartilhada para a ferramenta
+ * chamar. Ler ao pé da letra ("onde a action não existe, a ferramenta não
+ * existe") deixaria o sprint 3 entregando UMA ferramenta em vez de dez, contra
+ * o próprio entregável dele.
+ *
+ * A saída foi esta camada de SERVIÇO, que é o outro termo que a D101 admite:
+ * um lugar só onde a leitura acontece, sempre por `withTenant` (RLS), sempre
+ * recebendo o tenant de quem já foi autenticado. As ferramentas ficam finas em
+ * `tools/` e não conhecem banco nenhum.
+ *
+ * ⚠️ FICA UMA DÍVIDA DECLARADA, e ela é de FIDELIDADE, não de segurança: as
+ * telas continuam com a query delas. Enquanto as duas existirem, uma mudança de
+ * regra precisa ser feita nos dois lugares. A pergunta de refatorar as telas
+ * para consumirem daqui está registrada como pergunta aberta do sprint.
+ *
+ * ⛔ NADA AQUI DEVOLVE CONTEÚDO CLÍNICO (D103, invariante 3). Metadado sim
+ * (existe, quando, de quem, quantos, em que estado); `transcript`,
+ * `structured`, texto de documento e `extraction`, nunca. Há teste estático de
+ * lista negra sobre os schemas de saída, e o `check-clinical-access.mjs`
+ * reprova o build de quem tentar ler conteúdo fora de `lib/clinical-access.ts`.
+ */
+
+/** O que toda leitura precisa saber. Vem de quem já autenticou (a rota/loop). */
+export interface ContextoDeLeitura {
+  readonly tenantId: string;
+  readonly userId: string;
+}
+
+/* ── Agenda ───────────────────────────────────────────────────────────── */
+
+export interface ConsultaResumida {
+  readonly id: string;
+  readonly paciente: string;
+  readonly inicio: string;
+  readonly status: string;
+  readonly tipo: string;
+  readonly profissionalId: string;
+  readonly href: string;
+}
+
+export async function lerResumoDaAgenda(
+  ctx: ContextoDeLeitura,
+  filtro: { de: string; ate: string; profissionalId: string | null },
+): Promise<ConsultaResumida[]> {
+  /*
+   * ☠️ O DIA É O DA CLÍNICA, NÃO O DO PROCESSO (B9). `startOfDay` do date-fns
+   * usa o fuso de quem roda, e a Vercel roda em UTC: a consulta das 21h de
+   * terça cairia fora do dia pedido, e o assistente responderia "não tem nada"
+   * com toda a confiança. O mesmo defeito já carimbou hora errada em documento
+   * assinado uma vez.
+   */
+  const inicio = zonedDayRange(filtro.de);
+  const fim = zonedDayRange(filtro.ate);
+  if (!inicio || !fim) return [];
+  const de = inicio.start;
+  const ate = fim.end;
+
+  return withTenant(ctx.tenantId, async (tx) => {
+    const consultas = await tx.appointment.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        startsAt: { gte: de, lte: ate },
+        ...(filtro.profissionalId ? { doctorId: filtro.profissionalId } : {}),
+      },
+      select: {
+        id: true,
+        startsAt: true,
+        status: true,
+        type: true,
+        doctorId: true,
+        patient: { select: { name: true } },
+      },
+      orderBy: { startsAt: "asc" },
+      // Teto de linha: o resultado vira TOKEN no prompt, e uma agenda de mês
+      // inteiro sem corte custaria mais que a resposta vale.
+      take: 100,
+    });
+
+    return consultas.map((c) => ({
+      id: c.id,
+      paciente: c.patient.name,
+      inicio: c.startsAt.toISOString(),
+      status: c.status,
+      tipo: c.type,
+      profissionalId: c.doctorId,
+      href: "/agenda",
+    }));
+  });
+}
+
+/* ── Pacientes ────────────────────────────────────────────────────────── */
+
+export interface PacienteResumido {
+  readonly id: string;
+  readonly nome: string;
+  readonly arquivado: boolean;
+  readonly href: string;
+}
+
+export async function buscarPacientes(
+  ctx: ContextoDeLeitura,
+  filtro: { termo: string; incluirArquivados: boolean | null },
+): Promise<PacienteResumido[]> {
+  return withTenant(ctx.tenantId, async (tx) => {
+    const achados = await tx.patient.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        ...(filtro.incluirArquivados ? {} : { archived: false }),
+        OR: [
+          { name: { contains: filtro.termo, mode: "insensitive" } },
+          { phone: { contains: filtro.termo } },
+          { cpf: { contains: filtro.termo } },
+        ],
+      },
+      select: { id: true, name: true, archived: true },
+      orderBy: { name: "asc" },
+      take: 20,
+    });
+
+    return achados.map((p) => ({
+      id: p.id,
+      nome: p.name,
+      arquivado: p.archived,
+      href: `/pacientes/${p.id}`,
+    }));
+  });
+}
+
+export interface FichaDoPaciente {
+  readonly id: string;
+  readonly nome: string;
+  readonly arquivado: boolean;
+  readonly totalDeEncontros: number;
+  readonly ultimoEncontro: string | null;
+  readonly proximoEncontro: string | null;
+  /** CONTAGEM de prontuários, nunca o texto deles (D103). */
+  readonly prontuariosAprovados: number;
+  readonly href: string;
+}
+
+/**
+ * A ficha de UM paciente. `null` quando não existe NESTE tenant.
+ *
+ * ☠️ O `null` é a resposta certa também para o id que existe em OUTRA clínica
+ * (AC-3.2.7). O RLS já não o devolve, e a ferramenta traduz isso para
+ * "não encontrei" em vez de "sem permissão": a segunda resposta CONFIRMA que
+ * o registro existe, que é o que não se pode revelar.
+ */
+export async function lerFichaDoPaciente(
+  ctx: ContextoDeLeitura,
+  filtro: { pacienteId: string },
+): Promise<FichaDoPaciente | null> {
+  return withTenant(ctx.tenantId, async (tx) => {
+    const paciente = await tx.patient.findFirst({
+      where: { id: filtro.pacienteId, tenantId: ctx.tenantId },
+      select: { id: true, name: true, archived: true },
+    });
+    if (!paciente) return null;
+
+    const agora = new Date();
+    const [total, ultimo, proximo, aprovados] = await Promise.all([
+      tx.appointment.count({ where: { tenantId: ctx.tenantId, patientId: paciente.id } }),
+      tx.appointment.findFirst({
+        where: { tenantId: ctx.tenantId, patientId: paciente.id, startsAt: { lt: agora } },
+        select: { startsAt: true },
+        orderBy: { startsAt: "desc" },
+      }),
+      tx.appointment.findFirst({
+        where: { tenantId: ctx.tenantId, patientId: paciente.id, startsAt: { gte: agora } },
+        select: { startsAt: true },
+        orderBy: { startsAt: "asc" },
+      }),
+      /* ProntuarioEntry não aponta para o paciente: ele aponta para o
+         rascunho, e o rascunho para o encontro. O caminho é esse, e é o mesmo
+         que a tela percorre. */
+      countEntries(tx, {
+        tenantId: ctx.tenantId,
+        draft: { appointment: { patientId: paciente.id } },
+      }),
+    ]);
+
+    return {
+      id: paciente.id,
+      nome: paciente.name,
+      arquivado: paciente.archived,
+      totalDeEncontros: total,
+      ultimoEncontro: ultimo?.startsAt.toISOString() ?? null,
+      proximoEncontro: proximo?.startsAt.toISOString() ?? null,
+      prontuariosAprovados: aprovados,
+      href: `/pacientes/${paciente.id}`,
+    };
+  });
+}
+
+/* ── Prontuário (metadado) ────────────────────────────────────────────── */
+
+export interface PendenciaDeRevisao {
+  readonly total: number;
+  readonly maisAntigo: string | null;
+  readonly href: string;
+}
+
+export async function lerPendenciasDeRevisao(
+  ctx: ContextoDeLeitura,
+): Promise<PendenciaDeRevisao> {
+  return withTenant(ctx.tenantId, async (tx) => {
+    /* `AGUARDANDO_REVISAO` é o estado do rascunho que já voltou da IA e espera
+       o humano. Não existe "PRONTO" no enum: o passo seguinte é `APROVADO`, e
+       é a aprovação que cria o prontuário. */
+    const where = { tenantId: ctx.tenantId, state: "AGUARDANDO_REVISAO" as const };
+
+    /*
+     * ⛔ `ProntuarioDraft` NÃO se lê direto (invariante 3). Os leitores de
+     * `lib/clinical-access.ts` são o ponto único, e `check-clinical-access.mjs`
+     * falha o BUILD de quem abrir outro.
+     *
+     * ⚠️ E o acesso é `CLINICAL_ACCESS_METADATA_ONLY` de propósito, não o do
+     * papel de quem perguntou: nenhuma ferramenta do assistente lê conteúdo,
+     * nem quando quem pergunta PODERIA lê-lo na tela (D103). Passar o acesso do
+     * papel faria o médico receber transcrição pela conversa, que é o segundo
+     * tratamento de dado de saúde que o consentimento do paciente não cobriu.
+     */
+    const [total, maisAntigos] = await Promise.all([
+      countDrafts(tx, where),
+      readDrafts(tx, CLINICAL_ACCESS_METADATA_ONLY, where, {
+        take: 1,
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+    return {
+      total,
+      maisAntigo: maisAntigos[0]?.createdAt.toISOString() ?? null,
+      href: "/encontros",
+    };
+  });
+}
+
+/* ── Financeiro ───────────────────────────────────────────────────────── */
+
+export interface ResumoFinanceiro {
+  readonly receitaCents: number;
+  readonly despesaCents: number;
+  readonly saldoCents: number;
+  readonly href: string;
+}
+
+/**
+ * Converte "2026-08" ou um intervalo em dois instantes, no fuso da CLÍNICA.
+ *
+ * ⚠️ Mês fechado em UTC erra a borda por três horas nos dois extremos: o
+ * recebimento do dia 1º às 00h30 local cairia no mês anterior, e o do dia 31 às
+ * 21h30 cairia no seguinte. Em relatório financeiro isso não quebra nada, só
+ * fecha o mês com o número errado (B9).
+ */
+function janela(periodo: string | { de: string; ate: string }): { de: Date; ate: Date } | null {
+  if (typeof periodo !== "string") {
+    const inicio = zonedDayRange(periodo.de);
+    const fim = zonedDayRange(periodo.ate);
+    return inicio && fim ? { de: inicio.start, ate: fim.end } : null;
+  }
+  const [ano, mes] = periodo.split("-").map(Number);
+  if (!ano || !mes) return null;
+  const faixa = zonedMonthRange(ano, mes);
+  return { de: faixa.start, ate: faixa.end };
+}
+
+export async function lerResumoFinanceiro(
+  ctx: ContextoDeLeitura,
+  filtro: { periodo: string | { de: string; ate: string } },
+): Promise<ResumoFinanceiro> {
+  const faixa = janela(filtro.periodo);
+  if (!faixa) return { receitaCents: 0, despesaCents: 0, saldoCents: 0, href: "/financeiro" };
+  const { de, ate } = faixa;
+  return withTenant(ctx.tenantId, async (tx) => {
+    const linhas = await tx.financeTransaction.groupBy({
+      by: ["type"],
+      where: {
+        tenantId: ctx.tenantId,
+        status: "REALIZADO",
+        competenceAt: { gte: de, lte: ate },
+      },
+      _sum: { amountCents: true },
+    });
+    const soma = (tipo: string) =>
+      linhas.find((l) => l.type === tipo)?._sum.amountCents ?? 0;
+    const receitaCents = soma("RECEITA");
+    const despesaCents = soma("DESPESA");
+    return {
+      receitaCents,
+      despesaCents,
+      saldoCents: receitaCents - despesaCents,
+      href: "/financeiro",
+    };
+  });
+}
+
+export interface MeuResumoFinanceiro {
+  readonly receitaCents: number;
+  readonly repasseCents: number;
+  readonly href: string;
+}
+
+export async function lerMeuResumoFinanceiro(
+  ctx: ContextoDeLeitura,
+  filtro: { periodo: string },
+): Promise<MeuResumoFinanceiro> {
+  const faixa = janela(filtro.periodo);
+  if (!faixa) return { receitaCents: 0, repasseCents: 0, href: "/financeiro" };
+  const { de, ate } = faixa;
+  return withTenant(ctx.tenantId, async (tx) => {
+    const linhas = await tx.financeTransaction.groupBy({
+      by: ["type"],
+      where: {
+        tenantId: ctx.tenantId,
+        status: "REALIZADO",
+        professionalId: ctx.userId,
+        competenceAt: { gte: de, lte: ate },
+      },
+      _sum: { amountCents: true },
+    });
+    const soma = (tipo: string) =>
+      linhas.find((l) => l.type === tipo)?._sum.amountCents ?? 0;
+    return {
+      receitaCents: soma("RECEITA"),
+      // O repasse do profissional é lançado como DESPESA da clínica.
+      repasseCents: soma("DESPESA"),
+      href: "/financeiro",
+    };
+  });
+}
+
+export interface ContaAVencer {
+  readonly id: string;
+  readonly descricao: string;
+  readonly valorCents: number;
+  readonly vence: string;
+  readonly href: string;
+}
+
+export async function lerContasAVencer(
+  ctx: ContextoDeLeitura,
+  filtro: { dias: number },
+): Promise<ContaAVencer[]> {
+  /*
+   * "Próximos N dias" conta em dias da CLÍNICA. O deslocamento é ancorado ao
+   * MEIO-DIA de propósito: somar N×24h a partir da meia-noite local cairia no
+   * dia anterior se algum dia da janela tivesse 25 horas.
+   */
+  const hoje = zonedDayRangeAt(new Date()).start;
+  const alvo = new Date(hoje.getTime() + filtro.dias * 86_400_000 + 12 * 3_600_000);
+  const limite = zonedDayRangeAt(alvo).end;
+  return withTenant(ctx.tenantId, async (tx) => {
+    const contas = await tx.financeTransaction.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        type: "DESPESA",
+        status: "PREVISTO",
+        dueDate: { gte: hoje, lte: limite },
+      },
+      select: { id: true, description: true, amountCents: true, dueDate: true },
+      orderBy: { dueDate: "asc" },
+      take: 50,
+    });
+    return contas.map((c) => ({
+      id: c.id,
+      descricao: c.description,
+      valorCents: c.amountCents,
+      vence: c.dueDate.toISOString(),
+      href: "/financeiro",
+    }));
+  });
+}
+
+/* ── Suporte ──────────────────────────────────────────────────────────── */
+
+export interface ChamadoResumido {
+  readonly id: string;
+  readonly assunto: string;
+  readonly categoria: string;
+  readonly status: string;
+  readonly ultimaMensagem: string;
+  readonly href: string;
+}
+
+export async function lerMeusChamados(
+  ctx: ContextoDeLeitura,
+  filtro: { apenasAbertos: boolean | null },
+): Promise<ChamadoResumido[]> {
+  return withTenant(ctx.tenantId, async (tx) => {
+    const chamados = await tx.supportTicket.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        openedByUserId: ctx.userId,
+        /* "Aberto" é tudo que ainda não FECHOU: ABERTO, EM_ANDAMENTO e
+           RESPONDIDO. Listar só `ABERTO` esconderia justamente o chamado que
+           acabou de ser respondido, que é o que a pessoa mais quer ver. */
+        ...(filtro.apenasAbertos ? { status: { not: "FECHADO" as const } } : {}),
+      },
+      select: {
+        id: true,
+        subject: true,
+        category: true,
+        status: true,
+        lastMessageAt: true,
+      },
+      orderBy: { lastMessageAt: "desc" },
+      take: 20,
+    });
+    return chamados.map((c) => ({
+      id: c.id,
+      assunto: c.subject,
+      categoria: c.category,
+      status: c.status,
+      ultimaMensagem: c.lastMessageAt.toISOString(),
+      href: `/suporte/${c.id}`,
+    }));
+  });
+}
+
+/* ── Plano ────────────────────────────────────────────────────────────── */
+
+export interface EstadoDoPlano {
+  readonly assentosUsados: number;
+  readonly assentosContratados: number | null;
+  readonly consultasComIa: { usadas: number; limite: number | null };
+  readonly importacoes: { usadas: number; limite: number | null };
+  readonly href: string;
+}
+
+/**
+ * O estado do plano, montado a partir dos serviços que a própria UI usa.
+ *
+ * ⚠️ Este é o caso em que a D101 se cumpre ao pé da letra: `getAiQuota`,
+ * `getImportsQuota`, `entitlementLimit` e `countMedicoSeats` já existiam e são
+ * exatamente o que a tela de Cobrança consulta.
+ */
+export async function lerEstadoDoPlano(ctx: ContextoDeLeitura): Promise<EstadoDoPlano> {
+  const [consultas, importacoes, assentos, contratados] = await Promise.all([
+    getAiQuota(ctx.tenantId),
+    getImportsQuota(ctx.tenantId),
+    countMedicoSeats(ctx.tenantId),
+    entitlementLimit(ctx.tenantId, "max_doctors"),
+  ]);
+  return {
+    assentosUsados: assentos,
+    assentosContratados: contratados,
+    consultasComIa: { usadas: consultas.used, limite: consultas.limit },
+    importacoes: { usadas: importacoes.used, limite: importacoes.limit },
+    href: "/ajustes/cobranca",
+  };
+}

@@ -80,16 +80,114 @@ export async function reportarConsumo(
       opcoes.onErro(erro);
       return;
     }
-    log.error("falha ao gravar consumo de IA — a chamada seguiu", erro, {
-      kind: consumo.kind,
-      provider: consumo.provider,
-      model: consumo.model,
-      period: consumo.period,
-      costMicros: consumo.costMicros,
-      inputTokens: consumo.inputTokens,
-      outputTokens: consumo.outputTokens,
-    });
+    /*
+     * A linha existia, estava certa, e a gravação recusou. Isto é PERDA, e o
+     * contador é quem a registra — ele emite o `log.error` com os mesmos campos
+     * que este bloco emitia antes, mais o `tipo` que a torna alertável.
+     */
+    contarPerda(
+      "linha_nao_gravada",
+      {
+        kind: consumo.kind,
+        provider: consumo.provider,
+        model: consumo.model,
+        period: consumo.period,
+        costMicros: consumo.costMicros,
+        inputTokens: consumo.inputTokens,
+        outputTokens: consumo.outputTokens,
+      },
+      erro,
+    );
   }
+}
+
+/* ── O contador de perdas (escopo acrescentado no fechamento do sprint 2) ─ */
+
+/**
+ * As duas perdas silenciosas da medição de IA.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ISTO EXISTE: O MODO DE FALHA MAIS CARO DESTE DESENHO NÃO FAZ BARULHO
+ *
+ * Se o provedor parar de mandar o bloco de uso numa atualização de API, o custo
+ * medido cai para perto de zero, **nada quebra, nenhum alerta dispara**, e o
+ * número que a D110 promete como base factual vira ficção otimista. O gate de
+ * falhas do sprint 2 mediu as duas metades (achados 🟡 F4/F5 e 🔵 N6):
+ *
+ * | Caso | Antes | Agora |
+ * |---|---|---|
+ * | `usageMetadata` presente e VAZIO | avisava (`warn`) | conta e avisa |
+ * | `usageMetadata` AUSENTE | **silêncio total** | conta e avisa |
+ * | INSERT revogado / banco fora | logava a linha | conta e avisa |
+ *
+ * ⚠️ A DEFESA ESTAVA NO LUGAR MENOS PROVÁVEL. O caminho que não avisava nada era
+ * justamente "o provedor parou de mandar o bloco", que é o modo de falha
+ * realista de uma atualização de API; o que avisava era o bloco presente e
+ * vazio, que é o caso raro.
+ *
+ * ⚠️ LIMITE DECLARADO, E ELE É REAL: o contador é DE PROCESSO. Em serverless
+ * cada instância tem o seu, e ninguém soma os de todas. Ele não é um painel —
+ * é o que torna a perda ALERTÁVEL, porque toda perda passa a emitir `log.error`
+ * com nome de evento estável em vez de sumir. Somar de verdade é trabalho de
+ * quem tiver o painel de custo na frente (sprint 7), e o caminho é a linha de
+ * log, não esta variável.
+ */
+export type TipoDePerda =
+  /** A chamada aconteceu e o provedor não disse quanto custou. */
+  | "chamada_nao_medida"
+  /** A linha existia, estava certa, e a gravação recusou. */
+  | "linha_nao_gravada";
+
+export interface PerdasDeMedicao {
+  readonly chamada_nao_medida: number;
+  readonly linha_nao_gravada: number;
+}
+
+const perdas: { chamada_nao_medida: number; linha_nao_gravada: number } = {
+  chamada_nao_medida: 0,
+  linha_nao_gravada: 0,
+};
+
+/**
+ * Registra uma perda: incrementa E faz barulho.
+ *
+ * ⚠️ `log.error`, não `warn`. A perda de medição não é um aviso de rotina: ela
+ * corrompe uma série histórica APPEND-ONLY (D111, mais o muro de UPDATE/DELETE
+ * da B385), e linha que não entrou não se corrige depois, só se explica.
+ */
+export function contarPerda(
+  tipo: TipoDePerda,
+  contexto: Record<string, unknown>,
+  erro?: unknown,
+): void {
+  perdas[tipo] += 1;
+  /*
+   * ⚠️ UM EVENTO, UMA LINHA. O contador é o ÚNICO log da perda: quem chama não
+   * loga por fora. Dois registros do mesmo fato inflam qualquer contagem feita
+   * em cima do log e fazem um alerta disparar em dobro, que é o caminho curto
+   * para o alerta ser desligado.
+   *
+   * ⚠️ O `contexto` vai inteiro para o log de propósito: são os campos que
+   * permitem reconstruir a linha À MÃO a partir da fatura do provedor. Perder
+   * o custo e as contagens aqui transformaria "sei o que perdi" em "sei que
+   * perdi alguma coisa".
+   */
+  log.error(`perda de medicao de IA: ${tipo}`, erro, {
+    tipo,
+    ocorrencias: perdas[tipo],
+    ...contexto,
+  });
+}
+
+/** Quantas perdas este processo viu. Leitura, para teste e para diagnóstico. */
+export function lerPerdas(): PerdasDeMedicao {
+  return { ...perdas };
+}
+
+/** Zera o contador. Existe para teste; produção nunca chama. */
+export function zerarPerdas(): void {
+  perdas.chamada_nao_medida = 0;
+  perdas.linha_nao_gravada = 0;
 }
 
 /* ── O contexto de chamada (feature 2.3) ──────────────────────────────── */
@@ -194,7 +292,7 @@ export async function reportarChamadaDeIa(
 ): Promise<void> {
   if (!contexto?.sink) return;
   if (!temContagem(medida)) {
-    log.warn("chamada de IA sem contagem de tokens — nada gravado", {
+    contarPerda("chamada_nao_medida", {
       kind: contexto.kind,
       provider: medida.provider,
       model: medida.model,

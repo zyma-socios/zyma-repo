@@ -62,6 +62,9 @@ export * from "./scribe/failure-message";
 export * from "./assistant/adapter-choice";
 export * from "./assistant/build";
 export { serializeToolResult, validateToolCall } from "./assistant/tool-call";
+// O pacote de conhecimento (D106) e o prefixo congelado do prompt (D107/D125)
+export * from "./assistant/knowledge/index";
+export * from "./assistant/system-prompt";
 // Nível do microfone (medidor de gravação — B13)
 export * from "./scribe/mic-level";
 

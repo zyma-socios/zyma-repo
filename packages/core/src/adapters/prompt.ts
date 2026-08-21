@@ -1,5 +1,6 @@
 import type { LLMStructureRequest, StructuredProntuario } from "@repo/contracts";
 import {
+  contarPerda,
   reportarChamadaDeIa,
   type AiCallContext,
   type MedidaDaChamada,
@@ -152,7 +153,28 @@ export async function recordLlmUsage(info: {
   console.info(
     `[llm:usage] provider=${info.provider} model=${info.model} kind=${info.kind} tokens=${info.tokens ?? "?"}`,
   );
-  if (!info.usage || !info.detalhe) return;
+  /* Sem contexto de consumo = ninguém pediu para medir. Caminho legítimo e
+     antigo (AC-2.3.3): todo adapter construído sem contexto segue como era. */
+  if (!info.usage) return;
+
+  /*
+   * ☠️ AQUI MORAVA O SILÊNCIO TOTAL (🔵 N6 do gate de falhas do sprint 2).
+   *
+   * Contexto presente e medida ausente significa uma coisa só: a chamada
+   * ACONTECEU, custou dinheiro, e o provedor não disse quanto. Era o único
+   * caminho de perda que não emitia nada — e é o modo de falha REALISTA de uma
+   * atualização de API, enquanto o que já avisava (bloco presente e vazio) é o
+   * caso raro. A defesa estava no lugar menos provável.
+   */
+  if (!info.detalhe) {
+    contarPerda("chamada_nao_medida", {
+      kind: info.kind,
+      provider: info.provider,
+      model: info.model,
+    });
+    return;
+  }
+
   await reportarChamadaDeIa(info.usage, info.detalhe);
 }
 
