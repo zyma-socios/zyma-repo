@@ -1,0 +1,384 @@
+import "server-only";
+import type { AssistantMessage, AssistantToolCall, ToolDefinition } from "@repo/contracts";
+import { AssistantError, type AssistantFailure } from "@repo/core";
+import {
+  reportarChamadaDeIa,
+  type AiCallContext,
+  type AssistantPort,
+} from "@repo/core/ports";
+import { executarFerramenta } from "./registry";
+import type { ContextoDaFerramenta } from "./tipos";
+
+/**
+ * O LAÇO de tool-use (SPEC-ASSISTENTE-IA Sprint 4, feature 4.2 — D120/D107).
+ *
+ * PAPEL: pega um turno do usuário e conduz a conversa até uma resposta —
+ * chamando o port, executando as ferramentas que o modelo pedir, devolvendo os
+ * resultados e parando no teto. O port faz UM turno e não tem laço (D100); é
+ * aqui que mora a contagem de passos, a medição por iteração e o truncamento.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O TETO MORRE NO SERVIDOR, NUNCA NO PROMPT (D120)
+ *
+ * Seis iterações de ferramenta por turno. A razão é dinheiro e é composta: cada
+ * iteração REENVIA o histórico inteiro, então o custo de um laço cresce mais que
+ * linearmente — um laço sem teto é conta aberta com o fornecedor. Seis cobre o
+ * caso mais fundo previsto (buscar paciente → ler ficha → ver agenda → propor)
+ * com folga de dois.
+ *
+ * E o teto vive aqui e não numa instrução do prompt pela razão de sempre nesta
+ * casa: condição que depende do modelo obedecer não é condição.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ UMA LINHA DE `AiCallUsage` POR ITERAÇÃO, NUNCA POR TURNO (AC-4.2.3)
+ *
+ * Por turno esconderia exatamente o comportamento que se quer vigiar: um turno
+ * que gastou seis chamadas e um que gastou uma sairiam iguais na série. É a
+ * consequência escrita na própria D120.
+ *
+ * ⚠️ NÃO CONFUNDIR COM A FRANQUIA. A franquia do cliente debita UM por MENSAGEM
+ * (`consumeAssistantMessage`); esta série mede o que a ZYMA paga ao provedor, e
+ * um turno paga várias vezes. Quem cruzar os dois números vai concluir que o
+ * laço "cobra a mais do cliente", que é justamente o que ele não faz.
+ *
+ * ⚠️ E o contexto de consumo é criado POR MENSAGEM, fora daqui, e passado. Não
+ * memoize: o `refId` de um contexto reusado carimba todas as linhas seguintes
+ * com o id da primeira mensagem do processo — está no "Não repetir" do
+ * AGENTS.md, e não quebra nada nem acende teste nenhum.
+ */
+
+/** Teto de iterações de ferramenta por turno (D120). */
+export const TETO_DE_PASSOS = 6;
+
+/**
+ * Orçamento de HISTÓRICO, em caracteres (D107).
+ *
+ * ⚠️ CARACTERES E NÃO TOKENS, e o proxy é declarado em vez de escondido: contar
+ * token de verdade exigiria o tokenizador de CADA provedor, e eles discordam
+ * entre si. O que se quer aqui não é precisão — é um teto que impeça o
+ * histórico de crescer sem limite. Um proxy grosseiro com folga faz isso; um
+ * número exato do provedor errado não faria melhor.
+ *
+ * ⚠️ NÃO INCLUI O PREFIXO CONGELADO. Ele é o `system`, tem regra própria (D107:
+ * acima de 4.096 tokens para casar o cache) e **nunca** é truncado — truncar o
+ * prefixo invalidaria o cache de todas as conversas de uma vez, que é o oposto
+ * do que ele existe para fazer.
+ */
+export const ORCAMENTO_DE_HISTORICO = 24_000;
+
+export type EventoDoLaco =
+  /** O modelo pediu uma ferramenta; ela vai rodar agora. */
+  | { readonly tipo: "ferramenta"; readonly passo: number; readonly nome: string }
+  /** A ferramenta respondeu. `ok: false` inclui negado, não encontrado e erro. */
+  | { readonly tipo: "resultado"; readonly passo: number; readonly nome: string; readonly ok: boolean }
+  /** Um pedaço de texto do assistente. */
+  | { readonly tipo: "texto"; readonly texto: string }
+  /** O teto de passos foi atingido — a resposta vem com aviso. */
+  | { readonly tipo: "teto"; readonly passos: number }
+  /** A conversa terminou mal. O texto acumulado até aqui é o que se salva. */
+  | { readonly tipo: "erro"; readonly reason: MotivoDeFalha };
+
+/** `desconhecido` é o que não veio como `AssistantError` — nunca vaza detalhe. */
+export type MotivoDeFalha = AssistantFailure | "desconhecido";
+
+export interface ResultadoDoLaco {
+  /** Tudo que o assistente disse neste turno, já concatenado. */
+  readonly texto: string;
+  /** Quantas ferramentas foram de fato EXECUTADAS. */
+  readonly passos: number;
+  /**
+   * A resposta parou no meio (erro do provedor ou de execução).
+   *
+   * ⚠️ É o que vira a marca de incompleta na `AssistantMessage` (AC-4.2.6). A
+   * mensagem parcial NUNCA some: sumir com o que o usuário já leu na tela é
+   * pior que o erro, porque ele fica sem saber se o que leu valia.
+   */
+  readonly incompleta: boolean;
+  readonly tetoAtingido: boolean;
+  readonly erro: MotivoDeFalha | null;
+}
+
+/** O aviso que acompanha a resposta quando o teto é atingido (D120). */
+export const AVISO_DE_TETO =
+  "Parei por aqui: essa pergunta precisou de muitas consultas seguidas. " +
+  "Se faltou alguma coisa, me pergunte de novo de um jeito mais específico.";
+
+/** O que se responde quando nem a chamada de fechamento funcionou. */
+const FECHAMENTO_SEM_MODELO =
+  "Consultei o que consegui, mas não fechei uma resposta boa para essa pergunta.";
+
+/* ── Truncamento do histórico (D107) ──────────────────────────────────── */
+
+/** Tamanho aproximado de uma mensagem, no mesmo proxy do orçamento. */
+function tamanho(m: AssistantMessage): number {
+  if (m.role === "tool") return JSON.stringify(m.result).length + m.name.length;
+  if (m.role === "assistant") {
+    return m.content.length + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
+  }
+  return m.content.length;
+}
+
+/**
+ * Corta o histórico pelas mensagens MAIS ANTIGAS, preservando o prefixo
+ * congelado — que não passa por aqui porque não é histórico (D107).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ CORTAR NO LUGAR ERRADO PRODUZ UM 400, NÃO UMA CONVERSA MENOR
+ *
+ * Uma mensagem `tool` só faz sentido depois do `assistant` que pediu aquela
+ * ferramenta: os dois provedores casam `toolCallId` e RECUSAM um resultado
+ * órfão. Um corte ingênuo ("fique com as últimas N") tem chance real de deixar
+ * um `tool` na frente — e o sintoma seria a conversa quebrar justamente quando
+ * fica longa, que é quando ninguém está olhando.
+ *
+ * Por isso o corte tem duas etapas: derruba do começo até caber, e depois
+ * CONSERTA a borda, derrubando o que ficou órfão. O resultado sempre começa
+ * numa mensagem do usuário.
+ *
+ * ⚠️ A ÚLTIMA MENSAGEM DO USUÁRIO NUNCA É CORTADA, nem quando ela sozinha
+ * estoura o orçamento. Sem ela não há pergunta a responder, e devolver
+ * "histórico vazio" para o provedor troca um erro de tamanho por um de forma.
+ * Quando isso acontece, quem reclama é o provedor — e agora com `reason`
+ * próprio (`context_too_long`, o `P6`), que é a outra metade deste assunto.
+ */
+export function truncarHistorico(
+  historico: readonly AssistantMessage[],
+  orcamento: number = ORCAMENTO_DE_HISTORICO,
+): AssistantMessage[] {
+  if (historico.length === 0) return [];
+
+  let total = historico.reduce((soma, m) => soma + tamanho(m), 0);
+  let inicio = 0;
+  // Derruba do começo enquanto estourar — mas nunca a última mensagem.
+  while (total > orcamento && inicio < historico.length - 1) {
+    total -= tamanho(historico[inicio]!);
+    inicio += 1;
+  }
+
+  /*
+   * Conserta a borda: um `tool` na frente perdeu o `assistant` que o pediu, e um
+   * `assistant` com `toolCalls` na frente perdeu os resultados que viriam
+   * depois dele. Os dois deixam o payload inválido para o provedor.
+   */
+  const abreMal = (m: AssistantMessage): boolean =>
+    m.role === "tool" || (m.role === "assistant" && !!m.toolCalls?.length);
+
+  while (inicio < historico.length - 1 && abreMal(historico[inicio]!)) {
+    inicio += 1;
+  }
+
+  return historico.slice(inicio) as AssistantMessage[];
+}
+
+/* ── O laço ───────────────────────────────────────────────────────────── */
+
+export interface EntradaDoLaco {
+  readonly adapter: AssistantPort;
+  /** O prefixo CONGELADO. Nunca truncado, nunca alterado aqui (D107). */
+  readonly system: string;
+  /** Histórico do turno, do mais antigo ao mais novo, já com a pergunta atual. */
+  readonly historico: readonly AssistantMessage[];
+  /** O catálogo JÁ filtrado por `can()` (D102). */
+  readonly tools: readonly ToolDefinition[];
+  readonly ctxFerramenta: ContextoDaFerramenta;
+  /**
+   * Para onde vai a linha de consumo de CADA iteração. Criado por MENSAGEM
+   * (`refId = messageId`) — ver o aviso de memoização no cabeçalho.
+   */
+  readonly consumo: AiCallContext;
+  readonly onEvento: (evento: EventoDoLaco) => void | Promise<void>;
+  /** Injetável para o teste medir o instante da chamada sem relógio real. */
+  readonly agora?: () => Date;
+  readonly orcamentoDeHistorico?: number;
+}
+
+export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoLaco> {
+  const agora = entrada.agora ?? (() => new Date());
+  const mensagens: AssistantMessage[] = [...entrada.historico];
+  const pedacos: string[] = [];
+  let passos = 0;
+
+  const emitir = async (evento: EventoDoLaco) => {
+    await entrada.onEvento(evento);
+  };
+
+  const acrescentarTexto = async (texto: string) => {
+    if (!texto) return;
+    pedacos.push(texto);
+    await emitir({ tipo: "texto", texto });
+  };
+
+  /** Uma chamada ao provedor + a linha de consumo dela. */
+  const conversar = async (tools: readonly ToolDefinition[]) => {
+    const turno = await entrada.adapter.converse({
+      system: entrada.system,
+      messages: truncarHistorico(mensagens, entrada.orcamentoDeHistorico),
+      tools,
+    });
+    /*
+     * ⚠️ A MEDIÇÃO ACONTECE MESMO QUANDO O TURNO NÃO SERVE PARA NADA — inclusive
+     * na chamada de fechamento abaixo. A chamada já foi feita e já custou; não
+     * medi-la faria o total do mês ficar menor que a fatura, que é o defeito que
+     * a D110 existe para não ter.
+     *
+     * `reportarChamadaDeIa` não lança, por contrato dela.
+     */
+    await reportarChamadaDeIa(entrada.consumo, {
+      provider: turno.usage.provider,
+      model: turno.usage.model,
+      em: agora(),
+      inputTokens: turno.usage.inputTokens,
+      outputTokens: turno.usage.outputTokens,
+      cacheWriteTokens: turno.usage.cacheWriteTokens,
+      cacheReadTokens: turno.usage.cacheReadTokens,
+      ...(turno.usage.thinkingTokens !== undefined
+        ? { thinkingTokens: turno.usage.thinkingTokens }
+        : {}),
+    });
+    return turno;
+  };
+
+  try {
+    for (;;) {
+      const turno = await conversar(entrada.tools);
+      await acrescentarTexto(turno.text);
+
+      const pedidos = turno.toolCalls;
+      if (turno.stopReason !== "tool_use" || pedidos.length === 0) {
+        return {
+          texto: pedacos.join(""),
+          passos,
+          incompleta: false,
+          tetoAtingido: false,
+          erro: null,
+        };
+      }
+
+      /*
+       * ⚠️ O TETO É CONFERIDO ANTES DE EXECUTAR, e conta EXECUÇÕES, não pedidos.
+       * Um turno pode pedir três ferramentas de uma vez; o que se limita é
+       * quantas rodam, porque é isso que custa a próxima chamada — e o corte é
+       * no MEIO do lote quando ele não cabe inteiro, em vez de recusar o lote.
+       */
+      const cabem = pedidos.slice(0, Math.max(0, TETO_DE_PASSOS - passos));
+      mensagens.push({
+        role: "assistant",
+        content: turno.text,
+        toolCalls: cabem,
+      });
+
+      for (const pedido of cabem) {
+        passos += 1;
+        await emitir({ tipo: "ferramenta", passo: passos, nome: pedido.name });
+        const resultado = await rodar(entrada.ctxFerramenta, pedido);
+        await emitir({
+          tipo: "resultado",
+          passo: passos,
+          nome: pedido.name,
+          ok: resultado.ok,
+        });
+        mensagens.push({
+          role: "tool",
+          toolCallId: pedido.id,
+          name: pedido.name,
+          result: resultado,
+        });
+      }
+
+      if (passos >= TETO_DE_PASSOS) {
+        await emitir({ tipo: "teto", passos });
+        const fechamento = await fecharSemFerramentas(conversar);
+        await acrescentarTexto(fechamento);
+        await acrescentarTexto(`\n\n${AVISO_DE_TETO}`);
+        return {
+          texto: pedacos.join(""),
+          passos,
+          incompleta: false,
+          tetoAtingido: true,
+          erro: null,
+        };
+      }
+    }
+  } catch (erro) {
+    /*
+     * ☠️ A MENSAGEM PARCIAL É O QUE SE SALVA (AC-4.2.6). O que o usuário já viu
+     * na tela não pode sumir: sumir é pior que o erro, porque ele fica sem saber
+     * se o que leu valia. Quem persiste é a rota; o laço devolve o texto e a
+     * marca.
+     */
+    const reason: MotivoDeFalha =
+      erro instanceof AssistantError ? erro.reason : "desconhecido";
+    await emitir({ tipo: "erro", reason });
+    return {
+      texto: pedacos.join(""),
+      passos,
+      incompleta: true,
+      tetoAtingido: false,
+      erro: reason,
+    };
+  }
+}
+
+/**
+ * A chamada de fechamento: o modelo responde COM O QUE TEM, sem ferramentas.
+ *
+ * ⚠️ ELA NÃO PODE DERRUBAR UM TURNO QUE DEU CERTO. Seis ferramentas rodaram e o
+ * usuário já viu os passos na tela; transformar isso num erro porque a chamada
+ * de arremate falhou seria trocar uma resposta parcial por nenhuma. Falhou →
+ * frase própria, e o aviso de teto vem depois de qualquer jeito.
+ *
+ * ⚠️ `tools: []` é o mecanismo, não uma sugestão: sem ferramenta no payload o
+ * modelo não tem como pedir outra, e é isso que torna o teto uma condição do
+ * SERVIDOR em vez de um pedido no prompt.
+ */
+async function fecharSemFerramentas(
+  conversar: (tools: readonly ToolDefinition[]) => Promise<{ text: string }>,
+): Promise<string> {
+  try {
+    const turno = await conversar([]);
+    return turno.text || FECHAMENTO_SEM_MODELO;
+  } catch {
+    return FECHAMENTO_SEM_MODELO;
+  }
+}
+
+/**
+ * Executa UM pedido do modelo.
+ *
+ * ⚠️ Pedido que o adapter já reprovou (`error` não-nulo) NÃO chega ao executor:
+ * ele vira um resultado de erro que volta ao modelo para ele corrigir. Executar
+ * argumento que não passou no Zod do catálogo seria dar ao payload do modelo o
+ * status de autoridade (AC-1.3.4).
+ *
+ * ☠️ E a exceção do executor é CAPTURADA aqui. Deixá-la subir derrubaria a
+ * conversa inteira por causa de uma ferramenta — foi um dos três 🟡 do gate do
+ * sprint 3, onde o `reason: "failed"` estava declarado e inalcançável.
+ */
+async function rodar(
+  ctx: ContextoDaFerramenta,
+  pedido: AssistantToolCall,
+): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
+  if (pedido.error) {
+    return { ok: false, error: pedido.error.message };
+  }
+  try {
+    const resultado = await executarFerramenta(ctx, pedido.name, pedido.args);
+    if (resultado.ok) return { ok: true, data: resultado.dados };
+    /*
+     * `mensagem` é OPCIONAL no contrato do executor, e o que volta daqui vai
+     * para o modelo. Sem o fallback pelo `reason`, uma recusa sem mensagem
+     * viraria `"error": undefined` no payload — o modelo leria "deu erro" sem
+     * saber de quê e provavelmente tentaria de novo, gastando outro passo do
+     * teto no mesmo lugar.
+     */
+    return { ok: false, error: resultado.mensagem ?? `recusado: ${resultado.reason}` };
+  } catch {
+    /*
+     * ⚠️ SEM O ERRO ORIGINAL NA MENSAGEM. O que volta aqui vai para o PROVEDOR
+     * dentro do histórico, e a exceção de uma ferramenta pode carregar dado da
+     * clínica (a família da B373 — erro indo para log sem scrubbing de PHI).
+     * O modelo não precisa do detalhe; ele precisa saber que não deu.
+     */
+    return { ok: false, error: "A consulta falhou. Não consegui esse dado agora." };
+  }
+}
