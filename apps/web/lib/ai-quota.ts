@@ -248,8 +248,58 @@ async function consumeAiUsage(params: {
         limit: error.limit,
       };
     }
+    /*
+     * ☠️ B384 — A CORRIDA PERDIDA É "JÁ CONTABILIZADO", NÃO UM ERRO.
+     *
+     * A invariante nunca esteve em risco, e é isso que torna este bug fácil de
+     * subestimar: sob corrida real o contador anda **1** e nasce **um**
+     * `AiUsageEvent`, exatamente como a SPEC promete. Quem segura é o
+     * `UNIQUE (tenantId, kind, refId)` do BANCO — não o código. A sequência
+     * `findUnique` seguida de `create` não é segura por construção, e o caminho
+     * gentil que devolve `already_counted` cobre só o caso SEQUENCIAL.
+     *
+     * O que a perdedora recebia era `P2002` cru: semanticamente "já
+     * contabilizado", entregue como erro opaco. **Custo real: um job de scribe
+     * marcado como FALHOU onde tudo deu certo** — o médico vê "falhou" numa
+     * consulta que foi processada.
+     *
+     * ⚠️ POR QUE O TRATAMENTO MORA AQUI FORA E NÃO NUM `try` EM VOLTA DO
+     * `create`: violação de unique **aborta a transação no Postgres**. Depois
+     * dela, qualquer query na mesma transação falha com *"current transaction is
+     * aborted"* — então capturar lá dentro e tentar ler o contador não
+     * funcionaria. Aqui a transação já rolou para trás inteira (o nosso
+     * incremento não aconteceu; o da vencedora aconteceu), e a leitura é NOVA.
+     *
+     * ⚠️ E o filtro é ESTREITO de propósito: só engole o conflito do unique de
+     * idempotência. Um `P2002` de outra restrição continua subindo — engolir
+     * conflito alheio aqui transformaria um defeito real em "deu tudo certo".
+     */
+    if (ehConflitoDeIdempotencia(error)) {
+      return {
+        ok: true as const,
+        reason: "already_counted" as const,
+        used: await getAiUsage(tenantId, kind),
+      };
+    }
     throw error;
   });
+}
+
+/**
+ * É o conflito do unique `(tenantId, kind, refId)` — o de idempotência?
+ *
+ * O `meta.target` do Prisma vem ora como lista de campos, ora como o nome da
+ * restrição (`AiUsageEvent_tenantId_kind_refId_key`), conforme o conector e a
+ * versão. As duas formas mencionam `refId`, e é isso que se pergunta — em vez de
+ * casar um nome exato que muda de forma sem avisar.
+ */
+function ehConflitoDeIdempotencia(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, meta } = error as { code?: unknown; meta?: { target?: unknown } };
+  if (code !== "P2002") return false;
+  const alvo = meta?.target;
+  const texto = Array.isArray(alvo) ? alvo.join(",") : typeof alvo === "string" ? alvo : "";
+  return texto.includes("refId");
 }
 
 /** Sinaliza recusa do incremento condicionado, para desfazer a transação. */

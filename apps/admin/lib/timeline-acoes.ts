@@ -54,6 +54,11 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
   "support.ticket_viewed": "visita",
   "coupons.viewed": "visita",
   "coupons.reconciliation_viewed": "visita",
+  /* Varredura da conta INTEIRA do Stripe (B83): cross-tenant, sem alvo. É
+     "visita" e não "global" porque quem a dispara é uma pessoa do painel
+     olhando — e a trilha existe para responder QUEM olhou o dinheiro de
+     quem, ainda que a resposta seja "de todo mundo de uma vez". */
+  "tenant.suspension_reconciliation_viewed": "visita",
   "client.timeline_viewed": "visita",
   /*
    * Sprint 14. Visita, e a razão é a mesma da linha acima levada ao extremo:

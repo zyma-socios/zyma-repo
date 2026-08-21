@@ -13,12 +13,19 @@ import { requireAdminContext } from "@/lib/admin-context";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { sendEmail } from "@/lib/email";
 import { capturarFalha } from "@/lib/observability";
-import { ADMIN_COUPON_WRITE_LIMIT, ADMIN_RATE_LIMIT_MSG, rateLimit } from "@/lib/rate-limit";
+import {
+  ADMIN_COUPON_RECONCILE_LIMIT,
+  ADMIN_COUPON_WRITE_LIMIT,
+  ADMIN_RATE_LIMIT_MSG,
+  rateLimit,
+} from "@/lib/rate-limit";
 import {
   SuspensionTenantNotFoundError,
   TenantAlreadySuspendedError,
   TenantNotSuspendedError,
   readAdminUsersParaAviso,
+  readOpenSuspensionSubIds,
+  readOrganizationsByStripeCustomer,
   readSubscriptionForSuspension,
   reactivateTenant,
   resolverAvisoDaClinica,
@@ -27,6 +34,7 @@ import {
 import {
   StripeAdminError,
   acharAssinaturaAtivaDoCliente,
+  listStripePausedSubscriptions,
   pausarCobrancaDaAssinatura,
   retomarCobrancaDaAssinatura,
 } from "@/lib/stripe-admin";
@@ -561,4 +569,153 @@ interface AvisoEnviado {
   admins: number;
   falhouClinica?: boolean;
   falhouAdmins?: boolean;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * RECONCILIAÇÃO: PAUSADO NO STRIPE SEM SUSPENSÃO REGISTRADA (B83)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/** Uma assinatura pausada no Stripe que o nosso banco não explica. */
+export interface SuspensaoOrfaRow {
+  stripeSubId: string;
+  stripeCustomerId: string | null;
+  /** A clínica, quando o `stripeCustomerId` casa com alguma. */
+  tenantId: string | null;
+  nome: string | null;
+  slug: string | null;
+  status: string;
+  comportamento: string | null;
+  retomaEmISO: string | null;
+}
+
+export interface ListOrphanPausedSubscriptionsData {
+  orfas: SuspensaoOrfaRow[];
+  /** `false` = o teto de páginas foi atingido; lista vazia NÃO significa "não há". */
+  varreduraCompleta: boolean;
+  /** Quantas assinaturas foram examinadas — o denominador do que se afirma. */
+  examinadas: number;
+}
+
+/**
+ * As assinaturas PAUSADAS no Stripe para as quais não existe suspensão aberta.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O BURACO QUE ISTO FECHA (B83, a metade que faltava)
+ *
+ * Suspender é duas escritas. A metade *"Stripe pausou, banco falhou"* tem
+ * cobertura desde 11/08: grava `tenant.suspension_partial` e a tela manda
+ * conferir. **A metade oposta não tinha nenhuma** — o `subscriptions.update`
+ * APLICOU e a resposta se perdeu (timeout de 20s, queda), o `catch` devolveu 502
+ * e o banco ficou intocado.
+ *
+ * Resultado: **cobrança pausada no Stripe, nenhum registro nosso**. A clínica usa
+ * o produto de graça por tempo indeterminado e nenhuma tela sabe. Não há linha
+ * nossa para consultar — o que falhou foi justamente escrever a linha.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O CRUZAMENTO
+ *
+ *   lado A: `listStripePausedSubscriptions()` — assinaturas com
+ *           `pause_collection` ativo. Filtro client-side (a API não consulta por
+ *           esse campo), com teto de páginas e `varreduraCompleta`.
+ *   lado B: `readOpenSuspensionSubIds()` — os `stripeSubId` das
+ *           `TenantSuspension` **abertas** (`reactivatedAt` nulo).
+ *
+ * Órfã = está em A e não está em B.
+ *
+ * ⚠️ **O lado B usa só as ABERTAS de propósito, e isso amplia o que a tela pega.**
+ * Uma suspensão com `reactivatedAt` preenchido é uma que JÁ TERMINOU: a clínica
+ * voltou e a cobrança dela deveria ter sido retomada. Se o Stripe ainda mostra
+ * pausa, isso é órfão também — a REATIVAÇÃO que não chegou ao Stripe, o inverso
+ * do que a B83 nomeia e igualmente invisível. Cruzar contra todas as linhas
+ * esconderia exatamente esse caso.
+ *
+ * ⚠️ **ISTO LISTA, NÃO CORRIGE** — a mesma decisão da reconciliação de cupons.
+ * Retomar sozinho uma cobrança que "parece" órfã é mexer no dinheiro de um
+ * cliente com base em heurística: pode ser uma pausa legítima feita à mão no
+ * dashboard, e a diferença entre as duas não está em lugar nenhum que este
+ * código consiga ler. A tela mostra e leva ao Stripe; o humano decide.
+ *
+ * ⚠️ **Varredura incompleta muda o significado de uma lista vazia** e a tela é
+ * obrigada a dizer isso. "Não achei nada" e "não olhei tudo" são respostas
+ * diferentes, e confundi-las é a única mentira que uma tela de reconciliação não
+ * pode contar.
+ */
+export async function listOrphanPausedSubscriptions(): Promise<
+  AdminActionResult<ListOrphanPausedSubscriptionsData>
+> {
+  const ctx = await requireAdminContext();
+  if (!rateLimit(chave("reconciliar-suspensao", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT)) {
+    return limiteEstourado();
+  }
+
+  try {
+    await recordAdminAudit({
+      adminUserId: ctx.adminUserId,
+      action: "tenant.suspension_reconciliation_viewed",
+    });
+
+    const [doStripe, comSuspensaoAberta] = await Promise.all([
+      listStripePausedSubscriptions(),
+      readOpenSuspensionSubIds(),
+    ]);
+
+    const pausadasSemRegistro = doStripe.rows.filter(
+      (linha) => !comSuspensaoAberta.has(linha.stripeSubId),
+    );
+
+    /* O nome da clínica é o que torna a linha acionável — `sub_1Abc...` não diz
+       nada para quem lê. Uma consulta só, com os customers que sobraram. */
+    const porCustomer = await readOrganizationsByStripeCustomer(
+      pausadasSemRegistro.map((l) => l.stripeCustomerId ?? "").filter((id) => id.length > 0),
+    );
+
+    const orfas: SuspensaoOrfaRow[] = pausadasSemRegistro.map((linha) => {
+      const org = linha.stripeCustomerId ? porCustomer.get(linha.stripeCustomerId) : undefined;
+      return {
+        stripeSubId: linha.stripeSubId,
+        stripeCustomerId: linha.stripeCustomerId,
+        tenantId: org?.tenantId ?? null,
+        nome: org?.nome ?? null,
+        slug: org?.slug ?? null,
+        status: linha.status,
+        comportamento: linha.comportamento,
+        retomaEmISO: linha.retomaEm ? linha.retomaEm.toISOString() : null,
+      };
+    });
+
+    if (orfas.length > 0) {
+      /*
+       * Órfã encontrada é INCIDENTE, não estatística: vai para o log do servidor
+       * também, porque a tela pode ficar dias sem ser aberta e o alerta não pode
+       * depender de alguém estar olhando. Mesma decisão da reconciliação de
+       * cupons, pela mesma razão.
+       */
+      console.error(
+        `[admin] RECONCILIAÇÃO: ${orfas.length} assinatura(s) PAUSADA(S) no Stripe sem ` +
+          `suspensão aberta registrada — produto de graça sem registro nosso.`,
+        { orfas, varreduraCompleta: doStripe.varreduraCompleta },
+      );
+    }
+
+    return {
+      ok: true,
+      data: {
+        orfas,
+        varreduraCompleta: doStripe.varreduraCompleta,
+        examinadas: doStripe.examinadas,
+      },
+    };
+  } catch (error) {
+    capturarFalha("listOrphanPausedSubscriptions", error);
+    return {
+      ok: false,
+      /* `bad_gateway` e não `internal`: quem falhou foi o Stripe do outro
+         lado, e a diferença muda o que a tela diz — "tente de novo" faz
+         sentido para uma dependência que oscila, não para um defeito nosso. */
+      code: "bad_gateway" as const,
+      error: "Não foi possível conferir as suspensões agora. Tente de novo.",
+    };
+  }
 }

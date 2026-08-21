@@ -4165,3 +4165,86 @@ export async function informarSaldo(input: {
     return { id: linha.id };
   });
 }
+
+/**
+ * Os `stripeSubId` das suspensões ABERTAS — o lado B da reconciliação da B83.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O QUE "ABERTA" SIGNIFICA AQUI, E POR QUE NÃO É O MESMO QUE "EXISTE"
+ *
+ * Uma `TenantSuspension` com `reactivatedAt` preenchido é uma suspensão que JÁ
+ * TERMINOU: a clínica voltou, e a cobrança dela deveria ter sido retomada. Se o
+ * Stripe ainda mostra `pause_collection` nessa assinatura, isso **também é um
+ * órfão** — o inverso do que a B83 nomeia, e igualmente invisível. Por isso o
+ * conjunto tem só as ABERTAS: cruzar contra todas as linhas esconderia a
+ * reativação que não chegou ao Stripe.
+ *
+ * ⚠️ `stripeSubId` é NULÁVEL na tabela, e o nulo é legítimo: clínica em
+ * onboarding ou `INCOMPLETE` não tem cobrança para pausar, e a suspensão dela é
+ * gravada assim mesmo (está escrito na action). Linha sem id não entra no
+ * conjunto — ela não pode casar com assinatura nenhuma, e deixá-la entrar como
+ * `null` faria um `has(null)` acidental esconder órfão de verdade.
+ *
+ * ⚠️ Leitura do PAINEL, sem `withTenant`: a pergunta é cross-tenant por
+ * natureza ("existe alguma clínica nesse estado?"), e é exatamente o tipo de
+ * leitura que o `zyma_admin` existe para fazer.
+ */
+export async function readOpenSuspensionSubIds(): Promise<Set<string>> {
+  const linhas = await prisma.tenantSuspension.findMany({
+    where: { reactivatedAt: null, stripeSubId: { not: null } },
+    select: { stripeSubId: true },
+  });
+
+  const ids = new Set<string>();
+  for (const linha of linhas) {
+    if (linha.stripeSubId) ids.add(linha.stripeSubId);
+  }
+  return ids;
+}
+
+/**
+ * De `stripeCustomerId` para a clínica — para a tela de reconciliação poder
+ * dizer QUEM está pausado, em vez de mostrar um `sub_...` que não significa
+ * nada para quem lê.
+ *
+ * ⚠️ Devolve o que ACHAR. Uma assinatura pausada cujo cliente não casa com
+ * nenhuma `Organization` é um achado por si só — cliente do Stripe sem clínica
+ * nossa —, e sumir com ele por não ter nome seria perder justamente o caso mais
+ * estranho. Quem chama trata a ausência.
+ */
+export async function readOrganizationsByStripeCustomer(
+  stripeCustomerIds: readonly string[],
+): Promise<Map<string, { tenantId: string; nome: string; slug: string }>> {
+  const ids = [...new Set(stripeCustomerIds.filter((id) => id.length > 0))];
+  if (ids.length === 0) return new Map();
+
+  /*
+   * ⚠️ DUAS consultas, e não um `include`: `Subscription` NÃO tem relação com a
+   * organização no schema — tem só `tenantId`, solto. `tenant: { select }` nem
+   * compila, e isso é um bom lembrete de que o vínculo aqui é por convenção e
+   * não por chave estrangeira.
+   */
+  const assinaturas = await prisma.subscription.findMany({
+    where: { stripeCustomerId: { in: ids } },
+    select: { stripeCustomerId: true, tenantId: true },
+  });
+  if (assinaturas.length === 0) return new Map();
+
+  const orgs = await prisma.organization.findMany({
+    where: { id: { in: [...new Set(assinaturas.map((a) => a.tenantId))] } },
+    select: { id: true, name: true, slug: true },
+  });
+  const porId = new Map(orgs.map((o) => [o.id, o]));
+
+  const mapa = new Map<string, { tenantId: string; nome: string; slug: string }>();
+  for (const assinatura of assinaturas) {
+    const org = porId.get(assinatura.tenantId);
+    if (!assinatura.stripeCustomerId || !org) continue;
+    mapa.set(assinatura.stripeCustomerId, {
+      tenantId: org.id,
+      nome: org.name,
+      slug: org.slug,
+    });
+  }
+  return mapa;
+}

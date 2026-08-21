@@ -1480,3 +1480,110 @@ export async function listarFaturasPagas(desde: Date): Promise<VarreduraDeFatura
 
   return { faturas, varreduraCompleta: false };
 }
+
+/* ── Reconciliação: assinaturas PAUSADAS sem suspensão registrada (B83) ── */
+
+/** Uma assinatura pausada no Stripe, reduzida ao que a reconciliação precisa. */
+export interface AssinaturaPausadaRow {
+  stripeSubId: string;
+  stripeCustomerId: string | null;
+  /** O que o Stripe faz com as faturas do período pausado: `void`/`keep_as_draft`/`mark_uncollectible`. */
+  comportamento: string | null;
+  /** Quando a pausa expira sozinha, se houver. */
+  retomaEm: Date | null;
+  status: string;
+}
+
+export interface ListStripePausedSubscriptionsResult {
+  rows: AssinaturaPausadaRow[];
+  /** `false` = o teto de páginas foi atingido e há assinaturas não examinadas. */
+  varreduraCompleta: boolean;
+  /** Quantas assinaturas foram efetivamente examinadas — o denominador do que se afirma. */
+  examinadas: number;
+}
+
+/**
+ * Varre a conta e devolve as assinaturas com `pause_collection` ATIVO.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O LADO A DA RECONCILIAÇÃO DA B83 — e qual buraco ele fecha
+ *
+ * Suspender uma clínica são DUAS escritas: pausar a cobrança no Stripe e gravar
+ * a suspensão no nosso banco. A metade *"Stripe pausou, banco falhou"* já tinha
+ * cobertura desde 11/08 (`tenant.suspension_partial`). **A metade oposta não
+ * tinha nenhuma**: o `subscriptions.update` APLICOU e a resposta se perdeu —
+ * timeout de 20s, queda de rede — e o `catch` devolveu 502 com o banco intocado.
+ *
+ * Desfecho: a clínica está **com a cobrança pausada no Stripe e sem registro
+ * nenhum do nosso lado**. Ela usa o produto de graça por tempo indeterminado, e
+ * nenhuma tela sabe. Não há linha nossa para consultar — por definição, o que
+ * falhou foi justamente escrever a linha. Cruzar a conta do Stripe com a nossa
+ * tabela é a ÚNICA forma de descobrir, e é o mesmo raciocínio (e o mesmo desenho)
+ * da reconciliação de cupons órfãos do sprint 4.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O FILTRO É NOSSO, NÃO DO STRIPE
+ *
+ * `SubscriptionListParams` não sabe consultar por `pause_collection` — dá para
+ * filtrar por `status`, e **`paused` NÃO é o que estamos procurando**: aquele
+ * status é de assinatura com trial pausado, coisa diferente de cobrança pausada
+ * por nós. Uma assinatura com `pause_collection` continua `active`. Então a
+ * varredura é client-side sobre páginas de cursor, com o mesmo teto e o mesmo
+ * `varreduraCompleta` da reconciliação de cupons, e pela mesma razão: cada página
+ * é uma request cobrada no rate limit da conta que o checkout dos clientes
+ * divide com o painel.
+ *
+ * ⚠️ `status: "all"` de propósito. Uma assinatura `canceled` com
+ * `pause_collection` pendurado não é o defeito que se procura, mas filtrar por
+ * `active` do lado do Stripe deixaria de fora `past_due` e `unpaid` — que SÃO
+ * cobrança viva e são exatamente onde uma pausa perdida importa. O recorte fino
+ * é feito aqui embaixo, onde dá para explicar.
+ *
+ * ⚠️ **`examinadas` volta junto e não é enfeite**: sem o denominador, "nenhuma
+ * órfã" e "não olhei nada porque a conta está vazia" chegam iguais na tela.
+ */
+export async function listStripePausedSubscriptions(): Promise<ListStripePausedSubscriptionsResult> {
+  const stripe = getStripe();
+  const rows: AssinaturaPausadaRow[] = [];
+  let cursor: string | null = null;
+  let examinadas = 0;
+
+  for (let pagina = 0; pagina < RECONCILIACAO_MAX_PAGINAS; pagina++) {
+    const lista = await comRetryDeLeitura("a lista de assinaturas", () =>
+      stripe.subscriptions.list({
+        status: "all",
+        limit: RECONCILIACAO_PAGE_SIZE,
+        ...(cursor ? { starting_after: cursor } : {}),
+      }),
+    );
+
+    for (const assinatura of lista.data) {
+      examinadas += 1;
+      const pausa = assinatura.pause_collection;
+      if (!pausa) continue;
+      /*
+       * `canceled` fica de fora: não há cobrança para estar indevidamente
+       * pausada, e listá-la encheria a tela de alarme com o que já acabou —
+       * que é como uma tela de reconciliação deixa de ser lida.
+       */
+      if (assinatura.status === "canceled") continue;
+
+      rows.push({
+        stripeSubId: assinatura.id,
+        stripeCustomerId:
+          typeof assinatura.customer === "string"
+            ? assinatura.customer
+            : (assinatura.customer?.id ?? null),
+        comportamento: pausa.behavior ?? null,
+        retomaEm: pausa.resumes_at ? new Date(pausa.resumes_at * 1000) : null,
+        status: assinatura.status,
+      });
+    }
+
+    if (!lista.has_more) return { rows, varreduraCompleta: true, examinadas };
+    cursor = lista.data[lista.data.length - 1]?.id ?? null;
+    if (!cursor) return { rows, varreduraCompleta: true, examinadas };
+  }
+
+  return { rows, varreduraCompleta: false, examinadas };
+}

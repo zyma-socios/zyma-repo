@@ -172,6 +172,11 @@ export type AdminAuditAction =
   | "tenant.suspended"
   | "tenant.suspension_partial"
   | "tenant.suspension_notice"
+  // A varredura da B83, e ela é literal PRÓPRIA pelo mesmo motivo que a de
+  // cupons: reconciliação lê a conta INTEIRA do Stripe — cross-tenant, sem alvo
+  // — e misturá-la com `tenant.suspended` faria a trilha de uma clínica
+  // específica ganhar linhas de uma varredura que não era sobre ela.
+  | "tenant.suspension_reconciliation_viewed"
   | "tenant.reactivated"
   // Financeiro DA ZYMA (Sprint 9, D68). Dado da EMPRESA — nenhuma destas leva
   // `targetTenantId`, e a ausência é informação: se um dia aparecer uma linha

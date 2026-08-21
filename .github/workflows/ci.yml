@@ -68,16 +68,23 @@ jobs:
       # atrás de falha VELHA. Foi por esse buraco que a B377 chegou até um gate
       # manual, e "não é rede, é sorte com testemunha".
       #
-      # ⚠️ `apps/site` continua FORA — mas a RAZÃO ORIGINAL MORREU em 20/08 e
-      # esta nota não pode fingir o contrário. Ela dizia: "é a B371, ambiental,
-      # acrescentá-lo deixaria o CI vermelho por algo que não é do PR". A B371
-      # FECHOU (o `check-types` da raiz dá 8/8), e o CI nunca teve o defeito de
+      # ✅ `apps/site` ENTROU em 21/08/2026, por decisão do dono.
+      #
+      # A razão de ele estar fora era a **B371** — `site#check-types` reprovava
+      # por um symlink pendurado do `@sentry/nextjs` —, e um CI que vive vermelho
+      # por algo que não é do PR não é lido por ninguém. **A B371 fechou** (o
+      # `check-types` da raiz voltou a 8/8), e o CI nunca teve aquele defeito de
       # todo modo, porque instala do zero com `--frozen-lockfile`.
       #
-      # Ou seja: incluir o `site` aqui provavelmente passaria. Não foi incluído
-      # porque **escopo de pipeline é decisão do dono**, e este escopo foi
-      # decidido por ele em 20/08 — mexer nele de carona numa leva de bugs
-      # seria re-decidir o que já foi decidido. Fica como recomendação.
+      # ⚠️ O `site` é o ÚNICO app sem suíte de testes (não há um `*.test.*` nele),
+      # então o que o pipeline consegue cobrar dele é `lint` e `check-types` — e é
+      # exatamente o que está aqui. Não é descuido: é o teto do que existe.
+      - name: Lint do site
+        run: pnpm --filter site lint
+
+      - name: check-types do site
+        run: pnpm --filter site check-types
+
       - name: check-types do core
         run: pnpm --filter @repo/core check-types
 
