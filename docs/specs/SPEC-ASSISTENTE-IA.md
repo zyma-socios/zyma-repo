@@ -100,6 +100,8 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D128** | Fallback é **ordem de preferência** na composição (`AssistantChoice[]`); a queda em runtime é feature própria |
 | **D129** | 🔴 **DeepSeek fora do assistente** — a cadeia é Gemini ↔ Anthropic. Ele segue só no `IntentPort` |
 | **D130** | O teto **avisa antes de matar**: e-mail em **75% e 95%** do gasto do mês |
+| **D131** | A **duplicação** do caminho de leitura entre telas e ferramentas é **aceita**, e a consequência fica escrita |
+| **D132** | 🔴 Nome de paciente vai **encurtado ao primeiro nome em TODAS as ferramentas** — busca e ficha inclusive |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.
@@ -823,6 +825,9 @@ PHI (família da **B373**).
 
 🙋 **Uma pergunta nova para o dono, que bloqueia o go-live**: o **P13** — nome de
 paciente vai para o provedor de LLM e nenhuma decisão nomeia essa fronteira.
+(Em 21/08/2026 a minimização foi **estendida a todas as ferramentas** pela
+**D132**. ⚠️ A pergunta continua aberta: ela é de **contrato com o provedor** e
+de **aviso ao titular**, não de quantos caracteres saem.)
 
 ☠️ **Dívida de fidelidade declarada**: a D101 manda a ferramenta ser invólucro
 sobre a action/serviço que a tela usa, mas **para leitura essas actions não
@@ -917,6 +922,23 @@ adapter **não é instanciado** (spy prova) — precedência do B7.
 
 Foco devolvido ao botão que abriu o painel: o B36 é sistêmico neste repositório
 e não pode nascer de novo num componente novo.
+
+**Acrescentado na abertura do sprint (21/08/2026), a pedido do dono.** Duas
+coisas, e as duas nasceram de o documento cobrar um lado só do que importa:
+
+- **`AC-4.3.8` — a resposta renderiza a formatação que ela usa**: negrito,
+  itálico, lista, código inline e link. Cabeçalho (`#`) e tabela **não**, que a
+  D125 e o `AC-4.4.5` proíbem na saída dela. O `page_structure` já pedia
+  "renderizador de markdown RESTRITO", mas o único criterion que existia era o
+  de **sanear** (`AC-4.3.5`) — e critério que só cobra o que não pode acontecer
+  aprova um `<p>` cru sem piscar.
+- **`D132` — o encurtamento do nome vale para TODAS as ferramentas**, não só
+  para a agenda. Some a assimetria em que a mesma pergunta expunha `Maria` ou
+  `Maria Aparecida da Silva` conforme a ferramenta que o modelo escolhesse.
+  ☠️ **Custo declarado**: busca com homônimos devolve linhas textualmente
+  idênticas, e desambiguar passa a depender de `ficha_do_paciente` (que traz
+  contagem e datas de encontro). ⚠️ **Não fecha o `P13`** — muda o volume, não
+  a natureza do dado.
 
 ### Sprint 5 — agir pelo usuário
 Proposta, cartão, gate duplo, auditoria dupla (`via:'assistant'` + a da própria
@@ -1055,6 +1077,25 @@ fila, não a fila, D128) → `ASSISTANT_FAB` (**menor**). Um teste garante que
 > citado no `AGENTS.md`. Reusar o número aqui criaria duas perguntas diferentes
 > com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. **Os `P*`
 > passam a ser únicos no PROJETO, não por SPEC.** Próximo ID livre: **`P14`** (o `P13` foi cunhado no fechamento do sprint 3).
+
+### 🔴 `P13` — ABERTA, e é a que bloqueia o go-live do assistente
+
+**Pergunta**: nome de paciente vai para o provedor de LLM. O contrato com o
+provedor cobre esse tratamento (DPA, retenção zero, sem uso para treino), e o
+aviso ao titular menciona que dado de identificação transita por provedor de IA
+nas conversas do assistente?
+
+**O que já foi feito, e que NÃO responde**: a minimização de 21/08/2026 (só o
+primeiro nome na agenda) e a **D132** do mesmo dia, que a estendeu a `busca` e
+`ficha`. As duas reduzem **volume** e uniformizam a fronteira. Nenhuma muda a
+**natureza** do dado, e o nome completo continua entrando pela porta da frente:
+a pergunta do usuário vai inteira para o provedor, e o `termo` da busca **é** o
+nome que ele digitou. ☠️ Quem ler os commits de minimização e concluir que a
+pergunta foi respondida leu errado — está escrito assim no JSON e no
+`data.ts`.
+
+⚠️ **Enquadramento jurídico não é engenharia**: quem decidir precisa ser alguém
+habilitado. Bloqueia o **go-live**, não o merge.
 
 ### ✅ `P6` — RESOLVIDA em 20/08/2026, no fechamento do sprint 2
 

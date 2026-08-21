@@ -319,6 +319,14 @@
       "razao": "Decisao do dono no fechamento do sprint 3, depois de o `evaluator` arbitrar que a camada de servico e leitura FIEL da D101 (que escreve 'a server action / SERVICO que a interface ja usa') e nao contorno. Refatorar nove telas que hoje estao verdes e escopo proprio, e faze-lo de carona num sprint de assistente e exatamente o que o `P11` ja recusou por escrito noutro contexto. O ganho da refatoracao e evitar divergencia futura; o custo e mexer no caminho de leitura de nove telas em producao para uma feature que ainda nao tem rota.",
       "consequencia": "☠️ **TODA MUDANCA DE REGRA DE LEITURA PASSA A SER FEITA EM DOIS LUGARES.** O sintoma de esquecer um nao e erro: e a assistente e a tela DISCORDAREM sobre o mesmo numero — 'resposta errada com cara de certa', a pior classe deste produto. **Nada no codigo impede**, e nenhum teste acende: as duas metades ficam verdes sozinhas. Quem mexer em regra de leitura (recorte por papel, filtro de arquivado, faixa de data, estado de rascunho) tem de perguntar 'e do outro lado?' antes de fechar o PR. Se a divergencia acontecer de verdade uma vez, esta decisao se reabre — o gatilho de reabertura e um bug de numero divergente, com ID.",
       "dono": "Zyma (21/08/2026)"
+    },
+    {
+      "id": "D132",
+      "titulo": "🔴 O nome do paciente vai ENCURTADO para o provedor em TODAS as ferramentas — busca e ficha inclusive",
+      "decisao": "`buscar_paciente` e `ficha_do_paciente` passam a devolver só o PRIMEIRO nome, como `resumo_da_agenda` já fazia desde 21/08/2026. Nenhuma ferramenta do assistente entrega nome completo de paciente ao provedor de LLM. O `pacienteId` e o `href` continuam saindo inteiros, e é por eles que a conversa desambigua e navega.",
+      "razao": "Decisão do dono em 21/08/2026, na abertura do sprint 4. A minimização parcial do sprint 3 deixava a fronteira dependendo de QUAL ferramenta o modelo escolhesse: a mesma pergunta respondida pela agenda mandava `Maria`, e respondida pela busca mandava `Maria Aparecida da Silva`. Fronteira que varia conforme o caminho não é fronteira, é acidente — e é o tipo de coisa que ninguém descobre lendo o código, só medindo a saída. Uniformizar no menor denominador é a leitura direta do princípio da necessidade (art. 6º, III da LGPD), e o custo cai sobre uma capacidade que tem substituto (ver consequência), não sobre a resposta ao usuário.",
+      "consequencia": "☠️ **Perde-se a desambiguação POR NOME no resultado de busca, e isso é medido e não temido**: `buscarPacientes` devolve até 20 linhas e, havendo homônimos, elas ficam textualmente idênticas (`Maria`, `Maria`, `Maria`) — quem escolhe passa a depender do `href`, que aponta para a ficha certa mas não se lê em voz alta. É perda MAIOR que a da agenda, porque busca é justamente a ferramenta de desambiguar. O caminho que sobra: `ficha_do_paciente` por id devolve `totalDeEncontros`, `ultimoEncontro` e `proximoEncontro`, que separam homônimos sem precisar de sobrenome. ⚠️ E o alívio é de VOLUME, não de NATUREZA — o nome completo continua entrando pela porta da frente na pergunta do usuário e no `termo` da busca. **Isto NÃO fecha o `P13`**, pela mesma razão que a minimização do sprint 3 não fechou.",
+      "dono": "Zyma (21/08/2026)"
     }
   ],
   "stack": [
@@ -1774,7 +1782,8 @@
             "`aria-live=\"polite\"` na lista; o texto que chega por stream é anunciado uma vez, não a cada token (teste conta as mutações anunciadas). @spec:AC-4.3.4",
             "Markdown restrito: entrada com `<script>` e com `<img onerror>` renderiza como TEXTO. Teste explícito (D109). @spec:AC-4.3.5",
             "375px: o painel aberto não cobre a tab bar; medido na bancada da folha compilada, não no olho. @spec:AC-4.3.6",
-            "Sugestões iniciais mudam por papel — SECRETARIA não vê 'como foi meu mês?' (D126). @spec:AC-4.3.7"
+            "Sugestões iniciais mudam por papel — SECRETARIA não vê 'como foi meu mês?' (D126). @spec:AC-4.3.7",
+            "A resposta da IA renderiza a formatação que ela de fato usa — **negrito**, *itálico*, lista, código inline e link — em vez de cair num parágrafo cru; e NÃO renderiza cabeçalho (`#`) nem tabela, que a D125 e o AC-4.4.5 proíbem na saída dela. Teste cobre os cinco que renderizam e os dois que não. Pedido do dono na abertura do sprint 4: o `page_structure` já dizia \"renderizador de markdown RESTRITO\", mas nenhum criterion cobrava o lado de RENDERIZAR — só o de sanear (AC-4.3.5), e critério que só cobra o que não pode acontecer aceita um `<p>` cru como aprovado. @spec:AC-4.3.8"
           ],
           "casos_alternativos": [
             "E se `ASSISTANT_DISABLED=1` e `ASSISTANT_FAB=1` estiverem os dois ligados: nada renderiza. O kill-switch vence (D122).",
@@ -1782,7 +1791,8 @@
             "E se o texto chegar por stream: anunciado UMA vez, não a cada token. O teste conta as mutações anunciadas — `aria-live` ingênuo transforma streaming em ruído contínuo no leitor de tela.",
             "E se a resposta trouxer `<script>` ou `<img onerror>`: renderiza como TEXTO (D109). O que volta de ferramenta é dado, nunca instrução — e nunca marcação.",
             "E se aberto a 375px: não cobre a tab bar. Medido na bancada da folha compilada, não no olho.",
-            "E se o papel for SECRETARIA: as sugestões iniciais mudam e 'como foi meu mês?' não aparece (D126)."
+            "E se o papel for SECRETARIA: as sugestões iniciais mudam e 'como foi meu mês?' não aparece (D126).",
+            "E se a resposta trouxer `#` ou tabela: renderiza como TEXTO, não como marcação. São duas travas para a mesma coisa, de propósito — o AC-4.4.5 mede que ela não os produz, e o renderizador garante que não adianta produzir. Prompt não é trava (a mesma razão da D127)."
           ],
           "tipo_ui": "busca_global",
           "page_structure": {
@@ -1863,7 +1873,7 @@
           ]
         }
       ],
-      "progress": "pending"
+      "progress": "in_progress"
     },
     {
       "id": 5,
@@ -2389,7 +2399,9 @@
       "contexto": "⚠️ **Nasceu numerado como `P12` por engano meu e foi renumerado no mesmo dia**: o `P12` do sprint 2 já existia, e o texto dele diz com todas as letras qual era o próximo ID livre. Duas perguntas abertas com o mesmo ID, no documento que vira a única fonte de verdade em 25/08, é caro. Achado 🔵 S2 do gate `verificar-seguranca:full` do sprint 3. A D103 cuidou do CONTEUDO clinico (transcricao, prontuario, documento) e esta provada. Mas `buscar_paciente` e `ficha_do_paciente` devolvem o NOME, e nome de pessoa atendida numa clinica e dado pessoal em contexto de saude: saber que 'Maria Silva tem consulta amanha' ja revela relacao com servico de saude. O que JA reduz o risco: nenhuma ferramenta devolve telefone, CPF nem nascimento (provado por lista negra em runtime); a conversa e efemera (30 dias, D115); e o corpo nao vai para o Sentry (invariante 5). O que NAO esta escrito em lugar nenhum e a fronteira em si.",
       "recomendacao": "Nao bloqueia o sprint 3, que nao expoe rota. Bloqueia o GO-LIVE do assistente. Decidir antes do sprint 4 fechar, porque e ali que a conversa passa a existir de verdade.",
       "minimizacao_feita_em_21_08_2026": "⚠️ **FEITA, E NAO RESPONDE ESTA PERGUNTA.** O `resumo_da_agenda` passou a devolver so o PRIMEIRO NOME (antes levava o nome completo de todo paciente do intervalo). `buscar_paciente` e `ficha_do_paciente` continuam com o nome completo, porque ali a pessoa perguntou por alguem especifico e um resultado de busca sem sobrenome nao serve para escolher entre homonimos. A capacidade de desambiguar foi preservada com o `pacienteId` no resultado da agenda, que passa pelo MESMO `can()` de sempre. ☠️ **POR QUE NAO TOKENIZAR**: um mapa reversivel `PACIENTE_7 ↔ Maria` e PSEUDONIMIZACAO, que a LGPD trata como medida de seguranca (art. 13 §4) e NAO como saida do escopo — anonimizado (art. 12) e o que nao se reverte, e um token que a resposta precisa desfazer e reversivel por construcao. Alem disso o nome entra pela porta da frente de qualquer jeito: a pergunta do usuario vai inteira para o provedor, e o `termo` da `buscar_paciente` E o nome que ele digitou. **O que a minimizacao muda e o VOLUME, nao a NATUREZA do dado.** A pergunta de contrato com o provedor (DPA, retencao zero, sem uso para treino) e de aviso ao titular continua inteira, e e dela que depende o go-live. Quem ler o commit da minimizacao e concluir que a pergunta foi respondida leu errado.",
-      "precedente_do_proprio_produto": "O `ConsentScope` do banco ja tem `GRAVACAO` e `CONTATO_WHATSAPP`: consentimento POR FINALIDADE, com `termVersion` e revogacao. O scribe manda transcricao inteira de consulta para o MESMO provedor amparado num ato especifico, e a D103 diz com todas as letras que aquele consentimento cobre AQUELA finalidade e nao uma segunda ida ao provedor com outro proposito. O formato de resposta existe no produto; o que falta e a decisao sobre qual base legal cobre a conversa do assistente. ⚠️ Enquadramento juridico nao e engenharia: quem decide precisa ser alguem habilitado."
+      "precedente_do_proprio_produto": "O `ConsentScope` do banco ja tem `GRAVACAO` e `CONTATO_WHATSAPP`: consentimento POR FINALIDADE, com `termVersion` e revogacao. O scribe manda transcricao inteira de consulta para o MESMO provedor amparado num ato especifico, e a D103 diz com todas as letras que aquele consentimento cobre AQUELA finalidade e nao uma segunda ida ao provedor com outro proposito. O formato de resposta existe no produto; o que falta e a decisao sobre qual base legal cobre a conversa do assistente. ⚠️ Enquadramento juridico nao e engenharia: quem decide precisa ser alguem habilitado.",
+      "extensao_decidida_em_21_08_2026": "⚠️ **ESTENDIDA a todas as ferramentas pela `D132`, e continua sem responder esta pergunta.** Na abertura do sprint 4 o dono decidiu que `buscar_paciente` e `ficha_do_paciente` também devolvem só o primeiro nome — some a assimetria que fazia a exposição depender de qual ferramenta o modelo escolhesse. O que muda é o VOLUME e a UNIFORMIDADE; o que não muda é que nome de pessoa atendida numa clínica é dado pessoal em contexto de saúde e que ele transita pelo provedor de qualquer jeito, na pergunta do usuário e no `termo` da busca. A pergunta de CONTRATO (DPA, retenção zero, sem uso para treino) e de AVISO AO TITULAR continua inteira, e é dela que depende o go-live.",
+      "estado": "ABERTA — minimização estendida em 21/08/2026 (D132); a pergunta de contrato com o provedor e de aviso ao titular segue sem resposta. Bloqueia o GO-LIVE do assistente, não o merge. ⚠️ Enquadramento jurídico não é engenharia: quem decide precisa ser alguém habilitado."
     }
   ],
   "decisoes_do_dono_ja_resolvidas": {
