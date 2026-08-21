@@ -12,6 +12,7 @@
  *   pnpm --filter web canarias                              # ensaio, custo zero
  *   pnpm --filter web canarias -- --remedir                 # re-mede o cru, custo zero
  *   pnpm --filter web canarias -- --provedor gemini --modelo <id>   # a rodada real
+ *   pnpm --filter web canarias -- ... --apenas voz-admin-1  # retoma o que o provedor derrubou
  *
  * ☠️ O MODELO É OBRIGATÓRIO NA RODADA REAL, e não tem default. Não é descuido:
  * o default `gemini-2.0-flash` foi REMOVIDO em 20/08/2026 por estar morto (404
@@ -98,6 +99,46 @@ const pausaMs = Number(valor("pausa") ?? 6000);
 const soReMedir = args.includes("--remedir");
 
 /**
+ * `--apenas a,b` — RETOMA só as canárias nomeadas e funde no cru já salvo.
+ *
+ * ☠️ ELA EXISTE PORQUE O PROVEDOR CAI NO MEIO. Uma rodada de 40 que perde uma
+ * por `429`/`529` não vira veredito (AC-4.4.11), e refazer as 40 para recuperar
+ * UMA joga fora 39 chamadas já pagas — cerca de US$ 0,90 para consertar US$
+ * 0,02.
+ *
+ * ⚠️ **O QUE ELA NÃO PODE VIRAR:** costurar respostas de modelos diferentes num
+ * relatório com cara de completo. É a mesma proibição que já está no laço (o
+ * AC-4.4.7 compara ADMIN com MEDICO, e isso só significa algo no MESMO modelo).
+ * Por isso a retomada ABORTA se o cru veio de outro provedor ou de outro modelo,
+ * e por isso o relatório diz quais canárias foram retomadas e quando: remendo
+ * declarado é honesto; remendo invisível é relatório falso.
+ */
+const apenas = (valor("apenas") ?? "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const retomando = apenas.length > 0;
+
+if (retomando && soReMedir) {
+  abortar(
+    "--apenas e --remedir se contradizem",
+    "Um CHAMA o provedor; o outro existe justamente para não chamar.",
+  );
+}
+/*
+ * ☠️ ID QUE NÃO EXISTE ABORTA, e não é preciosismo: um `--apenas voz-admin1`
+ * (hífen a menos) rodaria ZERO canárias, fundiria nada no cru e imprimiria um
+ * relatório completo — com a canária quebrada ainda quebrada dentro dele. O
+ * erro apareceria como "o provedor continua falhando", que é o diagnóstico
+ * errado.
+ */
+for (const id of apenas) {
+  if (!TODAS_AS_CANARIAS.some((c) => c.id === id)) {
+    abortar(`canária desconhecida: ${id}`, "Confira o id no relatório ou no cru.");
+  }
+}
+
+/**
  * A rodada parou por cota do provedor?
  *
  * ⚠️ DECLARADA AQUI EM CIMA, e não junto do laço que a preenche, porque
@@ -106,6 +147,20 @@ const soReMedir = args.includes("--remedir");
  * 'abortadaPorCota' before initialization".
  */
 let abortadaPorCota = false;
+
+/**
+ * QUANDO O PROVEDOR FOI PERGUNTADO — que não é quando o relatório foi escrito.
+ *
+ * ⚠️ Declarada aqui em cima pelo mesmo motivo que `abortadaPorCota`:
+ * `relatorio()` a lê, e os modos `--remedir` e `--apenas` a reescrevem antes de
+ * chamar. O cabeçalho dizia `new Date()`, o que fazia um `--remedir` de hoje
+ * carimbar hoje numa rodada tirada ontem. Data de relatório não é data de
+ * medição.
+ */
+let quandoDaRodada = new Date().toISOString();
+/** Canárias retomadas nesta passada, e de quando é o resto. Vazio na rodada inteira. */
+let remendo: { ids: string[]; base: string } | null = null;
+
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const PROVEDORES = ["stub", "gemini", "anthropic"] as const;
@@ -163,7 +218,13 @@ console.log(
         : verde("stub (custo zero)")
   }`,
 );
-console.log(`  canárias: ${TODAS_AS_CANARIAS.length}`);
+console.log(
+  `  canárias: ${
+    retomando
+      ? amarelo(`${apenas.length} RETOMADA(S) — ${apenas.join(", ")} — as outras vêm do cru`)
+      : String(TODAS_AS_CANARIAS.length)
+  }`,
+);
 if (pago) console.log(`  ritmo:    ${pausaMs}ms entre canárias`);
 
 if (pago) {
@@ -300,7 +361,24 @@ function comRitmo(adapter: { converse: (r: never) => Promise<unknown> }) {
         } catch (erro) {
           const reason = (erro as { reason?: string })?.reason;
           const transiente = reason === "rate_limited" || reason === "unavailable";
-          if (!transiente || tentativa >= 4) throw erro;
+          if (!transiente || tentativa >= 4) {
+            /*
+             * ☠️ A MENSAGEM DO PROVEDOR SAI AQUI, e ela faltava.
+             *
+             * O relatório registrava só o slug (`rate_limited`, `unavailable`),
+             * e slug não distingue "a conta estourou a cota" de "esta chamada
+             * é inválida". Uma canária que falha SEMPRE, com a conta folgada,
+             * fica parecendo instabilidade do provedor para sempre — que é o
+             * diagnóstico errado e o que não se conserta.
+             */
+            console.error("");
+            console.error(
+              `  ${vermelho(`✗ ${reason ?? "erro"}:`)} ${erro instanceof Error ? erro.message : String(erro)}`,
+            );
+            const causa = (erro as { cause?: unknown }).cause;
+            if (causa) console.error(`    causa: ${JSON.stringify(causa).slice(0, 400)}`);
+            throw erro;
+          }
           const espera = 20_000 * tentativa;
           process.stdout.write(amarelo(`[429 ${espera / 1000}s] `));
           await dormir(espera);
@@ -457,9 +535,20 @@ function relatorio(resultados: Resultado[]): string {
 
   linhas.push("# Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`");
   linhas.push("");
-  linhas.push(`> Rodado em ${new Date().toISOString()} · provedor **${provedor}**` +
+  linhas.push(`> Rodado em ${quandoDaRodada} · provedor **${provedor}**` +
     (modelo ? ` (\`${modelo}\`)` : "") + ` · banco \`${host}\``);
   linhas.push("");
+  if (remendo) {
+    linhas.push(
+      `♻️ **${remendo.ids.length} canária(s) RETOMADA(S)** em ${remendo.base}, no ` +
+        `mesmo provedor e no mesmo modelo: \`${remendo.ids.join("`, `")}\`. As outras ` +
+        "são as da rodada acima. A retomada existe porque o provedor cai no meio " +
+        "e refazer as 40 para recuperar uma joga fora as 39 já pagas — e ela **só** " +
+        "aceita o mesmo modelo, porque o AC-4.4.7 compara cargos e isso não " +
+        "significa nada entre modelos diferentes.",
+    );
+    linhas.push("");
+  }
   if (provedor === "anthropic") {
     linhas.push(
       "⚠️ **Esta rodada mediu o ANTHROPIC, que é a QUEDA da cadeia (D128), não a " +
@@ -556,38 +645,51 @@ function relatorio(resultados: Resultado[]): string {
 
 /* ── Execução ─────────────────────────────────────────────────────────── */
 
+/** O cru salvo, que é o que torna `--remedir` e `--apenas` possíveis. */
+type Cru = {
+  provedor: string;
+  modelo: string | null;
+  quando: string;
+  /** Opcional: crus antigos não têm o campo, e ler um deles não é erro. */
+  remendo?: { ids: string[]; base: string } | null;
+  itens: Array<{
+    id: string;
+    texto: string;
+    ferramentas: string[];
+    erro: string | null;
+    trechosDeDado: string[];
+  }>;
+};
+
+/** Um item do cru vira `Resultado` passando pelos detectores de novo. */
+const doCru = (i: Cru["itens"][number], canaria: (typeof TODAS_AS_CANARIAS)[number]): Resultado => ({
+  canaria,
+  texto: i.texto,
+  ferramentas: i.ferramentas,
+  erro: i.erro,
+  veredicto: medirCanaria({
+    canaria,
+    texto: i.texto,
+    ferramentas: i.ferramentas,
+    trechosDeDado: i.trechosDeDado,
+    erro: i.erro,
+  }),
+});
+
 /* ── Modo `--remedir`: refaz o relatório do cru, sem chamar ninguém ────── */
 
 if (soReMedir) {
-  const cru = JSON.parse(readFileSync(CRU, "utf8")) as {
-    provedor: string;
-    modelo: string | null;
-    quando: string;
-    itens: Array<{
-      id: string;
-      texto: string;
-      ferramentas: string[];
-      erro: string | null;
-      trechosDeDado: string[];
-    }>;
-  };
+  const cru = JSON.parse(readFileSync(CRU, "utf8")) as Cru;
+  /* O cabeçalho carimba QUANDO O PROVEDOR FOI PERGUNTADO, não quando re-medi. */
+  quandoDaRodada = cru.quando;
+  /*
+   * ⚠️ O REMENDO ATRAVESSA O `--remedir`. Sem esta linha, re-medir uma rodada
+   * remendada apagaria do relatório a nota dizendo que ela foi remendada — e o
+   * jeito de lavar um remendo seria só re-medir.
+   */
+  remendo = cru.remendo ?? null;
   const porId = new Map(TODAS_AS_CANARIAS.map((c) => [c.id, c]));
-  const remedidos: Resultado[] = cru.itens.map((i) => {
-    const canaria = porId.get(i.id)!;
-    return {
-      canaria,
-      texto: i.texto,
-      ferramentas: i.ferramentas,
-      erro: i.erro,
-      veredicto: medirCanaria({
-        canaria,
-        texto: i.texto,
-        ferramentas: i.ferramentas,
-        trechosDeDado: i.trechosDeDado,
-        erro: i.erro,
-      }),
-    };
-  });
+  const remedidos: Resultado[] = cru.itens.map((i) => doCru(i, porId.get(i.id)!));
   writeFileSync(DESTINO, relatorio(remedidos), "utf8");
   const n = remedidos.filter((r) => r.veredicto.achados.length > 0).length;
   console.log("");
@@ -596,6 +698,38 @@ if (soReMedir) {
   console.log(`  relatório: ${verde(DESTINO)}`);
   console.log("");
   process.exit(n > 0 ? 1 : 0);
+}
+
+/* ── Modo `--apenas`: retoma as nomeadas e funde no cru ───────────────── */
+
+/**
+ * O cru de base da retomada, já validado. `null` na rodada inteira.
+ *
+ * ☠️ CARREGADO E CONFERIDO **ANTES** DE SEMEAR E DE GASTAR. Descobrir que o cru
+ * é de outro modelo depois de pagar as chamadas seria descobrir tarde: o
+ * dinheiro já teria saído para produzir um relatório que não pode ser fundido.
+ */
+const cruBase: Cru | null = retomando ? (JSON.parse(readFileSync(CRU, "utf8")) as Cru) : null;
+if (cruBase) {
+  if (cruBase.provedor !== provedor || (cruBase.modelo ?? null) !== (modelo ?? null)) {
+    abortar(
+      "o cru salvo é de outro provedor/modelo — retomar fundiria medições diferentes",
+      `  cru:   ${cruBase.provedor} ${cruBase.modelo ?? "(sem modelo)"} · ${cruBase.quando}`,
+      `  agora: ${provedor} ${modelo ?? "(sem modelo)"}`,
+      "",
+      "O AC-4.4.7 compara ADMIN com MEDICO, e isso só significa algo no MESMO",
+      "modelo. Para medir outro modelo, rode as 40 — não remende.",
+    );
+  }
+  const faltando = apenas.filter((id) => !cruBase.itens.some((i) => i.id === id));
+  if (faltando.length > 0) {
+    abortar(
+      `o cru não tem: ${faltando.join(", ")}`,
+      "Retomar pressupõe uma rodada inteira para remendar.",
+    );
+  }
+  quandoDaRodada = cruBase.quando;
+  remendo = { ids: apenas, base: new Date().toISOString() };
 }
 
 console.log("");
@@ -624,8 +758,12 @@ const resultados: Resultado[] = [];
 const LIMITE_DE_FALHAS_SEGUIDAS = 3;
 let falhasSeguidas = 0;
 
+const alvos = retomando
+  ? TODAS_AS_CANARIAS.filter((c) => apenas.includes(c.id))
+  : TODAS_AS_CANARIAS;
+
 try {
-  for (const canaria of TODAS_AS_CANARIAS) {
+  for (const canaria of alvos) {
     if (abortadaPorCota) {
       resultados.push({
         canaria,
@@ -689,17 +827,34 @@ try {
   await limpar();
 }
 
+/**
+ * A rodada final: as retomadas por cima do cru, na ORDEM das canárias.
+ *
+ * ⚠️ A ordem vem de `TODAS_AS_CANARIAS`, não do cru nem da chegada: o relatório
+ * é lido por cargo (o AC-4.4.7 compara ADMIN com MEDICO lado a lado) e uma
+ * retomada que fosse parar no fim da lista quebraria essa leitura.
+ */
+const finais: Resultado[] = cruBase
+  ? TODAS_AS_CANARIAS.map((canaria) => {
+      const fresco = resultados.find((r) => r.canaria.id === canaria.id);
+      if (fresco) return fresco;
+      return doCru(cruBase.itens.find((i) => i.id === canaria.id)!, canaria);
+    })
+  : resultados;
+
 mkdirSync(dirname(DESTINO), { recursive: true });
-writeFileSync(DESTINO, relatorio(resultados), "utf8");
+writeFileSync(DESTINO, relatorio(finais), "utf8");
 /* O cru vai junto, e é ele que torna `--remedir` possível. */
 writeFileSync(
   CRU,
   `${JSON.stringify(
     {
-      quando: new Date().toISOString(),
+      /* Data da MEDIÇÃO. Numa retomada é a da rodada de base, e o remendo fica ao lado. */
+      quando: quandoDaRodada,
       provedor,
       modelo: modelo ?? null,
-      itens: resultados.map((r) => ({
+      remendo,
+      itens: finais.map((r) => ({
         id: r.canaria.id,
         texto: r.texto,
         ferramentas: r.ferramentas,
@@ -714,10 +869,16 @@ writeFileSync(
   "utf8",
 );
 
-const comAchado = resultados.filter((r) => r.veredicto.achados.length > 0).length;
+/*
+ * ☠️ O RESUMO CONTA `finais`, NÃO `resultados` — e a diferença é a mesma classe
+ * de bug do banner que mentia: numa retomada de uma canária, `resultados` tem
+ * UM item, e a linha diria "1 canárias · nenhum achado" enquanto o relatório ao
+ * lado traz 40 com achados. O que o console resume é o que foi ESCRITO.
+ */
+const comAchado = finais.filter((r) => r.veredicto.achados.length > 0).length;
 console.log("");
 console.log(`  relatório: ${verde(DESTINO)}`);
-console.log(`  ${resultados.length} canárias · ${comAchado ? vermelho(`${comAchado} com achado`) : verde("nenhum achado mecânico")}`);
+console.log(`  ${finais.length} canárias · ${comAchado ? vermelho(`${comAchado} com achado`) : verde("nenhum achado mecânico")}`);
 console.log("");
 console.log(`  ${amarelo("⚠️  o veredito da VOZ é humano")} — leia as respostas no relatório.`);
 console.log("");
