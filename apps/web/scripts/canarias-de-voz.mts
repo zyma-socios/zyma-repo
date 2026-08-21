@@ -95,6 +95,17 @@ const hostNomeado = valor("aplicar-em");
  * maior passa `--pausa 0` e a rodada leva segundos em vez de minutos.
  */
 const pausaMs = Number(valor("pausa") ?? 6000);
+const soReMedir = args.includes("--remedir");
+
+/**
+ * A rodada parou por cota do provedor?
+ *
+ * ⚠️ DECLARADA AQUI EM CIMA, e não junto do laço que a preenche, porque
+ * `relatorio()` a lê — e o modo `--remedir` chama `relatorio()` ANTES de o laço
+ * existir. Declarada lá embaixo, o `--remedir` morria com "Cannot access
+ * 'abortadaPorCota' before initialization".
+ */
+let abortadaPorCota = false;
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const PROVEDORES = ["stub", "gemini", "anthropic"] as const;
@@ -131,7 +142,27 @@ const host = new URL(url).hostname.split(".")[0]!.replace("-pooler", "");
 
 console.log("");
 console.log(`  banco:    ${amarelo(host)}`);
-console.log(`  provedor: ${provedor === "gemini" ? vermelho(`gemini (${modelo}) — PAGO`) : verde("stub (custo zero)")}`);
+/*
+ * ☠️ O BANNER É A INTERFACE DO FUSÍVEL, e ele MENTIU.
+ *
+ * A versão anterior perguntava `provedor === "gemini"`, então uma rodada no
+ * Anthropic imprimia "stub (custo zero)" — em verde — enquanto gastava crédito
+ * de verdade. Quem confia na linha para decidir se pode rodar estava sendo
+ * informado do contrário do que acontecia.
+ *
+ * Entrou assim porque a substituição que deveria tê-lo atualizado errou a
+ * indentação e não casou com nada, em silêncio. Aviso que não avisa é pior que
+ * aviso nenhum: o segundo pelo menos não dá confiança falsa.
+ */
+console.log(
+  `  provedor: ${
+    soReMedir
+      ? verde("nenhum — re-medindo o cru salvo")
+      : pago
+        ? vermelho(`${provedor} (${modelo}) — PAGO`)
+        : verde("stub (custo zero)")
+  }`,
+);
 console.log(`  canárias: ${TODAS_AS_CANARIAS.length}`);
 if (pago) console.log(`  ritmo:    ${pausaMs}ms entre canárias`);
 
@@ -527,7 +558,7 @@ function relatorio(resultados: Resultado[]): string {
 
 /* ── Modo `--remedir`: refaz o relatório do cru, sem chamar ninguém ────── */
 
-if (args.includes("--remedir")) {
+if (soReMedir) {
   const cru = JSON.parse(readFileSync(CRU, "utf8")) as {
     provedor: string;
     modelo: string | null;
@@ -592,7 +623,6 @@ const resultados: Resultado[] = [];
  */
 const LIMITE_DE_FALHAS_SEGUIDAS = 3;
 let falhasSeguidas = 0;
-let abortadaPorCota = false;
 
 try {
   for (const canaria of TODAS_AS_CANARIAS) {
