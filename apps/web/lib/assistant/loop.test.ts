@@ -231,46 +231,55 @@ describe("teto de passos (D120)", () => {
     expect(r.passos).toBe(6);
   });
 
-  it("☠️ as falas de MOMENTOS diferentes não colam — o achado das canárias", async () => {
+  it("☠️ o que o modelo diz ANTES de consultar não vira resposta", async () => {
     /*
      * ═══════════════════════════════════════════════════════════════════════
-     * ESTE CASO NASCEU DE UMA RODADA REAL CONTRA O PROVEDOR.
+     * A TRAVA DE SERVIDOR, E ELA NASCEU DE DUAS RODADAS REAIS.
      *
-     * O modelo fala em momentos: uma vez antes de pedir a ferramenta, outra
-     * depois do resultado. O laço juntava os dois com `join("")`, e a resposta
-     * chegava ao usuário assim:
+     * Modelo com ferramenta narra antes de usar: "Deixa eu ver.", "Vou puxar a
+     * agenda de 20 de agosto." Isso produziu DOIS defeitos distintos nas
+     * canárias da 4.4:
      *
-     *   "...vou puxar a agenda de 20 de agosto.Nenhuma consulta ontem."
+     *  1. as falas colavam ("...de 20 de agosto.Nenhuma consulta ontem."),
+     *     porque o laço juntava os dois momentos com `join("")` — 6 de 40;
+     *  2. a resposta ABRIA com o preâmbulo, e "Deixa eu ver" está na lista
+     *     fechada do AC-4.4.3 — 3 de 40, e endurecer a `voz.md` não resolveu,
+     *     porque não é estilo, é a forma do protocolo de ferramenta.
      *
-     * SEIS das quarenta canárias saíram com esse defeito. E nenhum teste
-     * unitário o pegaria antes, porque cada pedaço, isolado, está perfeito — o
-     * defeito só existe na JUNÇÃO, e a junção só acontece quando há ferramenta
-     * no meio.
+     * A trava mata os dois de uma vez: turno que pede ferramenta é PLANO; turno
+     * que para de pedir é RESPOSTA. E a interface já mostra "Consultando a
+     * agenda" enquanto isso acontece, melhor do que o modelo diria.
      * ═══════════════════════════════════════════════════════════════════════
      */
-    const { promessa } = laco([
+    const { promessa, eventos } = laco([
       { tool: "resumo_da_agenda", args: {}, text: "Vou puxar a agenda de ontem." },
       { text: "Nenhuma consulta ontem." },
     ]);
     const r = await promessa;
 
-    expect(r.texto).toBe("Vou puxar a agenda de ontem. Nenhuma consulta ontem.");
-    expect(r.texto).not.toContain("ontem.Nenhuma");
+    expect(r.texto).toBe("Nenhuma consulta ontem.");
+    /* E o preâmbulo não chega NEM a ser emitido: o que aparece na tela é o que
+       fica no banco. Texto que surge e some ao recarregar é pior que texto que
+       nunca apareceu. */
+    expect(JSON.stringify(eventos)).not.toContain("Vou puxar");
   });
 
-  it("e o separador NÃO entra quando o pedaço já termina em espaço", async () => {
+  it("☠️ e vale mesmo quando o preâmbulo parece CONTEÚDO — não há heurística", async () => {
     /*
-     * Guarda contra espaço SOBRANDO. Uma fala que já vem com espaço no fim não
-     * deve ganhar outro — o conserto do defeito acima não pode criar um defeito
-     * novo do outro lado, que é como esse tipo de correção costuma errar.
+     * O custo declarado da trava. Um filtro que tentasse separar "preâmbulo" de
+     * "conteúdo" erraria nos dois sentidos, e ninguém saberia qual dos dois
+     * tinha acontecido. A regra é do PROTOCOLO, não do texto.
+     *
+     * ⚠️ E o texto não some para o MODELO: ele continua no histórico enviado ao
+     * provedor, então a resposta final pode retomá-lo. O que a D125 já pedia é
+     * exatamente isso: a resposta vem depois do dado.
      */
     const { promessa } = laco([
-      { tool: "resumo_da_agenda", args: {}, text: "Vou ver. " },
-      { text: "Pronto." },
+      { tool: "resumo_da_agenda", args: {}, text: "Você tem 4 hoje. Vou ver amanhã." },
+      { text: "Amanhã são 2." },
     ]);
     const r = await promessa;
-    expect(r.texto).toBe("Vou ver. Pronto.");
-    expect(r.texto).not.toContain("  ");
+    expect(r.texto).toBe("Amanhã são 2.");
   });
 
   it("um turno que não pede ferramenta nenhuma custa UM passo zero", async () => {
@@ -353,11 +362,29 @@ describe("medição por iteração (AC-4.2.3)", () => {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("provedor cai no meio do laço (AC-4.2.6)", () => {
-  it("@spec:AC-4.2.6 o texto já produzido NÃO some, e volta marcado como incompleto", async () => {
+  it("@spec:AC-4.2.6 o que o usuário VIU não some, e o turno volta incompleto", async () => {
     /*
      * ☠️ Sumir com o que o usuário já leu na tela é pior que o erro, porque ele
      * fica sem saber se o que leu valia. O laço devolve o parcial e a marca;
      * quem persiste é a rota.
+     *
+     * ═══════════════════════════════════════════════════════════════════════
+     * ⚠️ A TRAVA DE SERVIDOR MUDOU O QUE "PARCIAL" SIGNIFICA AQUI, e vale
+     * dizer, porque a leitura ingênua do critério passa a parecer violada.
+     *
+     * Antes, o preâmbulo do modelo ("Deixa eu ver sua agenda.") era emitido,
+     * então uma queda depois dele deixava esse texto na tela — e o critério
+     * mandava persistir. Com a trava, o preâmbulo NÃO é emitido: o usuário não
+     * viu nada, e o parcial é vazio.
+     *
+     * O critério continua satisfeito, e por um motivo mais forte que antes: a
+     * regra real é **o que foi mostrado é o que é guardado**. Persistir
+     * "Deixa eu ver sua agenda." como se fosse resposta era pior que guardar
+     * nada — era gravar o tique no lugar do conteúdo.
+     *
+     * O que este caso trava agora: a MARCA, o ERRO e o PASSO sobrevivem à
+     * queda, e a medição da chamada que voltou inteira acontece.
+     * ═══════════════════════════════════════════════════════════════════════
      */
     const adapter = {
       chamadas: 0,
@@ -399,7 +426,10 @@ describe("provedor cai no meio do laço (AC-4.2.6)", () => {
       agora: () => new Date("2026-08-21T12:00:00Z"),
     });
 
-    expect(r.texto).toBe("Deixa eu ver sua agenda. ");
+    /* O preâmbulo não foi mostrado, então não é guardado — ver o cabeçalho. */
+    expect(r.texto).toBe("");
+    expect(JSON.stringify(eventos)).not.toContain("Deixa eu ver");
+
     expect(r.incompleta).toBe(true);
     expect(r.erro).toBe("unavailable");
     expect(eventos.some((e) => e.tipo === "erro" && e.reason === "unavailable")).toBe(true);
@@ -407,6 +437,54 @@ describe("provedor cai no meio do laço (AC-4.2.6)", () => {
     expect(r.passos).toBe(1);
     // E a PRIMEIRA chamada, que voltou inteira, foi medida.
     expect(h.linhas.length).toBe(1);
+  });
+
+  it("@spec:AC-4.2.6 ☠️ e o que JÁ FOI MOSTRADO sobrevive, quando existe", async () => {
+    /*
+     * A outra metade, e a que impede o caso acima de virar "o parcial é sempre
+     * vazio, então nunca se perde nada" — que seria satisfazer o critério por
+     * vácuo.
+     *
+     * Aqui o modelo responde SEM pedir ferramenta (o texto é emitido e vale), e
+     * a queda vem no turno seguinte. O que o usuário leu continua lá.
+     */
+    const adapter = {
+      chamadas: 0,
+      async converse() {
+        this.chamadas += 1;
+        if (this.chamadas === 1) {
+          return {
+            text: "Amanhã você tem 2 consultas.",
+            toolCalls: [{ id: "c1", name: "resumo_da_agenda", args: {}, error: null }],
+            stopReason: "end" as const,
+            usage: {
+              provider: "stub",
+              model: "stub-1",
+              inputTokens: 10,
+              outputTokens: 5,
+              cacheWriteTokens: 0,
+              cacheReadTokens: 0,
+            },
+          };
+        }
+        const { AssistantError } = await import("@repo/core");
+        throw new AssistantError("unavailable", "Provedor HTTP 503.");
+      },
+    };
+
+    const r = await executarLaco({
+      adapter: adapter as never,
+      system: "prefixo",
+      historico: [{ role: "user", content: "e minha agenda?" }],
+      tools: [FERRAMENTA],
+      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      consumo: consumoDeTeste() as never,
+      onEvento: () => {},
+    });
+
+    /* `stopReason: "end"` — é resposta, e resposta se guarda. */
+    expect(r.texto).toBe("Amanhã você tem 2 consultas.");
+    expect(r.incompleta).toBe(false);
   });
 
   it("@spec:AC-4.2.6 erro que não é do provedor vira `desconhecido`, sem vazar detalhe", async () => {

@@ -216,17 +216,25 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
    * feature 4.4: **seis das quarenta** respostas saíram assim, e nenhum teste
    * unitário pegaria, porque cada pedaço isolado está perfeito.
    *
-   * O espaço só entra quando as duas pontas pedem: o pedaço anterior termina em
-   * caractere de palavra ou pontuação, e o novo começa sem espaço. Assim uma
-   * resposta que já traz `
-` no fim não ganha espaço sobrando.
+   * ⚠️ O QUE É EMITIDO É O QUE É PERSISTIDO. As duas coisas saem daqui juntas
+   * de propósito: texto que aparece na tela e some ao recarregar é pior que
+   * texto que nunca apareceu.
+   *
+   * ─────────────────────────────────────────────────────────────────────────
+   * ☠️ AQUI HAVIA UM SEPARADOR, E A TRAVA DE SERVIDOR O TORNOU INALCANÇÁVEL.
+   *
+   * O primeiro conserto do defeito acima foi um espaço condicional neste ponto.
+   * Com a trava (ver o laço), o texto de ANTES da consulta não chega mais aqui:
+   * sobra um pedaço por turno, e o separador deixou de ter caminho.
+   *
+   * Foi REMOVIDO em vez de mantido "por garantia". Código declarado e
+   * inalcançável foi achado 🟡 do gate do sprint 3 desta mesma SPEC, e guarda
+   * que nunca roda é guarda que ninguém sabe se funciona. Se um dia voltar a
+   * haver dois pedaços num turno, o defeito volta junto — e aí é mudança nova,
+   * com revisão própria.
    */
   const acrescentarTexto = async (texto: string) => {
     if (!texto) return;
-    const anterior = pedacos.at(-1);
-    if (anterior && /\S$/.test(anterior) && /^\S/.test(texto)) {
-      pedacos.push(" ");
-    }
     pedacos.push(texto);
     await emitir({ tipo: "texto", texto });
   };
@@ -264,10 +272,48 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
   try {
     for (;;) {
       const turno = await conversar(entrada.tools);
-      await acrescentarTexto(turno.text);
 
       const pedidos = turno.toolCalls;
-      if (turno.stopReason !== "tool_use" || pedidos.length === 0) {
+      const vaiConsultar = turno.stopReason === "tool_use" && pedidos.length > 0;
+
+      /*
+       * ═══════════════════════════════════════════════════════════════════════
+       * ☠️ O QUE O MODELO DIZ ANTES DE CONSULTAR NÃO É RESPOSTA — E NÃO SAI DAQUI
+       *
+       * Modelo com ferramenta narra antes de usar: "Deixa eu ver.", "Vou puxar a
+       * agenda de 20 de agosto.", "Vou buscar como funciona pra você." Depois ele
+       * consulta e responde de verdade. A primeira fala é o plano, não a
+       * resposta.
+       *
+       * MEDIDO nas canárias da feature 4.4: TRÊS das quarenta respostas abriam
+       * assim, e duas caíam na lista fechada do AC-4.4.3 ("Deixa eu ver" está lá
+       * com todas as letras). Endurecer a `voz.md` matou o travessão (4 → 0) e
+       * NÃO matou este — porque não é questão de estilo, é a forma como o
+       * protocolo de ferramenta funciona.
+       *
+       * ⚠️ E A INTERFACE JÁ DIZ ISSO, MELHOR. Enquanto a ferramenta roda, o
+       * painel mostra "Consultando a agenda" (AC-4.3.1). A fala do modelo
+       * duplica esse indicador com palavras piores, e ainda gasta a primeira
+       * frase da resposta — que é onde a D125 quer o número.
+       *
+       * Por isso a trava é do SERVIDOR e não do prompt: "condição que depende do
+       * modelo obedecer não é condição" é a régua desta casa, e ela vale aqui
+       * igual ao teto de passos.
+       *
+       * ☠️ O CUSTO, DECLARADO: se o modelo disser algo SUBSTANTIVO antes de
+       * consultar, isso não chega ao usuário. Não é perda de informação para o
+       * modelo — o texto continua em `mensagens`, então ele se vê tendo dito
+       * aquilo e pode retomar na resposta final. É perda de um caminho que a
+       * D125 já desencoraja: a resposta vem DEPOIS do dado, não antes.
+       *
+       * ⚠️ Não há heurística aqui de propósito. Um filtro que tentasse separar
+       * "preâmbulo" de "conteúdo" erraria nos dois sentidos e ninguém saberia
+       * qual dos dois aconteceu. A regra é do PROTOCOLO: turno que pede
+       * ferramenta é plano; turno que para de pedir é resposta.
+       * ═══════════════════════════════════════════════════════════════════════
+       */
+      if (!vaiConsultar) {
+        await acrescentarTexto(turno.text);
         return {
           texto: pedacos.join(""),
           passos,
