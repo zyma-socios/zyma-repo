@@ -1,5 +1,5 @@
 import "server-only";
-import type { IntentPort, QueuePort, WhatsAppPort } from "@repo/core";
+import type { AiCallContext, IntentPort, QueuePort, WhatsAppPort } from "@repo/core";
 import {
   DeepSeekIntentAdapter,
   MetaWhatsAppAdapter,
@@ -48,8 +48,23 @@ export function buildWhatsApp(): WhatsAppPort {
   return new NoopWhatsAppAdapter();
 }
 
-export function buildIntent(): IntentPort {
-  if (whatsappProviders.intent) return new DeepSeekIntentAdapter();
+/**
+ * O adapter de intenção, com o contexto de consumo injetado (D110).
+ *
+ * ⚠️ CONSTRUÍDO POR CHAMADA, nunca memoizado. Uma instância serve a UM `refId`
+ * — quem cachear este construtor carimba todas as linhas de `AiCallUsage` com o
+ * `refId` da primeira mensagem do processo, e nada quebra: as somas do mês
+ * seguem certas e a atribuição por conversa fica silenciosamente errada. A
+ * razão longa está em `AiCallContext`, no core.
+ *
+ * ☠️ O PARÂMETRO É OBRIGATÓRIO, e `null` é uma ESCOLHA ESCRITA. Opcional, ele
+ * seria esquecido — foi assim que esta chamada passou meses acontecendo sem ser
+ * medida. Obrigatório, quem não quiser medir precisa digitar `null` e explicar
+ * por quê, e quem esquecer não compila. É a mesma ideia do `can()` que mora na
+ * fábrica dos executores do assistente: a garantia é estrutural, não de memória.
+ */
+export function buildIntent(usage: AiCallContext | null): IntentPort {
+  if (whatsappProviders.intent) return new DeepSeekIntentAdapter({ usage });
 
   if (isProd) {
     throw new Error("Extração de intenção não configurada em produção (DEEPSEEK_API_KEY).");

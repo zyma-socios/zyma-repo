@@ -51,7 +51,18 @@ import { mesNoFusoDoNegocio } from "./fuso";
  * populações diferentes sem ninguém notar — e é justamente cruzar os dois que
  * responde "quanto custa a consulta que a clínica não paga a mais para fazer".
  */
-export const AI_USAGE_KINDS = ["scribe", "ai_import", "assistant"] as const;
+/**
+ * O vocabulário de POR QUE a chamada de IA aconteceu.
+ *
+ * ⚠️ `whatsapp_intent` é a leitura da resposta do paciente ao lembrete
+ * (`deepseek-intent`). Ele entrou no sprint 3 da `SPEC-ASSISTENTE-IA` por
+ * decisão do dono no fechamento do sprint 2, e a razão está no modo de falha:
+ * **enquanto o adapter não reportasse consumo, o total medido era PISO, não
+ * custo.** Hoje piso = total só porque a `DEEPSEEK_API_KEY` está desligada; no
+ * dia em que ela ligasse, nada quebraria, nenhum alerta dispararia, e o número
+ * que a D110 promete como base factual passaria a ser menor que a fatura.
+ */
+export const AI_USAGE_KINDS = ["scribe", "ai_import", "assistant", "whatsapp_intent"] as const;
 export const AiUsageKindSchema = z.enum(AI_USAGE_KINDS);
 export type AiUsageKind = z.infer<typeof AiUsageKindSchema>;
 

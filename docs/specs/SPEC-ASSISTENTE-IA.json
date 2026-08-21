@@ -311,6 +311,14 @@
       "razao": "A D113 já derruba o assistente quando o teto é cruzado, e isso é estado de PRODUTO, não falha. Mas descobrir o teto no momento em que ele mata é tarde: 75% é onde ainda dá para decidir (recarregar, cortar a franquia de alguém, mudar de provedor) e 95% é o último aviso antes do escuro. Mede-se o TETO DA ZYMA, não o saldo de crédito nos provedores — saldo não é exposto por API de forma confiável, e prometer um número que viraria estimativa é pior que não prometer.",
       "consequencia": "Reusa o Resend, que já está nos três apps (`^6.17.1`) e cai num stub que loga quando `RESEND_API_KEY` está vazia. ⚠️ Assunção declarada pelo dono em 17/08/2026: `zymamed@gmail.com` é o e-mail da própria conta Resend, e por isso a entrega funciona HOJE via `onboarding@resend.dev`, mesmo com o domínio ainda não verificado — que é a restrição escrita no `.env.example`. Se essa assunção cair, o alerta continua sendo GRAVADO e só a entrega falha: falha de e-mail nunca pode esconder que o teto foi cruzado. E o corpo do e-mail leva percentual, valor, teto e mês — nunca conteúdo de conversa (invariante 5).",
       "dono": "Zyma (17/08/2026)"
+    },
+    {
+      "id": "D131",
+      "titulo": "A DUPLICACAO do caminho de leitura entre telas e ferramentas e ACEITA, e a consequencia fica escrita",
+      "decisao": "As telas de leitura do `apps/web` continuam com a query delas dentro do proprio server component; as ferramentas do assistente leem por `apps/web/lib/assistant/data.ts`. Os dois caminhos coexistem. NAO se refatoram as ~9 telas para consumirem da camada nova.",
+      "razao": "Decisao do dono no fechamento do sprint 3, depois de o `evaluator` arbitrar que a camada de servico e leitura FIEL da D101 (que escreve 'a server action / SERVICO que a interface ja usa') e nao contorno. Refatorar nove telas que hoje estao verdes e escopo proprio, e faze-lo de carona num sprint de assistente e exatamente o que o `P11` ja recusou por escrito noutro contexto. O ganho da refatoracao e evitar divergencia futura; o custo e mexer no caminho de leitura de nove telas em producao para uma feature que ainda nao tem rota.",
+      "consequencia": "☠️ **TODA MUDANCA DE REGRA DE LEITURA PASSA A SER FEITA EM DOIS LUGARES.** O sintoma de esquecer um nao e erro: e a assistente e a tela DISCORDAREM sobre o mesmo numero — 'resposta errada com cara de certa', a pior classe deste produto. **Nada no codigo impede**, e nenhum teste acende: as duas metades ficam verdes sozinhas. Quem mexer em regra de leitura (recorte por papel, filtro de arquivado, faixa de data, estado de rascunho) tem de perguntar 'e do outro lado?' antes de fechar o PR. Se a divergencia acontecer de verdade uma vez, esta decisao se reabre — o gatilho de reabertura e um bug de numero divergente, com ID.",
+      "dono": "Zyma (21/08/2026)"
     }
   ],
   "stack": [
