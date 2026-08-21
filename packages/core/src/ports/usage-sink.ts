@@ -1,5 +1,7 @@
 import {
+  TETO_DE_CONTAGEM_DE_TOKENS,
   montarConsumoDeChamada,
+  raciocinioForaDeFaixa,
   type AiUsageKind,
   type NovoConsumoDeIa,
   type PrecoDeModelo,
@@ -210,6 +212,27 @@ export async function reportarChamadaDeIa(
     });
   }
 
+  /*
+   * ☠️ B395 — O DESCARTE DO RACIOCÍNIO NÃO PODE SER SILENCIOSO.
+   *
+   * `montarConsumoDeChamada` zera um `thinkingTokens` acima do teto do schema
+   * para que o acessório não derrube a linha inteira. Isso é o certo, e tem um
+   * custo: o `0` da coluna passa a ter TRÊS leituras — "não pensou", "não medido"
+   * (linha anterior à migration, B396) e agora "veio implausível e foi
+   * descartado". Este log é a ÚNICA coisa que distingue a terceira das outras
+   * duas, e é por isso que ele mora aqui, antes da montagem: depois dela o valor
+   * original já não existe.
+   */
+  if (raciocinioForaDeFaixa(medida.thinkingTokens)) {
+    log.warn("raciocínio implausível descartado — a linha de consumo foi gravada sem ele", {
+      kind: contexto.kind,
+      provider: medida.provider,
+      model: medida.model,
+      thinkingTokensInformado: medida.thinkingTokens,
+      teto: TETO_DE_CONTAGEM_DE_TOKENS,
+    });
+  }
+
   try {
     const consumo: NovoConsumoDeIa = montarConsumoDeChamada(
       {
@@ -227,7 +250,9 @@ export async function reportarChamadaDeIa(
         cacheWriteTokens: medida.cacheWriteTokens ?? 0,
         cacheReadTokens: medida.cacheReadTokens ?? 0,
         /* Subconjunto de `outputTokens`, não parcela de custo (B388). Ausente
-           vira 0 porque modelo que não pensa não reporta o campo. */
+           vira 0 porque modelo que não pensa não reporta o campo. Fora de faixa
+           TAMBÉM vira 0, dentro de `montarConsumoDeChamada` — e o aviso disso
+           saiu logo acima, porque aqui a informação já se perdeu (B395). */
         thinkingTokens: medida.thinkingTokens ?? 0,
       },
       precos,

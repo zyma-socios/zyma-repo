@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   NovoConsumoDeIaSchema,
+  TETO_DE_CONTAGEM_DE_TOKENS,
   custoEmMicros,
   microsEmReais,
   montarConsumoDeChamada,
   precoVigenteEm,
+  raciocinioForaDeFaixa,
   type PrecoDeModelo,
 } from "./ai-usage";
 
@@ -377,5 +379,106 @@ describe("montarConsumoDeChamada", () => {
     expect(
       montarConsumoDeChamada({ ...base, thinkingTokens: Number.NaN }, precos).thinkingTokens,
     ).toBe(0);
+  });
+});
+
+/**
+ * ☠️ B395 — O ACESSÓRIO NÃO PODE DERRUBAR O PRINCIPAL.
+ *
+ * `thinkingTokens` é INFORMATIVO: por decisão do dono (B388, letra B) ele **não
+ * entra no cálculo de custo**. Mesmo assim, acima do teto de
+ * `ContagemDeTokensSchema` ele fazia o `parse` do sink lançar — e a linha inteira
+ * se perdia: provider, modelo, os quatro contadores E o custo. Um número que não
+ * participa da conta apagava a conta.
+ *
+ * É a MESMA regra que o caso "sem preço cadastrado" logo acima já estabelece —
+ * *"a linha existir sem custo é recuperável; a linha não existir não é
+ * recuperável por ninguém"* —, aplicada ao raciocínio.
+ *
+ * ⚠️ ESTES CASOS MORAM AQUI, no pacote DONO da forma da linha, e não no sink que
+ * a grava: quem decide o que é contagem válida é `@repo/contracts`. Trava que só
+ * vivesse no `apps/web` deixaria este pacote verde sob mutação — regra do
+ * AGENTS.md, com dois lastros já pagos (B388 e o `failure-message`).
+ */
+describe("montarConsumoDeChamada — B395: raciocínio fora de faixa não derruba a linha", () => {
+  const base = {
+    tenantId: "tnt_1",
+    kind: "assistant" as const,
+    provider: "gemini",
+    model: "gemini-2.5-flash",
+    refId: "msg_1",
+    inputTokens: 12_000,
+    outputTokens: 800,
+    cacheWriteTokens: 4_000,
+    cacheReadTokens: 30_000,
+    em: new Date("2026-08-10T14:00:00.000Z"),
+  };
+
+  it("acima do teto, a linha SOBREVIVE e continua validando pelo schema", () => {
+    const linha = montarConsumoDeChamada(
+      { ...base, thinkingTokens: TETO_DE_CONTAGEM_DE_TOKENS + 1 },
+      [],
+    );
+    /* O que estava em jogo: sem o conserto, ESTA asserção era a que quebrava —
+       e junto com ela sumiam os tokens e o custo de uma chamada real. */
+    expect(NovoConsumoDeIaSchema.safeParse(linha).success).toBe(true);
+  });
+
+  it("o valor implausível vira AUSENTE (0), não o teto", () => {
+    /*
+     * Clampar para 50.000.000 manteria um número que ninguém mediu e que
+     * entraria nas somas do relatório como se fosse observação. Zero é a
+     * codificação de "ausente" que a coluna já usa (`NOT NULL DEFAULT 0`).
+     */
+    const linha = montarConsumoDeChamada(
+      { ...base, thinkingTokens: TETO_DE_CONTAGEM_DE_TOKENS + 1 },
+      [],
+    );
+    expect(linha.thinkingTokens).toBe(0);
+  });
+
+  it("os OUTROS campos ficam intactos — é isto que o defeito destruía", () => {
+    const linha = montarConsumoDeChamada(
+      { ...base, thinkingTokens: 9_000_000_000 },
+      [preco({ id: "p_ago" })],
+    );
+    expect(linha.inputTokens).toBe(12_000);
+    expect(linha.outputTokens).toBe(800);
+    expect(linha.cacheWriteTokens).toBe(4_000);
+    expect(linha.cacheReadTokens).toBe(30_000);
+    expect(linha.priceRuleId).toBe("p_ago");
+    expect(linha.costMicros).toBeGreaterThan(0);
+  });
+
+  it("valor plausível continua passando inteiro — o conserto não cega o campo", () => {
+    /*
+     * O par obrigatório: sem este caso, zerar SEMPRE o `thinkingTokens` passaria
+     * verde nos três de cima, e a B388 voltaria por baixo.
+     */
+    const linha = montarConsumoDeChamada({ ...base, thinkingTokens: 111 }, []);
+    expect(linha.thinkingTokens).toBe(111);
+  });
+
+  it("a BORDA do teto é inclusiva — exatamente o teto ainda é medição", () => {
+    const linha = montarConsumoDeChamada(
+      { ...base, outputTokens: TETO_DE_CONTAGEM_DE_TOKENS, thinkingTokens: TETO_DE_CONTAGEM_DE_TOKENS },
+      [],
+    );
+    expect(linha.thinkingTokens).toBe(TETO_DE_CONTAGEM_DE_TOKENS);
+    expect(NovoConsumoDeIaSchema.safeParse(linha).success).toBe(true);
+  });
+
+  it("`raciocinioForaDeFaixa` responde a pergunta que o log precisa fazer", () => {
+    /*
+     * ⚠️ Sem esta função o descarte seria SILENCIOSO — e o `0` da coluna, que já
+     * significava "não pensou" e "não medido" (B396), ganharia uma terceira
+     * leitura indistinguível das outras duas. O log no `usage-sink` é a única
+     * coisa que separa os três casos.
+     */
+    expect(raciocinioForaDeFaixa(TETO_DE_CONTAGEM_DE_TOKENS + 1)).toBe(true);
+    expect(raciocinioForaDeFaixa(TETO_DE_CONTAGEM_DE_TOKENS)).toBe(false);
+    expect(raciocinioForaDeFaixa(111)).toBe(false);
+    expect(raciocinioForaDeFaixa(undefined)).toBe(false);
+    expect(raciocinioForaDeFaixa(null)).toBe(false);
   });
 });

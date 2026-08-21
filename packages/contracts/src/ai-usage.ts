@@ -265,6 +265,51 @@ function contagemUtil(valor: number | undefined | null): number {
 }
 
 /**
+ * O teto de `ContagemDeTokensSchema`, exportado porque quem MONTA a linha
+ * precisa respeitá-lo antes de quem a VALIDA reprová-la (B395).
+ */
+export const TETO_DE_CONTAGEM_DE_TOKENS = 50_000_000;
+
+/**
+ * `thinkingTokens` fora de faixa vira AUSENTE — a linha sobrevive (B395).
+ *
+ * ☠️ A INVERSÃO DE PROPORCIONALIDADE QUE ISTO CONSERTA: `thinkingTokens` é um
+ * campo **informativo** que, por decisão do dono (B388, letra B), **não entra no
+ * cálculo de custo**. Mesmo assim ele era capaz de invalidar o registro INTEIRO:
+ * acima do teto do Zod, o `parse` do sink lançava e se perdiam provider, modelo,
+ * os quatro contadores E o custo — tudo, por causa de um número que não
+ * participa da conta. O acessório derrubava o principal.
+ *
+ * É a MESMA regra que o parágrafo do preço logo abaixo já defende, e por isso
+ * este conserto não inventa doutrina nova: *"a linha existir sem custo é
+ * recuperável; a linha não existir não é recuperável por ninguém"*. Aqui:
+ * a linha existir sem a decomposição do raciocínio é recuperável — a fatura do
+ * provedor ainda pode ser conferida contra os tokens gravados.
+ *
+ * ⚠️ E O PREÇO DESTA ESCOLHA, declarado em vez de escondido: o `0` da coluna
+ * ganha uma TERCEIRA leitura. Ele já significava *"não pensou"* e *"não medido"*
+ * (linha anterior à migration — B396); agora significa também *"veio um número
+ * implausível e foi descartado"*. Por isso o descarte **não pode ser silencioso**:
+ * quem monta a linha avisa por log, usando `raciocinioForaDeFaixa` — e é esse log
+ * a única forma de distinguir o terceiro caso dos outros dois.
+ */
+function contagemInformativa(valor: number | undefined | null): number {
+  const util = contagemUtil(valor);
+  return util > TETO_DE_CONTAGEM_DE_TOKENS ? 0 : util;
+}
+
+/**
+ * O valor de raciocínio informado é implausível a ponto de ser descartado?
+ *
+ * Existe para quem TEM logger poder avisar — `montarConsumoDeChamada` é pura e
+ * não registra nada. Sem esta pergunta, o descarte da B395 seria silencioso, e
+ * um zero a mais na tabela seria indistinguível de um modelo que não pensa.
+ */
+export function raciocinioForaDeFaixa(valor: number | undefined | null): boolean {
+  return contagemUtil(valor) > TETO_DE_CONTAGEM_DE_TOKENS;
+}
+
+/**
  * O custo de uma chamada, em MICROS de real.
  *
  * ═══════════════════════════════════════════════════════════════════════════
@@ -436,9 +481,14 @@ export function montarConsumoDeChamada(
     outputTokens: contagemUtil(chamada.outputTokens),
     cacheWriteTokens: contagemUtil(chamada.cacheWriteTokens),
     cacheReadTokens: contagemUtil(chamada.cacheReadTokens),
-    /* Passa pelo mesmo `contagemUtil` dos outros — e NÃO entra em
-       `custoEmMicros` (B388): é subconjunto de `outputTokens`, não parcela. */
-    thinkingTokens: contagemUtil(chamada.thinkingTokens),
+    /* ⚠️ `contagemInformativa`, e NÃO `contagemUtil` como os quatro de cima —
+       a diferença é a B395. Este campo não entra em `custoEmMicros` (B388: é
+       subconjunto de `outputTokens`, não parcela), então ele não pode ter poder
+       de veto sobre a linha: acima do teto do schema ele vira 0 em vez de fazer
+       o `parse` do sink lançar e levar a medição inteira junto. Quem trocar por
+       `contagemUtil` "para uniformizar" devolve ao acessório o poder de derrubar
+       o principal. */
+    thinkingTokens: contagemInformativa(chamada.thinkingTokens),
     costMicros: custoEmMicros(chamada, preco),
     priceRuleId: preco?.id ?? null,
     period: mesNoFusoDoNegocio(em),
