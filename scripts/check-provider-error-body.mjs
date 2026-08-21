@@ -1,4 +1,22 @@
-#!/usr/bin/env node
+/*
+ * ⛔ NÃO REPONHA O `#!/usr/bin/env node` NO TOPO DESTE ARQUIVO.
+ *
+ * Ele saiu em 20/08/2026, ao dar teste próprio a esta trava (B390), e a razão é
+ * medida, não estética: o repositório normaliza para **CRLF** no Windows
+ * (`autocrlf`), e um `.mjs` com **shebang + CRLF** quebra no transform do Vite
+ * com `SyntaxError: Invalid or unexpected token` no instante em que um teste o
+ * IMPORTA. O `node` puro engole numa boa — foi por isso que passou despercebido:
+ * `node scripts/check-provider-error-body.mjs` seguia verde enquanto
+ * `packages/core` ficava vermelho.
+ *
+ * ⚠️ E o shebang já estava QUEBRADO de qualquer forma: `#!/usr/bin/env node\r`
+ * é *bad interpreter* em POSIX. Ele não era executabilidade, era enfeite com
+ * custo.
+ *
+ * Ninguém chama este arquivo por caminho: o `lint` da raiz e o CI chamam
+ * `node scripts/check-provider-error-body.mjs`. Sem shebang funciona igual, em
+ * qualquer final de linha, importado ou executado.
+ */
 /**
  * check-provider-error-body — o corpo do erro do provedor não entra na exceção.
  *
