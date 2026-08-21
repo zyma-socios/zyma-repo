@@ -81,14 +81,16 @@ fazem o leitor ler "R$ 0,00" onde a resposta certa seria "não sei".
   com exit 0.
 - B382 — CEGO para linha cujo tenant não é `Organization`. Quantificado: mesmo
   período, `zyma_app` vê R$ 0,0094 e o owner vê R$ 0,4094 — 97,7% do gasto
-  invisível. Caminho realista é churn. DECISÃO DO DONO (ver tabela abaixo).
+  invisível. Caminho realista é churn. ✅ DECIDIDO: o relatório CONTINUA como
+  está e IMPRIME A DIFERENÇA ("N linhas fora do escopo desta leitura"). Rodar
+  como owner trocaria honestidade por privilégio.
 - B383 — "falhou ao LER o preço" e "não HAVIA preço" são indistinguíveis, e o
   relatório AFIRMA a causa que não conhece. Conserto barato: parar de afirmar.
 
 Escreva teste para este script. Ele atravessou três gates sem rede nenhuma, e
 agora tem uma coluna a mais para errar.
 
-### Lote 2 — os adapters de IA (B389, B391, B394)
+### Lote 2 — os adapters de IA (B389, B394)
 
 - B389 — `gemini-assistant.ts` tem o gêmeo exato da B388 (`thoughtsTokenCount`
   ignorado). Hoje é inofensivo porque o assistente não está ligado ao sink —
@@ -96,12 +98,13 @@ agora tem uma coluna a mais para errar.
   assistente nasce medindo errado. Decisão do dono já tomada: consertar os DOIS
   lados (Gemini e Anthropic) na mesma passada, e tirar junto o default morto do
   `GeminiAssistantAdapter` (`gemini-2.0-flash`, 404 medido).
-- B391 — metade (a) FEITA (`ANTHROPIC_MODEL` existe). Metade (b) é DECISÃO DO
-  DONO (ver tabela).
+  (A B391 saiu deste lote: FECHOU inteira em 20/08 — a env existe e o padrão
+  virou `claude-haiku-4-5`, com 3 travas em `anthropic-llm-modelo.test.ts`.)
 - B394 — o `throw` sem `GEMINI_MODEL` cai depois do débito de franquia e do
-  lease, fora do `try`. Duas metades: (a) mover a construção para dentro do
-  `try` (ou validar a env antes do débito), (b) corrigir o docblock e o
-  `ENVS-POR-APP.md`, que prometem falha "no arranque" e entregam falha por job.
+  lease, fora do `try`. ✅ DECIDIDO: fazer AS DUAS metades — (a) mover a
+  construção para dentro do `try` (ou validar a env antes do débito) E (b)
+  corrigir o docblock e o `ENVS-POR-APP.md`, que prometem falha "no arranque"
+  e entregam falha por job.
 
 ### Lote 3 — as travas que não travam (B390, B371, B379, B343, B213)
 
@@ -133,14 +136,16 @@ componente conserta N telas.
 B305 e B306 são de PROCESSO, não de tela — caminho de escrita do sprint 13
 nunca exercido, e um gap de spec registrado. Leia as entradas.
 
-### Lote 5 — o vermelho que depende de decisão: B374
+### Lote 5 — B374: FORA DESTA LEVA, e não por esquecimento
 
-`bry-signature.ts` passa 500 chars do corpo do provedor no `cause`, em 4
-sites. O dono decidiu em 18/08 que o adapter VAI SAIR, não vai ser mantido — o
-conserto chegou a ser feito e foi revertido de propósito.
-ATENÇÃO: isto agora colide com a SPEC de ICP-Brasil que está sendo escrita —
-o `bry-signature.ts` é o adapter de assinatura digital. NÃO conserte nem
-remova sem a decisão do dono.
+⛔ NÃO TOQUE na B374 aqui. O `bry-signature.ts` vai deixar de existir (decisão
+do dono, 18/08, reafirmada em 20/08) — e a `docs/specs/SPEC-ICP-CERTILLION.json`
+JÁ ABSORVEU o bug: o fornecedor virou Certillion (D50) e a feature 1.1 daquela
+SPEC manda remover o arquivo e os 5 testes.
+
+Consertar o vazamento aqui seria trabalho jogado fora: o arquivo sai inteiro.
+⚠️ Mas a B390 (a lint) acende vermelho nos 4 sites dele quando for corrigida —
+ou o adapter sai antes, ou entra em `EXCECOES` com o motivo escrito.
 
 ## Ao fechar cada bug
 
