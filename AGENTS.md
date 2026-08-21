@@ -95,135 +95,97 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 20/08/2026 por uma **AUDITORIA de registro** (`docs-writer`), não
-> por fechamento de sprint: o dono pediu para conferir POR CÓDIGO o que estava
-> marcado errado — nos dois sentidos. ⚠️ **Escrito para quem chega SEM o dono e SEM
-> esta ferramenta** — ver a primeira linha.
+> Substituído em 21/08/2026 ao fim de uma **LEVA DE CORREÇÃO DE BUGS** (lotes 3,
+> 1, 2 e 4 do `docs/sessoes/prompt-bugs-vermelhos-e-amarelos.md`), executada de
+> madrugada com o dono dormindo e as sete decisões dele tomadas ANTES de começar.
+> Não é fechamento de sprint: nenhum sprint mudou de estado aqui.
 >
-> **Medido com `awk`** (régua: de `## Estado atual` até a linha anterior a
-> `## 🔴 Dois bancos`, sem a linha em branco final): o instantâneo foi de **114**
-> para **136** linhas; a seção inteira, de **236** para **258**. O "Não repetir"
-> está **intacto em 122 linhas, conferido byte a byte contra `HEAD`**, com as três
-> regras permanentes de hoje de pé (o `refId` memoizado · as duas portas do grant ·
-> a trava mora no PACOTE). **Regra permanente não sai na substituição.**
->
-> ⚠️ **O instantâneo CRESCEU 22 linhas e não vou fingir o contrário.** Saiu por
-> substituição a minúcia de rodada de gate do sprint 2 (~30 linhas; o sprint fechou
-> e a história dele mora na SPEC). Entrou o que esta rodada existe para deixar: o
-> **prazo de 25/08**, a auditoria dos dois sprints do admin, os **cinco épicos do
-> checklist que estavam feitos e marcados como pendentes**, o veredito da
-> duplicação e as decisões de 20/08. **O corte, quando vier, é por SUBSTITUIÇÃO.**
+> **Medido com `awk`** (de `## Estado atual` até a linha anterior a `- **Não
+> repetir**`): o instantâneo foi de **136** para **98** linhas — **caiu 38**, e
+> caiu por SUBSTITUIÇÃO. Saiu a minúcia da auditoria de registro de 20/08 (os
+> cinco épicos do checklist, o veredito da duplicação, a rodada do sprint 2), que
+> já está nas SPECs e no `BUGS.md`. O **"Não repetir" ganhou UMA regra** (a do
+> worktree isolado, B213) e não perdeu nenhuma.
 
-- 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar depois
-  disso não terá nem ele ao lado nem o histórico de conversa — **só estes
-  arquivos**. Consequência prática, e é a razão de esta seção existir: **o que não
-  estiver escrito aqui ou numa SPEC não existe.** Antes de decidir qualquer coisa
-  "porque parece óbvio", procure em `decisoes` da SPEC do assunto e em "Não
-  repetir" abaixo — várias escolhas que parecem arbitrárias foram medidas e têm
-  razão escrita. ⚠️ **Nada disto autoriza pressa**: o modo de falha desta semana
-  não é lentidão, é decisão tomada duas vezes em sentidos opostos.
-- ✅ **`SPEC-ASSISTENTE-IA` sprint 2 — `done`, entregável CUMPRIDO e commitado**
-  (`9b5dc54`). Uma consulta **real** em dev gravou `kind=scribe` ·
-  `gemini/gemini-3.5-flash-lite` · `323`/`115`/`0` tokens · **`costMicros=1994`** ·
-  `priceRuleId` preenchido · `period=2026-08`, e a conta bate à mão
-  (`323×1.555.860 + 115×12.965.500 ÷ 1e6 = 1.993,58 → 1.994`). `AiModelPrice` tem
-  **2 linhas reais**, ambas com **PTAX 5,1862 de 20/08** (**D111 com câmbio
-  oficial**). ☠️ **NÃO prova o custo típico**: 323 tokens é consulta **curta**, e é
-  **metade do custo** — **o Deepgram segue sem medição**, então todo total medido
-  hoje é **PISO**, não total.
-- ⚠️ **`SPEC-ADMIN-OPERACAO` — os dois sprints abertos foram AUDITADOS em 20/08 e
-  os registros estavam errados nos DOIS sentidos.** **Sprint 12** (custos +
-  custo medido): `in_progress` → **`review`**. O bloqueio que o `evaluator` nomeou
-  — gate de design sem reemissão — **acabou**: `docs/gates/12-conserta-design-ruim-rerun.md`
-  existe, **🟡 APROVA, 0 🔴**, sobre `a62ffd8`, com a passada de `acessibilidade`
-  da D70 embutida, e o **B307 está `fechado`**. Os **11 acceptance criteria
-  passam**, os 4 gates têm artefato sobre a árvore entregue, o dono conferiu no
-  navegador **duas vezes**. **Falta UMA coisa: a 3ª rodada do `evaluator`.**
-  **Sprint 13** (capital de giro): **continua `in_progress`, e a memória que diz
-  "ficou em `review`" está ERRADA.** Fecharam **B303** e **B304** (as travas do
-  fio existem em `financeiro-aba.test.tsx`) e o **P31 virou D75** ("6 meses sim!").
-  **Seguram o `done`, medidos hoje**: o gate **`verificar-seguranca:piso` NUNCA
-  RODOU** (`docs/gates/13-verificar-seguranca.md` não existe, e a SPEC decidiu em
-  14/08 que ele ENTRA — REGRA 2) · **critério 7** (a data só está no cabeçalho do
-  card; `Leitura` não tem prop de data) · **critério 17** (o diálogo promete uma
-  série que nenhuma tela lê) · **B305**, que é **do dono** (o card POPULADO nunca
-  foi aberto em navegador; a conferência cobriu o card vazio).
-- ✅ **`docs/CHECKLIST-LANCAMENTO.md` seção B — CINCO dos seis épicos já estavam em
-  `main` desde 21–22/07 e nunca foram marcados.** Auditado por código e por
-  `git branch --contains`: **23** (exportação clínica), **18 bloco 2** (despesa
-  recorrente), **22** (primeiros passos), **25** (acessibilidade) e **26**
-  (metadata/SEO) estão **`[x]`**, cada um com arquivo citado na própria linha.
-  ⚠️ **O 24 (observabilidade) continua `[ ]` por MEDIDA, não por falta de busca**:
-  Sentry nos três apps, logger com scrubbing e health check existem e são usados;
-  faltam (a) `apps/web/app/(app)/error.tsx:16-18`, que só faz `console.error` e
-  **não manda o erro de rota ao Sentry**, (b) `global-error.tsx` em nenhum app e
-  **zero** error boundary no `apps/admin`, (c) ninguém chama `/api/health` de
-  forma agendada. ☠️ **A justificativa da linha do 18 era FALSA** ("sem ela o ponto
-  de equilíbrio mostra zero") — o cálculo é alimentado pelas recorrentes desde
-  julho. **A dependência da tela de cancelamento com o Épico 23 ACABOU.**
-- ☠️ **NÃO HÁ DUPLICAÇÃO entre o sprint 12 do admin e o sprint 7 da IA — e o
-  sprint 7 NÃO deve ser cancelado por "o custo medido já existe".** As duas SPECs
-  usam a mesma palavra para **dois números diferentes**: o do admin é
-  `recarga ÷ consultas` (de cima para baixo, conferência contra a FATURA); o da IA
-  é `AiCallUsage.costMicros` = tokens × preço, **por chamada, com `tenantId` e
-  `refId`** (de baixo para cima, ATRIBUIÇÃO por cliente). **Não vão bater, e os
-  dois estarão certos.** O sprint 7 entrega o que não existe em lugar nenhum:
-  `/financeiro/ia`, o CRUD de `AiModelPrice`, a coluna de consumo e o alerta de
-  teto. ⛔ **Ao implementar a 7.2, rotule os dois "Medido" pela FONTE** — rótulo
-  igual para números que discordam é bug que não tem número errado. Versão longa
-  nas duas SPECs (`sprints[11]` do admin, `sprints[6]` da IA).
-- **Decisões do dono em 20/08 — não redecida** ⚠️ **nenhum `D*` cunhado; `D131` em
-  diante livre**: **`claude-haiku-4-5` é o padrão do `AnthropicLLMAdapter`**
-  (`anthropic-llm.ts:116`) — **trocado, não removido**, e **a B391 FECHA INTEIRA**.
-  Razões: 3× mais barato que o Sonnet, **único com preço em `AiModelPrice`**, e o
-  Sonnet tem promoção que **vence em 31/08**. ☠️ **A assimetria com o Gemini é
-  DELIBERADA e está escrita no código — não "conserte" por simetria**: lá o adapter
-  é o PRIMÁRIO e perdeu o default (falhar alto é certo); aqui é o **fallback da
-  D128**, e fallback que lança por env faltando não existe no dia em que o primário
-  cai. · **`bry-signature.ts` VAI DEIXAR DE EXISTIR** (B374, reafirmada) — ⛔ **a
-  remoção NÃO se faz solta** (ele é o adapter de assinatura ICP; arrancá-lo deixa o
-  produto só com o `MockSignatureAdapter`, que tem tarja de "sem validade
-  jurídica"). ✅ **Já tem lugar certo**: a **`docs/specs/SPEC-ICP-CERTILLION.json`**
-  nasceu em 20/08 (5 sprints, todos `pending`) — **o fornecedor mudou para
-  Certillion** (D50 de lá), e a **feature 1.1** já manda remover o arquivo e os 5
-  testes de BRy. · **Migração em lote (`SPEC-WEB-SITE` sprint 3) é
-  FEATURE DO FUTURO** — mesmo com a ICP pronta ela **não volta sozinha** para a
-  fila; vira candidata, e priorizar é decisão nova. Seguem valendo:
-  `gemini-3.5-flash-lite` no scribe, **modelo fixado por env e NUNCA alias móvel**,
-  `whatsapp_intent` é do sprint 3, `AiModelPrice` sem UPDATE para o `zyma_admin`.
-- **Onde estão os prompts prontos**: `docs/sessoes/` — um por sprint já executado
-  (`prompt-sprint-1-assistente-ia.md`, `prompt-sprint-2-assistente-ia.md`,
-  `prompt-sprint-3-pre-pentest.md`, e a série do admin). ⚠️ **NÃO existe prompt do
-  sprint 3 da `SPEC-ASSISTENTE-IA`**, que é o próximo trabalho — o escopo dele está
-  na SPEC, não em prompt. Quem for executá-lo escreve o prompt a partir de
-  `sprints[2]` da SPEC, e **a B389 tem de ser consertada ANTES de ligar o sink**.
-- **Suítes e árvore.** Rodar **EM SÉRIE**, nunca em paralelo contra o mesmo Neon
-  (foi assim que nasceu a B379): `@repo/contracts` **519/24** · `@repo/core`
-  **706/57** · `apps/web` **570 +6 skipped /59** (os 6 passam com `RUN_DB_TESTS=1`)
-  · `@repo/db` **142/18**. Branch **`feat/assistente-ia-s2-medir-custo`**, HEAD
-  **`0bb86c2`**; **6 migrations** de 20/08 (`120000`–`140000`) **aplicadas no Neon
-  de DEV** e **não** em produção (passo manual; ver a seção dos dois bancos).
-  ☠️ **O buraco de CI**: o `ci.yml` roda `lint`+`check-types`+`test` de **`admin` e
-  `web`, e nada mais** — **12 das 16 mutações do gate passariam por PR com o
-  defeito dentro**. Decisão de pipeline, do dono, recomendada **antes do sprint 3**.
-  ⚠️ `check-types` da RAIZ segue vermelho por **B371** (ambiental). ☠️ Descrição de
-  árvore envelhece em horas — confira com `git status`.
-- **Em aberto**: de **322** IDs no `docs/BUGS.md`, **53 abertos com você**
-  [🔴2 🟡23 🔵28] e **2 bloqueados esperando terceiro** (B25 templates na Meta ·
-  B80 chave restrita do Stripe, depende do CNPJ). ⚠️ **B373 continua `corrigido`,
-  não `verificado`** — falta merge. 🔴 **B374** segue aberta, agora com o "como"
-  amarrado à SPEC do ICP.
-- ⚠️ **`python .claude/sessao.py --status` NÃO aponta o trabalho de verdade.** Ele
-  diz **sprint 13 da `SPEC-ADMIN-OPERACAO`** (dizia 12; mudou porque esta auditoria
-  moveu o 12 para `review`), enquanto o trabalho ativo é o **sprint 3 da
-  `SPEC-ASSISTENTE-IA`**. O script pega o primeiro `in_progress` que encontra e não
-  sabe qual SPEC está viva. **Acerte o marcador antes de chamar o `evaluator`**, ou
-  ele vai cobrar os gates do sprint errado.
+- 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
+  depois disso não terá nem ele ao lado nem o histórico de conversa — **só estes
+  arquivos**. Consequência prática, e é a razão de esta seção existir: **o que
+  não estiver escrito aqui ou numa SPEC não existe.** Antes de decidir qualquer
+  coisa "porque parece óbvio", procure em `decisoes` da SPEC do assunto e em
+  "Não repetir" abaixo. ⚠️ **Nada disto autoriza pressa**: o modo de falha desta
+  semana não é lentidão, é decisão tomada duas vezes em sentidos opostos.
+- ✅ **A LEVA DE BUGS 🔴/🟡 FECHOU: de 53 abertos para 31, e sobrou UM 🔴.**
+  Fechados: **B390 B371 B379 B343 B213** (lote 3) · **B380 B381 B382 B383 B395
+  B396** (lote 1) · **B389 B394** (lote 2) · **B63 B330 B272 B351 B306 B60 B100**
+  (lote 4). Abertos nesta leva e já fechados: **B397 B398 B399 B400**.
+  ⚠️ O 🔴 restante é a **B374**, e ela é para NÃO ser tocada aqui: o
+  `bry-signature.ts` sai inteiro pela `SPEC-ICP-CERTILLION` (D50, feature 1.1).
+  Ele está em `EXCECOES` da lint com o motivo escrito, e **a exceção morre junto
+  com o arquivo** — há teste afirmando que ela esconde 4 achados REAIS, então o
+  dia em que o adapter sair, o teste manda tirar a exceção.
+- ⚠️ **Três coisas continuam abertas de propósito, e nenhuma é falta de tempo:**
+  **B305** é do dono (abrir o card POPULADO de capital de giro no navegador — o
+  caminho de escrita tem teste, falta a conferência visual) · **B83(b)** é
+  FEATURE (tela de reconciliação), não conserto · **B119** é "não reproduz" com
+  causa desconhecida, e fechá-la seria afirmar o que ninguém mediu.
+- ☠️ **O rollup de bugs estava MENTINDO, e a causa vale mais que o número**
+  (**B400**). `docs/BUGS-ABERTOS.md` contava **2 bugs FECHADOS como abertos**
+  porque 14 linhas do `BUGS.md` tinham `|` literal sem escape, e o texto do
+  Status era partido ao meio. O script já tratava `\|` corretamente — o furo era
+  na FONTE, e a mitigação declarada nele (*"Status é SEMPRE a última célula"*) é
+  o que escondia o estrago: ela cobre o pipe ANTES do Status e falha quando ele
+  está DENTRO. **Agora o script DETECTA linha desalinhada e a reporta no arquivo
+  gerado** — ele não conserta, de propósito. ⚠️ **Consequência para quem lê
+  números daqui**: contagem de bug anterior a 21/08 pode estar errada para mais.
+- ⚠️ **`pnpm lint` da RAIZ estava VERMELHO desde 20/08 e ninguém via** (**B397**):
+  `ANTHROPIC_MODEL` não estava no `globalEnv` do `turbo.json`, e turbo ABORTA no
+  primeiro erro — `admin`, `web`, `site`, `db` e `ui` nem chegavam a rodar. Hoje
+  é **7/7**. ✅ **E o `check-types` da raiz voltou a 8/8** (**B371**): era um
+  symlink pendurado do `@sentry/nextjs` em `apps/site`; o `pnpm install` recriou
+  a pasta que faltava no store, com **zero churn no lockfile**. ☠️ **O conserto
+  da B371 NÃO TEM ARTEFATO** — vive no `node_modules` desta máquina, e o mesmo
+  defeito volta se outra resolução coletar a pasta. O CI nunca teve o problema
+  (instala do zero com `--frozen-lockfile`).
+- **Suítes, medidas ao fim da leva, EM SÉRIE**: `@repo/contracts` **525** ·
+  `@repo/core` **732** · `@repo/ui` **96** · `apps/web` **577 + 6 skipped** ·
+  `@repo/db` **169** com `RUN_DB_TESTS=1` (0 skipped) · `apps/admin` **1223**.
+  `pnpm lint` 7/7 e `pnpm check-types` 8/8 na raiz. Branch **`dev`**, **13
+  commits** desta leva, **nada empurrado para o `origin`** — decisão do dono.
+  ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e NÃO
+  commitados: são de outra sessão e não foram tocados.
+- ☠️ **DUAS MUDANÇAS DE COMPORTAMENTO QUE NÃO SÃO ÓBVIAS PELO NOME DO BUG:**
+  (1) **`ASSISTANT_GEMINI_MODEL` virou OBRIGATÓRIA** para o Gemini do assistente
+  (**B399**) — o default `gemini-2.0-flash` estava morto (404 medido) e **saiu
+  sem substituto**, porque escolher modelo é escolher custo e a escolha é do
+  dono. Sem a env, o Gemini deixa de ser `usable` e **nem entra na fila** (D128),
+  então a recusa continua sendo estado de PRODUTO — `buildAssistant` promete que
+  nada ali lança, e um `throw` de construtor viraria 500 onde há 503.
+  (2) **O worker do scribe constrói o serviço ANTES de debitar franquia**
+  (**B394**) — erro de configuração nosso não custa mais cota do cliente. Quem
+  mudar essa ordem reabre o bug; há teste afirmando que ninguém debitou.
+- **O trabalho ATIVO continua sendo o sprint 3 da `SPEC-ASSISTENTE-IA`**, e ele
+  está **destravado**: a B389 (que bloqueava a fiação do assistente ao sink) foi
+  fechada nesta leva, junto com o lado Anthropic. ⚠️ **`python .claude/sessao.py
+  --status` NÃO aponta o trabalho de verdade** — ele diz sprint 13 da
+  `SPEC-ADMIN-OPERACAO` porque pega o primeiro `in_progress` que encontra.
+  Acerte o marcador antes de chamar o `evaluator`. **NÃO existe prompt do sprint
+  3**; o escopo mora em `sprints[2]` da SPEC.
+- **O que a leva NÃO fez, e é honesto listar**: nenhum gate foi rodado (`testar-
+  sistema`, `verificar-seguranca`, `conserta-design-ruim`, `acessibilidade`) —
+  isto foi correção de bug, não fechamento de sprint, e o `evaluator` não foi
+  chamado. Duas verificações ficaram declaradas como pendentes de NAVEGADOR: o
+  axe numa tela real depois da B63, e a conferência visual das seis telas do
+  painel depois da B330. E **o Deepgram segue sem medição** — todo total de
+  custo medido hoje é PISO, não total.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
-  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO, nunca
-  editado à mão** (`python .claude/bugs_abertos.py docs/BUGS.md -o
-  docs/BUGS-ABERTOS.md`) — já esteve errado por **57 unidades** por ser mantido à
-  mão. **Editar arquivo exige rodar o `painel` antes.**
+  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO,
+  nunca editado à mão** (`python .claude/bugs_abertos.py docs/BUGS.md -o
+  docs/BUGS-ABERTOS.md`). ✅ **O `spec_audit.py` ganhou uma régua nova**
+  (**B306**): sprint sem critério NENHUM — nem no sprint nem em nenhuma feature
+  — passa a ser reportado. ⚠️ A primeira versão dela acusava **30+ sprints em
+  quatro SPECs** e viraria ruído; virou conjunção e hoje acusa **um** (o sprint
+  11 do admin). **Editar arquivo exige rodar o `painel` antes.**
+
 - **Não repetir** (a história de cada uma está no ID citado):
   - ☠️ **O contexto de consumo é injetado na CONSTRUÇÃO do adapter de IA — quem
     memoizar `buildLLM()` carimba TODAS as linhas de `AiCallUsage` com o `refId`
