@@ -254,12 +254,27 @@ export async function POST(req: NextRequest): Promise<Response> {
        * resposta, nada do erro cru do provedor — invariante 5, e este é o ponto
        * do produto onde o corpo da conversa está mais à mão.
        */
+      /*
+       * ⚠️ O CAMPO CHAMA `reason` E NÃO `erro`, e a escolha é do scrubbing.
+       *
+       * A allowlist de `scrubContext` deixa passar `reason`; `erro` não está
+       * nela, e o primeiro exercício ponta a ponta imprimiu literalmente
+       * `erro=[removido]` — um log operacional que não responde a própria
+       * pergunta.
+       *
+       * ☠️ E a saída NÃO foi acrescentar `erro` à allowlist: é um nome genérico
+       * demais. Allowlistado, ele convida a próxima pessoa a escrever
+       * `erro: excecao` ali — e aí a mensagem inteira do provedor, que pode
+       * carregar nome de paciente, passa pelo filtro com autorização.
+       * `reason` já está na lista, significa exatamente isto (a CLASSE da
+       * falha), e foi vetado quando entrou.
+       */
       log.assistant.info("turno do assistente", {
         tenantId,
         threadId: historico.threadId,
         passos: resultado.passos,
         incompleta: resultado.incompleta,
-        erro: resultado.erro,
+        reason: resultado.erro,
       });
 
       /*

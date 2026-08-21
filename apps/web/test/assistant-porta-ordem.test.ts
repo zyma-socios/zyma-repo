@@ -362,6 +362,8 @@ describe("o corpo da conversa não vaza (AC-4.2.7, invariante 5)", () => {
     expect(campos.threadId).toBe("th1");
     expect(campos.passos).toBe(0);
     expect(campos.incompleta).toBe(false);
+    /* `reason` e não `erro`: o scrubbing raspa nomes fora da allowlist. */
+    expect(campos).toHaveProperty("reason");
   });
 });
 
