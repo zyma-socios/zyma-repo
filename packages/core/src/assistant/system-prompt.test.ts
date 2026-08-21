@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FATIAS } from "./knowledge/index";
 import {
   montarEnvelopeDeContexto,
@@ -21,6 +21,10 @@ const REGISTROS = [
   "Gestão",
   "Gestão e atendimento na mesma pessoa",
 ] as const;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("voz da Zyma IA", () => {
   it("voz.md traz os cinco traços com exemplo BOM e RUIM lado a lado @spec:AC-3.4.1", () => {
@@ -61,10 +65,44 @@ describe("voz da Zyma IA", () => {
       true,
     );
 
+    /*
+     * ☠️ A ARIDADE É A TRAVA DE VERDADE, e ela vem de uma mutação que
+     * SOBREVIVEU: comparar duas chamadas seguidas não prova invariância nenhuma
+     * quando a variação é rápida — `PREFIXO_CONGELADO + Date.now()` devolve a
+     * mesma coisa duas vezes dentro do mesmo milissegundo, e o teste passava
+     * verde com o cache já morto.
+     *
+     * Uma função que não recebe argumento não tem como variar POR PAPEL, que é
+     * o defeito que a D107 teme. Quem acrescentar o parâmetro mata esta linha
+     * antes de escrever a interpolação.
+     */
+    expect(
+      montarSystemPrompt.length,
+      "montarSystemPrompt passou a receber argumento. Se é o papel de quem " +
+        "pergunta, pare: prefixo por papel é cache nenhum (D107), e o sintoma " +
+        "é mudo — a resposta continua certa e a conta multiplica. O que varia " +
+        "vai no envelope (D108).",
+    ).toBe(0);
+
     // E o cargo chega mesmo: sem isto o teste acima passaria com envelope vazio.
     expect(medico.envelope).not.toBe(secretaria.envelope);
     expect(medico.envelope).toContain("Profissional de saúde");
     expect(secretaria.envelope).toContain("Recepção");
+  });
+
+  it("🔴 o prefixo não muda quando o RELÓGIO muda @spec:AC-3.4.2", () => {
+    /*
+     * A outra metade da mesma armadilha: interpolar `new Date()` no system
+     * prompt é o jeito clássico de zerar o cache sem perceber. Com o relógio
+     * dublado a prova é determinística, em vez de depender de os dois `it`
+     * caírem em milissegundos diferentes.
+     */
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-21T09:00:00Z"));
+    const antes = montarSystemPrompt();
+    vi.setSystemTime(new Date("2027-03-14T22:45:31Z"));
+    const depois = montarSystemPrompt();
+    expect(depois).toBe(antes);
   });
 
   it("os quatro registros estão no prefixo congelado @spec:AC-3.4.2", () => {

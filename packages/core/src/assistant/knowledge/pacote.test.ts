@@ -112,6 +112,7 @@ describe("pacote de conhecimento", () => {
      * uma fatia, presume que ela responde, e escreve com a mesma segurança de
      * quando acertou.
      */
+    // (a) Sem sobreposição nenhuma com o corpus.
     for (const pergunta of [
       "qual a capital da França?",
       "me explica a teoria da relatividade",
@@ -119,6 +120,43 @@ describe("pacote de conhecimento", () => {
     ]) {
       expect(buscarNoConhecimento(pergunta), `"${pergunta}" deveria vir vazio`).toEqual([]);
     }
+
+    /*
+     * (b) COM sobreposição, mas só por termo que NÃO discrimina.
+     *
+     * ☠️ ESTE É O CASO QUE A CAMPANHA DE MUTAÇÃO COBRA. "clínica" e "sistema"
+     * aparecem em quase toda fatia do pacote: casam com tudo e por isso não
+     * apontam para nada. Sem o corte por frequência no corpus, "me fala da
+     * clínica" devolveria a fatia mais próxima com score baixo — e o modelo
+     * responderia a partir dela, com a mesma confiança de quando acertou.
+     *
+     * Os testes de (a) NÃO cobrem isto: eles passariam mesmo sem o corte,
+     * porque nenhum termo deles existe no corpus. Foi assim que a mutação M1
+     * sobreviveu na primeira rodada deste gate.
+     */
+    /* ⚠️ "sistema" NÃO entra nesta lista, e o motivo é medição, não descuido:
+       ele aparece em MENOS da metade das fatias, então discrimina de verdade e
+       "me fala do sistema" legitimamente aponta para alguma coisa. Encher esta
+       lista de palavras que parecem genéricas faria o teste afirmar o que o
+       corpus não sustenta. */
+    for (const pergunta of ["me fala da clínica", "e a clínica?"]) {
+      expect(
+        buscarNoConhecimento(pergunta),
+        `"${pergunta}" casa só por termo que aparece em mais da metade do pacote`,
+      ).toEqual([]);
+    }
+  });
+
+  it("corta o rabo de resultados fracos @spec:AC-3.1.4", () => {
+    /*
+     * ☠️ A OUTRA METADE DO MESMO CRITÉRIO. Uma pergunta que tem UMA resposta
+     * certa não pode voltar acompanhada de duas quase-respostas: o modelo cita
+     * a que estiver mais à mão, e as três chegam com a mesma cara de verdade.
+     *
+     * Sem o corte relativo esta busca devolve três fatias. Com ele, uma.
+     */
+    const achados = buscarNoConhecimento("como abro um chamado de suporte?");
+    expect(achados.map((a) => a.fatia.id)).toEqual(["suporte"]);
   });
 
   it("o módulo gerado está sincronizado com os .md @spec:AC-3.1.2", () => {

@@ -90,6 +90,12 @@ const VAZIAS = new Set([
   "ser", "estar", "tem", "ter", "faz", "fazer", "fiz", "vai", "dar",
   "mais", "menos", "muito", "pouco", "todo", "toda", "todos", "todas",
   "ele", "ela", "eles", "elas", "voce", "voces", "meus", "minhas",
+  /* Cortesia e interjeição. Entram aqui porque não são vocabulário do produto
+     em NENHUMA leitura — ao contrário de "conta", "dia" e "sistema", que
+     parecem ruído e são palavra de negócio ("contas a vencer", "próximos
+     dias"). A régua para entrar nesta lista é essa, e não "apareceu numa
+     consulta ruim". */
+  "bom", "boa", "tudo", "bem", "obrigado", "obrigada", "favor", "oi", "ola",
 ]);
 
 /**
