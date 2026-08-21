@@ -186,8 +186,15 @@ projeto inteiro contra as 12 normas hoje.
   fechada nesta leva, junto com o lado Anthropic. ⚠️ **`python .claude/sessao.py
   --status` NÃO aponta o trabalho de verdade** — ele diz sprint 13 da
   `SPEC-ADMIN-OPERACAO` porque pega o primeiro `in_progress` que encontra.
-  Acerte o marcador antes de chamar o `evaluator`. **NÃO existe prompt do sprint
-  3**; o escopo mora em `sprints[2]` da SPEC.
+  Acerte o marcador antes de chamar o `evaluator`. ✅ **O prompt EXISTE**:
+  `docs/sessoes/prompt-sprint-3-assistente-ia.md`, escrito em 20/08 e atualizado
+  em 21/08. ☠️ **Esta linha dizia "NÃO existe prompt do sprint 3" e era FALSA —
+  e a mentira custou o arquivo.** Ela ficou defasada quando o commit `4efab30` o
+  criou; eu li a frase, não conferi o diretório, repeti a afirmação aqui, e
+  depois SOBRESCREVI o prompt de 236 linhas com uma versão minha. Recuperado do
+  git e restaurado. ⚠️ **A lição não é sobre este arquivo**: é que afirmação de
+  AUSÊNCIA escrita num documento envelhece em silêncio, porque nada a reconfere.
+  Antes de agir sobre um "não existe" daqui, **rode o `ls`**.
 - **O que a leva NÃO fez, e é honesto listar**: nenhum gate foi rodado (`testar-
   sistema`, `verificar-seguranca`, `conserta-design-ruim`, `acessibilidade`) —
   isto foi correção de bug, não fechamento de sprint, e o `evaluator` não foi
