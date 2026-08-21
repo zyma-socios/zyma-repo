@@ -1,4 +1,3 @@
-#!/usr/bin/env -S node --import tsx
 /**
  * RELATÓRIO DO CONSUMO DE IA MEDIDO — soma por `kind` e por modelo (AC-2.3.4).
  *
@@ -21,6 +20,16 @@
  * na virada do mês (é literalmente o defeito do B352, na franquia).
  *
  * ─────────────────────────────────────────────────────────────────────────
+ * ⚠️ ESTE ARQUIVO É SÓ A CASCA (desde 20/08/2026, B380–B383 e B396)
+ *
+ * Conexão, RLS e impressão moram aqui; **toda decisão mora em
+ * `../src/ai-usage-report`**, que é typechecado e testado
+ * (`test/ai-usage-report.test.ts`). A divisão não é gosto: `scripts/` está FORA
+ * do `include` do `tsconfig.json` deste pacote, então nada aqui é typechecado —
+ * e este arquivo atravessou três gates sem uma linha de teste, acumulando quatro
+ * defeitos que eram todos de decisão pura. Lógica nova vai para o núcleo.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
  * ☠️ A ARMADILHA DA RLS, A MESMA DA `sonda-periodo-franquia.mts`
  *
  * `AiCallUsage` tem RLS por tenant. A conexão padrão do `.env` é a do `zyma_app`,
@@ -33,17 +42,23 @@
  * coisa. Sem `BYPASSRLS`, o script varre tenant a tenant e diz quantos varreu.
  * "Zero" só é afirmado depois de provar que havia como ver.
  *
- * ⚠️ E MESMO ASSIM A VARREDURA POR TENANT NÃO VÊ TUDO: linha de `tenantId` NULO
- * (chamada que não é de clínica) é invisível a QUALQUER sessão sob RLS. O
- * cabeçalho do relatório declara isso em vez de fingir totalidade — quem precisa
- * do total da empresa roda com o `DIRECT_URL` (`neondb_owner` em dev,
- * `zyma_admin` em produção).
+ * ⚠️ E MESMO ASSIM A VARREDURA NÃO VÊ TUDO — ver `descreverEscopo` no núcleo, que
+ * é onde essa fronteira está escrita por extenso (B382).
  *
  * Para conferir PRODUÇÃO: descomente o bloco `#Prod` do `.env`, rode, e
  * **comente de volta na mesma hora** (AGENTS.md).
  */
 import { PrismaClient } from "@prisma/client";
-import { mesNoFusoDoNegocio, microsEmReais } from "@repo/contracts";
+import {
+  MEDICAO_DE_RACIOCINIO_COMECOU_EM,
+  descreverEscopo,
+  emReais,
+  explicarSemPreco,
+  resolverPeriodo,
+  somarPor,
+  type LinhaLida,
+  type Soma,
+} from "../src/ai-usage-report";
 import { withTenant } from "../src/tenant";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -53,24 +68,6 @@ if (!DATABASE_URL) {
 }
 
 const prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
-
-/** `2026-08`. O mesmo formato do `period` gravado e do `UsageCounter`. */
-const FORMATO_DE_PERIODO = /^\d{4}-\d{2}$/;
-
-/** Uma linha do relatório: a soma de um grupo (um `kind`, ou um modelo). */
-interface Soma {
-  rotulo: string;
-  chamadas: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheWriteTokens: number;
-  cacheReadTokens: number;
-  /** Quanto da SAÍDA foi raciocínio. JÁ ESTÁ dentro de `outputTokens` (B388). */
-  thinkingTokens: number;
-  costMicros: number;
-  /** Chamadas sem preço cadastrado — custo 0 que NÃO significa "de graça". */
-  semPreco: number;
-}
 
 const COLUNAS = {
   kind: true,
@@ -83,20 +80,9 @@ const COLUNAS = {
   thinkingTokens: true,
   costMicros: true,
   priceRuleId: true,
+  /* B396: sem a data não há como separar "não pensou" de "não foi medido". */
+  createdAt: true,
 } as const;
-
-type LinhaLida = {
-  kind: string;
-  provider: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheWriteTokens: number;
-  cacheReadTokens: number;
-  thinkingTokens: number;
-  costMicros: number;
-  priceRuleId: string | null;
-};
 
 /**
  * Lê as linhas do período COM A VISIBILIDADE PROVADA — ver o cabeçalho.
@@ -104,14 +90,17 @@ type LinhaLida = {
  * Devolve `escopo`, que é o que permite ao relatório dizer a verdade sobre um
  * resultado vazio.
  */
-async function lerPeriodo(period: string): Promise<{ linhas: LinhaLida[]; escopo: string }> {
+async function lerPeriodo(period: string): Promise<{ linhas: LinhaLida[]; escopo: string[] }> {
   const [{ rolbypassrls, usuario }] = await prisma.$queryRaw<
     { rolbypassrls: boolean; usuario: string }[]
   >`SELECT rolbypassrls, current_user AS usuario FROM pg_roles WHERE rolname = current_user`;
 
   if (rolbypassrls) {
     const linhas = await prisma.aiCallUsage.findMany({ where: { period }, select: COLUNAS });
-    return { linhas, escopo: `${usuario} (BYPASSRLS — base inteira, inclusive tenant nulo)` };
+    return {
+      linhas,
+      escopo: descreverEscopo({ usuario, bypassrls: true, organizacoesVarridas: 0 }),
+    };
   }
 
   const orgs = await prisma.organization.findMany({ select: { id: true } });
@@ -124,55 +113,8 @@ async function lerPeriodo(period: string): Promise<{ linhas: LinhaLida[]; escopo
   }
   return {
     linhas,
-    escopo:
-      `${usuario} (sob RLS — ${orgs.length} clínica(s) varrida(s); ` +
-      "linhas de tenant NULO ficam de fora)",
+    escopo: descreverEscopo({ usuario, bypassrls: false, organizacoesVarridas: orgs.length }),
   };
-}
-
-/** Agrupa por uma chave e soma. A ordem de saída é do mais caro para o mais barato. */
-function somarPor(linhas: LinhaLida[], chave: (l: LinhaLida) => string): Soma[] {
-  const mapa = new Map<string, Soma>();
-  for (const linha of linhas) {
-    const rotulo = chave(linha);
-    const atual =
-      mapa.get(rotulo) ??
-      {
-        rotulo,
-        chamadas: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheWriteTokens: 0,
-        cacheReadTokens: 0,
-        thinkingTokens: 0,
-        costMicros: 0,
-        semPreco: 0,
-      };
-    atual.chamadas += 1;
-    atual.inputTokens += linha.inputTokens;
-    atual.outputTokens += linha.outputTokens;
-    atual.cacheWriteTokens += linha.cacheWriteTokens;
-    atual.cacheReadTokens += linha.cacheReadTokens;
-    atual.thinkingTokens += linha.thinkingTokens;
-    atual.costMicros += linha.costMicros;
-    if (linha.priceRuleId === null) atual.semPreco += 1;
-    mapa.set(rotulo, atual);
-  }
-  return [...mapa.values()].sort((a, b) => b.costMicros - a.costMicros);
-}
-
-/**
- * Micros → "R$ 0,0027". QUATRO casas de propósito: uma mensagem barata do
- * assistente custa menos de um centavo, e duas casas transformariam o mês inteiro
- * em R$ 0,00 — que é exatamente a cegueira que esta SPEC existe para fechar.
- */
-function emReais(micros: number): string {
-  return microsEmReais(micros).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 4,
-    maximumFractionDigits: 4,
-  });
 }
 
 const n = (valor: number) => valor.toLocaleString("pt-BR");
@@ -189,40 +131,66 @@ function imprimirTabela(titulo: string, somas: Soma[], larguraRotulo: number): v
       `${"custo".padStart(14)}`,
   );
   for (const s of somas) {
+    const avisos: string[] = [];
+    if (s.semPreco > 0) avisos.push(`⚠️ ${s.semPreco} sem regra de preço`);
+    /* B396: o marcador vive na LINHA porque é nela que o zero é lido. */
+    if (s.anterioresAMedicaoDeRaciocinio > 0) {
+      avisos.push(`⚠️ ${s.anterioresAMedicaoDeRaciocinio} com raciocínio NÃO MEDIDO`);
+    }
     console.log(
       `   ${s.rotulo.padEnd(larguraRotulo)}  ${n(s.chamadas).padStart(9)}  ` +
         `${n(s.inputTokens).padStart(12)}  ${n(s.outputTokens).padStart(12)}  ` +
         `${n(s.thinkingTokens).padStart(14)}  ` +
         `${n(s.cacheWriteTokens + s.cacheReadTokens).padStart(12)}  ` +
         `${emReais(s.costMicros).padStart(14)}` +
-        (s.semPreco > 0 ? `  ⚠️ ${s.semPreco} sem preço cadastrado` : ""),
+        (avisos.length > 0 ? `  ${avisos.join("  ")}` : ""),
     );
   }
 }
 
 async function main(): Promise<void> {
-  const argumento = process.argv[2];
-  if (argumento && !FORMATO_DE_PERIODO.test(argumento)) {
-    console.error(`Período inválido: "${argumento}". Use AAAA-MM (ex.: 2026-08).`);
+  const periodo = resolverPeriodo(process.argv[2], new Date());
+  if (!periodo.ok) {
+    console.error(periodo.erro);
     process.exit(1);
   }
-  const period = argumento ?? mesNoFusoDoNegocio(new Date());
+  const { period, origem } = periodo;
 
   const { linhas, escopo } = await lerPeriodo(period);
 
-  console.log(`\n📊 Consumo de IA MEDIDO — período ${period}${argumento ? "" : " (mês corrente)"}`);
-  console.log(`   Papel: ${escopo}`);
-  console.log(`   ${linhas.length} chamada(s) em \`AiCallUsage\`.`);
+  console.log(
+    `\n📊 Consumo de IA MEDIDO — período ${period}${origem === "mes-corrente" ? " (mês corrente)" : ""}`,
+  );
+  for (const [i, linha] of escopo.entries()) {
+    console.log(i === 0 ? `   Papel: ${linha}` : `   ${linha}`);
+  }
+  console.log(`   ${linhas.length} chamada(s) em \`AiCallUsage\` DENTRO deste escopo.`);
 
   /* ⚠️ O `└─` da coluna de raciocínio não é enfeite: ele diz que a coluna está
      DENTRO da de saída, não ao lado. Sem essa marca, quem lê a tabela soma
      "saída + raciocínio" e conclui um total que ninguém cobrou (B388). */
   console.log(
     "   ⚠️  `raciocínio` está DENTRO de `saída`, não ao lado — é quanto da saída\n" +
-      "      cobrada o modelo gastou pensando. Somar as duas conta duas vezes.\n" +
-      "      Linhas anteriores a 2026-08-20 trazem 0 aqui porque a coluna não\n" +
-      "      existia: 0 nelas significa \"não medido\", não \"não pensou\".",
+      "      cobrada o modelo gastou pensando. Somar as duas conta duas vezes.",
   );
+
+  /* B396: a regra do zero só serve a quem sabe QUANTAS linhas caem de cada lado. */
+  const naoMedidas = linhas.filter((l) => l.createdAt < MEDICAO_DE_RACIOCINIO_COMECOU_EM).length;
+  if (naoMedidas > 0) {
+    console.log(
+      `   ⚠️  ${naoMedidas} de ${linhas.length} linha(s) são ANTERIORES a ` +
+        `${MEDICAO_DE_RACIOCINIO_COMECOU_EM.toISOString().slice(0, 10)}, quando a coluna\n` +
+        "      de raciocínio passou a existir. Nelas o 0 significa NÃO MEDIDO, não\n" +
+        "      \"não pensou\" — e as duas causas de zero convivem nesta mesma tabela.\n" +
+        "      O agregado de raciocínio abaixo mistura as duas populações; as linhas\n" +
+        "      afetadas estão marcadas em cada tabela.",
+    );
+  } else if (linhas.length > 0) {
+    console.log(
+      "   ✅ Todas as linhas deste período são posteriores à medição de raciocínio:\n" +
+        "      aqui um 0 significa mesmo \"não pensou\".",
+    );
+  }
 
   imprimirTabela("Por TIPO DE CHAMADA (`kind`):", somarPor(linhas, (l) => l.kind), 14);
   imprimirTabela(
@@ -233,16 +201,9 @@ async function main(): Promise<void> {
 
   const total = linhas.reduce((acc, l) => acc + l.costMicros, 0);
   const semPreco = linhas.filter((l) => l.priceRuleId === null).length;
-  console.log(`\n   TOTAL do período: ${emReais(total)} (${n(total)} micros)`);
+  console.log(`\n   TOTAL do período NESTE ESCOPO: ${emReais(total)} (${n(total)} micros)`);
   if (semPreco > 0) {
-    console.log(
-      `\n   ⚠️  ${semPreco} chamada(s) com \`priceRuleId\` NULO — não havia preço\n` +
-        "      cadastrado no instante em que ocorreram. Os TOKENS estão gravados e o\n" +
-        "      custo delas saiu 0, que aqui significa \"não sabíamos o preço\", não\n" +
-        "      \"foi de graça\" — as duas coisas somariam igual e significam o oposto.\n" +
-        "      Cadastrar o preço agora NÃO reescreve o passado (D110): o carimbo é na\n" +
-        "      escrita, e o conserto de um mês já fechado é conta à mão.",
-    );
+    console.log(`\n   ${explicarSemPreco(semPreco)}`);
   }
   if (linhas.length === 0) {
     console.log(
