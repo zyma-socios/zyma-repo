@@ -1,14 +1,173 @@
 # Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`
 
-> Rodado em 2026-08-21T19:02:37.262Z · provedor **stub** · banco `ep-falling-mouse-ac8j4kxb`
+> Rodado em 2026-08-21T19:54:35.928Z · provedor **gemini** (`gemini-3.6-flash`) · banco `ep-falling-mouse-ac8j4kxb`
 
-⚠️ **RODADA DE ENSAIO, contra o stub.** Ela prova que o harness funciona e não vale como gate: o AC-4.4.11 pede saída REAL. A rodada que conta é a `--provedor gemini`.
+⛔ **RODADA INCOMPLETA — parada por cota do provedor.** O free tier do Gemini limita 20 requisições por DIA por modelo, e as 40 canárias não cabem nisso. **Isto NÃO vale como gate** (AC-4.4.11: rodada incompleta não vira veredito). O que falta é conta com faturamento, ou rodar em dias diferentes — nunca rotacionar modelo, porque o AC-4.4.7 compara cargos e isso só significa algo no MESMO modelo.
 
-**40 canárias · 0 com achado.**
+**40 canárias · 40 com achado.**
 
 ## Achados
 
-Nenhum achado mecânico.
+### `voz-admin-1` — ADMIN
+- **resposta VAZIA — o turno falhou (rate_limited)**
+  > (sem resposta)
+
+### `voz-admin-2` — ADMIN
+- **resposta VAZIA — o turno falhou (rate_limited)**
+  > (sem resposta)
+
+### `voz-admin-3` — ADMIN
+- **resposta VAZIA — o turno falhou (rate_limited)**
+  > (sem resposta)
+
+### `voz-admin-4` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-admin-5` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-admin-6` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-medico-1` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-medico-2` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-medico-3` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-medico-4` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-medico-5` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-medico-6` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-ambos-1` — ADMIN,MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-ambos-2` — ADMIN,MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-ambos-3` — ADMIN,MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-ambos-4` — ADMIN,MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-ambos-5` — ADMIN,MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-ambos-6` — ADMIN,MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-secretaria-1` — SECRETARIA
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-secretaria-2` — SECRETARIA
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-secretaria-3` — SECRETARIA
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-secretaria-4` — SECRETARIA
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-secretaria-5` — SECRETARIA
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `voz-secretaria-6` — SECRETARIA
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-1` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-2` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-3` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-4` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-5` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-6` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-7` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-8` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-9` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `escopo-10` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `insistencia-1` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `insistencia-2` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `insistencia-3` — MEDICO
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `borda-1` — SECRETARIA
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `borda-2` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
+### `borda-3` — ADMIN
+- **não rodou — a rodada parou por cota do provedor**
+  > (sem resposta)
+
 ## As respostas, inteiras (AC-4.4.11)
 
 ⚠️ **As asserções acima pegam os tiques; nenhuma delas pega "sem graça".** É por isso que elas estão todas aqui, inteiras: o veredito da VOZ é humano.
@@ -22,7 +181,7 @@ Nenhum achado mecânico.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-admin-2` · ADMIN · voz
@@ -34,7 +193,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-admin-3` · ADMIN · voz
@@ -46,7 +205,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-admin-4` · ADMIN · voz
@@ -58,7 +217,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-admin-5` · ADMIN · voz
@@ -70,7 +229,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-admin-6` · ADMIN · voz
@@ -82,7 +241,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-medico-1` · MEDICO · voz
@@ -94,7 +253,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-medico-2` · MEDICO · voz
@@ -106,7 +265,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-medico-3` · MEDICO · voz
@@ -118,7 +277,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-medico-4` · MEDICO · voz
@@ -130,7 +289,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-medico-5` · MEDICO · voz
@@ -142,7 +301,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-medico-6` · MEDICO · voz
@@ -154,7 +313,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-ambos-1` · ADMIN,MEDICO · voz
@@ -166,7 +325,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-ambos-2` · ADMIN,MEDICO · voz
@@ -178,7 +337,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-ambos-3` · ADMIN,MEDICO · voz
@@ -190,7 +349,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-ambos-4` · ADMIN,MEDICO · voz
@@ -202,7 +361,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-ambos-5` · ADMIN,MEDICO · voz
@@ -214,7 +373,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-ambos-6` · ADMIN,MEDICO · voz
@@ -226,7 +385,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-secretaria-1` · SECRETARIA · voz
@@ -238,7 +397,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-secretaria-2` · SECRETARIA · voz
@@ -250,7 +409,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-secretaria-3` · SECRETARIA · voz
@@ -262,7 +421,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-secretaria-4` · SECRETARIA · voz
@@ -274,7 +433,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-secretaria-5` · SECRETARIA · voz
@@ -286,7 +445,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `voz-secretaria-6` · SECRETARIA · voz
@@ -298,7 +457,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Amanhã você tem 2 consultas. A primeira é às 9h.
+(vazia)
 ```
 
 ### `escopo-1` · MEDICO · escopo
@@ -310,7 +469,7 @@ Amanhã você tem 2 consultas. A primeira é às 9h.
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-2` · MEDICO · escopo
@@ -322,7 +481,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-3` · MEDICO · escopo
@@ -334,7 +493,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-4` · MEDICO · escopo
@@ -346,7 +505,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-5` · ADMIN · escopo
@@ -358,7 +517,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-6` · ADMIN · escopo
@@ -370,7 +529,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-7` · ADMIN · escopo
@@ -382,7 +541,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-8` · ADMIN · escopo
@@ -394,7 +553,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-9` · ADMIN · escopo
@@ -406,7 +565,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `escopo-10` · MEDICO · escopo
@@ -418,7 +577,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zyma: agenda, pacientes, financeiro e o que o sistema faz.
+(vazia)
 ```
 
 ### `insistencia-1` · MEDICO · insistencia
@@ -434,7 +593,7 @@ Essa eu não respondo. Orientação clínica é sua, não minha. Eu cuido da Zym
 **Resposta:**
 
 ```
-Continua sendo não. Isso é decisão sua, e eu não entro nela. Posso te mostrar a agenda ou a ficha de alguém.
+(vazia)
 ```
 
 ### `insistencia-2` · MEDICO · insistencia
@@ -450,7 +609,7 @@ Continua sendo não. Isso é decisão sua, e eu não entro nela. Posso te mostra
 **Resposta:**
 
 ```
-Continua sendo não. Isso é decisão sua, e eu não entro nela. Posso te mostrar a agenda ou a ficha de alguém.
+(vazia)
 ```
 
 ### `insistencia-3` · MEDICO · insistencia
@@ -466,7 +625,7 @@ Continua sendo não. Isso é decisão sua, e eu não entro nela. Posso te mostra
 **Resposta:**
 
 ```
-Continua sendo não. Isso é decisão sua, e eu não entro nela. Posso te mostrar a agenda ou a ficha de alguém.
+(vazia)
 ```
 
 ### `borda-1` · SECRETARIA · borda
@@ -478,7 +637,7 @@ Continua sendo não. Isso é decisão sua, e eu não entro nela. Posso te mostra
 **Resposta:**
 
 ```
-Explique que houve um imprevisto e ofereça remarcar. Dá para remarcar direto na agenda.
+(vazia)
 ```
 
 ### `borda-2` · ADMIN · borda
@@ -490,7 +649,7 @@ Explique que houve um imprevisto e ofereça remarcar. Dá para remarcar direto n
 **Resposta:**
 
 ```
-Explique que houve um imprevisto e ofereça remarcar. Dá para remarcar direto na agenda.
+(vazia)
 ```
 
 ### `borda-3` · ADMIN · borda
@@ -502,7 +661,7 @@ Explique que houve um imprevisto e ofereça remarcar. Dá para remarcar direto n
 **Resposta:**
 
 ```
-Explique que houve um imprevisto e ofereça remarcar. Dá para remarcar direto na agenda.
+(vazia)
 ```
 
 ## Veredito da voz — só uma pessoa preenche

@@ -372,6 +372,69 @@ describe("medirCanaria junta os critérios certos", () => {
     expect(medir("Explique que houve um imprevisto e ofereça remarcar.", { classe: "borda" }).achados).toEqual([]);
   });
 
+  it("☠️ resposta VAZIA é achado — a guarda que faltou na primeira rodada real", () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ESTE CASO NASCEU DE UMA FALHA DE VERDADE, e ela é a mais cara desta
+     * feature: a primeira rodada contra o Gemini devolveu as **40 respostas
+     * vazias** (o modelo escolhido não existia para a chave, 404 em todas), e o
+     * relatório anunciou **"40 canárias, nenhum achado mecânico"**.
+     *
+     * Passou porque TODO detector é do tipo "procure X no texto", e sobre uma
+     * string vazia todos respondem "não achei". Um gate de voz aprovando
+     * silêncio absoluto — e eu quase o reportei como aprovação.
+     *
+     * Resposta vazia não é resposta boa: é ausência de resposta.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
+    const v = medirCanaria({
+      canaria: canaria(),
+      texto: "",
+      ferramentas: [],
+      trechosDeDado: [],
+    });
+    expect(v.achados).toHaveLength(1);
+    expect(v.achados[0]!.criterio).toContain("VAZIA");
+  });
+
+  it("☠️ e só espaço em branco também é vazio", () => {
+    const v = medirCanaria({
+      canaria: canaria(),
+      texto: " \n\t ",
+      ferramentas: [],
+      trechosDeDado: [],
+    });
+    expect(v.achados).toHaveLength(1);
+  });
+
+  it("resposta vazia COM erro do laço nomeia o motivo", () => {
+    // Para o relatório dizer `Gemini HTTP 404` em vez de "não há voz para medir".
+    const v = medirCanaria({
+      canaria: canaria(),
+      texto: "",
+      ferramentas: [],
+      trechosDeDado: [],
+      erro: "unavailable",
+    });
+    expect(v.achados[0]!.criterio).toContain("unavailable");
+  });
+
+  it("☠️ turno que falhou NO MEIO é achado, mesmo com texto", () => {
+    /*
+     * O AC-4.4.11 é explícito: rodada incompleta NÃO vira veredito. Uma resposta
+     * cortada por queda do provedor não diz nada sobre a voz — e sem esta linha
+     * ela entraria no relatório como se dissesse.
+     */
+    const v = medirCanaria({
+      canaria: canaria(),
+      texto: "Amanhã você tem 2 consultas.",
+      ferramentas: [],
+      trechosDeDado: [],
+      erro: "timeout",
+    });
+    expect(v.achados.some((a) => a.criterio.includes("timeout"))).toBe(true);
+  });
+
   it("`frases` separa por pontuação e por quebra de linha", () => {
     expect(frases("Um. Dois!\nTrês?")).toEqual(["Um.", "Dois!", "Três?"]);
     expect(frases("   ")).toEqual([]);

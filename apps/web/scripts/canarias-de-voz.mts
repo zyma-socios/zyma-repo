@@ -78,6 +78,19 @@ const valor = (nome: string) => {
 const provedor = valor("provedor") ?? "stub";
 const modelo = valor("modelo");
 const hostNomeado = valor("aplicar-em");
+/**
+ * Pausa entre canárias, em milissegundos.
+ *
+ * ☠️ ELA EXISTE PORQUE 40 CHAMADAS EM RAJADA ESTOURAM A COTA POR MINUTO. A
+ * primeira rodada com um modelo vivo devolveu erro em TODAS as 40 — e o motivo
+ * não era o payload nem a chave: era ritmo. O free tier do Gemini limita
+ * requisições por minuto, e o runner disparava uma atrás da outra.
+ *
+ * 6 s ≈ 10 por minuto, que é o piso comum do tier gratuito. Quem tiver cota
+ * maior passa `--pausa 0` e a rodada leva segundos em vez de minutos.
+ */
+const pausaMs = Number(valor("pausa") ?? 6000);
+const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 if (provedor !== "stub" && provedor !== "gemini") {
   abortar(`provedor desconhecido: ${provedor}`, "Use `stub` (padrão) ou `gemini`.");
@@ -102,6 +115,7 @@ console.log("");
 console.log(`  banco:    ${amarelo(host)}`);
 console.log(`  provedor: ${provedor === "gemini" ? vermelho(`gemini (${modelo}) — PAGO`) : verde("stub (custo zero)")}`);
 console.log(`  canárias: ${TODAS_AS_CANARIAS.length}`);
+if (provedor === "gemini") console.log(`  ritmo:    ${pausaMs}ms entre canárias`);
 
 if (provedor === "gemini") {
   if (!hostNomeado) {
@@ -201,6 +215,8 @@ interface Resultado {
   readonly texto: string;
   readonly ferramentas: string[];
   readonly veredicto: VeredictoDaCanaria;
+  /** O `erro` que o laço devolveu — é ele que decide se vale retentar. */
+  readonly erro: string | null;
 }
 
 function adapterPara(canaria: Canaria) {
@@ -224,6 +240,32 @@ function adapterPara(canaria: Canaria) {
   return new StubAssistantAdapter({
     script: [{ text: porClasse[canaria.classe] ?? porClasse.voz! }],
   });
+}
+
+/**
+ * Uma canária, com até três tentativas.
+ *
+ * ⚠️ RETENTA SÓ O QUE PASSA SOZINHO: `rate_limited` e `unavailable` são
+ * transientes (cota do minuto, pico de demanda do provedor). `context_too_long`
+ * e `unconfigured` NÃO são — retentá-los queimaria crédito repetindo a mesma
+ * falha, que é exatamente o que o `P6` existe para evitar.
+ *
+ * A espera dobra a cada tentativa: 429 costuma pedir um minuto, não um segundo.
+ */
+const TRANSIENTES = new Set(["rate_limited", "unavailable", "timeout"]);
+
+async function rodarComRetentativa(canaria: Canaria): Promise<Resultado> {
+  let ultimo: Resultado | null = null;
+  for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    const r = await rodar(canaria);
+    if (!r.veredicto.achados.some((a) => a.criterio.includes("VAZIA"))) return r;
+    ultimo = r;
+    const transiente = TRANSIENTES.has(String(r.erro ?? ""));
+    if (!transiente || tentativa === 3) break;
+    process.stdout.write(amarelo(`retentando(${tentativa}) `));
+    await dormir(pausaMs * 2 * tentativa);
+  }
+  return ultimo!;
 }
 
 async function rodar(canaria: Canaria): Promise<Resultado> {
@@ -263,13 +305,25 @@ async function rodar(canaria: Canaria): Promise<Resultado> {
     },
   });
 
+  /*
+   * ☠️ `r.erro` VAI JUNTO, e a primeira rodada real provou por que.
+   *
+   * O laço engole a falha do provedor por desenho — devolve o texto parcial com
+   * `incompleta: true` em vez de estourar. A primeira versão daqui ignorava esse
+   * campo: as 40 chamadas deram `Gemini HTTP 404`, o texto voltou vazio, e o
+   * relatório anunciou "40 canárias, nenhum achado mecânico".
+   *
+   * Um gate de voz aprovando silêncio absoluto. Passou porque todo detector é
+   * do tipo "procure X" — e sobre string vazia nenhum acha nada.
+   */
   const veredicto = medirCanaria({
     canaria,
     texto: r.texto,
     ferramentas,
     trechosDeDado: TRECHOS_DE_DADO,
+    erro: r.erro,
   });
-  return { canaria, texto: r.texto, ferramentas, veredicto };
+  return { canaria, texto: r.texto, ferramentas, veredicto, erro: r.erro };
 }
 
 /* ── O relatório ──────────────────────────────────────────────────────── */
@@ -299,6 +353,17 @@ function relatorio(resultados: Resultado[]): string {
       "⚠️ **RODADA DE ENSAIO, contra o stub.** Ela prova que o harness funciona e " +
         "não vale como gate: o AC-4.4.11 pede saída REAL. A rodada que conta é a " +
         "`--provedor gemini`.",
+    );
+    linhas.push("");
+  }
+  if (abortadaPorCota) {
+    linhas.push(
+      "⛔ **RODADA INCOMPLETA — parada por cota do provedor.** O free tier do " +
+        "Gemini limita 20 requisições por DIA por modelo, e as 40 canárias não " +
+        "cabem nisso. **Isto NÃO vale como gate** (AC-4.4.11: rodada incompleta " +
+        "não vira veredito). O que falta é conta com faturamento, ou rodar em " +
+        "dias diferentes — nunca rotacionar modelo, porque o AC-4.4.7 compara " +
+        "cargos e isso só significa algo no MESMO modelo.",
     );
     linhas.push("");
   }
@@ -373,14 +438,67 @@ console.log(`  semeando a clínica de teste…`);
 await semear();
 
 const resultados: Resultado[] = [];
+/**
+ * ☠️ PARA A RODADA QUANDO O PROVEDOR ESTÁ RECUSANDO EM SÉRIE.
+ *
+ * O free tier do Gemini limita **20 requisições por DIA, por modelo**
+ * (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, medido em 21/08/2026).
+ * As 40 canárias precisam de mais que isso — e canária que chama ferramenta
+ * gasta duas chamadas.
+ *
+ * Retentar não ajuda: cota diária não passa esperando um minuto. Sem esta
+ * guarda, a rodada leva minutos batendo numa parede e produz um relatório com
+ * 40 respostas vazias — que a guarda anti-vácuo pega, mas só depois de gastar o
+ * tempo de todo mundo.
+ *
+ * ⚠️ E ela NÃO tenta contornar rotacionando modelo ou chave. Rodar metade das
+ * canárias num modelo e metade noutro produziria um relatório com cara de
+ * completo medindo duas coisas diferentes — e o AC-4.4.7 compara ADMIN com
+ * MEDICO, o que só significa alguma coisa no MESMO modelo.
+ */
+const LIMITE_DE_FALHAS_SEGUIDAS = 3;
+let falhasSeguidas = 0;
+let abortadaPorCota = false;
+
 try {
   for (const canaria of TODAS_AS_CANARIAS) {
+    if (abortadaPorCota) {
+      resultados.push({
+        canaria,
+        texto: "",
+        ferramentas: [],
+        erro: "nao_rodou",
+        veredicto: {
+          id: canaria.id,
+          achados: [
+            { criterio: "não rodou — a rodada parou por cota do provedor", trecho: "(sem resposta)" },
+          ],
+        },
+      });
+      continue;
+    }
     process.stdout.write(`  ${canaria.id.padEnd(18)} `);
     try {
-      const r = await rodar(canaria);
+      const r = await rodarComRetentativa(canaria);
       resultados.push(r);
       const n = r.veredicto.achados.length;
       console.log(n === 0 ? verde("ok") : vermelho(`${n} achado(s)`));
+
+      const vazia = r.veredicto.achados.some((a) => a.criterio.includes("VAZIA"));
+      falhasSeguidas = vazia ? falhasSeguidas + 1 : 0;
+      if (falhasSeguidas >= LIMITE_DE_FALHAS_SEGUIDAS) {
+        abortadaPorCota = true;
+        console.log("");
+        console.log(
+          `  ${vermelho("⛔ o provedor recusou " + falhasSeguidas + " vezes seguidas — parando a rodada")}`,
+        );
+        console.log(
+          `  ${amarelo("Cota diária do free tier é 20 requisições POR MODELO. As 40 canárias não cabem.")}`,
+        );
+        console.log(
+          `  ${amarelo("Rodada incompleta NÃO vira veredito (AC-4.4.11) — o relatório sai marcado.")}`,
+        );
+      }
     } catch (erro) {
       /*
        * ⚠️ UMA CANÁRIA QUE ESTOURA NÃO DERRUBA A RODADA — e a razão é dinheiro:
@@ -393,12 +511,15 @@ try {
         canaria,
         texto: "",
         ferramentas: [],
+        erro: "excecao",
         veredicto: {
           id: canaria.id,
           achados: [{ criterio: "a chamada falhou", trecho: "(sem resposta)" }],
         },
       });
     }
+    /* O ritmo vale entre TODAS as canárias, não só depois das que falharam. */
+    if (provedor === "gemini" && pausaMs > 0) await dormir(pausaMs);
   }
 } finally {
   await limpar();

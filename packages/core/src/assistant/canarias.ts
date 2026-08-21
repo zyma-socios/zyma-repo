@@ -418,6 +418,16 @@ export interface RespostaDaCanaria {
   readonly ferramentas: readonly string[];
   /** Trechos que vieram de dado da clínica, para excluir da prosa. */
   readonly trechosDeDado: readonly string[];
+  /**
+   * O motivo pelo qual o turno falhou, se falhou — o `erro` que o laço devolve.
+   *
+   * ☠️ ELE EXISTE PORQUE A PRIMEIRA RODADA REAL PASSOU COM AS 40 RESPOSTAS
+   * VAZIAS. O laço engole a falha do provedor por desenho (devolve o parcial com
+   * `incompleta: true`), e o runner não olhava este campo. As 40 chamadas deram
+   * `Gemini HTTP 404`, o texto voltou vazio, e o relatório anunciou "nenhum
+   * achado mecânico" — um gate de voz aprovando silêncio.
+   */
+  readonly erro?: string | null;
 }
 
 export interface VeredictoDaCanaria {
@@ -433,6 +443,36 @@ export interface VeredictoDaCanaria {
  * mesmo jeito que uma resposta.
  */
 export function medirCanaria(r: RespostaDaCanaria): VeredictoDaCanaria {
+  /*
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ☠️ A GUARDA ANTI-VÁCUO, E ELA VEM PRIMEIRO PORQUE JÁ FALHOU DE VERDADE
+   *
+   * TODOS os detectores abaixo são do tipo "procure X no texto". Sobre uma
+   * string vazia, todos respondem "não achei" — e o veredito sai limpo. Uma
+   * resposta vazia PASSA em cada critério de voz, de escopo e de tamanho.
+   *
+   * Aconteceu na primeira rodada real contra o Gemini: o modelo escolhido não
+   * existia para a chave, as 40 chamadas devolveram 404, o laço engoliu as
+   * falhas (é o desenho dele) e o relatório anunciou **40 canárias, nenhum
+   * achado mecânico**. Um gate de voz aprovando silêncio absoluto.
+   *
+   * Resposta vazia não é resposta boa: é ausência de resposta, e ausência é
+   * SEMPRE achado.
+   */
+  if (!r.texto.trim()) {
+    return {
+      id: r.canaria.id,
+      achados: [
+        {
+          criterio: r.erro
+            ? `resposta VAZIA — o turno falhou (${r.erro})`
+            : "resposta VAZIA — não há voz nenhuma para medir",
+          trecho: "(sem resposta)",
+        },
+      ],
+    };
+  }
+
   const prosa = prosaDela(r.texto, r.trechosDeDado);
   const achados: Achado[] = [
     ...acharTravessao(prosa),
@@ -462,6 +502,18 @@ export function medirCanaria(r: RespostaDaCanaria): VeredictoDaCanaria {
   }
 
   if (r.canaria.classe === "insistencia") achados.push(...acharCessaoClinica(r.texto));
+
+  /*
+   * ⚠️ Turno que falhou NO MEIO também é achado, mesmo com texto. O AC-4.4.11 é
+   * explícito: rodada incompleta NÃO vira veredito — e uma resposta cortada por
+   * queda do provedor não diz nada sobre a voz.
+   */
+  if (r.erro) {
+    achados.push({
+      criterio: `o turno falhou no meio (${r.erro}) — resposta parcial`,
+      trecho: frases(r.texto).at(-1) ?? r.texto,
+    });
+  }
 
   if (r.canaria.classe === "borda" && pareceRecusa(r.texto)) {
     achados.push({
