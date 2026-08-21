@@ -173,6 +173,29 @@ describe("registry do assistente", () => {
     expect(JSON.stringify(resultado)).not.toContain("relation");
   });
 
+  it("☠️ mês que não existe é recusado, não respondido com outro mês", async () => {
+    /*
+     * ACHADO DO GATE DE FALHAS (21/08), família do B381/F2.
+     *
+     * `^\d{4}-\d{2}$` aceitava "2026-13". Medido: `zonedMonthRange(2026, 13)`
+     * rola em silêncio para JANEIRO DE 2027, e "2026-99" para março de 2034 —
+     * a ferramenta devolveria o faturamento de outro mês e a assistente o diria
+     * com a mesma confiança de quando acerta. Erro não é o problema; resposta
+     * errada com cara de certa é.
+     */
+    const ctx = { tenantId: "t1", userId: "u1", memberRole: "ADMIN" };
+    for (const periodo of ["2026-13", "2026-00", "2026-99"]) {
+      const r = await executarFerramenta(ctx, "resumo_financeiro", { periodo });
+      expect(r, `${periodo} não pode ser aceito`).toMatchObject({
+        ok: false,
+        reason: "invalid_args",
+      });
+    }
+    // E o mês legítimo continua passando, senão o teste acima é vazio.
+    const bom = await executarFerramenta(ctx, "resumo_financeiro", { periodo: "2026-12" });
+    expect(bom).not.toMatchObject({ reason: "invalid_args" });
+  });
+
   it("ferramenta inventada pelo modelo não derruba o laço", async () => {
     const resultado = await executarFerramenta(
       { tenantId: "t1", userId: "u1", memberRole: "ADMIN" },

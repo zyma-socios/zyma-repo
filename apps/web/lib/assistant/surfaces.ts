@@ -71,7 +71,10 @@ function definirSuperficie<R extends Resource, T>(s: Superficie<R, T>): Superfic
  */
 const SUPERFICIES = {
   "financeiro.resumo": definirSuperficie({
-    params: z.object({ periodo: z.string().regex(/^\d{4}-\d{2}$/) }).strict(),
+    /* Mesmo aperto do catálogo: `\d{2}` aceita mês 13, e mês 13 rola para
+       janeiro do ano seguinte em vez de dar erro. Ver o MesSchema em
+       `@repo/contracts/assistant-tools`. */
+    params: z.object({ periodo: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict(),
     resource: "financeiro",
     action: "read_all",
     async resolver(ctx, { periodo }) {

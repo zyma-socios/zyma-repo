@@ -90,6 +90,22 @@ export function defineTool<R extends AssistantResource>(
    Nenhuma delas devolve conteúdo clínico (D103) nem telefone/documento de
    paciente: servem para ACHAR e para resumir, não para extrair cadastro. */
 
+/**
+ * Mês no formato `AAAA-MM`, com o MÊS de verdade entre 01 e 12.
+ *
+ * ☠️ `^\d{4}-\d{2}$` aceita `2026-13`, e o estrago não é um erro: é uma
+ * RESPOSTA ERRADA COM CARA DE CERTA. Medido em 21/08/2026, no gate de falhas
+ * do sprint 3: `zonedMonthRange(2026, 13)` rola silenciosamente para
+ * **janeiro de 2027**, e `2026-99` vai parar em **março de 2034**. A ferramenta
+ * devolveria o faturamento de outro mês, e a assistente o diria com a mesma
+ * confiança de quando acerta.
+ *
+ * ⚠️ É a família do **B381/F2** (o relatório do admin aceitava `2026-13`,
+ * `9999-99` e `0000-01` com exit 0). Ali o custo era um relatório esquisito;
+ * aqui é um número de dinheiro dito em voz alta para o dono da clínica.
+ */
+const MesSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
 export const READ_TOOLS = [
   defineTool({
     name: "buscar_ajuda",
@@ -140,10 +156,7 @@ export const READ_TOOLS = [
     descricao:
       "Receita, despesa e saldo de um período. Use para 'como foi o mês', 'quanto entrou essa semana'.",
     input: z.object({
-      periodo: z.union([
-        z.string().regex(/^\d{4}-\d{2}$/),
-        z.object({ de: z.iso.date(), ate: z.iso.date() }),
-      ]),
+      periodo: z.union([MesSchema, z.object({ de: z.iso.date(), ate: z.iso.date() })]),
     }),
     resource: "financeiro",
     action: "read_all",
@@ -152,7 +165,7 @@ export const READ_TOOLS = [
   defineTool({
     name: "meu_resumo_financeiro",
     descricao: "As próprias receitas e o próprio repasse do profissional no período.",
-    input: z.object({ periodo: z.string().regex(/^\d{4}-\d{2}$/) }),
+    input: z.object({ periodo: MesSchema }),
     resource: "financeiro",
     action: "read_own",
     risco: "leitura",

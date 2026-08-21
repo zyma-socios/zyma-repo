@@ -122,6 +122,15 @@ describe("registro de superfícies", () => {
     expect(limpo.success).toBe(true);
   });
 
+  it("☠️ a superfície recusa o mês que não existe", async () => {
+    /* Mesmo achado do gate de falhas, na outra porta: o contexto da tela também
+       aceitava "2026-13" e rolaria para janeiro de 2027. */
+    for (const periodo of ["2026-13", "2026-00"]) {
+      const r = await resolverContexto(gestao, { id: "financeiro.resumo", params: { periodo } });
+      expect(r, `${periodo} não pode resolver`).toMatchObject({ ok: false, status: 400 });
+    }
+  });
+
   it("toda superfície declarada resolve para quem tem o papel", async () => {
     lerResumoDaAgenda.mockResolvedValue([]);
     const resultado = await resolverContexto(
