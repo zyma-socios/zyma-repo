@@ -51,9 +51,11 @@ import {
 } from "@repo/core/adapters";
 import {
   TODAS_AS_CANARIAS,
+  fromZonedWallClock,
   medirCanaria,
   montarEnvelopeDeContexto,
   montarSystemPrompt,
+  toZonedParts,
   type Canaria,
   type VeredictoDaCanaria,
 } from "@repo/core";
@@ -266,7 +268,15 @@ const TRECHOS_DE_DADO = [NOME_A, NOME_B, "Maria", "João", "Clínica das Canári
 
 const hoje = new Date();
 const amanha = new Date(hoje.getTime() + 24 * 60 * 60 * 1000);
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+/**
+ * O DIA no fuso da clínica — não o de UTC.
+ *
+ * ⚠️ Era `toISOString().slice(0,10)`, que entre 21h e meia-noite em São Paulo
+ * já devolve o dia seguinte: as canárias de agenda semeariam num dia e
+ * perguntariam de outro, e o relatório sairia cheio de "nenhuma consulta"
+ * **só à noite**.
+ */
+const iso = (d: Date) => toZonedParts(d).date;
 
 async function semear(): Promise<void> {
   await prisma.organization.create({
@@ -290,12 +300,21 @@ async function semear(): Promise<void> {
         { id: PACIENTE_B, tenantId: T, name: NOME_B },
       ],
     });
-    /* Duas consultas amanhã e uma hoje: dá o que responder às perguntas de agenda. */
+    /*
+     * Duas consultas amanhã e uma hoje: dá o que responder às perguntas de agenda.
+     *
+     * ☠️ HORA DE PAREDE DA CLÍNICA, e é aqui que a B402 foi PEGA. Estas linhas
+     * gravavam `12:00Z`/`13:00Z` e a canária `voz-secretaria-2` respondeu
+     * "Maria às 12h e João às 13h" — em -03 o certo era 9h e 10h. A fixture em
+     * UTC concordava com o defeito, então nenhuma das 40 canárias podia
+     * enxergá-lo: 9h semeado e 9h respondido é o único par que separa o
+     * conserto do bug.
+     */
     await tx.appointment.createMany({
       data: [
-        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: new Date(`${iso(amanha)}T12:00:00.000Z`) },
-        { tenantId: T, patientId: PACIENTE_B, doctorId: MEDICO_ID, startsAt: new Date(`${iso(amanha)}T13:00:00.000Z`) },
-        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: new Date(`${iso(hoje)}T14:00:00.000Z`) },
+        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(amanha), "09:00")! },
+        { tenantId: T, patientId: PACIENTE_B, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(amanha), "10:00")! },
+        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(hoje), "11:00")! },
       ],
     });
   });

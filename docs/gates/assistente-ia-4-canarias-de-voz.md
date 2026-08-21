@@ -1,5 +1,15 @@
 # Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`
 
+> ⛔ **ANOTAÇÃO À MÃO (21/08/2026): ESTA RODADA MEDIU O CÓDIGO DE ANTES DA
+> B402.** As respostas de agenda abaixo citam **12h e 13h** porque a semeadura
+> gravava `12:00Z`/`13:00Z` e a camada de leitura entregava o instante em UTC —
+> em -03 aquilo era 9h e 10h, e foi assim que a B402 foi encontrada. Depois do
+> conserto (D134), a semeadura grava **09:00 e 10:00 de parede** e as leituras
+> saem em parede, então **os horários citados aqui não são mais os que o modelo
+> recebe**. O veredito de VOZ continua válido (travessão, abertura, jargão,
+> escopo não dependem da hora); o de **exatidão de horário, não**. Rodar de novo
+> regenera este arquivo inteiro e apaga esta anotação — que é o certo.
+
 > Rodado em 2026-08-21T23:24:38.459Z · provedor **anthropic** (`claude-haiku-4-5`) · banco `ep-falling-mouse-ac8j4kxb`
 
 ♻️ **1 canária(s) RETOMADA(S)** em 2026-08-21T23:36:10.581Z, no mesmo provedor e no mesmo modelo: `voz-admin-1`. As outras são as da rodada acima. A retomada existe porque o provedor cai no meio e refazer as 40 para recuperar uma joga fora as 39 já pagas — e ela **só** aceita o mesmo modelo, porque o AC-4.4.7 compara cargos e isso não significa nada entre modelos diferentes.

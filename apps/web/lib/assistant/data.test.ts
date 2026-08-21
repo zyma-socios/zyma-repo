@@ -294,3 +294,87 @@ describe("camada de leitura do assistente", () => {
     await expect(data.lerFichaDoPaciente(ctx, { pacienteId: "x" })).resolves.toBeNull();
   });
 });
+
+/* ── B402: hora de parede, um relógio só ──────────────────────────────── */
+
+/**
+ * ☠️ O DEFEITO QUE ESTES DOIS TESTES SEGURAM (B402).
+ *
+ * A camada recortava a JANELA do dia no fuso da clínica e devolvia o INSTANTE
+ * em UTC. O envelope, do outro lado, manda o relógio local sem marca de fuso —
+ * dois relógios no mesmo prompt, e nada declarando o fuso ao modelo. Ele lia o
+ * `Z` ao pé da letra: consulta das 9h em São Paulo era anunciada como 12h.
+ *
+ * ⚠️ TODA FIXTURE DESTE ARQUIVO GRAVA `12:00Z` DE PROPÓSITO. É 09:00 em
+ * `America/Sao_Paulo`, então os números 12 e 09 são diferentes e a asserção
+ * separa o certo do errado. Uma fixture em `09:00Z` faria os dois coincidirem
+ * às 06:00 e o teste passaria igual sobre o código bugado — que foi exatamente
+ * como o defeito atravessou 40 canárias e cinco gates.
+ *
+ * ⚠️ E o primeiro teste é de RUNTIME, não varredura de texto: ele olha o que
+ * SAI, então pega também o campo novo que ninguém lembrou de converter e a
+ * conversão feita por caminho indireto. O furo que sobra é o campo que nenhuma
+ * fixture exercita — por isso a contagem mínima no fim, que reprova se as
+ * leituras pararem de produzir parede.
+ */
+describe("todo instante sai em hora de PAREDE da clínica @spec:B402", () => {
+  /** Toda string que aparece no objeto, em qualquer profundidade. */
+  function stringsProfundas(valor: unknown, achadas: string[] = []): string[] {
+    if (typeof valor === "string") achadas.push(valor);
+    else if (Array.isArray(valor)) for (const item of valor) stringsProfundas(item, achadas);
+    else if (valor && typeof valor === "object") {
+      for (const dentro of Object.values(valor)) stringsProfundas(dentro, achadas);
+    }
+    return achadas;
+  }
+
+  const PAREDE = /^\d{2}\/\d{2}\/\d{4}( \d{2}:\d{2})?$/;
+
+  it("nenhuma leitura devolve instante em ISO", async () => {
+    let paredes = 0;
+
+    for (const [nome, rodar] of LEITURAS) {
+      for (const texto of stringsProfundas(await rodar())) {
+        expect(
+          texto,
+          `${nome} devolveu "${texto}", que é instante em ISO. O modelo lê o "Z" ` +
+            "ao pé da letra e anuncia a hora de UTC — em São Paulo, sempre +3h " +
+            "(B402). Converta com `parede()`/`diaDeParede()` antes de sair daqui, " +
+            "e NÃO mande as duas formas: dois relógios no prompt devolvem a " +
+            "escolha ao modelo, que já mostrou qual escolhe.",
+        ).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+        if (PAREDE.test(texto)) paredes += 1;
+      }
+    }
+
+    /* ⚠️ ANTI-VÁCUO. Sem esta linha, uma camada que parasse de devolver data
+       nenhuma passaria com louvor no teste acima. */
+    expect(paredes, "nenhuma parede saiu — o teste acima passou por vácuo").toBeGreaterThanOrEqual(
+      5,
+    );
+  });
+
+  it("o instante gravado em 12:00Z sai como 09:00, com o dia certo", async () => {
+    const agenda = await data.lerResumoDaAgenda(ctx, {
+      de: "2026-08-21",
+      ate: "2026-08-21",
+      profissionalId: null,
+    });
+    expect(agenda[0]?.inicio).toBe("21/08/2026 09:00");
+
+    const ficha = await data.lerFichaDoPaciente(ctx, { pacienteId: "p1" });
+    expect(ficha?.ultimoEncontro).toBe("01/08/2026 09:00");
+    expect(ficha?.proximoEncontro).toBe("01/08/2026 09:00");
+
+    const pendencias = await data.lerPendenciasDeRevisao(ctx);
+    expect(pendencias.maisAntigo).toBe("19/08/2026 09:00");
+
+    const chamados = await data.lerMeusChamados(ctx, { apenasAbertos: null });
+    expect(chamados[0]?.ultimaMensagem).toBe("20/08/2026 09:00");
+  });
+
+  it("vencimento sai só com o DIA — a hora dele é artefato de gravação", async () => {
+    const contas = await data.lerContasAVencer(ctx, { dias: 7 });
+    expect(contas[0]?.vence).toBe("25/08/2026");
+  });
+});

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fromZonedWallClock, toZonedParts } from "@repo/core";
+import { inicioDoDiaNoFusoDoNegocio } from "@repo/contracts";
 
 /**
  * As DEZ FERRAMENTAS DE LEITURA contra o banco de verdade.
@@ -64,8 +66,14 @@ const CONSULTA = randomUUID();
 
 const ctx = { tenantId: T, userId: MEDICO, memberRole: "ADMIN,MEDICO" };
 
-/** Hoje, no fuso da clínica, no formato que as ferramentas aceitam. */
-const HOJE = new Date().toISOString().slice(0, 10);
+/**
+ * Hoje, no fuso da clínica, no formato que as ferramentas aceitam.
+ *
+ * ⚠️ O comentário já dizia "no fuso da clínica" enquanto a linha usava
+ * `toISOString()`, que é UTC. Entre 21h e meia-noite em São Paulo os dois
+ * discordam, e a semeadura caía no dia seguinte — teste que só quebra à noite.
+ */
+const HOJE = toZonedParts(new Date()).date;
 
 describe.skipIf(!process.env.RUN_DB_TESTS)(
   "as ferramentas do assistente contra o banco de dev",
@@ -94,7 +102,8 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
             tenantId: T,
             patientId: PACIENTE,
             doctorId: MEDICO,
-            startsAt: new Date(`${HOJE}T14:00:00.000Z`),
+            /* Hora de PAREDE da clínica (B402): 14h em São Paulo, não em UTC. */
+            startsAt: fromZonedWallClock(HOJE, "14:00")!,
           },
         });
         await tx.prontuarioDraft.create({
@@ -108,8 +117,10 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
               status: "REALIZADO",
               description: "Consulta",
               amountCents: 30_000,
-              competenceAt: new Date(`${HOJE}T12:00:00.000Z`),
-              dueDate: new Date(`${HOJE}T12:00:00.000Z`),
+              /* Campo de DATA: a borda é a do dia no fuso do NEGÓCIO (B355), e
+                 é o dinheiro que manda aqui, não a agenda. */
+              competenceAt: inicioDoDiaNoFusoDoNegocio(HOJE),
+              dueDate: inicioDoDiaNoFusoDoNegocio(HOJE),
               professionalId: MEDICO,
             },
             {
@@ -118,8 +129,8 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
               status: "PREVISTO",
               description: "Aluguel",
               amountCents: 100_000,
-              competenceAt: new Date(`${HOJE}T12:00:00.000Z`),
-              dueDate: new Date(`${HOJE}T12:00:00.000Z`),
+              competenceAt: inicioDoDiaNoFusoDoNegocio(HOJE),
+              dueDate: inicioDoDiaNoFusoDoNegocio(HOJE),
             },
           ],
         });
@@ -198,9 +209,17 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       });
       expect(agenda).toMatchObject({ ok: true });
       const consultas = (agenda as {
-        dados: { paciente: string; pacienteId: string; href: string }[];
+        dados: { paciente: string; pacienteId: string; href: string; inicio: string }[];
       }).dados;
       expect(consultas).toHaveLength(1);
+      /*
+       * ☠️ A HORA QUE O MODELO RECEBE, medida contra o Postgres (B402). A
+       * consulta foi semeada às 14h de São Paulo; até 21/08/2026 esta ponta
+       * entregava `"…T17:00:00.000Z"` e a assistente anunciava 17h. O `dados`
+       * daqui é literalmente o que vai no prompt: se voltar a ISO, este caso
+       * morre antes de qualquer canária paga precisar descobrir.
+       */
+      expect(consultas[0]?.inicio).toBe(`${HOJE.slice(8, 10)}/${HOJE.slice(5, 7)}/${HOJE.slice(0, 4)} 14:00`);
       /* Minimização: só o primeiro nome sai na listagem. O paciente semeado se
          chama "Maria Aparecida Teste" — se o sobrenome aparecer aqui, a
          minimização foi desfeita contra o banco de verdade. */

@@ -1,6 +1,12 @@
 import "server-only";
 import { withTenant } from "@repo/db";
-import { zonedDayRange, zonedDayRangeAt, zonedMonthRange } from "@repo/core";
+import {
+  formatClinicDate,
+  formatZoned,
+  zonedDayRange,
+  zonedDayRangeAt,
+  zonedMonthRange,
+} from "@repo/core";
 import { getAiQuota, getImportsQuota } from "@/lib/ai-quota";
 import { entitlementLimit } from "@/lib/entitlements";
 import { countMedicoSeats } from "@/lib/billing";
@@ -102,6 +108,60 @@ function primeiroNome(nome: string): string {
   return nome.trim().split(/\s+/)[0] ?? nome;
 }
 
+/**
+ * ☠️ TODO INSTANTE QUE SAI DAQUI VAI EM HORA DE PAREDE DA CLÍNICA (B402).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O DEFEITO QUE ISTO CORRIGE, MEDIDO
+ *
+ * Até 21/08/2026 estas leituras recortavam a JANELA do dia no fuso da clínica
+ * — `zonedDayRange`, com o comentário do B9 logo abaixo explicando por quê — e
+ * devolviam o INSTANTE cru, `toISOString()`. Do outro lado, o envelope (D108)
+ * manda o relógio local: `agora: "21/08/2026 20:35:12"`, sem marca de fuso.
+ *
+ * Dois relógios no mesmo prompt e nenhuma ponte entre eles. Nada em
+ * `system-prompt.ts` nem no pacote de conhecimento declara o fuso da clínica,
+ * então o modelo não tinha como converter — e não convertia: lia o `Z` ao pé
+ * da letra. Semeadas duas consultas em `12:00Z` e `13:00Z`, a canária
+ * `voz-secretaria-2` respondeu *"Maria às 12h e João às 13h"*. Em -03 o certo
+ * era **9h e 10h**. Em São Paulo o erro era sempre **+3h**, e valia para
+ * consulta, ficha, conta a vencer e caixa de entrada.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ POR QUE NÃO SAI TAMBÉM O ISO, "PARA O MODELO PODER CALCULAR"
+ *
+ * Porque é exatamente esse o defeito. Mandar `inicio` e `inicioISO` recoloca os
+ * dois relógios no prompt e deixa a escolha para o modelo — que já mostrou qual
+ * escolhe. Uma parede, um formato, o MESMO do `agora`: assim "amanhã às 9h" é
+ * comparação de igual com igual, e não conversão que ninguém pediu.
+ *
+ * ⚠️ E não se conserta isto no prompt ("considere que as datas estão em UTC").
+ * Prompt não é trava — é a regra deste sprint inteiro, a mesma que fez a trava
+ * de servidor da 4.4 existir.
+ *
+ * ⚠️ O fuso é o da CLÍNICA em todas as saídas, inclusive nas de dinheiro. Não é
+ * descuido: este arquivo já recorta o mês financeiro com `zonedMonthRange`, que
+ * também é o da clínica. Render uma linha no fuso do NEGÓCIO
+ * (`packages/contracts/src/fuso.ts`) e as outras no da clínica reintroduziria
+ * dois relógios — o defeito que este bloco existe para fechar. Hoje os dois são
+ * `America/Sao_Paulo`; no dia em que deixarem de ser, o lugar de decidir é a
+ * fronteira inteira do assistente, não este campo.
+ */
+function parede(instante: Date): string {
+  return formatZoned(instante);
+}
+
+/**
+ * Só o DIA, para o campo que é data e não instante.
+ *
+ * `dueDate` é vencimento: a hora nele é artefato de gravação, não informação.
+ * Mostrá-la convidaria a assistente a dizer "vence amanhã às 21h", que é uma
+ * precisão que o dado não tem.
+ */
+function diaDeParede(instante: Date): string {
+  return formatClinicDate(instante);
+}
+
 export interface ConsultaResumida {
   readonly id: string;
   /** PRIMEIRO nome apenas — ver `primeiroNome`. */
@@ -115,6 +175,7 @@ export interface ConsultaResumida {
    * fronteira nova se abre.
    */
   readonly pacienteId: string;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly inicio: string;
   readonly status: string;
   readonly tipo: string;
@@ -165,7 +226,7 @@ export async function lerResumoDaAgenda(
       id: c.id,
       paciente: primeiroNome(c.patient.name),
       pacienteId: c.patientId,
-      inicio: c.startsAt.toISOString(),
+      inicio: parede(c.startsAt),
       status: c.status,
       tipo: c.type,
       profissionalId: c.doctorId,
@@ -220,7 +281,9 @@ export interface FichaDoPaciente {
   readonly nome: string;
   readonly arquivado: boolean;
   readonly totalDeEncontros: number;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly ultimoEncontro: string | null;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly proximoEncontro: string | null;
   /** CONTAGEM de prontuários, nunca o texto deles (D103). */
   readonly prontuariosAprovados: number;
@@ -275,8 +338,8 @@ export async function lerFichaDoPaciente(
       nome: primeiroNome(paciente.name),
       arquivado: paciente.archived,
       totalDeEncontros: total,
-      ultimoEncontro: ultimo?.startsAt.toISOString() ?? null,
-      proximoEncontro: proximo?.startsAt.toISOString() ?? null,
+      ultimoEncontro: ultimo ? parede(ultimo.startsAt) : null,
+      proximoEncontro: proximo ? parede(proximo.startsAt) : null,
       prontuariosAprovados: aprovados,
       href: `/pacientes/${paciente.id}`,
     };
@@ -287,6 +350,7 @@ export async function lerFichaDoPaciente(
 
 export interface PendenciaDeRevisao {
   readonly total: number;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly maisAntigo: string | null;
   readonly href: string;
 }
@@ -320,7 +384,7 @@ export async function lerPendenciasDeRevisao(
     ]);
     return {
       total,
-      maisAntigo: maisAntigos[0]?.createdAt.toISOString() ?? null,
+      maisAntigo: maisAntigos[0] ? parede(maisAntigos[0].createdAt) : null,
       href: "/encontros",
     };
   });
@@ -424,6 +488,7 @@ export interface ContaAVencer {
   readonly id: string;
   readonly descricao: string;
   readonly valorCents: number;
+  /** DIA de parede da clínica, `"22/08/2026"` — sem hora e nunca ISO (B402). */
   readonly vence: string;
   readonly href: string;
 }
@@ -456,7 +521,7 @@ export async function lerContasAVencer(
       id: c.id,
       descricao: c.description,
       valorCents: c.amountCents,
-      vence: c.dueDate.toISOString(),
+      vence: diaDeParede(c.dueDate),
       href: "/financeiro",
     }));
   });
@@ -469,6 +534,7 @@ export interface ChamadoResumido {
   readonly assunto: string;
   readonly categoria: string;
   readonly status: string;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly ultimaMensagem: string;
   readonly href: string;
 }
@@ -502,7 +568,7 @@ export async function lerMeusChamados(
       assunto: c.subject,
       categoria: c.category,
       status: c.status,
-      ultimaMensagem: c.lastMessageAt.toISOString(),
+      ultimaMensagem: parede(c.lastMessageAt),
       href: `/suporte/${c.id}`,
     }));
   });

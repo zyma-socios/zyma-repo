@@ -103,6 +103,7 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D131** | A **duplicação** do caminho de leitura entre telas e ferramentas é **aceita**, e a consequência fica escrita |
 | **D132** | 🔴 Nome de paciente vai **encurtado ao primeiro nome em TODAS as ferramentas** — busca e ficha inclusive |
 | **D133** | 🔴 O teto global de gasto sai de uma **view agregada** — o runtime não consegue somar a empresa por causa da RLS |
+| **D134** | 🔴 Todo instante que sai para o modelo vai em **hora de parede** da clínica — nunca em ISO, e nunca nas duas formas (B402) |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.

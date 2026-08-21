@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { fromZonedWallClock, toZonedParts } from "@repo/core";
 
 /**
  * O ENTREGÁVEL DO SPRINT, exercitado de ponta a ponta (Sprint 4).
@@ -89,9 +90,15 @@ const USUARIO = randomUUID();
 const MEDICO = randomUUID();
 const PACIENTE = randomUUID();
 
-/** Amanhã, no formato que a ferramenta de agenda aceita. */
-const AMANHA = new Date(Date.now() + 24 * 60 * 60 * 1000);
-const AMANHA_ISO = AMANHA.toISOString().slice(0, 10);
+/**
+ * Amanhã, no fuso da CLÍNICA, no formato que a ferramenta de agenda aceita.
+ *
+ * ⚠️ `toISOString().slice(0,10)` daria o dia de UTC — e entre 21h e meia-noite
+ * em São Paulo isso já é o dia seguinte. A fixture apontaria para depois de
+ * amanhã e a consulta semeada cairia fora da janela pedida, num teste que só
+ * quebra à noite.
+ */
+const AMANHA_ISO = toZonedParts(new Date(Date.now() + 24 * 60 * 60 * 1000)).date;
 
 function pedido(corpo: Record<string, unknown>) {
   return new Request("http://localhost/api/assistant/stream", {
@@ -148,7 +155,9 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
             tenantId: T,
             patientId: PACIENTE,
             doctorId: MEDICO,
-            startsAt: new Date(`${AMANHA_ISO}T13:00:00.000Z`),
+            /* Hora de PAREDE da clínica (B402). Colar `T13:00Z` à mão gravaria
+               10h em São Paulo e a fixture concordaria com o defeito antigo. */
+            startsAt: fromZonedWallClock(AMANHA_ISO, "13:00")!,
           },
         }),
       );

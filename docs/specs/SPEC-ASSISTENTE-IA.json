@@ -335,6 +335,14 @@
       "razao": "☠️ **Descoberto tentando implementar o AC-4.2.1, não lendo código.** A D113 define o teto como a soma de `AiCallUsage.costMicros` do mês — um número da EMPRESA, cross-tenant por definição. Mas `AiCallUsage` tem RLS por `tenantId` e o `zyma_app` é NOBYPASSRLS: uma soma feita por ali devolve a fatia da própria clínica quando há `app.current_tenant`, e **ZERO sem erro nenhum** quando não há. Medido no banco de dev em 21/08/2026: pela tabela o `zyma_app` via **0 linhas**; pela view, os mesmos **1994 micros** que o owner via. ⚠️ E o modo de falha é o pior possível para um teto: **um gate que lê zero está sempre aberto** — o assistente seguiria atendendo com o orçamento do mês estourado, sem log, sem alarme e sem sintoma, até a fatura.",
       "consequencia": "A view expõe agregado SEM SUJEITO: nenhuma linha de chamada, nenhum `tenantId`, nenhum `refId`, nenhum modelo. Quem a consulta descobre quanto a Zyma gastou e absolutamente nada sobre quem gastou. É o mesmo desenho e a mesma razão da **D59** (objeto estreito em vez de GRANT largo): conceder BYPASSRLS ao runtime resolveria em uma linha e abriria o consumo de IA de toda a base para qualquer feature futura, sem revisão. ⚠️ `security_invoker` fica DESLIGADO de propósito — ligado, o `zyma_app` avaliaria a soma dentro da RLS e a view devolveria a fatia de uma clínica só: o objeto existiria e o gate continuaria quebrado, agora com falsa confiança.",
       "dono": "Zyma (21/08/2026)"
+    },
+    {
+      "id": "D134",
+      "titulo": "🔴 Todo instante que sai para o modelo vai em HORA DE PAREDE da clínica — nunca em ISO, e nunca nas duas formas",
+      "decisao": "As leituras de `apps/web/lib/assistant/data.ts` convertem antes de entregar: `parede()` devolve \"22/08/2026 09:00\" e `diaDeParede()` devolve \"22/08/2026\" para campo que é data e não instante (vencimento). Nenhuma saída carrega ISO, e nenhuma carrega as duas formas lado a lado.",
+      "razao": "☠️ **Medido, não deduzido — é a B402.** A camada já recortava a JANELA do dia no fuso da clínica (`zonedDayRange`, com o comentário do B9 explicando por quê) e mesmo assim devolvia o INSTANTE cru. O envelope da D108, do outro lado, manda o relógio LOCAL sem marca de fuso (`agora: \"21/08/2026 20:35:12\"`). Dois relógios no mesmo prompt e nenhuma ponte: nada no prefixo congelado nem no pacote de conhecimento declara o fuso da clínica, então o modelo não tinha como converter — e não convertia. Semeadas duas consultas em `12:00Z` e `13:00Z`, a canária `voz-secretaria-2` respondeu \"Maria às 12h e João às 13h\"; em -03 o certo era 9h e 10h. Em São Paulo o erro era sempre +3h, e valia para consulta, ficha, conta a vencer e caixa de entrada.",
+      "consequencia": "⛔ **Não mandar também o ISO \"para o modelo poder calcular\"**: é o defeito de volta, porque recoloca os dois relógios no prompt e devolve a escolha a quem já mostrou qual escolhe. ⛔ **E não resolver no prompt** (\"considere que as datas estão em UTC\") — prompt não é trava, a mesma regra que fez a trava de servidor da 4.4 existir. O que segura é o caso de runtime em `data.test.ts` (`@spec:B402`), que olha o que SAI e por isso pega também o campo novo que ninguém lembrou de converter; ele tem contagem mínima anti-vácuo. ⚠️ **Toda fixture do assistente grava `09:00` de parede, não `12:00Z`**: fixture escrita em UTC concorda com o defeito, e foi assim que ele atravessou 40 canárias, dois testes de banco e cinco gates. ⚠️ O fuso é o da CLÍNICA em todas as saídas, INCLUSIVE nas de dinheiro — este arquivo já recorta o mês financeiro com `zonedMonthRange`, e render uma linha no fuso do NEGÓCIO e as outras no da clínica reintroduziria dois relógios.",
+      "dono": "Zyma (21/08/2026)"
     }
   ],
   "stack": [
@@ -618,8 +626,8 @@
         "effectiveFrom": "ISO8601"
       },
       "erros": {
-        "409": "já existe preço para (provider, model, effectiveFrom)",
-        "400": "effectiveFrom no futuro além de 90 dias, ou valor negativo"
+        "400": "effectiveFrom no futuro além de 90 dias, ou valor negativo",
+        "409": "já existe preço para (provider, model, effectiveFrom)"
       },
       "notas": "Só INSERT — preço não se edita nem se apaga, cria-se um novo com `effectiveFrom` posterior. Mesma disciplina append-only do `CompanyCashBalance`: editar apagaria a série que responde 'quanto custava em julho'. A cotação é BUSCADA no PTAX ao abrir o formulário (D111) e o valor buscado chega preenchido, com a data e a fonte; falha ou dia sem publicação cai para manual COM instrução, nunca para campo vazio."
     },
