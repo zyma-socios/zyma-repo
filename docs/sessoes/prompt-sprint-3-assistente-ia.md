@@ -1,211 +1,293 @@
 # Prompt — Sprint 3 da `SPEC-ASSISTENTE-IA`
 
-> **Conhecimento, voz e ferramentas de leitura.** Escrito em 21/08/2026, depois
-> da leva de correção dos 🔴/🟡. Este sprint estava **bloqueado pela B389** —
-> ela foi fechada em 20/08, junto com o lado Anthropic, e o bloqueio **acabou**.
+> Escrito em 20/08/2026, logo depois de o sprint 2 fechar `done` por aprovação
+> do `evaluator`. Cita arquivo e IDs; **não cola o JSON** — quem executa lê a
+> fonte canônica (`docs/specs/SPEC-ASSISTENTE-IA.json`, sprint 3).
 >
-> ⚠️ **Risco `alto` e três gates**, um deles `verificar-seguranca:full`. Não é
-> exagero de processo: este sprint dá à IA acesso de LEITURA a dado de paciente e
-> a dado financeiro, atrás de RBAC. É a primeira vez que o assistente lê o tenant.
+> **Pré-requisito**: sprint 1 e 2 `done`. Sprint 3 é **risco ALTO** e tem
+> **4 features com ~21 acceptance criteria** — é o maior da SPEC até aqui.
 >
-> ⚠️ **Este arquivo é o insumo, não a verdade.** O escopo canônico é
-> `docs/specs/SPEC-ASSISTENTE-IA.json`, `sprints[2]`. Onde os dois divergirem, a
-> SPEC vence — e a divergência é bug de documento, para corrigir na hora.
+> ⚠️ Escrito para ser executado **sem o autor por perto**. Se algo aqui
+> divergir da SPEC, **a SPEC manda** — e reporte a divergência.
+>
+> ✅ **ATUALIZADO EM 21/08/2026**, depois da leva de correção dos 🔴/🟡. Mudou o
+> que a seção 3 manda fazer (a **B389 já foi corrigida**, junto com a B399), as
+> baselines, e três regras de processo novas. O corpo do prompt é o original de
+> 20/08 — as atualizações estão marcadas onde tocam.
 
 ---
 
 ## Cole isto na sessão de código
 
 ```
-Implementar o sprint 3 da SPEC-ASSISTENTE-IA: "Conhecimento, voz e ferramentas
-de leitura".
+Sprint 3 — Conhecimento, voz e ferramentas de leitura · SPEC-ASSISTENTE-IA · Zyma
 
-## Antes de qualquer coisa
+## 1. O ritual, que não é burocracia
 
-1. Rode a skill `painel` (ela faz handoff para `contexto-projeto`, Passo 0:
-   modo, tipo, workflow). Modo sugerido: MODERADO — mas a régua de SEGURANÇA
-   deste sprint roda no piso mais alto de qualquer jeito, porque há dado de
-   paciente e dinheiro atrás de RBAC (está no `AGENTS.md`, seção Composição).
-2. Ao fim do Passo 0, rode `python .claude/sessao.py --abrir`. Sem isso, Write
-   e Edit ficam BLOQUEADOS por hook — é de propósito.
-   ⚠️ O marcador morre a cada `SessionStart`. Se uma escrita for barrada no
-   meio do trabalho, rode `--abrir` de novo. NÃO é o hook quebrado.
-3. Leia `docs/specs/SPEC-ASSISTENTE-IA.json`, `sprints[2]`, INTEIRO — as quatro
-   features, os `acceptance_criteria` COM as tags `@spec:AC-3.x.y`, e os
-   `casos_alternativos`. Eles não são enfeite: metade das travas deste sprint
-   está descrita lá em prosa, e o `evaluator` vai cobrar cada `@spec:`.
-4. ⚠️ **Acerte o marcador de sprint ANTES de chamar o `evaluator`.**
-   `python .claude/sessao.py --status` aponta o sprint 13 da
-   `SPEC-ADMIN-OPERACAO` — ele pega o primeiro `in_progress` que encontra e não
-   sabe qual SPEC está viva. Sem acertar, o evaluator cobra os gates do sprint
-   errado.
+Rode a skill `painel` (ela faz handoff para `contexto-projeto`, Passo 0: modo,
+tipo, workflow). Modo: MODERADO · Tipo: SaaS/produto próprio · Workflow: W2.
+Ao fim do Passo 0, rode `python .claude/sessao.py --abrir`.
 
-## O que este sprint entrega
+⚠️ O marcador da sessão MORRE a cada `SessionStart` (reinício de processo o
+apaga). Se uma escrita for barrada no meio do trabalho, é isso — rode `--abrir`
+de novo. Isso derrubou QUATRO rodadas de agente no sprint 2.
 
-Quatro features, e a ordem entre elas importa (a 3.2 depende do registry existir
-antes de os executores serem escritos):
+⚠️ `python .claude/sessao.py --status` aponta para o primeiro sprint
+`in_progress` que encontra entre TODAS as SPECs — provavelmente não é este.
+Ignore o que ele diz e confie neste prompt.
 
-- **3.1 — Pacote de conhecimento + `buscar_ajuda`.** Fatias com `titulo`,
-  `texto` e `href`; busca lexical; orçamento de 4.500 a 12.000 tokens (D107).
-- **3.2 — Registry, filtro por papel e os 10 executores.** É o coração do
-  sprint e o que puxa o `verificar-seguranca:full`.
-- **3.3 — Envelope de contexto e registro de superfícies (D108).**
-- **3.4 — A voz da Zyma IA (D125).** ⚠️ **É feature de COPY, não de código**: o
-  texto passa pela skill `copywriting-persuasivo` ANTES de virar arquivo. O
-  código é só a montagem do prompt.
+⚠️ `verificar-seguranca` sobe para **FULL** neste sprint, independentemente do
+modo. O `gates_razao` da SPEC diz por quê: *"api_endpoint com dado pessoal
+(nome de paciente, financeiro) + fronteira de dado clínico"*. Modo de sessão
+não rebaixa piso de segurança.
 
-Entregável, nas palavras da SPEC: "com o stub roteirado, cada uma das 10
-ferramentas devolve dado real do tenant sob o RBAC de quem pergunta; um papel
-SECRETARIA recebe um catálogo estritamente menor que um ADMIN,MEDICO; nenhuma
-ferramenta devolve campo clínico; e o system prompt montado carrega a voz da
-D125 com o registro certo por papel."
+## 2. Leia, nesta ordem
 
-## As cinco coisas que mais custam se ignoradas neste sprint
+- `AGENTS.md`: a seção **Estado atual** inteira (ela foi escrita para quem
+  chega sem o dono), as **Invariantes clínicas e legais**, e o **"Não repetir"**
+  — que ganhou três regras permanentes em 20/08.
+- `docs/specs/SPEC-ASSISTENTE-IA.json`, sprint 3 COMPLETO: 4 features,
+  ~21 criteria taggeados `@spec:AC-3.*`, mais os campos
+  `escopo_acrescentado_no_fechamento_do_sprint_2` e
+  `pre_requisito_da_fiacao_do_assistente_ao_sink` — os dois são escopo REAL
+  deste sprint, decididos depois de a SPEC ser escrita.
+- As decisões citadas pelos criteria: **D101**, **D102**, **D107**, **D108**,
+  **D118**, **D124**, **D125**, **D127**. Leia-as; os criteria são a régua, as
+  decisões são o porquê.
+- `docs/gates/assistente-ia-2-*.md` — os três relatórios do sprint 2. Não para
+  repetir o trabalho, mas porque os achados deles são o mapa de onde este
+  desenho já mordeu.
 
-1. ☠️ **GATE DUPLO DE RBAC, e o segundo NÃO é redundante (D102).** O registry
-   filtra o catálogo por papel, E o executor chama `can()` de novo. Escreva o
-   teste que chama o executor POR FORA do registry, de propósito: gate único é
-   gate nenhum, e o modelo pode ser induzido a pedir uma ferramenta que não
-   apareceu no catálogo dele.
+## 3. ✅ A ORDEM OBRIGATÓRIA — e o primeiro passo JÁ FOI DADO (21/08)
 
-2. ☠️ **Id de outro tenant devolve NÃO-ENCONTRADO, nunca "sem permissão".** A
-   segunda resposta CONFIRMA que o registro existe — é IDOR com mensagem
-   educada. Vale para os 10 executores.
+**A B389 precedia tudo, e ela está FECHADA. Confira, não refaça.**
 
-3. ☠️ **Nenhuma ferramenta devolve campo clínico (D103).** Há teste estático de
-   lista negra, e a mensagem de erro dele tem de NOMEAR o campo e a decisão —
-   erro que só diz "falhou" faz o próximo remover o teste em vez de entender.
-   ⚠️ E lembre da fronteira que o build já fiscaliza: `ProntuarioDraft` e
-   `ProntuarioEntry` só se leem por `apps/web/lib/clinical-access.ts`.
+> ⚠️ **Esta seção mandava consertar a B389 antes de qualquer coisa. Ela foi
+> corrigida em 20/08, na leva dos 🔴/🟡** — junto com a B399, que tirou o default
+> morto. O que sobra aqui é a CONFERÊNCIA e a razão, que continua valendo para
+> quem for mexer na medição.
 
-4. 🔴 **O PREFIXO DO PROMPT É CONGELADO, byte a byte (D107).** Os quatro
-   registros de cargo moram DENTRO do prefixo; o cargo chega pelo envelope de
-   contexto. Montar o prompt para MEDICO e para SECRETARIA tem de produzir
-   prefixos **idênticos** — "quase igual" é ZERO de cache, e o custo multiplica.
-   O teste compara os dois byte a byte.
+O que já está no código, e o que conferir antes de ligar o sink:
 
-5. ☠️ **A lista `__publica` tem EXATAMENTE um item (`buscar_ajuda`), com teste
-   de conjunto.** É a porta que a D118 deixou fechada: sem essa trava, a
-   próxima ferramenta que nascer sem par `{resource, action}` entra por ali sem
-   ninguém notar. E **nenhuma ferramenta de estoque** existe no catálogo (D118).
+- `gemini-assistant.ts` — `medidaDoAssistenteGemini` soma
+  `candidatesTokenCount + thoughtsTokenCount` e devolve `thinkingTokens`. A
+  procedência da forma está no arquivo, **medida e datada**, porque não há SDK
+  do Gemini neste projeto e foi forma declarada de memória que criou a B388.
+- `anthropic-assistant.ts` — o custo já estava certo (`output_tokens` é
+  inclusivo e autoritativo); entrou só a **discriminação**
+  (`output_tokens_details.thinking_tokens`), conferida contra o `.d.ts`
+  **instalado**.
+- `AssistantUsage` (`packages/contracts/src/assistant.ts`) ganhou
+  `thinkingTokens`. ⚠️ **É OUTRO tipo**, não o `TokensDaChamada` da B388 — foi o
+  passo que passava batido em quem olhasse só o adapter.
+- Travas em `packages/core/src/adapters/thinking-tokens.test.ts`, com os dois
+  provedores **lado a lado** de propósito: separados, cada metade lida sozinha
+  parece capricho e a "limpeza" que uniformiza passa verde nos dois.
 
-## O escopo que foi ACRESCENTADO no fechamento do sprint 2
+☠️ **A razão da ordem continua valendo, e vale reler antes de ligar o sink**: no
+scribe o desvio é por CONSULTA; aqui o laço de tool-use erra **por passo**, e
+uma conversa de N passos multiplica o mesmo desvio por N. E a série é
+**append-only** (D111, mais o muro de UPDATE/DELETE da B385): linha gravada
+errada **não se corrige depois**, só se explica.
 
-⚠️ Está na SPEC como `escopo_acrescentado_no_fechamento_do_sprint_2`, e é
-decisão do dono de 20/08 — **não é opcional**:
+⚠️ **A polaridade entre provedores é INVERTIDA e está escrita nos dois
+arquivos** — Gemini exclui o raciocínio da saída, Anthropic o inclui. Quem
+"uniformizar" os dois reabre a perda num lado ou cria contagem dupla no outro.
 
-**O CONTADOR DE PERDAS.** Hoje nada conta a linha de consumo que se perdeu nem a
-chamada de IA que aconteceu e não foi medida. Origem: achados F4 e F5 do gate
-`testar-sistema:falhas` do sprint 2.
+⛔ **E uma mudança de comportamento que veio junto**: `ASSISTANT_GEMINI_MODEL`
+virou **obrigatória** (B399). Sem ela o Gemini deixa de ser `usable` e **nem
+entra na fila** (D128) — a recusa continua sendo estado de PRODUTO, porque
+`buildAssistant` promete que nada ali lança. Se o assistente não subir em dev, é
+essa env.
 
-☠️ É o modo de falha mais caro deste desenho porque **não faz barulho**: se o
-Gemini parar de mandar `usageMetadata` numa atualização de API, o custo medido
-cai para perto de zero, nada quebra, nenhum alerta dispara, e o número que a
-D110 promete como base factual vira ficção otimista. Medido no gate: resposta
-200 sem `usageMetadata` e 200 com `usageMetadata` vazia produzem, as duas,
-prontuário entregue e ZERO linha — corretamente, porque não houve contagem — e
-ninguém conta as não medidas.
+## 4. As quatro features
 
-## A fiação ao sink — e a ordem, que é obrigatória
+### 3.1 — Pacote de conhecimento + `buscar_ajuda` (`ia_agent`)
 
-✅ **A B389 JÁ FOI CONSERTADA (20/08), nos dois provedores.** O pré-requisito que
-a SPEC registra está CUMPRIDO: `gemini-assistant.ts` soma
-`candidatesTokenCount + thoughtsTokenCount`, `AssistantUsage` ganhou
-`thinkingTokens`, e o lado Anthropic ganhou a discriminação por
-`output_tokens_details.thinking_tokens`. **Confira antes de ligar o sink** —
-`packages/core/src/adapters/thinking-tokens.test.ts` tem os dois provedores lado
-a lado — mas não refaça.
+O pacote mede entre **4.500 e 12.000 tokens** (D107) — piso por causa do cache,
+teto por causa do custo, e o teste de tamanho tem que EXPLICAR isso no texto do
+erro. Toda fatia tem `titulo`, `texto` e `href`, e todo `href` bate com rota
+existente em `apps/web/app/(app)`.
 
-⚠️ **A razão de a ordem existir continua valendo e vale reler**: no scribe o
-desvio é por CONSULTA; aqui o laço de tool-use erra por PASSO, e uma conversa de
-N passos multiplica o mesmo desvio por N. E a série é **append-only** (D111, com
-o muro de UPDATE/DELETE que a B385 levantou): linha gravada errada **não se
-corrige depois**, só se explica.
+☠️ **O critério que define se o assistente mente**: consulta sem correspondência
+devolve **lista VAZIA** — nunca a fatia mais próxima com score baixo. É assim
+que um assistente passa a inventar com confiança.
 
-## Regras da casa que este sprint pisa em cheio
+### 3.2 — Registry, filtro por papel e os 10 executores (`auth`)
 
-- **A trava mora no PACOTE onde o comportamento mora.** Registry e executores
-  vivem em `packages/core`; trava que só existir no `apps/web` deixa o pacote
-  dono verde sob mutação.
-- **A tag `@spec:` vale no título do `it(`, nunca no `describe(`.** Há script
-  no `lint` da raiz que reprova (`check-spec-tags.mjs`), com quatro furos
-  declarados no topo dele.
-- **NUNCA embutir corpo de erro de provedor na mensagem NEM no `cause`.** O
-  Sentry serializa a cadeia de `cause`. Modelo bom:
-  `packages/core/src/adapters/gemini-llm.ts`.
-- **Prova por MUTAÇÃO, não por asserção.** Depois de cada trava: aplique a
-  mutação que reintroduz o defeito, confirme que o teste MORRE, reverta,
-  confirme que não sobrou resíduo.
-- **Rode as suítes EM SÉRIE**, nunca em paralelo contra o mesmo Neon.
-- **Gate roda em árvore isolada** (`git worktree`) e o veredito diz contra qual
-  COMMIT vale — regra nova no `AGENTS.md`, veio da B213.
+O maior e o mais perigoso. Oito criteria, e vários são **testes estáticos** —
+que é o formato certo, porque provam propriedade do código, não um caminho.
 
-## Baselines (medidas em 21/08/2026 — remeça, não copie)
+- `buildRegistry('SECRETARIA')` NÃO contém `resumo_financeiro`,
+  `contas_a_vencer`, `estado_do_plano` nem `pendencias_de_revisao`;
+  `buildRegistry('ADMIN,MEDICO')` contém as 10.
+- A lista `__publica` tem **exatamente um** item (`buscar_ajuda`) — teste de
+  conjunto. É a trava da D118: sem ela, a próxima ferramenta sem par de
+  permissão entra por ali.
+- Executor chamado com papel sem permissão devolve `{ok:false,
+  reason:'forbidden'}` **mesmo recebendo a ferramenta no payload** (D102) — o
+  teste chama o executor DIRETO, pulando o filtro. Defesa em profundidade:
+  filtrar o catálogo não basta.
+- **Teste estático**: nenhum arquivo em `lib/assistant/tools/` importa
+  `@repo/db` nem contém `withTenant` (D101 / invariante 2).
+- **Teste estático**: nenhum schema de saída contém campo clínico (lista negra:
+  `transcript`, `structured`, `queixaPrincipal`, `conduta`, `extraction`,
+  `contentHash`…). A falha tem que NOMEAR o campo.
+- Isolamento entre tenants: id de paciente de OUTRO tenant devolve
+  **não-encontrado**, não erro de permissão — negar diferente de "não existe"
+  **revela existência**.
 
-`@repo/contracts` 525 · `@repo/core` 732 · `@repo/ui` 92 · `apps/web` 582 + 6
-skipped · `@repo/db` 169 com `RUN_DB_TESTS=1` · `apps/admin` 1229.
-`pnpm lint` 7/7 e `pnpm check-types` 8/8 na raiz.
+### 3.3 — Envelope de contexto e registro de superfícies (`api_endpoint`)
 
-⚠️ Se o `check-types` reprovar em `@repo/db#db:generate` com `EPERM`, é o dev
-server segurando o engine do Prisma — pare o `next dev` e rode de novo. É
-ambiental e já está registrado.
+`SURFACES` é registro **fechado**: `surface.id` desconhecido devolve 400, e o
+teste prova que **NÃO cai em contexto vazio** (falhar aberto aqui é vazar
+contexto de outra tela). O RBAC vale para o contexto igual à ferramenta. E
+nenhum campo do envelope vem do cliente além de `id` e `params` validados —
+teste manda `params` extras e prova que o Zod `.strict()` descarta.
 
-## Os três gates deste sprint
+### 3.4 — A voz da Zyma IA (D125) (`ia_agent`)
 
-`testar-sistema:features` · `verificar-seguranca:full` · `testar-sistema:falhas`
+- `knowledge/voz.md` com, para cada um dos cinco traços, um exemplo **BOM e um
+  RUIM lado a lado**, sobre situação real do produto.
+- 🔴 Os quatro registros de cargo estão no **prefixo CONGELADO**, e o cargo
+  chega pelo **envelope de contexto**. Teste: montar o prompt para MEDICO e
+  para SECRETARIA produz prefixos **byte a byte idênticos**. ⚠️ Isto não é
+  capricho — prefixo que varia por papel destrói o cache de prompt, e o cache
+  é o que torna o custo do assistente viável.
+- A fatia de recusa (D124) tem as **quatro famílias** — falta de permissão ·
+  fronteira clínica · fora de escopo do produto · fora de assunto (D127) —
+  escritas NA VOZ. Recusa é onde o produto mais parece humano ou mais parece
+  máquina.
+- 🔴 A regra de escopo da D127 no prefixo congelado, com a pergunta operacional
+  escrita: *"responder isto exige conhecer a Zyma ou algum dado desta
+  clínica?"*.
 
-⚠️ O `full` é por `api_endpoint` com dado pessoal (nome de paciente,
-financeiro) mais fronteira de dado clínico. **Não se negocia por modo de
-sessão** — está escrito no `gates_razao` da SPEC.
+## 5. O escopo que a SPEC ganhou DEPOIS de escrita — não pule
 
-## Ao fechar
+**O CONTADOR DE PERDAS** (achados F4 e F5 do gate `testar-sistema:falhas` do
+sprint 2). Hoje **nada conta** a linha de consumo que se perdeu, nem a chamada
+de IA que aconteceu e não foi medida.
 
-- Rode os três gates, cada um com relatório em `docs/gates/`.
-- `sincronizar-docs` (gate universal) antes do `evaluator`.
-- Bug novo entra em `docs/BUGS.md` com ID; regenere o rollup com
-  `python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`.
-  ⚠️ `|` literal dentro de célula precisa de `\|` — sem isso o rollup lê um
-  PEDAÇO do status e classifica errado (B400). O script agora avisa; leia o
-  bloco "Linhas com colunas DESALINHADAS" do arquivo gerado.
-- Achado que nasce e morre dentro do sprint **não** vira ID.
-- Commits em português, conventional commits.
+☠️ É o modo de falha mais caro do desenho **porque não faz barulho**: se o
+provedor parar de mandar `usageMetadata`, o custo medido cai a quase zero,
+nada quebra, e ninguém é avisado. Está no campo
+`escopo_acrescentado_no_fechamento_do_sprint_2` da SPEC.
 
-## Válvula de escape
+## 6. Evidência antes de afirmar — a régua desta casa
 
-Estourou 5 passos além do previsto, ou apareceu dependência que a SPEC não
-menciona -> PARE e reporte. Prefixo de pergunta em aberto neste projeto: `P*`.
+| Alegação | Evidência exigida |
+|---|---|
+| "teste passa" | saída fresca do runner com a contagem |
+| "a trava funciona" | **mutação aplicada, teste MORRENDO, mutação revertida, `grep` provando que não sobrou resíduo** |
+| "RLS funciona" | teste com `RUN_DB_TESTS=1` contra o Neon de dev, **não skipped** |
+| "o papel não vê" | executor chamado DIRETO, pulando o filtro |
+
+⚠️ **Trava que não mata mutante é decoração.** No sprint 2, uma mutação
+sobreviveu à suíte inteira porque a guarda era testada um nível acima dela.
+
+☠️ **Trava invertida**: `vi.stubEnv(nome, "")` NÃO apaga a variável (string
+vazia não é *nullish*, o `??` para nela). Use `vi.stubEnv(nome, undefined)`.
+Três testes já nasceram verdes-com-o-defeito nesta base por isso.
+
+☠️ **A trava mora no PACOTE onde o comportamento mora** — regra permanente do
+`AGENTS.md`. Guarda que vive só no consumidor deixa a suíte do pacote dono
+verde sob mutação, e quem roda só aquele pacote não é avisado.
+
+## 6b. Baselines e três regras que nasceram em 21/08
+
+**Suítes, medidas em 21/08 — remeça, não copie**: `@repo/contracts` 525 ·
+`@repo/core` 732 · `@repo/ui` 92 · `apps/web` 582 + 6 skipped · `@repo/db` 169
+com `RUN_DB_TESTS=1` · `apps/admin` 1229. `pnpm lint` **7/7** e
+`pnpm check-types` **8/8** na raiz.
+
+⚠️ **Se o `check-types` reprovar em `@repo/db#db:generate` com `EPERM`**, é o
+dev server segurando o `query_engine-windows.dll.node` do Prisma. Pare o
+`next dev` e rode de novo — é ambiental, e o sintoma NÃO é o build falhar: é
+`prisma.<model>` vir `undefined` em runtime.
+
+**Gate roda em ÁRVORE ISOLADA** (`git worktree`), e o veredito diz contra qual
+COMMIT vale — nunca "contra a árvore". Regra permanente nova no `AGENTS.md`,
+veio da B213. ⚠️ Isso NÃO autoriza rodar gates em paralelo: worktree isola
+arquivo, não CPU nem banco — suíte continua em série (B379).
+
+**No `docs/BUGS.md`, `|` literal dentro de célula precisa de `\|`.** Sem o
+escape a linha ganha colunas, o texto do Status é partido e o rollup classifica
+errado — duas linhas FECHADAS apareciam como abertas (B400). O script agora
+REPORTA linha desalinhada; leia o bloco *"Linhas com colunas DESALINHADAS"* do
+arquivo gerado depois de editar.
+
+## 7. Limites que não se negociam
+
+- ⛔ **Nunca produção.** Nada de `migrate:prod`, nada de descomentar o bloco
+  `#Prod` de `packages/db/.env`.
+- ⛔ **Migration aplicada nunca se edita.** Migration nova, forma OFFLINE
+  (`--from-schema-datamodel`).
+- ⛔ **Nenhuma ferramenta devolve campo clínico.** É invariante do projeto, não
+  critério deste sprint: `ProntuarioDraft`/`ProntuarioEntry` só se leem por
+  `apps/web/lib/clinical-access.ts`, e o build fiscaliza.
+- **Rode as suítes EM SÉRIE** — paralelizar contra o mesmo Neon gera flake
+  (B379).
+- **Válvula de escape**: estourou 5 passos além do previsto, ou apareceu
+  dependência que a SPEC não menciona → **PARE e reporte**. Prefixo de pergunta
+  em aberto neste projeto: `P*` (não `Q*`).
+
+## 8. Antes de marcar `review`
+
+Rode os três gates e escreva o relatório de cada um:
+
+- `testar-sistema:features` → `docs/gates/assistente-ia-3-testar-sistema-features.md`
+- `testar-sistema:falhas` → `docs/gates/assistente-ia-3-testar-sistema-falhas.md`
+- `verificar-seguranca:full` → `docs/gates/assistente-ia-3-verificar-seguranca-full.md`
+
+⛔ **NUNCA escreva em `docs/gates/3-*.md`** — aquele prefixo é da
+`SPEC-PRE-PENTEST` e sobrescrevê-lo destrói relatório alheio.
+
+Registre cada gate em `gates_executados` do sprint (gate · quando · resultado ·
+evidência · rodadas · achados_abertos). **A trava do `sessao.py` nega escrever
+`"progress": "done"` sem esse registro** — não é papelada, é o que destrava.
+
+Feche com `sincronizar-docs` e depois o `evaluator`. Gate vermelho →
+`corrigir-bugs`, e o sprint volta a `in_progress`.
+
+## 9. O entregável
+
+Com o stub roteirado: cada uma das 10 ferramentas devolve dado real do tenant
+sob o RBAC de quem pergunta; um papel SECRETARIA recebe catálogo estritamente
+menor que ADMIN,MEDICO; nenhuma ferramenta devolve campo clínico; e o system
+prompt montado carrega a voz da D125 com o registro certo por papel.
+
+⚠️ **O sprint 2 ensinou que o entregável exercido de VERDADE acha o que teste
+nenhum acha** — a primeira tentativa falhou com 404 de modelo aposentado e
+desenterrou quatro bugs, dois deles de dinheiro. **Exercite o entregável,
+não só a suíte.**
 ```
 
 ---
 
-## O que este sprint NÃO faz
+## O que o dono precisa saber antes de soltar isto
 
-- **Não liga o streaming.** A rota que responde em tempo de conversa é o
-  **sprint 4**, e é lá que a latência do banco entra no orçamento de resposta ao
-  usuário — o gatilho (a) da faixa 🟡 no diagnóstico de arquitetura.
-- **Não escreve nada.** As 10 ferramentas são de LEITURA. Ferramenta que
-  escreve é decisão de produto que ainda não foi tomada.
-- **Não faz estoque** (D118, decisão registrada).
-- **Não mexe na B63** — o `Select` do design system segue aberto e precisa de
-  navegador autenticado.
+**Este sprint é risco ALTO e é o maior da SPEC** — 4 features, ~21 criteria,
+três gates, e um deles em modo full. O sprint 2, que era risco **médio** com 3
+features e 13 criteria, consumiu uma sessão inteira com três gates e duas
+rodadas de `evaluator`. **Planeje mais de uma sessão.**
 
-## A armadilha específica deste sprint
+**Duas coisas foram acrescentadas à SPEC depois de ela ser escrita** e vivem em
+campos próprios do JSON — quem ler só as `features` vai perdê-las: a **B389** e
+o **contador de perdas**. ✅ **A B389 já foi FEITA em 20/08** (ver a seção 3);
+o contador de perdas **continua sendo escopo deste sprint**.
 
-☠️ **O catálogo filtrado por papel dá uma falsa sensação de segurança.**
+**Decisões que já estão tomadas** e não devem ser reabertas: o assistente
+conserta os dois lados (Gemini e Anthropic) na mesma passada · o
+`GeminiAssistantAdapter` perde o default morto · o `thinkingTokens` é
+subconjunto informativo que **não entra no custo** (letra B, sprint 2).
 
-O filtro do registry é a primeira porta, e ele é visível: dá para olhar o
-catálogo de uma SECRETARIA e ver que `resumo_financeiro` não está lá. Por isso é
-tentador tratar o `can()` do executor como redundância defensiva e "simplificar"
-depois — foi exatamente esse raciocínio que a D102 antecipou ao exigir os dois.
+**Pendências que podem atrapalhar**: o `deepseek-intent` segue sem medição (a
+D110 está cumprida parcialmente) e o **Deepgram** também — o total do painel é
+**piso, não custo**. Ver `docs/analise-pipeline-scribe-custo-e-duracao.md`.
 
-O modelo não é o único caminho até o executor. Uma ferramenta pode ser pedida
-por um payload que não passou pelo catálogo daquele papel — e nesse caminho o
-filtro do registry nunca rodou. **O teste que chama o executor por fora existe
-para provar que a segunda porta é a que segura.** Se um dia ele for removido
-"porque o registry já filtra", o sprint inteiro passa a depender de uma porta só.
-
-⚠️ E a segunda metade da mesma armadilha: **`{ok:false, reason:'forbidden'}` só
-vale se a resposta de "não existe" for DIFERENTE**. Um executor que devolvesse
-`forbidden` para id de outro tenant estaria confirmando que o registro existe —
-a recusa vira oráculo. A SPEC pede NÃO-ENCONTRADO nesse caso, e a diferença
-entre as duas respostas é o bug que os dois testes juntos previnem.
+⚠️ **E duas que são de OUTRO assunto, mas moram no caminho**: a **B63** (o
+`Select` do design system quebra `aria-hidden-focus`) segue **aberta** — uma
+tentativa de conserto por `inert` foi revertida em 21/08 por matar o painel
+(**B401**), e a linha dela guarda o diagnóstico de por que as duas abordagens
+óbvias não funcionam. A **B363** (o timeout de 90s do ASR) espera medição com
+áudio real de 30–40 min.
