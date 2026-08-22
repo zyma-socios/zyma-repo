@@ -500,3 +500,83 @@ describe("consumo medido por chamada", () => {
     });
   });
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B411 — chamada REJEITADA também vira `tool_use`
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("chamada com argumento reprovado não some do histórico (B411)", () => {
+  it("☠️ o `tool_use` da chamada rejeitada VAI, senão o `tool_result` fica órfão", () => {
+    /*
+     * O bug matava a conversa com 400: "unexpected tool_use_id found in
+     * tool_result blocks". O laço EXECUTA a chamada reprovada de propósito
+     * (AC-1.3.4, para o modelo corrigir), então o resultado dela vai junto — e
+     * sem o `tool_use` correspondente a API recusa o request inteiro.
+     */
+    const saida = toAnthropicMessages([
+      { role: "user", content: "Como está o mês?" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "toolu_1",
+            name: "resumo_financeiro",
+            args: { periodo: "agosto" },
+            error: { code: "invalid_args", message: "período fora do formato" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "toolu_1",
+        name: "resumo_financeiro",
+        result: { ok: false, error: "período fora do formato" },
+      },
+    ]);
+
+    const assistente = saida.find((m) => m.role === "assistant");
+    expect(assistente, "a mensagem do assistente sumia inteira").toBeDefined();
+    const blocos = assistente!.content as { type: string; id?: string }[];
+    expect(blocos.some((b) => b.type === "tool_use" && b.id === "toolu_1")).toBe(true);
+  });
+
+  it("☠️ e com o turno SEM TEXTO a mensagem não pode sumir — era o que acontecia", () => {
+    /*
+     * A trava de servidor da 4.4 fez o turno de ferramenta não ter texto. Com o
+     * único bloco pulado, `content.length` dava 0 e a mensagem inteira era
+     * descartada: o request saía com `user`, `user`, `user` e nenhum
+     * `assistant`. Foi assim que apareceu no espião do 400.
+     */
+    const saida = toAnthropicMessages([
+      { role: "user", content: "Como está o mês?" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "toolu_2",
+            name: "resumo_financeiro",
+            args: null,
+            error: { code: "invalid_args", message: "faltou período" },
+          },
+        ],
+      },
+    ]);
+    expect(saida.filter((m) => m.role === "assistant")).toHaveLength(1);
+  });
+
+  it("argumento reprovado que NÃO é objeto vira `{}` — não troca um 400 por outro", () => {
+    const saida = toAnthropicMessages([
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          { id: "t", name: "x", args: "isto é uma string", error: { code: "invalid_args", message: "m" } },
+        ],
+      },
+    ]);
+    const bloco = (saida[0]!.content as { input: unknown }[])[0]!;
+    expect(bloco.input).toEqual({});
+  });
+});

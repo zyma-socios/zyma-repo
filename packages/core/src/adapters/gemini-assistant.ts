@@ -424,9 +424,45 @@ export function toGeminiContents(
     if (message.role === "assistant") {
       const parts: Record<string, unknown>[] = [];
       if (message.content.trim()) parts.push({ text: message.content });
+      /*
+       * ☠️ CHAMADA REJEITADA TAMBÉM VIRA BLOCO — e o `continue` que estava aqui
+       * MATAVA A CONVERSA (B411).
+       *
+       * Quando o adapter reprova os argumentos (fora do Zod do catálogo, ou
+       * ferramenta que não existe), ele marca `call.error` — e o LAÇO EXECUTA
+       * ASSIM MESMO, devolvendo o erro ao modelo para ele corrigir. É o
+       * AC-1.3.4, e é o desenho certo.
+       *
+       * Só que pular o bloco aqui quebrava o protocolo: o `tool_result` daquela
+       * chamada ia junto, sem o `tool_use` correspondente, e a API recusa a
+       * conversa inteira:
+       *
+       *   400 · "unexpected `tool_use_id` found in `tool_result` blocks. Each
+       *   `tool_result` block must have a corresponding `tool_use` block in the
+       *   previous message."
+       *
+       * ⚠️ E o efeito era pior do que parece: com a trava de servidor da 4.4, o
+       * turno que pede ferramenta não tem TEXTO — então, com o único bloco
+       * pulado, a mensagem do assistente ficava VAZIA e sumia inteira. O request
+       * saía com três `user` seguidos e nenhum `assistant`. Medido: a pergunta
+       * "Como está o mês?" morria SEMPRE, nos dois cargos que a fazem, enquanto
+       * "Como está o financeiro da semana?" — mesma ferramenta, outro formato de
+       * período — passava. O que separava as duas era a validação do argumento.
+       *
+       * ⛔ Não filtre esta lista. O que o modelo pediu tem de aparecer no
+       * histórico exatamente como ele pediu, senão o resultado que volta não
+       * tem a quem pertencer.
+       */
       for (const call of message.toolCalls ?? []) {
-        if (call.error) continue;
-        parts.push({ functionCall: { name: call.name, args: call.args } });
+        parts.push({
+          functionCall: {
+            name: call.name,
+            args:
+              call.args && typeof call.args === "object" && !Array.isArray(call.args)
+                ? (call.args as Record<string, unknown>)
+                : {},
+          },
+        });
       }
       if (parts.length > 0) out.push({ role: "model", parts });
       continue;

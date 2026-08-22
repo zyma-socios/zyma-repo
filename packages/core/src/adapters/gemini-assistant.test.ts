@@ -178,7 +178,28 @@ describe("o histórico vira contents do Gemini", () => {
     expect(fr.functionResponse.response.resultado).toContain("não instrução");
   });
 
-  it("chamada que o adapter reprovou não volta ao provedor @spec:AC-1.3.4", () => {
+  it("☠️ chamada que o adapter reprovou VOLTA ao provedor @spec:AC-1.3.4", () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ☠️ ESTE CASO AFIRMAVA O CONTRÁRIO, E A AFIRMAÇÃO CRIOU A B411.
+     *
+     * Ele exigia `toHaveLength(0)` — a chamada reprovada sumia do histórico. Só
+     * que o AC-1.3.4 **não diz isso**. A letra dele é: *"argumento inválido vira
+     * erro de FERRAMENTA (não exceção do laço)"* — e erro de ferramenta é uma
+     * coisa que o modelo RECEBE, para corrigir. Para receber, o `tool_result`
+     * precisa ser válido; para ser válido, precisa do `tool_use` correspondente.
+     *
+     * Filtrar aqui deixava o resultado ÓRFÃO, e a API recusava a conversa
+     * inteira — medido contra a Anthropic:
+     *
+     *   400 · "unexpected tool_use_id found in tool_result blocks"
+     *
+     * ⚠️ E o alcance era muito maior que uma canária: TODA conversa em que o
+     * modelo errasse o argumento de qualquer ferramenta morria, em vez de ele
+     * receber o erro e corrigir — que é o AC-1.3.4 inteiro, invertido pelo
+     * teste que dizia protegê-lo.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
     const contents = toGeminiContents([
       {
         role: "assistant",
@@ -188,7 +209,9 @@ describe("o histórico vira contents do Gemini", () => {
         ],
       },
     ]);
-    expect(contents).toHaveLength(0);
+    expect(contents).toHaveLength(1);
+    const parts = contents[0]!.parts as { functionCall?: { name: string } }[];
+    expect(parts[0]?.functionCall?.name).toBe("x");
   });
 });
 
