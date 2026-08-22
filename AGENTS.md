@@ -262,6 +262,13 @@ projeto inteiro contra as 12 normas hoje.
     reproduzir o próprio B36 que o componente conserta. **Segunda ocorrência em
     22/08/2026**: o jsdom manteve o foco num `<textarea disabled>`, estado que
     navegador nenhum produz — pelo HTML, elemento `disabled` não é focável.
+    **TERCEIRA ocorrência, sprint 5 da `SPEC-ASSISTENTE-IA`**: `fireEvent.click`
+    **não move o foco para o botão** (o navegador move, no mousedown), e por isso
+    um caso que afirmava provar a devolução do foco passava pelo foco de
+    MONTAGEM — apagar o efeito que ele dizia medir deixava os 18 casos verdes.
+    Quem viu foi o `evaluator`, não a suíte. ⚠️ Quando o caso depende de o foco
+    estar em algum lugar, **coloque-o à mão antes** e assere que ele está lá:
+    reproduzir o navegador é do teste, não do jsdom.
     ⚠️ **A regra não é "não teste em jsdom"** — é: quando a asserção depende de
     foco ou de visibilidade, o verde do jsdom **não é prova**, e afirmar o
     contrário (nos dois sentidos) é o erro. Registre como **não verificado** e

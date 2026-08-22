@@ -193,8 +193,31 @@ describe("os seis estados", () => {
      * leitor perde o lugar no instante em que precisa ouvir o que aconteceu.
      */
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
+    const botao = screen.getByTestId("confirmar-proposta");
+
+    /*
+     * ☠️ O `focus()` À MÃO É O CONSERTO DE UM DETECTOR CEGO — achado do
+     * `evaluator` na 1ª rodada, e ele estava certo.
+     *
+     * A primeira versão deste caso clicava e afirmava que o foco não caía no
+     * `<body>`. Ele passava — pelo motivo ERRADO: sob jsdom, `fireEvent.click`
+     * **não move o foco para o botão** (o navegador move, no mousedown; o jsdom
+     * não). Quem satisfazia a asserção era o foco de MONTAGEM, e o efeito de
+     * restauração — o que este caso existe para provar — nunca era exercitado.
+     * Apagar o efeito de restauração deixava os 18 casos VERDES.
+     *
+     * Colocar o foco no botão antes é reproduzir o que o navegador faz. Provado
+     * por mutação: sem o efeito de restauração, este caso agora MORRE.
+     *
+     * ⚠️ É a terceira vez que o jsdom decide diferente do navegador nesta base
+     * (ver "Não repetir": foco, visibilidade e `disabled`), e as três com o
+     * mesmo desfecho — o verde concordando com o código bugado.
+     */
+    botao.focus();
+    expect(botao, "a bancada não colocou o foco no botão").toHaveFocus();
+
     await act(async () => {
-      fireEvent.click(screen.getByTestId("confirmar-proposta"));
+      fireEvent.click(botao);
     });
 
     await screen.findByTestId("proposta-resultado");

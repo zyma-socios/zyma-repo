@@ -572,7 +572,9 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
 
     /* ══ AC-5.3.3 — o cartão chega à interface pela porta SSE ═══════════ */
 
-    it("☠️ o evento `fim` carrega o CARTÃO, montado do banco @spec:AC-5.3.3", async () => {
+    /* ⚠️ Título numa LINHA SÓ: a trava `check-spec-tags` lê grafia, e uma tag que
+       cai na continuação de uma string concatenada some da varredura. */
+    it("☠️ o stub roteirado pede agendar_consulta: agenda vazia e o `fim` traz o cartão @spec:AC-5.2.2 @spec:AC-5.3.3", async () => {
       /*
        * ☠️ O ENTREGÁVEL PELA PORTA DE VERDADE. Os casos acima chamam a ferramenta
        * direto; este atravessa a rota, o laço e o SSE — que é por onde o cartão

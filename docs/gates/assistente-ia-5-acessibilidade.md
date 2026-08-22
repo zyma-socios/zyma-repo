@@ -40,7 +40,20 @@ telas tinham o mesmo defeito, o conserto mora no primitivo de diálogo, e este
 cartão não é um `Dialog` do Radix, então o primitivo não o cobre.
 
 **Correção**: ao sair de `pendente`, o foco volta para o container do cartão
-(`tabIndex={-1}`). **Mutação**: sem a linha, o caso fica vermelho.
+(`tabIndex={-1}`).
+
+☠️ **A PROVA DESTE ACHADO ESTAVA CEGA, e quem viu foi o `evaluator` (1ª rodada).**
+Este relatório dizia *"mutação: sem a linha, o caso fica vermelho"* — e **não
+ficava**. Sob jsdom, `fireEvent.click` **não move o foco para o botão** (o
+navegador move, no mousedown; o jsdom não), então quem satisfazia a asserção era
+o foco de **montagem**, e o efeito de restauração nunca era exercitado. Apagá-lo
+deixava os 18 casos verdes.
+
+⚠️ **O código de produção sempre esteve certo — o que faltava era a PROVA.** O
+caso agora põe o foco no botão antes do clique, reproduzindo o que o navegador
+faz, e **a mutação mata exatamente ele**. É a terceira vez que o jsdom decide
+diferente do navegador nesta base (ver "Não repetir": foco, visibilidade,
+`disabled`), sempre com o mesmo desfecho: o verde concordando com o defeito.
 
 ## O resto do checklist
 
