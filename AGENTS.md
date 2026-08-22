@@ -108,14 +108,23 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- 🙋 **SPRINT 5 DO ASSISTENTE: `review`, ESPERANDO O `evaluator`.** ⛔ **O
-  `progress` só se move pelo `evaluator`** — no sprint 4 um coder escreveu `done`
-  num commit que declarava dois critérios vermelhos, e a 3ª rodada teve de
-  desfazer. **A IA passou a ESCREVER**: 4 features, 18 criteria, os cinco gates
-  com relatório em `docs/gates/assistente-ia-5-*`. ⛔ **`assistente-ia-5-`, NUNCA
+- ✅ **SPRINT 5 DO ASSISTENTE: `done`**, aprovado pelo `evaluator` na **2ª rodada**
+  (22/08). **A IA passou a ESCREVER**: 4 features, 18 criteria, os cinco gates com
+  relatório em `docs/gates/assistente-ia-5-*`. ⛔ **`assistente-ia-5-`, NUNCA
   `5-*`** — os cinco nomes colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
-  ⚠️ **Ao briefar o `evaluator`, mande-o desconfiar de você**: nas quatro rodadas
-  do sprint 4 o que ele achou foi erro de MOLDURA do coder, nunca erro de código.
+  ⛔ **O `progress` só se move pelo `evaluator`** — no sprint 4 um coder escreveu
+  `done` num commit que declarava dois critérios vermelhos, e a 3ª rodada desfez.
+  ☠️ **A 1ª rodada REPROVOU, e pela mesma classe das quatro do sprint 4: erro de
+  MOLDURA, não de código.** Um caso afirmava provar a devolução do foco e passava
+  pelo foco de MONTAGEM — sob jsdom, `fireEvent.click` não move o foco para o
+  botão, então o cenário que ele narrava nunca acontecia dentro dele, e apagar o
+  efeito que ele dizia medir deixava os 18 casos verdes. O código de produção
+  estava certo; **faltava a prova, e o relatório do gate afirmava uma medição que
+  não tinha sido feita.** ⚠️ **Peça ao `evaluator` que desconfie de você** — foi
+  isso que fez as duas renderem. Na 2ª ele aplicou mais quatro mutações que o
+  coder não tinha exercitado, e resolveu o fecho TRANSITIVO de imports a partir do
+  laço (29 módulos, nenhum é `executores.ts`), que é o furo nº 1 que a varredura
+  de texto declara não cobrir.
 - ☠️ **O MECANISMO INTEIRO DO SPRINT 5, em uma frase**: ferramenta de escrita
   **não executa** quando o modelo a chama — ela grava uma `AssistantProposal` e
   devolve id + resumo; quem executa é o clique de um humano, e a confirmação relê
