@@ -162,14 +162,30 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("AssistantProposal (Sprint 5, feature
      * INSERT é cru. Ir pelo repositório testaria a minha validação, que é
      * justamente a que não se pode confiar aqui.
      */
-    await expect(
+    const inserir = (threadId: string) =>
       withTenant(A, (tx) => tx.$executeRaw`
         INSERT INTO "AssistantProposal"
           ("id","tenantId","threadId","userId","tool","args","resumo","state","expiresAt")
-        VALUES (${randomUUID()}, ${A}, ${threadBId}, ${USER_A}, 'agendar_consulta',
+        VALUES (${randomUUID()}, ${A}, ${threadId}, ${USER_A}, 'agendar_consulta',
                 '{}'::jsonb, ${MARCA}, 'PENDING'::"AssistantProposalState", ${DAQUI_A_POUCO})
-      `),
-    ).rejects.toThrow();
+      `);
+
+    /*
+     * ☠️ A RECUSA É NOMEADA, e não um `toThrow()` pelado. Um `toThrow()` vazio
+     * passa com QUALQUER erro — inclusive um erro de sintaxe meu no próprio
+     * INSERT —, e aí o caso anunciaria "a FK barrou" enquanto mediria a minha
+     * digitação. `23503` é violação de chave estrangeira no Postgres.
+     */
+    await expect(inserir(threadBId)).rejects.toThrow(
+      /23503|foreign key constraint|AssistantProposal_threadId_tenantId_fkey/i,
+    );
+
+    /*
+     * CONTROLE POSITIVO — a metade que faz o caso acima significar alguma coisa.
+     * O MESMO comando, mudando só a thread para a de A, PASSA. Sem isto, um
+     * INSERT malformado daria o mesmo vermelho e ninguém saberia.
+     */
+    await expect(inserir(threadAId)).resolves.toBe(1);
 
     // Guarda anti-vácuo: a thread de B existe mesmo — a recusa é da FK, não de
     // um id inventado que não casaria com nada de qualquer jeito.
