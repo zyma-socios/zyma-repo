@@ -77,6 +77,16 @@ function reais(centavos: unknown): string {
   return (valor / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+/**
+ * ☠️ O PRIMEIRO NOME, e só ele, para tudo que sai daqui rumo ao MODELO (D132).
+ *
+ * A cópia do helper de `data.ts` é deliberada: importá-lo de lá arrastaria a
+ * camada de leitura inteira para um módulo que só precisa de uma linha.
+ */
+function primeiroNome(nome: string): string {
+  return nome.trim().split(/\s+/)[0] ?? nome;
+}
+
 /** Quem falta: o nome quando existe, o rótulo genérico quando não. */
 function ou(nome: string | null, generico: string): string {
   return nome ?? generico;
@@ -115,11 +125,23 @@ export function resumoDaProposta(
            e ele fica aqui e na trilha de auditoria, nunca na consulta. */
         `${texto(args, "motivo") ? ` — motivo: ${texto(args, "motivo")}` : ""}.`
       );
-    case "cadastrar_paciente":
-      return (
-        `Cadastrar ${ou(texto(args, "nome"), "novo paciente")}` +
-        `${texto(args, "telefone") ? ` (telefone ${texto(args, "telefone")})` : ""}.`
-      );
+    case "cadastrar_paciente": {
+      /*
+       * ☠️ PRIMEIRO NOME, E SEM TELEFONE — achado do gate `verificar-seguranca`.
+       *
+       * A primeira versão devolvia o nome COMPLETO e o telefone, e a D132 diz,
+       * com todas as letras: *"nenhuma ferramenta do assistente entrega nome
+       * completo de paciente ao provedor de LLM"*.
+       *
+       * ⚠️ O argumento fácil ("a pessoa já digitou o nome inteiro na pergunta,
+       * o provedor já viu") é o que torna o defeito PIOR, não menor: o resumo é
+       * PERSISTIDO e volta ao provedor em TODO turno seguinte da conversa. Uma
+       * menção vira N. Quem precisa do nome inteiro é o CARTÃO, e ele o recebe
+       * por `detalheDaProposta`, que não passa pelo modelo.
+       */
+      const nome = texto(args, "nome");
+      return `Cadastrar ${nome ? primeiroNome(nome) : "novo paciente"}.`;
+    }
     case "mover_paciente_de_estagio":
       return (
         `Mover ${ou(nomes.paciente, "paciente")} para ` +
@@ -186,4 +208,34 @@ export async function proporEscrita(
     aviso: avisoDaProposta(tool),
   };
   return { ok: true, dados: criada };
+}
+
+/**
+ * O que o CARTÃO mostra além do resumo — e que NUNCA passa pelo modelo.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ESTE CAMPO EXISTE, e por que ele não é "o resumo com mais coisa"
+ *
+ * As duas superfícies têm réguas OPOSTAS e igualmente legítimas:
+ *
+ *   · o **resumo** vai ao provedor → vale a minimização da D132: primeiro nome,
+ *     sem telefone, sem documento;
+ *   · o **cartão** é a última tela antes de o mundo mudar → quem confirma um
+ *     cadastro precisa conferir o nome INTEIRO, porque erro de digitação em
+ *     nome é o clássico, e "João" não permite conferir nada.
+ *
+ * Atender as duas com um campo só obriga a escolher entre vazar e cegar. O
+ * caminho deste campo é `AssistantProposal.args` → rota → SSE → cartão, e os
+ * `args` nunca viajam ao provedor.
+ */
+export function detalheDaProposta(tool: string, args: unknown): string | null {
+  if (tool !== "cadastrar_paciente") return null;
+  const dados = (args ?? {}) as Args;
+  const partes = [
+    texto(dados, "nome"),
+    texto(dados, "telefone"),
+    texto(dados, "documento"),
+    texto(dados, "nascimento"),
+  ].filter((x): x is string => x !== null);
+  return partes.length > 0 ? partes.join(" · ") : null;
 }

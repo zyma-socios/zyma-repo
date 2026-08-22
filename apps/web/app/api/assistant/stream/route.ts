@@ -15,7 +15,7 @@ import { formatClinicDateTime } from "@/lib/date-format";
 import { captureIssue, log } from "@/lib/observability";
 import { rateLimit } from "@/lib/rate-limit";
 import { executarLaco } from "@/lib/assistant/loop";
-import { avisoDaProposta } from "@/lib/assistant/propostas";
+import { avisoDaProposta, detalheDaProposta } from "@/lib/assistant/propostas";
 import { buildRegistry } from "@/lib/assistant/registry";
 import {
   construirAssistente,
@@ -295,6 +295,10 @@ export async function POST(req: NextRequest): Promise<Response> {
                 resumo: p.resumo,
                 expiraEmISO: p.expiresAt.toISOString(),
                 aviso: avisoDaProposta(p.tool),
+                /* ☠️ Do BANCO para a TELA, sem passar pelo modelo: nome inteiro
+                   e contato de um cadastro. O `resumo`, que o modelo vê, leva só
+                   o primeiro nome (D132). */
+                detalhe: detalheDaProposta(p.tool, p.args),
               };
             } catch (erro) {
               log.assistant.warn("proposta não pôde ser lida para o cartão", {

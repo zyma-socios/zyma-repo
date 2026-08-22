@@ -8,7 +8,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("@repo/db", () => ({ criarProposta: vi.fn(), prazoDaProposta: vi.fn() }));
 vi.mock("./data", () => ({ lerNomesDaProposta: vi.fn() }));
 
-const { avisoDaProposta, resumoDaProposta } = await import("./propostas");
+const { avisoDaProposta, detalheDaProposta, resumoDaProposta } = await import(
+  "./propostas"
+);
 const { AVISO_DADO_DE_PACIENTE } = await import("./avisos");
 
 const SEM_NOMES = { paciente: null, profissional: null, consulta: null, estagio: null };
@@ -117,5 +119,59 @@ describe("o aviso de dado de paciente (D44 estendida)", () => {
      * "simplificar" digitando a frase de novo no cartão.
      */
     expect(AVISO_DADO_DE_PACIENTE).toContain("Não escreva nome nem dado de paciente");
+  });
+});
+
+/**
+ * ☠️ A FRONTEIRA DO QUE O PROVEDOR VÊ — achado do gate `verificar-seguranca`.
+ *
+ * O resumo VIAJA (ele volta ao modelo e fica no histórico da conversa, então
+ * volta em todo turno seguinte). O detalhe NÃO viaja: ele sai dos `args` e vai
+ * direto para o cartão. Duas réguas opostas, e um campo só obrigaria a escolher
+ * entre vazar e cegar.
+ */
+describe("o que vai ao provedor e o que fica na tela", () => {
+  const NOME = "João Carlos da Silva Pereira";
+
+  it("☠️ o resumo do cadastro leva só o PRIMEIRO nome, e nenhum contato @spec:AC-5.2.1", () => {
+    const texto = resumoDaProposta(
+      "cadastrar_paciente",
+      { nome: NOME, telefone: "11999998888", documento: "12345678900" },
+      SEM_NOMES,
+    );
+
+    expect(texto).toContain("João");
+    /*
+     * ⚠️ A D132 diz com todas as letras: "nenhuma ferramenta do assistente
+     * entrega nome completo de paciente ao provedor de LLM". O argumento fácil
+     * ("ela já digitou o nome inteiro na pergunta") torna o defeito PIOR: o
+     * resumo é persistido e volta ao provedor em todo turno seguinte.
+     */
+    expect(texto).not.toContain("Silva");
+    expect(texto).not.toContain("Pereira");
+    expect(texto).not.toContain("11999998888");
+    expect(texto).not.toContain("12345678900");
+  });
+
+  it("o detalhe do CARTÃO leva o nome inteiro e o contato @spec:AC-5.3.3", () => {
+    /*
+     * A outra metade: quem confirma um cadastro precisa conferir o nome
+     * INTEIRO — erro de digitação em nome é o clássico, e "João" não permite
+     * conferir nada.
+     */
+    const detalhe = detalheDaProposta("cadastrar_paciente", {
+      nome: NOME,
+      telefone: "11999998888",
+    });
+    expect(detalhe).toContain(NOME);
+    expect(detalhe).toContain("11999998888");
+  });
+
+  it("as outras seis ferramentas não têm detalhe @spec:AC-5.3.3", async () => {
+    /* Nada de campo aparecendo em cartão que não precisa dele. */
+    const { WRITE_TOOLS } = await import("@repo/contracts");
+    for (const nome of WRITE_TOOLS.filter((n) => n !== "cadastrar_paciente")) {
+      expect(detalheDaProposta(nome, { nome: NOME }), `${nome} não deveria detalhar`).toBeNull();
+    }
   });
 });

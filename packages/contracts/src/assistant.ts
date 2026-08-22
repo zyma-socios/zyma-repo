@@ -220,6 +220,13 @@ export const AssistantStreamEventSchema = z.discriminatedUnion("t", [
           expiraEmISO: z.string(),
           /** O aviso de dado de paciente, quando a ferramenta pede (AC-5.2.6). */
           aviso: z.string().nullable(),
+          /**
+           * ☠️ O que o CARTÃO mostra e o MODELO não vê (achado do gate de
+           * segurança): nome inteiro, telefone e documento de um cadastro. Vem
+           * dos `args` da proposta, que nunca viajam ao provedor — enquanto o
+           * `resumo`, que viaja, leva só o primeiro nome (D132).
+           */
+          detalhe: z.string().nullable(),
         }),
       )
       .optional(),

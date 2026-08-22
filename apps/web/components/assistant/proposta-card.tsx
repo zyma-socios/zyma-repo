@@ -33,6 +33,12 @@ export interface PropostaNaTela {
   readonly expiraEmISO: string;
   /** O aviso de dado de paciente, quando a ferramenta pede um (AC-5.2.6). */
   readonly aviso: string | null;
+  /**
+   * ☠️ O que só o CARTÃO vê: nome inteiro e contato de um cadastro. Vem dos
+   * `args`, que não viajam ao provedor — quem confirma um cadastro precisa
+   * conferir o nome INTEIRO, e erro de digitação em nome é o clássico.
+   */
+  readonly detalhe?: string | null;
 }
 
 type Situacao = "pendente" | "confirmando" | "confirmado" | "rejeitado" | "erro";
@@ -145,6 +151,12 @@ export function CartaoDeProposta({
       className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       <p className="text-sm leading-relaxed">{proposta.resumo}</p>
+
+      {proposta.detalhe && (
+        <p data-testid="proposta-detalhe" className="text-sm text-text-2">
+          {proposta.detalhe}
+        </p>
+      )}
 
       {proposta.aviso && <p className="text-xs text-text-2">{proposta.aviso}</p>}
 
