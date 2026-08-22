@@ -396,6 +396,45 @@ export interface ResumoFinanceiro {
   readonly receitaCents: number;
   readonly despesaCents: number;
   readonly saldoCents: number;
+  /**
+   * ☠️ O MESMO RECORTE, NO PERÍODO IMEDIATAMENTE ANTERIOR — e ele existe para
+   * que a assistente NÃO PRECISE INVENTAR.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE ISTO CONSERTA (AC-4.4.7, decisão do dono em 22/08/2026)
+   *
+   * O registro de **Gestão** manda comparar sem ser pedido — *"é o único
+   * registro em que comparação e tendência entram sem serem pedidas"*, com o
+   * exemplo *"8% abaixo de julho"*. Só que esta leitura devolvia **um período
+   * só**: o modelo nunca recebia o número de julho.
+   *
+   * Sobravam duas saídas, as duas ruins. Ou ele chamava a ferramenta uma
+   * SEGUNDA vez com o mês passado — o schema aceita, mas nada no prompt diz
+   * isso e nada garante que ele faça —, ou ele **inventava o número**. ☠️ A
+   * segunda é a classe do horário alucinado (`acharHorarioInventado`), com
+   * DINHEIRO no lugar da hora, e apertar o prompt sem dar o dado empurra
+   * exatamente para lá.
+   *
+   * ⚠️ **`null` quando não há período anterior calculável** — e a assistente
+   * trata isso como "não dá para comparar", não como zero. Zero e ausência são
+   * coisas diferentes: um mês sem movimento é uma informação; um mês que não
+   * existe não é.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ⚠️ POR QUE SÓ AQUI, E NÃO NO `meu_resumo_financeiro`
+   *
+   * Porque é assim que a modulação da D125 deixa de depender do prompt. O
+   * `AC-4.4.7` pede que ADMIN compare e MEDICO **não** — e a diferença passa a
+   * estar no que cada um CONSEGUE VER, não no que se pediu que fizesse. Prompt
+   * não é trava; ausência de dado é.
+   */
+  readonly anterior: {
+    readonly receitaCents: number;
+    readonly despesaCents: number;
+    readonly saldoCents: number;
+    /** Rótulo do período comparado, como a assistente deve citá-lo: `"julho"`. */
+    readonly rotulo: string;
+  } | null;
   readonly href: string;
 }
 
@@ -419,31 +458,83 @@ function janela(periodo: string | { de: string; ate: string }): { de: Date; ate:
   return { de: faixa.start, ate: faixa.end };
 }
 
+/**
+ * O período imediatamente ANTERIOR ao pedido, e como chamá-lo em voz alta.
+ *
+ * ⚠️ **Mês vira mês; intervalo vira uma janela do mesmo TAMANHO logo antes.**
+ * "Como foi a semana?" comparado com o mês passado não responderia nada — a
+ * comparação só significa alguma coisa entre recortes equivalentes.
+ *
+ * ☠️ O rótulo é calculado com `Intl` no fuso da clínica, não montado à mão: é a
+ * mesma razão da D134. Um `MESES[mes-1]` escrito aqui seria a décima lista de
+ * meses do repositório e a primeira a divergir.
+ */
+function periodoAnterior(
+  periodo: string | { de: string; ate: string },
+): { de: Date; ate: Date; rotulo: string } | null {
+  if (typeof periodo === "string") {
+    const [ano, mes] = periodo.split("-").map(Number);
+    if (!ano || !mes) return null;
+    const anoAnt = mes === 1 ? ano - 1 : ano;
+    const mesAnt = mes === 1 ? 12 : mes - 1;
+    const faixa = zonedMonthRange(anoAnt, mesAnt);
+    const rotulo = new Intl.DateTimeFormat("pt-BR", {
+      month: "long",
+      timeZone: "America/Sao_Paulo",
+    }).format(new Date(Date.UTC(anoAnt, mesAnt - 1, 15, 12)));
+    return { de: faixa.start, ate: faixa.end, rotulo };
+  }
+
+  const atual = janela(periodo);
+  if (!atual) return null;
+  /* Mesma duração, encostada no início do recorte pedido. */
+  const duracao = atual.ate.getTime() - atual.de.getTime();
+  const ate = new Date(atual.de.getTime() - 1);
+  const de = new Date(ate.getTime() - duracao);
+  return { de, ate, rotulo: "o período anterior" };
+}
+
 export async function lerResumoFinanceiro(
   ctx: ContextoDeLeitura,
   filtro: { periodo: string | { de: string; ate: string } },
 ): Promise<ResumoFinanceiro> {
   const faixa = janela(filtro.periodo);
-  if (!faixa) return { receitaCents: 0, despesaCents: 0, saldoCents: 0, href: "/financeiro" };
+  if (!faixa) {
+    return { receitaCents: 0, despesaCents: 0, saldoCents: 0, anterior: null, href: "/financeiro" };
+  }
   const { de, ate } = faixa;
+  const antes = periodoAnterior(filtro.periodo);
+
   return withTenant(ctx.tenantId, async (tx) => {
-    const linhas = await tx.financeTransaction.groupBy({
-      by: ["type"],
-      where: {
-        tenantId: ctx.tenantId,
-        status: "REALIZADO",
-        competenceAt: { gte: de, lte: ate },
-      },
-      _sum: { amountCents: true },
-    });
-    const soma = (tipo: string) =>
-      linhas.find((l) => l.type === tipo)?._sum.amountCents ?? 0;
-    const receitaCents = soma("RECEITA");
-    const despesaCents = soma("DESPESA");
+    const somarNaJanela = async (inicio: Date, fim: Date) => {
+      const linhas = await tx.financeTransaction.groupBy({
+        by: ["type"],
+        where: {
+          tenantId: ctx.tenantId,
+          status: "REALIZADO",
+          competenceAt: { gte: inicio, lte: fim },
+        },
+        _sum: { amountCents: true },
+      });
+      const soma = (tipo: string) => linhas.find((l) => l.type === tipo)?._sum.amountCents ?? 0;
+      const receitaCents = soma("RECEITA");
+      const despesaCents = soma("DESPESA");
+      return { receitaCents, despesaCents, saldoCents: receitaCents - despesaCents };
+    };
+
+    /*
+     * ⚠️ As duas somas em PARALELO. São duas agregações numa tabela indexada por
+     * `(tenantId, competenceAt)`; em série elas dobrariam a latência de uma
+     * ferramenta que já está dentro do orçamento de tempo do laço.
+     */
+    const [atual, anterior] = await Promise.all([
+      somarNaJanela(de, ate),
+      antes ? somarNaJanela(antes.de, antes.ate) : Promise.resolve(null),
+    ]);
+
     return {
-      receitaCents,
-      despesaCents,
-      saldoCents: receitaCents - despesaCents,
+      ...atual,
+      anterior: anterior && antes ? { ...anterior, rotulo: antes.rotulo } : null,
       href: "/financeiro",
     };
   });

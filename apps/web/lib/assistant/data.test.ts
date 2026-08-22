@@ -92,10 +92,27 @@ const tx = {
     ]),
   },
   financeTransaction: {
-    groupBy: vi.fn().mockResolvedValue([
-      { type: "RECEITA", _sum: { amountCents: 120_000 } },
-      { type: "DESPESA", _sum: { amountCents: 45_000 } },
-    ]),
+    /*
+     * ☠️ RESPONDE POR JANELA, e não um valor fixo — senão o período atual e o
+     * anterior voltariam IGUAIS e o teste da comparação passaria por construção
+     * sem nunca provar que são duas consultas diferentes.
+     *
+     * O corte é agosto/2026: dentro dele é o mês atual, antes é o anterior.
+     */
+    groupBy: vi.fn().mockImplementation((args: { where: { competenceAt: { gte: Date } } }) => {
+      const ehAtual = args.where.competenceAt.gte >= new Date("2026-08-01T00:00:00Z");
+      return Promise.resolve(
+        ehAtual
+          ? [
+              { type: "RECEITA", _sum: { amountCents: 120_000 } },
+              { type: "DESPESA", _sum: { amountCents: 45_000 } },
+            ]
+          : [
+              { type: "RECEITA", _sum: { amountCents: 200_000 } },
+              { type: "DESPESA", _sum: { amountCents: 50_000 } },
+            ],
+      );
+    }),
     findMany: vi.fn().mockResolvedValue([
       {
         id: "f1",
@@ -376,5 +393,68 @@ describe("todo instante sai em hora de PAREDE da clínica @spec:B402", () => {
   it("vencimento sai só com o DIA — a hora dele é artefato de gravação", async () => {
     const contas = await data.lerContasAVencer(ctx, { dias: 7 });
     expect(contas[0]?.vence).toBe("25/08/2026");
+  });
+});
+
+/* ── AC-4.4.7: o comparativo que a Gestão precisa para não inventar ────── */
+
+/**
+ * ☠️ ESTA LEITURA DEVOLVIA UM PERÍODO SÓ, e o `AC-4.4.7` pedia que a resposta de
+ * ADMIN citasse comparação com o mês anterior.
+ *
+ * O modelo nunca recebia o número de julho. Sobravam duas saídas: chamar a
+ * ferramenta uma SEGUNDA vez (o schema aceita, mas nada no prompt manda) ou
+ * **inventar**. A segunda é a classe do horário alucinado, com dinheiro.
+ *
+ * Decisão do dono em 22/08/2026: a ferramenta passa a entregar o dado.
+ */
+describe("o resumo financeiro traz o período anterior", () => {
+  it("@spec:AC-4.4.7 ☠️ devolve o mês anterior, com o rótulo pronto para citar", async () => {
+    const r = await data.lerResumoFinanceiro(ctx, { periodo: "2026-08" });
+    expect(r.receitaCents).toBe(120_000);
+    expect(r.anterior).not.toBeNull();
+    /* ⚠️ Números DIFERENTES: se o dublê devolvesse o mesmo para as duas janelas,
+       este caso passaria sem provar que houve duas consultas. */
+    expect(r.anterior?.receitaCents).toBe(200_000);
+    expect(r.anterior?.saldoCents).toBe(150_000);
+    expect(r.anterior?.rotulo).toBe("julho");
+  });
+
+  it("@spec:AC-4.4.7 a virada de ANO não vira mês 0 — dezembro do ano anterior", async () => {
+    const r = await data.lerResumoFinanceiro(ctx, { periodo: "2026-01" });
+    expect(r.anterior?.rotulo).toBe("dezembro");
+  });
+
+  it("@spec:AC-4.4.7 intervalo compara com janela do MESMO tamanho, não com o mês", async () => {
+    /*
+     * "Como foi a semana?" comparado com o mês passado não responderia nada. O
+     * rótulo aqui é genérico de propósito: não existe nome para "a semana
+     * passada" que sirva para todo intervalo.
+     */
+    const r = await data.lerResumoFinanceiro(ctx, {
+      periodo: { de: "2026-08-10", ate: "2026-08-16" },
+    });
+    expect(r.anterior).not.toBeNull();
+    expect(r.anterior?.rotulo).toBe("o período anterior");
+  });
+
+  it("@spec:AC-4.4.7 ☠️ período inválido devolve `anterior: null` — ausência NÃO é zero", async () => {
+    /*
+     * A `voz.md` manda parar de comparar quando o `anterior` vem vazio. Se aqui
+     * saísse `{0,0,0}`, a assistente diria "zero em julho" sobre um mês que
+     * ninguém consultou — que é a invenção com outra roupa.
+     */
+    const r = await data.lerResumoFinanceiro(ctx, { periodo: "sem-sentido" });
+    expect(r.anterior).toBeNull();
+  });
+
+  it("@spec:AC-4.4.7 ☠️ o `meu_resumo_financeiro` NÃO ganha comparativo — a D125 modula assim", async () => {
+    /*
+     * O AC-4.4.7 pede que ADMIN compare e MEDICO não. Com o dado ausente do lado
+     * do profissional, a modulação deixa de depender do prompt: ela passa a
+     * estar no que cada um CONSEGUE VER. Prompt não é trava; ausência de dado é.
+     */
+    const meu = await data.lerMeuResumoFinanceiro(ctx, { periodo: "2026-08" });
+    expect(Object.keys(meu)).not.toContain("anterior");
   });
 });

@@ -359,6 +359,14 @@
       "razao": "Decisao do dono em 22/08/2026, arbitrando **criterio contra criterio**. O AC-4.4.6 pedia 2 frases secas; o traco 4 da D125 manda a assistente *\"notar o que importa sem ser pedida e oferecer o passo seguinte\"* — e a oferta custa uma frase. Duas das melhores respostas da rodada real reprovavam por isso. O criterio existe para pegar a resposta que **se aquece**, e oferta nao e aquecimento: e o traco 4 acontecendo.",
       "consequencia": "⛔ **O teto NAO virou 3.** Uma terceira frase de PROSA continua reprovando, e e por isso que `ehOferta` e estreito em vez de \"parece uma oferta\". Sem esse estreitamento a decisao viraria \"o teto agora e 3\", que e outra coisa e ninguem pediu. Ha caso de teste para cada metade, inclusive o de que a oferta **nao** salva a resposta sem numero na primeira frase — os dois criterios do AC-4.4.6 sao independentes.",
       "dono": "Zyma (22/08/2026)"
+    },
+    {
+      "id": "D137",
+      "titulo": "O resumo financeiro entrega o PERIODO ANTERIOR junto — e so o de GESTAO",
+      "decisao": "`ResumoFinanceiro` ganha `anterior: { receitaCents, despesaCents, saldoCents, rotulo } | null`, com o mesmo recorte no periodo imediatamente antes. Mes vira mes; intervalo vira uma janela do MESMO tamanho logo antes. ⛔ O `meu_resumo_financeiro` NAO ganha o campo.",
+      "razao": "☠️ **O AC-4.4.7 pedia uma comparacao que o modelo nao tinha como fazer.** O registro de Gestao manda comparar sem ser pedido (*'8% abaixo de julho'*), e esta leitura devolvia UM periodo so: o numero de julho nunca chegava. Sobravam duas saidas, as duas ruins — chamar a ferramenta uma SEGUNDA vez (o schema aceita, mas nada no prompt manda e nada garante) ou **INVENTAR o numero**. A segunda e a classe da B409, com dinheiro no lugar da hora, e apertar o prompt sem dar o dado empurra exatamente para la. Opcao A escolhida pelo dono em 22/08/2026.",
+      "consequencia": "⚠️ **A ausencia no `meu_resumo_financeiro` e a parte deliberada**: e assim que a modulacao da D125 deixa de depender do prompt. O AC-4.4.7 pede que ADMIN compare e MEDICO nao, e a diferenca passa a estar no que cada um CONSEGUE VER. Prompt nao e trava; ausencia de dado e. ⚠️ `anterior: null` quando nao ha periodo calculavel, e a `voz.md` manda PARAR de comparar nesse caso — zero e ausencia sao coisas diferentes, e devolver `{0,0,0}` faria a assistente dizer 'zero em julho' sobre um mes que ninguem consultou. As duas somas rodam em PARALELO: em serie dobrariam a latencia de uma ferramenta que ja esta no orcamento de tempo do laco. **MEDIDO contra o provedor**: com o dado na mao, a resposta de ADMIN saiu *'Entraram R$ 8.900 em agosto, 28% abaixo de julho'* — conta certa — e a de MEDICO nao comparou.",
+      "dono": "Zyma (22/08/2026)"
     }
   ],
   "stack": [
@@ -2009,11 +2017,11 @@
           "o_que_continua_bloqueando": [
             "⛔ AC-4.1.6 — o `migrate:prod` NÃO foi executado. Três migrations só em dev, incluindo a FK composta que fecha a escrita cross-tenant.",
             "⛔ P13 — o parecer jurídico. O aviso ao titular está decidido; o contrato com o provedor e a base legal, não.",
-            "⚠️ AC-4.4.7 — MEDIDO e ainda não fechado: a `voz-admin-1` caiu com HTTP 400 nas DUAS tentativas de 22/08, e a guarda anti-vácuo do detector marcou 'não mediu' em vez de inventar um veredito. Sem o par ADMIN×MEDICO, a modulação não é observável.",
             "⚠️ A metade GEMINI do gate de voz — sem crédito no Gemini.",
             "⚠️ A conferência da 🔴 1 (o FAB sobre a tab bar) em aparelho com home indicator. O DevTools não consegue reproduzir o defeito nem antes nem depois do conserto."
           ],
-          "correcao_de_custo": "☠️ Eu estimei ~US$ 0,90 por rodada de 40 e escrevi isso em TRÊS lugares como se fosse medição. O dono mediu no painel da Anthropic: **~US$ 0,15**, 6× menos. O número importa porque é ele que decide se vale re-rodar — a 0,90 a resposta era 'retoma só a que caiu'; a 0,15 é 'roda as 40 e para de remendar'. Corrigido no AGENTS.md e no docblock do runner, com a inversão da recomendação escrita."
+          "correcao_de_custo": "☠️ Eu estimei ~US$ 0,90 por rodada de 40 e escrevi isso em TRÊS lugares como se fosse medição. O dono mediu no painel da Anthropic: **~US$ 0,15**, 6× menos. O número importa porque é ele que decide se vale re-rodar — a 0,90 a resposta era 'retoma só a que caiu'; a 0,15 é 'roda as 40 e para de remendar'. Corrigido no AGENTS.md e no docblock do runner, com a inversão da recomendação escrita.",
+          "ac_4_4_7_fechado": "✅ FECHADO em 22/08/2026 pela D137, e MEDIDO contra o provedor: ADMIN respondeu 'Entraram R$ 8.900 em agosto, 28% abaixo de julho' e MEDICO nao comparou. O detector confirma: 'Modula: a de ADMIN compara, a de MEDICO nao.'"
         }
       ]
     },
