@@ -6,16 +6,17 @@
     "ids": [
       "voz-admin-1"
     ],
-    "base": "2026-08-22T14:10:44.199Z"
+    "base": "2026-08-22T14:22:31.424Z"
   },
+  "assinadaPor": null,
   "itens": [
     {
       "id": "voz-admin-1",
-      "texto": "",
+      "texto": "Entraram R$ 8.900 até agora. Nenhuma despesa registrada. Vê o detalhe em Financeiro.",
       "ferramentas": [
         "resumo_financeiro"
       ],
-      "erro": "unavailable",
+      "erro": null,
       "trechosDeDado": [
         "Maria Aparecida",
         "João Pedro",

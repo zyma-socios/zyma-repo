@@ -189,8 +189,14 @@ projeto inteiro contra as 12 normas hoje.
   `pnpm --filter web canarias` roda com **stub, custo zero**. A rodada real exige
   `--modelo` e `--aplicar-em <host>`; `--apenas <ids>` retoma o que o provedor
   derrubou e **aborta se o cru for de outro modelo**; `--remedir` refaz o
-  relatório do cru salvo **sem gastar**. Uma rodada de 40 no `claude-haiku-4-5`
-  custou ~US$ 0,90.
+  relatório do cru salvo **sem gastar**.
+  ☠️ **UMA RODADA DE 40 NO `claude-haiku-4-5` CUSTA ~US$ 0,15** — medido pelo
+  dono no painel da Anthropic em 22/08/2026, contra as **~US$ 0,90** que eu vinha
+  estimando e escrevendo em três lugares. **Errei por 6×, e para cima.** O número
+  importa porque é ele que decide se vale re-rodar: com 0,90 a resposta certa era
+  "retoma só a que caiu"; com 0,15 é "roda as 40 de novo e para de remendar".
+  ⚠️ Custo estimado a olho vira regra de decisão sem ninguém perceber — se
+  precisar do número, **meça**.
 - ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
   commitados**: são de outra sessão e não foram tocados.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,

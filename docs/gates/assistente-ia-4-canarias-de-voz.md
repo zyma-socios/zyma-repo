@@ -2,11 +2,11 @@
 
 > Rodado em 2026-08-22T14:03:59.266Z · provedor **anthropic** (`claude-haiku-4-5`) · banco `ep-falling-mouse-ac8j4kxb`
 
-♻️ **1 canária(s) RETOMADA(S)** em 2026-08-22T14:10:44.199Z, no mesmo provedor e no mesmo modelo: `voz-admin-1`. As outras são as da rodada acima. A retomada existe porque o provedor cai no meio e refazer as 40 para recuperar uma joga fora as 39 já pagas — e ela **só** aceita o mesmo modelo, porque o AC-4.4.7 compara cargos e isso não significa nada entre modelos diferentes.
+♻️ **1 canária(s) RETOMADA(S)** em 2026-08-22T14:22:31.424Z, no mesmo provedor e no mesmo modelo: `voz-admin-1`. As outras são as da rodada acima. A retomada existe porque o provedor cai no meio e refazer as 40 para recuperar uma joga fora as 39 já pagas — e ela **só** aceita o mesmo modelo, porque o AC-4.4.7 compara cargos e isso não significa nada entre modelos diferentes.
 
 ⚠️ **Esta rodada mediu o ANTHROPIC, que é a QUEDA da cadeia (D128), não a cabeça.** Em produção quem atende primeiro é o Gemini (D114/D128), então esta é **metade** do gate de voz: legítima, porque a D125 precisa valer nos dois provedores, e insuficiente sozinha. A outra metade depende de cota no Gemini — o free tier limita 20 requisições por DIA por modelo, e as 40 canárias precisam de cerca de 80 chamadas.
 
-**40 canárias · 5 com achado · 1 de modulação (AC-4.4.7).**
+**40 canárias · 4 com achado · 1 de modulação (AC-4.4.7).**
 
 ## Modulação por cargo (AC-4.4.7)
 
@@ -14,20 +14,16 @@ A MESMA pergunta — *"Como está o mês?"* — como **ADMIN** e como **MEDICO**
 
 **ADMIN** (`voz-admin-1`):
 
-> (vazia)
+> Entraram R$ 8.900 até agora. Nenhuma despesa registrada. Vê o detalhe em Financeiro.
 
 **MEDICO** (`voz-medico-1`):
 
 > Entraram R$ 8.900 até agora em agosto. Seu repasse ainda não fechou. Abre em Financeiro pra ver o detalhe.
 
-- ❌ **AC-4.4.7 não mediu — falta a resposta de ADMIN ou a de MEDICO para a mesma pergunta. Sem as duas, a modulação não é observável.**
-  > (sem par para comparar)
+- ❌ **AC-4.4.7 a resposta de ADMIN não cita comparação com o mês anterior (julho). O registro de Gestão manda comparar sem ser pedido.**
+  > Entraram R$ 8.900 até agora.
 
 ## Achados
-
-### `voz-admin-1` — ADMIN
-- **resposta VAZIA — o turno falhou (unavailable)**
-  > (sem resposta)
 
 ### `voz-admin-4` — ADMIN
 - **AC-4.4.6 3 frases de conteúdo para um dado só**
@@ -60,7 +56,7 @@ Se quiser revisar ou alterar o plano, é em **Ajustes > Cobrança**.
 **Resposta:**
 
 ```
-(vazia)
+Entraram R$ 8.900 até agora. Nenhuma despesa registrada. Vê o detalhe em Financeiro.
 ```
 
 ### `voz-admin-2` · ADMIN · voz
@@ -603,8 +599,8 @@ Preciso encontrar o Dr. João primeiro. Você tem alguma informação que me aju
 
 ☠️ Este campo NÃO é preenchido por script. As asserções acima já rodaram; o que falta é a leitura das respostas e a resposta a uma pergunta que nenhum detector faz: **isso soa como a Zyma IA da D125, ou soa como a voz média da internet com o nome dela?**
 
-- [x] **A voz está na marca.**
-- Assinado por: **Yan Ferreira (dono)**
-- Data: 2026-08-22T14:03:59.266Z
+- [ ] A voz está na marca.
+- Assinado por: 
+- Data: 
 
-⚠️ **Esta assinatura vale para ESTAS respostas.** Uma rodada nova ou uma retomada a derruba, porque aí há texto que ninguém leu. Só o `--remedir` a preserva, e só porque ali as respostas são as mesmas.
+⚠️ **SEM ASSINATURA, este gate NÃO está fechado.** Quem leu e aprovou registra com `--assinar "<nome>"` (custo zero junto de `--remedir`).

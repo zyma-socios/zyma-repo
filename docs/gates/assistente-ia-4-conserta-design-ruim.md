@@ -210,9 +210,28 @@ AC-4.3.6 e do docblock que afirmava a geometria errada.
 
 `web` 756 · `tsc` limpo · mutação mata 4 casos.
 
-⚠️ **O que continua pendente é a conferência VISUAL a 375px**, que segue sendo
-do dono: esta máquina não renderiza página autenticada com `loading.tsx`. O que
-está garantido é a relação numérica, e agora ela inclui a safe area.
+### A conferência visual, e o que ela prova (22/08/2026)
+
+O dono conferiu as três telas — **Início**, **Agenda** e **Pacientes** — a 375px
+e **passou**: layout são, o painel não cobre a tab bar, os alvos de toque
+respiram.
+
+☠️ **E isso NÃO prova que a 🔴 1 foi consertada.** A conferência foi no
+**DevTools**, onde `env(safe-area-inset-bottom)` vale **zero** — e o defeito
+existe exatamente porque esse inset é 34px num iPhone com home indicator. No
+DevTools o FAB ficava em 80px contra uma barra de 56px **antes** do conserto
+também: a sobreposição nunca apareceria ali.
+
+⚠️ Então o que está provado é a **relação numérica** (pelo teste, que agora exige
+o `env()` nos dois elementos) e a **sanidade do layout** (pelo dono). O que falta
+é uma passada **em aparelho com home indicator**, olhando um ponto só:
+
+> **o botão flutuante encosta no item "Mais opções" da barra de baixo?**
+
+Esse é o 5º item da grade de 5 colunas, e o FAB é `right-4` — fica exatamente em
+cima dele. Se não encostar, a 🔴 1 está fechada de verdade.
+
+**PENDENTE, e é do dono.**
 
 ⚠️ O 🟡 3 (aviso de retenção em 11px) e os dois 🔵 **não foram tocados** — não
 estavam no pedido.

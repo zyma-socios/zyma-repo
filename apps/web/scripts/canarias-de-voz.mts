@@ -125,10 +125,21 @@ const assinatura = valor("assinar")?.trim() || null;
 /**
  * `--apenas a,b` — RETOMA só as canárias nomeadas e funde no cru já salvo.
  *
- * ☠️ ELA EXISTE PORQUE O PROVEDOR CAI NO MEIO. Uma rodada de 40 que perde uma
- * por `429`/`529` não vira veredito (AC-4.4.11), e refazer as 40 para recuperar
- * UMA joga fora 39 chamadas já pagas — cerca de US$ 0,90 para consertar US$
- * 0,02.
+ * ELA EXISTE PORQUE O PROVEDOR CAI NO MEIO. Uma rodada de 40 que perde uma por
+ * `429`/`529` não vira veredito (AC-4.4.11), e ela recupera a que caiu sem
+ * refazer as 39 que já responderam.
+ *
+ * ☠️ **MAS A ECONOMIA QUE A JUSTIFICAVA NÃO EXISTE, e o registro fica porque o
+ * erro é instrutivo.** Este parágrafo dizia "cerca de US$ 0,90 para consertar
+ * US$ 0,02". A rodada de 40 no `claude-haiku-4-5` custa **~US$ 0,15**, medido
+ * pelo dono no painel da Anthropic em 22/08/2026 — eu tinha **estimado 6× para
+ * cima** e escrito a estimativa em três lugares como se fosse medição.
+ *
+ * ⚠️ **Com o número certo, a recomendação se inverte**: a 0,15 a rodada inteira
+ * é mais barata que o risco de um relatório remendado, e a retomada passa a ser
+ * para quando a rodada inteira for cara (Gemini com cota diária) ou quando o
+ * cru já estiver assinado e você só quiser a que faltou. **Custo estimado a olho
+ * vira regra de decisão sem ninguém perceber.**
  *
  * ⚠️ **O QUE ELA NÃO PODE VIRAR:** costurar respostas de modelos diferentes num
  * relatório com cara de completo. É a mesma proibição que já está no laço (o

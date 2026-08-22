@@ -1950,7 +1950,7 @@
           "evidencia": "docs/gates/assistente-ia-4-conserta-design-ruim.md",
           "rodadas": 1,
           "achados_abertos": [
-            "PENDENTE E DO DONO: a conferência VISUAL a 375px. Esta máquina não renderiza página autenticada com loading.tsx.",
+            "⚠️ A conferência visual a 375px foi feita pelo dono em 22/08 nas três telas e PASSOU — mas no DevTools, onde `env(safe-area-inset-bottom)` vale ZERO. O defeito da 🔴 1 só se manifesta em aparelho com home indicator (inset de 34px), então a conferência prova a sanidade do layout e NÃO o conserto. PENDENTE: uma passada em celular olhando se o FAB encosta no item 'Mais opções' da barra.",
             "🟡 o aviso de retenção usa 11px — convenção do projeto, não desvio do sprint."
           ],
           "nota": "Os 2 🔴 eram da borda inferior no celular: o FAB por cima da tab bar (a barra soma pb-[env(safe-area-inset-bottom)] e o FAB não somava) e os alvos de toque de 36px/40px contra o size-11 do design system. A trava do AC-4.3.6 foi corrigida JUNTO — ela comparava contra 56 e por isso aprovava a geometria errada. Mutação confirmada pelo evaluator em memória: desfazer a safe area mata 2 casos, devolver size-9 mata 2."
@@ -2003,15 +2003,17 @@
           ],
           "o_que_o_coder_fechou": [
             "Os dois detectores que aprovavam por vácuo (AC-4.4.10 e AC-4.4.7), com a trava anti-defasagem que já achou um segundo ponto cego sozinha.",
-            "A conferência VISUAL a 375px foi feita pelo dono nas três telas (início, agenda, pacientes) e passou. ⚠️ Ver a ressalva em `achados_abertos` do gate de design.",
-            "O campo `minimizacao_feita_em_21_08_2026` do P13, que descrevia o mundo anterior à D132."
+            "O campo `minimizacao_feita_em_21_08_2026` do P13, que descrevia o mundo anterior à D132.",
+            "⚠️ A conferência visual a 375px foi feita pelo dono e passou, mas NO DEVTOOLS — onde o inset da safe area é zero. Ela não decide a 🔴 1; falta o celular."
           ],
           "o_que_continua_bloqueando": [
             "⛔ AC-4.1.6 — o `migrate:prod` NÃO foi executado. Três migrations só em dev, incluindo a FK composta que fecha a escrita cross-tenant.",
             "⛔ P13 — o parecer jurídico. O aviso ao titular está decidido; o contrato com o provedor e a base legal, não.",
             "⚠️ AC-4.4.7 — MEDIDO e ainda não fechado: a `voz-admin-1` caiu com HTTP 400 nas DUAS tentativas de 22/08, e a guarda anti-vácuo do detector marcou 'não mediu' em vez de inventar um veredito. Sem o par ADMIN×MEDICO, a modulação não é observável.",
-            "⚠️ A metade GEMINI do gate de voz — sem crédito no Gemini."
-          ]
+            "⚠️ A metade GEMINI do gate de voz — sem crédito no Gemini.",
+            "⚠️ A conferência da 🔴 1 (o FAB sobre a tab bar) em aparelho com home indicator. O DevTools não consegue reproduzir o defeito nem antes nem depois do conserto."
+          ],
+          "correcao_de_custo": "☠️ Eu estimei ~US$ 0,90 por rodada de 40 e escrevi isso em TRÊS lugares como se fosse medição. O dono mediu no painel da Anthropic: **~US$ 0,15**, 6× menos. O número importa porque é ele que decide se vale re-rodar — a 0,90 a resposta era 'retoma só a que caiu'; a 0,15 é 'roda as 40 e para de remendar'. Corrigido no AGENTS.md e no docblock do runner, com a inversão da recomendação escrita."
         }
       ]
     },
