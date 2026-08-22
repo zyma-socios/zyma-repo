@@ -121,8 +121,12 @@ projeto inteiro contra as 12 normas hoje.
   ☠️ **D141 — o capítulo das canárias ENCERRA como satisfatório**, por decisão do
   dono em 22/08. Não haverá rodada nova. ⚠️ **A voz nunca foi medida no Gemini**,
   que é a CABEÇA da cadeia; toda a medição é contra o Anthropic, que é a queda —
-  e voz **não se transfere** entre modelos. Na branch local
-  **`feat/assistente-ia-s4-chat-de-verdade`**, **nada empurrado**. Entregou o
+  e voz **não se transfere** entre modelos.
+  ✅ **MERGEADO EM `dev`** em 22/08 (`2911436`, merge `--no-ff` de 47 commits),
+  autorizado pelo dono. ⚠️ **`dev` está 14 commits à frente de `origin/dev` e
+  NADA foi empurrado** — empurrar é decisão do dono. Suítes em `dev` depois do
+  merge: `core` **873** · `contracts` **529** · `web` **761 + 25** · `admin`
+  **1233**, `pnpm lint` da raiz verde. Entregou o
   chat de verdade: tabelas da conversa com RLS e **FK composta**, franquia
   própria com débito em transação, purga de 30 dias (D115), laço de tool-use com
   teto de 6 (D120), porta SSE com a ordem dos gates como critério, markdown
