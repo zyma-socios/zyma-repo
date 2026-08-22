@@ -214,11 +214,12 @@ projeto inteiro contra as 12 normas hoje.
   ⚠️ **`check-types` da raiz não roda com `next dev` de outra sessão aberto**:
   `@repo/db#db:generate` dá `EPERM` no `query_engine-windows.dll.node`. Contorno:
   `npx tsc --noEmit` dentro do pacote.
-- ⚠️ **`dev` está EM DIA com `origin/dev`** (`f88ddd2` era o ponto de partida
-  desta sessão). ☠️ A versão anterior desta seção dizia *"14 commits à frente e
-  NADA foi empurrado"* — estava **defasada**, e uma frase dessas induz a sessão
-  seguinte a errar sobre o que já é público. **Os 16 commits do sprint 5 NÃO
-  foram empurrados**: empurrar é decisão do dono.
+- ✅ **O SPRINT 5 ESTÁ NO `origin/dev`.** 23 commits empurrados em 22/08/2026
+  (`f88ddd2..f1e9bff`), com autorização explícita do dono — `dev` e `origin/dev`
+  em dia. ⚠️ **Nada foi para `main`**. ☠️ A versão anterior desta linha dizia *"14
+  commits à frente e NADA foi empurrado"* e estava **defasada**; frase assim faz a
+  sessão seguinte errar sobre o que já é público, e por isso esta linha se
+  reescreve a cada push em vez de acumular.
 - ☠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
   commitados** — são de **outra sessão** e ficaram fora de todos os commits deste
   sprint. **A regra prática: nesta árvore, `git add` é por CAMINHO, nunca `-A`
