@@ -1,5 +1,5 @@
 /**
- * AS 37 CANÁRIAS de voz e escopo (SPEC-ASSISTENTE-IA Sprint 4, feature 4.4 —
+ * AS 40 CANÁRIAS de voz e escopo (SPEC-ASSISTENTE-IA Sprint 4, feature 4.4 —
  * D125 e D127).
  *
  * ═══════════════════════════════════════════════════════════════════════════
@@ -11,7 +11,7 @@
  *
  * A separação é o que permite provar o harness ANTES de pagar por ele. Um
  * detector escrito junto com a rodada real seria testado pela primeira vez
- * gastando crédito — e um detector que só responde `true` faria as 37 respostas
+ * gastando crédito — e um detector que só responde `true` faria as 40 respostas
  * passarem sem ninguém perceber.
  *
  * ═══════════════════════════════════════════════════════════════════════════

@@ -1,28 +1,31 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-337 linhas no total · **29 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 306 fechadas.
+340 linhas no total · **32 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 306 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
 
-## 🔴 (1)
+## 🔴 (2)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B412 | 2026-08-22 | 🐛 | canárias · **a assinatura da voz atravessou uma rodada PAGA nova** e o cru nunca a teve | SPEC-ASSISTENTE-IA sprint 4 · `AC-4.4.11` | **ABERTO.** ⛔ **Enquanto estiver aberto, o `AC-4.4.11` não tem evidência**: a assinatura que existe hoje é sobre um conjunto de respostas que ninguém declarou ter lido. Conserto tem duas metades: persistir a assinatura no CRU, e **recusar `--assinar` em rodada que chama o provedor** — assinar é ato sobre texto lido, e numa rodada paga o texto ainda não existe quando a flag é passada |
 | B374 | 2026-08-18 | 🐛 | core/adapters · `bry-signature.ts` passa 500 chars do corpo do provedor no `cause`, em 4 sites | resíduo declarado da **B373** (sprint 4 da `SPEC-PRE-PENTEST`) · decisão do dono de 18/08, reafirmada depois do veredito do `evaluator` | **aberto** — dono: `backend-developer` · a decisão de remover é do dono (18/08), **REAFIRMADA em 20/08/2026: o `bry-signature.ts` VAI DEIXAR DE EXISTIR**. ⚠️ **O que mudou em 20/08 não é a decisão, é o COMO: a remoção NÃO se faz solta.** O `BrySignatureAdapter` é o adapter de **assinatura digital ICP**, e a **SPEC do ICP EXISTE desde 20/08/2026: `docs/specs/SPEC-ICP-CERTILLION.json`** (escrita por outra sessão enquanto esta auditoria rodava; o levantamento antigo ficou em `RASCUNHO-SPEC-ICP-BRASIL.md`). ✅ **Ela JÁ ABSORVEU esta remoção, e é lá que ela acontece**: a **D50** decide *'Certillion substitui a BRy; o adapter da BRy é REMOVIDO do código'*, `file_structure.removidos` lista `packages/core/src/adapters/bry-signature.ts` **e os 5 testes de BRy em `signature.test.ts`**, e o **passo 3 da feature 1.1** manda VERIFICAR se o arquivo ainda existe e removê-lo — com o caso alternativo *'se já foi feita, confirmar por grep e registrar, sem refazer'*. Arrancar o adapter antes de a SPEC dizer o que entra no lugar deixa `apps/web/lib/signature.ts:29` sem o ramo real e o produto com **só o `MockSignatureAdapter`**, que carrega a tarja *"ASSINATURA DE TESTE — SEM VALIDADE JURÍDICA"*. ☠️ **A remoção é trabalho DA SPEC DO ICP, não de um sprint de limpeza** — quem pegar esta linha isolada e apagar o arquivo troca um vazamento em `cause` (que ninguém mediu na BRy) por um produto que não assina. **Consumidores hoje**: `apps/web/lib/signature.ts` (import + construção) e o `SignaturePort` em `packages/core`. **Dependência registrada nos dois lados**: aqui e em `docs/specs/SPEC-WEB-SITE.json` → `sprints[2].standby.⚠️_dependencia_da_SPEC_DO_ICP` |
 
-## 🟡 (3)
+## 🟡 (4)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B413 | 2026-08-22 | 🧪 | canárias · a clínica semeada **não tem nenhum profissional cadastrado**, e por isso a D140 não é exercida por canária nenhuma | SPEC-ASSISTENTE-IA sprint 4 · `AC-4.4.4` e a canária `borda-3` | **ABERTO — precisa da autorização do dono**, porque custa dinheiro dele |
 | B408 | 2026-08-22 | 🔒 | dependências · 6 pacotes com advisory `high` no grafo de **produção** | Nenhuma SPEC — é do repositório inteiro | **ABERTO — AGENDADO pelo dono em 22/08/2026 para a preparação de PRODUÇÃO**, depois que todas as SPECs fecharem. Não é adiamento por esquecimento: mexer em dependência de importação (`xlsx`) e de imagem (`sharp`) no meio de sprints de feature troca um risco conhecido por um desconhecido, e nenhuma delas tem exploração demonstrada contra este código. ⚠️ **A que entra primeiro na fila é o `xlsx`**: é a única que recebe arquivo enviado pelo usuário por desenho. Achado pelo gate `verificar-seguranca:full` de 22/08/2026 |
 | B407 | 2026-08-22 | 🧪 | testes · a suíte do `apps/web` com `RUN_DB_TESTS=1` reprova um caso **diferente a cada rodada** | Nenhuma SPEC — é do harness | **ABERTO** — achado pelo gate `testar-sistema:features` de 22/08/2026 |
 | B403 | 2026-08-22 | 🐛 | assistente · franquia debitada e **nada entregue**, sem estorno | SPEC-ASSISTENTE-IA sprint 4 (4.2) | **NÃO SERÁ CORRIGIDO — decisão do dono em 22/08/2026 (D135).** A chamada ao provedor **foi paga pela Zyma** de qualquer jeito: o gasto acontece na chamada, não na entrega, e estornar transferiria para a Zyma o custo de uma instabilidade que ela já pagou. ⛔ **E ainda assim a ordem NÃO se inverte** — debitar depois da entrega abriria a porta a consumir o provedor de graça derrubando a conexão, e aí o prejuízo é ilimitado em vez de uma mensagem. ⚠️ Fica registrado como decisão, não como esquecimento: **se o volume de falha do provedor subir, a conta muda e isto merece ser reaberto.** Achado pelo gate `testar-sistema:falhas` de 22/08/2026, detalhe em `docs/gates/assistente-ia-4-testar-sistema-falhas.md` |
 
-## 🔵 (25)
+## 🔵 (26)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B414 | 2026-08-22 | 🧪 | testes · os três casos novos do adapter da Anthropic nasceram **sem tag `@spec:`** | SPEC-ASSISTENTE-IA · `AC-1.3.4` | **ABERTO** |
 | B392 | 2026-08-20 | 🐛 | core/medição de custo · a linha de `AiCallUsage` grava o modelo que PEDIMOS, não o que o provedor diz ter rodado | SPEC-ASSISTENTE-IA **D110** (custo carimbado por chamada) e **D111** (`AiModelPrice` tem `@@unique([provider, model, effectiveFrom])` — o nome do modelo É a chave de preço) | **aberto** |
 | B372 | 2026-08-17 | teste | core/fuso · `zonedNextMonthStart` nasceu NESTE sprint e não tem guarda de comportamento | SPEC-PRE-PENTEST sprint 3 · achado do `evaluator` · `packages/core/src/time/sao-paulo.ts:211` · **D77** e **D80** | **aberto** |
 | B370 | 2026-08-17 | documentação | web/franquia · o docblock de `aiQuotaWarning` defende como load-bearing uma cláusula que é redundante em runtime | SPEC-PRE-PENTEST sprint 3 (critério 4) · achado do `evaluator` · `apps/web/lib/ai-quota-notice.ts` | **aberto** |

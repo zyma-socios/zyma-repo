@@ -108,7 +108,21 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- ✅ **SPRINT 4 DO ASSISTENTE: `done`**, na branch local
+- 🔴 **SPRINT 4 DO ASSISTENTE: `in_progress`** — a 3ª rodada do `evaluator`
+  (22/08) devolveu o sprint e o `done` saiu do `.json`. ⚠️ **O `done` nunca foi
+  escrito pelo `evaluator`**: entrou em `a906b66`, no commit que declarava dois
+  critérios vermelhos, e não voltou depois de o dono reverter aquele fechamento.
+  O que ainda bloqueia está em `sprints[id=4].rodadas_do_evaluator[5]` da
+  `SPEC-ASSISTENTE-IA.json` — em resumo: o relatório do gate
+  `testar-sistema:features` é de ANTES dos quatro consertos e ainda diz 🔴 em
+  quatro critérios da 4.4; o `AC-4.4.6` só fica verde porque a RÉGUA mudou, sem
+  D nova e contra a letra da D136; a assinatura do `AC-4.4.11` não existe no cru
+  e o `--remedir` a apaga; a `borda-3` roda numa clínica sem nenhum profissional
+  cadastrado, então a D140 não é exercida por canária nenhuma; e a fronteira
+  clínica alargada não tem uma só sonda na costura nova.
+  ⛔ **Este bloco e os dois seguintes descrevem o fechamento PROPOSTO** e
+  precisam ser reescritos pelo `sincronizar-docs` quando o sprint fechar de
+  verdade. Na branch local
   **`feat/assistente-ia-s4-chat-de-verdade`**, **nada empurrado**. Entregou o
   chat de verdade: tabelas da conversa com RLS e **FK composta**, franquia
   própria com débito em transação, purga de 30 dias (D115), laço de tool-use com

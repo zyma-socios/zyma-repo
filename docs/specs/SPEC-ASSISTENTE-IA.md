@@ -974,7 +974,23 @@ coisas, e as duas nasceram de o documento cobrar um lado só do que importa:
   contagem e datas de encontro). ⚠️ **Não fecha o `P13`** — muda o volume, não
   a natureza do dado.
 
-#### Fechamento — `done` em 22/08/2026
+#### Fechamento — ⛔ NÃO FECHADO: `in_progress` desde a 3ª rodada do `evaluator`
+
+> ☠️ **O `done` que estava aqui não foi escrito pelo `evaluator`.** Ele entrou em
+> `a906b66` — no commit cuja própria mensagem declara *"AC-4.4.6 e AC-4.4.10 ficam
+> VERMELHOS"* — e nunca voltou para `in_progress` depois de o dono reverter aquele
+> fechamento por dívida. A 3ª rodada (22/08/2026) devolveu o sprint para
+> `in_progress`. **O texto abaixo descreve o fechamento PROPOSTO, não um fechamento
+> que aconteceu**; a lista do que ainda bloqueia está em
+> `sprints[id=4].rodadas_do_evaluator[5]` no `.json` canônico.
+>
+> Em uma linha, o que sobrou: o relatório do gate `testar-sistema:features` é de
+> **antes** dos quatro consertos e ainda diz 🔴 em quatro critérios da 4.4 · o
+> `AC-4.4.6` só fica verde porque a **régua** mudou sem D nova e contra a letra da
+> D136 · a assinatura do `AC-4.4.11` não existe no cru e o `--remedir` a apaga · a
+> `borda-3` roda numa clínica **sem nenhum profissional cadastrado**, então a D140
+> não é exercida por canária nenhuma · e a fronteira clínica alargada não tem
+> **uma só sonda** na costura nova.
 
 Relatórios em `docs/gates/assistente-ia-4-*`. ⛔ **Com esse prefixo, nunca
 `4-*`**: os cinco nomes colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
