@@ -5,6 +5,19 @@ export default [
   ...nextJsConfig,
   {
     /*
+     * `scripts/` é NODE, não navegador. O preset do Next assume o cliente, e sem
+     * isto um `process.env` num script de bancada vira `no-undef` — erro que
+     * descreve o ambiente errado.
+     *
+     * ⚠️ Declarado à mão em vez de `...globals.node`: o pacote `globals` NÃO é
+     * dependência do `apps/web`, e acrescentá-lo seria uma dependência nova para
+     * nomear uma variável. O que estes scripts usam é `process`.
+     */
+    files: ["scripts/**/*.{mjs,mts}"],
+    languageOptions: { globals: { process: "readonly" } },
+  },
+  {
+    /*
      * Fuso horário no SERVIDOR (B9). A Vercel roda em UTC — datas formatadas ou
      * janeladas no fuso do processo saem 3h deslocadas (carimbo de PDF no dia
      * errado, "consultas de hoje" em janela UTC, "Bom dia" às 21h). Em app/** e
