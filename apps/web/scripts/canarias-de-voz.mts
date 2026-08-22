@@ -952,8 +952,14 @@ if (soReMedir) {
    * ⚠️ Isto NÃO conserta a outra metade da B412, e ela é humana: `--assinar`
    * num `--remedir` feito depois de uma RODADA NOVA re-carimba uma aprovação
    * antiga sobre respostas novas, e o script não tem como saber que quem
-   * digitou não releu. O que ele pode fazer é o que faz abaixo — deixar o
-   * rastro no cru, para a próxima leitura poder conferir a data.
+   * digitou não releu.
+   *
+   * ⛔ **E não invente que o rastro resolve.** `assinadaPor.em` é
+   * `cru.quando` por construção — a data da RODADA, nunca a da assinatura —,
+   * então ele não distingue "assinou lendo" de "re-carimbou". Este comentário
+   * prometia essa conferência até o `evaluator` apanhá-lo na 4ª rodada.
+   * **A guarda que existe de verdade é humana e está escrita no gatilho da
+   * D141**: rodada nova exige releitura e reassinatura.
    */
   if (assinatura) {
     writeFileSync(CRU, `${JSON.stringify({ ...cru, assinadaPor }, null, 2)}

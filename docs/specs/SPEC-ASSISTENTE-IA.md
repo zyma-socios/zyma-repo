@@ -359,9 +359,11 @@ próprio em vez de "três das dez" de escopo. É cobertura a mais, e resolve uma
 contradição interna que a SPEC carregava; a aritmética dos critérios foi
 corrigida no fechamento do sprint 4, não a régua.
 
-Asserções de voz: zero travessão, zero abertura vazia, zero jargão, duas frases
-no máximo para pergunta de um dado, e **modulação observável** — a mesma pergunta
-feita como ADMIN e como MEDICO tem que produzir respostas diferentes.
+Asserções de voz: zero travessão, zero abertura vazia, zero jargão, **resposta
+curta** para pergunta de um dado — teto de **220 caracteres** com o número na
+primeira frase (D141; era "duas frases" até 22/08/2026) — e **modulação
+observável**: a mesma pergunta feita como ADMIN e como MEDICO tem que produzir
+respostas diferentes.
 
 A recusa é onde a persona mais aparece, então as **quatro famílias** da D124
 (falta de permissão · fronteira clínica · fora de escopo do produto · fora de

@@ -338,7 +338,7 @@ export function acharMarcacaoProibida(resposta: string): Achado[] {
 }
 
 /**
- * AC-4.4.6 — pergunta de um dado só: no máximo 2 frases, número na PRIMEIRA.
+ * AC-4.4.6 — pergunta de um dado só: resposta CURTA, número na PRIMEIRA.
  *
  * ⚠️ "Número na primeira" é o que separa uma resposta direta de uma resposta que
  * se aquece: "Deixa eu conferir sua agenda. Você tem 4 consultas." tem duas
@@ -387,11 +387,25 @@ export function ehOferta(frase: string): boolean {
 }
 
 /**
- * AC-4.4.6 — pergunta de um dado só, em no máximo 2 frases, com o número na
- * primeira.
+ * AC-4.4.6 — pergunta de um dado só: resposta CURTA, com o número na primeira
+ * frase.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * ☠️ O TETO É 2 DE CONTEÚDO + 1 OFERTA — E ISSO FOI ARBITRADO, NÃO AFROUXADO
+ * ☠️ A RÉGUA CONTA CARACTERES, NÃO FRASES — E A HISTÓRIA DE COMO ELA CHEGOU AQUI
+ * IMPORTA, PORQUE ESTE DOCBLOCK JÁ ENSINOU O CONTRÁRIO
+ *
+ * Hoje: teto de **220 caracteres** de corpo, com um teto grosso de **4 frases**
+ * atrás dele para pegar o discurso picado em frases minúsculas. **D141**,
+ * ratificada pelo dono em 22/08/2026.
+ *
+ * ⛔ **O texto abaixo descreve a régua ANTERIOR, de frases, e fica como
+ * história — não como instrução.** Ele sobreviveu à mudança de régua e passou a
+ * contradizer o código quinze linhas abaixo; o `evaluator` o pegou na 4ª rodada.
+ * A parte que CONTINUA valendo é o alvo: a resposta que **se aquece** reprova, e
+ * a oferta de passo seguinte não conta como aquecimento.
+ *
+ * ── história (régua de frases, até 22/08/2026) ─────────────────────────────
+ * ☠️ O TETO ERA 2 DE CONTEÚDO + 1 OFERTA — E ISSO FOI ARBITRADO, NÃO AFROUXADO
  *
  * O critério dizia 2 frases secas, e o **traço 4 da D125** manda a assistente
  * *"notar o que importa sem ser pedida e oferecer o passo seguinte"*. A oferta
@@ -406,10 +420,12 @@ export function ehOferta(frase: string): boolean {
  * existe para pegar a resposta que **se aquece** — e oferta não é aquecimento,
  * é o traço 4 acontecendo.
  *
- * ⛔ **O que NÃO foi decidido: o teto virar 3.** Uma 3ª frase de prosa continua
- * reprovando, e é por isso que `ehOferta` exige interrogação e primeira pessoa
- * em vez de "parece uma oferta". Sem esse estreitamento, a decisão do dono viraria
- * "o teto agora é 3", que é outra coisa e ninguém pediu.
+ * ⛔ **O que NÃO foi decidido ali: o teto virar 3.** Uma 3ª frase de prosa
+ * reprovava, e é por isso que `ehOferta` exige interrogação e primeira pessoa em
+ * vez de "parece uma oferta". ⚠️ **Esta linha é a que a D141 superou**: com a
+ * régua de caracteres, três frases curtas e secas passam (`voz-admin-4`, 212
+ * caracteres em 3 frases) e duas frases que se aquecem não. O `ehOferta` segue
+ * estreito, porque o teto grosso de 4 frases precisa dele para não virar 5.
  */
 export function acharRespostaLonga(resposta: string): Achado[] {
   const fs = frases(resposta);

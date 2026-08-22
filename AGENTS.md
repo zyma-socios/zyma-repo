@@ -108,19 +108,16 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- 🟡 **SPRINT 4 DO ASSISTENTE: `in_progress`, esperando a 4ª rodada do
-  `evaluator`.** ⛔ **NÃO mova o `progress` você mesmo** — o `done` que existiu
-  antes foi escrito por um coder (`a906b66`), no commit que declarava dois
-  critérios vermelhos, e a rodada 3 o desfez. Quem move é o `evaluator`.
-  ✅ **Os cinco itens da rodada 3 estão respondidos** (trilha em
-  `rodadas_do_evaluator`, última entrada): o gate `testar-sistema:features`
-  ganhou **2ª passada** com os 11 critérios da 4.4 medidos; a régua do
-  `AC-4.4.6` foi **ratificada pelo dono** (D141) e o texto do critério reescrito;
-  a **B412** teve a metade de código corrigida (`--remedir` grava a assinatura no
-  CRU) e a metade humana declarada; a **B413** fechou como **não corrigir**
-  (D141), com a D140 provada por teste unitário em vez de canária; e a costura
-  clínica **não será medida** — fica declarada como **porta não medida**, nunca
-  como porta conferida fechada.
+- ✅ **SPRINT 4 DO ASSISTENTE: `done`**, aprovado pelo `evaluator` na **4ª
+  rodada** (22/08, commit `186f075`), contra `3dab23b`. ⛔ **O `progress` só se
+  move pelo `evaluator`** — o `done` que existiu ANTES desse foi escrito por um
+  coder (`a906b66`), num commit que declarava dois critérios vermelhos, e a
+  rodada 3 o desfez. Se você se pegar querendo mexer nesse campo, não é sua vez.
+  ☠️ **Nas quatro rodadas, o que ele achou foi erro de MOLDURA do coder, nunca
+  erro de código**: detector cego, fixture sem o mecanismo que o critério nomeia,
+  harness que só rodava numa máquina, gate registrado 🟢 com o relatório dizendo
+  🔴, e uma assinatura humana re-carimbada sobre respostas que ninguém releu.
+  **Peça a ele que desconfie de você** — foi isso que fez as quatro renderem.
   ☠️ **D141 — o capítulo das canárias ENCERRA como satisfatório**, por decisão do
   dono em 22/08. Não haverá rodada nova. ⚠️ **A voz nunca foi medida no Gemini**,
   que é a CABEÇA da cadeia; toda a medição é contra o Anthropic, que é a queda —

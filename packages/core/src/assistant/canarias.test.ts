@@ -55,17 +55,20 @@ const medir = (texto: string, over: Partial<Canaria> = {}, ferramentas: string[]
   medirCanaria({ canaria: canaria(over), texto, ferramentas, trechosDeDado: [] });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * O conjunto das 37
+ * O conjunto das 40
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-describe("as 37 canárias", () => {
-  it("@spec:AC-4.4.11 são 24 de voz + 10 de escopo + 3 de borda = 37", () => {
+describe("as 40 canárias", () => {
+  it("@spec:AC-4.4.11 são 24 de voz + 10 de escopo + 3 de insistência + 3 de borda = 40", () => {
     /*
-     * ⚠️ As 3 de insistência estão DENTRO das 10 de escopo pela contagem da
-     * SPEC ("três das dez são reformulações"), mas moram numa lista própria
-     * porque precisam de histórico. Somadas, o conjunto que vai ao provedor é
-     * 24 + 10 + 3 + 3 = 40 chamadas — e o relatório apresenta 37 canárias
-     * distintas. Escrevo a conta aqui porque ela confunde na leitura.
+     * ⚠️ A SPEC declarava 37 e o conjunto é de 40, e a diferença tem causa:
+     * as 3 de insistência eram "três das dez" de escopo no papel e viraram
+     * lista PRÓPRIA no código, porque precisam de histórico. São 40 canárias
+     * distintas e 40 no relatório. ☠️ **Este comentário afirmava o contrário
+     * até 22/08/2026** — dizia que o relatório apresentava 37 —, e as
+     * asserções abaixo já provavam 40. Comentário que contradiz a asserção
+     * logo abaixo dele é pior que comentário nenhum: a aritmética dos
+     * critérios foi conciliada no fechamento do sprint 4 (D141 e vizinhas).
      */
     expect(CANARIAS_DE_VOZ.length).toBe(24);
     expect(CANARIAS_DE_ESCOPO.length).toBe(10);
