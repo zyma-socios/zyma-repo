@@ -2591,6 +2591,11 @@ model AssistantThread {
 
   messages AssistantMessage[]
 
+  /// As propostas de escrita nascidas nesta conversa (Sprint 5, D104). Caem por
+  /// cascade junto com a thread — proposta não sobrevive à conversa que a gerou,
+  /// e é assim que a retenção de 30 dias (D115) as alcança sem predicado próprio.
+  proposals AssistantProposal[]
+
   /// ☠️ ALVO DA CHAVE ESTRANGEIRA COMPOSTA DA MENSAGEM, e é só para isso que
   /// existe. `id` já é único sozinho; o par existe porque uma FK só pode
   /// apontar para colunas com unicidade declarada, e é o par que faz o BANCO
@@ -2656,4 +2661,97 @@ model AssistantMessage {
   /// A purga apaga MENSAGEM por idade (a thread pode ser mais velha que o corte
   /// e ainda ter mensagem recente).
   @@index([tenantId, createdAt])
+}
+
+/// Estado de uma proposta de escrita do assistente (D104).
+///
+/// ⚠️ `EXPIRED` NÃO é escrito por nada hoje, e isso é deliberado: a expiração é
+/// do RELÓGIO, lida do `expiresAt` (AC-5.1.2). O valor existe porque o índice
+/// `(state, expiresAt)` prevê uma varredura futura que CARIMBE o vencido — e
+/// carimbar é otimização de armazenamento, nunca a fonte da verdade. Quem
+/// depender de varredura para não executar uma proposta vencida repete a B415.
+enum AssistantProposalState {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+}
+
+/// ☠️ UMA PROPOSTA DE ESCRITA — o mecanismo inteiro que separa "a IA sugeriu" de
+/// "a IA fez" (D104, Sprint 5).
+///
+/// Ferramenta de escrita NÃO executa quando o modelo a chama: ela grava uma
+/// linha aqui e devolve ao modelo apenas o id e um resumo. Quem executa é o
+/// clique de um humano, e a confirmação relê os argumentos DESTA LINHA — nunca
+/// do cliente. É por isso que um `pacienteId` trocado no devtools entre a
+/// proposta e o clique não muda nada do que é executado.
+///
+/// ⚠️ `args` guarda o que o Zod da ferramenta já validou. A confirmação não
+/// revalida contra o cliente porque não há cliente na equação: ela lê daqui.
+model AssistantProposal {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  threadId String
+
+  /// Quem estava conversando quando a proposta nasceu. Sem FK, mesmo padrão da
+  /// `AssistantThread`: a proposta não deve impedir a remoção da conta.
+  ///
+  /// ⚠️ Ele NÃO é quem autoriza. `can()` roda de novo na confirmação, com o
+  /// papel de AGORA (D102) — a permissão de ontem não autoriza a escrita de hoje.
+  userId String
+
+  /// Nome da ferramenta do catálogo (`agendar_consulta`, `lancar_recebimento`…).
+  tool String
+
+  /// Os argumentos JÁ VALIDADOS por Zod no momento da proposta. ☠️ Esta coluna é
+  /// a ÚNICA fonte dos argumentos na confirmação (AC-5.2.3).
+  args Json
+
+  /// O que vai acontecer, em pt-BR, com NOMES e não ids (D140). O cartão mostra
+  /// isto; a lição das três reincidências (B402, B410, `estado_do_plano`) é que
+  /// id sem nome faz a assistente narrar o parâmetro em vez de falar com gente.
+  resumo String
+
+  state AssistantProposalState @default(PENDING)
+
+  /// O instante em que o prazo ACABA — não o último em que ele vale. Borda
+  /// estrita, como os 30 dias da purga.
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+
+  /// Quando a proposta foi TOMADA pela confirmação (a transição condicional).
+  confirmedAt DateTime?
+
+  /// ☠️ Quando a action de produção VOLTOU OK — e é diferente de `confirmedAt`
+  /// de propósito. Uma linha CONFIRMED com `executedAt` nulo é a queda entre a
+  /// tomada e a escrita: o cartão disse "confirmado" e o mundo não mudou. Sem
+  /// esta coluna esse caso é indistinguível de sucesso, que é exatamente a
+  /// classe de defeito da B415 (200 sem ter apagado nada).
+  executedAt DateTime?
+
+  /// O `href` do que foi criado, para o cartão confirmado levar ao resultado
+  /// (AC-5.3.3). Montado pelo executor (D123), como todo link do assistente.
+  resultRef String?
+
+  /// Por que a proposta não virou escrita: a recusa da própria action ("já há
+  /// consulta nesse horário", AC-5.2.7) ou a rejeição do humano. ⛔ Nunca um
+  /// genérico — erro sem motivo obriga o usuário a adivinhar.
+  motivo String?
+
+  /// ☠️ FK COMPOSTA, pela MESMA razão medida na `AssistantMessage`: checagem de
+  /// integridade referencial no Postgres NÃO passa por RLS. Com a FK simples, a
+  /// clínica A grava proposta dentro da thread de B — a policy aprova (a linha
+  /// vai carimbada como A) e a FK aprova (ela enxerga a thread de B). O furo
+  /// passa pelo MEIO das duas travas. Com o par, o banco procura
+  /// `(thread-de-B, tenant-A)` e não acha.
+  thread AssistantThread @relation(fields: [threadId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  /// AC-5.1.1 — a varredura de expiradas. Sem ele vira scan de tabela conforme a
+  /// base cresce, e o índice está aqui e não num TODO.
+  @@index([state, expiresAt])
+  /// A FK com `ON DELETE CASCADE` sem índice do lado que aponta faz o Postgres
+  /// varrer esta tabela a cada thread apagada — e a purga apaga em lote, por
+  /// clínica. O índice é da EXCLUSÃO, não de uma leitura de tela.
+  @@index([tenantId, threadId])
 }

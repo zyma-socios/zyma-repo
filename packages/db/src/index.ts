@@ -69,6 +69,26 @@ export { resolveTenantAdminEmails } from "./tenant-notice";
  * cabeçalho de `charge-registry-start.ts` antes de mexer.
  */
 export { chargeRegistryStart, _resetChargeRegistryStart } from "./charge-registry-start";
+
+/**
+ * A proposta de escrita do assistente (Sprint 5, D104) — o mecanismo que separa
+ * "a IA sugeriu" de "a IA fez". A tomada é condicional no UPDATE e os argumentos
+ * saem do banco, nunca do cliente. Ler o cabeçalho de `assistant-proposal.ts`
+ * antes de mexer.
+ */
+export {
+  ASSISTANT_PROPOSAL_TTL_MINUTES,
+  criarProposta,
+  estadoVisivel,
+  lerProposta,
+  prazoDaProposta,
+  tomarPropostaPendente,
+  type DadosDaProposta,
+  type EstadoVisivelDaProposta,
+  type PropostaLida,
+  type PropostaTomada,
+  type TomadaDaProposta,
+} from "./assistant-proposal";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).
