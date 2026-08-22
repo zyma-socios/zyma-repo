@@ -25,6 +25,28 @@ export {
  * painel admin não libera, de propósito. Módulo ESTREITO: só a resposta de
  * suporte. Ler o cabeçalho de `support-reply.ts` antes de mexer.
  */
+/*
+ * Purga das conversas do assistente (SPEC-ASSISTENTE-IA, D115) — B415.
+ *
+ * ⚠️ Exportado daqui porque o AGENDADOR mora em `apps/web`
+ * (`/api/worker/purge-assistant`), e não no script. O script
+ * (`scripts/purge-assistant-threads.mts`) continua sendo a saída manual e
+ * importa direto de `./purge-assistant`; a rota importa por aqui.
+ *
+ * ☠️ `executarPurga` recebe o CLIENTE por parâmetro, e isso não é gosto: a rota
+ * roda como `zyma_app`, que é NOBYPASSRLS, então ela precisa injetar um `tx` de
+ * `withTenant` por clínica. Chamar com o `prisma` base apagaria ZERO linhas sem
+ * erro nenhum.
+ */
+export {
+  ASSISTANT_RETENTION_DAYS,
+  assistantPurgeCutoff,
+  descreverPurga,
+  executarPurga,
+  type ClientePurga,
+  type ResumoDaPurga,
+} from "./purge-assistant";
+
 export {
   recordAdminSupportReply,
   entregarAvisoDeRespostaDoSuporte,

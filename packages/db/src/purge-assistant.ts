@@ -24,6 +24,8 @@
  * O teste da borda usa 29, 30 e 31 dias exatamente por isso.
  */
 
+import type { Prisma } from "@prisma/client";
+
 /** Janela de retenção da conversa do assistente, em dias (D115). */
 export const ASSISTANT_RETENTION_DAYS = 30;
 
@@ -75,19 +77,39 @@ export interface ResumoDaPurga {
 }
 
 /**
- * O mínimo do cliente Prisma que a purga usa. Interface estreita de propósito:
+ * O mínimo do cliente Prisma que a purga usa.
+ *
+ * ☠️ **ATÉ 22/08/2026 ELA DIZIA `where: unknown`, E ISSO NÃO COMPILAVA CONTRA UM
+ * CLIENTE DE VERDADE.** Sob `strictFunctionTypes`, `{ where: unknown }` não
+ * aceita o `where` opcional e tipado do Prisma, nos dois sentidos. Ninguém tinha
+ * percebido porque o **único** chamador de produção era o script, e `scripts/`
+ * está fora do `include` do `tsconfig.json` deste pacote — a mesma fresta que
+ * deixou o `ai-usage-report.mts` atravessar três gates com quatro defeitos.
+ * Apareceu no minuto em que a rota do agendador (B415) passou a chamar daqui,
+ * de dentro do `apps/web`, que é typechecado.
+ *
+ * ⚠️ **A lição não é sobre tipos, é sobre alcance**: a interface tinha teste e
+ * tinha dublê, e mesmo assim descrevia um cliente que não existe. Dublê confirma
+ * a forma que VOCÊ escreveu; só o chamador real confirma a forma que o Prisma
+ * entrega.
+ *
+ * Continua estreita de propósito:
  * ela é o que permite o teste passar um dublê quando quiser, sem que o dublê
  * possa concordar com qualquer coisa — e é o que impede esta função de crescer
  * para dentro do resto do schema.
  */
 export interface ClientePurga {
   assistantMessage: {
-    count(args: { where: unknown }): Promise<number>;
-    deleteMany(args: { where: unknown }): Promise<{ count: number }>;
+    count(args: { where: Prisma.AssistantMessageWhereInput }): Promise<number>;
+    deleteMany(args: {
+      where: Prisma.AssistantMessageWhereInput;
+    }): Promise<{ count: number }>;
   };
   assistantThread: {
-    count(args: { where: unknown }): Promise<number>;
-    deleteMany(args: { where: unknown }): Promise<{ count: number }>;
+    count(args: { where: Prisma.AssistantThreadWhereInput }): Promise<number>;
+    deleteMany(args: {
+      where: Prisma.AssistantThreadWhereInput;
+    }): Promise<{ count: number }>;
   };
 }
 

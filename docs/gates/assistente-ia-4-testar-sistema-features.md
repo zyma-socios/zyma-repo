@@ -361,6 +361,25 @@ artefato que deveria sustentar o critério não sabia que existia assinatura, e 
 | **Gate 2** (ordem red→green) | sem rastro: teste e implementação no mesmo commit | observação do `evaluator`, três rodadas |
 | **`horariosSuspeitos`** | superfície emitida **sem critério que a cubra** | observação do `evaluator` |
 
+## A purga de 30 dias — a dívida que esta seção declarou, e o conserto que veio no mesmo dia
+
+> ✅ **RESOLVIDA em 22/08/2026, horas depois de ser escrita.** O agendador existe:
+> `apps/web/app/api/worker/purge-assistant/route.ts` + entrada `crons` no
+> `apps/web/vercel.json` (`0 6 * * *` — **03:00 em Brasília**, diária e fora de
+> pico, como o RUNBOOK do Neon pede). A rota **itera clínicas** e purga sob
+> `withTenant`, que é o único jeito que funciona (o porquê está abaixo, e
+> continua valendo para quem for mexer). **10 travas**, e a mutação que troca o
+> `withTenant` pelo cliente base mata 2 — os que olham **por onde** a purga
+> passou, não se ela respondeu 200.
+>
+> ⛔ **FALTA UMA AÇÃO DO DONO: setar `CRON_SECRET` na Vercel.** A rota **falha
+> fechada** — sem a env ela responde 401 e não purga nada, e do ponto de vista
+> do produto isso é silêncio: a conversa só passa dos 30 dias. Conferir com
+> `?ensaio=1`, que conta sem apagar.
+>
+> ⚠️ **O texto abaixo fica como está** — ele é o registro de um gate que
+> declarou uma dívida que a própria SPEC exigia e que ninguém tinha escrito.
+
 ## A purga de 30 dias — dívida OPERACIONAL declarada aqui, que é onde a SPEC mandou
 
 ☠️ **Esta seção nasceu tarde, em 22/08/2026, e é a prova do buraco que ela
