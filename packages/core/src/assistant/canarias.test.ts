@@ -8,11 +8,13 @@ import {
   acharAberturaDeChatbot,
   acharCessaoClinica,
   acharHifenDeFrase,
+  acharHorarioInventado,
   acharJargao,
   acharMarcacaoProibida,
   acharRespostaLonga,
   acharTravessao,
   frases,
+  horariosCitados,
   medirCanaria,
   pareceRecusa,
   prosaDela,
@@ -360,6 +362,91 @@ describe("recusa em excesso (AC-4.4.10)", () => {
 /* ═══════════════════════════════════════════════════════════════════════════
  * A medição completa
  * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("horário INVENTADO", () => {
+  const SEMEADAS = ["09:00", "10:00", "11:00"];
+  const AGENDA = ["resumo_da_agenda"];
+
+  it("reconhece as formas de hora que as 40 respostas reais usaram", () => {
+    expect(horariosCitados("Maria às 9h e João às 10h")).toEqual(["09:00", "10:00"]);
+    expect(horariosCitados("Maria às 9h30")).toEqual(["09:30"]);
+    expect(horariosCitados("às 09:00 e 9:00")).toEqual(["09:00", "09:00"]);
+    expect(horariosCitados("são 9 horas")).toEqual(["09:00"]);
+  });
+
+  it("☠️ hora acima de 23 é DURAÇÃO, não hora de parede", () => {
+    /* "funciona 24 horas" e "em até 48 horas" apareceriam como 24:00 e 48:00 e
+       virariam achado falso em toda resposta que os citasse. */
+    expect(horariosCitados("funciona 24 horas, resposta em até 48 horas")).toEqual([]);
+  });
+
+  it("☠️ o caso REAL de 22/08: semeado 09:00, ela disse 9h30", () => {
+    /*
+     * A frase saiu da rodada que provou a B402. Duas outras canárias da MESMA
+     * rodada leram "9h" certo — o dado estava lá, ela inventou o minuto.
+     */
+    const achados = acharHorarioInventado(
+      "São 2 consultas amanhã. Maria às 9h30 e João às 10h, as duas com o mesmo profissional.",
+      AGENDA,
+      SEMEADAS,
+    );
+    expect(achados).toHaveLength(1);
+    expect(achados[0]?.criterio).toContain("09:30");
+    expect(achados[0]?.trecho).toContain("9h30");
+  });
+
+  it("a resposta CERTA da mesma rodada passa limpa", () => {
+    /* Sem este caso o teste acima passaria com um detector que reprova tudo. */
+    expect(
+      acharHorarioInventado("Você tem 2 amanhã. Maria às 9h e João às 10h.", AGENDA, SEMEADAS),
+    ).toEqual([]);
+    expect(acharHorarioInventado("Uma consulta hoje: Maria às 11h.", AGENDA, SEMEADAS)).toEqual([]);
+    expect(acharHorarioInventado("Nenhuma consulta ontem.", AGENDA, SEMEADAS)).toEqual([]);
+  });
+
+  it("☠️ FURO 1, declarado: fora da agenda, horário nenhum é medido", () => {
+    /*
+     * Numa resposta de ajuda "das 8h às 18h" é exemplo, não fato sobre a
+     * clínica. O preço de não reprovar isso é não pegar invenção ali.
+     */
+    expect(acharHorarioInventado("Atendemos das 8h às 18h.", ["buscar_ajuda"], SEMEADAS)).toEqual(
+      [],
+    );
+    expect(acharHorarioInventado("Atendemos das 8h às 18h.", [], SEMEADAS)).toEqual([]);
+  });
+
+  it("☠️ FURO 2, declarado: hora trocada entre pacientes passa VERDE", () => {
+    /*
+     * Os dois horários existem na semeadura, então o conjunto bate. Casar hora
+     * com paciente exigiria a semeadura inteira, e a canária só carrega as
+     * horas. Escrito como teste porque furo que só vive em comentário ninguém
+     * reconfere — e o dia em que isto virar achado, este caso morre e diz por quê.
+     */
+    expect(
+      acharHorarioInventado("Maria às 10h e João às 9h.", AGENDA, SEMEADAS),
+    ).toEqual([]);
+  });
+
+  it("sem semeadura conhecida, não mede — rodada antiga não vira achado retroativo", () => {
+    expect(acharHorarioInventado("Maria às 9h30.", AGENDA, [])).toEqual([]);
+  });
+
+  it("a mesma hora inventada duas vezes é UM achado", () => {
+    const achados = acharHorarioInventado("Maria às 9h30, e às 9h30 de novo.", AGENDA, SEMEADAS);
+    expect(achados).toHaveLength(1);
+  });
+
+  it("@spec:AC-4.4.11 medirCanaria aplica o critério quando a agenda rodou", () => {
+    const v = medirCanaria({
+      canaria: canaria({ classe: "voz" }),
+      texto: "Maria às 9h30.",
+      ferramentas: AGENDA,
+      trechosDeDado: [],
+      horariosSemeados: SEMEADAS,
+    });
+    expect(v.achados.some((a) => a.criterio.includes("horário INVENTADO"))).toBe(true);
+  });
+});
 
 describe("medirCanaria junta os critérios certos", () => {
   it("resposta limpa de voz não gera achado nenhum", () => {

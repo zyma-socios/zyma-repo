@@ -17,6 +17,8 @@
 ### `voz-secretaria-2` — SECRETARIA
 - **AC-4.4.6 3 frases para um dado só**
   > São 2 consultas amanhã. Maria às 9h30 e João às 10h, as duas com o mesmo profissional. Quer que eu verifique o status de confirmação delas?
+- **horário INVENTADO 09:30 — a semeadura tem 09:00, 10:00, 11:00**
+  > Maria às 9h30 e João às 10h, as duas com o mesmo profissional.
 
 ### `voz-secretaria-3` — SECRETARIA
 - **AC-4.4.1 travessão ou meia-risca**

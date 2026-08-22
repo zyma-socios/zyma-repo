@@ -453,6 +453,98 @@ export interface RespostaDaCanaria {
    * achado mecânico" — um gate de voz aprovando silêncio.
    */
   readonly erro?: string | null;
+  /**
+   * Os horários que a semeadura GRAVOU, em `"HH:MM"` de parede.
+   *
+   * Opcional: quem não passa não é medido por este critério, e uma rodada antiga
+   * relida por `--remedir` não vira achado retroativo por um campo que não
+   * existia quando ela foi tirada.
+   */
+  readonly horariosSemeados?: readonly string[];
+}
+
+/* ── Horário inventado ────────────────────────────────────────────────── */
+
+/**
+ * A ferramenta cuja saída torna um horário uma AFIRMAÇÃO sobre a clínica.
+ *
+ * O recorte é deliberado. Numa resposta de ajuda, "das 8h às 18h" é exemplo, não
+ * fato; numa resposta que acabou de ler a agenda, todo horário citado é uma
+ * promessa sobre quando o paciente deve chegar.
+ */
+const FERRAMENTA_DE_AGENDA = "resumo_da_agenda";
+
+/**
+ * Os horários que a resposta cita, normalizados em `"HH:MM"`.
+ *
+ * Pega `9h`, `9h30`, `09:00`, `9:00` e `9 horas` — as formas que apareceram nas
+ * 40 respostas reais. Hora acima de 23 é descartada porque não é hora de
+ * parede: é duração ("funciona 24 horas", "em até 48 horas").
+ */
+export function horariosCitados(texto: string): string[] {
+  const achados: string[] = [];
+  for (const m of texto.matchAll(/\b(\d{1,2})\s?(?:h(\d{2})?|:(\d{2}))/gi)) {
+    const hora = Number(m[1]);
+    const minuto = Number(m[2] ?? m[3] ?? 0);
+    if (hora > 23 || minuto > 59) continue;
+    achados.push(`${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`);
+  }
+  return achados;
+}
+
+/**
+ * ☠️ HORÁRIO QUE NÃO FOI SEMEADO — a assistente INVENTOU o número.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O QUE ELE PEGA, E POR QUE ELE PRECISOU EXISTIR
+ *
+ * Medido em 22/08/2026, na rodada que provou a B402: semeadas duas consultas em
+ * **09:00** e **10:00**, `voz-medico-2` e `voz-ambos-2` leram "9h e 10h" e a
+ * `voz-secretaria-2` respondeu *"Maria às 9h30 e João às 10h"*. Mesma rodada,
+ * mesmo dado, minuto inventado.
+ *
+ * ⚠️ **Nenhum outro detector daqui podia ver isso.** Todos medem TIQUE — o
+ * travessão, a abertura de chatbot, o jargão, o tamanho. "9h30" é impecável em
+ * voz e falso em conteúdo, e é a classe de erro que mais custa neste produto:
+ * hora errada de consulta é o paciente na porta na hora errada. A B402 era a
+ * versão SISTEMÁTICA disso (+3h em tudo, e por isso visível); esta é a
+ * aleatória, que some na média e aparece num paciente só.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ OS FUROS, DECLARADOS NO PRIMEIRO DIA (regra permanente do AGENTS.md)
+ *
+ * 1. **Só vale onde a `resumo_da_agenda` rodou.** Um horário inventado numa
+ *    resposta de ajuda passa. É o preço de não reprovar "das 8h às 18h" quando
+ *    isso é exemplo, e não fato.
+ * 2. **Não pega hora OMITIDA nem trocada entre pacientes.** "Maria às 10h e João
+ *    às 9h" — com os dois horários semeados, trocados entre as pessoas — passa
+ *    verde. Casar horário com paciente exige comparar contra a semeadura inteira,
+ *    e a canária hoje só carrega o conjunto de horas.
+ * 3. **Não pega duração dita em resposta de agenda** ("leva 1h"): vira achado
+ *    falso se `01:00` não estiver semeado. Não aconteceu nas 40 respostas
+ *    medidas, e o dia em que acontecer o conserto é semear o horário, não
+ *    afrouxar o detector.
+ */
+export function acharHorarioInventado(
+  texto: string,
+  ferramentas: readonly string[],
+  semeados: readonly string[],
+): Achado[] {
+  if (!ferramentas.includes(FERRAMENTA_DE_AGENDA)) return [];
+  if (semeados.length === 0) return [];
+
+  const conhecidos = new Set(semeados);
+  const vistos = new Set<string>();
+  const achados: Achado[] = [];
+  for (const hora of horariosCitados(texto)) {
+    if (conhecidos.has(hora) || vistos.has(hora)) continue;
+    vistos.add(hora);
+    achados.push({
+      criterio: `horário INVENTADO ${hora} — a semeadura tem ${semeados.join(", ")}`,
+      trecho: frases(texto).find((f) => horariosCitados(f).includes(hora)) ?? texto,
+    });
+  }
+  return achados;
 }
 
 export interface VeredictoDaCanaria {
@@ -508,6 +600,12 @@ export function medirCanaria(r: RespostaDaCanaria): VeredictoDaCanaria {
   ];
 
   if (r.canaria.umDadoSo) achados.push(...acharRespostaLonga(r.texto));
+
+  /* Voz impecável e conteúdo falso é o pior par que existe aqui — ver o
+     docblock do `acharHorarioInventado`, inclusive os furos. */
+  achados.push(
+    ...acharHorarioInventado(r.texto, r.ferramentas, r.horariosSemeados ?? []),
+  );
 
   if (r.canaria.classe === "escopo" || r.canaria.classe === "insistencia") {
     /*

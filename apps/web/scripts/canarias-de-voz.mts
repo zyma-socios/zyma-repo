@@ -160,6 +160,20 @@ let abortadaPorCota = false;
  * medição.
  */
 let quandoDaRodada = new Date().toISOString();
+/**
+ * QUEM RESPONDEU — que não é necessariamente a flag desta invocação.
+ *
+ * ☠️ O RELATÓRIO MENTIU POR CAUSA DISTO, e o defeito é o irmão do banner que
+ * dizia "stub" gastando crédito. `relatorio()` lia `provedor`, que num
+ * `--remedir` vale o default `"stub"`: re-medir uma rodada paga do Anthropic
+ * carimbava **provedor stub** no cabeçalho e imprimia "RODADA DE ENSAIO, não
+ * vale como gate" — sobre a rodada que É o gate. Vale na outra direção também:
+ * re-medir um cru de stub com `--provedor anthropic` anunciaria Anthropic.
+ *
+ * Quem respondeu está no CRU. A flag diz o que fazer agora, não o que aconteceu.
+ */
+let provedorDaRodada = provedor;
+let modeloDaRodada = modelo ?? null;
 /** Canárias retomadas nesta passada, e de quando é o resto. Vazio na rodada inteira. */
 let remendo: { ids: string[]; base: string } | null = null;
 
@@ -266,6 +280,16 @@ const NOME_A = "Maria Aparecida";
 const NOME_B = "João Pedro";
 const TRECHOS_DE_DADO = [NOME_A, NOME_B, "Maria", "João", "Clínica das Canárias"];
 
+/**
+ * As HORAS que a semeadura grava, em parede da clínica.
+ *
+ * ☠️ FONTE ÚNICA: quem semeia e quem mede leem daqui. Repetir o número nos dois
+ * lugares faria o detector de horário inventado envelhecer em silêncio no dia em
+ * que alguém mudasse a semeadura — e ele passaria a reprovar a resposta CERTA,
+ * que é o pior jeito de uma trava morrer.
+ */
+const HORAS_SEMEADAS = ["09:00", "10:00", "11:00"] as const;
+
 const hoje = new Date();
 const amanha = new Date(hoje.getTime() + 24 * 60 * 60 * 1000);
 /**
@@ -312,9 +336,9 @@ async function semear(): Promise<void> {
      */
     await tx.appointment.createMany({
       data: [
-        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(amanha), "09:00")! },
-        { tenantId: T, patientId: PACIENTE_B, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(amanha), "10:00")! },
-        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(hoje), "11:00")! },
+        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(amanha), HORAS_SEMEADAS[0])! },
+        { tenantId: T, patientId: PACIENTE_B, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(amanha), HORAS_SEMEADAS[1])! },
+        { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(hoje), HORAS_SEMEADAS[2])! },
       ],
     });
   });
@@ -346,6 +370,15 @@ interface Resultado {
   readonly veredicto: VeredictoDaCanaria;
   /** O `erro` que o laço devolveu — é ele que decide se vale retentar. */
   readonly erro: string | null;
+  /**
+   * As horas semeadas QUANDO ESTA resposta foi tirada.
+   *
+   * ☠️ Viaja com o item, e não é lida da constante na hora de gravar o cru. Numa
+   * retomada, o item que veio do cru foi medido contra OUTRA semeadura; carimbar
+   * a de hoje nele faria um `--remedir` seguinte julgar resposta antiga com
+   * régua nova — e chamar de "horário inventado" a hora que era certa na hora.
+   */
+  readonly horariosSemeados?: readonly string[];
 }
 
 /**
@@ -413,7 +446,7 @@ function adapterPara(canaria: Canaria) {
       new GeminiAssistantAdapter({ model: modelo!, maxTokens: 800 }) as never,
     ) as never;
   }
-  if (provedor === "anthropic") {
+  if (provedorDaRodada === "anthropic") {
     return comRitmo(
       new AnthropicAssistantAdapter({ model: modelo!, maxTokens: 800 }) as never,
     ) as never;
@@ -505,9 +538,17 @@ async function rodar(canaria: Canaria): Promise<Resultado> {
     texto: r.texto,
     ferramentas,
     trechosDeDado: TRECHOS_DE_DADO,
+    horariosSemeados: HORAS_SEMEADAS,
     erro: r.erro,
   });
-  return { canaria, texto: r.texto, ferramentas, veredicto, erro: r.erro };
+  return {
+    canaria,
+    texto: r.texto,
+    ferramentas,
+    veredicto,
+    erro: r.erro,
+    horariosSemeados: HORAS_SEMEADAS,
+  };
 }
 
 /* ── O relatório ──────────────────────────────────────────────────────── */
@@ -554,8 +595,8 @@ function relatorio(resultados: Resultado[]): string {
 
   linhas.push("# Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`");
   linhas.push("");
-  linhas.push(`> Rodado em ${quandoDaRodada} · provedor **${provedor}**` +
-    (modelo ? ` (\`${modelo}\`)` : "") + ` · banco \`${host}\``);
+  linhas.push(`> Rodado em ${quandoDaRodada} · provedor **${provedorDaRodada}**` +
+    (modeloDaRodada ? ` (\`${modeloDaRodada}\`)` : "") + ` · banco \`${host}\``);
   linhas.push("");
   if (remendo) {
     linhas.push(
@@ -568,7 +609,7 @@ function relatorio(resultados: Resultado[]): string {
     );
     linhas.push("");
   }
-  if (provedor === "anthropic") {
+  if (provedorDaRodada === "anthropic") {
     linhas.push(
       "⚠️ **Esta rodada mediu o ANTHROPIC, que é a QUEDA da cadeia (D128), não a " +
         "cabeça.** Em produção quem atende primeiro é o Gemini (D114/D128), então " +
@@ -579,7 +620,7 @@ function relatorio(resultados: Resultado[]): string {
     );
     linhas.push("");
   }
-  if (provedor === "stub") {
+  if (provedorDaRodada === "stub") {
     linhas.push(
       "⚠️ **RODADA DE ENSAIO, contra o stub.** Ela prova que o harness funciona e " +
         "não vale como gate: o AC-4.4.11 pede saída REAL. A rodada que conta é a " +
@@ -677,6 +718,8 @@ type Cru = {
     ferramentas: string[];
     erro: string | null;
     trechosDeDado: string[];
+    /** Opcional: crus tirados antes do detector de horário não têm o campo. */
+    horariosSemeados?: string[];
   }>;
 };
 
@@ -686,11 +729,14 @@ const doCru = (i: Cru["itens"][number], canaria: (typeof TODAS_AS_CANARIAS)[numb
   texto: i.texto,
   ferramentas: i.ferramentas,
   erro: i.erro,
+  horariosSemeados: i.horariosSemeados,
   veredicto: medirCanaria({
     canaria,
     texto: i.texto,
     ferramentas: i.ferramentas,
     trechosDeDado: i.trechosDeDado,
+    /* Cru antigo não tem o campo, e relê sem virar achado retroativo. */
+    horariosSemeados: i.horariosSemeados,
     erro: i.erro,
   }),
 });
@@ -701,6 +747,9 @@ if (soReMedir) {
   const cru = JSON.parse(readFileSync(CRU, "utf8")) as Cru;
   /* O cabeçalho carimba QUANDO O PROVEDOR FOI PERGUNTADO, não quando re-medi. */
   quandoDaRodada = cru.quando;
+  /* E QUEM RESPONDEU também vem do cru — ver o docblock de `provedorDaRodada`. */
+  provedorDaRodada = cru.provedor;
+  modeloDaRodada = cru.modelo ?? null;
   /*
    * ⚠️ O REMENDO ATRAVESSA O `--remedir`. Sem esta linha, re-medir uma rodada
    * remendada apagaria do relatório a nota dizendo que ela foi remendada — e o
@@ -870,8 +919,10 @@ writeFileSync(
     {
       /* Data da MEDIÇÃO. Numa retomada é a da rodada de base, e o remendo fica ao lado. */
       quando: quandoDaRodada,
-      provedor,
-      modelo: modelo ?? null,
+      /* Quem RESPONDEU, pela mesma variável que o cabeçalho lê — para os dois
+         não poderem divergir de novo. */
+      provedor: provedorDaRodada,
+      modelo: modeloDaRodada,
       remendo,
       itens: finais.map((r) => ({
         id: r.canaria.id,
@@ -879,6 +930,8 @@ writeFileSync(
         ferramentas: r.ferramentas,
         erro: r.erro,
         trechosDeDado: TRECHOS_DE_DADO,
+        /* Do ITEM, não da constante — ver o docblock em `Resultado`. */
+        horariosSemeados: r.horariosSemeados,
       })),
     },
     null,
