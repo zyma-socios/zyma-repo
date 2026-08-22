@@ -176,8 +176,15 @@ projeto inteiro contra as 12 normas hoje.
   ⚠️ **`check-types` da raiz não roda com `next dev` de outra sessão aberto**:
   `@repo/db#db:generate` dá `EPERM` no `query_engine-windows.dll.node`. Contorno:
   `npx tsc --noEmit` dentro do pacote.
-- ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
-  commitados**: são de outra sessão e não foram tocados.
+- ☠️ Os dois arquivos da `SPEC-ICP-CERTILLION` estão modificados e **NÃO
+  commitados** — são de **outra sessão** e a regra é que fiquem fora de todo
+  commit deste sprint. ⚠️ **Eles VAZARAM para o `6b1a693`** (711 + 326 linhas,
+  por um `git add` largo demais) e foram **tirados no `41895ff`**, com o
+  conteúdo devolvido à árvore de trabalho e conferido por hash. O `6b1a693`
+  segue no histórico com eles dentro; a branch **não foi empurrada**, então
+  reescrever ainda é possível e é decisão do dono. **A regra prática que sai
+  disto: nesta árvore, `git add` é por CAMINHO, nunca `-A` nem `.`** — há
+  trabalho de outra sessão convivendo no mesmo checkout.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
   `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO**
   (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`).

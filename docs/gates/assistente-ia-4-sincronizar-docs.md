@@ -24,7 +24,7 @@
 | Não toquei | Razão |
 |---|---|
 | `progress` do sprint 4 | quem move é o **`evaluator`**, que roda depois de mim. Ele já o moveu para `done`; eu não o reafirmo nem o revejo |
-| `docs/specs/SPEC-ICP-CERTILLION.json` e `.md` | modificados por **outra sessão**, e não foram tocados aqui. Ficam fora de todo commit deste sprint |
+| `docs/specs/SPEC-ICP-CERTILLION.json` e `.md` | modificados por **outra sessão** — ficam fora de todo commit deste sprint. ☠️ **E não ficaram**: ver §7 |
 | Os `4-*.md` do painel | ver o aviso do topo |
 | As respostas gravadas em `assistente-ia-4-canarias-cru.json` | é evidência bruta. Relatório se regenera dela (`--remedir`); ela não se edita |
 | `gates` das SPECs `admin` e `CORRECOES-BETA` | 7/7 `done` — gate em sprint encerrado é inventar controle que não rodou. O aviso do `verificar_projeto` sobre elas é **esperado** |
@@ -96,3 +96,28 @@ reparável sem inventar conteúdo.
   ali um aviso contra a minha própria moldura**: nas duas rodadas anteriores o
   que ele achou foi erro meu de *enquadramento* (detector cego, fixture sem o
   mecanismo, harness que só rodava na minha máquina), não erro de código.
+
+## 7. ☠️ O que este gate achou contra mim
+
+Conferindo o `git status` no fim, os dois arquivos da `SPEC-ICP-CERTILLION`
+apareciam **limpos** — e eles deveriam estar modificados e fora de todo commit,
+porque são de outra sessão. Estavam limpos porque **eu os commitei**, no
+`6b1a693` (*"o travessão vira trava de servidor"*): 711 + 326 linhas varridas
+por um `git add` largo demais, num commit cuja mensagem não cita a ICP-Brasil em
+lugar nenhum.
+
+**O conserto, e o que ele não faz.** O `41895ff` devolve os dois arquivos ao
+conteúdo de `6b1a693^` — a ponta da branch volta a não carregar trabalho de
+outra sessão — e o conteúdo daquela sessão voltou para a **árvore de trabalho**
+como modificação não commitada, que é onde ela estava. Conferido por **hash**
+antes e depois, não a olho. ⛔ O `6b1a693` continua no histórico com eles
+dentro: isto é revert para a frente, não reescrita. A branch **não foi
+empurrada**, então reescrever ainda é possível — e é decisão do dono, não minha.
+
+**A regra que sai disto vale mais que o incidente**, e está no `AGENTS.md`:
+nesta árvore convive trabalho de outra sessão no mesmo checkout, então
+**`git add` é por CAMINHO — nunca `-A`, nunca `.`**.
+
+⚠️ E vale notar de onde veio o achado: não de eu reler os commits, mas de o
+`git status` do fim do gate **não bater com o que o Estado atual afirmava**. A
+doc que eu estava conciliando é que me pegou.
