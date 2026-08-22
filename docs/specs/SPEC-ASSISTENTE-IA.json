@@ -1889,7 +1889,44 @@
           ]
         }
       ],
-      "progress": "in_progress"
+      "progress": "in_progress",
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "relatorio": "docs/gates/assistente-ia-4-testar-sistema-features.md",
+          "quando": "2026-08-22",
+          "veredito": "passa",
+          "resumo": "35/36 criterios com prova executada; o 36o (AC-4.1.6) e passo manual. 2 amarelos: a suite do web com RUN_DB_TESTS=1 estoura prazo de 5s sob carga (caso diferente a cada rodada), e o pnpm lint da raiz estava vermelho por 4 travas que rodam ANTES do turbo."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "relatorio": "docs/gates/assistente-ia-4-verificar-seguranca-full.md",
+          "quando": "2026-08-22",
+          "veredito": "passa",
+          "resumo": "Nenhum vermelho. Duas camadas de autorizacao onde uma bastaria; messageId fora do alcance do cliente; injecao de prompt tratada por arquitetura. 2 amarelos pre-existentes: 6 dependencias high no grafo de producao (area 6 exercida pela PRIMEIRA vez -- o gate 8-10 a declarou nao exercida) e o rate limit em Map por instancia (D121)."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "relatorio": "docs/gates/assistente-ia-4-testar-sistema-falhas.md",
+          "quando": "2026-08-22",
+          "veredito": "passa",
+          "resumo": "Duas sabotagens novas executadas. Padrao achado: o caminho de falha do PROVEDOR foi desenhado com cuidado e o do BANCO no mesmo ponto nao. Amarelo 1: franquia debitada antes do provedor, sem estorno. Amarelo 2: banco cai ao gravar -> a resposta ja lida some da tela, nada persiste e o Sentry nao recebe nada."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "relatorio": "docs/gates/assistente-ia-4-conserta-design-ruim.md",
+          "quando": "2026-08-22",
+          "veredito": "reprova",
+          "resumo": "2 VERMELHOS na borda inferior do celular. (1) o FAB fica por cima da tab bar em iPhone com home indicator: a barra tem pb-[env(safe-area-inset-bottom)] e o FAB esta em bottom-20=80px, contra 56+34=90px. O teste do AC-4.3.6 usa 56 e ignora o inset. (2) os dois botoes de icone tem 36px e 40px contra o icon:size-11 (44px) do proprio design system. Contraste passa AA em todos os pares. NAO corrigido: a skill exige aprovacao antes."
+        },
+        {
+          "gate": "acessibilidade",
+          "relatorio": "docs/gates/assistente-ia-4-acessibilidade.md",
+          "quando": "2026-08-22",
+          "veredito": "passa",
+          "resumo": "Nenhum criterio A ou AA reprovado. 4 amarelos de contrato, medidos: Escape nao fecha o role=dialog; o role=status da recusa nasce junto com o texto; abrir nao leva o foco para dentro e o painel vem ANTES do botao no DOM (so Shift+Tab alcanca); e o campo disabled durante a resposta provavelmente derruba o foco no navegador -- o jsdom diverge e nao decide."
+        }
+      ]
     },
     {
       "id": 5,
