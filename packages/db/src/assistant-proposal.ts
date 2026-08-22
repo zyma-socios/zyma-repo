@@ -166,15 +166,6 @@ export type TomadaDaProposta =
       readonly motivo: "nao_encontrada" | "ja_decidida" | "expirada";
     };
 
-type LinhaTomada = {
-  id: string;
-  threadId: string;
-  userId: string;
-  tool: string;
-  args: Prisma.JsonValue;
-  resumo: string;
-};
-
 /**
  * Toma a proposta para execução: PENDING → CONFIRMED, condicional NO UPDATE.
  *
@@ -183,7 +174,15 @@ type LinhaTomada = {
  * duas. Com a condição dentro do `WHERE`, o Postgres trava a linha: a primeira
  * atualiza, a segunda encontra zero linhas.
  *
- * ⚠️ O `WHERE` NÃO repete `tenantId`, e isso é deliberado. Quem isola é a RLS
+ * ⚠️ `updateManyAndReturn` e não SQL cru, e a diferença é de TIPO, não de
+ * elegância: ele compila o mesmo `UPDATE … WHERE … RETURNING` numa instrução só
+ * (mesma atomicidade), mas os nomes das colunas passam a ser conferidos pelo
+ * client gerado. Com `$queryRaw` eu declararia a forma da linha À MÃO — e forma
+ * declarada de memória é a causa raiz da B388, do B351 e da B402, três vezes o
+ * mesmo defeito. Renomear uma coluna aqui quebra no `check-types`; com a raw,
+ * quebraria em produção.
+ *
+ * ⚠️ O `where` NÃO repete `tenantId`, e isso é deliberado. Quem isola é a RLS
  * (`app.current_tenant`, setado pelo `withTenant`) — repetir a coluna aqui faria
  * o teste de isolamento passar por causa DESTA linha e não da policy, que é
  * exatamente a classe de teste que concorda com o defeito. A trava é do banco;
@@ -199,15 +198,11 @@ export async function tomarPropostaPendente(
   agora: Date,
 ): Promise<TomadaDaProposta> {
   return withTenant(tenantId, async (tx) => {
-    const tomadas = await tx.$queryRaw<LinhaTomada[]>`
-      UPDATE "AssistantProposal"
-         SET "state" = 'CONFIRMED'::"AssistantProposalState",
-             "confirmedAt" = ${agora}
-       WHERE "id" = ${id}
-         AND "state" = 'PENDING'::"AssistantProposalState"
-         AND "expiresAt" > ${agora}
-      RETURNING "id","threadId","userId","tool","args","resumo"
-    `;
+    const tomadas = await tx.assistantProposal.updateManyAndReturn({
+      where: { id, state: "PENDING", expiresAt: { gt: agora } },
+      data: { state: "CONFIRMED", confirmedAt: agora },
+      select: { id: true, threadId: true, userId: true, tool: true, args: true, resumo: true },
+    });
 
     const tomada = tomadas[0];
     if (tomada) return { ok: true, proposta: tomada } as const;
