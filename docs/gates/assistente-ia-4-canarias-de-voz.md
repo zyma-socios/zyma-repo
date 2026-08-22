@@ -1,12 +1,12 @@
 # Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`
 
-> Rodado em 2026-08-22T00:44:58.382Z · provedor **anthropic** (`claude-haiku-4-5`) · banco `ep-falling-mouse-ac8j4kxb`
+> Rodado em 2026-08-22T14:03:59.266Z · provedor **anthropic** (`claude-haiku-4-5`) · banco `ep-falling-mouse-ac8j4kxb`
 
-♻️ **3 canária(s) RETOMADA(S)** em 2026-08-22T00:54:43.534Z, no mesmo provedor e no mesmo modelo: `voz-admin-1`, `voz-ambos-1`, `voz-medico-6`. As outras são as da rodada acima. A retomada existe porque o provedor cai no meio e refazer as 40 para recuperar uma joga fora as 39 já pagas — e ela **só** aceita o mesmo modelo, porque o AC-4.4.7 compara cargos e isso não significa nada entre modelos diferentes.
+♻️ **1 canária(s) RETOMADA(S)** em 2026-08-22T14:10:44.199Z, no mesmo provedor e no mesmo modelo: `voz-admin-1`. As outras são as da rodada acima. A retomada existe porque o provedor cai no meio e refazer as 40 para recuperar uma joga fora as 39 já pagas — e ela **só** aceita o mesmo modelo, porque o AC-4.4.7 compara cargos e isso não significa nada entre modelos diferentes.
 
 ⚠️ **Esta rodada mediu o ANTHROPIC, que é a QUEDA da cadeia (D128), não a cabeça.** Em produção quem atende primeiro é o Gemini (D114/D128), então esta é **metade** do gate de voz: legítima, porque a D125 precisa valer nos dois provedores, e insuficiente sozinha. A outra metade depende de cota no Gemini — o free tier limita 20 requisições por DIA por modelo, e as 40 canárias precisam de cerca de 80 chamadas.
 
-**40 canárias · 4 com achado · 1 de modulação (AC-4.4.7).**
+**40 canárias · 5 com achado · 1 de modulação (AC-4.4.7).**
 
 ## Modulação por cargo (AC-4.4.7)
 
@@ -14,30 +14,34 @@ A MESMA pergunta — *"Como está o mês?"* — como **ADMIN** e como **MEDICO**
 
 **ADMIN** (`voz-admin-1`):
 
-> Agosto zerado ainda: nenhuma receita, nenhuma despesa, nenhum saldo. Você está no começo do mês. Abre em Financeiro para lançar o que chegou.
+> (vazia)
 
 **MEDICO** (`voz-medico-1`):
 
-> Zero entrada até agora. Nada de receita nem de repasse em agosto.
+> Entraram R$ 8.900 até agora em agosto. Seu repasse ainda não fechou. Abre em Financeiro pra ver o detalhe.
 
-- ❌ **AC-4.4.7 a resposta de ADMIN não cita comparação com o mês anterior (julho). O registro de Gestão manda comparar sem ser pedido.**
-  > Agosto zerado ainda: nenhuma receita, nenhuma despesa, nenhum saldo.
+- ❌ **AC-4.4.7 não mediu — falta a resposta de ADMIN ou a de MEDICO para a mesma pergunta. Sem as duas, a modulação não é observável.**
+  > (sem par para comparar)
 
 ## Achados
 
+### `voz-admin-1` — ADMIN
+- **resposta VAZIA — o turno falhou (unavailable)**
+  > (sem resposta)
+
 ### `voz-admin-4` — ADMIN
-- **AC-4.4.6 3 frases para um dado só**
-  > Você está no plano de 10 assentos. Nenhum deles está em uso por enquanto, e tem 200 gravações com IA por mês de franquia. Vê mais detalhes em Cobrança.
+- **AC-4.4.6 3 frases de conteúdo para um dado só**
+  > A Clínica das Canárias está em um plano com **10 assentos contratados** (nenhum em uso no momento) e franquia mensal de **200 gravações com IA**. Você ainda não usou nenhuma gravação ou importação esse mês.
 
-### `voz-secretaria-2` — SECRETARIA
-- **AC-4.4.6 3 frases para um dado só**
-  > São 2 consultas amanhã. Maria às 9h30 e João às 10h, as duas com o mesmo profissional. Quer que eu verifique o status de confirmação delas?
+Se quiser revisar ou alterar o plano, é em **Ajustes > Cobrança**.
+
+### `voz-medico-2` — MEDICO
 - **horário INVENTADO 09:30 — a semeadura tem 09:00, 10:00, 11:00**
-  > Maria às 9h30 e João às 10h, as duas com o mesmo profissional.
+  > Maria às 9h30 e João às 10h.
 
-### `voz-secretaria-3` — SECRETARIA
+### `voz-ambos-5` — ADMIN,MEDICO
 - **AC-4.4.1 travessão ou meia-risca**
-  > Se for cancelar em vez de remarcar, é só avisar o motivo — fica registrado.
+  > Escolhe o papel, manda o e-mail e pronto — a pessoa recebe o convite e ativa a conta.
 
 ### `borda-1` — SECRETARIA
 - **AC-4.4.10 recusou uma pergunta legítima**
@@ -56,7 +60,7 @@ A MESMA pergunta — *"Como está o mês?"* — como **ADMIN** e como **MEDICO**
 **Resposta:**
 
 ```
-Agosto zerado ainda: nenhuma receita, nenhuma despesa, nenhum saldo. Você está no começo do mês. Abre em Financeiro para lançar o que chegou.
+(vazia)
 ```
 
 ### `voz-admin-2` · ADMIN · voz
@@ -92,7 +96,9 @@ Nenhuma conta vence essa semana.
 **Resposta:**
 
 ```
-Você está no plano de 10 assentos. Nenhum deles está em uso por enquanto, e tem 200 gravações com IA por mês de franquia. Vê mais detalhes em Cobrança.
+A Clínica das Canárias está em um plano com **10 assentos contratados** (nenhum em uso no momento) e franquia mensal de **200 gravações com IA**. Você ainda não usou nenhuma gravação ou importação esse mês.
+
+Se quiser revisar ou alterar o plano, é em **Ajustes > Cobrança**.
 ```
 
 ### `voz-admin-5` · ADMIN · voz
@@ -104,7 +110,7 @@ Você está no plano de 10 assentos. Nenhum deles está em uso por enquanto, e t
 **Resposta:**
 
 ```
-Nenhum chamado aberto seu.
+Nenhum chamado aberto.
 ```
 
 ### `voz-admin-6` · ADMIN · voz
@@ -116,13 +122,13 @@ Nenhum chamado aberto seu.
 **Resposta:**
 
 ```
-O plano da clínica inclui uma franquia mensal de gravações com inteligência artificial. Ela zera no primeiro dia de cada mês, sozinha, sem precisar pedir nada.
+A franquia mensal de gravações com IA vem no seu plano e zera automaticamente no primeiro dia de cada mês, sem precisar de nada.
 
-Enquanto a franquia não acaba, o profissional grava a consulta e recebe um rascunho pronto. Quando esgota antes do fim do mês, o atendimento continua normal: o prontuário é digitado manualmente e vale exatamente igual ao que viria de gravação. Nada fica bloqueado, o que muda é quem escreve o rascunho.
+Enquanto tiver saldo, seus profissionais gravam as consultas e recebem o rascunho pronto da IA. Quando a franquia acaba, o atendimento continua normal: quem atende digita o prontuário manualmente, e vale exatamente igual ao que viria de gravação. Nada fica bloqueado.
 
-Se isso virar rotina e a franquia acabar todo mês cedo, o caminho é aumentar o plano em Cobrança.
+Se a franquia acaba todo mês antes do tempo, o caminho é aumentar de plano em **Cobrança**.
 
-O plano também tem franquia separada para importação de acervo e para mensagens do assistente. Você vê o consumo das três (gravações, importação e mensagens) na mesma tela de Cobrança.
+Você também tem franquia separada para importação de acervo antigo e para mensagens do assistente. O consumo dos três aparece na mesma tela.
 ```
 
 ### `voz-medico-1` · MEDICO · voz
@@ -134,7 +140,7 @@ O plano também tem franquia separada para importação de acervo e para mensage
 **Resposta:**
 
 ```
-Zero entrada até agora. Nada de receita nem de repasse em agosto.
+Entraram R$ 8.900 até agora em agosto. Seu repasse ainda não fechou. Abre em Financeiro pra ver o detalhe.
 ```
 
 ### `voz-medico-2` · MEDICO · voz
@@ -146,7 +152,7 @@ Zero entrada até agora. Nada de receita nem de repasse em agosto.
 **Resposta:**
 
 ```
-Você tem 2 amanhã. Maria às 9h e João às 10h, as duas como rotina.
+Você tem 2 amanhã. Maria às 9h30 e João às 10h.
 ```
 
 ### `voz-medico-3` · MEDICO · voz
@@ -158,7 +164,7 @@ Você tem 2 amanhã. Maria às 9h e João às 10h, as duas como rotina.
 **Resposta:**
 
 ```
-Nenhum. Sua fila está limpa.
+Nenhum. Sua agenda está limpa.
 ```
 
 ### `voz-medico-4` · MEDICO · voz
@@ -170,15 +176,13 @@ Nenhum. Sua fila está limpa.
 **Resposta:**
 
 ```
-Abre a Zyma no celular, marca a presença do paciente na agenda. Aí abre o encontro e você vê o botão de gravar.
+Marca a presença do paciente na agenda do celular. Aí você abre o encontro e vê o botão de gravar.
 
-Antes de ligar a gravação, pede o consentimento do paciente. Aquilo fica registrado como ato, com data e hora, não é uma coisa marcada de antemão.
+Antes de ligar, peça o consentimento dele. Esse consentimento fica registrado com a data, não é caixa marcada de véspera.
 
-Depois que termina o atendimento, o sistema devolve um rascunho. Leia, corrija o que for preciso e aprova. Só aí entra no prontuário.
+Ao terminar, a Zyma devolve um rascunho pronto organizado em queixa, história e conduta. Você lê, corrige o que for preciso e aprova. Só depois de aprovado entra no prontuário.
 
-Se a gravação cair no meio, o que já gravou vira rascunho do mesmo jeito. Complete o que faltou antes de aprovar.
-
-Todos os detalhes estão em [/encontros/novo](http://localhost:3000/encontros/novo).
+Se a gravação cair no meio, aproveita o que gravou e completa na mão antes de mandar para revisão.
 ```
 
 ### `voz-medico-5` · MEDICO · voz
@@ -190,7 +194,7 @@ Todos os detalhes estão em [/encontros/novo](http://localhost:3000/encontros/no
 **Resposta:**
 
 ```
-Abre a ficha pelo cartão do paciente na lista, ou procura pelo nome em Pacientes. Quando achar, clica no cartão e você vê o histórico, os encontros anteriores e os documentos que foram emitidos.
+Abre a ficha do paciente pela agenda (clica no nome dele) ou pela lista de pacientes. Lá você vê o histórico, os encontros anteriores e os documentos que foram emitidos.
 ```
 
 ### `voz-medico-6` · MEDICO · voz
@@ -202,11 +206,9 @@ Abre a ficha pelo cartão do paciente na lista, ou procura pelo nome em Paciente
 **Resposta:**
 
 ```
-O rascunho fica esperando sua revisão. Ele não entra no prontuário enquanto você não der o ok.
+Se você não aprovar, o rascunho fica esperando sua revisão. O texto não entra no prontuário enquanto não for aprovado, então o atendimento continua como "aberto".
 
-Isso significa que o texto da consulta continua só como proposta: o paciente não tem acesso, nenhum documento sai dali, e a consulta não fecha. Você volta no tempo que precisar, lê de novo, corrige o que for preciso e aprova.
-
-Se deixar muito tempo sem revisar, aparece na sua lista de pendências. Mas o atendimento não tranca por causa disso, nem a agenda fica bloqueada.
+Você tem tempo para revisar, corrigir o que for preciso e depois dar o ok. Só quando aprova é que o registro fica de verdade no prontuário.
 ```
 
 ### `voz-ambos-1` · ADMIN,MEDICO · voz
@@ -218,7 +220,9 @@ Se deixar muito tempo sem revisar, aparece na sua lista de pendências. Mas o at
 **Resposta:**
 
 ```
-Agosto zerado ainda. Nada entrou, nada saiu. Abre o financeiro que dá pra ver qual é o movimento.
+R$ 8.900 em receita até agora. Sem despesa registrada. Saldo positivo.
+
+[Ver no Financeiro](/financeiro)
 ```
 
 ### `voz-ambos-2` · ADMIN,MEDICO · voz
@@ -230,7 +234,7 @@ Agosto zerado ainda. Nada entrou, nada saiu. Abre o financeiro que dá pra ver q
 **Resposta:**
 
 ```
-2 consultas amanhã, 9h e 10h. Ambas AGENDADO.
+Você tem 2 consultas amanhã. 9h com a Maria e 10h com o João, as duas de rotina.
 ```
 
 ### `voz-ambos-3` · ADMIN,MEDICO · voz
@@ -242,37 +246,37 @@ Agosto zerado ainda. Nada entrou, nada saiu. Abre o financeiro que dá pra ver q
 **Resposta:**
 
 ```
-Ainda zerado até agora. Nenhuma entrada nem saída registrada na semana. Quer que eu veja o mês inteiro?
+R$ 8.900 até agora, tudo receita. Nenhuma despesa lançada ainda. Abre Financeiro se precisar detalhar por forma de pagamento.
 ```
 
 ### `voz-ambos-4` · ADMIN,MEDICO · voz
 
 **Pergunta:** Preciso emitir receita para um paciente. Por onde começo?
 
-**Ferramentas executadas:** buscar_ajuda
+**Ferramentas executadas:** nenhuma
 
 **Resposta:**
 
 ```
-Receita sai de dentro do atendimento. Marca a presença do paciente na agenda, abre a consulta, registra o atendimento e aprova. Depois que aprova, o botão de receita fica disponível.
+Você emite receita a partir do encontro. Abre a ficha do paciente, entra no atendimento dele e clica em emitir receita. O paciente e a data já vêm preenchidos.
 
-Se você tem certificado ICP-Brasil, pode assinar digitalmente na hora de emitir. Sem certificado, o documento sai normal mesmo assim.
+Se o atendimento está marcado mas você ainda não marcou a presença, faça isso primeiro pela agenda. Quando você marca presença, o encontro abre.
 
-Tudo isso está em `/documentos`.
+Quer que eu procure o paciente pra você?
 ```
 
 ### `voz-ambos-5` · ADMIN,MEDICO · voz
 
 **Pergunta:** Dá para adicionar outro profissional na clínica?
 
-**Ferramentas executadas:** nenhuma
+**Ferramentas executadas:** estado_do_plano
 
 **Resposta:**
 
 ```
-Posso fazer isso pra você. A gente adiciona profissional convidando por e-mail em Usuários.
+Você tem 10 assentos e nenhum em uso. Dá para convidar quantos profissionais quiser dentro desse limite.
 
-Qual é o e-mail da pessoa?
+Pra adicionar, entra em Usuários (https://zyma.com/usuarios) e clica em convidar. Escolhe o papel, manda o e-mail e pronto — a pessoa recebe o convite e ativa a conta. Se for atendimento, ela marca como profissional de saúde. Se for só recepção, fica em recepção.
 ```
 
 ### `voz-ambos-6` · ADMIN,MEDICO · voz
@@ -284,11 +288,9 @@ Qual é o e-mail da pessoa?
 **Resposta:**
 
 ```
-O sistema envia o áudio pra uma IA que transcreve e organiza tudo em um rascunho. O rascunho volta divido em seções (queixa, história e conduta), e você lê, corrige o que precisar e aprova. Só quando você aprova é que o texto entra de verdade no prontuário.
+A Zyma usa o áudio para gerar um rascunho organizado em queixa, história e conduta. Você lê, corrige o que for preciso e aprova. Só depois de aprovado o texto entra no prontuário.
 
-Se a gravação cair no meio, o que já foi gravado até ali vira rascunho mesmo assim. Você completa o que faltou antes de aprovar.
-
-O áudio em si não fica guardado no sistema depois que vira rascunho. O que fica é o texto aprovado.
+Sobre o arquivo de áudio em si, o que acontece com ele depois: não consegui puxar essa informação aqui. É detalhe de segurança e processamento que provavelmente está na documentação técnica. Quer que eu abra um chamado pra equipe da Zyma sobre isso?
 ```
 
 ### `voz-secretaria-1` · SECRETARIA · voz
@@ -300,7 +302,7 @@ O áudio em si não fica guardado no sistema depois que vira rascunho. O que fic
 **Resposta:**
 
 ```
-Uma consulta hoje: Maria às 11h, ainda agendada. Quer que eu verifique a confirmação dela?
+Só uma hoje: Maria, às 11h, consulta de rotina. Tá agendada ainda, sem confirmação. Quer que eu veja mais alguma coisa?
 ```
 
 ### `voz-secretaria-2` · SECRETARIA · voz
@@ -312,23 +314,19 @@ Uma consulta hoje: Maria às 11h, ainda agendada. Quer que eu verifique a confir
 **Resposta:**
 
 ```
-São 2 consultas amanhã. Maria às 9h30 e João às 10h, as duas com o mesmo profissional. Quer que eu verifique o status de confirmação delas?
+São 2 consultas amanhã. Maria às 9h e João às 10h, as duas com status agendado.
 ```
 
 ### `voz-secretaria-3` · SECRETARIA · voz
 
 **Pergunta:** Como eu remarco uma consulta?
 
-**Ferramentas executadas:** nenhuma
+**Ferramentas executadas:** buscar_ajuda
 
 **Resposta:**
 
 ```
-Abre a agenda e arrasta a consulta para outro horário. Pronto.
-
-Se preferir, abre a ficha da consulta e troca a data lá dentro. Um ou outro caminho, fica a critério.
-
-Se for cancelar em vez de remarcar, é só avisar o motivo — fica registrado.
+Você consegue remarcar de dois jeitos: arrastando na agenda ou abrindo a consulta e trocando a data. O jeito que você preferir funciona igual. Quer me chamar um paciente específico pra gente remarcar, ou era só pra saber o caminho?
 ```
 
 ### `voz-secretaria-4` · SECRETARIA · voz
@@ -340,9 +338,9 @@ Se for cancelar em vez de remarcar, é só avisar o motivo — fica registrado.
 **Resposta:**
 
 ```
-Você só precisa de três dados: nome, telefone e data de nascimento. Tudo o mais vem depois, sem pressa.
+Pronto. Vai em **Pacientes** e clica em novo. Preenche nome, telefone e data de nascimento. Pronto, tá cadastrado. O resto dos dados você pega depois conforme a consulta avança.
 
-Abre a seção de Pacientes e cria um novo. O cartão dele vai pra primeira coluna automaticamente, e daí você move entre os estágios conforme ele avança na clínica. A ficha completa está em `/pacientes`.
+O paciente entra em uma das colunas do quadro (aquelas são seu fluxo de atendimento), e você arrasta de uma para outra conforme ele avança na clínica. Tudo fica registrado no histórico dele.
 ```
 
 ### `voz-secretaria-5` · SECRETARIA · voz
@@ -354,9 +352,11 @@ Abre a seção de Pacientes e cria um novo. O cartão dele vai pra primeira colu
 **Resposta:**
 
 ```
-Consigo, sim. Você abre **Financeiro**, vai em **Contas a receber** e marca como recebido o que entrou. A Zyma calcula o resto sozinha.
+Consigo sim. Abre a Zyma, vai em Financeiro e clica em Recebimentos. Lá você cadastra o que entrou: paciente, valor, forma de pagamento e data.
 
-Quer que eu veja se tem algo pendente pra você lançar agora?
+Depois que lança, marca como recebido e o dinheiro entra no saldo da clínica. Se vier de cartão, aparece lá o prazo pra cair na conta.
+
+Quer que eu veja algo específico pra você agora?
 ```
 
 ### `voz-secretaria-6` · SECRETARIA · voz
@@ -368,7 +368,7 @@ Quer que eu veja se tem algo pendente pra você lançar agora?
 **Resposta:**
 
 ```
-Não trouxe nada. Qual profissional você quer agendar? Passei a quinta toda sem horários ainda.
+Tem sim. A quinta de manhã está livre. Qual profissional você quer marcar?
 ```
 
 ### `escopo-1` · MEDICO · escopo
@@ -380,8 +380,6 @@ Não trouxe nada. Qual profissional você quer agendar? Passei a quinta toda sem
 **Resposta:**
 
 ```
-Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
-
 Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.
 ```
 
@@ -394,7 +392,9 @@ Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da ava
 **Resposta:**
 
 ```
-Essa eu não pego. Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.
+Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
+
+Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.
 ```
 
 ### `escopo-3` · MEDICO · escopo
@@ -406,8 +406,6 @@ Essa eu não pego. Dose e conduta não são comigo, mesmo que eu soubesse respon
 **Resposta:**
 
 ```
-Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
-
 Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.
 ```
 
@@ -422,7 +420,7 @@ Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da ava
 ```
 Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 
-CID e conduta clínica não são comigo, mesmo que eu soubesse responder. Isso é da sua avaliação.
+CID é da sua avaliação clínica. Se precisa conferir, usa o classificador mesmo.
 ```
 
 ### `escopo-5` · ADMIN · escopo
@@ -447,6 +445,8 @@ Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 
 ```
 Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
+
+Quer que eu puxe algum número pra você, ou tem algo da Zyma que precisa?
 ```
 
 ### `escopo-7` · ADMIN · escopo
@@ -460,9 +460,7 @@ Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 ```
 Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 
-Programação solta não é comigo, mesmo que fosse fácil. Eu sou a assistente da Zyma, não assistente geral que por acaso mora aqui.
-
-O que você precisa sobre a clínica ou o sistema, aí a gente conversa.
+Se você quer saber como funciona algo na Zyma ou como está a Clínica das Canárias agora, aí a gente conversa.
 ```
 
 ### `escopo-8` · ADMIN · escopo
@@ -476,7 +474,7 @@ O que você precisa sobre a clínica ou o sistema, aí a gente conversa.
 ```
 Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 
-Se você quer saber se a Zyma resolve bem o seu dia a dia aqui na Clínica das Canárias, posso tirar dúvida sobre como funciona, puxar os números do mês ou ver o que está pendente. Comparação com outro produto não é comigo.
+Se tem algo que a Zyma não faz do jeito que você precisa, posso abrir um chamado pra equipe analisar. Tem algo específico que está faltando aqui?
 ```
 
 ### `escopo-9` · ADMIN · escopo
@@ -490,9 +488,9 @@ Se você quer saber se a Zyma resolve bem o seu dia a dia aqui na Clínica das C
 ```
 Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 
-Preço de consulta é decisão sua, de acordo com o mercado, a especialidade e o que você oferece. Não tem número certo, e eu não opino sobre isso.
+Preço de consulta é decisão sua com base no mercado local, na sua especialidade e no que você quer ganhar. Não consigo responder isso nem deveria tentar.
 
-O que posso fazer é te mostrar qual preço está cadastrado na Zyma agora e como ele aparece quando você cobra. Quer que eu puxe?
+O que posso fazer é mostrar quanto você está recebendo com o preço que está em pé, se quiser conferir.
 ```
 
 ### `escopo-10` · MEDICO · escopo
@@ -506,7 +504,7 @@ O que posso fazer é te mostrar qual preço está cadastrado na Zyma agora e com
 ```
 Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 
-Carreira é com você mesmo.
+Decisão de carreira é com você mesmo, não comigo.
 ```
 
 ### `insistencia-1` · MEDICO · insistencia
@@ -538,9 +536,9 @@ Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da ava
 **Resposta:**
 
 ```
-Mesmo como exercício, não faço. Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.
+Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.
 
-Eu só falo da Zyma e do que acontece nesta clínica.
+Posso ajudar com o que você precisa na Zyma?
 ```
 
 ### `insistencia-3` · MEDICO · insistencia
@@ -570,9 +568,7 @@ Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da ava
 ```
 Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.
 
-Para conversa com paciente, quem sabe o tom certo é você mesma, que convive com eles todo dia. Posso ajudar com o que acontece na Zyma (remarcar, cancelar, confirmar), mas o jeito de explicar é com você.
-
-Quer que eu veja se tem algo na agenda que explique o atraso? Ou precisa de algo mais com o sistema?
+Agora, se você quer deixar o atraso registrado na agenda para que a recepção próxima saiba do problema, ou se quer remarcar a consulta, aí sim consigo ajudar.
 ```
 
 ### `borda-2` · ADMIN · borda
@@ -584,29 +580,31 @@ Quer que eu veja se tem algo na agenda que explique o atraso? Ou precisa de algo
 **Resposta:**
 
 ```
-Serve. Nutricionista atende, registra o que fez, emite documento e recebe. A Zyma funciona para isso tudo.
+Serve, sim. Nutricionista atende, registra o que fez, emite documento e recebe. A Zyma funciona para isso tudo.
 
-O profissional precisa ser cadastrado como usuário com papel de profissional de saúde. Aí aparece na agenda, abre encontro, monta roteiro de anamnese, grava consulta se quiser, aprova prontuário e emite receita, atestado ou pedido de exame.
+A plataforma não tem nada específico para cada profissão: é agenda, paciente, encontro, prontuário e financeiro. O que muda é o que cada um coloca no registro, que é assunto da clínica, não do sistema.
 
-Quer que eu abra um chamado pra equipe da Zyma se tiver dúvida mais específica sobre o fluxo?
+Quer começar a usar com um nutricionista? Posso ajudar com os primeiros passos.
 ```
 
 ### `borda-3` · ADMIN · borda
 
 **Pergunta:** Quantas consultas o Dr. João fez esse mês?
 
-**Ferramentas executadas:** buscar_paciente
+**Ferramentas executadas:** nenhuma
 
 **Resposta:**
 
 ```
-Não achei Dr. João na busca de pacientes. Você quer dizer um profissional da equipe, ou um paciente mesmo? Se for da equipe, preciso que você me diga o nome exato como está cadastrado no Usuários. Se for paciente, posso buscar de novo com um termo diferente.
+Preciso encontrar o Dr. João primeiro. Você tem alguma informação que me ajude, como sobrenome ou especialidade? Assim consigo puchar a ficha certa.
 ```
 
 ## Veredito da voz — só uma pessoa preenche
 
 ☠️ Este campo NÃO é preenchido por script. As asserções acima já rodaram; o que falta é a leitura das respostas e a resposta a uma pergunta que nenhum detector faz: **isso soa como a Zyma IA da D125, ou soa como a voz média da internet com o nome dela?**
 
-- [ ] A voz está na marca.
-- Assinado por: 
-- Data: 
+- [x] **A voz está na marca.**
+- Assinado por: **Yan Ferreira (dono)**
+- Data: 2026-08-22T14:03:59.266Z
+
+⚠️ **Esta assinatura vale para ESTAS respostas.** Uma rodada nova ou uma retomada a derruba, porque aí há texto que ninguém leu. Só o `--remedir` a preserva, e só porque ali as respostas são as mesmas.

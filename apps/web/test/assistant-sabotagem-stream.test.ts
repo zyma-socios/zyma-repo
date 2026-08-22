@@ -26,6 +26,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   gravadas: [] as Array<Record<string, unknown>>,
+  bancoCaiAoGravar: false,
+  escalados: [] as string[],
   falha: "provedor" as "provedor" | "contexto" | "nenhuma",
 }));
 
@@ -92,6 +94,10 @@ vi.mock("@repo/db", () => ({
         findMany: async () => [],
         create: async (args: { data: Record<string, unknown> }) => {
           h.gravadas.push(args.data);
+          /* B404: o banco cai ao gravar a RESPOSTA (a pergunta já entrou). */
+          if (h.bancoCaiAoGravar && args.data.role === "assistant") {
+            throw new Error("banco caiu");
+          }
           return { id: `linha-${h.gravadas.length}` };
         },
       },
@@ -101,7 +107,9 @@ vi.mock("@repo/db", () => ({
 vi.mock("@/lib/assistant/registry", () => ({ buildRegistry: () => [] }));
 vi.mock("@/lib/assistant/surfaces", () => ({ resolverContexto: async () => ({ ok: false }) }));
 vi.mock("@/lib/observability", () => ({
-  captureIssue: async () => {},
+  captureIssue: async (_l: unknown, titulo: string) => {
+    h.escalados.push(titulo);
+  },
   log: { assistant: { info: () => {}, warn: () => {}, error: () => {} } },
 }));
 
@@ -127,6 +135,8 @@ const resposta = () => h.gravadas.find((g) => g.role === "assistant");
 
 beforeEach(() => {
   h.gravadas.length = 0;
+  h.escalados.length = 0;
+  h.bancoCaiAoGravar = false;
   h.falha = "provedor";
 });
 
@@ -215,5 +225,69 @@ describe("provedor cai no meio do stream (AC-4.2.6)", () => {
     expect(h.gravadas[0]!.role).toBe("user");
     expect(h.gravadas[0]!.content).toBe("como está minha agenda?");
     expect(h.gravadas[1]!.role).toBe("assistant");
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B404 — o BANCO cai ao gravar a resposta que a pessoa JÁ LEU
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * ☠️ MESMO DANO DO AC-4.2.6, OUTRA CAUSA — e por isso ele não estava coberto.
+ *
+ * O critério cobre o PROVEDOR caindo no meio: ali o texto é parcial e É
+ * persistido. Aqui o provedor entregou tudo e o BANCO caiu na hora de guardar.
+ * Sem o `try/catch`, a exceção escapava do `start()` do `ReadableStream`:
+ * `controller.close()` nunca rodava, o `fim` nunca chegava, o cliente fazia
+ * `parcial: null` e **o texto sumia da tela**. Nada persistia, a franquia já
+ * tinha sido debitada, e a exceção acontecia ANTES do `captureIssue` — invisível
+ * nas duas pontas.
+ */
+describe("o banco cai ao GRAVAR (B404)", () => {
+  beforeEach(() => {
+    /* ⚠️ `"nenhuma"` e não `null`: o provedor entrega TUDO aqui. O que cai é o
+       banco. Com o provedor falhando junto, o `captureIssue` da falha de
+       provedor dispararia e a guarda anti-vácuo do fim deste bloco não
+       conseguiria distinguir uma escalada da outra — ela pegou isso. */
+    h.falha = "nenhuma";
+    h.bancoCaiAoGravar = true;
+  });
+
+  it("☠️ o stream FECHA direito: o evento `fim` chega mesmo assim", async () => {
+    const res = await POST(pedido());
+    const evs = await eventos(res);
+    expect(evs.map((e) => e.t)).toContain("fim");
+  });
+
+  it("☠️ e ele diz que NÃO guardou — é o que a interface mostra à pessoa", async () => {
+    const evs = await eventos(await POST(pedido()));
+    const fim = evs.find((e) => e.t === "fim");
+    expect(fim?.guardada).toBe(false);
+    /* Sem linha no banco não há id: `null` em vez de um id inventado. */
+    expect(fim?.messageId).toBeNull();
+  });
+
+  it("☠️ a OPERAÇÃO enxerga — sem isto a falha só existia para quem olhava a tela", async () => {
+    await eventos(await POST(pedido()));
+    expect(h.escalados.join(" ")).toContain("NÃO foi gravada");
+  });
+
+  it("o texto que a pessoa leu foi ENTREGUE antes da queda", async () => {
+    /* A garantia que sobra quando a persistência falha: o que ela leu, leu. */
+    const evs = await eventos(await POST(pedido()));
+    expect(evs.some((e) => e.t === "texto")).toBe(true);
+  });
+
+  it("☠️ com o banco SÃO, nada disso aparece — a guarda anti-vácuo", async () => {
+    /*
+     * Sem este caso, um `fim` que sempre dissesse `guardada: false` passaria em
+     * todos os de cima, e a interface avisaria "não guardei" em toda resposta.
+     */
+    h.bancoCaiAoGravar = false;
+    const evs = await eventos(await POST(pedido()));
+    const fim = evs.find((e) => e.t === "fim");
+    expect(fim?.guardada).toBeUndefined();
+    expect(fim?.messageId).not.toBeNull();
+    expect(h.escalados).toEqual([]);
   });
 });

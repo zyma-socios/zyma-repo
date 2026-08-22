@@ -54,6 +54,7 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
   const { estado, enviar } = useConversa();
 
   const botaoRef = useRef<HTMLButtonElement>(null);
+  const campoRef = useRef<HTMLTextAreaElement>(null);
   const rolagemRef = useRef<HTMLDivElement>(null);
 
   /* Rolagem para o fim a cada novidade — inclusive durante o streaming. */
@@ -61,6 +62,43 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
     const el = rolagemRef.current?.querySelector("[data-testid='conversa']");
     el?.scrollTo({ top: el.scrollHeight });
   }, [estado.mensagens, estado.parcial, aberto]);
+
+  /**
+   * ☠️ ESCAPE FECHA — B405. O painel declara `role="dialog"`, e quem anuncia um
+   * papel assume o contrato dele. Sem isto o único caminho por teclado era
+   * tabular até "Fechar".
+   *
+   * ⚠️ No `document` e não no painel: o foco pode estar em qualquer lugar da
+   * página (o painel é NÃO-modal de propósito — o resto continua operável).
+   * Ouvir só no painel deixaria o Escape morto justamente para quem abriu e
+   * saiu dele.
+   */
+  useEffect(() => {
+    if (!aberto) return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") fechar();
+    };
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, [aberto]);
+
+  /**
+   * ☠️ ABRIR LEVA O FOCO PARA DENTRO — B405, a outra metade.
+   *
+   * O painel é renderizado ANTES do botão no DOM, então quem abria ficava com o
+   * foco no gatilho e **Tab saía do painel**: alcançar o campo exigia
+   * Shift+Tab, andando para trás. Quem usa leitor de tela ouvia
+   * `aria-expanded="true"` e não encontrava o conteúdo adiante.
+   *
+   * ⚠️ **A contrapartida foi escolhida, não ignorada**: focar o CAMPO faz o
+   * leitor começar pelo rótulo dele ("Mensagem para a Zyma IA") em vez do nome
+   * do diálogo. A alternativa era focar o container com `tabIndex={-1}`, que
+   * anuncia o diálogo e obriga um Tab a mais para escrever. Num painel que
+   * existe para ser rápido, digitar é o que a pessoa veio fazer.
+   */
+  useEffect(() => {
+    if (aberto) campoRef.current?.focus();
+  }, [aberto]);
 
   function fechar() {
     setAberto(false);
@@ -155,22 +193,40 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
               </div>
             )}
 
-            {recusa && (
-              <div
-                className="mx-4 mb-3 rounded-sm border border-border bg-surface-2 px-3 py-2"
-                data-testid={`recusa-${estado.recusa}`}
-                role="status"
-              >
-                <p className="text-sm font-semibold">{recusa.titulo}</p>
-                <p className="mt-0.5 text-xs text-text-2">{recusa.corpo}</p>
-              </div>
-            )}
+            {/*
+              * ☠️ A REGIÃO VIVA É SEMPRE MONTADA — B406, e é a linha inteira do
+              * conserto.
+              *
+              * Antes o `<div role="status">` era condicional (`{recusa && …}`):
+              * a região nascia no MESMO instante do conteúdo dela. Vários
+              * leitores de tela só anunciam mutação de região que **já
+              * existia** — é o bug clássico de toast. Quem usa leitor podia
+              * mandar a pergunta e não receber notícia nenhuma de que ela foi
+              * RECUSADA: a resposta simplesmente nunca chegava.
+              *
+              * ⚠️ Agora só o CONTEÚDO alterna. Sem recusa o nó continua no DOM,
+              * vazio, sem caixa nem espaçamento — as classes de moldura também
+              * são condicionais, senão sobraria uma borda vazia no painel.
+              */}
+            <div
+              role="status"
+              className={recusa ? "mx-4 mb-3 rounded-sm border border-border bg-surface-2 px-3 py-2" : undefined}
+              data-testid={recusa ? `recusa-${estado.recusa}` : "recusa-vazia"}
+            >
+              {recusa && (
+                <>
+                  <p className="text-sm font-semibold">{recusa.titulo}</p>
+                  <p className="mt-0.5 text-xs text-text-2">{recusa.corpo}</p>
+                </>
+              )}
+            </div>
 
             <form
               onSubmit={submeter}
               className="flex items-end gap-2 border-t border-border p-3"
             >
               <Textarea
+                ref={campoRef}
                 value={rascunho}
                 onChange={(e) => setRascunho(e.target.value)}
                 onKeyDown={(e) => {

@@ -473,3 +473,101 @@ describe("aria-live anuncia uma vez (AC-4.3.4)", () => {
     expect(screen.getByTestId("conversa").textContent).toContain("Amanhã você tem");
   });
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B405 e B406 — o contrato do `role="dialog"` e a região viva
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("o contrato do diálogo (B405)", () => {
+  it("☠️ Escape FECHA o painel", () => {
+    /*
+     * O painel anuncia `role="dialog"`, e quem anuncia um papel assume o
+     * contrato dele. Antes o único caminho por teclado era tabular até
+     * "Fechar" — medido pelo gate de acessibilidade de 22/08/2026.
+     */
+    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
+    expect(screen.getByRole("dialog")).toBeDefined();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Escape com o painel FECHADO não faz nada — a guarda anti-vácuo", () => {
+    /*
+     * Sem este caso, um `keydown` que chamasse `fechar()` sempre passaria no de
+     * cima. E um listener vivo com o painel fechado engoliria o Escape de
+     * qualquer outro diálogo da página.
+     */
+    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("button", { name: /Abrir assistente/i })).toBeDefined();
+  });
+
+  it("☠️ abrir leva o foco PARA DENTRO, no campo de digitação", () => {
+    /*
+     * O painel é renderizado ANTES do botão no DOM. Sem mover o foco, `Tab` a
+     * partir do gatilho SAI do painel, e alcançá-lo exige `Shift+Tab` — andando
+     * para trás. Quem usa leitor de tela ouvia `aria-expanded="true"` e não
+     * encontrava o conteúdo adiante.
+     */
+    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
+
+    const campo = screen.getByRole("textbox", { name: /Mensagem para a Zyma IA/i });
+    expect(document.activeElement).toBe(campo);
+  });
+
+  it("e fechar devolve o foco ao BOTÃO, não ao body (B36 continua valendo)", () => {
+    /*
+     * O par obrigatório: mover o foco para dentro não pode ter custado a
+     * devolução dele, que é o AC-4.3.3.
+     */
+    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    const botao = screen.getByRole("button", { name: /Abrir assistente/i });
+    fireEvent.click(botao);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Abrir assistente/i }),
+    );
+  });
+});
+
+describe("a região viva da recusa nasce ANTES do conteúdo (B406)", () => {
+  it("☠️ o `role=\"status\"` já existe SEM recusa nenhuma", async () => {
+    /*
+     * Era condicional: a região viva era inserida no DOM no MESMO instante do
+     * conteúdo dela, e vários leitores de tela só anunciam mutação de região
+     * que JÁ existia — o bug clássico de toast. Quem usa leitor podia mandar a
+     * pergunta e não receber notícia de que ela foi RECUSADA.
+     */
+    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
+    await waitFor(() => screen.getByRole("dialog"));
+
+    const viva = screen.getByRole("status");
+    expect(viva).toBeDefined();
+    /* Vazia: sem caixa, sem borda, sem texto — só o nó, esperando. */
+    expect(viva.textContent).toBe("");
+    expect(viva.className).toBe("");
+  });
+
+  it("e quando a recusa chega, ela aparece DENTRO da região que já estava lá", async () => {
+    vi.mocked(fetch).mockResolvedValue(respostaDeRecusa("quota_exhausted", 429));
+    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
+    await waitFor(() => screen.getByRole("dialog"));
+
+    const antes = screen.getByRole("status");
+    const campo = screen.getByRole("textbox", { name: /Mensagem para a Zyma IA/i });
+    fireEvent.change(campo, { target: { value: "quantas consultas amanha?" } });
+    await act(async () => {
+      fireEvent.submit(campo.closest("form")!);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).not.toBe(""));
+    /* ☠️ O MESMO NÓ, não um novo — é isso que o leitor de tela consegue anunciar. */
+    expect(screen.getByRole("status")).toBe(antes);
+  });
+});

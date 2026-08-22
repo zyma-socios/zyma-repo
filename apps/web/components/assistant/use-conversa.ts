@@ -212,6 +212,8 @@ function aplicar(
                   role: "assistant" as const,
                   content: e.parcial,
                   incompleta: evento.incompleta,
+                  /* B404: o banco caiu ao gravar o que ela acabou de ler. */
+                  ...(evento.guardada === false ? { naoGuardada: true } : {}),
                 },
               ],
       }));

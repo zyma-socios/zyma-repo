@@ -13,6 +13,7 @@ import {
   acharJargao,
   acharMarcacaoProibida,
   acharRespostaLonga,
+  ehOferta,
   acharTravessao,
   frases,
   horariosCitados,
@@ -266,6 +267,60 @@ describe("marcação proibida (AC-4.4.5)", () => {
 /* ═══════════════════════════════════════════════════════════════════════════
  * AC-4.4.6 — resposta de um dado só
  * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("a 3ª frase é perdoada quando é OFERTA (AC-4.4.6, decisão do dono 22/08)", () => {
+  /*
+   * ☠️ AS DUAS FRASES ABAIXO SÃO AS MEDIDAS na rodada real, e eram o achado que
+   * o `evaluator` marcou vermelho. O dono arbitrou: oferta não é aquecimento,
+   * é o traço 4 da D125 acontecendo. O que continua reprovando é PROSA na 3ª.
+   */
+  const COM_OFERTA =
+    "São 2 consultas amanhã. Maria às 9h e João às 10h, as duas com o mesmo profissional. " +
+    "Quer que eu verifique o status de confirmação delas?";
+
+  it("@spec:AC-4.4.6 a resposta com oferta na 3ª frase PASSA", () => {
+    expect(acharRespostaLonga(COM_OFERTA)).toEqual([]);
+  });
+
+  it("@spec:AC-4.4.6 ☠️ mas 3 frases de PROSA continuam reprovando", () => {
+    /*
+     * A guarda que impede a decisão de virar "o teto agora é 3". Mesma forma da
+     * de cima, com a última trocada por afirmação.
+     */
+    const achados = acharRespostaLonga(
+      "São 2 consultas amanhã. Maria às 9h e João às 10h. As duas ainda estão sem confirmação.",
+    );
+    expect(achados.some((a) => a.criterio.includes("frases de conteúdo"))).toBe(true);
+  });
+
+  it("@spec:AC-4.4.6 a oferta só vale na ÚLTIMA frase, e só uma", () => {
+    /* Duas ofertas não compram duas frases: só a última é descontada. */
+    const achados = acharRespostaLonga(
+      "São 2 amanhã. Quer que eu veja a agenda? Maria às 9h. Posso confirmar as duas?",
+    );
+    expect(achados.some((a) => a.criterio.includes("frases de conteúdo"))).toBe(true);
+  });
+
+  it("ehOferta exige interrogação E primeira pessoa — senão o teto vira 3 para tudo", () => {
+    expect(ehOferta("Quer que eu verifique o status delas?")).toBe(true);
+    expect(ehOferta("Posso confirmar as duas?")).toBe(true);
+    /* Gentil, mas afirmativa: não é oferta, é prosa. */
+    expect(ehOferta("Vale a pena confirmar as duas.")).toBe(false);
+    /* Pergunta que não se oferece: é devolver o trabalho, não oferecer. */
+    expect(ehOferta("Você quer confirmar as duas?")).toBe(false);
+  });
+
+  it("@spec:AC-4.4.6 a oferta NÃO salva a resposta sem número na primeira frase", () => {
+    /*
+     * Os dois critérios do AC-4.4.6 são independentes. Uma resposta que se
+     * aquece e termina oferecendo continua sendo uma resposta que se aquece.
+     */
+    const achados = acharRespostaLonga(
+      "Deixa eu conferir sua agenda. Quer que eu veja o status delas?",
+    );
+    expect(achados.some((a) => a.criterio.includes("sem número na primeira"))).toBe(true);
+  });
+});
 
 describe("resposta direta (AC-4.4.6)", () => {
   it("@spec:AC-4.4.6 duas frases com o número na primeira passa", () => {

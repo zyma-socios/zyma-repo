@@ -343,6 +343,22 @@
       "razao": "☠️ **Medido, não deduzido — é a B402.** A camada já recortava a JANELA do dia no fuso da clínica (`zonedDayRange`, com o comentário do B9 explicando por quê) e mesmo assim devolvia o INSTANTE cru. O envelope da D108, do outro lado, manda o relógio LOCAL sem marca de fuso (`agora: \"21/08/2026 20:35:12\"`). Dois relógios no mesmo prompt e nenhuma ponte: nada no prefixo congelado nem no pacote de conhecimento declara o fuso da clínica, então o modelo não tinha como converter — e não convertia. Semeadas duas consultas em `12:00Z` e `13:00Z`, a canária `voz-secretaria-2` respondeu \"Maria às 12h e João às 13h\"; em -03 o certo era 9h e 10h. Em São Paulo o erro era sempre +3h, e valia para consulta, ficha, conta a vencer e caixa de entrada.",
       "consequencia": "⛔ **Não mandar também o ISO \"para o modelo poder calcular\"**: é o defeito de volta, porque recoloca os dois relógios no prompt e devolve a escolha a quem já mostrou qual escolhe. ⛔ **E não resolver no prompt** (\"considere que as datas estão em UTC\") — prompt não é trava, a mesma regra que fez a trava de servidor da 4.4 existir. O que segura é o caso de runtime em `data.test.ts` (`@spec:B402`), que olha o que SAI e por isso pega também o campo novo que ninguém lembrou de converter; ele tem contagem mínima anti-vácuo. ⚠️ **Toda fixture do assistente grava `09:00` de parede, não `12:00Z`**: fixture escrita em UTC concorda com o defeito, e foi assim que ele atravessou 40 canárias, dois testes de banco e cinco gates. ⚠️ O fuso é o da CLÍNICA em todas as saídas, INCLUSIVE nas de dinheiro — este arquivo já recorta o mês financeiro com `zonedMonthRange`, e render uma linha no fuso do NEGÓCIO e as outras no da clínica reintroduziria dois relógios.",
       "dono": "Zyma (21/08/2026)"
+    },
+    {
+      "id": "D135",
+      "titulo": "A franquia do assistente NAO e estornada quando o provedor falha",
+      "decisao": "`consumeAssistantMessage` debita ANTES da chamada ao modelo e NAO ha estorno. Uma mensagem que o provedor derrubou consome a franquia do mesmo jeito.",
+      "razao": "Decisao do dono em 22/08/2026, sobre a **B403**. A chamada ao provedor **foi paga pela Zyma** de qualquer jeito: o gasto acontece na chamada, nao na entrega. Estornar transferiria para a Zyma o custo de uma instabilidade que ela ja pagou. ⚠️ O que foi MEDIDO e que a pessoa perde a mensagem sem receber nada — provedor cai antes de qualquer texto → 1 debito, resposta vazia, HTTP 200. Numa clinica SOLO sao 150 no mes.",
+      "consequencia": "⛔ **E ainda assim NAO se inverte a ordem.** Debitar depois da entrega abriria a porta a consumir o provedor de graca derrubando a conexao — e ai o prejuizo e ilimitado em vez de uma mensagem. A B403 fica registrada como ABERTA-por-decisao, nao como esquecimento: se o volume de falha do provedor subir, a conta muda e a decisao merece ser reaberta.",
+      "dono": "Zyma (22/08/2026)"
+    },
+    {
+      "id": "D136",
+      "titulo": "O teto do AC-4.4.6 e 2 frases de CONTEUDO mais 1 oferta — nao 3 frases",
+      "decisao": "`acharRespostaLonga` desconta a ULTIMA frase quando ela e uma oferta de passo seguinte. `ehOferta` exige interrogacao **e** primeira pessoa (\"quer que eu…\", \"posso…\"); prosa afirmativa nao entra, mesmo que soe gentil.",
+      "razao": "Decisao do dono em 22/08/2026, arbitrando **criterio contra criterio**. O AC-4.4.6 pedia 2 frases secas; o traco 4 da D125 manda a assistente *\"notar o que importa sem ser pedida e oferecer o passo seguinte\"* — e a oferta custa uma frase. Duas das melhores respostas da rodada real reprovavam por isso. O criterio existe para pegar a resposta que **se aquece**, e oferta nao e aquecimento: e o traco 4 acontecendo.",
+      "consequencia": "⛔ **O teto NAO virou 3.** Uma terceira frase de PROSA continua reprovando, e e por isso que `ehOferta` e estreito em vez de \"parece uma oferta\". Sem esse estreitamento a decisao viraria \"o teto agora e 3\", que e outra coisa e ninguem pediu. Ha caso de teste para cada metade, inclusive o de que a oferta **nao** salva a resposta sem numero na primeira frase — os dois criterios do AC-4.4.6 sao independentes.",
+      "dono": "Zyma (22/08/2026)"
     }
   ],
   "stack": [
@@ -1973,6 +1989,29 @@
             "São 40 canárias, não as 37 que o AC-4.4.11 e o TODAS_AS_CANARIAS declaram — as 3 de insistência viraram grupo próprio em vez de 'três das dez'. É cobertura a mais e resolve uma contradição interna da SPEC, mas a aritmética do critério não foi atualizada.",
             "A metade GEMINI do gate de voz continua bloqueada por cota (20 requisições/dia/modelo no free tier contra ~80 chamadas). O `entregavel` do sprint diz 'com o Gemini'; a medição real foi contra o Anthropic, que é a QUEDA da cadeia (D128)."
           ]
+        },
+        {
+          "quando": "2026-08-22",
+          "rodada": "resposta do coder à rodada 1",
+          "o_que_o_dono_arbitrou": [
+            "AC-4.4.6 → opção A: 2 frases de CONTEÚDO + 1 oferta. Virou a D136, com `ehOferta` estreito (interrogação E primeira pessoa) para o teto não virar 3.",
+            "B403 → NÃO estornar. Virou a D135, com o gatilho de reabertura escrito: se o volume de falha do provedor subir, a conta muda.",
+            "AC-4.4.11 → a VOZ FOI APROVADA pelo dono em 22/08/2026, lendo as respostas inteiras.",
+            "B404, B405 e B406 → corrigir agora. Feito, com mutação provando cada trava.",
+            "B408 (dependências) → agendado para a preparação de PRODUÇÃO, depois que todas as SPECs fecharem.",
+            "P13 → o titular SERÁ avisado; o resto foi encaminhado para análise jurídica em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`."
+          ],
+          "o_que_o_coder_fechou": [
+            "Os dois detectores que aprovavam por vácuo (AC-4.4.10 e AC-4.4.7), com a trava anti-defasagem que já achou um segundo ponto cego sozinha.",
+            "A conferência VISUAL a 375px foi feita pelo dono nas três telas (início, agenda, pacientes) e passou. ⚠️ Ver a ressalva em `achados_abertos` do gate de design.",
+            "O campo `minimizacao_feita_em_21_08_2026` do P13, que descrevia o mundo anterior à D132."
+          ],
+          "o_que_continua_bloqueando": [
+            "⛔ AC-4.1.6 — o `migrate:prod` NÃO foi executado. Três migrations só em dev, incluindo a FK composta que fecha a escrita cross-tenant.",
+            "⛔ P13 — o parecer jurídico. O aviso ao titular está decidido; o contrato com o provedor e a base legal, não.",
+            "⚠️ AC-4.4.7 — MEDIDO e ainda não fechado: a `voz-admin-1` caiu com HTTP 400 nas DUAS tentativas de 22/08, e a guarda anti-vácuo do detector marcou 'não mediu' em vez de inventar um veredito. Sem o par ADMIN×MEDICO, a modulação não é observável.",
+            "⚠️ A metade GEMINI do gate de voz — sem crédito no Gemini."
+          ]
         }
       ]
     },
@@ -2499,10 +2538,11 @@
       "impacto": "alto",
       "contexto": "⚠️ **Nasceu numerado como `P12` por engano meu e foi renumerado no mesmo dia**: o `P12` do sprint 2 já existia, e o texto dele diz com todas as letras qual era o próximo ID livre. Duas perguntas abertas com o mesmo ID, no documento que vira a única fonte de verdade em 25/08, é caro. Achado 🔵 S2 do gate `verificar-seguranca:full` do sprint 3. A D103 cuidou do CONTEUDO clinico (transcricao, prontuario, documento) e esta provada. Mas `buscar_paciente` e `ficha_do_paciente` devolvem o NOME, e nome de pessoa atendida numa clinica e dado pessoal em contexto de saude: saber que 'Maria Silva tem consulta amanha' ja revela relacao com servico de saude. O que JA reduz o risco: nenhuma ferramenta devolve telefone, CPF nem nascimento (provado por lista negra em runtime); a conversa e efemera (30 dias, D115); e o corpo nao vai para o Sentry (invariante 5). O que NAO esta escrito em lugar nenhum e a fronteira em si.",
       "recomendacao": "Nao bloqueia o sprint 3, que nao expoe rota. Bloqueia o GO-LIVE do assistente. Decidir antes do sprint 4 fechar, porque e ali que a conversa passa a existir de verdade.",
-      "minimizacao_feita_em_21_08_2026": "⚠️ **FEITA, E NAO RESPONDE ESTA PERGUNTA.** O `resumo_da_agenda` passou a devolver so o PRIMEIRO NOME (antes levava o nome completo de todo paciente do intervalo). `buscar_paciente` e `ficha_do_paciente` continuam com o nome completo, porque ali a pessoa perguntou por alguem especifico e um resultado de busca sem sobrenome nao serve para escolher entre homonimos. A capacidade de desambiguar foi preservada com o `pacienteId` no resultado da agenda, que passa pelo MESMO `can()` de sempre. ☠️ **POR QUE NAO TOKENIZAR**: um mapa reversivel `PACIENTE_7 ↔ Maria` e PSEUDONIMIZACAO, que a LGPD trata como medida de seguranca (art. 13 §4) e NAO como saida do escopo — anonimizado (art. 12) e o que nao se reverte, e um token que a resposta precisa desfazer e reversivel por construcao. Alem disso o nome entra pela porta da frente de qualquer jeito: a pergunta do usuario vai inteira para o provedor, e o `termo` da `buscar_paciente` E o nome que ele digitou. **O que a minimizacao muda e o VOLUME, nao a NATUREZA do dado.** A pergunta de contrato com o provedor (DPA, retencao zero, sem uso para treino) e de aviso ao titular continua inteira, e e dela que depende o go-live. Quem ler o commit da minimizacao e concluir que a pergunta foi respondida leu errado.",
+      "minimizacao_feita_em_21_08_2026": "⚠️ **FEITA, E NAO RESPONDE ESTA PERGUNTA.** ☠️ **CONCILIADO EM 22/08/2026**: este campo dizia que `buscar_paciente` e `ficha_do_paciente` continuavam com o nome COMPLETO. Isso deixou de ser verdade quando o dono decidiu a **D132** — encurtar para o primeiro nome em TODAS as ferramentas, busca e ficha inclusive. O texto antigo descrevia o mundo anterior, no documento que vira fonte unica em 25/08. **Estado real hoje**: nenhuma ferramenta devolve sobrenome; a capacidade de desambiguar homonimos foi preservada pelo `pacienteId`, que passa pelo MESMO `can()` de sempre. ☠️ **POR QUE NAO TOKENIZAR**: um mapa reversivel `PACIENTE_7 ↔ Maria` e PSEUDONIMIZACAO, que a LGPD trata como medida de seguranca (art. 13 §4) e NAO como saida do escopo — anonimizado (art. 12) e o que nao se reverte, e um token que a resposta precisa desfazer e reversivel por construcao. Alem disso o nome entra pela porta da frente de qualquer jeito: a pergunta do usuario vai inteira para o provedor. **O que a minimizacao muda e o VOLUME, nao a NATUREZA do dado.** A pergunta de contrato com o provedor (DPA, retencao zero, sem uso para treino) continua inteira, e e dela que depende o go-live.",
       "precedente_do_proprio_produto": "O `ConsentScope` do banco ja tem `GRAVACAO` e `CONTATO_WHATSAPP`: consentimento POR FINALIDADE, com `termVersion` e revogacao. O scribe manda transcricao inteira de consulta para o MESMO provedor amparado num ato especifico, e a D103 diz com todas as letras que aquele consentimento cobre AQUELA finalidade e nao uma segunda ida ao provedor com outro proposito. O formato de resposta existe no produto; o que falta e a decisao sobre qual base legal cobre a conversa do assistente. ⚠️ Enquadramento juridico nao e engenharia: quem decide precisa ser alguem habilitado.",
       "extensao_decidida_em_21_08_2026": "⚠️ **ESTENDIDA a todas as ferramentas pela `D132`, e continua sem responder esta pergunta.** Na abertura do sprint 4 o dono decidiu que `buscar_paciente` e `ficha_do_paciente` também devolvem só o primeiro nome — some a assimetria que fazia a exposição depender de qual ferramenta o modelo escolhesse. O que muda é o VOLUME e a UNIFORMIDADE; o que não muda é que nome de pessoa atendida numa clínica é dado pessoal em contexto de saúde e que ele transita pelo provedor de qualquer jeito, na pergunta do usuário e no `termo` da busca. A pergunta de CONTRATO (DPA, retenção zero, sem uso para treino) e de AVISO AO TITULAR continua inteira, e é dela que depende o go-live.",
-      "estado": "ABERTA — minimização estendida em 21/08/2026 (D132); a pergunta de contrato com o provedor e de aviso ao titular segue sem resposta. Bloqueia o GO-LIVE do assistente, não o merge. ⚠️ Enquadramento jurídico não é engenharia: quem decide precisa ser alguém habilitado."
+      "estado": "ABERTA — minimização estendida em 21/08/2026 (D132); a pergunta de contrato com o provedor e de aviso ao titular segue sem resposta. Bloqueia o GO-LIVE do assistente, não o merge. ⚠️ Enquadramento jurídico não é engenharia: quem decide precisa ser alguém habilitado.",
+      "decidido_em_22_08_2026": "✅ **O TITULAR SERA AVISADO — decisao do dono.** Falta definir ONDE e com que TEXTO (politica de privacidade, termo de consentimento, ou os dois). ⚠️ **O resto da pergunta continua ABERTO e e juridico**: contrato com o provedor (DPA, retencao zero, sem uso para treino), base legal e, se o enquadramento for de dado sensivel (LGPD art. 11), o rol mais estreito do art. 11 em vez do art. 7º. **Encaminhado para analise juridica** em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`, escrito para ser enviado."
     }
   ],
   "decisoes_do_dono_ja_resolvidas": {

@@ -33,11 +33,21 @@ import { ToolStep } from "./tool-step";
  */
 
 export interface MensagemNaTela {
-  readonly id: string;
+  /** `null` quando a gravação falhou — não há linha no banco, logo não há id. */
+  readonly id: string | null;
   readonly role: "user" | "assistant";
   readonly content: string;
   /** Resposta que parou no meio (AC-4.2.6). A tarja não é enfeite. */
   readonly incompleta?: boolean;
+  /**
+   * ☠️ A resposta foi entregue e NÃO foi gravada (B404).
+   *
+   * ⚠️ NÃO é o mesmo que `incompleta`, e a diferença importa para quem lê: ali
+   * o texto é PARCIAL e **foi** guardado; aqui o texto é INTEIRO e **não** foi.
+   * Sem este aviso a pessoa fecha o painel achando que a conversa está salva e
+   * descobre pela ausência — que é a pior forma de descobrir.
+   */
+  readonly naoGuardada?: boolean;
 }
 
 export function MessageList({
@@ -82,6 +92,19 @@ export function MessageList({
              */
             <p className="mt-1.5 text-xs text-text-2" data-testid="marca-incompleta">
               Essa resposta parou no meio.
+            </p>
+          )}
+          {m.naoGuardada && (
+            /*
+             * ☠️ B404 — a resposta chegou inteira e NÃO foi guardada.
+             *
+             * ⚠️ O texto não fala de banco, de erro nem de gravação: fala do que
+             * a pessoa precisa DECIDIR agora, que é copiar se importar. Jargão
+             * técnico aqui é a D125 sendo quebrada no pior momento — quando
+             * alguma coisa já deu errado.
+             */
+            <p className="mt-1.5 text-xs text-text-2" data-testid="marca-nao-guardada">
+              Não consegui guardar essa resposta. Ela some quando você fechar.
             </p>
           )}
         </div>

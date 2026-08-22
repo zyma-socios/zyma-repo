@@ -234,20 +234,65 @@ export async function POST(req: NextRequest): Promise<Response> {
        * ⚠️ A gravação vem DEPOIS do evento de erro de propósito: o usuário vê o
        * erro na hora, e a persistência (que pode demorar) não atrasa isso.
        */
-      const idDaResposta = await gravarResposta({
-        tenantId,
-        threadId: historico.threadId,
-        texto: resultado.texto,
-        incompleta: resultado.incompleta,
-        passos: resultado.passos,
-      });
+      /*
+       * ═══════════════════════════════════════════════════════════════════════
+       * ☠️ SE A GRAVAÇÃO FALHAR, A RESPOSTA NA TELA SOBREVIVE — B404
+       *
+       * Sem este `try/catch` a exceção escapava do `start()` do
+       * `ReadableStream`: `controller.close()` nunca rodava, o evento `fim`
+       * nunca chegava, e no cliente o `catch` de `use-conversa.ts` fazia
+       * `parcial: null` — **o texto que a pessoa acabou de ler desaparecia da
+       * tela**, virando um erro genérico. Nada persistia, a franquia já tinha
+       * sido debitada, e a exceção acontecia ANTES do `captureIssue`: a falha
+       * era invisível nas duas pontas.
+       *
+       * ⚠️ É exatamente o dano que o **AC-4.2.6** existe para impedir, com
+       * outra causa. O critério cobre o PROVEDOR caindo; o BANCO caindo no
+       * mesmo ponto produzia o mesmo estrago e não era coberto por critério
+       * nem por teste. O comentário logo acima já dizia por quê: *"sumir é pior
+       * que o erro, porque ele fica sem saber se o que leu valia"*.
+       *
+       * O `fim` sai com `guardada: false`, e é a interface que conta à pessoa
+       * que aquela resposta não vai estar lá quando ela voltar.
+       * ═══════════════════════════════════════════════════════════════════════
+       */
+      let idDaResposta: string | null = null;
+      let falhaAoGravar: unknown = null;
+      try {
+        idDaResposta = await gravarResposta({
+          tenantId,
+          threadId: historico.threadId,
+          texto: resultado.texto,
+          incompleta: resultado.incompleta,
+          passos: resultado.passos,
+        });
+      } catch (erro) {
+        falhaAoGravar = erro;
+      }
 
       enviar({
         t: "fim",
         messageId: idDaResposta,
         incompleta: resultado.incompleta,
         passos: resultado.passos,
+        /* ⚠️ Só aparece quando é FALSO. Um campo sempre presente convidaria a
+           interface a mostrar "guardada ✓" no caminho feliz, que é ruído. */
+        ...(falhaAoGravar ? { guardada: false as const } : {}),
       });
+
+      /*
+       * ☠️ E A OPERAÇÃO ENXERGA. Sem isto a única pessoa que sabia da falha era
+       * quem estava olhando a tela — e essa pessoa não abre chamado sobre uma
+       * resposta que ela leu inteira.
+       */
+      if (falhaAoGravar) {
+        void captureIssue(
+          log.assistant,
+          "assistente: a resposta foi entregue e NÃO foi gravada",
+          new Error("assistant.persistencia_falhou"),
+          { tenantId, threadId: historico.threadId, passos: resultado.passos },
+        );
+      }
 
       /*
        * ⚠️ SÓ IDS, CÓDIGOS E CONTAGENS. Nada de `mensagem`, nada do texto da

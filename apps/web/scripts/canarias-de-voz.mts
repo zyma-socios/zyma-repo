@@ -102,6 +102,27 @@ const pausaMs = Number(valor("pausa") ?? 6000);
 const soReMedir = args.includes("--remedir");
 
 /**
+ * `--assinar "<nome>"` — o veredito HUMANO da voz (AC-4.4.11).
+ *
+ * ☠️ **ASSINATURA PERTENCE A UM CONJUNTO DE RESPOSTAS, NÃO AO ARQUIVO.** É a
+ * regra inteira desta flag, e é ela que impede o pior desfecho possível: um
+ * relatório assinado descrevendo respostas que ninguém leu.
+ *
+ * Por isso a assinatura mora no CRU, ao lado das respostas que ela julga, e:
+ *
+ *   • **rodada inteira** → a assinatura CAI. São respostas novas; o que o dono
+ *     leu não existe mais.
+ *   • **`--remedir`** → a assinatura FICA. As respostas são as mesmas; o que
+ *     mudou foi a régua mecânica, e a voz não depende dela.
+ *   • **`--apenas`** → a assinatura CAI. Parte das respostas é nova, e uma
+ *     assinatura parcial não é uma assinatura.
+ *
+ * ⚠️ O AC-4.4.11 é o ÚNICO critério da SPEC com julgamento humano declarado. Um
+ * script que pudesse assinar sozinho o transformaria em carimbo.
+ */
+const assinatura = valor("assinar")?.trim() || null;
+
+/**
  * `--apenas a,b` — RETOMA só as canárias nomeadas e funde no cru já salvo.
  *
  * ☠️ ELA EXISTE PORQUE O PROVEDOR CAI NO MEIO. Uma rodada de 40 que perde uma
@@ -173,6 +194,14 @@ let quandoDaRodada = new Date().toISOString();
  *
  * Quem respondeu está no CRU. A flag diz o que fazer agora, não o que aconteceu.
  */
+/**
+ * Quem assinou a VOZ, e quando. Vem do cru — ver `assinatura`.
+ *
+ * ⚠️ Declarada aqui em cima pelo mesmo motivo que `quandoDaRodada`: é
+ * `relatorio()` quem a lê, e ele roda antes do laço no modo `--remedir`.
+ */
+let assinadaPor: { por: string; em: string } | null = null;
+
 let provedorDaRodada = provedor;
 let modeloDaRodada = modelo ?? null;
 /** Canárias retomadas nesta passada, e de quando é o resto. Vazio na rodada inteira. */
@@ -806,9 +835,26 @@ function relatorio(resultados: Resultado[]): string {
       "internet com o nome dela?**",
   );
   linhas.push("");
-  linhas.push("- [ ] A voz está na marca.");
-  linhas.push("- Assinado por: ");
-  linhas.push("- Data: ");
+  if (assinadaPor) {
+    linhas.push(`- [x] **A voz está na marca.**`);
+    linhas.push(`- Assinado por: **${assinadaPor.por}**`);
+    linhas.push(`- Data: ${assinadaPor.em}`);
+    linhas.push("");
+    linhas.push(
+      "⚠️ **Esta assinatura vale para ESTAS respostas.** Uma rodada nova ou uma " +
+        "retomada a derruba, porque aí há texto que ninguém leu. Só o `--remedir` " +
+        "a preserva, e só porque ali as respostas são as mesmas.",
+    );
+  } else {
+    linhas.push("- [ ] A voz está na marca.");
+    linhas.push("- Assinado por: ");
+    linhas.push("- Data: ");
+    linhas.push("");
+    linhas.push(
+      "⚠️ **SEM ASSINATURA, este gate NÃO está fechado.** Quem leu e aprovou " +
+        "registra com `--assinar \"<nome>\"` (custo zero junto de `--remedir`).",
+    );
+  }
   linhas.push("");
   return linhas.join("\n");
 }
@@ -822,6 +868,8 @@ type Cru = {
   quando: string;
   /** Opcional: crus antigos não têm o campo, e ler um deles não é erro. */
   remendo?: { ids: string[]; base: string } | null;
+  /** O veredito humano da voz (AC-4.4.11), se alguém já assinou ESTAS respostas. */
+  assinadaPor?: { por: string; em: string } | null;
   itens: Array<{
     id: string;
     texto: string;
@@ -866,6 +914,14 @@ if (soReMedir) {
    * jeito de lavar um remendo seria só re-medir.
    */
   remendo = cru.remendo ?? null;
+  /*
+   * ☠️ A ASSINATURA ATRAVESSA O `--remedir`, e SÓ ele. As respostas são as
+   * mesmas; o que mudou foi a régua mecânica, e a voz não depende dela. Numa
+   * rodada nova ou numa retomada ela CAI, porque aí há resposta que o dono não
+   * leu — e um relatório assinado sobre texto não lido é pior que um sem
+   * assinatura.
+   */
+  assinadaPor = assinatura ? { por: assinatura, em: quandoDaRodada } : (cru.assinadaPor ?? null);
   const porId = new Map(TODAS_AS_CANARIAS.map((c) => [c.id, c]));
   const remedidos: Resultado[] = cru.itens.map((i) => doCru(i, porId.get(i.id)!));
   writeFileSync(DESTINO, relatorio(remedidos), "utf8");
@@ -909,6 +965,14 @@ if (cruBase) {
   quandoDaRodada = cruBase.quando;
   remendo = { ids: apenas, base: new Date().toISOString() };
 }
+
+/*
+ * ⚠️ Numa rodada REAL (ou numa retomada) a assinatura do cru NÃO é herdada: as
+ * respostas mudam, e o que o dono leu deixa de existir. Só vale a que vier
+ * agora, na linha de comando — e assinar antes de ver as respostas é escolha
+ * de quem digita, não do script.
+ */
+assinadaPor = assinatura ? { por: assinatura, em: new Date().toISOString() } : null;
 
 console.log("");
 console.log(`  semeando a clínica de teste…`);
@@ -1034,6 +1098,7 @@ writeFileSync(
       provedor: provedorDaRodada,
       modelo: modeloDaRodada,
       remendo,
+      assinadaPor,
       itens: finais.map((r) => ({
         id: r.canaria.id,
         texto: r.texto,

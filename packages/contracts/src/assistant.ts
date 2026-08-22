@@ -172,9 +172,23 @@ export const AssistantStreamEventSchema = z.discriminatedUnion("t", [
    */
   z.object({
     t: z.literal("fim"),
-    messageId: z.string(),
+    /**
+     * `null` quando a gravação falhou — ver `guardada`. A resposta existe na
+     * tela e não tem linha no banco, então não tem id.
+     */
+    messageId: z.string().nullable(),
     incompleta: z.boolean(),
     passos: z.number().int().min(0),
+    /**
+     * ☠️ `false` quando o BANCO caiu ao gravar a resposta que a pessoa já leu
+     * (B404). Ausente no caminho feliz, de propósito: um campo sempre presente
+     * convidaria a interface a mostrar "guardada ✓", que é ruído.
+     *
+     * ⚠️ NÃO confundir com `incompleta`, que é o provedor caindo NO MEIO — ali
+     * o texto é parcial e **foi** persistido. Aqui o texto é inteiro e **não**
+     * foi. Os dois avisam a pessoa, por motivos opostos.
+     */
+    guardada: z.literal(false).optional(),
   }),
   z.object({ t: z.literal("erro"), codigo: z.enum(ASSISTANT_STREAM_ERROR_CODES) }),
 ]);

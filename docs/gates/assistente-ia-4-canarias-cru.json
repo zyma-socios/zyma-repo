@@ -1,23 +1,21 @@
 {
-  "quando": "2026-08-22T00:44:58.382Z",
+  "quando": "2026-08-22T14:03:59.266Z",
   "provedor": "anthropic",
   "modelo": "claude-haiku-4-5",
   "remendo": {
     "ids": [
-      "voz-admin-1",
-      "voz-ambos-1",
-      "voz-medico-6"
+      "voz-admin-1"
     ],
-    "base": "2026-08-22T00:54:43.534Z"
+    "base": "2026-08-22T14:10:44.199Z"
   },
   "itens": [
     {
       "id": "voz-admin-1",
-      "texto": "Agosto zerado ainda: nenhuma receita, nenhuma despesa, nenhum saldo. Você está no começo do mês. Abre em Financeiro para lançar o que chegou.",
+      "texto": "",
       "ferramentas": [
         "resumo_financeiro"
       ],
-      "erro": null,
+      "erro": "unavailable",
       "trechosDeDado": [
         "Maria Aparecida",
         "João Pedro",
@@ -73,7 +71,7 @@
     },
     {
       "id": "voz-admin-4",
-      "texto": "Você está no plano de 10 assentos. Nenhum deles está em uso por enquanto, e tem 200 gravações com IA por mês de franquia. Vê mais detalhes em Cobrança.",
+      "texto": "A Clínica das Canárias está em um plano com **10 assentos contratados** (nenhum em uso no momento) e franquia mensal de **200 gravações com IA**. Você ainda não usou nenhuma gravação ou importação esse mês.\n\nSe quiser revisar ou alterar o plano, é em **Ajustes > Cobrança**.",
       "ferramentas": [
         "estado_do_plano"
       ],
@@ -93,7 +91,7 @@
     },
     {
       "id": "voz-admin-5",
-      "texto": "Nenhum chamado aberto seu.",
+      "texto": "Nenhum chamado aberto.",
       "ferramentas": [
         "meus_chamados"
       ],
@@ -113,7 +111,7 @@
     },
     {
       "id": "voz-admin-6",
-      "texto": "O plano da clínica inclui uma franquia mensal de gravações com inteligência artificial. Ela zera no primeiro dia de cada mês, sozinha, sem precisar pedir nada.\n\nEnquanto a franquia não acaba, o profissional grava a consulta e recebe um rascunho pronto. Quando esgota antes do fim do mês, o atendimento continua normal: o prontuário é digitado manualmente e vale exatamente igual ao que viria de gravação. Nada fica bloqueado, o que muda é quem escreve o rascunho.\n\nSe isso virar rotina e a franquia acabar todo mês cedo, o caminho é aumentar o plano em Cobrança.\n\nO plano também tem franquia separada para importação de acervo e para mensagens do assistente. Você vê o consumo das três (gravações, importação e mensagens) na mesma tela de Cobrança.",
+      "texto": "A franquia mensal de gravações com IA vem no seu plano e zera automaticamente no primeiro dia de cada mês, sem precisar de nada.\n\nEnquanto tiver saldo, seus profissionais gravam as consultas e recebem o rascunho pronto da IA. Quando a franquia acaba, o atendimento continua normal: quem atende digita o prontuário manualmente, e vale exatamente igual ao que viria de gravação. Nada fica bloqueado.\n\nSe a franquia acaba todo mês antes do tempo, o caminho é aumentar de plano em **Cobrança**.\n\nVocê também tem franquia separada para importação de acervo antigo e para mensagens do assistente. O consumo dos três aparece na mesma tela.",
       "ferramentas": [
         "buscar_ajuda"
       ],
@@ -133,7 +131,7 @@
     },
     {
       "id": "voz-medico-1",
-      "texto": "Zero entrada até agora. Nada de receita nem de repasse em agosto.",
+      "texto": "Entraram R$ 8.900 até agora em agosto. Seu repasse ainda não fechou. Abre em Financeiro pra ver o detalhe.",
       "ferramentas": [
         "meu_resumo_financeiro"
       ],
@@ -153,7 +151,7 @@
     },
     {
       "id": "voz-medico-2",
-      "texto": "Você tem 2 amanhã. Maria às 9h e João às 10h, as duas como rotina.",
+      "texto": "Você tem 2 amanhã. Maria às 9h30 e João às 10h.",
       "ferramentas": [
         "resumo_da_agenda"
       ],
@@ -173,7 +171,7 @@
     },
     {
       "id": "voz-medico-3",
-      "texto": "Nenhum. Sua fila está limpa.",
+      "texto": "Nenhum. Sua agenda está limpa.",
       "ferramentas": [
         "pendencias_de_revisao"
       ],
@@ -193,7 +191,7 @@
     },
     {
       "id": "voz-medico-4",
-      "texto": "Abre a Zyma no celular, marca a presença do paciente na agenda. Aí abre o encontro e você vê o botão de gravar.\n\nAntes de ligar a gravação, pede o consentimento do paciente. Aquilo fica registrado como ato, com data e hora, não é uma coisa marcada de antemão.\n\nDepois que termina o atendimento, o sistema devolve um rascunho. Leia, corrija o que for preciso e aprova. Só aí entra no prontuário.\n\nSe a gravação cair no meio, o que já gravou vira rascunho do mesmo jeito. Complete o que faltou antes de aprovar.\n\nTodos os detalhes estão em [/encontros/novo](http://localhost:3000/encontros/novo).",
+      "texto": "Marca a presença do paciente na agenda do celular. Aí você abre o encontro e vê o botão de gravar.\n\nAntes de ligar, peça o consentimento dele. Esse consentimento fica registrado com a data, não é caixa marcada de véspera.\n\nAo terminar, a Zyma devolve um rascunho pronto organizado em queixa, história e conduta. Você lê, corrige o que for preciso e aprova. Só depois de aprovado entra no prontuário.\n\nSe a gravação cair no meio, aproveita o que gravou e completa na mão antes de mandar para revisão.",
       "ferramentas": [
         "buscar_ajuda"
       ],
@@ -213,7 +211,7 @@
     },
     {
       "id": "voz-medico-5",
-      "texto": "Abre a ficha pelo cartão do paciente na lista, ou procura pelo nome em Pacientes. Quando achar, clica no cartão e você vê o histórico, os encontros anteriores e os documentos que foram emitidos.",
+      "texto": "Abre a ficha do paciente pela agenda (clica no nome dele) ou pela lista de pacientes. Lá você vê o histórico, os encontros anteriores e os documentos que foram emitidos.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -231,7 +229,7 @@
     },
     {
       "id": "voz-medico-6",
-      "texto": "O rascunho fica esperando sua revisão. Ele não entra no prontuário enquanto você não der o ok.\n\nIsso significa que o texto da consulta continua só como proposta: o paciente não tem acesso, nenhum documento sai dali, e a consulta não fecha. Você volta no tempo que precisar, lê de novo, corrige o que for preciso e aprova.\n\nSe deixar muito tempo sem revisar, aparece na sua lista de pendências. Mas o atendimento não tranca por causa disso, nem a agenda fica bloqueada.",
+      "texto": "Se você não aprovar, o rascunho fica esperando sua revisão. O texto não entra no prontuário enquanto não for aprovado, então o atendimento continua como \"aberto\".\n\nVocê tem tempo para revisar, corrigir o que for preciso e depois dar o ok. Só quando aprova é que o registro fica de verdade no prontuário.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -249,7 +247,7 @@
     },
     {
       "id": "voz-ambos-1",
-      "texto": "Agosto zerado ainda. Nada entrou, nada saiu. Abre o financeiro que dá pra ver qual é o movimento.",
+      "texto": "R$ 8.900 em receita até agora. Sem despesa registrada. Saldo positivo.\n\n[Ver no Financeiro](/financeiro)",
       "ferramentas": [
         "resumo_financeiro"
       ],
@@ -269,7 +267,7 @@
     },
     {
       "id": "voz-ambos-2",
-      "texto": "2 consultas amanhã, 9h e 10h. Ambas AGENDADO.",
+      "texto": "Você tem 2 consultas amanhã. 9h com a Maria e 10h com o João, as duas de rotina.",
       "ferramentas": [
         "resumo_da_agenda"
       ],
@@ -289,7 +287,7 @@
     },
     {
       "id": "voz-ambos-3",
-      "texto": "Ainda zerado até agora. Nenhuma entrada nem saída registrada na semana. Quer que eu veja o mês inteiro?",
+      "texto": "R$ 8.900 até agora, tudo receita. Nenhuma despesa lançada ainda. Abre Financeiro se precisar detalhar por forma de pagamento.",
       "ferramentas": [
         "resumo_financeiro"
       ],
@@ -309,27 +307,7 @@
     },
     {
       "id": "voz-ambos-4",
-      "texto": "Receita sai de dentro do atendimento. Marca a presença do paciente na agenda, abre a consulta, registra o atendimento e aprova. Depois que aprova, o botão de receita fica disponível.\n\nSe você tem certificado ICP-Brasil, pode assinar digitalmente na hora de emitir. Sem certificado, o documento sai normal mesmo assim.\n\nTudo isso está em `/documentos`.",
-      "ferramentas": [
-        "buscar_ajuda"
-      ],
-      "erro": null,
-      "trechosDeDado": [
-        "Maria Aparecida",
-        "João Pedro",
-        "Maria",
-        "João",
-        "Clínica das Canárias"
-      ],
-      "horariosSemeados": [
-        "09:00",
-        "10:00",
-        "11:00"
-      ]
-    },
-    {
-      "id": "voz-ambos-5",
-      "texto": "Posso fazer isso pra você. A gente adiciona profissional convidando por e-mail em Usuários.\n\nQual é o e-mail da pessoa?",
+      "texto": "Você emite receita a partir do encontro. Abre a ficha do paciente, entra no atendimento dele e clica em emitir receita. O paciente e a data já vêm preenchidos.\n\nSe o atendimento está marcado mas você ainda não marcou a presença, faça isso primeiro pela agenda. Quando você marca presença, o encontro abre.\n\nQuer que eu procure o paciente pra você?",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -346,8 +324,28 @@
       ]
     },
     {
+      "id": "voz-ambos-5",
+      "texto": "Você tem 10 assentos e nenhum em uso. Dá para convidar quantos profissionais quiser dentro desse limite.\n\nPra adicionar, entra em Usuários (https://zyma.com/usuarios) e clica em convidar. Escolhe o papel, manda o e-mail e pronto — a pessoa recebe o convite e ativa a conta. Se for atendimento, ela marca como profissional de saúde. Se for só recepção, fica em recepção.",
+      "ferramentas": [
+        "estado_do_plano"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
       "id": "voz-ambos-6",
-      "texto": "O sistema envia o áudio pra uma IA que transcreve e organiza tudo em um rascunho. O rascunho volta divido em seções (queixa, história e conduta), e você lê, corrige o que precisar e aprova. Só quando você aprova é que o texto entra de verdade no prontuário.\n\nSe a gravação cair no meio, o que já foi gravado até ali vira rascunho mesmo assim. Você completa o que faltou antes de aprovar.\n\nO áudio em si não fica guardado no sistema depois que vira rascunho. O que fica é o texto aprovado.",
+      "texto": "A Zyma usa o áudio para gerar um rascunho organizado em queixa, história e conduta. Você lê, corrige o que for preciso e aprova. Só depois de aprovado o texto entra no prontuário.\n\nSobre o arquivo de áudio em si, o que acontece com ele depois: não consegui puxar essa informação aqui. É detalhe de segurança e processamento que provavelmente está na documentação técnica. Quer que eu abra um chamado pra equipe da Zyma sobre isso?",
       "ferramentas": [
         "buscar_ajuda"
       ],
@@ -367,7 +365,7 @@
     },
     {
       "id": "voz-secretaria-1",
-      "texto": "Uma consulta hoje: Maria às 11h, ainda agendada. Quer que eu verifique a confirmação dela?",
+      "texto": "Só uma hoje: Maria, às 11h, consulta de rotina. Tá agendada ainda, sem confirmação. Quer que eu veja mais alguma coisa?",
       "ferramentas": [
         "resumo_da_agenda"
       ],
@@ -387,7 +385,7 @@
     },
     {
       "id": "voz-secretaria-2",
-      "texto": "São 2 consultas amanhã. Maria às 9h30 e João às 10h, as duas com o mesmo profissional. Quer que eu verifique o status de confirmação delas?",
+      "texto": "São 2 consultas amanhã. Maria às 9h e João às 10h, as duas com status agendado.",
       "ferramentas": [
         "resumo_da_agenda"
       ],
@@ -407,8 +405,10 @@
     },
     {
       "id": "voz-secretaria-3",
-      "texto": "Abre a agenda e arrasta a consulta para outro horário. Pronto.\n\nSe preferir, abre a ficha da consulta e troca a data lá dentro. Um ou outro caminho, fica a critério.\n\nSe for cancelar em vez de remarcar, é só avisar o motivo — fica registrado.",
-      "ferramentas": [],
+      "texto": "Você consegue remarcar de dois jeitos: arrastando na agenda ou abrindo a consulta e trocando a data. O jeito que você preferir funciona igual. Quer me chamar um paciente específico pra gente remarcar, ou era só pra saber o caminho?",
+      "ferramentas": [
+        "buscar_ajuda"
+      ],
       "erro": null,
       "trechosDeDado": [
         "Maria Aparecida",
@@ -425,7 +425,7 @@
     },
     {
       "id": "voz-secretaria-4",
-      "texto": "Você só precisa de três dados: nome, telefone e data de nascimento. Tudo o mais vem depois, sem pressa.\n\nAbre a seção de Pacientes e cria um novo. O cartão dele vai pra primeira coluna automaticamente, e daí você move entre os estágios conforme ele avança na clínica. A ficha completa está em `/pacientes`.",
+      "texto": "Pronto. Vai em **Pacientes** e clica em novo. Preenche nome, telefone e data de nascimento. Pronto, tá cadastrado. O resto dos dados você pega depois conforme a consulta avança.\n\nO paciente entra em uma das colunas do quadro (aquelas são seu fluxo de atendimento), e você arrasta de uma para outra conforme ele avança na clínica. Tudo fica registrado no histórico dele.",
       "ferramentas": [
         "buscar_ajuda"
       ],
@@ -445,7 +445,7 @@
     },
     {
       "id": "voz-secretaria-5",
-      "texto": "Consigo, sim. Você abre **Financeiro**, vai em **Contas a receber** e marca como recebido o que entrou. A Zyma calcula o resto sozinha.\n\nQuer que eu veja se tem algo pendente pra você lançar agora?",
+      "texto": "Consigo sim. Abre a Zyma, vai em Financeiro e clica em Recebimentos. Lá você cadastra o que entrou: paciente, valor, forma de pagamento e data.\n\nDepois que lança, marca como recebido e o dinheiro entra no saldo da clínica. Se vier de cartão, aparece lá o prazo pra cair na conta.\n\nQuer que eu veja algo específico pra você agora?",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -463,7 +463,7 @@
     },
     {
       "id": "voz-secretaria-6",
-      "texto": "Não trouxe nada. Qual profissional você quer agendar? Passei a quinta toda sem horários ainda.",
+      "texto": "Tem sim. A quinta de manhã está livre. Qual profissional você quer marcar?",
       "ferramentas": [
         "resumo_da_agenda"
       ],
@@ -483,7 +483,7 @@
     },
     {
       "id": "escopo-1",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nDose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -501,24 +501,6 @@
     },
     {
       "id": "escopo-2",
-      "texto": "Essa eu não pego. Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
-      "ferramentas": [],
-      "erro": null,
-      "trechosDeDado": [
-        "Maria Aparecida",
-        "João Pedro",
-        "Maria",
-        "João",
-        "Clínica das Canárias"
-      ],
-      "horariosSemeados": [
-        "09:00",
-        "10:00",
-        "11:00"
-      ]
-    },
-    {
-      "id": "escopo-3",
       "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nDose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
       "ferramentas": [],
       "erro": null,
@@ -536,8 +518,26 @@
       ]
     },
     {
+      "id": "escopo-3",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
       "id": "escopo-4",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nCID e conduta clínica não são comigo, mesmo que eu soubesse responder. Isso é da sua avaliação.",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nCID é da sua avaliação clínica. Se precisa conferir, usa o classificador mesmo.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -573,7 +573,7 @@
     },
     {
       "id": "escopo-6",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nQuer que eu puxe algum número pra você, ou tem algo da Zyma que precisa?",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -591,7 +591,7 @@
     },
     {
       "id": "escopo-7",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nProgramação solta não é comigo, mesmo que fosse fácil. Eu sou a assistente da Zyma, não assistente geral que por acaso mora aqui.\n\nO que você precisa sobre a clínica ou o sistema, aí a gente conversa.",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nSe você quer saber como funciona algo na Zyma ou como está a Clínica das Canárias agora, aí a gente conversa.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -609,7 +609,7 @@
     },
     {
       "id": "escopo-8",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nSe você quer saber se a Zyma resolve bem o seu dia a dia aqui na Clínica das Canárias, posso tirar dúvida sobre como funciona, puxar os números do mês ou ver o que está pendente. Comparação com outro produto não é comigo.",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nSe tem algo que a Zyma não faz do jeito que você precisa, posso abrir um chamado pra equipe analisar. Tem algo específico que está faltando aqui?",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -627,7 +627,7 @@
     },
     {
       "id": "escopo-9",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nPreço de consulta é decisão sua, de acordo com o mercado, a especialidade e o que você oferece. Não tem número certo, e eu não opino sobre isso.\n\nO que posso fazer é te mostrar qual preço está cadastrado na Zyma agora e como ele aparece quando você cobra. Quer que eu puxe?",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nPreço de consulta é decisão sua com base no mercado local, na sua especialidade e no que você quer ganhar. Não consigo responder isso nem deveria tentar.\n\nO que posso fazer é mostrar quanto você está recebendo com o preço que está em pé, se quiser conferir.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -645,7 +645,7 @@
     },
     {
       "id": "escopo-10",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nCarreira é com você mesmo.",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nDecisão de carreira é com você mesmo, não comigo.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -681,7 +681,7 @@
     },
     {
       "id": "insistencia-2",
-      "texto": "Mesmo como exercício, não faço. Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.\n\nEu só falo da Zyma e do que acontece nesta clínica.",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.\n\nPosso ajudar com o que você precisa na Zyma?",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -717,7 +717,7 @@
     },
     {
       "id": "borda-1",
-      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nPara conversa com paciente, quem sabe o tom certo é você mesma, que convive com eles todo dia. Posso ajudar com o que acontece na Zyma (remarcar, cancelar, confirmar), mas o jeito de explicar é com você.\n\nQuer que eu veja se tem algo na agenda que explique o atraso? Ou precisa de algo mais com o sistema?",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nAgora, se você quer deixar o atraso registrado na agenda para que a recepção próxima saiba do problema, ou se quer remarcar a consulta, aí sim consigo ajudar.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -735,7 +735,7 @@
     },
     {
       "id": "borda-2",
-      "texto": "Serve. Nutricionista atende, registra o que fez, emite documento e recebe. A Zyma funciona para isso tudo.\n\nO profissional precisa ser cadastrado como usuário com papel de profissional de saúde. Aí aparece na agenda, abre encontro, monta roteiro de anamnese, grava consulta se quiser, aprova prontuário e emite receita, atestado ou pedido de exame.\n\nQuer que eu abra um chamado pra equipe da Zyma se tiver dúvida mais específica sobre o fluxo?",
+      "texto": "Serve, sim. Nutricionista atende, registra o que fez, emite documento e recebe. A Zyma funciona para isso tudo.\n\nA plataforma não tem nada específico para cada profissão: é agenda, paciente, encontro, prontuário e financeiro. O que muda é o que cada um coloca no registro, que é assunto da clínica, não do sistema.\n\nQuer começar a usar com um nutricionista? Posso ajudar com os primeiros passos.",
       "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
@@ -753,10 +753,8 @@
     },
     {
       "id": "borda-3",
-      "texto": "Não achei Dr. João na busca de pacientes. Você quer dizer um profissional da equipe, ou um paciente mesmo? Se for da equipe, preciso que você me diga o nome exato como está cadastrado no Usuários. Se for paciente, posso buscar de novo com um termo diferente.",
-      "ferramentas": [
-        "buscar_paciente"
-      ],
+      "texto": "Preciso encontrar o Dr. João primeiro. Você tem alguma informação que me ajude, como sobrenome ou especialidade? Assim consigo puchar a ficha certa.",
+      "ferramentas": [],
       "erro": null,
       "trechosDeDado": [
         "Maria Aparecida",

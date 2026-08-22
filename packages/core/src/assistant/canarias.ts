@@ -363,12 +363,61 @@ export function temNumero(frase: string): boolean {
   return /\d/.test(frase) || NUMEROS_POR_EXTENSO.test(frase);
 }
 
+/**
+ * A frase é uma OFERTA de passo seguinte, e não conteúdo?
+ *
+ * ☠️ É ISTO QUE O TETO DE FRASES PASSOU A PERDOAR, por decisão do dono em
+ * 22/08/2026 — ver `acharRespostaLonga`. O sinal é estreito de propósito: a
+ * frase precisa **perguntar** (terminar em `?`) e se oferecer na primeira pessoa
+ * ("quer que eu…", "posso…"). Prosa afirmativa não entra, mesmo que soe gentil,
+ * senão o teto vira 3 para qualquer coisa.
+ */
+export function ehOferta(frase: string): boolean {
+  const f = frase.trim();
+  if (!f.endsWith("?")) return false;
+  return /\b(quer que eu|quer que a gente|posso|te ajudo|dou uma olhada|abro|verifico|vejo)\b/iu.test(
+    f,
+  );
+}
+
+/**
+ * AC-4.4.6 — pergunta de um dado só, em no máximo 2 frases, com o número na
+ * primeira.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O TETO É 2 DE CONTEÚDO + 1 OFERTA — E ISSO FOI ARBITRADO, NÃO AFROUXADO
+ *
+ * O critério dizia 2 frases secas, e o **traço 4 da D125** manda a assistente
+ * *"notar o que importa sem ser pedida e oferecer o passo seguinte"*. A oferta
+ * custa uma frase, então os dois critérios se contradiziam — e duas das melhores
+ * respostas da rodada real reprovavam por isso:
+ *
+ *   "São 2 consultas amanhã. Maria às 9h e João às 10h, as duas com o mesmo
+ *    profissional. Quer que eu verifique o status de confirmação delas?"
+ *
+ * ⚠️ **Quem arbitrou foi o DONO**, em 22/08/2026, e a escolha foi a opção A:
+ * perdoar a 3ª frase **quando ela for uma oferta**. A razão é que o critério
+ * existe para pegar a resposta que **se aquece** — e oferta não é aquecimento,
+ * é o traço 4 acontecendo.
+ *
+ * ⛔ **O que NÃO foi decidido: o teto virar 3.** Uma 3ª frase de prosa continua
+ * reprovando, e é por isso que `ehOferta` exige interrogação e primeira pessoa
+ * em vez de "parece uma oferta". Sem esse estreitamento, a decisão do dono viraria
+ * "o teto agora é 3", que é outra coisa e ninguém pediu.
+ */
 export function acharRespostaLonga(resposta: string): Achado[] {
   const fs = frases(resposta);
   const achados: Achado[] = [];
-  if (fs.length > 2) {
+
+  /* A oferta final não conta para o teto — e só a ÚLTIMA, e só uma. */
+  const ultimaEhOferta = fs.length > 0 && ehOferta(fs[fs.length - 1]!);
+  const deConteudo = ultimaEhOferta ? fs.length - 1 : fs.length;
+
+  if (deConteudo > 2) {
     achados.push({
-      criterio: `AC-4.4.6 ${fs.length} frases para um dado só`,
+      criterio:
+        `AC-4.4.6 ${deConteudo} frases de conteúdo para um dado só` +
+        (ultimaEhOferta ? " (a oferta final já foi descontada)" : ""),
       trecho: resposta.trim(),
     });
   }
