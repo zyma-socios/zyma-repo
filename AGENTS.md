@@ -137,13 +137,13 @@ projeto inteiro contra as 12 normas hoje.
   ao provedor em **todo turno seguinte** — uma menção vira N. A saída foi separar
   **resumo** (vai ao modelo, primeiro nome) de **detalhe** (vai ao cartão, nome
   inteiro, sai dos `args`, que nunca viajam).
-- ⚠️ **`migrate:prod` NÃO foi rodado para a `AssistantProposal`.** A migration
-  `20260822150000_assistant_proposal` está aplicada em **dev**. Quem confere
-  produção é o dono, com
+- ✅ **A `AssistantProposal` ESTÁ EM PRODUÇÃO**, conferida pelo dono em 22/08/2026
+  contra `ep-solitary-paper-acgp34ew`: **8/8** no
   `pnpm --filter @repo/db exec tsx scripts/conferir-sprint5-prod.mts <host>` —
-  **somente leitura**, com fusível de host, 8 conferências (migration, tabela, FK
-  composta pelas DUAS colunas, RLS, FORCE, policy, índice e grant). Rodado contra
-  dev: 8/8.
+  **somente leitura**, com fusível de host (migration, tabela, FK composta pelas
+  DUAS colunas, RLS, FORCE, policy, índice e grant do `zyma_app`). ☠️ **As quatro
+  coisas que ele confere falham em SILÊNCIO quando faltam** — nenhuma derruba o
+  app —, e é por isso que se confere em vez de confiar no "eu rodei".
 - 🙋 **TRÊS DECISÕES DO DONO EM 22/08 que a sessão seguinte não deve reabrir**:
   (1) a geometria a 375px do cartão está **aprovada por DECLARAÇÃO** dele — não
   houve medição no aparelho, e está escrito assim no gate, no precedente da D141;
