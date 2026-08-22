@@ -95,11 +95,11 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 22/08/2026 ao fim do **sprint 4 da `SPEC-ASSISTENTE-IA`**, que
-> fechou `done` com os cinco gates rodados e a rodada de canárias completa.
-> **Cortada aqui a narrativa da execução** — as decisões estão em `decisoes` da
-> SPEC, os bugs no `BUGS.md`, e as duas lições que ganharam lastro desceram para
-> "Não repetir".
+> Substituído em 22/08/2026 ao fim do **sprint 5 da `SPEC-ASSISTENTE-IA`**, que
+> foi para `review` com os cinco gates rodados. **Cortada aqui a narrativa da
+> execução** — as decisões estão em `decisoes` da SPEC, os achados dos gates em
+> `gates_executados` e nos relatórios, e o que ganhou lastro desceu para "Não
+> repetir".
 
 - 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
   depois disso não terá nem ele ao lado nem o histórico de conversa — **só estes
@@ -108,94 +108,86 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- ✅ **SPRINT 4 DO ASSISTENTE: `done`**, aprovado pelo `evaluator` na **4ª
-  rodada** (22/08, commit `186f075`), contra `3dab23b`. ⛔ **O `progress` só se
-  move pelo `evaluator`** — o `done` que existiu ANTES desse foi escrito por um
-  coder (`a906b66`), num commit que declarava dois critérios vermelhos, e a
-  rodada 3 o desfez. Se você se pegar querendo mexer nesse campo, não é sua vez.
-  ☠️ **Nas quatro rodadas, o que ele achou foi erro de MOLDURA do coder, nunca
-  erro de código**: detector cego, fixture sem o mecanismo que o critério nomeia,
-  harness que só rodava numa máquina, gate registrado 🟢 com o relatório dizendo
-  🔴, e uma assinatura humana re-carimbada sobre respostas que ninguém releu.
-  **Peça a ele que desconfie de você** — foi isso que fez as quatro renderem.
-  ☠️ **D141 — o capítulo das canárias ENCERRA como satisfatório**, por decisão do
-  dono em 22/08. Não haverá rodada nova. ⚠️ **A voz nunca foi medida no Gemini**,
-  que é a CABEÇA da cadeia; toda a medição é contra o Anthropic, que é a queda —
-  e voz **não se transfere** entre modelos.
-  ✅ **MERGEADO EM `dev`** em 22/08 (`2911436`, merge `--no-ff` de 47 commits),
-  autorizado pelo dono. ⚠️ **`dev` está 14 commits à frente de `origin/dev` e
-  NADA foi empurrado** — empurrar é decisão do dono. Suítes em `dev` depois do
-  merge: `core` **873** · `contracts` **529** · `web` **761 + 25** · `admin`
-  **1233**, `pnpm lint` da raiz verde. Entregou o
-  chat de verdade: tabelas da conversa com RLS e **FK composta**, franquia
-  própria com débito em transação, purga de 30 dias (D115), laço de tool-use com
-  teto de 6 (D120), porta SSE com a ordem dos gates como critério, markdown
-  restrito que **nunca produz HTML**, o FAB deixando de ser maquete, e as **40
-  canárias** contra o provedor.
-- ✅ **OS CINCO GATES E A RODADA DE VOZ FECHARAM.** Relatórios em
-  `docs/gates/assistente-ia-4-*`. Última rodada: **40/40, 0 vazias, 0 erros, 1
-  achado** — e esse 1 é o detector de horário inventado (B409) trabalhando, não
-  regressão. Voz **assinada** pelo dono, produção **conferida 8/8**, e a
-  geometria a 375px conferida **no aparelho**, não só no DevTools.
-  ⛔ **Os relatórios são `assistente-ia-4-*`, NUNCA `4-*`** — os cinco nomes
-  colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
-- ☠️ **O ACHADO MAIS CARO DO SPRINT FOI O ÚLTIMO: a B411.** Um `if (call.error)
-  continue` nos DOIS adapters pulava o bloco `tool_use` da chamada reprovada por
-  argumento — e o laço executa essa chamada de propósito, então o `tool_result`
-  ia junto, **órfão**, e a API recusava a conversa inteira com 400. **Toda
-  conversa em que o modelo errasse um argumento morria**, e não só a canária.
-  Havia um teste **afirmando o defeito**, citando um critério que não dizia
-  aquilo. Achado só porque a rodada de canárias existia e ficava vermelha.
-- ⛔ **A PURGA DAS CONVERSAS SÓ RODA SE `CRON_SECRET` ESTIVER SETADA NA VERCEL**
-  (B415). O agendador existe desde 22/08: Vercel Cron diário às 06:00 UTC
-  (03:00 BRT) → `/api/worker/purge-assistant`, que **itera as clínicas** e purga
-  sob `withTenant`. ☠️ **A rota falha FECHADA** — sem a env ela responde 401 e
-  não purga nada, e do ponto de vista do produto isso é **silêncio**: nada
-  quebra, nada avisa, e a conversa passa dos 30 dias que a tela promete.
-  Conferir com `?ensaio=1`, que conta sem apagar. ⚠️ **Quem for mexer**: um
-  `deleteMany` cross-tenant daqui apagaria **zero linhas devolvendo 200**, porque
-  a rota é NOBYPASSRLS — é a armadilha da D133 outra vez, e é por isso que a
-  varredura é por clínica.
+- 🙋 **SPRINT 5 DO ASSISTENTE: `review`, ESPERANDO O `evaluator`.** ⛔ **O
+  `progress` só se move pelo `evaluator`** — no sprint 4 um coder escreveu `done`
+  num commit que declarava dois critérios vermelhos, e a 3ª rodada teve de
+  desfazer. **A IA passou a ESCREVER**: 4 features, 18 criteria, os cinco gates
+  com relatório em `docs/gates/assistente-ia-5-*`. ⛔ **`assistente-ia-5-`, NUNCA
+  `5-*`** — os cinco nomes colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
+  ⚠️ **Ao briefar o `evaluator`, mande-o desconfiar de você**: nas quatro rodadas
+  do sprint 4 o que ele achou foi erro de MOLDURA do coder, nunca erro de código.
+- ☠️ **O MECANISMO INTEIRO DO SPRINT 5, em uma frase**: ferramenta de escrita
+  **não executa** quando o modelo a chama — ela grava uma `AssistantProposal` e
+  devolve id + resumo; quem executa é o clique de um humano, e a confirmação relê
+  os argumentos **do banco**. Duas pilhas que não se tocam:
+  `laço → registry → tools/escrita.ts → propostas.ts` para PROPOR, e
+  `clique → actions/assistant.ts → executores.ts → as 7 actions` para EXECUTAR.
+  ⛔ **`executores.ts` tem UM importador legítimo** (a action de confirmação), e
+  `escrita-estatica.test.ts` reprova qualquer módulo do caminho do laço que o
+  cite. As sete ferramentas de escrita ESTÃO registradas e mesmo assim o laço não
+  escreve — quem lê "as sete estão no registry" e conclui o contrário leu a
+  metade errada.
+- ⚠️ **CINCO ACHADOS 🟡 SAÍRAM DOS GATES E FORAM CORRIGIDOS NA MESMA RODADA** (a
+  história de cada um está em `gates_executados` do sprint 5). Os dois que mais
+  ensinam: **o `409` que o `AC-5.1.3` nomeia nunca tinha sido exercitado** —
+  existia prova da primitiva, não do mapeamento da action —, e **a
+  `cadastrar_paciente` mandava o nome COMPLETO e o telefone ao provedor** dentro
+  do resumo, contra a letra da D132. ☠️ O argumento fácil ("ela já digitou o nome
+  na pergunta") torna o segundo PIOR, não menor: o resumo é **persistido** e volta
+  ao provedor em **todo turno seguinte** — uma menção vira N. A saída foi separar
+  **resumo** (vai ao modelo, primeiro nome) de **detalhe** (vai ao cartão, nome
+  inteiro, sai dos `args`, que nunca viajam).
+- ⚠️ **`migrate:prod` NÃO foi rodado para a `AssistantProposal`.** A migration
+  `20260822150000_assistant_proposal` está aplicada em **dev**. Quem confere
+  produção é o dono, com
+  `pnpm --filter @repo/db exec tsx scripts/conferir-sprint5-prod.mts <host>` —
+  **somente leitura**, com fusível de host, 8 conferências (migration, tabela, FK
+  composta pelas DUAS colunas, RLS, FORCE, policy, índice e grant). Rodado contra
+  dev: 8/8.
+- 🙋 **TRÊS DECISÕES DO DONO EM 22/08 que a sessão seguinte não deve reabrir**:
+  (1) a geometria a 375px do cartão está **aprovada por DECLARAÇÃO** dele — não
+  houve medição no aparelho, e está escrito assim no gate, no precedente da D141;
+  (2) o `revalidatePath` dentro do `try` das actions e o texto do `AC-5.2.4`
+  (SECRETARIA **pode** agendar) **não** viram `BUGS.md`; (3) os dois 🔵 do gate de
+  segurança ficam registrados sem correção — o A1 (**a proposta é da CLÍNICA, não
+  da PESSOA**) tem correção de uma linha pronta no relatório e **é decisão de
+  produto**, não do agente.
 - ⚠️ **DOIS BUGS ABERTOS, os dois agendados pelo dono**: a **B407** (a suíte do
   `web` com `RUN_DB_TESTS=1` reprova um caso diferente por rodada, por
-  `testTimeout` de 5 s sob contenção — o sinal não é confiável assim) e a
-  **B408** (6 dependências `high` no grafo de produção, para a preparação de
-  produção depois que todas as SPECs fecharem). A **B403** foi decidida como
-  **não corrigir** (D135), com gatilho de reabertura escrito.
-- 🙋 **`P13` ABERTO E BLOQUEIA O GO-LIVE** (não o merge, pela letra dele): nome
-  de paciente vai a provedor de LLM de terceiro. O dono decidiu que **o titular
-  será avisado**; falta o parecer sobre contrato (DPA, retenção zero, sem treino)
-  e base legal. Escrito para ser enviado em
-  `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`.
-- ⚠️ **A metade GEMINI do gate de voz continua faltando**, e é de faturamento:
-  o pré-pagamento por **PIX exige R$ 200**; por **cartão não há mínimo** (a conta
-  vira pós-paga). O bônus de US$ 300 de conta nova só libera depois de ativar o
-  faturamento. ⛔ **Não rotacionar modelo para contornar cota** — o AC-4.4.7
-  compara cargos, e isso só significa algo no MESMO modelo.
-- ⚠️ **As canárias custam ~US$ 0,15 a rodada de 40** no `claude-haiku-4-5`,
-  medido pelo dono no painel. ☠️ Eu havia **estimado US$ 0,90 e escrito a
-  estimativa em três lugares como se fosse medição** — 6× para cima, e o número
-  decide se vale re-rodar. `pnpm --filter web canarias` roda com **stub, custo
-  zero**; `--remedir` refaz o relatório do cru **sem gastar**; `--assinar` grava
-  o veredito humano, e ele **cai** numa rodada nova ou retomada, porque
-  assinatura pertence a um conjunto de respostas.
+  `testTimeout` de 5 s sob contenção — o sinal não é confiável assim; os arquivos
+  `.db` do assistente rodam em RECORTE) e a **B408** (6 dependências `high` no
+  grafo de produção). ☠️ **A B407 mordeu um teste que nem toca banco** neste
+  sprint: um `await import` DENTRO de um caso estourou os 5 s na suíte cheia.
+  Resolução de módulo é trabalho de carregamento — vai no topo do arquivo.
+- 🙋 **`P13` ABERTO E BLOQUEIA O GO-LIVE** (não o merge): nome de paciente vai a
+  provedor de LLM de terceiro. O dono decidiu que **o titular será avisado**;
+  falta o parecer sobre contrato (DPA, retenção zero, sem treino) e base legal.
+  Escrito para ser enviado em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`.
+  ⚠️ **O sprint 5 NÃO destrava o go-live** — a `P13` é jurídica.
+- ⛔ **A PURGA DAS CONVERSAS SÓ RODA SE `CRON_SECRET` ESTIVER SETADA NA VERCEL**
+  (B415). Vercel Cron diário às 06:00 UTC → `/api/worker/purge-assistant`, que
+  **itera as clínicas** e purga sob `withTenant`. ☠️ A rota falha **FECHADA**:
+  sem a env responde 401 e não purga nada, e do ponto de vista do produto isso é
+  **silêncio**. Conferir com `?ensaio=1`, que conta sem apagar. ⚠️ **A proposta
+  cai por CASCADE junto com a conversa** — não há predicado próprio a escrever, e
+  é a FK que garante isso.
 - ⚠️ **Mexeu em `knowledge/*.md`? rode
   `node packages/core/scripts/compile-knowledge.mjs`.** O `.md` é a fonte e o
-  módulo TS é o que o runtime importa (D106). Há teste de sincronia que reprova
-  o gerado defasado, e a mensagem dele traz o comando.
+  módulo TS é o que o runtime importa (D106).
 - ☠️ **DÍVIDA DE FIDELIDADE DECLARADA, não de segurança** (`data.ts` do
   assistente): a D101 manda a ferramenta ser invólucro sobre a action que a tela
-  usa — mas **para LEITURA essas actions não existem**. Foi feita uma camada de
-  SERVIÇO, e **as telas continuam com a query delas**. Enquanto as duas
-  existirem, mudança de regra precisa ser feita nos dois lugares, e o sintoma de
-  esquecer um é a assistente e a tela DISCORDAREM sobre o mesmo número.
+  usa — mas **para LEITURA essas actions não existem**, então há uma camada de
+  SERVIÇO e as telas continuam com a query delas (D131). ✅ **Na ESCRITA o sprint
+  5 andou na direção contrária**: as 7 ferramentas chamam as 7 actions de
+  produção, com os mapeamentos da **D143**.
 - ☠️ **A REGRA DO WORKTREE (B213) NÃO É CUMPRÍVEL NESTE REPO**: `git worktree`
-  com `node_modules` por junção dá isolamento **FALSO** — os links do workspace
-  resolvem para a árvore principal. Isolar de verdade exige `pnpm install` por
-  worktree. É dívida do ferramental.
-- **Suítes, ao fim do sprint 4**: `@repo/core` **873** · `@repo/db` **189** com
-  `RUN_DB_TESTS=1` · `apps/web` **761 + 25 skipped** (sem banco) · `apps/admin`
-  **1233** · `@repo/contracts` **529**. `pnpm lint` da raiz **verde**.
+  com `node_modules` por junção dá isolamento **FALSO**. Isolar de verdade exige
+  `pnpm install` por worktree. É dívida do ferramental.
+- **Suítes, ao fim do sprint 5**: `@repo/core` **873** · `@repo/contracts` **529**
+  · `@repo/db` **212** com `RUN_DB_TESTS=1` (era 189) · `apps/web` **805 + 50
+  skipped** (sem banco). Em **recorte** com banco, pela B407:
+  `assistant-escrita.db` 15 · `assistant-escrita-sabotagem.db` 5 ·
+  `assistant-marca-horario.db` 6. `pnpm lint` da raiz **verde**.
   ⚠️ **`pnpm lint` da raiz ≠ `turbo run lint`**: quatro travas rodam **antes** do
   turbo, encadeadas por `&&`. Se uma reprova, o turbo **nem roda** — e "7/7
   verde" pode estar sobre um gate vermelho. Leia o COMEÇO da saída; `tail` corta
@@ -203,15 +195,15 @@ projeto inteiro contra as 12 normas hoje.
   ⚠️ **`check-types` da raiz não roda com `next dev` de outra sessão aberto**:
   `@repo/db#db:generate` dá `EPERM` no `query_engine-windows.dll.node`. Contorno:
   `npx tsc --noEmit` dentro do pacote.
-- ☠️ Os dois arquivos da `SPEC-ICP-CERTILLION` estão modificados e **NÃO
-  commitados** — são de **outra sessão** e a regra é que fiquem fora de todo
-  commit deste sprint. ⚠️ **Eles VAZARAM para o `6b1a693`** (711 + 326 linhas,
-  por um `git add` largo demais) e foram **tirados no `41895ff`**, com o
-  conteúdo devolvido à árvore de trabalho e conferido por hash. O `6b1a693`
-  segue no histórico com eles dentro; a branch **não foi empurrada**, então
-  reescrever ainda é possível e é decisão do dono. **A regra prática que sai
-  disto: nesta árvore, `git add` é por CAMINHO, nunca `-A` nem `.`** — há
-  trabalho de outra sessão convivendo no mesmo checkout.
+- ⚠️ **`dev` está EM DIA com `origin/dev`** (`f88ddd2` era o ponto de partida
+  desta sessão). ☠️ A versão anterior desta seção dizia *"14 commits à frente e
+  NADA foi empurrado"* — estava **defasada**, e uma frase dessas induz a sessão
+  seguinte a errar sobre o que já é público. **Os 16 commits do sprint 5 NÃO
+  foram empurrados**: empurrar é decisão do dono.
+- ☠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
+  commitados** — são de **outra sessão** e ficaram fora de todos os commits deste
+  sprint. **A regra prática: nesta árvore, `git add` é por CAMINHO, nunca `-A`
+  nem `.`** — há trabalho de outra sessão convivendo no mesmo checkout.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
   `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO**
   (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`).
@@ -371,12 +363,33 @@ projeto inteiro contra as 12 normas hoje.
     fazia `thinkingTokens` virar **quinta parcela de custo** matou **ZERO** testes
     em `@repo/contracts` — a camada **dona da aritmética** —, porque nenhum teste
     de mesa passava o campo; a proteção existia só no adapter (**B388**).
+    **(3) TERCEIRA ocorrência, sprint 5 da `SPEC-ASSISTENTE-IA`**: o sensor de
+    discriminação virou `select: { resumo: true }` em `false` dentro de
+    `lerProposta` (no `@repo/db`) e a suíte do pacote continuou verde — quem
+    pegava era a do `apps/web`, onde o cartão lê o campo. Projeção mutilada não
+    dá erro: dá `undefined`, e o sintoma é o cartão de confirmação com o resumo
+    VAZIO numa tela em que clicar muda o mundo.
     ⚠️ **Esta regra SUBSTITUI a antiga *"🔎 Observação, NÃO regra … vira regra se
     acontecer de novo por esta causa"***, que morava no instantâneo e saiu na
     substituição do Estado atual de 20/08 (última cópia em `28a1268`, linhas
     192-198). A condição que ela mesma escreveu está cumprida: aconteceu de novo,
     por outra causa. ⚠️ **Não há MECANISMO** — nenhum script confere de que lado
     da fronteira de pacote a trava mora, e é por isso que a regra mora aqui.
+  - ☠️ **DUBLÊ CONFIRMA A FORMA QUE VOCÊ ESCREVEU — só o colaborador REAL
+    confirma a forma que ele entrega.** O teste com dublê prova que o seu código
+    chama o que você mandou chamar; ele **não** prova que a outra ponta faz o que
+    você supôs. O sintoma é sempre o mesmo: suíte verde sobre um contrato que
+    ninguém exercitou. **Lastro: DUAS ocorrências, mesmo mecanismo** — (1) a
+    `ClientePurga` (sprint 4) tinha teste, tinha dublê, e descrevia um cliente que
+    **não compila**; ninguém viu porque o único chamador de produção estava fora
+    do `tsconfig`. (2) A `rejeitarPropostaPendente` (sprint 5) era exercitada só
+    pelo dublê do cartão: contra o banco, **três guardas sobreviviam à mutação**,
+    inclusive o `count === 1`, cuja inversão faz a rejeição que FUNCIONOU
+    responder *"não deu"* — e a que não funcionou responder *"pronto"*.
+    ⚠️ **A regra não é "não use dublê"**: é que o dublê cobre a FIAÇÃO, e o
+    contrato do colaborador precisa de um caso contra ele mesmo. Quem achou as
+    duas foi mutação, não leitura. **Não há MECANISMO** — nenhum script sabe
+    quais colaboradores estão dublados em qual suíte.
   - **Não preencher `gates` retroativamente** no `SPEC-admin.json` nem no
     `SPEC-CORRECOES-BETA.json` (7/7 `done` os dois) — o achado do `spec_audit`
     sobre eles é **esperado**; não abra bug. **Não taggear as SPECs antigas com

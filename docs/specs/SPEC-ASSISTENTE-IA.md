@@ -1120,6 +1120,19 @@ mensagem persiste. A assimetria é decisão (não há lista de histórico para l
 marca hoje), e o gatilho está escrito: quem construir histórico leva a marca
 junto, senão o texto errado volta sem o aviso.
 
+**Fechamento (22/08/2026)** — o sprint foi para `review` com os **cinco gates**
+rodados (`docs/gates/assistente-ia-5-*`, ⛔ nunca `5-*`, que colide com a
+`SPEC-ADMIN-OPERACAO`). Os gates acharam **cinco 🟡** e **todos foram corrigidos
+na mesma rodada** — a história de cada um está em `gates_executados`. Os dois que
+mais ensinam: o **`409` que o `AC-5.1.3` nomeia** nunca tinha sido exercitado
+(existia prova da primitiva, não do mapeamento da action), e a
+**`cadastrar_paciente` mandava o nome completo e o telefone ao provedor** dentro
+do resumo, contra a letra da D132 — a saída foi separar **resumo** (vai ao
+modelo, primeiro nome) de **detalhe** (vai ao cartão, nome inteiro, sai dos
+`args`, que nunca viajam).
+
+⛔ **O `progress` só se move pelo `evaluator`.**
+
 ### Sprint 6 — insight onde o número está
 `<AskAboutButton>` em quatro superfícies (`dashboard.kpis`, `financeiro.resumo`,
 `agenda.dia`, `pacientes.funil`). O corpo enviado é só `{id, params}` — teste

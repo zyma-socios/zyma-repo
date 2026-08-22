@@ -2443,7 +2443,73 @@
           }
         }
       ],
-      "progress": "pending"
+      "progress": "review",
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "quando": "2026-08-22",
+          "resultado": "🟢 — 18/18 criteria com `it()` taggeado e prova por arquivo:linha",
+          "evidencia": "docs/gates/assistente-ia-5-testar-sistema-features.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "☠️ O SENSOR DE DISCRIMINACAO ACHOU TRES BURACOS REAIS, e os tres viraram teste na mesma rodada. (1) O `409` que o AC-5.1.3 NOMEIA nunca tinha sido exercitado: existia prova da primitiva (`tomarPropostaPendente` devolve `ja_decidida`), nao do mapeamento da action — virar o `ok: false` do bloco de recusa em `true` deixava a suite verde. (2) A rejeicao era testada so contra DUBLE, no cartao; contra o banco, tres guardas sobreviviam, inclusive o `count === 1`, cuja mutacao faz a rejeicao que FUNCIONOU responder 'nao deu'. (3) A projecao de `lerProposta` nao era conferida por caso nenhum do pacote: `select` mutilado nao da erro, da `undefined`, e o sintoma e o cartao com resumo VAZIO numa tela de decisao.",
+            "⚠️ Sobraram 2 mutacoes vivas por arquivo, e as duas sao DECLARACAO DE TIPO (`readonly ok: true`). Nao ficaram no limbo: foi VERIFICADO que quem as pega e o compilador — aplicada a mutacao, `tsc --noEmit` reprova com TS2322 na linha. O `--cmd` do sensor e a suite; o `check-types` e outro gate do mesmo pipeline.",
+            "⚠️ AC-5.3.4: a parte automatizavel (empilhamento, ausencia de rolagem aninhada, alvos de 44px) e lida do FONTE, no metodo do AC-4.3.6 — jsdom nao faz layout. A conferencia VISUAL a 375px foi APROVADA POR DECLARACAO DO DONO em 22/08/2026 ('a geometria pode considerar como aprovado'). ☠️ E DECLARACAO, NAO MEDICAO, e esta escrito assim de proposito, no precedente da D141.",
+            "⚠️ Carga e arquitetura (passos 3 e 4 da skill) NAO rodados, por escopo: a escrita passa pelas MESMAS actions que a interface ja usa, com o mesmo custo por chamada. O gargalo a medir continua sendo o provedor de LLM, que ja era o gargalo antes deste sprint.",
+            "⚠️ A migration esta aplicada em DEV (`ep-falling-mouse-ac8j4kxb`), nao em producao. Quem confere producao e o dono, com `packages/db/scripts/conferir-sprint5-prod.mts <host>` — somente leitura, com fusivel de host. Rodado contra dev: 8/8."
+          ]
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "quando": "2026-08-22",
+          "resultado": "🟢 — 5 sabotagens, 5/5, com 1 achado 🟡 CORRIGIDO na rodada",
+          "evidencia": "docs/gates/assistente-ia-5-testar-sistema-falhas.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "☠️ ACHADO 🟡 CORRIGIDO — 'escreveu e nao disse'. SABOTAGEM: derrubar o `marcarExecutada` DEPOIS de a consulta nascer. ANTES: a excecao subia pela server action, o cartao ficava em 'Confirmando...' PARA SEMPRE e o segundo clique levava 409 — a pessoa concluiria que nao funcionou, com a consulta na agenda dela. DEPOIS: carimbo e auditoria viraram MELHOR-ESFORCO (a operacao sabe pelo `captureIssue`, a pessoa continua sabendo que deu certo), e o cartao ganhou `catch`. Provado por mutacao: religar a propagacao deixa o cenario vermelho.",
+            "⚠️ RISCO RESIDUAL NOMEADO, sem correcao neste sprint: as actions de producao devolvem `e.message` no catch generico, e uma excecao de Prisma carrega nome de coluna — as vezes o VALOR que falhou. Agora esse texto e PERSISTIDO em `AssistantProposal.motivo`. Nenhum caminho medido chega la com dado de paciente, mas a porta existe. Nao virou correcao porque mexeria nas SETE actions que as telas usam.",
+            "⚠️ Carga, pool e rede lenta (roteiro §§1, 3, 4): fora de escopo declarado, mesma razao do gate de features."
+          ]
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "quando": "2026-08-22",
+          "resultado": "🟢 — nenhum 🔴; 1 🟡 CORRIGIDO na rodada; 2 🔵 registrados",
+          "evidencia": "docs/gates/assistente-ia-5-verificar-seguranca-full.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "☠️ ACHADO 🟡 CORRIGIDO, e era CONTRA UMA DECISAO ESCRITA: a `cadastrar_paciente` devolvia ao MODELO o nome completo e o telefone do paciente, dentro do resumo. A D132 diz 'nenhuma ferramenta do assistente entrega nome completo de paciente ao provedor de LLM'. ⚠️ O argumento facil ('ela ja digitou o nome inteiro na pergunta') torna o defeito PIOR: o resumo e PERSISTIDO e volta ao provedor em TODO turno seguinte — uma mencao vira N. Correcao: o RESUMO leva primeiro nome (vai ao provedor); o DETALHE leva nome inteiro e contato (vai so ao cartao, saindo dos `args`, que nunca viajam).",
+            "🔵 A1 — A PROPOSTA E DA CLINICA, NAO DA PESSOA. Outro usuario da mesma clinica, com papel que permita a acao, que obtenha o id (um cuid, nao enumeravel) pode confirma-la. Efeito: uma acao que ele ja podia fazer, auditada com o nome dele — nao e escalada de privilegio, mas tambem nao foi decisao de ninguem. Correcao de UMA LINHA pronta no relatorio (`userId` no where da tomada). ⛔ NAO aplicada: restringir a quem propos e decisao de produto, e ha cenario legitimo (a secretaria pede, a gestao confirma).",
+            "🔵 A2 — sem rate limit proprio nas actions de confirmar/rejeitar. O caminho CARO (o provedor) fica atras do `rateLimit` da rota SSE, que nao mudou. Endurecimento de classe (nenhuma action deste repo tem limite proprio, exceto o export clinico), nao regressao deste sprint.",
+            "✅ Zero SQL cru no codigo novo de producao · zero dependencia nova · zero `dangerouslySetInnerHTML` · nenhuma env nova (portanto nada a declarar no turbo.json)."
+          ]
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "quando": "2026-08-22",
+          "resultado": "🟢 — 1 achado 🟡 MEDIDO e corrigido",
+          "evidencia": "docs/gates/assistente-ia-5-conserta-design-ruim.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "☠️ ACHADO 🟡 CORRIGIDO — o cartao se DISSOLVIA na conversa. MEDIDO contra os tokens do design system (hex puro nos dois temas, sem oklab a converter): com `border-border`, a fronteira do cartao contra o balao da mensagem dava 1.10:1 no claro e 1.14:1 no escuro; a borda, 1.07 e 1.16. Piso da WCAG 1.4.11 e 3:1 — mas o problema nao e so a norma: este e o UNICO bloco do painel em que clicar MUDA O MUNDO, e cartao que parece texto de chat e cartao que se confirma sem ler. Com `border-2 border-primary`: 6.12:1 contra o balao no claro, 9.08:1 no escuro.",
+            "✅ Contraste de TEXTO conferido nos dois temas: pior par 5.91:1 (o erro, que e `text-xs` — 4.5 e o piso certo, nao 3).",
+            "⚠️ OBSERVACAO, nao achado: o cartao herda a largura do balao (`max-w-[85%]`), entao a 375px tem ~264px. Os botoes empilhados cabem e o texto quebra. Deixa-lo romper o balao para largura cheia e mudanca de GEOMETRIA — e a geometria ja foi aprovada pelo dono nesta rodada. Fica registrado para quem quiser rever."
+          ]
+        },
+        {
+          "gate": "acessibilidade",
+          "quando": "2026-08-22",
+          "resultado": "🟢 — 2 achados 🟡 corrigidos, os dois com teste que morre por mutacao",
+          "evidencia": "docs/gates/assistente-ia-5-acessibilidade.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "☠️ ACHADO 🟡 CORRIGIDO — A CONTAGEM REGRESSIVA GRITAVA. O cartao vive DENTRO da regiao `aria-live=\"polite\"` da conversa, e a contagem muda a cada segundo: mutacao em regiao viva e anuncio. A pessoa ouviria 'voce tem nove e cinquenta e nove... nove e cinquenta e oito...' por ate dez minutos, por cima de tudo. Relogio que grita nao informa: impede de usar. Agora a contagem e `aria-hidden` (visual) e a informacao vira uma linha `sr-only` que NAO muda — lida uma vez, junto com o cartao. ⚠️ O valor anunciado e CONGELADO na montagem; se acompanhasse o relogio, o conserto seria cosmetico.",
+            "☠️ ACHADO 🟡 CORRIGIDO — O FOCO CAIA NO `<body>`. O foco esta no BOTAO quando a pessoa clica, e o botao SAI DO DOM no mesmo commit (o desenho do AC-5.3.2, porque `disabled` mentiria). Sem devolver o foco, quem navega por teclado volta ao topo do documento (WCAG 2.4.3) e quem usa leitor perde o lugar no instante em que precisa ouvir o que aconteceu. E a B36 outra vez, em componente novo — o primitivo de dialogo nao o cobre porque este cartao nao e um `Dialog` do Radix.",
+            "⚠️ Leitor de tela DE VERDADE (NVDA/VoiceOver) NAO foi rodado: o que existe e assercao estrutural sobre o que ele consumiria. E ha precedente nesta base — o axe sob jsdom deu ZERO sobre um defeito montado (B401/B63). Por isso os dois achados vieram de leitura do MECANISMO (regiao viva + ciclo de vida do foco), nao de varredura automatica.",
+            "✅ `role=\"group\"` e NAO `role=\"dialog\"`: a licao da B405 e que quem anuncia um papel assume o contrato dele, e este cartao nao e modal, nao prende foco e nao fecha com Escape."
+          ]
+        }
+      ]
     },
     {
       "id": 6,
