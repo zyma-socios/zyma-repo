@@ -81,7 +81,7 @@ function laco(script: Array<{ tool?: string; args?: unknown; text?: string }>, o
     system: "prefixo congelado",
     historico: opcoes?.historico ?? [{ role: "user", content: "como está minha agenda?" }],
     tools: [FERRAMENTA],
-    ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+    ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
     consumo: consumoDeTeste() as never,
     onEvento: (e) => {
       eventos.push(e as unknown as Record<string, unknown>);
@@ -205,7 +205,7 @@ describe("teto de passos (D120)", () => {
       system: "prefixo",
       historico: [{ role: "user", content: "e a agenda?" }],
       tools: [FERRAMENTA],
-      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
       consumo: consumoDeTeste() as never,
       onEvento: () => {},
     });
@@ -418,7 +418,7 @@ describe("provedor cai no meio do laço (AC-4.2.6)", () => {
       system: "prefixo",
       historico: [{ role: "user", content: "e minha agenda?" }],
       tools: [FERRAMENTA],
-      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
       consumo: consumoDeTeste() as never,
       onEvento: (e) => {
         eventos.push(e as unknown as Record<string, unknown>);
@@ -477,7 +477,7 @@ describe("provedor cai no meio do laço (AC-4.2.6)", () => {
       system: "prefixo",
       historico: [{ role: "user", content: "e minha agenda?" }],
       tools: [FERRAMENTA],
-      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
       consumo: consumoDeTeste() as never,
       onEvento: () => {},
     });
@@ -499,7 +499,7 @@ describe("provedor cai no meio do laço (AC-4.2.6)", () => {
       system: "prefixo",
       historico: [{ role: "user", content: "oi" }],
       tools: [FERRAMENTA],
-      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
       consumo: consumoDeTeste() as never,
       onEvento: (e) => {
         eventos.push(e as unknown as Record<string, unknown>);
@@ -640,7 +640,7 @@ describe("truncamento do histórico (D107)", () => {
       system: PREFIXO,
       historico: [{ role: "user", content: "oi" }],
       tools: [FERRAMENTA],
-      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      ctxFerramenta: { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
       consumo: consumoDeTeste() as never,
       onEvento: () => {},
       orcamentoDeHistorico: 5,

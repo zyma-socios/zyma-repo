@@ -222,3 +222,47 @@ export async function tomarPropostaPendente(
     return { ok: false, motivo: "expirada" } as const;
   });
 }
+
+/**
+ * Carimba que a action de produção VOLTOU OK, com o link do que ela criou.
+ *
+ * ☠️ `executedAt` é a metade que falta em toda confirmação que "deu certo" sem
+ * ter escrito nada. `confirmedAt` diz que a proposta foi TOMADA; só este campo
+ * diz que o mundo mudou. Uma linha CONFIRMED com `executedAt` nulo é a queda
+ * entre as duas — e sem a coluna ela seria indistinguível de sucesso, que é
+ * exatamente a classe de defeito da B415.
+ */
+export async function marcarExecutada(
+  tenantId: string,
+  id: string,
+  resultRef: string | null,
+  agora: Date,
+): Promise<void> {
+  await withTenant(tenantId, async (tx) => {
+    await tx.assistantProposal.updateMany({
+      where: { id },
+      data: { executedAt: agora, resultRef },
+    });
+  });
+}
+
+/**
+ * A proposta não virou escrita, e o POR QUÊ fica gravado com ela.
+ *
+ * ⚠️ O motivo é o da ACTION, com as palavras dela (AC-5.2.7). Guardar um
+ * genérico aqui apagaria a única explicação que existe: a action é quem sabe que
+ * o horário está ocupado, e ela já sabe dizer isso em português.
+ */
+export async function marcarRejeitada(
+  tenantId: string,
+  id: string,
+  motivo: string,
+  agora: Date,
+): Promise<void> {
+  await withTenant(tenantId, async (tx) => {
+    await tx.assistantProposal.updateMany({
+      where: { id },
+      data: { state: "REJECTED", motivo, confirmedAt: agora },
+    });
+  });
+}

@@ -210,7 +210,9 @@ export async function POST(req: NextRequest): Promise<Response> {
         system: montarSystemPrompt(),
         historico: mensagens,
         tools: buildRegistry(memberRole),
-        ctxFerramenta: { tenantId, userId, memberRole },
+        /* ⚠️ `threadId` vem DAQUI, do servidor, e nunca dos argumentos do
+         modelo (Sprint 5): é ele que amarra a proposta à conversa certa. */
+        ctxFerramenta: { tenantId, userId, memberRole, threadId: historico.threadId },
         consumo: consumoDaMensagem(tenantId, messageId),
         onEvento: (evento) => {
           if (evento.tipo === "ferramenta") {

@@ -7,6 +7,7 @@ import { contasAVencer, meuResumoFinanceiro, resumoFinanceiro } from "./tools/fi
 import { meusChamados } from "./tools/suporte";
 import { estadoDoPlano } from "./tools/plano";
 import { pendenciasDeRevisao } from "./tools/prontuario";
+import { EXECUTORES_DE_PROPOSTA } from "./tools/escrita";
 import {
   papelAlcanca,
   type ContextoDaFerramenta,
@@ -36,12 +37,16 @@ import {
  */
 
 /**
- * Os dez executores de LEITURA, na ordem do catálogo.
+ * Os dez executores de LEITURA e as sete PROPOSTAS de escrita, na ordem do
+ * catálogo.
  *
- * ⚠️ Ferramenta de ESCRITA não está aqui, e a ausência é o sprint 5 (D104/D105):
- * ela não executa quando o modelo a chama, vira proposta e espera clique
- * humano. Registrá-la agora daria ao laço um caminho para executar escrita sem
- * a confirmação existir ainda.
+ * ☠️ **As sete de escrita estão aqui, e mesmo assim o laço não escreve** — a
+ * leitura desta lista que confunde as duas coisas é a mais perigosa do sprint 5.
+ * O que está registrado é o executor que grava uma `AssistantProposal` e devolve
+ * id + resumo (D104). O invólucro que chama a action de produção vive em
+ * `executores.ts`, noutra pilha, e o único importador dele é a action de
+ * confirmação. Ver `escrita-estatica.test.ts`, que reprova qualquer módulo deste
+ * caminho que cite `executores`.
  */
 const EXECUTORES: readonly ExecutorRegistrado[] = [
   buscarAjuda,
@@ -54,6 +59,7 @@ const EXECUTORES: readonly ExecutorRegistrado[] = [
   meusChamados,
   estadoDoPlano,
   pendenciasDeRevisao,
+  ...EXECUTORES_DE_PROPOSTA,
 ];
 
 /** Índice por nome. Montado uma vez: a lista é constante. */

@@ -73,7 +73,10 @@ describe("os executores não falam com o banco", () => {
     /* Arquivo de ferramenta que ninguém registra é código morto que passa por
        revisão parecendo entrega. */
     const { TODOS_OS_EXECUTORES } = await import("./registry");
-    const registrados = TODOS_OS_EXECUTORES.length;
-    expect(registrados).toBe(10);
+    const { ASSISTANT_TOOLS } = await import("@repo/contracts");
+    /* ⚠️ Derivado do CATÁLOGO, não fixo em 10: o literal envelheceu no sprint 5,
+       quando as sete de escrita entraram como propostas. Número que cresce por
+       decisão de produto tem de sair da fonte da decisão. */
+    expect(TODOS_OS_EXECUTORES).toHaveLength(ASSISTANT_TOOLS.length);
   });
 });

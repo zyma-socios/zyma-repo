@@ -64,7 +64,14 @@ const PACIENTE = randomUUID();
 const PACIENTE_VIZINHO = randomUUID();
 const CONSULTA = randomUUID();
 
-const ctx = { tenantId: T, userId: MEDICO, memberRole: "ADMIN,MEDICO" };
+/* `threadId` entra no contexto no sprint 5: a proposta de escrita nasce DENTRO
+   de uma conversa. As dez leituras daqui o ignoram, e o valor é de bancada. */
+const ctx = {
+  tenantId: T,
+  userId: MEDICO,
+  memberRole: "ADMIN,MEDICO",
+  threadId: "thread-de-bancada",
+};
 
 /**
  * Hoje, no fuso da clínica, no formato que as ferramentas aceitam.

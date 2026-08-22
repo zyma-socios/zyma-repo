@@ -19,7 +19,7 @@ vi.mock("./data", async (original) => ({
 }));
 
 const { buildRegistry, executarFerramenta, TODOS_OS_EXECUTORES } = await import("./registry");
-const { PUBLIC_TOOL_RESOURCE } = await import("@repo/contracts");
+const { ASSISTANT_TOOLS, PUBLIC_TOOL_RESOURCE, WRITE_TOOLS } = await import("@repo/contracts");
 
 /** Registry, filtro por papel e os dez executores (feature 3.2). */
 
@@ -58,22 +58,37 @@ describe("registry do assistente", () => {
     }
   });
 
-  it("SECRETARIA não recebe as quatro de gestão; ADMIN,MEDICO recebe as 10 @spec:AC-3.2.1", () => {
+  it("SECRETARIA não recebe as de gestão; ADMIN,MEDICO recebe o catálogo inteiro @spec:AC-3.2.1", () => {
     const secretaria = buildRegistry("SECRETARIA").map((t) => t.name);
     for (const proibida of [
       "resumo_financeiro",
       "contas_a_vencer",
       "estado_do_plano",
       "pendencias_de_revisao",
+      /* ☠️ Sprint 5: o filtro vale para ESCRITA também, e este é o par que
+         prova. `patientStage:manage` é da gestão — a secretária administra a
+         agenda e lança recebimento, mas não mexe no funil. ⚠️ `agendar_consulta`
+         NÃO serviria de exemplo: ela PODE agendar, e supor o contrário foi o que
+         fez a primeira versão do AC-5.2.4 medir a coisa errada. */
+      "mover_paciente_de_estagio",
     ]) {
       expect(secretaria, `SECRETARIA não pode ver ${proibida}`).not.toContain(proibida);
     }
-    expect(buildRegistry("ADMIN,MEDICO")).toHaveLength(10);
+
+    /*
+     * ⚠️ O número sai do CATÁLOGO, não de um literal. A versão anterior fixava
+     * 10 e envelheceu no dia em que as sete de escrita entraram — do mesmo jeito
+     * que o texto do AC-3.2.8 ("as 11") tinha envelhecido antes.
+     */
+    const tudo = buildRegistry("ADMIN,MEDICO").map((t) => t.name);
+    expect(tudo).toHaveLength(ASSISTANT_TOOLS.length);
+    for (const escrita of WRITE_TOOLS) {
+      expect(tudo, `ADMIN,MEDICO deveria alcançar ${escrita}`).toContain(escrita);
+    }
+
     // E o catálogo de quem tem menos é ESTRITAMENTE menor, não só diferente.
-    expect(secretaria.length).toBeLessThan(10);
-    expect(secretaria.every((n) => buildRegistry("ADMIN,MEDICO").some((t) => t.name === n))).toBe(
-      true,
-    );
+    expect(secretaria.length).toBeLessThan(tudo.length);
+    expect(secretaria.every((n) => tudo.includes(n))).toBe(true);
   });
 
   it("a lista __publica tem EXATAMENTE um item @spec:AC-3.2.2", () => {
@@ -107,7 +122,7 @@ describe("registry do assistente", () => {
      * payload, bastaria o histórico da conversa carregar uma chamada de quando
      * o papel era outro para o dado sair.
      */
-    const ctx = { tenantId: "t1", userId: "u1", memberRole: "SECRETARIA" };
+    const ctx = { tenantId: "t1", userId: "u1", memberRole: "SECRETARIA", threadId: "thread-de-teste" };
 
     for (const proibida of ["resumo_financeiro", "contas_a_vencer", "estado_do_plano"]) {
       const executor = TODOS_OS_EXECUTORES.find((e) => e.definicao.name === proibida);
@@ -126,7 +141,7 @@ describe("registry do assistente", () => {
      * do que existe do outro lado.
      */
     const resultado = await executarFerramenta(
-      { tenantId: "t1", userId: "u1", memberRole: "SECRETARIA" },
+      { tenantId: "t1", userId: "u1", memberRole: "SECRETARIA", threadId: "thread-de-teste" },
       "resumo_financeiro",
       { lixo: true },
     );
@@ -142,7 +157,7 @@ describe("registry do assistente", () => {
     lerFichaDoPaciente.mockResolvedValueOnce(null);
 
     const resultado = await executarFerramenta(
-      { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
       "ficha_do_paciente",
       { pacienteId: "paciente-de-outra-clinica" },
     );
@@ -164,7 +179,7 @@ describe("registry do assistente", () => {
     lerFichaDoPaciente.mockRejectedValueOnce(new Error('relation "Patient" does not exist'));
 
     const resultado = await executarFerramenta(
-      { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" },
+      { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" },
       "ficha_do_paciente",
       { pacienteId: "p1" },
     );
@@ -183,7 +198,7 @@ describe("registry do assistente", () => {
      * com a mesma confiança de quando acerta. Erro não é o problema; resposta
      * errada com cara de certa é.
      */
-    const ctx = { tenantId: "t1", userId: "u1", memberRole: "ADMIN" };
+    const ctx = { tenantId: "t1", userId: "u1", memberRole: "ADMIN", threadId: "thread-de-teste" };
     for (const periodo of ["2026-13", "2026-00", "2026-99"]) {
       const r = await executarFerramenta(ctx, "resumo_financeiro", { periodo });
       expect(r, `${periodo} não pode ser aceito`).toMatchObject({
@@ -198,7 +213,7 @@ describe("registry do assistente", () => {
 
   it("ferramenta inventada pelo modelo não derruba o laço", async () => {
     const resultado = await executarFerramenta(
-      { tenantId: "t1", userId: "u1", memberRole: "ADMIN" },
+      { tenantId: "t1", userId: "u1", memberRole: "ADMIN", threadId: "thread-de-teste" },
       "apagar_tudo",
       {},
     );
@@ -206,15 +221,30 @@ describe("registry do assistente", () => {
     expect(resultado).toMatchObject({ reason: "not_found" });
   });
 
-  it("os dez executores de leitura estão registrados, e nenhum de escrita", async () => {
+  it("o catálogo INTEIRO está registrado: as dez de leitura e as sete de proposta", async () => {
+    /*
+     * ☠️ ESTE CASO MUDOU DE SENTIDO NO SPRINT 5, E A MUDANÇA É A FEATURE. Ele
+     * afirmava "nenhuma de escrita registrada", que era verdade enquanto a
+     * escrita não existia. Agora as sete ESTÃO registradas — e mesmo assim o
+     * laço não escreve: o que está aqui é o executor que grava uma PROPOSTA
+     * (D104), e o invólucro que chama a action de produção vive noutra pilha,
+     * que `escrita-estatica.test.ts` prova ser inalcançável daqui.
+     *
+     * ⚠️ Quem ler "as sete de escrita estão no registry" e concluir que a IA
+     * escreve sozinha leu a metade errada. A prova de que ela não escreve é
+     * comportamental e mora em `test/assistant-escrita.db.test.ts`: o stub pede
+     * `agendar_consulta` e a agenda continua VAZIA.
+     */
     const { isWriteTool } = await import("@repo/contracts");
-    expect(TODOS_OS_EXECUTORES).toHaveLength(10);
+    expect(TODOS_OS_EXECUTORES).toHaveLength(ASSISTANT_TOOLS.length);
+
+    const registradas = TODOS_OS_EXECUTORES.map((e) => e.definicao.name);
+    // Conjunto, não contagem: é a lista fechada da D105 que manda.
+    expect(registradas.filter((n) => isWriteTool(n)).sort()).toEqual([...WRITE_TOOLS].sort());
+
     for (const executor of TODOS_OS_EXECUTORES) {
-      expect(executor.definicao.risco).toBe("leitura");
-      expect(
-        isWriteTool(executor.definicao.name),
-        `${executor.definicao.name} é de escrita e escrita é o sprint 5 (D104)`,
-      ).toBe(false);
+      const esperado = isWriteTool(executor.definicao.name) ? "escrita" : "leitura";
+      expect(executor.definicao.risco).toBe(esperado);
     }
   });
 });

@@ -11,6 +11,15 @@ import {
 import type { ContextoDaFerramenta } from "./tipos";
 
 /**
+ * O envelope de tela precisa de QUEM pergunta, não de ONDE a conversa está.
+ *
+ * ⚠️ Sem o `threadId` de propósito (Sprint 5): a superfície é resolvida uma vez
+ * por turno, antes e independentemente da conversa, e exigir a thread aqui faria
+ * o tipo mentir sobre a dependência.
+ */
+type ContextoDaSuperficie = Omit<ContextoDaFerramenta, "threadId">;
+
+/**
  * O registro FECHADO de superfícies de contexto (D108).
  *
  * ═══════════════════════════════════════════════════════════════════════════
@@ -48,7 +57,7 @@ interface Superficie<R extends Resource, T> {
   readonly params: z.ZodType<T>;
   readonly resource: R;
   readonly action: ActionOf<R>;
-  resolver(ctx: ContextoDaFerramenta, params: T): Promise<string>;
+  resolver(ctx: ContextoDaSuperficie, params: T): Promise<string>;
 }
 
 /**
@@ -177,7 +186,7 @@ export type PedidoDeContexto = z.infer<typeof PedidoDeContextoSchema>;
  * de "não encontrei".
  */
 export async function resolverContexto(
-  ctx: ContextoDaFerramenta,
+  ctx: ContextoDaSuperficie,
   pedido: PedidoDeContexto,
 ): Promise<ResultadoDeContexto> {
   /*

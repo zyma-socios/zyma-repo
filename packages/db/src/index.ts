@@ -80,6 +80,8 @@ export {
   ASSISTANT_PROPOSAL_TTL_MINUTES,
   criarProposta,
   estadoVisivel,
+  marcarExecutada,
+  marcarRejeitada,
   lerProposta,
   prazoDaProposta,
   tomarPropostaPendente,

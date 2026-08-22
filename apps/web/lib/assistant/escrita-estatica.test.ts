@@ -29,6 +29,11 @@ import { WRITE_TOOLS } from "@repo/contracts";
  *    com `caminho` em variável some da varredura.
  * 3. **Não prova que o executor NÃO escreve** — prova que ele não abre o banco
  *    por conta própria. Escrever pela action é justamente o que ele deve fazer.
+ * 4. **Enxerga COMENTÁRIO**, e isso já mordeu na primeira rodada: a primeira
+ *    versão de `tools/escrita.ts` reprovou por CITAR o nome da função proibida
+ *    numa frase explicando que não a usa. É o lado barulhento do erro, e ele é
+ *    deliberado — falso positivo custa uma conversa, falso negativo custa a
+ *    escrita que ninguém autorizou. Quem escrever prosa aqui evita o literal.
  *
  * ☠️ Quem cobre o COMPORTAMENTO é `test/assistant-escrita.db.test.ts`, que
  * roteira o stub para chamar `agendar_consulta` e confere que a agenda continua

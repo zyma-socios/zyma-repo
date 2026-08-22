@@ -759,3 +759,92 @@ export async function lerEstadoDoPlano(ctx: ContextoDeLeitura): Promise<EstadoDo
     href: "/ajustes/cobranca",
   };
 }
+
+/* ── Nomes para a proposta de escrita (Sprint 5, feature 5.2) ─────────────── */
+
+/**
+ * Os NOMES por trás dos ids de uma proposta de escrita.
+ *
+ * ☠️ ESTA FUNÇÃO EXISTE POR CAUSA DA LIÇÃO MAIS CARA DO SPRINT 4, e ela é a
+ * mesma três vezes: **quando a ferramenta não devolve aquilo sobre o que a
+ * conversa é, a assistente improvisa** — a B402 (hora em UTC), a B410 (id sem
+ * nome, e ela pediu um id a uma recepcionista) e o `estado_do_plano` sem o nome
+ * do plano. Nas três o conserto foi UM CAMPO, não um prompt.
+ *
+ * Um cartão de confirmação que dissesse *"agendar para o paciente
+ * `cmf3x...` com o profissional `cmf9y...`"* seria a quarta. Quem confirma
+ * precisa reconhecer QUEM vai à consulta, e id não é gente.
+ *
+ * ⚠️ PRIMEIRO nome, como todo o resto que sai daqui (D132/D140): o resumo da
+ * proposta volta ao MODELO, então ele está sujeito à mesma minimização das
+ * outras ferramentas. O nome completo continua no banco e nos `args` da
+ * proposta — que nunca viajam ao provedor — para o cartão poder mostrá-lo.
+ *
+ * ⚠️ `member`/`user` são da camada de AUTH e ficam FORA da RLS por tenant:
+ * `prisma` cru com `organizationId` explícito, exatamente como a agenda faz.
+ */
+export interface NomesDaProposta {
+  readonly paciente: string | null;
+  readonly profissional: string | null;
+  /** Início da consulta referida, em hora de PAREDE — nunca ISO (B402). */
+  readonly consulta: string | null;
+  readonly estagio: string | null;
+}
+
+export async function lerNomesDaProposta(
+  ctx: ContextoDeLeitura,
+  ids: {
+    pacienteId?: string | null;
+    profissionalId?: string | null;
+    appointmentId?: string | null;
+    estagioId?: string | null;
+  },
+): Promise<NomesDaProposta> {
+  return withTenant(ctx.tenantId, async (tx) => {
+    const consulta = ids.appointmentId
+      ? await tx.appointment.findUnique({
+          where: { id: ids.appointmentId },
+          select: {
+            startsAt: true,
+            doctorId: true,
+            patient: { select: { name: true } },
+          },
+        })
+      : null;
+
+    const pacienteId = ids.pacienteId ?? null;
+    const paciente = pacienteId
+      ? await tx.patient.findUnique({
+          where: { id: pacienteId },
+          select: { name: true },
+        })
+      : null;
+
+    const estagio = ids.estagioId
+      ? await tx.patientStage.findUnique({
+          where: { id: ids.estagioId },
+          select: { name: true },
+        })
+      : null;
+
+    /* O id do profissional pode vir do argumento OU da consulta referida. */
+    const profissionalId = ids.profissionalId ?? consulta?.doctorId ?? null;
+    const membro = profissionalId
+      ? await prisma.member.findFirst({
+          where: { organizationId: ctx.tenantId, userId: profissionalId },
+          select: { user: { select: { name: true } } },
+        })
+      : null;
+
+    return {
+      paciente: paciente
+        ? primeiroNome(paciente.name)
+        : consulta
+          ? primeiroNome(consulta.patient.name)
+          : null,
+      profissional: membro ? primeiroNome(membro.user.name) : null,
+      consulta: consulta ? parede(consulta.startsAt) : null,
+      estagio: estagio?.name ?? null,
+    };
+  });
+}

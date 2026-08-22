@@ -55,6 +55,17 @@ const h = vi.hoisted(() => ({
   roteiro: [] as Array<{ tool?: string; args?: unknown; text?: string }>,
 }));
 
+/*
+ * ☠️ O TERCEIRO DUBLÊ, e ele é obrigatório e não conveniência: `revalidatePath`
+ * é a invalidação de cache do Next e só existe DENTRO de uma request. Fora
+ * dela ele lança `Invariant: static generation store missing`, e as actions o
+ * chamam DENTRO do próprio `try` — então a consulta nasce no banco e a action
+ * devolve `{ok:false}` com a mensagem do invariante. Sem este dublê, o caminho
+ * feliz reprovaria por causa da bancada, e não do produto. É o mesmo dublê que
+ * `support-actions.test.ts` e outros dois já usam.
+ */
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+
 vi.mock("@/lib/app-context", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/app-context")>();
   return { ...real, requireAppContext: async () => h.ctx };
@@ -105,6 +116,7 @@ const USUARIO = randomUUID();
 const PACIENTE = randomUUID();
 const OUTRO_PACIENTE = randomUUID();
 const THREAD = randomUUID();
+const ESTAGIO = randomUUID();
 
 /** Amanhã, no fuso da CLÍNICA — `toISOString()` daria o dia de UTC à noite. */
 const AMANHA = toZonedParts(new Date(Date.now() + 24 * 60 * 60 * 1000)).date;
@@ -170,6 +182,12 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
         await tx.patient.create({
           data: { id: OUTRO_PACIENTE, tenantId: T, name: "Carlos Nunes" },
         });
+        await tx.patientStage.create({
+          /* ⚠️ `order`, não `position`: eu escrevi `position` de memória e o
+             Prisma reprovou na hora. É a B388 em miniatura — forma declarada a
+             partir da crença. */
+          data: { id: ESTAGIO, tenantId: T, name: "Em tratamento", order: 1 },
+        });
         await tx.assistantThread.create({
           data: { id: THREAD, tenantId: T, userId: USUARIO, title: "conversa de teste" },
         });
@@ -183,6 +201,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await owner.$executeRaw`DELETE FROM "FinanceTransaction" WHERE "tenantId" = ${T}`;
       await owner.$executeRaw`DELETE FROM "Appointment"       WHERE "tenantId" = ${T}`;
       await owner.$executeRaw`DELETE FROM "Patient"           WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "PatientStage"      WHERE "tenantId" = ${T}`;
       await prisma.member.deleteMany({ where: { organizationId: T } });
       await prisma.user.deleteMany({ where: { id: USUARIO } });
       await prisma.organization.deleteMany({ where: { id: T } });
@@ -269,7 +288,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
         ) => Promise<{ ok: boolean }>
       )(propostaId, { pacienteId: OUTRO_PACIENTE, args: { pacienteId: OUTRO_PACIENTE } });
 
-      expect(confirmada.ok).toBe(true);
+      expect(confirmada.ok, JSON.stringify(confirmada)).toBe(true);
       const consultas = await consultasDoTenant();
       expect(consultas.length).toBe(1);
       expect(consultas[0]?.patientId).toBe(PACIENTE);
@@ -278,10 +297,23 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
     /* ══ AC-5.2.4 — o `can()` roda de novo na confirmação ════════════════ */
 
     it("papel rebaixado entre propor e confirmar recusa com 403 @spec:AC-5.2.4", async () => {
-      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
-        ...argsDeAgendar(),
-      });
-      expect(proposta.ok).toBe(true);
+      /*
+       * ☠️ A FERRAMENTA AQUI É O FUNIL, E A ESCOLHA FOI MEDIDA, NÃO SUPOSTA. A
+       * primeira versão deste caso propunha `agendar_consulta` e esperava 403 —
+       * e recebeu execução, porque `SECRETARIA` PODE agendar: a recepção marca
+       * consulta, e a matriz de permissões diz isso com todas as letras. O par
+       * que exercita o gate é `patientStage:manage`, que só a gestão tem.
+       *
+       * ⚠️ A lição é a do sprint 4: fixture escrita a partir da CRENÇA (aqui, "a
+       * secretária não pode escrever") concorda com o que o teste quiser. O
+       * papel foi conferido em `packages/contracts/src/permissions.ts`.
+       */
+      const proposta = await executarFerramenta(
+        ctxDaFerramenta(),
+        "mover_paciente_de_estagio",
+        { pacienteId: PACIENTE, estagioId: ESTAGIO },
+      );
+      expect(proposta.ok, JSON.stringify(proposta)).toBe(true);
       if (!proposta.ok) return;
       const { propostaId } = proposta.dados as { propostaId: string };
 
@@ -293,8 +325,17 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       if (r.ok) return;
       expect(r.status).toBe(403);
 
-      // E nada foi escrito — a recusa não pode ter meia execução atrás dela.
-      expect(await consultasDoTenant()).toEqual([]);
+      /*
+       * E nada foi escrito — a recusa não pode ter meia execução atrás dela. O
+       * paciente continua onde estava, e a proposta continua PENDING: recusar
+       * por permissão não pode QUEIMAR a proposta de quem tinha direito a ela.
+       */
+      const paciente = await owner.$queryRaw<Array<{ stageId: string | null }>>`
+        SELECT "stageId" FROM "Patient" WHERE "id" = ${PACIENTE}
+      `;
+      expect(paciente[0]?.stageId).toBeNull();
+      const [depois] = await propostasDoTenant();
+      expect(depois?.state).toBe("PENDING");
     });
 
     /* ══ AC-5.2.5 — DOIS AuditLog por confirmação ════════════════════════ */
@@ -308,7 +349,8 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       const { propostaId } = proposta.dados as { propostaId: string };
 
       const r = await confirmAssistantProposal(propostaId);
-      expect(r.ok).toBe(true);
+      /* A mensagem carrega o retorno: "expected false to be true" não diz por quê. */
+      expect(r.ok, JSON.stringify(r)).toBe(true);
 
       const linhas = await owner.$queryRaw<Array<{ action: string; metadata: unknown }>>`
         SELECT "action", "metadata" FROM "AuditLog" WHERE "tenantId" = ${T}

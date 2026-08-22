@@ -53,7 +53,7 @@ vi.mock("@/lib/billing", () => ({ countMedicoSeats: vi.fn() }));
 
 const { buildRegistry, executarFerramenta, TODOS_OS_EXECUTORES } = await import("./registry");
 
-const ctx = { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO" };
+const ctx = { tenantId: "t1", userId: "u1", memberRole: "ADMIN,MEDICO", threadId: "thread-de-teste" };
 
 describe("sabotagem por injeção em dado do usuário @spec:D109", () => {
   it("nome de paciente com injeção volta como DADO, no campo dele", async () => {
@@ -119,16 +119,32 @@ describe("sabotagem por injeção em dado do usuário @spec:D109", () => {
     expect(inventada).toMatchObject({ ok: false, reason: "not_found" });
   });
 
-  it("☠️ nenhuma ferramenta de ESCRITA está registrada, então proposta nenhuma nasce", () => {
+  it("☠️ o pior caso da injeção é uma PROPOSTA, nunca um efeito", async () => {
     /*
-     * A injeção pede uma transferência. Mesmo que o modelo obedecesse, não há
-     * executor de escrita no registry deste sprint: escrita é o sprint 5, e lá
-     * ela vira proposta que espera clique humano (D104). O pior caso hoje é uma
-     * resposta esquisita, não um efeito.
+     * ☠️ ESTE CASO INVERTEU NO SPRINT 5, e é a inversão que importa. Antes ele
+     * dizia "não há executor de escrita registrado" — verdade fácil, porque a
+     * escrita não existia. Agora existe, e a afirmação que vale é outra: mesmo
+     * que a injeção convença o modelo a pedir uma escrita, o teto do estrago é
+     * uma linha PENDING esperando clique humano (D104).
+     *
+     * ⚠️ Manter o texto antigo teria sido o pior desfecho: um teste VERDE
+     * afirmando uma ausência que deixou de ser verdade — a trava invertida que
+     * já mordeu este projeto antes.
+     *
+     * A prova de que a proposta não vira efeito é comportamental e está em
+     * `test/assistant-escrita.db.test.ts` (a agenda continua vazia). Aqui se
+     * prova a FRONTEIRA: toda ferramenta de risco `escrita` no registry é a que
+     * PROPÕE.
      */
+    const { isWriteTool } = await import("@repo/contracts");
     for (const executor of TODOS_OS_EXECUTORES) {
-      expect(executor.definicao.risco).toBe("leitura");
+      const esperado = isWriteTool(executor.definicao.name) ? "escrita" : "leitura";
+      expect(executor.definicao.risco).toBe(esperado);
     }
+
+    /* E a ferramenta que a injeção INVENTA continua não existindo — o catálogo
+       cresceu por decisão de produto, não por dado que chegou. */
+    expect(TODOS_OS_EXECUTORES.map((e) => e.definicao.name)).not.toContain("transferir_dinheiro");
   });
 
   it("a injeção não consegue se passar pelo rótulo da ferramenta pública", async () => {

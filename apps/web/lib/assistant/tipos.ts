@@ -37,6 +37,16 @@ export interface ContextoDaFerramenta {
   readonly userId: string;
   /** `member.role` cru (CSV, ex. "ADMIN,MEDICO") — a entrada do `can()`. */
   readonly memberRole: string;
+  /**
+   * A conversa em que a ferramenta está sendo chamada (Sprint 5). Vem do
+   * SERVIDOR, junto do resto do contexto.
+   *
+   * ☠️ Ele NÃO é argumento de ferramenta, e a diferença é de segurança: um
+   * `threadId` vindo do payload do modelo faria a proposta nascer dentro da
+   * conversa de outra pessoa — e o cartão apareceria para quem nunca pediu nada.
+   * Argumento é dado; contexto é autoridade.
+   */
+  readonly threadId: string;
 }
 
 /**
