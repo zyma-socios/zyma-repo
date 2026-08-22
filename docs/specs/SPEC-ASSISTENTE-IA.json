@@ -2443,7 +2443,7 @@
           }
         }
       ],
-      "progress": "in_progress",
+      "progress": "review",
       "evaluator_relatorio": "⛔ REPROVADO na 1ª rodada pelo `evaluator` em 22/08/2026. 18/18 criteria passam com evidência e os cinco gates têm relatório — o que reprova é UMA evidência de gate que não se sustenta quando rodada. O gate `acessibilidade` registra o achado 2 (o foco caía no `<body>`) como 'CORRIGIDO, com teste que morre por mutação', e o relatório repete com todas as letras em `docs/gates/assistente-ia-5-acessibilidade.md:43` — mas o caso `apps/web/components/assistant/proposta-card.test.tsx:188` SOBREVIVE à mutação: apagada a linha `if (situacao !== \"pendente\") cartaoRef.current?.focus()` de `proposta-card.tsx:94`, os 18 casos do arquivo continuam VERDES. ☠️ Causa: sob jsdom, `fireEvent.click` NÃO move o foco para o botão (medido), então o cenário que o caso narra — 'o foco está no BOTÃO quando a pessoa clica' — nunca acontece nele; quem satisfaz a asserção é o foco de MONTAGEM (`proposta-card.tsx:81`), e cada um dos dois efeitos sozinho basta para o caso passar. ⚠️ O código de produção está CERTO: com o foco de verdade no botão (`botao.focus()` antes do clique, como o navegador faz no mousedown), a mutação leva o foco ao `<body>` e o original o devolve ao cartão — medido pelo `evaluator` com um diagnóstico descartável. O que falta é a prova, não o conserto. Relatório completo na sessão de 22/08/2026.",
       "gates_executados": [
         {
