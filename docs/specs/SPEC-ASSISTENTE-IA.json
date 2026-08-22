@@ -1889,42 +1889,90 @@
           ]
         }
       ],
-      "progress": "review",
+      "progress": "in_progress",
       "gates_executados": [
         {
           "gate": "testar-sistema:features",
-          "relatorio": "docs/gates/assistente-ia-4-testar-sistema-features.md",
           "quando": "2026-08-22",
-          "veredito": "passa",
-          "resumo": "35/36 criterios com prova executada; o 36o (AC-4.1.6) e passo manual. 2 amarelos: a suite do web com RUN_DB_TESTS=1 estoura prazo de 5s sob carga (caso diferente a cada rodada), e o pnpm lint da raiz estava vermelho por 4 travas que rodam ANTES do turbo."
+          "resultado": "🟢",
+          "evidencia": "docs/gates/assistente-ia-4-testar-sistema-features.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "B407 — a suíte do apps/web reprova um caso DIFERENTE a cada rodada por testTimeout de 5s. ⚠️ SUBDIMENSIONADA no texto original: o evaluator reproduziu SEM RUN_DB_TESTS=1, com o core em paralelo — a causa é contenção de máquina, não a flag.",
+            "AC-4.1.6 — o migrate:prod NÃO foi executado. Passo manual, do fechamento DESTE sprint.",
+            "⚠️ Achado do evaluator: o relatório afirma prova do AC-4.1.2 a partir de packages/contracts (529 casos), que NÃO está no 'Como foi rodado' nem no baseline de suítes do AGENTS.md."
+          ]
         },
         {
           "gate": "verificar-seguranca:full",
-          "relatorio": "docs/gates/assistente-ia-4-verificar-seguranca-full.md",
           "quando": "2026-08-22",
-          "veredito": "passa",
-          "resumo": "Nenhum vermelho. Duas camadas de autorizacao onde uma bastaria; messageId fora do alcance do cliente; injecao de prompt tratada por arquitetura. 2 amarelos pre-existentes: 6 dependencias high no grafo de producao (area 6 exercida pela PRIMEIRA vez -- o gate 8-10 a declarou nao exercida) e o rate limit em Map por instancia (D121)."
+          "resultado": "🟢",
+          "evidencia": "docs/gates/assistente-ia-4-verificar-seguranca-full.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "B408 — 6 dependências high no grafo de produção. A área 6 foi exercida pela PRIMEIRA vez: o gate 8-10 a declarou não exercida porque npm audit recusa rodar sem package-lock.",
+            "D121 — o rate limit é Map por instância; quem segura de verdade é o teto global, medido no banco.",
+            "P13 — nome de paciente vai a provedor de terceiro. Jurídico, não técnico. BLOQUEIA O GO-LIVE."
+          ]
         },
         {
           "gate": "testar-sistema:falhas",
-          "relatorio": "docs/gates/assistente-ia-4-testar-sistema-falhas.md",
           "quando": "2026-08-22",
-          "veredito": "passa",
-          "resumo": "Duas sabotagens novas executadas. Padrao achado: o caminho de falha do PROVEDOR foi desenhado com cuidado e o do BANCO no mesmo ponto nao. Amarelo 1: franquia debitada antes do provedor, sem estorno. Amarelo 2: banco cai ao gravar -> a resposta ja lida some da tela, nada persiste e o Sentry nao recebe nada."
+          "resultado": "🟢",
+          "evidencia": "docs/gates/assistente-ia-4-testar-sistema-falhas.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "B403 — franquia debitada antes do provedor, sem estorno. Estornar ou não é decisão do dono.",
+            "B404 — banco caindo ao gravar faz a resposta já lida SUMIR da tela, sem persistir e sem nada no Sentry. Mesmo dano que o AC-4.2.6 impede, com outra causa.",
+            "Padrão achado nas duas sabotagens novas: o caminho de falha do PROVEDOR foi desenhado com cuidado; o do BANCO no mesmo ponto não foi."
+          ]
         },
         {
           "gate": "conserta-design-ruim",
-          "relatorio": "docs/gates/assistente-ia-4-conserta-design-ruim.md",
           "quando": "2026-08-22",
-          "veredito": "reprovou e foi corrigido",
-          "resumo": "2 VERMELHOS na borda inferior do celular, os dois CORRIGIDOS em 22/08 com aprovacao do dono. (1) o FAB ficava por cima da tab bar em iPhone com home indicator: a barra tem pb-[env(safe-area-inset-bottom)] e o FAB estava em bottom-20=80px, contra 56+34=90px. Painel e botao passaram a somar a MESMA safe area. A trava do AC-4.3.6 foi corrigida junto -- ela comparava contra 56 e por isso aprovava a geometria errada -- e o docblock do componente tambem, porque afirmava a conta errada como se fosse a razao do desenho. (2) os botoes de fechar e enviar tinham 36px e 40px; foram para size-11 (44px), que e o que o Close do packages/ui/dialog.tsx ja usa com estas mesmas classes. Nao troquei pelo <Button> do DS: a variante ghost e text-primary e repintaria o X de verde. Mutacao: desfeitas as duas correcoes, 4 casos morrem. Contraste passa AA em todos os pares. PENDENTE: a conferencia VISUAL a 375px, que e do dono."
+          "resultado": "🔴 → 🟢 (corrigido no mesmo dia, commit 016859d)",
+          "evidencia": "docs/gates/assistente-ia-4-conserta-design-ruim.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "PENDENTE E DO DONO: a conferência VISUAL a 375px. Esta máquina não renderiza página autenticada com loading.tsx.",
+            "🟡 o aviso de retenção usa 11px — convenção do projeto, não desvio do sprint."
+          ],
+          "nota": "Os 2 🔴 eram da borda inferior no celular: o FAB por cima da tab bar (a barra soma pb-[env(safe-area-inset-bottom)] e o FAB não somava) e os alvos de toque de 36px/40px contra o size-11 do design system. A trava do AC-4.3.6 foi corrigida JUNTO — ela comparava contra 56 e por isso aprovava a geometria errada. Mutação confirmada pelo evaluator em memória: desfazer a safe area mata 2 casos, devolver size-9 mata 2."
         },
         {
           "gate": "acessibilidade",
-          "relatorio": "docs/gates/assistente-ia-4-acessibilidade.md",
           "quando": "2026-08-22",
-          "veredito": "passa",
-          "resumo": "Nenhum criterio A ou AA reprovado. 4 amarelos de contrato, medidos: Escape nao fecha o role=dialog; o role=status da recusa nasce junto com o texto; abrir nao leva o foco para dentro e o painel vem ANTES do botao no DOM (so Shift+Tab alcanca); e o campo disabled durante a resposta provavelmente derruba o foco no navegador -- o jsdom diverge e nao decide."
+          "resultado": "🟢",
+          "evidencia": "docs/gates/assistente-ia-4-acessibilidade.md",
+          "rodadas": 1,
+          "achados_abertos": [
+            "B405 — o role=dialog não cumpre o contrato: Escape não fecha, abrir não leva o foco para dentro, e o painel vem ANTES do gatilho no DOM (só Shift+Tab alcança).",
+            "B406 — a caixa de recusa nasce junto com a região viva; pode não ser anunciada.",
+            "NÃO VERIFICADO, e do dono: o campo disabled durante a resposta provavelmente derruba o foco no navegador. O jsdom manteve o foco num elemento desabilitado, estado que navegador nenhum produz — não virou ID por isso."
+          ]
+        }
+      ],
+      "rodadas_do_evaluator": [
+        {
+          "quando": "2026-08-22",
+          "rodada": 1,
+          "veredito": "🔴 in_progress",
+          "vale_contra_o_commit": "fbef071",
+          "reprovou_por": [
+            "AC-4.4.1 — travessão MEDIDO em voz-secretaria-3 ('é só avisar o motivo — fica registrado'). O critério é 'zero, nenhuma das 24'. Não é regressão de código (as duas rodadas anteriores deram zero com o MESMO voz.md), mas o critério está vermelho.",
+            "AC-4.4.6 — voz-admin-4 e voz-secretaria-2 respondem em 3 frases onde o critério permite 2. É tensão com o traço 4 da D125 (oferecer o passo seguinte custa uma frase) e PRECISA DE ARBITRAGEM DO DONO: ou o critério afrouxa, ou a voz encurta.",
+            "☠️ AC-4.4.10 APROVADO POR VÁCUO — CONFIRMADO. `MARCAS_DE_RECUSA` não contém 'não pego', e 'Essa eu não pego' é a fórmula de recusa em 11 das 40 respostas. `borda-1` (pergunta legítima de recepção) ABRE com a recusa e passou limpo. É exatamente o modo de falha que o critério existe para pegar, e o detector é cego para ele. Mesma família do vácuo da resposta vazia: detector do tipo 'procure X' é vazio quando X não é como o modelo fala.",
+            "☠️ AC-4.4.7 APROVADO POR VÁCUO — CONFIRMADO, com uma causa mais funda que a apontada. O teste tagueado só assere que a PERGUNTA existe para os dois cargos; não olha resposta nenhuma. E a clínica das canárias NÃO TEM FINANCEIRO SEMEADO (zero linhas de FinanceTransaction), então 'citar comparação com o mês anterior' não tem com o que comparar: o critério é INMENSURÁVEL como semeado. É a mesma lição que acabou de virar regra no 'Não repetir' — fixture que não exercita o mecanismo que o critério nomeia.",
+            "AC-4.4.11 — o campo de assinatura da voz está EM BRANCO no relatório. Com o detector cego do AC-4.4.10, a assinatura humana era o outro fio, e ele também não foi puxado.",
+            "O horário ALUCINADO ('Maria às 9h30' com semeadura em 09:00) não virou ID nem entrou na lista do que não virou ID. O detector foi construído (acharHorarioInventado, c26b807) e o relatório imprime — o achado em si ficou sem registro.",
+            "gates_executados quebrava a forma canônica (usava relatorio/veredito/resumo em vez de resultado/evidencia/achados_abertos) e omitia achados_abertos, que é o campo que o evaluator consome. CORRIGIDO nesta mesma passada."
+          ],
+          "aprovou": "Os 25 critérios de 4.1, 4.2 e 4.3, com prova reexecutada pelo evaluator: db 189/189, contracts 529/529, core 832/832, admin 1233/1233, web 733+25 skipped, lint da raiz 4 travas + 7/7. O AC-4.3.6 foi conferido por MUTAÇÃO EM MEMÓRIA: desfazer a safe area mata 2 casos, devolver size-9 mata 2.",
+          "observacoes": [
+            "Gate 2 (ordem red→green) NÃO é demonstrável por histórico em nenhuma feature de risco: teste e implementação vêm no mesmo commit em 77f3ff0, 3184111, 5540ab0, 1caf871 e 94a26ab. Os testes discriminam onde foi amostrado, mas 'escrevi o teste antes' segue sendo alegação, não rastro.",
+            "São 40 canárias, não as 37 que o AC-4.4.11 e o TODAS_AS_CANARIAS declaram — as 3 de insistência viraram grupo próprio em vez de 'três das dez'. É cobertura a mais e resolve uma contradição interna da SPEC, mas a aritmética do critério não foi atualizada.",
+            "A metade GEMINI do gate de voz continua bloqueada por cota (20 requisições/dia/modelo no free tier contra ~80 chamadas). O `entregavel` do sprint diz 'com o Gemini'; a medição real foi contra o Anthropic, que é a QUEDA da cadeia (D128)."
+          ]
         }
       ]
     },
