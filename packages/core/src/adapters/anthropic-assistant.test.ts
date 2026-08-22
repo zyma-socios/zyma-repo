@@ -506,7 +506,7 @@ describe("consumo medido por chamada", () => {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe("chamada com argumento reprovado não some do histórico (B411)", () => {
-  it("☠️ o `tool_use` da chamada rejeitada VAI, senão o `tool_result` fica órfão", () => {
+  it("☠️ o `tool_use` da chamada rejeitada VAI, senão o `tool_result` fica órfão @spec:AC-1.3.4", () => {
     /*
      * O bug matava a conversa com 400: "unexpected tool_use_id found in
      * tool_result blocks". O laço EXECUTA a chamada reprovada de propósito
@@ -541,7 +541,7 @@ describe("chamada com argumento reprovado não some do histórico (B411)", () =>
     expect(blocos.some((b) => b.type === "tool_use" && b.id === "toolu_1")).toBe(true);
   });
 
-  it("☠️ e com o turno SEM TEXTO a mensagem não pode sumir — era o que acontecia", () => {
+  it("☠️ e com o turno SEM TEXTO a mensagem não pode sumir — era o que acontecia @spec:AC-1.3.4", () => {
     /*
      * A trava de servidor da 4.4 fez o turno de ferramenta não ter texto. Com o
      * único bloco pulado, `content.length` dava 0 e a mensagem inteira era
@@ -566,7 +566,7 @@ describe("chamada com argumento reprovado não some do histórico (B411)", () =>
     expect(saida.filter((m) => m.role === "assistant")).toHaveLength(1);
   });
 
-  it("argumento reprovado que NÃO é objeto vira `{}` — não troca um 400 por outro", () => {
+  it("argumento reprovado que NÃO é objeto vira `{}` — não troca um 400 por outro @spec:AC-1.3.4", () => {
     const saida = toAnthropicMessages([
       {
         role: "assistant",

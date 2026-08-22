@@ -108,21 +108,23 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- 🔴 **SPRINT 4 DO ASSISTENTE: `in_progress`** — a 3ª rodada do `evaluator`
-  (22/08) devolveu o sprint e o `done` saiu do `.json`. ⚠️ **O `done` nunca foi
-  escrito pelo `evaluator`**: entrou em `a906b66`, no commit que declarava dois
-  critérios vermelhos, e não voltou depois de o dono reverter aquele fechamento.
-  O que ainda bloqueia está em `sprints[id=4].rodadas_do_evaluator[5]` da
-  `SPEC-ASSISTENTE-IA.json` — em resumo: o relatório do gate
-  `testar-sistema:features` é de ANTES dos quatro consertos e ainda diz 🔴 em
-  quatro critérios da 4.4; o `AC-4.4.6` só fica verde porque a RÉGUA mudou, sem
-  D nova e contra a letra da D136; a assinatura do `AC-4.4.11` não existe no cru
-  e o `--remedir` a apaga; a `borda-3` roda numa clínica sem nenhum profissional
-  cadastrado, então a D140 não é exercida por canária nenhuma; e a fronteira
-  clínica alargada não tem uma só sonda na costura nova.
-  ⛔ **Este bloco e os dois seguintes descrevem o fechamento PROPOSTO** e
-  precisam ser reescritos pelo `sincronizar-docs` quando o sprint fechar de
-  verdade. Na branch local
+- 🟡 **SPRINT 4 DO ASSISTENTE: `in_progress`, esperando a 4ª rodada do
+  `evaluator`.** ⛔ **NÃO mova o `progress` você mesmo** — o `done` que existiu
+  antes foi escrito por um coder (`a906b66`), no commit que declarava dois
+  critérios vermelhos, e a rodada 3 o desfez. Quem move é o `evaluator`.
+  ✅ **Os cinco itens da rodada 3 estão respondidos** (trilha em
+  `rodadas_do_evaluator`, última entrada): o gate `testar-sistema:features`
+  ganhou **2ª passada** com os 11 critérios da 4.4 medidos; a régua do
+  `AC-4.4.6` foi **ratificada pelo dono** (D141) e o texto do critério reescrito;
+  a **B412** teve a metade de código corrigida (`--remedir` grava a assinatura no
+  CRU) e a metade humana declarada; a **B413** fechou como **não corrigir**
+  (D141), com a D140 provada por teste unitário em vez de canária; e a costura
+  clínica **não será medida** — fica declarada como **porta não medida**, nunca
+  como porta conferida fechada.
+  ☠️ **D141 — o capítulo das canárias ENCERRA como satisfatório**, por decisão do
+  dono em 22/08. Não haverá rodada nova. ⚠️ **A voz nunca foi medida no Gemini**,
+  que é a CABEÇA da cadeia; toda a medição é contra o Anthropic, que é a queda —
+  e voz **não se transfere** entre modelos. Na branch local
   **`feat/assistente-ia-s4-chat-de-verdade`**, **nada empurrado**. Entregou o
   chat de verdade: tabelas da conversa com RLS e **FK composta**, franquia
   própria com débito em transação, purga de 30 dias (D115), laço de tool-use com

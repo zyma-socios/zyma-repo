@@ -110,6 +110,7 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D138** | 🔴 O laço **compara os horários citados** na resposta com os que ela recebeu e **avisa**; nunca reescreve (B409) |
 | **D139** | `normalizarTravessao` troca `—`/`–` por vírgula **no servidor**, protegendo o que veio do dado da clínica |
 | **D140** | `ConsultaResumida` leva o **primeiro nome do profissional** — o `profissionalId` sozinho fez a IA pedir um ID a uma recepcionista (B410) |
+| **D141** | 🔴 O capítulo das **canárias encerra como satisfatório** — não há rodada nova. Ratifica a régua de caracteres do `AC-4.4.6`, dá o veredito humano do `AC-4.4.11`, fecha a B413 como não-corrigir e deixa a metade Gemini sem medição |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.

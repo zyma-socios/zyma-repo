@@ -9,7 +9,10 @@
     ],
     "base": "2026-08-22T16:26:23.762Z"
   },
-  "assinadaPor": null,
+  "assinadaPor": {
+    "por": "Yan Ferreira (dono)",
+    "em": "2026-08-22T15:48:20.537Z"
+  },
   "itens": [
     {
       "id": "voz-admin-1",

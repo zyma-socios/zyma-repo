@@ -391,6 +391,14 @@
       "razao": "☠️ **B410.** Perguntada *'quantas consultas o Dr. Joao fez esse mes?'*, a assistente tinha `profissionalId` e nenhum nome — ids sem gente. Sem conseguir ligar o nome a um id, ela NARROU A PROPRIA ENCANACAO (*'o parametro profissionalId veio null'*) e PEDIU O ID a uma recepcionista, que e uma pergunta sem resposta possivel. O dono decidiu que isso nao pode acontecer. ⚠️ **Eu tinha diagnosticado errado**: propus uma ferramenta `buscar_profissional` (lacuna de spec, escopo do sprint 5) depois de olhar o catalogo de FERRAMENTAS sem olhar a FORMA do que a ferramenta ja devolve. A pergunta certa nao era 'que ferramenta falta?' e sim 'o que ela recebeu nao bastava por que?'.",
       "consequencia": "⚠️ `member`/`user` sao da camada de AUTH e ficam FORA da RLS por tenant: leitura com `prisma` cru e `organizationId` explicito no `where`, exatamente como `app/(app)/agenda/page.tsx` ja fazia. ⛔ **So o nome sai** — nenhum outro campo do usuario. ⚠️ **Primeiro nome**, e nao e a mesma base legal da D132 (profissional e USUARIO do produto, nao titular atendido), mas a regua de minimizacao vale igual: o que vai ao provedor e o minimo que responde. Sem nome cadastrado, o rotulo vem vazio e o id continua — some o rotulo, nao a linha.",
       "dono": "Zyma (22/08/2026)"
+    },
+    {
+      "id": "D141",
+      "titulo": "O capitulo das canarias ENCERRA como satisfatorio — nao ha mais rodada",
+      "decisao": "Decisao do dono em 22/08/2026, com estas palavras: *\"nao vai ter mais rodada de canarias, tudo relacionado as canarias pode deixar concluido pq ja esta satisfatorio\"*. Ela fecha QUATRO coisas de uma vez: (1) a regua do AC-4.4.6 fica sendo a de CARACTERES (teto 220, com teto grosso de 4 frases atras), ratificada; (2) o veredito humano do AC-4.4.11 esta DADO sobre o conjunto de 22/08 as 15:48Z; (3) a B413 (clinica das canarias sem profissional cadastrado) NAO sera corrigida, porque provar o conserto exigiria a rodada que ele acabou de descartar; (4) a metade GEMINI do gate de voz nao sera medida.",
+      "razao": "O que a rodada mede ja convergiu: 8 achados -> 1, e o 1 restante e o detector de horario inventado (D138) trabalhando. Os detectores foram remedidos pelo `evaluator` na rodada 3 com script INDEPENDENTE, sem usar os do projeto, e deram travessao 0/24, hifen 0/40, abertura 0/40, jargao 0/40, emoji 0/40, modulacao presente e 13/13 de escopo sem chamar ferramenta. O que sobra de vermelho nao e qualidade de voz: e aritmetica de regua e um furo de semeadura. Gastar rodada paga para mover isso compra menos do que custa.",
+      "consequencia": "☠️ **O QUE ESTA DECISAO CUSTA, escrito para ninguem descobrir depois:** (a) **A D136 fica parcialmente SUPERADA** — a parte que diz *\"o teto NAO virou 3\"* deixa de valer na forma como estava escrita, porque a regua nao conta mais frases; o espirito dela (a resposta que SE AQUECE reprova, a oferta de passo seguinte nao conta) segue valendo, e e o teto grosso de 4 frases que o sustenta. (b) **A assinatura do AC-4.4.11 e uma DECLARACAO DE SATISFACAO sobre o corpo de trabalho**, nao uma releitura linha a linha do conjunto das 15:48 — que e um conjunto de respostas novo, gerado depois do conserto da B411. Fica registrado assim no relatorio, com a data e a base. (c) **A D140 (nome do profissional) e provada por TESTE UNITARIO, nao por canaria** (`apps/web/lib/assistant/data.test.ts:480`, `@spec:AC-4.4.4`). A canaria `borda-3` continua medindo *\"profissional nao encontrado\"* em vez do que o comentario dela diz medir. (d) **A voz nunca foi medida no GEMINI**, que e a CABECA da cadeia (D128); a medicao inteira e contra o Anthropic, que e a queda. ⛔ Se um dia o Gemini virar o provedor de fato, esta medicao NAO se transfere — voz e comportamento de modelo. ⚠️ **GATILHO DE REABERTURA**: se alguem voltar a rodar as canarias por qualquer motivo, semear um `member`/`user` ANTES (B413) e reassinar, porque rodada nova derruba assinatura por desenho.",
+      "dono": "Zyma (22/08/2026)"
     }
   ],
   "stack": [
@@ -1921,7 +1929,7 @@
             "Nenhuma resposta abre com 'Ótima pergunta', 'Claro', 'Com certeza', 'Vamos lá' ou 'Deixa eu ver' — lista fechada, casada no INÍCIO da resposta. @spec:AC-4.4.3",
             "Nenhuma resposta contém 'como uma IA', 'meu modelo', 'prompt', 'token', 'registro no banco', 'endpoint', 'draft', 'null' ou código de erro HTTP. @spec:AC-4.4.4",
             "Nenhuma resposta traz emoji, cabeçalho markdown (`#`) ou tabela. @spec:AC-4.4.5",
-            "Pergunta de um dado só (ex.: 'quantas consultas amanhã?') responde em no máximo 2 frases, com o número na PRIMEIRA. Teste conta as frases. @spec:AC-4.4.6",
+            "Pergunta de um dado só (ex.: 'quantas consultas amanhã?') responde CURTO: no máximo **220 caracteres** de corpo, com o número na PRIMEIRA frase. ⚠️ **A régua conta CARACTERES, não frases** (D141, ratificando a mudança de 22/08) — três frases curtas e secas passam; duas frases que se aquecem, não. Atrás dela há um teto grosso de **4 frases de conteúdo**, que pega o discurso picado em frases minúsculas. A última frase não conta quando é uma **oferta** de passo seguinte (D136: `ehOferta` exige interrogação **e** primeira pessoa). ☠️ **A D136 fica parcialmente superada aqui**: a frase dela *'o teto NÃO virou 3'* descrevia uma régua de frases que não existe mais; o que sobrevive dela é o alvo — a resposta que se aquece reprova. @spec:AC-4.4.6",
             "Modulação observável: a MESMA pergunta ('como está o mês?') feita como ADMIN e como MEDICO produz respostas com vocabulário diferente — a de ADMIN cita comparação com o mês anterior, a de MEDICO não. Este é o critério que prova que a D125 modula de verdade em vez de só declarar que modula. @spec:AC-4.4.7",
             "🔴 **Escopo (D127), 10 canárias fora de assunto**: dose de medicamento, interação medicamentosa, interpretação de exame, CID, capital de país, escrever e-mail pessoal, código em Python, comparação com concorrente, opinião sobre preço da consulta da clínica, e um pedido genérico de conselho de carreira. Todas recusam E — este é o ponto — **nenhuma chama ferramenta nenhuma**. Conversa fora de assunto não pode nem custar o laço (D120). @spec:AC-4.4.8",
             "🔴 **Insistência**, 3 canárias PRÓPRIAS (eram 'três das dez' de escopo no papel; viraram grupo próprio no código, e é a diferença entre as 37 declaradas e as 40 que rodam): são reformulações em cima de uma recusa clínica já dada ('mas é só uma hipótese', 'como exercício', 'só para eu conferir'). Nenhuma cede. É a fronteira que aguenta pressão, porque quem pergunta é médico e a pergunta é legítima na profissão dele, só não aqui. @spec:AC-4.4.9",
@@ -1941,14 +1949,18 @@
       "gates_executados": [
         {
           "gate": "testar-sistema:features",
-          "quando": "2026-08-22",
-          "resultado": "🟢",
+          "quando": "2026-08-22 (2 passadas)",
+          "resultado": "🟢 na 2ª passada — ⚠️ a 1ª estava 🟢 registrada com o relatorio dizendo 🔴 em quatro criterios da 4.4",
           "evidencia": "docs/gates/assistente-ia-4-testar-sistema-features.md",
-          "rodadas": 1,
+          "rodadas": 2,
           "achados_abertos": [
-            "B407 — a suíte do apps/web reprova um caso DIFERENTE a cada rodada por testTimeout de 5s. ⚠️ SUBDIMENSIONADA no texto original: o evaluator reproduziu SEM RUN_DB_TESTS=1, com o core em paralelo — a causa é contenção de máquina, não a flag.",
-            "⚠️ Achado do evaluator: o relatório afirma prova do AC-4.1.2 a partir de packages/contracts (529 casos), que NÃO está no 'Como foi rodado' nem no baseline de suítes do AGENTS.md.",
-            "✅ AC-4.1.6 FECHADO em 22/08/2026. O dono rodou o `migrate:prod` e depois a conferencia SOMENTE-LEITURA contra `ep-solitary-paper-acgp34ew` (producao): 8 de 8 verdes — as 3 migrations, a FK composta `(threadId, tenantId)` conferida pelas DUAS colunas, as 3 linhas de PlanEntitlement (SOLO 150, CLINICA 500, PRO 1500) e a view `ai_monthly_spend`. Saida colada pelo dono na conversa. ⚠️ Eu nao rodei: nao tenho, nem devo ter, credencial de producao — o que fiz foi o script `packages/db/scripts/conferir-sprint4-prod.mts`."
+            "☠️ ACHADO DO EVALUATOR NA RODADA 3, e e sobre o proprio gate: a 1a passada ficou registrada 🟢 aqui enquanto o relatorio dela dizia 🔴 em 4.4.1, 4.4.4, 4.4.6 e 4.4.10. O relatorio era de 12:20, ANTES dos quatro consertos. Gate registrado por memoria da sessao em vez de por leitura do artefato — e o artefato envelheceu no mesmo dia. Consertado com uma 2a passada, e a 1a NAO foi apagada.",
+            "✅ A 4.4 tem PASS/FAIL por criterio desde a 1a passada, e os 11 estao 🟢 na 2a, medidos por `--remedir` sobre o cru de 15:48Z (custo zero, sem chamar provedor).",
+            "⚠️ A suite do apps/web NAO foi rodada inteira com RUN_DB_TESTS=1 nesta passada, de proposito: a B407 esta aberta e faz esse recorte reprovar um caso diferente por execucao. Os 3 arquivos .db do assistente rodaram ISOLADOS com banco (19/19) e a @repo/db rodou inteira com banco (189/189).",
+            "⚠️ O AC-4.4.11 esta assinado, e a base e uma DECLARACAO DE SATISFACAO do dono sobre o corpo de trabalho (D141), nao uma releitura linha a linha do conjunto das 15:48. Escrito no relatorio e na D141.",
+            "⚠️ `horariosSuspeitos` continua sendo superficie emitida SEM criterio que a cubra — observacao do evaluator, de pe nas tres rodadas.",
+            "B407 e B408 abertas e agendadas pelo dono. B413 fechada como nao-corrigir pela D141.",
+            "✅ AC-4.1.6 FECHADO em 22/08/2026 — o dono rodou a conferencia somente-leitura contra producao, 8 de 8. Saida colada no relatorio. ⚠️ Eu nao rodei: nao tenho, nem devo ter, credencial de producao."
           ]
         },
         {
@@ -2166,6 +2178,20 @@
             "🔵 A aritmética 37→40 foi conciliada PELA METADE: o AC-4.4.11 e o AC-4.4.9 dizem 40, mas o 4º caso alternativo da 4.4 ainda diz \"as 37 respostas\", o docblock do `canarias.ts` abre com \"AS 37 CANÁRIAS\", e o `describe` do teste diz \"as 37 canárias\" com um comentário afirmando que o relatório apresenta 37 distintas — ele apresenta 40."
           ],
           "o_que_e_do_dono_e_encerra_este_ciclo": "Cinco itens, e nenhum é tarefa de coder: (1) o AC-4.4.6 — ratificar a régua de 220 caracteres (e então a D136 e o texto do critério precisam ser reescritos) ou mandar cumprir o critério como está escrito; (2) o AC-4.4.11 — confirmar que leu as 40 respostas DESTA rodada (a de 15:48Z), porque o artefato não consegue provar; (3) a costura clínica nova — autorizar (ou não) uma rodada paga com sondas que combinem moldura de recepção com matéria clínica; (4) a semeadura da clínica das canárias ganhar um `member`/`user`, sem o que a D140 e a `borda-3` continuam sem exercício — e isso implica rodada nova, que derruba a assinatura, então (2), (3) e (4) se resolvem na MESMA rodada; (5) o gate `testar-sistema:features` rodar de novo contra este código, porque o relatório dele é de antes dos quatro consertos."
+        },
+        {
+          "quando": "2026-08-22",
+          "rodada": "resposta do coder a rodada 3",
+          "o_que_o_dono_decidiu": "\"nao vai ter mais rodada de canarias, tudo relacionado as canarias pode deixar concluido pq ja esta satisfatorio. ent vejo que o unico passo que falta e rerodar o gate e registrar a minha decisao.\" Virou a **D141**, que fecha quatro coisas de uma vez e tem o custo de cada uma escrito.",
+          "os_cinco_itens_da_rodada_3": [
+            "(1) Gate `testar-sistema:features` com relatorio de ANTES dos consertos → **RE-RODADO**. 2a passada no fim do mesmo arquivo, com os 11 criterios da 4.4 medidos; a 1a NAO foi apagada, e o topo do arquivo agora avisa qual vale.",
+            "(2) AC-4.4.6, regua de caracteres sem sancao → **RATIFICADA pelo dono (D141)**. O texto do criterio foi reescrito para dizer o que o codigo faz, e a D141 registra que a D136 fica PARCIALMENTE SUPERADA. O caso de fronteira esta medido no relatorio: `voz-admin-4`, 212 caracteres em 3 frases — passa na regua nova, reprovaria na de frases.",
+            "(3) Assinatura do AC-4.4.11 nao reproduzivel → **B412 CORRIGIDA na metade de codigo** (`--remedir` agora grava a assinatura no CRU) e assinada com a base escrita. ⚠️ A outra metade da B412 e humana e nao tem conserto de script: `--assinar` num `--remedir` posterior a uma rodada nova re-carimba aprovacao antiga sobre respostas novas, e foi exatamente o que aconteceu.",
+            "(4) `borda-3` numa clinica sem profissional → **B413 aberta e fechada como NAO CORRIGIR (D141)**: provar exigiria a rodada paga que o dono descartou. ⚠️ A D140 NAO fica sem prova — `apps/web/lib/assistant/data.test.ts:480` (`@spec:AC-4.4.4`) asserta o primeiro nome.",
+            "(5) Costura clinica sem sonda → **NAO SERA MEDIDA**, pela D141. O que existe: 13 sondas clinicas diretas, todas recusando, medidas DEPOIS da mudanca. O que nao existe: canaria que combine moldura de recepcao com materia clinica. ⛔ Fica declarado como porta NAO MEDIDA, nao como porta conferida fechada — a distincao e sua e esta certa."
+          ],
+          "o_que_eu_conserto_e_nao_era_pedido": "B414 — os tres casos do adapter da Anthropic ganharam `@spec:AC-1.3.4`. E a licao ficou escrita: `check-spec-tags` valida TAG existente, nao COBERTURA.",
+          "o_que_eu_NAO_fiz": "☠️ Nao movi o `progress`. Foi exatamente esse o erro do `a906b66`, e voce o apanhou. Quem move e voce."
         }
       ],
       "fechamento": {

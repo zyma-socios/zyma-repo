@@ -108,7 +108,10 @@ const soReMedir = args.includes("--remedir");
  * regra inteira desta flag, e é ela que impede o pior desfecho possível: um
  * relatório assinado descrevendo respostas que ninguém leu.
  *
- * Por isso a assinatura mora no CRU, ao lado das respostas que ela julga, e:
+ * Por isso a assinatura mora no CRU, ao lado das respostas que ela julga —
+ * ⚠️ **e isto só é verdade desde a B412**: até 22/08/2026 o `--remedir` a
+ * escrevia apenas no relatório, então este parágrafo descrevia uma intenção,
+ * não o comportamento. Hoje:
  *
  *   • **rodada inteira** → a assinatura CAI. São respostas novas; o que o dono
  *     leu não existe mais.
@@ -936,6 +939,26 @@ if (soReMedir) {
   const porId = new Map(TODAS_AS_CANARIAS.map((c) => [c.id, c]));
   const remedidos: Resultado[] = cru.itens.map((i) => doCru(i, porId.get(i.id)!));
   writeFileSync(DESTINO, relatorio(remedidos), "utf8");
+  /*
+   * ☠️ A ASSINATURA VOLTA PARA O CRU — B412.
+   *
+   * Antes daqui, `--remedir --assinar` escrevia o bloco assinado só no
+   * relatório e deixava o cru com `assinadaPor: null`. Duas consequências, e as
+   * duas aconteceram de verdade: o `--remedir` SEGUINTE apagava a assinatura
+   * (porque a lê do cru), e o artefato que deveria sustentar o AC-4.4.11 não
+   * sabia que existia assinatura nenhuma. O relatório afirmava veredito humano
+   * e a evidência dizia `null`.
+   *
+   * ⚠️ Isto NÃO conserta a outra metade da B412, e ela é humana: `--assinar`
+   * num `--remedir` feito depois de uma RODADA NOVA re-carimba uma aprovação
+   * antiga sobre respostas novas, e o script não tem como saber que quem
+   * digitou não releu. O que ele pode fazer é o que faz abaixo — deixar o
+   * rastro no cru, para a próxima leitura poder conferir a data.
+   */
+  if (assinatura) {
+    writeFileSync(CRU, `${JSON.stringify({ ...cru, assinadaPor }, null, 2)}
+`, "utf8");
+  }
   const n = remedidos.filter((r) => r.veredicto.achados.length > 0).length;
   console.log("");
   console.log(`  re-medido do cru de ${cru.quando} (${cru.provedor} ${cru.modelo ?? ""})`);

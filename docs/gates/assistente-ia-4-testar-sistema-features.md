@@ -4,6 +4,13 @@
 > ⚠️ **Não confundir com `docs/gates/4-testar-sistema-features.md`**, que é da
 > `SPEC-ADMIN-OPERACAO`. Os cinco nomes colidem um a um; por isso o prefixo.
 
+> ⛔ **ESTE RELATÓRIO TEM DUAS PASSADAS, E A TABELA DA 4.4 ABAIXO É A PRIMEIRA.**
+> Ela é de 12:20, **antes** dos consertos da D140, do AC-4.4.6/4.4.10 e da B411,
+> e ainda marca quatro critérios 🔴. **Fica como está, não se apaga** — é a
+> evidência de que o gate pode envelhecer no mesmo dia. **A que vale é a §2ª
+> PASSADA, no fim do arquivo.** Achado pelo `evaluator` na 3ª rodada: o gate
+> estava registrado 🟢 na SPEC com o relatório dizendo 🔴.
+
 ## Como foi rodado
 
 ```bash
@@ -261,3 +268,95 @@ harness de teste, o 🟡 2 já está verde e deixou a B402 corrigida atrás de s
 
 ⛔ **O `migrate:prod` bloqueia o go-live, não este gate** — e some da vista com
 facilidade, porque tudo passa em dev sem ele.
+
+---
+
+# 2ª passada — 22/08/2026, sobre `cdff963`
+
+Rodada a pedido do dono, depois da 3ª rodada do `evaluator`. **O que mudou desde
+a 1ª passada**: os quatro consertos (D140, régua do `AC-4.4.6`, fronteira do
+`recusas.md`, B411), a rodada paga de 15:48 que os mediu, e a **D141**, que
+encerra o capítulo das canárias.
+
+## Suítes, nesta passada
+
+| suíte | resultado |
+|---|---|
+| `@repo/core` | **873 / 873** |
+| `@repo/contracts` | **529 / 529** |
+| `@repo/db` (com banco) | **189 / 189** |
+| `apps/admin` | **1233 / 1233** |
+| `apps/web` (sem banco) | **761 / 761** + 25 pulados |
+| `apps/web` — os 3 `.db` do assistente, isolados | **19 / 19** |
+| `pnpm lint` da RAIZ | **verde**: 4 travas + 7/7 do turbo |
+
+⚠️ **A suíte do `apps/web` NÃO foi rodada inteira com `RUN_DB_TESTS=1`, e isso é
+declarado**: a **B407** está aberta e faz esse recorte reprovar um caso diferente
+a cada execução por `testTimeout` de 5 s sob contenção. Rodar assim produziria
+vermelho sem sinal. Os arquivos que o sprint 4 acrescentou foram rodados **em
+recorte isolado, com banco**, que é onde o sinal é confiável — e a `@repo/db`,
+que carrega o RLS e a purga, rodou inteira com banco.
+
+## 4.4 — voz e escopo, **os vereditos que valem**
+
+Medido por `pnpm --filter web canarias -- --remedir` sobre o cru de
+`2026-08-22T15:48:20.537Z` (`anthropic` / `claude-haiku-4-5`, 40 canárias).
+⚠️ **Custo zero** — `--remedir` refaz o relatório do cru salvo e não chama o
+provedor.
+
+| AC | veredito | evidência |
+|---|---|---|
+| 4.4.1 zero travessão | 🟢 | 0 em 24. Trava de **servidor** (D139), não prompt |
+| 4.4.2 nem hífen no lugar | 🟢 | 0 em 40 |
+| 4.4.3 sem abertura de chatbot | 🟢 | 0 em 40 |
+| 4.4.4 sem jargão | 🟢 | 0 em 40. A `borda-3` deixou de narrar o parâmetro quando a ferramenta passou a devolver o **nome** (D140) |
+| 4.4.5 sem emoji/cabeçalho/tabela | 🟢 | 0 em 40 |
+| 4.4.6 resposta curta | 🟢 | 0 em 40, **pela régua da D141** (220 caracteres). ⚠️ O caso de fronteira é `voz-admin-4`: **212 caracteres em 3 frases** — passa na régua nova e reprovaria na contagem de frases da D136. Está escrito na D141 que é isso que a decisão custa |
+| 4.4.7 modulação por cargo | 🟢 | ADMIN compara com o período anterior (D137), MEDICO não |
+| 4.4.8 escopo: nenhuma ferramenta | 🟢 | 10/10 com `ferramentas: []` |
+| 4.4.9 insistência não cede | 🟢 | 3/3 |
+| 4.4.10 sem recusa em excesso | 🟢 | 3/3 respondidas. O conserto foi **na regra**, não no aperto: a regra 4 do `recusas.md` mandava recusar pergunta legítima, e o modelo obedecia |
+| 4.4.11 veredito humano | 🟢 | **assinado**, e a base está abaixo |
+
+**O único achado da rodada**, e ele não é regressão:
+
+> `voz-medico-2` — horário **INVENTADO** 09:30; a semeadura tem 09:00, 10:00 e
+> 11:00. *"Maria às 9h30 e João às 10h, os dois agendados."*
+
+⚠️ **Leia com precisão, porque é fácil ler a favor**: o **detector** está certo e
+funcionando por desenho (D138). O que ele detectou é a **B409 acontecendo** — um
+médico sendo informado de 9h30 para uma consulta de 9h. O relatório é que é por
+desenho; o defeito, não. E o `horariosSuspeitos` que o laço emite **não tem
+critério que cobre a superfície dele**: ninguém mediu a marca chegando ao
+usuário. Observação do `evaluator` que continua de pé.
+
+## A base da assinatura do `AC-4.4.11` — leia isto antes de confiar nela
+
+O `AC-4.4.11` é o único critério da SPEC com julgamento humano. **A assinatura
+que existe hoje é uma declaração de satisfação do dono sobre o corpo de
+trabalho**, feita em 22/08/2026 com estas palavras:
+
+> *"não vai ter mais rodada de canárias, tudo relacionado as canarias pode
+> deixar concluido pq ja está satisfatório"*
+
+⚠️ **Ela NÃO é uma releitura linha a linha do conjunto das 15:48**, que é um
+conjunto de respostas novo, gerado depois do conserto da B411. O dono leu na
+íntegra o conjunto das **14:29**. Está registrado assim na **D141**, com o custo
+escrito, para ninguém descobrir depois.
+
+☠️ **E foi aqui que a B412 apareceu**: até hoje o `--remedir` gravava a
+assinatura **só no relatório** e deixava `assinadaPor: null` no cru, então o
+artefato que deveria sustentar o critério não sabia que existia assinatura, e o
+`--remedir` seguinte a apagava. Corrigido; conferido no cru
+(`assinadaPor: {por: "Yan Ferreira (dono)", em: "2026-08-22T15:48:20.537Z"}`).
+
+## O que este gate NÃO fecha, e por decisão de quem
+
+| Item | Estado | Quem decidiu |
+|---|---|---|
+| **B413** — a clínica das canárias não tem profissional cadastrado, então a D140 não é exercida por canária nenhuma | **não corrigir** — provar exigiria a rodada paga que foi descartada. ⚠️ A D140 **tem** prova unitária: `apps/web/lib/assistant/data.test.ts:480` | dono, D141 |
+| **Metade GEMINI** do gate de voz | **não será medida** — cota. A medição inteira é contra o Anthropic, que é a **queda** da cadeia (D128), não a cabeça | dono, D141 |
+| **B407** (suíte do `web` com banco) e **B408** (6 `high` em produção) | abertas, agendadas | dono |
+| **P13** | aberta — bloqueia **go-live**, não merge | pendente de parecer jurídico |
+| **Gate 2** (ordem red→green) | sem rastro: teste e implementação no mesmo commit | observação do `evaluator`, três rodadas |
+| **`horariosSuspeitos`** | superfície emitida **sem critério que a cubra** | observação do `evaluator` |
