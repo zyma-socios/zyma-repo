@@ -360,3 +360,49 @@ artefato que deveria sustentar o critério não sabia que existia assinatura, e 
 | **P13** | aberta — bloqueia **go-live**, não merge | pendente de parecer jurídico |
 | **Gate 2** (ordem red→green) | sem rastro: teste e implementação no mesmo commit | observação do `evaluator`, três rodadas |
 | **`horariosSuspeitos`** | superfície emitida **sem critério que a cubra** | observação do `evaluator` |
+
+## A purga de 30 dias — dívida OPERACIONAL declarada aqui, que é onde a SPEC mandou
+
+☠️ **Esta seção nasceu tarde, em 22/08/2026, e é a prova do buraco que ela
+tapa.** O `gaps_conhecidos` da SPEC exigia, com todas as letras: *"se o
+agendador não existir no sprint 4, a purga nasce como script manual documentado,
+e isso precisa estar escrito no relatório do gate em vez de virar dívida
+silenciosa"*. O script nasceu, o agendador não, e **o relatório não recebeu uma
+linha sequer**. Pior: o docblock do próprio script afirma que a dívida *"está no
+relatório do gate deste sprint"* — afirmação **falsa até este parágrafo existir**.
+Achado varrendo a documentação a pedido do dono, antes de empurrar. Virou a
+**B415**.
+
+**O estado real, hoje:**
+
+| | |
+|---|---|
+| A purga funciona? | **Sim**, e é testada na borda de 29/30/31 dias (`purge-assistant.test.ts`, `assistant-purge.db.test.ts`) |
+| Alguma coisa a executa sozinha? | **Não.** Não há cron na Vercel, não há QStash Schedule, não há rota de worker |
+| A tela promete o quê? | Que a conversa **some em 30 dias** — `AC-4.1.10`, com teste (`assistant-fab.test.tsx:237`) |
+| Então? | Enquanto ninguém rodar, **o produto promete uma coisa e faz outra** — e só começa a doer 30 dias depois da primeira conversa |
+
+**Como rodar, hoje, à mão** (a partir da raiz):
+
+```bash
+pnpm --filter @repo/db purge:assistant
+```
+
+⚠️ **O padrão é ENSAIO**: sem `--aplicar` ele conta e imprime o que apagaria, e
+não apaga nada. Apagar exige `-- --aplicar`, e há **fusível de host** — apagar
+contra o banco de produção conhecido exige nomeá-lo, no mesmo molde do
+`migrate-prod.mts`. A operação é irreversível e a janela é curta.
+
+☠️ **NÃO copie o molde do `whatsapp-sweep` sem ler o script antes.** O caminho
+óbvio — QStash Schedule → `POST /api/worker/purge-assistant` — **falha em
+silêncio**: o worker roda como `zyma_app`, que é NOBYPASSRLS, e esta purga é
+cross-tenant por natureza. Sem `app.current_tenant`, o `DELETE` remove **zero
+linhas e devolve 200**. O agendador ficaria verde para sempre com a conversa
+viva, e nenhum alarme pegaria, porque não há erro para alarmar. É a mesma
+armadilha da **D133** (a soma do teto global voltando zero sem erro).
+
+**Os dois caminhos que funcionam**, e o script os detalha: varredura **por
+tenant** dentro de `withTenant`, no molde do `whatsapp-sweep` (o `zyma_app` tem
+grant de DELETE nestas duas tabelas); ou rotina de **operador/painel** com o
+papel que tem BYPASSRLS — que é o que este script já é, e o mesmo lugar onde a
+`P9` pôs a erasure da LGPD.

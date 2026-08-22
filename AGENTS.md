@@ -146,6 +146,14 @@ projeto inteiro contra as 12 normas hoje.
   conversa em que o modelo errasse um argumento morria**, e não só a canária.
   Havia um teste **afirmando o defeito**, citando um critério que não dizia
   aquilo. Achado só porque a rodada de canárias existia e ficava vermelha.
+- ☠️ **A TELA PROMETE QUE A CONVERSA SOME EM 30 DIAS E NADA EXECUTA A PURGA**
+  (**B415**). O script existe e é bom (`pnpm --filter @repo/db purge:assistant`,
+  ensaio por padrão, fusível de host); **o agendador não existe** — sem cron, sem
+  QStash, sem rota de worker. ⚠️ **O relógio começa no go-live**: só dói 30 dias
+  depois da primeira conversa. ⛔ **Não copie o molde do `whatsapp-sweep`** — o
+  worker é NOBYPASSRLS e a purga é cross-tenant, então o `DELETE` apagaria **zero
+  linhas devolvendo 200** e o agendador ficaria verde para sempre. Está declarado
+  no relatório do gate, no `CHECKLIST-LANCAMENTO.md` bloco C e no `BUGS.md`.
 - ⚠️ **DOIS BUGS ABERTOS, os dois agendados pelo dono**: a **B407** (a suíte do
   `web` com `RUN_DB_TESTS=1` reprova um caso diferente por rodada, por
   `testTimeout` de 5 s sob contenção — o sinal não é confiável assim) e a

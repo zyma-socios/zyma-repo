@@ -1171,8 +1171,12 @@ E o payload **não manda** `effort` nem `thinking` — o Haiku 4.5 recusa o
 primeiro, e raciocínio não paga num assistente que responde pergunta
 operacional.
 
-As 24 canárias de voz rodam **de novo** aqui: voz é comportamento de modelo, não
+As **40 canárias** rodam **de novo** aqui: voz é comportamento de modelo, não
 de código, e o que o Gemini respeitava o Haiku pode não respeitar.
+
+⚠️ **A D141 não revoga isto, e também não autoriza.** Ela encerrou o capítulo das
+canárias **do sprint 4**, cujo objeto já estava medido; aqui o objeto é um modelo
+que ninguém mediu. Quem decide gastar continua sendo o dono.
 
 ---
 
@@ -1248,6 +1252,15 @@ pergunta foi respondida leu errado — está escrito assim no JSON e no
 
 ⚠️ **Enquadramento jurídico não é engenharia**: quem decidir precisa ser alguém
 habilitado. Bloqueia o **go-live**, não o merge.
+
+✅ **Decidido em 22/08/2026 — o titular SERÁ avisado.** Decisão do dono, e ela
+fecha **uma** das duas metades. ⚠️ **O que continua aberto**: onde e como o aviso
+aparece, e o parecer sobre **contrato** (DPA, retenção zero, sem uso para treino)
+e **base legal**. Dossiê pronto para enviar em
+`docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`, e o item está no
+`docs/CHECKLIST-LANCAMENTO.md`, bloco **A1** (jurídico). ⛔ **Enquanto a segunda
+metade não voltar, o go-live segue bloqueado** — consentimento não se sustenta em
+metade de parecer.
 
 ### ✅ `P6` — RESOLVIDA em 20/08/2026, no fechamento do sprint 2
 

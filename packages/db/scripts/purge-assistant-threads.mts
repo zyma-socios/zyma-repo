@@ -72,8 +72,12 @@
  *    ("erasure roda como PAINEL, não pelo runtime").
  *
  * ⚠️ **ENQUANTO NENHUM DOS DOIS EXISTIR, A PURGA É MANUAL** e isso é dívida
- * DECLARADA, não silenciosa: está no relatório do gate deste sprint e em
- * `gaps_conhecidos` da SPEC. Com janela de 90 dias um agendador atrasado só
+ * DECLARADA, não silenciosa — hoje em quatro lugares: **B415** no `BUGS.md`,
+ * seção própria no fim de `docs/gates/assistente-ia-4-testar-sistema-features.md`,
+ * item no bloco C do `docs/CHECKLIST-LANCAMENTO.md`, e `gaps_conhecidos` da SPEC.
+ * ☠️ **Este parágrafo já afirmou isso quando era FALSO**: até 22/08/2026 ele dizia
+ * que a dívida estava "no relatório do gate deste sprint", e o relatório não tinha
+ * uma linha sobre ela. Foi achado varrendo a documentação, não rodando nada. Com janela de 90 dias um agendador atrasado só
  * adiava a limpeza; com 30, ele deixa a conversa viva além do que a tela promete.
  */
 import { PrismaClient } from "@prisma/client";

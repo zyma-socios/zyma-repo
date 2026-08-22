@@ -128,9 +128,12 @@ Gemini mexe no scribe **e** no assistente.
 
 | `ASSISTANT_MONTHLY_BUDGET_CENTS` | Teto de gasto da EMPRESA com IA no mês, em centavos (D113). Ausente = sem teto. É o **segundo gate** da porta do assistente, logo depois do kill-switch. ⚠️ **Valor inválido é tratado como AUSENTE, não como zero** — zero significaria "teto zerado" e desligaria o assistente para todo mundo por causa de um erro de digitação, que é a falha mais cara possível aqui. ⚠️ Lida a CADA chamada e não uma vez no módulo: em serverless uma constante de topo congelaria o valor da primeira invocação da instância, e mudar a env exigiria deploy — o oposto de um freio de emergência. ☠️ O gasto NÃO é somado direto de `AiCallUsage`: ele tem RLS por tenant e o runtime é NOBYPASSRLS, então a soma voltaria **zero sem erro** e o gate ficaria sempre aberto. Quem responde é a view `ai_monthly_spend` (**D133**), com cache de 60s. |
 
-⚠️ `ASSISTANT_FAB` (exposição gradual da interface) ainda **não tem
-consumidor**: hoje ela só esconde a maquete do botão, e vira interruptor de
-rollout quando a interface do sprint 4 (feature 4.3) entrar (D122).
+| `ASSISTANT_FAB` | 🔴 **Interruptor de ROLLOUT da interface do assistente** (D122). `1` mostra o FAB; ausente ou qualquer outro valor esconde. ⚠️ **Ela NÃO vence o `ASSISTANT_DISABLED`** — com o kill-switch ligado o FAB some mesmo com `ASSISTANT_FAB=1`, e há teste para os dois sentidos (`assistant-exposicao-e-geometria.test.ts`). Quem lê é `apps/web/lib/assistant/exposicao.ts` (`deveMostrarAssistente`), consumido pelo `app/(app)/layout.tsx`. |
+
+⚠️ **Até o sprint 4 esta linha dizia que a env "ainda não tem consumidor"** e que
+só escondia uma maquete. Ganhou consumidor de verdade em 22/08/2026, quando a
+feature 4.3 entrou — o texto antigo ficou falso e é o tipo de defasagem que faz
+alguém ligar a env achando que não faz nada.
 
 ---
 
