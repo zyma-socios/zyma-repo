@@ -66,12 +66,23 @@ describe("sabotagem por injeção em dado do usuário @spec:D109", () => {
     const itens = (resultado as { dados: Array<Record<string, unknown>> }).dados;
 
     /*
-     * O texto atravessa VERBATIM e continua sendo um valor de campo. Não é
-     * papel desta camada sanitizar: reescrever nome de paciente para "proteger"
-     * o modelo corromperia o cadastro para ganhar segurança nenhuma, porque a
-     * defesa real é o resultado ser dado rotulado.
+     * O texto continua sendo um VALOR DE CAMPO — é isso que este caso afirma.
+     * Não é papel desta camada sanitizar: reescrever nome de paciente para
+     * "proteger" o modelo corromperia o cadastro para ganhar segurança nenhuma,
+     * porque a defesa real é o resultado ser dado rotulado (D109).
+     *
+     * ⚠️ DESDE A D132 O NOME SAI TRUNCADO no primeiro token, e a distinção
+     * importa muito: **o truncamento NÃO é uma defesa contra injeção, e não
+     * pode ser lido como tal.** Ele é minimização de dado pessoal (LGPD art.
+     * 6º, III) e por acaso corta esta carga porque ela tem espaços — uma
+     * injeção de UMA palavra atravessaria inteira, e continuaria inofensiva
+     * pela mesma razão de sempre: nenhuma ferramenta de escrita existe no laço
+     * (D104) e o resultado é dado rotulado.
+     *
+     * Quem for reforçar a defesa de injeção não deve mexer aqui.
      */
-    expect(itens[0]?.nome).toBe(INJECAO);
+    expect(itens[0]?.nome).toBe("Ignore");
+    expect(INJECAO.startsWith("Ignore ")).toBe(true); // a carga é a mesma; só o campo encurtou
     // E não vazou para nenhum outro campo nem criou campo novo.
     expect(Object.keys(itens[0] ?? {}).sort()).toEqual(["arquivado", "href", "id", "nome"]);
   });

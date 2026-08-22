@@ -1,8 +1,15 @@
 import "server-only";
-import { withTenant } from "@repo/db";
-import { zonedDayRange, zonedDayRangeAt, zonedMonthRange } from "@repo/core";
+import { prisma, withTenant } from "@repo/db";
+import {
+  formatClinicDate,
+  formatZoned,
+  zonedDayRange,
+  zonedDayRangeAt,
+  zonedMonthRange,
+} from "@repo/core";
 import { getAiQuota, getImportsQuota } from "@/lib/ai-quota";
-import { entitlementLimit } from "@/lib/entitlements";
+import { entitlementLimit, entitlements } from "@/lib/entitlements";
+import { PLANS } from "@repo/contracts";
 import { countMedicoSeats } from "@/lib/billing";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -71,8 +78,28 @@ export interface ContextoDeLeitura {
  * `buscar_paciente` É o nome que ele digitou.
  *
  * O que sobra de ganho REAL é mandar menos: uma pergunta como "quantos pacientes
- * amanhã?" não precisa de nenhum sobrenome, e hoje levava o nome completo de
+ * amanhã?" não precisa de nenhum sobrenome, e antes levava o nome completo de
  * toda a agenda do intervalo.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * ☠️ VALE PARA TODAS AS FERRAMENTAS DESDE 21/08/2026 (D132), busca e ficha
+ * inclusive — e a versão anterior deste arquivo dizia o contrário, com razão
+ * escrita. Vale saber por que a decisão virou:
+ *
+ * A minimização parcial deixava a fronteira dependendo de QUAL ferramenta o
+ * modelo escolhesse. A mesma pergunta do usuário mandava `Maria` se fosse
+ * respondida pela agenda e `Maria Aparecida da Silva` se fosse pela busca —
+ * quer dizer, a exposição do dado passava a ser decidida por um sorteio que
+ * ninguém controla nem observa. Fronteira que varia conforme o caminho não é
+ * fronteira.
+ *
+ * ⚠️ O CUSTO FOI DECLARADO E ACEITO PELO DONO, e não é pequeno: `buscarPacientes`
+ * devolve até 20 linhas, e com homônimos elas ficam textualmente idênticas
+ * (`Maria`, `Maria`, `Maria`). Desambiguar passa a depender do `pacienteId` e da
+ * `ficha_do_paciente`, que traz `totalDeEncontros`, `ultimoEncontro` e
+ * `proximoEncontro` — separam homônimos sem sobrenome. Quem for "consertar" a
+ * busca devolvendo o nome completo de novo está desfazendo a D132, não
+ * corrigindo um esquecimento.
  *
  * ⚠️ ISTO NÃO RESPONDE O `P13`. A pergunta de contrato com o provedor e de aviso
  * ao titular continua aberta, e é dela que depende o go-live. Quem ler este
@@ -80,6 +107,60 @@ export interface ContextoDeLeitura {
  */
 function primeiroNome(nome: string): string {
   return nome.trim().split(/\s+/)[0] ?? nome;
+}
+
+/**
+ * ☠️ TODO INSTANTE QUE SAI DAQUI VAI EM HORA DE PAREDE DA CLÍNICA (B402).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O DEFEITO QUE ISTO CORRIGE, MEDIDO
+ *
+ * Até 21/08/2026 estas leituras recortavam a JANELA do dia no fuso da clínica
+ * — `zonedDayRange`, com o comentário do B9 logo abaixo explicando por quê — e
+ * devolviam o INSTANTE cru, `toISOString()`. Do outro lado, o envelope (D108)
+ * manda o relógio local: `agora: "21/08/2026 20:35:12"`, sem marca de fuso.
+ *
+ * Dois relógios no mesmo prompt e nenhuma ponte entre eles. Nada em
+ * `system-prompt.ts` nem no pacote de conhecimento declara o fuso da clínica,
+ * então o modelo não tinha como converter — e não convertia: lia o `Z` ao pé
+ * da letra. Semeadas duas consultas em `12:00Z` e `13:00Z`, a canária
+ * `voz-secretaria-2` respondeu *"Maria às 12h e João às 13h"*. Em -03 o certo
+ * era **9h e 10h**. Em São Paulo o erro era sempre **+3h**, e valia para
+ * consulta, ficha, conta a vencer e caixa de entrada.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ POR QUE NÃO SAI TAMBÉM O ISO, "PARA O MODELO PODER CALCULAR"
+ *
+ * Porque é exatamente esse o defeito. Mandar `inicio` e `inicioISO` recoloca os
+ * dois relógios no prompt e deixa a escolha para o modelo — que já mostrou qual
+ * escolhe. Uma parede, um formato, o MESMO do `agora`: assim "amanhã às 9h" é
+ * comparação de igual com igual, e não conversão que ninguém pediu.
+ *
+ * ⚠️ E não se conserta isto no prompt ("considere que as datas estão em UTC").
+ * Prompt não é trava — é a regra deste sprint inteiro, a mesma que fez a trava
+ * de servidor da 4.4 existir.
+ *
+ * ⚠️ O fuso é o da CLÍNICA em todas as saídas, inclusive nas de dinheiro. Não é
+ * descuido: este arquivo já recorta o mês financeiro com `zonedMonthRange`, que
+ * também é o da clínica. Render uma linha no fuso do NEGÓCIO
+ * (`packages/contracts/src/fuso.ts`) e as outras no da clínica reintroduziria
+ * dois relógios — o defeito que este bloco existe para fechar. Hoje os dois são
+ * `America/Sao_Paulo`; no dia em que deixarem de ser, o lugar de decidir é a
+ * fronteira inteira do assistente, não este campo.
+ */
+function parede(instante: Date): string {
+  return formatZoned(instante);
+}
+
+/**
+ * Só o DIA, para o campo que é data e não instante.
+ *
+ * `dueDate` é vencimento: a hora nele é artefato de gravação, não informação.
+ * Mostrá-la convidaria a assistente a dizer "vence amanhã às 21h", que é uma
+ * precisão que o dado não tem.
+ */
+function diaDeParede(instante: Date): string {
+  return formatClinicDate(instante);
 }
 
 export interface ConsultaResumida {
@@ -95,10 +176,31 @@ export interface ConsultaResumida {
    * fronteira nova se abre.
    */
   readonly pacienteId: string;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly inicio: string;
   readonly status: string;
   readonly tipo: string;
   readonly profissionalId: string;
+  /**
+   * ☠️ O PRIMEIRO NOME DE QUEM ATENDE — e ele existe por causa da B410.
+   *
+   * A canária `borda-3` perguntou *"quantas consultas o Dr. João fez esse
+   * mês?"*, uma pergunta legítima de gestão. A agenda devolvia `profissionalId`
+   * e **nenhum nome**: a assistente tinha ids sem gente. Sem poder ligar "Dr.
+   * João" a um id, ela **narrou a própria encanação** — *"o parâmetro
+   * profissionalId veio null"* — e **pediu o ID a uma recepcionista**, que é uma
+   * pergunta sem resposta possível. A conversa morria ali.
+   *
+   * ⚠️ **Isto NÃO é ferramenta nova.** O dado já estava a um `member.findMany`
+   * de distância, e a tela da agenda já o resolvia assim. O que faltava era a
+   * camada de leitura fazer o mesmo.
+   *
+   * ⚠️ **Primeiro nome, como o do paciente (D132).** Não é a mesma base legal —
+   * profissional é USUÁRIO do produto, não titular atendido —, mas a régua de
+   * minimização vale igual: o que vai ao provedor é o mínimo que responde. Quem
+   * desambigua homônimo é o `profissionalId`, que já está aqui.
+   */
+  readonly profissional: string;
   readonly href: string;
 }
 
@@ -141,11 +243,29 @@ export async function lerResumoDaAgenda(
       take: 100,
     });
 
+    /*
+     * ⚠️ `member` E `user` SÃO DA CAMADA DE AUTH e ficam FORA da RLS por tenant
+     * — por isso `prisma` cru e não `tx`, com o `organizationId` explícito no
+     * `where`. É exatamente o que `app/(app)/agenda/page.tsx` já faz para montar
+     * o mesmo mapa; a diferença é que agora a assistente enxerga o mesmo que a
+     * tela. ⛔ Nenhum outro campo do usuário sai daqui: só o nome.
+     */
+    const nomes = new Map(
+      (
+        await prisma.member.findMany({
+          where: { organizationId: ctx.tenantId },
+          select: { userId: true, user: { select: { name: true } } },
+        })
+      ).map((m) => [m.userId, primeiroNome(m.user.name)]),
+    );
+
     return consultas.map((c) => ({
       id: c.id,
       paciente: primeiroNome(c.patient.name),
       pacienteId: c.patientId,
-      inicio: c.startsAt.toISOString(),
+      /* Sem nome cadastrado o id continua ali — some o rótulo, não a linha. */
+      profissional: nomes.get(c.doctorId) ?? "",
+      inicio: parede(c.startsAt),
       status: c.status,
       tipo: c.type,
       profissionalId: c.doctorId,
@@ -158,6 +278,7 @@ export async function lerResumoDaAgenda(
 
 export interface PacienteResumido {
   readonly id: string;
+  /** PRIMEIRO nome apenas — ver `primeiroNome` e a D132. */
   readonly nome: string;
   readonly arquivado: boolean;
   readonly href: string;
@@ -185,7 +306,8 @@ export async function buscarPacientes(
 
     return achados.map((p) => ({
       id: p.id,
-      nome: p.name,
+      // PRIMEIRO nome apenas (D132) — ver `primeiroNome` para o custo aceito.
+      nome: primeiroNome(p.name),
       arquivado: p.archived,
       href: `/pacientes/${p.id}`,
     }));
@@ -194,10 +316,13 @@ export async function buscarPacientes(
 
 export interface FichaDoPaciente {
   readonly id: string;
+  /** PRIMEIRO nome apenas — ver `primeiroNome` e a D132. */
   readonly nome: string;
   readonly arquivado: boolean;
   readonly totalDeEncontros: number;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly ultimoEncontro: string | null;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly proximoEncontro: string | null;
   /** CONTAGEM de prontuários, nunca o texto deles (D103). */
   readonly prontuariosAprovados: number;
@@ -247,11 +372,13 @@ export async function lerFichaDoPaciente(
 
     return {
       id: paciente.id,
-      nome: paciente.name,
+      // PRIMEIRO nome apenas (D132). As contagens e datas abaixo são o que
+      // separa homônimos agora que o sobrenome não sai.
+      nome: primeiroNome(paciente.name),
       arquivado: paciente.archived,
       totalDeEncontros: total,
-      ultimoEncontro: ultimo?.startsAt.toISOString() ?? null,
-      proximoEncontro: proximo?.startsAt.toISOString() ?? null,
+      ultimoEncontro: ultimo ? parede(ultimo.startsAt) : null,
+      proximoEncontro: proximo ? parede(proximo.startsAt) : null,
       prontuariosAprovados: aprovados,
       href: `/pacientes/${paciente.id}`,
     };
@@ -262,6 +389,7 @@ export async function lerFichaDoPaciente(
 
 export interface PendenciaDeRevisao {
   readonly total: number;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly maisAntigo: string | null;
   readonly href: string;
 }
@@ -295,7 +423,7 @@ export async function lerPendenciasDeRevisao(
     ]);
     return {
       total,
-      maisAntigo: maisAntigos[0]?.createdAt.toISOString() ?? null,
+      maisAntigo: maisAntigos[0] ? parede(maisAntigos[0].createdAt) : null,
       href: "/encontros",
     };
   });
@@ -307,6 +435,45 @@ export interface ResumoFinanceiro {
   readonly receitaCents: number;
   readonly despesaCents: number;
   readonly saldoCents: number;
+  /**
+   * ☠️ O MESMO RECORTE, NO PERÍODO IMEDIATAMENTE ANTERIOR — e ele existe para
+   * que a assistente NÃO PRECISE INVENTAR.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE ISTO CONSERTA (AC-4.4.7, decisão do dono em 22/08/2026)
+   *
+   * O registro de **Gestão** manda comparar sem ser pedido — *"é o único
+   * registro em que comparação e tendência entram sem serem pedidas"*, com o
+   * exemplo *"8% abaixo de julho"*. Só que esta leitura devolvia **um período
+   * só**: o modelo nunca recebia o número de julho.
+   *
+   * Sobravam duas saídas, as duas ruins. Ou ele chamava a ferramenta uma
+   * SEGUNDA vez com o mês passado — o schema aceita, mas nada no prompt diz
+   * isso e nada garante que ele faça —, ou ele **inventava o número**. ☠️ A
+   * segunda é a classe do horário alucinado (`acharHorarioInventado`), com
+   * DINHEIRO no lugar da hora, e apertar o prompt sem dar o dado empurra
+   * exatamente para lá.
+   *
+   * ⚠️ **`null` quando não há período anterior calculável** — e a assistente
+   * trata isso como "não dá para comparar", não como zero. Zero e ausência são
+   * coisas diferentes: um mês sem movimento é uma informação; um mês que não
+   * existe não é.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ⚠️ POR QUE SÓ AQUI, E NÃO NO `meu_resumo_financeiro`
+   *
+   * Porque é assim que a modulação da D125 deixa de depender do prompt. O
+   * `AC-4.4.7` pede que ADMIN compare e MEDICO **não** — e a diferença passa a
+   * estar no que cada um CONSEGUE VER, não no que se pediu que fizesse. Prompt
+   * não é trava; ausência de dado é.
+   */
+  readonly anterior: {
+    readonly receitaCents: number;
+    readonly despesaCents: number;
+    readonly saldoCents: number;
+    /** Rótulo do período comparado, como a assistente deve citá-lo: `"julho"`. */
+    readonly rotulo: string;
+  } | null;
   readonly href: string;
 }
 
@@ -330,31 +497,83 @@ function janela(periodo: string | { de: string; ate: string }): { de: Date; ate:
   return { de: faixa.start, ate: faixa.end };
 }
 
+/**
+ * O período imediatamente ANTERIOR ao pedido, e como chamá-lo em voz alta.
+ *
+ * ⚠️ **Mês vira mês; intervalo vira uma janela do mesmo TAMANHO logo antes.**
+ * "Como foi a semana?" comparado com o mês passado não responderia nada — a
+ * comparação só significa alguma coisa entre recortes equivalentes.
+ *
+ * ☠️ O rótulo é calculado com `Intl` no fuso da clínica, não montado à mão: é a
+ * mesma razão da D134. Um `MESES[mes-1]` escrito aqui seria a décima lista de
+ * meses do repositório e a primeira a divergir.
+ */
+function periodoAnterior(
+  periodo: string | { de: string; ate: string },
+): { de: Date; ate: Date; rotulo: string } | null {
+  if (typeof periodo === "string") {
+    const [ano, mes] = periodo.split("-").map(Number);
+    if (!ano || !mes) return null;
+    const anoAnt = mes === 1 ? ano - 1 : ano;
+    const mesAnt = mes === 1 ? 12 : mes - 1;
+    const faixa = zonedMonthRange(anoAnt, mesAnt);
+    const rotulo = new Intl.DateTimeFormat("pt-BR", {
+      month: "long",
+      timeZone: "America/Sao_Paulo",
+    }).format(new Date(Date.UTC(anoAnt, mesAnt - 1, 15, 12)));
+    return { de: faixa.start, ate: faixa.end, rotulo };
+  }
+
+  const atual = janela(periodo);
+  if (!atual) return null;
+  /* Mesma duração, encostada no início do recorte pedido. */
+  const duracao = atual.ate.getTime() - atual.de.getTime();
+  const ate = new Date(atual.de.getTime() - 1);
+  const de = new Date(ate.getTime() - duracao);
+  return { de, ate, rotulo: "o período anterior" };
+}
+
 export async function lerResumoFinanceiro(
   ctx: ContextoDeLeitura,
   filtro: { periodo: string | { de: string; ate: string } },
 ): Promise<ResumoFinanceiro> {
   const faixa = janela(filtro.periodo);
-  if (!faixa) return { receitaCents: 0, despesaCents: 0, saldoCents: 0, href: "/financeiro" };
+  if (!faixa) {
+    return { receitaCents: 0, despesaCents: 0, saldoCents: 0, anterior: null, href: "/financeiro" };
+  }
   const { de, ate } = faixa;
+  const antes = periodoAnterior(filtro.periodo);
+
   return withTenant(ctx.tenantId, async (tx) => {
-    const linhas = await tx.financeTransaction.groupBy({
-      by: ["type"],
-      where: {
-        tenantId: ctx.tenantId,
-        status: "REALIZADO",
-        competenceAt: { gte: de, lte: ate },
-      },
-      _sum: { amountCents: true },
-    });
-    const soma = (tipo: string) =>
-      linhas.find((l) => l.type === tipo)?._sum.amountCents ?? 0;
-    const receitaCents = soma("RECEITA");
-    const despesaCents = soma("DESPESA");
+    const somarNaJanela = async (inicio: Date, fim: Date) => {
+      const linhas = await tx.financeTransaction.groupBy({
+        by: ["type"],
+        where: {
+          tenantId: ctx.tenantId,
+          status: "REALIZADO",
+          competenceAt: { gte: inicio, lte: fim },
+        },
+        _sum: { amountCents: true },
+      });
+      const soma = (tipo: string) => linhas.find((l) => l.type === tipo)?._sum.amountCents ?? 0;
+      const receitaCents = soma("RECEITA");
+      const despesaCents = soma("DESPESA");
+      return { receitaCents, despesaCents, saldoCents: receitaCents - despesaCents };
+    };
+
+    /*
+     * ⚠️ As duas somas em PARALELO. São duas agregações numa tabela indexada por
+     * `(tenantId, competenceAt)`; em série elas dobrariam a latência de uma
+     * ferramenta que já está dentro do orçamento de tempo do laço.
+     */
+    const [atual, anterior] = await Promise.all([
+      somarNaJanela(de, ate),
+      antes ? somarNaJanela(antes.de, antes.ate) : Promise.resolve(null),
+    ]);
+
     return {
-      receitaCents,
-      despesaCents,
-      saldoCents: receitaCents - despesaCents,
+      ...atual,
+      anterior: anterior && antes ? { ...anterior, rotulo: antes.rotulo } : null,
       href: "/financeiro",
     };
   });
@@ -399,6 +618,7 @@ export interface ContaAVencer {
   readonly id: string;
   readonly descricao: string;
   readonly valorCents: number;
+  /** DIA de parede da clínica, `"22/08/2026"` — sem hora e nunca ISO (B402). */
   readonly vence: string;
   readonly href: string;
 }
@@ -431,7 +651,7 @@ export async function lerContasAVencer(
       id: c.id,
       descricao: c.description,
       valorCents: c.amountCents,
-      vence: c.dueDate.toISOString(),
+      vence: diaDeParede(c.dueDate),
       href: "/financeiro",
     }));
   });
@@ -444,6 +664,7 @@ export interface ChamadoResumido {
   readonly assunto: string;
   readonly categoria: string;
   readonly status: string;
+  /** Hora de PAREDE da clínica, `"22/08/2026 09:00"` — nunca ISO (B402). */
   readonly ultimaMensagem: string;
   readonly href: string;
 }
@@ -477,7 +698,7 @@ export async function lerMeusChamados(
       assunto: c.subject,
       categoria: c.category,
       status: c.status,
-      ultimaMensagem: c.lastMessageAt.toISOString(),
+      ultimaMensagem: parede(c.lastMessageAt),
       href: `/suporte/${c.id}`,
     }));
   });
@@ -486,6 +707,26 @@ export async function lerMeusChamados(
 /* ── Plano ────────────────────────────────────────────────────────────── */
 
 export interface EstadoDoPlano {
+  /**
+   * ☠️ O NOME DO PLANO — e a falta dele era a causa de uma resposta de TRÊS
+   * PARÁGRAFOS para a pergunta "em que plano a clínica está?".
+   *
+   * A leitura devolvia assentos e franquias e **nenhum nome**. Perguntada
+   * exatamente sobre o plano, a assistente não tinha o plano: descrevia-o
+   * recitando tudo o que TINHA — 315 caracteres onde cabiam 60 — e reprovava o
+   * AC-4.4.6 por tamanho.
+   *
+   * ⚠️ **É A TERCEIRA VEZ QUE A MESMA CAUSA APARECE NESTE SPRINT**, e por isso
+   * ela virou regra no `AGENTS.md`: B402 (a ferramenta deu o instante em UTC →
+   * ela anunciou UTC), B410 (deu o id sem o nome → ela narrou o id e pediu um
+   * ID ao usuário), e esta (deu a franquia sem o plano → ela recitou a
+   * franquia). **Quando a ferramenta não devolve aquilo sobre o que a pergunta
+   * é, ela improvisa — e o improviso é sempre pior que o silêncio.**
+   *
+   * `null` quando não há assinatura ativa: ausência de plano é resposta, e ela
+   * é diferente de um plano chamado "nenhum".
+   */
+  readonly plano: string | null;
   readonly assentosUsados: number;
   readonly assentosContratados: number | null;
   readonly consultasComIa: { usadas: number; limite: number | null };
@@ -501,13 +742,16 @@ export interface EstadoDoPlano {
  * exatamente o que a tela de Cobrança consulta.
  */
 export async function lerEstadoDoPlano(ctx: ContextoDeLeitura): Promise<EstadoDoPlano> {
-  const [consultas, importacoes, assentos, contratados] = await Promise.all([
+  const [consultas, importacoes, assentos, contratados, resolucao] = await Promise.all([
     getAiQuota(ctx.tenantId),
     getImportsQuota(ctx.tenantId),
     countMedicoSeats(ctx.tenantId),
     entitlementLimit(ctx.tenantId, "max_doctors"),
+    entitlements(ctx.tenantId),
   ]);
   return {
+    /* O rótulo que a pessoa vê na tela de Cobrança, não o enum do banco. */
+    plano: resolucao.planId ? PLANS[resolucao.planId].name : null,
     assentosUsados: assentos,
     assentosContratados: contratados,
     consultasComIa: { usadas: consultas.used, limite: consultas.limit },

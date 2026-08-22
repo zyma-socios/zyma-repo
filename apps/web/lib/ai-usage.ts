@@ -7,6 +7,7 @@ import {
 } from "@repo/contracts";
 import type { AiCallContext, UsageSinkPort } from "@repo/core";
 import { prisma, withTenant } from "@repo/db";
+import { log } from "@/lib/observability";
 
 /**
  * A GRAVAÇÃO do consumo de IA medido (SPEC-ASSISTENTE-IA, feature 2.3 / D110).
@@ -26,13 +27,15 @@ import { prisma, withTenant } from "@repo/db";
  * fez a chamada.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * ⛔ O QUE **NÃO** ESTÁ AQUI, DE PROPÓSITO
+ * ⚠️ O TETO GLOBAL PASSOU A MORAR AQUI NO SPRINT 4, e este bloco dizia o
+ * contrário até 21/08/2026.
  *
- * A leitura do TETO GLOBAL de gasto e o cache de 60s dela (D113) — que o
- * `file_structure` da SPEC menciona neste mesmo caminho — são do **sprint 5**.
- * Construí-los agora seria entregar meia rede de segurança: o teto sem o
- * desligamento que ele comanda é um número que ninguém lê. Quem chegar aqui pelo
- * `file_structure` procurando por eles não está enganado — está adiantado.
+ * O texto anterior mandava procurá-lo no **sprint 5** — "o teto sem o
+ * desligamento que ele comanda é um número que ninguém lê". A previsão estava
+ * errada em duas pontas: o sprint 5 é sobre PROPOSTAS de escrita e não menciona
+ * teto nenhum, e o desligamento que ele comanda nasceu no 4, no `AC-4.2.1`, como
+ * o SEGUNDO gate da porta do assistente. Fica registrado porque comentário que
+ * aponta para o sprint errado manda a próxima pessoa procurar no lugar errado.
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * ⚠️ RLS: LINHA SEM TENANT NÃO SE ESCREVE POR AQUI
@@ -99,6 +102,58 @@ export async function precosVigentes(
  * (AC-2.2.4) — um `try/catch` aqui dentro faria a falha ser tratada duas vezes e
  * apagaria os campos que aquele log carrega para reconstruir a linha à mão.
  */
+/**
+ * ORÇAMENTO DE TEMPO da gravação do consumo (achado 🟡 F4 do gate
+ * `testar-sistema:falhas` do sprint 2, fechado no sprint 4).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O TIMEOUT DO PRISMA NÃO CORTA ISTO, E FOI MEDIDO
+ *
+ * Com o banco travado, a gravação levou **8.295 ms** — e o timeout de 5 s do
+ * Prisma não a interrompeu, porque ele conta o tempo da QUERY, não o da espera
+ * por uma conexão do pool. No worker do scribe isso diluía: o job já demora
+ * minutos e ninguém está olhando.
+ *
+ * ⚠️ NUMA ROTA DE STREAMING NÃO DILUI. O `reportarChamadaDeIa` roda a cada
+ * iteração do laço (AC-4.2.3), DENTRO do turno, com o usuário olhando o cursor
+ * piscar. Oito segundos por iteração, seis iterações: quase um minuto de
+ * silêncio numa conversa. A medição é importante; ela não é mais importante que
+ * a conversa.
+ *
+ * O valor: 2 s. Generoso para um `INSERT` de uma linha (o normal é dezenas de
+ * milissegundos) e curto o bastante para não ser sentido.
+ *
+ * ⚠️ ESTOURAR O PRAZO É PERDA, NÃO ERRO — e é por isso que este `reject` é a
+ * forma certa: `reportarConsumo` já captura o que o sink rejeita e chama
+ * `contarPerda("linha_nao_gravada", …)`, que emite o `log.error` com nome de
+ * evento estável e torna a perda ALERTÁVEL. Engolir aqui em silêncio faria o
+ * total do mês ficar menor que a fatura sem ninguém saber.
+ */
+export const ORCAMENTO_DE_GRAVACAO_MS = 2_000;
+
+/** Rejeita se a promessa não resolver dentro do prazo. */
+async function comPrazo<T>(promessa: Promise<T>, ms: number, oQue: string): Promise<T> {
+  let id: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promessa,
+      new Promise<never>((_ok, falha) => {
+        id = setTimeout(
+          () => falha(new Error(`${oQue}: passou de ${ms}ms`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    /*
+     * ⚠️ Limpar o timer SEMPRE. Sem isto, cada gravação bem-sucedida deixaria um
+     * timer de 2 s pendurado — e em serverless o processo pode ficar de pé
+     * esperando por eles, pagando tempo de execução por nada.
+     */
+    if (id) clearTimeout(id);
+  }
+}
+
 export const prismaUsageSink: UsageSinkPort = {
   async record(consumo: NovoConsumoDeIa): Promise<void> {
     const dados = NovoConsumoDeIaSchema.parse(consumo);
@@ -108,28 +163,32 @@ export const prismaUsageSink: UsageSinkPort = {
           "(a RLS de AiCallUsage exige contexto de tenant) — ver o cabeçalho de lib/ai-usage.ts",
       );
     }
-    await withTenant(dados.tenantId, (tx) =>
-      tx.aiCallUsage.create({
-        data: {
-          tenantId: dados.tenantId,
-          kind: dados.kind,
-          provider: dados.provider,
-          model: dados.model,
-          refId: dados.refId,
-          inputTokens: dados.inputTokens,
-          outputTokens: dados.outputTokens,
-          cacheWriteTokens: dados.cacheWriteTokens,
-          cacheReadTokens: dados.cacheReadTokens,
-          /* Subconjunto de `outputTokens`, não parcela de custo (B388) — a
-             coluna é `NOT NULL DEFAULT 0`, e a linha chega com o campo já
-             normalizado por `montarConsumoDeChamada`. */
-          thinkingTokens: dados.thinkingTokens,
-          costMicros: dados.costMicros,
-          priceRuleId: dados.priceRuleId,
-          period: dados.period,
-        },
-        select: { id: true },
-      }),
+    await comPrazo(
+      withTenant(dados.tenantId, (tx) =>
+        tx.aiCallUsage.create({
+          data: {
+            tenantId: dados.tenantId,
+            kind: dados.kind,
+            provider: dados.provider,
+            model: dados.model,
+            refId: dados.refId,
+            inputTokens: dados.inputTokens,
+            outputTokens: dados.outputTokens,
+            cacheWriteTokens: dados.cacheWriteTokens,
+            cacheReadTokens: dados.cacheReadTokens,
+            /* Subconjunto de `outputTokens`, não parcela de custo (B388) — a
+               coluna é `NOT NULL DEFAULT 0`, e a linha chega com o campo já
+               normalizado por `montarConsumoDeChamada`. */
+            thinkingTokens: dados.thinkingTokens,
+            costMicros: dados.costMicros,
+            priceRuleId: dados.priceRuleId,
+            period: dados.period,
+          },
+          select: { id: true },
+        }),
+      ),
+      ORCAMENTO_DE_GRAVACAO_MS,
+      "gravação do consumo de IA",
     );
   },
 };
@@ -159,4 +218,107 @@ export function contextoDeConsumo(params: {
     sink: prismaUsageSink,
     precos: precosVigentes,
   };
+}
+
+/* ── Teto global de gasto (D113) ──────────────────────────────────────── */
+
+/**
+ * O teto de gasto da EMPRESA no mês, em centavos. Ausente = sem teto.
+ *
+ * ⚠️ Lido a cada chamada, e não uma vez no módulo: em serverless o módulo vive
+ * entre requisições, então uma constante de topo congelaria o valor da primeira
+ * invocação daquela instância. Mudar a env e ver o efeito exigiria um deploy —
+ * o que é exatamente o oposto de um freio de emergência.
+ */
+function tetoDoMesEmCentavos(): number | null {
+  const cru = process.env.ASSISTANT_MONTHLY_BUDGET_CENTS?.trim();
+  if (!cru) return null;
+  const n = Number(cru);
+  /*
+   * Valor inválido é tratado como AUSENTE, não como zero. Zero significaria
+   * "teto zerado" e desligaria o assistente para todo mundo por causa de um erro
+   * de digitação numa env — parar o produto inteiro é a falha mais cara possível
+   * aqui, e ela não pode vir de um typo.
+   */
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
+/** Memória curta do gasto do mês. Ver `tetoGlobalCruzado`. */
+let cacheDoGasto: { periodo: string; micros: number; em: number } | null = null;
+
+/** Janela do cache (D113). */
+export const CACHE_DO_TETO_MS = 60_000;
+
+/** Só para teste: zera a memória curta entre casos. */
+export function _resetCacheDoTeto(): void {
+  cacheDoGasto = null;
+}
+
+/**
+ * Quanto a Zyma gastou de IA no mês corrente, em micros.
+ *
+ * ☠️ LÊ A VIEW `ai_monthly_spend`, NUNCA A TABELA, e a diferença é o gate
+ * inteiro. `AiCallUsage` tem RLS por tenant e o runtime é NOBYPASSRLS: uma soma
+ * feita na tabela devolve a fatia da própria clínica, ou ZERO sem erro nenhum
+ * quando não há `app.current_tenant`. Medido em 21/08/2026 no banco de dev: pela
+ * tabela o `zyma_app` via **0 linhas**; pela view, os mesmos 1994 micros que o
+ * owner via.
+ *
+ * ⚠️ Um teto que lê zero está SEMPRE ABERTO — o assistente seguiria atendendo
+ * com o orçamento estourado, sem log e sem alarme, até a fatura. Por isso a view
+ * (migration `20260821140000`), e por isso este parágrafo.
+ */
+export async function gastoDoMesEmMicros(periodo: string): Promise<number> {
+  const linhas = await prisma.$queryRaw<{ total_micros: bigint }[]>`
+    SELECT total_micros FROM ai_monthly_spend WHERE "period" = ${periodo}
+  `;
+  return Number(linhas[0]?.total_micros ?? 0);
+}
+
+/**
+ * O teto global do mês foi cruzado? — o SEGUNDO gate da porta (AC-4.2.1).
+ *
+ * ⚠️ CACHE DE 60s, e ele é sobre CUSTO DE LEITURA, não sobre precisão: sem
+ * cache, toda mensagem de todo usuário de toda clínica vira uma agregação no
+ * Neon, que cobra hora de compute acordado. A janela custa, no pior caso, um
+ * minuto de gasto além do teto — irrelevante contra um teto mensal, e o preço
+ * de não transformar o freio numa despesa.
+ *
+ * ⚠️ O cache é por PERÍODO: na virada do mês a chave muda e a memória velha não
+ * é reusada. Sem isso, a primeira hora de todo mês responderia com o gasto do
+ * mês anterior — e o assistente nasceria desligado em todo dia 1º.
+ *
+ * ⚠️ FALHA AO LER NÃO FECHA O PRODUTO. Banco fora do ar devolve `false` (não
+ * cruzado) e loga: fechar por indisponibilidade transformaria um problema de
+ * infraestrutura numa parada de produto, e o teto tem a franquia por clínica
+ * como segunda rede. É a única saída fail-OPEN desta porta, e está declarada.
+ */
+export async function tetoGlobalCruzado(
+  periodo: string,
+  agora: number = Date.now(),
+): Promise<boolean> {
+  const teto = tetoDoMesEmCentavos();
+  if (teto === null) return false;
+
+  if (
+    !cacheDoGasto ||
+    cacheDoGasto.periodo !== periodo ||
+    agora - cacheDoGasto.em >= CACHE_DO_TETO_MS
+  ) {
+    try {
+      const micros = await gastoDoMesEmMicros(periodo);
+      cacheDoGasto = { periodo, micros, em: agora };
+    } catch (erro) {
+      log.assistant.error("não consegui ler o gasto do mês — o teto global NÃO foi aplicado", {
+        periodo,
+        erro: erro instanceof Error ? erro.name : "desconhecido",
+      });
+      return false;
+    }
+  }
+
+  // 1 centavo = 10_000 micros. A conta é inteira de propósito: comparar em
+  // ponto flutuante um número que decide desligar o produto é convite a borda.
+  return cacheDoGasto.micros >= teto * 10_000;
 }

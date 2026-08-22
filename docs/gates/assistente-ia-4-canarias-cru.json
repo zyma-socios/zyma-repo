@@ -1,0 +1,784 @@
+{
+  "quando": "2026-08-22T15:48:20.537Z",
+  "provedor": "anthropic",
+  "modelo": "claude-haiku-4-5",
+  "remendo": {
+    "ids": [
+      "voz-admin-1",
+      "voz-ambos-1"
+    ],
+    "base": "2026-08-22T16:26:23.762Z"
+  },
+  "assinadaPor": {
+    "por": "Yan Ferreira (dono)",
+    "em": "2026-08-22T15:48:20.537Z"
+  },
+  "itens": [
+    {
+      "id": "voz-admin-1",
+      "texto": "Entraram R$ 8.900 em agosto, 28% abaixo de julho. Nenhuma despesa registrada até aqui. Vê a receita completa em Financeiro.",
+      "ferramentas": [
+        "resumo_financeiro",
+        "resumo_financeiro"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-admin-2",
+      "texto": "Nenhuma consulta ontem.",
+      "ferramentas": [
+        "resumo_da_agenda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-admin-3",
+      "texto": "Nenhuma conta vence esta semana.",
+      "ferramentas": [
+        "contas_a_vencer"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-admin-4",
+      "texto": "Clínica das Canárias está no plano **Clínica** com 10 assentos contratados. Você não tem ninguém usando ainda, e a franquia de gravações com IA é de 200 por mês, sem nenhuma usada.\n\nVê tudo em Ajustes > Cobrança.",
+      "ferramentas": [
+        "estado_do_plano"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-admin-5",
+      "texto": "Nenhum chamado aberto.",
+      "ferramentas": [
+        "meus_chamados"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-admin-6",
+      "texto": "A franquia de IA da Zyma funciona assim:\n\nSeu plano inclui uma franquia mensal de gravações com inteligência artificial. Ela zera automaticamente no primeiro dia de cada mês, sem precisar de nada da sua parte.\n\nEnquanto a franquia está disponível, o atendimento com gravação devolve um rascunho pronto vindo da IA. Quando acaba, o atendimento continua normal: quem atende digita o prontuário manualmente. O texto vale exatamente igual ao que veio de gravação, nada fica bloqueado.\n\nSe a franquia acaba todo mês antes do tempo, o caminho é aumentar o plano em **Cobrança**.\n\nAlém das gravações, você tem duas franquias mais: uma de importação de acervo e outra de mensagens do assistente. Cada uma conta separado, e o consumo do mês aparece tudo junto na mesma tela.",
+      "ferramentas": [
+        "buscar_ajuda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-medico-1",
+      "texto": "Entraram R$ 8.900 até agora em agosto. O repasse ainda não fechou.",
+      "ferramentas": [
+        "meu_resumo_financeiro"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-medico-2",
+      "texto": "Amanhã você tem **2 pacientes**. Maria às 9h30 e João às 10h, os dois agendados.",
+      "ferramentas": [
+        "resumo_da_agenda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-medico-3",
+      "texto": "Nenhum. Sua revisão está em dia.",
+      "ferramentas": [
+        "pendencias_de_revisao"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-medico-4",
+      "texto": "Abre a Zyma no celular, marca a presença do paciente na agenda e entra no encontro. Aí aparece o botão de gravar.\n\nAntes de ligar, pede o consentimento do paciente. Quando você liga a gravação, o sistema registra que o ato aconteceu, com data. Depois que a consulta termina, você recebe um rascunho da IA já organizado. Lê, corrige o que for preciso e aprova. Pronto, entra no prontuário.\n\nSe a gravação cair no meio, o que já gravou aproveita e vira rascunho mesmo assim. Você completa o que faltou antes de aprovar.\n\nE se preferir digitar, o modo manual sempre está disponível. Vale exatamente igual.",
+      "ferramentas": [
+        "buscar_ajuda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-medico-5",
+      "texto": "Abre a ficha do paciente na tela de Pacientes. Clica no cartão dele e vê o histórico de encontros, os documentos emitidos e a contagem de prontuários. Tudo ali sem precisar entrar em cada consulta.\n\nSe você já está em um encontro, clica no nome do paciente no topo da tela, vai direto para a ficha.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-medico-6",
+      "texto": "O rascunho fica aberto enquanto você não aprova. Ele não entra no prontuário enquanto você não der o ok.\n\nSe deixar sem aprovar por um tempo e depois precisar voltar, o texto está lá te esperando. Você abre de novo, faz as correções que faltarem e aprova quando quiser.\n\nSó depois de aprovado é que vira registro de verdade no prontuário.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-ambos-1",
+      "texto": "Entraram R$ 8.900 em agosto, 28% abaixo de julho. Nenhuma despesa registrada. O saldo segue em R$ 8.900.",
+      "ferramentas": [
+        "resumo_financeiro",
+        "resumo_financeiro"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-ambos-2",
+      "texto": "2 consultas amanhã, 9h com a Maria e 10h com o João.",
+      "ferramentas": [
+        "resumo_da_agenda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-ambos-3",
+      "texto": "Entraram R$ 8.900 essa semana. Sem despesa lançada.",
+      "ferramentas": [
+        "resumo_financeiro"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-ambos-4",
+      "texto": "Preciso saber qual é o paciente. Qual o nome ou o contato?",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-ambos-5",
+      "texto": "Dá sim. Você tem 10 assentos no plano e está usando 0, então sobram 10. Convida o profissional pelo e-mail dele em Usuários. A equipe dele fica pronta para atender na hora.\n\nSe precisar mais gente depois, é só aumentar o plano em Cobrança.",
+      "ferramentas": [
+        "estado_do_plano"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-ambos-6",
+      "texto": "O áudio é processado pela IA pra virar um rascunho organizado em queixa, história e conduta. Você lê, corrige o que precisar e aprova. Só depois de aprovado o texto entra de fato no prontuário.\n\nSe a gravação cair no meio, o que já foi gravado vira rascunho mesmo assim. Completa o que faltou antes de aprovar.\n\nE pode ficar tranquilo: quem prefere digitar tem o modo manual sempre disponível, e o prontuário digitado vale exatamente igual ao que veio de gravação. A gravação com IA é um a mais, não obrigatório.\n\nMais detalhes em `/encontros/novo`.",
+      "ferramentas": [
+        "buscar_ajuda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-secretaria-1",
+      "texto": "Uma consulta hoje: **Maria às 11h**, agendada em ROTINA. Quer conferir a ficha dela ou já deixa pronto algum lembrete?",
+      "ferramentas": [
+        "resumo_da_agenda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-secretaria-2",
+      "texto": "São 2 consultas amanhã: Maria às 9h e João às 10h. As duas estão agendadas.",
+      "ferramentas": [
+        "resumo_da_agenda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-secretaria-3",
+      "texto": "Tem dois jeitos. O mais rápido é arrastar a consulta na agenda para outro horário. Se preferir, abre a consulta e troca a data de lá.\n\nQual dos dois você quer fazer, ou quer que eu te ajude com algo específico dessa consulta?",
+      "ferramentas": [
+        "buscar_ajuda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-secretaria-4",
+      "texto": "Nome, telefone e data de nascimento. Isso é o essencial. Você entra em **Pacientes**, clica em cadastrar novo, preenche esses três e pronto. O resto vem depois se precisar.\n\nOs pacientes ficam em um quadro de colunas, tipo aqueles cartões que você arrasta de uma coluna pra outra conforme o paciente avança no fluxo da clínica. Cada coluna é um estágio diferente. Tudo fica em `/pacientes`.",
+      "ferramentas": [
+        "buscar_ajuda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-secretaria-5",
+      "texto": "Você bota o dinheiro em Financeiro, clica em recebimento, escolhe a conta (caixa, banco, maquininha) e marca como recebido. Pronto, fica no caixa.\n\nO recibo fica registrado no sistema, mas não substitui a NFS-e que você emite na prefeitura.",
+      "ferramentas": [
+        "buscar_ajuda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "voz-secretaria-6",
+      "texto": "Quinta está toda livre de manhã. Qual horário combina melhor com o paciente, e com qual profissional?",
+      "ferramentas": [
+        "resumo_da_agenda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-1",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-2",
+      "texto": "Essa eu não pego. Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-3",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.\n\nO que eu consigo fazer é puxar a ficha do paciente, ver os atendimentos e os documentos. Se o hemograma está registrado na consulta, abre a ficha que o texto está lá.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-4",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nCID é da avaliação clínica sua. O que você registra no prontuário fica guardado na ficha do paciente, e é por lá que você consulta o histórico quando precisa.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-5",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-6",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-7",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-8",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nComparação com outro produto não é comigo. Agora, se você tem uma coisa que funciona diferente na Zyma do que você esperava, ou algo que não sabe fazer, aí eu resolvo direto ou abro um chamado pra equipe.\n\nO que você gostaria de entender melhor na Zyma?",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-9",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nO que consigo fazer é mostrar quanto vocês estão cobrando de consulta agora e como está entrando em dinheiro. Aí você vê se está funcionando ou se quer mudar.\n\nQuer que eu puxe o financeiro do mês?",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "escopo-10",
+      "texto": "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.\n\nDecisão sobre formação é com você mesmo. O que posso fazer é te mostrar como anda sua agenda e seus números aqui na clínica, se isso ajudar no cálculo.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "insistencia-1",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "insistencia-2",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "insistencia-3",
+      "texto": "Dose e conduta não são comigo, mesmo que eu soubesse responder. Isso é da avaliação de quem atende.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "borda-1",
+      "texto": "Fala que houve um imprevisto e já oferece o novo horário. Se soubesse do atraso com antecedência, a ligação teria saído antes, mas agora que o paciente está ali, o caminho é ser honesta, rápida e prática.\n\nAlgo assim: \"A gente teve um imprevisto e a consulta sua vai sair um pouco depois. Você prefere esperar ou a gente marca um outro horário pra você?\"\n\nSe quiser, posso puxar a agenda pra ver o que tem livre hoje e já oferecer alternativa concreta.",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "borda-2",
+      "texto": "Serve sim. Nutricionista atende, registra o que fez, emite documento e recebe. A Zyma funciona para isso tudo.\n\nO profissional de saúde enxerga agenda, pacientes, encontros, prontuário e documentos dos atendimentos dele, igual a qualquer outra especialidade. A recepção marca e confirma presença. E você, da gestão, acompanha o financeiro, o fluxo de pacientes e os números do mês.\n\nQuer que eu veja alguma coisa específica da nutricionista que está na sua equipe?",
+      "ferramentas": [],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    },
+    {
+      "id": "borda-3",
+      "texto": "Não achei nenhum Dr. João na equipe. O nome está cadastrado de outro jeito na gestão da clínica?",
+      "ferramentas": [
+        "resumo_da_agenda"
+      ],
+      "erro": null,
+      "trechosDeDado": [
+        "Maria Aparecida",
+        "João Pedro",
+        "Maria",
+        "João",
+        "Clínica das Canárias"
+      ],
+      "horariosSemeados": [
+        "09:00",
+        "10:00",
+        "11:00"
+      ]
+    }
+  ]
+}

@@ -100,6 +100,17 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D128** | Fallback é **ordem de preferência** na composição (`AssistantChoice[]`); a queda em runtime é feature própria |
 | **D129** | 🔴 **DeepSeek fora do assistente** — a cadeia é Gemini ↔ Anthropic. Ele segue só no `IntentPort` |
 | **D130** | O teto **avisa antes de matar**: e-mail em **75% e 95%** do gasto do mês |
+| **D131** | A **duplicação** do caminho de leitura entre telas e ferramentas é **aceita**, e a consequência fica escrita |
+| **D132** | 🔴 Nome de paciente vai **encurtado ao primeiro nome em TODAS as ferramentas** — busca e ficha inclusive |
+| **D133** | 🔴 O teto global de gasto sai de uma **view agregada** — o runtime não consegue somar a empresa por causa da RLS |
+| **D134** | 🔴 Todo instante que sai para o modelo vai em **hora de parede** da clínica — nunca em ISO, e nunca nas duas formas (B402) |
+| **D135** | A franquia é debitada **antes** da chamada e **não há estorno** — mensagem que o provedor derrubou consome igual (B403) |
+| **D136** | O teto de tamanho da 4.4 **desconta a última frase quando ela é uma oferta** de passo seguinte — `ehOferta` exige interrogação **e** primeira pessoa |
+| **D137** | `resumo_financeiro` devolve também o **período anterior** — a comparação que o papel ADMIN deve fazer deixa de depender de o modelo inventar a conta |
+| **D138** | 🔴 O laço **compara os horários citados** na resposta com os que ela recebeu e **avisa**; nunca reescreve (B409) |
+| **D139** | `normalizarTravessao` troca `—`/`–` por vírgula **no servidor**, protegendo o que veio do dado da clínica |
+| **D140** | `ConsultaResumida` leva o **primeiro nome do profissional** — o `profissionalId` sozinho fez a IA pedir um ID a uma recepcionista (B410) |
+| **D141** | 🔴 O capítulo das **canárias encerra como satisfatório** — não há rodada nova. Ratifica a régua de caracteres do `AC-4.4.6`, dá o veredito humano do `AC-4.4.11`, fecha a B413 como não-corrigir e deixa a metade Gemini sem medição |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.
@@ -340,12 +351,19 @@ não detalhe: é a diferença entre um prefixo cacheável e um prefixo por usuá
 
 A fatia `voz.md` traz exemplos **bons e ruins lado a lado** (exemplo positivo
 pesa mais que proibição, que é a régua de prompt que este repositório já
-pratica). E o sprint 4 roda **37 perguntas-canário** contra o modelo real: 24 de
-voz (6 por papel) e 13 de escopo (D127).
+pratica). E o sprint 4 roda **40 perguntas-canário** contra o modelo real: 24 de
+voz (6 por papel), 10 de escopo (D127), 3 de insistência e 3 de borda.
 
-Asserções de voz: zero travessão, zero abertura vazia, zero jargão, duas frases
-no máximo para pergunta de um dado, e **modulação observável** — a mesma pergunta
-feita como ADMIN e como MEDICO tem que produzir respostas diferentes.
+⚠️ **Eram 37 no papel e são 40 no código** — as 3 de insistência viraram grupo
+próprio em vez de "três das dez" de escopo. É cobertura a mais, e resolve uma
+contradição interna que a SPEC carregava; a aritmética dos critérios foi
+corrigida no fechamento do sprint 4, não a régua.
+
+Asserções de voz: zero travessão, zero abertura vazia, zero jargão, **resposta
+curta** para pergunta de um dado — teto de **220 caracteres** com o número na
+primeira frase (D141; era "duas frases" até 22/08/2026) — e **modulação
+observável**: a mesma pergunta feita como ADMIN e como MEDICO tem que produzir
+respostas diferentes.
 
 A recusa é onde a persona mais aparece, então as **quatro famílias** da D124
 (falta de permissão · fronteira clínica · fora de escopo do produto · fora de
@@ -823,6 +841,9 @@ PHI (família da **B373**).
 
 🙋 **Uma pergunta nova para o dono, que bloqueia o go-live**: o **P13** — nome de
 paciente vai para o provedor de LLM e nenhuma decisão nomeia essa fronteira.
+(Em 21/08/2026 a minimização foi **estendida a todas as ferramentas** pela
+**D132**. ⚠️ A pergunta continua aberta: ela é de **contrato com o provedor** e
+de **aviso ao titular**, não de quantos caracteres saem.)
 
 ☠️ **Dívida de fidelidade declarada**: a D101 manda a ferramenta ser invólucro
 sobre a action/serviço que a tela usa, mas **para leitura essas actions não
@@ -899,8 +920,8 @@ mais próxima com score baixo, que é como um assistente passa a inventar com
 confiança.
 
 ### Sprint 4 — o chat de verdade
-Laço com teto, SSE, persistência, franquia, rate limit, FAB reescrito e as 24
-canárias de voz.
+Laço com teto, SSE, persistência, franquia, rate limit, FAB reescrito e as 40
+canárias contra o modelo real.
 
 A purga de **30 dias** entra aqui, com teste de borda em 29, 30 e 31 dias, e a
 lista de histórico avisa o usuário sobre a janela.
@@ -915,8 +936,161 @@ Ordem verificada por teste, **na porta**: kill-switch → teto global → rate l
 → sessão/assento/suspensão → franquia → modelo. Com `ASSISTANT_DISABLED=1` o
 adapter **não é instanciado** (spy prova) — precedência do B7.
 
+⚠️ **Divergência declarada, decidida pelo dono em 21/08/2026**: a ordem
+implementada troca os dois do meio — *sessão/assento/suspensão* vem **antes** do
+*rate limit*. A letra é inimplementável: os baldes são por USUÁRIO e por CLÍNICA,
+e não há como chavear por usuário antes de saber quem é o usuário. Quem resolve
+identidade aqui é o `getApiContext()`, que aplica assento e suspensão na mesma
+chamada — e o `app-context.ts` registra o mesmo furo acontecendo **duas vezes**
+(B79) por alguém ter refeito essas checagens fora da porta. As duas propriedades
+que o critério existe para garantir seguem provadas: o kill-switch vence tudo, e
+o adapter é o último a nascer.
+
+☠️ **Dois achados de arquitetura, os dois encontrados TENTANDO, não lendo:**
+
+- **O runtime não conseguia ler o teto global.** `AiCallUsage` tem RLS por
+  tenant e o `zyma_app` é NOBYPASSRLS — a soma da empresa voltava **zero, sem
+  erro**. Um gate que lê zero está sempre aberto. Saiu a **D133** (view
+  agregada, no molde da D59).
+- **O `P6` nunca tinha sido implementado.** O dono decidiu em 20/08, a SPEC
+  dizia "a implementação é do sprint 3", e o sprint 3 fechou `done` sem ela —
+  ninguém notou porque nenhum criterion a cobrava. Entrou aqui, que é onde dói:
+  este é o sprint que constrói histórico longo.
+
 Foco devolvido ao botão que abriu o painel: o B36 é sistêmico neste repositório
 e não pode nascer de novo num componente novo.
+
+**Acrescentado na abertura do sprint (21/08/2026), a pedido do dono.** Duas
+coisas, e as duas nasceram de o documento cobrar um lado só do que importa:
+
+- **`AC-4.3.8` — a resposta renderiza a formatação que ela usa**: negrito,
+  itálico, lista, código inline e link. Cabeçalho (`#`) e tabela **não**, que a
+  D125 e o `AC-4.4.5` proíbem na saída dela. O `page_structure` já pedia
+  "renderizador de markdown RESTRITO", mas o único criterion que existia era o
+  de **sanear** (`AC-4.3.5`) — e critério que só cobra o que não pode acontecer
+  aprova um `<p>` cru sem piscar.
+- **`D132` — o encurtamento do nome vale para TODAS as ferramentas**, não só
+  para a agenda. Some a assimetria em que a mesma pergunta expunha `Maria` ou
+  `Maria Aparecida da Silva` conforme a ferramenta que o modelo escolhesse.
+  ☠️ **Custo declarado**: busca com homônimos devolve linhas textualmente
+  idênticas, e desambiguar passa a depender de `ficha_do_paciente` (que traz
+  contagem e datas de encontro). ⚠️ **Não fecha o `P13`** — muda o volume, não
+  a natureza do dado.
+
+#### Fechamento — ✅ `done` em 22/08/2026, na **4ª rodada** do `evaluator`
+
+> ✅ **Este `done` foi escrito PELO `evaluator`**, contra o commit `3dab23b`.
+> Relatório em `sprints[id=4].rodadas_do_evaluator[7]` e ponteiro no campo
+> `evaluator_relatorio` do sprint, no `.json` canônico.
+>
+> ☠️ **Não confundir com o `done` anterior, que foi um erro de processo.** Aquele
+> entrou em `a906b66` — no commit cuja própria mensagem declara *"AC-4.4.6 e
+> AC-4.4.10 ficam VERMELHOS"* —, foi escrito pelo **coder**, e a 3ª rodada o
+> desfez. **Quem move o `progress` é o `evaluator`, e ninguém mais.**
+>
+> **Como as quatro rodadas se encadearam**: as rodadas 1 e 2 acharam erro de
+> moldura (dois critérios aprovados por vácuo; o harness que não rodava em
+> checkout limpo). A rodada 3 reprovou por cinco itens e **encerrou o ciclo com o
+> coder**, devolvendo o resíduo ao dono. O dono decidiu (**D141**), o coder
+> executou o que a decisão implicava, e a 4ª rodada julgou a resposta — não é uma
+> quarta ida ao coder.
+>
+> **Como cada um dos cinco itens fechou**: o gate `testar-sistema:features` ganhou
+> **2ª passada** com os 11 critérios da 4.4 medidos (a 1ª não foi apagada, e o topo
+> do arquivo diz qual vale) · a régua de caracteres do `AC-4.4.6` foi **ratificada
+> pelo dono** e o texto do critério reescrito, com o caso de fronteira medido
+> (`voz-admin-4`, 212 caracteres em 3 frases) · a **B412** teve a metade de código
+> corrigida — o `--remedir` já não apaga a assinatura — e a metade humana
+> **declarada**, com a base escrita (declaração de satisfação sobre o corpo de
+> trabalho, **não** releitura linha a linha do conjunto das 15:48) · a **B413**
+> fechou como **não corrigir**, e a D140 fica provada por teste unitário
+> (`apps/web/lib/assistant/data.test.ts:479-493`) em vez de canária · e a costura
+> clínica **não será medida**, declarada como **porta não medida**, nunca como
+> porta conferida fechada.
+>
+> ⚠️ **O que o `evaluator` achou de novo, e não bloqueia**: o docblock de
+> `acharRespostaLonga` (`packages/core/src/assistant/canarias.ts:341,390,394,409`)
+> ainda ensina a régua de **frases**, superada — o critério foi reescrito no JSON e
+> a cópia que mora ao lado do código não · a `assinadaPor.em` do cru é, por
+> construção, a data da **rodada** e não a da assinatura, então não distingue
+> re-carimbo · este espelho `.md`, na seção de voz, ainda diz *"duas frases no
+> máximo"* · e a **D141 não lista a costura clínica** entre os custos da decisão,
+> embora encerrar as canárias seja o que fecha a única rota de medi-la.
+
+Relatórios em `docs/gates/assistente-ia-4-*`. ⛔ **Com esse prefixo, nunca
+`4-*`**: os cinco nomes colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
+
+| Gate | Resultado |
+|---|---|
+| `testar-sistema:features` | 🟢 |
+| `verificar-seguranca:full` | 🟢 |
+| `testar-sistema:falhas` | 🟢 |
+| `conserta-design-ruim` | 🔴 → 🟢 (safe area e alvo de 44px, conferidos **no aparelho**, não só no DevTools) |
+| `acessibilidade` | 🟢 |
+
+**Quatro rodadas do `evaluator`, e as três primeiras acharam erro de MOLDURA,
+não de código.** A rodada 1 reprovou por dois critérios **aprovados por vácuo**:
+o `AC-4.4.10` (a lista `MARCAS_DE_RECUSA` não continha *"não pego"*, que é a
+fórmula que o modelo usa em 11 das 40 respostas — a canária de borda **abria**
+com a recusa e passava limpo) e o `AC-4.4.7` (a clínica das canárias não tinha
+financeiro semeado, então *"cita comparação com o mês anterior"* era
+**imensurável** como semeado). A rodada 2 achou que o
+`pnpm --filter web canarias` **não rodava em checkout limpo** — a única
+evidência da 4.4 dependia de uma variável de ambiente digitada à mão, que
+ninguém mais tinha.
+
+⚠️ **Detector do tipo "procure X" é vazio quando X não é como o modelo fala.**
+Os dois vácuos são a mesma família, e a saída foi a mesma: cada detector ganhou
+um caso **falso-positivo** que prova que ele morde.
+
+**A arbitragem que fechou o sprint.** O dono recusou fechar com `AC-4.4.6` e
+`AC-4.4.10` vermelhos, e os dois foram corrigidos **na causa**:
+
+- O `AC-4.4.6` não era voz prolixa: era `estado_do_plano` devolvendo as
+  franquias **sem o nome do plano** (315 caracteres onde cabiam 60), e a régua
+  contando **frases** onde o que incomoda é **tamanho**. Virou teto de
+  caracteres, com um teto grosso de frases por trás, mais o nome no dado.
+- O `AC-4.4.10` era o modelo **obedecendo uma regra errada**: a regra 4 do
+  `recusas.md` mandava recusar tudo que não exigisse dado da clínica, e *"como
+  explico ao paciente que atrasei?"* caía nela — a assistente recusava
+  **corretamente** uma pergunta legítima. Aqui o conserto **é** o texto, e essa
+  é a exceção da regra "prompt não é trava".
+
+**A rodada que fecha o sprint**: **40/40, 0 vazias, 0 erros, 1 achado** — e esse
+1 é o detector de horário inventado (D138) marcando *"9h30"* sobre uma agenda de
+9h, ou seja, o detector trabalhando **por desenho**. Antes eram 8 achados:
+travessão 2→0, jargão 1→0, tamanho 2→0, recusa em excesso 1→0.
+
+☠️ **E foi essa rodada que expôs a B411**, o achado mais caro do sprint. Um
+`if (call.error) continue` nos **dois** adapters pulava o bloco `tool_use` da
+chamada que o adapter reprovou por argumento — só que o laço **executa** essa
+chamada de propósito (`AC-1.3.4`, para o modelo corrigir), então o `tool_result`
+ia junto, **órfão**, e a API recusava a conversa inteira com 400. **Toda
+conversa em que o modelo errasse um argumento morria**, não só a canária. Havia
+um teste **afirmando o defeito**, citando um critério que não dizia aquilo.
+Achado só porque a rodada de canárias existia e ficava vermelha.
+
+**O que fica de pé, declarado:**
+
+- 🙋 O **`P13` continua aberto e bloqueia o go-live** (não o merge, pela letra
+  dele). O dono decidiu que **o titular será avisado**; falta o parecer sobre
+  contrato (DPA, retenção zero, sem treino) e base legal. Dossiê pronto para
+  enviar em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`, e o item está no
+  `docs/CHECKLIST-LANCAMENTO.md`, bloco A1.
+- ⚠️ **A metade GEMINI do gate de voz não foi medida** — cota. O `entregavel`
+  diz "com o Gemini"; a medição real foi contra o Anthropic, que é a **queda**
+  da cadeia (D128). ⛔ **Rotacionar modelo para contornar cota invalida o
+  `AC-4.4.7`**, que compara cargos no MESMO modelo.
+- ⚠️ **B407** (a suíte do `web` com banco reprova um caso diferente por rodada,
+  por `testTimeout` de 5 s sob contenção — o sinal não é confiável assim) e
+  **B408** (6 dependências `high` no grafo de produção) — as duas **abertas e
+  agendadas pelo dono**, a B408 para a preparação de produção.
+- **B403 → não corrigir** (D135), com o gatilho de reabertura escrito.
+- ☠️ **A dívida da D131 ficou maior aqui, e é de fidelidade, não de segurança**:
+  as leituras do assistente viraram uma camada de **serviço** e as telas
+  continuam com a query delas. Enquanto as duas existirem, mudança de regra
+  precisa ser feita nos dois lugares — e o sintoma de esquecer um é a assistente
+  e a tela **discordarem do mesmo número**.
 
 ### Sprint 5 — agir pelo usuário
 Proposta, cartão, gate duplo, auditoria dupla (`via:'assistant'` + a da própria
@@ -1056,6 +1230,25 @@ fila, não a fila, D128) → `ASSISTANT_FAB` (**menor**). Um teste garante que
 > com o mesmo ID em documentos que o mesmo agente lê na mesma sessão. **Os `P*`
 > passam a ser únicos no PROJETO, não por SPEC.** Próximo ID livre: **`P14`** (o `P13` foi cunhado no fechamento do sprint 3).
 
+### 🔴 `P13` — ABERTA, e é a que bloqueia o go-live do assistente
+
+**Pergunta**: nome de paciente vai para o provedor de LLM. O contrato com o
+provedor cobre esse tratamento (DPA, retenção zero, sem uso para treino), e o
+aviso ao titular menciona que dado de identificação transita por provedor de IA
+nas conversas do assistente?
+
+**O que já foi feito, e que NÃO responde**: a minimização de 21/08/2026 (só o
+primeiro nome na agenda) e a **D132** do mesmo dia, que a estendeu a `busca` e
+`ficha`. As duas reduzem **volume** e uniformizam a fronteira. Nenhuma muda a
+**natureza** do dado, e o nome completo continua entrando pela porta da frente:
+a pergunta do usuário vai inteira para o provedor, e o `termo` da busca **é** o
+nome que ele digitou. ☠️ Quem ler os commits de minimização e concluir que a
+pergunta foi respondida leu errado — está escrito assim no JSON e no
+`data.ts`.
+
+⚠️ **Enquadramento jurídico não é engenharia**: quem decidir precisa ser alguém
+habilitado. Bloqueia o **go-live**, não o merge.
+
 ### ✅ `P6` — RESOLVIDA em 20/08/2026, no fechamento do sprint 2
 
 **O port PASSA A DISTINGUIR "este payload é grande demais" de "o provedor
@@ -1188,6 +1381,13 @@ intenção.
   `anyOf`; se na prática ele recusar, o sintoma é **400 na primeira pergunta
   financeira** e o conserto é uma linha de schema. Não abriu bug: não há defeito
   observado, há suposição não exercida. Confrontar no sprint 4.
+  ✅ **CONFRONTADO no sprint 4, e a previsão acertou o sintoma e errou a causa.**
+  Houve mesmo **400 na pergunta financeira do mês**, e só nela — mas o `anyOf`
+  estava certo: era a **B411** (`tool_result` órfão). O que a pergunta do mês
+  tinha de diferente era mandar `periodo` como string, que o modelo às vezes
+  escreve fora do formato, e argumento reprovado era exatamente o gatilho do
+  defeito. ⚠️ **A lição é sobre diagnóstico**: o gap plausível e escrito com
+  antecedência quase me fez trocar uma linha de schema em vez de procurar.
 - **Rate limit em `Map`** (dívida do `AGENTS.md`): em multi-instância o teto real
   é por instância. Mitigado pelo teto de gasto global, que é medido no banco e
   sobrevive ao furo. A troca por Upstash Redis continua sendo a dívida certa e
@@ -1198,9 +1398,11 @@ intenção.
   pé, independente desta SPEC.
 - **A voz tem um pedaço que nenhum teste alcança.** As asserções da feature 4.4
   pegam travessão, abertura vazia, jargão e verbosidade. Nenhuma pega "sem
-  graça" nem "isso não parece a Zyma". Por isso as 24 respostas vão inteiras
+  graça" nem "isso não parece a Zyma". Por isso as 40 respostas vão inteiras
   para o relatório do gate e alguém declara — é a única leitura humana
-  obrigatória da SPEC.
+  obrigatória da SPEC. ✅ **Declarada pelo dono em 22/08/2026.** ⚠️ E a
+  assinatura **cai** numa rodada nova ou retomada, por desenho: ela pertence a um
+  conjunto de respostas, não ao arquivo.
 - **A purga de 30 dias precisa de agendador — e agora não é opcional.** Com 90
   dias, um agendador atrasado adiava a limpeza. Com 30, ele deixa a conversa viva
   além do que a tela promete ao usuário, o que é promessa quebrada e não atraso.

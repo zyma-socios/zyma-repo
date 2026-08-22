@@ -106,6 +106,19 @@ export interface PlanDef {
   freeSecretaries: number | "unlimited";
   /** Franquia de consultas com IA por mês (pool da clínica); "unlimited" no Pro. */
   aiConsultsPerMonth: number | "unlimited";
+  /**
+   * Franquia de mensagens ao assistente por mês, pool da clínica (D112).
+   *
+   * ⚠️ Escala num eixo DIFERENTE do `aiConsultsPerMonth`, e é por isso que os
+   * números não se parecem: consulta escala por MÉDICO (quem atende gera
+   * consulta), mensagem de assistente escala por PESSOA USANDO O APP — e
+   * Clínica e Pro têm recepção ilimitada, que é justamente o papel com a
+   * rotina mais repetitiva (D126). Nenhum plano é `"unlimited"` aqui,
+   * inclusive o Pro: este é o único gasto de IA do produto que NÃO está
+   * atrelado a ato clínico — a consulta gasta porque alguém foi atendido, o
+   * assistente gasta porque alguém está curioso (D113).
+   */
+  aiAssistantMessagesPerMonth: number | "unlimited";
   /** lookup_keys estáveis no Stripe (scripts/stripe-setup.mjs cria por eles). */
   lookupKeys: {
     monthly: string;
@@ -125,6 +138,7 @@ export const PLANS: Record<PlanId, PlanDef> = {
     maxDoctors: 1,
     freeSecretaries: 1,
     aiConsultsPerMonth: 50,
+    aiAssistantMessagesPerMonth: 150,
     lookupKeys: {
       monthly: "zyma_solo_monthly_brl",
       annual: "zyma_solo_annual_brl",
@@ -140,6 +154,7 @@ export const PLANS: Record<PlanId, PlanDef> = {
     maxDoctors: 10,
     freeSecretaries: "unlimited",
     aiConsultsPerMonth: 200,
+    aiAssistantMessagesPerMonth: 500,
     lookupKeys: {
       monthly: "zyma_clinica_monthly_brl",
       annual: "zyma_clinica_annual_brl",
@@ -155,6 +170,7 @@ export const PLANS: Record<PlanId, PlanDef> = {
     maxDoctors: null,
     freeSecretaries: "unlimited",
     aiConsultsPerMonth: "unlimited",
+    aiAssistantMessagesPerMonth: 1500,
     lookupKeys: {
       monthly: "zyma_pro_monthly_brl",
       annual: "zyma_pro_annual_brl",
@@ -305,6 +321,22 @@ export const AI_USAGE_KIND = "ai_consults";
  * então nenhum campo novo — só um valor de `kind` novo.
  */
 export const AI_IMPORTS_USAGE_KIND = "ai_imports";
+
+/**
+ * kind do UsageCounter que conta MENSAGENS ao assistente no mês (Sprint 4,
+ * feature 4.1 — D112). Terceiro eixo de custo do produto, com franquia própria
+ * (`ai_assistant_messages_per_month`).
+ *
+ * ⚠️ É o MESMO vocabulário usado pelo `AiCallUsage.kind` de propósito (D110):
+ * uma série mede o que o CLIENTE pode consumir (franquia, idempotente por
+ * mensagem) e a outra o que a ZYMA PAGOU ao provedor (uma linha por CHAMADA, e
+ * um turno faz várias). As duas precisam poder ser postas lado a lado sem
+ * tabela de-para — e quem confundir as duas vai concluir que o laço de
+ * ferramenta "cobra a mais do cliente", que é justamente o que ele não faz:
+ * o débito de franquia é UM por mensagem, o teto de passos é outro assunto
+ * (D120).
+ */
+export const AI_ASSISTANT_USAGE_KIND = "ai_assistant";
 
 /**
  * Período corrente no formato do UsageCounter ("2026-07"), **no fuso de São

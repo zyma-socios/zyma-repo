@@ -324,7 +324,7 @@ export default async function InicioPage() {
       {/* 6 — Métricas: carrossel com snap no mobile, grid no desktop */}
       <Reveal index={5}>
         <section aria-label="Métricas da clínica">
-          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6">
+          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2">
             {/* Caixa de hoje — só para quem tem `financeiro:read_all` (o gate
                 está na query acima; `cashboxHidden` é true quando o papel não
                 pode ver o agregado). Card clicável leva à tela de financeiro: a
@@ -333,7 +333,7 @@ export default async function InicioPage() {
               <Link
                 href="/financeiro"
                 aria-label={`Caixa de hoje: ${cashboxValue}. Abrir financeiro.`}
-                className="min-w-44 snap-start rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:min-w-0"
+                className="min-w-44 snap-start rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 <MetricCard
                   className="h-full"
@@ -344,44 +344,44 @@ export default async function InicioPage() {
               </Link>
             )}
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Faltas hoje"
               // `null` (query falhou) → "—"; `0` é contagem válida e aparece.
               value={noShowDisplay(noShowToday)}
               icon={<UserRoundX strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Rascunhos p/ revisar"
               value={draftsReady.length}
               icon={<FileClock strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Documentadas na semana"
               value={documentedThisWeek}
               icon={<FileCheck2 strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Pacientes"
               value={patientsTotal}
               icon={<Users strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Consultas na semana"
               value={appointmentsThisWeek}
               icon={<CalendarRange strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Consultas agendadas"
               value={futureReturns}
               icon={<CalendarClock strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Prontuários assinados"
               value={entriesTotal}
               icon={<PenLine strokeWidth={1.5} />}

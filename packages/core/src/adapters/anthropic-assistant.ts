@@ -9,6 +9,7 @@ import {
 } from "@repo/contracts";
 import type { AssistantPort, AssistantTurnRequest } from "../ports/assistant";
 import { AssistantError } from "../errors";
+import { ehContextoEstourado } from "../assistant/contexto-estourado";
 import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
 
 /**
@@ -225,13 +226,47 @@ export function toAnthropicMessages(
       // Bloco de texto vazio é recusado pela API — o turno que só chamou
       // ferramenta não tem texto, e isso é normal.
       if (message.content.trim()) content.push({ type: "text", text: message.content });
+      /*
+       * ☠️ CHAMADA REJEITADA TAMBÉM VIRA BLOCO — e o `continue` que estava aqui
+       * MATAVA A CONVERSA (B411).
+       *
+       * Quando o adapter reprova os argumentos (fora do Zod do catálogo, ou
+       * ferramenta que não existe), ele marca `call.error` — e o LAÇO EXECUTA
+       * ASSIM MESMO, devolvendo o erro ao modelo para ele corrigir. É o
+       * AC-1.3.4, e é o desenho certo.
+       *
+       * Só que pular o bloco aqui quebrava o protocolo: o `tool_result` daquela
+       * chamada ia junto, sem o `tool_use` correspondente, e a API recusa a
+       * conversa inteira:
+       *
+       *   400 · "unexpected `tool_use_id` found in `tool_result` blocks. Each
+       *   `tool_result` block must have a corresponding `tool_use` block in the
+       *   previous message."
+       *
+       * ⚠️ E o efeito era pior do que parece: com a trava de servidor da 4.4, o
+       * turno que pede ferramenta não tem TEXTO — então, com o único bloco
+       * pulado, a mensagem do assistente ficava VAZIA e sumia inteira. O request
+       * saía com três `user` seguidos e nenhum `assistant`. Medido: a pergunta
+       * "Como está o mês?" morria SEMPRE, nos dois cargos que a fazem, enquanto
+       * "Como está o financeiro da semana?" — mesma ferramenta, outro formato de
+       * período — passava. O que separava as duas era a validação do argumento.
+       *
+       * ⛔ Não filtre esta lista. O que o modelo pediu tem de aparecer no
+       * histórico exatamente como ele pediu, senão o resultado que volta não
+       * tem a quem pertencer.
+       */
       for (const call of message.toolCalls ?? []) {
-        if (call.error) continue;
         content.push({
           type: "tool_use",
           id: call.id,
           name: call.name,
-          input: call.args as Record<string, unknown>,
+          /* `input` tem de ser objeto. Argumento reprovado pode ser qualquer
+             coisa — string, número, `null` —, e mandá-lo cru trocaria um 400
+             por outro. */
+          input:
+            call.args && typeof call.args === "object" && !Array.isArray(call.args)
+              ? (call.args as Record<string, unknown>)
+              : {},
         });
       }
       if (content.length > 0) out.push({ role: "assistant", content });
@@ -290,6 +325,22 @@ function toAssistantError(error: unknown): AssistantError {
       return new AssistantError("rate_limited", "O provedor recusou por excesso de chamadas.", {
         cause: error,
       });
+    }
+    /*
+     * ☠️ ESTE PAYLOAD É GRANDE DEMAIS ≠ O PROVEDOR CAIU (`P6`, decidido pelo dono
+     * em 20/08/2026). Os dois chegam como 400 e o `type` é `invalid_request_error`
+     * nos dois — o único sinal é a FRASE.
+     *
+     * ⚠️ INSPECIONAR NÃO É PROPAGAR. `ehContextoEstourado` lê a mensagem para
+     * decidir uma classe e o texto morre lá dentro; nada dele entra na mensagem,
+     * no `cause`, no log ou no Sentry. A regra que continua valendo, inteira, é a
+     * do parágrafo abaixo.
+     */
+    if (ehContextoEstourado(error.message)) {
+      return new AssistantError(
+        "context_too_long",
+        "A conversa ficou longa demais para o provedor.",
+      );
     }
     /*
      * ☠️ Nem a mensagem NEM o `cause` (invariante 5). A mensagem de um 400 da

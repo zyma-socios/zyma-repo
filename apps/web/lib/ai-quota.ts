@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  AI_ASSISTANT_USAGE_KIND,
   AI_IMPORTS_USAGE_KIND,
   AI_USAGE_KIND,
   usagePeriod,
@@ -162,6 +163,48 @@ export async function consumeAiImport(
     kind: AI_IMPORTS_USAGE_KIND,
     limitKey: "ai_imports_per_month",
   });
+}
+
+/**
+ * Debita UMA mensagem ao assistente (Sprint 4, feature 4.1 — D112), atômica e
+ * idempotente. Chame na PORTA, depois do kill-switch, do teto global, do rate
+ * limit e das checagens de sessão/assento/suspensão, e ANTES de instanciar o
+ * adapter (AC-4.2.1 — a ordem é ela mesma um critério, e a razão é o B7).
+ *
+ * ⚠️ UMA MENSAGEM DEBITA UM, não uma por iteração do laço. Um turno pode fazer
+ * até 6 chamadas ao provedor (D120) e cada uma vira uma linha de `AiCallUsage`,
+ * porque é isso que a ZYMA paga; a FRANQUIA do cliente conta a pergunta que ele
+ * fez. Debitar por iteração faria o teto do cliente variar conforme quantas
+ * ferramentas o modelo resolveu chamar — quer dizer, conforme uma decisão que
+ * não é dele e que ele não vê.
+ *
+ * @param messageId chave de idempotência: é o id da `AssistantMessage` do
+ *              usuário. Reenvio da mesma mensagem (retentativa do cliente, aba
+ *              recarregada no meio do stream) não debita duas vezes.
+ */
+export async function consumeAssistantMessage(
+  tenantId: string,
+  messageId: string,
+): Promise<ConsumeResult> {
+  return consumeAiUsage({
+    tenantId,
+    refId: messageId,
+    kind: AI_ASSISTANT_USAGE_KIND,
+    limitKey: "ai_assistant_messages_per_month",
+  });
+}
+
+/**
+ * Franquia de mensagens do assistente no mês corrente — para a UI mostrar o
+ * estado "franquia esgotada" (AC-4.3.1) sem tentar mandar a mensagem primeiro.
+ */
+export async function getAssistantQuota(tenantId: string): Promise<AiQuota> {
+  const [used, { values }] = await Promise.all([
+    getAiUsage(tenantId, AI_ASSISTANT_USAGE_KIND),
+    entitlements(tenantId),
+  ]);
+  const limit = limitOf(values, "ai_assistant_messages_per_month");
+  return { used, limit, exhausted: limit !== null && used >= limit };
 }
 
 /**

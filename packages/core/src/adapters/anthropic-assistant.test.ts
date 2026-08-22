@@ -258,6 +258,75 @@ describe("sabotagem do provedor", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("400 de CONTEXTO ESTOURADO vira `context_too_long`, não `unavailable` @spec:P6", async () => {
+    /*
+     * `unavailable` significa "tente de novo"; contexto estourado é o oposto —
+     * o mesmo payload falha de novo, e a queda automática da D128 gastaria uma
+     * segunda chamada PAGA no outro provedor para descobrir.
+     *
+     * A frase é a real da Anthropic. Resolve o `P6` (dono, 20/08/2026).
+     */
+    const { adapter } = comFetch(
+      resposta(
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: "prompt is too long: 250000 tokens > 200000 maximum",
+          },
+        },
+        400,
+      ),
+    );
+    const erro = await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e);
+
+    expect(erro).toBeInstanceOf(AssistantError);
+    expect((erro as AssistantError).reason).toBe("context_too_long");
+  });
+
+  it("☠️ e o 400 que ECOA o payload continua sem vazar nada @spec:AC-4.2.7", async () => {
+    /*
+     * A outra metade do `P6`: para classificar, o tradutor passou a LER
+     * `error.message` — e a mensagem de um 400 da Anthropic pode citar o
+     * conteúdo do request, que aqui carrega nome de paciente. Inspecionar é
+     * permitido; carregar adiante não é (invariante 5).
+     *
+     * ⚠️ Varre o erro SERIALIZADO com a cadeia de `cause`, porque é assim que o
+     * Sentry o manda — e foi por dentro do `cause` que o vazamento quase
+     * escapou no sprint 1.
+     */
+    const NOME = "Maria Aparecida da Silva";
+    const { adapter } = comFetch(
+      resposta(
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: `messages.0.content: ${NOME}, CPF 000.000.000-00 is not valid`,
+          },
+        },
+        400,
+      ),
+    );
+    const erro = (await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e)) as AssistantError;
+
+    // 400 de schema, não de contexto: continua `unavailable`.
+    expect(erro.reason).toBe("unavailable");
+
+    const serializado = JSON.stringify({
+      message: erro.message,
+      cause: erro.cause,
+      stack: erro.stack,
+      todo: erro,
+    });
+    expect(serializado).not.toContain(NOME);
+    expect(serializado).not.toContain("CPF");
+  });
+
   it("JSON quebrado: UM retry e depois erro tipado @spec:AC-1.3.5", async () => {
     const { adapter, fetchSpy } = comFetch(
       resposta("{isto não é json"),
@@ -429,5 +498,85 @@ describe("consumo medido por chamada", () => {
       cacheWriteTokens: 0,
       cacheReadTokens: 90,
     });
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B411 — chamada REJEITADA também vira `tool_use`
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("chamada com argumento reprovado não some do histórico (B411)", () => {
+  it("☠️ o `tool_use` da chamada rejeitada VAI, senão o `tool_result` fica órfão @spec:AC-1.3.4", () => {
+    /*
+     * O bug matava a conversa com 400: "unexpected tool_use_id found in
+     * tool_result blocks". O laço EXECUTA a chamada reprovada de propósito
+     * (AC-1.3.4, para o modelo corrigir), então o resultado dela vai junto — e
+     * sem o `tool_use` correspondente a API recusa o request inteiro.
+     */
+    const saida = toAnthropicMessages([
+      { role: "user", content: "Como está o mês?" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "toolu_1",
+            name: "resumo_financeiro",
+            args: { periodo: "agosto" },
+            error: { code: "invalid_args", message: "período fora do formato" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "toolu_1",
+        name: "resumo_financeiro",
+        result: { ok: false, error: "período fora do formato" },
+      },
+    ]);
+
+    const assistente = saida.find((m) => m.role === "assistant");
+    expect(assistente, "a mensagem do assistente sumia inteira").toBeDefined();
+    const blocos = assistente!.content as { type: string; id?: string }[];
+    expect(blocos.some((b) => b.type === "tool_use" && b.id === "toolu_1")).toBe(true);
+  });
+
+  it("☠️ e com o turno SEM TEXTO a mensagem não pode sumir — era o que acontecia @spec:AC-1.3.4", () => {
+    /*
+     * A trava de servidor da 4.4 fez o turno de ferramenta não ter texto. Com o
+     * único bloco pulado, `content.length` dava 0 e a mensagem inteira era
+     * descartada: o request saía com `user`, `user`, `user` e nenhum
+     * `assistant`. Foi assim que apareceu no espião do 400.
+     */
+    const saida = toAnthropicMessages([
+      { role: "user", content: "Como está o mês?" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "toolu_2",
+            name: "resumo_financeiro",
+            args: null,
+            error: { code: "invalid_args", message: "faltou período" },
+          },
+        ],
+      },
+    ]);
+    expect(saida.filter((m) => m.role === "assistant")).toHaveLength(1);
+  });
+
+  it("argumento reprovado que NÃO é objeto vira `{}` — não troca um 400 por outro @spec:AC-1.3.4", () => {
+    const saida = toAnthropicMessages([
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          { id: "t", name: "x", args: "isto é uma string", error: { code: "invalid_args", message: "m" } },
+        ],
+      },
+    ]);
+    const bloco = (saida[0]!.content as { input: unknown }[])[0]!;
+    expect(bloco.input).toEqual({});
   });
 });

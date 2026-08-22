@@ -41,6 +41,7 @@ export const ENTITLEMENT_KEYS = [
   "free_secretaries",
   "ai_consults_per_month",
   "ai_imports_per_month",
+  "ai_assistant_messages_per_month",
 ] as const;
 export type EntitlementKey = (typeof ENTITLEMENT_KEYS)[number];
 
@@ -165,6 +166,27 @@ export const ENTITLEMENTS: Record<EntitlementKey, EntitlementDef> = {
           ? "—"
           : String(v),
   },
+  ai_assistant_messages_per_month: {
+    key: "ai_assistant_messages_per_month",
+    label: "Mensagens ao assistente por mês",
+    description:
+      "Franquia mensal de mensagens ao assistente de IA, compartilhada pela clínica. Esgotada a franquia, o resto do sistema continua funcionando normalmente — só a conversa para.",
+    /*
+     * FORA da tabela comparativa do site enquanto o assistente estiver atrás do
+     * `ASSISTANT_FAB` (D122). Vender numa célula ao lado do preço um recurso que
+     * só um punhado de clínicas enxerga é promessa contratual (CDC art. 30) de
+     * algo que a maioria não recebe — a mesma razão pela qual `ai_imports` está
+     * escondida. Quando o rollout terminar, tirar esta linha é o que a coloca na
+     * tabela, e nada mais.
+     */
+    hiddenInComparison: true,
+    format: (v) =>
+      v === "unlimited"
+        ? "Ilimitadas (uso justo)"
+        : v === null
+          ? "—"
+          : String(v),
+  },
 };
 
 /** Ordem em que as capacidades aparecem na tabela do site. */
@@ -199,6 +221,15 @@ export function planEntitlementsFromCatalog(
     // importa neste sprint; o número entra depois como valor de plano/override,
     // sem tocar código. Ver SPEC-WEB-SITE feature 2.2.
     ai_imports_per_month: "unlimited",
+    /*
+     * Sai de `PLANS` (150/500/1500 — D112) em vez de ser digitado aqui, pela
+     * mesma razão de todas as outras: uma segunda cópia dos números é a
+     * divergência que este catálogo veio matar. É também o que faz o seed da
+     * migration e o fallback concordarem por construção — e o AC-4.1.3 depende
+     * de os dois darem o MESMO número, para que o teste tenha de olhar o
+     * `source` em vez do valor.
+     */
+    ai_assistant_messages_per_month: plan.aiAssistantMessagesPerMonth,
   };
 }
 
@@ -230,6 +261,7 @@ export const ZERO_ENTITLEMENTS: ResolvedEntitlements = {
   free_secretaries: 0,
   ai_consults_per_month: 0,
   ai_imports_per_month: 0,
+  ai_assistant_messages_per_month: 0,
 };
 
 /** O que uma clínica pode, já com plano + exceção aplicados. */

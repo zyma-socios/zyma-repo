@@ -2,10 +2,19 @@ import * as React from "react";
 import { cn } from "./cn";
 
 /* Textarea — DS §2.2: mesmo tratamento do Input (borda verde, foco com anel). */
-export function Textarea({
-  className,
-  ...props
-}: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+  /**
+   * ⚠️ `ref` É PROP NORMAL (React 19), pelo mesmo motivo do `Button`: existe
+   * quando alguém precisa MANDAR O FOCO para o campo.
+   *
+   * O caso que a criou: o painel do assistente abre e o foco tem de entrar nele
+   * (B405). O painel é renderizado ANTES do gatilho no DOM, então sem isto
+   * `Tab` saía do painel e alcançá-lo exigia `Shift+Tab`, andando para trás.
+   */
+  ref?: React.Ref<HTMLTextAreaElement>;
+}
+
+export function Textarea({ className, ...props }: TextareaProps) {
   return (
     <textarea
       className={cn(
