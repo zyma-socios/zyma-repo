@@ -1931,8 +1931,8 @@
           "rodadas": 1,
           "achados_abertos": [
             "B407 — a suíte do apps/web reprova um caso DIFERENTE a cada rodada por testTimeout de 5s. ⚠️ SUBDIMENSIONADA no texto original: o evaluator reproduziu SEM RUN_DB_TESTS=1, com o core em paralelo — a causa é contenção de máquina, não a flag.",
-            "AC-4.1.6 — o migrate:prod NÃO foi executado. Passo manual, do fechamento DESTE sprint.",
-            "⚠️ Achado do evaluator: o relatório afirma prova do AC-4.1.2 a partir de packages/contracts (529 casos), que NÃO está no 'Como foi rodado' nem no baseline de suítes do AGENTS.md."
+            "⚠️ Achado do evaluator: o relatório afirma prova do AC-4.1.2 a partir de packages/contracts (529 casos), que NÃO está no 'Como foi rodado' nem no baseline de suítes do AGENTS.md.",
+            "AC-4.1.6 — o `migrate:prod` foi EXECUTADO pelo dono em 22/08/2026. ⚠️ Eu NAO conferi (nao tenho, nem devo ter, a credencial de producao). Para provar sem escrever nada: `pnpm --filter @repo/db exec tsx scripts/conferir-sprint4-prod.mts <host>`, com o bloco de producao do .env ativo — ele confere as 3 migrations, a FK composta pelas DUAS colunas, as 3 linhas de PlanEntitlement e a view. Exercitado contra dev, onde achou um bug NELE MESMO (BigInt do $queryRaw reprovando valor certo)."
           ]
         },
         {
