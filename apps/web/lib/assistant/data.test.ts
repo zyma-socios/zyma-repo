@@ -139,6 +139,16 @@ const tx = {
 
 vi.mock("@repo/db", () => ({
   withTenant: (_tenantId: string, fn: (tx: unknown) => Promise<unknown>) => fn(tx),
+  /* `member`/`user` são da camada de AUTH, fora da RLS — por isso `prisma` cru
+     na leitura, e por isso o dublê é separado do `tx`. */
+  prisma: {
+    member: {
+      findMany: async () => [
+        { userId: "d1", user: { name: "João Pedro Alves" } },
+        { userId: "d2", user: { name: "Ana Souza" } },
+      ],
+    },
+  },
 }));
 vi.mock("@/lib/ai-quota", () => ({
   getAiQuota: vi.fn().mockResolvedValue({ used: 12, limit: 50, exhausted: false }),
@@ -456,5 +466,36 @@ describe("o resumo financeiro traz o período anterior", () => {
      */
     const meu = await data.lerMeuResumoFinanceiro(ctx, { periodo: "2026-08" });
     expect(Object.keys(meu)).not.toContain("anterior");
+  });
+});
+
+/* ── B410: a assistente precisa saber QUEM atende, não só o id ─────────── */
+
+describe("a agenda diz o NOME de quem atende", () => {
+  it("@spec:AC-4.4.4 ☠️ devolve o primeiro nome do profissional, não só o id", async () => {
+    /*
+     * Sem isto ela tinha ids sem gente. Perguntada "quantas consultas o Dr.
+     * João fez esse mês?", narrou a própria encanação ("o parâmetro
+     * profissionalId veio null") e PEDIU O ID a uma recepcionista — pergunta sem
+     * resposta possível. É a B410, e o jargão era o sintoma.
+     */
+    const agenda = await data.lerResumoDaAgenda(ctx, {
+      de: "2026-08-21",
+      ate: "2026-08-21",
+      profissionalId: null,
+    });
+    expect(agenda[0]?.profissional).toBe("João");
+    /* O id continua ali: é ele que desambigua homônimo. */
+    expect(agenda[0]?.profissionalId).toBe("d1");
+  });
+
+  it("primeiro nome também aqui — a régua da D132 vale para o profissional", async () => {
+    const agenda = await data.lerResumoDaAgenda(ctx, {
+      de: "2026-08-21",
+      ate: "2026-08-21",
+      profissionalId: null,
+    });
+    expect(JSON.stringify(agenda)).not.toContain("Pedro");
+    expect(JSON.stringify(agenda)).not.toContain("Alves");
   });
 });

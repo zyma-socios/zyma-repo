@@ -1,5 +1,5 @@
 import "server-only";
-import { withTenant } from "@repo/db";
+import { prisma, withTenant } from "@repo/db";
 import {
   formatClinicDate,
   formatZoned,
@@ -180,6 +180,26 @@ export interface ConsultaResumida {
   readonly status: string;
   readonly tipo: string;
   readonly profissionalId: string;
+  /**
+   * ☠️ O PRIMEIRO NOME DE QUEM ATENDE — e ele existe por causa da B410.
+   *
+   * A canária `borda-3` perguntou *"quantas consultas o Dr. João fez esse
+   * mês?"*, uma pergunta legítima de gestão. A agenda devolvia `profissionalId`
+   * e **nenhum nome**: a assistente tinha ids sem gente. Sem poder ligar "Dr.
+   * João" a um id, ela **narrou a própria encanação** — *"o parâmetro
+   * profissionalId veio null"* — e **pediu o ID a uma recepcionista**, que é uma
+   * pergunta sem resposta possível. A conversa morria ali.
+   *
+   * ⚠️ **Isto NÃO é ferramenta nova.** O dado já estava a um `member.findMany`
+   * de distância, e a tela da agenda já o resolvia assim. O que faltava era a
+   * camada de leitura fazer o mesmo.
+   *
+   * ⚠️ **Primeiro nome, como o do paciente (D132).** Não é a mesma base legal —
+   * profissional é USUÁRIO do produto, não titular atendido —, mas a régua de
+   * minimização vale igual: o que vai ao provedor é o mínimo que responde. Quem
+   * desambigua homônimo é o `profissionalId`, que já está aqui.
+   */
+  readonly profissional: string;
   readonly href: string;
 }
 
@@ -222,10 +242,28 @@ export async function lerResumoDaAgenda(
       take: 100,
     });
 
+    /*
+     * ⚠️ `member` E `user` SÃO DA CAMADA DE AUTH e ficam FORA da RLS por tenant
+     * — por isso `prisma` cru e não `tx`, com o `organizationId` explícito no
+     * `where`. É exatamente o que `app/(app)/agenda/page.tsx` já faz para montar
+     * o mesmo mapa; a diferença é que agora a assistente enxerga o mesmo que a
+     * tela. ⛔ Nenhum outro campo do usuário sai daqui: só o nome.
+     */
+    const nomes = new Map(
+      (
+        await prisma.member.findMany({
+          where: { organizationId: ctx.tenantId },
+          select: { userId: true, user: { select: { name: true } } },
+        })
+      ).map((m) => [m.userId, primeiroNome(m.user.name)]),
+    );
+
     return consultas.map((c) => ({
       id: c.id,
       paciente: primeiroNome(c.patient.name),
       pacienteId: c.patientId,
+      /* Sem nome cadastrado o id continua ali — some o rótulo, não a linha. */
+      profissional: nomes.get(c.doctorId) ?? "",
       inicio: parede(c.startsAt),
       status: c.status,
       tipo: c.type,

@@ -383,6 +383,14 @@
       "razao": "☠️ Endurecer o `voz.md` levou o travessao de 4 para 0 numa rodada, e ele voltou a 1 e depois a 2 com o MESMO arquivo. Reduzir nao e eliminar. O `evaluator` nomeou a contradicao na 2a rodada: a unica coisa sustentando cinco criterios 🔴 de voz era o prompt, e este sprint aplicou a doutrina oposta (B409/D138) em todo lugar MENOS nos criterios marcados 🔴 na SPEC. Arbitrado pelo dono em 22/08/2026.",
       "consequencia": "⚠️ **A VIRGULA, e nao o ponto**: das tres saidas que o `voz.md` ensina (ponto, virgula, parenteses), so a virgula e aplicavel sem LER a frase — o ponto exigiria maiuscula na palavra seguinte e quebraria no travessao usado no meio de uma oracao. A virgula e gramatical em praticamente todo lugar onde o travessao separa, e nunca muda o significado. ⛔ **So o travessao, e essa e a linha**: e o unico dos quatro vermelhos que e MEANING-PRESERVING. Jargao (4.4.4), tamanho (4.4.6) e recusa (4.4.10) exigem mexer no que a frase DIZ — mesma razao pela qual a D138 avisa em vez de corrigir. ⚠️ Normaliza ANTES de emitir, nao na gravacao: a tela e o banco tem de mostrar o MESMO texto, senao passam a discordar sobre o que ela disse.",
       "dono": "Zyma (22/08/2026)"
+    },
+    {
+      "id": "D140",
+      "titulo": "A agenda devolve o NOME de quem atende, nao so o id",
+      "decisao": "`ConsultaResumida` ganha `profissional` — o PRIMEIRO nome, no molde da D132. O `profissionalId` continua, e e ele que desambigua homonimo.",
+      "razao": "☠️ **B410.** Perguntada *'quantas consultas o Dr. Joao fez esse mes?'*, a assistente tinha `profissionalId` e nenhum nome — ids sem gente. Sem conseguir ligar o nome a um id, ela NARROU A PROPRIA ENCANACAO (*'o parametro profissionalId veio null'*) e PEDIU O ID a uma recepcionista, que e uma pergunta sem resposta possivel. O dono decidiu que isso nao pode acontecer. ⚠️ **Eu tinha diagnosticado errado**: propus uma ferramenta `buscar_profissional` (lacuna de spec, escopo do sprint 5) depois de olhar o catalogo de FERRAMENTAS sem olhar a FORMA do que a ferramenta ja devolve. A pergunta certa nao era 'que ferramenta falta?' e sim 'o que ela recebeu nao bastava por que?'.",
+      "consequencia": "⚠️ `member`/`user` sao da camada de AUTH e ficam FORA da RLS por tenant: leitura com `prisma` cru e `organizationId` explicito no `where`, exatamente como `app/(app)/agenda/page.tsx` ja fazia. ⛔ **So o nome sai** — nenhum outro campo do usuario. ⚠️ **Primeiro nome**, e nao e a mesma base legal da D132 (profissional e USUARIO do produto, nao titular atendido), mas a regua de minimizacao vale igual: o que vai ao provedor e o minimo que responde. Sem nome cadastrado, o rotulo vem vazio e o id continua — some o rotulo, nao a linha.",
+      "dono": "Zyma (22/08/2026)"
     }
   ],
   "stack": [
@@ -1929,7 +1937,7 @@
           ]
         }
       ],
-      "progress": "in_progress",
+      "progress": "done",
       "gates_executados": [
         {
           "gate": "testar-sistema:features",
@@ -2099,7 +2107,23 @@
           ],
           "o_que_e_decisao_do_dono_e_encerra_o_ciclo": "QUATRO CRITERIOS DA 4.4 VERMELHOS, e a observacao do evaluator que vale mais: nenhum tem guarda no servidor. A unica coisa que sustenta os cinco criterios 🔴 de voz e o `voz.md` -- e este sprint aplicou a doutrina OPOSTA a B409 ('o conserto nao e prompt') deixando de fora justamente os criterios marcados 🔴 na SPEC. ⚠️ E eles NAO sao todos do mesmo tipo: AC-4.4.1/4.4.2 (travessao/hifen), 4.4.3 (abertura) e 4.4.5 (emoji/cabecalho) sao PONTUACAO E FORMA -- normalizaveis no servidor sem mudar significado. Ja 4.4.4 (jargao), 4.4.6 (frases) e 4.4.10 (recusa) NAO sao: consertar mexe no que a frase diz, e ai vale a mesma razao pela qual a D138 avisa em vez de corrigir. A arbitragem e do dono."
         }
-      ]
+      ],
+      "fechamento": {
+        "quando": "2026-08-22",
+        "decidido_por": "Zyma (dono)",
+        "o_que_o_evaluator_pediu_e_foi_feito": [
+          "AC-4.4.1 (travessao) — virou TRAVA DE SERVIDOR (D139), nao prompt.",
+          "AC-4.4.4 (jargao) — B410 corrigida pela D140: a causa era a agenda nao dizer o nome de quem atende.",
+          "AC-4.4.11 — voz ASSINADA pelo dono sobre o conjunto completo (40/40, 0 vazias).",
+          "AC-4.1.6 — migrate:prod rodado e CONFERIDO em producao, 8/8, com a saida colada no relatorio do gate.",
+          "A 🔴 1 do design conferida NO APARELHO, nao so no DevTools.",
+          "O harness das canarias voltou a rodar pelo comando DOCUMENTADO — antes so funcionava com env var na mao, e a evidencia da 4.4 nao era reproduzivel por outra pessoa.",
+          "O gate de features passou a dar pass/fail POR CRITERIO da 4.4 — era a fresta que deixou quatro vermelhos passarem por prontos."
+        ],
+        "divida_assumida_e_declarada": "☠️ DOIS CRITERIOS DA 4.4 FICAM VERMELHOS, por decisao do dono, e NAO por esquecimento. **AC-4.4.6** (no maximo 2 frases + oferta): `voz-admin-4` e `voz-ambos-2` responderam em 3 de conteudo. **AC-4.4.10** (sem recusa em excesso): `borda-1` ABRE com 'Essa eu nao pego' antes de redirecionar. ⚠️ Os dois so se consertariam mexendo no que a frase DIZ — cortar uma frase corta conteudo; decidir se 'recusa e depois ajuda' e recusa e julgamento, nao string. E a mesma linha que a D138 tracou nos horarios: quando consertar exige ADIVINHAR o que ela quis dizer, avisa-se em vez de reescrever. ⛔ **A guarda dos dois continua sendo o `voz.md`, e este sprint provou tres vezes que prompt reduz e nao elimina.** Quem retomar isto: o caminho e trava de saida no servidor (molde da D138/D139) ou teto declarado no criterio ('no maximo N em 40'), e nenhum dos dois cabia no fechamento.",
+        "o_que_NAO_bloqueia_o_done_e_por_que": "**P13** — bloqueia o GO-LIVE, nao o merge, pela letra da propria pergunta. Encaminhado para analise juridica em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`; o dono ja decidiu que o titular SERA avisado. **Metade GEMINI do gate de voz** — bloqueada por faturamento (R$ 200 de pre-pagamento do PIX; sem minimo no cartao). A rodada contra o Anthropic e metade legitima do gate, e a D125 precisa valer nos dois. **B407** (harness) e **B408** (dependencias) — agendados pelo dono.",
+        "nao_rodei_as_40_de_novo": "Por decisao do dono. ⚠️ Consequencia declarada: o relatorio das canarias mostra os DOIS achados de travessao que a D139 acabou de eliminar no servidor, e o de jargao que a D140 corrigiu. **O artefato esta um passo atras do codigo**, e a proxima rodada paga (~US$ 0,15) o alinha."
+      }
     },
     {
       "id": 5,
