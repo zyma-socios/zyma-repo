@@ -1,6 +1,12 @@
 import "server-only";
 import type { AssistantMessage, AssistantToolCall, ToolDefinition } from "@repo/contracts";
-import { AssistantError, horariosForaDoDado, type AssistantFailure } from "@repo/core";
+import {
+  AssistantError,
+  horariosForaDoDado,
+  normalizarTravessao,
+  trechosComTraco,
+  type AssistantFailure,
+} from "@repo/core";
 import {
   reportarChamadaDeIa,
   type AiCallContext,
@@ -248,7 +254,25 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
    * haver dois pedaços num turno, o defeito volta junto — e aí é mudança nova,
    * com revisão própria.
    */
-  const acrescentarTexto = async (texto: string) => {
+  const acrescentarTexto = async (bruto: string) => {
+    if (!bruto) return;
+    /*
+     * ☠️ O TRAVESSÃO SAI AQUI, ANTES DE QUALQUER OLHO VER (AC-4.4.1, D139).
+     *
+     * Endurecer o `voz.md` levou de 4 para 0 numa rodada e depois voltou a 2 com
+     * o MESMO arquivo: reduzir não é eliminar, e é a doutrina que este sprint
+     * aplicou aos horários (B409/D138) e tinha deixado de fora justamente do
+     * critério marcado 🔴 na SPEC.
+     *
+     * ⚠️ Normaliza ANTES de emitir, não depois: o que a pessoa lê na tela e o
+     * que fica gravado têm de ser o MESMO texto. Normalizar só na gravação
+     * mostraria o travessão por um instante e o esconderia do registro — o que
+     * é pior que não normalizar, porque a tela e o banco passariam a discordar.
+     *
+     * O texto de um turno chega INTEIRO do adapter (o `converse` devolve o turno
+     * completo, não um stream), então não há travessão partido entre pedaços.
+     */
+    const texto = normalizarTravessao(bruto, trechosComTraco(dadoRecebido.join(" ")));
     if (!texto) return;
     pedacos.push(texto);
     await emitir({ tipo: "texto", texto });

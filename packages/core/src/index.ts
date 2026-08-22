@@ -66,6 +66,7 @@ export { serializeToolResult, validateToolCall } from "./assistant/tool-call";
 export * from "./assistant/knowledge/index";
 export * from "./assistant/system-prompt";
 export * from "./assistant/horarios";
+export * from "./assistant/normalizar-voz";
 export * from "./assistant/canarias";
 // Nível do microfone (medidor de gravação — B13)
 export * from "./scribe/mic-level";

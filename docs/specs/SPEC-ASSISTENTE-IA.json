@@ -375,6 +375,14 @@
       "razao": "☠️ **B409, medida tres vezes contra o provedor**: semeadas consultas em 09:00 e 10:00, a assistente escreveu *'Maria as 9h30'* em tres rodadas diferentes, sempre o mesmo minuto — e o 10h NUNCA virou 10h30. Nao e o formato de saida (a B402/D134 ja entrega hora de parede, e outras canarias da MESMA rodada leram certo): e o modelo reescrevendo o numero. **Prompt pedindo precisao e exatamente o que este sprint prova nao ser trava**, entao a conferencia e mecanica, contra o dado.",
       "consequencia": "⛔ **Nao corrigir o texto** e a parte deliberada: adivinhar qual horario do dado ela quis dizer e pior que o defeito, porque some o rastro. ⚠️ **O aviso NOMEIA o horario suspeito** — sem o numero ele obriga a reconferir a resposta inteira, e a pessoa para de ler o aviso. ⚠️ **Sem ferramenta, sem marca**: 'atendemos das 8h as 18h' numa resposta de ajuda nao veio de leitura de agenda, e acusar seria falso — metade dos casos de teste e de FALSO POSITIVO, e e essa metade que impede a marca de virar ruido. ☠️ **A regua e o DADO RECEBIDO, nunca uma lista montada a parte** — seria a fixture-escrita-a-partir-da-crenca outra vez. O extrator saiu de `canarias.ts` (bancada de medicao) para `horarios.ts` (puro), e os dois o usam.",
       "dono": "Zyma (22/08/2026)"
+    },
+    {
+      "id": "D139",
+      "titulo": "O travessao sai da resposta no SERVIDOR, nao no prompt",
+      "decisao": "`normalizarTravessao` troca `—`/`–` por virgula no laco, ANTES de emitir. Protege o que veio do DADO da clinica (nome de paciente cadastrado com travessao e intocavel) e nao mexe em traco no comeco de linha, que ali e marcador de lista.",
+      "razao": "☠️ Endurecer o `voz.md` levou o travessao de 4 para 0 numa rodada, e ele voltou a 1 e depois a 2 com o MESMO arquivo. Reduzir nao e eliminar. O `evaluator` nomeou a contradicao na 2a rodada: a unica coisa sustentando cinco criterios 🔴 de voz era o prompt, e este sprint aplicou a doutrina oposta (B409/D138) em todo lugar MENOS nos criterios marcados 🔴 na SPEC. Arbitrado pelo dono em 22/08/2026.",
+      "consequencia": "⚠️ **A VIRGULA, e nao o ponto**: das tres saidas que o `voz.md` ensina (ponto, virgula, parenteses), so a virgula e aplicavel sem LER a frase — o ponto exigiria maiuscula na palavra seguinte e quebraria no travessao usado no meio de uma oracao. A virgula e gramatical em praticamente todo lugar onde o travessao separa, e nunca muda o significado. ⛔ **So o travessao, e essa e a linha**: e o unico dos quatro vermelhos que e MEANING-PRESERVING. Jargao (4.4.4), tamanho (4.4.6) e recusa (4.4.10) exigem mexer no que a frase DIZ — mesma razao pela qual a D138 avisa em vez de corrigir. ⚠️ Normaliza ANTES de emitir, nao na gravacao: a tela e o banco tem de mostrar o MESMO texto, senao passam a discordar sobre o que ela disse.",
+      "dono": "Zyma (22/08/2026)"
     }
   ],
   "stack": [
@@ -1962,12 +1970,12 @@
         {
           "gate": "conserta-design-ruim",
           "quando": "2026-08-22",
-          "resultado": "🔴 → 🟢 (corrigido no mesmo dia, commit 016859d)",
+          "resultado": "🔴 → 🟢 (corrigido e CONFERIDO no aparelho)",
           "evidencia": "docs/gates/assistente-ia-4-conserta-design-ruim.md",
           "rodadas": 1,
           "achados_abertos": [
-            "⚠️ A conferência visual a 375px foi feita pelo dono em 22/08 nas três telas e PASSOU — mas no DevTools, onde `env(safe-area-inset-bottom)` vale ZERO. O defeito da 🔴 1 só se manifesta em aparelho com home indicator (inset de 34px), então a conferência prova a sanidade do layout e NÃO o conserto. PENDENTE: uma passada em celular olhando se o FAB encosta no item 'Mais opções' da barra.",
-            "🟡 o aviso de retenção usa 11px — convenção do projeto, não desvio do sprint."
+            "✅ A 🔴 1 (FAB sobre a tab bar) esta fechada: corrigida em 016859d, conferida no DevTools E no aparelho, este ultimo aprovado pelo dono em 22/08. As duas conferencias mediam coisas diferentes -- so no aparelho o env(safe-area-inset-bottom) vale mais que zero.",
+            "🟡 o aviso de retencao usa 11px — convencao do projeto, nao desvio do sprint."
           ],
           "nota": "Os 2 🔴 eram da borda inferior no celular: o FAB por cima da tab bar (a barra soma pb-[env(safe-area-inset-bottom)] e o FAB não somava) e os alvos de toque de 36px/40px contra o size-11 do design system. A trava do AC-4.3.6 foi corrigida JUNTO — ela comparava contra 56 e por isso aprovava a geometria errada. Mutação confirmada pelo evaluator em memória: desfazer a safe area mata 2 casos, devolver size-9 mata 2."
         },

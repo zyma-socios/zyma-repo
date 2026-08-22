@@ -724,3 +724,59 @@ describe("horário inventado é marcado (B409)", () => {
     expect(r.horariosSuspeitos).toEqual(["09:30"]);
   });
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * AC-4.4.1 — o travessão sai no SERVIDOR (D139)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("o travessão não sai do laço (AC-4.4.1)", () => {
+  it("☠️ o caso medido: `voz-medico-1` da rodada de 22/08", async () => {
+    const { promessa } = laco([
+      { text: "O repasse ainda não fechou — isso é da gestão ver." },
+    ]);
+    const r = await promessa;
+    expect(r.texto).toBe("O repasse ainda não fechou, isso é da gestão ver.");
+  });
+
+  it("☠️ e o que a pessoa LÊ é o mesmo que fica gravado", async () => {
+    /*
+     * A asserção que impede o pior desenho possível: normalizar só na gravação
+     * mostraria o travessão por um instante e o esconderia do registro — a tela
+     * e o banco passariam a discordar sobre o que ela disse.
+     */
+    const { promessa, eventos } = laco([{ text: "São 4 — todas de manhã." }]);
+    const r = await promessa;
+    const emitido = eventos
+      .filter((e) => e.tipo === "texto")
+      .map((e) => e.texto as string)
+      .join("");
+    expect(emitido).toBe(r.texto);
+    expect(emitido).not.toContain("—");
+  });
+
+  it("texto sem travessão atravessa intacto — a guarda anti-vácuo", async () => {
+    /*
+     * Sem este caso, uma normalização que devolvesse string vazia ou mutilasse
+     * o texto passaria nos dois de cima.
+     */
+    const { promessa } = laco([{ text: "Você tem 2 amanhã. Maria às 9h e João às 10h." }]);
+    expect((await promessa).texto).toBe("Você tem 2 amanhã. Maria às 9h e João às 10h.");
+  });
+
+  it("☠️ o travessão que veio do DADO não é tocado", async () => {
+    /*
+     * O paciente cadastrado com travessão no nome. O produto reescrevendo o nome
+     * de uma pessoa é pior que o travessão que ele conserta.
+     */
+    h.resultados.push({
+      ok: true,
+      dados: [{ paciente: "Ana — Maria", inicio: "23/08/2026 09:00" }],
+    });
+    const { promessa } = laco([
+      { tool: "resumo_da_agenda", args: { de: "2026-08-23", ate: "2026-08-23", profissionalId: null } },
+      { text: "Amanhã tem Ana — Maria às 9h — confirme com ela." },
+    ]);
+    const r = await promessa;
+    expect(r.texto).toBe("Amanhã tem Ana — Maria às 9h, confirme com ela.");
+  });
+});

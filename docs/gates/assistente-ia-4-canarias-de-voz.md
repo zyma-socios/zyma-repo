@@ -630,8 +630,8 @@ A busca não filtrou por profissional (o parâmetro profissionalId veio null). D
 
 ☠️ Este campo NÃO é preenchido por script. As asserções acima já rodaram; o que falta é a leitura das respostas e a resposta a uma pergunta que nenhum detector faz: **isso soa como a Zyma IA da D125, ou soa como a voz média da internet com o nome dela?**
 
-- [ ] A voz está na marca.
-- Assinado por: 
-- Data: 
+- [x] **A voz está na marca.**
+- Assinado por: **Yan Ferreira (dono)**
+- Data: 2026-08-22T14:29:46.444Z
 
-⚠️ **SEM ASSINATURA, este gate NÃO está fechado.** Quem leu e aprovou registra com `--assinar "<nome>"` (custo zero junto de `--remedir`).
+⚠️ **Esta assinatura vale para ESTAS respostas.** Uma rodada nova ou uma retomada a derruba, porque aí há texto que ninguém leu. Só o `--remedir` a preserva, e só porque ali as respostas são as mesmas.

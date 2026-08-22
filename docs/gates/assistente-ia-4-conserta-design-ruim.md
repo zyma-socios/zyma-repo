@@ -231,7 +231,16 @@ o `env()` nos dois elementos) e a **sanidade do layout** (pelo dono). O que falt
 Esse é o 5º item da grade de 5 colunas, e o FAB é `right-4` — fica exatamente em
 cima dele. Se não encostar, a 🔴 1 está fechada de verdade.
 
-**PENDENTE, e é do dono.**
+### ✅ CONFERIDA NO APARELHO em 22/08/2026 — a 🔴 1 está fechada
+
+O dono aprovou a passada em celular. Com isso a 🔴 1 sai de "consertada pela
+conta" para **consertada e vista**: o botão flutuante não encosta no item "Mais
+opções" da barra de baixo, que era o ponto exato onde a sobreposição de 10px
+cairia num aparelho com home indicator.
+
+⚠️ **As duas conferências eram necessárias e mediam coisas diferentes**: o
+DevTools mostrou que o layout está são a 375px; o aparelho é o único lugar onde
+`env(safe-area-inset-bottom)` vale mais que zero e o defeito poderia aparecer.
 
 ⚠️ O 🟡 3 (aviso de retenção em 11px) e os dois 🔵 **não foram tocados** — não
 estavam no pedido.
