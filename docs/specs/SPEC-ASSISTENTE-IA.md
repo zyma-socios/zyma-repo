@@ -112,6 +112,7 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D140** | `ConsultaResumida` leva o **primeiro nome do profissional** — o `profissionalId` sozinho fez a IA pedir um ID a uma recepcionista (B410) |
 | **D141** | 🔴 O capítulo das **canárias encerra como satisfatório** — não há rodada nova. Ratifica a régua de caracteres do `AC-4.4.6`, dá o veredito humano do `AC-4.4.11`, fecha a B413 como não-corrigir e deixa a metade Gemini sem medição |
 | **D142** | A **marca de horário suspeito** ganha critério próprio (feature 5.4) e é **de turno**: não persiste. Fecha a observação que o `evaluator` carregava desde a rodada 2 do sprint 4 |
+| **D143** | O catálogo de escrita foi **reconciliado com as actions** antes de virar código: `cadastrar_paciente` perde `email` (não há coluna), o `motivo` do cancelamento vira narrativa (o enum é do registro clínico) e o `corpo` do chamado sobe para o mínimo 10 da action |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.

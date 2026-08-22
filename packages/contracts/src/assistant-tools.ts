@@ -250,6 +250,13 @@ export const WRITE_TOOL_DEFINITIONS = [
     action: "delete",
     risco: "escrita",
   }),
+  /*
+   * ☠️ SEM `email`, e a ausência é DECISÃO (D143, 22/08/2026). `Patient` não tem
+   * coluna de e-mail e `CreatePatientSchema` não tem o campo — uma ferramenta
+   * que o aceitasse faria o e-mail ditado pela pessoa sumir em silêncio no
+   * caminho até a action. Ferramenta não promete o que o produto não guarda.
+   * Voltar a pedi-lo exige a coluna primeiro, e a tela de cadastro junto.
+   */
   defineTool({
     name: "cadastrar_paciente",
     descricao:
@@ -257,8 +264,8 @@ export const WRITE_TOOL_DEFINITIONS = [
     input: z.object({
       nome: z.string().min(2).max(120),
       telefone: z.string().max(30).nullable(),
-      email: z.string().max(160).nullable(),
       nascimento: z.iso.date().nullable(),
+      /** Vira `cpf` na action — CPF inválido volta como recusa legível dela. */
       documento: z.string().max(30).nullable(),
     }),
     resource: "patient",
@@ -296,7 +303,13 @@ export const WRITE_TOOL_DEFINITIONS = [
     input: z.object({
       categoria: SupportCategorySchema,
       assunto: z.string().min(3).max(120),
-      corpo: z.string().min(3).max(4000),
+      /*
+       * ☠️ MÍNIMO 10, igual ao da action (D143). Com 3, uma proposta passava
+       * aqui e MORRIA na confirmação — o usuário gastava o clique para descobrir
+       * uma regra que dava para conferir antes de o cartão nascer. Regra que
+       * existe nas duas pontas tem de ter o mesmo número nas duas.
+       */
+      corpo: z.string().min(10).max(4000),
     }),
     resource: "support",
     action: "create",
