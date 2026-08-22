@@ -108,7 +108,7 @@ vi.mock("@/lib/assistant/surfaces", () => ({ resolverContexto: async () => ({ ok
 vi.mock("@/lib/assistant/loop", () => ({
   executarLaco: async (entrada: { onEvento: (e: unknown) => void }) => {
     if (!h.falhaDoProvedor) {
-      return { texto: "tudo certo", passos: 0, incompleta: false, tetoAtingido: false, erro: null, horariosSuspeitos: [] };
+      return { texto: "tudo certo", passos: 0, incompleta: false, tetoAtingido: false, erro: null, horariosSuspeitos: [], propostasCriadas: [] };
     }
     entrada.onEvento({ tipo: "texto", texto: "Deixa eu ver a agenda da Maria Aparecida. " });
     entrada.onEvento({ tipo: "erro", reason: "unavailable" });
@@ -117,7 +117,7 @@ vi.mock("@/lib/assistant/loop", () => ({
       passos: 1,
       incompleta: true,
       tetoAtingido: false,
-      horariosSuspeitos: [],
+      horariosSuspeitos: [], propostasCriadas: [],
       erro: "unavailable",
     };
   },

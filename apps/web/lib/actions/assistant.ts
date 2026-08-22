@@ -5,6 +5,7 @@ import {
   lerProposta,
   marcarExecutada,
   marcarRejeitada,
+  rejeitarPropostaPendente,
   tomarPropostaPendente,
   withTenant,
 } from "@repo/db";
@@ -152,4 +153,64 @@ export async function confirmAssistantProposal(
   });
 
   return { ok: true, href: resultado.href, resumo: tomada.proposta.resumo };
+}
+
+/**
+ * O motivo gravado quando quem rejeita é a PESSOA, e não a action.
+ *
+ * ⚠️ A coluna `motivo` guarda as duas coisas, e o cartão as mostra do mesmo
+ * jeito — o que muda é quem escreveu. Deixar a rejeição humana sem motivo faria
+ * a trilha ter uma linha REJECTED muda, indistinguível de erro do sistema.
+ */
+export const MOTIVO_REJEITADA_PELA_PESSOA = "Você rejeitou esta ação.";
+
+/**
+ * A pessoa disse NÃO — o outro botão do cartão (AC-5.3.3).
+ *
+ * ☠️ Rejeitar é tão importante quanto confirmar, e por uma razão que não é
+ * simetria: sem ele, a única saída de uma proposta errada é esperar dez minutos
+ * ou fechar o painel — e as duas deixam a linha PENDING viva, alcançável por
+ * outra aba. Dizer não tem de FECHAR a proposta.
+ *
+ * ⚠️ Uma proposta que já venceu não é rejeitável: o `where` exige `PENDING` e
+ * prazo vivo. Não é rigor à toa — a rejeição de uma proposta vencida gravaria
+ * uma decisão sobre algo que já estava decidido pelo relógio.
+ */
+export async function rejectAssistantProposal(
+  proposalId: string,
+): Promise<ResultadoDaConfirmacao> {
+  const ctx = await requireAppContext();
+  const agora = new Date();
+
+  const proposta = await lerProposta(ctx.tenantId, proposalId, agora);
+  if (!proposta) return RECUSA.nao_encontrada;
+  if (proposta.estado === "EXPIRED") return RECUSA.expirada;
+  if (proposta.estado !== "PENDING") return RECUSA.ja_decidida;
+
+  const r = await rejeitarPropostaPendente(
+    ctx.tenantId,
+    proposalId,
+    MOTIVO_REJEITADA_PELA_PESSOA,
+    agora,
+  );
+  /* Corrida com uma confirmação em outra aba: quem chegou primeiro decidiu. */
+  if (!r.ok) return RECUSA.ja_decidida;
+
+  /*
+   * ⚠️ UMA linha de auditoria aqui, e não duas: não houve action de produção
+   * para gravar a dela. O que se registra é a decisão da pessoa — que é
+   * exatamente o que faltaria saber depois ("por que essa consulta não existe?").
+   */
+  await withTenant(ctx.tenantId, (tx) =>
+    tx.auditLog.create({
+      data: {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        action: "assistant.proposal.rejected",
+        metadata: { via: "assistant", proposalId, tool: proposta.tool },
+      },
+    }),
+  );
+
+  return { ok: true, href: null, resumo: proposta.resumo };
 }

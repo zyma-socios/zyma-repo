@@ -13,6 +13,7 @@ import {
   type AssistantPort,
 } from "@repo/core/ports";
 import { executarFerramenta } from "./registry";
+import { isWriteTool } from "@repo/contracts";
 import type { ContextoDaFerramenta } from "./tipos";
 
 /**
@@ -114,6 +115,16 @@ export interface ResultadoDoLaco {
    * resposta e vê que aquele horário precisa ser conferido na agenda.
    */
   readonly horariosSuspeitos: readonly string[];
+
+  /**
+   * Os ids das propostas de escrita criadas neste turno (D104). Vazio no caso
+   * normal — a maioria das perguntas só lê.
+   *
+   * ⚠️ IDs, não cartões: quem monta o cartão é a rota, lendo do BANCO. É a mesma
+   * disciplina do `AC-5.2.3` — o que a interface mostra vem da linha, não do que
+   * passou pela conversa.
+   */
+  readonly propostasCriadas: readonly string[];
 }
 
 /** O aviso que acompanha a resposta quando o teto é atingido (D120). */
@@ -216,6 +227,8 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
   const pedacos: string[] = [];
   /** O JSON de cada resultado de ferramenta deste turno — a régua da B409. */
   const dadoRecebido: string[] = [];
+  /** Os ids das propostas de escrita nascidas neste turno (Sprint 5, D104). */
+  const propostasCriadas: string[] = [];
   const suspeitos = () => horariosForaDoDado(pedacos.join(""), dadoRecebido.join(" "));
   let passos = 0;
 
@@ -359,6 +372,7 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
           incompleta: false,
           tetoAtingido: false,
           horariosSuspeitos: suspeitos(),
+          propostasCriadas,
           erro: null,
         };
       }
@@ -398,6 +412,25 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
          * montada à parte seria a fixture-escrita-a-partir-da-crença de novo.
          */
         if (resultado.ok) dadoRecebido.push(JSON.stringify(resultado.data));
+
+        /*
+         * ☠️ AS PROPOSTAS NASCIDAS NESTE TURNO (Sprint 5, D104). Só o ID sai
+         * daqui — o cartão é montado pela ROTA, lendo a linha do banco.
+         *
+         * ⚠️ Por que não carregar o objeto inteiro que a ferramenta devolveu:
+         * porque ele é o que vai ao MODELO, e ali o prazo está em hora de
+         * parede (B402/D134). O cartão precisa do instante em ISO para contar
+         * regressivamente, e acrescentar o ISO ao resultado da ferramenta
+         * recolocaria DOIS RELÓGIOS no prompt — o defeito que a D134 fechou.
+         *
+         * ⚠️ Lista, e não um só: o laço vai até seis passos e o modelo pode
+         * propor duas coisas no mesmo turno. Guardar uma sumiria com a outra em
+         * silêncio.
+         */
+        if (resultado.ok && isWriteTool(pedido.name)) {
+          const id = (resultado.data as { propostaId?: unknown } | null)?.propostaId;
+          if (typeof id === "string") propostasCriadas.push(id);
+        }
       }
 
       if (passos >= TETO_DE_PASSOS) {
@@ -411,6 +444,7 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
           incompleta: false,
           tetoAtingido: true,
           horariosSuspeitos: suspeitos(),
+          propostasCriadas,
           erro: null,
         };
       }
@@ -431,6 +465,7 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
       incompleta: true,
       tetoAtingido: false,
       horariosSuspeitos: suspeitos(),
+      propostasCriadas,
       erro: reason,
     };
   }

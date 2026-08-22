@@ -8,13 +8,14 @@ import {
   type AssistantStreamEvent,
 } from "@repo/contracts";
 import { montarEnvelopeDeContexto, montarSystemPrompt } from "@repo/core";
-import { withTenant } from "@repo/db";
+import { lerProposta, withTenant } from "@repo/db";
 import { getApiContext } from "@/lib/app-context";
 import { consumeAssistantMessage } from "@/lib/ai-quota";
 import { formatClinicDateTime } from "@/lib/date-format";
 import { captureIssue, log } from "@/lib/observability";
 import { rateLimit } from "@/lib/rate-limit";
 import { executarLaco } from "@/lib/assistant/loop";
+import { avisoDaProposta } from "@/lib/assistant/propostas";
 import { buildRegistry } from "@/lib/assistant/registry";
 import {
   construirAssistente,
@@ -272,6 +273,40 @@ export async function POST(req: NextRequest): Promise<Response> {
         falhaAoGravar = erro;
       }
 
+      /*
+       * ☠️ OS CARTÕES SÃO MONTADOS DO BANCO, não do que passou pela conversa
+       * (Sprint 5, D104). O laço devolve só os IDs; a linha é a fonte do resumo
+       * e do prazo — a mesma disciplina do `AC-5.2.3`, onde os argumentos que a
+       * confirmação executa também vêm da linha e não do cliente.
+       *
+       * ⚠️ Uma leitura por proposta, e propostas são raras (a maioria das
+       * perguntas só lê). Falha aqui NÃO derruba o turno: a resposta que a
+       * pessoa já leu vale mais que o cartão, e a proposta continua no banco.
+       */
+      const propostas = (
+        await Promise.all(
+          resultado.propostasCriadas.map(async (id) => {
+            try {
+              const p = await lerProposta(tenantId, id, new Date());
+              if (!p || p.estado !== "PENDING") return null;
+              return {
+                propostaId: p.id,
+                tool: p.tool,
+                resumo: p.resumo,
+                expiraEmISO: p.expiresAt.toISOString(),
+                aviso: avisoDaProposta(p.tool),
+              };
+            } catch (erro) {
+              log.assistant.warn("proposta não pôde ser lida para o cartão", {
+                tenantId,
+                erro: erro instanceof Error ? erro.name : "desconhecido",
+              });
+              return null;
+            }
+          }),
+        )
+      ).filter((p) => p !== null);
+
       enviar({
         t: "fim",
         messageId: idDaResposta,
@@ -284,6 +319,8 @@ export async function POST(req: NextRequest): Promise<Response> {
         ...(resultado.horariosSuspeitos.length > 0
           ? { horariosSuspeitos: [...resultado.horariosSuspeitos] }
           : {}),
+        /* Só quando há o que confirmar; campo sempre presente vira ruído. */
+        ...(propostas.length > 0 ? { propostas } : {}),
       });
 
       /*

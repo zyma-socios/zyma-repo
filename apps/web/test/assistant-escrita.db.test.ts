@@ -66,11 +66,6 @@ const h = vi.hoisted(() => ({
  */
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 
-vi.mock("@/lib/app-context", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/app-context")>();
-  return { ...real, requireAppContext: async () => h.ctx };
-});
-
 vi.mock("@/lib/assistant/service", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/assistant/service")>();
   const { StubAssistantAdapter } = await import("@repo/core/adapters");
@@ -95,7 +90,19 @@ vi.mock("@/lib/app-context-api", async (importOriginal) => {
   }
 });
 
+vi.mock("@/lib/app-context", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/app-context")>();
+  return {
+    ...real,
+    requireAppContext: async () => h.ctx,
+    /* A porta do SSE tem contexto próprio; o mesmo tenant, na forma dela. */
+    getApiContext: async () => ({ ok: true as const, ctx: h.ctx }),
+    apiForbidden: () => new Response("forbidden", { status: 403 }),
+  };
+});
+
 const { prisma, withTenant } = await import("@repo/db");
+const { POST } = await import("@/app/api/assistant/stream/route");
 const { confirmAssistantProposal } = await import("@/lib/actions/assistant");
 const { executarFerramenta } = await import("@/lib/assistant/registry");
 
@@ -154,6 +161,21 @@ async function consultasDoTenant() {
   `;
 }
 
+function pedido(corpo: Record<string, unknown>) {
+  return new Request("http://localhost/api/assistant/stream", {
+    method: "POST",
+    body: JSON.stringify({ threadId: null, superficie: null, ...corpo }),
+  }) as never;
+}
+
+async function eventos(res: Response): Promise<Array<Record<string, unknown>>> {
+  const texto = await res.text();
+  return texto
+    .split("\n\n")
+    .filter((b) => b.startsWith("data: "))
+    .map((b) => JSON.parse(b.slice(6)) as Record<string, unknown>);
+}
+
 describe.skipIf(!process.env.RUN_DB_TESTS)(
   "a escrita do assistente, contra o banco de dev",
   () => {
@@ -175,6 +197,24 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await prisma.member.create({
         data: { id: randomUUID(), userId: USUARIO, organizationId: T, role: "ADMIN,MEDICO" },
       });
+      /*
+       * ⚠️ A ASSINATURA É PRÉ-REQUISITO DA PORTA, não enfeite do cenário: sem
+       * ela o SSE devolve 403 e o turno nem começa (a `recusaDaPorta` é real
+       * neste arquivo). Descobri isso pelo status da resposta, não por leitura.
+       */
+      await withTenant(T, (tx) =>
+        tx.subscription.create({
+          data: {
+            tenantId: T,
+            stripeCustomerId: `cus_${T.slice(0, 12)}`,
+            stripeSubId: `sub_${T.slice(0, 12)}`,
+            status: "ACTIVE",
+            priceId: "price_teste",
+            plan: "CLINICA",
+            billingInterval: "month",
+          },
+        }),
+      );
       await withTenant(T, async (tx) => {
         await tx.patient.create({
           data: { id: PACIENTE, tenantId: T, name: "Maria Aparecida" },
@@ -202,6 +242,10 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await owner.$executeRaw`DELETE FROM "Appointment"       WHERE "tenantId" = ${T}`;
       await owner.$executeRaw`DELETE FROM "Patient"           WHERE "tenantId" = ${T}`;
       await owner.$executeRaw`DELETE FROM "PatientStage"      WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "Subscription"      WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "AiCallUsage"       WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "AiUsageEvent"      WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "UsageCounter"      WHERE "tenantId" = ${T}`;
       await prisma.member.deleteMany({ where: { organizationId: T } });
       await prisma.user.deleteMany({ where: { id: USUARIO } });
       await prisma.organization.deleteMany({ where: { id: T } });
@@ -368,6 +412,39 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
         linhas.some((l) => l.action.startsWith("appointment.")),
         "falta a linha da própria action",
       ).toBe(true);
+    });
+
+    /* ══ AC-5.3.3 — o cartão chega à interface pela porta SSE ═══════════ */
+
+    it("☠️ o evento `fim` carrega o CARTÃO, montado do banco @spec:AC-5.3.3", async () => {
+      /*
+       * ☠️ O ENTREGÁVEL PELA PORTA DE VERDADE. Os casos acima chamam a ferramenta
+       * direto; este atravessa a rota, o laço e o SSE — que é por onde o cartão
+       * chega a quem está olhando. Sem ele, a fiação entre o laço e a tela seria
+       * garantida só pelo compilador, e tipo não prova que o dado chegou.
+       */
+      h.roteiro = [
+        { tool: "agendar_consulta", args: argsDeAgendar() },
+        { text: "Preparei a marcação. Confira e confirme." },
+      ];
+
+      const res = (await POST(pedido({ mensagem: "marca a Maria pra quinta às 14h" }))) as Response;
+      const linhas = await eventos(res);
+      const fim = linhas.find((e) => e.t === "fim");
+
+      expect(fim, `status=${res.status} corpo=${JSON.stringify(linhas)}`).toBeTruthy();
+      const propostas = (fim as { propostas?: Array<Record<string, unknown>> }).propostas;
+      expect(propostas, "o `fim` não trouxe cartão nenhum").toHaveLength(1);
+
+      const cartao = propostas![0]!;
+      /* O resumo vem da LINHA, com nome de gente — nunca do que passou pelo modelo. */
+      expect(String(cartao.resumo)).toContain("Maria");
+      expect(cartao.tool).toBe("agendar_consulta");
+      /* E o prazo em ISO, que é o que a contagem regressiva consome. */
+      expect(Number.isNaN(Date.parse(String(cartao.expiraEmISO)))).toBe(false);
+
+      /* ☠️ E a agenda continua vazia — o turno inteiro passou e nada foi escrito. */
+      expect(await consultasDoTenant()).toEqual([]);
     });
 
     /* ══ AC-5.2.7 — recusa da action vira motivo legível ═════════════════ */

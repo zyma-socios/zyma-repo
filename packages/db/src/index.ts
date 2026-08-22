@@ -82,6 +82,7 @@ export {
   estadoVisivel,
   marcarExecutada,
   marcarRejeitada,
+  rejeitarPropostaPendente,
   lerProposta,
   prazoDaProposta,
   tomarPropostaPendente,

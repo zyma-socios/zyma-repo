@@ -35,6 +35,14 @@ vi.mock("@/lib/billing", () => ({ countMedicoSeats: vi.fn() }));
 
 const TOOLS = join(__dirname, "tools");
 
+/*
+ * ⚠️ Importado AQUI e não dentro do caso: com o `await import` lá dentro, este
+ * arquivo estourou o `testTimeout` de 5 s numa rodada da suíte cheia — a B407
+ * mordendo um teste que nem toca banco. Resolução de módulo é trabalho de
+ * carregamento, e caso de teste não é lugar de fazê-lo.
+ */
+const { ASSISTANT_TOOLS } = await import("@repo/contracts");
+
 function arquivosDeFerramenta(): string[] {
   return readdirSync(TOOLS).filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts"));
 }
@@ -73,7 +81,6 @@ describe("os executores não falam com o banco", () => {
     /* Arquivo de ferramenta que ninguém registra é código morto que passa por
        revisão parecendo entrega. */
     const { TODOS_OS_EXECUTORES } = await import("./registry");
-    const { ASSISTANT_TOOLS } = await import("@repo/contracts");
     /* ⚠️ Derivado do CATÁLOGO, não fixo em 10: o literal envelheceu no sprint 5,
        quando as sete de escrita entraram como propostas. Número que cresce por
        decisão de produto tem de sair da fonte da decisão. */

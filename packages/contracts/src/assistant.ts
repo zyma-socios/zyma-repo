@@ -200,6 +200,29 @@ export const AssistantStreamEventSchema = z.discriminatedUnion("t", [
      * quis dizer é pior que o defeito, porque some o rastro. Ela AVISA.
      */
     horariosSuspeitos: z.array(z.string()).optional(),
+    /**
+     * ☠️ As PROPOSTAS de escrita nascidas no turno (Sprint 5, D104). Ausentes no
+     * caso normal — a maioria das perguntas só lê.
+     *
+     * Cada uma vira um cartão que a pessoa confirma ou rejeita. ⚠️ O prazo vai
+     * em ISO, e é a ÚNICA saída do assistente em que isso acontece: a régua da
+     * B402/D134 é sobre o que o MODELO lê (hora de parede, um relógio só), e
+     * isto aqui não passa pelo modelo — é a interface contando o tempo contra o
+     * relógio de quem está olhando.
+     */
+    propostas: z
+      .array(
+        z.object({
+          propostaId: z.string(),
+          tool: z.string(),
+          /** O que vai acontecer, com NOME e não com id (D140). */
+          resumo: z.string(),
+          expiraEmISO: z.string(),
+          /** O aviso de dado de paciente, quando a ferramenta pede (AC-5.2.6). */
+          aviso: z.string().nullable(),
+        }),
+      )
+      .optional(),
   }),
   z.object({ t: z.literal("erro"), codigo: z.enum(ASSISTANT_STREAM_ERROR_CODES) }),
 ]);

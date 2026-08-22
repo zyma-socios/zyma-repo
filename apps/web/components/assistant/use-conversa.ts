@@ -215,6 +215,8 @@ function aplicar(
                   /* B404: o banco caiu ao gravar o que ela acabou de ler. */
                   ...(evento.guardada === false ? { naoGuardada: true } : {}),
                   /* B409: horário citado que não estava no dado lido. */
+                  /* Os cartões de proposta do turno (Sprint 5, D104). */
+                  ...(evento.propostas?.length ? { propostas: evento.propostas } : {}),
                   ...(evento.horariosSuspeitos?.length
                     ? { horariosSuspeitos: evento.horariosSuspeitos }
                     : {}),

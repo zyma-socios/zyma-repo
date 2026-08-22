@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -26,6 +25,10 @@ const { CartaoDeProposta } = await import("./proposta-card");
  * caixa. O cartão é a última tela em que a pessoa pode ver que a assistente
  * entendeu errado — e por isso ele tem de dizer o que VAI acontecer, com nome de
  * gente, e nunca confirmar por acidente.
+ *
+ * ⚠️ `fireEvent` e não `user-event`: o `apps/web` não tem a segunda como
+ * dependência, e acrescentar biblioteca no meio de um sprint de risco alto é
+ * decisão que não é minha. O mesmo caminho do `assistant-fab.test.tsx`.
  *
  * ⚠️ O RELÓGIO ENTRA POR PARÂMETRO em todos os casos. Um cartão que lesse
  * `Date.now()` por dentro faria o teste da contagem regressiva concordar com o
@@ -84,7 +87,7 @@ describe("o cartão pendente", () => {
      * pessoa aperta justamente quando quer SAIR.
      */
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
-    await userEvent.keyboard("{Escape}");
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(h.confirmar).not.toHaveBeenCalled();
   });
 
@@ -93,13 +96,15 @@ describe("o cartão pendente", () => {
        `onKeyDown` que aceitasse Enter transformaria "li e apertei enter" em
        consulta agendada. */
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
-    await userEvent.keyboard("{Enter}");
+    fireEvent.keyDown(screen.getByTestId("cartao-proposta"), { key: "Enter" });
     expect(h.confirmar).not.toHaveBeenCalled();
   });
 
   it("o clique confirma UMA vez e passa só o id @spec:AC-5.3.3", async () => {
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
-    await userEvent.click(screen.getByTestId("confirmar-proposta"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("confirmar-proposta"));
+    });
 
     await waitFor(() => expect(h.confirmar).toHaveBeenCalledTimes(1));
     expect(h.confirmar).toHaveBeenCalledWith("prop-1");
@@ -152,7 +157,9 @@ describe("a contagem regressiva e o vencimento", () => {
 describe("os seis estados", () => {
   it("confirmado mostra o LINK para o resultado @spec:AC-5.3.3", async () => {
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
-    await userEvent.click(screen.getByTestId("confirmar-proposta"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("confirmar-proposta"));
+    });
 
     const link = await screen.findByTestId("proposta-resultado");
     expect(link).toHaveAttribute("href", "/agenda");
@@ -162,7 +169,9 @@ describe("os seis estados", () => {
 
   it("rejeitado é estado próprio, e não chama a confirmação @spec:AC-5.3.3", async () => {
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
-    await userEvent.click(screen.getByTestId("rejeitar-proposta"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("rejeitar-proposta"));
+    });
 
     expect(await screen.findByTestId("proposta-rejeitada")).toBeInTheDocument();
     expect(h.confirmar).not.toHaveBeenCalled();
@@ -177,7 +186,9 @@ describe("os seis estados", () => {
     });
 
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
-    await userEvent.click(screen.getByTestId("confirmar-proposta"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("confirmar-proposta"));
+    });
 
     const erro = await screen.findByTestId("proposta-erro");
     expect(erro).toHaveTextContent("Já existe uma consulta nesse horário");
@@ -189,23 +200,37 @@ describe("os seis estados", () => {
     expect(erro).not.toHaveTextContent(/não foi possível concluir/i);
   });
 
-  it("confirmando: o botão fica ocupado e não aceita segundo clique @spec:AC-5.3.3", async () => {
+  it("confirmando: o botão SAI do DOM, e o segundo clique não acha o que clicar @spec:AC-5.3.3", async () => {
     let liberar: (v: unknown) => void = () => {};
     h.confirmar.mockReturnValue(new Promise((r) => (liberar = r)));
 
     render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
     const botao = screen.getByTestId("confirmar-proposta");
-    await userEvent.click(botao);
-    await userEvent.click(botao);
+    fireEvent.click(botao);
+    fireEvent.click(botao);
 
     /*
      * ☠️ O clique duplo é o caso real: a pessoa clica, nada muda na tela por um
      * segundo, ela clica de novo. O servidor devolve 409 na segunda (a tomada é
-     * condicional), mas deixar a interface disparar duas vezes já custa uma
-     * chamada e mostra um erro para quem não fez nada errado.
+     * condicional no UPDATE), mas deixar a interface disparar duas vezes já
+     * custa uma chamada e mostra um erro a quem não fez nada errado.
+     *
+     * ☠️ O QUE ESTE CASO MEDE, DITO COM PRECISÃO — e a precisão veio de uma
+     * MUTAÇÃO QUE SOBREVIVEU. Apagar o `if (situacao !== "pendente") return;`
+     * do componente NÃO deixa este caso vermelho: o que de fato impede a segunda
+     * chamada é o botão SAIR DO DOM assim que a situação muda para
+     * "confirmando". O `if` é cinto, e este arquivo não o mede — quem o mediria
+     * precisaria invocar o handler duas vezes antes de o React pintar, e não há
+     * como fazer isso por `fireEvent`.
+     *
+     * ⚠️ Fica escrito em vez de fingido. Um caso que anunciasse "o guard segura
+     * o segundo clique" seria detector cego — a classe de achado que o
+     * `evaluator` encontrou quatro vezes no sprint 4.
      */
     expect(h.confirmar).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("proposta-confirmando")).toBeInTheDocument();
+    /* A prova do que realmente protege: não há mais botão para clicar. */
+    expect(screen.queryByTestId("confirmar-proposta")).toBeNull();
     liberar({ ok: true, href: "/agenda", resumo: PROPOSTA.resumo });
   });
 });

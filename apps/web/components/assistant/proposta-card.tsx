@@ -1,0 +1,221 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { confirmAssistantProposal, rejectAssistantProposal } from "@/lib/actions/assistant";
+
+/**
+ * O CARTÃO DE PROPOSTA (Sprint 5, feature 5.3 — D104).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ É A ÚLTIMA TELA EM QUE O ERRO AINDA É BARATO
+ *
+ * Depois do clique, o mundo mudou: a consulta está na agenda, o recebimento no
+ * caixa. Tudo aqui existe para que a pessoa LEIA antes de decidir — o resumo com
+ * nome de gente, o prazo visível, e nenhuma tecla que confirme sozinha.
+ *
+ * ⚠️ NÃO é `role="dialog"`, e a escolha é a lição da B405: quem anuncia um papel
+ * assume o contrato dele. Este cartão não é modal, não prende foco e não fecha
+ * com Escape — prometer `dialog` seria repetir o bug anterior com o mesmo texto.
+ * `group` com nome acessível diz o que ele é: um bloco com ações dentro.
+ *
+ * ⚠️ Ele nasce DENTRO da região `aria-live` da conversa, na mesma inserção da
+ * mensagem que o acompanha (o desenho da B406: uma inserção, um anúncio). Por
+ * isso não há `role="status"` aqui — dois anúncios para o mesmo evento é ruído,
+ * e ruído ensina a ignorar.
+ */
+
+export interface PropostaNaTela {
+  readonly propostaId: string;
+  readonly tool: string;
+  /** O que vai acontecer, em pt-BR, com NOME e não com id (D140). */
+  readonly resumo: string;
+  /** ISO — a contagem é feita contra o relógio de quem lê. */
+  readonly expiraEmISO: string;
+  /** O aviso de dado de paciente, quando a ferramenta pede um (AC-5.2.6). */
+  readonly aviso: string | null;
+}
+
+type Situacao = "pendente" | "confirmando" | "confirmado" | "rejeitado" | "erro";
+
+/** `600000` → `"10:00"`. Zero-padded, para a largura não dançar a cada segundo. */
+function contagem(restanteMs: number): string {
+  const total = Math.max(0, Math.floor(restanteMs / 1000));
+  const min = Math.floor(total / 60);
+  const seg = total % 60;
+  return `${String(min).padStart(2, "0")}:${String(seg).padStart(2, "0")}`;
+}
+
+export function CartaoDeProposta({
+  proposta,
+  agora,
+}: {
+  readonly proposta: PropostaNaTela;
+  /**
+   * Relógio injetado — só os testes o passam.
+   *
+   * ☠️ Sem ele, o caso da contagem regressiva leria o MESMO `Date.now()` que o
+   * componente e passaria por construção. É a fixture-a-partir-da-crença de
+   * novo (B388/B351/B402), e aqui ela esconderia justamente o campo que diz à
+   * pessoa quanto tempo ela ainda tem.
+   */
+  readonly agora?: Date;
+}) {
+  const cartaoRef = useRef<HTMLDivElement>(null);
+  const [situacao, setSituacao] = useState<Situacao>("pendente");
+  const [erro, setErro] = useState<string | null>(null);
+  const [href, setHref] = useState<string | null>(null);
+  const [relogio, setRelogio] = useState<Date>(() => agora ?? new Date());
+
+  /*
+   * ☠️ O FOCO VAI PARA O CARTÃO AO APARECER (AC-5.3.1). Proposta que aparece sem
+   * avisar é proposta que se confirma sem ler — e quem navega por teclado teria
+   * de caçá-la no fim de uma conversa que continua crescendo.
+   */
+  useEffect(() => {
+    cartaoRef.current?.focus();
+  }, []);
+
+  /*
+   * A contagem anda de segundo em segundo. ⚠️ Com `agora` injetado o intervalo
+   * NÃO existe: teste com relógio fixo e timer solto brigam, e o que sobra é
+   * suíte que alterna de resultado.
+   *
+   * ⚠️ Este efeito só mexe em estado LOCAL. Um efeito que chamasse server action
+   * aqui é a B67: laço infinito que nenhum ESLint pega e que, sob jsdom, passa
+   * no teste de contagem exata.
+   */
+  useEffect(() => {
+    if (agora) return;
+    const timer = setInterval(() => setRelogio(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, [agora]);
+
+  const referencia = agora ?? relogio;
+  const restante = new Date(proposta.expiraEmISO).getTime() - referencia.getTime();
+  /* Borda estrita, igual à do servidor: prazo IGUAL a agora já venceu. */
+  const vencida = restante <= 0;
+
+  async function decidir(acao: "confirmar" | "rejeitar") {
+    /*
+     * ☠️ O SEGUNDO CLIQUE NÃO PASSA. A pessoa clica, a tela demora um segundo,
+     * ela clica de novo — e o servidor devolveria 409 na segunda (a tomada é
+     * condicional no UPDATE). Mas gastar a chamada e mostrar um erro a quem não
+     * fez nada errado é defeito de interface, não do servidor.
+     */
+    if (situacao !== "pendente") return;
+    setSituacao("confirmando");
+    setErro(null);
+
+    const r =
+      acao === "confirmar"
+        ? await confirmAssistantProposal(proposta.propostaId)
+        : await rejectAssistantProposal(proposta.propostaId);
+
+    if (!r.ok) {
+      /* O motivo é o DA ACTION, com as palavras dela (AC-5.2.7/AC-5.3.3). */
+      setErro(r.error);
+      setSituacao("erro");
+      return;
+    }
+    setHref(r.href);
+    setSituacao(acao === "confirmar" ? "confirmado" : "rejeitado");
+  }
+
+  return (
+    <div
+      ref={cartaoRef}
+      tabIndex={-1}
+      role="group"
+      aria-label="Confirmação pendente da assistente"
+      data-testid="cartao-proposta"
+      className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+    >
+      <p className="text-sm leading-relaxed">{proposta.resumo}</p>
+
+      {proposta.aviso && <p className="text-xs text-text-2">{proposta.aviso}</p>}
+
+      {situacao === "pendente" && !vencida && (
+        <>
+          <p data-testid="contagem-regressiva" className="text-xs tabular-nums text-text-2">
+            Você tem {contagem(restante)} para confirmar.
+          </p>
+          {/*
+            * ⚠️ EMPILHADO por padrão, lado a lado só a partir de `sm:` — a 375px
+            * dois botões na mesma linha encolhem abaixo do alvo de toque, e o
+            * painel tem `w-[calc(100vw-2rem)]`.
+            */}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              data-testid="confirmar-proposta"
+              onClick={() => void decidir("confirmar")}
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-sm bg-primary px-3 text-sm font-medium text-on-primary transition-[background-color] hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            >
+              Confirmar
+            </button>
+            <button
+              type="button"
+              data-testid="rejeitar-proposta"
+              onClick={() => void decidir("rejeitar")}
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-sm border border-border px-3 text-sm font-medium transition-[background-color] hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            >
+              Rejeitar
+            </button>
+          </div>
+        </>
+      )}
+
+      {/*
+        * ☠️ VENCIDA: O BOTÃO SAI DO DOM, não fica `disabled` (AC-5.3.2).
+        * `disabled` diria "ainda dá, só não agora" — e não dá: a confirmação
+        * vencida é recusada no servidor de qualquer jeito, porque lá a expiração
+        * também é do relógio. Botão cinza é convite a clicar de novo e a achar
+        * que o produto travou.
+        */}
+      {situacao === "pendente" && vencida && (
+        <p data-testid="proposta-expirada" className="text-xs text-text-2">
+          O prazo acabou e nada foi feito. Peça de novo à assistente.
+        </p>
+      )}
+
+      {situacao === "confirmando" && (
+        <p data-testid="proposta-confirmando" className="text-xs text-text-2">
+          Confirmando…
+        </p>
+      )}
+
+      {situacao === "confirmado" && (
+        <p className="text-xs text-text-2">
+          Feito.{" "}
+          {href && (
+            /*
+              * D123: toda menção a um dado leva à tela onde ele mora. Aqui vale
+              * dobrado — quem confirmou quer CONFERIR que saiu como esperava.
+              */
+            <a
+              data-testid="proposta-resultado"
+              href={href}
+              className="underline underline-offset-2 hover:text-text"
+            >
+              Ver o resultado
+            </a>
+          )}
+        </p>
+      )}
+
+      {situacao === "rejeitado" && (
+        <p data-testid="proposta-rejeitada" className="text-xs text-text-2">
+          Você rejeitou. Nada foi feito.
+        </p>
+      )}
+
+      {situacao === "erro" && erro && (
+        /* `role="alert"`: o erro chega DEPOIS do clique, e quem usa leitor de
+           tela precisa ouvi-lo sem procurar. */
+        <p data-testid="proposta-erro" role="alert" className="text-xs text-warning-strong">
+          {erro}
+        </p>
+      )}
+    </div>
+  );
+}

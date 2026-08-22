@@ -266,3 +266,27 @@ export async function marcarRejeitada(
     });
   });
 }
+
+/**
+ * A pessoa REJEITOU a proposta: PENDING → REJECTED, condicional no UPDATE.
+ *
+ * ⚠️ Condicional, e não um `update` seco, pela mesma razão da tomada: rejeitar e
+ * confirmar podem chegar juntos (dois cliques, duas abas), e o que decide é o
+ * banco. ☠️ E `confirmedAt` NÃO é carimbado aqui — ele significa "foi tomada
+ * para execução", e rejeição não executa nada. Reusar o campo faria a trilha
+ * dizer que alguém confirmou o que ninguém confirmou.
+ */
+export async function rejeitarPropostaPendente(
+  tenantId: string,
+  id: string,
+  motivo: string,
+  agora: Date,
+): Promise<{ ok: boolean }> {
+  return withTenant(tenantId, async (tx) => {
+    const r = await tx.assistantProposal.updateMany({
+      where: { id, state: "PENDING", expiresAt: { gt: agora } },
+      data: { state: "REJECTED", motivo },
+    });
+    return { ok: r.count === 1 };
+  });
+}

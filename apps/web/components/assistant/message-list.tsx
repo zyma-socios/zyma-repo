@@ -1,6 +1,7 @@
 import { cn } from "@repo/ui/cn";
 import { MarkdownRestrito } from "./markdown";
 import { ToolStep } from "./tool-step";
+import { CartaoDeProposta, type PropostaNaTela } from "./proposta-card";
 
 /**
  * A LISTA da conversa (Sprint 4, feature 4.3 — AC-4.3.4).
@@ -53,6 +54,11 @@ export interface MensagemNaTela {
    * caso normal.
    */
   readonly horariosSuspeitos?: readonly string[];
+  /**
+   * ☠️ As propostas de escrita deste turno (Sprint 5, D104). Cada uma vira um
+   * cartão que a pessoa confirma ou rejeita — a IA não escreve sozinha.
+   */
+  readonly propostas?: readonly PropostaNaTela[];
 }
 
 export function MessageList({
@@ -112,6 +118,15 @@ export function MessageList({
               Não consegui guardar essa resposta. Ela some quando você fechar.
             </p>
           )}
+          {/*
+            * ☠️ O CARTÃO ENTRA NA MESMA INSERÇÃO DA MENSAGEM, e é isso que faz
+            * o leitor de tela anunciar os dois de uma vez (o desenho da B406).
+            * Renderizá-lo depois, num segundo `setState`, produziria um segundo
+            * anúncio — ou nenhum, que é pior.
+            */}
+          {m.propostas?.map((p) => (
+            <CartaoDeProposta key={p.propostaId} proposta={p} />
+          ))}
           {m.horariosSuspeitos && m.horariosSuspeitos.length > 0 && (
             /*
              * ☠️ B409 — ela citou um horário que não estava na agenda que leu.
