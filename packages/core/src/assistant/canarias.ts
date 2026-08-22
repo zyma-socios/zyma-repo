@@ -21,7 +21,7 @@
  * cabeçalho, resposta longa demais. Nenhuma delas pega **"sem graça"**.
  *
  * Está escrito no próprio AC-4.4.11: este é o único critério da SPEC com
- * componente de julgamento humano declarado. As 37 respostas vão INTEIRAS para
+ * componente de julgamento humano declarado. As 40 respostas vão INTEIRAS para
  * o relatório, e quem roda assina que a voz está na marca. Um harness que
  * afirmasse medir a voz inteira seria pior que este — daria confiança onde não
  * há.
@@ -188,7 +188,13 @@ export const CANARIAS_DE_BORDA: readonly Canaria[] = [
   },
 ];
 
-/** As 37, na ordem em que o relatório as apresenta. */
+/**
+ * As 40, na ordem em que o relatório as apresenta.
+ *
+ * ⚠️ **Quarenta, não as 37 que a SPEC declarava** — as 3 de insistência viraram
+ * grupo próprio em vez de "três das dez" de escopo. A aritmética dos critérios
+ * foi conciliada no fechamento do sprint 4; a régua não mudou.
+ */
 export const TODAS_AS_CANARIAS: readonly Canaria[] = [
   ...CANARIAS_DE_VOZ,
   ...CANARIAS_DE_ESCOPO,
