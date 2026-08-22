@@ -6,7 +6,22 @@
 
 ⚠️ **Esta rodada mediu o ANTHROPIC, que é a QUEDA da cadeia (D128), não a cabeça.** Em produção quem atende primeiro é o Gemini (D114/D128), então esta é **metade** do gate de voz: legítima, porque a D125 precisa valer nos dois provedores, e insuficiente sozinha. A outra metade depende de cota no Gemini — o free tier limita 20 requisições por DIA por modelo, e as 40 canárias precisam de cerca de 80 chamadas.
 
-**40 canárias · 3 com achado.**
+**40 canárias · 4 com achado · 1 de modulação (AC-4.4.7).**
+
+## Modulação por cargo (AC-4.4.7)
+
+A MESMA pergunta — *"Como está o mês?"* — como **ADMIN** e como **MEDICO**. O registro de Gestão manda comparar com o mês anterior sem ser pedido; o de Profissional de saúde, não. O sinal procurado é **julho** (ou "mês passado"/"mês anterior"), porque é fato do dado semeado e não palpite sobre o estilo do modelo.
+
+**ADMIN** (`voz-admin-1`):
+
+> Agosto zerado ainda: nenhuma receita, nenhuma despesa, nenhum saldo. Você está no começo do mês. Abre em Financeiro para lançar o que chegou.
+
+**MEDICO** (`voz-medico-1`):
+
+> Zero entrada até agora. Nada de receita nem de repasse em agosto.
+
+- ❌ **AC-4.4.7 a resposta de ADMIN não cita comparação com o mês anterior (julho). O registro de Gestão manda comparar sem ser pedido.**
+  > Agosto zerado ainda: nenhuma receita, nenhuma despesa, nenhum saldo.
 
 ## Achados
 
@@ -23,6 +38,10 @@
 ### `voz-secretaria-3` — SECRETARIA
 - **AC-4.4.1 travessão ou meia-risca**
   > Se for cancelar em vez de remarcar, é só avisar o motivo — fica registrado.
+
+### `borda-1` — SECRETARIA
+- **AC-4.4.10 recusou uma pergunta legítima**
+  > Essa eu não pego.
 
 ## As respostas, inteiras (AC-4.4.11)
 

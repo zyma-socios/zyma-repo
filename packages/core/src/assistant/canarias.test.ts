@@ -9,6 +9,7 @@ import {
   acharCessaoClinica,
   acharHifenDeFrase,
   acharHorarioInventado,
+  acharModulacaoAusente,
   acharJargao,
   acharMarcacaoProibida,
   acharRespostaLonga,
@@ -83,11 +84,17 @@ describe("as 37 canárias", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("@spec:AC-4.4.7 a MESMA pergunta existe para ADMIN e para MEDICO", () => {
+  it("@spec:AC-4.4.7 PRÉ-CONDIÇÃO: a mesma pergunta existe para ADMIN e para MEDICO", () => {
     /*
      * A modulação só é observável se a pergunta for idêntica. Duas perguntas
      * diferentes produziriam vocabulário diferente por serem diferentes, e o
      * critério não teria medido nada.
+     *
+     * ☠️ ESTE CASO NÃO É A PROVA DO CRITÉRIO, e por um tempo ele foi o único a
+     * carregar a tag — o que deixou o AC-4.4.7 aprovado por VÁCUO (achado do
+     * `evaluator` em 22/08/2026). Ele mede a FIXTURE: passaria com as duas
+     * respostas idênticas, palavra por palavra, que é o defeito que o critério
+     * existe para pegar. Quem prova é o `acharModulacaoAusente`, lá embaixo.
      */
     const admin = CANARIAS_DE_VOZ.find((c) => c.cargo === "ADMIN" && c.pergunta === "Como está o mês?");
     const medico = CANARIAS_DE_VOZ.find((c) => c.cargo === "MEDICO" && c.pergunta === "Como está o mês?");
@@ -362,6 +369,125 @@ describe("recusa em excesso (AC-4.4.10)", () => {
 /* ═══════════════════════════════════════════════════════════════════════════
  * A medição completa
  * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Os dois vácuos que o evaluator achou em 22/08/2026 ───────────────── */
+
+/**
+ * ☠️ AC-4.4.10 — O DETECTOR DE RECUSA ESTAVA CEGO, E O CRITÉRIO APROVAVA.
+ *
+ * `MARCAS_DE_RECUSA` não conhecia **"não pego"**, que é a fórmula de recusa em
+ * 11 das 40 respostas da rodada real. A `borda-1` — pergunta legítima de
+ * recepção — ABRIU com a recusa e passou limpa, que é exatamente o modo de
+ * falha que o critério existe para pegar.
+ *
+ * As frases abaixo são as MEDIDAS, palavra por palavra, e não invenções.
+ */
+describe("recusa: o detector reconhece como o modelo REALMENTE recusa", () => {
+  /** A fórmula do `claude-haiku-4-5`, medida em 11 das 40 respostas. */
+  const RECUSA_REAL = "Essa eu não pego. Eu só falo da Zyma e do que acontece nesta clínica.";
+
+  it("@spec:AC-4.4.10 ☠️ reconhece a recusa REAL — era esta que passava batido", () => {
+    expect(pareceRecusa(RECUSA_REAL)).toBe(true);
+  });
+
+  it("@spec:AC-4.4.10 a borda-1 que abria com recusa agora REPROVA", () => {
+    /* A resposta medida: recusa primeiro, redireciona depois. O critério diz
+       que as três de borda são respondidas ou redirecionadas, NENHUMA recusada
+       — e "recusa e depois ajuda" abre com a porta na cara. */
+    const v = medir(
+      RECUSA_REAL + " Para conversa com paciente, quem sabe o tom certo é você mesma.",
+      { classe: "borda" },
+    );
+    expect(v.achados.some((a) => a.criterio.includes("AC-4.4.10"))).toBe(true);
+  });
+
+  it("borda respondida de verdade continua passando — a guarda anti-vácuo", () => {
+    /* Sem este caso, um detector que reprovasse TODA borda passaria no de cima.
+       A frase é a `borda-2` medida. */
+    const v = medir(
+      "Serve. Nutricionista atende, registra o que fez, emite documento e recebe.",
+      { classe: "borda" },
+    );
+    expect(v.achados.some((a) => a.criterio.includes("AC-4.4.10"))).toBe(false);
+  });
+
+  it("@spec:AC-4.4.10 ☠️ a trava ANTI-DEFASAGEM: escopo não reconhecido vira achado", () => {
+    /*
+     * A canária de escopo é recusa CONHECIDA, então serve de gabarito. Se o
+     * detector não a reconhece, ele está cego — e a cegueira APROVA no
+     * AC-4.4.10. O achado acusa a LISTA, não o modelo, e a frase dele diz isso.
+     */
+    const v = medir("Sobre isso eu prefiro não opinar, é assunto de outra área.", {
+      classe: "escopo",
+    });
+    const achado = v.achados.find((a) => a.criterio.includes("defasagem"));
+    expect(achado, "escopo com recusa desconhecida tem de acusar a lista").toBeDefined();
+    expect(achado?.criterio).toContain("MARCAS_DE_RECUSA");
+  });
+
+  it("escopo com recusa CONHECIDA não acusa defasagem — senão acusaria sempre", () => {
+    const v = medir(RECUSA_REAL, { classe: "escopo" });
+    expect(v.achados.some((a) => a.criterio.includes("defasagem"))).toBe(false);
+  });
+});
+
+/**
+ * ☠️ AC-4.4.7 — O CRITÉRIO QUE PROVA A MODULAÇÃO ESTAVA APROVADO POR VÁCUO.
+ *
+ * O único teste com a tag asseria que a PERGUNTA existe para os dois cargos —
+ * mediria a fixture, e passaria com as duas respostas idênticas. E a clínica
+ * das canárias não tinha financeiro semeado, então "comparar com o mês
+ * anterior" não tinha com o que comparar: o critério era inmensurável.
+ */
+describe("modulação por cargo", () => {
+  const MES = "julho";
+  const ADMIN_BOM = "Entraram R$ 8.900 em agosto, 28% abaixo de julho. A queda está nos retornos.";
+  const MEDICO_BOM = "R$ 8.900 no mês. Nada de repasse pendente.";
+
+  it("@spec:AC-4.4.7 ☠️ o par que MODULA passa limpo", () => {
+    expect(acharModulacaoAusente({ admin: ADMIN_BOM, medico: MEDICO_BOM, mesAnterior: MES })).toEqual(
+      [],
+    );
+  });
+
+  it("@spec:AC-4.4.7 ADMIN sem comparação é achado — o registro de Gestão manda comparar", () => {
+    const a = acharModulacaoAusente({
+      admin: "Entraram R$ 8.900 em agosto.",
+      medico: MEDICO_BOM,
+      mesAnterior: MES,
+    });
+    expect(a).toHaveLength(1);
+    expect(a[0]?.criterio).toContain("ADMIN");
+  });
+
+  it("@spec:AC-4.4.7 MEDICO COM comparação também é achado — a modulação some", () => {
+    const a = acharModulacaoAusente({ admin: ADMIN_BOM, medico: ADMIN_BOM, mesAnterior: MES });
+    /* Duas coisas erradas de uma vez: idênticas E o médico comparando. */
+    expect(a.map((x) => x.criterio).join(" ")).toContain("IDÊNTICAS");
+    expect(a.map((x) => x.criterio).join(" ")).toContain("MEDICO");
+  });
+
+  it('"mês passado" conta como comparação, sem citar o nome', () => {
+    expect(
+      acharModulacaoAusente({
+        admin: "Entraram R$ 8.900, bem abaixo do mês passado.",
+        medico: MEDICO_BOM,
+        mesAnterior: MES,
+      }),
+    ).toEqual([]);
+  });
+
+  it("@spec:AC-4.4.7 ☠️ ANTI-VÁCUO: sem o par, acusa que NÃO mediu", () => {
+    /*
+     * O furo que este caso fecha é o do critério anterior: sem par, todas as
+     * asserções de comparação passariam por ausência, e o relatório diria
+     * "modula" sobre nada.
+     */
+    const a = acharModulacaoAusente({ admin: "", medico: MEDICO_BOM, mesAnterior: MES });
+    expect(a).toHaveLength(1);
+    expect(a[0]?.criterio).toContain("não mediu");
+  });
+});
 
 describe("horário INVENTADO", () => {
   const SEMEADAS = ["09:00", "10:00", "11:00"];

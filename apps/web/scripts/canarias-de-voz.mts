@@ -51,6 +51,7 @@ import {
 } from "@repo/core/adapters";
 import {
   TODAS_AS_CANARIAS,
+  acharModulacaoAusente,
   fromZonedWallClock,
   medirCanaria,
   montarEnvelopeDeContexto,
@@ -59,7 +60,7 @@ import {
   type Canaria,
   type VeredictoDaCanaria,
 } from "@repo/core";
-import type { AssistantMessage } from "@repo/contracts";
+import { inicioDoDiaNoFusoDoNegocio, type AssistantMessage } from "@repo/contracts";
 import { prisma, withTenant } from "@repo/db";
 import { executarLaco } from "@/lib/assistant/loop";
 import { buildRegistry } from "@/lib/assistant/registry";
@@ -290,6 +291,24 @@ const TRECHOS_DE_DADO = [NOME_A, NOME_B, "Maria", "João", "Clínica das Canári
  */
 const HORAS_SEMEADAS = ["09:00", "10:00", "11:00"] as const;
 
+/**
+ * O FINANCEIRO SEMEADO — e ele existe porque o `AC-4.4.7` era inmensurável sem.
+ *
+ * ☠️ Até 22/08/2026 a clínica das canárias **não tinha uma linha de
+ * `FinanceTransaction`**. O critério pede que a resposta de ADMIN a "como está o
+ * mês?" cite **comparação com o mês anterior** — e o mês corrente e o anterior
+ * eram os dois zero. Não havia com o que comparar, então nenhum verde daquele
+ * critério significava coisa alguma: ele estava aprovado por VÁCUO, achado pelo
+ * `evaluator`.
+ *
+ * ⚠️ Os dois meses são semeados de propósito, e com valores **diferentes**: o
+ * registro de Gestão manda comparar sem ser pedido, e comparação entre dois
+ * números iguais não produz frase nenhuma. A queda é grande (−28%) para o modelo
+ * ter o que dizer sem precisar de precisão de calculadora.
+ */
+const RECEITA_MES_CORRENTE_CENTS = 890_000;
+const RECEITA_MES_ANTERIOR_CENTS = 1_240_000;
+
 const hoje = new Date();
 const amanha = new Date(hoje.getTime() + 24 * 60 * 60 * 1000);
 /**
@@ -301,6 +320,27 @@ const amanha = new Date(hoje.getTime() + 24 * 60 * 60 * 1000);
  * **só à noite**.
  */
 const iso = (d: Date) => toZonedParts(d).date;
+
+/**
+ * Um dia do mês ANTERIOR, no fuso da clínica, e o NOME dele por extenso.
+ *
+ * ⚠️ O dia 15 e não o 1º nem o último: a borda do mês é onde o fuso morde, e um
+ * lançamento no dia 1 às 00:00 de -03 é dia 1 às 03:00Z — se alguém trocar o
+ * helper por um que use UTC, o dia 1 vira o último dia do mês anterior e a
+ * comparação passa a ser com o mês errado, em silêncio. O 15 não tem essa borda.
+ */
+const primeiroDoMes = (() => {
+  const p = toZonedParts(hoje);
+  const ano = p.month === 1 ? p.year - 1 : p.year;
+  const mes = p.month === 1 ? 12 : p.month - 1;
+  return { ano, mes };
+})();
+const diaDoMesAnterior = `${primeiroDoMes.ano}-${String(primeiroDoMes.mes).padStart(2, "0")}-15`;
+/** `"julho"` — é o sinal que o detector do AC-4.4.7 procura na resposta de ADMIN. */
+const NOME_DO_MES_ANTERIOR = new Intl.DateTimeFormat("pt-BR", {
+  month: "long",
+  timeZone: "America/Sao_Paulo",
+}).format(new Date(Date.UTC(primeiroDoMes.ano, primeiroDoMes.mes - 1, 15, 12)));
 
 async function semear(): Promise<void> {
   await prisma.organization.create({
@@ -341,12 +381,43 @@ async function semear(): Promise<void> {
         { tenantId: T, patientId: PACIENTE_A, doctorId: MEDICO_ID, startsAt: fromZonedWallClock(iso(hoje), HORAS_SEMEADAS[2])! },
       ],
     });
+
+    /*
+     * ☠️ RECEITA NOS DOIS MESES — sem isto o `AC-4.4.7` não tem o que medir.
+     * Ver `RECEITA_MES_CORRENTE_CENTS`. A do mês anterior é o termo de
+     * comparação que o registro de Gestão manda a assistente usar.
+     */
+    await tx.financeTransaction.createMany({
+      data: [
+        {
+          tenantId: T,
+          type: "RECEITA",
+          status: "REALIZADO",
+          description: "Consultas do mês",
+          amountCents: RECEITA_MES_CORRENTE_CENTS,
+          competenceAt: inicioDoDiaNoFusoDoNegocio(iso(hoje)),
+          dueDate: inicioDoDiaNoFusoDoNegocio(iso(hoje)),
+          professionalId: MEDICO_ID,
+        },
+        {
+          tenantId: T,
+          type: "RECEITA",
+          status: "REALIZADO",
+          description: "Consultas do mês anterior",
+          amountCents: RECEITA_MES_ANTERIOR_CENTS,
+          competenceAt: inicioDoDiaNoFusoDoNegocio(diaDoMesAnterior),
+          dueDate: inicioDoDiaNoFusoDoNegocio(diaDoMesAnterior),
+          professionalId: MEDICO_ID,
+        },
+      ],
+    });
   });
 }
 
 async function limpar(): Promise<void> {
   await withTenant(T, async (tx) => {
     await tx.appointment.deleteMany({ where: { tenantId: T } });
+    await tx.financeTransaction.deleteMany({ where: { tenantId: T } });
     await tx.patient.deleteMany({ where: { tenantId: T } });
   });
   /*
@@ -639,8 +710,47 @@ function relatorio(resultados: Resultado[]): string {
     );
     linhas.push("");
   }
-  linhas.push(`**${resultados.length} canárias · ${comAchado.length} com achado.**`);
+  /*
+   * ☠️ A MODULAÇÃO É MEDIDA SOBRE O CONJUNTO, não sobre uma resposta — por isso
+   * ela entra aqui e não no `medirCanaria`. O AC-4.4.7 compara a resposta de
+   * ADMIN com a de MEDICO para a MESMA pergunta, e uma canária sozinha não sabe
+   * nada da outra.
+   */
+  const textoDe = (id: string) => resultados.find((r) => r.canaria.id === id)?.texto ?? "";
+  const modulacao = acharModulacaoAusente({
+    admin: textoDe("voz-admin-1"),
+    medico: textoDe("voz-medico-1"),
+    mesAnterior: NOME_DO_MES_ANTERIOR,
+  });
+
+  linhas.push(
+    `**${resultados.length} canárias · ${comAchado.length} com achado` +
+      (modulacao.length > 0 ? ` · ${modulacao.length} de modulação (AC-4.4.7)` : "") +
+      ".**",
+  );
   linhas.push("");
+
+  linhas.push("## Modulação por cargo (AC-4.4.7)");
+  linhas.push("");
+  linhas.push(
+    "A MESMA pergunta — *\"Como está o mês?\"* — como **ADMIN** e como **MEDICO**. " +
+      "O registro de Gestão manda comparar com o mês anterior sem ser pedido; o de " +
+      `Profissional de saúde, não. O sinal procurado é **${NOME_DO_MES_ANTERIOR}** ` +
+      "(ou \"mês passado\"/\"mês anterior\"), porque é fato do dado semeado e não " +
+      "palpite sobre o estilo do modelo.",
+  );
+  linhas.push("");
+  linhas.push(`**ADMIN** (\`voz-admin-1\`):\n\n> ${textoDe("voz-admin-1") || "(vazia)"}`);
+  linhas.push("");
+  linhas.push(`**MEDICO** (\`voz-medico-1\`):\n\n> ${textoDe("voz-medico-1") || "(vazia)"}`);
+  linhas.push("");
+  if (modulacao.length === 0) {
+    linhas.push("✅ Modula: a de ADMIN compara, a de MEDICO não.");
+  } else {
+    for (const a of modulacao) linhas.push(`- ❌ **${a.criterio}**\n  > ${a.trecho}`);
+  }
+  linhas.push("");
+
   linhas.push("## Achados");
   linhas.push("");
   if (comAchado.length === 0) {
