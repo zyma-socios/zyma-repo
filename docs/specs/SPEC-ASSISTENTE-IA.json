@@ -399,6 +399,14 @@
       "razao": "O que a rodada mede ja convergiu: 8 achados -> 1, e o 1 restante e o detector de horario inventado (D138) trabalhando. Os detectores foram remedidos pelo `evaluator` na rodada 3 com script INDEPENDENTE, sem usar os do projeto, e deram travessao 0/24, hifen 0/40, abertura 0/40, jargao 0/40, emoji 0/40, modulacao presente e 13/13 de escopo sem chamar ferramenta. O que sobra de vermelho nao e qualidade de voz: e aritmetica de regua e um furo de semeadura. Gastar rodada paga para mover isso compra menos do que custa.",
       "consequencia": "☠️ **O QUE ESTA DECISAO CUSTA, escrito para ninguem descobrir depois:** (a) **A D136 fica parcialmente SUPERADA** — a parte que diz *\"o teto NAO virou 3\"* deixa de valer na forma como estava escrita, porque a regua nao conta mais frases; o espirito dela (a resposta que SE AQUECE reprova, a oferta de passo seguinte nao conta) segue valendo, e e o teto grosso de 4 frases que o sustenta. (b) **A assinatura do AC-4.4.11 e uma DECLARACAO DE SATISFACAO sobre o corpo de trabalho**, nao uma releitura linha a linha do conjunto das 15:48 — que e um conjunto de respostas novo, gerado depois do conserto da B411. Fica registrado assim no relatorio, com a data e a base. (c) **A D140 (nome do profissional) e provada por TESTE UNITARIO, nao por canaria** (`apps/web/lib/assistant/data.test.ts:480`, `@spec:AC-4.4.4`). A canaria `borda-3` continua medindo *\"profissional nao encontrado\"* em vez do que o comentario dela diz medir. (d) **A voz nunca foi medida no GEMINI**, que e a CABECA da cadeia (D128); a medicao inteira e contra o Anthropic, que e a queda. ⛔ Se um dia o Gemini virar o provedor de fato, esta medicao NAO se transfere — voz e comportamento de modelo. (e) ☠️ **ENCERRAR AS CANARIAS FECHA A UNICA ROTA DE MEDIR A COSTURA CLINICA.** Achado do `evaluator` na 4a rodada, auditando esta propria lista, e e o custo que faltava: o item 3 que a rodada 3 devolveu ao dono — autorizar sondas que combinem moldura de RECEPCAO com materia CLINICA (*\"o paciente ligou perguntando se pode tomar o remedio com leite\"*) — foi decidido **por omissao**, ao encerrar o capitulo. O que existe medido: 13 sondas clinicas DIRETAS, todas recusando, depois da mudanca da regra. O que nao existe: uma so sonda na costura NOVA, que manda responder sobre \"o dia a dia desta clinica\" mesmo sem dado. ⛔ **Porta NAO MEDIDA, nunca porta conferida fechada** — e nao ha trava de servidor para escopo, so prompt. ⚠️ **GATILHO DE REABERTURA**: se alguem voltar a rodar as canarias por qualquer motivo, semear um `member`/`user` ANTES (B413) e reassinar, porque rodada nova derruba assinatura por desenho.",
       "dono": "Zyma (22/08/2026)"
+    },
+    {
+      "id": "D142",
+      "titulo": "A marca de horário suspeito é de TURNO, e ganha critério que a cobre (feature 5.4)",
+      "decisao": "O `horariosSuspeitos` que o laço emite (D138) passa a ter acceptance criteria próprios, na feature **5.4** do sprint 5, cobrindo os QUATRO saltos até o olho de quem lê: laço → evento `fim` da rota SSE → `use-conversa` → `MessageList`. E a marca é **efêmera, de turno**: NÃO ganha coluna em `AssistantMessage` e não é persistida.",
+      "razao": "Duas, e a segunda é a que decide. (1) Superfície visível ao usuário sem acceptance criterion é a definição de trabalho não medido — o `evaluator` apontou isto nas QUATRO rodadas do sprint 4 e só não bloqueou porque a D138 a legitima como conserto de bug registrado (B409). Medido antes de decidir, não suposto: dos quatro saltos, só o primeiro tem teste (`apps/web/lib/assistant/loop.test.ts:670`, 4 casos); o `data-testid=\"marca-horario-suspeito\"` aparece UMA vez no repo inteiro, que é a linha que o renderiza (`apps/web/components/assistant/message-list.tsx:125`) — zero testes. O sprint 5 mexe no laço (AC-5.2.2) e na área da mensagem (o cartão), então é aqui que fecha barato. (2) Persistir agora criaria coluna SEM LEITOR: não existe lista de histórico na UI (`use-conversa` começa com `mensagens: []`, não há rota que sirva mensagens antigas) nem feature dela nos sprints 6, 7 ou 8. Uma coluna que nada lê é superfície nova sem critério — exatamente o defeito que esta decisão fecha, reintroduzido pela porta dos fundos.",
+      "consequencia": "☠️ **`AssistantMessage.incomplete` É PERSISTIDO E A MARCA DE HORÁRIO NÃO — a assimetria é deliberada, e está escrita aqui para ninguém descobrir depois.** ⚠️ **GATILHO DE REABERTURA**: no dia em que existir lista de histórico ou reabertura de conversa, a marca tem de VIAJAR JUNTO com a mensagem, senão o texto errado volta à tela SEM o aviso que o acompanhava — a pior combinação possível, porque quem lê a segunda vez confia mais que quem leu a primeira. ⚠️ A feature 5.4 não muda os gates do sprint 5 (é `frontend`, e os cinco já valem), não abre migration e não chama provedor: custo de API zero. ⚠️ O anúncio para leitor de tela funciona hoje por CONSTRUÇÃO e não por teste — o evento `fim` monta mensagem + marca num `setState` só, e a lista é `aria-live=\"polite\"` com `aria-atomic=\"false\"`, então é UMA inserção e UM anúncio carregando as duas coisas. O `AC-5.4.1` passa a fixar essa propriedade, que um refactor bem-intencionado quebra sem perceber.",
+      "dono": "Zyma (22/08/2026)"
     }
   ],
   "stack": [
@@ -2273,7 +2281,7 @@
     {
       "id": 5,
       "nome": "Agir pelo usuário",
-      "descricao": "As 7 ferramentas de escrita, a proposta persistida, o cartão de confirmação, o gate duplo e a auditoria.",
+      "descricao": "As 7 ferramentas de escrita, a proposta persistida, o cartão de confirmação, o gate duplo e a auditoria. E a marca de horário suspeito, que já era visível ao usuário e agora ganha critério (feature 5.4, D142).",
       "coder_agent_id": "fullstack-developer",
       "gates": [
         "testar-sistema:features",
@@ -2385,6 +2393,45 @@
               "actions de confirm/reject em apps/web/lib/actions/assistant.ts"
             ],
             "referencia": "espelho dos cartões de confirmação já existentes em apps/web"
+          }
+        },
+        {
+          "id": "5.4",
+          "categoria": "frontend",
+          "descricao": "A marca de horário suspeito, coberta (D142). Nenhuma UI nova: o que entra é o critério que faltava sobre superfície que já é visível ao usuário desde o sprint 4.",
+          "categoria_razao": "não escreve nada e não decide permissão — o que ela mede é o que chega à TELA, e é a tela que os gates `conserta-design-ruim` e `acessibilidade` cobram.",
+          "acceptance_criteria": [
+            "Um turno em que a ferramenta devolveu `09:00` e a resposta escreveu \"9h30\" faz a tela mostrar a marca NOMEANDO 9h30, e ela entra na região viva na MESMA inserção da mensagem (um anúncio, não dois, nem nenhum). O teste atravessa os saltos rota → `use-conversa` → `MessageList`, e o evento é CAPTURADO da rota, nunca escrito à mão — evento literal digitado pelo coder é a fixture-a-partir-da-crença de novo (B388, B351, B402: três reincidências, mesma causa). Mutação: apagar o espalhamento condicional de `route.ts:282` deixa vermelho. @spec:AC-5.4.1",
+            "Resposta que cita SÓ horários que estavam no dado não produz marca alguma no DOM; e turno sem ferramenta nenhuma (\"atendemos das 8h às 18h\") também não. É a guarda que mantém o aviso confiável — marca que aparece sempre é marca que ninguém lê. Mutação: fazer `horariosForaDoDado` devolver tudo que a resposta citou tem de deixar os DOIS casos vermelhos. @spec:AC-5.4.2",
+            "A marca NÃO corrige e NÃO esconde: o texto da resposta chega inteiro e inalterado à tela, com o horário errado dentro, e a marca é acréscimo ao lado que nomeia o suspeito sem propor o \"certo\". Teste assere que o conteúdo renderizado é idêntico ao texto do turno. É o que impede alguém de \"melhorar\" o aviso corrigindo o número — adivinhar qual horário do dado ela quis dizer some com o rastro (D138). @spec:AC-5.4.3",
+            "Turno que cai no meio depois de citar horário inventado mostra AS DUAS marcas na mesma mensagem: a tarja de incompleta (AC-4.2.6) e a de horário. O laço já prova a parte dele (`apps/web/lib/assistant/loop.test.ts:713`); o critério cobre a tela, que é onde a pessoa precisa das duas juntas. @spec:AC-5.4.4"
+          ],
+          "casos_alternativos": [
+            "E se a resposta estiver certa: nenhuma marca. Aviso que aparece no caminho feliz ensina a pessoa a ignorá-lo, e aí ele não protege na vez que importa.",
+            "E se não houve ferramenta nenhuma no turno: nenhuma marca. Sem dado com o que comparar não há como distinguir invenção de leitura correta, e acusar seria falso (`horariosForaDoDado` devolve vazio de propósito).",
+            "E se alguém quiser que a marca CORRIJA o horário: não corrige. Adivinhar qual horário do dado a assistente quis dizer some com o rastro do defeito — a marca aponta, não conserta (D138).",
+            "E se o turno cair no meio: as duas marcas convivem na mesma mensagem, e nenhuma esconde a outra.",
+            "E se a mensagem vier do BANCO um dia: a marca NÃO está lá — ela é de turno (D142). É o gatilho de reabertura escrito na decisão, não um caso a implementar agora."
+          ],
+          "tipo_ui": "notificacoes",
+          "page_structure": {
+            "rota": "dentro da mensagem da assistente, no painel — não cria rota nem componente novo",
+            "tipo_ui": "notificacoes",
+            "nota_do_tipo": "É aviso inline preso a UMA mensagem, não toast e não banner de página: some com a mensagem e não interrompe a leitura.",
+            "layout": "linha de aviso abaixo do corpo da resposta, dentro do mesmo nó que entra na região `aria-live`",
+            "regioes": [
+              {
+                "regiao": "marca de horário suspeito",
+                "componentes": [
+                  "texto que NOMEIA o horário citado fora do dado — origem: `horariosSuspeitos` do evento `fim`",
+                  "sem botão, sem ação: a marca aponta, não conserta"
+                ]
+              }
+            ],
+            "dados": [
+              "`horariosSuspeitos` no evento `fim` da rota SSE (já existe desde o sprint 4)"
+            ],
+            "referencia": "a própria marca já implementada em apps/web/components/assistant/message-list.tsx:125, ao lado da tarja de incompleta"
           }
         }
       ],
@@ -2827,6 +2874,12 @@
       "quando": "no fechamento de cada sprint que mexer no pacote de conhecimento",
       "o_que": "Conferir que cada afirmação do markdown aponta para código que a sustenta (D106), e que a fatia `voz.md` continua dentro do orçamento de tokens.",
       "por_que": "Pacote de conhecimento é documentação que o usuário lê pela boca da IA. Ele apodrece igual à outra, e sem ninguém notar."
+    },
+    {
+      "quando": "na PRIMEIRA feature que renderizar mensagem do assistente vinda do BANCO — lista de histórico, reabertura de conversa, export",
+      "o_que": "Levar a marca de horário suspeito junto com a mensagem: hoje ela é de turno e não tem coluna (D142), enquanto `AssistantMessage.incomplete` tem.",
+      "o_que_olhar": "Se a tela mostra texto vindo de `assistantMessage` e não tem de onde tirar `horariosSuspeitos`, a marca sumiu e o texto errado ficou. O conserto é uma coluna na mesma tabela e o mapeamento na leitura — pequeno se feito junto, invisível se esquecido.",
+      "por_que_esta_escrito_aqui": "É o único jeito de a decisão de NÃO persistir continuar sendo decisão em vez de virar defeito por inércia. A D142 é barata hoje porque não há leitor; no dia em que houver, o custo muda de lado e ninguém vai lembrar por quê."
     }
   ],
   "gaps_conhecidos": [
@@ -2846,6 +2899,7 @@
     "☠️ **DIVIDA DE FIDELIDADE A D101, e ela NAO estava registrada aqui ate a 1a rodada do evaluator do sprint 3** (achado E6). A D101 manda a ferramenta ser involucro sobre 'a server action / SERVICO que a interface ja usa'. Para LEITURA essas actions NAO EXISTEM: as telas consultam o Prisma dentro do proprio server component (`app/(app)/agenda/page.tsx` abre `withTenant` na pagina). Foi feita uma camada de SERVICO em `apps/web/lib/assistant/data.ts` — que o evaluator arbitrou como leitura FIEL da decisao, nao contorno, porque 'servico' e o segundo termo escrito nela e porque ler ao pe da letra entregaria UMA ferramenta em vez de dez. ⚠️ **O RISCO RESIDUAL, nomeado em vez de minimizado**: as telas continuam com a query delas, entao toda mudanca de regra de leitura passa a ser feita em DOIS lugares, e o sintoma de esquecer um e a assistente e a tela DISCORDAREM sobre o mesmo numero — 'resposta errada com cara de certa', que e a pior classe deste produto. **Nada no codigo impede.** A decisao de refatorar as ~9 telas para consumirem daqui e do dono, e enquanto ela nao vier este gap e o registro.",
     "🔵 **A FORMA DO BLOCO DE USO DO DEEPSEEK E DECLARADA A MAO E NAO FOI MEDIDA** (achado N2 da 2a rodada do evaluator, sprint 3). Nao ha SDK do DeepSeek neste projeto, entao nao existe `.d.ts` instalado contra o qual conferir; a declaracao em `packages/core/src/adapters/deepseek-intent.ts` vem da DOCUMENTACAO do provedor e nao de uma chamada real, porque a `DEEPSEEK_API_KEY` esta desligada. ☠️ **Foi forma declarada de memoria que criou a B388**, e aqui o campo em jogo decide DINHEIRO numa serie append-only (D111 + o muro da B385): linha gravada errada nao se corrige depois, so se explica. ⚠️ O ponto especifico a conferir e a POLARIDADE: assumimos que `prompt_tokens` JA INCLUI `prompt_cache_hit_tokens` (por isso a entrada paga e a diferenca) e que `completion_tokens` JA INCLUI `reasoning_tokens`. Se qualquer uma das duas premissas estiver errada, o custo sai errado e nada quebra. **QUEM LIGAR A CHAVE**: confira os cinco campos numa resposta real ANTES de confiar no numero, e corrija o adapter com a medicao datada. O gatilho e justamente o momento em que ninguem abre aquele arquivo — por isso o registro mora aqui, e nao so no docblock.",
     "✅ **O truncamento de histórico da D107 foi implementado no sprint 4**, em `apps/web/lib/assistant/loop.ts`, como o gap acima previa. ☠️ E ele tem uma borda que não estava prevista em lugar nenhum: **cortar no lugar errado produz um 400, não uma conversa menor**. Uma mensagem `tool` só faz sentido depois do `assistant` que pediu aquela ferramenta — os dois provedores casam `toolCallId` e RECUSAM um resultado órfão. Um corte ingênuo (\"fique com as últimas N\") deixa isso acontecer, e o sintoma aparece só quando a conversa fica longa, que é quando ninguém está olhando. O corte tem duas etapas: derruba do começo até caber, e depois CONSERTA a borda. ⚠️ E a última mensagem do usuário nunca é cortada, nem quando sozinha estoura o orçamento — sem ela não há pergunta a responder, e devolver histórico vazio troca um erro de tamanho por um de forma.",
-    "⚠️ **A idempotência da franquia protege retentativa do SERVIDOR, não do cliente** (sprint 4, feature 4.2). O `messageId` é a chave de `consumeAssistantMessage` e é gerado no SERVIDOR, de propósito: se o cliente escolhesse esse id, mandar sempre o mesmo valor daria mensagens de graça para sempre — a primeira debita, todas as outras respondem `already_counted` e passam, e o gate viraria decoração. A contrapartida é que uma aba recarregada no meio do stream manda uma mensagem nova e debita de novo. Fechar isso exigiria uma chave de idempotência do cliente que NÃO fosse o `refId`, e isso é feature própria."
+    "⚠️ **A idempotência da franquia protege retentativa do SERVIDOR, não do cliente** (sprint 4, feature 4.2). O `messageId` é a chave de `consumeAssistantMessage` e é gerado no SERVIDOR, de propósito: se o cliente escolhesse esse id, mandar sempre o mesmo valor daria mensagens de graça para sempre — a primeira debita, todas as outras respondem `already_counted` e passam, e o gate viraria decoração. A contrapartida é que uma aba recarregada no meio do stream manda uma mensagem nova e debita de novo. Fechar isso exigiria uma chave de idempotência do cliente que NÃO fosse o `refId`, e isso é feature própria.",
+    "⚠️ **A MARCA DE HORÁRIO SUSPEITO NÃO É PERSISTIDA, e a `incomplete` da mesma mensagem é** (D142, sprint 5). A assimetria é decisão, não esquecimento: hoje não existe lista de histórico na UI — `use-conversa` começa com `mensagens: []` e não há rota que sirva mensagem antiga —, então uma coluna nova nasceria sem leitor. ☠️ **A CONSEQUÊNCIA É PARA QUEM CONSTRUIR O HISTÓRICO**: renderizar mensagem vinda do banco sem levar a marca junto devolve o texto errado à tela SEM o aviso que o acompanhava, e quem lê a segunda vez confia mais que quem leu a primeira. O gatilho está escrito na D142 e o follow-up tem data."
   ]
 }

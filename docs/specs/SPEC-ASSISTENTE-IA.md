@@ -111,6 +111,7 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D139** | `normalizarTravessao` troca `—`/`–` por vírgula **no servidor**, protegendo o que veio do dado da clínica |
 | **D140** | `ConsultaResumida` leva o **primeiro nome do profissional** — o `profissionalId` sozinho fez a IA pedir um ID a uma recepcionista (B410) |
 | **D141** | 🔴 O capítulo das **canárias encerra como satisfatório** — não há rodada nova. Ratifica a régua de caracteres do `AC-4.4.6`, dá o veredito humano do `AC-4.4.11`, fecha a B413 como não-corrigir e deixa a metade Gemini sem medição |
+| **D142** | A **marca de horário suspeito** ganha critério próprio (feature 5.4) e é **de turno**: não persiste. Fecha a observação que o `evaluator` carregava desde a rodada 2 do sprint 4 |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.
@@ -1103,6 +1104,20 @@ pede `agendar_consulta` e a agenda continua vazia, com uma proposta PENDING); e
 os argumentos vêm do **banco** — a assinatura de `confirmAssistantProposal` tem
 um único parâmetro, o id, e um teste prova que não há por onde o cliente injetar
 outra coisa.
+
+**Feature 5.4, acrescentada em 22/08 (D142)** — a marca de horário suspeito
+ganha os critérios que nunca teve. Ela é visível ao usuário desde o sprint 4 e o
+`evaluator` apontou a falta nas **quatro rodadas**; medido antes de decidir, dos
+quatro saltos entre o laço e o olho de quem lê só o **primeiro** tinha teste, e
+o `data-testid` da marca aparecia uma vez no repo inteiro — na linha que a
+renderiza. Não há UI nova: o que entra é prova de que a marca **chega**, de que
+ela **não aparece** no caminho certo, de que ela **não corrige** o texto, e de
+que convive com a tarja de incompleta.
+
+⚠️ **A marca é de TURNO e não persiste**, enquanto o `incomplete` da mesma
+mensagem persiste. A assimetria é decisão (não há lista de histórico para ler a
+marca hoje), e o gatilho está escrito: quem construir histórico leva a marca
+junto, senão o texto errado volta sem o aviso.
 
 ### Sprint 6 — insight onde o número está
 `<AskAboutButton>` em quatro superfícies (`dashboard.kpis`, `financeiro.resumo`,
