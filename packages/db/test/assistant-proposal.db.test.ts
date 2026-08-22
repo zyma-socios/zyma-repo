@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma, withTenant } from "../src/index";
-import { criarProposta, lerProposta, tomarPropostaPendente } from "../src/assistant-proposal";
+import {
+  criarProposta,
+  lerProposta,
+  rejeitarPropostaPendente,
+  tomarPropostaPendente,
+} from "../src/assistant-proposal";
 
 /**
  * A PROPOSTA DE ESCRITA, CONTRA O BANCO DE VERDADE (SPEC-ASSISTENTE-IA Sprint 5,
@@ -241,6 +246,37 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("AssistantProposal (Sprint 5, feature
     expect(depois?.confirmedAt).toBeNull();
   });
 
+  it("☠️ a leitura devolve a LINHA INTEIRA, não meia proposta @spec:AC-5.1.2", async () => {
+    /*
+     * ☠️ ESTE CASO NASCEU DE UMA MUTAÇÃO QUE SOBREVIVEU. O sensor de
+     * discriminação virou `select: { resumo: true }` em `false` — e a suíte
+     * deste pacote continuou verde, seis vezes seguidas, uma por campo.
+     *
+     * O que uma projeção mutilada produz não é erro: é `undefined` no lugar de
+     * um campo, e o sintoma aparece longe — o cartão renderiza o resumo VAZIO e
+     * a pessoa confirma uma ação que ela não conseguiu ler. Falha silenciosa em
+     * superfície de decisão é o pior desfecho deste sprint inteiro.
+     *
+     * ⚠️ Os valores esperados vêm do que foi GRAVADO logo acima, não de uma
+     * constante escrita à parte: é o dado voltando, não a minha crença sobre ele.
+     */
+    const id = await propostaPendente(A, threadAId, USER_A);
+    const lida = await lerProposta(A, id, AGORA);
+
+    expect(lida).toMatchObject({
+      id,
+      threadId: threadAId,
+      userId: USER_A,
+      tool: "agendar_consulta",
+      estado: "PENDING",
+      resultRef: null,
+      motivo: null,
+    });
+    expect(lida?.resumo).toContain(MARCA);
+    expect(lida?.args).toMatchObject({ pacienteId: "pac-1", profissionalId: "prof-1" });
+    expect(lida?.expiresAt.toISOString()).toBe(DAQUI_A_POUCO.toISOString());
+  });
+
   /* ══ AC-5.1.3 — a transição é condicional NO UPDATE ═════════════════════ */
 
   it("☠️ duas tomadas PARALELAS: exatamente uma passa @spec:AC-5.1.3", async () => {
@@ -281,6 +317,8 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("AssistantProposal (Sprint 5, feature
 
     expect(r.ok).toBe(true);
     if (!r.ok) return;
+    /* O id volta junto: é por ele que o chamador amarra o resultado à linha. */
+    expect(r.proposta.id).toBe(id);
     expect(r.proposta.tool).toBe("agendar_consulta");
     expect(r.proposta.args).toMatchObject({ pacienteId: "pac-1", profissionalId: "prof-1" });
   });
@@ -293,6 +331,67 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("AssistantProposal (Sprint 5, feature
 
     expect(primeira.ok).toBe(true);
     expect(segunda).toEqual({ ok: false, motivo: "ja_decidida" });
+  });
+
+  /* ══ A REJEIÇÃO PELA PESSOA (o outro botão do cartão, AC-5.3.3) ═══════ */
+
+  it("☠️ rejeitar fecha a proposta, e a SEGUNDA rejeição não passa @spec:AC-5.1.3", async () => {
+    /*
+     * ☠️ ESTE BLOCO INTEIRO NASCEU DE UMA MUTAÇÃO QUE SOBREVIVEU: o sensor
+     * virou `r.count === 1` em `!==` e a suíte não percebeu, porque a rejeição
+     * nunca tinha sido exercitada contra o banco — só contra o dublê do cartão.
+     *
+     * ⚠️ E o que a mutação faria na vida real é o pior dos dois lados: a
+     * rejeição que FUNCIONOU responderia "não deu", e a que não funcionou
+     * responderia "pronto". A pessoa aperta "rejeitar", lê que não deu certo, e
+     * a proposta está fechada — ou o contrário, que é ainda pior.
+     */
+    const id = await propostaPendente(A, threadAId, USER_A);
+
+    const primeira = await rejeitarPropostaPendente(A, id, "Você rejeitou.", AGORA);
+    expect(primeira).toEqual({ ok: true });
+
+    const [depois] = await owner.$queryRaw<{ state: string; motivo: string | null }[]>`
+      SELECT "state"::text AS state, "motivo" FROM "AssistantProposal" WHERE "id" = ${id}
+    `;
+    expect(depois?.state).toBe("REJECTED");
+    expect(depois?.motivo).toBe("Você rejeitou.");
+
+    /* Duas abas, dois cliques: a segunda não acha mais nada PENDING. */
+    const segunda = await rejeitarPropostaPendente(A, id, "Você rejeitou.", AGORA);
+    expect(segunda).toEqual({ ok: false });
+  });
+
+  it("proposta VENCIDA não é rejeitável — o relógio já decidiu @spec:AC-5.1.2", async () => {
+    /*
+     * Rejeitar uma proposta vencida gravaria uma decisão sobre algo que já
+     * estava decidido, e o `motivo` passaria a mentir sobre o que aconteceu.
+     */
+    const id = await propostaPendente(A, threadAId, USER_A, JA_VENCEU);
+    expect(await rejeitarPropostaPendente(A, id, "Você rejeitou.", AGORA)).toEqual({ ok: false });
+
+    const [linha] = await owner.$queryRaw<{ state: string }[]>`
+      SELECT "state"::text AS state FROM "AssistantProposal" WHERE "id" = ${id}
+    `;
+    expect(linha?.state).toBe("PENDING");
+  });
+
+  it("confirmada não pode ser rejeitada depois @spec:AC-5.1.3", async () => {
+    /* A ordem importa: o que já virou consulta na agenda não desaparece porque
+       alguém apertou "rejeitar" na aba que ficou aberta. */
+    const id = await propostaPendente(A, threadAId, USER_A);
+    expect((await tomarPropostaPendente(A, id, AGORA)).ok).toBe(true);
+    expect(await rejeitarPropostaPendente(A, id, "Você rejeitou.", AGORA)).toEqual({ ok: false });
+  });
+
+  it("☠️ B não rejeita a proposta de A: a RLS barra antes @spec:AC-5.1.3", async () => {
+    const daA = await propostaPendente(A, threadAId, USER_A);
+    expect(await rejeitarPropostaPendente(B, daA, "Você rejeitou.", AGORA)).toEqual({ ok: false });
+
+    const [linha] = await owner.$queryRaw<{ state: string }[]>`
+      SELECT "state"::text AS state FROM "AssistantProposal" WHERE "id" = ${daA}
+    `;
+    expect(linha?.state).toBe("PENDING");
   });
 
   it("☠️ B não toma a proposta de A: a RLS barra antes de qualquer lógica @spec:AC-5.1.3", async () => {

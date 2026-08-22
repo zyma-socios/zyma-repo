@@ -101,9 +101,11 @@ vi.mock("@/lib/app-context", async (importOriginal) => {
   };
 });
 
-const { prisma, withTenant } = await import("@repo/db");
+const { criarProposta, prisma, withTenant } = await import("@repo/db");
 const { POST } = await import("@/app/api/assistant/stream/route");
-const { confirmAssistantProposal } = await import("@/lib/actions/assistant");
+const { confirmAssistantProposal, rejectAssistantProposal } = await import(
+  "@/lib/actions/assistant"
+);
 const { executarFerramenta } = await import("@/lib/assistant/registry");
 
 const requireDoDb = createRequire(
@@ -338,6 +340,89 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       expect(consultas[0]?.patientId).toBe(PACIENTE);
     });
 
+    /* ══ AC-5.1.3 — os códigos de recusa da confirmação ═════════════════ */
+
+    it("☠️ confirmar DUAS vezes: a segunda devolve 409 e não executa @spec:AC-5.1.3", async () => {
+      /*
+       * ☠️ ESTE CASO NASCEU DO SENSOR DE DISCRIMINAÇÃO. A `tomarPropostaPendente`
+       * já tinha prova de corrida contra o banco, mas o `409` que o critério
+       * NOMEIA é do outro lado — o mapeamento da action. O sensor virou o
+       * `ok: false` do bloco de recusa em `true` e a suíte não percebeu: uma
+       * recusa que respondesse "pronto" passaria batido, e o cartão diria
+       * "confirmado" numa segunda tentativa que não executou nada.
+       */
+      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(),
+      });
+      expect(proposta.ok).toBe(true);
+      if (!proposta.ok) return;
+      const { propostaId } = proposta.dados as { propostaId: string };
+
+      const primeira = await confirmAssistantProposal(propostaId);
+      expect(primeira.ok, JSON.stringify(primeira)).toBe(true);
+
+      const segunda = await confirmAssistantProposal(propostaId);
+      expect(segunda.ok).toBe(false);
+      if (segunda.ok) return;
+      expect(segunda.status).toBe(409);
+
+      /* E a agenda tem UMA consulta, não duas. É esta linha que separa "a
+         segunda foi recusada" de "a segunda executou e respondeu erro". */
+      expect((await consultasDoTenant()).length).toBe(1);
+    });
+
+    it("proposta VENCIDA devolve 410 e não executa @spec:AC-5.1.2", async () => {
+      /* A expiração é do RELÓGIO: nenhuma varredura passou por esta linha, e
+         mesmo assim ela não é confirmável. */
+      const { id } = await criarProposta(T, {
+        threadId: THREAD,
+        userId: USUARIO,
+        tool: "agendar_consulta",
+        args: argsDeAgendar(),
+        resumo: "proposta vencida de teste",
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+
+      const r = await confirmAssistantProposal(id);
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.status).toBe(410);
+      expect(await consultasDoTenant()).toEqual([]);
+    });
+
+    it("proposta que não existe devolve 404 — nunca 'sem permissão' @spec:AC-5.1.3", async () => {
+      /*
+       * ⚠️ 404 e não 403, de propósito: "sem permissão" CONFIRMA que a proposta
+       * existe em alguma clínica. Mesmo desenho do `null` da `ficha_do_paciente`.
+       */
+      const r = await confirmAssistantProposal(randomUUID());
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.status).toBe(404);
+    });
+
+    it("☠️ proposta de ferramenta fora do catálogo NÃO executa @spec:AC-5.2.1", async () => {
+      /*
+       * ☠️ O caso do catálogo que encolheu depois de a proposta nascer — e ele é
+       * a trava que impede execução POR NOME. Quem autoriza é a lista fechada da
+       * D105, não a string gravada na linha: sem esta guarda, uma linha com
+       * `tool: "qualquer_coisa"` procuraria um executor pelo nome.
+       */
+      const { id } = await criarProposta(T, {
+        threadId: THREAD,
+        userId: USUARIO,
+        tool: "ferramenta_que_nao_existe_mais",
+        args: {},
+        resumo: "proposta órfã de teste",
+      });
+
+      const r = await confirmAssistantProposal(id);
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.status).toBe(422);
+      expect(await consultasDoTenant()).toEqual([]);
+    });
+
     /* ══ AC-5.2.4 — o `can()` roda de novo na confirmação ════════════════ */
 
     it("papel rebaixado entre propor e confirmar recusa com 403 @spec:AC-5.2.4", async () => {
@@ -380,6 +465,77 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       expect(paciente[0]?.stageId).toBeNull();
       const [depois] = await propostasDoTenant();
       expect(depois?.state).toBe("PENDING");
+    });
+
+    /* ══ A REJEIÇÃO PELA PESSOA, pela action (AC-5.3.3) ═════════════════ */
+
+    it("☠️ rejeitar fecha a proposta e grava UMA linha de auditoria @spec:AC-5.3.3", async () => {
+      /*
+       * ☠️ ACHADO DO SENSOR, a segunda vez no mesmo arquivo: as três guardas da
+       * `rejectAssistantProposal` sobreviveram à mutação porque a action nunca
+       * era chamada aqui — o cartão a testa contra DUBLÊ, e dublê confirma a
+       * forma que eu escrevi.
+       *
+       * ⚠️ UMA linha, e não duas: não houve action de produção para gravar a
+       * dela. Exigir duas aqui seria copiar o AC-5.2.5 sem entender por que ele
+       * pede duas.
+       */
+      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(),
+      });
+      expect(proposta.ok).toBe(true);
+      if (!proposta.ok) return;
+      const { propostaId } = proposta.dados as { propostaId: string };
+
+      const r = await rejectAssistantProposal(propostaId);
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+
+      const [linha] = await propostasDoTenant();
+      expect(linha?.state).toBe("REJECTED");
+      expect(linha?.motivo).toBeTruthy();
+
+      const auditoria = await owner.$queryRaw<Array<{ action: string }>>`
+        SELECT "action" FROM "AuditLog" WHERE "tenantId" = ${T}
+      `;
+      expect(auditoria.map((a) => a.action)).toEqual(["assistant.proposal.rejected"]);
+
+      /* E nada foi escrito no mundo: rejeitar é o oposto de executar. */
+      expect(await consultasDoTenant()).toEqual([]);
+    });
+
+    it("rejeitar o que já foi confirmado devolve 409 @spec:AC-5.3.3", async () => {
+      /* A aba que ficou aberta não desfaz o que já virou consulta na agenda. */
+      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(),
+      });
+      expect(proposta.ok).toBe(true);
+      if (!proposta.ok) return;
+      const { propostaId } = proposta.dados as { propostaId: string };
+
+      expect((await confirmAssistantProposal(propostaId)).ok).toBe(true);
+
+      const r = await rejectAssistantProposal(propostaId);
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.status).toBe(409);
+      /* A consulta continua lá — a rejeição tardia não apagou nada. */
+      expect((await consultasDoTenant()).length).toBe(1);
+    });
+
+    it("rejeitar uma proposta VENCIDA devolve 410 @spec:AC-5.1.2", async () => {
+      const { id } = await criarProposta(T, {
+        threadId: THREAD,
+        userId: USUARIO,
+        tool: "agendar_consulta",
+        args: argsDeAgendar(),
+        resumo: "proposta vencida de teste",
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+
+      const r = await rejectAssistantProposal(id);
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.status).toBe(410);
     });
 
     /* ══ AC-5.2.5 — DOIS AuditLog por confirmação ════════════════════════ */
