@@ -1916,8 +1916,8 @@
           "gate": "conserta-design-ruim",
           "relatorio": "docs/gates/assistente-ia-4-conserta-design-ruim.md",
           "quando": "2026-08-22",
-          "veredito": "reprova",
-          "resumo": "2 VERMELHOS na borda inferior do celular. (1) o FAB fica por cima da tab bar em iPhone com home indicator: a barra tem pb-[env(safe-area-inset-bottom)] e o FAB esta em bottom-20=80px, contra 56+34=90px. O teste do AC-4.3.6 usa 56 e ignora o inset. (2) os dois botoes de icone tem 36px e 40px contra o icon:size-11 (44px) do proprio design system. Contraste passa AA em todos os pares. NAO corrigido: a skill exige aprovacao antes."
+          "veredito": "reprovou e foi corrigido",
+          "resumo": "2 VERMELHOS na borda inferior do celular, os dois CORRIGIDOS em 22/08 com aprovacao do dono. (1) o FAB ficava por cima da tab bar em iPhone com home indicator: a barra tem pb-[env(safe-area-inset-bottom)] e o FAB estava em bottom-20=80px, contra 56+34=90px. Painel e botao passaram a somar a MESMA safe area. A trava do AC-4.3.6 foi corrigida junto -- ela comparava contra 56 e por isso aprovava a geometria errada -- e o docblock do componente tambem, porque afirmava a conta errada como se fosse a razao do desenho. (2) os botoes de fechar e enviar tinham 36px e 40px; foram para size-11 (44px), que e o que o Close do packages/ui/dialog.tsx ja usa com estas mesmas classes. Nao troquei pelo <Button> do DS: a variante ghost e text-primary e repintaria o X de verde. Mutacao: desfeitas as duas correcoes, 4 casos morrem. Contraste passa AA em todos os pares. PENDENTE: a conferencia VISUAL a 375px, que e do dono."
         },
         {
           "gate": "acessibilidade",

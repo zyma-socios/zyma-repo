@@ -17,13 +17,22 @@ import { useConversa } from "@/components/assistant/use-conversa";
  *
  * A D122 diz que a maquete "já resolveu meia dúzia de coisas que valem manter",
  * e a SPEC repete: **preserva posição, ARIA e reduced-motion; troca o miolo**.
- * Então continuam idênticos: a posição acima da tab bar no mobile
- * (`bottom-20` do botão e `bottom-36` do painel, contra a barra de `h-14`), o
- * `aria-expanded`, o `role="dialog"` e o respeito a `prefers-reduced-motion`.
+ * Continuam idênticos o `aria-expanded`, o `role="dialog"` e o respeito a
+ * `prefers-reduced-motion`.
+ *
+ * ☠️ **A POSIÇÃO NÃO CONTINUOU IDÊNTICA, e este parágrafo já esteve errado.**
+ *
+ * Ele dizia "`bottom-20` do botão e `bottom-36` do painel, contra a barra de
+ * `h-14`" — e essa conta ignorava que a `MobileTabBar` do `app-shell.tsx` soma
+ * `pb-[env(safe-area-inset-bottom)]` ao `h-14`. Em aparelho com home indicator
+ * a barra ocupa 90px, não 56, e o botão em 80px ficava POR CIMA dela. Os dois
+ * agora somam a MESMA safe area (`calc(Nrem+env(safe-area-inset-bottom))`), e é
+ * isso que os mantém acima da barra em qualquer aparelho.
  *
  * ⚠️ Mexer nesses números é mexer no `AC-4.3.6` — a 375px o painel aberto não
  * pode cobrir a tab bar, e há teste que LÊ as classes deste arquivo e refaz a
- * conta. Não é conferência de olho.
+ * conta. Não é conferência de olho. **A trava foi corrigida junto**: ela
+ * comparava contra 56 e por isso aprovava a geometria errada.
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * ☠️ O FOCO VOLTA PARA O BOTÃO QUE ABRIU (AC-4.3.3 — B36)
@@ -87,7 +96,14 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
             transition={{ duration: 0.2, ease: "easeOut" }}
             role="dialog"
             aria-label="Assistente Zyma IA"
-            className="fixed bottom-36 right-4 z-40 flex max-h-[60dvh] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg lg:bottom-24 lg:right-6"
+            /*
+             * ☠️ O `env(safe-area-inset-bottom)` NÃO É ENFEITE — ver o botão lá
+             * embaixo, que é onde o defeito estava. Aqui ele entra para os dois
+             * subirem JUNTOS: sem isso, num aparelho com home indicator o painel
+             * ficaria 34px mais perto do botão do que no simulador, e a folga de
+             * 8px entre eles viraria sobreposição.
+             */
+            className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] right-4 z-40 flex max-h-[60dvh] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg lg:bottom-24 lg:right-6"
           >
             <header className="flex items-center gap-2 border-b border-border bg-sec-container/40 px-4 py-3">
               <span className="inline-flex size-8 items-center justify-center rounded-full bg-primary text-on-primary">
@@ -102,7 +118,10 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
                 type="button"
                 aria-label="Fechar assistente"
                 onClick={fechar}
-                className="ml-auto inline-flex size-9 items-center justify-center rounded-sm text-muted transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                /* `size-11` = 44px, o mesmo do `Close` do `packages/ui/dialog.tsx`
+                   e do "Fechar busca" do `app-shell.tsx`. Estas classes vieram
+                   de lá e tinham só o tamanho trocado, para 36px. */
+                className="ml-auto inline-flex size-11 items-center justify-center rounded-sm text-muted transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 <X aria-hidden className="size-4" strokeWidth={1.5} />
               </button>
@@ -175,7 +194,9 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
                 type="submit"
                 aria-label="Enviar mensagem"
                 disabled={!rascunho.trim() || estado.enviando}
-                className="inline-flex size-10 shrink-0 items-center justify-center rounded-sm bg-primary text-on-primary transition-[background-color,transform] hover:bg-primary-hover active:scale-95 disabled:opacity-40 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                /* `size-11` = 44px, o mesmo que o `size: icon` do `Button` do
+                   design system define. Era 40px. */
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-sm bg-primary text-on-primary transition-[background-color,transform] hover:bg-primary-hover active:scale-95 disabled:opacity-40 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 <Send aria-hidden className="size-4" strokeWidth={1.5} />
               </button>
@@ -192,7 +213,18 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
         onClick={() => (aberto ? fechar() : setAberto(true))}
         whileHover={reduceMotion ? undefined : { scale: 1.06 }}
         whileTap={reduceMotion ? undefined : { scale: 0.94 }}
-        className="fixed bottom-20 right-4 z-40 inline-flex size-14 items-center justify-center rounded-full bg-primary text-on-primary shadow-lg shadow-primary/25 transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring lg:bottom-6 lg:right-6"
+        /*
+         * ☠️ O `env(safe-area-inset-bottom)` É O CONSERTO, e o defeito era este:
+         * a tab bar do `app-shell.tsx` é `h-14` (56px) MAIS
+         * `pb-[env(safe-area-inset-bottom)]`. Num iPhone com home indicator esse
+         * inset é 34px, então a barra ocupa 90px — e `bottom-20` põe o botão em
+         * 80px. Ele ficava POR CIMA da barra, bem no canto do 5º item da grade.
+         *
+         * ⚠️ Não some no simulador de 375px sem inset, onde 80 > 56 e tudo
+         * parece certo. Só aparece no aparelho — e o gate `conserta-design-ruim`
+         * de 22/08/2026 pegou pela conta, não pela tela.
+         */
+        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex size-14 items-center justify-center rounded-full bg-primary text-on-primary shadow-lg shadow-primary/25 transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring lg:bottom-6 lg:right-6"
       >
         {aberto ? (
           <X aria-hidden className="size-6" strokeWidth={1.5} />

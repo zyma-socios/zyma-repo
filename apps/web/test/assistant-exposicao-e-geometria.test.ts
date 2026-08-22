@@ -17,6 +17,20 @@ const FAB = readFileSync(
   "utf8",
 );
 
+/**
+ * O FAB SEM COMENTÁRIOS — e isto não é higiene, é correção.
+ *
+ * ☠️ Os comentários deste componente CITAM as classes de propósito (`size-11`,
+ * `bottom-20`, `env(safe-area-inset-bottom)`), porque explicam o defeito que
+ * cada uma conserta. Uma varredura sobre o fonte cru conta a menção junto com o
+ * uso: o caso dos 44px achou **quatro** `size-11` onde há dois botões, e uma
+ * asserção de ausência acharia `size-9` num comentário que diz "era 36px".
+ *
+ * É o mesmo tropeço do teste do `markdown.tsx`, que casou com o próprio
+ * docblock dizendo que não existe `dangerouslySetInnerHTML` ali.
+ */
+const FAB_SEM_COMENTARIOS = FAB.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+
 /* ═══════════════════════════════════════════════════════════════════════════
  * AC-4.3.2 — a precedência das duas envs
  * ═══════════════════════════════════════════════════════════════════════════ */
@@ -64,52 +78,98 @@ describe("precedência das envs do assistente (AC-4.3.2, D122)", () => {
  * AC-4.3.6 — a 375px o painel não cobre a tab bar
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** `bottom-36` → 36 × 0,25rem → 144px. A régua do Tailwind, sem adivinhar. */
-function bottomEmPx(classe: string, fonte: string): number {
-  const m = new RegExp(`(?:^|\\s|")${classe}-(\\d+)`).exec(fonte);
-  if (!m) throw new Error(`classe \`${classe}-N\` não encontrada no FAB`);
-  return Number(m[1]) * 4;
+/**
+ * O `bottom` de um elemento fixo, em px, lido do `calc(Nrem + env(...))`.
+ *
+ * ☠️ ESTA FUNÇÃO SUBSTITUI UMA QUE MEDIA MENOS, e a diferença é o defeito que o
+ * gate `conserta-design-ruim` de 22/08/2026 achou.
+ *
+ * A anterior lia `bottom-20` e devolvia 80px, e a comparação era contra uma
+ * `ALTURA_DA_TAB_BAR = 56` derivada do `h-14` dos itens. Só que o container da
+ * barra também tem `pb-[env(safe-area-inset-bottom)]` — três linhas acima, no
+ * mesmo arquivo. Num iPhone com home indicator o inset é 34px, a barra ocupa
+ * **90px**, e o botão em 80px ficava POR CIMA dela.
+ *
+ * O teste passava porque comparava 80 > 56: números certos, barra errada.
+ *
+ * Agora a régua é outra: os dois lados carregam o MESMO inset, então ele se
+ * cancela na comparação — e o que cada caso confere é (a) que o inset está lá e
+ * (b) a parte constante. Um `bottom-20` de volta reprova por (a), que é
+ * justamente o que faltava.
+ */
+function basesEmPx(fonte: string): number[] {
+  const calc = /bottom-\[calc\(([0-9.]+)rem\+env\(safe-area-inset-bottom\)\)\]/g;
+  return [...fonte.matchAll(calc)].map((m) => Number(m[1]) * 16);
 }
 
 describe("geometria mobile: o painel não cobre a tab bar (AC-4.3.6)", () => {
   /**
-   * A `MobileTabBar` do `app-shell.tsx` é `fixed bottom-0` com itens de `h-14`.
-   * 14 × 0,25rem = 3,5rem = 56px.
+   * A `MobileTabBar` do `app-shell.tsx` é `fixed inset-x-0 bottom-0` com itens
+   * de `h-14` (56px) **e** `pb-[env(safe-area-inset-bottom)]` no container.
+   *
+   * ☠️ ERA SÓ 56 AQUI, E ESSE ERA O BURACO. A altura real é `56 + inset`, e num
+   * iPhone com home indicator o inset é 34px — 90px de barra contra um botão em
+   * 80px. Este número não pode ser a altura inteira, porque o inset é do
+   * aparelho e não se conhece em teste; é a PARTE CONSTANTE dela.
    */
-  const ALTURA_DA_TAB_BAR = 56;
+  const PARTE_CONSTANTE_DA_TAB_BAR = 56;
+
+  /*
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ☠️ POR QUE A CONTA É LIDA DO FONTE, E NÃO DE UMA CONSTANTE AO LADO
+   *
+   * Uma constante paralela (`const PAINEL_BOTTOM = 144`) empata com o componente
+   * hoje e diverge no dia em que alguém mexer na classe — e o teste continuaria
+   * verde afirmando uma geometria que o produto não tem mais.
+   *
+   * ⚠️ Conferência VISUAL a 375px continua sendo do dono: o browser desta
+   * máquina não renderiza página autenticada com `loading.tsx`, e a área `(app)`
+   * tem. O que estes casos garantem é a relação numérica — que é justamente a
+   * que se quebra sem ninguém perceber, e que se quebrou.
+   * ═══════════════════════════════════════════════════════════════════════════
+   */
+
+  it("@spec:AC-4.3.6 ☠️ os DOIS elementos fixos somam a safe area, como a tab bar", () => {
+    /*
+     * A asserção que faltava, e é ela que teria pego o defeito. Um `bottom-20`
+     * de volta no botão não casa com a expressão e a lista vem com um item só.
+     */
+    const bases = basesEmPx(FAB_SEM_COMENTARIOS);
+    expect(
+      bases,
+      "painel e botão precisam dos DOIS `calc(Nrem+env(safe-area-inset-bottom))`",
+    ).toHaveLength(2);
+  });
 
   it("@spec:AC-4.3.6 o painel aberto termina ACIMA da tab bar", () => {
-    /*
-     * ═══════════════════════════════════════════════════════════════════════
-     * ☠️ POR QUE A CONTA É LIDA DO FONTE, E NÃO DE UMA CONSTANTE AO LADO
-     *
-     * Uma constante paralela (`const PAINEL_BOTTOM = 144`) empata com o
-     * componente hoje e diverge no dia em que alguém mexer na classe — e o
-     * teste continuaria verde afirmando uma geometria que o produto não tem
-     * mais. Aqui a expressão regular lê a CLASSE QUE O COMPONENTE ENVIA, e a
-     * conta usa a régua do Tailwind (1 unidade = 0,25rem = 4px).
-     *
-     * ⚠️ Conferência VISUAL a 375px continua sendo do dono: o browser desta
-     * máquina não renderiza página autenticada com `loading.tsx`, e a área
-     * `(app)` tem. O que este caso garante é a relação numérica — que é
-     * justamente a que se quebra sem ninguém perceber.
-     * ═══════════════════════════════════════════════════════════════════════
-     */
-    const painel = bottomEmPx("bottom", FAB);
+    const [painel] = basesEmPx(FAB_SEM_COMENTARIOS);
     expect(painel).toBe(144);
-    expect(painel).toBeGreaterThan(ALTURA_DA_TAB_BAR);
+    /* O inset está nos dois lados da comparação e se cancela. */
+    expect(painel).toBeGreaterThan(PARTE_CONSTANTE_DA_TAB_BAR);
   });
 
   it("@spec:AC-4.3.6 e o botão flutuante também fica acima dela", () => {
-    // `bottom-20` = 80px. A barra ocupa 56px; o botão não pode encostar nela.
-    expect(FAB).toContain("bottom-20");
-    expect(80).toBeGreaterThan(ALTURA_DA_TAB_BAR);
+    const [, botao] = basesEmPx(FAB_SEM_COMENTARIOS);
+    expect(botao).toBe(80);
+    expect(botao).toBeGreaterThan(PARTE_CONSTANTE_DA_TAB_BAR);
   });
 
   it("@spec:AC-4.3.6 o painel fica acima do BOTÃO, e não em cima dele", () => {
-    // 144 > 80 + 56 (a altura do próprio FAB, `size-14`): eles não se sobrepõem.
-    expect(144).toBeGreaterThanOrEqual(80 + 56);
+    const [painel, botao] = basesEmPx(FAB_SEM_COMENTARIOS);
+    // 144 ≥ 80 + 56 (a altura do próprio FAB, `size-14`): não se sobrepõem.
+    expect(painel).toBeGreaterThanOrEqual(botao! + 56);
     expect(FAB).toContain("size-14");
+  });
+
+  it("@spec:AC-4.3.6 os alvos de toque do painel têm 44px", () => {
+    /*
+     * `size-11` = 44px, o que o `size: icon` do `Button` do design system já
+     * define e o que o `Close` do `dialog.tsx` usa. Eram 36px (fechar) e 40px
+     * (enviar) — as classes vieram do DS com o tamanho trocado.
+     */
+    expect(FAB_SEM_COMENTARIOS).not.toMatch(/(?:^|\s|")size-9(?:\s|")/);
+    expect(FAB_SEM_COMENTARIOS).not.toMatch(/(?:^|\s|")size-10(?:\s|")/);
+    expect(FAB_SEM_COMENTARIOS.match(/size-11/g) ?? [], "fechar e enviar").toHaveLength(2);
   });
 
   it("@spec:AC-4.3.6 a altura máxima é relativa à viewport (`dvh`), não fixa", () => {

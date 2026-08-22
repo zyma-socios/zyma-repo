@@ -63,18 +63,37 @@ FAB afirma `80 > 56` — verdadeiro, e medindo a **tab bar sem a safe area**, qu
 o mesmo arquivo citado aplica três linhas acima. A constante
 `ALTURA_DA_TAB_BAR = 56` é derivada do `h-14` e ignora o `pb-[env(...)]`.
 
-**Correção:**
+**Correção APLICADA em 22/08/2026:**
 
 ```
 - className="fixed bottom-20 right-4 …"
 + className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 …"
 ```
 
-E o mesmo no painel (`bottom-36` → `calc(9rem+env(safe-area-inset-bottom))`),
-para os dois manterem a relação um com o outro em qualquer aparelho.
+E o mesmo no painel (`bottom-36` → `calc(9rem+env(safe-area-inset-bottom))`):
+os dois somam a **mesma** safe area, então a folga de 8px entre eles é a mesma
+em qualquer aparelho.
 
-⚠️ **E o teste precisa mudar junto**, senão continua verde sobre a geometria
-errada: a altura da barra a comparar é `56 + inset`, não 56.
+☠️ **O teste mudou junto, e essa é a metade que importa.** A `bottomEmPx`
+antiga lia `bottom-20` e comparava contra uma `ALTURA_DA_TAB_BAR = 56` —
+números certos, barra errada. Agora:
+
+- `basesEmPx` só reconhece `bottom-[calc(Nrem+env(safe-area-inset-bottom))]`, e
+  um caso novo exige **duas** ocorrências. Um `bottom-20` de volta devolve uma
+  lista de um item e reprova;
+- a constante virou `PARTE_CONSTANTE_DA_TAB_BAR = 56`, com o nome dizendo que
+  não é a altura inteira — o inset está nos dois lados da comparação e se
+  cancela;
+- entrou um caso para os 44px de alvo de toque.
+
+**Mutação, para provar que as travas novas mordem**: desfeitas as duas
+correções no componente, **4 casos morrem**, cada um nomeando o que sumiu
+(`expected [ 144 ] to have a length of 2`, `expected undefined to be 80`).
+
+⚠️ E o **docblock do componente foi corrigido junto**: ele afirmava
+*"`bottom-20` do botão e `bottom-36` do painel, contra a barra de `h-14`"* —
+literalmente a conta errada que produziu o defeito, escrita como se fosse a
+razão do desenho.
 
 ### 🔴 2 — os dois botões de ícone são menores que o do próprio design system
 
@@ -93,9 +112,23 @@ arquivo importa `Textarea` de `@repo/ui` — mas não o `Button`, cuja variante
 resolveu isso e os dois call-sites não usaram. E o botão de fechar é o réu
 clássico das interfaces geradas por IA.
 
-**Correção**: trocar por `<Button variant="ghost" size="icon">` do
-`@repo/ui/button`, que já traz 44px, o `focus-visible:ring` e o estado de
-hover — os três reescritos à mão hoje.
+**Correção APLICADA em 22/08/2026 — e não foi a que este parágrafo sugeria.**
+
+A sugestão original era trocar pelo `<Button variant="ghost" size="icon">`. Ao
+aplicar, apareceu o dado que muda a decisão: `ghost` é `text-primary`, e o
+botão de fechar é `text-muted` — a troca repintaria o X de **verde**, uma
+mudança visual que ninguém pediu no meio de um conserto de gate.
+
+E há um padrão melhor, que já é do repositório: o `Close` do
+`packages/ui/dialog.tsx` e o "Fechar busca" do `app-shell.tsx` usam
+**exatamente estas classes**, com `size-11`. As do assistente vieram de lá com
+o tamanho trocado. Então a correção é a de uma unidade:
+
+- fechar: `size-9` → **`size-11`** (44px)
+- enviar: `size-10` → **`size-11`** (44px)
+
+Zero mudança de cor, de hover ou de comportamento — só o alvo, que era o
+defeito medido.
 
 ⚠️ **Nota de justiça sobre a régua**: sob **WCAG 2.1 AA**, que é o alvo
 declarado do projeto, não há critério de tamanho mínimo de alvo (o 2.5.5 é AAA;
@@ -171,10 +204,15 @@ grande.
 
 ## Veredito
 
-**🔴 REPROVA por 2 falhas**, ambas na borda inferior do celular e ambas com
-correção de uma linha.
+**🔴 REPROVOU por 2 falhas** na borda inferior do celular — **as duas
+corrigidas em 22/08/2026, com aprovação do dono**, junto do ajuste da trava do
+AC-4.3.6 e do docblock que afirmava a geometria errada.
 
-⚠️ **Nenhuma foi aplicada.** A regra desta skill é explícita: correção só depois
-da aprovação do relatório. E a 🔴 1 exige mudar o teste do AC-4.3.6 junto —
-consertar só o componente deixaria a trava verde afirmando a geometria antiga,
-que é o pior estado dos dois.
+`web` 756 · `tsc` limpo · mutação mata 4 casos.
+
+⚠️ **O que continua pendente é a conferência VISUAL a 375px**, que segue sendo
+do dono: esta máquina não renderiza página autenticada com `loading.tsx`. O que
+está garantido é a relação numérica, e agora ela inclui a safe area.
+
+⚠️ O 🟡 3 (aviso de retenção em 11px) e os dois 🔵 **não foram tocados** — não
+estavam no pedido.
