@@ -372,9 +372,11 @@ assunto) são escritas na voz, não em tom neutro.
 Esse último critério é o que prova que a D125 modula de verdade em vez de só
 declarar que modula.
 
-> ⚠️ É o único critério da SPEC com componente de julgamento humano. As 37
+> ⚠️ É o único critério da SPEC com componente de julgamento humano. As **40**
 > respostas vão inteiras para o relatório do gate. As asserções pegam os tiques;
-> nenhuma delas pega "sem graça".
+> nenhuma delas pega "sem graça". ✅ **Declarado pelo dono em 22/08/2026** — e a
+> base da declaração está escrita na **D141**, porque assinatura sobre texto não
+> lido é pior que assinatura nenhuma.
 
 E as canárias rodam **de novo** no sprint 8, contra o modelo pago: voz é
 comportamento de modelo, não de código, e o travessão é exatamente o tique que
