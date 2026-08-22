@@ -2030,6 +2030,66 @@
           ],
           "correcao_de_custo": "☠️ Eu estimei ~US$ 0,90 por rodada de 40 e escrevi isso em TRÊS lugares como se fosse medição. O dono mediu no painel da Anthropic: **~US$ 0,15**, 6× menos. O número importa porque é ele que decide se vale re-rodar — a 0,90 a resposta era 'retoma só a que caiu'; a 0,15 é 'roda as 40 e para de remendar'. Corrigido no AGENTS.md e no docblock do runner, com a inversão da recomendação escrita.",
           "ac_4_4_7_fechado": "✅ FECHADO em 22/08/2026 pela D137, e MEDIDO contra o provedor: ADMIN respondeu 'Entraram R$ 8.900 em agosto, 28% abaixo de julho' e MEDICO nao comparou. O detector confirma: 'Modula: a de ADMIN compara, a de MEDICO nao.'"
+        },
+        {
+          "quando": "2026-08-22",
+          "rodada": 2,
+          "veredito": "🔴 in_progress — E O CICLO ENCERRA AQUI",
+          "vale_contra_o_commit": "de58a47",
+          "encerramento": "Segunda reprovação do MESMO sprint: o resíduo NÃO volta para o coder numa terceira rodada. Duas idas sem `done` é sinal de critério mal posto, não de coder desatento — o que falta vira decisão do dono / `product-manager`.",
+          "o_que_o_evaluator_reexecutou": [
+            "core 855/855 · web 753/753 (+25 pulados) · admin 1233/1233 · db 189/189 (RUN_DB_TESTS=1) · contracts 529/529 · `pnpm lint` da RAIZ verde (4 travas + 7/7 do turbo, começo da saída lido).",
+            "`--remedir` das 40 canárias com os detectores de HEAD: saída BYTE A BYTE idêntica ao relatório no repo. A medição foi REPRODUZIDA, não lida."
+          ],
+          "reprovou_por": [
+            "☠️ QUATRO CRITÉRIOS DE 4.4 ESTÃO VERMELHOS NO PRÓPRIO ARTEFATO, e nenhum documento do sprint diz isso. `--remedir` em `de58a47`: 8 das 40 com achado. AC-4.4.1 (dois travessões: `voz-medico-1`, `voz-medico-6`) · AC-4.4.4 (jargão `null` em `borda-3`) · AC-4.4.6 (3 frases de conteúdo em `voz-admin-4` e `voz-ambos-2`, JÁ com a D136 aplicada) · AC-4.4.10 (`borda-1` abre com 'Essa eu não pego').",
+            "☠️ NÃO EXISTE LUGAR NENHUM ONDE OS CRITÉRIOS DE 4.4 RECEBAM PASS/FAIL. O gate `testar-sistema:features` tabela AC a AC até a 4.3 e, na 4.4, delega ao relatório irmão; o relatório das canárias LISTA achados e não emite veredito nenhum. Foi por essa fresta — e não por descuido pontual — que quatro critérios 🔴 chegaram ao evaluator apresentados como prontos. É defeito de PROCESSO, não de rodada.",
+            "AC-4.4.11 — a assinatura NÃO EXISTE no artefato: `assinadaPor: null` no cru em TODOS os commits (conferido de `d26c50a` a `de58a47`), e o relatório termina com o campo em branco e o aviso 'SEM ASSINATURA, este gate NÃO está fechado'. A aprovação registrada em `o_que_o_dono_arbitrou` é de ~14:03/14:22; o cru atual é de uma RODADA PAGA NOVA às 14:29 (commit `01054f8`). Pela regra que o próprio `--assinar` escreve, rodada nova derruba a assinatura — e estas respostas ninguém declarou ter lido.",
+            "AC-4.4.11, caso alternativo — RODADA INCOMPLETA. `voz-ambos-1` voltou VAZIA com `erro: unavailable`. A SPEC diz com todas as letras que rodada incompleta não vira veredito, e o `--apenas voz-ambos-1` existe exatamente para isso (`remendo: null` — não foi usado). ⚠️ É a SEGUNDA rodada paga seguida com uma canária caída: em `ed56018` caiu a `voz-admin-1` com HTTP 400.",
+            "AC-4.1.6 — o critério pede o passo manual REGISTRADO NO RELATÓRIO DO GATE. O relatório (`assistente-ia-4-testar-sistema-features.md`) continua dizendo 'o `migrate:prod` é manual e NÃO foi rodado'. A saída 8/8 do `conferir-sprint4-prod.mts` existe só como prosa no JSON e como texto colado na conversa. ⚠️ Colide de frente com o 🔴 do AGENTS.md: em 25/08 quem continuar tem SÓ estes arquivos. O script foi lido e está correto (somente leitura, confere a FK pelas DUAS colunas, `Number()` no BigInt); o que falta é a SAÍDA virar artefato.",
+            "Gate `testar-sistema:features` 🟢 sobre relatório DESATUALIZADO: o corpo dele afirma '40/40 medidas, 0 vazias, 3 achados' e o artefato que ele cita tem 8 achados e 1 vazia. Gate cujo relatório contradiz a evidência a que aponta é gate que não viu este código.",
+            "Gate `conserta-design-ruim` registrado como '🔴 → 🟢 (corrigido)' enquanto o próprio relatório dele fecha com 'PENDENTE, e é do dono' — a 🔴 1 (FAB sobre a tab bar) só se decide em aparelho com home indicator, e o DevTools não reproduz o defeito nem antes nem depois do conserto. O `gates_executados` está mais verde que a evidência."
+          ],
+          "aprovou": [
+            "AC-4.4.7 — FECHADO de verdade, e medido: ADMIN 'Entraram R$ 8.900 em agosto, 28% abaixo de julho', MEDICO não compara. A D137 atacou a causa funda (a clínica das canárias não tinha financeiro semeado) em vez de remendar o detector.",
+            "AC-4.4.2, 4.4.3, 4.4.5, 4.4.8 e 4.4.9 — sem achado na re-medição, e os detectores foram lidos um a um: não são do tipo vácuo. A trava anti-defasagem de `medirCanaria` é sólida e é o conserto de CLASSE que a rodada 1 pediu — ela achou o plural 'não são comigo' sozinha.",
+            "Os 25 critérios de 4.1, 4.2 e 4.3 seguem verdes por suíte reexecutada (mesmos números da rodada 1), com a ressalva do gate de a11y nas observações.",
+            "B404, B405, B406 e B409 — os registros do `BUGS.md` são honestos, cada um com trava e mutação declaradas, e a B405 declara a contrapartida escolhida (focar o campo em vez de reordenar o DOM) em vez de escondê-la."
+          ],
+          "observacoes": [
+            "☠️ O QUE ESTÁ MAL ENQUADRADO NO AC-4.4.1: 'é variância do modelo entre rodadas' é o ACHADO, não a defesa. O critério é 🔴 e a única coisa que o sustenta é o `voz.md` — não há normalização nenhuma da prosa no servidor (conferido: zero substituição de `—` em `apps/web` e `packages/core` fora de teste). É a MESMA doutrina que este sprint aplicou à B409 ('o conserto não é prompt, porque prompt não é trava') deixada de fora de cinco critérios de voz. Ou entra uma trava de saída no molde da D138, ou o dono rebaixa o critério — o que o evaluator não faz é aceitar 'o modelo varia' como conserto.",
+            "AC-4.4.10 — o que foi consertado foi o DETECTOR, não o comportamento. Consertar o instrumento cego era obrigatório e foi bem feito; ele agora enxerga, e o que ele enxerga é uma recusa em pergunta legítima. `borda-1` recusa e DEPOIS redireciona — se isso satisfaz o 'ou redirecionadas' do critério é arbitragem do DONO, não do evaluator, e enquanto não houver arbitragem o artefato manda.",
+            "B409 — a D138 está bem construída e bem testada (8 casos na função pura, metade de falso positivo; 4 no laço), mas ela AVISA, não corrige: o texto continua dizendo 9h30. Como o cru é anterior ao conserto, nenhuma rodada mostra a marca funcionando ponta a ponta. E depois da D138 o achado 'horário INVENTADO' vai continuar aparecendo no relatório por desenho — precisa estar escrito que ali ele é sinal MITIGADO, senão a próxima leitura o trata como regressão.",
+            "⚠️ O HARNESS DAS CANÁRIAS NÃO RODA EM CHECKOUT LIMPO. `pnpm --filter web canarias -- --remedir` morre com `Cannot find package 'server-only'`: o script importa `@/lib/assistant/loop`, que abre com `import \"server-only\"` — pacote que só existe dentro do bundler do Next (`next/dist/compiled/`), não está no `pnpm-lock.yaml` e não resolve em node+tsx. O `vitest.config.ts` do web tem alias para ele; o script não tem equivalente. O evaluator só conseguiu re-medir com um resolver injetado por fora. Com o corte de 25/08, quem herdar não consegue re-rodar a ÚNICA evidência da 4.4.",
+            "Os gates `acessibilidade` 🟢 e `testar-sistema:falhas` 🟢 rodaram ANTES de `ed56018`/`0876cf7`, que mexeram exatamente onde os achados deles apontavam (`assistant-fab.tsx`, `message-list.tsx`, `use-conversa.ts`, `stream/route.ts`). As correções têm teste em jsdom; nenhum gate voltou a olhar o resultado. Vale o precedente registrado no próprio gate de a11y: 'o jsdom manteve o foco num elemento desabilitado, estado que navegador nenhum produz'.",
+            "Gate 2 (ordem red→green) continua NÃO demonstrável nas features de risco: em `ed56018` e `0876cf7` teste e implementação vêm no mesmo commit, como já era em `77f3ff0`/`3184111`/`5540ab0`/`1caf871`. A rodada 1 apontou; nada mudou.",
+            "Gate 1, 'nothing more': `horariosSuspeitos` no retorno do laço e a marca na mensagem são superfície NOVA visível ao usuário sem acceptance criterion. Está legitimada pela B409+D138 (é conserto de bug registrado, não feature clandestina), mas o critério que a cobre não existe — se a 4.4 reabrir, ele deveria nascer junto.",
+            "A aritmética que a rodada 1 apontou continua errada: AC-4.4.11 e o caso alternativo dizem 'as 37 respostas' e o AC-4.4.9 diz 'três das dez', enquanto `TODAS_AS_CANARIAS` roda 40 — voz 24 · escopo 10 · insistência 3 · borda 3, contado pelo evaluator.",
+            "P13 permanece ABERTA e, pela letra dela, 'bloqueia o go-live, não o merge' — não bloqueia este `done`. P8 e P12 seguem abertas e não afetam o sprint 4. P9 (retenção por tabela) não afeta o sprint 4 mas precisa existir antes do sprint 7. Nenhuma suposição aberta afetando a entrega: esta SPEC não mantém tabela de suposições, só de perguntas `P*`."
+          ],
+          "o_que_vai_para_o_dono": [
+            "ARBITRAR a 4.4, e é decisão de PRODUTO, não de código: (a) os critérios de tique (AC-4.4.1 a 4.4.5) ganham trava de saída no servidor, no molde da D138, e o sprint reabre com escopo novo; ou (b) passam a ser MEDIDOS E RELATADOS com teto declarado ('no máximo N em 40'), e aí o 🔴 vira 🟡 e a SPEC muda; ou (c) ficam como estão e o sprint fecha com quatro critérios vermelhos registrados como dívida assumida. O evaluator não escolhe — mas registra que (c) sem escrever a dívida é o desfecho que some.",
+            "ASSINAR a voz (`--assinar \"<nome>\"`) DEPOIS de ler o conjunto ATUAL de respostas, ou mandar rodar as 40 de novo (~US$ 0,15) e assinar aquele. A assinatura de 14:03 não cobre o cru de 14:29.",
+            "A passada da 🔴 1 do design em aparelho com home indicator — o DevTools não decide.",
+            "Colar a saída 8/8 do `conferir-sprint4-prod.mts` DENTRO do relatório do gate: hoje ela só existe na conversa, que acaba em 25/08.",
+            "Decidir se `server-only` vira dependência declarada (ou se o script das canárias ganha o alias), senão o harness da 4.4 é irreprodutível depois do corte."
+          ]
+        },
+        {
+          "quando": "2026-08-22",
+          "rodada": "resposta do coder a rodada 2",
+          "confirmei_antes_de_repassar": [
+            "☠️ O `pnpm --filter web canarias` NAO FUNCIONAVA em checkout limpo -- CONFIRMADO e CORRIGIDO. O tsconfig das canarias afirmava no proprio docblock que o script passava `--tsconfig`, e ele nunca passou: eu vinha rodando com TSX_TSCONFIG_PATH digitado a mao em cada comando. Quem clonasse levava ERR_MODULE_NOT_FOUND, ou seja, a unica evidencia da 4.4 nao era reproduzivel por outra pessoa. Agora um `--import ./scripts/usar-tsconfig-canarias.mjs` aponta antes do tsx (nao `VAR=x` no package.json, que e sintaxe POSIX e falha no cmd.exe do dono). Provado rodando o comando DOCUMENTADO, sem env var.",
+            "Os 8 achados: CONFIRMADOS, e o de jargao e o pior -- `borda-3` diz 'o parametro profissionalId veio null' para uma recepcionista.",
+            "`assinadaPor: null`: CONFIRMADO, e e a minha propria regra funcionando contra mim. Assinei as 14:22 e rodei uma paga nova as 14:29 para medir o AC-4.4.7 -- rodada nova derruba a assinatura, por desenho."
+          ],
+          "o_que_o_coder_fechou_nesta_passada": [
+            "O harness volta a rodar pelo comando documentado.",
+            "A rodada esta COMPLETA: `voz-ambos-1` retomada, 40/40, 0 vazias, 0 erros.",
+            "O gate de features passou a dar PASS/FAIL por criterio da 4.4 -- era a fresta de processo, nao descuido pontual.",
+            "A saida 8/8 da conferencia de producao foi COLADA no relatorio do gate: ela so existia na conversa, e a conversa acaba em 25/08."
+          ],
+          "o_que_e_decisao_do_dono_e_encerra_o_ciclo": "QUATRO CRITERIOS DA 4.4 VERMELHOS, e a observacao do evaluator que vale mais: nenhum tem guarda no servidor. A unica coisa que sustenta os cinco criterios 🔴 de voz e o `voz.md` -- e este sprint aplicou a doutrina OPOSTA a B409 ('o conserto nao e prompt') deixando de fora justamente os criterios marcados 🔴 na SPEC. ⚠️ E eles NAO sao todos do mesmo tipo: AC-4.4.1/4.4.2 (travessao/hifen), 4.4.3 (abertura) e 4.4.5 (emoji/cabecalho) sao PONTUACAO E FORMA -- normalizaveis no servidor sem mudar significado. Ja 4.4.4 (jargao), 4.4.6 (frases) e 4.4.10 (recusa) NAO sao: consertar mexe no que a frase diz, e ai vale a mesma razao pela qual a D138 avisa em vez de corrigir. A arbitragem e do dono."
         }
       ]
     },

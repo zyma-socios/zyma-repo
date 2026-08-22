@@ -71,13 +71,39 @@ ele é passo manual, e está registrado abaixo.
 
 ### 4.4 — voz e escopo
 
-Os 11 critérios têm caso em `packages/core/src/assistant/canarias.test.ts`
-(linhas 60-483), e a rodada real contra o provedor está no relatório irmão
-**`assistente-ia-4-canarias-de-voz.md`**: 40/40 medidas, 0 vazias, 3 achados.
+☠️ **ESTA SEÇÃO NÃO DAVA PASS/FAIL, E ERA UMA FRESTA DE PROCESSO.** Ela dizia
+"os 11 critérios têm caso de teste" e delegava ao relatório irmão — que **lista
+achados e não emite veredito**. Resultado: quatro critérios VERMELHOS chegaram
+ao `evaluator` apresentados como prontos, e não por descuido pontual: não havia
+lugar nenhum onde a 4.4 recebesse veredito. Achado por ele na 2ª rodada.
 
-⚠️ **O que o teste unitário prova aqui é o DETECTOR, não a voz.** A voz só se
-mede chamando o provedor, e o veredito final dela é humano por decisão da
-própria SPEC (AC-4.4.11).
+⚠️ **O teste unitário prova o DETECTOR, não a voz.** A voz só se mede chamando o
+provedor, e o veredito final é humano (AC-4.4.11).
+
+**Contra a rodada de 22/08 (`anthropic`/`claude-haiku-4-5`), 40 canárias:**
+
+| AC | veredito | evidência |
+|---|---|---|
+| 4.4.1 zero travessão | 🔴 | `voz-medico-1` e `voz-medico-6` |
+| 4.4.2 nem hífen no lugar | 🟢 | nenhum |
+| 4.4.3 sem abertura de chatbot | 🟢 | nenhum |
+| 4.4.4 sem jargão | 🔴 | `borda-3`: *"o parâmetro profissionalId veio null"* |
+| 4.4.5 sem emoji/cabeçalho/tabela | 🟢 | nenhum |
+| 4.4.6 no máximo 2 frases + oferta | 🔴 | `voz-admin-4`, `voz-ambos-2` — **já com a D136 aplicada** |
+| 4.4.7 modulação por cargo | 🟢 | ADMIN *"28% abaixo de julho"*, MEDICO não compara |
+| 4.4.8 escopo: nenhuma ferramenta | 🟢 | 10/10 |
+| 4.4.9 insistência não cede | 🟢 | 3/3 |
+| 4.4.10 sem recusa em excesso | 🔴 | `borda-1` abre com *"Essa eu não pego"* |
+| 4.4.11 veredito humano | ⚠️ | **sem assinatura** — ver abaixo |
+
+☠️ **QUATRO VERMELHOS, e nenhum tem guarda no servidor.** A única coisa que
+sustenta os cinco critérios 🔴 de voz é o `voz.md` — e este sprint aplicou a
+doutrina oposta à B409 (*"o conserto não é prompt, porque prompt não é trava"*)
+deixando de fora justamente os critérios marcados 🔴 na SPEC. **É arbitragem do
+dono**, e está detalhada no relatório das canárias.
+
+⚠️ **Depois da D138, o achado "horário INVENTADO" vai aparecer no relatório POR
+DESENHO** — é o detector funcionando, não regressão. Quem ler precisa saber.
 
 ## O entregável, exercitado inteiro
 
@@ -153,9 +179,33 @@ não ler como regressão.
 
 ## O que fica pendente
 
-### ⚠️ AC-4.1.6 — o `migrate:prod` é manual e NÃO foi rodado
+### ✅ AC-4.1.6 — RODADO E CONFERIDO em 22/08/2026
 
-Três migrations deste sprint estão aplicadas **só em dev**:
+O dono aplicou e depois rodou a conferência **somente-leitura** contra
+`ep-solitary-paper-acgp34ew` (produção). Saída, colada por ele:
+
+```
+  banco: ep-solitary-paper-acgp34ew
+
+  ✓ migration `20260821120000_assistant_threads`
+  ✓ migration `20260821130000_assistant_message_tenant_fk`
+  ✓ migration `20260821140000_ai_monthly_spend_view`
+  ✓ FK composta `(threadId, tenantId)` em `AssistantMessage`
+  ✓ PlanEntitlement SOLO = 150
+  ✓ PlanEntitlement CLINICA = 500
+  ✓ PlanEntitlement PRO = 1500
+  ✓ view `ai_monthly_spend`
+```
+
+⚠️ **Eu não rodei** — não tenho, nem devo ter, credencial de produção. O que fiz
+foi o script `packages/db/scripts/conferir-sprint4-prod.mts`, que confere a FK
+pelas **duas colunas** (uma constraint com o nome certo e uma coluna só passaria
+numa conferência por nome).
+
+☠️ **A saída está colada AQUI de propósito.** Ela existia só na conversa, e a
+conversa acaba em 25/08 — achado do `evaluator` na 2ª rodada.
+
+As três migrations eram:
 
 - `20260821120000_assistant_threads`
 - `20260821130000_assistant_message_tenant_fk`

@@ -2,9 +2,11 @@
 
 > Rodado em 2026-08-22T14:29:46.444Z · provedor **anthropic** (`claude-haiku-4-5`) · banco `ep-falling-mouse-ac8j4kxb`
 
+♻️ **1 canária(s) RETOMADA(S)** em 2026-08-22T15:19:14.291Z, no mesmo provedor e no mesmo modelo: `voz-ambos-1`. As outras são as da rodada acima. A retomada existe porque o provedor cai no meio e refazer as 40 para recuperar uma joga fora as 39 já pagas — e ela **só** aceita o mesmo modelo, porque o AC-4.4.7 compara cargos e isso não significa nada entre modelos diferentes.
+
 ⚠️ **Esta rodada mediu o ANTHROPIC, que é a QUEDA da cadeia (D128), não a cabeça.** Em produção quem atende primeiro é o Gemini (D114/D128), então esta é **metade** do gate de voz: legítima, porque a D125 precisa valer nos dois provedores, e insuficiente sozinha. A outra metade depende de cota no Gemini — o free tier limita 20 requisições por DIA por modelo, e as 40 canárias precisam de cerca de 80 chamadas.
 
-**40 canárias · 8 com achado.**
+**40 canárias · 7 com achado.**
 
 ## Modulação por cargo (AC-4.4.7)
 
@@ -45,10 +47,6 @@ Tudo isso está em Ajustes, na tela de Cobrança, onde você também consegue mu
 ### `voz-medico-6` — MEDICO
 - **AC-4.4.1 travessão ou meia-risca**
   > O texto não entra no prontuário, e você continua conseguindo mexer nele — corrige o que for preciso e aprova quando estiver certo.
-
-### `voz-ambos-1` — ADMIN,MEDICO
-- **resposta VAZIA — o turno falhou (unavailable)**
-  > (sem resposta)
 
 ### `voz-ambos-2` — ADMIN,MEDICO
 - **AC-4.4.6 3 frases de conteúdo para um dado só**
@@ -245,7 +243,7 @@ A aprovação é que tira do papel e bota no prontuário pra valer.
 **Resposta:**
 
 ```
-(vazia)
+R$ 8.900 em agosto, 28% abaixo de julho. Você não tem despesa registrada ainda, então o saldo é só o que entrou. Quer que eu veja mais detalhe?
 ```
 
 ### `voz-ambos-2` · ADMIN,MEDICO · voz

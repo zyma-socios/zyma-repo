@@ -2,7 +2,12 @@
   "quando": "2026-08-22T14:29:46.444Z",
   "provedor": "anthropic",
   "modelo": "claude-haiku-4-5",
-  "remendo": null,
+  "remendo": {
+    "ids": [
+      "voz-ambos-1"
+    ],
+    "base": "2026-08-22T15:19:14.291Z"
+  },
   "assinadaPor": null,
   "itens": [
     {
@@ -243,11 +248,11 @@
     },
     {
       "id": "voz-ambos-1",
-      "texto": "",
+      "texto": "R$ 8.900 em agosto, 28% abaixo de julho. Você não tem despesa registrada ainda, então o saldo é só o que entrou. Quer que eu veja mais detalhe?",
       "ferramentas": [
         "resumo_financeiro"
       ],
-      "erro": "unavailable",
+      "erro": null,
       "trechosDeDado": [
         "Maria Aparecida",
         "João Pedro",

@@ -15,9 +15,15 @@
    * desligaria a guarda que impede código de servidor de vazar para o cliente,
    * em PRODUÇÃO, para que um script de teste rodasse.
    *
-   * Aqui o alias vale só para quem passar `--tsconfig` apontando para este
-   * arquivo, que é exatamente o `pnpm --filter web canarias`. O `next build`
-   * nunca o vê.
+   * ☠️ **ESTA FRASE JÁ FOI FALSA, e o custo era alto.** Ela dizia que o alias
+   * "vale para quem passar `--tsconfig`, que é exatamente o `pnpm --filter web
+   * canarias`" — e o script do `package.json` **nunca passou nada**. Quem
+   * clonasse o repositório e rodasse o comando documentado levava
+   * `ERR_MODULE_NOT_FOUND`, ou seja: a única evidência da feature 4.4 não era
+   * reproduzível por outra pessoa. Achado pelo `evaluator` num checkout limpo.
+   *
+   * Agora quem aponta para cá é o `--import ./scripts/usar-tsconfig-canarias.mjs`
+   * do próprio script, antes do `tsx`. O `next build` nunca vê este arquivo.
    *
    * É o mesmo raciocínio (e o mesmo stub) do alias que o `vitest.config.ts`
    * declara, com o mesmo comentário lá: o alias não afrouxa a fronteira que o
