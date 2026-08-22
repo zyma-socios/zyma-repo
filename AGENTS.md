@@ -95,11 +95,10 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 21/08/2026 ao fim do **sprint 3 da `SPEC-ASSISTENTE-IA`**, que
-> foi a `review` com os três gates verdes. **Cortada aqui a história das duas
-> rodadas da leva de bugs de 21/08**, como a versão anterior desta seção mandava
-> cortar: ela mora nas SPECs e no `BUGS.md`. O instantâneo caiu de **138** para
-> ~60 linhas.
+> Substituído em 22/08/2026 ao fim do **sprint 4 da `SPEC-ASSISTENTE-IA`**, que
+> foi a `review` com os cinco gates rodados. **Cortada aqui a narrativa do
+> sprint 3** (a campanha de mutação, os três 🟡 que nasceram e morreram nos
+> gates): ela mora em `docs/gates/assistente-ia-3-*` e no `BUGS.md`.
 
 - 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
   depois disso não terá nem ele ao lado nem o histórico de conversa — **só estes
@@ -108,68 +107,90 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- ✅ **SPRINT 3 DO ASSISTENTE EM `review`**, na branch local
-  **`feat/assistente-ia-s3-conhecimento-voz-ferramentas`** (6 commits sobre
-  `dev`=`11471e9`, **nada empurrado**). Entregou: o pacote de conhecimento com
-  25 fatias `.md` compiladas num módulo TS (D106), a voz da D125 com os quatro
-  registros de cargo, o registry com os 10 executores de leitura sob gate duplo
-  (D102), o registro fechado de superfícies (D108) e o **contador de perdas**.
-  Os três gates são 🟢 contra o commit **`6dafa9c`**; os relatórios estão em
-  `docs/gates/assistente-ia-3-*`. **Falta o `evaluator`.**
-- ☠️ **A CAMPANHA DE MUTAÇÃO É A PARTE QUE VALE LER**: 17 mutações, 17 mortas ao
-  fim, mas **TRÊS sobreviveram na primeira rodada** — e as três eram travas que o
-  CÓDIGO tinha e o TESTE não cobrava. (1) As três perguntas do teste de "lista
-  vazia" não tinham sobreposição NENHUMA com o corpus, então passavam sem
-  exercitar o filtro que o docblock alegava estar sendo testado. (2) **Comparar
-  duas chamadas seguidas não prova invariância quando a variação é rápida**:
-  `PREFIXO_CONGELADO + Date.now()` devolve a mesma coisa dentro do mesmo
-  milissegundo, e o teste do prefixo congelado passava **verde com o cache já
-  morto**. O que segura agora é a **aridade da função** e um relógio dublado.
-- ⚠️ **Três achados 🟡 nasceram nos gates e morreram neles** (sem ID no
-  `BUGS.md`, pela regra): a exceção da leitura **atravessava** o executor e
-  derrubaria a conversa · `periodo: "2026-13"` era aceito e **rolava para
-  janeiro de 2027** · o erro da ferramenta ia para o log **sem scrubbing de
-  PHI**. Os dois últimos são reincidência de família conhecida (B381 e B373), e o
-  primeiro tinha um sinal no próprio código que ninguém leu: o `reason: "failed"`
-  estava declarado e **inalcançável**.
-- ⚠️ **O que ficou ABERTO do sprint 3, e está na SPEC em `gaps_conhecidos`**: a
-  busca lexical devolve fatia para conversa fiada ("me conta uma piada" → 3
-  fatias), e está **medido** que um piso de score não separa as classes (legítima
-  mínima 2,48 < ruim máxima 4,06). Não bloqueia — a defesa é a D127 no prefixo e
-  a fatia de recusa. **Reexercitar no sprint 4.**
-- 🙋 **UMA PERGUNTA NOVA PARA O DONO, e ela bloqueia o GO-LIVE do assistente**
-  (`P13` na SPEC): **nome de paciente vai para o provedor de LLM** e nenhuma
-  decisão nomeia essa fronteira. A D103 cuidou do CONTEÚDO clínico e está
-  provada; nome de pessoa atendida numa clínica é dado pessoal em contexto de
-  saúde. O contrato com o provedor cobre isso, e o aviso ao titular menciona?
+- ✅ **SPRINT 4 DO ASSISTENTE EM `review`**, na branch local
+  **`feat/assistente-ia-s4-chat-de-verdade`**, **nada empurrado**. Entregou o
+  chat de verdade: as tabelas da conversa com RLS e **FK composta** (a checagem
+  de integridade do Postgres não passa por RLS), a franquia própria do
+  assistente das quatro derivações até o débito em transação, a purga de 30 dias
+  (D115), o laço de tool-use com teto de 6 passos (D120), a porta SSE com a
+  ordem dos gates como critério, o markdown restrito que **nunca produz HTML**,
+  o FAB deixando de ser maquete, e as **40 canárias de voz e escopo** contra o
+  provedor.
+- ✅ **OS CINCO GATES RODARAM** (`docs/gates/assistente-ia-4-*`): features 🟢,
+  segurança full 🟢 (nenhum 🔴), falhas 🟢, acessibilidade 🟢 (WCAG 2.1 AA
+  limpo) e `conserta-design-ruim` **🔴 → corrigido** no mesmo dia com aprovação
+  do dono. **Falta o `evaluator`.**
+  ⛔ **Os relatórios são `assistente-ia-4-*`, NUNCA `4-*`** — os cinco nomes
+  colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
+- ☠️ **O ACHADO QUE VALE LER É A B402** (corrigida, D134): a assistente
+  anunciava a hora **em UTC**, +3h em tudo — consulta, ficha, conta a vencer,
+  caixa de entrada. A camada convertia a JANELA do dia e entregava o INSTANTE
+  cru; o envelope mandava o relógio local sem marca de fuso. **Dois relógios no
+  mesmo prompt e nenhuma ponte.** Passou por 40 canárias, dois testes de banco e
+  cinco gates porque todos conferem que a resposta CITA a agenda, nunca que a
+  hora citada é a da clínica — e **as fixtures foram escritas em UTC**. Quem
+  pegou foi o `check-fuso.mjs`, que estava vermelho e invisível.
+- ⚠️ **`pnpm lint` da raiz ≠ `turbo run lint`.** A raiz roda **quatro travas
+  próprias ANTES** do turbo, encadeadas por `&&`: se uma reprova, o turbo **nem
+  roda** e nenhum "7/7" aparece. Eu reportei "7/7 verde" durante este sprint com
+  o número do turbo enquanto o `check-fuso` estava vermelho havia commits. Para
+  afirmar que o lint passou, rode `pnpm lint` da raiz e **leia o começo da
+  saída** — `tail` corta justamente as travas.
+- ⚠️ **SEIS BUGS NOVOS, todos 🟡, todos dos gates** (B403–B408, detalhe no
+  `BUGS.md` e nos relatórios): franquia debitada sem entrega e sem estorno ·
+  banco caindo ao gravar faz a resposta já lida **sumir da tela** sem nada no
+  Sentry · o `role="dialog"` não cumpre o contrato (Escape, foco, ordem do DOM) ·
+  a caixa de recusa nasce junto com a região viva · a suíte do `web` com
+  `RUN_DB_TESTS=1` estoura prazo de 5 s **em caso diferente a cada rodada** ·
+  6 dependências `high` no grafo de produção. **Nenhum foi corrigido de
+  propósito**: mexem no contador de franquia, no contrato do stream e no foco do
+  componente central, e pedem decisão de produto.
+- 🙋 **`P13` CONTINUA ABERTO E BLOQUEIA O GO-LIVE**: nome de paciente (primeiro
+  nome, D132) sai da clínica e vai para um provedor de LLM de terceiro. A
+  minimização reduziu o volume; o que falta é **jurídico**: contrato com o
+  provedor e aviso ao titular. Dado de saúde é agravante legal, e nenhum gate
+  técnico substitui isso.
+- 🔴 **AS TRÊS MIGRATIONS DO SPRINT NÃO ESTÃO EM PRODUÇÃO** (AC-4.1.6, passo
+  manual): `20260821120000_assistant_threads` (que **semeia** SOLO 150 /
+  CLINICA 500 / PRO 1500 — sem ela `resolveEntitlements` cai em `fallback`),
+  `20260821130000_assistant_message_tenant_fk` (a **FK composta** que fecha a
+  escrita cross-tenant) e `20260821140000_ai_monthly_spend_view`.
+  `pnpm --filter @repo/db migrate:prod`. **Some da vista com facilidade, porque
+  tudo passa em dev sem ele.**
+- ⚠️ **DUAS CONFERÊNCIAS SÃO DO DONO, e esta máquina não faz**: a **visual a
+  375px** (o browser daqui não renderiza página autenticada com `loading.tsx`) e
+  o **foco depois de enviar** (o jsdom manteve o foco num `textarea`
+  desabilitado, estado que navegador nenhum produz).
 - ☠️ **DÍVIDA DE FIDELIDADE DECLARADA, não de segurança** (`data.ts` do
   assistente): a D101 manda a ferramenta ser invólucro sobre "a action/serviço
   que a tela já usa" — mas **para LEITURA essas actions NÃO EXISTEM**: as telas
   consultam o Prisma dentro do próprio server component. Foi feita uma camada de
   SERVIÇO (o outro termo que a D101 admite), e **as telas continuam com a query
   delas**. Enquanto as duas existirem, mudança de regra precisa ser feita nos
-  dois lugares. Refatorar as ~9 telas para consumirem daqui é decisão do dono.
+  dois lugares, e o sintoma de esquecer um é a assistente e a tela DISCORDAREM
+  sobre o mesmo número. Refatorar as ~9 telas é decisão do dono.
 - ☠️ **A REGRA DO WORKTREE (B213) NÃO É CUMPRÍVEL NESTE REPO HOJE, e a razão é
   técnica**: um `git worktree` com `node_modules` por junção dá isolamento
-  **FALSO** — os links do workspace (`node_modules/@repo/core` →
-  `../packages/core`) resolvem relativos ao ALVO da junção, ou seja, para o
-  código da árvore principal. A suíte rodaria contra o fonte de fora do worktree
-  parecendo isolada. Isolar de verdade exige `pnpm install` por worktree. **É
-  dívida do ferramental**, e as mitigações usadas estão na §0 do relatório de
-  `assistente-ia-3-testar-sistema-features.md`.
-- **Suítes, medidas ao fim do sprint 3, EM SÉRIE**: `@repo/contracts` **525** ·
-  `@repo/core` **754** · `@repo/ui` **97** · `apps/web` **611 + 6 skipped** ·
-  `@repo/db` **169** com `RUN_DB_TESTS=1` (0 skipped) · `apps/admin` **1229**.
-  `pnpm lint` **7/7**. ⚠️ **`check-types` da raiz NÃO roda enquanto houver
-  `next dev` de outra sessão**: `@repo/db#db:generate` dá `EPERM` no
-  `query_engine-windows.dll.node`. Contorno sem derrubar servidor alheio: `tsc
-  --noEmit` direto em cada pacote (7/7 OK). ⚠️ O `playbook.test.ts` do admin dá
-  **flake por carga** (B354): reprova sob vitest concorrentes e passa sozinho.
+  **FALSO** — os links do workspace resolvem relativos ao ALVO da junção, ou
+  seja, para o código da árvore principal. Isolar de verdade exige `pnpm
+  install` por worktree. É dívida do ferramental.
+- **Suítes, medidas ao fim do sprint 4**: `@repo/core` **832** · `@repo/db`
+  **189** com `RUN_DB_TESTS=1` · `apps/web` **733 + 25 skipped** (sem banco) ·
+  `apps/admin` **1233**. `pnpm lint` da raiz **verde**: 4 travas + 7/7.
+  ⚠️ **`check-types` da raiz NÃO roda enquanto houver `next dev` de outra
+  sessão**: `@repo/db#db:generate` dá `EPERM` no `query_engine-windows.dll.node`.
+  Contorno sem derrubar servidor alheio: `tsc --noEmit` direto no pacote.
 - ⚠️ **Mexeu em `knowledge/*.md`? rode
   `node packages/core/scripts/compile-knowledge.mjs`.** O `.md` é a fonte e o
   módulo TS é o que o runtime importa (D106 — ler o disco em runtime funcionaria
   no vitest e falharia na Vercel). Há teste de sincronia que reprova o gerado
   defasado, e a mensagem dele traz o comando.
+- ⚠️ **As canárias de voz custam dinheiro e têm fusível.**
+  `pnpm --filter web canarias` roda com **stub, custo zero**. A rodada real exige
+  `--modelo` e `--aplicar-em <host>`; `--apenas <ids>` retoma o que o provedor
+  derrubou e **aborta se o cru for de outro modelo**; `--remedir` refaz o
+  relatório do cru salvo **sem gastar**. Uma rodada de 40 no `claude-haiku-4-5`
+  custou ~US$ 0,90.
 - ⚠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
   commitados**: são de outra sessão e não foram tocados.
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
@@ -177,8 +198,40 @@ projeto inteiro contra as 12 normas hoje.
   (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`).
   ⚠️ **`sessao.py --status` NÃO aponta o trabalho de verdade** — pega o primeiro
   `in_progress` de qualquer SPEC. **Editar arquivo exige rodar o `painel` antes.**
+  ⚠️ O `SessionStart` **apaga o cadeado da sessão**: se as edições travarem no
+  meio do trabalho, reabra com `python .claude/sessao.py --abrir --modo <modo>
+  --workflow <w>`. Já derrubou quatro execuções.
 
 - **Não repetir** (a história de cada uma está no ID citado):
+  - ☠️ **FIXTURE ESCRITA A PARTIR DA CRENÇA DO CÓDIGO CONCORDA COM O DEFEITO — e
+    o teste nunca discorda.** Quando o valor esperado sai da mesma suposição que
+    o código faz, a asserção passa por construção. O esperado tem de vir de fonte
+    **independente**: a spec, um literal conhecido, um exemplo feito à mão, ou o
+    `.d.ts` instalado. **Lastro de REINCIDÊNCIA por ID, três vezes, mesma
+    causa**: **B388** (a forma do `usageMetadata` do Gemini declarada de memória
+    porque não há SDK — a primeira medição real teria gravado 1 token onde o
+    Google cobrou 112) · **B351** (os status do Stripe escritos em minúscula "por
+    crença", e o caso do caminho feliz reprovou) · **B402** (as fixtures do
+    assistente gravadas em `12:00Z` enquanto o produto anunciava a hora em UTC —
+    semeado e respondido concordavam, e o defeito atravessou 40 canárias, dois
+    testes de banco e cinco gates). ⚠️ **O sintoma é sempre o mesmo e é
+    silencioso**: suíte verde sobre comportamento errado. Ao escrever fixture de
+    valor que o produto MOSTRA, escolha um número em que o certo e o errado sejam
+    **diferentes** — `12:00Z` vira `09:00` em -03 e por isso separa; `09:00Z`
+    viraria `06:00` e separaria também, mas `00:00Z` não separa dia nenhum.
+  - ☠️ **O JSDOM NÃO DECIDE O QUE É DO NAVEGADOR.** Foco, visibilidade e
+    `inert`/`disabled` divergem, e a divergência é do tipo que **concorda com o
+    código bugado**. **Lastro por ID**: **B401/B63** — o defeito reproduzia
+    estruturalmente em jsdom mas o **axe dava zero** ali (a regra depende de
+    foco, e foco passa por visibilidade), e o dublê do `motion` chegou a
+    reproduzir o próprio B36 que o componente conserta. **Segunda ocorrência em
+    22/08/2026**: o jsdom manteve o foco num `<textarea disabled>`, estado que
+    navegador nenhum produz — pelo HTML, elemento `disabled` não é focável.
+    ⚠️ **A regra não é "não teste em jsdom"** — é: quando a asserção depende de
+    foco ou de visibilidade, o verde do jsdom **não é prova**, e afirmar o
+    contrário (nos dois sentidos) é o erro. Registre como **não verificado** e
+    mande para conferência no navegador, como foi feito no gate de
+    acessibilidade do sprint 4.
   - ☠️ **O contexto de consumo é injetado na CONSTRUÇÃO do adapter de IA — quem
     memoizar `buildLLM()` carimba TODAS as linhas de `AiCallUsage` com o `refId`
     do primeiro job do processo.** E **não quebra nada**: as somas do mês seguem

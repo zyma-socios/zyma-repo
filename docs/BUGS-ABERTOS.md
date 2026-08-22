@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-327 linhas no total · **26 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 299 fechadas.
+334 linhas no total · **32 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 300 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -10,6 +10,17 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
 | B374 | 2026-08-18 | 🐛 | core/adapters · `bry-signature.ts` passa 500 chars do corpo do provedor no `cause`, em 4 sites | resíduo declarado da **B373** (sprint 4 da `SPEC-PRE-PENTEST`) · decisão do dono de 18/08, reafirmada depois do veredito do `evaluator` | **aberto** — dono: `backend-developer` · a decisão de remover é do dono (18/08), **REAFIRMADA em 20/08/2026: o `bry-signature.ts` VAI DEIXAR DE EXISTIR**. ⚠️ **O que mudou em 20/08 não é a decisão, é o COMO: a remoção NÃO se faz solta.** O `BrySignatureAdapter` é o adapter de **assinatura digital ICP**, e a **SPEC do ICP EXISTE desde 20/08/2026: `docs/specs/SPEC-ICP-CERTILLION.json`** (escrita por outra sessão enquanto esta auditoria rodava; o levantamento antigo ficou em `RASCUNHO-SPEC-ICP-BRASIL.md`). ✅ **Ela JÁ ABSORVEU esta remoção, e é lá que ela acontece**: a **D50** decide *'Certillion substitui a BRy; o adapter da BRy é REMOVIDO do código'*, `file_structure.removidos` lista `packages/core/src/adapters/bry-signature.ts` **e os 5 testes de BRy em `signature.test.ts`**, e o **passo 3 da feature 1.1** manda VERIFICAR se o arquivo ainda existe e removê-lo — com o caso alternativo *'se já foi feita, confirmar por grep e registrar, sem refazer'*. Arrancar o adapter antes de a SPEC dizer o que entra no lugar deixa `apps/web/lib/signature.ts:29` sem o ramo real e o produto com **só o `MockSignatureAdapter`**, que carrega a tarja *"ASSINATURA DE TESTE — SEM VALIDADE JURÍDICA"*. ☠️ **A remoção é trabalho DA SPEC DO ICP, não de um sprint de limpeza** — quem pegar esta linha isolada e apagar o arquivo troca um vazamento em `cause` (que ninguém mediu na BRy) por um produto que não assina. **Consumidores hoje**: `apps/web/lib/signature.ts` (import + construção) e o `SignaturePort` em `packages/core`. **Dependência registrada nos dois lados**: aqui e em `docs/specs/SPEC-WEB-SITE.json` → `sprints[2].standby.⚠️_dependencia_da_SPEC_DO_ICP` |
+
+## 🟡 (6)
+
+| ID | Data | Tipo | Módulo | SPEC/US | Status |
+|----|------|------|--------|---------|--------|
+| B408 | 2026-08-22 | 🔒 | dependências · 6 pacotes com advisory `high` no grafo de **produção** | Nenhuma SPEC — é do repositório inteiro | **ABERTO** — achado pelo gate `verificar-seguranca:full` de 22/08/2026 |
+| B407 | 2026-08-22 | 🧪 | testes · a suíte do `apps/web` com `RUN_DB_TESTS=1` reprova um caso **diferente a cada rodada** | Nenhuma SPEC — é do harness | **ABERTO** — achado pelo gate `testar-sistema:features` de 22/08/2026 |
+| B406 | 2026-08-22 | ♿ | assistente · a caixa de recusa nasce junto com a região viva, e pode não ser anunciada | SPEC-ASSISTENTE-IA sprint 4 (4.3) | **ABERTO** — achado pelo gate `acessibilidade` de 22/08/2026. Conferir com NVDA/VoiceOver ao corrigir |
+| B405 | 2026-08-22 | ♿ | assistente · o `role="dialog"` promete um contrato que a implementação não cumpre | SPEC-ASSISTENTE-IA sprint 4 (4.3) | **ABERTO** — achado pelo gate `acessibilidade` de 22/08/2026, detalhe em `docs/gates/assistente-ia-4-acessibilidade.md` |
+| B404 | 2026-08-22 | 🐛 | assistente · se o banco cai ao GRAVAR, a resposta já lida **some da tela** e o Sentry não vê | SPEC-ASSISTENTE-IA sprint 4 (4.2) | **ABERTO** — achado pelo gate `testar-sistema:falhas` de 22/08/2026 |
+| B403 | 2026-08-22 | 🐛 | assistente · franquia debitada e **nada entregue**, sem estorno | SPEC-ASSISTENTE-IA sprint 4 (4.2) | **ABERTO** — achado pelo gate `testar-sistema:falhas` de 22/08/2026, detalhe em `docs/gates/assistente-ia-4-testar-sistema-falhas.md` |
 
 ## 🔵 (25)
 
@@ -49,6 +60,15 @@ Código pronto ou diagnóstico fechado, esperando alguém de fora (aprovação, 
 |----|------|------|--------|---------|--------|
 | B80 | 2026-08-10 | ⏸️ | admin/Stripe · credencial | SPEC-ADMIN-OPERACAO sprint 8 (8.3) · D8 · D61 | bloqueado (dono — `Subscriptions: write` na restricted key de produção, depois do CNPJ) |
 | B25 | 2026-07-29 | ⏸️ | notificações | pedido de feature → decisão do dono | bloqueado (dono — aprovar templates na Meta + setar envs; runbook em `docs/RUNBOOK-lembretes-whatsapp.md`) |
+
+## ⚠️ Linhas com colunas DESALINHADAS (B400)
+
+Um `|` literal dentro de uma célula sem o escape `\\|` parte a linha em células a mais. Quando o pipe solto cai DENTRO do Status, a última célula vira um PEDAÇO do status e a classificação abaixo é sorte — foi assim que duas linhas FECHADAS apareceram como abertas.
+
+⚠️ O conserto é na FONTE (`docs/BUGS.md`), escrevendo `\\|`. Este aviso não conserta nada — ele só impede que o erro seja silencioso:
+
+- **B403** — 11 células (esperado 9) · lido como **aberto**
+
 
 ## ⚠️ Status fora do vocabulário
 
