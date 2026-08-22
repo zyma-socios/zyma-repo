@@ -106,10 +106,24 @@ export function CartaoDeProposta({
     setSituacao("confirmando");
     setErro(null);
 
-    const r =
-      acao === "confirmar"
-        ? await confirmAssistantProposal(proposta.propostaId)
-        : await rejectAssistantProposal(proposta.propostaId);
+    /*
+     * ☠️ O `catch` É A METADE DE INTERFACE DO MESMO ACHADO DO GATE DE FALHAS: se
+     * a chamada estourar (rede caiu, servidor devolveu 500), sem ele o cartão
+     * fica em "Confirmando…" PARA SEMPRE e a pessoa não sabe se a consulta
+     * existe. Estado que não termina é pior que erro — erro ela consegue
+     * conferir na agenda.
+     */
+    let r: Awaited<ReturnType<typeof confirmAssistantProposal>>;
+    try {
+      r =
+        acao === "confirmar"
+          ? await confirmAssistantProposal(proposta.propostaId)
+          : await rejectAssistantProposal(proposta.propostaId);
+    } catch {
+      setErro("Não consegui falar com o servidor. Confira na tela antes de tentar de novo.");
+      setSituacao("erro");
+      return;
+    }
 
     if (!r.ok) {
       /* O motivo é o DA ACTION, com as palavras dela (AC-5.2.7/AC-5.3.3). */

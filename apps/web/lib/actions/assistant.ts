@@ -11,7 +11,7 @@ import {
 } from "@repo/db";
 import { requireAppContext } from "@/lib/app-context";
 import { EXECUTORES_DE_ESCRITA } from "@/lib/assistant/executores";
-import { log } from "@/lib/observability";
+import { captureIssue, log } from "@/lib/observability";
 
 /**
  * A CONFIRMAÇÃO — o único caminho pelo qual o assistente escreve (Sprint 5,
@@ -118,39 +118,65 @@ export async function confirmAssistantProposal(
     return { ok: false, status: 422, error: resultado.error };
   }
 
-  await marcarExecutada(ctx.tenantId, proposalId, resultado.href, agora);
-
   /*
-   * ☠️ A SEGUNDA LINHA DE AUDITORIA, e ela não é redundante com a da action
-   * (AC-5.2.5). A da action diz que uma consulta foi criada; esta diz que **uma
-   * pessoa autorizou a IA a criá-la**. Sem as duas, a trilha não distingue o que
-   * alguém FEZ do que alguém DEIXOU a assistente fazer — e seis meses depois é
-   * essa a única pergunta que se faz.
+   * ☠️ DAQUI PARA BAIXO O MUNDO JÁ MUDOU, E É POR ISSO QUE ESTE BLOCO NÃO PODE
+   * DERRUBAR A RESPOSTA — achado do gate `testar-sistema:falhas`.
    *
-   * ⚠️ O `resumo` entra porque é o que a pessoa LEU antes de clicar. Os
-   * argumentos crus não: eles já estão na proposta, e repeti-los aqui espalharia
-   * dado de paciente por mais uma tabela sem necessidade.
+   * A sabotagem foi derrubar o `marcarExecutada` DEPOIS de a consulta nascer. A
+   * exceção subia pela server action, o cartão ficava em "Confirmando…" **para
+   * sempre**, e a pessoa clicava de novo — levando 409, porque a tomada já
+   * tinha acontecido. Ela concluiria que não funcionou, com a consulta na
+   * agenda. ⚠️ *"Não sei o que aconteceu"* é pior que *"deu erro"*.
+   *
+   * Então o carimbo e a auditoria são **melhor-esforço**: falharam, a operação
+   * fica sabendo pelo Sentry e a PESSOA continua sabendo que deu certo — porque
+   * deu. ☠️ E a linha fica detectável: `state = CONFIRMED` com `executedAt`
+   * nulo é exatamente a queda entre a escrita e o carimbo, que é o motivo de
+   * aquela coluna existir.
    */
-  await withTenant(ctx.tenantId, (tx) =>
-    tx.auditLog.create({
-      data: {
-        tenantId: ctx.tenantId,
-        userId: ctx.userId,
-        action: "assistant.proposal.confirmed",
-        metadata: {
-          via: "assistant",
-          proposalId,
-          tool: definicao.name,
-          resumo: tomada.proposta.resumo,
-        },
-      },
-    }),
-  );
+  try {
+    await marcarExecutada(ctx.tenantId, proposalId, resultado.href, agora);
 
-  log.assistant.info?.("proposta do assistente confirmada", {
-    tenantId: ctx.tenantId,
-    ferramenta: definicao.name,
-  });
+    /*
+     * ☠️ A SEGUNDA LINHA DE AUDITORIA, e ela não é redundante com a da action
+     * (AC-5.2.5). A da action diz que uma consulta foi criada; esta diz que
+     * **uma pessoa autorizou a IA a criá-la**. Sem as duas, a trilha não
+     * distingue o que alguém FEZ do que alguém DEIXOU a assistente fazer — e
+     * seis meses depois é essa a única pergunta que se faz.
+     *
+     * ⚠️ O `resumo` entra porque é o que a pessoa LEU antes de clicar. Os
+     * argumentos crus não: eles já estão na proposta, e repeti-los aqui
+     * espalharia dado de paciente por mais uma tabela sem necessidade.
+     */
+    await withTenant(ctx.tenantId, (tx) =>
+      tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "assistant.proposal.confirmed",
+          metadata: {
+            via: "assistant",
+            proposalId,
+            tool: definicao.name,
+            resumo: tomada.proposta.resumo,
+          },
+        },
+      }),
+    );
+  } catch (erro) {
+    /*
+     * ⚠️ `captureIssue` e não `log.warn`: a única pessoa que saberia desta falha
+     * é a que estava olhando a tela — e ela não abre chamado sobre uma ação que
+     * deu certo. Sem isto, a trilha perde a linha `via:'assistant'` em silêncio.
+     * ⛔ Nenhum argumento vai no payload: o que identifica é o id da proposta.
+     */
+    void captureIssue(
+      log.assistant,
+      "assistente: a escrita foi feita e o carimbo/auditoria NÃO",
+      erro,
+      { tenantId: ctx.tenantId, proposalId, ferramenta: definicao.name },
+    );
+  }
 
   return { ok: true, href: resultado.href, resumo: tomada.proposta.resumo };
 }
