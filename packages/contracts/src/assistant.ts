@@ -189,6 +189,17 @@ export const AssistantStreamEventSchema = z.discriminatedUnion("t", [
      * foi. Os dois avisam a pessoa, por motivos opostos.
      */
     guardada: z.literal(false).optional(),
+    /**
+     * ☠️ Horários que a resposta citou e que NÃO estavam no dado lido (B409).
+     *
+     * Ausente no caso normal. A assistente inventou `9h30` sobre uma agenda de
+     * 9h em três rodadas medidas, sempre o mesmo minuto — e hora de consulta é
+     * o que faz o paciente aparecer na porta.
+     *
+     * ⚠️ **A marca não corrige o texto**: adivinhar qual horário do dado ela
+     * quis dizer é pior que o defeito, porque some o rastro. Ela AVISA.
+     */
+    horariosSuspeitos: z.array(z.string()).optional(),
   }),
   z.object({ t: z.literal("erro"), codigo: z.enum(ASSISTANT_STREAM_ERROR_CODES) }),
 ]);

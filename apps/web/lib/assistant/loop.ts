@@ -1,6 +1,6 @@
 import "server-only";
 import type { AssistantMessage, AssistantToolCall, ToolDefinition } from "@repo/contracts";
-import { AssistantError, type AssistantFailure } from "@repo/core";
+import { AssistantError, horariosForaDoDado, type AssistantFailure } from "@repo/core";
 import {
   reportarChamadaDeIa,
   type AiCallContext,
@@ -96,6 +96,18 @@ export interface ResultadoDoLaco {
   readonly incompleta: boolean;
   readonly tetoAtingido: boolean;
   readonly erro: MotivoDeFalha | null;
+  /**
+   * ☠️ A RESPOSTA CITA UM HORÁRIO QUE NÃO ESTAVA NO DADO (B409).
+   *
+   * Lista dos horários inventados, em `"HH:MM"`. Vazia no caso normal.
+   *
+   * ⚠️ **A marca NÃO corrige o texto, e isso é escolha.** Reescrever a resposta
+   * do modelo para "consertar" a hora colocaria o produto adivinhando qual dos
+   * horários do dado a assistente quis dizer — e errar essa adivinhação é pior
+   * que o defeito, porque some o rastro. O que se faz é AVISAR: a pessoa vê a
+   * resposta e vê que aquele horário precisa ser conferido na agenda.
+   */
+  readonly horariosSuspeitos: readonly string[];
 }
 
 /** O aviso que acompanha a resposta quando o teto é atingido (D120). */
@@ -196,6 +208,9 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
   const agora = entrada.agora ?? (() => new Date());
   const mensagens: AssistantMessage[] = [...entrada.historico];
   const pedacos: string[] = [];
+  /** O JSON de cada resultado de ferramenta deste turno — a régua da B409. */
+  const dadoRecebido: string[] = [];
+  const suspeitos = () => horariosForaDoDado(pedacos.join(""), dadoRecebido.join(" "));
   let passos = 0;
 
   const emitir = async (evento: EventoDoLaco) => {
@@ -319,6 +334,7 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
           passos,
           incompleta: false,
           tetoAtingido: false,
+          horariosSuspeitos: suspeitos(),
           erro: null,
         };
       }
@@ -352,6 +368,12 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
           name: pedido.name,
           result: resultado,
         });
+        /*
+         * ⚠️ O DADO CRU, guardado para conferir a resposta contra ele (B409).
+         * É o que a assistente de fato recebeu — comparar contra uma lista
+         * montada à parte seria a fixture-escrita-a-partir-da-crença de novo.
+         */
+        if (resultado.ok) dadoRecebido.push(JSON.stringify(resultado.data));
       }
 
       if (passos >= TETO_DE_PASSOS) {
@@ -364,6 +386,7 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
           passos,
           incompleta: false,
           tetoAtingido: true,
+          horariosSuspeitos: suspeitos(),
           erro: null,
         };
       }
@@ -383,6 +406,7 @@ export async function executarLaco(entrada: EntradaDoLaco): Promise<ResultadoDoL
       passos,
       incompleta: true,
       tetoAtingido: false,
+      horariosSuspeitos: suspeitos(),
       erro: reason,
     };
   }

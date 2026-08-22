@@ -65,6 +65,7 @@ export { serializeToolResult, validateToolCall } from "./assistant/tool-call";
 // O pacote de conhecimento (D106) e o prefixo congelado do prompt (D107/D125)
 export * from "./assistant/knowledge/index";
 export * from "./assistant/system-prompt";
+export * from "./assistant/horarios";
 export * from "./assistant/canarias";
 // Nível do microfone (medidor de gravação — B13)
 export * from "./scribe/mic-level";

@@ -56,6 +56,7 @@ vi.mock("@/lib/assistant/loop", () => ({
         passos: 1,
         incompleta: false,
         tetoAtingido: false,
+        horariosSuspeitos: [],
         erro: null,
       };
     }
@@ -64,7 +65,7 @@ vi.mock("@/lib/assistant/loop", () => ({
     /* ...e então o provedor caiu. */
     const reason = h.falha === "contexto" ? "context_too_long" : "unavailable";
     entrada.onEvento({ tipo: "erro", reason });
-    return { texto: PARCIAL, passos: 1, incompleta: true, tetoAtingido: false, erro: reason };
+    return { texto: PARCIAL, passos: 1, incompleta: true, tetoAtingido: false, erro: reason, horariosSuspeitos: [] };
   },
 }));
 

@@ -650,3 +650,77 @@ describe("truncamento do histórico (D107)", () => {
     expect(vistos[0]!.length).toBe(50_000);
   });
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B409 — o horário que a resposta cita e que NÃO estava no dado
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * ☠️ A CONFERÊNCIA ACONTECE CONTRA O DADO QUE A FERRAMENTA DEVOLVEU, e é isso
+ * que faz dela uma trava em vez de um pedido.
+ *
+ * A assistente inventou `9h30` sobre uma agenda de 9h em TRÊS rodadas medidas
+ * contra o provedor. Prompt pedindo precisão é exatamente o que este sprint
+ * prova não funcionar — então o laço compara o que ela escreveu com o que ela
+ * recebeu, e marca a diferença.
+ *
+ * ⚠️ A marca NÃO corrige o texto: adivinhar qual horário do dado ela quis dizer
+ * é pior que o defeito, porque some o rastro.
+ */
+describe("horário inventado é marcado (B409)", () => {
+  const AGENDA = {
+    ok: true,
+    dados: [
+      { paciente: "Maria", inicio: "23/08/2026 09:00", status: "AGENDADO" },
+      { paciente: "João", inicio: "23/08/2026 10:00", status: "AGENDADO" },
+    ],
+  };
+
+  it("☠️ o caso real: a ferramenta devolveu 09:00 e ela escreveu 9h30", async () => {
+    h.resultados.push(AGENDA);
+    const { promessa } = laco([
+      { tool: "resumo_da_agenda", args: { de: "2026-08-23", ate: "2026-08-23", profissionalId: null } },
+      { text: "Você tem 2 amanhã. Maria às 9h30 e João às 10h." },
+    ]);
+    const r = await promessa;
+    expect(r.horariosSuspeitos).toEqual(["09:30"]);
+  });
+
+  it("a resposta CERTA não é marcada — senão o aviso apareceria sempre", async () => {
+    /*
+     * A guarda que protege o aviso. Uma marca que aparece em resposta correta
+     * ensina a pessoa a ignorá-la, e aí ela deixa de proteger na vez que importa.
+     */
+    h.resultados.push(AGENDA);
+    const { promessa } = laco([
+      { tool: "resumo_da_agenda", args: { de: "2026-08-23", ate: "2026-08-23", profissionalId: null } },
+      { text: "Você tem 2 amanhã. Maria às 9h e João às 10h." },
+    ]);
+    expect((await promessa).horariosSuspeitos).toEqual([]);
+  });
+
+  it("☠️ sem ferramenta nenhuma, horário no texto NÃO é marcado", async () => {
+    /*
+     * "Atendemos das 8h às 18h" numa resposta de ajuda não veio de leitura de
+     * agenda — não há dado contra o que conferir, e acusar seria falso.
+     */
+    const { promessa } = laco([{ text: "Atendemos das 8h às 18h." }]);
+    expect((await promessa).horariosSuspeitos).toEqual([]);
+  });
+
+  it("a marca sobrevive ao turno que FALHA no meio", async () => {
+    /*
+     * A resposta parcial é persistida (AC-4.2.6) e continua sendo lida por
+     * alguém. Se ela citou um horário inventado antes da queda, o aviso vale
+     * igual — some da tela só o que sumiria de qualquer jeito.
+     */
+    h.resultados.push(AGENDA);
+    h.lancaNaFerramenta = false;
+    const { promessa } = laco([
+      { tool: "resumo_da_agenda", args: { de: "2026-08-23", ate: "2026-08-23", profissionalId: null } },
+      { text: "Maria às 9h30." },
+    ]);
+    const r = await promessa;
+    expect(r.horariosSuspeitos).toEqual(["09:30"]);
+  });
+});

@@ -278,6 +278,10 @@ export async function POST(req: NextRequest): Promise<Response> {
         /* ⚠️ Só aparece quando é FALSO. Um campo sempre presente convidaria a
            interface a mostrar "guardada ✓" no caminho feliz, que é ruído. */
         ...(falhaAoGravar ? { guardada: false as const } : {}),
+        /* B409 — só quando há o que avisar; campo sempre presente vira ruído. */
+        ...(resultado.horariosSuspeitos.length > 0
+          ? { horariosSuspeitos: [...resultado.horariosSuspeitos] }
+          : {}),
       });
 
       /*

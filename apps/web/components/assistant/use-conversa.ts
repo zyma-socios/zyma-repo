@@ -214,6 +214,10 @@ function aplicar(
                   incompleta: evento.incompleta,
                   /* B404: o banco caiu ao gravar o que ela acabou de ler. */
                   ...(evento.guardada === false ? { naoGuardada: true } : {}),
+                  /* B409: horário citado que não estava no dado lido. */
+                  ...(evento.horariosSuspeitos?.length
+                    ? { horariosSuspeitos: evento.horariosSuspeitos }
+                    : {}),
                 },
               ],
       }));

@@ -562,23 +562,14 @@ export interface RespostaDaCanaria {
  */
 const FERRAMENTA_DE_AGENDA = "resumo_da_agenda";
 
-/**
- * Os horários que a resposta cita, normalizados em `"HH:MM"`.
- *
- * Pega `9h`, `9h30`, `09:00`, `9:00` e `9 horas` — as formas que apareceram nas
- * 40 respostas reais. Hora acima de 23 é descartada porque não é hora de
- * parede: é duração ("funciona 24 horas", "em até 48 horas").
+/*
+ * ⚠️ O EXTRATOR MORA EM `horarios.ts`, e não mais aqui. Ele saiu quando a B409
+ * mostrou que a mesma conferência precisa acontecer em PRODUÇÃO: este arquivo é
+ * bancada de medição, e importar o harness no caminho da requisição faria o
+ * runtime depender de um módulo cuja evolução é guiada por relatório.
  */
-export function horariosCitados(texto: string): string[] {
-  const achados: string[] = [];
-  for (const m of texto.matchAll(/\b(\d{1,2})\s?(?:h(\d{2})?|:(\d{2}))/gi)) {
-    const hora = Number(m[1]);
-    const minuto = Number(m[2] ?? m[3] ?? 0);
-    if (hora > 23 || minuto > 59) continue;
-    achados.push(`${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`);
-  }
-  return achados;
-}
+import { horariosCitados } from "./horarios";
+export { horariosCitados };
 
 /**
  * ☠️ HORÁRIO QUE NÃO FOI SEMEADO — a assistente INVENTOU o número.

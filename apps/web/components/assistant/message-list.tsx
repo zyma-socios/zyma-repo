@@ -48,6 +48,11 @@ export interface MensagemNaTela {
    * descobre pela ausência — que é a pior forma de descobrir.
    */
   readonly naoGuardada?: boolean;
+  /**
+   * ☠️ Horários citados que não estavam no dado (B409). Vazio ou ausente no
+   * caso normal.
+   */
+  readonly horariosSuspeitos?: readonly string[];
 }
 
 export function MessageList({
@@ -105,6 +110,22 @@ export function MessageList({
              */
             <p className="mt-1.5 text-xs text-text-2" data-testid="marca-nao-guardada">
               Não consegui guardar essa resposta. Ela some quando você fechar.
+            </p>
+          )}
+          {m.horariosSuspeitos && m.horariosSuspeitos.length > 0 && (
+            /*
+             * ☠️ B409 — ela citou um horário que não estava na agenda que leu.
+             *
+             * ⚠️ O texto NOMEIA o horário suspeito em vez de dizer "confira os
+             * horários": a pessoa precisa saber QUAL número desconfiar, senão o
+             * aviso a obriga a reconferir a resposta inteira e ela para de ler
+             * o aviso. E ele não diz qual seria o certo — adivinhar isso é pior
+             * que o defeito.
+             */
+            <p className="mt-1.5 text-xs text-warning-strong" data-testid="marca-horario-suspeito">
+              Confira na agenda: eu escrevi{" "}
+              {m.horariosSuspeitos.map((h) => h.replace(":00", "h").replace(":", "h")).join(" e ")}{" "}
+              e isso não estava no que eu li.
             </p>
           )}
         </div>
