@@ -1,0 +1,373 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fromZonedWallClock, toZonedParts } from "@repo/core";
+
+/**
+ * A IA PASSA A ESCREVER — e a prova de que ela NÃO escreve sozinha (Sprint 5,
+ * feature 5.2 — D101/D102/D104).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O QUE ESTE ARQUIVO MEDE, E POR QUE TEM DE SER CONTRA O BANCO
+ *
+ * Os dois critérios 🔴 do sprint afirmam AUSÊNCIA de efeito, e ausência não se
+ * prova com dublê: um mock de `createAppointment` que ninguém chama deixa o teste
+ * verde tanto no código certo quanto no código em que a ferramenta escreve por
+ * outro caminho. O que separa os dois é OLHAR A AGENDA.
+ *
+ *   AC-5.2.2 — o stub pede `agendar_consulta`, e a agenda continua VAZIA.
+ *   AC-5.2.3 — os argumentos saem do BANCO; o que o cliente mandar é ignorado.
+ *
+ * ⚠️ DOIS DUBLÊS, e só dois, no molde do `assistant-ponta-a-ponta.db.test.ts`:
+ * a SESSÃO (não há como forjar cookie do Better Auth de dentro do vitest) e o
+ * ADAPTER (um stub sem roteiro nunca pede ferramenta, e sem chamada de
+ * ferramenta não há o que medir). O laço, o registry, as ferramentas, as actions
+ * de produção, o RLS e o AuditLog são todos os de verdade.
+ *
+ * ⚠️ B407: a suíte do `web` com banco reprova um caso DIFERENTE por rodada sob
+ * contenção (`testTimeout` de 5 s). Rode este arquivo em RECORTE, sozinho:
+ *
+ *   RUN_DB_TESTS=1 pnpm --filter web test -- assistant-escrita.db
+ */
+
+const aqui = dirname(fileURLToPath(import.meta.url));
+try {
+  process.loadEnvFile?.(join(aqui, "..", "..", "..", "packages", "db", ".env"));
+} catch {
+  // Ausente: os casos falham com erro de conexão claro, não em silêncio.
+}
+process.env.STRIPE_SECRET_KEY ||= "sk_test_bancada_escrita";
+
+const h = vi.hoisted(() => ({
+  ctx: {
+    userId: "",
+    userName: "Dra. Teste",
+    userEmail: "teste@zyma.dev",
+    tenantId: "",
+    clinicName: "Clínica da Escrita",
+    role: "ADMIN" as never,
+    memberRole: "ADMIN,MEDICO",
+    inactiveSeat: false,
+  },
+  roteiro: [] as Array<{ tool?: string; args?: unknown; text?: string }>,
+}));
+
+vi.mock("@/lib/app-context", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/app-context")>();
+  return { ...real, requireAppContext: async () => h.ctx };
+});
+
+vi.mock("@/lib/assistant/service", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/assistant/service")>();
+  const { StubAssistantAdapter } = await import("@repo/core/adapters");
+  return {
+    ...real,
+    construirAssistente: () => ({
+      ok: true as const,
+      choice: "stub" as const,
+      order: ["stub" as const],
+      adapter: new StubAssistantAdapter({ script: h.roteiro }),
+    }),
+  };
+});
+
+/* A porta do SSE usa `getApiContext`; o mesmo contexto, na forma dela. */
+vi.mock("@/lib/app-context-api", async (importOriginal) => {
+  try {
+    const real = await importOriginal<Record<string, unknown>>();
+    return real;
+  } catch {
+    return {};
+  }
+});
+
+const { prisma, withTenant } = await import("@repo/db");
+const { confirmAssistantProposal } = await import("@/lib/actions/assistant");
+const { executarFerramenta } = await import("@/lib/assistant/registry");
+
+const requireDoDb = createRequire(
+  join(aqui, "..", "..", "..", "packages", "db", "package.json"),
+);
+const { PrismaClient } = requireDoDb("@prisma/client") as {
+  PrismaClient: new (opts: unknown) => {
+    $executeRaw: (s: TemplateStringsArray, ...v: unknown[]) => Promise<number>;
+    $queryRaw: <T>(s: TemplateStringsArray, ...v: unknown[]) => Promise<T>;
+    $disconnect: () => Promise<void>;
+  };
+};
+const owner = new PrismaClient({ datasources: { db: { url: process.env.DIRECT_URL } } });
+
+const T = randomUUID();
+const USUARIO = randomUUID();
+const PACIENTE = randomUUID();
+const OUTRO_PACIENTE = randomUUID();
+const THREAD = randomUUID();
+
+/** Amanhã, no fuso da CLÍNICA — `toISOString()` daria o dia de UTC à noite. */
+const AMANHA = toZonedParts(new Date(Date.now() + 24 * 60 * 60 * 1000)).date;
+
+/**
+ * O contexto que a ROTA monta e entrega ao laço. ⚠️ `threadId` vem daqui e não
+ * dos argumentos: a conversa é do servidor, e um `threadId` vindo do payload do
+ * modelo deixaria a proposta nascer dentro da conversa de outra pessoa.
+ */
+function ctxDaFerramenta() {
+  return { tenantId: T, userId: USUARIO, memberRole: h.ctx.memberRole, threadId: THREAD };
+}
+
+/** Os argumentos que o modelo passaria para agendar. */
+function argsDeAgendar(pacienteId = PACIENTE, hora = "14:00") {
+  return {
+    pacienteId,
+    profissionalId: USUARIO,
+    inicio: fromZonedWallClock(AMANHA, hora)!.toISOString(),
+    tipo: "ROTINA",
+    observacao: null,
+  };
+}
+
+async function propostasDoTenant() {
+  return owner.$queryRaw<Array<{ id: string; state: string; motivo: string | null }>>`
+    SELECT "id", "state"::text AS state, "motivo"
+      FROM "AssistantProposal" WHERE "tenantId" = ${T} ORDER BY "createdAt" ASC
+  `;
+}
+
+async function consultasDoTenant() {
+  return owner.$queryRaw<Array<{ id: string; patientId: string }>>`
+    SELECT "id", "patientId" FROM "Appointment" WHERE "tenantId" = ${T}
+  `;
+}
+
+describe.skipIf(!process.env.RUN_DB_TESTS)(
+  "a escrita do assistente, contra o banco de dev",
+  () => {
+    beforeAll(async () => {
+      h.ctx.tenantId = T;
+      h.ctx.userId = USUARIO;
+
+      await prisma.organization.create({
+        data: { id: T, name: "Clínica da Escrita", slug: `esc-${T.slice(0, 8)}` },
+      });
+      await prisma.user.create({
+        data: {
+          id: USUARIO,
+          name: "Joana Ribeiro",
+          email: `${USUARIO}@teste.dev`,
+          emailVerified: true,
+        },
+      });
+      await prisma.member.create({
+        data: { id: randomUUID(), userId: USUARIO, organizationId: T, role: "ADMIN,MEDICO" },
+      });
+      await withTenant(T, async (tx) => {
+        await tx.patient.create({
+          data: { id: PACIENTE, tenantId: T, name: "Maria Aparecida" },
+        });
+        await tx.patient.create({
+          data: { id: OUTRO_PACIENTE, tenantId: T, name: "Carlos Nunes" },
+        });
+        await tx.assistantThread.create({
+          data: { id: THREAD, tenantId: T, userId: USUARIO, title: "conversa de teste" },
+        });
+      });
+    });
+
+    afterAll(async () => {
+      await owner.$executeRaw`DELETE FROM "AssistantProposal" WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "AssistantThread"   WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "AuditLog"          WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "FinanceTransaction" WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "Appointment"       WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "Patient"           WHERE "tenantId" = ${T}`;
+      await prisma.member.deleteMany({ where: { organizationId: T } });
+      await prisma.user.deleteMany({ where: { id: USUARIO } });
+      await prisma.organization.deleteMany({ where: { id: T } });
+      await owner.$disconnect();
+      await prisma.$disconnect();
+    });
+
+    beforeEach(async () => {
+      h.ctx.memberRole = "ADMIN,MEDICO";
+      await owner.$executeRaw`DELETE FROM "AssistantProposal" WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "AuditLog" WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "FinanceTransaction" WHERE "tenantId" = ${T}`;
+      await owner.$executeRaw`DELETE FROM "Appointment" WHERE "tenantId" = ${T}`;
+    });
+
+    /* ══ AC-5.2.2 🔴 — o laço não alcança a escrita ═══════════════════════ */
+
+    it("☠️ o modelo pede `agendar_consulta` e a AGENDA CONTINUA VAZIA @spec:AC-5.2.2", async () => {
+      const r = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(),
+      });
+
+      expect(r.ok).toBe(true);
+
+      /*
+       * ☠️ A METADE QUE VALE. Um teste que só olhasse `r.ok` passaria no código
+       * em que a ferramenta AGENDA e devolve ok — que é exatamente o defeito que
+       * este critério existe para impedir.
+       */
+      expect(await consultasDoTenant()).toEqual([]);
+
+      const propostas = await propostasDoTenant();
+      expect(propostas.length).toBe(1);
+      expect(propostas[0]?.state).toBe("PENDING");
+    });
+
+    it("o que volta ao modelo é o id e o resumo — nunca a consulta criada @spec:AC-5.2.2", async () => {
+      const r = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(),
+      });
+
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      const dados = r.dados as { propostaId?: string; resumo?: string };
+      expect(typeof dados.propostaId).toBe("string");
+
+      /*
+       * ⚠️ O resumo leva NOME, não id — a lição das três reincidências (B402,
+       * B410, `estado_do_plano`): quando a ferramenta devolve id sem nome, a
+       * assistente narra o parâmetro e pede um id a uma recepcionista.
+       */
+      expect(dados.resumo).toContain("Maria");
+      expect(dados.resumo).not.toContain(PACIENTE);
+    });
+
+    /* ══ AC-5.2.3 🔴 — os argumentos vêm do banco ════════════════════════ */
+
+    it("☠️ `confirmAssistantProposal` recebe UM parâmetro: o id @spec:AC-5.2.3", () => {
+      /*
+       * A assinatura é a prova de que não há por onde o cliente injetar
+       * argumento. `length` conta os parâmetros declarados antes do primeiro com
+       * default — se alguém acrescentar um segundo, este caso morre na hora.
+       */
+      expect(confirmAssistantProposal.length).toBe(1);
+    });
+
+    it("☠️ trocar o `pacienteId` na chamada NÃO muda o que é executado @spec:AC-5.2.3", async () => {
+      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(PACIENTE),
+      });
+      expect(proposta.ok).toBe(true);
+      if (!proposta.ok) return;
+      const { propostaId } = proposta.dados as { propostaId: string };
+
+      /*
+       * O devtools do entregável: o cliente manda um segundo argumento com outro
+       * paciente. A action não tem por onde recebê-lo — e a consulta nasce para
+       * quem a PROPOSTA diz.
+       */
+      const confirmada = await (
+        confirmAssistantProposal as unknown as (
+          id: string,
+          extra: unknown,
+        ) => Promise<{ ok: boolean }>
+      )(propostaId, { pacienteId: OUTRO_PACIENTE, args: { pacienteId: OUTRO_PACIENTE } });
+
+      expect(confirmada.ok).toBe(true);
+      const consultas = await consultasDoTenant();
+      expect(consultas.length).toBe(1);
+      expect(consultas[0]?.patientId).toBe(PACIENTE);
+    });
+
+    /* ══ AC-5.2.4 — o `can()` roda de novo na confirmação ════════════════ */
+
+    it("papel rebaixado entre propor e confirmar recusa com 403 @spec:AC-5.2.4", async () => {
+      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(),
+      });
+      expect(proposta.ok).toBe(true);
+      if (!proposta.ok) return;
+      const { propostaId } = proposta.dados as { propostaId: string };
+
+      // A permissão de ontem não autoriza a escrita de hoje (D102).
+      h.ctx.memberRole = "SECRETARIA";
+
+      const r = await confirmAssistantProposal(propostaId);
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.status).toBe(403);
+
+      // E nada foi escrito — a recusa não pode ter meia execução atrás dela.
+      expect(await consultasDoTenant()).toEqual([]);
+    });
+
+    /* ══ AC-5.2.5 — DOIS AuditLog por confirmação ════════════════════════ */
+
+    it("☠️ a confirmação grava DOIS AuditLog: o `via:'assistant'` e o da action @spec:AC-5.2.5", async () => {
+      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(),
+      });
+      expect(proposta.ok).toBe(true);
+      if (!proposta.ok) return;
+      const { propostaId } = proposta.dados as { propostaId: string };
+
+      const r = await confirmAssistantProposal(propostaId);
+      expect(r.ok).toBe(true);
+
+      const linhas = await owner.$queryRaw<Array<{ action: string; metadata: unknown }>>`
+        SELECT "action", "metadata" FROM "AuditLog" WHERE "tenantId" = ${T}
+      `;
+
+      /*
+       * ☠️ DOIS, e não um. Um só não distingue o que a PESSOA fez do que ela
+       * AUTORIZOU A IA a fazer — e essa distinção é a única coisa que a trilha
+       * tem para contar, seis meses depois, quem agendou aquela consulta.
+       */
+      expect(linhas.length).toBe(2);
+      const daIa = linhas.find((l) => JSON.stringify(l.metadata).includes("assistant"));
+      expect(daIa, "falta a linha via:'assistant'").toBeTruthy();
+      expect(
+        linhas.some((l) => l.action.startsWith("appointment.")),
+        "falta a linha da própria action",
+      ).toBe(true);
+    });
+
+    /* ══ AC-5.2.7 — recusa da action vira motivo legível ═════════════════ */
+
+    it("☠️ conflito de horário vira o motivo DA ACTION, e a proposta fica REJECTED @spec:AC-5.2.7", async () => {
+      // Uma consulta já ocupa o horário — o mesmo profissional, a mesma hora.
+      await withTenant(T, (tx) =>
+        tx.appointment.create({
+          data: {
+            tenantId: T,
+            patientId: OUTRO_PACIENTE,
+            doctorId: USUARIO,
+            startsAt: fromZonedWallClock(AMANHA, "15:00")!,
+          },
+        }),
+      );
+
+      const proposta = await executarFerramenta(ctxDaFerramenta(), "agendar_consulta", {
+        ...argsDeAgendar(PACIENTE, "15:00"),
+      });
+      expect(proposta.ok).toBe(true);
+      if (!proposta.ok) return;
+      const { propostaId } = proposta.dados as { propostaId: string };
+
+      const r = await confirmAssistantProposal(propostaId);
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+
+      /*
+       * ⚠️ O motivo é o DA ACTION, com as palavras dela. Um genérico ("não foi
+       * possível") obrigaria a pessoa a adivinhar o que deu errado — e o que deu
+       * errado aqui é conferível na tela ao lado.
+       */
+      expect(r.error.length).toBeGreaterThan(10);
+      expect(r.error.toLowerCase()).toMatch(/hor[áa]rio|conflito|ocupad/);
+
+      const [gravada] = await propostasDoTenant();
+      expect(gravada?.state).toBe("REJECTED");
+      expect(gravada?.motivo).toBe(r.error);
+
+      // E a agenda continua com UMA consulta: a que já estava lá.
+      expect((await consultasDoTenant()).length).toBe(1);
+    });
+  },
+);
