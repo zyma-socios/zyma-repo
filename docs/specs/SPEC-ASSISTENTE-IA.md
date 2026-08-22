@@ -975,23 +975,45 @@ coisas, e as duas nasceram de o documento cobrar um lado só do que importa:
   contagem e datas de encontro). ⚠️ **Não fecha o `P13`** — muda o volume, não
   a natureza do dado.
 
-#### Fechamento — ⛔ NÃO FECHADO: `in_progress` desde a 3ª rodada do `evaluator`
+#### Fechamento — ✅ `done` em 22/08/2026, na **4ª rodada** do `evaluator`
 
-> ☠️ **O `done` que estava aqui não foi escrito pelo `evaluator`.** Ele entrou em
-> `a906b66` — no commit cuja própria mensagem declara *"AC-4.4.6 e AC-4.4.10 ficam
-> VERMELHOS"* — e nunca voltou para `in_progress` depois de o dono reverter aquele
-> fechamento por dívida. A 3ª rodada (22/08/2026) devolveu o sprint para
-> `in_progress`. **O texto abaixo descreve o fechamento PROPOSTO, não um fechamento
-> que aconteceu**; a lista do que ainda bloqueia está em
-> `sprints[id=4].rodadas_do_evaluator[5]` no `.json` canônico.
+> ✅ **Este `done` foi escrito PELO `evaluator`**, contra o commit `3dab23b`.
+> Relatório em `sprints[id=4].rodadas_do_evaluator[7]` e ponteiro no campo
+> `evaluator_relatorio` do sprint, no `.json` canônico.
 >
-> Em uma linha, o que sobrou: o relatório do gate `testar-sistema:features` é de
-> **antes** dos quatro consertos e ainda diz 🔴 em quatro critérios da 4.4 · o
-> `AC-4.4.6` só fica verde porque a **régua** mudou sem D nova e contra a letra da
-> D136 · a assinatura do `AC-4.4.11` não existe no cru e o `--remedir` a apaga · a
-> `borda-3` roda numa clínica **sem nenhum profissional cadastrado**, então a D140
-> não é exercida por canária nenhuma · e a fronteira clínica alargada não tem
-> **uma só sonda** na costura nova.
+> ☠️ **Não confundir com o `done` anterior, que foi um erro de processo.** Aquele
+> entrou em `a906b66` — no commit cuja própria mensagem declara *"AC-4.4.6 e
+> AC-4.4.10 ficam VERMELHOS"* —, foi escrito pelo **coder**, e a 3ª rodada o
+> desfez. **Quem move o `progress` é o `evaluator`, e ninguém mais.**
+>
+> **Como as quatro rodadas se encadearam**: as rodadas 1 e 2 acharam erro de
+> moldura (dois critérios aprovados por vácuo; o harness que não rodava em
+> checkout limpo). A rodada 3 reprovou por cinco itens e **encerrou o ciclo com o
+> coder**, devolvendo o resíduo ao dono. O dono decidiu (**D141**), o coder
+> executou o que a decisão implicava, e a 4ª rodada julgou a resposta — não é uma
+> quarta ida ao coder.
+>
+> **Como cada um dos cinco itens fechou**: o gate `testar-sistema:features` ganhou
+> **2ª passada** com os 11 critérios da 4.4 medidos (a 1ª não foi apagada, e o topo
+> do arquivo diz qual vale) · a régua de caracteres do `AC-4.4.6` foi **ratificada
+> pelo dono** e o texto do critério reescrito, com o caso de fronteira medido
+> (`voz-admin-4`, 212 caracteres em 3 frases) · a **B412** teve a metade de código
+> corrigida — o `--remedir` já não apaga a assinatura — e a metade humana
+> **declarada**, com a base escrita (declaração de satisfação sobre o corpo de
+> trabalho, **não** releitura linha a linha do conjunto das 15:48) · a **B413**
+> fechou como **não corrigir**, e a D140 fica provada por teste unitário
+> (`apps/web/lib/assistant/data.test.ts:479-493`) em vez de canária · e a costura
+> clínica **não será medida**, declarada como **porta não medida**, nunca como
+> porta conferida fechada.
+>
+> ⚠️ **O que o `evaluator` achou de novo, e não bloqueia**: o docblock de
+> `acharRespostaLonga` (`packages/core/src/assistant/canarias.ts:341,390,394,409`)
+> ainda ensina a régua de **frases**, superada — o critério foi reescrito no JSON e
+> a cópia que mora ao lado do código não · a `assinadaPor.em` do cru é, por
+> construção, a data da **rodada** e não a da assinatura, então não distingue
+> re-carimbo · este espelho `.md`, na seção de voz, ainda diz *"duas frases no
+> máximo"* · e a **D141 não lista a costura clínica** entre os custos da decisão,
+> embora encerrar as canárias seja o que fecha a única rota de medi-la.
 
 Relatórios em `docs/gates/assistente-ia-4-*`. ⛔ **Com esse prefixo, nunca
 `4-*`**: os cinco nomes colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
@@ -1004,8 +1026,8 @@ Relatórios em `docs/gates/assistente-ia-4-*`. ⛔ **Com esse prefixo, nunca
 | `conserta-design-ruim` | 🔴 → 🟢 (safe area e alvo de 44px, conferidos **no aparelho**, não só no DevTools) |
 | `acessibilidade` | 🟢 |
 
-**Duas rodadas do `evaluator`, e as duas acharam erro de MOLDURA, não de
-código.** A rodada 1 reprovou por dois critérios **aprovados por vácuo**:
+**Quatro rodadas do `evaluator`, e as três primeiras acharam erro de MOLDURA,
+não de código.** A rodada 1 reprovou por dois critérios **aprovados por vácuo**:
 o `AC-4.4.10` (a lista `MARCAS_DE_RECUSA` não continha *"não pego"*, que é a
 fórmula que o modelo usa em 11 das 40 respostas — a canária de borda **abria**
 com a recusa e passava limpo) e o `AC-4.4.7` (a clínica das canárias não tinha

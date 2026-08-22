@@ -1945,7 +1945,8 @@
           ]
         }
       ],
-      "progress": "in_progress",
+      "progress": "done",
+      "evaluator_relatorio": "`sprints[id=4].rodadas_do_evaluator[7]` (rodada 4, 22/08/2026, contra o commit `3dab23b`) — veredito 🟢 `done`, escrito PELO evaluator, com os cinco gates conferidos um a um em `gates_executados[].conferido_pelo_evaluator`, os 11 critérios da 4.4 remedidos por script independente dos detectores do projeto, as cinco suítes re-executadas e as pendências `P*` cruzadas. Os relatórios dos gates estão em `docs/gates/assistente-ia-4-*`.",
       "gates_executados": [
         {
           "gate": "testar-sistema:features",
@@ -1961,7 +1962,8 @@
             "⚠️ `horariosSuspeitos` continua sendo superficie emitida SEM criterio que a cubra — observacao do evaluator, de pe nas tres rodadas.",
             "B407 e B408 abertas e agendadas pelo dono. B413 fechada como nao-corrigir pela D141.",
             "✅ AC-4.1.6 FECHADO em 22/08/2026 — o dono rodou a conferencia somente-leitura contra producao, 8 de 8. Saida colada no relatorio. ⚠️ Eu nao rodei: nao tenho, nem devo ter, credencial de producao."
-          ]
+          ],
+          "conferido_pelo_evaluator": "🟢 CONFERIDO na 4ª rodada. A 2ª passada existe no fim do mesmo arquivo, a 1ª NÃO foi apagada e o topo diz qual vale — o achado da rodada 3 está fechado. O evaluator RE-EXECUTOU a medição: `pnpm --filter web canarias -- --remedir` pelo comando documentado (40 canárias, 1 achado, custo zero) devolveu relatório BYTE-IDÊNTICO ao commitado (`git status` limpo depois de rodar), e um script PRÓPRIO do evaluator sobre o cru — sem usar os detectores do projeto — deu os 11 critérios da 4.4 verdes. ⚠️ A declaração sobre a suíte do `web` com `RUN_DB_TESTS=1` BASTA porque tem medição substituta, e o evaluator a rodou: os 3 `.db` do assistente isolados com banco 19/19 e a `@repo/db` inteira com banco 189/189."
         },
         {
           "gate": "verificar-seguranca:full",
@@ -1973,7 +1975,8 @@
             "B408 — 6 dependências high no grafo de produção. A área 6 foi exercida pela PRIMEIRA vez: o gate 8-10 a declarou não exercida porque npm audit recusa rodar sem package-lock.",
             "D121 — o rate limit é Map por instância; quem segura de verdade é o teto global, medido no banco.",
             "P13 — nome de paciente vai a provedor de terceiro. Jurídico, não técnico. BLOQUEIA O GO-LIVE."
-          ]
+          ],
+          "conferido_pelo_evaluator": "🟢 CONFERIDO. Relatório presente com veredito e achados; nenhum 🔴 em aberto. O P13 é jurídico e bloqueia o GO-LIVE, não o merge, pela letra dele."
         },
         {
           "gate": "testar-sistema:falhas",
@@ -1985,7 +1988,8 @@
             "B403 — franquia debitada antes do provedor, sem estorno. Estornar ou não é decisão do dono.",
             "B404 — banco caindo ao gravar faz a resposta já lida SUMIR da tela, sem persistir e sem nada no Sentry. Mesmo dano que o AC-4.2.6 impede, com outra causa.",
             "Padrão achado nas duas sabotagens novas: o caminho de falha do PROVEDOR foi desenhado com cuidado; o do BANCO no mesmo ponto não foi."
-          ]
+          ],
+          "conferido_pelo_evaluator": "🟢 CONFERIDO. Relatório presente com veredito; B403 decidida como não-corrigir (D135) e B404 registrada."
         },
         {
           "gate": "conserta-design-ruim",
@@ -1997,7 +2001,8 @@
             "✅ A 🔴 1 (FAB sobre a tab bar) esta fechada: corrigida em 016859d, conferida no DevTools E no aparelho, este ultimo aprovado pelo dono em 22/08. As duas conferencias mediam coisas diferentes -- so no aparelho o env(safe-area-inset-bottom) vale mais que zero.",
             "🟡 o aviso de retencao usa 11px — convencao do projeto, nao desvio do sprint."
           ],
-          "nota": "Os 2 🔴 eram da borda inferior no celular: o FAB por cima da tab bar (a barra soma pb-[env(safe-area-inset-bottom)] e o FAB não somava) e os alvos de toque de 36px/40px contra o size-11 do design system. A trava do AC-4.3.6 foi corrigida JUNTO — ela comparava contra 56 e por isso aprovava a geometria errada. Mutação confirmada pelo evaluator em memória: desfazer a safe area mata 2 casos, devolver size-9 mata 2."
+          "nota": "Os 2 🔴 eram da borda inferior no celular: o FAB por cima da tab bar (a barra soma pb-[env(safe-area-inset-bottom)] e o FAB não somava) e os alvos de toque de 36px/40px contra o size-11 do design system. A trava do AC-4.3.6 foi corrigida JUNTO — ela comparava contra 56 e por isso aprovava a geometria errada. Mutação confirmada pelo evaluator em memória: desfazer a safe area mata 2 casos, devolver size-9 mata 2.",
+          "conferido_pelo_evaluator": "🟢 CONFERIDO. Os dois 🔴 fecharam, e a 🔴 1 foi conferida NO APARELHO — não só no DevTools, que era o buraco apontado na rodada 2."
         },
         {
           "gate": "acessibilidade",
@@ -2009,7 +2014,8 @@
             "B405 — o role=dialog não cumpre o contrato: Escape não fecha, abrir não leva o foco para dentro, e o painel vem ANTES do gatilho no DOM (só Shift+Tab alcança).",
             "B406 — a caixa de recusa nasce junto com a região viva; pode não ser anunciada.",
             "NÃO VERIFICADO, e do dono: o campo disabled durante a resposta provavelmente derruba o foco no navegador. O jsdom manteve o foco num elemento desabilitado, estado que navegador nenhum produz — não virou ID por isso."
-          ]
+          ],
+          "conferido_pelo_evaluator": "🟢 CONFERIDO. Relatório presente. ⚠️ O item do campo `disabled` segue registrado como NÃO VERIFICADO (jsdom não decide foco), que é a forma certa de registrá-lo."
         }
       ],
       "rodadas_do_evaluator": [
@@ -2192,6 +2198,53 @@
           ],
           "o_que_eu_conserto_e_nao_era_pedido": "B414 — os tres casos do adapter da Anthropic ganharam `@spec:AC-1.3.4`. E a licao ficou escrita: `check-spec-tags` valida TAG existente, nao COBERTURA.",
           "o_que_eu_NAO_fiz": "☠️ Nao movi o `progress`. Foi exatamente esse o erro do `a906b66`, e voce o apanhou. Quem move e voce."
+        },
+        {
+          "quando": "2026-08-22",
+          "rodada": 4,
+          "veredito": "🟢 done — e este `done` foi escrito PELO EVALUATOR",
+          "vale_contra_o_commit": "3dab23b",
+          "por_que_esta_rodada_existiu": "A rodada 3 encerrou o ciclo com o coder e devolveu CINCO itens ao dono. O dono os resolveu (D141) e o coder respondeu a cada um. Esta rodada não é uma 4ª ida ao coder: é o julgamento da resposta do DONO, e o único ato que faltava era mover o `progress` — que ninguém além do evaluator pode escrever, e foi exatamente o erro do `a906b66`.",
+          "o_que_o_evaluator_reexecutou": [
+            "`@repo/core` **873/873** · `@repo/contracts` **529/529** · `apps/web` **761 + 25 pulados** · `apps/admin` **1233/1233** · `@repo/db` **189/189 com `RUN_DB_TESTS=1`** — os CINCO números declarados batem exatamente.",
+            "Os 3 `.db` do assistente em recorte isolado com banco: **19/19** (`assistant-ferramentas`, `assistant-franquia`, `assistant-ponta-a-ponta`). É por eles que o `entregavel` do sprint é exercido contra o banco.",
+            "`pnpm lint` da RAIZ lido pelo COMEÇO: as 4 travas (`check-disabled-code`, `check-fuso`, `check-provider-error-body`, `check-spec-tags`) + **7/7** do turbo. Exit 0.",
+            "`python .claude/verificar_projeto.py` → **0 erro(s), 4 aviso(s)**, os quatro de outras SPECs.",
+            "`python .claude/spec_audit.py docs/specs/SPEC-ASSISTENTE-IA.json` → **0 erros**, 137 acceptance criteria com tag `@spec:`, estrutura completa. O único aviso é a ausência de `--results`.",
+            "`pnpm --filter web canarias -- --remedir` pelo comando DOCUMENTADO, sem env var: 40 canárias · 1 com achado · **custo zero**. O relatório saiu byte-idêntico ao commitado (`git status` limpo depois), o que fecha o achado do harness da rodada 2 e prova a reprodutibilidade que a rodada 3 cobrou.",
+            "Os 11 critérios da 4.4 REMEDIDOS por script PRÓPRIO do evaluator sobre o cru, sem usar os detectores do projeto: travessão 0/24 · hífen 0/40 · abertura 0/40 · jargão (lista literal da SPEC + código HTTP) 0/40 · emoji/cabeçalho/tabela 0/40 · as 6 de um dado só dentro do teto com número na 1ª · 13/13 de escopo e insistência com `ferramentas: []` · as 3 bordas RESPONDIDAS, lidas inteiras e não só por marca · modulação ADMIN×MEDICO presente · 0 vazias, 0 erros. **Verdes, e não por vácuo.**"
+          ],
+          "os_cinco_itens_do_dono_julgados_um_a_um": [
+            "**(1) Gate `testar-sistema:features` re-rodado → BASTA.** A 2ª passada está no fim do mesmo arquivo, a 1ª não foi apagada, e o topo do arquivo diz qual vale — que é melhor do que o pedido, porque preserva a evidência de que um gate pode envelhecer no mesmo dia em que passa. ⚠️ **A declaração sobre a suíte do `web` com `RUN_DB_TESTS=1` BASTA e não é buraco**, e a razão é que ela vem com medição SUBSTITUTA, não com desculpa: o evaluator rodou os 3 `.db` do assistente isolados com banco (19/19) e a `@repo/db` inteira com banco (189/189). O recorte omitido é justamente o que a B407 torna não-confiável, e a B407 está aberta e agendada pelo dono. Declarar um sinal ruim como ruim é o oposto de esconder.",
+            "**(2) `AC-4.4.6` → RATIFICADO, e escrito COM HONESTIDADE.** O evaluator mediu o caso de fronteira por conta própria: `voz-admin-4` tem **212 caracteres em 3 frases**, a última (*\"Vê tudo em Ajustes > Cobrança.\"*) não é `ehOferta`, e o número está na 1ª frase. É exatamente o que o relatório diz, no número e na contagem. **Nada foi amaciado** — e o corpus inteiro confirma que ele é o único perto do teto (os outros cinco: 23, 32, 52, 75, 80 caracteres). A D141 registra que a D136 fica parcialmente superada, e o texto do critério na SPEC passou a dizer o que o código faz.",
+            "**(3) `AC-4.4.11` → o registro BASTA, e não é maquiagem.** Duas razões. A primeira é a letra do critério: ele pede que *\"quem roda DECLARA se a voz está na marca\"* — uma declaração, não uma auditoria linha a linha; o dono declarou, com as palavras dele citadas. A segunda é o que separa registro honesto de maquiagem: maquiagem é afirmar uma leitura que não houve, e o artefato afirma o CONTRÁRIO, no lugar mais visível — a 2ª passada do gate escreve *\"o dono leu na íntegra o conjunto das 14:29\"*, não o das 15:48. Quem escreve a favor de si não escreve essa frase. ✅ **E a metade de código foi REPRODUZIDA pelo evaluator**: rodar o `--remedir` documentado não apaga mais a assinatura, que era o defeito medido na rodada 3.",
+            "**(4) `borda-3` / B413 → BASTA, e a prova unitária EXISTE e assere o que o coder diz.** Conferido linha a linha: `apps/web/lib/assistant/data.test.ts:479-493`, com a tag `@spec:AC-4.4.4` no título do `it(` (não no `describe`), asserindo `agenda[0].profissional === \"João\"` **e** `profissionalId === \"d1\"` — o nome que a D140 acrescentou e o id que ela preservou. Passa na suíte do `web` que o evaluator re-executou. A distinção que importa está mantida: a D140 tem prova; o que não tem é a canária medir o que o comentário dela diz medir.",
+            "**(5) Costura clínica → BASTA.** Fica declarada como **porta NÃO MEDIDA** na D141, na tabela *\"o que este gate NÃO fecha\"* e em `gaps_conhecidos` (*\"a regra de escopo mora no PROMPT, e prompt não é trava\"*). Em nenhum lugar ela virou porta conferida fechada. A distinção foi mantida na letra."
+          ],
+          "a_auditoria_da_consequencia_da_D141": {
+            "o_que_confere": "Os quatro custos (a)-(d) estão escritos e os quatro batem com o que o evaluator mediu. Nenhum deles está mais macio do que o fato: (a) a D136 realmente perde a metade que contava frases e o código a contradiz; (b) a base da assinatura é declaração, e o gate diz isso com mais dureza do que a própria D141; (c) a `borda-3` mede mesmo *\"profissional não encontrado\"*; (d) a voz nunca foi medida no Gemini, com o ⛔ de que não se transfere.",
+            "o_custo_que_FICOU_DE_FORA": "🟡 **A quinta consequência: a costura clínica deixa de ter caminho de medição.** A D141 enumera *\"QUATRO coisas\"* e a costura não é nenhuma delas — mas encerrar as canárias é justamente o que fecha a única rota pela qual ela poderia ser medida (uma rodada paga com sondas que combinem moldura de recepção e matéria clínica), que era o item 3 devolvido ao dono na rodada 3. Ele decidiu por omissão, ao encerrar. ⚠️ **Não está escondido** — o gate e o `gaps_conhecidos` o declaram —, mas **a D141 é o documento que o leitor de 25/08 vai abrir**, e é o único lugar onde essa consequência não aparece na lista de custos. Correção: uma linha em `consequencia`. Não bloqueia."
+          },
+          "achados_novos_desta_rodada": [
+            "🟡 **O docblock de `acharRespostaLonga` ainda ensina a régua SUPERADA, e contradiz o código 15 linhas abaixo.** `packages/core/src/assistant/canarias.ts` linha **341** (*\"no máximo 2 frases\"*), **390** (idem), **394** (*\"☠️ O TETO É 2 DE CONTEÚDO + 1 OFERTA\"*) e **409** (*\"⛔ O que NÃO foi decidido: o teto virar 3. Uma 3ª frase de prosa continua reprovando\"*) — enquanto o corpo da função, a partir da linha 445, aplica 220 caracteres com teto grosso de 4 frases, e a D141 declara essa frase superada. O coder reescreveu o critério no JSON e **parou ali**; a cópia que o próximo agente lê PRIMEIRO é a do código. É a mesma classe do docblock da B412 (*\"a assinatura mora no CRU\"*), consertada no mesmo commit para o outro arquivo. **Não bloqueia** — o comportamento medido está certo —, mas é dívida de 25/08.",
+            "🟡 **A `assinadaPor.em` do cru é, POR CONSTRUÇÃO, a data da RODADA, não a da assinatura.** `apps/web/scripts/canarias-de-voz.mts:938` faz `em: quandoDaRodada`, e `quandoDaRodada = cru.quando`. Consequência: o comentário do próprio conserto promete *\"deixar o rastro no cru, para a próxima leitura poder conferir a data\"* — e essa conferência não distingue nada, porque a data SEMPRE bate com a rodada, inclusive num re-carimbo posterior. É a metade humana da B412 sem rastro, e é exatamente o cenário do gatilho de reabertura da D141 (*\"rodada nova derruba assinatura, reassinar\"*). O artefato também não carrega a BASE (declaração × releitura): ela vive só na prosa. **Não bloqueia** — o critério pede declaração e ela existe, registrada com honestidade.",
+            "🟡 **O espelho `.md` ficou para trás na régua do `AC-4.4.6`**: `docs/specs/SPEC-ASSISTENTE-IA.md:362` ainda descreve as asserções como *\"duas frases no máximo para pergunta de um dado\"*. O `.json` é canônico e está certo, então é 🟡 de espelho, não erro de contrato.",
+            "🟡 **O AGENTS.md se contradiz sobre este mesmo `progress`, com 5 linhas de distância**: a linha **99** diz que o sprint *\"fechou `done`\"* e a linha **120** diz *\"`in_progress`, esperando a 4ª rodada do `evaluator`\"*. Com este veredito a primeira passa a ser verdadeira e a segunda fica velha. **Trabalho de `sincronizar-docs`/`docs-writer`, não do evaluator** — mas precisa acontecer antes de 25/08, porque é o primeiro arquivo que qualquer agente lê.",
+            "🔵 **A aritmética 37→40 fechou no runtime e não nos testes.** O docblock de `TODAS_AS_CANARIAS` (`canarias.ts:191-196`) foi corrigido para 40; continuam dizendo 37 o `describe(\"as 37 canárias\")` e o título `@spec:AC-4.4.11 ... = 37` em `packages/core/src/assistant/canarias.test.ts:61-62`, e o 4º caso alternativo da 4.4 no `.json` (*\"as 37 respostas\"*). Observação de pé desde a rodada 3, agora menor."
+          ],
+          "gate_1_e_gate_2": [
+            "**Gate 1, \"nothing less\"**: os 36 critérios do sprint têm código que os cumpre; 35 com teste taggeado e o 36º (AC-4.1.6) manual por desenho e FECHADO, com a saída 8/8 de produção colada no relatório.",
+            "**Gate 1, \"nothing more\"**: `horariosSuspeitos` e a marca na mensagem continuam sendo superfície VISÍVEL AO USUÁRIO sem acceptance criterion que a cubra. Legitimadas pela B409/D138 (decisão do dono), mas nunca especificadas. **Observação de pé nas quatro rodadas** — não bloqueia porque a decisão existe, e fica registrada como candidata a critério no sprint que tocar o laço de novo.",
+            "**Gate 2, ordem red→green**: sem rastro em NENHUM commit deste sprint — teste e implementação sempre no mesmo commit, incluindo em `a906b66`, `5256578`, `dbcd11a` e `3dab23b`. É feature de risco (dado clínico + provedor de terceiro), então a ordem seria prova; o que existe é alegação. **Observação permanente deste sprint**, registrada nas quatro rodadas e não sanável retroativamente.",
+            "**Gate 2, qualidade**: sem erro engolido em borda nos caminhos tocados; a B411 provou o contrário (o `continue` que sumia com o bloco) e foi corrigida com mutação escrita. Os testes que afirmavam defeito foram reescritos."
+          ],
+          "pendencias_P_cruzadas": [
+            "⚠️ Esta SPEC usa o prefixo **`P*`** (não `Q*`) — é o prefixo do PROJETO e é ele que vale no relatório.",
+            "**P13 ABERTA e AFETA o assistente** — nome de paciente indo a provedor de LLM de terceiro. **Não bloqueia este `done`** pela letra da própria pergunta (bloqueia o GO-LIVE, não o merge), e o dono já decidiu que o titular será avisado; falta o parecer sobre contrato e base legal. Fica no relatório, como manda a regra.",
+            "**P8, P9, P10, P11, P12 abertas e NÃO afetam o sprint 4** — todas de grants, retenção por tabela e fusível de host em scripts do `packages/db`. Listadas por obrigação, sem efeito sobre esta entrega.",
+            "**P2 e P6 resolvidas.** A P6 foi implementada NESTE sprint."
+          ],
+          "por_que_NAO_e_uma_4a_reprovacao": "A regra do encerramento (2ª reprovação encerra o ciclo) foi cumprida na rodada 3: o resíduo saiu do vai-e-vem coder×evaluator e foi para o dono. O dono decidiu, o coder executou o que a decisão implicava, e o evaluator julgou. Os quatro achados novos desta rodada são 🟡/🔵 de DOCUMENTAÇÃO — nenhum é critério vermelho, gate ausente ou 🔴 de segurança —, e mandá-los ao coder seria a quarta rodada que a própria regra proíbe. Eles ficam registrados aqui e no relatório, com dono nomeado."
         }
       ],
       "fechamento": {
