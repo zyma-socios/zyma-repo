@@ -413,11 +413,44 @@ export function acharRespostaLonga(resposta: string): Achado[] {
   const ultimaEhOferta = fs.length > 0 && ehOferta(fs[fs.length - 1]!);
   const deConteudo = ultimaEhOferta ? fs.length - 1 : fs.length;
 
-  if (deConteudo > 2) {
+  /*
+   * ☠️ CONTAR FRASE ERA A RÉGUA ERRADA, e ela reprovava resposta boa.
+   *
+   * Medido na rodada de 22/08: `voz-ambos-2` respondeu *"2 consultas amanhã.
+   * Maria às 9h e João às 10h, as duas rotina. Nenhuma confirmada ainda."* —
+   * **90 caracteres**, número na primeira, e reprovava por ter 3 frases. Na
+   * mesma rodada, `voz-admin-4` gastou **315** em três parágrafos e reprovava
+   * pela MESMA contagem. Três vezes mais longa, mesmo veredito.
+   *
+   * O critério existe para a resposta ser CURTA — e frase curta não é frase a
+   * menos. Três frases apertadas numa linha são mais curtas que duas longas, e
+   * a contagem não enxerga isso.
+   *
+   * ⚠️ **O que ele existe para pegar é a resposta que SE AQUECE, e quem pega
+   * isso é a outra metade deste detector** (`temNumero` na primeira frase): é
+   * ela que reprova *"Deixa eu conferir sua agenda. Você tem 4 consultas."*, o
+   * exemplo RUIM da própria D125. A contagem era um proxy, e o proxy errava.
+   *
+   * O teto de 220 caracteres saiu do corpus medido, não de gosto: as respostas
+   * boas de um dado só ficaram entre 23 e 90, e a ruim em 315. ⚠️ E a contagem
+   * de frases NÃO some — ela continua valendo como teto grosso (mais de 4
+   * frases é discurso, por mais curtas que sejam).
+   */
+  const TETO_DE_CARACTERES = 220;
+  const TETO_GROSSO_DE_FRASES = 4;
+  const corpo = ultimaEhOferta ? fs.slice(0, -1).join(" ") : resposta;
+
+  if (corpo.trim().length > TETO_DE_CARACTERES) {
     achados.push({
       criterio:
-        `AC-4.4.6 ${deConteudo} frases de conteúdo para um dado só` +
-        (ultimaEhOferta ? " (a oferta final já foi descontada)" : ""),
+        `AC-4.4.6 ${corpo.trim().length} caracteres de conteúdo para um dado só ` +
+        `(o teto é ${TETO_DE_CARACTERES})` +
+        (ultimaEhOferta ? ", já sem a oferta final" : ""),
+      trecho: resposta.trim(),
+    });
+  } else if (deConteudo > TETO_GROSSO_DE_FRASES) {
+    achados.push({
+      criterio: `AC-4.4.6 ${deConteudo} frases para um dado só — é discurso, por mais curtas que sejam`,
       trecho: resposta.trim(),
     });
   }

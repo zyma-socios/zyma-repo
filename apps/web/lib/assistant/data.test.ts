@@ -154,7 +154,12 @@ vi.mock("@/lib/ai-quota", () => ({
   getAiQuota: vi.fn().mockResolvedValue({ used: 12, limit: 50, exhausted: false }),
   getImportsQuota: vi.fn().mockResolvedValue({ used: 1, limit: 10, exhausted: false }),
 }));
-vi.mock("@/lib/entitlements", () => ({ entitlementLimit: vi.fn().mockResolvedValue(4) }));
+vi.mock("@/lib/entitlements", () => ({
+  entitlementLimit: vi.fn().mockResolvedValue(4),
+  /* O plano RESOLVIDO — sem ele a assistente não sabe responder "em que plano
+     a clínica está?" e recita as franquias (a causa do AC-4.4.6 vermelho). */
+  entitlements: vi.fn().mockResolvedValue({ planId: "CLINICA" }),
+}));
 vi.mock("@/lib/billing", () => ({ countMedicoSeats: vi.fn().mockResolvedValue(3) }));
 
 const data = await import("./data");
@@ -497,5 +502,28 @@ describe("a agenda diz o NOME de quem atende", () => {
     });
     expect(JSON.stringify(agenda)).not.toContain("Pedro");
     expect(JSON.stringify(agenda)).not.toContain("Alves");
+  });
+});
+
+/* ── AC-4.4.6: a resposta de 3 parágrafos era um NOME faltando ─────────── */
+
+describe("o estado do plano diz o NOME do plano", () => {
+  it("@spec:AC-4.4.6 ☠️ devolve o rótulo, não só as franquias", async () => {
+    /*
+     * Perguntada "em que plano a clínica está?", ela recebia assentos e
+     * franquias e NENHUM nome. Descrevia o plano recitando tudo o que tinha:
+     * 315 caracteres onde cabiam 60, e o AC-4.4.6 reprovava por tamanho.
+     *
+     * ⚠️ Terceira vez que a mesma causa aparece neste sprint (B402, B410, esta):
+     * a ferramenta não devolve aquilo sobre o que a pergunta É, e ela improvisa.
+     */
+    const estado = await data.lerEstadoDoPlano(ctx);
+    expect(estado.plano).toBe("Clínica");
+  });
+
+  it("sem assinatura resolvida, `plano` é null — ausência é resposta", async () => {
+    const { entitlements } = await import("@/lib/entitlements");
+    vi.mocked(entitlements).mockResolvedValueOnce({ planId: null } as never);
+    expect((await data.lerEstadoDoPlano(ctx)).plano).toBeNull();
   });
 });

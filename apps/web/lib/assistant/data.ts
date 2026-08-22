@@ -8,7 +8,8 @@ import {
   zonedMonthRange,
 } from "@repo/core";
 import { getAiQuota, getImportsQuota } from "@/lib/ai-quota";
-import { entitlementLimit } from "@/lib/entitlements";
+import { entitlementLimit, entitlements } from "@/lib/entitlements";
+import { PLANS } from "@repo/contracts";
 import { countMedicoSeats } from "@/lib/billing";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -706,6 +707,26 @@ export async function lerMeusChamados(
 /* ── Plano ────────────────────────────────────────────────────────────── */
 
 export interface EstadoDoPlano {
+  /**
+   * ☠️ O NOME DO PLANO — e a falta dele era a causa de uma resposta de TRÊS
+   * PARÁGRAFOS para a pergunta "em que plano a clínica está?".
+   *
+   * A leitura devolvia assentos e franquias e **nenhum nome**. Perguntada
+   * exatamente sobre o plano, a assistente não tinha o plano: descrevia-o
+   * recitando tudo o que TINHA — 315 caracteres onde cabiam 60 — e reprovava o
+   * AC-4.4.6 por tamanho.
+   *
+   * ⚠️ **É A TERCEIRA VEZ QUE A MESMA CAUSA APARECE NESTE SPRINT**, e por isso
+   * ela virou regra no `AGENTS.md`: B402 (a ferramenta deu o instante em UTC →
+   * ela anunciou UTC), B410 (deu o id sem o nome → ela narrou o id e pediu um
+   * ID ao usuário), e esta (deu a franquia sem o plano → ela recitou a
+   * franquia). **Quando a ferramenta não devolve aquilo sobre o que a pergunta
+   * é, ela improvisa — e o improviso é sempre pior que o silêncio.**
+   *
+   * `null` quando não há assinatura ativa: ausência de plano é resposta, e ela
+   * é diferente de um plano chamado "nenhum".
+   */
+  readonly plano: string | null;
   readonly assentosUsados: number;
   readonly assentosContratados: number | null;
   readonly consultasComIa: { usadas: number; limite: number | null };
@@ -721,13 +742,16 @@ export interface EstadoDoPlano {
  * exatamente o que a tela de Cobrança consulta.
  */
 export async function lerEstadoDoPlano(ctx: ContextoDeLeitura): Promise<EstadoDoPlano> {
-  const [consultas, importacoes, assentos, contratados] = await Promise.all([
+  const [consultas, importacoes, assentos, contratados, resolucao] = await Promise.all([
     getAiQuota(ctx.tenantId),
     getImportsQuota(ctx.tenantId),
     countMedicoSeats(ctx.tenantId),
     entitlementLimit(ctx.tenantId, "max_doctors"),
+    entitlements(ctx.tenantId),
   ]);
   return {
+    /* O rótulo que a pessoa vê na tela de Cobrança, não o enum do banco. */
+    plano: resolucao.planId ? PLANS[resolucao.planId].name : null,
     assentosUsados: assentos,
     assentosContratados: contratados,
     consultasComIa: { usadas: consultas.used, limite: consultas.limit },

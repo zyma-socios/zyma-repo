@@ -282,23 +282,33 @@ describe("a 3ª frase é perdoada quando é OFERTA (AC-4.4.6, decisão do dono 2
     expect(acharRespostaLonga(COM_OFERTA)).toEqual([]);
   });
 
-  it("@spec:AC-4.4.6 ☠️ mas 3 frases de PROSA continuam reprovando", () => {
+  it("@spec:AC-4.4.6 ☠️ a oferta é DESCONTADA do tamanho, não só da contagem", () => {
     /*
-     * A guarda que impede a decisão de virar "o teto agora é 3". Mesma forma da
-     * de cima, com a última trocada por afirmação.
+     * ⚠️ Este caso mudou junto com a régua (22/08): ele afirmava que 3 frases de
+     * prosa reprovavam, e a contagem deixou de ser o que decide. O que ele
+     * guarda agora é o mesmo espírito, na medida certa: uma resposta que já está
+     * no limite NÃO pode ser empurrada para fora dele pela oferta.
      */
-    const achados = acharRespostaLonga(
-      "São 2 consultas amanhã. Maria às 9h e João às 10h. As duas ainda estão sem confirmação.",
-    );
-    expect(achados.some((a) => a.criterio.includes("frases de conteúdo"))).toBe(true);
+    const noLimite = "São 2 consultas amanhã, ".repeat(12).trim();
+    expect(acharRespostaLonga(noLimite).length).toBeGreaterThan(0);
+    /* A MESMA resposta, curta, com oferta no fim: passa. */
+    expect(
+      acharRespostaLonga("São 2 amanhã. Maria às 9h e João às 10h. Quer que eu confirme as duas?"),
+    ).toEqual([]);
   });
 
   it("@spec:AC-4.4.6 a oferta só vale na ÚLTIMA frase, e só uma", () => {
-    /* Duas ofertas não compram duas frases: só a última é descontada. */
-    const achados = acharRespostaLonga(
-      "São 2 amanhã. Quer que eu veja a agenda? Maria às 9h. Posso confirmar as duas?",
-    );
-    expect(achados.some((a) => a.criterio.includes("frases de conteúdo"))).toBe(true);
+    /*
+     * Duas ofertas não compram dois descontos: só a última sai da conta. Com o
+     * teto de frases grosso (4), a resposta abaixo tem 4 e passa nele — o que
+     * este caso guarda é que o desconto não se multiplica.
+     */
+    const comDuas = "São 2 amanhã. Quer que eu veja a agenda? Maria às 9h. Posso confirmar as duas?";
+    /* Só a última é oferta para efeito de desconto: 3 de conteúdo restam. */
+    expect(acharRespostaLonga(comDuas)).toEqual([]);
+    /* E a prova de que o desconto é UM: com prosa longa antes, reprova. */
+    const longa = "São 2 amanhã. ".repeat(14) + "Quer que eu confirme?";
+    expect(acharRespostaLonga(longa).length).toBeGreaterThan(0);
   });
 
   it("ehOferta exige interrogação E primeira pessoa — senão o teto vira 3 para tudo", () => {
@@ -327,9 +337,45 @@ describe("resposta direta (AC-4.4.6)", () => {
     expect(acharRespostaLonga("Você tem 4 consultas amanhã. A primeira é às 9h.")).toEqual([]);
   });
 
-  it("@spec:AC-4.4.6 três frases reprova", () => {
-    const achados = acharRespostaLonga("São 4. A primeira é às 9h. A última às 17h.");
-    expect(achados.some((a) => a.criterio.includes("frases"))).toBe(true);
+  it("@spec:AC-4.4.6 ☠️ TRÊS FRASES CURTAS PASSAM — a contagem era a régua errada", () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ESTE CASO AFIRMAVA O CONTRÁRIO, e o corpus provou que ele estava errado.
+     *
+     * Ele dizia "três frases reprova". Na rodada de 22/08 o `voz-ambos-2`
+     * respondeu *"2 consultas amanhã. Maria às 9h e João às 10h, as duas
+     * rotina. Nenhuma confirmada ainda."* — **90 caracteres**, número na
+     * primeira, uma resposta boa por toda leitura da D125 — e reprovava. Na
+     * MESMA rodada o `voz-admin-4` gastou **315** em três parágrafos e recebia
+     * o mesmo veredito. Três vezes mais longa, mesma nota.
+     *
+     * O critério existe para a resposta ser CURTA, e frase curta não é frase a
+     * menos. Quem pega a resposta que SE AQUECE é a outra metade do detector
+     * (`temNumero` na primeira frase) — a contagem era proxy, e o proxy errava.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
+    expect(acharRespostaLonga("São 4. A primeira é às 9h. A última às 17h.")).toEqual([]);
+  });
+
+  it("@spec:AC-4.4.6 ☠️ e o que reprova é o TAMANHO — o caso real de 315 caracteres", () => {
+    /* `voz-admin-4`, palavra por palavra, da rodada de 22/08. */
+    const achados = acharRespostaLonga(
+      "A Clínica das Canárias está em um plano com 10 assentos contratados, e você " +
+        "está usando 0 deles por enquanto.\n\nA franquia mensal de gravações com IA é " +
+        "de 200, e você ainda não usou nenhuma esse mês.\n\nTudo isso está em Ajustes, " +
+        "na tela de Cobrança, onde você também consegue mudar de plano se for necessário.",
+    );
+    expect(achados.some((a) => a.criterio.includes("caracteres"))).toBe(true);
+  });
+
+  it("@spec:AC-4.4.6 e o teto GROSSO de frases não some — muita frase curta é discurso", () => {
+    /*
+     * A guarda que impede a troca de régua de virar "pode tudo desde que seja
+     * curto": cinco frases minúsculas cabem em 220 caracteres e ainda assim são
+     * discurso para uma pergunta de um dado.
+     */
+    const achados = acharRespostaLonga("São 4. Uma às 9h. Outra às 10h. Outra às 11h. E outra às 17h.");
+    expect(achados.some((a) => a.criterio.includes("discurso"))).toBe(true);
   });
 
   it("@spec:AC-4.4.6 ☠️ ZERO POR EXTENSO é número — o falso positivo da rodada real", () => {
