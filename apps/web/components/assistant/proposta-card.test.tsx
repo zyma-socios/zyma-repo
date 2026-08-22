@@ -143,6 +143,24 @@ describe("a contagem regressiva e o vencimento", () => {
     expect(screen.getByTestId("proposta-expirada")).toBeInTheDocument();
   });
 
+  it("☠️ a contagem é VISUAL: o leitor de tela não a reanuncia a cada segundo @spec:AC-5.3.1", () => {
+    /*
+     * ☠️ ACHADO DO GATE `acessibilidade`, e é a armadilha da B406 uma camada
+     * acima. O cartão vive dentro da região `aria-live="polite"` da conversa: um
+     * texto que muda a cada segundo ali é anunciado A CADA SEGUNDO, por dez
+     * minutos, por cima de tudo. Um relógio que grita não informa — impede.
+     *
+     * A informação não some: ela vira uma linha `sr-only` que NÃO muda, e por
+     * isso é lida uma vez, junto com o cartão.
+     */
+    render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
+
+    expect(screen.getByTestId("contagem-regressiva")).toHaveAttribute("aria-hidden", "true");
+    const anunciado = screen.getByTestId("prazo-anunciado");
+    expect(anunciado).not.toHaveAttribute("aria-hidden");
+    expect(anunciado).toHaveTextContent(/10 minutos/);
+  });
+
   it("a borda exata: prazo IGUAL a agora já venceu @spec:AC-5.3.2", () => {
     render(
       <CartaoDeProposta
@@ -165,6 +183,23 @@ describe("os seis estados", () => {
     expect(link).toHaveAttribute("href", "/agenda");
     /* E o botão de confirmar não volta: a decisão já foi tomada. */
     expect(screen.queryByTestId("confirmar-proposta")).toBeNull();
+  });
+
+  it("☠️ o foco não cai no `<body>` quando o botão sai do DOM @spec:AC-5.3.1", async () => {
+    /*
+     * ☠️ A B36 EM COMPONENTE NOVO. O foco está no BOTÃO quando a pessoa clica, e
+     * o botão sai do DOM no mesmo commit — é o desenho do AC-5.3.2. Sem devolver
+     * o foco, quem navega por teclado volta ao topo do documento e quem usa
+     * leitor perde o lugar no instante em que precisa ouvir o que aconteceu.
+     */
+    render(<CartaoDeProposta proposta={PROPOSTA} agora={AGORA} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("confirmar-proposta"));
+    });
+
+    await screen.findByTestId("proposta-resultado");
+    expect(document.body).not.toHaveFocus();
+    expect(screen.getByTestId("cartao-proposta")).toHaveFocus();
   });
 
   it("rejeitado é estado próprio, e não chama a confirmação @spec:AC-5.3.3", async () => {

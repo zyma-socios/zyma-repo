@@ -82,6 +82,19 @@ export function CartaoDeProposta({
   }, []);
 
   /*
+   * ☠️ O FOCO VOLTA PARA O CARTÃO QUANDO A DECISÃO SAI — achado do gate
+   * `acessibilidade`, e é a B36 outra vez, num componente novo.
+   *
+   * O foco está NO BOTÃO quando a pessoa clica, e o botão SAI DO DOM no mesmo
+   * commit (é o desenho do AC-5.3.2). Sem esta linha o foco cai no `<body>`:
+   * quem navega por teclado volta ao topo do documento e quem usa leitor de tela
+   * perde o lugar bem no instante em que precisa ouvir o que aconteceu.
+   */
+  useEffect(() => {
+    if (situacao !== "pendente") cartaoRef.current?.focus();
+  }, [situacao]);
+
+  /*
    * A contagem anda de segundo em segundo. ⚠️ Com `agora` injetado o intervalo
    * NÃO existe: teste com relógio fixo e timer solto brigam, e o que sobra é
    * suíte que alterna de resultado.
@@ -95,6 +108,15 @@ export function CartaoDeProposta({
     const timer = setInterval(() => setRelogio(new Date()), 1000);
     return () => clearInterval(timer);
   }, [agora]);
+
+  /*
+   * ⚠️ CONGELADO NA MONTAGEM, de propósito: se o texto anunciado mudasse junto
+   * com a contagem, ele voltaria a ser uma mutação por segundo na região viva —
+   * o defeito que o `aria-hidden` acima acabou de fechar.
+   */
+  const [restanteNoInicio] = useState(
+    () => new Date(proposta.expiraEmISO).getTime() - (agora ?? new Date()).getTime(),
+  );
 
   const referencia = agora ?? relogio;
   const restante = new Date(proposta.expiraEmISO).getTime() - referencia.getTime();
@@ -148,7 +170,21 @@ export function CartaoDeProposta({
       role="group"
       aria-label="Confirmação pendente da assistente"
       data-testid="cartao-proposta"
-      className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      /*
+       * ☠️ A BORDA É A PRIMÁRIA, e isso é achado do gate `conserta-design-ruim`.
+       *
+       * MEDIDO: com `border-border`, a fronteira do cartão contra o balão da
+       * mensagem dava **1.07:1** no claro e **1.16:1** no escuro. Ele se
+       * dissolvia na conversa — e este é o único bloco do painel em que clicar
+       * MUDA O MUNDO. Um cartão que parece mais texto de chat é um cartão que se
+       * confirma sem ler, que é exatamente o que a D104 existe para impedir.
+       *
+       * Com a primária: **6.12:1** contra o balão no claro e **9.08:1** no
+       * escuro — muito acima do piso de 3:1 da WCAG 1.4.11 para elemento de
+       * interface. ⚠️ "Alto demais" aqui é a leitura errada: chamar atenção é a
+       * função dele.
+       */
+      className="mt-2 flex flex-col gap-2 rounded-lg border-2 border-primary bg-surface p-3 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       <p className="text-sm leading-relaxed">{proposta.resumo}</p>
 
@@ -162,9 +198,32 @@ export function CartaoDeProposta({
 
       {situacao === "pendente" && !vencida && (
         <>
-          <p data-testid="contagem-regressiva" className="text-xs tabular-nums text-text-2">
+          {/*
+            * ☠️ `aria-hidden` NA CONTAGEM — achado do gate `acessibilidade`, e é
+            * a mesma armadilha que a B406 deixou documentada uma camada acima.
+            *
+            * O cartão vive DENTRO da região `aria-live="polite"` da conversa,
+            * com `aria-atomic="false"`. Um texto que muda a cada segundo ali
+            * dentro é anunciado A CADA SEGUNDO: *"você tem nove e cinquenta e
+            * nove… você tem nove e cinquenta e oito…"*, por dez minutos, por
+            * cima de qualquer outra coisa que a pessoa esteja tentando ouvir.
+            * Um relógio que grita não informa: ele impede de usar.
+            *
+            * A contagem fica VISUAL, e quem usa leitor recebe a informação uma
+            * vez, na inserção do cartão, na linha `sr-only` abaixo — que não
+            * muda e por isso não reanuncia.
+            */}
+          <p
+            aria-hidden="true"
+            data-testid="contagem-regressiva"
+            className="text-xs tabular-nums text-text-2"
+          >
             Você tem {contagem(restante)} para confirmar.
           </p>
+          <span className="sr-only" data-testid="prazo-anunciado">
+            Você tem cerca de {Math.max(1, Math.round(restanteNoInicio / 60_000))} minutos para
+            confirmar ou rejeitar.
+          </span>
           {/*
             * ⚠️ EMPILHADO por padrão, lado a lado só a partir de `sm:` — a 375px
             * dois botões na mesma linha encolhem abaixo do alvo de toque, e o
