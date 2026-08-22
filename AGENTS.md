@@ -172,7 +172,17 @@ projeto inteiro contra as 12 normas hoje.
   provedor de LLM de terceiro. O dono decidiu que **o titular será avisado**;
   falta o parecer sobre contrato (DPA, retenção zero, sem treino) e base legal.
   Escrito para ser enviado em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`.
-  ⚠️ **O sprint 5 NÃO destrava o go-live** — a `P13` é jurídica.
+  ⚠️ **O sprint 5 NÃO destrava o go-live** — a `P13` é jurídica. ✅ **O dono vai
+  tratá-la com o Dudu** (decidido em 22/08) — **não reabra o assunto com ele**,
+  quem trata já está definido. ☠️ O sprint 5 aumentou o PESO dela sem mudar a
+  natureza: a assistente agora ESCREVE, e o gate de segurança achou e corrigiu uma
+  violação da D132 na vizinhança (nome completo indo ao provedor).
+- ✅ **`D144`**: o guard de segundo clique do cartão fica **sem prova**, por
+  decisão do dono — o que impede a segunda chamada é o botão SAIR do DOM, então
+  apagar o `if` dá saída idêntica para toda entrada que o produto gera. **Medido
+  por mutação**, com gatilho de reabertura escrito na decisão. ⚠️ Isto **não**
+  autoriza deixar de medir guarda porque medi-la dá trabalho: o que a dispensa é
+  a ausência de mudança realista que ela reprove.
 - ⛔ **A PURGA DAS CONVERSAS SÓ RODA SE `CRON_SECRET` ESTIVER SETADA NA VERCEL**
   (B415). Vercel Cron diário às 06:00 UTC → `/api/worker/purge-assistant`, que
   **itera as clínicas** e purga sob `withTenant`. ☠️ A rota falha **FECHADA**:
