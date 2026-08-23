@@ -122,6 +122,7 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D150** | Os **três desvios** do `page_structure` do sprint 6 ficam **aceitos com razão escrita**: o `h2` novo da faixa de KPIs (o 1º cartão dela é um `<Link>`, e botão dentro de link é inválido), o botão do financeiro só com **mês inteiro** (senão a assistente explica outra janela) e agenda/pacientes na fileira de ações da página. ⚠️ O `AC-6.1.5` segue medindo o CARTÃO |
 | **D151** | O teto da pergunta é **2.000** caracteres. A divergência atravessou 3 sprints (a SPEC dizia 2000, o código 4000, **sem decisão para nenhum**) e fecha pelo MENOR — e é o CÓDIGO que muda. ⚠️ Mudança de comportamento: 2.500 caracteres davam 200 e agora dão 400 |
 | **D152** | **Leitor de tela real e aparelho físico ficam dispensados** no sprint 6. ☠️ O que fica sem prova está escrito: o percurso de anúncio é o que a marcação implica, não uma gravação. Gatilho de reabertura: antes do go-live |
+| **D153** | A agregação do painel de IA (sprint 7) é **`groupBy` direto** em `AiCallUsage`, **sem view nova**. ☠️ O índice `(period, kind)` foi criado no sprint 2 **para esta tela**, e a restrição que gerou a `ai_monthly_spend` (runtime NOBYPASSRLS) **não existe no painel**. ⚠️ Em troca, o gate de segurança mede que a query devolve AGREGADO, nunca linha com `refId` |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.
