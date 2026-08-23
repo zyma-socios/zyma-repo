@@ -221,10 +221,15 @@ projeto inteiro contra as 12 normas hoje.
   ⚠️ **`check-types` da raiz não roda com `next dev` de outra sessão aberto**:
   `@repo/db#db:generate` dá `EPERM` no `query_engine-windows.dll.node`. Contorno:
   `npx tsc --noEmit` dentro do pacote.
-- ⚠️ **NADA DO SPRINT 6 FOI COMMITADO NEM EMPURRADO.** O sprint 5 está no
-  `origin/dev` (23 commits em 22/08). ☠️ Os dois arquivos da
-  `SPEC-ICP-CERTILLION` seguem modificados e **NÃO commitados** — são de **outra
-  sessão** e ficaram fora de tudo. **A regra prática: nesta árvore, `git add` é
+- ✅ **O SPRINT 6 ESTÁ NO `origin/dev`.** Três commits empurrados em 23/08/2026
+  (`3436721..878e3a9`), com autorização explícita do dono — `dev` e `origin/dev`
+  em dia. ⚠️ **Nada foi para `main`.** ⚠️ **Esta linha se reescreve a cada push
+  em vez de acumular**: a versão do sprint 5 dizia *"14 commits à frente e NADA
+  foi empurrado"* e estava defasada, e frase assim faz a sessão seguinte errar
+  sobre o que já é público.
+- ☠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
+  commitados** — são de **outra sessão** e ficaram fora dos três commits, o que
+  foi conferido antes de empurrar. **A regra prática: nesta árvore, `git add` é
   por CAMINHO, nunca `-A` nem `.`**
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
   `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO**
