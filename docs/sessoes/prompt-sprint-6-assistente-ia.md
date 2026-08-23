@@ -8,8 +8,9 @@
 >
 > ⚠️ **Este sprint é `risco: baixo` e 5 acceptance criteria — o menor da SPEC.**
 > Não confunda pequeno com fácil: ele tem **duas divergências entre a SPEC e o
-> código** que precisam de decisão do dono ANTES da primeira linha, e uma delas
-> muda a lista de gates. Estão na seção 3, e é por ela que se começa.
+> código**, achadas lendo o código antes de o sprint começar. A **3.1 já foi
+> decidida pelo dono (D145)** e trouxe um quarto gate; a **3.2 continua aberta** e
+> é decisão de arquitetura de front. Estão na seção 3, e é por ela que se começa.
 >
 > ⚠️ Escrito para ser executado **sem o autor por perto**. Se algo aqui divergir
 > da SPEC, **a SPEC manda** — e reporte a divergência.
@@ -34,9 +35,10 @@ no meio do trabalho, é isso — rode `--abrir` de novo.
 `in_progress` que encontra entre TODAS as SPECs — provavelmente não é este.
 Ignore o que ele diz e confie neste prompt.
 
-⚠️ **TRÊS gates** neste sprint: `testar-sistema:features` ·
-`conserta-design-ruim` · `acessibilidade`. ⛔ **Mas leia a seção 3 antes de
-aceitar essa lista** — a razão escrita no `gates_razao` pode não valer.
+⚠️ **QUATRO gates** neste sprint, desde a **D145**: `testar-sistema:features` ·
+`verificar-seguranca:full` · `conserta-design-ruim` · `acessibilidade`. ☠️ O
+quarto entrou porque este sprint CRIA superfície de leitura nova — não confunda
+com "frontend puro", que é o que a razão ANTIGA dizia.
 
 ⛔ **OS RELATÓRIOS SE CHAMAM `assistente-ia-6-*`, NUNCA `6-*`.** Os `5-*` e
 `6-*` sem prefixo são de OUTRA spec, e escrever sem o prefixo apaga o trabalho
@@ -62,10 +64,10 @@ de outro sprint.
   `acessibilidade`, que conta um detector cego achado pelo `evaluator`, e o de
   `conserta-design-ruim`, que tem os números de contraste dos tokens medidos.
 
-## 3. ☠️ DUAS DIVERGÊNCIAS ENTRE A SPEC E O CÓDIGO — resolva ANTES de codar
+## 3. ☠️ DUAS DIVERGÊNCIAS ENTRE A SPEC E O CÓDIGO — leia ANTES de codar
 
-Achadas lendo o código em 22/08/2026, antes de o sprint começar. **Nenhuma
-delas se resolve por conta própria: as duas são decisão do dono.**
+Achadas lendo o código em 22/08/2026, antes de o sprint começar. **A 3.1 já tem
+resposta do dono (D145); a 3.2 continua em aberto e não se resolve sozinha.**
 
 ### 3.1 — DUAS DAS QUATRO SUPERFÍCIES NÃO EXISTEM, e isso muda a lista de gates
 
@@ -85,14 +87,20 @@ resolvedor novo — leitura de dado sob `can()`, com `params` validados por Zod.
 `verificar-seguranca:full`. Se duas superfícies novas entram, **a premissa da
 lista de gates deixa de valer**.
 
-**Leve ao dono, com estas três saídas, e não escolha por ele**:
-(a) criar as duas superfícies E acrescentar `verificar-seguranca:full` ao sprint;
-(b) cortar o `AC-6.1.1` para as duas que já existem, e as outras duas viram
-    sprint próprio;
-(c) trocar `pacientes.funil` por `paciente.ficha` (que existe) e decidir o que
-    fazer com `dashboard.kpis`.
-Seja qual for, **registre como `D*`** — o sprint 4 apanhou por redefinir régua
-sem decisão.
+✅ **DECIDIDO PELO DONO em 22/08/2026 — D145**: as duas superfícies **são
+criadas neste sprint**, e o sprint **ganha o `verificar-seguranca:full`** (quatro
+gates). A razão está na decisão: manter três gates seria decidir por INÉRCIA de
+uma frase escrita antes de alguém conferir o registro.
+
+☠️ **A pergunta que sobra, e ela é sua para responder AQUI**: qual par
+`{resource, action}` cada superfície nova usa. `pacientes.funil` tem candidato
+natural (`patientStage:manage`). **`dashboard.kpis` NÃO tem recurso óbvio** — os
+KPIs do painel cruzam agenda e financeiro, e cada um tem par próprio.
+⛔ **Se a tentação for criar recurso novo na matriz ou usar o rótulo
+`__publica`, PARE.** O `__publica` tem UM ocupante por decisão (a `buscar_ajuda`,
+que não toca dado de clínica), e a D118 deixou essa trava justamente porque foi
+assim que a ferramenta de estoque quase entrou sem par de permissão. Recurso novo
+é decisão de produto, com `D*` próprio — leve ao dono.
 
 ### 3.2 — NÃO HÁ COMO ABRIR O PAINEL DE FORA, e o entregável exige isso
 
@@ -132,7 +140,8 @@ O que **falta**, e é o sprint:
 - o componente do botão, com **rótulo acessível PRÓPRIO por cartão**;
 - a ponte cartão → painel (ver 3.2);
 - o cliente passando a mandar `superficie` de verdade;
-- as superfícies que faltarem, conforme a decisão de 3.1.
+- **as duas superfícies que faltam** (`dashboard.kpis` e `pacientes.funil`), por
+  decisão do dono na D145 — com resolvedor, `params` em Zod e par de permissão.
 
 ## 5. As cinco travas dos criteria, ditas em uma linha cada
 
@@ -197,8 +206,8 @@ Em recorte (B407): `assistant-escrita.db` 15 · `assistant-escrita-sabotagem.db`
 
 ## 8. Antes de marcar `review`
 
-- Os gates rodados (os três, ou quatro se a decisão de 3.1 acrescentar
-  segurança), com relatório em `docs/gates/assistente-ia-6-*`.
+- **Os QUATRO gates** rodados (a D145 acrescentou o `verificar-seguranca:full`),
+  com relatório em `docs/gates/assistente-ia-6-*`.
 - `gates_executados` na forma canônica: `resultado` / `evidencia` /
   `achados_abertos`. É `achados_abertos` que o `evaluator` consome.
 - **Cada critério com PASS/FAIL e a prova citada por `arquivo:linha`.**
@@ -222,10 +231,10 @@ Em recorte (B407): `assistant-escrita.db` 15 · `assistant-escrita-sabotagem.db`
   divergências da seção 3 param o trabalho no primeiro dia se ninguém decidir: as
   quatro superfícies do critério não são as cinco que existem, e o painel não tem
   porta de entrada externa.
-- **A da lista de gates é a que pesa.** Se as duas superfícies novas entrarem, o
-  sprint passa a criar leitura de dado nova — e a razão pela qual ele não tem
-  `verificar-seguranca:full` deixa de valer. Decidir "sem gate porque já estava
-  escrito assim" é o tipo de coisa que o `evaluator` acha depois.
+- **A da lista de gates você já decidiu (D145)**: as duas superfícies entram e o
+  `verificar-seguranca:full` entra com elas. O que sobra para você é menor e mais
+  específico — o par `{resource, action}` de `dashboard.kpis`, que não tem
+  candidato óbvio na matriz.
 - **Nada aqui destrava o go-live.** A `P13` continua sendo o bloqueio, e ela é
   jurídica — você vai tratá-la com o Dudu.
 - **Custo de API: zero.** Nenhum gate deste sprint chama provedor.

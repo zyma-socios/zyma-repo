@@ -114,6 +114,7 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D142** | A **marca de horário suspeito** ganha critério próprio (feature 5.4) e é **de turno**: não persiste. Fecha a observação que o `evaluator` carregava desde a rodada 2 do sprint 4 |
 | **D143** | O catálogo de escrita foi **reconciliado com as actions** antes de virar código: `cadastrar_paciente` perde `email` (não há coluna), o `motivo` do cancelamento vira narrativa (o enum é do registro clínico) e o `corpo` do chamado sobe para o mínimo 10 da action |
 | **D144** | O **guard de segundo clique** do cartão fica sem prova: o que impede a segunda chamada é o botão SAIR do DOM, então apagar o `if` dá saída idêntica. Medido por mutação, com gatilho de reabertura escrito |
+| **D145** | As duas superfícies que faltam (`dashboard.kpis`, `pacientes.funil`) são **criadas no sprint 6** — e por isso ele ganha o **`verificar-seguranca:full`**: superfície nova é resolvedor lendo dado da clínica com `params` do cliente, não botão |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.

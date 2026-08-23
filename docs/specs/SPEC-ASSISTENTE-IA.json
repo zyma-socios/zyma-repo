@@ -423,6 +423,14 @@
       "razao": "☠️ **A régua de valor, aplicada com honestidade.** Um teste só vale se existe uma mudança realista que ele reprova; aqui não existe. O que de fato impede a segunda chamada é o **botão SAIR DO DOM** assim que a situação vira `confirmando` (o desenho do AC-5.3.2, porque `disabled` mentiria) — então apagar o `if` produz **saída idêntica para toda entrada que o produto gera**, e um caso que dissesse prová-lo seria ritual. ⚠️ **E isto foi MEDIDO, não suposto**: a mutação que apaga o `if` sobreviveu à suíte, o coder reescreveu o caso para dizer o que ele realmente mede, e o `evaluator` conferiu e concordou que a ausência não é dívida silenciosa. O guard fica porque é cinto barato para a invocação programática do handler duas vezes antes de o React pintar — cenário que `fireEvent` não reproduz e navegador nenhum produz por clique.",
       "consequencia": "⚠️ **GATILHO DE REABERTURA, e ele é preciso**: no dia em que o botão DEIXAR de sair do DOM durante `confirmando` — um `disabled`, um spinner no lugar, qualquer coisa que o mantenha clicável ou re-renderizável —, o `if` passa a ser a ÚNICA trava e vira mensurável **e obrigatório**. Quem fizer essa mudança escreve o teste junto. ☠️ **O que esta decisão NÃO autoriza**: deixar de medir uma guarda porque medi-la dá trabalho. O que a dispensa aqui é a AUSÊNCIA de mudança realista que ela reprove, provada por mutação — não a dificuldade da bancada.",
       "dono": "Zyma (22/08/2026)"
+    },
+    {
+      "id": "D145",
+      "titulo": "As duas superfícies que faltam SÃO criadas no sprint 6 — e por isso ele ganha o `verificar-seguranca:full`",
+      "decisao": "`dashboard.kpis` e `pacientes.funil` entram no registro de `apps/web/lib/assistant/surfaces.ts` dentro do sprint 6, com resolvedor próprio, `params` validados por Zod e par `{resource, action}` da matriz. E o sprint 6 passa a ter **QUATRO gates**: `testar-sistema:features`, `verificar-seguranca:full`, `conserta-design-ruim` e `acessibilidade`. Decisão do dono em 22/08/2026, sobre a divergência levantada no prompt do sprint.",
+      "razao": "☠️ **A premissa que sustentava a lista de três gates deixou de valer, e ela estava escrita.** O `gates_razao` dizia *\"frontend sobre backend já auditado; nenhuma superfície de dado nova\"* — e o `AC-6.1.1` pede quatro superfícies das quais **duas não existem**. Superfície nova não é botão: é **resolvedor lendo dado da clínica, com `params` vindos do CLIENTE, atrás de um `can()`**. É exatamente a classe que o gate `full` existe para cobrir — autorização, IDOR e exposição de dado. ⚠️ **Manter três gates seria decidir por INÉRCIA de uma frase escrita antes de alguém conferir o registro**, que é o modo de falha que esta SPEC já pagou caro: gate escolhido pela razão de ontem sobre o escopo de hoje.",
+      "consequencia": "⚠️ **O sprint 6 deixa de ser \"frontend puro\"** e o `gates_razao` foi reescrito para dizer a verdade nova. O custo é um gate a mais numa feature de risco baixo — barato perto de uma leitura de dado nova entrando sem auditoria. ☠️ **E há uma pergunta que o sprint vai encontrar no primeiro dia**: qual par `{resource, action}` cada superfície nova usa. `pacientes.funil` tem candidato natural (`patientStage:manage`), mas `dashboard.kpis` **não tem recurso óbvio** na matriz — os KPIs do painel cruzam agenda e financeiro, e cada um tem par próprio. ⛔ **Se a tentação for criar um recurso novo ou usar o rótulo `__publica`, PARE**: o `__publica` tem UM ocupante por decisão (a `buscar_ajuda`, que não toca dado de clínica), e a D118 deixou essa trava justamente porque foi assim que a ferramenta de estoque quase entrou sem par de permissão. Recurso novo na matriz é decisão de produto, com `D*` próprio.",
+      "dono": "Zyma (22/08/2026)"
     }
   ],
   "stack": [
@@ -2523,14 +2531,15 @@
     {
       "id": 6,
       "nome": "Insight onde o número está",
-      "descricao": "O botão 'me ajuda com isto' nos cartões do painel e do financeiro, ligado ao envelope de contexto.",
+      "descricao": "O botão 'me ajuda com isto' nos cartões do painel e do financeiro, ligado ao envelope de contexto. ⚠️ Inclui CRIAR as duas superfícies que faltam no registro (`dashboard.kpis` e `pacientes.funil`), o que trouxe o `verificar-seguranca:full` para o sprint (D145).",
       "coder_agent_id": "frontend-developer",
       "gates": [
         "testar-sistema:features",
+        "verificar-seguranca:full",
         "conserta-design-ruim",
         "acessibilidade"
       ],
-      "gates_razao": "frontend sobre backend já auditado; nenhuma superfície de dado nova.",
+      "gates_razao": "☠️ REESCRITO em 22/08/2026 pela D145. A razão anterior dizia \"frontend sobre backend já auditado; nenhuma superfície de dado nova\" — e ela era FALSA: das quatro superfícies do AC-6.1.1, duas (`dashboard.kpis` e `pacientes.funil`) não existem no registro e serão criadas aqui. Superfície nova é resolvedor lendo dado da clínica com `params` vindos do CLIENTE, atrás de um `can()` — autorização, IDOR e exposição de dado, que é o que o `verificar-seguranca:full` cobre. O resto continua: frontend com superfície visível, logo design e acessibilidade.",
       "risco": "baixo",
       "pre_requisito": "4",
       "entregavel": "No cartão de receita do mês, o botão abre o assistente já com a pergunta 'o que explica o resultado de agosto?'; o servidor rebusca os números sob o RBAC de quem clicou; a resposta cita os dois maiores movimentos com link.",
