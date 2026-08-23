@@ -102,6 +102,25 @@ export const TEXTO_DA_RECUSA: Record<AssistantStreamErrorCode, TextoDaRecusa> = 
     corpo: "Comece uma conversa nova e me pergunte de novo. O histórico antigo continua salvo.",
     podeTentarDeNovo: false,
   },
+  surface_forbidden: {
+    /*
+     * ⚠️ NA PRÁTICA QUASE NINGUÉM VÊ ESTE TEXTO, e mesmo assim ele importa: o
+     * botão que leva aqui não renderiza para quem não pode ver a superfície, e
+     * quem chega é ou um cliente desatualizado, ou alguém chamando a rota na
+     * mão. Os dois merecem uma frase que não os deixe no escuro.
+     *
+     * ⚠️ SEM JARGÃO E SEM ACUSAÇÃO (D125): nada de "403", "sem permissão para o
+     * recurso" ou "acesso negado". A pessoa não fez nada de errado, e a régua da
+     * voz é a de sempre — se a palavra não aparece na interface, não sai da boca
+     * dela. E ela diz o que a pessoa PODE fazer, que é continuar perguntando.
+     *
+     * ⚠️ `podeTentarDeNovo: false`: repetir dá o mesmo desfecho. Sugerir a
+     * retentativa aqui seria mandar a pessoa bater na mesma porta.
+     */
+    titulo: "Não consigo falar desses números",
+    corpo: "Essa parte do sistema não está liberada para o seu acesso. Pergunte outra coisa que eu ajudo.",
+    podeTentarDeNovo: false,
+  },
   internal: {
     titulo: "Não consegui terminar",
     corpo: "Deu alguma coisa errada aqui. Pode tentar de novo.",

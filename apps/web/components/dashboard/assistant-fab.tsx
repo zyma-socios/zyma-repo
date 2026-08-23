@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Send, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Textarea } from "@repo/ui/textarea";
 import { AVISO_DE_RETENCAO, TEXTO_DA_RECUSA } from "@/components/assistant/estados";
 import { MessageList } from "@/components/assistant/message-list";
 import { sugestoesDoPapel } from "@/components/assistant/sugestoes";
-import { useConversa } from "@/components/assistant/use-conversa";
+import { useAssistenteObrigatorio } from "@/components/assistant/assistant-provider";
 
 /**
  * O ASSISTENTE (Sprint 4, feature 4.3 — D122). Reescrito sobre o backend.
@@ -47,15 +47,50 @@ import { useConversa } from "@/components/assistant/use-conversa";
  * foco a ele. Sem isso, quem navega por teclado volta ao topo do documento
  * (WCAG 2.4.3) depois de cada conversa.
  */
-export function AssistantFab({ memberRole }: { memberRole: string }) {
+export function AssistantFab() {
   const reduceMotion = useReducedMotion();
-  const [aberto, setAberto] = useState(false);
+  /*
+   * ☠️ O `aberto` E A CONVERSA MORAM NO PROVIDER DESDE O SPRINT 6 (D146), e
+   * este componente deixou de ser dono dos dois. A razão está inteira no
+   * `assistant-provider.tsx`: os botões dos cartões vivem em OUTRAS telas e
+   * precisam abrir este painel já com a pergunta, e `useState` privado não tem
+   * porta de entrada.
+   *
+   * ⚠️ O `memberRole` vem de lá pelo mesmo motivo: ele já precisava atravessar
+   * até os botões dos cartões, e duas fontes do mesmo papel é uma a mais.
+   */
+  const { memberRole, aberto, estado, enviar, abrir, fechar: fecharNoContexto } =
+    useAssistenteObrigatorio();
   const [rascunho, setRascunho] = useState("");
-  const { estado, enviar } = useConversa();
 
   const botaoRef = useRef<HTMLButtonElement>(null);
   const campoRef = useRef<HTMLTextAreaElement>(null);
   const rolagemRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * ☠️ A DEVOLUÇÃO DO FOCO (B36) MUDOU DE CASA, NÃO DE REGRA.
+   *
+   * O `requestAnimationFrame` e o porquê dele estão no provider agora, porque
+   * quem sabe para ONDE o foco volta é quem sabe QUEM abriu: desde o sprint 6 o
+   * painel também abre a partir de um botão de cartão, e devolver o foco ao FAB
+   * naquele caso jogaria quem navega por teclado para o canto da tela, longe do
+   * cartão que ele estava lendo.
+   *
+   * ⚠️ O FAB continua passando a si mesmo como FALLBACK: quando foi ele quem
+   * abriu, não há origem guardada, e o alvo certo é este botão — que é
+   * exatamente o que o `AC-4.3.3` mede.
+   */
+  /*
+   * ⚠️ `useCallback` E NA LISTA DE DEPENDÊNCIAS DO ESCAPE, e a mudança é do
+   * sprint 6. Antes `fechar` só tocava `setAberto` e um ref, os dois estáveis;
+   * agora ela fecha sobre o `fechar` do contexto, que é um valor de fora. Uma
+   * função nova a cada render dentro daquele efeito reassinaria o listener do
+   * `document` a cada tecla digitada no campo, e o `react-hooks/exhaustive-deps`
+   * reprova com razão.
+   */
+  const fechar = useCallback(() => {
+    fecharNoContexto(botaoRef.current);
+  }, [fecharNoContexto]);
 
   /* Rolagem para o fim a cada novidade — inclusive durante o streaming. */
   useEffect(() => {
@@ -80,7 +115,7 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
     };
     document.addEventListener("keydown", aoTeclar);
     return () => document.removeEventListener("keydown", aoTeclar);
-  }, [aberto]);
+  }, [aberto, fechar]);
 
   /**
    * ☠️ ABRIR LEVA O FOCO PARA DENTRO — B405, a outra metade.
@@ -99,17 +134,6 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
   useEffect(() => {
     if (aberto) campoRef.current?.focus();
   }, [aberto]);
-
-  function fechar() {
-    setAberto(false);
-    /*
-     * ☠️ A DEVOLUÇÃO DO FOCO (B36). `requestAnimationFrame` porque o painel sai
-     * por animação de saída (`AnimatePresence`): focar no mesmo tick disputaria
-     * com o elemento que ainda está saindo, e o foco cairia no `<body>` — o
-     * mesmo desfecho que o defeito original produzia.
-     */
-    requestAnimationFrame(() => botaoRef.current?.focus());
-  }
 
   function submeter(e: React.FormEvent) {
     e.preventDefault();
@@ -266,7 +290,7 @@ export function AssistantFab({ memberRole }: { memberRole: string }) {
         type="button"
         aria-label={aberto ? "Fechar assistente Zyma IA" : "Abrir assistente Zyma IA"}
         aria-expanded={aberto}
-        onClick={() => (aberto ? fechar() : setAberto(true))}
+        onClick={() => (aberto ? fechar() : abrir())}
         whileHover={reduceMotion ? undefined : { scale: 1.06 }}
         whileTap={reduceMotion ? undefined : { scale: 0.94 }}
         /*

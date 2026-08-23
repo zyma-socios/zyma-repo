@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   AssistantStreamEventSchema,
   type AssistantStreamErrorCode,
+  type PedidoDeContexto,
 } from "@repo/contracts";
 import type { MensagemNaTela } from "./message-list";
 
@@ -60,7 +61,18 @@ export function useConversa() {
     setEstado(INICIAL);
   }, []);
 
-  const enviar = useCallback(async (texto: string) => {
+  /**
+   * ⚠️ A SUPERFÍCIE É POR TURNO, NÃO POR CONVERSA (D108).
+   *
+   * Ela chega como argumento de cada envio em vez de ficar guardada no hook, e
+   * isso é escolha, não simplificação. Guardá-la faria TODA mensagem seguinte
+   * re-resolver a superfície: uma query a mais por turno e, pior, os números da
+   * clínica voltando ao provedor em cada pergunta de uma conversa que já mudou
+   * de assunto. É a mesma lição do resumo persistido do sprint 5 — uma menção
+   * vira N. Quem clicou no cartão pergunta COM contexto; quem digita depois
+   * pergunta sem, e a resposta anterior já está no histórico.
+   */
+  const enviar = useCallback(async (texto: string, superficie?: PedidoDeContexto | null) => {
     const pergunta = texto.trim();
     if (!pergunta) return;
 
@@ -88,10 +100,17 @@ export function useConversa() {
       const res = await fetch("/api/assistant/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        /*
+         * ☠️ O CORPO LEVA A SUPERFÍCIE COMO `{id, params}` E NADA MAIS (D108,
+         * AC-6.1.2). Nenhum número que a tela mostra entra aqui: o servidor
+         * rebusca sob o RBAC de quem clicou, e é isso que impede o cliente de
+         * mandar o número de outra clínica e receber uma explicação sobre ele.
+         * Há teste que INSPECIONA este payload.
+         */
         body: JSON.stringify({
           threadId: threadAtual,
           mensagem: pergunta,
-          superficie: null,
+          superficie: superficie ?? null,
         }),
         signal: controller.signal,
       });

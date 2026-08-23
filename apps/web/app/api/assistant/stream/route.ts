@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import {
   AssistantStreamRequestSchema,
+  podeVerSuperficie,
+  superficieExiste,
   usagePeriod,
   type AssistantMessage,
   type AssistantStreamErrorCode,
   type AssistantStreamEvent,
+  type PedidoDeContexto,
 } from "@repo/contracts";
 import { montarEnvelopeDeContexto, montarSystemPrompt } from "@repo/core";
 import { lerProposta, withTenant } from "@repo/db";
@@ -121,6 +124,36 @@ export async function POST(req: NextRequest): Promise<Response> {
   const parsed = AssistantStreamRequestSchema.safeParse(cru);
   if (!parsed.success) return recusa("internal", 400);
   const { threadId: threadPedida, mensagem, superficie } = parsed.data;
+
+  /*
+   * ── 4b. A superfície, quando vem, precisa ser VISÍVEL para este papel ──
+   *
+   * ☠️ AQUI EM CIMA DE PROPÓSITO: ANTES DA FRANQUIA (passo 5). Debitar a
+   * mensagem e só então recusar cobraria do usuário um turno que nunca
+   * aconteceu, e a franquia é idempotente por `messageId`, não estornável.
+   *
+   * ☠️ E É A ÚNICA FALHA DE CONTEXTO QUE DERRUBA O TURNO. Todo o resto
+   * (`id` inventado, `params` fora do schema, resolvedor que lança) continua
+   * caindo para `null` mais abaixo, porque contexto é enfeite útil e superfície
+   * com bug não pode tirar o assistente do ar. Autorização não é bug: é
+   * resposta. O `AC-6.1.3` pede as duas metades — o botão não renderiza E a
+   * rota chamada direto devolve 403 —, e provar só a primeira seria provar que
+   * o cliente esconde. Cliente não é trava.
+   *
+   * ⚠️ `superficieExiste` PRIMEIRO, e a ordem é a mesma do registro: id
+   * desconhecido NÃO vira 403, senão o 403 conta que ele existe para alguém.
+   * Ele segue adiante e morre como 400 engolido.
+   *
+   * ⚠️ A tabela consultada aqui é a MESMA que o `<AskAboutButton>` usa para
+   * decidir se aparece. É isso que impede as duas respostas de divergirem.
+   */
+  if (
+    superficie &&
+    superficieExiste(superficie.id) &&
+    !podeVerSuperficie(memberRole, superficie.id)
+  ) {
+    return recusa("surface_forbidden", 403);
+  }
 
   /*
    * ☠️ O `messageId` É GERADO NO SERVIDOR, e isso é uma trava de dinheiro.
@@ -538,22 +571,30 @@ async function gravarResposta(params: {
  * sem saber de onde a pessoa perguntou. Com ele derrubando a rota, uma
  * superfície com bug tiraria o assistente do ar inteiro.
  */
-async function resolverContextoSeguro(params: {
+async function resolverContextoSeguro(entrada: {
   tenantId: string;
   userId: string;
   memberRole: string;
-  superficie: string;
+  superficie: PedidoDeContexto;
 }): Promise<string | null> {
   try {
+    /*
+     * ☠️ O PEDIDO INTEIRO VAI ADIANTE, `params` INCLUSO (D148). Esta linha já
+     * passou `params: {}` literal, e o estrago era invisível: o `.strict()` de
+     * `financeiro.resumo` exige `periodo`, o `safeParse` reprovava, o `catch`
+     * de baixo nem era acionado (o resolvedor devolve `ok:false`, não lança) e
+     * a conversa seguia SEM contexto, com tudo verde. Quem for "simplificar"
+     * isto de novo, saiba o que está apagando.
+     */
     const r = await resolverContexto(
-      { tenantId: params.tenantId, userId: params.userId, memberRole: params.memberRole },
-      { id: params.superficie, params: {} },
+      { tenantId: entrada.tenantId, userId: entrada.userId, memberRole: entrada.memberRole },
+      entrada.superficie,
     );
     return r.ok ? r.texto : null;
   } catch {
     log.assistant.warn("contexto de tela não resolveu — a conversa segue sem ele", {
-      tenantId: params.tenantId,
-      superficie: params.superficie,
+      tenantId: entrada.tenantId,
+      superficie: entrada.superficie.id,
     });
     return null;
   }

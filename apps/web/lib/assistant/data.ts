@@ -3,9 +3,11 @@ import { prisma, withTenant } from "@repo/db";
 import {
   formatClinicDate,
   formatZoned,
+  realizedResultCents,
   zonedDayRange,
   zonedDayRangeAt,
   zonedMonthRange,
+  zonedWeekRange,
 } from "@repo/core";
 import { getAiQuota, getImportsQuota } from "@/lib/ai-quota";
 import { entitlementLimit, entitlements } from "@/lib/entitlements";
@@ -845,6 +847,182 @@ export async function lerNomesDaProposta(
       profissional: membro ? primeiroNome(membro.user.name) : null,
       consulta: consulta ? parede(consulta.startsAt) : null,
       estagio: estagio?.name ?? null,
+    };
+  });
+}
+
+/* ── Painel (Sprint 6) ────────────────────────────────────────────────── */
+
+/**
+ * Os KPIs da faixa do painel — os MESMOS oito que `app/(app)/page.tsx` mostra.
+ *
+ * ☠️ `null` É AUSÊNCIA DE PERMISSÃO, NUNCA ZERO. A distinção é a D147 inteira:
+ * a faixa do painel cruza QUATRO recursos (`financeiro`, `appointment`,
+ * `patient`, `prontuario`) e a tela não trava a faixa toda num par — ela esconde
+ * o CARTÃO de caixa de quem não tem `financeiro:read_all` e a fatia de prontuário
+ * de quem não tem `prontuario:read_metadata`. Este leitor reproduz esse recorte,
+ * que é o que a D108 manda ("refaz a leitura usando as mesmas funções da
+ * página").
+ *
+ * ⚠️ QUEM DECIDE A VISIBILIDADE É O CHAMADOR, e isso é de propósito: o `can()`
+ * mora em `surfaces.ts`, junto com o par declarado da superfície, seguindo o
+ * mesmo desenho de `lerResumoFinanceiro` (que também não checa permissão — quem
+ * checa é a superfície que o expõe). Passar `caixa: true` sem o `can()`
+ * correspondente é o defeito que o teste por papel existe para pegar.
+ *
+ * ⛔ NADA CLÍNICO SAI DAQUI (D103): são CONTAGENS de rascunho e de prontuário
+ * assinado — quantos e em que estado —, nunca o que está escrito neles. Por isso
+ * `CLINICAL_ACCESS_METADATA_ONLY` e as funções de `lib/clinical-access.ts`, que
+ * são o ponto único que o `check-clinical-access.mjs` fiscaliza.
+ */
+export interface KpisDoPainel {
+  /** Entradas − saídas com baixa HOJE, no fuso da clínica. `null` = sem `financeiro:read_all`. */
+  readonly caixaDeHojeCents: number | null;
+  readonly faltasHoje: number;
+  readonly pacientes: number;
+  readonly consultasNaSemana: number;
+  readonly consultasAgendadas: number;
+  /** As três de prontuário: `null` = sem `prontuario:read_metadata`. */
+  readonly rascunhosParaRevisar: number | null;
+  readonly documentadasNaSemana: number | null;
+  readonly prontuariosAssinados: number | null;
+  readonly href: string;
+}
+
+export async function lerKpisDoPainel(
+  ctx: ContextoDeLeitura,
+  visibilidade: { readonly caixa: boolean; readonly prontuario: boolean },
+): Promise<KpisDoPainel> {
+  const agora = new Date();
+  /* Janelas no fuso da CLÍNICA (B9): a Vercel roda em UTC, e recortar o dia com
+     `startOfDay` cru desloca tudo em 3h — o mesmo defeito da B402, um andar
+     abaixo. */
+  const hoje = zonedDayRangeAt(agora);
+  const inicioDaSemana = zonedWeekRange(agora).start;
+
+  return withTenant(ctx.tenantId, async (tx) => {
+    const [
+      faltasHoje,
+      pacientes,
+      consultasNaSemana,
+      consultasAgendadas,
+      rascunhosParaRevisar,
+      documentadasNaSemana,
+      prontuariosAssinados,
+      caixa,
+    ] = await Promise.all([
+      tx.appointment.count({
+        where: {
+          tenantId: ctx.tenantId,
+          status: "FALTOU",
+          startsAt: { gte: hoje.start, lt: hoje.end },
+        },
+      }),
+      tx.patient.count({ where: { tenantId: ctx.tenantId } }),
+      tx.appointment.count({
+        where: {
+          tenantId: ctx.tenantId,
+          startsAt: { gte: inicioDaSemana },
+          status: { not: "CANCELADO" },
+        },
+      }),
+      tx.appointment.count({
+        where: {
+          tenantId: ctx.tenantId,
+          startsAt: { gt: agora },
+          status: { not: "CANCELADO" },
+        },
+      }),
+      visibilidade.prontuario
+        ? countDrafts(tx, { tenantId: ctx.tenantId, state: "AGUARDANDO_REVISAO" })
+        : Promise.resolve(null),
+      visibilidade.prontuario
+        ? countEntries(tx, { tenantId: ctx.tenantId, signedAt: { gte: inicioDaSemana } })
+        : Promise.resolve(null),
+      visibilidade.prontuario
+        ? countEntries(tx, { tenantId: ctx.tenantId })
+        : Promise.resolve(null),
+      /*
+       * ☠️ SEM PERMISSÃO, A QUERY NEM RODA — e isso não é economia, é a trava.
+       * A página diz a mesma coisa com outras palavras ("sem ela, a query sequer
+       * roda e o agregado não entra no payload RSC"). Buscar e depois descartar
+       * deixaria o valor a uma linha de distância de vazar, e um `if` esquecido
+       * num refactor futuro é exatamente o tipo de coisa que nenhum teste de
+       * texto pega.
+       */
+      visibilidade.caixa
+        ? tx.financeTransaction
+            .findMany({
+              where: {
+                tenantId: ctx.tenantId,
+                status: "REALIZADO",
+                type: { in: ["RECEITA", "DESPESA"] },
+                paidAt: { gte: hoje.start, lt: hoje.end },
+              },
+              select: { type: true, status: true, amountCents: true, feeCents: true },
+            })
+            .then((linhas) => realizedResultCents(linhas))
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      caixaDeHojeCents: caixa,
+      faltasHoje,
+      pacientes,
+      consultasNaSemana,
+      consultasAgendadas,
+      rascunhosParaRevisar,
+      documentadasNaSemana,
+      prontuariosAssinados,
+      href: "/",
+    };
+  });
+}
+
+/* ── Funil de pacientes (Sprint 6) ────────────────────────────────────── */
+
+export interface FunilDePacientes {
+  /** As colunas do quadro, na ordem em que aparecem na tela. */
+  readonly etapas: ReadonlyArray<{ readonly nome: string; readonly total: number }>;
+  readonly semEtapa: number;
+  readonly href: string;
+}
+
+/**
+ * O quadro de etapas de `/pacientes` — quantos pacientes em cada coluna.
+ *
+ * ⚠️ CONTAGEM POR ETAPA, NUNCA A LISTA DE NOMES. A tela carrega até mil
+ * pacientes para desenhar o quadro; mandar isso ao provedor seria despejar o
+ * cadastro inteiro da clínica dentro de um envelope de contexto que viaja em
+ * TODO turno seguinte. O que responde "por que o funil está assim?" é a forma da
+ * distribuição, e ela cabe em oito números.
+ *
+ * ⚠️ `semEtapa` existe porque `Patient.stageId` é opcional: paciente cadastrado
+ * antes do seed de colunas fica fora do quadro, e somar só as etapas daria um
+ * total menor que o número de pacientes — a assistente veria os dois números e
+ * teria de escolher qual contradizer.
+ */
+export async function lerFunilDePacientes(ctx: ContextoDeLeitura): Promise<FunilDePacientes> {
+  return withTenant(ctx.tenantId, async (tx) => {
+    const [etapas, porEtapa, semEtapa] = await Promise.all([
+      tx.patientStage.findMany({
+        where: { tenantId: ctx.tenantId },
+        orderBy: { order: "asc" },
+        select: { id: true, name: true },
+      }),
+      tx.patient.groupBy({
+        by: ["stageId"],
+        where: { tenantId: ctx.tenantId, stageId: { not: null } },
+        _count: { _all: true },
+      }),
+      tx.patient.count({ where: { tenantId: ctx.tenantId, stageId: null } }),
+    ]);
+
+    const total = new Map(porEtapa.map((l) => [l.stageId, l._count._all]));
+    return {
+      etapas: etapas.map((e) => ({ nome: e.name, total: total.get(e.id) ?? 0 })),
+      semEtapa,
+      href: "/pacientes",
     };
   });
 }
