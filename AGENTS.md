@@ -95,149 +95,137 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 23/08/2026 ao fim do **sprint 6 da `SPEC-ASSISTENTE-IA`**, que
-> foi para `review` com os quatro gates rodados. **Cortada aqui a narrativa da
-> execução** — as decisões estão em `decisoes` da SPEC, os achados dos gates em
-> `gates_executados` e nos relatórios, e o que ganhou lastro desceu para "Não
-> repetir".
+> Substituído em 23/08/2026 ao fim do **sprint 7 da `SPEC-ASSISTENTE-IA`**.
+> **Cortada aqui a narrativa da execução** — as decisões estão em `decisoes` da
+> SPEC, os achados dos gates em `gates_executados` e nos relatórios, os dois
+> pareceres em `evaluator_rodada_1` e `evaluator_rodada_2`, e o que ganhou lastro
+> desceu para "Não repetir".
 
-- 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026 — faltam DOIS DIAS.**
-  Quem continuar depois disso não terá nem ele ao lado nem o histórico de
-  conversa — **só estes arquivos**. Consequência prática: **o que não estiver
-  escrito aqui ou numa SPEC não existe.** Antes de decidir qualquer coisa
-  "porque parece óbvio", procure em `decisoes` da SPEC do assunto e em "Não
-  repetir" abaixo. ⚠️ **Nada disto autoriza pressa**: o modo de falha desta
-  semana não é lentidão, é decisão tomada duas vezes em sentidos opostos.
-- ✅ **SPRINT 6 DO ASSISTENTE: `done`**, aprovado pelo `evaluator` na **2ª rodada**
-  (23/08). Os QUATRO gates rodados e
-  relatórios em `docs/gates/assistente-ia-6-*`. ⛔ **`assistente-ia-6-`, NUNCA
-  `6-*`** — os nomes sem prefixo colidem com os da `SPEC-ADMIN-OPERACAO`.
-  ⛔ **O `progress` só se move pelo `evaluator`** — no sprint 4 um coder escreveu
-  `done` num commit que declarava dois critérios vermelhos, e a 3ª rodada
-  desfez.
-- ☠️ **O QUE O SPRINT 6 FEZ, em uma frase**: o botão "pedir ajuda com isto"
-  entrou em quatro telas e o cliente **passou a mandar a superfície de verdade**.
-  Até aqui o caminho do servidor existia desde o sprint 4 e **ninguém o usava**:
-  o corpo declarava `superficie` como STRING e a rota chamava o resolvedor com
-  `params: {}` literal (**D148**). ⚠️ **O modo de falha era SILENCIOSO**:
-  `financeiro.resumo` exige `params: { periodo }` num Zod `.strict()`, o
-  `safeParse` reprovava, e o `resolverContextoSeguro` engolia a falha como `null`
-  **de propósito**. A assistente responderia sem contexto nenhum, com a suíte
-  inteira verde.
-- ☠️ **AS QUATRO DECISÕES DO SPRINT 6, e nenhuma delas deve ser reaberta**:
-  **D146** (a ponte cartão→painel é um **contexto React** no layout `(app)`; o
-  `AssistantFab` deixou de ser dono do `aberto` e continua ÚNICO) · **D147**
-  (`dashboard.kpis` declara `appointment:read`, o PISO dos três papéis, e
-  **filtra o caixa por dentro** espelhando o `cashboxHidden` da própria tela;
-  `pacientes.funil` usa `patientStage:manage`; recurso novo na matriz foi
-  **considerado e recusado**, com a razão escrita) · **D148** (o contrato vira
-  `{id, params}`) · **D149** (o **403** `surface_forbidden`, checado **antes da
-  franquia**).
-- ⚠️ **A `dashboard.kpis` é a ÚNICA superfície com DUAS travas**, e a segunda não
-  é coberta por nada do registro: o `can()` declarado é o piso, e o recorte do
-  caixa e do prontuário acontece DENTRO do resolvedor. Ela tem prova por papel,
-  sobre o texto resolvido. ☠️ **Apagar as duas linhas de `can()` de lá não deixa
-  o registro vermelho** — só o teste por papel pega.
-- ☠️ **OS QUATRO GATES ACHARAM SEIS COISAS, e NENHUMA delas veio da leitura do
-  código.** Duas vieram do sensor de discriminação, duas da medição a 375px, uma
-  de uma fixture teimosa e uma da varredura de acessibilidade. ⚠️ **As minhas dez
-  mutações escolhidas à mão passaram todas de primeira** — elas mediram o que eu
-  já achava que importava. A lista mecânica e a régua física é que acharam o
-  resto.
-- ☠️ **DOIS ACHADOS ERAM REPROVAÇÃO DO `AC-6.1.5`, e o teste que eu tinha escrito
-  para ele PASSAVA.** Ele afirmava que o botão ocupa a mesma caixa de 32px do
-  ícone decorativo — verdade, e irrelevante: o cartão do financeiro **não tem
-  ícone**, então o botão era adição líquida e levava o rótulo de 2 para 3 linhas.
-  Em `/pacientes` era pior: o ícone estava dentro de um `grid-cols-2` com **três**
-  filhos e a fileira ia de 48px para 104px. Os dois consertados e **medidos de
-  novo**; a geometria do cartão voltou a ser **idêntica à de antes do sprint**.
-- ☠️ **O B36 VOLTOU POR UMA PORTA QUE ESTE SPRINT ABRIU**, e é o achado que mais
-  ensina. O painel é **não-modal de propósito**, então dá para abrir pelo botão
-  de um cartão, **navegar** e só então fechar: a origem do foco fica um nó
-  DESANEXADO, `focus()` fora do documento não faz nada, e o foco cai no `<body>`.
-  Consertado com `isConnected` e fallback para o FAB. ⚠️ **Nenhum teste do sprint
-  4 pegaria** — eles exercitam o FAB, que nunca desmonta.
-- ⚠️ **O TEXTO DA SUPERFÍCIE AGORA TEM TETO** (2.000 chars, com marca de corte).
-  O campo `mensagem` tinha `.max(4_000)` com a razão escrita; a porta ao lado
-  estava aberta, e a `pacientes.funil` interpola **uma linha por etapa** sem
-  limite de quantas etapas a clínica cria. ⛔ **É CORTE, não recusa**: falhar
-  fechado apagaria o contexto em silêncio. E o corte **se anuncia**, senão o
-  modelo conclui que viu tudo.
-- ✅ **AS QUATRO PENDÊNCIAS DO DONO FORAM FECHADAS EM 23/08**, e três viraram
-  decisão escrita: **D151** (o teto da pergunta é **2.000** caracteres — a
-  divergência atravessou três sprints sem decisão para nenhum lado, e fechou pelo
-  MENOR; ⚠️ **é mudança de comportamento**, 2.500 caracteres davam 200 e agora
-  dão 400, e foi o CÓDIGO que mudou) · **D152** (leitor de tela real e aparelho
-  físico **dispensados**, com o que fica sem prova escrito e gatilho de
-  reabertura antes do go-live) · e os dois leitores novos **ganharam caso contra
-  o banco** (`assistant-superficies-sprint6.db.test.ts`, 6 casos, verde contra o
-  Postgres de dev, 4 de 5 mutações mortas).
-- ⚠️ **O QUE CONTINUA SEM PROVA, e está na D152**: o percurso de anúncio no
-  relatório de acessibilidade é o que a marcação IMPLICA, **não uma gravação**.
-  Ninguém verificou se o painel abrindo é anunciado, em que ORDEM as coisas são
-  lidas, nem se a devolução de foco é percebida por quem não vê a tela.
-- ⚠️ **TRÊS BUGS ABERTOS**: **B407** (a suíte do `web` com `RUN_DB_TESTS=1`
-  reprova um caso diferente por rodada; os `.db` do assistente rodam em RECORTE)
-  · **B408** (13 dependências `high` no grafo de produção) · **B416** (NOVA: o
-  aviso `guardada: false` da B404 **não tem trava nenhuma** — inverter o literal
-  sobrevive à suíte `apps/web` inteira. É gap do sprint 4/5, achado de passagem
-  pelo sensor, e **deixado aberto de propósito** para não alargar o diff do
-  sprint 6).
+- 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
+  depois disso não terá nem ele ao lado nem o histórico de conversa — **só estes
+  arquivos**. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
+  não existe.** Antes de decidir qualquer coisa "porque parece óbvio", procure em
+  `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
+  autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
+  tomada duas vezes em sentidos opostos.
+- 🟡 **SPRINT 7 DO ASSISTENTE: `review`, com 21 de 22 criteria PROVADOS.** Os
+  CINCO gates rodados (`docs/gates/assistente-ia-7-*`), o `evaluator` passou
+  **duas rodadas** e o **ciclo foi encerrado pela regra das duas** — ele não roda
+  uma terceira. ⛔ **O `progress` só se move pelo `evaluator`**; ele o deixou em
+  `review` e o resíduo é **decisão do dono**.
+  ⛔ **`assistente-ia-7-`, NUNCA `7-*`** — os nomes sem prefixo são de outra SPEC.
+- ☠️ **O QUE FALTA PARA O `done`, em uma frase**: nada de produto. O
+  `evaluator` fechou com *"o código de produto está certo; o que falta é a prova
+  de UM criterion"* — o `AC-7.1.7`. ✅ **Essa prova foi refeita e medida DEPOIS do
+  parecer dele** (ver abaixo), então quem retomar decide se pede uma passada
+  final só nesse criterion ou fecha com o que está.
+- ☠️ **O QUE O SPRINT 7 FEZ**: o painel passou a ENXERGAR o custo de IA —
+  `/financeiro/ia` nova (KPIs, quebra por tipo e por modelo, preços append-only
+  com PTAX), o `Medido por chamada` ao lado do estimado na ficha, a coluna
+  `IA (mês)` na lista, e o alerta de teto em 75%/95%.
+- ☠️ **EXISTEM DOIS NÚMEROS CHAMADOS "MEDIDO" NO PAINEL, E OS DOIS ESTÃO
+  CERTOS.** `/financeiro/custos` = recarga ÷ consultas (conferência contra a
+  **FATURA**); `/financeiro/ia` e a ficha = soma de `AiCallUsage.costMicros`
+  (**ATRIBUIÇÃO** por cliente). ⛔ Nunca rotule os dois com a mesma palavra. E há
+  uma TERCEIRA razão para não baterem, que está na tela: `AiCallUsage` cobre só o
+  **LLM** — o Deepgram segue sem medição, então a soma por chamada é **PISO**.
+- ⚠️ **AS TRÊS DECISÕES NOVAS, e nenhuma deve ser reaberta**: **D154** (a
+  idempotência do alerta é a tabela `AiSpendAlert`, com `@@unique(period,
+  threshold)`; deduzir a travessia do próprio dado foi CONSIDERADO e RECUSADO,
+  porque quebra sob concorrência e sob o cache de 60s da D113) · **D155** (o teto
+  vira uma função só, em `@repo/contracts`) · **D156** (a coluna `IA (mês)` é
+  **FRANQUIA**, não custo — e `ia` entra como terceiro eixo de ordenação, contra
+  o que o `ClientSortBySchema` dizia, com a medição e o gatilho de reabertura
+  escritos lá). ⚠️ **A D156 contraria a linha `dados` do `page_structure` da
+  7.3**, que ficou desatualizada; o `evaluator` ratificou a leitura pelos
+  acceptance criteria. 🙋 **Se o dono discordar, é bloqueio** — é a diferença
+  entre a coluna mostrar dinheiro ou consumo.
+- ✅ **AS DUAS MIGRATIONS DO SPRINT 7 ESTÃO APLICADAS EM PRODUÇÃO** (dono,
+  23/08/2026): `20260823120000_ai_spend_alert` e
+  `20260823120100_ai_spend_alert_sem_email_sent`, com o bloco de produção do
+  `packages/db/.env` comentado de volta em seguida. ⚠️ **São duas para uma tabela
+  de propósito**: a coluna `emailSent` nasceu impossível de atualizar (a mesma
+  migration que a criou revogou o `UPDATE` do papel que escreve a linha). ⛔
+  Migration aplicada não se edita — nem quando a única aplicação é o banco de dev
+  de quem escreveu.
+- ☠️ **O DEFEITO MAIS CARO DO SPRINT NÃO ERA DO SPRINT (B417)**:
+  `ASSISTANT_MONTHLY_BUDGET_CENTS=0` **desligava o assistente para toda
+  clínica**, em silêncio. A guarda era `n < 0`, `"0"` passava, e teto zero está
+  sempre cruzado. ⚠️ O comentário logo acima dela dizia impedir exatamente isso —
+  e não havia teste nenhum sobre aquela função. Corrigido pela **D155**.
+- ☠️ **AS DUAS RODADAS DO `evaluator` ACHARAM 5 BLOQUEIOS, E OS CINCO ERAM SUÍTE
+  VERDE SOBRE COMPORTAMENTO NÃO PROVADO.** Nenhum era bug de produto. O padrão
+  se repetiu três vezes: **teste que monta a própria instância prova o
+  componente, nunca o resolvedor**; **dublê que reproduz a ordem que ele afirma
+  medir**; e **asserção temporal cujo limiar cai em cima do valor mutado**.
+  ⚠️ **Essa última é a mais instrutiva do sprint**: a trava do `AC-7.1.7` afirmava
+  `carimbo < metade da janela` porque eu supus que quatro `groupBy` custavam
+  quatro idas ao banco. Eles rodam em `Promise.all` — custam **uma**. Com a
+  auditoria depois, o carimbo cai em ~50%, exatamente no limiar; o `evaluator`
+  mediu uma amostra em 49,7% que teria passado. ✅ **Refeita**: o limiar passou a
+  separar UMA ida de DUAS. Medido, 5 amostras de cada lado contra o Neon —
+  limpo **0,50–0,52** ida, mutado **1,49–1,57**, corte em **1,0**. A mutação
+  reprova em **5/5** e a árvore limpa passa em **3/3**.
+- ⚠️ **O SENSOR DE DISCRIMINAÇÃO NÃO ALCANÇA `business-data-access.ts`, e foi por
+  isso que um bloqueio passou.** Ele mutila em ORDEM DE LINHA; o arquivo tem
+  ~4.900 linhas e o bloco do sprint 7 começa na 4.300 — com `--max` razoável ele
+  só varre os `select` de coluna do topo. ⛔ Quem for varrer esse arquivo precisa
+  de `--max` na casa das centenas, ou de recortá-lo. As mutações do sprint 7 ali
+  foram feitas **à mão**.
+- ☠️ **UM 🟡 QUE EU ABRI NÃO EXISTIA (B420), e o `evaluator` aceitou o erro
+  junto.** Contraste do breadcrumb reportado a 3,40:1 no escuro; o valor real é
+  **8,43:1**. A varredura lia a cor logo depois de alternar o tema, pegando o
+  valor INTERPOLADO — o `<a>` é o único elemento com `transition-colors`.
+  ⚠️ **O sinal estava no próprio relatório**: duas cores para o mesmo token, que
+  é assinatura de animação, não de defeito. Virou regra em "Não repetir".
+- ⚠️ **TRÊS BUGS PRÉ-EXISTENTES ABERTOS, achados pelos gates**: **B418** (`turbo
+  run test` reprova por **timeout** do `await import("@repo/core/adapters")` —
+  medido 5.017 a 9.382ms contra o teto de 5s, **também fora do turbo**; dois
+  casos ganharam teto explícito, que é contenção e não conserto) · **B408** (13
+  dependências `high`) · **B407**. Mais 6 mutações que sobrevivem em código dos
+  sprints 12/2. ✅ **B419 CORRIGIDO** (o B271 estava vivo na navegação de mês).
+- ⚠️ **A SUÍTE SÓ É CONFIÁVEL COM A MÁQUINA DESCARREGADA.** Com dev server e
+  tarefas de fundo, o `apps/web` reprovou 4 casos por TIMEOUT em arquivos que
+  nada têm a ver com o sprint, e todos passaram em isolamento. ⛔ **A medição que
+  vale é por pacote, em série.** Baselines: `@repo/contracts` **568** ·
+  `@repo/core` **873** · `@repo/db` 65+147 pulados · `@repo/ui` **97** ·
+  `apps/admin` **1307 + 21 pulados** · `apps/web` **872 + 64 pulados**.
+  ⚠️ **Os "pulados" são os `.db`** — só rodam com `RUN_DB_TESTS=1`. Em recorte:
+  `ia-leitura.db` 18 · `ia-auditoria.db` 3 · `ai-spend-alert.db` 8.
+- ⚠️ **PAPEL ERRADO NUMA TABELA COM RLS NÃO DÁ 403: DÁ SILÊNCIO.** Em dev o
+  painel é `neondb_owner` (`apps/admin/.env.local`) e o runtime é `zyma_app`
+  (`packages/db/.env`); em produção o painel é `zyma_admin`, com BYPASSRLS.
+  ⛔ **Um teste que passe local passa POR SER OWNER** e não prova nada sobre
+  produção.
+- ⚠️ **`AC-7.4.6` e o FOCO do `PrecoDialog` ficam com prova DECLARADAMENTE
+  PARCIAL**: a asserção de que o e-mail não leva conversa é quase tautológica (o
+  corpo é montado de quatro números), e a navegação por teclado dentro do diálogo
+  é **NÃO VERIFICADA**, não aprovada. O comportamento dele tem 13 casos.
 - 🙋 **`P13` ABERTO E BLOQUEIA O GO-LIVE** (não o merge): nome de paciente vai a
-  provedor de LLM de terceiro. O dono decidiu que **o titular será avisado**;
-  falta o parecer sobre contrato (DPA, retenção zero, sem treino) e base legal.
-  Escrito para ser enviado em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`.
-  ✅ **O dono vai tratá-la com o Dudu** — **não reabra o assunto com ele**.
-  ⚠️ **O sprint 6 NÃO mexeu no tamanho dela**: as duas superfícies novas
-  devolvem NÚMEROS e nomes de ETAPA, nunca nome de paciente.
-- ⛔ **A PURGA DAS CONVERSAS SÓ RODA SE `CRON_SECRET` ESTIVER SETADA NA VERCEL**
-  (B415). Vercel Cron diário às 06:00 UTC → `/api/worker/purge-assistant`, que
-  **itera as clínicas** e purga sob `withTenant`. ☠️ A rota falha **FECHADA**:
-  sem a env responde 401 e não purga nada, e do ponto de vista do produto isso é
-  **silêncio**. Conferir com `?ensaio=1`, que conta sem apagar.
+  provedor de LLM de terceiro. ✅ **O dono vai tratá-la com o Dudu** — **não
+  reabra o assunto com ele**. ⚠️ O sprint 7 NÃO mexeu no tamanho dela: o painel
+  agrega números e nomes de clínica, nunca nome de paciente — e há teste contra o
+  Postgres provando que a leitura devolve AGREGADO, nunca linha com `refId`.
+- 🙋 **`P9` — o texto dela diz que "precisa existir antes do sprint 7"** e ela
+  segue parcialmente aberta. Não aparece em nenhum dos cinco relatórios. Na
+  prática o sprint não escreve rotina de erasure, e o `evaluator` não bloqueou
+  por ela — mas se aquilo era pré-requisito, **quem decide é o dono**.
+- ✅ **`CRON_SECRET` ESTÁ SETADA NA VERCEL** (dono, 23/08/2026) — a purga das
+  conversas (B415) deixou de ser pendência. Vercel Cron diário às 06:00 UTC →
+  `/api/worker/purge-assistant`, que **itera as clínicas** e purga sob
+  `withTenant`. ⚠️ **O que ainda ninguém observou é uma execução real**: a rota
+  falha FECHADA (sem a env, 401 e não purga nada), então o modo de falha é
+  **silêncio do ponto de vista do produto**. ⛔ Confira a primeira execução com
+  `?ensaio=1`, que conta sem apagar — e lembre que o relógio só começa a doer 30
+  dias depois da primeira conversa.
 - ⚠️ **Mexeu em `knowledge/*.md`? rode
   `node packages/core/scripts/compile-knowledge.mjs`.** O `.md` é a fonte e o
   módulo TS é o que o runtime importa (D106).
-- ☠️ **DÍVIDA DE FIDELIDADE DECLARADA, não de segurança** (`data.ts` do
-  assistente): a D101 manda a ferramenta ser invólucro sobre a action que a tela
-  usa — mas **para LEITURA essas actions não existem**, então há uma camada de
-  SERVIÇO e as telas continuam com a query delas (D131). ⚠️ **O sprint 6 pagou
-  juros nessa dívida**: `lerKpisDoPainel` reimplementa as oito queries que
-  `app/(app)/page.tsx` já faz, e as duas precisam concordar. O sintoma de
-  esquecer uma é a assistente e a tela DISCORDAREM sobre o mesmo número.
-- ☠️ **A REGRA DO WORKTREE (B213) NÃO É CUMPRÍVEL NESTE REPO**: `git worktree`
-  com `node_modules` por junção dá isolamento **FALSO**. Isolar de verdade exige
-  `pnpm install` por worktree. É dívida do ferramental.
-- **Suítes, ao fim do sprint 6**: `@repo/core` **873** (intacto) ·
-  `@repo/contracts` **537** (era 529) · `@repo/db` **212** com `RUN_DB_TESTS=1` ·
-  `apps/web` **860 + 50 skipped** (era 805 + 50, sem banco). Em **recorte** com
-  banco, pela B407: `assistant-escrita.db` 15 ·
-  `assistant-escrita-sabotagem.db` 5 · `assistant-marca-horario.db` 6.
-  `pnpm lint` da raiz **verde**.
-  ⚠️ **`pnpm lint` da raiz ≠ `turbo run lint`**: quatro travas rodam **antes** do
-  turbo, encadeadas por `&&`. Se uma reprova, o turbo **nem roda** — e "7/7
-  verde" pode estar sobre um gate vermelho. Leia o COMEÇO da saída; `tail` corta
-  justamente as travas.
-  ⚠️ **`check-types` da raiz não roda com `next dev` de outra sessão aberto**:
-  `@repo/db#db:generate` dá `EPERM` no `query_engine-windows.dll.node`. Contorno:
-  `npx tsc --noEmit` dentro do pacote.
-- ✅ **O SPRINT 6 ESTÁ NO `origin/dev`.** Três commits empurrados em 23/08/2026
-  (`3436721..878e3a9`), com autorização explícita do dono — `dev` e `origin/dev`
-  em dia. ⚠️ **Nada foi para `main`.** ⚠️ **Esta linha se reescreve a cada push
-  em vez de acumular**: a versão do sprint 5 dizia *"14 commits à frente e NADA
-  foi empurrado"* e estava defasada, e frase assim faz a sessão seguinte errar
-  sobre o que já é público.
-- ☠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
-  commitados** — são de **outra sessão** e ficaram fora dos três commits, o que
-  foi conferido antes de empurrar. **A regra prática: nesta árvore, `git add` é
-  por CAMINHO, nunca `-A` nem `.`**
-- **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
-  `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO**
-  (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`).
-  ⚠️ **`sessao.py --status` NÃO aponta o trabalho de verdade** — pega o primeiro
-  `in_progress` de qualquer SPEC. **Editar arquivo exige rodar o `painel` antes**,
-  e o `SessionStart` **apaga o cadeado**: se as edições travarem no meio, reabra
-  com `python .claude/sessao.py --abrir --modo <modo> --workflow <w>`.
+- ⚠️ **PARE O DEV SERVER ANTES DE `db:generate`.** Ele segura
+  `query_engine-windows.dll.node` e o generate falha com `EPERM`. E depois de um
+  `git stash` que reverta o `schema.prisma`, **regenere** — o cliente fica sem os
+  models novos e o sintoma (`Cannot read properties of undefined`) não aponta
+  para a causa.
 
 - **Não repetir** (a história de cada uma está no ID citado):
   - ☠️ **TRAVA DE GEOMETRIA LIDA DO FONTE APROVA A GEOMETRIA ERRADA.** Um teste
@@ -342,6 +330,42 @@ projeto inteiro contra as 12 normas hoje.
     adapters — *"uma instância serve a UM `refId`"*. ⚠️ **O que não existe é
     MECANISMO**: nada impede a memoização, nenhum teste acende, e por isso a
     regra mora aqui — hoje ela depende de alguém lembrar.
+  - ☠️ **LER COR LOGO DEPOIS DE ALTERNAR O TEMA MEDE A TRANSIÇÃO, NÃO A COR.**
+    Todo elemento com `transition-colors` fica interpolando entre o valor antigo
+    e o novo, e `getComputedStyle` devolve o valor DO MEIO — que não é nenhum dos
+    dois tokens. **Lastro: B420**, aberta como 🟡 de contraste (3,40:1 num link de
+    breadcrumb) e fechada como **falso positivo no mesmo dia**: com as transições
+    mortas o mesmo link dá **8,43:1**. ⚠️ O sintoma engana porque tem cara de
+    defeito real — os vizinhos leem o token novo e só o elemento que transiciona
+    fica no antigo, o que parece inconsistência de design system.
+    ⚠️ **O que fecha o diagnóstico é uma IMPOSSIBILIDADE, não uma suspeita**: se
+    `color: inherit` no filho devolve valor diferente do computado do pai, não é
+    cascata — só pode ser animação. `el.getAnimations().length` confirma.
+    **Antes de medir cor depois de trocar de tema**: injete
+    `*{transition:none!important;animation:none!important}` ou drene
+    `getAnimations()`. ⛔ Esperar `setTimeout` NÃO basta — foi tentado com 500ms
+    e a animação continuava viva.
+    ⚠️ É a mesma família do 🟡 falso por `oklab()`/`color(srgb)` sem conversão, e
+    o custo é o mesmo: **🟡 falso gasta a confiança nos verdadeiros** — este teria
+    mandado alguém recalibrar um token que serve os dois apps.
+  - ☠️ **PAPEL ERRADO NUMA TABELA COM RLS NÃO DÁ 403 — DÁ ZERO, SEM ERRO.** A
+    policy é `USING ("tenantId" = current_setting(...))`; sem o tenant setado o
+    predicado é `NULL`, nunca `TRUE`, e o `SELECT` volta **vazio com sucesso**.
+    Nada lança, nada loga, e a única pista é o número ser 0. **Lastro por ID,
+    DUAS vezes, mesma causa**: (1) o teto de gasto da D113 lia a TABELA e via **0
+    linhas** enquanto o owner via 1994 micros — medido em 21/08/2026, e foi por
+    isso que a view `ai_monthly_spend` existe; (2) no sprint 7 o primeiro
+    `ia-leitura.db.test.ts` carregou o `.env` do `packages/db` (papel `zyma_app`)
+    em vez do `.env.local` do admin, e **todos os nove casos leram zero** — a
+    suíte apontou para a aritmética, e o defeito era o papel.
+    ⚠️ **A consequência para TESTE é a que mais engana**: um caso de "não deve
+    aparecer" passa por lista vazia, afirmando que o dado proibido não vazou
+    quando na verdade não se olhou dado nenhum. Em toda conferência de tabela com
+    RLS, tenha ao lado uma asserção que EXIGE conteúdo.
+    ⚠️ **E em dev o painel é `neondb_owner`, em produção é `zyma_admin`**
+    (`grant-admin-write.sql`): um caso que passe local passa **por ser owner** e
+    não prova nada sobre produção. Quem for concluir alguma coisa sobre
+    permissão confere QUAL papel está em uso antes.
   - ☠️ **Neste banco TODA tabela é gravável pelo `zyma_app` por padrão, por DUAS
     portas — não só a tabela NOVA.** A porta nova é o `ALTER DEFAULT PRIVILEGES`
     (linhas 52-53 de `20260721000001_app_role_grants`), que alcança tudo que

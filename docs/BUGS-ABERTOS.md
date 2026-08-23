@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-341 linhas no total · **30 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 309 fechadas.
+346 linhas no total · **33 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 311 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -11,19 +11,22 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 |----|------|------|--------|---------|--------|
 | B374 | 2026-08-18 | 🐛 | core/adapters · `bry-signature.ts` passa 500 chars do corpo do provedor no `cause`, em 4 sites | resíduo declarado da **B373** (sprint 4 da `SPEC-PRE-PENTEST`) · decisão do dono de 18/08, reafirmada depois do veredito do `evaluator` | **aberto** — dono: `backend-developer` · a decisão de remover é do dono (18/08), **REAFIRMADA em 20/08/2026: o `bry-signature.ts` VAI DEIXAR DE EXISTIR**. ⚠️ **O que mudou em 20/08 não é a decisão, é o COMO: a remoção NÃO se faz solta.** O `BrySignatureAdapter` é o adapter de **assinatura digital ICP**, e a **SPEC do ICP EXISTE desde 20/08/2026: `docs/specs/SPEC-ICP-CERTILLION.json`** (escrita por outra sessão enquanto esta auditoria rodava; o levantamento antigo ficou em `RASCUNHO-SPEC-ICP-BRASIL.md`). ✅ **Ela JÁ ABSORVEU esta remoção, e é lá que ela acontece**: a **D50** decide *'Certillion substitui a BRy; o adapter da BRy é REMOVIDO do código'*, `file_structure.removidos` lista `packages/core/src/adapters/bry-signature.ts` **e os 5 testes de BRy em `signature.test.ts`**, e o **passo 3 da feature 1.1** manda VERIFICAR se o arquivo ainda existe e removê-lo — com o caso alternativo *'se já foi feita, confirmar por grep e registrar, sem refazer'*. Arrancar o adapter antes de a SPEC dizer o que entra no lugar deixa `apps/web/lib/signature.ts:29` sem o ramo real e o produto com **só o `MockSignatureAdapter`**, que carrega a tarja *"ASSINATURA DE TESTE — SEM VALIDADE JURÍDICA"*. ☠️ **A remoção é trabalho DA SPEC DO ICP, não de um sprint de limpeza** — quem pegar esta linha isolada e apagar o arquivo troca um vazamento em `cause` (que ninguém mediu na BRy) por um produto que não assina. **Consumidores hoje**: `apps/web/lib/signature.ts` (import + construção) e o `SignaturePort` em `packages/core`. **Dependência registrada nos dois lados**: aqui e em `docs/specs/SPEC-WEB-SITE.json` → `sprints[2].standby.⚠️_dependencia_da_SPEC_DO_ICP` |
 
-## 🟡 (4)
+## 🟡 (5)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B418 | 2026-08-23 | 🧪 | monorepo · **`pnpm turbo run test` reprova na árvore LIMPA** | infraestrutura de teste (nenhuma SPEC) | **aberto** — fora do escopo do sprint 7 e **não introduzido por ele**. ☠️ **A descrição foi CORRIGIDA em 23/08**: eu tinha registrado como 'reprova sob `turbo`', e o mecanismo é mais amplo. O caso falha por **TIMEOUT** do `await import("@repo/core/adapters")` — medido em **5.017 · 6.674 · 9.382 · 5.112 ms** contra o teto padrão de 5.000ms do vitest, e **também fora do turbo**, bastando a máquina estar carregada. ⚠️ Isso muda o conserto: não é (só) serializar o turbo — é que uma importação dinâmica de pacote vizinho custa segundos quando há contenção, e o caso não tem teto próprio. ⛔ E muda o diagnóstico de quem vier depois: um vermelho ali **não é regressão do `HANDLED_EVENTS`**, é tempo. Registrado em `docs/gates/assistente-ia-7-testar-sistema-features.md` |
 | B413 | 2026-08-22 | 🧪 | canárias · a clínica semeada **não tem nenhum profissional cadastrado**, e por isso a D140 não é exercida por canária nenhuma | SPEC-ASSISTENTE-IA sprint 4 · `AC-4.4.4` e a canária `borda-3` | **não corrigir (22/08/2026), decisão do dono — D141.** Provar o conserto exigiria a rodada paga que ele acabou de descartar (*"não vai ter mais rodada de canárias"*), e o que a canária mediria a mais não muda o produto. ⚠️ **A D140 NÃO fica sem prova**: `apps/web/lib/assistant/data.test.ts:480` (`@spec:AC-4.4.4`) asserta que a agenda devolve o PRIMEIRO NOME e não só o id. O que fica sem prova é a canária `borda-3` medir o que o comentário dela diz medir. ⚠️ **GATILHO**: se alguém voltar a rodar as canárias por qualquer motivo, semeie um `member`/`user` ANTES |
 | B408 | 2026-08-22 | 🔒 | dependências · 6 pacotes com advisory `high` no grafo de **produção** | Nenhuma SPEC — é do repositório inteiro | **ABERTO — AGENDADO pelo dono em 22/08/2026 para a preparação de PRODUÇÃO**, depois que todas as SPECs fecharem. Não é adiamento por esquecimento: mexer em dependência de importação (`xlsx`) e de imagem (`sharp`) no meio de sprints de feature troca um risco conhecido por um desconhecido, e nenhuma delas tem exploração demonstrada contra este código. ⚠️ **A que entra primeiro na fila é o `xlsx`**: é a única que recebe arquivo enviado pelo usuário por desenho. Achado pelo gate `verificar-seguranca:full` de 22/08/2026 |
 | B407 | 2026-08-22 | 🧪 | testes · a suíte do `apps/web` com `RUN_DB_TESTS=1` reprova um caso **diferente a cada rodada** | Nenhuma SPEC — é do harness | **ABERTO** — achado pelo gate `testar-sistema:features` de 22/08/2026 |
 | B403 | 2026-08-22 | 🐛 | assistente · franquia debitada e **nada entregue**, sem estorno | SPEC-ASSISTENTE-IA sprint 4 (4.2) | **NÃO SERÁ CORRIGIDO — decisão do dono em 22/08/2026 (D135).** A chamada ao provedor **foi paga pela Zyma** de qualquer jeito: o gasto acontece na chamada, não na entrega, e estornar transferiria para a Zyma o custo de uma instabilidade que ela já pagou. ⛔ **E ainda assim a ordem NÃO se inverte** — debitar depois da entrega abriria a porta a consumir o provedor de graça derrubando a conexão, e aí o prejuízo é ilimitado em vez de uma mensagem. ⚠️ Fica registrado como decisão, não como esquecimento: **se o volume de falha do provedor subir, a conta muda e isto merece ser reaberto.** Achado pelo gate `testar-sistema:falhas` de 22/08/2026, detalhe em `docs/gates/assistente-ia-4-testar-sistema-falhas.md` |
 
-## 🔵 (25)
+## 🔵 (27)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B420 | 2026-08-23 | 🧪 | **NÃO PROCEDE** — o contraste do breadcrumb estava certo; quem errou foi a MEDIÇÃO | acessibilidade · nenhum critério do sprint 7 | **não procede (23/08/2026)** — verificado por medição nas DUAS condições. O `docs/gates/assistente-ia-7-acessibilidade.md`, que afirmava o contrário, foi corrigido |
+| B416 | 2026-08-22 | 🧪 | assistente · testes · o aviso **`guardada: false`** (B404) não tem trava nenhuma | SPEC-ASSISTENTE-IA sprint 4 (4.2) · `AC-4.2.6` (vizinho) | **aberto** — deixado FORA do sprint 6 de propósito: é gap do sprint 4/5, e consertá-lo aqui alargaria o diff que o `evaluator` revisa. Registrado no gate `assistente-ia-6-testar-sistema-features.md` |
 | B392 | 2026-08-20 | 🐛 | core/medição de custo · a linha de `AiCallUsage` grava o modelo que PEDIMOS, não o que o provedor diz ter rodado | SPEC-ASSISTENTE-IA **D110** (custo carimbado por chamada) e **D111** (`AiModelPrice` tem `@@unique([provider, model, effectiveFrom])` — o nome do modelo É a chave de preço) | **aberto** |
 | B372 | 2026-08-17 | teste | core/fuso · `zonedNextMonthStart` nasceu NESTE sprint e não tem guarda de comportamento | SPEC-PRE-PENTEST sprint 3 · achado do `evaluator` · `packages/core/src/time/sao-paulo.ts:211` · **D77** e **D80** | **aberto** |
 | B370 | 2026-08-17 | documentação | web/franquia · o docblock de `aiQuotaWarning` defende como load-bearing uma cláusula que é redundante em runtime | SPEC-PRE-PENTEST sprint 3 (critério 4) · achado do `evaluator` · `apps/web/lib/ai-quota-notice.ts` | **aberto** |
@@ -66,6 +69,7 @@ Um `|` literal dentro de uma célula sem o escape `\\|` parte a linha em célula
 ⚠️ O conserto é na FONTE (`docs/BUGS.md`), escrevendo `\\|`. Este aviso não conserta nada — ele só impede que o erro seja silencioso:
 
 - **B403** — 11 células (esperado 9) · lido como **aberto**
+- **B417** — 11 células (esperado 9) · lido como **fechado**
 
 
 ## ⚠️ Status fora do vocabulário
@@ -73,8 +77,8 @@ Um `|` literal dentro de uma célula sem o escape `\\|` parte a linha em célula
 O combinado é `aberto` · `investigando` · `corrigido` · `verificado` · `bloqueado` (template-bugs.md). Estes não batem; cada um está contado no balde indicado — confira se é onde ele deveria estar:
 
 - `fechado` — 69 linha(s), contadas como **fechado**
+- `não` — 3 linha(s), contadas como **aberto**
 - `resolvido` — 2 linha(s), contadas como **fechado**
-- `não` — 2 linha(s), contadas como **aberto**
 - `parcialmente` — 1 linha(s), contadas como **aberto**
 - `(a)` — 1 linha(s), contadas como **aberto**
 
