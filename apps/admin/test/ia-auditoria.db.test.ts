@@ -63,6 +63,9 @@ const requireDoDb = createRequire(join(aqui, "..", "..", "..", "packages", "db",
 const { PrismaClient } = requireDoDb("@prisma/client") as {
   PrismaClient: new (opts: unknown) => {
     $executeRaw: (s: TemplateStringsArray, ...v: unknown[]) => Promise<number>;
+    $executeRawUnsafe: (s: string) => Promise<number>;
+    $queryRawUnsafe: <T>(s: string) => Promise<T>;
+    $transaction: (fn: (tx: never) => Promise<unknown>, o?: unknown) => Promise<unknown>;
     $disconnect: () => Promise<void>;
     adminAuditLog: {
       findMany: (a: unknown) => Promise<{ action: string; metadata: unknown; createdAt: Date }[]>;
@@ -109,6 +112,64 @@ async function limpar() {
   await owner.$executeRaw`DELETE FROM "AdminAuditLog" WHERE "adminUserId" = ${ADMIN}`;
 }
 
+/**
+ * Espera até o Postgres reportar alguém BLOQUEADO — o sinal de que a leitura
+ * chegou à consulta e parou no lock da tabela indicada.
+ *
+ * ⚠️ Espera por CONDIÇÃO, com teto. Um `sleep` fixo devolveria a fragilidade que
+ * este arquivo levou duas tentativas para tirar: em máquina lenta ele mediria
+ * antes de a leitura chegar ao lock, e o caso reprovaria código correto.
+ */
+async function esperarBloqueio(tabela: string, tetoMs = 15_000) {
+  const ate = Date.now() + tetoMs;
+  while (Date.now() < ate) {
+    /*
+     * ☠️ O FILTRO POR RELAÇÃO É O PONTO, E A 1ª VERSÃO NÃO O TINHA.
+     *
+     * Ela recebia `tabela` e não a usava: a consulta era só
+     * `wait_event_type = 'Lock' AND state = 'active'`, que é GLOBAL. Quer dizer,
+     * qualquer bloqueio alheio no mesmo banco, no mesmo instante, fazia o teste
+     * medir antes de a leitura chegar ao lock.
+     *
+     * O `evaluator` demonstrou com um lock numa tabela sem relação nenhuma com
+     * este arquivo (`AdminUser`); a quarta linha eu medi depois, ao consertar:
+     *
+     *     sem filtro             = 1   ← o helper LIBERARIA
+     *     filtrando AiCallUsage  = 0
+     *     filtrando AiModelPrice = 0
+     *     filtrando AdminUser    = 1   ← a tabela DE FATO travada
+     *
+     * ⚠️ É a quarta linha que impede o conserto de ser inútil: um filtro que
+     * devolvesse 0 SEMPRE também "passaria" nas três primeiras, e aí a espera
+     * estouraria o teto em código correto. Ele casa quando deve.
+     *
+     * ⚠️ O modo de falha do defeito original é falso VERMELHO — com o lock de pé
+     * a leitura não termina, então sob a mutação nunca haveria linha para
+     * contar. Mas falso vermelho é exatamente o defeito que as duas versões
+     * anteriores deste arquivo tinham, e não se repete de propósito.
+     *
+     * `pg_locks` com `granted = false` diz QUEM está esperando, e o join com
+     * `pg_class` diz por qual relação. Uma cláusula, e o parâmetro deixa de ser
+     * decoração.
+     */
+    const [linha] = await owner.$queryRawUnsafe<{ n: bigint }[]>(
+      `SELECT count(*)::bigint AS n
+         FROM pg_stat_activity a
+         JOIN pg_locks l ON l.pid = a.pid AND NOT l.granted
+         JOIN pg_class c ON c.oid = l.relation
+        WHERE a.wait_event_type = 'Lock'
+          AND a.state = 'active'
+          AND c.relname = '${tabela}'`,
+    );
+    if (Number(linha?.n ?? 0) > 0) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(
+    `A leitura nao chegou a bloquear em ${tabela} dentro do teto. Ou o LOCK nao ` +
+      "pegou, ou a leitura parou de consultar essa tabela — os dois merecem olhar.",
+  );
+}
+
 async function trilha() {
   return owner.adminAuditLog.findMany({
     where: { adminUserId: ADMIN },
@@ -146,124 +207,204 @@ describe.skipIf(!rodar)("a leitura do painel de IA deixa rastro na trilha real",
   });
 
   /**
-   * ☠️ A MUTAÇÃO QUE O `evaluator` USOU PARA REPROVAR, E É ESTE CASO QUE A MATA.
-   *
-   * Mover o `recordAdminAudit` para DEPOIS dos quatro `groupBy` não muda nada
-   * observável: a trilha continua ganhando a linha, o painel continua devolvendo
-   * o número, e todas as suítes continuam verdes. **O que muda é o que acontece
-   * quando a gravação falha** — com a auditoria depois, o dado JÁ FOI LIDO, e
-   * "sem auditoria, sem dado" vira letra morta.
+   * ☠️ A PROVA DA ORDEM, SEM RELÓGIO: PARE A LEITURA E OLHE SE A TRILHA JÁ ESTÁ LÁ.
    *
    * ═══════════════════════════════════════════════════════════════════════════
-   * ☠️ A 1ª VERSÃO DESTE CASO ERA MOEDA AO AR, E O `evaluator` MEDIU ISSO
+   * DUAS TENTATIVAS TEMPORAIS FALHARAM ANTES DESTA, E AS DUAS DE JEITOS
+   * DIFERENTES — é por isso que o docblock é longo.
    *
-   * Ela afirmava `carimbo < metade da janela`, justificada por *"as quatro
-   * consultas levam ~200-600ms"*. **A premissa estava errada**: os quatro
-   * `groupBy` rodam em `Promise.all` — custam **UMA** ida ao banco, não quatro.
-   * O `INSERT` da auditoria custa outra, da mesma ordem. Então, com a auditoria
-   * depois, o carimbo cai em **~50% da janela** — exatamente em cima do limiar.
+   * O que se quer provar: `recordAdminAudit` roda **antes** das consultas. Se
+   * rodar depois e a gravação falhar, o dado JÁ FOI LIDO e "sem auditoria, sem
+   * dado" (invariante 8) vira letra morta. Chame de **M4** a mutação que move a
+   * chamada para depois do `Promise.all`.
    *
-   * Medido pelo `evaluator`, 10 amostras COM a mutação aplicada:
+   * ⚠️ **1ª tentativa — `carimbo < metade da janela`.** Justificada por "as
+   * quatro consultas levam ~200-600ms". A premissa estava errada: os quatro
+   * `groupBy` rodam em `Promise.all` e custam **UMA** ida ao banco, não quatro.
+   * Com a M4, o carimbo cai em ~50% da janela — em cima do limiar. O `evaluator`
+   * mediu 10 amostras COM a mutação e uma caiu em 49,7%: **passaria**.
    *
-   *     89,3% · 50,0% · 50,3% · 66,4% · 66,4% · 89,3% · 49,7% · 67,3% · 66,1% · 66,4%
-   *                                                     ^^^^^ passaria
-   *
-   * As reprovações vinham por **0,5 ms · 0 ms · 0,5 ms**. Guarda que vale, e era
-   * cara ou coroa.
+   * ⚠️ **2ª tentativa — `posicao < uma ida ao banco`**, com a ida e o desvio de
+   * relógio calibrados na mesma execução. Melhor: matava a M4 em 5/5. E ainda
+   * assim **REPROVAVA CÓDIGO CORRETO** quando o caso rodava SOZINHO, 3/3, com a
+   * posição em 3,6-4,4 idas. Causa: numerador e denominador vinham de **pools de
+   * conexão diferentes**. O `umaIda` saía do cliente do owner, já morno; a
+   * `posicao` saía do cliente da aplicação, e a PRIMEIRA `readPainelDeIa` do
+   * processo paga o handshake (~250ms) **dentro do INSERT da auditoria** —
+   * janela de 669ms contra 77-115ms depois de morno.
+   * ☠️ **O verde dependia da ORDEM DOS CASOS dentro do arquivo**: os dois de cima
+   * esquentavam o cliente antes de este medir. Ninguém escreveu isso; foi
+   * acidente de arranjo. E a armadilha caía justamente em quem roda o caso
+   * sozinho — que é o que se faz ao investigar este invariante.
    *
    * ═══════════════════════════════════════════════════════════════════════════
-   * ✅ O LIMIAR CERTO SEPARA **UMA** IDA AO BANCO DE **DUAS**, não metades
+   * ✅ ESTA VERSÃO NÃO MEDE TEMPO. ELA PARA A LEITURA NO MEIO.
    *
-   * O que a mutação muda é o NÚMERO DE VIAGENS antes do carimbo:
+   * `LOCK TABLE "AiCallUsage" IN ACCESS EXCLUSIVE MODE` numa transação do owner
+   * bloqueia os `groupBy` (que precisam de ACCESS SHARE) e **não bloqueia** o
+   * `INSERT` da auditoria, que vai para outra tabela. Então:
    *
-   *   · auditoria ANTES  → o `INSERT` é a 1ª operação: carimbado no meio da
-   *     PRIMEIRA ida, ou seja a ~0,5 ida do início;
-   *   · auditoria DEPOIS → uma ida inteira (o `Promise.all`) acontece antes:
-   *     carimbado a ~1,5 ida do início.
+   *   1. o owner tranca `AiCallUsage` e segura;
+   *   2. `readPainelDeIa` é disparada SEM `await` — ela vai até onde conseguir;
+   *   3. o teste espera o bloqueio APARECER em `pg_stat_activity` — espera por
+   *      CONDIÇÃO, nunca `sleep` cego;
+   *   4. com a leitura **provadamente parada**, conta as linhas da trilha;
+   *   5. solta o lock e deixa tudo terminar.
    *
-   * ✅ **MEDIDO, 5 amostras de cada lado, contra o Neon:**
+   * Auditoria ANTES → a linha já está lá com a leitura travada.
+   * Auditoria DEPOIS → não está, porque a consulta nem passou.
    *
-   *     limpo   0,50 · 0,52 · 0,50 · 0,50 · 0,50 ida
-   *     mutado  1,51 · 1,57 · 1,49 · 1,53 · 1,49 ida
+   * ⛔ Sem limiar, sem relógio, sem skew, sem dublê, sem depender de latência. A
+   * leitura não está "provavelmente ainda rodando": está **parada**, porque quem
+   * segura o lock é o próprio teste.
    *
-   * O limiar fica em **UMA ida** — o ponto médio entre os dois grupos, com
-   * ~0,48 de margem para cada lado. ⚠️ A primeira tentativa de conserto usou
-   * 0,6 e dava 0,08 de margem de um lado contra 0,89 do outro: separava, mas
-   * torto. "Menos de uma ida" também se explica melhor — com a auditoria
-   * primeiro, o carimbo cai DENTRO da primeira viagem; com ela depois, uma
-   * viagem inteira já terminou.
+   * Medido nos dois lados: árvore limpa **1 linha**, M4 aplicada **0 linhas**.
    *
-   * ⚠️ E O RELÓGIO É O PROBLEMA SEGUINTE: `createdAt` vem do Postgres e
-   * `Date.now()` do processo. A diferença entre os dois é uma constante
-   * desconhecida (skew), e ela some da conta porque é **medida na mesma
-   * execução**, com um `INSERT` de referência feito pelo owner. Sem isso, a
-   * asserção compararia relógios diferentes e o limiar viraria decoração.
+   * ⚠️ O `timeout` da transação é 25s, acima do default de 5s do Prisma — sem
+   * isso a transação que segura o lock morre no meio da medição. E o lock é
+   * solto no `finally`: um lock vazado trava a tabela para a suíte inteira.
    */
-  it("🔴 a trilha é gravada ANTES de a leitura terminar @spec:AC-7.1.7", async () => {
-    /*
-     * (1) CALIBRAÇÃO — uma ida ao banco, e o desvio entre os dois relógios.
-     *
-     * O `INSERT` de referência é carimbado em algum ponto entre `t0` e `t1`; o
-     * melhor palpite é o meio. O erro dessa estimativa é de meia ida, que é
-     * justamente a folga que o limiar de 0,6 absorve.
-     */
-    const t0 = Date.now();
-    const ref = await owner.adminAuditLog.create({
-      data: {
-        adminUserId: ADMIN,
-        action: "ai_spend.viewed",
-        metadata: { calibracao: true },
-      },
-      select: { createdAt: true },
+  it("🔴 a trilha JÁ ESTÁ na tabela enquanto a leitura está PARADA @spec:AC-7.1.7", async () => {
+    let soltar!: () => void;
+    const podeSoltar = new Promise<void>((r) => {
+      soltar = r;
     });
-    const t1 = Date.now();
-    const umaIda = t1 - t0;
-    const skew = ref.createdAt.getTime() - (t0 + t1) / 2;
-
+    let travou!: () => void;
     /*
-     * ⚠️ SEM SEPARAÇÃO MENSURÁVEL, O CASO NÃO AFIRMA — ELE FALHA DIZENDO ISSO.
+     * ☠️ O APERTO DE MÃO, E A PRIMEIRA VERSÃO NÃO O TINHA.
      *
-     * Com um banco local de latência quase zero, `umaIda` encolhe até a
-     * resolução do relógio e a comparação vira ruído. ⛔ Passar assim mesmo
-     * seria aprovação por vácuo — a forma que este arquivo inteiro existe para
-     * evitar. Contra o Neon, `umaIda` fica na casa das dezenas de ms.
+     * `owner.$transaction(...)` devolve a promessa na hora, mas o `LOCK TABLE`
+     * roda depois, de forma assíncrona. Sem esperar por ELE, a leitura era
+     * disparada antes de o lock existir, os `groupBy` passavam livres, e o teste
+     * reprovava com "a leitura não chegou a bloquear" — código correto, vermelho
+     * falso. É o mesmo erro das duas tentativas temporais numa terceira roupa:
+     * supor uma ordem em vez de esperar por ela.
      */
-    expect(
-      umaIda,
-      `A ida ao banco levou ${umaIda}ms — curta demais para separar UMA viagem ` +
-        `de DUAS. Este caso não consegue afirmar nada num banco desta latência.`,
-    ).toBeGreaterThanOrEqual(8);
-
-    await limpar();
-
-    // (2) A MEDIÇÃO.
-    const inicio = Date.now();
-    await readPainelDeIa({ adminUserId: ADMIN, periodo: P });
-    const fim = Date.now();
-
-    const linhas = await trilha();
-    expect(linhas).toHaveLength(1);
-
-    const carimbo = linhas[0]!.createdAt.getTime();
-    // Posição da auditoria dentro da chamada, no relógio do APP (skew removido).
-    const posicao = carimbo - skew - inicio;
-
-    // A janela toda, como sanidade: o carimbo está dentro da chamada.
-    expect(posicao).toBeGreaterThanOrEqual(-umaIda);
-    expect(posicao).toBeLessThanOrEqual(fim - inicio + umaIda);
+    const lockDePe = new Promise<void>((r) => {
+      travou = r;
+    });
 
     /*
-     * ☠️ A ASSERÇÃO QUE DISCRIMINA. Auditoria antes ≈ 0,5 ida; depois ≈ 1,5.
-     * A mensagem carrega os números medidos porque, quando ela reprovar, quem
-     * ler precisa saber se pegou a mutação ou se a bancada ficou lenta.
+     * A transação do owner segura o lock até `soltar()`. Ela NÃO é aguardada
+     * aqui — o `await` dela vem no fim, depois de a medição terminar.
      */
+    const comLock = owner.$transaction(
+      async (tx: { $executeRawUnsafe: (s: string) => Promise<unknown> }) => {
+        await tx.$executeRawUnsafe('LOCK TABLE "AiCallUsage" IN ACCESS EXCLUSIVE MODE');
+        travou();
+        await podeSoltar;
+      },
+      { timeout: 25_000 },
+    );
+
+    let linhasDurante: { action: string }[] = [];
+    /*
+     * ⚠️ A leitura é declarada FORA do `try` para o `finally` conseguir aguardá-la.
+     *
+     * Achado do `evaluator`: no caminho em que `esperarBloqueio` LANÇA, a leitura
+     * em voo nunca era aguardada — o `finally` soltava o lock, a consulta
+     * terminava em segundo plano e gravava a linha, que podia correr com o
+     * `beforeEach(limpar)` do caso seguinte. Só no caminho de falha, e mesmo
+     * assim: teste que suja o vizinho ao falhar transforma um vermelho em dois,
+     * e o segundo aponta para o lugar errado.
+     */
+    let leitura: Promise<unknown> = Promise.resolve();
+    try {
+      // ⛔ Só dispara a leitura DEPOIS de o lock estar de pé.
+      await lockDePe;
+
+      // A leitura de produção, SEM `await`: ela vai bater no lock e parar.
+      leitura = readPainelDeIa({ adminUserId: ADMIN, periodo: P }).catch(() => null);
+
+      /*
+       * ⚠️ ESPERA POR CONDIÇÃO. `pg_stat_activity` diz quando alguém está
+       * esperando por um Lock — é o sinal de que a leitura chegou ao `groupBy` e
+       * parou ali. Um `sleep` fixo aqui devolveria o mesmo tipo de fragilidade
+       * que as duas tentativas anteriores tinham.
+       */
+      await esperarBloqueio("AiCallUsage");
+
+      // A PERGUNTA DO CRITERION, com a leitura provadamente parada.
+      linhasDurante = await trilha();
+    } finally {
+      /*
+       * ⛔ Sempre, e NESTA ordem: solta o lock, deixa a leitura em voo terminar,
+       * só então fecha a transação. Um lock vazado em `AiCallUsage` trava a
+       * suíte inteira, e uma leitura solta suja o caso seguinte.
+       */
+      soltar();
+      await leitura.catch(() => {});
+      await comLock.catch(() => {});
+    }
+
     expect(
-      posicao,
-      `A auditoria foi carimbada a ${posicao.toFixed(0)}ms do início (${(posicao / umaIda).toFixed(2)} ` +
-        `ida), e uma ida ao banco custa ${umaIda}ms. Com a auditoria ANTES isso fica em ~0,50 ida; ` +
-        `DEPOIS dos groupBy, em ~1,50. Passou de UMA ida — a leitura aconteceu antes do registro.`,
-    ).toBeLessThan(umaIda);
-  });
+      linhasDurante,
+      "A leitura estava PARADA no lock de AiCallUsage e a trilha ainda não tinha " +
+        "a linha — quer dizer que a auditoria roda DEPOIS da consulta, e " +
+        '"sem auditoria, sem dado" deixou de valer.',
+    ).toHaveLength(1);
+    expect(linhasDurante[0]!.action).toBe("ai_spend.viewed");
+    /*
+     * ⚠️ TETO DE 40s, e ele é a soma das partes: a transação que segura o lock
+     * tem 25s, a espera pelo bloqueio tem 15s, e a leitura ainda precisa
+     * terminar depois de solta. O default de 5s do vitest não cobre isso, e o
+     * sintoma é um vermelho por TEMPO num caso que estava certo — que é
+     * exatamente a classe de falso vermelho que este arquivo levou três
+     * tentativas para eliminar.
+     */
+  }, 40_000);
+
+  /**
+   * A MESMA PROVA PARA `readPrecosDeIa` — achado do `evaluator` na 3ª rodada.
+   *
+   * ⚠️ A ordem dela não tinha prova de COMPORTAMENTO nenhuma. O que existia era
+   * a conferência por fonte do `ia-borda-auditada.test.ts`, e ela fatiava
+   * `precos.slice(0, 900)` — a função INTEIRA cabe nesse pedaço, então mover a
+   * auditoria para depois do `findMany` sobrevivia à asserção.
+   *
+   * Peso menor que a do painel (lê preços, não consumo por clínica), e mesmo
+   * assim é o invariante 8. A prova é a mesma: trava `AiModelPrice`, dispara a
+   * leitura, e pergunta se a trilha já está lá com ela parada.
+   */
+  it("🔴 `readPrecosDeIa` também audita ANTES de consultar @spec:AC-7.1.7", async () => {
+    let soltar!: () => void;
+    const podeSoltar = new Promise<void>((r) => {
+      soltar = r;
+    });
+    let travou!: () => void;
+    const lockDePe = new Promise<void>((r) => {
+      travou = r;
+    });
+
+    const comLock = owner.$transaction(
+      async (tx: { $executeRawUnsafe: (s: string) => Promise<unknown> }) => {
+        await tx.$executeRawUnsafe('LOCK TABLE "AiModelPrice" IN ACCESS EXCLUSIVE MODE');
+        travou();
+        await podeSoltar;
+      },
+      { timeout: 25_000 },
+    );
+
+    let linhasDurante: { action: string }[] = [];
+    /* Fora do `try` pelo mesmo motivo do caso acima: o `finally` precisa aguardar. */
+    let leitura: Promise<unknown> = Promise.resolve();
+    try {
+      await lockDePe;
+      leitura = readPrecosDeIa(ADMIN).catch(() => null);
+      await esperarBloqueio("AiModelPrice");
+      linhasDurante = await trilha();
+    } finally {
+      soltar();
+      await leitura.catch(() => {});
+      await comLock.catch(() => {});
+    }
+
+    expect(
+      linhasDurante,
+      "A leitura de precos estava PARADA no lock e a trilha ainda nao tinha a " +
+        "linha — a auditoria dela roda DEPOIS da consulta.",
+    ).toHaveLength(1);
+  }, 40_000);
 
   /**
    * ⚠️ A PERNA "AUDITORIA CAÍDA = LEITURA NÃO ACONTECE" NÃO MORA AQUI, e a
