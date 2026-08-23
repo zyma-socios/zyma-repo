@@ -261,7 +261,23 @@ const CENARIOS: { id: string; titulo: string; nota: string; no: () => React.Reac
     titulo: "Ficha do cliente — custo estimado (lote 3: B244 + a caixa à mão virou Alert)",
     nota: "A ressalva é role='note': ela vem do servidor e está presente desde o load.",
     no: () => (
-      <ApiCostBlock current={custo(true, "2026-08")} previous={custo(true, "2026-07")} />
+      <ApiCostBlock
+        current={custo(true, "2026-08")}
+        previous={custo(true, "2026-07")}
+        /* O medido do sprint 7 (D116) — com consumo e com preço, que é o estado
+           em que a caixa fica mais ALTA e portanto o que a bancada precisa ver. */
+        medido={{
+          chave: "t1",
+          chamadas: 120,
+          chamadasSemPreco: 0,
+          custoMicros: 102_000_000,
+          inputTokens: 1_000,
+          outputTokens: 500,
+          cacheWriteTokens: 0,
+          cacheReadTokens: 0,
+          thinkingTokens: 0,
+        }}
+      />
     ),
   },
   {

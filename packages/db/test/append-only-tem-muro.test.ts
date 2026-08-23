@@ -148,8 +148,15 @@ function nomeFisico(linhas: string[], inicio: number, modelo: string): string {
  * tabela achada está na lista" passaria VERDE varrendo zero. Este número trava
  * isso. Ele SOBE quando uma tabela append-only nova entra; nunca desce sem uma
  * migration que apague uma tabela e a explicação do porquê.
+ *
+ * ⚠️ **4 → 5 em 23/08/2026**, com a `AiSpendAlert` (sprint 7 da
+ * `SPEC-ASSISTENTE-IA`, D154). ☠️ Ela entrou na `TABELAS_SO_LEITURA` no mesmo
+ * commit da migration e **este número ficou para trás** — achado do `evaluator`,
+ * e é a `P12` disparando. Enquanto o piso estava desatualizado, ele tolerava uma
+ * tabela PERDER a declaração de append-only antes de reprovar: exatamente o
+ * vácuo que ele existe para fechar.
  */
-const PISO_DE_TABELAS_APPEND_ONLY = 4;
+const PISO_DE_TABELAS_APPEND_ONLY = 5;
 
 describe("append-only declarado no schema tem muro de banco", () => {
   const fonte = readFileSync(SCHEMA, "utf8");
