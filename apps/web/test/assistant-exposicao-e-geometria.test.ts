@@ -219,3 +219,119 @@ describe("toda ferramenta de leitura tem frase em português", () => {
     expect(READ_TOOLS.length).toBeGreaterThanOrEqual(10);
   });
 });
+
+/* ── Sprint 6 ─────────────────────────────────────────────────────────── */
+
+const BOTAO_PEDIR_AJUDA = readFileSync(
+  join(aqui, "..", "components", "assistant", "ask-about-button.tsx"),
+  "utf8",
+);
+const CARTAO_DE_METRICA = readFileSync(
+  join(aqui, "..", "components", "dashboard", "metric-card.tsx"),
+  "utf8",
+);
+
+/**
+ * DENSIDADE DO BOTÃO "PEDIR AJUDA COM ISTO" (AC-6.1.5).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O QUE ESTES CASOS PROVAM, E O QUE ELES **NÃO** PROVAM
+ *
+ * Eles provam a RELAÇÃO: o botão ocupa a mesma caixa que o ícone decorativo
+ * ocupava, e o cabeçalho do cartão continua com uma fileira de dois itens. É
+ * essa relação que se quebra sem ninguém perceber — trocar por um botão com
+ * texto empurra o número para a segunda linha num cartão de `min-w-44`.
+ *
+ * ⛔ ELES NÃO SÃO A MEDIÇÃO A 375px que o critério pede, e afirmar o contrário
+ * seria repetir o erro da 1ª rodada do sprint 5: relatório de gate afirmando
+ * uma medição que não foi feita. O jsdom não faz layout, não tem `env()` e não
+ * decide o que é do navegador. A medição de verdade é do gate
+ * `conserta-design-ruim`, e se ela não acontecer no aparelho o resultado se
+ * registra como NÃO VERIFICADO.
+ */
+describe("o botão não acrescenta linha ao cartão (AC-6.1.5)", () => {
+  it("@spec:AC-6.1.5 ☠️ ele ocupa a MESMA caixa de 32px que o ícone ocupava", () => {
+    /*
+     * `size-8` = 32px, idêntico ao `span` decorativo do `MetricCard`. Um botão
+     * maior alarga o cabeçalho; um menor perde o alvo de toque. A asserção casa
+     * os dois arquivos de propósito: mudar um sem o outro reprova.
+     */
+    expect(BOTAO_PEDIR_AJUDA).toMatch(/className="[^"]*\bsize-8\b/);
+    expect(CARTAO_DE_METRICA).toMatch(/className="[^"]*\bsize-8\b/);
+  });
+
+  it("@spec:AC-6.1.5 ☠️ a ação SUBSTITUI o ícone, não se soma a ele", () => {
+    /*
+     * Dois quadrados no cabeçalho de um cartão de `min-w-44` é onde a densidade
+     * quebra. O `??` é o que garante a substituição; um `&&` ao lado do ícone
+     * passaria despercebido numa leitura casual e só apareceria a 375px.
+     */
+    expect(CARTAO_DE_METRICA).toMatch(/\{acao\s*\?\?/);
+  });
+
+  it("@spec:AC-6.1.5 o alvo de TOQUE tem 44px sem alargar a caixa", () => {
+    /*
+     * ⚠️ 32px de caixa cumpriria a densidade e reprovaria o alvo mínimo de
+     * toque. O `::after` estendido resolve os dois: a área clicável cresce, o
+     * cabeçalho não. `-inset-1.5` = 6px por lado sobre 32 = 44px.
+     *
+     * ⚠️ Este número é o mesmo `44` que o `AC-4.3.6` já cobra dos botões do
+     * painel. Encolher o inset desfaz o alvo sem mudar NADA visível, que é
+     * exatamente por que existe um caso para ele.
+     */
+    expect(BOTAO_PEDIR_AJUDA).toMatch(/after:-inset-1\.5/);
+    const CAIXA = 32;
+    const FOLGA_POR_LADO = 6;
+    expect(CAIXA + FOLGA_POR_LADO * 2).toBe(44);
+  });
+
+  it("@spec:AC-6.1.4 o rótulo acessível é obrigatório, sem valor padrão", () => {
+    /*
+     * ☠️ UM DEFAULT SERIA ACEITO EM SILÊNCIO NOS QUATRO LUGARES, e o critério
+     * dos rótulos diferentes nasceria violado. `rotulo: string` sem `?` e sem
+     * `=` é o que faz o `check-types` cobrar em cada chamada.
+     */
+    expect(BOTAO_PEDIR_AJUDA).toMatch(/\n\s*rotulo: string;/);
+    expect(BOTAO_PEDIR_AJUDA).not.toMatch(/rotulo\s*=\s*["']/);
+  });
+});
+
+/**
+ * A REGRA DE DENSIDADE QUE SAIU DA MEDIÇÃO (AC-6.1.5).
+ *
+ * ☠️ ELA EXISTE PORQUE A PRIMEIRA VERSÃO REPROVOU NO APARELHO, não no código.
+ * Medido a 375px, no `MetricGrid columns={5}` do financeiro (que é
+ * `grid-cols-2` no celular, 165,5px de cartão):
+ *
+ *   rótulo + hint, sem ação ......... 2 linhas · cabeçalho 42px
+ *   rótulo + hint + ação ............ 3 linhas · cabeçalho 63px  ⛔
+ *   rótulo + ação, hint no número ... 2 linhas · cabeçalho 42px  ✅
+ *
+ * ⚠️ Estes casos NÃO refazem a medição — jsdom não faz layout. Eles guardam a
+ * ESTRUTURA que a medição escolheu, que é o que um refactor desfaz sem querer.
+ */
+describe("hint e ação não dividem o cabeçalho do cartão (AC-6.1.5)", () => {
+  it("@spec:AC-6.1.5 ☠️ com ação, o hint SAI do rótulo e desce para o número", () => {
+    /*
+     * As duas metades da mesma regra, e é preciso afirmar as DUAS: só a
+     * primeira deixaria o hint sumir da tela; só a segunda o duplicaria.
+     */
+    expect(CARTAO_DE_METRICA).toMatch(/\{!acao && hint\}/);
+    expect(CARTAO_DE_METRICA).toMatch(/\{acao && hint \?/);
+  });
+
+  it("@spec:AC-6.1.5 sem ação, nada muda — a guarda anti-regressão dos outros cartões", () => {
+    /*
+     * `MetricCard` é usado em telas que não têm botão nenhum (ficha do
+     * paciente, os outros quatro do financeiro). A regra só pode valer quando
+     * `acao` existe: um `hint` que descesse sempre mudaria essas telas sem que
+     * ninguém tivesse pedido.
+     *
+     * ⚠️ A asserção mira o `{label}` seguido de `{hint}`, que é a forma ANTIGA
+     * e incondicional. A primeira versão dela procurava `{hint}` antes de um
+     * `</span>` e casava também com o hint LEGÍTIMO ao lado do número — quer
+     * dizer, reprovava o conserto. Asserção larga demais mede outra coisa.
+     */
+    expect(CARTAO_DE_METRICA).not.toMatch(/\{label\}\s*\n\s*\{hint\}/);
+  });
+});

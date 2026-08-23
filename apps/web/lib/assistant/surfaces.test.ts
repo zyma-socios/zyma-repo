@@ -16,7 +16,7 @@ vi.mock("./data", async (original) => ({
   lerResumoDaAgenda,
 }));
 
-const { IDS_DE_SUPERFICIE, PedidoDeContextoSchema, resolverContexto } = await import("./surfaces");
+const { IDS_REGISTRADOS, PedidoDeContextoSchema, resolverContexto } = await import("./surfaces");
 
 const gestao = { tenantId: "t1", userId: "u1", memberRole: "ADMIN" };
 const recepcao = { tenantId: "t1", userId: "u2", memberRole: "SECRETARIA" };
@@ -43,7 +43,7 @@ describe("registro de superfícies", () => {
   });
 
   it("o registro é FECHADO: só os ids declarados resolvem @spec:AC-3.3.1", async () => {
-    expect(IDS_DE_SUPERFICIE.length).toBeGreaterThan(0);
+    expect(IDS_REGISTRADOS.length).toBeGreaterThan(0);
 
     /*
      * ☠️ AFIRMA **400**, NÃO `ok === false`. A versão anterior deste teste

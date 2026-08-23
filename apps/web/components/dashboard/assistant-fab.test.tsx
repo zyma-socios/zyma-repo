@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantFab } from "./assistant-fab";
+import { AssistantProvider } from "@/components/assistant/assistant-provider";
 
 /**
  * O PAINEL DO ASSISTENTE (Sprint 4, feature 4.3).
@@ -122,8 +123,29 @@ const SECRETARIA = "SECRETARIA";
  * estado, não a fidelidade do gesto — e a devolução de foco é explícita no
  * componente, então ela é observável do mesmo jeito.
  */
+/**
+ * ☠️ O FAB NÃO RENDERIZA SOZINHO DESDE O SPRINT 6 (D146) — e isso é a
+ * consequência declarada da decisão, não um contratempo do teste.
+ *
+ * O `aberto` e a conversa moram no `AssistantProvider`, porque os botões dos
+ * cartões precisam abrir este painel de outras telas. Montar o FAB fora do
+ * provider passou a ser um erro de árvore, e ele avisa com `throw` em vez de
+ * renderizar um botão que abre e não conversa.
+ *
+ * ⚠️ O `memberRole` também vem do provider agora: era prop do FAB e virou
+ * contexto, porque os botões dos cartões precisam do mesmo papel para decidir
+ * se aparecem.
+ */
+function renderFab(memberRole: string) {
+  return render(
+    <AssistantProvider memberRole={memberRole}>
+      <AssistantFab />
+    </AssistantProvider>,
+  );
+}
+
 async function abrirPainel(memberRole = MEDICO) {
-  render(<AssistantFab memberRole={memberRole} />);
+  renderFab(memberRole);
   const botao = screen.getByRole("button", { name: /abrir assistente/i });
   await act(async () => {
     fireEvent.click(botao);
@@ -485,7 +507,7 @@ describe("o contrato do diálogo (B405)", () => {
      * contrato dele. Antes o único caminho por teclado era tabular até
      * "Fechar" — medido pelo gate de acessibilidade de 22/08/2026.
      */
-    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    renderFab("ADMIN,MEDICO");
     fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
     expect(screen.getByRole("dialog")).toBeDefined();
 
@@ -499,7 +521,7 @@ describe("o contrato do diálogo (B405)", () => {
      * cima. E um listener vivo com o painel fechado engoliria o Escape de
      * qualquer outro diálogo da página.
      */
-    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    renderFab("ADMIN,MEDICO");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("button", { name: /Abrir assistente/i })).toBeDefined();
   });
@@ -511,7 +533,7 @@ describe("o contrato do diálogo (B405)", () => {
      * para trás. Quem usa leitor de tela ouvia `aria-expanded="true"` e não
      * encontrava o conteúdo adiante.
      */
-    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    renderFab("ADMIN,MEDICO");
     fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
 
     const campo = screen.getByRole("textbox", { name: /Mensagem para a Zyma IA/i });
@@ -523,7 +545,7 @@ describe("o contrato do diálogo (B405)", () => {
      * O par obrigatório: mover o foco para dentro não pode ter custado a
      * devolução dele, que é o AC-4.3.3.
      */
-    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    renderFab("ADMIN,MEDICO");
     const botao = screen.getByRole("button", { name: /Abrir assistente/i });
     fireEvent.click(botao);
     fireEvent.keyDown(document, { key: "Escape" });
@@ -541,7 +563,7 @@ describe("a região viva da recusa nasce ANTES do conteúdo (B406)", () => {
      * que JÁ existia — o bug clássico de toast. Quem usa leitor podia mandar a
      * pergunta e não receber notícia de que ela foi RECUSADA.
      */
-    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    renderFab("ADMIN,MEDICO");
     fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
     await waitFor(() => screen.getByRole("dialog"));
 
@@ -554,7 +576,7 @@ describe("a região viva da recusa nasce ANTES do conteúdo (B406)", () => {
 
   it("e quando a recusa chega, ela aparece DENTRO da região que já estava lá", async () => {
     vi.mocked(fetch).mockResolvedValue(respostaDeRecusa("quota_exhausted", 429));
-    render(<AssistantFab memberRole="ADMIN,MEDICO" />);
+    renderFab("ADMIN,MEDICO");
     fireEvent.click(screen.getByRole("button", { name: /Abrir assistente/i }));
     await waitFor(() => screen.getByRole("dialog"));
 
@@ -569,5 +591,50 @@ describe("a região viva da recusa nasce ANTES do conteúdo (B406)", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).not.toBe(""));
     /* ☠️ O MESMO NÓ, não um novo — é isso que o leitor de tela consegue anunciar. */
     expect(screen.getByRole("status")).toBe(antes);
+  });
+});
+
+/**
+ * A RECUSA NOVA DO SPRINT 6 CHEGANDO À TELA (D149, `surface_forbidden`).
+ *
+ * ☠️ O CÓDIGO SÓ EXISTE DE VERDADE QUANDO A PESSOA O VÊ. A rota devolve 403 com
+ * `surface_forbidden` (medido em `test/assistant-superficie-403.test.ts`), mas
+ * um código sem texto na tela é uma conversa que simplesmente para — que é o
+ * pior desfecho para quem usa leitor de tela, porque nada acontece e nada é
+ * anunciado.
+ *
+ * ⚠️ A região viva já nasce montada (B406), então a mutação do texto É
+ * anunciada. Este caso guarda o fio inteiro: código do servidor → mapa de
+ * textos → tarja dentro do `role="status"`.
+ */
+describe("a recusa de superfície aparece na tela (D149)", () => {
+  it("@spec:AC-6.1.3 o 403 de superfície vira tarja, e não silêncio", async () => {
+    vi.mocked(fetch).mockResolvedValue(respostaDeRecusa("surface_forbidden", 403));
+
+    await abrirPainel();
+    await perguntar("o que explica o resultado de agosto?");
+
+    await waitFor(() => expect(screen.getByTestId("recusa-surface_forbidden")).toBeTruthy());
+    const tarja = screen.getByTestId("recusa-surface_forbidden");
+    /* ☠️ SEM JARGÃO (D125): nada de "403", "permissão negada" ou "recurso". A
+       pessoa não fez nada de errado, e a régua da voz é a de sempre. */
+    expect(tarja.textContent).not.toMatch(/403|permiss|recurso|acesso negado/i);
+    /* E ela diz o que a pessoa PODE fazer. */
+    expect(tarja.textContent).toContain("Pergunte outra coisa");
+  });
+
+  it("@spec:AC-6.1.3 a tarja vive DENTRO da região viva, que já estava montada", async () => {
+    /*
+     * O contrato da B406, aplicado ao código novo: a região existe antes do
+     * conteúdo. Vários leitores de tela só anunciam mutação de região que JÁ
+     * existia — região que nasce junto com o texto é o bug clássico de toast.
+     *
+     * ⚠️ "SEMPRE montada" quer dizer **enquanto o painel existe**, e o painel
+     * só existe aberto. Por isso o caso abre antes de afirmar: a primeira
+     * versão dele renderizava o FAB fechado e procurava a região que ainda não
+     * podia estar lá. Afirmação certa, estado errado.
+     */
+    await abrirPainel();
+    expect(screen.getByTestId("recusa-vazia").getAttribute("role")).toBe("status");
   });
 });
