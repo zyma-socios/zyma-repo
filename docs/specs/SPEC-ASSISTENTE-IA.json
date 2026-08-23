@@ -3143,7 +3143,7 @@
       "risco": "medio",
       "pre_requisito": "5,7",
       "release": true,
-      "bloqueado_por": "crédito de IA na conta Anthropic (pendência estrutural do AGENTS.md). Todos os sprints anteriores fecham sem isso.",
+      "bloqueado_por": "⚠️ CORRIGIDO em 23/08/2026, ao escrever o prompt do sprint. Esta linha dizia \"crédito de IA na conta Anthropic (pendência estrutural do AGENTS.md)\" e está DESATUALIZADA desde 22/08: houve chamada PAGA real ao `claude-haiku-4-5` — três linhas em `AiCallUsage` (dev, 22/08 entre 14:01:49 e 14:02:14, com 9.514 tokens de prefixo escritos e lidos do cache) e ~80 chamadas na rodada de canárias das 15:48Z, registrada em `docs/gates/assistente-ia-4-canarias-de-voz.md`. ⛔ Isso NÃO prova que ainda há saldo — saldo não mora no repositório —, prova que a chave existe, funciona e que o caminho pago já rodou ponta a ponta. O que o sprint espera do dono é a CONFIRMAÇÃO DO SALDO antes das 20 conversas do AC-8.1.3, não a existência da conta. Todos os sprints anteriores fecham sem isso.",
       "entregavel": "`ASSISTANT_ADAPTER=anthropic` em produção para um conjunto pequeno de clínicas; a aba de IA mostra o custo REAL por mensagem; a leitura de cache é comprovada; e o teto de gasto derruba o assistente sozinho quando cruzado.",
       "features": [
         {
