@@ -66,6 +66,18 @@ export function sentryOptions(): BaseSentryOptions {
  */
 export const log = {
   suporte: createLogger("suporte"),
+  /**
+   * O painel de custo de IA (sprint 7). Canal próprio, e não `suporte`, porque
+   * o que ele registra é de outra natureza: indisponibilidade do Banco Central
+   * e recusa de consulta ao PTAX — infraestrutura de terceiro, sem nada da
+   * clínica dentro. Misturá-lo no canal de suporte faria a busca por "por que o
+   * chamado não foi respondido" trombar com ruído de cotação.
+   *
+   * ⚠️ NUNCA recebe corpo de resposta de provedor — só o NOME do erro e o
+   * NÚMERO do status (B373). A regra vale aqui apesar de o payload enviado ao
+   * PTAX ser uma data: o que se protege é a CLASSE, não este adapter.
+   */
+  ia: createLogger("ia"),
 };
 
 /**

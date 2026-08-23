@@ -2563,6 +2563,84 @@ model AiModelPrice {
   @@index([provider, model, effectiveFrom])
 }
 
+/// O AVISO DE QUE O TETO DE GASTO ESTÁ CHEGANDO — uma linha por limiar cruzado
+/// no mês (SPEC-ASSISTENTE-IA Sprint 7, D130). ⚠️ APPEND-ONLY: nasce, nunca é
+/// editada nem apagada.
+///
+/// ⚠️ ESTA TABELA NÃO GUARDA O E-MAIL. Ela guarda o FATO de que o limiar foi
+/// cruzado, e é esse fato que precisa sobreviver ao envio falhar. O alerta é
+/// fail-OPEN (o Resend fora do ar não derruba a request do usuário nem o laço do
+/// assistente), mas o REGISTRO do cruzamento é fail-closed — sem ele, o mês
+/// seguinte não teria como saber que já avisou, e a caixa de entrada de três
+/// sócios receberia um e-mail por chamada de IA.
+///
+/// ⚠️ SEM `tenantId` E SEM RLS, de propósito: o teto da D113 é da EMPRESA, não da
+/// clínica. Mesma família de `AiModelPrice`, `CompanyLedgerEntry` e
+/// `CompanyCostRule`. Quem escreve é o RUNTIME (`zyma_app`), e não o painel —
+/// porque é o runtime que soma o gasto e descobre a travessia, no instante em
+/// que ela acontece.
+///
+/// ☠️ POR QUE ELA EXISTE EM VEZ DE DEDUZIR A TRAVESSIA DO PRÓPRIO DADO
+///
+/// A alternativa considerada e recusada era comparar o gasto ANTES e DEPOIS de
+/// cada chamada e disparar quando o limiar ficasse no meio. Ela dispensaria esta
+/// tabela e quebra de duas formas que nenhum teste de mesa pega:
+///
+///   1. **concorrência** — duas requisições simultâneas veem a mesma travessia e
+///      mandam dois e-mails;
+///   2. **o cache de 60s do gasto** (D113) — o "antes" é defasado por até um
+///      minuto, então a travessia pode ser vista duas vezes ou nenhuma.
+///
+/// O `@@unique([period, threshold])` faz o banco decidir, uma vez, quem chegou
+/// primeiro: quem perder a corrida recebe `P2002` e não manda nada. É o mesmo
+/// desenho do débito de franquia (`AiUsageEvent`), pela mesma razão.
+model AiSpendAlert {
+  id String @id @default(cuid())
+
+  /// '2026-08' — mesmo formato do `UsageCounter` e do `AiCallUsage.period`.
+  period String
+
+  /// O limiar cruzado, em PONTOS PERCENTUAIS INTEIROS do teto: 75 ou 95 (D130).
+  ///
+  /// ⚠️ Inteiro e não fração: `0.75` como `Float` é o tipo de chave de
+  /// unicidade que casa por comparação de ponto flutuante, e dois limiares
+  /// "iguais" com representações diferentes furariam a idempotência sem nada
+  /// acender. `Int` compara exato.
+  ///
+  /// ⚠️ E é o LIMIAR, não o percentual gasto no momento. Um gasto que pula de
+  /// 60% para 97% numa chamada só cruza os DOIS limiares e grava as DUAS linhas
+  /// — senão o histórico mente sobre o que aconteceu no mês.
+  threshold Int
+
+  /// Quanto se tinha gasto quando a travessia foi detectada, em micros de real.
+  /// Guardado para o e-mail poder ser reconstruído e para a linha explicar
+  /// sozinha por que disparou — o teto pode ter mudado depois.
+  spentMicros Int
+
+  /// O teto que valia no instante da travessia, em centavos. SNAPSHOT: mudar
+  /// `ASSISTANT_MONTHLY_BUDGET_CENTS` depois não reescreve esta linha, pela
+  /// mesma razão de o `costMicros` ser carimbado (D110).
+  budgetCents Int
+
+  /// ⚠️ NÃO EXISTE COLUNA DE "O E-MAIL SAIU?", e a ausência é decisão escrita
+  /// (migration `20260823120100`). Ela chegou a existir por alguns minutos e era
+  /// impossível de atualizar: o `REVOKE UPDATE` desta mesma tabela vale para o
+  /// `zyma_app`, que é quem escreve a linha.
+  ///
+  /// A ordem correta é INSERT (reivindica o limiar, o UNIQUE mata a corrida) e
+  /// só então enviar. Inverter para gravar o desfecho junto reabriria a corrida
+  /// que esta tabela existe para fechar. O desfecho do envio vive no log e no
+  /// Sentry — é entrega de terceiro, não fato de negócio. O FATO é esta linha.
+
+  createdAt DateTime @default(now())
+
+  /// ☠️ A IDEMPOTÊNCIA INTEIRA MORA AQUI. Um limiar dispara UMA vez por mês, e o
+  /// mês novo rearma os dois porque a chave muda. Tirar este `@@unique` não
+  /// quebra nenhum teste de forma óbvia — só transforma o alerta num e-mail por
+  /// chamada de IA depois que o teto for cruzado.
+  @@unique([period, threshold])
+}
+
 /// Uma CONVERSA com o assistente (SPEC-ASSISTENTE-IA Sprint 4, D115).
 ///
 /// ⚠️ ESTA TABELA NÃO É REGISTRO CLÍNICO, e a fronteira precisa estar escrita

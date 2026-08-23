@@ -118,6 +118,7 @@ export default async function ClientesPage({
             items={result.data.items}
             state={state}
             suspensos={new Set(result.data.suspensos)}
+            franquia={result.data.franquia}
           />
           <ClientsPagination
             state={state}

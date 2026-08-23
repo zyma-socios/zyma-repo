@@ -93,6 +93,21 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
   "finance.costs_viewed": "global",
   "finance.cash_balance_reported": "global",
   "finance.viewed": "global",
+  /*
+   * Custo de IA (sprint 7 da SPEC-ASSISTENTE-IA). As duas são `global` pela
+   * mesma razão das linhas de finanças acima: é dinheiro da EMPRESA, não fato
+   * sobre uma clínica.
+   *
+   * ⚠️ `ai_spend.viewed` é a que engana. Ela LÊ o consumo de todas as clínicas,
+   * então é tentador classificá-la como "visita" (como a reconciliação do
+   * Stripe, que também é cross-tenant). A diferença é o que a aba do CLIENTE
+   * faria com ela: nenhuma das duas tem `targetTenantId`, mas "visita" carrega a
+   * promessa de que existe um cliente de quem se visitou a ficha — e aqui não
+   * existe. O painel de IA não é a ficha de ninguém. A trilha de acesso continua
+   * completa na `AdminAuditLog`, que é onde uma auditoria de acesso a procura.
+   */
+  "ai_spend.viewed": "global",
+  "ai_price.created": "global",
 
   /* ── Fatos sobre A CLÍNICA ──────────────────────────────────────────── */
   "entitlement.overridden": "fato",

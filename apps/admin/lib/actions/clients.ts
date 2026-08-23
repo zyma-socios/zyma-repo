@@ -4,6 +4,7 @@ import {
   GetClientDetailSchema,
   GetEstimatedApiCostSchema,
   ListClientsSchema,
+  type QuebraDeConsumo,
   type TenantSuspensionView,
 } from "@repo/contracts";
 import { requireAdminContext } from "@/lib/admin-context";
@@ -12,6 +13,8 @@ import { rateLimit, ADMIN_CLIENT_READ_LIMIT, ADMIN_RATE_LIMIT_MSG } from "@/lib/
 import { capturarFalha } from "@/lib/observability";
 import { currentPeriodSaoPaulo } from "@/lib/period";
 import {
+  consumoDeIaDoTenant,
+  franquiaDeAssistentePorTenant,
   readActiveSuspension,
   readActiveSuspensionsFor,
   readClientTimeline,
@@ -23,6 +26,7 @@ import {
   readUsageCounter,
   readUsageForCostEstimate,
   type EntitlementsResult,
+  type FranquiaDoAssistente,
   type HistoricoDeCobrancaDoCliente,
   type OrganizationDetail,
   type ReadOrganizationsResult,
@@ -103,7 +107,7 @@ export type AdminActionResult<T> =
 
 /* ── Tipos de dado devolvidos (re-exportados para as telas consumirem) ────── */
 
-export type { OrganizationListItem } from "@/lib/business-data-access";
+export type { OrganizationListItem, FranquiaDoAssistente } from "@/lib/business-data-access";
 export type ListClientsData = ReadOrganizationsResult & {
   /**
    * Os `tenantId` suspensos AGORA, dentre os itens desta página (Sprint 8).
@@ -114,6 +118,19 @@ export type ListClientsData = ReadOrganizationsResult & {
    * clássico numa tela que já pagina.
    */
   suspensos: string[];
+  /**
+   * A franquia do assistente das clínicas DESTA página (sprint 7, D112).
+   *
+   * ☠️ É FRANQUIA DE MENSAGENS, NÃO CUSTO — a leitura mais fácil de errar deste
+   * sprint, porque a coluna se chama "IA (mês)" numa tela cujo assunto é
+   * dinheiro. O `AC-7.3.2` pede "usadas / limite" (`"412 / 500"`), e um
+   * numerador de custo não tem denominador. O custo medido por chamada vive em
+   * `/financeiro/ia` e na ficha do cliente.
+   *
+   * Registro e não `Map`: `Map` não atravessa a fronteira de serialização do
+   * RSC — chegaria vazio no componente, sem erro nenhum.
+   */
+  franquia: Record<string, FranquiaDoAssistente>;
 };
 
 /**
@@ -124,6 +141,19 @@ export type ListClientsData = ReadOrganizationsResult & {
  */
 export type ClientDetailData = OrganizationDetail & {
   usage: UsageCounterSummary;
+  /**
+   * O consumo MEDIDO POR CHAMADA do mês corrente (sprint 7, D116).
+   *
+   * ☠️ NÃO CONFUNDIR COM O "MEDIDO" DE `/financeiro/custos`, que é outra
+   * aritmética e também está certa: lá é recarga ÷ consultas (conferência
+   * contra a FATURA), aqui é a soma de `AiCallUsage.costMicros` (ATRIBUIÇÃO por
+   * cliente). A tela é obrigada a rotular os dois pela FONTE.
+   *
+   * ⚠️ Vem SEMPRE preenchido, zerado quando não houve chamada — e quem
+   * distingue "zero" de "não houve" é `chamadas`, nunca `custoMicros`, que é 0
+   * nos dois casos.
+   */
+  medido: QuebraDeConsumo;
   entitlements: EntitlementsResult;
   /**
    * A suspensão ABERTA desta clínica, ou `null` (Sprint 8, D61-D66).
@@ -168,7 +198,29 @@ export async function listClients(
       sortDir: parsed.data.sortDir,
     });
     const suspensos = await readActiveSuspensionsFor(data.items.map((i) => i.tenantId));
-    return { ok: true, data: { ...data, suspensos: [...suspensos] } };
+    /*
+     * A franquia do assistente por clínica (sprint 7, AC-7.3.2).
+     *
+     * ⚠️ UMA leitura para a lista inteira, e ela devolve o mapa da BASE, não só
+     * o da página — quatro consultas em tabelas pequenas (contador, assinatura,
+     * catálogo, exceções). Uma por linha seriam 200 idas ao banco para responder
+     * a mesma pergunta com recortes diferentes.
+     *
+     * ⚠️ Recortado para os ids DESTA página antes de atravessar a fronteira do
+     * servidor: o mapa inteiro seria serializado no payload do RSC, e a lista de
+     * clínicas que a página NÃO mostra não tem por que viajar junto.
+     */
+    const franquia = await franquiaDeAssistentePorTenant(currentPeriodSaoPaulo());
+    const franquiaDaPagina = Object.fromEntries(
+      data.items.flatMap((i) => {
+        const f = franquia.get(i.tenantId);
+        return f ? [[i.tenantId, f] as const] : [];
+      }),
+    );
+    return {
+      ok: true,
+      data: { ...data, suspensos: [...suspensos], franquia: franquiaDaPagina },
+    };
   } catch (error) {
     console.error("[admin] listClients falhou", error);
     return {
@@ -219,15 +271,28 @@ export async function getClientDetail(
       };
     }
 
-    const [usage, entitlements, suspensao] = await Promise.all([
+    const [usage, entitlements, suspensao, medido] = await Promise.all([
       readUsageCounter(ctx.adminUserId, tenantId, currentPeriodSaoPaulo()),
       readEntitlements(ctx.adminUserId, tenantId),
       // Sem auditoria própria: `readOrganizationDetail` acima já gravou
       // `client.viewed`, e uma linha por leitura de estado afogaria a trilha.
       readActiveSuspension(tenantId),
+      /*
+       * O consumo MEDIDO POR CHAMADA do mês (sprint 7, D116). Entra aqui e não
+       * numa action própria por duas razões, e a segunda é a que importa:
+       *
+       *   1. é mais uma leitura da MESMA tela, e a ficha já faz quatro;
+       *   2. ⚠️ a auditoria. `client.viewed` já foi gravada acima e cobre a
+       *      visita inteira. Uma action separada precisaria de literal própria
+       *      (ou repetiria esta), e uma linha de trilha por BLOCO da mesma tela
+       *      afoga a trilha no volume que o corte do suporte existe para evitar.
+       *
+       * ⚠️ Sem auditoria própria pelo mesmo motivo das duas linhas acima.
+       */
+      consumoDeIaDoTenant(tenantId, currentPeriodSaoPaulo()),
     ]);
 
-    return { ok: true, data: { ...detail, usage, entitlements, suspensao } };
+    return { ok: true, data: { ...detail, usage, entitlements, suspensao, medido } };
   } catch (error) {
     console.error("[admin] getClientDetail falhou", error);
     return {

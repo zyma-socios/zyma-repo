@@ -275,6 +275,7 @@ export function ClientDetail({
             subscription={subscription}
             apiCostCurrent={apiCostCurrent}
             apiCostPrevious={apiCostPrevious}
+            medido={data.medido}
           />
         }
         capacidades={<AbaCapacidades entitlements={entitlements} />}
@@ -492,10 +493,13 @@ function AbaAssinatura({
   subscription,
   apiCostCurrent,
   apiCostPrevious,
+  medido,
 }: {
   subscription: ClientDetailData["subscription"];
   apiCostCurrent: AdminActionResult<EstimatedApiCost>;
   apiCostPrevious: AdminActionResult<EstimatedApiCost>;
+  /** O consumo MEDIDO POR CHAMADA do mês corrente (sprint 7, D116). */
+  medido: ClientDetailData["medido"];
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -530,7 +534,7 @@ function AbaAssinatura({
       {/* O custo mora aqui, junto do que se cobra — e não numa aba própria com
           um card só dentro. A faixa do topo já dá o número do período; este
           bloco é a comparação e a memória de cálculo. */}
-      <ApiCostBlock current={apiCostCurrent} previous={apiCostPrevious} />
+      <ApiCostBlock current={apiCostCurrent} previous={apiCostPrevious} medido={medido} />
     </div>
   );
 }

@@ -90,6 +90,14 @@ REVOKE INSERT, UPDATE, DELETE ON "AiModelPrice" FROM zyma_app;
 -- na própria linha — quem impede é a ausência destes dois privilégios.
 REVOKE UPDATE, DELETE ON "AiCallUsage" FROM zyma_app;
 
+-- AiSpendAlert (SPEC-ASSISTENTE-IA sprint 7 — D130/D154, migration 20260823120000).
+-- O runtime INSERE a travessia do limiar e LÊ para saber se já avisou; UPDATE e
+-- DELETE abririam o oposto do que a tabela existe para dar — quem pudesse apagar
+-- a linha de "já avisei" mandaria o e-mail a cada chamada de IA.
+-- ⚠️ Ficou de fora deste arquivo por dois dias; achado do `evaluator` no sprint 7.
+REVOKE UPDATE, DELETE ON "AiSpendAlert" FROM zyma_app;
+GRANT SELECT, INSERT ON "AiSpendAlert" TO zyma_app;
+
 -- 20260820130300_terms_acceptance_revoke_app_update_delete — evidência de
 -- aceite dos Termos, append-only. Sem tenantId e sem RLS: o GRANT é a única
 -- parede. O app INSERE (signup/TermsGate) e LÊ; nada mais.

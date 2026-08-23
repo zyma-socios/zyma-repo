@@ -1,12 +1,14 @@
 import "server-only";
 import {
   NovoConsumoDeIaSchema,
+  tetoMensalEmCentavos,
   type AiUsageKind,
   type NovoConsumoDeIa,
   type PrecoDeModelo,
 } from "@repo/contracts";
 import type { AiCallContext, UsageSinkPort } from "@repo/core";
 import { prisma, withTenant } from "@repo/db";
+import { avisarSeCruzouOTeto } from "@/lib/ai-spend-alert";
 import { log } from "@/lib/observability";
 
 /**
@@ -231,17 +233,25 @@ export function contextoDeConsumo(params: {
  * o que é exatamente o oposto de um freio de emergência.
  */
 function tetoDoMesEmCentavos(): number | null {
-  const cru = process.env.ASSISTANT_MONTHLY_BUDGET_CENTS?.trim();
-  if (!cru) return null;
-  const n = Number(cru);
   /*
-   * Valor inválido é tratado como AUSENTE, não como zero. Zero significaria
-   * "teto zerado" e desligaria o assistente para todo mundo por causa de um erro
-   * de digitação numa env — parar o produto inteiro é a falha mais cara possível
-   * aqui, e ela não pode vir de um typo.
+   * ⚠️ A REGRA SAIU DAQUI NO SPRINT 7, e a mudança é de ENDEREÇO, não de
+   * comportamento. Ela vive agora em `@repo/contracts/ai-usage`
+   * (`tetoMensalEmCentavos`) porque o painel do admin passou a MOSTRAR o mesmo
+   * teto e o percentual consumido — e uma segunda leitura da mesma env, escrita
+   * do outro lado, teria a mesma cara e não a mesma regra. O sintoma seria o
+   * painel afirmando "62% do teto" sobre um teto diferente do que decide
+   * derrubar o produto, sem nada acender.
+   *
+   * ⚠️ UMA COISA MUDOU DE VERDADE, e ela é uma correção: a versão daqui aceitava
+   * `0` (`n < 0`), e um teto de ZERO está sempre cruzado — a env com `"0"`
+   * desligava o assistente para todo mundo, que é exatamente o que o comentário
+   * original dizia querer impedir. A função do contrato recusa `<= 0`.
+   *
+   * A função continua existindo, e não foi substituída pela importação nos
+   * pontos de uso, porque é ela que sabe QUAL env carrega o teto — o contrato é
+   * puro e não lê `process.env`, que é o que o mantém testável de mesa.
    */
-  if (!Number.isFinite(n) || n < 0) return null;
-  return n;
+  return tetoMensalEmCentavos(process.env.ASSISTANT_MONTHLY_BUDGET_CENTS);
 }
 
 /** Memória curta do gasto do mês. Ver `tetoGlobalCruzado`. */
@@ -309,6 +319,46 @@ export async function tetoGlobalCruzado(
     try {
       const micros = await gastoDoMesEmMicros(periodo);
       cacheDoGasto = { periodo, micros, em: agora };
+      /*
+       * ☠️ O ALERTA DA D130 MORA AQUI DENTRO, e o lugar é a decisão.
+       *
+       * Este é o ÚNICO ponto do produto em que o gasto do mês é lido de verdade
+       * — tudo o mais lê o cache de 60s. Pendurar o aviso fora daqui daria uma
+       * de duas coisas: ou ele rodaria a cada mensagem sobre um número velho, ou
+       * precisaria de um segundo caminho de leitura, e aí a D113 e a D130
+       * passariam a olhar somas diferentes do mesmo mês.
+       *
+       * ⚠️ CONSEQUÊNCIA ACEITA E ESCRITA: o alerta sai no primeiro RECÁLCULO,
+       * não no instante da travessia. Com a janela de 60s do cache, o atraso
+       * máximo é de um minuto — irrelevante contra um teto mensal, e está no
+       * caso alternativo do `AC-7.4.1` de propósito.
+       *
+       * ☠️ E ELE TEM `try/catch` PRÓPRIO — o achado do `evaluator` na 1ª rodada.
+       *
+       * A primeira versão deixava o `await` solto dentro do `try` que protege a
+       * LEITURA do gasto. `avisarSeCruzouOTeto` não lança hoje, e era esse o
+       * argumento — mas ele subordina o KILL-SWITCH a um caminho de
+       * observabilidade: bastaria o aviso passar a lançar (ou uma dependência
+       * dele) para o `catch` de baixo devolver `false`, o teto deixar de ser
+       * aplicado, e o log culpar *"não consegui ler o gasto do mês"* — sobre uma
+       * leitura que funcionou.
+       *
+       * ⛔ O invariante 7 é claro: o teto tem precedência sobre qualquer outra
+       * checagem. Nada que exista para AVISAR pode decidir se ele vale.
+       */
+      try {
+        await avisarSeCruzouOTeto(periodo, micros, teto);
+      } catch (erroDoAviso) {
+        /*
+         * Engolido de propósito, e é o único lugar do arquivo que engole: o
+         * alerta é observabilidade (D130) e o teto é freio (D113). O gasto já
+         * está no cache — a porta segue decidindo com o número certo.
+         */
+        log.assistant.error(
+          "o alerta de teto de IA falhou — o TETO segue valendo",
+          erroDoAviso,
+        );
+      }
     } catch (erro) {
       log.assistant.error("não consegui ler o gasto do mês — o teto global NÃO foi aplicado", {
         periodo,

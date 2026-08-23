@@ -514,3 +514,281 @@ export function montarConsumoDeChamada(
 export function microsEmReais(micros: number): number {
   return contagemUtil(micros) / 1_000_000;
 }
+
+/* ── O painel de IA da Zyma (sprint 7) ────────────────────────────────── */
+
+/**
+ * O ESTADO DE UM CUSTO NA TELA — e são QUATRO, não dois.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ "R$ 0,00" E "INDISPONÍVEL" SÃO RESPOSTAS DIFERENTES PARA PERGUNTAS
+ * DIFERENTES, e trocá-las é mentir com cara de número.
+ *
+ * A distinção já está cravada no `api-cost-block.tsx` do painel desde o B244 —
+ * lá ela separa "a constante não está configurada" de "não houve consulta". Aqui
+ * ela reaparece com uma terceira e uma quarta face, que a estimativa não tinha:
+ *
+ *   · `sem_consumo`  — zero chamadas no período. **R$ 0,00 é a verdade.**
+ *   · `indisponivel` — houve chamada e NENHUMA tinha preço cadastrado no
+ *     instante em que aconteceu. O custo somado seria 0 por ausência de régua,
+ *     não por ausência de gasto: a tela mostra os TOKENS e diz que o custo não
+ *     está disponível.
+ *   · `parcial`      — parte das chamadas tinha preço e parte não. O número
+ *     exibido é PISO, e a tela é obrigada a dizer quantas ficaram de fora —
+ *     senão ele passa por total.
+ *   · `ok`           — toda chamada do período foi carimbada com um preço.
+ *
+ * ⚠️ A pergunta certa NÃO é "existe `AiModelPrice` cadastrado?". É "as chamadas
+ * DESTE período foram carimbadas?" — e quem responde é o `priceRuleId` da linha
+ * de consumo, que é o que de fato entrou na conta (D110: o custo é carimbado na
+ * escrita). Um preço cadastrado HOJE não retroage sobre a chamada de ontem, e
+ * uma tela que olhasse a tabela de preços diria "disponível" sobre um total que
+ * continua zero.
+ */
+export type EstadoDoCusto = "sem_consumo" | "indisponivel" | "parcial" | "ok";
+
+/**
+ * Em que estado está o custo de um recorte — puro, para a tela não decidir isso
+ * com três `if` espalhados (que é como a guarda vira cega: ver o docblock do
+ * `aiQuotaWarning`, que pagou exatamente esse preço).
+ *
+ * @param chamadas       quantas chamadas o recorte tem.
+ * @param chamadasSemPreco quantas delas foram gravadas SEM `priceRuleId`.
+ */
+export function estadoDoCusto(entrada: {
+  chamadas: number;
+  chamadasSemPreco: number;
+}): EstadoDoCusto {
+  const { chamadas, chamadasSemPreco } = entrada;
+  if (chamadas <= 0) return "sem_consumo";
+  if (chamadasSemPreco >= chamadas) return "indisponivel";
+  if (chamadasSemPreco > 0) return "parcial";
+  return "ok";
+}
+
+/** Uma linha de quebra do painel: por `kind`, por `provider`+`model` ou por clínica. */
+export interface QuebraDeConsumo {
+  /** O que identifica a linha ('scribe', 'anthropic · claude-…', o `tenantId`). */
+  readonly chave: string;
+  readonly chamadas: number;
+  readonly chamadasSemPreco: number;
+  readonly custoMicros: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly cacheReadTokens: number;
+  readonly thinkingTokens: number;
+}
+
+/** Total de tokens de uma quebra — os quatro que se PAGA, sem o raciocínio. */
+export function tokensDaQuebra(linha: QuebraDeConsumo): number {
+  return (
+    linha.inputTokens + linha.outputTokens + linha.cacheWriteTokens + linha.cacheReadTokens
+  );
+}
+
+/**
+ * A cotação do dólar que acompanha um preço (D111).
+ *
+ * ⚠️ SNAPSHOT: `data` é o dia da cotação, não o do cadastro — o PTAX só sai em
+ * dia útil, e a tela é obrigada a dizer de que dia é o número (mesma disciplina
+ * do `CompanyCashBalance`). `origem` separa BUSCADA de DIGITADA, e a diferença
+ * entre as duas é justamente a auditabilidade (AC-7.1.6, a lição do B244
+ * aplicada a outro campo).
+ */
+export const CotacaoDoPrecoSchema = z.object({
+  valor: z.number().positive("a cotação precisa ser maior que zero"),
+  data: z.date(),
+  origem: UsdToBrlSourceSchema,
+});
+export type CotacaoDoPreco = z.infer<typeof CotacaoDoPrecoSchema>;
+
+/**
+ * AAAA-MM-DD no fuso do negócio — a FORMA e a FAIXA, e a recusa diz qual das
+ * duas falhou.
+ *
+ * ☠️ `\d{2}` ACEITA `13`, E O `Date` ROLA EM SILÊNCIO PARA O ANO SEGUINTE —
+ * é a regra do "Não repetir" do `AGENTS.md`, com lastro de REINCIDÊNCIA (B381
+ * no `ai-usage-report.mts`, e o mesmo mecanismo renascido um dia depois no
+ * catálogo de ferramentas do assistente). Não vira erro: vira resposta errada
+ * com cara de certa. Por isso o mês e o dia entram na própria regex, e não numa
+ * checagem que alguém possa esquecer de escrever no próximo campo de data.
+ *
+ * ⚠️ O `31` passa a régua para meses de 30 dias e para fevereiro — a regex fecha
+ * a faixa, não o calendário. Quem completa é o `refine`, que reconstrói a data e
+ * confere que ela voltou igual: `2026-02-31` vira 3 de março no `Date`, e é
+ * exatamente esse rolamento silencioso que o B381 ensinou a não aceitar.
+ *
+ * O piso de ano é 2000 pela mesma régua do `PeriodoSchema`: "ano que a
+ * linguagem não reescreve" (`Date.UTC` remapeia ano de dois dígitos para
+ * 1900+ano), e não "ano em que a empresa existe".
+ */
+export const DiaSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "use AAAA-MM-DD — dia de 01 a 31, mês de 01 a 12")
+  .refine((v) => Number(v.slice(0, 4)) >= 2000, "ano inválido — use um ano a partir de 2000")
+  .refine((v) => {
+    const [ano, mes, dia] = v.split("-").map((n) => Number(n));
+    const d = new Date(Date.UTC(ano!, mes! - 1, dia!));
+    return d.getUTCMonth() === mes! - 1 && d.getUTCDate() === dia!;
+  }, "esse dia não existe nesse mês");
+
+/**
+ * Um preço NOVO — o único verbo que esta tabela aceita (AC-7.1.3).
+ *
+ * ⚠️ NÃO EXISTE `EditarPrecoSchema` NEM `ApagarPrecoSchema`, e a ausência é o
+ * desenho, não um recorte de escopo: `AiCallUsage.costMicros` é carimbado na
+ * escrita (D110) e mudar uma linha de preço depois NÃO reescreve o passado —
+ * mas mudaria o que a tela de preços afirma sobre ele, que é pior que os dois.
+ * O banco impõe a mesma coisa por baixo: o `zyma_admin` tem `SELECT, INSERT` em
+ * `AiModelPrice` e nem `UPDATE` nem `DELETE` (`grant-admin-write.sql:404`).
+ * Os dois lados existem de propósito — confiar só no GRANT foi o B291/B243.
+ *
+ * `model` é texto livre e não enum: o id do modelo é escolhido pelo fornecedor
+ * (`claude-sonnet-4-5-20250929`) e precisa casar EXATAMENTE com o que o adapter
+ * envia — uma lista fechada aqui obrigaria a um deploy por modelo novo, que é o
+ * que a D111 existe para evitar.
+ */
+export const NovoPrecoDeIaSchema = z.object({
+  provider: AiProviderSchema,
+  model: z.string().trim().min(1, "informe o id do modelo").max(120),
+  inputMicrosPerMTok: MicrosPorMTokSchema,
+  outputMicrosPerMTok: MicrosPorMTokSchema,
+  cacheWriteMicrosPerMTok: MicrosPorMTokSchema.default(0),
+  cacheReadMicrosPerMTok: MicrosPorMTokSchema.default(0),
+  /** Dia em que o preço passa a valer, em AAAA-MM-DD no fuso do negócio. */
+  effectiveFrom: DiaSchema,
+  /**
+   * `null` quando o preço já foi informado em real — aí não há cotação a guardar.
+   *
+   * ⚠️ O DIA VIAJA COMO **STRING**, não como `Date`, e a diferença não é de
+   * estilo: montar `new Date(dia + "T00:00:00Z")` no navegador carimba meia-noite
+   * UTC, que em São Paulo é 21h do dia ANTERIOR. O `check-fuso.mjs` da raiz
+   * reprova esse padrão (B355/B9) e reprovou a primeira versão deste formulário.
+   *
+   * Quem converte é o SERVIDOR, com `inicioDoDiaNoFusoDoNegocio` (D77) — um
+   * lugar só, com a régua do projeto. O cliente manda o que ele de fato tem: o
+   * dia que a pessoa escolheu no campo.
+   */
+  cotacao: z
+    .object({
+      valor: z.number().positive("a cotação precisa ser maior que zero"),
+      dia: DiaSchema,
+      origem: UsdToBrlSourceSchema,
+    })
+    .nullable(),
+});
+export type NovoPrecoDeIa = z.input<typeof NovoPrecoDeIaSchema>;
+
+/* ── O teto de gasto do mês (D113) ────────────────────────────────────── */
+
+/**
+ * O teto de gasto da EMPRESA no mês, em centavos, lido do valor cru da env
+ * `ASSISTANT_MONTHLY_BUDGET_CENTS`. `null` = sem teto.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ESTA REGRA MORA AQUI, E NÃO NO APP QUE A APLICA
+ *
+ * Ela nasceu privada em `apps/web/lib/ai-usage.ts`, onde o teto DESLIGA o
+ * assistente (D113). No sprint 7 o painel do admin passou a MOSTRAR o mesmo
+ * teto e o percentual consumido — e um segundo `Number(process.env…)` escrito
+ * lá teria a mesma cara e não a mesma regra. O sintoma seria o pior possível:
+ * o painel afirmando "62% do teto" sobre um teto diferente do que decide
+ * derrubar o produto, sem nada acender.
+ *
+ * É a régua do "Não repetir": **a trava mora no pacote onde o comportamento
+ * mora**, e guarda no consumidor é adição, nunca substituição. A aritmética do
+ * custo já vive inteira neste arquivo pela mesma razão — se ela morasse no app,
+ * o custo do mês passaria a depender de qual app fez a chamada.
+ *
+ * ⚠️ VALOR INVÁLIDO É TRATADO COMO AUSENTE, NUNCA COMO ZERO, e a assimetria é
+ * deliberada. Zero significaria "teto zerado" e desligaria o assistente para
+ * TODO MUNDO por causa de um erro de digitação numa env — parar o produto
+ * inteiro é a falha mais cara possível aqui, e ela não pode vir de um typo.
+ * ⛔ Quem "consertar" isto para fail-closed precisa ler a D113 antes: o teto tem
+ * a franquia por clínica (D112) como segunda rede, e é ela que torna a escolha
+ * segura.
+ *
+ * ⚠️ ZERO EXPLÍCITO TAMBÉM É AUSENTE, e este é o caso que engana. `"0"` parseia
+ * como número finito e não-negativo — passaria numa guarda escrita só contra
+ * lixo. Um teto de zero centavos está SEMPRE cruzado, então gravá-lo teria
+ * exatamente o efeito que o parágrafo acima existe para impedir, só que por um
+ * caminho que parece intencional.
+ */
+export function tetoMensalEmCentavos(cru: string | undefined | null): number | null {
+  const texto = cru?.trim();
+  if (!texto) return null;
+  const n = Number(texto);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+/**
+ * Que fração do teto já foi consumida — `null` quando não há teto.
+ *
+ * ⚠️ A CONTA É FEITA EM MICROS DOS DOIS LADOS. 1 centavo = 10.000 micros, e a
+ * conversão acontece aqui, uma vez. Comparar reais com micros dá um erro de
+ * quatro ordens de grandeza que NÃO parece erro na tela: 0,004% em vez de 40%.
+ *
+ * ⚠️ Devolve fração (0.75), não percentual (75). Quem formata decide as casas;
+ * quem calcula não arredonda. Arredondar aqui faria 74,6% e 75,0% virarem o
+ * mesmo número antes de alguém comparar com o limiar — que é justamente a
+ * decisão que o alerta da D130 toma.
+ */
+export function fracaoDoTeto(gastoMicros: number, tetoCentavos: number | null): number | null {
+  if (tetoCentavos === null || tetoCentavos <= 0) return null;
+  return gastoMicros / (tetoCentavos * 10_000);
+}
+
+/**
+ * OS DOIS LIMIARES DE AVISO DO TETO, em pontos percentuais inteiros (D130).
+ *
+ * ⚠️ 75 e 95, e a distância entre eles é o desenho. **75%** é onde ainda dá para
+ * DECIDIR (recarregar, cortar a franquia de alguém, trocar de provedor);
+ * **95%** é o último aviso antes do escuro — a D113 desliga o assistente para
+ * todo mundo em 100%. "Está acabando" e "vai parar agora" não são a mesma
+ * mensagem, e é por isso que são dois e não um.
+ *
+ * ⚠️ INTEIROS, e não frações. `0.75` como chave de unicidade compara por ponto
+ * flutuante, e dois limiares "iguais" com representações diferentes furariam a
+ * idempotência sem nada acender. A coluna `AiSpendAlert.threshold` é `Int` pela
+ * mesma razão.
+ *
+ * ⛔ A ORDEM É CRESCENTE E O CÓDIGO DEPENDE DISSO: quem cruza os dois de uma vez
+ * recebe os e-mails na ordem em que os fatos aconteceram.
+ */
+export const LIMIARES_DO_TETO = [75, 95] as const;
+export type LimiarDoTeto = (typeof LIMIARES_DO_TETO)[number];
+
+/**
+ * Quais limiares o gasto do mês já ultrapassou.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O CASO QUE ESTA FUNÇÃO EXISTE PARA NÃO ERRAR: O PULO.
+ *
+ * Um gasto que salta de 60% para 97% numa chamada só cruza **os DOIS** limiares,
+ * e os dois e-mails têm de sair. Uma implementação que procurasse "o maior
+ * limiar ultrapassado" mandaria só o de 95% — e o histórico do mês passaria a
+ * afirmar que o de 75% nunca aconteceu. Está no caso alternativo do `AC-7.4.2`
+ * de propósito.
+ *
+ * ⚠️ SEM TETO NÃO HÁ LIMIAR, e não há erro. É a forma do B370 e da D80: a
+ * comparação ingênua (`gasto >= teto * 0.75` com `teto` ausente) quebra em
+ * SILÊNCIO porque `null * 0.75` é `0` e `gasto >= 0` é sempre verdadeiro — a
+ * franquia que não existe passaria a gritar que está acabando com gasto zero.
+ * Aqui a ausência sai pela porta da frente, antes de qualquer aritmética.
+ *
+ * ⚠️ A CONTA É EM MICROS DOS DOIS LADOS. 1 centavo = 10.000 micros, e comparar
+ * os dois crus dá um erro de quatro ordens de grandeza que não parece erro.
+ *
+ * @param gastoMicros  o gasto do mês, em micros de real.
+ * @param tetoCentavos o teto do mês, em centavos. `null` = sem teto.
+ */
+export function limiaresCruzados(
+  gastoMicros: number,
+  tetoCentavos: number | null,
+): LimiarDoTeto[] {
+  if (tetoCentavos === null || tetoCentavos <= 0) return [];
+  const tetoMicros = tetoCentavos * 10_000;
+  return LIMIARES_DO_TETO.filter((limiar) => gastoMicros >= (tetoMicros * limiar) / 100);
+}

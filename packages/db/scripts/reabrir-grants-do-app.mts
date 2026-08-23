@@ -52,6 +52,7 @@ const AS_PAREDES = [
   "AdminAuditLog                        (REVOKE ALL — B376)",
   "AiModelPrice                         (sem escrita — D111)",
   "AiCallUsage                          (sem UPDATE/DELETE — D110, achado S1)",
+  "AiSpendAlert                         (sem UPDATE/DELETE — D130/D154, sprint 7)",
   "terms_acceptance                     (sem UPDATE/DELETE — aceite dos Termos)",
 ];
 

@@ -102,6 +102,21 @@ export const TABELAS_SO_LEITURA: TabelaSoLeitura[] = [
       "Consumo MEDIDO de IA, append-only por declaração do schema (D110/D120: `nasce, nunca é editada nem apagada`). O runtime INSERE a própria linha em caminho de request — isso é esperado, e barrar INSERT quebraria a medição inteira. UPDATE/DELETE não: é a RLS que isola tenant de tenant, e ela não impede a clínica medida de zerar o próprio `costMicros` e apagar a evidência. É o número que dois sócios usam para decidir repasse, e ele vale por não poder ser reescrito por quem está sendo medido. Leitura o app PRECISA: é ela que alimenta o teto de gasto da D113 (sprint 5).",
   },
   {
+    tabela: "AiSpendAlert",
+    // A DÉCIMA SEGUNDA, e a QUARTA da forma "INSERT sim, o resto não" — depois
+    // de `SubscriptionEvent`, `TenantCharge` e `AiCallUsage`.
+    //
+    // ⚠️ ESTA ENTRADA NASCEU JUNTO COM A TABELA, não por auditoria depois. É a
+    // segunda vez que isso acontece neste repositório (a primeira foi
+    // `AiModelPrice`), e as duas são do mesmo sprint de SPEC — o que sugere que
+    // o que mudou foi o mecanismo, não a disciplina: o
+    // `test/append-only-tem-muro.test.ts` COBRA a entrada a partir da palavra
+    // "APPEND-ONLY" escrita no `schema.prisma`.
+    proibidos: ["UPDATE", "DELETE"],
+    porque:
+      "O registro de que o teto de gasto de IA foi cruzado num mês (D130/D154), append-only por declaração do schema. O runtime INSERE a linha em caminho de request — é ele que soma o gasto e descobre a travessia —, e barrar INSERT quebraria a feature inteira; o SELECT responde 'este limiar já disparou este mês?'. UPDATE e DELETE abririam o oposto do que a tabela existe para dar: quem pudesse APAGAR a linha de 'já avisei' mandaria o e-mail de novo a cada chamada de IA, e quem pudesse EDITÁ-LA marcaria `emailSent = true` sobre um aviso que nunca saiu. Idempotência que se pode desfazer não é idempotência.",
+  },
+  {
     tabela: "terms_acceptance",
     // A DÉCIMA SEGUNDA — e a PRIMEIRA que não foi achada por auditoria humana.
     // Quem a achou foi `test/append-only-tem-muro.test.ts`, na primeira vez que
