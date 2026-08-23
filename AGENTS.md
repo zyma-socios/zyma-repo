@@ -108,17 +108,28 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- 🟡 **SPRINT 7 DO ASSISTENTE: `review`, com 21 de 22 criteria PROVADOS.** Os
-  CINCO gates rodados (`docs/gates/assistente-ia-7-*`), o `evaluator` passou
-  **duas rodadas** e o **ciclo foi encerrado pela regra das duas** — ele não roda
-  uma terceira. ⛔ **O `progress` só se move pelo `evaluator`**; ele o deixou em
-  `review` e o resíduo é **decisão do dono**.
+- ✅ **SPRINT 7 DO ASSISTENTE: `done`, 22 de 22 criteria PROVADOS.** Os CINCO
+  gates rodados (`docs/gates/assistente-ia-7-*`) e **QUATRO rodadas** do
+  `evaluator` — as duas primeiras reprovaram, a 3ª e a 4ª foram chamadas pelo
+  dono só para o `AC-7.1.7`, que era o resíduo. ⛔ **O `progress` só se move pelo
+  `evaluator`**; foi ele quem escreveu o `done`.
   ⛔ **`assistente-ia-7-`, NUNCA `7-*`** — os nomes sem prefixo são de outra SPEC.
-- ☠️ **O QUE FALTA PARA O `done`, em uma frase**: nada de produto. O
-  `evaluator` fechou com *"o código de produto está certo; o que falta é a prova
-  de UM criterion"* — o `AC-7.1.7`. ✅ **Essa prova foi refeita e medida DEPOIS do
-  parecer dele** (ver abaixo), então quem retomar decide se pede uma passada
-  final só nesse criterion ou fecha com o que está.
+- ☠️ **O `AC-7.1.7` LEVOU TRÊS PROVAS, E AS DUAS PRIMEIRAS ERAM TEMPORAIS.** A
+  pergunta ("a auditoria roda ANTES da consulta") parecia pedir relógio, e não
+  pedia. A 1ª afirmava *"carimbo < metade da janela"* sobre uma premissa errada
+  (quatro `groupBy` em `Promise.all` custam UMA ida ao banco, não quatro) e caía
+  em cima do limiar: o `evaluator` mediu uma amostra em 49,7% que **passaria**
+  com a mutação. A 2ª calibrava a ida na mesma execução e ainda **reprovava
+  código correto** rodando sozinha, 3/3 — numerador e denominador vinham de
+  **pools de conexão diferentes**, e o verde dependia da ORDEM DOS CASOS no
+  arquivo, que ninguém escreveu de propósito.
+  ✅ **A que ficou não mede tempo: ela PARA a leitura.** `LOCK TABLE
+  "AiCallUsage" IN ACCESS EXCLUSIVE MODE` numa transação do owner trava os
+  `groupBy` e **não** trava o `INSERT` da auditoria (outra tabela) — dispara a
+  leitura sem `await`, espera o bloqueio APARECER em `pg_locks` (condição, nunca
+  `sleep` cego), conta a trilha com a leitura provadamente parada, solta no
+  `finally`. Sem limiar, sem skew, sem dublê. ⚠️ **Generalize**: quando a
+  pergunta é de ORDEM, pare o segundo passo em vez de cronometrar o primeiro.
 - ☠️ **O QUE O SPRINT 7 FEZ**: o painel passou a ENXERGAR o custo de IA —
   `/financeiro/ia` nova (KPIs, quebra por tipo e por modelo, preços append-only
   com PTAX), o `Medido por chamada` ao lado do estimado na ficha, a coluna
@@ -136,15 +147,20 @@ projeto inteiro contra as 12 normas hoje.
   vira uma função só, em `@repo/contracts`) · **D156** (a coluna `IA (mês)` é
   **FRANQUIA**, não custo — e `ia` entra como terceiro eixo de ordenação, contra
   o que o `ClientSortBySchema` dizia, com a medição e o gatilho de reabertura
-  escritos lá). ⚠️ **A D156 contraria a linha `dados` do `page_structure` da
-  7.3**, que ficou desatualizada; o `evaluator` ratificou a leitura pelos
-  acceptance criteria. 🙋 **Se o dono discordar, é bloqueio** — é a diferença
-  entre a coluna mostrar dinheiro ou consumo.
+  escritos lá). ✅ **A D156 foi RATIFICADA pelo dono em 23/08/2026**, e a linha
+  `dados` do `page_structure` da 7.3 — que dizia o contrário e contradizia o
+  próprio bloco — foi corrigida no mesmo ato. ⚠️ A correção é o que importa aqui:
+  deixada de pé, a próxima sessão releria a contradição e decidiria de novo,
+  possivelmente para o outro lado.
 - ✅ **AS DUAS MIGRATIONS DO SPRINT 7 ESTÃO APLICADAS EM PRODUÇÃO** (dono,
   23/08/2026): `20260823120000_ai_spend_alert` e
   `20260823120100_ai_spend_alert_sem_email_sent`, com o bloco de produção do
-  `packages/db/.env` comentado de volta em seguida. ⚠️ **São duas para uma tabela
-  de propósito**: a coluna `emailSent` nasceu impossível de atualizar (a mesma
+  `packages/db/.env` comentado de volta em seguida. ✅ **E o muro foi
+  CONFERIDO LÁ, na mesma janela**: `db:check-grants` contra produção devolveu
+  `AiSpendAlert  SELECT, sem UPDATE/DELETE` e `OK: nenhuma tabela de leitura
+  está gravável por zyma_app` — 18 tabelas verdes. ⚠️ Isto é diferente de "a
+  migration rodou": é o catálogo real do Postgres de produção respondendo.
+  ⚠️ **São duas migrations para uma tabela de propósito**: a coluna `emailSent` nasceu impossível de atualizar (a mesma
   migration que a criou revogou o `UPDATE` do papel que escreve a linha). ⛔
   Migration aplicada não se edita — nem quando a única aplicação é o banco de dev
   de quem escreveu.
@@ -158,14 +174,20 @@ projeto inteiro contra as 12 normas hoje.
   se repetiu três vezes: **teste que monta a própria instância prova o
   componente, nunca o resolvedor**; **dublê que reproduz a ordem que ele afirma
   medir**; e **asserção temporal cujo limiar cai em cima do valor mutado**.
-  ⚠️ **Essa última é a mais instrutiva do sprint**: a trava do `AC-7.1.7` afirmava
-  `carimbo < metade da janela` porque eu supus que quatro `groupBy` custavam
-  quatro idas ao banco. Eles rodam em `Promise.all` — custam **uma**. Com a
-  auditoria depois, o carimbo cai em ~50%, exatamente no limiar; o `evaluator`
-  mediu uma amostra em 49,7% que teria passado. ✅ **Refeita**: o limiar passou a
-  separar UMA ida de DUAS. Medido, 5 amostras de cada lado contra o Neon —
-  limpo **0,50–0,52** ida, mutado **1,49–1,57**, corte em **1,0**. A mutação
-  reprova em **5/5** e a árvore limpa passa em **3/3**.
+  ⚠️ **Essa última é a mais instrutiva do sprint, e levou DUAS tentativas ainda
+  temporais até cair a ficha.** A 1ª afirmava `carimbo < metade da janela` porque
+  eu supus que quatro `groupBy` custavam quatro idas ao banco — eles rodam em
+  `Promise.all` e custam **uma**; com a auditoria depois o carimbo cai em ~50%,
+  em cima do limiar, e o `evaluator` mediu uma amostra em 49,7% que teria
+  passado. A 2ª trocou o limiar para separar UMA ida de DUAS e calibrava a ida na
+  mesma execução: matava a mutação em 5/5, e ainda assim **reprovava código
+  correto** quando o caso rodava sozinho, 3/3 — o numerador saía do cliente do
+  owner (morno) e o denominador do cliente da aplicação, que paga ~250ms de
+  handshake **dentro** da janela medida. O verde dependia da ordem dos casos no
+  arquivo. ✅ **A 3ª não mede tempo** (`LOCK TABLE`, detalhe no bullet do sprint
+  acima). Medido: árvore limpa **3/3 passa** sozinha e no arquivo inteiro; as
+  mutações das duas leituras reprovam **3/3 cada**, e reprovam pela ASSERÇÃO, não
+  por estouro de teto.
 - ⚠️ **O SENSOR DE DISCRIMINAÇÃO NÃO ALCANÇA `business-data-access.ts`, e foi por
   isso que um bloqueio passou.** Ele mutila em ORDEM DE LINHA; o arquivo tem
   ~4.900 linhas e o bloco do sprint 7 começa na 4.300 — com `--max` razoável ele
@@ -458,6 +480,24 @@ projeto inteiro contra as 12 normas hoje.
     192-198). A condição que ela mesma escreveu está cumprida: aconteceu de novo,
     por outra causa. ⚠️ **Não há MECANISMO** — nenhum script confere de que lado
     da fronteira de pacote a trava mora, e é por isso que a regra mora aqui.
+  - ☠️ **PERGUNTA DE ORDEM NÃO SE RESPONDE COM RELÓGIO: PARE O SEGUNDO PASSO.**
+    "A roda antes de B" vira, por reflexo, uma asserção sobre carimbos ou
+    duração — e toda asserção temporal traz um limiar, que é um número que você
+    escolheu e a máquina não respeita. **Lastro no `AC-7.1.7`, duas tentativas,
+    dois modos de falha diferentes**: a 1ª tinha o limiar em cima do valor mutado
+    (49,7% contra um corte de 50%) e **liberaria a mutação**; a 2ª media
+    numerador e denominador em **pools de conexão diferentes** e **reprovava
+    código correto**, com o verde dependendo da ordem dos casos no arquivo.
+    ✅ **O que funcionou**: `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE` numa
+    transação do owner PARA a segunda operação e deixa a primeira passar (tabelas
+    diferentes) — dispara sem `await`, espera o bloqueio aparecer, e faz a
+    pergunta com o segundo passo provadamente parado. Sem limiar, sem skew.
+    ⚠️ **E a espera tem de ser FILTRADA pela relação**: `pg_stat_activity` sozinho
+    responde "alguém está bloqueado no banco", que é global — qualquer lock
+    alheio no mesmo instante libera a espera cedo. O join com `pg_locks` +
+    `pg_class` por `relname` é uma cláusula. ⛔ E confira que o filtro **casa
+    quando deve**: um filtro que devolvesse 0 sempre passaria no teste do filtro
+    e faria a espera estourar o teto em código correto.
   - ☠️ **DUBLÊ CONFIRMA A FORMA QUE VOCÊ ESCREVEU — só o colaborador REAL
     confirma a forma que ele entrega.** O teste com dublê prova que o seu código
     chama o que você mandou chamar; ele **não** prova que a outra ponta faz o que
