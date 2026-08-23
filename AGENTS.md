@@ -95,118 +95,125 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 22/08/2026 ao fim do **sprint 5 da `SPEC-ASSISTENTE-IA`**, que
-> foi para `review` com os cinco gates rodados. **Cortada aqui a narrativa da
+> Substituído em 23/08/2026 ao fim do **sprint 6 da `SPEC-ASSISTENTE-IA`**, que
+> foi para `review` com os quatro gates rodados. **Cortada aqui a narrativa da
 > execução** — as decisões estão em `decisoes` da SPEC, os achados dos gates em
 > `gates_executados` e nos relatórios, e o que ganhou lastro desceu para "Não
 > repetir".
 
-- 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
-  depois disso não terá nem ele ao lado nem o histórico de conversa — **só estes
-  arquivos**. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
-  não existe.** Antes de decidir qualquer coisa "porque parece óbvio", procure em
-  `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
-  autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
-  tomada duas vezes em sentidos opostos.
-- ✅ **SPRINT 5 DO ASSISTENTE: `done`**, aprovado pelo `evaluator` na **2ª rodada**
-  (22/08). **A IA passou a ESCREVER**: 4 features, 18 criteria, os cinco gates com
-  relatório em `docs/gates/assistente-ia-5-*`. ⛔ **`assistente-ia-5-`, NUNCA
-  `5-*`** — os cinco nomes colidem um a um com os da `SPEC-ADMIN-OPERACAO`.
+- 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026 — faltam DOIS DIAS.**
+  Quem continuar depois disso não terá nem ele ao lado nem o histórico de
+  conversa — **só estes arquivos**. Consequência prática: **o que não estiver
+  escrito aqui ou numa SPEC não existe.** Antes de decidir qualquer coisa
+  "porque parece óbvio", procure em `decisoes` da SPEC do assunto e em "Não
+  repetir" abaixo. ⚠️ **Nada disto autoriza pressa**: o modo de falha desta
+  semana não é lentidão, é decisão tomada duas vezes em sentidos opostos.
+- ✅ **SPRINT 6 DO ASSISTENTE: `done`**, aprovado pelo `evaluator` na **2ª rodada**
+  (23/08). Os QUATRO gates rodados e
+  relatórios em `docs/gates/assistente-ia-6-*`. ⛔ **`assistente-ia-6-`, NUNCA
+  `6-*`** — os nomes sem prefixo colidem com os da `SPEC-ADMIN-OPERACAO`.
   ⛔ **O `progress` só se move pelo `evaluator`** — no sprint 4 um coder escreveu
-  `done` num commit que declarava dois critérios vermelhos, e a 3ª rodada desfez.
-  ☠️ **A 1ª rodada REPROVOU, e pela mesma classe das quatro do sprint 4: erro de
-  MOLDURA, não de código.** Um caso afirmava provar a devolução do foco e passava
-  pelo foco de MONTAGEM — sob jsdom, `fireEvent.click` não move o foco para o
-  botão, então o cenário que ele narrava nunca acontecia dentro dele, e apagar o
-  efeito que ele dizia medir deixava os 18 casos verdes. O código de produção
-  estava certo; **faltava a prova, e o relatório do gate afirmava uma medição que
-  não tinha sido feita.** ⚠️ **Peça ao `evaluator` que desconfie de você** — foi
-  isso que fez as duas renderem. Na 2ª ele aplicou mais quatro mutações que o
-  coder não tinha exercitado, e resolveu o fecho TRANSITIVO de imports a partir do
-  laço (29 módulos, nenhum é `executores.ts`), que é o furo nº 1 que a varredura
-  de texto declara não cobrir.
-- ☠️ **O MECANISMO INTEIRO DO SPRINT 5, em uma frase**: ferramenta de escrita
-  **não executa** quando o modelo a chama — ela grava uma `AssistantProposal` e
-  devolve id + resumo; quem executa é o clique de um humano, e a confirmação relê
-  os argumentos **do banco**. Duas pilhas que não se tocam:
-  `laço → registry → tools/escrita.ts → propostas.ts` para PROPOR, e
-  `clique → actions/assistant.ts → executores.ts → as 7 actions` para EXECUTAR.
-  ⛔ **`executores.ts` tem UM importador legítimo** (a action de confirmação), e
-  `escrita-estatica.test.ts` reprova qualquer módulo do caminho do laço que o
-  cite. As sete ferramentas de escrita ESTÃO registradas e mesmo assim o laço não
-  escreve — quem lê "as sete estão no registry" e conclui o contrário leu a
-  metade errada.
-- ⚠️ **CINCO ACHADOS 🟡 SAÍRAM DOS GATES E FORAM CORRIGIDOS NA MESMA RODADA** (a
-  história de cada um está em `gates_executados` do sprint 5). Os dois que mais
-  ensinam: **o `409` que o `AC-5.1.3` nomeia nunca tinha sido exercitado** —
-  existia prova da primitiva, não do mapeamento da action —, e **a
-  `cadastrar_paciente` mandava o nome COMPLETO e o telefone ao provedor** dentro
-  do resumo, contra a letra da D132. ☠️ O argumento fácil ("ela já digitou o nome
-  na pergunta") torna o segundo PIOR, não menor: o resumo é **persistido** e volta
-  ao provedor em **todo turno seguinte** — uma menção vira N. A saída foi separar
-  **resumo** (vai ao modelo, primeiro nome) de **detalhe** (vai ao cartão, nome
-  inteiro, sai dos `args`, que nunca viajam).
-- ✅ **A `AssistantProposal` ESTÁ EM PRODUÇÃO**, conferida pelo dono em 22/08/2026
-  contra `ep-solitary-paper-acgp34ew`: **8/8** no
-  `pnpm --filter @repo/db exec tsx scripts/conferir-sprint5-prod.mts <host>` —
-  **somente leitura**, com fusível de host (migration, tabela, FK composta pelas
-  DUAS colunas, RLS, FORCE, policy, índice e grant do `zyma_app`). ☠️ **As quatro
-  coisas que ele confere falham em SILÊNCIO quando faltam** — nenhuma derruba o
-  app —, e é por isso que se confere em vez de confiar no "eu rodei".
-- 🙋 **TRÊS DECISÕES DO DONO EM 22/08 que a sessão seguinte não deve reabrir**:
-  (1) a geometria a 375px do cartão está **aprovada por DECLARAÇÃO** dele — não
-  houve medição no aparelho, e está escrito assim no gate, no precedente da D141;
-  (2) o `revalidatePath` dentro do `try` das actions e o texto do `AC-5.2.4`
-  (SECRETARIA **pode** agendar) **não** viram `BUGS.md`; (3) os dois 🔵 do gate de
-  segurança ficam registrados sem correção — o A1 (**a proposta é da CLÍNICA, não
-  da PESSOA**) tem correção de uma linha pronta no relatório e **é decisão de
-  produto**, não do agente.
-- ⚠️ **DOIS BUGS ABERTOS, os dois agendados pelo dono**: a **B407** (a suíte do
-  `web` com `RUN_DB_TESTS=1` reprova um caso diferente por rodada, por
-  `testTimeout` de 5 s sob contenção — o sinal não é confiável assim; os arquivos
-  `.db` do assistente rodam em RECORTE) e a **B408** (6 dependências `high` no
-  grafo de produção). ☠️ **A B407 mordeu um teste que nem toca banco** neste
-  sprint: um `await import` DENTRO de um caso estourou os 5 s na suíte cheia.
-  Resolução de módulo é trabalho de carregamento — vai no topo do arquivo.
+  `done` num commit que declarava dois critérios vermelhos, e a 3ª rodada
+  desfez.
+- ☠️ **O QUE O SPRINT 6 FEZ, em uma frase**: o botão "pedir ajuda com isto"
+  entrou em quatro telas e o cliente **passou a mandar a superfície de verdade**.
+  Até aqui o caminho do servidor existia desde o sprint 4 e **ninguém o usava**:
+  o corpo declarava `superficie` como STRING e a rota chamava o resolvedor com
+  `params: {}` literal (**D148**). ⚠️ **O modo de falha era SILENCIOSO**:
+  `financeiro.resumo` exige `params: { periodo }` num Zod `.strict()`, o
+  `safeParse` reprovava, e o `resolverContextoSeguro` engolia a falha como `null`
+  **de propósito**. A assistente responderia sem contexto nenhum, com a suíte
+  inteira verde.
+- ☠️ **AS QUATRO DECISÕES DO SPRINT 6, e nenhuma delas deve ser reaberta**:
+  **D146** (a ponte cartão→painel é um **contexto React** no layout `(app)`; o
+  `AssistantFab` deixou de ser dono do `aberto` e continua ÚNICO) · **D147**
+  (`dashboard.kpis` declara `appointment:read`, o PISO dos três papéis, e
+  **filtra o caixa por dentro** espelhando o `cashboxHidden` da própria tela;
+  `pacientes.funil` usa `patientStage:manage`; recurso novo na matriz foi
+  **considerado e recusado**, com a razão escrita) · **D148** (o contrato vira
+  `{id, params}`) · **D149** (o **403** `surface_forbidden`, checado **antes da
+  franquia**).
+- ⚠️ **A `dashboard.kpis` é a ÚNICA superfície com DUAS travas**, e a segunda não
+  é coberta por nada do registro: o `can()` declarado é o piso, e o recorte do
+  caixa e do prontuário acontece DENTRO do resolvedor. Ela tem prova por papel,
+  sobre o texto resolvido. ☠️ **Apagar as duas linhas de `can()` de lá não deixa
+  o registro vermelho** — só o teste por papel pega.
+- ☠️ **OS QUATRO GATES ACHARAM SEIS COISAS, e NENHUMA delas veio da leitura do
+  código.** Duas vieram do sensor de discriminação, duas da medição a 375px, uma
+  de uma fixture teimosa e uma da varredura de acessibilidade. ⚠️ **As minhas dez
+  mutações escolhidas à mão passaram todas de primeira** — elas mediram o que eu
+  já achava que importava. A lista mecânica e a régua física é que acharam o
+  resto.
+- ☠️ **DOIS ACHADOS ERAM REPROVAÇÃO DO `AC-6.1.5`, e o teste que eu tinha escrito
+  para ele PASSAVA.** Ele afirmava que o botão ocupa a mesma caixa de 32px do
+  ícone decorativo — verdade, e irrelevante: o cartão do financeiro **não tem
+  ícone**, então o botão era adição líquida e levava o rótulo de 2 para 3 linhas.
+  Em `/pacientes` era pior: o ícone estava dentro de um `grid-cols-2` com **três**
+  filhos e a fileira ia de 48px para 104px. Os dois consertados e **medidos de
+  novo**; a geometria do cartão voltou a ser **idêntica à de antes do sprint**.
+- ☠️ **O B36 VOLTOU POR UMA PORTA QUE ESTE SPRINT ABRIU**, e é o achado que mais
+  ensina. O painel é **não-modal de propósito**, então dá para abrir pelo botão
+  de um cartão, **navegar** e só então fechar: a origem do foco fica um nó
+  DESANEXADO, `focus()` fora do documento não faz nada, e o foco cai no `<body>`.
+  Consertado com `isConnected` e fallback para o FAB. ⚠️ **Nenhum teste do sprint
+  4 pegaria** — eles exercitam o FAB, que nunca desmonta.
+- ⚠️ **O TEXTO DA SUPERFÍCIE AGORA TEM TETO** (2.000 chars, com marca de corte).
+  O campo `mensagem` tinha `.max(4_000)` com a razão escrita; a porta ao lado
+  estava aberta, e a `pacientes.funil` interpola **uma linha por etapa** sem
+  limite de quantas etapas a clínica cria. ⛔ **É CORTE, não recusa**: falhar
+  fechado apagaria o contexto em silêncio. E o corte **se anuncia**, senão o
+  modelo conclui que viu tudo.
+- ✅ **AS QUATRO PENDÊNCIAS DO DONO FORAM FECHADAS EM 23/08**, e três viraram
+  decisão escrita: **D151** (o teto da pergunta é **2.000** caracteres — a
+  divergência atravessou três sprints sem decisão para nenhum lado, e fechou pelo
+  MENOR; ⚠️ **é mudança de comportamento**, 2.500 caracteres davam 200 e agora
+  dão 400, e foi o CÓDIGO que mudou) · **D152** (leitor de tela real e aparelho
+  físico **dispensados**, com o que fica sem prova escrito e gatilho de
+  reabertura antes do go-live) · e os dois leitores novos **ganharam caso contra
+  o banco** (`assistant-superficies-sprint6.db.test.ts`, 6 casos, verde contra o
+  Postgres de dev, 4 de 5 mutações mortas).
+- ⚠️ **O QUE CONTINUA SEM PROVA, e está na D152**: o percurso de anúncio no
+  relatório de acessibilidade é o que a marcação IMPLICA, **não uma gravação**.
+  Ninguém verificou se o painel abrindo é anunciado, em que ORDEM as coisas são
+  lidas, nem se a devolução de foco é percebida por quem não vê a tela.
+- ⚠️ **TRÊS BUGS ABERTOS**: **B407** (a suíte do `web` com `RUN_DB_TESTS=1`
+  reprova um caso diferente por rodada; os `.db` do assistente rodam em RECORTE)
+  · **B408** (13 dependências `high` no grafo de produção) · **B416** (NOVA: o
+  aviso `guardada: false` da B404 **não tem trava nenhuma** — inverter o literal
+  sobrevive à suíte `apps/web` inteira. É gap do sprint 4/5, achado de passagem
+  pelo sensor, e **deixado aberto de propósito** para não alargar o diff do
+  sprint 6).
 - 🙋 **`P13` ABERTO E BLOQUEIA O GO-LIVE** (não o merge): nome de paciente vai a
   provedor de LLM de terceiro. O dono decidiu que **o titular será avisado**;
   falta o parecer sobre contrato (DPA, retenção zero, sem treino) e base legal.
   Escrito para ser enviado em `docs/legal/ANALISE-JURIDICA-ASSISTENTE-IA.md`.
-  ⚠️ **O sprint 5 NÃO destrava o go-live** — a `P13` é jurídica. ✅ **O dono vai
-  tratá-la com o Dudu** (decidido em 22/08) — **não reabra o assunto com ele**,
-  quem trata já está definido. ☠️ O sprint 5 aumentou o PESO dela sem mudar a
-  natureza: a assistente agora ESCREVE, e o gate de segurança achou e corrigiu uma
-  violação da D132 na vizinhança (nome completo indo ao provedor).
-- ✅ **`D144`**: o guard de segundo clique do cartão fica **sem prova**, por
-  decisão do dono — o que impede a segunda chamada é o botão SAIR do DOM, então
-  apagar o `if` dá saída idêntica para toda entrada que o produto gera. **Medido
-  por mutação**, com gatilho de reabertura escrito na decisão. ⚠️ Isto **não**
-  autoriza deixar de medir guarda porque medi-la dá trabalho: o que a dispensa é
-  a ausência de mudança realista que ela reprove.
+  ✅ **O dono vai tratá-la com o Dudu** — **não reabra o assunto com ele**.
+  ⚠️ **O sprint 6 NÃO mexeu no tamanho dela**: as duas superfícies novas
+  devolvem NÚMEROS e nomes de ETAPA, nunca nome de paciente.
 - ⛔ **A PURGA DAS CONVERSAS SÓ RODA SE `CRON_SECRET` ESTIVER SETADA NA VERCEL**
   (B415). Vercel Cron diário às 06:00 UTC → `/api/worker/purge-assistant`, que
   **itera as clínicas** e purga sob `withTenant`. ☠️ A rota falha **FECHADA**:
   sem a env responde 401 e não purga nada, e do ponto de vista do produto isso é
-  **silêncio**. Conferir com `?ensaio=1`, que conta sem apagar. ⚠️ **A proposta
-  cai por CASCADE junto com a conversa** — não há predicado próprio a escrever, e
-  é a FK que garante isso.
+  **silêncio**. Conferir com `?ensaio=1`, que conta sem apagar.
 - ⚠️ **Mexeu em `knowledge/*.md`? rode
   `node packages/core/scripts/compile-knowledge.mjs`.** O `.md` é a fonte e o
   módulo TS é o que o runtime importa (D106).
 - ☠️ **DÍVIDA DE FIDELIDADE DECLARADA, não de segurança** (`data.ts` do
   assistente): a D101 manda a ferramenta ser invólucro sobre a action que a tela
   usa — mas **para LEITURA essas actions não existem**, então há uma camada de
-  SERVIÇO e as telas continuam com a query delas (D131). ✅ **Na ESCRITA o sprint
-  5 andou na direção contrária**: as 7 ferramentas chamam as 7 actions de
-  produção, com os mapeamentos da **D143**.
+  SERVIÇO e as telas continuam com a query delas (D131). ⚠️ **O sprint 6 pagou
+  juros nessa dívida**: `lerKpisDoPainel` reimplementa as oito queries que
+  `app/(app)/page.tsx` já faz, e as duas precisam concordar. O sintoma de
+  esquecer uma é a assistente e a tela DISCORDAREM sobre o mesmo número.
 - ☠️ **A REGRA DO WORKTREE (B213) NÃO É CUMPRÍVEL NESTE REPO**: `git worktree`
   com `node_modules` por junção dá isolamento **FALSO**. Isolar de verdade exige
   `pnpm install` por worktree. É dívida do ferramental.
-- **Suítes, ao fim do sprint 5**: `@repo/core` **873** · `@repo/contracts` **529**
-  · `@repo/db` **212** com `RUN_DB_TESTS=1` (era 189) · `apps/web` **805 + 50
-  skipped** (sem banco). Em **recorte** com banco, pela B407:
-  `assistant-escrita.db` 15 · `assistant-escrita-sabotagem.db` 5 ·
-  `assistant-marca-horario.db` 6. `pnpm lint` da raiz **verde**.
+- **Suítes, ao fim do sprint 6**: `@repo/core` **873** (intacto) ·
+  `@repo/contracts` **537** (era 529) · `@repo/db` **212** com `RUN_DB_TESTS=1` ·
+  `apps/web` **860 + 50 skipped** (era 805 + 50, sem banco). Em **recorte** com
+  banco, pela B407: `assistant-escrita.db` 15 ·
+  `assistant-escrita-sabotagem.db` 5 · `assistant-marca-horario.db` 6.
+  `pnpm lint` da raiz **verde**.
   ⚠️ **`pnpm lint` da raiz ≠ `turbo run lint`**: quatro travas rodam **antes** do
   turbo, encadeadas por `&&`. Se uma reprova, o turbo **nem roda** — e "7/7
   verde" pode estar sobre um gate vermelho. Leia o COMEÇO da saída; `tail` corta
@@ -214,16 +221,11 @@ projeto inteiro contra as 12 normas hoje.
   ⚠️ **`check-types` da raiz não roda com `next dev` de outra sessão aberto**:
   `@repo/db#db:generate` dá `EPERM` no `query_engine-windows.dll.node`. Contorno:
   `npx tsc --noEmit` dentro do pacote.
-- ✅ **O SPRINT 5 ESTÁ NO `origin/dev`.** 23 commits empurrados em 22/08/2026
-  (`f88ddd2..f1e9bff`), com autorização explícita do dono — `dev` e `origin/dev`
-  em dia. ⚠️ **Nada foi para `main`**. ☠️ A versão anterior desta linha dizia *"14
-  commits à frente e NADA foi empurrado"* e estava **defasada**; frase assim faz a
-  sessão seguinte errar sobre o que já é público, e por isso esta linha se
-  reescreve a cada push em vez de acumular.
-- ☠️ Os dois arquivos da `SPEC-ICP-CERTILLION` seguem modificados e **NÃO
-  commitados** — são de **outra sessão** e ficaram fora de todos os commits deste
-  sprint. **A regra prática: nesta árvore, `git add` é por CAMINHO, nunca `-A`
-  nem `.`** — há trabalho de outra sessão convivendo no mesmo checkout.
+- ⚠️ **NADA DO SPRINT 6 FOI COMMITADO NEM EMPURRADO.** O sprint 5 está no
+  `origin/dev` (23 commits em 22/08). ☠️ Os dois arquivos da
+  `SPEC-ICP-CERTILLION` seguem modificados e **NÃO commitados** — são de **outra
+  sessão** e ficaram fora de tudo. **A regra prática: nesta árvore, `git add` é
+  por CAMINHO, nunca `-A` nem `.`**
 - **Ferramental em `.claude/`**: `sessao.py`, `verificar_projeto.py`,
   `bugs_abertos.py`, `spec_audit.py`. ⚠️ **`docs/BUGS-ABERTOS.md` é GERADO**
   (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`).
@@ -233,6 +235,31 @@ projeto inteiro contra as 12 normas hoje.
   com `python .claude/sessao.py --abrir --modo <modo> --workflow <w>`.
 
 - **Não repetir** (a história de cada uma está no ID citado):
+  - ☠️ **TRAVA DE GEOMETRIA LIDA DO FONTE APROVA A GEOMETRIA ERRADA.** Um teste
+    que lê classes do arquivo e refaz a conta prova a RELAÇÃO que você imaginou,
+    não o que a tela faz — e ele passa exatamente quando você mais precisa que
+    ele reprove. **Lastro por ID, três vezes, mesma causa**: o `AC-4.3.6`
+    comparava contra `56` ignorando a `safe-area` e **por isso aprovava** o botão
+    por cima da tab bar; e o `AC-6.1.5` do sprint 6 reprovou em **dois** lugares
+    com o teste verde — o botão foi medido contra um slot de ícone que aquele
+    cartão **não tem**, e em `/pacientes` um terceiro filho num `grid-cols-2`
+    levou a fileira de 48px para 104px. ⚠️ **O conserto não é abandonar o teste
+    de fonte**: é medir primeiro e deixar o teste guardando a ESTRUTURA que a
+    medição escolheu. **Como medir aqui**: dev server de pé, folha de estilo
+    COMPILADA, marcação real injetada e `getBoundingClientRect()` a 375px — a
+    página autenticada não renderiza neste ambiente (`loading.tsx`).
+    ⛔ **Limite da bancada, e ele já mordeu**: só existem na folha compilada as
+    classes que o app **já usa** — variante candidata com classe nova mede errado
+    e precisa de estilo inline.
+  - ☠️ **COMENTÁRIO QUE AFIRMA UMA MEDIÇÃO É TRATADO COMO PROVA PELA PRÓXIMA
+    SESSÃO — e envelhece em silêncio, porque nada o reconfere.** Escreva o que
+    foi MEDIDO com o número, ou escreva que não foi medido. **Lastro por ID,
+    quatro vezes, mesma causa**: **B412** · **B415** (o docblock do script de
+    purga afirmava que a dívida estava registrada, e não estava) · o docblock do
+    `AC-4.4.6` · e no sprint 6 o comentário de `/pacientes` afirmando *"nenhuma
+    linha nova nos dois casos"* sobre uma medição que **nunca tinha sido feita** —
+    a fileira dobrava de altura. ⚠️ Vale igual para relatório de gate: a 1ª rodada
+    do sprint 5 reprovou por um relatório que afirmava uma medição inexistente.
   - ☠️ **QUANDO A FERRAMENTA NÃO DEVOLVE AQUILO SOBRE O QUE A PERGUNTA É, A
     ASSISTENTE IMPROVISA — e o improviso é sempre pior que o silêncio.** Antes de
     consertar a voz dela, olhe a FORMA do que ela recebeu: a pergunta certa não é

@@ -115,6 +115,13 @@ ela, e nenhuma das duas precisa esperar a outra.
 | **D143** | O catálogo de escrita foi **reconciliado com as actions** antes de virar código: `cadastrar_paciente` perde `email` (não há coluna), o `motivo` do cancelamento vira narrativa (o enum é do registro clínico) e o `corpo` do chamado sobe para o mínimo 10 da action |
 | **D144** | O **guard de segundo clique** do cartão fica sem prova: o que impede a segunda chamada é o botão SAIR do DOM, então apagar o `if` dá saída idêntica. Medido por mutação, com gatilho de reabertura escrito |
 | **D145** | As duas superfícies que faltam (`dashboard.kpis`, `pacientes.funil`) são **criadas no sprint 6** — e por isso ele ganha o **`verificar-seguranca:full`**: superfície nova é resolvedor lendo dado da clínica com `params` do cliente, não botão |
+| **D146** | A ponte **cartão→painel** é um **contexto React** no layout `(app)`: o `AssistantFab` deixa de ser dono do `aberto` e passa a consumir `abrirCom({superficie, params, pergunta})`. Continua único e montado uma vez |
+| **D147** | `dashboard.kpis` declara **`appointment:read`** (o piso dos três papéis) e **filtra o caixa por dentro**, espelhando o `cashboxHidden` da própria tela. `pacientes.funil` usa `patientStage:manage`. Recurso novo na matriz foi recusado |
+| **D148** | ☠️ O corpo da rota carrega `superficie` como **string**, e `resolverContextoSeguro` passa `params: {}` fixo — **`params` nunca teve como viajar**. O contrato de `@repo/contracts` vira `{id, params}` dentro do sprint 6 |
+| **D149** | ☠️ O **403** do `AC-6.1.3` é a única falha de contexto que derruba o turno: `surface_forbidden`, checado **antes da franquia** (não se cobra turno recusado). Id desconhecido continua 400 e engolido, senão o 403 conta que ele existe |
+| **D150** | Os **três desvios** do `page_structure` do sprint 6 ficam **aceitos com razão escrita**: o `h2` novo da faixa de KPIs (o 1º cartão dela é um `<Link>`, e botão dentro de link é inválido), o botão do financeiro só com **mês inteiro** (senão a assistente explica outra janela) e agenda/pacientes na fileira de ações da página. ⚠️ O `AC-6.1.5` segue medindo o CARTÃO |
+| **D151** | O teto da pergunta é **2.000** caracteres. A divergência atravessou 3 sprints (a SPEC dizia 2000, o código 4000, **sem decisão para nenhum**) e fecha pelo MENOR — e é o CÓDIGO que muda. ⚠️ Mudança de comportamento: 2.500 caracteres davam 200 e agora dão 400 |
+| **D152** | **Leitor de tela real e aparelho físico ficam dispensados** no sprint 6. ☠️ O que fica sem prova está escrito: o percurso de anúncio é o que a marcação implica, não uma gravação. Gatilho de reabertura: antes do go-live |
 
 As justificativas completas estão no JSON. Abaixo, as seis que governam o
 resto.
