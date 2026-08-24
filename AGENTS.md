@@ -156,14 +156,21 @@ projeto inteiro contra as 12 normas hoje.
   paga TRÊS escritas de cache por janela, não uma. O custo por mensagem acerta
   apesar disso porque o cache absorve o prefixo maior — **se o cache falhar, o
   erro do prefixo aparece inteiro na fatura**.
-- 🔴 **A `P6` SAIU DO HIPOTÉTICO E NÃO FOI CORRIGIDA — decisão sua.** Um 400
-  PERMANENTE (o da B421) sai do adapter como `unavailable`, que significa "tente
-  de novo". Hoje isso faz a pessoa insistir para sempre; **quando a queda
-  automática da D128 existir, fará a política tentar o SEGUNDO provedor com o
-  mesmo payload impossível** — duas falhas pagas onde deveria haver um erro
-  honesto. Há um caso de CARACTERIZAÇÃO marcado em
-  `anthropic-falhas-do-pago.test.ts`, com instrução escrita do que trocar: ele
-  vai ficar vermelho quando a P6 for resolvida, **e é para ficar**.
+- 🔴 **O CONSERTO DA `P6` COBRE UMA FRASE, NÃO UMA CLASSE — e isso é decisão
+  sua.** ⛔ **A `P6` NÃO está aberta**: foi decidida por você em 20/08/2026 e
+  implementada no sprint 4. Não a reabra. ☠️ **O que a B421 mostra é que o
+  classificador `ehContextoEstourado` casa FRASE de comprimento de contexto** —
+  medido em 24/08 executando a função, `"Schema is too complex."` devolve
+  **`false`** e cai no ramo genérico, saindo como `unavailable` ("tente de
+  novo"). Aquele 400 é tão permanente quanto o outro. ⛔ **Hoje**: a pessoa
+  insiste para sempre. ⛔ **Quando a queda automática da D128 existir**: a
+  política tentará o SEGUNDO provedor com o mesmo payload impossível.
+  🙋 **A pergunta, e ela é NOVA**: mais um código por frase
+  (`payload_impossivel`), ou **inverter o default do ramo genérico do 400** —
+  permanente até prova em contrário, já que 400 quer dizer "seu pedido está
+  errado" e não "eu caí"? A segunda fecha a classe inteira; a primeira é menor.
+  Há caso de CARACTERIZAÇÃO marcado em `anthropic-falhas-do-pago.test.ts`, com
+  instrução do que trocar: ele vai ficar vermelho, **e é para ficar**.
 - 🟡 **B422 CORRIGIDA — o log do fail-open do teto não dizia nada.** É o ÚNICO
   sinal de que o freio do caixa não foi aplicado, e a chamada passava o objeto de
   CAMPOS na posição do ERRO: saía `errorName: "NaoErro"`, `message:

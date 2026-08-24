@@ -14,7 +14,7 @@
 |---|---|---|
 | F1 | provedor devolve 429 | 🟢 vira `rate_limited` — transitório de verdade |
 | F2 | provedor devolve 400 de contexto estourado | 🟢 classe própria (`context_too_long`) |
-| F3 | **provedor devolve 400 PERMANENTE (schema)** | 🔴 **vira `unavailable` — "tente de novo"** · 2ª ocorrência da `P6` |
+| F3 | **provedor devolve 400 PERMANENTE (schema)** | 🔴 **vira `unavailable` — "tente de novo"** · o conserto da `P6` casa FRASE, não classe |
 | F4 | 400 com nome de paciente no corpo | 🟢 não vaza na mensagem nem no `cause` |
 | F5 | 401 (chave inválida) | 🟢 `unavailable`, sem citar a chave |
 | F6 | banco fora do ar na leitura do gasto | 🟢 fail-OPEN **declarado**, e a rota segue |
@@ -27,17 +27,28 @@ Arquivos: `packages/core/src/adapters/anthropic-falhas-do-pago.test.ts` (F1–F5
 
 ---
 
-## 🔴 F3 — a `P6` saiu do hipotético, e a B421 é a prova
+## 🔴 F3 — o conserto da `P6` cobre uma FRASE, não uma CLASSE
 
-A `P6` está aberta desde 20/08/2026 perguntando se o port precisa distinguir *"o
-provedor caiu"* de *"este payload é impossível"*. Ela nasceu do contexto
-estourado — que é hipotético em produção — e por isso ficou registrada como
-**impacto alto, consumidor nenhum**.
+⚠️ **CORREÇÃO — a primeira versão deste relatório dizia que a `P6` estava
+aberta. Está ERRADO, e o erro é do tipo que faz a próxima sessão redecidir o que
+já foi decidido.** A `P6` foi **RESOLVIDA pelo dono em 20/08/2026 e IMPLEMENTADA
+no sprint 4**: `context_too_long` entrou na taxonomia, com o classificador
+`ehContextoEstourado` e fiação nos dois adapters. O cenário F2 deste gate é a
+prova dela funcionando.
 
-☠️ **A B421 tirou a pergunta do hipotético.** *"Schema is too complex."* é um 400
-**permanente**: aquele payload não vai caber em tentativa nenhuma, com provedor
-nenhum, nunca. E ele sai do adapter como `unavailable`, com a mensagem
-`Anthropic HTTP 400.` — indistinguível de um 500.
+☠️ **O que a B421 mostra é outra coisa, e mais estreita: o classificador casa
+FRASE, não CONCEITO.** Os quatro padrões de `ehContextoEstourado` falam de
+comprimento de contexto — `prompt is too long`, `input token count … exceeds`,
+`context length|window`. Medido em 24/08/2026, executando a função:
+
+    ehContextoEstourado("Schema is too complex.")                    → false
+    ehContextoEstourado("prompt is too long: 250000 tokens > …")     → true
+    ehContextoEstourado("The input token count (1048577) exceeds …") → true
+
+*"Schema is too complex."* é tão **permanente** quanto o contexto estourado — o
+payload não vai caber em tentativa nenhuma, com provedor nenhum, nunca — mas cai
+no ramo genérico e sai do adapter como `unavailable`, com a mensagem
+`Anthropic HTTP 400.`, indistinguível de um 500.
 
 **O que custa hoje** (a D128 v1 não tem queda automática): a pessoa vê *"não
 consegui falar com o assistente"*, tenta de novo, e falha idêntico — para sempre,
@@ -48,11 +59,17 @@ sem nada no produto dizendo que insistir não adianta.
 Duas falhas pagas onde deveria haver um erro honesto e imediato — que é,
 literalmente, o cenário que a `P6` escreveu quando ninguém tinha visto acontecer.
 
-⚠️ **Não corrigido neste sprint, e de propósito.** A `P6` é decisão do dono
-(muda o vocabulário do port, que a D128 vai consumir), e o sprint 8 não é o lugar
-de decidir por ele. O caso de caracterização está no arquivo de falhas, marcado,
-com instrução escrita de **o que trocar quando a P6 for resolvida** — ele vai
-ficar vermelho, e é para ficar.
+⚠️ **Não corrigido neste sprint, e de propósito.** É decisão do dono — muda o
+vocabulário do port, que a D128 vai consumir —, e o sprint 8 não é o lugar de
+decidir por ele. O caso de caracterização está marcado no arquivo de falhas, com
+instrução escrita do que trocar: ele vai ficar vermelho, e é para ficar.
+
+🙋 **A pergunta que sobra para o dono, e ela é NOVA — não estava na `P6`**: a
+taxonomia deve ganhar mais um código por frase (`payload_impossivel`), ou o ramo
+genérico do 400 deve **inverter o default** — permanente até prova em contrário,
+já que `400` quer dizer *"seu pedido está errado"* e não *"eu caí"*? A segunda
+opção fecha a classe inteira em vez de perseguir frase por frase; a primeira é
+menor e não mexe no que já funciona.
 
 ## 🟡 F7 — o log do fail-open não dizia nada (B422)
 

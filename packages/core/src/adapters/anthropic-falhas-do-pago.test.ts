@@ -9,13 +9,18 @@ import { AnthropicAssistantAdapter } from "./anthropic-assistant";
  * ═══════════════════════════════════════════════════════════════════════════
  * ☠️ ESTE ARQUIVO CONTÉM UM CASO DE CARACTERIZAÇÃO, E ELE ESTÁ MARCADO.
  *
- * O caso do "Schema is too complex" **descreve o que o código faz hoje**, e o
- * que ele faz hoje é o que a `P6` já apontava como problema. Ele NÃO é uma
- * aprovação do comportamento: está aqui para que a próxima pessoa veja o
- * defeito com um número ao lado em vez de redescobri-lo com a fatura.
+ * O caso do "Schema is too complex" **descreve o que o código faz hoje**. Ele
+ * NÃO é uma aprovação do comportamento: está aqui para que a próxima pessoa veja
+ * o defeito com um número ao lado em vez de redescobri-lo com a fatura.
  *
- * ⚠️ Quem consertar a `P6` vai deixar este caso vermelho — e **é para deixar**.
- * O comentário dele diz o que escrever no lugar.
+ * ⛔ **E ELE NÃO É A `P6`.** A `P6` está RESOLVIDA (dono, 20/08/2026) e
+ * IMPLEMENTADA no sprint 4 — o caso do contexto estourado, logo acima, é a prova
+ * dela funcionando. O que este arquivo mostra é que o conserto dela casa uma
+ * FRASE e não uma CLASSE: um segundo 400 permanente, de forma diferente, cai no
+ * ramo genérico.
+ *
+ * ⚠️ Quem decidir isso vai deixar este caso vermelho — e **é para deixar**. O
+ * comentário dele diz o que escrever no lugar.
  */
 
 const TOOLS = [...READ_TOOLS];
@@ -53,7 +58,7 @@ describe("falhas do provedor pago", () => {
     expect(erro.reason).toBe("rate_limited");
   });
 
-  it("400 de contexto estourado tem classe PRÓPRIA (a metade da P6 que já foi feita)", async () => {
+  it("400 de contexto estourado tem classe PRÓPRIA — a P6, resolvida no sprint 4", async () => {
     const erro = await erroDe(
       comResposta(
         {
@@ -70,17 +75,27 @@ describe("falhas do provedor pago", () => {
   });
 
   /**
-   * ☠️ CARACTERIZAÇÃO — A SEGUNDA OCORRÊNCIA DA `P6`, E ESTA ACONTECEU DE VERDADE.
+   * ☠️ CARACTERIZAÇÃO — O CONSERTO DA `P6` COBRE UMA FRASE, NÃO UMA CLASSE.
    *
-   * A `P6` pergunta, desde 20/08/2026, se o port precisa distinguir "o provedor
-   * caiu" de "este payload é impossível". Ela nasceu do contexto estourado, que
-   * é hipotético em produção — e por isso ficou aberta com impacto "alto, mas
-   * ninguém consome esse código ainda".
+   * ⚠️ **A `P6` está RESOLVIDA e IMPLEMENTADA**, não aberta: o dono decidiu em
+   * 20/08/2026 e o sprint 4 entregou `context_too_long` na taxonomia, com o
+   * `ehContextoEstourado` e fiação nos dois adapters. O caso acima prova isso.
    *
-   * ⚠️ **A B421 tirou a pergunta do hipotético.** *"Schema is too complex."* é um
-   * 400 **permanente**: o payload não vai caber em tentativa nenhuma, com
-   * provedor nenhum, nunca. E ele sai daqui como `unavailable`, que significa
-   * "tente de novo".
+   * ☠️ **Mas o classificador casa FRASE, não CONCEITO.** Os quatro padrões dele
+   * falam de comprimento de contexto (`prompt is too long`, `input token count …
+   * exceeds`, `context length|window`). Medido em 24/08/2026:
+   * `ehContextoEstourado("Schema is too complex.")` devolve **`false`**.
+   *
+   * ⚠️ **Então a B421 não reabre a P6 — ela mostra que a resposta dela foi
+   * ESTREITA.** O 400 de schema é tão **permanente** quanto o de contexto (o
+   * payload não vai caber em tentativa nenhuma, com provedor nenhum, nunca), mas
+   * cai no ramo genérico e sai daqui como `unavailable`, que significa "tente de
+   * novo".
+   *
+   * ⚠️ **A pergunta nova, que é do dono e não estava na P6**: a taxonomia deve
+   * ganhar mais um código por frase (`payload_impossivel`), ou o ramo genérico do
+   * 400 deve inverter o default — permanente até prova em contrário, já que 400
+   * quer dizer "seu pedido está errado" e não "eu caí"?
    *
    * ⛔ **O que isso custa HOJE**: a pessoa vê "não consegui falar com o
    * assistente", tenta de novo, e falha idêntico — para sempre, sem nada no
@@ -91,12 +106,11 @@ describe("falhas do provedor pago", () => {
    * impossível**. Duas falhas pagas onde deveria haver um erro honesto e
    * imediato — que é, literalmente, o cenário que a `P6` escreveu.
    *
-   * ✅ **QUANDO A P6 FOR RESOLVIDA, ESTE CASO FICA VERMELHO, E É PARA FICAR.**
-   * Troque o `unavailable` esperado pela classe nova (algo como
-   * `payload_impossivel`) e apague este bloco — o defeito que ele descreve
-   * deixou de existir.
+   * ✅ **QUANDO ISSO FOR DECIDIDO, ESTE CASO FICA VERMELHO, E É PARA FICAR.**
+   * Troque o `unavailable` esperado pela classe nova e apague este bloco — o
+   * defeito que ele descreve deixou de existir.
    */
-  it("🔴 CARACTERIZAÇÃO (P6): 400 PERMANENTE de schema sai como `unavailable` — 'tente de novo'", async () => {
+  it("🔴 CARACTERIZAÇÃO: 400 PERMANENTE de schema sai como `unavailable` — 'tente de novo'", async () => {
     const erro = await erroDe(
       comResposta(
         {
