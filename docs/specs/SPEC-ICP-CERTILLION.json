@@ -20,7 +20,7 @@
       "O QR de autenticação do médico — é renderizado pelo PSC, não por nós (D53).",
       "Servir o PDF na rota pública de verificação (D55)."
     ],
-    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3: 5 + 8 + 6, sendo o AC-1.3.6 acrescentado em 24/08 para cobrir o `pscLabel`, que o caso_positivo exigia e nenhum criterion cobria). Os sprints 2-5 ainda NÃO estão — serão numerados quando cada prompt for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` ela não é cobertura e conta zero (regra do AGENTS.md).",
+    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3). Os sprints 2-5 ainda NÃO estão — serão numerados quando cada prompt for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` ela não é cobertura e conta zero. ✅ TRÊS deles levam o sufixo `:manual` (AC-1.2.1, AC-1.2.2 e AC-1.2.7): são os que dependem de credencial real e olho humano, e o `spec_audit` os trata como 'prova na avaliação, não no runner' em vez de cobrar teste. 🔴 COLISÃO CONHECIDA, ver B424: a tag NÃO tem namespace de SPEC. `@spec:AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a MESMA string, e os testes da outra vivem no mesmo `packages/core`. Rodar o `spec_audit` desta SPEC contra a árvore inteira reporta criteria daqui como cobertos por testes que provam outra coisa. ⛔ Enquanto isso não for resolvido, confira por ARQUIVO — os testes desta SPEC são: `packages/core/src/adapters/certillion-signature.test.ts`, `packages/core/src/adapters/signature.test.ts`, `apps/web/test/assinatura-sabotagem.test.ts` e `apps/web/test/assinatura-escolha-do-adapter.test.ts`.",
     "auditoria": "`python .claude/spec_audit.py docs/specs/SPEC-ICP-CERTILLION.json --estrutura --root .` — em 24/08/2026 restam DOIS erros conhecidos e deliberados: criteria sem tag nos sprints 2-5, e `page_structure` ausente nas features de frontend (2.2, 2.3, 3.2, 4.3, 5.2). Ambos fecham sprint a sprint, na geração de cada prompt. Não são bug."
   },
   "sequenciamento": {
@@ -531,13 +531,13 @@
             "E se vier status.code 110 (em processamento): tratar como assíncrono, definir o polling e medir quanto demora — o número entra na mesma constante do item 11."
           ],
           "acceptance_criteria": [
-            "Fluxo completo executado contra a API real: PDF de teste sai assinado. ⚠️ NÃO existe homologação na Certillion — toda assinatura é ICP-Brasil real e sai da cota de 200/mês (G3) @spec:AC-1.2.1",
-            "PASSO HUMANO: PDF validado em validar.iti.gov.br ou Adobe Reader, com print anexado ao relatório do gate. O evaluator COBRA esta evidência; não a produz @spec:AC-1.2.2",
+            "Fluxo completo executado contra a API real: PDF de teste sai assinado. ⚠️ NÃO existe homologação na Certillion — toda assinatura é ICP-Brasil real e sai da cota de 200/mês (G3) @spec:AC-1.2.1:manual",
+            "PASSO HUMANO: PDF validado em validar.iti.gov.br ou Adobe Reader, com print anexado ao relatório do gate. O evaluator COBRA esta evidência; não a produz @spec:AC-1.2.2:manual",
             "Testes com fetch falso assertando: URL de cada endpoint, headers, corpo do /signature (standard, policy, pki_name, hashes), o multipart, o par PKCE e o cache do token de sistema @spec:AC-1.2.3",
             "Teste: HTTP 200 com status.code diferente de 140 é tratado como ERRO @spec:AC-1.2.4",
             "Teste: cada status.code do mapa produz o erro de domínio certo, e 711/712/713 produzem `SignatureDocumentRejectedError` — classe PRÓPRIA e distinguível das demais, porque é a única que a 4.3 trata como 'falha daquele documento, segue o lote' @spec:AC-1.2.5",
             "Teste: o JSON bruto do erro é logado sem conteúdo de documento e sem segredo @spec:AC-1.2.6",
-            "`SIGNATURE_TIMEOUT_MS` existe, exportada, com o número MEDIDO e a data no comentário — número não medido é reprovação, não pendência @spec:AC-1.2.7",
+            "`SIGNATURE_TIMEOUT_MS` existe, exportada, com o número MEDIDO e a data no comentário — número não medido é reprovação, não pendência @spec:AC-1.2.7:manual",
             "`pnpm --filter @repo/core test` exit 0 @spec:AC-1.2.8"
           ]
         },
