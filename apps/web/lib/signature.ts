@@ -1,5 +1,9 @@
 import "server-only";
-import type { SignatureCredential, SignatureProfile } from "@repo/contracts";
+import {
+  SignatureCredentialSchema,
+  type SignatureCredential,
+  type SignatureProfile,
+} from "@repo/contracts";
 import type { SignaturePort } from "@repo/core";
 import { CertillionSignatureAdapter, MockSignatureAdapter } from "@repo/core/adapters";
 
@@ -52,6 +56,30 @@ export function buildSignature(): SignaturePort {
 
 /** Durações oferecidas ao médico para a sessão do certificado (1 h, 4 h, 12 h). */
 export { SIGNATURE_SESSION_OPTIONS } from "@repo/contracts";
+
+/**
+ * Lê a credencial gravada em `SignatureSession.credential`, devolvendo `null`
+ * quando ela não serve — em vez de lançar.
+ *
+ * ☠️ POR QUE ISTO NÃO É `parse()`. A forma da credencial MUDOU neste sprint
+ * (a da BRy tinha `uuidCert`/`url`/`token`; a de agora tem `accessToken`), e a
+ * migration que invalida as linhas antigas roda **manualmente em produção**
+ * neste projeto. Existe, portanto, uma janela em que o código novo está no ar
+ * e o banco ainda tem sessão `ATIVA` no formato velho — e ela abre exatamente
+ * quando o médico clica em "assinar".
+ *
+ * Com `parse()` o ZodError subia de um ponto FORA do `try` das actions e
+ * escapava como erro não tratado de server action: o médico via uma falha
+ * genérica, sem saber que bastava reconectar o certificado. Devolvendo `null`,
+ * quem chama responde a frase certa.
+ *
+ * ⚠️ Vale para qualquer divergência futura de formato, não só para a da BRy —
+ * é por isso que o retorno é `null` e não uma checagem do campo `uuidCert`.
+ */
+export function lerCredencialDaSessao(bruto: unknown): SignatureCredential | null {
+  const lido = SignatureCredentialSchema.safeParse(bruto);
+  return lido.success ? lido.data : null;
+}
 
 /**
  * Encadeia os três passos de assinatura de UM documento.

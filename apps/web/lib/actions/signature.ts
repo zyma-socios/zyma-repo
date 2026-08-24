@@ -6,12 +6,10 @@ import { prisma, withTenant } from "@repo/db";
 import {
   DEFAULT_TEMPLATES,
   SIGNATURE_PROFILE_BY_KIND,
-  SignatureCredentialSchema,
   SignDocumentSchema,
   SignProntuarioSchema,
   StartSignatureAuthSchema,
   can,
-  type SignatureCredential,
   type StructuredProntuario,
   type TemplateSection,
 } from "@repo/contracts";
@@ -29,7 +27,7 @@ import {
   readEntry,
 } from "@/lib/clinical-access";
 import { buildStorage } from "@/lib/scribe-services";
-import { assinarPdf, buildSignature } from "@/lib/signature";
+import { assinarPdf, buildSignature, lerCredencialDaSessao } from "@/lib/signature";
 import { safeInternalPath } from "@/lib/redirect";
 import { renderProntuarioPdf } from "@/lib/pdf";
 
@@ -264,9 +262,12 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
   if (!session?.credential) {
     return { ok: false, error: "Conecte seu certificado digital antes de assinar." };
   }
-  const credential: SignatureCredential = SignatureCredentialSchema.parse(
-    session.credential,
-  );
+  const credential = lerCredencialDaSessao(session.credential);
+  if (!credential) {
+    /* Formato antigo (ou corrompido). Acontece na janela entre o deploy e a
+       migration, que aqui é manual — ver `lerCredencialDaSessao`. */
+    return { ok: false, error: "Reconecte seu certificado digital para assinar." };
+  }
 
   /*
    * O nome do médico deixou de ser lido aqui: ele ia para o `visual` do
@@ -383,9 +384,12 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
   if (!session?.credential) {
     return { ok: false, error: "Conecte seu certificado digital antes de assinar." };
   }
-  const credential: SignatureCredential = SignatureCredentialSchema.parse(
-    session.credential,
-  );
+  const credential = lerCredencialDaSessao(session.credential);
+  if (!credential) {
+    /* Formato antigo (ou corrompido). Acontece na janela entre o deploy e a
+       migration, que aqui é manual — ver `lerCredencialDaSessao`. */
+    return { ok: false, error: "Reconecte seu certificado digital para assinar." };
+  }
 
   try {
     const storage = buildStorage();
