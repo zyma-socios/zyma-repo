@@ -103,8 +103,8 @@ afterEach(() => {
   _resetCacheDoTeto();
 });
 
-describe("1º — ASSISTANT_DISABLED vence tudo @spec:AC-8.2.4", () => {
-  it("🔴 com teto TAMBÉM cruzado, a razão devolvida é `disabled`", async () => {
+describe("1º — ASSISTANT_DISABLED vence tudo", () => {
+  it("🔴 com teto TAMBÉM cruzado, a razão devolvida é `disabled` @spec:AC-8.2.4", async () => {
     vi.stubEnv("ASSISTANT_DISABLED", "1");
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
     h.gastoMicros = GASTO_ACIMA;
@@ -122,7 +122,7 @@ describe("1º — ASSISTANT_DISABLED vence tudo @spec:AC-8.2.4", () => {
    * agregação paga no Neon. O contador é o que enxerga isso; o corpo do erro,
    * não.
    */
-  it("☠️ e nem consulta o banco — a precedência é sobre a LEITURA, não só sobre o texto", async () => {
+  it("☠️ e nem consulta o banco — a precedência é sobre a LEITURA, não só sobre o texto @spec:AC-8.2.4", async () => {
     vi.stubEnv("ASSISTANT_DISABLED", "1");
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
     h.gastoMicros = GASTO_ACIMA;
@@ -132,13 +132,13 @@ describe("1º — ASSISTANT_DISABLED vence tudo @spec:AC-8.2.4", () => {
     expect(h.idasAoBanco).toBe(0);
   });
 
-  it("🔴 esconde o FAB mesmo com ASSISTANT_FAB=1", () => {
+  it("🔴 esconde o FAB mesmo com ASSISTANT_FAB=1 @spec:AC-8.2.4", () => {
     expect(deveMostrarAssistente({ ASSISTANT_DISABLED: "1", ASSISTANT_FAB: "1" })).toBe(false);
     // Controle: sem o kill-switch, a mesma env mostra.
     expect(deveMostrarAssistente({ ASSISTANT_FAB: "1" })).toBe(true);
   });
 
-  it("🔴 e nenhum adapter é instanciado, nem com ASSISTANT_ADAPTER=anthropic", async () => {
+  it("🔴 e nenhum adapter é instanciado, nem com ASSISTANT_ADAPTER=anthropic @spec:AC-8.2.4", async () => {
     vi.stubEnv("ASSISTANT_DISABLED", "1");
     vi.stubEnv("ASSISTANT_ADAPTER", "anthropic");
 
@@ -148,8 +148,8 @@ describe("1º — ASSISTANT_DISABLED vence tudo @spec:AC-8.2.4", () => {
   });
 });
 
-describe("2º — o teto vence tudo abaixo dele @spec:AC-8.2.4", () => {
-  it("teto cruzado recusa a rota", async () => {
+describe("2º — o teto vence tudo abaixo dele", () => {
+  it("teto cruzado recusa a rota @spec:AC-8.2.4", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
     h.gastoMicros = GASTO_ACIMA;
 
@@ -171,12 +171,12 @@ describe("2º — o teto vence tudo abaixo dele @spec:AC-8.2.4", () => {
    * ⚠️ Este caso existe para que quem "uniformizar" as duas envs um dia leia o
    * porquê antes, em vez de descobrir pelo suporte.
    */
-  it("☠️ teto cruzado NÃO esconde o FAB — limite explicado, não sumiço", () => {
+  it("☠️ teto cruzado NÃO esconde o FAB — limite explicado, não sumiço @spec:AC-8.2.4", () => {
     expect(deveMostrarAssistente({ ASSISTANT_FAB: "1" })).toBe(true);
   });
 });
 
-describe("3º — ASSISTANT_FAB não decide nada na rota @spec:AC-8.2.4", () => {
+describe("3º — ASSISTANT_FAB não decide nada na rota", () => {
   /**
    * ⛔ A `ASSISTANT_FAB` NÃO É FRONTEIRA DE SEGURANÇA, e esta é a asserção que
    * diz isso por extenso. A rota não a consulta: uma clínica sem o FAB que
@@ -185,7 +185,7 @@ describe("3º — ASSISTANT_FAB não decide nada na rota @spec:AC-8.2.4", () => 
    * ⚠️ Ler isto como defeito é o engano a evitar — quem precisa barrar de
    * verdade usa a `ASSISTANT_DISABLED` (todo mundo) ou a franquia da D112.
    */
-  it("⛔ FAB desligado NÃO barra a rota — rollout de UI não é autorização", async () => {
+  it("⛔ FAB desligado NÃO barra a rota — rollout de UI não é autorização @spec:AC-8.2.4", async () => {
     vi.stubEnv("ASSISTANT_FAB", undefined);
     expect(deveMostrarAssistente({})).toBe(false);
 
@@ -196,12 +196,12 @@ describe("3º — ASSISTANT_FAB não decide nada na rota @spec:AC-8.2.4", () => 
   });
 });
 
-describe("4º — ASSISTANT_ADAPTER é a última consultada @spec:AC-8.2.4", () => {
+describe("4º — ASSISTANT_ADAPTER é a última consultada", () => {
   /**
    * A cabeça da fila (D128) só importa depois de a requisição estar autorizada.
    * Com o teto cruzado, o valor da env é irrelevante: nada se instancia.
    */
-  it("com o teto cruzado, a escolha de provedor nem chega a ser feita", async () => {
+  it("com o teto cruzado, a escolha de provedor nem chega a ser feita @spec:AC-8.2.4", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
     vi.stubEnv("ASSISTANT_ADAPTER", "anthropic");
     h.gastoMicros = GASTO_ACIMA;

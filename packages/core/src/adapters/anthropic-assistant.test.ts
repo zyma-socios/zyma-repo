@@ -178,7 +178,9 @@ describe("payload da Anthropic", () => {
     });
 
     expect(tokens).toBe(10_771);
-    expect(String(fetchSpy.mock.calls[0]![0])).toContain("/count_tokens");
+    expect(String((fetchSpy.mock.calls as unknown as unknown[][])[0]![0])).toContain(
+      "/count_tokens",
+    );
 
     const body = corpo(fetchSpy);
     // O mesmo prefixo da chamada paga: blocos de system com cache_control no

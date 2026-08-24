@@ -82,7 +82,7 @@ const pausaMs = Number(valor("pausa") ?? 1200);
 
 const host = (process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? "")
   .replace(/^.*@/, "")
-  .replace(/[.\/].*$/, "");
+  .replace(/[./].*$/, "");
 const hostNomeado = valor("aplicar-em");
 if (!hostNomeado) {
   abortar(
@@ -307,7 +307,7 @@ try {
           mensagensOk += 1;
           marcas.push(verde(`m${m + 1}✓`));
         }
-      } catch (e) {
+      } catch {
         falhas += 1;
         marcas.push(vermelho(`m${m + 1}✗`));
         historico.push({ role: "assistant", content: "" });

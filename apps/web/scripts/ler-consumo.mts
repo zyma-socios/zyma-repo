@@ -55,7 +55,20 @@ if (!papel?.bypassa) {
   );
   process.exit(1);
 }
-console.log(`\n  papel: ${papel.usuario} (BYPASSRLS) — a leitura enxerga todas as clínicas.`);
+/*
+ * ⚠️ O HOST VAI IMPRESSO, e não é decoração. Esta leitura enxerga o consumo de
+ * TODAS as clínicas, e o `.env` do `packages/db` tem o bloco de produção
+ * comentado logo abaixo do de dev — as duas saídas são idênticas na tela. Sem o
+ * host, quem lesse um número não saberia de qual base ele veio.
+ *
+ * ⛔ Não há fusível de `--aplicar-em` aqui como no `canarias-de-voz.mts` porque
+ * este script só LÊ e não gasta. O que ele precisa impedir é conclusão sobre a
+ * base errada, e para isso o nome na tela basta.
+ */
+const host = (url.replace(/^.*@/, "").replace(/[./].*$/, "")) || "?";
+console.log(
+  `\n  papel: ${papel.usuario} (BYPASSRLS) · banco ${host} — a leitura enxerga todas as clínicas.`,
+);
 
 const args = process.argv.slice(2);
 const valor = (n: string) => {

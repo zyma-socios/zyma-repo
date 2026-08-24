@@ -147,8 +147,8 @@ afterEach(() => {
   _resetCacheDoTeto();
 });
 
-describe("teto abaixo do gasto: a rota recusa sem instanciar nada @spec:AC-8.2.1", () => {
-  it("🔴 503 com o código de teto, e ZERO adapters instanciados", async () => {
+describe("teto abaixo do gasto: a rota recusa sem instanciar nada", () => {
+  it("🔴 503 com o código de teto, e ZERO adapters instanciados @spec:AC-8.2.1", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
     h.gastoMicros = 1_500_000; // R$ 1,50 gastos contra R$ 1,00 de teto.
 
@@ -165,7 +165,7 @@ describe("teto abaixo do gasto: a rota recusa sem instanciar nada @spec:AC-8.2.1
    * por acidente que existe. Com teto folgado o teto NÃO recusa, e a requisição
    * chega ao gate seguinte (a sessão, que aqui devolve 401 de propósito).
    */
-  it("☠️ com teto folgado a porta NÃO recusa — a prova de que o 503 vem do teto", async () => {
+  it("☠️ com teto folgado a porta NÃO recusa — a prova de que o 503 vem do teto @spec:AC-8.2.1", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_ALTO);
     h.gastoMicros = 1_500_000;
 
@@ -182,7 +182,7 @@ describe("teto abaixo do gasto: a rota recusa sem instanciar nada @spec:AC-8.2.1
    * também — e passaria neste caso pelo motivo errado. Por isso o par: um
    * gasto ENTRE os dois números só cai do lado certo se a conversão existir.
    */
-  it("🔴 gasto de 999.999 micros NÃO cruza um teto de 100 centavos (= 1.000.000)", async () => {
+  it("🔴 gasto de 999.999 micros NÃO cruza um teto de 100 centavos (= 1.000.000) @spec:AC-8.2.1", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
     h.gastoMicros = 999_999;
 
@@ -212,7 +212,7 @@ describe("teto abaixo do gasto: a rota recusa sem instanciar nada @spec:AC-8.2.1
   });
 });
 
-describe("a soma do teto é cacheada por 60s @spec:AC-8.2.2", () => {
+describe("a soma do teto é cacheada por 60s", () => {
   /**
    * 🔴 O CRITÉRIO, LITERAL: 10 requisições seguidas, UMA ida ao banco.
    *
@@ -221,7 +221,7 @@ describe("a soma do teto é cacheada por 60s @spec:AC-8.2.2", () => {
    * cada usuário de cada clínica vira uma agregação no Neon, que cobra hora de
    * compute acordado (o RUNBOOK do WhatsApp já registrou essa conta).
    */
-  it("🔴 dez requisições seguidas, UMA consulta", async () => {
+  it("🔴 dez requisições seguidas, UMA consulta @spec:AC-8.2.2", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
     h.gastoMicros = 1_500_000;
 
@@ -239,7 +239,7 @@ describe("a soma do teto é cacheada por 60s @spec:AC-8.2.2", () => {
    * exercitada por VALOR, não por espera. `sleep` aqui traria um limiar que a
    * máquina não respeita, que é exatamente o modo de falha do `AC-7.1.7`.
    */
-  it("🔴 em 59.999ms ainda é cache; em 60.000ms relê — o limite é inclusivo", async () => {
+  it("🔴 em 59.999ms ainda é cache; em 60.000ms relê — o limite é inclusivo @spec:AC-8.2.2", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_ALTO);
     h.gastoMicros = 1_000;
     const t0 = 1_700_000_000_000;
@@ -259,7 +259,7 @@ describe("a soma do teto é cacheada por 60s @spec:AC-8.2.2", () => {
    * com o gasto do mês anterior — e o assistente nasceria desligado em todo dia
    * 1º, para todo mundo.
    */
-  it("☠️ a virada do mês não reusa a memória do mês anterior", async () => {
+  it("☠️ a virada do mês não reusa a memória do mês anterior @spec:AC-8.2.2", async () => {
     vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_ALTO);
     h.gastoMicros = 1_000;
     const t0 = 1_700_000_000_000;

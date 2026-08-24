@@ -124,13 +124,13 @@ beforeEach(() => {
 const abrir = async (qs: Record<string, string> = {}) =>
   render(await IaPage({ searchParams: Promise.resolve(qs) }));
 
-describe("o painel de IA mostra o CRUZAMENTO do teto @spec:AC-8.2.3", () => {
+describe("o painel de IA mostra o CRUZAMENTO do teto", () => {
   /**
    * 🔴 A TRAVA DO DEFEITO. Com o ramo `cruzado` removido, a tela volta a dizer
    * "o assistente para em 100%" a 103% — e este caso fica vermelho nas duas
    * asserções.
    */
-  it("🔴 teto cruzado no mês corrente: diz que o assistente ESTÁ parado, e não que vai parar", async () => {
+  it("🔴 teto cruzado no mês corrente: diz que o assistente ESTÁ parado, e não que vai parar @spec:AC-8.2.3", async () => {
     h.custoMicros = Math.round(TETO_MICROS * 1.03);
     const { container } = await abrir();
 
@@ -141,7 +141,7 @@ describe("o painel de IA mostra o CRUZAMENTO do teto @spec:AC-8.2.3", () => {
     expect(texto).not.toContain("para em 100%");
   });
 
-  it("🔴 e o cruzamento ganha um bloco próprio, acima dos números", async () => {
+  it("🔴 e o cruzamento ganha um bloco próprio, acima dos números @spec:AC-8.2.3", async () => {
     h.custoMicros = Math.round(TETO_MICROS * 1.03);
     await abrir();
 
@@ -158,7 +158,7 @@ describe("o painel de IA mostra o CRUZAMENTO do teto @spec:AC-8.2.3", () => {
    * presente-sobre-o-passado — o mesmo erro com o sinal virado. Num mês que já
    * fechou, o cruzamento é história e a frase tem de estar no passado.
    */
-  it("🔴 teto cruzado num mês PASSADO é história — não afirma que o produto está fora do ar", async () => {
+  it("🔴 teto cruzado num mês PASSADO é história — não afirma que o produto está fora do ar @spec:AC-8.2.3", async () => {
     h.periodo = MES_PASSADO;
     h.custoMicros = Math.round(TETO_MICROS * 1.03);
     const { container } = await abrir();
@@ -170,7 +170,7 @@ describe("o painel de IA mostra o CRUZAMENTO do teto @spec:AC-8.2.3", () => {
     expect(screen.queryByRole("heading", { name: /o assistente está parado/i })).toBeNull();
   });
 
-  it("acima de 95% e ainda ABAIXO do teto: aí sim a frase é no futuro", async () => {
+  it("acima de 95% e ainda ABAIXO do teto: aí sim a frase é no futuro @spec:AC-8.2.3", async () => {
     h.custoMicros = Math.round(TETO_MICROS * 0.96);
     const { container } = await abrir();
 
@@ -180,7 +180,7 @@ describe("o painel de IA mostra o CRUZAMENTO do teto @spec:AC-8.2.3", () => {
     expect(screen.queryByRole("heading", { name: /o assistente está parado/i })).toBeNull();
   });
 
-  it("consumo normal não avisa nada — nem no futuro nem no passado", async () => {
+  it("consumo normal não avisa nada — nem no futuro nem no passado @spec:AC-8.2.3", async () => {
     h.custoMicros = Math.round(TETO_MICROS * 0.62);
     const { container } = await abrir();
 
@@ -194,7 +194,7 @@ describe("o painel de IA mostra o CRUZAMENTO do teto @spec:AC-8.2.3", () => {
    * ⚠️ SEM TETO NÃO HÁ CRUZAMENTO, e não há erro (D113/B417). Com a env ausente
    * a tela diz o que isso IMPLICA — não que alguém errou.
    */
-  it("sem teto configurado não existe estado de cruzamento", async () => {
+  it("sem teto configurado não existe estado de cruzamento @spec:AC-8.2.3", async () => {
     delete process.env.ASSISTANT_MONTHLY_BUDGET_CENTS;
     h.custoMicros = TETO_MICROS * 5;
     const { container } = await abrir();

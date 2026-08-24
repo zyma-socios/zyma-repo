@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { READ_TOOLS, WRITE_TOOL_DEFINITIONS } from "@repo/contracts";
+import { READ_TOOLS, SupportCategorySchema, WRITE_TOOL_DEFINITIONS } from "@repo/contracts";
 import { toAnthropicTool } from "./anthropic-assistant";
+import { validateToolCall } from "../assistant/tool-call";
 
 /**
  * O TETO DE COMPLEXIDADE DE SCHEMA DA ANTHROPIC — D157 / B421.
@@ -67,6 +68,18 @@ const TODAS = [...READ_TOOLS, ...WRITE_TOOL_DEFINITIONS];
  */
 const ESTRITOS_QUE_COUBERAM = 14;
 
+/**
+ * Um argumento VALIDO para `abrir_chamado_de_suporte`, tirado do schema real.
+ *
+ * ⚠️ O `corpo` tem 10+ caracteres de proposito: e o minimo do schema (D143), e
+ * um fixture com 3 passaria a impressao de que a regra e outra.
+ */
+const ABRIR_CHAMADO_VALIDO = {
+  categoria: SupportCategorySchema.options[0]!,
+  assunto: "A agenda nao abre no celular",
+  corpo: "Desde ontem a agenda nao carrega no celular da recepcao.",
+};
+
 describe("D157 — strict só nas ferramentas de leitura", () => {
   it("🔴 toda ferramenta de LEITURA vai com strict @spec:AC-1.3.2", () => {
     for (const t of READ_TOOLS) {
@@ -85,7 +98,7 @@ describe("D157 — strict só nas ferramentas de leitura", () => {
    */
   it("🔴 nenhuma ferramenta de ESCRITA leva a chave `strict` @spec:AC-1.3.2", () => {
     for (const t of WRITE_TOOL_DEFINITIONS) {
-      const a = toAnthropicTool(t) as Record<string, unknown>;
+      const a = toAnthropicTool(t) as unknown as Record<string, unknown>;
       expect(Object.keys(a), `${t.name} não deveria declarar strict`).not.toContain("strict");
     }
   });
@@ -119,5 +132,60 @@ describe("D157 — strict só nas ferramentas de leitura", () => {
     expect(READ_TOOLS.length).toBeGreaterThan(0);
     expect(WRITE_TOOL_DEFINITIONS.length).toBeGreaterThan(0);
     expect(TODAS.length).toBe(READ_TOOLS.length + WRITE_TOOL_DEFINITIONS.length);
+  });
+});
+
+/**
+ * ☠️ A COMPENSACAO DA D157, EXERCITADA — nao afirmada.
+ *
+ * A decisao de tirar `strict` das ferramentas de escrita se apoia numa frase:
+ * *"o argumento e REVALIDADO contra o Zod do catalogo em `validateToolCall`"*.
+ * Frase de docblock e afirmacao sobre comportamento, e esta base ja pagou
+ * quatro vezes por tratar comentario como prova.
+ *
+ * Se esta suposicao for falsa, a D157 esta errada e o modelo passa a poder
+ * mandar argumento arbitrario para uma ferramenta de ESCRITA. Entao ela e
+ * exercitada aqui, contra as ferramentas reais.
+ */
+describe("D157 — o que substitui o strict nas de escrita", () => {
+  it("🔴 argumento fora do schema de ESCRITA vira erro de ferramenta, nao chamada valida", () => {
+    for (const t of WRITE_TOOL_DEFINITIONS) {
+      const chamada = validateToolCall(
+        { id: "toolu_x", name: t.name, args: { campo_que_nao_existe: "🙈" } },
+        [...WRITE_TOOL_DEFINITIONS],
+      );
+      expect(chamada.error, `${t.name} aceitou lixo`).toBeDefined();
+      expect(chamada.error?.code, `${t.name}`).toBe("invalid_args");
+    }
+  });
+
+  /**
+   * ☠️ A GUARDA ANTI-VACUO: se `validateToolCall` recusasse TUDO, o caso acima
+   * passaria sem provar nada. Um argumento VALIDO tem de atravessar.
+   */
+  it("☠️ e argumento valido atravessa — senao o caso acima nao diz nada", () => {
+    const chamada = validateToolCall(
+      { id: "toolu_y", name: "abrir_chamado_de_suporte", args: ABRIR_CHAMADO_VALIDO },
+      [...WRITE_TOOL_DEFINITIONS],
+    );
+    // ⚠️ `null`, não `undefined` — a forma do sucesso vem do `.d.ts` do port,
+    // não da minha suposição sobre ela.
+    expect(chamada.error).toBeNull();
+    expect(chamada.name).toBe("abrir_chamado_de_suporte");
+    expect(chamada.args).toEqual(ABRIR_CHAMADO_VALIDO);
+  });
+
+  /**
+   * ⛔ E a segunda parede, que nao e sobre forma e sim sobre PERMISSAO: a
+   * ferramenta precisa estar na lista OFERECIDA. O payload ja foi filtrado por
+   * `can()` (D102), e aceitar uma que nao foi oferecida seria deixar o modelo
+   * escolher a propria permissao.
+   */
+  it("⛔ ferramenta de escrita NAO oferecida e recusada mesmo existindo no catalogo", () => {
+    const chamada = validateToolCall(
+      { id: "toolu_z", name: "cancelar_consulta", args: {} },
+      [...READ_TOOLS],
+    );
+    expect(chamada.error?.code).toBe("unknown_tool");
   });
 });
