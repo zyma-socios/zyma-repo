@@ -230,9 +230,46 @@ export function toAnthropicTool(tool: ToolDefinition): Anthropic.Messages.Tool {
     input_schema: toStrictJsonSchema(
       z.toJSONSchema(tool.input),
     ) as Anthropic.Messages.Tool.InputSchema,
-    // Garante validação de nome e de entrada no lado do provedor. É o que torna
-    // `nullable` obrigatório no catálogo: `required` precisa listar tudo.
-    strict: true,
+    /*
+     * ☠️ `strict` SÓ NAS DE LEITURA — D157, e a razão foi MEDIDA contra a API,
+     * não deduzida (B421).
+     *
+     * Com `strict: true` em todas as 17 ferramentas do papel ADMIN, a Anthropic
+     * recusa a requisição inteira:
+     *
+     *     HTTP 400 · invalid_request_error · "Schema is too complex."
+     *
+     * Medido em 24/08/2026 contra `claude-haiku-4-5`: 0 ferramentas ✅ · 10 (só
+     * leitura) ✅ · 14 ✅ · **15, 16 e 17 ⛔**. Não é contagem — 15 passam se
+     * forem outras 15. É orçamento de COMPLEXIDADE agregada, e as duas maiores
+     * (`agendar_consulta`, `cadastrar_paciente`) sozinhas já decidem: tirar
+     * qualquer uma das duas faz as outras 16 passarem. ⚠️ E não é limite do
+     * Haiku: o `claude-sonnet-4-5` recusa o mesmo payload.
+     *
+     * ⛔ **O EFEITO EM PRODUÇÃO SERIA TOTAL PARA GESTÃO**: `buildRegistry`
+     * entrega 17 ferramentas a `ADMIN` e a `ADMIN,MEDICO` — toda mensagem
+     * desses dois papéis viraria 400 no modelo pago. `MEDICO` (12) e
+     * `SECRETARIA` (10) passariam. Um rollout por clínica acertaria umas e
+     * quebraria outras conforme o cargo de quem perguntasse.
+     *
+     * ✅ **Por que a escrita pode abrir mão disto, e a leitura não**: ferramenta
+     * de escrita NÃO EXECUTA quando o modelo a chama — ela vira `AssistantProposal`
+     * e espera clique humano (D104) —, e o argumento é REVALIDADO contra o Zod do
+     * catálogo em `validateToolCall` antes de sair do adapter (AC-1.3.4). O
+     * `strict` ali era defesa em profundidade, não a única parede. Nas de leitura
+     * ele fica, porque são elas que rodam sozinhas dentro do laço.
+     *
+     * ⚠️ **O que se perde, escrito para ninguém redescobrir**: sem `strict` o
+     * provedor pode devolver um argumento fora do schema, e a recusa passa a
+     * acontecer do NOSSO lado — vira `erro de ferramenta` para o modelo em vez
+     * de nunca ter sido gerado. Custa uma iteração do laço quando acontece.
+     *
+     * ⚠️ **Gatilho de reabertura**: se o catálogo de leitura crescer, este mesmo
+     * teto volta a morder — agora pelas 10 de leitura. A trava que mede isso é
+     * `anthropic-limite-de-schema.test.ts`, e ela conta o orçamento em vez de
+     * confiar neste comentário.
+     */
+    ...(tool.risco === "leitura" ? { strict: true } : {}),
   };
 }
 
