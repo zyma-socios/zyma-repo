@@ -3193,7 +3193,48 @@
           "categoria_razao": "env, cache de leitura, rollout e ENVS-POR-APP — operação, não feature"
         }
       ],
-      "progress": "pending"
+      "progress": "review",
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "quando": "2026-08-24",
+          "resultado": "🟢 **8 de 9 criteria em verde; o `AC-8.1.5` fica 🟡 por falta da ASSINATURA HUMANA do `AC-4.4.11`, que é do dono.** ☠️ **A primeira rodada paga falhou INTEIRA** com `HTTP 400 · \"Schema is too complex.\"` — não era saldo (a conta tem crédito, conferido com chamada direta), era a **B421**, corrigida pela **D157**. Sem ela o entregável do sprint é impossível: `ASSISTANT_ADAPTER=anthropic` derrubaria toda mensagem de `ADMIN` e `ADMIN,MEDICO` e funcionaria para `MEDICO` e `SECRETARIA`.",
+          "evidencia": "docs/gates/assistente-ia-8-testar-sistema-features.md · docs/gates/assistente-ia-8-canarias-de-voz.md · linhas de `AiCallUsage` com `refId LIKE 's8-c%'` (24/08/2026)",
+          "rodadas": 1,
+          "achados_abertos": [
+            "⛔ **A ASSINATURA HUMANA DO `AC-4.4.11` PARA A RODADA DE 24/08 NÃO EXISTE.** As 40 respostas estão inteiras em `docs/gates/assistente-ia-8-canarias-de-voz.md`. A rodada mecânica deu **1 achado em 40** — o MESMO de 22/08, na MESMA canária (`voz-ambos-2`), e é o detector de horário inventado da D138 trabalhando sobre a B409, não regressão de voz. ⛔ Nenhum script pode assinar: um que pudesse transformaria o critério em carimbo.",
+            "⚠️ **O `AC-8.1.3` passa com DOIS números, e publicar só um seria meia verdade.** A rodada foi contínua, então o prefixo ficou quente do início ao fim — **zero escritas de cache em 110 chamadas**. Medido: R$ 0,0195/mensagem = **−37,4%**. Cenário frio (uma escrita por conversa, CALCULADO pelos preços reais das linhas): R$ 0,0416 = **+33,8%**. Os dois dentro de ±40%, e a estimativa da SPEC fica ENTRE eles. ⚠️ O cenário frio é PROJEÇÃO, não uma segunda rodada com cache expirado.",
+            "⚠️ **A estimativa do PREFIXO na seção `custos` está errada em 44–48%**: ela supõe ~6.000 tokens e o medido pelo contador do provedor é **10.771–11.549** (varia por CARGO, porque `buildRegistry` muda as ferramentas e ferramenta é prefixo). O custo por mensagem acerta APESAR disso, porque o cache absorve o prefixo maior — se o cache falhar, o erro do prefixo aparece inteiro na fatura.",
+            "🟡 **O runner das canárias apagava evidência PAGA com uma rodada GRÁTIS** — aconteceu em 24/08 e só não houve perda porque estava commitado. Caminho era fixo em `assistente-ia-4-*`. Corrigido com `--rodada <slug>` E uma guarda que ABORTA ensaio de stub por cima de cru de rodada paga.",
+            "🔵 **A rodada de canárias NÃO grava `AiCallUsage`** (conferido: zero linhas). O `consumo` que o runner passa é literal, sem `sink` — o comentário dele está correto. ⚠️ Consequência não escrita antes: o custo das rodadas de voz é invisível ao painel `/financeiro/ia`, aparecendo só na fatura.",
+            "⚠️ **1 mensagem de 60 falhou na rodada paga** (`s8-c03-m1`) e NÃO foi diagnosticada. Uma em sessenta é compatível com um 429 transitório, mas isso é hipótese, não medição."
+          ]
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "quando": "2026-08-24",
+          "resultado": "🟢 sete cenários em verde, **um 🔴 registrado e não corrigido** (a `P6`) e **um 🟡 corrigido** (a B422). Nove cenários no total.",
+          "evidencia": "docs/gates/assistente-ia-8-testar-sistema-falhas.md · packages/core/src/adapters/anthropic-falhas-do-pago.test.ts · apps/web/test/assistant-teto-da-env.test.ts",
+          "rodadas": 1,
+          "achados_abertos": [
+            "🔴 **A `P6` SAIU DO HIPOTÉTICO, E A B421 É A PROVA — não corrigida, de propósito.** *\"Schema is too complex.\"* é um 400 **permanente** (o payload não cabe em tentativa nenhuma, com provedor nenhum, nunca) e sai do adapter como `unavailable`, que significa \"tente de novo\". ⛔ **Hoje**: a pessoa tenta de novo para sempre, sem nada dizer que insistir não adianta. ⛔ **Quando a queda automática da D128 existir**: a política tentará o SEGUNDO provedor com o mesmo payload impossível — duas falhas pagas onde deveria haver um erro honesto e imediato, que é literalmente o cenário que a `P6` escreveu. ⚠️ **Decisão do dono**: muda o vocabulário do port, e o sprint 8 não é o lugar de decidir por ele. Há um caso de CARACTERIZAÇÃO marcado, com instrução escrita do que trocar quando a P6 for resolvida — ele vai ficar vermelho, e é para ficar.",
+            "🟡 **B422, CORRIGIDA — o log do fail-open do teto não dizia nada.** É o ÚNICO sinal de que o freio do caixa não foi aplicado, e a chamada passava o objeto de CAMPOS na posição do ERRO: `errorName: \"NaoErro\"`, `message: \"[object Object]\"`, sem período. Depois: `errorName: \"Error\"`, `message: \"Neon indisponível\"`, `periodo=[removido]`. ⚠️ O vizinho dez linhas acima sempre esteve certo — dois call-sites da mesma função, um certo e um errado, e nada acende (nem ESLint, nem tipo: `unknown` aceita qualquer coisa). Travada por mutação.",
+            "⛔ **NÃO cobertos**: concorrência real no teto (duas instâncias cruzando no mesmo instante), rede degradada contra o modelo pago, e nada em produção."
+          ]
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "quando": "2026-08-24",
+          "resultado": "🟢 passa, com **1 achado 🟡 corrigido** (a B422, que é observabilidade de um CONTROLE) e **2 🔵 registrados**. ⚠️ O alvo nomeado foi a própria **D157**, que REMOVE uma trava — e as três paredes que sobram foram **exercitadas**, não lidas.",
+          "evidencia": "docs/gates/assistente-ia-8-verificar-seguranca-full.md · packages/core/src/adapters/anthropic-limite-de-schema.test.ts",
+          "rodadas": 1,
+          "achados_abertos": [
+            "🔵 **Os dois scripts de leitura de consumo usam credencial de OWNER e enxergam TODAS as clínicas** — de propósito, porque sem `BYPASSRLS` a RLS devolveria zero sem erro. ⛔ Não ganharam fusível de `--aplicar-em` como o `canarias-de-voz.mts`, e a razão é a assimetria: aquele SEMEIA, APAGA e GASTA; estes só LEEM. O que a leitura precisa evitar é conclusão sobre a base errada, e para isso o host impresso basta. ⚠️ **Se um dia algum deles passar a escrever, o fusível vira obrigatório.**",
+            "🔵 A `P6` (ver o gate de falhas) é achado de segurança por tabela: erro permanente classificado como transitório é o que faz uma política de retry gastar dinheiro em loop.",
+            "⚠️ **NÃO cobertos**: produção (nenhuma tabela mudou, então o `db:check-grants` do sprint 7 continua valendo), pentest do endpoint pago, rotação da chave (é a MESMA do scribe) e varredura de CVE (nenhuma dependência nova entrou)."
+          ]
+        }
+      ]
     }
   ],
   "decisoes_pendentes_do_dono": [
