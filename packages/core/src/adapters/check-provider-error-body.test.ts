@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -232,26 +232,22 @@ describe("check-provider-error-body — a trava da B373 (B390: por BLOCO, não p
       expect(achados).toEqual([]);
     });
 
-    it("o `bry-signature.ts` está em EXCECOES com o motivo ESCRITO, e a exceção esconde 4 achados REAIS", () => {
+    it("EXCECOES está vazia — a dívida da B374 morreu junto com o arquivo", () => {
       /*
-       * ⚠️ ESTE CASO É A DÍVIDA DA B374 COM NOME. Ele afirma duas coisas que
-       * precisam continuar verdadeiras juntas:
+       * ⚠️ ESTE CASO SUBSTITUI o que guardava a exceção do `bry-signature.ts`.
+       * O antigo afirmava duas coisas juntas: que a exceção existia com motivo
+       * escrito, e que ela escondia 4 achados REAIS — e mandava ficar vermelho
+       * "se o arquivo sair pela SPEC-ICP-CERTILLION". Foi o que aconteceu em
+       * 24/08/2026 (D50, feature 1.1 do sprint 1).
        *
-       *  (1) a exceção existe e diz POR QUE (silêncio vira esquecimento);
-       *  (2) ela esconde detecção REAL, não ausência — se alguém consertar os 4
-       *      sites, ou o arquivo sair pela SPEC-ICP-CERTILLION, este caso fica
-       *      vermelho e MANDA tirar a exceção. É assim que a dívida morre junto
-       *      com o arquivo em vez de sobreviver a ele.
+       * O sucessor guarda o estado saudável: lista vazia E o arquivo ausente.
+       * As duas asserções juntas, porque uma sozinha mente — lista vazia com o
+       * arquivo de volta seria a B373 reaberta sem exceção declarada, e é
+       * exatamente o que a trava não pega sozinha (ela não faz análise de
+       * fluxo; foi o `safeText()` daquele arquivo que a driblou).
        */
-      const motivo = EXCECOES.get("bry-signature.ts");
-      expect(motivo).toBeTruthy();
-      expect(motivo).toMatch(/B374/);
-
-      const achados = varrerFonte(
-        readFileSync(resolve(PASTA_DOS_ADAPTERS, "bry-signature.ts"), "utf8"),
-      );
-      expect(achados).toHaveLength(4);
-      expect(achados.every((a) => a.nome.includes("cause"))).toBe(true);
+      expect([...EXCECOES.keys()]).toEqual([]);
+      expect(existsSync(resolve(PASTA_DOS_ADAPTERS, "bry-signature.ts"))).toBe(false);
     });
   });
 });

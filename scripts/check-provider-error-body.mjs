@@ -134,15 +134,14 @@ export const PADROES = [
  * uma dívida com nome, impressa a cada execução.
  */
 export const EXCECOES = new Map([
-  [
-    "bry-signature.ts",
-    "B374 — 4 sites passam 500 chars do corpo no `cause`. NÃO se conserta aqui: " +
-      "o arquivo INTEIRO sai pela SPEC-ICP-CERTILLION (D50, feature 1.1), que " +
-      "troca o fornecedor de BRy para Certillion. Consertar o `cause` de um " +
-      "adapter que vai deixar de existir é trabalho jogado fora; arrancá-lo " +
-      "solto deixa o produto só com o MockSignatureAdapter, que tem tarja de " +
-      "'sem validade jurídica'. A exceção MORRE junto com o arquivo.",
-  ],
+  /* VAZIA — e este é o estado saudável.
+     A única entrada que existiu (`bry-signature.ts`, B373/B374: 4 sites
+     passando 500 chars do corpo do provedor no `cause`) saiu em 24/08/2026,
+     junto com o arquivo, no sprint 1 da SPEC-ICP-CERTILLION. Ela dizia
+     "a exceção MORRE junto com o arquivo", e foi o que aconteceu: o defeito
+     não foi consertado aqui, o adapter deixou de existir (D50).
+     ⚠️ Não confundir com "a trava melhorou" — os furos declarados no topo
+     continuam todos de pé, inclusive a indireção que escondeu aquele caso. */
 ]);
 
 /**

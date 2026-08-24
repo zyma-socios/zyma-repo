@@ -575,7 +575,7 @@ model SignatureSession {
   id         String    @id @default(cuid())
   tenantId   String // → organization.id (RLS)
   userId     String // → user.id (médico)
-  provider   String // PscProvider (BIRDID | VIDAAS | ...)
+  provider   String // identificador do PSC (VIDAAS | SAFEID | ...) — lista ABERTA, vem de /psc-info
   status     String    @default("PENDENTE") // PENDENTE | ATIVA | EXPIRADA
   state      String? // anti-CSRF do fluxo de autorização
   /// Path interno de retorno pós-callback (query `from` validada).

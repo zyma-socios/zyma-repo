@@ -1,45 +1,97 @@
 import "server-only";
+import type { SignatureCredential, SignatureProfile } from "@repo/contracts";
 import type { SignaturePort } from "@repo/core";
-import { BrySignatureAdapter, MockSignatureAdapter } from "@repo/core/adapters";
+import { CertillionSignatureAdapter, MockSignatureAdapter } from "@repo/core/adapters";
 
 /**
- * Composição do SignaturePort (Épico 5, padrão de scribe-services.ts):
- * SIGNATURE_ADAPTER=bry usa a Integra BRy (exige BRY_CLIENT_ID/SECRET;
- * BRY_ENV=hom|prod); qualquer outro valor (ou ausência) usa o mock — que
- * assina com tarja "SEM VALIDADE" e mantém o fluxo 100% funcional em dev.
- * Produção com adapter=bry sem credenciais é ERRO, nunca fallback silencioso.
+ * Composição do SignaturePort (padrão de scribe-services.ts):
+ * SIGNATURE_ADAPTER=certillion usa a API Certillion (exige CERTILLION_CLIENT_ID
+ * e CERTILLION_CLIENT_SECRET; CERTILLION_ENV=test|production);
+ * SIGNATURE_ADAPTER=mock assina com tarja "SEM VALIDADE" e mantém o fluxo
+ * 100% funcional em dev.
+ *
+ * 🔴 Produção sem adapter EXPLÍCITO é ERRO, nunca fallback silencioso — cair
+ * no mock em produção significaria emitir receita com tarja de teste, e o
+ * médico só descobriria na farmácia.
  */
 
 const isProd = process.env.NODE_ENV === "production";
 
 export const signatureProviders = {
-  bry:
-    process.env.SIGNATURE_ADAPTER === "bry" &&
-    !!process.env.BRY_CLIENT_ID &&
-    !!process.env.BRY_CLIENT_SECRET,
+  certillion:
+    process.env.SIGNATURE_ADAPTER === "certillion" &&
+    !!process.env.CERTILLION_CLIENT_ID &&
+    !!process.env.CERTILLION_CLIENT_SECRET,
 };
 
 export function buildSignature(): SignaturePort {
-  if (process.env.SIGNATURE_ADAPTER === "bry") {
-    if (!process.env.BRY_CLIENT_ID || !process.env.BRY_CLIENT_SECRET) {
+  if (process.env.SIGNATURE_ADAPTER === "certillion") {
+    if (!process.env.CERTILLION_CLIENT_ID || !process.env.CERTILLION_CLIENT_SECRET) {
       throw new Error(
-        "SIGNATURE_ADAPTER=bry sem BRY_CLIENT_ID/BRY_CLIENT_SECRET configurados.",
+        "SIGNATURE_ADAPTER=certillion sem CERTILLION_CLIENT_ID/CERTILLION_CLIENT_SECRET configurados.",
       );
     }
-    return new BrySignatureAdapter({
-      clientId: process.env.BRY_CLIENT_ID,
-      clientSecret: process.env.BRY_CLIENT_SECRET,
-      env: process.env.BRY_ENV === "prod" ? "prod" : "hom",
+    return new CertillionSignatureAdapter({
+      clientId: process.env.CERTILLION_CLIENT_ID,
+      clientSecret: process.env.CERTILLION_CLIENT_SECRET,
+      /* `test` só liga o aviso de limites da credencial de integração (R1).
+         Não existe sandbox: o endpoint é o mesmo e a assinatura é real. */
+      env: process.env.CERTILLION_ENV === "production" ? "production" : "test",
+      baseUrl: process.env.CERTILLION_BASE_URL,
+      signerBaseUrl: process.env.CERTILLION_SIGNER_BASE_URL,
     });
   }
   if (isProd && process.env.SIGNATURE_ADAPTER !== "mock") {
     // Produção deve ESCOLHER explicitamente (mock nunca é default silencioso lá).
     throw new Error(
-      "Assinatura digital sem adapter configurado em produção (SIGNATURE_ADAPTER=bry|mock).",
+      "Assinatura digital sem adapter configurado em produção (SIGNATURE_ADAPTER=certillion|mock).",
     );
   }
   return new MockSignatureAdapter();
 }
 
-/** Vida útil da sessão "modo plantão" (segundos) — 8h de plantão típico. */
-export const SIGNATURE_SESSION_LIFETIME_SEC = 8 * 3600;
+/** Durações oferecidas ao médico para a sessão do certificado (1 h, 4 h, 12 h). */
+export { SIGNATURE_SESSION_OPTIONS } from "@repo/contracts";
+
+/**
+ * Encadeia os três passos de assinatura de UM documento.
+ *
+ * 🔴 ISTO É PROVISÓRIO, E A DÍVIDA TEM NOME. A orquestração definitiva é a
+ * feature 4.2, apoiada na tabela `SignatureAttempt` da 4.1 — que ainda não
+ * existe. Sem ela não há idempotência: se o **download** falhar, quem
+ * retentar do começo paga a assinatura DE NOVO, porque nada persiste o
+ * `transactionId` entre as tentativas.
+ *
+ * ⚠️ Por que mesmo assim é aceitável agora: o comportamento é o MESMO que o
+ * `signPdf` do adapter removido já tinha (uma chamada, retentativa = nova
+ * cobrança). Isto não é uma regressão nova — é a dívida antiga, agora com
+ * nome, lugar e data para morrer.
+ *
+ * A mitigação possível hoje é o log: o `transactionId` sai no console antes
+ * do download, então uma falha ali é recuperável à mão sem re-assinar.
+ */
+export async function assinarPdf(input: {
+  port: SignaturePort;
+  pdf: Uint8Array;
+  credential: SignatureCredential;
+  profile: SignatureProfile;
+  alias?: string;
+}): Promise<{ signedPdf: Uint8Array; signatureId: string; signedAt: Date }> {
+  const { documentHash } = await input.port.uploadDocument({
+    pdf: input.pdf,
+    alias: input.alias,
+  });
+  const { transactionId, signedAt } = await input.port.requestSignature({
+    credential: input.credential,
+    documentHash,
+    profile: input.profile,
+    alias: input.alias,
+  });
+  /* A partir daqui a assinatura JÁ FOI COBRADA. O id vai para o log antes do
+     download justamente para que uma falha no passo 3 não obrigue a pagar de
+     novo — a 4.1 troca este console por uma linha em SignatureAttempt. */
+  console.info("[signature] assinatura cobrada", { transactionId });
+
+  const { signedPdf } = await input.port.downloadDocument({ transactionId });
+  return { signedPdf, signatureId: transactionId, signedAt };
+}
