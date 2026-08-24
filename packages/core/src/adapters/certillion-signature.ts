@@ -400,8 +400,18 @@ export class CertillionSignatureAdapter implements SignaturePort {
   }
 
   /**
-   * Lê o corpo como JSON sem explodir quando não é JSON. O que vier fica
-   * disponível para o log bruto (R13).
+   * Lê o corpo como JSON sem explodir quando não é JSON.
+   *
+   * ⚠️ A marca `__nao_era_json` NÃO é enfeite de depuração: ela é lida pelo
+   * `throwFromStatus` e vai ao log. Sem ela, "o provedor devolveu HTML de
+   * gateway" e "o provedor devolveu JSON sem envelope de status" saem
+   * IDÊNTICOS (`code: null, name: null, detail: null`) — e são diagnósticos
+   * diferentes: o primeiro costuma ser servidor/URL errado, o segundo é
+   * contrato divergindo. O `__rota` diz em qual dos seis passos aconteceu.
+   *
+   * ⛔ Quem apagar estes dois campos precisa apagar o consumidor junto —
+   * senão o log volta a confundir as duas coisas em silêncio. Há caso de
+   * teste guardando isso.
    */
   private async readJson(res: Response, rota: string): Promise<Record<string, unknown>> {
     try {
@@ -433,6 +443,11 @@ export class CertillionSignatureAdapter implements SignaturePort {
       code: code ?? null,
       name: status.name ?? null,
       detail: status.detail ?? null,
+      /* Distingue "corpo não era JSON" (gateway, URL/servidor errado) de
+         "JSON sem envelope de status" (contrato divergindo). Sem isto os
+         dois saem iguais, com tudo nulo. */
+      corpoNaoEraJson: json.__nao_era_json === true,
+      rota: typeof json.__rota === "string" ? json.__rota : null,
     });
 
     switch (code) {

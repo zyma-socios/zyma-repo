@@ -534,10 +534,48 @@ describe("log do erro bruto", () => {
       code: CERTILLION_STATUS.ACCOUNT_NO_CREDIT,
       name: "ACCOUNT_NO_CREDIT",
       detail: "No credits available",
+      corpoNaoEraJson: false,
+      rota: null,
     });
     const registrado = JSON.stringify(logger.error.mock.calls);
     expect(registrado).not.toContain("SEGREDO-QUE-NAO-PODE-VAZAR");
     expect(registrado).not.toContain("conteudo-clinico-do-paciente");
+  });
+
+  it("corpo que NÃO é JSON sai distinguível de JSON sem envelope @spec:AC-1.2.6", async () => {
+    /*
+     * ☠️ CASO NASCIDO DE MUTAÇÃO SOBREVIVENTE. A marca `__nao_era_json` era
+     * gravada e nunca lida — trocá-la por `false` não movia nada, e a suíte
+     * ficava verde. Um campo que ninguém consome não é diagnóstico, é lixo
+     * que parece diagnóstico.
+     *
+     * A diferença é real na hora do plantão: HTML de gateway (servidor ou
+     * URL errados — e a Certillion tem DOIS servidores, com 404 em quem
+     * troca) contra JSON sem envelope de status (contrato divergindo). Sem
+     * este campo os dois saem `code: null, name: null, detail: null`.
+     */
+    logger.error.mockClear();
+    const corpoHtml = {
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new Error("<html>Bad Gateway</html> não é JSON");
+      },
+      arrayBuffer: async () => new ArrayBuffer(0),
+    };
+    const respostaHtml = {
+      ...corpoHtml,
+      clone: () => corpoHtml,
+    } as unknown as Response;
+
+    const { adapter } = makeAdapter(() => respostaHtml);
+    await adapter.uploadDocument({ pdf: new Uint8Array([1]) }).catch(() => undefined);
+
+    const campos = logger.error.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect(campos.corpoNaoEraJson).toBe(true);
+    // E diz em QUAL dos seis passos aconteceu.
+    expect(campos.rota).toBe("document");
+    expect(campos.http).toBe(502);
   });
 
   it("erro sem código interno reconhecido não some: vira SignatureError com o HTTP @spec:AC-1.2.6", async () => {
