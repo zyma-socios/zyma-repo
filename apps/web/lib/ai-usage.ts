@@ -360,10 +360,29 @@ export async function tetoGlobalCruzado(
         );
       }
     } catch (erro) {
-      log.assistant.error("não consegui ler o gasto do mês — o teto global NÃO foi aplicado", {
-        periodo,
-        erro: erro instanceof Error ? erro.name : "desconhecido",
-      });
+      /*
+       * ☠️ ESTE LOG É O ÚNICO SINAL DE QUE O FREIO NÃO FOI APLICADO — e até
+       * 24/08/2026 ele não dizia nada (B422).
+       *
+       * A assinatura é `error(mensagem, erro, campos)`, e a chamada passava o
+       * objeto de CAMPOS na posição do ERRO. O `scrubError` de um objeto comum
+       * devolve `{ errorName: "NaoErro", message: "[object Object]" }`, e o
+       * slot de campos ficava vazio — então o período também sumia.
+       *
+       * ⛔ O resultado era a pior combinação possível: a linha que anuncia
+       * "o teto global NÃO foi aplicado" chegava ao Sentry sem NOME DE ERRO,
+       * sem MENSAGEM e sem PERÍODO. Quem fosse investigar por que a conta
+       * estourou não teria por onde começar.
+       *
+       * ⚠️ E o vizinho dez linhas acima (o alerta da D130) sempre esteve certo,
+       * o que é o de sempre: dois call-sites da mesma função, um certo e um
+       * errado, e nada acende.
+       */
+      log.assistant.error(
+        "não consegui ler o gasto do mês — o teto global NÃO foi aplicado",
+        erro,
+        { periodo },
+      );
       return false;
     }
   }

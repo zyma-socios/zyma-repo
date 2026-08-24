@@ -45,6 +45,10 @@ const h = vi.hoisted(() => ({
   adaptersInstanciados: 0,
   /** A última consulta crua, para provar que é a VIEW e não a tabela. */
   ultimoSql: "",
+  /** O banco recusa a leitura do gasto — cenário de falha. */
+  leituraExplode: false,
+  /** A gravação do alerta da D130 falha — cenário de falha. */
+  alertaExplode: false,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -57,6 +61,7 @@ vi.mock("@repo/db", async () => {
       $queryRaw: (partes: TemplateStringsArray) => {
         h.idasAoBanco += 1;
         h.ultimoSql = partes.join("?");
+        if (h.leituraExplode) return Promise.reject(new Error("Neon indisponível"));
         return Promise.resolve([{ total_micros: BigInt(h.gastoMicros) }]);
       },
       /*
@@ -71,7 +76,10 @@ vi.mock("@repo/db", async () => {
        * e o cache) sem carona de outro assunto.
        */
       aiSpendAlert: {
-        createMany: async () => ({ count: 0 }),
+        createMany: async () => {
+          if (h.alertaExplode) throw new Error("aiSpendAlert indisponível");
+          return { count: 0 };
+        },
       },
     },
   };
@@ -128,6 +136,8 @@ beforeEach(() => {
   h.adaptersInstanciados = 0;
   h.gastoMicros = 0;
   h.ultimoSql = "";
+  h.leituraExplode = false;
+  h.alertaExplode = false;
   _resetCacheDoTeto();
   vi.stubEnv("ASSISTANT_DISABLED", undefined);
 });
@@ -289,5 +299,121 @@ describe("o 503 do teto é estado de PRODUTO, não erro (D113)", () => {
     expect(texto.titulo).toBeTruthy();
     expect(texto.corpo).toBeTruthy();
     expect(texto.podeTentarDeNovo).toBe(false);
+  });
+});
+
+/**
+ * ☠️ AS DUAS FALHAS QUE PODEM DESLIGAR O FREIO SEM NINGUEM VER — gate
+ * `testar-sistema:falhas` do sprint 8.
+ *
+ * O teto e a UNICA rede do caixa numa fase sem receita (D113). As duas
+ * dependencias dele podem cair, e as consequencias sao OPOSTAS de proposito.
+ */
+describe("falhas em volta do teto", () => {
+  /**
+   * ⚠️ FAIL-OPEN, DECLARADO. Banco fora do ar devolve `false` (nao cruzado) e
+   * loga. Fechar por indisponibilidade transformaria um problema de
+   * infraestrutura numa parada de produto, e a franquia por clinica (D112)
+   * continua como segunda rede.
+   *
+   * ⛔ E este caso existe para que a escolha continue sendo uma ESCOLHA: quem um
+   * dia achar que "na duvida, feche" precisa ler o porque antes de inverter.
+   */
+  it("banco fora do ar: o teto NAO e aplicado, e a rota segue (fail-OPEN declarado)", async () => {
+    vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
+    h.leituraExplode = true;
+
+    expect(await tetoGlobalCruzado(PERIODO)).toBe(false);
+
+    _resetCacheDoTeto();
+    const res = await POST(pedido() as never);
+    // 401 = passou da porta e chegou ao gate de sessao.
+    expect(res.status).toBe(401);
+  });
+
+  /**
+   * 🔴 O INVARIANTE QUE NAO PODE CAIR: **nada que exista para AVISAR decide se o
+   * freio vale.**
+   *
+   * O alerta da D130 mora DENTRO de `tetoGlobalCruzado`, e tem `try/catch`
+   * proprio — achado do `evaluator` na 1a rodada do sprint 7. A primeira versao
+   * deixava o `await` solto dentro do `try` que protege a LEITURA: bastaria o
+   * aviso passar a lancar para o `catch` de baixo devolver `false`, o teto
+   * deixar de ser aplicado, e o log culpar *"nao consegui ler o gasto do mes"*
+   * — sobre uma leitura que funcionou.
+   *
+   * Aqui o alerta explode de verdade e o teto CONTINUA valendo.
+   */
+  it("🔴 o alerta da D130 falhando NAO desliga o teto", async () => {
+    vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
+    h.gastoMicros = 1_500_000;
+    h.alertaExplode = true;
+
+    expect(await tetoGlobalCruzado(PERIODO)).toBe(true);
+
+    _resetCacheDoTeto();
+    const res = await POST(pedido() as never);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("budget_exceeded");
+  });
+
+  /**
+   * ⚠️ A falha de leitura NAO envenena o cache: a proxima chamada tenta de novo
+   * em vez de herdar um `false` gravado. Sem isto, um blip de rede desligaria o
+   * teto pela janela inteira de 60s.
+   */
+  /**
+   * 🟡 B422 — o log do fail-open nao dizia NADA.
+   *
+   * A assinatura e `error(mensagem, erro, campos)`, e a chamada passava o objeto
+   * de CAMPOS na posicao do ERRO: o `scrubError` de um objeto comum devolve
+   * `{ errorName: "NaoErro", message: "[object Object]" }`, e o slot de campos
+   * ficava vazio, entao o periodo tambem sumia.
+   *
+   * ⛔ A pior combinacao possivel: a UNICA linha que anuncia "o teto global NAO
+   * foi aplicado" chegava ao Sentry sem nome de erro, sem mensagem e sem
+   * periodo. Quem investigasse a conta estourada nao teria por onde comecar.
+   */
+  it("🟡 o log do fail-open nomeia o ERRO e o PERIODO (B422)", async () => {
+    vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
+    h.leituraExplode = true;
+
+    const capturado: unknown[] = [];
+    const original = console.error;
+    console.error = (...a: unknown[]) => void capturado.push(a.join(" "));
+    try {
+      await tetoGlobalCruzado(PERIODO);
+    } finally {
+      console.error = original;
+    }
+
+    const linha = capturado.map(String).find((l) => l.includes("teto global NAO foi aplicado") || l.includes("teto global NÃO foi aplicado") || l.includes("o teto global"));
+    expect(linha, "a linha do fail-open nao foi emitida").toBeTruthy();
+    // O nome do erro de verdade, e nao "NaoErro"/"[object Object]".
+    expect(linha).toContain("Error");
+    expect(linha).not.toContain("NaoErro");
+    expect(linha).not.toContain("[object Object]");
+    /*
+     * ⚠️ O VALOR do periodo NAO aparece, e isso e desenho: o `scrub` da
+     * observabilidade redige valor de campo (sai `periodo=[removido]`). O que
+     * este caso mede e que o campo EXISTE — antes da B422 o slot de campos ia
+     * vazio, entao nem a chave saia. E ela que diz ao Sentry que ha um periodo
+     * a recuperar.
+     */
+    expect(linha).toContain("periodo=");
+  });
+
+  it("a falha de leitura nao fica em cache — a proxima tentativa vai ao banco", async () => {
+    vi.stubEnv("ASSISTANT_MONTHLY_BUDGET_CENTS", TETO_BAIXO);
+    h.leituraExplode = true;
+    const t0 = 1_700_000_000_000;
+
+    expect(await tetoGlobalCruzado(PERIODO, t0)).toBe(false);
+    expect(h.idasAoBanco).toBe(1);
+
+    h.leituraExplode = false;
+    h.gastoMicros = 1_500_000;
+    expect(await tetoGlobalCruzado(PERIODO, t0 + 1)).toBe(true);
+    expect(h.idasAoBanco).toBe(2);
   });
 });
