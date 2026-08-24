@@ -94,10 +94,22 @@ impede um estrago; aqui impediria uma leitura — e o que a leitura precisa evit
 
 ⚠️ **Se um dia algum deles passar a escrever, o fusível vira obrigatório.**
 
-### 2. A `P6` continua aberta, e agora com um caso REAL
+### 2. ~~A `P6` continua aberta~~ — CORRIGIDO no mesmo dia
 
-O 400 permanente de schema sai como `unavailable` ("tente de novo"). Está no gate
-de falhas com a análise inteira. É decisão do dono e muda o vocabulário do port.
+⚠️ **Este item estava errado em DUAS pontas, e ele foi a QUINTA ocorrência do
+mesmo engano meu — as outras quatro eu já tinha corrigido, esta passou.**
+
+- A `P6` **não está aberta**: foi decidida pelo dono em 20/08/2026 e implementada
+  no sprint 4.
+- E o defeito que este item descrevia **foi consertado no mesmo dia** pela
+  **D158**: o `400` passou a ser permanente até prova em contrário, com classe
+  própria (`pedido_invalido`), nos dois adapters, com código no SSE e texto de
+  produto.
+
+☠️ **Fica registrado em vez de apagado**, porque o padrão importa: eu repeti a
+mesma afirmação errada em cinco lugares, corrigi quatro numa passada e não
+encontrei o quinto. Quem varrer por texto errado varre por TODOS os arquivos, não
+pelos que lembra de ter escrito.
 
 ---
 

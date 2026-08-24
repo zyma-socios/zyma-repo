@@ -3,15 +3,20 @@
 > Rodado em 24/08/2026 · branch `feat/assistente-s8-modelo-pago` · banco de dev
 > `ep-falling-mouse-ac8j4kxb` · modelo pago `claude-haiku-4-5`.
 >
-> ⚠️ **Este relatório carrega NÚMEROS DE FATURA.** Custo por mensagem, tokens de
-> prefixo e desvio contra a estimativa da SPEC — com data e provedor. Depois que
+> ⚠️ **Este relatório carrega números de CUSTO MEDIDO** — custo por mensagem,
+> tokens de prefixo e desvio contra a estimativa, com data e provedor. Depois que
 > a conversa desta sessão acabar, ele é o único registro que sobra.
+>
+> ⛔ **"Medido" aqui é `costMicros`**: tokens do contador do provedor × preço
+> cadastrado, conferido linha a linha. **Não é a FATURA** — ninguém abriu o painel
+> da Anthropic. A primeira versão deste cabeçalho dizia "NÚMEROS DE FATURA", e é
+> promessa maior do que a evidência (achado do `evaluator`).
 
 ## Baseline, remedida antes de começar
 
 | suíte | antes | depois | delta |
 |---|---|---|---|
-| `packages/core` | 873 · 67 arquivos | **888** · 69 arquivos | +15 casos |
+| `packages/core` | 873 · 67 arquivos | **890** · 69 arquivos | +17 casos |
 | `@repo/contracts` | 568 · 26 arquivos | **575** · 26 arquivos | +7 casos |
 | `apps/web` | 872 + 64 pulados · 86 arquivos | **893** + 64 · 88 arquivos | +21 casos |
 | `apps/admin` | 1307 + 22 pulados · 82 arquivos | **1313** + 22 · 83 arquivos | +6 casos |
@@ -54,9 +59,20 @@ escreveu; só o colaborador REAL confirma a forma que ele entrega."*
 ### `AC-8.1.1` e `AC-8.1.3` — a rodada paga, com os números
 
 Rodada de 24/08/2026, `claude-haiku-4-5`, banco de dev. 20 conversas de três
-mensagens, quatro cargos alternados. **59 de 60 mensagens** responderam (uma
-falha isolada em `s8-c03-m1`). O `refId` é `s8-cNN-mM`, então a evidência é
-reconferível direto no banco:
+mensagens, quatro cargos alternados. **59 de 60 mensagens** responderam.
+
+⚠️ **A falha isolada (`s8-c03-m1`) foi TIMEOUT de 60 s, e eu tinha diagnosticado
+errado.** A primeira versão deste relatório dizia *"compatível com um 429
+transitório, mas isso é hipótese"*. O `evaluator` provou pelo banco que não era:
+última linha de `c02` às **01:28:10**, primeira de `c03-m2` às **01:29:15** —
+**65 s** sem nenhuma linha para `c03-m1`, contra um intervalo normal de 3–4 s
+entre conversas. E `DEFAULT_TIMEOUT_MS = 60_000` com `maxRetries: 0`: **um 429
+falha em fração de segundo e não consegue produzir 65 s**. ⛔ **Consequência para
+o rollout**: 1 mensagem em 60 trava um minuto inteiro antes de falhar — e o gate
+de falhas listava "rede degradada contra o modelo pago" como não coberta, quando
+ela foi exercitada sem querer e classificada errado.
+
+O `refId` é `s8-cNN-mM`, então a evidência é reconferível direto no banco:
 
 ```bash
 pnpm --filter web analisar-canario -- --desde 2026-08-24T01:27:00Z --prefixo s8-c
@@ -82,9 +98,19 @@ e de tarde paga a escrita nas duas.
 | **medido** (cache quente o tempo todo) | R$ 0,0195 | US$ 0,00376 | **−37,4%** ✅ |
 | **frio** (uma escrita por conversa) | R$ 0,0416 | US$ 0,00803 | **+33,8%** ✅ |
 
-☠️ **A estimativa da SPEC fica ENTRE os dois cenários** — e é isso que a torna
-uma boa estimativa, não o fato de a média de um deles caber na faixa. O critério
-manda dizer o que a CONTA errou: neste eixo, ela não errou.
+☠️ **A estimativa da SPEC fica entre os dois cenários** — mas ⚠️ **essa frase é
+mais forte do que os dois números sustentam, e a ressalva é do `evaluator`.**
+
+**Os dois cenários compartilham a mesma premissa de base rala.** A clínica semeada
+tem 2 pacientes, 3 consultas e 2 lançamentos, então as respostas saíram curtas:
+decompondo as MESMAS 110 linhas, **117 tokens de saída por mensagem contra os
+~350 estimados**, e **1.131 de entrada fresca contra ~2.500**. Pondo os volumes
+da própria estimativa em cima do cenário FRIO, o desvio vai para cerca de
+**+75%** — fora da faixa.
+
+✅ O `AC-8.1.3` passa pelo número **medido**, que é o que ele pede. ⛔ Mas o
+follow-up de ~6 semanas **não deve usar esta rodada como linha de base sem esta
+ressalva**: ela mede um assistente respondendo sobre quase nada.
 
 ⚠️ **Onde a estimativa errou de verdade foi no PREFIXO** (ver `AC-8.1.2`): ela
 supõe ~6.000 tokens e o medido é 10.771–11.549. O acerto do custo por mensagem

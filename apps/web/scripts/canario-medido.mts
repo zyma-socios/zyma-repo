@@ -251,6 +251,8 @@ await semear();
 
 let mensagensOk = 0;
 let falhas = 0;
+/** Por que cada mensagem falhou — ver o `catch` do laço. */
+const motivos: string[] = [];
 
 try {
   for (let c = 0; c < quantasConversas; c += 1) {
@@ -302,13 +304,29 @@ try {
         historico.push({ role: "assistant", content: r.texto });
         if (r.erro) {
           falhas += 1;
+          motivos.push(`${nn}-m${m + 1}: ${String(r.erro)}`);
           marcas.push(vermelho(`m${m + 1}✗`));
         } else {
           mensagensOk += 1;
           marcas.push(verde(`m${m + 1}✓`));
         }
-      } catch {
+      } catch (erro) {
+        /*
+         * ☠️ O MOTIVO VAI PARA O RELATÓRIO — antes ele era DESCARTADO, e o custo
+         * disso foi medido: `s8-c03-m1` falhou na rodada de 24/08/2026 e a
+         * bancada não soube dizer por quê. Eu registrei "compatível com um 429
+         * transitório", e o `evaluator` provou pelo BANCO que era TIMEOUT de
+         * 60 s — 65 s de silêncio entre a última linha de `c02` e a primeira de
+         * `c03-m2`, contra um intervalo normal de 3–4 s. Com `maxRetries: 0` um
+         * 429 falha em fração de segundo e não produz 65 s.
+         *
+         * ⚠️ Uma bancada que gasta dinheiro e não sabe dizer por que uma chamada
+         * paga falhou tem meia utilidade: o número sai, o diagnóstico não.
+         */
         falhas += 1;
+        motivos.push(
+          `${nn}-m${m + 1}: ${erro instanceof Error ? `${erro.name}: ${erro.message}` : String(erro)}`,
+        );
         marcas.push(vermelho(`m${m + 1}✗`));
         historico.push({ role: "assistant", content: "" });
       }
@@ -324,6 +342,10 @@ try {
 
 console.log("");
 console.log(`  ${mensagensOk} mensagem(ns) ok · ${falhas} com falha`);
+if (motivos.length > 0) {
+  console.log(`\n  ${vermelho("por que falharam")} — sem isto a rodada não se diagnostica:`);
+  for (const m of motivos) console.log(`    ${m}`);
+}
 console.log(
   `\n  ${amarelo("O CUSTO SAI DO BANCO, não daqui")} — este script não soma nada.\n` +
     `  pnpm --filter web ler-consumo -- --desde ${iso(hoje)} --prefixo s8-c\n`,

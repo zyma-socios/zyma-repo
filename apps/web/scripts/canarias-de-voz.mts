@@ -743,7 +743,15 @@ function relatorio(resultados: Resultado[]): string {
   const comAchado = resultados.filter((r) => r.veredicto.achados.length > 0);
   const linhas: string[] = [];
 
-  linhas.push("# Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`");
+    /*
+   * ☠️ O TÍTULO SEGUE O SLUG, e até 24/08/2026 ele NÃO seguia: o `--rodada`
+   * parametrizou o NOME DO ARQUIVO e deixou o título fixo em "sprint 4". O
+   * relatório da rodada do sprint 8 se intitulava sprint 4 — meia aplicação da
+   * regra que este mesmo sprint acabou de escrever no "Não repetir". ⚠️ E é
+   * justamente o arquivo que o dono abre para assinar a voz (AC-4.4.11).
+   */
+  const sprintDaRodada = /-(\d+)$/.exec(rodada)?.[1] ?? rodada;
+  linhas.push(`# Canárias de voz e escopo — sprint ${sprintDaRodada} da \`SPEC-ASSISTENTE-IA\``);
   linhas.push("");
   linhas.push(`> Rodado em ${quandoDaRodada} · provedor **${provedorDaRodada}**` +
     (modeloDaRodada ? ` (\`${modeloDaRodada}\`)` : "") + ` · banco \`${host}\``);

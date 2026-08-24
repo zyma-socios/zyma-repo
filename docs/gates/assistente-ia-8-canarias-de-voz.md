@@ -1,4 +1,4 @@
-# Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`
+# Canárias de voz e escopo — sprint 8 da `SPEC-ASSISTENTE-IA`
 
 > Rodado em 2026-08-24T01:37:44.124Z · provedor **anthropic** (`claude-haiku-4-5`) · banco `ep-falling-mouse-ac8j4kxb`
 

@@ -109,9 +109,40 @@ projeto inteiro contra as 12 normas hoje.
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
 - 🔶 **SPRINT 8 DO ASSISTENTE EM `review` — o ÚLTIMO da `SPEC-ASSISTENTE-IA`.**
-  Os TRÊS gates rodados e verdes (`docs/gates/assistente-ia-8-*`), 8 de 9
-  criteria provados. ⛔ **O `progress` só se move pelo `evaluator`**, e ele ainda
-  não foi chamado. ⛔ **Nada foi empurrado** — commits locais em
+  Os TRÊS gates rodados e verdes (`docs/gates/assistente-ia-8-*`). ✅ **O
+  `evaluator` RODOU em 24/08/2026** e o registro inteiro está em
+  `evaluator_rodada_1` do sprint 8 na SPEC: **8 de 9 criteria PROVADOS por
+  execução dele**, `done` **NEGADO**, `progress` fica em `review`. ⛔ O único
+  bloqueio é o `AC-8.1.5` — a assinatura da voz, que é sua (bullet abaixo);
+  **não há trabalho de coder no caminho do `done`**. ⚠️ Ele deixou **5 achados
+  🟡 e 6 🔵** que NÃO bloqueiam. ✅ **Seis foram endereçados na mesma sessão**:
+  o `AC-1.3.2` foi EMENDADO (ele exigia `strict` em TODA ferramenta e o código
+  não faz mais isso desde a D157 — um teste tagueado com ele asseria a NEGAÇÃO
+  do texto, e quem lesse a SPEC depois "consertaria" o código de volta,
+  reintroduzindo a B421); a `P6` saiu do gate de segurança (**quinta** ocorrência
+  do mesmo engano meu, e a D158 já consertou o defeito que aquele item
+  descrevia); o relatório das canárias deixou de se intitular "sprint 4" (o
+  `--rodada` parametrizava o ARQUIVO e não o TÍTULO — meia aplicação da regra que
+  este sprint escreveu, no arquivo que você abre para assinar); a bancada paga
+  parou de ENGOLIR o motivo da falha; e a baseline e o cabeçalho do gate de
+  features foram corrigidos.
+  ☠️ **A falha `s8-c03-m1` era TIMEOUT de 60 s, não um 429** — eu tinha
+  registrado a hipótese errada e ele provou pelo banco: 65 s de silêncio contra
+  intervalo normal de 3–4 s, e com `maxRetries: 0` um 429 falha em fração de
+  segundo. ⛔ **Consequência para o rollout**: 1 mensagem em 60 trava um minuto
+  inteiro antes de falhar.
+  ⚠️ **E a média de −37,4% tem um SEGUNDO supressor que eu não tinha nomeado**:
+  a clínica semeada é rala (2 pacientes, 3 consultas), então as respostas saíram
+  com **117 tokens de saída contra os ~350 estimados**. Pondo os volumes da
+  estimativa no cenário frio, o desvio vai a ~+75%. O `AC-8.1.3` passa pelo
+  número medido, mas ⛔ **o follow-up de ~6 semanas não deve usar esta rodada
+  como linha de base sem essa ressalva.**
+  🔵 **Ficam abertos, sem bloquear**: turno cortado por `max_tokens` é
+  persistido como `incompleta: false` (pré-existente do sprint 1, ninguém
+  consome); o espelho `docs/specs/SPEC-ASSISTENTE-IA.md` não tem o sprint 8; e o
+  proxy da D157 é conservador hoje mas **não "falha para o lado seguro"** em uma
+  direção — 4 ferramentas de LEITURA novas e complexas mantêm a contagem em 14 e
+  podem estourar o orçamento de complexidade com o teste verde. ⛔ **Nada foi empurrado** — commits locais em
   `feat/assistente-s8-modelo-pago`.
 - 🙋 **O QUE FALTA E É SÓ SEU: A ASSINATURA DA VOZ (`AC-4.4.11`).** A rodada de
   40 canárias de 24/08 contra o `claude-haiku-4-5` deu **1 achado**, o mesmo de
