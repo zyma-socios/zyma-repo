@@ -27,7 +27,12 @@ import {
   readEntry,
 } from "@/lib/clinical-access";
 import { buildStorage } from "@/lib/scribe-services";
-import { assinarPdf, buildSignature, lerCredencialDaSessao } from "@/lib/signature";
+import {
+  assinarPdf,
+  buildSignature,
+  lerCredencialDaSessao,
+  signatureRedirectUri,
+} from "@/lib/signature";
 import { safeInternalPath } from "@/lib/redirect";
 import { renderProntuarioPdf } from "@/lib/pdf";
 
@@ -43,7 +48,6 @@ type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string };
 
-const appUrl = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 function assertCanSign(ctx: AppContext): string | null {
   return can(ctx.memberRole, "signature", "create")
@@ -182,7 +186,7 @@ export async function startSignatureAuth(
   try {
     const { url } = await buildSignature().createAuthLink({
       pscName: parsed.data.pscName,
-      redirectUri: `${appUrl()}/api/assinatura/callback`,
+      redirectUri: signatureRedirectUri(),
       state,
       /* O par PKCE nasce aqui e o desafio vai ao PSC. O verifier ainda não
          tem onde morar — ver o guarda acima. */

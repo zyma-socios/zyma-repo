@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { withTenant } from "@repo/db";
 import { getSession } from "@/lib/tenant";
-import { buildSignature } from "@/lib/signature";
+import { buildSignature, signatureRedirectUri } from "@/lib/signature";
 
 export const runtime = "nodejs";
 
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
        */
       codeVerifier: "",
       pscName: session.provider,
-      redirectUri: `${req.nextUrl.origin}/api/assinatura/callback`,
+      redirectUri: signatureRedirectUri(),
     });
     /*
      * R6: a janela é a que o PSC CONCEDEU, e ela já vem calculada de

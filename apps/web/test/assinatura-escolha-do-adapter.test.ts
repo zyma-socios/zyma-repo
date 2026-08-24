@@ -25,26 +25,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * daria verde por não estar medindo o que diz medir.
  */
 
-const ENVS = [
-  "NODE_ENV",
-  "SIGNATURE_ADAPTER",
-  "CERTILLION_CLIENT_ID",
-  "CERTILLION_CLIENT_SECRET",
-  "CERTILLION_ENV",
-] as const;
-
-const original: Record<string, string | undefined> = {};
-
-beforeEach(() => {
-  for (const k of ENVS) original[k] = process.env[k];
+/*
+ * ⚠️ `vi.stubEnv` e NÃO `process.env.X = ...`. O tipo de `NODE_ENV` é
+ * somente-leitura no `@types/node` desta versão, então a atribuição direta
+ * REPROVA no `tsc` — e passa no vitest, porque o esbuild apaga os tipos.
+ * Foi assim que este arquivo ficou verde e vermelho ao mesmo tempo por uns
+ * minutos: suíte passando, `pnpm check-types` quebrado.
+ */
+afterEach(() => {
+  vi.unstubAllEnvs();
   vi.resetModules();
 });
 
-afterEach(() => {
-  for (const k of ENVS) {
-    if (original[k] === undefined) delete process.env[k];
-    else process.env[k] = original[k];
-  }
+beforeEach(() => {
   vi.resetModules();
 });
 
@@ -75,8 +68,8 @@ describe("produção sem escolha explícita", () => {
      * tarja "ASSINATURA DE TESTE — SEM VALIDADE JURÍDICA", e quem descobre é
      * o farmacêutico, não nós.
      */
-    process.env.NODE_ENV = "production";
-    delete process.env.SIGNATURE_ADAPTER;
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNATURE_ADAPTER", undefined);
     const { buildSignature } = await carregar();
     expect(() => buildSignature()).toThrow(/sem adapter configurado em produção/i);
   });
@@ -84,8 +77,8 @@ describe("produção sem escolha explícita", () => {
   it("NODE_ENV=production com valor DESCONHECIDO também lança @spec:AC-1.3.4", async () => {
     /* `SIGNATURE_ADAPTER=bry` é o caso real: o valor que ficou em alguma env
        da Vercel depois da D50. Não pode virar mock silencioso. */
-    process.env.NODE_ENV = "production";
-    process.env.SIGNATURE_ADAPTER = "bry";
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNATURE_ADAPTER", "bry");
     const { buildSignature } = await carregar();
     expect(() => buildSignature()).toThrow(/sem adapter configurado em produção/i);
   });
@@ -95,15 +88,15 @@ describe("produção sem escolha explícita", () => {
      * O outro lado, e ele importa: sem este caso, "lança em produção" poderia
      * ser implementado lançando SEMPRE, e a guarda passaria por excesso.
      */
-    process.env.NODE_ENV = "production";
-    process.env.SIGNATURE_ADAPTER = "mock";
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNATURE_ADAPTER", "mock");
     const { buildSignature, MockSignatureAdapter } = await carregar();
     expect(buildSignature()).toBeInstanceOf(MockSignatureAdapter);
   });
 
   it("fora de produção, sem env nenhuma, o default é o mock @spec:AC-1.3.3", async () => {
-    process.env.NODE_ENV = "development";
-    delete process.env.SIGNATURE_ADAPTER;
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("SIGNATURE_ADAPTER", undefined);
     const { buildSignature, MockSignatureAdapter } = await carregar();
     expect(buildSignature()).toBeInstanceOf(MockSignatureAdapter);
   });
@@ -111,29 +104,29 @@ describe("produção sem escolha explícita", () => {
 
 describe("certillion", () => {
   it("sem as credenciais, LANÇA em vez de construir um adapter mudo @spec:AC-1.3.4", async () => {
-    process.env.NODE_ENV = "production";
-    process.env.SIGNATURE_ADAPTER = "certillion";
-    delete process.env.CERTILLION_CLIENT_ID;
-    delete process.env.CERTILLION_CLIENT_SECRET;
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNATURE_ADAPTER", "certillion");
+    vi.stubEnv("CERTILLION_CLIENT_ID", undefined);
+    vi.stubEnv("CERTILLION_CLIENT_SECRET", undefined);
     const { buildSignature } = await carregar();
     expect(() => buildSignature()).toThrow(/CERTILLION_CLIENT_ID/);
   });
 
   it("com só METADE das credenciais, também lança @spec:AC-1.3.4", async () => {
-    process.env.NODE_ENV = "production";
-    process.env.SIGNATURE_ADAPTER = "certillion";
-    process.env.CERTILLION_CLIENT_ID = "cid";
-    delete process.env.CERTILLION_CLIENT_SECRET;
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNATURE_ADAPTER", "certillion");
+    vi.stubEnv("CERTILLION_CLIENT_ID", "cid");
+    vi.stubEnv("CERTILLION_CLIENT_SECRET", undefined);
     const { buildSignature } = await carregar();
     expect(() => buildSignature()).toThrow(/CERTILLION_CLIENT_SECRET/);
   });
 
   it("com as duas, constrói o adapter real @spec:AC-1.3.4", async () => {
-    process.env.NODE_ENV = "production";
-    process.env.SIGNATURE_ADAPTER = "certillion";
-    process.env.CERTILLION_CLIENT_ID = "cid";
-    process.env.CERTILLION_CLIENT_SECRET = "csec";
-    process.env.CERTILLION_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNATURE_ADAPTER", "certillion");
+    vi.stubEnv("CERTILLION_CLIENT_ID", "cid");
+    vi.stubEnv("CERTILLION_CLIENT_SECRET", "csec");
+    vi.stubEnv("CERTILLION_ENV", "production");
     const { buildSignature, CertillionSignatureAdapter } = await carregar();
     expect(buildSignature()).toBeInstanceOf(CertillionSignatureAdapter);
   });
@@ -146,11 +139,11 @@ describe("certillion", () => {
      * — e é para ficar: seria assinatura de mentira sob um nome que sugere
      * "ambiente de teste".
      */
-    process.env.NODE_ENV = "production";
-    process.env.SIGNATURE_ADAPTER = "certillion";
-    process.env.CERTILLION_CLIENT_ID = "cid";
-    process.env.CERTILLION_CLIENT_SECRET = "csec";
-    process.env.CERTILLION_ENV = "test";
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNATURE_ADAPTER", "certillion");
+    vi.stubEnv("CERTILLION_CLIENT_ID", "cid");
+    vi.stubEnv("CERTILLION_CLIENT_SECRET", "csec");
+    vi.stubEnv("CERTILLION_ENV", "test");
     const { buildSignature, CertillionSignatureAdapter } = await carregar();
     expect(buildSignature()).toBeInstanceOf(CertillionSignatureAdapter);
   });
@@ -169,18 +162,18 @@ describe("certillion", () => {
      */
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      process.env.NODE_ENV = "production";
-      process.env.SIGNATURE_ADAPTER = "certillion";
-      process.env.CERTILLION_CLIENT_ID = "cid";
-      process.env.CERTILLION_CLIENT_SECRET = "csec";
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("SIGNATURE_ADAPTER", "certillion");
+      vi.stubEnv("CERTILLION_CLIENT_ID", "cid");
+      vi.stubEnv("CERTILLION_CLIENT_SECRET", "csec");
 
-      process.env.CERTILLION_ENV = "test";
+      vi.stubEnv("CERTILLION_ENV", "test");
       (await carregar()).buildSignature();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0]![0])).toContain("200 assinaturas");
 
       warn.mockClear();
-      process.env.CERTILLION_ENV = "production";
+      vi.stubEnv("CERTILLION_ENV", "production");
       (await carregar()).buildSignature();
       expect(warn).not.toHaveBeenCalled();
     } finally {
@@ -189,18 +182,56 @@ describe("certillion", () => {
   });
 });
 
+describe("🔴 signatureRedirectUri — a FONTE ÚNICA das duas pontas do OAuth", () => {
+  /*
+   * Achado do gate `verificar-seguranca:full`. A action montava a URL a partir
+   * de `NEXT_PUBLIC_APP_URL` e o callback a partir de `req.nextUrl.origin` —
+   * iguais em localhost, diferentes em qualquer deploy com domínio próprio.
+   * O `/token` responde `invalid_grant` DEPOIS de o médico ter autenticado no
+   * celular, queimando a autorização, e a mensagem não diz qual ponta errou.
+   */
+  it("sai de NEXT_PUBLIC_APP_URL, nunca do cabeçalho da requisição", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://dashboard.zymaclinic.com.br");
+    const { signatureRedirectUri } = await carregar();
+    expect(signatureRedirectUri()).toBe(
+      "https://dashboard.zymaclinic.com.br/api/assinatura/callback",
+    );
+  });
+
+  it("barra final na env não muda o resultado — é byte a byte que o /token compara", async () => {
+    /* O modo de falha mais chato desta regra: `.../` e `...` são URLs
+       diferentes para o fornecedor, e a env é digitada à mão na Vercel. */
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://dashboard.zymaclinic.com.br/");
+    const { signatureRedirectUri } = await carregar();
+    expect(signatureRedirectUri()).toBe(
+      "https://dashboard.zymaclinic.com.br/api/assinatura/callback",
+    );
+  });
+
+  it("🔒 TRAVA: o callback não pode montar o redirect_uri por conta própria", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    const rota = readFileSync(
+      fileURLToPath(new URL("../app/api/assinatura/callback/route.ts", import.meta.url)),
+      "utf8",
+    );
+    expect(rota).not.toMatch(/nextUrl\.origin/);
+    expect(rota).toMatch(/signatureRedirectUri\(\)/);
+  });
+});
+
 describe("signatureProviders", () => {
   it("só diz `true` quando o adapter é certillion E as duas credenciais existem", async () => {
-    process.env.SIGNATURE_ADAPTER = "certillion";
-    process.env.CERTILLION_CLIENT_ID = "cid";
-    process.env.CERTILLION_CLIENT_SECRET = "csec";
+    vi.stubEnv("SIGNATURE_ADAPTER", "certillion");
+    vi.stubEnv("CERTILLION_CLIENT_ID", "cid");
+    vi.stubEnv("CERTILLION_CLIENT_SECRET", "csec");
     expect((await carregar()).signatureProviders.certillion).toBe(true);
 
-    process.env.SIGNATURE_ADAPTER = "mock";
+    vi.stubEnv("SIGNATURE_ADAPTER", "mock");
     expect((await carregar()).signatureProviders.certillion).toBe(false);
 
-    process.env.SIGNATURE_ADAPTER = "certillion";
-    delete process.env.CERTILLION_CLIENT_SECRET;
+    vi.stubEnv("SIGNATURE_ADAPTER", "certillion");
+    vi.stubEnv("CERTILLION_CLIENT_SECRET", undefined);
     expect((await carregar()).signatureProviders.certillion).toBe(false);
   });
 });

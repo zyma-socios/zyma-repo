@@ -58,6 +58,29 @@ export function buildSignature(): SignaturePort {
 export { SIGNATURE_SESSION_OPTIONS } from "@repo/contracts";
 
 /**
+ * O `redirect_uri` do fluxo OAuth — FONTE ÚNICA para as duas pontas.
+ *
+ * 🔴 POR QUE ISTO É UMA FUNÇÃO E NÃO DUAS STRINGS. A regra do fornecedor é que
+ * o `redirect_uri` do `/authorize` e o do `/token` sejam **idênticos** — byte a
+ * byte, inclusive barra final. Divergir devolve `invalid_grant`, e devolve
+ * DEPOIS de o médico já ter autenticado no celular: a autorização é queimada e
+ * a mensagem não diz qual das duas pontas estava errada.
+ *
+ * ☠️ Era exatamente o que estava acontecendo: a action montava a URL a partir
+ * de `NEXT_PUBLIC_APP_URL` e o callback a partir de `req.nextUrl.origin`. As
+ * duas coincidem em `localhost` e divergem em qualquer deploy com domínio
+ * próprio, preview ou proxy — o ambiente em que ninguém testa antes.
+ *
+ * ⚠️ E há a metade de segurança: `req.nextUrl.origin` sai do cabeçalho `Host`,
+ * que é do CLIENTE. Um valor que precisa casar com um segredo de configuração
+ * do servidor não pode ter a requisição como uma de suas fontes.
+ */
+export function signatureRedirectUri(): string {
+  const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  return `${base.replace(/\/+$/, "")}/api/assinatura/callback`;
+}
+
+/**
  * Lê a credencial gravada em `SignatureSession.credential`, devolvendo `null`
  * quando ela não serve — em vez de lançar.
  *
