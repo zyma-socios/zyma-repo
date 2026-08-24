@@ -187,8 +187,15 @@ export async function confirmAssistantProposal(
  * ⚠️ A coluna `motivo` guarda as duas coisas, e o cartão as mostra do mesmo
  * jeito — o que muda é quem escreveu. Deixar a rejeição humana sem motivo faria
  * a trilha ter uma linha REJECTED muda, indistinguível de erro do sistema.
+ *
+ * ⛔ NÃO EXPORTAR (B423). Este arquivo é `"use server"`, e ali só função async
+ * pode ser exportada — o Next transforma cada export num endpoint RPC, e uma
+ * string não é chamável. O `export` daqui deixava `pnpm build` VERMELHO, e o
+ * `check-types` não pega: a regra é do bundler, não do compilador. Quem
+ * precisar desta constante fora daqui, mova-a para um módulo sem
+ * `"use server"` (ela não é segredo) — nunca reexporte deste arquivo.
  */
-export const MOTIVO_REJEITADA_PELA_PESSOA = "Você rejeitou esta ação.";
+const MOTIVO_REJEITADA_PELA_PESSOA = "Você rejeitou esta ação.";
 
 /**
  * A pessoa disse NÃO — o outro botão do cartão (AC-5.3.3).
