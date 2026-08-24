@@ -2,12 +2,18 @@ import { Activity, CircleAlert, Gauge, TriangleAlert, Wallet } from "lucide-reac
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import {
   estadoDoCusto,
+  estadoDoTeto,
   fracaoDoTeto,
   tetoMensalEmCentavos,
   formatBRL,
 } from "@repo/contracts";
 import { getPainelDeIa } from "@/lib/actions/ai";
-import { formatPeriodLabel, normalizaPeriodo, periodosDisponiveis } from "@/lib/period";
+import {
+  currentPeriodSaoPaulo,
+  formatPeriodLabel,
+  normalizaPeriodo,
+  periodosDisponiveis,
+} from "@/lib/period";
 import { KpiCard, KpiGrid } from "../../_components/kpi-card";
 import { PageHeader } from "../../_components/page-header";
 import { PeriodSelect } from "../../_components/period-select";
@@ -45,6 +51,46 @@ import { TabelaDePrecos } from "./_components/tabela-de-precos";
  */
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Custo de IA" };
+
+/**
+ * A frase do KPI de teto (AC-8.2.3).
+ *
+ * ☠️ SÃO QUATRO ESTADOS E DOIS TEMPOS VERBAIS, e o sprint 7 tinha uma frase só.
+ * A 103% a tela dizia *"103% consumido — o assistente para em 100%"*: futuro
+ * sobre um fato do passado, na hora em que alguém abre o painel justamente para
+ * saber se o produto está no ar.
+ *
+ * ⚠️ O TEMPO VERBAL DEPENDE DO PERÍODO EXIBIDO, e é por isso que ele entra aqui
+ * em vez de morar no `estadoDoTeto`. O seletor mostra seis meses: "o assistente
+ * está parado" é verdade sobre o mês CORRENTE e mentira sobre julho, onde o
+ * mesmo cruzamento é história. Consertar o futuro-sobre-o-passado introduzindo
+ * um presente-sobre-o-passado seria trocar de defeito, não sair dele.
+ *
+ * ⚠️ Texto de PRODUTO, não de erro (D113): teto atingido é estado, com a frase
+ * "volta no dia 1º" — nunca um 500, nunca silêncio.
+ */
+function ditoDoTeto(
+  tetoCentavos: number | null,
+  consumido: number | null,
+  ehPeriodoCorrente: boolean,
+): string {
+  if (tetoCentavos === null) {
+    return "ASSISTANT_MONTHLY_BUDGET_CENTS não está configurada: o assistente não tem freio global.";
+  }
+  if (consumido === null) return "Teto configurado.";
+
+  const quanto = `${percentual(consumido)} consumido`;
+  switch (estadoDoTeto(consumido)) {
+    case "cruzado":
+      return ehPeriodoCorrente
+        ? `${quanto} — teto cruzado: o assistente está parado e volta no dia 1º.`
+        : `${quanto} — o teto foi cruzado neste período.`;
+    case "aviso":
+      return `${quanto} — o assistente para em 100%.`;
+    default:
+      return `${quanto}.`;
+  }
+}
 
 export default async function IaPage({
   searchParams,
@@ -102,6 +148,8 @@ export default async function IaPage({
    */
   const teto = tetoMensalEmCentavos(process.env.ASSISTANT_MONTHLY_BUDGET_CENTS);
   const consumido = fracaoDoTeto(total.custoMicros, teto);
+  const ehPeriodoCorrente = painel.periodo === currentPeriodSaoPaulo();
+  const tetoCruzado = estadoDoTeto(consumido) === "cruzado";
 
   /*
    * A última cotação gravada, para o modo manual do formulário ter referência.
@@ -117,6 +165,37 @@ export default async function IaPage({
   return (
     <div className="flex flex-col gap-6">
       {cabecalho}
+
+      {/*
+        ☠️ O CRUZAMENTO DO TETO VEM ANTES DE TUDO, INCLUSIVE DO AVISO DO DEEPGRAM
+        (AC-8.2.3).
+
+        A ordem é a severidade: "este número é um piso" é uma ressalva sobre a
+        leitura; "o assistente está fora do ar para todas as clínicas" é um fato
+        sobre o PRODUTO. Quem abre esta tela com o teto cruzado precisa ler isso
+        primeiro — o percentual no KPI diz a mesma coisa, mas diz em terceiro
+        lugar e em letra de rodapé.
+
+        ⚠️ SÓ NO PERÍODO CORRENTE. Num mês passado o cruzamento é história, e um
+        banner vermelho afirmando que o produto está parado seria a mesma classe
+        de defeito que este bloco existe para consertar — só que com o tempo
+        verbal invertido. Lá o fato aparece na frase do KPI, no passado.
+
+        `role="note"` e não `role="alert"` (B268): vem do servidor e está
+        presente desde o load; região viva anuncia MUDANÇA, e não haverá uma.
+      */}
+      {tetoCruzado && ehPeriodoCorrente && (
+        <Alert variant="destructive" role="note">
+          <CircleAlert aria-hidden />
+          <AlertTitle as="h2">O assistente está parado</AlertTitle>
+          <AlertDescription>
+            O teto de gasto de IA do mês foi cruzado
+            {teto !== null ? ` (${formatBRL(teto)})` : ""} e o assistente está indisponível para{" "}
+            <strong className="font-medium">todas as clínicas</strong>. Ele volta sozinho no dia
+            1º. Para religar antes, aumente <code>ASSISTANT_MONTHLY_BUDGET_CENTS</code>.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/*
         ⚠️ O AVISO DO DEEPGRAM VEM ANTES DOS NÚMEROS, e não no rodapé.
@@ -183,13 +262,7 @@ export default async function IaPage({
              * por clínica (D112) continua sendo a rede. O que a tela precisa
              * dizer é o que isso implica, não que alguém errou.
              */
-            hint={
-              teto === null
-                ? "ASSISTANT_MONTHLY_BUDGET_CENTS não está configurada: o assistente não tem freio global."
-                : consumido === null
-                  ? "Teto configurado."
-                  : `${percentual(consumido)} consumido${consumido >= 0.95 ? " — o assistente para em 100%." : ""}`
-            }
+            hint={ditoDoTeto(teto, consumido, ehPeriodoCorrente)}
             semComparacao="O teto é configuração, não medição do período."
           />
 

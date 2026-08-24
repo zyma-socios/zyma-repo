@@ -792,3 +792,38 @@ export function limiaresCruzados(
   const tetoMicros = tetoCentavos * 10_000;
   return LIMIARES_DO_TETO.filter((limiar) => gastoMicros >= (tetoMicros * limiar) / 100);
 }
+
+/**
+ * Em que estado o teto do mês está, para o painel (AC-8.2.3).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O DEFEITO QUE ESTA FUNÇÃO EXISTE PARA CONSERTAR: A TELA FALAVA NO FUTURO
+ * SOBRE UM FATO DO PASSADO.
+ *
+ * O sprint 7 entregou o percentual e, a partir de 95%, a frase *"o assistente
+ * para em 100%"*. Com o teto CRUZADO ela não vira outra coisa — a 103% o painel
+ * dizia *"103% consumido — o assistente para em 100%"* enquanto o assistente
+ * **já tinha parado**. Quem abre esta tela para saber se o produto está no ar lê
+ * a frase errada exatamente na hora em que ela mais importa.
+ *
+ * ⚠️ `cruzado` é um fato sobre o PERÍODO, não sobre o agora. Quem decide a
+ * frase é a tela, que sabe se o período exibido é o corrente: o mesmo `cruzado`
+ * significa "o assistente está parado" em setembro e "o teto foi cruzado" em
+ * agosto. Embutir o tempo verbal aqui devolveria o defeito por outra porta — a
+ * tela de um mês passado afirmando que o produto está fora do ar hoje.
+ *
+ * ⚠️ O limiar do aviso é `LIMIARES_DO_TETO[1]`, não um `0.95` escrito à mão.
+ * São a mesma decisão da D130 (95% é o último aviso antes do escuro) e um
+ * segundo literal aqui teria a mesma cara e não a mesma regra — o painel
+ * avisaria num ponto e o e-mail sairia noutro, sem nada acender.
+ *
+ * @param fracao a fração já consumida do teto (0.75 = 75%), `null` = sem teto.
+ */
+export type EstadoDoTeto = "sem_teto" | "normal" | "aviso" | "cruzado";
+
+export function estadoDoTeto(fracao: number | null): EstadoDoTeto {
+  if (fracao === null) return "sem_teto";
+  if (fracao >= 1) return "cruzado";
+  if (fracao >= LIMIARES_DO_TETO[1] / 100) return "aviso";
+  return "normal";
+}
