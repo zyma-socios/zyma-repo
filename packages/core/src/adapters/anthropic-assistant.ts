@@ -72,6 +72,40 @@ export class AnthropicAssistantAdapter implements AssistantPort {
     this.maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
   }
 
+  /**
+   * Quantos tokens de ENTRADA esta requisição custaria — sem gerar resposta e
+   * SEM COBRAR (AC-8.1.2).
+   *
+   * ☠️ EXISTE PARA QUE O PISO DA D107 SEJA MEDIDO PELO CONTADOR DO PROVEDOR, e
+   * não estimado. O piso de 4.096 tokens não é escolha nossa: é a régua de
+   * cache do `claude-haiku-4-5`, e **abaixo dela o cache não acontece e não dá
+   * erro** — `cache_creation_input_tokens` volta 0, a resposta vem certa, e
+   * ninguém investiga. Um número estimado aqui não distinguiria "passou raspando"
+   * de "não passou".
+   *
+   * ⚠️ MONTA O CORPO PELO MESMO CAMINHO DO `callOnce` — `systemBlocks` e
+   * `toAnthropicTool`, no mesmo cliente e no mesmo modelo. Uma segunda montagem
+   * escrita à parte mediria uma requisição que ninguém envia, que é a classe de
+   * erro dominante nesta base.
+   *
+   * ⛔ `count_tokens` é gratuito na Anthropic. Se um dia deixar de ser, este
+   * docblock é o lugar onde a mudança tem de ser anotada — há script de gate
+   * chamando isto em laço.
+   */
+  async contarTokensDeEntrada(request: AssistantTurnRequest): Promise<number> {
+    try {
+      const r = await this.client.messages.countTokens({
+        model: this.model,
+        system: systemBlocks(request.system),
+        tools: request.tools.map(toAnthropicTool),
+        messages: toAnthropicMessages(request.messages),
+      });
+      return r.input_tokens;
+    } catch (error) {
+      throw toAssistantError(error);
+    }
+  }
+
   async converse(request: AssistantTurnRequest): Promise<AssistantTurn> {
     try {
       return await this.callOnce(request);

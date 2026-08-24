@@ -162,6 +162,36 @@ describe("payload da Anthropic", () => {
   });
 
   /*
+   * ⚠️ A CONTAGEM VAI PARA `/count_tokens` COM O MESMO CORPO DA CHAMADA PAGA.
+   *
+   * O valor do script de medição depende disto: se `contarTokensDeEntrada`
+   * montasse um corpo próprio, ele mediria uma requisição que ninguém envia — e
+   * o número iria para o relatório do gate como se fosse o prefixo real.
+   */
+  it("contarTokensDeEntrada usa o endpoint gratuito e o MESMO corpo @spec:AC-8.1.2", async () => {
+    const { adapter, fetchSpy } = comFetch(resposta({ input_tokens: 10_771 }));
+
+    const tokens = await adapter.contarTokensDeEntrada({
+      system: "prefixo congelado",
+      messages: MENSAGENS,
+      tools: TOOLS,
+    });
+
+    expect(tokens).toBe(10_771);
+    expect(String(fetchSpy.mock.calls[0]![0])).toContain("/count_tokens");
+
+    const body = corpo(fetchSpy);
+    // O mesmo prefixo da chamada paga: blocos de system com cache_control no
+    // último, e as ferramentas traduzidas pela função de produção.
+    const blocos = body.system as { cache_control?: unknown }[];
+    expect(blocos[blocos.length - 1]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(body.tools).toHaveLength(TOOLS.length);
+    expect(body.model).toBe(ANTHROPIC_ASSISTANT_DEFAULT_MODEL);
+    // ⛔ Contar não gera: `max_tokens` não faz parte deste corpo.
+    expect(Object.keys(body)).not.toContain("max_tokens");
+  });
+
+  /*
    * ⚠️ O MODELO DESTE SPRINT, NOMEADO. O default do adapter é resolvido por
    * `options.model ?? ASSISTANT_ANTHROPIC_MODEL ?? DEFAULT`, e o critério fala
    * do Haiku 4.5 — que é quem recusa `effort`. Amarrar a constante ao literal
