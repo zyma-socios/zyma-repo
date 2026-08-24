@@ -154,6 +154,39 @@ describe("certillion", () => {
     const { buildSignature, CertillionSignatureAdapter } = await carregar();
     expect(buildSignature()).toBeInstanceOf(CertillionSignatureAdapter);
   });
+
+  it("🔴 mas o AVISO tem de sair do lado certo — é o guardrail R1 @spec:AC-1.2.3", async () => {
+    /*
+     * ☠️ MUTAÇÃO SOBREVIVENTE. O caso acima prova que o TIPO do adapter não
+     * muda com `CERTILLION_ENV` — e inverter o comparador desta linha passava
+     * por ele liso, porque o tipo realmente não muda. O que muda é o `env`
+     * que chega ao adapter, e com ele o aviso da regra R1.
+     *
+     * A consequência de perder o aviso não é cosmética: ele é a única coisa
+     * que diz "esta credencial vence 90 dias depois de 20/08/2026". Sem ele,
+     * o sistema para no dia 91 sem explicação — que é, palavra por palavra, o
+     * sintoma que o `certillion-troubleshooting.md` lista para a regra R1.
+     */
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.SIGNATURE_ADAPTER = "certillion";
+      process.env.CERTILLION_CLIENT_ID = "cid";
+      process.env.CERTILLION_CLIENT_SECRET = "csec";
+
+      process.env.CERTILLION_ENV = "test";
+      (await carregar()).buildSignature();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain("200 assinaturas");
+
+      warn.mockClear();
+      process.env.CERTILLION_ENV = "production";
+      (await carregar()).buildSignature();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe("signatureProviders", () => {
