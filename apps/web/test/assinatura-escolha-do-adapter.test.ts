@@ -1,0 +1,173 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * A ESCOLHA DO ADAPTER DE ASSINATURA — `buildSignature()`.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ESTE ARQUIVO EXISTE, e a lição é sobre MIM
+ *
+ * O `AC-1.3.4` diz: *"NODE_ENV=production sem SIGNATURE_ADAPTER lança erro no
+ * boot, não cai em mock"*. Eu o marquei como **provado** na SPEC — por
+ * LEITURA. O sensor de discriminação do gate `testar-sistema` derrubou isso:
+ * **seis mutações sobreviveram** em `lib/signature.ts`, inclusive negar a
+ * guarda inteira da linha 48, que é literalmente o critério. Suíte verde,
+ * critério sem trava nenhuma.
+ *
+ * ⚠️ É a classe de erro dominante desta base: afirmar sobre o objeto errado.
+ * A suíte de sabotagem cobria `assinarPdf` e a leitura da credencial, e eu li
+ * "assinatura coberta". `buildSignature` não tinha um caso sequer.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ `isProd` É LIDO NA CARGA DO MÓDULO (`const isProd = ...` no topo), não
+ * dentro da função. Por isso cada caso faz `vi.resetModules()` e reimporta:
+ * mudar `process.env.NODE_ENV` depois do import não moveria nada, e o teste
+ * daria verde por não estar medindo o que diz medir.
+ */
+
+const ENVS = [
+  "NODE_ENV",
+  "SIGNATURE_ADAPTER",
+  "CERTILLION_CLIENT_ID",
+  "CERTILLION_CLIENT_SECRET",
+  "CERTILLION_ENV",
+] as const;
+
+const original: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  for (const k of ENVS) original[k] = process.env[k];
+  vi.resetModules();
+});
+
+afterEach(() => {
+  for (const k of ENVS) {
+    if (original[k] === undefined) delete process.env[k];
+    else process.env[k] = original[k];
+  }
+  vi.resetModules();
+});
+
+/**
+ * Reimporta o módulo DEPOIS de mexer nas envs — ver o aviso do cabeçalho.
+ *
+ * ⚠️ Devolve TAMBÉM as classes, carregadas do MESMO registro. `resetModules`
+ * cria uma cópia nova do grafo, e a classe importada no topo do arquivo
+ * deixa de ser a mesma IDENTIDADE que a instância construída aqui dentro —
+ * `toBeInstanceOf` falha com a mensagem absurda "expected
+ * MockSignatureAdapter to be an instance of MockSignatureAdapter".
+ * Comparar contra `constructor.name` esconderia o problema em vez de
+ * resolvê-lo; pegar a classe do mesmo registro resolve.
+ */
+async function carregar() {
+  vi.resetModules();
+  const [mod, adapters] = await Promise.all([
+    import("@/lib/signature"),
+    import("@repo/core/adapters"),
+  ]);
+  return { ...mod, ...adapters };
+}
+
+describe("produção sem escolha explícita", () => {
+  it("🔴 NODE_ENV=production sem SIGNATURE_ADAPTER LANÇA — nunca cai em mock @spec:AC-1.3.4", async () => {
+    /*
+     * O critério inteiro. Se esta guarda cair, produção emite receita com a
+     * tarja "ASSINATURA DE TESTE — SEM VALIDADE JURÍDICA", e quem descobre é
+     * o farmacêutico, não nós.
+     */
+    process.env.NODE_ENV = "production";
+    delete process.env.SIGNATURE_ADAPTER;
+    const { buildSignature } = await carregar();
+    expect(() => buildSignature()).toThrow(/sem adapter configurado em produção/i);
+  });
+
+  it("NODE_ENV=production com valor DESCONHECIDO também lança @spec:AC-1.3.4", async () => {
+    /* `SIGNATURE_ADAPTER=bry` é o caso real: o valor que ficou em alguma env
+       da Vercel depois da D50. Não pode virar mock silencioso. */
+    process.env.NODE_ENV = "production";
+    process.env.SIGNATURE_ADAPTER = "bry";
+    const { buildSignature } = await carregar();
+    expect(() => buildSignature()).toThrow(/sem adapter configurado em produção/i);
+  });
+
+  it("produção com SIGNATURE_ADAPTER=mock é ESCOLHA e passa @spec:AC-1.3.4", async () => {
+    /*
+     * O outro lado, e ele importa: sem este caso, "lança em produção" poderia
+     * ser implementado lançando SEMPRE, e a guarda passaria por excesso.
+     */
+    process.env.NODE_ENV = "production";
+    process.env.SIGNATURE_ADAPTER = "mock";
+    const { buildSignature, MockSignatureAdapter } = await carregar();
+    expect(buildSignature()).toBeInstanceOf(MockSignatureAdapter);
+  });
+
+  it("fora de produção, sem env nenhuma, o default é o mock @spec:AC-1.3.3", async () => {
+    process.env.NODE_ENV = "development";
+    delete process.env.SIGNATURE_ADAPTER;
+    const { buildSignature, MockSignatureAdapter } = await carregar();
+    expect(buildSignature()).toBeInstanceOf(MockSignatureAdapter);
+  });
+});
+
+describe("certillion", () => {
+  it("sem as credenciais, LANÇA em vez de construir um adapter mudo @spec:AC-1.3.4", async () => {
+    process.env.NODE_ENV = "production";
+    process.env.SIGNATURE_ADAPTER = "certillion";
+    delete process.env.CERTILLION_CLIENT_ID;
+    delete process.env.CERTILLION_CLIENT_SECRET;
+    const { buildSignature } = await carregar();
+    expect(() => buildSignature()).toThrow(/CERTILLION_CLIENT_ID/);
+  });
+
+  it("com só METADE das credenciais, também lança @spec:AC-1.3.4", async () => {
+    process.env.NODE_ENV = "production";
+    process.env.SIGNATURE_ADAPTER = "certillion";
+    process.env.CERTILLION_CLIENT_ID = "cid";
+    delete process.env.CERTILLION_CLIENT_SECRET;
+    const { buildSignature } = await carregar();
+    expect(() => buildSignature()).toThrow(/CERTILLION_CLIENT_SECRET/);
+  });
+
+  it("com as duas, constrói o adapter real @spec:AC-1.3.4", async () => {
+    process.env.NODE_ENV = "production";
+    process.env.SIGNATURE_ADAPTER = "certillion";
+    process.env.CERTILLION_CLIENT_ID = "cid";
+    process.env.CERTILLION_CLIENT_SECRET = "csec";
+    process.env.CERTILLION_ENV = "production";
+    const { buildSignature, CertillionSignatureAdapter } = await carregar();
+    expect(buildSignature()).toBeInstanceOf(CertillionSignatureAdapter);
+  });
+
+  it("⚠️ CERTILLION_ENV só decide o AVISO — o adapter real é o mesmo", async () => {
+    /*
+     * Guarda contra a leitura errada mais provável desta env: alguém tratar
+     * `test` como sandbox. Não existe sandbox na Certillion. Se um dia
+     * `CERTILLION_ENV=test` passar a devolver o mock, este caso fica vermelho
+     * — e é para ficar: seria assinatura de mentira sob um nome que sugere
+     * "ambiente de teste".
+     */
+    process.env.NODE_ENV = "production";
+    process.env.SIGNATURE_ADAPTER = "certillion";
+    process.env.CERTILLION_CLIENT_ID = "cid";
+    process.env.CERTILLION_CLIENT_SECRET = "csec";
+    process.env.CERTILLION_ENV = "test";
+    const { buildSignature, CertillionSignatureAdapter } = await carregar();
+    expect(buildSignature()).toBeInstanceOf(CertillionSignatureAdapter);
+  });
+});
+
+describe("signatureProviders", () => {
+  it("só diz `true` quando o adapter é certillion E as duas credenciais existem", async () => {
+    process.env.SIGNATURE_ADAPTER = "certillion";
+    process.env.CERTILLION_CLIENT_ID = "cid";
+    process.env.CERTILLION_CLIENT_SECRET = "csec";
+    expect((await carregar()).signatureProviders.certillion).toBe(true);
+
+    process.env.SIGNATURE_ADAPTER = "mock";
+    expect((await carregar()).signatureProviders.certillion).toBe(false);
+
+    process.env.SIGNATURE_ADAPTER = "certillion";
+    delete process.env.CERTILLION_CLIENT_SECRET;
+    expect((await carregar()).signatureProviders.certillion).toBe(false);
+  });
+});
