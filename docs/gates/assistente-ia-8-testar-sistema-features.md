@@ -11,14 +11,14 @@
 
 | suíte | antes | depois | delta |
 |---|---|---|---|
-| `packages/core` | 873 · 67 arquivos | **880** · 68 arquivos | +7 casos |
+| `packages/core` | 873 · 67 arquivos | **888** · 69 arquivos | +15 casos |
 | `@repo/contracts` | 568 · 26 arquivos | **575** · 26 arquivos | +7 casos |
-| `apps/web` | 872 + 64 pulados · 86 arquivos | **889** + 64 · 88 arquivos | +17 casos |
+| `apps/web` | 872 + 64 pulados · 86 arquivos | **893** + 64 · 88 arquivos | +21 casos |
 | `apps/admin` | 1307 + 22 pulados · 82 arquivos | **1313** + 22 · 83 arquivos | +6 casos |
 
 As duas primeiras batem exatamente com o item 7b do prompt do sprint, que as
 mediu no fechamento do sprint 7 (`2bf36e0`). **Zero regressões**: todo delta é
-caso novo deste sprint.
+caso novo deste sprint (features + falhas + segurança).
 
 ---
 
