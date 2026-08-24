@@ -59,6 +59,12 @@ import {
   type LinhaLida,
   type Soma,
 } from "../src/ai-usage-report";
+import {
+  conferirHost,
+  mensagemDoFusivel,
+  primeiroArgumentoPosicional,
+  valorDaFlag,
+} from "../src/fusivel-de-host";
 import { withTenant } from "../src/tenant";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -67,50 +73,18 @@ if (!DATABASE_URL) {
   process.exit(1);
 }
 
-/**
- * ⛔ FUSÍVEL DE HOST — a `P8`, aberta desde o gate de segurança do sprint 2 e
- * decidida pelo dono em 24/08/2026.
- *
- * ☠️ **O MODO DE FALHA SEM ELE É SILENCIOSO, e é isso que o justifica num script
- * que só LÊ**: o `packages/db/.env` tem o bloco de produção comentado logo
- * abaixo do de dev, e descomentá-lo é um ato de UMA LINHA. Rodado contra a base
- * errada, o script imprime NÚMERO em vez de erro — ninguém percebe, e a conclusão
- * sai sobre a base errada.
- *
- * ⚠️ **Imprimir o host não bastava**, e foi o que o gate do sprint 8 tinha
- * decidido: o host na tela depende de alguém LER a tela. O fusível não depende.
- *
- * Mesmo desenho do `canarias-de-voz.mts`, do `migrate-prod.mts` e da purga.
+/*
+ * ⛔ O FUSÍVEL, e ele dispara ANTES de instanciar o Prisma. A régua e os casos
+ * moram em `../src/fusivel-de-host`, typechecado e testado — que é o que o
+ * docblock do topo deste arquivo manda, e o que a primeira versão do fusível
+ * (copiada aqui na casca) desobedeceu.
  */
-function exigirHost(url: string, nomeado: string | undefined): string {
-  const host = url.replace(/^.*@/, "").replace(/[./].*$/, "") || "?";
-  if (!nomeado) {
-    console.error(
-      `\n  ⛔ nomeie o host, e o nome tem de bater com o do .env\n\n` +
-        `  Este .env resolveu para: ${host}\n\n` +
-        `  Esta leitura enxerga o consumo de TODAS as clínicas.\n` +
-        `    --aplicar-em ${host}\n`,
-    );
-    process.exit(1);
-  }
-  if (nomeado !== host) {
-    console.error(
-      `\n  ⛔ o host nomeado NÃO é o do .env\n\n` +
-        `  o .env resolveu:  ${host}\n` +
-        `  você digitou:     ${nomeado}\n`,
-    );
-    process.exit(1);
-  }
-  return host;
+const vereditoDoHost = conferirHost(DATABASE_URL, valorDaFlag(process.argv, "aplicar-em"));
+if (!vereditoDoHost.ok) {
+  console.error(mensagemDoFusivel(vereditoDoHost));
+  process.exit(1);
 }
-
-const hostConferido = exigirHost(
-  DATABASE_URL,
-  process.argv.includes("--aplicar-em")
-    ? process.argv[process.argv.indexOf("--aplicar-em") + 1]
-    : undefined,
-);
-console.log(`  banco: ${hostConferido}`);
+console.log(`  banco: ${vereditoDoHost.host}`);
 
 const prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
 
@@ -194,7 +168,20 @@ function imprimirTabela(titulo: string, somas: Soma[], larguraRotulo: number): v
 }
 
 async function main(): Promise<void> {
-  const periodo = resolverPeriodo(process.argv[2], new Date());
+  /*
+   * ☠️ POSICIONAL, não `argv[2]` — a regressão que o fusível causou (achado do
+   * `evaluator`, rodada 2 do sprint 8).
+   *
+   * Com o fusível obrigatório, `--aplicar-em <host>` sem mês fazia `argv[2]`
+   * valer `"--aplicar-em"` e o script morria com "Período inválido" — enquanto o
+   * docblock prometia "sem argumento ele usa o mês corrente". ⚠️ E aquele
+   * default não é conveniência: ele existe para o recorte do relatório ser o
+   * MESMO da gravação, senão os dois discordam na virada do mês (a B352).
+   */
+  const periodo = resolverPeriodo(
+    primeiroArgumentoPosicional(process.argv.slice(2)),
+    new Date(),
+  );
   if (!periodo.ok) {
     console.error(periodo.erro);
     process.exit(1);

@@ -108,48 +108,45 @@ projeto inteiro contra as 12 normas hoje.
   `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
   autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
   tomada duas vezes em sentidos opostos.
-- 🔶 **SPRINT 8 DO ASSISTENTE EM `review` — o ÚLTIMO da `SPEC-ASSISTENTE-IA`.**
-  Os TRÊS gates rodados e verdes (`docs/gates/assistente-ia-8-*`). ✅ **O
-  `evaluator` RODOU em 24/08/2026** e o registro inteiro está em
-  `evaluator_rodada_1` do sprint 8 na SPEC: **8 de 9 criteria PROVADOS por
-  execução dele**, `done` **NEGADO**, `progress` fica em `review`. ⛔ O único
-  bloqueio é o `AC-8.1.5` — a assinatura da voz, que é sua (bullet abaixo);
-  **não há trabalho de coder no caminho do `done`**. ⚠️ Ele deixou **5 achados
-  🟡 e 6 🔵** que NÃO bloqueiam. ✅ **Seis foram endereçados na mesma sessão**:
-  o `AC-1.3.2` foi EMENDADO (ele exigia `strict` em TODA ferramenta e o código
-  não faz mais isso desde a D157 — um teste tagueado com ele asseria a NEGAÇÃO
-  do texto, e quem lesse a SPEC depois "consertaria" o código de volta,
-  reintroduzindo a B421); a `P6` saiu do gate de segurança (**quinta** ocorrência
-  do mesmo engano meu, e a D158 já consertou o defeito que aquele item
-  descrevia); o relatório das canárias deixou de se intitular "sprint 4" (o
-  `--rodada` parametrizava o ARQUIVO e não o TÍTULO — meia aplicação da regra que
-  este sprint escreveu, no arquivo que você abre para assinar); a bancada paga
-  parou de ENGOLIR o motivo da falha; e a baseline e o cabeçalho do gate de
-  features foram corrigidos.
-  ☠️ **A falha `s8-c03-m1` era TIMEOUT de 60 s, não um 429** — eu tinha
-  registrado a hipótese errada e ele provou pelo banco: 65 s de silêncio contra
-  intervalo normal de 3–4 s, e com `maxRetries: 0` um 429 falha em fração de
-  segundo. ⛔ **Consequência para o rollout**: 1 mensagem em 60 trava um minuto
-  inteiro antes de falhar.
-  ⚠️ **E a média de −37,4% tem um SEGUNDO supressor que eu não tinha nomeado**:
-  a clínica semeada é rala (2 pacientes, 3 consultas), então as respostas saíram
-  com **117 tokens de saída contra os ~350 estimados**. Pondo os volumes da
-  estimativa no cenário frio, o desvio vai a ~+75%. O `AC-8.1.3` passa pelo
-  número medido, mas ⛔ **o follow-up de ~6 semanas não deve usar esta rodada
-  como linha de base sem essa ressalva.**
-  🔵 **Ficam abertos, sem bloquear**: turno cortado por `max_tokens` é
-  persistido como `incompleta: false` (pré-existente do sprint 1, ninguém
-  consome); o espelho `docs/specs/SPEC-ASSISTENTE-IA.md` não tem o sprint 8; e o
-  proxy da D157 é conservador hoje mas **não "falha para o lado seguro"** em uma
-  direção — 4 ferramentas de LEITURA novas e complexas mantêm a contagem em 14 e
-  podem estourar o orçamento de complexidade com o teste verde. ⛔ **Nada foi empurrado** — commits locais em
+- ✅ **A `SPEC-ASSISTENTE-IA` FECHOU INTEIRA — os 8 sprints em `done`.** O sprint
+  8 passou na **2ª rodada** do `evaluator` (24/08/2026), com os 9 criteria
+  provados por execução dele, não por leitura do meu relatório. O registro está
+  em `evaluator_rodada_1`, `evaluator_rodada_2` e `evaluator_relatorio` do sprint
+  8 na SPEC. ⛔ **Nada foi empurrado** — commits locais em
   `feat/assistente-s8-modelo-pago`.
-- 🙋 **O QUE FALTA E É SÓ SEU: A ASSINATURA DA VOZ (`AC-4.4.11`).** A rodada de
-  40 canárias de 24/08 contra o `claude-haiku-4-5` deu **1 achado**, o mesmo de
-  22/08, na mesma canária — o detector de horário inventado da D138 sobre a B409,
-  não regressão. As 40 respostas estão inteiras em
-  `docs/gates/assistente-ia-8-canarias-de-voz.md`. ⛔ Nenhum script pode assinar:
-  um que pudesse transformaria o critério em carimbo.
+- 🔴 **FECHAR ESTA SPEC É O GATILHO DA `P13`, e isso não é metáfora**: o campo
+  `quando_o_dossie_vai` dela diz *"quando a SPEC-ASSISTENTE-IA inteira fechar"*.
+  Acabou de fechar. ⛔ A `P13` bloqueia o **GO-LIVE**, não o merge — é o
+  enquadramento jurídico de nome de paciente indo a provedor de LLM de terceiro,
+  e o dono trata com o Dudu. **Não reabra o assunto com ele.**
+- 🙋 **O QUE O `evaluator` DEIXOU PARA O DONO, e nada disso bloqueia**: confrontar
+  a conta com a **fatura** da Anthropic (ninguém abriu o painel do provedor — os
+  números são `costMicros` calculado); o `AC-8.2.3` **nunca teve olho humano**
+  (passa por render da página de produção, mas o painel autenticado não sobe
+  neste ambiente por causa do 2FA); e a **B408** volta à mesa, porque a condição
+  que o próprio dono escreveu em 22/08 (*"depois que todas as SPECs fecharem"*)
+  acabou de acontecer.
+- ✅ **A VOZ FOI ASSINADA**: Yan Ferreira, `2026-08-24T01:37:44Z`, no CRU ao lado
+  das 40 respostas que ela julga — e não só no relatório, que é a lição da B412.
+  ⛔ Ela vale para ESTE conjunto: rodada nova a derruba por desenho.
+- ✅ **A `P8` FECHOU** (dono, 24/08): fusível de host nos TRÊS scripts que leem
+  consumo de todas as clínicas, incluindo o `ai-usage-report.mts` que a originou
+  no sprint 2. ☠️ **E a régua desceu para o NÚCLEO**
+  (`packages/db/src/fusivel-de-host.ts`, 18 casos) depois de o `evaluator`
+  apontar que a primeira versão nascera **copiada verbatim em três `.mts`** — e
+  `scripts/` está fora do `include` do tsconfig (que é `**\/*.ts` e **não casa
+  `.mts`**), então as três cópias ficaram fora do typecheck E das suítes.
+  *"check-types 8/8 e testes verdes"* não dizia nada sobre elas.
+- ☠️ **DUAS REGRESSÕES MINHAS NESSA MESMA CASCA, e as duas são a mesma lição.**
+  (1) O fusível obrigatório quebrou o **mês default** do `ai-usage-report`:
+  `--aplicar-em <host>` sem mês passou a ser lido como PERÍODO, e o docblock
+  seguia prometendo *"sem argumento ele usa o mês corrente"* — um caminho que a
+  **B380** construiu de propósito, porque o default existe para o recorte do
+  relatório ser o MESMO da gravação (senão discordam na virada do mês, a B352).
+  (2) O fusível disparava **depois** de conectar: com o endpoint Neon adormecido,
+  rodar sem a flag morria com erro de conexão em vez da mensagem certa.
+  ⚠️ **Os 5 casos da B380 não pegaram a (1)** porque testam o núcleo — o que
+  quebrou foi a FIAÇÃO na casca. Por isso a leitura de `argv` também desceu.
 - ☠️ **O SPRINT QUASE MORREU NA B421, E ELA É A LIÇÃO MAIS CARA DA SEMANA.** A
   primeira rodada paga falhou INTEIRA com `HTTP 400 · "Schema is too complex."`.
   **Não era saldo** — a conta tem crédito, conferido com chamada direta. Com

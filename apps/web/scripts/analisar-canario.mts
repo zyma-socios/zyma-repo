@@ -15,46 +15,12 @@
  * ⛔ Lê como owner e ABORTA se o papel não tiver BYPASSRLS — a mesma trava do
  * `ler-consumo.mts`, pela mesma razão (RLS devolve zero sem erro).
  */
-import { PrismaClient } from "@repo/db";
-
-/**
- * ⛔ FUSÍVEL DE HOST — a `P8`, aberta no gate de segurança do sprint 2 e decidida
- * pelo dono em 24/08/2026.
- *
- * ☠️ **O MODO DE FALHA SEM ELE É SILENCIOSO, e é isso que o justifica num script
- * que só LÊ**: o `packages/db/.env` tem o bloco de produção comentado logo
- * abaixo do de dev, e descomentá-lo é um ato de UMA LINHA. Rodado contra a base
- * errada, o script imprime NÚMERO em vez de erro — ninguém percebe, e a
- * conclusão sai sobre a base errada.
- *
- * ⚠️ **Imprimir o host não bastava**, e era o que o gate do sprint 8 tinha
- * decidido (🔵 "o host na tela resolve"). O dono decidiu o contrário, e o
- * argumento contra é bom: imprimir depende de alguém LER a tela. O fusível não
- * depende.
- *
- * Mesmo desenho do `canarias-de-voz.mts`, do `migrate-prod.mts` e da purga.
- */
-function exigirHost(url: string, nomeado: string | undefined): string {
-  const host = url.replace(/^.*@/, "").replace(/[./].*$/, "") || "?";
-  if (!nomeado) {
-    console.error(
-      `\n  ⛔ nomeie o host, e o nome tem de bater com o do .env\n\n` +
-        `  Este .env resolveu para: ${host}\n\n` +
-        `  Esta leitura enxerga o consumo de TODAS as clínicas.\n` +
-        `    --aplicar-em ${host}\n`,
-    );
-    process.exit(1);
-  }
-  if (nomeado !== host) {
-    console.error(
-      `\n  ⛔ o host nomeado NÃO é o do .env\n\n` +
-        `  o .env resolveu:  ${host}\n` +
-        `  você digitou:     ${nomeado}\n`,
-    );
-    process.exit(1);
-  }
-  return host;
-}
+import {
+  PrismaClient,
+  conferirHost,
+  mensagemDoFusivel,
+  valorDaFlag,
+} from "@repo/db";
 
 const args = process.argv.slice(2);
 const valor = (n: string) => {
@@ -69,6 +35,25 @@ if (!url) {
   console.error("\n  ⛔ DIRECT_URL ausente.\n");
   process.exit(1);
 }
+/*
+ * ⛔ O FUSÍVEL, e ele dispara ANTES de instanciar o Prisma.
+ *
+ * ☠️ A ordem importa e foi achado do `evaluator`: nas primeiras versões destes
+ * scripts o fusível vinha DEPOIS de conectar e rodar `SELECT current_user`. Com
+ * o endpoint Neon adormecido, rodar sem a flag morria com
+ * `PrismaClientInitializationError` em vez da mensagem do fusível — o operador
+ * lia "o banco não responde" sobre um erro de argumento.
+ *
+ * A régua e os casos moram em `@repo/db` (`src/fusivel-de-host.ts`), typechecado
+ * e testado. Aqui fica só o `process.exit`, que é o que a casca pode fazer.
+ */
+const vereditoDoHost = conferirHost(url, valorDaFlag(process.argv, "aplicar-em"));
+if (!vereditoDoHost.ok) {
+  console.error(mensagemDoFusivel(vereditoDoHost));
+  process.exit(1);
+}
+const host = vereditoDoHost.host;
+
 const prisma = new PrismaClient({ datasources: { db: { url } } });
 
 const [papel] = await prisma.$queryRawUnsafe<{ usuario: string; bypassa: boolean }[]>(
@@ -80,8 +65,6 @@ if (!papel?.bypassa) {
   process.exit(1);
 }
 
-/* ⛔ FUSÍVEL DE HOST — a `P8`. Ver o docblock de `exigirHost`. */
-const host = exigirHost(url, valor("aplicar-em"));
 console.log(`  papel: ${papel.usuario} (BYPASSRLS) · banco ${host}`);
 
 type Linha = {
@@ -258,9 +241,24 @@ if (escritasNaRodada === 0) {
       `     desvio    ${desvioFrio >= 0 ? "+" : ""}${desvioFrio.toFixed(1)}%  ` +
         `${Math.abs(desvioFrio) <= 40 ? "✅ dentro de ±40%" : "🔴 FORA de ±40%"}`,
     );
+    /*
+     * ⚠️ A RESSALVA VAI JUNTO DO NÚMERO, e não só no relatório do gate — achado
+     * do `evaluator` na rodada 2, mesma classe do título "sprint 4": consertar o
+     * arquivo e deixar quem o ESCREVE dizendo a frase antiga só adia o engano
+     * para a próxima rodada.
+     *
+     * ☠️ Os dois cenários compartilham a premissa da base semeada. Se ela for
+     * rala, as respostas saem curtas e OS DOIS descem juntos — na rodada de
+     * 24/08 a saída média foi de 117 tokens contra os ~350 que a estimativa
+     * supõe. "A estimativa fica entre os dois" é verdade sobre ESTA base, não
+     * sobre o produto.
+     */
+    const saidaMedia = mensagens.reduce((a, m) => a + m.saida, 0) / mensagens.length;
     console.log(
-      `\n  ☠️ A ESTIMATIVA DA SPEC FICA ENTRE OS DOIS CENÁRIOS — e é isso que a\n` +
-        `     torna uma boa estimativa, não a média de um deles.`,
+      `\n  ⚠️ OS DOIS CENÁRIOS COMPARTILHAM A BASE SEMEADA. A saída média foi de\n` +
+        `     ${Math.round(saidaMedia)} tokens/mensagem; a estimativa da SPEC supõe ~350.\n` +
+        `     Base rala derruba os DOIS números juntos — não leia "a estimativa fica\n` +
+        `     entre os cenários" como afirmação sobre o produto.`,
     );
   }
 }
