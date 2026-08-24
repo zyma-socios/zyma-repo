@@ -122,19 +122,40 @@ roda; em produção, faltar provedor utilizável é **fail-closed**, não stub.
 | `ASSISTANT_ANTHROPIC_MODEL` | override de modelo do lado Anthropic. Sem ela: `claude-haiku-4-5`. O padrão FICA porque a Anthropic é o **fallback** da D128, e fallback que lança por env faltando não existe justamente no dia em que o primário cai (B391). |
 | `ASSISTANT_GEMINI_MODEL` | 🔴 **OBRIGATÓRIA para usar o Gemini no assistente — não há mais padrão** (mudou em 20/08/2026, B389). O padrão era `gemini-2.0-flash` e ele estava **MORTO**: 404 no `generateContent`, medido por chamada real. Ele foi **REMOVIDO e NÃO substituído** — escolher modelo é escolher custo (a B391 mediu 11,7× entre tiers), e a escolha é do dono, por env, **nunca alias móvel**. ⚠️ **A ausência dela não quebra o produto, e isso é desenho**: sem a env o Gemini deixa de ser `usable` e **nem entra na ordem** (D128, `assistantEnvFlags`), então a fila cai para o próximo provedor e a recusa continua sendo estado de PRODUTO — `buildAssistant` promete que nada ali lança. O construtor também recusa, como defesa em profundidade para quem instanciar o adapter direto. |
 
+| `ASSISTANT_MONTHLY_BUDGET_CENTS` | Teto de gasto da EMPRESA com IA no mês, em centavos (D113). Ausente = sem teto. É o **segundo gate** da porta do assistente, logo depois do kill-switch. ⚠️ **Valor inválido é tratado como AUSENTE, não como zero** — zero significaria "teto zerado" e desligaria o assistente para todo mundo por causa de um erro de digitação, que é a falha mais cara possível aqui. ⚠️ Lida a CADA chamada e não uma vez no módulo: em serverless uma constante de topo congelaria o valor da primeira invocação da instância, e mudar a env exigiria deploy — o oposto de um freio de emergência. ☠️ O gasto NÃO é somado direto de `AiCallUsage`: ele tem RLS por tenant e o runtime é NOBYPASSRLS, então a soma voltaria **zero sem erro** e o gate ficaria sempre aberto. Quem responde é a view `ai_monthly_spend` (**D133**), com cache de 60s. |
+| `ASSISTANT_FAB` | 🔴 **Interruptor de ROLLOUT da interface do assistente** (D122). `1` mostra o FAB; ausente ou qualquer outro valor esconde. ⚠️ **Ela NÃO vence o `ASSISTANT_DISABLED`** — com o kill-switch ligado o FAB some mesmo com `ASSISTANT_FAB=1`, e há teste para os dois sentidos (`assistant-exposicao-e-geometria.test.ts`). Quem lê é `apps/web/lib/assistant/exposicao.ts` (`deveMostrarAssistente`), consumido pelo `app/(app)/layout.tsx`. ⚠️ **Até o sprint 4 esta linha dizia que a env "ainda não tem consumidor"** e que só escondia uma maquete. Ganhou consumidor de verdade em 22/08/2026, quando a feature 4.3 entrou — o texto antigo ficou falso e é o tipo de defasagem que faz alguém ligar a env achando que não faz nada. |
+| `CRON_SECRET` | 🔴 **Segredo do Vercel Cron da purga das conversas** (B415). A Vercel manda `Authorization: Bearer <valor>` ao chamar `/api/worker/purge-assistant`. ☠️ **A rota FALHA FECHADA**: sem esta env em produção ela responde **401 e não purga nada** — um endpoint que APAGA não pode ficar aberto porque alguém esqueceu de setar uma variável. ⚠️ **Consequência de esquecer**: nada quebra e nada avisa; a conversa simplesmente passa dos 30 dias que a tela promete. Confira com `curl -H "Authorization: Bearer $CRON_SECRET" "$URL/api/worker/purge-assistant?ensaio=1"` — o `ensaio` conta sem apagar. |
+
 ⚠️ As chaves são as MESMAS de cima (`ANTHROPIC_API_KEY`, `GEMINI_API_KEYS`) —
 o assistente não tem chave própria. Consequência prática: revogar a chave do
 Gemini mexe no scribe **e** no assistente.
 
-| `ASSISTANT_MONTHLY_BUDGET_CENTS` | Teto de gasto da EMPRESA com IA no mês, em centavos (D113). Ausente = sem teto. É o **segundo gate** da porta do assistente, logo depois do kill-switch. ⚠️ **Valor inválido é tratado como AUSENTE, não como zero** — zero significaria "teto zerado" e desligaria o assistente para todo mundo por causa de um erro de digitação, que é a falha mais cara possível aqui. ⚠️ Lida a CADA chamada e não uma vez no módulo: em serverless uma constante de topo congelaria o valor da primeira invocação da instância, e mudar a env exigiria deploy — o oposto de um freio de emergência. ☠️ O gasto NÃO é somado direto de `AiCallUsage`: ele tem RLS por tenant e o runtime é NOBYPASSRLS, então a soma voltaria **zero sem erro** e o gate ficaria sempre aberto. Quem responde é a view `ai_monthly_spend` (**D133**), com cache de 60s. |
+### A ordem de precedência entre as quatro (AC-8.2.4)
 
-| `CRON_SECRET` | 🔴 **Segredo do Vercel Cron da purga das conversas** (B415). A Vercel manda `Authorization: Bearer <valor>` ao chamar `/api/worker/purge-assistant`. ☠️ **A rota FALHA FECHADA**: sem esta env em produção ela responde **401 e não purga nada** — um endpoint que APAGA não pode ficar aberto porque alguém esqueceu de setar uma variável. ⚠️ **Consequência de esquecer**: nada quebra e nada avisa; a conversa simplesmente passa dos 30 dias que a tela promete. Confira com `curl -H "Authorization: Bearer $CRON_SECRET" "$URL/api/worker/purge-assistant?ensaio=1"` — o `ensaio` conta sem apagar. |
-| `ASSISTANT_FAB` | 🔴 **Interruptor de ROLLOUT da interface do assistente** (D122). `1` mostra o FAB; ausente ou qualquer outro valor esconde. ⚠️ **Ela NÃO vence o `ASSISTANT_DISABLED`** — com o kill-switch ligado o FAB some mesmo com `ASSISTANT_FAB=1`, e há teste para os dois sentidos (`assistant-exposicao-e-geometria.test.ts`). Quem lê é `apps/web/lib/assistant/exposicao.ts` (`deveMostrarAssistente`), consumido pelo `app/(app)/layout.tsx`. |
+⚠️ **Cada linha acima declarava a sua própria precedência, e nenhuma declarava a
+ORDEM.** Quem precisasse saber "o teto esconde o botão?" tinha de ler quatro
+células e deduzir. A ordem abaixo foi **exercitada** contra o código em
+23/08/2026, não deduzida da leitura — o arquivo que a executa é
+`apps/web/test/assistant-precedencia-das-envs.test.ts`.
 
-⚠️ **Até o sprint 4 esta linha dizia que a env "ainda não tem consumidor"** e que
-só escondia uma maquete. Ganhou consumidor de verdade em 22/08/2026, quando a
-feature 4.3 entrou — o texto antigo ficou falso e é o tipo de defasagem que faz
-alguém ligar a env achando que não faz nada.
+| # | Env | Onde decide | O que vence |
+|---|---|---|---|
+| 1 | `ASSISTANT_DISABLED` | rota (gate 1) **e** `deveMostrarAssistente` | **tudo.** O botão some e a rota devolve 503 `disabled` — nem o banco é consultado |
+| 2 | `ASSISTANT_MONTHLY_BUDGET_CENTS` | rota (gate 2) | tudo abaixo. 503 `budget_exceeded` |
+| 3 | `ASSISTANT_FAB` | só `deveMostrarAssistente` | nada na rota |
+| 4 | `ASSISTANT_ADAPTER` | rota (gate 6) | nada — só é consultada depois de tudo autorizado |
+
+☠️ **A ASSIMETRIA ENTRE 1 E 2 É DELIBERADA, e é a linha mais fácil de "consertar"
+por engano.** O kill-switch esconde o botão; o teto **não**. Com o teto cruzado o
+FAB continua na tela e a pessoa recebe o estado de produto — *"o assistente volta
+no dia 1º"* (D113). Esconder o botão aqui trocaria um limite explicado por um
+sumiço inexplicado, que é exatamente o que a D113 proíbe ao dizer que teto
+atingido é **estado**, nunca silêncio.
+
+⛔ **A `ASSISTANT_FAB` NÃO É FRONTEIRA DE SEGURANÇA.** A rota não a consulta: uma
+clínica sem o FAB que chame `/api/assistant/stream` direto é atendida
+normalmente. Ela é ROLLOUT de interface (D122). Quem precisar barrar de verdade
+usa a `ASSISTANT_DISABLED` (todo mundo) ou a franquia por clínica (D112).
 
 ---
 

@@ -6,6 +6,14 @@
  * a camada de auth (Better Auth) e tarefas de sistema.
  */
 export { prisma } from "./client";
+export {
+  conferirHost,
+  hostDaUrl,
+  mensagemDoFusivel,
+  primeiroArgumentoPosicional,
+  valorDaFlag,
+  type VeredictoDoHost,
+} from "./fusivel-de-host";
 export { forTenant, withTenant, withFeedToken, withShareToken, type TenantPrismaClient } from "./tenant";
 // Normalização da busca (D58): a chave gravada e o termo do usuário precisam
 // passar pela MESMA régua, e quem compara os dois é o `apps/admin`.

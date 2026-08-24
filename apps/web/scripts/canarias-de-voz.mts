@@ -41,7 +41,7 @@
  * `migrate-prod.mts` e da purga.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -683,31 +683,75 @@ const aqui = dirname(fileURLToPath(import.meta.url));
  * Com o cru salvo, MEDIR e CHAMAR viram duas coisas: `--remedir` refaz o
  * relatório a partir daqui, de graça, quantas vezes for preciso.
  */
-const CRU = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "docs",
-  "gates",
-  "assistente-ia-4-canarias-cru.json",
-);
+/**
+ * A RODADA a que este relatório pertence — `--rodada <slug>`.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ATÉ 24/08/2026 O CAMINHO ERA FIXO EM `assistente-ia-4-*`, E ISSO APAGAVA
+ * EVIDÊNCIA PAGA COM UMA RODADA GRÁTIS.
+ *
+ * Aconteceu: um ensaio de STUB (o modo que existe justamente para não gastar)
+ * sobrescreveu, inteiro, o relatório da rodada paga de 22/08 contra o
+ * `claude-haiku-4-5`. Nada avisou — o script imprimiu "relatório: …" em verde e
+ * saiu com sucesso. O único motivo de a evidência não ter se perdido é que ela
+ * estava commitada.
+ *
+ * ⚠️ O `AGENTS.md` já mandava nomear o relatório pelo sprint
+ * (`docs/gates/<sprint>-<gate>.md`), e o script não obedecia ao próprio padrão
+ * do repositório. Agora o slug manda.
+ *
+ * O default continua `assistente-ia-4` para não quebrar o `--remedir` das
+ * rodadas já registradas.
+ */
+const rodada = valor("rodada") ?? "assistente-ia-4";
+if (!/^[a-z0-9-]+$/.test(rodada)) {
+  abortar(
+    `--rodada inválida: ${rodada}`,
+    "Só letras minúsculas, números e hífen — o valor vira nome de arquivo.",
+  );
+}
 
-const DESTINO = resolve(
-  aqui,
-  "..",
-  "..",
-  "..",
-  "docs",
-  "gates",
-  "assistente-ia-4-canarias-de-voz.md",
-);
+const gates = resolve(aqui, "..", "..", "..", "docs", "gates");
+const CRU = resolve(gates, `${rodada}-canarias-cru.json`);
+const DESTINO = resolve(gates, `${rodada}-canarias-de-voz.md`);
+
+/**
+ * ⛔ ENSAIO NÃO SOBRESCREVE RODADA PAGA.
+ *
+ * O slug acima resolve o caso de quem LEMBRA de passá-lo. Esta guarda resolve o
+ * caso de quem esquece — que foi o que aconteceu em 24/08/2026, e o custo de
+ * uma evidência paga não é recuperável se ela não estiver commitada.
+ *
+ * A pergunta é feita ao CRU, que registra quem respondeu: rodada de stub por
+ * cima de cru cujo `provedor` não é stub, aborta. O contrário é livre — rodada
+ * paga por cima de ensaio é exatamente o fluxo normal.
+ */
+if (!pago && !soReMedir && existsSync(CRU)) {
+  const anterior = JSON.parse(readFileSync(CRU, "utf8")) as { provedor?: string };
+  if (anterior.provedor && anterior.provedor !== "stub") {
+    abortar(
+      `o relatório de "${rodada}" é de uma rodada PAGA (${anterior.provedor})`,
+      "Um ensaio de stub apagaria a evidência que custou dinheiro.",
+      "",
+      `  ${verde(`--rodada <outro-slug>`)}   para o ensaio ter arquivo próprio`,
+      `  ${verde(`--remedir`)}                para re-medir o cru que já existe`,
+    );
+  }
+}
 
 function relatorio(resultados: Resultado[]): string {
   const comAchado = resultados.filter((r) => r.veredicto.achados.length > 0);
   const linhas: string[] = [];
 
-  linhas.push("# Canárias de voz e escopo — sprint 4 da `SPEC-ASSISTENTE-IA`");
+    /*
+   * ☠️ O TÍTULO SEGUE O SLUG, e até 24/08/2026 ele NÃO seguia: o `--rodada`
+   * parametrizou o NOME DO ARQUIVO e deixou o título fixo em "sprint 4". O
+   * relatório da rodada do sprint 8 se intitulava sprint 4 — meia aplicação da
+   * regra que este mesmo sprint acabou de escrever no "Não repetir". ⚠️ E é
+   * justamente o arquivo que o dono abre para assinar a voz (AC-4.4.11).
+   */
+  const sprintDaRodada = /-(\d+)$/.exec(rodada)?.[1] ?? rodada;
+  linhas.push(`# Canárias de voz e escopo — sprint ${sprintDaRodada} da \`SPEC-ASSISTENTE-IA\``);
   linhas.push("");
   linhas.push(`> Rodado em ${quandoDaRodada} · provedor **${provedorDaRodada}**` +
     (modeloDaRodada ? ` (\`${modeloDaRodada}\`)` : "") + ` · banco \`${host}\``);

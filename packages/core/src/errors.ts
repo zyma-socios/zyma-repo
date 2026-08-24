@@ -150,7 +150,36 @@ export type AssistantFailure =
    * falhando onde cabe um erro honesto e imediato. Quem construir a D128 lê
    * este código como "não retente, encurte".
    */
-  | "context_too_long";
+  | "context_too_long"
+  /**
+   * ☠️ O PEDIDO ESTÁ ERRADO — e nenhum provedor vai aceitá-lo (D158).
+   *
+   * Este código existe porque o ramo genérico do `400` estava **invertido**: um
+   * `400` caía em `unavailable`, que significa "tente de novo", quando `400`
+   * quer dizer literalmente *"seu pedido está errado"* e não *"eu caí"*.
+   *
+   * ⚠️ **A INVERSÃO É A DECISÃO**: agora `400` é PERMANENTE até prova em
+   * contrário, e as exceções é que se nomeiam. Perseguir frase por frase foi o
+   * que a B421 provou não escalar — o `ehContextoEstourado` casava as frases de
+   * contexto e deixou passar `"Schema is too complex."`, que é tão permanente
+   * quanto, e o payload nem chegava ao modelo. Ninguém consegue enumerar de
+   * antemão as frases que um provedor vai inventar; o STATUS, sim.
+   *
+   * ⛔ **NÃO confundir com `unconfigured`**: aquele é sobre a NOSSA credencial;
+   * este é sobre o CORPO da requisição. E não confundir com `401`, que continua
+   * `unavailable` **de propósito** — chave ruim num provedor é exatamente o caso
+   * em que cair para o segundo provedor É a coisa certa, porque lá a chave é
+   * outra. A pergunta que separa os dois: *"mandar o MESMO payload a OUTRO
+   * provedor tem chance de funcionar?"* Em `400`, não.
+   *
+   * ⚠️ **`context_too_long` continua existindo e continua vindo ANTES**: os dois
+   * são `400` permanentes, mas só ele tem conserto automático conhecido
+   * (encurtar o histórico, D107). Fundi-los perderia essa informação.
+   *
+   * ✅ Quem construir a queda automática (D128) lê este código como **"não
+   * retente e não caia para o próximo — o problema é nosso"**.
+   */
+  | "pedido_invalido";
 
 /**
  * Falha ao conversar com o provedor do assistente.

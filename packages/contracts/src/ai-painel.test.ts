@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   DiaSchema,
+  LIMIARES_DO_TETO,
   NovoPrecoDeIaSchema,
   estadoDoCusto,
+  estadoDoTeto,
   fracaoDoTeto,
   limiaresCruzados,
   tetoMensalEmCentavos,
@@ -347,5 +349,59 @@ describe("limiaresCruzados — o pulo, e a ausência de teto", () => {
   it("teto zero ou negativo também não cruza — não é teto @spec:AC-7.4.4", () => {
     expect(limiaresCruzados(MICROS, 0)).toEqual([]);
     expect(limiaresCruzados(MICROS, -1)).toEqual([]);
+  });
+});
+
+/*
+ * O ESTADO DO TETO (sprint 8, AC-8.2.3).
+ *
+ * A tela do sprint 7 tinha UMA frase para dois fatos diferentes, e por isso
+ * falava no futuro sobre o passado: a 103% ela dizia "o assistente para em
+ * 100%". Os casos abaixo separam os quatro estados, e os dois de FRONTEIRA
+ * (exatamente 100%, exatamente 95%) são os que uma mutação de `>=` para `>`
+ * atravessaria sem ninguém ver.
+ */
+describe("estadoDoTeto — 'vai parar' e 'já parou' não são a mesma frase", () => {
+  it("sem teto configurado não tem estado a mostrar @spec:AC-8.2.3", () => {
+    expect(estadoDoTeto(null)).toBe("sem_teto");
+  });
+
+  it("consumo normal, longe do limiar @spec:AC-8.2.3", () => {
+    expect(estadoDoTeto(0)).toBe("normal");
+    expect(estadoDoTeto(0.62)).toBe("normal");
+  });
+
+  /*
+   * 🔴 O DEFEITO ORIGINAL, na forma exata em que ele aparecia na tela: 103%
+   * consumido caía no mesmo ramo de 96% e herdava a frase "o assistente para em
+   * 100%". Se este caso voltar a dizer "aviso", a tela voltou a mentir.
+   */
+  it("🔴 acima de 100% é CRUZADO, nunca 'aviso' — era aqui que a tela falava no futuro @spec:AC-8.2.3", () => {
+    expect(estadoDoTeto(1.03)).toBe("cruzado");
+    expect(estadoDoTeto(9)).toBe("cruzado");
+  });
+
+  it("🔴 exatamente 100% já é cruzado — a D113 desliga EM 100%, não depois @spec:AC-8.2.3", () => {
+    expect(estadoDoTeto(1)).toBe("cruzado");
+  });
+
+  it("🔴 exatamente 95% já é aviso — o limiar da D130 é inclusivo @spec:AC-8.2.3", () => {
+    expect(estadoDoTeto(0.95)).toBe("aviso");
+  });
+
+  it("logo abaixo do limiar ainda é normal — senão o aviso começa antes da decisão @spec:AC-8.2.3", () => {
+    expect(estadoDoTeto(0.9499)).toBe("normal");
+  });
+
+  /*
+   * ⚠️ A trava contra o SEGUNDO literal: se alguém escrever `0.95` à mão aqui
+   * dentro, o painel avisa num ponto e o e-mail da D130 sai noutro. Este caso
+   * amarra os dois na mesma constante — mudar LIMIARES_DO_TETO move os dois
+   * juntos ou acende vermelho.
+   */
+  it("o limiar do aviso é o MESMO da D130, não um literal paralelo @spec:AC-8.2.3", () => {
+    const limiarDoAviso = LIMIARES_DO_TETO[1] / 100;
+    expect(estadoDoTeto(limiarDoAviso)).toBe("aviso");
+    expect(estadoDoTeto(limiarDoAviso - 0.0001)).toBe("normal");
   });
 });

@@ -99,7 +99,7 @@ function corpo(fetchSpy: ReturnType<typeof vi.fn>, indice = 0): Record<string, u
 }
 
 describe("payload da Anthropic", () => {
-  it("tool_choice auto, strict nas ferramentas, sem thinking e sem effort @spec:AC-1.3.2", async () => {
+  it("tool_choice auto, strict nas ferramentas, sem thinking e sem effort @spec:AC-1.3.2 @spec:AC-8.1.4", async () => {
     const { adapter, fetchSpy } = comFetch(resposta(turnoDeTexto("4 consultas")));
     await adapter.converse({ system: "prefixo", messages: MENSAGENS, tools: TOOLS });
 
@@ -120,6 +120,87 @@ describe("payload da Anthropic", () => {
     expect(JSON.stringify(body)).not.toMatch(/"(thinking|effort|budget_tokens)"/);
 
     expect(body.model).toBe(ANTHROPIC_ASSISTANT_DEFAULT_MODEL);
+  });
+
+  /*
+   * ☠️ O BURACO QUE A TAG HERDADA NÃO COBRE: A SEGUNDA CHAMADA.
+   *
+   * O caso acima confere UM `fetch`. Mas `converse` chama `callOnce` DUAS vezes
+   * quando a primeira resposta é ilegível (`invalid_response`), e o retry é
+   * exatamente o lugar onde alguém, um dia, vai querer "pedir com mais esforço"
+   * — que aqui significa acrescentar `effort` e receber um 400 do Haiku 4.5, na
+   * segunda tentativa, só em produção, só quando o provedor devolver lixo.
+   *
+   * ⚠️ Esta é a razão de o `AC-8.1.4` ganhar caso PRÓPRIO em vez de só herdar a
+   * tag do `AC-1.3.2`: a trava `check-spec-tags` valida que a tag EXISTE, não
+   * que ela cobre (B414). Herdar sem olhar teria deixado o retry sem rede.
+   */
+  it("🔴 nem no RETRY o payload ganha effort ou thinking @spec:AC-8.1.4", async () => {
+    // Primeira resposta ilegível (sem blocos) força o único retry do adapter.
+    const { adapter, fetchSpy } = comFetch(
+      resposta({ ...turnoDeTexto("x"), content: [] }),
+      resposta(turnoDeTexto("4 consultas")),
+    );
+
+    await adapter.converse({
+      system: "prefixo congelado",
+      messages: MENSAGENS,
+      tools: TOOLS,
+      maxOutputTokens: 512,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    for (const indice of [0, 1]) {
+      const body = corpo(fetchSpy, indice);
+      expect(Object.keys(body), `chamada ${indice}`).not.toContain("thinking");
+      expect(Object.keys(body), `chamada ${indice}`).not.toContain("effort");
+      expect(JSON.stringify(body), `chamada ${indice}`).not.toMatch(
+        /"(thinking|effort|budget_tokens)"/,
+      );
+      expect(body.model, `chamada ${indice}`).toBe(ANTHROPIC_ASSISTANT_DEFAULT_MODEL);
+    }
+  });
+
+  /*
+   * ⚠️ A CONTAGEM VAI PARA `/count_tokens` COM O MESMO CORPO DA CHAMADA PAGA.
+   *
+   * O valor do script de medição depende disto: se `contarTokensDeEntrada`
+   * montasse um corpo próprio, ele mediria uma requisição que ninguém envia — e
+   * o número iria para o relatório do gate como se fosse o prefixo real.
+   */
+  it("contarTokensDeEntrada usa o endpoint gratuito e o MESMO corpo @spec:AC-8.1.2", async () => {
+    const { adapter, fetchSpy } = comFetch(resposta({ input_tokens: 10_771 }));
+
+    const tokens = await adapter.contarTokensDeEntrada({
+      system: "prefixo congelado",
+      messages: MENSAGENS,
+      tools: TOOLS,
+    });
+
+    expect(tokens).toBe(10_771);
+    expect(String((fetchSpy.mock.calls as unknown as unknown[][])[0]![0])).toContain(
+      "/count_tokens",
+    );
+
+    const body = corpo(fetchSpy);
+    // O mesmo prefixo da chamada paga: blocos de system com cache_control no
+    // último, e as ferramentas traduzidas pela função de produção.
+    const blocos = body.system as { cache_control?: unknown }[];
+    expect(blocos[blocos.length - 1]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(body.tools).toHaveLength(TOOLS.length);
+    expect(body.model).toBe(ANTHROPIC_ASSISTANT_DEFAULT_MODEL);
+    // ⛔ Contar não gera: `max_tokens` não faz parte deste corpo.
+    expect(Object.keys(body)).not.toContain("max_tokens");
+  });
+
+  /*
+   * ⚠️ O MODELO DESTE SPRINT, NOMEADO. O default do adapter é resolvido por
+   * `options.model ?? ASSISTANT_ANTHROPIC_MODEL ?? DEFAULT`, e o critério fala
+   * do Haiku 4.5 — que é quem recusa `effort`. Amarrar a constante ao literal
+   * faz a troca do alvo pago chegar vermelha aqui em vez de chegar na fatura.
+   */
+  it("o alvo pago da D114 é o `claude-haiku-4-5` @spec:AC-8.1.4", () => {
+    expect(ANTHROPIC_ASSISTANT_DEFAULT_MODEL).toBe("claude-haiku-4-5");
   });
 
   it("cache_control no ÚLTIMO bloco do system, e só nele @spec:AC-1.3.2", async () => {
@@ -314,8 +395,13 @@ describe("sabotagem do provedor", () => {
       .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
       .catch((e: unknown) => e)) as AssistantError;
 
-    // 400 de schema, não de contexto: continua `unavailable`.
-    expect(erro.reason).toBe("unavailable");
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
 
     const serializado = JSON.stringify({
       message: erro.message,
@@ -420,7 +506,13 @@ describe("sabotagem do provedor", () => {
       .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
       .catch((e: unknown) => e)) as AssistantError;
 
-    expect(erro.reason).toBe("unavailable");
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
     expect(erro.message).toContain("400");
     expect(erro.message).not.toContain("Maria Silva");
     expect(erro.message).not.toContain("123.456.789-00");

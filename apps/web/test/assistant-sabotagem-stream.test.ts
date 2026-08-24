@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
   gravadas: [] as Array<Record<string, unknown>>,
   bancoCaiAoGravar: false,
   escalados: [] as string[],
-  falha: "provedor" as "provedor" | "contexto" | "nenhuma",
+  falha: "provedor" as "provedor" | "contexto" | "pedido" | "nenhuma",
 }));
 
 vi.mock("server-only", () => ({}));
@@ -63,7 +63,12 @@ vi.mock("@/lib/assistant/loop", () => ({
     /* O usuário viu isto na tela... */
     entrada.onEvento({ tipo: "texto", texto: PARCIAL });
     /* ...e então o provedor caiu. */
-    const reason = h.falha === "contexto" ? "context_too_long" : "unavailable";
+    const reason =
+      h.falha === "contexto"
+        ? "context_too_long"
+        : h.falha === "pedido"
+          ? "pedido_invalido"
+          : "unavailable";
     entrada.onEvento({ tipo: "erro", reason });
     return { texto: PARCIAL, passos: 1, incompleta: true, tetoAtingido: false, erro: reason, horariosSuspeitos: [], propostasCriadas: [] };
   },
@@ -114,6 +119,7 @@ vi.mock("@/lib/observability", () => ({
   log: { assistant: { info: () => {}, warn: () => {}, error: () => {} } },
 }));
 
+const { TEXTO_DA_RECUSA } = await import("@/components/assistant/estados");
 const { POST } = await import("@/app/api/assistant/stream/route");
 
 function pedido() {
@@ -201,6 +207,41 @@ describe("provedor cai no meio do stream (AC-4.2.6)", () => {
     expect(evs.find((e) => e.t === "erro")!.codigo).toBe("context_too_long");
     // E a parcial continua sendo salva — o motivo da queda não muda isso.
     expect(resposta()!.incomplete).toBe(true);
+  });
+
+  /**
+   * 🔴 A METADE DE PRODUTO DA D158 — sem esta trava, ela some sem nada acender.
+   *
+   * ☠️ **Achado do `evaluator` na rodada 2 do sprint 8**: apagar o mapeamento em
+   * `stream/route.ts` **compila** (a função recebe `reason: string` e tem
+   * catch-all), a suíte fica **verde**, e o erro permanente cai em `provider` —
+   * cujo texto convida a tentar de novo. Era exatamente o defeito que a D158
+   * existe para fechar, voltando pela porta da interface.
+   *
+   * ⚠️ **`pedido_invalido` significa "o pedido está errado e insistir não
+   * adianta"**, e a pessoa precisa ler isso em vez de "pode tentar de novo".
+   * Mesmo desenho e mesma razão do irmão `context_too_long`, logo acima.
+   */
+  it("🔴 pedido inválido tem código PRÓPRIO — insistir não adianta (D158)", async () => {
+    h.falha = "pedido";
+    const evs = await eventos(await POST(pedido()));
+
+    expect(evs.find((e) => e.t === "erro")!.codigo).toBe("pedido_invalido");
+    // ⛔ E NÃO caiu no balde grosso, que é o que a trava impede.
+    expect(evs.find((e) => e.t === "erro")!.codigo).not.toBe("provider");
+    // A parcial continua salva — o motivo da queda não muda isso.
+    expect(resposta()!.incomplete).toBe(true);
+  });
+
+  /**
+   * ⚠️ E o texto que a pessoa lê NÃO oferece tentar de novo. Sem esta metade, o
+   * código próprio chegaria à tela e a tela diria a mesma coisa de sempre.
+   */
+  it("⛔ e o texto de `pedido_invalido` não convida a insistir (D158)", async () => {
+    expect(TEXTO_DA_RECUSA.pedido_invalido.podeTentarDeNovo).toBe(false);
+    expect(TEXTO_DA_RECUSA.pedido_invalido.titulo).toBeTruthy();
+    // Controle: o balde grosso oferece, e é essa a diferença.
+    expect(TEXTO_DA_RECUSA.provider.podeTentarDeNovo).toBe(true);
   });
 
   it("☠️ turno SEM falha grava a resposta como completa — a guarda anti-vácuo", async () => {

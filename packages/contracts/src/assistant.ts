@@ -148,6 +148,18 @@ export const ASSISTANT_STREAM_ERROR_CODES = [
   /** A conversa ficou longa demais para o provedor (`P6`). */
   "context_too_long",
   /**
+   * ☠️ O pedido está errado e INSISTIR NÃO ADIANTA (D158).
+   *
+   * ⚠️ Ele existe por causa da metade de PRODUTO da inversão do 400. Sem código
+   * próprio, um erro permanente cairia em `provider`, cujo texto convida a
+   * tentar de novo — e a pessoa tentaria, para sempre, com o mesmo resultado.
+   * Foi exatamente o que a B421 teria causado em produção.
+   *
+   * ⛔ Continua sem detalhe do provedor: o que atravessa o SSE chega ao
+   * navegador (invariante 5).
+   */
+  "pedido_invalido",
+  /**
    * ☠️ O PAPEL NÃO PODE VER A SUPERFÍCIE DE ONDE A PERGUNTA VEIO (AC-6.1.3).
    *
    * ⚠️ É A ÚNICA FALHA DE CONTEXTO QUE DERRUBA O TURNO, e a exceção é
