@@ -23,15 +23,24 @@
 | A8 | servidor `cloud-ws` para `CERTILLION_SIGNER` | 🟢 |
 | A9 | o mock nos três passos, com a tarja no download | 🟢 |
 | A10 | `buildSignature` — a escolha do adapter | 🟡 **não tinha trava; ganhou 10 casos** |
+| A13 | `pscLabel` (AC-1.3.6) | 🟡 **não tinha teste NENHUM; ganhou 16 casos** |
+| A14 | a tag `@spec:` colide entre SPECs | 🟡 **B424** — o gate podia dizer 'coberto' sobre o não executado |
 | A11 | assinatura real ponta a ponta + validador externo | ⛔ **NÃO EXECUTADO** |
 | A12 | `SIGNATURE_TIMEOUT_MS` medido | ⛔ **NÃO MEDIDO** |
 
-**Suítes**: `@repo/core` 914 · `@repo/contracts` 575 · `web` 912 (64 skipped).
+**Suítes**: `@repo/core` 914 · `@repo/contracts` 591 · `web` 915 (64 skipped).
 `pnpm lint` 7/7 com os 4 guards pré-turbo · `check-types` 8/8 · `build` 4/4.
 
-Arquivos: `packages/core/src/adapters/certillion-signature.test.ts` (27),
-`packages/core/src/adapters/signature.test.ts` (5),
-`apps/web/test/assinatura-escolha-do-adapter.test.ts` (10).
+Arquivos deste gate — e é **por esta lista** que o `evaluator` deve conferir a
+cobertura, não pela tag solta (ver A14):
+
+| arquivo | casos |
+|---|---|
+| `packages/core/src/adapters/certillion-signature.test.ts` | 27 |
+| `packages/core/src/adapters/signature.test.ts` | 5 |
+| `packages/contracts/src/signature.test.ts` | 16 |
+| `apps/web/test/assinatura-escolha-do-adapter.test.ts` | 13 |
+| `apps/web/test/assinatura-sabotagem.test.ts` | 7 (gate de falhas) |
 
 ---
 
@@ -151,9 +160,68 @@ credencial de integração — com a ressalva de que esse "confortável" **vira
 'agir' no dia em que a operação começar sem o contrato de produção** (D57/G3),
 porque desenvolvimento e produção passam a dividir o mesmo balde.
 
+---
+
+## 🟡 A13 — o `AC-1.3.6` também não tinha teste, e ele foi escrito por MIM
+
+**Segunda ocorrência da mesma família neste sprint, e a pior das duas.** O
+`AC-1.3.4` ao menos era um critério herdado da SPEC; o **`AC-1.3.6` eu escrevi**
+— acrescentei-o justamente porque o modo de falha era sutil (`pscLabel`
+devolvendo `undefined` na mensagem que o médico lê) — e marquei como ✅ provado
+**sem um caso sequer**. Quem derrubou foi o `spec_audit`, cruzando criteria
+contra tags de teste.
+
+⚠️ **A lição não é "escreva mais testes"**: é que *"eu li o código e está
+certo"* não é prova, e eu registrei isso duas vezes no mesmo sprint como se
+fosse. Está escrito no cabeçalho do arquivo novo, para a próxima sessão.
+
+Vieram 16 casos em `packages/contracts/src/signature.test.ts` — e três deles
+nasceram de a **própria trava do `AC-1.3.5` reprovar**:
+
+1. ela casava o arquivo INTEIRO e reprovava por **comentário**. O critério fala
+   de *símbolo*: os docblocks explicam o fluxo do fornecedor porque é o assunto
+   do módulo, e `CERTILLION_SIGNER` é identificador que a **API define**. Uma
+   trava que obrigasse a apagar as duas coisas pioraria o código para se
+   satisfazer. Agora ela filtra comentários e literais antes de casar.
+2. ☠️ a regex era `/bry/i` e **não casava `BrySignatureOptions`** — o
+   símbolo exato que a D50 mandou remover. `` exige fronteira de palavra, e
+   depois de `Bry` vem `S`. **A trava não via o que foi escrita para ver**:
+   quarta ocorrência da família B37 → B375 → B390, e a única barata, porque
+   morreu no minuto em que nasceu. Quem a pegou foi o caso meta, que planta o
+   símbolo de propósito — e que agora usa as **mesmas** regexes da trava, não
+   uma cópia.
+3. a tag `@spec:` estava no `describe(`, onde **conta zero**. O
+   `check-spec-tags` do `pnpm lint` pegou. É a regra que o `AGENTS.md` registra
+   com quatro ocorrências na mesma sessão — e a quinta seria esta.
+
+## 🟡 A14 — a tag `@spec:` não tem namespace, e duas SPECs já colidem (B424)
+
+`@spec:AC-1.1.1` da `SPEC-ICP-CERTILLION` e da `SPEC-ASSISTENTE-IA` são a
+**mesma string**: as duas têm sprint 1 com features 1.1/1.2/1.3, e os testes das
+duas vivem no mesmo `packages/core`. O `TAG_RE` do `spec_audit.py:43` é
+puramente numérico.
+
+☠️ **Por que isto é do gate e não de estilo**: rodar o `spec_audit` desta SPEC
+contra a árvore reporta `AC-1.1.1`, `AC-1.2.1` e `AC-1.2.2` como **cobertos** —
+por testes que provam ferramentas do assistente. E `AC-1.2.1`/`AC-1.2.2` são
+exatamente **os dois passos humanos** que exigem credencial real e print do
+validador. O gate diria "coberto" sobre o que ninguém executou.
+
+**Medido**: a árvore tem 17 tags `AC-1.x.y` distintas; os quatro arquivos do ICP
+carregam **6** (`AC-1.2.3`–`1.2.6`, `1.3.3`, `1.3.4`). As outras 11 são da outra
+SPEC.
+
+⛔ **Não corrigido aqui de propósito** — mudar a convenção no meio do sprint,
+mexendo numa trava que duas SPECs usam, é escopo que ninguém pediu. **Mitigação
+aplicada**: `meta.convencao_de_tag` lista com nome os quatro arquivos de teste
+desta SPEC, e os três criteria de passo humano ganharam o sufixo **`:manual`**,
+que o `spec_audit` já entende como *"prova na avaliação, não no runner"*.
+⚠️ A mitigação **não fecha** o problema: ela depende de quem roda o gate ler o
+`meta.convencao_de_tag` antes de confiar no número.
+
 ## Veredito
 
-🟢 **PASSA** no que pode ser medido sem gastar assinatura real — com dois
-achados corrigidos dentro do próprio gate (A10 e A3), e **três criteria
+🟢 **PASSA** no que pode ser medido sem gastar assinatura real — com QUATRO
+achados corrigidos dentro do próprio gate (A10, A13, A3 e a trava do A13), e **três criteria
 declarados abertos** (A11, A12 e o `AC-1.3.3` no app de pé), que dependem de
 passo humano com credencial.
