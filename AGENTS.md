@@ -156,21 +156,23 @@ projeto inteiro contra as 12 normas hoje.
   paga TRÊS escritas de cache por janela, não uma. O custo por mensagem acerta
   apesar disso porque o cache absorve o prefixo maior — **se o cache falhar, o
   erro do prefixo aparece inteiro na fatura**.
-- 🔴 **O CONSERTO DA `P6` COBRE UMA FRASE, NÃO UMA CLASSE — e isso é decisão
-  sua.** ⛔ **A `P6` NÃO está aberta**: foi decidida por você em 20/08/2026 e
-  implementada no sprint 4. Não a reabra. ☠️ **O que a B421 mostra é que o
-  classificador `ehContextoEstourado` casa FRASE de comprimento de contexto** —
-  medido em 24/08 executando a função, `"Schema is too complex."` devolve
-  **`false`** e cai no ramo genérico, saindo como `unavailable` ("tente de
-  novo"). Aquele 400 é tão permanente quanto o outro. ⛔ **Hoje**: a pessoa
-  insiste para sempre. ⛔ **Quando a queda automática da D128 existir**: a
-  política tentará o SEGUNDO provedor com o mesmo payload impossível.
-  🙋 **A pergunta, e ela é NOVA**: mais um código por frase
-  (`payload_impossivel`), ou **inverter o default do ramo genérico do 400** —
-  permanente até prova em contrário, já que 400 quer dizer "seu pedido está
-  errado" e não "eu caí"? A segunda fecha a classe inteira; a primeira é menor.
-  Há caso de CARACTERIZAÇÃO marcado em `anthropic-falhas-do-pago.test.ts`, com
-  instrução do que trocar: ele vai ficar vermelho, **e é para ficar**.
+- ✅ **D158 — O `400` DO PROVEDOR É PERMANENTE ATÉ PROVA EM CONTRÁRIO.** Decidido
+  por você em 24/08/2026. ⛔ **A `P6` NÃO foi reaberta** — ela foi decidida em
+  20/08 e implementada no sprint 4; o que a B421 mostrou é que o conserto dela
+  casava **frase** (`ehContextoEstourado("Schema is too complex.")` → `false`,
+  medido) e não classe. ☠️ **A inversão é o desenho**: ninguém enumera de antemão
+  as frases que um provedor inventa; o STATUS, sim — `400` quer dizer *"seu
+  pedido está errado"*, não *"eu caí"*. Agora é a EXCEÇÃO que se nomeia.
+  ⚠️ **A régua para classificar qualquer erro novo**: *"mandar o MESMO payload a
+  OUTRO provedor tem chance de funcionar?"*. `429`/`5xx`/timeout → sim. **`401`
+  → SIM** (a chave de lá é outra) e por isso continua `unavailable`, com caso
+  guardando — quem lê "400 é permanente" tende a generalizar para "erro de
+  cliente é permanente" e desligaria a queda automática justamente na falha que
+  ela existe para cobrir. `400` → não.
+  ✅ **A metade de PRODUTO é parte da decisão**: código próprio no SSE e texto
+  próprio, porque `provider` diz "tente de novo" e a pessoa tentaria para sempre.
+  ⚠️ A exaustividade do texto é do TIPO (`Record<AssistantStreamErrorCode, …>`),
+  não de teste — código sem texto reprova no `tsc`.
 - 🟡 **B422 CORRIGIDA — o log do fail-open do teto não dizia nada.** É o ÚNICO
   sinal de que o freio do caixa não foi aplicado, e a chamada passava o objeto de
   CAMPOS na posição do ERRO: saía `errorName: "NaoErro"`, `message:

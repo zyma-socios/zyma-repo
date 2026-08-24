@@ -452,6 +452,14 @@ export async function POST(req: NextRequest): Promise<Response> {
 function codigoDoErro(reason: string): AssistantStreamErrorCode {
   if (reason === "context_too_long") return "context_too_long";
   /*
+   * ☠️ NÃO cai no `provider` de baixo, e a diferença é o produto inteiro (D158):
+   * `provider` diz "tente de novo", e este é o caso em que tentar de novo falha
+   * idêntico. Deixá-lo no balde grosso manteria o defeito que a B421 revelou —
+   * a pessoa insistindo para sempre — mesmo com a classificação já consertada
+   * no adapter.
+   */
+  if (reason === "pedido_invalido") return "pedido_invalido";
+  /*
    * Todo o resto vira `provider`. ⚠️ Deliberadamente GROSSO: `rate_limited` do
    * PROVEDOR, `timeout` e `unavailable` são a mesma coisa para quem está do
    * outro lado da tela — "não deu, tente de novo". Distinguir aqui só serviria

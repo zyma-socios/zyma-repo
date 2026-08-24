@@ -286,6 +286,18 @@ export class GeminiAssistantAdapter implements AssistantPort {
           "A conversa ficou longa demais para o provedor.",
         );
       }
+      /*
+       * ☠️ 400 É PERMANENTE ATÉ PROVA EM CONTRÁRIO (D158) — a mesma inversão do
+       * lado Anthropic, e ela precisa valer nos DOIS porque a D128 põe os dois
+       * na cadeia. Um provedor que classificasse 400 como "tente de novo" faria
+       * a queda automática levar o payload impossível justamente para o outro.
+       *
+       * ⛔ `401`/`403` continuam `unavailable`: credencial ruim aqui é o caso em
+       * que cair para o próximo provedor É a coisa certa.
+       */
+      if (res.status === 400) {
+        throw new AssistantError("pedido_invalido", "Gemini HTTP 400.");
+      }
       throw new AssistantError("unavailable", `Gemini HTTP ${res.status}.`);
     }
 

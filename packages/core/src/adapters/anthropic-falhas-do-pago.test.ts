@@ -7,20 +7,28 @@ import { AnthropicAssistantAdapter } from "./anthropic-assistant";
  * COMO O ADAPTER PAGO FALHA — gate `testar-sistema:falhas` do sprint 8.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * ☠️ ESTE ARQUIVO CONTÉM UM CASO DE CARACTERIZAÇÃO, E ELE ESTÁ MARCADO.
+ * ☠️ A PERGUNTA DESTE ARQUIVO É A CLASSE DO ERRO, e ela decide dinheiro.
  *
- * O caso do "Schema is too complex" **descreve o que o código faz hoje**. Ele
- * NÃO é uma aprovação do comportamento: está aqui para que a próxima pessoa veja
- * o defeito com um número ao lado em vez de redescobri-lo com a fatura.
+ * `unavailable` significa "tente de novo" — e é o que a queda automática da
+ * D128 vai ler para decidir se leva o MESMO payload ao próximo provedor. Uma
+ * classificação errada aqui não quebra nada hoje e custa duas chamadas pagas
+ * por falha amanhã.
  *
- * ⛔ **E ELE NÃO É A `P6`.** A `P6` está RESOLVIDA (dono, 20/08/2026) e
- * IMPLEMENTADA no sprint 4 — o caso do contexto estourado, logo acima, é a prova
- * dela funcionando. O que este arquivo mostra é que o conserto dela casa uma
- * FRASE e não uma CLASSE: um segundo 400 permanente, de forma diferente, cai no
- * ramo genérico.
+ * ⚠️ **A régua que separa as duas famílias**: *"mandar o MESMO payload a OUTRO
+ * provedor tem chance de funcionar?"*
  *
- * ⚠️ Quem decidir isso vai deixar este caso vermelho — e **é para deixar**. O
- * comentário dele diz o que escrever no lugar.
+ *   · `429`, `5xx`, timeout, conexão .. sim  → `unavailable`
+ *   · `401` (chave ruim NESTE provedor) .... sim  → `unavailable`
+ *   · `400` (o pedido está errado) ......... não → `pedido_invalido` (D158)
+ *   · `400` de contexto estourado .......... não, mas TEM conserto conhecido
+ *                                            (encurtar) → `context_too_long`
+ *
+ * ☠️ **A INVERSÃO DO `400` É A D158, e ela veio da B421.** Antes de 24/08/2026 o
+ * ramo genérico do 400 caía em `unavailable`, e o `ehContextoEstourado` casava
+ * só as frases de comprimento de contexto — `"Schema is too complex."` passava
+ * batido e o produto convidava a pessoa a insistir para sempre. Perseguir frase
+ * por frase não escala: ninguém enumera de antemão o que um provedor inventa. O
+ * STATUS, sim.
  */
 
 const TOOLS = [...READ_TOOLS];
@@ -75,42 +83,23 @@ describe("falhas do provedor pago", () => {
   });
 
   /**
-   * ☠️ CARACTERIZAÇÃO — O CONSERTO DA `P6` COBRE UMA FRASE, NÃO UMA CLASSE.
+   * 🔴 A TRAVA DA D158 — O 400 PERMANENTE NÃO PODE VOLTAR A DIZER "TENTE DE NOVO".
    *
-   * ⚠️ **A `P6` está RESOLVIDA e IMPLEMENTADA**, não aberta: o dono decidiu em
-   * 20/08/2026 e o sprint 4 entregou `context_too_long` na taxonomia, com o
-   * `ehContextoEstourado` e fiação nos dois adapters. O caso acima prova isso.
+   * ⚠️ **Este caso já foi de CARACTERIZAÇÃO**: até 24/08/2026 ele afirmava
+   * `unavailable`, descrevendo o defeito da B421 em vez de impedi-lo. A D158
+   * inverteu o default do `400` e ele virou trava — que é exatamente o que o
+   * comentário antigo mandava fazer quando a decisão saísse.
    *
-   * ☠️ **Mas o classificador casa FRASE, não CONCEITO.** Os quatro padrões dele
-   * falam de comprimento de contexto (`prompt is too long`, `input token count …
-   * exceeds`, `context length|window`). Medido em 24/08/2026:
-   * `ehContextoEstourado("Schema is too complex.")` devolve **`false`**.
+   * ☠️ **O que ele impede de voltar**: `"Schema is too complex."` é um 400 que
+   * nenhuma tentativa conserta. Com ele em `unavailable`, a pessoa insiste para
+   * sempre **e** a queda automática da D128 leva o payload impossível ao segundo
+   * provedor — duas falhas pagas onde cabe um erro honesto e imediato.
    *
-   * ⚠️ **Então a B421 não reabre a P6 — ela mostra que a resposta dela foi
-   * ESTREITA.** O 400 de schema é tão **permanente** quanto o de contexto (o
-   * payload não vai caber em tentativa nenhuma, com provedor nenhum, nunca), mas
-   * cai no ramo genérico e sai daqui como `unavailable`, que significa "tente de
-   * novo".
-   *
-   * ⚠️ **A pergunta nova, que é do dono e não estava na P6**: a taxonomia deve
-   * ganhar mais um código por frase (`payload_impossivel`), ou o ramo genérico do
-   * 400 deve inverter o default — permanente até prova em contrário, já que 400
-   * quer dizer "seu pedido está errado" e não "eu caí"?
-   *
-   * ⛔ **O que isso custa HOJE**: a pessoa vê "não consegui falar com o
-   * assistente", tenta de novo, e falha idêntico — para sempre, sem nada no
-   * produto dizendo que insistir não adianta.
-   *
-   * ⛔ **O que vai custar QUANDO a queda automática da D128 existir**: a política
-   * lerá `unavailable` e tentará o SEGUNDO provedor **com o mesmo payload
-   * impossível**. Duas falhas pagas onde deveria haver um erro honesto e
-   * imediato — que é, literalmente, o cenário que a `P6` escreveu.
-   *
-   * ✅ **QUANDO ISSO FOR DECIDIDO, ESTE CASO FICA VERMELHO, E É PARA FICAR.**
-   * Troque o `unavailable` esperado pela classe nova e apague este bloco — o
-   * defeito que ele descreve deixou de existir.
+   * ⚠️ Repare que a asserção NÃO depende da frase. É esse o ponto da inversão:
+   * qualquer 400 novo que a Anthropic invente cai aqui sem ninguém precisar
+   * descobrir a redação dele primeiro.
    */
-  it("🔴 CARACTERIZAÇÃO: 400 PERMANENTE de schema sai como `unavailable` — 'tente de novo'", async () => {
+  it("🔴 400 permanente vira `pedido_invalido`, não `unavailable` (D158)", async () => {
     const erro = await erroDe(
       comResposta(
         {
@@ -121,9 +110,47 @@ describe("falhas do provedor pago", () => {
       ),
     );
 
-    expect(erro.reason).toBe("unavailable");
-    // ⚠️ E o texto não distingue: é o mesmo de um 500.
+    expect(erro.reason).toBe("pedido_invalido");
+    // ⛔ O status fica (o operador precisa); o corpo, não (invariante 5).
     expect(erro.message).toBe("Anthropic HTTP 400.");
+  });
+
+  /**
+   * ☠️ A GUARDA CONTRA A INVERSÃO DEMAIS: `401` CONTINUA `unavailable`.
+   *
+   * É a metade que se perde quando alguém lê "400 é permanente" e generaliza
+   * para "erro de cliente é permanente". Chave ruim NESTE provedor é o caso em
+   * que cair para o segundo **É** a coisa certa, porque lá a chave é outra.
+   * Classificar 401 como `pedido_invalido` desligaria a queda automática
+   * justamente na falha que ela existe para cobrir.
+   */
+  it("⛔ 401 NÃO virou permanente — cair para o outro provedor é o certo ali (D158)", async () => {
+    const erro = await erroDe(
+      comResposta(
+        { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } },
+        401,
+      ),
+    );
+    expect(erro.reason).toBe("unavailable");
+  });
+
+  /**
+   * ⚠️ E `context_too_long` continua vindo ANTES do ramo do 400 — os dois são
+   * permanentes, mas só ele tem conserto automático conhecido (encurtar o
+   * histórico, D107). Fundi-los perderia essa informação, e o caso lá em cima é
+   * quem guarda a ordem.
+   */
+  it("⚠️ o 400 de contexto NÃO foi absorvido pelo `pedido_invalido` (a ordem importa)", async () => {
+    const erro = await erroDe(
+      comResposta(
+        {
+          type: "error",
+          error: { type: "invalid_request_error", message: "prompt is too long: 250000 tokens" },
+        },
+        400,
+      ),
+    );
+    expect(erro.reason).toBe("context_too_long");
   });
 
   /**

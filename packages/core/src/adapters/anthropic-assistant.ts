@@ -414,6 +414,27 @@ function toAssistantError(error: unknown): AssistantError {
       );
     }
     /*
+     * ☠️ 400 É PERMANENTE ATÉ PROVA EM CONTRÁRIO (D158) — a inversão do default.
+     *
+     * Até 24/08/2026 todo 400 que não casasse as frases de contexto caía no
+     * `unavailable` de baixo, que significa "tente de novo". A B421 mostrou o
+     * custo disso: `"Schema is too complex."` é um 400 que **nenhuma tentativa
+     * conserta**, e o produto convidava a pessoa a insistir para sempre.
+     *
+     * ⚠️ Perseguir frase por frase não escala — ninguém enumera de antemão o que
+     * um provedor vai inventar. O STATUS, sim: `400` quer dizer "seu pedido está
+     * errado". A exceção conhecida (`context_too_long`) fica ACIMA desta linha,
+     * porque ela é a única com conserto automático.
+     *
+     * ⛔ E `401` continua caindo no `unavailable` de baixo, **de propósito**:
+     * chave ruim num provedor é o caso em que cair para o segundo É a coisa
+     * certa, porque lá a chave é outra.
+     */
+    if (error.status === 400) {
+      return new AssistantError("pedido_invalido", "Anthropic HTTP 400.");
+    }
+
+    /*
      * ☠️ Nem a mensagem NEM o `cause` (invariante 5). A mensagem de um 400 da
      * Anthropic pode citar o conteúdo do request, e o assistente trafega nome de
      * paciente — medido no gate `testar-sistema:falhas` do sprint 1.

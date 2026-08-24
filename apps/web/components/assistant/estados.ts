@@ -102,6 +102,27 @@ export const TEXTO_DA_RECUSA: Record<AssistantStreamErrorCode, TextoDaRecusa> = 
     corpo: "Comece uma conversa nova e me pergunte de novo. O histórico antigo continua salvo.",
     podeTentarDeNovo: false,
   },
+  pedido_invalido: {
+    /*
+     * ☠️ A METADE DE PRODUTO DA D158, e é ela que muda o que a pessoa faz.
+     *
+     * `provider` diz "pode tentar de novo" — e num 400 permanente isso é um
+     * convite a insistir para sempre, com o mesmo resultado. Foi o que a B421
+     * teria causado: toda mensagem de ADMIN falhando idêntico, e a tela pedindo
+     * mais uma.
+     *
+     * ⚠️ **A CULPA É NOSSA E O TEXTO DIZ ISSO.** Não é "você fez algo errado" —
+     * a pessoa só perguntou. Sem essa frase, quem lê tenta reformular a pergunta
+     * (que não muda nada) em vez de avisar alguém, e o defeito fica invisível
+     * exatamente enquanto está acontecendo com todo mundo.
+     *
+     * ⛔ Sem detalhe do provedor: o status HTTP não é assunto de quem usa.
+     */
+    titulo: "Não consegui montar o pedido",
+    corpo:
+      "O problema é nosso, não seu — e tentar de novo agora daria no mesmo. Já registramos aqui; se for urgente, fale com o suporte.",
+    podeTentarDeNovo: false,
+  },
   surface_forbidden: {
     /*
      * ⚠️ NA PRÁTICA QUASE NINGUÉM VÊ ESTE TEXTO, e mesmo assim ele importa: o

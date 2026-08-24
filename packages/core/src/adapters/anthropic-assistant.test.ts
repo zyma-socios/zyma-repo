@@ -395,8 +395,13 @@ describe("sabotagem do provedor", () => {
       .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
       .catch((e: unknown) => e)) as AssistantError;
 
-    // 400 de schema, não de contexto: continua `unavailable`.
-    expect(erro.reason).toBe("unavailable");
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
 
     const serializado = JSON.stringify({
       message: erro.message,
@@ -501,7 +506,13 @@ describe("sabotagem do provedor", () => {
       .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
       .catch((e: unknown) => e)) as AssistantError;
 
-    expect(erro.reason).toBe("unavailable");
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
     expect(erro.message).toContain("400");
     expect(erro.message).not.toContain("Maria Silva");
     expect(erro.message).not.toContain("123.456.789-00");

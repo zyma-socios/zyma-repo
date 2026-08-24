@@ -14,7 +14,7 @@
 |---|---|---|
 | F1 | provedor devolve 429 | 🟢 vira `rate_limited` — transitório de verdade |
 | F2 | provedor devolve 400 de contexto estourado | 🟢 classe própria (`context_too_long`) |
-| F3 | **provedor devolve 400 PERMANENTE (schema)** | 🔴 **vira `unavailable` — "tente de novo"** · o conserto da `P6` casa FRASE, não classe |
+| F3 | **provedor devolve 400 PERMANENTE (schema)** | 🟢 **CORRIGIDO pela D158** — vira `pedido_invalido`; era `unavailable` |
 | F4 | 400 com nome de paciente no corpo | 🟢 não vaza na mensagem nem no `cause` |
 | F5 | 401 (chave inválida) | 🟢 `unavailable`, sem citar a chave |
 | F6 | banco fora do ar na leitura do gasto | 🟢 fail-OPEN **declarado**, e a rota segue |
@@ -59,17 +59,34 @@ sem nada no produto dizendo que insistir não adianta.
 Duas falhas pagas onde deveria haver um erro honesto e imediato — que é,
 literalmente, o cenário que a `P6` escreveu quando ninguém tinha visto acontecer.
 
-⚠️ **Não corrigido neste sprint, e de propósito.** É decisão do dono — muda o
-vocabulário do port, que a D128 vai consumir —, e o sprint 8 não é o lugar de
-decidir por ele. O caso de caracterização está marcado no arquivo de falhas, com
-instrução escrita do que trocar: ele vai ficar vermelho, e é para ficar.
+## ✅ F3 — RESOLVIDO no mesmo dia: a D158 inverteu o default do 400
 
-🙋 **A pergunta que sobra para o dono, e ela é NOVA — não estava na `P6`**: a
-taxonomia deve ganhar mais um código por frase (`payload_impossivel`), ou o ramo
-genérico do 400 deve **inverter o default** — permanente até prova em contrário,
-já que `400` quer dizer *"seu pedido está errado"* e não *"eu caí"*? A segunda
-opção fecha a classe inteira em vez de perseguir frase por frase; a primeira é
-menor e não mexe no que já funciona.
+O dono decidiu em 24/08/2026: **inverter**, em vez de acrescentar mais um código
+por frase. `400` passa a ser permanente até prova em contrário.
+
+- `pedido_invalido` entra em `AssistantFailure`, nos **dois** adapters (a D128 põe
+  os dois na cadeia; um provedor que classificasse 400 como transitório faria a
+  queda levar o payload impossível justamente para o outro).
+- Código próprio no SSE **e texto de produto próprio** — sem isso o erro cairia em
+  `provider`, cujo texto convida a tentar de novo, e a pessoa tentaria para
+  sempre. Era o defeito que a B421 teria causado.
+- ⛔ **`401` continua `unavailable`, de propósito**, com caso guardando: chave
+  ruim NESTE provedor é o caso em que cair para o segundo **é** o certo.
+- ⚠️ `context_too_long` continua vindo ANTES: os dois são 400 permanentes, mas só
+  ele tem conserto automático conhecido (encurtar, D107).
+
+☠️ **O caso de caracterização virou TRAVA** — era exatamente o que o comentário
+dele mandava fazer quando a decisão saísse. E a asserção **não depende da frase**:
+qualquer 400 novo que um provedor invente cai nela sem ninguém precisar descobrir
+a redação primeiro.
+
+⚠️ **A exaustividade do texto de produto é do TIPO, não de teste**:
+`TEXTO_DA_RECUSA` é `Record<AssistantStreamErrorCode, …>`, então acrescentar
+código sem texto reprova no `tsc`. Foi o que aconteceu enquanto eu escrevia.
+
+⚠️ **Quatro testes antigos afirmavam o default velho** (`400 → unavailable`) e
+foram atualizados. A pergunta deles — *o corpo do provedor não vaza* — continua a
+mesma; só a classe mudou.
 
 ## 🟡 F7 — o log do fail-open não dizia nada (B422)
 
