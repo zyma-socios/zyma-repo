@@ -416,7 +416,36 @@
         "como": "Suítes verdes + relatório de divergências entre o adapter e a API real. COBRAR do implementador a evidência do passo humano: print do validador externo mostrando assinatura ICP-Brasil válida. O evaluator não produz essa evidência, ele a exige."
       },
       "entregavel": "Um PDF de teste sai assinado com certificado real e passa em validador externo.",
-      "progress": "pending",
+      "progress": "in_progress",
+      "progress_nota": "Código das features 1.1, 1.2 e 1.3 ESCRITO e medido em 24/08/2026, na branch local `feat/icp-s1-adapter-certillion` (commits `a42b0d0` e `d2b736f`). ⛔ NÃO é `review`: os três gates do sprint ainda não rodaram, e DOIS criteria dependem de passo humano que nenhum agente executa.",
+      "o_que_esta_provado": {
+        "medido_em": "2026-08-24",
+        "AC-1.1.1": "✅ `grep -ri bry packages apps` devolve 2 ocorrências, ambas em COMENTÁRIO histórico (o teste que assere a ausência do arquivo, e a nota no barrel dizendo por que o adapter saiu). Nenhum código ativo.",
+        "AC-1.1.2": "✅ `pnpm build` 4/4. ⚠️ Ele estava VERMELHO em `dev` ANTES deste sprint, por um `export` de const em arquivo `\"use server\"` (`assistant.ts:191`) — medido no próprio `dev` (323493c). Corrigido em commit SEPARADO e registrado como B423.",
+        "AC-1.1.3": "✅ `@repo/core` 911 testes em 70 arquivos, sem os 5 casos de BRy.",
+        "AC-1.1.4": "✅ `docs/certillion/` com 5 arquivos do kit (commit `f8f8606`) + `PROVENIENCIA.md`. O `AGENTS.md` aponta para lá, no mapa da documentação. Os 4 exemplos de Java/PHP/Python/Ruby ficaram de fora: este repo não os executa.",
+        "AC-1.1.5": "✅ 6 linhas `CERTILLION_*` no `.env.example`, zero `BRY_*`. As envs também trocaram no `ENVS-POR-APP.md` e no `globalEnv` do `turbo.json`.",
+        "AC-1.2.3": "✅ 24 casos com `fetch` falso cobrindo URL de cada endpoint, headers, corpo do `/signature`, o multipart, o par PKCE e o cache do token de sistema.",
+        "AC-1.2.4": "✅ caso próprio: HTTP 200 com `status.code` 110 é tratado como ERRO.",
+        "AC-1.2.5": "✅ os 14 códigos do mapa, um a um, mais um caso que assere que `SignatureDocumentRejectedError` NÃO captura o 212 — a distinção que a 4.3 consome.",
+        "AC-1.2.6": "✅ o log leva `{http, code, name, detail}` e o caso assere que segredo e conteúdo de documento NÃO aparecem.",
+        "AC-1.2.8": "✅ 911 testes verdes.",
+        "AC-1.3.1": "✅ `pnpm check-types` 8/8, e depois `tsc --noEmit` direto nos 6 alvos (exit 0 em todos) porque o `db:generate` passou a dar EPERM com o dev server de pé segurando a DLL do Prisma.",
+        "AC-1.3.2": "✅ `@repo/contracts` 575 testes em 26 arquivos.",
+        "AC-1.3.4": "✅ `buildSignature` lança em produção sem `SIGNATURE_ADAPTER` explícito — nunca cai em mock.",
+        "AC-1.3.5": "✅ nenhum símbolo com nome de fornecedor no port ou nos contratos.",
+        "AC-1.3.6": "✅ `pscLabel(code)` com fallback triplo; nunca `undefined`.",
+        "mutacao": "8 sabotagens no adapter, 8 MORTAS: aceitar qualquer `status.code` (3 casos), token sem cache (1), PKCE sem hash (1), logar o JSON inteiro (1), 711 virando erro genérico (2), gravar o lifetime pedido (1), mandar o token do sistema no `/signature` (1), ignorar o limite de 100 KB (1)."
+      },
+      "o_que_NAO_esta_provado": {
+        "AC-1.2.1": "⛔ NENHUMA chamada real foi feita. Não há credencial Certillion neste ambiente (`grep CERTILLION` no `.env.local` devolve zero), e nenhuma suíte automatizada chama a API — não existe sandbox, toda assinatura é ICP real e sai do balde único de 200/mês.",
+        "AC-1.2.2": "⛔ PASSO HUMANO. Exige certificado ICP real e olho humano no validador externo. O evaluator COBRA o print; ninguém o produziu.",
+        "AC-1.2.7": "⛔ `SIGNATURE_TIMEOUT_MS` existe e é exportada, mas está em 120 s como TETO DE SEGURANÇA, não como medição — e o comentário da constante diz isso com todas as letras. Só uma assinatura real com PIN/push fecha este critério. ⚠️ O caso de teste que existe prova EXISTÊNCIA e nada mais; suíte verde aqui não é o critério atendido.",
+        "AC-1.3.3": "⚠️ o caminho do mock é exercitado em TESTE (upload → assinar → baixar, com o PDF carregável e a tarja), mas ninguém rodou o fluxo na aplicação de pé, com dev server e sessão autenticada.",
+        "gates": "⛔ `testar-sistema:features`, `testar-sistema:falhas` e `verificar-seguranca:full` ainda não rodaram. Relatórios esperados em `docs/gates/icp-certillion-1-*.md`."
+      },
+      "fronteira_com_o_sprint_2": "O PKCE exige persistir o `code_verifier` até o callback, e a coluna `SignatureSession.codeVerifier` é da feature 2.1. Com `SIGNATURE_ADAPTER=certillion` a `startSignatureAuth` RECUSA antes de mandar o médico ao PSC — é guarda, não TODO: deixar seguir queimaria autorização real num fluxo que o `/token` recusaria com `invalid_grant`.",
+      "divida_declarada_no_codigo": "`assinarPdf` em `apps/web/lib/signature.ts` encadeia os três passos SEM idempotência, porque a tabela `SignatureAttempt` é da feature 4.1. Falha no download faz a retentativa pagar de novo. ⚠️ NÃO é regressão — o `signPdf` removido tinha exatamente o mesmo comportamento; é a dívida antiga, agora com nome, lugar e data para morrer (4.2).",
       "features": [
         {
           "id": "1.1",
