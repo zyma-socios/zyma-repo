@@ -5,7 +5,6 @@
   "revisada_em": "2026-08-20 — revisão cruzada contra o código real; 14 correções de fiação aplicadas, ver `correcoes_da_revisao`",
   "objetivo": "Tirar a assinatura digital do mock e colocar assinatura ICP-Brasil com validade jurídica em produção, usando a API Certillion (e-Sec). Fecha o bloqueio de go-live registrado no AGENTS.md e no CHECKLIST-LANCAMENTO.",
   "substitui": "O antigo sprint 7 da SPEC-WEB-SITE, escrito sobre a BRy. Aquele sprint JÁ FOI REMOVIDO de lá em 20/08/2026 por outra sessão, e o levantamento foi preservado em docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md (marcado como CONSUMIDO). L1, L2, L3, L6 e L7 estão mapeadas para sprints daqui. L4 virou a lista dinâmica de PSCs (1.3). L5 caducou: era um produto específico da BRy; o equivalente virou a pergunta de metadados CFM/CFF, ainda aberta com o fornecedor (gap G2). L8 caducou junto com o adapter; o equivalente está nos acceptance criteria da 1.2.",
-
   "meta": {
     "projeto": "Zyma — assinatura ICP-Brasil de verdade, via Certillion",
     "versao": "1.1",
@@ -24,7 +23,6 @@
     "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3: 5 + 8 + 6, sendo o AC-1.3.6 acrescentado em 24/08 para cobrir o `pscLabel`, que o caso_positivo exigia e nenhum criterion cobria). Os sprints 2-5 ainda NÃO estão — serão numerados quando cada prompt for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` ela não é cobertura e conta zero (regra do AGENTS.md).",
     "auditoria": "`python .claude/spec_audit.py docs/specs/SPEC-ICP-CERTILLION.json --estrutura --root .` — em 24/08/2026 restam DOIS erros conhecidos e deliberados: criteria sem tag nos sprints 2-5, e `page_structure` ausente nas features de frontend (2.2, 2.3, 3.2, 4.3, 5.2). Ambos fecham sprint a sprint, na geração de cada prompt. Não são bug."
   },
-
   "sequenciamento": {
     "decisao_registrada": "O rascunho registra decisão do dono (20/08/2026) de escrever a SPEC de ICP DEPOIS de implementar a SPEC-ASSISTENTE-IA (sprints 2-8). A SPEC foi escrita antes porque as credenciais da Certillion chegaram — escrever com a informação fresca é barato; implementar é que tem ordem.",
     "pergunta_ao_dono": "✅ RESPONDIDA em 24/08/2026 — ver `resposta_do_dono` abaixo. Mantida aqui como histórico; não voltar a perguntar.",
@@ -32,7 +30,6 @@
     "o_que_esta_spec_destrava": "O sprint 3 da SPEC-WEB-SITE (migração de acervo em lote) está em standby condicionado a 'a assinatura ICP ter validade real'. Quando esta SPEC fechar, revisitar aquele standby — e antes de descongelar, os três itens já registrados lá: teto de ai_imports, estratégia de storage, e o pré-requisito A-1.",
     "bloqueio_de_go_live": "AGENTS.md e CHECKLIST-LANCAMENTO listam a assinatura em mock como impeditivo. Enquanto esta SPEC não fechar, o bloqueio continua de pé."
   },
-
   "correcoes_da_revisao": [
     "A rota pública precisa de policy de RLS + helper `withVerificationProtocol`, seguindo `withShareToken`/`withFeedToken` que JÁ EXISTEM em packages/db/src/tenant.ts. Sem isso, `Document` sob RLS devolve zero linhas e a página dá 404 em protocolo válido.",
     "A rota precisa entrar na allowlist do `apps/web/proxy.ts` e nascer dentro do route group `(public)`, senão redireciona para /login.",
@@ -49,10 +46,8 @@
     "As antigas Q1 (nome do paciente na página pública) e Q3 (duração da sessão) estavam listadas como pendentes mas já decididas no corpo — o coder decidiria sem perceber. A de nome virou D55, com a opção segura; a de duração virou decisão da 2.2. ⚠️ O `Q1` que existe HOJE em `decisoes_pendentes_do_dono` é OUTRA pergunta, criada depois: a de sequenciamento, que bloqueia o sprint 1. As duas pendentes de verdade são o Q1 de ordem e o Q2 de teto.",
     "Validação em ferramenta externa é passo humano, não automatizável por agente. Declarada como tal, seguindo o precedente `validacao_viva_pendente_humana` da SPEC-WEB-SITE."
   ],
-
   "prd_ref": "Não existe PRD do produto. As decisões vivem aqui e em docs/notas-reuniao-certillion.md.",
   "ui_referencia": "apps/web é o padrão-ouro (AGENTS.md). Painel de assinatura: espelhar components/scribe/signature-panel.tsx. Rota pública de verificação: espelhar apps/web/app/(public)/p/[token]/page.tsx — mesmo problema já resolvido no produto (página anônima, sem chrome do app, expondo o mínimo, com token não adivinhável e policy de RLS própria).",
-
   "contexto_do_fornecedor": {
     "empresa": "E-SEC Tecnologia em Segurança de Dados Ltda · CNPJ 03.242.841/0001-01 · Florianópolis/SC",
     "contato": "Rodrigo Sodré — rodrigo@esec.com.br",
@@ -70,7 +65,6 @@
     "preco": "PAdES AD-RB: Flex 0-999 R$0,33 · Essencial 1.000-4.999 R$0,22 (franquia R$325) · Profissional 5.000-24.999 R$0,15 (franquia R$1.191,67) · Empresarial 25.000-49.999 R$0,10 (franquia R$4.080,56). Inclui 200 KB de transmissão por assinatura (100 KB envio + 100 KB retorno); cada 1 MB extra equivale a 1 assinatura. Pós-pago, sem franquia mínima.",
     "em_aberto": "Preço do carimbo do tempo (AD-RT) e do arquivamento (AD-RA); se AD-RA existe em PAdES; se o PSC cobra por fora; se abrir sessão conta como 'login com certificado' (100% do valor da assinatura)."
   },
-
   "decisoes": [
     {
       "id": "D50",
@@ -153,22 +147,39 @@
       "dono": "Zyma (20/08/2026)"
     }
   ],
-
   "stack": [
-    { "item": "Certillion API (e-Sec)", "versao": "REST, OAuth2 + PKCE S256", "razao": "Fornecedor escolhido em D50. Aceita todos os PSCs ICP-Brasil sem contrato por provedor." },
-    { "item": "TypeScript strict + fetch nativo", "versao": "Node 20 (runtime nodejs nas rotas)", "razao": "Sem SDK oficial. O adapter é fetch puro, como o de storage e o de LLM já são." },
-    { "item": "node:crypto", "versao": "nativo", "razao": "PKCE (randomBytes + sha256) e o SHA-256 do conteúdo para idempotência. Zero dependência nova." },
-    { "item": "pdf-lib", "versao": "^1.17.1 — JÁ instalado em apps/web e packages/core", "razao": "É o motor de PDF do projeto (apps/web/lib/pdf.ts). Não introduzir segundo motor. @react-pdf/renderer NÃO existe aqui." },
-    { "item": "qrcode", "versao": "^1.5 — dependência NOVA", "razao": "Gerar o QR como PNG para embutir via pdf-lib. Alternativa avaliada: encoder próprio, descartada (custo de manutenção não se paga). É lib local, sem serviço, sem custo de infra." }
+    {
+      "item": "Certillion API (e-Sec)",
+      "versao": "REST, OAuth2 + PKCE S256",
+      "razao": "Fornecedor escolhido em D50. Aceita todos os PSCs ICP-Brasil sem contrato por provedor."
+    },
+    {
+      "item": "TypeScript strict + fetch nativo",
+      "versao": "Node 20 (runtime nodejs nas rotas)",
+      "razao": "Sem SDK oficial. O adapter é fetch puro, como o de storage e o de LLM já são."
+    },
+    {
+      "item": "node:crypto",
+      "versao": "nativo",
+      "razao": "PKCE (randomBytes + sha256) e o SHA-256 do conteúdo para idempotência. Zero dependência nova."
+    },
+    {
+      "item": "pdf-lib",
+      "versao": "^1.17.1 — JÁ instalado em apps/web e packages/core",
+      "razao": "É o motor de PDF do projeto (apps/web/lib/pdf.ts). Não introduzir segundo motor. @react-pdf/renderer NÃO existe aqui."
+    },
+    {
+      "item": "qrcode",
+      "versao": "^1.5 — dependência NOVA",
+      "razao": "Gerar o QR como PNG para embutir via pdf-lib. Alternativa avaliada: encoder próprio, descartada (custo de manutenção não se paga). É lib local, sem serviço, sem custo de infra."
+    }
   ],
-
   "passos_humanos": [
     "Validação do PDF assinado em ferramenta EXTERNA (validar.iti.gov.br ou Adobe Reader), nos sprints 1 e 4. Exige certificado ICP real e olho humano — um agente não executa. Declarado, não fingido, seguindo o precedente `validacao_viva_pendente_humana` da SPEC-WEB-SITE. O evaluator COBRA a evidência (print do validador anexado ao relatório do gate); não a produz.",
     "Teste do fluxo de autorização em CELULAR real (gap G4). jsdom não escaneia QR.",
     "Aprovação do dono para Q1 (ordem) antes do sprint 1 e Q2 (tetos) antes do sprint 5.",
     "🔴 DOIS E-MAILS QUE O GO-LIVE DEPENDE, e que nenhum código resolve: (1) o aval POR ESCRITO da Certillion para usar a credencial de integração em produção — a proposta assinada diz o contrário, e acordo verbal não sustenta operação com dado de saúde (D57, G3); (2) a confirmação POR ESCRITO de quem paga o PSC — se for repassado para nós e não para o médico, a D58 é reescrita e a copy da 2.3 muda inteira. O (2) precisa chegar ANTES do sprint 2 fechar, porque é ele que produz a copy. Nenhum dos dois é passo de código: são pré-requisitos externos, e estão aqui para não sumirem."
   ],
-
   "api_spec": {
     "nota": "Contrato do FORNECEDOR, consumido pelo adapter. A fonte canônica é certillion-openapi.yaml do kit, instalado em docs/certillion/ pela feature 1.1 — em divergência de campo ou tipo, o YAML vence. Paths relativos à base_url.",
     "endpoints": [
@@ -253,12 +264,24 @@
       }
     ],
     "codigos_de_status_internos": {
-      "100": "REQUEST_OK", "110": "TRANSACTION_IN_PROGRESS", "140": "SIGNATURE_VALID",
-      "209": "BAD_AUTHENTICATION", "212": "ACCOUNT_NO_CREDIT", "218": "USERS_EXCEEDED_MAXIMUM_ALLOWED",
-      "223": "TRANSACTION_NOT_AUTHORIZED", "249": "TOKEN_VALIDITY_INVALID", "250": "INVALID_ACCESS_TOKEN",
-      "301": "TIMEOUT", "400": "USER_CANCELED", "600": "CERTIFICATE_INVALID", "604": "CERTIFICATE_REVOKED",
-      "605": "CERTIFICATE_EXPIRED", "620": "CERTIFICATE_NOT_FOUND", "711": "DOCUMENT_NOT_FOUND",
-      "712": "WRONG_DOCUMENT_HASH", "713": "WRONG_DOCUMENT_TYPE"
+      "100": "REQUEST_OK",
+      "110": "TRANSACTION_IN_PROGRESS",
+      "140": "SIGNATURE_VALID",
+      "209": "BAD_AUTHENTICATION",
+      "212": "ACCOUNT_NO_CREDIT",
+      "218": "USERS_EXCEEDED_MAXIMUM_ALLOWED",
+      "223": "TRANSACTION_NOT_AUTHORIZED",
+      "249": "TOKEN_VALIDITY_INVALID",
+      "250": "INVALID_ACCESS_TOKEN",
+      "301": "TIMEOUT",
+      "400": "USER_CANCELED",
+      "600": "CERTIFICATE_INVALID",
+      "604": "CERTIFICATE_REVOKED",
+      "605": "CERTIFICATE_EXPIRED",
+      "620": "CERTIFICATE_NOT_FOUND",
+      "711": "DOCUMENT_NOT_FOUND",
+      "712": "WRONG_DOCUMENT_HASH",
+      "713": "WRONG_DOCUMENT_TYPE"
     },
     "rotas_nossas": [
       {
@@ -282,13 +305,14 @@
       }
     ]
   },
-
   "data_models": {
     "alteracoes": [
       {
         "modelo": "User",
         "mudanca": "aditiva",
-        "campos": ["crmUf String? — a UF do CRM. NÃO EXISTE hoje (só `crm String?`), e a feature 3.1 precisa dela no carimbo do documento"]
+        "campos": [
+          "crmUf String? — a UF do CRM. NÃO EXISTE hoje (só `crm String?`), e a feature 3.1 precisa dela no carimbo do documento"
+        ]
       },
       {
         "modelo": "SignatureSession",
@@ -338,7 +362,6 @@
       }
     ]
   },
-
   "envs": {
     "adicionar": [
       "SIGNATURE_ADAPTER=certillion|mock",
@@ -349,10 +372,13 @@
       "CERTILLION_SIGNER_BASE_URL (opcional; default https://cloud-ws.certillion.com/css/restful/application) — o adapter troca para esta quando psc=CERTILLION_SIGNER. Sem ela, certificado local devolve 404",
       "SIGNATURE_MONTHLY_HARD_CAP (default 200) — teto GLOBAL da instalação, não do plano. Existe porque o limite de 200/mês é da credencial de integração que a D57 põe em produção. Subir quando a chave de produção sair"
     ],
-    "remover": ["BRY_CLIENT_ID", "BRY_CLIENT_SECRET", "BRY_ENV"],
+    "remover": [
+      "BRY_CLIENT_ID",
+      "BRY_CLIENT_SECRET",
+      "BRY_ENV"
+    ],
     "nota": "Atualizar docs/ENVS-POR-APP.md na mesma PR — a linha `SIGNATURE_ADAPTER=mock; bry + BRY_* quando a BRy entrar` está desatualizada."
   },
-
   "file_structure": {
     "novos": [
       "packages/core/src/adapters/certillion-signature.ts",
@@ -394,7 +420,6 @@
       "Também tocados, e fáceis de esquecer: `.env.example` (envs novas), o barrel de adapters de packages/core (export do BrySignatureAdapter sai, o do Certillion entra), `apps/web/package.json` (dependência `qrcode`), o seed de PlanEntitlement e as páginas do admin no sprint 5."
     ]
   },
-
   "sprints": [
     {
       "id": 1,
@@ -409,7 +434,11 @@
         "docs/notas-reuniao-certillion.md",
         "packages/core/src/adapters/mock-signature.ts como referência de forma"
       ],
-      "gates": ["testar-sistema:features", "testar-sistema:falhas", "verificar-seguranca:full"],
+      "gates": [
+        "testar-sistema:features",
+        "testar-sistema:falhas",
+        "verificar-seguranca:full"
+      ],
       "gates_razao": "Integração externa que custa dinheiro por chamada e manipula credencial de assinatura. Piso escala para full.",
       "evaluator": {
         "agente": "evaluator",
@@ -541,7 +570,6 @@
         }
       ]
     },
-
     {
       "id": 2,
       "nome": "Sessão do certificado: escolha de duração, autorização e callback",
@@ -549,8 +577,18 @@
       "risco": "medio",
       "pre_requisito": 1,
       "coder_agent_id": "fullstack-developer",
-      "input": ["sprint 1 done", "apps/web/components/scribe/signature-panel.tsx", "app/api/assinatura/callback/route.ts", "app/(app)/encontros/page.tsx"],
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "input": [
+        "sprint 1 done",
+        "apps/web/components/scribe/signature-panel.tsx",
+        "app/api/assinatura/callback/route.ts",
+        "app/(app)/encontros/page.tsx"
+      ],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "auth (credencial de assinatura, sessão longa, callback com state) reforça o full; sprint com frontend injeta as duas de UI.",
       "evaluator": {
         "agente": "evaluator",
@@ -645,7 +683,6 @@
         }
       ]
     },
-
     {
       "id": 3,
       "nome": "Documento médico verificável",
@@ -661,7 +698,13 @@
         "apps/web/proxy.ts — a allowlist de rotas públicas",
         "modelo de documento pedido ao Rodrigo; se não chegou, usar o texto de rodapé da regra R10 do kit e validar depois"
       ],
-      "gates": ["testar-sistema:features", "testar-sistema:falhas", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "testar-sistema:falhas",
+        "verificar-seguranca:full",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "Rota PÚBLICA e anônima sobre tabela com RLS, expondo metadado de documento médico. É o maior risco de vazamento desta SPEC — por isso o risco subiu para alto e entrou testar-sistema:falhas.",
       "evaluator": {
         "agente": "evaluator",
@@ -735,10 +778,37 @@
             "arquivo": "apps/web/app/(public)/verificar/[protocolo]/page.tsx",
             "layout": "route group (public) — herda o layout sem chrome do app, o mesmo de /p/[token]",
             "regioes": [
-              { "nome": "Cabeçalho", "componentes": ["logo da Zyma", "título 'Verificação de documento'"], "origem": "espelho de app/(public)/p/[token]" },
-              { "nome": "Situação", "componentes": ["Badge"], "origem": "packages/ui — badge já existe", "dados": "signatureStatus, signatureAdapter" },
-              { "nome": "Identificação", "componentes": ["lista de definição"], "origem": "espelho de app/(public)/p/[token]", "dados": "tipo do documento · INICIAIS do paciente · nome, CRM e UF do médico · data de emissão" },
-              { "nome": "Nota de rodapé", "componentes": ["texto explicativo"], "origem": "novo — texto curto dizendo que a conferência do conteúdo se faz no PDF em mãos" }
+              {
+                "nome": "Cabeçalho",
+                "componentes": [
+                  "logo da Zyma",
+                  "título 'Verificação de documento'"
+                ],
+                "origem": "espelho de app/(public)/p/[token]"
+              },
+              {
+                "nome": "Situação",
+                "componentes": [
+                  "Badge"
+                ],
+                "origem": "packages/ui — badge já existe",
+                "dados": "signatureStatus, signatureAdapter"
+              },
+              {
+                "nome": "Identificação",
+                "componentes": [
+                  "lista de definição"
+                ],
+                "origem": "espelho de app/(public)/p/[token]",
+                "dados": "tipo do documento · INICIAIS do paciente · nome, CRM e UF do médico · data de emissão"
+              },
+              {
+                "nome": "Nota de rodapé",
+                "componentes": [
+                  "texto explicativo"
+                ],
+                "origem": "novo — texto curto dizendo que a conferência do conteúdo se faz no PDF em mãos"
+              }
             ],
             "dados_consumidos": "Document por verificationProtocol, via withVerificationProtocol. SOMENTE os campos da D55. Nenhum campo clínico, nenhum link para o PDF.",
             "referencia": "apps/web/app/(public)/p/[token]/page.tsx"
@@ -769,18 +839,33 @@
         }
       ]
     },
-
     {
       "id": 4,
       "nome": "Assinar de verdade, sem pagar duas vezes",
       "descricao": "As actions orquestram os 3 passos com retentativa por passo, trava contra a corrida do prontuário, registro de toda tentativa, e o médico assina os artefatos da consulta num clique.",
       "risco": "alto",
-      "pre_requisito": [2, 3],
+      "pre_requisito": [
+        2,
+        3
+      ],
       "pre_requisito_nota": "São DOIS: o 3 pelo PDF (o documento precisa nascer com QR antes de virar acervo assinado) e o 2 pela sessão do certificado (sem ela não há token de assinatura). O sprint 3 sozinho não basta.",
       "coder_agent_id": "fullstack-developer",
       "coder_agent_nota": "Era backend-developer enquanto o sprint tinha só database e api_endpoint. A feature 4.3 acrescentou frontend, então o coder sobe para fullstack — o mesmo dos sprints 2, 3 e 5.",
-      "input": ["sprints 1, 2 e 3 done", "SIGNATURE_TIMEOUT_MS medido em 1.2", "apps/web/lib/actions/signature.ts", "apps/web/lib/actions/prontuario.ts", "apps/web/lib/clinical-access.ts", "apps/web/components/scribe/signature-panel.tsx — o painel que a 4.3 edita; ele já recebe `entry` e `documents` juntos"],
-      "gates": ["testar-sistema:features", "testar-sistema:falhas", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "input": [
+        "sprints 1, 2 e 3 done",
+        "SIGNATURE_TIMEOUT_MS medido em 1.2",
+        "apps/web/lib/actions/signature.ts",
+        "apps/web/lib/actions/prontuario.ts",
+        "apps/web/lib/clinical-access.ts",
+        "apps/web/components/scribe/signature-panel.tsx — o painel que a 4.3 edita; ele já recebe `entry` e `documents` juntos"
+      ],
+      "gates": [
+        "testar-sistema:features",
+        "testar-sistema:falhas",
+        "verificar-seguranca:full",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "Toca prontuário, documento, upload e dinheiro — piso máximo. A feature 4.3 acrescenta frontend, o que injeta as duas gates de UI.",
       "evaluator": {
         "agente": "evaluator",
@@ -892,7 +977,6 @@
         }
       ]
     },
-
     {
       "id": 5,
       "nome": "Controle de custo",
@@ -903,8 +987,18 @@
       "coder_agent_id": "fullstack-developer",
       "progress": "bloqueado",
       "bloqueio": "🔴 NÃO COMEÇAR sem a resposta de Q2 (teto de assinaturas por plano). Sem o número, o único acceptance criterion possível é 'não é unlimited', que qualquer chute satisfaz — o evaluator não teria como reprovar. É decisão comercial do dono, não do coder.",
-      "input": ["sprint 4 done", "SignatureAttempt como fonte do consumo", "packages/contracts/src/{billing,entitlements}.ts", "docs/notas-reuniao-certillion.md §3", "resposta de Q2"],
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "conserta-design-ruim"],
+      "input": [
+        "sprint 4 done",
+        "SignatureAttempt como fonte do consumo",
+        "packages/contracts/src/{billing,entitlements}.ts",
+        "docs/notas-reuniao-certillion.md §3",
+        "resposta de Q2"
+      ],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "conserta-design-ruim"
+      ],
       "gates_razao": "Toca cobrança e a matriz de planos.",
       "evaluator": {
         "agente": "evaluator",
@@ -978,7 +1072,6 @@
       ]
     }
   ],
-
   "gaps_conhecidos": [
     {
       "id": "G1",
@@ -1017,9 +1110,15 @@
       "id": "G6",
       "titulo": "Não há PRD",
       "detalhe": "`user_stories_ref` vazio, como nas demais SPECs do projeto. As decisões D50-D59 fazem o papel de rastreabilidade."
+    },
+    {
+      "id": "G7",
+      "titulo": "Até o sprint 5, NADA freia o volume de assinaturas",
+      "detalhe": "Achado S2 do gate `verificar-seguranca:full`. `signDocument` e `signProntuario` não passam por rate limit nenhum, e cada execução bem-sucedida é uma assinatura COBRADA. Duplo-clique, laço de retentativa na UI ou sessão comprometida consomem o balde de 200/mês — que, sob a D57, é o MESMO balde da produção. O impacto não é indisponibilidade: é o médico seguinte não conseguir assinar.",
+      "a_armadilha": "⚠️ MEDIDO em 24/08: `SIGNATURE_MONTHLY_HARD_CAP` aparece SÓ no `turbo.json` e na documentação — nenhum `.ts` a lê. Ela foi declarada no sprint 1 junto das outras envs, e quem ler o `.env.example` conclui que o freio existe. Ele não existe, nem parcialmente.",
+      "acao": "Feature 5.1/5.2. Depende da Q2 (teto por plano), que segue aberta — implementar teto sem os números do dono seria chute, e o evaluator não teria como reprovar."
     }
   ],
-
   "decisoes_pendentes_do_dono": [
     {
       "id": "Q1",
@@ -1037,9 +1136,18 @@
       "pergunta": "Qual o teto de assinaturas mensais de cada plano — SOLO, CLINICA e PRO?",
       "impacto": "ALTO e BLOQUEANTE. Sem número o sprint 5 não pode começar: o coder chutaria e o evaluator não teria como reprovar. Contexto para decidir, das notas da reunião: a R$0,33 por assinatura, 2 assinaturas por consulta e ~87 consultas por médico ao mês dão ~174 assinaturas mensais por médico. Sugestão: SOLO 200/mês (1 médico), CLINICA 700 (3 médicos), PRO 1.500 (6 médicos) — cada um com folga de ~15% sobre o uso esperado.",
       "nota_d57": "Estes números são para o contrato de produção, que é o cenário real de venda. Durante o desenvolvimento o teto global (`SIGNATURE_MONTHLY_HARD_CAP`) fica em 200 e o disjuntor corta antes de qualquer franquia de plano — comportamento esperado, não bug. A resposta a esta pergunta não precisa esperar o contrato: decidir os números agora deixa o sprint 5 pronto para quando ele sair."
+    },
+    {
+      "id": "Q3",
+      "sprint": "go-live (não bloqueia merge)",
+      "bloqueante": false,
+      "origem": "Achado S3 do gate `verificar-seguranca:full` do sprint 1, 24/08/2026.",
+      "pergunta": "Existe base legal registrada e contrato de tratamento de dados (operador) com a e-Sec/Certillion? O PDF que sai daqui é dado pessoal SENSÍVEL de saúde — receita com nome do paciente e medicamento, atestado com CID quando houver — e fica retido de 24 a 48 h no servidor deles.",
+      "por_que_e_pergunta_e_nao_achado": "Ninguém neste gate leu o contrato. A proposta comercial da e-Sec pode já trazer a cláusula; afirmar qualquer coisa sobre isso sem ler seria inventar. O achado é que **a SPEC não registra** — busca por `LGPD`, `operador`, `DPA` e `base legal` no JSON devolvia ZERO ocorrências — e por isso a próxima sessão não tem como saber.",
+      "formato": "É o mesmo formato da `P13` da SPEC-ASSISTENTE-IA (nome de paciente indo a provedor de LLM), que bloqueia o GO-LIVE e não o merge. A diferença é que a P13 está vista e registrada; esta não estava em lugar nenhum.",
+      "acao_sugerida": "Conferir com o Dudu junto do que já está na mesa dele, e registrar a resposta AQUI — inclusive se a resposta for 'o contrato já cobre'."
     }
   ],
-
   "perguntas_ao_fornecedor": [
     "O preço do carimbo do tempo (AD-RT) e do arquivamento (AD-RA)",
     "AD-RA existe em PAdES, ou só em CAdES?",
