@@ -445,10 +445,10 @@
         "como": "Suítes verdes + relatório de divergências entre o adapter e a API real. COBRAR do implementador a evidência do passo humano: print do validador externo mostrando assinatura ICP-Brasil válida. O evaluator não produz essa evidência, ele a exige."
       },
       "entregavel": "Um PDF de teste sai assinado com certificado real e passa em validador externo.",
-      "progress": "in_progress",
-      "progress_nota": "Código das features 1.1, 1.2 e 1.3 ESCRITO e medido em 24/08/2026, na branch local `feat/icp-s1-adapter-certillion` (commits `a42b0d0` e `d2b736f`). ⛔ NÃO é `review`: os três gates do sprint ainda não rodaram, e DOIS criteria dependem de passo humano que nenhum agente executa.",
+      "progress": "review",
+      "progress_nota": "Features 1.1, 1.2 e 1.3 implementadas e os TRÊS gates do sprint executados em 24/08/2026, na branch local `feat/icp-s1-adapter-certillion`. ⛔ NÃO é `done`: quem move é o `evaluator`, e TRÊS criteria continuam abertos por dependerem de passo humano com credencial real (AC-1.2.1, AC-1.2.2, AC-1.2.7). Nada foi empurrado.",
       "o_que_esta_provado": {
-        "medido_em": "2026-08-24",
+        "medido_em": "2026-08-24 (implementação) + 24/08/2026 (os três gates)",
         "AC-1.1.1": "✅ `grep -ri bry packages apps` devolve 2 ocorrências, ambas em COMENTÁRIO histórico (o teste que assere a ausência do arquivo, e a nota no barrel dizendo por que o adapter saiu). Nenhum código ativo.",
         "AC-1.1.2": "✅ `pnpm build` 4/4. ⚠️ Ele estava VERMELHO em `dev` ANTES deste sprint, por um `export` de const em arquivo `\"use server\"` (`assistant.ts:191`) — medido no próprio `dev` (323493c). Corrigido em commit SEPARADO e registrado como B423.",
         "AC-1.1.3": "✅ `@repo/core` 911 testes em 70 arquivos, sem os 5 casos de BRy.",
@@ -461,17 +461,19 @@
         "AC-1.2.8": "✅ 911 testes verdes.",
         "AC-1.3.1": "✅ `pnpm check-types` 8/8, e depois `tsc --noEmit` direto nos 6 alvos (exit 0 em todos) porque o `db:generate` passou a dar EPERM com o dev server de pé segurando a DLL do Prisma.",
         "AC-1.3.2": "✅ `@repo/contracts` 575 testes em 26 arquivos.",
-        "AC-1.3.4": "✅ `buildSignature` lança em produção sem `SIGNATURE_ADAPTER` explícito — nunca cai em mock.",
+        "AC-1.3.4": "✅ AGORA SIM — 10 casos em `apps/web/test/assinatura-escolha-do-adapter.test.ts`, cobrindo os dois lados de cada guarda. ⚠️ ANTES DO GATE este criterion estava marcado como provado e havia sido verificado por LEITURA: o sensor derrubou com 6 mutações sobreviventes. Fica registrado porque a lição é sobre o método, não sobre o código.",
         "AC-1.3.5": "✅ nenhum símbolo com nome de fornecedor no port ou nos contratos.",
         "AC-1.3.6": "✅ `pscLabel(code)` com fallback triplo; nunca `undefined`.",
-        "mutacao": "8 sabotagens no adapter, 8 MORTAS: aceitar qualquer `status.code` (3 casos), token sem cache (1), PKCE sem hash (1), logar o JSON inteiro (1), 711 virando erro genérico (2), gravar o lifetime pedido (1), mandar o token do sistema no `/signature` (1), ignorar o limite de 100 KB (1)."
+        "mutacao": "8 sabotagens no adapter, 8 MORTAS: aceitar qualquer `status.code` (3 casos), token sem cache (1), PKCE sem hash (1), logar o JSON inteiro (1), 711 virando erro genérico (2), gravar o lifetime pedido (1), mandar o token do sistema no `/signature` (1), ignorar o limite de 100 KB (1).",
+        "AC-1.3.3": "⚠️ parcial. O caminho do mock é exercitado em teste (upload → assinar → baixar, PDF carregável, tarja), e `buildSignature` devolve o mock fora de produção — com caso. Ninguém rodou o fluxo na aplicação de pé com sessão autenticada.",
+        "suites_no_fechamento": "@repo/core 914 · @repo/contracts 575 · web 915 (64 skipped) · lint 7/7 com os 4 guards pré-turbo · build 4/4",
+        "nota_do_check_types": "`pnpm check-types` passou 8/8 antes de o dev server subir; depois disso o `db:generate` passa a dar EPERM no `.dll` do Prisma (o processo da porta 3000 segura o arquivo — armadilha já conhecida do projeto). Medido em volta: `npx tsc --noEmit` direto nos 7 alvos, exit 0 em todos."
       },
       "o_que_NAO_esta_provado": {
         "AC-1.2.1": "⛔ NENHUMA chamada real foi feita. Não há credencial Certillion neste ambiente (`grep CERTILLION` no `.env.local` devolve zero), e nenhuma suíte automatizada chama a API — não existe sandbox, toda assinatura é ICP real e sai do balde único de 200/mês.",
         "AC-1.2.2": "⛔ PASSO HUMANO. Exige certificado ICP real e olho humano no validador externo. O evaluator COBRA o print; ninguém o produziu.",
         "AC-1.2.7": "⛔ `SIGNATURE_TIMEOUT_MS` existe e é exportada, mas está em 120 s como TETO DE SEGURANÇA, não como medição — e o comentário da constante diz isso com todas as letras. Só uma assinatura real com PIN/push fecha este critério. ⚠️ O caso de teste que existe prova EXISTÊNCIA e nada mais; suíte verde aqui não é o critério atendido.",
-        "AC-1.3.3": "⚠️ o caminho do mock é exercitado em TESTE (upload → assinar → baixar, com o PDF carregável e a tarja), mas ninguém rodou o fluxo na aplicação de pé, com dev server e sessão autenticada.",
-        "gates": "⛔ `testar-sistema:features`, `testar-sistema:falhas` e `verificar-seguranca:full` ainda não rodaram. Relatórios esperados em `docs/gates/icp-certillion-1-*.md`."
+        "gates": "✅ RODADOS em 24/08/2026 — os três relatórios estão em `docs/gates/icp-certillion-1-*.md`. Ver `gates_executados`."
       },
       "fronteira_com_o_sprint_2": "O PKCE exige persistir o `code_verifier` até o callback, e a coluna `SignatureSession.codeVerifier` é da feature 2.1. Com `SIGNATURE_ADAPTER=certillion` a `startSignatureAuth` RECUSA antes de mandar o médico ao PSC — é guarda, não TODO: deixar seguir queimaria autorização real num fluxo que o `/token` recusaria com `invalid_grant`.",
       "divida_declarada_no_codigo": "`assinarPdf` em `apps/web/lib/signature.ts` encadeia os três passos SEM idempotência, porque a tabela `SignatureAttempt` é da feature 4.1. Falha no download faz a retentativa pagar de novo. ⚠️ NÃO é regressão — o `signPdf` removido tinha exatamente o mesmo comportamento; é a dívida antiga, agora com nome, lugar e data para morrer (4.2).",
@@ -568,7 +570,26 @@
             "`pscLabel(code)` devolve rótulo para PSC fora da lista conhecida — nunca `undefined`, com fallback final 'seu provedor de certificado'. É o que a 2.3 consome para nomear o provedor na mensagem de erro @spec:AC-1.3.6"
           ]
         }
-      ]
+      ],
+      "gates_executados": {
+        "testar-sistema:features": {
+          "relatorio": "docs/gates/icp-certillion-1-testar-sistema-features.md",
+          "veredito": "🟢 passa no que pode ser medido sem gastar assinatura real",
+          "achados": "2 corrigidos DENTRO do gate: (A10) o AC-1.3.4 estava marcado como provado e não tinha trava nenhuma — 6 mutações sobreviviam em `buildSignature`, incluindo negar a guarda que É o critério; (A3) a fixture do cache de token usava `expires_in: 300`, o MESMO valor do fallback, então certo e errado davam saída idêntica."
+        },
+        "testar-sistema:falhas": {
+          "relatorio": "docs/gates/icp-certillion-1-testar-sistema-falhas.md",
+          "veredito": "🟢 passa, com uma dívida declarada e provada",
+          "achados": "3 corrigidos: (F3 🔴) credencial em formato antigo virava crash não tratado em vez de 'reconecte seu certificado' — o cenário é real porque a migration roda MANUALMENTE em produção; (F5 🟡) um campo de log que ninguém lia fazia 'HTML de gateway' e 'JSON sem envelope' saírem idênticos; e o AC-1.3.4 acima. (F2b 🟡) a ausência de idempotência foi PROVADA por execução: duas tentativas = duas cobranças.",
+          "sensor_de_discriminacao": "3 alvos: `certillion-signature.ts` 37 mutações / 37 mortas (--max 45, nenhuma ficou fora) · `apps/web/lib/signature.ts` 8/8 · `mock-signature.ts` 2/2. ⚠️ Nas primeiras rodadas havia 7 sobreviventes; as correções acima nasceram delas, nenhuma foi encontrada por leitura."
+        },
+        "verificar-seguranca:full": {
+          "relatorio": "docs/gates/icp-certillion-1-verificar-seguranca-full.md",
+          "veredito": "🟡 passa COM RESSALVA — o 🔴 foi corrigido no gate, dois 🟡 ficam abertos e nenhum bloqueia o merge",
+          "achados": "(S1 🔴, corrigido) o `redirect_uri` era montado a partir de DUAS fontes — `NEXT_PUBLIC_APP_URL` na action e `req.nextUrl.origin` no callback: divergem em qualquer deploy com domínio próprio, e o `/token` responde `invalid_grant` DEPOIS de o médico já ter autenticado, queimando a autorização. A metade de segurança é que `nextUrl.origin` sai do cabeçalho `Host`, que é do cliente. (S2 🟡 → G7) nada freia o volume de assinaturas. (S3 🟡 → Q3) o PDF com dado de saúde vai a um operador sem base legal registrada na SPEC.",
+          "o_que_foi_medido_no_banco": "`SignatureSession` tem RLS com FORCE (confirmado) e o app conecta como `zyma_app` (rolsuper=false, rolbypassrls=false; `SELECT count(*)` sem tenant devolve 0). E a dúvida sobre a migration deste sprint ser um no-op silencioso foi RESPONDIDA: as migrations rodam por `DIRECT_URL` como `neondb_owner`, que tem **rolbypassrls=true** — a migration roda de verdade."
+        }
+      }
     },
     {
       "id": 2,
