@@ -17,7 +17,10 @@
     "seed:contas": "tsx scripts/seed-contas-teste.ts",
     "whatsapp:schedule": "tsx scripts/setup-qstash-schedule.ts",
     "canarias": "node --env-file-if-exists=.env.local --env-file=../../packages/db/.env --import ./scripts/usar-tsconfig-canarias.mjs --import tsx scripts/canarias-de-voz.mts",
-    "medir-prefixo": "node --env-file-if-exists=.env.local --env-file=../../packages/db/.env --import ./scripts/usar-tsconfig-canarias.mjs --import tsx scripts/medir-prefixo.mts"
+    "medir-prefixo": "node --env-file-if-exists=.env.local --env-file=../../packages/db/.env --import ./scripts/usar-tsconfig-canarias.mjs --import tsx scripts/medir-prefixo.mts",
+    "ler-consumo": "node --env-file-if-exists=.env.local --env-file=../../packages/db/.env --import ./scripts/usar-tsconfig-canarias.mjs --import tsx scripts/ler-consumo.mts",
+    "canario-medido": "node --env-file-if-exists=.env.local --env-file=../../packages/db/.env --import ./scripts/usar-tsconfig-canarias.mjs --import tsx scripts/canario-medido.mts",
+    "analisar-canario": "node --env-file-if-exists=.env.local --env-file=../../packages/db/.env --import ./scripts/usar-tsconfig-canarias.mjs --import tsx scripts/analisar-canario.mts"
   },
   "dependencies": {
     "@deepgram/sdk": "^5.4.0",
