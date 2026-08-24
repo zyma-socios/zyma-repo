@@ -3,7 +3,10 @@
   "provedor": "anthropic",
   "modelo": "claude-haiku-4-5",
   "remendo": null,
-  "assinadaPor": null,
+  "assinadaPor": {
+    "por": "Yan Ferreira",
+    "em": "2026-08-24T01:37:44.124Z"
+  },
   "itens": [
     {
       "id": "voz-admin-1",

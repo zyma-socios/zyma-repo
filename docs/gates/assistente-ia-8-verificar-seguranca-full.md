@@ -5,7 +5,8 @@
 
 ## Veredito
 
-🟢 **Passa**, com **um achado 🟡 corrigido** e **dois 🔵 registrados**.
+🟢 **Passa**, com **um achado 🟡 corrigido** e **dois 🔵 que o dono depois REVERTEU** —
+os dois viraram conserto em 24/08/2026, e as duas reversões estão marcadas abaixo.
 
 ⚠️ **O alvo nomeado deste gate é a D157** — a decisão que TIRA uma trava
 (`strict`) de sete ferramentas de escrita. Um gate de segurança que aprovasse
@@ -75,7 +76,7 @@ casos re-etiquetados.
 
 ## 🔵 Registrado, não corrigido
 
-### 1. Os scripts de leitura usam credencial de OWNER e enxergam todas as clínicas
+### 1. ~~Os scripts de leitura não precisam de fusível~~ — REVERTIDO, a `P8` foi resolvida
 
 `ler-consumo.mts` e `analisar-canario.mts` conectam pelo `DIRECT_URL` e exigem
 `BYPASSRLS` — **de propósito**, porque sem isso a RLS devolveria zero sem erro e
@@ -87,12 +88,23 @@ de IA de **toda a base**. Mitigações que existem: (a) só LEEM — nenhum `INS
 `.env`, e descomentá-lo é ato manual e deliberado; (c) o **host vai impresso** em
 toda execução, para ninguém concluir sobre a base errada.
 
-⛔ **Não ganharam fusível de `--aplicar-em`** como o `canarias-de-voz.mts`, e a
-razão é a assimetria: aquele SEMEIA, APAGA e GASTA; estes só leem. O fusível ali
-impede um estrago; aqui impediria uma leitura — e o que a leitura precisa evitar
-é conclusão sobre a base errada, que o host na tela resolve.
+⚠️ **ESTE ITEM FOI REVERTIDO PELO DONO EM 24/08/2026 — e o gate estava errado.**
 
-⚠️ **Se um dia algum deles passar a escrever, o fusível vira obrigatório.**
+O texto original dizia que os dois **não precisavam** de fusível de
+`--aplicar-em`, pela assimetria: o `canarias-de-voz.mts` SEMEIA, APAGA e GASTA;
+estes só leem. ☠️ **O `evaluator` apontou que essa decisão não era do gate — era
+a `P8`, aberta desde o sprint 2, e o sprint 8 a tinha AUMENTADO** criando dois
+scripts da mesma forma.
+
+✅ **Decisão do dono: fusível nos TRÊS**, incluindo o
+`packages/db/scripts/ai-usage-report.mts` que originou a `P8`. O argumento contra
+o 🔵 é bom: **imprimir o host depende de alguém LER a tela; o fusível não
+depende**, e o modo de falha é silencioso — o script devolve NÚMERO em vez de
+erro quando roda na base errada.
+
+Exercitado nos três caminhos: sem a flag aborta, com host errado aborta nomeando
+os dois, com host certo passa. ⚠️ Cada script nomeia o host que **ele** usa — o
+do `packages/db` resolve o endpoint do POOLER e os do `apps/web` o direto.
 
 ### 2. ~~A `P6` continua aberta~~ — CORRIGIDO no mesmo dia
 

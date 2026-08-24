@@ -17,6 +17,45 @@
  */
 import { PrismaClient } from "@repo/db";
 
+/**
+ * ⛔ FUSÍVEL DE HOST — a `P8`, aberta no gate de segurança do sprint 2 e decidida
+ * pelo dono em 24/08/2026.
+ *
+ * ☠️ **O MODO DE FALHA SEM ELE É SILENCIOSO, e é isso que o justifica num script
+ * que só LÊ**: o `packages/db/.env` tem o bloco de produção comentado logo
+ * abaixo do de dev, e descomentá-lo é um ato de UMA LINHA. Rodado contra a base
+ * errada, o script imprime NÚMERO em vez de erro — ninguém percebe, e a
+ * conclusão sai sobre a base errada.
+ *
+ * ⚠️ **Imprimir o host não bastava**, e era o que o gate do sprint 8 tinha
+ * decidido (🔵 "o host na tela resolve"). O dono decidiu o contrário, e o
+ * argumento contra é bom: imprimir depende de alguém LER a tela. O fusível não
+ * depende.
+ *
+ * Mesmo desenho do `canarias-de-voz.mts`, do `migrate-prod.mts` e da purga.
+ */
+function exigirHost(url: string, nomeado: string | undefined): string {
+  const host = url.replace(/^.*@/, "").replace(/[./].*$/, "") || "?";
+  if (!nomeado) {
+    console.error(
+      `\n  ⛔ nomeie o host, e o nome tem de bater com o do .env\n\n` +
+        `  Este .env resolveu para: ${host}\n\n` +
+        `  Esta leitura enxerga o consumo de TODAS as clínicas.\n` +
+        `    --aplicar-em ${host}\n`,
+    );
+    process.exit(1);
+  }
+  if (nomeado !== host) {
+    console.error(
+      `\n  ⛔ o host nomeado NÃO é o do .env\n\n` +
+        `  o .env resolveu:  ${host}\n` +
+        `  você digitou:     ${nomeado}\n`,
+    );
+    process.exit(1);
+  }
+  return host;
+}
+
 const args = process.argv.slice(2);
 const valor = (n: string) => {
   const i = args.indexOf(`--${n}`);
@@ -40,6 +79,10 @@ if (!papel?.bypassa) {
   console.error(`\n  ⛔ "${papel?.usuario}" não tem BYPASSRLS — a RLS devolveria zero sem erro.\n`);
   process.exit(1);
 }
+
+/* ⛔ FUSÍVEL DE HOST — a `P8`. Ver o docblock de `exigirHost`. */
+const host = exigirHost(url, valor("aplicar-em"));
+console.log(`  papel: ${papel.usuario} (BYPASSRLS) · banco ${host}`);
 
 type Linha = {
   refId: string;

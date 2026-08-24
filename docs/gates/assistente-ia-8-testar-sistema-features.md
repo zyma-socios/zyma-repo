@@ -35,7 +35,7 @@ caso novo deste sprint (features + falhas + segurança).
 | `AC-8.1.2` | 🟢 **PASSA** | `medir-prefixo.mts`, contador do provedor, custo zero — ver abaixo |
 | `AC-8.1.3` | 🟢 **PASSA** | 20 conversas · 59 mensagens · 110 chamadas · **R$ 1,15**. Desvio **−37,4%** (quente) e **+33,8%** (frio) — os dois dentro de ±40% |
 | `AC-8.1.4` | 🟢 **PASSA** | `anthropic-assistant.test.ts` — payload sem `effort`/`thinking` na 1ª chamada **e no retry**; 2 mutações, 2 mortas |
-| `AC-8.1.5` | 🟡 **MECÂNICA PASSA · falta a assinatura humana** | 40 canárias no `claude-haiku-4-5`, **1 achado** — o mesmo de 22/08, na mesma canária. ⛔ O `AC-4.4.11` exige veredito humano, e ele é do dono |
+| `AC-8.1.5` | 🟢 **PASSA** | 40 canárias no `claude-haiku-4-5`, **1 achado** — o mesmo de 22/08, na mesma canária. ✅ **Assinada por Yan Ferreira em 24/08/2026**, no CRU |
 
 ### 🔴 O sprint quase morreu aqui: a B421
 
@@ -136,10 +136,12 @@ semeada às **9h00** (a B409). ⚠️ **Não é regressão de voz e não é defe
 é a trava desenhada funcionando, sobre um comportamento de modelo já registrado.
 Os detectores de travessão, abertura, jargão, emoji e escopo deram zero.
 
-⛔ **O veredito da VOZ é HUMANO** (`AC-4.4.11`), e por isso este critério fica 🟡
-e não 🟢: as 40 respostas estão inteiras no relatório e **falta a assinatura do
-dono**. Nenhum script pode dá-la — um que pudesse transformaria o critério em
-carimbo.
+✅ **O veredito da VOZ é HUMANO** (`AC-4.4.11`) e foi **DADO**: assinada por
+**Yan Ferreira** em `2026-08-24T01:37:44Z`, gravada no CRU ao lado das 40
+respostas que ela julga — e não só no relatório, que é a lição da B412.
+
+⛔ **A assinatura vale para ESTE conjunto de respostas.** Rodada nova a derruba
+por desenho: as respostas mudam, e o que o dono leu deixa de existir.
 
 ✅ **A premissa falsa do enunciado fica registrada**: o `AC-8.1.5` diz que o
 modelo pago é *"um modelo que ninguém mediu"*. Foi medido em 22/08, contra este

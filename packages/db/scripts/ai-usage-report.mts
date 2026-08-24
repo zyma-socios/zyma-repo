@@ -13,7 +13,7 @@
  * ⚠️ ELE SÓ LÊ. Nenhum INSERT, UPDATE ou DELETE.
  *
  * Uso (a partir de `packages/db`):
- *   pnpm --filter @repo/db ai-usage:report 2026-08
+ *   pnpm --filter @repo/db ai-usage:report 2026-08 --aplicar-em <host>
  *
  * Sem argumento ele usa o mês corrente NO FUSO DO NEGÓCIO e diz qual escolheu —
  * o mesmo recorte que a gravação usa, senão o relatório e a linha discordariam
@@ -66,6 +66,51 @@ if (!DATABASE_URL) {
   console.error("DATABASE_URL ausente — rode com --env-file=.env a partir de packages/db.");
   process.exit(1);
 }
+
+/**
+ * ⛔ FUSÍVEL DE HOST — a `P8`, aberta desde o gate de segurança do sprint 2 e
+ * decidida pelo dono em 24/08/2026.
+ *
+ * ☠️ **O MODO DE FALHA SEM ELE É SILENCIOSO, e é isso que o justifica num script
+ * que só LÊ**: o `packages/db/.env` tem o bloco de produção comentado logo
+ * abaixo do de dev, e descomentá-lo é um ato de UMA LINHA. Rodado contra a base
+ * errada, o script imprime NÚMERO em vez de erro — ninguém percebe, e a conclusão
+ * sai sobre a base errada.
+ *
+ * ⚠️ **Imprimir o host não bastava**, e foi o que o gate do sprint 8 tinha
+ * decidido: o host na tela depende de alguém LER a tela. O fusível não depende.
+ *
+ * Mesmo desenho do `canarias-de-voz.mts`, do `migrate-prod.mts` e da purga.
+ */
+function exigirHost(url: string, nomeado: string | undefined): string {
+  const host = url.replace(/^.*@/, "").replace(/[./].*$/, "") || "?";
+  if (!nomeado) {
+    console.error(
+      `\n  ⛔ nomeie o host, e o nome tem de bater com o do .env\n\n` +
+        `  Este .env resolveu para: ${host}\n\n` +
+        `  Esta leitura enxerga o consumo de TODAS as clínicas.\n` +
+        `    --aplicar-em ${host}\n`,
+    );
+    process.exit(1);
+  }
+  if (nomeado !== host) {
+    console.error(
+      `\n  ⛔ o host nomeado NÃO é o do .env\n\n` +
+        `  o .env resolveu:  ${host}\n` +
+        `  você digitou:     ${nomeado}\n`,
+    );
+    process.exit(1);
+  }
+  return host;
+}
+
+const hostConferido = exigirHost(
+  DATABASE_URL,
+  process.argv.includes("--aplicar-em")
+    ? process.argv[process.argv.indexOf("--aplicar-em") + 1]
+    : undefined,
+);
+console.log(`  banco: ${hostConferido}`);
 
 const prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
 

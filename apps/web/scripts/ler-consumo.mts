@@ -30,6 +30,54 @@
  */
 import { PrismaClient } from "@repo/db";
 
+/**
+ * ⛔ FUSÍVEL DE HOST — a `P8`, aberta no gate de segurança do sprint 2 e decidida
+ * pelo dono em 24/08/2026.
+ *
+ * ☠️ **O MODO DE FALHA SEM ELE É SILENCIOSO, e é isso que o justifica num script
+ * que só LÊ**: o `packages/db/.env` tem o bloco de produção comentado logo
+ * abaixo do de dev, e descomentá-lo é um ato de UMA LINHA. Rodado contra a base
+ * errada, o script imprime NÚMERO em vez de erro — ninguém percebe, e a
+ * conclusão sai sobre a base errada.
+ *
+ * ⚠️ **Imprimir o host não bastava**, e era o que o gate do sprint 8 tinha
+ * decidido (🔵 "o host na tela resolve"). O dono decidiu o contrário, e o
+ * argumento contra é bom: imprimir depende de alguém LER a tela. O fusível não
+ * depende.
+ *
+ * Mesmo desenho do `canarias-de-voz.mts`, do `migrate-prod.mts` e da purga.
+ */
+function exigirHost(url: string, nomeado: string | undefined): string {
+  const host = url.replace(/^.*@/, "").replace(/[./].*$/, "") || "?";
+  if (!nomeado) {
+    console.error(
+      `\n  ⛔ nomeie o host, e o nome tem de bater com o do .env\n\n` +
+        `  Este .env resolveu para: ${host}\n\n` +
+        `  Esta leitura enxerga o consumo de TODAS as clínicas.\n` +
+        `    --aplicar-em ${host}\n`,
+    );
+    process.exit(1);
+  }
+  if (nomeado !== host) {
+    console.error(
+      `\n  ⛔ o host nomeado NÃO é o do .env\n\n` +
+        `  o .env resolveu:  ${host}\n` +
+        `  você digitou:     ${nomeado}\n`,
+    );
+    process.exit(1);
+  }
+  return host;
+}
+
+const args = process.argv.slice(2);
+const valor = (n: string) => {
+  const i = args.indexOf(`--${n}`);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+
+const desde = valor("desde") ?? "2026-08-01";
+const prefixo = valor("prefixo");
+
 const url = process.env.DIRECT_URL;
 if (!url) {
   console.error("\n  ⛔ DIRECT_URL ausente — é ela que carrega o papel de owner em dev.\n");
@@ -56,28 +104,19 @@ if (!papel?.bypassa) {
   process.exit(1);
 }
 /*
- * ⚠️ O HOST VAI IMPRESSO, e não é decoração. Esta leitura enxerga o consumo de
- * TODAS as clínicas, e o `.env` do `packages/db` tem o bloco de produção
- * comentado logo abaixo do de dev — as duas saídas são idênticas na tela. Sem o
- * host, quem lesse um número não saberia de qual base ele veio.
+ * ⛔ FUSÍVEL DE HOST — a `P8`, decidida pelo dono em 24/08/2026.
  *
- * ⛔ Não há fusível de `--aplicar-em` aqui como no `canarias-de-voz.mts` porque
- * este script só LÊ e não gasta. O que ele precisa impedir é conclusão sobre a
- * base errada, e para isso o nome na tela basta.
+ * ⚠️ **A primeira versão deste bloco só IMPRIMIA o host**, com o argumento de
+ * que o script só lê. O dono decidiu o contrário, e o argumento contra é bom:
+ * imprimir depende de alguém LER a tela, e o modo de falha é silencioso — o
+ * `.env` tem o bloco de produção comentado logo abaixo do de dev, e o script
+ * devolve NÚMERO em vez de erro quando roda na base errada.
  */
-const host = (url.replace(/^.*@/, "").replace(/[./].*$/, "")) || "?";
+const host = exigirHost(url, valor("aplicar-em"));
 console.log(
   `\n  papel: ${papel.usuario} (BYPASSRLS) · banco ${host} — a leitura enxerga todas as clínicas.`,
 );
 
-const args = process.argv.slice(2);
-const valor = (n: string) => {
-  const i = args.indexOf(`--${n}`);
-  return i >= 0 ? args[i + 1] : undefined;
-};
-
-const desde = valor("desde") ?? "2026-08-01";
-const prefixo = valor("prefixo");
 
 type Linha = {
   id: string;
