@@ -123,6 +123,84 @@ describe("getClientToken", () => {
     expect(chamadasDeToken).toHaveLength(1);
   });
 
+  it("a validade do cache é a CONCEDIDA, não o default de 300 s @spec:AC-1.2.3", async () => {
+    /*
+     * ☠️ ESTE CASO NASCEU DE UMA MUTAÇÃO SOBREVIVENTE, e a causa é a
+     * armadilha registrada no AGENTS.md: os outros casos usavam
+     * `expires_in: 300` — o MESMO valor do fallback. Trocar
+     * `typeof json.expires_in === "number"` por `!==` (ou seja: ignorar o
+     * que o provedor mandou e usar sempre 300) produzia saída IDÊNTICA, e a
+     * suíte ficava verde sobre um adapter que despreza a validade concedida.
+     * O esperado tem de vir de um número em que o certo e o errado DIFEREM.
+     *
+     * Na vida real, a diferença é uma chamada de token por operação em vez
+     * de uma por hora — e, no outro sentido (concedido MENOR que 300), um
+     * token vencido indo para o upload e voltando 401.
+     */
+    vi.useFakeTimers();
+    try {
+      const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/oauth/client_token")) {
+          return resposta({ access_token: "sys-token", expires_in: 3600 });
+        }
+        return resposta({ document_hash: "dh" });
+      });
+      const adapter = new CertillionSignatureAdapter({
+        clientId: "cid",
+        clientSecret: "csec",
+        env: "production",
+        fetchFn: fetchFn as unknown as typeof fetch,
+        logger,
+      });
+
+      await adapter.uploadDocument({ pdf: new Uint8Array([1]) });
+      // +1000 s: dentro de 3600, fora de 300. É aqui que os dois divergem.
+      vi.advanceTimersByTime(1_000_000);
+      await adapter.uploadDocument({ pdf: new Uint8Array([2]) });
+
+      const chamadasDeToken = fetchFn.mock.calls.filter((c) =>
+        String(c[0]).includes("/oauth/client_token"),
+      );
+      expect(chamadasDeToken).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sem `expires_in` no corpo, cai no default de 300 s @spec:AC-1.2.3", async () => {
+    /* O outro lado do caso acima: o fallback existe e é exercitado. Sem
+       este, "usar o concedido" poderia ser implementado explodindo quando o
+       campo falta — e o provedor não promete mandá-lo. */
+    vi.useFakeTimers();
+    try {
+      const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/oauth/client_token")) {
+          return resposta({ access_token: "sys-token" });
+        }
+        return resposta({ document_hash: "dh" });
+      });
+      const adapter = new CertillionSignatureAdapter({
+        clientId: "cid",
+        clientSecret: "csec",
+        env: "production",
+        fetchFn: fetchFn as unknown as typeof fetch,
+        logger,
+      });
+
+      await adapter.uploadDocument({ pdf: new Uint8Array([1]) });
+      vi.advanceTimersByTime(1_000_000);
+      await adapter.uploadDocument({ pdf: new Uint8Array([2]) });
+
+      const chamadasDeToken = fetchFn.mock.calls.filter((c) =>
+        String(c[0]).includes("/oauth/client_token"),
+      );
+      // Passou muito de 300 s: o token TEM de ser pedido de novo.
+      expect(chamadasDeToken).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("pede o token com grant_type=client_credentials, form-urlencoded @spec:AC-1.2.3", async () => {
     const { adapter, fetchFn } = makeAdapter(() => resposta({ document_hash: "dh-1" }));
     await adapter.uploadDocument({ pdf: new Uint8Array([1]) });
