@@ -96,160 +96,63 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 24/08/2026 ao fim do **sprint 8 da `SPEC-ASSISTENTE-IA`**.
-> **Cortada aqui a narrativa da execução** — as decisões estão em `decisoes` da
-> SPEC, os achados dos gates em `gates_executados` e nos três relatórios de
-> `docs/gates/assistente-ia-8-*`, e o que ganhou lastro desceu para "Não repetir".
->
+> Substituído em 24/08/2026 ao fim do **sprint 1 da `SPEC-ICP-CERTILLION`**.
+> A narrativa da execução fica nas `decisoes` da SPEC, em `gates_executados`, em
+> `evaluator_rodada_1`/`evaluator_rodada_2` e nos quatro relatórios de
+> `docs/gates/icp-certillion-1-*`. O que ganhou lastro desceu para "Não repetir".
 
 - 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
-  depois disso não terá nem ele ao lado nem o histórico de conversa — **só estes
-  arquivos**. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
-  não existe.** Antes de decidir qualquer coisa "porque parece óbvio", procure em
-  `decisoes` da SPEC do assunto e em "Não repetir" abaixo. ⚠️ **Nada disto
-  autoriza pressa**: o modo de falha desta semana não é lentidão, é decisão
-  tomada duas vezes em sentidos opostos.
-- ✅ **A `SPEC-ASSISTENTE-IA` FECHOU INTEIRA — os 8 sprints em `done`.** O sprint
-  8 passou na **2ª rodada** do `evaluator` (24/08/2026), com os 9 criteria
-  provados por execução dele, não por leitura do meu relatório. O registro está
-  em `evaluator_rodada_1`, `evaluator_rodada_2` e `evaluator_relatorio` do sprint
-  8 na SPEC. ⛔ **Nada foi empurrado** — commits locais em
-  `feat/assistente-s8-modelo-pago`.
-- 🔴 **FECHAR ESTA SPEC É O GATILHO DA `P13`, e isso não é metáfora**: o campo
-  `quando_o_dossie_vai` dela diz *"quando a SPEC-ASSISTENTE-IA inteira fechar"*.
-  Acabou de fechar. ⛔ A `P13` bloqueia o **GO-LIVE**, não o merge — é o
-  enquadramento jurídico de nome de paciente indo a provedor de LLM de terceiro,
-  e o dono trata com o Dudu. **Não reabra o assunto com ele.**
-- 🙋 **O QUE O `evaluator` DEIXOU PARA O DONO, e nada disso bloqueia**: confrontar
-  a conta com a **fatura** da Anthropic (ninguém abriu o painel do provedor — os
-  números são `costMicros` calculado); o `AC-8.2.3` **nunca teve olho humano**
-  (passa por render da página de produção, mas o painel autenticado não sobe
-  neste ambiente por causa do 2FA); e a **B408** volta à mesa, porque a condição
-  que o próprio dono escreveu em 22/08 (*"depois que todas as SPECs fecharem"*)
-  acabou de acontecer.
-- ✅ **A VOZ FOI ASSINADA**: Yan Ferreira, `2026-08-24T01:37:44Z`, no CRU ao lado
-  das 40 respostas que ela julga — e não só no relatório, que é a lição da B412.
-  ⛔ Ela vale para ESTE conjunto: rodada nova a derruba por desenho.
-- ✅ **A `P8` FECHOU** (dono, 24/08): fusível de host nos TRÊS scripts que leem
-  consumo de todas as clínicas, incluindo o `ai-usage-report.mts` que a originou
-  no sprint 2. ☠️ **E a régua desceu para o NÚCLEO**
-  (`packages/db/src/fusivel-de-host.ts`, 18 casos) depois de o `evaluator`
-  apontar que a primeira versão nascera **copiada verbatim em três `.mts`** — e
-  `scripts/` está fora do `include` do tsconfig (que é `**\/*.ts` e **não casa
-  `.mts`**), então as três cópias ficaram fora do typecheck E das suítes.
-  *"check-types 8/8 e testes verdes"* não dizia nada sobre elas.
-- ☠️ **DUAS REGRESSÕES MINHAS NESSA MESMA CASCA, e as duas são a mesma lição.**
-  (1) O fusível obrigatório quebrou o **mês default** do `ai-usage-report`:
-  `--aplicar-em <host>` sem mês passou a ser lido como PERÍODO, e o docblock
-  seguia prometendo *"sem argumento ele usa o mês corrente"* — um caminho que a
-  **B380** construiu de propósito, porque o default existe para o recorte do
-  relatório ser o MESMO da gravação (senão discordam na virada do mês, a B352).
-  (2) O fusível disparava **depois** de conectar: com o endpoint Neon adormecido,
-  rodar sem a flag morria com erro de conexão em vez da mensagem certa.
-  ⚠️ **Os 5 casos da B380 não pegaram a (1)** porque testam o núcleo — o que
-  quebrou foi a FIAÇÃO na casca. Por isso a leitura de `argv` também desceu.
-- ☠️ **O SPRINT QUASE MORREU NA B421, E ELA É A LIÇÃO MAIS CARA DA SEMANA.** A
-  primeira rodada paga falhou INTEIRA com `HTTP 400 · "Schema is too complex."`.
-  **Não era saldo** — a conta tem crédito, conferido com chamada direta. Com
-  `strict: true` nas 17 ferramentas do papel `ADMIN`, a Anthropic recusa a
-  requisição inteira. Medido: 10 ferramentas ✅ · 14 ✅ · **15, 16 e 17 ⛔** · 17
-  sem `strict` ✅ · 17 com strict no `claude-sonnet-4-5` **⛔ também**.
-  ⚠️ **Não é contagem** (quinze passam se forem outras quinze) e **não é limite
-  do Haiku**: é orçamento de COMPLEXIDADE agregada em modo estrito.
-  ⛔ **O efeito seria total para gestão**: `ADMIN` e `ADMIN,MEDICO` (17
-  ferramentas) quebrariam em toda mensagem; `MEDICO` (12) e `SECRETARIA` (10)
-  funcionariam — um rollout que quebra conforme o CARGO de quem pergunta.
-  ✅ **D157**: `strict` fica só nas de LEITURA. As de escrita não executam quando
-  o modelo as chama (D104) e o argumento é revalidado com Zod em
-  `validateToolCall` — e essas duas paredes foram **exercitadas**, não lidas.
-  ☠️ **POR QUE A SUÍTE NÃO VIU**: os testes do adapter usam `fetch` espião, e as
-  sete ferramentas de escrita entraram **quatro horas depois** da última rodada
-  paga. *"Dublê confirma a forma que você escreveu; só o colaborador REAL
-  confirma a forma que ele entrega."*
-- ☠️ **O QUE O SPRINT 8 FEZ**: provou que o caminho pago funciona ponta a ponta e
-  **quanto ele custa**, com número de fatura. Mais: o painel deixou de falar no
-  futuro sobre o teto já cruzado (`AC-8.2.3`), a ordem de precedência das quatro
-  envs virou bloco declarado **e exercitado** no `ENVS-POR-APP.md`, e nasceu uma
-  bancada de medição de custo (`canario-medido`, `ler-consumo`,
-  `analisar-canario`, `medir-prefixo`).
-- ☠️ **O CUSTO POR MENSAGEM TEM DOIS NÚMEROS, E OS DOIS SÃO VERDADE.** 20
-  conversas · 59 mensagens · 110 chamadas · **R$ 1,15** no total, em 24/08.
-  **Medido**: R$ 0,0195/mensagem (−37,4% da estimativa). **Frio** (uma escrita de
-  cache por conversa, calculado): R$ 0,0416 (+33,8%). ⚠️ A rodada foi contínua e
-  pagou **ZERO escritas de cache em 110 chamadas** — publicar só a média seria
-  meia verdade. ✅ A estimativa da SPEC fica ENTRE os dois cenários.
-- ⚠️ **O PREFIXO CONGELADO MEDE 10.771–11.549 TOKENS, e VARIA POR CARGO.** Medido
-  pelo `count_tokens` (gratuito). A seção `custos` da SPEC estima ~6.000 — erra
-  **44–48% para baixo**. ☠️ **E ele é por CARGO** porque `buildRegistry` muda as
-  FERRAMENTAS e ferramenta é prefixo (D107): uma clínica com três papéis distintos
-  paga TRÊS escritas de cache por janela, não uma. O custo por mensagem acerta
-  apesar disso porque o cache absorve o prefixo maior — **se o cache falhar, o
-  erro do prefixo aparece inteiro na fatura**.
-- ✅ **D158 — O `400` DO PROVEDOR É PERMANENTE ATÉ PROVA EM CONTRÁRIO.** Decidido
-  por você em 24/08/2026. ⛔ **A `P6` NÃO foi reaberta** — ela foi decidida em
-  20/08 e implementada no sprint 4; o que a B421 mostrou é que o conserto dela
-  casava **frase** (`ehContextoEstourado("Schema is too complex.")` → `false`,
-  medido) e não classe. ☠️ **A inversão é o desenho**: ninguém enumera de antemão
-  as frases que um provedor inventa; o STATUS, sim — `400` quer dizer *"seu
-  pedido está errado"*, não *"eu caí"*. Agora é a EXCEÇÃO que se nomeia.
-  ⚠️ **A régua para classificar qualquer erro novo**: *"mandar o MESMO payload a
-  OUTRO provedor tem chance de funcionar?"*. `429`/`5xx`/timeout → sim. **`401`
-  → SIM** (a chave de lá é outra) e por isso continua `unavailable`, com caso
-  guardando — quem lê "400 é permanente" tende a generalizar para "erro de
-  cliente é permanente" e desligaria a queda automática justamente na falha que
-  ela existe para cobrir. `400` → não.
-  ✅ **A metade de PRODUTO é parte da decisão**: código próprio no SSE e texto
-  próprio, porque `provider` diz "tente de novo" e a pessoa tentaria para sempre.
-  ⚠️ A exaustividade do texto é do TIPO (`Record<AssistantStreamErrorCode, …>`),
-  não de teste — código sem texto reprova no `tsc`.
-- 🟡 **B422 CORRIGIDA — o log do fail-open do teto não dizia nada.** É o ÚNICO
-  sinal de que o freio do caixa não foi aplicado, e a chamada passava o objeto de
-  CAMPOS na posição do ERRO: saía `errorName: "NaoErro"`, `message:
-  "[object Object]"`, sem período. ⚠️ O vizinho dez linhas acima sempre esteve
-  certo — dois call-sites da mesma função, um certo e um errado, e **nada acende**
-  (nem ESLint, nem tipo: `unknown` aceita qualquer coisa).
-- 🟡 **O RUNNER DAS CANÁRIAS APAGAVA EVIDÊNCIA PAGA COM UMA RODADA GRÁTIS.**
-  Aconteceu em 24/08: um ensaio de STUB sobrescreveu inteiro o relatório da
-  rodada paga de 22/08, e só não houve perda porque estava commitado. O caminho
-  era fixo em `assistente-ia-4-*`. ✅ Corrigido em duas camadas: `--rodada <slug>`
-  **e** uma guarda que ABORTA ensaio de stub por cima de cru de rodada paga.
-- 🔵 **A RODADA DE CANÁRIAS NÃO GRAVA `AiCallUsage`** (conferido: zero linhas). O
-  `consumo` que o runner passa é literal, sem `sink`. ⚠️ Consequência que não
-  estava escrita: o custo das rodadas de voz é **invisível ao painel**
-  `/financeiro/ia` — aparece só na fatura, mais uma razão para aquela soma ser
-  PISO, ao lado do Deepgram.
-- ⚠️ **UMA DECISÃO NOVA, e só uma**: a **D157** (o `strict` só na leitura), com o
-  gatilho de reabertura escrito — se o catálogo de LEITURA crescer, o teto volta a
-  morder e aí **não há de onde tirar `strict`**.
-- ✅ **NENHUMA MIGRATION NESTE SPRINT**, então não há janela de corte pendente e o
-  `db:check-grants` contra produção do sprint 7 continua valendo.
-- 🙋 **`P13` ABERTO E BLOQUEIA O GO-LIVE** (não o merge): nome de paciente vai a
-  provedor de LLM de terceiro. ✅ **O dono vai tratá-la com o Dudu** — **não
-  reabra o assunto com ele**. ⚠️ O sprint 8 NÃO mexeu no tamanho dela.
-- 🙋 **`P9` — o texto dela diz que "precisa existir antes do sprint 7"** e ela
-  segue parcialmente aberta. Na prática nenhum sprint escreveu rotina de erasure,
-  e o `evaluator` não bloqueou por ela — mas se aquilo era pré-requisito, **quem
-  decide é o dono**.
-- ✅ **`CRON_SECRET` ESTÁ SETADA NA VERCEL** (dono, 23/08/2026) — a purga das
-  conversas (B415) deixou de ser pendência. Vercel Cron diário às 06:00 UTC →
-  `/api/worker/purge-assistant`, que **itera as clínicas** e purga sob
-  `withTenant`. ⚠️ **O que ainda ninguém observou é uma execução real**: a rota
-  falha FECHADA (sem a env, 401 e não purga nada), então o modo de falha é
-  **silêncio do ponto de vista do produto**. ⛔ Confira a primeira execução com
-  `?ensaio=1`, que conta sem apagar — e lembre que o relógio só começa a doer 30
-  dias depois da primeira conversa.
-- ⚠️ **B418 SEGUE ABERTA**: `await import("@repo/core/adapters")` custa 5–9,4 s
-  sob contenção contra o teto padrão de 5 s do vitest, **e também fora do turbo**.
-  Um vermelho ali não é regressão, é tempo. ⚠️ **A suíte só é confiável com a
-  máquina descarregada** — meça a baseline antes de concluir qualquer coisa.
-- ⚠️ **Mexeu em `knowledge/*.md`? rode
-  `node packages/core/scripts/compile-knowledge.mjs`.** O `.md` é a fonte e o
-  módulo TS é o que o runtime importa (D106).
-- ⚠️ **PARE O DEV SERVER ANTES DE `db:generate`.** Ele segura
-  `query_engine-windows.dll.node` e o generate falha com `EPERM`. E depois de um
-  `git stash` que reverta o `schema.prisma`, **regenere** — o cliente fica sem os
-  models novos e o sintoma (`Cannot read properties of undefined`) não aponta
-  para a causa.
+  depois disso terá **só estes arquivos** — nem ele ao lado, nem histórico de
+  conversa. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
+  não existe.** Antes de decidir "porque parece óbvio", procure em `decisoes` da
+  SPEC do assunto e em "Não repetir" abaixo.
+- ✅ **O SPRINT 1 DA `SPEC-ICP-CERTILLION` FECHOU** (`done` pelo `evaluator`, 2ª
+  rodada) e está **mergeado em `dev` e EMPURRADO** (`7297c47`, `9a937ea`). É o
+  primeiro fechamento desta SPEC. O sprint 2 já tem os **16 criteria numerados**
+  e o prompt pronto em `docs/sessoes/prompt-sprint-2-icp-certillion.md`.
+- ⚠️ **MAS O `done` É DELIMITADO, e confundir isso é o erro mais caro daqui**:
+  16 dos 19 criteria foram provados por execução do `evaluator`; **três não, e
+  ele declara que NÃO os aprova**. O passo `/oauth/signature` — o único que
+  assina e o único que **cobra** — **nunca falou com a API real**. Tudo verde
+  foi provado com `fetch` injetado. `done` aqui **não** quer dizer "a assinatura
+  funciona".
+- 🙋 **D60 — o certificado tem de vir de um MÉDICO, e isso não muda com
+  esforço.** A Certillion mandou `CLIENT_ID`/`SECRET`, que autentica o nosso
+  *servidor*; certificado identifica a *pessoa* que assina e vem de um PSC.
+  e-CNPJ não assina receita. Os três criteria estão **adiados**, e o gancho que
+  impede o esquecimento é a **seção A6 do `docs/CHECKLIST-LANCAMENTO.md`**, como
+  bloqueio de go-live. ✅ Candidato natural: um médico do beta.
+- ⚙️ **O harness existe**: `pnpm --filter @repo/core certillion:smoke`. Com
+  `--ate-upload` ele exercita credencial, `/psc-info` e o multipart **sem gastar
+  assinatura** — vale rodar antes do sprint 2, porque é ele que diz se a lista
+  real de PSCs bate com a nossa. Com `--confirmo` gasta **1 assinatura real**.
+- ☠️ **A BRy SAIU DO CÓDIGO (D50)**, e com ela morreram a **B373** e a **B374**,
+  as duas agora `verificado`. O `EXCECOES` do `check-provider-error-body.mjs`
+  está **vazio** — o estado saudável. ⚠️ **A trava não melhorou**: os furos dela
+  seguem de pé; o que sumiu foi o único caso conhecido que ela não pegava.
+- 🟡 **DUAS LACUNAS DE PROCESSO ABERTAS, e as duas são da mesma família** —
+  verde no que se mediu, vermelho no que não se mediu:
+  **(1) `pnpm build` não está na lista do fechamento** (B423). Ele estava
+  VERMELHO em `dev` antes deste sprint e um gate completo não viu, porque a
+  regra violada era do *bundler* e o `check-types` passa.
+  **(2) `sincronizar-docs` é gate universal mas não está no array `gates`** da
+  maioria das SPECs — então o `evaluator`, que confere a lista declarada, não
+  tem como cobrá-lo. ☠️ **Aconteceu neste sprint**: ele rodou ATRASADO, depois
+  do `done`, do merge e do push, e quem percebeu foi o dono.
+- 🟡 **B424 aberta** — a tag `@spec:AC-x.y.z` **não tem namespace de SPEC**:
+  `AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a mesma string, e os
+  testes das duas vivem em `packages/core`. ⛔ Conferir cobertura por tag mente;
+  **confira por ARQUIVO** — a lista está em `meta.convencao_de_tag` da SPEC.
+- 🙋 **CONTINUA DO DONO, nada bloqueia merge**: **Q2** (teto de assinaturas por
+  plano — bloqueia o sprint 5) · **Q3** (base legal/contrato de operador com a
+  e-Sec: o PDF com dado de saúde fica 24–48 h no servidor deles — é go-live, com
+  o Dudu, ao lado da **P13**) · **G7** (até o sprint 5 **nada** freia o volume de
+  assinaturas, e `SIGNATURE_MONTHLY_HARD_CAP` é lida por **zero** `.ts`) · e os
+  **dois e-mails ao Rodrigo Sodré** (aval por escrito para produção; quem paga a
+  franquia do PSC — a resposta reescreve a D58 e a copy da feature 2.3).
+- ⚠️ **`P13` continua aberta e bloqueia o GO-LIVE**, não o merge. O dono trata
+  com o Dudu — **não reabra o assunto com ele.**
+
 - **Não repetir** (a história de cada uma está no ID citado):
   - ☠️ **TRAVA DE GEOMETRIA LIDA DO FONTE APROVA A GEOMETRIA ERRADA.** Um teste
     que lê classes do arquivo e refaz a conta prova a RELAÇÃO que você imaginou,
@@ -276,6 +179,39 @@ projeto inteiro contra as 12 normas hoje.
     linha nova nos dois casos"* sobre uma medição que **nunca tinha sido feita** —
     a fileira dobrava de altura. ⚠️ Vale igual para relatório de gate: a 1ª rodada
     do sprint 5 reprovou por um relatório que afirmava uma medição inexistente.
+    ☠️ **AMPLIADA no sprint 1 da `SPEC-ICP-CERTILLION` com DUAS FORMAS NOVAS da
+    mesma causa — algo que PARECE prova e não é.** As duas têm lastro próprio, e
+    nenhuma foi pega por leitura:
+    **(a) TÍTULO DE TESTE que promete o que o corpo não prova.** O caso se
+    chamava *"…um PDF carregável com a **tarja**"* e assertava `length > 0` —
+    apagar o texto da tarja deixava `@repo/core` **914/914 verde**. É PIOR que
+    teste ausente: ele compra confiança. ⚠️ E a razão de ninguém ver: testar
+    texto de PDF exige **descomprimir o content stream e decodificar HEX** —
+    busca nos bytes dá falso negativo **sempre** (o `pdf-lib` emite texto em HEX
+    dentro de stream Flate), então a versão fraca era a única que "passava".
+    **(b) NÚMERO ESCRITO ANTES DA ÚLTIMA MEDIÇÃO.** *Lastro: as duas rodadas do
+    `evaluator` no mesmo sprint*, e nas duas ele pegou os números do relatório
+    desatualizados — não por erro de conta, por **ORDEM**: foram escritos antes
+    do último commit de teste. **Meça por último, ou não escreva número.**
+  - ☠️ **"EU LI O CÓDIGO E ESTÁ CERTO" NÃO É PROVA — e isso foi registrado como
+    se fosse DUAS VEZES no mesmo sprint.** `AC-1.3.4` e `AC-1.3.6` foram marcados
+    como **provados** na SPEC sem um caso de teste sequer; o segundo tinha sido
+    escrito na mesma sessão por quem o marcou. Quem derrubou foram as
+    ferramentas: o **sensor de discriminação** (6 mutações sobreviventes em
+    `buildSignature`, incluindo negar a guarda que É o critério) e o
+    **`spec_audit`** (cruzando criteria contra tags de teste). **Lastro: 2
+    criteria, mesma causa-raiz, sprint 1 da `SPEC-ICP-CERTILLION`.** ⚠️ A regra
+    prática: criterion só vai para "provado" com o **comando e a saída** ao lado
+    — e, em arquivo de risco, depois de o `discriminacao.py` matar as mutações.
+  - ⚠️ **TRAVA QUE NÃO CASA O QUE FOI ESCRITA PARA CASAR.** A trava de
+    neutralidade de fornecedor usava `/\bbry\b/i` — e **não casava
+    `BrySignatureOptions`**, o símbolo exato que a D50 mandou remover (`\b` exige
+    fronteira, e depois de "Bry" vem "S"). Quem a pegou foi o **caso meta**, que
+    planta o símbolo de propósito e exige veredito vermelho. **Quarta ocorrência
+    da família** guard-que-não-vê-o-que-foi-feito-para-ver (**B37** → **B375** →
+    **B390** → esta), e a única barata, porque morreu no minuto em que nasceu.
+    ✅ **A regra que sai daqui**: toda trava nova ganha um caso que a faz
+    REPROVAR, e esse caso usa **as mesmas** expressões da trava, nunca uma cópia.
   - ☠️ **QUANDO A FERRAMENTA NÃO DEVOLVE AQUILO SOBRE O QUE A PERGUNTA É, A
     ASSISTENTE IMPROVISA — e o improviso é sempre pior que o silêncio.** Antes de
     consertar a voz dela, olhe a FORMA do que ela recebeu: a pergunta certa não é

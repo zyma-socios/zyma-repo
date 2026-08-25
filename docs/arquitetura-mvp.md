@@ -232,10 +232,27 @@ export interface PaymentPort {
   createCheckout(input: { tenantId: string; priceId: string }): Promise<{ url: string }>;
   parseWebhook(req: Request): Promise<PaymentEvent>;
 }
-// pós-MVP (só interface): SignaturePort, MessagingPort
+// pós-MVP (só interface): MessagingPort
+// ⚠️ O `SignaturePort` DEIXOU de ser "só interface" em 24/08/2026 — ver abaixo.
 ```
 
 Adapters MVP: `DeepgramASR`, `ClaudeLLM` (Anthropic direto + consentimento/DPA), `S3Storage`, `QStashQueue`, `StripePayment`.
+
+**Assinatura ICP-Brasil (sprint 1 da `SPEC-ICP-CERTILLION`, 24/08/2026).** O
+`SignaturePort` saiu do "só interface": tem dois adapters vivos —
+`MockSignatureAdapter` (dev, com tarja "SEM VALIDADE JURÍDICA") e
+`CertillionSignatureAdapter` (produção). ⛔ O `BrySignatureAdapter` foi
+**removido** (**D50**).
+
+🔴 **A forma do port não é convencional, e é de propósito**: os três passos de
+assinatura — `uploadDocument`, `requestSignature`, `downloadDocument` — são
+métodos **independentes e públicos**. **Não existe, e não pode existir, um
+`assinar()` que os encadeie**: o passo do meio é o que cobra, e um método único
+faria a retentativa de um download falho refazer a assinatura já paga (regra
+**R2** do fornecedor). Quem orquestra são as *actions*, com idempotência
+ancorada no SHA-256 do conteúdo (**D52**) — que é a feature 4.2 e **ainda não
+existe**; até lá, `apps/web/lib/signature.ts` tem essa dívida declarada, com um
+teste que a documenta.
 
 ---
 
