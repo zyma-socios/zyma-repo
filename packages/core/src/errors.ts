@@ -82,9 +82,14 @@ export class SignatureAuthExpiredError extends DomainError {
   }
 }
 
-/** Conta BRy sem créditos de assinatura. */
+/**
+ * A CONTA DO MÉDICO no PSC está sem franquia de assinatura (códigos 212/218).
+ * ⚠️ O certificado é dele e a franquia também (D58): o escalonamento é para o
+ * PSC, não para o nosso suporte. Quem escrever a mensagem ao usuário precisa
+ * dizer isso na cara dele — sem aviso, o primeiro erro vira chamado nosso.
+ */
 export class SignatureNoCreditsError extends DomainError {
-  constructor(message = "Sem créditos de assinatura no provedor.") {
+  constructor(message = "Sua conta no provedor do certificado está sem crédito de assinatura.") {
     super("signature.no_credits", message);
   }
 }
@@ -96,7 +101,37 @@ export class SignatureRejectedError extends DomainError {
   }
 }
 
-/** Falha genérica de assinatura (rede, payload, certificado revogado...). */
+/** O titular não respondeu ao PIN/push a tempo (código 301). */
+export class SignatureTimeoutError extends DomainError {
+  constructor(message = "A autorização no aplicativo do certificado não chegou a tempo.") {
+    super("signature.timeout", message);
+  }
+}
+
+/** Certificado inválido, revogado, expirado ou ausente (600/604/605/620). */
+export class SignatureCertificateInvalidError extends DomainError {
+  constructor(message = "O certificado digital não pode ser usado (inválido, revogado ou expirado).") {
+    super("signature.certificate_invalid", message);
+  }
+}
+
+/**
+ * O DOCUMENTO foi recusado — não achado, hash errado ou tipo errado
+ * (711/712/713).
+ *
+ * 🔴 É a única classe que significa "falha DAQUELE documento": todo o resto
+ * aborta o lote inteiro, e é por isso que ela precisa ser distinguível por
+ * `instanceof` em vez de por código dentro de `SignatureError`. Quem consome
+ * essa distinção é a feature 4.3 — se ela deixar de ser uma classe própria, a
+ * regra "segue o lote" some sem nada acender.
+ */
+export class SignatureDocumentRejectedError extends DomainError {
+  constructor(message = "O documento foi recusado pelo serviço de assinatura.") {
+    super("signature.document_rejected", message);
+  }
+}
+
+/** Falha genérica de assinatura (rede, payload, resposta inesperada...). */
 export class SignatureError extends DomainError {
   constructor(message: string, options?: { cause?: unknown }) {
     super("signature.failed", message, options);

@@ -5,12 +5,11 @@ import { revalidatePath } from "next/cache";
 import { prisma, withTenant } from "@repo/db";
 import {
   DEFAULT_TEMPLATES,
-  PscCredentialSchema,
+  SIGNATURE_PROFILE_BY_KIND,
   SignDocumentSchema,
   SignProntuarioSchema,
   StartSignatureAuthSchema,
   can,
-  type PscCredential,
   type StructuredProntuario,
   type TemplateSection,
 } from "@repo/contracts";
@@ -19,6 +18,7 @@ import {
   SignatureAuthExpiredError,
   type StoragePort,
 } from "@repo/core";
+import { generatePKCE } from "@repo/core/adapters";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -27,10 +27,14 @@ import {
   readEntry,
 } from "@/lib/clinical-access";
 import { buildStorage } from "@/lib/scribe-services";
-import { buildSignature, SIGNATURE_SESSION_LIFETIME_SEC } from "@/lib/signature";
+import {
+  assinarPdf,
+  buildSignature,
+  lerCredencialDaSessao,
+  signatureRedirectUri,
+} from "@/lib/signature";
 import { safeInternalPath } from "@/lib/redirect";
 import { renderProntuarioPdf } from "@/lib/pdf";
-import { formatClinicDateTime } from "@/lib/date-format";
 
 /**
  * Assinatura digital ICP-Brasil (Épico 5). Regras de produto:
@@ -44,7 +48,6 @@ type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string };
 
-const appUrl = () => process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 function assertCanSign(ctx: AppContext): string | null {
   return can(ctx.memberRole, "signature", "create")
@@ -74,9 +77,26 @@ function friendlySignatureError(error: unknown): string {
       case "signature.auth_expired":
         return "A sessão do certificado expirou. Conecte o certificado novamente.";
       case "signature.no_credits":
-        return "A conta de assinaturas está sem créditos. Fale com o suporte.";
+        /*
+         * ⚠️ ESTE TEXTO É PROVISÓRIO, e o que ele NÃO diz mais é o ponto.
+         * Antes mandava "Fale com o suporte" — e isso contraria a D58: o
+         * certificado é do médico e a franquia também, então o caminho é o
+         * PSC dele, não o nosso atendimento. Sem esse aviso, o primeiro erro
+         * de crédito vira chamado nosso.
+         * ⛔ A copy FINAL é da feature 2.3 e está bloqueada por uma resposta
+         * que o fornecedor ainda não deu por escrito: quem paga a franquia do
+         * PSC. Se a resposta for "nós", a D58 é reescrita e este texto muda
+         * inteiro — por isso aqui vai o mínimo verdadeiro, não a versão final.
+         */
+        return "Sua conta no provedor do certificado está sem crédito de assinatura.";
       case "signature.rejected":
         return "A assinatura foi negada no aplicativo do certificado (PIN/push).";
+      case "signature.timeout":
+        return "A autorização no aplicativo do certificado não chegou a tempo. Tente de novo.";
+      case "signature.certificate_invalid":
+        return "O certificado digital não pode ser usado (inválido, revogado ou expirado).";
+      case "signature.document_rejected":
+        return "O serviço de assinatura recusou este documento. Gere o documento novamente.";
       default:
         return error.message;
     }
@@ -145,12 +165,36 @@ export async function startSignatureAuth(
   const state = randomBytes(24).toString("base64url");
   const returnTo = safeInternalPath(parsed.data.from) ?? "/encontros";
 
+  /*
+   * 🔴 FRONTEIRA ENTRE O SPRINT 1 E O 2, e ela é um guarda, não um TODO.
+   * O PKCE exige guardar o `code_verifier` até o callback, e a coluna
+   * `SignatureSession.codeVerifier` é da feature 2.1 — não existe ainda.
+   * Com o mock isso não importa (ele ignora o verifier). Com a Certillion,
+   * deixar seguir queimaria autorização real num fluxo que NÃO tem como
+   * completar: o `/token` devolveria `invalid_grant` depois de o médico já
+   * ter autenticado no PSC. Falhar aqui é mais barato e diz onde consertar.
+   */
+  if (process.env.SIGNATURE_ADAPTER === "certillion") {
+    return {
+      ok: false,
+      error:
+        "A conexão com a Certillion depende da persistência do code_verifier (feature 2.1). " +
+        "Use SIGNATURE_ADAPTER=mock até o sprint 2.",
+    };
+  }
+
   try {
     const { url } = await buildSignature().createAuthLink({
       pscName: parsed.data.pscName,
-      redirectUri: `${appUrl()}/api/assinatura/callback`,
+      redirectUri: signatureRedirectUri(),
       state,
-      lifetimeSec: SIGNATURE_SESSION_LIFETIME_SEC,
+      /* O par PKCE nasce aqui e o desafio vai ao PSC. O verifier ainda não
+         tem onde morar — ver o guarda acima. */
+      codeChallenge: generatePKCE().codeChallenge,
+      /* 4 h. A ESCOLHA da duração pelo médico é a feature 2.2; até lá, o
+         valor do meio de SIGNATURE_SESSION_OPTIONS. O PSC pode conceder
+         menos, e quem manda é o `expires_in` que ele devolver (R6). */
+      lifetimeSec: 14400,
     });
 
     await withTenant(ctx.tenantId, async (tx) => {
@@ -222,23 +266,33 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
   if (!session?.credential) {
     return { ok: false, error: "Conecte seu certificado digital antes de assinar." };
   }
-  const credential: PscCredential = PscCredentialSchema.parse(session.credential);
+  const credential = lerCredencialDaSessao(session.credential);
+  if (!credential) {
+    /* Formato antigo (ou corrompido). Acontece na janela entre o deploy e a
+       migration, que aqui é manual — ver `lerCredencialDaSessao`. */
+    return { ok: false, error: "Reconecte seu certificado digital para assinar." };
+  }
 
-  const user = await prisma.user.findUnique({
-    where: { id: ctx.userId },
-    select: { name: true },
-  });
-
+  /*
+   * O nome do médico deixou de ser lido aqui: ele ia para o `visual` do
+   * `signPdf`, e o carimbo saiu do momento da assinatura (D54). Quem passa a
+   * precisar do nome é a GERAÇÃO do PDF, na feature 3.1 — junto do CRM e da
+   * UF, que também vão no rodapé.
+   */
   try {
     const storage = buildStorage();
     const pdf = await fetchObjectBytes(storage, doc.pdfKey);
-    const signedAtLabel = formatClinicDateTime(new Date());
-    const { signedPdf, signatureId, signedAt } = await buildSignature().signPdf({
+    /*
+     * O carimbo visual saiu daqui (D54): rodapé, protocolo e QR passam a ser
+     * desenhados na GERAÇÃO do PDF, antes do upload — a feature 3.1. Desenhar
+     * depois da assinatura a invalidaria (regra R10).
+     */
+    const { signedPdf, signatureId, signedAt } = await assinarPdf({
+      port: buildSignature(),
       pdf,
       credential,
-      profile: "ADRB",
-      visual: { signerName: user?.name ?? ctx.userName, crm, signedAtLabel },
-      docType: doc.kind,
+      profile: SIGNATURE_PROFILE_BY_KIND[doc.kind],
+      alias: doc.kind.toLowerCase(),
     });
 
     const signedKey = `signed/${ctx.tenantId}/${doc.patientId}/${doc.id}.pdf`;
@@ -334,7 +388,12 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
   if (!session?.credential) {
     return { ok: false, error: "Conecte seu certificado digital antes de assinar." };
   }
-  const credential: PscCredential = PscCredentialSchema.parse(session.credential);
+  const credential = lerCredencialDaSessao(session.credential);
+  if (!credential) {
+    /* Formato antigo (ou corrompido). Acontece na janela entre o deploy e a
+       migration, que aqui é manual — ver `lerCredencialDaSessao`. */
+    return { ok: false, error: "Reconecte seu certificado digital para assinar." };
+  }
 
   try {
     const storage = buildStorage();
@@ -397,17 +456,24 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     }
 
     const pdf = await fetchObjectBytes(storage, pdfKey);
-    const { signedPdf, signatureId, signedAt } = await buildSignature().signPdf({
+    /*
+     * 🔴 O PERFIL MUDOU, E A MUDANÇA É DELIBERADA (D51). Este ponto pedia
+     * `ADRT` — carimbo do tempo, pela guarda de 20 anos — mas AD_RT é o único
+     * perfil que a Certillion ainda NÃO precificou, e bloquear o go-live
+     * esperando o preço custa mais do que o carimbo entrega hoje. O mapa
+     * devolve AD_RB, e trocar de volta é mudar UMA linha em
+     * SIGNATURE_PROFILE_BY_KIND.
+     *
+     * ⚠️ A consequência está registrada como gap G1 e não pode ser esquecida:
+     * na v1 a data da assinatura do prontuário é o relógio do NOSSO servidor,
+     * auto-declarada. Aceitável para lançar; não é estado final para 20 anos.
+     */
+    const { signedPdf, signatureId, signedAt } = await assinarPdf({
+      port: buildSignature(),
       pdf,
       credential,
-      // ADRT (carimbo do tempo) — guarda de 20 anos do prontuário.
-      profile: "ADRT",
-      visual: {
-        signerName: user?.name ?? ctx.userName,
-        crm,
-        signedAtLabel: formatClinicDateTime(new Date()),
-      },
-      docType: "PRONTUARIO",
+      profile: SIGNATURE_PROFILE_BY_KIND.PRONTUARIO,
+      alias: "prontuario",
     });
 
     const signedKey = `signed/${ctx.tenantId}/prontuario/${entry.id}.pdf`;

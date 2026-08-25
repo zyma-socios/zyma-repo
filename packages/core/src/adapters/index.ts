@@ -70,4 +70,17 @@ export {
   type GeminiToolSchema,
 } from "./gemini-assistant";
 export { MockSignatureAdapter } from "./mock-signature";
-export { BrySignatureAdapter, type BrySignatureOptions } from "./bry-signature";
+/* Assinatura ICP-Brasil (SPEC-ICP-CERTILLION, sprint 1). O adapter da BRy foi
+   REMOVIDO na D50 — não havia sido exercitado contra API real nenhuma, e sua
+   saída fecha a dívida B373. */
+export {
+  CertillionSignatureAdapter,
+  generatePKCE,
+  CERTILLION_DEFAULT_BASE_URL,
+  CERTILLION_SIGNER_BASE_URL,
+  CERTILLION_MAX_UPLOAD_BYTES,
+  CERTILLION_STATUS,
+  SIGNATURE_TIMEOUT_MS,
+  type CertillionSignatureOptions,
+  type PkcePair,
+} from "./certillion-signature";

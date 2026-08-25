@@ -1,26 +1,27 @@
 # SPEC-ICP-CERTILLION — Assinatura ICP-Brasil de verdade
 
 > Espelho de leitura do `SPEC-ICP-CERTILLION.json`. **A fonte canônica é o JSON** — em divergência, o JSON vence.
-> Criada em 20/08/2026 · Consome o `RASCUNHO-SPEC-ICP-BRASIL.md`, que preservou o antigo sprint 7 da SPEC-WEB-SITE.
+> Criada e revisada em 20/08/2026. A revisão cruzou a SPEC contra o código real e aplicou 14 correções de fiação.
+> Atualizada em **24/08/2026**: bloco `meta`, os 19 acceptance criteria do sprint 1 numerados e taggeados
+> `@spec:AC-1.x.y`, e a **Q1 respondida**. O prompt de execução do sprint 1 está em
+> `docs/sessoes/prompt-sprint-1-icp-certillion.md`.
 
-## 🔴 Antes de o primeiro coder pegar o sprint 1
+## Uma pergunta ao dono ainda aberta (era duas)
 
-O rascunho registra uma decisão do dono, de 20/08/2026: **escrever a SPEC de ICP depois de
-implementar a SPEC-ASSISTENTE-IA (sprints 2–8)**. A SPEC foi escrita antes porque as credenciais da
-Certillion chegaram e registrar com a informação fresca é barato — mas **implementar tem ordem**.
+**✅ Q1 — ordem. RESPONDIDA em 24/08/2026: a implementação ENTRA AGORA.** O
+`RASCUNHO-SPEC-ICP-BRASIL.md` registrava decisão do dono de escrever a SPEC de ICP **depois** de
+implementar a SPEC-ASSISTENTE-IA (sprints 2–8). Aquela SPEC **fechou inteira em 24/08/2026** — 8
+sprints em `done`, o sprint 8 aprovado na 2ª rodada do evaluator. A condição foi cumprida, então o
+**sprint 1 está desbloqueado** e nenhum coder precisa esperar. ⛔ Não reabrir: a pergunta não
+caducou, foi respondida. A credencial de integração vale 90 dias a partir de 20/08/2026 (≈18/11) e é
+prorrogável por e-mail — o relógio corre, não é fatal.
 
-**Confirmar com o dono:** a implementação entra agora, ou espera a SPEC-ASSISTENTE-IA fechar?
+**🔴 Q2 — teto de assinaturas por plano (bloqueia o sprint 5).** Segue aberta. Ver o fim deste documento.
 
-Independente da resposta, o bloqueio de go-live continua: `AGENTS.md` e `CHECKLIST-LANCAMENTO`
-listam a assinatura em mock como impeditivo de lançamento. E quando esta SPEC fechar, revisitar o
-**sprint 3 da SPEC-WEB-SITE** (migração de acervo em lote), que está em standby condicionado
-exatamente a "a assinatura ICP ter validade real".
-
-**Objetivo:** tirar a assinatura do mock e colocar assinatura ICP-Brasil com validade jurídica em
-produção, via API Certillion. Fecha o bloqueio de go-live do `AGENTS.md`.
-
-**Referência de UI:** `apps/web` é o padrão-ouro. Painel de assinatura espelha
-`components/scribe/signature-panel.tsx`; a rota pública de verificação espelha `/p/[token]`.
+Independente da ordem, o bloqueio de go-live continua: `AGENTS.md` e `CHECKLIST-LANCAMENTO` listam
+a assinatura em mock como impeditivo. E quando esta SPEC fechar, revisitar o **sprint 3 da
+SPEC-WEB-SITE** (migração de acervo em lote), em standby condicionado a "a assinatura ICP ter
+validade real".
 
 ---
 
@@ -29,11 +30,16 @@ produção, via API Certillion. Fecha o bloqueio de go-live do `AGENTS.md`.
 **E-SEC Tecnologia em Segurança de Dados Ltda** · CNPJ 03.242.841/0001-01 · Florianópolis/SC
 Contato: **Rodrigo Sodré — rodrigo@esec.com.br**
 
-- **Credenciais** recebidas por e-mail em 20/08/2026. ⚠️ Nunca no repositório — `.env` local e envs da Vercel.
-- **Chave de integração:** 90 dias · 200 assinaturas/mês · arquivos até 100 KB · **não cobre produção**.
+- **Credenciais** recebidas por e-mail em 20/08/2026. ⚠️ Nunca no repositório.
+- **Credencial de desenvolvimento:** 90 dias (até ~18/11/2026, prorrogável) · 200 assinaturas/mês ·
+  arquivos até 100 KB (**rígido**). O contrato de produção entra **antes do go-live** (D57) — a
+  liberação verbal para usar em produção é rede de segurança, não o plano.
+- **As 200/mês são um balde único** — não existe chave separada de teste. Folgadas para
+  desenvolver, mas não deixar suíte automatizada chamar a API real, e reaproveitar o mesmo PDF de
+  teste sempre que possível.
 - **Base URL:** `https://cloud.certillion.com/css/restful/application`
-  (`cloud-ws.certillion.com` **só** para `psc=CERTILLION_SIGNER` — servidor trocado devolve 404)
-- **Material:** [kit de integração](https://github.com/certillion/ai-integration-kit) · [referência da API](https://certillion.com/certillion-api/api-certillion-assinatura-digital-documentacao/) · [tutoriais](https://certillion.com/certillion-api/tutoriais/) · collection do Postman por e-mail
+  (`cloud-ws.certillion.com` **só** para `psc=CERTILLION_SIGNER` — trocar dá 404)
+- [Kit de integração](https://github.com/certillion/ai-integration-kit) · [Referência da API](https://certillion.com/certillion-api/api-certillion-assinatura-digital-documentacao/) · [Tutoriais](https://certillion.com/certillion-api/tutoriais/)
 
 **Preço (PAdES AD-RB):** Flex 0–999 R$ 0,33 · Essencial 1.000–4.999 R$ 0,22 · Profissional
 5.000–24.999 R$ 0,15 · Empresarial 25.000–49.999 R$ 0,10. Inclui 200 KB de transmissão por
@@ -45,21 +51,26 @@ assinatura; cada 1 MB extra equivale a 1 assinatura. Pós-pago, sem franquia mí
 
 | ID | Decisão | Razão curta |
 |---|---|---|
-| **D50** | **Certillion substitui a BRy.** O adapter da BRy é removido | Proposta melhor e verificada. 228 linhas nunca exercitadas contra API real são dívida, não ativo |
-| **D51** | **v1 assina tudo em AD-RB**; o perfil sai de um mapa por tipo de documento | É o único perfil precificado. Trocar depois é mudar uma constante — bloquear o go-live esperando o preço do carimbo custa mais |
-| **D52** | **A idempotência é nossa**, ancorada no SHA-256 do conteúdo | A doc da Certillion diz que repetir requisição já processada gera cobrança adicional, e não há chave de idempotência nem webhook no OpenAPI |
-| **D53** | **O QR de autenticação é do PSC, não nosso** | São dois QRs diferentes: o do PSC (o médico escaneia para liberar o certificado) e o nosso (impresso no PDF, o farmacêutico escaneia para conferir) |
-| **D54** | **O documento médico sai pronto para a farmácia** — rodapé, protocolo e QR antes do upload | Regra R10: rodapé e QR são do integrador, e alterar o PDF depois de assinado invalida a assinatura |
+| **D50** | **Certillion substitui a BRy.** O adapter da BRy é removido | 228 linhas nunca exercitadas contra API real. Bônus: fecha a dívida B373, que a trava do build não pegava |
+| **D51** | **v1 assina tudo em AD-RB**, com o perfil saindo de um mapa por tipo de artefato | É o único perfil precificado. Trocar depois é mudar uma constante |
+| **D52** | **A idempotência é nossa**, ancorada no SHA-256 do conteúdo | A doc diz que repetir requisição processada gera cobrança, e não há chave de idempotência no OpenAPI |
+| **D53** | **O QR de autenticação é do PSC**, não nosso | São dois QRs diferentes. O nosso é o de verificação, impresso no PDF |
+| **D54** | **O documento médico sai pronto para a farmácia** — rodapé, protocolo e QR antes do upload | Regra R10: alterar o PDF depois de assinado invalida a assinatura |
+| **D55** | **A página pública não serve o PDF e não mostra o nome completo do paciente** | O farmacêutico já tem o PDF em mãos. Servi-lo de novo transformaria o protocolo em chave de acesso ao documento clínico |
+| **D56** | **Sem backfill.** Documento anterior ao sprint 3 não ganha QR | Backfill exigiria regerar e re-assinar — nova cobrança por documento, e o PDF assinado é imutável |
+| **D57** | **A credencial de integração serve para desenvolver, não para lançar** | Implementar já, enquanto o fornecedor responde o preço do AD-RT e do AD-RA — são essas respostas que definem qual contrato assinar. Ver G3 |
+| **D58** | **O certificado é do médico, e a franquia dele também** — e isso se diz na cara dele | Os erros `212`/`218` são "conta do usuário sem crédito no PSC", e o escalonamento é para o PSC. Sem aviso, o primeiro erro vira chamado nosso |
+| **D59** | **O painel fala de preservação de longo prazo em linguagem de médico** | Sem jargão. Nenhuma sigla de perfil aparece na interface — assim trocar o perfil depois não exige mexer na copy |
 
-**Consequência da D51 que não pode ser esquecida:** o prontuário fica sem carimbo do tempo na v1.
-A data da assinatura passa a ser o relógio do nosso servidor. Aceitável para lançar, **não é estado
-final** para guarda de 20 anos. Ver o gap G1.
+**A consequência da D51 que não pode ser esquecida:** o prontuário fica sem carimbo do tempo na v1.
+Aceitável para lançar, **não é estado final** para guarda de 20 anos. Ver o gap G1.
 
 ---
 
 ## Os 6 passos da API
 
-Base URL + `/oauth/...`. A mecânica exata está no `certillion-openapi.yaml` do kit — em divergência de campo ou tipo, **o YAML vence**.
+Base URL + `/oauth/...`. A mecânica exata está no `certillion-openapi.yaml`, instalado pela
+feature 1.1 — em divergência de campo ou tipo, **o YAML vence**.
 
 | # | Chamada | Auth | Devolve |
 |---|---|---|---|
@@ -77,55 +88,152 @@ Base URL + `/oauth/...`. A mecânica exata está no `certillion-openapi.yaml` do
 - `redirect_uri` **não** precisa ser pré-cadastrado, mas precisa ser **idêntico** em `/authorize` e `/token`.
 - O `/signature` exige o token do passo 4, não o do passo 1. Usar o errado dá `250 INVALID_ACCESS_TOKEN`.
 - **HTTP 200 não significa assinatura válida.** Verificar `status.code === 140` por entrada.
-- `expires_in` é a verdade da duração da sessão. O `lifetime` pedido é sugestão; quem decide é o PSC.
+- `expires_in` é a verdade da duração. O `lifetime` pedido é sugestão; quem decide é o PSC.
 - Documento enviado e não assinado é expurgado em ~48 h.
-
-**Códigos que viram mensagem para o médico:** 249/250 sessão expirada · 212/218 sem crédito no PSC ·
-223/400 assinatura negada ou cancelada · 600/604/605/620 problema no certificado · 301 provedor demorou.
-Preservar sempre o JSON bruto no log **antes** de traduzir.
 
 ---
 
 ## Sprints
 
-### Sprint 1 — Adapter Certillion exercitado contra a API real · risco **alto**
+### Sprint 1 — Adapter exercitado contra a API real · risco **alto**
 
-Nenhum endpoint deste fornecedor foi chamado ainda. É trabalho exploratório, por isso vem primeiro.
+Nenhum endpoint deste fornecedor foi chamado ainda. É exploratório, por isso vem primeiro.
+🟢 **Desbloqueado** (Q1, 24/08). Os **19 acceptance criteria** estão numerados e taggeados
+`@spec:AC-1.x.y` no JSON — 5 na 1.1, 8 na 1.2, 6 na 1.3. Prompt pronto em
+`docs/sessoes/prompt-sprint-1-icp-certillion.md`.
 
-- **1.1 `estrutura`** — instalar o kit em `docs/certillion/`, apontar do `AGENTS.md`, e **verificar se o adapter da BRy já foi removido** (foi pedido em outra sessão). Envs novas em `.env.example` e `ENVS-POR-APP.md`.
-- **1.2 `integracao`** — o adapter: PKCE, cache do token de sistema, os 6 passos, mapa de erro por `status.code`. Os três passos de assinatura são **métodos independentes**, nunca um `assinar()` que os encadeia.
-- **1.3 `estrutura`** — perfis viram `AD_RB…AD_RA`, `SIGNATURE_PROFILE_BY_KIND`, lista de PSCs dinâmica, duração vira `[1h, 4h, 12h]`.
-
-**Entregável:** um PDF de teste sai assinado e **passa em validador externo** (validar.iti.gov.br ou Adobe Reader).
-**Sai daqui um número que o sprint 4 precisa:** quanto tempo demora uma assinatura com PIN/push, medido.
+- **1.1 `estrutura`** — instalar o kit em `docs/certillion/` e **remover o adapter da BRy**, que
+  ✅ *confirmado: ainda existe*, com os 5 testes de pé. Remover fecha a dívida B373.
+  ✅ **O kit já foi instalado em 24/08** (commit `f8f8606`, 5 arquivos + `PROVENIENCIA.md`); sobra
+  apontar o `AGENTS.md`, remover a BRy dos **11 arquivos** que o `grep` acha, e trocar as envs.
+- **1.2 `integracao`** — o adapter: PKCE, cache do token de sistema, os 6 passos, mapa de erro por
+  `status.code`. Os três passos de assinatura são **métodos independentes**, nunca encadeados.
+  Sai daqui a constante **`SIGNATURE_TIMEOUT_MS`**, com o tempo real medido — o sprint 4 consome o
+  número, não um relatório em prosa.
+- **1.3 `estrutura`** — o port e os contratos estão moldados na BRy e precisam ser recompostos:
+  - `signPdf` **sai** do port (junto com `SignPdfRequest`): `visual` e `docType` eram conceitos da
+    BRy, e a D54 move o carimbo para a geração do PDF.
+  - `PscCredentialSchema` (`uuidCert`, `url`, `token`) vira `SignatureCredentialSchema`
+    (`accessToken`, `expiresAt`) — a Certillion devolve outra coisa.
+  - A tarja do mock migra de `signPdf` para `downloadDocument`, que é onde os bytes voltam.
+  - `SIGNATURE_PROFILE_BY_KIND` tem chave `DocumentKind | 'PRONTUARIO'` — ⚠️ `PRONTUARIO` **não** é
+    membro do enum `DocumentKind`.
 
 ### Sprint 2 — Sessão do certificado · risco **médio** · depende de 1
 
-- **2.1 `database`** — `codeVerifier`, `lifetimeSec` e `grantedSec` na `SignatureSession`. O `expiresAt` passa a vir do `expires_in`, não do pedido.
-- **2.2 `frontend` (`formulario`)** — provedor dinâmico, escolha de duração com 12 h em destaque, os 5 motivos de erro do callback finalmente visíveis, e **toda superfície avisando quando é mock**.
+- **2.1 `database`** — `codeVerifier`, `lifetimeSec` e `grantedSec` em `SignatureSession`, **mais
+  `signatureAdapter` em `Document` e `ProntuarioEntry`** (nasce aqui, não no sprint 4, porque é a
+  2.2 que precisa ler o campo). O `expiresAt` passa a vir do `expires_in`. Motivo de erro novo:
+  `verifier_ausente` — os motivos do callback passam de **5 para 6**.
+- **2.2 `frontend` (`formulario`)** — provedor dinâmico, duração 1 h / 4 h / 12 h com 12 h
+  pré-selecionada, os **6** motivos de erro visíveis (a correção mora em `app/(app)/encontros/page.tsx`,
+  que hoje desestrutura só `{f,p}`), e toda superfície avisando quando é mock.
+- **2.3 `frontend` (`detalhe`)** — dizer ao médico, **antes de dar problema**, que o certificado é
+  dele e a franquia vem do provedor dele (D58), e que a preservação de longo prazo está evoluindo
+  (D59). O item que mais importa: a mensagem de erro `212`/`218` **nomeia o provedor do médico e
+  não oferece o suporte da Zyma como caminho** — é ela que evita o chamado.
 
-**Entregável:** o médico escolhe provedor e duração, escaneia o QR na página do PSC, e volta com o certificado conectado.
+### Sprint 3 — Documento médico verificável · risco **alto** · depende de 1
 
-### Sprint 3 — Documento médico verificável · risco **médio** · depende de 1
+> Vem **antes** de assinar de verdade: o PDF assinado não pode ser tocado depois, então o layout
+> final precisa existir antes de se produzir acervo.
 
-Vem **antes** de assinar de verdade: o PDF assinado não pode ser tocado depois, então o layout final precisa existir antes de produzir acervo.
+- **3.1 `database`** — a fiação sem a qual a rota pública simplesmente não funciona:
+  - `verificationProtocol` em `Document` e **`crmUf` em `User`** (não existe hoje — só `crm`).
+  - 🔴 **Policy de RLS** `public_verification_lookup` + helper **`withVerificationProtocol`** em
+    `packages/db/src/tenant.ts`. `Document` está sob RLS: consulta anônima sem GUC devolve **zero
+    linhas**, e a página daria 404 em protocolo válido. O projeto já resolveu isto duas vezes —
+    `withShareToken` e `withFeedToken` são o molde.
+  - 🔴 **`verificar` entra na allowlist do `apps/web/proxy.ts`**, senão a rota redireciona para `/login`.
+- **3.2 `frontend` (`detalhe`)** — rodapé ICP-Brasil, protocolo com ≥128 bits, QR apontando para
+  **nós** (nunca para a Certillion), CRM e UF como texto nosso. O código novo mora em
+  `lib/pdf-medical.ts` e é **importado** por `lib/pdf.ts` — não inchar um arquivo de 331 linhas, e
+  deixar o rodapé testável isolado. **Orçamento de 85 KB por PDF**, com teste que falha se estourar.
+  O gerador atual usa `StandardFonts.Helvetica` e já produz PDFs bem abaixo disso — o risco novo é
+  o PNG do QR, único ativo binário a entrar.
+- **3.3 `api_endpoint` (`detalhe`)** — a rota `/verificar/[protocolo]`, dentro do route group
+  `(public)`, anônima, exibindo só o que a D55 permite.
 
-- **3.1 `frontend` (`detalhe`)** — rodapé ICP-Brasil, protocolo não sequencial, QR apontando para **nós** (nunca para a Certillion), CRM e UF como texto nosso. **Orçamento de 85 KB por PDF**, com teste que falha se estourar.
-- **3.2 `api_endpoint` (`detalhe`)** — rota pública `/verificar/[protocolo]`, anônima, **só metadado**, com rate limit contra enumeração.
+**Por que 85 KB e não 100:** a franquia é 100 KB de envio + 100 KB de retorno, e **o PDF volta
+maior** — a assinatura acrescenta bytes. Mirar 100 na origem estoura.
 
-**Por que 85 KB e não 100:** a franquia é 100 KB de envio + 100 KB de retorno, e **o PDF volta maior** — a assinatura acrescenta bytes. Mirar 100 na origem estoura.
+**Sobre enumeração de protocolos:** a defesa primária é a **entropia**, não rate limit. A app roda
+em serverless e rate limit em memória não vale entre instâncias — é dívida já registrada no
+`AGENTS.md`. Se houver Upstash, usar; se não, registrar a decisão com o número de bits declarado.
 
-### Sprint 4 — Assinar de verdade, sem pagar duas vezes · risco **alto** · depende de 3
+### Sprint 4 — Assinar de verdade, sem pagar duas vezes · risco **alto** · depende de **2 e 3**
 
-- **4.1 `database`** — `SignatureAttempt`, com unique em `(tenantId, targetKind, targetId, sourceSha256)`. Cada ID é gravado **antes** do passo seguinte começar; retentar retoma de onde parou.
-- **4.2 `api_endpoint`** — as actions orquestram os 3 passos, `signingStartedAt` trava a edição do prontuário **desde o início** da assinatura, e o `AuditLog` registra o `contentHash` efetivamente assinado.
+> São dois pré-requisitos: o **3** pelo PDF (o documento precisa nascer com QR antes de virar acervo
+> assinado) e o **2** pela sessão do certificado (sem ela não há token de assinatura).
 
-**Entregável:** prontuário e receita assinados com certificado real, e nenhuma falha de rede cobrando duas vezes.
+- **4.1 `database`** — `SignatureAttempt`, com unique em `(tenantId, targetKind, targetId, sourceSha256)`,
+  **mais `signingStartedAt` em `ProntuarioEntry`** — a coluna que a 4.2 usa como trava.
+  Cada ID é gravado **antes** do passo seguinte começar; retentar retoma de onde parou.
+- **4.2 `api_endpoint`** — as actions orquestram os 3 passos, `signingStartedAt` trava a edição
+  **desde o início** da assinatura, e o `AuditLog` registra o `contentHash` efetivamente assinado.
+  ⚠️ `signingStartedAt` **precisa entrar na projeção `CLINICAL_ACCESS_METADATA_ONLY`** — hoje
+  reduzida a `signedAt` e `icpSignedAt`, e é por ela que `editEntryWithinWindow` lê a entry. Sem
+  isso a trava não enxerga nada. É o arquivo que o build fiscaliza (invariante 3).
+- **4.3 `frontend` (`formulario`)** — **"Assinar selecionados"**: checkbox por artefato pendente,
+  todos marcados por padrão, um clique, progresso item a item. Os botões individuais permanecem.
 
-### Sprint 5 — Controle de custo · risco **baixo** · depende de 4
+#### Por que o lote NÃO usa o lote da API
 
-- **5.1 `auth`** — `max_signatures_per_month` por plano, número e nunca `unlimited`. **Fecha o vazamento:** consulta MANUAL não consome franquia de IA e mesmo assim gera assinatura.
-- **5.2 `frontend` (`dashboard`)** — consumo por tenant, faixa de preço atual, distância para a próxima, transferência acumulada e custo **estimado** (rotulado como estimativa).
+O endpoint `/signature` aceita vários documentos no array `hashes`, e foi recusado de propósito:
+
+- **Não economiza dinheiro.** O preço é por assinatura, não por chamada — 4 documentos custam
+  4 × R$ 0,33 dos dois jeitos. A franquia de 200 KB também é por assinatura.
+- **Economiza pouca rede.** Cada documento continua exigindo upload e download próprios; o lote
+  pouparia 3 idas em ~12.
+- **Cria falha parcial dentro de uma transação**, com retomada de lote parcial — contra o modelo de
+  `SignatureAttempt` por alvo que a 4.1 constrói.
+
+Fica reservado para volume alto, tipo o job de re-carimbo do acervo (gap G1).
+
+**A regra de falha parcial: abortar por padrão, com uma exceção.** Qualquer erro que não seja
+específico daquele documento **para o lote** — sessão, certificado, transação não autorizada,
+timeout do provedor, e principalmente **o médico cancelando na tela do PSC**, que é a falha mais
+provável de um lote. Só os erros do documento em si (`711`, `712`, `713`) marcam o item e **seguem
+adiante**. Abortar por padrão é a escolha segura: cada tentativa a mais é dinheiro, e retentar é um
+clique.
+
+Isso obriga a 1.2 a criar uma classe de erro própria para `711/712/713` — sem ela, o lote não tem
+como distinguir "esse documento deu problema" de "pare tudo".
+
+### Sprint 5 — Controle de custo · risco **médio** · 🔴 **bloqueado por Q2**
+
+> Além do teto por plano, um **teto global da instalação** (`SIGNATURE_MONTHLY_HARD_CAP`). É
+> **disjuntor, não regra de negócio**: o limite mensal é da *credencial*, então dois tenants
+> pequenos somados podem estourar, cada um dentro do próprio teto. Default 200 durante o
+> desenvolvimento; sobe com uma env quando o contrato entrar. Barato de construir e evita o pior
+> cenário — a assinatura parar para todo mundo ao mesmo tempo, sem aviso.
+
+- **5.1 `auth`** — `max_signatures_per_month` **atravessa três camadas**: `ENTITLEMENT_KEYS` e
+  `PLAN_ENTITLEMENT_SEED` em `packages/contracts/src/entitlements.ts`, o catálogo `PLANS` em
+  `billing.ts`, a tabela `PlanEntitlement` no banco, e os editores do admin. `apps/web/lib/entitlements.ts`
+  **só lê** — não é onde o teto mora.
+  ⚠️ O teste *"o seed cobre TODA chave do catálogo, em todo plano"* fica **vermelho** no instante em
+  que a chave entrar sem seed nos 3 planos. É o teste funcionando.
+  🔴 **Fecha o vazamento:** consulta MANUAL não consome franquia de IA e mesmo assim gera assinatura.
+- **5.2 `frontend` (`dashboard`)** — consumo por tenant, faixa de preço atual, distância para a
+  próxima, transferência acumulada e custo **estimado**. `SignatureAttempt` entra em
+  `MODELS_PERMITIDOS` (`apps/admin/scripts/admin-access-rules.mjs`), senão o lint do admin reprova.
+
+---
+
+## Passos humanos — o agente não executa
+
+1. **Validação do PDF em ferramenta externa** (validar.iti.gov.br ou Adobe Reader), sprints 1 e 4.
+   Exige certificado real e olho humano. O evaluator **cobra** a evidência (print anexado ao
+   relatório do gate); não a produz.
+2. **Teste do fluxo em celular real** (gap G4). jsdom não escaneia QR.
+3. **Resposta do dono**: ✅ Q1 (ordem) respondida em 24/08/2026 — entra agora. Falta a **Q2** (tetos), antes do sprint 5.
+4. **Duas respostas do fornecedor que nenhum código resolve:**
+   - **O preço do AD-RT e do AD-RA.** Destravam o contrato de produção e a decisão do perfil do
+     prontuário (P19). Sem elas, contratar é contratar no escuro.
+   - **Quem paga o PSC, por escrito.** Se for repassado para nós e não para o médico, a D58 é
+     reescrita e a copy da 2.3 muda inteira. **Precisa chegar antes do sprint 2 fechar**, porque é
+     ele que produz a copy.
 
 ---
 
@@ -133,15 +241,17 @@ Vem **antes** de assinar de verdade: o PDF assinado não pode ser tocado depois,
 
 | Modelo | Mudança |
 |---|---|
+| `User` | **aditiva** — `crmUf` (não existe hoje) |
 | `SignatureSession` | **aditiva** — `codeVerifier`, `lifetimeSec`, `grantedSec` |
-| `SignatureAttempt` | **novo** — a tabela que torna a retentativa segura *e* é a fonte de verdade do consumo |
+| `SignatureAttempt` | **novo** — torna a retentativa segura *e* é a fonte de verdade do consumo |
 | `Document` | **aditiva** — `signatureAdapter`, `verificationProtocol` |
 | `ProntuarioEntry` | **aditiva** — `signatureAdapter`, `signingStartedAt` |
-| `entitlements` | configuração — `max_signatures_per_month` por plano |
+| **RLS** | **policy nova** — `public_verification_lookup` + helper `withVerificationProtocol` |
+| Entitlements | atravessa `packages/contracts` + banco + admin — **não** é só configuração |
 
 `signatureAdapter` existe por um motivo específico: sem ele, documento assinado no beta pelo mock
-**passa a parecer válido** depois de ligar o fornecedor. A decisão registrada (P17) é **não
-re-assinar** o acervo de teste — marcar permanentemente.
+**passa a parecer válido** depois de ligar o fornecedor. A decisão é **não re-assinar** o acervo de
+teste — marcar permanentemente.
 
 ---
 
@@ -161,39 +271,81 @@ re-assinar** o acervo de teste — marcar permanentemente.
 | **L1** — corrida entre render do PDF e a gravação da assinatura | 4.2, com `signingStartedAt` gravado **antes** do upload |
 | **L2** — a UI não distingue mock de real | 2.2 |
 | **L3** — acervo assinado por mock parece válido | 2.2, via `signatureAdapter` |
-| **L6** — falha de autorização silenciosa | 2.2, os 5 motivos chegam ao médico |
+| **L4** — lista de provedores hardcoded | 1.3, via `/psc-info` |
+| **L6** — falha de autorização silenciosa | 2.2, com a correção em `encontros/page.tsx` |
 | **L7** — retry pode cobrar duas vezes | 4.1, com `SignatureAttempt` |
-| **P15** — lista de provedores hardcoded | 1.3, via `/psc-info` |
-| **P17** — destino do acervo mock | resolvida: marcar, não re-assinar |
+| **L5, L8** | caducaram com a troca de fornecedor |
 
 ---
 
 ## Gaps conhecidos
 
 **G1 — o prontuário da v1 não tem carimbo do tempo.** Consequência aceita em D51. O re-carimbo
-periódico do acervo **não entra nesta SPEC** porque a premissa não está respondida: falta o preço do
-AD-RT, falta saber se AD-RA existe em PAdES, e com AD_RB não há carimbo inicial para preservar.
-Vira SPEC própria quando o Rodrigo responder. *Ação: cobrar o preço, e confirmar com o Dudu se AD_RB
-sem carimbo é defensável para prontuário sob CFM 1.821/2007 e SBIS NGS2.*
+periódico **não entra nesta SPEC**: falta o preço do AD-RT, falta saber se AD-RA existe em PAdES, e
+com AD_RB não há carimbo inicial para preservar. *Ação: cobrar o preço, e confirmar com o Dudu se
+AD_RB sem carimbo é defensável sob CFM 1.821/2007 e SBIS NGS2.*
 
-**G2 — três variáveis de custo em aberto.** O PSC pode cobrar por fora. "Login com certificado"
-custa 100% de uma assinatura, e não se sabe se abrir a sessão conta como login. AD-RT e AD-RA não
-estão precificados. Qualquer uma muda a conta de margem.
+**G2 — quatro variáveis de custo em aberto.** "Login com certificado" custa 100% de uma assinatura,
+e não se sabe se abrir a sessão conta. `find-psc-accounts` pode ser cobrado. AD-RT e AD-RA não estão
+precificados.
 
-**G3 — a chave de integração não cobre produção.** Beta com clínica real **já é produção**. Fechar
-contrato antes.
+Sobre **quem paga o PSC**, a leitura hoje é que **é o médico, não nós** — a documentação da
+Certillion descreve `212`/`218` como "conta do usuário sem crédito no PSC" e manda escalar para o
+PSC, não para eles. Bate com o mercado: o VIDaaS comercial embute **30 mil assinaturas/mês** no
+preço do certificado, 170× o uso de um médico. ⚠️ Mas isso se apoia em documentação **técnica**, não
+em cláusula de contrato — e a proposta diz que o valor "será repassado na fatura ou negociado direto
+com o provedor", o que abre margem para o arranjo oposto. **A franquia do certificado gratuito do
+CFM não está publicada.** Confirmar por escrito antes de publicar a copy da 2.3.
 
-**G4 — assinatura no mesmo aparelho.** O médico grava pelo celular. Se o PSC pedir para escanear um
-QR mostrado nesse mesmo celular, o fluxo trava. Exercitar com aparelho real no sprint 2.
+**G3 — o contrato de produção depende de respostas que ainda não chegaram.** O plano (D57) é
+desenvolver sobre a credencial de integração e assinar o contrato antes do go-live. Só que o
+contrato certo depende do preço do AD-RT e do AD-RA — contratar antes disso é contratar no escuro.
+A sequência real:
 
-**G5 — não há PRD.** As decisões D50–D54 fazem o papel de rastreabilidade.
+**implementar → receber os preços → decidir o perfil do prontuário → assinar o contrato → lançar**
+
+**O que não é risco:** a validade jurídica durante o desenvolvimento. Não existe sandbox — toda
+assinatura da Certillion é ICP-Brasil real. E 200/mês é folgado para desenvolver.
+
+**O único limite que vira requisito permanente** são os 100 KB por arquivo. É limite rígido: upload
+acima é **recusado**, não cobrado a mais. É a origem do orçamento de 85 KB do PDF, e ele continua
+valendo depois do contrato, porque em produção o excedente de transferência vira custo.
+
+*Se o plano mudar* e a operação começar sobre esta credencial, o teto de 200/mês passa a ser o teto
+do sistema — cerca de um médico — e aí o aval por escrito deixa de ser formalidade, porque a
+proposta assinada diz que ela não cobre produção.
+
+**G4 — assinatura no mesmo aparelho.** Se o PSC pedir para escanear um QR no mesmo celular, trava.
+Exercitar com aparelho real no sprint 2.
+
+**G5 — documentos de três gerações vão circular.** Anteriores ao sprint 3 sem QR; entre o 3 e o 4
+com QR e sem assinatura real. Consequência aceita do fatiamento (D56), não erro.
+
+**G6 — não há PRD.** As decisões D50–D56 fazem o papel de rastreabilidade.
 
 ---
 
-## Decisões pendentes do dono
+## Pendente do dono — bloqueia o sprint 5
 
-| ID | Sprint | Pergunta | Impacto |
-|---|---|---|---|
-| **Q1** | 3 | A rota pública mostra o nome completo do paciente, ou só as iniciais? | médio — nome completo em página anônima é exposição; iniciais podem não bastar para o farmacêutico conferir |
-| **Q2** | 5 | Qual o teto de assinaturas de cada plano? | **alto** — sem número a 5.1 não fecha. Sugestão: Solo 200/mês, Clínica 700, Pro 1.500 |
-| **Q3** | 2 | Duração da sessão é escolha do médico, ou fixamos 12 h? | baixo — fixo é mais simples; escolha atende melhor quem faz meio período |
+**Q2 — qual o teto de assinaturas mensais de cada plano?**
+
+Sem o número o sprint 5 não começa: o coder chutaria e o evaluator não teria como reprovar, porque
+o único critério possível ("não é unlimited") qualquer chute satisfaz.
+
+Contexto para decidir: a R$ 0,33 por assinatura, 2 assinaturas por consulta e ~87 consultas por
+médico ao mês dão **~174 assinaturas mensais por médico**.
+**Sugestão:** SOLO 200/mês · CLINICA 700 · PRO 1.500 — cada um com ~15% de folga sobre o uso esperado.
+
+Estes números são para o **contrato de produção**, que é o cenário real de venda. Durante o
+desenvolvimento o disjuntor global fica em 200 e corta antes de qualquer franquia de plano — é o
+comportamento esperado, não bug. **A resposta não precisa esperar o contrato:** decidir os números
+agora deixa o sprint 5 pronto para quando ele sair.
+
+---
+
+## Perguntas ao fornecedor
+
+Preço do AD-RT e do AD-RA · AD-RA existe em PAdES? · o PSC (Valid/VIDaaS, do certificado gratuito do
+CFM) cobra por fora? · abrir sessão conta como "login com certificado"? · `find-psc-accounts` é
+cobrado? · existe modelo do documento médico no padrão que a farmácia aceita? · existe página de
+status? · qual o prazo de vigência do contrato?

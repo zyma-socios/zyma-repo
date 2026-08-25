@@ -1,13 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { inflateSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { MockSignatureAdapter } from "./mock-signature";
-import { BrySignatureAdapter } from "./bry-signature";
-import {
-  SignatureAuthExpiredError,
-  SignatureNoCreditsError,
-  SignatureRejectedError,
-} from "../errors";
-import type { PscCredential } from "@repo/contracts";
+import { SignatureDocumentRejectedError } from "../errors";
 
 async function blankPdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -15,180 +10,179 @@ async function blankPdf(): Promise<Uint8Array> {
   return doc.save();
 }
 
-const credential: PscCredential = {
-  uuidCert: "cert-1",
-  url: "https://kms.psc",
-  token: "tok",
-  expiresAt: new Date(Date.now() + 3600_000),
-  subjectName: "DR TESTE",
-  cpf: null,
-};
+/**
+ * Extrai o texto desenhado num PDF — de verdade, não por busca nos bytes.
+ *
+ * ☠️ POR QUE ISTO PRECISA EXISTIR. Buscar `"ASSINATURA DE TESTE"` nos bytes do
+ * PDF dá **falso negativo sempre**: o pdf-lib emite texto como string HEX
+ * (`<415353494E...>`) dentro de um content stream **comprimido com Flate**. Um
+ * teste que fizesse a busca ingênua nunca acharia a tarja e, para "passar",
+ * acabaria assertando outra coisa — que foi exatamente o que aconteceu com a
+ * primeira versão deste caso.
+ *
+ * Então: descomprime cada stream e decodifica as strings HEX que ele carrega.
+ */
+function textoDesenhado(pdf: Uint8Array): string {
+  const buf = Buffer.from(pdf);
+  const partes: string[] = [];
+  let i = 0;
+  while (true) {
+    const ini = buf.indexOf("stream", i);
+    if (ini === -1) break;
+    let corpo = ini + "stream".length;
+    if (buf[corpo] === 0x0d) corpo++;
+    if (buf[corpo] === 0x0a) corpo++;
+    const fim = buf.indexOf("endstream", corpo);
+    if (fim === -1) break;
+    const bruto = buf.subarray(corpo, fim);
+    let conteudo = "";
+    try {
+      conteudo = inflateSync(bruto).toString("latin1");
+    } catch {
+      conteudo = bruto.toString("latin1");
+    }
+    /* `<41 53 53...>` → texto. É a forma que o pdf-lib emite. */
+    for (const m of conteudo.matchAll(/<([0-9A-Fa-f\s]+)>/g)) {
+      const hex = m[1]!.replace(/\s+/g, "");
+      if (hex.length % 2 === 0 && hex.length > 0) {
+        partes.push(Buffer.from(hex, "hex").toString("utf16le"));
+        partes.push(Buffer.from(hex, "hex").toString("latin1"));
+      }
+    }
+    /* E as strings literais `(assim)`, para o caso de a fonte mudar. */
+    for (const m of conteudo.matchAll(/\(((?:[^()\\]|\\.)*)\)/g)) partes.push(m[1]!);
+    i = fim + 1;
+  }
+  return partes.join("\n");
+}
 
+/*
+ * O mock é o caminho de dev E o gate de que o port é neutro de fornecedor.
+ * Os casos da BRy que viviam aqui saíram junto com o adapter (D50); os do
+ * fornecedor real estão em `certillion-signature.test.ts`, com fetch falso.
+ */
 describe("MockSignatureAdapter", () => {
-  it("auth instantânea: o link volta ao callback com o state", async () => {
+  it("auth instantânea: o link volta ao callback com o state e um code", async () => {
     const adapter = new MockSignatureAdapter();
     const { url } = await adapter.createAuthLink({
-      pscName: "BIRDID",
+      pscName: "VIDAAS",
       redirectUri: "http://localhost:3000/api/assinatura/callback",
       state: "abc123",
+      codeChallenge: "desafio",
       lifetimeSec: 3600,
     });
     const parsed = new URL(url);
     expect(parsed.pathname).toBe("/api/assinatura/callback");
     expect(parsed.searchParams.get("state")).toBe("abc123");
     expect(parsed.searchParams.get("mock")).toBe("1");
+    // Sem `code` o callback não teria o que trocar — o mock imita o PSC.
+    expect(parsed.searchParams.get("code")).toMatch(/^mock-code-/);
   });
 
   it("completeAuth devolve credencial de teste com expiração futura", async () => {
     const adapter = new MockSignatureAdapter();
-    const { credential: cred } = await adapter.completeAuth({ callbackParams: {} });
-    expect(cred.uuidCert).toMatch(/^mock-cert-/);
-    expect(cred.expiresAt.getTime()).toBeGreaterThan(Date.now());
-  });
-
-  it("signPdf devolve um PDF válido e um signatureId de mock", async () => {
-    const adapter = new MockSignatureAdapter();
-    const result = await adapter.signPdf({
-      pdf: await blankPdf(),
-      credential,
-      profile: "ADRB",
-      visual: { signerName: "Dra. Ana", crm: "CRM/SP 1", signedAtLabel: "20/07/2026" },
-      docType: "RECEITA",
-    });
-    expect(result.signatureId).toMatch(/^mock-sig-/);
-    expect(result.signedPdf.length).toBeGreaterThan(0);
-    // O PDF resultante continua carregável (tarja desenhada, não corrompido).
-    await expect(PDFDocument.load(result.signedPdf)).resolves.toBeTruthy();
-  });
-});
-
-describe("BrySignatureAdapter", () => {
-  const tokenResponse = {
-    ok: true,
-    status: 200,
-    json: async () => ({ access_token: "app-jwt", expires_in: 300 }),
-    text: async () => "",
-  } as Response;
-
-  function makeAdapter(handler: (url: string, init?: RequestInit) => Promise<Response>) {
-    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes("/token-service/jwt")) return tokenResponse;
-      return handler(url, init);
-    }) as unknown as typeof fetch;
-    return {
-      adapter: new BrySignatureAdapter({
-        clientId: "id",
-        clientSecret: "secret",
-        env: "hom",
-        fetchFn,
-      }),
-      fetchFn: fetchFn as unknown as ReturnType<typeof vi.fn>,
-    };
-  }
-
-  it("usa os hosts de homologação e envia o vínculo PSC", async () => {
-    const { adapter, fetchFn } = makeAdapter(async (url) => {
-      expect(url).toBe("https://integra.hom.bry.com.br/api/service/psc/link");
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ url: "https://psc.example/authorize?x=1" }),
-        text: async () => "",
-      } as Response;
-    });
-    const { url } = await adapter.createAuthLink({
-      pscName: "BIRDID",
+    const { credential } = await adapter.completeAuth({
+      code: "c1",
+      codeVerifier: "v1",
+      pscName: "VIDAAS",
       redirectUri: "http://localhost:3000/api/assinatura/callback",
-      state: "s1",
-      lifetimeSec: 8 * 3600,
     });
-    expect(url).toContain("psc.example/authorize");
-    // 1ª chamada = token de app (cloud-hom).
-    expect(String(fetchFn.mock.calls[0]![0])).toContain("cloud-hom.bry.com.br");
+    expect(credential.accessToken).toMatch(/^mock-token-/);
+    expect(credential.expiresAt.getTime()).toBeGreaterThan(Date.now());
   });
 
-  it("completeAuth normaliza a credencial (uuid_cert/url/token)", async () => {
-    const { adapter } = makeAdapter(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        uuid_cert: "u1",
-        url: "https://kms.bry",
-        token: "t1",
-        expires_at: new Date(Date.now() + 3600_000).toISOString(),
-        subjectName: "DR X",
-        cpf: "00000000000",
-      }),
-      text: async () => "",
-    }) as Response);
-    const { credential: cred } = await adapter.completeAuth({
-      callbackParams: { code: "c1", state: "s1" },
+  it("os três passos em sequência devolvem um PDF carregável com a tarja", async () => {
+    const adapter = new MockSignatureAdapter();
+    const { credential } = await adapter.completeAuth({
+      code: "c1",
+      codeVerifier: "v1",
+      pscName: "VIDAAS",
+      redirectUri: "http://x/cb",
     });
-    expect(cred.uuidCert).toBe("u1");
-    expect(cred.token).toBe("t1");
+    const { documentHash } = await adapter.uploadDocument({ pdf: await blankPdf() });
+    const { transactionId } = await adapter.requestSignature({
+      credential,
+      documentHash,
+      profile: "AD_RB",
+    });
+    expect(transactionId).toMatch(/^mock-tx-/);
+
+    const { signedPdf } = await adapter.downloadDocument({ transactionId });
+    expect(signedPdf.length).toBeGreaterThan(0);
+    // O PDF resultante continua carregável (tarja desenhada, não corrompido).
+    await expect(PDFDocument.load(signedPdf)).resolves.toBeTruthy();
   });
 
-  it("mapeia erros de assinatura: 401 expirada, 402 sem créditos, 422 negada", async () => {
-    for (const [status, err] of [
-      [401, SignatureAuthExpiredError],
-      [402, SignatureNoCreditsError],
-      [422, SignatureRejectedError],
-    ] as const) {
-      const { adapter } = makeAdapter(async () => ({
-        ok: false,
-        status,
-        json: async () => ({}),
-        text: async () => "erro",
-      }) as Response);
-      await expect(
-        adapter.signPdf({
-          pdf: await blankPdf(),
-          credential,
-          profile: "ADRB",
-          visual: { signerName: "A", crm: "CRM 1", signedAtLabel: "x" },
-          docType: "RECEITA",
-        }),
-      ).rejects.toBeInstanceOf(err);
-    }
+  it("🔴 e a tarja 'SEM VALIDADE JURÍDICA' está MESMO no PDF que volta", async () => {
+    /*
+     * ☠️ CASO NASCIDO DE ACHADO DO `evaluator`. O caso acima se chamava
+     * "...com a tarja" e **não testava a tarja**: assertava
+     * `signedPdf.length > 0` e que o PDF carrega. Apagar o texto da tarja
+     * deixava `@repo/core` 914/914 verde. Título prometendo o que o corpo não
+     * prova é pior que teste ausente — ele compra confiança.
+     *
+     * 🔴 POR QUE ESTA TARJA É A ÚLTIMA DEFESA. O mock existe para dev, e a
+     * guarda contra ele vazar para produção é o `buildSignature` (AC-1.3.4).
+     * Se aquela guarda falhar, a tarja é a ÚNICA coisa entre um PDF de mentira
+     * e o balcão da farmácia. É defesa em profundidade: as duas têm de existir,
+     * e as duas têm de ter trava.
+     */
+    const adapter = new MockSignatureAdapter();
+    const original = await blankPdf();
+    const { documentHash } = await adapter.uploadDocument({ pdf: original });
+    const { transactionId } = await adapter.requestSignature({
+      credential: {
+        accessToken: "tok",
+        expiresAt: new Date(Date.now() + 3600_000),
+        subjectName: null,
+        cpf: null,
+      },
+      documentHash,
+      profile: "AD_RB",
+    });
+    const { signedPdf } = await adapter.downloadDocument({ transactionId });
+
+    const texto = textoDesenhado(signedPdf);
+    expect(texto).toContain("ASSINATURA DE TESTE");
+    expect(texto).toContain("SEM VALIDADE");
+    // E o número da transação, que é o que torna a falha rastreável.
+    expect(texto).toContain(transactionId);
+
+    /*
+     * O outro lado, e sem ele o caso passaria por acaso: o PDF de ORIGEM não
+     * tem nada disso. Se `textoDesenhado` estivesse lendo lixo constante, ou
+     * casando qualquer coisa, esta asserção reprovaria.
+     */
+    const textoOriginal = textoDesenhado(original);
+    expect(textoOriginal).not.toContain("ASSINATURA DE TESTE");
+    expect(textoOriginal).not.toContain("SEM VALIDADE");
   });
 
-  it("credencial local expirada falha ANTES de chamar a BRy", async () => {
-    const { adapter, fetchFn } = makeAdapter(async () => {
-      throw new Error("não deveria chamar");
+  it("assinar hash que não foi enviado é recusa de DOCUMENTO, não erro genérico", async () => {
+    /*
+     * Se o mock aceitasse qualquer hash, a ordem errada dos passos passaria
+     * batido em dev e só apareceria na primeira chamada real — que é paga.
+     */
+    const adapter = new MockSignatureAdapter();
+    const { credential } = await adapter.completeAuth({
+      code: "c1",
+      codeVerifier: "v1",
+      pscName: "VIDAAS",
+      redirectUri: "http://x/cb",
     });
     await expect(
-      adapter.signPdf({
-        pdf: await blankPdf(),
-        credential: { ...credential, expiresAt: new Date(Date.now() - 1000) },
-        profile: "ADRB",
-        visual: { signerName: "A", crm: "CRM 1", signedAtLabel: "x" },
-        docType: "RECEITA",
+      adapter.requestSignature({
+        credential,
+        documentHash: "nunca-enviado",
+        profile: "AD_RB",
       }),
-    ).rejects.toBeInstanceOf(SignatureAuthExpiredError);
-    expect(fetchFn).not.toHaveBeenCalled();
+    ).rejects.toBeInstanceOf(SignatureDocumentRejectedError);
   });
 
-  it("assinatura ok: decodifica o BASE64 devolvido", async () => {
-    const pdfBytes = await blankPdf();
-    const { adapter } = makeAdapter(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        documentos: [
-          { documento: Buffer.from(pdfBytes).toString("base64"), nonce: "sig-1" },
-        ],
-      }),
-      text: async () => "",
-    }) as Response);
-    const result = await adapter.signPdf({
-      pdf: pdfBytes,
-      credential,
-      profile: "ADRT",
-      visual: { signerName: "A", crm: "CRM 1", signedAtLabel: "x" },
-      docType: "PRONTUARIO",
-    });
-    expect(result.signatureId).toBe("sig-1");
-    expect(result.signedPdf.length).toBe(pdfBytes.length);
+  it("baixar transação inexistente é recusa de DOCUMENTO", async () => {
+    const adapter = new MockSignatureAdapter();
+    await expect(
+      adapter.downloadDocument({ transactionId: "mock-tx-inexistente" }),
+    ).rejects.toBeInstanceOf(SignatureDocumentRejectedError);
   });
 });

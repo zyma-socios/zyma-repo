@@ -43,6 +43,7 @@
 | Pipeline e deploy | `docs/CI-CD.md` (desde 20/08/2026 — `.github/workflows/ci.yml` roda lint+guards+check-types+testes de admin/web em PR e push; deploy continua Vercel, envs em `docs/ENVS-POR-APP.md`) | supor que o CI é gate de deploy sem checar branch protection — ver a limitação PR-time × deploy-time no próprio doc |
 | Setup e operação | `docs/README.md` e `apps/web/README.md` | instrução não testada |
 | **Acesso a dado clínico** | `docs/REGRA-ACESSO-DADO-CLINICO.md` — o build fiscaliza | ler `ProntuarioDraft`/`ProntuarioEntry` fora de `apps/web/lib/clinical-access.ts` |
+| **Assinatura ICP-Brasil** | `docs/specs/SPEC-ICP-CERTILLION.json` (decisões D50–D59) + `docs/certillion/` — kit oficial do fornecedor, instalado em 24/08/2026: **regras R1–R16** em `certillion-skill.md`, contrato em `certillion-openapi.yaml`, códigos de erro em `certillion-troubleshooting.md`. **Ler as R1–R16 antes de tocar no adapter** | tratar o kit como regra do projeto — é doc de TERCEIRO, e onde ele diverge de um `D*`, o `D*` vence · encadear upload→assinar→baixar num método só (R2: é a causa nº 1 de cobrança dobrada) · supor que existe sandbox (não existe: toda assinatura é real e cobrada) |
 | Estado do deploy e do beta | `docs/CONTEXTO-BETA-DEPLOY.md` · `docs/TRIAGEM-BETA.md` | supor que algo está no ar sem conferir a env |
 | Bloqueios de lançamento | `docs/CHECKLIST-LANCAMENTO.md` | anunciar go-live com item vermelho |
 | **Onde cada doc mora** | `docs/ESTRUTURA.md` — raiz = vivo · `sessoes/` efêmero · `anexos/` html+pdf · `gates/` trilha | criar arquivo novo de contexto no fechamento em vez de escrever no Estado atual |
@@ -417,11 +418,18 @@ projeto inteiro contra as 12 normas hoje.
     `cause` em 4 sites. Quem quiser modelo, leia
     `packages/core/src/adapters/gemini-llm.ts` e o teste ao lado. **Lastro: 6
     adapters consertados** (2 no sprint 1 da `SPEC-ASSISTENTE-IA`, 4 no sprint 4
-    da `SPEC-PRE-PENTEST`), **e o `bry` de pé por decisão do dono** — o adapter
-    vai deixar de existir; mantê-lo reabre o item. A trava é
-    `scripts/check-provider-error-body.mjs`, no `lint` da raiz, **e ela não pega
-    indireção** (furos declarados no topo do script — foi assim que o `bry`
-    escondeu o defeito). Ver **B373**.
+    da `SPEC-PRE-PENTEST`). A trava é `scripts/check-provider-error-body.mjs`,
+    no `lint` da raiz, **e ela não pega indireção** (furos declarados no topo do
+    script — foi assim que o `bry` escondeu o defeito). Ver **B373**.
+    ✅ **O `bry` FECHOU em 24/08/2026, e fechou pela REMOÇÃO, não pela trava** —
+    sprint 1 da `SPEC-ICP-CERTILLION`, D50. Os 4 sites que passavam 500 chars do
+    corpo no `cause` (a **B374**) sumiram junto com o arquivo, e a exceção que os
+    guardava saiu do `EXCECOES` do script, que agora está **vazio** — o estado
+    saudável. ⚠️ **Não leia isso como "a trava melhorou"**: os furos dela
+    continuam todos de pé. O que mudou é que o único caso conhecido que ela não
+    pegava deixou de existir. O teste que guardava a exceção foi substituído por
+    um que assere **lista vazia E arquivo ausente** — as duas juntas, porque
+    lista vazia com o arquivo de volta seria a B373 reaberta em silêncio.
   - ⚠️ **A tag `@spec:` vale no título do `it(` — em `describe(` ela NÃO é
     cobertura.** É o título do `it` que o `spec_audit` cruza e que o `evaluator`
     filtra; no `describe` a tag parece cobertura, conta zero e some na hora de

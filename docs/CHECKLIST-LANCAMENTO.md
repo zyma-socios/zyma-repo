@@ -55,6 +55,39 @@
 - [ ] Confirmar que a senha do papel `zyma_app` foi criada (o `provision-app-role.sql` provisiona o papel, mas criar com senha é passo manual).
 - [ ] Rotação do owner do Neon, se ainda não feita (pendência de segurança desde a Onda 1).
 
+### A6. 🔴 A assinatura ICP nunca foi vista funcionando [precisa de um MÉDICO]
+
+> Acrescentado em 24/08/2026, no sprint 1 da `SPEC-ICP-CERTILLION`. Este item
+> existe porque um adiamento sem gancho vira nunca — e o que está adiado aqui é
+> a única prova de que o produto assina de verdade.
+
+- [ ] **Um médico com certificado ICP assina um documento de teste, ponta a ponta, contra a API real.**
+- [ ] **Esse PDF passa em `validar.iti.gov.br`** (ou no Adobe Reader) como assinatura ICP-Brasil **válida** — com **print** anexado ao relatório do gate.
+- [ ] **O tempo real da assinatura é medido** e gravado em `SIGNATURE_TIMEOUT_MS` (`packages/core/src/adapters/certillion-signature.ts`), com a data no comentário. Hoje o valor é um **teto de segurança de 120 s, não uma medição** — e o sprint 4 consome essa constante.
+
+☠️ **POR QUE ISTO É BLOQUEIO E NÃO "seria bom".** O passo `/oauth/signature` —
+o único que produz assinatura, e o único que **cobra** — **nunca falou com a API
+real**. Todo o resto foi provado com `fetch` injetado, e dublê confirma a forma
+que *nós* escrevemos, nunca a que o fornecedor entrega. É, palavra por palavra,
+a dívida que a **D50** aponta na BRy: *"228 linhas que nunca foram exercitadas
+contra API real"*. Lançar sem fechar isto é repetir o erro com outro fornecedor.
+
+⚠️ **A Zyma não pode fazer isso sozinha, e isso não muda com esforço.** A
+credencial que temos (`CLIENT_ID`/`SECRET`) autentica o nosso **servidor**;
+certificado identifica a **pessoa** que assina e é emitido por um PSC. Não
+existe versão "da empresa" que sirva — seria e-CNPJ, e receita médica assinada
+por CNPJ não é receita. Registrado como **D60**.
+
+✅ **O candidato natural é um médico do beta**: ele precisa de certificado para
+usar o produto de qualquer jeito. Se for o certificado gratuito do CFM (AC
+Valid, produto **VIDaaS**), a mesma rodada responde de quebra a pergunta que
+está aberta com o fornecedor — se o PSC cobra por fora (gap **G2**).
+
+⚙️ **Como rodar quando houver médico**: `pnpm --filter @repo/core certillion:smoke -- --confirmo`
+(gasta **1 assinatura real**). Sem certificado, o `--ate-upload` já exercita a
+credencial, a lista real de PSCs e o multipart, sem gastar nada — e vale rodar
+antes, para não descobrir divergência de payload com o médico esperando.
+
 ### A5. Deploy [Código + Fabio]
 
 - [ ] Dois projetos na Vercel: site no domínio raiz, app em `dashboard.`.
@@ -99,7 +132,7 @@
 - [x] **Lifecycle no S3 sobre `tmp-audio/` — ✅ ATIVA, confirmada no console pelo dono em 17/08/2026** [Fabio]. Bucket **`zyma-prod-storage`**, regra **`audio-cycle`**, habilitada, prefixo `tmp-audio/`, **expira em 1 dia** (multipart incompleto também). ⚠️ **Este item não estava sendo rastreado aqui** — só `exports/` estava, e ela é o **único** freio de retenção de áudio quando a invocação do worker morre por estouro de `maxDuration` (medido no gate `3-testar-sistema-falhas.md`). O prefixo bate com o que produção escreve (`apps/web/lib/actions/scribe.ts:563`), conferido. ✅ **As duas perguntas de PHI que sobravam FECHARAM no mesmo dia**, com resposta do dono: o `zyma-prod-storage` **não tem versionamento** (logo a regra apaga de verdade, sem *delete marker* a sobreviver — B365 fechada) e **existe bucket de dev com as mesmas configurações** (a cobertura vale nos dois ambientes — B366 fechada). ⚠️ **Habilitar versionamento neste bucket no futuro reabre o furo** e obriga acrescentar expiração de versões desatualizadas à regra.
 - [ ] **Anel de foco reforçado** [Fabio decide]. Mudança visível de design aprovado; uma linha por tema se achar demais.
 - [ ] **Prova social do site** [Fabio]. Formato pronto no código, conteúdo pendente de cliente com autorização.
-- [ ] **BRy / ICP** [Fabio, prazo externo] — e-mail ao comercial já destrava a espera. É o Épico 27 (abaixo).
+- [ ] ~~**BRy / ICP**~~ ⛔ **CADUCOU (D50, 20/08/2026): o fornecedor é a Certillion, não a BRy** — e o adapter da BRy saiu do código em 24/08. As credenciais de integração **já chegaram** (20/08). O que continua pendente com o fornecedor são **dois e-mails**, e nenhum deles é o de contratação inicial: (1) o **aval por escrito** para usar a credencial de integração em produção — a proposta assinada diz o contrário, e acordo verbal não sustenta operação com dado de saúde (**D57**, gap **G3**); (2) **quem paga a franquia do PSC** — o médico, na conta dele, ou nós, repassado na fatura? A doc técnica diz que é do médico (base da **D58**), a proposta comercial abre as duas portas, e a resposta muda a copy da feature 2.3. ⚠️ O bloqueio de *código* virou o **A6** acima, que precisa de um médico.
 
 ---
 
@@ -135,7 +168,7 @@ Atravessam vários épicos. Não são bugs conhecidos; são pontos cegos do ambi
 
 ## E. Ordem que eu seguiria
 
-1. **Hoje:** e-mail ao Dudu (A1) e ao comercial da BRy — os dois têm outra pessoa no caminho, então começam a andar sozinhos.
+1. **Hoje:** e-mail ao Dudu (A1) e ao **Rodrigo Sodré, da e-Sec/Certillion** — os dois têm outra pessoa no caminho, então começam a andar sozinhos. ⛔ **NÃO é mais o comercial da BRy**: o fornecedor mudou na **D50** e a contratação inicial já aconteceu (credenciais recebidas em 20/08). Ao Rodrigo vão **duas perguntas**, não uma cotação — o aval **por escrito** para usar a credencial de integração em produção (**D57**/**G3**) e **quem paga a franquia do PSC** (**D58**, que decide a copy da feature 2.3). ✅ E vale perguntar uma terceira, que destrava o **A6**: *a e-Sec tem certificado de demonstração para integrador testar?*
 2. **Esta semana:** Stripe ao vivo (A2) e as caixas de e-mail (A3). São seus, são curtos, e o Stripe é o bloqueio técnico mais antigo.
 3. **Em paralelo, deixando rodar:** a fila de código (B), na ordem.
 4. **Antes de abrir:** a passada visual e os gates de ADMIN (D), o deploy (A5), e o retorno do Dudu.

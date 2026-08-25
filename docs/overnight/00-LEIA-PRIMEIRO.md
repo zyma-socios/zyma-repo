@@ -69,6 +69,6 @@ Cole o conteúdo do prompt (ou: `Leia e execute docs/overnight/prompt-claude-cod
 
 - **Dudu/advogado**: aplicar o checklist de `03-validacao-juridica.md` no doc v1.0 (a lacuna crítica é a cláusula de gravação/IA) + escrever o termo curto de consentimento de gravação. O doc atual NÃO deve ser publicado como final.
 - **Stripe**: rodar `scripts/stripe-setup.mjs` novo em test mode, conferir no dashboard, depois live mode.
-- **BRy** (quando retomar o ICP): conta dev no BRy Cloud (10 créditos grátis em homolog) + cotar com comercial@bry.com.br; depois `BRY_CLIENT_ID/SECRET` no `.env`.
+- ~~**BRy** (quando retomar o ICP): conta dev no BRy Cloud…~~ ⛔ **CADUCOU em 20/08/2026 (D50): o fornecedor NÃO é mais a BRy.** É a **Certillion (e-Sec)**, as credenciais já chegaram por e-mail em 20/08, e o adapter da BRy foi removido do código em 24/08. O que resta de ação sua está na `SPEC-ICP-CERTILLION` (`passos_humanos`) — em resumo: **uma assinatura real com certificado ICP + print do validador externo**, e os dois e-mails ao fornecedor (aval por escrito para usar a credencial de integração em produção, e quem paga a franquia do PSC). ⚠️ Não existe homologação nesta API: toda assinatura é real e sai do balde de 200/mês.
 - **DPO/contato**: criar caixa `privacidade@` (ou definir e-mail) para o canal do titular exigido pelo §12 dos termos.
 - **Domínios/deploy**: 2 projetos (site no domínio raiz, app em `app.`) quando a landing sair.

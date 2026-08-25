@@ -13,8 +13,12 @@ export type {
   SignaturePort,
   CreateAuthLinkRequest,
   CompleteAuthRequest,
-  SignPdfRequest,
-  SignPdfResult,
+  UploadDocumentRequest,
+  UploadDocumentResult,
+  RequestSignatureRequest,
+  RequestSignatureResult,
+  DownloadDocumentRequest,
+  DownloadDocumentResult,
 } from "./signature";
 export type { WhatsAppPort } from "./whatsapp";
 export type { IntentPort } from "./intent";

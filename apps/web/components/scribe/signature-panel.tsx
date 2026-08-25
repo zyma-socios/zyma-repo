@@ -8,8 +8,8 @@ import { BadgeCheck, FileSignature, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   DOCUMENT_KIND_LABEL,
-  PSC_PROVIDER_LABEL,
-  PscProviderSchema,
+  KNOWN_PSC_PROVIDERS,
+  pscLabel,
   type DocumentKind,
   type PscProvider,
 } from "@repo/contracts";
@@ -232,9 +232,13 @@ export function SignaturePanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {PscProviderSchema.options.map((p) => (
+                  {/* Lista de emergência. A lista VIVA vem de /psc-info e é a
+                      feature 2.2 — aqui ela existe para a tela nunca ficar
+                      vazia por indisponibilidade de terceiro. `pscLabel` é
+                      função, não mapa: PSC novo tem rótulo, nunca `undefined`. */}
+                  {KNOWN_PSC_PROVIDERS.map((p) => (
                     <SelectItem key={p} value={p}>
-                      {PSC_PROVIDER_LABEL[p]}
+                      {pscLabel(p)}
                     </SelectItem>
                   ))}
                 </SelectContent>
