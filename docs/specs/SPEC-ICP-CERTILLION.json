@@ -10,7 +10,7 @@
     "versao": "1.1",
     "prd_ref": null,
     "prd_gap": "Não existe PRD do produto (ver AGENTS.md). As decisões D50-D59 foram tomadas nesta SPEC e nas notas de reunião com o fornecedor; elas substituem a rastreabilidade de US*.",
-    "status": "sprint 1 DESBLOQUEADO pelo dono em 24/08/2026 (Q1 respondida — ver `sequenciamento.resposta_do_dono`). Sprints 2-5 escritos e revisados, ainda não executados.",
+    "status": "sprint 1 **done** (evaluator, 2ª rodada, 24/08/2026 — `done` DELIMITADO: 16/19 criteria provados, 3 adiados pela D60 e cobrados no A6 do CHECKLIST-LANCAMENTO). Sprint 2 numerado e com prompt gerado, `pending`. Sprints 3-5 escritos, ainda não numerados.",
     "atualizado_em": "2026-08-24",
     "prefixo_de_pendencia": "Q — esta SPEC usa `Q*` em `decisoes_pendentes_do_dono`. NÃO é `P*`, que é o prefixo da SPEC-ASSISTENTE-IA. Escrever o prefixo errado quebra as referências cruzadas.",
     "escopo": "Tirar a assinatura digital do mock. Adapter Certillion exercitado contra a API real (sprint 1), sessão do certificado com duração escolhida pelo médico (2), documento médico verificável com QR e rota pública (3), assinatura de verdade com idempotência ancorada no SHA-256 (4) e controle de custo com teto por plano (5).",
@@ -20,7 +20,7 @@
       "O QR de autenticação do médico — é renderizado pelo PSC, não por nós (D53).",
       "Servir o PDF na rota pública de verificação (D55)."
     ],
-    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3). Os sprints 2-5 ainda NÃO estão. ⚠️ A tag vale no título do `it(`; em `describe(` conta zero. ✅ TRÊS levam o sufixo `:manual` (AC-1.2.1, AC-1.2.2, AC-1.2.7): dependem de credencial real e olho humano, e o `spec_audit` os trata como 'prova na avaliação, não no runner'. 🔴 COLISÃO CONHECIDA, ver B424: a tag NÃO tem namespace de SPEC — `@spec:AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a MESMA string, e os testes das duas vivem em `packages/core`. Rodar o `spec_audit` contra a árvore inteira reporta criteria daqui como cobertos por testes que provam outra coisa. ⛔ CONFIRA POR ARQUIVO. Os cinco desta SPEC, com o que cada um carrega — ⚠️ a lista anterior estava ERRADA nos dois sentidos (nomeava dois arquivos SEM tag e omitia o único que prova o AC-1.3.6); corrigida com medição na 1ª rodada: `packages/core/src/adapters/certillion-signature.test.ts` (tags AC-1.2.3 a 1.2.6) · `packages/contracts/src/signature.test.ts` (tags AC-1.3.5 e AC-1.3.6) · `apps/web/test/assinatura-escolha-do-adapter.test.ts` (tags AC-1.2.3, AC-1.3.3, AC-1.3.4) · `packages/core/src/adapters/signature.test.ts` (SEM tag — cobre o mock e a tarja) · `apps/web/test/assinatura-sabotagem.test.ts` (SEM tag — é o gate de falhas).",
+    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3) e do SPRINT 2 `@spec:AC-2.<feature>.<n>` (16 criteria em 2.1-2.3: 5+5+6; as linhas de `— baseline … —` NÃO levam tag, e o `spec_audit` já as ignora). Os sprints 3-5 ainda NÃO estão — cada um é numerado quando o prompt dele for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` conta zero. ✅ TRÊS levam o sufixo `:manual` (AC-1.2.1, AC-1.2.2, AC-1.2.7): dependem de credencial real e olho humano, e o `spec_audit` os trata como 'prova na avaliação, não no runner'. 🔴 COLISÃO CONHECIDA, ver B424: a tag NÃO tem namespace de SPEC — `@spec:AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a MESMA string, e os testes das duas vivem em `packages/core`. Rodar o `spec_audit` contra a árvore inteira reporta criteria daqui como cobertos por testes que provam outra coisa. ⛔ CONFIRA POR ARQUIVO. Os cinco desta SPEC, com o que cada um carrega — ⚠️ a lista anterior estava ERRADA nos dois sentidos (nomeava dois arquivos SEM tag e omitia o único que prova o AC-1.3.6); corrigida com medição na 1ª rodada: `packages/core/src/adapters/certillion-signature.test.ts` (tags AC-1.2.3 a 1.2.6) · `packages/contracts/src/signature.test.ts` (tags AC-1.3.5 e AC-1.3.6) · `apps/web/test/assinatura-escolha-do-adapter.test.ts` (tags AC-1.2.3, AC-1.3.3, AC-1.3.4) · `packages/core/src/adapters/signature.test.ts` (SEM tag — cobre o mock e a tarja) · `apps/web/test/assinatura-sabotagem.test.ts` (SEM tag — é o gate de falhas).",
     "auditoria": "`python .claude/spec_audit.py docs/specs/SPEC-ICP-CERTILLION.json --estrutura --root .` — em 24/08/2026 restam DOIS erros conhecidos e deliberados: criteria sem tag nos sprints 2-5, e `page_structure` ausente nas features de frontend (2.2, 2.3, 3.2, 4.3, 5.2). Ambos fecham sprint a sprint, na geração de cada prompt. Não são bug."
   },
   "sequenciamento": {
@@ -693,7 +693,8 @@
         "medicao_completa": "`@repo/core` **944**/944 (71 arquivos) · `@repo/contracts` **593**/593 (27) · `apps/web` **915** + 64 pulados · `pnpm lint` **7/7** com `--force` (cache zerado) · `pnpm build` **4/4** · `pnpm check-types` **8/8** — ✅ os dois últimos AGORA fecham em bloco, porque o dev server que segurava o `.dll` do Prisma na 1ª rodada não está mais de pé; as ressalvas de ambiente daquela rodada estão EXTINTAS. `spec_audit`: os mesmos **2** erros que `meta.auditoria` declara como deliberados (criteria sem tag e `page_structure` nos sprints 2-5) — nada do sprint 1. ⛔ **NENHUMA chamada à API da Certillion em nenhuma das duas rodadas.**",
         "residuo_nao_bloqueante_para_o_docs_writer": "Não faz parte do que estou aprovando, e nenhum item impede o merge: (1) corrigir `AC-1.1.3` e `suites_no_fechamento` para **944/71**; (2) corrigir o `AC-1.1.1` para **23 linhas em 10 arquivos, 4 em produção**, e parar de chamar dois arquivos `.test.ts` de 'código de produção'; (3) `docs/CHECKLIST-LANCAMENTO.md:171` — a seção E ainda manda e-mail ao 'comercial da BRy'. ⚠️ Padrão a quebrar: nas DUAS rodadas os números de `o_que_esta_provado` foram escritos antes do último commit de teste e ficaram velhos. Medir por último, ou não escrever número.",
         "o_que_continua_do_dono": "1. **A6 do `CHECKLIST-LANCAMENTO.md`** — as três caixas, com um médico de posse de e-CPF em nuvem. É o que fecha AC-1.2.1/1.2.2/1.2.7 e destrava o go-live. 2. **Q3** — base legal / contrato de operador com a e-Sec (PHI retido 24-48 h lá). Go-live, com o Dudu. 3. **Q2** — teto de assinaturas por plano; bloqueia o **sprint 5**. 4. **G7/S2** — até o sprint 5 nada freia o volume, e `SIGNATURE_MONTHLY_HARD_CAP` continua lida por **zero** `.ts` (re-conferido nesta rodada). 5. **B424** — a convenção de tag sem namespace segue aberta; a mitigação por arquivo agora está certa."
-      }
+      },
+      "prompt_de_execucao": "docs/sessoes/prompt-sprint-1-icp-certillion.md"
     },
     {
       "id": 2,
@@ -741,11 +742,11 @@
             "E se a migration falhar: é aditiva, rollback testado."
           ],
           "acceptance_criteria": [
-            "`pnpm --filter @repo/db migrate` exit 0 e rollback limpo",
-            "Teste: callback sem verifier é recusado ANTES de chamar a API",
-            "Teste: expiresAt vem do expires_in, não do lifetime pedido",
-            "Teste: state e verifier ficam nulos depois do callback bem-sucedido",
-            "Teste: segundo callback com o mesmo state é recusado"
+            "`pnpm --filter @repo/db migrate` exit 0 e rollback limpo ⚠️ é migration ADITIVA: `codeVerifier`, `lifetimeSec`, `grantedSec` em SignatureSession + `signatureAdapter String?` em Document E ProntuarioEntry @spec:AC-2.1.1",
+            "Teste: callback sem verifier é recusado ANTES de chamar a API @spec:AC-2.1.2",
+            "Teste: expiresAt vem do expires_in, não do lifetime pedido @spec:AC-2.1.3",
+            "Teste: state e verifier ficam nulos depois do callback bem-sucedido @spec:AC-2.1.4",
+            "Teste: segundo callback com o mesmo state é recusado @spec:AC-2.1.5"
           ]
         },
         {
@@ -770,12 +771,59 @@
           ],
           "acceptance_criteria": [
             "— baseline `formulario`: validação inline, submit desabilitado enquanto envia, erro sem perder preenchimento, sucesso com feedback, dirty state, navegação por teclado —",
-            "Com SIGNATURE_ADAPTER=mock, as 3 superfícies avisam que é teste",
-            "Os 6 motivos de falha do callback aparecem para o usuário",
-            "Documento assinado por mock continua marcado depois de trocar o adapter",
-            "Select de provedor populado pela API, com o fallback exercitado em teste",
-            "375px verificado e passada de acessibilidade"
-          ]
+            "Com SIGNATURE_ADAPTER=mock, as 3 superfícies avisam que é teste @spec:AC-2.2.1",
+            "Os 6 motivos de falha do callback aparecem para o usuário @spec:AC-2.2.2",
+            "Documento assinado por mock continua marcado depois de trocar o adapter @spec:AC-2.2.3",
+            "Select de provedor populado pela API, com o fallback exercitado em teste @spec:AC-2.2.4",
+            "375px verificado e passada de acessibilidade @spec:AC-2.2.5"
+          ],
+          "page_structure": {
+            "rota": "Diálogo dentro de `apps/web/components/scribe/signature-panel.tsx` — NÃO é página nova. O painel já existe e é o padrão-ouro citado em `ui_referencia`.",
+            "tipo_ui": "formulario",
+            "layout": "Dialog do `packages/ui` (já em uso no arquivo). Largura de diálogo padrão; conteúdo em coluna única — a 375px o select e o rádio de duração não podem virar duas colunas.",
+            "regioes": [
+              {
+                "regiao": "Provedor do certificado",
+                "componentes": [
+                  "Label + Select (packages/ui, JÁ em uso no arquivo)"
+                ],
+                "dados": "lista de `/psc-info`; em falha, `KNOWN_PSC_PROVIDERS` com aviso discreto",
+                "origem": "substitui o `KNOWN_PSC_PROVIDERS.map` que o sprint 1 deixou como emergência"
+              },
+              {
+                "regiao": "Duração da sessão",
+                "componentes": [
+                  "Label + RadioGroup ou Select — 1 h · 4 h · 12 h"
+                ],
+                "dados": "`SIGNATURE_SESSION_OPTIONS` de @repo/contracts",
+                "nota": "12 h pré-selecionada (é o dia de consultas), mas a escolha FICA: quem atende meio período não carrega 12 h à toa"
+              },
+              {
+                "regiao": "CRM (só quando ausente)",
+                "componentes": [
+                  "Input + link para /ajustes/perfil"
+                ],
+                "origem": "JÁ EXISTE no arquivo — não reimplementar"
+              },
+              {
+                "regiao": "Estado conectado",
+                "componentes": [
+                  "Badge + lista de definição"
+                ],
+                "dados": "provedor (via `pscLabel`), horário REAL de expiração (do `grantedSec`), ação de reconectar",
+                "⚠️": "é ESTE bloco que a feature 2.3 acrescenta UMA linha — ela não reimplementa a região"
+              },
+              {
+                "regiao": "Aviso de modo teste",
+                "componentes": [
+                  "Alert/Callout discreto"
+                ],
+                "condicao": "`signatureProviders.certillion === false`",
+                "⚠️": "são TRÊS superfícies, não uma: este painel, o badge em `documents-list.tsx:286` e o download"
+              }
+            ],
+            "⚠️_fora_desta_feature": "A página `app/(app)/encontros/page.tsx` precisa passar a ACEITAR `?assinatura=` e `?motivo=` no `searchParams` (hoje declara `Promise<{f?, p?}>` e descarta) — é fiação, não região desta tela."
+          }
         },
         {
           "id": "2.3",
@@ -798,15 +846,55 @@
           ],
           "acceptance_criteria": [
             "— baseline `detalhe` aplicado —",
-            "O aviso de propriedade do certificado aparece no diálogo de conexão E no painel",
-            "Teste do FORMATADOR de mensagem (não do fluxo de assinatura, que só existe na 4.2): dado o código 212 e um provedor, a mensagem nomeia o provedor e NÃO oferece o suporte da Zyma como caminho",
-            "Teste: 218 idem · e código sem rótulo de provedor conhecido cai em 'seu provedor de certificado'",
-            "Nenhuma sigla de perfil de assinatura (AD-RB, AD-RT, AD-RA) aparece em texto de interface — verificável por grep nos componentes",
-            "Copy revisada com `copywriting-persuasivo`",
-            "375px verificado e passada de acessibilidade"
-          ]
+            "O aviso de propriedade do certificado aparece no diálogo de conexão E no painel @spec:AC-2.3.1",
+            "Teste do FORMATADOR de mensagem (não do fluxo de assinatura, que só existe na 4.2): dado o código 212 e um provedor, a mensagem nomeia o provedor e NÃO oferece o suporte da Zyma como caminho @spec:AC-2.3.2",
+            "Teste: 218 idem · e código sem rótulo de provedor conhecido cai em 'seu provedor de certificado' @spec:AC-2.3.3",
+            "Nenhuma sigla de perfil de assinatura (AD-RB, AD-RT, AD-RA) aparece em texto de interface — verificável por grep nos componentes @spec:AC-2.3.4",
+            "Copy revisada com `copywriting-persuasivo` @spec:AC-2.3.5",
+            "375px verificado e passada de acessibilidade @spec:AC-2.3.6"
+          ],
+          "page_structure": {
+            "rota": "Dois lugares, ambos existentes: o DIÁLOGO de conexão e o BLOCO conectado, os dois em `signature-panel.tsx`. ⛔ Criar passo de certificado no onboarding está FORA do escopo — `app/(onboarding)/onboarding/page.tsx` tem 2 passos e nenhum de assinatura.",
+            "tipo_ui": "detalhe",
+            "layout": "Texto corrido curto. Nenhum componente novo — a 2.3 é COPY dentro de estrutura que a 2.2 já montou.",
+            "regioes": [
+              {
+                "regiao": "Aviso de propriedade (no diálogo)",
+                "componentes": [
+                  "parágrafo de apoio, `text-muted`"
+                ],
+                "conteudo": "o certificado é do médico; a franquia de assinaturas vem do provedor dele; o que fazer se acabar. Tom informativo, não defensivo",
+                "origem": "copy da skill `copywriting-persuasivo`"
+              },
+              {
+                "regiao": "Linha de propriedade (no bloco conectado)",
+                "componentes": [
+                  "UMA linha somada à lista de definição da 2.2"
+                ],
+                "⛔": "não reimplementar a região da 2.2"
+              },
+              {
+                "regiao": "Nota de preservação de longo prazo",
+                "componentes": [
+                  "texto curto"
+                ],
+                "conteudo": "a assinatura tem validade jurídica hoje e a preservação de longo prazo está evoluindo (D59)",
+                "⛔": "NENHUMA sigla — AD-RB, AD-RT, AD-RA são jargão e amarram a copy a decisão técnica que vai mudar. Há criterion verificando por grep"
+              },
+              {
+                "regiao": "Mensagem de erro 212/218",
+                "componentes": [
+                  "texto de erro, sem componente novo"
+                ],
+                "dados": "`pscLabel(codigo)` do sprint 1 — é ele que impede o `undefined` no meio da frase",
+                "🔴": "aponta para o PROVEDOR do médico, NUNCA para o suporte da Zyma. É a mensagem que evita o chamado"
+              }
+            ],
+            "⚠️_a_copy_e_a_ULTIMA_coisa": "Se o Rodrigo confirmar por escrito que o custo do PSC é repassado para NÓS, a D58 é reescrita e esta copy muda inteira. Escrever a copy antes da resposta é retrabalho garantido."
+          }
         }
-      ]
+      ],
+      "prompt_de_execucao": "docs/sessoes/prompt-sprint-2-icp-certillion.md (gerado em 24/08/2026)"
     },
     {
       "id": 3,
