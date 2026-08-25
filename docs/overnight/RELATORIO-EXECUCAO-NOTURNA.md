@@ -1,5 +1,10 @@
 # Relatório de execução — noite de 20/07/2026 🌙→☀️
 
+> ⛔ **HISTÓRICO.** O item 5 (BRy) **caducou** em 20/08/2026: o fornecedor de
+> ICP é a **Certillion** (D50), e o adapter da BRy saiu do código em 24/08.
+> O que vale é a `SPEC-ICP-CERTILLION`.
+
+
 > Execução dos prompts de `docs/overnight/` pelo Claude Code. **Os 7 épicos foram implementados, verificados e mergeados na `dev`** (branches `feat/*` preservadas para revisão). Baseline e final: `pnpm lint` · `check-types` · `test` · `build` **verdes** (73 testes passando; os 4 de RLS continuam skipped sem `RUN_DB_TESTS`, como antes).
 
 ## Pré-check P0 (13/07) — ✅ CONFERIDO

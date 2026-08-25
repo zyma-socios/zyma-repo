@@ -58,6 +58,32 @@ describe("pscLabel — o enum aberto não pode virar `undefined` na tela", () =>
   it("`null` vindo da API cai no genérico, não vira o texto 'null' @spec:AC-1.3.6", () => {
     expect(pscLabel("PSC_NOVO", null)).toBe("seu provedor de certificado");
   });
+
+  it("🔴 chave de PROTÓTIPO devolve string, não função @spec:AC-1.3.6", () => {
+    /*
+     * ☠️ ACHADO DO `evaluator`. Indexar objeto literal por string vinda de fora
+     * alcança a cadeia de protótipo: `pscLabel("toString")` devolvia uma
+     * FUNÇÃO, e o `: string` da assinatura era mentira para essas entradas.
+     *
+     * Hoje é inalcançável — só chamamos sobre `KNOWN_PSC_PROVIDERS`, e o schema
+     * barra essas chaves. ⛔ Vira alcançável na feature 2.2, quando a lista vem
+     * do `/psc-info`, que é resposta de TERCEIRO. Este caso existe para que a
+     * 2.2 não precise descobrir isso em produção.
+     */
+    for (const chave of ["toString", "__proto__", "constructor", "valueOf", "hasOwnProperty"]) {
+      const r = pscLabel(chave);
+      expect(typeof r, chave).toBe("string");
+      expect(r, chave).toBe("seu provedor de certificado");
+    }
+  });
+
+  it("e o schema barra essas chaves hoje — as duas defesas, não uma @spec:AC-1.3.6", () => {
+    /* Metade da razão de o caso acima ser 'latente' é esta. Se o schema parar
+       de barrar, o caso acima passa a ser a única defesa — e continua de pé. */
+    for (const chave of ["toString", "__proto__", "constructor"]) {
+      expect(PscProviderSchema.safeParse(chave).success, chave).toBe(false);
+    }
+  });
 });
 
 describe("o schema do PSC aceita provedor novo e recusa lixo", () => {

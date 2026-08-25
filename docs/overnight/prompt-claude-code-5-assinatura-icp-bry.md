@@ -1,5 +1,12 @@
 # Prompt Claude Code — Épico 5: Assinatura digital ICP-Brasil (BRy Integra + Bird ID/PSCs)
 
+> ⛔ **HISTÓRICO — NÃO EXECUTE.** Este prompt é da BRy, que **deixou de ser o
+> fornecedor** em 20/08/2026 (D50). O `BrySignatureAdapter` foi removido do
+> código em 24/08. O que vale hoje é `docs/specs/SPEC-ICP-CERTILLION.json` e o
+> prompt em `docs/sessoes/prompt-sprint-1-icp-certillion.md`. Fica aqui como
+> registro de como o problema foi pensado, não como instrução.
+
+
 > Rode na raiz do repo, em branch `feat/assinatura-icp`, depois dos Épicos 1 e 4 (pode rodar em paralelo com 2–3). Contexto obrigatório: `docs/overnight/02-regras-de-negocio.md` (§2 completo — endpoints, fluxo, base legal), `docs/overnight/01-estado-atual.md` (§4), `docs/analise-icp-esus-rnds.md`.
 >
 > ⚠️ **Sem credenciais BRy ainda** (contratação em andamento). Construir TUDO atrás do `SignaturePort` com `MockSignatureAdapter` como default; o adapter real (`BrySignatureAdapter`) fica pronto e testável em homolog (`cloud-hom.bry.com.br` / `integra.hom.bry.com.br`) assim que `BRY_CLIENT_ID/SECRET` existirem. O fluxo de UI/DB deve funcionar 100% com o mock.

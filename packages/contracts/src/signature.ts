@@ -65,7 +65,21 @@ const PSC_LABELS: Record<string, string> = {
  * @param fallbackFromApi rótulo que o `/psc-info` devolveu, quando devolveu
  */
 export function pscLabel(code: string, fallbackFromApi?: string | null): string {
-  return PSC_LABELS[code] ?? fallbackFromApi ?? "seu provedor de certificado";
+  /*
+   * ⚠️ `Object.hasOwn` e não `PSC_LABELS[code]` direto. Achado do `evaluator`:
+   * indexar um objeto literal por string vinda de fora alcança a CADEIA DE
+   * PROTÓTIPO — `pscLabel("toString")` devolvia uma **função**, e
+   * `pscLabel("__proto__")` um objeto. O `: string` declarado era mentira para
+   * essas entradas.
+   *
+   * Hoje isso é inalcançável: só chamamos sobre `KNOWN_PSC_PROVIDERS`, e o
+   * regex `^[A-Z0-9_]+$` do `PscProviderSchema` barra as três chaves (medido).
+   * ⛔ Vira alcançável na **feature 2.2**, quando a lista passa a vir do
+   * `/psc-info` — que é uma resposta de terceiro. Fechar agora é uma linha;
+   * depois seria um bug de produção com cara de impossível.
+   */
+  if (Object.hasOwn(PSC_LABELS, code)) return PSC_LABELS[code]!;
+  return fallbackFromApi ?? "seu provedor de certificado";
 }
 
 /**
