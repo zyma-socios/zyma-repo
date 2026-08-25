@@ -78,9 +78,13 @@ Sprint 2 — **Sessão do certificado: escolha de duração, autorização e cal
    sem o `sincronizar-docs`. Quem percebeu foi o dono, perguntando *"rodou
    sincronizar docs?"*. Não repita: o comando não é burocracia, é a ordem.
 
-   Os gates deste sprint, com relatório em `docs/gates/icp-certillion-2-<gate>.md`:
-   `testar-sistema:features` · `verificar-seguranca:full` ·
-   `conserta-design-ruim` · `acessibilidade` · `sincronizar-docs`.
+   Os gates do array `gates` deste sprint, com relatório em
+   `docs/gates/icp-certillion-2-<gate>.md`: `testar-sistema:features` ·
+   `verificar-seguranca:full` · `conserta-design-ruim` · `acessibilidade`.
+
+   ⚠️ **O `sincronizar-docs` NÃO está nesse array, e é assim que tem de ser** —
+   ele é o **passo 3** do `/fechar-sprint`, fixo e universal, fora da lista por
+   categoria. O relatório dele também vai para `docs/gates/`.
 
    `gates_razao` do JSON: *auth (credencial de assinatura, sessão longa,
    callback com state) reforça o full; sprint com frontend injeta as duas de
@@ -93,22 +97,27 @@ Sprint 2 — **Sessão do certificado: escolha de duração, autorização e cal
 São **quatro**, não três. Ele não estava na lista, e por isso um produto que
 não buildava atravessou um gate completo (**B423**).
 
-## As redes que já existem — e o que cada uma NÃO pega
+## A rede é UMA, e é o comando
 
-Três camadas foram montadas depois do sprint 1. Saber o que cada uma alcança
-evita a conclusão errada de que "agora está garantido":
+Depois do sprint 1 chegou a existir uma trava paralela
+(`scripts/check-gate-universal.mjs`, que reprovava sprint sem o gate declarado
+no array). **Ela foi removida no mesmo dia, por decisão do dono**, e o registro
+fica aqui para ninguém reinventá-la.
 
-| camada | o que faz | o que **não** pega |
-|---|---|---|
-| **`/fechar-sprint`** | roda o `sincronizar-docs` no passo 3, incondicional | nada, **se for usado** — e não usá-lo foi a falha do sprint 1 |
-| **o array `gates`** | o `evaluator` cobra o gate junto dos outros | não faz o gate rodar; só dá ao `evaluator` o que cobrar |
-| **`scripts/check-gate-universal.mjs`** | `pnpm lint` e CI **reprovam** se um sprint em aberto declarar `gates` sem o universal | confere **declaração**, não execução. Verde aqui não é gate rodado |
+O problema dela não era o que fazia — era **onde agia**. O gate universal já é o
+**passo 3 do `/fechar-sprint`**, rodado incondicionalmente, sem consultar array
+nenhum. A trava consertava a camada do `evaluator` e, para isso, punha o gate
+universal dentro do array `gates` — o que **diverge do modelo do pacote**, onde
+ele é passo fixo, fora da lista por categoria.
 
-⚠️ **Uma rede que o pacote descreve e que ESTE projeto não tem**: o passo 3.9 do
-`/fechar-sprint` afirma que *"a trava do `.claude/sessao.py` nega a escrita de
-`progress: done` enquanto faltar registro"*. **Medido em 24/08: não existe** —
-`grep` por `gates_executados` no `sessao.py` deste projeto devolve zero. Não
-conte com ela.
+☠️ **A lição real do sprint 1 não é "faltava uma trava". É que eu improvisei a
+sequência de fechamento em vez de usar o comando que existe para ela.** Três
+redes não somam garantia; uma ordem seguida, sim.
+
+⚠️ **E não conte com uma rede que o pacote descreve e este projeto não tem**: o
+passo 3.9 do `/fechar-sprint` afirma que *"a trava do `.claude/sessao.py` nega a
+escrita de `progress: done` enquanto faltar registro"*. **Medido em 24/08: não
+existe** — `grep gates_executados .claude/sessao.py` devolve zero.
 
 ---
 

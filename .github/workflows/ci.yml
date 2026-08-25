@@ -112,16 +112,17 @@ jobs:
       # como ela mesma prometia. ⚠️ Isso NÃO quer dizer que a trava melhorou —
       # os cinco furos dela seguem declarados no topo do script.
       #
-      # ✅ 24/08/2026 — `check-gate-universal` ENTROU aqui, e a razão é um caso
-      # concreto: o `sincronizar-docs` é gate UNIVERSAL, mas o `evaluator` só
-      # cobra o que está DECLARADO no array `gates` da SPEC. No sprint 1 do ICP
-      # ele não estava declarado, não rodou, e o sprint foi para `done`,
-      # mergeado e EMPURRADO sem ele — quem percebeu foi o dono, não o fluxo.
-      # ⚠️ Ela confere DECLARAÇÃO, não execução, e ignora sprint `done`/
-      # `archived` de propósito (preencher `gates` retroativamente é o que o
-      # AGENTS.md proíbe). Teste dela mesma em `@repo/core`, no job de testes.
-      - name: Guards da raiz (spec-tags + provider-error-body + gate-universal)
-        run: node scripts/check-spec-tags.mjs && node scripts/check-provider-error-body.mjs && node scripts/check-gate-universal.mjs
+      # ⛔ 24/08/2026 — uma trava `check-gate-universal` chegou a existir aqui e
+      # foi REMOVIDA no mesmo dia, por decisão do dono. Fica o registro para
+      # ninguém reinventá-la: ela obrigava todo sprint em aberto a DECLARAR
+      # `sincronizar-docs` no array `gates`. O problema não era o que ela fazia,
+      # era ONDE ela agia. O gate universal já é o passo 3 do comando
+      # `/fechar-sprint`, que o roda INCONDICIONALMENTE, sem consultar o array —
+      # a trava consertava a camada do `evaluator` e divergia do modelo do
+      # pacote (lá o universal é passo fixo, fora do array). ✅ A garantia é
+      # **usar `/fechar-sprint`**, não uma rede paralela.
+      - name: Guards da raiz (spec-tags + provider-error-body)
+        run: node scripts/check-spec-tags.mjs && node scripts/check-provider-error-body.mjs
 
   testes:
     name: Testes (admin, web, core, contracts)

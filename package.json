@@ -4,7 +4,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "node scripts/check-disabled-code.mjs && node scripts/check-fuso.mjs && node scripts/check-provider-error-body.mjs && node scripts/check-spec-tags.mjs && node scripts/check-gate-universal.mjs && turbo run lint",
+    "lint": "node scripts/check-disabled-code.mjs && node scripts/check-fuso.mjs && node scripts/check-provider-error-body.mjs && node scripts/check-spec-tags.mjs && turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
     "test": "turbo run test",
