@@ -168,7 +168,7 @@ Atravessam vários épicos. Não são bugs conhecidos; são pontos cegos do ambi
 
 ## E. Ordem que eu seguiria
 
-1. **Hoje:** e-mail ao Dudu (A1) e ao comercial da BRy — os dois têm outra pessoa no caminho, então começam a andar sozinhos.
+1. **Hoje:** e-mail ao Dudu (A1) e ao **Rodrigo Sodré, da e-Sec/Certillion** — os dois têm outra pessoa no caminho, então começam a andar sozinhos. ⛔ **NÃO é mais o comercial da BRy**: o fornecedor mudou na **D50** e a contratação inicial já aconteceu (credenciais recebidas em 20/08). Ao Rodrigo vão **duas perguntas**, não uma cotação — o aval **por escrito** para usar a credencial de integração em produção (**D57**/**G3**) e **quem paga a franquia do PSC** (**D58**, que decide a copy da feature 2.3). ✅ E vale perguntar uma terceira, que destrava o **A6**: *a e-Sec tem certificado de demonstração para integrador testar?*
 2. **Esta semana:** Stripe ao vivo (A2) e as caixas de e-mail (A3). São seus, são curtos, e o Stripe é o bloqueio técnico mais antigo.
 3. **Em paralelo, deixando rodar:** a fila de código (B), na ordem.
 4. **Antes de abrir:** a passada visual e os gates de ADMIN (D), o deploy (A5), e o retorno do Dudu.
