@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { KNOWN_PSC_PROVIDERS } from "@repo/contracts";
 import { CERTILLION_MAX_UPLOAD_BYTES } from "../adapters/certillion-signature";
 
 /**
@@ -41,8 +42,24 @@ export interface AmbienteDoHarness {
   CERTILLION_SIGNER_BASE_URL?: string;
 }
 
+/**
+ * Até onde esta execução vai.
+ *
+ * 🔴 A distinção existe porque **metade do fluxo não precisa de certificado
+ * nenhum**, e essa metade é exatamente onde mora o risco de integração.
+ *
+ * - `ate-upload` — `client_token`, `psc-info` e `document` (upload). Os três
+ *   aceitam o token DO SISTEMA. Provam que a nossa credencial autentica, qual
+ *   é a lista REAL de PSCs, e que o **multipart** está certo — que a própria
+ *   SPEC chama de *"a divergência mais provável"*. **Não gasta assinatura.**
+ * - `completo` — segue para `/signature` e `/document/{id}`. Exige o token do
+ *   USUÁRIO, que só existe se alguém autenticar com um certificado ICP real.
+ *   **Gasta 1 assinatura.**
+ */
+export type Alcance = "ate-upload" | "completo";
+
 export type Permissao =
-  | { pode: true; psc: string; redirectUri: string }
+  | { pode: true; psc: string; redirectUri: string; alcance: Alcance }
   | { pode: false; motivo: string; comoResolver: string };
 
 /**
@@ -85,19 +102,29 @@ export function avaliarPermissao(
         "⛔ NUNCA no repositório: exporte no shell da sessão, ou ponha num .env local que o git ignora.",
     };
   }
-  if (!argv.includes("--confirmo")) {
+  const alcance: Alcance = argv.includes("--ate-upload") ? "ate-upload" : "completo";
+  /*
+   * ⚠️ O `--confirmo` só é exigido no alcance COMPLETO, e a assimetria é o
+   * ponto: `--ate-upload` não chega ao `/signature`, então não há assinatura a
+   * gastar. Exigir confirmação para o que não custa treina a pessoa a digitar
+   * `--confirmo` sem ler — e aí ela o digita no dia em que custa.
+   */
+  if (alcance === "completo" && !argv.includes("--confirmo")) {
     return {
       pode: false,
       motivo:
         `Esta execução gasta ${CUSTO_DE_UMA_RODADA} assinatura ICP-Brasil REAL, ` +
         "do balde de 200/mês que a produção vai dividir. Não existe sandbox.",
-      comoResolver: "Rode de novo com --confirmo se é isso mesmo que você quer.",
+      comoResolver:
+        "Rode com --confirmo se é isso mesmo. ⚠️ Ela também exige que ALGUÉM tenha " +
+        "certificado ICP para autenticar no PSC. Sem certificado, use --ate-upload: " +
+        "exercita a credencial, a lista real de PSCs e o multipart, sem gastar nada.",
     };
   }
   const psc = valorDaFlag(argv, "--psc") ?? "VIDAAS";
   const redirectUri =
     valorDaFlag(argv, "--redirect") ?? "http://localhost:3000/api/assinatura/callback";
-  return { pode: true, psc, redirectUri };
+  return { pode: true, psc, redirectUri, alcance };
 }
 
 function valorDaFlag(argv: readonly string[], flag: string): string | undefined {
@@ -196,6 +223,56 @@ export interface MedidaDaRodada {
  * prova pela sessão seguinte; um relatório que dissesse "p95: 4,2 s" sobre uma
  * amostra de tamanho 1 seria exatamente esse erro, impresso.
  */
+export interface MedidaSemCertificado {
+  pscs: readonly string[];
+  documentHash: string;
+  uploadMs: number;
+  bytesEnviados: number;
+}
+
+/**
+ * O relatório do alcance `--ate-upload`.
+ *
+ * ☠️ Ele diz, com todas as letras, **o que continua sem prova** — porque o
+ * risco desta modalidade é alguém ler "3 passos ✓" e concluir que a integração
+ * está provada. Não está: o passo que assina é o que nunca foi exercitado, e é
+ * ele que a D50 aponta como a dívida da BRy (*"228 linhas nunca exercitadas
+ * contra API real"*).
+ */
+export function relatorioSemCertificado(m: MedidaSemCertificado): string {
+  const desconhecidos = m.pscs.filter((p) => !KNOWN_PSC_PROVIDERS.includes(p as never));
+  const linhas = [
+    "",
+    "─────────────────────────────────────────────────────────────",
+    "  PARCIAL — até o upload. NENHUMA assinatura foi gasta.",
+    "─────────────────────────────────────────────────────────────",
+    "  ✓ a nossa credencial autentica no fornecedor (client_token)",
+    `  ✓ lista REAL de PSCs (${m.pscs.length}): ${m.pscs.join(", ")}`,
+  ];
+  if (desconhecidos.length) {
+    linhas.push(
+      `    ⚠️ ${desconhecidos.length} fora da nossa lista de emergência: ${desconhecidos.join(", ")}`,
+      "       (é a lacuna L4 se provando: enum fechado envelheceria sozinho)",
+    );
+  }
+  linhas.push(
+    `  ✓ upload multipart aceito · document_hash ${m.documentHash}`,
+    `    ${m.bytesEnviados} bytes em ${(m.uploadMs / 1000).toFixed(1)} s`,
+    "",
+    "  ⛔ O QUE CONTINUA SEM PROVA — e é o que mais importa:",
+    "     · /oauth/token   (exige certificado de uma PESSOA)",
+    "     · /oauth/signature   ← o passo que assina, e que COBRA",
+    "     · /oauth/document/{id}   (download do assinado)",
+    "",
+    "     Os criteria AC-1.2.1, AC-1.2.2 e AC-1.2.7 continuam ABERTOS.",
+    "     Fechar exige alguém com certificado ICP-Brasil real autenticando",
+    "     no PSC — não há atalho, e o fornecedor não tem sandbox.",
+    "─────────────────────────────────────────────────────────────",
+    "",
+  );
+  return linhas.join("\n");
+}
+
 export function relatorio(m: MedidaDaRodada, rodadas: number): string {
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const linhas = [

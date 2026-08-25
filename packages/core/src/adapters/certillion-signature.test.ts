@@ -218,6 +218,48 @@ describe("getClientToken", () => {
   });
 });
 
+describe("listarPscs — o que dá para provar SEM certificado nenhum", () => {
+  it("devolve a lista viva do /psc-info, com o token do SISTEMA @spec:AC-1.2.3", async () => {
+    /*
+     * ⚠️ Esta rota exige só o token do sistema — não depende de certificado de
+     * pessoa nenhuma. É por isso que ela é o primeiro degrau exercitável
+     * quando se tem a credencial de integração e não se tem e-CPF.
+     */
+    const { adapter, fetchFn } = makeAdapter((url) => {
+      expect(url).toBe(`${CERTILLION_DEFAULT_BASE_URL}/oauth/psc-info`);
+      return resposta(["VIDAAS", "SAFEID", "REMOTEID", "NEOID", "VAULTID", "BIRDID"]);
+    });
+    const lista = await adapter.listarPscs();
+    expect(lista).toContain("VIDAAS");
+    expect(lista).toHaveLength(6);
+
+    const chamada = fetchFn.mock.calls.find((c) => String(c[0]).includes("/psc-info"))!;
+    expect((chamada[1] as RequestInit).headers).toMatchObject({
+      Authorization: "Bearer sys-token",
+    });
+  });
+
+  it("a lista real pode trazer PSC fora da lista conhecida — e isso é o ponto @spec:AC-1.2.3", async () => {
+    /* É a lacuna L4: o enum fechado ficaria desatualizado sozinho. */
+    const { adapter } = makeAdapter(() => resposta(["VIDAAS", "PSC_QUE_NAO_CONHECIAMOS"]));
+    await expect(adapter.listarPscs()).resolves.toContain("PSC_QUE_NAO_CONHECIAMOS");
+  });
+
+  it("resposta que não é lista vira erro, não lista vazia @spec:AC-1.2.3", async () => {
+    /* Lista vazia deixaria a tela de conectar certificado em branco sem que
+       ninguém soubesse por quê — falha silenciosa é pior que erro. */
+    const { adapter } = makeAdapter(() => resposta({ psc: "VIDAAS" }));
+    await expect(adapter.listarPscs()).rejects.toBeInstanceOf(SignatureError);
+  });
+
+  it("erro do fornecedor sobe traduzido @spec:AC-1.2.5", async () => {
+    const { adapter } = makeAdapter(() =>
+      resposta({ status: { code: CERTILLION_STATUS.TOKEN_VALIDITY_INVALID } }, { ok: false, status: 401 }),
+    );
+    await expect(adapter.listarPscs()).rejects.toBeInstanceOf(SignatureAuthExpiredError);
+  });
+});
+
 describe("createAuthLink", () => {
   it("monta a URL do /authorize com PKCE, manager_id e signature_session @spec:AC-1.2.3", async () => {
     const { adapter } = makeAdapter(() => resposta({}));

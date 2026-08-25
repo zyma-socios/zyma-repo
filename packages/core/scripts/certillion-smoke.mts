@@ -47,6 +47,7 @@ import {
   extrairCode,
   pdfDeTeste,
   relatorio,
+  relatorioSemCertificado,
   type MedidaDaRodada,
 } from "../src/assinatura/harness";
 
@@ -57,7 +58,7 @@ if (!permissao.pode) {
   exit(2);
 }
 
-const { psc, redirectUri } = permissao;
+const { psc, redirectUri, alcance } = permissao;
 const carimbo = new Date().toISOString();
 const saida = resolve(
   flag("--saida") ?? `certillion-assinado-${carimbo.replace(/[:.]/g, "-")}.pdf`,
@@ -80,6 +81,25 @@ const adapter = new CertillionSignatureAdapter({
 const rl = createInterface({ input: stdin, output: stdout });
 
 try {
+  /* ── alcance `--ate-upload` · tudo que o token DO SISTEMA alcança ────── */
+  if (alcance === "ate-upload") {
+    console.log("\n   modo --ate-upload: nenhuma assinatura será gasta.\n");
+    const pscs = await adapter.listarPscs();
+    const pdf = await pdfDeTeste(carimbo);
+    const t = Date.now();
+    const { documentHash } = await adapter.uploadDocument({ pdf, alias: "teste" });
+    console.log(
+      relatorioSemCertificado({
+        pscs,
+        documentHash,
+        uploadMs: Date.now() - t,
+        bytesEnviados: pdf.byteLength,
+      }),
+    );
+    rl.close();
+    exit(0);
+  }
+
   /* ── passo 1 e 2 · o par PKCE e a URL que o médico abre ──────────────── */
   const { codeVerifier, codeChallenge } = generatePKCE();
   const { url } = await adapter.createAuthLink({
@@ -164,11 +184,24 @@ try {
   console.log(relatorio(medida, 1));
 } catch (erro) {
   console.error("\n⛔ A rodada falhou:", erro instanceof Error ? erro.message : erro);
-  console.error(
-    "\n   ⚠️ Se a falha foi no DOWNLOAD, a assinatura JÁ FOI COBRADA — o" +
-      "\n   `transaction_id` está impresso acima. Baixe com ele; NÃO recomece" +
-      "\n   o fluxo, ou você paga duas vezes.\n",
-  );
+  /*
+   * ⚠️ O aviso é DIFERENTE por alcance, e isso não é capricho: em
+   * `--ate-upload` o fluxo nunca chega ao `/signature`, então falar em
+   * "já foi cobrada" assustaria à toa — e assustar à toa é o caminho mais
+   * curto para o aviso deixar de ser lido no dia em que ele é verdade.
+   */
+  if (alcance === "ate-upload") {
+    console.error(
+      "\n   ✅ NADA foi cobrado: este alcance para antes do /signature, que é" +
+        "\n   onde a cobrança acontece. Pode rodar de novo à vontade.\n",
+    );
+  } else {
+    console.error(
+      "\n   ⚠️ Se a falha foi no DOWNLOAD, a assinatura JÁ FOI COBRADA — o" +
+        "\n   `transaction_id` está impresso acima. Baixe com ele; NÃO recomece" +
+        "\n   o fluxo, ou você paga duas vezes.\n",
+    );
+  }
   exit(1);
 } finally {
   rl.close();

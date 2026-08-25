@@ -7,6 +7,7 @@ import {
   extrairCode,
   pdfDeTeste,
   relatorio,
+  relatorioSemCertificado,
 } from "./harness";
 
 /**
@@ -89,6 +90,75 @@ describe("avaliarPermissao — o fusível", () => {
     /* `--psc --confirmo` não pode fazer o psc virar "--confirmo". */
     const solta = avaliarPermissao(["--psc", "--confirmo"], CREDENCIAL);
     expect(solta.pode && solta.psc).toBe("VIDAAS");
+  });
+});
+
+describe("--ate-upload — o alcance de quem NÃO tem certificado", () => {
+  it("🔴 dispensa --confirmo, porque não chega ao passo que cobra", () => {
+    /*
+     * ⚠️ A assimetria é deliberada. `--ate-upload` para antes do `/signature`,
+     * então não há assinatura a gastar. Exigir confirmação para o que não custa
+     * treina a pessoa a digitar `--confirmo` sem ler — e aí ela o digita no dia
+     * em que custa.
+     */
+    const r = avaliarPermissao(["--ate-upload"], CREDENCIAL);
+    expect(r.pode).toBe(true);
+    expect(r.pode && r.alcance).toBe("ate-upload");
+  });
+
+  it("o alcance default continua sendo o COMPLETO, e ele exige --confirmo", () => {
+    /* Sem este caso, `--ate-upload` poderia virar o default por engano — e aí
+       ninguém nunca exercitaria o passo que importa. */
+    const sem = avaliarPermissao([], CREDENCIAL);
+    expect(sem.pode).toBe(false);
+    const com = avaliarPermissao(["--confirmo"], CREDENCIAL);
+    expect(com.pode && com.alcance).toBe("completo");
+  });
+
+  it("mas as outras duas portas continuam valendo", () => {
+    /* Alcance menor não é passe livre: sem credencial não há o que autenticar,
+       e suíte automatizada não fala com o fornecedor nem para listar PSC. */
+    expect(avaliarPermissao(["--ate-upload"], {}).pode).toBe(false);
+    expect(avaliarPermissao(["--ate-upload"], { ...CREDENCIAL, VITEST: "1" }).pode).toBe(false);
+  });
+
+  it("🔴 o relatório parcial DIZ o que continua sem prova", () => {
+    /*
+     * O risco desta modalidade é alguém ler "3 passos ✓" e concluir que a
+     * integração está provada. O passo que assina é justamente o que nunca foi
+     * exercitado — a mesma dívida que a D50 aponta na BRy.
+     */
+    const txt = relatorioSemCertificado({
+      pscs: ["VIDAAS", "SAFEID"],
+      documentHash: "LaMjHB1oJjHlMtAcC9d4Fg==",
+      uploadMs: 900,
+      bytesEnviados: 1200,
+    });
+    expect(txt).toMatch(/NENHUMA assinatura foi gasta/i);
+    expect(txt).toMatch(/O QUE CONTINUA SEM PROVA/);
+    expect(txt).toMatch(/oauth\/signature/);
+    expect(txt).toMatch(/AC-1\.2\.1, AC-1\.2\.2 e AC-1\.2\.7 continuam ABERTOS/);
+  });
+
+  it("aponta PSC que a nossa lista de emergência não conhece — é a lacuna L4", () => {
+    const txt = relatorioSemCertificado({
+      pscs: ["VIDAAS", "PSC_NOVISSIMO"],
+      documentHash: "h",
+      uploadMs: 1,
+      bytesEnviados: 1,
+    });
+    expect(txt).toMatch(/PSC_NOVISSIMO/);
+    expect(txt).toMatch(/lacuna L4/);
+  });
+
+  it("e não inventa aviso quando a lista real bate com a conhecida", () => {
+    const txt = relatorioSemCertificado({
+      pscs: ["VIDAAS", "SAFEID"],
+      documentHash: "h",
+      uploadMs: 1,
+      bytesEnviados: 1,
+    });
+    expect(txt).not.toMatch(/lacuna L4/);
   });
 });
 

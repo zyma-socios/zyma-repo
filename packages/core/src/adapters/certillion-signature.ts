@@ -207,6 +207,36 @@ export class CertillionSignatureAdapter implements SignaturePort {
   }
 
   /**
+   * A lista VIVA de PSCs suportados (`GET /oauth/psc-info`).
+   *
+   * ⚠️ Exige só o token DO SISTEMA — não depende de certificado de ninguém.
+   * É a fonte de verdade que substitui o enum fechado (lacuna L4): o próprio
+   * OpenAPI do fornecedor lista cinco no enum e sete no exemplo da rota, o que
+   * já prova que a lista cresce sem o contrato mudar.
+   *
+   * Não está no `SignaturePort` de propósito: o port descreve o FLUXO de
+   * assinatura, e isto é consulta de catálogo. Quem consome é a tela de
+   * conectar certificado (feature 2.2) e o harness de fumaça.
+   */
+  async listarPscs(): Promise<string[]> {
+    const token = await this.getClientToken();
+    const res = await this.fetchFn(`${this.baseUrlFor()}/oauth/psc-info`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const json = await this.readJson(res, "psc-info");
+    if (!res.ok) {
+      this.throwFromStatus(json, res.status, "Falha ao listar os provedores de certificado.");
+    }
+    /* A rota devolve um array cru, não um envelope. `readJson` normaliza para
+       objeto, então o array vem como as chaves numéricas — ler de novo. */
+    const bruto = (await res.clone().json()) as unknown;
+    if (!Array.isArray(bruto)) {
+      throw new SignatureError("A lista de provedores não veio como lista.");
+    }
+    return bruto.filter((x): x is string => typeof x === "string");
+  }
+
+  /**
    * Passo 2 — a URL que o médico abre no navegador para autorizar o uso do
    * certificado. Não é chamada server-to-server: devolvemos a URL e o
    * redirect é do navegador dele.
