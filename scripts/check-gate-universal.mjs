@@ -22,6 +22,29 @@
  * O que faltava era a rede para quando não roda. Esta trava é a rede.
  *
  * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ ELA É A TERCEIRA CAMADA, NÃO A PRIMEIRA — e confundir isso seria pior que
+ * não ter trava nenhuma.
+ *
+ * ☠️ **A causa-raiz do caso que a originou não foi a SPEC: foi pular o
+ * `/fechar-sprint`.** O comando existe no pacote e faz a ordem inteira — gates
+ * → `sincronizar-docs` → `verificar_projeto` → `gates_executados` → `evaluator`
+ * — e o **passo 3 dele roda o `sincronizar-docs` INCONDICIONALMENTE**, sem
+ * consultar o array `gates`. Ou seja: se o comando tivesse sido usado, esta
+ * trava não teria mudado nada. Ela só age na camada do `evaluator`, que é quem
+ * lê o array.
+ *
+ * ⚠️ **E ela DIVERGE do modelo do pacote, de propósito e declaradamente.** No
+ * `fechar-sprint`, o gate universal é o passo 3 — FIXO, fora do array; o array
+ * `gates` é o passo 2, dos gates por categoria. Pôr o universal dentro do array
+ * é invenção local. O ganho é real (o `evaluator` passa a cobrá-lo junto dos
+ * outros), o custo é este: quem seguir o comando pode rodá-lo duas vezes. É
+ * duplicação inofensiva, e a alternativa — depender só de alguém lembrar do
+ * comando — foi exatamente o que falhou.
+ *
+ * ⛔ **Não leia esta trava como "agora está garantido".** A garantia de verdade
+ * é usar `/fechar-sprint`. Esta é a rede de quem esqueceu.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
  * O QUE ELA NÃO OLHA, E POR QUÊ (os furos, declarados como manda a casa)
  *
  *  1. **Ela não sabe se o gate RODOU.** Ela confere que ele está DECLARADO.

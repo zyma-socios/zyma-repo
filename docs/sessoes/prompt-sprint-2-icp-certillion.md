@@ -60,22 +60,55 @@ Sprint 2 — **Sessão do certificado: escolha de duração, autorização e cal
    PSC, volta ao app com o certificado conectado — e **sabe de quem é o
    certificado e de quem é a franquia antes de precisar descobrir errando**.
 
-8. Antes de marcar `review`, rode os gates deste sprint e escreva o relatório
-   de cada um em `docs/gates/icp-certillion-2-<gate>.md`:
+8. 🔴 **NÃO IMPROVISE O FECHAMENTO — use `/fechar-sprint`.** É um comando do
+   pacote, e ele existe justamente porque esta é a etapa que mais se perde no
+   fim de uma sessão longa. Ele faz a ordem inteira, sem pular:
 
-   - `testar-sistema:features` · `verificar-seguranca:full`
-   - `conserta-design-ruim` · `acessibilidade`
+   1. levanta o que o sprint prometeu (da SPEC e do `git diff`, não da memória)
+   2. roda os gates do array `gates`, cada um pelo seu dono
+   3. roda o **`sincronizar-docs` inteiro** — incondicional, não depende do array
+   4. `python .claude/verificar_projeto.py` (vermelho **bloqueia** o fechamento)
+   5. registra cada gate em `gates_executados` com evidência
+   6. só então o **`evaluator`**
+   7. relatório final com as três seções fixas: **Entreguei · Decisões que tomei
+      sozinho · Preciso que você faça**
+
+   ☠️ **No sprint 1 eu não usei esse comando.** Rodei os gates um a um e fui
+   direto ao `evaluator` — o sprint foi para `done`, mergeado e **empurrado**
+   sem o `sincronizar-docs`. Quem percebeu foi o dono, perguntando *"rodou
+   sincronizar docs?"*. Não repita: o comando não é burocracia, é a ordem.
+
+   Os gates deste sprint, com relatório em `docs/gates/icp-certillion-2-<gate>.md`:
+   `testar-sistema:features` · `verificar-seguranca:full` ·
+   `conserta-design-ruim` · `acessibilidade` · `sincronizar-docs`.
 
    `gates_razao` do JSON: *auth (credencial de assinatura, sessão longa,
    callback com state) reforça o full; sprint com frontend injeta as duas de
    UI.*
 
-9. Feche com o agente **`evaluator`** e com `boas-praticas-git-codigo` (branch
-   `feat/icp-s2-sessao-do-certificado`, base `dev`).
+9. `boas-praticas-git-codigo` no PR (branch `feat/icp-s2-sessao-do-certificado`,
+   base `dev`).
 
 ⛔ **Rode `pnpm build` no fechamento, junto de `lint`, `check-types` e `test`.**
 São **quatro**, não três. Ele não estava na lista, e por isso um produto que
 não buildava atravessou um gate completo (**B423**).
+
+## As redes que já existem — e o que cada uma NÃO pega
+
+Três camadas foram montadas depois do sprint 1. Saber o que cada uma alcança
+evita a conclusão errada de que "agora está garantido":
+
+| camada | o que faz | o que **não** pega |
+|---|---|---|
+| **`/fechar-sprint`** | roda o `sincronizar-docs` no passo 3, incondicional | nada, **se for usado** — e não usá-lo foi a falha do sprint 1 |
+| **o array `gates`** | o `evaluator` cobra o gate junto dos outros | não faz o gate rodar; só dá ao `evaluator` o que cobrar |
+| **`scripts/check-gate-universal.mjs`** | `pnpm lint` e CI **reprovam** se um sprint em aberto declarar `gates` sem o universal | confere **declaração**, não execução. Verde aqui não é gate rodado |
+
+⚠️ **Uma rede que o pacote descreve e que ESTE projeto não tem**: o passo 3.9 do
+`/fechar-sprint` afirma que *"a trava do `.claude/sessao.py` nega a escrita de
+`progress: done` enquanto faltar registro"*. **Medido em 24/08: não existe** —
+`grep` por `gates_executados` no `sessao.py` deste projeto devolve zero. Não
+conte com ela.
 
 ---
 
