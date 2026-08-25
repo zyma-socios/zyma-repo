@@ -205,6 +205,39 @@ describe("o seletor de provedor vem da API, e o fallback é de verdade", () => {
     ).toBeTruthy();
   });
 
+  it("🔴 PSC DESCONHECIDO vira opção DISTINGUÍVEL, não a frase genérica @spec:AC-2.2.4", async () => {
+    /*
+     * Achado A5 do gate `testar-sistema:features`: com `pscLabel` no select,
+     * dois PSCs novos viravam a MESMA opção — medido:
+     * `["VIDaaS (Valid)", "seu provedor de certificado", "seu provedor de
+     * certificado"]`. O médico não tinha como escolher o dele.
+     *
+     * "seu provedor de certificado" é a frase certa dentro de uma SENTENÇA e a
+     * errada dentro de uma LISTA. Por isso existe `pscOptionLabel`.
+     *
+     * ⚠️ A fixture usa DOIS desconhecidos de propósito: com um só, a frase
+     * genérica passaria — é a duplicação que denuncia.
+     */
+    await montarPainel({
+      pscs: { providers: ["PSC_NOVO_A", "PSC_NOVO_B"], aoVivo: true },
+    });
+    const dialogo = await abrirDialogo();
+
+    /*
+     * ⚠️ A asserção é sobre o VALOR SELECIONADO (o gatilho), não sobre a lista
+     * de opções: o Radix só monta o popup quando ele abre, e abrir popup em
+     * jsdom é justamente o tipo de coisa que este repositório já aprendeu a
+     * não confiar. O gatilho renderiza o rótulo do provedor escolhido pela
+     * MESMA função da lista, então ele discrimina igual.
+     *
+     * Com `pscLabel` (o defeito), aqui apareceria "seu provedor de
+     * certificado"; com `pscOptionLabel`, aparece o código, que distingue.
+     */
+    const gatilho = within(dialogo).getByRole("combobox", { name: /provedor/i });
+    expect(gatilho.textContent).toContain("PSC_NOVO_A");
+    expect(gatilho.textContent).not.toContain("seu provedor de certificado");
+  });
+
   it("com a lista viva, o aviso de offline NÃO aparece @spec:AC-2.2.4", async () => {
     await montarPainel({ pscs: { providers: ["VIDAAS"], aoVivo: true } });
     const dialogo = await abrirDialogo();
@@ -248,6 +281,52 @@ describe("a duração da sessão é escolhida, e a promessa é honesta", () => {
     expect(screen.getByText(/Bird ID/i)).toBeTruthy();
     expect(screen.getByText(/conectado até/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: /reconectar/i })).toBeTruthy();
+  });
+});
+
+describe("a sessão de 12 h atravessa a meia-noite, e a tela precisa dizer QUANDO", () => {
+  it("🔴 expiração em OUTRO dia mostra a data, não só a hora @spec:AC-2.2.4", async () => {
+    /*
+     * Achado A12 do gate `testar-sistema:features`: "Conectado até 08:00" era
+     * medido IDÊNTICO para hoje, amanhã e daqui a três dias.
+     *
+     * E o caso não é raro — é o PADRÃO: 12 h é a duração pré-selecionada, e
+     * toda conexão feita depois do meio-dia vence no dia seguinte. "Conectado
+     * até 08:00" às 15h de terça é uma frase que o médico lê como "já venceu".
+     */
+    const amanha = new Date();
+    amanha.setDate(amanha.getDate() + 1);
+    amanha.setHours(8, 0, 0, 0);
+
+    await montarPainel({
+      connected: true,
+      provider: "BIRDID",
+      expiresAtISO: amanha.toISOString(),
+    });
+
+    const linha = screen.getByText(/conectado até/i).closest("div")!;
+    /* `d/MM` — a data precisa estar lá. */
+    expect(linha.textContent).toMatch(/\d{1,2}\/\d{2}/);
+  });
+
+  it("expiração HOJE mostra só a hora — a contraprova @spec:AC-2.2.4", async () => {
+    /*
+     * Sem esta, "mostra a data" passaria num código que mostra data SEMPRE — e
+     * "Conectado até 25/08 às 20:00" no mesmo dia é ruído que faz o médico
+     * parar para conferir se é hoje mesmo.
+     */
+    const hoje = new Date();
+    hoje.setHours(23, 30, 0, 0);
+
+    await montarPainel({
+      connected: true,
+      provider: "BIRDID",
+      expiresAtISO: hoje.toISOString(),
+    });
+
+    const linha = screen.getByText(/conectado até/i).closest("div")!;
+    expect(linha.textContent).toMatch(/23:30/);
+    expect(linha.textContent).not.toMatch(/\d{1,2}\/\d{2}/);
   });
 });
 

@@ -222,3 +222,36 @@ describe("as guardas que NÃO saem", () => {
     expect(enviadoAoPsc).toHaveLength(0);
   });
 });
+
+describe("o freio de laço protege a cota do médico NO PROVEDOR", () => {
+  it("🔴 depois de 6 tentativas em 5 min, a 7ª é recusada @spec:AC-2.1.2", async () => {
+    /*
+     * Achado A5 do gate `verificar-seguranca:full`.
+     *
+     * ☠️ O que este freio protege NÃO é o nosso servidor: cada chamada bate no
+     * `/authorize` do PSC, e o fornecedor limita por CPF (regra R7, ~80/min).
+     * Um laço aqui queima a cota do médico NO PROVEDOR DELE — e quem para de
+     * conseguir assinar é ele, num limite que o nosso suporte não zera.
+     *
+     * ⚠️ O `rateLimit` deste projeto é em MEMÓRIA e a app roda em serverless:
+     * entre instâncias ele não vale. É freio de laço acidental e de script
+     * ingênuo, não de atacante distribuído — e está escrito assim no código
+     * para a próxima sessão não o confundir com garantia.
+     */
+    const { enviadoAoPsc } = montarBancada();
+
+    for (let i = 0; i < 6; i += 1) {
+      const ok = await iniciar();
+      expect(ok.ok, `tentativa ${i + 1} deveria passar`).toBe(true);
+    }
+    expect(enviadoAoPsc).toHaveLength(6);
+
+    const setima = await iniciar();
+    expect(setima.ok).toBe(false);
+    /* E o principal: NÃO bateu no PSC de novo. */
+    expect(enviadoAoPsc).toHaveLength(6);
+    if (setima.ok) return;
+    /* A mensagem explica de quem é o limite — senão o médico abre chamado. */
+    expect(setima.error.toLowerCase()).toMatch(/provedor|aguarde/);
+  });
+});

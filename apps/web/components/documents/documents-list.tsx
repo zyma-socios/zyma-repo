@@ -310,7 +310,13 @@ export function DocumentsList({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              {/* `flex-wrap` MEDIDO no gate do sprint 2 (bancada a 375px): com
+                  três badges a fileira dispunha de 309px e os três somavam
+                  309,1px — o terceiro era espremido e quebrava dentro da
+                  pílula (2 linhas com "Receita", 3 com "Pedido de exame").
+                  Com o wrap ele desce inteiro, e a altura da fileira para de
+                  depender do rótulo do kind. */}
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={KIND_BADGE[row.kind]}>
                   {DOCUMENT_KIND_LABEL[row.kind]}
                 </Badge>

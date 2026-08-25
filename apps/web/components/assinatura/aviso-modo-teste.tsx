@@ -29,9 +29,18 @@ export function AvisoModoTeste({
 }) {
   if (contexto === "linha") {
     /* Espaço de um badge, ao lado de "Assinado ICP". Curto porque compete com
-       o nome do documento numa fileira de 375px. */
+       o nome do documento numa fileira de 375px.
+     *
+     * ⚠️ `whitespace-nowrap` é MEDIDO, não estético (gate `conserta-design-ruim`
+     * do sprint 2, bancada a 375px). Sem ele o badge era espremido pelos dois
+     * irmãos e QUEBRAVA DENTRO DA PÍLULA: 2 linhas (38px de altura) com o kind
+     * "Receita" e 3 linhas (54px) com "Pedido de exame" — uma pílula de 3
+     * linhas ao lado de duas de 20px. Com o `nowrap` aqui e o `flex-wrap` no
+     * grupo (documents-list.tsx), o badge cai inteiro para a linha de baixo:
+     * 1 linha, 22px, em qualquer kind, e a fileira fica com altura CONSTANTE
+     * (172px em vez de oscilar entre 160 e 176px). */
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-surface-warning px-2 py-0.5 text-xs font-medium text-text">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-warning/40 bg-surface-warning px-2 py-0.5 text-xs font-medium text-text">
         <TriangleAlert aria-hidden className="size-3 text-warning-strong" strokeWidth={2} />
         Teste — sem validade
       </span>

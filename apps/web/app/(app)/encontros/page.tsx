@@ -1,12 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { BadgeCheck, Mic, Stethoscope, TriangleAlert } from "lucide-react";
-import {
-  ENCOUNTER_TYPE_LABEL,
-  can,
-  signatureCallbackErrorMessage,
-  type SessionState,
-} from "@repo/contracts";
+import { Mic, Stethoscope } from "lucide-react";
+import { ENCOUNTER_TYPE_LABEL, can, type SessionState } from "@repo/contracts";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
 import { Badge } from "@repo/ui/badge";
@@ -20,6 +15,7 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
+import { AvisoRetornoDoPsc } from "@/components/assinatura/aviso-retorno-do-psc";
 import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 
 export const dynamic = "force-dynamic";
@@ -94,11 +90,6 @@ export default async function EncontrosPage({
   if (!can(ctx.memberRole, "prontuario", "read_metadata")) redirect("/");
   const { f, p, assinatura, motivo } = await searchParams;
   const filter: Filter = f === "revisar" || f === "aprovadas" ? f : "todas";
-  /* `null` quando o motivo não é reconhecido — texto inventado a partir da
-     query string seria XSS refletido em forma de produto. */
-  const erroDeAssinatura =
-    assinatura === "erro" ? signatureCallbackErrorMessage(motivo) : null;
-  const assinaturaConectada = assinatura === "conectada";
 
   const db = await tenantDb();
   const where = {
@@ -179,46 +170,17 @@ export default async function EncontrosPage({
       </Reveal>
 
       {/*
-        O retorno do PSC. Fica ANTES dos filtros porque é a consequência da
-        última ação do médico — ele acabou de voltar de outro site e a
-        primeira coisa que precisa saber é se deu certo.
+        O retorno do PSC, ANTES dos filtros: é a consequência da última ação
+        do médico, e a primeira coisa que ele precisa saber ao voltar.
 
-        ⚠️ `role="alert"` no erro (é consequência de uma ação, e ele precisa
-        interromper) e `role="status"` no sucesso (é confirmação).
+        ⚠️ A decisão e a renderização moram no COMPONENTE, não aqui — achado
+        A4 do gate `testar-sistema:features`: com o JSX inline nesta página,
+        desligar o bloco inteiro deixava 58 casos verdes, porque nenhuma suíte
+        renderiza um Server Component com contexto de app e banco.
       */}
-      {erroDeAssinatura && (
+      {(assinatura || motivo) && (
         <Reveal>
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-lg border border-danger/40 bg-surface-2 p-3 text-sm text-text"
-          >
-            <TriangleAlert
-              aria-hidden
-              className="mt-0.5 size-4 shrink-0 text-danger"
-              strokeWidth={2}
-            />
-            <span>
-              <strong className="font-semibold">
-                Não foi possível conectar o certificado.
-              </strong>{" "}
-              {erroDeAssinatura}
-            </span>
-          </div>
-        </Reveal>
-      )}
-      {assinaturaConectada && (
-        <Reveal>
-          <div
-            role="status"
-            className="flex items-start gap-2 rounded-lg border border-primary/40 bg-surface-2 p-3 text-sm text-text"
-          >
-            <BadgeCheck
-              aria-hidden
-              className="mt-0.5 size-4 shrink-0 text-primary"
-              strokeWidth={2}
-            />
-            <span>Certificado conectado. Você já pode assinar os documentos.</span>
-          </div>
+          <AvisoRetornoDoPsc assinatura={assinatura} motivo={motivo} />
         </Reveal>
       )}
 

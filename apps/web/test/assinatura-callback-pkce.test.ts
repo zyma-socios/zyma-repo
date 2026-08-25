@@ -48,6 +48,8 @@ interface LinhaDeSessao {
   grantedSec: number | null;
   returnTo: string | null;
   expiresAt: Date | null;
+  /** O access token do PSC + CPF do titular. É o que o saneamento apaga. */
+  credential?: unknown;
 }
 
 function linhaPadrao(over: Partial<LinhaDeSessao> = {}): LinhaDeSessao {
@@ -62,6 +64,7 @@ function linhaPadrao(over: Partial<LinhaDeSessao> = {}): LinhaDeSessao {
     grantedSec: null,
     returnTo: "/encontros/enc_1/revisao",
     expiresAt: new Date(Date.now() + 15 * 60_000),
+    credential: null,
     ...over,
   };
 }
@@ -73,11 +76,14 @@ function linhaPadrao(over: Partial<LinhaDeSessao> = {}): LinhaDeSessao {
  * `update` anula o `state`, a busca seguinte não acha nada sozinha, sem
  * ninguém ensinar o dublê a recusar.
  */
-function montarBancada(opts: { linha?: LinhaDeSessao; concedidoSec?: number } = {}) {
+function montarBancada(
+  opts: { linha?: LinhaDeSessao; concedidoSec?: number } = {},
+) {
   const linha = opts.linha ?? linhaPadrao();
   const concedido = opts.concedidoSec ?? CONCEDIDO_SEC;
-  const chamadas = { completeAuth: 0 };
+  const chamadas = { completeAuth: 0, saneamentos: 0, saneouComOTx: false };
   const auditoria: { action: string; metadata: unknown }[] = [];
+
 
   const tx = {
     signatureSession: {
@@ -102,6 +108,21 @@ function montarBancada(opts: { linha?: LinhaDeSessao; concedidoSec?: number } = 
 
   vi.doMock("@repo/db", () => ({
     withTenant: async (_t: string, fn: (t: typeof tx) => unknown) => fn(tx),
+    /*
+     * ⚠️ ESPIÃO, e o que ele prova é a FIAÇÃO: que o callback chama o
+     * saneamento, com o `tx` do `withTenant` (que é o que a RLS exige).
+     *
+     * ☠️ O PREDICADO da função NÃO se prova aqui, de propósito. Imitá-lo neste
+     * dublê seria escrever a fixture a partir da minha própria crença sobre o
+     * que ele faz — e ela concordaria com o defeito. Ele tem teste próprio
+     * contra o banco de DEV, em `packages/db`, onde o `where` é executado pelo
+     * Postgres e não pela minha lembrança dele.
+     */
+    sanitizarSessoesDeAssinatura: async (recebido: unknown) => {
+      chamadas.saneamentos += 1;
+      chamadas.saneouComOTx = recebido === tx;
+      return 0;
+    },
   }));
 
   vi.doMock("@/lib/tenant", () => ({
@@ -269,3 +290,106 @@ describe("uso único: o state e o verifier morrem juntos", () => {
     expect(chamadas.completeAuth).toBe(1);
   });
 });
+
+describe("a guarda anti-CSRF, e ela precisa de DOIS casos", () => {
+  it("🔴 state de OUTRO usuário é recusado antes da API @spec:AC-2.1.5", async () => {
+    /*
+     * ☠️ Achado A11 do gate `testar-sistema:features`: INVERTER o comparador
+     * (`===` por `!==`) morria, mas **APAGAR a linha inteira sobrevivia** —
+     * porque todos os casos existentes semeavam o dono certo, e sem a guarda
+     * eles continuam passando.
+     *
+     * É a assimetria que engana: um caso que só exercita o caminho feliz
+     * detecta a inversão (o feliz passa a falhar) e não detecta a remoção.
+     * Só um caso com o dono ERRADO prende a guarda no lugar.
+     */
+    const { chamadas } = montarBancada({
+      linha: linhaPadrao({ userId: "outro_medico" }),
+    });
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.motivo).toBe("usuario_diferente");
+    /* E não gastou a autorização de ninguém tentando descobrir. */
+    expect(chamadas.completeAuth).toBe(0);
+  });
+
+  it("o dono CERTO passa — a contraprova @spec:AC-2.1.5", async () => {
+    /* Sem esta, "recusa o outro" passaria num código que recusa todo mundo. */
+    const { chamadas } = montarBancada();
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.assinatura).toBe("conectada");
+    expect(chamadas.completeAuth).toBe(1);
+  });
+});
+
+describe("o saneamento das sessões antigas é FIADO no callback", () => {
+  it("🔴 conectar saneia as sessões anteriores, sob o tx do withTenant @spec:AC-2.1.4", async () => {
+    /*
+     * Achado A6 do gate `verificar-seguranca:full`: eu havia escrito, em
+     * comentário, que o `codeVerifier` "vive minutos". O auditor mediu — NADA
+     * apagava `SignatureSession`. Uma sessão encerrada guardava access token
+     * do PSC e CPF do médico indefinidamente.
+     *
+     * ⚠️ O `tx` importa e não é detalhe: `SignatureSession` tem RLS e o
+     * `zyma_app` é NOBYPASSRLS. Chamar com o cliente base casaria com política
+     * nenhuma e apagaria ZERO linhas **devolvendo sucesso** — o saneamento
+     * ficaria verde para sempre com o token intacto no banco.
+     */
+    const { chamadas } = montarBancada();
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.assinatura).toBe("conectada");
+    expect(chamadas.saneamentos).toBe(1);
+    expect(chamadas.saneouComOTx).toBe(true);
+  });
+
+  it("o verifier morre também quando a autorização FALHA @spec:AC-2.1.4", async () => {
+    /*
+     * O fluxo abandonado era o pior caso do A6: ninguém volta, e o segredo
+     * fica. O `state` FICA de propósito — anulá-lo trocaria a mensagem certa
+     * ("seu provedor recusou") pela genérica ("comece de novo").
+     */
+    const { linha } = montarBancadaQueFalha();
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.motivo).toBe("autorizacao_falhou");
+    expect(linha.codeVerifier).toBeNull();
+    expect(linha.state).toBe("st_abc");
+  });
+});
+
+/** Bancada em que o `completeAuth` do PSC estoura. */
+function montarBancadaQueFalha() {
+  const linha = linhaPadrao();
+  const tx = {
+    signatureSession: {
+      findFirst: async ({ where }: { where: { state?: string; status?: string } }) =>
+        linha.state !== null && where.state === linha.state ? { ...linha } : null,
+      update: async ({ data }: { data: Partial<LinhaDeSessao> }) => {
+        Object.assign(linha, data);
+        return { ...linha };
+      },
+    },
+    auditLog: { create: async () => ({}) },
+  };
+  vi.doMock("@repo/db", () => ({
+    withTenant: async (_t: string, fn: (t: typeof tx) => unknown) => fn(tx),
+    sanitizarSessoesDeAssinatura: async () => 0,
+  }));
+  vi.doMock("@/lib/tenant", () => ({
+    getSession: async () => ({
+      user: { id: USUARIO },
+      session: { activeOrganizationId: TENANT },
+    }),
+  }));
+  vi.doMock("@/lib/signature", () => ({
+    signatureRedirectUri: () => "https://app.zyma.test/api/assinatura/callback",
+    buildSignature: () => ({
+      completeAuth: async () => {
+        throw new Error("o PSC recusou");
+      },
+    }),
+  }));
+  return { linha };
+}

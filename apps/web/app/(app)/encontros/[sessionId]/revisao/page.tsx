@@ -222,6 +222,8 @@ export default async function RevisaoPage({
           kind: d.kind,
           title: d.title,
           createdAtISO: d.createdAt.toISOString(),
+          /* Sprint 2: a 4ª superfície de download precisa da marca (A2). */
+          signatureAdapter: d.signatureAdapter ?? null,
         }))}
         shareLinks={shareLinks.map((l) => ({
           id: l.id,

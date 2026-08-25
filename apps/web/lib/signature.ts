@@ -1,6 +1,7 @@
 import "server-only";
 import {
   KNOWN_PSC_PROVIDERS,
+  PscProviderSchema,
   SignatureCredentialSchema,
   type SignatureCredential,
   type SignatureProfile,
@@ -87,11 +88,55 @@ export interface PscsDisponiveis {
  */
 export async function listarPscsDisponiveis(): Promise<PscsDisponiveis> {
   const emergencia = { providers: [...KNOWN_PSC_PROVIDERS], aoVivo: false };
-  const port = buildSignature();
-  if (!(port instanceof CertillionSignatureAdapter)) return emergencia;
+  /*
+   * ☠️ `buildSignature()` DENTRO do try, e isto é conserto de um defeito que
+   * eu introduzi e que a trava do achado A9 pegou.
+   *
+   * Com `SIGNATURE_ADAPTER=certillion` e as credenciais AUSENTES, ele LANÇA de
+   * propósito (nunca cair em mock silencioso é regra da casa). Só que esta
+   * função está no caminho de render da revisão do encontro: com a chamada
+   * fora do try, uma env mal configurada não degradava o seletor — derrubava a
+   * PÁGINA INTEIRA, com 500, para o médico que só queria ler o prontuário.
+   *
+   * A regra de "produção escolhe explicitamente" continua de pé onde ela
+   * importa: quem ASSINA chama `buildSignature()` direto e recebe o erro. Aqui
+   * é consulta de catálogo — degradar para a lista de emergência é o
+   * comportamento certo, e é o mesmo do `/psc-info` fora do ar.
+   */
   try {
-    const providers = await port.listarPscs();
-    return providers.length > 0 ? { providers, aoVivo: true } : emergencia;
+    const port = buildSignature();
+    if (!(port instanceof CertillionSignatureAdapter)) return emergencia;
+    /*
+     * 🔴 DEADLINE, e ele existe para um modo de falha específico: a Certillion
+     * LENTA, não a Certillion fora do ar.
+     *
+     * Esta função está no caminho de RENDER da revisão do encontro. Fora do
+     * ar, o `fetch` falha e caímos na emergência em milissegundos. Lenta, a
+     * página inteira fica pendurada — de todos os médicos, ao mesmo tempo, por
+     * quanto tempo o terceiro quiser. O gate de segurança pendurou 3009 ms
+     * numa PoC e mediu deadline nenhum.
+     *
+     * 4 s: o suficiente para uma chamada saudável (o `/psc-info` responde em
+     * centenas de ms) e curto o bastante para a tela não parecer travada. Ao
+     * estourar, cai na lista de emergência — que é exatamente o comportamento
+     * já desenhado para indisponibilidade de terceiro.
+     */
+    const providers = await Promise.race([
+      port.listarPscs(),
+      new Promise<never>((_, rejeitar) =>
+        setTimeout(() => rejeitar(new Error("psc-info-timeout")), 4000).unref?.(),
+      ),
+    ]);
+    /*
+     * ⚠️ A resposta é de TERCEIRO e vira `value` de `<SelectItem>` e, depois,
+     * `pscName` no `/authorize`. `PscProviderSchema` tem o regex
+     * `^[A-Z0-9_]+$` — o mesmo que hoje impede `__proto__` e `toString` de
+     * alcançarem a cadeia de protótipo no `pscLabel`. Sem este filtro, um
+     * valor torto do fornecedor entra na tela e é RECUSADO pela nossa própria
+     * action depois, com o médico sem entender por quê.
+     */
+    const validos = providers.filter((p) => PscProviderSchema.safeParse(p).success);
+    return validos.length > 0 ? { providers: validos, aoVivo: true } : emergencia;
   } catch (error) {
     /* Envelope de erro, nunca o corpo do provedor (B373/B374). */
     console.warn(

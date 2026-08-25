@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { format, isSameDay } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { BadgeCheck, FileSignature, Link2 } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import {
   SIGNATURE_SESSION_OPTIONS,
   SIGNATURE_SESSION_OPTION_LABEL,
   pscLabel,
+  pscOptionLabel,
   type DocumentKind,
   type SignatureSessionOption,
 } from "@repo/contracts";
@@ -93,6 +94,16 @@ export function SignaturePanel({
   const [duracao, setDuracao] = useState<SignatureSessionOption>(43200);
   const [crm, setCrm] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+
+  /*
+   * A expiração cai no dia de HOJE? Compara a data de parede local, não o
+   * instante — "hoje" é o dia do relógio do médico.
+   *
+   * ⚠️ `isSameDay` do date-fns e não `toDateString()`: o segundo depende do
+   * locale do runtime, e este projeto já pagou (B402) por comparar tempo com
+   * a régua errada.
+   */
+  const expiraHoje = expiresAtISO ? isSameDay(new Date(expiresAtISO), new Date()) : false;
 
   async function connect() {
     setBusy("connect");
@@ -193,7 +204,18 @@ export function SignaturePanel({
                     aqui, e é essa a diferença entre um aviso e uma surpresa
                     no meio de uma lista de documentos.
                   */}
-                  {format(new Date(expiresAtISO), "HH:mm", { locale: ptBR })}
+                  {/*
+                    ☠️ A DATA APARECE QUANDO NÃO É HOJE, e isto é conserto de
+                    um achado do gate (A12): mostrar só "08:00" era idêntico
+                    para hoje, amanhã e daqui a três dias — medido.
+                    A sessão de 12 h é o caso REAL (é o padrão do seletor) e
+                    ela atravessa a meia-noite sempre que o médico conecta à
+                    tarde. "Conectado até 08:00" no dia seguinte é uma frase
+                    que o médico lê como "já venceu".
+                  */}
+                  {expiraHoje
+                    ? format(new Date(expiresAtISO), "HH:mm", { locale: ptBR })
+                    : format(new Date(expiresAtISO), "d/MM 'às' HH:mm", { locale: ptBR })}
                 </dd>
               </div>
             )}
@@ -212,10 +234,18 @@ export function SignaturePanel({
               depois (D51) não pode exigir reescrever isto. */}
           <p className="mb-3 text-xs text-muted">{NOTA_PRESERVACAO_LONGO_PRAZO}</p>
 
+          {/* `size="md"` (40px MEDIDOS), e não `sm` (32px): é a MESMA ação que
+              o "Conectar certificado digital" do estado desconectado, que já é
+              md — a mesma ação não pode mudar de alvo conforme o estado. O
+              gate do sprint 2 mediu os dois: 32px contra 40px.
+              ⚠️ 40px ainda está abaixo do piso de 44px do DS §4.1: o painel
+              INTEIRO está em 40 (dívida pré-existente reportada no relatório
+              do gate), e subir só este botão o deixaria mais alto que o
+              primário "Assinar prontuário". */}
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="md"
             className="mb-3 w-full"
             onClick={() => setConnectOpen(true)}
           >
@@ -307,7 +337,15 @@ export function SignaturePanel({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="psc-select">Provedor do certificado</Label>
               <Select value={psc} onValueChange={setPsc}>
-                <SelectTrigger id="psc-select" className="w-full">
+                {/* ⚠️ `aria-describedby` condicional: o aviso de lista offline
+                    só existe quando `!pscs.aoVivo`. Apontar para um id que não
+                    está no DOM faz o leitor de tela anunciar o campo SEM
+                    descrição nenhuma — pior que não apontar. */}
+                <SelectTrigger
+                  id="psc-select"
+                  aria-describedby={pscs.aoVivo ? undefined : "psc-ajuda"}
+                  className="w-full"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -317,7 +355,10 @@ export function SignaturePanel({
                       de `undefined` no meio da frase. */}
                   {pscs.providers.map((p) => (
                     <SelectItem key={p} value={p}>
-                      {pscLabel(p)}
+                      {/* `pscOptionLabel` e NÃO `pscLabel`: numa LISTA, o
+                          genérico "seu provedor de certificado" faria dois
+                          PSCs novos virarem a mesma opção, indistinguíveis. */}
+                      {pscOptionLabel(p)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -326,7 +367,7 @@ export function SignaturePanel({
                 /* Discreto de propósito: é informação de diagnóstico, não um
                    problema que o médico possa resolver — e o formulário
                    continua utilizável, que é o caso alternativo da 2.2. */
-                <p className="text-xs text-muted">
+                <p id="psc-ajuda" className="text-xs text-muted">
                   Lista offline. Se o seu provedor não estiver aqui, tente de novo em
                   alguns minutos.
                 </p>
@@ -339,7 +380,11 @@ export function SignaturePanel({
                 value={String(duracao)}
                 onValueChange={(v) => setDuracao(Number(v) as SignatureSessionOption)}
               >
-                <SelectTrigger id="duracao-select" className="w-full">
+                <SelectTrigger
+                  id="duracao-select"
+                  aria-describedby="duracao-ajuda"
+                  className="w-full"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -353,7 +398,7 @@ export function SignaturePanel({
               {/* ⚠️ "até" e não "por": quem decide a duração real é o PSC
                   (R6). Prometer a duração pedida seria anunciar uma sessão
                   que pode morrer horas antes. */}
-              <p className="text-xs text-muted">
+              <p id="duracao-ajuda" className="text-xs text-muted">
                 Seu provedor pode conceder menos. Ao conectar, mostramos o horário
                 real de expiração.
               </p>
@@ -362,14 +407,21 @@ export function SignaturePanel({
             {!hasCrm && (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="crm-input">Seu CRM</Label>
+                {/* `aria-required` e não `required`: a validação real é a do
+                    servidor (`updateMyCrm`); `required` do HTML dispararia a
+                    bolha nativa do navegador, que não é do design system e não
+                    é traduzida. O que falta ao leitor de tela é a INFORMAÇÃO de
+                    que o campo é obrigatório — e é isso que o atributo dá. */}
                 <Input
                   id="crm-input"
+                  aria-describedby="crm-ajuda"
+                  aria-required
                   placeholder="CRM/SP 123456"
                   value={crm}
                   onChange={(e) => setCrm(e.target.value)}
                   maxLength={20}
                 />
-                <p className="text-xs text-muted">
+                <p id="crm-ajuda" className="text-xs text-muted">
                   Obrigatório para assinar: sai no carimbo da assinatura.
                 </p>
               </div>

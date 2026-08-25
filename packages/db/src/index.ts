@@ -55,6 +55,13 @@ export {
   type ResumoDaPurga,
 } from "./purge-assistant";
 
+/*
+ * Mesma regra do `executarPurga` acima, e pela mesma razão: `SignatureSession`
+ * tem RLS e quem chama precisa injetar um `tx` de `withTenant`. Ver o docblock
+ * do arquivo — a origem dele é um achado de gate, não uma precaução genérica.
+ */
+export { sanitizarSessoesDeAssinatura } from "./sanitizar-sessoes-de-assinatura";
+
 export {
   recordAdminSupportReply,
   entregarAvisoDeRespostaDoSuporte,

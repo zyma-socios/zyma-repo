@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, FileText, Lock, ShieldCheck } from "lucide-react";
+import { Download, FileText, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
 import { CANONICAL_FIELDS, SHARE_SCOPE_LABEL, type CanonicalFieldKey } from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
@@ -112,6 +112,22 @@ export function ShareAccess({ token }: { token: string }) {
                   >
                     <FileText aria-hidden className="size-4 shrink-0 text-primary" strokeWidth={1.5} />
                     <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                    {/*
+                      🔴 Quem lê esta página é o PACIENTE — a pessoa com menos
+                      condição de saber que aquele PDF é de teste, e a que
+                      levaria o papel à farmácia. A tarja existe DENTRO do
+                      arquivo; quem olha a lista de links não vê nada.
+                    */}
+                    {d.semValidade && (
+                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-warning/40 bg-surface-warning px-2 py-0.5 text-xs font-medium text-text">
+                        <TriangleAlert
+                          aria-hidden
+                          className="size-3 text-warning-strong"
+                          strokeWidth={2}
+                        />
+                        Sem validade
+                      </span>
+                    )}
                     <Download aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
                   </a>
                 </li>

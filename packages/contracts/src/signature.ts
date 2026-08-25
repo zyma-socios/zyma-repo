@@ -83,6 +83,27 @@ export function pscLabel(code: string, fallbackFromApi?: string | null): string 
 }
 
 /**
+ * O rótulo de um PSC numa LISTA de escolha — que é outro problema.
+ *
+ * ☠️ POR QUE NÃO DÁ PARA USAR O `pscLabel` AQUI. Ele cai em "seu provedor de
+ * certificado" para código desconhecido, o que é a frase certa dentro de uma
+ * SENTENÇA e a errada dentro de um `<select>`: dois PSCs novos viram a MESMA
+ * opção, indistinguíveis, e o médico não tem como escolher o dele. Medido pelo
+ * gate `testar-sistema:features`: `["VIDaaS (Valid)", "seu provedor de
+ * certificado", "seu provedor de certificado"]`.
+ *
+ * Numa lista, o código cru é honesto e, principalmente, **distingue** — e o
+ * médico o reconhece, porque é o nome que o provedor dele usa. O enum é aberto
+ * de propósito (o OpenAPI da Certillion já lista cinco no enum e sete no
+ * exemplo), então isto não é caso de canto: é o caminho de todo PSC que o
+ * fornecedor adicionar sem avisar.
+ */
+export function pscOptionLabel(code: string, fallbackFromApi?: string | null): string {
+  if (Object.hasOwn(PSC_LABELS, code)) return PSC_LABELS[code]!;
+  return fallbackFromApi?.trim() || code;
+}
+
+/**
  * Política de assinatura ICP-Brasil (`SignaturePolicy` do OpenAPI).
  * AD_RB básica · AD_RT com carimbo do tempo · AD_RV validação ·
  * AD_RC completa · AD_RA arquivamento.
@@ -242,10 +263,25 @@ export function signatureCallbackErrorMessage(motivo: unknown): string | null {
  * pior que não nomear.
  */
 export function mensagemSemCreditoNoPsc(provider?: string | null): string {
-  const nome =
-    provider && provider.trim().length > 0
-      ? pscLabel(provider)
-      : "seu provedor de certificado";
+  const nome = provider && provider.trim().length > 0 ? pscLabel(provider) : null;
+  /*
+   * ☠️ DUAS FRASES, e não uma com interpolação, porque a genérica NÃO é a
+   * nomeada com uma variável trocada.
+   *
+   * A primeira versão montava `Seu certificado ${nome}` com `nome` caindo em
+   * "seu provedor de certificado" — e produzia *"Seu certificado seu provedor
+   * de certificado está sem saldo"*. O gate `testar-sistema:features` pegou; o
+   * MEU teste do AC-2.3.3 passou por cima, porque assertava `toContain("seu
+   * provedor de certificado")`, que é verdade na frase quebrada também.
+   * Asserção de fragmento não vê gramática.
+   */
+  if (!nome) {
+    return (
+      "Seu certificado digital está sem saldo para novas assinaturas. " +
+      "A recarga é feita na conta do provedor onde você emitiu o certificado — " +
+      "é ele quem controla esse saldo, não a Zyma."
+    );
+  }
   return (
     `Seu certificado ${nome} está sem saldo para novas assinaturas. ` +
     `A recarga é feita na sua conta do ${nome} — é ele quem controla esse ` +

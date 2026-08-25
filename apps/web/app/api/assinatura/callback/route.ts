@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { SignatureCallbackError } from "@repo/contracts";
-import { withTenant } from "@repo/db";
+import { sanitizarSessoesDeAssinatura, withTenant } from "@repo/db";
 import { getSession } from "@/lib/tenant";
 import { buildSignature, signatureRedirectUri } from "@/lib/signature";
 
@@ -106,6 +106,20 @@ export async function GET(req: NextRequest) {
           grantedSec,
         },
       });
+      /*
+       * Saneia as sessões ANTERIORES deste médico no mesmo passo — o caso
+       * comum não deve esperar o cron diário.
+       *
+       * Reconectar é exatamente o momento em que a sessão velha deixa de ter
+       * qualquer uso: o token dela está morto e o CPF já está na nova. Sem
+       * isto, o achado A6 do gate de segurança só fecharia à meia-noite.
+       *
+       * ⚠️ Roda DEPOIS do update acima, dentro do mesmo `withTenant`: a nova
+       * sessão já está `ATIVA` com `expiresAt` no futuro, então o predicado
+       * do helper não a alcança. Invertesse a ordem e o saneamento apagaria
+       * a credencial recém-gravada.
+       */
+      await sanitizarSessoesDeAssinatura(tx);
       await tx.auditLog.create({
         data: {
           tenantId,
@@ -124,6 +138,25 @@ export async function GET(req: NextRequest) {
     });
   } catch (error) {
     console.error("[signature] callback falhou:", error);
+    /*
+     * O verifier morre aqui também. Ele era deixado de pé de propósito, para
+     * o médico poder tentar de novo — mas o `code` do PSC já foi consumido na
+     * tentativa que falhou, então a retentativa deste MESMO fluxo não funciona
+     * de qualquer forma: reconectar passa por `startSignatureAuth`, que abre
+     * um par novo. O que a permanência garantia, na prática, era só um segredo
+     * pendurado para sempre no fluxo que ninguém retomou (achado A6).
+     *
+     * ⚠️ O `state` FICA. Anulá-lo transformaria um segundo callback do mesmo
+     * fluxo em `state_invalido` ("comece de novo") em vez de
+     * `autorizacao_falhou` ("seu provedor recusou") — trocar a mensagem certa
+     * pela genérica é perder o diagnóstico que o médico precisa.
+     */
+    await withTenant(tenantId, (tx) =>
+      tx.signatureSession.update({
+        where: { id: session.id },
+        data: { codeVerifier: null },
+      }),
+    ).catch(() => undefined);
     return fail("autorizacao_falhou");
   }
 

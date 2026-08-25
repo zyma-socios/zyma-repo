@@ -72,14 +72,44 @@ describe("a mensagem de sem-saldo aponta para o provedor DO MÉDICO", () => {
     expect(mensagemSemCreditoNoPsc("SAFEID")).toBe(mensagemSemCreditoNoPsc("SAFEID"));
   });
 
-  it("provedor desconhecido vira 'seu provedor de certificado' @spec:AC-2.3.3", () => {
-    /* Nomear errado é pior que não nomear. */
+  it("🔴 sem provedor conhecido, a frase é OUTRA — e é gramatical @spec:AC-2.3.3", () => {
+    /*
+     * ☠️ ESTE CASO NASCEU DE UM DEFEITO QUE O MEU TESTE ANTERIOR APROVOU.
+     *
+     * A primeira versão montava `Seu certificado ${nome}` com `nome` caindo em
+     * "seu provedor de certificado", e produzia:
+     *
+     *     "Seu certificado seu provedor de certificado está sem saldo…"
+     *
+     * O gate `testar-sistema:features` pegou. O meu caso passou por cima,
+     * porque assertava `toContain("seu provedor de certificado")` — que é
+     * VERDADE na frase quebrada também. **Asserção de fragmento não vê
+     * gramática**, e o fragmento estava lá exatamente porque a frase estava
+     * errada.
+     *
+     * A asserção agora é sobre a frase INTEIRA, com o começo dela, que é onde
+     * a duplicação apareceria.
+     */
     for (const vazio of [null, undefined, "", "   "]) {
       const msg = mensagemSemCreditoNoPsc(vazio);
-      expect(msg, String(vazio)).toContain("seu provedor de certificado");
+      expect(msg, String(vazio)).toMatch(/^Seu certificado digital está sem saldo/);
+      /* A duplicação, dita diretamente: "certificado" duas vezes seguidas com
+         a frase genérica no meio é a assinatura do defeito. */
+      expect(msg, String(vazio)).not.toMatch(/certificado seu provedor/i);
       expect(msg, String(vazio)).not.toContain("undefined");
       expect(msg, String(vazio)).not.toContain("null");
+      /* E continua dizendo ONDE resolver, sem inventar nome de provedor. */
+      expect(msg.toLowerCase(), String(vazio)).toMatch(/recarga|recarreg/);
+      expect(msg, String(vazio)).toMatch(/provedor/);
     }
+  });
+
+  it("a frase NOMEADA também não duplica @spec:AC-2.3.3", () => {
+    /* A contraprova do caso acima: com provedor conhecido, "Seu certificado
+       Bird ID" é a construção certa — o defeito era só no caminho genérico. */
+    const msg = mensagemSemCreditoNoPsc("BIRDID");
+    expect(msg).toMatch(/^Seu certificado Bird ID/);
+    expect(msg).not.toMatch(/certificado seu provedor/i);
   });
 
   it("🔴 PSC novo NÃO produz `undefined` no meio da frase @spec:AC-2.3.3", () => {

@@ -37,6 +37,7 @@ import {
   signatureRedirectUri,
   type PscsDisponiveis,
 } from "@/lib/signature";
+import { rateLimit } from "@/lib/rate-limit";
 import { safeInternalPath } from "@/lib/redirect";
 import { renderProntuarioPdf } from "@/lib/pdf";
 
@@ -120,10 +121,27 @@ function friendlySignatureError(error: unknown, provider?: string | null): strin
       case "signature.document_rejected":
         return "O serviço de assinatura recusou este documento. Gere o documento novamente.";
       default:
+        /* `DomainError` é NOSSO e a mensagem dele é escrita para o médico ler
+           — esse é o contrato da classe. Só ela passa verbatim. */
         return error.message;
     }
   }
-  return error instanceof Error ? error.message : "Falha ao assinar.";
+  /*
+   * 🔴 TUDO O QUE NÃO É `DomainError` VIRA FRASE GENÉRICA, e isto é conserto
+   * de um achado do gate `verificar-seguranca:full` (A4).
+   *
+   * Antes: `error instanceof Error ? error.message : …`. A PoC do auditor
+   * entregou ao NAVEGADOR o nome das envs da Certillion e
+   * `ep-falling-mouse-ac8j4kxb…neon.tech:5432` — porque um `Error` cru aqui é
+   * qualquer coisa: o `throw` do `buildSignature` citando as envs que faltam,
+   * um erro de conexão do Prisma com o host do banco, um `fetch failed`.
+   *
+   * ⚠️ E não é só vazamento: nenhuma dessas frases diz ao médico o que fazer.
+   * A mensagem genérica é MELHOR produto, além de mais segura.
+   * O diagnóstico continua existindo — no `console.error` de quem chamou, que
+   * é servidor e não vai para a tela.
+   */
+  return "Não foi possível concluir a assinatura agora. Tente de novo; se repetir, fale com o suporte da Zyma.";
 }
 
 /* ── Sessão do certificado ("modo plantão") ───────────────────────────── */
@@ -204,6 +222,33 @@ export async function startSignatureAuth(
     return {
       ok: false,
       error: "Cadastre seu CRM antes de conectar o certificado (campo no diálogo).",
+    };
+  }
+
+  /*
+   * Freio de laço (achado A5 do gate `verificar-seguranca:full`).
+   *
+   * ☠️ O que ele protege NÃO é o nosso servidor: cada chamada aqui bate no
+   * `/authorize` do PSC, e o fornecedor tem rate limit POR CPF (regra R7,
+   * ~80/min). Um laço nesta action queima a cota do médico no provedor dele —
+   * e quem para de conseguir assinar é ele, num limite que não é nosso e que
+   * o nosso suporte não zera.
+   *
+   * 6 em 5 min é folgado para uso humano (conectar certificado é ação de
+   * uma vez por plantão) e ainda deixa espaço para quem erra o PSC duas vezes
+   * seguidas.
+   *
+   * ⚠️ DÍVIDA CONHECIDA, e ela já está no `AGENTS.md`: o `rateLimit` é em
+   * MEMÓRIA e a app roda em serverless — entre instâncias, ele não vale. É
+   * freio de laço acidental e de script ingênuo, não de atacante distribuído.
+   * Escrever isto aqui para a próxima sessão não o confundir com garantia.
+   */
+  if (!rateLimit(`signature:auth:${ctx.userId}`, { max: 6, windowMs: 5 * 60_000 })) {
+    return {
+      ok: false,
+      error:
+        "Muitas tentativas de conexão seguidas. Aguarde alguns minutos — " +
+        "seu provedor limita quantas autorizações aceita por vez.",
     };
   }
 

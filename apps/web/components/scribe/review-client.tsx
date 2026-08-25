@@ -448,8 +448,28 @@ export function ReviewClient({
           )}
         </div>
 
-        {/* Lateral: transcrição + documentos + compartilhar */}
-        <aside className="flex flex-col gap-4">
+        {/*
+          Lateral: transcrição + documentos + compartilhar.
+
+          ⚠️ `min-w-0` é o que impede a coluna de ESTOURAR a viewport no
+          celular, e o número foi MEDIDO no gate `conserta-design-ruim` do
+          sprint 2 do ICP (bancada a 375px, folha compilada):
+
+            sem `min-w-0` → trilha do grid 395,5px numa caixa de 343px,
+                            `documentElement.scrollWidth` 412 contra 375 de
+                            viewport = 37px de rolagem horizontal na página
+            com `min-w-0` → trilha 343px, scrollWidth 375, sem rolagem
+
+          A causa é a regra do grid: item de grid nasce com `min-width:auto`,
+          então o seu min-content vira piso da trilha. Aqui o min-content de
+          395,5px vem do `<span class="truncate">` do título do documento no
+          `signature-panel` — `truncate` traz `white-space:nowrap`, e o texto
+          inteiro (283,8px) sobe pela árvore. O `min-w-0` do próprio span não
+          resolve: quem precisa poder encolher é o ITEM DO GRID.
+          ⚠️ Sem efeito de ≥1024px para cima (trilha fixa de 20rem): medido
+          320px de largura e sem estouro, com e sem a classe.
+        */}
+        <aside className="flex min-w-0 flex-col gap-4">
           <Card className="overflow-hidden p-0">
             <button
               type="button"
