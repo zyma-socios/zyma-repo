@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  KNOWN_PSC_PROVIDERS,
   SignatureCredentialSchema,
   type SignatureCredential,
   type SignatureProfile,
@@ -56,6 +57,50 @@ export function buildSignature(): SignaturePort {
 
 /** Durações oferecidas ao médico para a sessão do certificado (1 h, 4 h, 12 h). */
 export { SIGNATURE_SESSION_OPTIONS } from "@repo/contracts";
+
+/** O que o seletor de provedor da feature 2.2 recebe. */
+export interface PscsDisponiveis {
+  /** Códigos de PSC, na ordem em que serão oferecidos. */
+  providers: string[];
+  /**
+   * `true` quando a lista veio do `/psc-info` do fornecedor; `false` quando é
+   * a lista de emergência. A tela avisa, discretamente, no segundo caso.
+   */
+  aoVivo: boolean;
+}
+
+/**
+ * A lista de PSCs que o médico pode escolher.
+ *
+ * ⚠️ `listarPscs()` NÃO está no `SignaturePort` — é método só do adapter da
+ * Certillion, porque o port descreve o FLUXO de assinatura e isto é consulta
+ * de catálogo. Por isso a checagem é por instância e não por interface.
+ *
+ * Cai na lista de emergência em DOIS casos, e os dois são normais:
+ *   1. `SIGNATURE_ADAPTER=mock` — não há catálogo de terceiro para consultar;
+ *   2. o `/psc-info` não respondeu — indisponibilidade de terceiro não pode
+ *      travar o formulário (caso alternativo da 2.2).
+ *
+ * 🔴 Nunca lança e nunca devolve lista vazia: um select vazio é uma tela que
+ * não deixa o médico conectar o certificado, e a causa (API de terceiro fora
+ * do ar) é a que ele menos pode resolver.
+ */
+export async function listarPscsDisponiveis(): Promise<PscsDisponiveis> {
+  const emergencia = { providers: [...KNOWN_PSC_PROVIDERS], aoVivo: false };
+  const port = buildSignature();
+  if (!(port instanceof CertillionSignatureAdapter)) return emergencia;
+  try {
+    const providers = await port.listarPscs();
+    return providers.length > 0 ? { providers, aoVivo: true } : emergencia;
+  } catch (error) {
+    /* Envelope de erro, nunca o corpo do provedor (B373/B374). */
+    console.warn(
+      "[signature] /psc-info indisponível; usando a lista de emergência:",
+      error instanceof Error ? error.name : "erro desconhecido",
+    );
+    return emergencia;
+  }
+}
 
 /**
  * O `redirect_uri` do fluxo OAuth — FONTE ÚNICA para as duas pontas.

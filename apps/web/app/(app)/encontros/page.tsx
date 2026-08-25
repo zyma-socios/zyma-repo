@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Mic, Stethoscope } from "lucide-react";
-import { ENCOUNTER_TYPE_LABEL, can, type SessionState } from "@repo/contracts";
+import { BadgeCheck, Mic, Stethoscope, TriangleAlert } from "lucide-react";
+import {
+  ENCOUNTER_TYPE_LABEL,
+  can,
+  signatureCallbackErrorMessage,
+  type SessionState,
+} from "@repo/contracts";
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { initials } from "@repo/ui/initials";
 import { Badge } from "@repo/ui/badge";
@@ -69,7 +74,17 @@ const PER_PAGE = 20;
 export default async function EncontrosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string; p?: string }>;
+  /*
+   * `assinatura` e `motivo` chegam do callback do certificado — a rota
+   * redireciona para cá com `?assinatura=erro&motivo=<...>` ou
+   * `?assinatura=conectada`.
+   *
+   * ☠️ Eles eram DESCARTADOS: a declaração era `{ f?, p? }` e os dois params
+   * caíam no vazio. O médico voltava do PSC depois de uma falha para uma
+   * lista de encontros que não dizia nada — e os seis motivos que a rota já
+   * sabia distinguir morriam na barra de endereço.
+   */
+  searchParams: Promise<{ f?: string; p?: string; assinatura?: string; motivo?: string }>;
 }) {
   const ctx = await requireAppContext();
   // Gate no SERVIDOR. Esta lista é METADADO (que consultas existem, quando, em
@@ -77,8 +92,13 @@ export default async function EncontrosPage({
   // revisão, gateadas por `read_content`. SECRETARIA não tem nenhuma concessão
   // em `prontuario` — sem isto, bastava navegar pela URL (Épico 14, 1.2).
   if (!can(ctx.memberRole, "prontuario", "read_metadata")) redirect("/");
-  const { f, p } = await searchParams;
+  const { f, p, assinatura, motivo } = await searchParams;
   const filter: Filter = f === "revisar" || f === "aprovadas" ? f : "todas";
+  /* `null` quando o motivo não é reconhecido — texto inventado a partir da
+     query string seria XSS refletido em forma de produto. */
+  const erroDeAssinatura =
+    assinatura === "erro" ? signatureCallbackErrorMessage(motivo) : null;
+  const assinaturaConectada = assinatura === "conectada";
 
   const db = await tenantDb();
   const where = {
@@ -157,6 +177,50 @@ export default async function EncontrosPage({
           }
         />
       </Reveal>
+
+      {/*
+        O retorno do PSC. Fica ANTES dos filtros porque é a consequência da
+        última ação do médico — ele acabou de voltar de outro site e a
+        primeira coisa que precisa saber é se deu certo.
+
+        ⚠️ `role="alert"` no erro (é consequência de uma ação, e ele precisa
+        interromper) e `role="status"` no sucesso (é confirmação).
+      */}
+      {erroDeAssinatura && (
+        <Reveal>
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-danger/40 bg-surface-2 p-3 text-sm text-text"
+          >
+            <TriangleAlert
+              aria-hidden
+              className="mt-0.5 size-4 shrink-0 text-danger"
+              strokeWidth={2}
+            />
+            <span>
+              <strong className="font-semibold">
+                Não foi possível conectar o certificado.
+              </strong>{" "}
+              {erroDeAssinatura}
+            </span>
+          </div>
+        </Reveal>
+      )}
+      {assinaturaConectada && (
+        <Reveal>
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-lg border border-primary/40 bg-surface-2 p-3 text-sm text-text"
+          >
+            <BadgeCheck
+              aria-hidden
+              className="mt-0.5 size-4 shrink-0 text-primary"
+              strokeWidth={2}
+            />
+            <span>Certificado conectado. Você já pode assinar os documentos.</span>
+          </div>
+        </Reveal>
+      )}
 
       <Reveal index={1}>
         <div role="group" aria-label="Filtros" className="flex flex-wrap gap-2">

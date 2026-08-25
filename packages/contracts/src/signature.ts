@@ -154,12 +154,148 @@ export const SignatureSessionOptionSchema = z.union([
   z.literal(43200),
 ]);
 
+/** Rótulo curto da duração, para o seletor e para o resumo da sessão. */
+export const SIGNATURE_SESSION_OPTION_LABEL: Record<SignatureSessionOption, string> = {
+  3600: "1 hora",
+  14400: "4 horas",
+  43200: "12 horas",
+};
+
+/* ── Os motivos de falha do callback de autorização ───────────────────── */
+
+/**
+ * Por que a conexão do certificado não completou. A rota
+ * `/api/assinatura/callback` redireciona com `?assinatura=erro&motivo=<este>`
+ * e a tela de destino traduz.
+ *
+ * 🔴 SÃO SETE, e a lista mora AQUI por um motivo: enquanto os motivos eram
+ * strings soltas na rota, a SPEC contava cinco, o código tinha seis
+ * (`code_ausente` nunca entrou na conta) e a tela não traduzia nenhum. Um
+ * motivo sem texto é o médico voltando do PSC para uma tela que não explica
+ * nada. Com o `Record` abaixo indexado por este tipo, motivo novo sem texto
+ * **não compila** — a exaustividade é do tipo, não de teste.
+ *
+ * ⚠️ Acrescentou motivo na rota? Ele entra aqui, e o `tsc` cobra o texto.
+ */
+export const SIGNATURE_CALLBACK_ERRORS = [
+  "state_ausente",
+  "state_invalido",
+  "usuario_diferente",
+  "state_expirado",
+  "code_ausente",
+  "verifier_ausente",
+  "autorizacao_falhou",
+] as const;
+export type SignatureCallbackError = (typeof SIGNATURE_CALLBACK_ERRORS)[number];
+
+/**
+ * O que o médico lê. Regras de escrita, aprendidas na D58 e na 2.3:
+ *
+ * - Diz o que fazer AGORA. "Tente conectar novamente" é acionável; "erro
+ *   interno" faz a pessoa abrir chamado.
+ * - Não culpa o certificado nem o provedor quando a falha é nossa —
+ *   `verifier_ausente` e `code_ausente` são defeitos deste lado.
+ * - Sem jargão de protocolo: nem `state`, nem `PKCE`, nem `code_verifier`.
+ *   O médico não tem como agir sobre nenhum dos três.
+ */
+export const SIGNATURE_CALLBACK_ERROR_MESSAGE: Record<SignatureCallbackError, string> = {
+  state_ausente:
+    "A resposta do provedor voltou incompleta. Tente conectar o certificado novamente.",
+  state_invalido:
+    "Esta conexão não é mais válida. Comece de novo pelo botão de conectar certificado.",
+  usuario_diferente:
+    "A conexão foi iniciada em outra conta. Entre com a conta que começou e tente de novo.",
+  state_expirado:
+    "A autorização demorou mais que o permitido e expirou. Tente conectar novamente.",
+  code_ausente:
+    "O provedor não concluiu a autorização. Se você cancelou na tela dele, é só tentar de novo.",
+  verifier_ausente:
+    "Não foi possível concluir a conexão deste lado. Tente novamente; se repetir, fale com o suporte da Zyma.",
+  autorizacao_falhou:
+    "Seu provedor de certificado recusou a autorização. Confira o acesso na conta dele e tente de novo.",
+};
+
+/** `motivo` da query string, quando reconhecido. Nulo desliga a mensagem. */
+export function signatureCallbackErrorMessage(motivo: unknown): string | null {
+  return typeof motivo === "string" &&
+    (SIGNATURE_CALLBACK_ERRORS as readonly string[]).includes(motivo)
+    ? SIGNATURE_CALLBACK_ERROR_MESSAGE[motivo as SignatureCallbackError]
+    : null;
+}
+
+/* ── De quem é o certificado, e de quem é a franquia (D58/D59) ────────── */
+
+/**
+ * A mensagem dos códigos 212 e 218 — a conta do médico no PSC ficou sem
+ * franquia de assinatura.
+ *
+ * 🔴 É A MENSAGEM QUE EVITA O CHAMADO, e por isso ela aponta para o provedor
+ * DELE e nunca para o suporte da Zyma. A documentação da Certillion descreve
+ * 212/218 como "conta do usuário sem crédito no PSC" e manda escalar para o
+ * PSC — não para a Certillion, e muito menos para nós. Um "fale com o
+ * suporte" aqui mandaria o médico para a única porta que não pode abrir a
+ * conta dele (D58, confirmada pelo dono em 25/08/2026).
+ *
+ * ⚠️ `pscLabel` é FUNÇÃO e não mapa: um PSC que a Certillion adicione amanhã
+ * ganha rótulo legível em vez de `undefined` no meio da frase que o médico lê.
+ * E provedor desconhecido vira "seu provedor de certificado" — nomear errado é
+ * pior que não nomear.
+ */
+export function mensagemSemCreditoNoPsc(provider?: string | null): string {
+  const nome =
+    provider && provider.trim().length > 0
+      ? pscLabel(provider)
+      : "seu provedor de certificado";
+  return (
+    `Seu certificado ${nome} está sem saldo para novas assinaturas. ` +
+    `A recarga é feita na sua conta do ${nome} — é ele quem controla esse ` +
+    `saldo, não a Zyma.`
+  );
+}
+
+/**
+ * O aviso de propriedade, mostrado no diálogo de conexão e no painel (D58).
+ *
+ * Tom informativo, não defensivo: não é um aviso legal blindando a Zyma, é a
+ * informação que o médico precisa ter ANTES de precisar dela. Sem ela, o
+ * primeiro 212 vira chamado nosso sobre uma conta que não é nossa.
+ *
+ * ⛔ NÃO existe passo de certificado no onboarding, e criar um está fora do
+ * escopo da 2.3 — o primeiro contato é o diálogo de conexão, e é lá que isto
+ * mora.
+ */
+export const AVISO_PROPRIEDADE_DO_CERTIFICADO =
+  "O certificado é seu, emitido no seu nome. Cada assinatura consome o saldo " +
+  "contratado com o seu provedor — quando acabar, você recarrega na conta que " +
+  "tem com ele.";
+
+/**
+ * A nota de preservação de longo prazo (D59).
+ *
+ * ⛔ NENHUMA sigla de perfil de assinatura (AD-RB, AD-RT, AD-RA). São jargão
+ * que o médico não precisa e amarram a copy a uma decisão técnica que vai
+ * mudar: trocar o perfil do prontuário depois (D51) não pode exigir reescrever
+ * texto de interface. Há um acceptance criterion verificando isto por grep.
+ */
+export const NOTA_PRESERVACAO_LONGO_PRAZO =
+  "Suas assinaturas têm validade jurídica. Continuamos ampliando as garantias " +
+  "de longo prazo do prontuário, sem que você precise fazer nada.";
+
 /* ── Entradas das actions ─────────────────────────────────────────────── */
 
 export const StartSignatureAuthSchema = z.object({
   pscName: PscProviderSchema.default("VIDAAS"),
   /** Path interno de retorno pós-conexão (ex.: a revisão de origem). */
   from: z.string().min(1).max(300).optional(),
+  /**
+   * Duração PEDIDA para a sessão, em segundos. 12 h é o padrão porque é o
+   * caso real (um dia de consultas), mas a escolha fica com o médico: quem
+   * atende meio período não deve carregar uma sessão de 12 h à toa.
+   *
+   * ⚠️ É um PEDIDO. O PSC pode conceder menos e quem manda é ele (R6) — o
+   * que a tela mostra depois é o `grantedSec`, nunca este valor.
+   */
+  lifetimeSec: SignatureSessionOptionSchema.default(43200),
 });
 export type StartSignatureAuthInput = z.infer<typeof StartSignatureAuthSchema>;
 

@@ -1,0 +1,271 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * O CALLBACK DE AUTORIZAÇÃO — PKCE persistido e duração CONCEDIDA.
+ *
+ * Feature 2.1 da `SPEC-ICP-CERTILLION`. O que este arquivo guarda:
+ *
+ *   AC-2.1.2  callback sem verifier é recusado ANTES de chamar a API
+ *   AC-2.1.3  `expiresAt` vem do `expires_in`, não do lifetime pedido
+ *   AC-2.1.4  `state` e `codeVerifier` ficam nulos depois do sucesso
+ *   AC-2.1.5  segundo callback com o mesmo `state` é recusado
+ *
+ * (O AC-2.1.1 é a migration; ele se prova rodando `migrate:deploy` e o
+ * rollback contra o banco de dev, não aqui.)
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A ARMADILHA QUE ESTA FIXTURE EVITA DE PROPÓSITO
+ *
+ * O médico PEDE 12 h (43200 s) e o PSC CONCEDE 15 min (900 s). Os dois números
+ * são diferentes porque o teste precisa SEPARAR o certo do errado: com uma
+ * fixture em que pedido e concedido coincidissem, a asserção passaria tanto
+ * sobre o código certo quanto sobre o bugado, e a suíte ficaria verde sobre um
+ * produto que anuncia "conectado até as 20h" numa sessão que morre às 9h15.
+ *
+ * ⚠️ E os 900 s não saem da minha cabeça: o OpenAPI do fornecedor diz que o
+ * SerproID entrega 15 minutos por padrão. Valor esperado vindo de fonte
+ * independente do código é o ponto — fixture escrita a partir da crença do
+ * código concorda com o defeito.
+ */
+
+const TENANT = "org_1";
+const USUARIO = "user_1";
+
+/** 12 h — o que o médico escolhe no seletor da 2.2 (`SIGNATURE_SESSION_OPTIONS`). */
+const PEDIDO_SEC = 43200;
+/** 15 min — o padrão do SerproID, segundo o OpenAPI da Certillion. */
+const CONCEDIDO_SEC = 900;
+
+interface LinhaDeSessao {
+  id: string;
+  userId: string;
+  provider: string;
+  status: string;
+  state: string | null;
+  codeVerifier: string | null;
+  lifetimeSec: number | null;
+  grantedSec: number | null;
+  returnTo: string | null;
+  expiresAt: Date | null;
+}
+
+function linhaPadrao(over: Partial<LinhaDeSessao> = {}): LinhaDeSessao {
+  return {
+    id: "sess_1",
+    userId: USUARIO,
+    provider: "VIDAAS",
+    status: "PENDENTE",
+    state: "st_abc",
+    codeVerifier: "vrf_abc",
+    lifetimeSec: PEDIDO_SEC,
+    grantedSec: null,
+    returnTo: "/encontros/enc_1/revisao",
+    expiresAt: new Date(Date.now() + 15 * 60_000),
+    ...over,
+  };
+}
+
+/**
+ * Banco de mentira com UMA linha de `SignatureSession`, mais o espião do
+ * `completeAuth`. O `findFirst` filtra por `state` e `status` como o Prisma
+ * faria — é o que faz o AC-2.1.5 ser um teste de verdade: depois que o
+ * `update` anula o `state`, a busca seguinte não acha nada sozinha, sem
+ * ninguém ensinar o dublê a recusar.
+ */
+function montarBancada(opts: { linha?: LinhaDeSessao; concedidoSec?: number } = {}) {
+  const linha = opts.linha ?? linhaPadrao();
+  const concedido = opts.concedidoSec ?? CONCEDIDO_SEC;
+  const chamadas = { completeAuth: 0 };
+  const auditoria: { action: string; metadata: unknown }[] = [];
+
+  const tx = {
+    signatureSession: {
+      findFirst: async ({ where }: { where: { state?: string; status?: string } }) =>
+        linha.state !== null &&
+        where.state === linha.state &&
+        (where.status === undefined || where.status === linha.status)
+          ? { ...linha }
+          : null,
+      update: async ({ data }: { data: Partial<LinhaDeSessao> }) => {
+        Object.assign(linha, data);
+        return { ...linha };
+      },
+    },
+    auditLog: {
+      create: async ({ data }: { data: { action: string; metadata: unknown } }) => {
+        auditoria.push({ action: data.action, metadata: data.metadata });
+        return data;
+      },
+    },
+  };
+
+  vi.doMock("@repo/db", () => ({
+    withTenant: async (_t: string, fn: (t: typeof tx) => unknown) => fn(tx),
+  }));
+
+  vi.doMock("@/lib/tenant", () => ({
+    getSession: async () => ({
+      user: { id: USUARIO },
+      session: { activeOrganizationId: TENANT },
+    }),
+  }));
+
+  vi.doMock("@/lib/signature", () => ({
+    signatureRedirectUri: () => "https://app.zyma.test/api/assinatura/callback",
+    buildSignature: () => ({
+      completeAuth: async () => {
+        chamadas.completeAuth += 1;
+        return {
+          credential: {
+            /* A janela que o PSC CONCEDEU. O adapter já a calcula a partir do
+               `expires_in` — aqui ela chega pronta, como chegaria de verdade. */
+            expiresAt: new Date(Date.now() + concedido * 1000),
+            accessToken: "tok",
+            subjectName: "Fulano de Tal",
+            cpf: null,
+          },
+        };
+      },
+    }),
+  }));
+
+  return { linha, chamadas, auditoria };
+}
+
+/**
+ * Roda o GET do callback e devolve o `motivo` da query de erro, se houver.
+ *
+ * ⚠️ `NextRequest`, não `Request`: a rota lê `req.nextUrl`, que só existe no
+ * primeiro. Com o `Request` cru o teste quebrava com "Cannot read properties
+ * of undefined (reading 'searchParams')" — um erro sobre a bancada, não sobre
+ * o produto.
+ */
+async function chamarCallback(query: string) {
+  const [{ GET }, { NextRequest }] = await Promise.all([
+    import("@/app/api/assinatura/callback/route"),
+    import("next/server"),
+  ]);
+  const req = new NextRequest(`https://app.zyma.test/api/assinatura/callback?${query}`);
+  const res = await GET(req);
+  const destino = new URL(res.headers.get("location") ?? "", "https://app.zyma.test");
+  return {
+    destino,
+    motivo: destino.searchParams.get("motivo"),
+    assinatura: destino.searchParams.get("assinatura"),
+  };
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.clearAllMocks();
+});
+
+describe("o verifier é obrigatório, e a recusa vem ANTES da API", () => {
+  it("callback sem verifier gravado é recusado sem chamar o provedor @spec:AC-2.1.2", async () => {
+    /*
+     * O criterion tem DUAS metades e a segunda é a que importa: recusar é
+     * fácil, recusar SEM gastar a autorização é o ponto. Uma troca sem
+     * verifier morreria com `invalid_grant` do outro lado — depois de o
+     * médico já ter autenticado no celular, e a autorização dele não volta.
+     */
+    const { chamadas } = montarBancada({ linha: linhaPadrao({ codeVerifier: null }) });
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.motivo).toBe("verifier_ausente");
+    expect(chamadas.completeAuth).toBe(0);
+  });
+
+  it("com verifier gravado, o provedor É chamado (a contraprova) @spec:AC-2.1.2", async () => {
+    /* Sem este caso, "não chamou a API" passaria também num código que nunca
+       chama a API — a recusa acima não provaria nada. */
+    const { chamadas } = montarBancada();
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.assinatura).toBe("conectada");
+    expect(chamadas.completeAuth).toBe(1);
+  });
+});
+
+describe("quem manda é a duração CONCEDIDA (R6)", () => {
+  it("expiresAt vem do expires_in do PSC, não das 12 h pedidas @spec:AC-2.1.3", async () => {
+    const { linha } = montarBancada();
+    const antes = Date.now();
+    await chamarCallback("state=st_abc&code=cod_1");
+
+    const restanteSec = Math.round((linha.expiresAt!.getTime() - antes) / 1000);
+
+    /* Perto dos 900 concedidos... */
+    expect(restanteSec).toBeGreaterThanOrEqual(CONCEDIDO_SEC - 5);
+    expect(restanteSec).toBeLessThanOrEqual(CONCEDIDO_SEC + 5);
+    /* ...e MUITO longe das 43200 pedidas. Esta é a asserção que reprova o
+       defeito: um código que gravasse o lifetime passaria na de cima se os
+       números fossem iguais, e é por isso que a fixture os separa. */
+    expect(restanteSec).toBeLessThan(PEDIDO_SEC / 2);
+  });
+
+  it("grantedSec grava o concedido e lifetimeSec preserva o pedido @spec:AC-2.1.3", async () => {
+    /* Os dois campos existem para responder "por que durou menos do que eu
+       escolhi?". Confundi-los apaga a pergunta. */
+    const { linha, auditoria } = montarBancada();
+    await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(linha.grantedSec).toBeGreaterThanOrEqual(CONCEDIDO_SEC - 5);
+    expect(linha.grantedSec).toBeLessThanOrEqual(CONCEDIDO_SEC);
+    expect(linha.lifetimeSec).toBe(PEDIDO_SEC);
+
+    const conectado = auditoria.find((a) => a.action === "signature.connected");
+    expect(conectado?.metadata).toMatchObject({ lifetimeSec: PEDIDO_SEC });
+  });
+
+  it("PSC que devolve janela já vencida grava 0, nunca negativo @spec:AC-2.1.3", async () => {
+    /* Um negativo aqui seria formatado como tempo restante pela interface. */
+    const { linha } = montarBancada({ concedidoSec: -600 });
+    await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(linha.grantedSec).toBe(0);
+  });
+});
+
+describe("uso único: o state e o verifier morrem juntos", () => {
+  it("os dois ficam nulos depois do callback bem-sucedido @spec:AC-2.1.4", async () => {
+    const { linha } = montarBancada();
+    await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(linha.status).toBe("ATIVA");
+    expect(linha.state).toBeNull();
+    expect(linha.codeVerifier).toBeNull();
+  });
+
+  it("o verifier também morre quando o state EXPIRA @spec:AC-2.1.4", async () => {
+    /* Sessão que não completa mais não tem por que guardar segredo na linha.
+       Não está no texto do criterion, mas é a mesma regra — e sem caso, some
+       na próxima refatoração. */
+    const { linha, chamadas } = montarBancada({
+      linha: linhaPadrao({ expiresAt: new Date(Date.now() - 1000) }),
+    });
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.motivo).toBe("state_expirado");
+    expect(linha.status).toBe("EXPIRADA");
+    expect(linha.codeVerifier).toBeNull();
+    expect(chamadas.completeAuth).toBe(0);
+  });
+
+  it("segundo callback com o mesmo state é recusado @spec:AC-2.1.5", async () => {
+    /*
+     * O replay. O primeiro passa; o segundo não acha linha alguma porque o
+     * `state` foi anulado — e quem recusa é a BUSCA, não uma regra escrita no
+     * dublê. Se alguém remover o `state: null` do update, este caso reprova.
+     */
+    const { chamadas } = montarBancada();
+
+    const primeiro = await chamarCallback("state=st_abc&code=cod_1");
+    expect(primeiro.assinatura).toBe("conectada");
+
+    const segundo = await chamarCallback("state=st_abc&code=cod_2");
+    expect(segundo.motivo).toBe("state_invalido");
+    /* E não chamou o provedor de novo: replay não gasta autorização. */
+    expect(chamadas.completeAuth).toBe(1);
+  });
+});

@@ -246,6 +246,8 @@ export default async function RevisaoPage({
               provider={signature.provider}
               expiresAtISO={signature.expiresAtISO}
               hasCrm={signature.hasCrm}
+              pscs={signature.pscs}
+              modoTeste={signature.modoTeste}
             />
           ) : null
         }

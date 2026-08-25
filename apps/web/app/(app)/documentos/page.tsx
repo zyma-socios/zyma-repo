@@ -132,6 +132,10 @@ export default async function DocumentosPage({
     sessionId: doc.draftId ? (sessionByDraft.get(doc.draftId) ?? null) : null,
     // Épico 5 (feature-detect): badge quando a coluna existir e estiver setada.
     signed: !!(doc as { signedPdfKey?: string | null }).signedPdfKey,
+    /* Sprint 2 da SPEC-ICP-CERTILLION: qual adapter assinou, lido da COLUNA.
+       É o que mantém o acervo do beta marcado como teste depois de a
+       Certillion real entrar (AC-2.2.3) — a env muda, a linha não. */
+    signatureAdapter: (doc as { signatureAdapter?: string | null }).signatureAdapter ?? null,
   }));
 
   return (

@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { getDocumentUrl } from "@/lib/actions/documents";
+import { AvisoModoTeste } from "@/components/assinatura/aviso-modo-teste";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { InfoHint } from "@/components/dashboard/info-hint";
 
@@ -46,6 +47,18 @@ export interface DocumentRow {
   sessionId: string | null;
   /** Assinatura ICP (Épico 5) — badge quando true. */
   signed?: boolean;
+  /**
+   * Qual adapter produziu a assinatura, lido da COLUNA `signatureAdapter`.
+   *
+   * 🔴 Do banco, e não da env: um documento assinado pelo mock durante o beta
+   * tem de continuar marcado depois de a Certillion real entrar no ar
+   * (AC-2.2.3). Se este badge lesse `SIGNATURE_ADAPTER`, o acervo inteiro do
+   * beta passaria a parecer válido de um deploy para o outro.
+   *
+   * `null` é documento anterior à migration do sprint 2 — "não sabemos", e
+   * por isso NÃO ganha o aviso: marcar por suposição inverteria o erro.
+   */
+  signatureAdapter?: string | null;
 }
 
 const KIND_BADGE: Record<DocumentKind, "info" | "success" | "warning"> = {
@@ -108,6 +121,24 @@ export function DocumentsList({
     if (!res.ok || !res.data) {
       toast.error(res.ok ? "Falha ao gerar o link." : res.error);
       return;
+    }
+    /*
+     * TERCEIRA superfície do aviso de modo teste (feature 2.2, item 5). O
+     * download é o momento em que o papel sai do sistema — é aqui que o médico
+     * está prestes a entregar ao paciente ou à farmácia, e é o último ponto em
+     * que dá para dizer que aquilo não vale.
+     *
+     * ⚠️ Lê a COLUNA, não a env: o acervo assinado pelo mock durante o beta
+     * continua avisando depois de a Certillion real entrar (AC-2.2.3).
+     * ⚠️ `duration` longo de propósito — é a única superfície das três que
+     * desaparece sozinha, e um aviso jurídico que some em 4 s não avisou.
+     */
+    if (row.signatureAdapter === "mock") {
+      toast.warning("Documento sem validade jurídica", {
+        description:
+          "Foi assinado em modo de teste. Não entregue ao paciente nem à farmácia.",
+        duration: 10_000,
+      });
     }
     window.open(res.data.url, "_blank", "noopener");
   }
@@ -284,6 +315,9 @@ export function DocumentsList({
                   {DOCUMENT_KIND_LABEL[row.kind]}
                 </Badge>
                 {row.signed && <Badge variant="primary">Assinado ICP</Badge>}
+                {row.signed && row.signatureAdapter === "mock" && (
+                  <AvisoModoTeste contexto="linha" />
+                )}
               </div>
 
               <div className="flex items-center gap-1.5">
