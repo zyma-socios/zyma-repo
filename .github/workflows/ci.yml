@@ -106,10 +106,22 @@ jobs:
       # ⚠️ Verde dele continua NÃO sendo prova de ausência de vazamento: ele
       # cobre GRAFIA, não comportamento, e os 5 furos estão declarados no topo
       # do próprio script — inclusive a indireção por função auxiliar.
-      # ⚠️ `bry-signature.ts` está em EXCECOES (B374): o arquivo inteiro sai
-      # pela SPEC-ICP-CERTILLION, e a exceção morre junto com ele.
-      - name: Guards da raiz (spec-tags + provider-error-body)
-        run: node scripts/check-spec-tags.mjs && node scripts/check-provider-error-body.mjs
+      # ✅ 24/08/2026 — o `EXCECOES` do `check-provider-error-body` está VAZIO,
+      # que é o estado saudável: o `bry-signature.ts` (B374) foi REMOVIDO pelo
+      # sprint 1 da SPEC-ICP-CERTILLION, e a exceção morreu junto com o arquivo,
+      # como ela mesma prometia. ⚠️ Isso NÃO quer dizer que a trava melhorou —
+      # os cinco furos dela seguem declarados no topo do script.
+      #
+      # ✅ 24/08/2026 — `check-gate-universal` ENTROU aqui, e a razão é um caso
+      # concreto: o `sincronizar-docs` é gate UNIVERSAL, mas o `evaluator` só
+      # cobra o que está DECLARADO no array `gates` da SPEC. No sprint 1 do ICP
+      # ele não estava declarado, não rodou, e o sprint foi para `done`,
+      # mergeado e EMPURRADO sem ele — quem percebeu foi o dono, não o fluxo.
+      # ⚠️ Ela confere DECLARAÇÃO, não execução, e ignora sprint `done`/
+      # `archived` de propósito (preencher `gates` retroativamente é o que o
+      # AGENTS.md proíbe). Teste dela mesma em `@repo/core`, no job de testes.
+      - name: Guards da raiz (spec-tags + provider-error-body + gate-universal)
+        run: node scripts/check-spec-tags.mjs && node scripts/check-provider-error-body.mjs && node scripts/check-gate-universal.mjs
 
   testes:
     name: Testes (admin, web, core, contracts)

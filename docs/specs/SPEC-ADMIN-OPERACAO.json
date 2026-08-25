@@ -2458,7 +2458,8 @@
         "testar-sistema:features",
         "verificar-seguranca:piso",
         "conserta-design-ruim",
-        "acessibilidade"
+        "acessibilidade",
+        "sincronizar-docs"
       ],
       "gates_razao": "Escrita nova de catálogo comercial (mesma família do PlanPricing) e número que decide dinheiro.",
       "progress": "review",
@@ -2590,7 +2591,8 @@
         "segunda_conferencia": "2026-08-14, depois da rerodada dos gates e dos consertos B292/B294/B296/B298: \"Fiz a conferencia visual e pode seguir\". Cobre a tela dos custos como ela ficou — inclusive o selo 'vigente'/'corrigida' no histórico, que foi o defeito que o dono achou por conta própria e que motivou o B292.",
         "qual_criterio_isso_fecha": "O segundo da lista: 'corrigir a regra de agosto faz as três telas mostrarem o valor CORRIGIDO'. Ele nasceu do B290 — `custoDeConsultaNoPeriodo` usava `take: 1` e o desempate entre correção e corrigida era o que o Postgres devolvesse, porque as duas dividem o mesmo `validFrom` por construção da D70.",
         "por_que_so_o_dono_podia_fechar": "Nenhum agente autentica no painel. A trava automatizada prova a função (`custos-fonte.test.ts`, validada por mutação); só a conferência no navegador prova que a TELA lê dela. Foi a mesma divisão de trabalho que fechou o sprint 9, e é a terceira vez neste épico que o executor humano confirma o que a malha não alcança."
-      }
+      },
+      "⚠️_gate_universal_acrescentado": "`sincronizar-docs` entrou no array em 24/08/2026, pela trava `scripts/check-gate-universal.mjs`. NÃO é preenchimento retroativo: este sprint ainda não fechou (`progress` = `review`), então o gate ainda tem de rodar antes do `done`. O motivo da trava: no sprint 1 da SPEC-ICP-CERTILLION o gate universal não rodou, e o `evaluator` não teve como cobrar porque ele não estava DECLARADO."
     },
     {
       "id": 13,
