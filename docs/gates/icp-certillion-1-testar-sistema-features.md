@@ -142,6 +142,26 @@ afirmação falsa:
 sprint **não fecha** sem uma assinatura real com o print do validador externo.
 O gate cobra a evidência; ele não a produz.
 
+### ⏸️ ADIADOS por decisão do dono em 24/08/2026 (D60)
+
+O dono decidiu adiar os três, e a razão é estrutural, não de prazo: **a Zyma não
+tem certificado ICP e não tem como ter.** O que a Certillion mandou foi
+`CLIENT_ID`/`SECRET`, que autentica o nosso *servidor*; certificado identifica a
+*pessoa* que assina e é emitido por um PSC. A versão de empresa (e-CNPJ) não
+serve — receita médica assinada por CNPJ não é receita.
+
+⛔ **Isto não muda o veredito deste gate, e não pode mudar**: adiado ≠ atendido.
+O `/oauth/signature` continua nunca tendo falado com a API real, que é a mesma
+dívida que a D50 aponta na BRy. O que muda é que a lacuna passou a ter **dono,
+prazo e lugar**: `docs/CHECKLIST-LANCAMENTO.md`, seção **A6**, como bloqueio de
+go-live, a ser executado por um médico do beta.
+
+✅ **E parte do risco caiu enquanto isso**: o modo `--ate-upload` do harness
+exercita `client_token`, `psc-info` e o multipart do upload — os três aceitam o
+token do sistema, e o multipart é o que esta SPEC chama de *"a divergência mais
+provável"*. Não gasta assinatura. Rodar isso antes é o que evita descobrir
+divergência de payload com o médico esperando na frente.
+
 ---
 
 ## Passos 3 e 4 — carga e arquitetura
