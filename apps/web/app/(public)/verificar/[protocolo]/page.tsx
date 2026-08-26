@@ -162,10 +162,14 @@ export default async function VerificarDocumentoPage({
             o h1 e a lista começam em x=16 — 139,4px de desalinhamento. Com
             `self-start` a caixa passa a 76,4px e a tinta a x=22,1. */}
         <ZymaLogo title="Zyma" className="h-7 w-auto self-start text-primary" />
-        {/* Encolheu de `text-h2` para `text-base`: o veredito é que carrega o
-            peso de título agora. O nome da página não é o que o farmacêutico
-            precisa ler primeiro — ele já sabe onde está, veio de um QR. */}
-        <h1 className="text-base font-medium text-text-2">{COPY_VERIFICACAO.titulo}</h1>
+        {/* Encolheu de `text-h2`: o veredito é que carrega o peso de título
+            agora. O nome da página não é o que o farmacêutico precisa ler
+            primeiro — ele já sabe onde está, veio de um QR.
+            ⚠️ `text-body` e NÃO `text-base`: a escala NOMEADA do DS §1.2 é que
+            vale. O docblock do `theme.css` proíbe pelo nome — "nunca mais
+            escolha `text-lg`/`text-sm` para definir um nível de título" —
+            porque foi assim que o app juntou <h2> de 14px antes do Épico 16. */}
+        <h1 className="text-body font-medium text-text-2">{COPY_VERIFICACAO.titulo}</h1>
       </div>
 
       <section aria-labelledby="situacao">
@@ -182,7 +186,26 @@ export default async function VerificarDocumentoPage({
          */}
         <Alert variant={aparencia.variante} role="presentation">
           <Icone strokeWidth={1.5} aria-hidden />
-          <AlertTitle as="h2" id="situacao" className="text-lg font-semibold">
+          {/* `text-h3` (20px/1.3/600) e NÃO `text-lg font-semibold` (18px):
+              mesmo peso, mas o degrau NOMEADO do DS §1.2 — e 2px maiores no
+              elemento que a página inteira existe para entregar. O
+              `theme.css` proíbe `text-lg` para nível de título com todas as
+              letras; este era 1 dos 8 pontos fora da escala em apps/web. */}
+          {/* ⚠️ `break-words` NÃO é enfeite — é o que segura a 1.4.4 (Redimensionar
+              Texto) a 320px. Medido pelo gate `acessibilidade` (2ª rodada), na
+              folha compilada, com o texto a 200% (raiz 32px):
+
+                text-h3 (20px→40px)   h2 scrollWidth 264 > clientWidth 190
+                                      → a PÁGINA ganha rolagem horizontal (329 > 320)
+                text-lg (18px→36px)   243 > 190, mas a página NÃO rola
+                com `break-words`     190 = 190, rolagem some, texto intacto
+
+              A causa é "ICP-Brasil": token sem ponto de quebra, mais largo que a
+              coluna que sobra depois do `pl-7` do ícone. Subir o título para o
+              degrau nomeado do DS foi o certo — só descobriu a borda. Quem
+              devolver o título para `text-lg` pode tirar esta classe; quem
+              subir mais precisa dela ainda mais. */}
+          <AlertTitle as="h2" id="situacao" className="text-h3 break-words">
             {texto.selo}
           </AlertTitle>
           <AlertDescription className="text-text">{texto.descricao}</AlertDescription>

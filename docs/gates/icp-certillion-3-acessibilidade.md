@@ -682,3 +682,557 @@ antes da última medição"*):
 verde/vermelho dela. O gate do sprint 2 registrou que a suíte do `apps/web` é não
 determinística; quem for fechar o sprint lê aquele relatório e o
 `testar-sistema:features` deste.
+
+---
+---
+
+# 2ª RODADA — reteste após a troca de `Badge` por `Alert`
+
+> Rodado em **26/08/2026, das 18:14 às 18:33 (-03)**, modo **full**, branch
+> `dev`. Executado pelo `design-review`. Norma: **ISO-A11Y v1.0**.
+>
+> ✅ **Agora o veredito ANCORA EM COMMIT.** A 1ª rodada não podia; esta pode.
+>
+> | | |
+> |---|---|
+> | commit base | **`c47214a`** (`feat(icp): o farmaceutico confere a receita sem ter conta -- sprint 3`) |
+> | árvore no início | limpa (`git status` vazio) |
+> | árvore no fim | **1 arquivo modificado por mim** + 1 não-rastreado do outro gate |
+
+## O que mudou desde a 1ª rodada — conferido por hash, não por relato
+
+| arquivo | md5 na 1ª rodada | md5 AGORA | mudou? |
+|---|---|---|---|
+| `verificar/[protocolo]/page.tsx` | `e756160…` | `081bafc…` | **sim, 3×** (ver abaixo) |
+| `verificar/not-found.tsx` | `d1a202b…` | `d1a202b…` | **não** — meu conserto A1 intacto |
+| `(public)/error.tsx` | `d008ca4…` | `d008ca4…` | **não** — meu conserto A1 intacto |
+| `packages/contracts/src/signature.ts` | — | `3c6066e…` | sim (copy do `semAssinatura`) |
+| `packages/ui/src/alert.tsx` | — | `b4e7381…` | não tocado por ninguém |
+
+⚠️ **Os dois arquivos que eu consertei na 1ª rodada estão byte a byte iguais.**
+Os `<title>` do 404 e do erro e o `<header>`→`<div>` **não foram desfeitos** —
+e os três títulos foram remedidos no navegador, em carga limpa (seção final).
+
+## 🔴 O OUTRO GATE REESCREVEU A PÁGINA DE NOVO, NO MEIO DESTA MEDIÇÃO
+
+Segunda vez, mesmo mecanismo da 1ª rodada. Registro a linha do tempo porque ela
+muda o que os números significam:
+
+| hora | o que aconteceu |
+|---|---|
+| 18:14 | md5 inicial · `page.tsx` = `36cc3c4…` (= o commit `c47214a`) |
+| 18:15–18:25 | bancada, autoteste de cor, axe, accname, contraste, teclado |
+| **18:26** | **`page.tsx` = `9a0c6e5…`** — o `conserta-design-ruim` escreveu por baixo |
+| 18:26 | **li o `git diff` antes de continuar** e reclassifiquei o que precisava ser refeito |
+| 18:27–18:29 | remedi tudo que depende de tamanho de fonte · achei o **B-A11Y-1** |
+| 18:29 | meu conserto, aplicado **por cima** do deles |
+| 18:30–18:32 | **varredura final inteira**, 5 estados × 2 temas |
+
+**O que eles mudaram** (`git diff`, não leitura de olho):
+
+```diff
+- <h1 className="text-base font-medium text-text-2">
++ <h1 className="text-body font-medium text-text-2">
+
+- <AlertTitle as="h2" id="situacao" className="text-lg font-semibold">
++ <AlertTitle as="h2" id="situacao" className="text-h3">
+```
+
+Nenhum ARIA, nenhum papel, nenhum ícone, nenhuma cor. **Mas mudou TAMANHO DE
+FONTE** — 18px → 20px no veredito —, e tamanho de fonte move duas coisas que são
+minhas: o piso de contraste (a regra de "texto grande") e o refluxo a 200%. Por
+isso **refiz** as duas famílias de medição sobre a versão nova. E foi refazendo
+que apareceu o único achado novo desta rodada.
+
+⛔ **Não desfiz nada deles.** A subida para `text-h3` é a escala nomeada do DS e
+está certa; o que eu fiz foi segurar a borda que ela descobriu.
+
+## Veredito
+
+# 🟢 PASSA
+
+Contra o commit **`c47214a`** mais **1 linha minha** e 2 do outro gate.
+
+- 🟡 **1 NOVO, corrigido** — **B-A11Y-1**: a 320px com texto a 200%, o veredito
+  estourava a caixa e **a página inteira ganhava rolagem horizontal**. Causado
+  pela subida 18px→20px feita 20 minutos antes. Corrigido com `break-words`.
+- 🟢 **As 4 perguntas do prompt: respondidas, todas com medição.** `role="presentation"`
+  está **certo** e **não** custou o nome da região · o ícone `aria-hidden` está
+  **certo** · a hierarquia h1→h2→h2 **continua válida** · os três estados do
+  `Alert` **passam** nos dois temas.
+- ✅ **Os 2 consertos da 1ª rodada continuam de pé** (md5 idêntico + remedidos).
+- 🟡 **A3 segue aberta e sem mudança**, reproduzida hoje. Dono: `frontend-developer`.
+- 🔵 **A4, A5, A7 seguem abertas** · **A6 caducou** (o Badge não existe mais).
+
+**T-A11Y-01…05 (ISO-A11Y v1.0)**: 01 ✅ · 02 ✅ · 03 ✅ · 04 n/a (sem componente
+interativo na superfície; o único botão é o da tela de erro, e é a A3) · 05 ✅
+com a ressalva de sempre (não consigo LIGAR a preferência).
+
+---
+
+## ☠️ DUAS ARMADILHAS DE MEDIÇÃO EM QUE EU CAÍ E CONSERTEI — leia antes dos números
+
+Isto vem antes dos resultados porque, sem isto, dois números deste relatório
+teriam saído errados e **com cara de certos**.
+
+### 1. A aba de fundo tem viewport 0×0 — e o axe fica CEGO sem avisar
+
+Rodei a primeira leva de axe numa aba de fundo. Resultado:
+
+```
+color-contrast -> 14 nodes INCOMPLETE, 0 passes
+   "h1 :: Unable to determine contrast ratio"
+   "#situacao :: background color could not be determined…"
+```
+
+Ia escrever que a marcação nova cegou o axe. **Antes disso, medi o viewport:**
+
+```
+innerWidth = 0 · innerHeight = 0 · elementsFromPoint(x,y) = []
+```
+
+A aba de fundo **não tem viewport de layout**. Com 0×0 o axe não resolve
+sobreposição nem fundo, e devolve `incomplete` para **todo texto da página** —
+sem uma linha de erro.
+
+**Controle que fecha a questão**: rodei o mesmo axe no **404**, que é
+`d1a202b…`, **byte a byte o mesmo arquivo da 1ª rodada**. Ele também deu
+`passes: 0`. Um arquivo que não mudou não pode ter regredido → a culpa é do
+ambiente. Depois forcei `1280×900` e o mesmo 404 devolveu **3 passes, 1
+incomplete, 0 violações** — exatamente o que a 1ª rodada tinha registrado.
+
+| configuração | axe `color-contrast` |
+|---|---|
+| aba de fundo, viewport 0×0 | 0 passes · **14 incomplete** ← **inútil** |
+| viewport 1280×900 | **3 passes · 1 incomplete · 0 violações** ← vale |
+
+⚠️ **Regra que fica**: neste ambiente, **axe sem viewport explícito é lixo
+silencioso**. Todo número de axe deste relatório foi tirado com viewport fixado.
+E a medição de contraste da minha bancada deu **exatamente o mesmo valor nas
+duas configurações** — porque ela lê `getComputedStyle` + canvas, que não
+dependem de layout. É por isso que ela é a fonte do contraste, e o axe é
+corroboração.
+
+### 2. O canvas pode não parsear a cor — e `fillStyle` falha em SILÊNCIO
+
+O prompt avisou: *"eu errei isso hoje, calculei luminância sobre a string
+`oklab(...)`"*. A bancada não faz conta sobre string: ela **pinta a pilha de
+cores num canvas 1×1 e lê os bytes sRGB**. Mas `fillStyle = <inválido>` é um
+**no-op** — sobra a cor anterior e sai um número plausível e errado.
+
+Por isso cada pintura tem uma **sentinela**: escreve `#123456`, escreve a cor
+real, e se `fillStyle` ainda for `#123456`, **devolve erro em vez de número**.
+E o autoteste roda antes de tudo:
+
+```
+#ff0000                                  => 255,0,0     ✅
+color-mix(in srgb,#fff 50%,#000)         => 128,128,128 ✅
+oklab(0.5 0 0)                           => 99,99,99    ✅
+oklch(0.7 0.15 145)                      => 91,182,97   ✅
+color(srgb 1 0 0)                        => 255,0,0     ✅
+10% vermelho sobre branco                => 248,232,232 ✅ (confere: 255×.9+186×.1 = 248,1)
+"nao-e-cor-nenhuma-xyz"                  => ERRO        ✅ ← o controle que importa
+```
+
+**Os 7 passam, incluindo o que EXIGE falhar.** Sem o último, os outros seis não
+provariam nada.
+
+---
+
+## As 4 perguntas do prompt
+
+### 1. `role="presentation"` custou o nome acessível da região? **NÃO.**
+
+☠️ **A primeira ferramenta que usei mentiu, e eu quase reportei a mentira.** O
+leitor de árvore da ferramenta devolveu:
+
+```
+region [ref_5]          ← SEM nome
+ presentation [ref_6]
+  heading "Sem validade jurídica"
+```
+
+Parecia que a região tinha perdido o nome. **Antes de escrever isso, injetei um
+controle de 4 seções** e mandei ler de novo:
+
+| controle | o que o leitor de árvore mostrou |
+|---|---|
+| `<section aria-labelledby=…>` com alvo existente | `region` **sem nome** |
+| `<section aria-label="CTRL ARIALABEL">` | `region "CTRL ARIALABEL"` |
+| `<section>` **sem nome nenhum** | `region` ← **e isto não devia ser `region`** |
+| `<section aria-labelledby="quebrado">` | `region` |
+
+**Duas conclusões**: aquele leitor **não resolve `aria-labelledby`**, e chama
+`<section>` de `region` **mesmo sem nome** — então "apareceu como region" não
+prova nada e "não mostrou nome" também não. Ferramenta descartada para esta
+pergunta.
+
+**Medido de novo com uma implementação real de accname** (`axe.commons.text.accessibleTextVirtual`
++ `axe.commons.aria.getRole`, axe 4.12.1), **com os mesmos controles junto**:
+
+| elemento | papel | nome acessível |
+|---|---|---|
+| `section[aria-labelledby="situacao"]` | **`region`** | **"Assinatura ICP-Brasil"** ✅ |
+| `section[aria-labelledby="identificacao"]` | **`region`** | "Identificação do documento" ✅ |
+| `div role="presentation"` | **`presentation`** | (papel aplicado, não ignorado) ✅ |
+| `h2#situacao` | **`heading`** | "Assinatura ICP-Brasil" ✅ |
+| **CONTROLE** `<section>` sem nome | **`null`** | ← **sabe dar negativo** |
+| **CONTROLE** `aria-labelledby` quebrado | **`null`** | ← **sabe dar negativo** |
+
+Os dois controles voltam **sem papel de região**, que é a regra certa do HTML-AAM
+(`<section>` só vira `region` com nome acessível). **A medição discrimina** — não
+é um carimbo que diz "sim" para tudo.
+
+**Então a escolha está certa, e por três razões medidas:**
+
+1. **O nome da região sobreviveu** — e ficou *melhor*: antes era "Situação da
+   assinatura" (um rótulo genérico), agora é **o próprio veredito**. Quem navega
+   por marcos ouve "Assinatura ICP-Brasil, região" em vez de um título de seção.
+2. **`role="presentation"` não vaza para os filhos.** A regra de *children
+   presentational* vale para papéis como `button`/`img` — **não** para
+   `presentation` num `<div>`. O `h2` continua `heading`, a descrição continua
+   exposta. Medido acima.
+3. **O papel não foi ignorado.** O navegador descarta `presentation` quando o
+   elemento é focável ou tem atributo ARIA global; este `<div>` **não é nenhum
+   dos dois** (medido: sem `tabindex`, sem `aria-*`). E o axe com
+   **best-practice ligado** não acusou `presentation-role-conflict` em nenhuma
+   das 10 passadas.
+
+⚠️ **E o raciocínio do comentário está certo**: `role="alert"` é região viva
+assertiva. Esta página é `force-dynamic` e chega por navegação inteira — o
+veredito vem **no primeiro byte**, e conteúdo presente na carga **não é
+reanunciado** por NVDA/JAWS/VoiceOver. Manter `alert` seria uma promessa que o
+mecanismo não cumpre, exatamente o defeito que o sprint 2 resolveu tirando a
+promessa. **É a mesma decisão, tomada antes do defeito nascer.**
+
+⚠️ **Uma ressalva pequena, 🔵**: região e título têm agora **o mesmo texto**, então
+quem entra na região ouve "Assinatura ICP-Brasil" duas vezes (uma como marco, uma
+como título). É o padrão consagrado de `section` rotulada pelo próprio heading, e
+o custo é uma repetição curta. **Não recomendo mexer.**
+
+### 2. O ícone: `aria-hidden` está certo? **SIM.**
+
+Medido no DOM servido: `<svg class="lucide lucide-shield-off" aria-hidden="true">`
+— o `aria-hidden` do JSX vira `"true"` de verdade, nos três ícones.
+
+**Está certo porque a informação não depende dele.** WCAG **1.4.1 (Uso de Cor)**
+e **1.1.1**: o estado chega por **texto**, em dois lugares independentes:
+
+1. o `AlertTitle`, que é `<h2>` — *"Sem validade jurídica"*;
+2. a `AlertDescription`, logo abaixo, com a **instrução de conduta** junto.
+
+O ícone é o **terceiro** canal, redundante com os dois primeiros. Dar-lhe texto
+alternativo faria o leitor anunciar o estado **três vezes** na mesma caixa.
+
+⚠️ **O estado 🔴 não precisa de tratamento especial**, e isso é medição, não
+opinião: a frase do `semValidade` já é a mais explícita das três — diz o estado
+*e* manda não aceitar. Um `aria-label` no ícone não acrescentaria informação, só
+duplicaria.
+
+⚠️ **Se um dia o texto sair da caixa e sobrar só o ícone, isto vira 🔴 na hora.**
+Fica registrado como a condição que sustenta o `aria-hidden`.
+
+**Contraste do ícone contra o fundo do Alert** (não é exigido para ícone
+decorativo — medi mesmo assim, porque ele é o que o olho pega primeiro):
+
+| estado | claro | escuro | piso 1.4.11 |
+|---|---|---|---|
+| `success` (ShieldCheck) | **5,69** | **6,82** | 3 ✅ |
+| `destructive` (ShieldOff) | **5,16** | **9,52** | 3 ✅ |
+| `default` (FileText) | **15,49** | **12,13** | 3 ✅ |
+
+### 3. Hierarquia de títulos: o `h1` menor que o `h2` é problema? **Não semântico. É escolha de design, e é defensável.**
+
+Medido nos três estados, nos dois temas:
+
+```
+H1  16px / 500  VISÍVEL   "Verificação de documento"
+H2  20px / 600  VISÍVEL   "<o veredito>"              ← AlertTitle
+H2  16px / 400  sr-only   "Identificação do documento"
+```
+
+- **Ordem `h1 → h2 → h2`, sem salto de nível.** `heading-order` ✅ e
+  `page-has-heading-one` ✅ nas 10 passadas do axe.
+- **WCAG 1.3.1 fala de estrutura PROGRAMÁTICA**, e ela está correta: o `h1` é o
+  `h1`, os `h2` são `h2`. **A WCAG não exige que o tamanho visual siga o nível.**
+  Não há critério AA violado — nem AAA.
+- **E a intenção é boa**: o farmacêutico chegou por QR, já sabe onde está. O que
+  ele precisa ler primeiro é o **veredito**, não o nome da tela. Dar o peso
+  visual ao veredito e rebaixar o nome da página é a hierarquia da *informação*,
+  não a da marcação — e as duas não precisam coincidir.
+- **O `h2` sr-only da identificação continua ganhando o seu lugar**: sem ele a
+  segunda `<section>` perde o papel de `region` (medido pelos controles acima).
+
+⚠️ **O que eu conferiria com um humano**: com o `h1` a 16px/500 e cor `text-2`,
+ele parece um rótulo, não um título. Ninguém perde informação — mas quem varre a
+tela com a vista pode não registrar que aquilo é o título. É 🔵 e é do gate de
+design, que foi quem escolheu a escala.
+
+### 4. Contraste dos três estados do `Alert`, com conversão de espaço de cor
+
+**Método**: pilha de fundos real (raiz → … → elemento) pintada num canvas e lida
+em bytes sRGB — resolve `color-mix`, `oklab`, `oklch` e alfa **sem eu fazer conta
+sobre string**. Autoteste de 7 casos acima, incluindo o que exige erro.
+Transições mortas antes de ler; `getAnimations()` = **0** em todas as leituras.
+
+⚠️ **Piso 4,5 e não 3 no veredito.** O `AlertTitle` é **20px/600** — não é "texto
+grande" pela WCAG, que exige **≥24px**, *ou* ≥18,66px **com peso ≥700**. 600 não
+é 700 e 20 não é 24. **Foi por 2 pontos de peso e 4px que ele não virou texto
+grande** — e é a diferença entre um piso de 3 e um de 4,5. Passa nos dois, mas o
+número que vale é 4,5.
+
+**Os três estados, veredito (`AlertTitle`) e descrição:**
+
+| variante | estado | título claro | título escuro | descrição clara | descrição escura | piso |
+|---|---|---|---|---|---|---|
+| `success` | Assinatura ICP-Brasil | **5,69** | **6,82** | 14,41 | 9,11 | 4,5 |
+| `destructive` | Sem validade jurídica | **5,16** | **9,52** | 13,63 | 13,03 | 4,5 |
+| `default` | Sem assinatura digital | **15,49** | **12,13** | 15,49 | 12,13 | 4,5 |
+
+**Zero reprovação.** Pior caso: `destructive` no claro, **5,16:1** — 15% acima do
+piso. ⚠️ É também o menor colchão da tela; quem escurecer o fundo do `danger/10`
+ou clarear o `--danger` derruba primeiro este número.
+
+**O resto da superfície, nos dois temas** (todos os 5 estados):
+
+| alvo | px/peso | claro | escuro | piso |
+|---|---|---|---|---|
+| `h1` (`text-body`) | 16/500 | 8,88 | 11,26 | 4,5 ✅ |
+| `dt` (rótulo) | 14/400 | 8,88 | 11,26 | 4,5 ✅ |
+| `dd` (valor) | 16/500 | 16,22 | 15,44 | 4,5 ✅ |
+| CRM inline | 16/500 | 8,88 | 11,26 | 4,5 ✅ |
+| nota de rodapé | 14/400 | 8,88 | 11,26 | 4,5 ✅ |
+| rótulo "Tentar novamente" | 16 | 6,74 | 7,93 | 4,5 ✅ |
+| `<text>` do logo (SVG) | 56/700 | 6,41 | 11,56 | 3 ✅ |
+
+**Menor fonte da superfície: 14px** — subiu, porque o selo de 12px do `Badge`
+deixou de existir. ✅
+
+**Não-textual, medido e NÃO reprovado — com a razão:**
+
+| alvo | claro | escuro | |
+|---|---|---|---|
+| borda do `Alert` vs página | 1,12–2,07 | 1,48–2,67 | **não é 1.4.11** |
+| fundo do `Alert` vs página | 1,05–1,19 | 1,19–1,70 | **não é 1.4.11** |
+
+⚠️ **Por que não reprovo isso, dito com todas as letras**: a 1.4.11 cobre
+*"informação visual necessária para identificar componentes de interface e seus
+estados"*. O `Alert` **não é componente de interface** — não é focável, não é
+operável, não tem estado. E a informação que ele carrega **não depende da borda
+nem do fundo**: está no texto, medido acima. A borda é acabamento. Reprovar aqui
+seria aplicar um critério a um objeto que ele não cobre — o erro que eu mais
+cometo.
+🔵 **Mas o número interessa ao gate de design** (o B53 fixou 1,28 como piso de
+separação da pílula, e três destas leituras estão abaixo). **Cruzado com
+`icp-certillion-3-conserta-design-ruim.md`. Dono: `design`.**
+
+---
+
+## 🟡 B-A11Y-1 — a 320px com texto a 200%, a PÁGINA ganhava rolagem horizontal · CORRIGIDO
+
+**WCAG 1.4.4 (Redimensionar Texto, AA).** **Onde**: o `AlertTitle`.
+**Nascido hoje às 18:26**, na mudança `text-lg` → `text-h3`.
+
+**Medido**, viewport 320px, raiz 16px → 32px (texto a 200%):
+
+| estado | `scrollWidth` da página | `clientWidth` | rolagem horizontal? |
+|---|---|---|---|
+| `valido` ("Assinatura ICP-Brasil") | **329** | 320 | **SIM** 🔴 |
+| `semassinatura` ("Sem assinatura digital") | **323** | 320 | **SIM** 🔴 |
+| `semvalidade` ("Sem validade jurídica") | 320 | 320 | não |
+
+**A causa, isolada por medição** — congelei tudo e variei **só** o tamanho do `h2`:
+
+| tamanho do `h2` | `h2` scroll/client | a página rola? |
+|---|---|---|
+| **`text-h3` (20px → 40px)** | 264 / 190 | **SIM** (329 > 320) |
+| `text-lg` (18px → 36px) | 243 / 190 | não |
+| `text-base` (16px → 32px) | 222 / 190 | não |
+
+**É o degrau de 18→20px que atravessa a fronteira.** O token que estoura é
+**"ICP-Brasil"** — sem ponto de quebra natural, mais largo que a coluna que sobra
+depois do `pl-7` que o ícone reserva.
+
+**Por que é 🟡 e não 🔴.** Fui checar antes de carimbar, e nas condições de teste
+que cada critério define, **os dois passam**:
+
+| critério | condição do próprio critério | resultado |
+|---|---|---|
+| **1.4.10 Reflow** | largura equivalente a 320px, texto normal | **passa** (320 = 320, nos 3 estados) |
+| **1.4.4 Resize Text** | texto a 200%, sem perda de conteúdo | **passa** — nada é cortado |
+
+A 375px + 200% o texto **transborda a própria caixa mas continua dentro do
+Alert** (glifos até x=329, Alert até x=343) e **não sai da tela** — medido com
+`Range.getClientRects()`, não com a caixa do bloco. `overflow` é `visible`: nada
+é clipado.
+
+**Então por que corrigi?** Porque **320px + texto a 200% é a combinação real de
+quem tem baixa visão num telefone pequeno** — e nessa combinação a página passa a
+rolar de lado. Nenhum SC exige as duas juntas; a pessoa não sabe disso.
+
+**Correção aplicada — uma classe, zero comportamento, zero mudança de cor:**
+
+```diff
+- <AlertTitle as="h2" id="situacao" className="text-h3">
++ <AlertTitle as="h2" id="situacao" className="text-h3 break-words">
+```
+
+**Medido depois, nos três estados a 320px + 200%:**
+
+| estado | scrollW / clientW | rolagem horizontal | perda de conteúdo |
+|---|---|---|---|
+| `valido` | **320 / 320** | **não** ✅ | nenhuma |
+| `semvalidade` | **320 / 320** | **não** ✅ | nenhuma |
+| `semassinatura` | **320 / 320** | **não** ✅ | nenhuma |
+
+`h2.scrollWidth` caiu de **264 → 190**, igual ao `clientWidth`, com o texto
+**intacto** (`"Assinatura ICP-Brasil"`).
+
+⛔ **NÃO desfiz o `text-h3`.** A escala nomeada do DS é a decisão certa e é deles;
+o que faltava era a classe que segura a borda que ela descobriu. O comentário no
+código traz a tabela das três medições, para que a próxima pessoa saiba que
+`break-words` ali **não é enfeite**.
+
+🔵 **O que sobra e não corrigi**: a `AlertDescription` também transborda a própria
+caixa a 320px+200% (sw 206–218 vs cw 190). **Não** causa rolagem de página
+(medido depois do conserto: 320 = 320) e **não** perde conteúdo — fica dentro do
+Alert. Não apliquei `break-words` nela porque não há defeito medido, e eu não
+mexo no que não medi. **Dono: `design` / `frontend-developer`.**
+
+---
+
+## 🟡 A3 — "Tentar novamente" perde o foco · SEGUE ABERTA, sem mudança
+
+Reproduzida hoje, com a falha ainda de pé:
+
+| momento | `document.activeElement` | `<h1>` |
+|---|---|---|
+| antes do clique | `BUTTON:Tentar novamente` | Não foi possível carregar… |
+| **depois do `reset()`** | **`BODY`** | Não foi possível carregar… |
+
+Regiões vivas na página depois do `reset()`: **só o `aria-live="polite"` do
+toaster do layout raiz**, que não anuncia nada aqui. Confirma os dois sintomas da
+1ª rodada: **sem devolução de foco** e **sem anúncio**. Dono: `frontend-developer`.
+
+⚠️ **Uma correção ao meu próprio número da 1ª rodada**: eu disse "**um** focável"
+na tela de erro. O seletor amplo acha **dois** — o botão e a `<section>` do
+toaster. Mas o toaster é **`tabindex="-1"`** (medido), então **não entra na ordem
+de tabulação**. A ordem de tabulação real tem **um** elemento. O número da 1ª
+rodada estava certo; o caminho até ele é que estava frouxo.
+
+**Alvo de toque do botão: 180×44** — acima dos 24×24 da 2.5.8 (AA) ✅
+
+---
+
+## O estado dos achados da 1ª rodada
+
+| # | o que era | hoje |
+|---|---|---|
+| 🔴 **A1** | títulos de marketing no 404 e no erro | **CORRIGIDO E INTACTO** — md5 igual, títulos remedidos ✅ |
+| 🟡 **A2** | `<header>` = `banner` aninhado | **CORRIGIDO E INTACTO** — `banner` ausente da árvore ✅ |
+| 🟡 **A3** | foco vai para `BODY` no `reset()` | **ABERTA**, reproduzida · `frontend-developer` |
+| 🔵 **A4** | `digest` lido como número de 10 dígitos | **ABERTA** · `frontend-developer` |
+| 🔵 **A5** | `—` sozinho no `dd` do médico | **ABERTA** — medido hoje: `<dd class="font-medium">—</dd>` · `frontend-developer` |
+| 🔵 **A6** | Badge sem ícone | **CADUCOU** — não há mais Badge, e o `Alert` **tem** ícone. Foi atendido |
+| 🔵 **A7** | "MODO DE TESTE" em caixa alta | **ABERTA** — a copy do `semValidade` não mudou · dono do produto |
+
+⚠️ **A copy que mudou foi a do `semAssinatura`**, e ela **melhorou para
+acessibilidade cognitiva**: antes descrevia o estado, agora diz o que fazer
+("*se estiver assinado à mão, confira a assinatura no documento em mãos*").
+Ausência de orientação num balcão de farmácia lê-se como suspeita. **Sem achado.**
+Ela **não** tem caixa alta — o A7 continua valendo só para o `semValidade`.
+
+---
+
+## Varredura FINAL — 18:30 às 18:32, depois do meu conserto
+
+**axe-core 4.12.1**, Chrome real, viewport **1280×900 fixado**,
+`wcag2a+2aa+21a+21aa+22aa` **+ best-practice**:
+
+| estado | tema claro | tema escuro | regras aprovadas |
+|---|---|---|---|
+| sucesso (`valido`) | **0 violações** | **0 violações** | 32 |
+| sem validade (mock) | **0 violações** | **0 violações** | 32 |
+| sem assinatura | **0 violações** | **0 violações** | 32 |
+| **404** | **0 violações** | **0 violações** | 30 |
+| **erro** (`error.tsx`) | **0 violações** | **0 violações** | 32 |
+
+Único `incomplete`, em todas as 10: `color-contrast` sobre o `<text>` do logo
+(axe não decide dentro de SVG). Resolvido à mão: **6,41** claro / **11,56**
+escuro, piso 3. ✅
+
+⚠️ **E zero violação continua NÃO sendo o veredito.** O único achado desta rodada
+(**B-A11Y-1**) passou **limpo** pelo axe nas 10 passadas — o axe não tem regra
+para refluxo. Foi achado à mão, medindo.
+
+**Conferências, medição por ÚLTIMO:**
+
+| conferência | resultado |
+|---|---|
+| `tsc --noEmit` em `apps/web` | **exit 0** |
+| `eslint --max-warnings 0` nos 3 arquivos | **exit 0** |
+| axe, 5 estados × 2 temas | **0 violações** |
+| títulos das 3 telas, carga limpa | os 3 corretos ✅ |
+| nome acessível das 2 `region` | ambos resolvem, **com controles negativos** ✅ |
+| `banner` na árvore | **ausente** ✅ |
+| 320 / 375, raiz 16px e 32px | **zero rolagem horizontal**, zero perda ✅ |
+| animações vivas / transições em `main` | **0 / 0** ✅ |
+| console em aba virgem | só ruído pré-existente (CSP + DevTools), **zero aviso de hidratação** |
+| sondas do banco | **4 → 0**, com controle que exige conteúdo |
+| rota temporária e bancadas | apagadas — **404 nas 7 URLs** |
+
+**Limpeza, com o controle que este projeto exige** — ☠️ *e ele PEGOU um falso
+zero na primeira tentativa*: meu script usou `$queryRaw`, que roda **sem o GUC de
+tenant**; a RLS devolveu zero linhas e ele concluiu "não há nada" sobre uma tabela
+com 4 sondas. Reescrito para varrer **por tenant**:
+
+```
+antes  : 4
+depois : 0 <- esperado 0
+com 1  : 1 <- esperado 1 (PROVA que o contador discrimina)
+final  : 0 <- esperado 0
+OK: LIMPEZA CONFIRMADA (o zero nao e artefato de RLS)
+```
+
+E pela ponta de fora, que é o que o farmacêutico veria — as 4 sondas, a rota de
+exceção e as 2 bancadas: **404 em todas as 7**.
+`find` por `sonda-a11y`: só cache do `.next/dev`, ignorado pelo git.
+
+---
+
+## O que este gate NÃO conseguiu provar (inalterado desde a 1ª rodada)
+
+| ⛔ | o que sei | o que não sei |
+|---|---|---|
+| **Leitor de tela real** | papéis, nomes acessíveis e ordem do DOM, medidos | como NVDA/JAWS **soam** — vale sobretudo para A4 e A7 |
+| **`Tab` nativo** | a regra do anel existe na folha compilada e compõe 4,14 / 3,79 (piso 3) | se o anel **aparece** com `Tab` de verdade — `botão.matches(':focus')` é `false` mesmo com `activeElement` correto: o documento não tem foco do SO |
+| **`prefers-reduced-motion` ligado** | `matchMedia` reporta `no-preference` e não emula · **0 animações e 0 transições declaradas** em `main`, nas 10 passadas | como fica com a preferência ativa — mas **não há o que reduzir** |
+| **Celular real** | 320/375 emulados, sem rolagem | leitura do QR em aparelho (gap **G4**) |
+
+⚠️ **Observação fora do meu gate, registrada porque apareceu no console de toda
+página**: a CSP declara `https://*.s3.*.amazonaws.com` em `img-src`, `media-src`,
+`connect-src` e `frame-src`, e o Chrome **descarta as quatro** como fonte
+inválida (curinga no meio do host não é permitido). Pré-existente, sem relação
+com o sprint 3. **Dono: `security-auditor` / `infra-developer`.**
+
+## O que foi corrigido nesta 2ª rodada
+
+| arquivo | mudança | achado |
+|---|---|---|
+| `verificar/[protocolo]/page.tsx` | `className="text-h3"` → `"text-h3 break-words"` no `AlertTitle` (+ comentário com as 3 medições) | 🟡 B-A11Y-1 |
+
+**Zero mudança de comportamento**, zero de lógica, zero de cor, zero de token.
+A única classe adicionada só age quando uma palavra não cabe.
+
+**md5 no FIM (18:32)** — para a próxima sessão saber se mediu o mesmo objeto:
+
+| arquivo | md5 |
+|---|---|
+| `verificar/[protocolo]/page.tsx` | `081bafc198f4f028336e35b175c39247` |
+| `verificar/not-found.tsx` | `d1a202bbb19a333b5c969cfc6cfe3662` |
+| `(public)/error.tsx` | `d008ca48e0b4fa1f86e0b0298fc4fb5c` |
+| `packages/contracts/src/signature.ts` | `3c6066eb2376b269353055f77fa86bca` |
+| `packages/ui/src/alert.tsx` | `b4e73816b1da8b9cc1f22635b960c4a7` |
+
+⚠️ **Este gate não rodou a suíte de testes** e não diz nada sobre verde/vermelho
+dela. Vale o registro da 1ª rodada: a suíte do `apps/web` é não determinística.

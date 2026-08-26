@@ -522,3 +522,496 @@ ausência de `Card`/`surface` que a tela-espelho usa (R1), e o logo sem
 | 🔵 R6 copy do selo ✅ | `design` / copy | não |
 | 🟡 logo desalinhado | **corrigido por mim** | — |
 | ⚪ R5 `<title>` do 404/erro | **corrigido pelo gate `acessibilidade`** | — |
+
+
+---
+---
+
+# 2ª RODADA — reteste contra o commit `c47214a`
+
+> Rodada em **26/08/2026, 18:12–18:35**, pelo agente `design-review`.
+> Branch `dev`. **Ancorada em `c47214a`** (*"o farmaceutico confere a receita
+> sem ter conta -- sprint 3"*), com a árvore limpa no início.
+>
+> ✅ **A fraqueza de prova da 1ª rodada acabou.** Aquele relatório abriu dizendo
+> "NÃO HÁ COMMIT PARA AVALIAR" e valia contra uma árvore de trabalho que
+> qualquer edição invalidava. Agora existe sha, o trabalho está dentro dele, e
+> este veredito ancora nele mais **uma** mudança minha, listada em "O que foi
+> corrigido".
+>
+> ⚠️ **O gate `acessibilidade` retestava em paralelo, de novo.** Os
+> `sonda-a11y-r2-*` (rota `verificar/sonda-a11y-r2-boom/`, dois `.js` em
+> `public/brand/`, um script em `packages/db/scripts/`) são dele. **Não toquei
+> em nenhum.** Conferi `git status` e os mtimes no início (18:12) e no fim
+> (18:31): `error.tsx` (17:53), `not-found.tsx` (17:53) e `signature.ts`
+> (18:05) **não mudaram durante a minha janela** — o único arquivo rastreado
+> modificado no fim é o meu.
+>
+> Prefixo próprio nesta rodada: `sonda-design-icp3r2`.
+
+## Veredito
+
+🟢 **APROVA — os dois 🔴 fecharam, e fecharam por medição, não por troca de
+componente.**
+
+- 🔴 **2 → 0.** A hierarquia inverteu de verdade (números abaixo), e a copy do
+  estado ⚪ passou a orientar.
+- 🟡 **1 corrigido nesta rodada** — a escala tipográfica do veredito estava fora
+  do design system, no elemento mais importante da tela.
+- 🟡 **3 reportados, com dono** — o piso de contraste no tema claro (que **não**
+  fechou e agora tem diagnóstico confirmado), o ícone abaixo do piso do DS §1.7,
+  e o `CRM` duplicado.
+- ⚪ **1 achado que a 1ª rodada dava por resolvido e está PARCIAL** — o
+  `<title>` do 404 e do erro só existe **depois da hidratação**; o HTML servido
+  ainda carrega a frase de marketing. Medido com `curl`, sem JS.
+- 🔵 **3** — dois reenquadrados, um fechado por decisão (D67).
+
+**Por que 🟢 e não 🟡 com ressalva.** A pergunta que reprovou na 1ª rodada era
+se o estado 🔴 é inequívoco a um metro ou "só mais um selo". A resposta medida
+mudou de lado: o veredito saiu de **12px/600 numa caixa de 343×20px** para
+**20px/600 numa caixa de 343×147px com borda** — e é agora **a maior tipografia
+da página** (medido: maior fonte HTML = 20px, e é o `h2` do veredito). O que
+sobrou são 🟡 de superfície e de componente compartilhado, nenhum deles capaz de
+fazer o farmacêutico ler o veredito errado.
+
+## Como foi medido — e o erro de sequência que eu cometi
+
+Mesma disciplina da 1ª rodada: `preview_start` (name `web`, porta 3000),
+`getBoundingClientRect()`/`getComputedStyle()` na **folha compilada**, 375px e
+320px, claro e escuro, transições mortas (`getAnimations().length` = 0 em toda
+leitura). **Zero número recalculado do fonte.**
+
+**A bancada de cor foi aferida antes de cada uso**: branco×preto = **21,00**
+exato, `rgba(0,0,0,0)` devolve alfa **0**, e `oklab(…)`, `color(srgb …)` e
+`color-mix(…)` resolvem para canais sRGB pintando num canvas 1×1 e lendo o
+pixel. Isso não é zelo decorativo: ao medir o Alert, o `getComputedStyle`
+devolveu literalmente `oklab(0.838303 0.0795822 0.0401248 / 0.1)` — calcular
+luminância sobre esses três números como se fossem sRGB é exatamente o 1,09
+falso que o dono relatou ter produzido. A bancada devolve **#25201e** e
+**1,19:1** para o mesmo pixel.
+
+☠️ **O erro de sequência foi meu, e ele quase publicou número velho.** Limpei os
+documentos de sonda **antes** de fechar a tabela final, e três células (o
+`sepBorda` do 🔴 escuro, o ✅ claro e o ⚪ claro) só existiam da medição
+**pré-edição**. A tentação era publicar essas três com uma nota de rodapé
+("cor não muda com tamanho de fonte") — que é verdade, mas é raciocínio, não
+medição, e este gate existe justamente para não aceitar isso. **Re-semeei e
+remedi as três.** As três bateram com as pré-edição (1,19/3,18 · 1,13/1,77 ·
+1,05/1,12), o que confirma o raciocínio *depois* de medi-lo, na ordem certa.
+
+**A bancada de iframe foi tentada e recusada pela aplicação.** Medir os três
+estados num só contexto JS seria mais barato, mas `X-Frame-Options: DENY`
+bloqueia — e está **certo** que bloqueie: uma página que carrega um veredito de
+validade de receita não pode ser emoldurada dentro de outra. Voltei a navegar
+por estado.
+
+**A limpeza usou o controle que exige conteúdo.** `apagados: 4` e depois
+`apagados: 3` (não o `0` mudo da 1ª rodada), e a conferência final por **outro
+mecanismo**: a rota pública devolve **404** nos três protocolos e na rota de
+erro descartável. `git status` no fim: só o meu arquivo.
+
+⚠️ **Uma pegadinha de ambiente que a 1ª rodada não viu.** O `localStorage` da
+aba tinha `theme: "dark"` gravado, e o `next-themes` faz isso **vencer** o
+`prefers-color-scheme`. As primeiras leituras "claras" saíram escuras sem avisar
+— o `document.documentElement.className` dizia `dark` enquanto o emulador dizia
+claro. Só medi o tema claro depois de remover a chave; **devolvi `dark` ao
+final**, para deixar o navegador como encontrei.
+
+---
+
+## Achado a achado
+
+### 🔴 1 — a hierarquia da situação · **FECHADO**
+
+A pergunta era se a inversão aconteceu ou se foi só troca de componente.
+**Aconteceu.** Medido a 375px, com a folha compilada:
+
+| | 1ª rodada (`Badge`) | 2ª rodada (`Alert`) |
+|---|---|---|
+| caixa do veredito | **343×20px**, idêntica nos 3 estados | **343×124,3 / 147 / 169,8px** |
+| área tingida | **6.860px²** | **42.618 / 50.421 / 58.224px²** |
+| fonte do veredito | **12px / 600** | **20px / 600** |
+| borda | nenhuma | **1px**, 3,33:1 (✅) e 3,18:1 (🔴) no escuro |
+| `h1` da página | **24px / 700** em `--text` | **16px / 500** em `--text-2` |
+| veredito × `h1` | veredito é **metade** do `h1` | veredito é **1,25×** o `h1` |
+
+**A prova de que não é troca de componente é a ordem tipográfica.** Medida na
+página viva, a maior fonte HTML da tela é **20px e é o `h2` do veredito**; a
+menor é 14px. Na 1ª rodada o veredito era o **menor** texto da página (12px) e o
+título decorativo era o maior. A ordem não foi trocada de lugar — ela foi
+invertida.
+
+**E a frase que dá a ordem parou de ser cor de rótulo.** Era a queixa literal da
+1ª rodada: a instrução saía em `--text-2`, *"exatamente a mesma cor da nota de
+rodapé jurídica e dos rótulos de campo (`#bfc9c1` nos três)"*. Agora:
+
+| | cor medida (escuro) | contraste |
+|---|---|---|
+| descrição da situação | **#e3e8e4** (`--text`) | 12,98:1 (🔴) · 12,13:1 (⚪) · 9,11:1 (✅) |
+| rótulos `dt` / nota de rodapé | #bfc9c1 (`--text-2`) | 11,26:1 |
+
+São cores **diferentes** agora. O `AlertDescription` recebe `className="text-text"`
+no call-site, sobrepondo o `text-danger` que a variante `destructive` põe na
+raiz — a instrução ganhou a tinta principal.
+
+⚠️ **Uma perda a registrar honestamente**: a descrição **encolheu de 16px para
+14px** (o `Alert` embute `text-sm`). Ela ganhou cor e ganhou vizinhança com o
+veredito, mas perdeu 2px. Como é a frase que carrega a ordem
+(*"Não o aceite como receita…"*), fica anotado — não como 🔴, porque está dentro
+de uma caixa delimitada, logo abaixo de um título de 20px, e passa AA folgado;
+mas é o único número desta tela que andou para trás.
+
+**O `role="presentation"` não custou nada visualmente — medido, não afirmado.**
+Troquei o atributo para `role="alert"` na página viva, re-medi, e devolvi:
+geometria e cor saíram **byte a byte idênticas** (`identicos: true`,
+`restaurado: true`). Papel de ARIA não é propriedade de renderização, e a
+escolha está bem fundamentada: o veredito é conteúdo estático já rotulado pela
+`section`, e região viva o reanunciaria. O `AlertTitle` deixou de ser `sr-only`
+e virou o `h2` **visível** de 20px — não se perdeu rótulo, ganhou-se um.
+
+### 🔴 2 — a copy do estado ⚪ · **FECHADO**
+
+Texto novo, medido na tela:
+
+> "A Zyma confirma que este documento foi emitido por este profissional, nesta
+> data. Ele não recebeu assinatura digital — se estiver assinado à mão, confira
+> a assinatura no documento em mãos."
+
+**Como copy de balcão, ela orienta.** A queixa da 1ª rodada era literal: *"para
+aí. Nunca diz se pode ser aceito"* — descrição sem instrução. A redação nova faz
+as três coisas que faltavam:
+
+1. **diz o que a Zyma garante** ("emitido por este profissional, nesta data") —
+   o farmacêutico sai sabendo o que a página vale;
+2. **diz o que falta** ("não recebeu assinatura digital");
+3. **diz o que fazer** ("confira a assinatura no documento em mãos").
+
+**A assimetria com o 🔴 é correta, não desleixo.** O 🔴 usa imperativo absoluto
+(*"Não o aceite"*) porque é proibição; o ⚪ usa condicional (*"se estiver
+assinado à mão, confira"*) porque a decisão depende do papel na mão — que é
+exatamente a decisão que o dono tomou. Uma frase que mandasse dispensar seria
+pior: a Zyma não pode atestar o que não vê.
+
+**Manter `neutral` está coerente com a decisão.** Se o documento PODE ser aceito,
+subir para `warning` diria o contrário do que se decidiu. A 1ª rodada
+condicionou o `warning` a *"se a decisão for que ⚪ também barra"* — não foi, e a
+variante corretamente não subiu.
+
+🔵 Uma redundância sobrou: o selo já diz "Sem assinatura digital" e a primeira
+oração da descrição repete "Ele não recebeu assinatura digital". Cabe encurtar.
+
+### 🟡 R1 — o piso de contraste no tema claro · **NÃO FECHOU, e o diagnóstico está confirmado**
+
+A 1ª rodada diagnosticou: *"a causa é a página não usar `Card`, então o
+`color-mix` pousa em `--bg`"*. **O Alert não mudou isso, e a medição prova o
+diagnóstico com o mesmo número:**
+
+| variante | fill × página (claro) | 1ª rodada (`Badge`) | piso do projeto |
+|---|---|---|---|
+| `success` ✅ | **1,13:1** | **1,13:1** | 1,28 (B53) |
+| `destructive` 🔴 | **1,19:1** | 1,16:1 | 1,29 (B159) |
+| `default` ⚪ | **1,05:1** | 1,22:1 | 1,28 (B53) |
+
+O `1,13` do ✅ é **o mesmo dígito por dígito**, e a razão está escrita no próprio
+`alert.tsx`: a variante `success` foi criada no **B111** copiando a receita do
+`badge.tsx` — `color-mix(in srgb, var(--mint) 18%, var(--surface))`. Trocar o
+componente carregou o defeito junto, porque o defeito nunca esteve no
+componente: está em pedir `--surface` numa página que não tem nenhuma.
+
+**Mas o Alert acrescentou uma defesa que o Badge não tinha: a borda.**
+
+| | borda × página (escuro) | borda × página (claro) |
+|---|---|---|
+| `success` ✅ | **3,33:1** ✅ | 1,77:1 |
+| `destructive` 🔴 | **3,18:1** ✅ | 2,34:1 |
+| `default` ⚪ | 1,48:1 | **1,12:1** |
+
+No **escuro** os dois estados que decidem cruzam **3:1** — o limiar da WCAG
+1.4.11 para elemento não textual. No **claro**, nenhum cruza. Ou seja: a caixa
+existe como caixa no escuro e é fraca no claro, e no ⚪ claro ela praticamente
+não se desenha (fill 1,05 + borda 1,12 sobre `#f7faf5`).
+
+⛔ **Continua não sendo falha WCAG**: o texto passa AA nos seis pares (tabela
+adiante) e a 1.4.11 não alcança container decorativo. E o veredito continua
+legível por **cor + tamanho + ícone**, que é o que decide.
+
+**Continuo não corrigindo, e a razão ficou mais forte, não mais fraca.**
+`packages/ui/src/alert.tsx` é componente compartilhado; a B159 já registra que
+mexer nos mixes derruba texto para 4,39 e reprova AA. A saída certa é
+estrutural — envolver o bloco num `Card` (`--surface`), que é o que a
+tela-espelho `share-access.tsx` faz e o que devolveria os três à calibragem
+original de uma vez. Dono: **`design`**.
+
+### 🟡 R2 — o `Badge` esticado a 343px · **FECHADO por remoção**
+
+`grep` por `Badge` em `apps/web/app/(public)/`: **uma única ocorrência, e é
+comentário**. O componente saiu da tela.
+
+E vale dizer que os 343px **deixaram de ser defeito**: no `Badge` eram acidente
+(pílula `inline-flex` esticada pelo `flex-col`, 219,1px de tinta vazia); no
+`Alert` são o desenho — `w-full` é o que um aviso persistente deve ser. Mesmo
+número, significado oposto.
+
+### 🔵 R3 — o `gap` da família · **reenquadrado, e menor do que eu achava**
+
+Medido de novo:
+
+| tela | `gap` do `<main>` | o que o gap separa |
+|---|---|---|
+| sucesso | **24px** | 4 **blocos** (cabeçalho, situação, identificação, rodapé) |
+| 404 | **16px** | 4 **elementos** soltos (logo, h1, p, p) |
+| erro | **16px** | idem |
+
+**A divergência é justificável e eu a tinha classificado mal.** 24px entre
+blocos e 16px entre elementos irmãos é escala coerente (DS §1.3: `16 24`), não
+descuido. O que de fato diverge é uma coisa só, e é menor: a distância
+**logo → h1** mede **12px** no sucesso (`gap-3` do wrapper) e **16px** no 404 e
+no erro. Medido: `logoBottom` 68 → `h1Top` 84 no erro; 68 → 80 no sucesso.
+
+4px, nos mesmos dois elementos, em telas irmãs. Continua 🔵 e continua **não
+corrigido pelo mesmo motivo da 1ª rodada, que persiste**: `screenshot` segue
+expirando nesta sessão ("the Browser pane is not displayed, so the page is not
+compositing frames"), e uniformizar espaçamento sem ver o resultado troca um
+desalinhamento por outro. Direção para quem tiver olho: 1 linha.
+
+⚠️ Registro uma diferença que **não** é defeito: o `h1` do sucesso é 16px/500
+apagado, e o do 404/erro é 24px/700. Parece inconsistência de família e não é —
+no sucesso o `h1` é rótulo (o veredito é a mensagem), no 404 e no erro **o `h1`
+É a mensagem**. Tamanho seguindo importância é a regra que esta rodada veio
+cobrar; ela está sendo obedecida nas três.
+
+### 🔵 R4 — a ausência de `loading.tsx` · **FECHADO por decisão medida (D67)**
+
+Eu havia pedido um `loading.tsx` citando o baseline "estados de carregando,
+vazio, erro e sucesso". A **D67**, registrada no commit, responde com uma
+medição que eu não tinha feito:
+
+> "o segmento nao tem loading.tsx: com ele, o notFound() responde 200 com o
+> corpo certo e so o cabecalho mentindo. Medido servindo."
+
+**Confirmado no meu controle**: `/verificar/<inexistente>` devolve **404** hoje.
+Um `loading.tsx` transformaria isso em 200 — e numa rota cujo trabalho é dizer
+"este documento não existe", o **código de status** vale mais que o esqueleto.
+A decisão está certa e o meu 🔵 estava errado. Fica fechado, com a razão à vista
+para a próxima sessão não repropor.
+
+### ⚪ R5 — o `<title>` do 404 e do erro · **PARCIAL, e isto é dado novo**
+
+A 1ª rodada deu como resolvido pelo gate `acessibilidade`, medindo
+`document.title` no DOM vivo. **No DOM vivo continua certo.** Mas medindo o
+**HTML servido**, com `curl`, sem cookie e sem JS:
+
+| tela | `<title>` **servido** | `document.title` **após hidratar** |
+|---|---|---|
+| sucesso | `Verificação de documento \| Zyma` ✅ | ✅ igual |
+| 404 | 🔴 **`Zyma \| Menos tela, mais paciente`** | `Documento não encontrado \| Zyma` ✅ |
+| erro | 🔴 **`Zyma \| Menos tela, mais paciente`** | `Não foi possível carregar esta página \| Zyma` ✅ |
+
+Contado: **exatamente 1** `<title>` no HTML do 404, e é o de marketing; o texto
+correto aparece no corpo, de onde o React 19 o iça para o `<head>` **na
+hidratação**. A técnica funciona, mas só depois do JS.
+
+⚠️ **Isto é do gate `acessibilidade` (WCAG 2.4.2), não meu** — reporto porque o
+achado nasceu meu na 1ª rodada e porque aquele gate retestava em paralelo e pode
+fechá-lo medindo só o DOM. **Não editei os arquivos dele.** Dono:
+**`acessibilidade`**.
+
+### 🔵 R6 — o selo ✅ responde com o nome da norma · **continua aberto**
+
+`COPY_VERIFICACAO.valido.selo` segue "Assinatura ICP-Brasil". Inalterado, e a
+observação da 1ª rodada continua valendo: é o único dos três selos que exige uma
+inferência a mais para virar veredito. Ganhou relevância, aliás — agora ele é
+20px/600, a maior tipografia da tela. Dono: `design` / copy.
+
+---
+
+## Achados NOVOS da 2ª rodada
+
+### 🟡 N1 — o veredito estava fora da escala tipográfica do DS · **CORRIGIDO por mim**
+
+O `AlertTitle` vinha `text-lg font-semibold` e o `h1`, `text-base font-medium`.
+Ambos são degraus da escala **padrão do Tailwind**, não da escala **nomeada** do
+projeto — e o `theme.css` proíbe isso pelo nome, no docblock da própria escala:
+
+> "Nunca mais escolha `text-lg`/`text-sm` para definir um nível de título."
+
+O docblock explica por quê: antes do Épico 16 "cada arquivo reinventava h2/h3 no
+olho, e havia `<h2>` de 14px — menor que o body de 16px, hierarquia invertida".
+Que é, palavra por palavra, o defeito que esta rodada veio reconferir.
+
+`grep` em `apps/web/app`: **8** ocorrências de `text-lg`/`text-base` no app
+inteiro, e **2 eram desta página** — as duas no bloco do veredito.
+
+**Corrigido**: `text-lg font-semibold` → **`text-h3`** (o degrau nomeado:
+20px/1.3/600, com o peso vindo do token) e `text-base font-medium` →
+**`text-body font-medium`**. Ambos têm precedente farto no repositório
+(`text-h3` em `pacientes/[id]`, `clinica-suspensa`, `ajustes`; `text-body` em
+`sheet.tsx`, `table.tsx`, `board.tsx`).
+
+**Medido depois, na folha compilada**: veredito **18px → 20px**, peso 600,
+`line-height` 26px; `h1` 16px/500 (mesmo tamanho, agora por token). Ganhou 2px
+justamente o elemento que a rodada inteira existe para destacar. Contraste
+**inalterado** (9,48 escuro / 5,17 claro no 🔴) — controle que confirma que uma
+troca de degrau tipográfico não mexeu em cor nenhuma.
+
+### 🟡 N2 — o ícone que diferencia os estados está abaixo do piso do DS §1.7
+
+O DS §1.7 fixa **Lucide, stroke 1.5, 20px inline / 24px máx**. O call-site acerta
+o `strokeWidth={1.5}` e o `aria-hidden`. Mas o `Alert` força `[&>svg]:size-4` —
+**16px medidos**, nos três estados, nos dois temas.
+
+Importa aqui mais que em outras telas porque o ícone é **um dos três sinais que
+separam aprovar de recusar** (`ShieldCheck` × `ShieldOff` × `FileText`), e os
+dois primeiros são o *mesmo escudo* com um detalhe interno diferente. A 16px,
+esse detalhe é o menor diferenciador da tela — abaixo do piso que o próprio DS
+fixou para ícone inline.
+
+**Não corrigi**: a regra está em `packages/ui/src/alert.tsx` e vale para todos os
+alertas do produto. Dono: **`design`** (junto com o R1 — é o mesmo arquivo).
+
+### 🟡 N3 — o farmacêutico lê "CRM CRM-SP 100004"
+
+Medido no `<span>` do profissional: **`· CRM CRM-SP 100004`**.
+
+A página monta `` `CRM ${medico.crm}` `` (page.tsx:134), mas o valor armazenado
+**já traz o prefixo** — e isso não é acidente do banco de dev: o campo de perfil
+**instrui o médico a digitar assim**, no `Label` e no `placeholder`
+(`profile-client.tsx:212,216`):
+
+> `Registro (ex.: CRM/SP 123456)` · placeholder `CRM/SP 123456`
+
+Com `crmUf` preenchido a soma piora: `CRM ` + `CRM/SP 123456` + `/SP`.
+
+⚠️ **Não corrigi, e a razão é que consertar só aqui seria pior**: `pdf.ts` faz a
+mesma concatenação em 4 pontos (linhas 159, 290, 428), então **a página e o
+papel dizem hoje a mesma coisa**. Ajustar a tela sozinha faria a verificação
+discordar do documento na mão do farmacêutico — que é o único par que esta
+feature existe para casar. O conserto é na convenção do dado (ou num formatador
+compartilhado), não numa superfície. Dono: **`frontend-developer`** + dono do
+produto.
+
+### 🔵 N4 — redundância na descrição do ⚪
+
+O selo diz "Sem assinatura digital" e a descrição reabre com "Ele não recebeu
+assinatura digital". Cabe encurtar a segunda. Dono: copy.
+
+---
+
+## O que foi CORRIGIDO nesta rodada — arquivo por arquivo
+
+| arquivo | mudança | natureza |
+|---|---|---|
+| `apps/web/app/(public)/verificar/[protocolo]/page.tsx` | `text-lg font-semibold` → `text-h3` no `AlertTitle`; `text-base` → `text-body` no `h1`; comentários com a razão e a medição | **só token de tipografia** |
+
+**Nada além disso.** Nenhuma mudança de lógica, dados, acesso ou comportamento;
+nenhum arquivo de `packages/`; nenhum arquivo do gate `acessibilidade`.
+
+Conferido **depois** da edição:
+
+- `npx tsc --noEmit` em `apps/web` → **exit 0**
+- `npx eslint` no arquivo, `--max-warnings 0` → **exit 0**
+- `npx vitest run test/verificacao-rota-publica.test.tsx` → **16/16 verdes**
+- **o verde não é circular**: `grep` por `text-lg|text-base|text-h3|font-semibold`
+  em `apps/web/test/` e `packages/ui/test/` não acha nenhuma asserção sobre as
+  classes deste call-site (o que existe em `invariantes-do-ds.test.tsx` testa a
+  prop `as` do `AlertTitle`, não as classes desta página). A suíte não sabe da
+  mudança; ela só continua passando.
+
+## Estado final medido — 375px, pós-edição, nos dois temas
+
+**Tema ESCURO:**
+
+| | ✅ `success` | 🔴 `destructive` | ⚪ `default` |
+|---|---|---|---|
+| caixa | 343×**124,3** | 343×**147** | 343×**169,8** |
+| área | 42.618px² | 50.421px² | 58.224px² |
+| fill × página | 1,70:1 | 1,19:1 | 1,27:1 |
+| **borda × página** | **3,33:1** ✅ | **3,18:1** ✅ | 1,48:1 |
+| veredito | 20px/600 `#5ee0a4` | 20px/600 `#ffb4ab` | 20px/600 `#e3e8e4` |
+| contraste do veredito | **6,82** ✅ | **9,48** ✅ | **12,13** ✅ |
+| contraste da descrição | **9,11** ✅ | **12,98** ✅ | **12,13** ✅ |
+
+**Tema CLARO:**
+
+| | ✅ `success` | 🔴 `destructive` | ⚪ `default` |
+|---|---|---|---|
+| fill × página | 1,13:1 | 1,19:1 | 1,05:1 |
+| borda × página | 1,77:1 | 2,34:1 | 1,12:1 |
+| veredito | 20px/600 `#006948` | 20px/600 `#ba1a1a` | 20px/600 `#181d1a` |
+| contraste do veredito | **5,69** ✅ | **5,17** ✅ | **15,49** ✅ |
+| contraste da descrição | **14,41** ✅ | **13,66** ✅ | **15,49** ✅ |
+
+**Zero falha de AA em toda a superfície, nos dois temas** — como na 1ª rodada.
+
+**Geometria e caber na tela:**
+
+| | 375px | 320px |
+|---|---|---|
+| `scrollWidth − clientWidth` | **0** nas 3 telas | **0** |
+| conteúdo cabe na dobra | **sim** (582–627 de 812) | **sim** (651–697 de 800) |
+| **menor fonte da página** | **14px** (era 12px) | 14px |
+| veredito quebrou linha? | **não** (1 linha, 26px) | **não** (1 linha, 254px de 288) |
+| nome longo (`M. A. de O. S.`) | 1 linha | 1 linha |
+
+O piso tipográfico da tela **subiu de 12px para 14px** ao sair o `Badge`.
+
+**Alvos de toque**: sucesso e 404 seguem **sem nenhum elemento interativo** (0
+links, 0 botões — medido), o que é proposital. O único controle é o "Tentar
+novamente" do `error.tsx`: **44,0px** de altura, contraste **7,93:1** (escuro) e
+**6,74:1** (claro).
+
+**404 sem escapatória para o dashboard — reconfirmado**: `main a` → 0,
+`main button` → 0.
+
+**HTTP, com `curl` sem cookie**: protocolo válido → **200**; inexistente →
+**404**; rota que lança → **500**.
+
+**Logo**: o `self-start` da 1ª rodada continua de pé nas três telas — caixa
+**76,4px**, x=**16**, alinhada ao `h1`. `overflowX` = 0.
+
+## Tokens do design system
+
+**Nenhum hardcode de cor, espaçamento ou fonte** nos arquivos auditados.
+Depois da correção N1, **nenhum degrau fora da escala nomeada** também: a página
+usa `text-h3`, `text-body`, `text-sm`, `text-text-2`, `text-primary`,
+`gap-6`/`gap-4`/`gap-3`/`gap-0.5`, `px-4`, `py-10`, `max-w-lg`, `h-7`. Todos na
+escala de 4px do DS §1.3.
+
+Divergências de fidelidade que sobram, todas em componente compartilhado e já
+contadas: o `color-mix` sobre `--surface` numa página sem `--surface` (R1), o
+ícone a 16px contra os 20px do DS §1.7 (N2), e o `text-sm` que o `Alert` embute
+na descrição.
+
+## Limites — o que esta rodada NÃO provou
+
+- **Continuo sem ver um pixel.** `screenshot` expira nesta sessão (o painel não
+  compõe frames). Tudo aqui é geometria e cor medidas numericamente. Mais
+  confiável que o olho para contraste e alinhamento; **menos** confiável para
+  peso visual de conjunto — o R3 segue merecendo um olho humano.
+- **"A um metro" continua sendo inferência.** Medi tamanho, área e separação; a
+  conclusão sobre legibilidade a distância deriva dos números, não de um teste
+  com pessoa.
+- **Nenhum dispositivo real.** 375 e 320px são viewport emulado; o QR em celular
+  segue sendo o passo humano `AC-3.2.3:manual`.
+- **Não avaliei movimento**: não há animação nas três telas.
+- **Não é gate de acessibilidade.** Teclado, ARIA, foco e leitor de tela são do
+  relatório `icp-certillion-3-acessibilidade.md`. O R5 acima é a única
+  intersecção, e está entregue àquele gate.
+- **O veredito vale contra `c47214a` mais a única mudança listada acima.**
+
+## Para quem vai agir
+
+| item | dono | trava o `done`? |
+|---|---|---|
+| 🔴 1 hierarquia da situação | — | **FECHADO** |
+| 🔴 2 copy do estado ⚪ | — | **FECHADO** |
+| 🟡 N1 escala tipográfica do veredito | **corrigido por mim** | — |
+| 🟡 R1 delimitação fraca no tema claro (`alert.tsx`) | `design` | não |
+| 🟡 N2 ícone 16px vs 20px do DS §1.7 (`alert.tsx`) | `design` | não |
+| 🟡 N3 `CRM` duplicado (tela **e** PDF) | `frontend-developer` + produto | não |
+| ⚪ R5 `<title>` só após hidratar | **`acessibilidade`** | não (dele) |
+| 🔵 R3 logo→h1 12px × 16px | `frontend-developer` | não |
+| 🔵 R6 copy do selo ✅ | `design` / copy | não |
+| 🔵 N4 redundância na copy do ⚪ | copy | não |
+| 🔵 R4 `loading.tsx` | — | **FECHADO pela D67** |
+| 🟡 R2 `Badge` esticado | — | **FECHADO por remoção** |

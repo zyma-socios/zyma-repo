@@ -1,14 +1,16 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-351 linhas no total · **34 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 315 fechadas.
+357 linhas no total · **40 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 315 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
 
-## 🟡 (7)
+## 🟡 (9)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B430 | 2026-08-26 | 🔒 | observabilidade (Sentry) · `/verificar/[protocolo]` **e** `/p/[token]` | SPEC-ICP-CERTILLION sprint 3 (achado S1 do gate `verificar-seguranca:full`) | **aberto** — ⚠️ o gate pediu decisão do dono sobre se isto bloqueia o go-live da rota: pela régua dele é 🟡 (precisa de um erro acontecer, e o destino é operador contratado); pela leitura estrita de LGPD sobre dado de saúde, vira 🔴 |
+| B426 | 2026-08-26 | 🐛 | perfil · PDF · rota pública de verificação | SPEC-ICP-CERTILLION sprint 3 (achado do gate `conserta-design-ruim`, 2ª rodada) | **aberto** — decisão do dono sobre a convenção |
 | B425 | 2026-08-25 | 🐛 | CI/gate · os testes de banco de `packages/db` **não rodam no CI** — e o sprint 2 da `SPEC-ICP-CERTILLION` acabou de pôr a trava do seu pior bug lá dentro | achado no reteste do gate `testar-sistema:features` do sprint 2 (achado C2), ao conferir onde a trava do 🔴 B1 vivia | **aberto** — ⚠️ o gate aceitou não bloquear o sprint POR CAUSA deste registro: sem o ID, o buraco desaparecia junto com a sessão |
 | B424 | 2026-08-24 | 🐛 | convenção/gate · a tag `@spec:AC-x.y.z` **não tem namespace de SPEC**, e duas SPECs já colidem | achado no gate `testar-sistema` do sprint 1 da `SPEC-ICP-CERTILLION`, ao cruzar criteria contra tags de teste | **aberto** — ⚠️ a mitigação reduz o dano mas **não fecha**: ela depende de quem roda o gate ler o `meta.convencao_de_tag` antes de confiar no número |
 | B418 | 2026-08-23 | 🧪 | monorepo · **`pnpm turbo run test` reprova na árvore LIMPA** | infraestrutura de teste (nenhuma SPEC) | **aberto** — fora do escopo do sprint 7 e **não introduzido por ele**. ☠️ **A descrição foi CORRIGIDA em 23/08**: eu tinha registrado como 'reprova sob `turbo`', e o mecanismo é mais amplo. O caso falha por **TIMEOUT** do `await import("@repo/core/adapters")` — medido em **5.017 · 6.674 · 9.382 · 5.112 ms** contra o teto padrão de 5.000ms do vitest, e **também fora do turbo**, bastando a máquina estar carregada. ⚠️ Isso muda o conserto: não é (só) serializar o turbo — é que uma importação dinâmica de pacote vizinho custa segundos quando há contenção, e o caso não tem teto próprio. ⛔ E muda o diagnóstico de quem vier depois: um vermelho ali **não é regressão do `HANDLED_EVENTS`**, é tempo. Registrado em `docs/gates/assistente-ia-7-testar-sistema-features.md` |
@@ -17,10 +19,14 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B407 | 2026-08-22 | 🧪 | testes · a suíte do `apps/web` com `RUN_DB_TESTS=1` reprova um caso **diferente a cada rodada** | Nenhuma SPEC — é do harness | **ABERTO** — achado pelo gate `testar-sistema:features` de 22/08/2026 |
 | B403 | 2026-08-22 | 🐛 | assistente · franquia debitada e **nada entregue**, sem estorno | SPEC-ASSISTENTE-IA sprint 4 (4.2) | **NÃO SERÁ CORRIGIDO — decisão do dono em 22/08/2026 (D135).** A chamada ao provedor **foi paga pela Zyma** de qualquer jeito: o gasto acontece na chamada, não na entrega, e estornar transferiria para a Zyma o custo de uma instabilidade que ela já pagou. ⛔ **E ainda assim a ordem NÃO se inverte** — debitar depois da entrega abriria a porta a consumir o provedor de graça derrubando a conexão, e aí o prejuízo é ilimitado em vez de uma mensagem. ⚠️ Fica registrado como decisão, não como esquecimento: **se o volume de falha do provedor subir, a conta muda e isto merece ser reaberto.** Achado pelo gate `testar-sistema:falhas` de 22/08/2026, detalhe em `docs/gates/assistente-ia-4-testar-sistema-falhas.md` |
 
-## 🔵 (27)
+## 🔵 (31)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B431 | 2026-08-26 | 🔒 | `/verificar/[protocolo]` | SPEC-ICP-CERTILLION sprint 3 (achado S2 do gate `verificar-seguranca:full`) | **aberto** |
+| B429 | 2026-08-26 | 🐛 | `(public)/error.tsx` | SPEC-ICP-CERTILLION sprint 3 (achado A3 do gate `acessibilidade`, reproduzido nas 2 rodadas) | **aberto** — dono: `frontend-developer` |
+| B428 | 2026-08-26 | 🐛 | `packages/ui/src/alert.tsx` · rota pública de verificação | SPEC-ICP-CERTILLION sprint 3 (achado R1 do gate `conserta-design-ruim`, 2ª rodada) | **aberto** |
+| B427 | 2026-08-26 | 🐛 | rotas públicas (`(public)`) | SPEC-ICP-CERTILLION sprint 3 (achado A1 do gate `acessibilidade`, confirmado como PARCIAL pelo `conserta-design-ruim`) | **aberto** — dono: `frontend-developer` |
 | B420 | 2026-08-23 | 🧪 | **NÃO PROCEDE** — o contraste do breadcrumb estava certo; quem errou foi a MEDIÇÃO | acessibilidade · nenhum critério do sprint 7 | **não procede (23/08/2026)** — verificado por medição nas DUAS condições. O `docs/gates/assistente-ia-7-acessibilidade.md`, que afirmava o contrário, foi corrigido |
 | B416 | 2026-08-22 | 🧪 | assistente · testes · o aviso **`guardada: false`** (B404) não tem trava nenhuma | SPEC-ASSISTENTE-IA sprint 4 (4.2) · `AC-4.2.6` (vizinho) | **aberto** — deixado FORA do sprint 6 de propósito: é gap do sprint 4/5, e consertá-lo aqui alargaria o diff que o `evaluator` revisa. Registrado no gate `assistente-ia-6-testar-sistema-features.md` |
 | B392 | 2026-08-20 | 🐛 | core/medição de custo · a linha de `AiCallUsage` grava o modelo que PEDIMOS, não o que o provedor diz ter rodado | SPEC-ASSISTENTE-IA **D110** (custo carimbado por chamada) e **D111** (`AiModelPrice` tem `@@unique([provider, model, effectiveFrom])` — o nome do modelo É a chave de preço) | **aberto** |
@@ -57,6 +63,16 @@ Código pronto ou diagnóstico fechado, esperando alguém de fora (aprovação, 
 |----|------|------|--------|---------|--------|
 | B80 | 2026-08-10 | ⏸️ | admin/Stripe · credencial | SPEC-ADMIN-OPERACAO sprint 8 (8.3) · D8 · D61 | bloqueado (dono — `Subscriptions: write` na restricted key de produção, depois do CNPJ) |
 | B25 | 2026-07-29 | ⏸️ | notificações | pedido de feature → decisão do dono | bloqueado (dono — aprovar templates na Meta + setar envs; runbook em `docs/RUNBOOK-lembretes-whatsapp.md`) |
+
+## ⚠️ Linhas com colunas DESALINHADAS (B400)
+
+Um `|` literal dentro de uma célula sem o escape `\\|` parte a linha em células a mais. Quando o pipe solto cai DENTRO do Status, a última célula vira um PEDAÇO do status e a classificação abaixo é sorte — foi assim que duas linhas FECHADAS apareceram como abertas.
+
+⚠️ O conserto é na FONTE (`docs/BUGS.md`), escrevendo `\\|`. Este aviso não conserta nada — ele só impede que o erro seja silencioso:
+
+- **B403** — 11 células (esperado 9) · lido como **aberto**
+- **B417** — 11 células (esperado 9) · lido como **fechado**
+
 
 ## ⚠️ Status fora do vocabulário
 
