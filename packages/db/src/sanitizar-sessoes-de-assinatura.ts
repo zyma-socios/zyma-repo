@@ -75,8 +75,11 @@ export const SESSAO_DE_ASSINATURA_RETENCAO_DIAS = 365;
  * ⚠️ Só alcança linha SEM segredo: o `credential` e o `codeVerifier` têm de
  * já estar nulos. Uma linha antiga que por algum motivo ainda guarde token
  * não é apagada aqui — ela é SANEADA primeiro, pela função acima, e só na
- * passada seguinte vira candidata. Apagar direto esconderia o fato de que o
- * saneamento não a alcançou.
+ * passada SEGUINTE (o dia seguinte, porque o cron é diário) vira candidata.
+ * Apagar direto esconderia o fato de que o saneamento não a alcançou.
+ *
+ * ⚠️ A idade é do `createdAt`, e o comentário dentro do `where` explica por
+ * quê: ancorar no `updatedAt` fazia o próprio saneamento zerar o relógio.
  */
 export async function apagarSessoesDeAssinaturaVelhas(
   tx: PrismaClient | Prisma.TransactionClient,
@@ -86,7 +89,19 @@ export async function apagarSessoesDeAssinaturaVelhas(
   const corte = new Date(agora.getTime() - dias * 24 * 60 * 60 * 1000);
   const { count } = await tx.signatureSession.deleteMany({
     where: {
-      updatedAt: { lt: corte },
+      /*
+       * ☠️ `createdAt` e NÃO `updatedAt` — o gate mediu por que.
+       *
+       * O saneamento ESCREVE na linha, então ele mexe no `updatedAt`. Ancorar
+       * a idade ali faz o relógio ZERAR na faxina: o gate semeou uma linha de
+       * 400 dias, saneou, e ela ganhou 365 dias novos. A prosa do docblock
+       * dizia "só na passada seguinte vira candidata"; no código, a passada
+       * seguinte era daqui a um ano.
+       *
+       * `createdAt` responde a pergunta que a política faz — há quanto tempo
+       * esta sessão EXISTE —, e nada a reescreve.
+       */
+      createdAt: { lt: corte },
       /* ⚠️ Na LEITURA o sentinela é `{ equals: Prisma.DbNull }`; `DbNull` solto
          só vale na ESCRITA. Escrevê-lo aqui não compila — e essa é a única
          razão de a distinção aparecer duas vezes neste arquivo. */

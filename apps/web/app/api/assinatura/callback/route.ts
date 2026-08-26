@@ -130,17 +130,37 @@ export async function GET(req: NextRequest) {
         },
       });
       /*
-       * Saneia as sessões anteriores DESTE médico no mesmo passo — o caso
-       * comum não deve esperar o cron diário.
+       * 🔴 RECONECTAR ENCERRA A SESSÃO ANTERIOR — achado A13.
        *
-       * Reconectar é exatamente o momento em que a sessão velha deixa de ter
-       * qualquer uso: o token dela está morto e o CPF já está na nova.
+       * O predicado do saneamento é honesto ("esta sessão ainda dá para
+       * usar?"), e uma sessão SUPERADA com janela aberta ainda daria. Só que
+       * as três leituras pegam a mais RECENTE (`orderBy createdAt desc`),
+       * então a anterior é inalcançável pelo produto — e ficava até 24 h com
+       * access token do PSC e CPF do médico dentro.
        *
-       * 🔴 O `userId` NÃO É OPCIONAL AQUI, e a ausência dele foi uma regressão
-       * medida contra o banco (achado A6-R1 do reteste de segurança):
-       * `withTenant` isola a CLÍNICA, não a pessoa, então sem o filtro este
-       * médico varria as sessões dos colegas — inclusive a de quem estava no
-       * app do PSC naquele instante, queimando a autorização dele.
+       * Encerrar aqui é o que torna "superada" e "morta" a mesma coisa, e é o
+       * que faz o saneamento logo abaixo alcançá-la.
+       *
+       * ⚠️ Não há perda: a sessão anterior só é encerrada quando uma NOVA
+       * completou com sucesso. Reconexão abandonada no meio não passa por
+       * aqui — ela morre pelo relógio, como qualquer PENDENTE.
+       */
+      await tx.signatureSession.updateMany({
+        where: {
+          userId: auth.user.id,
+          status: "ATIVA",
+          id: { not: session.id },
+        },
+        data: { status: "EXPIRADA", expiresAt: new Date() },
+      });
+      /*
+       * E o saneamento logo em seguida, no mesmo passo — o caso comum não deve
+       * esperar o cron diário para o token sair da linha.
+       *
+       * 🔴 O escopo é `"medico"` e isso NÃO é opcional: `withTenant` isola a
+       * CLÍNICA, não a pessoa. Sem ele, este médico varre as sessões dos
+       * colegas — foi a regressão A6-R1, que os dois gates acharam de forma
+       * independente contra o Postgres.
        */
       await sanitizarSessoesDeAssinatura(tx, new Date(), {
         escopo: "medico",

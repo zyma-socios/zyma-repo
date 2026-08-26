@@ -296,3 +296,55 @@ describe("a tela do PACIENTE marca o documento sem validade", () => {
     expect(screen.queryByText(/sem validade/i)).toBeNull();
   });
 });
+
+describe("as DUAS páginas de retorno leem o param (achado A15)", () => {
+  it("🔴 a revisão do encontro é o destino COMUM, e não pode descartar o param", async () => {
+    /*
+     * ☠️ O gate mediu: o painel manda `from: /encontros/${sessionId}/revisao`,
+     * o callback redireciona para lá com `?assinatura=conectada`, e aquela
+     * página **não declarava `searchParams`**. O médico voltava do provedor
+     * exatamente para a tela de onde saiu, sem confirmação nenhuma — e sem
+     * explicação nenhuma quando dava errado.
+     *
+     * É o MESMO defeito que a `/encontros` tinha, e o conserto de lá não
+     * alcançou aqui: quem conecta certificado está no meio de uma revisão,
+     * então esta é a página que recebe o retorno no caso COMUM, não a outra.
+     *
+     * ⚠️ A asserção lê os ARQUIVOS — a página é Server Component com contexto
+     * de app, banco sob tenant e acesso clínico, e montá-la num teste custa
+     * mais do que ela vale. O que se prova aqui é a FIAÇÃO: as duas páginas
+     * que o `returnTo` pode apontar declaram o param e renderizam o aviso.
+     */
+    const [fs, path] = await Promise.all([import("node:fs/promises"), import("node:path")]);
+
+    for (const rel of [
+      "app/(app)/encontros/page.tsx",
+      "app/(app)/encontros/[sessionId]/revisao/page.tsx",
+    ]) {
+      const fonte = await fs.readFile(path.join(process.cwd(), rel), "utf8");
+      const semComentarios = fonte
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+      expect(semComentarios, `${rel} não declara assinatura no searchParams`).toMatch(
+        /assinatura\?: string/,
+      );
+      expect(semComentarios, `${rel} não renderiza AvisoRetornoDoPsc`).toMatch(
+        /<AvisoRetornoDoPsc/,
+      );
+    }
+  });
+
+  it("o `returnTo` que o painel manda é uma das duas páginas cobertas", async () => {
+    /*
+     * A metade que fecha o laço: sem ela, as duas páginas acima poderiam estar
+     * corretas e o painel apontar para uma TERCEIRA. O gate chamou isso de
+     * "aviso inerte no returnTo", e a causa era exatamente essa divergência.
+     */
+    const [fs, path] = await Promise.all([import("node:fs/promises"), import("node:path")]);
+    const painel = await fs.readFile(
+      path.join(process.cwd(), "components/scribe/signature-panel.tsx"),
+      "utf8",
+    );
+    expect(painel).toMatch(/from: `\/encontros\/\$\{sessionId\}\/revisao`/);
+  });
+});

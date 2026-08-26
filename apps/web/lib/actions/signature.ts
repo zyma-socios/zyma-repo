@@ -2,7 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { prisma, withTenant } from "@repo/db";
+import { Prisma, prisma, withTenant } from "@repo/db";
 import {
   DEFAULT_TEMPLATES,
   SIGNATURE_PROFILE_BY_KIND,
@@ -470,7 +470,21 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
           data: {
             status: "EXPIRADA",
             expiresAt: new Date(),
-            credential: undefined,
+            /*
+             * ☠️ `Prisma.DbNull` e NÃO `undefined` — achado A19, e é a TERCEIRA
+             * variante do mesmo sentinela neste sprint.
+             *
+             * Numa coluna `Json?` o Prisma tem três coisas parecidas e uma só
+             * apaga: `Prisma.DbNull` GRAVA NULL (escrita) · `{ equals:
+             * Prisma.DbNull }` COMPARA com NULL (leitura) · `undefined`
+             * significa **"não toque neste campo"**.
+             *
+             * Eu escrevi `undefined` aqui achando que apagava, e o comentário
+             * ao lado jurava que apagava. O token do PSC e o CPF do médico
+             * ficavam na linha, e o `tsc` aceita as três caladas — é a única
+             * das três que não dá erro nem aviso.
+             */
+            credential: Prisma.DbNull,
             codeVerifier: null,
           },
         }),
@@ -676,7 +690,21 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
           data: {
             status: "EXPIRADA",
             expiresAt: new Date(),
-            credential: undefined,
+            /*
+             * ☠️ `Prisma.DbNull` e NÃO `undefined` — achado A19, e é a TERCEIRA
+             * variante do mesmo sentinela neste sprint.
+             *
+             * Numa coluna `Json?` o Prisma tem três coisas parecidas e uma só
+             * apaga: `Prisma.DbNull` GRAVA NULL (escrita) · `{ equals:
+             * Prisma.DbNull }` COMPARA com NULL (leitura) · `undefined`
+             * significa **"não toque neste campo"**.
+             *
+             * Eu escrevi `undefined` aqui achando que apagava, e o comentário
+             * ao lado jurava que apagava. O token do PSC e o CPF do médico
+             * ficavam na linha, e o `tsc` aceita as três caladas — é a única
+             * das três que não dá erro nem aviso.
+             */
+            credential: Prisma.DbNull,
             codeVerifier: null,
           },
         }),

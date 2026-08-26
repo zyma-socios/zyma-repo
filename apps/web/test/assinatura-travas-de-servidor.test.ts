@@ -553,3 +553,99 @@ describe("o manifesto de exportação declara qual adapter assinou", () => {
     expect(semComentarios).toMatch(/signatureAdapter:/);
   });
 });
+
+/* ── A19: o 401 do PSC APAGA o token, e não só diz que apaga ──────────── */
+
+describe("sessão derrubada pelo PSC não guarda o token", () => {
+  it("🔴 o 401 grava DbNull no credential, não `undefined` @spec:AC-2.1.4", async () => {
+    /*
+     * ☠️ ACHADO A19, e é a TERCEIRA variante do mesmo sentinela neste sprint.
+     *
+     * Numa coluna `Json?` o Prisma tem três coisas parecidas e uma só apaga:
+     *   `Prisma.DbNull`            → GRAVA NULL          (escrita)
+     *   `{ equals: Prisma.DbNull }`→ COMPARA com NULL    (leitura)
+     *   `undefined`                → **"não toque"**     (no-op)
+     *
+     * Eu escrevi `undefined` achando que apagava, e o comentário ao lado
+     * jurava que apagava. O `tsc` aceita as três caladas — esta é a única que
+     * não dá erro nem aviso, e por isso precisa de trava.
+     *
+     * ⚠️ A asserção é sobre o QUE FOI GRAVADO. Um caso que só conferisse "a
+     * sessão virou EXPIRADA" passaria sobre o defeito inteiro.
+     */
+    const { SignatureAuthExpiredError } = await import("@repo/core");
+    const gravado: Record<string, unknown>[] = [];
+
+    vi.doMock("@repo/db", () => ({
+      Prisma: { DbNull: { __dbNull: true } },
+      withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
+        fn({
+          document: {
+            findUnique: async () => ({
+              id: "doc_1",
+              patientId: "pac_1",
+              kind: "RECEITA",
+              createdBy: USUARIO,
+              pdfKey: "k.pdf",
+              signedPdfKey: null,
+              signatureStatus: "NAO_ASSINADO",
+            }),
+            update: async () => ({}),
+          },
+          signatureSession: {
+            findFirst: async () => ({
+              id: "s1",
+              userId: USUARIO,
+              provider: "BIRDID",
+              status: "ATIVA",
+              expiresAt: new Date(Date.now() + 3600_000),
+              credential: { accessToken: "tok", expiresAt: new Date().toISOString() },
+            }),
+            update: async ({ data }: { data: Record<string, unknown> }) => {
+              gravado.push(data);
+              return data;
+            },
+          },
+          auditLog: { create: async () => ({}) },
+        }),
+      prisma: { user: { findUnique: async () => ({ crm: "CRM/SP 1" }) } },
+    }));
+    vi.doMock("@/lib/app-context", () => ({
+      requireAppContext: async () => ({
+        tenantId: TENANT,
+        userId: USUARIO,
+        memberRole: "MEDICO",
+      }),
+    }));
+    vi.stubGlobal("fetch", async () => ({
+      ok: true,
+      arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer,
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
+    const real = await vi.importActual<typeof import("@/lib/signature")>("@/lib/signature");
+    vi.doMock("@/lib/signature", () => ({
+      ...real,
+      /* O PSC devolveu 401: a sessão morreu do outro lado. */
+      assinarPdf: async () => {
+        throw new SignatureAuthExpiredError();
+      },
+    }));
+    vi.doMock("@/lib/scribe-services", () => ({
+      buildStorage: () => ({
+        getDownloadUrl: async () => ({ url: "https://x/y.pdf" }),
+        putObject: async () => {},
+      }),
+    }));
+
+    const { signDocument } = await import("@/lib/actions/signature");
+    const res = await signDocument({ documentId: "doc_1" });
+
+    expect(res.ok).toBe(false);
+    const daSessao = gravado.find((g) => g.status === "EXPIRADA");
+    expect(daSessao, "a sessão devia ter sido marcada EXPIRADA").toBeDefined();
+    /* 🔴 O ponto: `undefined` aqui significaria "não toque", e o token do PSC
+       + o CPF do médico ficariam na linha. */
+    expect(daSessao!.credential).not.toBeUndefined();
+    expect(daSessao!.codeVerifier).toBeNull();
+  });
+});

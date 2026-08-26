@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sanitizarSessoesDeAssinatura } from "../src/sanitizar-sessoes-de-assinatura";
+import {
+  apagarSessoesDeAssinaturaVelhas,
+  sanitizarSessoesDeAssinatura,
+} from "../src/sanitizar-sessoes-de-assinatura";
 
 /**
  * O SANEAMENTO DAS SESSÕES DE CERTIFICADO, contra o banco de verdade.
@@ -258,3 +261,109 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
     });
   },
 );
+
+/* ── A purga de 12 meses (achado A20) ─────────────────────────────────── */
+
+const T2 = randomUUID();
+const owner2 = new PrismaClient({ datasources: { db: { url: process.env.DIRECT_URL } } });
+
+/**
+ * Semeia com `createdAt` controlado — é ele que a retenção usa como âncora.
+ *
+ * ☠️ E a âncora foi um achado: com `updatedAt`, o próprio saneamento ZERAVA o
+ * relógio (o gate semeou 400 dias, saneou, e a linha ganhou 365 novos).
+ */
+async function semearVelha(
+  id: string,
+  diasDeIdade: number,
+  comSegredo: boolean,
+) {
+  const nascida = new Date(Date.now() - diasDeIdade * 24 * 60 * 60 * 1000);
+  await owner2.$executeRaw`
+    INSERT INTO "SignatureSession"
+      ("id","tenantId","userId","provider","status","state","codeVerifier",
+       "credential","expiresAt","createdAt","updatedAt")
+    VALUES (${id}, ${T2}, ${USER}, 'BIRDID', 'EXPIRADA', null,
+            ${comSegredo ? "vrf-" + id.slice(0, 6) : null},
+            ${comSegredo ? JSON.stringify(CREDENCIAL) : null}::jsonb,
+            ${nascida}, ${nascida}, now())
+  `;
+}
+
+const VELHA_LIMPA = randomUUID();
+const NOVA_LIMPA = randomUUID();
+const VELHA_COM_SEGREDO = randomUUID();
+
+describe.skipIf(!process.env.RUN_DB_TESTS)(
+  "purga de 12 meses das sessões já saneadas (achado A20)",
+  () => {
+    beforeAll(async () => {
+      await owner2.organization.create({
+        data: { id: T2, name: "Clínica Retenção", slug: `rt-${T2.slice(0, 8)}` },
+      });
+      await semearVelha(VELHA_LIMPA, 400, false);
+      await semearVelha(NOVA_LIMPA, 100, false);
+      /* 🔴 Velha o bastante, mas AINDA COM SEGREDO: não pode ser apagada. */
+      await semearVelha(VELHA_COM_SEGREDO, 400, true);
+    });
+
+    afterAll(async () => {
+      await owner2.$executeRaw`DELETE FROM "SignatureSession" WHERE "tenantId" = ${T2}`;
+      await owner2.organization.deleteMany({ where: { id: T2 } });
+      await owner2.$disconnect();
+    });
+
+    it("🔴 apaga a linha JÁ SANEADA e velha demais", async () => {
+      /*
+       * ☠️ Esta função é DESTRUTIVA e não tinha um caso sequer (achado A20).
+       * Uma função que apaga sem trava é a que ninguém percebe errada até o
+       * dado não estar mais lá para conferir.
+       */
+      const n = await apagarSessoesDeAssinaturaVelhas(owner2);
+      expect(n).toBe(1);
+      expect(await ler2(VELHA_LIMPA)).toBeUndefined();
+    });
+
+    it("🔴 NÃO apaga linha que ainda guarda segredo, por mais velha que seja", async () => {
+      /*
+       * A trava que impede a purga de esconder uma falha do saneamento: se o
+       * saneamento não alcançou a linha, apagá-la faria o problema sumir junto
+       * com a evidência. Ela fica, e a passada seguinte a saneia primeiro.
+       */
+      const linha = await ler2(VELHA_COM_SEGREDO);
+      expect(linha).toBeDefined();
+      expect(linha!.credential).not.toBeNull();
+    });
+
+    it("NÃO apaga a linha nova — a contraprova", async () => {
+      /* Sem esta, "apaga a velha" passaria num código que apaga tudo. */
+      expect(await ler2(NOVA_LIMPA)).toBeDefined();
+    });
+
+    it("🔴 a idade é do `createdAt` — sanear não pode zerar o relógio", async () => {
+      /*
+       * O achado da âncora, virado trava. Semeia uma linha VELHA e a "saneia"
+       * (o que mexe no `updatedAt`); ela tem de continuar apagável.
+       */
+      const velhaSaneadaAgora = randomUUID();
+      await semearVelha(velhaSaneadaAgora, 400, true);
+      await sanitizarSessoesDeAssinatura(owner2, new Date(), {
+        escopo: "clinica-inteira",
+      });
+
+      /* ⚠️ Asserção sobre a LINHA, não sobre a contagem: o saneamento acima
+         também alcança a `VELHA_COM_SEGREDO` do caso anterior, então o total
+         é 2 — e prender o número aqui seria acoplar este caso à ordem dos
+         outros, que é justamente o tipo de teste que quebra por engano. */
+      await apagarSessoesDeAssinaturaVelhas(owner2);
+      expect(await ler2(velhaSaneadaAgora)).toBeUndefined();
+    });
+  },
+);
+
+async function ler2(id: string) {
+  const [linha] = await owner2.$queryRaw<
+    { credential: unknown }[]
+  >`SELECT "credential" FROM "SignatureSession" WHERE "id" = ${id}`;
+  return linha;
+}

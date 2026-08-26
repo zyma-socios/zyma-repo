@@ -81,7 +81,12 @@ function montarBancada(
 ) {
   const linha = opts.linha ?? linhaPadrao();
   const concedido = opts.concedidoSec ?? CONCEDIDO_SEC;
-  const chamadas = { completeAuth: 0, saneamentos: 0, saneouComOTx: false };
+  const chamadas: {
+    completeAuth: number;
+    saneamentos: number;
+    saneouComOTx: boolean;
+    escopo: unknown;
+  } = { completeAuth: 0, saneamentos: 0, saneouComOTx: false, escopo: undefined };
   const auditoria: { action: string; metadata: unknown }[] = [];
 
 
@@ -97,6 +102,9 @@ function montarBancada(
         Object.assign(linha, data);
         return { ...linha };
       },
+      /* Encerra as sessões SUPERADAS do mesmo médico (achado A13). Aqui não há
+         nenhuma; o caso que prova o `where` tem bancada própria. */
+      updateMany: async () => ({ count: 0 }),
     },
     auditLog: {
       create: async ({ data }: { data: { action: string; metadata: unknown } }) => {
@@ -118,9 +126,20 @@ function montarBancada(
      * contra o banco de DEV, em `packages/db`, onde o `where` é executado pelo
      * Postgres e não pela minha lembrança dele.
      */
-    sanitizarSessoesDeAssinatura: async (recebido: unknown) => {
+    sanitizarSessoesDeAssinatura: async (
+      recebido: unknown,
+      _agora: unknown,
+      opcoes: unknown,
+    ) => {
       chamadas.saneamentos += 1;
       chamadas.saneouComOTx = recebido === tx;
+      /*
+       * ⚠️ O 3º ARGUMENTO, e a ausência dele aqui foi um achado (C2 do gate).
+       * O espião registrava só o `tx` — então a sabotagem que apagava o
+       * ESCOPO sobrevivia a 999 casos verdes, e o médico voltava a varrer as
+       * sessões dos colegas sem nada acender.
+       */
+      chamadas.escopo = opcoes;
       return 0;
     },
   }));
@@ -351,6 +370,18 @@ describe("o saneamento das sessões antigas é FIADO no callback", () => {
     expect(r.assinatura).toBe("conectada");
     expect(chamadas.saneamentos).toBe(1);
     expect(chamadas.saneouComOTx).toBe(true);
+    /*
+     * 🔴 O ESCOPO, que é a metade que faltava (achado C2).
+     *
+     * `withTenant` isola a CLÍNICA, não a pessoa. Sem `{ escopo: "medico",
+     * userId }` este saneamento varre os colegas — foi a regressão A6-R1, que
+     * os dois gates acharam de forma independente contra o Postgres.
+     *
+     * ⚠️ E a asserção é sobre o ARGUMENTO, não sobre o efeito: o efeito mora
+     * no predicado, que tem teste próprio contra o banco. Aqui prova-se a
+     * FIAÇÃO — que este chamador declara o alcance certo.
+     */
+    expect(chamadas.escopo).toEqual({ escopo: "medico", userId: USUARIO });
   });
 
   it("o verifier morre também quando a autorização FALHA @spec:AC-2.1.4", async () => {
@@ -379,6 +410,9 @@ function montarBancadaQueFalha() {
         Object.assign(linha, data);
         return { ...linha };
       },
+      /* Encerra as sessões SUPERADAS do mesmo médico (achado A13). Aqui não há
+         nenhuma; o caso que prova o `where` tem bancada própria. */
+      updateMany: async () => ({ count: 0 }),
     },
     auditLog: { create: async () => ({}) },
   };
@@ -401,4 +435,77 @@ function montarBancadaQueFalha() {
     }),
   }));
   return { linha };
+}
+
+describe("reconectar encerra a sessão anterior (achado A13)", () => {
+  it("🔴 a sessão ATIVA anterior do MESMO médico é encerrada @spec:AC-2.1.4", async () => {
+    /*
+     * ☠️ O predicado do saneamento é honesto — uma sessão SUPERADA com janela
+     * aberta ainda "dá para usar". Só que as três leituras pegam a mais
+     * recente (`orderBy createdAt desc`), então a anterior é inalcançável pelo
+     * produto e ficava até 24 h com access token do PSC e CPF dentro.
+     *
+     * Encerrar no callback é o que torna "superada" e "morta" a mesma coisa —
+     * e é o que faz o saneamento da linha seguinte alcançá-la.
+     */
+    const { encerradas } = montarBancadaComAnterior();
+    const r = await chamarCallback("state=st_abc&code=cod_1");
+
+    expect(r.assinatura).toBe("conectada");
+    expect(encerradas).toHaveLength(1);
+    const [alvo] = encerradas;
+    expect(alvo!.where).toMatchObject({ userId: USUARIO, status: "ATIVA" });
+    /* ⚠️ E NUNCA a que acabou de nascer: sem o `id: { not: … }` o médico
+       encerraria a própria conexão no instante em que a criou. */
+    expect(alvo!.where.id).toEqual({ not: "sess_1" });
+    expect(alvo!.data).toMatchObject({ status: "EXPIRADA" });
+  });
+});
+
+/** Bancada que registra o `updateMany` de encerramento das superadas. */
+function montarBancadaComAnterior() {
+  const linha = linhaPadrao();
+  const encerradas: { where: Record<string, unknown>; data: Record<string, unknown> }[] = [];
+  const tx = {
+    signatureSession: {
+      findFirst: async ({ where }: { where: { state?: string } }) =>
+        linha.state !== null && where.state === linha.state ? { ...linha } : null,
+      update: async ({ data }: { data: Partial<LinhaDeSessao> }) => {
+        Object.assign(linha, data);
+        return { ...linha };
+      },
+      updateMany: async (args: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        encerradas.push(args);
+        return { count: 1 };
+      },
+    },
+    auditLog: { create: async () => ({}) },
+  };
+  vi.doMock("@repo/db", () => ({
+    withTenant: async (_t: string, fn: (t: typeof tx) => unknown) => fn(tx),
+    sanitizarSessoesDeAssinatura: async () => 0,
+  }));
+  vi.doMock("@/lib/tenant", () => ({
+    getSession: async () => ({
+      user: { id: USUARIO },
+      session: { activeOrganizationId: TENANT },
+    }),
+  }));
+  vi.doMock("@/lib/signature", () => ({
+    signatureRedirectUri: () => "https://app.zyma.test/api/assinatura/callback",
+    buildSignature: () => ({
+      completeAuth: async () => ({
+        credential: {
+          expiresAt: new Date(Date.now() + CONCEDIDO_SEC * 1000),
+          accessToken: "tok",
+          subjectName: null,
+          cpf: null,
+        },
+      }),
+    }),
+  }));
+  return { linha, encerradas };
 }

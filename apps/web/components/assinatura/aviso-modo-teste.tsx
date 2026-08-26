@@ -1,5 +1,4 @@
 import { TriangleAlert } from "lucide-react";
-import { AVISO_DOWNLOAD_SEM_VALIDADE } from "@repo/contracts";
 
 /**
  * O aviso de que a assinatura NÃO tem validade jurídica.
@@ -26,7 +25,7 @@ import { AVISO_DOWNLOAD_SEM_VALIDADE } from "@repo/contracts";
 export function AvisoModoTeste({
   contexto,
 }: {
-  contexto: "dialogo" | "painel" | "linha" | "download";
+  contexto: "dialogo" | "painel" | "linha";
 }) {
   if (contexto === "linha") {
     /* Espaço de um badge, ao lado de "Assinado ICP". Curto porque compete com
@@ -48,22 +47,17 @@ export function AvisoModoTeste({
     );
   }
 
-  if (contexto === "download") {
-    return (
-      <p className="text-xs text-text">
-        <TriangleAlert
-          aria-hidden
-          className="mr-1 inline size-3.5 text-warning-strong"
-          strokeWidth={2}
-        />
-        {/* Mesma frase do toast, de `@repo/contracts` — este ramo existia com
-            texto próprio e era a TERCEIRA cópia da mesma copy (achado A14). */}
-        <strong className="font-semibold">{AVISO_DOWNLOAD_SEM_VALIDADE.titulo}.</strong>{" "}
-        {AVISO_DOWNLOAD_SEM_VALIDADE.descricao}
-      </p>
-    );
-  }
-
+  /*
+   * ⚠️ O ramo `"download"` foi REMOVIDO (achado A14). Ele existia com texto
+   * próprio, virou a terceira cópia da mesma copy, e depois ficou MORTO —
+   * `grep 'contexto="download"'` devolvia zero chamadores.
+   *
+   * O download é `toast`, não JSX: é reação a um clique, não região da tela.
+   * O que não podia divergir era o TEXTO, e ele agora mora em
+   * `AVISO_DOWNLOAD_SEM_VALIDADE` (`@repo/contracts`), consumido pelos dois
+   * toasts. Ramo morto num componente que existe para impedir divergência é
+   * pior que nenhum ramo: parece cobertura e não é.
+   */
   return (
     <div
       /* `role="status"` e não `alert`: é uma condição permanente do ambiente,

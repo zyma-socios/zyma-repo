@@ -1855,3 +1855,535 @@ Mutações e PoCs desta rodada, todas revertidas e conferidas:
   que ele semeou no banco de dev foram apagadas: `sobraram 0`).
 
 `git status --short` vazio no fim.
+
+---
+
+# RETESTE — 4ª rodada (25/08/2026)
+
+- **Commit auditado**: `38b49bc`. (1ª rodada: `32d05f7` · 2ª: `7523b91` · 3ª:
+  `e54f16d`.)
+- ⚠️ **A aprovação 🟢 da 3ª rodada não vale mais para esta árvore** — e o
+  usuário fez o certo em dizê-lo. O commit `38b49bc` **reescreveu o predicado
+  que eu tinha acabado de aprovar**. Aprovação é sobre um commit, nunca sobre
+  um arquivo.
+- **Relógio da máquina nas medições**: `2026-08-26T13:17–13:21Z` (a data da
+  seção segue a sessão do sprint; a do relógio fica aqui para o registro não
+  mentir).
+- **`git status` no início e no fim**: limpo nas duas pontas.
+- **Método**: ataque **do zero** ao predicado novo, e não conferência do relato
+  do coder. As rodadas 1 a 3 **não são reescritas**.
+
+## Veredito da 4ª rodada
+
+> **🟢 APROVADO para fechamento. Zero 🔴.**
+>
+> O predicado novo **resistiu à matriz inteira** que montei contra o Postgres —
+> 14 formas de linha, incluindo as duas que o `qa-tester` achou (C6) e as duas
+> que eu tinha achado (A6-R1, A6-R3). Não achei forma viva que ele alcance nem
+> forma morta que ele deixe escapar.
+
+Fica **1 🟡 novo (A19)** — segredo que o código **afirma** apagar e não apaga —
+e **1 🟡 novo (A20)** de trava ausente. Nenhum dos dois é explorável e nenhum
+bloqueia: pela minha régua, 🔴 bloqueia e 🟡 não.
+
+**Resumo executivo para o dono (5 linhas):**
+
+1. A limpeza automática das sessões de certificado foi **reescrita e está
+   certa**. Testei 14 situações diferentes contra o banco: o médico que está no
+   aplicativo do certificado neste instante não é tocado, e nenhuma sessão
+   morta escapa mais guardando token e CPF.
+2. A regra de apagar de vez depois de 12 meses **não consegue apagar nada que
+   ainda tenha segredo** — provei tentando. A trava funciona.
+3. **Um ponto para consertar sem pressa**: quando o provedor recusa uma
+   assinatura por sessão vencida, o código *pretende* apagar o token do médico
+   na hora, mas por um detalhe de escrita ele **não apaga**. A faxina diária
+   pega no dia seguinte, então a exposição é de horas, não permanente.
+4. A rotina que apaga linhas antigas **não tem teste nenhum**. Ela apaga
+   registro de auditoria e é irreversível — é a única operação destrutiva do
+   sprint sem alarme próprio.
+5. A dúvida do cookie na volta do provedor, aberta desde a 1ª rodada, **está
+   respondida e a resposta é boa**: o médico volta logado.
+
+## Estado de cada achado
+
+| # | 3ª rodada | Agora | Uma linha |
+|---|---|---|---|
+| A1 | 🟢 fechado | 🟢 **reconferido** | `npx vitest run` no `apps/web`: **exit 0**, 1003 passed · 64 skipped · 0 falhas |
+| A2 | 🟢 | 🟢 | sem mudança no commit |
+| A3 | 🟢 | 🟢 | e é ela que segura o A8 — ver abaixo |
+| A4 | 🟢 | 🟢 | sem mudança |
+| A5 | 🔵 | 🔵 | sem mudança |
+| A6-R1 | 🟢 | 🟢 **fechado, remedido no predicado NOVO** | `PENDENTE_EM_VOO` e `COLEGA_EM_VOO` intactos nas duas passadas |
+| A6-R2 (=A12) | 🔵 | 🔵 **aberto — e MELHOROU, não piorou** | a faxina segue sem `.catch`, mas o escopo por médico encolheu a pegada de lock |
+| A6-R3 | 🟢 | 🟢 **fechado, e agora por RAMO PRÓPRIO** | o SQL confirma: `expiresAt IS NULL OR NOT(...)` |
+| A7 | 🔵 | 🔵 | sem mudança |
+| A8 | 🔵 alcançável | 🔵 **alcançável e INÓCUO — baixei o risco, não a severidade** | o A3 constrange o valor a `^[A-Z0-9_]{1,60}$` antes do DOM |
+| A9 | 🔵 | 🔵 | sem mudança |
+| A10 | 🔵 | 🔵 | lockfile intocado |
+| A11 | 🟢 | 🟢 | sem mudança |
+| A13 | 🟡 | 🟡 **aberto por DECISÃO, não por defeito** | o predicado novo é honesto: sessão superada ainda é usável, então não é saneada |
+| A14 | 🟡 | 🟢 **fechado** | contrato declara o campo, produtor emite de verdade, regra de evolução escrita |
+| A15 | 🔵 | 🟢 **fechado por TIPO** | união discriminada; os 2 call sites declaram, o `tsc` cobra |
+| A16 | 🔵 | 🟢 **fechado** | recusa antes de qualquer escrita; linha consistente, sem replay |
+| A17 | 🔵 | 🟢 **fechado** | decide por `code`, não por frase |
+| A18 | 🔵 | 🔵 **aberto** | o `state` continua sobrevivendo ao saneamento |
+| — | — | 🟡 **A19 novo** | `credential: undefined` **não apaga** o token no 401 — e o comentário afirma que apaga |
+| — | — | 🟡 **A20 novo** | `apagarSessoesDeAssinaturaVelhas` é destrutivo e **não tem teste nenhum** |
+| — | — | 🔵 **A21 novo** | o ramo `expiresAt IS NULL` não tem guarda de idade |
+| — | — | 🔵 **A22 novo** | o cron ganhou uma 2ª chamada por clínica sem `try/catch` — uma clínica derruba a passada inteira |
+| — | — | 🟢 **SameSite** | medido no pacote instalado: `lax`. A leitura do usuário está certa e **basta** |
+
+---
+
+## 🟢 O PREDICADO NOVO — atacado do zero, e ele aguenta
+
+**Não conferi o raciocínio do coder: reescrevi a matriz.** PoC própria contra o
+banco de DEV, 14 formas de linha, dois médicos na mesma clínica, dados
+sintéticos, tudo apagado no fim.
+
+**Primeiro, o SQL que o Prisma realmente gera** — porque `NOT: { a, b }` tem
+duas traduções plausíveis e a errada (`NOT a AND NOT b`) deixaria toda sessão
+`ATIVA` vencida guardando token para sempre. Capturado com `log: ["query"]`:
+
+```sql
+UPDATE "SignatureSession" SET "credential"=$1, "codeVerifier"=$2, "updatedAt"=$3
+WHERE ("userId" = $4
+  AND ("expiresAt" IS NULL OR (NOT ("status" IN ($5,$6) AND "expiresAt" > $7)))
+  AND ("credential" IS NOT NULL OR "codeVerifier" IS NOT NULL))
+```
+
+✅ É `NOT (a AND b)` — a tradução certa, **medida e não deduzida**. E o ramo
+nulo aparece como `OR` de topo, exatamente como o comentário promete.
+
+**A matriz, escopo `medico` (o do callback):**
+
+```
+ATIVA_VIVA               cred=PRESENTE  vrf=null          ← INTACTA ✅ (viva)
+PENDENTE_EM_VOO          cred=null      vrf=vrf-em-voo    ← INTACTA ✅ (em voo)
+COLEGA_EM_VOO            cred=null      vrf=vrf-colega    ← INTACTA ✅ (A6-R1)
+COLEGA_VENCIDA           cred=PRESENTE  vrf=null          ← INTACTA ✅ (fora do escopo)
+ATIVA_VENCIDA            cred=NULL      vrf=null          ← saneada ✅
+PENDENTE_VENCIDA         cred=NULL      vrf=null          ← saneada ✅
+EXPIRADA_JANELA_FUTURA   cred=NULL      vrf=null          ← saneada ✅ (C6, furo 2)
+EXPIRADA_VENCIDA         cred=NULL      vrf=null          ← saneada ✅
+REVOGADA_JANELA_ABERTA   cred=NULL      vrf=null          ← saneada ✅ (C6, furo 1)
+STATUS_INVENTADO         cred=NULL      vrf=null          ← saneada ✅ (status que ninguém criou)
+ATIVA_SEM_JANELA         cred=NULL      vrf=null          ← saneada ✅ (A6-R3)
+PENDENTE_SEM_JANELA      cred=NULL      vrf=null          ← saneada ✅ (ver A21)
+ativa_minuscula          cred=NULL      vrf=null          ← saneada ✅ (String, não enum: 'ativa' ≠ 'ATIVA')
+CRED_JSON_NULL           cred=NULL      vrf=null          ← saneada ✅ ('null'::jsonb vira SQL NULL)
+
+SANEADAS (escopo medico): 10
+2ª passada (idempotência): 0
+passada CLINICA-INTEIRA depois: 1   ← só a COLEGA_VENCIDA, exatamente
+```
+
+**As três perguntas do usuário, respondidas por medição:**
+
+1. **Alcança tudo que deve?** Sim. As duas formas do C6 (`REVOGADA` com janela
+   aberta, `EXPIRADA` com janela futura) caem, e `STATUS_INVENTADO` mostra por
+   que a forma por negação era a certa: ela cobre **status que ainda não
+   existem**. A observação que eu tinha registrado na 3ª rodada como "latente,
+   vale uma linha de comentário" (`STATUS_DESCONHECIDO`) está **fechada por
+   construção** — o coder resolveu a classe, não o caso.
+2. **Deixa alguma viva/em voo escapar?** Não. As três que deviam sobreviver
+   sobreviveram, incluindo a do colega — que era a A6-R1.
+3. **O ramo nulo abre algo?** Abre uma fresta teórica e só ela: ver **A21**.
+   Não abre nada de exposição.
+
+⚠️ **E a lógica de três valores está certa pela razão certa.** O usuário
+descobriu o ramo nulo porque o caso `SEM_JANELA` reprovou — isto é, a trava
+achou o defeito antes do gate. Confirmo a explicação: `NOT (TRUE AND NULL)` é
+`NULL`, e linha que avalia `NULL` não entra no `WHERE`. Ela está correta e o
+comentário do código a descreve corretamente.
+
+---
+
+## 🟡 A19 (NOVO) — o token do 401 **não** sai da linha, e o comentário jura que sai
+
+**Onde**: `apps/web/lib/actions/signature.ts:459-476` (`signDocument`) e
+`:665-682` (`signProntuario`) — o ramo `SignatureAuthExpiredError`.
+
+O `data` do `update` é:
+
+```ts
+data: {
+  status: "EXPIRADA",
+  expiresAt: new Date(),
+  credential: undefined,   // ← ☠️ AQUI
+  codeVerifier: null,
+}
+```
+
+E o comentário três linhas acima afirma: *"E o segredo sai AQUI, na mesma
+escrita: esperar o cron do dia seguinte é retenção sem motivo"*.
+
+**Ele não sai. Em Prisma, `undefined` significa "não mexa neste campo"** — o
+campo nem entra no `SET`. PoC executada com o `data` copiado verbatim:
+
+```sql
+UPDATE "SignatureSession" SET "status"=$1, "expiresAt"=$2, "codeVerifier"=$3, "updatedAt"=$4 …
+                              ↑ o "credential" NÃO está no SET
+```
+
+```
+>>> status      : EXPIRADA
+>>> codeVerifier: null
+>>> credential  : {"cpf":"000.000.000-00","expiresAt":"…","accessToken":"tok-sintetico","subjectName":"…"}
+>>> ☠️ O ACCESS TOKEN E O CPF CONTINUAM NA LINHA
+```
+
+⚠️ **É a terceira variante do mesmo sentinela, e o próprio arquivo do
+saneamento avisa sobre as outras duas** (`Prisma.DbNull` na escrita,
+`{ equals: Prisma.DbNull }` na leitura). `undefined` é a que ninguém escreveu no
+docblock, é a única que o `tsc` aceita em silêncio, e é a que foi usada.
+
+**Severidade 🟡 e não 🔴, e a razão é medida**: a mesma escrita põe
+`expiresAt = agora`, e o predicado novo alcança `EXPIRADA` com janela vencida —
+provado na matriz acima (`EXPIRADA_VENCIDA` → saneada). Então **a faxina diária
+fecha o buraco**. A retenção real é de até ~24 h, não indefinida. Não há
+exposição: RLS de pé, e o token já está morto do lado do PSC (foi um 401 que
+trouxe o código até aqui).
+
+**O que me faz reportar mesmo assim** é o par: um comentário que afirma um
+comportamento que não existe é pior do que a ausência dele, porque a próxima
+sessão vai ler "o segredo sai aqui" e não conferir. E é dado pessoal (CPF) em
+produto de saúde.
+
+**Correção proposta** (não aplicada), nos dois arquivos:
+
+```ts
+data: {
+  status: "EXPIRADA",
+  expiresAt: new Date(),
+  /* ⚠️ `Prisma.DbNull`, NUNCA `undefined`: em Prisma `undefined` significa
+     "não mexa neste campo" e o `credential` nem entra no `SET` — medido.
+     `null` também não serve: grava `'null'::jsonb`, que é outra coisa. */
+  credential: Prisma.DbNull,
+  codeVerifier: null,
+},
+```
+
+⚠️ **E a trava que falta, com as mesmas expressões da guarda**: hoje **nenhum
+teste da base exercita o ramo `SignatureAuthExpiredError`** (`grep` por
+`SignatureAuthExpiredError` em `apps/web/test` e `packages/*/test`: **zero
+ocorrências**). Um caso que assine com sessão que o PSC recusa com 401 e leia a
+linha depois — `credential` tem de estar `null`, não "algum valor" — mata esta
+classe inteira.
+
+---
+
+## 🟡 A20 (NOVO) — a única operação irreversível do sprint não tem alarme
+
+**Onde**: `packages/db/src/apagarSessoesDeAssinaturaVelhas`
+(`sanitizar-sessoes-de-assinatura.ts:81-97`).
+
+**A resposta ao 🔴 do usuário — "dá para ele apagar linha que ainda tenha
+segredo?" — é NÃO, e eu tentei.** SQL capturado e matriz executada:
+
+```sql
+DELETE FROM "SignatureSession"
+WHERE ("updatedAt" < $1 AND "credential" IS NULL AND "codeVerifier" IS NULL)
+```
+
+```
+VELHA_LIMPA          APAGADA   ← 400 dias, sem segredo          ✅
+VELHA_COM_TOKEN      FICOU     ← 400 dias, credential presente  ✅ a guarda segura
+VELHA_COM_VERIFIER   FICOU     ← 400 dias, codeVerifier presente ✅
+VELHA_JSON_NULL      FICOU     ← 'null'::jsonb ≠ SQL NULL       ✅ (o saneamento converte antes)
+NOVA_LIMPA           FICOU     ← 10 dias                        ✅
+VIVA_400_DIAS        FICOU     ← ATIVA com credential           ✅
+```
+
+O predicado está **certo**, inclusive na borda `'null'::jsonb` que quase
+ninguém lembra. O problema é outro: **ele não tem teste nenhum.** `grep` por
+`apagarSessoesDeAssinaturaVelhas` em todos os `test/` do repo devolve **uma**
+ocorrência, e é um **dublê** (`assistant-purga-agendada.test.ts:90`) que prova
+a fiação, não o predicado.
+
+Compare com o vizinho: `sanitizarSessoesDeAssinatura` tem **8 casos contra o
+Postgres**, e foram eles que acharam a A6-R1 e o C6. A função que **apaga** —
+irreversível, sobre a linha que existe para responder pergunta de auditoria —
+tem zero.
+
+⚠️ É a regra 5 do meu papel (*recorrência vira sistema*) na direção contrária:
+este sprint já pagou **duas** regressões de predicado (A6-R1 e C6), as duas
+achadas por teste de banco, e a terceira função de predicado nasceu sem um.
+
+**Correção proposta** (não aplicada) — três casos no
+`packages/db/test/sanitizar-sessoes-de-assinatura.db.test.ts`, com as mesmas
+expressões da guarda:
+
+1. linha de 400 dias **com `credential`** → `deleteMany` **não** a alcança;
+2. linha de 400 dias **com `codeVerifier`** → idem;
+3. linha de 400 dias **saneada** → apagada; a de 10 dias saneada → fica.
+
+---
+
+## 🔵 A21 (NOVO) — o ramo `expiresAt IS NULL` não tem guarda de idade
+
+O ramo nulo é incondicional: **qualquer** linha com `expiresAt IS NULL` e
+segredo é saneada, inclusive uma criada há um segundo. Medido:
+`PENDENTE_SEM_JANELA` foi saneada na mesma passada em que foi semeada.
+
+**Hoje é inalcançável**, e conferi a razão: `startSignatureAuth` grava
+`expiresAt` no **mesmo `create`** que o `codeVerifier`
+(`signature.ts` — `expiresAt: new Date(Date.now() + 15 * 60_000)`), e o callback
+grava o `expiresAt` da credencial. Não existe janela em que uma linha viva
+tenha `expiresAt` nulo.
+
+Registro porque a guarda que eu propus na 2ª rodada
+(`createdAt: { lt: agora - 1h }`) foi retirada, e a 3ª rodada já tinha medido a
+mesma fresta (`SEM_JANELA_CRIADA_AGORA`). O dia em que alguém criar a linha em
+dois passos — um campo novo, um refactor do `create` — a fresta vira a A6-R1 de
+novo, e o sintoma é o caro: o médico autentica no celular e a autorização
+queima. Uma linha fecha:
+
+```ts
+{ expiresAt: null, createdAt: { lt: new Date(agora.getTime() - 3_600_000) } },
+```
+
+⚠️ A direção da falha atual é *destruir segredo cedo demais*, que é a direção
+segura para LGPD e a insegura para o médico. Por isso 🔵 e não 🟡.
+
+## 🔵 A22 (NOVO) — uma clínica com erro derruba a faxina de todas
+
+`purge-assistant/route.ts:143-158` ganhou uma **segunda** chamada por clínica
+(`apagarSessoesDeAssinaturaVelhas`), e nem ela nem o `sanitizarSessoesDeAssinatura`
+ao lado estão em `try/catch`. O `for` sobre `clinicas` não protege a iteração:
+uma exceção em **uma** clínica aborta o `GET` e as clínicas seguintes não são
+purgadas naquele dia — nem as sessões de certificado, nem as conversas do
+assistente.
+
+**Não é regressão deste commit** (`executarPurga` já era assim), mas o commit
+**dobrou a superfície**. O conserto é um `try/catch` por clínica que loga o
+`tenantId` e segue — a purga é idempotente, então perder uma clínica por um dia
+não corrompe nada; perder todas, sim.
+
+## 🔵 A18 e a âncora de idade — o que o `updatedAt` faz com o relógio dos 12 meses
+
+**A resposta ao 🔴 do usuário sobre a âncora: ela é confiável para o caso comum
+e o docblock a descreve errado para o caso legado.** Medido:
+
+```
+>>> updatedAt ANTES do saneamento : 2025-07-22T13:18:17Z   (linha de 400 dias)
+>>> updatedAt DEPOIS do saneamento: 2026-08-26T13:18:18Z   ← o relógio ZEROU
+>>> createdAt (inalterado)        : 2025-07-22T13:18:17Z
+>>> deleteMany logo depois: 0 apagada(s)
+>>> a linha de 400 dias, já saneada, CONTINUA NO BANCO
+```
+
+- **Caso comum** (sessão morre hoje, cron saneia amanhã): `updatedAt` ≈ data da
+  morte, e 12 meses depois dela é exatamente a intenção do dono. ✅
+- **Caso legado / backlog** (linha que já estava velha guardando segredo): o
+  saneamento **reinicia** o relógio. A linha mais atrasada de todas ganha mais
+  365 dias — e o docblock diz o contrário: *"ela é SANEADA primeiro … e só na
+  passada seguinte vira candidata"*. A passada seguinte é **amanhã** na prosa e
+  **daqui a um ano** no código.
+
+Severidade 🔵: nesse ponto a linha **não tem mais segredo** — sobra metadado
+(`provider`, datas, `lifetimeSec`/`grantedSec`, `userId` e, pela **A18**, o
+`state` morto). Não é exposição; é retenção de metadado além da janela que o
+dono escolheu.
+
+**Duas saídas, a decisão é do dono**: ancorar em `createdAt` (a guarda de
+"sem segredo" já impede apagar linha viva, então é seguro), ou manter
+`updatedAt` e **corrigir o docblock** para dizer o que ele faz. A segunda é de
+graça e honesta.
+
+## 🟢 A16 — a recusa por janela vencida está limpa
+
+Atacada nas duas perguntas do usuário:
+
+- **A linha fica consistente?** Sim, e pela razão mais forte possível: a recusa
+  acontece **antes de qualquer escrita** (`return fail("janela_vencida")` vem
+  antes do `withTenant`). Não há estado parcial — a linha continua `PENDENTE`
+  como estava, e `getSignatureState` (que exige `ATIVA` **e** `expiresAt >
+  agora`) reporta "não conectado", que é a verdade. O erro que a 3ª rodada
+  mediu — tela dizendo "Conectado até" sobre credencial já apagada — não tem
+  como acontecer neste caminho.
+- **O `state` permite replay?** Não. Ele sobrevive, mas para reusá-lo é preciso
+  (1) o cookie de sessão do próprio médico — `session.userId !== auth.user.id`
+  → `usuario_diferente` — e (2) um `code` novo, porque o que veio já foi
+  **consumido com sucesso** no `/token`. Um terceiro não tem nem um nem outro.
+  O que o `state` sobrevivente permite é o médico **retentar**, que é o
+  desenho.
+- ✅ E o `console.error` da recusa leva só `provider` e `expiresAt` — nenhum
+  segredo, nenhum corpo de terceiro.
+- ⚠️ **Uma assimetria 🔵, dentro da A18**: o caminho `autorizacao_falhou` anula
+  o `codeVerifier`; o `janela_vencida` não. O verifier fica na linha até a
+  janela de 15 min fechar **e** o cron passar. Não é explorável (o `code` já
+  queimou), é higiene — e o `data: { codeVerifier: null }` já existe pronto
+  três linhas abaixo.
+
+Sobre o limiar: `grantedSec === 0` com `Math.round` recusa janelas de até ~0,5 s.
+A faixa que ainda passaria (grant de 1 s, com a transação demorando mais que
+isso) é estreita e não a considero um achado — mas registro que a defesa é um
+**limiar**, não uma estrutura. A forma estrutural seria excluir o `id` da sessão
+recém-gravada da faxina que roda logo abaixo.
+
+## 🟢 A15 — fechado por tipo, conferido nos dois call sites
+
+União discriminada
+`{ escopo: "clinica-inteira" } | { escopo: "medico"; userId: string }`, e o
+`escopoDoMedico` só monta o filtro no ramo `"medico"`. Os **dois** call sites de
+produção declaram (`callback/route.ts:145` → `medico` + `auth.user.id`;
+`purge-assistant/route.ts:145` → `clinica-inteira`), nenhum usa `as` para
+escapar. Não há mais como um `userId` falsy degradar para a clínica inteira: o
+tipo não tem esse estado. ✅ É o conserto certo — a classe, não o caso.
+
+## 🟢 A14 — fechado, e o produtor emite de verdade
+
+Conferi as três pontas, porque contrato que declara e produtor que não emite é
+o mesmo problema com outra cara:
+
+- **Contrato**: `ExportedDocumentSchema.signatureAdapter: z.string().nullable().optional()` ✅
+- **Produtor**: `apps/web/lib/clinical-export.ts:276` preenche, e a query é
+  `tx.document.findMany({ where, orderBy })` **sem `select`** — logo todos os
+  escalares vêm, incluindo a coluna `signatureAdapter String?` do
+  `schema.prisma:423`. O `as` no acesso é ruído de tipo, não ausência de dado. ✅
+- **Trava**: `assinatura-travas-de-servidor.test.ts:522` —
+  *"🔴 `signatureAdapter` sai no registro.json @spec:AC-2.2.3"*. ✅
+
+A regra de evolução (*campo novo e opcional não sobe a versão*) está escrita na
+constante, é a regra usual de compatibilidade retroativa e é decisão do dono
+registrada. Do meu lado — exportação de dado clínico — o campo **não acrescenta
+dado pessoal nenhum** ao pacote: é `"mock" | "certillion" | null` sobre o
+processo, não sobre o paciente. E fecha um defeito de LGPD que era real: um
+manifesto legível por máquina afirmando `ASSINADO` sobre assinatura de teste.
+✅ Sem achado.
+
+## 🟢 C1 — o `code: "sessao_morta"` não vaza
+
+Contrato novo saindo para o cliente, atacado como tal. `SignatureFailureCode` é
+uma união de **um literal**. Ele é anexado em exatamente três pontos, e todos
+descrevem estado que o médico já vê na tela: as duas saídas
+`!session?.credential` e o ramo `error instanceof SignatureAuthExpiredError`.
+Não carrega `error.message`, não carrega código de provedor, não distingue
+"nunca conectou" de "conectou e expirou" com granularidade que sirva a alguém de
+fora. ✅ Sem achado. E fecha a **A17**: decidir por `code` em vez de regex sobre
+prosa é a lição da D158 aplicada, não uma reescrita cosmética.
+
+## 🟢 SameSite — medido, e a leitura do usuário está certa
+
+Confirmo as duas metades, no pacote instalado:
+
+```
+apps/web/lib/auth.ts   → grep advanced|cookie|sameSite|crossSubDomain|useSecureCookies : ZERO linhas
+better-auth@1.6.25     → dist/cookies/index.mjs, createCookie():
+    attributes: { secure: !!secureCookiePrefix, sameSite: "lax", path: "/",
+                  httpOnly: true, … }
+```
+
+Nada sobrescreve o default, então o cookie de sessão é `SameSite=Lax` +
+`HttpOnly`. **`Lax` envia o cookie em navegação de topo por GET vinda de
+terceiro** — que é exatamente a volta do PSC. O médico volta logado. ✅
+
+**Isto basta para a pergunta, e eu tiro o item da lista de "não medido"** — era
+o que eu levaria ao go-live antes de qualquer 🔵, e está respondido sem gastar
+assinatura real.
+
+⚠️ **Uma condição, para a próxima sessão não ler isto como cheque em branco**:
+`Lax` cobre a volta porque o adapter pede `response_type=code` e **não** define
+`response_mode` (conferido em `certillion-signature.ts:246`), então o PSC volta
+por **GET com query**. Se algum dia o fluxo passar a `response_mode=form_post`,
+o retorno vira POST cross-site, o `Lax` **não** manda o cookie, e o médico cai
+em `/login` com a autorização queimada — o sintoma caro da A6-R1 por outra
+causa. Vale a viagem real só nesse cenário.
+
+## 🔵 A12 — aberto, e **não** piorou: melhorou
+
+A resposta à pergunta do usuário é o contrário do que ele suspeitava. A faxina
+continua dentro da `$transaction` que grava a credencial e continua **sem
+`.catch`** — a fragilidade estrutural é a mesma da 2ª rodada: uma escrita
+acessória pode derrubar a essencial num caminho de tentativa única.
+
+Mas a **pegada** encolheu. Na 2ª rodada o `updateMany` dentro da transação era
+**tenant-wide** (todas as linhas da clínica); agora é `escopo: "medico"` — as
+linhas de um usuário só, e `startSignatureAuth` garante no máximo uma
+`PENDENTE` por médico. Menos linhas travadas, menos chance de contenção entre
+dois callbacks simultâneos da mesma clínica — que era o cenário concreto que eu
+descrevi. **A frequência caiu; a estrutura não mudou.** Continua 🔵, mesma
+correção: tirar a faxina da transação e deixá-la depois com
+`.catch(() => undefined)`, como o caminho do `catch` já faz.
+
+## 🔵 A8 — alcançável, e inócuo pela porta que o A3 fechou
+
+Reconferido de ponta a ponta, que era o pedido. `pscOptionLabel` de fato devolve
+`code` verbatim para provedor desconhecido, e os dois call sites são reais
+(`signature-panel.tsx:234` e `:402`). **Mas o valor que chega lá é constrangido
+antes**:
+
+- `:402` recebe `p` de `listarPscsDisponiveis`, que desde o conserto do **A3**
+  filtra por `PscProviderSchema` → `^[A-Z0-9_]+$`, `min(1).max(60)`;
+- `:234` recebe `provider` da coluna, gravado de `parsed.data.pscName`, validado
+  pelo **mesmo** schema.
+
+Um alfabeto de `[A-Z0-9_]` não constrói tag, atributo nem `javascript:`, e o
+React escapa por cima. O `fallbackFromApi` (2º parâmetro) segue **sem nenhum
+chamador**. **Severidade inalterada (🔵); risco efetivo, baixei.** Vale registrar
+o padrão: foi o conserto de **outro** achado que fechou este — é o argumento a
+favor de validar na borda do terceiro, e não em cada consumidor.
+
+## 🟡 A13 — aberto, e o predicado novo torna a decisão mais nítida
+
+Remedido: `ATIVA_VIVA` sobrevive à faxina do escopo do próprio médico. Isso
+está **certo** e é o predicado sendo honesto — uma sessão `ATIVA` com janela
+aberta *ainda dá para usar*, e o predicado responde exatamente essa pergunta.
+
+O que fica é a decisão de produto, inalterada desde a 3ª rodada: quando o médico
+reconecta, a sessão anterior segue guardando token + CPF até a janela dela
+vencer (até 24 h com RemoteID). Se ele reconecta **porque** desconfiou, a cópia
+velha continua lá. Fechar isso não é mexer no predicado — é o callback anular
+explicitamente a sessão que ele está substituindo (`status: "EXPIRADA"`,
+`expiresAt: agora`, `credential: Prisma.DbNull`) nas linhas `ATIVA` anteriores
+**do mesmo médico**. 🙋 Decisão do dono: é trocar 24 h de retenção por perder a
+sessão antiga em caso de reconexão acidental.
+
+⚠️ Conferi o efeito colateral que essa correção poderia ter: as três leituras de
+sessão (`getSignatureState:209`, `signDocument:379`, `signProntuario:531`) usam
+todas `orderBy: { createdAt: "desc" }` + `expiresAt: { gt: agora }`, então
+nenhuma delas pegaria a sessão velha por engano. A correção é segura por esse
+lado.
+
+## Gate executável — verde, remedido
+
+```
+apps/web    npx vitest run   → EXIT 0 · 97 arquivos · 1003 passed · 64 skipped · 0 falhas
+packages/db RUN_DB_TESTS=1 npx vitest run test/sanitizar-…db.test.ts
+                             → EXIT 0 · 8 passed
+```
+
+O **A1** — que bloqueou as rodadas 1 e 2 — segue fechado no commit novo.
+
+## O que NÃO deu para exercitar
+
+1. **A API real da Certillion** — segue proibida pelo escopo e segue certo.
+   O `expires_in` real e o `code` repetido continuam não verificados.
+2. **A corrida real de dois callbacks** (A7, A12) — segue por leitura.
+3. **`pnpm build`** — não rodei. É a B423.
+4. **O cron em produção** — a A22 é lida no código; não simulei uma clínica que
+   lança no meio do `for`.
+5. **Fluxo ponta a ponta com certificado real** — adiado pela **D60**.
+6. ✅ **`SameSite`** sai desta lista: medido no pacote instalado.
+
+## Observação de processo
+
+`git status --short` vazio no início e no fim. PoCs desta rodada, todas
+removidas e conferidas:
+
+- `packages/db/test/zz-poc-r4.db.test.ts` — a matriz de 14 linhas e a captura do
+  SQL; criado, medido, removido;
+- `packages/db/test/zz-poc-r4b.db.test.ts` — a retenção, a âncora `updatedAt` e o
+  `data` do 401; criado, medido, removido;
+- as linhas sintéticas semeadas no banco de dev (dois `tenantId` aleatórios,
+  CPF `000.000.000-00`, tokens `tok-sintetico`) foram apagadas nos `afterAll` e
+  a árvore reconferida.
+
+⚠️ **Uma nota metodológica que vale mais que os achados**: a A19 e a confirmação
+do `NOT (a AND b)` só apareceram porque desta vez eu **capturei o SQL gerado**
+(`log: [{ emit: "event", level: "query" }]`) em vez de raciocinar sobre a
+intenção do `where`. Duas das três regressões de predicado deste sprint
+(A6-R1, C6) nasceram de alguém — eu inclusive — deduzir o que o Prisma faria.
+Para a próxima auditoria de predicado neste repo: **leia o `UPDATE`/`DELETE`,
+não o objeto TypeScript.**
