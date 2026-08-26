@@ -5,6 +5,21 @@
 > Atualizada em **24/08/2026**: bloco `meta`, os 19 acceptance criteria do sprint 1 numerados e taggeados
 > `@spec:AC-1.x.y`, e a **Q1 respondida**. O prompt de execução do sprint 1 está em
 > `docs/sessoes/prompt-sprint-1-icp-certillion.md`.
+>
+> ⚠️ **Atualizado em 25/08/2026, ao fim do sprint 2** — e este espelho está
+> DEFASADO em relação ao JSON quanto ao sprint 2. O que mudou lá e não aqui:
+> as decisões **D61** (teto de teste de 30 s), **D62** (retenção de 12 meses da
+> `SignatureSession`) e **D63** (`signatureAdapter` no manifesto de exportação);
+> a confirmação da **D58** pelo DONO (não pelo fornecedor — a pergunta ao
+> Rodrigo segue aberta); os `gates_executados` das quatro rodadas; e **três
+> criteria alterados APÓS a implementação** (`AC-2.2.1`, `AC-2.2.2`,
+> `AC-2.3.3`), que o JSON marca como prova mais fraca.
+>
+> ⛔ **Não reescrevi o espelho inteiro de propósito**: ele tem 300+ linhas e
+> reescrevê-lo à mão no fechamento é a maneira mais rápida de introduzir
+> divergência nova. Quem precisar do sprint 2 exato **lê o JSON**, que é o
+> canônico e está completo. Regenerar este espelho é trabalho do
+> `criar-specs` modo Revisar, e está registrado aqui para não se perder.
 
 ## Uma pergunta ao dono ainda aberta (era duas)
 

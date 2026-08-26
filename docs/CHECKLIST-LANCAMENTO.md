@@ -64,6 +64,36 @@
 - [ ] **Um médico com certificado ICP assina um documento de teste, ponta a ponta, contra a API real.**
 - [ ] **Esse PDF passa em `validar.iti.gov.br`** (ou no Adobe Reader) como assinatura ICP-Brasil **válida** — com **print** anexado ao relatório do gate.
 - [ ] **O tempo real da assinatura é medido** e gravado em `SIGNATURE_TIMEOUT_MS` (`packages/core/src/adapters/certillion-signature.ts`), com a data no comentário. Hoje o valor é um **teto de segurança de 120 s, não uma medição** — e o sprint 4 consome essa constante.
+- [ ] 🔴 **Contar, EM PRODUÇÃO, quantos documentos já foram assinados** — e decidir o backfill a partir do número.
+
+  > Acrescentado em 25/08/2026, no sprint 2. Vem do achado **A3** do gate
+  > `testar-sistema:features`, e está aqui em vez de só no relatório do gate
+  > porque o relatório tem 2.175 linhas e ninguém o relê no go-live.
+
+  A consulta (somente leitura, roda com o bloco `#Prod` do `packages/db/.env`
+  descomentado — e **comentado de volta na mesma hora**):
+
+  ```sql
+  SELECT count(*) FROM "Document"        WHERE "signedPdfKey" IS NOT NULL;
+  SELECT count(*) FROM "ProntuarioEntry" WHERE "signedPdfKey" IS NOT NULL;
+  ```
+
+  **O critério, decidido de antemão para ninguém interpretar o número depois:**
+
+  - **Soma = 0** → o item MORRE aqui. Não há acervo a marcar, e o
+    `signatureAdapter` nulo do sprint 2 não engana ninguém. Em `dev` a
+    contagem é **0 de 303** documentos (medido pelo gate em 25/08/2026).
+  - **Soma > 0** → **backfill ANTES do go-live**, marcando as linhas assinadas
+    existentes como `signatureAdapter = 'mock'`. ☠️ Nenhuma assinatura real
+    jamais aconteceu neste produto (a D60 diz por quê: a Zyma não tem
+    certificado), então toda assinatura pré-existente É de mock — e sem a
+    marca ela passa a **parecer válida** no instante em que a Certillion real
+    entrar no ar. Quem descobriria é o farmacêutico.
+
+  ⚠️ **Não faça o backfill "por precaução" sem contar.** Se por algum motivo
+  houver assinatura real antiga, carimbá-la de teste inverte o erro para o
+  lado pior: um documento válido anunciado como sem validade.
+
 
 ☠️ **POR QUE ISTO É BLOQUEIO E NÃO "seria bom".** O passo `/oauth/signature` —
 o único que produz assinatura, e o único que **cobra** — **nunca falou com a API
