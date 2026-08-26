@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
   TAMANHO_DO_PROTOCOLO,
   TEXTO_ICP,
@@ -46,6 +46,28 @@ const BASE = "https://dashboard.zymaclinic.com.br";
  * O teste que "não achava" o CRM estava certo sobre os bytes e errado sobre o
  * PDF. Aqui os streams são inflados antes de procurar.
  */
+/**
+ * Decodifica WinAnsi (CP1252), que é como o pdf-lib grava — NÃO latin1.
+ *
+ * ⚠️ Medido: decodificar em latin1 devolve o travessão (`0x97`) como caractere
+ * de controle, e aí `widthOfTextAtSize` estoura com *"WinAnsi cannot encode"*.
+ * A faixa 0x80–0x9F é justamente onde os dois padrões divergem.
+ */
+function deWinAnsi(buf: Buffer): string {
+  // Tabela CP1252 0x80-0x9F por CODE POINT (nao por literal): a versao
+  // anterior foi escrita como string e as posicoes nao atribuidas se
+  // perderam, deslocando TODOS os indices seguintes. O travessao passava a
+  // ser decodificado como outro caractere -- codificavel, entao o teste
+  // passava, e a largura medida ficava errada em silencio.
+  const ALTO = [8364,0,8218,402,8222,8230,8224,8225,710,8240,352,8249,338,0,381,0,0,8216,8217,8220,8221,8226,8211,8212,732,8482,353,8250,339,0,382,376];
+  let saida = "";
+  for (const b of buf) {
+    const cp = b >= 0x80 && b <= 0x9f ? ALTO[b - 0x80]! : b;
+    saida += String.fromCharCode(cp === 0 ? 0x3f : cp);
+  }
+  return saida;
+}
+
 function textoDoPdf(bytes: Uint8Array): string {
   const bruto = Buffer.from(bytes);
   const mapa = bruto.toString("latin1");
@@ -87,7 +109,7 @@ function textoDoPdf(bytes: Uint8Array): string {
     if (b < 0) break;
     const hex = saida.slice(a + 1, b);
     if (/^[0-9A-Fa-f]+$/.test(hex) && hex.length % 2 === 0) {
-      texto += Buffer.from(hex, "hex").toString("latin1") + " ";
+      texto += deWinAnsi(Buffer.from(hex, "hex")) + " ";
     }
     p = b + 1;
   }
@@ -152,7 +174,7 @@ function posicoesDeTexto(
       size: Number(m[1]),
       x: Number(m[2]),
       y: Number(m[3]),
-      texto: Buffer.from(m[4]!, "hex").toString("latin1"),
+      texto: deWinAnsi(Buffer.from(m[4]!, "hex")),
     });
   }
   return saida;
@@ -381,9 +403,40 @@ describe("o PDF médico verificável", () => {
     vi.unstubAllEnvs();
   });
 
-  it("o texto legal ICP-Brasil é o da MP 2.200-2/2001 @spec:AC-3.2.1", () => {
+  it("🔴 o rodapé NÃO afirma que o documento foi assinado — B432 @spec:AC-3.2.1", async () => {
+    /*
+     * ☠️ O CASO QUE SEIS GATES NÃO TINHAM. O texto anterior dizia *"Documento
+     * assinado digitalmente conforme ICP-Brasil…"* — no passado, como fato — e
+     * era impresso na EMISSÃO, quando `signatureStatus` é `NAO_ASSINADO` para
+     * TODO documento. O papel afirmava o que ainda não tinha acontecido.
+     *
+     * Todos os gates conferiram que o rodapé EXISTE, porque é assim que a SPEC
+     * o especifica. Nenhum perguntou se ele é VERDADEIRO. A pergunta veio de
+     * fora, de produto.
+     *
+     * ⛔ E não se conserta depois: o rodapé entra no PDF de origem e a
+     * assinatura o torna imutável (invariante 6).
+     */
     expect(TEXTO_ICP).toContain("ICP-Brasil");
     expect(TEXTO_ICP).toContain("MP 2.200-2/2001");
+
+    // A trava: nenhuma forma verbal que declare a assinatura como consumada.
+    for (const afirmacao of [
+      "assinado digitalmente",
+      "Documento assinado",
+      "foi assinado",
+      "está assinado",
+    ]) {
+      expect(
+        TEXTO_ICP.toLowerCase().includes(afirmacao.toLowerCase()),
+        `o rodapé AFIRMA "${afirmacao}" sobre um documento que nasce NAO_ASSINADO`,
+      ).toBe(false);
+    }
+
+    // E o mesmo, medido no PDF de verdade — não só na constante.
+    const texto = textoDoPdf(await renderDocumentPdf(entradaValida()));
+    expect(texto.toLowerCase()).not.toContain("assinado digitalmente");
+    expect(texto).toContain("ICP-Brasil");
   });
 
   it("a URL de verificação vem de NEXT_PUBLIC_APP_URL (D65) @spec:AC-3.2.1", () => {
@@ -459,9 +512,19 @@ describe("o PDF médico verificável", () => {
     const posicoes = posicoesDeTexto(bytes);
     expect(posicoes.length).toBeGreaterThan(50);
 
+    /*
+     * ⚠️ MÉTRICA REAL DA FONTE, e não uma média por caractere. A 1ª versão
+     * estimava `texto.length * size * 0,6`, o que superestima Helvetica em ~20%
+     * — e uma linha que ocupa EXATAMENTE a largura disponível passava a ser
+     * acusada de invadir o QR. O teste estava certo sobre a conta que fazia e
+     * errado sobre a tinta. Aqui usa-se o mesmo `widthOfTextAtSize` que o
+     * gerador usa para decidir a quebra.
+     */
+    const aferidor = await PDFDocument.create();
+    const helvetica = await aferidor.embedFont(StandardFonts.Helvetica);
+
     for (const { x, y, size, texto } of posicoes) {
-      // Helvetica tem ~0,55 em de largura média; 0,6 erra para o lado de acusar.
-      const larguraAprox = texto.length * size * 0.6;
+      const larguraAprox = helvetica.widthOfTextAtSize(texto, size);
       const invadeQr =
         y >= QR.y0 - 10 && y <= QR.y1 && x + larguraAprox >= QR.x0 && x <= QR.x1;
       expect(invadeQr, `"${texto.slice(0, 40)}" em (${x}, ${y}) invade o QR`).toBe(false);

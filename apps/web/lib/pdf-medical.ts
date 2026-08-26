@@ -125,8 +125,34 @@ const QR_OPCOES = { errorCorrectionLevel: "L", margin: 0, scale: 3 } as const;
 /** Lado do QR desenhado na página, em pontos PDF (~2,3 cm). */
 const QR_LADO = 64;
 
+/**
+ * ☠️ ESTE TEXTO AFIRMAVA, E A AFIRMAÇÃO ERA FALSA NA MAIORIA DOS CASOS — B432.
+ *
+ * Ele dizia *"Documento assinado digitalmente conforme ICP-Brasil (MP
+ * 2.200-2/2001)."* — no passado, como fato consumado. Mas `drawVerificationFooter`
+ * é chamado na EMISSÃO, e `issueDocument` nunca seta `signatureStatus`: **todo**
+ * documento nasce `NAO_ASSINADO`. Ou seja, todo papel saía do prédio afirmando
+ * uma assinatura que ainda não existia, e que na maioria dos casos nunca
+ * existiria.
+ *
+ * 🔴 Seis gates passaram por cima porque a feature 3.2 da SPEC especifica a
+ * frase como requisito PLANO: todos conferiram que o rodapé EXISTE, ninguém
+ * perguntou se ele é VERDADEIRO. É a mesma família da D63 (o manifesto de
+ * exportação afirmando "assinado" sobre assinatura de teste), com o agravante de
+ * o artefato ser papel e circular fora da clínica.
+ *
+ * ⛔ E NÃO DÁ PARA CORRIGIR DEPOIS: o rodapé entra no PDF de ORIGEM, porque
+ * assinado ele é imutável (invariante 6). O texto tem de ser verdadeiro no
+ * instante da emissão, quando ainda não se sabe o destino do documento.
+ *
+ * ✅ A saída (D68): o papel para de AFIRMAR e passa a APONTAR. A referência
+ * legal continua — ela é o que informa o leitor sobre o que dá validade —, mas
+ * enunciada como CONDIÇÃO, não como fato. Quem diz o estado real é a rota de
+ * verificação, que é viva e está sempre atual; o papel é um instantâneo e nunca
+ * poderia sustentar essa afirmação sozinho.
+ */
 export const TEXTO_ICP =
-  "Documento assinado digitalmente conforme ICP-Brasil (MP 2.200-2/2001).";
+  "A validade jurídica deste documento depende de assinatura digital ICP-Brasil (MP 2.200-2/2001). Confira a situação em:";
 
 /**
  * Desenha, no rodapé da página, o bloco de conformidade ICP-Brasil: texto legal,
@@ -156,13 +182,44 @@ export async function drawVerificationFooter(
 
   // O texto para à esquerda do QR: a largura disponível é o que sobra até ele.
   const larguraTexto = qrX - margin - 12;
-  const linhas = [TEXTO_ICP, `Original disponível em: ${url}`, `Protocolo: ${protocolo}`];
+  /*
+   * ⚠️ QUEBRA DE LINHA, e ela existe por um erro medido. A 1ª versão deste
+   * rodapé encolhia a fonte quando o texto não cabia. Quando o `TEXTO_ICP` ficou
+   * mais longo (B432), encolher não bastou: a linha passou a alcançar o QR em
+   * `x=475,28`, e a trava geométrica de `verificacao-protocolo-e-pdf.test.ts`
+   * reprovou na hora — "A validade jurídica deste documento depe…" em (56, 84).
+   *
+   * Encolher tipografia para caber é o instinto errado num rodapé que já está em
+   * 7,5pt e precisa ser lido em papel. O certo é quebrar.
+   */
+  const SIZE = 7.5;
+  const quebrar = (texto: string): string[] => {
+    const linhas: string[] = [];
+    let atual = "";
+    for (const palavra of texto.split(" ")) {
+      const candidata = atual ? `${atual} ${palavra}` : palavra;
+      if (atual && font.widthOfTextAtSize(candidata, SIZE) > larguraTexto) {
+        linhas.push(atual);
+        atual = palavra;
+      } else {
+        atual = candidata;
+      }
+    }
+    if (atual) linhas.push(atual);
+    return linhas;
+  };
 
-  let y = 28 + QR_LADO - 8;
+  // A URL não se quebra: partida ao meio ela deixa de ser digitável.
+  const linhas = [...quebrar(TEXTO_ICP), url, `Protocolo: ${protocolo}`];
+
+  /*
+   * Desenha de BAIXO para CIMA, ancorado no piso do rodapé. Assim acrescentar
+   * linha empurra o bloco para cima (em direção ao corpo, que tem piso próprio),
+   * nunca para baixo em direção à borda da página.
+   */
+  let y = 28 + (linhas.length - 1) * (SIZE + 3.5);
   for (const linha of linhas) {
-    // 7pt é o menor corpo que ainda se lê impresso; a URL é a linha mais longa.
-    const size = font.widthOfTextAtSize(linha, 7.5) > larguraTexto ? 6.5 : 7.5;
-    page.drawText(linha, { x: margin, y, size, font, color: muted });
-    y -= size + 4;
+    page.drawText(linha, { x: margin, y, size: SIZE, font, color: muted });
+    y -= SIZE + 3.5;
   }
 }
