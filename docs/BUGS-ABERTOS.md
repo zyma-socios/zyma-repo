@@ -1,14 +1,15 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-350 linhas no total · **33 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 315 fechadas.
+351 linhas no total · **34 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 315 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
 
-## 🟡 (6)
+## 🟡 (7)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B425 | 2026-08-25 | 🐛 | CI/gate · os testes de banco de `packages/db` **não rodam no CI** — e o sprint 2 da `SPEC-ICP-CERTILLION` acabou de pôr a trava do seu pior bug lá dentro | achado no reteste do gate `testar-sistema:features` do sprint 2 (achado C2), ao conferir onde a trava do 🔴 B1 vivia | **aberto** — ⚠️ o gate aceitou não bloquear o sprint POR CAUSA deste registro: sem o ID, o buraco desaparecia junto com a sessão |
 | B424 | 2026-08-24 | 🐛 | convenção/gate · a tag `@spec:AC-x.y.z` **não tem namespace de SPEC**, e duas SPECs já colidem | achado no gate `testar-sistema` do sprint 1 da `SPEC-ICP-CERTILLION`, ao cruzar criteria contra tags de teste | **aberto** — ⚠️ a mitigação reduz o dano mas **não fecha**: ela depende de quem roda o gate ler o `meta.convencao_de_tag` antes de confiar no número |
 | B418 | 2026-08-23 | 🧪 | monorepo · **`pnpm turbo run test` reprova na árvore LIMPA** | infraestrutura de teste (nenhuma SPEC) | **aberto** — fora do escopo do sprint 7 e **não introduzido por ele**. ☠️ **A descrição foi CORRIGIDA em 23/08**: eu tinha registrado como 'reprova sob `turbo`', e o mecanismo é mais amplo. O caso falha por **TIMEOUT** do `await import("@repo/core/adapters")` — medido em **5.017 · 6.674 · 9.382 · 5.112 ms** contra o teto padrão de 5.000ms do vitest, e **também fora do turbo**, bastando a máquina estar carregada. ⚠️ Isso muda o conserto: não é (só) serializar o turbo — é que uma importação dinâmica de pacote vizinho custa segundos quando há contenção, e o caso não tem teto próprio. ⛔ E muda o diagnóstico de quem vier depois: um vermelho ali **não é regressão do `HANDLED_EVENTS`**, é tempo. Registrado em `docs/gates/assistente-ia-7-testar-sistema-features.md` |
 | B413 | 2026-08-22 | 🧪 | canárias · a clínica semeada **não tem nenhum profissional cadastrado**, e por isso a D140 não é exercida por canária nenhuma | SPEC-ASSISTENTE-IA sprint 4 · `AC-4.4.4` e a canária `borda-3` | **não corrigir (22/08/2026), decisão do dono — D141.** Provar o conserto exigiria a rodada paga que ele acabou de descartar (*"não vai ter mais rodada de canárias"*), e o que a canária mediria a mais não muda o produto. ⚠️ **A D140 NÃO fica sem prova**: `apps/web/lib/assistant/data.test.ts:480` (`@spec:AC-4.4.4`) asserta que a agenda devolve o PRIMEIRO NOME e não só o id. O que fica sem prova é a canária `borda-3` medir o que o comentário dela diz medir. ⚠️ **GATILHO**: se alguém voltar a rodar as canárias por qualquer motivo, semeie um `member`/`user` ANTES |
@@ -56,16 +57,6 @@ Código pronto ou diagnóstico fechado, esperando alguém de fora (aprovação, 
 |----|------|------|--------|---------|--------|
 | B80 | 2026-08-10 | ⏸️ | admin/Stripe · credencial | SPEC-ADMIN-OPERACAO sprint 8 (8.3) · D8 · D61 | bloqueado (dono — `Subscriptions: write` na restricted key de produção, depois do CNPJ) |
 | B25 | 2026-07-29 | ⏸️ | notificações | pedido de feature → decisão do dono | bloqueado (dono — aprovar templates na Meta + setar envs; runbook em `docs/RUNBOOK-lembretes-whatsapp.md`) |
-
-## ⚠️ Linhas com colunas DESALINHADAS (B400)
-
-Um `|` literal dentro de uma célula sem o escape `\\|` parte a linha em células a mais. Quando o pipe solto cai DENTRO do Status, a última célula vira um PEDAÇO do status e a classificação abaixo é sorte — foi assim que duas linhas FECHADAS apareceram como abertas.
-
-⚠️ O conserto é na FONTE (`docs/BUGS.md`), escrevendo `\\|`. Este aviso não conserta nada — ele só impede que o erro seja silencioso:
-
-- **B403** — 11 células (esperado 9) · lido como **aberto**
-- **B417** — 11 células (esperado 9) · lido como **fechado**
-
 
 ## ⚠️ Status fora do vocabulário
 
