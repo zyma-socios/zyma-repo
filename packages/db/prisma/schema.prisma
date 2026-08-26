@@ -37,6 +37,11 @@ model user {
 
   // additionalField (Better Auth): registro profissional do médico.
   crm                  String?
+  // additionalField (Better Auth): UF do CRM (sprint 3 da SPEC-ICP-CERTILLION).
+  // Impressa no bloco de identificacao do PDF e exibida na rota publica de
+  // verificacao. NASCE NULA para toda a base existente — sem UF, o PDF imprime
+  // so o CRM e a emissao NAO e bloqueada (AC-3.2.4).
+  crmUf                String?
   // additionalField (Better Auth): versão dos termos marcada no signup —
   // transporte para o hook que grava TermsAcceptance (evidência completa lá).
   acceptedTermsVersion String?
@@ -421,6 +426,37 @@ model Document {
   /// tarja "SEM VALIDADE" é do PDF, mas o badge da lista lê o banco.
   /// Nulo em documento anterior a esta migration (lacuna L3).
   signatureAdapter String?
+
+  /// Protocolo PUBLICO de verificacao (sprint 3 da SPEC-ICP-CERTILLION).
+  ///
+  /// E o que o farmaceutico escaneia: vai impresso no rodape e dentro do QR do
+  /// PDF, e destranca UMA linha desta tabela pela policy `public_verification_lookup`
+  /// (GUC `app.verification_protocol`), sem sessao e sem tenant.
+  ///
+  /// 🔴 Ele E o segredo: a defesa contra enumeracao e a ENTROPIA (>=128 bits,
+  /// aleatorio, nao sequencial, nao derivado do id), porque rate limit em memoria
+  /// nao vale entre instancias serverless. Ver `generateVerificationProtocol`.
+  ///
+  /// Nulo em documento anterior a esta migration — e por D56 continua nulo: nao
+  /// ha backfill, porque regerar exigiria RE-ASSINAR (cobranca nova) e o PDF
+  /// assinado e imutavel (invariante 6). Protocolo nulo => a rota da 404, e isso
+  /// NAO e bug.
+  verificationProtocol String? @unique
+
+  /// Iniciais do paciente, congeladas na emissao (D66).
+  ///
+  /// Existe porque a rota anonima NAO alcanca `Patient`: aquela tabela esta sob
+  /// `tenant_isolation` com FORCE RLS e a consulta publica so carrega o GUC do
+  /// protocolo — ela devolveria zero linhas. Desnormalizar mantem o raio da rota
+  /// mais exposta da SPEC preso a esta tabela.
+  ///
+  /// ⚠️ Congelar e proposital: a pagina publica precisa concordar com o PAPEL na
+  /// mao do farmaceutico, mesmo que o cadastro do paciente mude depois.
+  /// ⛔ NAO derivar de `title`: ele e texto de PRODUTO ("Receita de <nome>") e
+  /// decidir por parsing sobre copy quebra em silencio (regra permanente do
+  /// AGENTS.md). E `title` carrega o nome COMPLETO na mesma linha que o
+  /// protocolo destranca — a rota publica seleciona campo a campo.
+  patientInitials String?
 
   @@index([tenantId])
   @@index([tenantId, patientId])

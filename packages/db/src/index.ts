@@ -14,7 +14,14 @@ export {
   valorDaFlag,
   type VeredictoDoHost,
 } from "./fusivel-de-host";
-export { forTenant, withTenant, withFeedToken, withShareToken, type TenantPrismaClient } from "./tenant";
+export {
+  forTenant,
+  withTenant,
+  withFeedToken,
+  withShareToken,
+  withVerificationProtocol,
+  type TenantPrismaClient,
+} from "./tenant";
 // Normalização da busca (D58): a chave gravada e o termo do usuário precisam
 // passar pela MESMA régua, e quem compara os dois é o `apps/admin`.
 export {

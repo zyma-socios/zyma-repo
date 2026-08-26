@@ -13,6 +13,10 @@ import { canIssueDocument } from "@repo/core";
 import { requireAppContext } from "@/lib/app-context";
 import { buildStorage } from "@/lib/scribe-services";
 import { renderDocumentPdf } from "@/lib/pdf";
+import {
+  derivePatientInitials,
+  generateVerificationProtocol,
+} from "@/lib/pdf-medical";
 
 type ActionResult<T = undefined> =
   | { ok: true; data?: T }
@@ -84,18 +88,36 @@ export async function issueDocument(
       withTenant(ctx.tenantId, (tx) =>
         tx.patient.findUnique({ where: { id: patientId }, select: { name: true } }),
       ),
-      prisma.user.findUnique({ where: { id: ctx.userId }, select: { name: true, crm: true } }),
+      prisma.user.findUnique({
+        where: { id: ctx.userId },
+        select: { name: true, crm: true, crmUf: true },
+      }),
     ]);
     if (!patient) return { ok: false, error: "Paciente não encontrado." };
+
+    /*
+     * O protocolo nasce AQUI, antes do PDF — sprint 3 da SPEC-ICP-CERTILLION.
+     *
+     * 🔴 A ordem não é estilo: o rodapé e o QR entram no PDF de ORIGEM porque
+     * depois de assinado ele é imutável (invariante 6). Não existe passo
+     * posterior que possa acrescentá-los, e pela D56 não há backfill.
+     *
+     * O mesmo valor vai para dentro do PDF e para a coluna — se divergirem, o
+     * QR impresso aponta para um 404 permanente.
+     */
+    const verificationProtocol = generateVerificationProtocol();
+    const patientInitials = derivePatientInitials(patient.name);
 
     const pdfBytes = await renderDocumentPdf({
       kind,
       clinicName: ctx.clinicName,
       doctorName: doctor?.name ?? ctx.userName,
       doctorCrm: doctor?.crm,
+      doctorCrmUf: doctor?.crmUf,
       patientName: patient.name,
       body,
       issuedAt: new Date(),
+      verificationProtocol,
     });
 
     const storage = buildStorage();
@@ -112,6 +134,8 @@ export async function issueDocument(
           title: `${DOCUMENT_KIND_LABEL[kind]} de ${patient.name}`,
           pdfKey: key,
           createdBy: ctx.userId,
+          verificationProtocol,
+          patientInitials,
         },
       });
       await tx.auditLog.create({

@@ -354,6 +354,100 @@ export const AVISO_DOWNLOAD_SEM_VALIDADE = {
   descricao: "Foi assinado em modo de teste. Não entregue ao paciente nem à farmácia.",
 } as const;
 
+/**
+ * A COPY DA ROTA PÚBLICA DE VERIFICAÇÃO (`/verificar/{protocolo}`).
+ * Sprint 3 da SPEC-ICP-CERTILLION, feature 3.3.
+ *
+ * ☠️ CONSTANTE, e pelo mesmo motivo do `AVISO_DOWNLOAD_SEM_VALIDADE` acima: a
+ * frase de "sem validade" já foi escrita à mão três vezes neste projeto, e o
+ * componente criado para impedir a divergência virou a quarta cópia. Aqui a
+ * pressão é maior — quem lê esta tela é alguém de FORA (o farmacêutico), sem
+ * conta, sem contexto e com o papel na mão. É a única superfície onde a Zyma
+ * fala com quem não é cliente dela.
+ *
+ * ⚠️ Quem consome é uma rota ANÔNIMA: nenhum texto daqui pode conter dado do
+ * paciente, do documento ou da clínica. São frases fixas — o que varia entra
+ * como valor, na tela, e obedece à D55.
+ */
+export const COPY_VERIFICACAO = {
+  titulo: "Verificação de documento",
+  /** Estado ✅: assinado por ICP-Brasil de verdade. */
+  valido: {
+    selo: "Assinatura ICP-Brasil",
+    descricao:
+      "Este documento foi emitido pela Zyma e assinado digitalmente com certificado ICP-Brasil.",
+  },
+  /**
+   * Estado 🔴: assinado pelo MOCK. O `signatureAdapter` guarda quem assinou, e
+   * `null` significa "não sabemos" (documento anterior à migration do sprint 2),
+   * NUNCA "certillion" — a D63 fixou essa leitura para o manifesto e ela vale
+   * igual aqui. Na dúvida, avisa: é o lado seguro do erro.
+   */
+  semValidade: {
+    selo: "Sem validade jurídica",
+    descricao:
+      "Este documento foi assinado em MODO DE TESTE e não tem validade jurídica. Não o aceite como receita, atestado ou pedido de exame.",
+  },
+  /**
+   * Estado ⚪: emitido, ainda não assinado DIGITALMENTE.
+   *
+   * 🔴 NÃO É BORDA — É O CASO PADRÃO. Achado do gate `conserta-design-ruim`, que
+   * foi ao código conferir: a emissão cria a linha sem `signatureStatus`, então
+   * todo documento nasce `NAO_ASSINADO` **com o QR já impresso**. A maioria das
+   * páginas que um farmacêutico abrir vai mostrar este estado.
+   *
+   * ⚠️ A redação anterior só DESCREVIA o estado e não dizia o que fazer com ele
+   * — e num balcão de farmácia, ausência de orientação lê-se como suspeita.
+   *
+   * O dono decidiu (26/08/2026): este documento PODE ser aceito. Falta a
+   * assinatura DIGITAL, não a assinatura — ele pode ter sido assinado à mão no
+   * papel, o que é válido. O que a Zyma atesta aqui é a EMISSÃO e a AUTORIA; a
+   * conferência da assinatura manuscrita se faz no documento em mãos. Por isso o
+   * estado continua `neutral` e não sobe para `warning`: ele não é um alerta.
+   */
+  semAssinatura: {
+    selo: "Sem assinatura digital",
+    descricao:
+      "A Zyma confirma que este documento foi emitido por este profissional, nesta data. Ele não recebeu assinatura digital — se estiver assinado à mão, confira a assinatura no documento em mãos.",
+  },
+  /**
+   * O que esta página NÃO faz — dito na tela, porque o farmacêutico precisa
+   * saber onde conferir o conteúdo (D55: aqui não se serve o PDF).
+   */
+  notaDeRodape:
+    "Esta página confirma a existência e a autoria do documento. A conferência do conteúdo se faz no documento em mãos.",
+  rotulos: {
+    tipo: "Tipo de documento",
+    paciente: "Paciente",
+    medico: "Profissional",
+    emissao: "Emitido em",
+  },
+} as const;
+
+/**
+ * A SITUAÇÃO que a rota pública anuncia, decidida em UM lugar só.
+ *
+ * ☠️ Esta função É a decisão — não um formatador. A regra permanente do
+ * AGENTS.md diz que a trava vai onde a decisão é tomada, e o teste que importa é
+ * o que reprova quando esta linha some, não quando ela inverte.
+ *
+ * 🔴 `adapter === null` significa "NÃO SABEMOS" (documento anterior à migration
+ * do sprint 2), NUNCA "certillion" — é a leitura que a D63 fixou para o
+ * manifesto de exportação e ela vale igual aqui. Por isso a comparação é
+ * POSITIVA (`=== "certillion"`) e tudo que não for cai no aviso: na dúvida,
+ * avisa. O lado seguro do erro é dizer "sem validade" sobre um documento válido,
+ * nunca o contrário — quem lê isto pode dispensar um remédio.
+ */
+export type SituacaoDeVerificacao = "valido" | "sem-validade" | "sem-assinatura";
+
+export function situacaoDaVerificacao(input: {
+  signatureStatus: string;
+  signatureAdapter: string | null;
+}): SituacaoDeVerificacao {
+  if (input.signatureStatus !== "ASSINADO") return "sem-assinatura";
+  return input.signatureAdapter === "certillion" ? "valido" : "sem-validade";
+}
+
 /* ── Entradas das actions ─────────────────────────────────────────────── */
 
 export const StartSignatureAuthSchema = z.object({

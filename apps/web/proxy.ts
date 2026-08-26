@@ -55,7 +55,22 @@ export const config = {
   // SEM sessão. Atrás do guard, o report viraria 307 para /login e nunca
   // chegaria — o mesmo tipo de armadilha do robots.txt. A rota se protege
   // sozinha (rate limit + teto de corpo).
+  // `verificar/` entrou no sprint 3 da SPEC-ICP-CERTILLION: é a rota que o
+  // FARMACÊUTICO abre ao escanear o QR da receita, e ele não tem conta. Atrás do
+  // guard ela responderia 307 para /login — o QR impresso no papel viraria um
+  // beco, e pela D56 não há backfill que conserte documento já emitido.
+  //
+  // 🔴 Esta linha e a policy `public_verification_lookup` (migration
+  // 20260826150000) são UM passo só: com a rota liberada e sem a policy, a
+  // página dá 404 em protocolo válido; com a policy e sem a rota, ninguém chega
+  // à página. Quebrar qualquer metade falha em SILÊNCIO.
+  //
+  // ⚠️ Note que esta "allowlist" não é lista: é um negative lookahead. Ler o
+  // arquivo e achar a palavra NÃO prova que a rota responde — este arquivo já
+  // enganou o projeto quatro vezes (robots.txt, api/public, api/csp-report,
+  // api/health), sempre parecendo certo na leitura. Quem prova é o AC-3.3.1,
+  // que faz curl SEM cookie e exige 200.
   matcher: [
-    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|api/health|api/public|api/csp-report|robots.txt|sitemap.xml|manifest.webmanifest|p/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
+    "/((?!api/auth|api/calendar|api/worker|api/webhooks|api/dev-storage|api/deepgram|api/health|api/public|api/csp-report|robots.txt|sitemap.xml|manifest.webmanifest|p/|verificar/|privacidade|accept-invitation|_next/static|_next/image|favicon.ico|brand|.*\\.(?:svg|png|ico|woff2?)$).*)",
   ],
 };

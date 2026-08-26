@@ -1,0 +1,168 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import QRCode from "qrcode";
+import { rgb, type PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
+
+/**
+ * A camada ICP-Brasil do documento médico: protocolo de verificação, rodapé de
+ * conformidade e QR. Sprint 3 da SPEC-ICP-CERTILLION, feature 3.2.
+ *
+ * Mora FORA de `lib/pdf.ts` (331 linhas) de propósito: o rodapé precisa ser
+ * testável isolado, e o orçamento de tamanho precisa de um alvo próprio para
+ * medir. ⛔ NÃO virar `lib/pdf/` como diretório — `lib/pdf.ts` já existe ao
+ * lado, e um diretório de mesmo nome torna `@/lib/pdf` ambíguo.
+ *
+ * 🔴 TUDO AQUI ACONTECE ANTES DA ASSINATURA. Depois de assinado o PDF é imutável
+ * (invariante 6) — não há segunda chance de acrescentar rodapé, protocolo ou QR.
+ */
+
+/**
+ * Alfabeto Crockford base32 SEM as letras ambíguas (I, L, O, U).
+ *
+ * Escolhido para o protocolo ser DITÁVEL por telefone e digitável à mão quando a
+ * câmera do farmacêutico não colaborar — sem que "0/O" e "1/I/L" virem chamado
+ * de suporte.
+ */
+const ALFABETO = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/**
+ * 16 bytes = 128 bits. É o piso que a SPEC fixa, e ele carrega sozinho a
+ * segurança da rota pública: a app roda em serverless e rate limit em memória
+ * não vale entre instâncias (dívida conhecida no AGENTS.md), então não há
+ * segunda linha de defesa contra enumeração — é a entropia ou nada.
+ */
+const BYTES_DE_ENTROPIA = 16;
+
+/** 128 bits / 5 bits por caractere = 25,6 → 26 caracteres. */
+export const TAMANHO_DO_PROTOCOLO = 26;
+
+/**
+ * Gera o protocolo público de verificação: 26 caracteres, 128 bits de entropia.
+ *
+ * 🔴 As três propriedades que o AC-3.1.4 cobra, e de onde cada uma sai:
+ *
+ * - **Aleatório**: `randomBytes` (CSPRNG), nunca `Math.random`.
+ * - **Não derivado do id**: não recebe parâmetro nenhum. Não há o que derivar —
+ *   um protocolo previsível a partir do documento transformaria a rota pública
+ *   numa consulta por id, e o id de um documento circula em log e em URL interna.
+ * - **Não sequencial, e nenhum é prefixo de outro**: comprimento FIXO. Dois
+ *   valores de mesmo tamanho nunca são prefixo um do outro, e 128 bits tornam
+ *   inviável caminhar de um válido até o vizinho.
+ */
+export function generateVerificationProtocol(): string {
+  const bytes = randomBytes(BYTES_DE_ENTROPIA);
+  let bits = 0;
+  let acumulador = 0;
+  let saida = "";
+
+  for (const byte of bytes) {
+    acumulador = (acumulador << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      saida += ALFABETO[(acumulador >> bits) & 31];
+    }
+  }
+  // Sobram 3 bits do último byte (128 = 25×5 + 3): completam o 26º caractere.
+  if (bits > 0) saida += ALFABETO[(acumulador << (5 - bits)) & 31];
+
+  return saida;
+}
+
+/**
+ * A URL que vai impressa no rodapé e codificada no QR.
+ *
+ * 🔴 `NEXT_PUBLIC_APP_URL`, nunca `NEXT_PUBLIC_SITE_URL` — **D65**. O segundo é
+ * o site institucional (`apps/site`), que não tem esta rota, não tem rewrite
+ * para ela e sequer tem `@repo/db` para consultar o documento. O primeiro é o
+ * `apps/web`, onde a rota vive de verdade. É o mesmo env que o link público do
+ * paciente já usa (`lib/actions/share.ts`).
+ *
+ * ⚠️ Errar aqui é permanente: pela D56 não há backfill e pela invariante 6 o PDF
+ * assinado não se reescreve — o QR errado ficaria gravado em todo documento
+ * emitido até alguém escanear um papel de verdade.
+ *
+ * 🔴 E NUNCA aponta para a Certillion (regra R8): o farmacêutico tem relação com
+ * a Zyma, não com o nosso fornecedor de assinatura.
+ */
+export function buildVerificationUrl(protocolo: string): string {
+  const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  return `${base.replace(/\/+$/, "")}/verificar/${protocolo}`;
+}
+
+/**
+ * Iniciais do paciente, para congelar em `Document.patientInitials` (D66).
+ *
+ * Derivadas no SERVIDOR, na emissão. A rota pública lê a coluna e nunca vê o
+ * nome completo — que continua existindo na mesma linha, dentro de `title`.
+ */
+export function derivePatientInitials(nomeCompleto: string): string {
+  const partes = nomeCompleto
+    .trim()
+    .split(/\s+/)
+    .filter((p) => p.length > 0);
+  const primeiro = partes.at(0);
+  if (!primeiro) return "";
+  // Primeiro e último nome bastam para casar com o papel sem identificar sozinho.
+  const ultimo = partes.length > 1 ? partes.at(-1) : undefined;
+  const inicial = (nome: string) => `${nome.slice(0, 1).toUpperCase()}.`;
+  return ultimo ? `${inicial(primeiro)} ${inicial(ultimo)}` : inicial(primeiro);
+}
+
+/**
+ * ⚠️ Correção de erro BAIXA e módulo pequeno, de propósito.
+ *
+ * O PNG do QR é o ÚNICO ativo binário que entra no PDF — o gerador usa
+ * `StandardFonts.Helvetica`, que não é embutida. Ou seja, é ele que decide se o
+ * arquivo cabe nos 85 KB (D57: a franquia é 100 KB e o PDF VOLTA MAIOR, porque a
+ * assinatura acrescenta bytes).
+ *
+ * ⛔ Se apertar, a ordem é: baixar a correção de erro, depois o `scale`. NUNCA
+ * elevar o teto — o teto é da credencial, não nosso.
+ */
+const QR_OPCOES = { errorCorrectionLevel: "L", margin: 0, scale: 3 } as const;
+
+/** Lado do QR desenhado na página, em pontos PDF (~2,3 cm). */
+const QR_LADO = 64;
+
+export const TEXTO_ICP =
+  "Documento assinado digitalmente conforme ICP-Brasil (MP 2.200-2/2001).";
+
+/**
+ * Desenha, no rodapé da página, o bloco de conformidade ICP-Brasil: texto legal,
+ * URL de verificação, protocolo por extenso e o QR apontando para a mesma URL.
+ *
+ * Chamado por `lib/pdf.ts` ao emitir RECEITA, ATESTADO e PEDIDO_EXAME. ⛔ Não
+ * vale para o recibo de honorários (`renderReceiptPdf`), que é documento
+ * financeiro e não se assina por ICP.
+ */
+export async function drawVerificationFooter(
+  page: PDFPage,
+  opts: {
+    pdf: PDFDocument;
+    font: PDFFont;
+    protocolo: string;
+    margin: number;
+  },
+): Promise<void> {
+  const { pdf, font, protocolo, margin } = opts;
+  const muted = rgb(0.36, 0.42, 0.39);
+  const url = buildVerificationUrl(protocolo);
+
+  const qrPng = await QRCode.toBuffer(url, { type: "png", ...QR_OPCOES });
+  const qr = await pdf.embedPng(qrPng);
+  const qrX = page.getWidth() - margin - QR_LADO;
+  page.drawImage(qr, { x: qrX, y: 28, width: QR_LADO, height: QR_LADO });
+
+  // O texto para à esquerda do QR: a largura disponível é o que sobra até ele.
+  const larguraTexto = qrX - margin - 12;
+  const linhas = [TEXTO_ICP, `Original disponível em: ${url}`, `Protocolo: ${protocolo}`];
+
+  let y = 28 + QR_LADO - 8;
+  for (const linha of linhas) {
+    // 7pt é o menor corpo que ainda se lê impresso; a URL é a linha mais longa.
+    const size = font.widthOfTextAtSize(linha, 7.5) > larguraTexto ? 6.5 : 7.5;
+    page.drawText(linha, { x: margin, y, size, font, color: muted });
+    y -= size + 4;
+  }
+}

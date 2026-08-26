@@ -9,6 +9,7 @@ import {
   type TemplateSection,
 } from "@repo/contracts";
 import { formatClinicDate, formatClinicTime } from "@/lib/date-format";
+import { drawVerificationFooter } from "@/lib/pdf-medical";
 
 /**
  * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
@@ -20,12 +21,24 @@ export async function renderDocumentPdf(input: {
   clinicName: string;
   doctorName: string;
   doctorCrm?: string | null;
+  /**
+   * UF do CRM. Texto NOSSO (`user.crmUf`), não do certificado — nasce nula para
+   * toda a base existente e, sem ela, imprime-se só o CRM (AC-3.2.4).
+   */
+  doctorCrmUf?: string | null;
   patientName: string;
   body: string;
   issuedAt: Date;
+  /**
+   * Protocolo público de verificação (sprint 3 da SPEC-ICP-CERTILLION).
+   *
+   * 🔴 OBRIGATÓRIO e gerado ANTES desta chamada: o rodapé e o QR entram no PDF
+   * de ORIGEM, porque depois de assinado ele é imutável (invariante 6). Quem
+   * gera e grava na linha é `lib/actions/documents.ts`.
+   */
+  verificationProtocol: string;
 }): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  const page = pdf.addPage([595.28, 841.89]); // A4
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
@@ -33,8 +46,56 @@ export async function renderDocumentPdf(input: {
   const text = rgb(0.09, 0.11, 0.1);
   const muted = rgb(0.36, 0.42, 0.39);
   const margin = 56;
+
+  /*
+   * ☠️ O PISO DO CORPO, e ele nasceu de um DEFEITO MEDIDO.
+   *
+   * Antes deste piso o gerador desenhava numa página só, sem limite inferior. Os
+   * gates `testar-sistema:falhas` (F1) e `testar-sistema:features` mediram, cada
+   * um por seu lado, o mesmo estrago: a partir de ~38 linhas de corpo o texto
+   * entrava no retângulo do QR (`x 475..539 · y 28..92`) e, a 40 linhas, três
+   * linhas de 11pt cruzavam 59 dos 64 pontos dele — contra correção de erro "L".
+   * As MESMAS três linhas encobriam as três linhas do rodapé ICP, então os dois
+   * caminhos de conferência morriam juntos. Acima de 45 linhas, conteúdo CLÍNICO
+   * saía da página.
+   *
+   * 🔴 E era silencioso: o teste de orçamento mede BYTES, e texto sobreposto não
+   * pesa nada — o "pior caso" de 40 itens passava com 3,8 KB de 85 KB.
+   * Permanente, ainda por cima: sem backfill (D56) e sem reescrever PDF assinado
+   * (invariante 6).
+   *
+   * 180 é conservador de propósito: é o piso da ÚLTIMA página (onde moram
+   * assinatura em ~160, linha CFM em 104 e o bloco ICP em 28..92), aplicado a
+   * TODAS. Perde-se ~8 linhas por página de continuação, e em troca não existe
+   * ordem de eventos em que o corpo alcance o QR. ⛔ Não baixe este número sem
+   * medir o content stream do PDF gerado — foi exatamente assim que o defeito
+   * passou por três gates verdes.
+   */
+  const LIMITE_DO_CORPO = 180;
+  const A4: [number, number] = [595.28, 841.89];
+
+  const paginas: PDFPage[] = [];
+  const novaPagina = (): PDFPage => {
+    const nova = pdf.addPage(A4);
+    paginas.push(nova);
+    return nova;
+  };
+
+  let page = novaPagina();
   const width = page.getWidth() - margin * 2;
   let y = page.getHeight() - margin;
+
+  /** Abre página nova e reimprime o cabeçalho magro de continuação. */
+  const quebrarPagina = () => {
+    page = novaPagina();
+    y = page.getHeight() - margin;
+    // Página solta precisa se identificar: tipo, paciente e que é continuação.
+    page.drawText(
+      `${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`,
+      { x: margin, y, size: 9, font, color: muted },
+    );
+    y -= 22;
+  };
 
   const write = (
     str: string,
@@ -48,6 +109,8 @@ export async function renderDocumentPdf(input: {
       const words = paragraph.split(" ");
       const flush = () => {
         if (!line) return;
+        // A trava: nenhuma linha do corpo desce abaixo do piso.
+        if (y < LIMITE_DO_CORPO) quebrarPagina();
         page.drawText(line, { x: margin, y, size, font: f, color: opts.color ?? text });
         y -= size + 4;
         line = "";
@@ -82,22 +145,76 @@ export async function renderDocumentPdf(input: {
 
   write(input.body, { size: 11, gap: 40 });
 
-  // Assinatura
-  const sigY = Math.min(y, 160);
+  // Assinatura — sempre na ÚLTIMA página, sempre acima do bloco ICP.
+  const sigY = Math.max(Math.min(y, 160), 132);
   page.drawLine({
     start: { x: margin + width / 4, y: sigY },
     end: { x: margin + (width * 3) / 4, y: sigY },
     thickness: 0.8,
     color: text,
   });
-  page.drawText(
-    `${input.doctorName}${input.doctorCrm ? `, CRM ${input.doctorCrm}` : ""}`,
-    { x: margin + width / 4, y: sigY - 14, size: 10, font: bold, color: text },
-  );
+  // CRM e UF são texto NOSSO (`user.crm`, `user.crmUf`) — não vêm do certificado.
+  // Sem `crm` não se imprime nada; com `crm` e sem `crmUf`, imprime-se só o CRM.
+  const registro = input.doctorCrm
+    ? `, CRM ${input.doctorCrm}${input.doctorCrmUf ? `/${input.doctorCrmUf}` : ""}`
+    : "";
+  page.drawText(`${input.doctorName}${registro}`, {
+    x: margin + width / 4,
+    y: sigY - 14,
+    size: 10,
+    font: bold,
+    color: text,
+  });
   page.drawText(
     "Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº 2.381/2024.",
-    { x: margin, y: 64, size: 8, font, color: muted },
+    { x: margin, y: 104, size: 8, font, color: muted },
   );
+
+  /*
+   * Numeração e protocolo em TODAS as páginas.
+   *
+   * A página de continuação não leva QR (ele é um só, na última), mas leva o
+   * protocolo em texto — senão uma folha solta de uma receita de 3 páginas não
+   * teria como ser conferida nem como se ligar às irmãs.
+   */
+  const total = paginas.length;
+  paginas.forEach((pag, indice) => {
+    if (indice < total - 1) {
+      pag.drawText(`Protocolo: ${input.verificationProtocol}`, {
+        x: margin,
+        y: 40,
+        size: 7.5,
+        font,
+        color: muted,
+      });
+    }
+    /*
+     * ⚠️ NÃO alinhar à direita. O canto inferior direito é do QR
+     * (`x 475,28..539,28 · y 28..92`) e um rótulo ancorado na margem direita
+     * termina exatamente em 539,28, ou seja, DENTRO dele. Eu escrevi assim na
+     * primeira versão desta paginação — seria o F1 de novo, em escala menor e
+     * igualmente invisível para um teste que mede bytes.
+     *
+     * A faixa segura no rodapé vai de `margin` a ~463 (onde o texto ICP
+     * quebra). O rótulo fica a 320 da margem, bem à esquerda do QR.
+     */
+    pag.drawText(`Página ${indice + 1} de ${total}`, {
+      x: margin + 320,
+      y: 40,
+      size: 7.5,
+      font,
+      color: muted,
+    });
+  });
+
+  // Rodapé ICP-Brasil: texto legal, URL de verificação, protocolo e QR.
+  // Sempre na ÚLTIMA página, que é onde a assinatura fecha o documento.
+  await drawVerificationFooter(page, {
+    pdf,
+    font,
+    protocolo: input.verificationProtocol,
+    margin,
+  });
 
   return pdf.save();
 }

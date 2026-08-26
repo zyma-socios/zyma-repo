@@ -20,7 +20,7 @@
       "O QR de autenticação do médico — é renderizado pelo PSC, não por nós (D53).",
       "Servir o PDF na rota pública de verificação (D55)."
     ],
-    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3) e do SPRINT 2 `@spec:AC-2.<feature>.<n>` (16 criteria em 2.1-2.3: 5+5+6; as linhas de `— baseline … —` NÃO levam tag, e o `spec_audit` já as ignora). Os sprints 3-5 ainda NÃO estão — cada um é numerado quando o prompt dele for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` conta zero. ✅ TRÊS levam o sufixo `:manual` (AC-1.2.1, AC-1.2.2, AC-1.2.7): dependem de credencial real e olho humano, e o `spec_audit` os trata como 'prova na avaliação, não no runner'. 🔴 COLISÃO CONHECIDA, ver B424: a tag NÃO tem namespace de SPEC — `@spec:AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a MESMA string, e os testes das duas vivem em `packages/core`. Rodar o `spec_audit` contra a árvore inteira reporta criteria daqui como cobertos por testes que provam outra coisa. ⛔ CONFIRA POR ARQUIVO. Os cinco desta SPEC, com o que cada um carrega — ⚠️ a lista anterior estava ERRADA nos dois sentidos (nomeava dois arquivos SEM tag e omitia o único que prova o AC-1.3.6); corrigida com medição na 1ª rodada: `packages/core/src/adapters/certillion-signature.test.ts` (tags AC-1.2.3 a 1.2.6) · `packages/contracts/src/signature.test.ts` (tags AC-1.3.5 e AC-1.3.6) · `apps/web/test/assinatura-escolha-do-adapter.test.ts` (tags AC-1.2.3, AC-1.3.3, AC-1.3.4) · `packages/core/src/adapters/signature.test.ts` (SEM tag — cobre o mock e a tarja) · `apps/web/test/assinatura-sabotagem.test.ts` (SEM tag — é o gate de falhas). ✅ SPRINT 2, atualizado em 25/08/2026 ao fim da implementação: dos 16 criteria, DOZE se provam no runner e QUATRO levam o sufixo `:manual` — AC-2.1.1 (migration: provada por `migrate:deploy` + rollback medido contra o banco de dev, 5/5 colunas → 0/5 → 5/5, não por caso de teste), AC-2.2.5 e AC-2.3.6 (375px + acessibilidade: são os gates `conserta-design-ruim` e `acessibilidade`, e o jsdom NÃO decide geometria nem foco) e AC-2.3.5 (copy revisada pela skill `copywriting-persuasivo`, que é processo). 🔴 CONFIRA POR ARQUIVO (B424) — os QUATRO arquivos do sprint 2, com o que cada um carrega: `apps/web/test/assinatura-callback-pkce.test.ts` (AC-2.1.2 a 2.1.5) · `apps/web/test/assinatura-start-auth-pkce.test.ts` (AC-2.1.2 e AC-2.1.3, pelo lado que ESCREVE o par PKCE) · `apps/web/test/assinatura-painel-conexao.test.tsx` (AC-2.2.1 a 2.2.4, AC-2.3.1 e AC-2.3.4) · `packages/contracts/src/signature-copy-icp.test.ts` (AC-2.3.1 a 2.3.4). 🔴 CORREÇÃO de 26/08/2026, achada pelo `evaluator`: a lista dos arquivos do SPRINT 2 acima estava INCOMPLETA — dizia quatro, e são NOVE. E isso não é detalhe de contagem: o `AC-2.2.1` fala em CINCO superfícies, e o único arquivo listado prova três (`superfície 1 de 3`… `3 de 3`). Quem confiasse na lista reprovaria o criterion certo pelo motivo errado. ⚠️ MEDIDO em 26/08: 12 arquivos da árvore carregam tags `@spec:AC-2.x`; NOVE são desta SPEC e TRÊS são da `SPEC-ASSISTENTE-IA` (`ai-usage-*`, `anthropic-*`, `usage-sink` — a colisão do B424, real e viva). Os NOVE, com o que cada um carrega: `apps/web/test/assinatura-callback-pkce.test.ts` (AC-2.1.2 a 2.1.5) · `apps/web/test/assinatura-start-auth-pkce.test.ts` (AC-2.1.2, AC-2.1.3, pelo lado que ESCREVE) · `apps/web/test/assinatura-painel-conexao.test.tsx` (AC-2.2.1 a 2.2.4, AC-2.3.1, AC-2.3.4) · `apps/web/test/assinatura-travas-de-decisao.test.tsx` (AC-2.2.1, AC-2.2.2 — o lado que RENDERIZA) · `apps/web/test/assinatura-travas-de-servidor.test.ts` (AC-2.1.4, AC-2.2.1, AC-2.2.3, AC-2.2.4, AC-2.3.2) · `apps/web/test/assinatura-share-sem-validade.test.ts` (AC-2.2.1) · `apps/web/test/assinatura-mensagem-sem-saldo.test.ts` (AC-2.3.2) · `apps/web/test/assinatura-manifesto-exportacao.test.ts` (AC-2.2.3) · `packages/contracts/src/signature-copy-icp.test.ts` (AC-2.3.2 a 2.3.4). ⛔ E `packages/db/test/sanitizar-sessoes-de-assinatura.db.test.ts` NÃO leva tag de propósito — prova o predicado do saneamento, que nasceu de achado de gate e não de criterion. ✅ SPRINT 3 numerado em 26/08/2026, ao gerar o prompt dele: **17 criteria** taggeados `@spec:AC-3.<feature>.<n>` (5 na 3.1, 6 na 3.2, 6 na 3.3 — a linha de `— baseline detalhe —` da 3.3 NÃO leva tag, e o `spec_audit` já a ignora). ✅ QUATRO levam `:manual`: AC-3.2.3 (QR escaneado em celular real), AC-3.2.6 e AC-3.3.7 (375px + acessibilidade, que são os gates de UI) e AC-3.3.3 (janela anônima). 🔴 A colisão do B424 SEGUE VIVA e piora aqui: `@spec:AC-3.x.y` desta SPEC colide com a `SPEC-ASSISTENTE-IA`, que tem sprint 3. CONFIRA POR ARQUIVO.",
+    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3) e do SPRINT 2 `@spec:AC-2.<feature>.<n>` (16 criteria em 2.1-2.3: 5+5+6; as linhas de `— baseline … —` NÃO levam tag, e o `spec_audit` já as ignora). Os sprints 3-5 ainda NÃO estão — cada um é numerado quando o prompt dele for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` conta zero. ✅ TRÊS levam o sufixo `:manual` (AC-1.2.1, AC-1.2.2, AC-1.2.7): dependem de credencial real e olho humano, e o `spec_audit` os trata como 'prova na avaliação, não no runner'. 🔴 COLISÃO CONHECIDA, ver B424: a tag NÃO tem namespace de SPEC — `@spec:AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a MESMA string, e os testes das duas vivem em `packages/core`. Rodar o `spec_audit` contra a árvore inteira reporta criteria daqui como cobertos por testes que provam outra coisa. ⛔ CONFIRA POR ARQUIVO. Os cinco desta SPEC, com o que cada um carrega — ⚠️ a lista anterior estava ERRADA nos dois sentidos (nomeava dois arquivos SEM tag e omitia o único que prova o AC-1.3.6); corrigida com medição na 1ª rodada: `packages/core/src/adapters/certillion-signature.test.ts` (tags AC-1.2.3 a 1.2.6) · `packages/contracts/src/signature.test.ts` (tags AC-1.3.5 e AC-1.3.6) · `apps/web/test/assinatura-escolha-do-adapter.test.ts` (tags AC-1.2.3, AC-1.3.3, AC-1.3.4) · `packages/core/src/adapters/signature.test.ts` (SEM tag — cobre o mock e a tarja) · `apps/web/test/assinatura-sabotagem.test.ts` (SEM tag — é o gate de falhas). ✅ SPRINT 2, atualizado em 25/08/2026 ao fim da implementação: dos 16 criteria, DOZE se provam no runner e QUATRO levam o sufixo `:manual` — AC-2.1.1 (migration: provada por `migrate:deploy` + rollback medido contra o banco de dev, 5/5 colunas → 0/5 → 5/5, não por caso de teste), AC-2.2.5 e AC-2.3.6 (375px + acessibilidade: são os gates `conserta-design-ruim` e `acessibilidade`, e o jsdom NÃO decide geometria nem foco) e AC-2.3.5 (copy revisada pela skill `copywriting-persuasivo`, que é processo). 🔴 CONFIRA POR ARQUIVO (B424) — os QUATRO arquivos do sprint 2, com o que cada um carrega: `apps/web/test/assinatura-callback-pkce.test.ts` (AC-2.1.2 a 2.1.5) · `apps/web/test/assinatura-start-auth-pkce.test.ts` (AC-2.1.2 e AC-2.1.3, pelo lado que ESCREVE o par PKCE) · `apps/web/test/assinatura-painel-conexao.test.tsx` (AC-2.2.1 a 2.2.4, AC-2.3.1 e AC-2.3.4) · `packages/contracts/src/signature-copy-icp.test.ts` (AC-2.3.1 a 2.3.4). 🔴 CORREÇÃO de 26/08/2026, achada pelo `evaluator`: a lista dos arquivos do SPRINT 2 acima estava INCOMPLETA — dizia quatro, e são NOVE. E isso não é detalhe de contagem: o `AC-2.2.1` fala em CINCO superfícies, e o único arquivo listado prova três (`superfície 1 de 3`… `3 de 3`). Quem confiasse na lista reprovaria o criterion certo pelo motivo errado. ⚠️ MEDIDO em 26/08: 12 arquivos da árvore carregam tags `@spec:AC-2.x`; NOVE são desta SPEC e TRÊS são da `SPEC-ASSISTENTE-IA` (`ai-usage-*`, `anthropic-*`, `usage-sink` — a colisão do B424, real e viva). Os NOVE, com o que cada um carrega: `apps/web/test/assinatura-callback-pkce.test.ts` (AC-2.1.2 a 2.1.5) · `apps/web/test/assinatura-start-auth-pkce.test.ts` (AC-2.1.2, AC-2.1.3, pelo lado que ESCREVE) · `apps/web/test/assinatura-painel-conexao.test.tsx` (AC-2.2.1 a 2.2.4, AC-2.3.1, AC-2.3.4) · `apps/web/test/assinatura-travas-de-decisao.test.tsx` (AC-2.2.1, AC-2.2.2 — o lado que RENDERIZA) · `apps/web/test/assinatura-travas-de-servidor.test.ts` (AC-2.1.4, AC-2.2.1, AC-2.2.3, AC-2.2.4, AC-2.3.2) · `apps/web/test/assinatura-share-sem-validade.test.ts` (AC-2.2.1) · `apps/web/test/assinatura-mensagem-sem-saldo.test.ts` (AC-2.3.2) · `apps/web/test/assinatura-manifesto-exportacao.test.ts` (AC-2.2.3) · `packages/contracts/src/signature-copy-icp.test.ts` (AC-2.3.2 a 2.3.4). ⛔ E `packages/db/test/sanitizar-sessoes-de-assinatura.db.test.ts` NÃO leva tag de propósito — prova o predicado do saneamento, que nasceu de achado de gate e não de criterion. ✅ SPRINT 3 numerado em 26/08/2026, ao gerar o prompt dele: **17 criteria** taggeados `@spec:AC-3.<feature>.<n>` (5 na 3.1, 6 na 3.2, 6 na 3.3 — a linha de `— baseline detalhe —` da 3.3 NÃO leva tag, e o `spec_audit` já a ignora). ✅ QUATRO levam `:manual`: AC-3.2.3 (QR escaneado em celular real), AC-3.2.6 e AC-3.3.6 (375px + acessibilidade, que são os gates de UI) e AC-3.3.2 (janela anônima). 🔴 CORRIGIDO em 26/08/2026, no briefing do sprint 3: esta lista estava DESLOCADA EM UM na feature 3.3 — nomeava um `AC-3.3.7` que NÃO EXISTE e chamava de `:manual` o `AC-3.3.3`, que é o 🔴 do payload RSC e se prova no runner. A causa: a numeração aqui contou a linha de `— baseline detalhe —`, e a lista de `acceptance_criteria` não conta. ⛔ Quem manda são os `acceptance_criteria` — é o texto deles que vai no título do `it(`. 🔴 A colisão do B424 SEGUE VIVA e piora aqui: `@spec:AC-3.x.y` desta SPEC colide com a `SPEC-ASSISTENTE-IA`, que tem sprint 3. CONFIRA POR ARQUIVO. ✅ SPRINT 3, MEDIDO em 26/08/2026 ao fim da implementacao — os QUATRO arquivos que carregam as tags, e o que cada um leva: `apps/web/test/verificacao-protocolo-e-pdf.test.ts` (AC-3.1.4, AC-3.1.5, AC-3.2.1, AC-3.2.2, AC-3.2.4) · `apps/web/test/verificacao-rota-publica.test.tsx` (AC-3.3.3, AC-3.3.4, AC-3.3.5) · `packages/db/test/verificacao-publica.rls.test.ts` (AC-3.1.2, AC-3.1.3) · `apps/web/test/verificacao-pdf-imutavel.test.ts` (AC-3.2.5). 🔴 TRES criteria NAO tem caso no runner e a prova deles e MEDICAO, do mesmo jeito que o AC-2.1.1 do sprint 2: **AC-3.1.1** (migration + rollback, medido contra o banco de dev: colunas 3/3 -> 0/3 -> 3/3, policy 1/1 -> 0/1 -> 1/1, indice 1/1 -> 0/1 -> 1/1) · **AC-3.3.1** (curl SEM cookie contra o dev server: `/verificar/<protocolo valido>` = **200**, e o controle `/pacientes` = **307 -> /login**, provando que o guard esta ativo e a isencao e especifica) · **AC-3.3.4** tem caso no runner E medicao servindo (**404**), porque o corpo certo com status errado foi exatamente o defeito que a D67 corrigiu. ⛔ A COLISAO DA B424 FOI VISTA VIVA AQUI: varrer a arvore por `AC-3.x.y` devolve tambem AC-3.4.1, AC-3.4.2, AC-3.4.3, AC-3.4.5, AC-3.4.6, AC-3.2.7 e uma ocorrencia de AC-3.1.1 — TODAS da `SPEC-ASSISTENTE-IA` (`apps/web/lib/assistant/*`, `apps/web/test/assistant-ferramentas.db.test.ts`, `packages/core/src/assistant/*`). Um audit por arvore diria que o AC-3.1.1 daqui esta 'coberto' por um teste do assistente, quando a prova dele e manual.",
     "auditoria": "`python .claude/spec_audit.py docs/specs/SPEC-ICP-CERTILLION.json --estrutura --root .` — em 24/08/2026 restam DOIS erros conhecidos e deliberados: criteria sem tag nos sprints 2-5, e `page_structure` ausente nas features de frontend (2.2, 2.3, 3.2, 4.3, 5.2). Ambos fecham sprint a sprint, na geração de cada prompt. Não são bug."
   },
   "sequenciamento": {
@@ -191,6 +191,30 @@
       "o_que_compensou": "⚠️ Compensação NÃO é equivalência, e vale dizer o que de fato aconteceu: QUATRO rodadas de cada gate principal, campanha de 97 sabotagens com 73 mortas (75%), e — o que mais importa — as sabotagens acharam SEIS defeitos reais que os testes verdes não pegavam (o share sem aviso, a regressão A6-R1/B1, o `credential: undefined`, o predicado como lista fechada, o dublê do `count` descartando o `where`, e o manifesto podendo afirmar 'certillion'). O piso de teste-antes quer garantir que o teste DISCRIMINA; aqui quem garantiu isso foi a mutação, a posteriori e caro.",
       "consequencia": "🔴 Vale para ESTE sprint e não abre precedente: o próximo sprint de categoria `auth` desta SPEC (o 4, que é o da assinatura orquestrada) segue com o piso de pé. Se ele também precisar de exceção, ela é OUTRA decisão — não esta.",
       "dono": "Zyma (26/08/2026)"
+    },
+    {
+      "id": "D65",
+      "titulo": "O rodapé e o QR apontam para NEXT_PUBLIC_APP_URL, não para NEXT_PUBLIC_SITE_URL",
+      "decisao": "A URL impressa no rodapé e codificada no QR é `<NEXT_PUBLIC_APP_URL>/verificar/<protocolo>` — `https://dashboard.zymaclinic.com.br/verificar/…`. A feature 3.2 e o `api_spec` diziam `NEXT_PUBLIC_SITE_URL`; era erro de escrita da SPEC.",
+      "razao": "MEDIDO em 26/08/2026, antes de qualquer código: `docs/ENVS-POR-APP.md` define `NEXT_PUBLIC_SITE_URL = https://zymaclinic.com.br`, que é o `apps/site` — o site institucional. Ele tem seis páginas (home, sobre, planos, contato, privacidade, termos), NENHUM rewrite em `next.config`, e NÃO tem `@repo/db` no `package.json`, ou seja, não teria como consultar `Document` nem se a rota fosse criada lá. A rota nasce em `apps/web`, que é `NEXT_PUBLIC_APP_URL`. E o espelho que a própria SPEC manda copiar já resolveu isso: o link público do paciente monta a URL com `NEXT_PUBLIC_APP_URL` (`apps/web/lib/actions/share.ts:158`). Em todo o `apps/web`, `SITE_URL` aparece UMA vez (`components/auth/auth-shell.tsx:14`), só para linkar de volta o site.",
+      "consequencia": "🔴 Se tivesse passado, TODO QR impresso apontaria para um 404 — e permanentemente: pela D56 não há backfill, e pela invariante 6 o PDF assinado não se reescreve. O erro só apareceria quando um farmacêutico escaneasse um papel de verdade, que é o AC-3.2.3, um criterion `:manual`. ⚠️ É a mesma armadilha que o `apps/web/proxy.ts` registra quatro vezes nos próprios comentários (robots.txt, api/public, api/csp-report, api/health): lendo o código parecia certo, só apareceu servindo a rota.",
+      "dono": "Zyma (26/08/2026)"
+    },
+    {
+      "id": "D66",
+      "titulo": "As iniciais do paciente são desnormalizadas em Document, e a rota anônima nunca toca em Patient",
+      "decisao": "A migration da 3.1 acrescenta `patientInitials String?` em `Document`, gravado no momento da emissão. A rota `/verificar/[protocolo]` lê as iniciais dessa coluna e NÃO consulta `Patient`.",
+      "razao": "Lacuna real da SPEC, achada antes de escrever a migration: a 3.3 manda mostrar as INICIAIS, mas `Patient` está sob `tenant_isolation` com FORCE RLS, e a consulta anônima só tem o GUC `app.verification_protocol` — ela devolveria ZERO linhas. As três saídas possíveis foram pesadas: (a) desnormalizar; (b) derivar do `Document.title`, que hoje é `\"Receita de <nome completo>\"` — ⛔ descartada pela regra permanente do AGENTS.md 'CASAR FRASE NÃO É CASAR CLASSE', porque seria decidir por parsing sobre um texto de PRODUTO, que quebra em silêncio no dia em que a copy mudar; (c) uma segunda policy em `Patient` — descartada porque abriria a linha INTEIRA do paciente (CPF, telefone, nascimento) à rota mais exposta da SPEC, e um `select` descuidado viraria vazamento.",
+      "consequencia": "✅ Efeito colateral desejável: as iniciais congelam na emissão, então a página SEMPRE concorda com o papel na mão do farmacêutico, mesmo que o cadastro do paciente mude depois. ⚠️ `null` significa 'documento anterior a esta migration' (que pela D56 não tem protocolo e nem chega à rota), nunca 'paciente sem nome'. 🔴 E `Document.title` CONTINUA carregando o nome completo do paciente na mesma linha que o protocolo destranca — a página precisa selecionar campo a campo, e o AC-3.3.3 tem de provar que `title` não chega ao payload.",
+      "dono": "Zyma (26/08/2026)"
+    },
+    {
+      "id": "D67",
+      "titulo": "A rota de verificação NÃO tem `loading.tsx` — o status HTTP ganha do esqueleto de carregamento",
+      "decisao": "O segmento `app/(public)/verificar/[protocolo]` fica SEM `loading.tsx`. O baseline `detalhe` da feature 3.3 pede estado de carregando, e aqui ele é deliberadamente omitido. Os outros três estados do baseline continuam: vazio/erro em `(public)/verificar/not-found.tsx` e sucesso na própria página.",
+      "razao": "🔴 MEDIDO SERVINDO em 26/08/2026, contra o dev server, e o resultado inverteu a decisão de layout que eu já tinha implementado. COM `loading.tsx`, protocolo inexistente devolvia **status 200** com o corpo da página 'não encontrado'; SEM ele, devolve **404** (e o válido segue 200). A causa: `loading.tsx` faz o Next COMEÇAR a transmitir a resposta antes de a consulta terminar — o cabeçalho já foi para a rede quando o `notFound()` dispara, e trocar o corpo depois não retroage o status. ⚠️ Só apareceu no `curl`: o teste de componente via o corpo certo e passava, e a leitura do código também parecia certa.",
+      "consequencia": "O AC-3.3.4 exige 404 e o status é a camada que MÁQUINA lê — monitor, crawler e qualquer automação de farmácia interpretam 200 como sucesso. O esqueleto compra pouco nesta página: é UMA consulta por índice único. ⛔ Quem reintroduzir `loading.tsx` neste segmento reabre o defeito EM SILÊNCIO, porque o corpo continua correto e só o cabeçalho mente — por isso há uma trava de estrutura em `apps/web/test/verificacao-rota-publica.test.tsx` guardando a ausência do arquivo, com a medição escrita ao lado. 🔴 CORREÇÃO de 26/08/2026, achado F2 do gate `testar-sistema:falhas`: a redação anterior desta decisão AFIRMAVA que os estados 'vazio/erro' do baseline moravam no `not-found.tsx`. Estava ERRADO e a afirmação era pior que a omissão — `not-found.tsx` cobre `notFound()`, NÃO é error boundary, e o gate inventariou `error.tsx` apenas em `(app)` e `(app)/suporte`, sem nada cobrindo `(public)` nem `global-error.tsx`. O estado de ERRO passou a existir de fato em `apps/web/app/(public)/error.tsx`, criado no mesmo dia e servindo também o `/p/[token]`. Portanto: VAZIO = `not-found.tsx` · ERRO = `error.tsx` · CARREGANDO = deliberadamente ausente, que é o objeto original desta decisão.",
+      "dono": "Zyma (26/08/2026)"
     }
   ],
   "stack": [
@@ -348,7 +372,7 @@
         "response_200": "tipo do documento · INICIAIS do paciente · nome e CRM/UF do médico · data de emissão · situação da assinatura (D55)",
         "nao_expoe": "🔴 Nem o PDF, nem o nome completo do paciente, nem qualquer conteúdo clínico (D55).",
         "erros": "404 genérico para protocolo inexistente. NÃO existe 410: não há conceito de revogação de documento no schema.",
-        "observacao": "O controle primário contra enumeração é a ENTROPIA do protocolo (≥128 bits, aleatório, não sequencial), não o rate limit — a app roda em serverless e rate limit em memória não vale entre instâncias (dívida conhecida no AGENTS.md)."
+        "observacao": "O controle primário contra enumeração é a ENTROPIA do protocolo (≥128 bits, aleatório, não sequencial), não o rate limit — a app roda em serverless e rate limit em memória não vale entre instâncias (dívida conhecida no AGENTS.md). 🔴 A URL impressa no PDF é `<NEXT_PUBLIC_APP_URL>/verificar/<protocolo>` (D65) — esta rota vive no `apps/web`, não no site institucional."
       }
     ]
   },
@@ -1030,14 +1054,14 @@
         "como": "Emitir uma receita, escanear o QR com celular, confirmar que a página pública abre ANÔNIMA (testar em janela sem sessão) e mostra só o que a D55 permite. Inspecionar o payload RSC, não só a tela. Medir o tamanho do PDF."
       },
       "entregavel": "Uma receita emitida traz QR que um farmacêutico, sem conta, consegue escanear e conferir.",
-      "progress": "pending",
+      "progress": "in_progress",
       "features": [
         {
           "id": "3.1",
           "categoria": "database",
           "descricao": "A fiação que torna a rota pública possível: campo, policy de RLS, helper e allowlist do proxy.",
           "caso_positivo": [
-            "1. Migration: `verificationProtocol String? @unique` em Document, e `crmUf String?` em User.",
+            "1. Migration: `verificationProtocol String? @unique` e `patientInitials String?` em Document, e `crmUf String?` em User. ⚠️ `patientInitials` entrou pela **D66** (a rota anônima não alcança `Patient`, que está sob FORCE RLS) e NÃO estava na SPEC original.",
             "2. 🔴 Policy de RLS `public_verification_lookup` em Document, liberando SELECT da linha cujo `verificationProtocol` casa com o GUC `app.verification_protocol`. Sem isto, `Document` sob RLS devolve ZERO linhas para consulta anônima e a página dá 404 em protocolo válido.",
             "3. 🔴 Helper `withVerificationProtocol(protocolo, fn)` em packages/db/src/tenant.ts, no MESMO formato de `withShareToken` (linha 105) e `withFeedToken` (linha 79). Não inventar padrão: o projeto já resolveu isto duas vezes.",
             "4. 🔴 Acrescentar `verificar` à allowlist de rotas públicas do `apps/web/proxy.ts`. Sem isto a rota redireciona para /login e o farmacêutico nunca a vê.",
@@ -1054,7 +1078,8 @@
             "Teste: `withVerificationProtocol` com protocolo válido devolve a linha; com protocolo de outro tenant, devolve vazio @spec:AC-3.1.2",
             "Teste: consulta a Document sem GUC e sem withTenant devolve vazio (prova de que a RLS está de pé) @spec:AC-3.1.3",
             "Teste: 1.000 protocolos gerados são únicos, e nenhum é prefixo ou sucessor de outro @spec:AC-3.1.4",
-            "`verificar` consta na allowlist do proxy.ts — verificação por leitura do arquivo. O teste de ponta a ponta (curl sem cookie devolvendo 200) é acceptance criterion da 3.3, porque é lá que a página nasce @spec:AC-3.1.5"
+            "`verificar` consta na allowlist do proxy.ts — verificação por leitura do arquivo. O teste de ponta a ponta (curl sem cookie devolvendo 200) é acceptance criterion da 3.3, porque é lá que a página nasce @spec:AC-3.1.5",
+            "O protocolo IMPRESSO no PDF é o mesmo GRAVADO na linha, e a linha nunca nasce sem ele @spec:AC-3.1.6 ⚠️ ACRESCENTADO em 26/08/2026, DEPOIS da implementação, por achado convergente dos gates `testar-sistema:discriminacao` (M46-M51) e `testar-sistema:features` (🔴 #4): `lib/actions/documents.ts` NUNCA era executado por teste nenhum — as duas mencoes na suite eram `vi.doMock`. Nao gravar o protocolo, ou gravar um DIFERENTE do impresso, passava verde nos 1.065 casos, e os dois dao 404 permanente em todo QR impresso (sem backfill pela D56, sem reassinatura pela invariante 6). A regra 3 do AGENTS.md manda marcar criterion escrito depois: este descreve a lacuna que os gates acharam, nao um requisito previsto na origem."
           ]
         },
         {
@@ -1064,7 +1089,7 @@
           "descricao": "Gerador do PDF médico com rodapé, protocolo e QR — dentro do orçamento de 85 KB.",
           "caso_positivo": [
             "1. O código novo mora em `apps/web/lib/pdf-medical.ts` (protocolo + desenho do rodapé e do QR); `apps/web/lib/pdf.ts` IMPORTA e chama, ao emitir RECEITA, ATESTADO ou PEDIDO_EXAME. Separar evita inchar um arquivo de 331 linhas e deixa o rodapé testável isolado.",
-            "2. Rodapé: 'Documento assinado digitalmente conforme ICP-Brasil (MP 2.200-2/2001). Original disponível em: <NEXT_PUBLIC_SITE_URL>/verificar/<protocolo>'.",
+            "2. Rodapé: 'Documento assinado digitalmente conforme ICP-Brasil (MP 2.200-2/2001). Original disponível em: <NEXT_PUBLIC_APP_URL>/verificar/<protocolo>'. ⚠️ Era `NEXT_PUBLIC_SITE_URL` até a **D65**: aquele env é o site institucional, que não tem a rota nem acesso ao banco.",
             "3. QR apontando para essa mesma URL. NUNCA para a Certillion — o farmacêutico tem relação com a Zyma, não com o fornecedor (regra R8). Gerar com `qrcode` como PNG e embutir com pdf-lib.",
             "4. Bloco de identificação: nome do médico, CRM e UF. CRM e UF são texto que NÓS mandamos (`user.crm`, `user.crmUf`) — não vêm do certificado.",
             "5. 🔴 Orçamento: PDF de origem em no máximo 85 KB. A franquia é 100 KB de envio + 100 KB de retorno, e o PDF VOLTA MAIOR (a assinatura acrescenta bytes). Mirar 100 KB na origem estoura a franquia. O gerador atual usa StandardFonts.Helvetica (não embutida) e produz PDFs bem abaixo disso — o risco novo é o PNG do QR, que é o único ativo binário a entrar.",
@@ -1107,7 +1132,7 @@
                   "texto fixo",
                   "URL de verificação"
                 ],
-                "conteudo": "'Documento assinado digitalmente conforme ICP-Brasil (MP 2.200-2/2001). Original disponível em: <NEXT_PUBLIC_SITE_URL>/verificar/<protocolo>'",
+                "conteudo": "'Documento assinado digitalmente conforme ICP-Brasil (MP 2.200-2/2001). Original disponível em: <NEXT_PUBLIC_APP_URL>/verificar/<protocolo>'",
                 "⚠️": "Se o modelo do Rodrigo chegar e divergir, ajustar o layout é barato. O caro é ter acervo ASSINADO com layout errado — por isso este sprint vem ANTES do 4."
               },
               {
@@ -1166,7 +1191,7 @@
                 "origem": "novo — texto curto dizendo que a conferência do conteúdo se faz no PDF em mãos"
               }
             ],
-            "dados_consumidos": "Document por verificationProtocol, via withVerificationProtocol. SOMENTE os campos da D55. Nenhum campo clínico, nenhum link para o PDF.",
+            "dados_consumidos": "Document por verificationProtocol, via withVerificationProtocol. SOMENTE os campos da D55. Nenhum campo clínico, nenhum link para o PDF. 🔴 As INICIAIS vêm de `Document.patientInitials` (D66) — a rota NÃO consulta `Patient`. E `Document.title` carrega o nome completo do paciente na MESMA linha que o protocolo destranca: selecionar campo a campo, nunca a linha inteira.",
             "referencia": "apps/web/app/(public)/p/[token]/page.tsx"
           },
           "caso_positivo": [
@@ -1174,7 +1199,7 @@
             "2. Exibir o que a D55 permite: tipo, iniciais do paciente, médico com CRM/UF, data, situação da assinatura.",
             "3. 🔴 NÃO servir o PDF e NÃO mostrar o nome completo do paciente (D55).",
             "4. Se o documento foi assinado por mock, dizer com todas as letras que não tem validade jurídica.",
-            "5. As iniciais são derivadas no servidor; o nome completo não entra no payload RSC."
+            "5. As iniciais são LIDAS de `Document.patientInitials`, gravado na emissão (D66). O nome completo não entra no payload RSC — e `title` também não, porque ele contém o nome."
           ],
           "casos_alternativos": [
             "E se o protocolo não existir: 404 genérico, sem revelar se já existiu.",
@@ -1194,7 +1219,70 @@
           ]
         }
       ],
-      "prompt_de_execucao": "docs/sessoes/prompt-sprint-3-icp-certillion.md (gerado em 26/08/2026)"
+      "prompt_de_execucao": "docs/sessoes/prompt-sprint-3-icp-certillion.md (gerado em 26/08/2026)",
+      "gates_executados": [
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 1,
+          "quando": "2026-08-26",
+          "resultado": "🟢 verde, 3 achados 🟡",
+          "evidencia": "docs/gates/icp-certillion-3-verificar-seguranca-full.md",
+          "resumo": "Os 6 vetores pedidos foram medidos e nenhum abriu: entropia 127,998 bits em 300.000 amostras · policy lida do pg_policy (FOR SELECT, INSERT anônimo = 42501) · 17 variantes de travessia no proxy · 0 ocorrências de title/pdfKey no flight payload · 5 outras tabelas com 0 linhas sob o contexto do protocolo. 🟡 S1: o protocolo atravessa o scrubbing do Sentry (stripQuery preserva o CAMINHO; o mesmo vale para /p/{token}, é anterior a este sprint) · 🟡 S2: sem filtro de forma antes do banco · 🟡 S3: B425, os testes de packages/db não rodam no CI. ⚠️ RODOU CONTRA CÓDIGO ANTERIOR aos consertos do F1/M46 — precisa de reteste."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 1,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-falhas.md",
+          "resumo": "🔴 F1: o corpo do documento escrevia por cima do QR e do rodapé ICP a partir de ~38 linhas (a 40, três linhas cruzando 59 dos 64 pontos do QR); acima de 45 o conteúdo clínico saía da página. 🟡 F2: a D67 AFIRMAVA cobertura de estado de erro inexistente. 🟡 F3: substituir o gerador por um de 40 bits passava nos 5 casos do AC-3.1.4. A rota em si aguentou tudo que foi atirado nela."
+        },
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 1,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-features.md",
+          "resumo": "10 dos 17 criteria cumpridos com prova de execução, e o title do paciente NÃO saiu (semeado de propósito). 🔴 check-types VERMELHO (TS2554 no teste novo; a base era verde — lint e check-types são tarefas diferentes) · 🔴 a metade QR do AC-3.2.1 era decorativa (embedPng sozinho já põe /Image nos bytes) · 🔴 o mesmo F1 do gate de falhas, achado independentemente · 🔴 o caminho de emissão sem cobertura nenhuma."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 1,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU — 56 mutações, 36 mortas, 64,3%",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-discriminacao.md",
+          "resumo": "As 4 sabotagens declaradas pelo implementador foram REPRODUZIDAS com os números exatos — o achado não foi a contagem, foi a AMOSTRA: as quatro caíram na região que já morria. 20 sobreviventes, os graves: M46-M51 (lib/actions/documents.ts nunca executado; não gravar o protocolo, ou gravar um divergente, passava com 1.065 casos verdes) · M02/M03 (contador puro e Math.random passam no AC-3.1.4; o caso do 'sucessor' era vacuoso porque o 26º caractere carrega 3 bits e o vizinho é inalcançável) · M34/M35 (toContain sobre regex: '/verificar/' passava e o matcher CASAVA a rota) · M56 (signProntuario sobrescrevendo o original) · o caso do nullif sem fixture que o exercitasse. ⚠️ EFEITO COLATERAL: a mutação M39 (set_config false) vazou para o pooler do Neon e fez suítes alternarem por horas; o gate diagnosticou, deu RESET e reconferiu."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 1,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU",
+          "evidencia": "docs/gates/icp-certillion-3-conserta-design-ruim.md",
+          "resumo": "Auditoria a 375px e 320px, 3 telas × 2 temas, tudo por getBoundingClientRect()/getComputedStyle() na folha COMPILADA — nenhum número recalculado do fonte. 🔴 1: o selo de 'sem validade jurídica' é geometricamente IDÊNTICO ao de 'assinatura ICP-Brasil' (ambos 343×20px, 12px/600, mesma altura); só o matiz difere, e no tema ESCURO o estado que precisa gritar tem MENOS separação do fundo (1,45:1) que o que aprova (1,70:1). O h1 decorativo é 24px/700, o dobro do veredito, e a frase de ação sai na mesma cor dos rótulos de campo. 🔴 2: o estado ⚪ (não assinado) não orienta, e NÃO é borda — a emissão cria a linha sem signatureStatus, então todo documento nasce NAO_ASSINADO com o QR já impresso. 🟡 corrigido pelo próprio gate: o logo caía 139,4px fora do alinhamento nas 3 telas (o flex esticava o SVG a 343px e o preserveAspectRatio centralizava a arte); `self-start` resolveu. ✅ Contraste AA passa nos 6 pares de selo (5,28 a 7,79), com conversão de espaço de cor — nenhum 🟡 falso. ✅ O 404 tem 0 links e 0 botões, como pedido."
+        }
+      ],
+      "medicoes_da_implementacao": {
+        "data": "2026-08-26",
+        "testes": "46 casos novos, todos verdes: 20 em verificacao-protocolo-e-pdf · 16 em verificacao-rota-publica · 10 em verificacao-publica.rls (RUN_DB_TESTS=1) · 4 em verificacao-pdf-imutavel. Suite completa do apps/web: 1049 passam, 0 falham, 64 pulados.",
+        "sabotagens": "QUATRO rodadas, todas MORTAS: (1) renomear o guc em withVerificationProtocol -> 5 de 10 casos de RLS reprovam (os 5 sobreviventes sao os fail-closed, que passam de qualquer jeito e por isso nao discriminam); (2) apagar o `select` da rota publica -> 2 casos reprovam; (3) situacaoDaVerificacao devolvendo sempre 'valido' -> 3 casos reprovam; (4) a assinatura escrevendo em doc.pdfKey -> 2 casos reprovam. ⚠️ A sabotagem de policy (USING true) foi RECUSADA pelo proprio banco: `must be owner of relation Document` — o papel `zyma_app` nao altera policy, o que e uma trava a mais e nao um teste que faltou.",
+        "orcamento_do_pdf": "MEDIDO: receita simples 2,3 KB · pior caso com 40 itens 3,8 KB. Teto de 85 KB (D57) com 22x de folga. O PNG do QR e o unico ativo binario.",
+        "build_e_lint": "`pnpm lint` 7/7 verde (as 4 travas de raiz + guard clinico + grants). `pnpm build` 4/4 verde, com `/verificar/[protocolo]` listada como rota dinamica.",
+        "o_que_NAO_foi_medido": "🙋 Os QUATRO criteria `:manual` seguem abertos: AC-3.2.3 (QR em celular real), AC-3.2.6 e AC-3.3.6 (375px + acessibilidade, que sao os gates de UI) e AC-3.3.2 (janela anonima). ⛔ E NENHUM dos 6 gates do sprint rodou."
+      },
+      "consertos_da_rodada_1": {
+        "quando": "2026-08-26",
+        "F1_paginacao": "O gerador passou a PAGINAR (piso de 180 no corpo, conservador de propósito: é o piso da última página aplicado a todas). Página de continuação leva cabeçalho magro identificador e o protocolo em texto; o bloco ICP e o QR ficam na última. Escolha do dono entre paginar × recusar × truncar: PAGINAR. ⚠️ Na 1ª versão da paginação eu ancorei o rótulo 'Página N de M' na margem DIREITA, que termina em 539,28 — dentro do retângulo do QR. Era o F1 de novo em escala menor; movido para margin+320.",
+        "travas_novas": "Trava GEOMÉTRICA lendo as posições do content stream (`1 0 0 1 x y Tm`) com o tamanho real do `Tf` — reprova quando o piso é removido (item 20 em y=76,9 dentro do QR) · distribuição por posição do protocolo (mata contador puro) · asserção estrutural sobre a FONTE ser randomBytes (mata Math.random; CSPRNG não é observável na saída) · operador `Do` no content stream em vez de `/Image` nos bytes (mata o QR não desenhado) · EXECUÇÃO da regex do matcher em vez de substring · arquivo NOVO `apps/web/test/verificacao-emissao.test.ts` exercitando `issueDocument` de verdade, com a igualdade IMPRESSO × GRAVADO · caso do prontuário no AC-3.2.5 · fixture com protocolo '' para dar poder ao caso do nullif.",
+        "F2": "`apps/web/app/(public)/error.tsx` criado (serve também o /p/[token]); a D67 corrigida, porque afirmava cobertura que não existia.",
+        "check_types": "TS2554 corrigido. ⚠️ A causa foi minha: rodei check-types ANTES de escrever os testes e nunca depois, e reportei 'lint 7/7' como se cobrisse — não cobre.",
+        "verificacao": "apps/web 1063 passam · packages/db 252 passam (27 suítes) · check-types verde · lint 7/7 · build 4/4. As 8 mutações graves dos gates foram refeitas contra as travas novas e TODAS morrem."
+      },
+      "decisoes_da_rodada_1_de_gates": {
+        "achado_design_1": "DONO ESCOLHEU (26/08/2026): a situação da assinatura sobe de selo+parágrafo para bloco Alert do design system (§2.9) — ícone, veredito no tamanho que hoje é do h1, frase de ação em cor de ênfase, e o h1 encolhe. Razão: é a única tela do produto em que alguém decide aceitar ou recusar um remédio, e hoje o veredito tem um terço do peso de um título decorativo.",
+        "achado_design_2": "DONO ESCOLHEU (26/08/2026): documento emitido e não assinado digitalmente PODE ser aceito, e a copy passa a explicar por quê — ele pode ter sido assinado à mão no papel, o que é válido. A Zyma confirma emissão e autoria; o que falta é a assinatura DIGITAL, e a conferência da manuscrita se faz no papel. O estado ⚪ CONTINUA `neutral` (não vira `warning`).",
+        "commit": "DONO ESCOLHEU (26/08/2026): commitar em `dev` antes da onda 2 de gates, sem empurrar para o origin — o gate de design apontou que não há sha para o veredito ancorar, e foi exatamente isso que o evaluator cobrou na 1ª ida do sprint 2."
+      }
     },
     {
       "id": 4,
