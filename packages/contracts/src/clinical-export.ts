@@ -77,6 +77,19 @@ export const ExportedNoteSchema = z.object({
   signedAt: z.string(),
   /** Assinatura digital ICP-Brasil, quando houver. */
   icpSignedAt: z.string().nullable(),
+  /**
+   * Qual adapter produziu a assinatura — `"mock"` | `"certillion"` | `null`.
+   *
+   * Mesma razão do campo homônimo em `ExportedDocumentSchema` (D63), aplicada
+   * ao irmão: um `icpSignedAt` preenchido AFIRMA, num arquivo legível por
+   * máquina, que o prontuário foi assinado — e sem isto ninguém consegue
+   * distinguir a assinatura de teste da real.
+   *
+   * ⚠️ Ficou de fora na primeira passada da D63 e foi o gate que apontou
+   * (achado C4). Acrescentar campo opcional não sobe o `schemaVersion` — ver a
+   * regra de evolução na constante.
+   */
+  signatureAdapter: z.string().nullable().optional(),
   practitionerId: z.string().nullable(),
   practitionerName: z.string().nullable(),
   /** sha-256 do conteúdo aprovado — prova de integridade. */

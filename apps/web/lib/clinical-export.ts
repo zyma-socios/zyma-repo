@@ -218,6 +218,9 @@ export async function buildPatientRecord(
       id: e.id,
       signedAt: e.signedAt.toISOString(),
       icpSignedAt: e.icpSignedAt?.toISOString() ?? null,
+      /* D63, aplicada ao irmão (achado C4): o `icpSignedAt` AFIRMA que o
+         prontuário foi assinado; sem isto ninguém distingue teste de real. */
+      signatureAdapter: (e as { signatureAdapter?: string | null }).signatureAdapter ?? null,
       practitionerId: e.approvedBy,
       practitionerName: e.approvedBy ? (authorName.get(e.approvedBy) ?? null) : null,
       contentHash: e.contentHash,

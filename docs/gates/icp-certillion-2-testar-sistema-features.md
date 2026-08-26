@@ -2173,3 +2173,711 @@ carga que **dá** para medir foi medida, em **R3-E9**.
 8. ⚠️ **Leia o `R3-A0`.** Seis das minhas medições estavam erradas por
    configuração de árvore, e uma delas era um achado que eu ia reportar contra a
    entrega. Os números desta rodada valem **depois** da correção, não antes.
+
+---
+---
+
+# RETESTE — 4ª rodada (25/08/2026)
+
+> Rodado em **25/08/2026** · branch `feat/icp-s2-sessao-do-certificado` · modo
+> **full** · agente `qa-tester`.
+>
+> 🔴 **Este veredito vale contra o COMMIT `698848e`.** As rodadas 1, 2 e 3 valem
+> contra `32d05f7`, `7523b91` e `e54f16d`, e **nenhuma das três foi reescrita**.
+>
+> ⚠️ **Eu comecei esta rodada contra `38b49bc` e abandonei a campanha no meio**,
+> porque a árvore mudou por causa de um relatório parcial meu. O que a corrida
+> abandonada mediu está em `R4-A0`, e um número dela é prova útil: `P1`
+> **sobrevivia** em `38b49bc`, o que dá ao conserto do C2 um antes e um depois.
+>
+> O teto das três rodadas anteriores continua de pé: **não existe sandbox na
+> Certillion**, não há credencial neste ambiente, e **nenhuma chamada real foi
+> feita**. O que segue foi exercitado contra o código, com `fetch` e banco
+> injetados — mais o Postgres de **dev**, atrás de `RUN_DB_TESTS=1`, para o
+> predicado, a retenção e a carga.
+>
+> ☠️ **Leia `R4-A0` antes de usar qualquer número.** Eu errei a configuração da
+> campanha outra vez, de um jeito novo, e ia reportar duas regressões que não
+> existem.
+
+## Veredito da 4ª rodada
+
+🟢 **PASSOU**, com **três ressalvas de registro** que não são de código e uma
+lista de 🔵 que fica para o backlog.
+
+É a primeira vez que este gate aprova, e vale dizer o que mudou de verdade,
+porque não foi pouco: **os dois bloqueadores da 3ª rodada caíram, e os dois com
+prova independente.**
+
+> ✅ **O C1 caiu no caminho que dispara.** O número que era idêntico em duas
+> rodadas seguidas finalmente se moveu: o caminho **literal** do caso
+> alternativo da 2.2 agora mede `refresh = 1×`, contra `refresh = 0×` nas
+> rodadas 2 e 3 (`R4-[b4]`). E tem trava dos dois lados — `Q17` (o painel volta
+> a decidir pela FRASE) **morre**, `Q1`/`Q2` (a action para de emitir o código)
+> **morrem**.
+>
+> ✅ **O C2 caiu inteiro, e a metade que eu mais duvidava é a mais forte.** O
+> espião registra o 3º argumento e `P1` **morre** — contra `SOBREVIVE` medido em
+> `38b49bc` pela corrida abandonada. E o alcance ganhou uma guarda que teste
+> nenhum dá: **o `tsc` recusa as quatro formas degradadas**, incluindo a antiga
+> `{ userId }` opcional (`R4-E11`, com controle que prova que o arquivo foi
+> mesmo checado).
+
+**O que segura o `done` não é este gate — é registro**, e está listado em
+`R4-P1`: três linhas de SPEC defasadas, um ID de `BUGS.md` que precisa nascer, e
+uma linha no `CHECKLIST-LANCAMENTO.md`. Nenhuma é código, todas são do
+`sincronizar-docs`, e todas precisam existir **antes** do `evaluator`.
+
+| # | achado | era | agora | estado |
+|---|---|---|---|---|
+| A1 · A2 · A8 · A10 · A11 · A12 · A16 · A17 | — | — | — | ✅ fechados desde a 2ª rodada |
+| A5 · A6 · A7 · A9 · B1(predicado) · B2 · B5 · B6 | — | — | — | ✅ fechados desde a 3ª rodada |
+| A3 | contagem do acervo em produção | 🔵 | 🔵 | 🔄 **decisão aceita; a linha do checklist AINDA NÃO EXISTE** (`R4-P1`) |
+| A4 | `/encontros` sem caso de render | 🔵 | 🔵 | ❌ aberto (`M6`), mantido 🔵 |
+| **A13** | os motivos podem ter o mesmo texto | 🔵 | 🔵 | ❌ aberto e **maior**: `M7`, `M15` e agora `Q10` (o `janela_vencida`) |
+| **A14** | ramo `contexto="download"` morto | 🔵 | — | ✅ **FECHADO POR REMOÇÃO** — o ramo saiu e o membro do union também |
+| **A15 (meu)** | `?assinatura=` inerte no `returnTo` | 🔵 | — | ✅ **FECHADO** — `R9` e `R10` morrem · ⚠️ mas `R8` sobrevive (`R4-C3'`) |
+| **B4 / C1** | sessão morre no meio da lista | 🟡 | — | ✅ **FECHADO, medido** (`R4-[b4]`) · sobra a 3ª frase (`R4-D1`) |
+| **C2** | a trava do B1 fora da malha | 🟡 | — | ✅ **espião FECHADO** (`P1` morre) · ❌ **CI segue fora** → vira ID |
+| C3 | o contrato e o manifesto | 🟡 | 🟡 | 🔄 **meio fechado**: `P12` morre, **`P13` sobrevive** (`R4-C1'`) |
+| C4 | a metade `notes` do B3 | 🟡 | 🟡 | ❌ aberta — não feita; se fica para o Épico 27, é decisão do dono |
+| C5 | `AC-2.3.3` descreve frase abandonada | 🔵 | 🔵 | 🔄 **confirmado: é a SPEC que muda** — e são **TRÊS** linhas, não uma |
+| C6 | predicado como lista fechada | 🔵 | — | ✅ **FECHADO** — `P6`, `Q20`, `Q21` morrem contra o Postgres |
+| C7 | o toast do painel sem trava | 🔵 | 🔵 | ❌ aberto (`P19`) |
+| C8 | o cron pode virar escopado | 🔵 | 🔵 | ❌ aberto (`P7`) |
+| C9 | o deadline morto por hang | 🔵 | 🔵 | 🔄 `N18` segue **MORTA?-TIMEOUT** |
+| B8 | o aviso ignora o escopo do link | 🔵 | 🔵 | ❌ aberto (`N23`) — e agora com **causa medida** (`R4-C2'`) |
+
+### Achados NOVOS da 4ª rodada
+
+| # | achado | sev | onde |
+|---|---|---|---|
+| **C1'** | o manifesto pode **AFIRMAR** `"certillion"` para todo assinado com a suíte verde: a trava lê o FONTE por `grep` e `/signatureAdapter:/` casa a mentira igual à verdade (`P13`) | 🟡 | `assinatura-travas-de-servidor.test.ts` |
+| **C2'** | o aviso do MÉDICO no share é provado contra um dublê que **descarta o `where`** — `N1`, `N2` e `N23` sobrevivem pelo mesmo motivo | 🟡 | `assinatura-share-sem-validade.test.ts:50` |
+| **C3'** | a trava do A15 é `grep` no fonte: pega "parou de declarar" (`R9`) e **não** pega "a condição foi desligada" (`R8`) | 🔵 | `assinatura-travas-de-decisao.test.tsx` |
+| **D1** | a **terceira** frase de "a sessão não serve" (credencial ilegível) não carrega código: `refresh = 0×`, e `getSignatureState` segue dizendo conectado | 🔵 | `signature.ts:403` · `:205` |
+| **D2** | o 401 do PSC **perde o código** e nada acende (`Q3`); e TODA falha pode alegar `sessao_morta` (`Q4`) | 🔵 | `signature.ts:486,690` |
+| **D3** | a trava do A19 assere `not.toBeUndefined()` — a asserção mais fraca possível para uma família de sentinelas parecidos; `R2` morre **pelo dublê**, não por discriminar | 🔵 | `assinatura-travas-de-servidor.test.ts` |
+| **D4** | o docblock da retenção diz *"só na passada SEGUINTE (o dia seguinte)"* e **medi que sai na MESMA passada** — 3ª divergência comentário×código do sprint | 🔵 | `sanitizar-sessoes-de-assinatura.ts` |
+| **D5** | a guarda "ainda tem segredo" da purga tem as duas metades testadas **juntas**: `R12` e `R13` sobrevivem individualmente | 🔵 | `sanitizar-sessoes-de-assinatura.ts` |
+| **D6** | `Prisma.JsonNull` é a **4ª** variante do sentinela, compila calada, e a linha que ela produz **escapa da purga** (medido) | 🔵 | `R4-[S2]` |
+| **P1'** | três linhas da SPEC estão defasadas contra o código deste sprint, e as três são contagens/frases que o `evaluator` lê ao pé da letra | 🟡 registro | SPEC 2.2 e 2.3 |
+
+---
+
+## R4-A0 — o erro que eu ia reportar, e como ele passou pela minha régua
+
+**Antes de cobrar qualquer coisa, o que eu errei — e é a segunda vez neste
+sprint que o meu HARNESS mentiu, não a entrega.**
+
+A 1ª passada da campanha rodou **toda** mutação contra a suíte do `apps/web`. O
+aliás da worktree faz o `apps/web` **importar** o pacote mutado — isso funciona,
+e o canário morre provando que funciona. Só que o `include` do vitest do
+`apps/web` é ancorado em `apps/web`: ele **nunca coleta os ~600 casos do próprio
+`packages/contracts`**.
+
+Para todo alvo em `packages/contracts` eu medi *"o `apps/web` percebe?"* e ia ler
+como *"a malha percebe?"*. São perguntas diferentes, e a segunda é a que importa:
+o CI roda `pnpm --filter @repo/contracts test` como job separado.
+
+**O que a 2ª passada mudou** — dois vereditos, os dois contra mim:
+
+| # | eu havia medido | de verdade |
+|---|---|---|
+| `N10` | 🔴 sobreviveu | ✅ **MORTA** — `signature-copy-icp.test.ts:132` |
+| `P8` | 🔴 sobreviveu | ✅ **MORTA** — e eu ia reportar o **A6 como REGREDIDO**, que seria falso |
+
+☠️ **O `P8` é o achado que não existiu.** Eu ia escrever que a trava do A6 tinha
+sido perdida entre `e54f16d` e `698848e` — uma acusação de regressão, a mais cara
+que um gate faz. A causa era a minha configuração.
+
+📌 **Regra que o harness ganha**: mutação em `packages/**` é pontuada pela UNIÃO
+das suítes que o CI roda sobre aquele pacote, nunca por uma só. O placar abaixo
+usa essa regra: **MORTA se qualquer suíte matar**.
+
+⚠️ **E uma segunda, de outra natureza**: a `R2` saiu MORTA e **não vale como
+kill**. Refeita isolada, a mensagem é `expected undefined not to be undefined` —
+o dublê de `@repo/db` define `Prisma.DbNull` e **não** define `JsonNull`, então
+a 4ª variante vira `undefined` por acidente do dublê. Registrada como
+`MORTA?-DUBLÊ`, não como MORTA. É o achado **D3**.
+
+---
+
+## R4-E1 — a árvore, e a corrida que eu abandonei
+
+`git status --porcelain` no início: `M docs/gates/icp-certillion-2-verificar-seguranca-full.md` —
+do `security-auditor`. **Nada meu.** No fim: idêntico. Pelo quarto gate seguido a
+regra do `AGENTS.md` funcionou dos dois lados.
+
+Uma `git worktree` em `.claude/worktrees/gate-feat-s2-r4`, `node_modules` por
+junção (`New-Item -ItemType Junction`, nunca `mklink /J` pelo git-bash), com
+aliás de `@repo/contracts` e `@repo/db` no `vitest.config.ts` da worktree.
+
+☠️ **A corrida abandonada.** Comecei contra `38b49bc` e cheguei a 50 de 78
+mutações quando a árvore virou `698848e` — **por causa de um relatório parcial
+meu**. Matei a campanha, restaurei o arquivo que estava mutado no instante do
+kill (`purge-assistant/route.ts`), movi a worktree e **refiz tudo do zero**.
+
+Guardo dela um número, porque ele é a metade "antes" de um par:
+
+```
+38b49bc:  P1  SOBREVIVE   o CALLBACK deixa de escopar por medico
+698848e:  P1  MORTA       (o espiao registra o 3o argumento)
+```
+
+⚠️ **E guardo a lição de processo**: relatório parcial de gate **muda o código
+que o gate está medindo**. Não é ruim — os consertos são bons, e o coder me
+corrigiu numa afirmação falsa dele. Mas o custo é que nenhuma medição anterior ao
+conserto vale, e quem lê precisa saber contra qual commit cada número foi tirado.
+
+---
+
+## R4-E2 — a linha de base
+
+Suíte **cheia** do `apps/web` em `698848e`, **5 rodadas**:
+
+```
+rodada 1..5  exit=0   Tests  1007 passed | 64 skipped (1071)
+```
+
+**5 de 5 verdes, zero `Test timed out`.** O `testTimeout: 30_000` do B418
+continua segurando — a campanha inteira rodou sem eu subir nada na linha de
+comando, que era a régua que caiu na 3ª rodada.
+
+```
+packages/db (RUN_DB_TESTS=1)   Tests  12 passed (12)
+```
+
+**O canário, antes de confiar no aliás** — `janela_vencida` → `janela_vencida_CANARIO`
+em `packages/contracts`:
+
+```
+Tests  2 failed | 25 passed (27)
+  AssertionError: o motivo "janela_vencida" é emitido pela rota mas não tem tradução
+```
+
+✅ A mutação em `packages/**` alcança o `apps/web`. **E mesmo assim eu errei** —
+ver `R4-A0`: alcançar não é a mesma coisa que ser pontuado pela suíte certa.
+
+---
+
+## R4-E3 — a campanha: **70 mortas de 97**
+
+Uma mutação por vez, arquivo restaurado ao fim de **cada** uma, alvo em
+`packages/**` pontuado pela **união** das suítes do CI.
+
+| grupo | mutações | mortas | sobreviventes | |
+|---|---|---|---|---|
+| repetidas das rodadas 1–3 (`M`/`N`/`P`) | 54 | **40** | 14 | 74% |
+| novas da 4ª rodada (`Q`) | 29 | **20** | 9 | 69% |
+| novas de `698848e` (`R`) | 14 | **10** | 4 | 71% |
+| **total** | **97** | **70** | **27** | **72%** |
+
+⚠️ **72% contra 76% na 3ª rodada, e a queda NÃO é piora.** O catálogo cresceu de
+63 para 97, e as 34 novas são dirigidas ao código novo e deliberadamente mais
+duras (contrato, retenção, encerramento da sessão superada). Nas **repetidas**, a
+comparação honesta é 40/54 = **74%**, e **nenhuma trava foi perdida** entre
+`e54f16d` e `698848e` — os dois vereditos que pareciam perda eram erro meu
+(`R4-A0`).
+
+**As que provam os consertos desta rodada** (todas MORTAS):
+
+| # | sabotagem | fecha |
+|---|---|---|
+| `P1` | o callback deixa de escopar por médico | **C2** |
+| `Q17` | o painel volta a decidir pela FRASE | **C1** |
+| `Q1`·`Q2` | a action para de emitir `sessao_morta` | **C1** |
+| `R1` | volta ao `undefined` que não apaga | **A19** |
+| `R3`·`R4`·`R5`·`R7` | as quatro contra o encerramento da sessão superada | **A13** |
+| `R9`·`R10` | a revisão para de declarar o param · o `returnTo` aponta para outra página | **A15** |
+| `R11` | a âncora da retenção volta a `updatedAt` | **âncora** |
+| `P6`·`Q20`·`Q21` | as três contra a forma do predicado | **C6** |
+| `Q26`–`Q29` | as quatro contra a retenção | **A20** |
+| `Q14`·`Q15`·`Q16` | ordem do cron · `?ensaio=1` apaga · o relatório mente | **retenção** |
+
+**Os 27 sobreviventes, agrupados pelo que significam:**
+
+- **já eram 🔵 conhecidos e seguem 🔵**: `M6` (A4), `M7`·`M15`·`Q10` (A13),
+  `N23` (B8), `P7` (C8), `P19` (C7), `M13`, `M14`, `N4`.
+- **equivalentes, concedidos**: `P17` (o `adapterEmUso`, concedido na 3ª rodada),
+  `P23` (o meu proxy de ordem não muda comportamento observável), `Q22`
+  (`gt`→`gte` numa borda de milissegundo).
+- **achados novos desta rodada**: `P13` (**C1'**), `N1`·`N2` (**C2'**), `R8`
+  (**C3'**), `Q3`·`Q4` (**D2**), `Q5`, `Q11`·`Q12`·`Q13`, `Q19`, `R6`,
+  `R12`·`R13` (**D5**).
+
+---
+
+## R4-[b4] — o B4/C1, refeito contra as formas REAIS da action
+
+Montei o painel e disparei **cada forma de falha que a action realmente
+devolve** — lidas do fonte, com a linha ao lado, não de memória.
+
+```
+[b4] refresh=1x | toast=1x | code="sessao_morta" | L394 sem sessao ATIVA  <- o caminho LITERAL da SPEC
+[b4] refresh=0x | toast=1x | code=null           | L403 credencial ILEGIVEL
+[b4] refresh=1x | toast=1x | code="sessao_morta" | L486 401 do PSC
+[b4] refresh=0x | toast=1x | code=null           | L486 212/218 sem saldo
+[b4] refresh=0x | toast=1x | code=null           | L486 documento recusado (711/712/713)
+[b4] refresh=0x | toast=1x | code=null           | L390 documento ja assinado
+[b4] refresh=0x | toast=1x | code=null           | L385 documento nao encontrado
+```
+
+☠️ **`refresh = 1×` no caminho literal.** Nas rodadas 2 e 3 esse número era
+`0×`, duas vezes seguidas, e foi ele que reprovou as duas. **O C1 está fechado, e
+está fechado no ramo que dispara** — não no ramo raro que deixava o teste verde.
+
+E a discriminação está certa nos dois sentidos: as quatro falhas que **não**
+matam a sessão (sem saldo, documento recusado, já assinado, não encontrado)
+medem `refresh = 0×`. Um refresh ali só piscaria a tela.
+
+### ⚠️ O que este número NÃO prova, dito antes que alguém o use demais
+
+```
+[b4b] documentos=3 | toasts=3 | refresh=3x | ainda diz "Conectado até"? true
+```
+
+O cenário da SPEC pede *"mensagem única com caminho de reconectar, **não um erro
+por documento**"*. Eu medi **3 toasts para 3 documentos** — mas o `router.refresh()`
+é **no-op em jsdom**: o estado do servidor não muda, o painel não re-renderiza, e
+os botões dos documentos 2 e 3 continuam lá. Em produção o refresh re-renderiza o
+painel como desconectado e o médico não chega a clicar nos outros dois.
+
+**Não consigo distinguir as duas coisas com o que existe no repositório**, e não
+vou afirmar nenhuma. O que dá para dizer: a metade "recarregar" está provada; a
+metade "mensagem única" depende de um re-render de Server Component que **teste
+nenhum daqui exercita**, e a minha sonda também não. Fica 🔵 honesto, não achado.
+
+---
+
+## R4-E4 — o banco: os dois consertos, verificados de forma independente
+
+⛔ Postgres de **dev**, tenant descartável, apagado no fim. Sonda minha,
+semeadura minha — **não reusei a fixture da entrega**.
+
+```
+[S1]  o 401 com Prisma.DbNull:  credential = null | forma: SQL NULL   >>> O SEGREDO SAIU? SIM
+[S1b] contraprova, o `undefined` de 38b49bc:      AINDA TEM TOKEN | forma: objeto
+[S2]  Prisma.JsonNull grava .................... JSON 'null'  (nao SQL NULL)
+      saneamento posterior alcanca ............. 2 linha(s) -> vira SQL NULL
+      linha VELHA com JSON 'null' e purgada? ... false
+[S3]  updatedAt muda no saneamento? ............ true   (por isso a ancora virou createdAt)
+[S4]  a linha de 400 dias sai na MESMA passada?  SIM    (o docblock diz "passada SEGUINTE")
+[S5]  superada: status=EXPIRADA, credential=null · a NOVA intacta, status=ATIVA
+```
+
+✅ **O A19 está fechado, e o `[S1b]` é o que dá régua ao número**: o `undefined`
+de `38b49bc` deixa o objeto inteiro na linha — access token do PSC e CPF do
+médico. Sem a contraprova, "saiu" não teria com o que ser comparado.
+
+✅ **O A13 está fechado** (`[S5]`): a sessão superada morre e é saneada no mesmo
+passo, e a que acabou de nascer não é tocada.
+
+📌 **`[S4]` é o achado D4**: o docblock afirma *"só na passada SEGUINTE (o dia
+seguinte) vira candidata"*, e o cron saneia **antes** de purgar, então a linha
+sai na **mesma** passada. O invariante que importa — nunca apagar linha que ainda
+guarda segredo — está de pé e tem trava (`Q28` morre). O que está errado é a
+prosa, e é a **terceira** divergência comentário×código deste sprint, depois do
+`undefined` que "jurava que apagava" e do `"passada seguinte"` que a âncora
+antiga transformava em um ano.
+
+📌 **`[S2]` é o achado D6**: a família do sentinela tem **quatro** membros, não
+três. `Prisma.JsonNull` compila, grava JSON `'null'`, e a linha resultante
+**escapa da purga** (`{ equals: DbNull }` não casa JSON null). É autocurável — o
+saneamento a converte na passada seguinte — e por isso 🔵.
+
+---
+
+## R4-E11 — o `tsc` como trava, MEDIDO (a metade forte do C2)
+
+Eu escrevi na 3ª rodada que duas linhas de espião fechariam o C2. O espião
+chegou e `P1` morre. Mas a guarda que **mais** vale aqui não é o teste — é o
+tipo, e eu não podia afirmar isso lendo.
+
+Sonda de tipo com as quatro formas degradadas, cada uma sob `@ts-expect-error`:
+
+```
+1. { userId: "u1" }                          <- a forma ANTIGA, que falhava ABERTA
+2. { escopo: "medico" }                      <- sem userId
+3. (tx, new Date())                          <- sem opcoes (o cron antigo)
+4. { escopo: "medico", userId: undefined }   <- userId falsy explicito
+
+$ npx tsc --noEmit -p tsconfig.json
+EXIT=0     <- as QUATRO sao erro de tipo (nenhum @ts-expect-error ficou sem uso)
+```
+
+⚠️ **E o controle, porque `EXIT=0` num arquivo não checado também dá 0**:
+
+```
+export const controle: number = "isto nao e um number";
+$ npx tsc --noEmit -p tsconfig.json
+src/zz-sonda-tipo.ts(18,14): error TS2322: Type 'string' is not assignable to type 'number'.
+```
+
+✅ O arquivo **é** checado, logo o `EXIT=0` anterior é prova. A união
+discriminada recusa as quatro degradações — inclusive a exata que produziu a
+regressão A6-R1. **É uma guarda mais forte que o teste que eu pedi**, porque pega
+o refactor distraído; o teste pega a mudança deliberada. Ter os dois é o certo, e
+agora há os dois.
+
+---
+
+## R4-E9 — CARGA, e o veredito de arquitetura em 3 faixas
+
+⚠️ **A pergunta MUDOU desde a 3ª rodada**: o cron faz **duas** passadas por
+clínica agora, e a segunda é um `deleteMany` que não existia quando a faixa 🔴
+foi escrita. Volumetria da SPEC (Q2), mesmos 9 000 do reteste anterior para o
+número ser comparável — 8 100 já saneadas e velhas.
+
+```
+[R4-E9]  semeadas 9000 linhas em 1803 ms
+[R4-E9a] CRON passo 1 (saneamento):   900 linhas em 161 ms
+[R4-E9a] CRON passo 2 (purga 12m):   8100 linhas em  76 ms
+[R4-E9a] custo TOTAL do cron por clinica:        237 ms
+[R4-E9a] 2a passada (idempotencia): saneadas=0 apagadas=0 em 134 ms
+[R4-E9b] CALLBACK escopado, 30x: p50=100 ms · p95=100 ms · max=132 ms
+[R4-E9d] linhas restantes no tenant: 900 de 9000
+```
+
+`EXPLAIN ANALYZE` do `DELETE` **com o predicado real** (`createdAt`, não o
+`updatedAt` que eu tinha escrito na primeira sonda — refiz para não inferir):
+
+```
+Delete on "SignatureSession"  (actual time=5.847..5.849 rows=0 loops=1)
+  ->  Bitmap Heap Scan on "SignatureSession"  (actual time=0.175..2.944 rows=8100)
+        Recheck Cond: ("tenantId" = ...)
+        Filter: ((credential IS NULL) AND ("codeVerifier" IS NULL)
+                 AND ("createdAt" < '2025-08-26 ...'))
+        Rows Removed by Filter: 900
+        ->  Bitmap Index Scan on "SignatureSession_tenantId_userId_idx" (rows=9000)
+Execution Time: 5.972 ms
+```
+
+| faixa | o que o dado diz | gatilho para mudar de faixa |
+|---|---|---|
+| 🟢 **CONFORTÁVEL — é onde estamos** | Cron inteiro, **as duas passadas**, em **237 ms** por clínica a 3× o pico de 1 ano da maior clínica. A purga sozinha apaga **8 100 linhas em 76 ms** (5,9 ms de execução no banco). Callback escopado **p95 = 100 ms**. Idempotência sob volume: 2ª passada **0/0**. | — |
+| 🟡 **ATENÇÃO** | `Rows Removed by Filter: 900` — as **duas** varreduras leem todas as linhas do tenant e filtram em memória, e nem `createdAt` nem `updatedAt` têm índice. Barato hoje, **linear no acervo**. E o saneamento do callback segue no caminho crítico do médico sem precisar estar. | **(a)** um tenant passar de **~100 000** linhas; **(b)** o p95 do callback passar de **300 ms**. Ação barata: índice parcial em `(tenantId, createdAt)` `WHERE credential IS NULL AND "codeVerifier" IS NULL`, ou tirar o saneamento de dentro da transação do callback |
+| 🔴 **AGIR** | ☠️ **A faixa 🔴 da 3ª rodada FOI EMBORA, e é a melhor notícia de arquitetura do sprint.** Ela dizia *"não existe política de retenção nenhuma — a tabela só cresce, para sempre"*. Agora existe, está decidida (12 meses), roda no cron e **está medida**: 9 000 → 900 linhas numa passada. Nada nesta faixa. | A tabela cruzar **~5 M linhas** com a retenção ligada — o que exigiria ~50× a volumetria do PRD —, ou a purga passar de **5 s** por clínica |
+
+⛔ **Carga contra a Certillion continua fora**, pelo mesmo motivo das três
+rodadas anteriores: seria gastar dinheiro real num balde único de 200
+assinaturas/mês.
+
+---
+
+## R4-P1 — as três ressalvas de REGISTRO (o que segura o `done`)
+
+Nenhuma é código. Todas são do `sincronizar-docs`, e todas precisam existir
+**antes** do `evaluator` — não depois.
+
+### 1. Três linhas da SPEC estão defasadas contra o código deste sprint
+
+E as três são exatamente do tipo que o `evaluator` lê ao pé da letra:
+
+| linha da SPEC | diz | o código faz |
+|---|---|---|
+| `AC-2.2.1` e item 5 da 2.2 | *"as **3 superfícies** avisam"* | são **cinco ou mais**: painel, badge, download, share do médico, share do paciente — e o manifesto |
+| `AC-2.2.2` e item 4 da 2.2 | *"os **SETE** motivos"* | são **oito**; `janela_vencida` **não aparece em lugar nenhum da SPEC** |
+| `AC-2.3.3` | *"cai em **'seu provedor de certificado'**"* | a frase foi (corretamente) abandonada, e o caso novo assere `not.toMatch(/certificado seu provedor/i)` — **o contrário do texto do criterion** |
+
+⚠️ **É a QUARTA revisão da mesma linha de contagem** neste sprint (5 → 6 → 7 →
+8), e a terceira vez que ela fica para trás. Concordo que é trabalho do
+`sincronizar-docs`, com a marcação de *"critério alterado após a implementação"*
+que a regra 3 do `AGENTS.md` exige — **não** de um commit de conserto.
+
+**Mas bloqueia o `done`, não este gate**: enquanto as três não forem reescritas,
+o `evaluator` lê três criteria que contradizem o código e não tem como separar
+"linha velha" de "entrega faltando".
+
+### 2. O teste de banco fora do CI — resposta direta
+
+**Sozinho, NÃO bloqueia.** O raciocínio do `ci.yml` está certo (skip verde é pior
+que ausência), um banco de CI não é deste sprint, e a suíte roda: eu a rodei,
+12/12, e a campanha de mutação contra ela matou **16 de 19**.
+
+⛔ **Bloqueia se ficar sem registro.** Pela minha própria régua da 3ª rodada —
+*"ID é para o defeito que sobrevive ao sprint"* — isto sobrevive, então vira
+**ID no `BUGS.md`** (o próximo livre é **B425**), com: o que não roda, por que não
+roda, e a condição de fechamento (*"o dia em que houver banco de CI, `@repo/db`
+entra no job com `RUN_DB_TESTS=1` ligado, nunca sem ela"*, que o próprio
+`ci.yml` já promete). Com o ID, aceito. Sem ele, o `AGENTS.md` é explícito sobre
+o que acontece com o que não está escrito.
+
+📌 **E uma nota de passagem que continua verdadeira**: o comentário do
+`ci.yml:152-155` diz que o único teste que fala com banco é
+`plan-change-aplicacao.db.test.ts`. Hoje o `apps/web` tem **8** arquivos
+`.db.test.ts`. Não muda execução; é a frase que alguém vai usar amanhã para
+decidir se precisa de banco no CI.
+
+### 3. A3 → linha no `CHECKLIST-LANCAMENTO.md`
+
+**Sim, resolve — e ainda não existe.** Medido agora:
+
+```
+$ grep -in "backfill\|contagem em produção" docs/CHECKLIST-LANCAMENTO.md
+(zero)
+```
+
+Com a linha escrita, e com o critério explícito que o dono definiu (**0 → o A3
+morre sem backfill; > 0 → backfill antes do go-live**), a minha ressalva da 3ª
+rodada **fecha**. O precedente da casa é esse — B352 e B48 registraram "backfill
+conferido e dispensado" com a sonda junto.
+
+---
+
+## Os achados novos, com a evidência
+
+### 🟡 C1' — o manifesto pode MENTIR com a suíte verde
+
+A trava do C3 lê o **fonte** e assere `toMatch(/signatureAdapter:/)`. Medido:
+
+- `P12` — o campo **some** do manifesto: ✅ **MORTA** (o `grep` não acha).
+- `P13` — o campo vira `signatureAdapter: "certillion"` **fixo para todo
+  documento assinado**: 🔴 **SOBREVIVE**, porque `/signatureAdapter:/` casa a
+  mentira exatamente como casa a verdade.
+
+☠️ **É a pior das duas metades que fica aberta.** Omitir o campo tira um aviso;
+afirmar `"certillion"` transforma o aviso em **afirmação falsa** sobre o acervo
+inteiro do beta, num arquivo legível por máquina que o paciente leva embora e que
+o Épico 27 vai ler para resolver assinatura de verdade.
+
+📌 Fechar é trocar `grep` no fonte por asserção no **objeto emitido**: montar um
+documento de mock e um de acervo antigo e conferir `signatureAdapter === "mock"`
+e `=== null`. A `R3-E10` já mediu que o emissor funciona — o que falta é a trava.
+
+### 🟡 C2' — o aviso do médico é provado contra um dublê que descarta o `where`
+
+```
+apps/web/test/assinatura-share-sem-validade.test.ts:50
+  document: { count: async () => docsDeMock },
+```
+
+O `count` **ignora o `where` inteiro**. Consequência medida — três sabotagens do
+predicado, todas com a suíte verde:
+
+| # | sabotagem | efeito real |
+|---|---|---|
+| `N1` | some o filtro `signatureAdapter: "mock"` | avisa "há documento de teste" em todo share, inclusive os 100% reais |
+| `N2` | some o filtro `signedPdfKey: { not: null }` | conta documento **não assinado** |
+| `N23` | some `...(scope === "PRONTUARIO" && entryId ? { entryId } : {})` | avisa sobre documento **fora do escopo do link** — é o **B8** |
+
+⚠️ **A direção perigosa está coberta**: `N3` (inverter) e `N5` (devolver sempre
+`false`) **morrem**, então o caso "não avisa quando devia" tem trava. O que não
+tem trava é o **predicado**, em nenhuma direção — e é o mesmo argumento que o
+próprio docblock de `sanitizar-sessoes-de-assinatura.db.test.ts` faz contra
+dublês de `where`: *"a fixture escrita a partir da minha crença"*. Aqui o `where`
+nem é imitado — é jogado fora.
+
+### 🔵 C3' — a trava do A15 pega a declaração, não a renderização
+
+`R9` (a página para de declarar `assinatura?: string`) **morre**. `R10` (o painel
+aponta o `returnTo` para uma terceira página) **morre** — e essa é a asserção que
+fecha o laço, foi bem pensada. Mas `R8` — trocar `{(assinatura || motivo) && (`
+por `{false && (` — **sobrevive**: o texto `<AvisoRetornoDoPsc` continua no
+arquivo, e o `grep` só olha se ele está lá.
+
+Mesma família do C1': trava por `grep` no fonte pega remoção e não pega
+desligamento. 🔵 porque as duas páginas são Server Components que ninguém monta,
+e o custo de montá-las é real — mas fica registrado que a trava é de presença de
+texto, não de comportamento.
+
+### 🔵 D1 — a terceira frase de "a sessão não serve" não carrega código
+
+Medido em `R4-[b4]`: credencial ilegível → `refresh = 0×`, `code = null`.
+
+```
+signature.ts:403 (e :555)
+  return { ok: false, error: "Reconecte seu certificado digital para assinar." };
+```
+
+O docblock ao lado diz que isto acontece *"na janela entre o deploy e a
+migration, que aqui é manual"* — ou seja, **é alcançável, e no go-live**.
+
+⚠️ **E o refresh não resolveria sozinho**: `getSignatureState` (`:205`) filtra por
+`status: "ATIVA"` e `expiresAt > now` e **não tenta ler a credencial**. Uma linha
+com credencial ilegível continua respondendo `connected: true` — o painel segue
+dizendo "Conectado até HH:mm" depois do refresh. O médico **tem** saída (o botão
+de reconectar continua na tela), e é por isso que é 🔵 e não 🟡.
+
+### 🔵 D2 — o 401 perde o código, e toda falha pode alegar sessão morta
+
+- `Q3` — apagar o `...(error instanceof SignatureAuthExpiredError ? { code } : {})`
+  das **duas** actions: 🔴 **SOBREVIVE**. O caso do A19 prova o que foi *gravado*
+  no banco; nenhum prova o que foi *devolvido* ao painel nesse ramo.
+- `Q4` — **toda** falha passa a alegar `sessao_morta`: 🔴 **SOBREVIVE**. O painel
+  recarregaria em documento recusado, sem saldo, já assinado.
+
+⚠️ O lado do **painel** está guardado (`P16`, "recarrega em toda falha", morre). O
+lado da **action** não. É o mesmo padrão que este gate vem repetindo desde a 1ª
+rodada, agora invertido: a trava está no consumidor, e quem decide é o produtor.
+
+### 🔵 D5 — a guarda "ainda tem segredo" é testada só com as duas metades juntas
+
+`Q28` (apagar a guarda inteira) **morre**. Mas `R12` (parar de exigir
+`credential` nula) e `R13` (parar de exigir `codeVerifier` nulo) **sobrevivem**
+as duas: a fixture semeia linha com **os dois** segredos, então cada metade é
+protegida pela outra. Uma linha com só `codeVerifier` — o que uma `PENDENTE` é —
+seria apagada com o verifier dentro.
+
+📌 Uma linha na fixture (uma velha com credencial nula e verifier presente) fecha
+as duas.
+
+---
+
+## R4-E5 — `caso_positivo` e `casos_alternativos`, reexercitados
+
+| feature | item | como ficou |
+|---|---|---|
+| 2.1 | callback sem verifier → `verifier_ausente` antes da API | ✅ `M9`/`N21`/`N22` mortas |
+| 2.1 | PSC concede menos → grava o concedido | ✅ `N21` morta |
+| 2.1 | dois callbacks, mesmo `state` → 2º recusado | ✅ `M12` morta |
+| 2.1 | migration falha → aditiva, rollback | ⛔ manual (inalterado) |
+| 2.2 | sem CRM → bloqueio + atalho | ✅ caso próprio |
+| 2.2 | `/psc-info` fora do ar → emergência sem travar | ✅ `M8`/`M9`/`N17` mortas · lenta: `P20` morta, `N18` só por hang (**C9**) |
+| 2.2 | QR em celular real (G4) | ⛔ passo humano |
+| 2.2 | **sessão expira no meio da lista** | ✅ **FECHADO no refresh** (`refresh=1×`) · 🔵 a metade "mensagem única" não é observável aqui |
+| 2.2 | compartilhar assinado por mock → avisar antes | ✅ a decisão e as duas telas · ⚠️ o **predicado** sem trava (**C2'**) |
+| 2.3 | provedor não identificável → frase genérica | ✅ `P8`/`P9`/`N10` mortas · ⚠️ **a SPEC é que precisa mudar** (**C5**) |
+| 2.3 | certificado do CFM: copy sem prometer número | ✅ `grep` por número de franquia: zero |
+| 2.3 | D58 reescrita se o custo for repassado | ✅ confirmada pelo dono |
+| 2.3 | texto que assusta → reescrever | ⛔ julgamento de copy |
+
+## R4-E6 — travas estáticas e cobertura por ARQUIVO
+
+```
+$ node scripts/check-spec-tags.mjs
+✓ check-spec-tags: toda tag @spec: está no título de um caso de teste
+$ cd packages/db && npx prisma validate
+The schema at prisma\schema.prisma is valid 🚀
+```
+
+Os **12 criteria executáveis** seguem com caso taggeado, agora em **8** arquivos
+(a **B424** proíbe conferir por tag; conferido por arquivo):
+
+```
+assinatura-callback-pkce.test.ts       2.1.2x2 2.1.3x3 2.1.4x5 2.1.5x3   <- +A13
+assinatura-start-auth-pkce.test.ts     2.1.2x5 2.1.3x3
+assinatura-mensagem-sem-saldo.test.ts  2.3.2x2
+assinatura-share-sem-validade.test.ts  2.2.1x6
+assinatura-travas-de-servidor.test.ts  2.1.3x1 2.1.4x1 2.2.1x3 2.2.3x4 2.2.4x9  <- +A19
+assinatura-painel-conexao.test.tsx     2.2.1x5 2.2.2x4 2.2.3x3 2.2.4x12 2.3.1x2 2.3.4x1
+assinatura-travas-de-decisao.test.tsx  2.2.1x6 2.2.2x4                    <- +A15
+signature-copy-icp.test.ts             2.3.1x3 2.3.2x3 2.3.3x4 2.3.4x5
+```
+
+⚠️ **A B424 segue viva**: **12** arquivos fora deste sprint carregam tags
+`@spec:AC-2.*` de outra SPEC. Quem conferir por tag lê "coberto" sobre teste que
+prova outra coisa.
+
+⚠️ **Nota sobre o `spec_audit`**: rodado com a minha worktree no lugar, ele
+reporta ~1 956 *avisos* de "arquivo fora do file_structure" que são só a cópia
+dentro de `.claude/worktrees/`. Os **dois erros** são os conhecidos e deliberados
+(features 3.x–5.x), e **o sprint 2 continua fora dos dois**.
+
+## R4-E7 — o que continua sem ser possível exercitar
+
+| # | o que | por quê |
+|---|---|---|
+| N1 | conexão real com a Certillion | ⛔ sem sandbox, sem credencial, assinatura real e cobrada |
+| N2 | QR em celular real (G4) | ⛔ passo humano, aparelho real |
+| N3 | migration aplicada/revertida em produção | ⛔ janela manual |
+| N9 | a contagem do acervo em **produção** (A3) | ⛔ não toquei prod — vira linha do checklist |
+| N10 | o re-render do Server Component depois do `router.refresh()` | jsdom não o executa; é o limite declarado do `[b4b]` |
+| N11 | divergência de hidratação da linha "Conectado até" | mesma razão; o 🔵 da 1ª rodada continua meu |
+
+---
+
+## Para o `evaluator` — 4ª rodada
+
+1. **Este gate PASSA** contra `698848e`. Os dois bloqueadores da 3ª rodada
+   caíram, cada um com prova independente: `refresh 0× → 1×` no caminho literal
+   da SPEC (C1) e `P1 SOBREVIVE → MORTA` mais quatro degradações recusadas pelo
+   `tsc` (C2).
+2. **O `done` ainda depende de três registros**, e nenhum é código — as três
+   linhas de SPEC defasadas, o **B425** para o `@repo/db` fora do CI, e a linha
+   do `CHECKLIST-LANCAMENTO.md` para o A3. **Elas precisam existir antes de você
+   avaliar**, ou você lerá três criteria que contradizem o código.
+3. ⚠️ **`AC-2.2.1`, `AC-2.2.2` e `AC-2.3.3` não podem ser marcados pass pela
+   letra atual.** O produto faz mais (5+ superfícies), faz mais (8 motivos) e faz
+   melhor (frase gramatical em vez do encaixe genérico) do que os três dizem.
+4. **C1' é o achado que eu não deixaria sair do sprint sem decisão**: `P13`
+   sobrevive, e é o único caso em que o produto **afirma** algo falso a um
+   consumidor automático. Ou ganha trava sobre o objeto emitido, ou vira ID.
+5. **Os 🔵 abertos** (A4, A13, B8, C7, C8, C9, C3', D1–D6) são backlog honesto.
+   Nenhum é dano de dado; todos são trava que falta ou prosa que mente.
+6. ⚠️ **Leia o `R4-A0` antes de usar o placar.** Eu ia reportar o A6 como
+   regredido — uma acusação de regressão — e a causa era a minha configuração de
+   suíte, não a entrega. Os números valem depois da 2ª passada, não antes.
+7. **Não abri ID no `BUGS.md`** — mantenho o precedente das três rodadas. O
+   **B425** do item 2 é a exceção que eu mesmo pedi: é defeito que sobrevive ao
+   sprint por decisão, não por esquecimento.
+
+---
+
+## R4-ADENDO — a árvore andou de novo: `698848e` → `041da43`
+
+⚠️ **Enquanto eu escrevia a seção acima, três commits entraram.** O veredito 🟢
+foi tirado contra `698848e`; este adendo **remede o que mudou** e diz o que
+continua valendo. Nada acima foi reescrito.
+
+```
+041da43 test(icp): o duble do `count` DESCARTAVA o where -- pior que imitar
+4141ed4 docs(bugs): rollup dos abertos apos o sprint 2 -- 34 com voce, 2 bloqueadas
+a20d1ca docs(sync): o sprint 2 vai para `review` -- com tres criterios marcados como alterados DEPOIS
+```
+
+### As três ressalvas de registro do `R4-P1`: **as três FECHADAS**
+
+Conferidas por execução, não pela mensagem do commit:
+
+| ressalva | estado | prova |
+|---|---|---|
+| as três linhas de SPEC defasadas | ✅ **fechada** | os três criteria reescritos com a marca *"CRITÉRIO ALTERADO"*; `AC-2.2.1` diz **CINCO** superfícies, `AC-2.2.2` diz **OITO** e — melhor do que eu pedi — manda **não congelar o número**, apontando a trava que lê os `fail("…")` da rota; `AC-2.3.3` descreve a frase genérica real |
+| `@repo/db` fora do CI | ✅ **fechada por registro** | **B425** existe no `BUGS.md` (2026-08-25, 🟡) |
+| A3 → `CHECKLIST-LANCAMENTO.md` | ✅ **fechada** | linha 67, com o critério que o dono definiu: soma **> 0 → backfill antes do go-live**; e um ⛔ contra fazer backfill "por precaução" sem contar |
+
+`sprints[1].progress` agora é **`review`**.
+
+### Os dois consertos de código, remedidos
+
+| # | sabotagem | em `698848e` | em `041da43` |
+|---|---|---|---|
+| `N1` | a contagem do médico deixa de olhar o adapter | 🔴 sobrevivia | ✅ **MORTA** |
+| `N2` | a contagem deixa de exigir assinado | 🔴 sobrevivia | ✅ **MORTA** |
+| `N23` | a contagem ignora o `entryId` — **o B8** | 🔴 sobrevivia | ✅ **MORTA** |
+| `R2` | `Prisma.JsonNull` no lugar de `DbNull` | ⚠️ MORTA?-DUBLÊ | ✅ **MORTA de verdade** |
+| `P12` | o manifesto deixa de dizer o adapter | ✅ morta | ✅ morta |
+| `P13` | o manifesto **AFIRMA** `"certillion"` | 🔴 sobrevive | 🔴 **SOBREVIVE** |
+
+✅ **O C2' fechou, e o B8 fechou junto** — o dublê passou a registrar o `where` e
+o caso assere os quatro filtros (`patientId`, `signedPdfKey: { not: null }`,
+`signatureAdapter: "mock"`, `entryId`). O `entryId` era o B8, aberto desde a 2ª
+rodada; ele não foi tratado como item próprio, saiu de carona no conserto certo.
+
+✅ **O D3 fechou.** O dublê de `@repo/db` passou a definir os **três** sentinelas
+(`DbNull`, `JsonNull`, `AnyNull`) e a asserção virou `toBe(Prisma.DbNull)`. Agora
+a `R2` morre por **discriminar**, não por o símbolo faltar no dublê — que era
+exatamente a ressalva do `R4-A0`.
+
+### 🟡 C1' continua ABERTO, e é o único 🟡 que sobra
+
+`P13` sobrevive em `041da43` como sobrevivia em `698848e`: a trava do manifesto
+lê o fonte e `/signatureAdapter:/` casa `signatureAdapter: "certillion"` tão bem
+quanto casa a expressão certa. `P12` morre, `P13` não — a trava pega **remoção** e
+não pega **falsificação**, e falsificação é a metade cara.
+
+📌 O conserto é o mesmo que o `041da43` acabou de aplicar no share: **parar de
+olhar o fonte e olhar o objeto emitido** — um documento de mock e um de acervo
+antigo, conferindo `signatureAdapter === "mock"` e `=== null`.
+
+### O veredito, revisado
+
+🟢 **PASSOU** — e agora **sem as três ressalvas de registro**, que fecharam.
+
+Fica aberto o **C1'** (🟡) e os 🔵 de backlog (A4, A13, C7, C8, C9, C3', D1, D2,
+D4, D5, D6). O **B8 saiu da lista** — fechado pelo `041da43`.
+
+⚠️ **O que este adendo NÃO remediu**: as outras 91 mutações. O `041da43` toca
+dois arquivos de teste e sete de documentação — nenhum código de produção —, então
+o placar de `R4-E3` continua valendo, com os quatro vereditos acima corrigidos:
+**73 mortas de 97** (de 70), **75%**.
