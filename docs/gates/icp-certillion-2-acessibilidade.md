@@ -359,3 +359,200 @@ antes da última medição"*):
 a cada execução, reproduzidas na **base limpa** — pré-existentes, não deste
 gate). Isso não afeta este veredito de acessibilidade, mas afeta a leitura de
 verde/vermelho de quem for fechar o sprint.
+
+---
+
+# Delta `32d05f7..ea45416` — 2ª passada, 26/08/2026
+
+> **Commit avaliado e APROVADO: `ea45416`** (`feat/icp-s2-sessao-do-certificado`).
+> Rodado em **26/08/2026**, modo **full**, pelo `design-review`.
+> Norma: **ISO-A11Y v1.0** + `NR-03` (dash) — e, na página do paciente,
+> superfície pública.
+>
+> ⚠️ **Medido numa `git worktree` separada** (`C:/Users/fabio/dev/medicine-audit-s2`,
+> detached em `ea45416`), com dev server próprio na porta 3010, para não colidir
+> com o `security-auditor` rodando em paralelo. A árvore principal ficou
+> **intocada**.
+>
+> 🔴 **O componente `aviso-retorno-do-psc.tsx` NÃO EXISTIA em `32d05f7`.** O 🔵
+> Achado 3 acima foi escrito sobre o **bloco inline** de `encontros/page.tsx`,
+> que não existe mais. Ele é **reavaliado sobre o componente** abaixo.
+
+## Veredito do delta
+
+🟢 **PASSA**, com **1 🟡 CORRIGIDO**, **1 🔵 reportado** e **o 🔵 Achado 3 da 1ª
+passada RESOLVIDO pelo delta**.
+
+- 🟡 **1 corrigido** — o `<input readonly>` do link gerado no `ShareDialog` não
+  tinha rótulo: violação `label` de **impacto crítico** no axe 4.12.1.
+- 🔵 **1 reportado** — `target="_blank"` sem aviso na lista do paciente
+  (pré-existente; detalhado no relatório de design).
+- ✅ **`role="alert"` reavaliado sobre o componente novo** — ver abaixo: a
+  escolha está **certa** e o comentário agora é **honesto**, o que era
+  exatamente a saída (a) que a 1ª passada recomendou.
+- ✅ **axe 4.12.1 em Chrome real: `violations: []`** para
+  `wcag2a/2aa/21a/21aa/22aa` depois do conserto.
+- ⛔ **O laço de foco com `Tab` nativo CONTINUA NÃO VERIFICÁVEL** neste ambiente
+  — confirmado, não retestado. Segue pendente.
+
+## 🔵 Achado 3 da 1ª passada — REAVALIADO sobre o componente novo · RESOLVIDO
+
+A 1ª passada disse, sobre o bloco inline: *"a intenção está certa; o mecanismo
+não entrega nesta rota"*, e ofereceu duas saídas — **(a) manter `role="alert"` e
+corrigir o comentário**, ou (b) mover o foco na montagem. O delta escolheu **(a)**.
+
+**O componente hoje** (`aviso-retorno-do-psc.tsx:66-71`) carrega este comentário:
+
+> *"`alert` e não `status`: é a consequência da última ação do médico — ele
+> acabou de voltar de outro site. ⚠️ Limite honesto, medido pelo gate de
+> acessibilidade: como isto vem no primeiro byte do HTML, a região viva não
+> dispara; o papel ajuda quem navega por regiões, não quem espera ser
+> interrompido."*
+
+**Não aceitei o comentário como prova — verifiquei a afirmação dele**, que é o
+ponto todo (comentário é a coisa que a próxima sessão trata como fato):
+
+| a afirmação | como conferi | resultado |
+|---|---|---|
+| "vem no primeiro byte do HTML" | `encontros/page.tsx:21` e `revisao/page.tsx:25` são `export const dynamic = "force-dynamic"` + `export default async function` → **Server Components** | ✅ verdadeiro |
+| "o médico chega por navegação de página inteira" | `callback/route.ts:31,212` → `NextResponse.redirect(...)`, e `signature-panel.tsx` sai por `window.location.href` | ✅ **302 + navegação dura**, nunca client-side |
+| logo, a região viva **nunca** dispara | consequência das duas acima | ✅ verdadeiro |
+
+**Veredito: 🔵 RESOLVIDO.** O papel continua sendo o certo (ajuda quem navega por
+regiões e marca a natureza do conteúdo), e a promessa que o código fazia e não
+cumpria **foi retirada do comentário**. Não há ação pendente.
+
+⚠️ **Ressalva registrada**: se algum dia esse retorno virar navegação
+client-side (`router.push`), o `role="alert"` **passa a disparar** e o comentário
+vira falso na direção oposta. Fica anotado para quem mexer no `returnTo`.
+
+**`role="status"` no sucesso**: mesma análise, mesma conclusão — correto, no pior
+caso inofensivamente redundante. O par **não** está invertido.
+
+## 🟡 Achado 1 — o campo do link gerado não tinha rótulo · CORRIGIDO
+
+**Onde**: `apps/web/components/scribe/share-dialog.tsx:185`.
+
+**O que o axe 4.12.1 (em Chrome real, não jsdom) reportou:**
+
+```
+id: "label"   impacto: "critical"   nós: 1
+<input class="h-11 w-full rounded-..." readonly value="https://app.zyma.com...">
+"Element does not have an implicit (wrapped) <label> ... aria-label attribute does not exist"
+```
+
+O médico que navega por leitor de tela chega no campo que contém **o link do
+paciente** e ouve "edição em branco" — sem saber que aquilo é o link, nem que o
+`onFocus` acabou de selecioná-lo para copiar.
+
+**Pré-existente, e digo isso com prova**: `git show 32d05f7:...share-dialog.tsx`
+tem a **linha idêntica** (147). Não é regressão do delta. **Entrou no escopo**
+porque o delta trouxe este bloco (o aviso `role="alert"` é irmão dele) — a 1ª
+passada não tinha o `ShareDialog` no escopo, e foi por isso que ninguém viu.
+
+**Correção aplicada** (rótulo apenas; nenhuma mudança de comportamento):
+
+```diff
+- <Input readOnly value={result.url} className="text-xs" onFocus={...} />
++ <Input
++   readOnly
++   aria-label="Link de acesso do paciente"
++   value={result.url}
++   className="text-xs"
++   onFocus={...}
++ />
+```
+
+`aria-label` e não um `<Label>` visível: o campo é readonly e o título do diálogo
+já diz o que é — um rótulo visível seria ruído redundante para quem enxerga.
+
+**Depois do conserto**: `axe.run(...) → violations: []`.
+
+## O que foi medido e passou
+
+**axe 4.12.1, Chrome real, `wcag2a + wcag2aa + wcag21a + wcag21aa + wcag22aa`**
+sobre os 13 casos da bancada: **`violations: []`**, 24 regras aprovadas.
+
+⚠️ **E zero violação NÃO é o veredito deste gate** — lastro **B401/B63** (*"o axe
+em jsdom dá zero sobre o defeito montado"*). Aqui ele rodou em Chrome real, e
+mesmo assim as conferências abaixo foram feitas à mão, fora do que o axe sabe
+perguntar.
+
+**Os OITO motivos de falha chegam ao médico** (a metade de a11y do AC-2.2.2).
+Contado na marcação despejada: **8 `role="alert"` + 1 `role="status"`**, que é
+exatamente a lista de `SIGNATURE_CALLBACK_ERRORS` e o caso de sucesso. E medido
+que **motivo desconhecido renderiza string vazia** — a trava contra ecoar a query
+string, que também é a trava contra um leitor de tela anunciar lixo.
+
+**Nome acessível vs. truncamento visual — a boa notícia do 🔴 do outro relatório.**
+O 🔴 de geometria (título do documento espremido a 4 caracteres na página do
+paciente) é **puramente visual**: `text-overflow: ellipsis` não altera o nome
+acessível. Medido:
+
+```
+"Pedido de exame — hemograma completo com contagem de plaquetasSem validade"
+```
+
+Quem usa leitor de tela recebia o título **inteiro** mesmo antes do conserto. O
+prejuízo era só de quem enxerga — o que **não** diminui a gravidade, mas define
+quem foi atingido.
+
+**"Sem validade" não depende de cor** (WCAG 1.4.1): a pílula tem **ícone +
+texto**, e o texto entra no nome acessível do link. Um paciente daltônico, ou com
+folha de estilo desligada, recebe a informação por texto.
+
+**Ícones**: 30 `<svg>` na bancada, **0** sem tratamento — todos `aria-hidden` ou
+com nome acessível (o logo Zyma tem `role="img"` + `aria-label`).
+
+**Descrições associadas no painel** (o conserto 🟡 da 1ª passada, reconferido no
+delta): `aria-describedby` presente e **condicional** em `psc-select` (só quando
+`!pscs.aoVivo`, para não apontar a id inexistente), fixo em `duracao-select` e
+`crm-input`, com `aria-required` no CRM. Tudo íntegro em `ea45416`.
+
+**Contraste**: medido nos dois temas, canvas 1×1 para resolver `color-mix`, tudo
+acima do piso — a tabela completa está no relatório `conserta-design-ruim`.
+
+### Os "incomplete" do axe — resolvidos à mão, nenhum é defeito
+
+O axe devolveu 5 `color-contrast` incompletos ("could not be determined because
+it partially overlaps other elements") e 3 `aria-hidden-focus`. **Nenhum ficou em
+aberto**:
+
+| nó | por que o axe não decidiu | medido à mão |
+|---|---|---|
+| aviso PSC (`code_ausente`) | sobreposição | **15,49:1** ✅ |
+| aviso do `ShareDialog` | sobreposição | **15,43:1** ✅ |
+| descrição do diálogo (`text-2`) | sobreposição | **9,35:1** ✅ |
+| `bg-sec-container/40` | sobreposição | **15,25:1** ✅ |
+| `<text>` do logo Zyma | contém nó de imagem | marca, fora do delta |
+| `aria-hidden-focus` ×3 | guardas de foco do Radix (`data-radix-focus-guard`) | comportamento da biblioteca, não do produto |
+
+A regra `region` ("all page content contained by landmarks") apareceu com 10 nós
+e é **artefato da bancada**: minha bancada monta as cadeias de container reais
+mas não o `<main>` do layout do app. Nas páginas reais o landmark existe.
+Registrado para não virar achado fantasma numa próxima leitura.
+
+## O que este gate NÃO conseguiu provar
+
+### ⛔ O laço do foco no diálogo com `Tab` NATIVO — SEGUE PENDENTE
+
+**Confirmado, não retestado.** A 1ª passada mediu que nenhum evento de tecla
+nativo chega à página neste ambiente (`activeElement` não muda com `Tab`), e
+**isso não mudou**. Como instruído, não gastei tempo repetindo a medição.
+
+⚠️ Continua sendo **teste de mão humana**: abrir o diálogo de conexão, dar `Tab`
+até o fim e confirmar que o foco volta ao primeiro elemento em vez de escapar
+para a barra do navegador. **Dono: o dono do produto** (dispositivo real).
+
+### ⛔ Leitor de tela real
+
+Nada aqui foi ouvido em NVDA/JAWS/VoiceOver. As afirmações sobre anúncio são
+**estruturais** (papéis, nomes acessíveis, ordem do DOM, momento do parse), não
+observacionais.
+
+### ⛔ `prefers-reduced-motion`
+
+Não exercitado neste delta — a bancada mata as animações para poder ler cor, o
+que é o oposto de testá-las. O `Reveal` que envolve o aviso novo em `/encontros`
+anima. Como `inst★2` liga `reduced-motion` como [DEVE] e `NR-03` cobre o dash,
+**fica pendente para o próximo gate**.

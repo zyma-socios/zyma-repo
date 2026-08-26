@@ -182,7 +182,19 @@ export function ShareDialog({
                 </div>
               )}
               <div className="flex gap-2">
-                <Input readOnly value={result.url} className="text-xs" onFocus={(e) => e.currentTarget.select()} />
+                {/* ⚠️ `aria-label` e não um `<Label>` visível: o campo é
+                    readonly e o título do diálogo já diz o que é. Sem ele o
+                    leitor de tela anuncia "edição em branco" — violação
+                    `label` (impacto crítico) medida pelo axe 4.12.1 em Chrome
+                    real. Defeito PRÉ-EXISTENTE (idêntico em 32d05f7); entrou
+                    no escopo porque o delta trouxe este bloco. */}
+                <Input
+                  readOnly
+                  aria-label="Link de acesso do paciente"
+                  value={result.url}
+                  className="text-xs"
+                  onFocus={(e) => e.currentTarget.select()}
+                />
                 <Button
                   type="button"
                   variant="secondary"

@@ -2387,3 +2387,484 @@ intenção do `where`. Duas das três regressões de predicado deste sprint
 (A6-R1, C6) nasceram de alguém — eu inclusive — deduzir o que o Prisma faria.
 Para a próxima auditoria de predicado neste repo: **leia o `UPDATE`/`DELETE`,
 não o objeto TypeScript.**
+
+---
+
+# DELTA `38b49bc..ea45416` (26/08/2026)
+
+- 🔴 **COMMIT APROVADO NESTA SEÇÃO: `ea45416`.** (1ª rodada: `32d05f7` · 2ª:
+  `7523b91` · 3ª: `e54f16d` · 4ª: `38b49bc`.)
+- ⚠️ **Isto NÃO é reauditoria do sprint.** É o delta
+  `git diff 38b49bc..HEAD -- apps packages`: 7 commits, 12 arquivos de código e
+  teste. As quatro rodadas anteriores **não são reescritas** e continuam
+  valendo para os commits que elas nomeiam.
+- **Por que a seção existe**: o `evaluator` devolveu o sprint porque a 🟢 da 4ª
+  rodada é sobre `38b49bc` e o HEAD não é mais esse commit. Ele aplicou a regra
+  que eu mesmo escrevi ao justificar a 4ª rodada — *"aprovação é sobre um
+  COMMIT, nunca sobre um arquivo"* — e ele está certo. A ausência do commit
+  aprovado no registro foi a falha de processo que ele cobrou; ela está
+  corrigida na primeira linha desta seção.
+- **Relógio da máquina nas medições**: `2026-08-26T15:40–15:52Z`.
+- **`git status --short`**: vazio no início e no fim.
+- **Banco das PoCs**: ramo de **DEV** (`ep-falling-mouse`, `DATABASE_URL` como
+  `zyma_app`, que é NOBYPASSRLS — a configuração de produção). Prod segue
+  comentado no `.env` e não foi tocado. Dados sintéticos, apagados no fim.
+
+## Veredito do delta
+
+> **🟢 APROVADO. Zero 🔴 no delta.**
+>
+> Os três consertos que o delta traz — A19 (`Prisma.DbNull`), A13 (encerrar a
+> sessão superada) e A20 (travas da purga) — **fazem o que dizem, e eu medi os
+> três contra o Postgres em vez de ler o relato**. A superfície nova do
+> manifesto clínico não vaza nada.
+
+Ficam **4 🟡** e **2 🔵 novos**. Nenhum é explorável por terceiro, nenhum expõe
+dado de paciente, e nenhum bloqueia: pela régua deste gate, 🔴 bloqueia e 🟡
+não.
+
+**Resumo executivo para o dono (5 linhas):**
+
+1. Os três consertos desta leva **funcionam de verdade** — não só compilam.
+   Provei apagando o token no banco e conferindo que ele sumiu, e conferindo
+   que a faxina não encosta na sessão do colega nem na do médico em outra
+   clínica.
+2. **O conserto de "reconectar encerra a sessão antiga" tem um furo quando as
+   coisas acontecem ao mesmo tempo.** Se o médico clicar em conectar duas vezes
+   e autorizar as duas, ele fica com duas sessões vivas e uma delas some do
+   sistema guardando o token dele por até 24 h. É o mesmo risco que o senhor já
+   tinha aceitado antes deste conserto — ele diminuiu, não aumentou.
+3. **O aviso de "assinatura de teste" no arquivo que o paciente leva embora
+   está correto hoje**, e não vaza nada sobre a clínica. Mas ele depende de uma
+   linha de código que desliga três redes de proteção ao mesmo tempo: se
+   alguém mexer no lugar errado amanhã, o arquivo passa a omitir o aviso sem
+   nenhum alarme.
+4. **Metade de um conserto ficou sem teste**: o mesmo defeito do token foi
+   corrigido em dois lugares, e só um tem trava. O lugar sem trava é o
+   prontuário — o registro mais sensível dos dois.
+5. **Um comentário no código promete uma proteção que ele não tem mais.** Não é
+   vazamento (a rotina apaga mais cedo, não mais tarde); é a perda do alarme
+   que avisaria se a faxina tivesse falhado.
+
+## Estado de cada achado, depois do delta
+
+| # | 4ª rodada | Agora | Uma linha |
+|---|---|---|---|
+| A5 | 🔵 | 🔵 **não agravado** | o callback ganhou escritas, mas segue atrás de um `state` de uso único |
+| A7 | 🔵 | 🔵 **não agravado — e finalmente MEDIDO** | a corrida de dois callbacks existe, mas o defeito é *lost update*, não replay de `state`: ver D1 |
+| A9 | 🔵 | 🔵 sem mudança | o delta não toca log de fornecedor |
+| A10 | 🔵 | 🔵 sem mudança | `git diff --stat 38b49bc..HEAD` **não lista** `pnpm-lock.yaml` nem `package.json` |
+| A12 (=A6-R2) | 🔵 | 🔵 **agravado** | a transação da credencial ganhou uma 3ª escrita destrutiva, ainda sem `.catch` |
+| A18 | 🔵 | 🔵 **ampliado em volume, não em natureza** | nem o `updateMany` novo nem o caminho do A19 anulam o `state` |
+| A21 | 🔵 | 🔵 sem mudança | o predicado do saneamento é byte a byte o mesmo |
+| A22 | 🔵 | 🔵 **agravado por via indireta** | a âncora `createdAt` fez a purga *de fato apagar* pela 1ª vez — a 2ª chamada sem `try/catch` deixou de ser inócua |
+| A13 | 🟡 | 🟢 **fechado no caminho do produto** | medido: a anterior morre e é saneada na MESMA transação; o resíduo de concorrência vira **D1** |
+| A19 | 🟡 | 🟢 **fechado no `signDocument`, medido no Postgres** | `credential IS NULL = true`; a metade do `signProntuario` fica sem trava → **D3** |
+| A20 | 🟡 | 🟢 **fechado** | `RUN_DB_TESTS=1` → **12 passed**, incluindo a trava da âncora |
+| — | — | 🟡 **D1 novo** | o conserto do A13 não sobrevive à concorrência: 6/6 corridas devolvem 2 sessões `ATIVA` com token |
+| — | — | 🟡 **D2 novo** | a âncora `createdAt` matou a propriedade que o docblock ainda promete |
+| — | — | 🟡 **D3 novo** | a trava do A19 cobre 1 dos 2 call sites; `signProntuario` não é chamado por teste nenhum |
+| — | — | 🟡 **D4 novo** | o `as` do manifesto apaga as três redes que protegem o aviso de "assinatura de teste" |
+| — | — | 🔵 **D5 novo** | `id: { not: undefined }` falha ABERTA — 3ª ocorrência da família num sprint só |
+| — | — | 🔵 **D6 novo** | o `searchParams` da revisão declara `string`, o Next entrega `string \| string[]` |
+
+---
+
+## 🟢 O conserto do A19 — apaga de verdade, e as outras três variantes não
+
+**A pergunta era "apaga de verdade, ou só compila?".** Medida, não deduzida:
+escrevi cada uma das quatro variantes pelo `withTenant` numa linha semeada com
+credencial e li o Postgres cru (`credential IS NULL`, `credential = 'null'::jsonb`).
+
+```
+undefined          sqlNull=false  jsonNull=false  raw={"cpf": "000.000.000-00", "expiresAt": …
+null (literal JS)  sqlNull=false  jsonNull=true   raw=null
+Prisma.JsonNull    sqlNull=false  jsonNull=true   raw=null
+Prisma.DbNull      sqlNull=true   jsonNull=null   raw=null      ← a única que apaga
+Prisma.AnyNull     sqlNull=false  jsonNull=false  ← LANÇOU PrismaClientValidationError
+```
+
+✅ **Uma das quatro apaga**, exatamente como o comentário do código afirma. E as
+duas do meio são a parte perigosa: `null` e `Prisma.JsonNull` gravam o jsonb
+`'null'`, que **não é SQL NULL** — a linha deixa de casar com
+`credential: { equals: Prisma.DbNull }` e a purga de 12 meses nunca a alcança.
+Trocar `DbNull` por `JsonNull` num refactor apagaria o token e criaria uma linha
+imortal, sem erro nenhum.
+
+**O caminho real, com o `data{}` literal de `signature.ts:470`:**
+
+```
+credential IS NULL no Postgres = true      ✅
+codeVerifier                   = null      ✅
+saneamento posterior casa 0 linhas         ✅ (prova que já estava limpa)
+```
+
+⚠️ **O `state` sobrevive** a este caminho também (`state = "st-ce24b3"` na linha
+medida). É a **A18**, inalterada e inócua — o `findFirst` do callback exige
+`status: "PENDENTE"` —, mas agora ela vale para mais um caminho.
+
+**A trava que o `be21d53` escreveu está certa em espécie.** Ela compara por
+IDENTIDADE (`expect(daSessao!.credential).toBe(Prisma.DbNull)`), e o comentário
+dela enumera as quatro variantes corretamente — inclusive o efeito do
+`JsonNull`, que eu confirmei. `not.toBeUndefined()` teria aprovado três das
+quatro. O que a trava **não** alcança é o Postgres: ela prova o que o código
+entrega ao Prisma, não o que o Prisma grava. **Esta seção é a metade que
+faltava**, e as duas juntas fecham o A19.
+
+---
+
+## 🟢 O `updateMany` novo (A13) — alcance medido, e ele está certo
+
+**Primeiro o SQL, não o objeto TypeScript** (a nota metodológica da 4ª rodada,
+aplicada):
+
+```sql
+UPDATE "public"."SignatureSession" SET "status" = $1, "expiresAt" = $2, "updatedAt" = $3
+ WHERE ("public"."SignatureSession"."userId" = $4
+   AND  "public"."SignatureSession"."status" = $5
+   AND  "public"."SignatureSession"."id" <> $6)
+```
+
+**A matriz de alcance**, sob `withTenant` como `zyma_app` (RLS de pé), com o
+`updateMany` e o saneamento na sequência exata do `route.ts:148-168`:
+
+```
+a NOVA (a que acabou de conectar)        status=ATIVA      segredoApagado=false  ✅ intacta
+a ANTERIOR do mesmo médico               status=EXPIRADA   segredoApagado=true   ✅ morta E saneada
+a do COLEGA (mesma clínica)              status=ATIVA      segredoApagado=false  ✅ intacta
+a do MESMO médico em OUTRA clínica       status=ATIVA      segredoApagado=false  ✅ intacta (RLS)
+a PENDENTE em voo (2ª aba)               status=PENDENTE   segredoApagado=false  ✅ intacta
+```
+
+**As três perguntas do usuário, respondidas por medição:**
+
+1. **Alcança sessão de OUTRO médico?** Não, por duas travas independentes: o
+   `userId` no `where` e o RLS do `withTenant`. A linha do colega e a do mesmo
+   médico em outra clínica sobreviveram.
+2. **Alcança a recém-criada?** Não. O `id <> $6` aparece no SQL e segura.
+3. **E se o `id` for `undefined`?** **Falha ABERTA** — ver **D5**. Hoje é
+   inalcançável (`session.id` é `string`), mas o modo de falha é o mesmo da
+   A6-R1 e da A15.
+
+⚠️ **E o par é atômico**: `withTenant` é `prisma.$transaction(async tx => …)`
+interativo (`tenant.ts:61`), então "expirar a anterior" e "apagar o segredo
+dela" commitam juntos ou não commitam. Não existe janela em que a linha fique
+`EXPIRADA` com token dentro esperando o cron.
+
+---
+
+## 🟡 D1 (NOVO) — o conserto do A13 não sobrevive à concorrência
+
+**Isto responde, com medição, o item que as rodadas 2, 3 e 4 carregaram como
+"não exercitado": *a corrida real de dois callbacks (A7, A12)*.** E a resposta
+não é nenhuma das duas hipóteses que eu tinha registrado: não é replay de
+`state` (A7) nem deadlock (A12). É **lost update**.
+
+**O mecanismo.** Sob READ COMMITTED, o `updateMany` de T1 avalia
+`status = 'ATIVA'` contra a versão **committed** da linha de T2 — que ainda é
+`PENDENTE`, porque T2 não commitou. Nenhuma linha casa, **nenhum lock é
+tomado**, ninguém espera, ninguém deadlock-a. As duas transações commitam
+felizes e cada uma acha que encerrou tudo que havia.
+
+**Cenário 1 — duas abas concluem ao mesmo tempo (com barreira, para forçar o
+entrelaçamento):**
+
+```
+callback da aba A -> OK
+callback da aba B -> OK
+sessão A: status=ATIVA  segredoApagado=false
+sessão B: status=ATIVA  segredoApagado=false
+>>> sessões ATIVA guardando token depois da corrida: 2
+```
+
+**Cenário 2 — corrida natural, sem barreira, 6 rodadas:**
+
+```
+6/6 rodadas: callbacks que falharam=0 · ATIVAs com token no fim=2
+```
+
+**E a pré-condição É alcançável.** A 4ª rodada anotou que
+"`startSignatureAuth` garante no máximo uma `PENDENTE` por médico". Medi essa
+garantia e ela tem a **mesma** corrida: o `deleteMany({ status: "PENDENTE" })`
+de `signature.ts:317` não vê o `create` não-commitado do outro.
+
+```
+Duas chamadas SIMULTÂNEAS de startSignatureAuth:
+  5/6 rodadas terminaram com 2 sessões PENDENTE   ← a promessa de "1 por vez" não se sustenta
+  1/6 rodadas terminaram com 1 sessão PENDENTE
+Em SÉRIE (o caso comum, 2ª aba depois da 1ª):
+  PENDENTEs = 1                                    ← em série a promessa VALE
+```
+
+**A cadeia completa, então**: dois cliques simultâneos em "conectar" (duas abas,
+um duplo-submit, um retry enquanto a 1ª requisição está em voo) → 2 `PENDENTE`
+vivas → o médico autoriza as duas no PSC → 2 callbacks simultâneos → **2 sessões
+`ATIVA` com `accessToken` + CPF**.
+
+**Por que a órfã é pior do que parece.** Ela é invisível para o produto — as
+três leituras (`getSignatureState:209`, `signDocument:379`, `signProntuario:531`)
+usam `orderBy: { createdAt: "desc" }` — **e o saneamento diário a poupa de
+propósito**: `ATIVA` com janela aberta responde "sim" à pergunta *"esta sessão
+ainda dá para usar?"*, e o predicado por negação é honesto ao não tocá-la. Ou
+seja: nem o produto a mostra, nem o cron a limpa. Ela vive até a janela do PSC
+dela vencer — **até 24 h com RemoteID**, exatamente o número que o A13 nomeia.
+
+**Por que 🟡 e não 🔴.** É *retenção*, não *exposição*: a linha está sob RLS, não
+há caminho de leitura por terceiro, não há travessia de tenant nem de usuário, e
+o próprio médico é o titular do dado retido. É **o mesmo estado que o dono já
+havia aceitado por decisão** enquanto o A13 esteve aberto — o delta o tornou
+raro em vez de rotineiro. Reclassificar para 🔴 agora seria mudar a régua no meio
+do sprint, e régua que muda vale menos que a severidade que ela atribui.
+
+**A correção não é mexer no predicado.** É tornar "uma sessão `ATIVA` por médico
+por clínica" uma garantia do **banco** e não da ordem de execução: índice único
+parcial em `("tenantId","userId") WHERE status = 'ATIVA'`, ou o `updateMany`
+antes do `update` que ativa. Enquanto for só código, a corrida volta.
+
+---
+
+## 🟡 D2 (NOVO) — a âncora `createdAt` matou a propriedade que o docblock promete
+
+A troca de `updatedAt` por `createdAt` está **certa** e conserta um defeito real
+(com `updatedAt`, o saneamento zerava o relógio e a purga nunca apagava nada —
+medido pela 4ª rodada). O que ninguém notou é que a propriedade prometida duas
+linhas acima **existia por causa da âncora velha**.
+
+`packages/db/src/sanitizar-sessoes-de-assinatura.ts:75-79` continua dizendo:
+
+> *"Uma linha antiga que por algum motivo ainda guarde token não é apagada aqui
+> — ela é SANEADA primeiro, pela função acima, e só na passada SEGUINTE (o dia
+> seguinte, porque o cron é diário) vira candidata. Apagar direto esconderia o
+> fato de que o saneamento não a alcançou."*
+
+**Isso é falso a partir de `ea45416`.** O cron
+(`apps/web/app/api/worker/purge-assistant/route.ts:145` e `:156`) roda saneamento
+e purga **na mesma passada, por clínica**, e o comentário de lá diz que a ordem
+é deliberada: *"DEPOIS do saneamento, na mesma passada … rodar antes deixaria
+para o dia seguinte exatamente a linha que acabou de ser limpa"*. Os dois
+comentários se contradizem, e quem ganha é o cron.
+
+**Medido**: semeei uma linha de 400 dias **ainda com `accessToken` + CPF**, rodei
+saneamento e purga na sequência do cron, e ela foi **saneada e apagada na mesma
+execução** — segundos entre uma coisa e outra.
+
+```
+purga apagou 4 linha(s)
+  velha JÁ saneada                                apagada=true    ✅ esperado
+  velha saneada NESTA passada (updatedAt=agora)   apagada=true    ✅ é o conserto da âncora
+  velha AINDA COM SEGREDO                         apagada=true    ⚠️ o docblock diz que não
+  nova e limpa                                    apagada=false   ✅ contraprova
+  velha com credential = jsonb 'null'             apagada=true    ✅ o saneamento converte antes
+```
+
+**Não é vazamento e não é retenção indevida** — a direção da falha é *apagar mais
+cedo*, que é favorável à LGPD. O que se perde é o **alarme**: uma linha de 400
+dias que ainda guardava token é a evidência de que o saneamento nunca a
+alcançou, e essa evidência agora é destruída na mesma passada que a produz. O
+`count` do cron não a distingue da rotatividade normal.
+
+⚠️ **E a trava que deveria pegar isto é dependente de ORDEM.** O caso
+`sanitizar-sessoes-de-assinatura.db.test.ts:327` ("🔴 NÃO apaga linha que ainda
+guarda segredo, por mais velha que seja") só passa porque nenhum saneamento roda
+antes dele. O caso seguinte (`:343`) reconhece o oposto num comentário — *"o
+saneamento acima também alcança a `VELHA_COM_SEGREDO` do caso anterior, então o
+total é 2"* — e não assere nada sobre ela depois. A suíte já sabe; a asserção
+não.
+
+**Duas saídas honestas**, e a escolha é do dono: (a) corrigir a prosa, aceitando
+que sanear-e-apagar na mesma passada é o comportamento desejado; ou (b) manter a
+propriedade de verdade, com um `updatedAt: { lt: <horas atrás> }` no `where` da
+purga — que é a âncora velha usada para o que ela realmente servia.
+
+---
+
+## 🟡 D3 (NOVO) — a trava do A19 cobre 1 dos 2 call sites
+
+O conserto do A19 foi aplicado em **dois** lugares idênticos:
+`apps/web/lib/actions/signature.ts:487` (`signDocument`) e `:707`
+(`signProntuario`). A trava do `be21d53` exercita **só o primeiro**.
+
+**Prova por grafo de chamada** (e não por sabotagem — não edito código-fonte em
+auditoria de delta): `grep -rn "signProntuario" apps/web/test/` devolve **três
+ocorrências, todas `vi.fn()`** — dublês em
+`assinatura-painel-conexao.test.tsx:156`, `:287` e `:599`. Nenhum teste do repo
+**invoca** `signProntuario`. Uma linha dentro de uma função que teste nenhum
+chama não pode estar coberta.
+
+Reverter só a cópia de `:707` para `credential: undefined` deixa
+`apps/web` inteiro verde — e o dado que fica na linha é o token do PSC e o CPF
+do médico no caminho do **prontuário**, que é o registro médico-legal, o mais
+sensível dos dois.
+
+**A correção é a mesma bancada do caso que já existe**, apontada para o outro
+call site. Não é achado de código: é achado de cobertura de um conserto que o
+próprio delta trouxe.
+
+---
+
+## 🟡 D4 (NOVO) — o `as` do manifesto apaga as três redes ao mesmo tempo
+
+**Primeiro, a pergunta do usuário: o campo novo vaza?** **Não.**
+`ExportedNoteSchema.signatureAdapter` recebe o que `adapterEmUso()`
+(`signature.ts:109`) gravou, e essa função devolve o tipo literal
+`"certillion" | "mock"` — nunca a env crua, nunca texto de terceiro. O valor
+revela qual fornecedor assinou e se a assinatura era de teste; é exatamente o
+propósito da D63 e é **protetivo** para o paciente. Nada sobre a clínica, nada
+sobre o médico, nenhum dado pessoal novo no arquivo que o paciente leva embora.
+✅ **Sem achado de vazamento.**
+
+**O achado é outro: a linha que o entrega desliga as três redes que a protegem.**
+
+```
+apps/web/lib/clinical-export.ts:223
+      signatureAdapter: (e as { signatureAdapter?: string | null }).signatureAdapter ?? null,
+```
+
+O `as` é **desnecessário hoje**: o campo existe no schema
+(`packages/db/prisma/schema.prisma:423`) e no client gerado
+(`.prisma/client/index.d.ts`: `signatureAdapter: string | null`), e a consulta em
+`:68` não tem `select`. Ele não conserta nada — só remove segurança.
+
+**O risco está nomeado pelo próprio schema**, nas linhas 24-27 do model:
+
+> *"É METADADO de assinatura, não conteúdo clínico — **pode entrar na projeção
+> `CLINICAL_ACCESS_METADATA_ONLY`** sem quebrar a invariante 3. Não entra AINDA:
+> nada no sprint 2 o lê por ali. Quem precisar … acrescenta junto."*
+
+No dia em que alguém adicionar um `select` ao `prontuarioEntry.findMany`, o campo
+vira `undefined` → `?? null` → o manifesto para de distinguir teste de real. E as
+três redes que deveriam acender ficam apagadas **pelo mesmo defeito**:
+
+1. **`tsc` não reclama** — o `as` é justamente o que o silencia;
+2. **o teste não quebra** — `assinatura-manifesto-exportacao.test.ts:78` dubla
+   `prontuarioEntry.findMany` devolvendo uma linha que **sempre** traz o campo,
+   independente do que a consulta real pediria (é a família "fixture escrita a
+   partir da crença do código");
+3. **o contrato não quebra** — `z.string().nullable().optional()` aceita a
+   ausência, e o `schemaVersion` **não** sobe por decisão registrada (D63).
+
+E `null` é indistinguível de "documento anterior à migration", que é o valor que
+o teste `:113` ensina o consumidor a ler como *"não sabemos"*. A regressão seria
+**silenciosa em três camadas** sobre o controle que existe para o paciente não
+sair com um arquivo legível por máquina afirmando uma assinatura que não houve —
+e o Épico 27 vai ler esse arquivo como FHIR.
+
+⚠️ **É padrão, não caso isolado**: o mesmo `as` está em `clinical-export.ts:279`,
+`documentos/page.tsx:138`, `pacientes/[id]/page.tsx:309` e `share.ts:304` —
+**cinco sítios**, todos sobre a mesma coluna, todos desnecessários pelo mesmo
+motivo. A correção é remover os cinco `as` e deixar o `tsc` voltar a ser a rede
+que ele já seria.
+
+---
+
+## Os dois 🔵 novos
+
+### 🔵 D5 — `id: { not: undefined }` falha ABERTA (3ª ocorrência da família)
+
+Medido: com `id: { not: undefined }` o Prisma **descarta o filtro**, e a sessão
+recém-criada é expirada pelo próprio callback que acabou de criá-la.
+
+```
+a recém-criada ficou status=EXPIRADA -> FALHA ABERTA: o próprio médico se desconecta
+```
+
+**Inalcançável hoje** — `session.id` vem de um `findFirst` já checado contra
+`null`, então é `string`. Mas o tipo do Prisma **aceita** `not: undefined`, logo
+um refactor para `sessaoNova?.id` passa pelo `tsc` sem um aviso. Consequência:
+auto-DoS da assinatura para o próprio médico; sem exposição, sem alcance
+alheio — por isso 🔵 e não 🟡.
+
+🔴 **O que muda o peso é a recorrência**: é a **terceira** vez neste sprint que
+um filtro opcional falha aberto — **A6-R1** (`userId` ausente), **A15**
+(`{ userId?: string }` degradando para a clínica inteira, fechado por união
+discriminada) e agora esta. Pela minha própria regra, tipo de achado que
+reaparece 2× vira **guarda automática**, não conserto pontual. A proposta é uma
+regra de lint que recuse `undefined` dentro de `where` de `updateMany`/
+`deleteMany` — a família inteira, não o caso.
+
+### 🔵 D6 — o `searchParams` da revisão declara `string`, o Next entrega `string | string[]`
+
+```
+apps/web/app/(app)/encontros/[sessionId]/revisao/page.tsx:47
+  searchParams: Promise<{ assinatura?: string; motivo?: string }>;
+```
+
+Com `?motivo=a&motivo=b` o valor em runtime é um array, e o tipo mente.
+**Inócuo aqui, e conferido**: `assinatura === "conectada"` é falso para array e
+cai no `assinatura !== "erro"` → `null`; e `signatureCallbackErrorMessage`
+(`packages/contracts/src/signature.ts:243`) testa `typeof motivo === "string"`
+**antes** do lookup, então array vira `null`. Os dois consumidores são totais e
+nada renderiza.
+
+✅ **E o ponto de segurança da tela está fechado**: o `motivo` **não é ecoado**.
+Ele só existe como chave num lookup contra `SIGNATURE_CALLBACK_ERRORS`, e valor
+desconhecido devolve `null` — o componente não renderiza nada. Query string de
+terceiro chegando numa página de conteúdo clínico, sem XSS e sem injeção de
+conteúdo. O `AvisoRetornoDoPsc` é o **mesmo** componente da `/encontros`, já
+auditado na 2ª rodada sem achado.
+
+---
+
+## As mudanças que passaram sem achado
+
+- **`assinatura-share-sem-validade.test.ts`** — o dublê do `count` passou a
+  registrar o `where` e a suíte assere `patientId`, `signedPdfKey: { not: null }`,
+  `signatureAdapter: "mock"` e `entryId`. É a correção certa e da espécie certa:
+  **registrar o pedido e assertar a FORMA**, em vez de reimplementar o predicado
+  (que seria a crença de novo). O `where` não carrega `tenantId`, e não precisa:
+  roda sob `withTenant`/RLS.
+- **`assinatura-callback-pkce.test.ts`** — a bancada nova registra o `where` do
+  `updateMany` e assere `{ not: "sess_1" }`. Fiação provada; o efeito eu medi
+  contra o Postgres nesta seção.
+- **`aviso-modo-teste.tsx`** — o ramo `"download"` removido era **morto**
+  (`grep 'contexto="download"'` → zero chamadores) e o texto vive em
+  `AVISO_DOWNLOAD_SEM_VALIDADE`. Remover ramo morto de um componente que existe
+  para impedir divergência **aumenta** a garantia. Sem achado.
+- **`revisao/page.tsx`** — o aviso é renderizado no `return` final, depois do
+  gate clínico de servidor; o `await searchParams` antes do `requireAppContext`
+  não tem efeito colateral e não antecipa nada. Sem achado.
+
+## Gate executável — verde
+
+```
+packages/db  RUN_DB_TESTS=1 npx vitest run test/sanitizar-…db.test.ts
+                → EXIT 0 · 12 passed
+apps/web     npx vitest run  (os 5 arquivos do delta)
+                → EXIT 0 · 53 passed
+```
+
+## O que NÃO deu para exercitar (delta)
+
+1. **A API real da Certillion** — segue proibida pelo escopo, segue certo.
+2. ✅ **A corrida real de dois callbacks** SAI desta lista: medida nesta seção
+   (D1), contra o Postgres, 6/6 reproduções.
+3. **O cron em produção** — a A22 continua lida no código; não simulei uma
+   clínica que lança no meio do `for`. Ficou **mais** relevante agora que a
+   purga apaga de verdade.
+4. **`pnpm build`** — não rodei. É a B423 e não é deste gate.
+5. **Fluxo ponta a ponta com certificado real** — adiado pela **D60**.
+6. **A sabotagem do `signProntuario`** (D3) — provada por grafo de chamada, não
+   por mutação: não edito código-fonte numa auditoria de delta.
+
+## Observação de processo
+
+`git status --short` vazio no início e no fim. PoCs desta seção, todas fora da
+árvore do projeto (no scratchpad da sessão, nunca em `packages/` nem `apps/`):
+
+- `poc-delta.mts` — as 4 variantes do sentinela, o `data{}` do 401, o alcance do
+  `updateMany` e a purga com a âncora nova;
+- `poc-corrida.mts` — a captura do SQL do `updateMany` e as duas corridas de
+  callback;
+- `poc-start-race.mts` — a corrida do `deleteMany` de `startSignatureAuth`.
+
+As linhas sintéticas semeadas no banco de **dev** (três `tenantId` aleatórios,
+CPF `000.000.000-00`, token `tok-psc-SINTETICO`) foram apagadas nos `finally` e
+reconferidas. Produção não foi tocada: o `DATABASE_URL` de prod segue comentado
+no `.env` e nenhuma PoC o referenciou.
+
+⚠️ **Nota metodológica desta seção**: a 4ª rodada terminou dizendo *"leia o
+`UPDATE`/`DELETE`, não o objeto TypeScript"*. O delta mostra o degrau seguinte —
+**ler o SQL não basta quando o defeito é de CONCORRÊNCIA**. O `where` do D1 está
+perfeito lido isoladamente; ele só erra quando existem duas transações, e nada
+no texto do SQL denuncia isso. Para a próxima auditoria de escrita destrutiva
+neste repo: **depois de ler o comando, rode dois deles ao mesmo tempo.**

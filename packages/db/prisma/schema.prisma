@@ -613,6 +613,19 @@ model SignatureSession {
 
   @@index([tenantId, userId])
   @@index([state])
+  /// 🔴 GARANTIA QUE NÃO APARECE AQUI: existe um índice ÚNICO PARCIAL
+  /// (`signature_session_uma_ativa_por_medico`) impondo UMA sessão `ATIVA` por
+  /// médico — `UNIQUE (tenantId, userId) WHERE status = 'ATIVA'`.
+  ///
+  /// ⚠️ Índice parcial não é expressável no schema do Prisma, então ele mora só
+  /// na migration `20260826120000_signature_session_uma_ativa_por_medico` —
+  /// mesma disciplina do `EXCLUDE` de `appointment_no_overlap`. **Leia aquele
+  /// arquivo antes de mexer neste model**: um `@@unique` aqui geraria um índice
+  /// TOTAL e proibiria as linhas `EXPIRADA`, que existem de propósito.
+  ///
+  /// Origem: achado D1 do delta do gate `verificar-seguranca:full` — sob
+  /// READ COMMITTED, duas reconexões simultâneas gravavam duas `ATIVA` com
+  /// access token e CPF, medido em 6 corridas de 6.
 }
 
 /// Link seguro de compartilhamento com o paciente (analise-compartilhamento).

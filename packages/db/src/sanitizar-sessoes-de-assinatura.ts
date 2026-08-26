@@ -90,7 +90,25 @@ export async function apagarSessoesDeAssinaturaVelhas(
   const { count } = await tx.signatureSession.deleteMany({
     where: {
       /*
-       * ☠️ `createdAt` e NÃO `updatedAt` — o gate mediu por que.
+       * ⚠️ A JANELA DO ALARME (achado D2 do delta, decisão do dono em
+       * 26/08/2026): a linha recém-saneada espera uma passada antes de poder
+       * ser apagada.
+       *
+       * Sem isto, o cron saneia e apaga na MESMA execução — e some a única
+       * pergunta que a purga responde de graça: *"sobrou linha com segredo?"*.
+       * Com a espera, sobrar segredo volta a significar **o saneamento
+       * falhou**, em vez de "a purga ainda não passou por aqui".
+       *
+       * ⛔ Isto NÃO é a propriedade de segurança: essa é o predicado abaixo
+       * (`credential` e `codeVerifier` nulos), e ela nunca dependeu do tempo.
+       * O que a janela protege é o SINAL, não o dado.
+       *
+       * 6 h: mais que o intervalo entre duas passadas do cron diário não faz
+       * sentido, e menos que isso não separa nada.
+       */
+      updatedAt: { lt: new Date(agora.getTime() - 6 * 60 * 60 * 1000) },
+      /*
+       * ☠️ `createdAt` e NÃO `updatedAt` para a IDADE — o gate mediu por que.
        *
        * O saneamento ESCREVE na linha, então ele mexe no `updatedAt`. Ancorar
        * a idade ali faz o relógio ZERAR na faxina: o gate semeou uma linha de

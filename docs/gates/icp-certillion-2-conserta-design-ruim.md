@@ -416,3 +416,209 @@ que merece ID, a evidência está aqui.
 `apps/web/test/icp-s2-bancada.gate.test.tsx` (despejo) e
 `docs/gates/icp-s2-bancada.json` (a marcação despejada, para remedir sem refazer
 tudo).
+
+---
+
+# Delta `32d05f7..ea45416` — 2ª passada, 26/08/2026
+
+> **Commit avaliado e APROVADO: `ea45416`** (`feat/icp-s2-sessao-do-certificado`).
+> Rodado em **26/08/2026**, modo **full**, pelo `design-review`.
+> Motivo: o `evaluator` devolveu o sprint porque o veredito acima vale contra
+> `32d05f7`, e desde ele vieram **9 commits** com **369 inserções em 10 arquivos**
+> de UI — incluindo um componente que **não existia** quando aquele gate rodou.
+>
+> ⚠️ **Medido numa `git worktree` separada** (`C:/Users/fabio/dev/medicine-audit-s2`,
+> detached em `ea45416`) para não colidir com a medição simultânea do
+> `security-auditor` — foi essa colisão que estragou a 1ª rodada. A árvore
+> principal ficou **intocada** durante todo o gate.
+
+## Veredito do delta
+
+🟢 **PASSA**, com **1 🔴 CORRIGIDO** e **2 🔵 reportados**.
+
+- 🔴 **1 corrigido** — na página do PACIENTE, a pílula "Sem validade" espremia o
+  título do documento a ponto de **dois documentos diferentes ficarem
+  indistinguíveis**.
+- 🔵 **2 reportados** — `target="_blank"` sem aviso (pré-existente); o piso de
+  44px do DS §4.1 segue em 40px no painel (dívida já reportada na 1ª passada).
+- ✅ **Zero transbordo horizontal** em 375px e 320px, nos **13 casos** medidos.
+- ✅ **Zero hardcode** de cor/espaçamento/fonte no delta inteiro.
+
+## Como foi medido (a bancada, refeita do zero)
+
+O `apps/web/test/icp-s2-bancada.gate.test.tsx` da 1ª passada **não existe mais na
+árvore** — foi apagado no fim daquele gate. A bancada foi **refeita** com a mesma
+disciplina, e apagada de novo ao fim deste:
+
+1. `pnpm install` + `prisma generate` na worktree em `ea45416`;
+2. **dev server do `apps/web` de pé** na worktree (porta **3010**, para não
+   colidir com a 3000 da árvore principal);
+3. **folha de estilo COMPILADA** baixada dele — **109.473 bytes**,
+   `/_next/static/chunks/[root-of-the-server]__19xvtoa._.css`; ⛔ não o fonte;
+4. **marcação REAL de produção** despejada por um arquivo de bancada que **não
+   tem um único `expect` de pixel** — ele só despeja; a medição é no navegador;
+5. `getBoundingClientRect()` em **Chrome real**, a **375px e 320px** (e 1280px
+   para conferir regressão de desktop), com `document.documentElement.clientWidth`
+   conferido **antes de cada leitura**;
+6. **transições e animações mortas** antes de qualquer leitura de cor (lastro B420);
+7. **contraste resolvido por canvas**, não por parser de string — ver abaixo.
+
+### ☠️ A armadilha que quase produziu um veredito falso — e como ela apareceu
+
+*"Só existem na folha compilada as classes que o app JÁ usa."* A 1ª passada
+nomeou esse limite e **não foi atingida por ele**. Esta foi.
+
+Ao aplicar o conserto, medi a correção e ela **não funcionou**: o título continuou
+com 99px. A causa não era o conserto — era a bancada. `basis-40`, `gap-x-2.5` e
+`gap-y-1.5` **não existiam** na folha compilada, porque nenhum componente do app
+as usava ainda. Eu estava medindo um elemento **parcialmente sem estilo**.
+
+O conserto só pôde ser avaliado depois de **rebaixar a folha do dev server** (que
+recompilou ao ver o fonte editado): 109.346 → **109.473 bytes**, com as três
+classes presentes. ⚠️ **Registrado como procedimento**: depois de editar classe
+nova, a folha compilada tem de ser **rebaixada** antes de remedir — senão o gate
+reprova o próprio conserto.
+
+E uma segunda: a primeira remedição leu **HTML em cache** do servidor estático.
+A conferência que salvou (`aFlexWrap === 'wrap'`, lida do `getComputedStyle`
+ANTES de medir) é hoje parte do roteiro.
+
+## 🔴 Achado 1 — a pílula do paciente tornava dois documentos indistinguíveis · CORRIGIDO
+
+**Onde**: `apps/web/components/scribe/share-access.tsx:108-133` — a lista de
+documentos de `/p/[token]`, **a página do paciente**.
+
+**O que estava errado.** A pílula "Sem validade" entrou com `shrink-0` numa
+fileira `flex` **sem `flex-wrap`**, ao lado de um título `flex-1 min-w-0
+truncate`. Como a pílula não encolhe, quem encolhe é o título. Medido:
+
+| | título sem pílula | título com pílula | custo |
+|---|---|---|---|
+| 375px | 215px | **99px** | −116px |
+| 320px | 215px | **44px** | −171px |
+
+A 320px, 44px comportam **4 dos 62 caracteres**: `"Pedi…"`.
+
+**Por que é 🔴 e não 🟡 — a prova da colisão.** Não parei no "ficou apertado".
+Montei o caso real (um paciente recebe mais de um pedido de exame) e medi:
+
+```
+375px  "Pedido de exame — hemograma completo com contagem de plaquetas" → "Pedido de ex…"
+375px  "Pedido de exame — ressonância de joelho direito"               → "Pedido de ex…"
+       INDISTINGUIVEIS: true          (a 320px, ambos viram "Pedi…")
+```
+
+Duas receitas/pedidos diferentes renderizam **exatamente o mesmo texto**. O
+paciente escolhe qual PDF baixar sem ter como saber qual é qual. Isso é **quebra
+de uso**, na superfície de quem tem menos condição de se defender do erro.
+
+**A assimetria que denuncia o achado**: `documents-list.tsx` — a lista do MÉDICO
+— **já tinha recebido exatamente este conserto** na 1ª passada deste sprint
+(`flex-wrap` + `basis-56`, com comentário citando a medição). A lista do
+**paciente** não herdou o padrão. O mesmo defeito ficou de pé justamente onde
+importa mais.
+
+**Correção aplicada** (layout puro; nenhuma mudança de comportamento):
+
+```diff
+- className="flex items-center gap-2.5 rounded-md border ..."
++ className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-md border ..."
+- <span className="min-w-0 flex-1 truncate">{d.title}</span>
++ <span className="min-w-0 flex-1 basis-40 truncate">{d.title}</span>
+```
+
+⚠️ **`basis-40` é a peça que trabalha**, e isso foi medido, não deduzido:
+`flex-1` sozinho é `flex: 1 1 0%`. Com base 0 a linha sempre "cabe", o wrap
+nunca dispara e o título é espremido em vez de a pílula descer. Com
+`flex-basis: 160px` a pílula não cabe e desce inteira.
+
+**Resultado medido depois do conserto:**
+
+| | antes | depois |
+|---|---|---|
+| título a 375px | 99px | **241px** |
+| título a 320px | 44px | **186px** |
+| os dois "Pedido de exame" | `INDISTINGUIVEIS: true` | **`false`** |
+| altura da fileira (mobile, com pílula) | 44px | 70px |
+| **desktop (`max-w-lg` = 512px)** | 44px, pílula inline | **44px, pílula inline — inalterado** |
+| transbordo horizontal 375/320px | 0 | **0** |
+
+O conserto age **só onde estava quebrado**: no desktop a fileira é byte a byte a
+mesma.
+
+## 🔵 Achado 2 — `target="_blank"` sem aviso na lista do paciente
+
+**Onde**: `share-access.tsx:108` (`target="_blank" rel="noopener noreferrer"`).
+
+Os três links abrem em nova aba sem que nada — texto visível ou nome acessível —
+anuncie isso. Medido: `avisaQueAbreNovaAba: false` nos três.
+
+**Pré-existente** (o `target` já estava em `32d05f7`), e entrou no escopo porque
+o delta trouxe esta lista. É advisory (G201), não falha de AA — por isso 🔵.
+**Não corrigi**: acrescentar "(abre em nova aba)" é texto de interface e cabe ao
+`copywriting-persuasivo`, não a mim. **Dono: `frontend-developer` + copy.**
+
+## 🔵 Achado 3 — o piso de 44px do DS §4.1 continua em 40px
+
+Remedido neste delta, sem mudança: "Reconectar certificado" e "Assinar
+prontuário" a **40px**, os "Assinar" por documento a **32px**. O delta subiu o
+"Reconectar" de 32 → 40 (o conserto da 1ª passada, confirmado aqui), mas o piso
+do DS é 44. **Dívida pré-existente do painel inteiro, já reportada na 1ª
+passada** — repetida aqui só para não sumir. **Dono: `design`** (é decisão de
+escala do painel, não polish de um botão).
+
+## O que foi medido e passou — a lista explícita
+
+**Geometria a 375px e 320px — 13 casos, transbordo máximo `0px` em todos:**
+o aviso de retorno do PSC nos **9 estados** (sucesso + os 8 motivos), o painel
+conectado em 2 variantes, a lista do paciente e o aviso do `ShareDialog`.
+
+**O painel conectado (features 2.2 + 2.3), a 375px** — o `dl` tem 309px e todas
+as três linhas cabem em **uma linha cada**, sem transbordo:
+
+| linha | valor medido | largura do `dd` |
+|---|---|---|
+| Certificado | `VIDaaS (Valid)` | 77px |
+| Certificado | `Certificado no seu computador` (**o rótulo mais longo do mapa**) | 169px (dt 57 + dd 169 = 226 de 309) |
+| Conectado até | `14:42` (hoje) | 28px |
+| Conectado até | `27/08 às 08:00` (**a variante com data, nova no delta**) | 79px |
+| Franquia (**nova no delta**) | `Do seu provedor` | 91px |
+
+⚠️ Testei `provider="LOCAL"` primeiro e ele caiu no fallback (`"LOCAL"`), que
+**não** é o pior caso. O rótulo mais longo real é `CERTILLION_SIGNER` →
+`"Certificado no seu computador"`, e foi com ele que a linha foi medida.
+
+**Contraste — os dois temas, e a armadilha do `color-mix`.** Lastro:
+*"converta `oklab()`/`color(srgb)` antes de calcular contraste, senão saem 🟡
+falsos"*. `--surface-warning` é `color-mix(in srgb, ...)`. Em vez de parsear
+string, **pintei cada cor num canvas 1×1 e li os bytes sRGB de volta** —
+resolve qualquer formato pelo próprio motor do navegador — e compus o alpha
+subindo a árvore. `color-mix` resolveu para `rgb(248,243,231)`, e **tudo passa**:
+
+| superfície | claro | escuro | piso |
+|---|---|---|---|
+| aviso PSC erro — texto | 15,49:1 | 12,13:1 | 4,5 |
+| aviso PSC erro — ícone | 5,86:1 | 8,86:1 | 3 |
+| aviso PSC sucesso — texto | 15,49:1 | 12,13:1 | 4,5 |
+| pílula do paciente — texto | 15,43:1 | 11,26:1 | 4,5 |
+| pílula do paciente — ícone | 5,34:1 | 8,14:1 | 3 |
+| aviso do `ShareDialog` — texto | 15,43:1 | 11,26:1 | 4,5 |
+| painel — `dt`/`dd` da Franquia | 10,04 / 13,78:1 | — | 4,5 |
+
+**Fidelidade ao design system**: **zero hardcode** de cor, espaçamento ou fonte
+no delta. Todo `px` que aparece no diff está **dentro de comentário** — são as
+medições da 1ª passada, documentadas. Tokens usados: `surface-warning`,
+`warning-strong`, `warning/40`, `danger/40`, `primary/40`, `surface-2`, `text`,
+`text-2`, `muted` — todos existentes em `packages/ui/src/styles/theme.css`.
+
+## Limites — o que este gate NÃO provou
+
+- ⛔ **Screenshot não foi possível**: o painel do navegador não estava sendo
+  exibido ("not compositing frames"), então **não há prova visual** neste
+  relatório. Tudo aqui é `getBoundingClientRect()` e `getComputedStyle()` — que é
+  prova mais forte que olho, mas **não substitui** alguém olhando a tela.
+- ⛔ **`prefers-reduced-motion` não foi exercitado** neste delta (o `Reveal`
+  envolve o aviso novo em `/encontros`). A bancada mata as animações para poder
+  ler cor, o que é o oposto de testá-las. **Fica pendente.**
+- ⛔ O tema escuro foi medido **injetando `.dark`** na bancada, não pelo seletor
+  real do app.

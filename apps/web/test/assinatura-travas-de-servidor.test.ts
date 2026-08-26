@@ -675,3 +675,104 @@ describe("sessão derrubada pelo PSC não guarda o token", () => {
     expect(daSessao!.codeVerifier).toBeNull();
   });
 });
+
+describe("o 401 apaga o token TAMBÉM no caminho do prontuário", () => {
+  it("🔴 `signProntuario` grava DbNull, não `undefined` @spec:AC-2.1.4", async () => {
+    /*
+     * ☠️ ACHADO D3 do delta: a trava do A19 cobria UM dos dois call sites.
+     *
+     * O conserto está em dois lugares (`signature.ts` — `signDocument` e
+     * `signProntuario`), e o caso que eu escrevi exercitava só o primeiro. O
+     * gate mediu por grafo de chamada: `grep signProntuario apps/web/test/`
+     * devolvia três ocorrências, **todas `vi.fn()`** — teste nenhum invocava a
+     * função. Reverter só a linha do prontuário deixava tudo verde, e o dado
+     * que ficava era access token do PSC + CPF **no caminho do prontuário**.
+     *
+     * ⚠️ Dois call sites da mesma correção, um coberto e um não, e nada
+     * acende: é a MESMA forma da B422 (dois call sites do logger, um certo e
+     * um errado). Quando o conserto é em N lugares, a trava é em N lugares.
+     */
+    const { SignatureAuthExpiredError } = await import("@repo/core");
+    const gravado: Record<string, unknown>[] = [];
+
+    vi.doMock("@repo/db", () => ({
+      Prisma: {
+        DbNull: { __sentinela: "DbNull" },
+        JsonNull: { __sentinela: "JsonNull" },
+        AnyNull: { __sentinela: "AnyNull" },
+      },
+      withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
+        fn({
+          signatureSession: {
+            findFirst: async () => ({
+              id: "s1",
+              userId: USUARIO,
+              provider: "BIRDID",
+              status: "ATIVA",
+              expiresAt: new Date(Date.now() + 3600_000),
+              credential: { accessToken: "tok", expiresAt: new Date().toISOString() },
+            }),
+            update: async ({ data }: { data: Record<string, unknown> }) => {
+              gravado.push(data);
+              return data;
+            },
+          },
+          prontuarioEntry: { update: async () => ({}) },
+          auditLog: { create: async () => ({}) },
+        }),
+      prisma: {
+        user: {
+          findUnique: async () => ({ crm: "CRM/SP 1", name: "Dra. Ana", crmUf: "SP" }),
+        },
+      },
+    }));
+    vi.doMock("@/lib/app-context", () => ({
+      requireAppContext: async () => ({
+        tenantId: TENANT,
+        userId: USUARIO,
+        memberRole: "MEDICO",
+      }),
+    }));
+    /* A nota existe, é minha, e ainda não foi assinada. */
+    vi.doMock("@/lib/clinical-access", () => ({
+      CLINICAL_ACCESS_METADATA_ONLY: {},
+      clinicalAccessFor: () => ({}),
+      readEntry: async () => ({
+        id: "ent_1",
+        approvedBy: USUARIO,
+        signedPdfKey: null,
+        content: { queixa: "x" },
+        contentHash: "abc",
+        signedAt: new Date(),
+        addenda: [],
+      }),
+      readDraft: async () => null,
+    }));
+    vi.doMock("@/lib/pdf", () => ({ renderProntuarioPdf: async () => new Uint8Array([37, 80, 68, 70]) }));
+    vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
+    const real = await vi.importActual<typeof import("@/lib/signature")>("@/lib/signature");
+    vi.doMock("@/lib/signature", () => ({
+      ...real,
+      /* O PSC devolveu 401 no meio da assinatura do prontuário. */
+      assinarPdf: async () => {
+        throw new SignatureAuthExpiredError();
+      },
+    }));
+    vi.doMock("@/lib/scribe-services", () => ({
+      buildStorage: () => ({
+        getDownloadUrl: async () => ({ url: "https://x/y.pdf" }),
+        putObject: async () => {},
+      }),
+    }));
+
+    const { signProntuario } = await import("@/lib/actions/signature");
+    const res = await signProntuario({ entryId: "ent_1" });
+
+    expect(res.ok).toBe(false);
+    const daSessao = gravado.find((g) => g.status === "EXPIRADA");
+    expect(daSessao, "a sessão devia ter sido marcada EXPIRADA").toBeDefined();
+    const { Prisma } = await import("@repo/db");
+    expect(daSessao!.credential).toBe(Prisma.DbNull);
+    expect(daSessao!.codeVerifier).toBeNull();
+  });
+});

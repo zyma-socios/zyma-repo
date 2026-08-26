@@ -108,10 +108,30 @@ export function ShareAccess({ token }: { token: string }) {
                     href={d.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2.5 text-sm font-semibold text-text transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                    /* ⚠️ `flex-wrap` + `basis-40` MEDIDOS no gate
+                       `conserta-design-ruim` do delta 32d05f7..ea45416
+                       (bancada a 375/320px). É o MESMO padrão que
+                       `documents-list.tsx` já usa na lista do médico — e que
+                       esta lista não tinha herdado.
+
+                       Sem eles, a pílula `shrink-0` comia 116px do título:
+                       215px → 99px a 375px, e 44px a 320px. Medido: duas
+                       "Pedido de exame — ..." diferentes viravam AMBAS
+                       "Pedi…" — o paciente não conseguia dizer qual PDF
+                       estava baixando.
+
+                       Com o wrap, a pílula desce inteira e o título volta a
+                       241px (375px) e 186px (320px) — as duas voltam a se
+                       distinguir. ⚠️ `basis-40` é o que faz a quebra
+                       acontecer: `flex-1` sozinho é `flex:1 1 0%`, e com
+                       base 0 a linha "cabe" sempre e o título é espremido em
+                       vez de a pílula descer. No DESKTOP nada muda — o
+                       `max-w-lg` (512px) comporta os dois na mesma linha e a
+                       fileira segue com 44px (medido). */
+                    className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-md border border-border px-3 py-2.5 text-sm font-semibold text-text transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                   >
                     <FileText aria-hidden className="size-4 shrink-0 text-primary" strokeWidth={1.5} />
-                    <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                    <span className="min-w-0 flex-1 basis-40 truncate">{d.title}</span>
                     {/*
                       🔴 Quem lê esta página é o PACIENTE — a pessoa com menos
                       condição de saber que aquele PDF é de teste, e a que

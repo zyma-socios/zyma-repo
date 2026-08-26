@@ -46,6 +46,20 @@ const T = randomUUID();
 const USER = randomUUID();
 /** O COLEGA de clínica. A regressão A6-R1 vivia exatamente aqui. */
 const OUTRO_MEDICO = randomUUID();
+/**
+ * ⚠️ MÉDICOS SEPARADOS PARA AS LINHAS `ATIVA`, e não é gosto de fixture.
+ *
+ * O índice parcial `signature_session_uma_ativa_por_medico` (migration
+ * `20260826120000`, achado D1) proíbe DUAS sessões `ATIVA` do mesmo médico na
+ * mesma clínica. A 1ª versão desta fixture semeava três — e o índice a
+ * REPROVOU no instante em que entrou.
+ *
+ * ☠️ Isso não foi inconveniência: foi o índice ensinando a fixture. Ela estava
+ * exercitando um estado que produção não pode ter, e um teste que semeia o
+ * impossível prova coisa nenhuma sobre o possível.
+ */
+const MEDICO_DA_VENCIDA = randomUUID();
+const MEDICO_DA_SEM_JANELA = randomUUID();
 const AGORA = new Date();
 const MIN = 60_000;
 
@@ -112,7 +126,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await semear(EXPIRADA, "EXPIRADA", -10, true);
       /* ATIVA que o relógio venceu — o `getSignatureState` já não a considera
          conectada, então o token dela não serve para nada. */
-      await semear(ATIVA_VENCIDA, "ATIVA", -5, true);
+      await semear(ATIVA_VENCIDA, "ATIVA", -5, true, MEDICO_DA_VENCIDA);
       /* O fluxo abandonado: o médico clicou em conectar e nunca voltou. */
       await semear(PENDENTE_ABANDONADA, "PENDENTE", -30, true);
       /* Já saneada numa passada anterior: não deve entrar na contagem. */
@@ -129,7 +143,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await semear(PENDENTE_EM_VOO, "PENDENTE", 14, true);
       await semear(EM_VOO_DE_OUTRO, "PENDENTE", 14, true, OUTRO_MEDICO);
       /* Sem janela: legado que guarda token e CPF (A6-R3). */
-      await semear(SEM_JANELA, "ATIVA", null, true);
+      await semear(SEM_JANELA, "ATIVA", null, true, MEDICO_DA_SEM_JANELA);
     });
 
     afterAll(async () => {
@@ -277,8 +291,18 @@ async function semearVelha(
   id: string,
   diasDeIdade: number,
   comSegredo: boolean,
+  /**
+   * Há quantas HORAS a linha foi tocada pela última vez.
+   *
+   * ⚠️ Separado da idade de propósito (achado D2 do delta): a purga usa
+   * `createdAt` para a IDADE e `updatedAt` para a JANELA DO ALARME. Semear os
+   * dois juntos, como a 1ª versão desta fixture fazia, esconde a diferença —
+   * e foi por isso que a janela nova reprovou dois casos que passavam.
+   */
+  horasDesdeOToque = 48,
 ) {
   const nascida = new Date(Date.now() - diasDeIdade * 24 * 60 * 60 * 1000);
+  const tocada = new Date(Date.now() - horasDesdeOToque * 60 * 60 * 1000);
   await owner2.$executeRaw`
     INSERT INTO "SignatureSession"
       ("id","tenantId","userId","provider","status","state","codeVerifier",
@@ -286,7 +310,7 @@ async function semearVelha(
     VALUES (${id}, ${T2}, ${USER}, 'BIRDID', 'EXPIRADA', null,
             ${comSegredo ? "vrf-" + id.slice(0, 6) : null},
             ${comSegredo ? JSON.stringify(CREDENCIAL) : null}::jsonb,
-            ${nascida}, ${nascida}, now())
+            ${nascida}, ${nascida}, ${tocada})
   `;
 }
 
@@ -351,11 +375,22 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
         escopo: "clinica-inteira",
       });
 
-      /* ⚠️ Asserção sobre a LINHA, não sobre a contagem: o saneamento acima
-         também alcança a `VELHA_COM_SEGREDO` do caso anterior, então o total
-         é 2 — e prender o número aqui seria acoplar este caso à ordem dos
-         outros, que é justamente o tipo de teste que quebra por engano. */
+      /*
+       * 🔴 A JANELA DO ALARME A SEGURA — e este é o comportamento CERTO
+       * (achado D2). O saneamento acabou de tocar a linha, então ela espera
+       * uma passada antes de poder ser apagada. Sem a espera, "sobrou linha
+       * com segredo" deixaria de significar "o saneamento falhou".
+       */
       await apagarSessoesDeAssinaturaVelhas(owner2);
+      expect(await ler2(velhaSaneadaAgora)).toBeDefined();
+
+      /*
+       * ...e na passada SEGUINTE ela sai, provando que a âncora da IDADE é o
+       * `createdAt`: a linha tem 400 dias e o saneamento reescreveu o
+       * `updatedAt`. Com a âncora antiga ela ganharia 365 dias novos.
+       */
+      const daquiASeteHoras = new Date(Date.now() + 7 * 60 * 60 * 1000);
+      await apagarSessoesDeAssinaturaVelhas(owner2, daquiASeteHoras);
       expect(await ler2(velhaSaneadaAgora)).toBeUndefined();
     });
   },
