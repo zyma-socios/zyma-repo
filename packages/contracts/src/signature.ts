@@ -263,7 +263,21 @@ export function signatureCallbackErrorMessage(motivo: unknown): string | null {
  * pior que não nomear.
  */
 export function mensagemSemCreditoNoPsc(provider?: string | null): string {
-  const nome = provider && provider.trim().length > 0 ? pscLabel(provider) : null;
+  /*
+   * ☠️ `Object.hasOwn` e NÃO `provider && provider.trim()`, e a diferença é o
+   * achado A6 do gate — que eu "consertei" pela metade e ele reabriu.
+   *
+   * O meu primeiro conserto testava se havia STRING. Só que `pscLabel` de um
+   * código desconhecido devolve *"seu provedor de certificado"* — a frase
+   * genérica — e ela voltava para dentro do molde nomeado, produzindo de novo
+   * *"Seu certificado seu provedor de certificado está sem saldo"*. Eu tinha
+   * fechado o ramo `null`, que quase não roda, e deixado aberto o ramo que
+   * roda toda vez que a Certillion adiciona um PSC.
+   *
+   * A pergunta certa não é "veio um provedor?" e sim "eu sei o NOME dele?".
+   */
+  const nome =
+    provider && Object.hasOwn(PSC_LABELS, provider) ? PSC_LABELS[provider]! : null;
   /*
    * ☠️ DUAS FRASES, e não uma com interpolação, porque a genérica NÃO é a
    * nomeada com uma variável trocada.
@@ -316,6 +330,26 @@ export const AVISO_PROPRIEDADE_DO_CERTIFICADO =
 export const NOTA_PRESERVACAO_LONGO_PRAZO =
   "Suas assinaturas têm validade jurídica. Continuamos ampliando as garantias " +
   "de longo prazo do prontuário, sem que você precise fazer nada.";
+
+/**
+ * O aviso de "assinado em modo de teste" no momento do DOWNLOAD.
+ *
+ * ☠️ POR QUE ISTO É UMA CONSTANTE, e não um texto por call-site.
+ *
+ * O gate `testar-sistema:features` subiu este achado de 🔵 para 🟡 na 2ª
+ * rodada, e a razão é o histórico: a mesma frase foi escrita à mão **três
+ * vezes** — no `documents-list`, no `documents-panel` e no ramo `"download"`
+ * do `AvisoModoTeste`, que ficou morto. Um componente criado para impedir
+ * divergência de aviso acabou virando a quarta cópia dela.
+ *
+ * O download é `toast` e não JSX (é reação a um clique, não região da tela),
+ * então o componente não serve ali — mas o TEXTO serve, e é ele que não pode
+ * divergir. Superfície que fica para trás é a que entrega o papel sem aviso.
+ */
+export const AVISO_DOWNLOAD_SEM_VALIDADE = {
+  titulo: "Documento sem validade jurídica",
+  descricao: "Foi assinado em modo de teste. Não entregue ao paciente nem à farmácia.",
+} as const;
 
 /* ── Entradas das actions ─────────────────────────────────────────────── */
 

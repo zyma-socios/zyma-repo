@@ -256,6 +256,24 @@ export async function buildPatientRecord(
         createdAt: d.createdAt.toISOString(),
         signatureStatus: d.signatureStatus,
         signedAt: d.signedAt?.toISOString() ?? null,
+        /*
+         * 🔴 A QUINTA SUPERFÍCIE DO AVISO DE MODO TESTE, e a única que AFIRMA
+         * em vez de omitir (achado B3 do gate `testar-sistema:features`,
+         * aprovado pelo dono em 25/08/2026).
+         *
+         * As outras quatro deixavam de mostrar um aviso a uma PESSOA. Esta
+         * escreve `signatureStatus: "ASSINADO"` num manifesto legível por
+         * MÁQUINA — e o consumidor previsto não é humano: este mesmo caminho
+         * vira FHIR no Épico 27, onde um consumidor automático tentaria
+         * resolver a assinatura de verdade.
+         *
+         * Um registro de portabilidade que afirma "assinado" sobre uma
+         * assinatura de teste é dado errado, não aviso faltando.
+         *
+         * ⚠️ `null` em documento anterior à migration do sprint 2 significa
+         * "não sabemos", e é assim que deve ser lido — não como "certillion".
+         */
+        signatureAdapter: (d as { signatureAdapter?: string | null }).signatureAdapter ?? null,
         file: key ? path : null,
       };
     }),

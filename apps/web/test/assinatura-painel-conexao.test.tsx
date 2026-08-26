@@ -254,6 +254,69 @@ describe("a duração da sessão é escolhida, e a promessa é honesta", () => {
     expect(within(dialogo).getByText("12 horas")).toBeTruthy();
   });
 
+  it("🔴 a duração ESCOLHIDA viaja da tela até a action @spec:AC-2.2.4", async () => {
+    /*
+     * ☠️ Achado B5 do reteste: a action É guardada — mas ela guarda o que
+     * RECEBE. Quem escolhe é a tela, e a tela não tinha caso. Trocar
+     * `lifetimeSec: duracao` por `43200` fixo deixava 1049 casos verdes.
+     *
+     * A SPEC nomeia o custo: *"a escolha FICA porque quem atende meio período
+     * não deve carregar uma sessão de 12 h à toa"*. Com o defeito, quem escolhe
+     * 1 h leva 12 h — uma credencial de assinatura viva 12× mais tempo do que
+     * a pessoa pediu.
+     *
+     * ⚠️ O caso escolhe 1 h de propósito: é o valor MAIS distante do default,
+     * então ele separa "a escolha viajou" de "a constante viajou".
+     */
+    const enviado: Record<string, unknown>[] = [];
+    vi.doMock("@/lib/actions/signature", () => ({
+      startSignatureAuth: async (input: Record<string, unknown>) => {
+        enviado.push(input);
+        return { ok: true, data: { url: "https://psc/x" } };
+      },
+      signDocument: vi.fn(),
+      signProntuario: vi.fn(),
+    }));
+    vi.doMock("@/lib/actions/profile", () => ({ updateMyCrm: vi.fn() }));
+    vi.stubGlobal("location", { href: "" });
+
+    const { SignaturePanel } = await import("@/components/scribe/signature-panel");
+    render(
+      <SignaturePanel
+        sessionId="enc_1"
+        entry={null}
+        documents={[]}
+        connected={false}
+        provider={null}
+        expiresAtISO={null}
+        hasCrm
+        pscs={{ providers: ["VIDAAS"], aoVivo: true }}
+        modoTeste={false}
+      />,
+    );
+    const dialogo = await abrirDialogo();
+
+    /*
+     * Escolhe 1 hora. ⚠️ O Radix monta as opções num PORTAL, fora do nó do
+     * diálogo — por isso a busca é no `screen` e não no `within(dialogo)`.
+     */
+    const seletor = within(dialogo).getByRole("combobox", { name: /duração/i });
+    expect(seletor.textContent).toContain("12 horas");
+    fireEvent.keyDown(seletor, { key: "Enter" });
+    const umaHora = await screen.findByRole("option", { name: "1 hora" });
+    fireEvent.click(umaHora);
+
+    /* O gatilho passa a mostrar a escolha — se isto falhar, o problema é a
+       bancada, e a asserção seguinte não significaria nada. */
+    await waitFor(() => expect(seletor.textContent).toContain("1 hora"));
+
+    fireEvent.click(screen.getByRole("button", { name: /continuar no provedor/i }));
+    await waitFor(() => expect(enviado).toHaveLength(1));
+
+    /* 🔴 A asserção que mata a `M1`: o que VIAJA é a escolha, não a constante. */
+    expect(enviado[0]!.lifetimeSec).toBe(3600);
+  });
+
   it("🔴 a tela NÃO promete a duração pedida @spec:AC-2.2.4", async () => {
     /*
      * R6: quem decide é o PSC. Um texto dizendo "sua sessão durará 12 horas"
@@ -493,5 +556,81 @@ describe("🔴 nenhuma sigla de perfil de assinatura na INTERFACE", () => {
       expect(semComentarios, rel).not.toMatch(/\bAD[-_]?R[BTA]\b/i);
       expect(semComentarios, rel).not.toMatch(/\bPAdES\b|\bCAdES\b/i);
     }
+  });
+});
+
+describe("sessão que morre no meio da lista de documentos", () => {
+  /**
+   * Caso alternativo da 2.2, palavra por palavra: *"mensagem única com caminho
+   * de reconectar, não um erro por documento"* — achado B4 do reteste.
+   *
+   * ⚠️ A metade discutível é a CONTAGEM de toasts: o médico clica documento a
+   * documento, então é uma mensagem por AÇÃO, e lote não existe neste produto.
+   * Não travo isso.
+   *
+   * ⛔ A metade que NÃO é discutível está aqui: sem `router.refresh()`, o
+   * painel segue anunciando "Conectado até HH:mm" para uma sessão morta — o
+   * caminho de reconectar na tela, e ao lado dele o produto dizendo que não é
+   * preciso. O gate mediu `router.refresh(): 0×`.
+   */
+  async function montarComFalha(erro: string) {
+    const refreshes: number[] = [];
+    vi.doMock("next/navigation", () => ({
+      useRouter: () => ({
+        refresh: () => refreshes.push(1),
+        push: () => {},
+        replace: () => {},
+      }),
+      usePathname: () => "/encontros/enc_1/revisao",
+      useSearchParams: () => new URLSearchParams(),
+    }));
+    vi.doMock("@/lib/actions/signature", () => ({
+      startSignatureAuth: vi.fn(),
+      signDocument: async () => ({ ok: false, error: erro }),
+      signProntuario: vi.fn(),
+    }));
+    vi.doMock("@/lib/actions/profile", () => ({ updateMyCrm: vi.fn() }));
+    vi.doMock("sonner", () => ({
+      toast: { error: () => {}, success: () => {}, warning: () => {} },
+    }));
+
+    const { SignaturePanel } = await import("@/components/scribe/signature-panel");
+    render(
+      <SignaturePanel
+        sessionId="enc_1"
+        entry={null}
+        documents={[
+          { id: "d1", kind: "RECEITA", title: "Receita", status: "NAO_ASSINADO", signedAtISO: null },
+        ]}
+        connected
+        provider="BIRDID"
+        expiresAtISO={new Date(Date.now() + 3600_000).toISOString()}
+        hasCrm
+        pscs={{ providers: ["BIRDID"], aoVivo: true }}
+        modoTeste={false}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^assinar$/i }));
+    return refreshes;
+  }
+
+  it("🔴 sessão expirada RECARREGA o painel — ele não pode seguir dizendo 'Conectado até' @spec:AC-2.2.4", async () => {
+    const refreshes = await montarComFalha(
+      "A sessão do certificado expirou. Conecte o certificado novamente.",
+    );
+    await waitFor(() => expect(refreshes.length).toBeGreaterThan(0));
+  });
+
+  it("falha do DOCUMENTO não recarrega — a conexão segue viva @spec:AC-2.2.4", async () => {
+    /*
+     * A contraprova, e ela é produto: um documento recusado pelo provedor
+     * (711/712/713) não invalida a sessão. Recarregar ali só piscaria a tela
+     * sem mudar nada — e um refresh a cada erro esconderia o toast.
+     */
+    const refreshes = await montarComFalha(
+      "O serviço de assinatura recusou este documento. Gere o documento novamente.",
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(refreshes).toHaveLength(0);
   });
 });

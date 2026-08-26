@@ -683,3 +683,698 @@ Vale dizer o que a suíte **realmente** guarda, porque é bastante:
    oito achados, ID é para o defeito que **sobrevive ao sprint** — o que nascer e
    morrer aqui tem a evidência neste relatório. Se A1 for adiado em vez de
    implementado, aí sim vira ID ou `Q*`.
+
+---
+---
+
+# RETESTE — 2ª rodada (25/08/2026)
+
+> Rodado em **25/08/2026** · branch `feat/icp-s2-sessao-do-certificado` · modo
+> **full** · agente `qa-tester`.
+>
+> 🔴 **Este veredito vale contra o COMMIT `7523b91`.** A 1ª rodada acima vale
+> contra `32d05f7` e **não foi reescrita** — o que mudou está aqui.
+>
+> O teto da 1ª rodada continua de pé e continua no topo: **não existe sandbox na
+> Certillion**, não há credencial neste ambiente, e **nenhuma chamada real foi
+> feita**. O que segue foi exercitado contra o código, com `fetch` e banco
+> injetados — mais o banco de **dev** de verdade, atrás de `RUN_DB_TESTS=1`,
+> para o predicado do saneamento.
+
+## Veredito da 2ª rodada
+
+🔴 **REPROVOU DE NOVO** — mas por outro motivo, e o motivo é **novo**.
+
+**O bloqueio da 1ª rodada caiu.** O A1 foi implementado nas duas pontas e é
+hoje o pedaço **mais bem guardado** do sprint: cinco sabotagens contra a
+decisão do share (`N1`–`N5`) morreram todas. A campanha inteira virou de lado —
+de **4 mortas em 15** para **28 mortas em 40**.
+
+O que reprova é um defeito que **este commit introduziu**, na superfície nova
+que eu não tinha exercitado:
+
+> ☠️ **`sanitizarSessoesDeAssinatura` apaga o `codeVerifier` de sessões
+> `PENDENTE` EM VOO — de OUTROS médicos da mesma clínica.** O `updateMany` não
+> tem filtro de `userId`, enquanto o comentário logo acima dele afirma que
+> saneia *"as sessões ANTERIORES **deste médico**"*. Provado contra o Postgres
+> de dev (**R-E4**).
+
+Consequência exata: o Dr. A conclui o callback dele; o Dr. B, que clicou em
+"conectar" há um minuto e **está na página do PSC neste instante**, perde o
+verifier. O `state` dele **sobrevive** — então quando ele volta, o callback não
+cai em `state_invalido` ("comece de novo"), cai em `verifier_ausente`, cuja
+frase é:
+
+> *"Não foi possível concluir a conexão deste lado. Tente novamente; se
+> repetir, **fale com o suporte da Zyma**."*
+
+O sprint 2 existe, na letra da 2.3, para **evitar o chamado de suporte**. Este
+caminho **fabrica** um, com a nossa própria mão, no cenário que o produto chama
+de **modo plantão** — dois médicos conectando o certificado na virada do turno,
+que é o uso normal e não o caso de canto.
+
+| # | achado (1ª rodada) | era | agora | estado |
+|---|---|---|---|---|
+| A1 | share serve o mock sem aviso | 🔴 | — | ✅ **FECHADO** (as duas pontas; `N1`–`N5` mortas) |
+| A2 | 4ª superfície de download não avisa | 🟡 | — | ✅ **FECHADO** (`N8` morta; as duas páginas passam a coluna) |
+| A3 | acervo `null` não avisa | 🟡 | 🔵 | 🔄 **MUDOU DE SEVERIDADE — e eu mudei de posição** (R-A3) |
+| A4 | `AC-2.2.2` provado no objeto errado | 🟡 | 🔵 | 🔄 **quase fechado**; sobra a fiação da página (`M6`) |
+| A5 | dois PSCs viram a mesma opção | 🟡 | 🔵 | 🔄 **fechado no select**; sobra o bloco conectado (R-A5) |
+| A6 | frase agramatical no caminho genérico | 🟡 | 🟡 | ❌ **ABERTO — consertaram a metade que não dispara** (R-A6) |
+| A7 | a suíte é flaky | 🟡 | 🟡 | ❌ **ABERTO**, e eu respondo se bloqueia o `done` (R-A7) |
+| A8 | fiação do `AC-2.3.2` não discriminada | 🟡 | — | ✅ **FECHADO** (`M10`/`M11` mortas) |
+| A9 | `modoTeste`/`adapterEmUso` sem trava | 🟡 | 🟡 | ❌ **METADE ABERTA**: `adapterEmUso` segue sem caso (`M5`) |
+| A10 | `listarPscsDisponiveis` sem trava | 🟡 | — | ✅ **FECHADO** (`M8`/`M9`/`N17` mortas) |
+| A11 | anti-CSRF apagável | 🟡 | — | ✅ **FECHADO** (`M12` morta) |
+| A12 | hora sem data | 🟡 | — | ✅ **FECHADO** (`N19` morta) |
+| A13 | os sete motivos podem ter o mesmo texto | 🔵 | 🔵 | ❌ aberto (`M15`), mantido 🔵 |
+| A14 | `contexto="download"` é ramo morto | 🔵 | 🟡 | 🔺 **SUBIU** — o sprint criou a **terceira** cópia (R-A14) |
+| A15 | `?assinatura=conectada` inerte na revisão | 🔵 | 🔵 | ❌ aberto, mantido 🔵 |
+| A16 | desvio deliberado do `AC-2.1.1` | 🔵 | — | ✅ confirmado |
+| A17 | colisão de árvore | 🔵 | — | ✅ **não se repetiu** (R-E1) |
+
+### Achados NOVOS da 2ª rodada
+
+| # | achado | sev | onde |
+|---|---|---|---|
+| **B1** | 🔴 **o saneamento apaga o verifier EM VOO de outro médico da mesma clínica** — sem filtro de `userId`, contra o que o próprio comentário afirma | 🔴 | `packages/db/src/sanitizar-sessoes-de-assinatura.ts` + `api/assinatura/callback/route.ts:119` |
+| **B2** | as duas superfícies que **renderizam** o aviso do share não têm trava — o padrão da 1ª rodada, invertido | 🟡 | `share-dialog.tsx`, `share-access.tsx` |
+| **B3** | a exportação clínica declara `signatureStatus: "ASSINADO"` para documento do mock, em manifesto **legível por máquina** | 🟡 | `lib/clinical-export.ts:235,257` |
+| **B4** | sessão que expira no meio da lista: **um erro por documento** e o painel segue anunciando "Conectado até" | 🟡 | `signature-panel.tsx:141-148` |
+| **B5** | a escolha de duração do médico pode ser ignorada pelo painel com a suíte verde | 🟡 | `signature-panel.tsx:120` (`M1`) |
+| **B6** | `getSignatureState` pode passar a considerar conectada uma sessão **vencida**, sem trava | 🟡 | `lib/actions/signature.ts` (`N25`) |
+| **B7** | o deadline de 4 s do `/psc-info` (conserto de segurança) não tem trava | 🔵 | `lib/signature.ts` (`N18`) |
+| **B8** | o aviso ao médico conta o acervo do paciente **ignorando o escopo** do link | 🔵 | `lib/actions/share.ts:145-155` (`N23`) |
+| **B9** | 📌 **erro meu na 1ª rodada**: a prosa dizia "5 mortas, 10 sobreviventes"; a própria tabela dela lista **4 e 11** | 🔵 | R-A0 |
+
+---
+
+## R-E1 — a árvore, desta vez
+
+`git status --porcelain` **no início**: limpo, em `7523b91`.
+`git status --porcelain` **no fim**: `M docs/gates/icp-certillion-2-verificar-seguranca-full.md` — do
+`security-auditor`, que **isolou** (worktree própria, `wt-a6r1`, branch
+`fix/icp-s2-a6r1`). **Nada meu.** A colisão da 1ª rodada não se repetiu, e a
+regra do `AGENTS.md` funcionou dos dois lados.
+
+Tudo o que segue foi medido em `git worktree` própria, `node_modules` por junção
+(`mklink /J`), removida ao fim:
+
+| worktree | commit | para quê |
+|---|---|---|
+| `.claude/worktrees/gate-features-s2-r2` | `7523b91` | tudo que segue |
+| `.claude/worktrees/s2-base-32d05f7` | `32d05f7` | só o R-A0 (o `M13`/`M14`) |
+
+⚠️ **O harness de sabotagem quase mentiu de novo, e por outro motivo.** As
+primeiras rodadas do `M13` e do `M15` saíram **NÃO-APLICOU**: o repositório é
+**CRLF** e as mutações multilinha vinham com `\n`, casando **0×**. Um
+"não-aplicou" lido com pressa vira "sobreviveu". O harness passou a converter
+`\n`→`\r\n` quando o arquivo é CRLF, e a contagem de ocorrências é **exigida
+igual a 1** — nem 0 nem 2.
+
+---
+
+## R-A0 — corrigindo a MINHA 1ª rodada antes de cobrar a dele
+
+Duas coisas erradas no relatório de cima, e as duas são minhas:
+
+1. **A aritmética.** A prosa diz *"5 mortas, 10 sobreviventes"*. A tabela ao
+   lado dela lista **4 mortas** (`M2`, `M3`, `M13`, `M14`) e **11
+   sobreviventes**. A prosa está errada.
+2. **O `M13` e o `M14` não estavam mortos.** Rodei os dois **contra o próprio
+   `32d05f7`**, com a formulação que uso agora:
+
+```
+$ node mutar.mjs (worktree em 32d05f7)
+M13  SOBREVIVEU  Tests 68 passed (68)  | some o deleteMany das sessões PENDENTES anteriores
+M14  SOBREVIVEU  Tests 68 passed (68)  | a marca de teste aparece em documento NÃO assinado
+```
+
+☠️ **Isto importa para o coder**: os dois sobrevivem **hoje também**, e a
+leitura óbvia ("o sprint regrediu duas travas") é **falsa**. Nenhuma trava foi
+perdida — o registro da 1ª rodada é que estava errado. Fui conferir antes de
+acusar, e é o mínimo que eu devia depois de ter cobrado o mesmo dele.
+
+---
+
+## R-E2 — a linha de base, e por que ela é confiável desta vez
+
+As **9 suítes** de assinatura + a da purga, isoladas, `--testTimeout=40000`:
+
+```
+rodada 1..6:  Tests  87 passed (87)     ← 6 de 6 verdes
+```
+
+A suíte **cheia** do `apps/web`, no mesmo commit:
+
+```
+13 rodadas:  985 passed | 64 skipped (1049)   ← 12 verdes, 1 vermelha (ver R-A7)
+```
+
+**Toda mutação abaixo foi julgada contra base verde**, e **todo sobrevivente foi
+reconferido contra a suíte CHEIA** (1049 casos) antes de ser chamado de
+sobrevivente — sobreviver é a afirmação forte, então é ela que leva a
+verificação forte.
+
+---
+
+## R-E3 — a campanha de sabotagem: **28 mortas de 40**
+
+Uma mutação por vez, arquivo restaurado ao fim de cada uma.
+
+### As 15 da 1ª rodada, refeitas
+
+| # | sabotagem | 1ª rodada | agora |
+|---|---|---|---|
+| M1 | `lifetimeSec: duracao` → constante `43200` | 🔴 sobreviveu | 🔴 **sobrevive** → **B5** |
+| M2 | 12 h deixa de ser pré-selecionada | ✅ morta | ✅ morta |
+| M3 | o painel para de renderizar o aviso | ✅ morta | ✅ morta |
+| M4 | `getSignatureState().modoTeste` → `false` | 🔴 sobreviveu | ✅ **MORTA** |
+| M5 | `adapterEmUso()` → `"certillion"` fixo | 🔴 sobreviveu | 🔴 **sobrevive** → **A9 meio-aberto** |
+| M6 | `/encontros` para de renderizar o aviso | 🔴 sobreviveu | 🔴 **sobrevive** → **A4 resíduo** |
+| M7 | ignora o `motivo`, mostra sempre o mesmo | 🔴 sobreviveu | ✅ **MORTA** |
+| M8 | `listarPscsDisponiveis` nunca consulta `/psc-info` | 🔴 sobreviveu | ✅ **MORTA** |
+| M9 | lista viva vazia passa direto | 🔴 sobreviveu | ✅ **MORTA** |
+| M10 | 212/218 volta ao suporte da Zyma | 🔴 sobreviveu | ✅ **MORTA** |
+| M11 | 212/218 perde o provedor | 🔴 sobreviveu | ✅ **MORTA** |
+| M12 | guarda anti-CSRF **apagada** | 🔴 sobreviveu | ✅ **MORTA** |
+| M13 | some o `deleteMany` das PENDENTES | ✅ "morta" | 🔴 **sobrevive — e sobrevivia em `32d05f7`** (R-A0) |
+| M14 | marca de teste em documento não assinado | ✅ "morta" | 🔴 **sobrevive — idem** (R-A0) |
+| M15 | dois dos sete motivos com o mesmo texto | 🔴 sobreviveu | 🔴 **sobrevive** → A13, mantido 🔵 |
+
+**9 mortas de 15**, contra 4 de 15. As **oito** que viraram (`M4`, `M7`, `M8`,
+`M9`, `M10`, `M11`, `M12` + `M2`/`M3` que já estavam) são exatamente as que o
+diagnóstico *"a trava mora em quem DECIDE"* previa.
+
+### As 25 novas, dirigidas ao que MUDOU
+
+| # | sabotagem | veredito |
+|---|---|---|
+| N1 | `createShareLink` nunca avisa (`n > 0` → `false`) | ✅ morta |
+| N2 | `createShareLink` avisa **sempre** (falso positivo) | ✅ morta |
+| N3 | `validateShareAccess` nunca marca — o **paciente** deixa de ver | ✅ morta |
+| N4 | `semValidade` ignora `signedPdfKey` (marca não assinado) | ✅ morta |
+| N5 | `semValidade` lê a **env** em vez da **coluna** | ✅ morta |
+| N6 | o `share-dialog` para de renderizar o aviso ao **médico** | 🔴 **sobreviveu** → **B2** |
+| N7 | `/p/[token]` para de renderizar a pílula ao **paciente** | 🔴 **sobreviveu** → **B2** |
+| N8 | o `documents-panel` (4ª superfície) para de avisar | ✅ morta |
+| N9 | `pscOptionLabel` regride para o genérico | 🔴 **sobreviveu** (mas `N20` mata pela tela) |
+| N10 | `mensagemSemCreditoNoPsc` perde a frase genérica | ✅ morta |
+| N11 | `AvisoRetornoDoPsc` **ecoa o `?motivo=` cru** | ✅ morta |
+| N12 | mostra **sucesso** para qualquer `?assinatura=` | ✅ morta |
+| N13 | o saneador perde o `status != ATIVA` (**apaga sessão viva**) | ✅ morta |
+| N14 | o callback para de chamar o saneamento | ✅ morta |
+| N15 | o cron diário para de chamar o saneamento | ✅ morta |
+| N16 | o caminho de **erro** para de apagar o verifier | ✅ morta |
+| N17 | some o filtro `PscProviderSchema` da lista viva | ✅ morta |
+| N18 | some o **deadline de 4 s** do `/psc-info` | 🔴 **sobreviveu** → **B7** |
+| N19 | a expiração volta a só `HH:mm` (regressão do A12) | ✅ morta |
+| N20 | o select volta a `pscLabel` (regressão do A5) | ✅ morta |
+| N21 | `grantedSec` do lifetime **pedido**, não do concedido | ✅ morta |
+| N22 | o verifier **não** é anulado no sucesso (uso único morre) | ✅ morta |
+| N23 | o aviso conta o acervo **ignorando o escopo** do link | 🔴 **sobreviveu** → **B8** |
+| N24 | o saneador perde o "ainda tem o que apagar" | ✅ morta |
+| N25 | `getSignatureState` aceita sessão **vencida** como conectada | 🔴 **sobreviveu** → **B6** |
+
+**19 mortas de 25.**
+
+### Placar
+
+| | mutações | mortas | sobreviventes |
+|---|---|---|---|
+| as 15 refeitas | 15 | **9** | 6 |
+| as 25 novas | 25 | **19** | 6 |
+| **total** | **40** | **28** | **12** |
+
+⚠️ **E o padrão dos 12 sobreviventes NÃO é mais o da 1ª rodada.** Ele agora é
+outro, e é o **espelho** do anterior: `N6` e `N7` são as duas superfícies que
+**renderizam** o aviso do share, enquanto as cinco que **decidem** (`N1`–`N5`)
+estão todas guardadas. A trava mudou de lado, e não ficou dos dois. É o achado
+**B2**.
+
+---
+
+## Os achados novos, com a evidência
+
+### 🔴 B1 — o saneamento derruba a conexão do médico do lado
+
+O helper roda em três lugares (callback, caminho de erro, cron diário) e o
+`updateMany` casa **por tenant**, não por usuário:
+
+```ts
+// packages/db/src/sanitizar-sessoes-de-assinatura.ts
+where: {
+  OR: [{ status: { not: "ATIVA" } }, { expiresAt: { lt: agora } }],
+  AND: [{ OR: [{ credential: { not: Prisma.DbNull } }, { codeVerifier: { not: null } }] }],
+}
+```
+
+`status: { not: "ATIVA" }` casa **toda** sessão `PENDENTE` — inclusive a que
+nasceu há um minuto e cujo médico está **na página do PSC agora**. E o
+comentário na chamada do callback afirma o contrário:
+
+```ts
+// apps/web/app/api/assinatura/callback/route.ts:110
+/* Saneia as sessões ANTERIORES deste médico no mesmo passo […] */
+await sanitizarSessoesDeAssinatura(tx);   // ← sem userId
+```
+
+**R-E4 — provado contra o Postgres de dev**, tenant descartável, duas sessões,
+dois usuários:
+
+```
+[SONDA] linhas saneadas = 1
+[SONDA] Dr.B EM VOO  -> codeVerifier=null  state="st-195251"
+[SONDA] Dr.A ATIVA   -> codeVerifier="vrf-a53641"
+→ AssertionError: o verifier em voo do Dr. B DEVERIA sobreviver
+```
+
+☠️ **O `state` sobrevive e o verifier não** — e é isso que escolhe a frase
+errada. Com o `state` nulo o médico leria *"Esta conexão não é mais válida.
+Comece de novo"*, que é acionável. Como ele sobrevive, o callback chega em
+`verifier_ausente`: *"…se repetir, **fale com o suporte da Zyma**."* A feature
+2.3 inteira existe para **não** produzir esse chamado.
+
+⚠️ **Por que a suíte não viu, e a fixture explica**: o caso do banco semeia a
+`PENDENTE` com `expiraEmMin = -30` e a chama `PENDENTE_ABANDONADA`. **O nome é
+a crença, e a fixture concorda com ela.** O predicado não distingue abandonada
+de em voo — nenhum caso semeia uma `PENDENTE` com `expiresAt` no **futuro**.
+
+⛔ **Não consertei.** O conserto aparente é uma linha (`userId` no `where` da
+chamada do callback), mas **o cron não pode levar a mesma linha** — lá o
+saneamento é global de propósito. São dois predicados diferentes para o mesmo
+helper, e isso é decisão de quem desenhou o helper.
+
+### 🟡 B2 — a trava trocou de lado, e não ficou dos dois
+
+`N6` (o `share-dialog` para de renderizar o aviso ao médico) e `N7` (a página
+`/p/[token]` para de renderizar a pílula ao paciente) **sobrevivem à suíte cheia
+de 1049 casos**. As cinco mutações contra a **decisão** morreram todas.
+
+O `AC-2.2.1` novo (`assinatura-share-sem-validade.test.ts`, 5 casos) prova a
+**action** nas duas pontas. Nenhum caso **monta** o diálogo nem a página do
+paciente. É o mesmo defeito da 1ª rodada com os papéis trocados — e a página do
+paciente é a que a própria SPEC chama de *"a pessoa com menos condição de saber
+que aquele PDF é de teste"*.
+
+📌 **Proposta**: os dois componentes ganham um caso de render, como o
+`aviso-retorno-do-psc.tsx` ganhou. O molde já existe no
+`assinatura-travas-de-decisao.test.tsx`.
+
+### 🟡 B3 — a quinta superfície, e ela **afirma** em vez de omitir
+
+O coder me pediu para reavaliar `lib/clinical-export.ts:235`. **Reavaliei, e ela
+deveria entrar** — por um motivo que eu não tinha visto na 1ª rodada:
+
+```ts
+// lib/clinical-export.ts:257
+signatureStatus: d.signatureStatus,     // "ASSINADO"
+signedAt: d.signedAt?.toISOString() ?? null,
+```
+
+As outras superfícies **omitiam** um aviso. Esta **afirma**, num manifesto
+`registro.json` **legível por máquina**, que o documento está assinado — sem
+nada que diga que foi o mock. E o consumidor previsto não é uma pessoa: o
+próprio arquivo registra que o Épico 27 leva esse caminho para o **FHIR**, *"onde
+um consumidor automático tentaria resolvê-lo de verdade"*.
+
+O item 5 da 2.2 diz **"TODA superfície"**. A lista de três era pista, não
+inventário — foi a lição do A2. `d.signatureAdapter` já está no objeto, três
+linhas acima.
+
+⛔ **Decisão do dono, e ela é de contrato**: acrescentar campo a um manifesto de
+portabilidade não é o mesmo que acrescentar um toast.
+
+### 🟡 B4 — a sessão expira no meio da lista
+
+Caso alternativo da 2.2, palavra por palavra: *"mensagem única com caminho de
+reconectar, **não um erro por documento**"*. Montei o painel com 3 documentos
+assináveis e a action devolvendo o erro de sessão expirada:
+
+```
+[b4] toasts de erro emitidos: 3
+[b4] router.refresh() chamado: 0x
+[b4] o painel ainda diz "Conectado até"? true
+[b4] ainda oferece "Conectar certificado"? true
+```
+
+⚠️ **A metade que é discutível**: o médico clica documento a documento, então
+"3 cliques → 3 toasts" pode ser lido como uma mensagem por **ação**, não por
+documento. A SPEC parece supor um lote, e lote não existe.
+
+☠️ **A metade que não é discutível**: `onSignDocument` só chama
+`router.refresh()` **no sucesso** (`signature-panel.tsx:145`). Depois da falha o
+painel continua anunciando **"Conectado até HH:mm"** para uma sessão morta. O
+caminho de reconectar está na tela — e ao lado dele o painel afirma que não é
+preciso.
+
+### 🟡 B5 — a escolha de duração pode ser ignorada, com a suíte verde
+
+`M1` sobrevive à suíte cheia. O painel manda `lifetimeSec: duracao`; trocar por
+`43200` fixo deixa 1049 casos verdes.
+
+A action **é** guardada (`"o que o médico escolhe é o que vai ao PSC e o que
+fica gravado @spec:AC-2.1.3"`) — mas ela guarda o que **recebe**. Quem escolhe é
+a tela, e a tela não tem caso. O `M2` prova que 12 h é a **pré-selecionada**;
+nada prova que **a outra escolha viaja**.
+
+A SPEC nomeia isto: *"a escolha FICA porque quem atende meio período não deve
+carregar uma sessão de 12 h à toa"*. Com o `M1` vivo, quem escolhe 1 h leva 12 h
+— e uma credencial de assinatura viva 12× mais tempo do que a pessoa pediu.
+
+### 🟡 B6 — `getSignatureState` pode aceitar sessão vencida
+
+`N25` (remover `expiresAt: { gt: new Date() }` do `findFirst`) sobrevive à suíte
+cheia. O código está **certo hoje**; a rede é que não existe. Vizinho direto do
+B4: os dois terminam no painel afirmando conexão que não há.
+
+### 🔵 B7 — o deadline de 4 s não tem trava
+
+`N18` sobrevive. O deadline entrou neste commit para fechar um achado do gate de
+segurança (a Certillion **lenta** pendurando o render). Removê-lo deixa tudo
+verde. 🔐 **Reportado ao `security-auditor`**: conserto de segurança sem trava
+volta no próximo refactor.
+
+### 🔵 B8 — o aviso ao médico ignora o escopo do link
+
+`N23` sobrevive. O aviso conta com `scope === "PRONTUARIO" && entryId`; o que o
+paciente **vê** é filtrado por `link.entryId` **em qualquer escopo**, com
+`take: 20`. As duas consultas divergem.
+
+⚠️ **A divergência só produz aviso a MAIS, nunca a menos** — conferi os dois
+sentidos. Por isso é 🔵 e não 🟡: o modo de falha é o médico ser avisado sobre
+documento que o paciente não vai receber. Chato, não perigoso.
+
+---
+
+## Os achados da 1ª rodada, um a um
+
+### ✅ A1 — FECHADO, e virou o pedaço mais guardado do sprint
+
+`createShareLink` devolve `temDocumentoSemValidade`; `validateShareAccess` marca
+`semValidade` por documento. `N1`–`N5` (nunca avisar, avisar sempre, o paciente
+não ver, marcar não assinado, ler a env em vez da coluna) **morreram todas**.
+
+Sobra o **B2** — e é resíduo de teste, não de produto.
+
+### ✅ A2 — FECHADO, com a quinta superfície virando B3
+
+`N8` morta. E conferi o que a 1ª rodada mandou conferir — *"quem MAIS produz
+isto?"* é um `grep`:
+
+```
+$ grep -rn "signedPdfKey" apps/web --include=*.ts{,x} | grep -v test
+documentos/page.tsx:138        signatureAdapter: … ?? null      ← passa ✅
+pacientes/[id]/page.tsx:309    signatureAdapter: … ?? null      ← passa ✅
+lib/actions/documents.ts:152   getDownloadUrl(signedPdfKey ?? pdfKey)
+lib/clinical-export.ts:235     signedPdfKey ?? pdfKey           ← B3
+```
+
+### 🔄 A3 — MUDEI DE POSIÇÃO, e a medição é que me virou
+
+O coder manteve `null` = *"não sabemos"* e pediu que eu discordasse se
+discordasse. **Discordo menos do que discordava**, e por um dado que eu não
+tinha na 1ª rodada. Contagem **somente leitura** no banco de **dev**:
+
+```
+Document        : total 303 · assinados 0 · assinados sem marca 0 · marcados mock 0
+ProntuarioEntry : total 303 · assinados 0 · assinados sem marca 0
+SignatureSession: total 0
+```
+
+**Zero linhas assinadas.** O backfill que eu cobrei seria, em dev, um `UPDATE`
+que casa **nada**.
+
+O meu argumento lógico continua de pé (neste projeto nada além do mock jamais
+assinou, então `null` não é ignorância, é um valor que ninguém escreveu). O que
+muda é o **peso**: não é um defeito a consertar, é **uma pergunta a responder
+com uma consulta**, e a consulta é a de cima apontada para **produção** — que eu
+**não medi e não vou medir** (⛔ o `AGENTS.md` trata operação de schema/prod como
+arriscada, a migração de prod é manual neste projeto, e o dano de 06/08 é lastro
+suficiente).
+
+📌 **Recomendação, e ela é mais barata do que a discussão**: rodar a contagem
+acima em produção antes do go-live. **Se der 0**, o A3 morre sem backfill e o
+raciocínio do `null` fica registrado como correto. **Se der > 0**, aí é backfill,
+porque cada uma daquelas linhas é um documento com badge "Assinado ICP" e
+**nenhuma** marca de teste — hoje inclusive na página do **paciente**. Baixado
+de 🟡 para 🔵 até o número existir.
+
+### 🔄 A4 — quase fechado; sobra a fiação
+
+`AvisoRetornoDoPsc` existe, os testes o **renderizam**, e `M7`, `N11` e `N12`
+morrem — inclusive a trava de segurança contra ecoar o `?motivo=` cru.
+
+Sobra o `M6`: apagar `{(assinatura || motivo) && <AvisoRetornoDoPsc …/>}` da
+página deixa 1049 casos verdes. **Baixado para 🔵**: é uma linha em Server
+Component que nenhuma suíte monta, o custo de montar é alto, e a decisão saiu
+de lá — que era o achado.
+
+### 🔄 A5 — fechado no select; sobra o bloco conectado
+
+```
+[E4'] pscOptionLabel: ["VIDaaS (Valid)","SERPROID","PSC_NOVO_XPTO"]   ← distingue ✅
+[E4'] pscLabel      : ["VIDaaS (Valid)","seu provedor de certificado","seu provedor de certificado"]
+```
+
+`N20` morta. **Mas o bloco CONECTADO não mudou** —
+`signature-panel.tsx:193` segue `pscLabel(provider ?? "")`, então o médico
+conectado num PSC novo lê `Certificado · seu provedor de certificado`. Não é
+agramatical e não impede escolher; é o rótulo apagado no lugar onde ele já
+escolheu. 🔵.
+
+⚠️ `N9` (`pscOptionLabel` regride para o genérico) **sobrevive** ao `contracts`
+inteiro: a função não tem caso próprio. Quem a mata é `N20`, **pela tela**.
+Trava emprestada é trava.
+
+### ❌ A6 — ABERTO. Consertaram a metade que não dispara
+
+Esta é a que eu peço para olhar com mais atenção, porque ela **parece** fechada.
+
+```
+[E5'] provider="VIDAAS"        => Seu certificado VIDaaS (Valid) está sem saldo…       ✅
+[E5'] provider="SERPROID"      => Seu certificado seu provedor de certificado está…    ❌
+[E5'] provider="PSC_NOVO_XPTO" => Seu certificado seu provedor de certificado está…    ❌
+[E5'] provider=null            => Seu certificado digital está sem saldo…              ✅
+[E5'] provider=""              => Seu certificado digital está sem saldo…              ✅
+```
+
+A frase nova cobre `provider` **nulo ou vazio**. Mas o desvio para ela é:
+
+```ts
+const nome = provider && provider.trim().length > 0 ? pscLabel(provider) : null;
+```
+
+Com um PSC **desconhecido**, `provider` não é vazio — e `pscLabel` devolve a
+frase `"seu provedor de certificado"`, que **não é `null`**. O código cai no ramo
+nomeado e remonta a frase quebrada.
+
+☠️ **E o ramo consertado é praticamente inalcançável em produção**:
+`friendlySignatureError(error, session?.provider)` e `session.provider` vem de
+`parsed.data.pscName`, que é **obrigatório** no `StartSignatureAuthSchema`. O
+caminho vivo é o de cima; o consertado é o que quase não roda.
+
+⚠️ É **o mesmo caminho do A5** — todo PSC que a Certillion adicionar. E o `N10`
+(remover a frase genérica) **morre**, o que dá a impressão de cobertura: a trava
+existe, mas só para o ramo que não dispara.
+
+📌 O conserto é o desvio olhar `PSC_LABELS`, não o resultado do `pscLabel`.
+
+### ❌ A7 — ABERTO. E respondo: **não bloqueia o `done`** — mas bloqueia uma frase
+
+Foi a pergunta direta do coder, e ela merece a resposta separada da medição.
+
+**A medição, 13 rodadas da suíte cheia em `7523b91`**: 12 verdes, **1 vermelha**
+(2 falhas, as duas `Test timed out in 5000ms`):
+
+```
+× assinatura-start-auth-pkce.test.ts › …SHA-256 do verifier gravado @spec:AC-2.1.2   5043ms
+× assinatura-escolha-do-adapter.test.ts › …NODE_ENV=production… @spec:AC-1.3.4        5398ms
+```
+
+O mesmo arquivo, **sozinho**, 4 rodadas: `5049 · 1615 · 1649 · 1593 ms`. A
+primeira estoura; as seguintes têm **3× de folga**.
+
+⚠️ **Duas hipóteses minhas que a medição DERRUBOU**, e registro para quem
+repetir não perder o tempo que eu perdi:
+- *"é cache frio do vite"* — **falso**: 3 rodadas apagando `node_modules/.vite`
+  antes de cada uma deram **0 falhas**.
+- *"é runner pequeno"* — **falso**: 3 rodadas com `--maxWorkers=2` (proxy de
+  runner de 2 vCPU) deram **0 falhas**.
+
+O que sobra, e não afirmo mais do que medi: o caso custa ~1,6 s com folga de
+3×, e **alguma** contenção da máquina o leva a 5 s. Na 1ª rodada havia **três
+gates** rodando em paralelo e a taxa foi 2/6; agora há **um** e a taxa foi 1/13.
+`apps/web/vitest.config.ts` **continua sem `testTimeout`**.
+
+**A resposta: não bloqueia o `done`, e a razão é a direção da falha.**
+
+1. **O mecanismo é anterior ao sprint** — a 1ª rodada mediu a base `dev` 3/3
+   vermelha (B418), e a segunda falha de hoje é um caso do **sprint 1**.
+2. **Para a SUÍTE, o flake é fail-CLOSED**: timeout é **vermelho**. Ele nunca
+   diz "passou" sobre código quebrado. Não existe caminho pelo qual ele deixe
+   um defeito de feature atravessar o gate.
+3. **Para a CAMPANHA DE MUTAÇÃO, é fail-OPEN** — e é aqui que o
+   `security-auditor` tem razão pela metade. O harness lê "suíte vermelha =
+   mutação morta": um timeout pontua como **morta** uma mutação que ninguém
+   pegou. Foi exatamente o falso "MORTA" do `M4` na 1ª rodada.
+
+☠️ **Então a instabilidade não derruba a trava do PKCE — derruba a capacidade de
+MEDIR a trava.** A distinção é a que importa para o veredito. Com
+`--testTimeout=40000` a base ficou **6/6 verde** e o `AC-2.1.2` foi medido: `M9`,
+`N21` e `N22` **morrem todas**. A amarração PKCE **está guardada**, e isso é
+resultado, não suposição.
+
+⛔ **Não consertei** — `testTimeout` é configuração de runner e a escolha (subir
+o teto × pré-carregar o módulo × `vi.mock` mais raso) é de quem mantém o runner.
+📌 **Mas fica a régua**: enquanto não houver `testTimeout` declarado, **toda
+campanha de mutação neste repositório precisa subi-lo na linha de comando**, e o
+relatório precisa dizer que subiu. Sem isso, "morta" não é prova.
+
+### ✅ A8 · A10 · A11 · A12 — FECHADOS
+
+- **A8**: `M10` (voltar ao suporte da Zyma) e `M11` (perder o provedor) morrem,
+  pela **action**, em `assinatura-mensagem-sem-saldo.test.ts`.
+- **A10**: `M8`, `M9` e `N17` morrem. `assinatura-travas-de-servidor.test.ts`
+  cobre os quatro caminhos, o valor torto do fornecedor e a lista vazia.
+- **A11**: `M12` — **apagar** a guarda anti-CSRF — agora **morre**. Era a nuance
+  que a ferramenta automática escondia (inverter morria, apagar sobrevivia).
+- **A12**: `N19` morre. O painel mostra `d/MM 'às' HH:mm` fora do dia.
+  ⚠️ **O 🔵 que eu deixei aberto na 1ª rodada continua aberto e continua meu**:
+  não medi divergência de hidratação do `"use client"` renderizado no servidor.
+  Exige dev server e página autenticada. **Não afirmo nada sobre ele.**
+
+### ❌ A9 — METADE ABERTA, e é a metade cara
+
+O arquivo novo abre nomeando o achado:
+
+```ts
+// apps/web/test/assinatura-travas-de-servidor.test.ts:11
+ *   A9   `adapterEmUso` sem trava: o mock carimbava "certillion" na coluna
+ *        DURÁVEL, sem sintoma nenhum.
+```
+
+E o bloco inteiro testa **`modoTeste`** (3 casos, `@spec:AC-2.2.1`). **Nenhum
+caso chama `adapterEmUso`.** `grep` por `adapterEmUso` em `apps/web/test/`:
+zero. `M4` morreu; **`M5` sobrevive à suíte cheia**.
+
+☠️ É a família *"o docblock promete o que o corpo não prova"* — a mesma que o
+`AGENTS.md` registra, e desta vez o docblock **cita o achado pelo nome**.
+
+Reafirmo o que a 1ª rodada disse: **o `M5` é o mais caro dos sobreviventes**,
+porque o defeito **não tem sintoma**. Nada quebra, nada loga; o mock carimba
+`"certillion"` numa coluna **durável**, e quem descobre é o farmacêutico.
+
+📌 Um caso de mesa resolve: `adapterEmUso()` é `"mock"` sem
+`signatureProviders.certillion`, e `"certillion"` com ele. O molde já está no
+mesmo arquivo, três blocos acima.
+
+### 🔺 A14 — SUBIU de 🔵 para 🟡
+
+`AvisoModoTeste contexto="download"` continua sem uso. E o sprint, ao consertar
+o A2, escreveu a copy do download **à mão pela terceira vez**:
+
+```
+1. aviso-modo-teste.tsx:50-59   ramo MORTO ("Assinado em modo de teste: sem validade jurídica…")
+2. documents-list.tsx:136-141   toast (texto A)
+3. documents-panel.tsx:107-113  toast (texto A, idêntico — conferido)
+```
+
+O docblock do componente diz que ele existe porque *"três cópias divergem"*.
+Agora são **três cópias**, uma delas morta. A divergência que ele foi criado
+para impedir nasceu por dentro dele, e o conserto do A2 a alimentou.
+
+### 🔵 A13 · A15 — abertos, mantidos 🔵
+
+`M15` sobrevive (sete motivos podem carregar o mesmo texto).
+`revisao/page.tsx` continua sem declarar `searchParams` — `?assinatura=conectada`
+segue inerte no `returnTo` do painel. **Não mudei de ideia sobre nenhum dos
+dois**, e os dois seguem sendo decisão barata de adiar.
+
+---
+
+## R-E5 — os `caso_positivo` e `casos_alternativos`, reexercitados
+
+| feature | item | como ficou |
+|---|---|---|
+| 2.1 | callback sem verifier → `verifier_ausente` antes da API | ✅ `M9`/`N21`/`N22` mortas · ⚠️ **e o B1 fabrica este estado** |
+| 2.1 | PSC concede menos → grava o concedido | ✅ `N21` morta |
+| 2.1 | dois callbacks, mesmo `state` → 2º recusado | ✅ `AC-2.1.5`, 3 casos |
+| 2.1 | migration falha → aditiva, rollback | ⛔ manual (N3 da 1ª rodada, inalterado) |
+| 2.2 | sem CRM → bloqueio + atalho `/ajustes/perfil` | ✅ caso próprio no start-auth |
+| 2.2 | `/psc-info` fora do ar → emergência, sem travar | ✅ `M8` morta + `N17`/`N18` |
+| 2.2 | QR em celular real (G4) | ⛔ passo humano |
+| 2.2 | sessão expira no meio da lista | ❌ **B4** |
+| 2.2 | compartilhar assinado por mock → avisar antes | ✅ **A1 fechado** (resíduo B2) |
+| 2.3 | provedor não identificável → frase genérica | ❌ **A6, no caminho vivo** |
+| 2.3 | certificado do CFM: copy sem prometer número | ✅ `grep` por número de franquia na copy: zero |
+| 2.3 | D58 reescrita se o custo for repassado | ✅ o código registra *"confirmada pelo dono em 25/08/2026"* — a pendência N5 da 1ª rodada **fechou** |
+| 2.3 | texto que assusta → reescrever, não remover | ⛔ é julgamento de copy, não runner |
+
+---
+
+## R-E6 — as travas estáticas
+
+```
+$ node scripts/check-spec-tags.mjs
+✓ check-spec-tags: toda tag @spec: está no título de um caso de teste
+
+$ python .claude/spec_audit.py … --estrutura
+  [ERRO] criteria sem tag: 3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 5.1, 5.2
+  [ERRO] frontend sem page_structure: 3.2, 4.3, 5.2
+      → as duas listas conhecidas e deliberadas de meta.auditoria; o sprint 2 segue FORA das duas
+
+$ cd packages/db && npx prisma validate
+The schema at prisma\schema.prisma is valid 🚀
+```
+
+Cobertura **por ARQUIVO** (a B424 proíbe conferir por tag), com os arquivos
+novos do commit:
+
+```
+assinatura-callback-pkce.test.ts       2.1.2×2 2.1.3×3 2.1.4×4 2.1.5×3
+assinatura-start-auth-pkce.test.ts     2.1.2×5 2.1.3×3
+assinatura-painel-conexao.test.tsx     2.2.1×5 2.2.2×4 2.2.3×3 2.2.4×9 2.3.1×2 2.3.4×1
+assinatura-travas-de-decisao.test.tsx  2.2.1×2 2.2.2×4        ← NOVO
+assinatura-travas-de-servidor.test.ts  2.2.1×3 2.2.4×5        ← NOVO
+assinatura-share-sem-validade.test.ts  2.2.1×5               ← NOVO
+assinatura-mensagem-sem-saldo.test.ts  2.3.2×2               ← NOVO
+signature-copy-icp.test.ts             2.3.1×3 2.3.2×3 2.3.3×4 2.3.4×5
+```
+
+Os **12 criteria executáveis** seguem com caso taggeado, agora em **8** arquivos.
+
+---
+
+## R-E7 — o que continua sem ser possível exercitar
+
+Os itens **N1** (conexão real), **N2** (QR em celular), **N3** (migration
+aplicada/revertida), **N4** (375px e acessibilidade), **N6** (carga) e **N7**
+(mutações não auditadas) da 1ª rodada seguem **inalterados** — mesmas razões,
+sem novidade. **N5 fechou** (a D58 foi confirmada pelo dono em 25/08).
+
+Acrescento um:
+
+| # | o que | por quê |
+|---|---|---|
+| N9 | **a contagem do acervo em PRODUÇÃO** (o dado que decide o A3) | ⛔ Não toquei prod. A migração de prod é manual neste projeto e o `AGENTS.md` trata operação de schema como arriscada. A consulta é somente-leitura e está escrita em R-A3 — quem tem a credencial roda em um minuto |
+
+---
+
+## Para o `evaluator` — 2ª rodada
+
+1. **O bloqueio da 1ª rodada (A1) caiu**, e caiu bem: cinco sabotagens contra a
+   decisão do share morreram.
+2. **O bloqueio agora é o B1**, e ele é **novo, deste commit, e provado contra o
+   Postgres** — não é interpretação de SPEC. Um médico derruba a conexão do
+   outro, e a frase que o segundo lê manda **abrir chamado**.
+3. **A6 e A9 estão abertos e os dois PARECEM fechados** — cada um tem uma trava
+   verde apontada para a metade que não dispara. Se o gate for lido pela lista
+   de arquivos novos, os dois passam.
+4. **A7 não bloqueia o `done`** (fail-closed para a suíte), **mas bloqueia a
+   frase "a suíte é verde no CI"**, e obriga toda campanha de mutação a subir o
+   `testTimeout` — senão "morta" não é prova.
+5. **Não abri ID no `BUGS.md`.** Mesmo precedente da 1ª rodada: ID é para o
+   defeito que **sobrevive ao sprint**. Se o **B1** for adiado em vez de
+   corrigido, aí sim vira ID — ele é o único da lista que eu **não** deixaria
+   sair do sprint sem uma das duas coisas.

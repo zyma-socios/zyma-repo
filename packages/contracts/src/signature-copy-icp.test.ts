@@ -112,16 +112,29 @@ describe("a mensagem de sem-saldo aponta para o provedor DO MÉDICO", () => {
     expect(msg).not.toMatch(/certificado seu provedor/i);
   });
 
-  it("🔴 PSC novo NÃO produz `undefined` no meio da frase @spec:AC-2.3.3", () => {
+  it("🔴 PSC DESCONHECIDO cai na frase genérica — e ela é gramatical @spec:AC-2.3.3", () => {
     /*
-     * O enum de PSC é ABERTO de propósito — o OpenAPI do fornecedor já lista
-     * cinco no enum e sete no exemplo. `pscLabel` é FUNÇÃO e não `Record`
-     * justamente por isso: um mapa indexado por string devolveria `undefined`
-     * SEM erro de tipo, e o buraco apareceria na frase que o médico lê.
+     * ☠️ O CASO QUE O MEU PRIMEIRO CONSERTO NÃO COBRIU, e o gate reabriu o
+     * achado por causa dele.
+     *
+     * Eu tratei o ramo `null`/vazio e achei que tinha acabado. Mas `pscLabel`
+     * de um código DESCONHECIDO devolve a própria frase genérica, e ela
+     * voltava para dentro do molde nomeado:
+     *
+     *     "Seu certificado seu provedor de certificado está sem saldo…"
+     *
+     * O enum de PSC é ABERTO de propósito (o OpenAPI do fornecedor já lista
+     * cinco no enum e sete no exemplo), então este é o caminho que roda toda
+     * vez que a Certillion adiciona um provedor — não um caso de canto.
      */
-    const msg = mensagemSemCreditoNoPsc("PSC_QUE_AINDA_NAO_EXISTE");
-    expect(msg).not.toContain("undefined");
-    expect(msg.length).toBeGreaterThan(40);
+    for (const desconhecido of ["PSC_QUE_AINDA_NAO_EXISTE", "SERPROID", "NOVOPSC"]) {
+      const msg = mensagemSemCreditoNoPsc(desconhecido);
+      expect(msg, desconhecido).toMatch(/^Seu certificado digital está sem saldo/);
+      expect(msg, desconhecido).not.toMatch(/certificado seu provedor/i);
+      expect(msg, desconhecido).not.toContain("undefined");
+      /* E não vaza o identificador de API no meio da frase em português. */
+      expect(msg, desconhecido).not.toContain(desconhecido);
+    }
   });
 });
 

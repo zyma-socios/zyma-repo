@@ -12,7 +12,6 @@ import {
   NOTA_PRESERVACAO_LONGO_PRAZO,
   SIGNATURE_SESSION_OPTIONS,
   SIGNATURE_SESSION_OPTION_LABEL,
-  pscLabel,
   pscOptionLabel,
   type DocumentKind,
   type SignatureSessionOption,
@@ -129,12 +128,46 @@ export function SignaturePanel({
     window.location.href = res.data.url;
   }
 
+  /**
+   * A falha de assinatura, tratada num lugar só.
+   *
+   * ☠️ POR QUE ISTO EXISTE (achado B4 do gate `testar-sistema:features`).
+   *
+   * O caso alternativo da 2.2 diz, palavra por palavra: *"E se a sessão
+   * expirar com o médico no meio de uma lista de documentos: mensagem única
+   * com caminho de reconectar, não um erro por documento"*. O gate montou o
+   * painel com 3 documentos e mediu:
+   *
+   *     toasts de erro: 3 · router.refresh(): 0× ·
+   *     o painel ainda diz "Conectado até": true
+   *
+   * A metade discutível é a contagem de toasts — o médico clica documento a
+   * documento, então é uma mensagem por AÇÃO, e lote não existe neste produto.
+   *
+   * ⛔ A metade que NÃO é discutível é a segunda: sem `router.refresh()` no
+   * erro, o painel segue anunciando **"Conectado até HH:mm"** para uma sessão
+   * morta. O caminho de reconectar está na tela, e ao lado dele o produto
+   * afirma que não é preciso reconectar. Recarregar corrige o painel inteiro
+   * de uma vez — é o `getSignatureState` que decide, no servidor.
+   */
+  function tratarFalhaDeAssinatura(erro: string) {
+    toast.error(erro);
+    /*
+     * ⚠️ Recarrega SÓ quando a sessão morreu, não em toda falha. Um documento
+     * recusado pelo provedor (711/712/713) não invalida a conexão, e um
+     * refresh ali só piscaria a tela sem mudar nada.
+     */
+    if (/sess[ãa]o do certificado expirou|conecte o certificado/i.test(erro)) {
+      router.refresh();
+    }
+  }
+
   async function onSignProntuario() {
     if (!entry) return;
     setBusy("entry");
     const res = await signProntuario({ entryId: entry.id });
     setBusy(null);
-    if (!res.ok) return void toast.error(res.error);
+    if (!res.ok) return void tratarFalhaDeAssinatura(res.error);
     toast.success("Prontuário assinado digitalmente.");
     router.refresh();
   }
@@ -143,7 +176,7 @@ export function SignaturePanel({
     setBusy(doc.id);
     const res = await signDocument({ documentId: doc.id });
     setBusy(null);
-    if (!res.ok) return void toast.error(res.error);
+    if (!res.ok) return void tratarFalhaDeAssinatura(res.error);
     toast.success(`${DOCUMENT_KIND_LABEL[doc.kind]} assinado digitalmente.`);
     router.refresh();
   }
@@ -188,9 +221,11 @@ export function SignaturePanel({
           <dl className="mb-3 flex flex-col gap-1 text-xs">
             <div className="flex items-baseline justify-between gap-2">
               <dt className="text-text-2">Certificado</dt>
-              {/* `pscLabel` é função: PSC desconhecido vira rótulo legível,
-                  nunca `undefined` no meio da frase. */}
-              <dd className="font-medium text-text">{pscLabel(provider ?? "")}</dd>
+              {/* `pscOptionLabel` e não `pscLabel`: aqui é RÓTULO, não frase.
+                  O genérico "seu provedor de certificado" numa lista de
+                  definição não diz ao médico QUAL certificado está conectado —
+                  metade restante do achado A5. */}
+              <dd className="font-medium text-text">{pscOptionLabel(provider ?? "")}</dd>
             </div>
             {expiresAtISO && (
               <div className="flex items-baseline justify-between gap-2">

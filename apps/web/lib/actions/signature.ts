@@ -71,6 +71,18 @@ function assertCanSign(ctx: AppContext): string | null {
  * ⚠️ Lê `signatureProviders.certillion`, não a env crua: `certillion` sem as
  * duas credenciais NÃO assina de verdade, e chamar isso de certillion na
  * linha seria gravar uma mentira durável.
+ *
+ * ☠️ HONESTIDADE SOBRE A COBERTURA, medida em 25/08/2026: trocar isto pela env
+ * crua é hoje um **mutante EQUIVALENTE** — nenhum teste o mata, e não é falha
+ * dos testes. Nos dois caminhos de assinatura o `buildSignature()` roda ANTES
+ * (linhas 383 e 569, contra 406 e 587), e ele LANÇA com `certillion` sem
+ * credencial. A combinação que separaria as duas leituras — gravar linha com
+ * env=certillion e credencial ausente — é inalcançável.
+ *
+ * A escolha continua sendo esta, e por uma razão que não é a cobertura: ela
+ * sobrevive a um refactor que mude a ORDEM. Ler a env crua depende de uma
+ * garantia que mora em outro lugar do arquivo; ler `signatureProviders`
+ * carrega a garantia junto.
  */
 function adapterEmUso(): "certillion" | "mock" {
   return signatureProviders.certillion ? "certillion" : "mock";

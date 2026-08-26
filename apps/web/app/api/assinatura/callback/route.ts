@@ -107,19 +107,19 @@ export async function GET(req: NextRequest) {
         },
       });
       /*
-       * Saneia as sessões ANTERIORES deste médico no mesmo passo — o caso
+       * Saneia as sessões anteriores DESTE médico no mesmo passo — o caso
        * comum não deve esperar o cron diário.
        *
        * Reconectar é exatamente o momento em que a sessão velha deixa de ter
-       * qualquer uso: o token dela está morto e o CPF já está na nova. Sem
-       * isto, o achado A6 do gate de segurança só fecharia à meia-noite.
+       * qualquer uso: o token dela está morto e o CPF já está na nova.
        *
-       * ⚠️ Roda DEPOIS do update acima, dentro do mesmo `withTenant`: a nova
-       * sessão já está `ATIVA` com `expiresAt` no futuro, então o predicado
-       * do helper não a alcança. Invertesse a ordem e o saneamento apagaria
-       * a credencial recém-gravada.
+       * 🔴 O `userId` NÃO É OPCIONAL AQUI, e a ausência dele foi uma regressão
+       * medida contra o banco (achado A6-R1 do reteste de segurança):
+       * `withTenant` isola a CLÍNICA, não a pessoa, então sem o filtro este
+       * médico varria as sessões dos colegas — inclusive a de quem estava no
+       * app do PSC naquele instante, queimando a autorização dele.
        */
-      await sanitizarSessoesDeAssinatura(tx);
+      await sanitizarSessoesDeAssinatura(tx, new Date(), { userId: auth.user.id });
       await tx.auditLog.create({
         data: {
           tenantId,

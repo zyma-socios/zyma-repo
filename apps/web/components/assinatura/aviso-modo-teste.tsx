@@ -1,4 +1,5 @@
 import { TriangleAlert } from "lucide-react";
+import { AVISO_DOWNLOAD_SEM_VALIDADE } from "@repo/contracts";
 
 /**
  * O aviso de que a assinatura NÃO tem validade jurídica.
@@ -55,9 +56,10 @@ export function AvisoModoTeste({
           className="mr-1 inline size-3.5 text-warning-strong"
           strokeWidth={2}
         />
-        Assinado em modo de teste:{" "}
-        <strong className="font-semibold">sem validade jurídica</strong>. Não
-        entregue ao paciente nem à farmácia.
+        {/* Mesma frase do toast, de `@repo/contracts` — este ramo existia com
+            texto próprio e era a TERCEIRA cópia da mesma copy (achado A14). */}
+        <strong className="font-semibold">{AVISO_DOWNLOAD_SEM_VALIDADE.titulo}.</strong>{" "}
+        {AVISO_DOWNLOAD_SEM_VALIDADE.descricao}
       </p>
     );
   }

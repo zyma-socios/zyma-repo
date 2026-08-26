@@ -138,11 +138,35 @@ export async function listarPscsDisponiveis(): Promise<PscsDisponiveis> {
     const validos = providers.filter((p) => PscProviderSchema.safeParse(p).success);
     return validos.length > 0 ? { providers: validos, aoVivo: true } : emergencia;
   } catch (error) {
-    /* Envelope de erro, nunca o corpo do provedor (B373/B374). */
-    console.warn(
-      "[signature] /psc-info indisponível; usando a lista de emergência:",
-      error instanceof Error ? error.name : "erro desconhecido",
-    );
+    /*
+     * ☠️ DOIS MOTIVOS DIFERENTES CAEM AQUI, e tratá-los como um só apaga o
+     * único sinal de uma produção mal configurada (achado A11 do reteste).
+     *
+     * `error.name` de um `Error` genérico é a palavra "Error" — e era isso que
+     * o log dizia quando o `buildSignature()` estourava por falta de
+     * credencial. Uma produção com `SIGNATURE_ADAPTER=certillion` e as envs
+     * vazias mostrava ao médico um seletor com cara de saudável (a lista de
+     * emergência), sem nada nos logs além de uma palavra.
+     *
+     * ⚠️ A mensagem do erro de CONFIGURAÇÃO é nossa e não tem segredo dentro
+     * (é o texto do `throw` em `buildSignature`), então pode ir para o log. A
+     * de terceiro continua reduzida ao envelope (B373/B374) — corpo de
+     * provedor nunca entra.
+     */
+    const ehConfiguracao =
+      error instanceof Error && error.message.includes("CERTILLION_CLIENT_ID");
+    if (ehConfiguracao) {
+      console.error(
+        "[signature] 🔴 adapter certillion SEM credencial — o seletor caiu na lista " +
+          "de emergência e a assinatura NÃO vai funcionar:",
+        error.message,
+      );
+    } else {
+      console.warn(
+        "[signature] /psc-info indisponível; usando a lista de emergência:",
+        error instanceof Error ? error.name : "erro desconhecido",
+      );
+    }
     return emergencia;
   }
 }

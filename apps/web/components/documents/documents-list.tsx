@@ -8,6 +8,7 @@ import { ptBR } from "date-fns/locale";
 import { Download, FileText, Search, Stethoscope } from "lucide-react";
 import { toast } from "sonner";
 import {
+  AVISO_DOWNLOAD_SEM_VALIDADE,
   DOCUMENT_KIND_LABEL,
   DocumentKindSchema,
   type DocumentKind,
@@ -134,9 +135,10 @@ export function DocumentsList({
      * desaparece sozinha, e um aviso jurídico que some em 4 s não avisou.
      */
     if (row.signatureAdapter === "mock") {
-      toast.warning("Documento sem validade jurídica", {
-        description:
-          "Foi assinado em modo de teste. Não entregue ao paciente nem à farmácia.",
+      /* Texto ÚNICO, de `@repo/contracts`: a mesma frase já foi escrita à mão
+         três vezes neste sprint (achado A14). */
+      toast.warning(AVISO_DOWNLOAD_SEM_VALIDADE.titulo, {
+        description: AVISO_DOWNLOAD_SEM_VALIDADE.descricao,
         duration: 10_000,
       });
     }

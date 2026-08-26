@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 
 /**
  * AS TRAVAS ONDE A DECISÃO É TOMADA — não no consumidor.
@@ -155,5 +155,144 @@ describe("o painel de documentos da revisão também avisa", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: /baixar/i })).toBeTruthy());
     expect(avisos).toHaveLength(0);
+  });
+});
+
+/* ── B2 — as duas TELAS do share, e não só a decisão ──────────────────── */
+
+describe("o aviso de documento sem validade CHEGA às duas telas", () => {
+  /*
+   * ☠️ É o defeito da 1ª rodada com os papéis TROCADOS, e o gate nomeou assim.
+   *
+   * Eu havia consertado o A1 provando a ACTION nas duas pontas — e nenhum caso
+   * MONTAVA o diálogo do médico nem a página do paciente. `N6` (o diálogo para
+   * de renderizar o aviso) e `N7` (a página do paciente para de renderizar a
+   * pílula) sobreviviam a 1049 casos verdes.
+   *
+   * A página do paciente é a que a própria SPEC chama de *"a pessoa com menos
+   * condição de saber que aquele PDF é de teste"*.
+   */
+
+  it("🔴 o MÉDICO vê o aviso no diálogo, depois de gerar o link @spec:AC-2.2.1", async () => {
+    vi.doMock("@/lib/actions/share", () => ({
+      createShareLink: async () => ({
+        ok: true,
+        data: {
+          url: "https://app/p/tok",
+          code: "123456",
+          linkId: "l1",
+          temDocumentoSemValidade: true,
+        },
+      }),
+      revokeShareLink: vi.fn(),
+    }));
+    const { ShareDialog } = await import("@/components/scribe/share-dialog");
+    const { fireEvent, waitFor } = await import("@testing-library/react");
+
+    render(
+      <ShareDialog
+        patientId="pac_1"
+        patientHasBirthDate
+        entryId="ent_1"
+        existing={[]}
+        enabled
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /gerar link seguro/i }));
+    const dialogo = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialogo).getByRole("button", { name: /gerar link|compartilhar/i }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText(/assinado em modo de teste neste link/i)).toBeTruthy(),
+    );
+    expect(screen.getByText(/sem validade jurídica/i)).toBeTruthy();
+  });
+
+  it("sem documento de mock, o diálogo NÃO avisa @spec:AC-2.2.1", async () => {
+    /* A contraprova: aviso em todo link é ruído, e ruído se ignora. */
+    vi.doMock("@/lib/actions/share", () => ({
+      createShareLink: async () => ({
+        ok: true,
+        data: {
+          url: "https://app/p/tok",
+          code: "123456",
+          linkId: "l1",
+          temDocumentoSemValidade: false,
+        },
+      }),
+      revokeShareLink: vi.fn(),
+    }));
+    const { ShareDialog } = await import("@/components/scribe/share-dialog");
+    const { fireEvent, waitFor } = await import("@testing-library/react");
+
+    render(
+      <ShareDialog
+        patientId="pac_1"
+        patientHasBirthDate
+        entryId="ent_1"
+        existing={[]}
+        enabled
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /gerar link seguro/i }));
+    const dialogo = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialogo).getByRole("button", { name: /gerar link|compartilhar/i }),
+    );
+
+    await waitFor(() => expect(screen.getByText(/copiar/i)).toBeTruthy());
+    expect(screen.queryByText(/assinado em modo de teste neste link/i)).toBeNull();
+  });
+});
+
+describe("a tela do PACIENTE marca o documento sem validade", () => {
+  /** Monta a página `/p/[token]` já validada, com UM documento. */
+  async function montarPaginaDoPaciente(semValidade: boolean) {
+    vi.doMock("@/lib/actions/share", () => ({
+      validateShareAccess: async () => ({
+        ok: true,
+        data: {
+          patientName: "Maria",
+          clinicName: "Clínica",
+          scope: "DOCUMENTOS",
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          documents: [
+            {
+              title: "Receita",
+              kind: "RECEITA",
+              url: "https://x/y.pdf",
+              semValidade,
+            },
+          ],
+          orientacoes: null,
+          prontuario: null,
+        },
+      }),
+    }));
+    const { ShareAccess } = await import("@/components/scribe/share-access");
+    const { fireEvent, waitFor } = await import("@testing-library/react");
+    render(<ShareAccess token="tok3nDeTeste123456" />);
+
+    /* O 2º fator é o portão: sem passar por ele, a lista não existe. */
+    const campo = screen.getByRole("textbox");
+    fireEvent.change(campo, { target: { value: "123456" } });
+    fireEvent.submit(campo.closest("form")!);
+    await waitFor(() => expect(screen.getByText("Receita")).toBeTruthy());
+  }
+
+  it("🔴 o PACIENTE vê a marca no documento assinado por mock @spec:AC-2.2.1", async () => {
+    /*
+     * A tarja existe DENTRO do arquivo; quem olha a lista de links não vê
+     * nada. E quem abre esta página é a pessoa que levaria o papel à farmácia.
+     */
+    await montarPaginaDoPaciente(true);
+    expect(screen.getByText(/sem validade/i)).toBeTruthy();
+  });
+
+  it("documento válido NÃO ganha a marca @spec:AC-2.2.1", async () => {
+    await montarPaginaDoPaciente(false);
+    expect(screen.queryByText(/sem validade/i)).toBeNull();
   });
 });

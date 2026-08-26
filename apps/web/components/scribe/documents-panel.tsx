@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Download, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
+  AVISO_DOWNLOAD_SEM_VALIDADE,
   DOCUMENT_KIND_LABEL,
   ENCOUNTER_TYPE_LABEL,
   type DocumentKind,
@@ -107,9 +108,10 @@ export function DocumentsPanel({
     /* Mesmo aviso e mesma razão do `documents-list`: o download é o momento em
        que o papel sai do sistema. Ver o docblock de `IssuedDocument`. */
     if (documents.find((d) => d.id === id)?.signatureAdapter === "mock") {
-      toast.warning("Documento sem validade jurídica", {
-        description:
-          "Foi assinado em modo de teste. Não entregue ao paciente nem à farmácia.",
+      /* Texto ÚNICO, de `@repo/contracts`: a mesma frase já foi escrita à mão
+         três vezes neste sprint (achado A14). */
+      toast.warning(AVISO_DOWNLOAD_SEM_VALIDADE.titulo, {
+        description: AVISO_DOWNLOAD_SEM_VALIDADE.descricao,
         duration: 10_000,
       });
     }

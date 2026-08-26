@@ -41,6 +41,8 @@ import { sanitizarSessoesDeAssinatura } from "../src/sanitizar-sessoes-de-assina
 
 const T = randomUUID();
 const USER = randomUUID();
+/** O COLEGA de clínica. A regressão A6-R1 vivia exatamente aqui. */
+const OUTRO_MEDICO = randomUUID();
 const AGORA = new Date();
 const MIN = 60_000;
 
@@ -59,22 +61,31 @@ const EXPIRADA = randomUUID();
 const ATIVA_VENCIDA = randomUUID();
 const PENDENTE_ABANDONADA = randomUUID();
 const JA_LIMPA = randomUUID();
+/** 🔴 A sessão EM VOO: o médico está no app do PSC AGORA. */
+const PENDENTE_EM_VOO = randomUUID();
+/** A mesma coisa, mas de OUTRO médico da mesma clínica. */
+const EM_VOO_DE_OUTRO = randomUUID();
+/** Sem janela nenhuma (achado A6-R3) — legado, guarda token e CPF. */
+const SEM_JANELA = randomUUID();
 
 async function semear(
   id: string,
   status: string,
-  expiraEmMin: number,
+  expiraEmMin: number | null,
   comSegredo: boolean,
+  userId: string = USER,
 ) {
   await owner.$executeRaw`
     INSERT INTO "SignatureSession"
       ("id","tenantId","userId","provider","status","state","codeVerifier",
        "credential","expiresAt","createdAt","updatedAt")
-    VALUES (${id}, ${T}, ${USER}, 'BIRDID', ${status},
+    VALUES (${id}, ${T}, ${userId}, 'BIRDID', ${status},
             ${comSegredo ? "st-" + id.slice(0, 6) : null},
             ${comSegredo ? "vrf-" + id.slice(0, 6) : null},
             ${comSegredo ? JSON.stringify(CREDENCIAL) : null}::jsonb,
-            ${new Date(AGORA.getTime() + expiraEmMin * MIN)}, now(), now())
+            ${expiraEmMin === null
+              ? null
+              : new Date(AGORA.getTime() + expiraEmMin * MIN)}, now(), now())
   `;
 }
 
@@ -103,6 +114,19 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await semear(PENDENTE_ABANDONADA, "PENDENTE", -30, true);
       /* Já saneada numa passada anterior: não deve entrar na contagem. */
       await semear(JA_LIMPA, "EXPIRADA", -100, false);
+      /*
+       * 🔴 AS LINHAS QUE A FIXTURE DA 1ª VERSÃO NÃO TINHA — e a ausência
+       * delas deixou passar a regressão A6-R1.
+       *
+       * Eu havia semeado `PENDENTE` só com janela JÁ VENCIDA (-30 min): o
+       * caso que confirmava a minha crença de que PENDENTE = abandonada.
+       * `PENDENTE` com janela ABERTA é o médico autenticando no celular
+       * NESTE instante, e o predicado `status != 'ATIVA'` a varria.
+       */
+      await semear(PENDENTE_EM_VOO, "PENDENTE", 14, true);
+      await semear(EM_VOO_DE_OUTRO, "PENDENTE", 14, true, OUTRO_MEDICO);
+      /* Sem janela: legado que guarda token e CPF (A6-R3). */
+      await semear(SEM_JANELA, "ATIVA", null, true);
     });
 
     afterAll(async () => {
@@ -111,17 +135,57 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await owner.$disconnect();
     });
 
+    it("🔴 NÃO toca a sessão EM VOO — nem a minha, nem a do colega", async () => {
+      /*
+       * ☠️ A REGRESSÃO A6-R1, a mais cara que este sprint produziu.
+       *
+       * Com o predicado antigo (`status != 'ATIVA'`), estas duas linhas eram
+       * varridas: o `codeVerifier` sumia e o `state` FICAVA, então o callback
+       * do médico ENCONTRAVA a sessão e morria em `verifier_ausente` — a
+       * autorização dele queimada, com o sintoma parecendo defeito do PSC.
+       *
+       * Bastava uma clínica com dois médicos conectando na mesma manhã: o
+       * primeiro a concluir derrubava o segundo.
+       */
+      await sanitizarSessoesDeAssinatura(owner, AGORA);
+
+      for (const id of [PENDENTE_EM_VOO, EM_VOO_DE_OUTRO]) {
+        const linha = await ler(id);
+        expect(linha.credential, id).not.toBeNull();
+        expect(linha.codeVerifier, id).not.toBeNull();
+        expect(linha.status, id).toBe("PENDENTE");
+      }
+    });
+
     it("🔴 apaga token e verifier de toda sessão que não serve mais", async () => {
-      const n = await sanitizarSessoesDeAssinatura(owner, AGORA);
+      await sanitizarSessoesDeAssinatura(owner, AGORA);
 
-      /* TRÊS, e não quatro: a `JA_LIMPA` não tinha o que apagar. */
-      expect(n).toBe(3);
-
-      for (const id of [EXPIRADA, ATIVA_VENCIDA, PENDENTE_ABANDONADA]) {
+      for (const id of [EXPIRADA, ATIVA_VENCIDA, PENDENTE_ABANDONADA, SEM_JANELA]) {
         const linha = await ler(id);
         expect(linha.credential, id).toBeNull();
         expect(linha.codeVerifier, id).toBeNull();
       }
+    });
+
+    it("🔴 o escopo por médico impede varrer a sessão do colega", async () => {
+      /*
+       * A outra metade do A6-R1: `withTenant` isola a CLÍNICA, não a pessoa.
+       * O callback passa `userId` justamente para não alcançar o colega.
+       *
+       * A asserção é sobre uma sessão VENCIDA do outro médico: ela É saneável
+       * pelo predicado, e mesmo assim não pode ser tocada quando o escopo é
+       * meu. Sem o filtro, seria.
+       */
+      const vencidaDoOutro = randomUUID();
+      await semear(vencidaDoOutro, "EXPIRADA", -60, true, OUTRO_MEDICO);
+
+      await sanitizarSessoesDeAssinatura(owner, AGORA, { userId: USER });
+      expect((await ler(vencidaDoOutro)).credential).not.toBeNull();
+
+      /* A contraprova: SEM `userId` ela é alcançada. Sem isto, "não tocou"
+         passaria num código que não toca em nada. */
+      expect(await sanitizarSessoesDeAssinatura(owner, AGORA)).toBeGreaterThan(0);
+      expect((await ler(vencidaDoOutro)).credential).toBeNull();
     });
 
     it("🔴 NÃO toca a sessão viva — o médico não é desconectado do plantão", async () => {
@@ -144,7 +208,8 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       const total = await owner.$queryRaw<
         { n: bigint }[]
       >`SELECT count(*) AS n FROM "SignatureSession" WHERE "tenantId" = ${T}`;
-      expect(Number(total[0]!.n)).toBe(5);
+      /* 8 semeadas no beforeAll + 1 criada pelo caso do escopo. */
+      expect(Number(total[0]!.n)).toBe(9);
     });
 
     it("é idempotente: a segunda passada casa zero", async () => {
