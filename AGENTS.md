@@ -107,15 +107,13 @@ projeto inteiro contra as 12 normas hoje.
   conversa. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
   não existe.** Antes de decidir "porque parece óbvio", procure em `decisoes` da
   SPEC do assunto e em "Não repetir" abaixo.
-- ⏳ **O SPRINT 2 DA `SPEC-ICP-CERTILLION` ESTÁ EM `review`, NÃO EM `done`.** As
-  três features estão implementadas e commitadas em `feat/icp-s2-sessao-do-certificado`
-  (6 commits, `32d05f7`→`be21d53`, **nada empurrado**, nada mergeado). ⛔ **O
-  `evaluator` NÃO rodou.** Dos quatro gates: `verificar-seguranca:full` 🟢
-  (aprovado na 3ª E na 4ª rodada), `conserta-design-ruim` 🟢, `acessibilidade` 🟢,
-  e o `testar-sistema:features` **sem veredito formal** — ele reprovou nas
-  rodadas 1–3 e a 4ª encerrou duas vezes antes de fechar. O relatório dele
-  responde as perguntas em aberto e confirma os consertos por diff, mas **não há
-  🟢 escrito**. Quem retomar: peça o veredito antes do `evaluator`.
+- ✅ **O SPRINT 2 DA `SPEC-ICP-CERTILLION` FECHOU** (`done` pelo `evaluator` na 2ª
+  rodada) e está **MERGEADO EM `dev`** (`aadf8df`). ⛔ **Nada foi empurrado** — o
+  `dev` local está 14 commits à frente do `origin`. Os quatro gates deram 🟢
+  **contra o HEAD**, que foi exatamente o que o `evaluator` cobrou na 1ª ida.
+- ➡️ **O SPRINT 3 ESTÁ PRONTO PARA COMEÇAR**: 17 criteria numerados e o prompt em
+  `docs/sessoes/prompt-sprint-3-icp-certillion.md`. Risco **ALTO** — ele abre uma
+  **rota pública e anônima** sobre tabela com RLS.
 - ✅ **O QUE O SPRINT ENTREGA**: o médico escolhe provedor (lista viva do
   `/psc-info`, com queda para a de emergência) e duração (1 h/4 h/**12 h**
   pré-selecionada), autoriza no PSC, e volta com o certificado conectado —
