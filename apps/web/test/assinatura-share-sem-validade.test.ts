@@ -34,8 +34,27 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-/** Monta o mundo de `createShareLink` com N documentos assinados por mock. */
+/**
+ * Monta o mundo de `createShareLink` com N documentos assinados por mock.
+ *
+ * ☠️ REGISTRA O `where` DO `count`, e a ausência disto foi um achado do gate.
+ *
+ * O dublê original era `count: async () => docsDeMock` — ele DESCARTAVA o
+ * predicado. O caso provava que a action PROPAGA o número e não provava nada
+ * sobre QUAIS documentos foram contados: apagar o filtro
+ * `signatureAdapter: "mock"`, ou o `signedPdfKey: { not: null }`, ou o escopo
+ * do prontuário, deixava tudo verde.
+ *
+ * ⚠️ É a mesma família que o teste do saneamento evita explicitamente ("um
+ * `where` imitado num dublê é a fixture escrita a partir da minha crença") —
+ * e aqui era pior: o `where` não era imitado, era jogado fora.
+ *
+ * A saída não é reimplementar o predicado (isso seria a crença de novo): é
+ * REGISTRAR o que a action pediu e assertar a FORMA. Se o filtro certo foi
+ * enviado, quem responde certo é o Postgres.
+ */
 function bancadaDeCriacao(docsDeMock: number) {
+  const contagens: Record<string, unknown>[] = [];
   vi.doMock("@repo/db", () => ({
     withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
       fn({
@@ -45,9 +64,12 @@ function bancadaDeCriacao(docsDeMock: number) {
         prontuarioEntry: { findFirst: async () => ({ id: "ent_1" }) },
         patientShareLink: { create: async () => ({ id: "link_1" }) },
         auditLog: { create: async () => ({}) },
-        /* É esta contagem que decide o aviso — e ela filtra por
-           `signatureAdapter: "mock"` na query real. */
-        document: { count: async () => docsDeMock },
+        document: {
+          count: async ({ where }: { where: Record<string, unknown> }) => {
+            contagens.push(where);
+            return docsDeMock;
+          },
+        },
       }),
   }));
   vi.doMock("@/lib/app-context", () => ({
@@ -57,9 +79,42 @@ function bancadaDeCriacao(docsDeMock: number) {
       memberRole: "MEDICO",
     }),
   }));
+  return { contagens };
 }
 
 describe("o médico é avisado ANTES de mandar o link", () => {
+  it("🔴 a contagem pergunta pelos documentos CERTOS @spec:AC-2.2.1", async () => {
+    /*
+     * A trava que faltava. O aviso depende de uma contagem, e uma contagem
+     * depende de um `where` — sem assertar o `where`, três sabotagens
+     * diferentes sobreviviam (apagar o filtro de adapter, apagar o de
+     * assinado, apagar o escopo do prontuário).
+     */
+    const { contagens } = bancadaDeCriacao(1);
+    const { createShareLink } = await import("@/lib/actions/share");
+    await createShareLink({
+      patientId: "pac_1",
+      entryId: "ent_1",
+      scope: "PRONTUARIO",
+      expiresInDays: 7,
+      secondFactorType: "CODIGO",
+    });
+
+    expect(contagens).toHaveLength(1);
+    const onde = contagens[0]!;
+    /* Só do paciente deste link. */
+    expect(onde.patientId).toBe("pac_1");
+    /* Só o que FOI assinado — documento não assinado não tem validade a
+       perder, e contá-lo faria o aviso aparecer sem motivo. */
+    expect(onde.signedPdfKey).toEqual({ not: null });
+    /* 🔴 E só o que o MOCK assinou: é este filtro que separa "há documento de
+       teste aqui" de "há documento aqui". */
+    expect(onde.signatureAdapter).toBe("mock");
+    /* No escopo PRONTUARIO, restrito ao registro compartilhado — senão o
+       médico é avisado sobre documento que o paciente não vai receber (B8). */
+    expect(onde.entryId).toBe("ent_1");
+  });
+
   it("🔴 com documento de mock no escopo, o retorno avisa @spec:AC-2.2.1", async () => {
     bancadaDeCriacao(1);
     const { createShareLink } = await import("@/lib/actions/share");
