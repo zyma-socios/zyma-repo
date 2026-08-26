@@ -576,8 +576,19 @@ describe("sessão derrubada pelo PSC não guarda o token", () => {
     const { SignatureAuthExpiredError } = await import("@repo/core");
     const gravado: Record<string, unknown>[] = [];
 
+    /*
+     * ⚠️ Os QUATRO sentinelas, e não só o que interessa — porque a asserção
+     * abaixo compara por IDENTIDADE e precisa que os quatro sejam objetos
+     * distintos. Com `JsonNull` ausente do dublê ele viraria `undefined`, e um
+     * código que gravasse `Prisma.JsonNull` (JSON `'null'`, que NÃO apaga)
+     * passaria pela asserção fraca que este caso tinha antes.
+     */
     vi.doMock("@repo/db", () => ({
-      Prisma: { DbNull: { __dbNull: true } },
+      Prisma: {
+        DbNull: { __sentinela: "DbNull" },
+        JsonNull: { __sentinela: "JsonNull" },
+        AnyNull: { __sentinela: "AnyNull" },
+      },
       withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
         fn({
           document: {
@@ -643,9 +654,24 @@ describe("sessão derrubada pelo PSC não guarda o token", () => {
     expect(res.ok).toBe(false);
     const daSessao = gravado.find((g) => g.status === "EXPIRADA");
     expect(daSessao, "a sessão devia ter sido marcada EXPIRADA").toBeDefined();
-    /* 🔴 O ponto: `undefined` aqui significaria "não toque", e o token do PSC
-       + o CPF do médico ficariam na linha. */
-    expect(daSessao!.credential).not.toBeUndefined();
+    /*
+     * 🔴 IDENTIDADE com `DbNull`, e NÃO `not.toBeUndefined()` — o gate apontou
+     * que a asserção fraca era o erro, e ele estava certo.
+     *
+     * A família deste defeito é *sentinela parecida*, e há QUATRO:
+     *   `undefined`        → "não toque"           (o defeito original)
+     *   `Prisma.DbNull`    → grava SQL NULL        ✅ o certo
+     *   `Prisma.JsonNull`  → grava JSON `'null'`   ⛔ não apaga: o campo passa
+     *                                                a conter a string nula
+     *   `Prisma.AnyNull`   → só válido em LEITURA
+     *
+     * `not.toBeUndefined()` aprovava três das quatro. Comparar por identidade
+     * separa todas — e é o mesmo raciocínio que fez o predicado do saneamento
+     * ser escrito por negação: enumerar o que é ERRADO envelhece; afirmar o
+     * que é CERTO, não.
+     */
+    const { Prisma } = await import("@repo/db");
+    expect(daSessao!.credential).toBe(Prisma.DbNull);
     expect(daSessao!.codeVerifier).toBeNull();
   });
 });
