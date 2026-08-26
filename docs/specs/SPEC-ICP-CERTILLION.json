@@ -766,8 +766,8 @@
         "como": "Conectar certificado real em homologação pela UI, escolher 12 h, confirmar sessão ATIVA com a duração CONCEDIDA. Checklist de criterios-ui.md no painel. Cobrar a evidência do teste em celular real (passo humano, gap G4)."
       },
       "entregavel": "O médico escolhe provedor e duração, autoriza na página do PSC, volta ao app com o certificado conectado — e sabe de quem é o certificado e de quem é a franquia antes de precisar descobrir errando.",
-      "progress": "in_progress",
-      "evaluator_relatorio": "🔴 DEVOLVIDO pelo `evaluator` em 26/08/2026, 1ª rodada, contra `ac9f5eb`. Os 12 criteria executáveis foram RODADOS e passaram (50+42+15 casos em 9 arquivos, não nos 4 que o `meta.convencao_de_tag` lista); `pnpm lint` 7/7, `check-types` 8/8 e `pnpm build` 4/4 verdes; suíte do `apps/web` determinística em duas rodadas completas (1012 passed, idêntico — a D61 se sustenta); e DUAS mutações remedidas pelo próprio evaluator morrem no HEAD (a `M6`, que apaga o bloco de render do aviso em `encontros/page.tsx`, e a `P13`, que faz o manifesto AFIRMAR `certillion`) — ou seja, o A4 e o C1' que os gates deixaram abertos fecharam de fato. ⛔ O QUE BLOQUEIA NÃO É A ENTREGA, É A COBERTURA DOS GATES: (1) `verificar-seguranca:full` tem veredito contra `38b49bc` e o HEAD é `ac9f5eb` — 6 commits e 123 linhas de PRODUÇÃO depois, e o delta contém justamente o conserto dos achados A19 (`credential: undefined` não apagava o token do PSC nem o CPF) e A20 do PRÓPRIO gate, mais um `updateMany` destrutivo novo no callback e a troca de âncora `updatedAt`→`createdAt` num `deleteMany`. O gate escreveu a regra que o condena: *'Aprovação é sobre um commit, nunca sobre um arquivo'* — e rodou a 4ª rodada por um delta MENOR que este. (2) `conserta-design-ruim` e `acessibilidade` têm veredito contra `32d05f7`, nove commits atrás; a UI andou 369 linhas em 10 arquivos desde então, incluindo `components/assinatura/aviso-retorno-do-psc.tsx` (+84), componente que NÃO EXISTIA quando os dois rodaram e que é a superfície que mostra os oito motivos de erro ao médico. Como AC-2.2.5 e AC-2.3.6 são `:manual` e têm esses dois gates como prova ÚNICA, os dois criteria estão provados sobre uma árvore que não é esta. ⚠️ `gates_executados` não registra o commit auditado de cada gate — é o que torna a defasagem invisível; passe a registrar. O reteste é de DELTA, não repetição das 4 rodadas.",
+      "progress": "done",
+      "evaluator_relatorio": "🟢 DONE em 26/08/2026, contra `c35a463`. 2ª rodada do evaluator (a 1ª devolveu em `ac9f5eb` por cobertura de gate defasada — ver abaixo). ⚙️ O QUE EU RODEI: os 12 criteria executáveis, medidos POR ARQUIVO (B424) — 93 casos em 8 arquivos do `apps/web` + 15 em `packages/contracts`. ⚠️ O `meta.convencao_de_tag` listava QUATRO arquivos; são NOVE (corrigido em `ea45416` a partir deste achado) — e isso importava: o AC-2.2.1 fala em CINCO superfícies e o único arquivo listado prova três. Repositório em `c35a463`: `pnpm lint` 7/7 · `check-types` 8/8 · `pnpm build` 4/4, todos exit 0. Suíte do `apps/web` determinística (1012 idêntico em duas rodadas completas na 1ª avaliação — a D61 se sustenta). 🔬 DUAS MUTAÇÕES QUE EU MESMO APLIQUEI E REVERTI: a `M6` (apagar o bloco que renderiza o aviso em `encontros/page.tsx`) MORRE, e a `P13` (fazer o manifesto AFIRMAR `certillion`) MORRE em 2 casos — ou seja, o A4 e o C1' que os gates deixaram abertos fecharam de fato, e o C1' pelo objeto emitido, como prescrito. 🗄️ BANCO: `prisma migrate status` = 59 migrations, up to date (dev `ep-falling-mouse`, NÃO produção). Suíte de banco com `RUN_DB_TESTS=1`: 12/12 contra o Postgres real, incluindo o predicado do saneamento (a pior regressão do sprint) e a âncora `createdAt` do A20. Sonda somente-leitura em `pg_indexes`: o índice `signature_session_uma_ativa_por_medico` existe com a forma exata `UNIQUE (\"tenantId\",\"userId\") WHERE (status = 'ATIVA')` — parcial, como desenhado — e há ZERO pares (tenant,médico) com mais de uma ATIVA. 🚪 POR QUE ACEITEI O DELTA `ea45416..c35a463` SEM 4ª RODADA, tendo devolvido antes pelo mesmo padrão: a régua não é 'está auditado?' (nada está, no instante em que o commit entra) e sim 'o risco exige a varredura especializada do gate, ou eu consigo medir?'. Na 1ª rodada NÃO conseguia — conserto de retenção de credencial pela superfície de auth inteira e um componente de UI inédito exigem a varredura de segurança e a bancada de a11y. Aqui eu consegui: li a migration inteira, sondei o índice vivo, rodei a suíte de banco contra o Postgres e li o patch de UI, que é AUTORIA dos próprios gates com os números medidos nos comentários. Re-auditar o patch do auditor pelo mesmo auditor é quase circular. ⛔ RESÍDUOS QUE VÃO AO DONO, não ao coder (regra das duas rodadas): (1) o índice parcial NÃO tem trava de regressão — o `schema.prisma` não o representa (carrega um ponteiro minucioso, mas comentário não reprova) e o precedente que a própria migration cita, o `EXCLUDE` de `appointment_no_overlap`, TEM teste de banco; a régua de valor: se alguém regenerar o schema o índice some calado e a corrida D1 volta (token do PSC + CPF retidos até 24 h, invisíveis) — mas qualquer teste desses cairia no arquivo que o CI não roda (B425), então o valor marginal hoje é real e limitado, e a decisão anda junto com a B425. (2) `passos_humanos` ainda diz que a resposta ESCRITA do fornecedor sobre quem paga a franquia 'precisa chegar ANTES do sprint 2 fechar', enquanto a D58 registra o DONO substituindo essa confirmação pela dele — a linha precisa ser aposentada ou reafirmada; é conteúdo de produto, não do meu registro. (3) piso de teste-antes não cumprido em feature de risco (auth), sem `D*` que abra mão — `32d05f7` traz código de produção e 4 arquivos de teste no MESMO commit, sem rastro red→green. (4) `testar-sistema:discriminacao` não está no array `gates` embora o overlay de risco o exija (rodou materialmente: campanha de 97 mutações, 73 mortas). (5) `certillion:smoke --ate-upload` não rodou — verifiquei que não há variável `CERTILLION_*` em nenhum `.env` local, então o fallback está provado por dublê e a LISTA de emergência nunca foi conferida contra o `/psc-info` real. (6) laço de foco com Tab nativo, leitor de tela real e `prefers-reduced-motion`: limites do ambiente, nomeados pelos gates. (7) A6 do CHECKLIST-LANCAMENTO: médico com e-CPF, QR em celular real (G4), contagem de assinados em produção. (8) produção NÃO migrada — passo manual, registrado no AGENTS.md.",
       "features": [
         {
           "id": "2.1",
@@ -959,34 +959,34 @@
         },
         {
           "gate": "verificar-seguranca:full",
-          "quando": "25/08/2026, 4 rodadas",
+          "quando": "25/08/2026 (4 rodadas) + DELTA em 26/08/2026",
           "dono": "security-auditor",
-          "resultado": "🟢 APROVADO na 3ª e na 4ª rodada, zero 🔴. A 4ª reconferiu o predicado do saneamento, que eu havia reescrito DEPOIS da aprovação da 3ª.",
-          "evidencia": "docs/gates/icp-certillion-2-verificar-seguranca-full.md (4 seções datadas)",
+          "resultado": "🟢 APROVADO no delta `38b49bc..ea45416`, ZERO 🔴. Os três consertos (A19 `Prisma.DbNull` · A13 encerrar a sessão superada · A20 travas da purga) medidos contra o Postgres, não lidos do relato. Ficam 4 🟡 novos (D1-D4) e 2 🔵 — nenhum explorável por terceiro, nenhum expõe dado de paciente; pela régua do gate 🔴 bloqueia e 🟡 não.",
+          "evidencia": "docs/gates/icp-certillion-2-verificar-seguranca-full.md, seção `DELTA 38b49bc..ea45416` (linha 2393)",
           "achados": "A6-R1 🔴 (mesmo que o B1, achado independentemente) · A4 (vazamento de env e host do Neon ao navegador) · A19 (`credential: undefined` não apaga) · A13, A15, A16, A20 e a âncora da retenção. Restam 🔵: A5, A7, A9, A10, A12, A18, A21, A22.",
           "o_que_ele_deixou_explicito": "O `SameSite` foi finalmente MEDIDO (`lax`, do default do Better Auth 1.6.25) e ele considera que basta sem a viagem real.",
-          "commit_auditado": "38b49bc",
+          "commit_auditado": "DELTA aprovado contra `ea45416` (rodadas anteriores: 32d05f7 · 7523b91 · e54f16d · 38b49bc)",
           "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
         },
         {
           "gate": "conserta-design-ruim",
-          "quando": "25/08/2026",
+          "quando": "25/08/2026 + DELTA em 26/08/2026",
           "dono": "design-review",
-          "resultado": "🟢 passou",
-          "evidencia": "docs/gates/icp-certillion-2-conserta-design-ruim.md",
+          "resultado": "🟢 PASSA no delta, com 1 🔴 CORRIGIDO (a pílula tornava dois documentos indistinguíveis na lista do PACIENTE — título de 215px→99px a 375px) e 2 🔵. Bancada refeita do zero.",
+          "evidencia": "docs/gates/icp-certillion-2-conserta-design-ruim.md, seção do delta",
           "achados": "37px de rolagem horizontal a 375px (PRÉ-EXISTENTE — a fileira é byte-idêntica a `dev`) · badge quebrando em 3 linhas dentro da pílula · alvo de 32px no Reconectar. Corrigidos, uma classe cada.",
-          "commit_auditado": "32d05f7",
+          "commit_auditado": "DELTA aprovado contra `ea45416` (1ª passada: 32d05f7)",
           "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
         },
         {
           "gate": "acessibilidade",
-          "quando": "25/08/2026",
+          "quando": "25/08/2026 + DELTA em 26/08/2026",
           "dono": "design-review",
-          "resultado": "🟢 passou, com uma verificação que este ambiente não faz",
-          "evidencia": "docs/gates/icp-certillion-2-acessibilidade.md",
+          "resultado": "🟢 PASSA no delta, com 1 🟡 CORRIGIDO (o campo do link gerado sem rótulo — violação `label` de impacto crítico no axe) e o 🔵 Achado 3 da 1ª passada REAVALIADO sobre o componente novo e RESOLVIDO.",
+          "evidencia": "docs/gates/icp-certillion-2-acessibilidade.md, seção do delta",
           "achados": "4 textos de apoio sem `aria-describedby` (corrigidos) · axe 0 violações nas 4 regiões.",
-          "nao_verificado": "🙋 O laço de foco do diálogo com Tab NATIVO: nenhum evento de tecla nativo chega à página neste ambiente (medido). É teste manual de 20 segundos.",
-          "commit_auditado": "32d05f7",
+          "nao_verificado": "🙋 SEGUE PENDENTE: o laço do foco no diálogo com `Tab` NATIVO; leitor de tela real; `prefers-reduced-motion`. Limite do ambiente, nomeado pelo gate.",
+          "commit_auditado": "DELTA aprovado contra `ea45416` (1ª passada: 32d05f7)",
           "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
         },
         {
