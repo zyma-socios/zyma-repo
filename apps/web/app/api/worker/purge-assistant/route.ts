@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   ASSISTANT_RETENTION_DAYS,
+  apagarSessoesDeAssinaturaVelhas,
   executarPurga,
   prisma,
   sanitizarSessoesDeAssinatura,
@@ -111,6 +112,7 @@ export async function GET(req: NextRequest) {
   let mensagens = 0;
   let conversasVazias = 0;
   let sessoesSaneadas = 0;
+  let sessoesApagadas = 0;
   let clinicasVisitadas = 0;
   let cutoff: Date | null = null;
 
@@ -140,7 +142,18 @@ export async function GET(req: NextRequest) {
      */
     if (aplicar) {
       sessoesSaneadas += await withTenant(tenantId, (tx) =>
-        sanitizarSessoesDeAssinatura(tx, agora),
+        sanitizarSessoesDeAssinatura(tx, agora, { escopo: "clinica-inteira" }),
+      );
+      /*
+       * E o segundo tempo: a linha já saneada, velha demais para servir à
+       * auditoria, sai de vez (12 meses, decisão do dono em 25/08/2026).
+       *
+       * ⚠️ DEPOIS do saneamento, na mesma passada: o `deleteMany` só alcança
+       * linha SEM segredo, então rodar antes deixaria para o dia seguinte
+       * exatamente a linha que acabou de ser limpa.
+       */
+      sessoesApagadas += await withTenant(tenantId, (tx) =>
+        apagarSessoesDeAssinaturaVelhas(tx, agora),
       );
     }
 
@@ -189,6 +202,7 @@ export async function GET(req: NextRequest) {
     /* Sessões de certificado que tiveram token/verifier apagados nesta
        passada. Sempre 0 em `?ensaio=1` — o saneamento não tem dry-run. */
     sessoesDeAssinaturaSaneadas: sessoesSaneadas,
+    sessoesDeAssinaturaApagadas: sessoesApagadas,
     truncado,
   });
 }

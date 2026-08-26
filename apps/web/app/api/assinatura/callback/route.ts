@@ -90,6 +90,29 @@ export async function GET(req: NextRequest) {
       0,
       Math.round((expiresAt.getTime() - Date.now()) / 1000),
     );
+    /*
+     * 🔴 JANELA QUE JÁ NASCE MORTA NÃO VIRA SESSÃO ATIVA — achado A16.
+     *
+     * O gate mediu o callback marcando `ATIVA` e, três linhas depois, o
+     * saneamento apagando a credencial que ele mesmo tinha acabado de gravar.
+     * O saneamento estava CERTO (credencial de janela vencida não serve para
+     * nada); errado era ativar.
+     *
+     * O efeito para o médico era o pior possível: a tela dizia "conectado",
+     * nenhum erro aparecia, e assinar falhava sem explicação. Recusar aqui
+     * troca isso por uma frase que diz o que houve e o que fazer.
+     *
+     * ⚠️ Não é caso de canto inventado: o `expires_in` é do PSC, e a R6 diz
+     * que quem manda é ele. Um provedor com relógio adiantado, ou um token
+     * emitido no limite, chega aqui.
+     */
+    if (grantedSec === 0) {
+      console.error("[signature] o PSC concedeu janela já vencida:", {
+        provider: session.provider,
+        expiresAt: expiresAt.toISOString(),
+      });
+      return fail("janela_vencida");
+    }
     await withTenant(tenantId, async (tx) => {
       await tx.signatureSession.update({
         where: { id: session.id },
@@ -119,7 +142,10 @@ export async function GET(req: NextRequest) {
        * médico varria as sessões dos colegas — inclusive a de quem estava no
        * app do PSC naquele instante, queimando a autorização dele.
        */
-      await sanitizarSessoesDeAssinatura(tx, new Date(), { userId: auth.user.id });
+      await sanitizarSessoesDeAssinatura(tx, new Date(), {
+        escopo: "medico",
+        userId: auth.user.id,
+      });
       await tx.auditLog.create({
         data: {
           tenantId,

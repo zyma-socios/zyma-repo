@@ -147,7 +147,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
        * Bastava uma clínica com dois médicos conectando na mesma manhã: o
        * primeiro a concluir derrubava o segundo.
        */
-      await sanitizarSessoesDeAssinatura(owner, AGORA);
+      await sanitizarSessoesDeAssinatura(owner, AGORA, { escopo: "clinica-inteira" });
 
       for (const id of [PENDENTE_EM_VOO, EM_VOO_DE_OUTRO]) {
         const linha = await ler(id);
@@ -158,7 +158,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
     });
 
     it("🔴 apaga token e verifier de toda sessão que não serve mais", async () => {
-      await sanitizarSessoesDeAssinatura(owner, AGORA);
+      await sanitizarSessoesDeAssinatura(owner, AGORA, { escopo: "clinica-inteira" });
 
       for (const id of [EXPIRADA, ATIVA_VENCIDA, PENDENTE_ABANDONADA, SEM_JANELA]) {
         const linha = await ler(id);
@@ -179,12 +179,12 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       const vencidaDoOutro = randomUUID();
       await semear(vencidaDoOutro, "EXPIRADA", -60, true, OUTRO_MEDICO);
 
-      await sanitizarSessoesDeAssinatura(owner, AGORA, { userId: USER });
+      await sanitizarSessoesDeAssinatura(owner, AGORA, { escopo: "medico", userId: USER });
       expect((await ler(vencidaDoOutro)).credential).not.toBeNull();
 
       /* A contraprova: SEM `userId` ela é alcançada. Sem isto, "não tocou"
          passaria num código que não toca em nada. */
-      expect(await sanitizarSessoesDeAssinatura(owner, AGORA)).toBeGreaterThan(0);
+      expect(await sanitizarSessoesDeAssinatura(owner, AGORA, { escopo: "clinica-inteira" })).toBeGreaterThan(0);
       expect((await ler(vencidaDoOutro)).credential).toBeNull();
     });
 
@@ -199,6 +199,44 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       expect(linha.status).toBe("ATIVA");
     });
 
+    it("🔴 EXPIRADA com janela no FUTURO é saneada (achado C6)", async () => {
+      /*
+       * ☠️ O DEFEITO DE FORMA da 2ª versão do predicado: ela virou lista
+       * FECHADA de status, e este caso é ALCANÇÁVEL — o `signDocument` marca
+       * `EXPIRADA` no 401 do PSC **sem tocar `expiresAt`**, então a linha
+       * ficava morta por status e viva por relógio.
+       *
+       * Com o predicado por negação ("dá para usar?"), ela é alcançada.
+       */
+      const expiradaComJanelaFutura = randomUUID();
+      await semear(expiradaComJanelaFutura, "EXPIRADA", 120, true);
+
+      await sanitizarSessoesDeAssinatura(owner, AGORA, { escopo: "clinica-inteira" });
+      const linha = await ler(expiradaComJanelaFutura);
+
+      expect(linha.credential).toBeNull();
+      expect(linha.codeVerifier).toBeNull();
+    });
+
+    it("🔴 status DESCONHECIDO com janela aberta também é saneado (achado C6)", async () => {
+      /*
+       * A outra metade: o gate mediu `'REVOGADA'` com janela aberta guardando
+       * token e CPF **para sempre**, porque a lista fechada não a nomeava.
+       *
+       * ⚠️ O ponto não é a `REVOGADA` — é que a lista de status MUDA, e um
+       * predicado que a enumera envelhece em silêncio. Este caso guarda a
+       * FORMA do predicado, não um status específico.
+       */
+      const revogada = randomUUID();
+      await semear(revogada, "REVOGADA", 600, true);
+
+      await sanitizarSessoesDeAssinatura(owner, AGORA, { escopo: "clinica-inteira" });
+      const linha = await ler(revogada);
+
+      expect(linha.credential).toBeNull();
+      expect(linha.codeVerifier).toBeNull();
+    });
+
     it("a linha FICA — saneia, não apaga", async () => {
       /*
        * A escolha deliberada: a linha responde "por que o certificado
@@ -208,14 +246,14 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       const total = await owner.$queryRaw<
         { n: bigint }[]
       >`SELECT count(*) AS n FROM "SignatureSession" WHERE "tenantId" = ${T}`;
-      /* 8 semeadas no beforeAll + 1 criada pelo caso do escopo. */
-      expect(Number(total[0]!.n)).toBe(9);
+      /* 8 do beforeAll + 1 do escopo + 2 dos casos do C6. */
+      expect(Number(total[0]!.n)).toBe(11);
     });
 
     it("é idempotente: a segunda passada casa zero", async () => {
       /* É o que torna o número honesto — "saneei 3" significa que havia 3,
          não que rodou três vezes. */
-      const n = await sanitizarSessoesDeAssinatura(owner, AGORA);
+      const n = await sanitizarSessoesDeAssinatura(owner, AGORA, { escopo: "clinica-inteira" });
       expect(n).toBe(0);
     });
   },

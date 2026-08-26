@@ -205,6 +205,7 @@ export const SIGNATURE_CALLBACK_ERRORS = [
   "state_expirado",
   "code_ausente",
   "verifier_ausente",
+  "janela_vencida",
   "autorizacao_falhou",
 ] as const;
 export type SignatureCallbackError = (typeof SIGNATURE_CALLBACK_ERRORS)[number];
@@ -232,6 +233,8 @@ export const SIGNATURE_CALLBACK_ERROR_MESSAGE: Record<SignatureCallbackError, st
     "O provedor não concluiu a autorização. Se você cancelou na tela dele, é só tentar de novo.",
   verifier_ausente:
     "Não foi possível concluir a conexão deste lado. Tente novamente; se repetir, fale com o suporte da Zyma.",
+  janela_vencida:
+    "Seu provedor devolveu uma sessão que já estava vencida. Tente conectar novamente; se repetir, verifique a data e a hora do seu aparelho.",
   autorizacao_falhou:
     "Seu provedor de certificado recusou a autorização. Confira o acesso na conta dele e tente de novo.",
 };

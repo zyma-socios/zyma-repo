@@ -60,7 +60,11 @@ export {
  * tem RLS e quem chama precisa injetar um `tx` de `withTenant`. Ver o docblock
  * do arquivo — a origem dele é um achado de gate, não uma precaução genérica.
  */
-export { sanitizarSessoesDeAssinatura } from "./sanitizar-sessoes-de-assinatura";
+export {
+  SESSAO_DE_ASSINATURA_RETENCAO_DIAS,
+  apagarSessoesDeAssinaturaVelhas,
+  sanitizarSessoesDeAssinatura,
+} from "./sanitizar-sessoes-de-assinatura";
 
 export {
   recordAdminSupportReply,

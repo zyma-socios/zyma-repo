@@ -239,12 +239,21 @@ describe("quem manda é a duração CONCEDIDA (R6)", () => {
     expect(conectado?.metadata).toMatchObject({ lifetimeSec: PEDIDO_SEC });
   });
 
-  it("PSC que devolve janela já vencida grava 0, nunca negativo @spec:AC-2.1.3", async () => {
-    /* Um negativo aqui seria formatado como tempo restante pela interface. */
+  it("🔴 PSC que devolve janela já vencida NÃO ativa a sessão @spec:AC-2.1.3", async () => {
+    /*
+     * ☠️ Achado A16 do reteste de segurança, e a primeira correção que escrevi
+     * para ele estava ERRADA: eu tentei proteger a credencial recém-gravada do
+     * saneamento. O saneamento estava certo — credencial de janela vencida não
+     * serve para nada. Errado era ATIVAR.
+     *
+     * O efeito para o médico era o pior tipo de silêncio: a tela dizia
+     * "conectado", nenhum erro aparecia, e assinar falhava sem explicação.
+     */
     const { linha } = montarBancada({ concedidoSec: -600 });
-    await chamarCallback("state=st_abc&code=cod_1");
+    const r = await chamarCallback("state=st_abc&code=cod_1");
 
-    expect(linha.grantedSec).toBe(0);
+    expect(r.motivo).toBe("janela_vencida");
+    expect(linha.status).toBe("PENDENTE");
   });
 });
 

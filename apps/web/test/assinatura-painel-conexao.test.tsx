@@ -108,11 +108,20 @@ describe("os motivos de falha do callback viram texto", () => {
     }
   });
 
-  it("são SETE, e `code_ausente` é um deles @spec:AC-2.2.2", async () => {
-    /* A contagem explícita, porque foi ela que estava errada na SPEC. */
-    expect(SIGNATURE_CALLBACK_ERRORS).toHaveLength(7);
+  it("são OITO, e `code_ausente` é um deles @spec:AC-2.2.2", async () => {
+    /*
+     * A contagem explícita, porque foi ela que estava errada na SPEC (que
+     * dizia 5, depois 6). Chegou a 7 com o `verifier_ausente` da 2.1 e a 8
+     * com o `janela_vencida` do achado A16.
+     *
+     * ⚠️ Este número vai mudar de novo, e tudo bem: o caso acima confere os
+     * motivos contra o ARQUIVO DA ROTA nos dois sentidos, então é ele que
+     * pega motivo novo sem texto. Este aqui só documenta a contagem viva.
+     */
+    expect(SIGNATURE_CALLBACK_ERRORS).toHaveLength(8);
     expect(SIGNATURE_CALLBACK_ERRORS).toContain("code_ausente");
     expect(SIGNATURE_CALLBACK_ERRORS).toContain("verifier_ausente");
+    expect(SIGNATURE_CALLBACK_ERRORS).toContain("janela_vencida");
   });
 
   it("nenhum texto vaza jargão de protocolo @spec:AC-2.2.2", async () => {
@@ -573,7 +582,7 @@ describe("sessão que morre no meio da lista de documentos", () => {
    * caminho de reconectar na tela, e ao lado dele o produto dizendo que não é
    * preciso. O gate mediu `router.refresh(): 0×`.
    */
-  async function montarComFalha(erro: string) {
+  async function montarComFalha(erro: string, code?: string) {
     const refreshes: number[] = [];
     vi.doMock("next/navigation", () => ({
       useRouter: () => ({
@@ -586,7 +595,7 @@ describe("sessão que morre no meio da lista de documentos", () => {
     }));
     vi.doMock("@/lib/actions/signature", () => ({
       startSignatureAuth: vi.fn(),
-      signDocument: async () => ({ ok: false, error: erro }),
+      signDocument: async () => ({ ok: false, error: erro, ...(code ? { code } : {}) }),
       signProntuario: vi.fn(),
     }));
     vi.doMock("@/lib/actions/profile", () => ({ updateMyCrm: vi.fn() }));
@@ -615,8 +624,15 @@ describe("sessão que morre no meio da lista de documentos", () => {
   }
 
   it("🔴 sessão expirada RECARREGA o painel — ele não pode seguir dizendo 'Conectado até' @spec:AC-2.2.4", async () => {
+    /*
+     * ⚠️ O caso passa o CÓDIGO, não só a frase — é o achado C1. O painel
+     * decidia por regex e errava justamente a frase do caminho literal da
+     * SPEC ("Conecte seu certificado digital antes de assinar."), que NÃO
+     * casava com `conecte o certificado`.
+     */
     const refreshes = await montarComFalha(
-      "A sessão do certificado expirou. Conecte o certificado novamente.",
+      "Conecte seu certificado digital antes de assinar.",
+      "sessao_morta",
     );
     await waitFor(() => expect(refreshes.length).toBeGreaterThan(0));
   });

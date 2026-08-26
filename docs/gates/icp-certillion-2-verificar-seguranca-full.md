@@ -1153,3 +1153,705 @@ de contaminação, e foi isso que permitiu descobrir que a falha **alterna** —
 
 Os arquivos temporários que usei como PoC (dois em `packages/db/test/`, dois em
 `apps/web/test/`) foram **removidos**, e a árvore reconferida ao fim.
+
+---
+
+# RETESTE — 3ª rodada (25/08/2026)
+
+- **Commit auditado**: `e54f16d` (a 1ª rodada valeu contra `32d05f7`, a 2ª contra
+  `7523b91`).
+- **`git status` no início e no fim**: limpo, nas duas pontas. Desta vez a outra
+  sessão de gate rodou **isolada em `git worktree`**
+  (`.claude/worktrees/gate-feat-s2-r3`, detached em `e54f16d`) — a regra do
+  `AGENTS.md` que a 1ª rodada pediu foi aplicada, e o custo que ela cobrava
+  desapareceu. Registro como acerto de processo.
+- **Método**: reteste por **execução**. Onde eu estava errado nas rodadas
+  anteriores, corrijo aqui e digo onde. As rodadas 1 e 2 **não são reescritas**.
+- **Escopo**: reteste dos abertos (A1, A2, A6-R1, A6-R3, A11 e os 🔵) + varredura
+  do que mudou entre `7523b91` e `e54f16d`. Não é uma passada nova pelas 10
+  áreas: elas foram cobertas nas rodadas 1 e 2, e o que mudou aqui toca
+  autorização/sessão (4), LGPD (10) e — pela primeira vez — **exportação de dado
+  clínico** (10).
+
+## Veredito da 3ª rodada
+
+> **🟢 APROVADO para fechamento.** **Zero 🔴.** Os dois bloqueadores da 2ª
+> rodada — **A1** e **A6-R1** — estão fechados, e os dois foram fechados
+> *medindo*, não afirmando.
+
+Ficam **2 🟡 que exigem decisão do dono** (A13 e A14, ambos novos e nenhum
+explorável) e um backlog 🔵 que cresceu de 5 para 9. Nenhum deles bloqueia:
+pela minha própria régua, 🔴 bloqueia e 🟡 não — reprovar uma terceira vez em
+🟡 seria mover a trave.
+
+**Resumo executivo para o dono (5 linhas, em linguagem de negócio):**
+
+1. O defeito que derrubava a conexão de um médico quando o colega conectava na
+   mesma manhã **acabou**. Reproduzi o cenário exato contra o banco: o médico
+   que está no aplicativo do certificado agora não é mais tocado por ninguém.
+2. A suíte de testes **parou de mentir**: quatro execuções seguidas, todas
+   verdes, 999 casos. O alarme voltou a tocar quando deve.
+3. **Ponto para você decidir**: quando o médico reconecta o certificado, a
+   conexão anterior **continua guardada com o token e o CPF dele** até a hora
+   em que ela venceria sozinha (pode ser até 24 h). Não vazou nada — mas se
+   alguém reconecta *porque* desconfiou do certificado, a cópia velha segue lá.
+4. **Segundo ponto para você**: o pacote de portabilidade do paciente ganhou um
+   campo novo ("esta assinatura é de teste") que é a coisa certa a informar —
+   só que o contrato publicado do pacote não foi atualizado junto, e o
+   consumidor automático previsto para o Épico 27 não consegue enxergá-lo.
+5. O resto são endurecimentos sem pressa, nenhum explorável hoje.
+
+## Estado de cada achado
+
+| # | 2ª rodada | Agora | Uma linha |
+|---|---|---|---|
+| A1 | 🔴 bloqueador | 🟢 **fechado** | 4 execuções, 4 verdes, 999 passed — mas ver a ressalva medida abaixo |
+| A2 | 🔵 mitigado | 🟢 **fechado** | apagar o `Promise.race` **reprova** — trava executável, medida |
+| A3 | 🟢 | 🟢 | sem mudança |
+| A4 | 🟢 | 🟢 | sem mudança |
+| A5 | 🔵 | 🔵 | sem mudança |
+| A6-R1 | 🔴 bloqueador | 🟢 **fechado** | provado contra o banco: o colega EM VOO fica intacto |
+| A6-R2 (=A12) | 🔵 | 🔵 **aberto, inalterado** | a faxina continua dentro da `$transaction` da credencial, sem `.catch` |
+| A6-R3 | 🔵 | 🟢 **fechado** · 🔵 resto | fecha a retenção legada; a guarda de `createdAt` que propus foi retirada |
+| A7 | 🔵 | 🔵 | sem mudança |
+| A8 | 🔵 | 🔵 **agora alcançável** | `pscOptionLabel(provider)` renderiza o código do banco verbatim |
+| A9 | 🔵 | 🔵 | sem mudança |
+| A10 | 🔵 | 🔵 | lockfile intocado (`git diff dev...HEAD` vazio) |
+| A11 | 🟡 | 🟢 **fechado** | distingue erro nosso de terceiro, e **não** vaza corpo de provedor |
+| — | — | 🟡 **A13 novo** | reconectar **não** saneia a sessão anterior cuja janela ainda está aberta |
+| — | — | 🟡 **A14 novo** | `registro.json` ganhou campo que o contrato não declara |
+| — | — | 🔵 **A15 novo** | `userId` falsy degrada o escopo para a clínica inteira (falha ABERTA) |
+| — | — | 🔵 **A16 novo** | o callback saneia a linha que ele mesmo acabou de gravar |
+| — | — | 🔵 **A17 novo** | o `router.refresh()` do B4 é decidido por prosa, e erra 2 de 3 |
+| — | — | 🔵 **A18 novo** | o `state` sobrevive ao saneamento para sempre no fluxo abandonado |
+
+---
+
+## 🟢 A6-R1 — fechado, e as duas metades foram medidas
+
+**PoC própria, contra o banco de DEV**, escrita do zero e não derivada da
+fixture do coder (o ponto do A6-R1 era justamente que a fixture concordava com
+o defeito). Dois médicos na mesma clínica, sete formas de linha:
+
+```
+[1] callback do Dr. A (escopo userId=DR_A) -> saneadas: 1
+    B_EM_VOO           status=PENDENTE  verifier="vrf-B_EM_VOO"   state=...  cred=PRESENTE
+    A_EM_VOO           status=PENDENTE  verifier="vrf-A_EM_VOO"   state=...  cred=PRESENTE
+    A_NOVA_ATIVA       status=ATIVA     verifier="vrf-A_NOVA..."  state=...  cred=PRESENTE
+    A_VELHA_EXPIRADA   status=EXPIRADA  verifier=null             state=...  cred=null
+    B_VELHA_EXPIRADA   status=EXPIRADA  verifier="vrf-B_VELHA..."            cred=PRESENTE
+```
+
+Uma linha saneada, e é exatamente a que devia: a `EXPIRADA` **do próprio Dr. A**.
+A sessão em voo do colega ficou intacta nas três colunas, e a `EXPIRADA` do
+colega **também** — o escopo por `userId` segura as duas.
+
+Respondendo às quatro perguntas do coder, na ordem:
+
+**(a) Deixa passar sessão que deveria sanear?** Duas formas, medidas:
+
+```
+[2] saneadas nesta passada: 0
+    STATUS_DESCONHECIDO      cred=PRESENTE (token+CPF)   (status='REVOGADA', janela aberta)
+    ATIVA_SUPERADA_24H       cred=PRESENTE (token+CPF)   (ATIVA, janela de 24 h, superada)
+    ATIVA_RECEM_CONECTADA    cred=PRESENTE (token+CPF)   ← correto, é a sessão viva
+```
+
+- `ATIVA_SUPERADA_24H` é o **A13**, achado novo e 🟡 — ver abaixo.
+- `STATUS_DESCONHECIDO` é latente: `status` é `String` sem enum no banco, e o
+  predicado antigo (`!= 'ATIVA'`) cobria qualquer quarto valor. O novo cobre só
+  `'EXPIRADA'`. Hoje existem três status e nenhum quarto; no dia em que
+  aparecer um (`REVOGADA`, `SUBSTITUIDA`), ele nasce **invisível** para a
+  faxina. É estreitamento consciente de cobertura e vale uma linha de
+  comentário, não um achado.
+
+**(b) Alcança alguma que não deveria?** Uma, e é o **A16** (🔵): a linha que o
+próprio callback acabou de gravar, quando o PSC concede janela já vencida.
+
+**(c) A `PENDENTE` abandonada de 15 min ainda é limpa pelo cron do dia
+seguinte?** **Sim**, medido:
+
+```
+[4] agora                        -> verifier="vrf-PENDENTE_ABANDONADA"
+    cron de amanhã (tenant-wide) -> saneadas: 5; verifier=null
+                                    state="st-PENDENTE_ABANDONADA"  status=PENDENTE
+```
+
+O relógio cobre o abandono, como o comentário promete. ✅ E aqui aparece o
+**A18**: o `state` sobrevive.
+
+**(d) `expiresAt = null` fecha o A6-R3 sem abrir nada?** Fecha o A6-R3 — e abre
+uma fresta que eu tinha proposto fechar e que foi retirada:
+
+```
+[5] SEM_JANELA_LEGADA        cred=APAGADA   ← o A6-R3, fechado
+    SEM_JANELA_CRIADA_AGORA  cred=APAGADA   ← criada NESTE instante, saneada na hora
+```
+
+A minha proposta da 2ª rodada trazia `{ expiresAt: null, createdAt: { lt: agora
+- 1h } }`; o que entrou foi `{ expiresAt: null }` puro. **Hoje é inalcançável** e
+conferi o porquê no código, não por crença: `startSignatureAuth` é o **único**
+`signatureSession.create` de toda a base (grep em `apps/`, `packages/`,
+`scripts/`) e ele sempre grava `expiresAt` (`signature.ts:305`, janela de 15
+min). Fica registrado como 🔵 latente, e a razão de eu insistir é específica: a
+forma de falha dessa fresta — linha viva varrida na hora — é **letra por letra o
+A6-R1**, que acabou de custar uma rodada inteira.
+
+**Idempotência e a forma `'null'::jsonb`**: reconfirmadas.
+`1ª passada: 1 | 2ª passada: 0`.
+
+**A suíte de banco do coder**: `6 passed`, incluindo os dois casos que faltavam.
+
+⚠️ Um resto 🔵 na bancada dele: a asserção de **contagem** (`expect(n).toBe(3)`)
+saiu na reescrita, e é ela que sustentava a frase do docblock *"saneei 4
+significa que havia 4, não que rodou 4 vezes"*. Hoje o `count` devolvido não é
+afirmado por caso nenhum, e o caso "apaga token e verifier" roda **depois** de
+outro que já executou o saneamento — passa sobre linhas que o caso anterior
+saneou. Não invalida a cobertura do predicado; enfraquece a do número.
+
+## 🟢 A1 — fechado, com uma ressalva medida sobre o número 30
+
+**Quatro execuções da suíte inteira no mesmo commit, máquina descarregada:**
+
+```
+RUN 1  EXIT 0 · 97 files passed | 8 skipped · 999 passed | 64 skipped · 68,5 s
+RUN 2  EXIT 0 · 97 files passed | 8 skipped · 999 passed | 64 skipped · 63,7 s
+RUN 3  EXIT 0 · 97 files passed | 8 skipped · 999 passed | 64 skipped · 67,4 s
+RUN 4  EXIT 0  (reporter json, para medir por caso)
+```
+
+O alternar de **6, 13 e 0 falhas** da 2ª rodada acabou. O determinismo que
+faltava para qualquer gate certificar qualquer critério deste sprint **existe
+agora**. A1 fecha.
+
+⚠️ Uma divergência de número, para a próxima sessão não herdar a minha: o dono
+mediu **988/988/988** e eu meço **999 passed | 64 skipped (1063)**. Não sei
+explicar os 11 de diferença sem repetir a medição dele; registro em vez de
+escolher um dos dois em silêncio.
+
+**"30 s é o número certo, ou esconde teste lento de verdade?" — as duas coisas,
+e medi cada metade.**
+
+*O que 30 s comprou (por caso, execução com reporter json):*
+
+```
+casos: 999 · acima de 1000 ms: 30 · acima de 3000 ms: 10 · acima de 5000 ms: 7
+
+ 20509 ms  assinatura-travas-de-servidor.test.ts  :: 🔴 mock ⇒ modoTeste true
+ 20504 ms  assinatura-start-auth-pkce.test.ts     :: 🔴 o desafio é o SHA-256 do verifier
+ 18489 ms  assinatura-share-sem-validade.test.ts  :: 🔴 documento de mock no escopo
+ 18167 ms  assinatura-mensagem-sem-saldo.test.ts  :: 🔴 sem crédito pela action
+ 11257 ms  assinatura-escolha-do-adapter.test.ts  :: 🔴 NODE_ENV=production sem adapter
+  9535 ms  tools-estaticos.test.ts
+  5349 ms  scribe-worker-retry.test.ts
+```
+
+*E a variância do mesmo par de casos, isolado, duas execuções seguidas:*
+
+```
+execução 1 | maior: 4119 ms | acima de 5 s: 0
+execução 2 | maior: 9724 ms | acima de 5 s: 2   ← 2,4× de uma execução para a outra
+```
+
+**O que isso decide, e é uma ressalva, não uma reprovação:**
+
+1. ✅ O teto **resolve o sintoma**. 4/4 verdes é o dado que importa e ele é
+   inequívoco.
+2. ⚠️ **O número 30 não vem de um limite, vem de uma amostra.** O pior caso que
+   observei é **20,5 s** — margem de **1,46×** — sobre uma grandeza que eu medi
+   variando **4,1 → 20,5 s (5×)** conforme a contenção. Isso é um teto maior
+   sobre a mesma distribuição sem freio, não um teto derivado dela. Numa
+   máquina de CI mais lenta, ou com um segundo gate rodando ao lado, os 20,5 s
+   passam de 30 sem nada ter mudado no código.
+3. ⛔ **E ele esconde teste lento, sim** — e o próprio arquivo diz que não
+   deveria: *"Isto NÃO é licença para teste lento… caso que demora 30 s de
+   verdade é caso mal escrito"*. Sete casos hoje passam do teto ANTIGO, dois
+   deles por 4×, e **nada reporta isso**. Não há `slowTestThreshold`, não há
+   asserção de CI. É a regra escrita sem guarda executável — a família que este
+   sprint já visitou no A2, no B4 e no B6.
+4. A causa mecânica é conhecida e é **carga repetida**, não execução: esses
+   arquivos fazem `vi.resetModules()` + `await import()` **por caso**, então
+   cada caso repaga o grafo de 7735 ms. Consequência prática: **quanto mais
+   casos o time acrescentar a esses arquivos, mais perto do teto eles chegam** —
+   e o próximo estouro vai parecer aleatório de novo.
+
+**Endurecimento sugerido** (🔵, não bloqueia): aquecer o grafo uma vez por
+arquivo em `beforeAll` e ligar `slowTestThreshold`, para o teto de 30 s ser rede
+de segurança em vez de orçamento de rotina.
+
+ℹ️ O `hookTimeout: 30_000` entrou junto e não foi citado no pedido. É coerente
+(os `beforeAll` pagam o mesmo grafo) e não afrouxa nada que o `testTimeout` já
+não tenha afrouxado.
+
+## 🟢 A2 — fechado, e a trava é executável (mutação medida)
+
+**Mutação aplicada e revertida** em `apps/web/lib/signature.ts` — troquei o
+`Promise.race` por `await port.listarPscs()` direto:
+
+```
+× o fornecedor LENTO não pendura a página > 🔴 `/psc-info` que nunca responde
+  cai na emergência dentro do prazo @spec:AC-2.2.4        30062 ms
+Tests  1 failed | 14 passed (15)
+```
+
+**Apagar o deadline agora REPROVA.** O resto que eu apontei na 2ª rodada —
+*"nada testa o prazo; apagar o `Promise.race` deixa a suíte inteira verde"* —
+está pago. Fecha.
+
+⚠️ Duas observações que não mudam o veredito: a trava reprova por **timeout**
+(30062 ms) e não por asserção, então a mensagem de falha diz "o caso estourou o
+tempo", não "o deadline sumiu" — quem ler o vermelho daqui a seis meses vai
+suspeitar do A1 antes de suspeitar do produto. E ela custa 30 s de CI para
+reprovar. Ambos 🔵, ambos resolvidos por um `expect` sobre o relógio em vez de
+depender do teto do runner.
+
+⚠️ Continua valendo o resto da 2ª rodada: `Promise.race` solta o **nosso**
+await, não a requisição. Sem `AbortSignal`, a conexão com o PSC segue aberta. A
+página está protegida; a instância serverless não.
+
+## 🟢 A11 — fechado, e o corpo de provedor NÃO vaza
+
+Conferido nos dois ramos:
+
+- **Erro NOSSO** (`ehConfiguracao`, casado por
+  `error.message.includes("CERTILLION_CLIENT_ID")`): loga a mensagem completa.
+  É texto do nosso `throw` em `buildSignature` (`signature.ts:36-38`) e não
+  carrega segredo — cita os NOMES das envs, nunca os valores.
+- **Erro de TERCEIRO**: cai no `else` e sai reduzido a `error.name`. **Nenhum
+  caminho leva corpo de provedor ao log.** Percorri os que existem:
+  - `throwFromStatus` monta `` `${fallbackMessage} (HTTP ${status}, código
+    ${code})` `` — mensagem nossa e `code` numérico (a 1ª rodada já conferiu, e
+    continua valendo);
+  - `res.clone().json()` em `listarPscs` (`certillion-signature.ts:231`) é
+    **desprotegido**: uma resposta não-JSON (página de WAF, 502 de CDN, corpo
+    vazio) lança `SyntaxError` cuja mensagem, no Node, **cita um trecho do
+    corpo**. Esse erro cai no `else` e sai como `"SyntaxError"`. ✅ O envelope
+    segurou justamente o caso que eu fui procurar para quebrá-lo;
+  - `fetch failed` sai como `"TypeError"`; o endereço mora no `cause`, que não
+    é lido.
+
+Para o discriminador virar porta, o fornecedor teria de emitir a string
+`CERTILLION_CLIENT_ID` no corpo dele — e o **nome** da env nunca viaja até lá
+(só o valor do `client_id`, e no corpo do POST). Não é caminho.
+
+✅ E existe guarda: o caso novo afirma `/SEM credencial/i` **e**
+`/CERTILLION_CLIENT_ID/`, então mexer no texto do `throw` sem ajustar o
+discriminador reprova. A regra e a trava estão do mesmo lado desta vez.
+
+🔵 Resto de estilo, sem ação pedida: discriminar por **substring de mensagem** é
+mais frágil do que discriminar por **tipo**. Uma `ConfiguracaoAusenteError` no
+`buildSignature` tornaria o ramo estrutural em vez de textual.
+
+---
+
+## 🟡 A13 (NOVO) — reconectar NÃO saneia a sessão anterior enquanto a janela dela estiver aberta
+
+**Onde**: `packages/db/src/sanitizar-sessoes-de-assinatura.ts:95-106` (o
+predicado) · `apps/web/app/api/assinatura/callback/route.ts:110-114` (o
+comentário que promete o contrário) · `apps/web/lib/actions/signature.ts:297`
+(o `deleteMany` que só alcança `PENDENTE`).
+
+**Começo pela minha própria correção**: na 2ª rodada eu escrevi *"A6 retenção
+fechada"*. **Estava errado**, e a PoC desta rodada mostra onde:
+
+```
+[2] saneadas nesta passada: 0
+    ATIVA_SUPERADA_24H   cred=PRESENTE (token+CPF)   verifier="vrf-..."
+```
+
+Uma sessão `ATIVA` com janela ainda aberta não casa nenhum dos três ramos —
+nem antes (`status != 'ATIVA'`) nem agora. Não é regressão deste commit; é um
+buraco que **os dois predicados sempre tiveram** e que eu declarei fechado sem
+medir.
+
+**A cadeia, lida no código:**
+
+1. `startSignatureAuth` apaga só as `PENDENTE`
+   (`deleteMany({ userId, status: "PENDENTE" })`, `signature.ts:297-299`). A
+   `ATIVA` anterior **fica**.
+2. O callback grava a nova como `ATIVA` e chama a faxina — que, escopada ao
+   médico, **não alcança** a velha porque a janela dela está no futuro.
+3. `EXPIRADA` só é escrito em dois lugares (`signature.ts:436` e `:617`), e os
+   dois só rodam quando o médico **tenta assinar** e a sessão já morreu. Quem
+   reconectou e não tentou assinar com a velha nunca dispara isso.
+4. Resultado: linhas `ATIVA` **acumulam** por médico, cada uma guardando
+   `credential` = **access token do PSC + CPF** (`SignatureCredentialSchema`),
+   até a janela própria de cada uma vencer — que o docblock da coluna
+   `grantedSec` descreve como podendo chegar a **24 h** no RemoteID.
+
+**O comentário do callback afirma o contrário, com todas as letras**
+(`route.ts:113-114`):
+
+> *"Reconectar é exatamente o momento em que a sessão velha deixa de ter
+> qualquer uso: o token dela está morto e o CPF já está na nova."*
+
+O token dela **não** está morto: ele é válido no PSC pelo tempo que o PSC
+concedeu, e a nossa linha o guarda até lá. É a família *"o comentário promete o
+que o código não faz"*, na mesma função onde o A6-R2 já registrou uma
+justificativa que não se sustentava.
+
+**Como eu exploraria em uma frase**: eu não exploro — mas o médico que
+reconecta **porque desconfiou do certificado** (ou porque trocou de PSC) tem
+todo o direito de acreditar que a credencial antiga saiu do nosso banco, e ela
+não saiu; ela fica lá, utilizável, pelo resto da janela.
+
+**Severidade 🟡 e não 🔴**, e digo por quê para não inflar: nada vazou, o RLS
+está de pé, o token expira sozinho na ponta do PSC, e o CPF já está na linha
+nova de qualquer forma. O que existe é uma cópia a mais de uma credencial viva,
+com prazo herdado do fornecedor em vez de decidido por nós — e uma promessa
+escrita no código que não corresponde.
+
+**Correção proposta** (não aplicada) — quem reconecta encerra o anterior, no
+mesmo `withTenant` que grava o novo:
+
+```ts
+/* Antes de gravar a nova credencial: reconectar ENCERRA o que veio antes.
+   Sem isto, a faxina não alcança a sessão velha enquanto a janela dela
+   estiver aberta — e ela guarda access token + CPF. */
+await tx.signatureSession.updateMany({
+  where: { userId: auth.user.id, status: "ATIVA", id: { not: session.id } },
+  data: { status: "EXPIRADA" },
+});
+```
+
+Com isso a faxina que roda logo abaixo (`route.ts:122`) passa a alcançá-las
+pelo ramo `{ status: "EXPIRADA" }`, e o comentário volta a ser verdade.
+
+⚠️ **O caso que falta no teste de banco**, com as mesmas expressões da guarda:
+uma `ATIVA` de janela aberta do MESMO médico **é** saneada quando ele reconecta,
+e a recém-gravada **não** é. Sem o segundo, "saneia a velha" passaria num código
+que saneia tudo.
+
+🙋 **O prazo continua sendo decisão sua** (a mesma da 2ª rodada, A6): se a
+resposta for "a cópia velha pode ficar até vencer", isto vira `D*` com data e
+dono, e eu tiro o 🟡. Não aceito o risco em seu nome.
+
+---
+
+## 🟡 A14 (NOVO) — o `registro.json` ganhou um campo que o contrato não declara
+
+**Onde**: `apps/web/lib/clinical-export.ts:274` (o campo novo) ·
+`packages/contracts/src/clinical-export.ts:93-102` (`ExportedDocumentSchema`,
+**sem** o campo) · `:33` (`CLINICAL_EXPORT_SCHEMA_VERSION`, inalterada) ·
+`packages/core/src/fhir/bundle.ts:138` (o consumidor que o comentário nomeia).
+
+**Primeiro, o que o gate perguntou, e as duas respostas são boas:**
+
+- **O campo vaza algo?** **Não.** `signatureAdapter` é `"certillion" | "mock" |
+  null` — sem PII, sem segredo, sem identificador interno. E incluí-lo é a
+  coisa **certa**: um manifesto de portabilidade que escreve
+  `signatureStatus: "ASSINADO"` sobre uma assinatura de teste é dado errado, e
+  o paciente que recebe o pacote é quem menos tem como descobrir isso. Concordo
+  com o B3 e com a aprovação do dono.
+- **Quebra consumidor existente?** Nenhum **hoje**, e conferi:
+  `ClinicalExportSchema` **nunca é chamado** — grep em todo o repositório
+  devolve só a definição (`:161`) e o `z.infer` (`:185`). Nada faz `.parse()`
+  no manifesto, então o campo sobrevive até o arquivo.
+
+**O achado é o descasamento, e ele tem três dentes:**
+
+1. **O tipo não enxerga o campo.** `ClinicalExport = z.infer<typeof
+   ClinicalExportSchema>`, e `ExportedDocumentSchema` não o declara. Logo
+   `toFhirBundle(registro: ClinicalExport)` — **exatamente o consumidor que o
+   comentário novo invoca como justificativa** (*"este mesmo caminho vira FHIR
+   no Épico 27, onde um consumidor automático tentaria resolver a assinatura de
+   verdade"*) — **não consegue ler o campo** sem repetir o cast. O benefício
+   declarado da mudança não é entregue por ela.
+2. **O contrato publicado passou a discordar do arquivo.** `schemaVersion`
+   continua `zyma-clinical-export/1` e o arquivo agora tem uma chave a mais.
+   Consumidor leniente: tudo bem. Consumidor estrito
+   (`additionalProperties: false`, `z.strict()`): quebra. E qualquer pipeline
+   que **passe pelo nosso próprio schema** perde o campo em silêncio — o
+   `.strip()` do Zod é o padrão.
+3. **O cast é a razão de nada ter avisado.** `(d as { signatureAdapter?: string
+   | null })` desliga o compilador no ponto exato onde ele teria dito "esse
+   campo não existe no `ClinicalExport`". Hoje o valor **existe em runtime** —
+   conferi: `tx.document.findMany({ where: { patientId }, orderBy })`
+   (`clinical-export.ts:52-55`) **não tem `select`**, então a linha inteira vem
+   e a coluna está lá. É por sorte de forma da query, não por garantia.
+
+⛔ **E esta é a SEGUNDA rodada seguida com o mesmo cast.** Na 2ª eu registrei
+`(d as { signatureAdapter?: string | null })` em `share.ts:302` como "um cheiro,
+não um achado". Agora ele reapareceu num caminho de **exportação de dado
+clínico**. Pela regra de recorrência, para de ser cheiro e vira sistema.
+
+**Correção proposta** (não aplicada), nesta ordem:
+
+```ts
+// 1. packages/contracts/src/clinical-export.ts — o contrato primeiro.
+export const ExportedDocumentSchema = z.object({
+  /* … os campos atuais … */
+  /** Adapter que produziu a assinatura. `null` = documento anterior à
+      migration do sprint 2, e lê-se "não sabemos" — nunca "certillion". */
+  signatureAdapter: z.enum(["certillion", "mock"]).nullable(),
+  file: z.string().nullable(),
+});
+```
+
+```ts
+// 2. apps/web/lib/clinical-export.ts — sem cast, com o compilador ligado.
+signatureAdapter: d.signatureAdapter ?? null,
+```
+
+E **decidir o `schemaVersion`** — é a parte que é sua: campo acrescentado a um
+manifesto versionado ou (a) sobe para `zyma-clinical-export/2`, ou (b) fica em
+`/1` com a regra "campos podem ser acrescentados, nunca removidos nem
+retipados" escrita no contrato. As duas são defensáveis; nenhuma pode ficar
+implícita, porque o consumidor do Épico 27 vai ler isso como promessa.
+
+⚠️ **O caso que falta**, com as mesmas expressões da guarda: um documento
+assinado pelo mock produz `signatureAdapter: "mock"` no `registro.json`, e um
+documento anterior à migration produz `null`. Hoje **nenhum caso** cobre o
+campo no manifesto — apagar a linha inteira deixa a suíte verde.
+
+**Recorrência vira guarda** (🔵, para o rollup): um `no-restricted-syntax` do
+ESLint contra `as { … }` aplicado a linha de Prisma, ou simplesmente regenerar o
+client e proibir o cast em revisão. Dois casos em duas rodadas é padrão, não
+coincidência.
+
+---
+
+## Os quatro 🔵 novos
+
+### 🔵 A15 — `sanitizarSessoesDeAssinatura` falha ABERTA num `userId` falsy
+
+**Onde**: `packages/db/src/sanitizar-sessoes-de-assinatura.ts:77` —
+`...(opcoes.userId ? { userId: opcoes.userId } : {})`.
+
+**Medido:**
+
+```
+[7] saneadas com userId="": 1; a sessão do colega: ALCANÇADA
+```
+
+Um `userId` vazio some com o filtro e a chamada vira **tenant-wide** — a
+varredura da clínica inteira, que é precisamente o A6-R1. Hoje **inalcançável**
+(`auth.user.id` é cuid do Better Auth, nunca `""`), e por isso é 🔵.
+
+O que me incomoda é a **direção da falha**: o escopo mais largo é o *default*
+silencioso, e o mais estreito depende de um valor ser verdadeiro. Num helper
+cuja última regressão foi exatamente "varreu mais gente do que devia", a falha
+devia ser fechada.
+
+**Correção proposta** (não aplicada) — o escopo vira declaração, não inferência:
+
+```ts
+opcoes: { escopo: "clinica" } | { escopo: "medico"; userId: string },
+```
+
+Assim o cron **declara** que quer a clínica inteira e o callback **não pode**
+esquecer o `userId` — o compilador cobra. Enquanto isso não valer a pena, um
+`if (opcoes.userId === "") throw` já tira a degradação silenciosa.
+
+### 🔵 A16 — o callback saneia a linha que ele mesmo acabou de gravar
+
+**Onde**: `apps/web/app/api/assinatura/callback/route.ts:89-92` e `:122`.
+
+**Medido:**
+
+```
+[3] (PSC que concede janela já vencida)
+    saneadas: 2 -> a credencial recém-gravada: APAGADA na mesma transação
+```
+
+`route.ts:89` **antecipa** a entrada (*"um PSC que devolva janela já vencida
+grava 0, não um negativo"*), mas não a consequência: com `expiresAt` no
+passado, a faxina de `:122` casa `{ expiresAt: { lt: agora } }` sobre a própria
+linha e apaga a credencial recém-escrita — dentro da mesma transação. O médico
+é redirecionado para `?assinatura=conectada` sobre uma sessão sem credencial.
+
+**Por que 🔵 e não mais**: o resultado é *seguro* (a linha seria inútil de
+qualquer forma — `getSignatureState` exige `expiresAt > agora`), e a única
+vítima é o diagnóstico: a tela diz "conectada" e o médico descobre no primeiro
+clique em assinar. Registro porque o `count` devolvido também passa a mentir, e
+porque o comentário que trata desse input não menciona o efeito.
+
+### 🔵 A17 — o `router.refresh()` do B4 é decidido por prosa, e erra 2 de 3
+
+**Onde**: `apps/web/components/scribe/signature-panel.tsx:159` —
+`/sess[ãa]o do certificado expirou|conecte o certificado/i.test(erro)`.
+
+**Medido, contra as frases reais de `friendlySignatureError`:**
+
+```
+REFRESH   <- A sessão do certificado expirou. Conecte o certificado novamente.
+sem nada  <- Conecte seu certificado digital antes de assinar.
+sem nada  <- Reconecte seu certificado digital para assinar.
+sem nada  <- A assinatura foi negada no aplicativo do certificado (PIN/push).
+sem nada  <- Não foi possível concluir a assinatura agora. …
+```
+
+As duas do meio **também** significam "você não está conectado" e **não**
+recarregam — então o painel continua anunciando **"Conectado até HH:mm"**, que é
+literalmente o sintoma do B4 que a função foi escrita para matar. E são os dois
+caminhos que o **próprio conserto do A6 torna mais prováveis**: sessão saneada
+ou credencial de formato antigo caem em `!session?.credential`
+(`signature.ts:370-378`) → *"Conecte seu certificado digital antes de assinar."*
+
+⚠️ E a decisão de controle de fluxo depende de **copy**: a frase mora em
+`friendlySignatureError` e pode ser reescrita por qualquer ajuste de texto, o
+que desliga o `refresh()` sem reprovar nada (o caso existente afirma só a frase
+exata do ramo que funciona).
+
+**Correção proposta** (não aplicada): o servidor já **sabe** que a sessão morreu
+— `signature.auth_expired` é `DomainError` com `code`. Devolver esse código no
+`ActionResult` e ramificar por ele em vez de por prosa. Vizinho direto do B6, e
+o mesmo remédio.
+
+### 🔵 A18 — o `state` sobrevive ao saneamento, para sempre
+
+**Onde**: `packages/db/src/sanitizar-sessoes-de-assinatura.ts:112` —
+`data: { credential: Prisma.DbNull, codeVerifier: null }`.
+
+**Medido** (cron do dia seguinte sobre a `PENDENTE` abandonada):
+
+```
+verifier=null   state="st-PENDENTE_ABANDONADA"   status=PENDENTE
+```
+
+O nonce anti-CSRF fica na linha indefinidamente, e o docblock do helper
+inventaria o que permanece — *"`provider`, `status`, `expiresAt`, `lifetimeSec`,
+`grantedSec`, as datas"* — **sem citar o `state`**. Não é exploração (a linha
+está vencida, o dono continua checado, e a coluna tem índice mas não é segredo
+que abra nada), mas um inventário que omite um item é o tipo de frase que a
+próxima sessão vai citar como se fosse completa. Ou o `state` entra na lista de
+apagados, ou entra na lista de "o que fica" — não pode ficar fora das duas.
+
+---
+
+## O mutante `adapterEmUso` — contesto o rótulo, mas NÃO achei caminho em produção
+
+O coder declarou EQUIVALENTE trocar `signatureProviders.certillion` pela env
+crua, com o argumento de que `buildSignature()` roda antes (383/569 contra
+406/587) e lança sem credencial, tornando inalcançável a combinação que separa
+as duas leituras.
+
+**Comecei pela parte em que ele está certo, e ele está**: percorri os dois — e
+únicos — chamadores de `adapterEmUso()` (`signature.ts:418` e `:599`). Nos dois,
+`buildSignature()` é avaliado como argumento de `assinarPdf` antes da escrita
+(`:395`, `:581`) e **lança** com `SIGNATURE_ADAPTER=certillion` e credencial
+ausente, indo direto ao `catch`. A combinação "env=certillion + credencial
+ausente" **não** chega à coluna. **Não achei caminho alcançável em produção.**
+
+**Mas o rótulo "mutante EQUIVALENTE" está errado, e provei por execução.** As
+duas expressões não leem a mesma coisa em momentos diferentes — elas leem em
+**relógios diferentes**:
+
+- `signatureProviders` é um **const de módulo** (`lib/signature.ts:26-31`),
+  congelado na primeira carga;
+- `buildSignature()` lê `process.env` **na hora da chamada**.
+
+PoC executada (`vi.stubEnv` + `await import`, o harness do próprio projeto):
+
+```
+=== PoC adapterEmUso ===
+  signatureProviders.certillion (congelado na carga): true
+  process.env.SIGNATURE_ADAPTER (na chamada)        : mock
+  QUEM ASSINOU DE VERDADE (buildSignature na hora)  : mock
+  COLUNA gravada pelo código ATUAL                  : certillion
+  COLUNA que o MUTANTE (env crua) gravaria          : mock
+  >>> os dois leitores DIVERGEM? SIM
+  >>> quem MENTE sobre quem assinou?  o código ATUAL
+```
+
+O `MockSignatureAdapter` assinou, e a coluna durável recebeu `"certillion"` —
+**a mentira L3, produzida pela expressão escolhida para impedi-la**. O mutante
+escreveria a verdade.
+
+**Três consequências, e nenhuma delas é "aplique o mutante":**
+
+1. **A palavra certa é "inalcançável em produção hoje", não "equivalente".** A
+   diferença não é preciosismo: *equivalente* diz à próxima sessão "não vale
+   olhar"; *inalcançável hoje* diz "reconfira quando a premissa se mexer". Um
+   teste **distingue** as duas leituras — logo elas não são equivalentes, e um
+   `mutation score` que as trate como tal está medindo errado.
+2. **A premissa que o docblock nomeia é a errada.** Não é a **ORDEM** que
+   protege: sob qualquer ordem a escrita não acontece, porque o `throw` aborta
+   antes. O que protege é **que `buildSignature()` lance**. E este mesmo commit
+   moveu `buildSignature()` para dentro de um `try` em `listarPscsDisponiveis`
+   (`signature.ts:106-107`) exatamente para que ele **pare de derrubar** um
+   chamador. A garantia real está a um refactor desse mesmo tipo de distância,
+   e o argumento da ordem não avisaria ninguém.
+3. **O certo não é nenhuma das duas leituras.** A coluna deve registrar **quem
+   assinou**, e essa verdade já está na mão: `assinarPdf({ port:
+   buildSignature() })` tem a porta. Derivar dela mata o mutante trivialmente e
+   elimina a classe:
+
+```ts
+/* O adapter gravado é o do OBJETO que assinou, não o de uma env lida noutro
+   momento. Assim a coluna não depende de ordem nem de const de carga. */
+const port = buildSignature();
+const { signedPdf, signatureId, signedAt } = await assinarPdf({ port, … });
+// …
+signatureAdapter: port instanceof CertillionSignatureAdapter ? "certillion" : "mock",
+```
+
+Enquanto isso não valer a pena, a escolha atual **continua sendo a certa** — só
+peço que o comentário troque "mutante EQUIVALENTE" por "divergência
+inalcançável em produção hoje, porque `buildSignature()` lança".
+
+## As superfícies que mudaram e passaram sem achado
+
+- **`aviso-modo-teste.tsx`, `documents-list.tsx`, `documents-panel.tsx`** — a
+  copy do aviso de modo teste virou constante única em `@repo/contracts`
+  (`AVISO_DOWNLOAD_SEM_VALIDADE`). Texto estático, sem interpolação, sem dado
+  do usuário. ✅ E é endurecimento real: quatro cópias manuais da mesma frase
+  eram quatro chances de uma superfície ficar para trás.
+- **`mensagemSemCreditoNoPsc`** — passou de `provider && provider.trim()` para
+  `Object.hasOwn(PSC_LABELS, provider)`. Além de consertar a frase quebrada,
+  **fecha o alcance de cadeia de protótipo pela porta certa**: `hasOwn` recusa
+  `__proto__`, `constructor` e `toString` antes do índice. ✅ Melhora sobre o
+  que a 1ª rodada mediu.
+- **`pscOptionLabel(provider ?? "")` no painel** (`signature-panel.tsx:228`) —
+  substituiu `pscLabel`. É o **A8 ficando alcançável**: onde o `pscLabel`
+  mapeava desconhecido para uma constante nossa, o `pscOptionLabel` de um
+  argumento devolve o **código verbatim** do banco. **Não é vulnerabilidade**:
+  o valor entra por `StartSignatureAuthSchema.pscName` = `PscProviderSchema`
+  (`^[A-Z0-9_]+$`, `contracts/signature.ts:357`), a lista do `/psc-info` passa
+  pelo mesmo filtro desde o conserto do A3, e o React escapa. Fica 🔵 com a
+  observação de que a única camada entre uma string de terceiro e o DOM passou
+  a ser **um** regex.
+- **`tratarFalhaDeAssinatura`** — ver A17.
+- **`getSignatureState` e as travas do share** — os casos novos afirmam o
+  `where` que a action **monta** em vez de reimplementá-lo, que é a disciplina
+  certa depois do "fixture escrita a partir da crença do código". ✅
+
+## O que NÃO deu para exercitar (3ª rodada)
+
+Digo o que não foi medido, em vez de deixar a omissão parecer aprovação.
+
+1. **A API real da Certillion** — segue proibida pelo escopo e segue certo.
+   Tudo por `fetch`/adapter injetado. O `expires_in` real e o comportamento do
+   PSC diante de `code` repetido continuam não verificados.
+2. **A corrida real de dois callbacks** (A7 e o A12) — analisada por leitura;
+   não montei duas transações concorrentes contra o Postgres. O A12 continua
+   🔵 em parte por isso: a fragilidade é estrutural e demonstrável, a
+   frequência não.
+3. **`pnpm build`** — não rodei. É a B423 e não é deste gate.
+4. **O teto de 30 s sob CONTENÇÃO real de CI** — medi numa máquina só. A
+   ressalva do A1 é extrapolação fundamentada nas amostras (4,1 → 20,5 s), não
+   medição em runner de CI.
+5. **Fluxo ponta a ponta com certificado real** — segue adiado pela **D60**.
+6. **`SameSite` efetivo do cookie na volta do PSC** — continua não medido pela
+   terceira rodada seguida, e continua barato. **É o item que eu levaria para o
+   go-live antes de qualquer 🔵 desta lista**: se o cookie for `Strict`, o
+   médico volta do PSC direto para `/login` e a autorização dele queima — o
+   mesmo sintoma caro do A6-R1, por outra causa, e nenhum teste desta suíte o
+   alcança.
+
+## Observação de processo
+
+Nenhuma outra sessão escreveu na árvore durante esta auditoria: o gate paralelo
+rodou em `git worktree` isolado (`.claude/worktrees/gate-feat-s2-r3`, detached
+em `e54f16d`). É a regra que a 1ª rodada pediu, aplicada — e o custo que a 1ª
+rodada mediu (achado atribuído à sessão errada, linhas renumeradas no meio do
+relatório) não reapareceu.
+
+Mutações e PoCs desta rodada, todas revertidas e conferidas:
+
+- `apps/web/lib/signature.ts` — `Promise.race` removido, medido, `git checkout`;
+- `apps/web/test/zz-poc-adapter-r3.test.ts` — criado, medido, removido;
+- `packages/db/poc-auditoria-r3.mts` — criado, medido, removido (e as 14 linhas
+  que ele semeou no banco de dev foram apagadas: `sobraram 0`).
+
+`git status --short` vazio no fim.

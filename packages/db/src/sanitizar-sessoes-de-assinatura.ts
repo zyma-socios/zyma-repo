@@ -37,15 +37,14 @@ import type { PrismaClient } from "@prisma/client";
  * O que fica (`provider`, `status`, `expiresAt`, `lifetimeSec`, `grantedSec`,
  * as datas) é metadado operacional: diz o que aconteceu sem guardar com o quê.
  *
- * ⚠️ NÃO toca sessão VIVA **nem sessão EM VOO** — e a segunda metade custou uma
- * regressão para entrar aqui (A6-R1, achada pelos DOIS gates de forma
- * independente). O predicado é `status = 'EXPIRADA'` **ou** janela vencida
- * **ou** janela ausente. A primeira versão dizia `status != 'ATIVA'`, o que
- * varria a `PENDENTE` do médico que estava no app do PSC naquele instante.
+ * ⚠️ NÃO toca sessão VIVA **nem sessão EM VOO**. O predicado está escrito por
+ * NEGAÇÃO — "não dá mais para usar" — e o porquê dessa forma está no comentário
+ * dele, com as duas versões erradas que vieram antes. Ele custou uma regressão
+ * (A6-R1, achada pelos DOIS gates) e um segundo achado de forma (C6).
  *
  * ⚠️ E o alcance importa tanto quanto o predicado: `withTenant` isola a
- * CLÍNICA, não a pessoa. Quem chama pelo callback passa `userId`; o cron não
- * passa, porque ali a varredura global é o que se quer.
+ * CLÍNICA, não a pessoa. O `escopo` é declarado por quem chama e o `tsc` cobra
+ * — filtro opcional aqui falha ABERTO, na direção da própria A6-R1.
  *
  * ⚠️ IDEMPOTENTE: o predicado exige que haja algo a apagar, então a segunda
  * passada casa zero linhas. Isso é o que torna o número devolvido honesto —
@@ -58,52 +57,104 @@ import type { PrismaClient } from "@prisma/client";
  * token segue no banco, sem erro nenhum para alarmar. Quem chama precisa estar
  * dentro de um `withTenant`.
  */
+/**
+ * Quanto tempo a linha JÁ SANEADA fica antes de ser apagada de vez.
+ *
+ * Decidido pelo dono em 25/08/2026, depois de o gate `testar-sistema:features`
+ * medir a carga (9.000 linhas, pico realista ×3) e apontar que a tabela só
+ * CRESCE. O segredo sai em horas; o que fica é metadado operacional — provedor,
+ * duração pedida e concedida, datas —, e 12 meses cobre com folga a pergunta
+ * de auditoria que a linha existe para responder ("por que este certificado
+ * desconectou no dia 12?").
+ */
+export const SESSAO_DE_ASSINATURA_RETENCAO_DIAS = 365;
+
+/**
+ * Apaga as linhas já saneadas e velhas demais para servir à auditoria.
+ *
+ * ⚠️ Só alcança linha SEM segredo: o `credential` e o `codeVerifier` têm de
+ * já estar nulos. Uma linha antiga que por algum motivo ainda guarde token
+ * não é apagada aqui — ela é SANEADA primeiro, pela função acima, e só na
+ * passada seguinte vira candidata. Apagar direto esconderia o fato de que o
+ * saneamento não a alcançou.
+ */
+export async function apagarSessoesDeAssinaturaVelhas(
+  tx: PrismaClient | Prisma.TransactionClient,
+  agora: Date = new Date(),
+  dias: number = SESSAO_DE_ASSINATURA_RETENCAO_DIAS,
+): Promise<number> {
+  const corte = new Date(agora.getTime() - dias * 24 * 60 * 60 * 1000);
+  const { count } = await tx.signatureSession.deleteMany({
+    where: {
+      updatedAt: { lt: corte },
+      /* ⚠️ Na LEITURA o sentinela é `{ equals: Prisma.DbNull }`; `DbNull` solto
+         só vale na ESCRITA. Escrevê-lo aqui não compila — e essa é a única
+         razão de a distinção aparecer duas vezes neste arquivo. */
+      credential: { equals: Prisma.DbNull },
+      codeVerifier: null,
+    },
+  });
+  return count;
+}
+
 export async function sanitizarSessoesDeAssinatura(
   tx: PrismaClient | Prisma.TransactionClient,
   agora: Date = new Date(),
-  opcoes: { userId?: string } = {},
+  opcoes: { escopo: "clinica-inteira" } | { escopo: "medico"; userId: string },
 ): Promise<number> {
+  /*
+   * 🔴 ESCOPO EXPLÍCITO, e a forma do tipo é o conserto do achado A15.
+   *
+   * A primeira versão era `{ userId?: string }` com `...(userId ? {…} : {})`.
+   * Isso falha ABERTO, e na direção exata da regressão A6-R1: um `userId`
+   * vazio ou `undefined` — um refactor, um campo renomeado — degradava
+   * silenciosamente para a clínica INTEIRA. O modo de falha de um filtro
+   * opcional é sempre esse, e aqui ele custa a autorização de um colega.
+   *
+   * Com a união discriminada, quem chama DECLARA o alcance e o `tsc` cobra.
+   * `withTenant` isola a clínica, não a pessoa: o cron quer a varredura
+   * inteira, o callback quer só quem acabou de reconectar.
+   */
+  const escopoDoMedico = opcoes.escopo === "medico" ? { userId: opcoes.userId } : {};
   const { count } = await tx.signatureSession.updateMany({
     where: {
+      ...escopoDoMedico,
       /*
-       * 🔴 ESCOPO POR MÉDICO quando quem chama é o CALLBACK — e a ausência
-       * disto foi uma regressão medida (achado A6-R1 do reteste).
+       * ☠️ O PREDICADO É POR NEGAÇÃO, e as duas versões anteriores erraram em
+       * direções opostas — vale registrar as duas.
        *
-       * `withTenant` isola a CLÍNICA, não a pessoa. Sem este filtro, o médico
-       * que acabava de conectar varria as sessões dos COLEGAS dele. O cron
-       * chama sem `userId` de propósito: ali a varredura tenant-wide é o que
-       * se quer.
+       * 1ª: `status != "ATIVA"` — larga DEMAIS. Casava a `PENDENTE` criada há
+       *     30 segundos, do médico que estava no app do PSC naquele instante.
+       *     Foi a regressão A6-R1, achada pelos dois gates.
+       * 2ª: `status = "EXPIRADA" OR janela vencida OR janela nula` — estreita
+       *     demais, e o defeito é de FORMA: virou lista FECHADA de status. O
+       *     gate mediu `'REVOGADA'` com janela aberta guardando token e CPF
+       *     para sempre, e uma `EXPIRADA` com janela FUTURA (que o `signDocument`
+       *     produzia no 401) escapando (achado C6).
+       *
+       * A pergunta certa não é "que status estão mortos?" — essa lista muda.
+       * É **"esta sessão ainda dá para usar?"**, e só duas combinações dão:
+       * `ATIVA` ou `PENDENTE`, com janela no futuro. Todo o resto é morto,
+       * inclusive status que ninguém inventou ainda.
        */
-      ...(opcoes.userId ? { userId: opcoes.userId } : {}),
       OR: [
         /*
-         * ☠️ `status: "EXPIRADA"` e NÃO `status != "ATIVA"`, e a diferença é a
-         * regressão A6-R1 inteira.
+         * ☠️ A JANELA NULA PRECISA DE RAMO PRÓPRIO, e a razão é lógica de TRÊS
+         * VALORES do SQL — não estilo.
          *
-         * `!= "ATIVA"` casava toda linha `PENDENTE` — inclusive a criada há 30
-         * segundos, com janela aberta: o médico que está no app do PSC NAQUELE
-         * momento. O `state` sobrevivia ao saneamento, então o callback dele
-         * ENCONTRAVA a linha e morria em `verifier_ausente`: autorização
-         * queimada, e o sintoma parecendo defeito do fornecedor.
-         *
-         * Bastava uma clínica com dois médicos conectando na mesma manhã.
-         *
-         * ⚠️ E a `PENDENTE` abandonada continua coberta — pelo `expiresAt` de
-         * 15 min abaixo, não pelo status. Abandono é o relógio que decide, não
-         * o estado.
-         */
-        { status: "EXPIRADA" },
-        /* Janela vencida, em qualquer status: o `getSignatureState` já não a
-           considera conectada, então o token que ela guarda não serve mais. */
-        { expiresAt: { lt: agora } },
-        /*
-         * Janela AUSENTE (achado A6-R3). `startSignatureAuth` sempre grava
-         * `expiresAt`, então isto é linha legada ou anomalia — e o
-         * `getSignatureState` exige `expiresAt > agora`, o que a torna
-         * inalcançável como sessão conectada. Guardar token e CPF numa linha
-         * que ninguém pode usar é só retenção.
+         * `NOT (status IN (…) AND expiresAt > now())` com `expiresAt` NULL
+         * avalia `NOT (TRUE AND NULL)` = `NOT NULL` = **NULL**, e linha que
+         * avalia NULL não entra no `WHERE`. A negação sozinha deixava escapar
+         * exatamente o caso A6-R3 — medido contra o Postgres, não deduzido.
          */
         { expiresAt: null },
+        /* "Não dá mais para usar": ver o comentário do predicado acima. */
+        {
+          NOT: {
+            status: { in: ["ATIVA", "PENDENTE"] },
+            expiresAt: { gt: agora },
+          },
+        },
       ],
       /* Só linha que ainda tem o que apagar: sem isto, `count` mediria a
          quantidade de linhas encerradas, não de segredos removidos. */

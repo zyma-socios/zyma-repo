@@ -33,6 +33,10 @@ const h = vi.hoisted(() => ({
   saneamentos: [] as { tenantId: string; clienteDoTenant: boolean }[],
   /** Quantas sessões o saneamento devolve por clínica. */
   sessoesSaneadasPorClinica: 0,
+  /** Cada chamada da purga de 12 meses das sessões já saneadas. */
+  apagamentos: [] as { tenantId: string; clienteDoTenant: boolean }[],
+  /** Quantas linhas velhas a purga devolve por clínica. */
+  sessoesApagadasPorClinica: 0,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -76,6 +80,20 @@ vi.mock("@repo/db", () => ({
     });
     return h.sessoesSaneadasPorClinica ?? 0;
   },
+  /*
+   * O segundo tempo da faxina: a linha JÁ SANEADA e velha demais para servir à
+   * auditoria sai de vez (12 meses, decisão do dono em 25/08/2026).
+   *
+   * ⚠️ Registra o cliente pela MESMA razão dos dois acima — `deleteMany`
+   * cross-tenant sob RLS apagaria zero linhas devolvendo sucesso.
+   */
+  apagarSessoesDeAssinaturaVelhas: async (cliente: { __tenant?: string }) => {
+    h.apagamentos.push({
+      tenantId: cliente.__tenant ?? "(cliente base — NÃO escopado)",
+      clienteDoTenant: typeof cliente.__tenant === "string",
+    });
+    return h.sessoesApagadasPorClinica ?? 0;
+  },
 }));
 
 vi.mock("@/lib/observability", () => ({
@@ -116,6 +134,8 @@ beforeEach(() => {
   h.erros = [];
   h.saneamentos = [];
   h.sessoesSaneadasPorClinica = 0;
+  h.apagamentos = [];
+  h.sessoesApagadasPorClinica = 0;
   process.env = { ...AMBIENTE, CRON_SECRET: "cron-ok", NODE_ENV: "production" } as never;
 });
 
@@ -260,5 +280,34 @@ describe("o saneamento das sessões de certificado pega carona na passada", () =
     await GET(pedido({ auth: "Bearer cron-ok", ensaio: true }));
 
     expect(h.saneamentos).toHaveLength(0);
+  });
+});
+
+describe("a purga de 12 meses das sessões já saneadas", () => {
+  it("🔴 roda DEPOIS do saneamento, por clínica, com o tx do withTenant", async () => {
+    /*
+     * ☠️ A ORDEM É O PONTO, e ela não é estética: o `deleteMany` só alcança
+     * linha SEM segredo. Rodar a purga ANTES do saneamento deixaria para o dia
+     * seguinte exatamente a linha que acabou de ser limpa — e o atraso passaria
+     * despercebido, porque no dia seguinte ela sai.
+     */
+    h.sessoesSaneadasPorClinica = 1;
+    h.sessoesApagadasPorClinica = 2;
+    const { GET } = await import("@/app/api/worker/purge-assistant/route");
+    const res = await GET(pedido({ auth: "Bearer cron-ok" }));
+    const corpo = (await res.json()) as { sessoesDeAssinaturaApagadas: number };
+
+    expect(h.apagamentos).toHaveLength(3);
+    expect(h.apagamentos.every((a) => a.clienteDoTenant)).toBe(true);
+    expect(corpo.sessoesDeAssinaturaApagadas).toBe(6);
+  });
+
+  it("🔴 `?ensaio=1` não apaga nada", async () => {
+    /* Apagar é irreversível: o ensaio existe para conferir contra produção sem
+       risco, e um dry-run que apaga é a pior surpresa possível. */
+    const { GET } = await import("@/app/api/worker/purge-assistant/route");
+    await GET(pedido({ auth: "Bearer cron-ok", ensaio: true }));
+
+    expect(h.apagamentos).toHaveLength(0);
   });
 });

@@ -150,16 +150,22 @@ export function SignaturePanel({
    * afirma que não é preciso reconectar. Recarregar corrige o painel inteiro
    * de uma vez — é o `getSignatureState` que decide, no servidor.
    */
-  function tratarFalhaDeAssinatura(erro: string) {
-    toast.error(erro);
+  function tratarFalhaDeAssinatura(res: { error: string; code?: string }) {
+    toast.error(res.error);
     /*
-     * ⚠️ Recarrega SÓ quando a sessão morreu, não em toda falha. Um documento
+     * ☠️ DECIDE PELO CÓDIGO, NUNCA PELA FRASE — achado C1 do gate.
+     *
+     * A primeira versão casava regex sobre o texto do erro, e errava
+     * exatamente o caminho literal do caso alternativo da 2.2: *"Conecte seu
+     * certificado digital antes de assinar."* não casava com
+     * `conecte o certificado`. O gate mediu `refresh = 0×` e o painel seguiu
+     * anunciando "Conectado até" — número IDÊNTICO ao de antes do conserto.
+     *
+     * ⚠️ Recarrega SÓ quando a sessão morreu, não em toda falha: um documento
      * recusado pelo provedor (711/712/713) não invalida a conexão, e um
      * refresh ali só piscaria a tela sem mudar nada.
      */
-    if (/sess[ãa]o do certificado expirou|conecte o certificado/i.test(erro)) {
-      router.refresh();
-    }
+    if (res.code === "sessao_morta") router.refresh();
   }
 
   async function onSignProntuario() {
@@ -167,7 +173,7 @@ export function SignaturePanel({
     setBusy("entry");
     const res = await signProntuario({ entryId: entry.id });
     setBusy(null);
-    if (!res.ok) return void tratarFalhaDeAssinatura(res.error);
+    if (!res.ok) return void tratarFalhaDeAssinatura(res);
     toast.success("Prontuário assinado digitalmente.");
     router.refresh();
   }
@@ -176,7 +182,7 @@ export function SignaturePanel({
     setBusy(doc.id);
     const res = await signDocument({ documentId: doc.id });
     setBusy(null);
-    if (!res.ok) return void tratarFalhaDeAssinatura(res.error);
+    if (!res.ok) return void tratarFalhaDeAssinatura(res);
     toast.success(`${DOCUMENT_KIND_LABEL[doc.kind]} assinado digitalmente.`);
     router.refresh();
   }

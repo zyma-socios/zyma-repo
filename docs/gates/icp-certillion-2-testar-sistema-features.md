@@ -1378,3 +1378,798 @@ Acrescento um:
    defeito que **sobrevive ao sprint**. Se o **B1** for adiado em vez de
    corrigido, aí sim vira ID — ele é o único da lista que eu **não** deixaria
    sair do sprint sem uma das duas coisas.
+
+---
+---
+
+# RETESTE — 3ª rodada (25/08/2026)
+
+> Rodado em **25/08/2026** · branch `feat/icp-s2-sessao-do-certificado` · modo
+> **full** · agente `qa-tester`.
+>
+> 🔴 **Este veredito vale contra o COMMIT `e54f16d`.** A 1ª rodada vale contra
+> `32d05f7` e a 2ª contra `7523b91`; **nenhuma das duas foi reescrita**.
+>
+> O teto das duas rodadas anteriores continua de pé e continua no topo: **não
+> existe sandbox na Certillion**, não há credencial neste ambiente, e **nenhuma
+> chamada real foi feita**. O que segue foi exercitado contra o código, com
+> `fetch` e banco injetados — mais o Postgres de **dev** de verdade, atrás de
+> `RUN_DB_TESTS=1`, para o predicado do saneamento e para a carga.
+>
+> ⚠️ **Leia a seção `R3-A0` antes de usar qualquer número desta rodada.** O meu
+> harness mediu errado em seis mutações, eu quase reportei um achado falso com
+> uma sonda que parecia decisiva, e a correção mudou quatro vereditos.
+
+## Veredito da 3ª rodada
+
+🔴 **REPROVOU** — e é justo dizer o que mudou antes de cobrar: **o bloqueador
+da 2ª rodada caiu, e caiu bem.** Nove achados abertos fecharam, a campanha de
+sabotagem subiu de **28/40** para **48/63**, e a suíte cheia ficou **12 de 12
+verdes**. Este não é mais o mesmo sprint de duas rodadas atrás.
+
+O que reprova são **duas coisas**, e nenhuma delas sozinha seria 🔴:
+
+> ☠️ **1. O conserto do B4 guarda o ramo que NÃO dispara.** O caso alternativo
+> da 2.2 — *"a sessão expira com o médico no meio de uma lista"* — produz a
+> frase `"Conecte seu certificado digital antes de assinar."`, e o desvio novo
+> procura por `sess[ãa]o do certificado expirou|conecte o certificado`. **Não
+> casa.** Medido: `refresh=0×`, `3 documentos → 3 toasts`, painel ainda dizendo
+> "Conectado até". **Número idêntico ao da 2ª rodada.** É o padrão do A6 outra
+> vez: uma trava verde apontada para a metade que quase não roda.
+>
+> ☠️ **2. A trava do 🔴 B1 não está na malha.** O caso que prova o predicado
+> vive em `packages/db` — e o job de testes do `ci.yml` se chama, na letra,
+> *"Testes (admin, web, core, contracts)"*. `@repo/db` está **fora**. Pior: a
+> outra metade do conserto, o **alcance**, não tem trava em lugar nenhum. A
+> sabotagem `P1` (o callback deixa de passar `{ userId }`) sobrevive a **999
+> casos verdes**, porque o espião que existe registra o **1º** argumento e
+> ignora o 3º.
+
+**Nenhuma das duas é dano de dado** — e é por isso que registro a régua que usei:
+a 1ª rodada reprovou por um caso alternativo **não implementado** (A1) e a 2ª
+por uma **regressão 🔴 provada contra o banco** (B1). Esta reprova porque um
+caso alternativo da SPEC **continua não funcionando no caminho vivo** e porque a
+rede de regressão do pior bug do sprint **não existe onde precisaria existir**.
+Fechar as duas é, respectivamente, uma decisão de contrato de action e duas
+linhas de espião.
+
+| # | achado (rodadas 1 e 2) | era | agora | estado |
+|---|---|---|---|---|
+| A1 · A2 · A8 · A10 · A11 · A12 · A16 · A17 | — | — | — | ✅ fechados desde a 2ª rodada |
+| A3 | contagem do acervo em produção | 🔵 | 🔵 | 🔄 **decisão do dono ACEITA, com ressalva de REGISTRO** (R3-A3) |
+| A4 | `/encontros` sem caso de render | 🔵 | 🔵 | ❌ aberto (`M6`), mantido 🔵 |
+| A5 | dois PSCs viram a mesma opção | 🔵 | — | ✅ **FECHADO** — `N9`, `N20` e `P14` mortas; o bloco conectado usa `pscOptionLabel` |
+| A6 | frase agramatical no caminho genérico | 🟡 | — | ✅ **FECHADO, medido em 12 entradas** (R3-E5); `P8` e `P9` mortas |
+| A7 | a suíte é flaky | 🟡 | — | ✅ **FECHADO** — **12 de 12 verdes** com `testTimeout: 30_000` (R3-E2) |
+| A9 | `adapterEmUso` sem trava | 🟡 | — | ✅ **FECHADO** — `M5` morta |
+| A13 | os sete motivos podem ter o mesmo texto | 🔵 | 🔵 | ❌ aberto (`M15` e `M7`), mantido 🔵 |
+| A14 | copy de download em três cópias | 🟡 | 🔵 | 🔻 **BAIXADO** — constante única, e ela **tem** trava (`P10` e `P22` mortas). Sobra o ramo `contexto="download"`, que segue **morto** |
+| A15 | `?assinatura=conectada` inerte na revisão | 🔵 | 🔵 | ❌ aberto, mantido 🔵 |
+| **B1** | saneamento varre o colega | 🔴 | — | ✅ **PREDICADO FECHADO** (R3-E4, 6/6 na minha sonda; `P2` e `P3` mortas) · ❌ **ALCANCE SEM TRAVA** → **C2** |
+| B2 | as duas telas do share sem trava | 🟡 | — | ✅ **FECHADO** — `N6` e `N7` mortas |
+| B3 | o manifesto afirma "ASSINADO" do mock | 🟡 | 🟡 | 🔄 **METADE FEITA e SEM TRAVA**: `documents` funciona (R3-E10), `notes` não (**C4**), o contrato não declara o campo e `P12`/`P13` sobrevivem (**C3**) |
+| B4 | sessão expira no meio da lista | 🟡 | 🟡 | ❌ **ABERTO — o conserto guarda o ramo errado** (**C1**) |
+| B5 | a escolha de duração pode ser ignorada | 🟡 | — | ✅ **FECHADO** — `M1` morta |
+| B6 | `getSignatureState` aceita sessão vencida | 🟡 | — | ✅ **FECHADO** — `N25` morta |
+| B7 | o deadline de 4 s sem trava | 🔵 | 🔵 | 🔄 **coberto, mas por HANG de 30 s** e não por asserção (**C9**) |
+| B8 | o aviso ignora o escopo do link | 🔵 | 🔵 | ❌ aberto (`N23`), mantido 🔵 |
+| B9 | erro meu de aritmética | 🔵 | — | ✅ corrigido na 2ª rodada |
+
+### Achados NOVOS da 3ª rodada
+
+| # | achado | sev | onde |
+|---|---|---|---|
+| **C1** | **o conserto do B4 procura a frase errada** — o caminho literal do caso alternativo devolve `"Conecte seu certificado digital antes de assinar."`, que o desvio não casa. E essa frase é a MESMA de "você nunca conectou" | 🟡 | `signature-panel.tsx:158` + `lib/actions/signature.ts:371,498` |
+| **C2** | **a trava do B1 não está na malha**: o caso do predicado não roda no CI (`@repo/db` fora do job) e o **alcance** não tem trava nenhuma — `P1` sobrevive a 999 casos | 🟡 | `.github/workflows/ci.yml:128` · `assinatura-callback-pkce.test.ts:121` |
+| **C3** | o manifesto de portabilidade grava `signatureAdapter`, mas `ExportedDocumentSchema` **não declara o campo**, `schemaVersion` continua `/1`, e **nenhuma trava existe**: `P12` (o campo some) e `P13` (o campo afirma `"certillion"` sempre) sobrevivem | 🟡 | `packages/contracts/src/clinical-export.ts:91` · `lib/clinical-export.ts:275` |
+| **C4** | a **outra metade do B3**: `notes` afirma `icpSignedAt` de prontuário assinado pelo mock, sem adapter — `ProntuarioEntry.signatureAdapter` é **gravado e nunca lido** | 🟡 | `lib/clinical-export.ts:216-231` · `signature.ts:599` |
+| **C5** | `pscLabel` ficou **sem chamador de produção**, e com ela a frase *"seu provedor de certificado"* — que o `AC-2.3.3` nomeia na letra — **não alcança mais nenhuma tela**. É a SPEC que precisa mudar, não o código | 🔵 | `packages/contracts/src/signature.ts:67` · SPEC 2.3 |
+| **C6** | o predicado do saneador virou lista **FECHADA** (`status = 'EXPIRADA'`); `EXPIRADA` com janela **futura** — estado alcançável — não tem caso, e `P6` sobrevive | 🔵 | `sanitizar-sessoes-de-assinatura.ts:87` |
+| **C7** | `tratarFalhaDeAssinatura` pode **parar de emitir o toast** e a suíte fica verde (`P19`) — os casos novos só olham o `refresh` | 🔵 | `signature-panel.tsx:150` |
+| **C8** | o cron pode virar **escopado** (`P7`) e a varredura global morrer sem sintoma | 🔵 | `purge-assistant/route.ts:143` |
+| **C9** | o caso do deadline mata `N18` por **timeout de 30 s**, não por asserção — 60 s de CI, e um vermelho da mesma forma que o A7 tinha | 🔵 | `assinatura-travas-de-servidor.test.ts:190` |
+
+---
+
+## R3-A0 — o erro que eu quase reportei, e como ele passou pela minha própria régua
+
+**Antes de cobrar qualquer coisa dele, o que eu errei.**
+
+Eu ia entregar um achado a mais — que o caso do `AC-2.2.4` estava *"provado no
+objeto errado"*, porque `pscOptionLabel` podia devolver uma **constante** e os 27
+casos do painel continuavam verdes. Cheguei a rodar a sonda decisiva duas vezes e
+a suíte cheia uma vez. Todas verdes. Era mentira.
+
+**A causa**: as minhas worktrees ligam `node_modules` por **junção** para a
+árvore principal. Dentro dela, o link de workspace do pnpm
+(`node_modules/@repo/contracts`) aponta para o pacote da **árvore principal** —
+não para o da worktree:
+
+```
+$ node -e "console.log(require.resolve('@repo/contracts/package.json'))"   # de dentro da worktree
+C:\Users\fabio\dev\medicine\packages\contracts\package.json      ← a árvore PRINCIPAL
+```
+
+Ou seja: **toda mutação em `packages/**` medida contra o `apps/web` rodou contra
+o código NÃO mutado.** O `apps/web` nunca viu a minha sabotagem, e "verde" queria
+dizer "não apliquei", não "não pegaram".
+
+**O conserto, e a validação dele**: aliás de `@repo/contracts` e `@repo/db` para
+a worktree no `vitest.config.ts`, e — o passo que importa — **rodar a linha de
+base sob o aliás antes de confiar nele**:
+
+```
+sem aliás:  Test Files 97 passed | 8 skipped   Tests 999 passed | 64 skipped
+com aliás:  Test Files 97 passed | 8 skipped   Tests 999 passed | 64 skipped   ← idêntico
+```
+
+**O que a correção mudou** — quatro vereditos, e os quatro contra mim:
+
+| # | eu havia medido | de verdade |
+|---|---|---|
+| `N9` | 🔴 sobreviveu | ✅ **MORTA** |
+| `N20` | 🔴 sobreviveu | ✅ **MORTA** — e isso **confirma** o registro da 2ª rodada, que eu estava prestes a contradizer |
+| `P22` | 🔴 sobreviveu | ✅ **MORTA** |
+| `C11` (a sonda da constante) | 🔴 "achado" | ✅ **MORTA — o achado NÃO EXISTE** |
+
+☠️ **A classe é a que o `AGENTS.md` já registra como a minha dominante**:
+*"asserção sobre o objeto errado"* e *"meça em mais de uma configuração"*. Eu
+medi numa configuração só, e a configuração mentiu. A sonda da constante era
+decisiva — sobre o meu harness, não sobre a entrega.
+
+**E teve uma segunda**, de outra natureza: na rodada de reverificação o `P12`
+saiu **MORTA**, e refeito **sozinho, com a máquina livre**, ele **sobrevive**. O
+vermelho veio de **contenção** — eu tinha três `vitest` na mesma máquina. Anotado
+em R3-E2, porque muda uma frase sobre o A7.
+
+📌 **Duas travas que o meu harness ganha a partir daqui**: (1) provar que a
+mutação alcança o alvo — a linha de base sob a mesma configuração, e um
+"canário" que DEVE morrer; (2) **nunca medir mutação com outra suíte rodando na
+mesma máquina**, e guardar o nome do caso que falhou, não só o código de saída.
+
+---
+
+## R3-E1 — a árvore
+
+`git status --porcelain` **no início**: limpo, em `e54f16d`.
+`git status --porcelain` **no fim**: `M docs/gates/icp-certillion-2-verificar-seguranca-full.md` — do
+`security-auditor`, escrevendo o relatório dele. **Nada meu.** Pelo terceiro gate
+seguido a regra do `AGENTS.md` funcionou dos dois lados.
+
+Duas `git worktree`, removidas ao fim:
+
+| worktree | commit | para quê |
+|---|---|---|
+| `.claude/worktrees/gate-feat-s2-r3` | `e54f16d` | linha de base e campanha de mutação |
+| `.claude/worktrees/gate-feat-s2-r3-db` | `e54f16d` | sondas de banco e de painel, e as remedições do R3-A0 |
+
+⚠️ **A segunda worktree é lição desta rodada.** Eu ia rodar a sonda de carga
+enquanto a campanha aplicava a `P6` — que muda exatamente o arquivo que a sonda
+importa. A medição sairia sobre código mutado e eu teria reportado o número
+errado com toda a confiança. **Sonda e campanha não dividem árvore**, pelo mesmo
+motivo que dois gates não dividem árvore.
+
+⚠️ **E as minhas sondas saíram da árvore ANTES da campanha.** A `R3-E4e` afirma o
+comportamento de hoje do predicado; deixá-la no lugar faria a `P3` morrer **pela
+minha sonda** em vez de pela entrega — um falso "MORTA" com a minha própria
+assinatura.
+
+⚠️ **Nota de ferramenta, para quem repetir**: `mklink /J` **não funciona** pelo
+git-bash — o MSYS converte `/J` em caminho e o `cmd` responde *"Opção
+inválida"*, com código de saída que parece sucesso em alguns encadeamentos. Use
+`powershell New-Item -ItemType Junction`.
+
+---
+
+## R3-E2 — a linha de base, e a resposta sobre o `testTimeout`
+
+A suíte **cheia** do `apps/web`, em `e54f16d`, **12 rodadas**:
+
+```
+R1..R12  exit=0   Test Files  97 passed | 8 skipped (105)
+                       Tests  999 passed | 64 skipped (1063)
+```
+
+**12 de 12 verdes. Zero `Test timed out`.** Contra 12 de 13 na 2ª rodada, com
+duas falhas por timeout. Relógio: ~117 s a frio, ~67 s quente.
+
+### A pergunta do coder: isso muda o meu veredito sobre a campanha de mutação?
+
+**Muda, e para melhor — mas não pelo motivo que parece.**
+
+1. **A régua que escrevi na 2ª rodada caiu**, e é a melhor notícia técnica do
+   commit. Eu tinha registrado: *"enquanto não houver `testTimeout` declarado,
+   toda campanha de mutação precisa subi-lo na linha de comando, e o relatório
+   precisa dizer que subiu"*. **Não subi nada nesta rodada e não precisei** — o
+   teto agora é do repositório, não do meu comando, e **a próxima campanha
+   herda a trava**.
+2. **Mas "morta" continua não sendo prova por si**, e o teto de 30 s não elimina
+   a categoria do falso vermelho — só a estreita. Por isso o harness desta
+   rodada **classifica** o vermelho: `MORTA` (asserção) × `MORTA?-TIMEOUT`
+   (vermelho só por `Test timed out`, sem nenhuma `AssertionError`).
+3. ☠️ **E a classificação pagou por si na primeira aplicação.** A `N18` saiu
+   **`MORTA?-TIMEOUT`**: o caso do deadline usa fake timers e `await` numa
+   promessa que, sem o deadline, **nunca resolve** — o vermelho é um pendura de
+   30 s, não uma asserção. É kill de verdade, e é o tipo mais frágil que existe
+   (achado **C9**).
+4. ☠️ **E apareceu um falso vermelho de OUTRA natureza, que o `testTimeout` não
+   cobre**: sob **contenção** (três `vitest` na mesma máquina) a suíte foi a
+   vermelho uma vez e pontuou a `P12` como MORTA. Refeita com a máquina livre,
+   `P12` **sobrevive**. **12/12 verdes vale para a suíte com a máquina para
+   ela**; não vale para "três gates ao mesmo tempo", que foi exatamente o cenário
+   da 1ª rodada.
+
+**Resumo honesto**: o `testTimeout` transformou a suíte de instável em estável e
+tornou a campanha repetível sem cerimônia. Ele **não** substitui classificar o
+vermelho, e **não** cobre contenção. As duas provas apareceram no mesmo dia.
+
+---
+
+## R3-E3 — a campanha de sabotagem: **48 mortas de 63**
+
+Uma mutação por vez, arquivo restaurado ao fim de cada uma, **todo sobrevivente
+reconferido contra a suíte CHEIA** (1 063 casos) — sobreviver é a afirmação
+forte, então é ela que leva a verificação forte.
+
+### As 15 da 1ª rodada, refeitas pela terceira vez
+
+| # | sabotagem | 1ª | 2ª | agora |
+|---|---|---|---|---|
+| M1 | `lifetimeSec: duracao` → `43200` fixo | 🔴 | 🔴 | ✅ **MORTA** → B5 fechado |
+| M2 | 12 h deixa de ser pré-selecionada | ✅ | ✅ | ✅ morta |
+| M3 | o painel para de renderizar o aviso | ✅ | ✅ | ✅ morta |
+| M4 | `getSignatureState().modoTeste` → `false` | 🔴 | ✅ | ✅ morta |
+| M5 | `adapterEmUso()` → `"certillion"` fixo | 🔴 | 🔴 | ✅ **MORTA** → A9 fechado |
+| M6 | `/encontros` para de renderizar o aviso | 🔴 | 🔴 | 🔴 sobrevive → A4, 🔵 |
+| M7 | todos os motivos com a MESMA frase | ✅ | ✅ | 🔴 sobrevive → A13 (⚠️ ver nota) |
+| M8 | `listarPscsDisponiveis` nunca consulta `/psc-info` | 🔴 | ✅ | ✅ morta |
+| M9 | lista viva vazia passa direto | 🔴 | ✅ | ✅ morta |
+| M10 | 212/218 volta ao suporte da Zyma | 🔴 | ✅ | ✅ morta |
+| M11 | 212/218 perde o provedor | 🔴 | ✅ | ✅ morta |
+| M12 | guarda anti-CSRF **apagada** | 🔴 | ✅ | ✅ morta |
+| M13 | some o `deleteMany` das PENDENTES | "✅" | 🔴 | 🔴 sobrevive |
+| M14 | marca de teste em documento não assinado | "✅" | 🔴 | 🔴 sobrevive |
+| M15 | dois dos sete motivos com o mesmo texto | 🔴 | 🔴 | 🔴 sobrevive → A13, 🔵 |
+
+**10 mortas de 15**, contra 9 e 4.
+
+⚠️ **Nota sobre o `M7`, e ela é contra mim**: a minha formulação desta rodada
+**não é a da 2ª**. Aqui eu colapso os sete textos num só **mantendo** a guarda de
+motivo desconhecido; a da 2ª rodada derrubava a guarda junto, e é a guarda que
+`N11`/`N12` matam. **Não houve regressão** — são mutações diferentes com o mesmo
+número, e a minha desta rodada é só outra formulação do `M15`/A13. Registro
+porque o contrário — deixar parecer regressão — é exatamente o erro que cobrei de
+mim no `R-A0` da 2ª rodada.
+
+### As 25 da 2ª rodada, refeitas
+
+| # | sabotagem | 2ª | agora |
+|---|---|---|---|
+| N1 · N2 · N3 · N5 | as quatro contra a DECISÃO do share | ✅ | ✅ mortas |
+| N4 | `semValidade` ignora `signedPdfKey` | ✅ | 🔴 **sobrevive** (⚠️ ver nota) |
+| N6 · N7 | as duas TELAS do share (médico e paciente) | 🔴 | ✅ **MORTAS** → **B2 fechado** |
+| N8 | o `documents-panel` para de avisar | ✅ | ✅ morta |
+| N9 · N20 | `pscOptionLabel` regride / o select volta a `pscLabel` | 🔴 / ✅ | ✅ **MORTAS** → A5 fechado |
+| N10 · N11 · N12 | frase genérica · eco do `?motivo=` · sucesso genérico | ✅ | ✅ mortas |
+| N13 · N24 | saneador apaga sessão viva · perde o "tem o que apagar" | ✅ | ✅ mortas |
+| N14 · N15 · N16 | callback · cron · caminho de erro chamam o saneamento | ✅ | ✅ mortas |
+| N17 | some o filtro `PscProviderSchema` | ✅ | ✅ morta |
+| N18 | some o deadline de 4 s | 🔴 | ⚠️ **MORTA?-TIMEOUT** → **C9** |
+| N19 | expiração volta a só `HH:mm` | ✅ | ✅ morta |
+| N21 · N22 | `grantedSec` do pedido · verifier não anulado | ✅ | ✅ mortas |
+| N23 | o aviso ignora o escopo do link | 🔴 | 🔴 sobrevive → B8, 🔵 |
+| N25 | `getSignatureState` aceita sessão vencida | 🔴 | ✅ **MORTA** → **B6 fechado** |
+
+**23 mortas de 25** (22 por asserção + a `N18` por hang), contra 19.
+
+⚠️ **Nota sobre o `N4`, e ela também é contra mim**: sobrevive hoje, medido
+contra a suíte cheia. A 2ª rodada registrou "morta" e **eu não consigo reproduzir
+aquele resultado**. A fixture explica: os três casos do
+`assinatura-share-sem-validade.test.ts` semeiam `signedPdfKey: "assinado.pdf"` e
+só variam o adapter — **nenhum semeia `signedPdfKey: null` com adapter `mock`**,
+que é o que mataria. Como no `M13`/`M14`, **o registro anterior é que estava
+errado**, não a entrega. O estado, aliás, é **inalcançável**: `signatureAdapter`
+só é gravado no mesmo `update` que grava `signedPdfKey`, e o caminho de erro
+grava `signatureStatus: "ERRO"` **sem** adapter — provado pelo caso novo do
+sprint. Por isso 🔵 junto com o `M14`, não achado novo.
+
+### As 23 novas, dirigidas ao que mudou em `e54f16d`
+
+| # | sabotagem | veredito |
+|---|---|---|
+| P1 | o **callback** deixa de passar `{ userId }` ao saneamento | 🔴 **sobreviveu** → **C2** |
+| P2 | o helper **ignora** o `userId` recebido | ✅ morta |
+| P3 | **o próprio B1**: predicado volta a `status != 'ATIVA'` | ✅ **morta** |
+| P4 | some o ramo `{ expiresAt: null }` | ✅ morta |
+| P5 | some o ramo `expiresAt < agora` | ✅ morta |
+| P6 | some o ramo `{ status: "EXPIRADA" }` | 🔴 **sobreviveu** → **C6** |
+| P7 | o **cron** passa a rodar escopado | 🔴 **sobreviveu** → **C8** |
+| P8 | **A6 regride**: volta a decidir por "veio string" | ✅ morta |
+| P9 | `mensagemSemCreditoNoPsc` nunca nomeia o provedor | ✅ morta |
+| P10 | o toast do `documents-list` volta a ter texto próprio | ✅ morta |
+| P11 | o ramo `contexto="download"` volta a ter copy própria | 🔴 sobreviveu (**ramo morto**, A14) |
+| P12 | **B3 regride**: o manifesto deixa de dizer o adapter | 🔴 **sobreviveu** → **C3** |
+| P13 | o manifesto **afirma** `"certillion"` para todo assinado | 🔴 **sobreviveu** → **C3** |
+| P14 | **A5 regride** no bloco conectado | ✅ morta |
+| P15 | **B4 regride**: falha de sessão nunca recarrega | ✅ morta |
+| P16 | o painel recarrega em TODA falha (contraprova do B4) | ✅ morta |
+| P17 | `adapterEmUso` lê a **env crua** (o "equivalente") | 🔴 sobreviveu → **R3-P17: equivalente, concedido** |
+| P18 | o log de produção mal configurada volta a "Error" | ✅ morta |
+| P19 | `tratarFalhaDeAssinatura` para de emitir o toast | 🔴 **sobreviveu** → **C7** |
+| P20 | o deadline de 4 s vira 4 ms | ✅ morta |
+| P21 | o share avisa o paciente mas não o médico | ✅ morta |
+| P22 | a constante perde o "não entregue ao paciente nem à farmácia" | ✅ morta |
+| P23 | o callback saneia **antes** do update | ✅ morta |
+
+**15 mortas de 23.**
+
+### Placar
+
+| | mutações | mortas | sobreviventes |
+|---|---|---|---|
+| as 15 refeitas | 15 | **10** | 5 |
+| as 25 da 2ª rodada | 25 | **23** (22 + 1 por hang) | 2 |
+| as 23 novas | 23 | **15** | 8 |
+| **total** | **63** | **48** | **15** |
+
+**76% contra 70% na 2ª rodada** — e nas **40 mutações repetidas**, **33 mortas
+contra 28**. Nenhuma trava foi perdida entre `7523b91` e `e54f16d`.
+
+**E o padrão dos 15 sobreviventes mudou de novo.** Ele não é mais "a trava mora
+em quem decide" (1ª rodada) nem o espelho disso (2ª). Agora ele é **"a trava
+mora no MECANISMO, não na FIAÇÃO"**: `P1` (o argumento que o callback passa),
+`P7` (o argumento que o cron não passa), `P12`/`P13` (o campo que o manifesto
+escreve), `P19` (o toast que a função emite). Em todos, a peça central está
+guardada e **o parafuso que a prende, não**.
+
+---
+
+## R3-E4 — o B1, refeito com semeadura MINHA
+
+⛔ Banco de **dev**, tenant descartável, apagado no fim. **Não reusei a fixture
+da entrega** — a fixture da entrega é exatamente onde a cegueira anterior morava.
+
+```
+[R3-E4]  cenário EXATO do B1: Dr.A conclui, Dr.B no app do PSC
+         saneadas=0 · Dr.B verifier="vrf-2eb9c7"                    ✅ SOBREVIVE
+[R3-E4b] o CRON (sem userId) sobre quem está em voo                 ✅ SOBREVIVE
+[R3-E4c] a PENDENTE ABANDONADA continua saneada — pelo relógio      ✅ SANEADA
+[R3-E4d] escopo: a EXPIRADA do colega × saneamento do Dr.A          ✅ SOBREVIVE
+[R3-E4e] status "REVOGADA" com janela ABERTA                        ⚠️ NÃO saneado
+[R3-E4f] a PENDENTE em voo do PRÓPRIO médico                        ✅ SOBREVIVE
+                                                        Tests  6 passed (6)
+```
+
+☠️ **O B1 está morto no predicado, e a prova é minha, não a dele.** As duas
+metades que a 2ª rodada apontou foram para o lugar certo. `P3` — devolver o
+`status != 'ATIVA'` — **morre**. `P2` — o helper ignorar o `userId` recebido —
+**morre**.
+
+### A fixture ainda tem cegueira? **Tem, e são duas.**
+
+Foi a pergunta direta do coder, e a resposta é medida, não lida.
+
+**1. `EXPIRADA` com janela no FUTURO não existe na fixture — e o estado é
+alcançável.** A sabotagem `P6` (apagar o ramo `{ status: "EXPIRADA" }` inteiro)
+**sobrevive**, porque toda linha `EXPIRADA` semeada tem `expiresAt` no passado:
+o ramo do relógio a alcança de qualquer jeito, e o ramo do status **nunca é o que
+decide**.
+
+E o estado existe no produto: `signDocument` marca `status: "EXPIRADA"` quando o
+PSC devolve 401 (`lib/actions/signature.ts:432-438`) **sem tocar em
+`expiresAt`** — uma linha `EXPIRADA` com janela ainda aberta, guardando access
+token e CPF. É exatamente a linha que o ramo do status existe para alcançar, e
+nenhum caso a semeia. 📌 Uma linha na fixture (`semear(EXPIRADA_COM_JANELA,
+"EXPIRADA", 60, true)`) fecha o `P6`.
+
+**2. O predicado virou lista FECHADA, e ninguém testa o que está fora dela.**
+`SignatureSession.status` é `String` livre no schema (não enum), documentado como
+`PENDENTE | ATIVA | EXPIRADA`. O predicado antigo (`!= 'ATIVA'`) era aberto; o
+novo nomeia um valor. Medido em `[R3-E4e]`: uma linha `'REVOGADA'` com janela
+aberta **guarda token e CPF para sempre** — nem o cron nem o callback a alcançam.
+Hoje ninguém escreve `'REVOGADA'`; a questão é que **o dia em que alguém
+escrever, nada avisa**. É o **C6**, e é 🔵 porque o estado não existe ainda.
+
+**O que a fixture ACERTOU, e é o que importa mais**: `PENDENTE_EM_VOO` e
+`EM_VOO_DE_OUTRO` com `expiresAt` no futuro fecham o buraco que produziu o B1, e
+o caso do escopo tem **contraprova** (*"sem `userId` ela É alcançada"*) — sem
+ela, "não tocou" passaria num código que não toca em nada. É o padrão certo, e é
+o que faz `P2` e `P3` morrerem.
+
+---
+
+## R3-E5 — a frase que o médico REALMENTE lê (o A6, refeito)
+
+O desvio agora pergunta *"eu sei o NOME dele?"* (`Object.hasOwn(PSC_LABELS, …)`)
+em vez de *"veio string?"*. Medido em **12 entradas**, incluindo as três chaves
+de protótipo:
+
+```
+[R3-E5] "VIDAAS"        => Seu certificado VIDaaS (Valid) está sem saldo…        ✅ nomeia
+[R3-E5] "BIRDID"        => Seu certificado Bird ID (Soluti) está sem saldo…      ✅ nomeia
+[R3-E5] "SERPROID"      => Seu certificado digital está sem saldo…               ✅ genérica
+[R3-E5] "PSC_NOVO_XPTO" => Seu certificado digital está sem saldo…               ✅ genérica
+[R3-E5] "vidaas"        => Seu certificado digital está sem saldo…               ✅ genérica
+[R3-E5] " VIDAAS "      => Seu certificado digital está sem saldo…               ✅ genérica
+[R3-E5] "__proto__" · "toString" · "constructor" => Seu certificado digital…     ✅ genérica
+[R3-E5] "" · null · undefined                    => Seu certificado digital…     ✅ genérica
+```
+
+☠️ **O A6 está FECHADO, e desta vez no caminho que dispara.** Zero ocorrências de
+*"Seu certificado seu provedor de certificado"*. `P8` (devolver o desvio antigo)
+**morre**; `P9` (nunca nomear) **morre** — as duas direções travadas.
+
+### ⚠️ E isto abre uma pergunta de CONTRATO, não de código (**C5**)
+
+```
+[R3-E4'] pscOptionLabel: ["VIDaaS (Valid)","SERPROID","PSC_NOVO_XPTO",…]
+[R3-E4'] pscLabel      : ["VIDaaS (Valid)","seu provedor de certificado", …]
+```
+
+`grep` por `pscLabel` fora de teste e de comentário: **uma linha, a própria
+definição**. Os dois últimos chamadores de produção saíram **neste commit** — o
+bloco conectado do painel (virou `pscOptionLabel`, o resto do A5) e a
+`mensagemSemCreditoNoPsc` (virou `Object.hasOwn`).
+
+Consequência: a frase *"seu provedor de certificado"* **não alcança mais nenhuma
+tela** — e o `AC-2.3.3` a nomeia na letra:
+
+> *"código sem rótulo de provedor conhecido cai em **'seu provedor de
+> certificado'**"*
+
+O produto hoje faz algo **melhor** do que o criterion pede (uma frase inteira e
+gramatical em vez de um encaixe genérico), e o caso novo assere justamente o
+contrário do texto do criterion (`not.toMatch(/certificado seu provedor/i)`).
+📌 **Não é defeito de código — é a SPEC que ficou para trás.** Proponho reescrever
+o `AC-2.3.3` e o caso alternativo da 2.3 para descreverem a frase genérica, e
+rebaixar `pscLabel` a interno (ou removê-la): hoje é função **exportada,
+documentada e testada** que nenhum caminho de usuário alcança.
+
+---
+
+## R3-[b4] — o B4, e por que eu NÃO considero fechado
+
+Montei o painel e disparei **cada frase que as duas actions de assinatura
+realmente devolvem**, uma por vez:
+
+```
+[b4] refresh=0× | toast=1× | "Conecte seu certificado digital antes de assinar."
+[b4] refresh=1× | toast=1× | "A sessão do certificado expirou. Conecte o certificado novamente."
+[b4] refresh=1× | toast=1× | "A sessão do certificado expirou — conecte novamente."
+[b4] refresh=0× | toast=1× | "O serviço de assinatura recusou este documento. Gere o documento novamente."
+```
+
+E o cenário da SPEC, com três documentos:
+
+```
+[b4b] documentos=3 · toasts=3 · refresh=0×
+[b4b] o painel ainda diz "Conectado até"?  true
+[b4b] ainda oferece reconectar?            true
+```
+
+☠️ **É o mesmo número da 2ª rodada. O caminho vivo não mudou.**
+
+A razão está a três arquivos de distância:
+
+```ts
+// lib/actions/signature.ts:358  — a busca da sessão
+where: { userId: ctx.userId, status: "ATIVA", expiresAt: { gt: new Date() } }
+// :371 — e quando ela volta NULA porque a janela fechou:
+return { ok: false, error: "Conecte seu certificado digital antes de assinar." };
+```
+
+```ts
+// signature-panel.tsx:158  — o desvio novo
+if (/sess[ãa]o do certificado expirou|conecte o certificado/i.test(erro)) {
+```
+
+A frase da linha 371 **não casa** com nenhuma das duas alternativas. A que casa
+(`friendlySignatureError` → `signature.auth_expired`, linha 117) é o caminho em
+que **o PSC** devolve 401 com a nossa janela ainda aberta — mais raro e, no modo
+mock, **inexistente**. O caso novo do sprint usa exatamente essa frase.
+
+⚠️ **E há uma segunda metade, que é de produto e não de fiação**: a frase da
+linha 371 é a MESMA para *"você nunca conectou"* e para *"a sua sessão acabou de
+morrer"*. O médico que estava assinando há 30 segundos lê "Conecte seu
+certificado digital antes de assinar" — que descreve o outro caso. A SPEC pede
+*"mensagem única **com caminho de reconectar**"*; recarregar é metade do pedido, a
+mensagem é a outra.
+
+⛔ **Não consertei.** Casar por string é o que quebrou; a saída provavelmente é a
+action devolver um **código** junto do texto
+(`{ ok:false, code:"sessao_morta", error }`), e isso é decisão de contrato de
+action, não conserto de regex. 📌 E o caso que prova o conserto tem de usar **a
+frase que o produto devolve no cenário da SPEC**, não a que deixa o teste verde.
+
+---
+
+## R3-E10 — o manifesto de portabilidade, executado
+
+O conserto do B3 escreve o campo através de um **cast**
+(`d as { signatureAdapter?: string | null }`). Cast é afirmação sem prova: se o
+`select` não trouxesse a coluna, o campo sairia `null` para todo documento e o
+conserto seria **inerte**, com o compilador calado. Medi:
+
+```
+[R3-E10] documento doc_mock  : signatureStatus="ASSINADO" · signatureAdapter="mock"
+[R3-E10] documento doc_legado: signatureStatus="ASSINADO" · signatureAdapter=null
+[R3-E10] NOTA ent_1: icpSignedAt="2026-08-01T09:05:00.000Z" · signatureAdapter=undefined
+         chaves=["resourceType","id","signedAt","icpSignedAt","practitionerId",
+                 "practitionerName","contentHash","content","addenda"]
+```
+
+✅ **A metade dos documentos funciona de verdade** — o `findMany` sem `select`
+traz a coluna, o cast não esconde nada, e `null` do acervo antigo continua
+`null`.
+
+❌ **Mas ela não tem trava nenhuma** (**C3**). `P12` (o campo some) e `P13` (o
+campo vira `"certillion"` fixo para todo documento assinado) **sobrevivem** à
+suíte cheia. O segundo é o pior dos dois: transformaria o aviso em **afirmação
+falsa** sobre o acervo inteiro do beta, num arquivo que o paciente leva embora.
+
+❌ **A metade das NOTAS não foi feita** (**C4**). O mesmo `registro.json`, vinte
+linhas acima, afirma `icpSignedAt` de um prontuário — e `signProntuario` grava
+`signatureAdapter: adapterEmUso()` em `ProntuarioEntry` (`signature.ts:599`),
+coluna que **existe no schema e não é lida por ninguém**. O argumento do B3 vale
+aqui palavra por palavra: afirmação legível por máquina, mesmo arquivo, mesmo
+consumidor do Épico 27.
+
+❌ **E o contrato não acompanhou** (**C3**). `ExportedDocumentSchema`
+(`packages/contracts/src/clinical-export.ts:91`) **não declara**
+`signatureAdapter`, e `CLINICAL_EXPORT_SCHEMA_VERSION` continua
+`"zyma-clinical-export/1"`. Hoje não quebra porque **`ClinicalExportSchema` nunca
+é usado para `parse`** — só como fonte de tipo (`grep` no repositório inteiro:
+duas ocorrências, a definição e o `z.infer`). Mas o campo entrou justamente para
+um **consumidor automático**, e o primeiro que validar o pacote contra o schema
+publicado **descarta o campo** (`z.object` remove chave não declarada no
+`parse`). Um aviso que só existe fora do contrato não é aviso — é sorte.
+
+---
+
+## R3-E9 — CARGA, e o veredito de arquitetura em 3 faixas
+
+⚠️ **A volumetria é da SPEC, não inventada.** ~87 consultas/médico/mês e 2
+assinaturas por consulta (Q2 da `SPEC-ICP-CERTILLION`). Mas a `SignatureSession`
+**não é por assinatura** — é por **conexão**: ~2/dia por médico. Uma clínica do
+plano CLINICA (4 médicos) gera ~8/dia ≈ **2 900/ano**. **Pico realista ×3 ≈ 8 700
+linhas num tenant** — semeei **9 000**, no banco de dev, tenant descartável,
+apagado ao fim.
+
+```
+[R3-E9]  semeadas 9000 linhas em 2154 ms
+[R3-E9a] CRON (varredura do tenant):        8100 linhas saneadas em 276 ms
+[R3-E9a] 2ª passada (idempotência):            0 linhas em 118 ms
+[R3-E9b] CALLBACK escopado por médico, 30×:  p50=120 ms · p95=155 ms · max=189 ms
+[R3-E9c] getSignatureState (consulta quente), 50×: p50=48 ms · p95=79 ms · max=93 ms
+[R3-E9d] EXPLAIN ANALYZE do UPDATE do saneamento:
+         Index Scan using "SignatureSession_tenantId_userId_idx"
+           Index Cond: ("tenantId" = …)
+           Filter: ((credential IS NOT NULL OR "codeVerifier" IS NOT NULL)
+                    AND (status = 'EXPIRADA' OR "expiresAt" < now() OR "expiresAt" IS NULL))
+           Rows Removed by Filter: 9000
+         Execution Time: 2.778 ms
+```
+
+**Leitura dos números, e ela tem uma nuance que muda a conclusão**: o custo do
+saneamento **não é o banco**. O `EXPLAIN` mede **2,8 ms** de execução sobre 9 000
+linhas; os 120–155 ms do `[R3-E9b]` são **round-trip do Neon**. O que o
+saneamento custa ao médico é **uma ida e volta a mais dentro da transação do
+callback**, não uma varredura cara.
+
+| faixa | o que o dado diz | gatilho para mudar de faixa |
+|---|---|---|
+| 🟢 **CONFORTÁVEL — é onde estamos** | Cron: 8 100 linhas em **276 ms** (2,8 ms de execução) a **3× o pico de 1 ano** da maior clínica. Consulta quente do painel: **p95 = 79 ms**, coberta pelo índice `(tenantId, userId)`. Idempotência sob volume: 2ª passada **0 linhas em 118 ms** | — |
+| 🟡 **ATENÇÃO** | `Rows Removed by Filter: 9000` diz que a varredura **lê todas as linhas do tenant** e filtra em memória — barato hoje, **linear no acervo**. E o saneamento do callback está no **caminho crítico do médico** sem precisar estar: o cron diário cobre o mesmo | **(a)** um tenant passar de **~100 000** linhas; **(b)** o p95 do callback passar de **300 ms**. Ação barata: tirar o saneamento de dentro da transação do callback (é otimização de latência de faxina, não invariante), ou índice parcial em `(tenantId)` `WHERE credential IS NOT NULL OR "codeVerifier" IS NOT NULL` |
+| 🔴 **AGIR** | ☠️ **Não existe política de retenção nenhuma.** O helper **SANEIA, não apaga** — decisão deliberada e correta para auditoria — então a tabela **só cresce, para sempre**. Ninguém definiu por quanto tempo a pergunta *"por que o certificado do Dr. Fulano desconectou no dia 12?"* precisa ser respondível | A tabela cruzar **~5 M linhas**, ou o custo de storage aparecer no relatório. Ação: janela de retenção (`DELETE` acima de 12–24 meses) decidida **pelo dono** — é política de auditoria, não de performance, e hoje **não existe nem como pergunta** |
+
+⛔ **Carga contra a Certillion continua fora**, pelo motivo das duas rodadas
+anteriores: seria gastar dinheiro real num balde único de 200 assinaturas/mês.
+
+---
+
+## R3-A3 — a decisão do dono sobre a contagem em produção
+
+> *"O dono decidiu que a contagem em PRODUÇÃO vira passo humano no relatório
+> final, sem backfill agora. Diga se isso te satisfaz ou se você mantém
+> ressalva."*
+
+**Satisfaz no mérito. Mantenho ressalva no REGISTRO — e ela é pequena.**
+
+No mérito, a decisão **é** a minha recomendação da 2ª rodada, palavra por palavra
+(*"rodar a contagem acima em produção antes do go-live"*). Não tenho argumento
+novo e não vou inventar um para não parecer que cedi: em dev são **0 de 303**
+linhas assinadas, o backfill casaria nada, e `null` = "não sabemos" é leitura
+defensável. **Concordo.**
+
+A ressalva é de mecânica: **"passo humano no relatório final" não é um lugar que
+bloqueia.** Este relatório passa de 2 000 linhas e ninguém o relê no dia do
+go-live — é para isso que existem `docs/CHECKLIST-LANCAMENTO.md` (que já carrega
+o bloqueio A6 do sprint 1, pela D60) e `docs/BUGS.md`. `grep` por
+`backfill|contagem em produção` nesses arquivos hoje: **zero**.
+
+📌 **O que peço é uma linha, não uma discussão**: a consulta somente-leitura da
+`R-A3` registrada na seção A6 do `CHECKLIST-LANCAMENTO.md`, com o critério
+explícito — **se der 0, o A3 morre sem backfill; se der > 0, é backfill antes do
+go-live**. O precedente desta casa é exatamente esse: o **B352** e o **B48**
+registraram *"backfill conferido e dispensado"* com a sonda junto, no `BUGS.md`,
+e é por isso que hoje dá para conferir que foi conferido.
+
+---
+
+## R3-P17 — o "mutante equivalente": **concedo, e corrijo o motivo**
+
+> *"Trocar `adapterEmUso` para ler `process.env.SIGNATURE_ADAPTER` cru não é
+> morto por teste nenhum, e eu afirmo que é porque `buildSignature()` roda ANTES
+> e lança sem credencial. Se houver caminho alcançável, é achado meu."*
+
+**Rodei a `P17`. Sobrevive — e a afirmação está CERTA.** Não achei caminho
+alcançável e não vou fabricar um.
+
+A verificação que fiz, porque "roda antes" é premissa e premissa se mede:
+
+1. **Os dois únicos chamadores** de `adapterEmUso()` são as linhas 418 e 599, e
+   nos dois o `buildSignature()` roda antes (395 e 581). Não há um terceiro —
+   `grep` conferido.
+2. **O predicado real**: `signatureProviders.certillion` é
+   `env === "certillion" && !!CLIENT_ID && !!CLIENT_SECRET`. O mutante é
+   `env === "certillion"`. Eles **só divergem** em
+   `env === "certillion" ∧ ¬(id ∧ secret)` — exatamente o estado em que
+   `buildSignature()` **lança** (`lib/signature.ts:34-39`), antes de qualquer um
+   dos dois chamadores. Nos outros três quadrantes as duas leituras coincidem.
+
+📌 **Onde eu corrijo o docblock**: o motivo escrito nele (*"o `buildSignature()`
+roda ANTES"*) é verdadeiro mas **incompleto** — sozinho ele explicaria só o
+quadrante do throw. O que fecha a equivalência é o par: as duas expressões leem
+**as mesmas três envs**, e o único quadrante em que discordam é o único de que
+`buildSignature()` não deixa sair.
+
+⚠️ **Uma nuance que registro sem transformar em achado**: `signatureProviders` é
+constante de **módulo** (avaliada no import) e `buildSignature()` lê
+`process.env` **na chamada**. Num processo em que a env mude entre o import e a
+chamada, as duas leituras divergem — e aí é o **original** que erra (carimbaria
+`"certillion"` num PDF que o mock assinou, ou o contrário). Isso **não é
+alcançável no deploy** (env fixa no boot do Next, import depois) e é justamente o
+que a suíte faz de propósito com `resetModules()` + `stubEnv`. Registro porque é
+a única forma de as duas diferirem, e porque a escolha do coder — *"ler
+`signatureProviders` carrega a garantia junto"* — continua certa por outra razão:
+é a leitura que **não** depende da ordem das linhas.
+
+**Placar da discussão: 1 a 0 para o coder.** Ele mediu antes de afirmar, e a
+afirmação se sustenta.
+
+---
+
+## R3-E6 — os `caso_positivo` e `casos_alternativos`, reexercitados
+
+| feature | item | como ficou |
+|---|---|---|
+| 2.1 | callback sem verifier → `verifier_ausente` antes da API | ✅ `M9`/`N21`/`N22` mortas · ✅ **e o B1 não fabrica mais este estado** (R3-E4) |
+| 2.1 | PSC concede menos → grava o concedido | ✅ `N21` morta |
+| 2.1 | dois callbacks, mesmo `state` → 2º recusado | ✅ `AC-2.1.5`, 3 casos · `M12` morta |
+| 2.1 | migration falha → aditiva, rollback | ⛔ manual (inalterado) |
+| 2.2 | sem CRM → bloqueio + atalho `/ajustes/perfil` | ✅ caso próprio no start-auth |
+| 2.2 | `/psc-info` fora do ar → emergência, sem travar | ✅ `M8`/`M9`/`N17` mortas · ✅ **e agora a Certillion LENTA também** (`P20` morta; `N18` só por hang → **C9**) |
+| 2.2 | QR em celular real (G4) | ⛔ passo humano |
+| 2.2 | **sessão expira no meio da lista** | ❌ **C1 — ABERTO no caminho vivo, e o conserto prova o outro ramo** |
+| 2.2 | compartilhar assinado por mock → avisar antes | ✅ **A1 e B2 fechados** — a decisão (`N1`–`N5`) e as duas telas (`N6`/`N7`) |
+| 2.3 | provedor não identificável → frase genérica | ✅ **A6 FECHADO** (R3-E5) · ⚠️ **a SPEC é que precisa mudar** (**C5**) |
+| 2.3 | certificado do CFM: copy sem prometer número | ✅ `grep` por número de franquia na copy: zero |
+| 2.3 | D58 reescrita se o custo for repassado | ✅ confirmada pelo dono em 25/08/2026 |
+| 2.3 | texto que assusta → reescrever, não remover | ⛔ julgamento de copy, não runner |
+
+---
+
+## R3-E7 — as travas estáticas, a cobertura por ARQUIVO, e onde ela NÃO roda
+
+```
+$ node scripts/check-spec-tags.mjs
+✓ check-spec-tags: toda tag @spec: está no título de um caso de teste
+
+$ cd packages/db && npx prisma validate
+The schema at prisma\schema.prisma is valid 🚀
+```
+
+Cobertura **por ARQUIVO** (a **B424** proíbe conferir por tag) — os **12 criteria
+executáveis** seguem com caso taggeado, agora em **8** arquivos:
+
+```
+assinatura-callback-pkce.test.ts       2.1.2×2 2.1.3×3 2.1.4×4 2.1.5×3
+assinatura-start-auth-pkce.test.ts     2.1.2×5 2.1.3×3
+assinatura-mensagem-sem-saldo.test.ts  2.3.2×2
+assinatura-share-sem-validade.test.ts  2.2.1×5
+assinatura-travas-de-servidor.test.ts  2.1.3×1 2.2.1×3 2.2.3×3 2.2.4×8   ← +2.2.3 (A9)
+assinatura-painel-conexao.test.tsx     2.2.1×5 2.2.2×4 2.2.3×3 2.2.4×12 2.3.1×2 2.3.4×1
+assinatura-travas-de-decisao.test.tsx  2.2.1×6 2.2.2×4                    ← +B2
+signature-copy-icp.test.ts             2.3.1×3 2.3.2×3 2.3.3×4 2.3.4×5
+```
+
+### ☠️ E é aqui que mora o **C2**: onde essa cobertura NÃO roda
+
+```
+$ grep -n "name:\|run:" .github/workflows/ci.yml
+128:    name: Testes (admin, web, core, contracts)
+157:      run: pnpm --filter admin test
+160:      run: pnpm --filter web test
+172:      run: pnpm --filter @repo/core test
+175:      run: pnpm --filter @repo/contracts test
+```
+
+`@repo/db` **não está no job** — e a exclusão é deliberada e bem argumentada no
+próprio arquivo (*"a suíte dele exige `RUN_DB_TESTS=1` e um Neon acessível […]
+skip verde é pior que ausência"*). **Concordo com o raciocínio.** O problema é a
+consequência: o **único** caso executável que prova o conserto do 🔴 **B1** vive
+lá dentro. Hoje ele só roda se alguém lembrar de rodar.
+
+E a outra metade é pior, porque não depende de CI nenhum:
+
+```ts
+// apps/web/test/assinatura-callback-pkce.test.ts:121 — o espião do saneamento
+sanitizarSessoesDeAssinatura: async (recebido: unknown) => {
+  chamadas.saneamentos += 1;
+  chamadas.saneouComOTx = recebido === tx;   // ← o 1º argumento
+  return 0;                                   // ← o 3º, { userId }, ninguém olha
+},
+```
+
+`P1` — o callback chamar `sanitizarSessoesDeAssinatura(tx)` sem o `{ userId }` —
+**sobrevive a 999 casos verdes**. O docblock do espião explica, com razão, por que
+ele NÃO imita o predicado (*"seria escrever a fixture a partir da minha crença"*).
+Esse argumento **não se aplica ao argumento recebido**: registrar o 3º parâmetro
+é exatamente o que um espião faz bem.
+
+📌 **Duas linhas fecham o C2**: o espião guardar as `opcoes` recebidas e um
+`expect(opcoes?.userId).toBe(USUARIO)`. E o dia em que houver banco de CI,
+`@repo/db` entra no job **com a flag ligada, nunca sem ela**, como o próprio
+`ci.yml` já promete.
+
+⚠️ **Nota de passagem**: o comentário do `ci.yml:152-155` diz que *"o único teste
+que fala com banco de verdade é `apps/web/test/plan-change-aplicacao.db.test.ts`"*.
+Hoje o `apps/web` tem **8 arquivos** `.db.test.ts` (64 casos skipados). O
+comentário está defasado — não muda execução, mas é a frase que alguém vai usar
+amanhã para decidir se precisa de banco no CI.
+
+---
+
+## R3-E8 — o que continua sem ser possível exercitar
+
+Os itens **N1** (conexão real), **N2** (QR em celular), **N3** (migration
+aplicada/revertida), **N4** (375px e acessibilidade) e **N7** (mutações não
+auditadas) das rodadas anteriores seguem **inalterados**, pelas mesmas razões.
+**N5** fechou na 2ª rodada. **N6** (carga contra a Certillion) segue fora — mas a
+carga que **dá** para medir foi medida, em **R3-E9**.
+
+| # | o que | por quê |
+|---|---|---|
+| N9 | **a contagem do acervo em PRODUÇÃO** | ⛔ Não toquei prod. Decidido pelo dono como passo humano — ver **R3-A3**; a ressalva é só de onde registrar |
+| N10 | **o `?assinatura=conectada` no `returnTo` real** (A15) | Exige dev server e página autenticada. Não afirmo nada sobre ele |
+| N11 | **divergência de hidratação** da linha "Conectado até" | Mesma razão. O 🔵 que deixei na 1ª rodada continua aberto e continua meu |
+
+---
+
+## Para o `evaluator` — 3ª rodada
+
+1. **O bloqueio da 2ª rodada (B1) caiu**, e a prova é independente: sonda própria
+   contra o Postgres, semeadura própria, 6/6 (**R3-E4**). `P2` e `P3` morrem.
+2. **A6 e A9 — os dois que "pareciam fechados" na 2ª rodada — fecharam de
+   verdade**, e cada um com as duas direções travadas (`P8`/`P9`, `M5`).
+3. **O bloqueio agora é o C1**, e ele é da mesma família do A6 da 2ª rodada: o
+   conserto do B4 tem caso verde sobre a frase que **quase não roda**, e o caminho
+   literal do caso alternativo da 2.2 mede **exatamente o mesmo** que media antes
+   do conserto. Se o gate for lido pela lista de casos novos, ele passa.
+4. **O C2 é o outro bloqueio, e é de MALHA, não de feature**: a trava do pior bug
+   do sprint não roda no CI, e a metade do alcance não tem trava em lugar nenhum.
+   Pelo meu próprio *definition of done* (*"suíte verde **e no CI**"*), isto não
+   fecha.
+5. **C3 e C4 são o B3 pela metade** — e o `P13`, que afirma `"certillion"` para
+   todo documento assinado com a suíte verde, é o sobrevivente mais caro desta
+   rodada: transformaria um aviso ausente em **afirmação falsa** num arquivo que o
+   paciente leva embora.
+6. **C5 é pedido de atualização da SPEC, não defeito** — o `AC-2.3.3` descreve
+   uma frase que o produto (corretamente) deixou de usar.
+7. **Não abri ID no `BUGS.md`.** Mesmo precedente das duas rodadas: ID é para o
+   defeito que **sobrevive ao sprint**. Se o **C1** ou o **C2** forem adiados em
+   vez de corrigidos, aí sim viram ID — são os dois que eu não deixaria sair do
+   sprint sem uma das duas coisas.
+8. ⚠️ **Leia o `R3-A0`.** Seis das minhas medições estavam erradas por
+   configuração de árvore, e uma delas era um achado que eu ia reportar contra a
+   entrega. Os números desta rodada valem **depois** da correção, não antes.

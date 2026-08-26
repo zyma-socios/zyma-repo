@@ -51,7 +51,29 @@ import { renderProntuarioPdf } from "@/lib/pdf";
 
 type ActionResult<T = undefined> =
   | { ok: true; data?: T }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: SignatureFailureCode };
+
+/**
+ * POR QUE A FALHA CARREGA UM CÓDIGO, e não só a frase.
+ *
+ * ☠️ Achado C1 do gate `testar-sistema:features`, 3ª rodada — e é a MESMA
+ * lição que a D158 pagou caro neste repositório: **casar frase não é casar
+ * classe**.
+ *
+ * O conserto do B4 (recarregar o painel quando a sessão morre) decidia por
+ * regex sobre `error`. Só que existem DUAS frases para "a sessão não serve":
+ * *"A sessão do certificado expirou…"* e *"Conecte seu certificado digital
+ * antes de assinar."* — e a segunda é o caminho literal do caso alternativo
+ * da 2.2. O regex não casava com ela: o gate mediu `refresh = 0×`, o painel
+ * seguiu anunciando "Conectado até", e o número saiu **idêntico ao de antes
+ * do conserto**.
+ *
+ * ⚠️ E o texto é de PRODUTO: ele muda quando a copy melhorar, e vai mudar. Um
+ * comportamento que depende dele quebra em silêncio no dia da reescrita.
+ *
+ * `sessao_morta` cobre as duas frases porque descreve o ESTADO, não o texto.
+ */
+export type SignatureFailureCode = "sessao_morta";
 
 
 function assertCanSign(ctx: AppContext): string | null {
@@ -368,7 +390,11 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
     return { ok: false, error: "Este documento já está assinado." };
   }
   if (!session?.credential) {
-    return { ok: false, error: "Conecte seu certificado digital antes de assinar." };
+    return {
+      ok: false,
+      error: "Conecte seu certificado digital antes de assinar.",
+      code: "sessao_morta",
+    };
   }
   const credential = lerCredencialDaSessao(session.credential);
   if (!credential) {
@@ -433,7 +459,20 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
       await withTenant(ctx.tenantId, (tx) =>
         tx.signatureSession.update({
           where: { id: session.id },
-          data: { status: "EXPIRADA" },
+          /*
+           * ⚠️ `expiresAt` no PASSADO junto com o status, e não só o status
+           * (achado C6): o predicado do saneamento é sobre "ainda dá para
+           * usar", e uma `EXPIRADA` com janela no FUTURO — que é o que este
+           * caminho produzia — passava por ele guardando token e CPF.
+           * ⚠️ E o segredo sai AQUI, na mesma escrita: esperar o cron do dia
+           * seguinte é retenção sem motivo, já que a sessão morreu agora.
+           */
+          data: {
+            status: "EXPIRADA",
+            expiresAt: new Date(),
+            credential: undefined,
+            codeVerifier: null,
+          },
         }),
       ).catch(() => undefined);
     }
@@ -443,7 +482,15 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
         data: { signatureStatus: "ERRO" },
       }),
     ).catch(() => undefined);
-    return { ok: false, error: friendlySignatureError(error, session?.provider) };
+    return {
+      ok: false,
+      error: friendlySignatureError(error, session?.provider),
+      /* Ver `SignatureFailureCode`: quem decide "a sessão morreu" é o CÓDIGO,
+         nunca a frase — a frase é de produto e muda. */
+      ...(error instanceof SignatureAuthExpiredError
+        ? { code: "sessao_morta" as const }
+        : {}),
+    };
   }
 
   revalidatePath("/documentos");
@@ -495,7 +542,11 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     return { ok: false, error: "Este prontuário já está assinado." };
   }
   if (!session?.credential) {
-    return { ok: false, error: "Conecte seu certificado digital antes de assinar." };
+    return {
+      ok: false,
+      error: "Conecte seu certificado digital antes de assinar.",
+      code: "sessao_morta",
+    };
   }
   const credential = lerCredencialDaSessao(session.credential);
   if (!credential) {
@@ -614,11 +665,32 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
       await withTenant(ctx.tenantId, (tx) =>
         tx.signatureSession.update({
           where: { id: session.id },
-          data: { status: "EXPIRADA" },
+          /*
+           * ⚠️ `expiresAt` no PASSADO junto com o status, e não só o status
+           * (achado C6): o predicado do saneamento é sobre "ainda dá para
+           * usar", e uma `EXPIRADA` com janela no FUTURO — que é o que este
+           * caminho produzia — passava por ele guardando token e CPF.
+           * ⚠️ E o segredo sai AQUI, na mesma escrita: esperar o cron do dia
+           * seguinte é retenção sem motivo, já que a sessão morreu agora.
+           */
+          data: {
+            status: "EXPIRADA",
+            expiresAt: new Date(),
+            credential: undefined,
+            codeVerifier: null,
+          },
         }),
       ).catch(() => undefined);
     }
-    return { ok: false, error: friendlySignatureError(error, session?.provider) };
+    return {
+      ok: false,
+      error: friendlySignatureError(error, session?.provider),
+      /* Ver `SignatureFailureCode`: quem decide "a sessão morreu" é o CÓDIGO,
+         nunca a frase — a frase é de produto e muda. */
+      ...(error instanceof SignatureAuthExpiredError
+        ? { code: "sessao_morta" as const }
+        : {}),
+    };
   }
 
   revalidatePath("/encontros");

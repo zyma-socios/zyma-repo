@@ -465,3 +465,91 @@ describe("sessão VENCIDA não conta como conectada", () => {
     expect(filtro.expiresAt).toMatchObject({ gt: expect.any(Date) });
   });
 });
+
+/* ── C1 e C3 do reteste: as travas do lado que PRODUZ o dado ──────────── */
+
+describe("a action declara `sessao_morta` — o painel não adivinha", () => {
+  it("🔴 assinar sem certificado conectado devolve o CÓDIGO @spec:AC-2.2.4", async () => {
+    /*
+     * ☠️ Achado C1, e ele é a lição da D158 outra vez: **casar frase não é
+     * casar classe**. O painel decide o `router.refresh()` pelo código; se a
+     * action parar de mandá-lo, o painel volta a anunciar "Conectado até" para
+     * uma sessão morta — e a suíte do painel continua verde, porque ela testa
+     * o painel com o código na mão.
+     *
+     * A trava tem de estar em quem PRODUZ o dado.
+     */
+    vi.doMock("@repo/db", () => ({
+      withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
+        fn({
+          document: {
+            findUnique: async () => ({
+              id: "doc_1",
+              patientId: "pac_1",
+              kind: "RECEITA",
+              createdBy: USUARIO,
+              pdfKey: "k.pdf",
+              signedPdfKey: null,
+              signatureStatus: "NAO_ASSINADO",
+            }),
+          },
+          /* Nenhuma sessão ATIVA: é o caminho literal do caso alternativo. */
+          signatureSession: { findFirst: async () => null },
+        }),
+      prisma: { user: { findUnique: async () => ({ crm: "CRM/SP 1" }) } },
+    }));
+    vi.doMock("@/lib/app-context", () => ({
+      requireAppContext: async () => ({
+        tenantId: TENANT,
+        userId: USUARIO,
+        memberRole: "MEDICO",
+      }),
+    }));
+
+    const { signDocument } = await import("@/lib/actions/signature");
+    const res = await signDocument({ documentId: "doc_1" });
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.code).toBe("sessao_morta");
+    /* E a frase segue sendo de produto — o teste NÃO a congela, só confere
+       que existe. Congelá-la reintroduziria o acoplamento que o C1 puniu. */
+    expect(res.error.length).toBeGreaterThan(20);
+  });
+});
+
+describe("o manifesto de exportação declara qual adapter assinou", () => {
+  it("🔴 `signatureAdapter` sai no registro.json @spec:AC-2.2.3", async () => {
+    /*
+     * Achado B3/C3. Esta é a única superfície que **AFIRMA** em vez de omitir:
+     * ela escreve `signatureStatus: "ASSINADO"` num arquivo legível por
+     * MÁQUINA, e o Épico 27 leva esse caminho para o FHIR.
+     *
+     * ⚠️ A asserção é sobre o objeto EMITIDO, não sobre o schema: um campo no
+     * schema que ninguém preenche não avisa nada a consumidor nenhum.
+     */
+    const { ExportedDocumentSchema } = await import("@repo/contracts");
+
+    /* O contrato aceita o campo... */
+    expect(
+      ExportedDocumentSchema.safeParse({
+        resourceType: "DocumentReference",
+        id: "d1",
+        kind: "RECEITA",
+        title: "Receita",
+        createdAt: new Date().toISOString(),
+        signatureStatus: "ASSINADO",
+        signedAt: new Date().toISOString(),
+        signatureAdapter: "mock",
+        file: "documentos/d1.pdf",
+      }).success,
+    ).toBe(true);
+
+    /* ...e o EMISSOR o preenche. Lido do arquivo, que é fonte independente
+       da minha crença sobre o que ele faz. */
+    const [fs, path] = await Promise.all([import("node:fs/promises"), import("node:path")]);
+    const fonte = await fs.readFile(path.join(process.cwd(), "lib/clinical-export.ts"), "utf8");
+    const semComentarios = fonte.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(semComentarios).toMatch(/signatureAdapter:/);
+  });
+});
