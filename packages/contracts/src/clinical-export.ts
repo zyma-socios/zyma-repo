@@ -30,6 +30,22 @@ import { z } from "zod";
  * - `schemaVersion` no topo, para o consumidor saber o que espera.
  */
 
+/**
+ * A versão do contrato do pacote exportado.
+ *
+ * 🔴 A REGRA DE EVOLUÇÃO, e ela precisava ficar EXPLÍCITA (achado C3 do gate
+ * `testar-sistema:features`; decidida pelo dono em 25/08/2026):
+ *
+ *   **Campo NOVO e OPCIONAL não sobe a versão.** Consumidor que já lê `/1`
+ *   continua lendo, porque nada que ele conhecia mudou de forma ou sumiu.
+ *
+ *   **Sobe a versão** quem: remove campo, renomeia campo, muda o TIPO de um
+ *   campo existente, ou muda o significado de um valor já emitido.
+ *
+ * ⚠️ Isto estava IMPLÍCITO, e implícito não serve: o `signatureAdapter` foi
+ * acrescentado ao manifesto no sprint 2 da `SPEC-ICP-CERTILLION` sem que
+ * ninguém pudesse dizer, olhando o contrato, se aquilo era `/1` ou `/2`.
+ */
 export const CLINICAL_EXPORT_SCHEMA_VERSION = "zyma-clinical-export/1" as const;
 
 export const ExportedPatientSchema = z.object({
@@ -61,6 +77,19 @@ export const ExportedNoteSchema = z.object({
   signedAt: z.string(),
   /** Assinatura digital ICP-Brasil, quando houver. */
   icpSignedAt: z.string().nullable(),
+  /**
+   * Qual adapter produziu a assinatura — `"mock"` | `"certillion"` | `null`.
+   *
+   * Mesma razão do campo homônimo em `ExportedDocumentSchema` (D63), aplicada
+   * ao irmão: um `icpSignedAt` preenchido AFIRMA, num arquivo legível por
+   * máquina, que o prontuário foi assinado — e sem isto ninguém consegue
+   * distinguir a assinatura de teste da real.
+   *
+   * ⚠️ Ficou de fora na primeira passada da D63 e foi o gate que apontou
+   * (achado C4). Acrescentar campo opcional não sobe o `schemaVersion` — ver a
+   * regra de evolução na constante.
+   */
+  signatureAdapter: z.string().nullable().optional(),
   practitionerId: z.string().nullable(),
   practitionerName: z.string().nullable(),
   /** sha-256 do conteúdo aprovado — prova de integridade. */
@@ -97,6 +126,23 @@ export const ExportedDocumentSchema = z.object({
   createdAt: z.string(),
   signatureStatus: z.string(),
   signedAt: z.string().nullable(),
+  /**
+   * 🔴 QUAL ADAPTER PRODUZIU A ASSINATURA — `"mock"` | `"certillion"` | `null`.
+   *
+   * ☠️ Sem este campo o manifesto **AFIRMA** `signatureStatus: "ASSINADO"`
+   * sobre uma assinatura de teste, num arquivo legível por MÁQUINA. As outras
+   * superfícies do produto apenas omitiam um aviso a uma pessoa; esta declara
+   * um fato falso a um consumidor automático — e este mesmo caminho vira FHIR
+   * no Épico 27, onde alguém tentaria resolver a assinatura de verdade.
+   *
+   * ⚠️ `null` significa **"não sabemos"** (documento anterior à migration do
+   * sprint 2 da `SPEC-ICP-CERTILLION`), e não "certillion". Consumidor que
+   * precise decidir sobre validade deve tratar `null` como desconhecido.
+   *
+   * Opcional de propósito: acrescentá-lo NÃO sobe o `schemaVersion` — ver a
+   * regra de evolução na constante.
+   */
+  signatureAdapter: z.string().nullable().optional(),
   /** Caminho do PDF DENTRO do pacote exportado (zip). */
   file: z.string().nullable(),
 });

@@ -218,6 +218,23 @@ export async function buildPatientRecord(
       id: e.id,
       signedAt: e.signedAt.toISOString(),
       icpSignedAt: e.icpSignedAt?.toISOString() ?? null,
+      /*
+       * D63, aplicada ao irmão (achado C4): o `icpSignedAt` AFIRMA que o
+       * prontuário foi assinado; sem isto ninguém distingue teste de real.
+       *
+       * ⚠️ SEM `as` (achado D4 do delta). O cast era desnecessário — o campo
+       * existe no `schema.prisma` e no client gerado — e o auditor observou
+       * que ele apagaria a rede do `tsc` no dia em que `signatureAdapter`
+       * entrar na projeção `CLINICAL_ACCESS_METADATA_ONLY` com `select`
+       * explícito (o próprio schema diz que isso vai acontecer).
+       *
+       * ⛔ HONESTIDADE SOBRE A PROVA: tentei ISOLAR esse efeito simulando o
+       * campo fora de um `select` e **não consegui** — omitir um campo quebra
+       * outros antes, e o `tsc` reprovou com e sem o cast. Então o que
+       * sustenta a remoção é o cast ser desnecessário, não uma medição da
+       * cegueira. A afirmação do auditor é plausível e não foi verificada.
+       */
+      signatureAdapter: e.signatureAdapter ?? null,
       practitionerId: e.approvedBy,
       practitionerName: e.approvedBy ? (authorName.get(e.approvedBy) ?? null) : null,
       contentHash: e.contentHash,
@@ -256,6 +273,24 @@ export async function buildPatientRecord(
         createdAt: d.createdAt.toISOString(),
         signatureStatus: d.signatureStatus,
         signedAt: d.signedAt?.toISOString() ?? null,
+        /*
+         * 🔴 A QUINTA SUPERFÍCIE DO AVISO DE MODO TESTE, e a única que AFIRMA
+         * em vez de omitir (achado B3 do gate `testar-sistema:features`,
+         * aprovado pelo dono em 25/08/2026).
+         *
+         * As outras quatro deixavam de mostrar um aviso a uma PESSOA. Esta
+         * escreve `signatureStatus: "ASSINADO"` num manifesto legível por
+         * MÁQUINA — e o consumidor previsto não é humano: este mesmo caminho
+         * vira FHIR no Épico 27, onde um consumidor automático tentaria
+         * resolver a assinatura de verdade.
+         *
+         * Um registro de portabilidade que afirma "assinado" sobre uma
+         * assinatura de teste é dado errado, não aviso faltando.
+         *
+         * ⚠️ `null` em documento anterior à migration do sprint 2 significa
+         * "não sabemos", e é assim que deve ser lido — não como "certillion".
+         */
+        signatureAdapter: d.signatureAdapter ?? null,
         file: key ? path : null,
       };
     }),

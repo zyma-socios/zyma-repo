@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ReviewClient } from "@/components/scribe/review-client";
+import { AvisoRetornoDoPsc } from "@/components/assinatura/aviso-retorno-do-psc";
 import { SignaturePanel } from "@/components/scribe/signature-panel";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +28,26 @@ export const metadata = { title: "Revisão do encontro" };
 /** Revisão/aprovação do rascunho — o médico é o autor. */
 export default async function RevisaoPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ sessionId: string }>;
+  /*
+   * ☠️ O RETORNO DO PSC CHEGA AQUI, e era DESCARTADO — achado A15 do gate
+   * `testar-sistema:features`.
+   *
+   * O painel manda `from: /encontros/${sessionId}/revisao`, e o callback
+   * redireciona para cá com `?assinatura=conectada` (ou `&motivo=`). Só que
+   * esta página não declarava `searchParams`, então o médico voltava do
+   * provedor exatamente para a tela de onde saiu — sem confirmação nenhuma de
+   * que a conexão deu certo, e sem explicação nenhuma quando não deu.
+   *
+   * ⚠️ É o MESMO defeito que a `/encontros` tinha, e o conserto de lá não
+   * alcançou aqui porque o `returnTo` aponta para cá no caso comum: quem
+   * conecta o certificado está no meio de uma revisão.
+   */
+  searchParams: Promise<{ assinatura?: string; motivo?: string }>;
 }) {
+  const { assinatura, motivo } = await searchParams;
   const ctx = await requireAppContext();
   // Conteúdo clínico: gate no SERVIDOR (Épico 14, 1.2). canApprove abaixo é só
   // decoração de UI — esta página entrega transcrição e prontuário estruturado,
@@ -175,6 +193,17 @@ export default async function RevisaoPage({
   return (
     <div className="relative">
       <PageBackdrop />
+      {/*
+        O retorno do PSC — MESMO componente da `/encontros`, e é por isso que
+        ele existe (achado A4: com o JSX inline, desligar o bloco deixava 58
+        casos verdes). Aqui é o destino COMUM do `returnTo`, porque quem
+        conecta o certificado está no meio de uma revisão.
+      */}
+      {(assinatura || motivo) && (
+        <div className="mb-4">
+          <AvisoRetornoDoPsc assinatura={assinatura} motivo={motivo} />
+        </div>
+      )}
       {/* Título visível é o nome do paciente (hero do ReviewClient) — o h1
           fica sr-only aqui para não duplicar. */}
       <PageHeader
@@ -222,6 +251,8 @@ export default async function RevisaoPage({
           kind: d.kind,
           title: d.title,
           createdAtISO: d.createdAt.toISOString(),
+          /* Sprint 2: a 4ª superfície de download precisa da marca (A2). */
+          signatureAdapter: d.signatureAdapter ?? null,
         }))}
         shareLinks={shareLinks.map((l) => ({
           id: l.id,
@@ -246,6 +277,8 @@ export default async function RevisaoPage({
               provider={signature.provider}
               expiresAtISO={signature.expiresAtISO}
               hasCrm={signature.hasCrm}
+              pscs={signature.pscs}
+              modoTeste={signature.modoTeste}
             />
           ) : null
         }

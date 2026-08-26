@@ -413,6 +413,14 @@ model Document {
   signatureId     String?
   signedAt        DateTime?
   signedBy        String? // → user.id (médico signatário)
+  /// Qual adapter produziu esta assinatura: `mock` | `certillion`.
+  ///
+  /// Nasce no sprint 2 (feature 2.1) e não no 4 porque é a 2.2 que precisa
+  /// LER o campo. Sem ele, documento assinado pelo mock no beta passaria a
+  /// parecer válido no instante em que o fornecedor real fosse ligado — a
+  /// tarja "SEM VALIDADE" é do PDF, mas o badge da lista lê o banco.
+  /// Nulo em documento anterior a esta migration (lacuna L3).
+  signatureAdapter String?
 
   @@index([tenantId])
   @@index([tenantId, patientId])
@@ -578,6 +586,24 @@ model SignatureSession {
   provider   String // identificador do PSC (VIDAAS | SAFEID | ...) — lista ABERTA, vem de /psc-info
   status     String    @default("PENDENTE") // PENDENTE | ATIVA | EXPIRADA
   state      String? // anti-CSRF do fluxo de autorização
+  /// `code_verifier` do par PKCE (S256), de USO ÚNICO.
+  ///
+  /// Nasce junto com o `state` em `startSignatureAuth` e é apagado no mesmo
+  /// `update` que anula o `state`, no callback. Precisa persistir porque o
+  /// desafio vai ao PSC no `/authorize` e o verifier só é apresentado no
+  /// `/token`, uma viagem de navegador depois — sem coluna, o `/token`
+  /// responderia `invalid_grant` DEPOIS de o médico já ter autenticado.
+  codeVerifier String?
+  /// Duração PEDIDA ao PSC, em segundos (`SIGNATURE_SESSION_OPTIONS`).
+  /// Guardada para diagnóstico: é o que explica um `grantedSec` menor.
+  lifetimeSec  Int?
+  /// Duração CONCEDIDA pelo PSC (`expires_in` do `/token`), em segundos.
+  ///
+  /// 🔴 É ESTA que manda (regra R6 do fornecedor), nunca a pedida. O SerproID
+  /// entrega 15 min por padrão e o RemoteID admite até 24 h — anunciar a
+  /// pedida faria a tela prometer "conectado até as 20h" numa sessão que
+  /// morre às 9h15, e o médico descobriria no meio de uma lista.
+  grantedSec   Int?
   /// Path interno de retorno pós-callback (query `from` validada).
   returnTo   String?
   credential Json?
@@ -587,6 +613,19 @@ model SignatureSession {
 
   @@index([tenantId, userId])
   @@index([state])
+  /// 🔴 GARANTIA QUE NÃO APARECE AQUI: existe um índice ÚNICO PARCIAL
+  /// (`signature_session_uma_ativa_por_medico`) impondo UMA sessão `ATIVA` por
+  /// médico — `UNIQUE (tenantId, userId) WHERE status = 'ATIVA'`.
+  ///
+  /// ⚠️ Índice parcial não é expressável no schema do Prisma, então ele mora só
+  /// na migration `20260826120000_signature_session_uma_ativa_por_medico` —
+  /// mesma disciplina do `EXCLUDE` de `appointment_no_overlap`. **Leia aquele
+  /// arquivo antes de mexer neste model**: um `@@unique` aqui geraria um índice
+  /// TOTAL e proibiria as linhas `EXPIRADA`, que existem de propósito.
+  ///
+  /// Origem: achado D1 do delta do gate `verificar-seguranca:full` — sob
+  /// READ COMMITTED, duas reconexões simultâneas gravavam duas `ATIVA` com
+  /// access token e CPF, medido em 6 corridas de 6.
 }
 
 /// Link seguro de compartilhamento com o paciente (analise-compartilhamento).
@@ -651,6 +690,14 @@ model ProntuarioEntry {
   signedPdfKey String?
   signatureId  String?
   icpSignedAt  DateTime?
+  /// Qual adapter produziu esta assinatura: `mock` | `certillion`.
+  /// Mesma razão do campo homônimo em `Document` (lacuna L3).
+  ///
+  /// ⚠️ É METADADO de assinatura, não conteúdo clínico — pode entrar na
+  /// projeção `CLINICAL_ACCESS_METADATA_ONLY` sem quebrar a invariante 3.
+  /// Não entra AINDA: nada no sprint 2 o lê por ali. Quem precisar (o
+  /// `signingStartedAt` da 4.2 é o caso conhecido) acrescenta junto.
+  signatureAdapter String?
 
   draft ProntuarioDraft @relation(fields: [draftId], references: [id])
 

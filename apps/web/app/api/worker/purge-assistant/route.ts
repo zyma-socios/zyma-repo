@@ -1,5 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ASSISTANT_RETENTION_DAYS, executarPurga, prisma, withTenant } from "@repo/db";
+import {
+  ASSISTANT_RETENTION_DAYS,
+  apagarSessoesDeAssinaturaVelhas,
+  executarPurga,
+  prisma,
+  sanitizarSessoesDeAssinatura,
+  withTenant,
+} from "@repo/db";
 import { log } from "@/lib/observability";
 import { internalWorkerSecret } from "@/lib/scribe-services";
 
@@ -104,6 +111,8 @@ export async function GET(req: NextRequest) {
 
   let mensagens = 0;
   let conversasVazias = 0;
+  let sessoesSaneadas = 0;
+  let sessoesApagadas = 0;
   let clinicasVisitadas = 0;
   let cutoff: Date | null = null;
 
@@ -113,6 +122,40 @@ export async function GET(req: NextRequest) {
     const resumo = await withTenant(tenantId, (tx) =>
       executarPurga(tx, { agora, aplicar }),
     );
+
+    /*
+     * ⚠️ PEGA CARONA NESTA PASSADA DE PROPÓSITO, e a razão é operacional.
+     *
+     * Sanear as sessões de certificado (sprint 2 da SPEC-ICP-CERTILLION,
+     * achado A6 do gate de segurança) precisa exatamente do que esta rota já
+     * tem: uma passada diária que enumera clínicas e entra em cada uma sob
+     * `withTenant`. Uma rota própria exigiria uma entrada NOVA no Vercel Cron
+     * — e o modo de falha de cron que ninguém agendou é SILÊNCIO: a rota
+     * existe, o código está certo, e nada nunca roda. Este agendamento já está
+     * de pé e o `CRON_SECRET` já está setado.
+     *
+     * ⛔ A dívida honesta: o nome da rota agora mente um pouco. Se aparecer
+     * uma terceira tarefa diária, o certo é renomear para algo como
+     * `/api/worker/faxina` em vez de continuar pendurando coisa aqui.
+     *
+     * Respeita o `?ensaio=1`: em dry-run nada é escrito.
+     */
+    if (aplicar) {
+      sessoesSaneadas += await withTenant(tenantId, (tx) =>
+        sanitizarSessoesDeAssinatura(tx, agora, { escopo: "clinica-inteira" }),
+      );
+      /*
+       * E o segundo tempo: a linha já saneada, velha demais para servir à
+       * auditoria, sai de vez (12 meses, decisão do dono em 25/08/2026).
+       *
+       * ⚠️ DEPOIS do saneamento, na mesma passada: o `deleteMany` só alcança
+       * linha SEM segredo, então rodar antes deixaria para o dia seguinte
+       * exatamente a linha que acabou de ser limpa.
+       */
+      sessoesApagadas += await withTenant(tenantId, (tx) =>
+        apagarSessoesDeAssinaturaVelhas(tx, agora),
+      );
+    }
 
     mensagens += resumo.mensagens;
     conversasVazias += resumo.conversasVazias;
@@ -156,6 +199,10 @@ export async function GET(req: NextRequest) {
     clinicas: clinicasVisitadas,
     mensagens,
     conversasVazias,
+    /* Sessões de certificado que tiveram token/verifier apagados nesta
+       passada. Sempre 0 em `?ensaio=1` — o saneamento não tem dry-run. */
+    sessoesDeAssinaturaSaneadas: sessoesSaneadas,
+    sessoesDeAssinaturaApagadas: sessoesApagadas,
     truncado,
   });
 }

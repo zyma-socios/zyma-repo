@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Reveal } from "@/components/dashboard/reveal";
+import { AvisoRetornoDoPsc } from "@/components/assinatura/aviso-retorno-do-psc";
 import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 
 export const dynamic = "force-dynamic";
@@ -69,7 +70,17 @@ const PER_PAGE = 20;
 export default async function EncontrosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string; p?: string }>;
+  /*
+   * `assinatura` e `motivo` chegam do callback do certificado — a rota
+   * redireciona para cá com `?assinatura=erro&motivo=<...>` ou
+   * `?assinatura=conectada`.
+   *
+   * ☠️ Eles eram DESCARTADOS: a declaração era `{ f?, p? }` e os dois params
+   * caíam no vazio. O médico voltava do PSC depois de uma falha para uma
+   * lista de encontros que não dizia nada — e os seis motivos que a rota já
+   * sabia distinguir morriam na barra de endereço.
+   */
+  searchParams: Promise<{ f?: string; p?: string; assinatura?: string; motivo?: string }>;
 }) {
   const ctx = await requireAppContext();
   // Gate no SERVIDOR. Esta lista é METADADO (que consultas existem, quando, em
@@ -77,7 +88,7 @@ export default async function EncontrosPage({
   // revisão, gateadas por `read_content`. SECRETARIA não tem nenhuma concessão
   // em `prontuario` — sem isto, bastava navegar pela URL (Épico 14, 1.2).
   if (!can(ctx.memberRole, "prontuario", "read_metadata")) redirect("/");
-  const { f, p } = await searchParams;
+  const { f, p, assinatura, motivo } = await searchParams;
   const filter: Filter = f === "revisar" || f === "aprovadas" ? f : "todas";
 
   const db = await tenantDb();
@@ -157,6 +168,21 @@ export default async function EncontrosPage({
           }
         />
       </Reveal>
+
+      {/*
+        O retorno do PSC, ANTES dos filtros: é a consequência da última ação
+        do médico, e a primeira coisa que ele precisa saber ao voltar.
+
+        ⚠️ A decisão e a renderização moram no COMPONENTE, não aqui — achado
+        A4 do gate `testar-sistema:features`: com o JSX inline nesta página,
+        desligar o bloco inteiro deixava 58 casos verdes, porque nenhuma suíte
+        renderiza um Server Component com contexto de app e banco.
+      */}
+      {(assinatura || motivo) && (
+        <Reveal>
+          <AvisoRetornoDoPsc assinatura={assinatura} motivo={motivo} />
+        </Reveal>
+      )}
 
       <Reveal index={1}>
         <div role="group" aria-label="Filtros" className="flex flex-wrap gap-2">

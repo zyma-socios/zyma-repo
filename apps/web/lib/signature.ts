@@ -1,5 +1,7 @@
 import "server-only";
 import {
+  KNOWN_PSC_PROVIDERS,
+  PscProviderSchema,
   SignatureCredentialSchema,
   type SignatureCredential,
   type SignatureProfile,
@@ -56,6 +58,118 @@ export function buildSignature(): SignaturePort {
 
 /** Durações oferecidas ao médico para a sessão do certificado (1 h, 4 h, 12 h). */
 export { SIGNATURE_SESSION_OPTIONS } from "@repo/contracts";
+
+/** O que o seletor de provedor da feature 2.2 recebe. */
+export interface PscsDisponiveis {
+  /** Códigos de PSC, na ordem em que serão oferecidos. */
+  providers: string[];
+  /**
+   * `true` quando a lista veio do `/psc-info` do fornecedor; `false` quando é
+   * a lista de emergência. A tela avisa, discretamente, no segundo caso.
+   */
+  aoVivo: boolean;
+}
+
+/**
+ * A lista de PSCs que o médico pode escolher.
+ *
+ * ⚠️ `listarPscs()` NÃO está no `SignaturePort` — é método só do adapter da
+ * Certillion, porque o port descreve o FLUXO de assinatura e isto é consulta
+ * de catálogo. Por isso a checagem é por instância e não por interface.
+ *
+ * Cai na lista de emergência em DOIS casos, e os dois são normais:
+ *   1. `SIGNATURE_ADAPTER=mock` — não há catálogo de terceiro para consultar;
+ *   2. o `/psc-info` não respondeu — indisponibilidade de terceiro não pode
+ *      travar o formulário (caso alternativo da 2.2).
+ *
+ * 🔴 Nunca lança e nunca devolve lista vazia: um select vazio é uma tela que
+ * não deixa o médico conectar o certificado, e a causa (API de terceiro fora
+ * do ar) é a que ele menos pode resolver.
+ */
+export async function listarPscsDisponiveis(): Promise<PscsDisponiveis> {
+  const emergencia = { providers: [...KNOWN_PSC_PROVIDERS], aoVivo: false };
+  /*
+   * ☠️ `buildSignature()` DENTRO do try, e isto é conserto de um defeito que
+   * eu introduzi e que a trava do achado A9 pegou.
+   *
+   * Com `SIGNATURE_ADAPTER=certillion` e as credenciais AUSENTES, ele LANÇA de
+   * propósito (nunca cair em mock silencioso é regra da casa). Só que esta
+   * função está no caminho de render da revisão do encontro: com a chamada
+   * fora do try, uma env mal configurada não degradava o seletor — derrubava a
+   * PÁGINA INTEIRA, com 500, para o médico que só queria ler o prontuário.
+   *
+   * A regra de "produção escolhe explicitamente" continua de pé onde ela
+   * importa: quem ASSINA chama `buildSignature()` direto e recebe o erro. Aqui
+   * é consulta de catálogo — degradar para a lista de emergência é o
+   * comportamento certo, e é o mesmo do `/psc-info` fora do ar.
+   */
+  try {
+    const port = buildSignature();
+    if (!(port instanceof CertillionSignatureAdapter)) return emergencia;
+    /*
+     * 🔴 DEADLINE, e ele existe para um modo de falha específico: a Certillion
+     * LENTA, não a Certillion fora do ar.
+     *
+     * Esta função está no caminho de RENDER da revisão do encontro. Fora do
+     * ar, o `fetch` falha e caímos na emergência em milissegundos. Lenta, a
+     * página inteira fica pendurada — de todos os médicos, ao mesmo tempo, por
+     * quanto tempo o terceiro quiser. O gate de segurança pendurou 3009 ms
+     * numa PoC e mediu deadline nenhum.
+     *
+     * 4 s: o suficiente para uma chamada saudável (o `/psc-info` responde em
+     * centenas de ms) e curto o bastante para a tela não parecer travada. Ao
+     * estourar, cai na lista de emergência — que é exatamente o comportamento
+     * já desenhado para indisponibilidade de terceiro.
+     */
+    const providers = await Promise.race([
+      port.listarPscs(),
+      new Promise<never>((_, rejeitar) =>
+        setTimeout(() => rejeitar(new Error("psc-info-timeout")), 4000).unref?.(),
+      ),
+    ]);
+    /*
+     * ⚠️ A resposta é de TERCEIRO e vira `value` de `<SelectItem>` e, depois,
+     * `pscName` no `/authorize`. `PscProviderSchema` tem o regex
+     * `^[A-Z0-9_]+$` — o mesmo que hoje impede `__proto__` e `toString` de
+     * alcançarem a cadeia de protótipo no `pscLabel`. Sem este filtro, um
+     * valor torto do fornecedor entra na tela e é RECUSADO pela nossa própria
+     * action depois, com o médico sem entender por quê.
+     */
+    const validos = providers.filter((p) => PscProviderSchema.safeParse(p).success);
+    return validos.length > 0 ? { providers: validos, aoVivo: true } : emergencia;
+  } catch (error) {
+    /*
+     * ☠️ DOIS MOTIVOS DIFERENTES CAEM AQUI, e tratá-los como um só apaga o
+     * único sinal de uma produção mal configurada (achado A11 do reteste).
+     *
+     * `error.name` de um `Error` genérico é a palavra "Error" — e era isso que
+     * o log dizia quando o `buildSignature()` estourava por falta de
+     * credencial. Uma produção com `SIGNATURE_ADAPTER=certillion` e as envs
+     * vazias mostrava ao médico um seletor com cara de saudável (a lista de
+     * emergência), sem nada nos logs além de uma palavra.
+     *
+     * ⚠️ A mensagem do erro de CONFIGURAÇÃO é nossa e não tem segredo dentro
+     * (é o texto do `throw` em `buildSignature`), então pode ir para o log. A
+     * de terceiro continua reduzida ao envelope (B373/B374) — corpo de
+     * provedor nunca entra.
+     */
+    const ehConfiguracao =
+      error instanceof Error && error.message.includes("CERTILLION_CLIENT_ID");
+    if (ehConfiguracao) {
+      console.error(
+        "[signature] 🔴 adapter certillion SEM credencial — o seletor caiu na lista " +
+          "de emergência e a assinatura NÃO vai funcionar:",
+        error.message,
+      );
+    } else {
+      console.warn(
+        "[signature] /psc-info indisponível; usando a lista de emergência:",
+        error instanceof Error ? error.name : "erro desconhecido",
+      );
+    }
+    return emergencia;
+  }
+}
 
 /**
  * O `redirect_uri` do fluxo OAuth — FONTE ÚNICA para as duas pontas.

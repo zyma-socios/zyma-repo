@@ -96,64 +96,147 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 24/08/2026 ao fim do **sprint 1 da `SPEC-ICP-CERTILLION`**.
-> A narrativa da execução fica nas `decisoes` da SPEC, em `gates_executados`, em
-> `evaluator_rodada_1`/`evaluator_rodada_2` e nos quatro relatórios de
-> `docs/gates/icp-certillion-1-*`. O que ganhou lastro desceu para "Não repetir".
+> Substituído em 25/08/2026 ao fim do **sprint 2 da `SPEC-ICP-CERTILLION`**.
+> A narrativa da execução fica nas `decisoes` da SPEC (D57–D63), em
+> `gates_executados` e nos quatro relatórios de `docs/gates/icp-certillion-2-*`
+> — que somam ~5.000 linhas e registram **quatro rodadas** de gate. O que ganhou
+> lastro desceu para "Não repetir".
 
 - 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
   depois disso terá **só estes arquivos** — nem ele ao lado, nem histórico de
   conversa. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
   não existe.** Antes de decidir "porque parece óbvio", procure em `decisoes` da
   SPEC do assunto e em "Não repetir" abaixo.
-- ✅ **O SPRINT 1 DA `SPEC-ICP-CERTILLION` FECHOU** (`done` pelo `evaluator`, 2ª
-  rodada) e está **mergeado em `dev` e EMPURRADO** (`7297c47`, `9a937ea`). É o
-  primeiro fechamento desta SPEC. O sprint 2 já tem os **16 criteria numerados**
-  e o prompt pronto em `docs/sessoes/prompt-sprint-2-icp-certillion.md`.
-- ⚠️ **MAS O `done` É DELIMITADO, e confundir isso é o erro mais caro daqui**:
-  16 dos 19 criteria foram provados por execução do `evaluator`; **três não, e
-  ele declara que NÃO os aprova**. O passo `/oauth/signature` — o único que
-  assina e o único que **cobra** — **nunca falou com a API real**. Tudo verde
-  foi provado com `fetch` injetado. `done` aqui **não** quer dizer "a assinatura
-  funciona".
-- 🙋 **D60 — o certificado tem de vir de um MÉDICO, e isso não muda com
-  esforço.** A Certillion mandou `CLIENT_ID`/`SECRET`, que autentica o nosso
-  *servidor*; certificado identifica a *pessoa* que assina e vem de um PSC.
-  e-CNPJ não assina receita. Os três criteria estão **adiados**, e o gancho que
-  impede o esquecimento é a **seção A6 do `docs/CHECKLIST-LANCAMENTO.md`**, como
-  bloqueio de go-live. ✅ Candidato natural: um médico do beta.
-- ⚙️ **O harness existe**: `pnpm --filter @repo/core certillion:smoke`. Com
-  `--ate-upload` ele exercita credencial, `/psc-info` e o multipart **sem gastar
-  assinatura** — vale rodar antes do sprint 2, porque é ele que diz se a lista
-  real de PSCs bate com a nossa. Com `--confirmo` gasta **1 assinatura real**.
-- ☠️ **A BRy SAIU DO CÓDIGO (D50)**, e com ela morreram a **B373** e a **B374**,
-  as duas agora `verificado`. O `EXCECOES` do `check-provider-error-body.mjs`
-  está **vazio** — o estado saudável. ⚠️ **A trava não melhorou**: os furos dela
-  seguem de pé; o que sumiu foi o único caso conhecido que ela não pegava.
-- 🟡 **DUAS LACUNAS DE PROCESSO ABERTAS, e as duas são da mesma família** —
-  verde no que se mediu, vermelho no que não se mediu:
-  **(1) `pnpm build` não está na lista do fechamento** (B423). Ele estava
-  VERMELHO em `dev` antes deste sprint e um gate completo não viu, porque a
-  regra violada era do *bundler* e o `check-types` passa.
-  **(2) `sincronizar-docs` é gate universal mas não está no array `gates`** da
-  maioria das SPECs — então o `evaluator`, que confere a lista declarada, não
-  tem como cobrá-lo. ☠️ **Aconteceu neste sprint**: ele rodou ATRASADO, depois
-  do `done`, do merge e do push, e quem percebeu foi o dono.
-- 🟡 **B424 aberta** — a tag `@spec:AC-x.y.z` **não tem namespace de SPEC**:
-  `AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a mesma string, e os
-  testes das duas vivem em `packages/core`. ⛔ Conferir cobertura por tag mente;
-  **confira por ARQUIVO** — a lista está em `meta.convencao_de_tag` da SPEC.
-- 🙋 **CONTINUA DO DONO, nada bloqueia merge**: **Q2** (teto de assinaturas por
-  plano — bloqueia o sprint 5) · **Q3** (base legal/contrato de operador com a
-  e-Sec: o PDF com dado de saúde fica 24–48 h no servidor deles — é go-live, com
-  o Dudu, ao lado da **P13**) · **G7** (até o sprint 5 **nada** freia o volume de
-  assinaturas, e `SIGNATURE_MONTHLY_HARD_CAP` é lida por **zero** `.ts`) · e os
-  **dois e-mails ao Rodrigo Sodré** (aval por escrito para produção; quem paga a
-  franquia do PSC — a resposta reescreve a D58 e a copy da feature 2.3).
-- ⚠️ **`P13` continua aberta e bloqueia o GO-LIVE**, não o merge. O dono trata
-  com o Dudu — **não reabra o assunto com ele.**
+- ⏳ **O SPRINT 2 DA `SPEC-ICP-CERTILLION` ESTÁ EM `review`, NÃO EM `done`.** As
+  três features estão implementadas e commitadas em `feat/icp-s2-sessao-do-certificado`
+  (6 commits, `32d05f7`→`be21d53`, **nada empurrado**, nada mergeado). ⛔ **O
+  `evaluator` NÃO rodou.** Dos quatro gates: `verificar-seguranca:full` 🟢
+  (aprovado na 3ª E na 4ª rodada), `conserta-design-ruim` 🟢, `acessibilidade` 🟢,
+  e o `testar-sistema:features` **sem veredito formal** — ele reprovou nas
+  rodadas 1–3 e a 4ª encerrou duas vezes antes de fechar. O relatório dele
+  responde as perguntas em aberto e confirma os consertos por diff, mas **não há
+  🟢 escrito**. Quem retomar: peça o veredito antes do `evaluator`.
+- ✅ **O QUE O SPRINT ENTREGA**: o médico escolhe provedor (lista viva do
+  `/psc-info`, com queda para a de emergência) e duração (1 h/4 h/**12 h**
+  pré-selecionada), autoriza no PSC, e volta com o certificado conectado —
+  vendo o **horário REAL** de expiração, de quem é o certificado e de quem é a
+  franquia. O PKCE persiste em `SignatureSession.codeVerifier` e as três guardas
+  que o sprint 1 plantou saíram.
+- ☠️ **A REGRESSÃO MAIS CARA DO SPRINT FOI MINHA, E OS DOIS GATES A ACHARAM
+  SOZINHOS.** O saneamento que escrevi para fechar a retenção varria a sessão
+  **EM VOO de outro médico da mesma clínica**: o `state` sobrevivia e o
+  `codeVerifier` não, então o colega voltava do PSC e caía em `verifier_ausente`
+  — cuja frase manda falar com o nosso suporte, que é exatamente o chamado que a
+  feature 2.3 existe para evitar. Bastavam dois médicos conectando na mesma
+  manhã. ⚠️ **A fixture não viu porque eu semeei `PENDENTE` só com janela JÁ
+  VENCIDA e a chamei `PENDENTE_ABANDONADA`** — o nome era a crença.
+- ⚠️ **O PREDICADO DO SANEAMENTO ERROU DUAS VEZES, EM DIREÇÕES OPOSTAS**, e a
+  forma final é por NEGAÇÃO: `NOT(status IN ('ATIVA','PENDENTE') AND expiresAt >
+  agora)`, mais ramo próprio para `expiresAt = null`. A 1ª versão (`!= 'ATIVA'`)
+  era larga demais; a 2ª virou **lista fechada de status** e deixava
+  `'REVOGADA'` guardando token para sempre. ⛔ **O ramo nulo NÃO é estilo**:
+  `NOT(… AND expiresAt > now)` com NULL avalia **NULL** em SQL e a linha não
+  entra no `WHERE` — lógica de três valores, medida contra o Postgres.
+- 🔴 **`SIGNATURE_ADAPTER` MUDOU DE SIGNIFICADO NO ACERVO.** `Document` e
+  `ProntuarioEntry` ganharam `signatureAdapter`, gravado **no momento da
+  assinatura**. São **CINCO** superfícies avisando modo teste (o painel, o badge
+  da lista, dois downloads e o compartilhamento), mais o **manifesto de
+  exportação** (D63) — e a lista de três da SPEC era pista, não inventário.
+  ⚠️ `null` significa "não sabemos", nunca "certillion".
+- 🙋 **PASSOS HUMANOS, e os três dependem de você**: (1) um médico com e-CPF
+  conecta o certificado real e assina — é o **A6** do `CHECKLIST-LANCAMENTO.md`,
+  e fecha junto com os criteria adiados do sprint 1 pela **D60**; (2) o QR em
+  **celular real** (gap G4 — jsdom não escaneia QR); (3) a **contagem de
+  documentos assinados em produção**, recém-acrescentada ao A6 com o critério
+  escrito (0 → morre; >0 → backfill antes do go-live).
+- ✅ **`SameSite` MEDIDO** depois de o gate pedir três rodadas seguidas:
+  `apps/web/lib/auth.ts` não tem bloco `advanced`, e o default do Better Auth
+  1.6.25 é `lax` (`cookies/index.mjs:33`, lido do pacote instalado). `Lax`
+  **envia** o cookie na volta do PSC — o modo de falha temido (`Strict` → o
+  médico cai em `/login` com a autorização queimada) **não se aplica**.
+  ⚠️ Isso prova a CONFIGURAÇÃO, não a viagem real.
+- ⚠️ **A B418 FOI FECHADA POR DECISÃO (D61), e o número tem gatilho de
+  reabertura**: `testTimeout: 30_000` no `apps/web/vitest.config.ts`. O primeiro
+  `await import("@repo/core/adapters")` paga **7735 ms** de grafo contra o teto
+  padrão de 5000 — as rodadas VERDES é que eram as sortudas (o mesmo commit deu
+  6, 13 e 0 falhas). ⛔ **Não é licença para teste lento**: o teto absorve custo
+  de CARGA, não de execução, e o gate observou que 30 s é ~1,46× do pior caso
+  medido, não um limite derivado.
+- 🟡 **B425 ABERTA, e o gate só não bloqueou por causa do registro**: os testes
+  de `packages/db` **não rodam no CI**, e é lá que mora a trava do PREDICADO
+  acima. A trava da FIAÇÃO está em `apps/web` e essa o CI roda — a rede é
+  parcial, não zero. Dono: `infra-developer`.
+- ⚠️ **TRÊS CRITERIA FORAM ALTERADOS APÓS A IMPLEMENTAÇÃO** (AC-2.2.1, AC-2.2.2,
+  AC-2.3.3), com a marcação que a regra 3 exige. O `evaluator` deve tratá-los
+  como prova mais fraca: eles descrevem o que ficou, não o que era preciso. Em
+  dois casos o produto faz **melhor** do que o criterion pedia.
+- 🙋 **A D58 FOI CONFIRMADA PELO DONO, não pelo fornecedor.** A franquia do PSC
+  é do médico e a copy da 2.3 está escrita assim. ⚠️ A pergunta **por escrito**
+  ao Rodrigo Sodré (e-Sec) **segue aberta**; se a resposta contrariar, a decisão
+  é reescrita e a copy muda (são 2 constantes em `packages/contracts`).
+- ⚠️ **UMA MIGRATION NESTE SPRINT** (`20260825120000`), aditiva, aplicada em DEV
+  com rollback **medido** (5/5 colunas → 0/5 → 5/5). ⛔ **Produção NÃO foi
+  migrada** — o passo é manual (ver a seção dos dois bancos Neon abaixo). ⚠️ A
+  migration do sprint 1 também estava pendente em dev e subiu junto.
 
 - **Não repetir** (a história de cada uma está no ID citado):
+  - ☠️ **A TRAVA VAI ONDE A DECISÃO É TOMADA, NUNCA NO CONSUMIDOR.** Testar o
+    formatador e ler "coberto" deixa quem CHAMA o formatador livre para chamar
+    outra coisa. **Lastro de reincidência, quatro vezes no sprint 2 da
+    `SPEC-ICP-CERTILLION`, mesma causa**: o `AC-2.2.2` provado na TRADUÇÃO
+    enquanto desligar o bloco que RENDERIZA deixava 58 casos verdes · o
+    `AC-2.3.2` provado no formatador enquanto trocar a linha que o chama por
+    "fale com o suporte da Zyma" deixava tudo verde · as duas telas do share
+    provadas na ACTION e nenhuma montada · e o próprio conserto disso, na rodada
+    seguinte, travado no PAINEL e não na ACTION que produz o código. ⚠️ **O
+    sintoma é sempre o mesmo**: a sabotagem que apaga a decisão sobrevive, e a
+    que a inverte morre — porque os casos existentes semeiam a decisão certa.
+    **A pergunta que separa**: se eu APAGAR esta linha (não inverter), algum
+    caso reprova?
+  - ☠️ **CASAR FRASE NÃO É CASAR CLASSE, e o texto é de PRODUTO.** Comportamento
+    que decide por regex sobre mensagem de erro quebra em silêncio no dia em que
+    a copy melhorar. **Lastro por ID, duas vezes, mesma causa**: a **B421/D158**
+    (`ehContextoEstourado("Schema is too complex.")` casava frase e não status) e
+    o achado C1 do sprint 2 do ICP — o `router.refresh()` procurava
+    `conecte o certificado` e o caminho literal da SPEC dizia *"Conecte seu
+    certificado digital antes de assinar."*, então o painel seguia anunciando
+    "Conectado até" numa sessão morta, com o número medido **idêntico ao de
+    antes do conserto**. ✅ **A saída é a mesma nas duas**: a origem devolve um
+    CÓDIGO (`code: "sessao_morta"`), e o consumidor decide por ele.
+  - ☠️ **NO PRISMA HÁ QUATRO SENTINELAS PARECIDOS E SÓ UM APAGA.** `Prisma.DbNull`
+    grava SQL NULL (escrita) · `{ equals: Prisma.DbNull }` compara (leitura) ·
+    `Prisma.JsonNull` grava a string `'null'` e **não apaga** · `undefined`
+    significa **"não toque neste campo"**. ⛔ **O `tsc` aceita as quatro
+    caladas.** Achado A19 do sprint 2 do ICP: `credential: undefined` deixava o
+    access token do PSC e o CPF do médico na linha, com o comentário ao lado
+    jurando que apagava. ⚠️ **E a asserção tem de ser por IDENTIDADE**
+    (`toBe(Prisma.DbNull)`): `not.toBeUndefined()` aprova três das quatro.
+  - ☠️ **PREDICADO ESCRITO COMO LISTA DE ESTADOS MORTOS ENVELHECE; POR NEGAÇÃO,
+    NÃO.** A pergunta certa não é "que status estão mortos?" — essa lista muda
+    sem avisar — e sim "isto ainda dá para usar?". Sprint 2 do ICP, duas versões
+    erradas em direções opostas antes de acertar: `status != 'ATIVA'` varria a
+    sessão EM VOO; a lista fechada `status = 'EXPIRADA'` deixava `'REVOGADA'`
+    guardando credencial para sempre. ⚠️ **E a negação sozinha não basta em SQL**:
+    `NOT(… AND coluna > x)` com a coluna NULL avalia **NULL**, e linha que avalia
+    NULL não entra no `WHERE` — o ramo do nulo é obrigatório e precisa ser
+    próprio. Lógica de três valores, medida contra o Postgres.
+  - ☠️ **FILTRO OPCIONAL FALHA ABERTO. ESCOPO SE DECLARA, E O `tsc` COBRA.**
+    `{ userId?: string }` com spread condicional degrada em silêncio para "sem
+    filtro" quando o valor vem vazio — e num `withTenant` isso vira "a clínica
+    inteira", porque `withTenant` isola a CLÍNICA e não a pessoa. Sprint 2 do
+    ICP: foi assim que o saneamento varreu a sessão de outro médico. ✅ **A
+    forma que fecha é união discriminada** (`{ escopo: "clinica-inteira" } |
+    { escopo: "medico"; userId: string }`): o chamador declara e o compilador
+    reprova quem não declarar.
+  - ☠️ **AFIRMAÇÃO MINHA A UM GATE É TRATADA COMO PREMISSA — E EU JÁ AFIRMEI
+    FALSO.** No sprint 2 do ICP eu escrevi no prompt do gate que "o espião agora
+    confere o 3º argumento"; não conferia. O `qa-tester` foi ao `git diff` em vez
+    de acreditar e me corrigiu — se tivesse acreditado, a sabotagem que apaga o
+    escopo do saneamento teria atravessado a rodada com todos achando que estava
+    coberta. ⚠️ É a mesma regra que já valia para COMENTÁRIO ("escreva o que foi
+    MEDIDO ou escreva que não foi medido"), e ela vale para prompt de gate,
+    relatório e mensagem ao dono. **Gate que aceita a minha palavra deixa de ser
+    gate.**
   - ☠️ **TRAVA DE GEOMETRIA LIDA DO FONTE APROVA A GEOMETRIA ERRADA.** Um teste
     que lê classes do arquivo e refaz a conta prova a RELAÇÃO que você imaginou,
     não o que a tela faz — e ele passa exatamente quando você mais precisa que

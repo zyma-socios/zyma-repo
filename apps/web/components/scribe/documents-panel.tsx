@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Download, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
+  AVISO_DOWNLOAD_SEM_VALIDADE,
   DOCUMENT_KIND_LABEL,
   ENCOUNTER_TYPE_LABEL,
   type DocumentKind,
@@ -31,6 +32,15 @@ export interface IssuedDocument {
   kind: DocumentKind;
   title: string;
   createdAtISO: string;
+  /**
+   * Qual adapter assinou, lido da COLUNA `signatureAdapter`.
+   *
+   * ⚠️ Este painel é a QUARTA superfície de download (achado A2 do gate
+   * `testar-sistema:features`), e fica na MESMA tela do painel de assinatura
+   * — o médico vê o aviso de modo teste de um lado e baixava sem aviso do
+   * outro. `null` é documento anterior à migration do sprint 2.
+   */
+  signatureAdapter?: string | null;
 }
 
 /** Sugestão de corpo por tipo, a partir do prontuário aprovado. */
@@ -94,6 +104,16 @@ export function DocumentsPanel({
     if (!res.ok || !res.data) {
       toast.error(res.ok ? "Falha ao baixar." : res.error);
       return;
+    }
+    /* Mesmo aviso e mesma razão do `documents-list`: o download é o momento em
+       que o papel sai do sistema. Ver o docblock de `IssuedDocument`. */
+    if (documents.find((d) => d.id === id)?.signatureAdapter === "mock") {
+      /* Texto ÚNICO, de `@repo/contracts`: a mesma frase já foi escrita à mão
+         três vezes neste sprint (achado A14). */
+      toast.warning(AVISO_DOWNLOAD_SEM_VALIDADE.titulo, {
+        description: AVISO_DOWNLOAD_SEM_VALIDADE.descricao,
+        duration: 10_000,
+      });
     }
     window.open(res.data.url, "_blank", "noopener");
   }

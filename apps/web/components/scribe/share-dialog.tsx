@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Link2, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Link2, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
   SHARE_SCOPE_LABEL,
@@ -56,7 +56,11 @@ export function ShareDialog({
   const [days, setDays] = useState("7");
   const [factor, setFactor] = useState<SecondFactorType>("CODIGO");
   const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<{ url: string; code: string | null } | null>(null);
+  const [result, setResult] = useState<{
+    url: string;
+    code: string | null;
+    semValidade: boolean;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
 
   async function create() {
@@ -73,7 +77,11 @@ export function ShareDialog({
       toast.error(res.ok ? "Falha ao gerar link." : res.error);
       return;
     }
-    setResult({ url: res.data.url, code: res.data.code });
+    setResult({
+      url: res.data.url,
+      code: res.data.code,
+      semValidade: res.data.temDocumentoSemValidade,
+    });
     router.refresh();
   }
 
@@ -143,8 +151,50 @@ export function ShareDialog({
 
           {result ? (
             <div className="flex flex-col gap-3">
+              {result.semValidade && (
+                /*
+                 * 🔴 O share serve o PDF ASSINADO, e este foi assinado em modo
+                 * de teste. Sem este aviso, o médico manda ao paciente um
+                 * papel com tarja de teste e descobre pela farmácia.
+                 *
+                 * `alert` e não `status`: é consequência direta da ação que
+                 * ele acabou de tomar, e ele precisa ver antes de copiar o
+                 * link. Aviso, não bloqueio — compartilhar documento de teste
+                 * é legítimo enquanto o produto está em teste; fazê-lo sem
+                 * saber é que não é.
+                 */
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-warning/40 bg-surface-warning p-3 text-xs text-text"
+                >
+                  <TriangleAlert
+                    aria-hidden
+                    className="mt-0.5 size-4 shrink-0 text-warning-strong"
+                    strokeWidth={2}
+                  />
+                  <span>
+                    <strong className="font-semibold">
+                      Há documento assinado em modo de teste neste link.
+                    </strong>{" "}
+                    O paciente vai baixar um arquivo sem validade jurídica — não
+                    serve na farmácia nem para comprovação.
+                  </span>
+                </div>
+              )}
               <div className="flex gap-2">
-                <Input readOnly value={result.url} className="text-xs" onFocus={(e) => e.currentTarget.select()} />
+                {/* ⚠️ `aria-label` e não um `<Label>` visível: o campo é
+                    readonly e o título do diálogo já diz o que é. Sem ele o
+                    leitor de tela anuncia "edição em branco" — violação
+                    `label` (impacto crítico) medida pelo axe 4.12.1 em Chrome
+                    real. Defeito PRÉ-EXISTENTE (idêntico em 32d05f7); entrou
+                    no escopo porque o delta trouxe este bloco. */}
+                <Input
+                  readOnly
+                  aria-label="Link de acesso do paciente"
+                  value={result.url}
+                  className="text-xs"
+                  onFocus={(e) => e.currentTarget.select()}
+                />
                 <Button
                   type="button"
                   variant="secondary"

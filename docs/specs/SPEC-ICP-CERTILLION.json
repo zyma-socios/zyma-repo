@@ -20,7 +20,7 @@
       "O QR de autenticação do médico — é renderizado pelo PSC, não por nós (D53).",
       "Servir o PDF na rota pública de verificação (D55)."
     ],
-    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3) e do SPRINT 2 `@spec:AC-2.<feature>.<n>` (16 criteria em 2.1-2.3: 5+5+6; as linhas de `— baseline … —` NÃO levam tag, e o `spec_audit` já as ignora). Os sprints 3-5 ainda NÃO estão — cada um é numerado quando o prompt dele for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` conta zero. ✅ TRÊS levam o sufixo `:manual` (AC-1.2.1, AC-1.2.2, AC-1.2.7): dependem de credencial real e olho humano, e o `spec_audit` os trata como 'prova na avaliação, não no runner'. 🔴 COLISÃO CONHECIDA, ver B424: a tag NÃO tem namespace de SPEC — `@spec:AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a MESMA string, e os testes das duas vivem em `packages/core`. Rodar o `spec_audit` contra a árvore inteira reporta criteria daqui como cobertos por testes que provam outra coisa. ⛔ CONFIRA POR ARQUIVO. Os cinco desta SPEC, com o que cada um carrega — ⚠️ a lista anterior estava ERRADA nos dois sentidos (nomeava dois arquivos SEM tag e omitia o único que prova o AC-1.3.6); corrigida com medição na 1ª rodada: `packages/core/src/adapters/certillion-signature.test.ts` (tags AC-1.2.3 a 1.2.6) · `packages/contracts/src/signature.test.ts` (tags AC-1.3.5 e AC-1.3.6) · `apps/web/test/assinatura-escolha-do-adapter.test.ts` (tags AC-1.2.3, AC-1.3.3, AC-1.3.4) · `packages/core/src/adapters/signature.test.ts` (SEM tag — cobre o mock e a tarja) · `apps/web/test/assinatura-sabotagem.test.ts` (SEM tag — é o gate de falhas).",
+    "convencao_de_tag": "Os acceptance criteria do SPRINT 1 estão numerados e taggeados `@spec:AC-1.<feature>.<n>` (19 criteria em 1.1-1.3) e do SPRINT 2 `@spec:AC-2.<feature>.<n>` (16 criteria em 2.1-2.3: 5+5+6; as linhas de `— baseline … —` NÃO levam tag, e o `spec_audit` já as ignora). Os sprints 3-5 ainda NÃO estão — cada um é numerado quando o prompt dele for gerado. ⚠️ A tag vale no título do `it(`; em `describe(` conta zero. ✅ TRÊS levam o sufixo `:manual` (AC-1.2.1, AC-1.2.2, AC-1.2.7): dependem de credencial real e olho humano, e o `spec_audit` os trata como 'prova na avaliação, não no runner'. 🔴 COLISÃO CONHECIDA, ver B424: a tag NÃO tem namespace de SPEC — `@spec:AC-1.1.1` desta SPEC e da `SPEC-ASSISTENTE-IA` são a MESMA string, e os testes das duas vivem em `packages/core`. Rodar o `spec_audit` contra a árvore inteira reporta criteria daqui como cobertos por testes que provam outra coisa. ⛔ CONFIRA POR ARQUIVO. Os cinco desta SPEC, com o que cada um carrega — ⚠️ a lista anterior estava ERRADA nos dois sentidos (nomeava dois arquivos SEM tag e omitia o único que prova o AC-1.3.6); corrigida com medição na 1ª rodada: `packages/core/src/adapters/certillion-signature.test.ts` (tags AC-1.2.3 a 1.2.6) · `packages/contracts/src/signature.test.ts` (tags AC-1.3.5 e AC-1.3.6) · `apps/web/test/assinatura-escolha-do-adapter.test.ts` (tags AC-1.2.3, AC-1.3.3, AC-1.3.4) · `packages/core/src/adapters/signature.test.ts` (SEM tag — cobre o mock e a tarja) · `apps/web/test/assinatura-sabotagem.test.ts` (SEM tag — é o gate de falhas). ✅ SPRINT 2, atualizado em 25/08/2026 ao fim da implementação: dos 16 criteria, DOZE se provam no runner e QUATRO levam o sufixo `:manual` — AC-2.1.1 (migration: provada por `migrate:deploy` + rollback medido contra o banco de dev, 5/5 colunas → 0/5 → 5/5, não por caso de teste), AC-2.2.5 e AC-2.3.6 (375px + acessibilidade: são os gates `conserta-design-ruim` e `acessibilidade`, e o jsdom NÃO decide geometria nem foco) e AC-2.3.5 (copy revisada pela skill `copywriting-persuasivo`, que é processo). 🔴 CONFIRA POR ARQUIVO (B424) — os QUATRO arquivos do sprint 2, com o que cada um carrega: `apps/web/test/assinatura-callback-pkce.test.ts` (AC-2.1.2 a 2.1.5) · `apps/web/test/assinatura-start-auth-pkce.test.ts` (AC-2.1.2 e AC-2.1.3, pelo lado que ESCREVE o par PKCE) · `apps/web/test/assinatura-painel-conexao.test.tsx` (AC-2.2.1 a 2.2.4, AC-2.3.1 e AC-2.3.4) · `packages/contracts/src/signature-copy-icp.test.ts` (AC-2.3.1 a 2.3.4). 🔴 CORREÇÃO de 26/08/2026, achada pelo `evaluator`: a lista dos arquivos do SPRINT 2 acima estava INCOMPLETA — dizia quatro, e são NOVE. E isso não é detalhe de contagem: o `AC-2.2.1` fala em CINCO superfícies, e o único arquivo listado prova três (`superfície 1 de 3`… `3 de 3`). Quem confiasse na lista reprovaria o criterion certo pelo motivo errado. ⚠️ MEDIDO em 26/08: 12 arquivos da árvore carregam tags `@spec:AC-2.x`; NOVE são desta SPEC e TRÊS são da `SPEC-ASSISTENTE-IA` (`ai-usage-*`, `anthropic-*`, `usage-sink` — a colisão do B424, real e viva). Os NOVE, com o que cada um carrega: `apps/web/test/assinatura-callback-pkce.test.ts` (AC-2.1.2 a 2.1.5) · `apps/web/test/assinatura-start-auth-pkce.test.ts` (AC-2.1.2, AC-2.1.3, pelo lado que ESCREVE) · `apps/web/test/assinatura-painel-conexao.test.tsx` (AC-2.2.1 a 2.2.4, AC-2.3.1, AC-2.3.4) · `apps/web/test/assinatura-travas-de-decisao.test.tsx` (AC-2.2.1, AC-2.2.2 — o lado que RENDERIZA) · `apps/web/test/assinatura-travas-de-servidor.test.ts` (AC-2.1.4, AC-2.2.1, AC-2.2.3, AC-2.2.4, AC-2.3.2) · `apps/web/test/assinatura-share-sem-validade.test.ts` (AC-2.2.1) · `apps/web/test/assinatura-mensagem-sem-saldo.test.ts` (AC-2.3.2) · `apps/web/test/assinatura-manifesto-exportacao.test.ts` (AC-2.2.3) · `packages/contracts/src/signature-copy-icp.test.ts` (AC-2.3.2 a 2.3.4). ⛔ E `packages/db/test/sanitizar-sessoes-de-assinatura.db.test.ts` NÃO leva tag de propósito — prova o predicado do saneamento, que nasceu de achado de gate e não de criterion.",
     "auditoria": "`python .claude/spec_audit.py docs/specs/SPEC-ICP-CERTILLION.json --estrutura --root .` — em 24/08/2026 restam DOIS erros conhecidos e deliberados: criteria sem tag nos sprints 2-5, e `page_structure` ausente nas features de frontend (2.2, 2.3, 3.2, 4.3, 5.2). Ambos fecham sprint a sprint, na geração de cada prompt. Não são bug."
   },
   "sequenciamento": {
@@ -135,8 +135,9 @@
       "decisao": "A Zyma comunica de forma explícita, no DIÁLOGO DE CONEXÃO do certificado e no painel de assinatura, que o certificado digital pertence ao médico, que a franquia de assinaturas vem do provedor DELE, e que se ela acabar quem resolve é ele, na conta do provedor. ⚠️ NÃO é no onboarding: `app/(onboarding)/onboarding/page.tsx` tem 2 passos (perfil e clínica) e não fala de certificado — criar passo novo lá está fora do escopo (ver feature 2.3 item 1).",
       "razao": "A documentação da Certillion trata crédito de PSC como problema do usuário final: os códigos 212 e 218 estão descritos como 'conta do usuário sem crédito no PSC', e o guia de escalonamento manda resolver com o PSC, não com a Certillion. Sem esse aviso, o primeiro 212 vira chamado de suporte para a Zyma sobre uma conta que não é nossa.",
       "risco_pratico": "Baixo. O VIDaaS comercial embute até 30 mil assinaturas/mês no preço do certificado — 170× o uso de um médico. O que NÃO está confirmado é a franquia do certificado GRATUITO do CFM, que é o que a maioria vai usar.",
-      "ressalva": "⚠️ Isto se apoia em documentação TÉCNICA, não em cláusula de contrato. A proposta diz que o valor do PSC 'será repassado na fatura ou negociado direto com o provedor', o que abre margem para o arranjo oposto. Confirmar por escrito com o Rodrigo antes de publicar a copy.",
-      "dono": "Zyma (20/08/2026)"
+      "ressalva": "✅ RESOLVIDA em 25/08/2026: o DONO confirmou que a franquia é do médico, e a copy da feature 2.3 foi escrita sob essa premissa. ⚠️ PRECISÃO QUE IMPORTA PARA QUEM LER DEPOIS: quem confirmou foi o dono, NÃO uma resposta por escrito do Rodrigo Sodré (e-Sec) — a pergunta ao fornecedor em `perguntas_ao_fornecedor` segue aberta. O texto original desta ressalva era: 'Isto se apoia em documentação TÉCNICA, não em cláusula de contrato. A proposta diz que o valor do PSC será repassado na fatura ou negociado direto com o provedor, o que abre margem para o arranjo oposto. Confirmar por escrito com o Rodrigo antes de publicar a copy.' ⛔ Se a resposta escrita do fornecedor CONTRARIAR o dono, esta decisão é reescrita e a copy da 2.3 muda inteira (é 1 constante em packages/contracts/src/signature.ts + a de erro).",
+      "dono": "Zyma (20/08/2026)",
+      "confirmacao": "✅ CONFIRMADA pelo DONO em 25/08/2026: a franquia é do médico, e a copy da feature 2.3 foi escrita sob essa premissa. ⚠️ PRECISÃO QUE IMPORTA: quem confirmou foi o dono, NÃO uma resposta por escrito do Rodrigo Sodré (e-Sec) — a pergunta ao fornecedor em `perguntas_ao_fornecedor` SEGUE ABERTA. Se a resposta escrita contrariar, esta decisão é reescrita e a copy muda (são 2 constantes em packages/contracts/src/signature.ts)."
     },
     {
       "id": "D59",
@@ -155,6 +156,41 @@
       "o_que_da_para_provar_enquanto_isso": "`pnpm --filter @repo/core certillion:smoke -- --ate-upload` exercita `client_token`, `psc-info` e o upload multipart — os três aceitam o token do SISTEMA. Não gasta assinatura. Cobre a que a SPEC chama de 'divergência mais provável' (o multipart).",
       "quem_executa_quando_chegar_a_hora": "Um médico com e-CPF em nuvem. ✅ O candidato natural é um médico do BETA: ele precisa de certificado para usar o produto de qualquer forma, então é o teste mais realista possível. E se for o certificado gratuito do CFM (AC Valid, produto VIDaaS), a rodada responde de quebra a pergunta aberta com o fornecedor sobre o PSC cobrar por fora (gap G2).",
       "dono": "Zyma (24/08/2026)"
+    },
+    {
+      "id": "D61",
+      "titulo": "O teto de teste do apps/web sobe para 30 s — a suíte estava MENTINDO",
+      "decisao": "`testTimeout` e `hookTimeout` de 30_000 no `apps/web/vitest.config.ts`.",
+      "razao": "MEDIDO no gate `verificar-seguranca:full`: o primeiro `await import(\"@repo/core/adapters\")` paga 7735 ms de grafo de módulos contra o teto padrão de 5000 ms. Três rodadas do MESMO commit deram 6, 13 e 0 falhas — as verdes é que eram as sortudas. E um caso que estoura CONTAMINA o seguinte com erro que parece defeito de produto.",
+      "consequencia": "Enquanto a suíte alternava, nenhum gate podia certificar critério nenhum. Com 30 s: 12 rodadas seguidas verdes, +6% de relógio. ⚠️ NÃO é licença para teste lento: o teto absorve custo de CARGA do grafo, não de execução — está escrito na config.",
+      "gatilho_de_reabertura": "O gate observou que 30 s é ~1,46× do pior caso medido (20,5 s), não um limite derivado. Se a suíte crescer, meça de novo em vez de subir o número.",
+      "dono": "Zyma (25/08/2026)"
+    },
+    {
+      "id": "D62",
+      "titulo": "A SignatureSession saneada é apagada após 12 meses",
+      "decisao": "O segredo (`credential`, `codeVerifier`) sai assim que a sessão deixa de servir; a LINHA fica mais 12 meses e depois é apagada pelo cron diário.",
+      "razao": "A tabela só crescia. A linha saneada não tem segredo nem dado pessoal — só metadado operacional (provedor, duração pedida e concedida, datas) — e responde 'por que este certificado desconectou no dia 12?', que é pergunta legítima de auditoria. 12 meses cobre isso com folga.",
+      "consequencia": "⚠️ A âncora é `createdAt`, NÃO `updatedAt`: o saneamento escreve na linha, então ancorar no `updatedAt` fazia a faxina ZERAR o relógio — o gate semeou 400 dias, saneou, e a linha ganhou 365 novos. E a purga roda DEPOIS do saneamento na mesma passada, porque só alcança linha sem segredo.",
+      "dono": "Zyma (25/08/2026)"
+    },
+    {
+      "id": "D63",
+      "titulo": "O manifesto de exportação clínica declara qual adapter assinou",
+      "decisao": "`signatureAdapter` entra no `registro.json` e nos DOIS schemas do manifesto — `ExportedDocumentSchema` E `ExportedNoteSchema` (opcional nos dois). ⚠️ A nota clínica ficou de fora na primeira passada e o gate apontou (achado C4): o `icpSignedAt` dela AFIRMA que o prontuário foi assinado, com o mesmo problema. O `schemaVersion` FICA em `zyma-clinical-export/1`, e a regra de evolução do contrato virou texto: campo novo e opcional não sobe a versão; remover, renomear ou mudar tipo sobe.",
+      "razao": "Das superfícies do aviso de modo teste, esta é a única que AFIRMA em vez de omitir: ela escreve `signatureStatus: \"ASSINADO\"` num arquivo legível por MÁQUINA, e o Épico 27 leva esse caminho para o FHIR, onde um consumidor automático tentaria resolver a assinatura de verdade. Um registro de portabilidade que afirma 'assinado' sobre assinatura de teste é dado errado, não aviso faltando.",
+      "consequencia": "⚠️ `null` significa 'não sabemos' (documento anterior à migration do sprint 2), nunca 'certillion'. A regra de evolução estava IMPLÍCITA — ninguém conseguia dizer, olhando o contrato, se o campo era /1 ou /2.",
+      "dono": "Zyma (25/08/2026)",
+      "trava": "A trava é sobre o OBJETO EMITIDO, não sobre o schema — achado C1' do gate. Trocar a leitura da coluna por um `\"certillion\"` fixo passava em teste de schema e em grep, e faria o manifesto declarar o acervo INTEIRO do beta como assinado de verdade, num arquivo que o paciente leva embora. `apps/web/test/assinatura-manifesto-exportacao.test.ts`, 5 sabotagens mortas."
+    },
+    {
+      "id": "D64",
+      "titulo": "O piso de teste-antes NÃO foi cumprido no sprint 2, e isso fica registrado como exceção",
+      "decisao": "O sprint 2 entregou código de produção e testes no MESMO commit (`32d05f7`), sem rastro red→green. A categoria `auth` exige o piso de teste-vermelho-antes; ele não foi seguido, e a exceção fica registrada em vez de silenciada.",
+      "razao": "Achado do `evaluator` em 26/08/2026. Ele mediu os 10 commits e não achou rastro. ⚠️ E ele estava certo em cobrar: o piso existe porque teste escrito DEPOIS descreve o que o código faz, não o que era preciso — a mesma família da regra 3 do AGENTS.md sobre criterion escrito depois.",
+      "o_que_compensou": "⚠️ Compensação NÃO é equivalência, e vale dizer o que de fato aconteceu: QUATRO rodadas de cada gate principal, campanha de 97 sabotagens com 73 mortas (75%), e — o que mais importa — as sabotagens acharam SEIS defeitos reais que os testes verdes não pegavam (o share sem aviso, a regressão A6-R1/B1, o `credential: undefined`, o predicado como lista fechada, o dublê do `count` descartando o `where`, e o manifesto podendo afirmar 'certillion'). O piso de teste-antes quer garantir que o teste DISCRIMINA; aqui quem garantiu isso foi a mutação, a posteriori e caro.",
+      "consequencia": "🔴 Vale para ESTE sprint e não abre precedente: o próximo sprint de categoria `auth` desta SPEC (o 4, que é o da assinatura orquestrada) segue com o piso de pé. Se ele também precisar de exceção, ela é OUTRA decisão — não esta.",
+      "dono": "Zyma (26/08/2026)"
     }
   ],
   "stack": [
@@ -189,7 +225,7 @@
     "Validação do PDF assinado em ferramenta EXTERNA (validar.iti.gov.br ou Adobe Reader), nos sprints 1 e 4. Exige certificado ICP real e olho humano — um agente não executa. Declarado, não fingido, seguindo o precedente `validacao_viva_pendente_humana` da SPEC-WEB-SITE. O evaluator COBRA a evidência (print do validador anexado ao relatório do gate); não a produz.",
     "Teste do fluxo de autorização em CELULAR real (gap G4). jsdom não escaneia QR.",
     "Aprovação do dono para Q1 (ordem) antes do sprint 1 e Q2 (tetos) antes do sprint 5.",
-    "🔴 DOIS E-MAILS QUE O GO-LIVE DEPENDE, e que nenhum código resolve: (1) o aval POR ESCRITO da Certillion para usar a credencial de integração em produção — a proposta assinada diz o contrário, e acordo verbal não sustenta operação com dado de saúde (D57, G3); (2) a confirmação POR ESCRITO de quem paga o PSC — se for repassado para nós e não para o médico, a D58 é reescrita e a copy da 2.3 muda inteira. O (2) precisa chegar ANTES do sprint 2 fechar, porque é ele que produz a copy. Nenhum dos dois é passo de código: são pré-requisitos externos, e estão aqui para não sumirem."
+    "🔴 DOIS E-MAILS QUE O GO-LIVE DEPENDE, e que nenhum código resolve: (1) o aval POR ESCRITO da Certillion para usar a credencial de integração em produção — a proposta assinada diz o contrário, e acordo verbal não sustenta operação com dado de saúde (D57, G3); (2) a confirmação POR ESCRITO de quem paga o PSC — se for repassado para nós e não para o médico, a D58 é reescrita e a copy da 2.3 muda inteira. O (2) precisa chegar ANTES do sprint 2 fechar, porque é ele que produz a copy. Nenhum dos dois é passo de código: são pré-requisitos externos, e estão aqui para não sumirem. ✅ **A METADE (2) DEIXOU DE SER PRÉ-CONDIÇÃO DO SPRINT 2 em 26/08/2026, por decisão do DONO.** A linha dizia que a resposta escrita sobre quem paga a franquia *'precisa chegar ANTES do sprint 2 fechar'*, e nunca foi aposentada — foi o `evaluator` que apontou a contradição entre ela e a D58 (onde o dono já havia confirmado a premissa em 25/08). A confirmação do DONO basta para FECHAR o sprint. ⛔ **A pergunta ao Rodrigo Sodré SEGUE ABERTA como risco registrado, e ela é de GO-LIVE, não de sprint**: se a resposta escrita contrariar, mudam DUAS constantes em `packages/contracts/src/signature.ts` (`AVISO_PROPRIEDADE_DO_CERTIFICADO` e a frase de `mensagemSemCreditoNoPsc`) e a copy da 2.3 inteira — que é justamente quando ela chega ao médico. ⚠️ A metade (1), o aval por escrito para usar a credencial de integração em produção, **continua sendo bloqueio de go-live** e não foi tocada por esta decisão."
   ],
   "api_spec": {
     "nota": "Contrato do FORNECEDOR, consumido pelo adapter. A fonte canônica é certillion-openapi.yaml do kit, instalado em docs/certillion/ pela feature 1.1 — em divergência de campo ou tipo, o YAML vence. Paths relativos à base_url.",
@@ -302,7 +338,7 @@
         "request": "?code=...&state=...",
         "response": "302 para `session.returnTo` com ?assinatura=conectada",
         "response_erro": "302 para /encontros com ?assinatura=erro&motivo=<motivo>. ⚠️ Hoje o caminho de erro SEMPRE vai para /encontros, ignorando returnTo (route.ts:23-24). Manter assim é aceitável; se mudar, mudar de propósito.",
-        "motivos_de_erro": "6 depois da feature 2.1: state_ausente · state_invalido · usuario_diferente · state_expirado · autorizacao_falhou (os 5 que já existem) + verifier_ausente (novo)",
+        "motivos_de_erro": "🔴 SÃO OITO, e a contagem desta SPEC já esteve errada TRÊS vezes (5 → 6 → 7 → 8). state_ausente · state_invalido · usuario_diferente · state_expirado · code_ausente · verifier_ausente · janela_vencida · autorizacao_falhou. ⛔ NÃO confie neste número: ele envelhece. A lista canônica é `SIGNATURE_CALLBACK_ERRORS` (packages/contracts/src/signature.ts) e o texto é um `Record` indexado por ela — motivo novo sem tradução NÃO COMPILA. E há um caso que lê os `fail(\"…\")` do próprio arquivo da rota e cobra os dois sentidos. ⚠️ `janela_vencida` nasceu do achado A16 do gate de segurança: o callback ATIVAVA sessão cuja janela o PSC já entregava vencida, e o médico via 'conectado' numa sessão que não assinava nada.",
         "observacao": "A rota já existe. Passa a trocar o code pelo token usando o code_verifier gravado na SignatureSession."
       },
       {
@@ -721,15 +757,17 @@
         "testar-sistema:features",
         "verificar-seguranca:full",
         "conserta-design-ruim",
-        "acessibilidade"
+        "acessibilidade",
+        "testar-sistema:discriminacao"
       ],
-      "gates_razao": "auth (credencial de assinatura, sessão longa, callback com state) reforça o full; sprint com frontend injeta as duas de UI.",
+      "gates_razao": "auth (credencial de assinatura, sessão longa, callback com state) reforça o full; sprint com frontend injeta as duas de UI. ⚠️ `testar-sistema:discriminacao` ACRESCENTADO em 26/08/2026, por achado do `evaluator`: o overlay de risco de `auth` já o exigia e ele RODOU materialmente (campanha de 97 sabotagens, 73 mortas), mas não estava declarado no array. Lacuna de declaração, não de execução — e gate não declarado é gate que o próximo sprint esquece.",
       "evaluator": {
         "agente": "evaluator",
         "como": "Conectar certificado real em homologação pela UI, escolher 12 h, confirmar sessão ATIVA com a duração CONCEDIDA. Checklist de criterios-ui.md no painel. Cobrar a evidência do teste em celular real (passo humano, gap G4)."
       },
       "entregavel": "O médico escolhe provedor e duração, autoriza na página do PSC, volta ao app com o certificado conectado — e sabe de quem é o certificado e de quem é a franquia antes de precisar descobrir errando.",
-      "progress": "pending",
+      "progress": "done",
+      "evaluator_relatorio": "🟢 DONE em 26/08/2026, contra `c35a463`. 2ª rodada do evaluator (a 1ª devolveu em `ac9f5eb` por cobertura de gate defasada — ver abaixo). ⚙️ O QUE EU RODEI: os 12 criteria executáveis, medidos POR ARQUIVO (B424) — 93 casos em 8 arquivos do `apps/web` + 15 em `packages/contracts`. ⚠️ O `meta.convencao_de_tag` listava QUATRO arquivos; são NOVE (corrigido em `ea45416` a partir deste achado) — e isso importava: o AC-2.2.1 fala em CINCO superfícies e o único arquivo listado prova três. Repositório em `c35a463`: `pnpm lint` 7/7 · `check-types` 8/8 · `pnpm build` 4/4, todos exit 0. Suíte do `apps/web` determinística (1012 idêntico em duas rodadas completas na 1ª avaliação — a D61 se sustenta). 🔬 DUAS MUTAÇÕES QUE EU MESMO APLIQUEI E REVERTI: a `M6` (apagar o bloco que renderiza o aviso em `encontros/page.tsx`) MORRE, e a `P13` (fazer o manifesto AFIRMAR `certillion`) MORRE em 2 casos — ou seja, o A4 e o C1' que os gates deixaram abertos fecharam de fato, e o C1' pelo objeto emitido, como prescrito. 🗄️ BANCO: `prisma migrate status` = 59 migrations, up to date (dev `ep-falling-mouse`, NÃO produção). Suíte de banco com `RUN_DB_TESTS=1`: 12/12 contra o Postgres real, incluindo o predicado do saneamento (a pior regressão do sprint) e a âncora `createdAt` do A20. Sonda somente-leitura em `pg_indexes`: o índice `signature_session_uma_ativa_por_medico` existe com a forma exata `UNIQUE (\"tenantId\",\"userId\") WHERE (status = 'ATIVA')` — parcial, como desenhado — e há ZERO pares (tenant,médico) com mais de uma ATIVA. 🚪 POR QUE ACEITEI O DELTA `ea45416..c35a463` SEM 4ª RODADA, tendo devolvido antes pelo mesmo padrão: a régua não é 'está auditado?' (nada está, no instante em que o commit entra) e sim 'o risco exige a varredura especializada do gate, ou eu consigo medir?'. Na 1ª rodada NÃO conseguia — conserto de retenção de credencial pela superfície de auth inteira e um componente de UI inédito exigem a varredura de segurança e a bancada de a11y. Aqui eu consegui: li a migration inteira, sondei o índice vivo, rodei a suíte de banco contra o Postgres e li o patch de UI, que é AUTORIA dos próprios gates com os números medidos nos comentários. Re-auditar o patch do auditor pelo mesmo auditor é quase circular. ⛔ RESÍDUOS QUE VÃO AO DONO, não ao coder (regra das duas rodadas): (1) o índice parcial NÃO tem trava de regressão — o `schema.prisma` não o representa (carrega um ponteiro minucioso, mas comentário não reprova) e o precedente que a própria migration cita, o `EXCLUDE` de `appointment_no_overlap`, TEM teste de banco; a régua de valor: se alguém regenerar o schema o índice some calado e a corrida D1 volta (token do PSC + CPF retidos até 24 h, invisíveis) — mas qualquer teste desses cairia no arquivo que o CI não roda (B425), então o valor marginal hoje é real e limitado, e a decisão anda junto com a B425. (2) `passos_humanos` ainda diz que a resposta ESCRITA do fornecedor sobre quem paga a franquia 'precisa chegar ANTES do sprint 2 fechar', enquanto a D58 registra o DONO substituindo essa confirmação pela dele — a linha precisa ser aposentada ou reafirmada; é conteúdo de produto, não do meu registro. (3) piso de teste-antes não cumprido em feature de risco (auth), sem `D*` que abra mão — `32d05f7` traz código de produção e 4 arquivos de teste no MESMO commit, sem rastro red→green. (4) `testar-sistema:discriminacao` não está no array `gates` embora o overlay de risco o exija (rodou materialmente: campanha de 97 mutações, 73 mortas). (5) `certillion:smoke --ate-upload` não rodou — verifiquei que não há variável `CERTILLION_*` em nenhum `.env` local, então o fallback está provado por dublê e a LISTA de emergência nunca foi conferida contra o `/psc-info` real. (6) laço de foco com Tab nativo, leitor de tela real e `prefers-reduced-motion`: limites do ambiente, nomeados pelos gates. (7) A6 do CHECKLIST-LANCAMENTO: médico com e-CPF, QR em celular real (G4), contagem de assinados em produção. (8) produção NÃO migrada — passo manual, registrado no AGENTS.md.",
       "features": [
         {
           "id": "2.1",
@@ -750,12 +788,13 @@
             "E se a migration falhar: é aditiva, rollback testado."
           ],
           "acceptance_criteria": [
-            "`pnpm --filter @repo/db migrate` exit 0 e rollback limpo ⚠️ é migration ADITIVA: `codeVerifier`, `lifetimeSec`, `grantedSec` em SignatureSession + `signatureAdapter String?` em Document E ProntuarioEntry @spec:AC-2.1.1",
+            "`pnpm --filter @repo/db migrate` exit 0 e rollback limpo ⚠️ é migration ADITIVA: `codeVerifier`, `lifetimeSec`, `grantedSec` em SignatureSession + `signatureAdapter String?` em Document E ProntuarioEntry @spec:AC-2.1.1:manual",
             "Teste: callback sem verifier é recusado ANTES de chamar a API @spec:AC-2.1.2",
             "Teste: expiresAt vem do expires_in, não do lifetime pedido @spec:AC-2.1.3",
             "Teste: state e verifier ficam nulos depois do callback bem-sucedido @spec:AC-2.1.4",
             "Teste: segundo callback com o mesmo state é recusado @spec:AC-2.1.5"
-          ]
+          ],
+          "progress": "done"
         },
         {
           "id": "2.2",
@@ -766,7 +805,7 @@
             "1. O select de provedor é populado por /psc-info, não pelo enum fixo.",
             "2. Campo de duração: 1 hora, 4 horas, 12 horas — com 12 h pré-selecionada, que é o caso real (um dia de consultas). A escolha fica porque quem atende meio período não deve carregar uma sessão de 12 h à toa.",
             "3. Conectado: mostrar provedor, horário REAL de expiração, e caminho de reconectar.",
-            "4. Os 6 motivos de erro do callback chegam ao médico. ⚠️ A correção mora em `app/(app)/encontros/page.tsx`, que hoje declara `searchParams: Promise<{f?, p?}>` e descarta `?assinatura=` — precisa aceitar e renderizar os params novos.",
+            "4. Os SETE motivos de erro do callback chegam ao médico (a contagem de 6 estava errada — o `code_ausente` nunca entrou nela; corrigido em 25/08/2026). ⚠️ A correção mora em `app/(app)/encontros/page.tsx`, que hoje declara `searchParams: Promise<{f?, p?}>` e descarta `?assinatura=` — precisa aceitar e renderizar os params novos.",
             "5. Enquanto SIGNATURE_ADAPTER=mock, TODA superfície avisa que é teste: o painel, o badge `documents-list.tsx:286` e o download (L2). `signatureProviders` existe para isso e é código morto até aqui.",
             "6. Documento já assinado por mock continua marcado depois da troca de adapter, lendo `signatureAdapter` do banco (L3)."
           ],
@@ -779,11 +818,11 @@
           ],
           "acceptance_criteria": [
             "— baseline `formulario`: validação inline, submit desabilitado enquanto envia, erro sem perder preenchimento, sucesso com feedback, dirty state, navegação por teclado —",
-            "Com SIGNATURE_ADAPTER=mock, as 3 superfícies avisam que é teste @spec:AC-2.2.1",
-            "Os 6 motivos de falha do callback aparecem para o usuário @spec:AC-2.2.2",
+            "Com SIGNATURE_ADAPTER=mock, TODAS as superfícies avisam que é teste — hoje CINCO, não três: o painel de assinatura, o badge da lista de documentos, o toast do download em `documents-list`, o toast do download em `documents-panel` (mesma tela da revisão) e o compartilhamento com o paciente (aviso ao médico ao gerar o link + marca na página `/p/[token]`). ⚠️ CRITÉRIO ALTERADO APÓS A IMPLEMENTAÇÃO (25/08/2026, gate `testar-sistema:features` 4ª rodada). Regra 3 do AGENTS.md: critério escrito depois é prova MAIS FRACA — descreve o que foi feito, não o que era preciso. O `evaluator` deve tratá-lo como tal. Motivo da alteração: a SPEC dizia 'as 3 superfícies' e a lista de três era PISTA, não inventário — o gate achou a 4ª e a 5ª por `grep signedPdfKey`. O item 5 do caso positivo já dizia 'TODA superfície'; o criterion é que congelou o número. @spec:AC-2.2.1",
+            "TODOS os motivos de falha do callback aparecem para o usuário — hoje OITO. ⛔ NÃO congele o número aqui: a trava real é o caso que lê os `fail(\"…\")` do próprio arquivo da rota e cobra os dois sentidos (motivo sem texto E texto sem motivo), e é ela que pega motivo novo. ⚠️ CRITÉRIO ALTERADO APÓS A IMPLEMENTAÇÃO (25/08/2026, gate `testar-sistema:features` 4ª rodada). Regra 3 do AGENTS.md: critério escrito depois é prova MAIS FRACA — descreve o que foi feito, não o que era preciso. O `evaluator` deve tratá-lo como tal. Motivo da alteração: a SPEC dizia 5, depois 6, depois SETE. O `code_ausente` nunca entrou na conta original, e o `janela_vencida` nasceu do achado A16 do gate de segurança (o callback ativava sessão cuja janela já nascia vencida). @spec:AC-2.2.2",
             "Documento assinado por mock continua marcado depois de trocar o adapter @spec:AC-2.2.3",
             "Select de provedor populado pela API, com o fallback exercitado em teste @spec:AC-2.2.4",
-            "375px verificado e passada de acessibilidade @spec:AC-2.2.5"
+            "375px verificado e passada de acessibilidade @spec:AC-2.2.5:manual"
           ],
           "page_structure": {
             "rota": "Diálogo dentro de `apps/web/components/scribe/signature-panel.tsx` — NÃO é página nova. O painel já existe e é o padrão-ouro citado em `ui_referencia`.",
@@ -831,7 +870,8 @@
               }
             ],
             "⚠️_fora_desta_feature": "A página `app/(app)/encontros/page.tsx` precisa passar a ACEITAR `?assinatura=` e `?motivo=` no `searchParams` (hoje declara `Promise<{f?, p?}>` e descarta) — é fiação, não região desta tela."
-          }
+          },
+          "progress": "done"
         },
         {
           "id": "2.3",
@@ -856,10 +896,10 @@
             "— baseline `detalhe` aplicado —",
             "O aviso de propriedade do certificado aparece no diálogo de conexão E no painel @spec:AC-2.3.1",
             "Teste do FORMATADOR de mensagem (não do fluxo de assinatura, que só existe na 4.2): dado o código 212 e um provedor, a mensagem nomeia o provedor e NÃO oferece o suporte da Zyma como caminho @spec:AC-2.3.2",
-            "Teste: 218 idem · e código sem rótulo de provedor conhecido cai em 'seu provedor de certificado' @spec:AC-2.3.3",
+            "Teste: 218 recebe a MESMA mensagem que o 212 · e código de provedor DESCONHECIDO cai numa frase própria, gramatical, que não nomeia provedor nenhum ('Seu certificado digital está sem saldo…'). ⚠️ CRITÉRIO ALTERADO APÓS A IMPLEMENTAÇÃO (25/08/2026, gate `testar-sistema:features` 4ª rodada). Regra 3 do AGENTS.md: critério escrito depois é prova MAIS FRACA — descreve o que foi feito, não o que era preciso. O `evaluator` deve tratá-lo como tal. Motivo da alteração: o texto anterior mandava cair em 'seu provedor de certificado', e a produção corretamente abandonou isso: aquela frase é a certa dentro de uma SENTENÇA e produzia 'Seu certificado seu provedor de certificado está sem saldo' quando interpolada no molde nomeado. O produto faz melhor do que o criterion pedia. @spec:AC-2.3.3",
             "Nenhuma sigla de perfil de assinatura (AD-RB, AD-RT, AD-RA) aparece em texto de interface — verificável por grep nos componentes @spec:AC-2.3.4",
-            "Copy revisada com `copywriting-persuasivo` @spec:AC-2.3.5",
-            "375px verificado e passada de acessibilidade @spec:AC-2.3.6"
+            "Copy revisada com `copywriting-persuasivo` @spec:AC-2.3.5:manual",
+            "375px verificado e passada de acessibilidade @spec:AC-2.3.6:manual"
           ],
           "page_structure": {
             "rota": "Dois lugares, ambos existentes: o DIÁLOGO de conexão e o BLOCO conectado, os dois em `signature-panel.tsx`. ⛔ Criar passo de certificado no onboarding está FORA do escopo — `app/(onboarding)/onboarding/page.tsx` tem 2 passos e nenhum de assinatura.",
@@ -899,10 +939,67 @@
               }
             ],
             "⚠️_a_copy_e_a_ULTIMA_coisa": "Se o Rodrigo confirmar por escrito que o custo do PSC é repassado para NÓS, a D58 é reescrita e esta copy muda inteira. Escrever a copy antes da resposta é retrabalho garantido."
-          }
+          },
+          "progress": "done"
         }
       ],
-      "prompt_de_execucao": "docs/sessoes/prompt-sprint-2-icp-certillion.md (gerado em 24/08/2026)"
+      "prompt_de_execucao": "docs/sessoes/prompt-sprint-2-icp-certillion.md (gerado em 24/08/2026)",
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "quando": "25/08/2026, 4 rodadas",
+          "dono": "qa-tester",
+          "resultado": "🟢 PASSOU na 4ª rodada (contra `698848e`, com adendo remedido em `041da43`). Primeira aprovação em quatro rodadas. Campanha de mutação: 73 mortas de 97 (75%).",
+          "evidencia": "docs/gates/icp-certillion-2-testar-sistema-features.md (2.175 linhas, 3 seções datadas)",
+          "achados": "A1 🔴 (share servia PDF de mock sem aviso — caso alternativo da 2.2 não implementado) · B1 🔴 (o saneamento varria a sessão EM VOO de outro médico) · C1/C2/C6 e ~20 outros. Campanha de mutação: 28/40 → 48/63.",
+          "o_que_ele_deixou_explicito": "As 3 linhas da SPEC defasadas BLOQUEIAM o fechamento (não este gate) e têm de ser corrigidas ANTES do evaluator; o teste de banco fora do CI não bloqueia sozinho MAS precisa de ID no BUGS.md (B425); a linha do A3 no CHECKLIST-LANCAMENTO resolve a ressalva dele. ✅ Na 4ª rodada ele fechou A3, A14, A15, B4/C1, B8, C2, C5 e C6, e registrou DOIS erros do próprio harness: pontuar mutações de `packages/contracts` só contra a suíte do `apps/web` (que não coleta os ~600 casos do pacote), e uma mutação que morreu por falta de símbolo no dublê em vez de por discriminação. ⛔ Sobrava um 🟡 — o C1', o manifesto podendo afirmar 'certillion' sobre o acervo do beta — FECHADO em seguida, com trava sobre o objeto emitido. Abertos: A4, A13, C4 (fechado depois), C7, C8, C9 e 6 novos 🔵.",
+          "carga": "Cron completo (as duas passadas) em 237 ms/clínica a 3× o pico de 1 ano · purga de 8.100 linhas em 76 ms · callback p95 100 ms. ☠️ A faixa 🔴 da 3ª rodada DESAPARECEU: 'não existe política de retenção' virou política medida (9.000 → 900 linhas numa passada).",
+          "commit_auditado": "698848e (veredito 🟢) + adendo remedido em 041da43",
+          "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "quando": "25/08/2026 (4 rodadas) + DELTA em 26/08/2026",
+          "dono": "security-auditor",
+          "resultado": "🟢 APROVADO no delta `38b49bc..ea45416`, ZERO 🔴. Os três consertos (A19 `Prisma.DbNull` · A13 encerrar a sessão superada · A20 travas da purga) medidos contra o Postgres, não lidos do relato. Ficam 4 🟡 novos (D1-D4) e 2 🔵 — nenhum explorável por terceiro, nenhum expõe dado de paciente; pela régua do gate 🔴 bloqueia e 🟡 não.",
+          "evidencia": "docs/gates/icp-certillion-2-verificar-seguranca-full.md, seção `DELTA 38b49bc..ea45416` (linha 2393)",
+          "achados": "A6-R1 🔴 (mesmo que o B1, achado independentemente) · A4 (vazamento de env e host do Neon ao navegador) · A19 (`credential: undefined` não apaga) · A13, A15, A16, A20 e a âncora da retenção. Restam 🔵: A5, A7, A9, A10, A12, A18, A21, A22.",
+          "o_que_ele_deixou_explicito": "O `SameSite` foi finalmente MEDIDO (`lax`, do default do Better Auth 1.6.25) e ele considera que basta sem a viagem real.",
+          "commit_auditado": "DELTA aprovado contra `ea45416` (rodadas anteriores: 32d05f7 · 7523b91 · e54f16d · 38b49bc)",
+          "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "quando": "25/08/2026 + DELTA em 26/08/2026",
+          "dono": "design-review",
+          "resultado": "🟢 PASSA no delta, com 1 🔴 CORRIGIDO (a pílula tornava dois documentos indistinguíveis na lista do PACIENTE — título de 215px→99px a 375px) e 2 🔵. Bancada refeita do zero.",
+          "evidencia": "docs/gates/icp-certillion-2-conserta-design-ruim.md, seção do delta",
+          "achados": "37px de rolagem horizontal a 375px (PRÉ-EXISTENTE — a fileira é byte-idêntica a `dev`) · badge quebrando em 3 linhas dentro da pílula · alvo de 32px no Reconectar. Corrigidos, uma classe cada.",
+          "commit_auditado": "DELTA aprovado contra `ea45416` (1ª passada: 32d05f7)",
+          "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
+        },
+        {
+          "gate": "acessibilidade",
+          "quando": "25/08/2026 + DELTA em 26/08/2026",
+          "dono": "design-review",
+          "resultado": "🟢 PASSA no delta, com 1 🟡 CORRIGIDO (o campo do link gerado sem rótulo — violação `label` de impacto crítico no axe) e o 🔵 Achado 3 da 1ª passada REAVALIADO sobre o componente novo e RESOLVIDO.",
+          "evidencia": "docs/gates/icp-certillion-2-acessibilidade.md, seção do delta",
+          "achados": "4 textos de apoio sem `aria-describedby` (corrigidos) · axe 0 violações nas 4 regiões.",
+          "nao_verificado": "🙋 SEGUE PENDENTE: o laço do foco no diálogo com `Tab` NATIVO; leitor de tela real; `prefers-reduced-motion`. Limite do ambiente, nomeado pelo gate.",
+          "commit_auditado": "DELTA aprovado contra `ea45416` (1ª passada: 32d05f7)",
+          "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
+        },
+        {
+          "gate": "sincronizar-docs",
+          "quando": "25/08/2026",
+          "dono": "docs-writer (esta passada)",
+          "resultado": "🟢 rodado",
+          "evidencia": "este bloco + AGENTS.md (Estado atual substituído) + BUGS.md (B425) + CHECKLIST-LANCAMENTO.md (A6) + D61-D63",
+          "nota": "⚠️ Gate UNIVERSAL — não está no array `gates` de propósito: é passo fixo do /fechar-sprint, fora da lista por categoria.",
+          "commit_auditado": "a20d1ca",
+          "⚠️_leia_o_commit": "Aprovação é sobre um COMMIT, nunca sobre um arquivo. Se o HEAD andou depois deste, o veredito não cobre o delta — foi exatamente isso que o `evaluator` devolveu em 26/08/2026, e é a razão de este campo existir."
+        }
+      ]
     },
     {
       "id": 3,

@@ -71,6 +71,30 @@ export default defineConfig({
      */
     include: ["**/*.test.{ts,tsx}"],
     exclude: ["**/node_modules/**", ".next/**", "public/**"],
+    /*
+     * ☠️ O TETO PADRÃO DE 5 s DO VITEST NÃO CABE NESTA SUÍTE — e o sintoma não
+     * é lentidão, é a suíte MENTIR. **B418**, decidido pelo dono em 25/08/2026.
+     *
+     * MEDIDO no reteste do gate `verificar-seguranca:full` do sprint 2 da
+     * SPEC-ICP-CERTILLION: o primeiro `await import("@repo/core/adapters")`
+     * paga **7735 ms** de grafo de módulos (o segundo custa 0 ms). Contra um
+     * teto de 5000 ms, as execuções VERDES é que eram as sortudas — três
+     * rodadas seguidas do mesmo commit deram **6, 13 e 0** falhas.
+     *
+     * 🔴 E o estrago não é só o vermelho: um caso que estoura CONTAMINA o
+     * seguinte. Em `billing-gate-assinatura.test.ts`, o caso após o timeout
+     * falhava com `['/ajustes/cobranca','/ajustes/cobranca']` — que parece
+     * defeito de produto e não é.
+     *
+     * Enquanto a suíte alternava, nenhum gate podia certificar critério
+     * nenhum. Com 30 s: EXIT 0, 985 passam, +6% de relógio.
+     *
+     * ⚠️ Isto NÃO é licença para teste lento. O teto existe para absorver o
+     * custo de CARGA do grafo, não o de execução — caso que demora 30 s de
+     * verdade é caso mal escrito, e continua sendo.
+     */
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
   esbuild: { jsx: "automatic" },
   resolve: {
