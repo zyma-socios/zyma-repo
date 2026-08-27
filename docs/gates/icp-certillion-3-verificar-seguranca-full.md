@@ -619,3 +619,419 @@ catálogo** (`pg_policy`, `pg_class`, `information_schema`, `_prisma_migrations`
 | S4 | suíte de `apps/web` com `email: true` acrescentado ao `select` do médico | a suíte **reprova** |
 | S5 | `curl -sD- /verificar/<x> \| grep -i x-powered-by` | **sem saída** |
 | S6 | — | não é reteste: é `D*` escrita, com data e dono |
+
+---
+---
+
+# 2ª rodada — RETESTE sobre `5a82e51`
+
+> A 1ª rodada mediu a **árvore de trabalho** sobre `45a538a`, **antes** dos
+> consertos dos outros gates. Depois dela entraram o `c47214a` (o sprint),
+> o `52205f5` (polish de UI) e o `5a82e51` (**B432/D68**). Esta rodada mede
+> **o commit**, não a árvore.
+
+| | |
+|---|---|
+| **Data** | 26/08/2026, 20:50–21:40 (local, -03) |
+| **Contra o quê medi** | o **commit `5a82e51`** de `dev`, árvore **limpa** (`git status --porcelain` **vazio** no início e no fim) |
+| **Banco** | Neon **dev**. ⛔ Produção **não foi tocada**. Papel: `zyma_app` (`rolbypassrls=false`), medido no ato |
+| **Servidor** | subi a 3000 pela ferramenta `preview_start` (name `web`) — a porta estava livre desta vez. ⛔ Nunca `pnpm dev` |
+| **Semeadura** | prefixo `sonda-seg-icp3r2b` · **semeei 1 → contei 1 → apaguei → contei 0** (`LIMPEZA-OK`) |
+| **Escrita em arquivo** | só **este** relatório. Os 5 scripts temporários foram apagados; `git status` final vazio |
+
+## Veredito da 2ª rodada
+
+# 🔴 — o código novo reintroduziu o F1 no eixo que ninguém travou.
+
+O gate **muda de 🟢 para 🔴**. O motivo não é nada do que eu havia medido na 1ª
+rodada — é **código escrito depois dela**. A paginação nova pôs um piso no eixo
+**Y** e deixou o eixo **X** sem nenhum. Conteúdo clínico volta a sair da página,
+num artefato que a invariante 6 torna imutável e que a D56 proíbe regerar.
+
+| # | Sev | Uma linha | Novo? |
+|---|---|---|---|
+| **R1** | 🔴 | **token contíguo mais largo que a linha é desenhado PARA FORA do papel** — a metade horizontal do F1, que a trava do F1 não olha | **novo** |
+| **R2** | 🟡 | o PDF **continua invocando duas normas do CFM** como cumpridas, na emissão, sem assinatura — os irmãos do B432 que o conserto passou ao lado | **novo** |
+| **R3** | 🟡 | a metade "rodapé ICP" da trava do F1 ficou **inspecionando faixa vazia** depois que a D68 moveu o bloco | **novo** |
+| **B430** | 🟡 | o protocolo atravessa o `stripQuery` — **segue como descrito, e por 4 canais, não 2** | reconfirmado |
+| **B431** | 🟡 | sem filtro de forma e sem teto — **segue como descrito** | reconfirmado |
+| **B425** | 🟡 | `@repo/db` fora do CI — **segue como descrito** | reconfirmado |
+
+⚠️ **A pergunta da 1ª rodada continua no ar e é do dono**: o **B430** bloqueia o
+go-live ou não? Ela não foi respondida, e o **R2** agora depende da mesma mesa.
+
+---
+
+## O que eu ATAQUEI e NÃO abriu (o que gastei tempo tentando)
+
+| Alvo | Resultado | Prova |
+|---|---|---|
+| estourar o orçamento de **85 KB** (D57) pelo corpo | **❌ não consegui** | máximo alcançável **53,2 KB** em 52 páginas; tentei nome de paciente de 200 chars e clínica de 200 — não move |
+| **DoS de CPU** pela paginação | **❌ não consegui** | pior caso de 52 páginas custa **64 ms**; 20 emissões em 1272 ms |
+| **laço infinito / quadrático** na quebra de linha | **❌ não existe** | `flush()` sai cedo com linha vazia; 4000 `\n` não desenham nada e não paginam |
+| vazar `title`/`pdfKey`/campo clínico no **payload RSC** — **contra a marcação NOVA** | **❌ não consegui** | 10 sentinelas, **0 ocorrências** no HTML (40.558 B) **e** no flight (26.561 B), com controle positivo |
+| `error.digest` vazar diagnóstico | **❌ não vaza** | ver R4 |
+| **500** na rota anônima (para chegar ao `error.tsx`) | **❌ não consegui** | 8 entradas hostis: 404 ou 400 do parser do Next, nenhum 500 |
+
+---
+
+## R1 🔴 — a palavra mais larga que a linha é desenhada PARA FORA do papel
+
+**Onde**: `apps/web/lib/pdf.ts:100-124` (o `write` de `renderDocumentPdf`).
+
+**O mecanismo, em três linhas do fonte.** A quebra só decide **quando descer**,
+nunca **quando cortar**:
+
+```ts
+const flush = () => {
+  if (!line) return;                        // ← linha 111: palavra sozinha NÃO é desenhada aqui…
+  if (y < LIMITE_DO_CORPO) quebrarPagina(); // ← o único limite é o eixo Y
+  page.drawText(line, { x: margin, y, size, font: f, ... });
+```
+```ts
+if (f.widthOfTextAtSize(candidate, size) > width) flush();
+line = line ? `${line} ${w}` : w;           // ← …e vira `line` mesmo estourando a largura
+```
+
+Quando um token contíguo é mais largo que a coluna, o `flush()` do teste de
+largura encontra `line` vazia e **retorna sem desenhar**; o token vira a linha
+inteira e é desenhado no `flush()` seguinte, **em `x = margin`, com a largura que
+tiver**. O `pdf-lib` não recorta no MediaBox: a tinta simplesmente continua
+depois da borda do papel, e **todo visualizador e toda impressora cortam ali**.
+
+**A prova — medida no content stream do PDF gerado, não no fonte:**
+
+```
+--- GATILHO REALISTA 1 — URL de protocolo clínico colada na posologia
+  linha em (x=56, y=631.89) tem 114 chars e 557pt de largura
+     VISÍVEL no papel : "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/bulario/protocolo-clinico-e-diretrizes-terapeuticas-2026"
+     INVISÍVEL (fora) : ".pdf"
+
+--- GATILHO REALISTA 2 — posologia colada com os espaços perdidos
+  linha em (x=56, y=646.89) tem 116 chars e 625pt de largura
+     VISÍVEL no papel : "Tomar1comprimidode500mgdeamoxicilinaacadaoitohorasdurantesetediasapósasrefeiçõesprincipaisenãointerr"
+     INVISÍVEL (fora) : "omperotratamento"
+
+--- LIMITE — corpo inteiro num token só (4000 chars, ACEITO pelo Zod `max(4000)`)
+  linha em (x=56, y=646.89) tem 4000 chars e 29348pt de largura   (o papel tem 595,28)
+     → 3927 de 4000 caracteres desta linha NÃO aparecem
+  páginas geradas: 1   (se paginasse, seriam ~52)
+```
+
+**Reprodução** (`apps/web`, com o alias das canárias):
+
+```
+renderDocumentPdf({ …, body: "A".repeat(4000) })
+→ 1 página, 1 fragmento de texto em x=56, 29348pt de largura, 2,3 KB
+```
+
+**Por que é 🔴, e não uma cosmética de layout.**
+
+1. **É literalmente o F1, no outro eixo.** O F1 foi tratado como bloqueio com a
+   frase *"receita à qual faltam itens parece completa para quem a recebe"*. O
+   piso de 180 resolveu o Y. O X ficou sem nada, e o mesmo desfecho voltou.
+2. **É permanente.** O corpo entra no PDF de **origem**; assinado ele é imutável
+   (invariante 6) e a **D56** proíbe backfill. Todo documento emitido entre hoje
+   e o conserto fica assim para sempre.
+3. **O gatilho não é adversarial.** Bastam ~**88 caracteres** sem espaço para
+   cruzar a margem e ~**98** para sair do papel (Helvetica 11pt, coluna de
+   483,28pt). Uma URL de protocolo clínico colada na posologia já basta — foi o
+   gatilho 1, e ele **não é hipótese**: eu o gerei.
+4. **A trava criada para esta exata classe não o vê.** Contraprova rodada contra
+   o PDF do gatilho 1, com as duas regras de
+   `verificacao-protocolo-e-pdf.test.ts:508-540`:
+   ```
+   regra "invade o QR"          → acusou 0 linha(s)   (a linha transbordada está em y=646, longe do QR)
+   regra "invade o rodapé ICP"  → inspecionou 0 linha(s)
+   ⇒ NENHUMA das duas olha o eixo X contra a borda do papel.
+   ```
+
+**O que atenua, e digo porque é verdade**: diferente do F1, o defeito **é
+visível** — a linha encosta e atravessa a borda do papel, e o médico que baixa o
+PDF pode notar. Não considero isso suficiente para baixar de 🔴: no caso de 4000
+chars o papel mostra **uma linha aparentemente normal** e nada denuncia que 3927
+caracteres ficaram fora.
+
+**Correção proposta** (⛔ **não apliquei** — o prompt pediu para reportar).
+A quebra precisa de um caso a mais: token que não cabe **sozinho** se parte por
+caractere. No mesmo `write`, dentro do `flush`:
+
+```ts
+/**
+ * ☠️ O EIXO X TAMBÉM PRECISA DE PISO. O `LIMITE_DO_CORPO` resolveu o Y (F1);
+ * um token contíguo mais largo que a coluna continuava sendo DESENHADO fora do
+ * papel, e o `pdf-lib` não recorta no MediaBox — quem recorta é a impressora.
+ * ⛔ Não troque por `slice(0, n)`: cortar é PERDER conteúdo clínico. Quebra-se.
+ */
+const partirLargo = (t: string): string[] => {
+  if (f.widthOfTextAtSize(t, size) <= width) return [t];
+  const partes: string[] = [];
+  let atual = "";
+  for (const ch of t) {
+    if (atual && f.widthOfTextAtSize(atual + ch, size) > width) { partes.push(atual); atual = ""; }
+    atual += ch;
+  }
+  if (atual) partes.push(atual);
+  return partes;
+};
+```
+…e `flush()` passa a desenhar `partirLargo(line)` linha a linha, cada uma
+respeitando o `LIMITE_DO_CORPO` (ou seja, cada parte pode paginar).
+
+⛔ **E a trava nasce junto, medindo o que faltou medir**: para cada posição de
+texto do content stream, `x + widthOfTextAtSize(texto, size) <= 595.28`. É uma
+asserção só, e ela reprova hoje — confirme que reprova **antes** de aplicar o
+conserto, senão você mediu o objeto errado de novo.
+
+**Reteste**: `body: "A".repeat(4000)` produz **≥ 51 páginas**, nenhuma tinta
+além de x=539,28, e o texto extraído contém os 4000 caracteres.
+
+---
+
+## R2 🟡 — o papel parou de afirmar UMA coisa; continua afirmando outras DUAS
+
+O B432 corrigiu o rodapé ICP. Ataquei a **classe**, como o prompt mandou, e
+extraí **toda** a tinta dos dois PDFs que saem do prédio. Sobraram duas
+invocações de norma, impressas **incondicionalmente, na emissão**.
+
+**Prova — o PDF de receita emitido agora (`signatureStatus` = `NAO_ASSINADO`, o default):**
+
+```
+  y=    146 | Dra. Ana Souza, CRM 123456/SP
+  y=    104 | Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº 2.381/2024.  ◀── AFIRMAÇÃO
+  y=     50 | A validade jurídica deste documento depende de assinatura digital ICP-Brasil (MP 2.200-2/2001). Confira a situação em:
+```
+
+⚠️ **As duas linhas estão na MESMA FOLHA, a 54 pontos uma da outra, e discordam.**
+A de baixo (D68) diz que a validade **depende** de uma assinatura que o documento
+não tem. A de cima (`apps/web/lib/pdf.ts:169`) invoca a **CFM 2.381/2024** como
+cumprida. O gate `conserta-design-ruim` deste mesmo sprint já havia escrito a
+premissa que fecha o raciocínio — *"sob a qual receita eletrônica sem assinatura
+não é dispensável"* — mas a usou para argumentar sobre a **cópia da tela**;
+ninguém olhou para a linha do **papel**.
+
+**Prova — o PDF de PRONTUÁRIO, que é o insumo da assinatura e é gerado ANTES dela
+(`apps/web/lib/actions/signature.ts:615`):**
+
+```
+  y=     70 | Aprovado por Dra. Ana Souza, CRM 123456 em 26/08/2026
+  y=     46 | Registro eletrônico Zyma · Resolução CFM nº 1.821/2007 · página 1 de 1   ◀── AFIRMAÇÃO
+```
+
+Impresso em **todas** as páginas (`apps/web/lib/pdf.ts:441`), sem condição. E a
+regra de negócio do próprio projeto (`docs/overnight/02-regras-de-negocio.md:48`)
+diz: *"Prontuário sem papel: CFM 1.821/2007 + SBIS NGS2 ⇒ **exige ICP-Brasil**."*
+
+**Um terceiro, menor, no mesmo lote** (`pdf.ts:434`): a linha
+`Integridade (sha-256): <hash>` não diz **de que** é o hash. Ele é o
+`contentHash` do **conteúdo estruturado**, não do arquivo PDF — quem tentar
+conferi-lo contra o PDF nunca vai bater. E quando `contentHash` é nulo a linha
+**some**, sem deixar traço de que a integridade não foi calculada.
+
+**Por que 🟡 e não 🔴, e a distinção importa.** O B432 afirmava um **fato**
+verificável e falso (*"Documento assinado digitalmente"* sobre `NAO_ASSINADO`).
+Estas afirmam **conformidade com uma norma**, que é juízo jurídico — e **não é
+meu**. Eu não aceito nem descarto risco em nome do dono. O que eu provo é
+objetivo e suficiente para a mesa: **as duas linhas coexistem na mesma folha e se
+contradizem**, e a segunda invoca uma norma que a doc do projeto diz exigir
+ICP-Brasil. ⛔ E não provei que o PDF **não assinado** do prontuário chegue a
+alguém de fora — a exportação diz servir *"a versão assinada, quando"* houver;
+registro como não verificado.
+
+**O que precisa acontecer** (é decisão, não conserto): uma **`D69`** com data e
+dono, respondendo a mesma pergunta que a D68 respondeu para a linha vizinha —
+o papel **afirma** conformidade, **aponta** para a rota viva, ou **cala**?
+⚠️ Enquanto isso não existe, o sprint entrega um documento que se contradiz.
+
+---
+
+## R3 🟡 — a trava do F1 ficou inspecionando uma faixa vazia
+
+**Onde**: `apps/web/test/verificacao-protocolo-e-pdf.test.ts:510` e `:534-541`.
+
+A trava tem duas regras. A do QR funciona. A do rodapé ICP olha a faixa
+`y ∈ [55, 90]` — e a **D68 mudou o rodapé de lugar**: ele passou a quebrar em 2
+linhas, e o bloco, ancorado no piso e crescendo para cima, agora ocupa
+**y = 50, 39 e 28**.
+
+**Prova**, medida no PDF gerado:
+
+```
+  y=   50 | A validade jurídica deste documento depende de assinatura digi…
+  y=   39 | https://app.zyma.com.br/verificar/JJJJ…
+  y=   28 | Protocolo: JJJJ…
+  faixa inspecionada pela trava: y ∈ [55, 90]
+  → textos DENTRO da faixa: 0    *** A TRAVA NAO INSPECIONA NADA ***
+```
+
+O `if (naFaixaIcp)` **nunca entra**. E as três strings que ele compararia se
+entrasse já são fósseis: `"Documento assinado"` foi removida do produto pelo
+próprio B432, e `"Original disponível"` **não existe em lugar nenhum do
+repositório** — só ali dentro.
+
+A suíte passa (24/24, medido) porque uma asserção que não executa não reprova.
+Hoje nada do corpo alcança aquela região (o `LIMITE_DO_CORPO` impede), então
+**não há vazamento hoje** — é a rede de amanhã que caiu, exatamente 4 horas
+depois de ser instalada. Existe inclusive uma zona cega real: texto em
+`y ∈ [28, 55)` com `x < 475` sobrepõe o rodapé ICP e **não é visto por nenhuma
+das duas regras**.
+
+**Correção proposta**: a faixa deixa de ser número mágico e passa a ser derivada
+de onde o rodapé é **realmente** desenhado, e a lista de textos permitidos passa
+a vir das constantes (`TEXTO_ICP`, `buildVerificationUrl`) em vez de literais
+copiados. ⚠️ Repare que a lição é a mesma do `\bbry\b`: literal copiado envelhece
+separado da fonte.
+
+**Reteste**: desenhar de propósito uma linha de corpo em `y = 45` e exigir que a
+trava **reprove**.
+
+---
+
+## R4 🔵 — o `error.tsx` público: o `digest` não vaza, mas a tela nova é gatilho novo do B430
+
+**`error.digest` — não vaza, e o mecanismo é este.** Li no Next **16.2.12
+instalado** (`dist/server/app-render/create-error-handler.js:99-101`):
+
+```js
+err.digest = createDigestWithErrorCode(err, stringHash(err.message + (err.stack || '')).toString());
+```
+
+É um **hash de 32 bits** da mensagem + stack, com um sufixo `@E<código>`. Não é
+reversível, e a `(public)/error.tsx` renderiza **só** o `digest` — `error.message`
+não aparece na tela nem no `console.error` (`:37`). O componente está **certo**
+neste ponto, e o sufixo `@E…` é fingerprint de classe de erro do Next, nada mais.
+
+⚠️ **O que ele muda é outra coisa**: `apps/web/instrumentation.ts:27` exporta
+`onRequestError = Sentry.captureRequestError`. Ou seja, **todo erro de servidor
+na rota anônima vira evento no Sentry** — e o B430 já estabeleceu que o protocolo
+sobrevive ao scrubber. A tela nova não cria o vazamento; ela cria uma **superfície
+anônima que o dispara e que ninguém precisa estar logado para alcançar**.
+
+⛔ Não consegui **executar** o boundary: 8 entradas hostis (`%00`, surrogate
+solto, UTF-8 inválido, 5000 chars, travessias) devolveram 404 ou um 400 do parser
+do Next, nenhum 500. O que afirmo sobre o `digest` é **lido do pacote instalado**,
+não medido servindo — mesma ressalva da área 8 da 1ª rodada.
+
+---
+
+## Os três 🟡 já registrados — seguem como descritos?
+
+### B430 (S1) — **segue, e é PIOR do que eu descrevi**
+
+Rodei o scrubber do projeto de novo, contra `5a82e51`:
+
+```
+url       : https://app.zyma.com.br/verificar/Q11YTJTKMKJ39B8XJYYTQQKJSC
+referer   : https://app.zyma.com.br/verificar/Q11YTJTKMKJ39B8XJYYTQQKJSC
+exception : falha ao ler /verificar/Q11YTJTKMKJ39B8XJYYTQQKJSC
+breadcrumb: GET /verificar/Q11YTJTKMKJ39B8XJYYTQQKJSC
+O PROTOCOLO SOBREVIVEU? url: true | referer: true
+```
+
+⚠️ **Correção do meu próprio relatório**: eu havia reportado **dois** canais
+(`request.url` e `referer`). São **quatro** — a **mensagem da exceção** e a
+**mensagem do breadcrumb** também carregam o protocolo íntegro, porque `scrubText`
+não tem padrão que reconheça 26 caracteres de base32. O conserto que propus (uma
+regra de redação de caminho) **não cobre esses dois**: eles precisam da mesma
+redação aplicada em `scrubText`, ou o segredo continua saindo por onde ninguém
+olhou. `packages/core/src/observability/sentry-options.ts` está **byte a byte
+idêntico** ao que medi na 1ª rodada.
+
+### B431 (S2) — **segue exatamente como descrito**
+
+`page.tsx:88-100`: `params` → `withVerificationProtocol` → `where`, sem filtro de
+forma. Medido agora: 30 requisições em série com protocolo inválido →
+**404 × 30, zero 429**, 13.111 ms (~437 ms cada, uma ida ao Neon por requisição).
+Protocolo de **5000 caracteres** → 404 em 0,34 s, com transação paga.
+
+### B425 (S3) — **segue exatamente como descrito**
+
+`.github/workflows/ci.yml`, job de testes: `admin`, `web`, `@repo/core`,
+`@repo/contracts`. **`@repo/db` não está lá** e `RUN_DB_TESTS` não é setado em
+lugar nenhum do workflow — o próprio arquivo admite isso em comentário (`:154`).
+`verificacao-publica.rls.test.ts:66` continua atrás do `describe.skipIf`.
+
+---
+
+## Reconferência por amostragem do que a 1ª rodada fechou
+
+**Primeiro, o que sequer precisa ser re-medido.** `git diff c47214a 5a82e51`
+mostra que **não mudaram**: `apps/web/proxy.ts`, `packages/db/src/tenant.ts`,
+`packages/core/src/observability/sentry-options.ts`, `apps/web/next.config.ts`. E
+dentro do `pdf-medical.ts` (que mudou), o diff **não toca uma linha** de
+`generateVerificationProtocol` — nem `randomBytes`, nem `ALFABETO`, nem
+`BYTES_DE_ENTROPIA`, nem o laço. **A medição de 127,998 bits da 1ª rodada
+transfere; a allowlist do proxy e o GUC transaction-local também.**
+
+**Segundo, o que re-medi contra o banco** (papel `zyma_app`, `bypass=false`):
+
+| Pergunta | Medido agora |
+|---|---|
+| a policy existe e é **só leitura**? | `public_verification_lookup` **[r]**, `"verificationProtocol" = NULLIF(current_setting('app.verification_protocol', true), '')` |
+| FORCE RLS em `Document`? | `relrowsecurity=true`, `relforcerowsecurity=true` |
+| com o protocolo, quantas linhas? | `Document` = **1** |
+| escalada de tenant | `Patient`=0 · `ProntuarioEntry`=0 · `PatientShareLink`=0 · `Appointment`=0 |
+| GUC vazio `''` | **0** — fail-closed |
+| sem contexto nenhum | **0** |
+| `' OR '1'='1` como protocolo | **0**, sem erro |
+| `%` (curinga) | **0** — a policy usa `=`, não `LIKE` |
+| o GUC sobrevive à transação? | **não** (`current_setting` volta `''`) |
+
+**Terceiro, a marcação nova (o vetor 1, refeito).** Semeei de novo o documento
+com `title = "Receita de Perpetua Wanderleia Nogueira"` e mais 9 sentinelas, e
+servi a rota:
+
+```
+HTTP 200 · 40.558 bytes (HTML)   |   RSC HTTP 200 · 26.561 bytes (flight)
+Perpetua / Wanderleia / Nogueira        html=0 rsc=0
+PDFKEYSENTINELAZZZ / SIGNEDKEY… / SIGID…  html=0 rsc=0
+patientId / tenantId / id do doc / e-mail  html=0 rsc=0
+```
+
+⚠️ **Com controle positivo**, senão isto não prova nada: `P. N.`, `Sentinela
+Medicozzz`, `CRM 999999/ZZ` e `Receita` aparecem **1×** cada, e
+`role="presentation"` está no HTML. A página **renderizou** — e nenhuma sentinela
+passou. **O `Alert`, o `role="presentation"` e o `h1` menor não abriram porta.**
+
+**Quarto, cabeçalhos**: inalterados. Os seis de segurança chegam;
+`X-Powered-By: Next.js` continua presente (**S5**); `Cache-Control: no-cache,
+must-revalidate` continua sendo o ramo **dev-only** do Next — a ressalva da 1ª
+rodada segue de pé, não medi build de produção.
+
+---
+
+## Observação de processo
+
+1. **Árvore limpa no início e no fim.** `git status --porcelain` vazio nos dois
+   momentos. Os 4 arquivos `zzz-gate-falhas-r2-*` do gate paralelo existiam
+   durante a rodada e **sumiram** antes do fim — não são meus e não contaminaram
+   nada meu.
+2. **O veredito nomeia o commit**: 🔴 vale para **`5a82e51`**, árvore limpa.
+3. **Semeadura e limpeza.** Prefixo `sonda-seg-icp3r2b`, 1 `Document` + 1 `user`
+   sintéticos, em tenant sentinela, escritos pelo papel da aplicação sob
+   `withTenant`. Limpeza com controle que exige conteúdo:
+   `ANTES {docs:1, users:1} → APAGADOS {1,1} → DEPOIS {docs:0, users:0} → LIMPEZA-OK`.
+   ☠️ **A 1ª versão do meu script de limpeza contava e apagava pelo client BASE** —
+   `Document` está sob RLS e o papel da app não tem bypass, então a contagem dava
+   **0** e o `DELETE` teria apagado **0 linhas em silêncio**, me devolvendo um
+   "limpo" falso. Peguei porque a semeadura devolveu `docs: 0` logo depois de
+   criar a linha. Tudo passou a ir por `withTenant`.
+4. **Cinco scripts temporários** (`tmp-seg-r2-*`, em `apps/web/scripts` e
+   `packages/db/scripts`) — **todos apagados**, `git status` final confirma.
+5. ⛔ Não alterei policy, não rodei `migrate reset`, `db push` nem
+   `--shadow-database-url`. Produção não foi tocada.
+6. ⚠️ **Deixei o dev server da porta 3000 de pé** — os outros dois gates rodam em
+   paralelo e podem estar usando. Foi subido por `preview_start` (name `web`).
+
+---
+
+## Reteste da 2ª rodada
+
+| # | Prova | Critério de aprovação |
+|---|---|---|
+| **R1** | `renderDocumentPdf({ body: "A".repeat(4000) })` | **≥ 51 páginas**; nenhuma posição de texto com `x + widthOfTextAtSize > 539,28`; os 4000 chars presentes no texto extraído. ⛔ a asserção nova precisa **reprovar antes** do conserto |
+| **R2** | — | não é reteste: é a **`D69`** escrita, com data e dono, sobre as duas invocações de norma |
+| **R3** | desenhar uma linha de corpo em `y = 45` | a trava do F1 **reprova**. Hoje ela passa |
+| **B430** | `scrubSentryEvent` com o protocolo nos **4** canais | ausente em `request.url`, `headers.referer`, `exception.values[].value` **e** `breadcrumbs[].message` |
+| **B431** | 30 requisições com protocolo malformado | 404 em todas **e zero consultas** ao banco |
+| **B425** | `RUN_DB_TESTS=1 pnpm --filter @repo/db test` **no CI** | os 10 casos executam (não `skipped`) |

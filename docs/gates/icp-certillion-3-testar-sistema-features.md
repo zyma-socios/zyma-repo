@@ -779,3 +779,609 @@ reais conferidos intactos depois) e as 3 linhas semeadas no banco de dev
 
 O banco de dev sai como entrou: colunas 3, policy 1, índice 1, predicado com
 `NULLIF`, e nenhuma linha com prefixo `gate3-`.
+
+---
+---
+
+# 2ª rodada — RETESTE
+
+> Rodado em **26/08/2026, 20h45–21h15** · branch `dev` · âncora **`5a82e51`**
+> (árvore de trabalho **limpa** no primeiro minuto: `git status --porcelain`
+> vazio, `git rev-parse HEAD` = `5a82e51d…`) · agente `qa-tester`.
+>
+> Diferença de fundo para a 1ª rodada: lá **não existia commit** e eu medi um
+> snapshot da árvore de trabalho. Aqui existe commit, a árvore nasceu limpa, e
+> **toda** medição abaixo diz de qual bancada foi tirada.
+>
+> ⚠️ A 1ª rodada reprovou com quatro 🔴. Refiz os quatro por **mutação**, não por
+> leitura — e refiz também as contagens, porque **uma das minhas estava errada**
+> (ver "O que eu errei na 1ª rodada").
+
+## Veredito
+
+# 🟢 **APROVOU**
+
+Os **quatro 🔴 da 1ª rodada estão fechados, e fechados com trava que
+discrimina** — cada um morreu de mutação, não de inspeção. O 🟡 A5 (entropia)
+também fechou. Os **18** criteria (17 + `AC-3.1.6`) estão exercitados, com os
+quatro `:manual` declarados abertos como sempre estiveram.
+
+Sobram **seis 🟡 e dois 🔵**, e todos são da mesma natureza: **o produto está
+certo e a trava é que não cobre**. Nenhum é "isto quebra hoje" — eu tentei
+quebrar e não consegui. Por isso não barram o merge; entram como criterion novo
+e `D*`.
+
+⛔ **UMA RESSALVA DE PROCESSO QUE NÃO É SOBRE O SPRINT E PRECISA SER LIDA ANTES
+DE FECHAR**: enquanto eu media, os outros dois gates deixaram arquivos soltos na
+árvore principal que deixaram **`pnpm --filter web test` E `pnpm lint`
+VERMELHOS**. Medido, com hora. Quem fechar o sprint precisa remedir os dois numa
+árvore limpa, senão vai atribuir ao sprint um vermelho que não é dele. Detalhe
+em "A árvore mexeu de novo, e desta vez derrubou dois comandos".
+
+| # | achado | sev | onde |
+|---|---|---|---|
+| **B1** | a **geometria** do QR não é guardada por nada: desenhá-lo com **0,01pt de lado**, **fora da página** (`y=−500`) ou **por cima do cabeçalho** (`x=0,y=700`) passa **50/50 verde**. A correção do 🔴 #2 provou que o QR é *desenhado*, nunca *onde* nem *de que tamanho* | 🟡 | `lib/pdf-medical.ts:181` |
+| **B2** | a lista branca da faixa ICP na trava geométrica nomeia **strings que o produto não imprime mais** (`"Documento assinado"`, `"Original disponível"` — apagadas pela B432); e a faixa guardada `[55,90]` hoje contém **ZERO linha**, porque o rodapé desceu para `y=50/39/28` | 🟡 | `verificacao-protocolo-e-pdf.test.ts:537` |
+| **B3** | **o papel ainda AFIRMA conformidade sem condição, 54 pontos ACIMA da linha que a B432 acabou de tornar condicional**: `"…conforme Resolução CFM nº 2.381/2024."` em `y=104`. Mesma família da B432; a decisão é do dono | 🟡 | `lib/pdf.ts:169` |
+| **B4** | o **protocolo em texto** — o caminho de quem não consegue escanear, e a razão de o alfabeto ser Crockford — pode sumir com a suíte verde: o `AC-3.2.1` se satisfaz com a **URL**, que também contém o protocolo | 🟡 | `verificacao-protocolo-e-pdf.test.ts:361` |
+| **B5** | **URL base longa empurra o rodapé para dentro do QR**: com uma URL de preview da Vercel (76 chars) a linha termina em `x=461,9` — **13,4pt** do QR. E a URL, por decisão explícita, **não quebra** | 🟡 | `lib/pdf-medical.ts:213` |
+| **B6** | `robots: noindex` (A6) e `export const dynamic` (A8) **continuam apagáveis com a suíte verde** — inalterados desde a 1ª rodada | 🟡 | `verificar/[protocolo]/page.tsx:51,55` |
+| **B7** | `medicoes_da_implementacao` **descreve o estado ANTERIOR aos consertos**: não cita `verificacao-emissao.test.ts`, mantém "46 casos" (a própria lista soma 50), "1049 passam" (medi 1063) e "NENHUM dos 6 gates rodou" | 🔵 | SPEC |
+| **B8** | o protocolo das **páginas de continuação** também some com a suíte verde — e é o que liga uma folha solta às irmãs | 🔵 | `lib/pdf.ts:183` |
+
+**Segue de pé da 1ª rodada, sem mudança**: A7 (B425 — a prova de RLS fora do CI),
+A9 (sem validação de forma e sem rate limit; virou **B431**), A10 (WinAnsi
+estoura — é do gate `falhas` nesta rodada), A12 (`AC-3.2.6` sem sujeito), A13,
+A14, A15, A16 e A17.
+
+---
+
+## Os quatro 🔴, refeitos por mutação
+
+Bancada: `git worktree` **destacada em `5a82e51`**, `node_modules` por junção,
+`.env` copiado. Validada antes de medir: **50/50 verde** na worktree, igual à
+árvore principal. Cada mutação é aplicada, os 4 arquivos do sprint rodam, e o
+arquivo é **revertido no `finally`** — `git status` da worktree conferido vazio
+ao fim.
+
+| # | mutação | 1ª rodada | 2ª rodada | casos que reprovam |
+|---|---|---|---|---|
+| **MR1** | apagar o `page.drawImage(qr, …)` | 🟢 sobreviveu → 🔴 #2 | ☠️ **MORTA** | 1 · `AC-3.2.1` |
+| **MR2** | `verificationProtocol: generateVerificationProtocol()` no `create` (coluna ≠ papel) | 🟢 sobreviveu → 🔴 #4 | ☠️ **MORTA** | 2 · `AC-3.1.6` |
+| **MR3** | apagar `verificationProtocol` e `patientInitials` do `create` | 🟢 sobreviveu → 🔴 #4 | ☠️ **MORTA** | 5 · `AC-3.1.6` |
+| **MR4** | `if (false)` no lugar do piso do corpo (desliga a paginação) | o defeito era este → 🔴 #3 | ☠️ **MORTA** | 2 · `AC-3.2.1` |
+| **MR5** | voltar o rodapé que AFIRMA assinatura (B432) | não existia | ☠️ **MORTA** | 1 · `AC-3.2.1` |
+| **MR6** | `Math.random` no lugar do CSPRNG | 🟢 sobreviveu → 🟡 A5 | ☠️ **MORTA** | 1 · `AC-3.1.4` |
+| **MR9** | piso do corpo de 180 → 20 (regressão PARCIAL) | não existia | ☠️ **MORTA** | 1 |
+| **MR11** | apagar a numeração "Página N de M" | não existia | ☠️ **MORTA** | 1 |
+| **MR17** | QR codificando uma URL FIXA e errada | não existia | ☠️ **MORTA** | 1 |
+| **MR7** | apagar `robots: noindex` | 🟢 sobreviveu | 🟢 **sobreviveu** | — → B6 |
+| **MR8** | apagar `export const dynamic` | 🟢 sobreviveu | 🟢 **sobreviveu** | — → B6 |
+| **MR10** | QR desenhado com **0,01pt** de lado | não existia | 🟢 **sobreviveu** | — → **B1** |
+| **MR14** | QR desenhado **fora da página** (`y=−500`) | não existia | 🟢 **sobreviveu** | — → **B1** |
+| **MR15** | QR desenhado **sobre o cabeçalho** (`x=0,y=700`) | não existia | 🟢 **sobreviveu** | — → **B1** |
+| **MR12** | apagar o protocolo das páginas de continuação | não existia | 🟢 **sobreviveu** | — → B8 |
+| **MR13** | apagar `Protocolo: …` do rodapé (só sobra o QR) | não existia | 🟢 **sobreviveu** | — → **B4** |
+
+**13 mortas de 16** (81%), contra 9 de 15 (60%) na 1ª rodada.
+
+⚠️ **MR16 eu RETIREI, e o motivo interessa mais que o resultado**: mutei
+`scale: 3 → 1` supondo que encolheria o QR abaixo do legível. Sobreviveu — e fui
+medir antes de reportar. `scale` controla a **resolução do PNG**, não o tamanho
+impresso: o PDF estica a imagem para 64pt de lado nos dois casos, e cada módulo
+continua com **0,68mm**. A mutação era inócua, e o "achado" seria erro meu, não
+defeito da trava. É a minha classe de erro dominante (*asserção sobre o objeto
+errado*), e desta vez foi pega antes de virar linha de relatório.
+
+### 🔴 #1 — `check-types`: **fechado**
+
+```
+$ pnpm --filter web check-types
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+CHECKTYPES_EXIT=0
+```
+
+⚠️ Medido com o **código de saída real**. A minha primeira tentativa foi
+`npx tsc --noEmit 2>&1 | tail -20; echo $?` — que devolve o exit do `tail`, não
+o do `tsc`, e teria dito "verde" para qualquer coisa. Refeito redirecionando
+para arquivo.
+
+O conserto está em `verificacao-protocolo-e-pdf.test.ts:384`: o `original` é
+convertido para a forma de 2 argumentos que de fato se usa, com o comentário
+explicando a sobrecarga com callback que o `tsc` escolhia.
+
+### 🔴 #2 — o QR: **fechado**, e a asserção agora é o operador
+
+Passou de `toString("latin1")).toContain("/Image")` — que `pdf.embedPng` sozinho
+já satisfaz — para:
+
+```ts
+const ops = operadoresDoPdf(bytes);
+expect(ops).toMatch(/\/Image[^\s]*\s+Do/);
+```
+
+lido do content stream **inflado**. **MR1 morre.** ✅
+
+⚠️ **Mas prova existência, não geometria** — é o B1 abaixo.
+
+### 🔴 #3 — o corpo longo: **fechado**, medido no MEU pior caso
+
+O gerador pagina (piso `LIMITE_DO_CORPO = 180`, cabeçalho de continuação,
+"Página N de M" a `margin+320`, bloco ICP e QR só na última). **Não aceitei a
+palavra do código**: extraí as posições `1 0 0 1 x y Tm` do content stream, com o
+`size` lido do `Tf` real, e medi a largura com o mesmo `widthOfTextAtSize` que o
+gerador usa.
+
+| corpo | páginas | KB | linhas | menor `y` | **invade o QR** | **fora da página** |
+|---|---|---|---|---|---|---|
+| 200 chars | 1 | 2,4 | 14 | 28 | **0** | **0** |
+| 1.000 chars | 1 | 2,7 | 22 | 28 | **0** | **0** |
+| **4.000 chars — teto do Zod, PROSA** | 2 | 3,9 | 59 | 28 | **0** | **0** |
+| **4.000 chars — teto do Zod, ITENS** | 2 | 4,2 | 74 | 28 | **0** | **0** |
+| **8.000 chars — ALÉM do teto** | 3 | 5,3 | 106 | 28 | **0** | **0** |
+
+No mesmo eixo, a 1ª rodada media **22 linhas na zona ICP e 15 fora da página** a
+4.000 chars. Agora zero e zero, e o menor `y` nunca desce de 28 — que é o piso do
+próprio rodapé. Documentos de 3 páginas incluídos, como pedido. ✅
+
+E **MR9** mostra que a trava não é binária: baixar o piso de 180 para 20
+(regressão parcial, não remoção) também reprova.
+
+### 🔴 #4 — a emissão: **fechado**, e o teste roda a action de verdade
+
+`apps/web/test/verificacao-emissao.test.ts`, 5 casos, `AC-3.1.6`. Confirmei que
+**o objeto sob teste é real**: `issueDocument` é importada e executada; os dublês
+são só as bordas (`@repo/db`, `@/lib/app-context`, `buildStorage`,
+`next/cache`). O `putObject` captura **os bytes que realmente iriam ao storage** e
+o `document.create` captura **os dados que realmente iriam à linha** — e o caso
+central compara os dois:
+
+```ts
+expect(texto, "o protocolo gravado não está impresso no PDF").toContain(gravado);
+expect(texto).toContain(`/verificar/${gravado}`);
+```
+
+É a IGUALDADE, não os dois lados em separado — que é exatamente o que MR2 e MR3
+precisavam para morrer. **MR2 mata 2 casos, MR3 mata 5.** ✅
+
+---
+
+## Os seis 🟡 novos, com o dado que sustenta cada um
+
+### B1 — a geometria do QR não é guardada por nada
+
+Três mutações, todas com o QR ainda "desenhado" (operador `Do` presente), e todas
+**50/50 verdes**:
+
+| mutação | o que sai no papel | casos que reprovam |
+|---|---|---|
+| MR10 · `width: 0.01, height: 0.01` | QR de **0,0035mm** — invisível a olho nu | **0** |
+| MR14 · `y: -500` | QR **inteiramente fora da folha** | **0** |
+| MR15 · `x: 0, y: 700` | QR **sobre o cabeçalho**, e o canto ICP vazio | **0** |
+
+☠️ E o detalhe que fecha o argumento: a trava geométrica do F1 mede as posições
+do **TEXTO** contra um retângulo do QR que ela **declara como constante**:
+
+```ts
+const QR = { x0: 475.28, x1: 539.28, y0: 28, y1: 92 };
+```
+
+Ela nunca lê onde o QR **foi de fato desenhado**. Ou seja: o teste garante que o
+texto não colide com um retângulo que o código é livre para mover para outro
+lugar. É a mesma família do 🔴 #2 da 1ª rodada, um degrau abaixo — a asserção
+subiu de "existe um objeto de imagem no arquivo" para "existe um operador de
+desenho", e o criterion promete *"os 3 tipos saem com … QR"*, o que só é verdade
+se ele sair **no lugar e no tamanho**.
+
+⚠️ **Por que 🟡 e não 🔴**: o produto está **correto** — todas as sondas mostram o
+QR em `x=475,28 · y=28`, lado 64pt. E a regressão mais provável (o `drawImage`
+sumir num refactor) **agora é pega**. O que sobra é a classe "a coordenada
+mudou", que é real porque este sprint mexeu nessa geometria **duas vezes** (a
+paginação e o conserto da B432).
+
+**A trava que falta**: ler a matriz `cm` do bloco `q … /Image… Do … Q` no content
+stream e afirmar o retângulo — do mesmo jeito honesto que `posicoesDeTexto` já
+faz para o texto.
+
+### B2 — a lista branca da faixa ICP nomeia texto que não existe mais
+
+```ts
+const RODAPE_ICP = { y0: 55, y1: 90 };
+…
+texto.startsWith("Documento assinado") ||
+  texto.startsWith("Original disponível") ||
+  texto.startsWith("Protocolo:"),
+```
+
+Varredura em `apps/` e `packages/`: **`"Documento assinado"` e
+`"Original disponível"` só existem neste teste e num comentário.** A B432 os
+apagou do produto.
+
+E medido no PDF gerado, últimas linhas da última página:
+
+```
+y=104 x=56  size=8    "Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº…"
+y=50  x=56  size=7.5  "A validade jurídica deste documento depende de assinatura digital ICP-…"
+y=39  x=56  size=7.5  "http://localhost:3000/verificar/H4A7XBW1BW1GHEE73D3HN1DFAW"
+y=28  x=56  size=7.5  "Protocolo: H4A7XBW1BW1GHEE73D3HN1DFAW"
+>>> linhas na faixa ICP [55,90]: 0
+```
+
+O rodapé desceu — são **3** linhas, não 4, porque o `TEXTO_ICP` cabe em uma só.
+**A faixa guardada está vazia, e a faixa onde o rodapé realmente mora (28..57)
+não é guardada.** Consequência prática: uma linha CURTA de corpo em `y=45`
+ficaria em cima do texto legal e da URL sem disparar nada — a trava do QR não
+pega porque a linha não alcança `x=475,28`, e a da faixa não pega porque
+`45 < 55`.
+
+⚠️ Registro com honestidade que **MR9 morreu**: com o corpo do teste (itens
+longos, largura cheia) a trava do QR pega. O buraco é para corpo de linhas
+curtas. Por isso 🟡, não 🔴.
+
+### B3 — o papel ainda afirma conformidade sem condição
+
+Esta é a resposta à pergunta *"procure outras afirmações do mesmo tipo"*.
+
+Na **mesma página**, 54 pontos separando as duas:
+
+| onde | o que diz | forma |
+|---|---|---|
+| `y=104` · `pdf.ts:169` | "Documento emitido eletronicamente pela Zyma, **conforme Resolução CFM nº 2.381/2024**." | **afirmação, sem condição** |
+| `y=50` · `pdf-medical.ts:155` | "A validade jurídica deste documento **depende de** assinatura digital ICP-Brasil…" | condição (o conserto da B432) |
+
+A CFM 2.381/2024 é a norma sob a qual documento médico eletrônico **sem
+assinatura digital não é dispensável** — e quem escreveu isso não fui eu: é o
+gate `conserta-design-ruim` desta mesma sessão (linha 217 do relatório dele),
+argumentando por que ⚪ e 🔴 significam a mesma coisa no balcão. Então o papel
+carrega, junto, uma **condição** sobre validade e uma **afirmação** de
+conformidade com a norma que impõe essa condição.
+
+⛔ **NÃO estou declarando a frase falsa, e não é modéstia — é competência.** É
+leitura jurídica, e a mesma decisão de redação já foi devolvida ao dono duas
+vezes hoje (a copy do ⚪ e a B426). O que eu afirmo, e é objetivo:
+
+1. as duas linhas do mesmo rodapé **discordam em postura**;
+2. o raciocínio que produziu a **D68** se aplica a ela **palavra por palavra**;
+3. **nada na suíte guarda essa string** — a trava da B432 confere só o
+   `TEXTO_ICP` e a ausência de "assinado digitalmente" no PDF, e a frase da CFM
+   não contém nenhuma das formas verbais vigiadas;
+4. e ela é **igualmente permanente**: entra no PDF de origem, imutável depois de
+   assinado (invariante 6), sem backfill (D56).
+
+**Para o dono decidir**: se a resposta da B432 vale aqui, a frase vira condição
+("emitido eletronicamente … nos termos da Resolução CFM nº 2.381/2024, cuja
+validade jurídica depende da assinatura digital") e ganha caso de teste. Se não
+vale, registre a razão como `D*` — senão o próximo gate reabre isto.
+
+⚠️ Também olhei o resto do que o produto imprime e exporta. `renderReceiptPdf`
+traz **negação**, não afirmação ("NÃO substitui a NFS-e") — está certo.
+`renderProntuarioPdf` e `export-package.ts` imprimem `Integridade (sha-256): …`,
+que é a **declaração de um valor**, não a alegação de que alguém conferiu (varri:
+o `contentHash` é calculado e guardado, nunca comparado). É mais fraco que a B432
+e está fora deste sprint — fica registrado, não reportado.
+
+### B4 — o protocolo em texto, que é o plano B do farmacêutico, some sem reprovar
+
+**MR13** (apagar `Protocolo: ${protocolo}` do rodapé, deixando só o QR) sobrevive
+50/50. A razão é fina: o `AC-3.2.1` afirma
+
+```ts
+expect(texto).toContain(protocolo);
+```
+
+e a **linha da URL** (`…/verificar/H4A7XBW…`) contém o protocolo. A asserção se
+satisfaz com a URL e nunca olha o rótulo.
+
+O alfabeto Crockford sem `I/L/O/U` existe, segundo o comentário do próprio
+código, para o protocolo ser *"ditável por telefone e digitável à mão quando a
+câmera do farmacêutico não colaborar"*. Some o rótulo, some o plano B — e some em
+silêncio.
+
+### B5 — URL base longa entra debaixo do QR
+
+`larguraTexto = qrX − margin − 12 = 407,28pt`. O `TEXTO_ICP` quebra por essa
+largura; **a URL não** ("A URL não se quebra: partida ao meio ela deixa de ser
+digitável"). Medido:
+
+| base | chars | largura da linha | `x` final | folga até o QR (475,28) |
+|---|---|---|---|---|
+| `http://localhost:3000` | 21 | 222,8 | 278,8 | 196,5 |
+| `https://dashboard.zymaclinic.com.br` | 35 | 284,2 | 340,2 | 135,1 |
+| **preview da Vercel** | **76** | **405,9** | **461,9** | **13,4** |
+
+A decisão de não quebrar está certa; o que falta é a consequência dela ser
+medida. Produção tem folga. **Preview não** — e é exatamente onde o `:manual`
+AC-3.2.3 tende a ser feito.
+
+### B6 — `robots` e `dynamic`, inalterados
+
+MR7 e MR8 sobrevivem, como na 1ª rodada. Nenhum teste na árvore menciona
+`robots`, `noindex` ou `force-dynamic` para esta rota. O `robots` segue sendo o
+mais grave dos dois: **a URL é o segredo**.
+
+---
+
+## O que eu errei na 1ª rodada (e o gate seguinte precisa saber)
+
+☠️ **O meu A11 estava medido sobre uma árvore contaminada.** Eu reportei *"a
+suíte cheia dá **1065**, não 1049"*. Hoje, em árvore limpa, ela dá **1063** — e os
+arquivos do sprint **cresceram** de 40 para 50 casos no `apps/web`. A conta não
+fecha por 12.
+
+A explicação está no meu próprio relatório da 1ª rodada: eu registrei que
+apareceu `apps/web/test/zzq-falhas-confirma.test.ts`, de outro gate. O `include`
+do vitest é `["**/*.test.{ts,tsx}"]` — **aquele arquivo foi coletado junto e
+inflou a minha contagem.** Eu tratei o número como meu, e ele não era.
+
+Base da suíte (tudo menos o sprint) = 1063 − 50 = **1013**, constante: nenhum
+arquivo de teste foi apagado entre `45a538a` e `5a82e51`
+(`git diff --name-status | grep ^D` vazio).
+
+**O número que vale é 1063, medido às 20:51:59 em árvore limpa.** Descarte o
+1065. ✅ O resto do A11 continua valendo, e piorou: ver B7.
+
+---
+
+## A árvore mexeu de novo, e desta vez derrubou dois comandos
+
+Não é repetição de queixa — desta vez eu medi o estrago.
+
+`git status --porcelain` no primeiro minuto: **vazio**. Depois, arquivos que não
+são meus, com hora:
+
+```
+20:55:15  apps/web/test/zzz-gate-falhas-r2-sonda.test.ts
+20:56:42  apps/web/test/zzz-gate-falhas-r2-sonda2.test.ts
+20:58:21  apps/web/test/zzz-gate-falhas-r2-sonda3.test.ts
+20:58:59  apps/web/scripts/tmp-seg-r2-pdf.mts
+21:02     packages/db/scripts/tmp-seg-r2-{semear,contar,limpar}.mts
+          apps/web/test/zzz-gate-falhas-r2-sonda{4,5}.test.ts
+21:0x     apps/web/scripts/tmp-seg-r2-afirma.mts
+```
+
+**O estrago, medido:**
+
+| comando | árvore limpa (20:51) | com o lixo de terceiros (21:00–21:04) |
+|---|---|---|
+| `pnpm --filter web test` | 110 arquivos · **1063 passam** · **exit 0** | 113 arquivos · **1 FALHA** · 1078 passam · **VERMELHO** |
+| `pnpm lint` | (por peça, ver abaixo — verde) | **VERMELHO** — `packages/db/scripts/tmp-seg-r2-limpar.mts`: `'like' is assigned a value but never used` · `ESLint found too many warnings (maximum: 0)` |
+
+O caso que falhava era de `zzz-gate-falhas-r2-sonda*.test.ts` (sondas de WinAnsi
+do gate `falhas`), **não do sprint**. Os arquivos sumiram sozinhos minutos
+depois.
+
+⛔ **Consequência prática, e ela é séria**: durante ~10 minutos, qualquer agente
+que rodasse `pnpm --filter web test` ou `pnpm lint` na árvore principal veria
+VERMELHO e teria atribuído ao sprint 3. É a **segunda rodada seguida** em que
+isto corrompe uma medição minha — na 1ª foi a contagem (o A11 acima), nesta seria
+o veredito inteiro.
+
+✅ **Por que os meus números estão a salvo**: `git diff --stat HEAD` ficou
+**vazio o gate inteiro** — nenhum arquivo de produção rastreado foi mutado por
+terceiro desta vez (ao contrário da 1ª rodada, quando peguei `documents.ts`
+mutado ao vivo). E todas as minhas medições de árvore principal são **anteriores
+a 20:55**; as de mutação são todas na worktree.
+
+⚠️ E há um segundo `git worktree` ativo que **não é meu** —
+`…/scratchpad/wt2`, em `52205f5`. Não toquei nele.
+
+---
+
+## Todas as medições da 2ª rodada
+
+| medição | bancada | resultado |
+|---|---|---|
+| `pnpm --filter web check-types` | principal | **exit 0** |
+| `pnpm --filter web test` | principal, **limpa**, 20:51:59 | 102 arq. + 8 pulados · **1063 passam · 0 falham · exit 0 · 75,5 s** |
+| os 4 arquivos do sprint | principal | **50/50** · 5,8 s |
+| os 4 arquivos do sprint | worktree `5a82e51` | **50/50** · 4,7 s (bancada validada) |
+| `RUN_DB_TESTS=1 pnpm --filter @repo/db test` | principal + Neon dev | 27 arq. · **252 passam · exit 0** · 21,0 s |
+| 5 travas de raiz, **uma a uma** | worktree limpa | `check-disabled-code` (823 arq.) · `check-fuso` · `check-provider-error-body` (20 adapters) · `check-spec-tags` · `check-clinical-access` — **exit 0 nas cinco** |
+| `eslint . --max-warnings 0` | worktree limpa | **exit 0** em `apps/web`, `packages/contracts`, `packages/db`, `packages/ui` |
+| `next build` | worktree limpa | **exit 0**, e `└ ƒ /verificar/[protocolo]` (dinâmica) |
+| campanha de mutação | worktree | **13 mortas de 16** (81%) |
+
+⚠️ **`pnpm lint` e `pnpm build` inteiros não foram medidos por mim como um único
+comando**, e digo por quê em vez de omitir: (a) na árvore principal o `pnpm lint`
+está vermelho por arquivo de terceiro; (b) numa worktree em `Temp` o Turbopack
+recusa a junção (*"Symlink … points out of the filesystem root"*) — por isso mudei
+a worktree para `.claude/worktrees/`, dentro do repositório, onde o `next build`
+passou. As peças acima cobrem todas as etapas dos dois comandos.
+
+### A rota, medida SERVINDO
+
+`AC-3.3.1` e `AC-3.3.3`, contra o dev server, com um documento **semeado para
+vazar** (nome completo em `title`, `pdfKey` real):
+
+```
+GET /verificar/G3R2AAAABBBBCCCCDDDDEEEEFF     -> 200  (40.503 B)
+GET  idem, com header RSC: 1                   -> 200  (26.558 B)
+```
+
+| termo | HTML | payload RSC |
+|---|---|---|
+| `Perpetua` · `Wanderleia` · `Nogueira` | **0 / 0 / 0** | **0 / 0 / 0** |
+| `Receita de` (o `title` da linha) | **0** | **0** |
+| `g3r2-segredo` · `.pdf` · `documents/` | **0 / 0 / 0** | **0 / 0 / 0** |
+| `g3r2-pac-1` (patientId) · `3fa85f64` (tenantId) | **0 / 0** | **0 / 0** |
+
+`<title>Verificação de documento | Zyma</title>` — sem nome na aba.
+`<meta name="robots" content="noindex, nofollow, noarchive, nocache">` presente.
+E o que a D55 **manda** aparecer apareceu: `Receita` · `P. N.` ·
+`Ana Souza Gate` · `CRM 123456/SP` · **`Sem assinatura digital`** (o ⚪, que é o
+caso padrão — coerente com a B432).
+
+⚠️ Remedido de propósito: a página foi **reescrita** desde a 1ª rodada (`Badge`
+virou `Alert`, `h1` menor, copy do ⚪ nova). A prova antiga não valeria para o
+código novo.
+
+`AC-3.3.4` e os controles, sem cookie nenhum:
+
+```
+/verificar/NAOEXISTE0000000000000000   -> 404
+/verificar/ZZZZZZZZZZZZZZZZZZZZZZZZZZ  -> 404
+/pacientes                             -> 307 -> /login
+/encontros                             -> 307 -> /login
+/verificar                             -> 307 -> /login      (A15, de pé)
+/verificar/                            -> 308 -> /verificar   (A15, de pé)
+```
+
+⚠️ **O dev server na 3000 não é meu** — já estava de pé quando cheguei (PID
+27980, de outro gate). Reusei em vez de subir um concorrente. Conferi
+`git diff --stat HEAD` **vazio imediatamente antes** de medir, então o código
+servido é o de `5a82e51`.
+
+---
+
+## Os 18 criteria, um a um
+
+Legenda: ✅ provado por execução · ⚠️ passa, mas a trava não cobre tudo que o
+texto promete · 🙋 `:manual`.
+
+### Feature 3.1
+
+| criterion | 1ª rodada | 2ª rodada | prova |
+|---|---|---|---|
+| **AC-3.1.1** migrate/rollback | ✅ | ✅ | rollback executado contra o Postgres na 1ª rodada; migration intacta |
+| **AC-3.1.2** helper acha a linha, outro tenant não | ✅ | ✅ | 10 casos verdes contra o Neon (`RUN_DB_TESTS=1`) |
+| **AC-3.1.3** sem GUC devolve vazio | ✅ | ✅ | idem; papel `zyma_app`, sem BYPASSRLS |
+| **AC-3.1.4** 1.000 únicos, sem prefixo/sucessor | ⚠️ A5 | ✅ | **MR6 morre** — trava nova amarra `randomBytes` e proíbe `Math.random` |
+| **AC-3.1.5** `verificar` na allowlist do proxy | ✅ | ✅ | 2 casos; e o `curl` fecha ponta a ponta |
+| **AC-3.1.6** protocolo impresso = gravado | não existia | ✅ | 5 casos rodando `issueDocument` de verdade; **MR2 mata 2, MR3 mata 5** |
+
+### Feature 3.2
+
+| criterion | 1ª rodada | 2ª rodada | prova |
+|---|---|---|---|
+| **AC-3.2.1** os 3 tipos com rodapé, protocolo e QR | ⚠️ 🔴 #2 e #3 | ⚠️ | rodapé/protocolo/URL/paginação provados e discriminantes (MR1/MR4/MR5/MR9/MR11/MR17 morrem). **Falta a geometria do QR (B1) e o rótulo do protocolo (B4)** |
+| **AC-3.2.2** falha acima de 85 KB | ✅⚠️ | ✅⚠️ | verde; medi 2,4 KB simples e **4,2 KB no teto do Zod**. Folga de ~20× (A14 de pé) |
+| **AC-3.2.3** QR em celular real | 🙋 | 🙋 | ver abaixo — **e o roteiro mudou** |
+| **AC-3.2.4** médico sem `crmUf` | ✅ | ✅ | 3 casos, lendo o texto de dentro do PDF |
+| **AC-3.2.5** nada escreve depois de assinado | ✅ | ✅ | 5 casos, por comportamento |
+| **AC-3.2.6** "375px verificado" | 🙋🔵 | 🙋🔵 | criterion sem sujeito — A12 de pé |
+
+### Feature 3.3
+
+| criterion | 1ª rodada | 2ª rodada | prova |
+|---|---|---|---|
+| baseline `detalhe` | ✅ | ✅ | D67 (sem `loading.tsx`); `(public)/error.tsx` novo |
+| **AC-3.3.1** `curl` sem cookie devolve 200 | ✅ | ✅ | **200** medido hoje; controles 307 |
+| **AC-3.3.2** janela anônima | 🙋 | 🙋 | ver abaixo |
+| **AC-3.3.3** payload sem nome/clínico/PDF | ✅ | ✅ | remedido **servindo**, com isca, na página REESCRITA |
+| **AC-3.3.4** 404 genérico | ✅ | ✅ | **404** no cabeçalho, dois protocolos diferentes |
+| **AC-3.3.5** aviso de sem validade | ✅ | ✅ | 4 casos; e o ⚪ medido servindo |
+| **AC-3.3.6** 375px + acessibilidade | 🙋 | 🙋 | gates próprios (`acessibilidade`, `conserta-design-ruim`) |
+
+---
+
+## Os quatro `:manual` — o que mudou no roteiro do humano
+
+### AC-3.2.3 — QR escaneado por celular real ⛔ **O ROTEIRO MUDOU DESDE A 1ª RODADA**
+
+Provado sem o humano: a string codificada é
+`https://dashboard.zymaclinic.com.br/verificar/<protocolo>`, comparada por
+**origem** (MR17 e a mutação da D65 morrem); essa URL, servida, devolve **200**; e
+o QR é desenhado em `x=475,28 · y=28`, lado 64pt.
+
+**Medido para quem for fazer o teste** — a densidade no papel:
+
+| base da URL | módulos | lado impresso | **por módulo** | correção de erro |
+|---|---|---|---|---|
+| `dashboard.zymaclinic.com.br` | 33×33 | 22,6 mm | **0,68 mm** | **"L" (7%)** |
+
+⛔ **Três coisas que o teste manual precisa incluir, e duas são novas:**
+
+1. **Papel impresso, não tela.** 0,68mm por módulo passa, mas não sobra; com
+   correção "L" uma dobra ou um borrão têm pouca tolerância.
+2. **NOVO — uma receita de 2 e de 3 páginas.** Com a paginação, o QR fica **só na
+   última página**. As folhas de continuação levam apenas `Protocolo: <texto>`.
+   Se o paciente entregar a folha 1 de 3, não há QR nenhum.
+3. **NOVO — se o teste for num deploy de PREVIEW**, confira o rodapé: pelo B5 a
+   URL de preview chega a 13,4pt do QR.
+
+### AC-3.3.2 — protocolo válido abre sem sessão
+
+Provado sem o humano, hoje: `curl` sem cookie → **200** com corpo completo,
+enquanto `/pacientes` e `/encontros` → **307 → /login** na mesma rodada. Página
+100% servidor. Fica pendurado: navegador real (service worker, extensão, cache de
+`_rsc`).
+
+### AC-3.2.6 — "375px verificado"
+
+🔵 Segue **sem sujeito**: a 3.2 é o gerador do PDF, e o artefato é um A4 de
+595,28 × 841,89 pontos. A12 de pé — e a sugestão da 1ª rodada ficou melhor ainda:
+trocar por *"o QR sai no retângulo e no tamanho certos"*, que é o B1.
+
+### AC-3.3.6 — 375px + acessibilidade
+
+Não é deste gate: `conserta-design-ruim` e `acessibilidade` rodaram e têm
+relatório próprio (B426–B429 saíram de lá). Não me apoio em nenhum deles.
+
+---
+
+## Saúde da suíte
+
+| medida | 1ª rodada | 2ª rodada |
+|---|---|---|
+| casos novos do sprint | 50 | **60** (50 em `apps/web` + 10 em `packages/db`) |
+| suíte do `apps/web`, árvore limpa | 1065 ⚠️ (contaminada) | **1063 · 0 falham · exit 0** |
+| relógio da suíte | 50 s | **75,5 s** (teto de referência: 10 min) |
+| suíte do `packages/db` | 10 casos medidos | **252 passam · exit 0 · 21 s** |
+| flake | zero em 4 rodadas | **zero em 6 rodadas** (3 principais, 3 worktree) |
+| mutações mortas | 9/15 (60%) | **13/16 (81%)** |
+| criteria com caso no runner | 11 de 17 | **13 de 18** |
+| criteria `:manual` | 4 | 4 |
+| cobertura de CI | 40 de 50 casos | ⚠️ **50 de 60** — os 10 de RLS seguem fora (B425) |
+
+---
+
+## O que eu proponho que a SPEC absorva
+
+Das seis propostas da 1ª rodada, **quatro foram absorvidas** (o `AC-3.1.6`, a
+reescrita do QR, o criterion do corpo longo e a entropia). Ficam, e somam-se:
+
+1. **`D*` — a rota depende da entropia e não há rate limit.** Continua só em
+   comentário. A **B431** já registra o sintoma; falta a decisão com os 128 bits
+   escritos e o gatilho de reabertura.
+2. **Criterion novo na 3.2 — a GEOMETRIA do QR** (B1): retângulo lido do content
+   stream, dentro da página e com o lado esperado. Substitui bem o `AC-3.2.6`,
+   que não tem sujeito (A12).
+3. **Criterion novo na 3.2 — o protocolo em TEXTO** (B4): asserção sobre o rótulo
+   `Protocolo: …`, separada da URL. Vale para a última página e para as de
+   continuação (B8).
+4. **Consertar a faixa da trava geométrica** (B2): mover de `[55,90]` para
+   `[28,58]`, onde o rodapé de fato mora, e trocar a lista branca pelas strings
+   que o produto imprime hoje.
+5. **Decisão do dono sobre a frase da CFM 2.381/2024** (B3) — vira condição, como
+   a D68 fez com a irmã, ou vira `D*` explicando por que não precisa.
+6. **Atualizar `medicoes_da_implementacao`** (B7): hoje descreve o estado
+   anterior aos consertos.
+7. **`check-types` como medição obrigatória** de fechamento, ao lado de `lint` e
+   `build`. O 🔴 #1 passou pela fresta entre os três, e o bloco da SPEC continua
+   sem citá-lo.
+8. **Regra de processo**: gate que semeia arquivo na árvore principal usa
+   `.claude/worktrees/` (já ignorado pelo `.git/info/exclude`) ou um prefixo fora
+   do `include` do vitest. Duas rodadas seguidas foram corrompidas por isso.
+
+---
+
+## Estado da árvore ao fim do gate
+
+- **Meu**: nada. Bancadas em `git worktree` destacadas, **ambas removidas**
+  (junções desfeitas com `rmdir` **antes** do `git worktree remove`;
+  `node_modules` conferidos intactos depois — raiz 3, `apps/web` 34,
+  `packages/db` 8, `packages/contracts` 8, idênticos ao início). Scripts e sondas
+  viveram dentro delas e foram embora junto.
+- **Banco de dev**: semeei **1** documento (prefixo `G3R2…`), contei **1** dentro
+  do contexto de tenant, medi, apaguei, contei **0** — mais org e usuário
+  removidos e conferidos em 0. O controle **exige conteúdo**: rodado uma segunda
+  vez ele **FALHA** de propósito (*"contei 0 ANTES de apagar … NÃO posso declarar
+  limpo"*), que é a trava contra o falso "limpo" que a RLS produz.
+- **Varredura final do banco** (leitura pelo papel com BYPASSRLS, sem escrita):
+  **357 documentos, 0 com protocolo** — nenhum resíduo de bancada de verificação,
+  minha ou de rodada anterior.
+- **Não meu, e deixado onde está**: os arquivos `tmp-seg-r2-*` e
+  `zzz-gate-falhas-r2-*` dos outros dois gates, o `git worktree` em
+  `…/scratchpad/wt2` (`52205f5`) e o dev server na porta 3000.

@@ -180,6 +180,68 @@ function posicoesDeTexto(
   return saida;
 }
 
+/**
+ * O retângulo onde o QR foi REALMENTE desenhado, lido do content stream.
+ *
+ * ☠️ ACHADO B1 do gate `testar-sistema:features`: a trava anterior declarava o
+ * retângulo do QR como CONSTANTE e nunca olhava onde ele caiu. Consequência
+ * medida pelo gate: desenhar o QR com **0,01pt de lado**, **fora da página**
+ * (`y = −500`) ou **por cima do cabeçalho** passava com os 50 casos verdes.
+ * A trava guardava EXISTÊNCIA, não geometria.
+ *
+ * O pdf-lib emite `q <w> 0 0 <h> <x> <y> cm /Image-… Do Q` — a matriz `cm`
+ * carrega a posição e o tamanho de verdade.
+ */
+function retanguloDoQr(
+  bytes: Uint8Array,
+): { x0: number; y0: number; x1: number; y1: number } | null {
+  const ops = operadoresDoPdf(bytes);
+  const idx = ops.indexOf(" Do");
+  if (idx < 0) return null;
+  // Só o bloco `q … Do` da imagem interessa.
+  const inicio = ops.lastIndexOf("q\n", idx);
+  const bloco = ops.slice(inicio < 0 ? 0 : inicio, idx);
+
+  /*
+   * ⚠️ O pdf-lib emite uma CADEIA de matrizes, não uma:
+   *
+   *   q
+   *   1 0 0 1 475.28 28 cm     ← translação
+   *   1 0 0 1 0 0 cm
+   *   64 0 0 64 0 0 cm         ← escala
+   *   1 0 0 1 0 0 cm
+   *   /Image-… Do
+   *
+   * A 1ª versão deste helper casava a ÚLTIMA `cm` antes do `Do` — a identidade —
+   * e concluía "QR com 1,00pt de lado", reprovando o código correto. É preciso
+   * COMPOR. E a ordem importa: em PDF cada `cm` pré-multiplica a CTM, então o
+   * ponto atravessa as matrizes da ÚLTIMA para a PRIMEIRA.
+   */
+  const matrizes: [number, number, number, number][] = [];
+  const re = /([\d.-]+) 0 0 ([\d.-]+) ([\d.-]+) ([\d.-]+) cm/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(bloco)) !== null) {
+    matrizes.push([Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])]);
+  }
+  if (matrizes.length === 0) return null;
+
+  const aplicar = (px: number, py: number): [number, number] => {
+    let x = px;
+    let y = py;
+    for (let k = matrizes.length - 1; k >= 0; k -= 1) {
+      const [a, d, e, f] = matrizes[k]!;
+      x = a * x + e;
+      y = d * y + f;
+    }
+    return [x, y];
+  };
+
+  // A imagem é desenhada sobre o quadrado unitário.
+  const [x0, y0] = aplicar(0, 0);
+  const [x1, y1] = aplicar(1, 1);
+  return { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
+}
+
 function entradaValida(over: Partial<Parameters<typeof renderDocumentPdf>[0]> = {}) {
   return {
     kind: "RECEITA" as const,
@@ -356,6 +418,33 @@ describe("o PDF médico verificável", () => {
       const ops = operadoresDoPdf(bytes);
       expect(ops).toMatch(/\/Image[^\s]*\s+Do/);
 
+      /*
+       * ☠️ ACHADO B1 do gate `testar-sistema:features`: exigir o operador `Do`
+       * prova que o QR foi DESENHADO, e nada mais. O gate mediu que desenhá-lo
+       * com **0,01pt de lado**, **fora da página** (`y = −500`) ou **por cima do
+       * cabeçalho** passava com os 50 casos verdes — e um QR de 0,01pt é um
+       * ponto invisível, não um código.
+       *
+       * ⚠️ Eu já tinha o `retanguloDoQr` (que LÊ a matriz `cm` em vez de
+       * declarar constante), mas só o usava para checar invasão — e encolher o
+       * QR torna a checagem de invasão trivialmente verdadeira. A trava precisa
+       * afirmar o QR em si.
+       *
+       * O lado mínimo é 50pt (~1,76 cm). O desenho usa 64pt (~2,26 cm), que dá
+       * 0,68 mm por módulo; abaixo de 50 a leitura por celular fica no limite, e
+       * é o passo humano AC-3.2.3 que confere isso em papel de verdade.
+       */
+      const qr = retanguloDoQr(bytes);
+      expect(qr, `[${kind}] o QR não foi desenhado`).not.toBeNull();
+      const lado = qr!.x1 - qr!.x0;
+      expect(lado, `[${kind}] QR com ${lado.toFixed(2)}pt de lado`).toBeGreaterThanOrEqual(50);
+      expect(qr!.y1 - qr!.y0, `[${kind}] QR achatado`).toBeGreaterThanOrEqual(50);
+      // E dentro da página: um QR fora do papel não é escaneável nem imprimível.
+      expect(qr!.x0).toBeGreaterThanOrEqual(0);
+      expect(qr!.y0).toBeGreaterThanOrEqual(0);
+      expect(qr!.x1).toBeLessThanOrEqual(595.28);
+      expect(qr!.y1).toBeLessThanOrEqual(841.89);
+
       // Rodapé, protocolo e URL vivem no content stream, que é Flate.
       const texto = textoDoPdf(bytes);
       expect(texto).toContain(protocolo);
@@ -504,10 +593,6 @@ describe("o PDF médico verificável", () => {
     ).join("\n");
     const bytes = await renderDocumentPdf(entradaValida({ body: itens }));
 
-    // O retângulo do QR na última página, como `drawVerificationFooter` o desenha.
-    const QR = { x0: 475.28, x1: 539.28, y0: 28, y1: 92 };
-    // A faixa do rodapé ICP: as três linhas de texto legal, URL e protocolo.
-    const RODAPE_ICP = { y0: 55, y1: 90 };
 
     const posicoes = posicoesDeTexto(bytes);
     expect(posicoes.length).toBeGreaterThan(50);
@@ -523,23 +608,44 @@ describe("o PDF médico verificável", () => {
     const aferidor = await PDFDocument.create();
     const helvetica = await aferidor.embedFont(StandardFonts.Helvetica);
 
+    /*
+     * ☠️ A FAIXA FIXA `[55, 90]` FICOU MORTA E EU NÃO VI — achados G3 (falhas),
+     * R3 (segurança) e B2 (features), os três apontando o mesmo. A D68 mudou o
+     * rodapé para ancorar de baixo para cima, e o bloco desceu para y = 50/39/28.
+     * A faixa passou a conter ZERO linhas: a asserção nunca executava, e os 24
+     * casos ficavam verdes porque asserção que não roda não reprova.
+     *
+     * ⚠️ Duas das três strings que ela comparava ("Documento assinado",
+     * "Original disponível") já nem existiam no produto desde a B432 — só dentro
+     * do próprio teste.
+     *
+     * ✅ A lição: eu escrevi travas ESPECÍFICAS (esta faixa, a vizinhança do QR)
+     * quando a regra geral é uma só e não envelhece — **nenhum glifo pode passar
+     * da borda do papel, em altura nenhuma**. Ela cobre o F1, o G1 e o que eu
+     * ainda não imaginei, sem depender de coordenada que eu tenha decorado.
+     */
+    const LARGURA_A4 = 595.28;
+    const qr = retanguloDoQr(bytes);
+    expect(qr, "o QR não foi desenhado").not.toBeNull();
+
     for (const { x, y, size, texto } of posicoes) {
       const larguraAprox = helvetica.widthOfTextAtSize(texto, size);
+      // 1) A regra GERAL: nada passa da borda direita do papel.
+      expect(
+        x + larguraAprox <= LARGURA_A4,
+        `"${texto.slice(0, 40)}" vai de x=${x.toFixed(1)} a ${(x + larguraAprox).toFixed(1)} — ` +
+          `passa da borda do papel (${LARGURA_A4})`,
+      ).toBe(true);
+      expect(x >= 0 && y >= 0, `"${texto.slice(0, 40)}" em (${x}, ${y}) está fora da página`).toBe(
+        true,
+      );
+
+      // 2) E nada invade o QR — agora contra o retângulo LIDO, não declarado.
       const invadeQr =
-        y >= QR.y0 - 10 && y <= QR.y1 && x + larguraAprox >= QR.x0 && x <= QR.x1;
+        y >= qr!.y0 - size && y <= qr!.y1 && x + larguraAprox >= qr!.x0 && x <= qr!.x1;
       expect(invadeQr, `"${texto.slice(0, 40)}" em (${x}, ${y}) invade o QR`).toBe(false);
 
-      // Nada do CORPO na faixa do rodapé: lá só entram as linhas do próprio ICP,
-      // que começam na margem e são curtas o bastante para não alcançar o QR.
-      const naFaixaIcp = y >= RODAPE_ICP.y0 && y <= RODAPE_ICP.y1;
-      if (naFaixaIcp) {
-        expect(
-          texto.startsWith("Documento assinado") ||
-            texto.startsWith("Original disponível") ||
-            texto.startsWith("Protocolo:"),
-          `"${texto.slice(0, 40)}" invadiu a faixa do rodapé ICP`,
-        ).toBe(true);
-      }
+
     }
   });
 
@@ -559,6 +665,95 @@ describe("o PDF médico verificável", () => {
     expect(texto).toContain("120. Item 120");
     expect(texto).toContain("1. Item 1");
     expect(texto).toContain("Página 1 de");
+  });
+
+  it("🔴 texto SEM espaços não corre para fora do papel — G1/R1 @spec:AC-3.2.1", async () => {
+    /*
+     * ☠️ ACHADO POR DOIS GATES INDEPENDENTES, e é o F1 no outro eixo. A
+     * paginação pôs piso em `y` e deixou o `x` sem nenhum: `write()` quebra por
+     * `split(" ")`, que só conhece U+0020, então um token contíguo mais largo
+     * que a coluna virava a linha inteira e era desenhado além da borda. O
+     * pdf-lib NÃO recorta no MediaBox — quem recorta é a impressora.
+     *
+     * 🔴 MEDIDO pelo gate: `"A".repeat(4000)` (aceito pelo Zod) desenhava
+     * **3.927 de 4.000 caracteres fora do papel**, numa página só. E passava no
+     * orçamento de 85 KB, porque bytes não medem tinta fora da folha.
+     *
+     * Os três gatilhos abaixo são os que os gates mediram. A trava que os pega é
+     * a regra GERAL do caso acima (nada passa da borda), não uma regra por caso.
+     */
+    const NBSP = "\u00A0";
+    const gatilhos: [string, string][] = [
+      ["NBSP no lugar do espaço", `Tomar 1 comprimido${NBSP}de${NBSP}8${NBSP}em${NBSP}8${NBSP}horas${NBSP}durante${NBSP}dez${NBSP}dias${NBSP}seguidos${NBSP}sem${NBSP}interromper${NBSP}o${NBSP}tratamento`],
+      ["4.000 chars sem espaço (teto do Zod)", "A".repeat(4000)],
+      ["URL longa colada na posologia", `Ver protocolo em https://exemplo.org/protocolos-clinicos/2026/dipirona-posologia-adulto-pediatrica-revisao-completa.pdf`],
+      ["palavra única mais larga que a coluna", "supercalifragilisticoexpialidoso".repeat(6)],
+    ];
+
+    for (const [nome, body] of gatilhos) {
+      const bytes = await renderDocumentPdf(entradaValida({ body }));
+      const aferidor = await PDFDocument.create();
+      const helvetica = await aferidor.embedFont(StandardFonts.Helvetica);
+      for (const { x, y, size, texto } of posicoesDeTexto(bytes)) {
+        const fim = x + helvetica.widthOfTextAtSize(texto, size);
+        expect(fim <= 595.28, `[${nome}] "${texto.slice(0, 30)}…" termina em x=${fim.toFixed(1)}`).toBe(true);
+        expect(y >= 0, `[${nome}] "${texto.slice(0, 30)}…" caiu abaixo da página (y=${y})`).toBe(true);
+      }
+    }
+  });
+
+  it("🔴 nada de conteúdo se perde quando não há onde quebrar @spec:AC-3.2.1", async () => {
+    /*
+     * A outra metade do G1: não basta não estourar — o conteúdo tem de CHEGAR ao
+     * papel. Um saneamento que simplesmente truncasse passaria na trava de borda
+     * e perderia receita em silêncio, que é o modo de falha mais perigoso aqui.
+     */
+    const marca = "FIMDOTEXTO";
+    const body = "B".repeat(2000) + marca;
+    const texto = textoDoPdf(await renderDocumentPdf(entradaValida({ body })));
+    expect(texto.replace(/\s+/g, "")).toContain(marca);
+    const bs = (texto.match(/B/g) ?? []).length;
+    expect(bs, `só ${bs} de 2000 "B" chegaram ao papel`).toBeGreaterThanOrEqual(2000);
+  });
+
+  it("🔴 colar texto do Windows (CRLF) não derruba a emissão — G2 @spec:AC-3.2.1", async () => {
+    /*
+     * ☠️ O caso mais alcançável de todos: colar texto de várias linhas de
+     * qualquer editor do Windows lançava `WinAnsi cannot encode "" (0x000d)`, e
+     * `documents-panel.tsx` mostra `res.error` cru — o médico lia a mensagem da
+     * biblioteca, em inglês. Pré-existente ao sprint, graduado 🔴 pelo gate por
+     * severidade, e eu concordo.
+     */
+    const bytes = await renderDocumentPdf(
+      entradaValida({ body: "Linha um\r\nLinha dois\r\nLinha três" }),
+    );
+    const texto = textoDoPdf(bytes);
+    expect(texto).toContain("Linha um");
+    expect(texto).toContain("Linha três");
+  });
+
+  it("símbolos clínicos comuns viram equivalente legível @spec:AC-3.2.1", async () => {
+    // ⚠️ `µ` (U+00B5) existe em WinAnsi e `μ` (U+03BC) não — são idênticos na
+    // tela, e o segundo derrubava a emissão. Medido pelo gate.
+    const bytes = await renderDocumentPdf(
+      entradaValida({ body: "Manter T \u2265 36 e FC \u2264 100; dose 50 \u03BCg \u2192 100 \u03BCg" }),
+    );
+    const texto = textoDoPdf(bytes);
+    expect(texto).toContain(">=");
+    expect(texto).toContain("<=");
+    expect(texto).toContain("->");
+  });
+
+  it("caractere impossível gera erro NOSSO, em português @spec:AC-3.2.1", async () => {
+    /*
+     * O que sobra depois do saneamento tem de falhar com mensagem que o médico
+     * entenda e que nomeie o caractere — não com o texto da biblioteca.
+     * ⛔ Nome de paciente em alfabeto não-latino cai aqui e continua sem emitir:
+     * resolver exigiria fonte embutida, que come o orçamento de 85 KB (D57).
+     */
+    await expect(
+      renderDocumentPdf(entradaValida({ body: "Tomar 1 comprimido 😀 ao dia" })),
+    ).rejects.toThrow(/não pode ser impresso/);
   });
 
   it("médico sem crmUf gera o PDF sem quebrar, com só o CRM @spec:AC-3.2.4", async () => {

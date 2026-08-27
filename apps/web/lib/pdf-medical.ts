@@ -109,6 +109,95 @@ export function derivePatientInitials(nomeCompleto: string): string {
   return ultimo ? `${inicial(primeiro)} ${inicial(ultimo)}` : inicial(primeiro);
 }
 
+
+/**
+ * Erro de emissão que o MÉDICO consegue entender.
+ *
+ * ⚠️ Sem isto, o que chega ao médico é a mensagem crua do pdf-lib —
+ * *"WinAnsi cannot encode … (0x000d)"* — repassada tal e qual pelo
+ * `toast.error(res.error)` do painel de documentos. Achado G2 do gate
+ * `testar-sistema:falhas`.
+ */
+export class TextoNaoImprimivelError extends Error {
+  constructor(readonly caractere: string) {
+    const cod = caractere.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0");
+    super(
+      `O texto contém um caractere que não pode ser impresso no documento: "${caractere}" (U+${cod}). ` +
+        `Remova-o ou substitua por um equivalente e emita novamente.`,
+    );
+    this.name = "TextoNaoImprimivelError";
+  }
+}
+
+/**
+ * Equivalentes para símbolos que a Helvetica padrão (WinAnsi) não tem, mas que
+ * aparecem em texto clínico colado de outras fontes.
+ *
+ * ⚠️ `µ` (U+00B5, micro) EXISTE em WinAnsi e `μ` (U+03BC, mi grego) NÃO —
+ * medido pelo gate. São visualmente idênticos e o segundo derrubava a emissão.
+ */
+const EQUIVALENTES: Record<string, string> = {
+  "\u2265": ">=", "\u2264": "<=", "\u2260": "!=", "\u2248": "~",
+  "\u2192": "->", "\u2190": "<-", "\u00D7": "x", "\u00F7": "/",
+  "\u03BC": "\u00B5", "\u03B2": "beta", "\u03B1": "alfa", "\u03B3": "gama",
+  "\u2082": "2", "\u2081": "1", "\u2083": "3", "\u00B0": "\u00B0",
+  "\u2022": "-", "\u25CF": "-", "\u25AA": "-",
+};
+
+/**
+ * Prepara texto do usuário para o gerador de PDF. Achado **G2**.
+ *
+ * Três passos, nesta ordem:
+ *
+ *  1. **Normaliza espaço em branco.** CRLF, NBSP, tabulação e os demais
+ *     separadores Unicode viram `\n` ou espaço comum. ☠️ Isto NÃO é cosmético:
+ *     `write()` quebra linha por `split(" ")`, que só conhece U+0020 — um NBSP
+ *     (que todo "colar do Word" traz) fazia o parágrafo inteiro virar UMA linha
+ *     que corria para fora do papel. Achado **G1**, medido: 270 caracteres com
+ *     NBSP viravam uma linha de `x=56` a `x=1440`, com 65% fora da página.
+ *  2. **Mapeia símbolos** que a fonte não tem para equivalente legível.
+ *  3. **Recusa o que sobrar**, com erro nosso nomeando o caractere.
+ *
+ * ⛔ NÃO resolve nome de paciente em alfabeto não-latino — isso exigiria trocar
+ * `StandardFonts.Helvetica` por fonte embutida, o que come o orçamento de 85 KB
+ * da D57. Fica registrado como pendência.
+ */
+export function prepararTextoParaPdf(texto: string): string {
+  const normalizado = texto
+    // CRLF e CR isolado → LF. É o caso mais alcançável de todos: colar texto de
+    // qualquer editor do Windows lançava `WinAnsi cannot encode (0x000d)`.
+    .replace(/\r\n?/g, "\n")
+    // Todo separador Unicode (NBSP, espaços tipográficos, tab) → espaço comum.
+    .replace(/[^\S\n]/g, " ");
+
+  let saida = "";
+  for (const ch of normalizado) {
+    if (ch === "\n") {
+      saida += ch;
+      continue;
+    }
+    const equivalente = EQUIVALENTES[ch];
+    if (equivalente !== undefined) {
+      saida += equivalente;
+      continue;
+    }
+    const cod = ch.codePointAt(0)!;
+    // WinAnsi cobre 0x20–0x7E e 0xA0–0xFF, mais a faixa 0x80–0x9F mapeada.
+    const imprimivel =
+      (cod >= 0x20 && cod <= 0x7e) || (cod >= 0xa0 && cod <= 0xff) || IMPRIMIVEL_ALTO.has(cod);
+    if (!imprimivel) throw new TextoNaoImprimivelError(ch);
+    saida += ch;
+  }
+  return saida;
+}
+
+/** Os code points da faixa 0x80–0x9F que o WinAnsi de fato representa. */
+const IMPRIMIVEL_ALTO = new Set([
+  0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160,
+  0x2039, 0x0152, 0x017d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+  0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x017e, 0x0178,
+]);
+
 /**
  * ⚠️ Correção de erro BAIXA e módulo pequeno, de propósito.
  *

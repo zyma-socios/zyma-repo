@@ -9,7 +9,7 @@ import {
   type TemplateSection,
 } from "@repo/contracts";
 import { formatClinicDate, formatClinicTime } from "@/lib/date-format";
-import { drawVerificationFooter } from "@/lib/pdf-medical";
+import { drawVerificationFooter, prepararTextoParaPdf } from "@/lib/pdf-medical";
 
 /**
  * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
@@ -91,7 +91,9 @@ export async function renderDocumentPdf(input: {
     y = page.getHeight() - margin;
     // Página solta precisa se identificar: tipo, paciente e que é continuação.
     page.drawText(
-      `${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`,
+      prepararTextoParaPdf(
+        `${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`,
+      ),
       { x: margin, y, size: 9, font, color: muted },
     );
     y -= 22;
@@ -119,6 +121,44 @@ export async function renderDocumentPdf(input: {
         const candidate = line ? `${line} ${w}` : w;
         if (f.widthOfTextAtSize(candidate, size) > width) flush();
         line = line ? `${line} ${w}` : w;
+        /*
+         * ☠️ QUEBRA DENTRO DA PALAVRA — achado **G1/R1**, encontrado por DOIS
+         * gates independentes (`testar-sistema:falhas` e `verificar-seguranca:full`).
+         *
+         * O `flush()` acima só ajuda quando existe onde quebrar. Um token
+         * contíguo mais largo que a coluna — URL colada, código, posologia sem
+         * espaços — encontrava `line` vazia, virava a linha inteira e era
+         * desenhado em `x = margin` com a largura que tivesse. **O pdf-lib não
+         * recorta no MediaBox**: quem recorta é a impressora.
+         *
+         * 🔴 MEDIDO pelo gate: `body: "A".repeat(4000)`, que o Zod aceita,
+         * desenhava **3.927 de 4.000 caracteres fora do papel**, numa página só.
+         * E passava no orçamento de 85 KB — a MESMA armadilha de medir bytes que
+         * deixou o F1 escapar. Num artefato que a invariante 6 torna imutável e
+         * a D56 proíbe regerar.
+         *
+         * ⚠️ A trava geométrica do F1 não via porque ela olha a vizinhança do
+         * QR, e isto acontece em QUALQUER altura da página.
+         */
+        while (f.widthOfTextAtSize(line, size) > width) {
+          let corte = 1;
+          while (
+            corte < line.length &&
+            f.widthOfTextAtSize(line.slice(0, corte + 1), size) <= width
+          ) {
+            corte += 1;
+          }
+          if (y < LIMITE_DO_CORPO) quebrarPagina();
+          page.drawText(line.slice(0, corte), {
+            x: margin,
+            y,
+            size,
+            font: f,
+            color: opts.color ?? text,
+          });
+          y -= size + 4;
+          line = line.slice(corte);
+        }
       }
       flush();
     }
@@ -137,13 +177,18 @@ export async function renderDocumentPdf(input: {
   y -= 18;
 
   write(DOCUMENT_KIND_LABEL[input.kind].toUpperCase(), { size: 15, font: bold, gap: 10 });
-  write(`Paciente: ${input.patientName}`, { size: 11, gap: 0 });
+  write(prepararTextoParaPdf(`Paciente: ${input.patientName}`), { size: 11, gap: 0 });
   write(
     `Emitido em ${formatClinicDate(input.issuedAt)} às ${formatClinicTime(input.issuedAt)}`,
     { size: 9, color: muted, gap: 16 },
   );
 
-  write(input.body, { size: 11, gap: 40 });
+  /*
+   * ⚠️ SANEADO antes de desenhar (G2). CRLF e NBSP são normalizados AQUI, no
+   * gerador, e não na action: é ele que não consegue representá-los, e travar no
+   * consumidor deixaria qualquer outro chamador livre para quebrar de novo.
+   */
+  write(prepararTextoParaPdf(input.body), { size: 11, gap: 40 });
 
   // Assinatura — sempre na ÚLTIMA página, sempre acima do bloco ICP.
   const sigY = Math.max(Math.min(y, 160), 132);

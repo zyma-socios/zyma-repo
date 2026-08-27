@@ -59,9 +59,31 @@ export default function ErroPublico({
           Sem ele o SVG estica para 343px e a arte fica centralizada. */}
       <ZymaLogo title="Zyma" className="h-7 w-auto self-start text-primary" />
       <h1 className="text-h2">Não foi possível carregar esta página</h1>
+      {/*
+        * ☠️ ESTE TEXTO AFIRMAVA O QUE NÃO PODIA SABER — achado G4 do gate
+        * `testar-sistema:falhas`, e é a classe do B432 dentro do arquivo criado
+        * para fechar outro achado do mesmo gate.
+        *
+        * Ele dizia "Houve uma falha temporária… o documento e o código de
+        * verificação continuam válidos". Esta tela renderiza EXATAMENTE quando a
+        * consulta ao banco NÃO aconteceu: não se sabe se o documento existe, se
+        * é válido, nem se a falha é temporária.
+        *
+        * 🔴 E o agravante: o papel agora manda "Confira a situação em: <url>"
+        * (D68). Quem obedecer durante uma indisponibilidade recebia daqui uma
+        * afirmação MAIS FORTE do que aquela que a D68 acabou de tirar do papel.
+        *
+        * A redação nova só diz o que esta tela de fato sabe: que ela não
+        * conseguiu carregar. Nada sobre o documento.
+        */}
       <p className="text-text-2">
-        Houve uma falha temporária. Tente novamente em alguns instantes — o
-        documento e o código de verificação continuam válidos.
+        Não conseguimos consultar este documento agora. Tente novamente em
+        alguns instantes.
+      </p>
+      <p className="text-text-2">
+        Se o problema continuar, a conferência pode ser feita diretamente com a
+        clínica que emitiu o documento — o nome dela e o código de verificação
+        estão impressos no papel.
       </p>
       <div className="mt-2">
         <Button onClick={reset}>Tentar novamente</Button>
