@@ -179,6 +179,44 @@ describe("emitir um documento", () => {
     expect(linhaCriada?.patientInitials).not.toContain("Silva");
   });
 
+
+  it("🔴 a action USA o gerador do CSPRNG — não inventa o próprio protocolo @spec:AC-3.1.6", async () => {
+    /*
+     * ☠️ ACHADO N02 do gate `testar-sistema:discriminacao`, e é a mesma família
+     * do N01: a trava media a propriedade no lugar errado.
+     *
+     * A trava de "não derivado do id" afere a ARIDADE de
+     * `generateVerificationProtocol` — função sem parâmetro não tem o que
+     * derivar. Mas quem chama pode ignorá-la: o gate substituiu a chamada em
+     * `documents.ts` por um valor derivado de `patientId + Date.now()` no
+     * alfabeto Crockford, e **passou nos três checks do AC-3.1.6** (formato,
+     * igualdade impresso × gravado, distinção entre dois documentos). Todos os
+     * três continuam verdadeiros sobre um protocolo previsível.
+     *
+     * ✅ A propriedade: o valor que vai para a linha É o que o gerador
+     * devolveu. Com o gerador substituído por uma sentinela, ela tem de
+     * aparecer — se a action calcular o dela, não aparece.
+     *
+     * ⚠️ Isto NÃO substitui os outros três casos: eles provam propriedades do
+     * VALOR, este prova a PROCEDÊNCIA dele. As duas coisas são necessárias, e
+     * foi por faltar a segunda que o defeito passou.
+     */
+    const SENTINELA = "ZZZZ9999YYYY8888XXXX7777WW";
+    vi.resetModules();
+    vi.doMock("@/lib/pdf-medical", async () => {
+      const real = await vi.importActual<typeof import("@/lib/pdf-medical")>("@/lib/pdf-medical");
+      return { ...real, generateVerificationProtocol: () => SENTINELA };
+    });
+
+    const { linhaCriada, pdfEnviado } = await emitir();
+    expect(
+      linhaCriada?.verificationProtocol,
+      "a action não usou `generateVerificationProtocol` — ela produziu o próprio valor",
+    ).toBe(SENTINELA);
+    expect(textoDoPdf(pdfEnviado!)).toContain(SENTINELA);
+    vi.doUnmock("@/lib/pdf-medical");
+  });
+
   it("dois documentos seguidos recebem protocolos diferentes @spec:AC-3.1.6", async () => {
     const um = await emitir();
     vi.resetModules();

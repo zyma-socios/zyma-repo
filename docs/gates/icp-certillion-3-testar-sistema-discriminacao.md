@@ -505,3 +505,542 @@ RUN_DB_TESTS=1 pnpm --filter @repo/db test  # 252 passed
 ```
 
 ⚠️ Nenhum dos dois roda no CI (**B425**). Quem executou foi este gate, à mão.
+
+---
+---
+
+# 2ª RODADA
+
+**Rodada em** 26/08/2026 · **branch** `dev` · **HEAD** `f8e07bb`, árvore LIMPA
+(nada commitado, nada pendente) · gate rodando **sozinho na árvore**, sem sessão
+concorrente.
+
+**Veredito: 🔴 REPROVADO — mas por outra razão que na 1ª.**
+
+Na 1ª rodada o buraco era estrutural: uma região inteira do sistema (a emissão)
+não era executada por teste nenhum. **Esse buraco foi fechado.** O que sobra
+agora é de outra família, e é a família mais difícil de ver: **travas que medem a
+FORMA do conserto em vez da PROPRIEDADE que ele deveria garantir**. Elas passam
+a existir, dão a sensação de cobertura, e o mesmo defeito volta por um sinônimo,
+por um chamador, por um segundo objeto ou por 40 bits em vez de 128.
+
+Três das travas reescritas foram atacadas como produto e **duas caíram**.
+
+---
+
+## 9. Os números, e por que a comparação com 64,3 % precisa de cuidado
+
+| população | executadas | mortas | sobreviveram | taxa |
+|---|---|---|---|---|
+| **A** — os 20 sobreviventes da 1ª rodada, refeitos | 19 (a M39 não foi reexecutada, ver §13) | **11** | 8 | 57,9 % |
+| **B** — mutações NOVAS (código novo + ataque às travas reescritas) | 39 | **21** | 18 | 53,8 % |
+| **total desta rodada** | **58** | **32** | **26** | **55,2 %** |
+
+⚠️ **55,2 % não se compara com os 64,3 % da 1ª rodada, e dizer que "piorou"
+seria mentira estatística.** As duas amostras são populações diferentes: a 1ª
+varreu a superfície inteira do sprint; esta foi deliberadamente enviesada para
+(i) o que já tinha sobrevivido e (ii) código que não existia antes. Amostra
+escolhida onde dói baixa a taxa por construção — é exatamente o erro de leitura
+que a §1 da 1ª rodada apontou nas quatro sabotagens declaradas, invertido.
+
+**O número comparável é a união.** As 56 da 1ª rodada mais as 39 novas = **95
+mutações distintas** já executadas contra esta malha:
+
+| | 1ª rodada | hoje |
+|---|---|---|
+| mutações distintas | 56 | **95** |
+| mortas | 36 | **68** |
+| sobreviventes | 20 | **27** |
+| **taxa de morte** | **64,3 %** | **71,6 %** |
+
+**Spot-check de regressão** (as mortas da 1ª rodada continuam mortas?): refiz 5
+delas contra a malha nova — M01 (buffer constante), M07 (`SITE_URL`, D65), M11
+(apaga o texto legal), M14 (não desenha o QR), M17 (situação sempre `"valido"`).
+**5 de 5 continuam mortas.** Nenhum conserto deste lote enfraqueceu trava antiga.
+
+---
+
+## 10. População A — os 20 sobreviventes, refeitos um a um
+
+Cada um refeito do zero, aplicado isolado, medido, e o arquivo restaurado por
+`sha256` contra a cópia pristina. **Não aceitei a palavra de ninguém sobre o
+conserto.**
+
+| id | o que mudei | 1ª | 2ª | qual caso matou |
+|---|---|---|---|---|
+| M02 | `randomBytes` → contador sequencial | SOBREVIVEU | **morta** | `TODA posição de faixa cheia varre o alfabeto` + `a FONTE é o CSPRNG` |
+| M03 | `randomBytes` → `Math.random` | SOBREVIVEU | **morta** | `a FONTE é o CSPRNG, nunca Math.random` |
+| M34 | matcher vira `/verificar/` | SOBREVIVEU | **morta** | `verificar/ consta no matcher` (agora EXECUTA a regex) |
+| M35 | matcher vira `verificar//` | SOBREVIVEU | **morta** | idem |
+| M46 | não grava `verificationProtocol` | SOBREVIVEU | **morta** | 4 casos do AC-3.1.6 |
+| M47 | protocolo do PDF ≠ do banco | SOBREVIVEU | **morta** | 2 casos do AC-3.1.6 |
+| M48 | nome completo em `patientInitials` | SOBREVIVEU | **morta** | `as iniciais gravadas são as do paciente` |
+| M49 | não grava `patientInitials` | SOBREVIVEU | **morta** | idem |
+| M50 | protocolo derivado do `patientId` | SOBREVIVEU | **morta** | 2 casos do AC-3.1.6 |
+| M51 | rodapé ICP vira opcional | SOBREVIVEU | **morta** | 5 casos (AC-3.1.6 + AC-3.2.1) |
+| M56 | `signProntuario` sobrescreve o original | SOBREVIVEU | **morta** | `o PRONTUÁRIO também não é sobrescrito` |
+| **M08** | apaga a normalização de barra final | SOBREVIVEU | **SOBREVIVEU** | — |
+| **M12** | apaga a linha `Protocolo: <valor>` do rodapé | SOBREVIVEU | **SOBREVIVEU** | — |
+| **M21** | `=== "certillion"` → `?.includes(…)` | SOBREVIVEU | **SOBREVIVEU** | — |
+| **M29** | `robots: index:false` → `true` | SOBREVIVEU | **SOBREVIVEU** | — |
+| **M30** | apaga `export const dynamic` | SOBREVIVEU | **SOBREVIVEU** | — |
+| **M32** | apaga o `select` mínimo do MÉDICO | SOBREVIVEU | **SOBREVIVEU** | — |
+| **M44** | apaga o piso de 132 da assinatura | SOBREVIVEU | **SOBREVIVEU** | — |
+| **M45** | linha CFM volta para `y=64` | SOBREVIVEU | **SOBREVIVEU** | — |
+| M39 | `set_config(…, true)` → `false` | SOBREVIVEU | **não reexecutada** | ver §13 |
+
+**11 de 19 convertidas.** Os seis da emissão morreram juntos — `AC-3.1.6` e o
+`verificacao-emissao.test.ts` fecharam a maior lacuna da 1ª rodada, e o fazem
+pela igualdade impresso × gravado, que era exatamente a trava que faltava. Os
+dois do proxy morreram porque a trava passou a **executar** a regex. Os dois da
+entropia morreram pela distribuição por posição e pela trava estrutural — mas
+ver o **N01** abaixo, que passa por cima dela.
+
+**O `nullif` (P2) deixou de ser decorativo, e eu MEDI isso** em vez de aceitar a
+linha de fixture como prova. Sonda read-only contra o banco de dev, dado
+sintético criado e apagado, **sem tocar a policy**:
+
+```
+SONDA linhas com protocolo '' visiveis pelo tenant: 1
+SONDA withVerificationProtocol('') devolve: 0
+```
+
+A linha `''` de fato nasce, e é a policy que a esconde do guc vazio. Os dois
+números agora diferem, e é o `nullif` que os separa. Caso convertido.
+
+---
+
+## 11. População B — as 39 mutações novas
+
+Suíte alvo: os 4 arquivos do sprint em `apps/web` (**61 casos**) ·
+`packages/core/src/observability` (**26 casos**). Sobreviventes de consequência
+foram reconfirmados contra a **suíte inteira** do `apps/web`.
+
+### `quebrarParaLargura` — a função única que decide como texto vira linha
+
+| id | o que mudei | veredito | qual caso matou |
+|---|---|---|---|
+| N04 | apaga o laço de corte DENTRO da palavra | morta | G1/R1 · T2 · T3/T4 · T1 |
+| N09 | apaga a quebra por ESPAÇO (`empurrar()`) | morta | T2 |
+| n06 | neutraliza o `split("\n")` (tudo vira um parágrafo) | morta | `corpo longo pagina em vez de perder conteúdo` |
+| N07 | não chama o saneador | morta | T4 · T1 |
+| **N08** | **retorno `[""]` → `[]`** | **SOBREVIVEU** | — |
+| **n32** | **`let corte = 1` → `let corte = 0`** | **SOBREVIVEU** | — |
+
+### `prepararTextoParaPdf`
+
+| id | o que mudei | veredito | qual caso matou |
+|---|---|---|---|
+| n12 | apaga o `throw` do não-imprimível | morta | `caractere impossível gera erro NOSSO` |
+| n13 | esvazia o mapa `EQUIVALENTES` | morta | 4 casos |
+| n14 | tira os zero-width do mapa | morta | T5 |
+| n15 | tira `μ` (U+03BC) do mapa | morta | 3 casos |
+| **n10** | **apaga a normalização de CRLF** | **SOBREVIVEU** | — |
+| **n11** | **apaga a normalização de espaço Unicode** | **SOBREVIVEU** | — |
+| n10b | apaga **as duas** normalizações | morta | G2 · T4 · T1 |
+
+### Paginação, rodapé e a linha do médico
+
+| id | o que mudei | veredito | qual caso matou |
+|---|---|---|---|
+| n16 | `LIMITE_DO_CORPO` 180 → 0 (sem piso) | morta | F1 |
+| n18 | `Página X de Y` alinhado à direita, dentro do QR | morta | F1 |
+| n19 | cabeçalho de continuação volta a `drawText` cru | morta | T3/T4 |
+| n20 | `write` do prontuário volta à cópia antiga do laço | morta | T1 |
+| n34 | linha do médico com `larguraMax = width` (era `width/2`) | morta | T2 |
+| n36 | QR desenhado no canto ESQUERDO, por cima do texto | morta | F1 |
+| n23 | rodapé do prontuário volta a AFIRMAR conformidade (D69) | morta | `o rodapé do prontuário não afirma conformidade` |
+| **n03** | **linha CFM de `y=104` para `y=39`** | **SOBREVIVEU** | — |
+| **n17** | **`Protocolo:` das páginas de continuação vira `Pagina`** | **SOBREVIVEU** | — |
+| **n21** | **o `quebrar()` DUPLICADO do rodapé ICP sem quebrar** | **SOBREVIVEU** | — |
+| **n33** | **linha do médico MEDIDA em regular, DESENHADA em bold** | **SOBREVIVEU** | — |
+| **n39** | **`Página N de 1` — o total mente** | **SOBREVIVEU** | — |
+
+### O QR e as travas geométricas reescritas
+
+| id | o que mudei | veredito | qual caso matou |
+|---|---|---|---|
+| n28 | `QR_LADO` 64 → 49 (abaixo do piso de 50) | morta | `os 3 tipos saem com rodapé, protocolo e QR` |
+| n29 | QR desenhado em `y = −500` | morta | idem |
+| **n30** | **`scale` do PNG 3 → 1** | **SOBREVIVEU** | — |
+| **n38** | **decoy `Do` de 64pt + QR REAL de 5pt** | **SOBREVIVEU** | — |
+
+### D68 — o texto do rodapé
+
+| id | o que mudei | veredito |
+|---|---|---|
+| **n22** | **`TEXTO_ICP` volta a AFIRMAR, por SINÔNIMO** | **SOBREVIVEU** |
+
+### `packages/core` — o scrub do protocolo (D70/B430)
+
+| id | o que mudei | veredito | qual caso matou |
+|---|---|---|---|
+| n24 | apaga o padrão do protocolo do `PATTERNS` | morta | os 3 casos 🔴 |
+| n25 | apaga a varredura de `event.transaction` | morta | `os 8 campos do EVENTO` |
+| n26 | padrão `{26}` → `{32}` | morta | os 3 casos 🔴 |
+| **n27** | **apaga o `(?![0-9A-Z])`** | **SOBREVIVEU** | — |
+| **n37** | **o padrão deixa de ser o PRIMEIRO do `PATTERNS`** | **SOBREVIVEU** | — |
+
+### A entropia, o chamador e a superfície pública
+
+| id | o que mudei | veredito |
+|---|---|---|
+| **N01** | **40 bits reais esticados por REPETIÇÃO, sem hash nenhum** | **SOBREVIVEU** |
+| **N02** | **o CHAMADOR ignora o CSPRNG e deriva de `patientId` + relógio** | **SOBREVIVEU** |
+| **n41** | **`email: true` acrescentado ao `select` do médico** | **SOBREVIVEU** |
+| **n40** | **o `error.tsx` público passa a exibir `error.message`** | **SOBREVIVEU** |
+
+---
+
+## 12. Os 26 sobreviventes — criterion afetado e onde a trava está errada
+
+### 🔴 Faixa 1 — a trava do AC-3.1.4 blinda UMA implementação, não a propriedade (N01, N02)
+
+A trava nova é boa contra o que foi medido e cega contra o resto. Ela lê o
+fonte e exige `randomBytes(BYTES_DE_ENTROPIA)`, `BYTES_DE_ENTROPIA = 16` e a
+**ausência de `createHash`** — porque o gate `falhas` matou `randomBytes(5)` +
+sha256. Ela pegou aquele conserto, não a propriedade.
+
+**N01 — 40 bits, sem hash nenhum.** Três linhas dentro do próprio gerador:
+
+```ts
+const bytes = randomBytes(BYTES_DE_ENTROPIA);   // a trava vê isto e aprova
+for (let i = 5; i < bytes.length; i += 1) bytes[i] = bytes[i % 5]!;
+```
+
+Entropia real: **2^40 ≈ 1,1 × 10¹²**, contra os 2^128 que a SPEC cobra. Nenhum
+`createHash`, nenhum `Math.random`, a constante `16` intacta, distribuição por
+posição perfeita, 1.000 distintos, nenhum sucessor. **`1074 passed` na suíte
+inteira.** É o mesmo defeito que o gate `falhas` matou, entrando pela porta que
+o conserto dele deixou aberta — esticar 40 bits por repetição em vez de por
+hash.
+
+**N02 — o chamador simplesmente não usa o gerador.** A trava de "não derivado
+do id" é a ARIDADE (`generateVerificationProtocol.length === 0`), medida sobre a
+FUNÇÃO. Trocar em `documents.ts` a chamada por uma derivação de
+`patientId` + `Date.now()` codificada no alfabeto Crockford passa em tudo: o
+`AC-3.1.6` afere formato, igualdade impresso × gravado e distinção entre duas
+emissões — e uma derivação com relógio cumpre os três. **`1074 passed`.**
+Quem conhece o `patientId` (ele circula em URL interna e em log) e a janela de
+emissão enumera o protocolo.
+
+**Onde a trava tem de ir:** medir a propriedade, não o texto. Espionar
+`randomBytes` (`vi.spyOn(crypto, "randomBytes")`) durante `issueDocument` e
+exigir (i) que foi chamado, (ii) com ≥ 16, e (iii) que **os bytes devolvidos
+aparecem no protocolo** — isto é, que a saída é função INJETIVA da entrada do
+CSPRNG. `new Set(amostra.map(p => p.slice(0, 8))).size` sobre 1.000 protocolos
+gerados com o CSPRNG dublado por um contador de 5 bytes reprova N01 na hora.
+
+### 🔴 Faixa 2 — a trava da D68 é uma lista de quatro strings (n22)
+
+O caso 🔴 do B432 proíbe quatro frases exatas: `"assinado digitalmente"`,
+`"Documento assinado"`, `"foi assinado"`, `"está assinado"`. Troquei o
+`TEXTO_ICP` por:
+
+> *"Documento com validade jurídica garantida por assinatura digital ICP-Brasil
+> (MP 2.200-2/2001). Confira em:"*
+
+Nenhuma das quatro strings aparece. **`1074 passed`.** E o papel volta a
+afirmar, no instante da emissão, exatamente a coisa que a B432 existe para
+impedir — sobre um documento que nasce `NAO_ASSINADO`, num PDF que a invariante
+6 torna imutável e que a D56 não deixa regerar.
+
+A trava mede a REDAÇÃO do conserto. A propriedade é outra: *o rodapé não pode
+enunciar a assinatura no indicativo*. **Onde ela tem de ir:** proibir a família,
+não as instâncias — `/\b(assinad[oa]|validade\s+jurídica\s+garantid|autenticid)/i`
+sem uma palavra de condição (`depende`, `somente se`, `sujeit`) na mesma frase; e
+melhor ainda, um caso que gere o PDF com `signatureStatus: "NAO_ASSINADO"` e
+exija que o rodapé contenha o verbo condicional. Enquanto for lista de strings,
+o próximo sinônimo passa.
+
+### 🔴 Faixa 3 — `retanguloDoQr` mede o PRIMEIRO `Do`, não o QR (n38)
+
+Esta é a trava que a 1ª rodada pediu e que foi escrita bem: ela LÊ a cadeia de
+matrizes `cm` em vez de declarar o retângulo. Mas ela localiza o objeto por
+`ops.indexOf(" Do")` — **a primeira imagem do content stream**, com a premissa
+de que só existe uma.
+
+```ts
+const decoy = await pdf.embedPng(qrPng);
+page.drawImage(decoy, { x: qrX, y: 28, width: 64, height: 64, opacity: 0 }); // invisível
+page.drawImage(qr,    { x: qrX, y: 28, width: 5,  height: 5 });              // o QR de verdade
+```
+
+O papel sai com um ponto de 5pt onde deveria estar o QR. A trava mede o decoy,
+reporta 64pt e **os 61 casos ficam verdes** — inclusive
+`expect(lado).toBeGreaterThanOrEqual(50)`, que é a asserção escrita
+especificamente para o achado B1. O defeito B1 voltou pela lacuna do próprio
+conserto dele.
+
+**Onde a trava tem de ir:** o QR é o ÚNICO XObject de imagem do documento (o
+gerador não embute fonte nem logo). Afirmar isso — `expect(ops.match(/\/Image[^\s]*\s+Do/g)).toHaveLength(1)`
+— fecha o buraco em uma linha e ainda vira regressão do dia em que alguém
+acrescentar um logo.
+
+### 🔴 Faixa 4 — a linha CFM pode ser impressa POR CIMA da URL de verificação (n03)
+
+`y: 104` → `y: 39`. Medido no content stream do PDF gerado:
+
+```
+y=39.0 x= 56.0.. 375.0 sz=8   :: Documento emitido eletronicamente pela Zyma, conforme R…
+y=39.0 x= 56.0.. 284.9 sz=7.5 :: http://localhost:3000/verificar/GRWYMKQF4MP3D1DK6AJJ5HY…
+```
+
+Duas linhas na MESMA ordenada, sobrepostas em 228,9 pontos de largura. **`1074
+passed`.** O que fica ilegível é a URL que o farmacêutico digita à mão quando a
+câmera não colabora — a segunda via de conferência, e a única que sobra quando o
+QR falha.
+
+A regra geral que substituiu as três travas específicas — *"nenhum glifo passa da
+borda do papel"* — é boa e não envelhece, mas ela responde **"a tinta caiu dentro
+da folha?"** e não **"a tinta caiu em cima de outra tinta?"**. Os mesmos M44/M45
+da 1ª rodada continuam vivos pela mesma razão. **Onde a trava tem de ir:** uma
+regra igualmente geral e igualmente barata — nenhum par de trechos desenhados
+pode ter retângulos que se cruzam. Os retângulos já são calculados por
+`posicoesDeTexto` + `widthOfTextAtSize`; falta o `for` duplo.
+
+### 🟡 Faixa 5 — a trava do T6 existe, e não alcança a linha que a motivou (n33)
+
+`posicoesDeTexto` foi reescrita para ler o nome da fonte do `Tf` — bem feito, e
+mata n34. Mas a única asserção que usa essa fonte é a da borda do papel, e a
+linha do médico começa em `x=176,8` numa coluna de 241,6pt: para alcançar 595,28
+ela precisaria de 418 pontos de estouro. **Ela nunca chega lá.**
+
+Medido, com a linha MEDIDA em regular e DESENHADA em bold:
+
+```
+base : y=146.0 x=176.8..415.9   (dentro da linha de assinatura, que acaba em 418,4)
+n33  : y=146.0 x=176.8..477.1   (58,7pt PARA FORA — e dentro da faixa x do QR)
+```
+
+**`1074 passed`.** A identificação legal do prescritor sai do bloco da
+assinatura e invade a coluna do QR. O T6 foi consertado no aferidor e não no
+contrato: **falta um caso que exija que a linha do médico caiba entre ¼ e ¾ da
+largura**, que é a régua real dela.
+
+### 🟡 Faixa 6 — o protocolo LEGÍVEL não é distinguido do protocolo NA URL (M12, n17)
+
+Continua exatamente como na 1ª rodada, e agora com um segundo caso.
+`expect(texto).toContain(protocolo)` é satisfeito pelo protocolo **dentro da
+URL** — então apagar a linha `Protocolo: <valor>` (M12) ou substituir o
+protocolo das páginas de continuação pela palavra `Pagina` (n17) passa nos
+1.074 casos.
+
+O alfabeto Crockford sem `I/L/O/U` existe **por causa** dessa linha: ela é o que
+o farmacêutico dita por telefone e digita à mão. E o protocolo nas páginas de
+continuação é a única coisa que liga uma folha solta às irmãs — que é o cenário
+que a paginação do F1 criou. **Onde a trava tem de ir:** afirmar sobre a
+POSIÇÃO, não sobre o arquivo — `posicoesDeTexto` já devolve cada trecho; exigir
+um trecho que comece com `Protocolo: ` e um por página não-final.
+
+### 🟡 Faixa 7 — a normalização de espaço protege TAB e espaço fino, e nada mede isso (n11, n10)
+
+As duas normalizações de `prepararTextoParaPdf` são **individualmente
+redundantes e conjuntamente necessárias**: apagar qualquer uma passa, apagar as
+duas (n10b) mata três casos. Medido em bancada isolada:
+
+| entrada | com a normalização | sem ela |
+|---|---|---|
+| TAB (`U+0009`) | ok | **estoura** `nao imprimivel U+9` |
+| NBSP (`U+00A0`) | ok | ok (é imprimível em WinAnsi) |
+| espaço fino (`U+2009`) | ok | **estoura** `nao imprimivel U+2009` |
+
+Ou seja: o espaço de entrada dos casos de saneamento cobre só o NBSP, que é
+justamente o único separador que **não precisa** da normalização. Um corpo com
+TAB — colar de planilha, que é gesto de consultório — derruba a emissão com a
+mensagem do erro nosso, e nenhum caso reprova. (E o `.replace(/\r\n?/g,"\n")`
+não é o que conserta o CRLF: quem o conserta é `[^\S\n]`, que transforma o `\r`
+em espaço. O comentário atribui o conserto à linha errada.)
+
+### 🔵 Faixa 8 — resíduo, com a razão de cada um
+
+* **n27** (`(?![0-9A-Z])` apagado) e **n37** (o padrão deixa de ser o 1º do
+  `PATTERNS`): os dois são invariantes ENUNCIADOS em comentário e não travados.
+  Medindo o efeito real: nenhum dado do produto tem a forma que os exercita (os
+  hashes são hex minúsculo), então hoje são equivalentes. O contra-caso escrito
+  para pinar o `(?!…)` usa um sha-1 **minúsculo**, que o padrão não casa de
+  qualquer jeito — ele não pode reprovar.
+* **n30** (`scale` do QR 3 → 1): o retângulo desenhado continua 64pt, então a
+  trava geométrica não vê. Se o QR de 33 módulos a 1px/módulo ainda lê num
+  celular é o **AC-3.2.3 `:manual`**, que continua sem ter rodado. As opções de
+  codificação do QR não têm trava nenhuma.
+* **n32** (`corte = 1` → `corte = 0`): hoje inalcançável — nenhum chamador passa
+  coluna estreita o bastante para um glifo sozinho estourar. ⚠️ Mas a falha não
+  seria uma exceção e sim **laço infinito**: `slice(0,0)` empurra `""` e não
+  consome nada. Num serverless isso é a função pendurada até o timeout da
+  plataforma, não um erro no toast.
+* **n21** (o `quebrar()` duplicado do rodapé ICP): **ramo morto hoje**. Medido, o
+  `TEXTO_ICP` ocupa `x=56,0..455,8` numa coluna de 407,3pt disponíveis — cabe em
+  UMA linha e o laço nunca quebra. Vale notar a folga: o QR começa em `x=475,28`,
+  ou seja **19,5 pontos**. É um `quebrar()` que é cópia do `quebrarParaLargura`
+  (a terceira, depois das duas que o commit `f8e07bb` unificou) e que ninguém
+  exercita.
+* **n08** (`[""]` → `[]`): fallback decorativo, nenhum chamador depende dele.
+* **n39** (`Página N de 1`): o único caso de paginação afirma `toContain("Página
+  1 de")` e para aí. Numa receita de 3 folhas, ninguém sabe que faltam duas — e
+  a paginação nasceu neste sprint justamente para não perder conteúdo clínico.
+* **M08, M21, M29, M30, M32/n41, M44, M45**: sem mudança desde a 1ª rodada;
+  diagnóstico inalterado (§3, faixas 5 e 6). **n41** é instância nova da mesma
+  família do M32: acrescentar `email: true` ao `select` do médico na rota pública
+  ANÔNIMA passa nos 61 casos — o AC-3.3.3 trava o `select` do documento e deixa o
+  do `user` livre.
+* **n40** (o `error.tsx` público exibe `error.message`): **zero arquivos de teste
+  mencionam `(public)/error.tsx`**. O comentário do próprio arquivo diz que
+  `error.message` "pode carregar detalhe de banco ou de infraestrutura, e esta é
+  a superfície mais exposta do produto" — e é a superfície que renderiza quando a
+  rota do protocolo estoura, ou seja, com o protocolo no escopo. É a irmã da
+  B430 sem nenhuma trava.
+
+---
+
+## 13. A M39 — deliberadamente NÃO reexecutada, e por quê
+
+⛔ Não a repeti. Na 1ª rodada ela vazou para o pooler do Neon, contaminou
+`packages/db` por horas e sujou a medição de dois gates paralelos (§4). O
+custo de reproduzi-la é alto e o ganho de informação seria zero: eu já sei o que
+ela faz, e **o que mudou desde então é nada**.
+
+Verificado estaticamente, não por palavra:
+
+```
+git diff --stat c47214a..f8e07bb -- packages/db/     → (vazio)
+grep current_setting|transaction-local  verificacao-publica.rls.test.ts → só comentário
+```
+
+`packages/db/` está idêntico ao commit de entrega do sprint, e nenhum caso afere
+transaction-localidade. **A M39 permanece sobrevivente, por inspeção.**
+
+**Em troca, medi a trava que a mataria — e ela funciona.** Sonda read-only, sem
+escrever guc, sem tocar policy, sem criar dado:
+
+```
+SONDA dentro da transacao:              "SONDA00000000000000000000A"
+SONDA fora da transacao (mesmo client): ""
+```
+
+Dois `$queryRaw` no mesmo client: dentro de `withVerificationProtocol` o guc vale
+o protocolo; na consulta seguinte, fora dela, não vale mais. Com
+`set_config(…, false)` o segundo valor seria o protocolo, e a asserção reprovaria
+**deterministicamente, dentro do próprio arquivo de 10 casos do sprint, sem
+depender de qual backend do pooler atendeu**.
+
+⚠️ **Correção à minha proposta da 1ª rodada**: eu escrevi "exigir `NULL`". Medido,
+o valor de fora é **`''`**, não `NULL` — o Postgres restaura o valor anterior da
+sessão, que já tinha sido setado antes. Uma trava escrita como
+`expect(fora).toBeNull()` daria vermelho falso. A forma correta é
+`expect(fora === null || fora === "").toBe(true)`, ou comparar com o protocolo:
+`expect(fora).not.toBe(PROTO)`.
+
+---
+
+## 14. Veredito de discriminação — as três faixas
+
+| faixa | área | dado que sustenta |
+|---|---|---|
+| 🟢 **confortável** | a emissão (`documents.ts`) · o saneamento e a quebra de texto · a paginação · o destino e a geometria grossa do QR · o scrub do protocolo · a decisão da situação · a invariante 6 nos DOIS caminhos · a policy (com o `nullif`) | **32 mortas nesta rodada**, incluindo **11 conversões** de sobreviventes da 1ª. O `verificacao-emissao.test.ts` é o melhor teste do sprint: trava a IGUALDADE entre o impresso e o gravado, que é a única coisa que nenhum dos dois lados prova sozinho. `quebrarParaLargura` mata 6 de 6 mutações de comportamento. |
+| 🟡 **atenção** | a colisão VERTICAL entre blocos (n03, M44, M45) · a linha do médico contra a régua dela (n33) · o protocolo LEGÍVEL e o das folhas de continuação (M12, n17) · TAB no corpo (n11) · a numeração de páginas (n39) · o `select` do médico (M32/n41) · `noindex` e `force-dynamic` (M29, M30) · o adapter desconhecido (M21) | 13 sobreviventes, todos com asserção de 1 a 3 linhas de conserto e todos com o dado medido acima. O padrão comum: **a regra geral que substituiu as regras específicas responde a pergunta certa num eixo só**. |
+| 🔴 **agir** | **a entropia do AC-3.1.4 (N01, N02)** · **o texto do rodapé D68 (n22)** · **o retângulo do QR (n38)** · **o `true` do `set_config` (M39)** · **o `error.tsx` público (n40)** | 6 sobreviventes de consequência irreversível ou de segurança. Prova dura: **`1074 passed` com o protocolo em 40 bits**, **`1074 passed` com o protocolo derivado do `patientId`**, **`1074 passed` com o papel afirmando assinatura que não existe**, **61 casos verdes com o QR de 5pt**. Os quatro primeiros são exatamente as travas que esta rodada foi mandada atacar — três delas foram escritas em resposta a achados anteriores e **medem o conserto, não a propriedade**. |
+
+---
+
+## 15. Descobertas fora da SPEC — proposta de atualização (2ª rodada)
+
+As 7 da 1ª rodada continuam valendo, exceto a #1 (**resolvida** pelo `AC-3.1.6`),
+a #3 (**resolvida** pelo caso do `signProntuario`) e a #6 (a B425 segue aberta e
+o custo dela cresceu: agora há uma trava determinística disponível para o `true`
+do `set_config`, e ela também não rodaria no CI). Novas:
+
+1. **`AC-3.1.4` precisa cobrar BITS, não a assinatura da chamada.** Redação
+   proposta: *"o protocolo é função injetiva de ≥ 16 bytes vindos de
+   `crypto.randomBytes`; teste que dubla `randomBytes` por uma fonte de 5 bytes e
+   exige colisão/queda de variedade de prefixo"*. Fecha N01. E **o criterion tem
+   de valer para o CHAMADOR**, não só para a função — fecha N02.
+2. **`AC-3.2.1` precisa de uma regra de NÃO-SOBREPOSIÇÃO.** A regra de borda
+   cobre um eixo. Proposta: *"nenhum par de trechos desenhados tem retângulos que
+   se cruzam"* — mesma família da regra de borda, mesmo helper, e mata n03, M44 e
+   M45 de uma vez.
+3. **A proibição da D68 tem de ser sobre a FAMÍLIA de afirmação, não sobre quatro
+   strings.** Proposta: um caso que reprove qualquer enunciado da assinatura no
+   indicativo sem palavra de condição na mesma frase.
+4. **O QR é o único XObject de imagem — declarar isso como invariante.** Uma
+   linha (`toHaveLength(1)`) fecha n38 e vira regressão do dia em que entrar um
+   logo no papel.
+5. **A linha do médico tem régua própria e ela não é a borda do papel.** Proposta:
+   `AC-3.2.4` passa a exigir que o bloco de autoria caiba entre ¼ e ¾ da largura
+   útil. Fecha n33.
+6. **`AC-3.3.3` trava um `select` e a rota faz dois.** Estender ao
+   `prisma.user.findUnique` — a rota é anônima e o segundo `select` está livre
+   (M32, n41).
+7. **A fronteira de erro da rota pública não tem criterion.** Proposta:
+   *AC-3.3.8 — o error boundary do segmento `(public)` não renderiza
+   `error.message`; só o `digest`*. Hoje `(public)/error.tsx` não é mencionado
+   por nenhum arquivo de teste, e é a tela que aparece quando a rota do
+   protocolo estoura — com o protocolo no escopo.
+8. **Regra permanente candidata ao `AGENTS.md`**, e esta rodada é a evidência:
+   *"trava escrita em resposta a um achado prova a PROPRIEDADE, nunca a forma do
+   conserto — se o texto da asserção cita a implementação que falhou (o nome da
+   função, a frase, o número), ela morre no próximo sinônimo"*. Quatro episódios
+   medidos neste único lote: `createHash` (N01), as quatro frases do B432 (n22),
+   o primeiro `Do` (n38), o `randomBytes` no fonte enquanto o chamador o ignora
+   (N02).
+9. **O `quebrar()` de `drawVerificationFooter` é a TERCEIRA cópia do laço de
+   quebra**, e o commit `f8e07bb` unificou as outras duas. Ela está a 19,5 pontos
+   do QR e ninguém a exercita. Proposta: usar `quebrarParaLargura` ali também, ou
+   registrar por que não pode.
+
+---
+
+## 16. Estado da árvore ao fim
+
+**Todos os 11 arquivos mutados restaurados byte a byte** (`sha256` contra a cópia
+pristina tirada antes da campanha, conferido após CADA mutação e novamente ao
+fim):
+
+```
+apps/web/lib/pdf-medical.ts                        OK 3f538a3e21979026
+apps/web/lib/pdf.ts                                OK 017ba2bdb53b00c2
+apps/web/lib/actions/documents.ts                  OK 3046e234bfd778a2
+apps/web/lib/actions/signature.ts                  OK 7aa1256cfbe8d2c9
+apps/web/proxy.ts                                  OK 3ee95b216f876228
+apps/web/app/(public)/verificar/[protocolo]/page.tsx  OK 0b299f2cfa6c24bc
+apps/web/app/(public)/error.tsx                    OK b3c83176e244577b
+packages/contracts/src/signature.ts                OK 8db6a7e2a4d0c100
+packages/core/src/observability/scrub.ts           OK fcecd84a0eda6e57
+packages/core/src/observability/sentry-options.ts  OK 7d9faede1da95bda
+packages/db/src/tenant.ts                          OK e378dbc233f90ad5
+```
+
+`git status --porcelain` **vazio** antes deste relatório. As duas bancadas
+temporárias (`apps/web/test/zz-sonda-gate3r2.test.ts` e
+`packages/db/test/zz-sonda-nullif.test.ts` / `zz-sonda-guc.test.ts`) foram
+criadas, usadas e **apagadas** — nenhuma linha de sonda ficou para trás, e
+nenhuma delas rodou junto com uma medição de mutação.
+
+⛔ **Nenhuma policy criada, alterada ou removida.** ⛔ Nenhum `migrate reset`,
+`db push` ou `--shadow-database-url`. O único dado escrito no banco foram duas
+organizações sintéticas e dois documentos, criados e apagados pelos próprios
+`finally` das sondas. **Nenhum guc foi setado fora de transação** — a M39 não
+rodou, e por isso não houve contaminação de pooler nesta rodada.
+
+Suítes verdes na árvore restaurada:
+
+```
+apps/web       Test Files 102 passed |  8 skipped · Tests 1074 passed | 64 skipped
+packages/core  Test Files  72 passed            · Tests  949 passed
+packages/db    Test Files  27 passed            · Tests  252 passed   (RUN_DB_TESTS=1)
+```
+
+⚠️ Sobre a leitura anômala de `244 + 8 skipped` que o enunciado pede para
+vigiar: **não a reproduzi.** `packages/db` deu **252 passed** nas duas execuções
+completas desta rodada (baseline e fechamento), e o arquivo do sprint deu 10/10
+isolado. Sem achado neste eixo.
+
+## Comandos usados
+
+```
+pnpm --filter web test                      # 1074 passed | 64 skipped
+pnpm --filter @repo/core test               #  949 passed
+RUN_DB_TESTS=1 pnpm --filter @repo/db test  #  252 passed
+```
+
+⚠️ Nenhum dos três roda no CI (**B425**).

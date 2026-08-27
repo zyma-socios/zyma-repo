@@ -200,6 +200,12 @@ function posicoesDeTexto(
  * O pdf-lib emite `q <w> 0 0 <h> <x> <y> cm /Image-… Do Q` — a matriz `cm`
  * carrega a posição e o tamanho de verdade.
  */
+/** Quantos XObjects de imagem o documento DESENHA (operador `Do`). */
+function contarImagens(bytes: Uint8Array): number {
+  const ops = operadoresDoPdf(bytes);
+  return (ops.match(/\/[^\s]+ Do/g) ?? []).length;
+}
+
 function retanguloDoQr(
   bytes: Uint8Array,
 ): { x0: number; y0: number; x1: number; y1: number } | null {
@@ -355,6 +361,67 @@ describe("o protocolo de verificação", () => {
     expect(new Set(amostra.map((p) => p[25])).size).toBe(8);
   });
 
+  it("🔴 o protocolo É os 16 bytes do CSPRNG, recodificados — nada os encolhe @spec:AC-3.1.4", async () => {
+    /*
+     * ☠️ ESTE CASO EXISTE PORQUE A MINHA TRAVA ANTERIOR MEDIA A FORMA DO
+     * CONSERTO, NÃO A PROPRIEDADE — achado N01 do gate `testar-sistema:discriminacao`.
+     *
+     * A trava estrutural exigia `randomBytes(BYTES_DE_ENTROPIA)`, `= 16` e
+     * ausência de `createHash`. O gate passou por ela com DUAS LINHAS:
+     *
+     *     const bytes = randomBytes(BYTES_DE_ENTROPIA);   // a trava aprova
+     *     for (let i = 5; i < bytes.length; i += 1) bytes[i] = bytes[i % 5]!;
+     *
+     * 2^40 em vez de 2^128. Sem hash. Distribuição por posição perfeita. Era o
+     * defeito que o gate `testar-sistema:falhas` tinha acabado de matar,
+     * voltando pela porta que o conserto DELE deixou aberta.
+     *
+     * ✅ A propriedade que de fato importa: **o protocolo é uma codificação
+     * BIJETIVA dos 16 bytes que o CSPRNG entregou**. Qualquer coisa que reduza
+     * entropia — copiar bytes, hashear, truncar, derivar — quebra a bijeção, e
+     * isso se mede decodificando de volta. É verificável na SAÍDA, não no fonte.
+     */
+    const semente = Buffer.from([
+      0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+      0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+    ]);
+    vi.resetModules();
+    vi.doMock("node:crypto", async () => {
+      const real = await vi.importActual<typeof import("node:crypto")>("node:crypto");
+      /*
+       * ⚠️ CÓPIA, não a referência — e isto foi defeito MEU, pego na
+       * verificação. A mutação do gate altera o buffer NO LUGAR
+       * (`bytes[i] = bytes[i % 5]`). Devolvendo `semente` direto, ela alterava
+       * também a minha referência de comparação, e o teste comparava o
+       * resultado adulterado contra a semente adulterada — passando.
+       * É a mesma família de "asserção sobre o objeto errado".
+       */
+      return { ...real, randomBytes: () => Buffer.from(semente) };
+    });
+    const { generateVerificationProtocol: gerar } = await import("@/lib/pdf-medical");
+    const protocolo = gerar();
+    vi.doUnmock("node:crypto");
+    vi.resetModules();
+
+    // Decodifica base32 Crockford de volta para bytes.
+    const ALFABETO = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let bits = 0;
+    let acumulador = 0;
+    const saida: number[] = [];
+    for (const ch of protocolo) {
+      acumulador = (acumulador << 5) | ALFABETO.indexOf(ch);
+      bits += 5;
+      if (bits >= 8) {
+        bits -= 8;
+        saida.push((acumulador >> bits) & 0xff);
+      }
+    }
+    expect(
+      Buffer.from(saida).toString("hex"),
+      "o protocolo NÃO é a codificação fiel dos bytes do CSPRNG — algo entre a fonte e o codificador reduziu entropia",
+    ).toBe(semente.toString("hex"));
+  });
+
   it("🔴 a FONTE é o CSPRNG, nunca Math.random @spec:AC-3.1.4", () => {
     /*
      * ⚠️ TRAVA ESTRUTURAL, e assumidamente: `Math.random` também passa numa
@@ -483,6 +550,20 @@ describe("o PDF médico verificável", () => {
        * 0,68 mm por módulo; abaixo de 50 a leitura por celular fica no limite, e
        * é o passo humano AC-3.2.3 que confere isso em papel de verdade.
        */
+      /*
+       * ☠️ ACHADO n38: `retanguloDoQr` lê o PRIMEIRO `Do` do stream. O gate
+       * desenhou um decoy de 64pt com opacidade zero antes do QR real de 5pt —
+       * e passou na asserção de lado mínimo que eu tinha escrito especificamente
+       * para o achado B1. A trava media o primeiro retângulo, não o do QR.
+       *
+       * ✅ A propriedade: o QR é o ÚNICO XObject de imagem do documento (o
+       * gerador usa StandardFonts, que não embute nada). Se houver dois, a
+       * pergunta "onde está o QR?" deixa de ter resposta única.
+       */
+      expect(
+        contarImagens(bytes),
+        `[${kind}] há mais de uma imagem no PDF — qual delas é o QR?`,
+      ).toBe(1);
       const qr = retanguloDoQr(bytes);
       expect(qr, `[${kind}] o QR não foi desenhado`).not.toBeNull();
       const lado = qr!.x1 - qr!.x0;
@@ -558,18 +639,25 @@ describe("o PDF médico verificável", () => {
     expect(TEXTO_ICP).toContain("ICP-Brasil");
     expect(TEXTO_ICP).toContain("MP 2.200-2/2001");
 
-    // A trava: nenhuma forma verbal que declare a assinatura como consumada.
-    for (const afirmacao of [
-      "assinado digitalmente",
-      "Documento assinado",
-      "foi assinado",
-      "está assinado",
-    ]) {
-      expect(
-        TEXTO_ICP.toLowerCase().includes(afirmacao.toLowerCase()),
-        `o rodapé AFIRMA "${afirmacao}" sobre um documento que nasce NAO_ASSINADO`,
-      ).toBe(false);
-    }
+    /*
+     * ☠️ ERA UMA LISTA DE QUATRO FRASES PROIBIDAS, e o gate
+     * `testar-sistema:discriminacao` passou por ela em uma tentativa (n22):
+     * *"Documento com validade jurídica garantida por assinatura digital
+     * ICP-Brasil…"* não contém nenhuma das quatro, e o papel volta a afirmar o
+     * que não aconteceu — imutável pela invariante 6, sem backfill pela D56.
+     *
+     * ✅ Copy com efeito LEGAL não se guarda por lista de proibições: guarda-se
+     * FIXANDO a decisão. Qualquer reescrita reprova aqui e obriga quem escreveu
+     * a olhar a D68 antes de seguir. Não é excesso de rigidez — é o mesmo
+     * princípio do `AVISO_DOWNLOAD_SEM_VALIDADE`, que virou constante depois de
+     * a mesma frase ser reescrita à mão três vezes.
+     */
+    expect(
+      TEXTO_ICP,
+      "o texto do rodapé mudou — leia a D68 antes de alterar: ele não pode AFIRMAR a assinatura",
+    ).toBe(
+      "A validade jurídica deste documento depende de assinatura digital ICP-Brasil (MP 2.200-2/2001). Confira a situação em:",
+    );
 
     // E o mesmo, medido no PDF de verdade — não só na constante.
     const texto = textoDoPdf(await renderDocumentPdf(entradaValida()));
