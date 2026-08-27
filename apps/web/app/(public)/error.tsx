@@ -76,14 +76,25 @@ export default function ErroPublico({
         * A redação nova só diz o que esta tela de fato sabe: que ela não
         * conseguiu carregar. Nada sobre o documento.
         */}
+      {/*
+        * ⚠️ SEGUNDA PASSADA na mesma redação, achado G4/🔵 do gate de segurança.
+        * A versão anterior ainda tinha duas pressuposições da mesma família:
+        *
+        *  · "consultar ESTE documento" — o artigo definido pressupõe que o
+        *    documento existe, e esta tela dispara IGUAL para protocolo válido e
+        *    para protocolo inventado. (Não é oráculo justamente por disparar
+        *    igual nos dois; mas continua afirmando o que não sabe.)
+        *  · "impressos no papel" — verdadeiro para /verificar, FALSO para
+        *    /p/[token], que este mesmo boundary cobre. Quem abre um link
+        *    compartilhado não tem papel nenhum.
+        */}
       <p className="text-text-2">
-        Não conseguimos consultar este documento agora. Tente novamente em
-        alguns instantes.
+        Não conseguimos fazer esta consulta agora. Tente novamente em alguns
+        instantes.
       </p>
       <p className="text-text-2">
-        Se o problema continuar, a conferência pode ser feita diretamente com a
-        clínica que emitiu o documento — o nome dela e o código de verificação
-        estão impressos no papel.
+        Se o problema continuar, fale com a clínica que enviou o link ou o
+        documento.
       </p>
       <div className="mt-2">
         <Button onClick={reset}>Tentar novamente</Button>

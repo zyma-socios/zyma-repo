@@ -1035,3 +1035,325 @@ rodada segue de pé, não medi build de produção.
 | **B430** | `scrubSentryEvent` com o protocolo nos **4** canais | ausente em `request.url`, `headers.referer`, `exception.values[].value` **e** `breadcrumbs[].message` |
 | **B431** | 30 requisições com protocolo malformado | 404 em todas **e zero consultas** ao banco |
 | **B425** | `RUN_DB_TESTS=1 pnpm --filter @repo/db test` **no CI** | os 10 casos executam (não `skipped`) |
+
+---
+
+# 3ª rodada — RETESTE sobre `6ce1d11`
+
+> ⚠️ **Bloco colado pelo orquestrador da sessão, não escrito pelo gate.** O agente
+> `security-auditor` produziu este relatório integralmente mas o harness dele
+> proíbe gravar arquivos `.md` de relatório — ele entregou o texto e pediu que
+> fosse anexado verbatim. Nenhuma medição abaixo é minha.
+
+| | |
+|---|---|
+| **Contra o quê medi** | o commit **`6ce1d11`** de `dev`, árvore limpa no início |
+| **Escrita minha em arquivo** | **nenhuma** — nem código, nem doc, nem banco |
+| **Banco** | **não toquei** nesta rodada (⛔ produção idem). Nada semeado, nada a limpar |
+| **Bancada** | scripts fora do repositório (scratchpad da sessão), apagados ao fim |
+| **Árvore no fim** | 1 arquivo modificado: `docs/gates/icp-certillion-3-testar-sistema-falhas.md` (+616), **do gate paralelo**. `git status --porcelain -- apps packages scripts .github` = **0** |
+
+## Veredito
+
+# 🔴 — o R1 foi consertado onde eu o medi, e continua vivo nos dois lugares que o conserto não alcançou.
+
+O **R1 e o R3 estão fechados** — ataquei os dois e não abriram. Mas o conserto foi aplicado ao `body` de `renderDocumentPdf`, e o mesmo defeito, com a mesma prova, segue em `renderProntuarioPdf` (o PDF **que é o insumo da assinatura ICP**) e na linha do médico — que **este sprint deixou 3 caracteres mais longa** e nunca ganhou quebra.
+
+| # | Sev | Uma linha | Novo? |
+|---|---|---|---|
+| **R1** | ✅ | quebra dentro da palavra: linear o bastante, **não perde caractere**, 3 gatilhos + 200 corpos aleatórios limpos | fechado |
+| **R3** | ✅ | trava nova é regra geral, lê o retângulo do QR compondo as `cm`, e resistiu ao envenenamento | fechado |
+| **T1** | 🔴 | **`renderProntuarioPdf` não recebeu nem a quebra nem o saneamento** — R1 e G2 vivos no artefato que a ICP assina e a CFM guarda 20 anos, com campos **sem `.max()`** | **novo** |
+| **T2** | 🔴 | a linha `nome, CRM 123456/SP` é `drawText` **cru**: acima de ~60–66 chars o **CRM sai do papel**; o Zod aceita **120**, e o `/UF` deste sprint encurtou a folga | **novo** |
+| **T3** | 🟡 | cabeçalho de continuação (`patientName`) também é `drawText` cru — teto do Zod é 200, o papel comporta 57–86 | **novo** |
+| **T4** | 🟡 | `clinicName` ficou **fora do saneamento**: CRLF ou `μ` no nome da clínica derruba **toda** emissão da clínica, com a mensagem crua da biblioteca | **novo** |
+| **T5** | 🟡 | o saneamento **recusa** U+200B/200C/200D/2060/2011/2044 nomeando um caractere **invisível** — o médico não tem como achá-lo | **novo** |
+| **T6** | 🔵 | a trava nova tem a regra certa e **nenhum caso que alimente** doctorName/patientName/clinicName; e mede texto **bold** com Helvetica regular | **novo** |
+| **T7** | 🔵 | a quebra é ~**O(L^1,7)**; o que a segura é só o `max(4000)`, em outro arquivo, sem vínculo | **novo** |
+| **G4** | 🔵 | redação nova não afirma mais validade ✅ — sobram "**este** documento" e "impressos no papel" numa tela que também serve `/p/[token]` | reconferido |
+| **B430** | 🟡/🔴 (dono) | **12 canais**, não 4. Eu subcontei duas vezes | reconfirmado |
+| **B431 / B425 / R4** | 🟡/🔵 | arquivos **byte a byte idênticos** ao que medi — seguem como descritos | reconfirmado |
+
+---
+
+## 1. R1 — o conserto: refiz os três gatilhos e ataquei a quebra nova
+
+**Os três gatilhos que eu havia medido, agora contra `6ce1d11`:**
+
+```
+G1 URL colada na posologia    x maximo = 538.06  (papel 595.28)  ESTOURA? false   1 pag
+G2 posologia 116 chars s/esp  x maximo = 535.86                  ESTOURA? false   1 pag
+G3 "A".repeat(4000)           x maximo = 532.90                  ESTOURA? false   2 pag, 76 fragmentos
+                              chars do body no papel: 4000 de 4000   PERDEU? false
+```
+
+Os 3.927 caracteres que saíam do papel voltaram. **Todos os 4.000.**
+
+**É linear?** Não — é **~O(L^1,7)**, e eu meço o porquê no fonte: o `while` externo recalcula `widthOfTextAtSize(line)` sobre o **resto inteiro** a cada linha, e `line.slice(corte)` realoca o resto inteiro junto.
+
+```
+  L=  4000     28.5 ms      L= 16000    206.1 ms
+  L=  8000     87.4 ms      L= 32000    715.1 ms
+                            L= 64000   2446.1 ms   (x3,4 por dobra)
+```
+
+No teto do Zod (4.000) isso é **28 ms** — não é DoS, e a rota é autenticada com permissão `document:create`. **Mas o teto é a única coisa que segura, e ele mora em `apps/web/lib/actions/documents.ts:30`, sem nenhum vínculo com `pdf.ts`.** É o **T7** 🔵.
+
+**Caso patológico de custo?** Procurei e **não achei**: `4000 espaços` = 3,4 ms, `4000 quebras de linha` = 5,4 ms, 40 tokens de 99 = 9,8 ms, `"i"×4000` (o k máximo) = 25,5 ms. E o laço **sempre progride** — `corte ≥ 1` garante que cada volta consome ao menos um caractere; `4000 "W"` + `clinicName` de 200 "W" terminou em 28 ms.
+
+**Perde caractere ao partir?** **Não.** 200 corpos aleatórios de 20 a 920 caracteres, com espaços e quebras, alfabeto latino acentuado:
+
+```
+   corpos que PERDERAM caractere : 0   (pior delta 0)
+   corpos que ESTOURARAM o papel : 0
+```
+
+E o **orçamento de 85 KB (D57) sobrevive**: pior caso continua sendo `"a\n"×2000` → **52 páginas, 53,9 KB** (era 53,2 KB antes do conserto).
+
+---
+
+## 2. T1 🔴 — o mesmo defeito, no PDF que a ICP assina
+
+**Onde**: `apps/web/lib/pdf.ts:383-414` — o `write` de `renderProntuarioPdf`. Ele é **cópia da versão anterior** do outro `write`: `split(" ")`, `flush()` que sai cedo com `line` vazia, **nenhum laço de corte** e **nenhuma chamada a `prepararTextoParaPdf`**.
+
+**Prova, medida no content stream:**
+
+```
+prontuário, evolucao = URL de bula de 122 chars
+   (x=56, y=607.89) size=10.5 vai ate x=624.5   → 7 chars fora do papel
+prontuário, conduta = "A".repeat(4000)
+   (x=56, y=622.39) size=10.5 vai ate x=28070   → 3.923 de 4.000 chars fora do papel, 1 página
+
+prontuário, conduta com CRLF        -> ERRO cru: WinAnsi cannot encode "" (0x000d)
+prontuário, prescricoes com CRLF    -> ERRO cru: WinAnsi cannot encode "" (0x000d)
+prontuário, conduta com μ (U+03BC)  -> ERRO cru: WinAnsi cannot encode "μ" (0x03bc)
+```
+
+**Por que é 🔴, com os mesmos quatro critérios que usei para o R1:**
+
+1. **É o mesmo defeito**, não um parente.
+2. **É mais permanente que o R1.** `signature.ts:615` gera este PDF, grava em `documents/{tenant}/prontuario/{id}.pdf` **e comita `prontuarioEntry.pdfKey`** — tudo **antes** de `assinarPdf`. Depois assina **por cima**. O que sai truncado é o que a ICP-Brasil atesta, e é o registro que a CFM 1.821/2007 manda guardar **20 anos**. E o bloco é idempotente (`if (!pdfKey)`): falhou a assinatura, o artefato truncado **fica** e é reaproveitado na retentativa.
+3. **Não há teto.** `StructuredProntuarioSchema` (`packages/contracts/src/prontuario.ts:13-81`) **não tem um único `.max()`** em campo nenhum. O `max(4000)` que salva a receita não existe aqui.
+4. **Nenhuma trava olha.** A suíte nova (`verificacao-protocolo-e-pdf.test.ts`) só exercita `renderDocumentPdf`.
+
+⚠️ **O que eu NÃO executei**: o caminho ponta a ponta que faz `\r` chegar ao `content`. O mais provável não é o textarea (o navegador normaliza) — é `imported-record.ts:102` (`extraction: StructuredProntuarioSchema`, texto extraído de documento importado/OCR) e a saída do `LLMPort.structure()`. Registro como **raciocinado, não medido**; o que **medi** é que o renderer estoura o erro cru.
+
+---
+
+## 3. T2 🔴 — o CRM sai do papel, e foi este sprint que encurtou a folga
+
+**Onde**: `apps/web/lib/pdf.ts:206` — `page.drawText(\`${input.doctorName}${registro}\`, {…font: bold})`. **`drawText` cru**: não passa pelo `write`, então não tem quebra; não passa pelo `prepararTextoParaPdf`, então não tem saneamento.
+
+**Este sprint mexeu exatamente nesta linha** (`git diff 45a538a 6ce1d11 -- apps/web/lib/pdf.ts`):
+
+```diff
+-    `${input.doctorName}${input.doctorCrm ? `, CRM ${input.doctorCrm}` : ""}`
++  const registro = input.doctorCrm
++    ? `, CRM ${input.doctorCrm}${input.doctorCrmUf ? `/${input.doctorCrmUf}` : ""}`
+```
+
+O `/UF` acrescentou **3 caracteres** ao lado direito de uma linha que já não quebrava — ou seja, o sprint **empurrou nomes que antes cabiam para fora do papel**.
+
+**Prova, medida:**
+
+```
+nome de 55 chars -> real(bold) x=540.5   ok
+nome de 64 chars -> real(bold) x=584.7   ok
+nome de 66 chars -> real(bold) x=598.5   ESTOURA — perde "P"     (de "/SP")
+nome de 70 chars -> real(bold) x=619.5   ESTOURA — perde "56/SP"
+nome de 80 chars -> real(bold) x=671.5   ESTOURA — perde " CRM 123456/SP" INTEIRO
+```
+
+Limiar: **60 caracteres** com letras estreitas, **66** com o nome que medi. O produto aceita **120** (`UpdateMyNameSchema`, `packages/contracts/src/user.ts:36`) e o cadastro (`SignupSchema`, `auth.ts:22`) **não tem `.max()` nenhum**.
+
+**Por que 🔴**: o campo que some é a **identificação legal do prescritor** — exatamente o que o farmacêutico confere, e a razão de a rota `/verificar` existir. Some **em silêncio** (o nome truncado parece um nome), no PDF de **origem**, imutável depois de assinado, sem backfill pela D56. `Dra. Maria Aparecida da Conceição Gonçalves de Albuquerque Vasconcelos` = 70 caracteres. Não é entrada adversarial.
+
+E `doctorName` com `μ` também derruba a emissão (`WinAnsi cannot encode "μ"`), porque o saneamento não chega aqui.
+
+---
+
+## 4. T3 🟡 · T4 🟡 · T5 🟡 — o resto do que o conserto não alcançou
+
+**T3 — cabeçalho de continuação.** `pdf.ts:93` é `drawText` cru (o `prepararTextoParaPdf` foi aplicado, a **quebra** não). Medido: `patientName` de 200 chars (**o teto do Zod**, `patient.ts:46`) → a linha vai a **x=1663**, com **143 de 224 chars fora do papel**, em **toda** folha de continuação.
+
+⚠️ **Corrijo meu próprio instinto**: o limiar é **57 chars** (letras largas) a **86** (estreitas), e um nome brasileiro realista de 65 chars **NÃO estoura** (termina em x=450,2). É 🟡, não 🔴 — e porque a identificação **íntegra** existe na 1ª página (`Paciente: …`, essa sim pelo `write`). O que se perde é a redundância da folha solta, que é justamente a razão declarada do bloco no comentário do código.
+
+**T4 — `clinicName` fora do saneamento.** `pdf.ts:170` chama `write(input.clinicName)` **sem** `prepararTextoParaPdf`. Medido:
+
+```
+clinicName = "Clinica\r\nSao Paulo"  ->  ERRO: WinAnsi cannot encode "" (0x000d)
+clinicName = "Clinica μ"            ->  ERRO: WinAnsi cannot encode "μ" (0x03bc)
+```
+
+O mecanismo é o que o próprio conserto documenta: `write()` faz `split("\n")` e deixa o `\r` **órfão** dentro do parágrafo, que o `drawText` não codifica. O raio é maior que o do `body`: um nome de clínica ruim **impede toda emissão de documento daquela clínica**, para todos os médicos, para sempre, com a mensagem em inglês da biblioteca no toast. *(A **largura** do `clinicName` está OK — o laço novo o quebra: 200 chars não estouram.)*
+
+**T5 — o que o saneamento derruba.** Varri 22 caracteres. Ele **normaliza** NBSP, TAB, U+2007, U+3000, U+FEFF (todos são `\s` em JS) e **bloqueia** NUL, DEL, U+202E (RLO — bom, era vetor de spoofing) e emoji. Mas **`[^\S\n]` não alcança os zero-width que não são `\s`**:
+
+```
+BLOQUEIA  U+200B ZERO WIDTH SPACE (colar de HTML/Word)
+BLOQUEIA  U+200C ZWNJ · U+200D ZWJ · U+2060 WORD JOINER
+BLOQUEIA  U+2011 NON-BREAKING HYPHEN · U+2044 FRACTION SLASH
+PASSA     U+00AD SOFT HYPHEN   <<< invisível, sobrevive até o papel
+```
+
+O que o médico lê no toast ao colar um U+200B:
+
+> `O texto contém um caractere que não pode ser impresso no documento: "" (U+200B). Remova-o ou substitua por um equivalente e emita novamente.`
+
+**Entre as aspas não há nada.** A assimetria é o defeito: NBSP e U+200B chegam pelo **mesmo gesto** (colar do Word/HTML); um é normalizado, o outro trava a receita e manda o médico caçar o invisível. Os dois pertencem ao `EQUIVALENTES` (`"​": ""`), não ao `throw`.
+
+---
+
+## 5. R3 — ataquei a trava nova; ela segurou (com uma folga)
+
+✅ **A regra geral é a certa** e eu a rodei contra PDFs que **sei** que estouram: acusou o `doctorName` de 70 chars (até x=604) e o `patientName` de 200 (até x=1663). A regra funciona.
+
+✅ **`retanguloDoQr` resiste ao envenenamento.** Tentei fazer o corpo do usuário plantar um `" Do"` antes do operador da imagem — o que faria a função ler a matriz errada ou devolver `null`:
+
+```
+corpo "Tomar 1 Dose ao dia Do inicio ao fim"
+   1o " Do" do stream  -> contexto "1 0 0 cm\n/Image-7888911063 Do\nQ\n"   (a IMAGEM, não o texto)
+   retangulo lido = x[475.3..539.3] y[28.0..92.0] lado=64.00pt
+```
+
+Não abre, e a razão é estrutural: o pdf-lib grava texto como **string HEX** (`<…> Tj`), então texto de usuário **nunca** aparece como literal no stream. ✅ O `posicoesDeTexto` também não é cego: `Tj` no stream = fragmentos vistos, em 12/76/54, sempre igual.
+
+🔵 **T6 — onde a trava ainda tem folga**, e são duas:
+
+1. **Nenhum caso alimenta `doctorName`, `patientName` ou `clinicName`.** Os 4 gatilhos do caso novo variam só o `body`. A regra é geral; o **espaço de entrada** não é. É por isso que T2, T3 e T4 passam por ela. Uma linha em `entradaValida({ doctorName: … })` já reprovaria — confirmei rodando a regra do teste contra o PDF.
+2. **A trava mede tudo com Helvetica regular**, e a linha do médico é **HelveticaBold**. Para o nome que medi, real(bold) = 598,5 enquanto a trava mede 584,9 → **janela cega de 66–67 chars**. Para letras estreitas a janela fecha (0 chars). É estreito e depende das letras — 🔵, não 🟡 — mas o `posicoesDeTexto` já lê o nome da fonte no `Tf`, então usar a fonte certa é gratuito.
+
+---
+
+## 6. G4 e R4 — a redação nova, reconferida
+
+✅ **A afirmação falsa saiu.** A tela não diz mais que *"o documento e o código de verificação continuam válidos"* quando a consulta ao banco não aconteceu. Está certo, e o comentário registra o porquê.
+
+🔵 **Sobraram duas imprecisões, da mesma família:**
+
+1. *"Não conseguimos consultar **este documento** agora"* — o artigo definido **pressupõe que o documento existe**, e é justamente o que esta tela não sabe (ela dispara igual para protocolo válido e para protocolo inventado). ⚠️ **Não é oráculo**: por disparar igual nos dois casos, não distingue nada — por isso 🔵 e não 🟡. "Não conseguimos fazer esta consulta agora" diria o mesmo sem pressupor.
+2. *"o nome dela e o código de verificação estão **impressos no papel**"* — verdadeiro para `/verificar/…`, e **falso** para `/p/[token]`, que este mesmo boundary cobre (`apps/web/app/(public)/` tem exatamente `p/` e `verificar/`, e o docblock do arquivo declara os dois). O paciente que abre um link compartilhado não tem papel nenhum.
+
+**R4 — reconfirmado, e continua ligado ao B430**: `apps/web/instrumentation.ts` é **byte a byte idêntico** e ainda exporta `onRequestError = Sentry.captureRequestError`. A tela pública segue sendo superfície anônima que dispara o B430.
+
+---
+
+## 7. B430 — a sua pergunta, com o número certo: **12 canais, não 4**
+
+`packages/core/src/observability/sentry-options.ts` está **byte a byte idêntico** ao do sprint (`c47214a`). Rodei o scrubber do projeto contra um evento representativo e contra um span:
+
+```
+=== EVENTO DE ERRO (beforeSend / beforeSendTransaction)
+  VAZA   request.url                https://app.zyma.com.br/verificar/Q11YTJTK…
+  VAZA   request.headers.referer    https://app.zyma.com.br/verificar/Q11YTJTK…
+  VAZA   transaction                /verificar/Q11YTJTK…
+  VAZA   exception.values[0].value  falha ao ler https://app.zyma.com.br/verificar/Q11YTJTK…
+  VAZA   breadcrumbs[0].message     GET /verificar/Q11YTJTK…
+  VAZA   breadcrumbs[1].message     db query for Q11YTJTK…
+  VAZA   tags.rota                  /verificar/Q11YTJTK…
+  VAZA   message                    documento Q11YTJTK… nao encontrado
+  ok     contexts.zyma.rota         [removido]
+  ok     extra.protocolo            (removido)
+
+=== SPAN (beforeSendSpan)
+  VAZA   description                GET /verificar/Q11YTJTK…
+  VAZA   data['url.full']           https://app.zyma.com.br/verificar/Q11YTJTK…
+  VAZA   data['http.target']        /verificar/Q11YTJTK…
+  VAZA   data['next.route']         /verificar/Q11YTJTK…
+
+  CANAIS QUE DEIXAM O PROTOCOLO INTEIRO SAIR: 12
+```
+
+⚠️ **Segunda correção do meu próprio relatório.** Reportei 2 na 1ª rodada, corrigi para 4 na 2ª, e são **12**. `contexts` e `extra` são os únicos que a allowlist segura.
+
+**Honestidade sobre o que cada canal significa.** O que provei é que **o scrubber não redige o protocolo em 12 campos**. Desses, os que o SDK preenche **sozinho, com o caminho concreto**, sem código nosso, são **quatro**: `request.url`, `referer`, `span.data['url.full']` e `span.data['http.target']`. Os outros oito exigem que alguma linha (nossa ou de biblioteca) interpole o protocolo — coisa que `exception.value` e `breadcrumb` de query fazem com frequência.
+
+**A recomendação, reafirmada com o número certo — e ela mudou de forma.** O conserto que propus na 1ª rodada (redação de caminho dentro de `stripQuery`) cobre **4 dos 12**: `request.url`, `referer`, `url.full` e `http.target` — porque `SPAN_URL_ATTRS` os manda para o `stripQuery`. **Não cobre** `transaction`, `span.description`, `next.route`, `exception`, `breadcrumbs`, `message` e `tags`: esses passam por `scrubText`, que **não tem padrão que reconheça 26 caracteres de base32 Crockford**. Ou seja: a regra tem de nascer **no `scrubText`**, não só no `stripQuery`, ou o segredo continua saindo por oito portas.
+
+**Minha recomendação ao dono, sem mudar de lado:** pela minha régua de exploração é **🟡** — o protocolo não é PHI por si, e explorá-lo exige acesso ao projeto no Sentry. Pela leitura estrita de LGPD sobre dado de saúde é **🔴** — quem abre a URL vazada vê tipo de documento, iniciais, médico com CRM/UF e data, sobre pessoa **identificável** (art. 5º, I), e vazamento a operador terceiro sem base legal escrita já é o dano. **Eu recomendo tratar como 🔴 e fechar antes do go-live da rota** — não porque a régua mudou, mas porque o número mudou: 12 canais numa rota cuja única defesa declarada é a posse do protocolo é grande demais para lançar com "resolvemos depois". ⛔ **Quem aceita o risco é você, não eu** — se a decisão for lançar assim, ela precisa de `D*` com data e dono.
+
+---
+
+## 8. R2 — a distinção do dono se sustenta em **um** dos dois casos, não nos dois
+
+✅ **`pdf.ts:169` (CFM 2.381/2024) — a distinção se sustenta.** A linha diz *"Documento **emitido** eletronicamente pela Zyma, conforme Resolução CFM nº 2.381/2024"*. A doc do próprio projeto define essa norma como a que *"normatiza a **emissão** de documentos médicos"* (`docs/analise-compartilhamento-paciente.md:11`). A norma governa o ato de **emitir**, o ato **aconteceu**, e a frase afirma conformidade com ele. Nada nela depende de assinatura. **O dono está certo aqui.**
+
+🔴 **`pdf.ts:441` (CFM 1.821/2007) — a distinção NÃO se sustenta, e o motivo é a regra de negócio do próprio projeto.** `docs/overnight/02-regras-de-negocio.md:48`:
+
+> *"Prontuário sem papel: CFM 1.821/2007 + SBIS NGS2 ⇒ **exige ICP-Brasil**."*
+
+A 1.821/2007 não é norma sobre um ato que aconteceu — ela é a norma cuja **condição de conformidade é exatamente a assinatura ICP**. Invocá-la num PDF gerado **antes** de `assinarPdf` é afirmar conformidade com a única coisa que ainda não existe. Isso é a estrutura do **B432**, não a do 2.381.
+
+**E há um agravante que eu medi, não deduzi.** Extraí **toda** a tinta do PDF de prontuário:
+
+```
+   y= 70 | Aprovado por Dra. Ana Souza, CRM 123456 em 26/08/2026
+   y= 58 | Integridade (sha-256): e3b0c44298fc1c14…
+   y= 46 | Registro eletrônico Zyma · Resolução CFM nº 1.821/2007 · página 1 de 1
+
+   contem "ICP"?  false      contem "MP 2.200"?  false
+   contem "depende"?  false  contem "validade jurídica"?  false
+```
+
+**O prontuário não tem a ressalva da D68.** A receita ganhou a linha *"a validade jurídica deste documento depende de assinatura digital ICP-Brasil"* como contrapeso; o prontuário tem a invocação de norma **sem contrapeso nenhum**, mais um *"Aprovado por Dra. Ana Souza, CRM 123456"* que também afirma. E `drawVerificationFooter` não é chamado por `renderProntuarioPdf` — o próprio docblock declara o escopo.
+
+⚠️ **E ele é persistido antes de assinar** (`signature.ts:615-630`): o PDF vai para o S3 e o `pdfKey` é comitado **antes** de `assinarPdf`. Falhou a assinatura (PSC fora do ar, certificado vencido, o timeout de 4 s de `signature.ts:127`), o artefato não assinado **fica** no storage, afirmando CFM 1.821/2007, e o bloco idempotente o reaproveita na retentativa.
+
+**O que precisa acontecer**: a `D69` que eu pedi na 2ª rodada continua necessária, mas agora com escopo **menor e mais nítido** — ela não precisa mais decidir sobre a 2.381/2024 (o dono já decidiu, e a decisão se sustenta). Ela precisa decidir **só a linha do prontuário**: o papel **afirma** a 1.821/2007, **aponta** para a rota viva, ou **cala** até a assinatura existir? ⛔ Continua sendo juízo jurídico e continua não sendo meu.
+
+---
+
+## 9. Reconferência por amostragem — vetor 1, B431, B425
+
+⚠️ **Corrijo a premissa do prompt**: a marcação da rota **não mudou de novo**. Medi por hash de objeto:
+
+```
+IDENTICO-r2 | apps/web/app/(public)/verificar/[protocolo]/page.tsx
+IDENTICO-r2 | packages/core/src/observability/sentry-options.ts
+IDENTICO-r2 | apps/web/instrumentation.ts        IDENTICO-r2 | apps/web/proxy.ts
+IDENTICO-r2 | apps/web/next.config.ts            IDENTICO-r2 | .github/workflows/ci.yml
+IDENTICO-r2 | packages/db/test/verificacao-publica.rls.test.ts
+```
+
+`git diff 5a82e51 6ce1d11` toca **7 arquivos**: `error.tsx`, `pdf-medical.ts`, `pdf.ts`, a suíte e 3 docs de gate. `page.tsx` é **byte a byte idêntico** ao que servi e varri na 2ª rodada; `packages/ui`, `packages/contracts` e o `pnpm-lock.yaml` **não aparecem no diff**; e o delta de `pdf-medical.ts` é **puramente aditivo** (89 `+`, zero `-`) — `derivePatientInitials`, `TEXTO_ICP` e `buildVerificationUrl` intactos.
+
+**Conclusão, e o rótulo é honesto**: a saída renderizada da rota **não pode** ter mudado, então a medição ao vivo da 2ª rodada (10 sentinelas, `html=0 rsc=0`, com controle positivo) **transfere por identidade de bytes**. ⚠️ **Eu NÃO tornei a servir a rota nesta rodada** — não semeei banco e não subi servidor. Quem quiser prova de execução em `6ce1d11` refaz a varredura da 2ª rodada; ela vale, mas é derivada, não nova.
+
+**B431** e **B425**: os arquivos onde eles vivem estão na tabela acima, **idênticos**. Seguem exatamente como descritos.
+
+---
+
+## Observação de processo
+
+1. **Eu não escrevi um único arquivo no repositório** — nem código, nem doc, nem banco. Toda a bancada rodou fora da árvore, e foi apagada.
+2. **Não toquei o banco.** Nada semeado nesta rodada, logo nada a limpar. ⛔ Produção não foi tocada; não alterei policy; não rodei `migrate reset`, `db push` nem `--shadow-database-url`.
+3. **Não subi servidor**, então não deixei porta ocupada para o gate paralelo.
+4. **A árvore terminou com 1 arquivo modificado, e não é meu**: o relatório do gate paralelo. `git status --porcelain -- apps packages scripts .github` = **0**.
+5. **O veredito nomeia o commit**: 🔴 vale para **`6ce1d11`**, árvore sem alteração de código.
+
+---
+
+## Reteste — o que precisa passar
+
+| # | Prova | Critério |
+|---|---|---|
+| **T1** | `renderProntuarioPdf({ content: { conduta: "A".repeat(4000) } })` | nenhuma posição com `x + width > 595,28`; os 4.000 chars no texto extraído; CRLF e `μ` na `conduta` **emitem** |
+| **T2** | `renderDocumentPdf({ doctorName: "a".repeat(120), doctorCrm, doctorCrmUf })` | `, CRM …/UF` **inteiro** no papel; ⛔ a asserção precisa **reprovar antes** do conserto |
+| **T3** | `patientName` de 200 chars + corpo multipágina | cabeçalho de continuação dentro do papel em **toda** folha |
+| **T4** | `clinicName: "Clinica\r\nX"` e `"Clinica μ"` | emitem, sem `WinAnsi cannot encode` |
+| **T5** | body com U+200B / U+200C / U+200D / U+2060 | **emite** (viram equivalente), não lança |
+| **T6** | um caso com `doctorName`/`patientName`/`clinicName` longos na regra geral; e a regra usando a fonte lida do `Tf` | reprova hoje; passa depois de T2/T3 |
+| **T7** | comentário em `pdf.ts` amarrando o custo ao `max(4000)` de `documents.ts:30` | — (é vínculo, não asserção) |
+| **G4** | copy sem "este documento" e sem "impressos no papel" para `/p/[token]` | — |
+| **B430** | `scrubSentryEvent` + `scrubSentrySpan` nos **12** campos | protocolo ausente nos 12; caso meta reprova se a lista de prefixos esvaziar |
+| **R2** | — | é a **`D69`**, só sobre `pdf.ts:441` |
+
+---
+
+## Resumo executivo (5 linhas, para o dono)
+
+1. **O conserto que pedi funcionou** — nenhuma receita perde mais texto pela lateral do papel, e provei com 200 documentos.
+2. **Mas o mesmo defeito continua no prontuário**, que é o documento que a assinatura digital carimba e a lei manda guardar 20 anos — e lá não existe nem limite de tamanho.
+3. **E o CRM do médico sai do papel** quando o nome dele passa de ~60 caracteres, coisa que o próprio cadastro permite até 120 — foi este sprint que encurtou a folga ao acrescentar a UF.
+4. **O código de verificação vaza para o Sentry por 12 caminhos, não 4** como eu havia dito: numa rota cuja única tranca é esse código, recomendo tratar como bloqueio antes de ligar em produção — mas quem aceita esse risco é você, com decisão datada.
+5. **O papel do prontuário ainda cita uma norma cuja exigência é justamente a assinatura que ele não tem** — a sua distinção vale para a receita, não para o prontuário; falta uma decisão sua só sobre essa linha.

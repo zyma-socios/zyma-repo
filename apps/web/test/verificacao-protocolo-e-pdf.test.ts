@@ -11,7 +11,7 @@ import {
   derivePatientInitials,
   generateVerificationProtocol,
 } from "@/lib/pdf-medical";
-import { renderDocumentPdf } from "@/lib/pdf";
+import { renderDocumentPdf, renderProntuarioPdf } from "@/lib/pdf";
 
 /**
  * O PROTOCOLO E O PDF VERIFICÁVEL — sprint 3 da `SPEC-ICP-CERTILLION`.
@@ -157,9 +157,9 @@ function operadoresDoPdf(bytes: Uint8Array): string {
  */
 function posicoesDeTexto(
   bytes: Uint8Array,
-): { x: number; y: number; size: number; texto: string }[] {
+): { x: number; y: number; size: number; fonte: string; texto: string }[] {
   const ops = operadoresDoPdf(bytes);
-  const saida: { x: number; y: number; size: number; texto: string }[] = [];
+  const saida: { x: number; y: number; size: number; fonte: string; texto: string }[] = [];
   /*
    * ⚠️ O TAMANHO VEM DO `Tf`, e isso não é detalhe. A 1ª versão deste helper
    * supunha ~6pt por caractere — a medida de corpo 11pt — e reprovou a linha do
@@ -167,14 +167,22 @@ function posicoesDeTexto(
    * mesmos 70 a 7,5pt ocupam ~315. O teste estava certo sobre a conta que fazia
    * e errado sobre o texto que media.
    */
-  const re = /\/[^\s]+ ([\d.]+) Tf[\s\S]{0,80}?1 0 0 1 ([\d.-]+) ([\d.-]+) Tm\s*<([0-9A-Fa-f]*)>\s*Tj/g;
+  /*
+   * ⚠️ O NOME DA FONTE também — achado T6 do gate `verificar-seguranca:full`.
+   * A trava media TUDO com Helvetica regular, e a linha do médico é BOLD: para
+   * o nome que o gate mediu, real(bold) = 598,5 enquanto a trava calculava
+   * 584,9. Janela cega de 66–67 caracteres. O nome já estava no `Tf`; usá-lo
+   * era de graça.
+   */
+  const re = /\/([^\s]+) ([\d.]+) Tf[\s\S]{0,80}?1 0 0 1 ([\d.-]+) ([\d.-]+) Tm\s*<([0-9A-Fa-f]*)>\s*Tj/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(ops)) !== null) {
     saida.push({
-      size: Number(m[1]),
-      x: Number(m[2]),
-      y: Number(m[3]),
-      texto: deWinAnsi(Buffer.from(m[4]!, "hex")),
+      fonte: m[1]!,
+      size: Number(m[2]),
+      x: Number(m[3]),
+      y: Number(m[4]),
+      texto: deWinAnsi(Buffer.from(m[5]!, "hex")),
     });
   }
   return saida;
@@ -240,6 +248,31 @@ function retanguloDoQr(
   const [x0, y0] = aplicar(0, 0);
   const [x1, y1] = aplicar(1, 1);
   return { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
+}
+
+/**
+ * Confere que NENHUM glifo do PDF passa da borda do papel, medindo com a fonte
+ * que o próprio stream declara.
+ *
+ * ☠️ Esta é a regra que substituiu três travas específicas minhas (a faixa fixa
+ * do rodapé, a vizinhança do QR, o piso do corpo). Cada uma delas guardava um
+ * caso; esta guarda a classe, e por isso não envelhece quando o layout muda.
+ */
+async function conferirDentroDoPapel(bytes: Uint8Array, rotulo: string): Promise<void> {
+  const aferidor = await PDFDocument.create();
+  const regular = await aferidor.embedFont(StandardFonts.Helvetica);
+  const negrito = await aferidor.embedFont(StandardFonts.HelveticaBold);
+  for (const { x, y, size, fonte, texto } of posicoesDeTexto(bytes)) {
+    const f = fonte.includes("Bold") ? negrito : regular;
+    const fim = x + f.widthOfTextAtSize(texto, size);
+    expect(
+      fim <= 595.28,
+      `[${rotulo}] "${texto.slice(0, 40)}" vai de x=${x.toFixed(1)} a ${fim.toFixed(1)} — passa da borda`,
+    ).toBe(true);
+    expect(x >= 0, `[${rotulo}] "${texto.slice(0, 30)}" com x negativo`).toBe(true);
+    expect(y >= 0, `[${rotulo}] "${texto.slice(0, 30)}" abaixo da página`).toBe(true);
+    expect(y <= 841.89, `[${rotulo}] "${texto.slice(0, 30)}" acima da página`).toBe(true);
+  }
 }
 
 function entradaValida(over: Partial<Parameters<typeof renderDocumentPdf>[0]> = {}) {
@@ -340,6 +373,22 @@ describe("o protocolo de verificação", () => {
     expect(codigo).toContain('from "node:crypto"');
     expect(codigo).toContain("randomBytes(");
     expect(codigo).not.toContain("Math.random");
+
+    /*
+     * ☠️ AS TRÊS ASSERÇÕES ABAIXO VÊM DO GATE `testar-sistema:falhas`, que parou
+     * de só apontar o F3 e trouxe a trava. Ele substituiu o gerador por
+     * `randomBytes(5)` + sha256 → 26 caracteres: **os 7 casos passavam**, com
+     * distribuição perfeita 32/32/…/8 sobre 40 bits reais. Nada media BITS.
+     *
+     * O `createHash` é a peça que faz 40 bits parecerem 128: ele estica. Exigir
+     * a ausência dele entre o CSPRNG e o codificador mata exatamente aquela
+     * substituição.
+     */
+    expect(codigo).toContain("const BYTES_DE_ENTROPIA = 16");
+    expect(codigo).toContain("randomBytes(BYTES_DE_ENTROPIA)");
+    expect(codigo, "há um hash entre o CSPRNG e o codificador — ele esconde entropia baixa").not.toContain(
+      "createHash",
+    );
   });
 
   it("não é derivado de nada — a função não aceita entrada @spec:AC-3.1.4", () => {
@@ -754,6 +803,114 @@ describe("o PDF médico verificável", () => {
     await expect(
       renderDocumentPdf(entradaValida({ body: "Tomar 1 comprimido 😀 ao dia" })),
     ).rejects.toThrow(/não pode ser impresso/);
+  });
+
+  it("🔴 nome de médico longo não empurra o CRM para fora do papel — T2 @spec:AC-3.2.1", async () => {
+    /*
+     * ☠️ ACHADO T2 🔴 do gate `verificar-seguranca:full`, e o sprint tinha
+     * PIORADO a situação: o `/UF` acrescentou 3 caracteres a uma linha que nunca
+     * quebrava. Medido pelo gate: nome de 70 chars perdia "56/SP"; de 80,
+     * perdia " CRM 123456/SP" inteiro — a identificação legal do prescritor
+     * sumindo em silêncio, no papel que o farmacêutico confere.
+     *
+     * ⚠️ A trava geral existia e NÃO pegou, porque nenhum caso alimentava
+     * `doctorName` — a regra era geral, o espaço de entrada não era (T6).
+     */
+    for (const nome of [
+      "Dra. Maria Aparecida da Conceição Gonçalves de Albuquerque Vasconcelos",
+      "a".repeat(120), // o teto do UpdateMyNameSchema
+    ]) {
+      const bytes = await renderDocumentPdf(entradaValida({ doctorName: nome }));
+      await conferirDentroDoPapel(bytes, `médico ${nome.length} chars`);
+      // E o CRM inteiro tem de estar no papel, não só caber.
+      expect(textoDoPdf(bytes).replace(/\s+/g, " ")).toContain("CRM 123456/SP");
+    }
+  });
+
+  it("🔴 paciente e clínica com nome longo também ficam no papel — T3/T4 @spec:AC-3.2.1", async () => {
+    const bytes = await renderDocumentPdf(
+      entradaValida({
+        patientName: "P".repeat(200), // teto do Zod
+        clinicName: "C".repeat(200),
+        body: Array.from({ length: 60 }, (_, i) => `${i + 1}. Item`).join("\n"),
+      }),
+    );
+    await conferirDentroDoPapel(bytes, "nomes no teto do Zod");
+  });
+
+  it("🔴 nome de clínica com CRLF não derruba a emissão — T4 @spec:AC-3.2.1", async () => {
+    /*
+     * O raio deste era o maior de todos: um nome de clínica ruim impedia TODA
+     * emissão daquela clínica, para todos os médicos, com a mensagem em inglês
+     * da biblioteca no toast.
+     */
+    const bytes = await renderDocumentPdf(entradaValida({ clinicName: "Clinica\r\nSao Paulo" }));
+    expect(textoDoPdf(bytes)).toContain("Clinica");
+    await renderDocumentPdf(entradaValida({ doctorName: "Dra. Ana \u03BC Souza" }));
+  });
+
+  it("🔴 o PRONTUÁRIO recebe a mesma quebra e o mesmo saneamento — T1 @spec:AC-3.2.1", async () => {
+    /*
+     * ☠️ ACHADO T1 🔴: `renderProntuarioPdf` tinha uma CÓPIA da versão antiga do
+     * `write`. É o PDF que a ICP assina e que a CFM manda guardar 20 anos, com
+     * campos sem `.max()` nenhum — e `signature.ts` o persiste ANTES de assinar,
+     * num bloco idempotente, então o artefato truncado ficava e era reaproveitado.
+     *
+     * Medido pelo gate: `conduta = "A".repeat(4000)` desenhava 3.923 de 4.000
+     * caracteres fora do papel.
+     */
+    const bytes = await renderProntuarioPdf({
+      clinicName: "Clinica\r\nTeste",
+      patientName: "P".repeat(200),
+      content: {
+        conduta: "A".repeat(4000),
+        evolucao: "Ver https://exemplo.org/protocolos/2026/dipirona-posologia-adulto-pediatrica.pdf",
+        queixaPrincipal: "Dor \u2265 7 \u03BCg",
+      } as never,
+      sections: [
+        { label: "Evolução", keys: ["evolucao"] },
+        { label: "Conduta", keys: ["conduta"] },
+        { label: "Queixa", keys: ["queixaPrincipal"] },
+      ] as never,
+      contentHash: "abc",
+      authorName: "Dra. Maria Aparecida da Conceição Gonçalves de Albuquerque Vasconcelos",
+      authorCrm: "123456",
+      approvedAt: new Date("2026-08-26T14:00:00Z"),
+    });
+    await conferirDentroDoPapel(bytes, "prontuário");
+    const texto = textoDoPdf(bytes);
+    const as = (texto.match(/A/g) ?? []).length;
+    expect(as, `só ${as} de 4000 "A" chegaram ao papel`).toBeGreaterThanOrEqual(4000);
+  });
+
+  it("🔴 o rodapé do prontuário não afirma conformidade — D69 @spec:AC-3.2.1", async () => {
+    /*
+     * A regra de negócio do projeto diz que a CFM 1.821/2007 EXIGE ICP-Brasil, e
+     * este PDF é gerado antes de assinar. Mesma família do B432.
+     */
+    const bytes = await renderProntuarioPdf({
+      clinicName: "C", patientName: "P",
+      content: { conduta: "x" } as never,
+      sections: [{ label: "Conduta", keys: ["conduta"] }] as never,
+      contentHash: "abc", authorName: "D", authorCrm: "1",
+      approvedAt: new Date("2026-08-26T14:00:00Z"),
+    });
+    const texto = textoDoPdf(bytes).replace(/\s+/g, " ");
+    expect(texto).toContain("1.821/2007");
+    expect(texto).toContain("depende da assinatura digital ICP-Brasil");
+    expect(texto).not.toMatch(/Zyma . Resolu..o CFM n. 1\.821\/2007 . p.gina/);
+  });
+
+  it("zero-width colado do Word não trava a receita — T5 @spec:AC-3.2.1", async () => {
+    /*
+     * O saneamento os RECUSAVA, e a mensagem saía com NADA entre as aspas:
+     * `caractere que não pode ser impresso: "" (U+200B)`. O médico era mandado
+     * caçar o invisível — e NBSP e U+200B chegam pelo MESMO gesto de colar.
+     */
+    const bytes = await renderDocumentPdf(
+      entradaValida({ body: "Tomar\u200B 1 comprimido\u2060 ao dia\u00AD" }),
+    );
+    expect(textoDoPdf(bytes)).toContain("Tomar");
   });
 
   it("médico sem crmUf gera o PDF sem quebrar, com só o CRM @spec:AC-3.2.4", async () => {

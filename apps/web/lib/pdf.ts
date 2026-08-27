@@ -9,7 +9,11 @@ import {
   type TemplateSection,
 } from "@repo/contracts";
 import { formatClinicDate, formatClinicTime } from "@/lib/date-format";
-import { drawVerificationFooter, prepararTextoParaPdf } from "@/lib/pdf-medical";
+import {
+  drawVerificationFooter,
+  prepararTextoParaPdf,
+  quebrarParaLargura,
+} from "@/lib/pdf-medical";
 
 /**
  * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
@@ -90,13 +94,21 @@ export async function renderDocumentPdf(input: {
     page = novaPagina();
     y = page.getHeight() - margin;
     // Página solta precisa se identificar: tipo, paciente e que é continuação.
-    page.drawText(
-      prepararTextoParaPdf(
-        `${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`,
-      ),
-      { x: margin, y, size: 9, font, color: muted },
-    );
-    y -= 22;
+    /*
+     * ⚠️ Também quebrado — achado T3. Era `drawText` cru: `patientName` no teto
+     * do Zod (200 chars) ia a x=1663 numa página de 595, em TODA folha de
+     * continuação. O limiar medido é 57 a 86 caracteres conforme as letras.
+     */
+    for (const linha of quebrarParaLargura(
+      `${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`,
+      font,
+      9,
+      page.getWidth() - margin * 2,
+    )) {
+      page.drawText(linha, { x: margin, y, size: 9, font, color: muted });
+      y -= 13;
+    }
+    y -= 9;
   };
 
   const write = (
@@ -105,62 +117,11 @@ export async function renderDocumentPdf(input: {
   ) => {
     const size = opts.size ?? 11;
     const f = opts.font ?? font;
-    // Quebra de linha simples por largura.
-    for (const paragraph of str.split("\n")) {
-      let line = "";
-      const words = paragraph.split(" ");
-      const flush = () => {
-        if (!line) return;
-        // A trava: nenhuma linha do corpo desce abaixo do piso.
-        if (y < LIMITE_DO_CORPO) quebrarPagina();
-        page.drawText(line, { x: margin, y, size, font: f, color: opts.color ?? text });
-        y -= size + 4;
-        line = "";
-      };
-      for (const w of words) {
-        const candidate = line ? `${line} ${w}` : w;
-        if (f.widthOfTextAtSize(candidate, size) > width) flush();
-        line = line ? `${line} ${w}` : w;
-        /*
-         * ☠️ QUEBRA DENTRO DA PALAVRA — achado **G1/R1**, encontrado por DOIS
-         * gates independentes (`testar-sistema:falhas` e `verificar-seguranca:full`).
-         *
-         * O `flush()` acima só ajuda quando existe onde quebrar. Um token
-         * contíguo mais largo que a coluna — URL colada, código, posologia sem
-         * espaços — encontrava `line` vazia, virava a linha inteira e era
-         * desenhado em `x = margin` com a largura que tivesse. **O pdf-lib não
-         * recorta no MediaBox**: quem recorta é a impressora.
-         *
-         * 🔴 MEDIDO pelo gate: `body: "A".repeat(4000)`, que o Zod aceita,
-         * desenhava **3.927 de 4.000 caracteres fora do papel**, numa página só.
-         * E passava no orçamento de 85 KB — a MESMA armadilha de medir bytes que
-         * deixou o F1 escapar. Num artefato que a invariante 6 torna imutável e
-         * a D56 proíbe regerar.
-         *
-         * ⚠️ A trava geométrica do F1 não via porque ela olha a vizinhança do
-         * QR, e isto acontece em QUALQUER altura da página.
-         */
-        while (f.widthOfTextAtSize(line, size) > width) {
-          let corte = 1;
-          while (
-            corte < line.length &&
-            f.widthOfTextAtSize(line.slice(0, corte + 1), size) <= width
-          ) {
-            corte += 1;
-          }
-          if (y < LIMITE_DO_CORPO) quebrarPagina();
-          page.drawText(line.slice(0, corte), {
-            x: margin,
-            y,
-            size,
-            font: f,
-            color: opts.color ?? text,
-          });
-          y -= size + 4;
-          line = line.slice(corte);
-        }
-      }
-      flush();
+    // ✅ UMA função decide como texto vira linhas — ver `quebrarParaLargura`.
+    for (const linha of quebrarParaLargura(str, f, size, width)) {
+      if (y < LIMITE_DO_CORPO) quebrarPagina();
+      if (linha) page.drawText(linha, { x: margin, y, size, font: f, color: opts.color ?? text });
+      y -= size + 4;
     }
     y -= opts.gap ?? 4;
   };
@@ -203,12 +164,36 @@ export async function renderDocumentPdf(input: {
   const registro = input.doctorCrm
     ? `, CRM ${input.doctorCrm}${input.doctorCrmUf ? `/${input.doctorCrmUf}` : ""}`
     : "";
-  page.drawText(`${input.doctorName}${registro}`, {
-    x: margin + width / 4,
-    y: sigY - 14,
-    size: 10,
-    font: bold,
-    color: text,
+  /*
+   * ☠️ ERA `drawText` CRU — achado T2 🔴, e este sprint tinha PIORADO a situação.
+   *
+   * Acima de ~60 caracteres de nome o CRM saía do papel, medido pelo gate: nome
+   * de 70 chars perdia "56/SP"; de 80, perdia " CRM 123456/SP" inteiro. E foi
+   * este sprint que encurtou a folga ao acrescentar o `/UF` — três caracteres a
+   * mais numa linha que nunca quebrou.
+   *
+   * 🔴 O que sumia era a IDENTIFICAÇÃO LEGAL DO PRESCRITOR, em silêncio (nome
+   * truncado parece nome), no PDF de origem, imutável depois de assinado e sem
+   * backfill pela D56. O cadastro aceita 120 caracteres e o signup não tem
+   * `.max()` nenhum — não é entrada adversarial, é nome brasileiro comprido.
+   *
+   * ⚠️ A largura útil aqui é METADE da página (a linha vai de ¼ a ¾), então
+   * quebra antes que no corpo.
+   */
+  const linhasDoMedico = quebrarParaLargura(
+    `${input.doctorName}${registro}`,
+    bold,
+    10,
+    width / 2,
+  );
+  linhasDoMedico.forEach((linha, indice) => {
+    page.drawText(linha, {
+      x: margin + width / 4,
+      y: sigY - 14 - indice * 12,
+      size: 10,
+      font: bold,
+      color: text,
+    });
   });
   page.drawText(
     "Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº 2.381/2024.",
@@ -387,28 +372,34 @@ export async function renderProntuarioPdf(input: {
     const size = opts.size ?? 10.5;
     const f = opts.font ?? font;
     const indent = opts.indent ?? 0;
-    for (const paragraph of str.split("\n")) {
-      let line = "";
-      const words = paragraph.split(" ");
-      const flush = () => {
-        if (!line) return;
-        if (y < bottomLimit) newPage();
-        page.drawText(line, {
+    /*
+     * ☠️ ESTE LAÇO ERA UMA CÓPIA DA VERSÃO ANTIGA DO OUTRO `write` — achado T1 🔴.
+     *
+     * Ele PAGINA (o `newPage()` está aqui), mas não quebrava dentro da palavra e
+     * não saneava. Num PDF que é o INSUMO DA ASSINATURA ICP e que a CFM manda
+     * guardar 20 anos. Medido pelo gate: `conduta = "A".repeat(4000)` desenhava
+     * 3.923 de 4.000 caracteres fora do papel; CRLF e `μ` derrubavam a emissão.
+     *
+     * ⛔ E é MAIS permanente que o caso da receita: `signature.ts` grava este PDF
+     * no storage e comita o `pdfKey` ANTES de assinar, num bloco idempotente —
+     * falhou a assinatura, o artefato truncado FICA e é reaproveitado. Os campos
+     * do prontuário não têm `.max()` nenhum, então a perda era ilimitada.
+     *
+     * ✅ Agora chama a MESMA `quebrarParaLargura` do outro gerador. Duas cópias
+     * do mesmo laço foi exatamente como o defeito sobreviveu a três consertos.
+     */
+    for (const linha of quebrarParaLargura(str, f, size, width - indent)) {
+      if (y < bottomLimit) newPage();
+      if (linha) {
+        page.drawText(linha, {
           x: margin + indent,
           y,
           size,
           font: f,
           color: opts.color ?? text,
         });
-        y -= size + 4;
-        line = "";
-      };
-      for (const w of words) {
-        const candidate = line ? `${line} ${w}` : w;
-        if (f.widthOfTextAtSize(candidate, size) > width - indent) flush();
-        line = line ? `${line} ${w}` : w;
       }
-      flush();
+      y -= size + 4;
     }
     y -= opts.gap ?? 2;
   };
@@ -482,10 +473,29 @@ export async function renderProntuarioPdf(input: {
         color: muted,
       });
     }
-    p.drawText(
-      `Registro eletrônico Zyma · Resolução CFM nº 1.821/2007 · página ${i + 1} de ${total}`,
-      { x: margin, y: 46, size: 7.5, font, color: muted },
-    );
+    /*
+     * ☠️ AFIRMAVA CONFORMIDADE COM A NORMA QUE EXIGE A ASSINATURA QUE O
+     * DOCUMENTO AINDA NÃO TEM — achado R2, decidido pelo dono como **D69**.
+     *
+     * A regra de negócio do próprio projeto (`docs/overnight/02-regras-de-negocio.md`)
+     * diz: *"Prontuário sem papel: CFM 1.821/2007 + SBIS NGS2 ⇒ exige ICP-Brasil"*.
+     * A 1.821/2007 não governa um ato que aconteceu — a condição de conformidade
+     * dela É a assinatura. E este PDF é gerado e persistido ANTES de assinar.
+     *
+     * ⚠️ Diferente da linha da receita (CFM 2.381/2024), que o dono MANTEVE
+     * porque aquela norma governa a EMISSÃO, e a emissão de fato aconteceu.
+     *
+     * ✅ Mesma saída da D68: para de afirmar, passa a apontar.
+     */
+    for (const [n, linha] of quebrarParaLargura(
+      `Registro eletrônico Zyma · página ${i + 1} de ${total} · a conformidade com a ` +
+        `Resolução CFM nº 1.821/2007 depende da assinatura digital ICP-Brasil`,
+      font,
+      7,
+      p.getWidth() - margin * 2,
+    ).entries()) {
+      p.drawText(linha, { x: margin, y: 46 - n * 9, size: 7, font, color: muted });
+    }
   });
 
   return pdf.save();

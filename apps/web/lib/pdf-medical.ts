@@ -137,6 +137,18 @@ export class TextoNaoImprimivelError extends Error {
  * medido pelo gate. São visualmente idênticos e o segundo derrubava a emissão.
  */
 const EQUIVALENTES: Record<string, string> = {
+  /*
+   * ⚠️ ZERO-WIDTH VIRAM VAZIO, E NÃO ERRO — achado T5 do gate
+   * `verificar-seguranca:full`. O saneamento os RECUSAVA, e a mensagem de erro
+   * saía assim: `caractere que não pode ser impresso: "" (U+200B)` — com NADA
+   * entre as aspas. O médico era mandado caçar o invisível.
+   *
+   * ☠️ A assimetria era o defeito: NBSP e U+200B chegam pelo MESMO gesto (colar
+   * do Word ou de HTML). Um era normalizado em silêncio, o outro travava a
+   * receita. Eles pertencem aqui, não ao `throw`.
+   */
+  "\u200B": "", "\u200C": "", "\u200D": "", "\u2060": "", "\u00AD": "",
+  "\u2011": "-", "\u2044": "/",
   "\u2265": ">=", "\u2264": "<=", "\u2260": "!=", "\u2248": "~",
   "\u2192": "->", "\u2190": "<-", "\u00D7": "x", "\u00F7": "/",
   "\u03BC": "\u00B5", "\u03B2": "beta", "\u03B1": "alfa", "\u03B3": "gama",
@@ -197,6 +209,79 @@ const IMPRIMIVEL_ALTO = new Set([
   0x2039, 0x0152, 0x017d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
   0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x017e, 0x0178,
 ]);
+
+
+/**
+ * A ÚNICA função que decide como um texto vira linhas que cabem no papel.
+ *
+ * ☠️ ELA EXISTE PORQUE EU CONSERTEI A INSTÂNCIA TRÊS VEZES E A CLASSE NENHUMA.
+ *
+ * O F1 foi o corpo do documento invadindo o QR. Consertei o corpo. O G1/R1 foi
+ * o mesmo corpo estourando no eixo X. Consertei o corpo de novo. Aí dois gates
+ * mediram, cada um por seu lado, que o MESMO defeito seguia vivo em tudo que
+ * desenha texto sem passar por ali:
+ *
+ *   T2 🔴  a linha do médico é `drawText` cru — acima de ~60 caracteres o CRM
+ *          sai do papel, e foi este sprint que encurtou a folga ao acrescentar
+ *          o `/UF`. O cadastro aceita 120 e não tem `.max()` no signup.
+ *   T1 🔴  `renderProntuarioPdf` tem uma CÓPIA da versão antiga do `write` —
+ *          sem quebra, sem saneamento — e é o PDF que a ICP assina e que a CFM
+ *          manda guardar 20 anos, com campos sem `.max()` nenhum.
+ *   T3 🟡  o cabeçalho de continuação, também cru.
+ *   T4 🟡  o `clinicName`, fora do saneamento: um nome de clínica com CRLF
+ *          impedia TODA emissão daquela clínica.
+ *
+ * ✅ Agora existe UM lugar onde a decisão mora. Quem desenha texto chama isto e
+ * recebe linhas que cabem — ou o erro nosso, em português, se houver caractere
+ * impossível. Acrescentar um `drawText` novo sem passar por aqui volta a ser
+ * possível, mas passa a ser visivelmente errado.
+ */
+export function quebrarParaLargura(
+  texto: string,
+  font: PDFFont,
+  size: number,
+  larguraMax: number,
+): string[] {
+  const limpo = prepararTextoParaPdf(texto);
+  const linhas: string[] = [];
+
+  for (const paragrafo of limpo.split("\n")) {
+    let atual = "";
+    const empurrar = () => {
+      if (atual) linhas.push(atual);
+      atual = "";
+    };
+
+    for (const palavra of paragrafo.split(" ")) {
+      const candidata = atual ? `${atual} ${palavra}` : palavra;
+      if (atual && font.widthOfTextAtSize(candidata, size) > larguraMax) empurrar();
+      atual = atual ? `${atual} ${palavra}` : palavra;
+
+      /*
+       * ⚠️ E a quebra DENTRO da palavra, que é o que o `empurrar()` sozinho não
+       * resolve: um token contíguo mais largo que a coluna encontra `atual`
+       * vazio, vira a linha inteira e sai do papel. O pdf-lib NÃO recorta no
+       * MediaBox — quem recorta é a impressora.
+       */
+      while (font.widthOfTextAtSize(atual, size) > larguraMax) {
+        let corte = 1;
+        while (
+          corte < atual.length &&
+          font.widthOfTextAtSize(atual.slice(0, corte + 1), size) <= larguraMax
+        ) {
+          corte += 1;
+        }
+        linhas.push(atual.slice(0, corte));
+        atual = atual.slice(corte);
+      }
+    }
+    empurrar();
+    // Parágrafo vazio vira linha vazia, para o espaçamento não colapsar.
+    if (paragrafo === "") linhas.push("");
+  }
+
+  return linhas.length > 0 ? linhas : [""];
+}
 
 /**
  * ⚠️ Correção de erro BAIXA e módulo pequeno, de propósito.

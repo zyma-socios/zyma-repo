@@ -223,6 +223,23 @@
       "razao": "🔴 B432. O rodapé é desenhado na EMISSÃO e `issueDocument` nunca seta `signatureStatus`: TODO documento nasce `NAO_ASSINADO`. Ou seja, todo papel saía do prédio afirmando uma assinatura que ainda não existia e que na maioria dos casos nunca existiria. ⛔ E não há conserto posterior: o rodapé entra no PDF de ORIGEM porque assinado ele é imutável (invariante 6) — o texto tem de ser verdadeiro no instante da emissão, quando ainda não se sabe o destino do documento. ✅ A saída é o papel deixar de sustentar sozinho uma afirmação que ele não pode garantir: quem diz o estado real é a rota `/verificar`, que é VIVA e está sempre atual. O papel é um instantâneo.",
       "consequencia": "☠️ SEIS GATES PASSARAM POR CIMA DISTO, e a causa é instrutiva: a feature 3.2 especifica a frase como requisito PLANO ('Rodapé: …'), então todos conferiram que o rodapé EXISTE — ninguém perguntou se ele é VERDADEIRO. O achado veio de uma pergunta de PRODUTO do dono (a via impressa com carimbo), não dos gates. É a mesma família da D63, com o agravante de o artefato ser papel e circular fora da clínica. ⚠️ Ao alongar o texto eu reintroduzi o F1 na hora: a linha nova alcançou o QR, e a trava geométrica criada nesta mesma sessão REPROVOU imediatamente — o rodapé passou a QUEBRAR LINHA em vez de encolher a fonte. Encolher tipografia para caber é o instinto errado num rodapé de 7,5pt que precisa ser lido em papel.",
       "dono": "Zyma (26/08/2026)"
+    },
+    {
+      "id": "D69",
+      "titulo": "O rodapé do PRONTUÁRIO também para de afirmar conformidade — e a distinção do dono vale para a receita, não para ele",
+      "decisao": "A linha `Registro eletrônico Zyma · Resolução CFM nº 1.821/2007 · página N` do PDF de prontuário passa a dizer que **a conformidade com a Resolução CFM nº 1.821/2007 DEPENDE da assinatura digital ICP-Brasil**. Mesma forma da D68: para de afirmar, passa a apontar. ⚠️ A linha da RECEITA (CFM 2.381/2024) FICA como está — o dono decidiu em 26/08 e o gate confirmou que a distinção se sustenta ali.",
+      "razao": "Achado R2 do gate `verificar-seguranca:full`, 2ª e 3ª rodadas. O dono formulou a régua ao decidir sobre a receita: a frase afirma EMISSÃO, não assinatura, e a emissão aconteceu. O gate testou a régua nos dois casos e mostrou que ela separa: a CFM 2.381/2024 governa o ato de emitir (a doc do projeto a define assim em `docs/analise-compartilhamento-paciente.md`), mas a **1.821/2007 é a norma cuja CONDIÇÃO de conformidade é justamente a assinatura ICP** — a regra de negócio do próprio projeto diz, em `docs/overnight/02-regras-de-negocio.md:48`: *'Prontuário sem papel: CFM 1.821/2007 + SBIS NGS2 ⇒ exige ICP-Brasil'*. Invocá-la num PDF gerado ANTES de `assinarPdf` é afirmar conformidade com a única coisa que ainda não existe — a estrutura exata do B432.",
+      "consequencia": "⚠️ O gate mediu um agravante que não foi deduzido: o prontuário NÃO tem a ressalva da D68. A receita ganhou o contrapeso ('a validade jurídica depende de assinatura'); o prontuário tinha a invocação de norma sem contrapeso nenhum, mais um 'Aprovado por Dra. X, CRM Y' que também afirma — e `drawVerificationFooter` não é chamado por `renderProntuarioPdf`. ⛔ E ele é PERSISTIDO antes de assinar (`signature.ts`), num bloco idempotente: falhou a assinatura, o artefato não assinado FICA no storage afirmando conformidade, e é reaproveitado na retentativa.",
+      "dono": "Zyma (26/08/2026)"
+    },
+    {
+      "id": "D70",
+      "titulo": "O vazamento do protocolo para o Sentry (B430) BLOQUEIA o go-live da rota",
+      "decisao": "A redação do protocolo nasce no `scrubText` de `packages/core/src/observability/scrub.ts`, não no `stripQuery` — cobrindo os DOZE canais de uma vez. Mais a varredura de `event.transaction`, que nunca existiu. Fica como bloqueio de go-live da rota `/verificar`, resolvido nesta sessão.",
+      "razao": "O gate `verificar-seguranca:full` mediu e **corrigiu o próprio número duas vezes: 2 → 4 → 12 canais**. Ele mesmo apontou que o conserto que havia proposto na 1ª rodada (redação dentro do `stripQuery`) cobriria só 4 — `request.url`, `referer`, `url.full` e `http.target` —, porque os outros oito (`transaction`, `span.description`, `next.route`, `exception.value`, dois `breadcrumbs`, `message`, `tags`) passam direto pelo `scrubText`, que não tinha padrão para 26 caracteres de base32 Crockford. ⚠️ E na verificação da correção descobriu-se, por EXECUÇÃO, que `event.transaction` não era varrido por nada — com os outros 11 redigidos, ele saía inteiro.",
+      "razao_do_bloqueio": "A rota é PÚBLICA e ANÔNIMA e a única defesa dela é a POSSE do protocolo — o próprio `withVerificationProtocol` diz 'é a entropia ou nada', porque rate limit em memória não vale em serverless. Quem abre a URL vazada vê tipo do documento, iniciais do paciente, médico com CRM/UF e data, sobre pessoa identificável (LGPD art. 5º, I). O gate recomendou 🔴 e o dono decidiu bloquear.",
+      "consequencia": "⚠️ NÃO cobre o token do `/p/{token}`, que tem outra forma — a mesma porta existe lá e o conserto é irmão, não o mesmo. Fica registrado num caso de teste que documenta a fronteira.",
+      "dono": "Zyma (26/08/2026)"
     }
   ],
   "stack": [
@@ -1268,6 +1285,46 @@
           "resultado": "🔴 REPROVOU",
           "evidencia": "docs/gates/icp-certillion-3-conserta-design-ruim.md",
           "resumo": "Auditoria a 375px e 320px, 3 telas × 2 temas, tudo por getBoundingClientRect()/getComputedStyle() na folha COMPILADA — nenhum número recalculado do fonte. 🔴 1: o selo de 'sem validade jurídica' é geometricamente IDÊNTICO ao de 'assinatura ICP-Brasil' (ambos 343×20px, 12px/600, mesma altura); só o matiz difere, e no tema ESCURO o estado que precisa gritar tem MENOS separação do fundo (1,45:1) que o que aprova (1,70:1). O h1 decorativo é 24px/700, o dobro do veredito, e a frase de ação sai na mesma cor dos rótulos de campo. 🔴 2: o estado ⚪ (não assinado) não orienta, e NÃO é borda — a emissão cria a linha sem signatureStatus, então todo documento nasce NAO_ASSINADO com o QR já impresso. 🟡 corrigido pelo próprio gate: o logo caía 139,4px fora do alinhamento nas 3 telas (o flex esticava o SVG a 343px e o preserveAspectRatio centralizava a arte); `self-start` resolveu. ✅ Contraste AA passa nos 6 pares de selo (5,28 a 7,79), com conversão de espaço de cor — nenhum 🟡 falso. ✅ O 404 tem 0 links e 0 botões, como pedido."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 2,
+          "quando": "2026-08-26",
+          "resultado": "🟢 APROVOU",
+          "evidencia": "docs/gates/icp-certillion-3-conserta-design-ruim.md (seção 2ª rodada)",
+          "resumo": "Os dois 🔴 fecharam. A prova de que não foi só troca de componente: a maior fonte da tela passou a ser o veredito (20px) — na 1ª rodada ele era o MENOR texto (12px) e o h1 decorativo era o maior. Caixa de 343×20px idêntica nos três estados → 124/147/170px de altura, com borda cruzando 3:1 no escuro. A instrução deixou de sair na cor dos rótulos. 🟡 remanescente: o fill do Alert mede 1,13:1 no claro (B428) porque a página não usa Card."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 2,
+          "quando": "2026-08-26",
+          "resultado": "🟢 PASSA",
+          "evidencia": "docs/gates/icp-certillion-3-acessibilidade.md (seção 2ª rodada)",
+          "resumo": "`role=\"presentation\"` conferido: a section continua region, agora nomeada pelo próprio veredito. Contraste sem reprovação nos 3 estados (5,16 a 15,49, com conversão de espaço de cor). Achou e corrigiu um 🟡 novo: a 320px com texto a 200% a página ganhava rolagem horizontal (329 > 320) porque 'ICP-Brasil' não tem ponto de quebra. ⚠️ Pegou duas armadilhas de medição próprias antes de reportar: aba de fundo com viewport 0×0 deixa o axe cego em silêncio, e script de limpeza dá falso zero quando lê sem contexto de tenant."
+        },
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 2,
+          "quando": "2026-08-26",
+          "resultado": "🟢 APROVOU",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-features.md (seção 2ª rodada)",
+          "resumo": "Os quatro 🔴 fecharam POR MUTAÇÃO, não por leitura: 13 mortas de 16 (81%, contra 60%). Achou o B1 — a trava do QR guardava EXISTÊNCIA e não geometria: 0,01pt de lado, fora da página ou sobre o cabeçalho passavam com 50 casos verdes. Corrigiu o próprio número da 1ª rodada (1065 → 1063, medido sobre árvore contaminada)."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 3,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-falhas.md (seção 3ª rodada)",
+          "resumo": "G1 🟢 fechado com 16 gatilhos lidos do content stream; G2 fechado no corpo (12.295 code points varridos). Achou H1 🔴 (clinicName/doctorName/crm fora do saneamento), H2 🟡 (dois drawText sem quebra) e H3 🟡 — a trava geral rodava em 2 dos 29 casos, todos com fixture de nome curto. E trouxe a trava do F3 que faltava: ausência de `createHash` entre o CSPRNG e o codificador. Fez duas retratações próprias antes de reportar."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 3,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU",
+          "evidencia": "docs/gates/icp-certillion-3-verificar-seguranca-full.md (seção 3ª rodada, colada pelo orquestrador — o harness do agente proíbe gravar .md)",
+          "resumo": "R1 e R3 fechados e atacados (200 corpos aleatórios, 0 perda de caractere, 0 estouro; retanguloDoQr resistiu a envenenamento por ' Do'). Achou T1 🔴 (renderProntuarioPdf com CÓPIA da versão antiga do write, no PDF que a ICP assina e a CFM guarda 20 anos), T2 🔴 (o CRM saindo do papel acima de ~60 chars — e o /UF deste sprint encurtou a folga), T3/T4/T5 🟡 e T6/T7 🔵. Corrigiu o próprio B430 pela segunda vez: 12 canais, não 4."
         }
       ],
       "medicoes_da_implementacao": {
@@ -1290,6 +1347,13 @@
         "achado_design_1": "DONO ESCOLHEU (26/08/2026): a situação da assinatura sobe de selo+parágrafo para bloco Alert do design system (§2.9) — ícone, veredito no tamanho que hoje é do h1, frase de ação em cor de ênfase, e o h1 encolhe. Razão: é a única tela do produto em que alguém decide aceitar ou recusar um remédio, e hoje o veredito tem um terço do peso de um título decorativo.",
         "achado_design_2": "DONO ESCOLHEU (26/08/2026): documento emitido e não assinado digitalmente PODE ser aceito, e a copy passa a explicar por quê — ele pode ter sido assinado à mão no papel, o que é válido. A Zyma confirma emissão e autoria; o que falta é a assinatura DIGITAL, e a conferência da manuscrita se faz no papel. O estado ⚪ CONTINUA `neutral` (não vira `warning`).",
         "commit": "DONO ESCOLHEU (26/08/2026): commitar em `dev` antes da onda 2 de gates, sem empurrar para o origin — o gate de design apontou que não há sha para o veredito ancorar, e foi exatamente isso que o evaluator cobrou na 1ª ida do sprint 2."
+      },
+      "consertos_da_rodada_3": {
+        "quando": "2026-08-26",
+        "a_licao": "☠️ CONSERTEI A INSTÂNCIA TRÊS VEZES E A CLASSE NENHUMA. F1 = o corpo invadindo o QR; consertei o corpo. G1/R1 = o mesmo corpo estourando no eixo X; consertei o corpo de novo. Aí DOIS gates mediram que o mesmo defeito seguia vivo em tudo que desenha texto sem passar por ali — a linha do médico, o cabeçalho de continuação, o clinicName e o `write` inteiro do prontuário, que era uma CÓPIA da versão antiga. ✅ Agora existe `quebrarParaLargura` em `pdf-medical.ts`: UMA função decide como texto vira linhas, e ela sanea junto. O T4 se consertou sozinho por consequência — que é o teste de que o conserto foi de classe.",
+        "travas": "A regra específica virou geral: 'nenhum glifo passa da borda do papel, em altura nenhuma', medindo com a fonte que o próprio stream declara (o T6 mostrou que medir bold com métrica regular abria janela cega de 66–67 chars). O retângulo do QR é LIDO compondo a cadeia de matrizes `cm`. Casos novos alimentam doctorName, patientName, clinicName e o prontuário — o T6 mostrou que a regra era geral mas o espaço de entrada não era. E a trava do F3 que o gate especificou.",
+        "b430": "Padrão do protocolo no `scrubText` (não no `stripQuery`) + varredura de `event.transaction`, que NUNCA existiu — descoberto por execução, com os outros 11 campos já redigidos. Teste enumera os 12 canais de propósito, porque travar só o `scrubText` deixaria livre quem o chama.",
+        "verificacao": "apps/web 1074 · @repo/core 949 · lint 7/7 · check-types verde. Sabotagens refeitas: T1, T2, T3, F3 e as duas do B430 (padrão removido → 3 casos reprovam; varredura do transaction removida → 1 reprova)."
       }
     },
     {

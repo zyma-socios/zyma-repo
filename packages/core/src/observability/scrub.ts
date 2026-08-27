@@ -148,6 +148,33 @@ export const SAFE_CONTEXT_KEYS = new Set([
  * primeiro, senão um padrão largo come o começo de outro.
  */
 const PATTERNS: { re: RegExp; label: string }[] = [
+  /*
+   * ☠️ O PROTOCOLO DE VERIFICAÇÃO DE DOCUMENTO — B430, e ele nasce AQUI e não no
+   * `stripQuery` por uma razão medida.
+   *
+   * O gate `verificar-seguranca:full` mediu, corrigindo o próprio número duas
+   * vezes (2 → 4 → 12): o protocolo saía inteiro por **12 canais** do Sentry.
+   * Só quatro deles (`request.url`, `referer`, `url.full`, `http.target`) passam
+   * pelo `stripQuery`; os outros oito — `transaction`, `span.description`,
+   * `next.route`, `exception.value`, dois `breadcrumbs`, `message` e `tags` —
+   * passam DIRETO por `scrubText`. Uma regra escrita só no `stripQuery` deixaria
+   * oito portas abertas.
+   *
+   * 🔴 Por que isso é grave o bastante para o dono ter mandado bloquear o
+   * go-live: a rota `/verificar/{protocolo}` é PÚBLICA e ANÔNIMA, e a única
+   * defesa dela é a POSSE do protocolo — o próprio `withVerificationProtocol`
+   * diz "é a entropia ou nada", porque rate limit em memória não vale em
+   * serverless. Quem abre a URL vazada vê tipo do documento, iniciais do
+   * paciente, médico com CRM/UF e data, sobre pessoa identificável.
+   *
+   * ⚠️ A MESMA porta existe no `/p/{token}` e este padrão NÃO a fecha — aquele
+   * token tem outra forma. Fica registrado; o conserto é irmão, não o mesmo.
+   *
+   * A forma casada é a do `generateVerificationProtocol`: 26 caracteres do
+   * alfabeto Crockford (base32 sem I, L, O, U). O `(?![A-Z0-9])` no fim evita
+   * cortar ao meio um hash maior que passe por perto.
+   */
+  { re: /\b[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}(?![0-9A-Z])/g, label: "[protocolo]" },
   // URL de conexão com credencial (postgres://user:senha@host/db). Vaza
   // inteira em erro de rede do Prisma.
   { re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@[^\s]+/gi, label: "[url-com-credencial]" },

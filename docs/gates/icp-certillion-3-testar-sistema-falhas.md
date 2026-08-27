@@ -1250,3 +1250,619 @@ que o conserto do F2 replicou o defeito que o próprio sprint acabou de descobri
 - **Não semeei o banco.** Nenhum achado desta rodada precisou, então o roteiro de
   semeadura com verificação não foi exercido e nada meu ficou lá.
 - **G5 não é veredito jurídico.** Medi a forma da afirmação, não a norma.
+
+---
+---
+
+# 3ª rodada — reteste
+
+> Rodado em 26/08/2026 · branch `dev` · **ancorado no commit `6ce1d11`**, árvore
+> **limpa no início e no fim** (`git status --porcelain` vazio nas duas pontas).
+>
+> Objeto do reteste: o que mudou desde o `5a82e51` — a quebra dentro da palavra
+> em `write()`, o saneamento de entrada (`prepararTextoParaPdf`), a redação nova
+> do `error.tsx` e as travas reescritas (faixa `[55,90]` removida, retângulo do
+> QR lido do content stream).
+
+## Bracket de integridade (fechado)
+
+Dez arquivos conferidos por `git hash-object` contra o `6ce1d11` **depois** de
+todas as medições:
+
+```
+PRISTINO  apps/web/lib/pdf.ts
+PRISTINO  apps/web/lib/pdf-medical.ts
+PRISTINO  apps/web/lib/actions/documents.ts
+PRISTINO  apps/web/app/(public)/error.tsx
+PRISTINO  apps/web/app/(public)/verificar/[protocolo]/page.tsx
+PRISTINO  packages/contracts/src/signature.ts
+PRISTINO  apps/web/test/verificacao-protocolo-e-pdf.test.ts
+PRISTINO  apps/web/components/scribe/documents-panel.tsx
+PRISTINO  packages/contracts/src/auth.ts
+PRISTINO  packages/contracts/src/patient.ts
+```
+
+🟢 **F9 NÃO se repetiu nesta rodada**: nenhum arquivo estranho apareceu, nenhum
+outro gate escreveu na árvore. Minhas seis sondas
+(`apps/web/test/zzz-gate3-r3-sonda-*.test.ts`) foram apagadas por um controle que
+**exige o conteúdo** (`grep` do cabeçalho de sonda antes do `rm`); as seis
+confirmaram "conteúdo conferido" e `ls | grep zzz` devolve **0**.
+
+🙋 **Dev server**: NÃO subi nenhum. A porta 3000 já servia
+(`preview_list` → `serverId d778822a…`, `sessionId local_5b2a3f3d…`, de pé desde
+23:58 UTC). Só **GET**. ⛔ **Não semeei o banco** — nenhum achado desta rodada
+precisou de linha nova; nada meu ficou lá.
+
+## Resumo da 3ª rodada
+
+| # | cenário | veredito |
+|---|---|---|
+| **G1** | corpo corre para fora do papel no eixo x | 🟢 **FECHADO** — 18 gatilhos, 0 estouro vindo do `body` |
+| **G2** | caractere fora do CP1252 derruba a emissão | 🟡 **METADE** — 12.295 code points varridos, 0 buraco no `body`… |
+| **G4** | a tela de erro afirma o que não sabe | 🟡 **METADE** — certa para `/verificar`, errada para `/p/[token]` |
+| **G3** | a faixa `[55,90]` morta | 🟢 **removida** — mas a regra que a substituiu tem 5 buracos (H3) |
+| **H1** | **4 campos NÃO passam pelo saneador; a mensagem CRUA da lib em inglês continua chegando ao médico** | 🔴 |
+| **H2** | **dois `drawText` sem quebra passam da borda do papel** (cabeçalho de continuação · assinatura) | 🟡 |
+| **H3** | **a trava nova é geral na REGRA e específica no INSUMO** — e mede negrito com métrica regular | 🟡 |
+| **H4** | a tela de erro manda o leitor de `/p/` conferir um papel que ele não tem | 🟡 |
+| **F3** | a suíte não distingue 128 bits de 40 | 🟡 **ABERTO** — 7/7 verdes, reconfirmado |
+| G5 | linha CFM 2.381/2024 na emissão | ⚪ **FECHADO por decisão do dono (26/08)** |
+| G6 | URL do rodapé × "Página N de M" | 🔵 remedido: 40pt de folga em produção |
+| — | retângulo do QR lido do content stream, 1 a 7 páginas | 🟢 `[475,28..539,28 · 28..92]`, lado 64,00 em todas |
+| — | suíte do sprint (4 arquivos) · suíte de banco ×6 | 🟢 55/55 e 252/252 |
+| — | 404 genérico · `no-cache` · `/p/` vivo | 🟢 reconferido servindo |
+
+---
+
+## 🟢 G1 — FECHADO. Os quatro gatilhos meus, mais catorze
+
+Tudo abaixo é **lido do content stream do PDF gerado** (`Tf` para o corpo, `Tm`
+para a posição, hex decodificado em WinAnsi), nunca recalculado do fonte.
+
+⚠️ **Viés declarado da minha medição**: para cada linha eu tomei
+`max(widthOfTextAtSize regular, negrito)`. Isso **superestima** a largura das
+linhas regulares — erra para o lado de acusar estouro que não existe, nunca para
+o lado de esconder um que existe. Nenhum dos 16 casos abaixo estourou mesmo com
+essa margem contra eles.
+
+```
+coluna do corpo = 483,28pt
+palavra EXATAMENTE da coluna = 52×"M" = 476,476pt  ·  53×"M" = 485,639pt (não cabe)
+```
+
+| gatilho | pgs | maior x final | papel |
+|---|---|---|---|
+| **R2-1** NBSP na posologia (o meu) | 1 | 517,3 | 595,28 |
+| **R2-2** `"A".repeat(4000)` (o meu) | 2 | 532,9 | 595,28 |
+| **R2-3** URL longa colada (o meu) | 1 | 537,7 | 595,28 |
+| **R2-4** palavra única larga (o meu) | 1 | 537,6 | 595,28 |
+| **novo** palavra EXATA da coluna (52 M) | 1 | 532,5 | 595,28 |
+| **novo** palavra coluna+1 (53 M) | 1 | 532,5 | 595,28 |
+| **novo** 30 × palavra exata | 1 | 532,5 | 595,28 |
+| **novo** token de 900 chars caindo no fim da página | 2 | 535,2 | 595,28 |
+| **novo** 4.000 chars sem espaço em blocos de 66 | 2 | 533,2 | 595,28 |
+| **novo** 4.000 chars com NBSP no meio | 2 | 532,9 | 595,28 |
+| **novo** só quebras de linha (300 `\n`) | 1 | 455,8 | 595,28 |
+| **novo** tabulações coladas do Word | 1 | 455,8 | 595,28 |
+| **novo** `\r` isolado (Mac clássico) | 1 | 455,8 | 595,28 |
+| **novo** clínica de 200 chars sem espaço | 1 | 532,5 | 595,28 |
+| **novo** paciente de 200 chars, 1 página | 1 | 534,1 | 595,28 |
+| **novo** base padrão | 1 | 455,8 | 595,28 |
+
+**Zero** glifo abaixo de `y=0`, **zero** acima de `y=841,89`, **zero** à esquerda
+de `x=0`, em todos. A palavra exata da coluna e a de coluna+1 dão o **mesmo**
+`532,5` — o laço de corte para no caractere certo e não desperdiça linha.
+
+⚠️ **O piso de 180 continua caro e agora dá para pôr número**: `"A".repeat(4000)`
+vira **2 páginas** e 76 desenhos. É a troca declarada, e ela está honesta.
+
+---
+
+## 🔴 H1 — quatro campos NÃO passam pelo saneador, e a mensagem crua da biblioteca continua chegando ao médico
+
+**Primeiro a boa notícia, e ela é grande.** Varri **12.295 code points**
+(`U+0000`–`U+2FFF` mais sete de fora da faixa) por `prepararTextoParaPdf`, e para
+cada um que passou eu **desenhei de verdade** num PDF para ver se a fonte aceita:
+
+```
+varridos = 12.295
+aceitos  =    256   → TODOS desenháveis pela Helvetica real
+recusados= 12.039   → TODOS com TextoNaoImprimivelError (erro NOSSO, em português)
+BURACOS  =      0
+```
+
+⚠️ **A cobertura de caractere do `body` está completa** — inclusive a faixa
+`0xA0–0xFF` inteira, que o código assume imprimível e eu conferi glifo a glifo, e
+os 27 code points do `IMPRIMIVEL_ALTO`. Não sobrou classe nenhuma no corpo.
+
+**Agora o problema, e é a classe que a 2ª rodada mediu e o conserto não cobriu.**
+`renderDocumentPdf` chama `prepararTextoParaPdf` em exatamente três lugares — o
+`body` (linha 191), `Paciente: …` (180) e o cabeçalho de continuação (95). Os
+outros campos vão **crus** para o `drawText`:
+
+| campo | onde | saneado? |
+|---|---|---|
+| `body` | `pdf.ts:191` | ✅ |
+| `patientName` | `pdf.ts:180` e `:95` | ✅ |
+| **`clinicName`** | `pdf.ts:170` (`write` direto) | 🔴 **não** |
+| **`doctorName`** | `pdf.ts:206` (`drawText` direto) | 🔴 **não** |
+| **`doctorCrm`** | `pdf.ts:203-206` | 🔴 **não** |
+| **`doctorCrmUf`** | `pdf.ts:203-206` | 🔴 **não** |
+
+Medido, emitindo de verdade:
+
+```
+🟡 body cirílico          → erro NOSSO   : O texto contém um caractere que não pode ser impresso… "Д" (U+0414)
+🟡 patientName cirílico   → erro NOSSO
+🟡 patientName ideograma  → erro NOSSO   : … "李" (U+674E)
+🔴 clinicName com ≥       → erro CRU DA LIB: WinAnsi cannot encode "≥" (0x2265)
+🔴 clinicName cirílico    → erro CRU DA LIB: WinAnsi cannot encode "К" (0x041a)
+🔴 clinicName emoji       → erro CRU DA LIB: WinAnsi cannot encode "💊" (0x1f48a)
+🔴 doctorName cirílico    → erro CRU DA LIB: WinAnsi cannot encode "Д" (0x0414)
+🔴 doctorName ideograma   → erro CRU DA LIB: WinAnsi cannot encode "李" (0x674e)
+🔴 doctorName com ≥       → erro CRU DA LIB: WinAnsi cannot encode "≥" (0x2265)
+🔴 doctorName emoji       → erro CRU DA LIB: WinAnsi cannot encode "😀" (0x1f600)
+🔴 doctorCrm com ideograma→ erro CRU DA LIB
+🔴 doctorCrmUf cirílico   → erro CRU DA LIB
+```
+
+E o caminho até a tela é o **mesmo** que a 2ª rodada descreveu, intacto:
+`documents.ts` fecha com `catch (e) { … error: e.message }` e
+`documents-panel.tsx:93` faz `toast.error(res.error)`. ⛔ **A segunda metade da
+recomendação da 2ª rodada — "parar de vazar `e.message` para o toast" — não foi
+feita.** Qualquer exceção de qualquer camada (Prisma, storage, rede) continua
+virando texto de interface.
+
+### Por que é 🔴 e não 🟡
+
+- **É o defeito que o G2 nomeou**, na mesma função, com os mesmos campos que eu
+  medi e listei na 2ª rodada (*"clinicName com ≥ → LANÇOU"*, *"doctorName com
+  cirílico → LANÇOU"*). O conserto cobriu dois campos dos seis.
+- **A falha é total e permanente para quem cai nela.** Um médico cujo `user.name`
+  registrado tem um caractere fora do CP1252 **nunca emite documento nenhum** —
+  não é uma receita, é a feature inteira, para sempre, até alguém trocar o nome
+  dele no banco.
+- **A mensagem é um beco.** Ele lê `WinAnsi cannot encode "Д" (0x0414)`, em
+  inglês, sobre um caractere que **não está em nada que ele digitou**. Não há
+  como agir.
+- **A declaração da pendência é mais estreita do que a realidade.** O docblock de
+  `prepararTextoParaPdf` diz: *"⛔ NÃO resolve nome de paciente em alfabeto
+  não-latino"*. Verdade — mas também não resolve nome de **médico**, nome de
+  **clínica**, `crm` e `crmUf`, e nesses quatro a degradação é **pior** (mensagem
+  da biblioteca em vez da nossa). Quem ler a pendência acredita que só o nome do
+  paciente ficou de fora.
+
+⚠️ **Onde eu concedo**: a alcançabilidade é menor que a do CRLF, que era
+universal. Nome de médico ou clínica com emoji é plausível; com alfabeto
+não-latino é raro no Brasil. Se o dono quiser rebaixar para 🟡 por probabilidade,
+o argumento é legítimo — **o que não é legítimo é a pendência declarada continuar
+dizendo que só o nome do paciente está fora.**
+
+### 🟡 H1b — a nossa mensagem é legível, e a instrução dela é inexequível no caso declarado
+
+O prompt pediu para eu conferir se a mensagem chega legível ao médico. **Chega**:
+português, nomeia o caractere e dá o code point. Mas ela **não diz de qual campo
+o caractere veio**, e a instrução é *"Remova-o ou substitua por um equivalente e
+emita novamente"*.
+
+Para o caso que o sprint declarou **aceito e não resolvido** — nome de paciente
+em alfabeto não-latino — o médico lê "O texto contém…" , olha o texto que
+escreveu, não acha `李` nenhum, e a única saída real (renomear o paciente no
+cadastro) não é sugerida em lugar nenhum. **A frase é legível; o conserto que ela
+manda fazer é impossível.**
+
+E dois detalhes menores, medidos:
+
+```
+U+200B (espaço de largura zero, vem colado de página web) → BLOQUEIA a emissão
+   mensagem: … não pode ser impresso no documento: "​" (U+200B)     ← aspas vazias
+U+0000, U+0007, U+001B, U+2060, U+061C → idem, caractere invisível entre as aspas
+U+00AD (hífen opcional) → PASSA e é desenhado como hífen VISÍVEL no papel
+```
+
+O `U+200B` é achado de verdade: invisível na tela do médico, colado por qualquer
+`copiar` de página web, e a mensagem mostra aspas vazias. 🔵 sozinho, mas some se
+o campo for nomeado.
+
+---
+
+## 🟡 H2 — dois textos são desenhados SEM quebra nenhuma e passam da borda do papel
+
+**É o G1 por um terceiro caminho.** A quebra dentro da palavra entrou em
+`write()`. Mas `renderDocumentPdf` tem **três** `drawText` que não passam por
+`write()`, e dois deles recebem texto de tamanho livre:
+
+### (a) o cabeçalho de continuação — `pdf.ts:93-98`
+
+```ts
+page.drawText(
+  prepararTextoParaPdf(`${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`),
+  { x: margin, y, size: 9, font, color: muted },
+);
+```
+
+Saneado, sim; **quebrado, não**. Medido com nome brasileiro real, crescendo parte
+a parte, num documento de 4 páginas:
+
+```
+ 12 partes · nome de 101 chars · fim = 593,1   (papel 595,28)
+🔴 13 partes · nome de 109 chars · fim = 624,1  → 28,8pt fora, corta em "…valcanti Wanderley"
+🔴 14 partes · nome de 118 chars · fim = 662,7  → 67,4pt fora
+🔴     nome de 190 chars        · fim = 976,9  → em CADA página de continuação (3 no doc medido)
+```
+
+Zod permite **200** (`packages/contracts/src/patient.ts:46`).
+
+☠️ **A ironia é exata**: o comentário logo acima do `drawText` diz *"Página solta
+precisa se identificar: tipo, paciente e que é continuação."* — e é justamente a
+identificação do paciente que some do papel, no único lugar onde ela existe para
+uma folha avulsa.
+
+### (b) a linha da assinatura — `pdf.ts:206-212`
+
+```ts
+page.drawText(`${input.doctorName}${registro}`, { x: margin + width / 4, y: sigY - 14, size: 10, font: bold, … });
+```
+
+Nem saneado nem quebrado. `x = 176,82`, HelveticaBold 10pt:
+
+```
+  8 partes · nome de 66 chars · fim real = 591,6   (cabe, por 3,7pt)
+🔴 9 partes · nome de 74 chars · fim real = 629,6  → 34,3pt fora
+```
+
+E o limite do produto para esse campo é **120** caracteres
+(`UpdateMyNameSchema`, `packages/contracts/src/user.ts:36`) — **46 caracteres
+depois do ponto em que o papel quebra**. No cadastro (`SignupSchema`,
+`auth.ts:22`) não há máximo nenhum.
+
+**Por que 🟡 e não 🔴**: nada de conteúdo **clínico** se perde — o corpo, a
+posologia e os itens estão todos no papel, e o protocolo aparece em toda folha.
+O que se perde é identificação, e os limiares (109 e 74 caracteres) são altos.
+Mas é **permanente** (D56 + invariante 6) e é o mesmo tipo de tinta fora da folha
+que o sprint acabou de fechar no `write()`.
+
+⛔ **Não consertei** — é reporte. **Dono**: `fullstack-developer`. ⚠️ A correção
+não é encurtar a fonte: é fazer os dois textos passarem pelo mesmo caminho de
+quebra que o `body` já tem (ou truncar com reticências, que para identificação é
+aceitável e para receita não seria).
+
+---
+
+## 🟡 H3 — a trava nova é geral na REGRA e específica no INSUMO
+
+O prompt perguntou se a regra *"nenhum glifo passa da borda do papel, em altura
+nenhuma"* é geral de verdade. **A regra é boa. A prova dela é que ela pega
+coisa que eu não esperava** — conferi que uma base longa em `NEXT_PUBLIC_APP_URL`
+(60 chars de domínio) põe a URL do rodapé a `x=514,1`, dentro da coluna do QR, e
+o predicado `invadeQr` acusaria. Isso é mérito.
+
+O buraco não está na regra: está em **onde ela roda e com o que**.
+
+**(a) 2 casos de 29 aplicam a regra, e os dois usam a MESMA fixture.**
+
+```
+ocorrências de 595.28 no arquivo de teste : 3
+casos it() que aplicam a regra de borda   : 2 de 29
+```
+
+`entradaValida()` **fixa** `clinicName`, `doctorName` e `patientName` em valores
+curtos, e os dois casos só variam o `body`. Ou seja: a regra guarda **um eixo de
+entrada**. Provei rodando a regra do projeto, verbatim, contra o **mesmo corpo**
+da fixture, mudando só o nome:
+
+```
+🟢 passa      · fixture do projeto (nomes curtos)         · glifos=140 · falhas=0
+🔴 REPROVARIA · MESMO corpo + paciente de 190 chars       · glifos=142 · falhas=3
+```
+
+☠️ **E a suíte está VERDE no `6ce1d11` com o H2 vivo** — 55/55. A trava não é
+falsa; ela simplesmente nunca é apresentada à entrada que quebra.
+
+**(b) o aferidor mede tudo com Helvetica REGULAR, inclusive a linha em NEGRITO.**
+
+`const helvetica = await aferidor.embedFont(StandardFonts.Helvetica)` é a única
+fonte embutida, e a linha da assinatura é HelveticaBold 10pt. Subestimação
+medida: **5,2%**. Faixa cega, medida por render:
+
+```
+nome de médico de 58 chars:
+  fim REAL (bold)          = 602,6   → 🔴 passa do papel (595,28)
+  fim que a trava lê (reg.) = 572,7   → 🟢 a trava NÃO acusa
+```
+
+É a mesma família do erro que a própria suíte já documenta duas vezes ("errado
+sobre o texto que media"), aplicada agora à **fonte** em vez do tamanho.
+
+**(c) o caso do G1 (linha 670) não tem guarda de laço vazio nem borda esquerda.**
+
+```
+guarda "posicoes.length > 0" ? NÃO — laço sobre array vazio passa verde
+confere x >= 0 (borda esquerda)? NÃO   (o caso do F1 confere; este não)
+```
+
+O caso do F1 tem `expect(posicoes.length).toBeGreaterThan(50)`. O do G1 não tem
+nada — se o extrator um dia parar de casar (uma versão do `pdf-lib` que mude o
+formato do operador, por exemplo), os quatro gatilhos passam **sem executar
+asserção nenhuma**. É a armadilha do `AGENTS.md` sobre asserção que não roda, a
+mesma que matou a faixa `[55,90]`, plantada ao lado do conserto dela.
+
+**(d) "em altura nenhuma" é meia verdade: só a borda de BAIXO é asseverada.**
+
+```
+borda superior (y + size <= 841.89) asseverada? NÃO
+```
+
+⚠️ **Declaro honestamente que isto NÃO é defeito vivo**: `y` começa em 785,89 e
+só decresce, então nada alcança o topo hoje. É a **afirmação** que é mais larga
+que a asserção, e é a afirmação que a próxima sessão vai ler.
+
+**(e) 🔵 `retanguloDoQr` pega a PRIMEIRA imagem do arquivo.**
+`ops.indexOf(" Do")`. Medi de 1 a 7 páginas e há sempre exatamente **uma**
+ocorrência, com as 4 matrizes compostas certas:
+
+```
+1 pg · 2 pgs · 4 pgs · 7 pgs → " Do"=1 · matrizes=4 · QR=[475,28..539,28 · 28,00..92,00] · lado 64,00
+```
+
+A composição da cadeia `cm` está **correta e robusta à paginação** — é a melhor
+peça de instrumentação deste sprint. O 🔵 é latente: no dia em que entrar um
+logotipo em PNG na primeira página, `indexOf` devolve o retângulo dele e o QR
+deixa de ser guardado, em silêncio.
+
+---
+
+## 🟡 H4 — a tela de erro cobre DUAS rotas e afirma, para a segunda, um papel que o leitor não tem
+
+**A redação nova passa na régua do G4 para a rota que a motivou.** Contra
+`/verificar/[protocolo]`, ela não afirma que o documento existe como válido, não
+promete que a falha é temporária e não diz nada sobre assinatura. O `digest`
+substitui o `error.message`. Isso está certo, e a lição virou docblock.
+
+Só que o arquivo cobre o **grupo inteiro**, e o docblock diz isso na primeira
+linha: *"Estado de ERRO das rotas públicas — `(public)/p/[token]` e
+`(public)/verificar/[protocolo]`"*. Confirmei o inventário: não há `error.tsx`
+mais fundo em nenhuma das duas.
+
+E `/p/[token]` é outra coisa. O `page.tsx` dela declara:
+
+> *"Página do paciente: NUNCA indexar (link privado com PHI atrás de 2º fator)."*
+
+Quem cai ali é o **paciente**, que abriu um link recebido por mensagem. Ele não
+tem papel na mão, não tem código de verificação e o que ele ia ver pode não ser
+um documento (o escopo do compartilhamento vai até prontuário). A tela diz a ele:
+
+> *"Não conseguimos consultar **este documento** agora."*
+> *"…a conferência pode ser feita diretamente com a clínica que emitiu o
+> documento — o nome dela e **o código de verificação estão impressos no
+> papel**."*
+
+**É a mesma classe do B432 e do G4**: afirmar um fato que a tela não pode saber —
+só que a afirmação migrou da *validade do documento* para a *situação do leitor*.
+Para metade dos leitores desta tela, ela manda procurar um papel que não existe.
+
+🔵 **E não há trava nenhuma**: conferi que **nenhum teste do repositório importa
+`app/(public)/error.tsx`**. O arquivo que nasceu de um achado 🔴 e foi reescrito
+por outro achado 🔴 não tem um caso sequer. A próxima edição de copy é livre.
+
+⛔ **Não consertei.** **Dono**: `fullstack-developer`. A saída barata é a tela
+falar do que ela sabe (*"não foi possível carregar esta página"*) e deixar a
+instrução específica de papel para a rota que tem papel — ou um `error.tsx`
+próprio em `verificar/`.
+
+---
+
+## 🟡 F3 — CONTINUA ABERTO, e desta vez com resposta à pergunta "existe trava possível?"
+
+Reconfirmado. `randomBytes(5)` + `sha256`, 1.000 amostras, contra os **sete**
+casos do `AC-3.1.4`:
+
+```
+1. distintos                     ✅
+2. comprimento fixo 26           ✅
+3. nenhum é sucessor/prefixo     ✅
+4. distribuição por posição      ✅  (mínimo 32 de 32 nas 25 posições · 26ª = 8)
+5. trava ESTRUTURAL              ✅  ← com os comentários tirados, como o projeto faz (test:339)
+6. aridade zero                  ✅
+7. alfabeto sem I/L/O/U          ✅
+⇒ 7 de 7 VERDES · entropia real 40 bits (1,1e12) · declarada 128 (3,4e38)
+```
+
+☠️ A distribuição fica **perfeita** — 32 de 32 em todas as 25 posições — sobre um
+gerador de 1,1×10¹² de espaço, porque hash é exatamente a máquina de fazer 40
+bits parecerem uniformes. E o caso 5 passa porque a substituição **usa mesmo**
+`randomBytes` de `node:crypto`, só que cinco bytes.
+
+E medi mais uma coisa que fecha o assunto da localização da trava:
+
+```
+BYTES_DE_ENTROPIA é exportado de pdf-medical.ts? NÃO
+```
+
+Ou seja: **hoje não dá nem para assertar a constante de fora do módulo.**
+
+### A resposta: existe trava possível, e não é revisão de código
+
+O prompt perguntou. Minha resposta é **sim**, e o próprio projeto já tem o molde:
+o caso 5 lê `lib/pdf-medical.ts`, tira os comentários e afere o **fonte**. A
+entropia não é observável na saída — isso é verdade e nenhuma prova estatística
+vai resolver — mas a **origem** é, e é exatamente onde a decisão mora. Três
+asserções no mesmo estilo do caso 5 matam a substituição que eu construí:
+
+1. o fonte contém `BYTES_DE_ENTROPIA = 16` (ou o valor é lido e `× 8 >= 128`);
+2. o argumento de `randomBytes(` é `BYTES_DE_ENTROPIA`, não um literal — senão
+   trocar `randomBytes(BYTES_DE_ENTROPIA)` por `randomBytes(5)` passa com a
+   constante intacta;
+3. **não existe `createHash` no caminho entre o CSPRNG e o codificador.** Esta é
+   a que mata a minha substituição: esticar 5 bytes em 16 exige hash, e este
+   módulo não tem razão legítima nenhuma para hashear.
+
+Nenhuma delas prova "128 bits" no sentido matemático, e eu não vou dizer que
+provam. O que elas fazem é o que a pergunta do `AGENTS.md` cobra: **hoje, apagar
+a decisão (`16` → `5`) não reprova nenhum caso; com essas três, reprova.**
+Revisão de código continua sendo a segunda linha — mas *"nada mede bits"* não
+precisa continuar verdade.
+
+**Dono**: `fullstack-developer`.
+
+---
+
+## ⚪ G5 — fechado por decisão do dono, e o vizinho dele segue aberto
+
+A linha *"Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº
+2.381/2024."* (`pdf.ts:214`) **fica**, pela decisão de 26/08: ela afirma
+**emissão**, não assinatura, e emissão é fato consumado no instante em que é
+escrita. Concordo com a leitura e retiro o achado.
+
+⚠️ **O do prontuário é outro caso e continua aberto**, como o prompt registra.
+Nota de localização: ele **não está mais na linha 441** — está em
+`apps/web/lib/pdf.ts:486`, dentro de `renderProntuarioPdf`:
+
+```
+"Registro eletrônico Zyma · Resolução CFM nº 1.821/2007 · página N de M"
+```
+
+Inalterado neste commit. ⛔ Continuo sem opinar sobre a norma — isso é leitura
+jurídica. O que meço é a forma, e ela é a mesma: incondicional, na geração,
+permanente. **Dono**: dono do produto.
+
+---
+
+## O que reconferi, e continua de pé
+
+```
+suíte do sprint (4 arquivos)   : 55/55 verdes
+  verificacao-protocolo-e-pdf  : 29
+  verificacao-rota-publica     : 16
+  verificacao-pdf-imutavel     :  5
+  verificacao-emissao          :  5
+suíte de banco RUN_DB_TESTS=1  : 27 arquivos, 252/252 · SEIS rodadas seguidas
+```
+
+⚠️ **A leitura de 244+8 pulados NÃO se reproduziu.** Rodei **seis** vezes
+seguidas contra o `6ce1d11` e as seis deram `27 passed (27)` / `252 passed
+(252)`. Somando com as três rodadas anteriores do dono, são **nove** execuções
+sem reprodução. ⛔ Isso **não** encerra o assunto — o `AGENTS.md` já registra que
+suíte que alterna de contagem não é flake até prova, e a direção do dano aqui é a
+pior possível: 8 casos pulados em silêncio é um gate verde sobre o que ninguém
+executou (é a forma do B424). Registro como **não reproduzido em 9**, não como
+resolvido.
+
+Servindo, sem cookie, só GET:
+
+```
+/verificar/GATE3R3AAAAAAAAAAAAAAAAAAA  → 404   Cache-Control: no-cache, must-revalidate
+/verificar/<minúsculo>                 → 404   (F4 segue aberto: case-sensitive)
+/verificar/%20%20%20                   → 404   no-cache
+/verificar/AAAA%00BBBB1111222233334D   → 404   no-cache
+/p/inexistente123                      → 200   (a outra rota pública segue viva)
+```
+
+**G6 remedido**, com a URL agora lida do rodapé real:
+
+```
+http://localhost:3000               → URL termina em x=283,5   (rótulo "Página N de M" em 376)
+https://dashboard.zymaclinic.com.br → x=336,0   → folga 40,0pt
+preview da Vercel (67 chars)        → x=437,2   → 🔴 sobrepõe o rótulo
+domínio de 60 chars                 → x=514,1   → entra na coluna do QR (475,28)
+```
+
+Segue 🔵: em produção há folga e PDF de preview não circula. O que mudou é que
+**a trava nova pegaria** o caso do domínio de 60 chars, pelo predicado `invadeQr`.
+
+**Continuam abertos e inalterados**: F4 (protocolo case-sensitive), F5 (`NUL` no
+helper), F6 (transação antes de validar a forma — **B431**), F7 (escrita anônima
+em silêncio), F8 (3 rotas internas no payload RSC).
+
+## ⚠️ Duas retratações, porque gate que esconde o próprio erro não é gate
+
+**1. Reportei dois "buracos" do saneador que eram sonda minha.** A varredura
+acusou `U+000A` e `U+000D` como "passam pelo saneador e a fonte recusa". Falso: a
+minha sonda mandava a string direto ao `drawText`, e o produto **não faz isso** —
+`write()` faz `str.split("\n")` antes de desenhar, então `\n` nunca chega à
+fonte. Era asserção sobre o objeto errado, de novo, e teria virado um 🔴 contra
+código correto. Corrigido antes de entrar no relatório: **BURACOS = 0**.
+
+**2. Meus primeiros limiares de nome estavam inflados.** Medi o estouro do
+cabeçalho de continuação repetindo o caractere `"n"` e cheguei a **87
+caracteres**. Está errado como medida de produto: nome real tem espaços (0,278em)
+e minúsculas estreitas, e a média por caractere despenca. Refeito com nome
+brasileiro real crescendo parte a parte, o limiar verdadeiro é **109**. Os
+números que estão na seção H2 são os segundos. ⚠️ A lição é a mesma do
+`widthOfTextAtSize` que a suíte já documenta: **caractere sintético não mede
+texto humano.**
+
+---
+
+## Veredito da 3ª rodada
+
+# 🔴 REPROVA
+
+**Contra o commit `6ce1d11`, árvore limpa nas duas pontas, com os dez alvos
+conferidos `PRISTINO` depois de todas as medições.**
+
+Os dois consertos maiores estão **certos e bem medidos**. O **G1 fechou de
+verdade**: pus contra ele os meus quatro gatilhos e mais catorze, incluindo a
+palavra exatamente da largura da coluna, a que quebra no limite da página e o
+token de 900 caracteres caindo na virada da folha — nada do `body` sai do papel,
+em nenhum dos 16 casos, em 1 ou 2 páginas. O **saneamento do texto é completo no
+eixo que ele cobre**: 12.295 code points varridos, 256 aceitos e todos
+desenháveis, 12.039 recusados com erro nosso — zero buracos de caractere. E a
+instrumentação nova (retângulo do QR composto da cadeia `cm`) é sólida de 1 a 7
+páginas e é a melhor peça deste sprint.
+
+O bloqueio é que **o conserto do G2 parou na metade da superfície**, e que o
+padrão que produziu o G1 se repete em dois lugares que o `write()` não alcança:
+
+1. **H1 🔴** — `clinicName`, `doctorName`, `doctorCrm` e `doctorCrmUf` continuam
+   crus. Um médico cujo nome registrado tenha um caractere fora do CP1252 não
+   emite documento nenhum, para sempre, e lê `WinAnsi cannot encode "Д"
+   (0x0414)` sobre um caractere que não está em nada que ele digitou. A pendência
+   declarada no docblock cita só o nome do paciente e é mais estreita que o
+   defeito. E `e.message` continua indo cru para o `toast`.
+2. **H2 🟡** — o cabeçalho de continuação e a linha da assinatura são desenhados
+   sem quebra nenhuma e passam da borda do papel a partir de 109 e 74 caracteres
+   de nome, com os limites do produto em 200 e 120.
+3. **H3 🟡** — e a trava nova fica **verde** sobre o H2, porque a regra dela é
+   geral mas roda em 2 de 29 casos, os dois com a mesma fixture de nomes curtos.
+   Somando: mede negrito com métrica regular (5,2% de faixa cega), não guarda o
+   laço vazio, não confere a borda esquerda no caso do G1 e não confere a borda
+   de cima em nenhum.
+4. **H4 🟡** — a tela de erro pública, correta para `/verificar`, manda o
+   paciente que abriu `/p/[token]` conferir um código impresso num papel que ele
+   não tem. É o G4 outra vez, migrado da validade do documento para a situação do
+   leitor — e o arquivo não tem um único teste.
+5. **F3 🟡** — continua aberto e reconfirmado: 7 de 7 casos verdes sobre 40 bits.
+
+**Para reabrir o gate**, na ordem:
+
+1. **H1**: sanear os quatro campos que faltam (ou sanear no ponto único de
+   entrada do gerador) e nomear o CAMPO na mensagem; corrigir a pendência
+   declarada, que hoje cita só o nome do paciente; e parar de devolver
+   `e.message` ao `toast`.
+2. **H2**: fazer o cabeçalho de continuação e a linha da assinatura passarem pelo
+   mesmo caminho de quebra do corpo.
+3. **H3**: a regra de borda precisa de **entrada variável**, não de mais casos —
+   um caso parametrizado que varra nome de paciente, nome de médico e nome de
+   clínica nos limites do Zod (200 / 120 / 200) fecha o H2 e o que vier depois.
+   Junto: embutir `HelveticaBold` no aferidor, guardar o laço vazio, e ou
+   asseverar a borda de cima ou parar de escrever "em altura nenhuma".
+4. **H4**: a tela falar do que sabe, ou um `error.tsx` próprio para `verificar/`.
+   E um teste — qualquer um.
+5. **F3**: as três asserções estruturais em `pdf-medical.ts` descritas acima.
+
+⚠️ **O que esta rodada NÃO cobriu**, e ninguém deve ler como coberto:
+
+- **O QR continua sem ser rasterizado nem escaneado.** Provei geometria: nada de
+  tinta entra no retângulo dele em nenhum dos 18 gatilhos. Que um leitor real
+  funcione segue sendo o `AC-3.2.3:manual`, e mantenho o alerta das duas rodadas
+  anteriores — **escaneie um documento de várias páginas**, não o curto.
+- **Não encenei queda de banco.** O H4 é achado de texto e de inventário de
+  rotas, provado por leitura do JSX e do `page.tsx` de `/p/`. Fechar por execução
+  exige apontar a env do banco para uma porta morta.
+- **Não semeei o banco e não escrevi nada nele.** Nenhum achado precisou.
+- **Não medi o `/p/[token]` servindo além do status 200.** Confirmei que a rota
+  vive; não exercitei o 2º fator nem o conteúdo dela.
+- **A alcançabilidade do H1 é argumento, não medição.** Medi que os quatro campos
+  quebram e com qual mensagem; quantos médicos têm nome fora do CP1252 é dado que
+  o gate não tem.

@@ -1,15 +1,14 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-358 linhas no total · **40 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 316 fechadas.
+363 linhas no total · **39 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 322 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
 
-## 🟡 (9)
+## 🟡 (8)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
-| B430 | 2026-08-26 | 🔒 | observabilidade (Sentry) · `/verificar/[protocolo]` **e** `/p/[token]` | SPEC-ICP-CERTILLION sprint 3 (achado S1 do gate `verificar-seguranca:full`) | **aberto** — ⚠️ o gate pediu decisão do dono sobre se isto bloqueia o go-live da rota: pela régua dele é 🟡 (precisa de um erro acontecer, e o destino é operador contratado); pela leitura estrita de LGPD sobre dado de saúde, vira 🔴 |
 | B426 | 2026-08-26 | 🐛 | perfil · PDF · rota pública de verificação | SPEC-ICP-CERTILLION sprint 3 (achado do gate `conserta-design-ruim`, 2ª rodada) | **aberto** — decisão do dono sobre a convenção |
 | B425 | 2026-08-25 | 🐛 | CI/gate · os testes de banco de `packages/db` **não rodam no CI** — e o sprint 2 da `SPEC-ICP-CERTILLION` acabou de pôr a trava do seu pior bug lá dentro | achado no reteste do gate `testar-sistema:features` do sprint 2 (achado C2), ao conferir onde a trava do 🔴 B1 vivia | **aberto** — ⚠️ o gate aceitou não bloquear o sprint POR CAUSA deste registro: sem o ID, o buraco desaparecia junto com a sessão |
 | B424 | 2026-08-24 | 🐛 | convenção/gate · a tag `@spec:AC-x.y.z` **não tem namespace de SPEC**, e duas SPECs já colidem | achado no gate `testar-sistema` do sprint 1 da `SPEC-ICP-CERTILLION`, ao cruzar criteria contra tags de teste | **aberto** — ⚠️ a mitigação reduz o dano mas **não fecha**: ela depende de quem roda o gate ler o `meta.convencao_de_tag` antes de confiar no número |

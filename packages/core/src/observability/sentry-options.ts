@@ -59,6 +59,19 @@ export function scrubSentryEvent<T extends object>(input: T): T {
     event.message = scrubText(event.message);
   }
 
+  /*
+   * ☠️ `transaction` NUNCA FOI VARRIDO — achado do gate `verificar-seguranca:full`
+   * (B430), confirmado por execução: com todos os outros 11 campos redigidos,
+   * este saía inteiro. Ele guarda a ROTA, e a rota `/verificar/{protocolo}` tem
+   * o segredo dentro do caminho — ao contrário de `/pacientes?q=Maria`, para
+   * quem o `stripQuery` foi desenhado.
+   */
+  if (typeof (event as { transaction?: unknown }).transaction === "string") {
+    (event as { transaction: string }).transaction = scrubText(
+      (event as { transaction: string }).transaction,
+    );
+  }
+
   for (const value of event.exception?.values ?? []) {
     if (typeof value.value === "string") value.value = scrubText(value.value);
   }
