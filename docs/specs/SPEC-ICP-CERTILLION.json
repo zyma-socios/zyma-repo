@@ -240,6 +240,44 @@
       "razao_do_bloqueio": "A rota é PÚBLICA e ANÔNIMA e a única defesa dela é a POSSE do protocolo — o próprio `withVerificationProtocol` diz 'é a entropia ou nada', porque rate limit em memória não vale em serverless. Quem abre a URL vazada vê tipo do documento, iniciais do paciente, médico com CRM/UF e data, sobre pessoa identificável (LGPD art. 5º, I). O gate recomendou 🔴 e o dono decidiu bloquear.",
       "consequencia": "⚠️ NÃO cobre o token do `/p/{token}`, que tem outra forma — a mesma porta existe lá e o conserto é irmão, não o mesmo. Fica registrado num caso de teste que documenta a fronteira.",
       "dono": "Zyma (26/08/2026)"
+    },
+    {
+      "id": "D71",
+      "titulo": "Nenhum bloco do pé da folha escolhe a própria ordenada — cada um nasce acima do topo MEDIDO do de baixo",
+      "decisao": "Nos TRÊS geradores de PDF (`renderDocumentPdf`, `renderProntuarioPdf`, `renderReceiptPdf`) o pé da folha vira uma PILHA ancorada de baixo para cima: `topoDaTinta`, `ancorarAcimaDe`, `medirAssinatura` e `topoDoRodapeIcp` decidem onde cada bloco começa, e o piso do corpo passa a ser o topo da pilha inteira — não um número escolhido à mão.",
+      "razao": "🔴 B439, achado em 27/08/2026 pela trava do n03 escrita na reabertura do sprint, **não** por gate. Medido no content stream do HEAD `0a36ca3`, sem mutação nenhuma: a identificação legal do prescritor (`\"… , CRM 123456/SP\"`, 10pt bold, y=106) era impressa POR CIMA do aviso da CFM 2.381/2024 (8pt, y=104) — **198,2 × 3,7pt de tinta sobre tinta** com corpo de 32 linhas e nome de 70 caracteres. A causa era estrutural: três blocos crescendo sem relação entre si — `sigY` DESCE conforme o corpo cresce, a autoria cresce PARA BAIXO 12pt por linha sem piso, e o aviso da CFM estava pregado numa ordenada FIXA. O piso `Math.max(Math.min(y,160),132)` só valia com corpo de exatamente 32 linhas, e por 5,1pt; quem de fato protegia o rodapé ICP era o `LIMITE_DO_CORPO = 180`.",
+      "consequencia": "⚠️ As DUAS saídas foram tomadas, não uma: piso na autoria sozinho não salva se o bloco ICP crescer para dentro do aviso (a mutação n03), e ancorar o aviso sozinho não salva se a autoria crescer para dentro dele (o achado real). ✅ Prova de que o conserto foi de CLASSE, medida por mutação do `TEXTO_ICP`: o aviso e a autoria SEGUIRAM o crescimento dele sem uma linha editada (aviso 104,0 → 105,4; autoria 106,0 → 117,1), e `renderDocumentPdf` sequer lê essa constante. Varredura de conserto: corpo 1..40 linhas × nome 14..300 chars → **20 colisões no HEAD, 0 depois**. ☠️ É a QUARTA vez neste sprint que texto invade o pé da folha (F1, B434, T1-T4, B439) e a primeira em que a régua pergunta *a tinta caiu em cima de outra tinta?* em vez de *a tinta caiu dentro da folha?*.",
+      "trava": "`apps/web/test/pdf-geometria-do-papel.test.ts:358` — nenhum par de trechos desenhados tem retângulos que se cruzam, nos três geradores, com auto-teste da própria régua em `:463`. ⚠️ A trava nasceu no commit `2625e7c` e achou o defeito VIVO na primeira execução, que é o teste de que ela mede a propriedade e não o conserto.",
+      "dono": "Zyma (27/08/2026)"
+    },
+    {
+      "id": "D72",
+      "titulo": "O erro que atravessa para o processador terceiro é REDUZIDO na fronteira, não saneado no call-site",
+      "decisao": "`safeErrorForTransport` deixa atravessar SÓ a classe do erro, o `code` (filtrado pela FORMA), os quadros `at …` do stack e a frase escrita pelo call-site. A mensagem do erro original nunca atravessa, e a cadeia de `cause` vira texto de classes.",
+      "razao": "🔴 B441/V2, achado do `verificar-seguranca:full` na 4ª rodada — e o canal foi ABERTO pelo commit `0a36ca3` desta mesma sessão. O `captureIssue` que passou a reportar falha de emissão entregava o objeto de erro CRU ao Sentry; o `title` do documento é `<rótulo> de <patient.name>`, o Prisma ecoa o bloco `data` inteiro na mensagem, e o `scrubText` **não tem padrão para nome de pessoa** — está declarado em `packages/core/src/observability/scrub.ts:92`. Medido no envelope real do SDK: `title: \"Receita de Maria Aparecida da Conceicao Goncalves\"` sobreviveu ao scrub enquanto o protocolo, ao lado, saiu redigido. ☠️ E o comentário do próprio commit AFIRMAVA que dado clínico não passava — metade verdade (o protocolo), metade falsa (o dado clínico). É a estrutura exata do B432: quem revisasse depois leria a frase e não olharia.",
+      "consequencia": "✅ Prova de que foi CLASSE: não havia UM irmão, havia DEZOITO — todos os `captureIssue` de `apps/web` (webhook do Stripe, `worker/import`, `plan-change`, `support-service`, `billing`, `email`, `entitlements`, `assistant`) mais o espelho do `apps/admin`. Call-site não tocado que passou a funcionar sozinho: `assistant-sentry-scrub.test.ts`. ⚠️ Alcance honesto: o eco foi MEDIDO para `PrismaClientValidationError` (descompasso client↔schema — a janela de deploy, e este sprint TEM migration aplicada em dev e não em produção); as outras famílias foram raciocinadas, não medidas. 🙋 **Fica com o dono e ainda não é decisão**: o nome do paciente continua atravessando para o LOG DO SERVIDOR (stdout). A fronteira foi traçada tratando stdout como infraestrutura NOSSA e o Sentry como processador TERCEIRO; fechar também o log tira a mensagem do terceiro de todo `logger.error` do monorepo, o que é decisão de escopo, não de implementação.",
+      "trava": "Cada trava foi VISTA REPROVANDO antes do conserto. Inclui o fechamento do V1: a trava do D70 aferia `toBeTypeOf(\"function\")`, que a IDENTIDADE satisfaz — trocar `beforeSendTransaction`/`beforeSendSpan` por identidade deixava 949+1116+1313 casos verdes e reabria o B430 no canal que o gate fotografou (o envelope que carregava o protocolo é TRANSAÇÃO, não erro).",
+      "dono": "Zyma (27/08/2026)"
+    },
+    {
+      "id": "D73",
+      "titulo": "A trava afirma sobre o DOMÍNIO da propriedade, não sobre um ponto dele",
+      "decisao": "Trava do sprint 3 que provava a propriedade certa sobre UMA amostra passa a varrer o domínio que a SPEC cobra: 16 posições × 256 valores nas sementes do CSPRNG (mais 1.000 de contador e 256 de xorshift), a régua de não-sobreposição nos TRÊS geradores, `CASOS` virando o produto `kind × corpo × nome` = 51 casos, e a asserção sobre a tela de erro deixando de comparar strings de fixture.",
+      "razao": "🟡 B442, achados Q32/Q03/Q35/Q23/Q24 e M39 do `testar-sistema:discriminacao` na 3ª rodada. ⚠️ É a SEGUNDA METADE da regra do B437/B438: aquela pega a trava que mede a FORMA do conserto; esta pega a trava que mede a propriedade CERTA sobre uma amostra. **Q32 é o pior**: a trava da entropia dublava `randomBytes` por uma semente fixa (`00 11 22 … ff`) que tem uma regularidade que ninguém notou — `s[i+8] === s[i] ^ 0x88` para todo `i` —, então a mutação que corta a entropia pela metade é IDENTIDADE sobre ela: **64 bits com 2.088 casos verdes**, com distribuição por posição perfeita e 1.000 protocolos ainda distintos. **Q03**: a régua de sobreposição cobria 1 de 3 geradores — o prontuário revertido dava 259,0 × 5,0pt cobrindo o hash sha-256 de integridade com 1.133 casos verdes, no gerador que a CFM 1.821/2007 manda guardar 20 anos. **Q35**: o espaço de entrada era uma CRUZ e não uma grade, então a B439 inteira revivia em `ATESTADO` com 117 casos verdes.",
+      "consequencia": "✅ A primeira metade da regra (propriedade, não forma do conserto) foi seguida à risca nesta leva e FUNCIONOU: 14 de 14 sobreviventes convertidos. O que caiu foi o domínio — por isso as duas são um PAR e não uma duplicata. ⚠️ Efeito colateral aceito e documentado: na trava da entropia, 255 de 256 sementes são infiéis à mutação e a única fiel é a antiga, mantida na lista **documentada como ponto fixo da mutação** em vez de removida.",
+      "trava": "Cada trava vista REPROVANDO a mutação exata. A M39 (`set_config` false) foi finalmente escrita com `pg_backend_pid()` de âncora, para o pooler do Neon não dar verde falso — ela sobrevivera POR INSPEÇÃO em duas rodadas. ⚠️ A trava da M39 exige conexão NÃO-pooled, e foi esse empurrão para a `DIRECT_URL` que expôs a B443 (`deleteMany({})` sem `where` num `afterAll`, sob papel com `BYPASSRLS`).",
+      "dono": "Zyma (27/08/2026)"
+    },
+    {
+      "id": "D74",
+      "titulo": "O PDF órfão de uma emissão que não aconteceu é APAGADO do bucket — e a aprovação para destruir dado foi PEDIDA e DADA",
+      "decisao": "`oPdfNaoFicaSemALinha` (`apps/web/lib/actions/documents.ts:256-283`) passa a ser dona do par `putObject` + gravação da linha: quando a transação falha, o objeto que já subiu é apagado com `deleteObject`. A limpeza roda em `try` PRÓPRIO e o `throw` é do erro de entrada — falha da limpeza não mascara a falha original.",
+      "razao": "🟡 Achado R2 do gate `testar-sistema:falhas`, 4ª rodada. O `putObject` acontece ANTES da transação (precisa: a `pdfKey` vai na linha), então quando a transação falhava o PDF ficava no bucket **com nome completo do paciente, posologia e CRM dentro**, e nenhuma linha o referenciava. Medido pelo gate: `putObject: 1 · deleteObject: 0 · linha criada: 0`, e 2 órfãos na varredura antes / 0 depois. É PHI que inventário nenhum alcança — a rotina de exclusão que um produto de saúde vai ter varre a tabela `Document`, e este objeto não está nela. ⚠️ O `deleteObject` já existia e era usado em cinco lugares do app, menos aqui.",
+      "por_que_precisou_do_dono": "☠️ É a ÚNICA coisa deste lote que DESTRÓI dado, num produto de saúde. A **aprovação foi pedida ao dono e dada por ele em 27/08/2026** — não foi presumida pelo agente. O registro é explícito porque 'o agente apagou porque achou que podia' e 'o dono autorizou' são fatos diferentes, e daqui a seis meses só este arquivo vai existir para dizer qual foi.",
+      "o_que_sustenta": "A **invariante 4** do `AGENTS.md` (*'prontuário e documento nunca são apagados — retenção de 20 anos, CFM 1.821/2007'*) fala de DOCUMENTO, e ali não existe documento: a linha não chegou a nascer, então não há registro clínico a preservar — há um arquivo que nenhuma linha referencia. O argumento está escrito no docblock de `oPdfNaoFicaSemALinha`, junto da medição.",
+      "a_alternativa_recusada": "Deixar o objeto órfão no bucket e registrar o vazamento de armazenamento como dívida. Foi oferecida ao dono e ele NÃO a escolheu.",
+      "trava": "A trava de mascaramento ganhou âncora anti-vácuo — sem ela, ela passava verde contra um produto que não limpa nada.",
+      "dono": "o dono, por aprovação explícita (27/08/2026)"
     }
   ],
   "stack": [
@@ -1080,7 +1118,7 @@
       },
       "entregavel": "Uma receita emitida traz QR que um farmacêutico, sem conta, consegue escanear e conferir.",
       "progress": "in_progress",
-      "progress_nota": "🔴 Devolvido de `review` pelo evaluator em 27/08/2026 — ver `evaluator_relatorio`. NÃO é reprovação dos acceptance criteria: os 14 automatizáveis passaram com evidência de execução e os 4 `:manual` seguem com o dono. O bloqueio é UM gate: `testar-sistema:discriminacao` r2 teve CINCO faixas 🔴 e a rodada 4 fechou QUATRO — a Faixa 4 (n03, sobreposição de texto) não tem trava nenhuma na suíte. Falta escrever essa trava e reexecutar a discriminação e a `verificar-seguranca:full` (o B430/D70 foi consertado depois da 3ª rodada e não voltou ao gate).",
+      "progress_nota": "🔴 Devolvido de `review` pelo evaluator em 27/08/2026 — ver `evaluator_relatorio`. NÃO é reprovação dos acceptance criteria: os 14 automatizáveis passaram com evidência de execução e os `:manual` seguem com o dono. O bloqueio era UM gate: `testar-sistema:discriminacao` r2 teve CINCO faixas 🔴 e a rodada 4 fechou QUATRO — a Faixa 4 (n03, sobreposição de texto) não tinha trava nenhuma na suíte. ⚠️ ATUALIZADO em 27/08 pelo `sincronizar-docs`, DEPOIS da reabertura: **as duas exigências da devolução foram cumpridas** — a trava do n03 foi escrita (commit `2625e7c`, e ela achou defeito VIVO na primeira execução: B439) e os gates voltaram (`verificar-seguranca:full` r4, `testar-sistema:discriminacao` r3, `testar-sistema:falhas` r4). ⛔ **Mas os três voltaram 🔴 com achados NOVOS** (B441/D72, B442/D73, B444), todos consertados nos commits seguintes e **nenhum remedido por gate** — que é a mesma situação que gerou esta devolução. Quem arbitra continua sendo o `evaluator`; o `progress` NÃO foi tocado por esta conciliação.",
       "features": [
         {
           "id": "3.1",
@@ -1316,6 +1354,24 @@
         },
         {
           "gate": "testar-sistema:falhas",
+          "rodada": 2,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU — 3 achados 🔴 novos (G1, G2, G4)",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-falhas.md (seção 2ª rodada)",
+          "registrada_em": "⚠️ REGISTRADA COM ATRASO, no `sincronizar-docs` de 27/08/2026. A rodada aconteceu em 26/08 e o relatório sempre esteve no arquivo — o que faltava era a linha AQUI, e ledger com buraco faz quem lê supor que a rodada não houve.",
+          "resumo": "Ancorada em `5a82e51`. F1 e F2 🟢 FECHADOS (0 glifos no QR de 1 a 200 linhas, 1 a 6 páginas), F3 🟡 continua aberto. 🔴 G1: corpo sem espaço U+0020 sai inteiro da página (1 linha de 26.884pt numa página de 595pt). 🔴 G2: caractere fora do CP1252 derruba a emissão com erro cru da lib na tela do médico (CRLF, `≥`, `→`, `β`, `SpO₂`, emoji). 🔴 G4: a tela de erro pública AFIRMA validade que não pode saber — a classe do B432, dentro do arquivo criado para fechar o F2. G3 🟡, G5/G6 🔵."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 2,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU — muda de 🟢 para 🔴",
+          "evidencia": "docs/gates/icp-certillion-3-verificar-seguranca-full.md (seção 2ª rodada)",
+          "registrada_em": "⚠️ REGISTRADA COM ATRASO, no `sincronizar-docs` de 27/08/2026 — mesmo caso da linha acima.",
+          "resumo": "Reteste sobre `5a82e51`. O gate muda de 🟢 para 🔴, e não por nada que ele tivesse medido na 1ª rodada: 🔴 R1 — token contíguo mais largo que a linha é desenhado PARA FORA do papel, a metade HORIZONTAL do F1, que a trava do F1 não olha. É a primeira das quatro vezes em que este sprint consertou a instância e deixou a classe viva (ver `consertos_da_rodada_3` e a D71)."
+        },
+        {
+          "gate": "testar-sistema:falhas",
           "rodada": 3,
           "quando": "2026-08-26",
           "resultado": "🔴 REPROVOU",
@@ -1337,6 +1393,30 @@
           "resultado": "🔴 REPROVOU — 58 mutações, 32 mortas, 55,2%",
           "evidencia": "docs/gates/icp-certillion-3-testar-sistema-discriminacao.md (seção 2ª rodada)",
           "resumo": "⚠️ 55,2% NÃO se compara com os 64,3% da 1ª rodada: a amostra foi enviesada de propósito para onde dói. O número comparável é a UNIÃO — 95 mutações distintas, 68 mortas, **71,6%**. Spot-check de regressão: 5 de 5 mortas da 1ª continuam mortas. O buraco ESTRUTURAL fechou (os seis da emissão morreram juntos; os dois do proxy; M02/M03/M56; e o caso do `nullif` deixou de ser decorativo — o gate MEDIU em vez de aceitar a linha de fixture). O que sobrou é outra família, e é sobre as travas: **travas que medem a FORMA do conserto em vez da PROPRIEDADE**. Ele atacou as três que eu reescrevi como se fossem produto e DUAS caíram. ✅ Ele também se recusou deliberadamente a reexecutar a M39 (que vazou para o pooler do Neon na 1ª rodada) e, em troca, mediu a trava que a mataria de forma read-only — corrigindo de passagem a própria proposta anterior: o guc fora da transação vale `''`, não `NULL`, então `toBeNull()` daria vermelho falso."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 4,
+          "quando": "2026-08-27",
+          "resultado": "🔴 REPROVOU — 1 achado 🔴 novo, 3 🟡 novos, 4 🔵 novos",
+          "evidencia": "docs/gates/icp-certillion-3-verificar-seguranca-full.md (seção 4ª rodada, colada pelo orquestrador — o harness do agente proíbe gravar .md)",
+          "resumo": "Medido contra `2625e7c`, árvore limpa nas duas pontas. ✅ O conserto do B430/D70 RESISTE, provado SERVINDO com controle positivo e negativo. 🔴 Mas o commit `0a36ca3` desta mesma sessão abriu um canal NOVO: V2, o `captureIssue` de `documents.ts` manda o erro CRU ao Sentry e um erro do Prisma ecoa `title = \"Receita de <NOME COMPLETO DO PACIENTE>\"` — medido no envelope real do SDK. Mais V1 🟡 (a trava do próprio D70 aprova a reabertura dele: `toBeTypeOf(\"function\")` é satisfeito pela IDENTIDADE), V3 🟡 (o ramo `DomainError` engolia o alarme), V4 🟡 (a fixture do `/p/{token}` não tem a forma do token real) e V5-V8 🔵. T1/T2 remedidos e FECHADOS pelo gate, não aceitos do relatório do evaluator. → B441/D72."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 3,
+          "quando": "2026-08-27",
+          "resultado": "🔴 REPROVOU — 35 mutações, 26 mortas, 74,3% (83,9% descontando 4 equivalentes MEDIDAS)",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-discriminacao.md (seção 3ª rodada)",
+          "resumo": "Medido contra `f19417c`, árvore limpa. ✅ **A Faixa 4 (n03), que era o que bloqueava o sprint, FECHOU**: a trava existe, mede a propriedade, matou as quatro mutações da família e — o que vale mais — REPROVOU o HEAD sem mutação nenhuma, produzindo a B439. ✅ População A: os 14 sobreviventes da 2ª rodada refeitos contra as travas novas, **14 de 14 mortos** — a regra 'a trava prova a PROPRIEDADE, nunca a forma do conserto' foi seguida à risca e funcionou. 🔴 O vermelho é outro e é mais fino: quatro travas novas medem um PONTO onde a SPEC cobra o DOMÍNIO — uma semente, um gerador, um `kind`, uma mensagem de fixture. → B442/D73, e o achado colateral B443."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 4,
+          "quando": "2026-08-27",
+          "resultado": "🔴 REPROVOU — 2 achados 🔴 novos (R1, R2), 2 🟡 (R3, R4)",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-falhas.md (seção 4ª rodada, colada pelo orquestrador)",
+          "resumo": "Medido contra `5f9fc1e`, árvore limpa nas duas pontas, com bracket de integridade por `git hash-object` em 11 arquivos. ✅ Tudo que as rodadas 1 a 3 bloquearam está FECHADO (H1, H1b, H2, H4, F3) e os quatro ataques ao caminho de erro reescrito voltaram limpos. 🔴 O bloqueio é uma janela que ninguém tinha olhado: **a emissão NÃO era atômica** — a transação comitava e só DEPOIS vinham `getDownloadUrl` e `revalidatePath`, dentro do mesmo `try`, então o `catch` afirmava falha sobre uma escrita que já tinha acontecido (linha criada, auditLog comitado, protocolo já respondendo na rota pública, e o toast dizendo 'tente de novo'). É a classe do B432 outra vez, com a afirmação falsa no toast, no log e no alarme em vez de no papel. 🔴 R2: o PDF subia antes da linha e ficava órfão no bucket com PHI dentro (→ D74). 🟡 R3: a régua de borda passava verde sobre medição VAZIA (extrator cego: 38 de 39 casos passavam). 🟡 R4: a SEGUNDA porta para o Sentry — o `onRequestError` leva a exceção não capturada crua."
         }
       ],
       "medicoes_da_implementacao": {
@@ -1375,10 +1455,11 @@
         "verificacao": "apps/web 1081 · @repo/core 949 · lint 7/7 · check-types verde. As cinco mutações 🔴 do gate refeitas contra as travas novas — todas morrem."
       },
       "o_que_o_evaluator_precisa_saber": {
-        "estado_dos_gates": "⚠️ TRÊS gates têm 🔴 como ÚLTIMO veredito registrado — `testar-sistema:falhas` (3ª rodada), `verificar-seguranca:full` (3ª rodada) e `testar-sistema:discriminacao` (2ª rodada). Os achados deles foram TODOS consertados depois, com trava e sabotagem refeita, mas **nenhum gate remediu**. ⛔ Isto NÃO é um `done` disfarçado: o sprint está em `review` justamente para o evaluator arbitrar se aceita a evidência de conserto ou exige a 4ª rodada. A regra do sprint 2 foi que gate vale contra o HEAD.",
-        "criteria_manuais": "🙋 QUATRO seguem abertos e dependem do dono: AC-3.2.3 (QR em celular real — ⚠️ o roteiro MUDOU: o QR agora fica só na ÚLTIMA página, então o teste precisa de receita de 2–3 páginas impressa, e o gate de mutação notou que nada afere legibilidade, então `scale: 1` sobrevive), AC-3.3.2 (janela anônima), AC-3.2.6 e AC-3.3.6 (375px + acessibilidade).",
+        "estado_dos_gates": "⚠️ ATUALIZADO em 27/08/2026 pelo `sincronizar-docs`, depois da REABERTURA — a redação anterior descrevia as rodadas 2/3 e teria induzido o evaluator a arbitrar sobre um estado que não é mais o HEAD. **Estado real**: TRÊS gates têm 🔴 como último veredito registrado, agora nas rodadas mais novas — `verificar-seguranca:full` (**4ª**, achados V1–V8), `testar-sistema:discriminacao` (**3ª**, achados Q32/Q03/Q35/Q23/Q24/M39) e `testar-sistema:falhas` (**4ª**, achados R1–R4). Os outros três (`features`, `conserta-design-ruim`, `acessibilidade`) fecharam 🟢 na 2ª rodada e não voltaram. ☠️ **O padrão é o que importa e é o mesmo da devolução anterior**: cada gate que voltou achou coisa NOVA, tudo foi consertado, e **nenhum gate remediu os últimos consertos** — o commit `747014e` (B444) não passou por gate nenhum. ⛔ Isto NÃO é um `done` disfarçado. A regra do sprint 2 continua valendo: gate vale contra o HEAD.",
+        "criteria_manuais": "🙋 ATUALIZADO em 27/08/2026. **DOIS seguem abertos de verdade**: AC-3.2.6 e AC-3.3.6 (375px + acessibilidade). **DOIS foram DISPENSADOS pelo dono em 27/08, sem execução** — AC-3.2.3 e AC-3.3.2 (ver `dispensas_do_dono` e `docs/CHECKLIST-LANCAMENTO.md` A6.1). ☠️ **Dispensa é risco aceito, não teste que passou** — não a leia como prova. ⚠️ E a premissa da dispensa estava errada: nenhum dos dois depende de certificado ICP, os dois são fecháveis em minutos. Quando o AC-3.2.3 for executado, o roteiro MUDOU: o QR fica só na ÚLTIMA página, então exige receita de **2–3 páginas impressa** — e o gate de mutação notou que **nada na suíte afere legibilidade**, `scale: 1` sobrevive, então este teste humano é a única prova de que o QR lê.",
         "criterion_escrito_depois": "⚠️ O `AC-3.1.6` foi ACRESCENTADO em 26/08, depois da implementação, por achado convergente de dois gates. A regra 3 do AGENTS.md manda tratá-lo como prova mais fraca: ele descreve a lacuna que os gates acharam, não um requisito previsto na origem.",
-        "bugs_abertos_do_sprint": "B426 (o `crm` prefixado duas vezes — e a coluna `crmUf` deste sprint é redundante com ele), B427, B428, B429, B431. Fechados: B430, B432, B433–B437."
+        "bugs_abertos_do_sprint": "⚠️ ATUALIZADO em 27/08/2026. **Abertos**: B426 (o `crm` prefixado duas vezes — e a coluna `crmUf` deste sprint é redundante com ele), B427, B428, B429, B431. **Fechados**: B430, B432, B433–B437 e os SEIS da reabertura — **B439** (identificação do prescritor por cima do aviso da CFM, achada pela trava nova e não por gate) · **B440** (as sete travas prescritas e não escritas) · **B441/D72** (nome do paciente ao Sentry) · **B442/D73** (travas provando o ponto, não o domínio) · **B443** (`deleteMany({})` sem `where`) · **B444** (a emissão não era atômica; R1–R4 da 4ª rodada de `falhas`).",
+        "pedem_D_e_nao_tem": "🙋 Três coisas seguem com o dono e NÃO viraram decisão: **B431** (rate limit da rota anônima) · **B425** (os testes de `packages/db` fora do CI — e `pnpm --filter @repo/db test` sai verde com 170 skipped, a trava da policy entre eles) · o **nome do paciente no log do servidor (stdout)**, que a D72 deliberadamente não fechou porque fechá-lo tira a mensagem do terceiro de todo `logger.error` do monorepo. ⛔ E os **65 call-sites sem `try/catch`** (30% das escritas Prisma de `lib/actions/`) são PRÉ-EXISTENTES e escopo de sprint próprio — não foram tocados de propósito."
       },
       "evaluator_relatorio": {
         "quando": "2026-08-27",
@@ -1405,6 +1486,43 @@
         "a_premissa_do_dono_estava_errada_e_isso_esta_registrado": "O dono dispensou dizendo não ter certificado para assinar e ver o QR. ⚠️ NENHUM DOS DOIS depende de certificado. O QR é impresso na EMISSÃO — todo documento nasce `NAO_ASSINADO` com o QR já na página. E o AC-3.3.2 é abrir janela anônima numa rota pública, cujo equivalente automatizado (AC-3.3.1) já passa por `curl` medido SERVINDO. Quem exige certificado é a seção A6 do CHECKLIST-LANCAMENTO (D60), outro bloqueio, já rastreado. Os dois são fecháveis em minutos e sem terceiro — está anotado no checklist para ele ver ao acordar.",
         "onde_mais_esta_registrado": "docs/CHECKLIST-LANCAMENTO.md, seção A6 (subseção dos primeiros testes do sprint 3)",
         "seguem_abertos_de_verdade": "AC-3.2.6 e AC-3.3.6 (375px + acessibilidade) — não dispensados."
+      },
+      "onde_a_suite_deste_sprint_MORA": {
+        "registrado_em": "2026-08-27, pelo `sincronizar-docs`",
+        "por_que_isto_existe": "🔴 **A suíte-alvo do sprint deixou de ser `apps/web`.** As travas migraram para `@repo/core` (scrub/observabilidade) e `@repo/contracts` (`situacaoDaVerificacao`, movida para ONDE A DECISÃO É TOMADA pela B440/M21), e a trava da policy que faz a rota anônima existir mora em `@repo/db`. Medir só o `web` reporta SOBREVIVENTE FALSO — já aconteceu com um gate deste sprint.",
+        "os_quatro_comandos": [
+          "pnpm --filter web test → 1152 passed | 64 skipped (109 arquivos)",
+          "pnpm --filter @repo/core test → 958 passed (72 arquivos)",
+          "pnpm --filter @repo/contracts test → 611 passed (28 arquivos)",
+          "pnpm --filter @repo/db test → 83 passed | 170 skipped (7 de 27 arquivos)"
+        ],
+        "medido_em": "2026-08-27, no HEAD `747014e` da branch `fix/icp-s3-n03-e-residuo`, os quatro executados por esta sessão — não copiados de relatório.",
+        "a_armadilha_do_db": "⚠️ Os **170 skipped** do `@repo/db` não são ruído: `verificacao-publica.rls.test.ts` inteiro está sob `describe.skipIf(!process.env.RUN_DB_TESTS)`. O comando padrão sai VERDE com exit 0 sem executar a trava da policy. Para rodá-la: `RUN_DB_TESTS=1 pnpm --filter @repo/db test` (10/10 passa, medido pelo evaluator). É a B425, e ela segue aberta.",
+        "e_o_lint_nao_e_o_turbo": "⚠️ `pnpm lint` da raiz roda QUATRO travas ANTES do turbo (`check-disabled-code`, `check-fuso`, `check-provider-error-body`, `check-spec-tags`) e curto-circuita — '7/7 verde' do turbo pode conviver com gate vermelho. Medir pela raiz."
+      },
+      "candidatos_a_criterion": {
+        "registrado_em": "2026-08-27, pelo `sincronizar-docs`",
+        "o_que_isto_e_e_o_que_NAO_e": "⛔ Isto é uma PROPOSTA, não criterion. Nenhum destes tem `AC-*` numerado, e não deve ganhar um aqui: quem numera criterion é a `criar-specs`, e criterion nascido fora dela não entra na contagem nem nos gates. Fica registrado porque a lacuna foi MEDIDA neste sprint e some da memória se não for escrita.",
+        "candidatos": [
+          {
+            "features": "3.1 e 3.2",
+            "lacuna": "Não existe caso alternativo para **'a linha foi gravada e o retorno falhou'** — a janela do R1 (`testar-sistema:falhas`, 4ª rodada). Os `casos_alternativos` da 3.1 cobrem policy larga, GUC ausente, rota sem policy e documento antigo; nenhum cobre a emissão parcialmente concluída.",
+            "por_que_importa": "Foi por essa janela que a emissão afirmava falha sobre escrita já comitada: linha criada, `auditLog` comitado, protocolo já respondendo na rota pública, e o médico lendo 'não foi possível gerar o documento agora'. Sem `router.refresh()`, ele clicava de novo — 3 linhas, 3 protocolos, três receitas válidas e conferíveis sobre o MESMO ato clínico, e não existe caminho de exclusão de `Document` no produto.",
+            "estado_hoje": "⚠️ Consertado no commit `747014e` e travado por 14 casos de teste que **não têm rastro na SPEC** — a trava conta as chamadas de borda e sabota cada uma POR ÍNDICE, então passo novo ganha caso novo sem ninguém editar lista. Código com trava e sem criterion é exatamente o que a regra 3 do `AGENTS.md` manda não deixar acontecer em silêncio."
+          },
+          {
+            "criterion_existente": "AC-3.2.1",
+            "texto_de_hoje": "Os 3 tipos de documento saem com rodapé, protocolo e QR",
+            "lacuna": "Não diz **'os três geradores'** (`renderDocumentPdf`, `renderProntuarioPdf`, `renderReceiptPdf`) nem **'o produto `kind × corpo × nome`'**. 'Os 3 tipos de documento' são os `kind` (RECEITA, ATESTADO, PEDIDO_EXAME) — outra coisa.",
+            "por_que_importa": "🔴 Medido duas vezes no mesmo sprint. Q03: a régua de não-sobreposição cobria 1 de 3 GERADORES, e reverter as ordenadas do prontuário dava 259,0 × 5,0pt cobrindo o hash sha-256 de integridade com 1.133 casos verdes. Q35: o espaço de entrada era uma CRUZ e não uma grade — o par corpo-denso × nome-comprido só existia em RECEITA, e a B439 inteira revivia em ATESTADO com 117 casos verdes. Enquanto o criterion não nomear o domínio, a próxima trava volta a cobrir a amostra."
+          },
+          {
+            "criterion_existente": "AC-3.1.4",
+            "texto_de_hoje": "1.000 protocolos gerados são únicos, e nenhum é prefixo ou sucessor de outro",
+            "lacuna": "Não diz **'toda posição de byte'**. Ele cobra unicidade sobre uma amostra; a propriedade que importa é injetividade sobre os 16 bytes do CSPRNG.",
+            "por_que_importa": "🔴 É o Q32, o pior achado da 3ª rodada de discriminação: a trava dublava `randomBytes` por uma semente fixa cuja regularidade (`s[i+8] === s[i] ^ 0x88`) tornava a mutação que corta a entropia pela metade uma IDENTIDADE — 64 bits com 2.088 casos verdes, distribuição por posição perfeita e 1.000 protocolos ainda distintos, porque 2^64 é muito. O protocolo É a credencial de uma rota anônima sem rate limit, e o estrago é permanente (PDF de origem, invariante 6, sem backfill pela D56). A trava já varre 16 posições × 256 valores (D73); o criterion ainda não cobra isso."
+          }
+        ]
       }
     },
     {

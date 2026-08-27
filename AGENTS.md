@@ -96,65 +96,75 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 26/08/2026 ao fim do **sprint 3 da `SPEC-ICP-CERTILLION`**.
-> A narrativa fica nas `decisoes` da SPEC (D65–D70), em `gates_executados` e nos
-> **seis** relatórios de `docs/gates/icp-certillion-3-*` — que somam ~8.000
-> linhas e registram até **três rodadas** por gate.
+> Substituído em 27/08/2026, ao fim da **REABERTURA do sprint 3 da
+> `SPEC-ICP-CERTILLION`** — a versão anterior descrevia 26/08, antes de o
+> `evaluator` devolver o sprint. A narrativa fica nas `decisoes` da SPEC
+> (D65–D74), em `gates_executados` e nos relatórios de
+> `docs/gates/icp-certillion-3-*`.
 
 - 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
   depois disso terá **só estes arquivos** — nem ele ao lado, nem histórico de
   conversa. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
   não existe.**
-- ➡️ **O SPRINT 3 ESTÁ EM `review`, NÃO em `done`**, com **7 commits em `dev`**
-  (`45a538a..63f75ce`). ⛔ **Nada foi empurrado** — o `dev` local está 21
-  commits à frente do `origin`.
-- ⚠️ **TRÊS GATES TÊM 🔴 COMO ÚLTIMO VEREDITO REGISTRADO** —
-  `testar-sistema:falhas` (3ª rodada), `verificar-seguranca:full` (3ª) e
-  `testar-sistema:discriminacao` (2ª). Os achados foram **todos** consertados
-  depois, com trava e sabotagem refeita, mas **nenhum gate remediu**. É por isso
-  que o sprint está em `review`: quem arbitra se a evidência de conserto basta ou
-  se exige 4ª rodada é o `evaluator`. Os outros três (`features`,
-  `conserta-design-ruim`, `acessibilidade`) fecharam 🟢 na 2ª rodada.
-- ✅ **O QUE O SPRINT ENTREGA**: o farmacêutico escaneia o QR da receita e
-  confere emissão e autoria em `/verificar/[protocolo]`, **sem conta**, com a
-  policy `public_verification_lookup` destrancando UMA linha. Protocolo com
-  entropia **medida em 127,998 bits** sobre 300 mil amostras.
-- ☠️ **O ACHADO MAIS CARO NÃO VEIO DE GATE NENHUM.** O rodapé do PDF afirmava
-  *"Documento assinado digitalmente conforme ICP-Brasil"* na EMISSÃO, quando
-  todo documento nasce `NAO_ASSINADO` — **seis gates aprovaram**, porque a SPEC
-  especifica a frase como requisito plano e todos conferiram se ela EXISTE, não
-  se é VERDADEIRA. Veio de uma pergunta de produto do dono (B432/D68). O irmão
-  no prontuário (CFM 1.821/2007) saiu junto pela **D69**.
-- 🔴 **TRÊS DECISÕES NASCERAM DE MEDIÇÃO, NÃO DE LEITURA**: a **D65** (o QR
-  apontaria para o site institucional, que não tem a rota nem `@repo/db` — todo
-  QR impresso seria um 404 permanente, e pela D56 não há backfill), a **D66** (a
-  rota anônima não alcança `Patient`, que está sob FORCE RLS) e a **D67** (o
-  `loading.tsx` fazia o `notFound()` responder **200** com o corpo certo e só o
-  cabeçalho mentindo — só o `curl` pegou).
-- 🔴 **A `D70` BLOQUEOU O GO-LIVE E FOI FECHADA**: o protocolo vazava para o
-  Sentry por **12 canais** (o gate corrigiu o próprio número duas vezes: 2 → 4 →
-  12). A redação nasceu no `scrubText`, não no `stripQuery` — que cobriria só 4.
-  ⚠️ Descobriu-se por EXECUÇÃO que `event.transaction` **nunca foi varrido por
-  nada**. ⛔ A mesma porta existe no `/p/{token}`, com token de outra forma.
-- 🙋 **QUATRO CRITERIA `:manual` SEGUEM ABERTOS**: AC-3.2.3 (QR em celular real
-  — ⚠️ o roteiro MUDOU, o QR agora fica só na ÚLTIMA página, então é preciso
-  receita de 2–3 páginas impressa), AC-3.3.2 (janela anônima), AC-3.2.6 e
-  AC-3.3.6 (375px + acessibilidade).
-- ⚠️ **O `AC-3.1.6` FOI CRIADO DEPOIS DA IMPLEMENTAÇÃO**, por achado convergente
-  de dois gates: `lib/actions/documents.ts` **nunca era executado** por teste
-  nenhum, e não gravar o protocolo (ou gravar um divergente do impresso) passava
-  com 1.065 casos verdes. A regra 3 manda tratá-lo como prova mais fraca.
-- 🔴 **A `crmUf` DESTE SPRINT É REDUNDANTE (B426)**: o campo `user.crm` já guarda
-  `CRM-SP 100001` — medido, 4 de 4 linhas — porque os três placeholders do
-  produto mandam digitar assim. O PDF e a rota prefixam `CRM ` por cima. ⛔ Não
-  corrigido de propósito: mexer só na tela faria papel e página discordarem.
-- ✅ **SPRINT 6 RASCUNHADO** (`progress: rascunho`, marcado **NÃO EXECUTAR**): a
-  via impressa com carimbo, pedida pelo dono. Ele **não passou pela
-  `criar-specs`**, então os criteria não estão numerados nem os gates derivados.
-- ⚠️ **B425 SEGUE ABERTA e o custo subiu**: os testes de `packages/db` não rodam
-  no CI, e é lá que mora a trava da policy que faz a rota existir.
+- ➡️ **O SPRINT 3 ESTÁ EM `in_progress`, DEVOLVIDO PELO `evaluator` EM 27/08 E
+  AINDA NÃO REAVALIADO.** Ele **não** reprovou os acceptance criteria (os 14
+  automatizáveis passaram com evidência de execução); reprovou **UM gate** — a
+  Faixa 4 (n03, sobreposição de texto) não tinha trava nenhuma na suíte. ⛔ Só o
+  `evaluator` mexe no `progress`; quem trabalhar aqui **não** o promove.
+- ➡️ **8 commits na branch `fix/icp-s3-n03-e-residuo`** (HEAD `747014e`).
+  ⛔ **Nada foi empurrado** — o `dev` local está **22 commits à frente do
+  `origin`** e o push nunca foi autorizado.
+- ⚠️ **OS QUATRO GATES RODARAM DE NOVO, CADA UM ACHOU COISA NOVA, TUDO FOI
+  CONSERTADO — E NENHUM GATE REMEDIU OS ÚLTIMOS CONSERTOS.** É *exatamente* a
+  situação que devolveu o sprint da primeira vez. Quem arbitra se a evidência de
+  conserto basta ou se exige rodada nova é o `evaluator`, não quem consertou.
+- 🔴 **A SUÍTE-ALVO DO SPRINT NÃO É MAIS `apps/web`** — travas migraram para
+  `@repo/core` e `@repo/contracts`, e a da policy mora em `@repo/db`. Medir só o
+  `web` reporta **sobrevivente falso**, e isso já aconteceu com um gate deste
+  sprint. Os quatro comandos e os números medidos em 27/08 estão em
+  `sprints[2].onde_a_suite_deste_sprint_MORA` da SPEC — resumo: web **1152** ·
+  core **958** · contracts **611** · db **83** · `pnpm lint` da raiz exit 0 (as
+  4 travas pré-turbo verdes) · `check-types` 8/8 com `--force`.
+- ☠️ **TRÊS GATES REGISTRARAM ERRO DO PRÓPRIO INSTRUMENTO** que teria virado 🔴
+  falso: um protocolo com `O` (letra que não existe no alfabeto Crockford), um
+  travessão WinAnsi relido como U+0097, e um extrator lendo content stream
+  comprimido em Flate que devolveu zero glifos. É a classe dominante do repo
+  (*asserção sobre o objeto errado*): **meça o instrumento antes de acusar o
+  código**.
+- 🔴 **QUATRO DEFEITOS NOVOS SAÍRAM DA REABERTURA**, todos consertados e todos
+  com decisão registrada: **B439/D71** (a identificação do prescritor impressa
+  POR CIMA do aviso da CFM — achado pela trava nova, não por gate) · **B441/D72**
+  (o conserto da véspera abriu canal de nome de paciente para o Sentry; fechou na
+  fronteira, 18 call-sites) · **B442/D73** (travas provando a propriedade num
+  PONTO onde a SPEC cobra o DOMÍNIO) · **B443** (`deleteMany({})` sem `where` num
+  `afterAll`, sob papel com `BYPASSRLS` — o banco já foi apagado assim em 06/08).
+- ✅ **O DONO APROVOU DESTRUIR DADO, e a aprovação foi PEDIDA (D74)**: o PDF
+  órfão de uma emissão que não aconteceu é apagado do bucket. A invariante 4 fala
+  de DOCUMENTO e ali não há documento — a linha não nasceu. ⛔ Não reabrir sem
+  fato novo; a alternativa (deixar o órfão e registrar dívida) foi oferecida e
+  recusada.
+- 🙋 **SEGUEM COM O DONO**: **AC-3.2.3** (escanear o QR num documento de **2–3
+  páginas IMPRESSO** — ⚠️ nada na suíte afere legibilidade, `scale: 1` sobrevive)
+  · **AC-3.2.6** e **AC-3.3.6** (375px + acessibilidade). Os dispensados por ele
+  em 27/08 (AC-3.2.3 e AC-3.3.2) estão em `docs/CHECKLIST-LANCAMENTO.md`, A6.1 —
+  ☠️ **risco aceito, não teste que passou**.
+- 🙋 **PEDEM `D*` E NÃO TÊM**: **B431** (rate limit da rota anônima) · **B425**
+  (os testes de `packages/db` fora do CI — o comando padrão sai verde com 170
+  skipped, e a trava da policy está entre eles) · o **nome do paciente no log do
+  servidor (stdout)**, que a D72 deliberadamente não fechou · e os **65
+  call-sites sem `try/catch`** (30% das escritas Prisma de `lib/actions/`). Os
+  dois últimos são **pré-existentes e escopo de sprint próprio** — não os puxe
+  para dentro deste.
+- ⚠️ **A NUMERAÇÃO `D*` COLIDE ENTRE SPECs E NINGUÉM DECIDIU AINDA.** `D50–D74`
+  existem com conteúdos DIFERENTES na `SPEC-ICP-CERTILLION` e na
+  `SPEC-ADMIN-OPERACAO`. Mantive a numeração local (é o que os commits e o
+  `BUGS.md` já citam); **sempre cite a SPEC junto do `D*`**. É a mesma classe da
+  **B424** (tag `@spec:` sem namespace), agora nas decisões.
 - ⚠️ **UMA MIGRATION NESTE SPRINT** (`20260826150000`), aditiva, aplicada em DEV
   e **NÃO em produção**. Rollback medido: colunas 3/3 → 0/3 → 3/3.
+- ⚠️ **SPRINT 6 SEGUE RASCUNHADO** (`progress: rascunho`, marcado **NÃO
+  EXECUTAR**): a via impressa com carimbo. Não passou pela `criar-specs`, então
+  não tem criterion numerado nem gate derivado.
 - **Não repetir** (a história de cada uma está no ID citado):
   - ☠️ **TRAVA ESCRITA EM RESPOSTA A UM ACHADO PROVA A PROPRIEDADE, NUNCA A
     FORMA DO CONSERTO.** Consertado um defeito, o instinto é travar o formato do
@@ -171,7 +181,33 @@ projeto inteiro contra as 12 normas hoje.
     propriedade. **A pergunta que separa**: *o que tem de ser VERDADE sobre a
     saída, independentemente de como o código chegue lá?* No caso da entropia,
     era "o protocolo é a codificação bijetiva dos bytes do CSPRNG" — verificável
-    decodificando de volta, sem olhar o fonte.
+    decodificando de volta, sem olhar o fonte. ⚠️ **Esta regra tem uma IRMÃ, e
+    acertar só uma não basta**: a de baixo, sobre o DOMÍNIO. Escolher a
+    propriedade certa e afirmá-la sobre um ponto é o defeito seguinte, medido no
+    lote seguinte (B442).
+  - ☠️ **A TRAVA AFIRMA SOBRE TODO O DOMÍNIO DA PROPRIEDADE, NUNCA SOBRE UM
+    PONTO DELE.** Toda instância da classe, todo gerador, todo `kind`, toda
+    entrada. **Fixture única prova o ponto; a SPEC cobra a função.** É a IRMÃ da
+    regra acima e a ordem entre as duas importa: primeiro escolha a propriedade
+    (não a forma do conserto), depois varra o domínio dela — a primeira foi
+    seguida à risca no sprint 3 da `SPEC-ICP-CERTILLION` e **funcionou** (14 de
+    14 sobreviventes convertidos); o que caiu foi o domínio. **Lastro de
+    reincidência: QUATRO episódios medidos num lote só (B442)**, um por eixo —
+    ⚠️ **a semente** (Q32: a trava dublava `randomBytes` por uma semente fixa com
+    `s[i+8] === s[i] ^ 0x88`, então a mutação que corta a entropia pela metade
+    era IDENTIDADE sobre ela: 64 bits com 2.088 casos verdes, distribuição por
+    posição perfeita e 1.000 protocolos ainda distintos) · **o gerador** (Q03: a
+    régua cobria 1 de 3, e o hash de integridade do prontuário ficava coberto por
+    259,0 × 5,0pt com 1.133 casos verdes) · **o `kind`** (Q35: o espaço de
+    entrada era uma CRUZ e não uma GRADE — o par corpo-denso × nome-comprido só
+    existia em `RECEITA`, e a B439 inteira revivia em `ATESTADO` com 117 casos
+    verdes) · **a mensagem** (Q23/Q24: quatro strings de uma fixture, e o prefixo
+    de 11 caracteres de um erro real do Prisma passava entregando ORM e model).
+    ⚠️ **O sintoma é o dublê**: a trava é honesta, mas o que ela alimenta é UM
+    valor escolhido por você — e valor escolhido por quem escreve o teste tende a
+    ser justamente o que a mutação preserva. **A pergunta que separa**: *sobre
+    quantos elementos do domínio esta asserção é verdadeira — e a SPEC cobra
+    quantos?*
   - ☠️ **CONSERTAR A INSTÂNCIA NÃO É CONSERTAR A CLASSE, e três gates mediram
     isso no mesmo sprint.** Achado o defeito num call-site, o conserto ali fecha
     o caso e deixa a família viva. **Lastro por ID (B433, B434, B435)**: o corpo
