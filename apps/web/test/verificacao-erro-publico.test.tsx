@@ -32,23 +32,137 @@ function render(erro: Error & { digest?: string }) {
   return renderToStaticMarkup(<ErroPublico error={erro} reset={() => {}} />);
 }
 
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A TRAVA ANTERIOR MEDIA QUATRO STRINGS DE UMA FIXTURE — achados **Q23** e
+ * **Q24** do gate `testar-sistema:discriminacao`, 3ª rodada. Duas mutações
+ * passaram com **117 casos verdes**:
+ *
+ *   Q23  `<code>{error.message.slice(0, 11)}</code>`
+ *        O prefixo da fixture era `"Can't reach "`, que não casa nenhuma das
+ *        quatro strings proibidas. Num erro REAL do Prisma o mesmo prefixo é
+ *        `` "Invalid `pri" `` — entrega o ORM e o começo do nome do model, na
+ *        superfície anônima.
+ *
+ *   Q24  `{error.digest ? null : <p>{error.message}</p>}`
+ *        O único caso sem `digest` usava `new Error("x")`. E `digest` é
+ *        preenchido para exceção do SERVIDOR: para exceção que estoura no
+ *        CLIENTE ele não vem — e aí a mensagem INTEIRA ia para a tela.
+ *
+ * ✅ A propriedade é **`error.message` não é subcadeia do HTML** — nem ele nem
+ * nenhum prefixo dele —, e ela vale sobre o PRODUTO `mensagem × (com digest,
+ * sem digest)`. Quatro strings proibidas provam o ponto; a SPEC cobra a função.
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+
+/** O protocolo é a CREDENCIAL da rota anônima: se ele vazar, vazou tudo. */
+const PROTOCOLO = "ZYMAKTVWXPQRSTVWXYZBCDFGHJ";
+
+/**
+ * As mensagens são as que o runtime de fato produz — não frases inventadas.
+ *
+ * ⚠️ Nenhuma delas pode ter um prefixo que já exista na cópia ESTÁTICA da tela,
+ * senão a régua de prefixos acusaria a própria página. Isso não fica no
+ * julgamento de quem escreve: a âncora `HTML_DE_CONTROLE` abaixo confere.
+ */
+const MENSAGENS: [string, string][] = [
+  [
+    "erro real do Prisma — nomeia o ORM e o model",
+    "Invalid `prisma.document.findFirst()` invocation:\nCan't reach database server at ep-falling-mouse.sa-east-1.aws.neon.tech:5432",
+  ],
+  ["erro de infraestrutura — host interno e porta", "connect ETIMEDOUT 10.240.11.7:5432"],
+  [
+    "erro que carrega o PRÓPRIO protocolo — a credencial da rota",
+    `Prisma query failed for verificationProtocol ${PROTOCOLO}`,
+  ],
+  ["erro do runtime, curto e genérico", "TypeError: fetch failed"],
+];
+
+/**
+ * ⚠️ `digest` AUSENTE não é caso de borda: o Next só o preenche para exceção do
+ * SERVIDOR. Exceção que estoura no cliente chega aqui sem ele — e era esse o
+ * ramo que a Q24 usava para despejar a mensagem inteira na tela.
+ */
+const DIGESTS: [string, string | undefined][] = [
+  ["com digest (exceção do servidor)", digest],
+  ["SEM digest (exceção que estoura no cliente)", undefined],
+];
+
+function erroDe(mensagem: string, comDigest: string | undefined): Error & { digest?: string } {
+  const erro: Error & { digest?: string } = new Error(mensagem);
+  if (comDigest !== undefined) erro.digest = comDigest;
+  return erro;
+}
+
 describe("a tela de erro das rotas públicas", () => {
-  it("🔴 NUNCA renderiza a mensagem da exceção", () => {
+  it("🔴 `error.message` NÃO é subcadeia do HTML — nem ele nem prefixo dele", () => {
     /*
-     * ☠️ A trava do n40. `error.message` pode carregar caminho de banco, nome de
-     * host, trecho de SQL ou o próprio protocolo — e esta tela é anônima. O que
-     * se mostra é o `digest`, que é opaco por construção (hash de mensagem +
-     * stack) e serve só para correlacionar com o log do servidor.
+     * ✅ A PROPRIEDADE, E SOBRE QUE DOMÍNIO: para toda mensagem realista e para
+     * os DOIS estados de `digest`, nem a mensagem nem nenhum prefixo dela de 8 a
+     * 40 caracteres aparece no HTML servido. São 4 × 2 = 8 renderizações.
+     *
+     * A faixa 8..40 não é arbitrária: 8 é onde um prefixo já é diagnóstico
+     * (`Invalid ` diz o ORM, `connect ` diz a camada de rede) e 40 cobre folgado
+     * o `slice` que a Q23 usou. Truncar é o disfarce mais barato do vazamento —
+     * quem exibir "só o começo" morre aqui.
      */
-    const erro = Object.assign(
-      new Error("Can't reach database server at ep-falling-mouse.sa-east-1.aws.neon.tech:5432"),
-      { digest },
-    );
-    const html = render(erro);
+    const HTML_DE_CONTROLE = render(erroDe("QQQQQQQQQQQQQQQQ", digest));
+
+    const vazamentos: string[] = [];
+    for (const [rotuloDaMensagem, mensagem] of MENSAGENS) {
+      for (const [rotuloDoDigest, valor] of DIGESTS) {
+        const html = render(erroDe(mensagem, valor));
+        const caso = `${rotuloDaMensagem} · ${rotuloDoDigest}`;
+        if (html.includes(mensagem)) vazamentos.push(`[${caso}] a mensagem INTEIRA está no HTML`);
+        for (let k = 8; k <= Math.min(40, mensagem.length); k += 1) {
+          const prefixo = mensagem.slice(0, k);
+          /*
+           * A âncora que impede o falso positivo: se o prefixo já existisse na
+           * cópia fixa da tela, a régua acusaria a página e não o vazamento. O
+           * conserto, nesse caso, é trocar a FIXTURE — nunca afrouxar a régua.
+           */
+          expect(
+            HTML_DE_CONTROLE.includes(prefixo),
+            `a fixture "${rotuloDaMensagem}" tem o prefixo ${JSON.stringify(prefixo)} dentro do ` +
+              `texto fixo da tela — escolha outra mensagem, não afrouxe a régua`,
+          ).toBe(false);
+          if (html.includes(prefixo))
+            vazamentos.push(`[${caso}] prefixo de ${k} caracteres: ${JSON.stringify(prefixo)}`);
+        }
+      }
+    }
+    expect(
+      vazamentos,
+      `a tela ANÔNIMA está mostrando o diagnóstico do servidor:\n  ${vazamentos.join("\n  ")}`,
+    ).toEqual([]);
+  });
+
+  it("🔴 o protocolo NUNCA chega à tela, mesmo vindo dentro da exceção", () => {
+    /*
+     * 🔴 Caso próprio porque a consequência é de outra ordem: o protocolo é a
+     * credencial de uma rota anônima e sem rate limit. Um erro do Prisma que o
+     * cite (a consulta é POR ele) e uma tela que o imprima entregam a
+     * credencial a quem estiver olhando por cima do ombro — e nada disso é
+     * revogável: pela D56 não há regeração, e a invariante 6 congela o PDF.
+     */
+    for (const [rotulo, valor] of DIGESTS) {
+      const html = render(erroDe(`Prisma query failed for ${PROTOCOLO}`, valor));
+      expect(html.includes(PROTOCOLO), `[${rotulo}] o protocolo foi impresso na tela`).toBe(false);
+    }
+  });
+
+  it("🔴 o que a tela mostra é o digest, e só ele", () => {
+    /*
+     * O outro lado da régua acima: proibir a mensagem sem exigir o digest
+     * deixaria passar uma tela que não mostra nada, e aí o visitante não tem o
+     * que informar ao suporte. O digest é opaco por construção (hash de
+     * mensagem + stack) — é o único identificador que pode aparecer.
+     */
+    const html = render(erroDe("Can't reach database server at neon.tech:5432", digest));
+    expect(html).toContain(digest);
     expect(html).not.toContain("database");
     expect(html).not.toContain("neon.tech");
     expect(html).not.toContain("5432");
-    expect(html).toContain(digest);
   });
 
   it("🔴 não afirma nada sobre o documento — G4", () => {
@@ -91,9 +205,17 @@ describe("a tela de erro das rotas públicas", () => {
     expect(html).not.toContain("impress");
   });
 
-  it("sem digest, não inventa um", () => {
-    const html = render(new Error("x"));
+  it("sem digest, não inventa um — e não usa a mensagem no lugar dele", () => {
+    /*
+     * ⚠️ A FIXTURE ERA `new Error("x")`, e era ela que fazia a Q24 passar: uma
+     * mensagem de um caractere não casa proibição nenhuma. Agora o caso sem
+     * `digest` carrega uma mensagem tão distintiva quanto a do caso com — que é
+     * o que o cliente de fato entrega quando a exceção estoura nele.
+     */
+    const html = render(erroDe("Invalid `prisma.document.findFirst()` invocation", undefined));
     expect(html).not.toContain("undefined");
+    expect(html).not.toContain("prisma");
+    expect(html).not.toContain("Invalid");
     expect(html).toContain("Tentar novamente");
   });
 

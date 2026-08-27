@@ -1044,3 +1044,255 @@ RUN_DB_TESTS=1 pnpm --filter @repo/db test  #  252 passed
 ```
 
 ⚠️ Nenhum dos três roda no CI (**B425**).
+
+---
+
+# 3ª RODADA
+
+> ⚠️ **Bloco colado pelo orquestrador da sessão.** O agente produziu o relatório
+> integralmente; o harness dele proíbe gravar `.md` de relatório.
+
+**Rodada em** 27/08/2026 · **branch** `fix/icp-s3-n03-e-residuo` · **HEAD** `f19417c`, árvore LIMPA · gate sozinho na árvore.
+
+**Veredito: 🔴 REPROVADO — mas a Faixa 4 (n03), que era o que bloqueava o sprint, está FECHADA.**
+
+A resposta que o `evaluator` espera: **a Faixa 4 fechou para o defeito que ela nomeia.** A
+trava existe, mede a propriedade, matou as quatro mutações da família e — o que vale mais —
+**reprovou o HEAD sem mutação nenhuma e produziu a B439**. O que sobra dela está na §19: a
+propriedade está travada em **um** dos três geradores.
+
+O 🔴 desta rodada não é mais "falta trava". É: **quatro das travas novas medem um PONTO onde
+a SPEC cobra uma PROPRIEDADE** — uma semente, uma mensagem de fixture, um gerador, um `kind`.
+
+## 17. Os números
+
+| população | executadas | mortas | sobreviveram | taxa |
+|---|---|---|---|---|
+| **A** — refazer os sobreviventes da 2ª contra as travas novas | 14 | **14** | 0 | **100 %** |
+| **B** — mutações NOVAS (ataque às travas desta leva) | 21 | 12 | 9 | 57,1 % |
+| **total desta rodada** | **35** | **26** | **9** | **74,3 %** |
+
+Dos 9 sobreviventes, **4 são EQUIVALENTES e isso foi MEDIDO** (Q02, Q37, Q39, Q40).
+Descontando-os: **26/31 = 83,9 %**.
+
+**A união das três rodadas:**
+
+| | 1ª | 2ª | **3ª** |
+|---|---|---|---|
+| mutações distintas | 56 | 95 | **116** |
+| mortas | 36 | 68 | **93** |
+| **taxa de morte** | 64,3 % | 71,6 % | **80,2 %** |
+
+⚠️ **A população A foi 100 % convertida — 14 de 14.** As sete travas prescritas na §15 e
+escritas em `2625e7c` funcionam, e as três reescritas em `63f75ce` também.
+
+⚠️ **Duas mutações descartadas por erro do próprio gate**: Q21 e Q22 saíram como
+`27 failed | 23 passed (50)` — número que parece morte espetacular e é **falha de transform**
+(escape de `\n` quebrou o TypeScript). `50` coletados em vez de `117` era o sinal.
+**Contagem de casos COLETADOS é parte da leitura; só o número de falhas mente.**
+
+## 18. População A — as 14 refeitas
+
+Q01 (n03, `y: 39`) · Q04 (n33) · Q05 (M12) · Q06 (n17) · Q07 (n39) · Q08 (n11) ·
+Q09 (M32/n41) · Q10 (M21) · Q11 (N01) · Q12 (N02) · Q13 (n22) · Q14 (n38) · Q15 (n40) ·
+Q38 (M46) — **todas mortas**, todas SOBREVIVENTES na 2ª rodada.
+
+⚠️ **Q10 sobreviveu na suíte de `apps/web` e morreu em `@repo/contracts`.** A trava do M21
+foi movida para onde a decisão é tomada — e por isso **a suíte-alvo do sprint não é mais
+suficiente para medir o sprint**. Quem rodar só `apps/web` reporta sobrevivente falso.
+
+## 19. Os 5 sobreviventes de consequência
+
+### 🔴 Q32 — o protocolo cai para **64 bits** e a trava da bijeção aprova
+
+☠️ **O achado da rodada, e é a régua do projeto se repetindo um nível acima.**
+
+A trava do N01 dubla `randomBytes` por uma **semente fixa** e decodifica o protocolo de
+volta. Isso prova **bijeção num ponto**. O `AC-3.1.4` cobra **injetividade** — 2^128 valores.
+
+A semente é `00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff`, e ela tem uma propriedade que
+ninguém notou: **`semente[i+8] === semente[i] ^ 0x88` para todo `i` de 0 a 7**. Então esta
+linha é **identidade sobre ela**:
+
+```ts
+const bytes = randomBytes(BYTES_DE_ENTROPIA);
+for (let i = 8; i < 16; i += 1) bytes[i] = bytes[i - 8]! ^ 0x88;   // 128 bits -> 64
+```
+
+```
+semente : 00112233445566778899aabbccddeeff
+mutada  : 00112233445566778899aabbccddeeff
+IDENTIDADE na semente da trava: true
+```
+
+**Medido: `apps/web` 1130 passed · `@repo/core` 958 passed — zero falha.** As outras travas
+da entropia não ajudam: a distribuição por posição continua perfeita (os 8 primeiros bytes
+são CSPRNG de verdade), os 1.000 protocolos continuam distintos (2^64 é muito), não há
+`createHash`, não há `Math.random`, a constante `16` está intacta.
+
+🔴 **O que se perde**: o `AC-3.1.4` existe porque a rota é **anônima e sem rate limiting** —
+o protocolo É a credencial. A 64 bits o espaço deixa de ser inviável por margem confortável.
+E o estrago é permanente: o protocolo entra no PDF de origem, a invariante 6 o torna imutável
+e a D56 não deixa regerar.
+
+**Onde a trava tem de ir**: dublar `randomBytes` por um **contador** e exigir que 1.000
+sementes distintas produzam 1.000 protocolos distintos — qualquer redução de entropia colide,
+e nenhuma escolha infeliz de fixture salva o código.
+
+### 🔴 Q03 — a pilha do **prontuário** revertida, sem uma trava que perceba
+
+A régua de sobreposição importa **só `renderDocumentPdf`**. Os outros dois geradores têm a
+mesma pilha e **nenhuma régua**. Revertendo as quatro ordenadas do prontuário para as fixas:
+
+```
+PRONT nome=70  -> 42,5x5,0pt  entre "26/08/2026" e "Integridade (sha-256): aaaa..."
+PRONT nome=120 -> 259,0x5,0pt
+PRONT nome=160 -> 319,6x5,0pt
+```
+
+**Medido na suíte COMPLETA: `apps/web` 1133 passed, zero falha.**
+
+🔴 **O que fica ilegível é o hash sha-256 de integridade** — a única coisa no papel que
+permite conferir que o prontuário não foi alterado. Sobreposto a partir de **70 caracteres de
+nome**, dentro do teto de 120 do `UpdateMyNameSchema`. E é o gerador **mais permanente dos
+três**: `signature.ts` grava este PDF e comita o `pdfKey` ANTES de assinar. CFM 1.821/2007
+manda guardar 20 anos.
+
+### 🔴 Q35 — a pilha quebrada **só para `ATESTADO`** passa
+
+A lista `CASOS` é uma **cruz, não uma grade**: tem `atestado` e `pedido de exame` com corpo e
+nome curtos, e tem `corpo denso` e `nome comprido` herdando `kind: RECEITA`. O par que quebra
+— corpo denso **×** nome comprido — só existe no caso de regressão da B439, que é `RECEITA`.
+
+```
+DOC ATESTADO linhas=32 nome=45  -> 75,0x2,9pt
+DOC ATESTADO linhas=32 nome=70  -> 198,2x2,9pt
+DOC ATESTADO linhas=32 nome=120 -> 198,2x2,9pt
+```
+
+**117 casos verdes.** É a B439 inteira, viva, em outro `kind`. ⚠️ É a lição do T6 pela
+**terceira** vez no mesmo sprint — *"a regra era geral, o espaço de entrada não era"* — e
+agora dentro do arquivo escrito citando essa lição.
+
+### 🔴 Q23 e Q24 — a tela de erro pública ainda mostra a mensagem
+
+O caso mede **quatro strings de uma fixture**: `not.toContain("database")`, `"neon.tech"`,
+`"5432"`, e `toContain(digest)`.
+
+* **Q23** — `{error.message.slice(0, 11)}`: **117 passed.** O prefixo da fixture é
+  `"Can't reach "`, que não casa nenhuma das quatro. Num erro real do Prisma o mesmo prefixo
+  é `` "Invalid `pri" `` — entrega o ORM e o começo do nome do model, na superfície anônima.
+* **Q24** — `{error.digest ? null : <p>{error.message}</p>}`: **117 passed.** O único caso sem
+  `digest` usa `new Error("x")`. `digest` é preenchido para exceção do **servidor**; para
+  exceção que estoura no **cliente** ele não vem — e aí a mensagem inteira vai para a tela.
+
+☠️ **É o n22 de novo, no arquivo criado para fechar o n40.** **Onde a trava tem de ir**: a
+propriedade é **`error.message` não é subcadeia do HTML**, mais um caso com prefixos e um caso
+**sem `digest`** com mensagem distintiva.
+
+### 🔴 A M39 — de novo NÃO reexecutada
+
+```
+git diff --stat f8e07bb..f19417c -- packages/db/   -> (vazio)
+```
+
+`packages/db/` está **byte a byte idêntico**. **A M39 permanece sobrevivente, por inspeção.**
+A trava determinística medida na §13 continua disponível e continua não escrita. Zero
+contaminação de pooler nesta rodada.
+
+## 20. Os 4 sobreviventes EQUIVALENTES — medidos, não presumidos
+
+* **Q02** (`LIMITE_DO_CORPO` fixo) — **0 colisões** em 7×4. Quem segura a pilha é o
+  `pisoDaAssinatura`.
+* **Q37** (piso do **recibo** → `0`) — **0 colisões**, 0 fora da folha. ⚠️ O buraco do Q03
+  vale igual aqui, sem dano demonstrável hoje.
+* **Q39** (`topoDaTinta` ignora a altura do glifo) — **0 colisões**. Consome a folga (6pt →
+  ~0,2pt) sem cruzar.
+* **Q40** (`FOLGA_ENTRE_BLOCOS = 0`) — **0 colisões**, corretamente: a régua não acusa quem
+  **encosta**, só quem **cruza**.
+
+## 21. O ataque às travas novas — o que aguentou
+
+* **A fronteira do Sentry (B441/V2)** — a mais nova, e a mais sólida. **Q25** (stack inteiro,
+  cujo cabeçalho É a mensagem) → morta. **Q26** (`cause` como objeto) → morta.
+* **Os três ganchos do D70 (V1)** — **Q27/Q28/Q29** todas mortas. **Q30**, que ataca o
+  **quarto** canal (`beforeBreadcrumb`) → morta também.
+* **A régua por `code` do `documents.ts` (V3)** — **Q31** → morta, 4 casos.
+* ☠️ **O parser da régua de sobreposição tem um buraco REAL, defendido por acidente feliz.**
+  `tintasDoPdf` casa `… Tf … Tm <hex> Tj`, e `page.drawText` com `\n` embutido emite **um `Tm`
+  e depois `T*`**. Ou seja: **a régua enxerga só a primeira linha de qualquer bloco multilinha**
+  — a estrutura exata do n38. Ataquei por **Q21** e **Q22**, e as duas morreram porque a régua
+  ¼–¾ exige `autoria.length >= 2`. **A âncora salvou, mas por um caso adjacente, não pelo parser.**
+* **Q34** (QR codifica URL divergente da impressa) → morta. **Q33** (some a linha `Protocolo:`)
+  → morta. **Q36** (autoria à esquerda de ¼) → morta.
+
+## 22. Veredito — as três faixas
+
+| faixa | dado que sustenta |
+|---|---|
+| 🟢 **confortável** | **26 mortas em 35**, e **14 de 14 na população A**. Q25–Q31 mortas: as travas de `f19417c`, as mais novas do lote, **aguentaram**. A régua de sobreposição não só matou o que foi escrita para matar como **achou um defeito vivo no HEAD (B439)**. |
+| 🟡 **atenção** | o parser cego a `drawText` multilinha (defendido só pela âncora) · a pilha do **recibo** sem régua · a folga consumida a 0,2pt (Q39). Nenhum bloqueia; todos a uma refatoração de virar 🔴. |
+| 🔴 **agir** | **Q32 (64 bits com 2.088 casos verdes)** · **Q03 (pilha do prontuário)** · **Q35 (espaço de entrada em cruz)** · **Q23/Q24 (`error.tsx`)** · **M39 (por inspeção)**. O padrão comum, o mesmo da 2ª rodada subido um degrau: **a trava mede um PONTO — uma semente, uma fixture, um gerador, um `kind` — onde a SPEC cobra uma PROPRIEDADE.** |
+
+### A Faixa 4 (n03) está fechada?
+
+**Sim para o defeito, não para o critério.**
+
+* **Fechada** — `n03`, `M44` e `M45` morrem. A trava não cita coordenada nenhuma, tem três
+  âncoras anti-vácuo, e **encontrou a B439 no HEAD antes de qualquer mutação**. O item pelo
+  qual o `evaluator` devolveu o sprint — *"a Faixa 4 não tinha trava nenhuma"* — **não existe
+  mais**.
+* **Não fechada como `AC-3.2.1`** — a propriedade está travada em **1 de 3 geradores** (Q03) e
+  num espaço de entrada que **não cruza corpo denso com nome comprido fora de `RECEITA`** (Q35).
+
+⚠️ **Nota de numeração**: o enunciado fala em "cinco faixas 🔴" e em "Faixa 4 (n03)", e as duas
+coisas vêm de lugares diferentes do relatório da 2ª rodada — a §12 numera 4 faixas 🔴 (sendo a
+4 o n03) e a §14 lista 5 itens em "agir" (com n03 classificado 🟡 lá). **A inconsistência é do
+gate, da 2ª rodada.**
+
+**Estado dos 5 itens 🔴 da §14 da 2ª rodada:**
+
+| item | estado após a 3ª |
+|---|---|
+| entropia do `AC-3.1.4` (N01, N02) | **continua 🔴** — N01/N02 mortas, mas **Q32 passa com 64 bits** |
+| texto do rodapé D68 (n22) | **🟢 FECHADO** |
+| retângulo do QR (n38) | **🟢 FECHADO** — Q34 mata a URL divergente |
+| `true` do `set_config` (M39) | **continua 🔴** — `packages/db` intocado |
+| `error.tsx` público (n40) | **continua 🔴** — n40 morta, mas **Q23/Q24 passam** |
+
+## 23. Propostas de atualização (3ª rodada)
+
+As propostas 2, 3, 4, 5, 6 e 9 da §15 foram **cumpridas**; a 1 e a 7 em parte, e reabrem.
+
+1. **`AC-3.1.4` — bijeção num ponto não é injetividade.** Dublar `randomBytes` por um
+   **CONTADOR** e exigir 1.000 protocolos distintos de 1.000 sementes distintas. ⚠️ A semente
+   atual tem de sair: `s[i+8] === s[i] ^ 0x88` para todo `i`.
+2. **`AC-3.2.1` vale para os TRÊS geradores.** Duas chamadas do helper que já existe.
+3. **O espaço de entrada da régua é PRODUTO, não união.** `CASOS` = `kind × (corpo, nome)`.
+4. **`AC-3.3.8` reaberto — a propriedade é `error.message` NÃO ser subcadeia do HTML.**
+5. **O parser tem de exigir leitura COMPLETA**: contar os `Tj` do stream e exigir igualdade
+   com o número de tintas de texto — mesma família do `contarImagens === 1` do n38.
+6. **A suíte-alvo do sprint deixou de ser `apps/web`.** Registrar os **três** comandos.
+7. **A B425 continua aberta e o custo sobe**: agora há oito travas prescritas que não rodariam
+   em PR nenhum.
+8. **A regra permanente do `AGENTS.md` precisa de uma segunda metade**: *"a trava tem de provar
+   a propriedade em TODO o domínio dela — toda instância da classe, todo gerador, todo `kind`,
+   toda entrada — e não num ponto escolhido. Fixture única prova o ponto; a SPEC cobra a
+   função."* Quatro episódios num lote: a semente (Q32), o gerador (Q03), o `kind` (Q35), a
+   mensagem (Q23/Q24).
+
+## 24. Estado da árvore ao fim
+
+**Todos os 13 alvos restaurados byte a byte**, conferidos por `sha256` após cada mutação e ao
+fim. `git status --porcelain` vazio. Bancada temporária criada, usada e apagada.
+
+⛔ Nenhuma escrita no banco de dev. Sem contaminação de pooler. Nada consertado, nada
+commitado, `progress` intocado.
+
+```
+apps/web           1130 passed |  64 skipped
+packages/core       958 passed
+packages/contracts  611 passed
+```
+
+⚠️ Nenhum dos três roda no CI (**B425**).

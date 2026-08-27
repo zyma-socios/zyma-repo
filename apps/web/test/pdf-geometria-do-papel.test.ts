@@ -8,7 +8,16 @@ import {
   StandardFonts,
   type PDFFont,
 } from "pdf-lib";
-import { renderDocumentPdf } from "@/lib/pdf";
+import type {
+  CanonicalFieldKey,
+  StructuredProntuario,
+  TemplateSection,
+} from "@repo/contracts";
+import {
+  renderDocumentPdf,
+  renderProntuarioPdf,
+  renderReceiptPdf,
+} from "@/lib/pdf";
 
 /**
  * O QUE O PAPEL TEM DE GARANTIR, medido no artefato — sprint 3 da
@@ -211,6 +220,68 @@ async function tintasDoPdf(bytes: Uint8Array): Promise<Tinta[]> {
   return saida;
 }
 
+/**
+ * Quantos trechos de texto o PDF de fato DESENHA — contados no operador, não
+ * no meu regex.
+ *
+ * ☠️ ISTO EXISTE PORQUE O PARSER ACIMA É CEGO A `drawText` MULTILINHA — achado
+ * do gate `testar-sistema:discriminacao`, 3ª rodada, faixa 🟡.
+ *
+ * `tintasDoPdf` casa `… Tf … Tm <hex> Tj`: um `Tm` por trecho. Mas `page.drawText`
+ * com `\n` embutido emite **um `Tm` e depois `T*`** para cada linha seguinte —
+ * ou seja, a régua enxerga só a PRIMEIRA linha de qualquer bloco multilinha, e
+ * as outras somem da medição. É a estrutura exata do n38 (ler o primeiro item e
+ * supor que só existe um), e no HEAD `f19417c` ela estava defendida por
+ * acidente: a régua ¼–¾ exige `autoria.length >= 2`, e foi ela que matou as
+ * duas mutações que o gate tentou.
+ *
+ * ✅ A propriedade é a mesma família do `contarImagens === 1` do n38: **a régua
+ * tem de ler TUDO que foi desenhado**. Se o número de tintas de texto for menor
+ * que o número de `Tj` com conteúdo, a medição é parcial e todo `toEqual([])`
+ * abaixo dela vira meia-verdade.
+ *
+ * ⛔ Quando este contador reprovar, o conserto é ENSINAR O PARSER a ler `T*` (a
+ * linha de baixo, deslocada pelo `TL`), nunca afrouxar o contador.
+ */
+function trechosDesenhados(ops: string): number {
+  /*
+   * O operador de array (`[ … ] TJ`) desenha texto e o parser não o lê de jeito
+   * nenhum. Hoje o pdf-lib não o emite; no dia em que emitir, esta âncora
+   * precisa reprovar em vez de contar errado.
+   */
+  expect(
+    /\]\s*TJ/.test(ops),
+    "o stream usa o operador de array `TJ` — o parser desta régua não o lê",
+  ).toBe(false);
+  let n = 0;
+  const re = /<([0-9A-Fa-f]*)>\s*Tj/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(ops)) !== null) {
+    // Mesma regra do parser: trecho em branco não deixa tinta e não conta.
+    if (deWinAnsi(Buffer.from(m[1]!, "hex")).trim() !== "") n += 1;
+  }
+  return n;
+}
+
+/**
+ * As tintas do PDF, com a prova de que a leitura foi COMPLETA.
+ *
+ * Todo caso deste arquivo passa por aqui: uma régua que mede um subconjunto do
+ * que foi desenhado responde "não há sobreposição" sobre o que ela não viu.
+ */
+async function tintasConferidas(bytes: Uint8Array, rotulo: string): Promise<Tinta[]> {
+  const tintas = await tintasDoPdf(bytes);
+  const paginas = await conteudoPorPagina(bytes);
+  const desenhados = paginas.reduce((soma, ops) => soma + trechosDesenhados(ops), 0);
+  const lidos = tintas.filter((t) => t.ehTexto).length;
+  expect(
+    lidos,
+    `[${rotulo}] a régua leu ${lidos} trechos de texto e o PDF desenhou ${desenhados} — ` +
+      `o que não foi lido não foi medido (drawText multilinha emite um Tm e vários Tj)`,
+  ).toBe(desenhados);
+  return tintas;
+}
+
 /** Os pares que se cruzam, com quanto se cruzam — a mensagem é o diagnóstico. */
 function sobreposicoes(tintas: Tinta[]): string[] {
   const achados: string[] = [];
@@ -267,53 +338,94 @@ function entrada(over: Partial<Parameters<typeof renderDocumentPdf>[0]> = {}) {
 }
 
 /**
- * O espaço de entrada da régua de sobreposição.
+ * O espaço de entrada da régua de sobreposição — um PRODUTO, não uma união.
  *
- * ⚠️ Ele não é decorativo: o achado T6 registrou que *"a regra era geral, o
- * espaço de entrada não era"* — a trava de borda existia e não pegava a linha
- * do médico porque nenhum caso alimentava `doctorName`. Cada linha abaixo move
- * um bloco do layout para perto de outro, que é a única forma de a régua ter o
- * que medir.
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ELE ERA UMA CRUZ, E O GATE ATRAVESSOU PELO BURACO — achado **Q35** do
+ * `testar-sistema:discriminacao`, 3ª rodada.
+ *
+ * A lista anterior tinha `atestado` e `pedido de exame` com corpo e nome
+ * CURTOS, e tinha `corpo denso` e `nome comprido` herdando `kind: RECEITA`. O
+ * par que quebra a pilha — corpo denso **×** nome comprido — só existia dentro
+ * de `RECEITA`, no caso de regressão da B439. Quebrando a pilha SÓ para
+ * `ATESTADO`, o gate mediu 198,2×2,9pt de tinta sobre tinta com **117 casos
+ * verdes**: a B439 inteira, viva, em outro `kind`.
+ *
+ * ⚠️ É a lição do T6 pela terceira vez no mesmo sprint — *"a regra era geral, o
+ * espaço de entrada não era"* — e da terceira vez dentro do arquivo escrito
+ * citando essa lição. A regra permanente que o gate propõe fecha justamente
+ * isto: **a trava tem de provar a propriedade em TODO o domínio dela — todo
+ * gerador, todo `kind`, toda entrada — e não num ponto escolhido.**
+ *
+ * ✅ Agora `CASOS` é `kind × corpo × nome`, mais os eixos que não pertencem ao
+ * produto (paciente/clínica no teto, médico sem CRM) cruzados com os três
+ * `kind`. Nenhuma combinação depende de alguém ter lembrado de escrevê-la.
  *
  * ⛔ Os tetos são os REAIS do produto, não inventados: `UpdateMyNameSchema`
- * aceita 120, o nome do paciente 200, e o corpo 4.000 no Zod.
+ * aceita 120, `SignupSchema.name` NÃO tem `.max()` (por isso o de 160), o nome
+ * do paciente 200 e o corpo 4.000 no Zod.
+ * ═══════════════════════════════════════════════════════════════════════════
  */
-const CASOS: [string, Partial<Parameters<typeof renderDocumentPdf>[0]>][] = [
-  ["receita curta", {}],
-  ["atestado", { kind: "ATESTADO" as const }],
-  ["pedido de exame", { kind: "PEDIDO_EXAME" as const }],
+const KINDS = ["RECEITA", "ATESTADO", "PEDIDO_EXAME"] as const;
+
+/** O eixo do CORPO: o que empurra a assinatura para baixo. */
+const CORPOS_DO_DOCUMENTO: [string, string][] = [
+  ["corpo curto", "Dipirona 500mg — 1 comprimido de 6/6h por 3 dias."],
   [
-    "corpo denso (empurra a assinatura para baixo)",
-    {
-      body: Array.from({ length: 40 }, () => LINHA_SEM_DIGITO).join("\n"),
-    },
+    "corpo denso 32 linhas (o único tamanho em que o piso chega a valer)",
+    Array.from({ length: 32 }, () => LINHA_SEM_DIGITO).join("\n"),
+  ],
+  [
+    "corpo denso 40 linhas",
+    Array.from({ length: 40 }, () => LINHA_SEM_DIGITO).join("\n"),
   ],
   [
     "corpo que pagina em 3+ folhas",
-    {
-      body: Array.from({ length: 120 }, () => LINHA_SEM_DIGITO).join("\n"),
-    },
+    Array.from({ length: 120 }, () => LINHA_SEM_DIGITO).join("\n"),
   ],
-  ["corpo sem espaço no teto do Zod", { body: "A".repeat(4000) }],
-  ["nome de médico no teto do cadastro (120)", { doctorName: "a".repeat(120) }],
+  ["corpo sem espaço no teto do Zod (4.000)", "A".repeat(4000)],
+];
+
+/** O eixo do NOME DO MÉDICO: o que faz o bloco de autoria crescer para baixo. */
+const NOMES_DO_MEDICO: [string, string][] = [
+  ["nome curto", "Dra. Ana Souza"],
   [
-    "nome de médico brasileiro comprido",
-    {
-      doctorName:
-        "Dra. Maria Aparecida da Conceição Gonçalves de Albuquerque Vasconcelos",
-    },
+    "nome brasileiro comprido (70)",
+    "Dra. Maria Aparecida da Conceição Gonçalves de Albuquerque Vasconcelos",
   ],
+  ["nome no teto do cadastro (120)", "a".repeat(120)],
+  // 160 é ALCANÇÁVEL: `SignupSchema.name` não tem `.max()` — só o cadastro tem.
+  ["nome de 160 (o cadastro não limita)", "b".repeat(160)],
+];
+
+/** Os eixos que NÃO pertencem ao produto — cruzados com os três `kind` mesmo assim. */
+const OUTROS_EIXOS: [string, Partial<Parameters<typeof renderDocumentPdf>[0]>][] = [
   [
     "paciente e clínica no teto do Zod (200)",
-    {
-      patientName: "P".repeat(200),
-      clinicName: "C".repeat(200),
-    },
+    { patientName: "P".repeat(200), clinicName: "C".repeat(200) },
   ],
-  [
-    "médico sem CRM (toda a base de hoje)",
-    { doctorCrm: null, doctorCrmUf: null },
-  ],
+  ["médico sem CRM (toda a base de hoje)", { doctorCrm: null, doctorCrmUf: null }],
+];
+
+const CASOS: [string, Partial<Parameters<typeof renderDocumentPdf>[0]>][] = [
+  ...KINDS.flatMap((kind) =>
+    CORPOS_DO_DOCUMENTO.flatMap(([rotuloDoCorpo, body]) =>
+      NOMES_DO_MEDICO.map(
+        ([rotuloDoNome, doctorName]): [
+          string,
+          Partial<Parameters<typeof renderDocumentPdf>[0]>,
+        ] => [`${kind} · ${rotuloDoCorpo} · ${rotuloDoNome}`, { kind, body, doctorName }],
+      ),
+    ),
+  ),
+  ...KINDS.flatMap((kind) =>
+    OUTROS_EIXOS.map(
+      ([rotulo, over]): [string, Partial<Parameters<typeof renderDocumentPdf>[0]>] => [
+        `${kind} · ${rotulo}`,
+        { kind, ...over },
+      ],
+    ),
+  ),
 ];
 
 /**
@@ -355,6 +467,35 @@ describe("nenhuma tinta é impressa por cima de outra", () => {
    * de todos os casos e reprova uma vez só com a lista inteira: quem quebrar a
    * geometria vê os dez de uma vez, não o primeiro.
    */
+  it("🔒 o espaço de entrada é um PRODUTO — a âncora contra a cruz voltar @spec:AC-3.2.1", () => {
+    /*
+     * ☠️ A TRAVA DA TRAVA, e ela vem do Q35. Nada impede alguém de "enxugar"
+     * `CASOS` de volta para uma união de casos avulsos — o arquivo continuaria
+     * com o mesmo título, o mesmo laço e a mesma asserção, e voltaria a não
+     * cruzar corpo denso com nome comprido fora de `RECEITA`.
+     *
+     * Este caso afirma a FORMA do espaço de entrada: toda combinação
+     * `kind × corpo × nome` está presente, e a contagem fecha. Encolher um eixo
+     * reprova aqui, com o nome da combinação que sumiu.
+     */
+    const esperado =
+      KINDS.length * (CORPOS_DO_DOCUMENTO.length * NOMES_DO_MEDICO.length + OUTROS_EIXOS.length);
+    expect(CASOS.length, "o espaço de entrada encolheu").toBe(esperado);
+    expect(new Set(CASOS.map(([rotulo]) => rotulo)).size, "rótulos repetidos").toBe(esperado);
+
+    const faltando: string[] = [];
+    for (const kind of KINDS)
+      for (const [rotuloDoCorpo] of CORPOS_DO_DOCUMENTO)
+        for (const [rotuloDoNome] of NOMES_DO_MEDICO) {
+          const alvo = `${kind} · ${rotuloDoCorpo} · ${rotuloDoNome}`;
+          if (!CASOS.some(([rotulo]) => rotulo === alvo)) faltando.push(alvo);
+        }
+    expect(
+      faltando,
+      `o produto virou cruz de novo — combinações ausentes:\n  ${faltando.join("\n  ")}`,
+    ).toEqual([]);
+  });
+
   it("🔴 em nenhum caso realista dois retângulos desenhados se cruzam @spec:AC-3.2.1", async () => {
     const problemas: string[] = [];
     for (const [nome, over] of CASOS) {
@@ -380,7 +521,7 @@ describe("nenhuma tinta é impressa por cima de outra", () => {
        * rodadas.
        */
       const bytes = await renderDocumentPdf(entrada(over));
-      const tintas = await tintasDoPdf(bytes);
+      const tintas = await tintasConferidas(bytes, nome);
 
       /*
        * ☠️ AS ÂNCORAS CONTRA O LAÇO VAZIO — achado (c) do `evaluator`. Uma
@@ -458,7 +599,7 @@ describe("nenhuma tinta é impressa por cima de outra", () => {
     const bytes = await renderDocumentPdf(
       entrada(CORPO_DENSO_MAIS_NOME_COMPRIDO),
     );
-    const tintas = await tintasDoPdf(bytes);
+    const tintas = await tintasConferidas(bytes, "regressão B439");
     expect(
       tintas.length,
       "o leitor não achou tinta — a régua seria vácuo",
@@ -500,6 +641,216 @@ describe("nenhuma tinta é impressa por cima de outra", () => {
 });
 
 /* ────────────────────────────────────────────────────────────────────────
+ * 1b. A MESMA RÉGUA NOS OUTROS DOIS GERADORES  (Q03)
+ * ────────────────────────────────────────────────────────────────────── */
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A RÉGUA COBRIA 1 DE 3 GERADORES — achado **Q03** do gate
+ * `testar-sistema:discriminacao`, 3ª rodada.
+ *
+ * O bloco acima importava só `renderDocumentPdf`. `renderProntuarioPdf` e
+ * `renderReceiptPdf` têm a MESMA pilha de pé de folha — aviso legal ancorado no
+ * chão, hash, autoria, régua — e não tinham régua nenhuma. Revertendo as quatro
+ * ordenadas do prontuário para as fixas de antes (46, 58, 70, 84), o gate mediu
+ * com a suíte COMPLETA em **`apps/web` 1133 passed, zero falha**:
+ *
+ *     PRONT nome=70  → 42,5×5,0pt   entre a data e "Integridade (sha-256): …"
+ *     PRONT nome=120 → 259,0×5,0pt
+ *     PRONT nome=160 → 319,6×5,0pt
+ *
+ * 🔴 O QUE FICA ILEGÍVEL É O HASH SHA-256 DE INTEGRIDADE — a única coisa no
+ * papel que permite conferir que o prontuário não foi alterado. Sobreposto a
+ * partir de 70 caracteres de nome, dentro do teto de 120 do
+ * `UpdateMyNameSchema`. E é o gerador MAIS PERMANENTE dos três: `signature.ts`
+ * grava este PDF no storage e comita o `pdfKey` ANTES de assinar, num bloco
+ * idempotente — falhou a assinatura, o artefato FICA e é reaproveitado. A CFM
+ * 1.821/2007 manda guardar 20 anos.
+ *
+ * ✅ `tintasDoPdf` e `sobreposicoes` nunca conheceram gerador nenhum: elas leem
+ * bytes de PDF. O que faltava eram as chamadas, cada uma com o espaço de
+ * entrada do SEU gerador. É a mesma propriedade, dita sobre os três.
+ *
+ * ⚠️ O eixo do NOME é o mesmo `NOMES_DO_MEDICO` de propósito: nos três casos é
+ * o nome do profissional vindo do MESMO cadastro (`UpdateMyNameSchema`, 120;
+ * `SignupSchema`, sem `.max()`). Um eixo, três geradores.
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+const CONDUTAS_DO_PRONTUARIO: [string, string][] = [
+  ["conduta curta", "Repouso relativo e hidratação oral abundante."],
+  [
+    "conduta densa 32 linhas",
+    Array.from({ length: 32 }, () => LINHA_SEM_DIGITO).join("\n"),
+  ],
+  [
+    "conduta que pagina em 3+ folhas",
+    Array.from({ length: 120 }, () => LINHA_SEM_DIGITO).join("\n"),
+  ],
+  ["conduta sem espaço (4.000)", "A".repeat(4000)],
+];
+
+function entradaDoProntuario(
+  over: Partial<Parameters<typeof renderProntuarioPdf>[0]> = {},
+) {
+  return {
+    clinicName: "Clínica Boa Saúde",
+    patientName: "Maria Aparecida da Silva",
+    content: { conduta: "Repouso e hidratação." } as StructuredProntuario,
+    sections: [
+      { label: "Plano", keys: ["conduta" as CanonicalFieldKey] },
+    ] as TemplateSection[],
+    contentHash: "a".repeat(64) as string | null,
+    authorName: "Dra. Ana Souza",
+    authorCrm: "123456" as string | null,
+    approvedAt: new Date("2026-08-26T14:00:00Z"),
+    ...over,
+  };
+}
+
+/** ⛔ Teto REAL: `description` é `.max(140)` no Zod do financeiro. */
+const DESCRICOES_DO_RECIBO: [string, string][] = [
+  ["descrição curta", "Consulta de retorno em 26/08/2026"],
+  [
+    "descrição no teto do Zod (140), com espaços",
+    `${"Consulta de retorno com reavaliação do plano terapêutico ".repeat(3)}`.slice(0, 140),
+  ],
+  ["descrição no teto do Zod (140), sem espaço nenhum", "D".repeat(140)],
+];
+
+function entradaDoRecibo(over: Partial<Parameters<typeof renderReceiptPdf>[0]> = {}) {
+  return {
+    clinicName: "Clínica Boa Saúde",
+    receiptNumber: "AB12CD34",
+    patientName: "Maria Aparecida da Silva",
+    description: "Consulta de retorno em 26/08/2026",
+    amountCents: 25000,
+    methodLabel: "Pix" as string | null,
+    paidAt: new Date("2026-08-26T14:00:00Z"),
+    issuerName: "Dra. Ana Souza",
+    issuerCrm: "123456" as string | null,
+    ...over,
+  };
+}
+
+/**
+ * As âncoras comuns aos dois geradores sem QR.
+ *
+ * Nenhum dos dois desenha imagem: exigir ZERO é o mesmo gesto do
+ * `contarImagens === 1` do documento — se o parser passar a inventar retângulo,
+ * ou se alguém acrescentar uma imagem sem pensar na pilha, isto acusa.
+ */
+async function tintasDeUmaFolhaPorFolha(
+  bytes: Uint8Array,
+  rotulo: string,
+): Promise<Tinta[]> {
+  const tintas = await tintasConferidas(bytes, rotulo);
+  expect(
+    tintas.length,
+    `[${rotulo}] o leitor não achou tinta — a régua abaixo seria vácuo`,
+  ).toBeGreaterThan(5);
+  expect(
+    tintas.filter((t) => !t.ehTexto).length,
+    `[${rotulo}] este gerador não desenha imagem — o parser leu um retângulo que não existe`,
+  ).toBe(0);
+  expect(
+    new Set(tintas.map((t) => t.pagina)).size,
+    `[${rotulo}] todas as tintas caíram numa página só — a leitura por página não separou nada`,
+  ).toBe((await PDFDocument.load(bytes)).getPageCount());
+  return tintas;
+}
+
+describe("o prontuário aprovado — a mesma régua do documento médico", () => {
+  it("🔴 em nenhum caso realista duas tintas do prontuário se cruzam @spec:AC-3.2.1", async () => {
+    /*
+     * O produto `conduta × nome do autor`, mais os dois eixos que não pertencem
+     * a ele. `contentHash: null` não é caso teórico: sem hash a autoria DESCE e
+     * ocupa o degrau que era do hash — é o único cenário em que a pilha tem três
+     * degraus em vez de quatro, e é onde um piso mal calculado aparece.
+     */
+    const casos: [string, Partial<Parameters<typeof renderProntuarioPdf>[0]>][] = [
+      ...CONDUTAS_DO_PRONTUARIO.flatMap(([rotuloDaConduta, conduta]) =>
+        NOMES_DO_MEDICO.map(
+          ([rotuloDoNome, authorName]): [
+            string,
+            Partial<Parameters<typeof renderProntuarioPdf>[0]>,
+          ] => [
+            `${rotuloDaConduta} · ${rotuloDoNome}`,
+            { content: { conduta } as StructuredProntuario, authorName },
+          ],
+        ),
+      ),
+      [
+        "sem hash de integridade (a autoria desce um degrau) · nome de 120",
+        { contentHash: null, authorName: "a".repeat(120) },
+      ],
+      [
+        "sem CRM · nome de 160",
+        { authorCrm: null, authorName: "b".repeat(160) },
+      ],
+      [
+        "paciente e clínica no teto do Zod (200)",
+        { patientName: "P".repeat(200), clinicName: "C".repeat(200) },
+      ],
+    ];
+    expect(casos.length, "o espaço de entrada do prontuário encolheu").toBe(
+      CONDUTAS_DO_PRONTUARIO.length * NOMES_DO_MEDICO.length + 3,
+    );
+
+    const problemas: string[] = [];
+    for (const [nome, over] of casos) {
+      const bytes = await renderProntuarioPdf(entradaDoProntuario(over));
+      const tintas = await tintasDeUmaFolhaPorFolha(bytes, nome);
+      for (const cruz of sobreposicoes(tintas)) problemas.push(`[${nome}] ${cruz}`);
+    }
+    expect(
+      problemas,
+      `tinta sobre tinta no PRONTUÁRIO — e o que fica ilegível é o hash de integridade:\n  ${problemas.join("\n  ")}`,
+    ).toEqual([]);
+  });
+});
+
+describe("o recibo de honorários — a mesma régua, com um degrau a menos", () => {
+  it("🔴 em nenhum caso realista duas tintas do recibo se cruzam @spec:AC-3.2.1", async () => {
+    /*
+     * ⚠️ O recibo é o gerador que o gate classificou 🟡 no Q37 (piso do recibo
+     * → 0 sobreviveu, "sem dano demonstrável hoje"): ele NÃO pagina e a pilha
+     * dele tem três degraus. Sem dano demonstrável não é o mesmo que sem régua
+     * — o Q03 é justamente o que acontece quando um gerador fica de fora.
+     */
+    const casos: [string, Partial<Parameters<typeof renderReceiptPdf>[0]>][] = [
+      ...DESCRICOES_DO_RECIBO.flatMap(([rotuloDaDescricao, description]) =>
+        NOMES_DO_MEDICO.map(
+          ([rotuloDoNome, issuerName]): [
+            string,
+            Partial<Parameters<typeof renderReceiptPdf>[0]>,
+          ] => [`${rotuloDaDescricao} · ${rotuloDoNome}`, { description, issuerName }],
+        ),
+      ),
+      ["sem forma de pagamento", { methodLabel: null }],
+      ["emissor sem CRM · nome de 160", { issuerCrm: null, issuerName: "b".repeat(160) }],
+      [
+        "paciente e clínica no teto do Zod (200)",
+        { patientName: "P".repeat(200), clinicName: "C".repeat(200) },
+      ],
+    ];
+    expect(casos.length, "o espaço de entrada do recibo encolheu").toBe(
+      DESCRICOES_DO_RECIBO.length * NOMES_DO_MEDICO.length + 3,
+    );
+
+    const problemas: string[] = [];
+    for (const [nome, over] of casos) {
+      const bytes = await renderReceiptPdf(entradaDoRecibo(over));
+      const tintas = await tintasDeUmaFolhaPorFolha(bytes, nome);
+      for (const cruz of sobreposicoes(tintas)) problemas.push(`[${nome}] ${cruz}`);
+    }
+    expect(
+      problemas,
+      `tinta sobre tinta no RECIBO:\n  ${problemas.join("\n  ")}`,
+    ).toEqual([]);
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────
  * 2. A LINHA DO MÉDICO TEM RÉGUA PRÓPRIA  (n33)
  * ────────────────────────────────────────────────────────────────────── */
 
@@ -536,7 +887,7 @@ describe("a identificação do prescritor cabe embaixo da linha de assinatura", 
     const bytes = await renderDocumentPdf(entrada({ doctorName: nome }));
     const pdf = await PDFDocument.load(bytes);
     const ultima = pdf.getPageCount() - 1;
-    const tintas = (await tintasDoPdf(bytes)).filter(
+    const tintas = (await tintasConferidas(bytes, "bloco de autoria")).filter(
       (t) => t.pagina === ultima && t.ehTexto,
     );
     expect(
@@ -619,7 +970,7 @@ describe("o protocolo é legível em toda folha, não só embutido na URL", () =
       const bytes = await renderDocumentPdf(entrada({ body }));
       const pdf = await PDFDocument.load(bytes);
       const total = pdf.getPageCount();
-      const tintas = await tintasDoPdf(bytes);
+      const tintas = await tintasConferidas(bytes, rotulo);
       expect(
         tintas.length,
         `[${rotulo}] o leitor não achou tinta — a régua seria vácuo`,
@@ -685,7 +1036,7 @@ describe("a numeração de página conta a verdade", () => {
       "a fixture parou de paginar — o caso não mediria nada",
     ).toBeGreaterThan(2);
 
-    const tintas = await tintasDoPdf(bytes);
+    const tintas = await tintasConferidas(bytes, "numeração de página");
     expect(
       tintas.length,
       "o leitor não achou tinta — a régua seria vácuo",
