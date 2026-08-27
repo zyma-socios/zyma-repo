@@ -1133,7 +1133,7 @@
           "acceptance_criteria": [
             "Os 3 tipos de documento saem com rodapé, protocolo e QR @spec:AC-3.2.1",
             "Teste automatizado FALHA se o PDF passar de 85 KB @spec:AC-3.2.2",
-            "QR escaneado por celular real abre a rota correta (passo humano) @spec:AC-3.2.3:manual",
+            "QR escaneado por celular real abre a rota correta (passo humano) @spec:AC-3.2.3:manual 🙋 **DISPENSADO PELO DONO em 27/08/2026, SEM EXECUÇÃO** — aprovado por decisão dele, não por teste que passou. Diferido para os primeiros testes reais com médico. ⚠️ REGISTRO HONESTO: o dono dispensou por acreditar que precisaria de certificado ICP, e NÃO precisa — o QR é impresso na EMISSÃO (todo documento nasce `NAO_ASSINADO` com o QR já na página, medido pelo gate `conserta-design-ruim`). Basta emitir, imprimir e apontar a câmera. Quem exige certificado é a seção A6 do `docs/CHECKLIST-LANCAMENTO.md` (D60), que é outro bloqueio. Fechável em minutos, sem depender de terceiro.",
             "PDF com médico sem crmUf é gerado sem quebrar @spec:AC-3.2.4",
             "Nenhum caminho escreve no PDF depois de assinado @spec:AC-3.2.5",
             "375px verificado @spec:AC-3.2.6:manual"
@@ -1239,7 +1239,7 @@
           "acceptance_criteria": [
             "— baseline `detalhe` aplicado: estados de carregando, vazio, erro e sucesso —",
             "`curl` na rota, com protocolo válido e SEM cookie de sessão, devolve 200 — não 302 para /login (prova de que a allowlist da 3.1 e a policy de RLS estão de pé) @spec:AC-3.3.1",
-            "Protocolo válido abre a página SEM sessão (testar em janela anônima) @spec:AC-3.3.2:manual",
+            "Protocolo válido abre a página SEM sessão (testar em janela anônima) @spec:AC-3.3.2:manual 🙋 **DISPENSADO PELO DONO em 27/08/2026, SEM EXECUÇÃO** — aprovado por decisão dele, não por teste que passou. Diferido para os primeiros testes reais. ⚠️ REGISTRO HONESTO: não depende de certificado nenhum — é abrir uma janela anônima numa URL pública. O equivalente automatizado JÁ PASSA (AC-3.3.1: `curl` sem cookie devolvendo 200, medido SERVINDO, com `/dashboard` como controle dando 307). O que este criterion acrescenta sobre o AC-3.3.1 é só o navegador de verdade. Fechável em minutos.",
             "🔴 Inspecionar o payload RSC: não contém nome completo do paciente, nenhum campo clínico, nenhuma URL de PDF @spec:AC-3.3.3",
             "Protocolo inexistente devolve 404 genérico @spec:AC-3.3.4",
             "Documento assinado por mock exibe o aviso de sem validade @spec:AC-3.3.5",
@@ -1396,6 +1396,15 @@
         "contagem_de_criteria": "⚠️ O prompt do sprint fala em 17 criteria numerados; hoje são **18** (6+6+6). A diferença é o `AC-3.1.6`, acrescentado em 26/08 depois que o prompt foi escrito.",
         "asm_e_perguntas": "Nenhuma ASM aberta afeta esta entrega. Q1 ✅ resolvida. Q2 é do sprint 5 (não afeta o 3). Q3 é `go-live`, declaradamente não bloqueia merge — mas segue ABERTA e é registrada aqui: base legal e contrato de operador com a e-Sec/Certillion para dado sensível de saúde.",
         "erro_meu_durante_a_avaliacao": "☠️ Registro porque a regra da casa manda: eu quase reportei um 🔴 falso. Minha primeira medição geométrica acusou 'INVADE-QR x=56..589,1' no rodapé — era artefato do MEU regex, que parava no hífen de `/Helvetica-9742682568` e por isso nunca casava o `Tf`, medindo tudo a 10pt em vez de 7,5pt. Refeito com a fonte e o tamanho certos: 0 problemas. É a classe 'asserção sobre o objeto errado', desta vez cometida pelo avaliador. Pelo mesmo motivo NÃO reportei a falha de `@repo/db#db:generate` no `check-types`: era `EPERM` renomeando `query_engine-windows.dll.node` com o dev server de pé — parado o servidor, 8/8 verde."
+      },
+      "dispensas_do_dono": {
+        "quando": "2026-08-27",
+        "quem": "o dono, por decisão explícita nesta sessão",
+        "o_que": "AC-3.2.3 (QR escaneado por celular real) e AC-3.3.2 (janela anônima) marcados como APROVADOS PELO DONO e diferidos para os primeiros testes reais.",
+        "natureza_do_registro": "☠️ Isto NÃO é 'o teste passou'. É o dono aceitando o risco de não executar agora. A distinção existe porque a lição mais cara deste sprint (B432/D68) foi exatamente um registro que AFIRMAVA algo não verificado — seis gates aprovaram um rodapé que dizia 'assinado' antes de existir assinatura. Registro que induz a erro é o defeito, não a formalidade.",
+        "a_premissa_do_dono_estava_errada_e_isso_esta_registrado": "O dono dispensou dizendo não ter certificado para assinar e ver o QR. ⚠️ NENHUM DOS DOIS depende de certificado. O QR é impresso na EMISSÃO — todo documento nasce `NAO_ASSINADO` com o QR já na página. E o AC-3.3.2 é abrir janela anônima numa rota pública, cujo equivalente automatizado (AC-3.3.1) já passa por `curl` medido SERVINDO. Quem exige certificado é a seção A6 do CHECKLIST-LANCAMENTO (D60), outro bloqueio, já rastreado. Os dois são fecháveis em minutos e sem terceiro — está anotado no checklist para ele ver ao acordar.",
+        "onde_mais_esta_registrado": "docs/CHECKLIST-LANCAMENTO.md, seção A6 (subseção dos primeiros testes do sprint 3)",
+        "seguem_abertos_de_verdade": "AC-3.2.6 e AC-3.3.6 (375px + acessibilidade) — não dispensados."
       }
     },
     {
