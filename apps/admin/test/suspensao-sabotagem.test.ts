@@ -1032,11 +1032,19 @@ describe("B82 fechado: 404 no nosso id, assinatura VIVA na conta", () => {
     expect(r.code).toBe("conflict");
     expect(suspensoesAbertas()).toHaveLength(0);
     expect(h.pausasEfetivas).toBe(0);
-    expect(
-      h.sentry.some(
-        (l) => l.erro instanceof Error && l.erro.message === "multiplas_assinaturas_cobrando",
-      ),
-    ).toBe(true);
+    /*
+     * ⚠️ Era `l.erro.message === "multiplas_assinaturas_cobrando"` — a mensagem
+     * exata do `Error` sintético. Passou a reprovar quando o achado **V2** do
+     * gate `verificar-seguranca:full` (4ª rodada) mandou `capturarFalha` REDUZIR
+     * o erro antes de entregá-lo ao Sentry: a mensagem de um objeto de erro é
+     * texto livre e não atravessa mais, porque é nela que o Prisma ecoa a linha
+     * lida — e o painel lê `user` e `Organization`.
+     *
+     * A propriedade que este caso sempre quis: alarme ÚNICO, e quem o abrir
+     * consegue nomear a condição. A razão viaja pela frase do call-site.
+     */
+    expect(h.sentry, "avisou zero vezes, ou avisou duas").toHaveLength(1);
+    expect((h.sentry[0]!.erro as Error).message).toMatch(/COBRANDO/);
   });
 });
 

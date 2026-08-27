@@ -83,6 +83,7 @@ export {
 export {
   REDACTED,
   SAFE_CONTEXT_KEYS,
+  safeErrorForTransport,
   scrubContext,
   scrubError,
   scrubText,

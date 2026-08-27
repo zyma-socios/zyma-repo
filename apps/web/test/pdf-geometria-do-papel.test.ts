@@ -413,12 +413,20 @@ describe("nenhuma tinta é impressa por cima de outra", () => {
     ).toEqual([]);
   });
 
-  it("🔴 ACHADO ABERTO: corpo denso + nome comprido imprime o CRM por cima do aviso da CFM @spec:AC-3.2.1", async () => {
+  it("🔒 REGRESSÃO B439: corpo denso + nome comprido NÃO imprime o CRM por cima do aviso da CFM @spec:AC-3.2.1", async () => {
     /*
      * ═══════════════════════════════════════════════════════════════════════
-     * 🔴 ESTE CASO REPROVA CONTRA O CÓDIGO DE HOJE, E ISSO É O RESULTADO — NÃO
-     * UM DEFEITO DO TESTE. Ele está separado dos demais de propósito, para que
-     * quem rodar a suíte leia o diagnóstico no título em vez de caçá-lo.
+     * ✅ ESTE CASO REPROVAVA CONTRA O CÓDIGO DE HOJE — e foi assim que a B439
+     * nasceu. O conserto entrou no MESMO commit que escreveu o caso, e o título
+     * e este bloco ficaram para trás afirmando um 🔴 que já não existia. Quem
+     * varresse a suíte à procura de pendências contaria um achado fantasma; quem
+     * confiasse no título poderia "consertar" o caso AFROUXANDO a régua.
+     *
+     * ⚠️ Achado V8 do gate `verificar-seguranca:full`, 4ª rodada — e é a pergunta
+     * do B432 aplicada à própria suíte: *isto é verdade no instante em que é
+     * lido?* Corrigido em 27/08/2026.
+     *
+     * O caso fica como REGRESSÃO: ele guarda a entrada exata que quebrava.
      *
      * Medido no HEAD `0a36ca3`, SEM mutação nenhuma:
      *

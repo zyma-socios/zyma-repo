@@ -1357,3 +1357,257 @@ IDENTICO-r2 | packages/db/test/verificacao-publica.rls.test.ts
 3. **E o CRM do médico sai do papel** quando o nome dele passa de ~60 caracteres, coisa que o próprio cadastro permite até 120 — foi este sprint que encurtou a folga ao acrescentar a UF.
 4. **O código de verificação vaza para o Sentry por 12 caminhos, não 4** como eu havia dito: numa rota cuja única tranca é esse código, recomendo tratar como bloqueio antes de ligar em produção — mas quem aceita esse risco é você, com decisão datada.
 5. **O papel do prontuário ainda cita uma norma cuja exigência é justamente a assinatura que ele não tem** — a sua distinção vale para a receita, não para o prontuário; falta uma decisão sua só sobre essa linha.
+
+---
+
+# 4ª rodada — RETESTE sobre `2625e7c` (branch `fix/icp-s3-n03-e-residuo`)
+
+> ⚠️ **Bloco colado pelo orquestrador da sessão, não escrito pelo gate.** O agente
+> `security-auditor` produziu este relatório integralmente mas o harness dele
+> proíbe gravar arquivos `.md` de relatório — mesmo caso da 3ª rodada.
+
+| | |
+|---|---|
+| **Contra o quê medi** | commit **`2625e7c`**, árvore limpa no início **e no fim** (`git status --porcelain` = 0 nas duas pontas) |
+| **Escrita minha em código** | **nenhuma permanente**. Três mutações aplicadas e revertidas + um arquivo de teste efêmero, apagado |
+| **Banco** | Neon **dev**, papel `zyma_app`. Semeei **3 linhas** em `Document` e **apaguei as 3** (`RESTAM: 0`). ⛔ Produção não foi tocada |
+| **Servidor** | `next dev --port 3009` (porta própria) + coletor de envelopes do Sentry em `127.0.0.1:9911`. **Os dois foram encerrados** |
+| **Suítes no fim** | core **949 passed** · web **1116 passed / 64 skipped** · db **83 passed / 169 skipped** |
+
+## Veredito
+
+# 🔴 — o conserto do B430/D70 **resiste** (provado servindo). Mas o commit `0a36ca3` abriu um canal NOVO de dado pessoal para o Sentry, e a trava do próprio D70 aprova a reabertura dele.
+
+| # | Sev | Uma linha | Novo? |
+|---|---|---|---|
+| **B430/D70** | ✅ | protocolo **redigido no envelope real**, servindo, com controle positivo e negativo | fechado no código |
+| **V1** | 🟡 | a trava do D70 guarda a **função**, não a **fiação**: `beforeSendTransaction`/`beforeSendSpan` viram identidade e **949+1116+1313 casos seguem verdes** | **novo** |
+| **V2** | 🔴 | o `captureIssue` novo de `documents.ts` manda o erro **cru** ao Sentry, e um erro do Prisma **ecoa `title = "Receita de <NOME COMPLETO DO PACIENTE>"`** — medido no envelope | **novo** |
+| **V3** | 🟡 | o ramo `DomainError` **engole o alerta**: S3 fora do ar → toast + **zero evento no Sentry**, `cause` descartada, e a linha de log **afirma o que é falso** | **novo** |
+| **V4** | 🟡 | `/p/{token}`: token vaza no envelope **real**, e a trava que "documenta a fronteira" usa uma string que **não tem a forma** do token do produto | **novo** |
+| **V5** | 🔵 | o vínculo gerador↔scrubber é por **literal duplicado** em 4 arquivos, não por import | **novo** |
+| **V6** | 🔵 | campos do evento que `scrubSentryEvent` não toca (`logentry`, `fingerprint`, `stacktrace`, `event.spans`) | **novo** |
+| **V7** | 🔵 | a fronteira `\b … (?![0-9A-Z])` do padrão — 5 molduras medidas em que ele não redige | **novo** |
+| **V8** | 🔵 | `pdf-geometria-do-papel.test.ts:416` passa VERDE com o título **"🔴 ACHADO ABERTO"** | **novo** |
+| **T1 / T2** | ✅ | **fechados, medidos pelo gate**, não aceitos do relatório do evaluator | fechados |
+| **B431 / B425 / S5** | 🔵/⚠️ | remedidos, **seguem exatamente como descritos** | reconfirmados |
+
+## 1. B430/D70 — o motivo de eu ter voltado. **Resiste.**
+
+O conserto nasceu em **`f8e07bb`**, depois do `6ce1d11` medido na 3ª rodada. Confirmado:
+nenhum chapéu de segurança tinha olhado.
+
+### 1.1 A prova que vale — **servindo**, envelope real do Sentry
+
+```
+=== envelope #14 transaction="GET /verificar/[protocolo]"
+   request.url             = "/verificar/[protocolo]"
+   trace.data[http.target] = "/verificar/[protocolo]"
+   trace.data[http.route]  = "/verificar/[protocolo]"
+   trace.data[next.route]  = "/verificar/[protocolo]"
+   >>> PROTOCOLO INTEIRO no item?   false
+   >>> rotulo [protocolo] presente? true
+   >>> spans que ainda contem o protocolo: 0
+```
+
+**Controle negativo, vindo de um erro do próprio gate.** Um protocolo inventado
+(`GATE4RODADAZZZZZZZZZZZZZZZ`) tem um **`O`**, letra que o alfabeto Crockford exclui —
+e saiu inteiro:
+
+```
+=== envelope #13
+   request.url = "/verificar/GATE4RODADAZZZZZZZZZZZZZZZ"
+```
+
+⚠️ Registrado como **erro do gate, não do código** — é a "asserção sobre o objeto errado"
+dentro do instrumento de medida, e por pouco não virou um 🔴 falso. Mas o par vale: o #14
+prova **redação** (o rótulo está lá), e o #13 prova que o mecanismo é **dependente da
+FORMA** — que é a razão do V5.
+
+### 1.2 O padrão contra o gerador de verdade
+
+```
+20000 protocolos REAIS em "GET /verificar/<p>" -> nao redigidos: 0
+```
+
+### 1.3 Redige até dentro de um erro do Prisma
+
+No envelope real do `captureIssue`, o mesmo objeto que carrega o nome do paciente saiu com
+`verificationProtocol: "[protocolo]"`.
+
+### 1.4 O que foi ATACADO e NÃO abriu
+
+`event.transaction` (o que "nunca tinha sido varrido") · `request.url` e `referer` ·
+`exception.values[].value` · `breadcrumbs[].message` · `message` · `tags.*` ·
+`breadcrumbs[].data` (apagado inteiro) · `span.description` + 9 atributos de `data` ·
+`span.data['http.request.header.*']` (apagado) · `extra` · `user.username` ·
+`contexts.*` fora da allowlist · `event.culprit` (não existe no SDK 10.67) ·
+`beforeSendSpan` no modo span streaming · `localVariablesIntegration` (inerte: exige
+`includeLocalVariables`, que o projeto não seta).
+
+## 2. V1 🟡 — a trava do D70 guarda a FUNÇÃO, e a decisão está na FIAÇÃO
+
+**Onde**: `packages/core/src/observability/sentry-options.ts:237-241` e
+`sentry-options.test.ts:135-136`.
+
+```ts
+expect(opts.beforeSendTransaction).toBeTypeOf("function");
+expect(opts.beforeSendSpan).toBeTypeOf("function");
+```
+
+`toBeTypeOf("function")` é satisfeito pela **identidade**. Mutação medida — as duas linhas
+trocadas por uma função identidade:
+
+```
+@repo/core   949 passed  (0 failed)
+web         1116 passed  (0 failed)
+admin       1313 passed  (0 failed)
+```
+
+Contraste, no MESMO arquivo: trocar `beforeSend` por identidade **reprova 1 caso**.
+
+🔴 **Por que importa**: o envelope que carregava o protocolo (§1.1) é **transação**, não
+erro. Passa por `beforeSendTransaction` e `beforeSendSpan` — as duas fiações que a mutação
+desliga. A mutação que a suíte inteira aprova **reabre o B430 no canal fotografado**.
+
+## 3. V2 🔴 — o `captureIssue` novo manda o NOME COMPLETO DO PACIENTE para o Sentry
+
+**Onde**: `apps/web/lib/actions/documents.ts:191-196` (commit `0a36ca3`).
+
+O comentário do próprio commit afirma: *"O que NÃO vai é dado clínico nem o protocolo"*.
+**A metade do protocolo é VERDADE. A metade do dado clínico é FALSA** — a frase fala dos
+`fields`, mas o que também viaja é o **objeto de erro**, entregue inteiro a
+`Sentry.captureException`.
+
+```
+──── envelope #5   type=event  event=error
+--- exception.values[0].value ---
+Invalid `tx.document.create()` invocation:
+{
+  data: {
+    tenantId: "t_1", patientId: "p_1", kind: "RECEITA",
+    title: "Receita de Maria Aparecida da Conceicao Goncalves",   <<<< 🔴
+    pdfKey: "documents/t_1/p_1/receita-1.pdf",
+    verificationProtocol: "[protocolo]",                          <<<< ✅ redigido
+    patientInitials: "M.A.C.G."
+  }
+}
+--- contem protocolo? --- false      --- contem [protocolo]? --- true
+```
+
+Reproduzido contra o banco de dev (validação lançada **antes de qualquer SQL**):
+
+```
+classe: PrismaClientValidationError
+DEPOIS do scrubText — NOME sobrevive?      true
+DEPOIS do scrubText — PROTOCOLO sobrevive? false
+```
+
+Cadeia medida: o `title` é montado como `<rótulo do tipo> de <patient.name>`
+(`documents.ts:135`) → o Prisma ecoa o bloco `data` → o `catch` novo chama `captureIssue`
+→ `scrubText` varre `exception.values[].value` → **não há padrão para nome de pessoa**, e
+isso é declarado em `scrub.ts:92`. A defesa do projeto contra nome é a allowlist do
+`scrubContext`, que não alcança texto livre.
+
+🔴 **Por que 🔴 e não 🟡 neste projeto**: (a) o sprint **criou** o canal — antes de
+`0a36ca3` este `catch` devolvia `e.message` ao toast, que é local; (b) dado de saúde — o
+título associa pessoa identificável a ato clínico; (c) **o comentário desliga a próxima
+checagem**, que é a estrutura exata do B432.
+
+⚠️ **Alcance honesto**: o eco medido é o de `PrismaClientValidationError`, que dispara em
+descompasso client↔schema — a janela de deploy. E este sprint **tem uma migration
+(`20260826150000`) aplicada em dev e NÃO em produção**. As outras famílias foram
+raciocinadas, não medidas.
+
+## 4. V3 🟡 — o ramo `DomainError` engole o alerta
+
+**Onde**: `apps/web/lib/actions/documents.ts:181-190`. Medido com o adapter S3 apontado
+para endpoint morto:
+
+```
+  putObject / getDownloadUrl
+     classe: StorageError   instanceof DomainError = true
+     ramo  : TOAST=e.message  SENTRY=NAO
+     cause (perdida?): "Could not load credentials from any providers"
+```
+
+1. **S3 fora do ar ⇒ zero evento no Sentry.** O `warn` do logger não tem parâmetro de erro
+   (`logger.ts:101`): `cause`, `stack` e `name` somem. O commit afirma o contrário.
+2. **A linha de log mente**: diz *"o documento tem conteúdo que não se imprime"* sobre um
+   `StorageError`. Mesma classe do B432, agora no log.
+3. **`StorageConfigError` fala infraestrutura ao médico**: a mensagem cita nomes de
+   variável de ambiente e vai verbatim ao toast, por ser `DomainError` — o que o commit se
+   propôs a eliminar, sobrevivendo pela porta da regra de classe.
+
+⚠️ Cega o pior cenário: **produção mal configurada ⇒ toda emissão falha ⇒ nenhum alerta.**
+
+## 5. V4 🟡 — o irmão `/p/{token}`
+
+```
+🔴 VAZA em request.headers.referer = http://localhost:3009/p/DOAhM7x0o_RIru5NTzx8IQ
+```
+
+A trava documenta fronteira que não existe: usa uma string de 32 hex enquanto a forma real
+é `randomBytes(16).toString("base64url")` (22 chars). `20000 tokens REAIS: redigidos = 0`.
+O caso passa, mas mira em objeto que o produto não produz. ⚠️ Atenuante: `/p/{token}`
+**tem** rate limit e 2º fator — por isso 🟡.
+
+## 6–9. V5 a V8 (🔵)
+
+- **V5** — vínculo gerador↔scrubber por literal duplicado em 4 arquivos. Mutação do
+  alfabeto reprova 3 casos (não é silencioso, daí 🔵), mas os três são cópias em
+  `apps/web`; quem mudar o formato deixa `scrub.ts` para trás e ~95% dos protocolos
+  deixam de ser redigidos.
+- **V6** — `logentry`, `fingerprint`, `stacktrace` e `event.spans` não são varridos por
+  `scrubSentryEvent`. Inofensivos hoje. ⚠️ **Regra permanente candidata**:
+  `includeLocalVariables` **nunca** pode ser ligado neste projeto.
+- **V7** — 5 molduras em que o padrão não redige (colado a minúscula/dígito/underscore
+  antes, seguido de maiúscula/dígito). Nenhum call-site vivo produz.
+- **V8** — `pdf-geometria-do-papel.test.ts:416` passa verde com título "🔴 ACHADO ABERTO".
+  O B439 foi consertado no mesmo commit que escreveu o caso.
+
+## 10. T1 e T2 — fechados, medidos pelo gate
+
+T2: nomes de 55/66/70/120/160 chars, fonte lida do `Tf`, decodificação WinAnsi correta —
+nenhuma tinta passando da borda e o CRM presente. ⚠️ Correção de rumo registrada: os cinco
+reprovaram na 1ª execução com erro de codificação — **defeito do instrumento**, 0x97 é o
+travessão em WinAnsi. Teria sido cinco 🔴 falsos.
+
+T1: conduta de 4.000 chars sem perda · CRLF · U+03BC · U+200B · NBSP emitem · cirílico dá
+erro NOSSO em português. T5 e T6 fechados junto.
+
+## 11. A trava do `select` da rota anônima — atacada, segurou
+
+Apagado o bloco `select` inteiro de `page.tsx:98-105`: **2 failed**. ✅ Reprova por
+apagamento, não só por inversão.
+
+## 12. Reconferência
+
+**B431** 🔵 aberto: 30 requisições inválidas → 404×30, nenhum 429, cada uma custando ida ao
+Neon. **B425** ⚠️ aberto: a suíte da policy sai `10 skipped`, excluída do CI por decisão
+escrita em `ci.yml:166-170`. ✅ `@repo/core` **está** no CI, logo `protocolo-nao-vaza.test.ts`
+roda em PR. **S5** 🔵: `X-Powered-By` segue presente.
+
+**Zero delta de dependência**: `pnpm-lock.yaml` idêntico ao da 3ª rodada. Sem delta em
+IDOR, secrets, auth/sessão e upload/SSRF — medido por identidade de objeto.
+
+## Reteste — o que precisa passar para virar 🟢
+
+| # | Prova | Critério |
+|---|---|---|
+| **V2** | `issueDocument` falhando com erro do Prisma | o nome do paciente **não** aparece em nenhum campo; ⛔ a asserção precisa **reprovar antes** do conserto |
+| **V1** | as três saídas de `baseSentryOptions` | os três **redigem**; trocar qualquer um por identidade reprova |
+| **V3** | `StorageError` dentro de `issueDocument` | toast **genérico** E `captureIssue` chamado; o log não afirma "conteúdo não imprimível" |
+| **V4** | fixture do `/p/{token}` | gerada pela FORMA real, nunca literal |
+| **V5** | 500 saídas do gerador de protocolo por `scrubText` | nenhuma sobrevive |
+| **V8** | título e comentário de `pdf-geometria-do-papel.test.ts:416` | descrevem o estado de hoje |
+| **B431** | 30 requisições inválidas | ao menos um 429 — **ou** `D*` do dono |
+| **B425** | a suíte de `packages/db` | a suíte da policy executando — **ou** `D*` do dono |
+
+## Observação de processo
+
+Árvore byte a byte igual ao `2625e7c` no fim (3 mutações + 1 arquivo efêmero, todos
+revertidos). Banco de dev limpo (`RESTAM: 0`). Portas 3009 e 9911 devolvidas. Nada em
+produção. **Dois erros do próprio gate registrados de propósito** (o protocolo com `O`
+fora do alfabeto e o travessão WinAnsi) — cada um teria virado 🔴 falso, e os dois são a
+classe que o `AGENTS.md` marca como dominante aqui.

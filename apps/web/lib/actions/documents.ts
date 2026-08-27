@@ -154,52 +154,113 @@ export async function issueDocument(
     if (parsed.data.sessionId) revalidatePath(`/encontros/${parsed.data.sessionId}/revisao`);
     return { ok: true, data: { documentId: doc.id, url } };
   } catch (e) {
-    /*
-     * ☠️ ERA `e.message` CRU NO TOAST DO MÉDICO — pedido do gate
-     * `testar-sistema:falhas` e ainda aberto na avaliação do sprint 3.
-     *
-     * O que cabe neste `catch` não é só o erro nosso: é o Prisma (que põe na
-     * mensagem o campo e às vezes o valor que violou a constraint), o cliente
-     * S3 (`getaddrinfo ENOTFOUND …amazonaws.com`), um `fetch failed`. Tudo isso
-     * chegava em inglês, com vocabulário de infraestrutura, na tela de quem
-     * estava com o paciente na frente — e nenhuma dessas frases diz ao médico o
-     * que fazer. É o MESMO achado que o `verificar-seguranca:full` (A4) já tinha
-     * feito no caminho da assinatura, e o conserto é o mesmo daquele
-     * (`friendlySignatureError`, `lib/actions/signature.ts:164`).
-     *
-     * ✅ A régua é por CLASSE, nunca por casar a frase (B421/D158): `DomainError`
-     * é NOSSO e o contrato dele é que a mensagem foi escrita para o médico ler —
-     * `TextoNaoImprimivelError` nasce assim, nomeando o campo e o caractere.
-     * Todo o resto vira frase genérica.
-     *
-     * 🔴 O DIAGNÓSTICO NÃO SE PERDE, e é essa a metade que costuma sumir junto:
-     * o erro original vai inteiro para o log e para o Sentry, com stack. O que
-     * NÃO vai é dado clínico nem o **protocolo** — os campos abaixo são todos
-     * ids opacos da allowlist do `scrubContext`, e o protocolo (a chave da rota
-     * pública anônima, D70/B430) não entra aqui de propósito.
-     */
-    if (e instanceof DomainError) {
-      log.documentos.warn("emissão recusada: o documento tem conteúdo que não se imprime", {
-        tenantId: ctx.tenantId,
-        userId: ctx.userId,
-        patientId,
-        kind,
-        errorCode: e.code,
+    const falha = falhaDaEmissao(e);
+    const onde = { tenantId: ctx.tenantId, userId: ctx.userId, patientId, kind };
+
+    if (falha.alarme) {
+      /*
+       * 🔴 O DIAGNÓSTICO NÃO SE PERDE, e é essa a metade que costuma sumir
+       * junto: o erro original vai inteiro para o log do servidor, com `stack` e
+       * `cause`. Para o Sentry — que é um TERCEIRO — vai a versão reduzida por
+       * allowlist do `safeErrorForTransport` (achado V2 do gate
+       * `verificar-seguranca:full`): classe, código e quadros do stack, nunca a
+       * mensagem, porque é nela que o Prisma ecoa o bloco `data` do `create` —
+       * e ali vai `title: "Receita de <nome do paciente>"`.
+       *
+       * Os campos abaixo são ids opacos da allowlist do `scrubContext`, e o
+       * protocolo (a chave da rota pública anônima, D70/B430) não entra aqui de
+       * propósito.
+       */
+      void captureIssue(log.documentos, "falha ao emitir documento", e, onde);
+    } else {
+      /*
+       * Recusa não é alarme: é o médico colando texto de outro lugar. Mas some
+       * sem registro, e "ninguém consegue emitir receita" começa como uma
+       * contagem que cresce.
+       */
+      log.documentos.warn(falha.registro, {
+        ...onde,
+        errorCode: e instanceof DomainError ? e.code : undefined,
       });
-      return { ok: false, error: e.message };
     }
-    void captureIssue(log.documentos, "falha ao emitir documento", e, {
-      tenantId: ctx.tenantId,
-      userId: ctx.userId,
-      patientId,
-      kind,
-    });
-    return {
-      ok: false,
-      error:
-        "Não foi possível gerar o documento agora. Tente de novo; se repetir, fale com o suporte da Zyma.",
-    };
+    return { ok: false, error: falha.mensagem };
   }
+}
+
+/** O que o médico lê quando a emissão falha, e nada além disso. */
+const FALHA_GENERICA =
+  "Não foi possível gerar o documento agora. Tente de novo; se repetir, fale com o suporte da Zyma.";
+
+/**
+ * Ambiente sem storage: NÃO é "tente de novo" (B10) — nada que o médico faça
+ * resolve. E não nomeia variável de ambiente nenhuma: a mensagem de
+ * `StorageConfigError` cita `AWS_ACCESS_KEY_ID`/`S3_BUCKET_AUDIO`, que é
+ * exatamente o vocabulário que este caminho existe para tirar da tela.
+ *
+ * ⚠️ Ela também não AFIRMA que o suporte já foi avisado. O alarme depende de
+ * haver DSN configurada (`captureIssue` sai cedo sem ela) — e frase de produto
+ * que afirma o que só é verdade em alguns ambientes é a estrutura do B432.
+ */
+const EMISSAO_INDISPONIVEL =
+  "A emissão de documentos está indisponível nesta clínica. Não adianta tentar de novo agora — fale com o suporte da Zyma.";
+
+/**
+ * Decide, a partir da falha: **o que o médico lê** e **se a falha acende alarme**.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A RÉGUA É POR CÓDIGO, NUNCA POR CLASSE DE CONVENIÊNCIA — B421/D158.
+ *
+ * Achado **V3** do gate `verificar-seguranca:full` (4ª rodada). Antes o `catch`
+ * perguntava `e instanceof DomainError` e, no `true`, devolvia `e.message` ao
+ * toast sem acender nada. Só que `StorageError`, `StorageConfigError` e
+ * `QueueError` **também são `DomainError`**. Medido pelo gate, com o adapter S3
+ * apontado para endpoint morto:
+ *
+ *     S3 fora do ar ⇒ toast + ZERO evento no Sentry, `cause` descartada.
+ *
+ * ⚠️ E o pior cenário era o mais cego: produção mal configurada ⇒ toda emissão
+ * falha ⇒ nenhum alarme, porque o médico não abre chamado sobre um botão que
+ * pediu para tentar de novo.
+ *
+ * `DomainError` é uma classe grande demais para carregar a promessa "a mensagem
+ * foi escrita para o médico ler": ela hospeda infraestrutura junto. O `code`,
+ * não — ele é o contrato estável, e é por ele que `friendlySignatureError`
+ * (`lib/actions/signature.ts`) já decide.
+ *
+ * ✅ Nega por padrão: o que não estiver nomeado aqui vira frase genérica **e**
+ * acende alarme. Errar para o lado de alarmar é barato; o inverso não.
+ *
+ * ⚠️ Quem NÃO acende alarme é obrigado pelo compilador a trazer o próprio
+ * `registro` — a linha do log do servidor. Não é estilo: a linha antiga
+ * (*"o documento tem conteúdo que não se imprime"*) era herdada por todo mundo
+ * que caísse no ramo, e passou a AFIRMAR isso sobre falhas de storage. Mentira
+ * no registro é a mesma classe do B432, e sai cara na hora errada — manda quem
+ * está depurando caçar um caractere inválido enquanto o S3 está fora do ar.
+ */
+type FalhaDaEmissao =
+  | { mensagem: string; alarme: true }
+  | { mensagem: string; alarme: false; registro: string };
+
+function falhaDaEmissao(e: unknown): FalhaDaEmissao {
+  if (e instanceof DomainError) {
+    switch (e.code) {
+      /*
+       * A ÚNICA falha deste fluxo que o médico resolve sozinho, e a mensagem é
+       * acionável de propósito: nomeia o campo e o caractere
+       * (`TextoNaoImprimivelError`, `lib/pdf-medical.ts`). Traduzi-la por cima
+       * trocaria a única frase útil do fluxo por uma genérica.
+       */
+      case "pdf.texto_nao_imprimivel":
+        return {
+          mensagem: e.message,
+          alarme: false,
+          registro: "emissão recusada: o texto tem caractere que não se imprime",
+        };
+      case "storage.unconfigured":
+        return { mensagem: EMISSAO_INDISPONIVEL, alarme: true };
+    }
+  }
+  return { mensagem: FALHA_GENERICA, alarme: true };
 }
 
 /** Signed URL curta para baixar um documento já emitido (MEDICO/ADMIN). */
