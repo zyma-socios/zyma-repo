@@ -1079,7 +1079,7 @@
         "como": "Emitir uma receita, escanear o QR com celular, confirmar que a página pública abre ANÔNIMA (testar em janela sem sessão) e mostra só o que a D55 permite. Inspecionar o payload RSC, não só a tela. Medir o tamanho do PDF."
       },
       "entregavel": "Uma receita emitida traz QR que um farmacêutico, sem conta, consegue escanear e conferir.",
-      "progress": "in_progress",
+      "progress": "review",
       "features": [
         {
           "id": "3.1",
@@ -1105,7 +1105,8 @@
             "Teste: 1.000 protocolos gerados são únicos, e nenhum é prefixo ou sucessor de outro @spec:AC-3.1.4",
             "`verificar` consta na allowlist do proxy.ts — verificação por leitura do arquivo. O teste de ponta a ponta (curl sem cookie devolvendo 200) é acceptance criterion da 3.3, porque é lá que a página nasce @spec:AC-3.1.5",
             "O protocolo IMPRESSO no PDF é o mesmo GRAVADO na linha, e a linha nunca nasce sem ele @spec:AC-3.1.6 ⚠️ ACRESCENTADO em 26/08/2026, DEPOIS da implementação, por achado convergente dos gates `testar-sistema:discriminacao` (M46-M51) e `testar-sistema:features` (🔴 #4): `lib/actions/documents.ts` NUNCA era executado por teste nenhum — as duas mencoes na suite eram `vi.doMock`. Nao gravar o protocolo, ou gravar um DIFERENTE do impresso, passava verde nos 1.065 casos, e os dois dao 404 permanente em todo QR impresso (sem backfill pela D56, sem reassinatura pela invariante 6). A regra 3 do AGENTS.md manda marcar criterion escrito depois: este descreve a lacuna que os gates acharam, nao um requisito previsto na origem."
-          ]
+          ],
+          "progress": "done"
         },
         {
           "id": "3.2",
@@ -1172,7 +1173,8 @@
             ],
             "🔴_orcamento": "85 KB por arquivo na ORIGEM. A franquia da credencial é 100 KB de envio E 100 KB de retorno (D57), e o PDF VOLTA MAIOR — a assinatura acrescenta bytes. Mirar 100 KB na origem estoura a franquia no retorno, e o erro aparece no passo que COBRA.",
             "⚠️_fora_desta_feature": "A rota `/verificar/[protocolo]` é a 3.3. Aqui só se GERA a URL que o QR aponta."
-          }
+          },
+          "progress": "done"
         },
         {
           "id": "3.3",
@@ -1241,7 +1243,8 @@
             "Protocolo inexistente devolve 404 genérico @spec:AC-3.3.4",
             "Documento assinado por mock exibe o aviso de sem validade @spec:AC-3.3.5",
             "375px verificado e passada de acessibilidade @spec:AC-3.3.6:manual"
-          ]
+          ],
+          "progress": "done"
         }
       ],
       "prompt_de_execucao": "docs/sessoes/prompt-sprint-3-icp-certillion.md (gerado em 26/08/2026)",
@@ -1325,6 +1328,14 @@
           "resultado": "🔴 REPROVOU",
           "evidencia": "docs/gates/icp-certillion-3-verificar-seguranca-full.md (seção 3ª rodada, colada pelo orquestrador — o harness do agente proíbe gravar .md)",
           "resumo": "R1 e R3 fechados e atacados (200 corpos aleatórios, 0 perda de caractere, 0 estouro; retanguloDoQr resistiu a envenenamento por ' Do'). Achou T1 🔴 (renderProntuarioPdf com CÓPIA da versão antiga do write, no PDF que a ICP assina e a CFM guarda 20 anos), T2 🔴 (o CRM saindo do papel acima de ~60 chars — e o /UF deste sprint encurtou a folga), T3/T4/T5 🟡 e T6/T7 🔵. Corrigiu o próprio B430 pela segunda vez: 12 canais, não 4."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 2,
+          "quando": "2026-08-26",
+          "resultado": "🔴 REPROVOU — 58 mutações, 32 mortas, 55,2%",
+          "evidencia": "docs/gates/icp-certillion-3-testar-sistema-discriminacao.md (seção 2ª rodada)",
+          "resumo": "⚠️ 55,2% NÃO se compara com os 64,3% da 1ª rodada: a amostra foi enviesada de propósito para onde dói. O número comparável é a UNIÃO — 95 mutações distintas, 68 mortas, **71,6%**. Spot-check de regressão: 5 de 5 mortas da 1ª continuam mortas. O buraco ESTRUTURAL fechou (os seis da emissão morreram juntos; os dois do proxy; M02/M03/M56; e o caso do `nullif` deixou de ser decorativo — o gate MEDIU em vez de aceitar a linha de fixture). O que sobrou é outra família, e é sobre as travas: **travas que medem a FORMA do conserto em vez da PROPRIEDADE**. Ele atacou as três que eu reescrevi como se fossem produto e DUAS caíram. ✅ Ele também se recusou deliberadamente a reexecutar a M39 (que vazou para o pooler do Neon na 1ª rodada) e, em troca, mediu a trava que a mataria de forma read-only — corrigindo de passagem a própria proposta anterior: o guc fora da transação vale `''`, não `NULL`, então `toBeNull()` daria vermelho falso."
         }
       ],
       "medicoes_da_implementacao": {
@@ -1354,6 +1365,19 @@
         "travas": "A regra específica virou geral: 'nenhum glifo passa da borda do papel, em altura nenhuma', medindo com a fonte que o próprio stream declara (o T6 mostrou que medir bold com métrica regular abria janela cega de 66–67 chars). O retângulo do QR é LIDO compondo a cadeia de matrizes `cm`. Casos novos alimentam doctorName, patientName, clinicName e o prontuário — o T6 mostrou que a regra era geral mas o espaço de entrada não era. E a trava do F3 que o gate especificou.",
         "b430": "Padrão do protocolo no `scrubText` (não no `stripQuery`) + varredura de `event.transaction`, que NUNCA existiu — descoberto por execução, com os outros 11 campos já redigidos. Teste enumera os 12 canais de propósito, porque travar só o `scrubText` deixaria livre quem o chama.",
         "verificacao": "apps/web 1074 · @repo/core 949 · lint 7/7 · check-types verde. Sabotagens refeitas: T1, T2, T3, F3 e as duas do B430 (padrão removido → 3 casos reprovam; varredura do transaction removida → 1 reprova)."
+      },
+      "consertos_da_rodada_4": {
+        "quando": "2026-08-26",
+        "a_licao": "☠️ TRAVA ESCRITA EM RESPOSTA A UM ACHADO PROVA A PROPRIEDADE, NUNCA A FORMA DO CONSERTO. Quatro episódios medidos num lote só: (1) N01 — a trava da entropia exigia `randomBytes(BYTES_DE_ENTROPIA)`, `= 16` e ausência de `createHash`; duas linhas (`bytes[i] = bytes[i % 5]`) passam por ela e derrubam para 40 bits, sem hash, com distribuição perfeita — era o defeito que o gate de FALHAS tinha acabado de matar, voltando pela porta que o conserto DELE deixou aberta. (2) N02 — a trava de 'não derivado do id' afere a ARIDADE da função; o CHAMADOR pode derivar de `patientId + Date.now()` e passar nos três checks do AC-3.1.6. (3) n22 — a trava da D68 era lista de quatro frases proibidas, e uma quinta redação afirmativa passa. (4) n38 — `retanguloDoQr` lê o PRIMEIRO `Do`, então um decoy de 64pt com opacidade zero mais o QR real de 5pt passa na asserção escrita especificamente para o achado B1.",
+        "as_travas_novas": "N01 → o protocolo é a codificação BIJETIVA dos 16 bytes do CSPRNG, verificada decodificando de volta (qualquer redução de entropia quebra a bijeção, e isso se vê na SAÍDA). N02 → trava de PROCEDÊNCIA: com o gerador trocado por sentinela, ela tem de aparecer na linha e no PDF. n22 → copy com efeito legal se guarda FIXANDO a decisão, não proibindo formas. n38 → o QR é o único XObject de imagem (`toHaveLength(1)`). n40 → arquivo de teste novo para o `(public)/error.tsx`, que nenhum teste mencionava.",
+        "erros_meus_na_propria_correcao": "⚠️ DOIS, os dois pegos na verificação e não por gate: (1) o mock de `randomBytes` devolvia a MESMA instância que a mutação alterava no lugar, então o teste comparava o resultado adulterado contra a semente adulterada — passava; devolve cópia agora. (2) a lista de afirmações proibidas do `error.tsx` nasceu grosseira demais (proibi 'continua' e reprovei 'se o problema continuar', que fala do PROBLEMA), que é o defeito do n22 invertido.",
+        "verificacao": "apps/web 1081 · @repo/core 949 · lint 7/7 · check-types verde. As cinco mutações 🔴 do gate refeitas contra as travas novas — todas morrem."
+      },
+      "o_que_o_evaluator_precisa_saber": {
+        "estado_dos_gates": "⚠️ TRÊS gates têm 🔴 como ÚLTIMO veredito registrado — `testar-sistema:falhas` (3ª rodada), `verificar-seguranca:full` (3ª rodada) e `testar-sistema:discriminacao` (2ª rodada). Os achados deles foram TODOS consertados depois, com trava e sabotagem refeita, mas **nenhum gate remediu**. ⛔ Isto NÃO é um `done` disfarçado: o sprint está em `review` justamente para o evaluator arbitrar se aceita a evidência de conserto ou exige a 4ª rodada. A regra do sprint 2 foi que gate vale contra o HEAD.",
+        "criteria_manuais": "🙋 QUATRO seguem abertos e dependem do dono: AC-3.2.3 (QR em celular real — ⚠️ o roteiro MUDOU: o QR agora fica só na ÚLTIMA página, então o teste precisa de receita de 2–3 páginas impressa, e o gate de mutação notou que nada afere legibilidade, então `scale: 1` sobrevive), AC-3.3.2 (janela anônima), AC-3.2.6 e AC-3.3.6 (375px + acessibilidade).",
+        "criterion_escrito_depois": "⚠️ O `AC-3.1.6` foi ACRESCENTADO em 26/08, depois da implementação, por achado convergente de dois gates. A regra 3 do AGENTS.md manda tratá-lo como prova mais fraca: ele descreve a lacuna que os gates acharam, não um requisito previsto na origem.",
+        "bugs_abertos_do_sprint": "B426 (o `crm` prefixado duas vezes — e a coluna `crmUf` deste sprint é redundante com ele), B427, B428, B429, B431. Fechados: B430, B432, B433–B437."
       }
     },
     {

@@ -96,88 +96,102 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 25/08/2026 ao fim do **sprint 2 da `SPEC-ICP-CERTILLION`**.
-> A narrativa da execução fica nas `decisoes` da SPEC (D57–D63), em
-> `gates_executados` e nos quatro relatórios de `docs/gates/icp-certillion-2-*`
-> — que somam ~5.000 linhas e registram **quatro rodadas** de gate. O que ganhou
-> lastro desceu para "Não repetir".
+> Substituído em 26/08/2026 ao fim do **sprint 3 da `SPEC-ICP-CERTILLION`**.
+> A narrativa fica nas `decisoes` da SPEC (D65–D70), em `gates_executados` e nos
+> **seis** relatórios de `docs/gates/icp-certillion-3-*` — que somam ~8.000
+> linhas e registram até **três rodadas** por gate.
 
 - 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
   depois disso terá **só estes arquivos** — nem ele ao lado, nem histórico de
   conversa. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
-  não existe.** Antes de decidir "porque parece óbvio", procure em `decisoes` da
-  SPEC do assunto e em "Não repetir" abaixo.
-- ✅ **O SPRINT 2 DA `SPEC-ICP-CERTILLION` FECHOU** (`done` pelo `evaluator` na 2ª
-  rodada) e está **MERGEADO EM `dev`** (`aadf8df`). ⛔ **Nada foi empurrado** — o
-  `dev` local está 14 commits à frente do `origin`. Os quatro gates deram 🟢
-  **contra o HEAD**, que foi exatamente o que o `evaluator` cobrou na 1ª ida.
-- ➡️ **O SPRINT 3 ESTÁ PRONTO PARA COMEÇAR**: 17 criteria numerados e o prompt em
-  `docs/sessoes/prompt-sprint-3-icp-certillion.md`. Risco **ALTO** — ele abre uma
-  **rota pública e anônima** sobre tabela com RLS.
-- ✅ **O QUE O SPRINT ENTREGA**: o médico escolhe provedor (lista viva do
-  `/psc-info`, com queda para a de emergência) e duração (1 h/4 h/**12 h**
-  pré-selecionada), autoriza no PSC, e volta com o certificado conectado —
-  vendo o **horário REAL** de expiração, de quem é o certificado e de quem é a
-  franquia. O PKCE persiste em `SignatureSession.codeVerifier` e as três guardas
-  que o sprint 1 plantou saíram.
-- ☠️ **A REGRESSÃO MAIS CARA DO SPRINT FOI MINHA, E OS DOIS GATES A ACHARAM
-  SOZINHOS.** O saneamento que escrevi para fechar a retenção varria a sessão
-  **EM VOO de outro médico da mesma clínica**: o `state` sobrevivia e o
-  `codeVerifier` não, então o colega voltava do PSC e caía em `verifier_ausente`
-  — cuja frase manda falar com o nosso suporte, que é exatamente o chamado que a
-  feature 2.3 existe para evitar. Bastavam dois médicos conectando na mesma
-  manhã. ⚠️ **A fixture não viu porque eu semeei `PENDENTE` só com janela JÁ
-  VENCIDA e a chamei `PENDENTE_ABANDONADA`** — o nome era a crença.
-- ⚠️ **O PREDICADO DO SANEAMENTO ERROU DUAS VEZES, EM DIREÇÕES OPOSTAS**, e a
-  forma final é por NEGAÇÃO: `NOT(status IN ('ATIVA','PENDENTE') AND expiresAt >
-  agora)`, mais ramo próprio para `expiresAt = null`. A 1ª versão (`!= 'ATIVA'`)
-  era larga demais; a 2ª virou **lista fechada de status** e deixava
-  `'REVOGADA'` guardando token para sempre. ⛔ **O ramo nulo NÃO é estilo**:
-  `NOT(… AND expiresAt > now)` com NULL avalia **NULL** em SQL e a linha não
-  entra no `WHERE` — lógica de três valores, medida contra o Postgres.
-- 🔴 **`SIGNATURE_ADAPTER` MUDOU DE SIGNIFICADO NO ACERVO.** `Document` e
-  `ProntuarioEntry` ganharam `signatureAdapter`, gravado **no momento da
-  assinatura**. São **CINCO** superfícies avisando modo teste (o painel, o badge
-  da lista, dois downloads e o compartilhamento), mais o **manifesto de
-  exportação** (D63) — e a lista de três da SPEC era pista, não inventário.
-  ⚠️ `null` significa "não sabemos", nunca "certillion".
-- 🙋 **PASSOS HUMANOS, e os três dependem de você**: (1) um médico com e-CPF
-  conecta o certificado real e assina — é o **A6** do `CHECKLIST-LANCAMENTO.md`,
-  e fecha junto com os criteria adiados do sprint 1 pela **D60**; (2) o QR em
-  **celular real** (gap G4 — jsdom não escaneia QR); (3) a **contagem de
-  documentos assinados em produção**, recém-acrescentada ao A6 com o critério
-  escrito (0 → morre; >0 → backfill antes do go-live).
-- ✅ **`SameSite` MEDIDO** depois de o gate pedir três rodadas seguidas:
-  `apps/web/lib/auth.ts` não tem bloco `advanced`, e o default do Better Auth
-  1.6.25 é `lax` (`cookies/index.mjs:33`, lido do pacote instalado). `Lax`
-  **envia** o cookie na volta do PSC — o modo de falha temido (`Strict` → o
-  médico cai em `/login` com a autorização queimada) **não se aplica**.
-  ⚠️ Isso prova a CONFIGURAÇÃO, não a viagem real.
-- ⚠️ **A B418 FOI FECHADA POR DECISÃO (D61), e o número tem gatilho de
-  reabertura**: `testTimeout: 30_000` no `apps/web/vitest.config.ts`. O primeiro
-  `await import("@repo/core/adapters")` paga **7735 ms** de grafo contra o teto
-  padrão de 5000 — as rodadas VERDES é que eram as sortudas (o mesmo commit deu
-  6, 13 e 0 falhas). ⛔ **Não é licença para teste lento**: o teto absorve custo
-  de CARGA, não de execução, e o gate observou que 30 s é ~1,46× do pior caso
-  medido, não um limite derivado.
-- 🟡 **B425 ABERTA, e o gate só não bloqueou por causa do registro**: os testes
-  de `packages/db` **não rodam no CI**, e é lá que mora a trava do PREDICADO
-  acima. A trava da FIAÇÃO está em `apps/web` e essa o CI roda — a rede é
-  parcial, não zero. Dono: `infra-developer`.
-- ⚠️ **TRÊS CRITERIA FORAM ALTERADOS APÓS A IMPLEMENTAÇÃO** (AC-2.2.1, AC-2.2.2,
-  AC-2.3.3), com a marcação que a regra 3 exige. O `evaluator` deve tratá-los
-  como prova mais fraca: eles descrevem o que ficou, não o que era preciso. Em
-  dois casos o produto faz **melhor** do que o criterion pedia.
-- 🙋 **A D58 FOI CONFIRMADA PELO DONO, não pelo fornecedor.** A franquia do PSC
-  é do médico e a copy da 2.3 está escrita assim. ⚠️ A pergunta **por escrito**
-  ao Rodrigo Sodré (e-Sec) **segue aberta**; se a resposta contrariar, a decisão
-  é reescrita e a copy muda (são 2 constantes em `packages/contracts`).
-- ⚠️ **UMA MIGRATION NESTE SPRINT** (`20260825120000`), aditiva, aplicada em DEV
-  com rollback **medido** (5/5 colunas → 0/5 → 5/5). ⛔ **Produção NÃO foi
-  migrada** — o passo é manual (ver a seção dos dois bancos Neon abaixo). ⚠️ A
-  migration do sprint 1 também estava pendente em dev e subiu junto.
-
+  não existe.**
+- ➡️ **O SPRINT 3 ESTÁ EM `review`, NÃO em `done`**, com **7 commits em `dev`**
+  (`45a538a..63f75ce`). ⛔ **Nada foi empurrado** — o `dev` local está 21
+  commits à frente do `origin`.
+- ⚠️ **TRÊS GATES TÊM 🔴 COMO ÚLTIMO VEREDITO REGISTRADO** —
+  `testar-sistema:falhas` (3ª rodada), `verificar-seguranca:full` (3ª) e
+  `testar-sistema:discriminacao` (2ª). Os achados foram **todos** consertados
+  depois, com trava e sabotagem refeita, mas **nenhum gate remediu**. É por isso
+  que o sprint está em `review`: quem arbitra se a evidência de conserto basta ou
+  se exige 4ª rodada é o `evaluator`. Os outros três (`features`,
+  `conserta-design-ruim`, `acessibilidade`) fecharam 🟢 na 2ª rodada.
+- ✅ **O QUE O SPRINT ENTREGA**: o farmacêutico escaneia o QR da receita e
+  confere emissão e autoria em `/verificar/[protocolo]`, **sem conta**, com a
+  policy `public_verification_lookup` destrancando UMA linha. Protocolo com
+  entropia **medida em 127,998 bits** sobre 300 mil amostras.
+- ☠️ **O ACHADO MAIS CARO NÃO VEIO DE GATE NENHUM.** O rodapé do PDF afirmava
+  *"Documento assinado digitalmente conforme ICP-Brasil"* na EMISSÃO, quando
+  todo documento nasce `NAO_ASSINADO` — **seis gates aprovaram**, porque a SPEC
+  especifica a frase como requisito plano e todos conferiram se ela EXISTE, não
+  se é VERDADEIRA. Veio de uma pergunta de produto do dono (B432/D68). O irmão
+  no prontuário (CFM 1.821/2007) saiu junto pela **D69**.
+- 🔴 **TRÊS DECISÕES NASCERAM DE MEDIÇÃO, NÃO DE LEITURA**: a **D65** (o QR
+  apontaria para o site institucional, que não tem a rota nem `@repo/db` — todo
+  QR impresso seria um 404 permanente, e pela D56 não há backfill), a **D66** (a
+  rota anônima não alcança `Patient`, que está sob FORCE RLS) e a **D67** (o
+  `loading.tsx` fazia o `notFound()` responder **200** com o corpo certo e só o
+  cabeçalho mentindo — só o `curl` pegou).
+- 🔴 **A `D70` BLOQUEOU O GO-LIVE E FOI FECHADA**: o protocolo vazava para o
+  Sentry por **12 canais** (o gate corrigiu o próprio número duas vezes: 2 → 4 →
+  12). A redação nasceu no `scrubText`, não no `stripQuery` — que cobriria só 4.
+  ⚠️ Descobriu-se por EXECUÇÃO que `event.transaction` **nunca foi varrido por
+  nada**. ⛔ A mesma porta existe no `/p/{token}`, com token de outra forma.
+- 🙋 **QUATRO CRITERIA `:manual` SEGUEM ABERTOS**: AC-3.2.3 (QR em celular real
+  — ⚠️ o roteiro MUDOU, o QR agora fica só na ÚLTIMA página, então é preciso
+  receita de 2–3 páginas impressa), AC-3.3.2 (janela anônima), AC-3.2.6 e
+  AC-3.3.6 (375px + acessibilidade).
+- ⚠️ **O `AC-3.1.6` FOI CRIADO DEPOIS DA IMPLEMENTAÇÃO**, por achado convergente
+  de dois gates: `lib/actions/documents.ts` **nunca era executado** por teste
+  nenhum, e não gravar o protocolo (ou gravar um divergente do impresso) passava
+  com 1.065 casos verdes. A regra 3 manda tratá-lo como prova mais fraca.
+- 🔴 **A `crmUf` DESTE SPRINT É REDUNDANTE (B426)**: o campo `user.crm` já guarda
+  `CRM-SP 100001` — medido, 4 de 4 linhas — porque os três placeholders do
+  produto mandam digitar assim. O PDF e a rota prefixam `CRM ` por cima. ⛔ Não
+  corrigido de propósito: mexer só na tela faria papel e página discordarem.
+- ✅ **SPRINT 6 RASCUNHADO** (`progress: rascunho`, marcado **NÃO EXECUTAR**): a
+  via impressa com carimbo, pedida pelo dono. Ele **não passou pela
+  `criar-specs`**, então os criteria não estão numerados nem os gates derivados.
+- ⚠️ **B425 SEGUE ABERTA e o custo subiu**: os testes de `packages/db` não rodam
+  no CI, e é lá que mora a trava da policy que faz a rota existir.
+- ⚠️ **UMA MIGRATION NESTE SPRINT** (`20260826150000`), aditiva, aplicada em DEV
+  e **NÃO em produção**. Rollback medido: colunas 3/3 → 0/3 → 3/3.
 - **Não repetir** (a história de cada uma está no ID citado):
+  - ☠️ **TRAVA ESCRITA EM RESPOSTA A UM ACHADO PROVA A PROPRIEDADE, NUNCA A
+    FORMA DO CONSERTO.** Consertado um defeito, o instinto é travar o formato do
+    conserto — e o formato é justamente o que o próximo defeito contorna.
+    **Lastro de reincidência: QUATRO episódios medidos num lote só, no sprint 3
+    da `SPEC-ICP-CERTILLION` (B438), mais três no lote anterior (B437)**: a
+    trava da entropia exigia `randomBytes(CONSTANTE)` e ausência de `createHash`
+    — duas linhas passam por ela e derrubam para 40 bits · a de "não derivado do
+    id" aferia a ARIDADE da função, e o CHAMADOR derivava do id · a do rodapé
+    era lista de quatro frases proibidas, e a quinta redação afirmava igual · a
+    do QR lia o PRIMEIRO `Do`, então um decoy invisível a satisfazia. ⚠️ **O
+    sintoma é a trava citar o conserto**: se ela nomeia a função, o arquivo ou a
+    frase que você acabou de escrever, ela guarda o seu conserto, não a
+    propriedade. **A pergunta que separa**: *o que tem de ser VERDADE sobre a
+    saída, independentemente de como o código chegue lá?* No caso da entropia,
+    era "o protocolo é a codificação bijetiva dos bytes do CSPRNG" — verificável
+    decodificando de volta, sem olhar o fonte.
+  - ☠️ **CONSERTAR A INSTÂNCIA NÃO É CONSERTAR A CLASSE, e três gates mediram
+    isso no mesmo sprint.** Achado o defeito num call-site, o conserto ali fecha
+    o caso e deixa a família viva. **Lastro por ID (B433, B434, B435)**: o corpo
+    do documento invadindo o QR foi consertado no corpo; o mesmo corpo
+    estourando no eixo X foi consertado no corpo de novo; e o MESMO defeito
+    seguia em tudo que desenhava texto sem passar por ali — a linha do médico, o
+    cabeçalho de continuação, o `clinicName` e o `write` inteiro do prontuário,
+    que era uma **cópia** da versão antiga. ✅ **O teste de que o conserto foi de
+    classe**: algum call-site que você NÃO tocou passa a funcionar sozinho. Aqui
+    foi o `clinicName` (B435).
+  - ☠️ **REQUISITO LITERAL DA SPEC VIRA CRENÇA COMPARTILHADA, E GATE NÃO VALIDA
+    A SPEC.** O rodapé do PDF afirmava *"Documento assinado digitalmente conforme
+    ICP-Brasil"* na EMISSÃO, quando todo documento nasce `NAO_ASSINADO` —
+    **SEIS gates aprovaram**, porque a feature 3.2 especifica a frase como
+    requisito plano e todos conferiram se o rodapé EXISTE, não se é VERDADEIRO.
+    O achado veio de uma pergunta de PRODUTO do dono (B432/D68), e o irmão dele
+    no prontuário saiu junto (D69). ⚠️ Vale em dobro quando o artefato **sai do
+    prédio** e é **imutável depois** (papel, PDF assinado, manifesto de
+    exportação): não existe conserto posterior, só emissão nova. ✅ **A pergunta
+    que falta em todo gate**: isto é verdade no instante em que é escrito?
   - ☠️ **A TRAVA VAI ONDE A DECISÃO É TOMADA, NUNCA NO CONSUMIDOR.** Testar o
     formatador e ler "coberto" deixa quem CHAMA o formatador livre para chamar
     outra coisa. **Lastro de reincidência, quatro vezes no sprint 2 da

@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-363 linhas no total · **39 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 322 fechadas.
+364 linhas no total · **39 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 323 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
