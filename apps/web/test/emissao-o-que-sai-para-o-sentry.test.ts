@@ -134,6 +134,13 @@ async function emitir(opts: {
       putObject: async () => {
         if (opts.falhaNoStorage !== undefined) throw opts.falhaNoStorage;
       },
+      /*
+       * ⚠️ PRECISA EXISTIR. Quando a linha falha, a action apaga o PDF órfão
+       * (achado R2 do gate `testar-sistema:falhas`). Um dublê sem este método
+       * lança `TypeError` dentro da limpeza e acende um SEGUNDO alarme — a
+       * bancada passaria a medir o defeito dela mesma.
+       */
+      deleteObject: async () => {},
       getDownloadUrl: async () => ({ url: "https://x/y.pdf" }),
     }),
   }));
@@ -271,5 +278,105 @@ describe("o erro de persistência que a emissão manda ao Sentry", () => {
     const tudo = noLogDoServidor.join("\n");
     expect(tudo).toContain("PrismaClientValidationError");
     expect(tudo).toContain("falha ao emitir documento");
+  });
+});
+
+/**
+ * A SEGUNDA PORTA — achado **R4** 🟡 do gate `testar-sistema:falhas` (4ª rodada).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O CONSERTO DO V2 FECHOU OS 18 `captureIssue`. FALTAVA O GANCHO DO FRAMEWORK.
+ *
+ * `apps/web/instrumentation.ts` exporta
+ * `onRequestError = Sentry.captureRequestError`. **Toda exceção não capturada**
+ * de Server Action ou Server Component vai ao Sentry por ali, com o erro CRU —
+ * e o único filtro desse caminho é o `beforeSend`. Medido pelo gate:
+ *
+ *     protocolo sobrevive? false      <- o padrão Crockford redige
+ *     NOME sobrevive?      true
+ *     value pós-scrub: Invalid `prisma.document.create()` invocation: { data: {
+ *        title: "Receita de Maria Aparecida da Conceicao Goncalves", … } }
+ *
+ * ⚠️ **O alcance é do app inteiro, e é pré-existente.** O que este sprint mudou
+ * foi o contexto: passou a existir uma decisão escrita ("o erro vai reduzido
+ * para o terceiro") que valia numa porta e não na outra — e quem lesse o
+ * docblock do `captureIssue` acreditaria que valia nas duas.
+ *
+ * ⚠️ **O QUE ESTA TRAVA NÃO PROVA**, declarado: ela fecha a FORMA do eco de
+ * consulta do Prisma, que é onde o bloco `data` viaja. Não transforma
+ * `onRequestError` em caminho por allowlist — isso é a opção (1) do gate, mexe
+ * em 65 call-sites sem `try/catch` e é decisão do dono. O erro cru continua
+ * atravessando por outras formas de mensagem que não a do eco.
+ */
+describe("o gancho do framework — a exceção que ninguém capturou", () => {
+  /**
+   * O evento como o SDK o monta a partir de um erro solto: `type` é a classe e
+   * `value` é a MENSAGEM inteira. É por `value` que o eco viaja.
+   */
+  function eventoDoSdk(erro: Error) {
+    return {
+      exception: {
+        values: [
+          {
+            type: erro.name,
+            value: erro.message,
+            stacktrace: { frames: [{ filename: "documents.ts", lineno: 129 }] },
+          },
+        ],
+      },
+      message: erro.message,
+      breadcrumbs: [{ message: erro.message }],
+    };
+  }
+
+  it("🔴 o eco do bloco `data` não sobrevive ao `beforeSend`", async () => {
+    /* A fixture vem do payload REAL que a action mandou ao `create`. */
+    const { dataDaLinha } = await emitir({ erroDaLinha: ecoDoPrisma });
+    const cru = ecoDoPrisma(dataDaLinha!);
+
+    /* ☠️ Âncora: sem o nome dentro, a trava mediria o nada. */
+    expect(
+      cru.message,
+      "a fixture perdeu o alvo — a action parou de montar o título com o nome",
+    ).toContain(NOME_DO_PACIENTE);
+
+    const { sentryOptions } = await import("@/lib/observability");
+    const saiu = JSON.stringify(sentryOptions().beforeSend(eventoDoSdk(cru)));
+
+    for (const pedaco of pedacosDoNome()) {
+      expect(saiu, `"${pedaco}" atravessou pelo gancho do framework`).not.toContain(pedaco);
+    }
+    expect(saiu, "o protocolo atravessou").not.toContain(
+      String(dataDaLinha?.verificationProtocol),
+    );
+  });
+
+  it("🔒 e o que sobra ainda diz ONDE olhar — senão o conserto vira cegueira", async () => {
+    /*
+     * O espelho. Cortar a mensagem inteira "resolveria" o vazamento e deixaria
+     * quem depura sem a operação que falhou — o outro jeito de errar, e o que
+     * não aparece em nenhum teste de `not.toContain`.
+     */
+    const { dataDaLinha } = await emitir({ erroDaLinha: ecoDoPrisma });
+    const { sentryOptions } = await import("@/lib/observability");
+    const evento = sentryOptions().beforeSend(eventoDoSdk(ecoDoPrisma(dataDaLinha!)));
+
+    const value = evento.exception.values[0]!.value;
+    expect(value, "a classe do erro sumiu").toBeTruthy();
+    expect(value, "a operação que falhou sumiu do painel").toContain("tx.document.create()");
+    expect(evento.exception.values[0]!.stacktrace, "o stack sumiu").toBeTruthy();
+  });
+
+  it("🔒 a porta existe mesmo: `instrumentation.ts` entrega o erro cru ao SDK", async () => {
+    /*
+     * Sem isto o arquivo testaria uma função que ninguém chama. O gancho não tem
+     * varredura própria: quem filtra é o `beforeSend`, e é por isso que o
+     * conserto mora lá.
+     */
+    const [fs, path] = await Promise.all([import("node:fs/promises"), import("node:path")]);
+    const fonte = await fs.readFile(path.join(process.cwd(), "instrumentation.ts"), "utf8");
+    expect(fonte, "o gancho de erro do App Router sumiu").toMatch(
+      /export const onRequestError\s*=\s*Sentry\.captureRequestError/,
+    );
   });
 });

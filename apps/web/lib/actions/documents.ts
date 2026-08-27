@@ -31,10 +31,29 @@ const IssueDocumentSchema = z.object({
   body: z.string().trim().min(3, "Escreva o conteúdo do documento.").max(4000),
 });
 
-/** Emite receita/atestado/pedido em PDF (S3/dev) + Document + auditoria. */
+/**
+ * Emite receita/atestado/pedido em PDF (S3/dev) + Document + auditoria.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ `ok: true` SIGNIFICA "A LINHA EXISTE", E `url` PODE FALTAR
+ *
+ * Achado **R1** 🔴 do gate `testar-sistema:falhas` (4ª rodada). A transação
+ * comitava e, no mesmo `try`, vinham `getDownloadUrl` e `revalidatePath` —
+ * exceção em qualquer um dos dois caía no `catch` da emissão, que não sabia da
+ * escrita. O médico lia *"Não foi possível gerar o documento agora. Tente de
+ * novo"* sobre um documento **emitido, auditado e já conferível na rota pública
+ * anônima**, clicava de novo, e saía a segunda receita válida com outro
+ * protocolo — sobre o mesmo ato clínico, sem caminho de exclusão (invariante 4),
+ * sem backfill (D56) e sem reescrita do PDF assinado (invariante 6).
+ *
+ * Por isso `url` é **opcional**: gerar o link é um passo POSTERIOR ao commit, e
+ * um passo posterior ao commit não pode virar frase de falha. Quem consome
+ * decide o que fazer sem ele — o painel abre a lista em vez de mandar o médico
+ * a lugar nenhum.
+ */
 export async function issueDocument(
   input: unknown,
-): Promise<ActionResult<{ documentId: string; url: string }>> {
+): Promise<ActionResult<{ documentId: string; url?: string }>> {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "document", "create")) {
     return { ok: false, error: "Somente profissionais de saúde emitem documentos." };
@@ -84,6 +103,18 @@ export async function issueDocument(
     }
   }
 
+  /*
+   * Os campos de diagnóstico deste fluxo. Ids opacos da allowlist do
+   * `scrubContext`; o protocolo (a chave da rota pública anônima, D70/B430) não
+   * entra aqui de propósito. Fica FORA do `try` porque as duas metades — antes
+   * e depois do commit — registram com o mesmo conjunto.
+   */
+  const onde = { tenantId: ctx.tenantId, userId: ctx.userId, patientId, kind };
+
+  let doc: { id: string };
+  let storage: ReturnType<typeof buildStorage>;
+  let key: string;
+
   try {
     const [patient, doctor] = await Promise.all([
       withTenant(ctx.tenantId, (tx) =>
@@ -121,41 +152,37 @@ export async function issueDocument(
       verificationProtocol,
     });
 
-    const storage = buildStorage();
-    const key = `documents/${ctx.tenantId}/${patientId}/${kind.toLowerCase()}-${Date.now()}.pdf`;
-    await storage.putObject({ key, contentType: "application/pdf" }, pdfBytes);
+    storage = buildStorage();
+    key = `documents/${ctx.tenantId}/${patientId}/${kind.toLowerCase()}-${Date.now()}.pdf`;
 
-    const doc = await withTenant(ctx.tenantId, async (tx) => {
-      const created = await tx.document.create({
-        data: {
-          tenantId: ctx.tenantId,
-          patientId,
-          entryId: entryId ?? null,
-          kind,
-          title: `${DOCUMENT_KIND_LABEL[kind]} de ${patient.name}`,
-          pdfKey: key,
-          createdBy: ctx.userId,
-          verificationProtocol,
-          patientInitials,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          tenantId: ctx.tenantId,
-          userId: ctx.userId,
-          action: "document.issued",
-          metadata: { documentId: created.id, kind, patientId },
-        },
-      });
-      return created;
-    });
-
-    const { url } = await storage.getDownloadUrl(key, 900);
-    if (parsed.data.sessionId) revalidatePath(`/encontros/${parsed.data.sessionId}/revisao`);
-    return { ok: true, data: { documentId: doc.id, url } };
+    doc = await oPdfNaoFicaSemALinha(storage, key, pdfBytes, onde, () =>
+      withTenant(ctx.tenantId, async (tx) => {
+        const created = await tx.document.create({
+          data: {
+            tenantId: ctx.tenantId,
+            patientId,
+            entryId: entryId ?? null,
+            kind,
+            title: `${DOCUMENT_KIND_LABEL[kind]} de ${patient.name}`,
+            pdfKey: key,
+            createdBy: ctx.userId,
+            verificationProtocol,
+            patientInitials,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            tenantId: ctx.tenantId,
+            userId: ctx.userId,
+            action: "document.issued",
+            metadata: { documentId: created.id, kind, patientId },
+          },
+        });
+        return created;
+      }),
+    );
   } catch (e) {
     const falha = falhaDaEmissao(e);
-    const onde = { tenantId: ctx.tenantId, userId: ctx.userId, patientId, kind };
 
     if (falha.alarme) {
       /*
@@ -185,7 +212,127 @@ export async function issueDocument(
     }
     return { ok: false, error: falha.mensagem };
   }
+
+  /*
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ FRONTEIRA DO COMMIT — A LINHA JÁ EXISTE.
+   *
+   * Daqui para baixo está FORA do `try` acima, e isso não é arrumação: é o que
+   * torna impossível um passo posterior ao commit virar `{ ok: false }`. Não
+   * existe convenção para alguém esquecer — o `catch` da emissão não alcança
+   * este trecho.
+   *
+   * ⚠️ PASSO NOVO ENTRA DENTRO DE `passosDepoisDoCommit`, nunca solto aqui: lá
+   * cada passo roda por `semDerrubar`, que registra a falha e segue. Um `await`
+   * solto neste ponto rejeitaria a action inteira — o médico veria a tela de
+   * erro do Next sobre um documento que existe, que é a mesma mentira por outra
+   * porta.
+   */
+  const url = await passosDepoisDoCommit(storage, key, parsed.data.sessionId, onde);
+  return { ok: true, data: { documentId: doc.id, url } };
 }
+
+/**
+ * O objeto e a linha nascem como um PAR: se a linha não nascer, o objeto não
+ * fica. Achado **R2** 🟡 do gate `testar-sistema:falhas` (4ª rodada).
+ *
+ * O `putObject` acontece antes da transação — precisa: a `pdfKey` vai na linha.
+ * Quando a transação falhava, o PDF ficava no bucket **com nome completo do
+ * paciente, posologia e CRM dentro**, e nenhuma linha o referenciava. Medido
+ * pelo gate: `putObject: 1 · deleteObject: 0 · linha criada: 0`. É PHI que
+ * inventário nenhum alcança — a rotina de exclusão que um produto de saúde vai
+ * ter varre a tabela `Document`, e este objeto não está nela.
+ *
+ * ⚠️ Isto NÃO fere a invariante 4 (*"prontuário e documento nunca são
+ * apagados"*): não existe documento. A linha não nasceu, e o que se apaga é o
+ * resíduo de uma emissão que não aconteceu.
+ *
+ * ☠️ A FALHA DA LIMPEZA NÃO PODE MASCARAR A FALHA ORIGINAL. É o jeito clássico
+ * de errar este conserto: o `deleteObject` lança, a exceção nova substitui a
+ * antiga, e quem depura passa a caçar problema de bucket enquanto o banco é que
+ * recusou. Por isso a limpeza tem `try` próprio e o `throw e` é do erro de
+ * entrada.
+ */
+async function oPdfNaoFicaSemALinha<T>(
+  storage: Pick<ReturnType<typeof buildStorage>, "putObject" | "deleteObject">,
+  key: string,
+  pdfBytes: Uint8Array,
+  onde: Record<string, unknown>,
+  gravarALinha: () => Promise<T>,
+): Promise<T> {
+  await storage.putObject({ key, contentType: "application/pdf" }, pdfBytes);
+  try {
+    return await gravarALinha();
+  } catch (e) {
+    try {
+      await storage.deleteObject(key);
+    } catch (falhaDaLimpeza) {
+      void captureIssue(log.documentos, PDF_ORFAO, falhaDaLimpeza, {
+        ...onde,
+        stage: "limpar-pdf-orfao",
+      });
+    }
+    throw e;
+  }
+}
+
+/**
+ * Os passos que rodam DEPOIS de a linha existir, e o que eles devolvem de bom.
+ *
+ * Não devolve falha porque não tem como devolver: o tipo de retorno não hospeda
+ * `ok: false`, e cada passo roda por `semDerrubar`. O pior resultado possível é
+ * a URL faltar — e faltar URL é um aborrecimento, não um documento inexistente.
+ */
+async function passosDepoisDoCommit(
+  storage: Pick<ReturnType<typeof buildStorage>, "getDownloadUrl">,
+  key: string,
+  sessionId: string | undefined,
+  onde: Record<string, unknown>,
+): Promise<string | undefined> {
+  let url: string | undefined;
+  await semDerrubar("link-de-download", onde, async () => {
+    url = (await storage.getDownloadUrl(key, 900)).url;
+  });
+  if (sessionId) {
+    await semDerrubar("revalidar-revisao", onde, () => {
+      revalidatePath(`/encontros/${sessionId}/revisao`);
+    });
+  }
+  return url;
+}
+
+/**
+ * Roda um passo pós-commit e ENGOLE a exceção — de propósito, e só aqui.
+ *
+ * ⚠️ Engolir exceção é quase sempre errado, e é por isso que a frase registrada
+ * é fixa: *o documento foi emitido*. Ela é verdadeira no instante em que é
+ * escrita, que é a pergunta que o B432 e o R1 ensinaram a fazer sobre toda
+ * afirmação do produto. O que NÃO pode aparecer aqui é a linha da emissão que
+ * falhou — a falha existe, mas não é a da emissão.
+ */
+async function semDerrubar(
+  stage: string,
+  onde: Record<string, unknown>,
+  passo: () => void | Promise<void>,
+): Promise<void> {
+  try {
+    await passo();
+  } catch (e) {
+    void captureIssue(log.documentos, DEPOIS_DA_EMISSAO, e, { ...onde, stage });
+  }
+}
+
+/**
+ * As duas linhas de registro do que acontece DEPOIS de a linha existir.
+ *
+ * ☠️ Nenhuma delas diz "falha ao emitir documento". O gate contou TRÊS
+ * afirmações falsas no mesmo caminho — toast, log e alarme — e a do registro é
+ * a que sai mais cara na hora errada: manda quem está depurando procurar uma
+ * emissão que não aconteceu, enquanto o documento está no banco e o QR já
+ * responde.
+ */
+const DEPOIS_DA_EMISSAO = "documento emitido; passo posterior à emissão falhou";
+const PDF_ORFAO = "documento não emitido; a limpeza do PDF órfão também falhou";
 
 /** O que o médico lê quando a emissão falha, e nada além disso. */
 const FALHA_GENERICA =

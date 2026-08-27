@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFRawStream, StandardFonts } from "pdf-lib";
 import {
   TAMANHO_DO_PROTOCOLO,
   TEXTO_ICP,
@@ -148,18 +148,27 @@ function operadoresDoPdf(bytes: Uint8Array): string {
   return saida;
 }
 
+interface Trecho {
+  x: number;
+  y: number;
+  size: number;
+  fonte: string;
+  texto: string;
+}
+
 /**
- * As posições de cada trecho de texto desenhado, lidas do content stream.
+ * Os trechos de texto de UM content stream, com posição, tamanho e fonte.
  *
  * O pdf-lib emite `1 0 0 1 <x> <y> Tm` antes de cada `<HEX> Tj`. É a única
  * forma honesta de medir onde a tinta caiu: recalcular a partir do fonte
  * provaria a conta que eu imaginei, não a que o gerador fez.
+ *
+ * ⚠️ UMA função lê o stream, e as duas leituras (a concatenada e a por página)
+ * saem daqui. Duas regexes divergiriam, e a que divergisse seria a que passa
+ * verde.
  */
-function posicoesDeTexto(
-  bytes: Uint8Array,
-): { x: number; y: number; size: number; fonte: string; texto: string }[] {
-  const ops = operadoresDoPdf(bytes);
-  const saida: { x: number; y: number; size: number; fonte: string; texto: string }[] = [];
+function trechosDe(ops: string): Trecho[] {
+  const saida: Trecho[] = [];
   /*
    * ⚠️ O TAMANHO VEM DO `Tf`, e isso não é detalhe. A 1ª versão deste helper
    * supunha ~6pt por caractere — a medida de corpo 11pt — e reprovou a linha do
@@ -186,6 +195,39 @@ function posicoesDeTexto(
     });
   }
   return saida;
+}
+
+/** As posições de cada trecho de texto do documento INTEIRO. */
+function posicoesDeTexto(bytes: Uint8Array): Trecho[] {
+  return trechosDe(operadoresDoPdf(bytes));
+}
+
+/**
+ * Os trechos SEPARADOS por página, pelo `/Contents` que o próprio pdf-lib
+ * resolve — não pela ordem em que os `stream … endstream` aparecem no arquivo,
+ * que é escolha do serializador e não contrato.
+ *
+ * Existe para a âncora anti-vácuo de `conferirDentroDoPapel`: a leitura
+ * concatenada não sabe dizer se a folha 3 foi lida ou se sumiu.
+ */
+async function trechosPorPagina(bytes: Uint8Array): Promise<Trecho[][]> {
+  const pdf = await PDFDocument.load(bytes);
+  return pdf.getPages().map((page) => {
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : [];
+    let ops = "";
+    for (const ref of refs) {
+      const obj = pdf.context.lookup(ref);
+      if (!(obj instanceof PDFRawStream)) continue;
+      try {
+        ops += inflateSync(Buffer.from(obj.contents)).toString("latin1");
+      } catch {
+        // Stream não-Flate: não é content stream de página.
+        ops += Buffer.from(obj.contents).toString("latin1");
+      }
+    }
+    return trechosDe(ops);
+  });
 }
 
 /**
@@ -268,7 +310,44 @@ async function conferirDentroDoPapel(bytes: Uint8Array, rotulo: string): Promise
   const aferidor = await PDFDocument.create();
   const regular = await aferidor.embedFont(StandardFonts.Helvetica);
   const negrito = await aferidor.embedFont(StandardFonts.HelveticaBold);
-  for (const { x, y, size, fonte, texto } of posicoesDeTexto(bytes)) {
+
+  const porPagina = await trechosPorPagina(bytes);
+  const trechos = porPagina.flat();
+
+  /*
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ AS ÂNCORAS CONTRA O LAÇO VAZIO — achado **R3** 🟡 do gate
+   * `testar-sistema:falhas` (4ª rodada), e o item (c) do `evaluator` antes dele.
+   *
+   * Uma asserção que ITERA sobre trechos é vacuamente verdadeira quando o leitor
+   * devolve `[]`. Esta régua saiu com esse furo, e o gate mediu o tamanho dele
+   * substituindo o extrator por uma regex que não casa nada:
+   *
+   *   pdf-geometria-do-papel.test.ts  (tem TRÊS âncoras) → 7 de 9 REPROVAM
+   *   este arquivo, sem âncora        → 38 de 39 PASSAM
+   *
+   * E não é hipótese de laboratório: na 4ª rodada o extrator do próprio gate
+   * devolveu ZERO glifos na primeira execução (o pdf-lib grava o content stream
+   * em Flate), e foram as âncoras do arquivo irmão que o pegaram. Sem elas, o
+   * veredito teria saído certo pela razão errada — a forma mais difícil de
+   * perceber.
+   *
+   * Três âncoras, cada uma fechando um jeito diferente de a medição ser vazia:
+   */
+  expect(
+    trechos.filter((t) => t.texto.trim() !== "").length,
+    `[${rotulo}] o leitor não achou tinta — a régua abaixo seria vácuo`,
+  ).toBeGreaterThan(8);
+  expect(
+    porPagina.filter((p) => p.length > 0).length,
+    `[${rotulo}] alguma folha não devolveu trecho nenhum — a leitura por página perdeu papel`,
+  ).toBe((await PDFDocument.load(bytes)).getPageCount());
+  expect(
+    Math.max(...trechos.map((t) => regular.widthOfTextAtSize(t.texto, t.size)), 0),
+    `[${rotulo}] todo trecho mediu largura ZERO — o aferidor não está medindo`,
+  ).toBeGreaterThan(0);
+
+  for (const { x, y, size, fonte, texto } of trechos) {
     const f = fonte.includes("Bold") ? negrito : regular;
     const fim = x + f.widthOfTextAtSize(texto, size);
     expect(
@@ -1014,14 +1093,13 @@ describe("o PDF médico verificável", () => {
     ];
 
     for (const [nome, body] of gatilhos) {
-      const bytes = await renderDocumentPdf(entradaValida({ body }));
-      const aferidor = await PDFDocument.create();
-      const helvetica = await aferidor.embedFont(StandardFonts.Helvetica);
-      for (const { x, y, size, texto } of posicoesDeTexto(bytes)) {
-        const fim = x + helvetica.widthOfTextAtSize(texto, size);
-        expect(fim <= 595.28, `[${nome}] "${texto.slice(0, 30)}…" termina em x=${fim.toFixed(1)}`).toBe(true);
-        expect(y >= 0, `[${nome}] "${texto.slice(0, 30)}…" caiu abaixo da página (y=${y})`).toBe(true);
-      }
+      /*
+       * ⚠️ A MESMA função da régua de borda, e não uma cópia dela. A cópia que
+       * estava aqui media TUDO com Helvetica regular (subestimando o bold, que é
+       * o achado T6) e tinha o mesmo furo do laço vazio do R3. Régua duplicada é
+       * régua que diverge, e a que diverge é a que passa verde.
+       */
+      await conferirDentroDoPapel(await renderDocumentPdf(entradaValida({ body })), nome);
     }
   });
 

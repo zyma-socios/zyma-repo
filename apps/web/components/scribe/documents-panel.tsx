@@ -89,14 +89,39 @@ export function DocumentsPanel({
     setPending(true);
     const res = await issueDocument({ patientId, entryId: entryId ?? undefined, sessionId, kind, body });
     setPending(false);
-    if (!res.ok || !res.data) {
-      toast.error(res.ok ? "Falha ao gerar." : res.error);
+    if (!res.ok) {
+      toast.error(res.error);
       return;
     }
-    toast.success(`${DOCUMENT_KIND_LABEL[kind]} gerado.`);
-    window.open(res.data.url, "_blank", "noopener");
+
+    /*
+     * ═════════════════════════════════════════════════════════════════════
+     * ☠️ `ok: true` QUER DIZER QUE O DOCUMENTO EXISTE — achado **R1** 🔴 do
+     * gate `testar-sistema:falhas` (4ª rodada).
+     *
+     * A action só devolve `ok` DEPOIS do commit, e a URL é um passo posterior
+     * a ele: pode faltar. Antes, uma falha nesse passo virava `ok: false`, o
+     * painel mostrava *"Não foi possível gerar o documento agora. Tente de
+     * novo"* e **retornava sem recarregar a lista** — o médico não via o
+     * documento, clicava de novo, e saía a SEGUNDA receita válida com outro
+     * protocolo sobre o mesmo ato clínico. Sem exclusão (invariante 4), sem
+     * backfill (D56), sem reescrita do PDF assinado (invariante 6).
+     *
+     * Então aqui a lista é recarregada e o diálogo fecha SEMPRE. O que muda é
+     * só o que o médico lê — e nenhuma das duas frases pode dizer que falhou,
+     * porque não falhou.
+     */
     setKind(null);
     router.refresh();
+    const rotulo = DOCUMENT_KIND_LABEL[kind].toLowerCase();
+    if (res.data?.url) {
+      toast.success(`Documento gerado (${rotulo}).`);
+      window.open(res.data.url, "_blank", "noopener");
+      return;
+    }
+    toast.warning(
+      `Documento gerado (${rotulo}). Não foi possível abrir o arquivo agora — baixe pela lista de documentos.`,
+    );
   }
 
   async function download(id: string) {
