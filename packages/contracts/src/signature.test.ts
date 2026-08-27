@@ -11,6 +11,7 @@ import {
   SignatureCredentialSchema,
   SignatureProfileSchema,
   pscLabel,
+  situacaoDaVerificacao,
 } from "./signature";
 
 /**
@@ -25,6 +26,83 @@ import {
  * ⚠️ A lição não é "escreva mais testes": é que **"eu li o código e está
  * certo" não é uma prova**, e eu registrei duas vezes como se fosse.
  */
+
+/* ── AC-3.3.5 — a situação que a rota ANÔNIMA anuncia ────────────────── */
+
+describe("situacaoDaVerificacao — só o adapter de produção vale", () => {
+  /**
+   * ☠️ ACHADO M21 DO GATE `testar-sistema:discriminacao`, faixa 5 🟡, sobrevivente
+   * das DUAS rodadas: *"a trava do AC-3.3.5 enumera três valores (`certillion`,
+   * `mock`, `null`). Um adapter `certillion-sandbox` passaria por válido. Falta o
+   * contra-caso do valor desconhecido."*
+   *
+   * ⚠️ E ELA MORAVA NO LUGAR ERRADO. Os quatro casos do AC-3.3.5 vivem em
+   * `apps/web/test/verificacao-rota-publica.test.tsx`, que monta a PÁGINA — mas
+   * quem decide é esta função, e ela não tinha teste NENHUM. A regra permanente
+   * do `AGENTS.md` diz que a trava vai onde a decisão é tomada; a página é
+   * consumidora. Os casos da página continuam valendo (é lá que se prova que o
+   * veredito chega à tela), e estes provam a decisão.
+   *
+   * 🔴 O QUE ESTÁ EM JOGO: quem lê o veredito está decidindo se dispensa um
+   * remédio. O lado seguro do erro é dizer "sem validade" sobre um documento
+   * válido — nunca o contrário. Por isso a comparação é POSITIVA e a régua
+   * abaixo é sobre TUDO que não for o valor de produção, não sobre uma lista de
+   * valores ruins conhecidos (que envelhece a cada fornecedor novo).
+   */
+  const ADAPTER_DE_PRODUCAO = "certillion";
+
+  it("🔴 assinado pelo adapter de produção é o ÚNICO caminho para `valido` @spec:AC-3.3.5", () => {
+    expect(
+      situacaoDaVerificacao({ signatureStatus: "ASSINADO", signatureAdapter: ADAPTER_DE_PRODUCAO }),
+    ).toBe("valido");
+  });
+
+  it("🔴 assinado por QUALQUER outro adapter não é anunciado como válido @spec:AC-3.3.5", () => {
+    /*
+     * ☠️ CADA LINHA MATA UMA FORMA DIFERENTE DE AFROUXAR A COMPARAÇÃO, e as do
+     * meio são as que o gate usou: `includes` morre em `certillion-sandbox` e em
+     * `x-certillion`; comparar sem caixa morre em `Certillion` e `CERTILLION`;
+     * comparar depois de `trim()` morre no espaçado. Nenhuma é hipótese — a M21
+     * trocou `=== "certillion"` por `?.includes("certillion")` e os 61 casos do
+     * AC-3.3.5 ficaram verdes.
+     *
+     * ⚠️ Um `it` com laço dentro, e não um `it.each`: `check-spec-tags.mjs` só
+     * enxerga a tag `@spec:` num título literal de `it(`.
+     */
+    const OUTROS: [string, string | null][] = [
+      ["o mock do beta", "mock"],
+      ["nulo — o acervo anterior à migration do sprint 2 (D63)", null],
+      ["sandbox do MESMO fornecedor", "certillion-sandbox"],
+      ["prefixado", "x-certillion"],
+      ["outra caixa", "Certillion"],
+      ["caixa alta", "CERTILLION"],
+      ["com espaço em volta", " certillion "],
+      ["o fornecedor anterior (D50)", "bry"],
+      ["vazio", ""],
+      ["fornecedor que ainda não existe", "psc-novo-2027"],
+    ];
+    for (const [rotulo, adapter] of OUTROS) {
+      expect(
+        situacaoDaVerificacao({ signatureStatus: "ASSINADO", signatureAdapter: adapter }),
+        `adapter ${JSON.stringify(adapter)} (${rotulo}) foi anunciado como assinatura válida`,
+      ).toBe("sem-validade");
+    }
+  });
+
+  it("🔴 sem assinatura, o adapter não importa — nem o de produção @spec:AC-3.3.5", () => {
+    /*
+     * A ordem das duas perguntas é o que impede um documento NÃO assinado com
+     * `signatureAdapter` preenchido (o que acontece quando uma assinatura falha
+     * no meio) de ser anunciado como válido.
+     */
+    for (const status of ["NAO_ASSINADO", "EM_ANDAMENTO", "FALHOU", "REVOGADA", ""]) {
+      expect(
+        situacaoDaVerificacao({ signatureStatus: status, signatureAdapter: ADAPTER_DE_PRODUCAO }),
+        `status "${status}" com adapter de produção`,
+      ).toBe("sem-assinatura");
+    }
+  });
+});
 
 describe("pscLabel — o enum aberto não pode virar `undefined` na tela", () => {
   it("PSC conhecido tem rótulo humano @spec:AC-1.3.6", () => {

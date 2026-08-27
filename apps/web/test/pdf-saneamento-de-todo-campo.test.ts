@@ -276,10 +276,15 @@ describe("recibo de honorários: o texto não sai do papel", () => {
    *
    * ⚠️ ESCOPO DECLARADO, e é escolha, não descuido: a régua está no RECIBO
    * porque é o gerador que este conserto converteu. A geometria do documento e
-   * do prontuário é medida em `verificacao-protocolo-e-pdf.test.ts`, e a linha
-   * de autoria do rodapé do prontuário (`Aprovado por …`) é achado ABERTO —
-   * segue sem quebra, com estouro medido acima de ~59 caracteres de nome, e o
-   * conserto dela mexe na geometria de um rodapé que está sendo medido agora.
+   * do prontuário é medida em `verificacao-protocolo-e-pdf.test.ts` e, desde a
+   * B439, em `pdf-geometria-do-papel.test.ts` — que varre os TRÊS geradores.
+   *
+   * ✅ ATUALIZADO (27/08/2026, B439): a linha de autoria do rodapé do prontuário
+   * (`Aprovado por …`) era achado ABERTO aqui, com estouro medido acima de ~59
+   * caracteres de nome. **Está fechada.** A pilha do pé da folha passou a ancorar
+   * cada bloco acima do topo MEDIDO do bloco de baixo, nos três geradores: o
+   * prontuário saiu de `x=748,4` (nome de 120 chars numa folha de 595,28) para
+   * zero estouro. Não reabra este parágrafo sem medir de novo.
    *
    * ⚠️ FURO DECLARADO da medição: a largura é calculada com Helvetica REGULAR,
    * então trecho em negrito é subestimado. Erra para o lado de deixar passar,
@@ -355,5 +360,123 @@ describe("conteúdo clínico do prontuário", () => {
     expect(erro!.message).not.toMatch(/WinAnsi|cannot encode/i);
     expect(erro!.message.toLowerCase()).toContain("conduta");
     expect(erro!.message).toContain("U+0414");
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────
+ * SEPARADORES DE ESPAÇO — o espaço de entrada que faltava  (n11, n10)
+ * ────────────────────────────────────────────────────────────────────── */
+
+/**
+ * ☠️ ACHADO n11/n10 DO GATE `testar-sistema:discriminacao`, faixa 7 🟡.
+ *
+ * A normalização de espaço de `prepararTextoParaPdf` tem DUAS metades, e o gate
+ * mediu que apagar qualquer uma delas passa nos 1.074 casos — porque o espaço de
+ * entrada dos casos de saneamento cobre **só o NBSP**, que é justamente o único
+ * separador que **não precisa** da normalização (ele é imprimível em WinAnsi).
+ *
+ * Medido pelo gate, em bancada isolada:
+ *
+ * | entrada               | com a normalização | sem ela                 |
+ * |-----------------------|--------------------|-------------------------|
+ * | TAB (`U+0009`)        | ok                 | **estoura** `U+9`       |
+ * | NBSP (`U+00A0`)       | ok                 | ok (imprimível)         |
+ * | espaço fino (`U+2009`)| ok                 | **estoura** `U+2009`    |
+ *
+ * 🔴 Colar de planilha é gesto de consultório — posologia montada no Excel, lista
+ * de exames colada de um PDF. Sem a normalização, o médico leva um erro de
+ * emissão no rosto por causa de um caractere que ele não vê e não digitou. O
+ * caso NÃO enumera as duas metades da função: ele afirma a propriedade, que é
+ * *um separador se comporta como separador*.
+ */
+describe("todo separador que chega por gesto de consultório se comporta como espaço", () => {
+  const ANTES = "Dipirona";
+  const DEPOIS = "500mg";
+
+  /**
+   * Cada um chega por um gesto REAL, e o gesto está no rótulo.
+   *
+   * ⚠️ Escritos por CODE POINT, nunca pelo caractere literal: são todos
+   * invisíveis, e um deles colado à mão no arquivo vira um espaço comum na
+   * primeira vez que alguém abrir isto num editor que "limpa" espaço em branco.
+   * O caso passaria medindo U+0020 — que é exatamente o que ele existe para NÃO
+   * medir.
+   */
+  const SEPARADORES: [string, string][] = [
+    ["TAB (U+0009) — colar de planilha", "\u0009"],
+    ["tabulação vertical (U+000B)", "\u000B"],
+    ["NBSP (U+00A0) — colar de HTML", "\u00A0"],
+    ["espaço de figura (U+2007) — colar de relatório", "\u2007"],
+    ["espaço fino (U+2009) — colar do Word", "\u2009"],
+    ["espaço fino estreito (U+202F)", "\u202F"],
+    ["separador de linha (U+2028) — colar de editor", "\u2028"],
+  ];
+
+  it.each(SEPARADORES)(
+    "🔴 %s: a emissão sai e as duas palavras chegam ao papel",
+    async (rotulo, separador) => {
+      const bytes = await renderDocumentPdf({
+        ...DOCUMENTO,
+        body: `${ANTES}${separador}${DEPOIS} de 6/6h por 3 dias.`,
+      });
+      const trechos = trechosDesenhados(bytes);
+      // Âncora contra o laço vazio: o parser achou o que medir.
+      expect(trechos.length, `[${rotulo}] o parser não achou texto`).toBeGreaterThan(5);
+      const desenhado = trechos.map((t) => t.texto).join(" ");
+      expect(desenhado, `[${rotulo}] a palavra ANTES do separador não chegou ao papel`).toContain(
+        ANTES,
+      );
+      expect(desenhado, `[${rotulo}] a palavra DEPOIS do separador não chegou ao papel`).toContain(
+        DEPOIS,
+      );
+    },
+  );
+
+  it("🔴 a quebra de linha que o médico digitou vira uma linha no papel — os três finais", async () => {
+    /*
+     * A outra metade da normalização, e a que fecha o n10. Os três finais de
+     * linha chegam pelo mesmo gesto de colar, de sistemas diferentes: `\n`
+     * (unix, e o que o `<textarea>` manda), `\r\n` (Windows) e `\r` sozinho
+     * (exportação de planilha antiga, e o que o Excel do Mac ainda produz).
+     *
+     * 🔴 A propriedade é *duas linhas que o médico separou não podem virar uma*.
+     * Numa posologia, "Tomar 1 comprimido" e "Aplicar 2 gotas" grudados viram
+     * uma instrução que ninguém escreveu — e o papel é imutável depois de
+     * assinado (invariante 6), sem backfill pela D56.
+     *
+     * ⚠️ O comentário do gerador atribui o conserto do CRLF à linha errada: quem
+     * transforma o `\r` de um CRLF em algo inofensivo é a normalização de
+     * espaço, não a de fim de linha. Quem precisa da de fim de linha é o `\r`
+     * SOZINHO — sem ela ele vira espaço e as duas linhas grudam. Por isso os
+     * três finais estão aqui, e não só o CRLF.
+     */
+    for (const [rotulo, fim] of [
+      ["LF (unix / textarea)", "\n"],
+      ["CRLF (Windows)", "\r\n"],
+      ["CR sozinho (planilha antiga)", "\r"],
+    ] as const) {
+      const bytes = await renderDocumentPdf({
+        ...DOCUMENTO,
+        body: `Tomar um comprimido${fim}Aplicar duas gotas${fim}Retornar em sete dias`,
+      });
+      const trechos = trechosDesenhados(bytes);
+      expect(trechos.length, `[${rotulo}] o parser não achou texto`).toBeGreaterThan(5);
+
+      const desenhado = trechos.map((t) => t.texto);
+      // 1. Nada se perdeu.
+      for (const pedaco of ["Tomar um comprimido", "Aplicar duas gotas", "Retornar em sete dias"]) {
+        expect(desenhado.join(" "), `[${rotulo}] "${pedaco}" não chegou ao papel`).toContain(pedaco);
+      }
+      // 2. E nada grudou: nenhuma linha desenhada carrega duas das três.
+      for (const linha of desenhado) {
+        const juntas = ["Tomar um comprimido", "Aplicar duas gotas", "Retornar em sete dias"].filter(
+          (p) => linha.includes(p),
+        );
+        expect(
+          juntas.length,
+          `[${rotulo}] a linha desenhada "${linha.slice(0, 60)}" juntou ${juntas.length} linhas que o médico separou`,
+        ).toBeLessThanOrEqual(1);
+      }
+    }
   });
 });

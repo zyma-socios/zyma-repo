@@ -54,9 +54,45 @@ const docPadrao: Doc = {
 
 /** Captura o `select` que a página manda ao banco — o nível 1 do AC-3.3.3. */
 let selectUsado: Record<string, unknown> | undefined;
+/**
+ * O MESMO, para a SEGUNDA consulta da rota.
+ *
+ * ☠️ ACHADOS M32 E n41 DO GATE `testar-sistema:discriminacao`: *"o AC-3.3.3
+ * trava UM dos dois `select` que a rota faz. O segundo (`prisma.user.findUnique`)
+ * está livre."* Medido pelo gate: acrescentar `email: true` ao `select` do médico
+ * passa nos 61 casos, e apagar o `select` inteiro também.
+ */
+let selectDoMedico: Record<string, unknown> | undefined;
 
-async function montar(doc: Doc | null, medico: unknown = { name: "Dra. Ana Souza", crm: "123456", crmUf: "SP" }) {
+/**
+ * A linha INTEIRA do médico, como o Postgres a devolve.
+ *
+ * ☠️ O DUBLÊ TEM DE SE COMPORTAR COMO O PRISMA, e isto é o que faz o caso
+ * discriminar: `findUnique` **sem** `select` devolve a linha completa. Um dublê
+ * que devolvesse sempre `{ name, crm, crmUf }` tornaria apagar o `select` em
+ * produção uma mudança INOBSERVÁVEL — o teste concordaria com o defeito, que é
+ * a classe de erro mais cara deste projeto.
+ *
+ * ⚠️ Os campos são os do `model user` do schema, não inventados: `email` é
+ * `@unique` (dá para procurar a pessoa por ele), `image` é URL externa e `id` é
+ * o que amarra esta linha a todo o resto do sistema.
+ */
+const LINHA_INTEIRA_DO_MEDICO = {
+  id: "user_1",
+  name: "Dra. Ana Souza",
+  email: "ana.souza@clinica-boa-saude.example",
+  emailVerified: true,
+  image: "https://cdn.example/avatares/ana-souza.jpg",
+  createdAt: new Date("2026-01-02T10:00:00Z"),
+  updatedAt: new Date("2026-08-01T10:00:00Z"),
+  crm: "123456",
+  crmUf: "SP",
+  acceptedTermsVersion: "2026-01-15",
+};
+
+async function montar(doc: Doc | null, medico?: unknown) {
   selectUsado = undefined;
+  selectDoMedico = undefined;
   vi.resetModules();
   vi.doMock("@repo/db", () => ({
     withVerificationProtocol: async (
@@ -71,7 +107,19 @@ async function montar(doc: Doc | null, medico: unknown = { name: "Dra. Ana Souza
           },
         },
       }),
-    prisma: { user: { findUnique: async () => medico } },
+    prisma: {
+      user: {
+        findUnique: async (args: { select?: Record<string, unknown> }) => {
+          selectDoMedico = args?.select;
+          if (medico !== undefined) return medico;
+          const select = args?.select;
+          if (!select) return LINHA_INTEIRA_DO_MEDICO;
+          return Object.fromEntries(
+            Object.entries(LINHA_INTEIRA_DO_MEDICO).filter(([k]) => select[k]),
+          );
+        },
+      },
+    },
   }));
   vi.doMock("next/navigation", () => ({
     notFound: () => {
@@ -113,6 +161,49 @@ describe("o payload da rota pública", () => {
     expect(Object.keys(selectUsado ?? {}).sort()).toEqual(
       ["createdAt", "createdBy", "kind", "patientInitials", "signatureAdapter", "signatureStatus"],
     );
+  });
+
+  it("🔴 a rota faz DOIS `select` e os dois são mínimos — o do médico também @spec:AC-3.3.3", async () => {
+    /*
+     * ☠️ ACHADOS M32 E n41, faixa 5 🟡 do gate `testar-sistema:discriminacao`,
+     * sobreviventes das DUAS rodadas. O caso acima trava o `select` do
+     * documento; a rota faz **dois**, e o do médico estava livre. Acrescentar
+     * `email: true` (n41) ou apagar o `select` inteiro (M32) passava nos 61
+     * casos.
+     *
+     * 🔴 O PESO AQUI É OUTRO: esta rota é ANÔNIMA. Não há sessão, não há tenant,
+     * não há RLS no caminho (`user` é camada de auth e não tem `tenantId`) — o
+     * que entrar neste payload entra para QUALQUER UM que tenha o protocolo. E o
+     * protocolo circula impresso, no bolso do paciente, num papel que passa pela
+     * mão do farmacêutico.
+     *
+     * ⚠️ A régua é a MESMA do `select` do documento: conjunto FECHADO. Não é uma
+     * lista de campos proibidos — essa envelhece a cada coluna nova e o
+     * `AGENTS.md` já registra a classe ("predicado escrito como lista de estados
+     * mortos envelhece; por negação, não"). Campo novo no `select` reprova aqui
+     * até alguém dizer por que o farmacêutico precisa dele.
+     */
+    await montar(docPadrao);
+    expect(selectDoMedico, "a consulta do médico não passa `select` — devolve a linha inteira").toBeDefined();
+    expect(Object.keys(selectDoMedico ?? {}).sort()).toEqual(["crm", "crmUf", "name"]);
+  });
+
+  it("🔴 nada do médico além do que a D55 permite chega ao HTML @spec:AC-3.3.3", async () => {
+    /*
+     * O nível 2, e ele não é redundante com o de cima: travar só o `select`
+     * deixa livre quem RENDERIZA outra coisa — é o padrão de erro que o sprint 2
+     * repetiu quatro vezes e que o `AGENTS.md` registra como regra permanente.
+     *
+     * O dublê devolve a linha INTEIRA quando não há `select`, como o Prisma faz.
+     * Então este caso reprova tanto quem pede demais quanto quem desenha demais.
+     */
+    const html = await montar(docPadrao);
+    expect(html, "o e-mail do médico vazou para a página pública").not.toContain("ana.souza@");
+    expect(html, "o e-mail do médico vazou para a página pública").not.toContain("example");
+    expect(html, "o id interno do médico vazou").not.toContain("user_1");
+    expect(html, "a URL do avatar vazou").not.toContain("avatares");
+    // E o contra-caso: o que a D55 PERMITE continua lá, senão a página não serve.
+    expect(html).toContain("Dra. Ana Souza");
   });
 
   it("🔴 o HTML não carrega o nome completo do paciente @spec:AC-3.3.3", async () => {

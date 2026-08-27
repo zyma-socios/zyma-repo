@@ -420,6 +420,199 @@ export function desenharTexto(
   return y;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ * O PÉ DA FOLHA
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * O topo da TINTA de uma linha cuja LINHA DE BASE está em `y`.
+ *
+ * `heightAtSize(size, { descender: false })` é a métrica que a PRÓPRIA fonte
+ * declara para o glifo acima da base — não um número escolhido aqui. É a mesma
+ * régua de `test/pdf-geometria-do-papel.test.ts`, de propósito: o layout tem de
+ * compor pela métrica que a trava mede, não por uma folga que alguém chutou.
+ */
+export function topoDaTinta(y: number, font: PDFFont, size: number): number {
+  return y + font.heightAtSize(size, { descender: false });
+}
+
+/**
+ * A folga mínima entre dois blocos empilhados.
+ *
+ * ⚠️ Não é ar decorativo. `topoDaTinta` mede o glifo ACIMA da base, então o
+ * DESCENDENTE do bloco de cima (a perna do "p", do "g") desce abaixo da linha
+ * de base dele e fica fora daquela conta. Em Helvetica o descendente vale
+ * ~0,21em — 2,3pt no maior corpo que qualquer pé de folha usa (11pt). 6pt cobre
+ * o descendente e ainda deixa ar.
+ *
+ * ⛔ Não baixe sem medir `heightAtSize(size) - heightAtSize(size, {descender:false})`
+ * no maior corpo do bloco de cima: abaixo do descendente a tinta se encosta, e
+ * a régua de sobreposição não acusa (ela ignora descendente de propósito).
+ */
+export const FOLGA_ENTRE_BLOCOS = 6;
+
+/**
+ * ✅ ONDE A PRIMEIRA LINHA DE UM BLOCO TEM DE NASCER PARA QUE A ÚLTIMA NÃO
+ * CRUZE O QUE ESTÁ EMBAIXO DELE.
+ *
+ * É a INVERSA de `desenharTexto`: aquela responde *"desenhei a partir daqui e
+ * parei ali"*; esta responde *"onde eu começo para parar ali"*.
+ *
+ * ☠️ ELA EXISTE PORQUE O PÉ DA FOLHA ERA UM AMONTOADO DE CONSTANTES QUE NÃO SE
+ * CONHECIAM. Medido nos TRÊS geradores, sem mutação nenhuma:
+ *
+ *   · `renderDocumentPdf` — o bloco de autoria pendia de `sigY` e crescia 12pt
+ *     por linha SEM PISO, enquanto o aviso da CFM 2.381/2024 estava pregado em
+ *     `y: 104`. Com 32 linhas de corpo e um nome de 45 caracteres já havia
+ *     75,0×3,7pt de tinta sobre tinta; com o nome de 70 do próprio fixture,
+ *     198,2×3,7pt; com 200 caracteres o bloco caía ABAIXO do aviso (y=98) e com
+ *     300 alcançava a URL de verificação.
+ *   · `renderReceiptPdf` — a MESMA forma, com o aviso de NFS-e pregado em
+ *     `y: 64`: 212,9×5,7pt entre a identificação do emissor e o aviso. O
+ *     comentário que estava ali afirmava *"há folga medida abaixo: `sigY` é
+ *     200"* — e `sigY` era `Math.min(y, 200)`, que não tem piso: quem desce é o
+ *     `y`, e o piso nunca existiu.
+ *   · `renderProntuarioPdf` — autoria, hash e aviso legal em três ordenadas
+ *     fixas (70, 58, 46), com a autoria em `drawText` CRU: um nome de 120
+ *     caracteres (o teto do `UpdateMyNameSchema`) ia a `x=748,4` numa folha de
+ *     595,28.
+ *
+ * ⚠️ E o que consertar cada colisão na mão NÃO resolve: a colisão não é entre
+ * DOIS blocos, é entre um bloco que cresce e uma constante que não sabe disso.
+ * Somar 20pt no `y: 104` guardaria o nome de 70 e perderia o de 120.
+ */
+export function ancorarAcimaDe(opts: {
+  /** Onde o bloco GOSTARIA de nascer — ele nunca desce abaixo disto. */
+  yPreferido: number;
+  /** A ordenada que a última linha do bloco não pode cruzar. */
+  piso: number;
+  texto: string;
+  font: PDFFont;
+  size: number;
+  larguraMax: number;
+  /** Padrão: `size + 4`, o mesmo de `desenharTexto`. */
+  entrelinha?: number;
+  campo: string;
+}): number {
+  const entrelinha = opts.entrelinha ?? opts.size + 4;
+  /*
+   * ⚠️ A MESMA `quebrarParaLargura` que vai desenhar. Contar linha por uma
+   * régua e desenhar por outra é como o pé da folha chegou até aqui — o número
+   * de linhas TEM de vir de quem quebra, nunca de uma estimativa de largura.
+   */
+  const linhas = quebrarParaLargura(opts.texto, opts.font, opts.size, opts.larguraMax, opts.campo);
+  return Math.max(opts.yPreferido, opts.piso + (linhas.length - 1) * entrelinha);
+}
+
+/** Corpo, entrelinha e recuo da identificação de quem assina. */
+const TAMANHO_DA_IDENTIFICACAO = 10;
+const ENTRELINHA_DA_IDENTIFICACAO = 12;
+const RECUO_DA_IDENTIFICACAO = 14;
+const ESPESSURA_DA_LINHA = 0.8;
+
+/**
+ * A geometria já resolvida de uma assinatura: onde vai a linha, onde começa a
+ * identificação de quem assina e até onde a tinta do conjunto sobe.
+ */
+export interface BlocoDeAssinatura {
+  /** Ordenada da LINHA de assinatura. */
+  readonly linha: number;
+  /** Ordenada da base da PRIMEIRA linha da identificação. */
+  readonly identificacao: number;
+  /** Topo da TINTA do conjunto — o piso de tudo que for desenhado acima. */
+  readonly topo: number;
+  /** O texto MEDIDO. É ele que `desenharAssinatura` desenha, e não outro. */
+  readonly texto: string;
+  readonly campo: string;
+}
+
+/**
+ * Mede onde a assinatura cabe — a linha e, embaixo dela, quem assina.
+ *
+ * ✅ A PROPRIEDADE: o conjunto inteiro fica acima de `piso`, quantas linhas o
+ * nome precisar. Quando não cabe na posição preferida, quem SOBE é o conjunto —
+ * linha e identificação juntas —, nunca a identificação sozinha para dentro do
+ * que está embaixo.
+ *
+ * ⚠️ Mede sem desenhar de propósito: o chamador precisa do `topo` ANTES de
+ * escrever o corpo, para saber até onde o corpo pode descer. Chamar com
+ * `yPreferido: 0` dá o MÍNIMO — a posição mais baixa que a assinatura pode
+ * ocupar —, que é exatamente o piso do corpo.
+ */
+export function medirAssinatura(opts: {
+  /** Onde a LINHA de assinatura gostaria de ficar (tipicamente, colada ao corpo). */
+  yPreferido: number;
+  /** O topo da tinta do que já ocupa o pé da folha. */
+  piso: number;
+  /** Nome e registro de quem assina, já composto. */
+  identificacao: string;
+  campo: string;
+  /** A fonte da identificação — é bold nos três geradores. */
+  fonte: PDFFont;
+  /** A coluna da assinatura: a identificação cabe embaixo da linha, não além. */
+  larguraDaColuna: number;
+}): BlocoDeAssinatura {
+  const identificacao = ancorarAcimaDe({
+    yPreferido: opts.yPreferido - RECUO_DA_IDENTIFICACAO,
+    piso: opts.piso,
+    texto: opts.identificacao,
+    font: opts.fonte,
+    size: TAMANHO_DA_IDENTIFICACAO,
+    larguraMax: opts.larguraDaColuna,
+    entrelinha: ENTRELINHA_DA_IDENTIFICACAO,
+    campo: opts.campo,
+  });
+  const linha = identificacao + RECUO_DA_IDENTIFICACAO;
+  return {
+    linha,
+    identificacao,
+    topo: linha + ESPESSURA_DA_LINHA,
+    texto: opts.identificacao,
+    campo: opts.campo,
+  };
+}
+
+/**
+ * Desenha o que `medirAssinatura` mediu — a linha e a identificação.
+ *
+ * ⚠️ O texto vem do BLOCO, não de um segundo parâmetro: medir uma string e
+ * desenhar outra é o jeito mais silencioso de a conta e o papel divergirem.
+ *
+ * ⚠️ A largura útil é a da COLUNA da assinatura — metade da folha, porque a
+ * linha vai de ¼ a ¾ —, então a identificação quebra bem antes que o corpo.
+ * Achado T2 🔴: acima de ~60 caracteres de nome o CRM saía do papel (a 70,
+ * perdia "56/SP"; a 80, perdia " CRM 123456/SP" inteiro), e o que sumia era a
+ * IDENTIFICAÇÃO LEGAL DO PRESCRITOR, em silêncio — nome truncado parece nome.
+ */
+export function desenharAssinatura(
+  page: PDFPage,
+  bloco: BlocoDeAssinatura,
+  opts: {
+    /** Abscissa em que a linha de assinatura começa. */
+    x: number;
+    larguraDaColuna: number;
+    fonte: PDFFont;
+    color: ReturnType<typeof rgb>;
+  },
+): void {
+  page.drawLine({
+    start: { x: opts.x, y: bloco.linha },
+    end: { x: opts.x + opts.larguraDaColuna, y: bloco.linha },
+    thickness: ESPESSURA_DA_LINHA,
+    color: opts.color,
+  });
+  desenharTexto(page, bloco.texto, {
+    campo: bloco.campo,
+    x: opts.x,
+    y: bloco.identificacao,
+    size: TAMANHO_DA_IDENTIFICACAO,
+    font: opts.fonte,
+    color: opts.color,
+    larguraMax: opts.larguraDaColuna,
+    entrelinha: ENTRELINHA_DA_IDENTIFICACAO,
+  });
+}
+
 /**
  * ⚠️ Correção de erro BAIXA e módulo pequeno, de propósito.
  *
@@ -465,6 +658,74 @@ const QR_LADO = 64;
 export const TEXTO_ICP =
   "A validade jurídica deste documento depende de assinatura digital ICP-Brasil (MP 2.200-2/2001). Confira a situação em:";
 
+/** Onde o bloco ICP encosta no pé da folha. */
+const PISO_DO_RODAPE_ICP = 28;
+const TAMANHO_DO_RODAPE_ICP = 7.5;
+const ENTRELINHA_DO_RODAPE_ICP = TAMANHO_DO_RODAPE_ICP + 3.5;
+
+/**
+ * As linhas do bloco ICP, na ordem em que são desenhadas (de cima para baixo).
+ *
+ * ⚠️ QUEBRA DE LINHA, e ela existe por um erro medido. A 1ª versão deste rodapé
+ * encolhia a fonte quando o texto não cabia. Quando o `TEXTO_ICP` ficou mais
+ * longo (B432), encolher não bastou: a linha passou a alcançar o QR em
+ * `x=475,28`, e a trava geométrica de `verificacao-protocolo-e-pdf.test.ts`
+ * reprovou na hora — "A validade jurídica deste documento depe…" em (56, 84).
+ *
+ * Encolher tipografia para caber é o instinto errado num rodapé que já está em
+ * 7,5pt e precisa ser lido em papel. O certo é quebrar.
+ *
+ * ✅ Uma função só, usada por quem DESENHA e por quem MEDE (`topoDoRodapeIcp`).
+ * Duas contagens de linha do mesmo bloco é como o pé da folha se desalinhou.
+ */
+function linhasDoRodapeIcp(font: PDFFont, protocolo: string, margin: number, larguraDaFolha: number): string[] {
+  // O texto para à esquerda do QR: a largura disponível é o que sobra até ele.
+  const larguraTexto = larguraDaFolha - margin - QR_LADO - margin - 12;
+  return [
+    ...quebrarParaLargura(
+      TEXTO_ICP,
+      font,
+      TAMANHO_DO_RODAPE_ICP,
+      larguraTexto,
+      "aviso legal do rodapé",
+    ),
+    // A URL não se quebra: partida ao meio ela deixa de ser digitável.
+    buildVerificationUrl(protocolo),
+    `Protocolo: ${protocolo}`,
+  ];
+}
+
+/**
+ * ✅ O TOPO DA TINTA DO RODAPÉ ICP — o piso de tudo que for desenhado acima dele.
+ *
+ * É o mais alto entre o QR e o bloco de texto: os dois ocupam colunas
+ * diferentes, mas quem se empilha em cima trata o rodapé como UMA faixa, que é
+ * a leitura conservadora e a que não depende de nenhum dos dois ficar onde está.
+ *
+ * ☠️ ESTA FUNÇÃO É O QUE MATA A FAMÍLIA INTEIRA DO ACHADO n03 do gate
+ * `testar-sistema:discriminacao`. O gate mudou UMA ordenada (o aviso da CFM de
+ * `y: 104` para `y: 39`) e o gerador passou a imprimir a linha da CFM em cima da
+ * URL de verificação — 228,9pt sobrepostos, com a suíte em `1074 passed`. Com o
+ * aviso ancorado AQUI, aquela ordenada deixou de existir: não há mais o que
+ * mutar. E o inverso também vale — `TEXTO_ICP` já cresceu uma vez neste sprint
+ * (B432/D68) e `QR_LADO` tem instrução explícita de mudar se o orçamento
+ * apertar; qualquer um dos dois passa a empurrar o que está acima, sozinho.
+ */
+export function topoDoRodapeIcp(
+  font: PDFFont,
+  protocolo: string,
+  margin: number,
+  larguraDaFolha: number,
+): number {
+  const linhas = linhasDoRodapeIcp(font, protocolo, margin, larguraDaFolha);
+  const topoDoTexto = topoDaTinta(
+    PISO_DO_RODAPE_ICP + (linhas.length - 1) * ENTRELINHA_DO_RODAPE_ICP,
+    font,
+    TAMANHO_DO_RODAPE_ICP,
+  );
+  return Math.max(PISO_DO_RODAPE_ICP + QR_LADO, topoDoTexto);
+}
+
 /**
  * Desenha, no rodapé da página, o bloco de conformidade ICP-Brasil: texto legal,
  * URL de verificação, protocolo por extenso e o QR apontando para a mesma URL.
@@ -489,46 +750,16 @@ export async function drawVerificationFooter(
   const qrPng = await QRCode.toBuffer(url, { type: "png", ...QR_OPCOES });
   const qr = await pdf.embedPng(qrPng);
   const qrX = page.getWidth() - margin - QR_LADO;
-  page.drawImage(qr, { x: qrX, y: 28, width: QR_LADO, height: QR_LADO });
+  page.drawImage(qr, { x: qrX, y: PISO_DO_RODAPE_ICP, width: QR_LADO, height: QR_LADO });
 
-  // O texto para à esquerda do QR: a largura disponível é o que sobra até ele.
-  const larguraTexto = qrX - margin - 12;
-  /*
-   * ⚠️ QUEBRA DE LINHA, e ela existe por um erro medido. A 1ª versão deste
-   * rodapé encolhia a fonte quando o texto não cabia. Quando o `TEXTO_ICP` ficou
-   * mais longo (B432), encolher não bastou: a linha passou a alcançar o QR em
-   * `x=475,28`, e a trava geométrica de `verificacao-protocolo-e-pdf.test.ts`
-   * reprovou na hora — "A validade jurídica deste documento depe…" em (56, 84).
-   *
-   * Encolher tipografia para caber é o instinto errado num rodapé que já está em
-   * 7,5pt e precisa ser lido em papel. O certo é quebrar.
-   */
-  const SIZE = 7.5;
-  const quebrar = (texto: string): string[] => {
-    const linhas: string[] = [];
-    let atual = "";
-    for (const palavra of texto.split(" ")) {
-      const candidata = atual ? `${atual} ${palavra}` : palavra;
-      if (atual && font.widthOfTextAtSize(candidata, SIZE) > larguraTexto) {
-        linhas.push(atual);
-        atual = palavra;
-      } else {
-        atual = candidata;
-      }
-    }
-    if (atual) linhas.push(atual);
-    return linhas;
-  };
-
-  // A URL não se quebra: partida ao meio ela deixa de ser digitável.
-  const linhas = [...quebrar(TEXTO_ICP), url, `Protocolo: ${protocolo}`];
+  const linhas = linhasDoRodapeIcp(font, protocolo, margin, page.getWidth());
 
   /*
    * Desenha de BAIXO para CIMA, ancorado no piso do rodapé. Assim acrescentar
    * linha empurra o bloco para cima (em direção ao corpo, que tem piso próprio),
    * nunca para baixo em direção à borda da página.
    */
-  let y = 28 + (linhas.length - 1) * (SIZE + 3.5);
+  let y = PISO_DO_RODAPE_ICP + (linhas.length - 1) * ENTRELINHA_DO_RODAPE_ICP;
   for (const linha of linhas) {
     /*
      * `SEM_QUEBRA`: a quebra deste bloco já aconteceu acima, com a régua do QR
@@ -540,11 +771,11 @@ export async function drawVerificationFooter(
       campo: "endereço de verificação",
       x: margin,
       y,
-      size: SIZE,
+      size: TAMANHO_DO_RODAPE_ICP,
       font,
       color: muted,
       larguraMax: SEM_QUEBRA,
-      entrelinha: SIZE + 3.5,
+      entrelinha: ENTRELINHA_DO_RODAPE_ICP,
     });
   }
 }
