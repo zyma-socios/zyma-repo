@@ -2130,3 +2130,142 @@ anti-vácuo o pegaram (`expected 0 to be greater than 20`). Sem elas, teria repo
 fechado, 0 tinta fora" sobre uma medição que não mediu nada — **o veredito certo pela razão
 errada**, que é a forma mais difícil de perceber. Causa: o pdf-lib grava o content stream
 comprimido em Flate. Segunda vez nesta rodada que "confira o instrumento" mudou uma medida.
+
+---
+
+# `testar-sistema:falhas` — 5ª rodada
+
+> ⚠️ **Bloco colado pelo orquestrador.** Mesmo motivo.
+
+**Ancorada no HEAD `5885e51`.** Escopo fechado nas três camadas do `747014e`.
+
+## Bracket de integridade (fechado)
+
+Sete arquivos conferidos por `git hash-object` **depois** de todas as medições —
+todos `PRISTINO`. ⛔ Não subi servidor, não toquei no banco, não usei a porta 3009.
+Cinco sondas efêmeras criadas e apagadas.
+
+⚠️ **F9 pela terceira rodada seguida**: a árvore já vinha com
+` M docs/specs/SPEC-ICP-CERTILLION.json` (a escrita do `evaluator`, não commitada)
+quando o gate começou. Não é dele e não foi tocada.
+
+## Resumo
+
+| # | pergunta | veredito |
+|---|---|---|
+| **Ataque 1** | a trava do R1 tem ponto de falha que não indexa? | 🟡 **TEM — o COMMIT** → **R5** |
+| **Ataque 2** | a limpeza do R2 pode piorar a falha? | 🟢 não mascara (medido) · 🔵 duas rejeições soltas |
+| **Ataque 3** | atômica em CONCORRÊNCIA? | 🟢 sem colisão em 40 pares · 🔵 chave sem entropia |
+| **Ataque 4** | o estado "gravado sem URL" é honesto? | 🟡 **a frase é honesta; o REMÉDIO morre calado** → **R6** |
+| **R1** | a emissão mentia | 🟢 **FECHADO** — 5 bordas varridas, painel recarrega |
+| **R2** | PDF órfão | 🟢 **FECHADO** — não-mascaramento medido |
+| **R3** | régua sobre medição vazia | 🟢 **FECHADO** — extrator cego reprova **5 de 39** |
+| **R4** | 2ª porta ao Sentry | 🟢 **FECHADO** nas 5 formas reais do eco |
+| **H1·H1b·H2·H4·F3** | fechados na 4ª | 🟢 inalterados — arquivos byte a byte idênticos |
+| **F4·F5·F6/B431·F7·F8** | abertos por decisão do dono | ⚠️ inalterados |
+
+## 🟡 R5 — a trava varre 5 bordas, e o COMMIT não é nenhuma delas
+
+```
+bordas indexadas: 5
+  #0 db.patient.findUnique   #1 storage.putObject   #2 db.document.create
+  #3 db.auditLog.create      #4 storage.getDownloadUrl
+```
+
+☠️ **O furo não é o que o docblock declara.** Ele avisa que "um passo novo que chame
+módulo ainda não dublado não ganha índice" — e `@repo/db` **está** dublado. O que
+falta é um **modo de falha** de uma borda dublada: o `withTenant` da bancada empurra
+as linhas depois de `await fn(tx)` e **nunca lança dali em diante**. O estado "o
+COMMIT foi emitido e a resposta não voltou" é **irrepresentável na bancada**.
+
+E o `withTenant` real é transação **interativa** (`packages/db/src/tenant.ts:57-63`).
+O COMMIT sai **depois** de o callback resolver:
+
+```
+linhas COMITADAS : 1
+protocolo gravado: N7FH6JTPE6PW1B4FQ9FDP3NS20   <- já responde na rota pública
+objetos no bucket: []                           <- ☠️ o PDF foi APAGADO
+res.ok           : false
+o médico lê      : "Não foi possível gerar o documento agora. Tente de novo..."
+```
+
+**É o R1 inteiro de volta — mais o PDF destruído.** O painel, no ramo `!res.ok`, faz
+`toast.error` e retorna sem `router.refresh()`.
+
+☠️ **É a premissa da D74 que está errada, não a implementação dela.** A decisão diz
+*"a linha não chegou a nascer"*. O código **deduz** isso de "a transação lançou" — e
+para transação interativa a dedução não vale. O `deleteObject` transformou um órfão
+**recuperável** num documento **irrecuperável**.
+
+**Controle positivo**: quando o rollback é honesto, o comportamento é o certo
+(`linhas 0 · bucket [] · ok false`).
+
+**Correção**: verificar em vez de deduzir — `verificationProtocol` já é `UNIQUE`,
+então a checagem é um índice. Se a linha existe, **não apagar** e tratar como
+`{ ok: true }` sem `url`.
+⚠️ **A decisão que sobra é do dono**: se a própria consulta de verificação falhar,
+qual é o default? Órfão é recuperável; PDF apagado de documento vivo não é. **A D74
+escolheu o default oposto.**
+
+⚠️ **Onde o gate concede**: a **consequência** está medida, o **gatilho** é argumento
+— não encenou queda de conexão contra Postgres real.
+
+## 🟡 R6 — o aviso é honesto e prescreve um botão morto
+
+A frase **passa** no teste do B432: *"Documento gerado"* é verdade no instante em que
+é escrita (a action só devolve `ok` depois do commit), a lista recarrega, o diálogo
+fecha. Essa metade está bem fechada.
+
+☠️ **O problema é a segunda oração.** O remédio prescrito — *"baixe pela lista"* —
+chama `getDocumentUrl` (`documents.ts:414-440`), que usa **a mesma borda** e **não tem
+`try/catch`**:
+
+```
+servidor: getDocumentUrl REJEITA · alarme aceso: 0
+tela:     toasts lidos: 0 · window.open: [] · botão não muda de estado
+```
+
+**Zero toasts. Nada acontece.** E é exatamente o estado em que a instrução é dada.
+⚠️ `getDocumentUrl` sem `try/catch` é **pré-existente**; o que o `747014e` acrescenta
+é uma frase que encaminha o médico para esse caminho morto no momento em que ele está
+morto.
+
+## 🟢 O que resistiu
+
+**Ataque 2** — com o canal de alarme falhando junto, o erro original ainda vence.
+🔵 duas rejeições não tratadas medidas (`void captureIssue` sem `.catch`).
+
+**Ataque 3** — 40 pares concorrentes: **0 colisões de chave**; delta mediano 2 ms (o
+`renderDocumentPdf` é CPU-bound e serializa). Com relógio congelado, a consequência é a
+do R5. ⚠️ A chave vem do `3c553a8` e o padrão é do repositório inteiro — **não é
+regressão deste commit**; o que ele muda é que a colisão agora **destrói**.
+
+**R4** — com controle positivo, as **cinco** formas reais do eco são cortadas; 400 KB
+em 0,2 ms, sem ReDoS. ⛔ Dois "bypasses" montados **não são achado**, e o gate diz por
+quê: o Prisma emite `prisma.<modelo>.<operação>()`, curto e sem quebra de linha.
+Reportá-los seria 🔴 falso.
+
+## ⚠️ Retratação — o instrumento errou primeiro
+
+A primeira bancada rodou **sem `// @vitest-environment node`**. Sob jsdom o `qrcode`
+resolve pela condição *browser*, `QRCode.toBuffer` devolve algo que o `pdf-lib` recusa,
+e `renderDocumentPdf` lançava — **o caminho nunca chegava ao `create`**. Quatro
+resultados "0 linhas, bucket vazio, erro preservado" que eram **vácuo puro**, e teriam
+virado quatro 🟢 falsos. Pegou pela âncora `expect(res.ok).toBe(true)` no caminho feliz.
+**Quinto agente da sessão a registrar erro do próprio instrumento.**
+
+# Veredito: 🟢 APROVA — as ~309 linhas não quebram nada
+
+As duas suítes fecham nos números declarados (1152 e 958), `tsc --noEmit` exit 0 nos
+dois pacotes, os arquivos dos achados fechados estão byte a byte idênticos à base da 4ª
+rodada, e **cada uma das quatro afirmações do commit se sustenta por execução**.
+
+**O precedente que trouxe este gate — *um em cinco commits de conserto abriu um 🔴* —
+não se repetiu: nenhum 🔴 novo.**
+
+Ficam **R5** e **R6**, os dois 🟡.
+
+⚠️ **O que NÃO foi coberto**: não subiu servidor · não tocou o banco (os dublês provam a
+ORDEM das chamadas, não o comportamento transacional do Postgres) · **o gatilho do R5 é
+argumento, não medição** · a colisão de chave entre instâncias é argumento · o QR segue
+sem ser rasterizado nem escaneado.

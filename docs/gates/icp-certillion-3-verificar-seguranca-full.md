@@ -1611,3 +1611,105 @@ revertidos). Banco de dev limpo (`RESTAM: 0`). Portas 3009 e 9911 devolvidas. Na
 produção. **Dois erros do próprio gate registrados de propósito** (o protocolo com `O`
 fora do alfabeto e o travessão WinAnsi) — cada um teria virado 🔴 falso, e os dois são a
 classe que o `AGENTS.md` marca como dominante aqui.
+
+---
+
+# 5ª rodada — escopo fechado nas ~309 linhas do `747014e`
+
+> ⚠️ **Bloco colado pelo orquestrador da sessão.** O gate produziu o relatório
+> integralmente; o harness dele proíbe gravar `.md` — e o enunciado exigia
+> árvore byte a byte limpa, o que exclui as duas coisas ao mesmo tempo.
+
+**Alvo**: HEAD `5885e51` · o delta de `747014e` em três camadas + o delta de
+`5f9fc1e` em `verificacao-publica.rls.test.ts`.
+
+## Veredito: 🟢 — as ~309 linhas não abrem porta 🔴
+
+Zero 🔴. Um 🟡 novo (W1), três 🔵. **Primeira rodada desta reabertura sem vermelho.**
+
+## Os quatro ataques
+
+**Ataque 1 — o `ECO_DE_CONSULTA` é filtro por FORMA. Segura.**
+Bancada com Prisma **real**, controle positivo e contagem de casos vazios:
+
+```
+casos COLETADOS : 7   VALIDOS : 5   VAZIOS : 2
+🔴 VAZOU   CONTROLE POSITIVO (o detector funciona)
+✅ contido  PrismaClientValidationError        <- a forma do V2/R4
+⬜ vazio    PrismaClientKnownRequestError      (não ecoou o data)
+✅ contido  erro do driver Postgres 22P02      <- carregava o nome, foi cortado
+⬜ vazio    PrismaClientInitializationError
+🔴 VAZOU   erro do S3 com corpo XML           <- forma CONSTRUÍDA pelo gate
+🔴 VAZOU   prosa ANTES do eco                 <- forma CONSTRUÍDA pelo gate
+```
+
+As duas que vazaram foram fabricadas: nenhuma existe neste código. Varredura de
+`apps/web/lib`, `apps/web/app` e `packages/core/src` por erro de texto livre
+interpolando nome/título de paciente — um acerto, sem relação.
+
+**Ataque 2 — o `deleteObject`. Fechado como cross-tenant, ABERTO como colisão.**
+Toda chave apagada ∈ chaves gravadas; prefixo `documents/<tenant>/<patient>/`;
+zero `..`. Emissão do tenant B falhando não toca objeto do tenant A. Path
+traversal fechado **por construção**: `patientId` tem de casar um `Patient.id`
+sob RLS, e os dois caminhos de criação montam `data` campo a campo.
+
+**Ataque 3 — o caminho pós-commit. Não vaza.**
+Sem protocolo, sem `pdfKey`, sem nome, sem `X-Amz-Signature` — nem no reportado,
+nem no retorno. A frase registrada não afirma falha de emissão.
+
+**Ataque 4 — o painel. Não imprime.**
+DOM de 7690 chars, varrendo `innerHTML` **e todo atributo de todo elemento**:
+zero `pdfKey`, zero protocolo, zero assinatura presignada. `window.open` recebe
+`noopener`. A fronteira servidor→cliente é o guarda real: `revisao/page.tsx:249`
+mapeia 5 campos explícitos.
+
+## Reteste da 4ª rodada
+
+| | Estado | Prova |
+|---|---|---|
+| **V1** 🟡 | ✅ fechado, **por mutação** | identidade em `beforeSendTransaction` → 2 failed / 17 passed. As travas guardam a FIAÇÃO agora |
+| **V2** 🔴 | ✅ fechado | Prisma real, nome na mensagem crua (âncora) → envelope final sem o nome |
+| **V3** 🟡 | ✅ fechado | os dois ramos discriminam |
+| **V5** 🔵 | ✅ fechado | 500 saídas reais do gerador: 0/500 sobrevivem |
+| **V8** 🔵 | ✅ fechado | `grep "ACHADO ABERTO"` devolve zero |
+| **V6/V7** 🔵 | inalterados | o delta não os toca |
+| **B431 / B425** | inalterados, **por decisão do dono** | não reabertos |
+
+**B443**: conserto da CLASSE certa. Varredura do repositório: nenhum outro
+`deleteMany({})` sem `where` em teste.
+
+## 🟡 W1 — a chave do PDF é `Date.now()`, e agora existe um `deleteObject` atrás dela
+
+`apps/web/lib/actions/documents.ts:156`. Duas emissões concorrentes do mesmo
+`(tenant, paciente, kind)` no mesmo milissegundo produzem a **mesma chave**:
+
+```
+chave da 1ª (COMITADA) : documents/org_.../pac_.../receita-1772000000000.pdf
+chave que a 2ª apagou  : documents/org_.../pac_.../receita-1772000000000.pdf
+PDF da linha comitada ainda no bucket? false
+```
+
+**Novo do `747014e`.** A colisão é pré-existente; antes ela **sobrescrevia** o
+objeto. O `deleteObject` converteu "PDF errado" em "PDF nenhum" — permanente pelas
+próprias invariantes.
+
+**Correção**: sufixo `randomUUID()` na chave. ⛔ **NÃO usar o
+`verificationProtocol`** (o atalho óbvio): a chave entra na URL presignada, no
+histórico do navegador e no `Referer` do S3 — seria reabrir a B430/D70 pela porta
+da correção.
+
+## 🔵 W2 · W3 · W4
+
+- **W2** `sentry-options.ts:95` — o `.replace` corta do match em diante; prosa antes
+  do eco sobrevive. Sem call-site vivo.
+- **W3** `:128-130` — só `values[].value` é varrido; `type` e `stacktrace` passam.
+  Irrelevante pelo `captureIssue`. `includeLocalVariables` não está ligado.
+- **W4** `revisao/page.tsx:132` — `findMany` sem `select` carrega `pdfKey` e
+  `verificationProtocol` no servidor; o guarda é o mapa explícito 117 linhas abaixo.
+
+☠️ **Erro do instrumento, registrado**: a 1ª versão do reteste do V3 construía
+`DomainError` fora da árvore de módulos que a action enxerga; o `vi.resetModules()`
+quebrou o `instanceof` e **todo caso caía no ramo default**. O V3 "passou" por
+vacuidade e só a âncora denunciou. **5º erro de instrumento desta sessão.**
+
+---
