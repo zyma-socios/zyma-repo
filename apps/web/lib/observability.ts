@@ -117,6 +117,16 @@ export const log = {
   /** Violações de CSP (report-only). Log de servidor, NUNCA Sentry (volume). */
   csp: createLogger("csp"),
   /**
+   * Emissão de documento médico (receita, atestado, pedido de exame).
+   *
+   * ⚠️ NUNCA recebe o corpo do documento, o nome do paciente nem o
+   * **protocolo de verificação** — só ids opacos. O protocolo é o que destranca
+   * a rota pública e anônima `/verificar/{protocolo}`: mandá-lo a um painel de
+   * terceiro é entregar a chave (D70/B430). O `scrubText` o redige por padrão,
+   * mas depender disso seria depender da segunda linha de defesa.
+   */
+  documentos: createLogger("documentos"),
+  /**
    * Ferramentas do assistente (sprint 3). NUNCA recebe corpo de conversa nem
    * argumento de ferramenta — só o NOME da ferramenta e o erro já raspado.
    *

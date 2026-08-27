@@ -9,8 +9,9 @@ import {
   ENCOUNTER_TYPE_LABEL,
   can,
 } from "@repo/contracts";
-import { canIssueDocument } from "@repo/core";
+import { DomainError, canIssueDocument } from "@repo/core";
 import { requireAppContext } from "@/lib/app-context";
+import { captureIssue, log } from "@/lib/observability";
 import { buildStorage } from "@/lib/scribe-services";
 import { renderDocumentPdf } from "@/lib/pdf";
 import {
@@ -153,9 +154,50 @@ export async function issueDocument(
     if (parsed.data.sessionId) revalidatePath(`/encontros/${parsed.data.sessionId}/revisao`);
     return { ok: true, data: { documentId: doc.id, url } };
   } catch (e) {
+    /*
+     * ☠️ ERA `e.message` CRU NO TOAST DO MÉDICO — pedido do gate
+     * `testar-sistema:falhas` e ainda aberto na avaliação do sprint 3.
+     *
+     * O que cabe neste `catch` não é só o erro nosso: é o Prisma (que põe na
+     * mensagem o campo e às vezes o valor que violou a constraint), o cliente
+     * S3 (`getaddrinfo ENOTFOUND …amazonaws.com`), um `fetch failed`. Tudo isso
+     * chegava em inglês, com vocabulário de infraestrutura, na tela de quem
+     * estava com o paciente na frente — e nenhuma dessas frases diz ao médico o
+     * que fazer. É o MESMO achado que o `verificar-seguranca:full` (A4) já tinha
+     * feito no caminho da assinatura, e o conserto é o mesmo daquele
+     * (`friendlySignatureError`, `lib/actions/signature.ts:164`).
+     *
+     * ✅ A régua é por CLASSE, nunca por casar a frase (B421/D158): `DomainError`
+     * é NOSSO e o contrato dele é que a mensagem foi escrita para o médico ler —
+     * `TextoNaoImprimivelError` nasce assim, nomeando o campo e o caractere.
+     * Todo o resto vira frase genérica.
+     *
+     * 🔴 O DIAGNÓSTICO NÃO SE PERDE, e é essa a metade que costuma sumir junto:
+     * o erro original vai inteiro para o log e para o Sentry, com stack. O que
+     * NÃO vai é dado clínico nem o **protocolo** — os campos abaixo são todos
+     * ids opacos da allowlist do `scrubContext`, e o protocolo (a chave da rota
+     * pública anônima, D70/B430) não entra aqui de propósito.
+     */
+    if (e instanceof DomainError) {
+      log.documentos.warn("emissão recusada: o documento tem conteúdo que não se imprime", {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        patientId,
+        kind,
+        errorCode: e.code,
+      });
+      return { ok: false, error: e.message };
+    }
+    void captureIssue(log.documentos, "falha ao emitir documento", e, {
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      patientId,
+      kind,
+    });
     return {
       ok: false,
-      error: e instanceof Error ? e.message : "Falha ao gerar o documento.",
+      error:
+        "Não foi possível gerar o documento agora. Tente de novo; se repetir, fale com o suporte da Zyma.",
     };
   }
 }

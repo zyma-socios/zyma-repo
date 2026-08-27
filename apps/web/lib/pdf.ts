@@ -10,17 +10,32 @@ import {
 } from "@repo/contracts";
 import { formatClinicDate, formatClinicTime } from "@/lib/date-format";
 import {
+  desenharTexto,
   drawVerificationFooter,
-  prepararTextoParaPdf,
+  prepararCamposDeTexto,
   quebrarParaLargura,
+  type RotulosDeCampo,
 } from "@/lib/pdf-medical";
 
 /**
- * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
- * de browser. Layout A4 sóbrio: cabeçalho da clínica, dados do paciente,
- * corpo e rodapé de emissão eletrônica com linha de autoria do médico.
+ * O rótulo de cada campo de texto do documento, em pt-BR e no vocabulário do
+ * médico — é o que ele lê no toast quando a emissão recusa um caractere.
+ *
+ * ⛔ Nada de nome de propriedade aqui ("clinicName"): a mensagem é PRODUTO. Quem
+ * a lê está com a receita na tela, não com o código aberto.
  */
-export async function renderDocumentPdf(input: {
+const ROTULOS_DO_DOCUMENTO: RotulosDeCampo<ParametrosDoDocumento> = {
+  kind: "tipo de documento",
+  clinicName: "nome da clínica",
+  doctorName: "nome do profissional",
+  doctorCrm: "CRM",
+  doctorCrmUf: "UF do CRM",
+  patientName: "nome do paciente",
+  body: "conteúdo do documento",
+  verificationProtocol: "protocolo de verificação",
+};
+
+interface ParametrosDoDocumento {
   kind: DocumentKind;
   clinicName: string;
   doctorName: string;
@@ -41,7 +56,21 @@ export async function renderDocumentPdf(input: {
    * gera e grava na linha é `lib/actions/documents.ts`.
    */
   verificationProtocol: string;
-}): Promise<Uint8Array> {
+}
+
+/**
+ * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
+ * de browser. Layout A4 sóbrio: cabeçalho da clínica, dados do paciente,
+ * corpo e rodapé de emissão eletrônica com linha de autoria do médico.
+ */
+export async function renderDocumentPdf(
+  entrada: ParametrosDoDocumento,
+): Promise<Uint8Array> {
+  // ✅ A decisão acontece AQUI, uma vez, sobre a entrada inteira. Tudo que for
+  // desenhado abaixo — inclusive por um `drawText` escrito depois de hoje —
+  // parte de texto já saneado, com o campo já nomeado.
+  const input = prepararCamposDeTexto(entrada, ROTULOS_DO_DOCUMENTO);
+
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -99,26 +128,49 @@ export async function renderDocumentPdf(input: {
      * do Zod (200 chars) ia a x=1663 numa página de 595, em TODA folha de
      * continuação. O limiar medido é 57 a 86 caracteres conforme as letras.
      */
-    for (const linha of quebrarParaLargura(
+    y = desenharTexto(
+      page,
       `${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`,
-      font,
-      9,
-      page.getWidth() - margin * 2,
-    )) {
-      page.drawText(linha, { x: margin, y, size: 9, font, color: muted });
-      y -= 13;
-    }
+      {
+        campo: ROTULOS_DO_DOCUMENTO.patientName,
+        x: margin,
+        y,
+        size: 9,
+        font,
+        color: muted,
+        larguraMax: page.getWidth() - margin * 2,
+        entrelinha: 13,
+      },
+    );
     y -= 9;
   };
 
   const write = (
     str: string,
-    opts: { size?: number; font?: typeof font; color?: ReturnType<typeof rgb>; gap?: number } = {},
+    opts: {
+      size?: number;
+      font?: typeof font;
+      color?: ReturnType<typeof rgb>;
+      gap?: number;
+      /** De qual campo veio o texto — só muda a mensagem de recusa. */
+      campo?: string;
+    } = {},
   ) => {
     const size = opts.size ?? 11;
     const f = opts.font ?? font;
-    // ✅ UMA função decide como texto vira linhas — ver `quebrarParaLargura`.
-    for (const linha of quebrarParaLargura(str, f, size, width)) {
+    /*
+     * ✅ UMA função decide como texto vira linhas — ver `quebrarParaLargura`.
+     * ⛔ Este laço NÃO vira `desenharTexto`: ele PAGINA no meio (o
+     * `quebrarPagina()` troca a página entre uma linha e a seguinte), e é
+     * exatamente isso que o primitivo sem paginação não sabe fazer.
+     */
+    for (const linha of quebrarParaLargura(
+      str,
+      f,
+      size,
+      width,
+      opts.campo ?? ROTULOS_DO_DOCUMENTO.body,
+    )) {
       if (y < LIMITE_DO_CORPO) quebrarPagina();
       if (linha) page.drawText(linha, { x: margin, y, size, font: f, color: opts.color ?? text });
       y -= size + 4;
@@ -128,7 +180,7 @@ export async function renderDocumentPdf(input: {
 
   // Cabeçalho
   write("Zyma", { size: 20, font: bold, color: green, gap: 0 });
-  write(input.clinicName, { size: 10, color: muted, gap: 10 });
+  write(input.clinicName, { size: 10, color: muted, gap: 10, campo: ROTULOS_DO_DOCUMENTO.clinicName });
   page.drawLine({
     start: { x: margin, y: y + 4 },
     end: { x: margin + width, y: y + 4 },
@@ -138,18 +190,27 @@ export async function renderDocumentPdf(input: {
   y -= 18;
 
   write(DOCUMENT_KIND_LABEL[input.kind].toUpperCase(), { size: 15, font: bold, gap: 10 });
-  write(prepararTextoParaPdf(`Paciente: ${input.patientName}`), { size: 11, gap: 0 });
+  write(`Paciente: ${input.patientName}`, {
+    size: 11,
+    gap: 0,
+    campo: ROTULOS_DO_DOCUMENTO.patientName,
+  });
   write(
     `Emitido em ${formatClinicDate(input.issuedAt)} às ${formatClinicTime(input.issuedAt)}`,
     { size: 9, color: muted, gap: 16 },
   );
 
   /*
-   * ⚠️ SANEADO antes de desenhar (G2). CRLF e NBSP são normalizados AQUI, no
-   * gerador, e não na action: é ele que não consegue representá-los, e travar no
+   * ⚠️ SANEADO antes de desenhar (G2). CRLF e NBSP são normalizados no GERADOR,
+   * e não na action: é ele que não consegue representá-los, e travar no
    * consumidor deixaria qualquer outro chamador livre para quebrar de novo.
+   *
+   * ⛔ O `prepararTextoParaPdf` explícito que estava aqui SAIU: era a terceira
+   * passada sobre o mesmo texto (`prepararCamposDeTexto` na entrada, esta, e a
+   * de dentro do `quebrarParaLargura`). Saneamento repetido não é mais seguro —
+   * é mais um lugar de onde a decisão pode divergir.
    */
-  write(prepararTextoParaPdf(input.body), { size: 11, gap: 40 });
+  write(input.body, { size: 11, gap: 40, campo: ROTULOS_DO_DOCUMENTO.body });
 
   // Assinatura — sempre na ÚLTIMA página, sempre acima do bloco ICP.
   const sigY = Math.max(Math.min(y, 160), 132);
@@ -180,24 +241,28 @@ export async function renderDocumentPdf(input: {
    * ⚠️ A largura útil aqui é METADE da página (a linha vai de ¼ a ¾), então
    * quebra antes que no corpo.
    */
-  const linhasDoMedico = quebrarParaLargura(
-    `${input.doctorName}${registro}`,
-    bold,
-    10,
-    width / 2,
-  );
-  linhasDoMedico.forEach((linha, indice) => {
-    page.drawText(linha, {
-      x: margin + width / 4,
-      y: sigY - 14 - indice * 12,
-      size: 10,
-      font: bold,
-      color: text,
-    });
+  desenharTexto(page, `${input.doctorName}${registro}`, {
+    campo: ROTULOS_DO_DOCUMENTO.doctorName,
+    x: margin + width / 4,
+    y: sigY - 14,
+    size: 10,
+    font: bold,
+    color: text,
+    larguraMax: width / 2,
+    entrelinha: 12,
   });
-  page.drawText(
+  desenharTexto(
+    page,
     "Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº 2.381/2024.",
-    { x: margin, y: 104, size: 8, font, color: muted },
+    {
+      campo: "aviso legal do rodapé",
+      x: margin,
+      y: 104,
+      size: 8,
+      font,
+      color: muted,
+      larguraMax: width,
+    },
   );
 
   /*
@@ -210,12 +275,14 @@ export async function renderDocumentPdf(input: {
   const total = paginas.length;
   paginas.forEach((pag, indice) => {
     if (indice < total - 1) {
-      pag.drawText(`Protocolo: ${input.verificationProtocol}`, {
+      desenharTexto(pag, `Protocolo: ${input.verificationProtocol}`, {
+        campo: ROTULOS_DO_DOCUMENTO.verificationProtocol,
         x: margin,
         y: 40,
         size: 7.5,
         font,
         color: muted,
+        larguraMax: width,
       });
     }
     /*
@@ -228,12 +295,16 @@ export async function renderDocumentPdf(input: {
      * A faixa segura no rodapé vai de `margin` a ~463 (onde o texto ICP
      * quebra). O rótulo fica a 320 da margem, bem à esquerda do QR.
      */
-    pag.drawText(`Página ${indice + 1} de ${total}`, {
+    desenharTexto(pag, `Página ${indice + 1} de ${total}`, {
+      campo: "numeração de página",
       x: margin + 320,
       y: 40,
       size: 7.5,
       font,
       color: muted,
+      // O que sobra à direita do rótulo até a margem — nunca a página inteira,
+      // senão a "quebra" autorizaria justamente a invasão do QR descrita acima.
+      larguraMax: pag.getWidth() - margin - (margin + 320),
     });
   });
 
@@ -249,12 +320,7 @@ export async function renderDocumentPdf(input: {
   return pdf.save();
 }
 
-/**
- * Recibo de honorários (Épico 6) — NÃO é NFS-e (aviso explícito no rodapé).
- * Visual dos documentos: cabeçalho Zyma/clínica, nº curto, paciente,
- * descrição, valor, método e emissor.
- */
-export async function renderReceiptPdf(input: {
+interface ParametrosDoRecibo {
   clinicName: string;
   receiptNumber: string;
   patientName: string;
@@ -264,7 +330,38 @@ export async function renderReceiptPdf(input: {
   paidAt: Date;
   issuerName: string;
   issuerCrm?: string | null;
-}): Promise<Uint8Array> {
+}
+
+const ROTULOS_DO_RECIBO: RotulosDeCampo<ParametrosDoRecibo> = {
+  clinicName: "nome da clínica",
+  receiptNumber: "número do recibo",
+  patientName: "nome do paciente",
+  description: "descrição do lançamento",
+  methodLabel: "forma de pagamento",
+  issuerName: "nome do emissor",
+  issuerCrm: "CRM do emissor",
+};
+
+/**
+ * Recibo de honorários (Épico 6) — NÃO é NFS-e (aviso explícito no rodapé).
+ * Visual dos documentos: cabeçalho Zyma/clínica, nº curto, paciente,
+ * descrição, valor, método e emissor.
+ *
+ * ☠️ ESTE ERA O GERADOR QUE FICOU DE FORA — achado colateral do `evaluator` na
+ * avaliação do sprint 3, e a prova de que os consertos anteriores foram de
+ * INSTÂNCIA: `renderDocumentPdf` e `renderProntuarioPdf` já devolviam o erro
+ * nosso em português enquanto aqui um `clinicName` colado do Word estourava
+ * `WinAnsi cannot encode "" (0x200b)` cru, na cara do médico. Mesma causa, mesmo
+ * gesto do usuário, terceiro arquivo.
+ *
+ * ⚠️ O recibo NÃO leva rodapé ICP (é documento financeiro, não se assina por
+ * ICP-Brasil) — mas o texto que entra nele vem dos MESMOS campos: nome da
+ * clínica, nome do paciente, descrição digitada à mão. A superfície do sprint
+ * era outra; a classe do defeito era a mesma.
+ */
+export async function renderReceiptPdf(entrada: ParametrosDoRecibo): Promise<Uint8Array> {
+  const input = prepararCamposDeTexto(entrada, ROTULOS_DO_RECIBO);
+
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595.28, 841.89]); // A4
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -277,9 +374,30 @@ export async function renderReceiptPdf(input: {
   const width = page.getWidth() - margin * 2;
   let y = page.getHeight() - margin;
 
+  /*
+   * ⚠️ A ASSINATURA DESTE HELPER NÃO MUDOU, e isso é de propósito: os sete
+   * chamadores abaixo continuam idênticos ao que eram e passaram a sanear e a
+   * quebrar por tabela. Se o rótulo do campo tivesse virado parâmetro, cada
+   * chamada teria de ser tocada — e conserto que exige tocar todo chamador é o
+   * conserto que deixa o próximo chamador de fora.
+   *
+   * O rótulo genérico daqui quase nunca aparece: os campos da entrada já foram
+   * saneados e NOMEADOS por `prepararCamposDeTexto`. Ele cobre o texto que este
+   * gerador COMPÕE (rótulos fixos, valor formatado, data).
+   */
   const line = (str: string, size = 11, f = font, color = text, gap = 6) => {
-    page.drawText(str, { x: margin, y, size, font: f, color });
-    y -= size + gap;
+    y = desenharTexto(page, str, {
+      campo: "conteúdo do recibo",
+      x: margin,
+      y,
+      size,
+      font: f,
+      color,
+      larguraMax: width,
+      // `size + gap` mantém o avanço EXATO de antes para o caso de uma linha —
+      // o que muda é só o que acontecia quando não cabia: saía do papel.
+      entrelinha: size + gap,
+    });
   };
 
   line("Zyma", 20, bold, green, 0);
@@ -316,26 +434,43 @@ export async function renderReceiptPdf(input: {
     thickness: 0.8,
     color: text,
   });
-  page.drawText(
-    `${input.issuerName}${input.issuerCrm ? `, CRM ${input.issuerCrm}` : ""}`,
-    { x: margin + width / 4, y: sigY - 14, size: 10, font: bold, color: text },
-  );
+  /*
+   * Mesma régua da linha do médico no documento (T2): a largura útil é METADE
+   * da página, porque a linha de assinatura vai de ¼ a ¾. Nome de emissor
+   * comprido some do papel em silêncio — e o que some é quem recebeu o valor.
+   *
+   * ⚠️ Há folga medida abaixo: `sigY` é 200, o aviso de NFS-e está em 64, então
+   * cabem ~11 linhas de 12pt antes de uma alcançar a outra.
+   */
+  desenharTexto(page, `${input.issuerName}${input.issuerCrm ? `, CRM ${input.issuerCrm}` : ""}`, {
+    campo: ROTULOS_DO_RECIBO.issuerName,
+    x: margin + width / 4,
+    y: sigY - 14,
+    size: 10,
+    font: bold,
+    color: text,
+    larguraMax: width / 2,
+    entrelinha: 12,
+  });
 
-  page.drawText(
+  desenharTexto(
+    page,
     "Recibo simples de honorários emitido pela Zyma. Este recibo NÃO substitui a Nota Fiscal de Serviços (NFS-e).",
-    { x: margin, y: 64, size: 8, font, color: muted },
+    {
+      campo: "aviso de NFS-e",
+      x: margin,
+      y: 64,
+      size: 8,
+      font,
+      color: muted,
+      larguraMax: width,
+    },
   );
 
   return pdf.save();
 }
 
-/**
- * PDF do prontuário APROVADO (Épico 5) — insumo da assinatura ICP. Multi-
- * página (A4) com cabeçalho da clínica, paciente, seções do template na ordem
- * (labels de CANONICAL_FIELDS; listas viram bullets) e rodapé de integridade:
- * hash sha-256 + autoria "Aprovado por {médico} — {CRM} em {data}".
- */
-export async function renderProntuarioPdf(input: {
+interface ParametrosDoProntuario {
   clinicName: string;
   patientName: string;
   content: StructuredProntuario;
@@ -344,7 +479,33 @@ export async function renderProntuarioPdf(input: {
   authorName: string;
   authorCrm?: string | null;
   approvedAt: Date;
-}): Promise<Uint8Array> {
+}
+
+const ROTULOS_DO_PRONTUARIO: RotulosDeCampo<ParametrosDoProntuario> = {
+  clinicName: "nome da clínica",
+  patientName: "nome do paciente",
+  contentHash: "hash de integridade",
+  authorName: "nome do profissional que aprovou",
+  authorCrm: "CRM",
+};
+
+/**
+ * PDF do prontuário APROVADO (Épico 5) — insumo da assinatura ICP. Multi-
+ * página (A4) com cabeçalho da clínica, paciente, seções do template na ordem
+ * (labels de CANONICAL_FIELDS; listas viram bullets) e rodapé de integridade:
+ * hash sha-256 + autoria "Aprovado por {médico} — {CRM} em {data}".
+ */
+export async function renderProntuarioPdf(
+  entrada: ParametrosDoProntuario,
+): Promise<Uint8Array> {
+  /*
+   * ⚠️ `content` e `sections` NÃO passam por aqui (são objeto e lista, não
+   * texto de nível de cima): eles são saneados onde são desenhados, pelo `write`
+   * abaixo, com o rótulo canônico do campo clínico — "Conduta / plano" diz ao
+   * médico onde olhar melhor do que qualquer caminho de chaves.
+   */
+  const input = prepararCamposDeTexto(entrada, ROTULOS_DO_PRONTUARIO);
+
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -367,7 +528,19 @@ export async function renderProntuarioPdf(input: {
 
   const write = (
     str: string,
-    opts: { size?: number; font?: PDFFont; color?: ReturnType<typeof rgb>; gap?: number; indent?: number } = {},
+    opts: {
+      size?: number;
+      font?: PDFFont;
+      color?: ReturnType<typeof rgb>;
+      gap?: number;
+      indent?: number;
+      /**
+       * De qual campo clínico veio o texto. Aqui o rótulo é o do
+       * `CANONICAL_FIELDS` ("Conduta / plano"), que é o mesmo nome que o médico
+       * vê na revisão — a mensagem manda ele para o campo certo da tela.
+       */
+      campo?: string;
+    } = {},
   ) => {
     const size = opts.size ?? 10.5;
     const f = opts.font ?? font;
@@ -388,7 +561,13 @@ export async function renderProntuarioPdf(input: {
      * ✅ Agora chama a MESMA `quebrarParaLargura` do outro gerador. Duas cópias
      * do mesmo laço foi exatamente como o defeito sobreviveu a três consertos.
      */
-    for (const linha of quebrarParaLargura(str, f, size, width - indent)) {
+    for (const linha of quebrarParaLargura(
+      str,
+      f,
+      size,
+      width - indent,
+      opts.campo ?? "conteúdo do prontuário",
+    )) {
       if (y < bottomLimit) newPage();
       if (linha) {
         page.drawText(linha, {
@@ -441,10 +620,10 @@ export async function renderProntuarioPdf(input: {
       const v = value(key)!;
       write(meta.label, { size: 9.5, font: bold, gap: 0 });
       if (Array.isArray(v)) {
-        for (const item of v) write(`• ${item}`, { indent: 10, gap: 0 });
+        for (const item of v) write(`• ${item}`, { indent: 10, gap: 0, campo: meta.label });
         y -= 4;
       } else {
-        write(v, { gap: 4 });
+        write(v, { gap: 4, campo: meta.label });
       }
     }
     y -= 6;
@@ -493,6 +672,7 @@ export async function renderProntuarioPdf(input: {
       font,
       7,
       p.getWidth() - margin * 2,
+      "aviso legal do rodapé",
     ).entries()) {
       p.drawText(linha, { x: margin, y: 46 - n * 9, size: 7, font, color: muted });
     }

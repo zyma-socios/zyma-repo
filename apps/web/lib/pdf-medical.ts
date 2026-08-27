@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import QRCode from "qrcode";
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
+import { DomainError } from "@repo/core";
 
 /**
  * A camada ICP-Brasil do documento médico: protocolo de verificação, rodapé de
@@ -111,21 +112,42 @@ export function derivePatientInitials(nomeCompleto: string): string {
 
 
 /**
- * Erro de emissão que o MÉDICO consegue entender.
+ * Erro de emissão que o MÉDICO consegue entender — e que diz ONDE está o
+ * problema, não só qual é.
  *
  * ⚠️ Sem isto, o que chega ao médico é a mensagem crua do pdf-lib —
  * *"WinAnsi cannot encode … (0x000d)"* — repassada tal e qual pelo
  * `toast.error(res.error)` do painel de documentos. Achado G2 do gate
  * `testar-sistema:falhas`.
+ *
+ * ☠️ E A PRIMEIRA VERSÃO SÓ FEZ METADE. O H1 do gate `testar-sistema:falhas`
+ * pediu **o campo E o caractere**; saiu só o caractere. Numa receita há clínica,
+ * paciente, posologia e observações — saber que um U+200B ofendeu, sem saber em
+ * qual dos quatro, não é acionável: manda o médico caçar um invisível em quatro
+ * lugares. Quem nomeia o campo é `prepararCamposDeTexto`, na ENTRADA do gerador,
+ * porque é lá que ainda se sabe de qual campo o texto veio — depois de compor
+ * `Paciente: {nome}` a origem já se perdeu.
+ *
+ * 🔴 Estende `DomainError` porque este repositório já tem contrato para isso, e
+ * o contrato é o que faz a mensagem chegar à tela: em `friendlySignatureError`
+ * (`lib/actions/signature.ts:158`) *"`DomainError` é NOSSO e a mensagem dele é
+ * escrita para o médico ler"* — só ela passa verbatim, todo o resto vira frase
+ * genérica. Decidir por `code`, e nunca por casar a frase, é a regra que a
+ * B421/D158 deixou.
  */
-export class TextoNaoImprimivelError extends Error {
-  constructor(readonly caractere: string) {
+export class TextoNaoImprimivelError extends DomainError {
+  constructor(
+    /** Rótulo do campo em pt-BR, como o médico o vê na tela ("nome da clínica"). */
+    readonly campo: string,
+    readonly caractere: string,
+  ) {
     const cod = caractere.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0");
     super(
-      `O texto contém um caractere que não pode ser impresso no documento: "${caractere}" (U+${cod}). ` +
-        `Remova-o ou substitua por um equivalente e emita novamente.`,
+      "pdf.texto_nao_imprimivel",
+      `O campo "${campo}" contém um caractere que não pode ser impresso no documento: ` +
+        `"${caractere}" (U+${cod}). Remova-o ou substitua por um equivalente e emita novamente.`,
+      { details: { campo, codePoint: `U+${cod}` } },
     );
-    this.name = "TextoNaoImprimivelError";
   }
 }
 
@@ -173,8 +195,13 @@ const EQUIVALENTES: Record<string, string> = {
  * ⛔ NÃO resolve nome de paciente em alfabeto não-latino — isso exigiria trocar
  * `StandardFonts.Helvetica` por fonte embutida, o que come o orçamento de 85 KB
  * da D57. Fica registrado como pendência.
+ *
+ * `campo` é o rótulo em pt-BR que vai na mensagem quando o passo 3 recusa. É
+ * **obrigatório**, e essa obrigação é o mecanismo: quem escrever um caminho novo
+ * de texto para PDF tem de dizer ao compilador de que campo ele veio, ou não
+ * compila.
  */
-export function prepararTextoParaPdf(texto: string): string {
+export function prepararTextoParaPdf(texto: string, campo: string): string {
   const normalizado = texto
     // CRLF e CR isolado → LF. É o caso mais alcançável de todos: colar texto de
     // qualquer editor do Windows lançava `WinAnsi cannot encode (0x000d)`.
@@ -197,10 +224,61 @@ export function prepararTextoParaPdf(texto: string): string {
     // WinAnsi cobre 0x20–0x7E e 0xA0–0xFF, mais a faixa 0x80–0x9F mapeada.
     const imprimivel =
       (cod >= 0x20 && cod <= 0x7e) || (cod >= 0xa0 && cod <= 0xff) || IMPRIMIVEL_ALTO.has(cod);
-    if (!imprimivel) throw new TextoNaoImprimivelError(ch);
+    if (!imprimivel) throw new TextoNaoImprimivelError(campo, ch);
     saida += ch;
   }
   return saida;
+}
+
+/**
+ * Os rótulos em pt-BR de TODOS os campos de texto de uma entrada de gerador.
+ *
+ * ☠️ O `-?` e o filtro por `extends string` são o mecanismo, não estilo: o
+ * compilador exige um rótulo para cada campo de texto da entrada, inclusive um
+ * acrescentado amanhã. Sem isso a lista envelheceria em silêncio — que é
+ * exatamente como o `clinicName` do recibo ficou de fora por três consertos.
+ */
+export type RotulosDeCampo<T> = {
+  [K in keyof T as NonNullable<T[K]> extends string ? K : never]-?: string;
+};
+
+/**
+ * ✅ O LUGAR ÚNICO ONDE SE DECIDE QUE UM TEXTO DE ENTRADA PODE IR PARA O PAPEL.
+ *
+ * Chamada como PRIMEIRA linha de cada gerador, sobre a entrada inteira. Depois
+ * dela, todo campo de texto daquela entrada já está saneado — não importa por
+ * qual caminho ele seja desenhado depois, nem se esse caminho ainda vai ser
+ * escrito.
+ *
+ * ☠️ ELA EXISTE PORQUE EU JÁ CONSERTEI ESTA CLASSE QUATRO VEZES POR INSTÂNCIA.
+ * F1, G1/R1, T1–T4 e, por último, o achado colateral do `evaluator` do sprint 3:
+ * `renderReceiptPdf` era o TERCEIRO gerador e ficou de fora — `clinicName` com
+ * zero-width estourava `WinAnsi cannot encode "" (0x200b)` cru, em inglês, no
+ * mesmo dia em que os outros dois já devolviam o nosso erro em português. Toda
+ * vez o conserto foi no `drawText` que o gate apontou, e toda vez sobrou irmão.
+ *
+ * ⚠️ Um `drawText` novo escrito em cima de `input.x` continua sendo possível —
+ * mas agora ele desenha texto **já saneado**, porque a decisão aconteceu antes
+ * dele existir. É a diferença entre depender de o próximo lembrar e não depender.
+ *
+ * ⛔ Só o nível de cima: `content` do prontuário é `Json` aninhado e continua
+ * saneado onde é desenhado (`write` → `quebrarParaLargura`), com o rótulo
+ * canônico do campo clínico ("Conduta / plano"), que é melhor mensagem do que
+ * qualquer coisa que se pudesse derivar aqui de um caminho de chaves.
+ */
+export function prepararCamposDeTexto<T extends object>(
+  entrada: T,
+  rotulos: RotulosDeCampo<T>,
+): T {
+  const mapa = rotulos as Record<string, string | undefined>;
+  const saida: Record<string, unknown> = {};
+  for (const [chave, valor] of Object.entries(entrada)) {
+    // O `?? chave` não é alcançável sob `tsc` (o tipo acima exige o rótulo) —
+    // é o que impede uma mensagem com `undefined` se alguém chamar em JS.
+    saida[chave] =
+      typeof valor === "string" ? prepararTextoParaPdf(valor, mapa[chave] ?? chave) : valor;
+  }
+  return saida as T;
 }
 
 /** Os code points da faixa 0x80–0x9F que o WinAnsi de fato representa. */
@@ -235,14 +313,25 @@ const IMPRIMIVEL_ALTO = new Set([
  * recebe linhas que cabem — ou o erro nosso, em português, se houver caractere
  * impossível. Acrescentar um `drawText` novo sem passar por aqui volta a ser
  * possível, mas passa a ser visivelmente errado.
+ *
+ * ⚠️ E ESTA FUNÇÃO SOZINHA NÃO FECHOU A CLASSE — o `evaluator` do sprint 3 achou
+ * o terceiro gerador (`renderReceiptPdf`) inteiro fora dela. O que fecha é o par:
+ * `prepararCamposDeTexto` sane a ENTRADA (todo campo, qualquer caminho de
+ * desenho) e esta aqui sane o texto COMPOSTO na hora de quebrar.
  */
 export function quebrarParaLargura(
   texto: string,
   font: PDFFont,
   size: number,
   larguraMax: number,
+  /**
+   * Rótulo do campo, para a mensagem de recusa. Em texto que já passou por
+   * `prepararCamposDeTexto` este saneamento é no-op e o rótulo nunca aparece —
+   * ele é a rede de baixo, para texto COMPOSTO na hora de desenhar.
+   */
+  campo: string,
 ): string[] {
-  const limpo = prepararTextoParaPdf(texto);
+  const limpo = prepararTextoParaPdf(texto, campo);
   const linhas: string[] = [];
 
   for (const paragrafo of limpo.split("\n")) {
@@ -281,6 +370,54 @@ export function quebrarParaLargura(
   }
 
   return linhas.length > 0 ? linhas : [""];
+}
+
+/** Largura para o texto que NÃO se quebra (a URL do rodapé) — ver `desenharTexto`. */
+export const SEM_QUEBRA = Number.POSITIVE_INFINITY;
+
+/**
+ * Desenha texto numa página: sanear, quebrar e escrever, nesta ordem, sempre.
+ *
+ * ✅ É o par de `quebrarParaLargura` para quem NÃO pagina. Existe para que
+ * "desenhar texto" seja uma chamada só — o `page.drawText` cru é o gesto que
+ * pulava as duas primeiras etapas em todos os achados desta família (T1–T4 e o
+ * recibo inteiro).
+ *
+ * Devolve o `y` da próxima linha livre, para o chamador continuar de onde parou.
+ *
+ * ⚠️ `larguraMax: SEM_QUEBRA` desliga a quebra e mantém o saneamento — é o caso
+ * da URL de verificação, que partida ao meio deixa de ser digitável.
+ */
+export function desenharTexto(
+  page: PDFPage,
+  texto: string,
+  opts: {
+    campo: string;
+    x: number;
+    y: number;
+    size: number;
+    font: PDFFont;
+    color: ReturnType<typeof rgb>;
+    larguraMax: number;
+    /** Distância entre linhas. Padrão: `size + 4`, o mesmo do corpo. */
+    entrelinha?: number;
+  },
+): number {
+  const entrelinha = opts.entrelinha ?? opts.size + 4;
+  let y = opts.y;
+  for (const linha of quebrarParaLargura(texto, opts.font, opts.size, opts.larguraMax, opts.campo)) {
+    if (linha) {
+      page.drawText(linha, {
+        x: opts.x,
+        y,
+        size: opts.size,
+        font: opts.font,
+        color: opts.color,
+      });
+    }
+    y -= entrelinha;
+  }
+  return y;
 }
 
 /**
@@ -393,7 +530,21 @@ export async function drawVerificationFooter(
    */
   let y = 28 + (linhas.length - 1) * (SIZE + 3.5);
   for (const linha of linhas) {
-    page.drawText(linha, { x: margin, y, size: SIZE, font, color: muted });
-    y -= SIZE + 3.5;
+    /*
+     * `SEM_QUEBRA`: a quebra deste bloco já aconteceu acima, com a régua do QR
+     * (`larguraTexto`), e a URL não se quebra de propósito. O que se ganha aqui
+     * é o SANEAMENTO — `NEXT_PUBLIC_APP_URL` é texto de configuração e entra na
+     * URL impressa. A geometria fica idêntica: uma linha entra, uma linha sai.
+     */
+    y = desenharTexto(page, linha, {
+      campo: "endereço de verificação",
+      x: margin,
+      y,
+      size: SIZE,
+      font,
+      color: muted,
+      larguraMax: SEM_QUEBRA,
+      entrelinha: SIZE + 3.5,
+    });
   }
 }

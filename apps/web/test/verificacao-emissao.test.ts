@@ -80,17 +80,51 @@ beforeEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** O que foi mandado ao log/Sentry — ver `emitir`. */
+interface Reportado {
+  mensagem: string;
+  erro: unknown;
+  campos: Record<string, unknown>;
+}
+
 /**
  * Roda `issueDocument` de verdade. O que fica REAL é o objeto sob teste — a
  * action e o gerador de PDF. Saem só as bordas: banco, storage e contexto.
+ *
+ * `falhaNoStorage` planta uma falha de INFRAESTRUTURA no meio do caminho — é o
+ * que permite perguntar o que a action faz com um erro que ela não escreveu.
  */
-async function emitir(body = "Dipirona 500mg — 1 comprimido de 6/6h por 3 dias.") {
+async function emitir(
+  body = "Dipirona 500mg — 1 comprimido de 6/6h por 3 dias.",
+  opts: { falhaNoStorage?: unknown } = {},
+) {
   vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://dashboard.zymaclinic.com.br");
 
   /** Os bytes que foram REALMENTE ao storage — é o PDF que o paciente recebe. */
   let pdfEnviado: Uint8Array | undefined;
   /** Os dados que foram REALMENTE à linha. */
   let linhaCriada: Record<string, unknown> | undefined;
+  /** O que a action mandou ao canal de observabilidade (Sentry + log). */
+  const reportado: Reportado[] = [];
+
+  vi.doMock("@/lib/observability", () => ({
+    captureIssue: async (
+      _logger: unknown,
+      mensagem: string,
+      erro: unknown,
+      campos?: Record<string, unknown>,
+    ) => {
+      reportado.push({ mensagem, erro, campos: campos ?? {} });
+    },
+    log: {
+      documentos: {
+        warn: (mensagem: string, campos?: Record<string, unknown>) => {
+          reportado.push({ mensagem, erro: undefined, campos: campos ?? {} });
+        },
+        error: () => {},
+      },
+    },
+  }));
 
   vi.doMock("@repo/db", () => ({
     withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
@@ -125,6 +159,7 @@ async function emitir(body = "Dipirona 500mg — 1 comprimido de 6/6h por 3 dias
   vi.doMock("@/lib/scribe-services", () => ({
     buildStorage: () => ({
       putObject: async (_meta: unknown, bytes: Uint8Array) => {
+        if (opts.falhaNoStorage !== undefined) throw opts.falhaNoStorage;
         pdfEnviado = bytes;
       },
       getDownloadUrl: async () => ({ url: "https://x/y.pdf" }),
@@ -134,7 +169,7 @@ async function emitir(body = "Dipirona 500mg — 1 comprimido de 6/6h por 3 dias
 
   const { issueDocument } = await import("@/lib/actions/documents");
   const res = await issueDocument({ patientId: PACIENTE, kind: "RECEITA", body });
-  return { res, pdfEnviado, linhaCriada };
+  return { res, pdfEnviado, linhaCriada, reportado };
 }
 
 describe("emitir um documento", () => {
@@ -238,5 +273,105 @@ describe("emitir um documento", () => {
     const texto = textoDoPdf(pdfEnviado!);
     expect(texto).toContain(linhaCriada?.verificationProtocol as string);
     expect(texto).toContain("60. Item 60");
+  });
+});
+
+/**
+ * O QUE O MÉDICO LÊ QUANDO A EMISSÃO FALHA.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A action devolvia `e.message` CRU ao `toast.error` do painel — pedido do
+ * gate `testar-sistema:falhas` e ainda aberto na avaliação do sprint 3.
+ *
+ * São DUAS propriedades, e a segunda é a que um conserto apressado apaga: a
+ * mensagem de infraestrutura não pode chegar à TELA, **e** o erro original não
+ * pode se perder no caminho. Traduzir engolindo o diagnóstico troca um defeito
+ * visível por um invisível — e o invisível é o que acorda alguém às 3h sem
+ * pista nenhuma.
+ *
+ * ⚠️ As asserções não casam a COPY. Elas comparam o que foi LANÇADO com o que
+ * foi MOSTRADO: nenhuma palavra do erro técnico atravessa. Reescrever a frase
+ * do produto não quebra nada aqui; parar de traduzir, sim.
+ */
+describe("a falha que chega ao médico", () => {
+  /** Um erro de infraestrutura plausível: é o que o driver do S3 lança. */
+  const FALHA_DE_INFRA = Object.assign(
+    new Error(
+      "getaddrinfo ENOTFOUND zyma-prod.s3.sa-east-1.amazonaws.com — PrismaClientKnownRequestError",
+    ),
+    { name: "AggregateError" },
+  );
+
+  function palavrasTecnicas(msg: string): string[] {
+    return [...new Set(msg.split(/[^\p{L}\p{N}]+/u))].filter((p) => p.length >= 4);
+  }
+
+  it("🔴 nenhuma palavra do erro técnico atravessa até a tela", async () => {
+    const { res } = await emitir(undefined, { falhaNoStorage: FALHA_DE_INFRA });
+    expect(res.ok).toBe(false);
+    const mostrado = res.ok ? "" : res.error;
+
+    expect(mostrado.length, "mensagem vazia é pior que mensagem ruim").toBeGreaterThan(20);
+    for (const palavra of palavrasTecnicas(FALHA_DE_INFRA.message)) {
+      expect(mostrado, `vazou "${palavra}" do erro técnico para o toast`).not.toContain(palavra);
+    }
+  });
+
+  it("🔴 e o diagnóstico NÃO se perde: o erro original inteiro vai ao Sentry", async () => {
+    /*
+     * A metade que some quando alguém "só traduz a mensagem". Sem isto, a
+     * falha de emissão vira um toast genérico e mais nada — ninguém fica
+     * sabendo que o S3 caiu, porque o médico não abre chamado sobre um botão
+     * que pediu para tentar de novo.
+     */
+    const { reportado } = await emitir(undefined, { falhaNoStorage: FALHA_DE_INFRA });
+    const comErro = reportado.filter((r) => r.erro !== undefined);
+    expect(comErro.length, "o erro original não chegou à observabilidade").toBeGreaterThan(0);
+    expect(comErro.some((r) => r.erro === FALHA_DE_INFRA)).toBe(true);
+  });
+
+  it("🔴 o que vai ao Sentry não leva protocolo nem dado clínico", async () => {
+    /*
+     * D70/B430: o protocolo é a ÚNICA defesa da rota pública e anônima
+     * `/verificar/{protocolo}` — mandá-lo a um painel de terceiro é entregar a
+     * chave. E o mesmo vale para nome de paciente e corpo da receita.
+     */
+    const corpo = "Amoxicilina 875mg de 12/12h — paciente alérgico a dipirona";
+    const { reportado } = await emitir(corpo, { falhaNoStorage: FALHA_DE_INFRA });
+    const payload = JSON.stringify(reportado.map((r) => r.campos));
+
+    expect(payload, "protocolo de verificação no payload do Sentry").not.toMatch(
+      /[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}/,
+    );
+    expect(payload).not.toContain("Maria");
+    expect(payload).not.toContain("Amoxicilina");
+    expect(payload).not.toContain("alérgico");
+  });
+
+  it("🔴 o erro NOSSO chega inteiro: diz o campo e diz o caractere", async () => {
+    /*
+     * O outro lado da mesma régua. `TextoNaoImprimivelError` é `DomainError`, e
+     * o contrato dessa classe neste repositório é que a mensagem foi escrita
+     * para o médico ler (ver `friendlySignatureError`). Traduzir por cima dela
+     * seria trocar a única mensagem acionável do fluxo por uma genérica.
+     *
+     * ⚠️ "Д" é cirílico: chega por colar de material de fora, e não tem
+     * equivalente em WinAnsi. O invisível (zero-width) NÃO cai aqui — aquele se
+     * normaliza e a receita sai.
+     */
+    const { res } = await emitir("Дipirona 500mg de 6/6h");
+    expect(res.ok).toBe(false);
+    const mostrado = res.ok ? "" : res.error;
+
+    expect(mostrado).not.toMatch(/WinAnsi|cannot encode/i);
+    expect(mostrado, "não diz EM QUE CAMPO").toContain("conteúdo");
+    expect(mostrado, "não diz QUAL caractere").toContain("U+0414");
+  });
+
+  it("a recusa por conteúdo também fica registrada no servidor", async () => {
+    // Refusal não é alarme (é o usuário colando texto), mas some sem log — e
+    // "ninguém consegue emitir receita" começa como uma contagem que cresce.
+    const { reportado } = await emitir("Дipirona 500mg de 6/6h");
+    expect(reportado.length).toBeGreaterThan(0);
   });
 });
