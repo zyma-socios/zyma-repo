@@ -1015,3 +1015,97 @@ na descrição.
 | 🔵 N4 redundância na copy do ⚪ | copy | não |
 | 🔵 R4 `loading.tsx` | — | **FECHADO pela D67** |
 | 🟡 R2 `Badge` esticado | — | **FECHADO por remoção** |
+
+---
+
+# 3ª rodada — contra `39dbbf8`
+
+> ⚠️ **Bloco colado pelo orquestrador.** O gate produziu o relatório integralmente; o
+> harness dele proíbe gravar `.md`.
+
+Escopo: as **92 linhas em 3 arquivos** que o `evaluator` citou três vezes.
+
+## Veredito: 🔴 **REPROVA — 1 achado 🔴, com dono e correção de uma linha**
+
+O estado novo do painel **não mente**: *"Documento gerado (receita)."* é **verdade no
+instante em que é escrito**. A outra metade reprova: o aviso **prescreve um caminho** —
+*"baixe pela lista de documentos"* — e no estado exato em que ele é dado esse caminho
+**não responde nada**.
+
+## Como foi medido
+
+Tudo por `getBoundingClientRect()`/`getComputedStyle()` na **folha compilada**, 375px e
+320px, claro e escuro, transições mortas (`getAnimations().length = 0`). **Zero número
+recalculado do fonte.** Conversor de cor por canvas 1×1 **aferido antes de cada uso**:
+branco×preto = **21,00** exato.
+
+☠️ **Erro de instrumento nº 1 — quase publiquei que a borda do `Alert` tinha caído.**
+Compondo direto sobre a página dá 2,69:1; a 2ª rodada dizia 3,18. Mas `background-clip` é
+`border-box`, então o fill vai por baixo da borda: composição correta dá **3,20:1**. Seria
+🟡 falso de regressão.
+☠️ **Erro nº 2 — quase publiquei alvo de toque quebrado.** O `inset` do `.toque-44::after`
+sai `16px -28px -28px 16px`, que lido como caixa desloca o alvo. Conferido por
+`elementFromPoint`: acerta a **±21px** e erra a 23px → **44×44 real e centrado**.
+
+⚠️ **Não consegui a porta 3011** (o `next dev` recusa segundo lock no mesmo diretório).
+Medi na 3012 com aba própria. A **primeira execução rodou na aba do outro agente** e
+devolveu `h2: 0` sobre a tela de erro — que, publicado, seria 🟢 por vácuo.
+
+## 🔴 1 — o aviso prescreve um caminho mudo
+
+`documents-panel.tsx:118` → `download()` `:124` → `getDocumentUrl` `documents.ts:470`. O
+presign roda **fora de qualquer `try`**; `{ ok:false }` só sai de permissão e "não
+encontrado". Erro de storage **vira rejeição**, e o `onClick` descarta a promessa.
+
+| | resultado |
+|---|---|
+| toasts no DOM | **0** |
+| classe / texto / `disabled` do botão | **inalterados** |
+| `unhandledrejection` | **1** |
+| overlay do Next | só em **dev** |
+
+**A falha é correlacionada**: o aviso nasce porque `getDownloadUrl` falhou. Mesma operação,
+mesmo storage. ⚠️ Preço do beco: o médico conclui que não saiu nada e **emite a segunda
+receita**.
+
+## 🟡 2 — o toast do estado novo é idêntico ao de sucesso
+
+375px escuro, os três na mesma tela: fundo **#181d19**, borda **#2d332e**, texto
+**#e3e8e4**, contraste **13,78** — **iguais**. Causa provada por remoção no elemento vivo:
+`data-rich-colors="true"` está lá, mas o `style` inline repõe `var(--surface)`. Removendo
+só as três declarações: `success` → #001f0f/#59f3a6 (12,30 ✅), `warning` → #1d1f00/#f3cf58
+(11,12 ✅).
+
+☠️ **O docblock afirma o contrário do que acontece**: diz que `richColors` entrou *"porque
+sucesso e erro são visualmente idênticos"*. O `style` entrou em **7902aab** e o
+`richColors` em **5713a7c** — **o conserto foi escrito depois e nunca teve efeito.**
+
+## 🟡 3 · 🟡 4 · 🔵
+
+"esta **consulta**" no `error.tsx:88` colide com `ENCOUNTER_TYPE_LABEL.CONSULTA` = "Consulta
+gravada", e o boundary cobre `/p/[token]`, aberto pelo **paciente** · duas frases com o
+mesmo gatilho separadas pelo botão (y=221,6 · botão 293,6 · y=353,6) · fechar do toast
+20×20 · item da lista 12px · `<ul>` sem rótulo · nada chamado "lista de documentos"
+(`temFraseListaDeDocumentos: false`).
+
+## Reconfirmação da 2ª rodada — medida de novo
+
+375px escuro: caixas 343×**124,3** / **147** / **169,8**; veredito 20px/600 nos três, com
+contraste **6,82** / **9,46** / **12,13** ✅. Claro: veredito **5,69 / 5,18 / 15,49** ✅.
+Todos batem dentro do arredondamento.
+
+| achado | estado |
+|---|---|
+| 🔴 1 hierarquia do veredito | **FECHADO** — veredito é a maior fonte HTML |
+| 🔴 2 copy do estado ⚪ | **FECHADO** |
+| 🟡 logo 139,4px fora | **CORRIGIDO** — x=16, alinhado ao `h1` |
+| **B428** | **INALTERADA** — 1,13 / 1,18 / 1,05, os mesmos dígitos |
+
+**`break-words`**: a 320px/200%, com a classe `scrollWidth 190 = clientWidth 190`; sem ela
+**264 > 190** e a página rola 9px. **A classe é carga, não enfeite.**
+
+## Limites
+
+Não vi o painel real com sessão · o toast foi disparado por réplica · o R6 medido por
+réplica do formato de `download()` · sem screenshot (só geometria numérica) · nenhum
+dispositivo real.

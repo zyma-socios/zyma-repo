@@ -1296,3 +1296,164 @@ packages/contracts  611 passed
 ```
 
 ⚠️ Nenhum dos três roda no CI (**B425**).
+
+---
+
+# 4ª RODADA — contra `39dbbf8`
+
+> ⚠️ **Bloco colado pelo orquestrador.** O gate produziu o relatório integralmente; o
+> harness dele proíbe gravar `.md`.
+
+## ☠️ A resposta direta: **o 🔴 da 3ª rodada está FECHADO**
+
+**Os cinco itens 🔴 que bloqueavam o sprint morreram, todos por execução, nenhum por
+inspeção.** O `5f9fc1e` converteu 6 de 6 mutações da população A. **A M39 — sobrevivente
+por três rodadas, duas delas sem sequer ser executada — foi rodada contra o Postgres de
+verdade e morreu.**
+
+**Veredito da rodada: 🔴, por UM achado NOVO e estreito** — `S2`, a fixture do eco do
+Prisma. ⚠️ É um 🔴 diferente do que devolveu o sprint, e o conserto é **um caractere numa
+fixture**.
+
+## 25. Os números
+
+| população | executadas | mortas | sobreviveram | taxa |
+|---|---|---|---|---|
+| **A** — os 5 itens 🔴 da 3ª rodada, refeitos | 6 | **6** | 0 | **100 %** |
+| **B** — mutações NOVAS (`5f9fc1e`, `747014e`, `39dbbf8`) | 12 | 10 | 2 | 83,3 % |
+| **total** | **18** | **16** | **2** | **88,9 %** |
+
+**União das quatro rodadas:** 128 mutações distintas · 109 mortas · **85,2 %**
+(era 64,3 % → 71,6 % → 80,2 %).
+
+**Linha de base (verde nas duas pontas):** web 1154 · core 958 · contracts 611 · db 83
+(`RUN_DB_TESTS=1` no host direto: **11** no arquivo da RLS).
+
+⚠️ **Teto declarado**: 18 mutações. **Não** reexecutei o resíduo 🟡/🔵 das rodadas 1–3 —
+arquivos intocados desde a 3ª. Verde parcial não é verde.
+
+## 26. População A — os 5 itens 🔴
+
+| item | mutação | resultado | quem matou |
+|---|---|---|---|
+| **Q32** entropia 128→64 bits | `bytes[i] = bytes[i-8] ^ 0x88` | 🟢 **MORTA** | 3 casos — acusa `o byte 8 do CSPRNG não chega ao protocolo` |
+| **Q03** pilha do prontuário | ordenadas de volta a 46/58/70/84 | 🟢 **MORTA** | `319.6×5.0pt … "Integridade (sha-256)"` — a régua nomeia o hash |
+| **Q35** espaço em cruz | pilha quebrada só para `ATESTADO` | 🟢 **MORTA** | 7 sobreposições, os **mesmos 198,2×2,9pt** da 3ª rodada |
+| **Q23/Q24** `error.tsx` | `slice(0,11)` · mensagem no ramo sem digest | 🟢 **MORTAS** | régua de prefixos 8..40, com o eixo `SEM digest` nomeado |
+| **M39** `set_config` | `true → false` | 🟢 **MORTA** | **contra o Postgres**, âncora do `pg_backend_pid()` satisfeita |
+
+⚠️ **Sobre a M39**: rodada com `DATABASE_URL` no host **direto** do Neon mantendo o papel
+`zyma_app` (⛔ nunca o `neondb_owner` da `DIRECT_URL` — B443), `connection_limit=1`. Zero
+contaminação de pooler; conferido depois: 0 orgs de teste, 0 documents, guc `null`.
+⚠️ **Erro de instrumento medido**: com `connection_limit=1` **e** `RUN_DB_TESTS=1`, o
+`support-last-message-race.test.ts` falha 2 casos por *"Unable to start a transaction"* — é
+o `connection_limit`, não defeito.
+
+**As 8 propostas da §23**: 1, 2, 3, 4, 5, 6 e 8 **CUMPRIDAS**. A **7 (B425) continua
+aberta** — `packages/db` fora do CI, e agora a trava mais cara do sprint mora lá.
+
+## 27. População B — 10 mortas de 12
+
+`N1` limpeza reintroduzida FORA da função → varredura do bucket, 4 pontos ·
+`N2` limpeza DENTRO → **`tsc`**: `TS2339 Property 'deleteObject' does not exist on type
+'Pick<StoragePort, "putObject">'` · `N3` `randomUUID` → `verificationProtocol` → **a
+asserção D70/B430**, não a de unicidade · `N4` sem `randomUUID` → relógio congelado ·
+`R41` gerador truncado no CHAMADOR → 5 casos · `R42` colapso de 2 bytes → **só a
+decodificação** · `P1` `router.refresh()` condicional → `o painel não recarregou a lista` ·
+`S1` `exception.value` perde o corte → **só na suíte `web`** · `X1` passo solto depois da
+fronteira → 3 casos · `X2` passo posterior falha calado → 2 casos.
+
+## 28. Os dois sobreviventes
+
+### 🔴 S2 — a fixture do eco do Prisma não tem a forma que o Prisma produz
+
+Uma edição de um caractere no `ECO_DE_CONSULTA`: acrescentar `^` ao regex. **Sobreviveu com
+`apps/web` 1154 E `@repo/core` 958 — zero falha.**
+
+Medido contra o `@prisma/client` **instalado**:
+```
+CLASSE           : PrismaClientValidationError
+começa com \n    : true
+índice de Invalid: 1
+```
+
+| | regex de HOJE | regex ANCORADA |
+|---|---|---|
+| **fixture da trava** | nome não sobrevive | nome **não sobrevive** ← a trava não distingue |
+| **mensagem REAL** | nome não sobrevive | **nome SOBREVIVE** ← o vazamento |
+
+☠️ **O produto está CERTO hoje.** O que não existe é a trava: a fixture monta a mensagem
+com `Invalid` na **posição 0**, e o Prisma põe um `\n` antes. 🔴 O que se perde: nome de
+paciente para um **terceiro**, por `onRequestError`, em toda exceção de Prisma não
+capturada. É a B430/B441 reabertas pela porta da correção delas.
+⚠️ Terceira aparição da classe dominante do repositório, e a memória já a nomeia:
+*"mutação não pega premissa — confira a forma do payload no `.d.ts` instalado"*.
+
+### 🟡 P2 — a trava declara a FRASE e afere o par `canal:frase`
+
+Trocar o texto do aviso por `Documento gerado (receita).` **sobreviveu com 1154 passed**. O
+docblock declara *"duas situações diferentes não podem produzir a MESMA frase"*, mas a
+asserção compara `canal:texto` — e `success:` vs `warning:` já são distintos. **O canal é
+uma cor; a frase é o que o médico lê.** 🟡 Some a única informação acionável: onde achar o
+documento.
+
+### 🟢-b A trinca da entropia **não é redundante**
+
+*Existe outra redução que a varredura por posição não pega?* **Existe**: qualquer colapso
+injetivo por coordenada (`bytes[0] ^= bytes[1]; bytes[1] = bytes[0]`).
+```
+16 posições × 256 valores  ->  ✓ PASSOU
+1.000 sementes / contador  ->  ✓ PASSOU
+decodificar 256 sementes   ->  × 256 de 256 infiéis
+```
+**Apagar o caso da decodificação custa uma família inteira de reduções.**
+
+## 29. 🟡 O R5/COMMIT — **NÃO foi consertado**
+
+Sonda com o `withTenant` modelando transação interativa (comita, e só então lança), com
+controle positivo verde:
+```
+linhas COMITADAS : 1
+protocolo        : já responde na rota pública anônima
+objetos no bucket: 1        <- ✅ a D75 preserva o PDF (esta metade FOI consertada)
+o médico lê      : "Não foi possível gerar o documento agora. Tente de novo…"
+```
+⚠️ **Erro de instrumento**: a 1ª sonda derrubava **toda** transação, o `create` nem rodava,
+e "0 linhas comitadas" era **vácuo puro**. Pegou pela âncora das chamadas.
+
+**Conclusão em duas partes**: o produto — a metade "PDF destruído" fechou (D75), a metade
+"linha comitada + frase de falha" continua 🟡 aberta; **a trava** — a varredura por índice
+não alcança esse ponto, e o docblock **declara o furo errado**.
+
+## 30. A inversão da D75 — 🟢, com a divisão medida
+
+| pergunta | resposta |
+|---|---|
+| a trava morre se reintroduzirem a limpeza **fora**? | ✅ N1 morta, 4 pontos |
+| o tipo `Pick<…,"putObject">` cobre o call-site **de fora**? | ❌ **Não** — N1 passa no `tsc` exit 0 |
+| o `randomUUID()` está travado? | ✅ N4 e N3 mortas, N3 **pela D70/B430** |
+
+☠️ **A defesa da D75 é um teste e um tipo, cada um cobrindo metade.** A trava de compilador
+**não é** a rede de segurança que o docblock sugere ser sozinha.
+
+## 31. Veredito — três faixas
+
+🟢 **confortável**: 16/18, 6/6 na população A, a M39 morta contra o Postgres, as travas de
+`747014e`/`39dbbf8` aguentando 10 de 12. 🟡 **atenção**: P2 · o R5/COMMIT · B425. 🔴
+**agir**: **S2**.
+
+## 32. Propostas (4ª rodada)
+
+1. A fixture do eco nasce de erro **real** do Prisma e varre as formas que ele emite.
+   ⚠️ **Não** basta prefixar `\n`: troca um ponto por outro ponto.
+2. A trava do painel afirma sobre o **TEXTO**, sem o prefixo do canal.
+3. O docblock da varredura declara o furo **CERTO**: modo de falha de borda dublada.
+4. A janela do COMMIT em dúvida precisa de `D*` do dono.
+5. **B425 subiu de custo**: nove travas prescritas fora do CI.
+6. **Nenhum pacote sozinho mede este sprint** — o `S1` morre só no `web` sendo mutação de
+   arquivo do `core`.
+
+## 33. Árvore
+
+7 alvos `PRISTINO` por `git hash-object`. `git status --porcelain` **vazio**. ⛔ Nada
+consertado, nada commitado, `progress` intocado. Banco conferido: 0 resíduo, guc `null`.

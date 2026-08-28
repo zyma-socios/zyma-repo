@@ -1236,3 +1236,139 @@ A única classe adicionada só age quando uma palavra não cabe.
 
 ⚠️ **Este gate não rodou a suíte de testes** e não diz nada sobre verde/vermelho
 dela. Vale o registro da 1ª rodada: a suíte do `apps/web` é não determinística.
+
+---
+
+# 3ª rodada — contra `39dbbf8`
+
+> ⚠️ **Bloco colado pelo orquestrador.** O gate produziu o relatório integralmente; o
+> harness dele proíbe gravar `.md`.
+
+WCAG 2.1 AA. Tudo medido **SERVINDO** (Chrome real + `curl`), dev server na 3012.
+**jsdom: nada.** axe-core 4.12.1, `wcag2a+2aa+21a+21aa+22aa + best-practice`.
+
+## ☠️ O instrumento mentiu primeiro, e a âncora pegou
+
+O primeiro dev server servia árvore de rotas **incompleta** por cache `.next/dev` de outra
+sessão:
+```
+/verificar/<protocolo VÁLIDO>  ->  404   h1 = "Não encontramos esta página"  (404 da RAIZ)
+```
+Isso viraria um 🔴 espetacular e **falso**. Salvou a âncora de controle: `/login` e
+`/api/health` **também** davam 404. Cache apagado, recalibrado:
+
+| rota | antes | depois |
+|---|---|---|
+| `/login` · `/api/health` | 404 | **200** |
+| `/verificar/<válido>` | 404 | **200** |
+| `/verificar/<inexistente>` | 404 da raiz | **404 do `verificar/not-found.tsx`** |
+
+A mesma trava pegou a limpeza do banco: `limpar` contou `antes: 0` enquanto a rota pública
+dizia `AINDA VE` — a semeadura usou a org com paciente e a limpeza olhava a primeira org.
+
+## Veredito: 🟢 **PASSA**
+
+1 🔴 novo **corrigido** · 1 🟡 novo **corrigido** · 3 🟡 reportados · 1 🔵 ·
+**B427 e B429 remedidas: as duas IGUAIS, nenhuma fechou por acidente, nenhuma piorou.**
+
+**axe: 0 violações** em 8 combinações (3 estados × temas, 404, erro × temas, painel),
+30–32 passes cada, 90–91 casos. Único `incomplete`: `color-contrast` no `<text>` do SVG.
+⚠️ **Zero violação não é o veredito** — os cinco achados abaixo passaram limpos pelo axe.
+O 🔴 passou porque o axe não mede reflow; o alvo de 20×20 porque `target-size` é 2.2.
+
+## 🔴 A6 — a 200%, a tela de erro ROLA e o único controle sai da tela · **CORRIGIDO**
+
+WCAG 1.4.4 e 1.4.10. Com a falha de pé, raiz 32px:
+
+| largura | botão | documento | rolagem h |
+|---|---|---|---|
+| 375px | **360×88** | `scrollWidth 392 > 375` | **sim** |
+| 320px | **360×88** | `scrollWidth 392 > 320` | **sim** — 72px fora da viewport |
+
+Causa: `whitespace-nowrap` do `Button` + padding em `rem`, dobrando junto com o texto.
+⚠️ A 2ª rodada afirmou *"1.4.4 e 1.4.10 ✅ nos 5 estados"* medindo o zoom **só na página de
+sucesso** e generalizando.
+
+**Corrigido** (`max-w-full whitespace-normal`): a 100% o botão fica **180×44, idêntico ao
+antes**; a 200% `sw = cw` nas duas larguras, **sem rolagem**. Quem faz a troca é o
+`tailwind-merge` do `cn()` — escrever a classe direto no DOM **não** vence a do componente.
+
+## 🔴 A pergunta do prompt: o estado novo é anunciado? · **SIM**
+
+| momento | Dialog | `main[aria-hidden]` | `section` do toaster | toasts | `activeElement` |
+|---|---|---|---|---|---|
+| antes | aberto | **`true`** | **`null`** | 0 | `TEXTAREA` |
+| depois | fechado | `null` | `null` | **1** (`data-visible="true"`) | **`BUTTON:Gerar receita`** |
+
+**A hipótese clássica está descartada, medida**: o Radix marca `aria-hidden` em `MAIN`, no
+overlay e nos sentinelas — **não** no `<section>` do sonner. A região é válida
+(`aria-live="polite" aria-relevant="additions text"`), dura 8s, é alcançável por Tab e por
+`alt+T`, contraste **13,78:1**. O foco volta ao gatilho (B36).
+⚠️ **Limite**: não há leitor de tela aqui. Provei que a marcação existe e que nenhum
+ancestral a esconde — **não que ouvi o anúncio**.
+
+## 🟡 A7 — o botão que dispensa o toast fala INGLÊS · **CORRIGIDO**
+
+`aria-label="Close toast"` num documento `lang="pt-BR"`, no único controle que dispensa um
+toast de 8s. O `AppToaster` já corrigira o `containerAriaLabel` **pelo mesmo motivo, com o
+comentário ao lado** — e parou ali. Corrigido para `"Fechar notificação"`, confirmado
+servindo.
+
+## 🟡 A8 · A9 · A10 · 🔵 A11
+
+Fechar do toast **20×20** (2.5.8 pede 24×24) · o `richColors` **não pinta** e o comentário
+diz que sim — os dois toasts medem fundo, borda, texto e ícone **idênticos** ·
+*"baixe pela lista"* repete a chamada que acabou de falhar, e `getDocumentUrl` sem
+`try/catch` → **nenhum toast** (WCAG 4.1.3) · `AlertDescription` transborda a caixa a 200%
+(`206 > 190`), sem sair da viewport e sem a página rolar.
+
+## B427 e B429 — remedidas
+
+**B427** — `<title>` no primeiro byte: `/verificar/<válido>` ✅; 404 e 500 saem com
+**`Zyma | Menos tela, mais paciente`** ✗ (no DOM vivo estão corretos). O `error.tsx` mudou
+37 linhas e **nenhuma tocou o mecanismo**: o `<title>` içado pelo React 19 continua no
+corpo, o `metadata` continua impossível (Client Component). **Permanece aberta, mesma
+causa, mesmo dono.**
+
+**B429** — o foco some, reproduzida idêntica com a falha de pé:
+```
+t = 2018ms  focusin  BUTTON      ← o clique
+t = 2037ms  focusout BUTTON      ← 19ms depois: o reset() destrói o botão
+t = 2103ms  activeElement = BODY
+```
+**Agravante novo**: nem o `digest` muda (`4042031259` nas duas). **Não existe nenhum
+sinal** — visual, textual ou anunciado — de que a segunda tentativa aconteceu e falhou.
+
+## O que mais foi medido nas 92 linhas
+
+`page.tsx`: `h1 → h2 → h2` sem salto, `role="presentation"` no Alert preservado,
+**zero focáveis** nos três estados, `aria-labelledby` resolvendo. O `select` não mudou
+entre `c47214a` e o HEAD. O `break-words` remedido a 320px/200%:
+`scrollWidth 190 = clientWidth 190`.
+
+Contraste (canvas 1×1, cadeia de fundos composta): `h1` 8,88/11,26 · `h2` do selo (pior
+caso) **5,17**/9,48 · `AlertDescription` 13,66/12,98 · tela de erro 16,22/8,88/8,88/6,74 ·
+anel de foco **3,79**/**4,14**.
+⚠️ O `h2` a 20px/600 **não** é "texto grande" pela WCAG (precisa 24px, ou 18,66px+700) —
+piso 4,5 corretamente aplicado.
+
+`prefers-reduced-motion`: 7 blocos e 8 regras na folha compilada, mais a guarda própria do
+sonner. ⚠️ Não emulei a preferência — a guarda existe nas duas camadas.
+
+Alvos a 375px: erro 180×44 ✅ · diálogo 293×44 ✅ · fechar do diálogo 44×44 ✅ · **fechar do
+toast 20×20** ✗.
+
+⚠️ Com `error.message` proibido, o `digest` virou o **único** dado de diagnóstico, e
+continua dez dígitos nus, que leitores de tela leem como cardinal em vez de dígito a
+dígito — sobre uma copy que manda **ditar** o código.
+
+## O que foi corrigido — exatamente isto
+
+`error.tsx` (`max-w-full whitespace-normal` no botão do `reset`) e `app-toaster.tsx`
+(`closeButtonAriaLabel`). Marcação; **zero mudança visual a 100%**. `eslint` exit 0,
+`tsc --noEmit` exit 0.
+
+**Bancadas apagadas e conferidas pela ponta de fora** (`curl`, sem sessão): as 4 rotas de
+sonda → 404, o `axe` estático → 404, os 3 protocolos → 404, **controle positivo
+`/login` → 200**. Banco limpo (`antes: 3, varrendo 26 orgs → apagou 3 → depois 0 → pela
+rota pública: null`). Servidor da 3012 encerrado; nenhuma porta 30xx escutando.
