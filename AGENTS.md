@@ -36,6 +36,7 @@
 | O quê e por quê (produto) | ⚠️ **não existe PRD do produto.** Só `docs/PRD-ADMIN.md` (painel). As decisões `D*` vivem nas SPECs | re-decidir o que tem `D*` |
 | Como, sprints, contratos | `docs/specs/SPEC-*.json` (canônico) + `.md` espelho | divergir do `api_spec`/`data_models` |
 | Organização do código | `docs/arquitetura-mvp.md` | import atravessando fronteira de módulo |
+| O jargão das travas (`COBERTAS`, âncora anti-vácuo, vermelho de asserção…) | a seção **Vocabulário das travas**, neste arquivo | reinventar um termo que já tem nome, ou usar um sem ler o que ele exige |
 | Visual e tokens | `docs/design-system-app.md` + `packages/ui/src/styles/theme.css` | hardcode de cor/espaçamento/fonte |
 | Referência de UI | `apps/web` é o padrão-ouro — antes de criar tela, ler a equivalente lá e espelhar estrutura/componentes | criar variante de componente que já existe em `packages/ui` |
 | Bugs e correções | `docs/BUGS.md` é a FONTE; `docs/BUGS-ABERTOS.md` é extrato **gerado** dele (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`) — regenere depois de gate ou triagem | corrigir sem classificar contra a SPEC · **editar o `BUGS-ABERTOS.md` à mão** (é gerado: a edição some na próxima regeneração) · republicar contagem de bug em outro doc |
@@ -717,6 +718,64 @@ projeto inteiro contra as 12 normas hoje.
     era local ao script e não podia ser outra coisa; **o que faltava era esta
     linha.** Vale para toda faixa fechada, não só mês: dia, hora, percentual,
     basis points.
+  - ☠️ **A CLASSE DA FRASE DE ERRO SE DECIDE PELA CONSEQUÊNCIA DE REPETIR, NUNCA
+    PELO VERBO.** Duas classes, e confundi-las custa nos dois sentidos. **Escrita**
+    (repetir CRIA artefato): a frase **não pode afirmar falha** — quem chama não
+    sabe se a gravação aconteceu (transação interativa: o COMMIT sai depois de o
+    callback resolver) — e tem de mandar **CONFERIR**, com o gesto que torna a
+    conferência possível junto. **Leitura idempotente** (repetir não cria nada):
+    **pode** afirmar e **deve** mandar tentar de novo; segurar quem usa numa dúvida
+    que não existe é o defeito oposto. ⚠️ **O verbo engana**: *conectar* é escrita
+    e é da classe LEITURA (uma tentativa que não respondeu não deixou nada);
+    *exportar* também. **Lastro**: B446 fatia 1 (`ALTERACAO_SEM_CONFIRMACAO` mandava
+    conferir uma conexão com o PSC que **não existe** até o callback voltar —
+    conselho vazio, que custa a mesma hesitação que o silêncio) e fatia 2 (as cinco
+    superfícies de exportação e consentimento caíram todas em LEITURA, e a família
+    é idempotente **por construção**). ✅ Em `packages/contracts` isso deixou de ser
+    convenção e virou **compilador**: duas uniões de tipo literal, e o helper
+    recusa a combinação errada. ⚠️ Frase nova nasce como **literal única** —
+    concatenação colapsa a união para `string` e a trava evapora (medido nos dois
+    sentidos: 0 erros com concatenação, 1 com literal).
+  - ☠️ **VERMELHO DE ASSERÇÃO NÃO É VERMELHO DE EXPLOSÃO, E CONTÁ-LOS JUNTOS
+    SUPERESTIMA A PRÓPRIA PROVA.** *Asserção* = o caso chegou à asserção e leu a
+    propriedade falsa. *Explosão* = morreu com o erro cru antes da primeira
+    asserção. Os dois contam como reprovar-antes; **só o primeiro prova que a trava
+    mede a propriedade**. Uma bancada que só explode está medindo que o código
+    quebra, não que ele mente. **Lastro**: B446 fatia 2 — 22 vermelhos, e só **4**
+    eram asserção; os outros 18 morreram com `TypeError` antes de assertar.
+    ⚠️ Ao relatar reprovar-antes, **separe os dois números**.
+  - ☠️ **NÓ ÓRFÃO MANTÉM ARIA PARA SEMPRE, E LER ATRIBUTO DELE É MEDIR UM CADÁVER.**
+    Sempre `document.body.contains(no)` **antes** de todo `getAttribute`. **Lastro
+    de reincidência, duas vezes no mesmo lote**: um agente segurou a referência do
+    botão, leu `aria-busy="true"` e ia relatar *"o `isPending` fica preso"* — o
+    componente já tinha sido derrubado pelo React; e outro leu `aria-checked="true"`
+    e ia relatar *"o checkbox fica marcado"* sobre uma árvore que **não existia
+    mais**. ⚠️ E a causa de fundo, que vale por si: **rejeição não tratada em
+    componente de cliente derruba a RAIZ**, não o componente — medido, o `<body>`
+    foi de 63 para 11 caracteres (tela em branco); com fronteira de erro, o fallback
+    substitui a subárvore. Quem esperava "a tela mente" encontra "a tela some".
+  - ☠️ **CONJUNTO DERIVADO DE LISTA ESCRITA À MÃO É LISTA DE DESEJOS FANTASIADA DE
+    TRAVA.** Uma trava de inventário que exige `varredura === COBERTAS ∪ PENDENTES`
+    **passa** quando alguém move um arquivo de um conjunto para o outro sem fazer o
+    trabalho — os dois lados mudam juntos e a equação fecha. **Lastro**: B446 fatia 3
+    — a sabotagem que migrou um arquivo de `PENDENTES` para `COBERTAS` **sem grade
+    que o montasse** deixou a equação VERDE. Quem pegou foi a **âncora de montagem**
+    (toda coberta é montada pela grade que a lista), e ela é *load-bearing*, não
+    decoração. ✅ **A regra**: todo conjunto de uma trava de inventário ou é
+    **derivado de evidência** (existe teste que monta e exercita) ou tem **âncora
+    própria que prove a evidência**. "Alguém listou" nunca é o critério.
+  - ☠️ **PONTEIRO, NUNCA CÓPIA — E QUANDO A CÓPIA FOR INEVITÁVEL, A DIVERGÊNCIA TEM
+    DE FICAR VERMELHA.** Duas listas com o mesmo item divergem na primeira vez que
+    alguém edita só uma, e o modo de falha é **silencioso**: o item some entre os
+    dois documentos, cada um supondo que o outro o carrega. **Lastro medido**: o
+    **B278(b)** ficou **12 dias fora de qualquer lista de trabalho** — o `BUGS.md`
+    declarava *"virou pendência de go-live"* e delegava para o
+    `PENDENCIAS-GO-LIVE-ADMIN.md`, que não o tinha; e ele é a **causa de fundo** do
+    B302 e do B311, os dois fechados **por cima** dele. ✅ Quando o dono pedir a
+    cópia mesmo assim (visibilidade humana é razão legítima), a saída **não** é
+    recusar: é escrever a trava que compara as duas **nas duas direções** — *o log
+    esconde dívida que existe* **e** *o log cobra dívida que não existe* — com
+    âncora que reprove quando o extrator cega.
 
 ## 🔴 Dois bancos Neon desde 07/08/2026. Migration em dev NÃO chega em produção sozinha.
 
@@ -783,6 +842,54 @@ destino antes de aplicar):
    o script imprime o alvo e recusa seguir se o que você digitou não bater.
 3. **Comentar o bloco de volta na mesma hora.** Enquanto ativo, tudo que lê
    aquele `.env` fala com produção como `neondb_owner`, fora da RLS.
+
+## Vocabulário das travas (o jargão que este projeto criou)
+
+> Estes termos nasceram dentro de mensagens de commit e docblocks durante o
+> sprint 3 da `SPEC-ICP-CERTILLION` e a leva de correção que veio depois. Estão
+> aqui porque **jargão que só existe no commit some na sessão seguinte** — e
+> quem herdar isto tem só os arquivos.
+
+- **Trava** — um caso de teste escrito para impedir que um defeito volte. ⚠️ Não
+  é sinônimo de "teste": teste descreve o que o código faz; trava afirma o que
+  ele **não pode deixar de fazer**. As duas regras que a governam estão no "Não
+  repetir": ela prova a **propriedade** (nunca a forma do conserto) e afirma
+  sobre **todo o domínio** dela (nunca sobre um ponto).
+- **Âncora anti-vácuo** — caso que prova que o instrumento **mediu alguma
+  coisa** antes de a asserção principal rodar. Sem ela, um extrator que passa a
+  não casar nada devolve lista vazia e a trava fica **verde por vácuo**. ☠️ É a
+  peça que salvou catorze medições desta casa de virarem veredito falso; toda
+  varredura precisa de uma.
+- **Vermelho de asserção × vermelho de explosão** — reprovar porque a asserção
+  leu a propriedade falsa, versus reprovar porque o caso morreu com o erro cru
+  antes de assertar. Só o primeiro prova que a trava mede a propriedade.
+  **Separe os dois ao relatar.**
+- **Grade (de família)** — arquivo de teste que monta cada superfície de uma
+  família e a exercita em **todos** os desfechos (em voo · sucesso · recusa ·
+  rejeição). O produto cartesiano é o ponto: espaço de entrada em **cruz** mede
+  uma variável por vez e nunca encontra o cruzamento de duas.
+- **META** — caso dentro de uma grade que lê o **fonte** e cobra o próprio
+  inventário: superfície ou action nova **nasce vermelha**. Hoje são quatro.
+- **VARREDURA · COBERTAS · PENDENTES** — os três conjuntos da trava de
+  inventário (`apps/web/test/superficie-de-action-tem-dono.test.ts`).
+  `VARREDURA` = o que o discriminador enxerga; `COBERTAS` = o que tem grade que
+  o monta e clica; `PENDENTES` = a fila, com a fatia que leva cada um. A
+  equação é `VARREDURA === COBERTAS ∪ PENDENTES` **e** interseção vazia.
+  ⛔ **`COBERTAS` é DERIVADA de evidência, nunca escrita à mão** — o porquê está
+  no "Não repetir", e a sabotagem que o provou está no commit `843c442`.
+- **Discriminador** — o predicado que decide quem entra na `VARREDURA`. Hoje:
+  importa `@/lib/actions/` por **declaração** E (`"use client"` OU
+  `on(Click|Submit)=`). ⚠️ Todo discriminador tem furo; o furo se **declara no
+  primeiro dia**, senão vira cobertura imaginária.
+- **Roteamento** — o rótulo de fatia em cada entrada de `PENDENTES`. É **ordem
+  sugerida, não compromisso**: nenhum caso afirma sobre ele além de exigir que
+  não esteja em branco.
+- **Sabotagem** — mutar o código de propósito para ver a trava reprovar.
+  **Trava que não foi vista reprovando não vale**, e a mutação tem de ser
+  restaurada com conferência (`sha256` ou `git status` vazio).
+- **Fatia** — unidade de migração: um conjunto de superfícies + a grade que as
+  cobre + a reconciliação do inventário. Fecha com as quatro suítes, o lint da
+  raiz e o `check-types --force` verdes **antes** da seguinte começar.
 
 ## Regras para todo agente, toda sessão
 
