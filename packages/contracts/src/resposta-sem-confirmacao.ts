@@ -161,6 +161,68 @@ export const CONSENTIMENTO_SEM_CONFIRMACAO =
   "Não recebemos a confirmação e a marcação voltou como estava. Tente de novo: registrar de novo não duplica o consentimento.";
 
 /**
+ * O que o médico lê quando CANCELAR o encontro não chega a responder.
+ *
+ * ☠️ **É da classe de LEITURA mesmo cancelando**, e quem decide isso é
+ * `cancellationOutcome` (`packages/core/src/prontuario/lock.ts:123-131`): com
+ * `alreadyCanceled`, ela devolve `allowed: false` e a action recusa com *"Este
+ * encontro já foi cancelado."*. Repetir, portanto, **CONVERGE** — não existe
+ * segundo cancelamento, não nasce segunda linha de `AuditLog`, e o rascunho que
+ * já foi descartado não é descartado de novo. A regra é a mesma da
+ * `CONEXAO_SEM_RESPOSTA`: a classe se decide pela CONSEQUÊNCIA DE REPETIR, não
+ * pelo verbo.
+ *
+ * 🔴 A segunda metade da frase **promete o que o código entrega**, e é a pergunta
+ * da B432 aplicada à copy: *isto é verdade no instante em que é escrito?*. É —
+ * a segunda tentativa cai naquele mesmo ramo e o `toast.error(res.error)` do
+ * call-site põe a recusa da action na tela. Se um dia o cancelamento passar a
+ * ser idempotente em silêncio (devolvendo `ok: true` sobre encontro já
+ * cancelado), esta metade vira mentira e a frase tem de mudar junto.
+ *
+ * ⚠️ Não mandar conferir: o diálogo se fecha no sucesso e a tela vai embora para
+ * `/encontros`. Mandar olhar uma tela que está saindo é o conselho vazio que a
+ * `CONEXAO_SEM_RESPOSTA` já descreve.
+ */
+export const CANCELAMENTO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação do cancelamento. Tente de novo: se o encontro já tiver sido cancelado, a resposta vai dizer isso.";
+
+/**
+ * O que o médico lê quando CRIAR o encontro não chega a responder.
+ *
+ * ☠️ Classe de ESCRITA, e aqui não há atenuante: as duas actions que a usam
+ * criam **incondicionalmente**, sem nenhuma checagem de "já existe".
+ *
+ *   • `startConsultationWithConsent` — um `ConsultationSession` do tipo
+ *     CONSULTA, **uma linha de `Consent`** (o registro de LGPD do consentimento
+ *     verbal) e dois `AuditLog`. Repetir cria **um segundo consentimento** para
+ *     o mesmo ato, e consentimento em duplicata não é ruído: é evidência
+ *     jurídica dizendo que o paciente consentiu duas vezes.
+ *   • `createManualEncounter` — um `ConsultationSession` **e** um
+ *     `ProntuarioDraft` já com o texto clínico digitado. Repetir cria um segundo
+ *     encontro carregando o mesmo conteúdo.
+ *
+ * ⛔ Por isso ela não afirma falha e não manda repetir. O que sobra de acionável
+ * é dizer ONDE a evidência está.
+ *
+ * ⚠️ **Ela manda conferir em `/encontros`, e NÃO "nesta tela" — de propósito.**
+ * A `ALTERACAO_SEM_CONFIRMACAO` não serve aqui exatamente por isso: a tela de
+ * criação não lista encontro nenhum, então *"confira nesta tela"* seria falso no
+ * instante em que fosse escrito (B432). O encontro possivelmente criado aparece
+ * na lista, e é para lá que a frase aponta.
+ *
+ * ⛔ **Furo declarado, e ele é da frase, não do helper**: o `executarGesto` dos
+ * dois call-sites é `router.refresh()`, e o refresh **não revela** o encontro —
+ * ele só re-sincroniza o servidor DESTA tela. O gesto que tornaria a frase
+ * literalmente executável seria navegar para `/encontros`, e isso foi
+ * **recusado**: em `new-encounter.tsx` a navegação descartaria o texto clínico
+ * que o médico acabou de digitar nos campos, que é defeito pior que o
+ * consertado. `router.refresh()` preserva o estado de cliente e é o gesto mais
+ * forte que não custa nada — a caminhada até Encontros fica com o médico.
+ */
+export const ENCONTRO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação. Antes de começar de novo, confira em Encontros se este já foi criado.";
+
+/**
  * Toda frase da classe ESCRITA. O helper exige `executarGesto` junto de
  * qualquer uma delas.
  */
@@ -168,6 +230,7 @@ export const FRASES_COM_GESTO = [
   EMISSAO_SEM_CONFIRMACAO,
   ASSINATURA_SEM_CONFIRMACAO,
   ALTERACAO_SEM_CONFIRMACAO,
+  ENCONTRO_SEM_CONFIRMACAO,
 ] as const;
 
 /** Toda frase da classe LEITURA IDEMPOTENTE. O helper não aceita gesto nelas. */
@@ -177,6 +240,7 @@ export const FRASES_SEM_GESTO = [
   CONEXAO_SEM_RESPOSTA,
   EXPORTACAO_SEM_CONFIRMACAO,
   CONSENTIMENTO_SEM_CONFIRMACAO,
+  CANCELAMENTO_SEM_CONFIRMACAO,
 ] as const;
 
 /** Frase de escrita: não afirma falha, não manda repetir, manda CONFERIR. */

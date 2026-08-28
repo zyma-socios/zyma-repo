@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import { Checkbox } from "@repo/ui/checkbox";
+import { ENCONTRO_SEM_CONFIRMACAO } from "@repo/contracts";
+import { chamarAction } from "@/lib/chamar-action";
 import { startConsultationWithConsent } from "@/lib/actions/scribe";
 
 /**
@@ -37,17 +39,71 @@ export function ConsentGate({
   const [consented, setConsented] = useState(false);
   const [pending, setPending] = useState(false);
 
+  /**
+   * ☠️ HANDLER CUJO CAMINHO FELIZ NAVEGA — a subclasse nomeada no docblock do
+   * `connect()` (`signature-panel.tsx`). **B446**, fatia 4a.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE MUDOU: a chamada passa pelo `chamarAction`, que **nunca rejeita** — e
+   * é a rejeição que deixava o médico sem nada na tela, porque `{ ok: false }`
+   * não chega quando a chamada não chega ao servidor.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * 🔴 A TRAVA **PERMANECE** NO CAMINHO FELIZ — e por isso o `setPending(false)`
+   * mudou de lugar: ele saiu de depois do `await` e passou a morar **só no ramo
+   * de saída**.
+   *
+   * A pergunta da subclasse é *o componente sobrevive à navegação?*, e aqui a
+   * resposta é **sim** — medido em `next@16.2.12`, no pacote instalado:
+   * `router.push` é `startTransition(() => dispatchNavigateAction(…))`
+   * (`app-router-instance.js:343-354`). Ele **retorna na hora e não desmonta
+   * nada**; transição do React mantém a UI antiga montada e **clicável** até
+   * comprometer. Destravar devolveria um botão pronto para o segundo clique — e
+   * `startConsultationWithConsent` cria **incondicionalmente**: outra
+   * `ConsultationSession`, outra linha de `Consent` (a evidência de LGPD do
+   * consentimento verbal) e dois `AuditLog`.
+   *
+   * ⛔ E o contra-argumento do "botão morto" não se sustenta, também por
+   * medição: se o RSC não vier, o Next cai em navegação de navegador para a
+   * mesma URL (`fetch-server-response.js:193-200`, *"Falling back to browser
+   * navigation"*). A página vai embora de um jeito ou de outro.
+   *
+   * ✅ **E a trava mantida COMPRA MESMO o que se espera dela** — não é só
+   * pintura: o `Button` de `packages/ui` neutraliza o handler enquanto carrega
+   * (`onClick={carregando ? undefined : props.onClick}`), então o segundo clique
+   * não chega à action. Ele usa `aria-disabled` e não `disabled`, de propósito,
+   * para não roubar o foco de quem apertou Enter — o estado segue anunciado por
+   * um `role="status"`.
+   *
+   * ⚠️ **Mesma conclusão do `connect()`, por caminho independente** — lá o
+   * artefato duplicado era uma segunda autorização no PSC; aqui é um segundo
+   * consentimento sobre o mesmo ato clínico. O irmão desta subclasse que decide
+   * ao contrário é o `cancel-encounter-dialog`, e a razão está escrita lá.
+   */
   async function begin() {
     if (!patientId || !consented) return;
     setPending(true);
-    const res = await startConsultationWithConsent({
-      patientId,
-      appointmentId: appointmentId ?? undefined,
-      confirmed: true,
-    });
-    setPending(false);
-    if (!res.ok || !res.data) {
-      toast.error(res.ok ? "Falha ao iniciar." : res.error);
+    const res = await chamarAction(
+      () =>
+        startConsultationWithConsent({
+          patientId,
+          appointmentId: appointmentId ?? undefined,
+          confirmed: true,
+        }),
+      {
+        /* ESCRITA: repetir cria o segundo encontro E o segundo consentimento.
+           A frase manda conferir em Encontros, não "nesta tela" — esta tela não
+           lista encontro nenhum, e mandar conferir o inconferível é conselho
+           vazio. O furo do gesto está escrito na própria frase. */
+        semResposta: ENCONTRO_SEM_CONFIRMACAO,
+        rotulo: "iniciar-consulta-com-consentimento",
+        executarGesto: () => router.refresh(),
+      },
+    );
+    if (!res || !res.ok || !res.data) {
+      setPending(false);
+      /* `null` quer dizer *o médico já foi avisado pelo helper*. */
+      if (res) toast.error(res.ok ? "Falha ao iniciar." : res.error);
       return;
     }
     router.push(`/encontros/${res.data.sessionId}`);

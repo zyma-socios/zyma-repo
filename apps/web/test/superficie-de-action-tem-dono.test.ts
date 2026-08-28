@@ -16,8 +16,8 @@ import { describe, expect, it } from "vitest";
  * (`emissao-superficie-responde.test.tsx`), o do download na substring
  * `getDocumentUrl` (`download-superficie-responde.test.tsx`), o da assinatura
  * em `@/lib/actions/signature`, o da exportação em `clinical-export` e
- * `whatsapp-consent`. **Uma superfície nova de OUTRA família é invisível aos
- * quatro** — nasce sem trava, sem dono e sem ninguém para notar.
+ * `whatsapp-consent`. **Uma superfície nova de OUTRA família é invisível a todos
+ * eles** — nasce sem trava, sem dono e sem ninguém para notar.
  *
  * ⚠️ A coluna de remediação da B446 chegou a afirmar que os METAs do sprint 3 já
  * cobriam o helper. **Não cobrem** — foi corrigido em 28/08/2026, e este arquivo
@@ -66,7 +66,7 @@ import { describe, expect, it } from "vitest";
  * arquivo para calar a trava, sem grade nenhuma do outro lado.
  *
  * Então `COBERTAS` é **derivada**: é a união dos campos `arquivo` das tabelas
- * `SUPERFICIES` das quatro grades de família — o MESMO array que cada grade
+ * `SUPERFICIES` das grades de família — o MESMO array que cada grade
  * itera para montar e clicar. Entrar em `COBERTAS` exige editar a tabela de uma
  * grade, e a grade então **monta e clica** aquela entrada (e o META dela cobra
  * que o arquivo importe a action da família). Não há como se declarar coberto
@@ -91,7 +91,7 @@ import { describe, expect, it } from "vitest";
  * **permitiu** extrair as duas novas (assinatura, exportação). Extrair as duas
  * permitidas foi avaliado e recusado por três medidas:
  *
- *  1. **Compraria pouco.** Das SEIS entradas de `COBERTAS`, a extração tornaria
+ *  1. **Compraria pouco.** Das seis entradas que `COBERTAS` tinha na fatia 3, a extração tornaria
  *     estruturais quatro (`signature-panel`, `export-record-button`,
  *     `clinic-export-card`, `whatsapp-consent-toggle`) e deixaria duas
  *     (`documents-panel`, `documents-list`) como literais — porque as grades
@@ -107,8 +107,8 @@ import { describe, expect, it } from "vitest";
  *  3. **O que a extração compraria, a âncora de montagem compra sem tocar em
  *     nada.** Ver o caso `ÂNCORA: toda coberta é MONTADA pela grade que a
  *     lista`: ele exige que a grade tenha um `import("@/…")` do arquivo, o que
- *     é o mesmo *"existe grade que monta este arquivo"* — e vale para as
- *     QUATRO grades, inclusive as duas que não podem ser tocadas.
+ *     é o mesmo *"existe grade que monta este arquivo"* — e vale para
+ *     TODAS as grades, inclusive as duas que não podem ser tocadas.
  *
  * ⛔ Como nenhuma grade foi tocada, não há regressão a provar: os três METAs
  * antigos rodam sobre bytes idênticos aos de antes desta fatia.
@@ -219,12 +219,21 @@ const DESCARTADOS = IMPORTAM_ACTION.filter((a) => !ehSuperficie(a));
  * pode ser: ela nomeia INSTRUMENTOS, não superfícies cobertas. Grade nova que
  * não entre aqui não afrouxa nada — as superfícies dela continuam cobradas em
  * `PENDENTES`, e o arquivo fica vermelho até alguém reconciliar.
+ *
+ * ⚠️ **A quinta (fatia 4a) NÃO tem META de família, e é deliberado** — está
+ * declarado no furo nº 1 dela. Um META chaveado em `@/lib/actions/scribe`
+ * cobraria as outras superfícies da fatia 4 que aquela fatia não migrou, e
+ * inventário parcial que se anuncia completo é pior que inventário nenhum. Quem
+ * responde *"quem mais existe?"* por ela é ESTE arquivo, que é o ponto: a
+ * ausência do META de família não abre buraco, porque a equação abaixo cobre o
+ * escopo inteiro.
  */
 const GRADES = [
   "assinatura-superficie-responde.test.tsx",
   "exportacao-e-consentimento-responde.test.tsx",
   "emissao-superficie-responde.test.tsx",
   "download-superficie-responde.test.tsx",
+  "encontro-que-navega-responde.test.tsx",
 ] as const;
 
 const escaparParaRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -265,12 +274,13 @@ const COBERTAS = new Set([...TABELAS.values()].flatMap((t) => t.arquivos));
  * como tem de ser.
  */
 const PENDENTES: Record<string, string> = {
-  /* ── fatia 4 — o ENCONTRO (scribe) ── */
+  /* ── fatia 4 — o ENCONTRO (scribe) ──
+     ⚠️ Três saíram daqui na fatia 4a (`encontro-que-navega-responde.test.tsx`):
+     `cancel-encounter-dialog`, `consent-gate` e `new-encounter`. Elas não foram
+     apagadas — passaram a vir de `COBERTAS`, e o caso da interseção reprova se
+     alguém as reescrever aqui. */
   "components/scribe/addendum-panel.tsx": "fatia 4 — encontro",
   "components/scribe/anamnese-dialog.tsx": "fatia 4 — encontro",
-  "components/scribe/cancel-encounter-dialog.tsx": "fatia 4 — encontro",
-  "components/scribe/consent-gate.tsx": "fatia 4 — encontro",
-  "components/scribe/new-encounter.tsx": "fatia 4 — encontro",
   "components/scribe/recorder.tsx": "fatia 4 — encontro",
   "components/scribe/review-client.tsx": "fatia 4 — encontro",
   "components/scribe/session-client.tsx": "fatia 4 — encontro",
@@ -580,7 +590,7 @@ describe("toda superfície de action tem dono", () => {
    * A comparação abaixo é entre dois conjuntos. Se a extração parar de casar —
    * seção renomeada, `###` virando `####`, o `·` trocado por `-`, o `\r` do CRLF
    * entrando no caminho — o lado publicado vem VAZIO. Vazio, `soNaTrava` acusa
-   * as 45 e o caso fica vermelho de qualquer jeito; mas a mensagem falaria de
+   * as 42 e o caso fica vermelho de qualquer jeito; mas a mensagem falaria de
    * *"45 entradas fora do log"* quando o defeito é *"o extrator ficou cego"*.
    *
    * ⚠️ Este é o modo de morrer que quase pegou a âncora de montagem deste mesmo
