@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { Download, FileArchive, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { EXPORTACAO_SEM_CONFIRMACAO, FALHA_AO_ABRIR_ARQUIVO } from "@repo/contracts";
@@ -26,18 +26,92 @@ export function ClinicExportCard({ initial }: { initial: ClinicExportStatus | nu
   const [status, setStatus] = useState(initial);
   const [pending, startTransition] = useTransition();
   const [downloading, setDownloading] = useState(false);
+  /**
+   * "O servidor confirmou um job, e ainda não consegui ler o status dele."
+   *
+   * Existe só para o caso em que a releitura do `request()` cai — ver o docblock
+   * de `atualizarStatus`. Some na primeira leitura que voltar; daí em diante quem
+   * decide o polling é o próprio status, como sempre foi.
+   */
+  const [aguardandoStatus, setAguardandoStatus] = useState(false);
 
   const running = status?.status === "PENDENTE" || status?.status === "PROCESSANDO";
+  const acompanhando = running || aguardandoStatus;
+
+  /**
+   * ☠️ A LEITURA DE STATUS QUE NÃO DERRUBA A TELA — e por que ela é MUDA.
+   *
+   * Os três pontos em que esta tela pergunta o status ao servidor (o polling
+   * abaixo, o fim de `request()` e o ramo de recusa de `download()`) passavam a
+   * promessa adiante sem `catch`. O estrago era diferente em cada um, e um deles
+   * é do tamanho da rota:
+   *
+   *   • no `request()` a chamada mora DENTRO de `startTransition`, e ali a
+   *     rejeição não para no componente: o React trata como erro não capturado e
+   *     **desmonta a raiz** — a rota inteira cai no `app/(app)/error.tsx`,
+   *     logo depois de o médico ler que a exportação começou;
+   *   • no polling e no `download()` a promessa é solta e vira
+   *     `unhandledrejection`, sem nada na tela.
+   *
+   * 🔴 **POR QUE AQUI NÃO ENTRA O `chamarAction`, e a decisão é sobre o POLLING.**
+   * O helper existe para que *o clique sempre responda*, e por isso ele **sempre**
+   * mostra um toast. Nenhuma destas três leituras é um clique:
+   *
+   *   • o polling **não teve gesto nenhum**. Ninguém está esperando resposta. A
+   *     resposta à pergunta que o desenho deve: um ciclo é de 5 s, então um minuto
+   *     de rede caída são **12 leituras** — com o helper, **12 toasts** empilhados
+   *     e 12 `captureException` por aba aberta, afogando o alarme das janelas que
+   *     de fato deixam o médico sem resposta;
+   *   • as outras duas rodam **depois** do toast que já respondeu ao clique
+   *     (*"Exportação iniciada…"* e a frase de recusa da action). Um segundo toast
+   *     ali não informa: contradiz o primeiro.
+   *
+   * ⚠️ E não existe frase para elas. Pela regra da casa — *a classe se decide pela
+   * CONSEQUÊNCIA DE REPETIR* —, `getClinicExportStatus` é leitura pura e cairia em
+   * `FraseSemGesto`, cuja copy **manda tentar de novo** (a trava varre a lista e
+   * cobra a substring). Mandar tentar de novo uma leitura que o médico não pediu e
+   * não pode repetir seria conselho vazio, que custa a mesma hesitação que o
+   * silêncio. A leitura que falha não é notícia sobre o job: o job continua lá, e
+   * a tela continua mostrando o último estado que o servidor confirmou — o único
+   * para o qual existe evidência.
+   *
+   * ⛔ **FURO DECLARADO, e ele é o preço desta escolha.** Este `catch` é MAIS LARGO
+   * que o do `chamarAction`: ele engole também o sinal de framework (o
+   * `redirect("/login")` que `requireAppContext` dispara por exceção). Não dá para
+   * reusar o `ehSinalDoFramework` sem exportá-lo do `chamar-action.ts`, que esta
+   * fatia não pode tocar — e copiar aqui a lista de prefixos criaria uma segunda
+   * cópia de um predicado de segurança, que envelhece em silêncio. Repetir o
+   * `digest` "puro" não serve: **todo** erro de server action em produção carrega
+   * `digest`, e rejeitar por ele reabriria o defeito inteiro. O custo real é
+   * limitado: sessão morta engolida aqui é recuperada pelo clique seguinte, que
+   * passa pelo helper e relança. É a mesma forma dos três consertos-modelo
+   * (`documents-list`, `documents-panel`), e o lugar de unificar isso é o
+   * inventário da próxima fatia.
+   *
+   * ⛔ Segundo furo: a releitura **não desiste**. Servidor fora do ar deixa a aba
+   * perguntando a cada 5 s para sempre. É o preço de se curar sozinha quando a
+   * rede volta — parar de perguntar congelaria *"Montando o pacote…"* na tela sem
+   * nunca mais sair de lá, que é a ausência de resposta com outra roupa.
+   */
+  const atualizarStatus = useCallback(async (): Promise<void> => {
+    try {
+      setStatus(await getClinicExportStatus());
+      setAguardandoStatus(false);
+    } catch {
+      /* Muda de propósito. Ver o docblock: quem não pediu nada não é avisado, e a
+         tela segue no último estado que o servidor confirmou. */
+    }
+  }, []);
 
   // Enquanto roda, pergunta a cada 5s. Para assim que termina — polling eterno
   // numa aba esquecida é carga de banco de graça.
   useEffect(() => {
-    if (!running) return;
+    if (!acompanhando) return;
     const timer = setInterval(() => {
-      void getClinicExportStatus().then(setStatus);
+      void atualizarStatus();
     }, 5000);
     return () => clearInterval(timer);
-  }, [running]);
+  }, [acompanhando, atualizarStatus]);
 
   /**
    * ☠️ A rejeição aqui não deixava o botão preso: **derrubava a tela** — B446.
@@ -56,9 +130,11 @@ export function ClinicExportCard({ initial }: { initial: ClinicExportStatus | nu
    * vezes não gera dois pacotes. A frase diz isso em voz alta porque é o que tira
    * a hesitação diante de um botão que exporta o acervo inteiro.
    *
-   * ⚠️ O toast do sucesso subiu para ANTES do `getClinicExportStatus()`. A action
-   * já respondeu `ok` nesse ponto; deixar o aviso depois de uma segunda chamada
-   * de rede fazia a confirmação depender dela. Ver o furo declarado abaixo.
+   * ⚠️ O toast do sucesso subiu para ANTES da releitura de status. A action já
+   * respondeu `ok` nesse ponto; deixar o aviso depois de uma segunda chamada de
+   * rede fazia a confirmação depender dela. A releitura agora passa pelo
+   * `atualizarStatus`, que nunca rejeita — ver o docblock dele para a razão de
+   * ela ser MUDA e para o que ela liga antes de acontecer.
    */
   function request() {
     startTransition(async () => {
@@ -74,14 +150,22 @@ export function ClinicExportCard({ initial }: { initial: ClinicExportStatus | nu
       }
       toast.success("Exportação iniciada. Avisamos aqui quando ficar pronta.");
       /*
-       * ⛔ FURO DECLARADO: este `getClinicExportStatus` continua SEM proteção, e
-       * os outros dois desta tela também (o polling do `useEffect` e o ramo de
-       * recusa do `download`). Ele está fora dos quatro call-sites desta fatia e
-       * migrá-lo aqui seria consertar por instância o que a fatia 3 vai fechar
-       * por inventário. Enquanto isso, ele é a última coisa do handler: se cair,
-       * o médico já leu que a exportação começou.
+       * 🔴 LIGA O ACOMPANHAMENTO **ANTES** DE LER, e essa ordem é a frase acima.
+       *
+       * *"Avisamos aqui quando ficar pronta"* só é verdade se alguém continuar
+       * perguntando, e quem pergunta é o `useEffect` — que hoje só liga quando o
+       * status diz `PENDENTE`/`PROCESSANDO`. Se a releitura cair e o card apenas
+       * engolir o erro, o status fica no antigo, o polling nunca liga e a promessa
+       * que o médico acabou de ler vira mentira até ele recarregar a página por
+       * conta própria. Um `catch` que salva a tela e quebra a promessa troca um
+       * defeito por outro mais silencioso.
+       *
+       * O servidor já confirmou o job (`ok: true`, com `jobId`), então isto não
+       * afirma nada que ele não tenha dito. Na leitura que voltar, `aguardandoStatus`
+       * some e o status real assume.
        */
-      setStatus(await getClinicExportStatus());
+      setAguardandoStatus(true);
+      await atualizarStatus();
     });
   }
 
@@ -107,8 +191,18 @@ export function ClinicExportCard({ initial }: { initial: ClinicExportStatus | nu
     if (!result) return;
     if (!result.ok || !result.data) {
       toast.error(result.ok ? "Pacote indisponível." : result.error);
-      /* ⛔ Mesmo furo declarado do `request` — e aqui também é a última linha. */
-      setStatus(await getClinicExportStatus());
+      /*
+       * Releitura de cortesia: a recusa quase sempre quer dizer que o pacote
+       * mudou de estado (expirou, foi expurgado), e é ela que move o card para
+       * `EXPIRADA` sem esperar um F5.
+       *
+       * ⚠️ Muda, e aqui não há promessa a cumprir: o médico já leu a frase da
+       * action na linha de cima, e ela continua verdadeira mesmo que esta leitura
+       * não volte. Não liga `aguardandoStatus` porque não há job novo para
+       * acompanhar — se cair, o card fica no último estado confirmado e o próximo
+       * clique recusa de novo, com a mesma frase.
+       */
+      await atualizarStatus();
       return;
     }
     const a = document.createElement("a");

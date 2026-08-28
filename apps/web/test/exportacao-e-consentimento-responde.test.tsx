@@ -99,13 +99,15 @@ import type { ClinicExportStatus } from "@/lib/actions/clinical-export";
  *     e `@/lib/actions/whatsapp-consent`, e afirma sobre ARQUIVOS. Superfície que
  *     alcançasse as actions por reexport com outro nome, ou por `import()` com
  *     string montada, não seria vista.
- *  2. ☠️ **`getClinicExportStatus` é call-site desta família e NÃO está na
- *     grade.** Ele é chamado em três pontos do `clinic-export-card` (o polling do
- *     `useEffect` e mais dois dentro dos handlers) e nenhum tem `catch`. Ele está
- *     FORA dos quatro call-sites desta fatia por delimitação do escopo, então
- *     esta grade não o mede e o conserto não o toca — o inventário que fecha esse
- *     furo é o **quarto META**, da fatia 3. ⛔ Registrado aqui para que o arquivo
- *     não se anuncie mais completo do que é.
+ *  2. ✅ **RESOLVIDO — `getClinicExportStatus` agora está na grade.** Ele é
+ *     chamado em três pontos do `clinic-export-card` (o polling do `useEffect`, o
+ *     fim de `request()` e o ramo de recusa de `download()`) e nenhum tinha
+ *     `catch`. Os três são medidos no SEGUNDO bloco deste arquivo, *"a queda de
+ *     getClinicExportStatus não derruba o card nem fala pelo médico"*.
+ *     ⛔ O que continua em aberto é OUTRA coisa, e menor: aquele bloco mede os
+ *     três, mas **não prova que são três** — não há META de inventário para ele.
+ *     Esse inventário é o **quarto META**, de outra fatia. Registrado aqui para
+ *     que o arquivo não se anuncie mais completo do que é.
  *  3. ⚠️ **A rejeição SOLTA é sintoma, e não é medida aqui** — mesma posição da
  *     fatia 1. Vale registrar como ela se manifesta, porque ela confunde a
  *     leitura do vermelho: nas três superfícies de `startTransition` a rejeição
@@ -116,12 +118,18 @@ import type { ClinicExportStatus } from "@/lib/actions/clinical-export";
  *     o código defeituoso é preciso rodar uma vez com
  *     `--dangerouslyIgnoreUnhandledErrors`; foi assim que o `aria-checked`
  *     preso em `"true"` foi visto, e não por dedução.
- *     ⛔ Interceptar isso de dentro do arquivo NÃO é possível de forma honesta:
- *     jsdom não emite `unhandledrejection`, e `reportError`/`onUncaughtError` da
- *     raiz não estão neste caminho — as duas tentativas foram feitas e o
- *     instrumento resultante era um array que nunca enchia, isto é, uma trava
- *     vazia se dizendo verde. Com o conserto no lugar nenhum erro escapa e todos
- *     os casos passam a ser LIDOS.
+ *     ⚠️ **CORREÇÃO PARCIAL, medida depois**: jsdom não emite
+ *     `unhandledrejection` e `reportError`/`onUncaughtError` da raiz não estão
+ *     neste caminho — as duas tentativas produziram um array que nunca enchia,
+ *     isto é, uma trava vazia se dizendo verde. **A terceira porta funciona**: a
+ *     promessa SOLTA é uma promessa do Node, e `process.on("unhandledRejection")`
+ *     a vê. É o que o `vigiarEscapes()` do segundo bloco usa, e é o que troca
+ *     *"o caso morreu com o erro cru"* por *"o caso diz que uma rejeição
+ *     escapou"*. ⛔ Isso vale só para a promessa solta: a rejeição de dentro de
+ *     `startTransition` continua indo pelo caminho de erro do React e continua
+ *     matando o caso — por isso as cinco superfícies acima seguem exigindo
+ *     `--dangerouslyIgnoreUnhandledErrors` para serem LIDAS sob código
+ *     defeituoso. Com o conserto no lugar nenhum erro escapa por porta nenhuma.
  *  4. **jsdom não decide o que é do navegador** (regra permanente). O que se
  *     afirma é o que ele representa com honestidade: que um texto novo apareceu
  *     para o médico, que um atributo ARIA está no nó **que ainda está no
@@ -171,6 +179,44 @@ const STATUS_PRONTA: ClinicExportStatus = {
   expiresAt: "2026-08-29T12:00:00.000Z",
 };
 
+/**
+ * O estado em que o card ESTÁ POLLING — e ele existe só para a fatia 3.
+ *
+ * `PROCESSANDO` é a única família de estado em que o `useEffect` liga o
+ * `setInterval`. Montar aqui é o que torna o polling exercitável; as cinco
+ * superfícies da fatia 2 continuam montando em `PRONTA`, onde não há timer
+ * nenhum atravessando a medição delas.
+ */
+const STATUS_PROCESSANDO: ClinicExportStatus = {
+  id: "job_2",
+  status: "PROCESSANDO",
+  done: 3,
+  total: 12,
+  fileName: null,
+  createdAt: "2026-08-28T12:00:00.000Z",
+  expiresAt: null,
+};
+
+/**
+ * O controle da LEITURA DE STATUS — a chamada que a fatia 2 declarou e não mediu.
+ *
+ * ⚠️ Ele é MUTÁVEL no meio da medição de propósito: "a rede voltou" não se
+ * escreve com dois dublês, se escreve trocando o que a próxima leitura faz. É
+ * assim que a cura sozinha (sem recarregar a página) vira uma asserção em vez
+ * de uma promessa de docblock.
+ */
+interface ControleDeStatus {
+  /** Quantas vezes a tela perguntou o status ao servidor. */
+  leituras: number;
+  /** O que a PRÓXIMA leitura faz. Lançar aqui é a leitura REJEITANDO. */
+  responder: () => ClinicExportStatus | null;
+}
+
+/** O padrão: sempre responde, sempre o mesmo — o comportamento da fatia 2. */
+function controleDeStatus(): ControleDeStatus {
+  return { leituras: 0, responder: () => ({ ...STATUS_PRONTA }) };
+}
+
 interface Registro {
   /** O que o médico leu por toast, com o canal. */
   toasts: { canal: string; texto: string }[];
@@ -182,6 +228,8 @@ interface Registro {
   downloads: string[];
   /** Quais actions o clique alcançou — a âncora de que ele fez algo. */
   chamadas: NomeDeAcao[];
+  /** A leitura de status: quantas foram, e o que a próxima faz. */
+  status: ControleDeStatus;
   /** Solta a chamada que ficou EM VOO. */
   liberar?: () => void;
 }
@@ -195,12 +243,18 @@ interface Registro {
  * ⚠️ Só a action ALVO recebe o desfecho; as outras resolvem em sucesso — é o que
  * deixa medir as DUAS superfícies do `clinic-export-card` separadamente.
  *
- * ⚠️ `getClinicExportStatus` **sempre** resolve, e sempre com o MESMO status.
- * Ele não é alvo desta fatia (furo declarado nº 2), e deixá-lo variar moveria o
- * card por baixo da medição — botão que some vira "SAIU DO DOCUMENTO" no mapa e
- * a leitura passaria a falar de outra coisa.
+ * ⚠️ `getClinicExportStatus` **por padrão** sempre resolve, e sempre com o MESMO
+ * status — é o que as cinco superfícies da fatia 2 exigem: deixá-lo variar
+ * moveria o card por baixo da medição delas, e botão que some vira "SAIU DO
+ * DOCUMENTO" no mapa, fazendo a leitura falar de outra coisa. A fatia 3 passa um
+ * `ControleDeStatus` próprio; quem não passa continua no comportamento antigo,
+ * byte a byte.
  */
-async function bancada(alvo: NomeDeAcao, desfecho: Desfecho): Promise<Registro> {
+async function bancada(
+  alvo: NomeDeAcao,
+  desfecho: Desfecho,
+  status: ControleDeStatus = controleDeStatus(),
+): Promise<Registro> {
   cleanup();
   vi.resetModules();
 
@@ -210,6 +264,7 @@ async function bancada(alvo: NomeDeAcao, desfecho: Desfecho): Promise<Registro> 
     refreshes: 0,
     downloads: [],
     chamadas: [],
+    status,
   };
 
   const sucessoDe = (nome: NomeDeAcao): unknown => {
@@ -270,7 +325,10 @@ async function bancada(alvo: NomeDeAcao, desfecho: Desfecho): Promise<Registro> 
     exportPatientRecord: dubla("exportPatientRecord"),
     requestClinicExport: dubla("requestClinicExport"),
     getClinicExportUrl: dubla("getClinicExportUrl"),
-    getClinicExportStatus: async () => ({ ...STATUS_PRONTA }),
+    getClinicExportStatus: async () => {
+      status.leituras += 1;
+      return status.responder();
+    },
   }));
 
   vi.doMock("@/lib/actions/whatsapp-consent", () => ({
@@ -469,9 +527,9 @@ async function montarBotaoDeRegistro() {
   render(<ExportRecordButton patientId="pac_1" />);
 }
 
-async function montarCardDoAcervo() {
+async function montarCardDoAcervo(inicial: ClinicExportStatus = STATUS_PRONTA) {
   const { ClinicExportCard } = await import("@/components/ajustes/clinic-export-card");
-  render(<ClinicExportCard initial={{ ...STATUS_PRONTA }} />);
+  render(<ClinicExportCard initial={{ ...inicial }} />);
 }
 
 async function montarConsentimento(inicial: boolean) {
@@ -648,6 +706,10 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  /* A fatia 3 mede um `setInterval`, e relógio falso que vaza para o caso
+     seguinte faria o `assentar()` real dele esperar para sempre. `restoreAllMocks`
+     NÃO desfaz relógio. Para as cinco superfícies da fatia 2 isto é no-op. */
+  vi.useRealTimers();
 });
 
 describe("nenhuma tela de exportação ou consentimento AFIRMA que terminou sem resposta", () => {
@@ -887,4 +949,429 @@ describe("nenhuma tela de exportação ou consentimento AFIRMA que terminou sem 
       expect([...daRejeicao].filter((p) => !outros.has(p))).not.toHaveLength(0);
     });
   }
+});
+
+/* ════════ 🔴 A LEITURA DE STATUS — OS TRÊS QUE A FATIA 2 DECLAROU ════════ */
+
+/**
+ * ☠️ O DETECTOR DE ESCAPE — e ele é o instrumento que faltava na fatia 2.
+ *
+ * O furo declarado nº 3 do cabeçalho registra que a rejeição solta *"não é
+ * medida aqui"*, porque jsdom não emite `unhandledrejection` e o
+ * `onUncaughtError` da raiz não está neste caminho — as duas tentativas
+ * produziram um array que nunca enchia. **A terceira porta funciona**: a promessa
+ * solta é uma promessa do NODE, e o `process` avisa. Medido ANTES de escrever
+ * qualquer caso (probe isolado, `vitest run`): 4 escapes vistos em 60 ms de
+ * `setInterval`, e o caso seguinte do arquivo ainda rodou.
+ *
+ * 🔴 É isto que troca **vermelho de explosão** por **vermelho de asserção** nos
+ * dois call-sites de promessa solta (o polling e o ramo de recusa do `download`):
+ * em vez de o caso morrer com o erro cru antes da primeira linha, ele chega ao
+ * fim e diz *"uma rejeição escapou do componente"*.
+ *
+ * ⛔ Furo declarado: o call-site de dentro do `startTransition` NÃO passa por
+ * aqui — ali a rejeição vai para o caminho de erro do React, e sob jsdom ela mata
+ * o caso, que é exatamente o que o furo nº 3 descreve. Esse continua sendo
+ * vermelho de explosão, e está dito no relatório.
+ */
+function vigiarEscapes(): { rejeicoes: unknown[]; parar: () => void } {
+  const rejeicoes: unknown[] = [];
+  const ouvinte = (motivo: unknown) => {
+    rejeicoes.push(motivo);
+  };
+  process.on("unhandledRejection", ouvinte);
+  return {
+    rejeicoes,
+    parar: () => {
+      process.off("unhandledRejection", ouvinte);
+    },
+  };
+}
+
+/** Um ciclo de polling do card, em milissegundos. Lido do componente. */
+const CICLO_MS = 5000;
+
+/**
+ * Anda com o relógio FALSO e deixa o React assentar no caminho.
+ *
+ * ⚠️ `advanceTimersByTimeAsync`, nunca a versão síncrona: a leitura de status é
+ * `await`, e o relógio síncrono dispara o `setInterval` sem nunca drenar a
+ * microtarefa que aplica o `setStatus` — o card ficaria parado e todo caso deste
+ * bloco passaria por vácuo.
+ */
+async function avancar(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+/** Uma célula da grade da leitura de status. */
+interface Leitura {
+  nome: string;
+  /** Onde ela mora no componente — para o vermelho apontar o endereço. */
+  ondeMora: string;
+  /** O estado em que o card monta para este call-site existir. */
+  inicial: ClinicExportStatus;
+  /** A action do clique que leva até a leitura. */
+  alvo: NomeDeAcao;
+  /** O desfecho DELA — o caminho pelo qual a leitura é alcançada. */
+  desfecho: Desfecho;
+  /** O que a tela diz em repouso, e que a queda da leitura não pode apagar. */
+  emRepouso: RegExp;
+  /**
+   * Quantos toasts o médico DEVE ler por causa do gesto que chegou até aqui — e
+   * nenhum deles vem da leitura de status.
+   */
+  toastsDoGesto: number;
+  /** Provoca a leitura: um clique, ou o relógio. */
+  provocar(): Promise<void>;
+  /**
+   * ☠️ Prova que o card continua VIVO, e não apenas PRESENTE.
+   *
+   * "Continua no documento" é metade do que interessa: um nó órfão mantém ARIA
+   * para sempre, e um card congelado tem exatamente a mesma aparência de um card
+   * são. A outra metade é ele ainda FAZER alguma coisa.
+   *
+   * ⚠️ E o gesto tem de ser POR CÉLULA, não um clique fixo — foi assim que a
+   * primeira versão deste bloco se reprovou sozinha: no polling o card está em
+   * `PROCESSANDO`, e ali o botão se chama *"Exportar tudo"* e nasce `disabled`
+   * (`pending || running`). Procurar *"Gerar novamente"* mediu a tela errada.
+   */
+  provarQueVive(r: Registro, status: ControleDeStatus): Promise<void>;
+}
+
+const LEITURAS: Leitura[] = [
+  {
+    nome: "o polling do useEffect",
+    ondeMora: "clinic-export-card.tsx — o `setInterval` do `useEffect`",
+    inicial: STATUS_PROCESSANDO,
+    /* Nunca chamada: ninguém clica nesta célula. O alvo existe porque a bancada
+       exige um, e `toastsDoGesto: 0` é o que registra que não houve gesto. */
+    alvo: "requestClinicExport",
+    desfecho: { tipo: "sucesso" },
+    emRepouso: /montando o pacote/i,
+    toastsDoGesto: 0,
+    async provocar() {
+      await avancar(CICLO_MS);
+    },
+    /* Aqui não há botão para clicar: o card em `PROCESSANDO` desabilita o único
+       que tem. O que prova vida é o `useEffect` AINDA rodando — a rede volta e a
+       tela anda sozinha. */
+    async provarQueVive(_r, status) {
+      status.responder = () => ({ ...STATUS_PRONTA });
+      await avancar(CICLO_MS);
+      expect(textoDaTela(), "o card ficou na tela, mas morto").toMatch(/pacote pronto/i);
+    },
+  },
+  {
+    nome: "a releitura DEPOIS do pedido aceito",
+    ondeMora: "clinic-export-card.tsx — última linha de `request()`",
+    inicial: STATUS_PRONTA,
+    alvo: "requestClinicExport",
+    desfecho: { tipo: "sucesso" },
+    emRepouso: /pacote pronto/i,
+    /* O `toast.success("Exportação iniciada…")`, e SÓ ele. */
+    toastsDoGesto: 1,
+    async provocar() {
+      fireEvent.click(screen.getByRole("button", { name: /gerar novamente/i }));
+      await avancar(60);
+    },
+    /* Cada célula prova vida pelo SEU botão: usar o do vizinho faria o vermelho
+       de um call-site aparecer no relatório do outro. */
+    async provarQueVive(r) {
+      const antes = r.chamadas.length;
+      fireEvent.click(screen.getByRole("button", { name: /gerar novamente/i }));
+      await avancar(60);
+      expect(r.chamadas.length, "o card ficou na tela, mas morto").toBeGreaterThan(antes);
+    },
+  },
+  {
+    nome: "a releitura no ramo de RECUSA do download",
+    ondeMora: "clinic-export-card.tsx — ramo `!result.ok` de `download()`",
+    inicial: STATUS_PRONTA,
+    alvo: "getClinicExportUrl",
+    desfecho: { tipo: "recusa", error: "Este pacote expirou. Peça uma nova exportação." },
+    emRepouso: /pacote pronto/i,
+    /* O `toast.error` com a frase da action, e SÓ ele. */
+    toastsDoGesto: 1,
+    async provocar() {
+      fireEvent.click(screen.getByRole("button", { name: /baixar/i }));
+      await avancar(60);
+    },
+    async provarQueVive(r) {
+      const antes = r.chamadas.length;
+      fireEvent.click(screen.getByRole("button", { name: /baixar/i }));
+      await avancar(60);
+      expect(r.chamadas.length, "o card ficou na tela, mas morto").toBeGreaterThan(antes);
+    },
+  },
+];
+
+/** Monta o card com o relógio falso já ligado e a leitura sob controle. */
+async function montarComStatus(l: Leitura, status: ControleDeStatus): Promise<Registro> {
+  cleanup();
+  vi.useFakeTimers();
+  const r = await bancada(l.alvo, l.desfecho, status);
+  await montarCardDoAcervo(l.inicial);
+  return r;
+}
+
+/** A leitura de status REJEITANDO — o defeito que esta fatia fecha. */
+function leituraQueCai(): ControleDeStatus {
+  return {
+    leituras: 0,
+    responder: () => {
+      /* ☠️ Vocabulário de dev DE PROPÓSITO: se a superfície jogar isto na tela, a
+         asserção de jargão reprova. */
+      throw new Error("TypeError: Failed to fetch — POST /status (server action)");
+    },
+  };
+}
+
+describe("a queda de getClinicExportStatus não derruba o card nem fala pelo médico", () => {
+  /**
+   * ☠️ O DOMÍNIO DESTE BLOCO, E O QUE ELE **NÃO** AFIRMA.
+   *
+   * São os TRÊS call-sites de `getClinicExportStatus` do `clinic-export-card`, e
+   * a tabela acima é minha, não do código. ⛔ Este bloco **não tem META de
+   * inventário**: ele não prova que os três são todos os que existem. Esse
+   * inventário é o quarto META, de outra fatia — anunciá-lo aqui seria o
+   * inventário parcial se dizendo completo, que o cabeçalho deste arquivo já
+   * chama de pior que inventário nenhum.
+   *
+   * 🔴 **A classe da frase, resolvida pela regra da casa.** `getClinicExportStatus`
+   * é leitura pura: repetir não cria pacote, não gasta o teto de 1/24h (esse é do
+   * `requestClinicExport`) e não toca artefato clínico. Pela regra — *a classe se
+   * decide pela CONSEQUÊNCIA DE REPETIR, não pelo verbo* — se ela precisasse de
+   * frase, a frase seria `FraseSemGesto`. **A medição diz que ela não precisa de
+   * frase nenhuma**, e é isso que os casos de contagem de toast travam.
+   */
+  it("ÂNCORA: o instrumento de sobrevivência SABE ver o card sair do documento", async () => {
+    /*
+     * ☠️ Sem esta âncora, *"o card continua no documento"* é a asserção que passa
+     * por vácuo mais barata deste arquivo: `document.body.contains` de um nó vivo
+     * dá `true` de graça, e nada provaria que o mapa é capaz de dizer o contrário.
+     * Aqui ele diz.
+     */
+    await bancada("requestClinicExport", { tipo: "sucesso" });
+    await montarCardDoAcervo(STATUS_PRONTA);
+    const controles = fotografar();
+    expect(controles.length).toBeGreaterThan(0);
+    expect(Object.values(lerTravas(controles))).not.toContain("SAIU DO DOCUMENTO");
+
+    cleanup();
+
+    /* TODO controle fotografado tem de virar "SAIU DO DOCUMENTO". Um só viraria
+       leitura sobre o objeto errado — a classe de erro dominante da casa. */
+    expect(new Set(Object.values(lerTravas(controles)))).toEqual(
+      new Set(["SAIU DO DOCUMENTO"]),
+    );
+  });
+
+  for (const l of LEITURAS) {
+    /* ═════════ AS ÂNCORAS: a leitura EXISTE e a tela a segue ═════════ */
+
+    /**
+     * 🔴 A METADE OPOSTA. Sem ela, um call-site que nunca fosse alcançado daria
+     * *"não escapou nada"* e *"nada apareceu na tela"* — verde perfeito sobre um
+     * instrumento que não mede coisa alguma.
+     */
+    it(`ÂNCORA: ${l.nome} — a leitura ACONTECE, e a tela segue o que o servidor disse`, async () => {
+      const status = controleDeStatus();
+      /* O servidor mudou de ideia: o pacote ficou pronto com OUTRO tamanho, e é
+         esse número novo que prova que a tela veio do servidor, e não do estado
+         de montagem. */
+      status.responder = () => ({ ...STATUS_PRONTA, total: 7, done: 7 });
+      const r = await montarComStatus(l, status);
+
+      await l.provocar();
+
+      expect(r.status.leituras, `${l.ondeMora} nunca perguntou o status`).toBeGreaterThan(0);
+      expect(textoDaTela()).toMatch(/7 pacientes/i);
+    });
+
+    /* ═════════ 🔴 A LEITURA CAINDO — O ACHADO DESTA FATIA ═════════ */
+
+    it(`🔴 ${l.nome} — a leitura REJEITANDO não escapa do componente`, async () => {
+      const vigia = vigiarEscapes();
+      try {
+        const r = await montarComStatus(l, leituraQueCai());
+        await l.provocar();
+        /* Uma volta a mais de relógio: o `process` avisa no fim do turno, e ler
+           cedo demais daria zero escapes sobre um escape que ainda vinha. */
+        await avancar(60);
+
+        /* ÂNCORA: sem leitura nenhuma, não haveria escape para medir. */
+        expect(r.status.leituras, `${l.ondeMora} nunca perguntou o status`).toBeGreaterThan(0);
+        expect(
+          vigia.rejeicoes.length,
+          `uma rejeição de ${l.ondeMora} escapou do componente`,
+        ).toBe(0);
+      } finally {
+        vigia.parar();
+      }
+    });
+
+    it(`🔴 ${l.nome} — a leitura REJEITANDO não derruba o card`, async () => {
+      const status = leituraQueCai();
+      const r = await montarComStatus(l, status);
+      const controles = fotografar();
+      expect(controles.length, "a fotografia não pode sair vazia").toBeGreaterThan(0);
+
+      await l.provocar();
+      await avancar(60);
+
+      /*
+       * ☠️ É AQUI que a rota inteira caía. A rejeição do call-site de dentro do
+       * `startTransition` não para no componente: o React trata como erro não
+       * capturado e desmonta a raiz — no navegador, a rota indo parar no
+       * `app/(app)/error.tsx`.
+       *
+       * ⛔ jsdom não decide o que é do navegador (regra permanente). O que se
+       * afirma aqui é o que ele representa com honestidade: que os controles
+       * continuam NO DOCUMENTO e que o card ainda responde a um clique. A queda
+       * da rota é a consequência disso lá fora, não o que este caso mede.
+       */
+      expect(Object.values(lerTravas(controles))).not.toContain("SAIU DO DOCUMENTO");
+
+      /* E a prova de que o card não é um cadáver com ARIA: ele ainda age. */
+      await l.provarQueVive(r, status);
+    });
+
+    it(`🔴 ${l.nome} — a leitura REJEITANDO não apaga o que o servidor já confirmou`, async () => {
+      const r = await montarComStatus(l, leituraQueCai());
+      await l.provocar();
+      await avancar(60);
+
+      /* O único valor com evidência é o ÚLTIMO QUE O SERVIDOR CONFIRMOU. Uma
+         leitura que não voltou não é notícia sobre o job: o job continua lá. */
+      expect(textoDaTela(), `${l.ondeMora} apagou o estado confirmado`).toMatch(l.emRepouso);
+
+      /* E o erro cru não vaza por canal nenhum. */
+      const tudo = `${r.toasts.map((t) => t.texto).join(" | ")} || ${textoDaTela()}`;
+      for (const jargao of JARGAO) expect(tudo).not.toContain(jargao);
+    });
+
+    /**
+     * 🔴 A TRAVA CONTRA O CONSERTO ERRADO — e ela NÃO reprova o código de hoje.
+     *
+     * ⚠️ Declarado sem rodeio, porque trava que se anuncia mais forte do que é
+     * vale menos que trava nenhuma: hoje estes três call-sites já produzem
+     * exatamente estes toasts, porque hoje eles não têm `catch` nenhum — o
+     * silêncio é o defeito, não a virtude. A mordida deste caso é sobre o
+     * **amanhã**: ele reprova o conserto que aplicasse `chamarAction` aqui, porque
+     * o helper **sempre** mostra toast. Nenhuma das três leituras nasceu de um
+     * gesto — o polling não teve clique, e as outras duas vêm DEPOIS do toast que
+     * já respondeu ao clique. Um toast a mais aqui é spam (o polling) ou
+     * contradição (*"exportação iniciada"* seguido de *"não recebemos a
+     * confirmação"*).
+     */
+    it(`🔴 ${l.nome} — a leitura REJEITANDO não inventa resposta para gesto que não houve`, async () => {
+      const r = await montarComStatus(l, leituraQueCai());
+      await l.provocar();
+      await avancar(60);
+
+      expect(
+        r.toasts.map((t) => t.texto),
+        `${l.ondeMora} falou com o médico por conta própria`,
+      ).toHaveLength(l.toastsDoGesto);
+      expect(r.navegacoes).toHaveLength(0);
+      expect(r.refreshes).toBe(0);
+    });
+  }
+
+  /* ═══════ O QUE SÓ VALE PARA O POLLING: ele é REPETIDO ═══════ */
+
+  /**
+   * 🔴 O NÚMERO QUE A DECISÃO DO POLLING DEVE.
+   *
+   * A pergunta que o desenho tem de responder: *quantos toasts o médico lê se a
+   * rede cair por um minuto?* Um minuto de ciclos de 5 s são **doze** leituras.
+   * Com `chamarAction` ali seriam **doze toasts** — e doze `captureException` por
+   * aba aberta, afogando o alarme das janelas que importam. Com o `catch` local
+   * silencioso são **zero**, e a tela segue dizendo a verdade que já tinha.
+   */
+  it("🔴 o polling — um minuto de rede caída são 12 ciclos, 0 toasts e 0 escapes", async () => {
+    const vigia = vigiarEscapes();
+    try {
+      const r = await montarComStatus(LEITURAS[0]!, leituraQueCai());
+
+      await avancar(CICLO_MS * 12);
+      await avancar(60);
+
+      /* ÂNCORA do relógio: polling que parasse na primeira queda mediria um ciclo
+         só, e o "0 toasts" seria verdade por não ter havido nada. */
+      expect(r.status.leituras, "o polling parou de perguntar").toBe(12);
+      expect(r.toasts, "o médico foi acordado por um ciclo de polling").toHaveLength(0);
+      expect(vigia.rejeicoes, "doze rejeições escaparam do polling").toHaveLength(0);
+      expect(textoDaTela()).toMatch(/montando o pacote/i);
+    } finally {
+      vigia.parar();
+    }
+  });
+
+  it("🔴 o polling — quando a rede volta, a tela alcança o servidor SOZINHA", async () => {
+    const vigia = vigiarEscapes();
+    try {
+      const status = leituraQueCai();
+      const r = await montarComStatus(LEITURAS[0]!, status);
+
+      await avancar(CICLO_MS * 3);
+      expect(r.status.leituras).toBe(3);
+      expect(textoDaTela()).toMatch(/montando o pacote/i);
+
+      /* A rede volta. Ninguém recarrega a página, ninguém clica em nada. */
+      status.responder = () => ({ ...STATUS_PRONTA });
+      await avancar(CICLO_MS);
+
+      expect(textoDaTela(), "o polling não se recuperou sozinho").toMatch(/pacote pronto/i);
+      expect(vigia.rejeicoes).toHaveLength(0);
+    } finally {
+      vigia.parar();
+    }
+  });
+
+  /**
+   * 🔴 A PROMESSA DO TOAST TEM DE CONTINUAR VERDADEIRA.
+   *
+   * ☠️ Este caso é a razão de o conserto da releitura do `request()` não poder ser
+   * um `catch` vazio. O médico acabou de ler **"Avisamos aqui quando ficar
+   * pronta."** Quem cumpre essa promessa é o polling — e o polling só liga quando
+   * o status diz `PENDENTE`/`PROCESSANDO`. Se a releitura cair e o card apenas
+   * engolir o erro, o status fica no antigo, o polling nunca liga, e a frase que
+   * o médico leu vira mentira até ele recarregar a página por conta própria. Um
+   * `catch` que salva a tela e quebra a promessa troca um defeito por outro mais
+   * silencioso — que é como esta família inteira nasceu.
+   */
+  it("🔴 a releitura do pedido aceito — 'avisamos aqui' continua verdade com a leitura caindo", async () => {
+    const vigia = vigiarEscapes();
+    try {
+      const status = leituraQueCai();
+      const r = await montarComStatus(LEITURAS[1]!, status);
+
+      fireEvent.click(screen.getByRole("button", { name: /gerar novamente/i }));
+      await avancar(60);
+
+      /* ÂNCORAS: o pedido foi aceito e o médico leu a promessa. Sem as duas, o
+         caso falaria da promessa de um toast que nunca saiu. */
+      expect(r.chamadas).toContain("requestClinicExport");
+      expect(r.toasts.map((t) => t.texto).join(" ")).toMatch(/avisamos aqui/i);
+
+      const leiturasAteAqui = r.status.leituras;
+      expect(leiturasAteAqui, "a releitura não aconteceu").toBeGreaterThan(0);
+
+      /* O servidor volta. A tela tem de alcançá-lo sem recarregar nem clicar. */
+      status.responder = () => ({ ...STATUS_PROCESSANDO });
+      await avancar(CICLO_MS);
+
+      expect(
+        r.status.leituras,
+        "a tela desistiu de perguntar, e a promessa do toast virou mentira",
+      ).toBeGreaterThan(leiturasAteAqui);
+      expect(textoDaTela()).toMatch(/montando o pacote/i);
+      expect(vigia.rejeicoes).toHaveLength(0);
+    } finally {
+      vigia.parar();
+    }
+  });
 });
