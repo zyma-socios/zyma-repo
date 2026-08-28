@@ -85,8 +85,22 @@ export function ClinicExportCard({ initial }: { initial: ClinicExportStatus | nu
    * `digest`, e rejeitar por ele reabriria o defeito inteiro. O custo real é
    * limitado: sessão morta engolida aqui é recuperada pelo clique seguinte, que
    * passa pelo helper e relança. É a mesma forma dos três consertos-modelo
-   * (`documents-list`, `documents-panel`), e o lugar de unificar isso é o
-   * inventário da próxima fatia.
+   * (`documents-list`, `documents-panel`).
+   *
+   * ✅ **DECIDIDO EM 28/08/2026, NA FATIA DO INVENTÁRIO — NÃO UNIFICAR.** Esta
+   * linha antes mandava unificar "na próxima fatia"; a próxima fatia veio,
+   * mediu, e recusou. Os três caminhos que chegam aqui foram medidos: o do
+   * `setInterval` e o do `onClick` **não navegam** — relançar ali produz um
+   * `unhandledrejection` inerte, que é o próprio sintoma que a B446 combate,
+   * acrescentado de graça. Só o de dentro do `startTransition` alcançaria
+   * fronteira, e ele roda **depois** de o `chamarAction` já ter relançado.
+   * Do outro lado: `ehSinalDoFramework` é predicado de SEGURANÇA e a bancada o
+   * exercita apenas ATRAVÉS do `chamarAction` — exportá-lo criaria superfície
+   * pública sem cobertura isolada, por um ganho confinado a uma janela de
+   * milissegundos em 1 de 3 caminhos.
+   * ⚠️ **Condição de virada**: no dia em que existir um segundo consumidor cujo
+   * relance alcance fronteira de verdade, exportar — mas **primeiro** escrever
+   * os casos do predicado isolado na bancada, depois exportar.
    *
    * ⛔ Segundo furo: a releitura **não desiste**. Servidor fora do ar deixa a aba
    * perguntando a cada 5 s para sempre. É o preço de se curar sozinha quando a
