@@ -325,6 +325,115 @@ const PENDENTES: Record<string, string> = {
 
 const NA_FILA = new Set(Object.keys(PENDENTES));
 
+/* ═════════════ A FILA PUBLICADA — A CÓPIA QUE NÃO PODE DIVERGIR ═════════════ */
+
+/**
+ * ☠️ O `docs/BUGS.md` publica a fila acima em prosa, agrupada por fatia, porque
+ * quem varre o log de bugs não abre um arquivo de teste. Isso cria **duas
+ * listas do mesmo conteúdo**, e a regra da casa é *"ponteiro, nunca cópia"*.
+ *
+ * ⚠️ A regra não é teórica: a **B278(b)** sumiu por 12 dias entre o `BUGS.md` e
+ * o `PENDENCIAS-GO-LIVE-ADMIN.md`, dois documentos que se delegavam um ao outro
+ * e por isso não continham o item nenhum dos dois.
+ *
+ * A saída aqui não foi recusar a cópia — o dono a pediu, e a fila fora do log é
+ * fila que ninguém lê. A saída é **fazer a divergência ficar VERMELHA**: o
+ * `PENDENTES` acima é o canônico, esta leitura é a vista publicada, e o caso
+ * `🔴 a fila publicada no docs/BUGS.md é exatamente o PENDENTES` reprova nas
+ * DUAS direções. Editar uma sem a outra quebra no mesmo commit.
+ *
+ * ⚠️ **O caminho foi MEDIDO, não deduzido** (`node -e` com `existsSync`, do
+ * `apps/web`): `../../docs/BUGS.md` existe, `../docs/BUGS.md` e
+ * `../../../docs/BUGS.md` não.
+ *
+ * ⚠️ **O `BUGS.md` é CRLF** (medido: 2578 CRLF, 0 LF solto) e este arquivo é
+ * LF. Por isso o corte de linha é `/\r?\n/` — um `split("\n")` deixaria `\r` no
+ * fim de cada linha, `$` deixaria de casar e a extração viria VAZIA. Vazia ela
+ * não aprova nada: a âncora anti-vácuo abaixo reprova antes da equação.
+ */
+const BUGS_MD = resolve(RAIZ, "../../docs/BUGS.md");
+
+/** O título da seção. Estável de propósito: sem número que envelheça. */
+const MARCADOR_DA_FILA = "## B446 — a fila das superfícies pendentes, por fatia";
+
+/** `### fatia 4 — encontro · 10 superfícies` → rótulo + contagem declarada. */
+const CABECALHO_DE_FATIA = /^### (fatia \d+ — [^·]+?) · (\d+) superfícies?$/;
+
+/** `` - `components/…/x.tsx` `` — item da fila, no começo da linha. */
+const ITEM_DA_FILA = /^- `([^`]+)`$/;
+
+/** `**45 superfícies** em **6 fatias**.` — o total publicado no alto da seção. */
+const TOTAL_PUBLICADO = /\*\*(\d+) superfícies\*\* em \*\*(\d+) fatias\*\*/;
+
+interface FilaPublicada {
+  /** `arquivo → fatia`, como o log afirma. */
+  fila: Record<string, string>;
+  /** Por fatia: o que o cabeçalho DECLARA e o que a lista realmente tem. */
+  contagens: { fatia: string; declarado: number; real: number }[];
+  /** Caminho repetido em mais de um item — a cópia se contradizendo sozinha. */
+  duplicados: string[];
+  /** O par do `TOTAL_PUBLICADO`, ou `null` se a linha sumiu. */
+  total: { superficies: number; fatias: number } | null;
+  achouSecao: boolean;
+}
+
+/**
+ * ⛔ NÃO LANÇA. Arquivo ausente, seção renomeada ou formato mudado devolvem
+ * resultado VAZIO — que a âncora transforma em vermelho de **asserção**. Um
+ * `readFileSync` cru aqui daria vermelho de **explosão**, que é outra coisa:
+ * some a mensagem que diz o que fazer, e o diagnóstico vira arqueologia.
+ */
+function lerFilaPublicada(): FilaPublicada {
+  const vazio: FilaPublicada = {
+    fila: {},
+    contagens: [],
+    duplicados: [],
+    total: null,
+    achouSecao: false,
+  };
+  if (!existsSync(BUGS_MD)) return vazio;
+
+  const texto = readFileSync(BUGS_MD, "utf8");
+  const inicio = texto.indexOf(MARCADOR_DA_FILA);
+  if (inicio < 0) return vazio;
+
+  const fila: Record<string, string> = {};
+  const contagens: FilaPublicada["contagens"] = [];
+  const duplicados: string[] = [];
+  let fatiaAtual: string | null = null;
+
+  /* `.slice(1)` pula a própria linha do marcador. */
+  for (const linha of texto.slice(inicio).split(/\r?\n/).slice(1)) {
+    /* Outro `##` encerra a seção — `###` não casa, o espaço é exigido. */
+    if (/^## /.test(linha)) break;
+
+    const cabecalho = CABECALHO_DE_FATIA.exec(linha);
+    if (cabecalho) {
+      fatiaAtual = cabecalho[1]!.trim();
+      contagens.push({ fatia: fatiaAtual, declarado: Number(cabecalho[2]), real: 0 });
+      continue;
+    }
+
+    const item = ITEM_DA_FILA.exec(linha);
+    if (!item || !fatiaAtual) continue;
+    const arquivo = item[1]!;
+    if (arquivo in fila) duplicados.push(arquivo);
+    fila[arquivo] = fatiaAtual;
+    contagens[contagens.length - 1]!.real += 1;
+  }
+
+  const t = TOTAL_PUBLICADO.exec(texto.slice(inicio));
+  return {
+    fila,
+    contagens,
+    duplicados,
+    total: t ? { superficies: Number(t[1]), fatias: Number(t[2]) } : null,
+    achouSecao: true,
+  };
+}
+
+const PUBLICADA = lerFilaPublicada();
+
 /* ═══════════════════════════════ OS CASOS ═══════════════════════════════ */
 
 describe("toda superfície de action tem dono", () => {
@@ -461,5 +570,104 @@ describe("toda superfície de action tem dono", () => {
 
     /* A equação literal, depois dos dois diagnósticos que a explicam. */
     expect([...VARREDURA].sort()).toEqual([...uniao].sort());
+  });
+
+  /* ═══════════ A CÓPIA PUBLICADA NO LOG DE BUGS ═══════════ */
+
+  /**
+   * ☠️ A ÂNCORA ANTI-VÁCUO DA CÓPIA — E ELA VEM ANTES DA COMPARAÇÃO.
+   *
+   * A comparação abaixo é entre dois conjuntos. Se a extração parar de casar —
+   * seção renomeada, `###` virando `####`, o `·` trocado por `-`, o `\r` do CRLF
+   * entrando no caminho — o lado publicado vem VAZIO. Vazio, `soNaTrava` acusa
+   * as 45 e o caso fica vermelho de qualquer jeito; mas a mensagem falaria de
+   * *"45 entradas fora do log"* quando o defeito é *"o extrator ficou cego"*.
+   *
+   * ⚠️ Este é o modo de morrer que quase pegou a âncora de montagem deste mesmo
+   * arquivo: um `import()` que quebrava linha fazia o `includes` dizer *"não
+   * monta"* sobre um arquivo montado. Regex que deixa de casar não avisa — quem
+   * avisa é o piso.
+   */
+  it("ÂNCORA: a fila publicada no BUGS.md foi ENXERGADA — seção, fatias e itens", () => {
+    expect(existsSync(BUGS_MD), `docs/BUGS.md não está em ${BUGS_MD}`).toBe(true);
+    expect(
+      PUBLICADA.achouSecao,
+      `seção "${MARCADOR_DA_FILA}" não existe no docs/BUGS.md — renomearam o título ou apagaram a fila`,
+    ).toBe(true);
+    expect(
+      PUBLICADA.contagens.length,
+      "nenhum cabeçalho `### fatia N — rótulo · N superfícies` casou: o extrator ficou cego",
+    ).toBeGreaterThan(0);
+    expect(
+      Object.keys(PUBLICADA.fila).length,
+      "a fila publicada saiu vazia — conjunto vazio compara verde contra qualquer coisa",
+    ).toBeGreaterThan(0);
+    expect(PUBLICADA.duplicados, "caminho publicado duas vezes na fila do BUGS.md").toEqual([]);
+  });
+
+  /**
+   * ☠️ A PROPRIEDADE DA CÓPIA, NAS DUAS DIREÇÕES.
+   *
+   * O `PENDENTES` é o canônico; o `docs/BUGS.md` é a vista humana. Duas listas
+   * do mesmo conteúdo divergem na primeira vez que alguém edita só uma — foi
+   * assim que a **B278(b)** passou 12 dias sem existir em documento nenhum.
+   *
+   *   • `soNaTrava` — devida no `PENDENTES` e ausente do log. O log mente por
+   *     omissão: quem varre o `BUGS.md` conclui que a dívida é menor do que é.
+   *   • `soNoLog`   — publicada no log e ausente do `PENDENTES`. A dívida foi
+   *     paga (ou renomeada) e o log continua cobrando trabalho que não existe.
+   *   • `fatiaTrocada` — nos dois, com roteamento diferente. Mesmo conjunto,
+   *     promessas diferentes; sem esta terceira lista a comparação de conjuntos
+   *     aprovaria as 45 no lugar errado.
+   */
+  it("🔴 a fila publicada no docs/BUGS.md é exatamente o PENDENTES", () => {
+    const publicadas = new Set(Object.keys(PUBLICADA.fila));
+
+    const soNaTrava = [...NA_FILA].filter((a) => !publicadas.has(a)).sort();
+    expect(
+      soNaTrava,
+      "pendente no PENDENTES e AUSENTE da fila do docs/BUGS.md: o log esconde dívida que existe",
+    ).toEqual([]);
+
+    const soNoLog = [...publicadas].filter((a) => !NA_FILA.has(a)).sort();
+    expect(
+      soNoLog,
+      "entrada na fila do docs/BUGS.md e AUSENTE do PENDENTES: o log cobra dívida que não existe",
+    ).toEqual([]);
+
+    const fatiaTrocada = [...NA_FILA]
+      .filter((a) => publicadas.has(a) && PUBLICADA.fila[a] !== PENDENTES[a])
+      .map((a) => `${a}: trava diz "${PENDENTES[a]}", log diz "${PUBLICADA.fila[a]}"`)
+      .sort();
+    expect(fatiaTrocada, "mesma superfície roteada para fatias diferentes nos dois lugares").toEqual(
+      [],
+    );
+
+    /* A igualdade literal, depois dos três diagnósticos que a explicam. */
+    expect(PUBLICADA.fila).toEqual(PENDENTES);
+  });
+
+  /**
+   * ⚠️ OS NÚMEROS ESCRITOS NA SEÇÃO TAMBÉM SÃO AFIRMAÇÕES.
+   *
+   * *"10 superfícies"* num cabeçalho que lista 9 é a mesma classe de mentira que
+   * a fila divergente, na versão barata: ninguém confere um número à mão. Como
+   * a seção os publica, a trava os prova — senão eram melhor não existirem.
+   */
+  it("🔴 os números publicados na seção batem com o que ela lista", () => {
+    const tortas = PUBLICADA.contagens
+      .filter((c) => c.declarado !== c.real)
+      .map((c) => `${c.fatia}: declara ${c.declarado}, lista ${c.real}`);
+    expect(tortas, "cabeçalho de fatia com contagem que não bate com a lista abaixo dele").toEqual(
+      [],
+    );
+
+    expect(PUBLICADA.total, "a linha `**N superfícies** em **N fatias**` sumiu da seção").not.toBeNull();
+    expect(PUBLICADA.total!.superficies, "o total publicado não é o tamanho da fila").toBe(
+      NA_FILA.size,
+    );
+    expect(PUBLICADA.total!.fatias, "o número de fatias publicado não é o de cabeçalhos").toBe(
+      PUBLICADA.contagens.length,
+    );
   });
 });

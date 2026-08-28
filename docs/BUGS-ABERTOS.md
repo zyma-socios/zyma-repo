@@ -1,6 +1,6 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-374 linhas no total · **43 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 329 fechadas.
+375 linhas no total · **44 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 329 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
@@ -21,10 +21,11 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B407 | 2026-08-22 | 🧪 | testes · a suíte do `apps/web` com `RUN_DB_TESTS=1` reprova um caso **diferente a cada rodada** | Nenhuma SPEC — é do harness | **ABERTO** — achado pelo gate `testar-sistema:features` de 22/08/2026 |
 | B403 | 2026-08-22 | 🐛 | assistente · franquia debitada e **nada entregue**, sem estorno | SPEC-ASSISTENTE-IA sprint 4 (4.2) | **NÃO SERÁ CORRIGIDO — decisão do dono em 22/08/2026 (D135).** A chamada ao provedor **foi paga pela Zyma** de qualquer jeito: o gasto acontece na chamada, não na entrega, e estornar transferiria para a Zyma o custo de uma instabilidade que ela já pagou. ⛔ **E ainda assim a ordem NÃO se inverte** — debitar depois da entrega abriria a porta a consumir o provedor de graça derrubando a conexão, e aí o prejuízo é ilimitado em vez de uma mensagem. ⚠️ Fica registrado como decisão, não como esquecimento: **se o volume de falha do provedor subir, a conta muda e isto merece ser reaberto.** Achado pelo gate `testar-sistema:falhas` de 22/08/2026, detalhe em `docs/gates/assistente-ia-4-testar-sistema-falhas.md` |
 
-## 🔵 (32)
+## 🔵 (33)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B449 | 2026-08-28 | 🧪 | `apps/web/test/verificacao-rota-publica.test.tsx:126` (o dublê de `notFound`) · asserções `:277` e `:286` | SPEC-ICP-CERTILLION sprint 3 (AC-3.3.4) — achado colateral da **B446 fatia 0**, ao LER os digests do `next` instalado para escrever `lib/chamar-action.ts` | **aberto** — dono: `frontend-developer` (ou quem tocar em `verificacao-rota-publica.test.tsx` primeiro) |
 | B448 | 2026-08-28 | 🧪 | processo de fechamento de sprint (`fechar-sprint`) | SPEC-ICP-CERTILLION — metade de PROCESSO da **B423**, que ficou sem ID próprio | **aberto** — dono: dono do pacote `dev-pack` (é processo, não código do produto) |
 | B431 | 2026-08-26 | 🔒 | `/verificar/[protocolo]` | SPEC-ICP-CERTILLION sprint 3 (achado S2 do gate `verificar-seguranca:full`) | **aberto** |
 | B429 | 2026-08-26 | 🐛 | `(public)/error.tsx` | SPEC-ICP-CERTILLION sprint 3 (achado A3 do gate `acessibilidade`, reproduzido nas 2 rodadas) | **aberto** — dono: `frontend-developer` |
