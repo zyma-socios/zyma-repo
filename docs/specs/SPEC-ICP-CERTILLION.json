@@ -137,7 +137,7 @@
       "risco_pratico": "Baixo. O VIDaaS comercial embute até 30 mil assinaturas/mês no preço do certificado — 170× o uso de um médico. O que NÃO está confirmado é a franquia do certificado GRATUITO do CFM, que é o que a maioria vai usar.",
       "ressalva": "✅ RESOLVIDA em 25/08/2026: o DONO confirmou que a franquia é do médico, e a copy da feature 2.3 foi escrita sob essa premissa. ⚠️ PRECISÃO QUE IMPORTA PARA QUEM LER DEPOIS: quem confirmou foi o dono, NÃO uma resposta por escrito do Rodrigo Sodré (e-Sec) — a pergunta ao fornecedor em `perguntas_ao_fornecedor` segue aberta. O texto original desta ressalva era: 'Isto se apoia em documentação TÉCNICA, não em cláusula de contrato. A proposta diz que o valor do PSC será repassado na fatura ou negociado direto com o provedor, o que abre margem para o arranjo oposto. Confirmar por escrito com o Rodrigo antes de publicar a copy.' ⛔ Se a resposta escrita do fornecedor CONTRARIAR o dono, esta decisão é reescrita e a copy da 2.3 muda inteira (é 1 constante em packages/contracts/src/signature.ts + a de erro).",
       "dono": "Zyma (20/08/2026)",
-      "confirmacao": "✅ CONFIRMADA pelo DONO em 25/08/2026: a franquia é do médico, e a copy da feature 2.3 foi escrita sob essa premissa. ⚠️ PRECISÃO QUE IMPORTA: quem confirmou foi o dono, NÃO uma resposta por escrito do Rodrigo Sodré (e-Sec) — a pergunta ao fornecedor em `perguntas_ao_fornecedor` SEGUE ABERTA. Se a resposta escrita contrariar, esta decisão é reescrita e a copy muda (são 2 constantes em packages/contracts/src/signature.ts)."
+      "confirmacao": "✅ CONFIRMADA pelo DONO em 25/08/2026: a franquia é do médico, e a copy da feature 2.3 foi escrita sob essa premissa. ⚠️ PRECISÃO QUE IMPORTA: quem confirmou foi o dono, NÃO uma resposta por escrito do Rodrigo Sodré (e-Sec) — a pergunta ao fornecedor em `perguntas_ao_fornecedor` SEGUE ABERTA. Se a resposta escrita contrariar, esta decisão é reescrita e a copy muda (são 2 constantes em packages/contracts/src/signature.ts). ⬆️ **ATUALIZADO em 28/08/2026 (D77): a procedência subiu.** O dono relatou que a fala é do próprio fornecedor, dita em REUNIÃO — não era leitura dele da documentação. Continua NÃO sendo resposta por escrito, e o e-mail que a pede está redigido. ⛔ Não promova isto a 'confirmado por escrito' sem o e-mail de volta."
     },
     {
       "id": "D59",
@@ -303,6 +303,18 @@
       "o_que_esta_decisao_NAO_decide": "⛔ Não decide o que o lote faz com uma RECUSA de documento específico (711/712/713) — aquilo continua sendo o aborto por código já especificado na 4.3, e um documento recusado pelo provedor não invalida a sessão. Também não escreve código nenhum: a 4.3 não está implementada, e esta decisão existe para que quem a implementar não tenha de deduzir o comportamento da rejeição a partir de uma regra que não a cobre.",
       "gatilho_de_reabertura": "⚠️ Decisão do AGENTE, tomada com a 4.3 ainda no papel — não foi levada ao dono, e nada foi construído sobre ela. Se a 4.3 ganhar retomada automática com IDEMPOTÊNCIA de verdade (a Certillion aceitar chave de idempotência por assinatura, ou o nosso lado passar a registrar a tentativa ANTES de chamar o provedor), a premissa 'repetir pode cobrar duas vezes' cai e esta decisão deve ser revista — não herdada.",
       "dono": "frontend-developer (B446, fatia 1) — reversível pelo dono antes de a 4.3 ser construída"
+    },
+    {
+      "id": "D77",
+      "quando": "2026-08-28",
+      "quem": "o dono, relatando o que o fornecedor disse em REUNIÃO",
+      "titulo": "Duas das perguntas ao fornecedor têm resposta — de reunião, não por escrito",
+      "decisao": "Registrar as duas respostas que o dono trouxe da reunião com a e-Sec/Certillion, para que a próxima sessão não as reperguntem: (1) a credencial de integração PODE ser usada em produção mediante fornecimento de CNPJ, e a Zyma vai fornecer o dela; (2) a franquia do PSC é paga pelo MÉDICO, na conta dele — não pela Zyma com repasse em fatura.",
+      "☠️_a_precisao_que_importa": "⚠️ **NENHUMA DAS DUAS ESTÁ POR ESCRITO.** As duas vieram de fala em reunião, relatada pelo dono. Isso é fonte MAIS FORTE que a suposição anterior (a D58 registrava a franquia como 'o dono confirmou', sem origem no fornecedor) e MAIS FRACA que um e-mail. ⛔ Não escrever, em lugar nenhum, que o fornecedor confirmou POR ESCRITO — é a classe do B432: a frase existiria e não seria verdadeira. O que muda com este registro é o estado de 'ninguém sabe' para 'sabemos, falta o papel'.",
+      "por_que_o_papel_ainda_importa": "A (2) vai para a TELA que o médico lê antes de conectar o certificado — é informação de cobrança publicada a terceiro. E a (1) governa se a operação inteira pode rodar sobre esta credencial: a D57 avisa que, sem contrato, o teto de 200 assinaturas/mês vira o teto do sistema, cerca de um médico. Publicar cobrança sobre fala de reunião é risco que o dono assume sabendo, não por esquecimento.",
+      "o_que_muda_nas_perguntas_ao_fornecedor": "As perguntas 7 e 8 da lista deixam de ser 'em aberto' e passam a ser 'respondidas em reunião, aguardando confirmação por e-mail'. As outras nove seguem abertas.",
+      "acao_pendente": "O e-mail à e-Sec pede as duas confirmações por escrito, junto do que a Zyma precisa entregar para o CNPJ e de um pedido novo: um certificado de teste, que destravaria a metade TÉCNICA do bloqueio A6 sem depender de achar um médico. ⚠️ Metade: se o certificado for de homologação, o PDF pode não validar no `validar.iti.gov.br` como ICP-Brasil real — a pergunta está no e-mail.",
+      "relacionadas": "D57 (a credencial), D58 (a franquia), D60 (o certificado é do médico)"
     }
   ],
   "stack": [
@@ -2223,8 +2235,8 @@
     "Abrir uma signature_session conta como 'login com certificado' (100% do valor da assinatura)?",
     "A chamada find-psc-accounts é cobrada?",
     "Assinatura que falha é cobrada? Especificamente 301 TIMEOUT, 400 USER_CANCELED e 223 — é a premissa da regra de abortar lote da feature 4.3",
-    "🔴 POR ESCRITO: o aval para usar a credencial de integração em produção (a proposta assinada diz que não cobre)",
-    "🔴 POR ESCRITO: quem paga a franquia do PSC — o médico, na conta dele, ou nós, repassado na fatura? A doc técnica diz que é do médico; a proposta comercial abre as duas portas. Bloqueia a copy da feature 2.3",
+    "🔴 POR ESCRITO: o aval para usar a credencial de integração em produção (a proposta assinada diz que não cobre) ⬆️ RESPONDIDA EM REUNIÃO (D77, 28/08/2026): pode em produção MEDIANTE CNPJ, e a Zyma vai fornecer o dela. ⚠️ Falta a confirmação por escrito e a orientação do que entregar.",
+    "🔴 POR ESCRITO: quem paga a franquia do PSC — o médico, na conta dele, ou nós, repassado na fatura? A doc técnica diz que é do médico; a proposta comercial abre as duas portas. Bloqueia a copy da feature 2.3 ⬆️ RESPONDIDA EM REUNIÃO (D77, 28/08/2026): a franquia é do MÉDICO, na conta dele. ⚠️ Falta a confirmação por escrito — e esta frase vai para a tela que o médico lê.",
     "Vocês têm modelo/especificação do documento médico no padrão que a farmácia aceita?",
     "Existe página de status? Como avisam quando um PSC cai?",
     "Qual o prazo de vigência do contrato?"
