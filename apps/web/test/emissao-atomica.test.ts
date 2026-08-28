@@ -43,12 +43,48 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * ÍNDICE**. Passo novo = índice novo = caso novo, sem ninguém editar lista
  * nenhuma.
  *
- * ⚠️ **O furo, declarado** (o `AGENTS.md` exige de toda trava por varredura):
- * a varredura alcança as bordas que esta bancada dubla — `@repo/db`,
- * `@/lib/scribe-services`, `next/cache`. Um passo novo que chame um módulo
- * ainda não dublado aqui não ganha índice; quem acrescentar um precisa dublá-lo
- * junto. O canal de observabilidade fica FORA da varredura de propósito: ele é
- * por onde a falha é reportada, não um passo do fluxo.
+ * ⚠️ **O FURO, DECLARADO** (o `AGENTS.md` exige de toda trava por varredura) — e
+ * ele foi RESCRITO: a versão anterior declarava o furo ERRADO, e furo declarado
+ * errado é pior que furo não declarado, porque quem lê para de procurar. Achado
+ * do gate `testar-sistema:discriminacao` (4ª rodada).
+ *
+ * O texto antigo avisava que *"um passo novo que chame um módulo ainda não
+ * dublado não ganha índice"*. Mas os três módulos que o fluxo usa **estão**
+ * dublados — `@repo/db`, `@/lib/scribe-services`, `next/cache` — e passo novo
+ * dentro deles ganha índice sozinho, que é justamente o desenho. O aviso
+ * apontava para uma hipótese enquanto o furo vivo era outro.
+ *
+ * ☠️ **O furo real é MODO DE FALHA DE BORDA DUBLADA.** A varredura sabota
+ * CHAMADAS; a **fronteira da transação não é uma chamada**. O `withTenant` desta
+ * bancada faz `const saida = await fn(tx); linhas.push(...pendentes);` — e daí
+ * em diante não consulta `opts.falhar` nem lança. Consequência: não existe
+ * entrada de `Falhador` que produza **linhas COMITADAS e `withTenant`
+ * rejeitando**. O estado *"o COMMIT saiu e a resposta não voltou"* — queda de
+ * conexão no ack, timeout do pooler, `$transaction` estourando depois de o
+ * servidor ter comitado — é **irrepresentável aqui**, então a varredura não é
+ * silenciosa sobre ele por descuido: ela não tem como falar dele.
+ *
+ * Medido, com a bancada instrumentada para nomear cada ponto:
+ *
+ *     índice 0: db.consultationSession.findUnique
+ *     índice 1: db.patient.findUnique
+ *     índice 2: storage.putObject
+ *     índice 3: db.document.create
+ *     índice 4: db.auditLog.create
+ *     ← o `withTenant` RESOLVE aqui. SEM ÍNDICE. É o furo.
+ *     índice 5: storage.getDownloadUrl
+ *     índice 6: cache.revalidatePath
+ *
+ * ⛔ **E isto NÃO autoriza consertar a janela do COMMIT.** Fechá-la muda o
+ * contrato da emissão (o que a action promete quando o banco confirma pela
+ * metade) e é decisão do dono, não de quem escreve a trava. O que este parágrafo
+ * faz é dizer, para quem ler o verde desta varredura, exatamente sobre o que ele
+ * NÃO é verde.
+ *
+ * ⚠️ Continua valendo, em segundo plano: passo novo que chame um módulo que esta
+ * bancada não dubla também não ganha índice, e quem acrescentar um precisa
+ * dublá-lo junto. O canal de observabilidade fica FORA da varredura de
+ * propósito: ele é por onde a falha é reportada, não um passo do fluxo.
  *
  * ⚠️ **Sem tag `@spec:`**: a SPEC não tem acceptance criterion para a janela
  * pós-commit — o próprio gate registra isso ("a SPEC não tem caso alternativo
@@ -272,9 +308,15 @@ async function bancada(
         })) as Resposta;
       } catch (e) {
         /*
-         * A action pode REJEITAR (a checagem do encontro roda fora do `try`).
-         * Para o médico isso é a tela de erro do Next — outra frase de falha,
-         * e a invariante abaixo vale igual.
+         * ⚠️ A action NÃO REJEITA MAIS — a checagem do encontro rodava fora do
+         * `try` e foi para dentro dele. A propriedade tem trava própria em
+         * `documentos-acao-sempre-responde.test.ts`, que a afirma sobre TODA
+         * action do módulo e sobre toda borda.
+         *
+         * Este `catch` fica como GUARDA da bancada: se alguém reabrir a janela,
+         * este arquivo reprova pela invariante abaixo (o médico lendo frase de
+         * falha) em vez de estourar uma rejeição não tratada e mandar o próximo
+         * a depurar caçar o dublê.
          */
         return { ok: false, error: `exceção não tratada: ${String(e)}` };
       }

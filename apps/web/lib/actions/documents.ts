@@ -67,44 +67,6 @@ export async function issueDocument(
   const { patientId, entryId, kind, body } = parsed.data;
 
   /*
-   * Gate por TIPO DE ENCONTRO (Épico 29).
-   *
-   * A tela já só oferece o que o tipo permite — mas esconder botão não é
-   * controle de acesso, e foi exatamente esse o padrão dos dois achados
-   * críticos do Épico 14. Sem esta checagem, um POST montado na mão emitiria
-   * receita a partir de um exame.
-   *
-   * Junto vai a trava de AUTORIA: quem emite documento a partir de um encontro
-   * tem que ser quem o conduziu. `signature.ts` já exigia isso para assinar; a
-   * emissão ficava de fora.
-   */
-  if (parsed.data.sessionId) {
-    const session = await withTenant(ctx.tenantId, (tx) =>
-      tx.consultationSession.findUnique({
-        where: { id: parsed.data.sessionId },
-        select: { type: true, professionalId: true, patientId: true },
-      }),
-    );
-    if (!session) return { ok: false, error: "Encontro não encontrado." };
-    if (session.professionalId !== ctx.userId) {
-      return {
-        ok: false,
-        error: "Somente quem conduziu o encontro pode emitir este documento.",
-      };
-    }
-    if (session.patientId !== patientId) {
-      // O paciente vem do cliente; o do encontro é a fonte de verdade.
-      return { ok: false, error: "Paciente não confere com o encontro." };
-    }
-    if (!canIssueDocument(session.type, kind)) {
-      return {
-        ok: false,
-        error: `Encontro do tipo ${ENCOUNTER_TYPE_LABEL[session.type]} não emite ${DOCUMENT_KIND_LABEL[kind].toLowerCase()}.`,
-      };
-    }
-  }
-
-  /*
    * Os campos de diagnóstico deste fluxo. Ids opacos da allowlist do
    * `scrubContext`; o protocolo (a chave da rota pública anônima, D70/B430) não
    * entra aqui de propósito. Fica FORA do `try` porque as duas metades — antes
@@ -116,7 +78,71 @@ export async function issueDocument(
   let storage: ReturnType<typeof buildStorage>;
   let key: string;
 
+  /*
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ O `try` COMEÇA AQUI, E NÃO NO PDF — o gate do encontro ficava FORA dele.
+   *
+   * O achado 🔴 é o IRMÃO do que fechou `getDocumentUrl` logo abaixo, medido no
+   * mesmo arquivo: a checagem do encontro rodava antes do `try`, então banco
+   * fora do ar ali fazia `issueDocument` **rejeitar** em vez de devolver
+   * `{ ok: false }` — e o `onClick={generate}` do painel descarta a promessa.
+   * Medido: **0** toasts e o botão "Gerar PDF" preso em `aria-busy="true"` para
+   * sempre. É o defeito que o `747014e` veio consertar, vivo pela porta de cima.
+   *
+   * ⚠️ A propriedade não é "o gate está dentro do `try`" — é **nenhum passo
+   * anterior ao commit pode rejeitar**. Passo novo acrescentado ANTES do commit
+   * entra aqui dentro; a varredura de
+   * `apps/web/test/documentos-acao-sempre-responde.test.ts` descobre os pontos
+   * de falha rodando o caminho feliz e sabota cada um pelo ÍNDICE, então um
+   * passo solto lá fora nasce vermelho sem ninguém lembrar de nada.
+   *
+   * ⚠️ **`requireAppContext` fica FORA de propósito** (acima): ele redireciona
+   * quem não tem sessão, e `redirect()` do Next sinaliza POR EXCEÇÃO. Engoli-la
+   * trocaria a ida para o login por um toast numa tela morta.
+   */
   try {
+    /*
+     * Gate por TIPO DE ENCONTRO (Épico 29).
+     *
+     * A tela já só oferece o que o tipo permite — mas esconder botão não é
+     * controle de acesso, e foi exatamente esse o padrão dos dois achados
+     * críticos do Épico 14. Sem esta checagem, um POST montado na mão emitiria
+     * receita a partir de um exame.
+     *
+     * Junto vai a trava de AUTORIA: quem emite documento a partir de um
+     * encontro tem que ser quem o conduziu. `signature.ts` já exigia isso para
+     * assinar; a emissão ficava de fora.
+     *
+     * ⚠️ As recusas daqui continuam sendo `return`, não `throw`: elas são
+     * decisões do produto com frase própria para o médico, e passar pelo
+     * `catch` as trocaria pela genérica.
+     */
+    if (parsed.data.sessionId) {
+      const session = await withTenant(ctx.tenantId, (tx) =>
+        tx.consultationSession.findUnique({
+          where: { id: parsed.data.sessionId },
+          select: { type: true, professionalId: true, patientId: true },
+        }),
+      );
+      if (!session) return { ok: false, error: "Encontro não encontrado." };
+      if (session.professionalId !== ctx.userId) {
+        return {
+          ok: false,
+          error: "Somente quem conduziu o encontro pode emitir este documento.",
+        };
+      }
+      if (session.patientId !== patientId) {
+        // O paciente vem do cliente; o do encontro é a fonte de verdade.
+        return { ok: false, error: "Paciente não confere com o encontro." };
+      }
+      if (!canIssueDocument(session.type, kind)) {
+        return {
+          ok: false,
+          error: `Encontro do tipo ${ENCOUNTER_TYPE_LABEL[session.type]} não emite ${DOCUMENT_KIND_LABEL[kind].toLowerCase()}.`,
+        };
+      }
+    }
+
     const [patient, doctor] = await Promise.all([
       withTenant(ctx.tenantId, (tx) =>
         tx.patient.findUnique({ where: { id: patientId }, select: { name: true } }),
@@ -454,7 +480,77 @@ function falhaDaEmissao(e: unknown): FalhaDaEmissao {
   return { mensagem: FALHA_GENERICA, alarme: true };
 }
 
-/** Signed URL curta para baixar um documento já emitido (MEDICO/ADMIN). */
+/**
+ * O que o médico lê quando o download não sai — e por que são DUAS frases.
+ *
+ * A régua é por CÓDIGO, nunca por classe de conveniência (B421/D158), pela
+ * mesma razão de `falhaDaEmissao` logo acima: `StorageError`,
+ * `StorageConfigError` e `QueueError` são todas `DomainError`, e nenhuma delas
+ * foi escrita para o médico ler.
+ *
+ * ⚠️ Nem uma nem outra reaproveita a copy da EMISSÃO. `EMISSAO_INDISPONIVEL`
+ * afirma que *"a emissão de documentos está indisponível"* — aqui a emissão já
+ * aconteceu, o documento existe e o QR responde. Frase herdada que afirma sobre
+ * um estado que não é o do caminho é a estrutura do B432.
+ *
+ * ⚠️ E nenhuma das duas afirma o que não sabe: não dizem que o documento está
+ * corrompido (não está — a linha existe e o PDF está no bucket), não dizem que
+ * o suporte já foi avisado (o alarme depende de haver DSN configurada) e não
+ * nomeiam variável de ambiente nenhuma.
+ */
+function falhaDoDownload(e: unknown): string {
+  /* Clínica sem storage configurado: NÃO é "tente de novo" (B10) — nada que o
+     médico faça agora resolve, e mandá-lo tentar é gastar o tempo dele com o
+     paciente na frente. */
+  if (e instanceof DomainError && e.code === "storage.unconfigured") {
+    return "O download de documentos está indisponível nesta clínica. Não adianta tentar de novo agora — fale com o suporte da Zyma.";
+  }
+  return "Não foi possível abrir o arquivo agora. Tente de novo; se repetir, fale com o suporte da Zyma.";
+}
+
+/**
+ * Signed URL curta para baixar um documento já emitido (MEDICO/ADMIN).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ESTA ACTION NÃO REJEITA — E É POR ISSO QUE O BOTÃO DEIXOU DE SER MUDO
+ *
+ * Achado 🔴 de dois gates independentes da 3ª rodada (`conserta-design-ruim`
+ * achado 1, `acessibilidade` A10). O presign rodava FORA de qualquer `try`, e
+ * `{ ok: false }` só nascia de permissão e de "não encontrado". Falha de
+ * storage não virava `ok: false`: virava **rejeição** — e o
+ * `onClick={() => download(…)}` das superfícies **descarta a promessa**.
+ * Medido no navegador pelo gate, com o clique dado:
+ *
+ *     toasts no DOM                    : 0
+ *     classe / texto / `disabled` do botão: inalterados
+ *     `unhandledrejection`             : 1
+ *     overlay de erro do Next          : presente só em dev
+ *
+ * ☠️ E a falha é CORRELACIONADA com a que produz o aviso da emissão. Quando
+ * `getDownloadUrl` falha em `passosDepoisDoCommit`, o médico lê *"Documento
+ * gerado. Não foi possível abrir o arquivo agora — baixe pela lista de
+ * documentos"*. O caminho prescrito ali falha pela **mesma operação, no mesmo
+ * storage**: se a causa for configuração ou endpoint, o beco é certo.
+ *
+ * 🔴 O preço do beco é o que este sprint inteiro combate: sem resposta nenhuma,
+ * o médico conclui que não saiu nada e **emite a segunda receita** sobre o
+ * mesmo ato clínico — sem caminho de exclusão (invariante 4), sem backfill
+ * (D56) e sem reescrita do PDF assinado (invariante 6).
+ *
+ * ⚠️ **O `try` cobre os TRÊS passos**, não só o presign. O presign era a
+ * INSTÂNCIA; a classe é *"um passo desta action rejeitou"* — banco fora do ar
+ * no `findUnique` deixa exatamente o mesmo beco, e trocar a ordem dos passos
+ * amanhã não pode reabri-lo.
+ *
+ * ⚠️ **`requireAppContext` fica FORA de propósito**: ele redireciona quem não
+ * tem sessão, e `redirect()` do Next sinaliza **por exceção**. Engoli-la
+ * trocaria a ida para o login por um toast, e o médico ficaria numa tela morta.
+ *
+ * ⚠️ **A trilha continua fechando o caminho**: se a auditoria não grava, o
+ * médico não baixa. Não é regressão nem escolha nova — é o que a action já
+ * fazia (rejeitando); o que muda é que agora ele **lê** por quê. Download de
+ * documento clínico sem trilha é achado de auditoria LGPD (5.4).
+ */
 export async function getDocumentUrl(
   documentId: string,
 ): Promise<ActionResult<{ url: string }>> {
@@ -462,23 +558,38 @@ export async function getDocumentUrl(
   if (!can(ctx.memberRole, "document", "read")) {
     return { ok: false, error: "Somente profissionais de saúde emitem documentos." };
   }
-  const doc = await withTenant(ctx.tenantId, (tx) =>
-    tx.document.findUnique({ where: { id: documentId } }),
-  );
-  if (!doc) return { ok: false, error: "Documento não encontrado." };
-  // Épico 5: com assinatura ICP, o download é a versão assinada.
-  const { url } = await buildStorage().getDownloadUrl(doc.signedPdfKey ?? doc.pdfKey, 900);
-  // Acesso a documento clínico SEM trilha é achado de auditoria LGPD (5.4):
-  // registrar quem baixou, o quê e quando.
-  await withTenant(ctx.tenantId, (tx) =>
-    tx.auditLog.create({
-      data: {
-        tenantId: ctx.tenantId,
-        userId: ctx.userId,
-        action: "document.downloaded",
-        metadata: { documentId, patientId: doc.patientId, kind: doc.kind },
-      },
-    }),
-  );
-  return { ok: true, data: { url } };
+
+  /*
+   * Só ids opacos da allowlist do `scrubContext`: sem `kind`, sem nome e sem o
+   * protocolo (a chave da rota pública anônima, D70/B430). É a D72/B441 — o que
+   * atravessa para o TERCEIRO não carrega dado clínico. O erro em si vai
+   * reduzido por `safeErrorForTransport`, dentro do `captureIssue`; o log do
+   * servidor, que é nossa infraestrutura, fica com ele inteiro.
+   */
+  const onde = { tenantId: ctx.tenantId, userId: ctx.userId, documentId };
+
+  try {
+    const doc = await withTenant(ctx.tenantId, (tx) =>
+      tx.document.findUnique({ where: { id: documentId } }),
+    );
+    if (!doc) return { ok: false, error: "Documento não encontrado." };
+    // Épico 5: com assinatura ICP, o download é a versão assinada.
+    const { url } = await buildStorage().getDownloadUrl(doc.signedPdfKey ?? doc.pdfKey, 900);
+    // Acesso a documento clínico SEM trilha é achado de auditoria LGPD (5.4):
+    // registrar quem baixou, o quê e quando.
+    await withTenant(ctx.tenantId, (tx) =>
+      tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "document.downloaded",
+          metadata: { documentId, patientId: doc.patientId, kind: doc.kind },
+        },
+      }),
+    );
+    return { ok: true, data: { url } };
+  } catch (e) {
+    void captureIssue(log.documentos, "falha ao liberar download de documento", e, onde);
+    return { ok: false, error: falhaDoDownload(e) };
+  }
 }

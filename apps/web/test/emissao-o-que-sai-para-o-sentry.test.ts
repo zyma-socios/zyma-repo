@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createRequire } from "node:module";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -34,10 +35,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * objeto sob teste — é a única posição de onde a pergunta "o que sairia pela
  * rede?" tem resposta.
  *
- * ⚠️ A FIXTURE DO ERRO É GERADA A PARTIR DO PAYLOAD REAL que a action mandou ao
- * `document.create`, nunca de um literal que eu tenha escrito. Fixture escrita a
- * partir da crença sobre o código concorda com o código — inclusive quando ele
- * está errado.
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A FIXTURE NÃO É ESCRITA — ELA É COLHIDA DO `@prisma/client` INSTALADO
+ *
+ * E isto foi um achado 🔴, não uma precaução: a 4ª rodada do gate
+ * `testar-sistema:discriminacao` (achado **S2**) mediu que a fixture ANTERIOR
+ * era um literal `` `Invalid \`tx.document.create()\` invocation:…` `` — e o
+ * cliente de verdade emite a MESMA frase precedida de um `\n`. Um caractere.
+ * O bastante para que a mutação `^` no `ECO_DE_CONSULTA` de
+ * `packages/core/src/observability/sentry-options.ts` fosse **identidade** sobre
+ * a fixture (o eco começava no índice 0, então ancorar não mudava nada) e
+ * **catastrófica** sobre a mensagem real (eco no índice 1: a âncora não casa, e
+ * o nome do paciente atravessa inteiro para o Sentry).
+ *
+ * Então o payload continua vindo do `create` de verdade **e a MOLDURA em volta
+ * dele passa a vir do serializador do próprio Prisma** — ver `ecosReaisDoPrisma`.
+ * Fixture escrita a partir da crença sobre o código concorda com o código,
+ * inclusive quando ele está errado; e concorda com a CRENÇA sobre a biblioteca,
+ * inclusive quando a biblioteca faz outra coisa.
  */
 
 const NOME_DO_PACIENTE = "Maria Aparecida da Conceicao Goncalves";
@@ -82,6 +97,7 @@ function pedacosDoNome(): string[] {
  *
  * `erroDaLinha` recebe o `data` que a action montou e devolve o erro a lançar —
  * é assim que o eco do Prisma sai do payload de verdade em vez de um literal.
+ * Pode ser assíncrono: colher o eco do cliente instalado é uma chamada `await`.
  */
 async function emitir(opts: {
   erroDaLinha?: (data: Record<string, unknown>) => unknown;
@@ -108,7 +124,7 @@ async function emitir(opts: {
         document: {
           create: async ({ data }: { data: Record<string, unknown> }) => {
             dataDaLinha = data;
-            if (opts.erroDaLinha) throw opts.erroDaLinha(data);
+            if (opts.erroDaLinha) throw await opts.erroDaLinha(data);
             return { id: "doc_1", ...data };
           },
         },
@@ -169,22 +185,109 @@ async function emitir(opts: {
   }
 }
 
+/* ═════════════════════════════════════════════════════════════════════════════
+ * O ECO DO PRISMA, COLHIDO DO CLIENTE INSTALADO — nada aqui é literal meu.
+ * ═════════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Interface mínima do `@prisma/client` — só o que esta bancada usa.
+ *
+ * Tipar por aqui em vez de importar os tipos do pacote é deliberado: o import
+ * de tipo obrigaria `apps/web` a declarar a dependência, e ela é de `@repo/db`.
+ */
+interface ClienteInstalado {
+  PrismaClient: new (opcoes: { datasourceUrl: string; errorFormat: string }) => {
+    document: { create(args: { data: Record<string, unknown> }): Promise<unknown> };
+  };
+  Prisma: Record<string, unknown> & { prismaVersion: { client: string } };
+}
+
+/**
+ * O `@prisma/client` INSTALADO, carregado por fora do grafo de módulos do vitest.
+ *
+ * ⚠️ `apps/web` não declara `@prisma/client` — ele chega por `@repo/db`, e o
+ * resolvedor do vite não atravessa a fronteira do pnpm (medido: `Cannot find
+ * package '@prisma/client'`). O `createRequire` a partir do `package.json` de
+ * `@repo/db` resolve pela regra do Node, que atravessa. De quebra fica FORA do
+ * `vi.resetModules()` deste arquivo e FORA do `vi.doMock("@repo/db")` de
+ * `emitir` — é o cliente de verdade, não um dublê remontado a cada caso.
+ */
+function prismaInstalado(): ClienteInstalado {
+  const daqui = createRequire(import.meta.url);
+  return createRequire(daqui.resolve("@repo/db/package.json"))(
+    "@prisma/client",
+  ) as ClienteInstalado;
+}
+
+/**
+ * Uma URL que não responde. O eco que interessa é emitido pelo SERIALIZADOR do
+ * cliente, antes de qualquer rede — medido em 25 ms, sem banco nenhum.
+ */
+const SEM_BANCO = "postgresql://usuario:senha@127.0.0.1:1/inexistente?schema=public";
+
+/**
+ * ☠️ COMO SE ARRANCA UM ECO REAL SEM UM POSTGRES DO LADO.
+ *
+ * O Prisma 6 valida os argumentos no ENGINE, então `{ campoInexistente: 1 }` só
+ * vira `PrismaClientValidationError` depois de conectar — sem banco, o que sai é
+ * a falha de conexão. Há uma exceção, e ela é o que esta bancada usa: **valor
+ * que o serializador não sabe serializar** é recusado no cliente, antes da rede,
+ * e a recusa vem com o bloco `data` INTEIRO renderizado pelo próprio Prisma.
+ *
+ * O `data` é o que a action mandou ao `create` de verdade; a única coisa
+ * acrescentada é o gatilho da recusa. O que sai é o eco autêntico do payload
+ * autêntico:
+ *
+ *     \nInvalid `prisma.document.create()` invocation:\n\n{\n  data: {\n
+ *       title: "Receita de Maria Aparecida da Conceicao Goncalves", …
+ *
+ * ⚠️ **Os TRÊS `errorFormat` são um EIXO DO DOMÍNIO, não zelo.** Eles produzem
+ * molduras diferentes, e a diferença é justamente onde o eco começa:
+ *
+ *   · `minimal`              → `\nInvalid \`…\` invocation:` + `{ data: { … } }`
+ *   · `colorless` / `pretty` → `\nInvalid \`…\` invocation in` + arquivo:linha
+ *                              + moldura de código com o `data` dentro
+ *
+ * As duas são reais em produção — a segunda aparece quando o call-site é
+ * resolvível, a primeira quando não é. Uma trava sobre uma só seria um ponto.
+ */
+async function ecosReaisDoPrisma(
+  data: Record<string, unknown>,
+): Promise<{ formato: string; erro: Error }[]> {
+  const { PrismaClient } = prismaInstalado();
+  const colhidos: { formato: string; erro: Error }[] = [];
+  for (const errorFormat of ["minimal", "colorless", "pretty"]) {
+    const cliente = new PrismaClient({ datasourceUrl: SEM_BANCO, errorFormat });
+    try {
+      await cliente.document.create({ data: { ...data, gatilhoDaRecusa: () => {} } });
+    } catch (e) {
+      if (e instanceof Error) colhidos.push({ formato: errorFormat, erro: e });
+    }
+  }
+  return colhidos;
+}
+
 /**
  * O erro que o Prisma lança quando o client e o schema estão em descompasso —
  * a janela de deploy, e este sprint TEM uma migration aplicada em dev e não em
- * produção. A mensagem é o eco do bloco `data`, montada a partir do payload
- * REAL: se a action parar de mandar `title`, esta fixture para de conter nome
- * sozinha, e é assim que ela não envelhece mentindo.
+ * produção.
+ *
+ * A MENSAGEM é a que o cliente instalado emite para o payload REAL (formato
+ * `minimal`, que é a moldura medida em produção pelo gate: `invocation:` seguido
+ * do bloco `{ data: { … } }`). Se a action parar de mandar `title`, esta fixture
+ * para de conter nome sozinha, e é assim que ela não envelhece mentindo.
+ *
+ * ⚠️ **O `stack` é o único pedaço sintético, e é declarado**: o erro real nasce
+ * DESTA bancada, então o stack dele aponta para este arquivo. O que os casos
+ * abaixo afirmam sobre o stack é sobre o call-site de PRODUÇÃO — daí os quadros
+ * `documents.ts`. Nada do que a trava mede depende deles além disso.
  */
-function ecoDoPrisma(data: Record<string, unknown>): Error {
-  const bloco = Object.entries(data)
-    .map(([k, v]) => `    ${k}: ${JSON.stringify(v)}`)
-    .join(",\n");
-  const mensagem = `Invalid \`tx.document.create()\` invocation:\n\n{\n  data: {\n${bloco}\n  }\n}\n\nUnknown argument \`patientInitials\`.`;
-  const erro = new Error(mensagem);
-  erro.name = "PrismaClientValidationError";
+async function ecoDoPrisma(data: Record<string, unknown>): Promise<Error> {
+  const [primeiro] = await ecosReaisDoPrisma(data);
+  if (!primeiro) throw new Error("o `@prisma/client` instalado não emitiu eco nenhum");
+  const erro = primeiro.erro;
   erro.stack =
-    `${erro.name}: ${mensagem}\n` +
+    `${erro.name}: ${erro.message}\n` +
     "    at Xn.handleRequestError (/app/node_modules/@prisma/client/runtime/library.js:121:7325)\n" +
     "    at async issueDocument (/app/apps/web/lib/actions/documents.ts:129:23)";
   return erro;
@@ -229,7 +332,15 @@ describe("o erro de persistência que a emissão manda ao Sentry", () => {
 
     expect(saiu).not.toContain(String(dataDaLinha?.verificationProtocol));
     expect(saiu).not.toContain(String(dataDaLinha?.pdfKey));
-    expect(saiu, "o eco do bloco `data` do Prisma atravessou").not.toContain("Invalid `tx.");
+    /*
+     * ⚠️ A abertura do eco é LIDA do erro real, não escrita aqui — foi um
+     * literal `` "Invalid `tx." `` que sustentou o achado S2 por três rodadas.
+     */
+    const abertura = (await ecoDoPrisma(dataDaLinha!)).message.trimStart().slice(0, 20);
+    expect(abertura, "o cliente instalado deixou de abrir o eco com `Invalid`").toContain(
+      "Invalid `",
+    );
+    expect(saiu, "o eco do bloco `data` do Prisma atravessou").not.toContain(abertura);
   });
 
   it("🔴 e a cadeia de `cause` também é reduzida — é por ela que o SDK serializa", async () => {
@@ -239,10 +350,10 @@ describe("o erro de persistência que a emissão manda ao Sentry", () => {
      * exceção ligada. Reduzir só o topo deixaria a porta aberta um nível abaixo.
      */
     await emitir({
-      erroDaLinha: (data) =>
+      erroDaLinha: async (data) =>
         Object.assign(new Error("falha ao gravar o documento"), {
           name: "RepositoryError",
-          cause: ecoDoPrisma(data),
+          cause: await ecoDoPrisma(data),
         }),
     });
 
@@ -260,7 +371,7 @@ describe("o erro de persistência que a emissão manda ao Sentry", () => {
      * existe, e a frase que NÓS escrevemos na chamada.
      */
     await emitir({
-      erroDaLinha: (data) => Object.assign(ecoDoPrisma(data), { code: "P2022" }),
+      erroDaLinha: async (data) => Object.assign(await ecoDoPrisma(data), { code: "P2022" }),
     });
     const enviado = h.capturados[0]!.erro as Error;
 
@@ -339,7 +450,7 @@ describe("o gancho do framework — a exceção que ninguém capturou", () => {
   it("🔴 o eco do bloco `data` não sobrevive ao `beforeSend`", async () => {
     /* A fixture vem do payload REAL que a action mandou ao `create`. */
     const { dataDaLinha } = await emitir({ erroDaLinha: ecoDoPrisma });
-    const cru = ecoDoPrisma(dataDaLinha!);
+    const cru = await ecoDoPrisma(dataDaLinha!);
 
     /* ☠️ Âncora: sem o nome dentro, a trava mediria o nada. */
     expect(
@@ -366,11 +477,19 @@ describe("o gancho do framework — a exceção que ninguém capturou", () => {
      */
     const { dataDaLinha } = await emitir({ erroDaLinha: ecoDoPrisma });
     const { sentryOptions } = await import("@/lib/observability");
-    const evento = sentryOptions().beforeSend(eventoDoSdk(ecoDoPrisma(dataDaLinha!)));
+    const cru = await ecoDoPrisma(dataDaLinha!);
+    const evento = sentryOptions().beforeSend(eventoDoSdk(cru));
 
     const value = evento.exception.values[0]!.value;
     expect(value, "a classe do erro sumiu").toBeTruthy();
-    expect(value, "a operação que falhou sumiu do painel").toContain("tx.document.create()");
+    /*
+     * A operação que falhou é LIDA do eco real (`prisma.document.create()`), e
+     * não escrita: o nome que o Prisma imprime aí sai do call-site, e escrevê-lo
+     * à mão foi metade do achado S2.
+     */
+    const operacao = cru.message.match(/Invalid `([^`\n]+)` invocation/)?.[1];
+    expect(operacao, "o eco real deixou de nomear a operação").toBeTruthy();
+    expect(value, "a operação que falhou sumiu do painel").toContain(operacao!);
     expect(evento.exception.values[0]!.stacktrace, "o stack sumiu").toBeTruthy();
   });
 
@@ -385,5 +504,199 @@ describe("o gancho do framework — a exceção que ninguém capturou", () => {
     expect(fonte, "o gancho de erro do App Router sumiu").toMatch(
       /export const onRequestError\s*=\s*Sentry\.captureRequestError/,
     );
+  });
+});
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O DOMÍNIO DO ECO — achado **S2** 🔴 do gate `testar-sistema:discriminacao`
+ * (4ª rodada), e a segunda metade da regra do `AGENTS.md`.
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * ☠️ O QUE ESTAVA ERRADO NÃO ERA O PRODUTO — ERA A TRAVA.
+ *
+ * O `describe` acima já provava a propriedade certa (o eco não atravessa a
+ * fronteira do terceiro) e a provava sobre **um ponto**: uma fixture cuja
+ * mensagem começava em `Invalid`. O cliente de verdade começa em `\n`. A mutação
+ * que sobreviveu foi **um caractere**: um `^` no começo do `ECO_DE_CONSULTA` de
+ * `packages/core/src/observability/sentry-options.ts`.
+ *
+ * | forma da mensagem            | eco em | regex de HOJE | regex ANCORADA |
+ * |------------------------------|--------|---------------|----------------|
+ * | fixture antiga (literal)     |   0    | nome redigido | nome redigido  |
+ * | `@prisma/client` instalado   |   1    | nome redigido | **NOME VAZA**  |
+ *
+ * A mutação era **identidade** sobre a fixture: `apps/web` 1154 e `@repo/core`
+ * 958, zero falha. E o que ela abre é a B430/B441 pela porta da correção delas —
+ * nome de paciente para o Sentry por `onRequestError`, em toda exceção de Prisma
+ * não capturada, nos 65 call-sites sem `try/catch` que a D72 adiou.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * O DOMÍNIO SOBRE O QUAL ESTA VARREDURA AFIRMA
+ *
+ * A propriedade: **nenhum pedaço do bloco `data` que o Prisma ecoa na própria
+ * mensagem atravessa o `beforeSend`, e a operação que falhou continua
+ * atravessando.** O domínio é o PRODUTO de três eixos:
+ *
+ *  1. **A moldura** — os `errorFormat` do cliente instalado (`minimal`,
+ *     `colorless`, `pretty`), colhidos de verdade em `ecosReaisDoPrisma`. É o
+ *     eixo que separa `invocation:` de `invocation in <arquivo>:<linha>`.
+ *  2. **Onde o eco começa** — porque foi exatamente aí que a trava anterior
+ *     escolheu um ponto. Quatro posições, todas alcançáveis: como o cliente
+ *     emite (índice 1), sem o branco de abertura (índice 0 — a forma da fixture
+ *     antiga, e a que qualquer `trim()` produz), serializado com a classe na
+ *     frente (`String(erro)`, que é o que o SDK usa quando não há `Error`), e
+ *     embutido numa frase NOSSA (o `catch` que compõe mensagem).
+ *  3. **A classe** — TODAS as `PrismaClient*Error` que o cliente instalado
+ *     exporta, enumeradas dele e não listadas aqui: versão nova do Prisma com
+ *     classe nova entra na varredura sozinha. A classe viaja em
+ *     `exception.values[].type` e nada no `beforeSend` a consulta — provar numa
+ *     só seria provar que a que eu escolhi não vaza.
+ *
+ * ⚠️ **O FURO, DECLARADO** (o `AGENTS.md` exige de toda trava por varredura): o
+ * eixo 1 alcança o que o cliente instalado emite HOJE, SEM banco. Erro que só
+ * existe COM banco (um `PrismaClientKnownRequestError` de verdade, com o corpo
+ * que o engine devolve) entra aqui pela classe e pela posição, mas com a moldura
+ * de um erro de serialização — se o engine passar a ecoar `data` numa moldura de
+ * terceira forma, esta varredura não a conhece. A âncora do primeiro caso é o
+ * que avisa: ela reprova no dia em que a forma real deixar de casar a medida.
+ */
+describe("o eco do Prisma, sobre TODA forma que o cliente instalado emite", () => {
+  /** Um evento como o SDK o monta: os três canais por onde a mensagem viaja. */
+  function eventoDoSdk(erro: Error) {
+    return {
+      exception: { values: [{ type: erro.name, value: erro.message, stacktrace: {} }] },
+      message: erro.message,
+      breadcrumbs: [{ message: erro.message }],
+    };
+  }
+
+  /** As classes de erro do cliente instalado — ENUMERADAS dele, não listadas. */
+  function classesDeErro(): string[] {
+    const { Prisma } = prismaInstalado();
+    return Object.keys(Prisma).filter((chave) => /^PrismaClient\w*Error$/.test(chave));
+  }
+
+  /**
+   * O produto dos três eixos. Cada elemento é um `Error` de classe REAL do
+   * Prisma carregando uma mensagem REAL do Prisma numa posição alcançável.
+   */
+  async function dominioDoEco(data: Record<string, unknown>) {
+    const { Prisma } = prismaInstalado();
+    const versao = Prisma.prismaVersion.client;
+    const ecos = await ecosReaisDoPrisma(data);
+    const formas: { rotulo: string; erro: Error; mensagem: string }[] = [];
+    for (const { formato, erro } of ecos) {
+      const posicoes: [string, string][] = [
+        ["como o cliente emitiu", erro.message],
+        ["sem o branco de abertura", erro.message.trimStart()],
+        ["serializado com a classe", `${erro.name}: ${erro.message}`],
+        ["embutido numa frase nossa", `falha ao emitir documento: ${erro.message.trimStart()}`],
+      ];
+      for (const [posicao, mensagem] of posicoes) {
+        for (const classe of classesDeErro()) {
+          const Classe = Prisma[classe] as new (m: string, o: unknown) => Error;
+          formas.push({
+            rotulo: `${formato} · ${posicao} · ${classe}`,
+            erro: new Classe(mensagem, { code: "P2002", clientVersion: versao }),
+            mensagem,
+          });
+        }
+      }
+    }
+    return { ecos, formas };
+  }
+
+  it("🔒 ÂNCORA: o eco vem do cliente instalado, leva o alvo, e NÃO começa em `Invalid`", async () => {
+    /*
+     * ☠️ O caso mais importante daqui: os dois abaixo são `not.toContain`
+     * varridos sobre uma lista, e lista vazia satisfaz qualquer `not`. Esta
+     * âncora é o que os impede de passar por vácuo — e é também a MEDIÇÃO que
+     * derruba a fixture antiga, escrita como asserção para que ela reprove no
+     * dia em que o Prisma mudar de forma.
+     */
+    const { dataDaLinha } = await emitir({ erroDaLinha: ecoDoPrisma });
+    const { ecos, formas } = await dominioDoEco(dataDaLinha!);
+
+    expect(ecos.length, "o cliente instalado não emitiu eco nenhum").toBe(3);
+    expect(
+      classesDeErro().length,
+      "nenhuma classe `PrismaClient*Error` foi enumerada",
+    ).toBeGreaterThanOrEqual(4);
+    expect(formas.length, "o produto dos três eixos encolheu").toBe(
+      ecos.length * 4 * classesDeErro().length,
+    );
+
+    for (const { formato, erro } of ecos) {
+      expect(erro.name, `[${formato}] o erro colhido não é do Prisma`).toMatch(/^PrismaClient/);
+      expect(erro.message, `[${formato}] o eco não abre com \`Invalid\``).toContain("Invalid `");
+      /*
+       * ☠️ A MEDIÇÃO DO S2. O cliente instalado põe um `\n` antes do eco; a
+       * fixture antiga o punha no índice 0, e é só por isso que ancorar a regex
+       * em `^` passava despercebido.
+       */
+      expect(
+        erro.message.indexOf("Invalid"),
+        `[${formato}] o eco passou a começar no índice 0 — remeça a régua do S2`,
+      ).toBeGreaterThan(0);
+    }
+
+    for (const { rotulo, erro, mensagem } of formas) {
+      expect(erro.message, `[${rotulo}] o construtor não preservou a mensagem`).toBe(mensagem);
+      expect(erro.name, `[${rotulo}] o construtor não preservou a classe`).toMatch(/^PrismaClient/);
+      expect(erro.message, `[${rotulo}] a forma perdeu o nome do paciente`).toContain(
+        NOME_DO_PACIENTE,
+      );
+      expect(erro.message, `[${rotulo}] a forma perdeu o protocolo`).toContain(
+        String(dataDaLinha?.verificationProtocol),
+      );
+      expect(erro.message, `[${rotulo}] a forma perdeu a chave do PDF`).toContain(
+        String(dataDaLinha?.pdfKey),
+      );
+    }
+  });
+
+  it("🔴 em NENHUMA forma o bloco `data` atravessa o `beforeSend`", async () => {
+    const { dataDaLinha } = await emitir({ erroDaLinha: ecoDoPrisma });
+    const { formas } = await dominioDoEco(dataDaLinha!);
+    const { sentryOptions } = await import("@/lib/observability");
+
+    for (const { rotulo, erro } of formas) {
+      const saiu = JSON.stringify(sentryOptions().beforeSend(eventoDoSdk(erro)));
+      for (const pedaco of pedacosDoNome()) {
+        expect(saiu, `[${rotulo}] "${pedaco}" do nome do paciente atravessou`).not.toContain(
+          pedaco,
+        );
+      }
+      expect(saiu, `[${rotulo}] o protocolo atravessou`).not.toContain(
+        String(dataDaLinha?.verificationProtocol),
+      );
+      expect(saiu, `[${rotulo}] a chave do PDF atravessou`).not.toContain(
+        String(dataDaLinha?.pdfKey),
+      );
+      expect(saiu, `[${rotulo}] o corpo do documento atravessou`).not.toContain("Dipirona");
+    }
+  });
+
+  it("🔒 e em TODA forma o que sobra ainda diz QUAL operação falhou", async () => {
+    /*
+     * O espelho, varrido pelo mesmo domínio. Sem ele, "não vaza" é satisfeito
+     * por um `beforeSend` que apaga a mensagem inteira — e aí o conserto virou
+     * cegueira em 60 formas de uma vez, que é pior do que numa.
+     */
+    const { dataDaLinha } = await emitir({ erroDaLinha: ecoDoPrisma });
+    const { formas } = await dominioDoEco(dataDaLinha!);
+    const { sentryOptions } = await import("@/lib/observability");
+
+    for (const { rotulo, erro } of formas) {
+      const operacao = erro.message.match(/Invalid `([^`\n]+)` invocation/)?.[1];
+      expect(operacao, `[${rotulo}] o eco deixou de nomear a operação`).toBeTruthy();
+      const evento = sentryOptions().beforeSend(eventoDoSdk(erro));
+      expect(
+        evento.exception.values[0]!.value,
+        `[${rotulo}] a operação que falhou sumiu do painel`,
+      ).toContain(operacao!);
+      expect(evento.exception.values[0]!.type, `[${rotulo}] a classe do erro sumiu`).toBe(erro.name);
+    }
   });
 });

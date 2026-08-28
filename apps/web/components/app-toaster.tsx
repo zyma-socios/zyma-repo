@@ -38,6 +38,17 @@ export function AppToaster() {
       // documento lang="pt-BR".
       containerAriaLabel="Notificações"
       toastOptions={{
+        /*
+         * ⚠️ MESMA RAZÃO DA LINHA ACIMA, e o gate `acessibilidade` (3ª rodada
+         * do sprint 3 da SPEC-ICP-CERTILLION) mediu que ela tinha ficado pela
+         * metade: com `closeButton`, o sonner renderiza
+         * `aria-label="Close toast"` — medido no DOM vivo, no toast do painel
+         * de documentos, dentro de um documento `lang="pt-BR"`.
+         *
+         * Quem usa leitor de tela em português ouve "Close toast" lido com a
+         * fonética errada, no ÚNICO controle que dispensa um toast de 8s.
+         */
+        closeButtonAriaLabel: "Fechar notificação",
         style: {
           background: "var(--surface)",
           color: "var(--text)",

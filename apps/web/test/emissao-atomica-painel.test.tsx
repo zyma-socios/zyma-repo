@@ -22,9 +22,33 @@ import type { StructuredProntuario } from "@repo/contracts";
  *  1. **Não se manda ninguém a um destino que não existe.** Com `url` ausente,
  *     `window.open` não é chamado. (Antes: `window.open(undefined)`, que no
  *     navegador abre uma aba em branco e no jsdom vai para `about:blank`.)
- *  2. **Duas situações diferentes não podem produzir a MESMA frase.** O que o
- *     médico lê quando o PDF abre e o que ele lê quando o PDF não abre têm de
- *     ser distinguíveis — senão a única informação acionável que sobra some.
+ *  2. **Duas situações diferentes não podem produzir a MESMA FRASE — e o canal
+ *     não conta.** O que o médico lê quando o PDF abre e o que ele lê quando o
+ *     PDF não abre têm de ser distinguíveis pelo TEXTO.
+ *  3. **No caso "gravado sem URL" o texto diz o que fazer.** A única informação
+ *     acionável que sobra ali é ONDE achar o documento; sem ela, o médico fica
+ *     sabendo que algo aconteceu e não sabendo o que fazer a respeito.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE AS PROPRIEDADES 2 E 3 ESTÃO ESCRITAS ASSIM — achado **P2** 🟡 do
+ * gate `testar-sistema:discriminacao` (4ª rodada)
+ *
+ * A versão anterior deste arquivo declarava a propriedade 2 e aferia o par
+ * `` `${canal}:${texto}` ``. Como `success:` e `warning:` já são distintos, **o
+ * prefixo do canal carregava a diferença sozinho** e a asserção era verdadeira
+ * por construção. Medido: a mutação que apaga a instrução —
+ *
+ *     toast.warning(`Documento gerado (${rotulo}).`);   // some "baixe pela lista"
+ *
+ * — deixou **1154 casos verdes**. As duas frases ficavam idênticas e o teste
+ * chamado "o que ele lê é DIFERENTE" continuava passando.
+ *
+ * 🟡 E o canal não é texto: quem ouve por leitor de tela, quem lê a notificação
+ * fora da aba e quem não distingue verde de âmbar recebem **só a frase**. Cor
+ * não é informação (WCAG 1.4.1) — e aqui a cor era a informação inteira.
+ *
+ * Então a aferição passou a ser sobre `t.texto` **sem o prefixo do canal**, e
+ * sobre **todos os pares** de desfecho que `generate()` produz, não sobre um.
  *
  * ⚠️ Sem tag `@spec:` pela mesma razão do `emissao-atomica.test.ts`: a SPEC não
  * tem acceptance criterion para a janela pós-commit, e tag apontando para um
@@ -101,6 +125,55 @@ async function gerarReceita(resposta: unknown) {
   return { toasts: h.toasts, refreshes: h.refreshes, aberturas: h.aberturas };
 }
 
+/** O rótulo do desfecho que o achado R1 criou. É o alvo das propriedades 2 e 3. */
+const SEM_URL = "gravado, e o link não saiu";
+
+/**
+ * O DOMÍNIO: todo desfecho que `generate()` produz.
+ *
+ * ⚠️ Enumerado a partir dos ramos da função, não da dupla conveniente: são os
+ * três pontos de saída de `generate()` — `!res.ok`, `res.data?.url` e o
+ * `toast.warning` final. Desfecho novo = linha nova aqui, e todos os pares
+ * passam a ser conferidos sozinhos.
+ */
+const DESFECHOS: { rotulo: string; resposta: unknown }[] = [
+  {
+    rotulo: "o PDF abriu",
+    resposta: { ok: true, data: { documentId: "doc_1", url: "https://x/y.pdf" } },
+  },
+  { rotulo: SEM_URL, resposta: { ok: true, data: { documentId: "doc_1" } } },
+  {
+    rotulo: "a emissão recusou",
+    resposta: {
+      ok: false,
+      error: "Somente quem conduziu o encontro pode emitir este documento.",
+    },
+  },
+];
+
+/**
+ * O que o médico LÊ em cada desfecho — só o texto, sem o canal.
+ *
+ * ☠️ O `.map` copia na hora: `gerarReceita` devolve o MESMO array de `h.toasts`,
+ * e a próxima chamada o esvazia. Guardar a referência faria o segundo desfecho
+ * apagar o primeiro e a comparação passar por vácuo.
+ */
+async function lerTodosOsDesfechos(): Promise<Map<string, string[]>> {
+  const lidos = new Map<string, string[]>();
+  for (const { rotulo, resposta } of DESFECHOS) {
+    const { toasts } = await gerarReceita(resposta);
+    expect(toasts.length, `[${rotulo}] o médico não leu nada`).toBeGreaterThan(0);
+    lidos.set(
+      rotulo,
+      toasts.map((t) => t.texto),
+    );
+  }
+  expect(lidos.size, "algum desfecho não foi lido — a varredura mediria menos").toBe(
+    DESFECHOS.length,
+  );
+  return lidos;
+}
+
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
@@ -133,29 +206,63 @@ describe("o painel quando o documento foi gravado mas o link não saiu", () => {
     expect(refreshes, "o painel não recarregou a lista").toBeGreaterThan(0);
   });
 
-  it("🔴 o que ele lê é DIFERENTE do caso em que o PDF abriu", async () => {
+  it("🔴 o TEXTO distingue os três desfechos — o canal não carrega a diferença", async () => {
     /*
-     * ⚠️ Nenhuma frase é comparada com literal: o que se exige é que as duas
-     * situações sejam DISTINGUÍVEIS. Reescrever a copy não quebra isto; dizer
-     * a mesma coisa nos dois casos, sim.
+     * ⚠️ Nenhuma frase é comparada com literal: o que se exige é que os
+     * desfechos sejam DISTINGUÍVEIS pelo que o médico lê. Reescrever a copy não
+     * quebra isto; dizer a mesma coisa em dois desfechos, sim.
+     *
+     * O domínio é o CONJUNTO de desfechos que `generate()` produz, e a asserção
+     * varre TODOS OS PARES — não a dupla que eu escolhesse.
      */
-    const semUrl = await gerarReceita({ ok: true, data: { documentId: "doc_1" } });
-    const dizeres = (r: { toasts: { canal: string; texto: string }[] }) =>
-      r.toasts.map((t) => `${t.canal}:${t.texto}`);
-    const naoAbriu = dizeres(semUrl);
+    const lidos = await lerTodosOsDesfechos();
 
-    const comUrl = await gerarReceita({
-      ok: true,
-      data: { documentId: "doc_1", url: "https://x/y.pdf" },
-    });
-    const abriu = dizeres(comUrl);
+    for (let i = 0; i < DESFECHOS.length; i += 1) {
+      for (let j = i + 1; j < DESFECHOS.length; j += 1) {
+        const a = DESFECHOS[i]!.rotulo;
+        const b = DESFECHOS[j]!.rotulo;
+        expect(
+          lidos.get(a)!.filter((texto) => lidos.get(b)!.includes(texto)),
+          `"${a}" e "${b}" põem o MESMO texto na tela — só a cor os separa`,
+        ).toEqual([]);
+      }
+    }
+  });
 
-    expect(naoAbriu.length, "o médico não leu nada quando o PDF não abriu").toBeGreaterThan(0);
-    expect(abriu.length, "o médico não leu nada no caminho feliz").toBeGreaterThan(0);
+  it("🔴 e o caso sem URL DIZ O QUE FAZER — a instrução é o que não pode sumir", async () => {
+    /*
+     * ☠️ A metade que a comparação de pares NÃO prova, e é a que tem valor
+     * clínico: distinguir "Documento gerado." de "Documento gerado!" satisfaz o
+     * caso acima e não ajuda ninguém. O que o médico precisa no desfecho sem
+     * URL é ONDE achar o documento — informação que os outros desfechos não têm
+     * porque não precisam ter.
+     *
+     * A régua é o EXCEDENTE: palavras que só aparecem no texto do caso sem URL.
+     * Ela não cita a copy, então reescrever a instrução não quebra o caso; apagá-la
+     * quebra. Medido no HEAD: 11 palavras de excedente ("não foi possível abrir o
+     * arquivo agora baixe pela lista de documentos"); com a mutação que apaga a
+     * instrução, 0.
+     *
+     * ⚠️ **O furo, declarado**: a régua mede QUANTIDADE de informação nova, não
+     * qualidade. Uma instrução de até 3 palavras, ou 4 palavras sem sentido,
+     * passariam. O que ela fecha é o desaparecimento — que é o defeito medido.
+     */
+    const lidos = await lerTodosOsDesfechos();
+    const palavras = (textos: string[]) =>
+      new Set(textos.join(" ").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+    const noCasoSemUrl = palavras(lidos.get(SEM_URL)!);
+    const nosOutros = new Set(
+      DESFECHOS.filter((d) => d.rotulo !== SEM_URL).flatMap((d) => [
+        ...palavras(lidos.get(d.rotulo)!),
+      ]),
+    );
+    const excedente = [...noCasoSemUrl].filter((p) => !nosOutros.has(p));
+
     expect(
-      naoAbriu.filter((d) => abriu.includes(d)),
-      "as duas situações produzem exatamente o mesmo aviso",
-    ).toEqual([]);
+      excedente.length,
+      `o texto do caso sem URL não diz nada que os outros já não digam — excedente: ${JSON.stringify(excedente)}`,
+    ).toBeGreaterThanOrEqual(4);
   });
 
   it("🔒 e nenhuma das duas é um aviso de ERRO — o documento existe", async () => {
