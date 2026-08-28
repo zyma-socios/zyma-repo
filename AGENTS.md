@@ -38,12 +38,12 @@
 | Organização do código | `docs/arquitetura-mvp.md` | import atravessando fronteira de módulo |
 | Visual e tokens | `docs/design-system-app.md` + `packages/ui/src/styles/theme.css` | hardcode de cor/espaçamento/fonte |
 | Referência de UI | `apps/web` é o padrão-ouro — antes de criar tela, ler a equivalente lá e espelhar estrutura/componentes | criar variante de componente que já existe em `packages/ui` |
-| Bugs e correções | `docs/BUGS.md` | corrigir sem classificar contra a SPEC |
+| Bugs e correções | `docs/BUGS.md` é a FONTE; `docs/BUGS-ABERTOS.md` é extrato **gerado** dele (`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`) — regenere depois de gate ou triagem | corrigir sem classificar contra a SPEC · **editar o `BUGS-ABERTOS.md` à mão** (é gerado: a edição some na próxima regeneração) · republicar contagem de bug em outro doc |
 | **Custo e duração do scribe** | `docs/analise-pipeline-scribe-custo-e-duracao.md` — ✅ **DECIDIDO pelo dono em 20/08/2026**: manter o par Deepgram+Gemini (por resiliência e artefato clínico, **não** por custo), guarda de duração com aviso antes de cortar, e o Deepgram estimado em **95-98% do custo** de uma consulta | ⚠️ **repetir o argumento de custo contra fundir** — ele estava INVERTIDO e foi corrigido no doc: o Gemini transcreveria ~11,6× mais barato. Reabrir exige fato novo, não argumento novo |
 | Pipeline e deploy | `docs/CI-CD.md` (desde 20/08/2026 — `.github/workflows/ci.yml` roda lint+guards+check-types+testes de admin/web em PR e push; deploy continua Vercel, envs em `docs/ENVS-POR-APP.md`) | supor que o CI é gate de deploy sem checar branch protection — ver a limitação PR-time × deploy-time no próprio doc |
 | Setup e operação | `docs/README.md` e `apps/web/README.md` | instrução não testada |
 | **Acesso a dado clínico** | `docs/REGRA-ACESSO-DADO-CLINICO.md` — o build fiscaliza | ler `ProntuarioDraft`/`ProntuarioEntry` fora de `apps/web/lib/clinical-access.ts` |
-| **Assinatura ICP-Brasil** | `docs/specs/SPEC-ICP-CERTILLION.json` (decisões D50–D59) + `docs/certillion/` — kit oficial do fornecedor, instalado em 24/08/2026: **regras R1–R16** em `certillion-skill.md`, contrato em `certillion-openapi.yaml`, códigos de erro em `certillion-troubleshooting.md`. **Ler as R1–R16 antes de tocar no adapter** | tratar o kit como regra do projeto — é doc de TERCEIRO, e onde ele diverge de um `D*`, o `D*` vence · encadear upload→assinar→baixar num método só (R2: é a causa nº 1 de cobrança dobrada) · supor que existe sandbox (não existe: toda assinatura é real e cobrada) |
+| **Assinatura ICP-Brasil** | `docs/specs/SPEC-ICP-CERTILLION.json` (decisões **D50–D75** — ⚠️ a faixa colide com a `SPEC-ADMIN-OPERACAO`, **cite sempre a SPEC junto do `D*`**) + `docs/certillion/` — kit oficial do fornecedor, instalado em 24/08/2026: **regras R1–R16** em `certillion-skill.md`, contrato em `certillion-openapi.yaml`, códigos de erro em `certillion-troubleshooting.md`. **Ler as R1–R16 antes de tocar no adapter** | tratar o kit como regra do projeto — é doc de TERCEIRO, e onde ele diverge de um `D*`, o `D*` vence · encadear upload→assinar→baixar num método só (R2: é a causa nº 1 de cobrança dobrada) · supor que existe sandbox (não existe: toda assinatura é real e cobrada) |
 | Estado do deploy e do beta | `docs/CONTEXTO-BETA-DEPLOY.md` · `docs/TRIAGEM-BETA.md` | supor que algo está no ar sem conferir a env |
 | Bloqueios de lançamento | `docs/CHECKLIST-LANCAMENTO.md` | anunciar go-live com item vermelho |
 | **Onde cada doc mora** | `docs/ESTRUTURA.md` — raiz = vivo · `sessoes/` efêmero · `anexos/` html+pdf · `gates/` trilha | criar arquivo novo de contexto no fechamento em vez de escrever no Estado atual |
@@ -96,28 +96,40 @@ projeto inteiro contra as 12 normas hoje.
 > — **substitua, nunca acumule.** (O "Não repetir" do fim é a exceção: ali moram
 > regras permanentes, que só saem quando o motivo delas deixa de valer.)
 >
-> Substituído em 27/08/2026, ao fim da **REABERTURA do sprint 3 da
-> `SPEC-ICP-CERTILLION`** — a versão anterior descrevia 26/08, antes de o
-> `evaluator` devolver o sprint. A narrativa fica nas `decisoes` da SPEC
-> (D65–D74), em `gates_executados` e nos relatórios de
-> `docs/gates/icp-certillion-3-*`.
+> Substituído em 28/08/2026, DEPOIS de o sprint 3 da `SPEC-ICP-CERTILLION`
+> fechar, ser mergeado e ir para o `origin` — a versão anterior descrevia 27/08 e
+> dizia que o sprint seguia `in_progress` e que nada fora empurrado; as duas
+> coisas deixaram de valer. A narrativa fica nas `decisoes` da SPEC (D65–D75), em
+> `sprints[2].progress_nota`, em `gates_executados` (21 rodadas) e nos relatórios
+> de `docs/gates/icp-certillion-3-*`.
 
-- 🔴 **O DONO PERDE ACESSO A ESTA FERRAMENTA EM 25/08/2026.** Quem continuar
-  depois disso terá **só estes arquivos** — nem ele ao lado, nem histórico de
-  conversa. Consequência prática: **o que não estiver escrito aqui ou numa SPEC
-  não existe.**
-- ➡️ **O SPRINT 3 ESTÁ EM `in_progress`, DEVOLVIDO PELO `evaluator` EM 27/08 E
-  AINDA NÃO REAVALIADO.** Ele **não** reprovou os acceptance criteria (os 14
-  automatizáveis passaram com evidência de execução); reprovou **UM gate** — a
-  Faixa 4 (n03, sobreposição de texto) não tinha trava nenhuma na suíte. ⛔ Só o
-  `evaluator` mexe no `progress`; quem trabalhar aqui **não** o promove.
-- ➡️ **8 commits na branch `fix/icp-s3-n03-e-residuo`** (HEAD `747014e`).
-  ⛔ **Nada foi empurrado** — o `dev` local está **22 commits à frente do
-  `origin`** e o push nunca foi autorizado.
-- ⚠️ **OS QUATRO GATES RODARAM DE NOVO, CADA UM ACHOU COISA NOVA, TUDO FOI
-  CONSERTADO — E NENHUM GATE REMEDIU OS ÚLTIMOS CONSERTOS.** É *exatamente* a
-  situação que devolveu o sprint da primeira vez. Quem arbitra se a evidência de
-  conserto basta ou se exige rodada nova é o `evaluator`, não quem consertou.
+- 🔴 **A DATA ANUNCIADA PARA O DONO PERDER ACESSO A ESTA FERRAMENTA (25/08/2026)
+  JÁ PASSOU, e ele seguiu operando** — dispensou criteria em 27/08 e autorizou o
+  push em 28/08. 🙋 **O horizonte novo não foi dito, e ninguém deve supor um.** O
+  que NÃO depende da data e continua valendo: quem continuar terá **só estes
+  arquivos** — nem ele ao lado, nem histórico de conversa. Consequência prática:
+  **o que não estiver escrito aqui ou numa SPEC não existe.**
+- ✅ **O SPRINT 3 ESTÁ EM `done` DELIMITADO — APROVADO PELO `evaluator` NA 4ª
+  AVALIAÇÃO (28/08), contra o HEAD `2847edf`.** Os **18 criteria**: **14 passam**
+  com evidência de execução dele no HEAD · **2 dispensados pelo dono SEM
+  execução** (AC-3.2.3 e AC-3.3.2 — ☠️ risco aceito, não teste que passou) · **2
+  abertos** (AC-3.2.6, que ele diagnosticou como **MAL POSTO**, e AC-3.3.6) ·
+  **ZERO reprovados**. ⛔ Só o `evaluator` mexe no `progress`.
+- ☠️ **O QUE ESTE `done` NÃO AFIRMA: que os gates abençoaram o HEAD.** Ele mesmo
+  escreveu isso. `acessibilidade` (3ª), `conserta-design-ruim` (3ª) e
+  `discriminacao` (4ª) rodaram contra **`39dbbf8`**, e o **`d147439` mudou 518
+  linhas de produção depois** — **nenhum dos seis gates mediu o `2847edf`**. Ele
+  aprovou **por mérito**, verificando o MECANISMO dos consertos em vez do carimbo:
+  *"reprovar aqui seria fabricar a reprovação sobre a ausência do CARIMBO, não da
+  propriedade"*. ⚠️ Quem retomar o épico herda essa lacuna sabendo dela: ela é
+  **declarada**, não esquecida.
+- ✅ **MERGEADO E EMPURRADO** (28/08): merge `fa53e58` em `dev`, branch
+  `fix/icp-s3-n03-e-residuo` **deletada**, push `01a93c3..fa53e58` com **38
+  commits**. ⚠️ **A regra antiga "nada foi empurrado / push nunca autorizado"
+  DEIXOU DE VALER** — o dono autorizou e o push aconteceu; `dev` e `origin/dev`
+  estão iguais em `fa53e58`. ⛔ O que **ainda não** foi empurrado é o commit de
+  higiene do log (`1bb5826`, na branch `fix/pos-icp-s3-higiene-e-b446`): um
+  commit à frente de `dev`. **Autorização de push é por vez, não permanente.**
 - 🔴 **A SUÍTE-ALVO DO SPRINT NÃO É MAIS `apps/web`** — travas migraram para
   `@repo/core` e `@repo/contracts`, e a da policy mora em `@repo/db`. Medir só o
   `web` reporta **sobrevivente falso**, e isso já aconteceu com um gate deste
@@ -160,6 +172,27 @@ projeto inteiro contra as 12 normas hoje.
   · **AC-3.2.6** e **AC-3.3.6** (375px + acessibilidade). Os dispensados por ele
   em 27/08 (AC-3.2.3 e AC-3.3.2) estão em `docs/CHECKLIST-LANCAMENTO.md`, A6.1 —
   ☠️ **risco aceito, não teste que passou**.
+- 🐛 **TRÊS IDs NOVOS SAÍRAM DO FECHAMENTO** (`1bb5826`), nenhum consertado:
+  **B446** — a família do *"clique que não responde"* (**63 call-sites**, 44 com
+  botão preso). ⛔ **Não consertar por instância**: a classe tem 63 membros e o
+  conserto um a um repete o padrão que gerou o bug; a saída é helper
+  compartilhado. ⚠️ A coluna de remediação dela **afirmava falso** que os METAs
+  do sprint 3 já cobriam o helper — **não cobrem** (os três chaveiam em
+  `issueDocument` e na substring `getDocumentUrl`, e um helper em
+  `signature-panel` é invisível aos três); o conserto exige um **QUARTO META, de
+  inventário e não de forma**. · **B447** — o irmão da **B430/D70**: o token do
+  `/p/{token}` atravessa o scrubbing do Sentry, **medido SERVINDO**; segue 🟡
+  porque essa rota tem rate limit e 2º fator, ao contrário do `/verificar`. ·
+  **B448** — a metade de **PROCESSO** da B423: `pnpm build` **não está** na lista
+  de comandos do fechamento de sprint.
+- 📊 **O LOG DE BUGS ESTÁ CONCILIADO** — `docs/BUGS-ABERTOS.md` é gerado de
+  `docs/BUGS.md` (`python .claude/bugs_abertos.py docs/BUGS.md -o
+  docs/BUGS-ABERTOS.md`) e bate: **374 linhas · 43 abertas · 2 bloqueadas · 329
+  fechadas**. ⚠️ **Dos 43 abertos, 3 NÃO SÃO TRABALHO** e a próxima sessão vai
+  reperguntar: **B403** e **B413** são *won't-fix* decididos pelo dono (**D135** e
+  **D141**, `SPEC-ASSISTENTE-IA`) e **B420** **não procede** (a medição é que
+  errou, não o código). **Pendente real: 40.** ✅ E **nenhum é 🔴** — a severidade
+  máxima em aberto é 🟡 (11 🟡 · 32 🔵).
 - 🙋 **PEDEM `D*` E NÃO TÊM**: **B431** (rate limit da rota anônima) · **B425**
   (os testes de `packages/db` fora do CI — o comando padrão sai verde com 170
   skipped, e a trava da policy está entre eles) · o **nome do paciente no log do
@@ -167,9 +200,9 @@ projeto inteiro contra as 12 normas hoje.
   call-sites sem `try/catch`** (30% das escritas Prisma de `lib/actions/`). Os
   dois últimos são **pré-existentes e escopo de sprint próprio** — não os puxe
   para dentro deste.
-- ⚠️ **A NUMERAÇÃO `D*` COLIDE ENTRE SPECs E NINGUÉM DECIDIU AINDA.** `D50–D74`
-  existem com conteúdos DIFERENTES na `SPEC-ICP-CERTILLION` e na
-  `SPEC-ADMIN-OPERACAO`. Mantive a numeração local (é o que os commits e o
+- ⚠️ **A NUMERAÇÃO `D*` COLIDE ENTRE SPECs E NINGUÉM DECIDIU AINDA.** `D50–D75`
+  existem com conteúdos DIFERENTES na `SPEC-ICP-CERTILLION` (D50–D75) e na
+  `SPEC-ADMIN-OPERACAO` (D50–D76) — a faixa cresceu com a **D75**. Mantive a numeração local (é o que os commits e o
   `BUGS.md` já citam); **sempre cite a SPEC junto do `D*`**. É a mesma classe da
   **B424** (tag `@spec:` sem namespace), agora nas decisões.
 - ⚠️ **UMA MIGRATION NESTE SPRINT** (`20260826150000`), aditiva, aplicada em DEV
