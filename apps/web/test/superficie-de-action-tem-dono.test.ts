@@ -245,6 +245,7 @@ const GRADES = [
   "encontro-que-navega-responde.test.tsx",
   "nucleo-clinico-do-encontro-responde.test.tsx",
   "sessao-e-compartilhamento-responde.test.tsx",
+  "paciente-e-acervo-responde.test.tsx",
 ] as const;
 
 const escaparParaRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -299,16 +300,19 @@ const PENDENTES: Record<string, string> = {
      cabeçalho na fila do `docs/BUGS.md`, senão a comparação das duas listas
      reprova no mesmo commit. */
 
-  /* ── fatia 5 — o PACIENTE (cadastro, importação, ficha) ── */
-  "components/dashboard/patients/board.tsx": "fatia 5 — paciente",
-  "components/dashboard/patients/edit-patient-form.tsx": "fatia 5 — paciente",
-  "components/dashboard/patients/import-wizard.tsx": "fatia 5 — paciente",
-  "components/dashboard/patients/new-patient-dialog.tsx": "fatia 5 — paciente",
-  "components/dashboard/patients/stage-dialogs.tsx": "fatia 5 — paciente",
-  "components/pacientes/imported-record-review.tsx": "fatia 5 — paciente",
-  "components/pacientes/imported-record-viewer.tsx": "fatia 5 — paciente",
-  "components/pacientes/imported-records-section.tsx": "fatia 5 — paciente",
-  "components/pacientes/patient-actions-menu.tsx": "fatia 5 — paciente",
+  /* ── fatia 5 — o PACIENTE (cadastro, importação, ficha): ZERADA ──
+     ✅ As NOVE saíram daqui de uma vez, pela grade
+     `paciente-e-acervo-responde.test.tsx` (16 gestos sobre 15 call-sites), e
+     nenhuma foi apagada — passaram a vir de `COBERTAS`, e o caso da interseção
+     reprova se alguém as reescrever aqui:
+       • `board`, `edit-patient-form`, `import-wizard`, `new-patient-dialog`,
+         `stage-dialogs`, `imported-record-review`, `imported-record-viewer`,
+         `imported-records-section`, `patient-actions-menu`.
+     ⚠️ **Não há entrada de fatia 5 abaixo, e isso é o estado correto** — a
+     ausência é a dívida paga, e o cabeçalho dela saiu da fila do `docs/BUGS.md`
+     em vez de virar `· 0` (precedente da fatia 4c). Quem reabrir a fatia recria
+     o bloco aqui E o cabeçalho lá, senão a comparação das duas listas reprova no
+     mesmo commit. */
 
   /* ── fatia 6 — a AGENDA ── */
   "components/agenda/agenda-client.tsx": "fatia 6 — agenda",

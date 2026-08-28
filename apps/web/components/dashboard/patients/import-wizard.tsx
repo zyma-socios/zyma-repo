@@ -23,6 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@repo/ui/select";
+import { CADASTRO_SEM_CONFIRMACAO } from "@repo/contracts";
+import { chamarAction } from "@/lib/chamar-action";
 import { bulkCreatePatients } from "@/lib/actions/patients";
 
 /*
@@ -222,10 +224,43 @@ export function ImportWizard({
   const valid = validated.filter((r) => r.data);
   const invalid = validated.filter((r) => r.error);
 
+  /**
+   * ☠️ IMPORTAR A PLANILHA — **B446**, fatia 5. Classe de ESCRITA, e a única que
+   * MULTIPLICA.
+   *
+   * 🔴 `patient.createMany` roda **sem `skipDuplicates`**. Repetir não cria uma
+   * ficha duplicada: cria a **leva inteira** de novo, com o tamanho da planilha.
+   * O contrato aceita até 2000 linhas.
+   *
+   * ⚠️ Divide a `CADASTRO_SEM_CONFIRMACAO` com o cadastro avulso, e a
+   * conferência de que o contexto é o mesmo foi feita: o que difere entre eles é
+   * o VOLUME; o que a frase promete depende só de onde está a evidência, e nos
+   * dois ela está na lista de pacientes. *"Confira nesta tela"* seria falso aqui
+   * também — o assistente está no passo de conferência, que mostra a PLANILHA e
+   * não a lista.
+   *
+   * ☠️ **A guarda `if (pending) return` é a única desta fatia num botão
+   * `type="button"`**, e por isso é a única que não conserta a pintura do
+   * `type="submit"` — aqui o `onClick` neutralizado do DS já barrava. Ela fica
+   * pelo mesmo motivo que a guarda de baixo existe: a decisão de travar é do
+   * handler, e deixá-la só no componente de UI é pôr a trava no consumidor.
+   */
   async function confirmImport() {
+    if (pending) return;
     setPending(true);
-    const res = await bulkCreatePatients({ patients: valid.map((r) => r.data!) });
+    const res = await chamarAction(
+      () => bulkCreatePatients({ patients: valid.map((r) => r.data!) }),
+      {
+        semResposta: CADASTRO_SEM_CONFIRMACAO,
+        rotulo: "pacientes-importar-planilha",
+        executarGesto: () => router.refresh(),
+      },
+    );
     setPending(false);
+    /* `null` quer dizer *quem clicou já foi avisado pelo helper*. O passo de
+       conferência FICA: o desfecho é incerto e ir para "concluído" afirmaria uma
+       importação que ninguém observou. */
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;

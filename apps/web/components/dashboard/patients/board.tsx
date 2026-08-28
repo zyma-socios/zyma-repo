@@ -45,6 +45,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
+import { ACAO_SEM_CONFIRMACAO } from "@repo/contracts";
+import { chamarAction } from "@/lib/chamar-action";
 import { movePatientStage, reorderStages } from "@/lib/actions/patients";
 import { EmptyState } from "../empty-state";
 
@@ -156,27 +158,68 @@ export function PatientsBoard({
   const stageName = (id: string | null) =>
     ordered.find((s) => s.id === id)?.name ?? "—";
 
+  /**
+   * ☠️ MOVER O PACIENTE DE COLUNA — **B446**, fatia 5. O membro em que o defeito
+   * não era *"falta resposta"*: era **a tela AFIRMANDO o que não sabe**.
+   *
+   * A pintura otimista põe o cartão na coluna nova ANTES da resposta e o ramo
+   * `!res.ok` a desfaz. Com a promessa REJEITANDO, o `await` estourava e o
+   * `setPatients(before)` **nunca rodava**: o cartão ficava na coluna errada,
+   * sem toast nenhum, e quem clicou concluía que o paciente tinha mudado de
+   * estágio. É o modo de falha mais caro da família porque não parece falha.
+   *
+   * 🔴 **A DECISÃO: a pintura VOLTA também na janela sem resposta** — e ela é
+   * contra o reflexo da classe de leitura, que só avisa e manda tentar de novo.
+   * O precedente é medido nesta casa: a `CONSENTIMENTO_SEM_CONFIRMACAO` escolheu
+   * exatamente isto e escreveu o porquê — *"o valor de repouso é o único para o
+   * qual existe evidência"*. Manter a pintura seria afirmar um desfecho que
+   * ninguém observou; o valor antigo, ao menos, foi observado. E com o cartão de
+   * volta na origem, repetir o gesto é possível e converge.
+   *
+   * Classe de LEITURA: `patient.update { stageId }` para o mesmo valor não cria
+   * linha nenhuma. Sem trava — nunca houve, e repetir não custa nada.
+   */
   async function moveTo(patient: BoardPatient, stageId: string) {
     if ((patient.stageId ?? defaultStageId) === stageId) return;
     const before = patients;
     setPatients((ps) => ps.map((p) => (p.id === patient.id ? { ...p, stageId } : p)));
-    const res = await movePatientStage({ patientId: patient.id, stageId });
-    if (!res.ok) {
+    const res = await chamarAction(() => movePatientStage({ patientId: patient.id, stageId }), {
+      semResposta: ACAO_SEM_CONFIRMACAO,
+      rotulo: "paciente-mover-coluna",
+    });
+    if (!res || !res.ok) {
       setPatients(before);
-      toast.error(res.error);
+      if (res) toast.error(res.error);
       return;
     }
     toast.success(`${patient.name} movido para "${stageName(stageId)}".`);
     router.refresh();
   }
 
+  /**
+   * REORDENAR AS COLUNAS — **B446**, fatia 5.
+   *
+   * Classe de LEITURA: `reorderStages` grava `order` por id a partir da lista
+   * enviada. Repetir o mesmo gesto com o mesmo estado local reescreve os mesmos
+   * números e **converge**.
+   *
+   * ⚠️ **O `router.refresh()` saiu do caminho da janela sem resposta, e é
+   * deliberado.** Antes ele rodava sempre — inclusive depois de uma recusa. Numa
+   * chamada que não respondeu, recarregar é o gesto que a classe de LEITURA
+   * **não aceita por tipo**: ele diria a quem clicou que há o que conferir na
+   * tela quando a instrução certa é simplesmente tentar de novo.
+   */
   async function shiftStage(stage: BoardStage, dir: -1 | 1) {
     const ids = ordered.map((s) => s.id);
     const i = ids.indexOf(stage.id);
     const j = i + dir;
     if (j < 0 || j >= ids.length) return;
     [ids[i], ids[j]] = [ids[j]!, ids[i]!];
-    const res = await reorderStages({ orderedIds: ids });
+    const res = await chamarAction(() => reorderStages({ orderedIds: ids }), {
+      semResposta: ACAO_SEM_CONFIRMACAO,
+      rotulo: "colunas-reordenar",
+    });
+    if (!res) return;
     if (!res.ok) toast.error(res.error);
     router.refresh();
   }

@@ -397,6 +397,70 @@ export const ACESSO_DO_PACIENTE_SEM_RESPOSTA =
   "Não recebemos resposta agora. Tente de novo em alguns instantes; se continuar assim, fale com quem atendeu você. Por segurança, este link aceita um número limitado de tentativas.";
 
 /**
+ * O que quem clicou lê quando CADASTRAR paciente não chega a responder.
+ *
+ * ☠️ **Classe de ESCRITA, e serve aos DOIS call-sites de cadastro** — o
+ * `createPatient` do diálogo de paciente novo e o `bulkCreatePatients` do
+ * assistente de planilha. Nenhum dos dois converge, e foi lido na action:
+ * `patient.create` é **incondicional** (não há dedupe por nome, por CPF nem por
+ * telefone — os três foram procurados) e `createMany` roda **sem
+ * `skipDuplicates`**. Repetir cria a segunda ficha; repetir a planilha cria a
+ * segunda leva inteira.
+ *
+ * 🔴 **Por que a ficha duplicada é cara o bastante para gastar uma frase.** Ela
+ * não é ruído de cadastro: o prontuário do mesmo paciente passa a nascer em dois
+ * lugares, e a partir do primeiro registro vinculado a duplicata **não pode mais
+ * ser apagada** — `canHardDeletePatient` reprova, e a invariante 4 manda
+ * arquivar. O conserto vira convivência.
+ *
+ * ⚠️ **Ela manda conferir na LISTA DE PACIENTES, e não "nesta tela" — de
+ * propósito.** A `ALTERACAO_SEM_CONFIRMACAO` não serve aqui pela razão exata que
+ * a `ENCONTRO_SEM_CONFIRMACAO` já registrou: nos dois call-sites o que está na
+ * frente de quem clicou é um DIÁLOGO, e o diálogo não lista paciente nenhum.
+ * *"Confira nesta tela"* seria falso no instante em que fosse escrito (B432).
+ *
+ * ⛔ **Furo declarado, o mesmo da `ENCONTRO_SEM_CONFIRMACAO`**: o `executarGesto`
+ * dos dois é `router.refresh()`, que re-busca a lista ATRÁS do diálogo mas não o
+ * fecha — a caminhada até a lista fica com quem clicou. Fechar o diálogo foi
+ * considerado e **recusado**: no cadastro avulso ele leva junto o formulário que
+ * a pessoa acabou de preencher, e perder o que foi digitado é defeito pior que o
+ * consertado. O gesto é o mais forte que não custa nada.
+ */
+export const CADASTRO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação. Antes de cadastrar de novo, confira na lista de pacientes se o cadastro já entrou.";
+
+/**
+ * O que quem clicou lê quando EXCLUIR o paciente não chega a responder.
+ *
+ * ☠️ **É da classe de LEITURA, e este é o membro em que a classe mais assusta**:
+ * é o hard delete de um paciente, o ato mais destrutivo desta fatia. Quem decide
+ * — como sempre — é a CONSEQUÊNCIA DE REPETIR, lida na action: a segunda chamada
+ * faz `findUnique`, não acha a linha e devolve `"Paciente não encontrado."`
+ * **antes** de qualquer `delete`. Não existe segunda exclusão, não nasce
+ * `AuditLog` novo, nada é criado.
+ *
+ * ⚠️ **CONVERGIR não é ser REVERSÍVEL, e as duas coisas foram medidas
+ * separadas.** A exclusão que aconteceu **não volta** — `patient.delete`, sem
+ * soft delete no caminho. O que a classe da frase pergunta é só a primeira, e é
+ * por isso que mandar tentar de novo aqui é seguro: a segunda tentativa não
+ * destrói nada que a primeira não tenha destruído.
+ *
+ * 🔴 **Por que não a `ACAO_SEM_CONFIRMACAO`.** A genérica promete *"repetir não
+ * cria um segundo registro clínico"* — verdade, e completamente ao lado do que
+ * quem acabou de mandar excluir precisa saber. Ele não teme criar: teme ter
+ * destruído sem saber. A informação acionável é a outra, e ela é a mesma da
+ * `CANCELAMENTO_SEM_CONFIRMACAO`: **a segunda resposta conta o que aconteceu**.
+ *
+ * 🔴 E essa promessa foi conferida, como as outras duas que a fazem: a recusa da
+ * repetição é frase de gente (*"Paciente não encontrado."*), e o call-site a joga
+ * na tela com `toast.error(res.error)`. ⛔ Se um dia a exclusão passar a
+ * responder `ok: true` calada sobre paciente inexistente, esta metade vira
+ * mentira e a frase muda junto.
+ */
+export const EXCLUSAO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação da exclusão. Tente de novo: se o paciente já tiver sido excluído, a resposta vai dizer isso.";
+
+/**
  * Toda frase da classe ESCRITA. O helper exige `executarGesto` junto de
  * qualquer uma delas.
  */
@@ -406,6 +470,7 @@ export const FRASES_COM_GESTO = [
   ALTERACAO_SEM_CONFIRMACAO,
   ENCONTRO_SEM_CONFIRMACAO,
   MODO_MANUAL_SEM_CONFIRMACAO,
+  CADASTRO_SEM_CONFIRMACAO,
 ] as const;
 
 /** Toda frase da classe LEITURA IDEMPOTENTE. O helper não aceita gesto nelas. */
@@ -420,6 +485,7 @@ export const FRASES_SEM_GESTO = [
   GRAVACAO_SEM_CONFIRMACAO,
   ACAO_SEM_CONFIRMACAO,
   ACESSO_DO_PACIENTE_SEM_RESPOSTA,
+  EXCLUSAO_SEM_CONFIRMACAO,
 ] as const;
 
 /** Frase de escrita: não afirma falha, não manda repetir, manda CONFERIR. */

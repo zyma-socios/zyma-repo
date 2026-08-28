@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  ACAO_SEM_CONFIRMACAO,
   CANONICAL_FIELDS,
   type CanonicalFieldKey,
   DEFAULT_TEMPLATES,
@@ -49,6 +50,7 @@ import {
   reprocessImportedRecord,
   updateImportedRecordExtraction,
 } from "@/lib/actions/imported-records";
+import { chamarAction } from "@/lib/chamar-action";
 import { ImportedRecordFilePanel } from "./imported-record-viewer";
 
 /** Linha da revisão — inclui o estado da extração e a própria extração (conteúdo clínico). */
@@ -141,14 +143,36 @@ export function ImportedRecordReview({
     onOpenChange(next);
   }
 
+  /**
+   * SALVAR A EXTRAÇÃO REVISADA — **B446**, fatia 5.
+   *
+   * ⚠️ **Classe de LEITURA, e ela escreve TEXTO CLÍNICO** — é o membro desta
+   * fatia em que a classe mais parece errada. Quem decide é a consequência de
+   * repetir, lida na action: `importedRecord.update { extraction }` com o mesmo
+   * payload, `last-write-wins` **declarado no docblock dela**, sem versionamento.
+   * O segundo salvamento deixa exatamente o mesmo estado. O que sobra da
+   * repetição é uma segunda linha de trilha, e ela é verdadeira.
+   *
+   * ✅ E a extração **não é registro assinado** (D40): é um índice editável para
+   * sempre, e o arquivo original continua sendo o documento válido. Não existe
+   * caminho que a transforme em `ProntuarioEntry`.
+   */
   async function save() {
-    if (!record) return;
+    if (!record || saving) return;
     setSaving(true);
-    const res = await updateImportedRecordExtraction({
-      importedRecordId: record.id,
-      extraction: editableFieldsToStructured(values),
-    });
+    const res = await chamarAction(
+      () =>
+        updateImportedRecordExtraction({
+          importedRecordId: record.id,
+          extraction: editableFieldsToStructured(values),
+        }),
+      { semResposta: ACAO_SEM_CONFIRMACAO, rotulo: "extracao-salvar" },
+    );
     setSaving(false);
+    /* `null` quer dizer *quem clicou já foi avisado*. A baseline NÃO anda: o
+       preenchimento fica e a tela continua dizendo "Alterações não salvas", que é
+       a única coisa que se sabe. */
+    if (!res) return;
     if (!res.ok) {
       // Erro do servidor NÃO perde o preenchimento (baseline formulário).
       toast.error(res.error);
@@ -159,11 +183,36 @@ export function ImportedRecordReview({
     router.refresh();
   }
 
+  /**
+   * REPROCESSAR A EXTRAÇÃO — **B446**, fatia 5. UM handler, **DOIS botões**
+   * ("Reprocessar" na tela que FALHOU, "Gerar extração" na que nunca teve),
+   * como o `startManualEntry` da fatia 4c.
+   *
+   * 🔴 **Classe de LEITURA, e a razão é contraintuitiva o bastante para ficar
+   * escrita: reprocessar CUSTA IA PAGA.** A pergunta *"repetir cobra duas
+   * vezes?"* foi medida, e a resposta é **não** — mas **não é a franquia que
+   * segura**. O `registerAiImportRetry` é um TETO de 3 por registro, e o
+   * docblock dele diz textualmente que "não segura reprocessamentos repetidos".
+   * Quem segura é a **guarda de estado**, que roda ANTES dela: com
+   * `extractionState` em `PENDENTE`/`EXTRAINDO` a action recusa com *"A extração
+   * já está em processamento."*. Se a primeira chamada gravou, a segunda é
+   * recusada de graça, sem consumir retry e sem enfileirar segundo job.
+   *
+   * ⚠️ Mesma conclusão que o `retryProcessing` da fatia 4c e **mecanismo
+   * diferente** — lá era unicidade no banco, aqui é estado. Vale registrar
+   * porque a leitura apressada ("tem franquia, logo está protegido") chega à
+   * resposta certa pelo caminho errado, e o caminho errado quebra no dia em que
+   * a guarda de estado sair.
+   */
   async function reprocess() {
-    if (!record) return;
+    if (!record || reprocessing) return;
     setReprocessing(true);
-    const res = await reprocessImportedRecord({ importedRecordId: record.id });
+    const res = await chamarAction(() => reprocessImportedRecord({ importedRecordId: record.id }), {
+      semResposta: ACAO_SEM_CONFIRMACAO,
+      rotulo: "extracao-reprocessar",
+    });
     setReprocessing(false);
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;

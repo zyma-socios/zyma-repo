@@ -24,6 +24,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@repo/ui/select";
+import { ACAO_SEM_CONFIRMACAO } from "@repo/contracts";
+import { chamarAction } from "@/lib/chamar-action";
 import { updatePatient } from "@/lib/actions/patients";
 import { maskCpfInput, maskPhoneInput } from "@/lib/masks";
 
@@ -61,17 +63,38 @@ export function EditPatientForm({ patient }: { patient: EditablePatient }) {
     },
   });
 
+  /**
+   * SALVAR OS DADOS CADASTRAIS — **B446**, fatia 5.
+   *
+   * ⚠️ **Classe de LEITURA, e o verbo engana como no `SALVAMENTO_SEM_CONFIRMACAO`
+   * da fatia 4b**: `patient.update` com o mesmo payload não versiona nada e
+   * deixa exatamente o mesmo estado. Repetir **converge**. (Sai uma segunda
+   * linha de `AuditLog`, e ela é verdadeira: houve mesmo uma segunda tentativa —
+   * trilha não é artefato clínico.)
+   *
+   * A genérica de leitura basta: este call-site não carrega informação que ela
+   * não possa carregar, e frase por call-site é como a família A14 nasceu.
+   *
+   * ☠️ A guarda `if (pending) return` conserta a trava que era PINTURA —
+   * `type="submit"` atravessa a neutralização do `onClick` do `Button` do DS.
+   */
   async function onSubmit(values: FormValues) {
+    if (pending) return;
     setPending(true);
-    const res = await updatePatient({
-      patientId: patient.id,
-      name: values.name,
-      birthDate: values.birthDate || null,
-      phone: values.phone || null,
-      cpf: values.cpf || null,
-      sex: values.sex || null,
-    });
+    const res = await chamarAction(
+      () =>
+        updatePatient({
+          patientId: patient.id,
+          name: values.name,
+          birthDate: values.birthDate || null,
+          phone: values.phone || null,
+          cpf: values.cpf || null,
+          sex: values.sex || null,
+        }),
+      { semResposta: ACAO_SEM_CONFIRMACAO, rotulo: "paciente-editar" },
+    );
     setPending(false);
+    if (!res) return;
     if (!res.ok) {
       if (res.error.toLowerCase().includes("cpf")) {
         form.setError("cpf", { message: res.error });
