@@ -37,6 +37,11 @@ export * from "./entitlements";
 export * from "./permissions";
 export * from "./team";
 export * from "./signature";
+/*
+ * A copy do clique que não recebe resposta (B446) — vem DEPOIS de `signature`
+ * porque deriva duas frases de lá para dentro das uniões de tipo.
+ */
+export * from "./resposta-sem-confirmacao";
 export * from "./financeiro";
 /*
  * ⚠️ `company-ledger` NÃO é o vizinho de cima. `financeiro` é o caixa DA

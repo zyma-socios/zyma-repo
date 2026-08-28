@@ -411,10 +411,17 @@ export const FALHA_AO_BAIXAR_DOCUMENTO =
  * ⚠️ Não nomeia variável de ambiente, não diz que o suporte foi avisado (o
  * alarme depende de haver DSN) e não manda "tentar de novo": tentar de novo é
  * exatamente o gesto que pode duplicar o documento.
+ *
+ * ⛔ **LITERAL ÚNICA, e a quebra de linha NÃO pode voltar** — B446, 28/08/2026.
+ * Enquanto isto era `"…" + "…"`, o TS inferia **`string`** e não o literal, e
+ * `string` dentro da união `FraseComGesto`
+ * (`packages/contracts/src/resposta-sem-confirmacao.ts`) **absorveria a união
+ * inteira**: o compilador pararia de reprovar frase de leitura em call-site de
+ * escrita, que é a única coisa que aquele tipo existe para impedir. O texto
+ * aqui é byte a byte o de antes; só a concatenação saiu.
  */
 export const EMISSAO_SEM_CONFIRMACAO =
-  "Não recebemos a confirmação da emissão. Antes de gerar de novo, confira a " +
-  "lista de documentos: se o documento já estiver lá, ele foi emitido.";
+  "Não recebemos a confirmação da emissão. Antes de gerar de novo, confira a lista de documentos: se o documento já estiver lá, ele foi emitido.";
 
 /**
  * A COPY DA ROTA PÚBLICA DE VERIFICAÇÃO (`/verificar/{protocolo}`).
