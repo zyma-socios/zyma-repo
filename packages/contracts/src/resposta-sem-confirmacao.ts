@@ -119,6 +119,48 @@ export const CONEXAO_SEM_RESPOSTA =
   "Não recebemos resposta do seu provedor de certificado. Tente de novo.";
 
 /**
+ * O que o médico lê quando PEDIR a exportação do acervo não chega a responder.
+ *
+ * ☠️ Por que não é da classe de escrita, embora pedir uma exportação escreva: a
+ * `requestClinicExport` é **idempotente por desenho**. `reserveClinicExportSlot`
+ * devolve `existing` (o mesmo `jobId`) para um job já em andamento — o comentário
+ * dela chama isso de "o clique duplo" —, e acima disso há um teto durável de
+ * 1/24h por clínica. **Repetir não pode criar um segundo pacote**, e é isso que
+ * decide a classe: a consequência de repetir, não o verbo.
+ *
+ * ⚠️ E a frase gasta a segunda metade dizendo exatamente isso. Sem essa
+ * informação o médico hesita — "exportar o acervo inteiro" soa caro e definitivo,
+ * e a hesitação diante de um botão que não respondeu é o que a família inteira
+ * combate. Não há como ele conferir na tela: o card mostra o status que já tinha
+ * em mãos, e ele só muda quando alguém pergunta ao servidor de novo.
+ */
+export const EXPORTACAO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação do pedido de exportação. Tente de novo: pedir duas vezes não gera dois pacotes.";
+
+/**
+ * O que o médico lê quando registrar o CONSENTIMENTO não chega a responder.
+ *
+ * ☠️ Esta é a tela do lote em que a mentira custa mais caro, e o custo é dos DOIS
+ * lados: marcar sem gravar faz o médico crer que o lembrete sai; desmarcar sem
+ * gravar faz o paciente que pediu para parar continuar recebendo. Quem decide é
+ * o banco — o sweeper lê a linha de `Consent`, nunca a tela.
+ *
+ * ⚠️ **É da classe de LEITURA mesmo sendo uma escrita**, pela mesma regra da
+ * `CONEXAO_SEM_RESPOSTA`: a action só cria linha se não houver uma ATIVA e só
+ * revoga se houver, então repetir **converge** para o valor pedido em vez de
+ * empilhar registro. O retry aqui não é só barato — é o único jeito de sair da
+ * dúvida, porque não há nada nesta tela que revele a linha do banco.
+ *
+ * 🔴 A primeira metade da frase existe por causa do que o médico VÊ acontecer: a
+ * marcação volta sozinha para o valor anterior. Sem explicação, isso parece um
+ * clique que não pegou — e o médico clica de novo achando que errou a mira, em
+ * vez de saber que está tentando de novo de propósito. O valor de repouso é o
+ * único para o qual existe evidência, e por isso é ele que fica na tela.
+ */
+export const CONSENTIMENTO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação e a marcação voltou como estava. Tente de novo: registrar de novo não duplica o consentimento.";
+
+/**
  * Toda frase da classe ESCRITA. O helper exige `executarGesto` junto de
  * qualquer uma delas.
  */
@@ -133,6 +175,8 @@ export const FRASES_SEM_GESTO = [
   FALHA_AO_BAIXAR_DOCUMENTO,
   FALHA_AO_ABRIR_ARQUIVO,
   CONEXAO_SEM_RESPOSTA,
+  EXPORTACAO_SEM_CONFIRMACAO,
+  CONSENTIMENTO_SEM_CONFIRMACAO,
 ] as const;
 
 /** Frase de escrita: não afirma falha, não manda repetir, manda CONFERIR. */

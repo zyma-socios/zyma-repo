@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { Download, FileArchive, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { EXPORTACAO_SEM_CONFIRMACAO, FALHA_AO_ABRIR_ARQUIVO } from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import {
@@ -11,6 +12,7 @@ import {
   requestClinicExport,
   type ClinicExportStatus,
 } from "@/lib/actions/clinical-export";
+import { chamarAction } from "@/lib/chamar-action";
 
 /**
  * Exportação do acervo da clínica (Épico 23) — a saída pela porta da frente.
@@ -37,38 +39,85 @@ export function ClinicExportCard({ initial }: { initial: ClinicExportStatus | nu
     return () => clearInterval(timer);
   }, [running]);
 
+  /**
+   * ☠️ A rejeição aqui não deixava o botão preso: **derrubava a tela** — B446.
+   *
+   * Medido nesta bancada com o código anterior: callback `async` que REJEITA
+   * dentro de `startTransition` não vira `{ok:false}` nem para no componente.
+   * React trata como erro não capturado e **desmonta a raiz** (aqui a rota inteira
+   * cai no `app/(app)/error.tsx`). O médico não lê recusa nenhuma: a tela some.
+   * ⚠️ `isPending` nunca ficou preso — com `chamarAction`, que nunca rejeita, a
+   * callback também nunca rejeita e o ciclo fecha sozinho. Por isso NÃO existe
+   * estado de ocupado próprio aqui.
+   *
+   * 🔴 **`EXPORTACAO_SEM_CONFIRMACAO`, da classe de LEITURA**, pela consequência
+   * de repetir: `reserveClinicExportSlot` devolve `existing` com o MESMO `jobId`
+   * para um job em andamento e há teto durável de 1/24h por clínica — pedir duas
+   * vezes não gera dois pacotes. A frase diz isso em voz alta porque é o que tira
+   * a hesitação diante de um botão que exporta o acervo inteiro.
+   *
+   * ⚠️ O toast do sucesso subiu para ANTES do `getClinicExportStatus()`. A action
+   * já respondeu `ok` nesse ponto; deixar o aviso depois de uma segunda chamada
+   * de rede fazia a confirmação depender dela. Ver o furo declarado abaixo.
+   */
   function request() {
     startTransition(async () => {
-      const result = await requestClinicExport();
+      const result = await chamarAction(() => requestClinicExport(), {
+        semResposta: EXPORTACAO_SEM_CONFIRMACAO,
+        rotulo: "exportar-acervo-da-clinica",
+      });
+      /* `null` quer dizer *"o médico já foi avisado"*, e não *"falhou"*. */
+      if (!result) return;
       if (!result.ok) {
         toast.error(result.error);
         return;
       }
-      setStatus(await getClinicExportStatus());
       toast.success("Exportação iniciada. Avisamos aqui quando ficar pronta.");
+      /*
+       * ⛔ FURO DECLARADO: este `getClinicExportStatus` continua SEM proteção, e
+       * os outros dois desta tela também (o polling do `useEffect` e o ramo de
+       * recusa do `download`). Ele está fora dos quatro call-sites desta fatia e
+       * migrá-lo aqui seria consertar por instância o que a fatia 3 vai fechar
+       * por inventário. Enquanto isso, ele é a última coisa do handler: se cair,
+       * o médico já leu que a exportação começou.
+       */
+      setStatus(await getClinicExportStatus());
     });
   }
 
+  /**
+   * ☠️ Mesmo `finally` sem `catch` do `export-record-button`, e mesmo estrago:
+   * o spinner some, o botão volta a *"Baixar"* e **nada é dito** — a tela de quem
+   * não recebeu o arquivo fica igual à de quem recebeu.
+   *
+   * 🔴 **`FALHA_AO_ABRIR_ARQUIVO`**: é a mesma frase do botão do paciente, de
+   * propósito. Buscar um link presigned é leitura pura — repetir não cria nada —,
+   * e escrever uma segunda redação para a mesma situação é exatamente como a
+   * família A14 nasceu.
+   */
   async function download() {
     if (!status) return;
     setDownloading(true);
-    try {
-      const result = await getClinicExportUrl(status.id);
-      if (!result.ok || !result.data) {
-        toast.error(result.ok ? "Pacote indisponível." : result.error);
-        setStatus(await getClinicExportStatus());
-        return;
-      }
-      const a = document.createElement("a");
-      a.href = result.data.url;
-      a.rel = "noopener";
-      a.download = result.data.fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } finally {
-      setDownloading(false);
+    const result = await chamarAction(() => getClinicExportUrl(status.id), {
+      semResposta: FALHA_AO_ABRIR_ARQUIVO,
+      rotulo: "baixar-acervo-da-clinica",
+    });
+    setDownloading(false);
+
+    if (!result) return;
+    if (!result.ok || !result.data) {
+      toast.error(result.ok ? "Pacote indisponível." : result.error);
+      /* ⛔ Mesmo furo declarado do `request` — e aqui também é a última linha. */
+      setStatus(await getClinicExportStatus());
+      return;
     }
+    const a = document.createElement("a");
+    a.href = result.data.url;
+    a.rel = "noopener";
+    a.download = result.data.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
 
   return (
