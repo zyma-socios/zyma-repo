@@ -220,11 +220,12 @@ const DESCARTADOS = IMPORTAM_ACTION.filter((a) => !ehSuperficie(a));
  * não entre aqui não afrouxa nada — as superfícies dela continuam cobradas em
  * `PENDENTES`, e o arquivo fica vermelho até alguém reconciliar.
  *
- * ⚠️ **A quinta (fatia 4a) NÃO tem META de família, e é deliberado** — está
- * declarado no furo nº 1 dela. Um META chaveado em `@/lib/actions/scribe`
- * cobraria as outras superfícies da fatia 4 que aquela fatia não migrou, e
+ * ⚠️ **A quinta (fatia 4a) e a sexta (fatia 4b) NÃO têm META de família, e é
+ * deliberado** — está declarado no furo nº 1 de cada uma. Um META chaveado em
+ * `@/lib/actions/scribe` cobraria as superfícies da fatia 4 que elas não
+ * migraram (hoje `session-client`, `share-access` e `share-dialog`), e
  * inventário parcial que se anuncia completo é pior que inventário nenhum. Quem
- * responde *"quem mais existe?"* por ela é ESTE arquivo, que é o ponto: a
+ * responde *"quem mais existe?"* por elas é ESTE arquivo, que é o ponto: a
  * ausência do META de família não abre buraco, porque a equação abaixo cobre o
  * escopo inteiro.
  */
@@ -234,6 +235,7 @@ const GRADES = [
   "emissao-superficie-responde.test.tsx",
   "download-superficie-responde.test.tsx",
   "encontro-que-navega-responde.test.tsx",
+  "nucleo-clinico-do-encontro-responde.test.tsx",
 ] as const;
 
 const escaparParaRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -276,13 +278,11 @@ const COBERTAS = new Set([...TABELAS.values()].flatMap((t) => t.arquivos));
 const PENDENTES: Record<string, string> = {
   /* ── fatia 4 — o ENCONTRO (scribe) ──
      ⚠️ Três saíram daqui na fatia 4a (`encontro-que-navega-responde.test.tsx`):
-     `cancel-encounter-dialog`, `consent-gate` e `new-encounter`. Elas não foram
-     apagadas — passaram a vir de `COBERTAS`, e o caso da interseção reprova se
-     alguém as reescrever aqui. */
-  "components/scribe/addendum-panel.tsx": "fatia 4 — encontro",
-  "components/scribe/anamnese-dialog.tsx": "fatia 4 — encontro",
-  "components/scribe/recorder.tsx": "fatia 4 — encontro",
-  "components/scribe/review-client.tsx": "fatia 4 — encontro",
+     `cancel-encounter-dialog`, `consent-gate` e `new-encounter`. Outras QUATRO
+     saíram na fatia 4b (`nucleo-clinico-do-encontro-responde.test.tsx`):
+     `review-client`, `addendum-panel`, `anamnese-dialog` e `recorder`. Nenhuma
+     foi apagada — passaram a vir de `COBERTAS`, e o caso da interseção reprova
+     se alguém as reescrever aqui. */
   "components/scribe/session-client.tsx": "fatia 4 — encontro",
   "components/scribe/share-access.tsx": "fatia 4 — encontro",
   "components/scribe/share-dialog.tsx": "fatia 4 — encontro",

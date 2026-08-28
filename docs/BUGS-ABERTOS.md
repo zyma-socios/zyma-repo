@@ -1,14 +1,15 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-375 linhas no total · **44 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 329 fechadas.
+376 linhas no total · **45 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 329 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
 
-## 🟡 (11)
+## 🟡 (12)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B450 | 2026-08-28 | 🐛 | `apps/web/components/scribe/review-client.tsx:117` (o `useState` que semeia `values`) · consumidores: `anamnese-dialog.tsx` e todo `router.refresh()` desta tela | B446 fatia 4b — achado colateral, ao medir se a frase de escrita *"confira nesta tela"* era EXECUTÁVEL nos quatro call-sites | **aberto** — dono: `product-manager` decide o conflito (re-semear × preservar digitação); `frontend-developer` executa |
 | B447 | 2026-08-28 | 🔒 | `packages/core/src/observability/scrub.ts` · rota `/p/{token}` | SPEC-ICP-CERTILLION sprint 3 — irmão declarado da **B430/D70**, sem ID próprio até agora | **aberto** — dono: `security-auditor` (achado) + `backend-developer` (conserto) |
 | B446 | 2026-08-28 | 🐛 | `apps/web/components/**` — 63 call-sites, varredura completa no commit `d147439` | SPEC-ICP-CERTILLION sprint 3 — varredura da família feita ao fechar o R6; resíduo nº 2 do `evaluator` (4ª avaliação) | **aberto** — dono: `product-manager` para abrir o sprint; `frontend-developer` para executar |
 | B445 | 2026-08-27 | 🐛 | `apps/web/lib/actions/documents.ts` (`oPdfSobeAntesDaLinhaEFica`) · bucket S3 `documents/<tenant>/<paciente>/` | SPEC-ICP-CERTILLION sprint 3 — resíduo da **D74 INVERTIDA** pelo dono em 27/08, com o fato novo dos achados **R5** (`testar-sistema:falhas`, 5ª rodada) e **W1** (`verificar-seguranca:full`, 5ª rodada) | **aberto** — ⚠️ resíduo ACEITO por decisão registrada, não pendência esquecida; enquanto não houver varredura, o volume cresce a cada emissão que falha depois do upload |

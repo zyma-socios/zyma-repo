@@ -223,6 +223,67 @@ export const ENCONTRO_SEM_CONFIRMACAO =
   "Não recebemos a confirmação. Antes de começar de novo, confira em Encontros se este já foi criado.";
 
 /**
+ * O que o médico lê quando SALVAR o texto clínico não chega a responder.
+ *
+ * ☠️ **É da classe de LEITURA, e este é o membro em que o verbo mais engana de
+ * todos** — salvar é a escrita por excelência. Quem decide, como sempre, é a
+ * CONSEQUÊNCIA DE REPETIR, e ela foi lida nas duas actions que o botão alcança
+ * (`components/scribe/review-client.tsx`, `save()`):
+ *
+ *   • `saveDraftEdits` → `prontuarioDraft.update` com o mesmo payload. Não cria
+ *     linha nenhuma; o segundo salvamento deixa exatamente o mesmo estado.
+ *   • `editEntryWithinWindow` → `prontuarioEntry.update` com o mesmo `content` e
+ *     o `contentHash` recalculado pela MESMA fórmula determinística. Converge
+ *     também. (Sai uma segunda linha de `AuditLog` — e ela é verdadeira: houve
+ *     mesmo uma segunda tentativa de correção. Trilha não é artefato clínico.)
+ *
+ * ⛔ **E a frase de escrita seria conselho vazio aqui, medido**: ela manda
+ * *"confira nesta tela"*, e esta tela **não consegue** mostrar se o salvamento
+ * pegou. O `ReviewClient` semeia os campos com `useState(() => …)`, que roda uma
+ * vez só — medido em 28/08/2026 (jsdom, `react@19.2.7`): com `initialStructured`
+ * novo chegando por prop, o campo leu `'dor de cabeça'` **antes e depois**. O
+ * médico olharia o próprio rascunho local e concluiria o que já achava. É a
+ * mesma armadilha da `CONEXAO_SEM_RESPOSTA`, por outro caminho.
+ *
+ * 🔴 A segunda metade promete o que o código entrega, e é a pergunta da B432
+ * aplicada à copy: *isto é verdade no instante em que é escrito?*. É — não há
+ * versionamento de prontuário: a entry é sobrescrita, o rascunho é sobrescrito,
+ * e nenhum dos dois empilha. Se um dia salvar passar a criar versão, esta metade
+ * vira mentira e a frase muda junto.
+ */
+export const SALVAMENTO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação de que o texto foi salvo. Tente de novo: salvar duas vezes não cria uma segunda versão do prontuário.";
+
+/**
+ * O que o médico lê quando ENCERRAR a gravação não chega a responder.
+ *
+ * ☠️ É o clique mais caro da tela de captura: a consulta inteira já aconteceu
+ * com o paciente na sala, e o áudio está só em `chunksRef`. Silêncio aqui faz o
+ * médico concluir que perdeu a consulta.
+ *
+ * ⚠️ **Classe de LEITURA, e as duas actions do clique foram medidas separadas**:
+ * `getAudioUploadUrl` só assina uma URL (não escreve nada), e `finalizeRecording`
+ * tem trava explícita de idempotência —
+ * `if (session.draftId) throw new Error("Esta consulta já tem um rascunho.")`,
+ * **antes** do `enqueueScribeJob`. Repetir portanto **não** cria segundo
+ * rascunho, **não** enfileira segundo job e **não** gasta franquia de IA de novo.
+ *
+ * 🔴 A segunda metade promete um desfecho legível, e ela só pôde ser escrita
+ * porque a recusa é uma frase de gente — *"Esta consulta já tem um rascunho."* —
+ * e o call-site a joga na tela com `toast.error(done.error)`. ⛔ É a mesma
+ * conferência que a `CANCELAMENTO_SEM_CONFIRMACAO` exigiu, e ela **reprova** em
+ * ação cuja recusa é jargão: `approveSession` repetida devolve
+ * *"Transição inválida: APROVADO → APROVADO"*, e por isso ela ficou na classe de
+ * escrita, com `ALTERACAO_SEM_CONFIRMACAO`.
+ *
+ * ⚠️ Não vale para o que NÃO é server action dentro do mesmo `finish()` — o
+ * `stop()` do `MediaRecorder` e o `PUT` no storage têm frase própria, porque ali
+ * afirmar *"não foi possível enviar"* é verdade conhecida, não suposição.
+ */
+export const GRAVACAO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação do envio da gravação. Tente de novo: se o áudio já tiver sido enviado, a resposta vai dizer isso.";
+
+/**
  * Toda frase da classe ESCRITA. O helper exige `executarGesto` junto de
  * qualquer uma delas.
  */
@@ -241,6 +302,8 @@ export const FRASES_SEM_GESTO = [
   EXPORTACAO_SEM_CONFIRMACAO,
   CONSENTIMENTO_SEM_CONFIRMACAO,
   CANCELAMENTO_SEM_CONFIRMACAO,
+  SALVAMENTO_SEM_CONFIRMACAO,
+  GRAVACAO_SEM_CONFIRMACAO,
 ] as const;
 
 /** Frase de escrita: não afirma falha, não manda repetir, manda CONFERIR. */
