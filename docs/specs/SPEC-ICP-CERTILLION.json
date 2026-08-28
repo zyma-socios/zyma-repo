@@ -278,6 +278,20 @@
       "a_alternativa_recusada": "Deixar o objeto órfão no bucket e registrar o vazamento de armazenamento como dívida. Foi oferecida ao dono e ele NÃO a escolheu.",
       "trava": "A trava de mascaramento ganhou âncora anti-vácuo — sem ela, ela passava verde contra um produto que não limpa nada.",
       "dono": "o dono, por aprovação explícita (27/08/2026)"
+    },
+    {
+      "id": "D75",
+      "quando": "2026-08-27",
+      "quem": "o dono, com o fato novo na mesa",
+      "titulo": "O PDF órfão FICA no bucket — a D74 é revertida, e não por ter sido um erro",
+      "decisao": "O `deleteObject` sai do caminho de erro da emissão. Quando a gravação da linha falha, o objeto que já subiu ao bucket PERMANECE lá. Substitui a D74.",
+      "por_que_nao_e_correcao_de_erro": "☠️ A D74 NÃO foi uma decisão errada: foi uma decisão correta sobre uma premissa que só caiu depois, e a premissa caiu por MEDIÇÃO de gate, não por alguém ter pensado melhor. A distinção fica escrita porque daqui a seis meses só o arquivo existe, e 'o dono errou' e 'o dono decidiu com a informação que existia, e reviu quando ela mudou' são registros muito diferentes.",
+      "o_fato_novo_que_derrubou_a_premissa": "A D74 se sustentava em 'a linha não chegou a nascer, então não há registro clínico a preservar'. Dois gates independentes, na 5ª rodada, mostraram que essa DEDUÇÃO não vale — e o `evaluator` confirmou na 3ª avaliação que o código nunca implementou a condição da D74: ele apagava a chave SEMPRE QUE A CHAMADA LANÇOU, conjunto estritamente maior do que 'a emissão não aconteceu'. R5 (testar-sistema:falhas) — `withTenant` é `prisma.$transaction(async tx => …)`, transação INTERATIVA: o COMMIT sai DEPOIS de o callback resolver, então 'lançou' não prova 'não comitou'. Medido: linha comitada, protocolo já respondendo na rota pública anônima, `objetos no bucket: []`, e o médico lendo 'tente de novo'. W1 (verificar-seguranca:full) — a chave era `…-${Date.now()}.pdf`, sem entropia por requisição: a emissão B que falha apagava o PDF da emissão A QUE DEU CERTO, e cujo papel com o QR já podia estar impresso.",
+      "a_troca_assimetrica_que_decide": "Órfão é RECUPERÁVEL: é um arquivo a mais no bucket, custa armazenamento e uma varredura futura. PDF apagado de documento vivo é IRRECUPERÁVEL: `Document` não tem coluna de corpo (nada a regenerar), não existe caminho de exclusão em produção, sem backfill (D56), sem reescrita (invariante 6). Sobra uma linha auditada, listada no painel e respondendo em `/verificar/{protocolo}` para sempre, cujo PDF não se baixa nunca mais. Em dado de saúde é a consequência que decide, não a probabilidade.",
+      "o_que_entrou_junto": "🟡 W1 fechado por outro caminho: a chave ganhou sufixo `randomUUID()`. Com o `deleteObject` fora, a colisão deixa de destruir — mas ainda faria uma emissão SOBRESCREVER o PDF da outra, e aí um QR já impresso apontaria para o documento errado. ⛔ NUNCA usar o `verificationProtocol` como sufixo (o atalho óbvio: já está em escopo, já é aleatório) — a chave entra na URL presignada, no histórico do navegador e no `Referer` do S3, e seria reabrir a B430/D70 pela porta da correção. Há trava para isso: a mutação que usa o protocolo PRODUZ chaves distintas e passaria no teste de unicidade; o que a mata é a asserção D70/B430.",
+      "como_ficou_travado": "A função `oPdfNaoFicaSemALinha` virou `oPdfSobeAntesDaLinhaEFica` — nome que era mentira depois da inversão. O tipo do parâmetro estreitou de `Pick<…, 'putObject' | 'deleteObject'>` para `Pick<…, 'putObject'>`: agora é o COMPILADOR que impede a limpeza de voltar para dentro dela. A trava cobre quem apagar de FORA — medido por mutação: reintroduzir a limpeza no `catch` de `issueDocument` reprova.",
+      "residuo_aceito": "O órfão agora é permanente e não há rotina que o alcance: objeto no bucket com nome do paciente, posologia e CRM, sem linha que o referencie. Registrado como B445, com as três perguntas que quem for especificar a varredura terá de responder antes. ⛔ Nenhuma rotina de limpeza foi inventada.",
+      "substitui": "D74"
     }
   ],
   "stack": [

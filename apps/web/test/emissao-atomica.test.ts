@@ -93,6 +93,10 @@ interface Bancada {
   chamadas: string[];
   /** As chaves que estão no bucket AGORA: `putObject` entra, `deleteObject` sai. */
   bucket: Set<string>;
+  /** Toda chave que SUBIU, na ordem. É o que o bucket tem de conter se nada sumir. */
+  gravadas: string[];
+  /** Toda chave que alguém mandou APAGAR, na ordem. */
+  apagados: string[];
   /** Tudo que foi ao canal de observabilidade. */
   reportado: Reportado[];
 }
@@ -127,6 +131,8 @@ async function bancada(
   const linhas: Record<string, unknown>[] = [];
   const chamadas: string[] = [];
   const bucket = new Set<string>();
+  const gravadas: string[] = [];
+  const apagados: string[] = [];
   const reportado: Reportado[] = [];
 
   /** Toda borda passa por aqui. É o registro E o ponto de sabotagem. */
@@ -211,10 +217,19 @@ async function bancada(
     buildStorage: () => ({
       putObject: async ({ key }: { key: string }) => {
         await borda("storage.putObject");
+        gravadas.push(key);
         bucket.add(key);
       },
+      /*
+       * ⚠️ Continua dublado DE PROPÓSITO, mesmo depois de a emissão parar de
+       * apagar. Um dublê que não existe transforma "ninguém apagou" numa
+       * afirmação que a bancada não consegue negar: quem reintroduzisse a
+       * limpeza quebraria por `undefined is not a function`, e o diagnóstico
+       * apontaria para o dublê em vez de para a propriedade violada.
+       */
       deleteObject: async (key: string) => {
         await borda("storage.deleteObject");
+        apagados.push(key);
         bucket.delete(key);
       },
       getDownloadUrl: async () => {
@@ -244,6 +259,8 @@ async function bancada(
     linhas,
     chamadas,
     bucket,
+    gravadas,
+    apagados,
     reportado,
     async emitir() {
       try {
@@ -428,97 +445,269 @@ describe("a emissão não pode gravar e dizer que falhou", () => {
     expect(b.linhas).toHaveLength(1);
   });
 });
+/* ── R5 · W1 — a D74 INVERTIDA: no caminho de erro, o objeto FICA ───────── */
 
-/* ── R2 — o PDF não fica no bucket sem linha que o referencie ───────────── */
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ESTA TRAVA FOI INVERTIDA, E A INVERSÃO É O CONSERTO
+ *
+ * A versão anterior exigia o CONTRÁRIO: que a emissão apagasse o PDF quando a
+ * transação falhasse (achado **R2** 🟡, 4ª rodada; decisão **D74**). A D74 foi
+ * aprovada sobre a premissa *"a linha não chegou a nascer, então não há
+ * registro clínico a preservar"* — e a premissa caiu, medida por dois gates
+ * independentes na 5ª rodada:
+ *
+ * **R5** — `withTenant` é `prisma.$transaction(async tx => …)`, transação
+ * **INTERATIVA**: o COMMIT sai DEPOIS de o callback resolver. Então *"a chamada
+ * lançou"* **não prova** *"nada foi comitado"*. Medido: 1 linha comitada, o
+ * protocolo já respondendo na rota pública anônima, `objetos no bucket: []`, e
+ * o médico lendo *"tente de novo"*.
+ *
+ * **W1** — a chave era `…-${Date.now()}.pdf`, sem entropia por requisição: a
+ * emissão B que falha apagava o PDF da emissão A que **deu certo** — e cujo
+ * papel com o QR já podia estar impresso e na mão do paciente.
+ *
+ * ⛔ **E o código nunca implementou a condição da D74**: ele apagava a chave
+ * **sempre que a chamada lançava**, conjunto estritamente maior que "a emissão
+ * não aconteceu". O estrago é permanente: `Document` não tem coluna de corpo
+ * (nada a regenerar), não existe caminho de exclusão em produção, sem backfill
+ * (D56), sem reescrita (invariante 6).
+ *
+ * **A decisão do dono, com o fato novo na mesa: DEIXAR O ÓRFÃO.** O resíduo
+ * está registrado como **B445** — objeto no bucket que nenhuma linha
+ * referencia, com PHI dentro, sem rotina de varredura.
+ *
+ * ⚠️ **A propriedade abaixo é AFIRMATIVA, não a ausência de uma trava.** Ela
+ * reprova quem reintroduzir a limpeza, e é varrida sobre TODO ponto de falha
+ * do caminho — não sobre o ponto que o R5 usou para achar o defeito.
+ */
+describe("no caminho de erro da emissão, o objeto NÃO sai do bucket", () => {
+  /**
+   * Varre um cenário e devolve as violações mais os números que provam que a
+   * varredura não mediu o vácuo.
+   *
+   * Mede as DUAS faces da mesma propriedade, porque uma não contém a outra:
+   * `sumidas` (chave que subiu nesta emissão e não está mais no bucket) e
+   * `apagadas` (qualquer chave que alguém mandou remover — inclusive uma que
+   * **não** subiu aqui, que é exatamente o cenário W1: apagar o PDF da emissão
+   * do vizinho).
+   */
+  async function varrerOBucket(sessionId?: string) {
+    const limpa = await bancada({ sessionId });
+    expect(
+      (await limpa.emitir()).ok,
+      "o caminho feliz nem completa — a varredura mediria outra coisa",
+    ).toBe(true);
+    const pontos = limpa.chamadas.length;
 
-describe("o PDF órfão", () => {
-  it("🟡 em NENHUM ponto de falha sobra objeto no bucket sem linha", async () => {
+    const sumidas: string[] = [];
+    const apagadas: string[] = [];
+    let comPut = 0;
+    let semLinha = 0;
+
+    for (let alvo = 0; alvo < pontos; alvo += 1) {
+      const b = await bancada({
+        sessionId,
+        falhar: (_nome, indice) =>
+          indice === alvo ? new Error("a borda recusou") : undefined,
+      });
+      await b.emitir();
+      const nome = b.chamadas[alvo] ?? `#${alvo}`;
+
+      apagadas.push(...b.apagados.map((k) => `sabotando ${nome} (#${alvo}): apagou ${k}`));
+      if (b.gravadas.length === 0) continue;
+      comPut += 1;
+      if (b.linhas.length === 0) semLinha += 1;
+      for (const chave of b.gravadas) {
+        if (!b.bucket.has(chave)) {
+          sumidas.push(`sabotando ${nome} (#${alvo}): ${chave} sumiu do bucket`);
+        }
+      }
+    }
+
+    return { pontos, sumidas, apagadas, comPut, semLinha };
+  }
+
+  it("🔴 em NENHUM ponto de falha uma chave gravada some do bucket", async () => {
+    const semEncontro = await varrerOBucket();
+    const comEncontro = await varrerOBucket(SESSAO);
+
     /*
-     * `putObject` acontece ANTES da transação. Quando a transação falha, o PDF
-     * — com nome completo do paciente, posologia e CRM dentro — fica no bucket
-     * e nenhuma linha o referencia. Medido pelo gate:
+     * ☠️ AS ÂNCORAS ANTI-VÁCUO, antes do veredito. A asserção central é sobre
+     * LISTA VAZIA, e lista vazia é satisfeita por uma varredura que não varreu:
+     * zero pontos, nenhuma sabotagem depois do upload, ou — a que importa aqui —
+     * nenhuma sabotagem que deixasse o objeto SEM linha. Sem a terceira, esta
+     * trava passaria verde sem nunca exercer o caso que a D74 tratava.
+     */
+    for (const [rotulo, r] of [
+      ["sem encontro", semEncontro],
+      ["com encontro", comEncontro],
+    ] as const) {
+      expect(
+        r.pontos,
+        `[${rotulo}] a varredura não achou ponto de falha nenhum`,
+      ).toBeGreaterThan(4);
+      expect(
+        r.comPut,
+        `[${rotulo}] nenhuma sabotagem chegou depois do upload — o caminho do órfão não foi exercido`,
+      ).toBeGreaterThan(0);
+      expect(
+        r.semLinha,
+        `[${rotulo}] nenhuma sabotagem deixou objeto SEM linha — o caso que a D74 tratava não foi exercido`,
+      ).toBeGreaterThan(0);
+    }
+
+    const sumidas = [...semEncontro.sumidas, ...comEncontro.sumidas];
+    const apagadas = [...semEncontro.apagadas, ...comEncontro.apagadas];
+
+    expect(sumidas, `o PDF foi removido do bucket:\n  ${sumidas.join("\n  ")}`).toEqual([]);
+    /*
+     * A face mais larga: pega também a remoção de chave que NÃO subiu nesta
+     * emissão — o W1, em que a emissão que falha leva junto o PDF da que deu
+     * certo.
+     */
+    expect(
+      apagadas,
+      `a emissão mandou apagar objeto no caminho de erro:\n  ${apagadas.join("\n  ")}`,
+    ).toEqual([]);
+  });
+
+  it("🔒 controle positivo: o instrumento ENXERGA remoção", async () => {
+    /*
+     * ☠️ Sem este caso, o de cima é trivialmente verde contra uma bancada que
+     * não consegue observar remoção nenhuma — "nada sumiu" quando nada poderia
+     * ter sumido. É o 6º erro de instrumento desta sessão que a âncora existe
+     * para impedir; os cinco anteriores viraram veredito antes de alguém olhar.
+     */
+    const b = await bancada();
+    expect((await b.emitir()).ok).toBe(true);
+
+    const chave = b.gravadas[0];
+    expect(chave, "o caminho feliz não subiu objeto nenhum — não há o que medir").toBeTruthy();
+    expect(b.bucket.has(chave!), "o objeto do caminho feliz não está no bucket").toBe(true);
+
+    const { buildStorage } = (await import("@/lib/scribe-services")) as {
+      buildStorage: () => { deleteObject: (k: string) => Promise<void> };
+    };
+    await buildStorage().deleteObject(chave!);
+
+    expect(
+      b.bucket.has(chave!),
+      "o instrumento não enxerga remoção — a asserção do caso acima seria vácuo",
+    ).toBe(false);
+    expect(b.apagados, "o registro de remoções não acusou a chamada").toEqual([chave]);
+  });
+
+  it("🔴 e o erro ORIGINAL continua vencendo, em todo ponto de falha", async () => {
+    /*
+     * O que o conserto NÃO pode perder junto com a limpeza. A versão anterior
+     * guardava isto num caso só ("a falha da limpeza não mascara a original"),
+     * que morreu com a limpeza. A propriedade que sobrevive é maior e vale para
+     * o caminho inteiro: **o erro que chega ao alarme é o objeto que a borda
+     * lançou**, não um substituto produzido no meio do caminho.
      *
-     *     putObject : 1   deleteObject : 0   linha criada : 0
-     *
-     * É PHI que inventário nenhum alcança: a rotina de exclusão que um produto
-     * de saúde vai ter varre a tabela `Document`, e este objeto não está nela.
-     *
-     * ⚠️ Apagá-lo NÃO fere a invariante 4 ("prontuário e documento nunca são
-     * apagados"): não há documento — a linha não nasceu. O que se apaga é lixo
-     * de uma emissão que não aconteceu.
-     *
-     * Mesma varredura por índice do R1, e pela mesma razão: a propriedade não
-     * conhece qual passo falhou.
+     * Sentinela por identidade (`===`), não por mensagem: erro reembrulhado com
+     * a mesma frase é exatamente o que se perde de vista.
      */
     const limpa = await bancada();
     expect((await limpa.emitir()).ok).toBe(true);
     const pontos = limpa.chamadas.length;
 
-    const orfaos: string[] = [];
-    let comPut = 0;
+    const perdidos: string[] = [];
+    let verificados = 0;
+
     for (let alvo = 0; alvo < pontos; alvo += 1) {
+      const original = new Error(`sentinela #${alvo}`);
       const b = await bancada({
-        falhar: (_n, i) => (i === alvo ? new Error("a borda recusou") : undefined),
+        falhar: (_nome, indice) => (indice === alvo ? original : undefined),
       });
       await b.emitir();
-      const subiu = b.chamadas.includes("storage.putObject");
-      if (subiu) comPut += 1;
-      if (subiu && b.linhas.length === 0 && b.bucket.size > 0) {
-        orfaos.push(
-          `sabotando ${b.chamadas[alvo] ?? `#${alvo}`}: ${[...b.bucket].join(", ")} ficou no bucket sem linha`,
+      const nome = b.chamadas[alvo] ?? `#${alvo}`;
+      verificados += 1;
+      if (!b.reportado.some((r) => r.erro === original)) {
+        perdidos.push(
+          `sabotando ${nome} (#${alvo}): o alarme não carrega o erro original — reportado: ${JSON.stringify(
+            b.reportado.map((r) => r.mensagem),
+          )}`,
         );
       }
     }
 
-    expect(comPut, "nenhuma sabotagem chegou depois do upload — o R2 não foi exercido").toBeGreaterThan(
-      0,
-    );
-    expect(orfaos, `PDF sem linha no bucket:\n  ${orfaos.join("\n  ")}`).toEqual([]);
+    expect(verificados, "a varredura não exercitou ponto de falha nenhum").toBeGreaterThan(4);
+    expect(
+      perdidos,
+      `o erro original não chegou ao alarme:\n  ${perdidos.join("\n  ")}`,
+    ).toEqual([]);
   });
+});
 
-  it("🟡 a falha da LIMPEZA não pode mascarar a falha original", async () => {
+/* ── W1 — a chave do PDF tem entropia POR REQUISIÇÃO ────────────────────── */
+
+describe("a chave do PDF", () => {
+  it("🔴 duas emissões com o relógio CONGELADO produzem chaves distintas", async () => {
     /*
-     * O jeito clássico de errar este conserto: o `deleteObject` de dentro do
-     * `catch` lança, a exceção nova substitui a antiga, e quem depura passa a
-     * caçar um problema de bucket enquanto o banco é que recusou.
+     * A chave era `…-${Date.now()}.pdf`. Duas emissões do mesmo
+     * `(tenant, paciente, kind)` no mesmo milissegundo produziam a MESMA chave —
+     * e a segunda SOBRESCREVIA o PDF da primeira, deixando um QR já impresso
+     * apontando para o documento errado.
      *
-     * A propriedade: com a limpeza quebrada, o médico lê a MESMA coisa e o
-     * alarme carrega o MESMO erro de antes.
+     * ☠️ **Congelar o relógio é o que dá sentido ao caso.** Sem isso ele passa
+     * verde contra a chave defeituosa, porque o tempo real anda entre as duas
+     * emissões e as distingue sozinho — o teste "passaria" medindo o relógio em
+     * vez da entropia. A âncora abaixo confere que o congelamento está de pé
+     * DEPOIS das emissões, não antes.
      */
-    const soAGravacao = await bancada({
-      falhar: (n) => (n === "db.document.create" ? new Error("o banco recusou") : undefined),
-    });
-    const esperado = await soAGravacao.emitir();
+    const RELOGIO = 1772000000000;
+    const relogio = vi.spyOn(Date, "now").mockReturnValue(RELOGIO);
+    try {
+      const b = await bancada();
+      expect((await b.emitir()).ok, "a 1ª emissão não completou").toBe(true);
+      expect((await b.emitir()).ok, "a 2ª emissão não completou").toBe(true);
 
-    const original = new Error("o banco recusou");
-    const comLimpezaQuebrada = await bancada({
-      falhar: (n) => {
-        if (n === "db.document.create") return original;
-        if (n === "storage.deleteObject") return new Error("o bucket recusou apagar");
-        return undefined;
-      },
-    });
-    const res = await comLimpezaQuebrada.emitir();
+      /* Âncoras: as duas emissões aconteceram e o relógio não andou entre elas. */
+      expect(b.linhas, "as duas emissões não completaram — não há par a comparar").toHaveLength(2);
+      expect(b.gravadas, "os dois PDFs não subiram — não há par de chaves").toHaveLength(2);
+      expect(
+        Date.now(),
+        "o relógio andou durante o caso — a distinção viria do tempo, não da entropia",
+      ).toBe(RELOGIO);
 
-    expect(res.ok).toBe(false);
-    expect(esperado.ok).toBe(false);
-    /*
-     * ☠️ A ÂNCORA ANTI-VÁCUO: sem ela este caso passa VERDE contra um produto
-     * que nunca tenta limpar nada — "a limpeza não mascarou" é trivialmente
-     * verdadeiro quando limpeza não existe. Medido: passava antes do conserto.
-     */
-    expect(
-      comLimpezaQuebrada.chamadas,
-      "a limpeza nem foi tentada — este caso mediria o nada",
-    ).toContain("storage.deleteObject");
-    expect(
-      !res.ok && !esperado.ok && res.error,
-      "a falha da limpeza trocou a mensagem que o médico lê",
-    ).toBe(!esperado.ok ? esperado.error : "");
-    expect(
-      comLimpezaQuebrada.reportado.some((r) => r.erro === original),
-      "o erro ORIGINAL não chegou ao alarme — a falha da limpeza o substituiu",
-    ).toBe(true);
-    expect(comLimpezaQuebrada.linhas).toHaveLength(0);
+      const [primeira, segunda] = b.gravadas as [string, string];
+      expect(
+        segunda,
+        `a 2ª emissão reusou a chave da 1ª (${primeira}) — uma sobrescreve o PDF da outra`,
+      ).not.toBe(primeira);
+
+      /*
+       * A entropia não pode ter vindo de qualquer lugar. Duas propriedades que
+       * o conserto tem de preservar:
+       *
+       * 1. a chave continua no escopo do tenant e do paciente — é o que faz
+       *    "toda chave apagada ∈ chaves daquele tenant" ser verificável;
+       * 2. ⛔ o `verificationProtocol` NÃO entra na chave. É o atalho óbvio (já
+       *    está em escopo, já é aleatório) e reabriria a **B430/D70** pela porta
+       *    da correção: a chave vai para a URL presignada, para o histórico do
+       *    navegador e para o `Referer` do S3.
+       */
+      const protocolos = b.linhas.map((l) => String(l.verificationProtocol));
+      expect(protocolos, "as linhas não trouxeram protocolo — a checagem abaixo seria vácuo").toHaveLength(2);
+      for (const p of protocolos) {
+        expect(p.length, "protocolo vazio — a checagem de vazamento seria vácuo").toBeGreaterThan(10);
+      }
+      for (const chave of b.gravadas) {
+        expect(
+          chave.startsWith(`documents/${TENANT}/${PACIENTE}/`),
+          `a chave saiu do escopo do tenant/paciente: ${chave}`,
+        ).toBe(true);
+        for (const p of protocolos) {
+          expect(
+            chave.includes(p),
+            `o verificationProtocol entrou na chave do PDF (${chave}) — a chave vai para a URL presignada, o histórico e o Referer do S3 (B430/D70)`,
+          ).toBe(false);
+        }
+      }
+    } finally {
+      relogio.mockRestore();
+    }
   });
 });

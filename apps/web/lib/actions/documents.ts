@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma, withTenant } from "@repo/db";
@@ -153,9 +154,25 @@ export async function issueDocument(
     });
 
     storage = buildStorage();
-    key = `documents/${ctx.tenantId}/${patientId}/${kind.toLowerCase()}-${Date.now()}.pdf`;
+    /*
+     * ☠️ O SUFIXO ALEATÓRIO É O QUE IMPEDE UMA EMISSÃO DE PISAR NA OUTRA —
+     * achado **W1** do `verificar-seguranca:full` (5ª rodada).
+     *
+     * A chave era `…-${Date.now()}.pdf`. Duas emissões do mesmo
+     * `(tenant, paciente, kind)` no mesmo milissegundo produziam a MESMA chave,
+     * e a segunda **sobrescrevia** o PDF da primeira — com o QR da primeira já
+     * possivelmente impresso e na mão do paciente, apontando para um documento
+     * que passou a ser outro. `Date.now()` fica porque ordena o bucket por
+     * tempo; quem garante a unicidade é o UUID.
+     *
+     * ⛔ **NUNCA usar o `verificationProtocol` aqui**, que é o atalho óbvio (já
+     * está em escopo e já é aleatório): a chave entra na URL presignada, no
+     * histórico do navegador e no `Referer` do S3 — seria reabrir a **B430/D70**
+     * pela porta da correção.
+     */
+    key = `documents/${ctx.tenantId}/${patientId}/${kind.toLowerCase()}-${Date.now()}-${randomUUID()}.pdf`;
 
-    doc = await oPdfNaoFicaSemALinha(storage, key, pdfBytes, onde, () =>
+    doc = await oPdfSobeAntesDaLinhaEFica(storage, key, pdfBytes, () =>
       withTenant(ctx.tenantId, async (tx) => {
         const created = await tx.document.create({
           data: {
@@ -233,47 +250,71 @@ export async function issueDocument(
 }
 
 /**
- * O objeto e a linha nascem como um PAR: se a linha não nascer, o objeto não
- * fica. Achado **R2** 🟡 do gate `testar-sistema:falhas` (4ª rodada).
+ * O PDF sobe ANTES da linha — e **fica no bucket mesmo que a linha não venha**.
  *
- * O `putObject` acontece antes da transação — precisa: a `pdfKey` vai na linha.
- * Quando a transação falhava, o PDF ficava no bucket **com nome completo do
- * paciente, posologia e CRM dentro**, e nenhuma linha o referenciava. Medido
- * pelo gate: `putObject: 1 · deleteObject: 0 · linha criada: 0`. É PHI que
- * inventário nenhum alcança — a rotina de exclusão que um produto de saúde vai
- * ter varre a tabela `Document`, e este objeto não está nela.
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ESTA FUNÇÃO JÁ FEZ O CONTRÁRIO, E O CONTRÁRIO DESTRUÍA DOCUMENTO VIVO
  *
- * ⚠️ Isto NÃO fere a invariante 4 (*"prontuário e documento nunca são
- * apagados"*): não existe documento. A linha não nasceu, e o que se apaga é o
- * resíduo de uma emissão que não aconteceu.
+ * Ela se chamava `oPdfNaoFicaSemALinha` e apagava o objeto quando a transação
+ * lançava (achado **R2** 🟡 da 4ª rodada, decisão **D74**). A D74 autorizava
+ * apagar *"o PDF órfão de uma emissão que **não aconteceu**"*, sustentada em
+ * *"a linha não chegou a nascer, então não há registro clínico a preservar"*.
  *
- * ☠️ A FALHA DA LIMPEZA NÃO PODE MASCARAR A FALHA ORIGINAL. É o jeito clássico
- * de errar este conserto: o `deleteObject` lança, a exceção nova substitui a
- * antiga, e quem depura passa a caçar problema de bucket enquanto o banco é que
- * recusou. Por isso a limpeza tem `try` próprio e o `throw e` é do erro de
- * entrada.
+ * **A premissa caiu**, medida por dois gates independentes na 5ª rodada — e o
+ * código, na verdade, nunca implementou a condição que a D74 escrevia: ele
+ * apagava a chave **sempre que a chamada lançava**, que é um conjunto
+ * estritamente maior do que *"a emissão não aconteceu"*. As duas portas desse
+ * conjunto maior:
+ *
+ * **R5** — `withTenant` é `prisma.$transaction(async tx => …)`, transação
+ * **INTERATIVA**: o COMMIT sai DEPOIS de o callback resolver. Logo *"lançou"*
+ * **não prova** *"não comitou"*. Medido: 1 linha comitada, protocolo já
+ * respondendo na rota pública anônima, `objetos no bucket: []`, e o médico
+ * lendo *"tente de novo"*.
+ *
+ * **W1** — a chave não tinha entropia por requisição, então a emissão B que
+ * falha apagava o PDF da emissão A que **deu certo**, com o QR de A já
+ * possivelmente impresso. (Fechado junto, no `randomUUID()` da chave.)
+ *
+ * ⛔ **E o estrago é irreversível**: `Document` não tem coluna de corpo, então
+ * não há o que regenerar; não existe caminho de exclusão de `Document` em
+ * produção (invariante 4); não há backfill (**D56**) nem reescrita do PDF
+ * assinado (invariante 6). Sobra um documento que EXISTE, responde no QR, e
+ * cujo PDF não pode ser baixado nunca mais.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O QUE FICA NO LUGAR: UM RESÍDUO CONHECIDO, E ELE TEM DONO
+ *
+ * Com o fato novo na mesa, **o dono inverteu a D74: o órfão fica.** O preço é
+ * real e está registrado como **B445** — objeto no bucket que nenhuma linha
+ * referencia, com nome do paciente, posologia e CRM dentro, e sem rotina de
+ * varredura que o alcance (a rotina que um produto de saúde vai ter varre a
+ * tabela `Document`, e este objeto não está nela).
+ *
+ * A troca é assimétrica e é por isso que ela se decide assim: **o órfão é
+ * recuperável — alguém pode apagá-lo depois, com inventário na mão. O PDF
+ * apagado de um documento vivo não é.**
+ *
+ * ⚠️ O tipo de `storage` é `Pick<…, "putObject">` DE PROPÓSITO: com ele, o
+ * compilador — não a boa intenção do próximo leitor — é quem impede a limpeza
+ * de voltar para dentro daqui. A trava que cobre o caminho inteiro (inclusive
+ * quem tentar apagar de fora desta função) está em
+ * `apps/web/test/emissao-atomica.test.ts`.
  */
-async function oPdfNaoFicaSemALinha<T>(
-  storage: Pick<ReturnType<typeof buildStorage>, "putObject" | "deleteObject">,
+async function oPdfSobeAntesDaLinhaEFica<T>(
+  storage: Pick<ReturnType<typeof buildStorage>, "putObject">,
   key: string,
   pdfBytes: Uint8Array,
-  onde: Record<string, unknown>,
   gravarALinha: () => Promise<T>,
 ): Promise<T> {
+  /*
+   * O `putObject` vem primeiro porque a `pdfKey` vai DENTRO da linha. Não há
+   * `try` daqui para baixo: o erro da gravação sobe inteiro e intacto para o
+   * `catch` de `issueDocument`, que é quem decide o que o médico lê e acende o
+   * alarme. Um `catch` intermediário aqui só teria como piorar isso.
+   */
   await storage.putObject({ key, contentType: "application/pdf" }, pdfBytes);
-  try {
-    return await gravarALinha();
-  } catch (e) {
-    try {
-      await storage.deleteObject(key);
-    } catch (falhaDaLimpeza) {
-      void captureIssue(log.documentos, PDF_ORFAO, falhaDaLimpeza, {
-        ...onde,
-        stage: "limpar-pdf-orfao",
-      });
-    }
-    throw e;
-  }
+  return await gravarALinha();
 }
 
 /**
@@ -323,16 +364,19 @@ async function semDerrubar(
 }
 
 /**
- * As duas linhas de registro do que acontece DEPOIS de a linha existir.
+ * A linha de registro do que acontece DEPOIS de a linha existir.
  *
- * ☠️ Nenhuma delas diz "falha ao emitir documento". O gate contou TRÊS
- * afirmações falsas no mesmo caminho — toast, log e alarme — e a do registro é
- * a que sai mais cara na hora errada: manda quem está depurando procurar uma
- * emissão que não aconteceu, enquanto o documento está no banco e o QR já
- * responde.
+ * ☠️ Ela não diz "falha ao emitir documento". O gate contou TRÊS afirmações
+ * falsas no mesmo caminho — toast, log e alarme — e a do registro é a que sai
+ * mais cara na hora errada: manda quem está depurando procurar uma emissão que
+ * não aconteceu, enquanto o documento está no banco e o QR já responde.
+ *
+ * ⚠️ Havia uma segunda constante aqui (`PDF_ORFAO`, *"a limpeza do PDF órfão
+ * também falhou"*). Ela saiu junto com a limpeza: não existe mais limpeza que
+ * possa falhar, e frase de registro sem caminho que a produza é a mesma classe
+ * do **B432** — um texto que afirma sobre um estado que o código não tem mais.
  */
 const DEPOIS_DA_EMISSAO = "documento emitido; passo posterior à emissão falhou";
-const PDF_ORFAO = "documento não emitido; a limpeza do PDF órfão também falhou";
 
 /** O que o médico lê quando a emissão falha, e nada além disso. */
 const FALHA_GENERICA =

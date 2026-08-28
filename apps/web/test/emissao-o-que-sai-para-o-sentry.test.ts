@@ -135,10 +135,17 @@ async function emitir(opts: {
         if (opts.falhaNoStorage !== undefined) throw opts.falhaNoStorage;
       },
       /*
-       * ⚠️ PRECISA EXISTIR. Quando a linha falha, a action apaga o PDF órfão
-       * (achado R2 do gate `testar-sistema:falhas`). Um dublê sem este método
-       * lança `TypeError` dentro da limpeza e acende um SEGUNDO alarme — a
-       * bancada passaria a medir o defeito dela mesma.
+       * ⚠️ CONTINUA EXISTINDO, e a razão MUDOU — leia antes de removê-lo.
+       *
+       * Ele existia porque a action apagava o PDF órfão quando a linha falhava
+       * (achado R2, 4ª rodada): sem o método, a limpeza lançava `TypeError` e a
+       * bancada media o defeito dela mesma. **A emissão não apaga mais nada** —
+       * a D74 foi invertida na 5ª rodada (achados R5/W1), e o órfão fica (B445).
+       *
+       * O dublê fica porque a razão sobrevivente é a mesma em espelho: se
+       * alguém reintroduzir a limpeza, o caso tem de falhar pela PROPRIEDADE
+       * violada, medida em `emissao-atomica.test.ts`, e não por um `TypeError`
+       * daqui que mandaria o próximo a depurar caçar o dublê.
        */
       deleteObject: async () => {},
       getDownloadUrl: async () => ({ url: "https://x/y.pdf" }),

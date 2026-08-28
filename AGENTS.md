@@ -138,24 +138,23 @@ projeto inteiro contra as 12 normas hoje.
   fronteira, 18 call-sites) · **B442/D73** (travas provando a propriedade num
   PONTO onde a SPEC cobra o DOMÍNIO) · **B443** (`deleteMany({})` sem `where` num
   `afterAll`, sob papel com `BYPASSRLS` — o banco já foi apagado assim em 06/08).
-- 🔴 **A D74 TEM UM FATO NOVO E ESTÁ REABERTA — a premissa dela caiu.** O dono
-  aprovou apagar *"o PDF órfão de uma emissão que **não aconteceu**"*, sustentado
-  em "a linha não nasceu". ☠️ **O código não implementa essa condição**: ele apaga
-  a chave **sempre que a chamada lançou**, que é um conjunto estritamente maior.
-  Duas portas para o conjunto maior, achadas por gates independentes na 5ª rodada:
-  **R5** — `withTenant` é `prisma.$transaction(async tx => …)`, transação
-  **INTERATIVA**: o COMMIT sai DEPOIS de o callback resolver, então *"lançou"* não
-  prova *"não comitou"*. **W1** — a chave é `…-${Date.now()}.pdf`, sem entropia por
-  requisição, então a emissão B que falha apaga o PDF da emissão A que **deu
-  certo** (e cujo papel com o QR já pode estar impresso). Medido: linha comitada,
-  protocolo já respondendo na rota pública anônima, `objetos no bucket: []`, e o
-  médico lendo *"tente de novo"*. ⛔ **O estrago é permanente**: `Document` não tem
-  coluna de corpo (nada a regenerar), não existe caminho de exclusão em produção,
-  sem backfill (D56), sem reescrita (invariante 6). ➡️ **Decisão do dono, pendente**:
-  o default quando a própria verificação da linha falhar. A rota técnica está
-  pronta nos relatórios (verificar em vez de deduzir — `verificationProtocol` já é
-  `UNIQUE` — e sufixo `randomUUID()` na chave; ⛔ **nunca** o protocolo, que
-  reabriria a B430/D70 pela porta da correção).
+- ✅ **A D74 FOI REVERTIDA PELO DONO (D75): o PDF órfão FICA no bucket.** ☠️ E a
+  D74 **não foi um erro** — foi decisão correta sobre uma premissa que só caiu
+  depois, derrubada por MEDIÇÃO de gate. A distinção fica escrita porque daqui a
+  seis meses só o arquivo existe. **O que caiu**: a D74 se sustentava em *"a linha
+  não chegou a nascer"*, e o código nunca implementou essa condição — apagava a
+  chave **sempre que a chamada lançou**, conjunto estritamente maior. Duas portas,
+  achadas por gates independentes: `withTenant` é transação **INTERATIVA** (o
+  COMMIT sai depois do callback, então *"lançou"* não prova *"não comitou"*) e a
+  chave não tinha entropia por requisição (a emissão que falha apagava o PDF da que
+  **deu certo**). **A troca que decide**: órfão é recuperável; PDF apagado de
+  documento vivo não é — `Document` não tem coluna de corpo, não há exclusão em
+  produção, sem backfill (D56), sem reescrita (invariante 6). ⛔ **O resíduo é
+  aceito e está registrado na B445**, com as três perguntas que quem for
+  especificar a varredura terá de responder. Nenhuma rotina foi inventada.
+  ✅ Travado por tipo: o parâmetro estreitou para `Pick<…, "putObject">`, então é o
+  **compilador** que impede a limpeza de voltar para dentro da função; a trava de
+  teste cobre quem apagar de fora.
 - 🙋 **SEGUEM COM O DONO**: **AC-3.2.3** (escanear o QR num documento de **2–3
   páginas IMPRESSO** — ⚠️ nada na suíte afere legibilidade, `scale: 1` sobrevive)
   · **AC-3.2.6** e **AC-3.3.6** (375px + acessibilidade). Os dispensados por ele
