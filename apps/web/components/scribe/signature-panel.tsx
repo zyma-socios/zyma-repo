@@ -10,6 +10,7 @@ import {
   ALTERACAO_SEM_CONFIRMACAO,
   ASSINATURA_SEM_CONFIRMACAO,
   AVISO_PROPRIEDADE_DO_CERTIFICADO,
+  CONEXAO_SEM_RESPOSTA,
   DOCUMENT_KIND_LABEL,
   NOTA_PRESERVACAO_LONGO_PRAZO,
   SIGNATURE_SESSION_OPTIONS,
@@ -183,9 +184,14 @@ export function SignaturePanel({
           from: `/encontros/${sessionId}/revisao`,
         }),
       {
-        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        /* CONEXÃO, não alteração: a frase de escrita mandaria conferir nesta
+           tela, e a conexão com o PSC não existe até o callback dele voltar —
+           não há o que conferir. Conectar é idempotente do nosso lado, então a
+           frase pode afirmar e mandar tentar de novo. Sem gesto: não há lista
+           para recarregar, e o `router.refresh()` daqui só custaria um
+           re-render. */
+        semResposta: CONEXAO_SEM_RESPOSTA,
         rotulo: "conectar-certificado-psc",
-        executarGesto: () => router.refresh(),
       },
     );
     if (!res || !res.ok || !res.data) {

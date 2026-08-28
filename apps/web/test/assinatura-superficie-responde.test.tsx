@@ -276,6 +276,22 @@ interface Superficie {
   acao: NomeDeAcao;
   /** 🔴 O caminho feliz sai da página? Decide o lado da trava no sucesso. */
   navegaNoSucesso: boolean;
+  /*
+   * NA REJEIÇÃO, a tela recarrega? A resposta NÃO é "sempre" nem "nunca": ela é
+   * *existe algo que o médico consiga conferir?*
+   *
+   *   true  — a escrita PODE ter acontecido e aparece nesta tela. Recarregar é
+   *           o que torna a instrução do toast executável; sem o gesto a frase
+   *           é conselho vazio.
+   *   false — não há o que conferir. A conexão com o PSC só existe depois do
+   *           callback dele voltar, então recarregar aqui não revelaria nada e
+   *           a frase certa é a de LEITURA: pode afirmar e mandar repetir.
+   *
+   * ☠️ É a diferença que o tipo já cobra do chamador (`FraseComGesto` exige
+   * `executarGesto`, `FraseSemGesto` não o aceita) — este campo é o que a torna
+   * OBSERVÁVEL. Sem ele, trocar a classe da frase não move um caso sequer.
+   */
+  recarregaNaRejeicao: boolean;
   /** O que o médico lê quando a action RECUSA — a frase é dela, não nossa. */
   recusa: { error: string; code?: string };
   montar(): Promise<void>;
@@ -349,6 +365,7 @@ const SUPERFICIES: Superficie[] = [
     nome: "conectar certificado — startSignatureAuth (CRM já no perfil)",
     arquivo: "components/scribe/signature-panel.tsx",
     acao: "startSignatureAuth",
+    recarregaNaRejeicao: false,
     navegaNoSucesso: true,
     recusa: { error: "Seu provedor está indisponível no momento." },
     montar: () => montarDialogoDeConexao(true),
@@ -362,6 +379,7 @@ const SUPERFICIES: Superficie[] = [
     nome: "conectar certificado — updateMyCrm (CRM ainda em branco)",
     arquivo: "components/scribe/signature-panel.tsx",
     acao: "updateMyCrm",
+    recarregaNaRejeicao: true,
     navegaNoSucesso: true,
     recusa: { error: "Somente profissionais de saúde têm registro no conselho." },
     montar: () => montarDialogoDeConexao(false),
@@ -380,6 +398,7 @@ const SUPERFICIES: Superficie[] = [
     nome: "assinar prontuário — signProntuario",
     arquivo: "components/scribe/signature-panel.tsx",
     acao: "signProntuario",
+    recarregaNaRejeicao: true,
     navegaNoSucesso: false,
     /* A frase do caso alternativo da 2.2, com o `code` que manda recarregar. */
     recusa: { error: "Conecte seu certificado digital antes de assinar.", code: "sessao_morta" },
@@ -394,6 +413,7 @@ const SUPERFICIES: Superficie[] = [
     nome: "assinar documento — signDocument (2 documentos na lista)",
     arquivo: "components/scribe/signature-panel.tsx",
     acao: "signDocument",
+    recarregaNaRejeicao: true,
     navegaNoSucesso: false,
     recusa: { error: "O provedor recusou a assinatura deste documento (712)." },
     montar: montarPainelConectado,
@@ -588,6 +608,32 @@ describe("todo clique do painel de assinatura responde ao médico", () => {
 
       /* 3. Ninguém é mandado a um destino que não existe. */
       expect(r.navegacoes).toHaveLength(0);
+    });
+
+    it(`🔴 ${s.nome} — na rejeição a tela só recarrega quando há o que CONFERIR`, async () => {
+      const { r } = await exercitar(s, { tipo: "rejeita" });
+      await waitFor(() => expect(r.toasts.length).toBeGreaterThan(0));
+
+      /*
+       * ☠️ A propriedade não é "recarregar é bom". É: **o gesto existe quando, e
+       * só quando, há algo que o médico consiga olhar.**
+       *
+       * Escrita que pode ter acontecido (CRM no perfil, prontuário, documento) →
+       * a frase manda conferir NESTA tela, e mandar conferir sem recarregar é
+       * conselho vazio. Conexão com o PSC → não existe até o callback voltar;
+       * recarregar não revelaria nada, e a frase certa afirma e manda repetir.
+       *
+       * ⚠️ Este caso é o que torna OBSERVÁVEL a escolha da classe da frase. O
+       * tipo já a cobra do chamador; sem este caso, trocar `FraseComGesto` por
+       * `FraseSemGesto` não moveria um teste sequer.
+       */
+      if (s.recarregaNaRejeicao) {
+        await waitFor(() => expect(r.refreshes).toBeGreaterThan(0));
+      } else {
+        /* Espera ativa curta: um refresh atrasado ainda contaria como violação. */
+        await new Promise((r2) => setTimeout(r2, 50));
+        expect(r.refreshes).toBe(0);
+      }
     });
 
     it(`🔴 ${s.nome} — a rejeição DESTRAVA o botão: dá para tentar de novo`, async () => {

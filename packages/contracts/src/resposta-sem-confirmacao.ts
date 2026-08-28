@@ -99,6 +99,26 @@ export const FALHA_AO_ABRIR_ARQUIVO =
   "Não foi possível abrir o arquivo agora. Tente de novo; se repetir, fale com o suporte da Zyma.";
 
 /**
+ * O que o médico lê quando a tentativa de CONECTAR o certificado não responde.
+ *
+ * ☠️ Por que não serve a `ALTERACAO_SEM_CONFIRMACAO` aqui, embora conectar seja
+ * uma escrita: a frase de escrita manda **conferir nesta tela** antes de repetir
+ * — e a conexão com o PSC **não existe até o callback dele voltar**. Não há o
+ * que conferir. Mandar conferir algo inconferível não é mentira, é conselho
+ * vazio, e conselho vazio custa a mesma hesitação que o silêncio.
+ *
+ * ✅ E conectar é **idempotente do nosso lado**: uma tentativa que não respondeu
+ * não deixou artefato clínico nenhum, não gasta franquia e não assina nada. Por
+ * isso ela **pode** afirmar que não houve resposta e **deve** mandar tentar de
+ * novo — é da classe LEITURA, apesar de o verbo ser de escrita.
+ *
+ * ⚠️ A classe se decide pela CONSEQUÊNCIA DE REPETIR, não pelo verbo. Repetir a
+ * emissão cria a segunda receita; repetir a conexão não cria nada.
+ */
+export const CONEXAO_SEM_RESPOSTA =
+  "Não recebemos resposta do seu provedor de certificado. Tente de novo.";
+
+/**
  * Toda frase da classe ESCRITA. O helper exige `executarGesto` junto de
  * qualquer uma delas.
  */
@@ -112,6 +132,7 @@ export const FRASES_COM_GESTO = [
 export const FRASES_SEM_GESTO = [
   FALHA_AO_BAIXAR_DOCUMENTO,
   FALHA_AO_ABRIR_ARQUIVO,
+  CONEXAO_SEM_RESPOSTA,
 ] as const;
 
 /** Frase de escrita: não afirma falha, não manda repetir, manda CONFERIR. */
