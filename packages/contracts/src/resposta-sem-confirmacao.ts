@@ -284,6 +284,119 @@ export const GRAVACAO_SEM_CONFIRMACAO =
   "Não recebemos a confirmação do envio da gravação. Tente de novo: se o áudio já tiver sido enviado, a resposta vai dizer isso.";
 
 /**
+ * A GENÉRICA DA CLASSE DE LEITURA — a irmã que faltava da
+ * `ALTERACAO_SEM_CONFIRMACAO`.
+ *
+ * ☠️ **Por que ela nasce agora, e não como a nona frase de um objeto novo.** A
+ * fatia 4c chegou com **nove** call-sites de leitura em três telas
+ * (`chooseCapture` ×3, `discardSession` ×2, `createPairingToken`,
+ * `reopenMethodChoice`, `retryProcessing`, `revokeShareLink`). Dar objeto próprio
+ * a cada um produziria nove redações da mesma frase — que é *exatamente* como o
+ * achado A14 nasceu, e está escrito no topo deste arquivo. A classe de escrita já
+ * tinha a sua genérica desde a fatia 1; a de leitura vinha crescendo só por
+ * frases sob medida, e o custo disso venceu aqui.
+ *
+ * 🔴 **A promessa foi escolhida para ser verdadeira nos NOVE, e cada um foi lido
+ * no código da action** (a pergunta da B432: *isto é verdade no instante em que é
+ * escrito?*). Nenhum deles cria `ProntuarioDraft`, `ProntuarioEntry`, `Document`
+ * nem `Consent` na repetição:
+ *
+ *   • `chooseCapture` — `consultationSession.update` para o MESMO estado.
+ *     `assertRecordable` afere o **tipo** do encontro, não o estado, então a
+ *     segunda chamada passa e converge.
+ *   • `discardSession` — `update` para `DESCARTADA` e o rascunho para
+ *     `DESCARTADO`; a segunda vez reescreve o mesmo valor.
+ *   • `createPairingToken` — `update` do hash do token: **rotaciona**, não
+ *     acumula. Sempre existe no máximo um pareamento válido.
+ *   • `reopenMethodChoice` — guarda explícita
+ *     (`s.state !== "CAPTURANDO" || s.draftId`), e a segunda tentativa é
+ *     RECUSADA com frase de gente.
+ *   • `retryProcessing` — `registerAiRetry` grava `AiUsageEvent` com restrição
+ *     de unicidade por rascunho; a segunda cai no `catch` e devolve
+ *     `allowed: false` **antes** do `retryDraft`. ⛔ Vale sublinhar porque é
+ *     contraintuitivo: **repetir não dispara segunda chamada paga de IA.**
+ *   • `revokeShareLink` — `updateMany` com `revokedAt: null` no `where`;
+ *     `count === 0` na segunda vez vira recusa legível.
+ *
+ * ⚠️ **A segunda linha de `AuditLog` que `chooseCapture` e `discardSession`
+ * escrevem NÃO desmente a frase**, e a régua já existe neste arquivo (ver
+ * `SALVAMENTO_SEM_CONFIRMACAO`): houve mesmo uma segunda tentativa, e **trilha
+ * não é artefato clínico**. A frase fala de registro CLÍNICO de propósito.
+ *
+ * ⛔ **Ela não promete que "a resposta vai dizer isso"** — duas frases desta
+ * família prometem (`CANCELAMENTO_SEM_CONFIRMACAO`, `GRAVACAO_SEM_CONFIRMACAO`) e
+ * só puderam porque a recusa da action delas é frase de gente. Aqui seria falso
+ * em `chooseCapture`, `discardSession` e `createPairingToken`: neles a repetição
+ * simplesmente **dá certo de novo, calada**. Generalizar a promessa mais forte era
+ * o jeito barato de mentir em três dos nove.
+ */
+export const ACAO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação. Tente de novo: repetir esta ação não cria um segundo registro clínico.";
+
+/**
+ * O que o médico lê quando ABRIR O MODO MANUAL não chega a responder.
+ *
+ * ☠️ **Classe de ESCRITA, e sem atenuante**: `startManualEntry` faz
+ * `prontuarioDraft.create` **incondicional** — não há checagem de "já existe" — e
+ * em seguida aponta `session.draftId` para a linha nova. Repetir cria um
+ * **segundo rascunho** e deixa o anterior órfão.
+ *
+ * 🔴 **E num dos três call-sites o órfão não é vazio.** No ramo `FALHOU` da
+ * `session-client` a sessão já tem rascunho (é o pré-requisito do
+ * `retryProcessing`), e é ele que carrega a transcrição que o próprio cartão
+ * acabou de prometer preservada. Repetir ali troca o rascunho com transcrição por
+ * um `transcript: null`.
+ *
+ * ⚠️ **Uma frase para os TRÊS call-sites, e a conferência de que o contexto é o
+ * mesmo foi feita**: o que difere entre eles é o que existia ANTES do clique
+ * (rascunho presente no ramo `FALHOU`, ausente na escolha de método e na tela de
+ * franquia esgotada); o que a frase promete depende só do que vem DEPOIS, e isso
+ * é idêntico nos três — a action leva a sessão a `PRONTA`.
+ *
+ * 🔴 **A segunda metade promete o que o código entrega, e o mecanismo NÃO é o
+ * `executarGesto`.** Quem revela é o SSE: a `session-client` mantém um
+ * `EventSource` de `/api/consulta/{id}/stream` aberto o tempo todo, e o efeito
+ * `snap.state === "PRONTA" → router.push(.../revisao)` roda sem gesto nenhum. A
+ * tela realmente abre a revisão sozinha.
+ *
+ * ⛔ **Furo declarado, e é da mesma família do que o `ENCONTRO_SEM_CONFIRMACAO`
+ * declara**: o `executarGesto` dos três é `router.refresh()`, e o refresh **não**
+ * re-semeia o `snap` — ele é `useState` inicializado uma vez, e prop nova não o
+ * reescreve. Ou seja: o gesto obrigatório por tipo é, aqui, redundante com o SSE
+ * em vez de ser o que torna a frase executável. Ficou porque custa nada e cobre o
+ * caso do stream ter morrido antes; **não** porque tenha sido medido revelando.
+ */
+export const MODO_MANUAL_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação da abertura do modo manual. Antes de repetir, confira nesta tela: se ele tiver sido aberto, a revisão abre sozinha em instantes.";
+
+/**
+ * O que o PACIENTE lê quando a verificação do link de acesso não responde.
+ *
+ * ☠️ **É a única frase desta família cujo leitor não é o médico**, e as três
+ * consequências disso estão na redação:
+ *
+ *  1. **O canal de socorro é a clínica, não a Zyma.** Toda frase de leitura até
+ *     aqui manda "fale com o suporte da Zyma" — o paciente não tem contrato com a
+ *     Zyma, não sabe o que é a Zyma e não tem canal com ela. A própria página já
+ *     diz, no rodapé, *"fale diretamente com seu profissional de saúde"*.
+ *  2. **Ela avisa que as tentativas são contadas.** `validateShareAccess` tem
+ *     rate limit por `token+IP` (`lib/actions/share.ts:225`, `max: 8` em 15 min),
+ *     e a resposta ao estourar é *"Muitas tentativas. Aguarde alguns minutos."*.
+ *     Mandar "tente de novo" sem dizer isso empurra o paciente para o teto e o
+ *     tranca fora do próprio prontuário por 15 minutos. É o inverso do defeito
+ *     que a família combate: aqui o excesso de encorajamento é que custa.
+ *  3. **Sem jargão de infraestrutura.** Nada de "servidor", "conexão" ou
+ *     "sessão" — quem lê pode estar num celular na fila da farmácia.
+ *
+ * ✅ **Classe de LEITURA, e o dado é a ação inteira**: ela não cria nada além da
+ * linha de `ShareAccessLog` da própria tentativa (que é verdadeira — houve mesmo
+ * uma segunda tentativa) e converge: ou o segundo fator confere e o conteúdo
+ * abre, ou não confere e a recusa é a mesma.
+ */
+export const ACESSO_DO_PACIENTE_SEM_RESPOSTA =
+  "Não recebemos resposta agora. Tente de novo em alguns instantes; se continuar assim, fale com quem atendeu você. Por segurança, este link aceita um número limitado de tentativas.";
+
+/**
  * Toda frase da classe ESCRITA. O helper exige `executarGesto` junto de
  * qualquer uma delas.
  */
@@ -292,6 +405,7 @@ export const FRASES_COM_GESTO = [
   ASSINATURA_SEM_CONFIRMACAO,
   ALTERACAO_SEM_CONFIRMACAO,
   ENCONTRO_SEM_CONFIRMACAO,
+  MODO_MANUAL_SEM_CONFIRMACAO,
 ] as const;
 
 /** Toda frase da classe LEITURA IDEMPOTENTE. O helper não aceita gesto nelas. */
@@ -304,6 +418,8 @@ export const FRASES_SEM_GESTO = [
   CANCELAMENTO_SEM_CONFIRMACAO,
   SALVAMENTO_SEM_CONFIRMACAO,
   GRAVACAO_SEM_CONFIRMACAO,
+  ACAO_SEM_CONFIRMACAO,
+  ACESSO_DO_PACIENTE_SEM_RESPOSTA,
 ] as const;
 
 /** Frase de escrita: não afirma falha, não manda repetir, manda CONFERIR. */

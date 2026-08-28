@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Check, Copy, Link2, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
+  ACAO_SEM_CONFIRMACAO,
+  ALTERACAO_SEM_CONFIRMACAO,
   SHARE_SCOPE_LABEL,
   type SecondFactorType,
   type ShareScope,
@@ -29,6 +31,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { createShareLink, revokeShareLink } from "@/lib/actions/share";
+import { chamarAction } from "@/lib/chamar-action";
 
 export interface ExistingShareLink {
   id: string;
@@ -63,16 +66,54 @@ export function ShareDialog({
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  /**
+   * ☠️ O CLIQUE MAIS CARO DESTES TRÊS ARQUIVOS — classe de ESCRITA, sem
+   * atenuante nenhum.
+   *
+   * **Medido no código da action**: `createShareLink` faz
+   * `patientShareLink.create` **incondicional** — não há dedupe por paciente, por
+   * escopo nem por `entryId`, e não há teto por clínica ou por janela. Cada
+   * chamada gera um `token` de 128 bits novo, um código de 6 dígitos novo e um
+   * `AuditLog` novo. Repetir cria uma **segunda porta viva para dado clínico do
+   * paciente**, com um código que o médico nunca chegou a ver — porque a tela que
+   * o mostraria é justamente a que não apareceu.
+   *
+   * ⚠️ **Por que a frase GENÉRICA de escrita serve, e não uma sob medida.** A
+   * régua deste repositório é que emissão e assinatura ganham frase própria
+   * porque o duplicado é irreversível; aqui ele **é reversível** — a lista de
+   * links ativos fica neste mesmo cartão, com um botão de revogar em cada linha.
+   * A única informação acionável é *olhe a lista antes de gerar outro*, e é
+   * exatamente o que a `ALTERACAO_SEM_CONFIRMACAO` já diz. Uma quinta redação da
+   * mesma instrução é como o achado A14 nasceu.
+   *
+   * 🔴 **O gesto FECHA o diálogo antes de recarregar, e sem isso a frase seria
+   * conselho vazio.** "Confira nesta tela" aponta para a lista de links ativos —
+   * que fica no cartão, ATRÁS do diálogo modal. Mandar conferir o que está coberto
+   * por um overlay é a armadilha que a `CONEXAO_SEM_RESPOSTA` descreve. Fechar
+   * custa três `Select` com valor padrão; não fechar custa a instrução inteira.
+   */
   async function create() {
     setPending(true);
-    const res = await createShareLink({
-      patientId,
-      entryId: entryId ?? undefined,
-      scope,
-      expiresInDays: Number(days),
-      secondFactorType: factor,
-    });
+    const res = await chamarAction(
+      () =>
+        createShareLink({
+          patientId,
+          entryId: entryId ?? undefined,
+          scope,
+          expiresInDays: Number(days),
+          secondFactorType: factor,
+        }),
+      {
+        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        rotulo: "share-criar-link",
+        executarGesto: () => {
+          setOpen(false);
+          router.refresh();
+        },
+      },
+    );
     setPending(false);
+    if (!res) return;
     if (!res.ok || !res.data) {
       toast.error(res.ok ? "Falha ao gerar link." : res.error);
       return;
@@ -85,8 +126,23 @@ export function ShareDialog({
     router.refresh();
   }
 
+  /**
+   * Classe de LEITURA, e o dado é o `where` do `updateMany`.
+   *
+   * `revokeShareLink` filtra por `revokedAt: null`; na segunda vez `count === 0` e
+   * a action recusa com *"Link não encontrado ou já revogado."* — frase de gente,
+   * que este call-site joga na tela. Repetir não revoga duas vezes, não escreve
+   * segundo `AuditLog` (ele vem depois da checagem do `count`) e converge.
+   *
+   * ⚠️ Sem trava, e é o estado de antes: este botão nunca teve uma. Como repetir
+   * converge, a assimetria que fez o modo manual ganhar trava não existe aqui.
+   */
   async function revoke(id: string) {
-    const res = await revokeShareLink(id);
+    const res = await chamarAction(() => revokeShareLink(id), {
+      semResposta: ACAO_SEM_CONFIRMACAO,
+      rotulo: "share-revogar-link",
+    });
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;

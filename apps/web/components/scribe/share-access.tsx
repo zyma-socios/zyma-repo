@@ -2,12 +2,18 @@
 
 import { useState } from "react";
 import { Download, FileText, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
-import { CANONICAL_FIELDS, SHARE_SCOPE_LABEL, type CanonicalFieldKey } from "@repo/contracts";
+import {
+  ACESSO_DO_PACIENTE_SEM_RESPOSTA,
+  CANONICAL_FIELDS,
+  SHARE_SCOPE_LABEL,
+  type CanonicalFieldKey,
+} from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { validateShareAccess, type SharedContent } from "@/lib/actions/share";
+import { chamarAction } from "@/lib/chamar-action";
 import { ZymaLogo } from "@/components/brand/zyma-logo";
 
 /**
@@ -20,12 +26,57 @@ export function ShareAccess({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState<SharedContent | null>(null);
 
+  /**
+   * 🔴 O ÚNICO CLIQUE DA **B446** CUJO LEITOR NÃO É O MÉDICO.
+   *
+   * Classe de LEITURA: `validateShareAccess` não cria nada além da linha de
+   * `ShareAccessLog` da própria tentativa (verdadeira — houve mesmo uma segunda
+   * tentativa), e converge: ou o segundo fator confere, ou a recusa é a mesma.
+   *
+   * ☠️ **A frase avisa que as tentativas são contadas, e isso é obrigatório
+   * aqui.** A action tem rate limit por `token+IP` (`lib/actions/share.ts:225`,
+   * `max: 8` em 15 min). Mandar "tente de novo" sem dizer isso empurra o paciente
+   * para o teto e o tranca fora do próprio prontuário por 15 minutos — o defeito
+   * OPOSTO ao que a família combate, e que só aparece nesta superfície.
+   *
+   * ⚠️ **O texto sai por DOIS canais de propósito, e é a única superfície da
+   * família em que isso se justifica.** O `toast` é a garantia uniforme do helper;
+   * o `<p role="alert">` desta tela é o canal que **fica**. Quem lê é um paciente
+   * num celular, possivelmente idoso: um toast que some em segundos não é canal
+   * para quem talvez precise reler antes de digitar de novo. O `role="alert"` já
+   * existia e já era como esta página fala.
+   *
+   * ⚠️ Sem gesto — classe de leitura não aceita —, e não haveria o que recarregar:
+   * a página não mostra estado nenhum antes da validação.
+   */
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    /*
+     * ☠️ A GUARDA QUE FALTAVA, E ELA NÃO É REDUNDANTE COM O `loading` DO BOTÃO.
+     *
+     * **Medido nesta grade**: o `Button` do DS neutraliza o `onClick` enquanto
+     * carrega (`onClick={carregando ? undefined : props.onClick}`) e usa
+     * `aria-disabled` em vez de `disabled` — de propósito, para não perder o foco
+     * (a razão está escrita no `packages/ui/src/button.tsx`). Só que este botão é
+     * `type="submit"`: o clique **submete o formulário** sem passar pelo
+     * `onClick`, e a trava anunciava sem barrar nada.
+     *
+     * O custo do segundo envio não é artefato clínico — `validateShareAccess` é
+     * idempotente —, é o TETO: são 8 tentativas por `token+IP` em 15 minutos, e
+     * um toque duplo do paciente queimava duas de uma vez.
+     */
+    if (pending) return;
     setPending(true);
     setError(null);
-    const res = await validateShareAccess({ token, secondFactor: factor });
+    const res = await chamarAction(
+      () => validateShareAccess({ token, secondFactor: factor }),
+      { semResposta: ACESSO_DO_PACIENTE_SEM_RESPOSTA, rotulo: "share-validar-acesso" },
+    );
     setPending(false);
+    if (!res) {
+      setError(ACESSO_DO_PACIENTE_SEM_RESPOSTA);
+      return;
+    }
     if (!res.ok || !res.data) {
       setError(res.ok ? "Falha ao validar." : res.error);
       return;

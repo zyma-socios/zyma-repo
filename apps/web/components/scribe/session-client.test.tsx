@@ -41,6 +41,8 @@ function renderChooser() {
       onCelular={async () => {}}
       onDitar={async () => {}}
       onManual={() => {}}
+      /* B446 fatia 4c: ver a nota igual em `franquia-ia-tela.test.tsx`. */
+      manualPending={false}
       onDiscard={() => {}}
     />,
   );

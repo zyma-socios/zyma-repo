@@ -220,14 +220,22 @@ const DESCARTADOS = IMPORTAM_ACTION.filter((a) => !ehSuperficie(a));
  * não entre aqui não afrouxa nada — as superfícies dela continuam cobradas em
  * `PENDENTES`, e o arquivo fica vermelho até alguém reconciliar.
  *
- * ⚠️ **A quinta (fatia 4a) e a sexta (fatia 4b) NÃO têm META de família, e é
+ * ⚠️ **As três da fatia 4 (4a, 4b e 4c) NÃO têm META de família, e é
  * deliberado** — está declarado no furo nº 1 de cada uma. Um META chaveado em
- * `@/lib/actions/scribe` cobraria as superfícies da fatia 4 que elas não
- * migraram (hoje `session-client`, `share-access` e `share-dialog`), e
- * inventário parcial que se anuncia completo é pior que inventário nenhum. Quem
- * responde *"quem mais existe?"* por elas é ESTE arquivo, que é o ponto: a
+ * `@/lib/actions/scribe` cobraria as superfícies que cada uma delas NÃO migrou,
+ * e inventário parcial que se anuncia completo é pior que inventário nenhum.
+ * Quem responde *"quem mais existe?"* por elas é ESTE arquivo, que é o ponto: a
  * ausência do META de família não abre buraco, porque a equação abaixo cobre o
  * escopo inteiro.
+ *
+ * ✅ **Com a sétima grade a fatia 4 ZEROU** — `session-client`, `share-access` e
+ * `share-dialog` eram as três últimas dela e passaram a vir de `COBERTAS`. A
+ * consequência editorial está registrada na fila publicada do `docs/BUGS.md`: o
+ * cabeçalho da fatia 4 **saiu da seção** em vez de ficar com `· 0 superfícies`.
+ * A trava aceitaria as duas formas (um cabeçalho com zero itens casa e declara
+ * zero); a escolha é de leitura — a seção se chama *"a fila das superfícies
+ * PENDENTES"*, e fatia que não deve nada não é fila. Quem for reabrir a fatia 4
+ * recria o cabeçalho junto com a primeira entrada.
  */
 const GRADES = [
   "assinatura-superficie-responde.test.tsx",
@@ -236,6 +244,7 @@ const GRADES = [
   "download-superficie-responde.test.tsx",
   "encontro-que-navega-responde.test.tsx",
   "nucleo-clinico-do-encontro-responde.test.tsx",
+  "sessao-e-compartilhamento-responde.test.tsx",
 ] as const;
 
 const escaparParaRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -276,16 +285,19 @@ const COBERTAS = new Set([...TABELAS.values()].flatMap((t) => t.arquivos));
  * como tem de ser.
  */
 const PENDENTES: Record<string, string> = {
-  /* ── fatia 4 — o ENCONTRO (scribe) ──
-     ⚠️ Três saíram daqui na fatia 4a (`encontro-que-navega-responde.test.tsx`):
-     `cancel-encounter-dialog`, `consent-gate` e `new-encounter`. Outras QUATRO
-     saíram na fatia 4b (`nucleo-clinico-do-encontro-responde.test.tsx`):
-     `review-client`, `addendum-panel`, `anamnese-dialog` e `recorder`. Nenhuma
-     foi apagada — passaram a vir de `COBERTAS`, e o caso da interseção reprova
-     se alguém as reescrever aqui. */
-  "components/scribe/session-client.tsx": "fatia 4 — encontro",
-  "components/scribe/share-access.tsx": "fatia 4 — encontro",
-  "components/scribe/share-dialog.tsx": "fatia 4 — encontro",
+  /* ── fatia 4 — o ENCONTRO (scribe): ZERADA ──
+     ✅ As DEZ saíram daqui em três levas, e nenhuma foi apagada — passaram a vir
+     de `COBERTAS`, e o caso da interseção reprova se alguém as reescrever aqui.
+       • 4a (`encontro-que-navega-responde.test.tsx`): `cancel-encounter-dialog`,
+         `consent-gate`, `new-encounter`.
+       • 4b (`nucleo-clinico-do-encontro-responde.test.tsx`): `review-client`,
+         `addendum-panel`, `anamnese-dialog`, `recorder`.
+       • 4c (`sessao-e-compartilhamento-responde.test.tsx`): `session-client`,
+         `share-access`, `share-dialog`.
+     ⚠️ **Não há entrada de fatia 4 abaixo, e isso é o estado correto** — a
+     ausência é a dívida paga. Quem reabrir a fatia recria o bloco aqui E o
+     cabeçalho na fila do `docs/BUGS.md`, senão a comparação das duas listas
+     reprova no mesmo commit. */
 
   /* ── fatia 5 — o PACIENTE (cadastro, importação, ficha) ── */
   "components/dashboard/patients/board.tsx": "fatia 5 — paciente",

@@ -93,6 +93,10 @@ function renderChooser(aiQuota: { used: number; limit: number | null; exhausted:
       onCelular={async () => {}}
       onDitar={async () => {}}
       onManual={() => {}}
+      /* B446 fatia 4c: a trava do "Digitar o prontuário" passou a vir do pai.
+         Em repouso aqui — este arquivo mede a tela de franquia, não a janela
+         sem resposta (essa mora na grade da fatia). */
+      manualPending={false}
       onDiscard={() => {}}
     />,
   );
