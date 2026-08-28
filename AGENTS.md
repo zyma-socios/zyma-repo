@@ -138,11 +138,24 @@ projeto inteiro contra as 12 normas hoje.
   fronteira, 18 call-sites) · **B442/D73** (travas provando a propriedade num
   PONTO onde a SPEC cobra o DOMÍNIO) · **B443** (`deleteMany({})` sem `where` num
   `afterAll`, sob papel com `BYPASSRLS` — o banco já foi apagado assim em 06/08).
-- ✅ **O DONO APROVOU DESTRUIR DADO, e a aprovação foi PEDIDA (D74)**: o PDF
-  órfão de uma emissão que não aconteceu é apagado do bucket. A invariante 4 fala
-  de DOCUMENTO e ali não há documento — a linha não nasceu. ⛔ Não reabrir sem
-  fato novo; a alternativa (deixar o órfão e registrar dívida) foi oferecida e
-  recusada.
+- 🔴 **A D74 TEM UM FATO NOVO E ESTÁ REABERTA — a premissa dela caiu.** O dono
+  aprovou apagar *"o PDF órfão de uma emissão que **não aconteceu**"*, sustentado
+  em "a linha não nasceu". ☠️ **O código não implementa essa condição**: ele apaga
+  a chave **sempre que a chamada lançou**, que é um conjunto estritamente maior.
+  Duas portas para o conjunto maior, achadas por gates independentes na 5ª rodada:
+  **R5** — `withTenant` é `prisma.$transaction(async tx => …)`, transação
+  **INTERATIVA**: o COMMIT sai DEPOIS de o callback resolver, então *"lançou"* não
+  prova *"não comitou"*. **W1** — a chave é `…-${Date.now()}.pdf`, sem entropia por
+  requisição, então a emissão B que falha apaga o PDF da emissão A que **deu
+  certo** (e cujo papel com o QR já pode estar impresso). Medido: linha comitada,
+  protocolo já respondendo na rota pública anônima, `objetos no bucket: []`, e o
+  médico lendo *"tente de novo"*. ⛔ **O estrago é permanente**: `Document` não tem
+  coluna de corpo (nada a regenerar), não existe caminho de exclusão em produção,
+  sem backfill (D56), sem reescrita (invariante 6). ➡️ **Decisão do dono, pendente**:
+  o default quando a própria verificação da linha falhar. A rota técnica está
+  pronta nos relatórios (verificar em vez de deduzir — `verificationProtocol` já é
+  `UNIQUE` — e sufixo `randomUUID()` na chave; ⛔ **nunca** o protocolo, que
+  reabriria a B430/D70 pela porta da correção).
 - 🙋 **SEGUEM COM O DONO**: **AC-3.2.3** (escanear o QR num documento de **2–3
   páginas IMPRESSO** — ⚠️ nada na suíte afere legibilidade, `scale: 1` sobrevive)
   · **AC-3.2.6** e **AC-3.3.6** (375px + acessibilidade). Os dispensados por ele
