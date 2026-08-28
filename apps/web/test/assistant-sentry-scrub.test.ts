@@ -207,7 +207,19 @@ describe("o payload do Sentry no turno que falhou (AC-4.2.7)", () => {
     await drenar(await POST(pedido()));
     const { erro, opcoes } = h.capturados[0]!;
 
-    expect((erro as Error).message).toBe("assistant.unavailable");
+    /*
+     * ⚠️ A asserção mede a PROPRIEDADE, não a frase. Ela era
+     * `toBe("assistant.unavailable")` — a mensagem exata do `Error` sintético
+     * que a rota constrói — e passou a reprovar quando o achado **V2** do gate
+     * `verificar-seguranca:full` (4ª rodada) mandou `captureIssue` REDUZIR o
+     * erro antes de entregá-lo ao Sentry: a mensagem do objeto de erro é texto
+     * livre e não atravessa mais, porque é ali que o Prisma ecoa a linha
+     * gravada, com nome de paciente dentro.
+     *
+     * O que precisa continuar verdadeiro é o que este caso sempre quis dizer:
+     * quem abre o painel consegue nomear a falha. A CLASSE dela sobrevive.
+     */
+    expect((erro as Error).message, "não dá para saber QUE falha foi").toContain("unavailable");
     const ctx = (opcoes as { contexts: { zyma: Record<string, unknown> } }).contexts.zyma;
     expect(ctx.tenantId).toBe("t1");
     expect(ctx.threadId).toBe("th1");

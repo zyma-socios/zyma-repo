@@ -1,6 +1,7 @@
 import {
   baseSentryOptions,
   createLogger,
+  safeErrorForTransport,
   scrubContext,
   scrubText,
   type BaseSentryOptions,
@@ -104,7 +105,14 @@ export async function capturarFalha(
   if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
   try {
     const Sentry = await import("@sentry/nextjs");
-    Sentry.captureException(erro instanceof Error ? erro : new Error(mensagem), {
+    /*
+     * ⚠️ REDUZIDO, nunca cru — mesma regra do `apps/web` (achado V2 do gate
+     * `verificar-seguranca:full`, 4ª rodada). O painel "não processa PHI" na
+     * descrição, mas LÊ `user` e `Organization`, e um erro do Prisma ecoa na
+     * própria mensagem o bloco que falhou. Espelho que diverge é o espelho que
+     * vaza.
+     */
+    Sentry.captureException(safeErrorForTransport(erro, mensagem), {
       level: "error",
       tags: { subsistema: scrubText(mensagem).slice(0, 40) },
       contexts: { zyma: (scrubContext(campos ?? {}) ?? {}) as Record<string, unknown> },

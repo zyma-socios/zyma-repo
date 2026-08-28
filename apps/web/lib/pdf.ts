@@ -10,17 +10,49 @@ import {
 } from "@repo/contracts";
 import { formatClinicDate, formatClinicTime } from "@/lib/date-format";
 import {
+  FOLGA_ENTRE_BLOCOS,
+  ancorarAcimaDe,
+  desenharAssinatura,
+  desenharTexto,
   drawVerificationFooter,
-  prepararTextoParaPdf,
+  medirAssinatura,
+  prepararCamposDeTexto,
   quebrarParaLargura,
+  topoDaTinta,
+  topoDoRodapeIcp,
+  type RotulosDeCampo,
 } from "@/lib/pdf-medical";
 
 /**
- * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
- * de browser. Layout A4 sóbrio: cabeçalho da clínica, dados do paciente,
- * corpo e rodapé de emissão eletrônica com linha de autoria do médico.
+ * O rótulo de cada campo de texto do documento, em pt-BR e no vocabulário do
+ * médico — é o que ele lê no toast quando a emissão recusa um caractere.
+ *
+ * ⛔ Nada de nome de propriedade aqui ("clinicName"): a mensagem é PRODUTO. Quem
+ * a lê está com a receita na tela, não com o código aberto.
  */
-export async function renderDocumentPdf(input: {
+const ROTULOS_DO_DOCUMENTO: RotulosDeCampo<ParametrosDoDocumento> = {
+  kind: "tipo de documento",
+  clinicName: "nome da clínica",
+  doctorName: "nome do profissional",
+  doctorCrm: "CRM",
+  doctorCrmUf: "UF do CRM",
+  patientName: "nome do paciente",
+  body: "conteúdo do documento",
+  verificationProtocol: "protocolo de verificação",
+};
+
+/**
+ * O ar entre a última linha do CORPO e o topo do pé da folha.
+ *
+ * ⚠️ Maior que a `FOLGA_ENTRE_BLOCOS` de propósito, e o motivo não é estético: o
+ * pé da folha é assinatura e aviso legal, e o corpo é conteúdo CLÍNICO. Encostar
+ * um no outro faz o leitor ler a posologia como parte do rodapé. 20pt é o que o
+ * layout já praticava (assinatura em ~160, piso do corpo em 180) — o que muda é
+ * que agora o número é a DISTÂNCIA, e não as duas ordenadas.
+ */
+const FOLGA_DO_CORPO = 20;
+
+interface ParametrosDoDocumento {
   kind: DocumentKind;
   clinicName: string;
   doctorName: string;
@@ -41,7 +73,21 @@ export async function renderDocumentPdf(input: {
    * gera e grava na linha é `lib/actions/documents.ts`.
    */
   verificationProtocol: string;
-}): Promise<Uint8Array> {
+}
+
+/**
+ * Documentos médicos em PDF (CFM 2.381/2024) via pdf-lib — leve, sem runtime
+ * de browser. Layout A4 sóbrio: cabeçalho da clínica, dados do paciente,
+ * corpo e rodapé de emissão eletrônica com linha de autoria do médico.
+ */
+export async function renderDocumentPdf(
+  entrada: ParametrosDoDocumento,
+): Promise<Uint8Array> {
+  // ✅ A decisão acontece AQUI, uma vez, sobre a entrada inteira. Tudo que for
+  // desenhado abaixo — inclusive por um `drawText` escrito depois de hoje —
+  // parte de texto já saneado, com o campo já nomeado.
+  const input = prepararCamposDeTexto(entrada, ROTULOS_DO_DOCUMENTO);
+
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -50,6 +96,51 @@ export async function renderDocumentPdf(input: {
   const text = rgb(0.09, 0.11, 0.1);
   const muted = rgb(0.36, 0.42, 0.39);
   const margin = 56;
+
+  const A4: [number, number] = [595.28, 841.89];
+  const width = A4[0] - margin * 2;
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * O PÉ DA FOLHA, EMPILHADO DE BAIXO PARA CIMA — E ELE É O PISO DO CORPO
+   * ═══════════════════════════════════════════════════════════════════════
+   *
+   * ☠️ ANTES DAQUI, TRÊS BLOCOS CRESCIAM SEM SE CONHECER: `sigY` descia junto
+   * com o corpo, o bloco de autoria pendia dela e crescia 12pt por linha sem
+   * piso nenhum, e o aviso da CFM estava pregado em `y: 104`. Medido, sem
+   * mutação: 32 linhas de corpo + nome de 70 caracteres (um nome brasileiro
+   * comum, dentro do teto de 120 do cadastro) = 198,2×3,7pt de CRM impresso em
+   * cima do aviso legal. A 45 caracteres já eram 75,0×3,7pt; a 200, o bloco caía
+   * ABAIXO do aviso; a 300, alcançava a URL de verificação.
+   *
+   * ✅ Agora ninguém escolhe a própria ordenada. Cada bloco nasce acima do TOPO
+   * MEDIDO do bloco de baixo, e o piso do corpo é o topo da pilha inteira —
+   * então crescer o nome do médico empurra a assinatura para cima e o corpo
+   * pagina mais cedo, em vez de a tinta se encontrar no meio do caminho.
+   */
+  const registro = input.doctorCrm
+    ? `, CRM ${input.doctorCrm}${input.doctorCrmUf ? `/${input.doctorCrmUf}` : ""}`
+    : "";
+  /** Composta UMA vez: as duas medições abaixo têm de medir a MESMA string. */
+  const IDENTIFICACAO = `${input.doctorName}${registro}`;
+  const AVISO_CFM =
+    "Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº 2.381/2024.";
+  const TAMANHO_DO_AVISO = 8;
+
+  // 1º degrau: o rodapé ICP declara o próprio topo (texto e QR).
+  const yDoAviso =
+    topoDoRodapeIcp(font, input.verificationProtocol, margin, A4[0]) + FOLGA_ENTRE_BLOCOS;
+  // 2º degrau: o aviso da CFM. 3º: a assinatura, que não desce abaixo dele.
+  const pisoDaAssinatura = topoDaTinta(yDoAviso, font, TAMANHO_DO_AVISO) + FOLGA_ENTRE_BLOCOS;
+  const assinaturaNoMinimo = medirAssinatura({
+    // `0` = a posição mais baixa possível. É a que o corpo tem de respeitar
+    // mesmo quando o corpo é longo e empurra tudo para baixo.
+    yPreferido: 0,
+    piso: pisoDaAssinatura,
+    identificacao: IDENTIFICACAO,
+    campo: ROTULOS_DO_DOCUMENTO.doctorName,
+    fonte: bold,
+    larguraDaColuna: width / 2,
+  });
 
   /*
    * ☠️ O PISO DO CORPO, e ele nasceu de um DEFEITO MEDIDO.
@@ -68,15 +159,14 @@ export async function renderDocumentPdf(input: {
    * Permanente, ainda por cima: sem backfill (D56) e sem reescrever PDF assinado
    * (invariante 6).
    *
-   * 180 é conservador de propósito: é o piso da ÚLTIMA página (onde moram
-   * assinatura em ~160, linha CFM em 104 e o bloco ICP em 28..92), aplicado a
-   * TODAS. Perde-se ~8 linhas por página de continuação, e em troca não existe
-   * ordem de eventos em que o corpo alcance o QR. ⛔ Não baixe este número sem
-   * medir o content stream do PDF gerado — foi exatamente assim que o defeito
-   * passou por três gates verdes.
+   * ⚠️ 180 DEIXOU DE SER O PISO E VIROU O MÍNIMO. Era uma constante que valia
+   * *"assinatura em ~160, linha CFM em 104 e o bloco ICP em 28..92"* — três
+   * números que o parágrafo acima acabou de tirar do código. O que protege o
+   * rodapé hoje é o topo MEDIDO da pilha; 180 fica como piso de conforto para o
+   * caso comum (nome de uma linha), onde a conta dá ~150 e apertaria o desenho
+   * sem necessidade. ⛔ Continua valendo: não baixe sem medir o content stream.
    */
-  const LIMITE_DO_CORPO = 180;
-  const A4: [number, number] = [595.28, 841.89];
+  const LIMITE_DO_CORPO = Math.max(180, assinaturaNoMinimo.topo + FOLGA_DO_CORPO);
 
   const paginas: PDFPage[] = [];
   const novaPagina = (): PDFPage => {
@@ -86,7 +176,6 @@ export async function renderDocumentPdf(input: {
   };
 
   let page = novaPagina();
-  const width = page.getWidth() - margin * 2;
   let y = page.getHeight() - margin;
 
   /** Abre página nova e reimprime o cabeçalho magro de continuação. */
@@ -99,26 +188,49 @@ export async function renderDocumentPdf(input: {
      * do Zod (200 chars) ia a x=1663 numa página de 595, em TODA folha de
      * continuação. O limiar medido é 57 a 86 caracteres conforme as letras.
      */
-    for (const linha of quebrarParaLargura(
+    y = desenharTexto(
+      page,
       `${DOCUMENT_KIND_LABEL[input.kind].toUpperCase()} — continuação · ${input.patientName}`,
-      font,
-      9,
-      page.getWidth() - margin * 2,
-    )) {
-      page.drawText(linha, { x: margin, y, size: 9, font, color: muted });
-      y -= 13;
-    }
+      {
+        campo: ROTULOS_DO_DOCUMENTO.patientName,
+        x: margin,
+        y,
+        size: 9,
+        font,
+        color: muted,
+        larguraMax: page.getWidth() - margin * 2,
+        entrelinha: 13,
+      },
+    );
     y -= 9;
   };
 
   const write = (
     str: string,
-    opts: { size?: number; font?: typeof font; color?: ReturnType<typeof rgb>; gap?: number } = {},
+    opts: {
+      size?: number;
+      font?: typeof font;
+      color?: ReturnType<typeof rgb>;
+      gap?: number;
+      /** De qual campo veio o texto — só muda a mensagem de recusa. */
+      campo?: string;
+    } = {},
   ) => {
     const size = opts.size ?? 11;
     const f = opts.font ?? font;
-    // ✅ UMA função decide como texto vira linhas — ver `quebrarParaLargura`.
-    for (const linha of quebrarParaLargura(str, f, size, width)) {
+    /*
+     * ✅ UMA função decide como texto vira linhas — ver `quebrarParaLargura`.
+     * ⛔ Este laço NÃO vira `desenharTexto`: ele PAGINA no meio (o
+     * `quebrarPagina()` troca a página entre uma linha e a seguinte), e é
+     * exatamente isso que o primitivo sem paginação não sabe fazer.
+     */
+    for (const linha of quebrarParaLargura(
+      str,
+      f,
+      size,
+      width,
+      opts.campo ?? ROTULOS_DO_DOCUMENTO.body,
+    )) {
       if (y < LIMITE_DO_CORPO) quebrarPagina();
       if (linha) page.drawText(linha, { x: margin, y, size, font: f, color: opts.color ?? text });
       y -= size + 4;
@@ -128,7 +240,7 @@ export async function renderDocumentPdf(input: {
 
   // Cabeçalho
   write("Zyma", { size: 20, font: bold, color: green, gap: 0 });
-  write(input.clinicName, { size: 10, color: muted, gap: 10 });
+  write(input.clinicName, { size: 10, color: muted, gap: 10, campo: ROTULOS_DO_DOCUMENTO.clinicName });
   page.drawLine({
     start: { x: margin, y: y + 4 },
     end: { x: margin + width, y: y + 4 },
@@ -138,67 +250,70 @@ export async function renderDocumentPdf(input: {
   y -= 18;
 
   write(DOCUMENT_KIND_LABEL[input.kind].toUpperCase(), { size: 15, font: bold, gap: 10 });
-  write(prepararTextoParaPdf(`Paciente: ${input.patientName}`), { size: 11, gap: 0 });
+  write(`Paciente: ${input.patientName}`, {
+    size: 11,
+    gap: 0,
+    campo: ROTULOS_DO_DOCUMENTO.patientName,
+  });
   write(
     `Emitido em ${formatClinicDate(input.issuedAt)} às ${formatClinicTime(input.issuedAt)}`,
     { size: 9, color: muted, gap: 16 },
   );
 
   /*
-   * ⚠️ SANEADO antes de desenhar (G2). CRLF e NBSP são normalizados AQUI, no
-   * gerador, e não na action: é ele que não consegue representá-los, e travar no
+   * ⚠️ SANEADO antes de desenhar (G2). CRLF e NBSP são normalizados no GERADOR,
+   * e não na action: é ele que não consegue representá-los, e travar no
    * consumidor deixaria qualquer outro chamador livre para quebrar de novo.
+   *
+   * ⛔ O `prepararTextoParaPdf` explícito que estava aqui SAIU: era a terceira
+   * passada sobre o mesmo texto (`prepararCamposDeTexto` na entrada, esta, e a
+   * de dentro do `quebrarParaLargura`). Saneamento repetido não é mais seguro —
+   * é mais um lugar de onde a decisão pode divergir.
    */
-  write(prepararTextoParaPdf(input.body), { size: 11, gap: 40 });
+  write(input.body, { size: 11, gap: 40, campo: ROTULOS_DO_DOCUMENTO.body });
 
-  // Assinatura — sempre na ÚLTIMA página, sempre acima do bloco ICP.
-  const sigY = Math.max(Math.min(y, 160), 132);
-  page.drawLine({
-    start: { x: margin + width / 4, y: sigY },
-    end: { x: margin + (width * 3) / 4, y: sigY },
-    thickness: 0.8,
+  /*
+   * Assinatura — sempre na ÚLTIMA página, sempre acima do aviso da CFM, que por
+   * sua vez está sempre acima do bloco ICP.
+   *
+   * ☠️ ERA `Math.max(Math.min(y, 160), 132)`, e o `132` não protegia coisa
+   * nenhuma: ele só chegava a valer com corpo de EXATAMENTE 32 linhas, e por
+   * 5,1pt. Quem segurava o rodapé era o `LIMITE_DO_CORPO`, e o bloco de autoria
+   * pendurado 14pt abaixo passava por cima do aviso legal sem que nenhum dos
+   * dois soubesse do outro.
+   *
+   * ✅ O `min(y, 160)` fica — é ele que cola a assinatura no fim de um corpo
+   * curto em vez de largá-la no pé da folha. O que mudou é o piso: em vez de uma
+   * constante, o mínimo que a identificação MEDIDA precisa para caber inteira
+   * acima do aviso.
+   *
+   * ⚠️ CRM e UF são texto NOSSO (`user.crm`, `user.crmUf`) — não vêm do
+   * certificado. Sem `crm` não se imprime nada; com `crm` e sem `crmUf`,
+   * imprime-se só o CRM.
+   */
+  const assinatura = medirAssinatura({
+    yPreferido: Math.min(y, 160),
+    piso: pisoDaAssinatura,
+    identificacao: IDENTIFICACAO,
+    campo: ROTULOS_DO_DOCUMENTO.doctorName,
+    fonte: bold,
+    larguraDaColuna: width / 2,
+  });
+  desenharAssinatura(page, assinatura, {
+    x: margin + width / 4,
+    larguraDaColuna: width / 2,
+    fonte: bold,
     color: text,
   });
-  // CRM e UF são texto NOSSO (`user.crm`, `user.crmUf`) — não vêm do certificado.
-  // Sem `crm` não se imprime nada; com `crm` e sem `crmUf`, imprime-se só o CRM.
-  const registro = input.doctorCrm
-    ? `, CRM ${input.doctorCrm}${input.doctorCrmUf ? `/${input.doctorCrmUf}` : ""}`
-    : "";
-  /*
-   * ☠️ ERA `drawText` CRU — achado T2 🔴, e este sprint tinha PIORADO a situação.
-   *
-   * Acima de ~60 caracteres de nome o CRM saía do papel, medido pelo gate: nome
-   * de 70 chars perdia "56/SP"; de 80, perdia " CRM 123456/SP" inteiro. E foi
-   * este sprint que encurtou a folga ao acrescentar o `/UF` — três caracteres a
-   * mais numa linha que nunca quebrou.
-   *
-   * 🔴 O que sumia era a IDENTIFICAÇÃO LEGAL DO PRESCRITOR, em silêncio (nome
-   * truncado parece nome), no PDF de origem, imutável depois de assinado e sem
-   * backfill pela D56. O cadastro aceita 120 caracteres e o signup não tem
-   * `.max()` nenhum — não é entrada adversarial, é nome brasileiro comprido.
-   *
-   * ⚠️ A largura útil aqui é METADE da página (a linha vai de ¼ a ¾), então
-   * quebra antes que no corpo.
-   */
-  const linhasDoMedico = quebrarParaLargura(
-    `${input.doctorName}${registro}`,
-    bold,
-    10,
-    width / 2,
-  );
-  linhasDoMedico.forEach((linha, indice) => {
-    page.drawText(linha, {
-      x: margin + width / 4,
-      y: sigY - 14 - indice * 12,
-      size: 10,
-      font: bold,
-      color: text,
-    });
+  desenharTexto(page, AVISO_CFM, {
+    campo: "aviso legal do rodapé",
+    x: margin,
+    y: yDoAviso,
+    size: TAMANHO_DO_AVISO,
+    font,
+    color: muted,
+    larguraMax: width,
   });
-  page.drawText(
-    "Documento emitido eletronicamente pela Zyma, conforme Resolução CFM nº 2.381/2024.",
-    { x: margin, y: 104, size: 8, font, color: muted },
-  );
 
   /*
    * Numeração e protocolo em TODAS as páginas.
@@ -210,12 +325,14 @@ export async function renderDocumentPdf(input: {
   const total = paginas.length;
   paginas.forEach((pag, indice) => {
     if (indice < total - 1) {
-      pag.drawText(`Protocolo: ${input.verificationProtocol}`, {
+      desenharTexto(pag, `Protocolo: ${input.verificationProtocol}`, {
+        campo: ROTULOS_DO_DOCUMENTO.verificationProtocol,
         x: margin,
         y: 40,
         size: 7.5,
         font,
         color: muted,
+        larguraMax: width,
       });
     }
     /*
@@ -228,12 +345,16 @@ export async function renderDocumentPdf(input: {
      * A faixa segura no rodapé vai de `margin` a ~463 (onde o texto ICP
      * quebra). O rótulo fica a 320 da margem, bem à esquerda do QR.
      */
-    pag.drawText(`Página ${indice + 1} de ${total}`, {
+    desenharTexto(pag, `Página ${indice + 1} de ${total}`, {
+      campo: "numeração de página",
       x: margin + 320,
       y: 40,
       size: 7.5,
       font,
       color: muted,
+      // O que sobra à direita do rótulo até a margem — nunca a página inteira,
+      // senão a "quebra" autorizaria justamente a invasão do QR descrita acima.
+      larguraMax: pag.getWidth() - margin - (margin + 320),
     });
   });
 
@@ -249,12 +370,7 @@ export async function renderDocumentPdf(input: {
   return pdf.save();
 }
 
-/**
- * Recibo de honorários (Épico 6) — NÃO é NFS-e (aviso explícito no rodapé).
- * Visual dos documentos: cabeçalho Zyma/clínica, nº curto, paciente,
- * descrição, valor, método e emissor.
- */
-export async function renderReceiptPdf(input: {
+interface ParametrosDoRecibo {
   clinicName: string;
   receiptNumber: string;
   patientName: string;
@@ -264,7 +380,38 @@ export async function renderReceiptPdf(input: {
   paidAt: Date;
   issuerName: string;
   issuerCrm?: string | null;
-}): Promise<Uint8Array> {
+}
+
+const ROTULOS_DO_RECIBO: RotulosDeCampo<ParametrosDoRecibo> = {
+  clinicName: "nome da clínica",
+  receiptNumber: "número do recibo",
+  patientName: "nome do paciente",
+  description: "descrição do lançamento",
+  methodLabel: "forma de pagamento",
+  issuerName: "nome do emissor",
+  issuerCrm: "CRM do emissor",
+};
+
+/**
+ * Recibo de honorários (Épico 6) — NÃO é NFS-e (aviso explícito no rodapé).
+ * Visual dos documentos: cabeçalho Zyma/clínica, nº curto, paciente,
+ * descrição, valor, método e emissor.
+ *
+ * ☠️ ESTE ERA O GERADOR QUE FICOU DE FORA — achado colateral do `evaluator` na
+ * avaliação do sprint 3, e a prova de que os consertos anteriores foram de
+ * INSTÂNCIA: `renderDocumentPdf` e `renderProntuarioPdf` já devolviam o erro
+ * nosso em português enquanto aqui um `clinicName` colado do Word estourava
+ * `WinAnsi cannot encode "" (0x200b)` cru, na cara do médico. Mesma causa, mesmo
+ * gesto do usuário, terceiro arquivo.
+ *
+ * ⚠️ O recibo NÃO leva rodapé ICP (é documento financeiro, não se assina por
+ * ICP-Brasil) — mas o texto que entra nele vem dos MESMOS campos: nome da
+ * clínica, nome do paciente, descrição digitada à mão. A superfície do sprint
+ * era outra; a classe do defeito era a mesma.
+ */
+export async function renderReceiptPdf(entrada: ParametrosDoRecibo): Promise<Uint8Array> {
+  const input = prepararCamposDeTexto(entrada, ROTULOS_DO_RECIBO);
+
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595.28, 841.89]); // A4
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -277,9 +424,30 @@ export async function renderReceiptPdf(input: {
   const width = page.getWidth() - margin * 2;
   let y = page.getHeight() - margin;
 
+  /*
+   * ⚠️ A ASSINATURA DESTE HELPER NÃO MUDOU, e isso é de propósito: os sete
+   * chamadores abaixo continuam idênticos ao que eram e passaram a sanear e a
+   * quebrar por tabela. Se o rótulo do campo tivesse virado parâmetro, cada
+   * chamada teria de ser tocada — e conserto que exige tocar todo chamador é o
+   * conserto que deixa o próximo chamador de fora.
+   *
+   * O rótulo genérico daqui quase nunca aparece: os campos da entrada já foram
+   * saneados e NOMEADOS por `prepararCamposDeTexto`. Ele cobre o texto que este
+   * gerador COMPÕE (rótulos fixos, valor formatado, data).
+   */
   const line = (str: string, size = 11, f = font, color = text, gap = 6) => {
-    page.drawText(str, { x: margin, y, size, font: f, color });
-    y -= size + gap;
+    y = desenharTexto(page, str, {
+      campo: "conteúdo do recibo",
+      x: margin,
+      y,
+      size,
+      font: f,
+      color,
+      larguraMax: width,
+      // `size + gap` mantém o avanço EXATO de antes para o caso de uma linha —
+      // o que muda é só o que acontecia quando não cabia: saía do papel.
+      entrelinha: size + gap,
+    });
   };
 
   line("Zyma", 20, bold, green, 0);
@@ -309,33 +477,54 @@ export async function renderReceiptPdf(input: {
   });
   line(`Valor recebido: ${amount}`, 14, bold, green, 40);
 
-  const sigY = Math.min(y, 200);
-  page.drawLine({
-    start: { x: margin + width / 4, y: sigY },
-    end: { x: margin + (width * 3) / 4, y: sigY },
-    thickness: 0.8,
+  /*
+   * ☠️ O MESMO PÉ DE FOLHA DO DOCUMENTO, com um degrau a menos — e ele estava
+   * quebrado do MESMO jeito. O comentário que morava aqui afirmava *"há folga
+   * medida abaixo: `sigY` é 200, o aviso de NFS-e está em 64, então cabem ~11
+   * linhas de 12pt"*. `sigY` era `Math.min(y, 200)`, que não tem piso: 200 é o
+   * TETO, quem desce é o `y`, e as ~11 linhas de folga eram folga só quando o
+   * recibo era curto. Medido: identificação do emissor sobre o aviso de NFS-e,
+   * 212,9×5,7pt — e, com nome de 300 caracteres, o CRM impresso em `y=-9,1`,
+   * fora da folha.
+   *
+   * ⚠️ `Y_DO_AVISO` é a ÂNCORA da pilha, não um bloco pregado: toda pilha
+   * precisa de um degrau que toque o chão, e no recibo é este (documento
+   * financeiro não leva rodapé ICP — não se assina recibo por ICP-Brasil).
+   */
+  const AVISO_NFSE =
+    "Recibo simples de honorários emitido pela Zyma. Este recibo NÃO substitui a Nota Fiscal de Serviços (NFS-e).";
+  const TAMANHO_DO_AVISO = 8;
+  const Y_DO_AVISO = 64;
+
+  const assinatura = medirAssinatura({
+    yPreferido: Math.min(y, 200),
+    piso: topoDaTinta(Y_DO_AVISO, font, TAMANHO_DO_AVISO) + FOLGA_ENTRE_BLOCOS,
+    identificacao: `${input.issuerName}${input.issuerCrm ? `, CRM ${input.issuerCrm}` : ""}`,
+    campo: ROTULOS_DO_RECIBO.issuerName,
+    fonte: bold,
+    larguraDaColuna: width / 2,
+  });
+  desenharAssinatura(page, assinatura, {
+    x: margin + width / 4,
+    larguraDaColuna: width / 2,
+    fonte: bold,
     color: text,
   });
-  page.drawText(
-    `${input.issuerName}${input.issuerCrm ? `, CRM ${input.issuerCrm}` : ""}`,
-    { x: margin + width / 4, y: sigY - 14, size: 10, font: bold, color: text },
-  );
 
-  page.drawText(
-    "Recibo simples de honorários emitido pela Zyma. Este recibo NÃO substitui a Nota Fiscal de Serviços (NFS-e).",
-    { x: margin, y: 64, size: 8, font, color: muted },
-  );
+  desenharTexto(page, AVISO_NFSE, {
+    campo: "aviso de NFS-e",
+    x: margin,
+    y: Y_DO_AVISO,
+    size: TAMANHO_DO_AVISO,
+    font,
+    color: muted,
+    larguraMax: width,
+  });
 
   return pdf.save();
 }
 
-/**
- * PDF do prontuário APROVADO (Épico 5) — insumo da assinatura ICP. Multi-
- * página (A4) com cabeçalho da clínica, paciente, seções do template na ordem
- * (labels de CANONICAL_FIELDS; listas viram bullets) e rodapé de integridade:
- * hash sha-256 + autoria "Aprovado por {médico} — {CRM} em {data}".
- */
-export async function renderProntuarioPdf(input: {
+interface ParametrosDoProntuario {
   clinicName: string;
   patientName: string;
   content: StructuredProntuario;
@@ -344,7 +533,33 @@ export async function renderProntuarioPdf(input: {
   authorName: string;
   authorCrm?: string | null;
   approvedAt: Date;
-}): Promise<Uint8Array> {
+}
+
+const ROTULOS_DO_PRONTUARIO: RotulosDeCampo<ParametrosDoProntuario> = {
+  clinicName: "nome da clínica",
+  patientName: "nome do paciente",
+  contentHash: "hash de integridade",
+  authorName: "nome do profissional que aprovou",
+  authorCrm: "CRM",
+};
+
+/**
+ * PDF do prontuário APROVADO (Épico 5) — insumo da assinatura ICP. Multi-
+ * página (A4) com cabeçalho da clínica, paciente, seções do template na ordem
+ * (labels de CANONICAL_FIELDS; listas viram bullets) e rodapé de integridade:
+ * hash sha-256 + autoria "Aprovado por {médico} — {CRM} em {data}".
+ */
+export async function renderProntuarioPdf(
+  entrada: ParametrosDoProntuario,
+): Promise<Uint8Array> {
+  /*
+   * ⚠️ `content` e `sections` NÃO passam por aqui (são objeto e lista, não
+   * texto de nível de cima): eles são saneados onde são desenhados, pelo `write`
+   * abaixo, com o rótulo canônico do campo clínico — "Conduta / plano" diz ao
+   * médico onde olhar melhor do que qualquer caminho de chaves.
+   */
+  const input = prepararCamposDeTexto(entrada, ROTULOS_DO_PRONTUARIO);
+
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -354,10 +569,74 @@ export async function renderProntuarioPdf(input: {
   const muted = rgb(0.36, 0.42, 0.39);
   const margin = 56;
   const pageSize: [number, number] = [595.28, 841.89]; // A4
-  const bottomLimit = 96; // reserva do rodapé
+  const width = pageSize[0] - margin * 2;
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * O PÉ DA FOLHA, EMPILHADO DE BAIXO PARA CIMA — a mesma pilha dos outros
+   * dois geradores, com quatro degraus: aviso legal, hash, autoria e régua.
+   *
+   * ☠️ ERAM QUATRO ORDENADAS FIXAS (46, 58, 70, 84) e uma reserva de 96 que
+   * não conhecia nenhuma delas — com a AUTORIA em `drawText` CRU. Medido: nome
+   * de 120 caracteres (o teto do `UpdateMyNameSchema`, não entrada adversarial)
+   * ia a `x=748,4` numa folha de 595,28; a 160, a `x=924,1`. O achado estava
+   * ABERTO e declarado em `test/pdf-saneamento-de-todo-campo.test.ts`.
+   *
+   * 🔴 E é o gerador mais permanente dos três: `signature.ts` grava este PDF no
+   * storage e comita o `pdfKey` ANTES de assinar, num bloco idempotente — falhou
+   * a assinatura, o artefato truncado FICA e é reaproveitado. O que sumia era o
+   * nome de quem APROVOU o prontuário, num documento que a CFM manda guardar 20
+   * anos.
+   * ═══════════════════════════════════════════════════════════════════════ */
+  const AUTORIA =
+    `Aprovado por ${input.authorName}${input.authorCrm ? `, CRM ${input.authorCrm}` : ""}` +
+    ` em ${formatClinicDate(input.approvedAt)}`;
+  const TAMANHO_DA_AUTORIA = 8.5;
+  const ENTRELINHA_DA_AUTORIA = 12;
+  const TAMANHO_DO_MIUDO = 7;
+  const ENTRELINHA_DO_MIUDO = 9;
+  /** A âncora da pilha: onde a última linha do aviso legal encosta no chão. */
+  const PISO_DO_RODAPE = 37;
+
+  const avisoLegal = (pagina: number | string, total: number | string): string =>
+    `Registro eletrônico Zyma · página ${pagina} de ${total} · a conformidade com a ` +
+    `Resolução CFM nº 1.821/2007 depende da assinatura digital ICP-Brasil`;
+
+  /*
+   * ⚠️ A reserva é medida com um contador de TRÊS DÍGITOS. O total de páginas só
+   * se conhece depois de escrever o corpo, e o corpo precisa do piso antes —
+   * reservar a MAIOR das alturas possíveis nunca reserva de menos, e um
+   * prontuário de 1.000 páginas não existe.
+   */
+  const yDoAviso = ancorarAcimaDe({
+    yPreferido: 0,
+    piso: PISO_DO_RODAPE,
+    texto: avisoLegal(999, 999),
+    font,
+    size: TAMANHO_DO_MIUDO,
+    larguraMax: width,
+    entrelinha: ENTRELINHA_DO_MIUDO,
+    campo: "aviso legal do rodapé",
+  });
+  const yDoHash = topoDaTinta(yDoAviso, font, TAMANHO_DO_MIUDO) + FOLGA_ENTRE_BLOCOS;
+  const yDaAutoria = ancorarAcimaDe({
+    yPreferido: 0,
+    // Sem hash não há degrau de hash: a autoria desce e ocupa o lugar dele.
+    piso:
+      topoDaTinta(input.contentHash ? yDoHash : yDoAviso, font, TAMANHO_DO_MIUDO) +
+      FOLGA_ENTRE_BLOCOS,
+    texto: AUTORIA,
+    font: bold,
+    size: TAMANHO_DA_AUTORIA,
+    larguraMax: width,
+    entrelinha: ENTRELINHA_DA_AUTORIA,
+    campo: ROTULOS_DO_PRONTUARIO.authorName,
+  });
+  const yDaRegua = topoDaTinta(yDaAutoria, bold, TAMANHO_DA_AUTORIA) + FOLGA_ENTRE_BLOCOS;
+  const ESPESSURA_DA_REGUA = 0.6;
+  /** Reserva do rodapé — derivada da pilha, com 96 como piso de conforto. */
+  const bottomLimit = Math.max(96, yDaRegua + ESPESSURA_DA_REGUA + FOLGA_DO_CORPO);
 
   let page: PDFPage = pdf.addPage(pageSize);
-  const width = page.getWidth() - margin * 2;
   let y = page.getHeight() - margin;
 
   const newPage = () => {
@@ -367,7 +646,19 @@ export async function renderProntuarioPdf(input: {
 
   const write = (
     str: string,
-    opts: { size?: number; font?: PDFFont; color?: ReturnType<typeof rgb>; gap?: number; indent?: number } = {},
+    opts: {
+      size?: number;
+      font?: PDFFont;
+      color?: ReturnType<typeof rgb>;
+      gap?: number;
+      indent?: number;
+      /**
+       * De qual campo clínico veio o texto. Aqui o rótulo é o do
+       * `CANONICAL_FIELDS` ("Conduta / plano"), que é o mesmo nome que o médico
+       * vê na revisão — a mensagem manda ele para o campo certo da tela.
+       */
+      campo?: string;
+    } = {},
   ) => {
     const size = opts.size ?? 10.5;
     const f = opts.font ?? font;
@@ -388,7 +679,13 @@ export async function renderProntuarioPdf(input: {
      * ✅ Agora chama a MESMA `quebrarParaLargura` do outro gerador. Duas cópias
      * do mesmo laço foi exatamente como o defeito sobreviveu a três consertos.
      */
-    for (const linha of quebrarParaLargura(str, f, size, width - indent)) {
+    for (const linha of quebrarParaLargura(
+      str,
+      f,
+      size,
+      width - indent,
+      opts.campo ?? "conteúdo do prontuário",
+    )) {
       if (y < bottomLimit) newPage();
       if (linha) {
         page.drawText(linha, {
@@ -441,10 +738,10 @@ export async function renderProntuarioPdf(input: {
       const v = value(key)!;
       write(meta.label, { size: 9.5, font: bold, gap: 0 });
       if (Array.isArray(v)) {
-        for (const item of v) write(`• ${item}`, { indent: 10, gap: 0 });
+        for (const item of v) write(`• ${item}`, { indent: 10, gap: 0, campo: meta.label });
         y -= 4;
       } else {
-        write(v, { gap: 4 });
+        write(v, { gap: 4, campo: meta.label });
       }
     }
     y -= 6;
@@ -455,22 +752,31 @@ export async function renderProntuarioPdf(input: {
   const total = pages.length;
   pages.forEach((p, i) => {
     p.drawLine({
-      start: { x: margin, y: 84 },
-      end: { x: p.getWidth() - margin, y: 84 },
-      thickness: 0.6,
+      start: { x: margin, y: yDaRegua },
+      end: { x: p.getWidth() - margin, y: yDaRegua },
+      thickness: ESPESSURA_DA_REGUA,
       color: muted,
     });
-    p.drawText(
-      `Aprovado por ${input.authorName}${input.authorCrm ? `, CRM ${input.authorCrm}` : ""} em ${formatClinicDate(input.approvedAt)}`,
-      { x: margin, y: 70, size: 8.5, font: bold, color: text },
-    );
+    desenharTexto(p, AUTORIA, {
+      campo: ROTULOS_DO_PRONTUARIO.authorName,
+      x: margin,
+      y: yDaAutoria,
+      size: TAMANHO_DA_AUTORIA,
+      font: bold,
+      color: text,
+      larguraMax: width,
+      entrelinha: ENTRELINHA_DA_AUTORIA,
+    });
     if (input.contentHash) {
-      p.drawText(`Integridade (sha-256): ${input.contentHash}`, {
+      desenharTexto(p, `Integridade (sha-256): ${input.contentHash}`, {
+        campo: ROTULOS_DO_PRONTUARIO.contentHash,
         x: margin,
-        y: 58,
-        size: 7,
+        y: yDoHash,
+        size: TAMANHO_DO_MIUDO,
         font,
         color: muted,
+        larguraMax: width,
+        entrelinha: ENTRELINHA_DO_MIUDO,
       });
     }
     /*
@@ -487,15 +793,16 @@ export async function renderProntuarioPdf(input: {
      *
      * ✅ Mesma saída da D68: para de afirmar, passa a apontar.
      */
-    for (const [n, linha] of quebrarParaLargura(
-      `Registro eletrônico Zyma · página ${i + 1} de ${total} · a conformidade com a ` +
-        `Resolução CFM nº 1.821/2007 depende da assinatura digital ICP-Brasil`,
+    desenharTexto(p, avisoLegal(i + 1, total), {
+      campo: "aviso legal do rodapé",
+      x: margin,
+      y: yDoAviso,
+      size: TAMANHO_DO_MIUDO,
       font,
-      7,
-      p.getWidth() - margin * 2,
-    ).entries()) {
-      p.drawText(linha, { x: margin, y: 46 - n * 9, size: 7, font, color: muted });
-    }
+      color: muted,
+      larguraMax: width,
+      entrelinha: ENTRELINHA_DO_MIUDO,
+    });
   });
 
   return pdf.save();

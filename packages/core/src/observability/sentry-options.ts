@@ -1,4 +1,4 @@
-import { scrubContext, scrubText } from "./scrub";
+import { REDACTED, scrubContext, scrubText } from "./scrub";
 
 /**
  * Opções compartilhadas do Sentry (Épico 24, Bloco 1).
@@ -46,6 +46,55 @@ export interface SentryEventLike {
  * app médico é prontuário), cabeçalhos de autorização e cookie, e `extra`
  * inteiro, que é justamente onde as pessoas despejam o objeto sob depuração.
  */
+/**
+ * O eco de uma CONSULTA — a forma que o Prisma usa para dizer o que falhou:
+ *
+ *     Invalid `prisma.document.create()` invocation:
+ *     { data: { title: "Receita de <NOME COMPLETO DO PACIENTE>", … } }
+ *
+ * Casa a abertura e leva TUDO que vem depois. O `[^`\n]` limita o miolo a uma
+ * linha: é `prisma.<modelo>.<operação>()`, nunca prosa.
+ */
+const ECO_DE_CONSULTA = /(Invalid `[^`\n]{0,200}` invocation)[\s\S]*/;
+
+/**
+ * Texto livre que vai para o TERCEIRO: o varrido de sempre, mais a recusa do
+ * eco de consulta.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ACHADO **R4** 🟡 do gate `testar-sistema:falhas` (4ª rodada) — A SEGUNDA
+ * PORTA.
+ *
+ * O achado V2 fechou os 18 `captureIssue` do app com `safeErrorForTransport`.
+ * Mas `apps/web/instrumentation.ts` exporta
+ * `onRequestError = Sentry.captureRequestError`, e **toda exceção não capturada**
+ * de Server Action ou Server Component vai ao Sentry por ali com o erro CRU —
+ * passando só por aqui. Medido pelo gate: o protocolo saía redigido (o padrão
+ * Crockford o alcança) e **o NOME DO PACIENTE sobrevivia**, dentro do bloco
+ * `data` que o Prisma ecoa na própria mensagem.
+ *
+ * A defesa do projeto contra nome de pessoa é a allowlist do `scrubContext`, e
+ * ela não alcança texto livre — está declarado no comentário de `PATTERNS`, em
+ * `scrub.ts`. Então o corte é pela FORMA do eco, não pelo conteúdo dele.
+ *
+ * ⚠️ **O QUE FICA**: a operação que falhou (`prisma.document.create()`), a
+ * classe do erro e o stack. É o que responde "onde olhar" — cortar a mensagem
+ * inteira trocaria um vazamento por uma cegueira.
+ *
+ * ⚠️ **O FURO, DECLARADO**: isto fecha a FORMA do eco do Prisma, que é por onde
+ * o bloco `data` viaja. NÃO transforma `onRequestError` em caminho por
+ * allowlist — essa é a outra correção possível, mexe nos call-sites sem
+ * `try/catch` e é decisão do dono. Erro cru com PHI em mensagem de OUTRA forma
+ * continua atravessando esta porta.
+ *
+ * ⚠️ E ISTO NÃO ENTRA NO `scrubText`: o log do servidor é NOSSA infraestrutura
+ * e é de lá que sai o diagnóstico. Fronteiras diferentes, políticas diferentes
+ * — de propósito.
+ */
+function textoParaOTerceiro(valor: string): string {
+  return scrubText(valor.replace(ECO_DE_CONSULTA, `$1: ${REDACTED}`));
+}
+
 export function scrubSentryEvent<T extends object>(input: T): T {
   /*
    * O genérico é `T extends object`, não `T extends SentryEventLike`, para
@@ -56,7 +105,7 @@ export function scrubSentryEvent<T extends object>(input: T): T {
    */
   const event = input as SentryEventLike;
   if (typeof event.message === "string") {
-    event.message = scrubText(event.message);
+    event.message = textoParaOTerceiro(event.message);
   }
 
   /*
@@ -72,12 +121,16 @@ export function scrubSentryEvent<T extends object>(input: T): T {
     );
   }
 
+  /*
+   * ☠️ `exception.values[].value` É A MENSAGEM INTEIRA do erro, e é por ela que
+   * o gancho `onRequestError` entrega o erro cru — ver `textoParaOTerceiro`.
+   */
   for (const value of event.exception?.values ?? []) {
-    if (typeof value.value === "string") value.value = scrubText(value.value);
+    if (typeof value.value === "string") value.value = textoParaOTerceiro(value.value);
   }
 
   for (const crumb of event.breadcrumbs ?? []) {
-    if (typeof crumb.message === "string") crumb.message = scrubText(crumb.message);
+    if (typeof crumb.message === "string") crumb.message = textoParaOTerceiro(crumb.message);
     // Breadcrumb de fetch/console carrega payload. Some inteiro: o valor de
     // depuração dele não compensa o risco num app com PHI.
     if (crumb.data) delete crumb.data;

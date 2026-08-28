@@ -1866,3 +1866,406 @@ padrão que produziu o G1 se repete em dois lugares que o `write()` não alcanç
 - **A alcançabilidade do H1 é argumento, não medição.** Medi que os quatro campos
   quebram e com qual mensagem; quantos médicos têm nome fora do CP1252 é dado que
   o gate não tem.
+
+---
+
+# 4ª rodada — reteste
+
+> ⚠️ **Bloco colado pelo orquestrador da sessão.** O agente produziu o relatório
+> integralmente; o harness dele proíbe gravar `.md`.
+>
+> Rodada em 27/08/2026 · branch `fix/icp-s3-n03-e-residuo` · **ancorada no commit
+> `5f9fc1e`**, árvore **limpa no início e no fim**.
+>
+> Objeto: confirmar contra o HEAD os achados das três rodadas, e atacar o
+> **caminho de erro**, reescrito duas vezes desde o `6ce1d11`.
+
+## Bracket de integridade (fechado)
+
+Onze arquivos conferidos por `git hash-object` contra o `5f9fc1e` **depois** de todas as
+medições — todos `PRISTINO`. Três mutações aplicadas e revertidas; duas sondas efêmeras
+apagadas por controle que **exige o conteúdo** antes do `rm`. ⛔ Não subi servidor, não
+toquei no banco.
+
+**Contagem coletada** (parte da leitura, não rodapé): `apps/web` = 117 arquivos e 1212 casos
+com as sondas dentro; sem elas, as 9 suítes do sprint dão **125/125**, idêntico à linha de
+base.
+
+## Resumo
+
+| # | o que era | veredito contra o `5f9fc1e` |
+|---|---|---|
+| **H1** 🔴 | 4 campos crus + `e.message` no toast | 🟢 **FECHADO** |
+| **H1b** 🟡 | a mensagem não dizia de qual campo | 🟢 **FECHADO** |
+| **H2** 🟡 | cabeçalho de continuação e assinatura sem quebra | 🟢 **FECHADO** — 8 casos nos tetos do Zod, **0 tinta fora** |
+| **H3** 🟡 | trava geral na regra, específica no insumo | 🟡 **PARCIAL** — (c) aberto → **R3** |
+| **H4** 🟡 | a tela mandava o paciente conferir papel | 🟢 **FECHADO** — 7 casos, onde não havia nenhum |
+| **F3** 🟡 | 7/7 verdes sobre 40 bits | 🟢 **FECHADO** — a mesma substituição agora **mata 4 casos** |
+| **Ataque 1** S3 fora do ar | era o V3 | 🟢 frase acionável **e** alarme aceso |
+| **Ataque 2** Prisma recusa a escrita | era o V2 | 🟢 nome do paciente não atravessa |
+| **Ataque 3** o transporte perde diagnóstico? | — | 🟢 não perde o que importa; 2 resíduos 🔵 |
+| **Ataque 4** a emissão é atômica? | — | 🔴 **NÃO É** → **R1**, **R2** |
+| **R4** 🟡 | — | **novo**: a segunda porta para o Sentry não passa pelo `safeErrorForTransport` |
+| **F4 · F5 · F6/B431 · F7 · F8** | abertos | ⚠️ inalterados |
+
+## 🟢 Os quatro ataques ao caminho de erro reescrito
+
+### 1. S3 fora do ar — frase acionável **e** alarme?
+
+**Sim, nas duas metades.** O V3 está fechado.
+
+```
+StorageError(storage.failed) < CredentialsProviderError
+  toast   : "Não foi possível gerar o documento agora. Tente de novo; se repetir,
+             fale com o suporte da Zyma."          <- genérica, sem vocabulário de infra
+  alarme  : 1 captura no Sentry
+  log     : erro ORIGINAL, com a `cause` inteira   <- o diagnóstico ficou
+
+StorageConfigError(storage.unconfigured)
+  toast   : "A emissão de documentos está indisponível nesta clínica. Não adianta
+             tentar de novo agora — fale com o suporte da Zyma."
+  env na tela? false            <- a frase dedicada SAI, e não cita variável nenhuma
+
+TextoNaoImprimivelError(pdf.texto_nao_imprimivel)
+  alarme  : 0                   <- recusa não é alarme, e o log tem linha PRÓPRIA
+```
+
+⚠️ **Correção de rumo registrada, e quase virou 🔴 falso.** Na 1ª execução medi
+`FALHA_GENERICA` para o `StorageConfigError` e ia reportar que a frase dedicada nunca sai.
+Era defeito do instrumento: construí o erro com um `await import("@repo/core")` **fora** do
+registro de módulos que o `vi.resetModules()` cria, então `instanceof DomainError` era falso
+dentro da action. **Terceira vez nesta sessão** que a classe dominante do repositório aparece.
+
+### 2. Prisma recusando a escrita
+
+**O V2 está fechado no canal que ele mediu.** Fixture gerada do `data` REAL que a action
+mandou ao `create`, nunca de literal:
+
+```
+título montado          : "Receita de Maria Aparecida da Conceicao Goncalves"
+nome no Sentry?         : false
+mensagem que atravessou : "falha ao emitir documento [PrismaClientValidationError]"
+stack que atravessou    : só os quadros `at ...`
+nome no LOG do servidor : true   <- de propósito: é a nossa infraestrutura
+```
+
+### 3. O transporte perde diagnóstico? **Não perde o que importa.**
+
+Onze famílias medidas. Rede `ECONNREFUSED`, S3 sem credencial, `AccessDenied` (403),
+`NoSuchBucket` (404), QStash 500, Prisma `P2002` — todos chegam identificáveis. A classe do
+erro do driver AWS **é** o código, então 403 e 404 continuam distinguíveis. Dois 🔵 em R5.
+
+### 4. A emissão é atômica? — **não é**. Ver R1 e R2.
+
+## 🔴 R1 — o documento FICA, e o médico lê "tente de novo"
+
+**Onde**: `apps/web/lib/actions/documents.ts:153-155`.
+
+A transação de `document.create` + `auditLog.create` **comita na linha 151**. Depois dela,
+ainda dentro do mesmo `try`, vêm `storage.getDownloadUrl(key, 900)` (153) e
+`revalidatePath(...)` (154). Qualquer exceção ali cai no `catch`, que não sabe que a escrita
+já aconteceu.
+
+Medido, com `getDownloadUrl` recusando:
+
+```
+linha Document criada     : 1        <- COMITADA
+auditLog "document.issued": 1        <- COMITADO
+protocolo gravado         : CNT6P1VVDKMPDK717VFQQ2XVWM   <- já verificável na rota pública
+toast ao médico           : "Não foi possível gerar o documento agora. Tente de novo..."
+alarme                    : 1, com a frase "falha ao emitir documento"
+log do servidor           : "falha ao emitir documento"
+```
+
+**Três afirmações falsas no mesmo caminho**: o toast diz que não foi possível, o log diz que
+falhou e o alarme diz que falhou — e o documento foi emitido, auditado e já responde na rota
+pública anônima.
+
+**E a instrução do toast é a parte cara.** O painel faz `toast.error(res.error)` e **retorna
+sem `router.refresh()`** — o médico nem vê o documento aparecer na lista. Ele clica de novo:
+
+```
+linhas gravadas   : 2
+protocolos        : ['BTNCRXDFNV8PWXAK6PRQEGPWMW', '7S5NHP3VG3Q3JE23G4PE9N21N0']
+protocolos iguais?: false      <- duas receitas VÁLIDAS e verificáveis
+```
+
+**Por que 🔴 neste projeto:**
+
+- **É a classe do B432** — só que a afirmação falsa não está no papel, está no toast, no log
+  e no alerta, os três de uma vez.
+- **O estrago é permanente.** Não existe caminho de exclusão de `Document` no produto. Pela
+  D56 não há backfill e pela invariante 6 o PDF assinado não se reescreve.
+- **O artefato sai do prédio**: duas prescrições com protocolos diferentes, ambas conferíveis
+  por qualquer farmacêutico, sobre o mesmo ato clínico.
+- **Não há teste nenhum**: o dublê **sempre** devolve `{ url: "https://x/y.pdf" }`. A janela
+  pós-commit nunca foi exercitada.
+- **A SPEC não tem caso alternativo para ela.**
+
+⚠️ **Onde eu concedo**: a **alcançabilidade é baixa**. `getDownloadUrl` é presign do S3 —
+assinatura local — e só toca a rede se o provedor de credencial precisar renovar. **Se o dono
+quiser rebaixar para 🟡 por probabilidade, o argumento é legítimo.** O que não é legítimo é
+fechar o sprint sem o teste.
+
+**Correção pronta**, em ordem de custo: (1) tirar `getDownloadUrl` e `revalidatePath` de dentro
+do `try` da escrita — falha de URL vira `{ ok: true }` sem `url`, e o painel abre a lista;
+(2) `try/catch` próprio no bloco pós-commit, com frase que **não** diga "falha ao emitir";
+(3) a trava, escrita sobre a **propriedade** — *não existe entrada em que a linha seja gravada
+e o médico leia uma frase de falha*.
+
+## 🟡 R2 — o PDF sobe antes da linha, e quando a linha falha ele fica
+
+**Onde**: `documents.ts:126` (`putObject`) versus `:128-151` (a transação).
+
+```
+putObject    : 1  documents/org_1/pac_1/receita-....pdf
+deleteObject : 0
+linha criada : 0  (o create lançou)
+```
+
+O PDF — com nome completo do paciente, posologia e CRM — **fica no bucket, e nenhuma linha o
+referencia**. `deleteObject` existe no adapter e é usado por `clinical-export`, `financeiro`,
+`imported-records` e os dois workers; **não** por `documents.ts`.
+
+**Por que 🟡**: o objeto é PHI que nenhum inventário alcança. Num produto de saúde a rotina de
+exclusão vai existir, e vai varrer a tabela `Document`.
+
+## 🟡 R3 — a régua de borda continua verde sobre medição vazia
+
+Item (c) do H3, consertado **num arquivo e não no irmão**. Mutando o extrator de cada um para
+uma regex que não casa nada:
+
+```
+pdf-geometria-do-papel.test.ts      (tem TRÊS âncoras anti-vácuo)
+   extrator cego ->  7 de 9 REPROVAM        controle positivo
+verificacao-protocolo-e-pdf.test.ts (conferirDentroDoPapel NÃO tem âncora)
+   extrator cego -> 38 de 39 PASSAM
+```
+
+`conferirDentroDoPapel` itera sobre `posicoesDeTexto(bytes)` sem conferir que ela devolveu
+algo — e é ela que guarda os casos que fecharam T2, T3/T4 e o prontuário. **Correção**: as
+mesmas três âncoras do arquivo irmão. Três linhas.
+
+## 🟡 R4 — existe uma SEGUNDA porta para o Sentry
+
+**Onde**: `apps/web/instrumentation.ts` — `export const onRequestError = Sentry.captureRequestError;`
+
+O conserto do V2 cobriu os 18 `captureIssue`. Mas **toda exceção não capturada de Server Action
+ou Server Component** vai ao Sentry pelo gancho do framework, com o erro **cru**, passando só
+por `beforeSend`.
+
+```
+protocolo sobrevive? false        <- o padrão Crockford redige
+NOME sobrevive?      true
+value pós-scrub: Invalid `prisma.document.create()` invocation: { data: {
+   title: "Receita de Maria Aparecida da Conceicao Goncalves",
+   verificationProtocol: "[protocolo]" } }
+```
+
+⚠️ **Alcance**: é propriedade **pré-existente e do app inteiro**. O que este sprint mudou foi o
+contexto: agora existe uma decisão escrita ("o erro vai reduzido para o terceiro") que vale
+numa porta e não na outra, e o próximo a ler o docblock vai acreditar que vale nas duas.
+
+**Correção**: (1) envolver o `onRequestError`; **ou** (2) fazer `scrubSentryEvent` recusar
+`exception.values[].value` que case a forma do eco do Prisma (`Invalid \`...\` invocation`).
+**Dono**: `security-auditor`. ⚠️ **Não entra neste veredito** — reportado como convergente.
+
+## 🔵 R5 · R6
+
+- **R5a** — `PrismaClientInitializationError` guarda o código em `errorCode`, não em `code`,
+  então o `P1001` não atravessa. A classe ainda diz "Initialization".
+- **R5b** — para `throw` que não é `Error`, o stack aponta para `scrub.ts:376`; o Sentry agrupa
+  por stack, então todo não-`Error` dos 18 call-sites colapsa numa issue só.
+- **R6** — a asserção de borda superior usa a linha de base, não o topo da tinta. ⚠️ **Declaro
+  que NÃO é defeito vivo**: `maiorTopo = 805,9` em oito casos.
+
+## O que fechou
+
+### 🟢 H1/H1b — o conserto foi de CLASSE
+
+`renderDocumentPdf` abre com `prepararCamposDeTexto(entrada, ROTULOS_DO_DOCUMENTO)`: a decisão
+acontece **uma vez, sobre a entrada inteira**, antes de qualquer `drawText` existir. O tipo
+`RotulosDeCampo<T>` **obriga pelo compilador** um rótulo para cada campo de texto — inclusive
+um acrescentado amanhã.
+
+### 🟢 H2 — oito casos, `0` tinta fora
+
+Paciente 200 (teto do Zod), médico 120, clínica 200, 1 e 2 páginas: `menorX = 56,0`,
+`menorY = 28,0`, `maiorTopo = 805,9`. A ironia do H2a está desfeita: num documento de 2
+páginas com paciente de 198 caracteres, a última parte do nome **está no papel**.
+
+### 🟢 F3 — a prova é a substituição do próprio gate morrendo
+
+Refeita a substituição de 40 bits que passava 7 de 7:
+
+```
+🔴 4 casos REPROVAM
+diagnóstico: "o byte 5 do CSPRNG não chega ao protocolo: os valores 0x0 e 0x1
+              produziram o MESMO 'X4GG31A5ADK7Z3QP77EMT8XT9R'"
+```
+
+☠️ E note **o que a trava nova NÃO faz**: não exige `randomBytes(CONSTANTE)`, não proíbe
+`createHash`, não olha o fonte. Afirma a **propriedade**.
+
+## Veredito da 4ª rodada
+
+# 🔴 REPROVA
+
+⚠️ **De natureza diferente dos três anteriores.** **Tudo que as rodadas 1 a 3 bloquearam está
+fechado**, e bem fechado. **Os quatro ataques priorizados voltaram todos limpos.**
+
+O bloqueio é **uma janela que ninguém tinha olhado**, e é a única do fluxo em que o produto
+**mente para o médico**: R1 🔴 (a emissão não é atômica) · R2 🟡 (PDF órfão no bucket) ·
+R3 🟡 (régua verde sobre medição vazia) · R4 🟡 (segunda porta ao Sentry, de outro chapéu).
+
+⚠️ **O que esta rodada NÃO cobriu**: não subi servidor · não toquei no banco (os dublês provam
+a ORDEM das chamadas e o que o `catch` faz, não o comportamento transacional do Postgres) · o
+QR continua sem ser rasterizado nem escaneado · **a alcançabilidade do R1 é argumento, não
+medição**.
+
+## ⚠️ Uma retratação
+
+**O extrator de content stream devolveu ZERO glifos na primeira execução**, e as âncoras
+anti-vácuo o pegaram (`expected 0 to be greater than 20`). Sem elas, teria reportado "H2
+fechado, 0 tinta fora" sobre uma medição que não mediu nada — **o veredito certo pela razão
+errada**, que é a forma mais difícil de perceber. Causa: o pdf-lib grava o content stream
+comprimido em Flate. Segunda vez nesta rodada que "confira o instrumento" mudou uma medida.
+
+---
+
+# `testar-sistema:falhas` — 5ª rodada
+
+> ⚠️ **Bloco colado pelo orquestrador.** Mesmo motivo.
+
+**Ancorada no HEAD `5885e51`.** Escopo fechado nas três camadas do `747014e`.
+
+## Bracket de integridade (fechado)
+
+Sete arquivos conferidos por `git hash-object` **depois** de todas as medições —
+todos `PRISTINO`. ⛔ Não subi servidor, não toquei no banco, não usei a porta 3009.
+Cinco sondas efêmeras criadas e apagadas.
+
+⚠️ **F9 pela terceira rodada seguida**: a árvore já vinha com
+` M docs/specs/SPEC-ICP-CERTILLION.json` (a escrita do `evaluator`, não commitada)
+quando o gate começou. Não é dele e não foi tocada.
+
+## Resumo
+
+| # | pergunta | veredito |
+|---|---|---|
+| **Ataque 1** | a trava do R1 tem ponto de falha que não indexa? | 🟡 **TEM — o COMMIT** → **R5** |
+| **Ataque 2** | a limpeza do R2 pode piorar a falha? | 🟢 não mascara (medido) · 🔵 duas rejeições soltas |
+| **Ataque 3** | atômica em CONCORRÊNCIA? | 🟢 sem colisão em 40 pares · 🔵 chave sem entropia |
+| **Ataque 4** | o estado "gravado sem URL" é honesto? | 🟡 **a frase é honesta; o REMÉDIO morre calado** → **R6** |
+| **R1** | a emissão mentia | 🟢 **FECHADO** — 5 bordas varridas, painel recarrega |
+| **R2** | PDF órfão | 🟢 **FECHADO** — não-mascaramento medido |
+| **R3** | régua sobre medição vazia | 🟢 **FECHADO** — extrator cego reprova **5 de 39** |
+| **R4** | 2ª porta ao Sentry | 🟢 **FECHADO** nas 5 formas reais do eco |
+| **H1·H1b·H2·H4·F3** | fechados na 4ª | 🟢 inalterados — arquivos byte a byte idênticos |
+| **F4·F5·F6/B431·F7·F8** | abertos por decisão do dono | ⚠️ inalterados |
+
+## 🟡 R5 — a trava varre 5 bordas, e o COMMIT não é nenhuma delas
+
+```
+bordas indexadas: 5
+  #0 db.patient.findUnique   #1 storage.putObject   #2 db.document.create
+  #3 db.auditLog.create      #4 storage.getDownloadUrl
+```
+
+☠️ **O furo não é o que o docblock declara.** Ele avisa que "um passo novo que chame
+módulo ainda não dublado não ganha índice" — e `@repo/db` **está** dublado. O que
+falta é um **modo de falha** de uma borda dublada: o `withTenant` da bancada empurra
+as linhas depois de `await fn(tx)` e **nunca lança dali em diante**. O estado "o
+COMMIT foi emitido e a resposta não voltou" é **irrepresentável na bancada**.
+
+E o `withTenant` real é transação **interativa** (`packages/db/src/tenant.ts:57-63`).
+O COMMIT sai **depois** de o callback resolver:
+
+```
+linhas COMITADAS : 1
+protocolo gravado: N7FH6JTPE6PW1B4FQ9FDP3NS20   <- já responde na rota pública
+objetos no bucket: []                           <- ☠️ o PDF foi APAGADO
+res.ok           : false
+o médico lê      : "Não foi possível gerar o documento agora. Tente de novo..."
+```
+
+**É o R1 inteiro de volta — mais o PDF destruído.** O painel, no ramo `!res.ok`, faz
+`toast.error` e retorna sem `router.refresh()`.
+
+☠️ **É a premissa da D74 que está errada, não a implementação dela.** A decisão diz
+*"a linha não chegou a nascer"*. O código **deduz** isso de "a transação lançou" — e
+para transação interativa a dedução não vale. O `deleteObject` transformou um órfão
+**recuperável** num documento **irrecuperável**.
+
+**Controle positivo**: quando o rollback é honesto, o comportamento é o certo
+(`linhas 0 · bucket [] · ok false`).
+
+**Correção**: verificar em vez de deduzir — `verificationProtocol` já é `UNIQUE`,
+então a checagem é um índice. Se a linha existe, **não apagar** e tratar como
+`{ ok: true }` sem `url`.
+⚠️ **A decisão que sobra é do dono**: se a própria consulta de verificação falhar,
+qual é o default? Órfão é recuperável; PDF apagado de documento vivo não é. **A D74
+escolheu o default oposto.**
+
+⚠️ **Onde o gate concede**: a **consequência** está medida, o **gatilho** é argumento
+— não encenou queda de conexão contra Postgres real.
+
+## 🟡 R6 — o aviso é honesto e prescreve um botão morto
+
+A frase **passa** no teste do B432: *"Documento gerado"* é verdade no instante em que
+é escrita (a action só devolve `ok` depois do commit), a lista recarrega, o diálogo
+fecha. Essa metade está bem fechada.
+
+☠️ **O problema é a segunda oração.** O remédio prescrito — *"baixe pela lista"* —
+chama `getDocumentUrl` (`documents.ts:414-440`), que usa **a mesma borda** e **não tem
+`try/catch`**:
+
+```
+servidor: getDocumentUrl REJEITA · alarme aceso: 0
+tela:     toasts lidos: 0 · window.open: [] · botão não muda de estado
+```
+
+**Zero toasts. Nada acontece.** E é exatamente o estado em que a instrução é dada.
+⚠️ `getDocumentUrl` sem `try/catch` é **pré-existente**; o que o `747014e` acrescenta
+é uma frase que encaminha o médico para esse caminho morto no momento em que ele está
+morto.
+
+## 🟢 O que resistiu
+
+**Ataque 2** — com o canal de alarme falhando junto, o erro original ainda vence.
+🔵 duas rejeições não tratadas medidas (`void captureIssue` sem `.catch`).
+
+**Ataque 3** — 40 pares concorrentes: **0 colisões de chave**; delta mediano 2 ms (o
+`renderDocumentPdf` é CPU-bound e serializa). Com relógio congelado, a consequência é a
+do R5. ⚠️ A chave vem do `3c553a8` e o padrão é do repositório inteiro — **não é
+regressão deste commit**; o que ele muda é que a colisão agora **destrói**.
+
+**R4** — com controle positivo, as **cinco** formas reais do eco são cortadas; 400 KB
+em 0,2 ms, sem ReDoS. ⛔ Dois "bypasses" montados **não são achado**, e o gate diz por
+quê: o Prisma emite `prisma.<modelo>.<operação>()`, curto e sem quebra de linha.
+Reportá-los seria 🔴 falso.
+
+## ⚠️ Retratação — o instrumento errou primeiro
+
+A primeira bancada rodou **sem `// @vitest-environment node`**. Sob jsdom o `qrcode`
+resolve pela condição *browser*, `QRCode.toBuffer` devolve algo que o `pdf-lib` recusa,
+e `renderDocumentPdf` lançava — **o caminho nunca chegava ao `create`**. Quatro
+resultados "0 linhas, bucket vazio, erro preservado" que eram **vácuo puro**, e teriam
+virado quatro 🟢 falsos. Pegou pela âncora `expect(res.ok).toBe(true)` no caminho feliz.
+**Quinto agente da sessão a registrar erro do próprio instrumento.**
+
+# Veredito: 🟢 APROVA — as ~309 linhas não quebram nada
+
+As duas suítes fecham nos números declarados (1152 e 958), `tsc --noEmit` exit 0 nos
+dois pacotes, os arquivos dos achados fechados estão byte a byte idênticos à base da 4ª
+rodada, e **cada uma das quatro afirmações do commit se sustenta por execução**.
+
+**O precedente que trouxe este gate — *um em cinco commits de conserto abriu um 🔴* —
+não se repetiu: nenhum 🔴 novo.**
+
+Ficam **R5** e **R6**, os dois 🟡.
+
+⚠️ **O que NÃO foi coberto**: não subiu servidor · não tocou o banco (os dublês provam a
+ORDEM das chamadas, não o comportamento transacional do Postgres) · **o gatilho do R5 é
+argumento, não medição** · a colisão de chave entre instâncias é argumento · o QR segue
+sem ser rasterizado nem escaneado.

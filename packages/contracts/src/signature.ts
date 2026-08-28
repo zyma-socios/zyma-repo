@@ -355,6 +355,68 @@ export const AVISO_DOWNLOAD_SEM_VALIDADE = {
 } as const;
 
 /**
+ * O que o médico lê quando a CHAMADA do download nem chega a responder.
+ *
+ * ☠️ Achado 🔴 de dois gates da 3ª rodada do sprint 3 (`conserta-design-ruim`
+ * e `acessibilidade` A10): `getDocumentUrl` rejeitava em vez de devolver
+ * `{ ok: false }`, e o `onClick={() => download(…)}` **descarta a promessa** —
+ * zero toast, botão inalterado, um `unhandledrejection`. O beco importa porque
+ * é o caminho que o aviso da emissão PRESCREVE (*"baixe pela lista"*), e o
+ * médico sem resposta conclui que não saiu nada e emite a SEGUNDA receita
+ * sobre o mesmo ato clínico.
+ *
+ * ☠️ CONSTANTE pela mesma razão do `AVISO_DOWNLOAD_SEM_VALIDADE` acima, e o
+ * histórico é o mesmo arquivo: a frase de download já foi escrita à mão em
+ * `documents-list` e `documents-panel` separadamente (achado A14). Superfície
+ * que fica para trás é a que devolve o médico ao silêncio.
+ *
+ * ⚠️ A action **também** trata a falha e devolve frase própria; esta aqui é a
+ * outra ponta — a que sobra quando a chamada não chega ao servidor (rede caiu,
+ * deploy trocou no meio, resposta não desserializa). Por isso ela não afirma
+ * causa nenhuma: no instante em que é escrita, o cliente sabe que não recebeu
+ * resposta e **não sabe por quê** (B432).
+ */
+export const FALHA_AO_BAIXAR_DOCUMENTO =
+  "Não foi possível baixar o documento agora. Tente de novo; se repetir, fale com o suporte da Zyma.";
+
+/**
+ * O que o médico lê quando a EMISSÃO nem chega a responder.
+ *
+ * ☠️ O IRMÃO DO `FALHA_AO_BAIXAR_DOCUMENTO` ACIMA, e a terceira instância desta
+ * família em dois dias. `issueDocument` fazia a checagem do encontro FORA do
+ * `try` e **rejeitava**; `onClick={generate}` descarta a promessa. Medido: zero
+ * toasts e o botão "Gerar PDF" preso em `aria-busy="true"` para sempre.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⛔ POR QUE ELA NÃO DIZ "NÃO FOI POSSÍVEL GERAR" — B432, e aqui sai caro
+ *
+ * Quando a promessa rejeita, o cliente sabe **uma** coisa: não recebeu
+ * resposta. Ele NÃO sabe se o documento existe — `withTenant` é transação
+ * INTERATIVA (o commit sai depois do callback), e a resposta pode ter se
+ * perdido no caminho de volta com a linha já gravada e o QR já respondendo na
+ * rota pública anônima.
+ *
+ * Afirmar falha ali seria a mentira do **R1** por outra porta, e é justamente a
+ * mentira que produz o estrago: o médico conclui que não saiu nada e emite a
+ * SEGUNDA receita sobre o mesmo ato clínico — sem caminho de exclusão
+ * (invariante 4), sem backfill (D56), sem reescrita do PDF assinado
+ * (invariante 6).
+ *
+ * ✅ Por isso a frase afirma só o que é verdade no instante em que é escrita, e
+ * gasta o resto do espaço na **única informação acionável que sobra**: onde
+ * conferir ANTES de repetir o ato. Quem a exibe é obrigado a recarregar a lista
+ * junto — instrução sem o gesto é conselho vazio, e há trava para as duas
+ * (`apps/web/test/emissao-superficie-responde.test.tsx`).
+ *
+ * ⚠️ Não nomeia variável de ambiente, não diz que o suporte foi avisado (o
+ * alarme depende de haver DSN) e não manda "tentar de novo": tentar de novo é
+ * exatamente o gesto que pode duplicar o documento.
+ */
+export const EMISSAO_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação da emissão. Antes de gerar de novo, confira a " +
+  "lista de documentos: se o documento já estiver lá, ele foi emitido.";
+
+/**
  * A COPY DA ROTA PÚBLICA DE VERIFICAÇÃO (`/verificar/{protocolo}`).
  * Sprint 3 da SPEC-ICP-CERTILLION, feature 3.3.
  *

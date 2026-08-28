@@ -97,7 +97,31 @@ export default function ErroPublico({
         documento.
       </p>
       <div className="mt-2">
-        <Button onClick={reset}>Tentar novamente</Button>
+        {/*
+          ⚠️ `max-w-full whitespace-normal` NÃO é enfeite — é o que segura a
+          1.4.4 (Redimensionar Texto) e a 1.4.10 (Reflow) nesta tela. Medido
+          pelo gate `acessibilidade` (3ª rodada), servindo, com o texto a 200%
+          (raiz 32px), com a falha de pé:
+
+            sem estas classes   botão 360px contra 311px de coluna (375px de
+                                tela) → documento vai a scrollWidth 392 e a
+                                PÁGINA ganha rolagem horizontal. A 320px é
+                                pior: 392 contra 320, e 72px do único controle
+                                da tela ficam fora da viewport.
+            com elas            botão 311px (375) e 256px (320); scrollWidth
+                                volta a 375 e a 320, rolagem some, rótulo
+                                inteiro visível.
+
+          A causa é o `whitespace-nowrap` do `Button` (DS §2.1) somado ao
+          padding em `rem`: os dois dobram junto com o texto, e "Tentar
+          novamente" deixa de caber na coluna que sobra depois do `px-4`.
+          ⚠️ Zero mudança visual a 100%: medido 180×44 antes e depois.
+          O `tailwind-merge` do `cn()` é quem troca o `nowrap` pelo `normal`;
+          escrever a classe direto no DOM não vence a do componente.
+        */}
+        <Button onClick={reset} className="max-w-full whitespace-normal">
+          Tentar novamente
+        </Button>
       </div>
       {error.digest ? (
         <p className="text-sm text-text-2">

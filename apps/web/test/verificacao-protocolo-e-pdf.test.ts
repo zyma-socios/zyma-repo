@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { describe, expect, it, vi } from "vitest";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { PDFArray, PDFDocument, PDFRawStream, StandardFonts } from "pdf-lib";
 import {
   TAMANHO_DO_PROTOCOLO,
   TEXTO_ICP,
@@ -148,18 +148,27 @@ function operadoresDoPdf(bytes: Uint8Array): string {
   return saida;
 }
 
+interface Trecho {
+  x: number;
+  y: number;
+  size: number;
+  fonte: string;
+  texto: string;
+}
+
 /**
- * As posições de cada trecho de texto desenhado, lidas do content stream.
+ * Os trechos de texto de UM content stream, com posição, tamanho e fonte.
  *
  * O pdf-lib emite `1 0 0 1 <x> <y> Tm` antes de cada `<HEX> Tj`. É a única
  * forma honesta de medir onde a tinta caiu: recalcular a partir do fonte
  * provaria a conta que eu imaginei, não a que o gerador fez.
+ *
+ * ⚠️ UMA função lê o stream, e as duas leituras (a concatenada e a por página)
+ * saem daqui. Duas regexes divergiriam, e a que divergisse seria a que passa
+ * verde.
  */
-function posicoesDeTexto(
-  bytes: Uint8Array,
-): { x: number; y: number; size: number; fonte: string; texto: string }[] {
-  const ops = operadoresDoPdf(bytes);
-  const saida: { x: number; y: number; size: number; fonte: string; texto: string }[] = [];
+function trechosDe(ops: string): Trecho[] {
+  const saida: Trecho[] = [];
   /*
    * ⚠️ O TAMANHO VEM DO `Tf`, e isso não é detalhe. A 1ª versão deste helper
    * supunha ~6pt por caractere — a medida de corpo 11pt — e reprovou a linha do
@@ -186,6 +195,39 @@ function posicoesDeTexto(
     });
   }
   return saida;
+}
+
+/** As posições de cada trecho de texto do documento INTEIRO. */
+function posicoesDeTexto(bytes: Uint8Array): Trecho[] {
+  return trechosDe(operadoresDoPdf(bytes));
+}
+
+/**
+ * Os trechos SEPARADOS por página, pelo `/Contents` que o próprio pdf-lib
+ * resolve — não pela ordem em que os `stream … endstream` aparecem no arquivo,
+ * que é escolha do serializador e não contrato.
+ *
+ * Existe para a âncora anti-vácuo de `conferirDentroDoPapel`: a leitura
+ * concatenada não sabe dizer se a folha 3 foi lida ou se sumiu.
+ */
+async function trechosPorPagina(bytes: Uint8Array): Promise<Trecho[][]> {
+  const pdf = await PDFDocument.load(bytes);
+  return pdf.getPages().map((page) => {
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : [];
+    let ops = "";
+    for (const ref of refs) {
+      const obj = pdf.context.lookup(ref);
+      if (!(obj instanceof PDFRawStream)) continue;
+      try {
+        ops += inflateSync(Buffer.from(obj.contents)).toString("latin1");
+      } catch {
+        // Stream não-Flate: não é content stream de página.
+        ops += Buffer.from(obj.contents).toString("latin1");
+      }
+    }
+    return trechosDe(ops);
+  });
 }
 
 /**
@@ -268,7 +310,44 @@ async function conferirDentroDoPapel(bytes: Uint8Array, rotulo: string): Promise
   const aferidor = await PDFDocument.create();
   const regular = await aferidor.embedFont(StandardFonts.Helvetica);
   const negrito = await aferidor.embedFont(StandardFonts.HelveticaBold);
-  for (const { x, y, size, fonte, texto } of posicoesDeTexto(bytes)) {
+
+  const porPagina = await trechosPorPagina(bytes);
+  const trechos = porPagina.flat();
+
+  /*
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ AS ÂNCORAS CONTRA O LAÇO VAZIO — achado **R3** 🟡 do gate
+   * `testar-sistema:falhas` (4ª rodada), e o item (c) do `evaluator` antes dele.
+   *
+   * Uma asserção que ITERA sobre trechos é vacuamente verdadeira quando o leitor
+   * devolve `[]`. Esta régua saiu com esse furo, e o gate mediu o tamanho dele
+   * substituindo o extrator por uma regex que não casa nada:
+   *
+   *   pdf-geometria-do-papel.test.ts  (tem TRÊS âncoras) → 7 de 9 REPROVAM
+   *   este arquivo, sem âncora        → 38 de 39 PASSAM
+   *
+   * E não é hipótese de laboratório: na 4ª rodada o extrator do próprio gate
+   * devolveu ZERO glifos na primeira execução (o pdf-lib grava o content stream
+   * em Flate), e foram as âncoras do arquivo irmão que o pegaram. Sem elas, o
+   * veredito teria saído certo pela razão errada — a forma mais difícil de
+   * perceber.
+   *
+   * Três âncoras, cada uma fechando um jeito diferente de a medição ser vazia:
+   */
+  expect(
+    trechos.filter((t) => t.texto.trim() !== "").length,
+    `[${rotulo}] o leitor não achou tinta — a régua abaixo seria vácuo`,
+  ).toBeGreaterThan(8);
+  expect(
+    porPagina.filter((p) => p.length > 0).length,
+    `[${rotulo}] alguma folha não devolveu trecho nenhum — a leitura por página perdeu papel`,
+  ).toBe((await PDFDocument.load(bytes)).getPageCount());
+  expect(
+    Math.max(...trechos.map((t) => regular.widthOfTextAtSize(t.texto, t.size)), 0),
+    `[${rotulo}] todo trecho mediu largura ZERO — o aferidor não está medindo`,
+  ).toBeGreaterThan(0);
+
+  for (const { x, y, size, fonte, texto } of trechos) {
     const f = fonte.includes("Bold") ? negrito : regular;
     const fim = x + f.widthOfTextAtSize(texto, size);
     expect(
@@ -361,66 +440,15 @@ describe("o protocolo de verificação", () => {
     expect(new Set(amostra.map((p) => p[25])).size).toBe(8);
   });
 
-  it("🔴 o protocolo É os 16 bytes do CSPRNG, recodificados — nada os encolhe @spec:AC-3.1.4", async () => {
-    /*
-     * ☠️ ESTE CASO EXISTE PORQUE A MINHA TRAVA ANTERIOR MEDIA A FORMA DO
-     * CONSERTO, NÃO A PROPRIEDADE — achado N01 do gate `testar-sistema:discriminacao`.
-     *
-     * A trava estrutural exigia `randomBytes(BYTES_DE_ENTROPIA)`, `= 16` e
-     * ausência de `createHash`. O gate passou por ela com DUAS LINHAS:
-     *
-     *     const bytes = randomBytes(BYTES_DE_ENTROPIA);   // a trava aprova
-     *     for (let i = 5; i < bytes.length; i += 1) bytes[i] = bytes[i % 5]!;
-     *
-     * 2^40 em vez de 2^128. Sem hash. Distribuição por posição perfeita. Era o
-     * defeito que o gate `testar-sistema:falhas` tinha acabado de matar,
-     * voltando pela porta que o conserto DELE deixou aberta.
-     *
-     * ✅ A propriedade que de fato importa: **o protocolo é uma codificação
-     * BIJETIVA dos 16 bytes que o CSPRNG entregou**. Qualquer coisa que reduza
-     * entropia — copiar bytes, hashear, truncar, derivar — quebra a bijeção, e
-     * isso se mede decodificando de volta. É verificável na SAÍDA, não no fonte.
-     */
-    const semente = Buffer.from([
-      0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
-      0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
-    ]);
-    vi.resetModules();
-    vi.doMock("node:crypto", async () => {
-      const real = await vi.importActual<typeof import("node:crypto")>("node:crypto");
-      /*
-       * ⚠️ CÓPIA, não a referência — e isto foi defeito MEU, pego na
-       * verificação. A mutação do gate altera o buffer NO LUGAR
-       * (`bytes[i] = bytes[i % 5]`). Devolvendo `semente` direto, ela alterava
-       * também a minha referência de comparação, e o teste comparava o
-       * resultado adulterado contra a semente adulterada — passando.
-       * É a mesma família de "asserção sobre o objeto errado".
-       */
-      return { ...real, randomBytes: () => Buffer.from(semente) };
-    });
-    const { generateVerificationProtocol: gerar } = await import("@/lib/pdf-medical");
-    const protocolo = gerar();
-    vi.doUnmock("node:crypto");
-    vi.resetModules();
-
-    // Decodifica base32 Crockford de volta para bytes.
-    const ALFABETO = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let bits = 0;
-    let acumulador = 0;
-    const saida: number[] = [];
-    for (const ch of protocolo) {
-      acumulador = (acumulador << 5) | ALFABETO.indexOf(ch);
-      bits += 5;
-      if (bits >= 8) {
-        bits -= 8;
-        saida.push((acumulador >> bits) & 0xff);
-      }
-    }
-    expect(
-      Buffer.from(saida).toString("hex"),
-      "o protocolo NÃO é a codificação fiel dos bytes do CSPRNG — algo entre a fonte e o codificador reduziu entropia",
-    ).toBe(semente.toString("hex"));
-  });
+  /*
+   * ⚠️ A BIJEÇÃO SAIU DAQUI — ela mora agora no describe "a entropia do
+   * protocolo, medida sobre todo o domínio da fonte", logo abaixo deste.
+   *
+   * O caso que ficava aqui provava a bijeção sobre UMA semente
+   * (`00 11 22 … ee ff`), e o Q32 do gate `testar-sistema:discriminacao`
+   * atravessou por ela: aquela semente satisfaz `s[i+8] === s[i] ^ 0x88`, então
+   * a linha que derruba o protocolo para 64 bits é a IDENTIDADE sobre ela.
+   */
 
   it("🔴 a FONTE é o CSPRNG, nunca Math.random @spec:AC-3.1.4", () => {
     /*
@@ -470,6 +498,243 @@ describe("o protocolo de verificação", () => {
   it("usa alfabeto sem caracteres ambíguos (I, L, O, U) @spec:AC-3.1.4", () => {
     // O farmacêutico pode precisar digitar isto à mão quando a câmera falhar.
     for (const p of amostra) expect(p).toMatch(/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}$/);
+  });
+});
+
+/* ── AC-3.1.4 — a mesma propriedade, afirmada sobre o DOMÍNIO INTEIRO ──── */
+
+describe("a entropia do protocolo, medida sobre todo o domínio da fonte", () => {
+  /*
+   * ═══════════════════════════════════════════════════════════════════════
+   * ☠️ ESTE BLOCO SUBSTITUI UMA TRAVA QUE PROVAVA A BIJEÇÃO NUM PONTO — achado
+   * **Q32** do gate `testar-sistema:discriminacao`, 3ª rodada.
+   *
+   * A trava anterior dublava `randomBytes` por UMA semente,
+   * `00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff`, e decodificava o
+   * protocolo de volta. A semente tinha uma regularidade que ninguém notou:
+   *
+   *     semente[i + 8] === semente[i] ^ 0x88,   para todo i de 0 a 7
+   *
+   * Então esta linha é a IDENTIDADE sobre ela — e derruba o protocolo de 128
+   * para 64 bits sem que nada acuse:
+   *
+   *     for (let i = 8; i < 16; i += 1) bytes[i] = bytes[i - 8]! ^ 0x88;
+   *
+   * Medido no HEAD `f19417c` com a mutação aplicada: `apps/web` 1130 passed,
+   * `@repo/core` 958 passed — zero falha. As outras travas da entropia não
+   * ajudam e o gate mediu cada uma: a distribuição por posição continua
+   * perfeita (os 8 primeiros bytes são CSPRNG de verdade), os 1.000 protocolos
+   * continuam distintos (2^64 é muito para colidir em mil), não há
+   * `createHash` e a constante `16` está intacta.
+   *
+   * 🔴 O QUE SE PERDE A 64 BITS: o `AC-3.1.4` existe porque a rota é ANÔNIMA e
+   * sem rate limit — a app roda em serverless e limite em memória não vale
+   * entre instâncias, então o protocolo É a credencial e não há segunda linha
+   * de defesa. E o estrago é permanente: ele entra no PDF de origem, a
+   * invariante 6 o torna imutável e a D56 não deixa regerar.
+   *
+   * ✅ A PROPRIEDADE NÃO MUDOU; O DOMÍNIO EM QUE ELA É AFIRMADA, SIM. Fixture
+   * única prova o ponto, e a SPEC cobra a função. Os três casos abaixo dizem a
+   * injetividade sobre o espaço da fonte, e não sobre um elemento dele:
+   *
+   *   1. cada um dos 16 bytes, sozinho, varrendo os 256 valores dele;
+   *   2. 1.000 sementes distintas → 1.000 protocolos distintos (o contador que
+   *      o gate prescreveu);
+   *   3. a decodificação devolve os bytes — para 256 sementes, não para uma.
+   *
+   * ⛔ NÃO troque nenhum dos três por uma semente escolhida "que dá na mesma".
+   * Foi exatamente esse gesto que produziu o Q32.
+   * ═══════════════════════════════════════════════════════════════════════
+   */
+  const BYTES = 16;
+
+  /** O que o dublê devolve na PRÓXIMA chamada — trocado a cada geração. */
+  let semente: Buffer<ArrayBufferLike> = Buffer.alloc(BYTES);
+  let gerar: () => string = () => {
+    throw new Error("a bancada de entropia não foi montada");
+  };
+
+  beforeAll(async () => {
+    vi.resetModules();
+    vi.doMock("node:crypto", async () => {
+      const real = await vi.importActual<typeof import("node:crypto")>("node:crypto");
+      return {
+        ...real,
+        /*
+         * ⚠️ DEVOLVE UMA CÓPIA, nunca a referência — e isto já foi defeito
+         * nesta bancada, pego na verificação. As mutações desta família alteram
+         * o buffer NO LUGAR (`bytes[i] = bytes[i - 8] ^ 0x88`): devolvendo
+         * `semente` direto, elas adulteram também a referência de comparação e
+         * o teste passa a comparar o resultado adulterado com a semente
+         * adulterada. É "asserção sobre o objeto errado".
+         *
+         * ⚠️ E HONRA O `n` PEDIDO. Um gerador que passasse a chamar
+         * `randomBytes(5)` receberia 5 bytes de semente e 11 zeros — é isso que
+         * faz o caso 1 abaixo matar o truncamento da FONTE, e não só o do
+         * resultado.
+         */
+        randomBytes: (n: number) => {
+          const saida = Buffer.alloc(n);
+          semente.copy(saida, 0, 0, Math.min(n, BYTES));
+          return saida;
+        },
+      };
+    });
+    ({ generateVerificationProtocol: gerar } = await import("@/lib/pdf-medical"));
+  });
+
+  afterAll(() => {
+    vi.doUnmock("node:crypto");
+    vi.resetModules();
+  });
+
+  /** Gera o protocolo a partir de uma semente — toda a bancada passa por aqui. */
+  const comSemente = (bytes: Buffer<ArrayBufferLike>): string => {
+    semente = bytes;
+    return gerar();
+  };
+
+  /**
+   * A base das varreduras. NÃO é constante e não tem regularidade aritmética,
+   * de propósito: foi uma regularidade na semente que produziu o Q32. Conferido
+   * à mão — os oito XOR de `base[i] ^ base[i + 8]` são todos diferentes entre
+   * si, então nenhuma cópia deslocada é identidade sobre ela.
+   */
+  const BASE = Buffer.from("9f2c4b71e83d05a6c1748e2b3f60d95a", "hex");
+
+  /** Base32 Crockford de volta para bytes — o inverso do que o gerador faz. */
+  const decodificar = (protocolo: string): Buffer => {
+    const alfabeto = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let bits = 0;
+    let acumulador = 0;
+    const saida: number[] = [];
+    for (const ch of protocolo) {
+      acumulador = (acumulador << 5) | alfabeto.indexOf(ch);
+      bits += 5;
+      if (bits >= 8) {
+        bits -= 8;
+        saida.push((acumulador >> bits) & 0xff);
+      }
+    }
+    return Buffer.from(saida);
+  };
+
+  it("🔴 a bancada mede o gerador de verdade — âncora anti-vácuo @spec:AC-3.1.4", () => {
+    /*
+     * Sem esta âncora, um dublê que não fosse aplicado (nome do módulo errado,
+     * `doMock` tarde demais) faria os três casos abaixo medirem o CSPRNG real —
+     * que é injetivo por construção e aprova qualquer coisa.
+     *
+     * ⚠️ Ela afere SÓ a fiação: mesma semente, mesma saída, com a forma do
+     * produto. Nada sobre entropia — para o diagnóstico não se confundir. Se
+     * este caso reprovar, a bancada está desligada; se reprovarem os de baixo
+     * com este verde, o defeito está no gerador.
+     */
+    const a = comSemente(Buffer.from(BASE));
+    const b = comSemente(Buffer.from(BASE));
+    expect(a, "o dublê não está no caminho — a mesma semente deu saídas diferentes").toBe(b);
+    expect(a).toMatch(/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}$/);
+  });
+
+  it("🔴 CADA um dos 16 bytes muda o protocolo sozinho — 16 posições × 256 valores @spec:AC-3.1.4", () => {
+    /*
+     * ✅ A PROPRIEDADE, E SOBRE QUE DOMÍNIO: para TODA posição k de 0 a 15, o
+     * protocolo é função injetiva de `semente[k]` com os outros quinze bytes
+     * imóveis. São 16 × 256 = 4.096 gerações, e a afirmação é sobre as 4.096.
+     *
+     * É isto que nenhuma escolha de fixture salva. Um byte que o gerador
+     * ignore, copie de outro, derive de outro — ou que nem chegue a pedir ao
+     * CSPRNG — colide aqui, na posição dele:
+     *
+     *   · Q32  `bytes[i] = bytes[i - 8] ^ 0x88`  → colide nas posições 8..15;
+     *   · N01  `bytes[i] = bytes[i % 5]`         → colide nas posições 5..15;
+     *   · `randomBytes(5)` no lugar de `randomBytes(16)` → idem, porque o dublê
+     *     honra o `n` pedido e o que não foi pedido não chega.
+     *
+     * ⚠️ O diagnóstico nomeia a POSIÇÃO e os DOIS valores que colidiram — quem
+     * reprovar sabe qual byte do CSPRNG parou de chegar ao papel.
+     */
+    for (let k = 0; k < BYTES; k += 1) {
+      const vistos = new Map<string, number>();
+      for (let v = 0; v < 256; v += 1) {
+        const s = Buffer.from(BASE);
+        s[k] = v;
+        const protocolo = comSemente(s);
+        const anterior = vistos.get(protocolo);
+        expect(
+          anterior,
+          `o byte ${k} do CSPRNG não chega ao protocolo: os valores 0x${anterior?.toString(16)} e ` +
+            `0x${v.toString(16)} produziram o MESMO "${protocolo}" — houve redução de entropia`,
+        ).toBeUndefined();
+        vistos.set(protocolo, v);
+      }
+      expect(vistos.size, `posição ${k}`).toBe(256);
+    }
+  });
+
+  it("🔴 1.000 sementes distintas produzem 1.000 protocolos distintos @spec:AC-3.1.4", () => {
+    /*
+     * A prescrição literal do gate: `randomBytes` dublado por um CONTADOR.
+     *
+     * ⚠️ O contador ocupa os DOIS ÚLTIMOS bytes e o resto fica em zero, e a
+     * escolha é deliberada: é a cauda que toda redução de entropia conhecida
+     * derruba primeiro, porque todas copiam da frente para trás
+     * (`bytes[i] = bytes[i - 8] ^ 0x88`, `bytes[i] = bytes[i % 5]`, truncar a
+     * fonte). Contador e varredura por posição se cobrem — um mede a cauda com
+     * mil valores, o outro mede as dezesseis posições com 256 cada.
+     */
+    const saidas = new Set<string>();
+    for (let n = 0; n < 1000; n += 1) {
+      const s = Buffer.alloc(BYTES);
+      s.writeUInt16BE(n, BYTES - 2);
+      saidas.add(comSemente(s));
+    }
+    expect(
+      saidas.size,
+      "sementes distintas colidiram no mesmo protocolo — algo entre o CSPRNG e o codificador reduziu entropia",
+    ).toBe(1000);
+  });
+
+  it("🔴 decodificar de volta devolve os bytes — 256 sementes, não uma @spec:AC-3.1.4", () => {
+    /*
+     * ✅ A bijeção, que continua sendo a propriedade certa — agora afirmada
+     * sobre 256 sementes de um gerador determinístico, e não sobre a única que
+     * alguém digitou.
+     *
+     * ☠️ A PRIMEIRA DA LISTA É A SEMENTE ANTIGA, de propósito e documentada: ela
+     * sozinha APROVA o Q32, porque `s[i+8] === s[i] ^ 0x88` a torna ponto fixo
+     * da mutação. Ela fica na lista como lembrete de que o problema nunca foi a
+     * asserção — foi o tamanho do conjunto sobre o qual ela era feita.
+     */
+    const DEGENERADA = Buffer.from("00112233445566778899aabbccddeeff", "hex");
+    /** xorshift32 — reproduzível entre execuções, sem regularidade aritmética. */
+    let estado = 0x9e3779b9;
+    const proximoByte = () => {
+      estado ^= estado << 13;
+      estado >>>= 0;
+      estado ^= estado >>> 17;
+      estado ^= estado << 5;
+      estado >>>= 0;
+      return estado & 0xff;
+    };
+    const sementes = [
+      DEGENERADA,
+      ...Array.from({ length: 255 }, () =>
+        Buffer.from(Array.from({ length: BYTES }, proximoByte)),
+      ),
+    ];
+    expect(new Set(sementes.map((s) => s.toString("hex"))).size, "as sementes repetiram").toBe(256);
+
+    const infieis: string[] = [];
+    for (const s of sementes) {
+      const devolvido = decodificar(comSemente(Buffer.from(s))).toString("hex");
+      if (devolvido !== s.toString("hex")) infieis.push(`${s.toString("hex")} → ${devolvido}`);
+    }
+    expect(
+      infieis,
+      `o protocolo NÃO é a codificação fiel dos bytes do CSPRNG em ${infieis.length} de 256 ` +
+        `sementes:\n  ${infieis.slice(0, 8).join("\n  ")}`,
+    ).toEqual([]);
   });
 });
 
@@ -828,14 +1093,13 @@ describe("o PDF médico verificável", () => {
     ];
 
     for (const [nome, body] of gatilhos) {
-      const bytes = await renderDocumentPdf(entradaValida({ body }));
-      const aferidor = await PDFDocument.create();
-      const helvetica = await aferidor.embedFont(StandardFonts.Helvetica);
-      for (const { x, y, size, texto } of posicoesDeTexto(bytes)) {
-        const fim = x + helvetica.widthOfTextAtSize(texto, size);
-        expect(fim <= 595.28, `[${nome}] "${texto.slice(0, 30)}…" termina em x=${fim.toFixed(1)}`).toBe(true);
-        expect(y >= 0, `[${nome}] "${texto.slice(0, 30)}…" caiu abaixo da página (y=${y})`).toBe(true);
-      }
+      /*
+       * ⚠️ A MESMA função da régua de borda, e não uma cópia dela. A cópia que
+       * estava aqui media TUDO com Helvetica regular (subestimando o bold, que é
+       * o achado T6) e tinha o mesmo furo do laço vazio do R3. Régua duplicada é
+       * régua que diverge, e a que diverge é a que passa verde.
+       */
+      await conferirDentroDoPapel(await renderDocumentPdf(entradaValida({ body })), nome);
     }
   });
 

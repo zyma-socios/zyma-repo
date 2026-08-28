@@ -118,6 +118,44 @@ está aberta com o fornecedor — se o PSC cobra por fora (gap **G2**).
 credencial, a lista real de PSCs e o multipart, sem gastar nada — e vale rodar
 antes, para não descobrir divergência de payload com o médico esperando.
 
+#### A6.1 Primeiros testes do documento verificável — sprint 3 [Fabio, ~15 min]
+
+> Acrescentado em 27/08/2026, no fechamento do sprint 3 da `SPEC-ICP-CERTILLION`.
+> O dono **dispensou** os dois criteria abaixo para o evaluator poder fechar o
+> sprint, aprovando-os por decisão e diferindo a execução para cá. Registrado em
+> `sprints[2].dispensas_do_dono` da SPEC.
+>
+> ☠️ **Isto não é "o teste passou" — é risco aceito.** A distinção importa porque
+> a lição mais cara deste sprint (B432/D68) foi um registro que AFIRMAVA algo não
+> verificado: seis gates aprovaram um rodapé dizendo "assinado digitalmente"
+> antes de existir assinatura, porque todos conferiram se a frase EXISTIA e
+> nenhum se ela era VERDADEIRA.
+
+⚠️ **A premissa da dispensa estava errada, e é boa notícia: nenhum dos dois
+precisa de certificado ICP.** O dono dispensou acreditando que precisaria assinar
+um documento primeiro. Não precisa — os dois são fecháveis em minutos, sozinho,
+sem depender de médico nem de PSC. O que precisa de certificado é o **A6 acima**
+(assinatura real, D60), que é outro bloqueio e continua de pé.
+
+- [ ] **AC-3.2.3 — QR escaneado por celular real abre a rota certa.**
+  O QR é impresso na **emissão**: todo documento nasce `NAO_ASSINADO` com o QR já
+  na página (medido pelo gate `conserta-design-ruim`). Então: emita uma receita,
+  imprima, aponte a câmera.
+  ⚠️ **O roteiro MUDOU e a versão antiga não serve**: desde a D68 o QR fica **só
+  na ÚLTIMA página** — o evaluator confirmou que um documento de 5 páginas traz
+  **1** QR. Use receita de **2–3 páginas** impressa, senão você testa o caso
+  fácil e o de continuação fica sem prova.
+  ⚠️ O gate de mutação notou que **nada afere legibilidade** do QR: `scale: 1`
+  sobrevive à suíte. Este teste humano é a única prova de que ele lê.
+- [ ] **AC-3.3.2 — protocolo válido abre a página em janela anônima.**
+  Abra a URL do QR numa janela anônima. O equivalente automatizado **já passa**
+  (AC-3.3.1: `curl` sem cookie devolvendo 200, medido SERVINDO, com `/dashboard`
+  como controle dando 307). O que falta aqui é só o navegador de verdade.
+
+**Seguem abertos e NÃO foram dispensados**: `AC-3.2.6` e `AC-3.3.6` (375px +
+passada de acessibilidade).
+
+
 ### A5. Deploy [Código + Fabio]
 
 - [ ] Dois projetos na Vercel: site no domínio raiz, app em `dashboard.`.

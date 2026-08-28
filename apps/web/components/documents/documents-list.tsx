@@ -9,6 +9,7 @@ import { Download, FileText, Search, Stethoscope } from "lucide-react";
 import { toast } from "sonner";
 import {
   AVISO_DOWNLOAD_SEM_VALIDADE,
+  FALHA_AO_BAIXAR_DOCUMENTO,
   DOCUMENT_KIND_LABEL,
   DocumentKindSchema,
   type DocumentKind,
@@ -115,34 +116,64 @@ export function DocumentsList({
     return qs ? `${pathname}?${qs}` : pathname;
   }
 
+  /**
+   * ☠️ O CLIQUE SEMPRE RESPONDE, E O BOTÃO SEMPRE DESTRAVA.
+   *
+   * `onClick={() => download(row)}` DESCARTA esta promessa: se ela rejeitar, o
+   * React não mostra nada e sobra um `unhandledrejection` (achado 🔴 dos gates
+   * `conserta-design-ruim` e `acessibilidade` A10 da 3ª rodada — medido no
+   * navegador: **zero** toasts, botão inalterado).
+   *
+   * 🔴 Aqui o silêncio tem uma segunda cara: `busyId` ficava preso no `row.id`
+   * para sempre, então o botão girava em `loading` sem fim — resposta nenhuma E
+   * nenhuma segunda tentativa possível. Por isso o `finally`.
+   *
+   * 🔴 E esta é a lista que o aviso da emissão manda o médico usar (*"baixe
+   * pela lista de documentos"*). Sem resposta, ele conclui que não saiu nada e
+   * emite a SEGUNDA receita sobre o mesmo ato clínico — sem exclusão
+   * (invariante 4), sem backfill (D56), sem reescrita do PDF (invariante 6).
+   *
+   * ⚠️ A action já não rejeita mais (devolve `{ ok: false }` com frase para o
+   * médico). Este `catch` é a OUTRA ponta e não é redundância: server action
+   * falha também ANTES de chegar ao servidor — rede caiu, deploy trocou no
+   * meio, resposta não desserializa. Aí não há `{ ok: false }` que chegue.
+   */
   async function download(row: DocumentRow) {
     setBusyId(row.id);
-    const res = await getDocumentUrl(row.id);
-    setBusyId(null);
-    if (!res.ok || !res.data) {
-      toast.error(res.ok ? "Falha ao gerar o link." : res.error);
-      return;
+    try {
+      const res = await getDocumentUrl(row.id);
+      if (!res.ok || !res.data) {
+        toast.error(res.ok ? FALHA_AO_BAIXAR_DOCUMENTO : res.error);
+        return;
+      }
+      /*
+       * TERCEIRA superfície do aviso de modo teste (feature 2.2, item 5). O
+       * download é o momento em que o papel sai do sistema — é aqui que o médico
+       * está prestes a entregar ao paciente ou à farmácia, e é o último ponto em
+       * que dá para dizer que aquilo não vale.
+       *
+       * ⚠️ Lê a COLUNA, não a env: o acervo assinado pelo mock durante o beta
+       * continua avisando depois de a Certillion real entrar (AC-2.2.3).
+       * ⚠️ `duration` longo de propósito — é a única superfície das três que
+       * desaparece sozinha, e um aviso jurídico que some em 4 s não avisou.
+       */
+      if (row.signatureAdapter === "mock") {
+        /* Texto ÚNICO, de `@repo/contracts`: a mesma frase já foi escrita à mão
+           três vezes neste sprint (achado A14). */
+        toast.warning(AVISO_DOWNLOAD_SEM_VALIDADE.titulo, {
+          description: AVISO_DOWNLOAD_SEM_VALIDADE.descricao,
+          duration: 10_000,
+        });
+      }
+      window.open(res.data.url, "_blank", "noopener");
+    } catch {
+      /* O erro NÃO vai para a tela: quem tem o diagnóstico é o servidor, que já
+         registrou (`captureIssue`), e mensagem de exceção é vocabulário de dev
+         — o médico está com o paciente na frente. */
+      toast.error(FALHA_AO_BAIXAR_DOCUMENTO);
+    } finally {
+      setBusyId(null);
     }
-    /*
-     * TERCEIRA superfície do aviso de modo teste (feature 2.2, item 5). O
-     * download é o momento em que o papel sai do sistema — é aqui que o médico
-     * está prestes a entregar ao paciente ou à farmácia, e é o último ponto em
-     * que dá para dizer que aquilo não vale.
-     *
-     * ⚠️ Lê a COLUNA, não a env: o acervo assinado pelo mock durante o beta
-     * continua avisando depois de a Certillion real entrar (AC-2.2.3).
-     * ⚠️ `duration` longo de propósito — é a única superfície das três que
-     * desaparece sozinha, e um aviso jurídico que some em 4 s não avisou.
-     */
-    if (row.signatureAdapter === "mock") {
-      /* Texto ÚNICO, de `@repo/contracts`: a mesma frase já foi escrita à mão
-         três vezes neste sprint (achado A14). */
-      toast.warning(AVISO_DOWNLOAD_SEM_VALIDADE.titulo, {
-        description: AVISO_DOWNLOAD_SEM_VALIDADE.descricao,
-        duration: 10_000,
-      });
-    }
-    window.open(res.data.url, "_blank", "noopener");
   }
 
   return (

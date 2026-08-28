@@ -76,8 +76,25 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("RLS — verificação pública de do
   });
 
   afterAll(async () => {
-    await withTenant(A, (tx) => tx.document.deleteMany({}));
-    await withTenant(B, (tx) => tx.document.deleteMany({}));
+    /*
+     * ☠️ O `where` NÃO É REDUNDANTE COM O `withTenant`, e a diferença é o
+     * tamanho do estrago. O `withTenant` confia na RLS para limitar o alcance —
+     * e a RLS **não se aplica** a papel com `BYPASSRLS`, que é o caso do
+     * `neondb_owner` da `DIRECT_URL` deste projeto. Sob ele, `deleteMany({})`
+     * sem `where` não apaga o tenant A: apaga a tabela `Document` INTEIRA.
+     *
+     * ⚠️ Achado do gate `testar-sistema:discriminacao` (3ª rodada) enquanto
+     * escrevia a trava da M39 — que é justamente a que pede conexão NÃO-pooled,
+     * ou seja, a que empurra quem for rodá-la para trocar a `DATABASE_URL` pela
+     * `DIRECT_URL`. O caminho óbvio para rodar o teste era o caminho para
+     * apagar a tabela.
+     *
+     * 🔴 Não é hipótese neste repositório: o banco JÁ FOI apagado em 06/08/2026
+     * por uma URL apontada para o lugar errado. A defesa não pode ser "ninguém
+     * roda assim" — tem de ser o `where`, que vale sob qualquer papel.
+     */
+    await withTenant(A, (tx) => tx.document.deleteMany({ where: { tenantId: A } }));
+    await withTenant(B, (tx) => tx.document.deleteMany({ where: { tenantId: B } }));
     await prisma.organization.deleteMany({ where: { id: { in: [A, B] } } });
     await prisma.$disconnect();
   });
@@ -207,5 +224,118 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("RLS — verificação pública de do
       tx.document.findFirst({ where: { verificationProtocol: PROTO_A } }),
     );
     expect(intacto?.patientInitials).toBe("M. S.");
+  });
+
+  /* ── O guc é TRANSACTION-LOCAL, e isso é medido, não declarado (M39) ──── */
+
+  it("🔴 o guc do protocolo morre com a transação — o `true` do set_config @spec:AC-3.1.2", async () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ☠️ A MUTAÇÃO **M39** SOBREVIVEU A TRÊS RODADAS DO GATE
+     * `testar-sistema:discriminacao` — e nas duas últimas ele nem precisou
+     * rodá-la: bastou `git diff -- packages/db/` vir vazio para ela continuar
+     * viva "por inspeção".
+     *
+     *     SELECT set_config('app.verification_protocol', $1, true)   ← hoje
+     *     SELECT set_config('app.verification_protocol', $1, false)  ← a mutação
+     *
+     * O `true` é o que torna a variável TRANSACTION-LOCAL (equivalente a
+     * `SET LOCAL`). Com `false` ela vira de SESSÃO — e, sob o pooler do Neon
+     * (PgBouncer em modo transação), a conexão volta para o pool carregando o
+     * protocolo do visitante anterior. A próxima request que reusar aquele
+     * backend começa com a policy `public_verification_lookup` já destrancada
+     * para um documento que não é dela.
+     *
+     * ⚠️ Nenhum caso deste arquivo aferia isso, e nem podia: todos entram e saem
+     * pelo `withVerificationProtocol`, e DENTRO da transação o guc vale o
+     * protocolo nos dois casos. A diferença só aparece OLHANDO DE FORA dela.
+     *
+     * ✅ A propriedade: **fora da transação, no MESMO backend, o guc não vale o
+     * protocolo.**
+     *
+     * ⛔ O que este caso NÃO faz: um dublê da policy. O que está sob teste é o
+     * comportamento do Postgres com um argumento booleano — escrever a minha
+     * crença sobre ele duas vezes provaria a crença, não o banco.
+     *
+     * ───────────────────────────────────────────────────────────────────────
+     * ⚠️ A ÂNCORA DO `pg_backend_pid()`, E POR QUE ELA É O CORAÇÃO DO CASO
+     *
+     * Sob o pooler, a sonda de fora pode cair num backend DIFERENTE — e aí ela
+     * devolveria `''` mesmo com a mutação aplicada. Seria um VERDE FALSO, que é
+     * o pior resultado possível para uma trava de vazamento.
+     *
+     * Por isso o pid dos dois lados é comparado ANTES da asserção que importa:
+     * backend diferente = medição inválida = VERMELHO explícito, com a
+     * instrução de como refazer. Esta trava erra para o lado de acusar demais,
+     * nunca para o de aprovar sem ter medido.
+     *
+     * ⚠️ COMO RODAR COM DETERMINISMO — medido em 27/08/2026, e o caminho tem uma
+     * armadilha: o papel `zyma_app` (o do runtime) apontando para o host DIRETO
+     * do Neon (o mesmo `ep-…` da `DIRECT_URL`, sem o sufixo `-pooler`), com
+     * `connection_limit=1`. Resultado: `pid` idêntico nas duas sondas, guc
+     * `"SONDA…"` dentro e `""` fora.
+     *
+     * ⛔ NÃO troque `DATABASE_URL` pela `DIRECT_URL` inteira: ela usa
+     * `neondb_owner`, e o `afterAll` deste arquivo faz
+     * `withTenant(A, tx => tx.document.deleteMany({}))`. Sob um papel que passa
+     * por cima da RLS, esse `deleteMany({})` sem `where` não apaga o tenant A —
+     * apaga a tabela `Document` inteira. É a URL do host que muda, nunca o papel.
+     *
+     * ───────────────────────────────────────────────────────────────────────
+     * ⚠️ O PROTOCOLO DA SONDA NÃO EXISTE NO BANCO, e isso é a rede de proteção:
+     * se a mutação estiver aplicada e o guc de fato vazar para o pool, o que
+     * vaza destranca ZERO linhas. O pior caso é uma variável obsoleta numa
+     * conexão — não um documento de paciente exposto. A 1ª rodada do gate
+     * contaminou o pooler do Neon por horas justamente por não ter tido esse
+     * cuidado.
+     *
+     * ⚠️ E o valor é `''`, não `NULL`: o Postgres RESTAURA o valor anterior da
+     * sessão ao fim da transação, e ele já tinha sido setado antes. Uma trava
+     * escrita como `toBeNull()` daria vermelho falso — foi medido.
+     *
+     * 🔴 B425: `packages/db` NÃO roda no CI. Esta trava existe e está fora da
+     * rede automática — quem a executa é o gate, à mão, com `RUN_DB_TESTS=1`.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
+    const SONDA = "SONDA00000000000000000000A";
+    const LER = `SELECT pg_backend_pid() AS pid, current_setting('app.verification_protocol', true) AS guc`;
+    type Leitura = { pid: number; guc: string | null };
+
+    try {
+      const dentro = await withVerificationProtocol(SONDA, (tx) =>
+        tx.$queryRawUnsafe<Leitura[]>(LER),
+      );
+      /*
+       * A âncora anti-vácuo: sem ela, um helper que parasse de setar o guc
+       * (ou um `current_setting` com o nome errado) faria a asserção de fora
+       * passar por ausência — verde por nada ter sido setado em lugar nenhum.
+       */
+      expect(
+        dentro[0]?.guc,
+        "o guc NÃO valia o protocolo nem dentro da transação — a sonda não mediu nada",
+      ).toBe(SONDA);
+
+      const fora = await prisma.$queryRawUnsafe<Leitura[]>(LER);
+      expect(
+        fora[0]?.pid,
+        `o pooler trocou de backend entre as duas sondas (${dentro[0]?.pid} → ${fora[0]?.pid}): ` +
+          `esta medição NÃO vale. Aponte DATABASE_URL para a DIRECT_URL e rode de novo.`,
+      ).toBe(dentro[0]?.pid);
+
+      expect(
+        fora[0]?.guc,
+        "o guc do protocolo SOBREVIVEU à transação — `set_config(..., false)` deixa a variável " +
+          "na SESSÃO, e sob o pooler a conexão volta ao pool destrancada para o documento anterior",
+      ).not.toBe(SONDA);
+    } finally {
+      /*
+       * Melhor esforço de limpeza: se a mutação estiver aplicada, o guc ficou na
+       * sessão e este `set_config` a zera. Sob o pooler pode cair noutro backend
+       * — é por isso que a sonda usa um protocolo que não casa linha nenhuma.
+       */
+      await prisma.$executeRawUnsafe(
+        `SELECT set_config('app.verification_protocol', '', false)`,
+      );
+    }
   });
 });

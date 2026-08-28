@@ -284,3 +284,100 @@ export function scrubError(error: unknown): {
   }
   return out;
 }
+
+/* ── O erro que atravessa para um TERCEIRO ────────────────────────────── */
+
+/**
+ * Códigos de erro são enums curtos e sem espaço: `P2002` (Prisma), `ENOTFOUND`
+ * (Node), `storage.failed` (nosso), `resource_missing` (Stripe). A forma é o
+ * filtro — prosa não passa por aqui, e é prosa que carrega dado de gente.
+ */
+const CODIGO_DE_ERRO = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+
+/** Quantos elos de `cause` entram no resumo. Além disso é ruído. */
+const MAX_ELOS = 4;
+
+function codigoDe(error: Error): string | undefined {
+  const bruto = (error as { code?: unknown }).code;
+  return typeof bruto === "string" && CODIGO_DE_ERRO.test(bruto) ? bruto : undefined;
+}
+
+/** `Classe(codigo) < Classe(codigo) < …` — a cadeia inteira, sem uma palavra de prosa. */
+function cadeiaDeClasses(error: unknown): string {
+  const elos: string[] = [];
+  let atual: unknown = error;
+  while (atual instanceof Error && elos.length < MAX_ELOS) {
+    const codigo = codigoDe(atual);
+    elos.push(codigo ? `${atual.name}(${codigo})` : atual.name);
+    atual = atual.cause;
+  }
+  if (atual instanceof Error) elos.push("…");
+  return elos.length > 0 ? elos.join(" < ") : "NaoErro";
+}
+
+/**
+ * Só os quadros `at …` do stack. A LINHA DE CABEÇALHO É A MENSAGEM — e num erro
+ * do Prisma ela tem dezenas de linhas com o bloco `data` inteiro dentro.
+ */
+function quadrosDoStack(error: Error, cabecalho: string): string | undefined {
+  if (typeof error.stack !== "string") return undefined;
+  const quadros = error.stack
+    .split("\n")
+    .filter((linha) => /^\s*at\s/.test(linha))
+    .map((linha) => scrubText(linha));
+  return quadros.length > 0 ? [cabecalho, ...quadros].join("\n") : undefined;
+}
+
+/**
+ * REDUZ um erro ao que pode atravessar a fronteira do processo rumo a um
+ * provedor de TERCEIRO (o Sentry). Devolve um `Error` novo — o original nunca é
+ * mutado, porque quem chamou ainda precisa dele para o log e para o fluxo.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ISTO É ALLOWLIST, E NÃO "VARRE A MENSAGEM"
+ *
+ * Achado **V2** do gate `verificar-seguranca:full` (4ª rodada), medido no
+ * envelope real: um `PrismaClientValidationError` ecoa o bloco `data` inteiro
+ * dentro da própria mensagem, e ali estava
+ * `title: "Receita de <NOME COMPLETO DO PACIENTE>"`. O `scrubText` varreu e o
+ * nome sobreviveu — porque **não existe padrão para nome de pessoa**, e isso
+ * está declarado logo acima, no comentário de `PATTERNS`. A defesa do projeto
+ * contra nome é a allowlist do `scrubContext`, que não alcança texto livre.
+ *
+ * Então a regra não pode ser "tire o que reconhecemos como perigoso". É a
+ * mesma postura do `scrubContext`, aplicada ao objeto de erro:
+ *
+ *   **só atravessa o que o PRODUTO escreveu.** A classe (`name`), o `code`
+ *   quando ele tem forma de código, os quadros do `stack` — e a `descricao`,
+ *   que é a frase escrita à mão no call-site. A mensagem do erro NÃO
+ *   atravessa: ela é texto livre de terceiro, e é onde o Prisma ecoa a linha,
+ *   o driver do S3 ecoa o host e o Stripe ecoa o objeto.
+ *
+ * ⚠️ E O `stack` ENTRA SÓ PELOS QUADROS. `err.stack` começa por
+ * `${name}: ${message}` — manter o stack inteiro devolveria pela janela a
+ * mensagem que a porta acabou de recusar.
+ *
+ * ⚠️ A cadeia de `cause` vira TEXTO (`Classe < Classe`) em vez de virar objeto:
+ * o SDK do Sentry percorre `cause` e envia cada elo como exceção ligada, então
+ * um `cause` preservado reabriria a porta um nível abaixo.
+ *
+ * 🔴 O DIAGNÓSTICO NÃO SE PERDE, e é a metade que costuma sumir junto: quem
+ * chama registra o erro ORIGINAL no log do servidor antes disto. São duas
+ * fronteiras diferentes — o stdout é nossa infraestrutura, o Sentry é um
+ * terceiro — e é de propósito que elas tenham políticas diferentes.
+ *
+ * @param error   O erro cru, como o `catch` o pegou.
+ * @param descricao A frase escrita no call-site. É nossa por construção; ainda
+ *                  assim passa pelo `scrubText`, porque nada impede alguém de
+ *                  interpolar um campo nela.
+ */
+export function safeErrorForTransport(error: unknown, descricao: string): Error {
+  const resumo = truncate(scrubText(`${descricao} [${cadeiaDeClasses(error)}]`));
+  const saneado = new Error(resumo);
+  saneado.name = error instanceof Error ? error.name : "NaoErro";
+  if (error instanceof Error) {
+    const quadros = quadrosDoStack(error, `${saneado.name}: ${resumo}`);
+    if (quadros) saneado.stack = quadros;
+  }
+  return saneado;
+}
