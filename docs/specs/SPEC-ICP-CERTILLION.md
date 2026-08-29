@@ -221,6 +221,11 @@ razão escrita em `features[4.3].baseline_ui`. Colá-los produziria criteria que
 - **4.1 `database`** — `SignatureAttempt`, com unique em `(tenantId, targetKind, targetId, sourceSha256)`,
   **mais `signingStartedAt` em `ProntuarioEntry`** — a coluna que a 4.2 usa como trava.
   Cada ID é gravado **antes** do passo seguinte começar; retentar retoma de onde parou.
+  ⛔ **O unique barra a segunda LINHA, nunca a segunda COBRANÇA** — corrigido em 29/08/2026
+  depois de o gate medir **1 linha e 2 assinaturas reais** (F2/S1). Quem serializa execuções
+  simultâneas é **`SignatureAttempt.signingStartedAt`**, a trava do ato cobrado, tomada dentro
+  de `assinarComRetomada` (migration `20260829130000`); o `transactionId` continua sendo o que
+  faz a retentativa **sequencial** só baixar. São três peças com papéis diferentes.
 - **4.2 `api_endpoint`** — as actions orquestram os 3 passos, `signingStartedAt` trava a edição
   **desde o início** da assinatura, e o `AuditLog` registra o `contentHash` efetivamente assinado.
   ⚠️ `signingStartedAt` **precisa entrar na projeção `CLINICAL_ACCESS_METADATA_ONLY`** — hoje

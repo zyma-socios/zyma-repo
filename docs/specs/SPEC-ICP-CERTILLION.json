@@ -1906,7 +1906,7 @@
           "casos_alternativos": [
             "E se a Certillion cobrar e a gravação no S3 falhar: o crédito já foi gasto. Status fica ASSINADA com transactionId, o download é retentado; NUNCA re-assinar. É caso para reconciliar, não para esconder.",
             "E se o conteúdo mudou entre a tentativa e o retry: o sourceSha256 muda, então é OUTRA tentativa — e deve ser, porque é outro documento.",
-            "E se duas requisições concorrentes pelo mesmo alvo: o unique barra a segunda; ela lê a linha existente e retoma.",
+            "E se duas requisições concorrentes pelo mesmo alvo: a segunda é recusada com `SignatureInFlightError` (raio `item_recusado`, o lote segue) e o alvo é cobrado UMA vez. ⛔ **CORRIGIDO em 29/08/2026 — a redação anterior dizia *“o unique barra a segunda; ela lê a linha existente e retoma”*, e era FALSA.** O unique barra a segunda LINHA, nunca a segunda COBRANÇA: as duas requisições fazem `upsert` na mesma chave — upsert não colide, ele ATUALIZA —, as duas leem `transactionId` nulo no mesmo instante e as duas chamam o provedor. Medido contra o Postgres com o repositório de produção: **1 linha, 2 assinaturas ICP-Brasil reais** (achado F2 do gate `testar-sistema:falhas`, S1 do `verificar-seguranca:full`). ✅ Quem passou a garantir a não-cobrança é `SignatureAttempt.signingStartedAt`, a **trava do ato cobrado**, tomada num `UPDATE` condicional atômico DENTRO de `assinarComRetomada` — e portanto herdada por todo chamador, atual ou futuro. O unique continua sendo o que dá à tentativa um endereço estável, e o `transactionId` continua sendo o que faz a retentativa SEQUENCIAL só baixar. ☠️ Classe B432/D68: requisito literal virou crença compartilhada — a mesma frase estava copiada no comentário do `@@unique` em `schema.prisma`, e os dois textos foram corrigidos juntos.",
             "E se o documento expirou no servidor deles (~48 h): o document_hash é recusado; limpar o campo e refazer só o upload.",
             "E se errorDetail contiver dado de paciente: não pode. Só status.code, name, detail e HTTP."
           ],
@@ -1936,7 +1936,7 @@
           ],
           "casos_alternativos": [
             "E se o médico estiver com o formulário aberto quando a assinatura começa: o salvamento é recusado com mensagem clara, nunca descartado em silêncio.",
-            "E se a assinatura travar e não voltar: o timeout destrava, a entry volta ao estado anterior e o AuditLog registra.",
+            "E se a assinatura travar e não voltar: o timeout destrava, a entry volta ao estado anterior e o AuditLog registra. ⚠️ **PRECISÃO acrescentada em 29/08/2026 (achado F3)**: quem destrava a entry abandonada é a EXPIRAÇÃO (o predicado de `tomarTravaDaAssinatura` aceita carimbo vencido), nunca o destrave de outro processo. O destrave é **condicional ao dono** (`WHERE signingStartedAt = meuCarimbo`) — incondicional, o processo lento apaga o carimbo de quem o SUBSTITUIU e a entry fica editável com a assinatura do outro em voo.",
             "E se duas assinaturas concorrentes do mesmo prontuário: a segunda encontra a trava e recusa.",
             "E se pdfKey já existir: signProntuario já é idempotente nisso; manter.",
             "E se vier 212/218 (sem crédito no PSC): mensagem específica ao médico E alerta ao dono — bloqueia trabalho clínico.",
