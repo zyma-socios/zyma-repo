@@ -712,6 +712,22 @@ model SignatureAttempt {
   /// retentar NUNCA re-assina: só baixa.
   transactionId String?
 
+  /// 🔴 A TRAVA DO ATO COBRADO. Carimbo escrito ANTES de chamar o passo que
+  /// gasta crédito e apagado quando ele termina — enquanto estiver preenchido e
+  /// dentro do teto, outra execução do MESMO (alvo × conteúdo) é recusada em
+  /// vez de cobrar junto.
+  ///
+  /// ⚠️ Ela existe porque o `@@unique` abaixo NÃO a substitui: ele impede uma
+  /// segunda LINHA, nunca uma segunda COBRANÇA. Duas requisições simultâneas
+  /// fazem upsert na mesma linha, leem `transactionId` nulo as duas e seguem as
+  /// duas para o provedor — medido contra o Postgres em 29/08/2026: 1 linha, 2
+  /// assinaturas ICP-Brasil reais (achado F2/S1 dos gates do sprint 4).
+  ///
+  /// ⛔ O predicado que a toma admite DOIS estados livres — nulo, ou carimbo
+  /// vencido. Sem o segundo, um processo que morresse no meio (deploy, lambda
+  /// derrubada) deixaria o artefato inassinável PARA SEMPRE.
+  signingStartedAt DateTime?
+
   /// `INICIADA` | `ASSINADA` | `BAIXADA` | `ERRO`.
   status  String @default("INICIADA")
   profile String // AD_RB | AD_RT | ...
@@ -733,9 +749,26 @@ model SignatureAttempt {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  /// A idempotência, imposta pelo BANCO e não pela nossa disciplina: duas
-  /// requisições concorrentes pelo mesmo alvo e mesmo conteúdo colidem aqui, e
-  /// a segunda lê a linha existente e retoma.
+  /// A IDENTIDADE da tentativa, imposta pelo BANCO: um (alvo × conteúdo) tem
+  /// UMA linha, e é ela que a retomada lê para saber o que já foi pago.
+  ///
+  /// ⛔ **O QUE ELE NÃO GARANTE, e esta linha já afirmou o contrário.** Ele
+  /// barra a segunda LINHA; ele NUNCA barrou a segunda COBRANÇA. Duas
+  /// requisições concorrentes fazem `upsert` na mesma chave — o upsert não
+  /// colide, ele ATUALIZA —, as duas leem `transactionId` nulo no mesmo
+  /// instante e as duas chamam o provedor. Medido contra o Postgres em
+  /// 29/08/2026, com o repositório de produção: **1 linha, 2 assinaturas
+  /// ICP-Brasil reais** (achado F2 do gate `testar-sistema:falhas` e S1 do
+  /// `verificar-seguranca:full`, sprint 4).
+  ///
+  /// ✅ Quem garante a não-cobrança são DUAS coisas, e nenhuma delas é o
+  /// unique: `signingStartedAt` (acima) serializa as execuções concorrentes, e
+  /// `transactionId` faz a retentativa SEQUENCIAL só baixar. O unique é o que
+  /// dá a elas um endereço estável para escrever.
+  ///
+  /// ☠️ Esta correção é da classe B432/D68 — requisito literal vira crença
+  /// compartilhada. O texto antigo estava copiado no `caso_alternativo` da
+  /// feature 4.1 da SPEC, e os dois foram corrigidos juntos.
   @@unique([tenantId, targetKind, targetId, sourceSha256])
   @@index([tenantId, createdAt])
   @@index([transactionId])

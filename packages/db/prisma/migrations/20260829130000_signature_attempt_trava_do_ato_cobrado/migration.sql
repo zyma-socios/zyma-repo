@@ -1,0 +1,65 @@
+-- ============================================================================
+-- SignatureAttempt.signingStartedAt — a trava do ATO COBRADO.
+-- Sprint 4 da SPEC-ICP-CERTILLION, conserto do achado F2 (= S1 do gate de
+-- segurança), medido em 29/08/2026 contra o Postgres de dev.
+-- ============================================================================
+--
+-- ----------------------------------------------------------------------------
+-- 🔴 O QUE ESTA COLUNA IMPEDE, E POR QUE O UNIQUE NÃO IMPEDIA
+--
+-- A migration 20260828120000 escreveu, no comentário do `@@unique`, que "duas
+-- requisições concorrentes pelo mesmo alvo colidem aqui, e a segunda lê a linha
+-- existente e retoma". **É falso, e foi medido.** O unique barra a segunda
+-- LINHA; ele nunca barrou a segunda COBRANÇA:
+--
+--   as duas requisições fazem `upsert` na MESMA chave — upsert não colide, ele
+--   ATUALIZA —, as duas leem `transactionId` nulo no mesmo instante, e as duas
+--   seguem para o passo que gasta crédito.
+--
+-- Sonda com barreira contra o Postgres real, com o repositório de produção:
+-- `linhas=1 · upload=1 · ASSINAR=2 · baixar=2`. Duas assinaturas ICP-Brasil
+-- reais no mesmo documento. ⛔ Na Certillion não existe sandbox: toda
+-- assinatura é real e cobrada (R2 do kit). O PDF assinado não se reescreve
+-- (invariante 6), não se apaga (invariante 4) e não tem backfill (D56).
+--
+-- ----------------------------------------------------------------------------
+-- O MECANISMO É O MESMO JÁ PROVADO NA `ProntuarioEntry`
+--
+-- `UPDATE ... SET "signingStartedAt" = agora WHERE id = ? AND ("signingStartedAt"
+-- IS NULL OR "signingStartedAt" <= limite)` é UMA operação: sob READ COMMITTED
+-- o Postgres serializa, e quem chega depois recebe `count: 0`. Ler-e-depois-
+-- escrever seriam três momentos, e cabem duas requisições inteiras entre o
+-- primeiro e o terceiro — foi assim que o índice parcial da `SignatureSession`
+-- (20260826120000) precisou existir.
+--
+-- ⚠️ O predicado admite DOIS estados livres — nulo, ou carimbo vencido. Sem o
+-- segundo, um processo que morresse no meio (deploy, lambda derrubada) deixaria
+-- o artefato inassinável PARA SEMPRE, sem nada nos logs.
+--
+-- ⛔ E o DESTRAVE é condicional ao dono (`AND "signingStartedAt" = meuCarimbo`).
+-- O destrave incondicional é o achado F3 do mesmo gate: A expira, B rouba a
+-- trava legitimamente, A termina e apaga o carimbo DE B.
+--
+-- ----------------------------------------------------------------------------
+-- RLS e GRANTs: nada muda. `SignatureAttempt` já tem `tenant_isolation` com
+-- FORCE (20260828120000) e já é gravável pelo `zyma_app` — coluna nova numa
+-- tabela existente não altera policy nem grant, e a tabela continua fora de
+-- `TABELAS_SO_LEITURA` porque o runtime da clínica é quem escreve nela.
+--
+-- ----------------------------------------------------------------------------
+-- Migration ADITIVA: um único ADD COLUMN. Nenhum DROP, nenhum ALTER destrutivo,
+-- nenhuma coluna existente tocada, nenhum backfill (NULL é o estado correto de
+-- toda linha antiga: "não há execução em voo").
+--
+-- Rollback (devolve exatamente o estado anterior):
+--
+--   ALTER TABLE "SignatureAttempt" DROP COLUMN IF EXISTS "signingStartedAt";
+--
+-- ⚠️ SQL escrito à mão a partir do modelo do Prisma, sem conectar em banco
+-- nenhum. NUNCA gerar com `--shadow-database-url`: foi assim que o banco deste
+-- projeto foi APAGADO em 06/08/2026, e o hook
+-- `.claude/hooks/bloqueia-reset-de-banco.mjs` barra a flag.
+-- ----------------------------------------------------------------------------
+
+-- AlterTable
+ALTER TABLE "SignatureAttempt" ADD COLUMN IF NOT EXISTS "signingStartedAt" TIMESTAMP(3);
