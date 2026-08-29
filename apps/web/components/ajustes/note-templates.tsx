@@ -38,11 +38,13 @@ import {
 } from "@repo/ui/dropdown-menu";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
+import { ALTERACAO_SEM_CONFIRMACAO, CONTA_SEM_CONFIRMACAO } from "@repo/contracts";
 import {
   deleteNoteTemplate,
   saveNoteTemplate,
   setDefaultNoteTemplate,
 } from "@/lib/actions/note-templates";
+import { chamarAction } from "@/lib/chamar-action";
 
 /**
  * Modelos de nota (B26). Um modelo é uma PARTIÇÃO dos 13 campos canônicos em
@@ -83,10 +85,24 @@ export function NoteTemplates({ templates }: { templates: NoteTemplateRow[] }) {
     setEditing({ name: "", sections: cloneSections(base) });
   }
 
+  /**
+   * ☠️ **B446, fatia 8 — arrow SEM `async` e SEM `await`** em
+   * `onClick={() => onSetDefault(t)}`, a forma que descarta a promessa. **UM
+   * handler, N botões**: um por modelo que ainda não é o padrão.
+   *
+   * ✅ **CONVERGE**: a action zera `isDefault` de todos e liga no id pedido, na
+   * mesma transação. A segunda chamada com o mesmo id reescreve o mesmo estado.
+   * ⛔ Recusa da repetição é `ok: true` calado — daí a frase não prometer que
+   * "a resposta vai dizer isso".
+   */
   async function onSetDefault(t: NoteTemplateRow) {
     setBusyId(t.id);
-    const res = await setDefaultNoteTemplate({ id: t.id });
+    const res = await chamarAction(() => setDefaultNoteTemplate({ id: t.id }), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "modelo-nota-padrao",
+    });
     setBusyId(null);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success(`"${t.name}" agora é o modelo padrão.`);
     router.refresh();
@@ -183,6 +199,9 @@ function EditorDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  /* O `onSaved` do pai fecha o diálogo E recarrega; o `executarGesto` da janela
+     sem resposta precisa recarregar SEM fechar (ver o docblock de `save`). */
+  const router = useRouter();
   const [name, setName] = useState(initial.name);
   const [sections, setSections] = useState<TemplateSection[]>(initial.sections);
   const [loading, setLoading] = useState(false);
@@ -212,10 +231,38 @@ function EditorDialog({
     );
   }
 
+  /**
+   * ☠️ **B446, fatia 8 — o ÚNICO call-site de ESCRITA desta tela, e a classe
+   * depende de qual dos dois modos o diálogo está.**
+   *
+   * `saveNoteTemplate` tem dois caminhos: **com `id`** faz `update` (converge —
+   * o mesmo nome e as mesmas seções deixam o mesmo estado), **sem `id`** faz
+   * `prontuarioTemplate.create` **incondicional**. Não há dedupe por nome. No
+   * modo *"Novo modelo"*, portanto, repetir cria um **segundo modelo** com o
+   * mesmo conteúdo — e a `ALTERACAO_SEM_CONFIRMACAO` é a frase que serve aos
+   * DOIS modos, porque ela nunca afirma falha e nunca manda repetir.
+   *
+   * ⛔ **Furo declarado, o mesmo da `CADASTRO_SEM_CONFIRMACAO`**: o
+   * `executarGesto` é `router.refresh()`, que re-busca a lista de modelos ATRÁS
+   * do diálogo mas **não o fecha** — a caminhada até a lista fica com quem
+   * clicou. Fechar foi considerado e **recusado**: o diálogo carrega o modelo
+   * que a pessoa acabou de montar (nome, seções, distribuição dos campos), e
+   * perder isso é defeito pior que o consertado. É a mesma troca que o
+   * `plan-change-dialog` desta fatia decidiu ao contrário — lá o que se perde
+   * são caixas de seleção, e o que se evita é uma segunda proração.
+   */
   async function save() {
     setLoading(true);
-    const res = await saveNoteTemplate({ id: initial.id, name: name.trim(), sections });
+    const res = await chamarAction(
+      () => saveNoteTemplate({ id: initial.id, name: name.trim(), sections }),
+      {
+        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        rotulo: "modelo-nota-salvar",
+        executarGesto: () => router.refresh(),
+      },
+    );
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success("Modelo salvo.");
     onSaved();
@@ -337,11 +384,25 @@ function DeleteDialog({
 }) {
   const [loading, setLoading] = useState(false);
 
+  /**
+   * ☠️ **B446, fatia 8.** O botão é `AlertDialogAction` com `disabled={loading}`
+   * de verdade — a trava não era pintura. O defeito era o outro:
+   * `setLoading(false)` depois do `await`, sem `finally`, deixava o botão
+   * desabilitado para sempre na rejeição, com o diálogo aberto e nada na tela.
+   *
+   * ✅ **CONVERGE**: `findUnique` vazio vira *"Modelo não encontrado."* **antes**
+   * do `delete`. E a action ainda protege o piso da clínica (último modelo,
+   * modelo padrão) com recusas que também são frase de gente.
+   */
   async function confirm() {
     if (!target) return;
     setLoading(true);
-    const res = await deleteNoteTemplate({ id: target.id });
+    const res = await chamarAction(() => deleteNoteTemplate({ id: target.id }), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "modelo-nota-remover",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success(`"${target.name}" foi removido.`);
     onDeleted();

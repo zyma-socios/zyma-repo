@@ -31,6 +31,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@repo/ui/select";
+import { CADASTRO_SEM_CONFIRMACAO } from "@repo/contracts";
+import { chamarAction } from "@/lib/chamar-action";
 import { createPatient } from "@/lib/actions/patients";
 import { maskCpfInput, maskPhoneInput } from "@/lib/masks";
 
@@ -64,17 +66,51 @@ export function NewPatientDialog({
     defaultValues: { name: "", birthDate: "", phone: "", cpf: "", sex: "" },
   });
 
+  /**
+   * ☠️ CADASTRAR PACIENTE — o segundo clique mais caro da fatia 5. **B446**.
+   *
+   * 🔴 **Classe de ESCRITA, sem atenuante**: `patient.create` é **incondicional**
+   * — não há dedupe por nome, por CPF nem por telefone (os três foram procurados
+   * na action). Repetir cria a **segunda ficha do mesmo paciente**, e a partir do
+   * primeiro registro vinculado ela não pode mais ser apagada
+   * (`canHardDeletePatient` reprova, invariante 4 manda arquivar): o prontuário
+   * passa a nascer em dois lugares e o conserto vira convivência.
+   *
+   * ⚠️ **Por que a frase NÃO é a `ALTERACAO_SEM_CONFIRMACAO`**: ela manda
+   * *"confira nesta tela"*, e esta tela é um diálogo que não lista paciente
+   * nenhum — seria falso no instante em que fosse escrito (B432). A
+   * `CADASTRO_SEM_CONFIRMACAO` aponta para a lista de pacientes, e o furo do
+   * gesto está declarado no docblock dela.
+   *
+   * ☠️ **A guarda `if (pending) return` conserta uma trava que era PINTURA**: o
+   * `Button` do DS neutraliza o `onClick` quando `loading`, mas este é
+   * `type="submit"` e o formulário submetia assim mesmo. Medido pela grade —
+   * seis membros nesta fatia, e neste o preço da pintura é uma ficha duplicada.
+   */
   async function onSubmit(values: FormValues) {
+    if (pending) return;
     setPending(true);
-    const res = await createPatient({
-      name: values.name,
-      birthDate: values.birthDate || null,
-      phone: values.phone || null,
-      cpf: values.cpf || null,
-      sex: values.sex || null,
-      stageId: defaultStageId,
-    });
+    const res = await chamarAction(
+      () =>
+        createPatient({
+          name: values.name,
+          birthDate: values.birthDate || null,
+          phone: values.phone || null,
+          cpf: values.cpf || null,
+          sex: values.sex || null,
+          stageId: defaultStageId,
+        }),
+      {
+        semResposta: CADASTRO_SEM_CONFIRMACAO,
+        rotulo: "paciente-cadastrar",
+        executarGesto: () => router.refresh(),
+      },
+    );
     setPending(false);
+    /* `null` quer dizer *quem clicou já foi avisado pelo helper*. O formulário
+       fica ABERTO e preenchido: o desfecho é incerto e perder o que foi digitado
+       seria defeito pior que o consertado. */
+    if (!res) return;
     if (!res.ok) {
       // Erros de campo mais prováveis vêm do CPF/telefone.
       if (res.error.toLowerCase().includes("cpf")) {

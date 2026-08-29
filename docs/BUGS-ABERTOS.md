@@ -1,14 +1,17 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-371 linhas no total · **40 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 329 fechadas.
+376 linhas no total · **45 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 329 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
 
-## 🟡 (9)
+## 🟡 (12)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B450 | 2026-08-28 | 🐛 | `apps/web/components/scribe/review-client.tsx:117` (o `useState` que semeia `values`) · consumidores: `anamnese-dialog.tsx` e todo `router.refresh()` desta tela | B446 fatia 4b — achado colateral, ao medir se a frase de escrita *"confira nesta tela"* era EXECUTÁVEL nos quatro call-sites | **aberto** — dono: `product-manager` decide o conflito (re-semear × preservar digitação); `frontend-developer` executa |
+| B447 | 2026-08-28 | 🔒 | `packages/core/src/observability/scrub.ts` · rota `/p/{token}` | SPEC-ICP-CERTILLION sprint 3 — irmão declarado da **B430/D70**, sem ID próprio até agora | **aberto** — dono: `security-auditor` (achado) + `backend-developer` (conserto) |
+| B446 | 2026-08-28 | 🐛 | `apps/web/components/**` — 63 call-sites, varredura completa no commit `d147439` | SPEC-ICP-CERTILLION sprint 3 — varredura da família feita ao fechar o R6; resíduo nº 2 do `evaluator` (4ª avaliação) | **aberto** — dono: `product-manager` para abrir o sprint; `frontend-developer` para executar |
 | B445 | 2026-08-27 | 🐛 | `apps/web/lib/actions/documents.ts` (`oPdfSobeAntesDaLinhaEFica`) · bucket S3 `documents/<tenant>/<paciente>/` | SPEC-ICP-CERTILLION sprint 3 — resíduo da **D74 INVERTIDA** pelo dono em 27/08, com o fato novo dos achados **R5** (`testar-sistema:falhas`, 5ª rodada) e **W1** (`verificar-seguranca:full`, 5ª rodada) | **aberto** — ⚠️ resíduo ACEITO por decisão registrada, não pendência esquecida; enquanto não houver varredura, o volume cresce a cada emissão que falha depois do upload |
 | B426 | 2026-08-26 | 🐛 | perfil · PDF · rota pública de verificação | SPEC-ICP-CERTILLION sprint 3 (achado do gate `conserta-design-ruim`, 2ª rodada) | **aberto** — decisão do dono sobre a convenção |
 | B425 | 2026-08-25 | 🐛 | CI/gate · os testes de banco de `packages/db` **não rodam no CI** — e o sprint 2 da `SPEC-ICP-CERTILLION` acabou de pôr a trava do seu pior bug lá dentro | achado no reteste do gate `testar-sistema:features` do sprint 2 (achado C2), ao conferir onde a trava do 🔴 B1 vivia | **aberto** — ⚠️ o gate aceitou não bloquear o sprint POR CAUSA deste registro: sem o ID, o buraco desaparecia junto com a sessão |
@@ -19,10 +22,12 @@ Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_
 | B407 | 2026-08-22 | 🧪 | testes · a suíte do `apps/web` com `RUN_DB_TESTS=1` reprova um caso **diferente a cada rodada** | Nenhuma SPEC — é do harness | **ABERTO** — achado pelo gate `testar-sistema:features` de 22/08/2026 |
 | B403 | 2026-08-22 | 🐛 | assistente · franquia debitada e **nada entregue**, sem estorno | SPEC-ASSISTENTE-IA sprint 4 (4.2) | **NÃO SERÁ CORRIGIDO — decisão do dono em 22/08/2026 (D135).** A chamada ao provedor **foi paga pela Zyma** de qualquer jeito: o gasto acontece na chamada, não na entrega, e estornar transferiria para a Zyma o custo de uma instabilidade que ela já pagou. ⛔ **E ainda assim a ordem NÃO se inverte** — debitar depois da entrega abriria a porta a consumir o provedor de graça derrubando a conexão, e aí o prejuízo é ilimitado em vez de uma mensagem. ⚠️ Fica registrado como decisão, não como esquecimento: **se o volume de falha do provedor subir, a conta muda e isto merece ser reaberto.** Achado pelo gate `testar-sistema:falhas` de 22/08/2026, detalhe em `docs/gates/assistente-ia-4-testar-sistema-falhas.md` |
 
-## 🔵 (31)
+## 🔵 (33)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B449 | 2026-08-28 | 🧪 | `apps/web/test/verificacao-rota-publica.test.tsx:126` (o dublê de `notFound`) · asserções `:277` e `:286` | SPEC-ICP-CERTILLION sprint 3 (AC-3.3.4) — achado colateral da **B446 fatia 0**, ao LER os digests do `next` instalado para escrever `lib/chamar-action.ts` | **aberto** — dono: `frontend-developer` (ou quem tocar em `verificacao-rota-publica.test.tsx` primeiro) |
+| B448 | 2026-08-28 | 🧪 | processo de fechamento de sprint (`fechar-sprint`) | SPEC-ICP-CERTILLION — metade de PROCESSO da **B423**, que ficou sem ID próprio | **aberto** — dono: dono do pacote `dev-pack` (é processo, não código do produto) |
 | B431 | 2026-08-26 | 🔒 | `/verificar/[protocolo]` | SPEC-ICP-CERTILLION sprint 3 (achado S2 do gate `verificar-seguranca:full`) | **aberto** |
 | B429 | 2026-08-26 | 🐛 | `(public)/error.tsx` | SPEC-ICP-CERTILLION sprint 3 (achado A3 do gate `acessibilidade`, reproduzido nas 2 rodadas) | **aberto** — dono: `frontend-developer` |
 | B428 | 2026-08-26 | 🐛 | `packages/ui/src/alert.tsx` · rota pública de verificação | SPEC-ICP-CERTILLION sprint 3 (achado R1 do gate `conserta-design-ruim`, 2ª rodada) | **aberto** |
@@ -63,16 +68,6 @@ Código pronto ou diagnóstico fechado, esperando alguém de fora (aprovação, 
 |----|------|------|--------|---------|--------|
 | B80 | 2026-08-10 | ⏸️ | admin/Stripe · credencial | SPEC-ADMIN-OPERACAO sprint 8 (8.3) · D8 · D61 | bloqueado (dono — `Subscriptions: write` na restricted key de produção, depois do CNPJ) |
 | B25 | 2026-07-29 | ⏸️ | notificações | pedido de feature → decisão do dono | bloqueado (dono — aprovar templates na Meta + setar envs; runbook em `docs/RUNBOOK-lembretes-whatsapp.md`) |
-
-## ⚠️ Linhas com colunas DESALINHADAS (B400)
-
-Um `|` literal dentro de uma célula sem o escape `\\|` parte a linha em células a mais. Quando o pipe solto cai DENTRO do Status, a última célula vira um PEDAÇO do status e a classificação abaixo é sorte — foi assim que duas linhas FECHADAS apareceram como abertas.
-
-⚠️ O conserto é na FONTE (`docs/BUGS.md`), escrevendo `\\|`. Este aviso não conserta nada — ele só impede que o erro seja silencioso:
-
-- **B403** — 11 células (esperado 9) · lido como **aberto**
-- **B417** — 11 células (esperado 9) · lido como **fechado**
-
 
 ## ⚠️ Status fora do vocabulário
 

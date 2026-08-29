@@ -20,7 +20,9 @@ import {
   DialogTitle,
 } from "@repo/ui/dialog";
 import { Label } from "@repo/ui/label";
+import { ALTERACAO_SEM_CONFIRMACAO, CONTA_SEM_CONFIRMACAO } from "@repo/contracts";
 import { confirmPlanChange, planChangePreview } from "@/lib/actions/plan-change";
+import { chamarAction } from "@/lib/chamar-action";
 import type { PlanChangePreview } from "@/lib/plan-change";
 
 /**
@@ -58,6 +60,32 @@ export function PlanChangeDialog({
   const [desativar, setDesativar] = useState<Set<string>>(SEM_DESATIVACAO);
   const [aceitaPendencia, setAceitaPendencia] = useState(false);
   const [pending, startTransition] = useTransition();
+  /**
+   * A PRÉVIA NÃO VOLTOU — e sem este estado a tela MENTE.
+   *
+   * ☠️ **B446, fatia 8.** Sem `preview`, o corpo do diálogo diz *"Calculando o
+   * impacto..."*, e ele dizia isso **para sempre** nos dois desfechos ruins: na
+   * recusa (que só levantava um toast) e na rejeição (que não levantava nada). O
+   * `Button` de confirmar nasce `disabled={!preview}`, então ninguém cobrava
+   * duas vezes por causa disto — o preço era outro, e continua caro: quem abriu
+   * o diálogo fica olhando uma promessa de cálculo que não está mais acontecendo.
+   *
+   * ⚠️ **A recusa cai no MESMO estado que a janela sem resposta**, de propósito e
+   * com precedente medido: é a escolha do `imported-record-viewer` da fatia 5
+   * (*"`null` cai no MESMO estado de erro que a recusa"*). O toast avisa na hora;
+   * quem FICA na tela é este bloco, e é ele que oferece o gesto de repetir.
+   */
+  const [falhouAPrevia, setFalhouAPrevia] = useState(false);
+  /**
+   * O contador que faz o efeito rodar de novo — é o que torna *"tente de novo"*
+   * EXECUTÁVEL nesta tela.
+   *
+   * ⛔ Sem ele a frase de leitura seria conselho vazio (a armadilha que a
+   * `CONEXAO_SEM_RESPOSTA` já descreve): o gesto desta chamada é a MONTAGEM, e
+   * sem gatilho a única saída seria fechar e reabrir o diálogo — que a frase não
+   * tem como ensinar sem virar um manual.
+   */
+  const [tentativaDaPrevia, setTentativaDaPrevia] = useState(0);
 
   /*
    * Carrega o preview quando o plano de destino muda.
@@ -92,6 +120,7 @@ export function PlanChangeDialog({
     setPreview(null);
     setDesativar(SEM_DESATIVACAO);
     setAceitaPendencia(false);
+    setFalhouAPrevia(false);
 
     // O diálogo existe fechado, com `target: null`. Sem destino não há o que pedir.
     if (!target) return;
@@ -105,17 +134,36 @@ export function PlanChangeDialog({
      */
     let cancelado = false;
 
-    void (async () => {
-      const res = await planChangePreview(target);
+    /*
+     * ☠️ **B446, fatia 8 — o gesto aqui é a MONTAGEM, não um clique.**
+     *
+     * O `void (async () => …)()` descartava a promessa: rejeição num efeito de
+     * componente de cliente não prende botão nenhum, ela **derruba a raiz** — a
+     * mesma mecânica do `getImportedRecordUrl` da fatia 5 e do `generateQr` da
+     * 4c. O diálogo inteiro (e a página de cobrança que o hospeda) sumiria.
+     *
+     * ✅ Classe de LEITURA, e o dado é a action inteira: `planChangePreview` faz
+     * `getSubscription` + `previewPlanChange` e **não escreve linha nenhuma**.
+     * Pedir a prévia duas vezes não mexe no plano nem gera cobrança, que é
+     * exatamente o que a `CONTA_SEM_CONFIRMACAO` promete.
+     */
+    void chamarAction(() => planChangePreview(target), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "plano-previa",
+    }).then((res) => {
       if (cancelado) return;
-      if (!res.ok) return void toast.error(res.error);
+      if (!res) return void setFalhouAPrevia(true);
+      if (!res.ok) {
+        toast.error(res.error);
+        return void setFalhouAPrevia(true);
+      }
       setPreview(res.data ?? null);
-    })();
+    });
 
     return () => {
       cancelado = true;
     };
-  }, [target]);
+  }, [target, tentativaDaPrevia]);
 
   function toggle(userId: string) {
     setDesativar((prev) => {
@@ -126,15 +174,66 @@ export function PlanChangeDialog({
     });
   }
 
+  /**
+   * ☠️ **O CLIQUE MAIS CARO DA FAMÍLIA INTEIRA — B446, fatia 8.**
+   *
+   * Antes deste conserto, a rejeição dentro do `startTransition(async …)`
+   * deixava: **nenhum toast**, o **diálogo ABERTO** e o botão voltando do
+   * `isPending` com o mesmo destino selecionado. O gesto seguinte natural é
+   * clicar em *"Mudar agora"* de novo — e essa é a segunda passagem pela
+   * cobrança.
+   *
+   * 🔴 **Classe de ESCRITA, e sem atenuante — medido na action E no adapter**,
+   * porque a regra manda ler os dois e nunca presumir idempotência:
+   *   • `planChangeIntent.create` é **incondicional**: a segunda tentativa nasce
+   *     como uma segunda linha de intenção.
+   *   • caminho `immediate` (upgrade) → `stripe.subscriptions.update` com todos
+   *     os itens atuais `deleted: true` mais os novos, e
+   *     `proration_behavior: "create_prorations"`. **Não há chave de
+   *     idempotência** em lugar nenhum do `stripe-payment.ts` — a segunda
+   *     chamada é um segundo ciclo de proração sobre uma assinatura viva.
+   *   • caminho `end_of_cycle` (downgrade) → `subscriptionSchedules.create({
+   *     from_subscription })`, que o Stripe recusa quando já existe agendamento;
+   *     a intenção morre em `FALHOU` e a tela lê *"Nada foi alterado na
+   *     clínica."* — frase que, na REPETIÇÃO, é falsa.
+   * ⛔ Por isso a frase não afirma falha e **não manda repetir**.
+   *
+   * 🔴 **O gesto FECHA o diálogo, e essa é a decisão desta superfície.** A
+   * `ALTERACAO_SEM_CONFIRMACAO` manda *"confira nesta tela"*, e com o diálogo
+   * por cima isso seria o conselho vazio que a `CONEXAO_SEM_RESPOSTA` descreve:
+   * atrás dele está `/ajustes/cobranca`, que mostra o plano corrente e o alerta
+   * de troca agendada — as duas evidências que respondem à pergunta. Fechar
+   * torna a frase literalmente executável **e** tira da frente o botão que
+   * cobraria de novo.
+   *
+   * ⚠️ **Custa a seleção de "quem permanece", e a troca foi pesada, não
+   * ignorada.** A `CADASTRO_SEM_CONFIRMACAO` recusou fechar o diálogo dela
+   * porque levaria junto o formulário digitado — aqui o que se perde são
+   * caixas de seleção sobre uma lista que o servidor devolve de novo em
+   * segundos, e refazê-las custa incomparavelmente menos que uma segunda
+   * proração. Se a troca não aconteceu, reabrir é um clique.
+   */
   function confirmar() {
     if (!target || !preview) return;
     startTransition(async () => {
-      const res = await confirmPlanChange({
-        toPlan: target,
-        interval,
-        deactivateUserIds: [...desativar],
-        acceptPendingWork: aceitaPendencia,
-      });
+      const res = await chamarAction(
+        () =>
+          confirmPlanChange({
+            toPlan: target,
+            interval,
+            deactivateUserIds: [...desativar],
+            acceptPendingWork: aceitaPendencia,
+          }),
+        {
+          semResposta: ALTERACAO_SEM_CONFIRMACAO,
+          rotulo: "plano-confirmar-troca",
+          executarGesto: () => {
+            onOpenChange(false);
+            router.refresh();
+          },
+        },
+      );
+      if (!res) return;
       if (!res.ok) return void toast.error(res.error);
       /*
        * B69: "Plano alterado." era pretérito para algo ainda em curso — a
@@ -180,7 +279,25 @@ export function PlanChangeDialog({
         </DialogHeader>
 
         {!preview ? (
-          <p className="py-6 text-center text-sm text-muted">Calculando o impacto...</p>
+          /* O estado de erro ANUNCIADO (WCAG 4.1.3): a troca de "calculando"
+             para "não deu" é assíncrona e sem ela nenhum leitor de tela a lê. */
+          falhouAPrevia ? (
+            <div role="status" className="flex flex-col items-center gap-3 py-6">
+              <p className="text-center text-sm text-text-2">
+                Não foi possível calcular o impacto desta troca agora.
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setTentativaDaPrevia((t) => t + 1)}
+              >
+                Tentar de novo
+              </Button>
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-muted">Calculando o impacto...</p>
+          )
         ) : (
           <div className="flex flex-col gap-4">
             <dl className="flex flex-col gap-2 rounded-md border border-border bg-surface-2 p-4 text-sm">

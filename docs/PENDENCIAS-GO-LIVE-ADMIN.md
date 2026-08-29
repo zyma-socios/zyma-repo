@@ -3,6 +3,13 @@
 > Escrito em 16/08/2026, ao fim dos sprints 12 a 15 e dos quatro lotes de
 > correção. Cobre o que o **painel** precisa antes do primeiro cliente pagante.
 >
+> ⚠️ **Conciliado em 28/08/2026** (só as divergências, não reescrito): a metade
+> **(b) do B278** entrou na seção 3 — o `BUGS.md` já a declarava pendência de
+> go-live e esta lista não a tinha —, a linha do **B97** ganhou a parte que já
+> fechou, e a contagem de bugs virou **ponteiro** para `docs/BUGS-ABERTOS.md`.
+> ⛔ **O resto não foi revisto contra o código**: os itens das seções 1, 2 e 4
+> continuam datados de 16/08 e podem ter envelhecido.
+>
 > ⚠️ **Não substitui o `CHECKLIST-LANCAMENTO.md`**, que é o mapa do produto
 > inteiro (jurídico, e-mail, infra, Stripe ao vivo). Este aqui é o recorte do
 > backoffice, e onde os dois se tocam há ponteiro em vez de cópia — duas listas
@@ -133,7 +140,8 @@ suspender clínica.
 | ~~**B54**~~ | ~~Fuso do editor de avisos~~ | ✅ **corrigido (17/08)** — sprint 2 da `SPEC-PRE-PENTEST`. Editor e tabela passaram a usar a mesma régua (São Paulo), com trava que renderiza as DUAS telas sob `TZ=UTC` e compara. Reverter o B54 hoje reprova com `expected '06:00' to be '03:00'` |
 | ~~**B64 · B65**~~ | ~~Foco do diálogo de fechar chamado · corrida do `lastMessageAt`~~ | ✅ **fechados em 17/08/2026** — sprint 1 da `SPEC-PRE-PENTEST`. Fechar virou botão com `AlertDialogTrigger` próprio; a comparação do carimbo passou para o `where` do `updateMany` nos três pontos do `apps/web`, e `nextLastMessageAt` foi apagada. ⚠️ Uma ressalva sobrevive ao fechamento: a medição de FOCO em navegador não foi refeita (o painel exige 2FA) e o jsdom não reproduz o defeito antigo — ver `docs/gates/1-acessibilidade.md` §3.1 |
 | **B63** | `Select` aberto quebra `aria-hidden-focus` | É do Radix (2.3.3, com 2.3.7 publicado). ⚠️ **Não foi consertado de propósito**: bumpar a dependência sem poder rodar axe contra o painel autenticado é trocar um defeito medido por uma esperança |
-| **B97** | CSP ausente no painel | O `apps/web` tem `Report-Only` + coletor; o painel não tem nem isso. O caminho é portar o par, coletar uma semana, só então decidir enforcing |
+| **B97** | CSP ausente no painel | O `apps/web` tem `Report-Only` + coletor; o painel não tem nem isso. O caminho é portar o par, coletar uma semana, só então decidir enforcing. ⚠️ **Parte já fechada**: o comentário do `next.config.ts` parou de prometer um prazo vencido — a CSP em si continua ausente, e a data dela mora AQUI. Estado exato no `BUGS.md` |
+| **B278 (b)** | Campo de mês sem fallback fora do Chrome | O `<input type="month">` do diálogo de custos não existe em **Safari iOS nem Firefox**: degrada para texto livre, e a ajuda pressupõe um seletor que ali não há. O `SalvarCustoSchema` protege o DADO — o que falha é a tela. ⚠️ Entrou aqui em 28/08 porque o `BUGS.md` já declarava a metade (b) como "pendência de go-live" e **esta lista não a tinha** — a metade (a) está corrigida. É a CAUSA de fundo do B302 e do B311, os dois já fechados por cima dela |
 
 ---
 
@@ -166,10 +174,18 @@ Achados do `evaluator` no sprint 15, e o motivo de estarem aqui e não só no
 
 ---
 
-## Estado dos bugs em 16/08/2026
+## Estado dos bugs — a contagem NÃO mora aqui
 
-**277 registrados · 19 abertos de verdade · 4 parcialmente fechados**
-(B83, B271, B278, B330, B350 e B351 têm parte fechada e parte aberta).
+⛔ **Este documento não republica número de bug.** A contagem viva é gerada de
+`docs/BUGS.md` e mora em **`docs/BUGS-ABERTOS.md`**; regenere com
+`python .claude/bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md`.
+
+Por que virou ponteiro (28/08/2026): a contagem congelada aqui dizia *"277
+registrados · 19 abertos"*, de 16/08 — e o log já estava em **374 linhas · 43
+abertas · 2 bloqueadas · 329 fechadas**. Duas listas com o mesmo número divergem
+na primeira vez que alguém atualiza só uma, e esta divergiu por 12 dias. O que
+esta lista guarda é **quais itens bloqueiam o go-live do painel**, não quantos
+existem.
 
 ⚠️ A contagem publicada já esteve **errada por 41 entradas** — trinta e dois
 achados estavam consertados no código e ainda constavam abertos, porque conciliar

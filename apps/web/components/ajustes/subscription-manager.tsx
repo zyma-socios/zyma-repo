@@ -6,7 +6,13 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { CalendarClock, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import { PLANS, PLAN_IDS, type BillingInterval, type PlanId } from "@repo/contracts";
+import {
+  CONTA_SEM_CONFIRMACAO,
+  PLANS,
+  PLAN_IDS,
+  type BillingInterval,
+  type PlanId,
+} from "@repo/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import {
@@ -14,6 +20,7 @@ import {
   reactivateSeat,
   resumeSubscription,
 } from "@/lib/actions/plan-change";
+import { chamarAction } from "@/lib/chamar-action";
 import { PlanChangeDialog } from "./plan-change-dialog";
 import { CancelDialog } from "./cancel-dialog";
 
@@ -64,27 +71,91 @@ export function SubscriptionManager({
   const periodEnd = currentPeriodEndISO ? new Date(currentPeriodEndISO) : null;
   const outros = PLAN_IDS.filter((p) => p !== currentPlan);
 
+  /*
+   * ☠️ **B446, fatia 8 — os TRÊS call-sites desta tela mexem em dinheiro.**
+   *
+   * Os três viviam dentro de `startTransition(async …)` com a promessa
+   * descartada: na rejeição, zero toast, zero refresh, e o `pending` do
+   * `useTransition` voltando ao repouso como se nada tivesse sido pedido. E
+   * `pending` é COMPARTILHADO pelos três — um único `useTransition` para a tela
+   * inteira —, então a janela sem resposta de um destravava os outros dois.
+   *
+   * ✅ Os três são da classe de LEITURA, e cada um foi lido na action e no
+   * adapter. O detalhe de cada um está no `chamarAction` correspondente.
+   */
+
+  /**
+   * Desfazer o downgrade agendado.
+   *
+   * ✅ CONVERGE por GUARDA EXPLÍCITA, e ela roda **antes** do Stripe:
+   * `planChangeIntent.findFirst({ status: "PENDENTE" })` — se a primeira
+   * chamada já cancelou a intenção, a segunda não acha nada e recusa com
+   * *"Não há troca agendada."*, sem tocar em `subscriptionSchedules.release`.
+   * ⚠️ E o adapter também converge por conta própria: `release` só é chamado
+   * quando a assinatura tem `schedule`, e o próprio código comenta *"nada
+   * agendado: idempotente"*.
+   */
   function desfazerTroca() {
     startTransition(async () => {
-      const res = await cancelScheduledPlanChange();
+      const res = await chamarAction(() => cancelScheduledPlanChange(), {
+        semResposta: CONTA_SEM_CONFIRMACAO,
+        rotulo: "plano-desfazer-troca-agendada",
+      });
+      if (!res) return;
       if (!res.ok) return void toast.error(res.error);
       toast.success("Troca desfeita. O plano atual continua.");
       router.refresh();
     });
   }
 
+  /**
+   * Retomar a assinatura cancelada.
+   *
+   * ✅ CONVERGE, e este é o que mais assusta desta tela: "retomar a cobrança"
+   * soa como disparar uma fatura. Não é — `resumeSubscription` no adapter é
+   * `stripe.subscriptions.update({ cancel_at_period_end: false })`, o espelho
+   * exato do cancelamento. Limpa uma flag; **não emite fatura, não antecipa
+   * ciclo, não cobra proporcional**. A segunda chamada escreve o mesmo `false`.
+   * ⚠️ Não há guarda no servidor: quem converge aqui é o Stripe, não a action.
+   */
   function retomar() {
     startTransition(async () => {
-      const res = await resumeSubscription();
+      const res = await chamarAction(() => resumeSubscription(), {
+        semResposta: CONTA_SEM_CONFIRMACAO,
+        rotulo: "assinatura-retomar",
+      });
+      if (!res) return;
       if (!res.ok) return void toast.error(res.error);
       toast.success("Assinatura retomada.");
       router.refresh();
     });
   }
 
+  /**
+   * Devolver o assento a quem perdeu num downgrade.
+   *
+   * ☠️ **Assento CUSTA**, e por isso a guarda foi procurada antes de decidir a
+   * classe: `if (member.seatState === "ACTIVE") return { ok: true }` está
+   * **antes** do `member.update` e, o que importa, antes do `syncSeatQuantity`
+   * que mexe na `quantity` do Stripe. Repetir sobre alguém já reativado não
+   * cria segundo assento e **não toca na cobrança**.
+   *
+   * ⛔ **A recusa da repetição é `ok: true` CALADO** — nada aparece na tela. É
+   * por isso que a frase daqui não pode prometer *"a resposta vai dizer isso"*,
+   * como a `CANCELAMENTO_SEM_CONFIRMACAO` e a `EXCLUSAO_SEM_CONFIRMACAO`
+   * prometem: aqui a segunda tentativa simplesmente dá certo de novo, em
+   * silêncio.
+   *
+   * ⚠️ **UM handler, N botões**: um por assento inativo. A decisão de trava vale
+   * por gesto, e todos os botões da tela compartilham o mesmo `pending`.
+   */
   function reativar(userId: string) {
     startTransition(async () => {
-      const res = await reactivateSeat({ userId });
+      const res = await chamarAction(() => reactivateSeat({ userId }), {
+        semResposta: CONTA_SEM_CONFIRMACAO,
+        rotulo: "assento-reativar",
+      });
+      if (!res) return;
       if (!res.ok) return void toast.error(res.error);
       toast.success("Acesso devolvido.");
       router.refresh();

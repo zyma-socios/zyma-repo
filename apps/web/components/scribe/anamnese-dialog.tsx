@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ClipboardList } from "lucide-react";
 import { toast } from "sonner";
-import type { AnamneseQuestion } from "@repo/contracts";
+import { ALTERACAO_SEM_CONFIRMACAO, type AnamneseQuestion } from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import {
   Dialog,
@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { Textarea } from "@repo/ui/textarea";
+import { chamarAction } from "@/lib/chamar-action";
 import { applyAnamnese } from "@/lib/actions/prontuario";
 
 export interface AnamneseTemplateOption {
@@ -67,11 +68,51 @@ export function AnamneseDialog({
     setAnswers((prev) => ({ ...prev, [id]: value }));
   }
 
+  /**
+   * ☠️ REAPLICAR A ANAMNESE **DUPLICA TEXTO CLÍNICO**. **B446**, fatia 4b.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE MUDOU: a chamada passa pelo `chamarAction`, que **nunca rejeita**. Sem
+   * ele o médico preenchia o roteiro inteiro, clicava em Aplicar e não lia nada.
+   *
+   * 🔴 **CLASSE DE ESCRITA, e o dado está em `packages/core`.** O
+   * `mergeIntoStructured` deduplica LISTA — o comentário dele diz *"reaplicar a
+   * anamnese não dobra a lista"* — mas CONCATENA texto:
+   * `out[key] = before ? \`${before}\n${value}\` : value`. A segunda aplicação
+   * escreve a mesma resposta de novo dentro do campo clínico. Por isso a frase
+   * não afirma falha e não manda repetir.
+   *
+   * ⛔ **FURO DECLARADO, e ele é da frase, não do helper** — igual ao do
+   * `ENCONTRO_SEM_CONFIRMACAO`. A metade *"confira nesta tela"* está
+   * enfraquecida aqui: medido em 28/08/2026 (jsdom, `react@19.2.7`), o
+   * `ReviewClient` semeia os campos com `useState(() => …)`, que roda uma vez —
+   * com `initialStructured` novo chegando por prop, o campo leu `'dor de cabeça'`
+   * **antes e depois**. O `router.refresh()` **não revela** a anamnese aplicada.
+   *
+   * O gesto fica assim mesmo, porque é o mais forte que não custa nada (ele
+   * re-sincroniza o servidor desta tela e preserva o estado de cliente), e
+   * porque a alternativa — trocar por uma frase de leitura — mandaria repetir, e
+   * repetir aqui duplica o registro. ⚠️ **A causa de fundo é maior que a B446: o
+   * caminho FELIZ tem o mesmo furo** — aplica, avisa *"N respostas no
+   * prontuário"*, dá refresh, e o médico não vê nada mudar até recarregar a
+   * página. Está REPORTADO, não consertado aqui: mexer em como o `ReviewClient`
+   * semeia estado é outra mudança, e ela precisa de trava própria.
+   */
   async function submit() {
     if (!template || answered === 0) return;
     setPending(true);
-    const res = await applyAnamnese({ sessionId, templateId: template.id, answers });
+    const res = await chamarAction(
+      () => applyAnamnese({ sessionId, templateId: template.id, answers }),
+      {
+        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        rotulo: "aplicar-anamnese",
+        executarGesto: () => router.refresh(),
+      },
+    );
     setPending(false);
+    /* `null` quer dizer *o médico já foi avisado pelo helper*. O diálogo fica
+       ABERTO: as respostas digitadas são trabalho, e o desfecho é incerto. */
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;

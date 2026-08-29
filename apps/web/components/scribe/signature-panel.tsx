@@ -7,7 +7,10 @@ import { ptBR } from "date-fns/locale";
 import { BadgeCheck, FileSignature, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  ALTERACAO_SEM_CONFIRMACAO,
+  ASSINATURA_SEM_CONFIRMACAO,
   AVISO_PROPRIEDADE_DO_CERTIFICADO,
+  CONEXAO_SEM_RESPOSTA,
   DOCUMENT_KIND_LABEL,
   NOTA_PRESERVACAO_LONGO_PRAZO,
   SIGNATURE_SESSION_OPTIONS,
@@ -41,6 +44,7 @@ import {
   signProntuario,
   startSignatureAuth,
 } from "@/lib/actions/signature";
+import { chamarAction } from "@/lib/chamar-action";
 import { AvisoModoTeste } from "@/components/assinatura/aviso-modo-teste";
 // CRM agora mora no perfil (Épico 20); aqui é só um atalho para quem ainda
 // não preencheu e está tentando conectar o certificado.
@@ -104,24 +108,95 @@ export function SignaturePanel({
    */
   const expiraHoje = expiresAtISO ? isSameDay(new Date(expiresAtISO), new Date()) : false;
 
+  /**
+   * ☠️ O HANDLER QUE NAVEGA — E ISSO É UMA **SUBCLASSE**, NÃO UMA EXCEÇÃO.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE MUDOU AQUI (B446, fatia 1)
+   *
+   * As duas chamadas passam pelo `chamarAction`, que **nunca rejeita**: server
+   * action falha também ANTES de chegar ao servidor (rede caiu, deploy trocou no
+   * meio, resposta não desserializa), e aí não existe `{ ok: false }` que chegue
+   * — existe uma promessa rejeitada, um botão preso e o médico sem nada na tela.
+   * Medido no código anterior, com o clique dado: **toasts: 0 ·
+   * `aria-busy="true"` para sempre**.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * 🔴 A TRAVA TEM PROPRIEDADES OPOSTAS NOS DOIS LADOS
+   *
+   * • **Sucesso** → a trava **PERMANECE** ligada. A página está indo embora
+   *   (`window.location.href`, navegação DURA), e destravar devolveria um botão
+   *   clicável durante o load: o segundo clique começaria uma SEGUNDA
+   *   autorização no PSC, que tem rate limit **por CPF** (R7) — o CPF do médico,
+   *   não o nosso, e num limite que o nosso suporte não zera.
+   *   ⛔ Por isso **não existe `finally` aqui**, e acrescentar um seria o
+   *   conserto que reintroduz o defeito pelo outro lado.
+   * • **Falha ou rejeição** → a trava **CAI**, senão não há segunda tentativa
+   *   numa tela que não foi a lugar nenhum.
+   *
+   * Sai de graça porque `chamarAction` sempre resolve: `setBusy(null)` mora
+   * apenas nos ramos de saída, e o caminho feliz simplesmente não passa por ele.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ⚠️ A SUBCLASSE, NOMEADA PARA A PRÓXIMA FATIA NÃO A TRATAR COMO CASO ÚNICO
+   *
+   * É a lição B433/B434/B435 (três defeitos que eram *um* mecanismo lido como
+   * três acidentes). **"Handler cujo caminho feliz NAVEGA"** tem hoje **cinco**
+   * membros em `apps/web`, conferidos por `grep` em 28/08/2026 — este e mais
+   * quatro, que a fatia de migração encontra JÁ NOMEADOS:
+   *
+   *   • `app/(onboarding)/onboarding/page.tsx:143` — `window.location.href`
+   *     (navegação dura, mesmo formato deste)
+   *   • `components/scribe/cancel-encounter-dialog.tsx:79` — `router.push`
+   *   • `components/scribe/consent-gate.tsx:53` — `router.push`
+   *   • `components/scribe/new-encounter.tsx:86` — `router.push`
+   *
+   * ⚠️ **E eles NÃO são idênticos a este**: os três de `router.push` destravam
+   * ANTES de navegar (`setPending(false)` na linha de cima), porque com o
+   * roteador do Next o componente pode continuar montado. Quem migrar decide
+   * **por membro**, com a pergunta *o componente sobrevive à navegação?* —
+   * uniformizar os cinco por simetria quebra um dos dois lados.
+   */
   async function connect() {
     setBusy("connect");
     if (!hasCrm) {
-      const crmRes = await updateMyCrm({ crm });
-      if (!crmRes.ok) {
+      const crmRes = await chamarAction(() => updateMyCrm({ crm }), {
+        /* Escrita genérica: o CRM é do perfil, e o `router.refresh()` do gesto
+           é o que torna "confira nesta tela" executável — o painel relê
+           `hasCrm` do servidor. */
+        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        rotulo: "conectar-certificado-crm",
+        executarGesto: () => router.refresh(),
+      });
+      if (!crmRes || !crmRes.ok) {
         setBusy(null);
-        toast.error(crmRes.error);
+        /* `null` quer dizer *o médico já foi avisado pelo helper* — um segundo
+           toast aqui seria a mesma janela contada duas vezes. */
+        if (crmRes) toast.error(crmRes.error);
         return;
       }
     }
-    const res = await startSignatureAuth({
-      pscName: psc,
-      lifetimeSec: duracao,
-      from: `/encontros/${sessionId}/revisao`,
-    });
-    if (!res.ok || !res.data) {
+    const res = await chamarAction(
+      () =>
+        startSignatureAuth({
+          pscName: psc,
+          lifetimeSec: duracao,
+          from: `/encontros/${sessionId}/revisao`,
+        }),
+      {
+        /* CONEXÃO, não alteração: a frase de escrita mandaria conferir nesta
+           tela, e a conexão com o PSC não existe até o callback dele voltar —
+           não há o que conferir. Conectar é idempotente do nosso lado, então a
+           frase pode afirmar e mandar tentar de novo. Sem gesto: não há lista
+           para recarregar, e o `router.refresh()` daqui só custaria um
+           re-render. */
+        semResposta: CONEXAO_SEM_RESPOSTA,
+        rotulo: "conectar-certificado-psc",
+      },
+    );
+    if (!res || !res.ok || !res.data) {
       setBusy(null);
-      toast.error(res.ok ? "Falha ao iniciar a conexão." : res.error);
+      if (res) toast.error(res.ok ? "Falha ao iniciar a conexão." : res.error);
       return;
     }
     // Redirect ao PSC (mock volta instantaneamente pelo callback).
@@ -168,11 +243,45 @@ export function SignaturePanel({
     if (res.code === "sessao_morta") router.refresh();
   }
 
+  /**
+   * ☠️ ASSINAR É O CLIQUE MAIS CARO DO APP PARA FICAR MUDO — B446, fatia 1.
+   *
+   * Antes, `setBusy(null)` morava DEPOIS de um `await` sem `catch`: quando a
+   * chamada rejeitava, a linha nunca rodava. Medido no código anterior, com o
+   * nó CONFERIDO no documento (nó órfão mantém ARIA para sempre e mediria um
+   * cadáver): **toasts: 0 · `aria-busy="true"` · `aria-disabled="true"` ·
+   * rótulo "Assinar prontuárioCarregando…"** — resposta nenhuma E nenhuma
+   * segunda tentativa, nem a de conferir.
+   *
+   * 🔴 E o preço é o que o sprint 3 inteiro combateu: sem resposta o médico
+   * conclui que não assinou e **assina de novo**. Na Certillion não existe
+   * sandbox — toda assinatura é real e cobrada (R2) —, o PDF assinado não se
+   * reescreve (invariante 6), não se apaga (invariante 4) e não tem backfill
+   * (D56).
+   *
+   * ⚠️ `setBusy(null)` na linha DE BAIXO do `await` é tão seguro quanto um
+   * `finally` porque `chamarAction` **nunca rejeita** — é a garantia que o
+   * helper compra, e é por ela que ele não tem `destravar`.
+   *
+   * ⛔ A frase da janela sem resposta **não afirma que falhou** (B432): daqui
+   * não dá para saber se a assinatura saiu. Ela manda CONFERIR, e vem com o
+   * `router.refresh()` junto — mandar conferir a tela sem recarregá-la é
+   * conselho vazio.
+   */
   async function onSignProntuario() {
     if (!entry) return;
+    /* Cópia local: `entry` é parâmetro, e o TS não preserva o estreitamento
+       dentro do thunk. */
+    const entryId = entry.id;
     setBusy("entry");
-    const res = await signProntuario({ entryId: entry.id });
+    const res = await chamarAction(() => signProntuario({ entryId }), {
+      semResposta: ASSINATURA_SEM_CONFIRMACAO,
+      rotulo: "assinar-prontuario",
+      executarGesto: () => router.refresh(),
+    });
     setBusy(null);
+    /* `null` = o helper já avisou e já recarregou. Nada a acrescentar. */
+    if (!res) return;
     if (!res.ok) return void tratarFalhaDeAssinatura(res);
     toast.success("Prontuário assinado digitalmente.");
     router.refresh();
@@ -180,8 +289,13 @@ export function SignaturePanel({
 
   async function onSignDocument(doc: SignableDocument) {
     setBusy(doc.id);
-    const res = await signDocument({ documentId: doc.id });
+    const res = await chamarAction(() => signDocument({ documentId: doc.id }), {
+      semResposta: ASSINATURA_SEM_CONFIRMACAO,
+      rotulo: "assinar-documento",
+      executarGesto: () => router.refresh(),
+    });
     setBusy(null);
+    if (!res) return;
     if (!res.ok) return void tratarFalhaDeAssinatura(res);
     toast.success(`${DOCUMENT_KIND_LABEL[doc.kind]} assinado digitalmente.`);
     router.refresh();

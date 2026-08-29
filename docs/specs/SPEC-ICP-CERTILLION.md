@@ -15,9 +15,19 @@
 > criteria alterados APÓS a implementação** (`AC-2.2.1`, `AC-2.2.2`,
 > `AC-2.3.3`), que o JSON marca como prova mais fraca.
 >
+> ⚠️ **E o mesmo vale para o SPRINT 3, fechado em 28/08/2026** — este espelho
+> **não** carrega o resultado dele. O sprint 3 está em `done` **delimitado**
+> (aprovado na 4ª avaliação do `evaluator`, contra o HEAD `2847edf`), e o que
+> mora só no JSON é: as decisões **D64–D75** — inclusive a **D75**, que
+> **REVERTE a D74** (o PDF órfão FICA no bucket) —, os `gates_executados` das
+> **21 rodadas**, o `progress_nota` com o que este `done` **não** afirma
+> (nenhum dos seis gates mediu o HEAD), as `dispensas_do_dono` (AC-3.2.3 e
+> AC-3.3.2, risco aceito e **não** teste que passou) e os 2 criteria que seguem
+> abertos (AC-3.2.6, AC-3.3.6).
+>
 > ⛔ **Não reescrevi o espelho inteiro de propósito**: ele tem 300+ linhas e
 > reescrevê-lo à mão no fechamento é a maneira mais rápida de introduzir
-> divergência nova. Quem precisar do sprint 2 exato **lê o JSON**, que é o
+> divergência nova. Quem precisar dos sprints 2 e 3 exatos **lê o JSON**, que é o
 > canônico e está completo. Regenerar este espelho é trabalho do
 > `criar-specs` modo Revisar, e está registrado aqui para não se perder.
 

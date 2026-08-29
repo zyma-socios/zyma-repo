@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ClipboardList, FileText, Mic, TestTube } from "lucide-react";
 import { toast } from "sonner";
 import {
+  ENCONTRO_SEM_CONFIRMACAO,
   ENCOUNTER_TYPE_ORDER,
   ENCOUNTER_TYPE_SPEC,
   type EncounterFieldKey,
@@ -23,6 +24,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { Textarea } from "@repo/ui/textarea";
+import { chamarAction } from "@/lib/chamar-action";
 import { createManualEncounter } from "@/lib/actions/scribe";
 import { ConsentGate } from "./consent-gate";
 
@@ -68,18 +70,64 @@ export function NewEncounter({
     .map((f) => f.label);
   const canSubmit = !!patientId && missing.length === 0;
 
+  /**
+   * ☠️ HANDLER CUJO CAMINHO FELIZ NAVEGA — a subclasse nomeada no docblock do
+   * `connect()` (`signature-panel.tsx`). **B446**, fatia 4a.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE MUDOU: a chamada passa pelo `chamarAction`, que **nunca rejeita**. Sem
+   * ele, uma promessa rejeitada aqui custava o pior desfecho desta tela: o
+   * médico digitou o registro clínico inteiro, clicou, não leu nada e não sabe
+   * se o texto foi para algum lugar.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * 🔴 A TRAVA **PERMANECE** NO CAMINHO FELIZ — o `setPending(false)` saiu de
+   * depois do `await` e passou a morar só no ramo de saída.
+   *
+   * Medido em `next@16.2.12`, no pacote instalado: `router.push` é
+   * `startTransition(() => dispatchNavigateAction(…))`
+   * (`app-router-instance.js:343-354`) — **retorna na hora e não desmonta
+   * nada**, e a UI antiga fica montada e clicável enquanto a transição pende.
+   * `createManualEncounter` cria **incondicionalmente** uma `ConsultationSession`
+   * e um `ProntuarioDraft` **já com o texto clínico digitado**: o segundo clique
+   * duplicaria o registro do paciente, e prontuário não se apaga (invariante 4).
+   *
+   * ⛔ Sem risco de botão morto para sempre: se o RSC não vier, o Next cai em
+   * navegação de navegador para a mesma URL (`fetch-server-response.js:193-200`).
+   *
+   * ✅ **A trava mantida COMPRA MESMO o segundo clique** — o `Button` de
+   * `packages/ui` neutraliza o handler enquanto carrega
+   * (`onClick={carregando ? undefined : props.onClick}`), com `aria-disabled`
+   * em vez de `disabled` para não roubar o foco. Se ele fosse só visual, esta
+   * decisão não valeria nada.
+   *
+   * ⚠️ O irmão desta subclasse que decide ao CONTRÁRIO é o
+   * `cancel-encounter-dialog` — lá o caminho feliz fecha o diálogo e repetir
+   * converge. Uniformizar os dois por simetria quebraria um dos dois lados.
+   */
   async function submitManual() {
     if (!canSubmit) return;
     setPending(true);
-    const res = await createManualEncounter({
-      patientId,
-      appointmentId: appointmentId ?? undefined,
-      type,
-      fields,
-    });
-    setPending(false);
-    if (!res.ok || !res.data) {
-      toast.error(res.ok ? "Falha ao criar o encontro." : res.error);
+    const res = await chamarAction(
+      () =>
+        createManualEncounter({
+          patientId,
+          appointmentId: appointmentId ?? undefined,
+          type,
+          fields,
+        }),
+      {
+        /* ESCRITA: repetir cria o segundo encontro com o mesmo conteúdo. A frase
+           manda conferir em Encontros — esta tela não lista encontro nenhum. */
+        semResposta: ENCONTRO_SEM_CONFIRMACAO,
+        rotulo: "criar-encontro-manual",
+        executarGesto: () => router.refresh(),
+      },
+    );
+    if (!res || !res.ok || !res.data) {
+      setPending(false);
+      /* `null` quer dizer *o médico já foi avisado pelo helper*. */
+      if (res) toast.error(res.ok ? "Falha ao criar o encontro." : res.error);
       return;
     }
     // Vai direto para a revisão: o conteúdo já existe, falta aprovar.

@@ -39,10 +39,12 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { InfoHint } from "@/components/dashboard/info-hint";
+import { ALTERACAO_SEM_CONFIRMACAO, CONTA_SEM_CONFIRMACAO } from "@repo/contracts";
 import {
   deleteAnamneseTemplate,
   saveAnamneseTemplate,
 } from "@/lib/actions/prontuario";
+import { chamarAction } from "@/lib/chamar-action";
 
 export interface TemplateRow {
   id: string;
@@ -101,11 +103,27 @@ export function AnamneseTemplates({ templates }: { templates: TemplateRow[] }) {
     });
   }
 
+  /**
+   * ☠️ **B446, fatia 8 — arrow SEM `async` e SEM `await`** em
+   * `onClick={() => remover(t)}`. **UM handler, N botões**: um por modelo. O
+   * botão usa `disabled={busyId === t.id}` de verdade, então a trava não era
+   * pintura — o defeito era `setBusyId(null)` depois do `await`, que a rejeição
+   * pulava, deixando aquela linha travada para sempre.
+   *
+   * ✅ **CONVERGE**: `findUnique` vazio vira *"Modelo não encontrado."* **antes**
+   * do `delete`. Não existe segunda exclusão e não nasce `AuditLog` novo.
+   * ⚠️ Convergir não é ser reversível — a exclusão feita não volta, e é por isso
+   * que o `window.confirm` acima continua onde está.
+   */
   async function remover(t: TemplateRow) {
     if (!confirm(`Remover o modelo "${t.name}"? Não dá para desfazer.`)) return;
     setBusyId(t.id);
-    const res = await deleteAnamneseTemplate({ id: t.id });
+    const res = await chamarAction(() => deleteAnamneseTemplate({ id: t.id }), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "modelo-anamnese-remover",
+    });
     setBusyId(null);
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;
@@ -225,6 +243,9 @@ function TemplateEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  /* O `onSaved` do pai fecha o editor E recarrega; o `executarGesto` da janela
+     sem resposta precisa recarregar SEM fechar (ver o docblock de `salvar`). */
+  const router = useRouter();
   const [name, setName] = useState(initial.name);
   const [questions, setQuestions] = useState<AnamneseQuestion[]>(initial.questions);
   const [pending, setPending] = useState(false);
@@ -255,15 +276,39 @@ function TemplateEditor({
     problemas.push("dê ao menos duas opções em cada pergunta de escolha");
   }
 
+  /**
+   * ☠️ **B446, fatia 8 — call-site de ESCRITA, e a classe depende do modo.**
+   *
+   * `saveAnamneseTemplate` tem dois caminhos: **com `id`** faz `update`
+   * (converge; e recusa com frase de gente se o alvo for o modelo do sistema),
+   * **sem `id`** faz `anamneseTemplate.create` **incondicional** — não há dedupe
+   * por nome. Em *"Novo modelo de anamnese"*, repetir cria um **segundo
+   * roteiro** idêntico. A `ALTERACAO_SEM_CONFIRMACAO` serve aos dois modos
+   * porque não afirma falha e não manda repetir.
+   *
+   * ⛔ **Furo declarado, o mesmo do modelo de nota**: o `executarGesto` é
+   * `router.refresh()`, que re-busca a lista ATRÁS do diálogo sem fechá-lo.
+   * Fechar levaria junto o roteiro que a pessoa acabou de montar — até quarenta
+   * perguntas com tipo, opções e ordem —, que é defeito pior que o consertado.
+   */
   async function salvar() {
     if (problemas.length > 0) return;
     setPending(true);
-    const res = await saveAnamneseTemplate({
-      id: initial.id || undefined,
-      name: name.trim(),
-      questions,
-    });
+    const res = await chamarAction(
+      () =>
+        saveAnamneseTemplate({
+          id: initial.id || undefined,
+          name: name.trim(),
+          questions,
+        }),
+      {
+        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        rotulo: "modelo-anamnese-salvar",
+        executarGesto: () => router.refresh(),
+      },
+    );
     setPending(false);
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;

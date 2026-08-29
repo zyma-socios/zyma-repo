@@ -19,6 +19,8 @@ import {
 } from "@repo/ui/dialog";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/cn";
+import { FALHA_AO_ABRIR_ARQUIVO } from "@repo/contracts";
+import { chamarAction } from "@/lib/chamar-action";
 import { getImportedRecordUrl } from "@/lib/actions/imported-records";
 import { ImportedRecordBadge } from "./imported-record-badge";
 
@@ -84,13 +86,36 @@ export function ImportedRecordFilePanel({
     setZoom(1);
   }, [pageIndex]);
 
+  /**
+   * ☠️ A URL DO ARQUIVO — **B446**, fatia 5, e o membro SEM BOTÃO da grade.
+   *
+   * O gesto aqui é a **MONTAGEM**, não um clique: o `.then()` não tinha
+   * `.catch()`, e uma promessa rejeitada num efeito de componente de cliente não
+   * prende botão nenhum — **derruba a RAIZ**. O painel do arquivo (e a tela de
+   * revisão inteira, que o reutiliza na coluna esquerda) ficava em branco em vez
+   * de mostrar o estado de erro que já existe logo abaixo, com "Tentar de novo".
+   * Mesmo mecanismo do `generateQr` da fatia 4c.
+   *
+   * Classe de LEITURA e frase reusada: `getImportedRecordUrl` só assina uma URL
+   * e grava trilha — repetir não cria registro nenhum, e o
+   * `FALHA_AO_ABRIR_ARQUIVO` já existia para exatamente isto.
+   *
+   * ⚠️ **`null` cai no MESMO estado de erro que a recusa**, de propósito: o
+   * painel já sabe dizer *"Não foi possível carregar o arquivo."* e oferecer o
+   * retry, e esse canal é melhor que um toast para quem está olhando a imagem. O
+   * toast do helper vem por cima como aviso imediato; quem FICA na tela é o
+   * painel.
+   */
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     setState({ status: "loading" });
-    getImportedRecordUrl({ importedRecordId: record.id, pageIndex }).then((res) => {
+    void chamarAction(() => getImportedRecordUrl({ importedRecordId: record.id, pageIndex }), {
+      semResposta: FALHA_AO_ABRIR_ARQUIVO,
+      rotulo: "registro-importado-abrir",
+    }).then((res) => {
       if (cancelled) return;
-      if (!res.ok || !res.data) setState({ status: "error" });
+      if (!res || !res.ok || !res.data) setState({ status: "error" });
       else setState({ status: "ready", url: res.data.url });
     });
     return () => {

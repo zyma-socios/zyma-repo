@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import { AtSign, BadgeCheck, KeyRound, Palette, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import {
+  CONTA_SEM_CONFIRMACAO,
   ChangeMyPasswordSchema,
+  EMAIL_SEM_CONFIRMACAO,
   RequestEmailChangeSchema,
+  SENHA_SEM_CONFIRMACAO,
   UpdateMyCrmSchema,
   UpdateMyNameSchema,
   memberRoleLabel,
@@ -33,6 +36,7 @@ import {
   updateMyCrm,
   updateMyName,
 } from "@/lib/actions/profile";
+import { chamarAction } from "@/lib/chamar-action";
 import { PageHeader } from "@/components/dashboard/page-header";
 
 /**
@@ -103,16 +107,30 @@ function NameCard({ name }: { name: string }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  /**
+   * ☠️ **B446, fatia 8.** ✅ CONVERGE: a action tem guarda por igualdade
+   * (`if (parsed.data.name === ctx.userName) return { ok: true }`) e, sem ela,
+   * seria um `update` para o mesmo valor de qualquer forma.
+   *
+   * ☠️ **A guarda `if (loading) return` conserta uma trava que era PINTURA** — o
+   * `Button` do DS neutraliza o `onClick` quando `loading`, mas este é
+   * `type="submit"`. Os QUATRO cartões desta tela tinham o mesmo defeito.
+   */
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     const parsed = UpdateMyNameSchema.safeParse({ name: value });
     if (!parsed.success) {
       return setError(parsed.error.issues[0]?.message ?? "Dados inválidos.");
     }
     setError(null);
     setLoading(true);
-    const res = await updateMyName(parsed.data);
+    const res = await chamarAction(() => updateMyName(parsed.data), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "perfil-nome",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success("Nome atualizado.");
     router.refresh();
@@ -175,16 +193,26 @@ function CrmCard({ crm }: { crm: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  /**
+   * ☠️ **B446, fatia 8.** ✅ CONVERGE: `user.update` com o mesmo `crm` deixa
+   * exatamente o mesmo estado. Não há versionamento e não sai `AuditLog`.
+   * ☠️ Guarda `if (loading) return` pela PINTURA do `type="submit"`.
+   */
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     const parsed = UpdateMyCrmSchema.safeParse({ crm: value });
     if (!parsed.success) {
       return setError(parsed.error.issues[0]?.message ?? "Dados inválidos.");
     }
     setError(null);
     setLoading(true);
-    const res = await updateMyCrm(parsed.data);
+    const res = await chamarAction(() => updateMyCrm(parsed.data), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "perfil-crm",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success("Registro no conselho atualizado.");
     router.refresh();
@@ -254,16 +282,37 @@ function EmailCard({
   const [loading, setLoading] = useState(false);
   const [requested, setRequested] = useState(false);
 
+  /**
+   * ☠️ **B446, fatia 8.**
+   *
+   * ✅ **Classe de LEITURA, e o dado é o desenho do fluxo**: esta action não
+   * troca e-mail nenhum — ela pede ao Better Auth um link de confirmação para o
+   * endereço ATUAL, e a troca só acontece no clique daquele link. Repetir manda
+   * um segundo e-mail e nada mais.
+   *
+   * 🔴 **Frase PRÓPRIA, e não a `CONTA_SEM_CONFIRMACAO`**: quem pediu a troca
+   * não teme cobrança — teme ter mudado o próprio login sem saber. E há o teto
+   * de `rateLimit("email:…", { max: 3, windowMs: 1 h })`, que faz "tente de
+   * novo" sem aviso virar uma parede. O porquê inteiro está na
+   * `EMAIL_SEM_CONFIRMACAO`.
+   *
+   * ☠️ Guarda `if (loading) return` pela PINTURA do `type="submit"`.
+   */
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     const parsed = RequestEmailChangeSchema.safeParse({ newEmail: value });
     if (!parsed.success) {
       return setError(parsed.error.issues[0]?.message ?? "Dados inválidos.");
     }
     setError(null);
     setLoading(true);
-    const res = await requestEmailChange(parsed.data);
+    const res = await chamarAction(() => requestEmailChange(parsed.data), {
+      semResposta: EMAIL_SEM_CONFIRMACAO,
+      rotulo: "perfil-trocar-email",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     setRequested(true);
     setValue("");
@@ -350,8 +399,27 @@ function PasswordCard() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  /**
+   * ☠️ **B446, fatia 8 — o call-site desta tela em que "tente de novo" tem
+   * PREÇO.**
+   *
+   * ✅ Classe de LEITURA: `auth.api.changePassword` não empilha nada, e a
+   * repetição não cria segunda senha nem segunda sessão.
+   *
+   * 🔴 **Frase PRÓPRIA por duas medições que a genérica não carrega**: o
+   * `rateLimit("senha:…", { max: 5, windowMs: 15 min })` roda ANTES do Better
+   * Auth (trancar por quinze minutos quem está reagindo a *"acho que alguém
+   * entrou na minha conta"* é o defeito oposto ao que a família combate), e, se
+   * a troca aconteceu, a segunda tentativa responde *"A senha atual está
+   * incorreta."* — que sem aviso lê como defeito e com aviso vira a evidência de
+   * que deu certo. O porquê inteiro está na `SENHA_SEM_CONFIRMACAO`.
+   *
+   * ☠️ Guarda `if (loading) return` pela PINTURA do `type="submit"` — e aqui ela
+   * vale dobrado: cada submissão a mais queima uma das cinco tentativas.
+   */
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     const parsed = ChangeMyPasswordSchema.safeParse({
       currentPassword: current,
       newPassword: next,
@@ -362,8 +430,12 @@ function PasswordCard() {
     }
     setError(null);
     setLoading(true);
-    const res = await changeMyPassword(parsed.data);
+    const res = await chamarAction(() => changeMyPassword(parsed.data), {
+      semResposta: SENHA_SEM_CONFIRMACAO,
+      rotulo: "perfil-trocar-senha",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void setError(res.error);
     setCurrent("");
     setNext("");
