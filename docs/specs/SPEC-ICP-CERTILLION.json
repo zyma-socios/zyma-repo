@@ -154,7 +154,7 @@
       "razao": "A Certillion mandou CLIENT_ID e CLIENT_SECRET — a credencial que autentica o nosso SERVIDOR. Certificado é outra coisa e tem outro dono: identifica a PESSOA que assina, é emitido por um PSC (Valid/VIDaaS, Bird ID, SafeID...), e a franquia dele é do titular (D58). A Certillion é intermediária; ela não emite certificado. ⛔ E não existe versão 'da empresa' que sirva: seria e-CNPJ, e receita médica assinada por CNPJ não é receita válida. Portanto a Zyma não tem como suprir isso internamente — não é falta de organização, é o desenho do ICP-Brasil.",
       "o_que_isso_NAO_significa": "⚠️ NÃO significa que o adapter está provado. O passo `/oauth/signature` — o único que produz assinatura e o único que cobra — continua NUNCA exercitado contra a API real. É literalmente a dívida que a D50 aponta na BRy: *'228 linhas que nunca foram exercitadas contra API real'*. Estamos aceitando conviver com ela por um tempo, de olhos abertos, não fingindo que ela não existe.",
       "o_que_da_para_provar_enquanto_isso": "`pnpm --filter @repo/core certillion:smoke -- --ate-upload` exercita `client_token`, `psc-info` e o upload multipart — os três aceitam o token do SISTEMA. Não gasta assinatura. Cobre a que a SPEC chama de 'divergência mais provável' (o multipart).",
-      "quem_executa_quando_chegar_a_hora": "Um médico com e-CPF em nuvem. ✅ O candidato natural é um médico do BETA: ele precisa de certificado para usar o produto de qualquer forma, então é o teste mais realista possível. E se for o certificado gratuito do CFM (AC Valid, produto VIDaaS), a rodada responde de quebra a pergunta aberta com o fornecedor sobre o PSC cobrar por fora (gap G2).",
+      "quem_executa_quando_chegar_a_hora": "Um médico com e-CPF em nuvem. ✅ O candidato natural é um médico do BETA: ele precisa de certificado para usar o produto de qualquer forma, então é o teste mais realista possível. E se for o certificado gratuito do CFM (AC Valid, produto VIDaaS), a rodada responde de quebra a pergunta aberta com o fornecedor sobre o PSC cobrar por fora (gap G2). ⬆️ **28/08/2026 — VER D78**: antes de procurar o médico, foi pedido um certificado de teste ao PRÓPRIO FORNECEDOR (pedido EM VOO, sem resposta). Isso pode fechar a metade TÉCNICA do A6 sem depender de terceiro. ⛔ Esta decisão (o certificado identifica a PESSOA; e-CNPJ não serve para receita) continua inteira — mudou de quem se pede primeiro, não o que se pede.",
       "dono": "Zyma (24/08/2026)"
     },
     {
@@ -315,6 +315,18 @@
       "o_que_muda_nas_perguntas_ao_fornecedor": "As perguntas 7 e 8 da lista deixam de ser 'em aberto' e passam a ser 'respondidas em reunião, aguardando confirmação por e-mail'. As outras nove seguem abertas.",
       "acao_pendente": "O e-mail à e-Sec pede as duas confirmações por escrito, junto do que a Zyma precisa entregar para o CNPJ e de um pedido novo: um certificado de teste, que destravaria a metade TÉCNICA do bloqueio A6 sem depender de achar um médico. ⚠️ Metade: se o certificado for de homologação, o PDF pode não validar no `validar.iti.gov.br` como ICP-Brasil real — a pergunta está no e-mail.",
       "relacionadas": "D57 (a credencial), D58 (a franquia), D60 (o certificado é do médico)"
+    },
+    {
+      "id": "D78",
+      "quando": "2026-08-28",
+      "quem": "o dono",
+      "titulo": "O certificado de teste será pedido AO FORNECEDOR antes de se procurar um médico",
+      "decisao": "Pedir à e-Sec/Certillion um certificado para teste — de homologação ou pago, tanto faz — em vez de começar pela busca de um médico do beta. O pedido saiu junto do e-mail que cobra as duas confirmações por escrito da D77. ⏳ **EM VOO em 28/08/2026** — enviado pelo JV, sem resposta ainda.",
+      "o_que_isso_muda_no_A6": "☠️ O bloqueio A6 deixa de ser UM e passa a ser DOIS, e a distinção é o valor deste registro: **(a) a metade TÉCNICA** — provar que o `/oauth/signature` funciona contra a API real, medir o tempo real da assinatura (hoje `SIGNATURE_TIMEOUT_MS` é um teto de 120s CHUTADO, e o sprint 4 consome essa constante) e fechar a dívida que a D50 aponta na BRy. Um certificado do fornecedor **fecha esta metade sozinho**. **(b) a metade de PRODUTO** — a afirmação *'um médico assinou uma receita de verdade, e o PDF valida como ICP-Brasil'*. Esta pode continuar exigindo o médico.",
+      "⚠️_a_pergunta_que_decide_se_fecha_uma_ou_as_duas": "Se o certificado vier de HOMOLOGAÇÃO, o PDF pode **não validar** no `validar.iti.gov.br` como ICP-Brasil real — e aí só a metade (a) fecha. A pergunta está explícita no e-mail. ⛔ **Não marcar o A6 como resolvido quando o certificado chegar**: marcar a metade que ele provar, e só ela.",
+      "o_que_NAO_muda": "A **D60 continua inteira**: certificado identifica a PESSOA que assina, e-CNPJ não vale para receita médica, e a Zyma não tem nem vai ter certificado próprio. O que mudou é **de quem se pede primeiro**, não a natureza do artefato.",
+      "por_que_registrar_um_pedido_em_voo": "Sem isto, a próxima sessão lê a D60 e a seção A6 do `CHECKLIST` — que dizem *'o candidato natural é um médico do beta'* — e reabre a busca por médico sem saber que há um pedido pendente com o fornecedor. Pedido em voo que ninguém registra vira trabalho duplicado.",
+      "relacionadas": "D57, D58, D60 (o certificado é do médico), D77 (as duas respostas de reunião)"
     }
   ],
   "stack": [

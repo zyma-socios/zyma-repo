@@ -57,6 +57,20 @@
 
 ### A6. 🔴 A assinatura ICP nunca foi vista funcionando [precisa de um MÉDICO]
 
+> ⬆️ **28/08/2026 — O TÍTULO FICOU MEIO DESATUALIZADO, e a nuance importa (D78).** Foi pedido um
+> **certificado de teste ao PRÓPRIO FORNECEDOR** (e-Sec/Certillion), em vez de começar pela busca de um
+> médico. ⏳ **Pedido EM VOO** — enviado pelo JV em 28/08, sem resposta.
+>
+> ☠️ **Isso parte este bloqueio em dois, e só um deles pode cair sem médico:**
+> **(a) técnica** — o `/oauth/signature` contra a API real e o tempo real da assinatura (o
+> `SIGNATURE_TIMEOUT_MS` de 120s é CHUTE, e o sprint 4 o consome). Um certificado do fornecedor fecha.
+> **(b) produto** — *"um médico assinou uma receita de verdade e o PDF valida como ICP-Brasil"*. Se o
+> certificado for de homologação, o `validar.iti.gov.br` pode recusá-lo, e esta metade segue precisando
+> do médico. A pergunta foi feita no e-mail.
+>
+> ⛔ **Quando o certificado chegar, marque a metade que ele PROVAR — não o item inteiro.**
+
+
 > Acrescentado em 24/08/2026, no sprint 1 da `SPEC-ICP-CERTILLION`. Este item
 > existe porque um adiamento sem gancho vira nunca — e o que está adiado aqui é
 > a única prova de que o produto assina de verdade.
