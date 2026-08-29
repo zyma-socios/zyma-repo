@@ -64,6 +64,27 @@ export const MODULOS_COM_ERRO_DE_ASSINATURA = [
  * mensagens diferentes devolvem códigos diferentes. Toda classe de domínio de
  * verdade fixa o `code` no corpo e sobrevive a essa prova. Excluir por NOME
  * seria a lista escrita à mão voltando pela porta dos fundos.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 📐 O QUE A PROVA DEIXA DE FORA HOJE — medido, para ninguém ler como buraco
+ *
+ * De 21 classes de erro exportadas pelo `@repo/core`, a varredura devolve
+ * **18**. As três que ficam de fora saem pelo PREDICADO, nunca por nome:
+ *
+ *   `DomainError`             — a base; o `code` é o 1º argumento.
+ *   `AssistantError`          — o `code` é `assistant.${reason}`, também vindo
+ *                               do argumento. Mesmo predicado, mesma razão.
+ *   `SupportEmailTimeoutError`— estende `Error` e não tem `code` nenhum.
+ *
+ * ⚠️ Nenhuma das três é lançada pelo caminho da assinatura. E a classe de
+ * comportamento que a terceira representa — **erro sem `code`** — continua no
+ * domínio de quem varre: quem usa esta lista acrescenta um `Error` e um
+ * `TypeError` crus, que é o que o `catch` recebe quando a rede cai.
+ *
+ * ⛔ Os números acima são de 29/08/2026 e vão envelhecer — eles estão aqui
+ * como leitura, não como trava. Quem trava a relação (o domínio dos dois
+ * módulos é estritamente maior que o de um) é
+ * `test/assinatura-tetos-das-travas.test.ts`.
  */
 export async function varrerClassesDeErro(
   modulos: readonly string[] = MODULOS_COM_ERRO_DE_ASSINATURA,
