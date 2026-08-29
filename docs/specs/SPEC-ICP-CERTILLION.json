@@ -1990,7 +1990,9 @@
             "375px verificado e passada de acessibilidade — checkbox com rótulo associado e navegação por teclado"
           ]
         }
-      ]
+      ],
+      "prompt_de_execucao": "docs/sessoes/prompt-sprint-4-icp-certillion.md (gerado em 28/08/2026)",
+      "pre_condicao_do_prompt": "🔴 Os 24 acceptance criteria deste sprint NAO estao numerados nem taggeados — medido em 28/08/2026: zero ocorrencias de @spec: nos criteria das features 4.1, 4.2 e 4.3. E a mesma lacuna que mantem o sprint 6 em rascunho e que o evaluator apontou em QUATRO avaliacoes seguidas sobre o AC-3.2.6: sem numero, nenhum teste carrega tag, o check-spec-tags nao tem o que conferir, e o evaluator nao consegue reprovar por criterion ausente. ⛔ Passar pela skill criar-specs em modo Revisar ANTES da primeira linha de codigo — e isso e trabalho do product-manager, nao do coder."
     },
     {
       "id": 5,
