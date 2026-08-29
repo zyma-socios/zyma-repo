@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { DomainError, type SignaturePort } from "@repo/core";
+import { DomainError, SignatureInFlightError, type SignaturePort } from "@repo/core";
 import type { SignatureCredential, SignatureProfile } from "@repo/contracts";
 import { withTenant } from "@repo/db";
+import { log } from "@/lib/observability";
 
 /**
  * `SignatureAttempt` — a linha que torna a retentativa SEGURA (D52, feature 4.1).
@@ -36,14 +37,56 @@ import { withTenant } from "@repo/db";
  * o unique não colide, e é outro documento sendo assinado.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * ⚠️ ONDE MORA A GARANTIA
+ * ⚠️ ONDE MORA A GARANTIA — e ela são DUAS coisas, não uma
  *
  * O unique `(tenantId, targetKind, targetId, sourceSha256)` está no BANCO, não
- * aqui. Duas requisições concorrentes pelo mesmo alvo colidem lá e a segunda lê
- * a linha existente — confiar num `findFirst` + `create` daqui seria a mesma
- * corrida que, sob READ COMMITTED, produziu o índice parcial da
- * `SignatureSession` na migration 20260826120000.
+ * aqui, e é ele que dá à tentativa um endereço estável: um (alvo × conteúdo)
+ * tem UMA linha, e é dela que a retomada lê o que já foi pago. Confiar num
+ * `findFirst` + `create` daqui seria a mesma corrida que, sob READ COMMITTED,
+ * produziu o índice parcial da `SignatureSession` na migration 20260826120000.
+ *
+ * ⛔ **O UNIQUE SOZINHO NÃO IMPEDE A SEGUNDA COBRANÇA, e este docblock já disse
+ * que impedia.** Ele barra a segunda LINHA. Duas requisições SIMULTÂNEAS fazem
+ * `upsert` na mesma chave — upsert não colide, ele atualiza —, as duas leem
+ * `transactionId` nulo no mesmo instante e as duas seguem para o passo cobrado.
+ * Medido contra o Postgres em 29/08/2026: **1 linha, 2 assinaturas reais**
+ * (achado F2 do gate `testar-sistema:falhas`, S1 do `verificar-seguranca:full`).
+ *
+ * ✅ Quem fecha a corrida é `signingStartedAt` — a **trava do ato cobrado**,
+ * tomada em `assinarComRetomada` e portanto herdada por TODO chamador, atual ou
+ * futuro. A retentativa SEQUENCIAL continua sendo fechada pelo `transactionId`.
+ * São defeitos diferentes com consertos diferentes, e é por isso que existem os
+ * dois.
  */
+
+/**
+ * O TETO DA TRAVA DO ATO COBRADO — quanto tempo um carimbo vale.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⛔ NÃO É O `SIGNATURE_TIMEOUT_MS`, e igualá-los reabriria a F2
+ *
+ * O `SIGNATURE_TIMEOUT_MS` (120 s) é quanto o NOSSO lado espera antes de
+ * desistir de uma assinatura. Este número é outra coisa: quanto tempo um
+ * carimbo abandonado bloqueia o artefato. A assimetria decide o valor:
+ *
+ *   curto demais → o carimbo vence com a assinatura AINDA EM VOO, outra aba o
+ *                  rouba e cobra de novo. É a F2 de volta, com um atraso.
+ *   longo demais → um artefato cujo processo morreu fica inassinável por mais
+ *                  tempo. Custo: cliques e espera.
+ *
+ * Um lado custa assinatura ICP-Brasil real e irreversível; o outro custa
+ * paciência. Por isso o número é **generoso**, e não apertado.
+ *
+ * ⚠️ E ele quase nunca é usado: o processo VIVO libera a trava no `finally`. A
+ * expiração só entra em cena quando o processo morreu sem liberar (deploy,
+ * lambda derrubada) — é rede de segurança, não caminho normal.
+ *
+ * ⛔ Não escrever, em lugar nenhum, que 10 min foi MEDIDO. Não foi: é a mesma
+ * situação do `SIGNATURE_TIMEOUT_MS` (D78, certificado de teste em voo). O que
+ * está medido é a RELAÇÃO — ele tem de ser maior que o deadline do nosso lado,
+ * e há trava afirmando isso.
+ */
+export const TRAVA_DO_ATO_COBRADO_MS = 10 * 60_000;
 
 /** O alvo assinável. `targetId` é polimórfico; `kind` diz de qual tabela é. */
 export interface AlvoDeAssinatura {
@@ -95,6 +138,37 @@ export interface RepositorioDeTentativas {
     adapter: string;
   }): Promise<TentativaDeAssinatura>;
 
+  /**
+   * TOMA a trava do ato cobrado — atômico, num `UPDATE` condicional.
+   *
+   * ☠️ **Nunca "ler e depois escrever".** Ler o carimbo, decidir que está livre
+   * e então gravar são três momentos, e sob READ COMMITTED cabem duas
+   * requisições inteiras entre o primeiro e o terceiro: as duas leem livre, as
+   * duas gravam, as duas cobram. É exatamente o defeito que esta trava fecha.
+   *
+   * ⚠️ O predicado admite DOIS estados livres — carimbo nulo, ou carimbo
+   * vencido (`<= limite`). Sem o segundo, um processo que morresse no meio
+   * deixaria o artefato inassinável para sempre, sem nada nos logs.
+   *
+   * @returns O carimbo TOMADO — é ele que o destrave vai exigir de volta —, ou
+   *   `null` quando outra execução está com a trava.
+   */
+  tomarTravaDaCobranca(
+    id: string,
+    dados: { agora: Date; limite: Date },
+  ): Promise<Date | null>;
+
+  /**
+   * LIBERA a trava — e só a PRÓPRIA.
+   *
+   * ⛔ A cláusula `signingStartedAt = carimbo` é o conserto do achado F3: um
+   * destrave incondicional apaga o carimbo de QUEM SUBSTITUIU o processo lento.
+   * A sequência que o produz é toda ela normal — A carimba, A demora além do
+   * teto, B rouba a trava legitimamente, A termina e limpa o campo — e o
+   * resultado é a trava de B evaporando com a assinatura dele em voo.
+   */
+  liberarTravaDaCobranca(id: string, dados: { carimbo: Date }): Promise<void>;
+
   registrarUpload(id: string, dados: { documentHash: string; bytesSent: number }): Promise<void>;
   /** Grava o `transactionId` — a prova de que a assinatura foi COBRADA. */
   registrarAssinatura(id: string, dados: { transactionId: string }): Promise<void>;
@@ -108,7 +182,33 @@ export interface RepositorioDeTentativas {
    */
   registrarErro(
     id: string,
-    dados: { errorCode: string; errorDetail: EnvelopeDeErro; manterAssinada: boolean },
+    dados: {
+      errorCode: string;
+      errorDetail: EnvelopeDeErro;
+      manterAssinada: boolean;
+      /**
+       * 🔴 A PROVA DA COBRANÇA, GRAVADA PELO CAMINHO DO ERRO — conserto do
+       * achado F4.
+       *
+       * A escrita canônica do `transactionId` é `registrarAssinatura`, e ela é
+       * a primeira coisa que acontece depois de o provedor cobrar. **Quando ela
+       * falha, o identificador não sobrevive em lugar nenhum**: a linha fica
+       * com `transactionId` nulo e `errorCode: "erro_desconhecido"`, e a
+       * retentativa assina de novo. Medido em 29/08/2026 —
+       * `cobrou=1 · transactionId_na_linha=null · [S3-RETRY] assinar=1`.
+       *
+       * Preenchido, este campo faz o caminho do erro ser uma SEGUNDA tentativa
+       * de persistir a prova, por uma chamada independente. Quem o recebe grava
+       * o identificador E o status `ASSINADA` — a linha volta a ser o que a 4.1
+       * promete: "tem `transactionId` → a próxima só baixa".
+       *
+       * ⚠️ Não é garantia total, e a residual está declarada no `catch` de
+       * `assinarComRetomada`: se o banco estiver fora do ar, esta escrita também
+       * falha. O que sobra então é o log — e a impossibilidade de a retentativa
+       * cobrar, porque ela também não conseguiria abrir a linha.
+       */
+      transactionId?: string | null;
+    },
   ): Promise<void>;
   /** Limpa o `documentHash` recusado (712/48 h) para refazer SÓ o upload. */
   esquecerUpload(id: string): Promise<void>;
@@ -225,6 +325,31 @@ export function repositorioDeTentativas(tenantId: string): RepositorioDeTentativ
       return linha;
     },
 
+    async tomarTravaDaCobranca(id, { agora, limite }) {
+      const { count } = await withTenant(tenantId, (tx) =>
+        tx.signatureAttempt.updateMany({
+          where: {
+            id,
+            OR: [{ signingStartedAt: null }, { signingStartedAt: { lte: limite } }],
+          },
+          data: { signingStartedAt: agora },
+        }),
+      );
+      return count === 1 ? agora : null;
+    },
+
+    async liberarTravaDaCobranca(id, { carimbo }) {
+      await withTenant(tenantId, (tx) =>
+        tx.signatureAttempt.updateMany({
+          /* CONDICIONAL AO DONO (F3). `updateMany` e não `update` de propósito:
+             não encontrar a linha é o desfecho ESPERADO quando a trava já foi
+             roubada, e `update` lançaria por isso. */
+          where: { id, signingStartedAt: carimbo },
+          data: { signingStartedAt: null },
+        }),
+      );
+    },
+
     async registrarUpload(id, { documentHash, bytesSent }) {
       await withTenant(tenantId, (tx) =>
         tx.signatureAttempt.update({ where: { id }, data: { documentHash, bytesSent } }),
@@ -249,7 +374,7 @@ export function repositorioDeTentativas(tenantId: string): RepositorioDeTentativ
       );
     },
 
-    async registrarErro(id, { errorCode, errorDetail, manterAssinada }) {
+    async registrarErro(id, { errorCode, errorDetail, manterAssinada, transactionId }) {
       await withTenant(tenantId, (tx) =>
         tx.signatureAttempt.update({
           where: { id },
@@ -259,9 +384,17 @@ export function repositorioDeTentativas(tenantId: string): RepositorioDeTentativ
                é fechada de propósito (é ela que a trava de AC-4.1.6 lê). O
                espalhamento converte sem afrouxar o tipo de quem CONSTRÓI. */
             errorDetail: { ...errorDetail },
-            /* Ver o docblock de `registrarErro`: crédito gasto não vira
-               tentativa perdida. */
-            ...(manterAssinada ? {} : { status: "ERRO" }),
+            /* 🔴 A SEGUNDA TENTATIVA DE PERSISTIR A PROVA (F4). Com o
+               identificador em mãos, a linha volta ao estado que a 4.1 promete
+               — e o status vai junto, porque `transactionId` sem `ASSINADA`
+               seria uma linha que se contradiz. */
+            ...(transactionId
+              ? { transactionId, status: "ASSINADA" }
+              : /* Ver o docblock de `registrarErro`: crédito gasto não vira
+                   tentativa perdida. */
+                manterAssinada
+                ? {}
+                : { status: "ERRO" }),
           },
         }),
       );
@@ -351,12 +484,79 @@ export class SignatureDeadlineError extends DomainError {
 }
 
 /**
+ * A ASSINATURA FOI COBRADA E A PROVA NÃO FICOU EM LUGAR NENHUM.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 O ESTADO MAIS CARO DO SISTEMA, e ele precisa de nome próprio
+ *
+ * `requestSignature` retornou — logo o crédito do médico foi gasto e existe uma
+ * assinatura ICP-Brasil real do outro lado. Nem a escrita canônica do
+ * `transactionId` nem a segunda tentativa, pelo caminho do erro, conseguiram
+ * gravá-lo. A linha não sabe que cobrou.
+ *
+ * ⛔ **A frase NÃO manda tentar de novo**, e a regra que decide isso é
+ * permanente: *a classe da frase de erro se decide pela CONSEQUÊNCIA DE
+ * REPETIR*. Aqui repetir pode CRIAR uma segunda assinatura — e na Certillion
+ * não existe sandbox (R2), o PDF assinado não se reescreve (invariante 6), não
+ * se apaga (invariante 4) e não tem backfill (D56).
+ *
+ * ⚠️ O `transactionId` é registrado no log do servidor antes de esta exceção
+ * subir. É o único fio para reconciliar contra a fatura, e ele não é PHI: é um
+ * identificador opaco do provedor.
+ */
+export class SignatureProofLostError extends DomainError {
+  constructor() {
+    super(
+      "signature.prova_perdida",
+      "A assinatura foi concluída pelo provedor, mas não conseguimos registrar a confirmação. " +
+        "Não assine de novo: confira nesta tela se o item já consta como assinado e, " +
+        "se não constar, fale com o suporte da Zyma informando o horário desta tentativa.",
+    );
+  }
+}
+
+/**
+ * O que a execução ATUAL sabe sobre a cobrança — mutável de propósito.
+ *
+ * ⚠️ É um objeto e não três variáveis soltas porque `tentarAssinar` precisa
+ * ESCREVER nele, e três callbacks para três campos fariam a ordem entre eles
+ * virar contrato implícito. Aqui a ordem está no corpo de quem escreve.
+ */
+interface EstadoDaCobranca {
+  /** A assinatura já foi paga — nesta execução ou numa anterior. */
+  cobrada: boolean;
+  /** O identificador que o provedor devolveu NESTA execução. */
+  transactionId: string | null;
+  /** O identificador está persistido na linha. */
+  provaGravada: boolean;
+}
+
+/**
  * Assina UM artefato, retomando do passo que já tem identificador gravado.
  *
  * ⚠️ Substitui o `assinarPdf` de `lib/signature.ts`, que encadeava os três
  * passos sem persistir nada no meio — a dívida que aquele docblock nomeava e
  * datava para morrer aqui.
  *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 A TRAVA DA CONCORRÊNCIA MORA AQUI DENTRO, E O LUGAR É A REGRA
+ *
+ * Ela não está em `signDocument` nem em `signProntuario`: está no ponto por
+ * onde TODA assinatura passa. A diferença é de CLASSE, não de estilo — o
+ * defeito medido (F2) era `signDocument` sem trava enquanto `signProntuario`
+ * tinha a sua, e consertar o call-site deixaria o próximo chamador nascer
+ * livre exatamente como este nasceu. Com a trava aqui, `signDocument` ficou
+ * protegido **sem ser tocado**, e é esse o teste de que o conserto é de classe
+ * (regra permanente, lastro B433/B434/B435).
+ *
+ * ⚠️ E ela NÃO substitui a trava da corrida do prontuário
+ * (`ProntuarioEntry.signingStartedAt`): aquela protege outro sujeito — a ENTRY,
+ * cuja EDIÇÃO precisa ser recusada enquanto o PDF está em voo. Esta protege a
+ * TENTATIVA, cujo passo COBRADO precisa acontecer uma vez só. Sujeitos
+ * diferentes, invariantes diferentes; as duas ficam.
+ *
+ * @throws {SignatureInFlightError} Quando outra execução está com a trava —
+ *   antes de tocar a linha, para não sobrescrever o estado de quem a tem.
  * @throws O erro de domínio do adapter, DEPOIS de gravar o envelope na linha.
  */
 export async function assinarComRetomada(
@@ -371,12 +571,43 @@ export async function assinarComRetomada(
     adapter: input.adapter,
   });
 
+  /*
+   * 🔴 A TRAVA DO ATO COBRADO — tomada ANTES do `try`, de propósito.
+   *
+   * Dentro do `try`, uma recusa cairia no `catch` e escreveria `errorCode` e
+   * `errorDetail` na linha que a OUTRA execução está usando neste segundo —
+   * carimbando de erro uma tentativa que está indo bem. A recusa é sobre nós,
+   * não sobre ela: sai daqui sem tocar em nada.
+   *
+   * ⚠️ A RETOMADA PURA NÃO DISPUTA A TRAVA. Linha que já tem `transactionId` só
+   * precisa baixar, e baixar não cobra — exigir a trava aqui faria a retentativa
+   * de um download falhar por causa de um carimbo abandonado, que é o oposto do
+   * que a 4.1 existe para garantir.
+   */
+  let carimboDaTrava: Date | null = null;
+  if (tentativa.transactionId === null) {
+    const agora = new Date();
+    carimboDaTrava = await input.repositorio.tomarTravaDaCobranca(tentativa.id, {
+      agora,
+      limite: new Date(agora.getTime() - TRAVA_DO_ATO_COBRADO_MS),
+    });
+    if (carimboDaTrava === null) throw new SignatureInFlightError();
+  }
+
   /* Depois deste ponto, a assinatura pode já ter sido cobrada — e o `catch`
      precisa saber disso para não rebaixar o status da linha. */
-  let cobrada = tentativa.transactionId !== null;
-  const marcarCobrada = () => {
-    cobrada = true;
+  const estado: EstadoDaCobranca = {
+    cobrada: tentativa.transactionId !== null,
+    transactionId: null,
+    provaGravada: tentativa.transactionId !== null,
   };
+  /*
+   * 🔴 Fica `true` só no ramo em que a cobrança aconteceu E a prova dela não
+   * ficou em lugar nenhum. É o único caso em que a trava NÃO é liberada: um
+   * carimbo de pé é a última coisa que segura uma segunda cobrança sobre uma
+   * assinatura que já existe. A residual está escrita no `catch`.
+   */
+  let provaPerdida = false;
 
   try {
     let documentHash = tentativa.documentHash;
@@ -398,7 +629,7 @@ export async function assinarComRetomada(
         tentativa.id,
         documentHash,
         hashVeioDaLinha,
-        marcarCobrada,
+        estado,
       );
       if (assinada === "refazer-upload") {
         /*
@@ -410,7 +641,7 @@ export async function assinarComRetomada(
          * significado do erro que muda.
          */
         documentHash = await subir(input, tentativa.id);
-        assinada = await tentarAssinar(input, tentativa.id, documentHash, false, marcarCobrada);
+        assinada = await tentarAssinar(input, tentativa.id, documentHash, false, estado);
         /* Inalcançável por construção — `hashVeioDaLinha` é `false` acima. */
         if (assinada === "refazer-upload") {
           throw new Error("retomada: refazer-upload sobre upload fresco");
@@ -434,18 +665,91 @@ export async function assinarComRetomada(
       retomada: tentativa.transactionId !== null,
     };
   } catch (error) {
+    /*
+     * 🔴 A PROVA DA COBRANÇA ESTÁ FUGINDO (achado F4).
+     *
+     * O provedor cobrou (`estado.cobrada` com um `transactionId` desta
+     * execução) e a escrita canônica dele não aconteceu. Sem esse
+     * identificador, a linha fica indistinguível de qualquer outro erro e a
+     * retentativa **assina de novo** — medido: `cobrou=1 ·
+     * transactionId_na_linha=null · errorCode=erro_desconhecido · [S3-RETRY]
+     * assinar=1`.
+     */
+    const provaEmFuga =
+      estado.cobrada && estado.transactionId !== null && !estado.provaGravada;
+
+    if (provaEmFuga) {
+      /* Antes de qualquer outra coisa, o identificador vai para o log — é o
+         único fio para reconciliar contra a fatura se todas as escritas
+         falharem. ⛔ Nada de paciente aqui: id opaco do provedor, alvo e
+         tentativa. */
+      log.assinatura.error(
+        "cobrou e a confirmação não foi gravada: reconciliar pelo transactionId",
+        error,
+        {
+          transactionId: estado.transactionId,
+          tentativaId: tentativa.id,
+          targetKind: input.alvo.kind,
+          targetId: input.alvo.id,
+        },
+      );
+    }
+
+    let provaSalvaNaSegunda = false;
     await input.repositorio
       .registrarErro(tentativa.id, {
-        errorCode: codigoDoErro(error),
+        /* ⚠️ Código PRÓPRIO quando a cobrança aconteceu sem confirmação: o
+           evento mais caro do sistema não pode se chamar `erro_desconhecido`
+           como qualquer outro. É o que torna a linha reconciliável. */
+        errorCode: provaEmFuga ? "signature.confirmacao_nao_gravada" : codigoDoErro(error),
         errorDetail: envelopeDoErro(error),
         /* 🔴 Crédito gasto não vira tentativa perdida: com a assinatura já
            cobrada, a linha CONTINUA `ASSINADA` e a próxima tentativa só baixa. */
-        manterAssinada: cobrada,
+        manterAssinada: estado.cobrada,
+        /* A SEGUNDA tentativa de persistir a prova, por uma chamada
+           independente da que falhou. */
+        transactionId: provaEmFuga ? estado.transactionId : null,
+      })
+      .then(() => {
+        provaSalvaNaSegunda = true;
       })
       /* Falhar ao registrar o erro não pode substituir o erro original — quem
          chamou perderia a causa e ganharia uma falha de escrita. */
       .catch(() => undefined);
+
+    if (provaEmFuga && !provaSalvaNaSegunda) {
+      /*
+       * ⚠️ A RESIDUAL, declarada em vez de escondida: com o banco fora do ar
+       * não há onde gravar, e o `transactionId` só existe no log. O que impede
+       * a segunda cobrança neste estado NÃO é uma trava nossa — é que a
+       * retentativa também não conseguiria abrir a linha. Quando o banco
+       * voltar, o carimbo da trava (que este ramo deliberadamente NÃO libera)
+       * segura o artefato até vencer.
+       *
+       * ⛔ O erro cru do banco não sobe: ele levaria o médico à frase genérica
+       * de "tente de novo", que é a classe ERRADA — repetir aqui pode criar
+       * uma segunda assinatura.
+       */
+      provaPerdida = true;
+      throw new SignatureProofLostError();
+    }
     throw error;
+  } finally {
+    /*
+     * 🔴 DESTRAVE CONDICIONAL AO DONO (achado F3, aplicado a esta trava desde
+     * o nascimento). Se o nosso carimbo já foi roubado por quem nos
+     * substituiu, `liberarTravaDaCobranca` não encontra nada e não mexe na
+     * trava alheia.
+     *
+     * ⛔ E não libera quando a cobrança aconteceu sem prova: ali o carimbo é a
+     * única coisa que separa o artefato de uma segunda assinatura real.
+     */
+    if (carimboDaTrava && !provaPerdida) {
+      await input.repositorio
+        .liberarTravaDaCobranca(tentativa.id, { carimbo: carimboDaTrava })
+        /* Falhar ao destravar não pode substituir o erro que estava subindo. */
+        .catch(() => undefined);
+    }
   }
 }
 
@@ -473,7 +777,7 @@ async function tentarAssinar(
   tentativaId: string,
   documentHash: string,
   hashVeioDaLinha: boolean,
-  marcarCobrada: () => void,
+  estado: EstadoDaCobranca,
 ): Promise<{ transactionId: string; signedAt: Date } | "refazer-upload"> {
   /*
    * 🔴 O PORTÃO DO ATO COBRADO, e o lugar dele é a regra. Uma linha acima da
@@ -518,10 +822,15 @@ async function tentarAssinar(
   }
 
   /* 🔴 A PARTIR DAQUI A ASSINATURA FOI COBRADA. A gravação do `transactionId`
-     vem imediatamente, antes de qualquer outra coisa. */
-  marcarCobrada();
+     vem imediatamente, antes de qualquer outra coisa — e o identificador fica
+     no `estado` ANTES da escrita, para o `catch` poder salvá-lo se ela falhar
+     (F4: sem isto, o `tx-…` que o provedor cobrou existe só nesta variável e
+     morre com a exceção). */
+  estado.cobrada = true;
+  estado.transactionId = resultado.transactionId;
   await input.repositorio.registrarAssinatura(tentativaId, {
     transactionId: resultado.transactionId,
   });
+  estado.provaGravada = true;
   return { transactionId: resultado.transactionId, signedAt: resultado.signedAt };
 }

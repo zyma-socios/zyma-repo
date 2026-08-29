@@ -88,10 +88,32 @@ function repositorioEmMemoria() {
         documentHash: null,
         transactionId: null,
         status: "INICIADA",
+        signingStartedAt: null,
         updatedAt: new Date("2026-08-29T10:00:00.000Z"),
       };
       linhas.set(chave, nova);
       return { ...nova } as never;
+    },
+    /*
+     * 🔴 A trava do ato cobrado, com o MESMO predicado do banco. Um dublê que
+     * tomasse sempre faria "a segunda execução é recusada" passar por
+     * construção; um que nunca tomasse prenderia todo caso feliz deste arquivo.
+     */
+    async tomarTravaDaCobranca(
+      id: string,
+      { agora, limite }: { agora: Date; limite: Date },
+    ) {
+      const l = achar(id);
+      const atual = (l.signingStartedAt as Date | null | undefined) ?? null;
+      if (atual !== null && atual.getTime() > limite.getTime()) return null;
+      l.signingStartedAt = agora;
+      return agora;
+    },
+    async liberarTravaDaCobranca(id: string, { carimbo }: { carimbo: Date }) {
+      const l = achar(id);
+      const atual = (l.signingStartedAt as Date | null | undefined) ?? null;
+      /* CONDICIONAL AO DONO: carimbo alheio não é tocado. */
+      if (atual !== null && atual.getTime() === carimbo.getTime()) l.signingStartedAt = null;
     },
     async registrarUpload(id: string, d: { documentHash: string }) {
       achar(id).documentHash = d.documentHash;

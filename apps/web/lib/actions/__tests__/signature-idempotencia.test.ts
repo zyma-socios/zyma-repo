@@ -80,6 +80,8 @@ interface Linha {
   bytesReceived: number | null;
   errorCode: string | null;
   errorDetail: unknown;
+  /** A trava do ato cobrado — o MESMO predicado que o `UPDATE` do banco usa. */
+  signingStartedAt: Date | null;
   updatedAt: Date;
 }
 
@@ -104,10 +106,36 @@ function repositorioEmMemoria(tenantId: string) {
         bytesReceived: null,
         errorCode: null,
         errorDetail: null,
-        updatedAt: new Date("2026-08-29T10:00:00.000Z"),
+        signingStartedAt: null,
+        /* ⚠️ RELATIVO ao relógio do caso, nunca um instante de parede absoluto:
+           fixture com data fixa comparada contra `Date.now()` é bomba-relógio,
+           e este sprint já pagou por uma (5 casos vermelhos meia hora depois de
+           escrita). Aqui o valor só precisa ser "antes de agora". */
+        updatedAt: new Date(Date.now() - 60_000),
       };
       linhas.set(chave, nova);
       return { ...nova };
+    },
+    /**
+     * A TRAVA DO ATO COBRADO, com o MESMO predicado do banco.
+     *
+     * ⚠️ O que este dublê prova é a DECISÃO da orquestração (tomar antes de
+     * cobrar, recusar quando não tomou, liberar só o próprio carimbo). O que
+     * ele NÃO prova é a atomicidade sob concorrência real — isso é
+     * `test/assinatura-concorrencia.db.test.ts`, contra o Postgres, e sem ele
+     * este arquivo seria dublê confirmando a forma que eu escrevi.
+     */
+    async tomarTravaDaCobranca(id, { agora, limite }) {
+      const l = achar(id);
+      const livre = l.signingStartedAt === null || l.signingStartedAt <= limite;
+      if (!livre) return null;
+      l.signingStartedAt = agora;
+      return agora;
+    },
+    async liberarTravaDaCobranca(id, { carimbo }) {
+      const l = achar(id);
+      /* CONDICIONAL AO DONO: carimbo alheio não é tocado. */
+      if (l.signingStartedAt?.getTime() === carimbo.getTime()) l.signingStartedAt = null;
     },
     async registrarUpload(id, dados) {
       const l = achar(id);
@@ -132,7 +160,13 @@ function repositorioEmMemoria(tenantId: string) {
       const l = achar(id);
       l.errorCode = dados.errorCode;
       l.errorDetail = dados.errorDetail;
-      if (!dados.manterAssinada) l.status = "ERRO";
+      /* A SEGUNDA tentativa de persistir a prova da cobrança (F4). */
+      if (dados.transactionId) {
+        l.transactionId = dados.transactionId;
+        l.status = "ASSINADA";
+      } else if (!dados.manterAssinada) {
+        l.status = "ERRO";
+      }
       l.updatedAt = new Date();
     },
     async esquecerUpload(id) {
