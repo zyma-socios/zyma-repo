@@ -136,7 +136,17 @@ async function bancada(opts: OpcoesDoPort = {}) {
       tenantId: TENANT,
       draftId: "draft_1",
       approvedBy: MEDICO,
-      signedAt: new Date("2026-08-29T11:50:00.000Z"),
+      /* ☠️ RELATIVO, NUNCA ABSOLUTO — esta fixture já foi uma bomba-relógio.
+         `editEntryWithinWindow` compara este instante com o relógio numa janela
+         de 30 min. Cravado em `new Date("2026-08-29T11:50:00.000Z")`, o arquivo
+         passou a manhã inteira verde e virou 5 vermelhos às 12:20Z — para todo
+         mundo, em qualquer máquina, permanentemente. Dois dos casos mortos
+         carregavam `@spec:AC-4.2.2` e `@spec:AC-4.2.3`, e um deles era a âncora
+         anti-vácuo do arquivo: o teste que prova que os outros medem alguma
+         coisa morreu junto, então o arquivo rodava sem âncora e ninguém via.
+         ⚠️ Nenhuma trava pega isso: o `check-fuso` procura aritmética de fuso à
+         mão, não instante absoluto confrontado com `new Date()`. */
+      signedAt: new Date(Date.now() - 60_000),
       contentHash: "hash-do-json-do-prontuario",
       pdfKey: "documents/org_1/prontuario/entry_1.pdf",
       signedPdfKey: null,
