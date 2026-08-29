@@ -23,14 +23,42 @@ import { formatClinicTime } from "@/lib/date-format";
  * não tem backfill (D56).
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * 🙋 O DESEMPATE É A HORA DE EMISSÃO — decisão do dono, 29/08/2026
+ * 🙋 O DESEMPATE É A HORA DE EMISSÃO, E ELA VAI NA FRENTE — decisão do dono
  *
- * `Receita · 14:42`. O dado já existe no banco e já viajava até a tela; o que
- * faltava era usá-lo.
+ * `14:42 · Receita de Maria Aparecida…`. O dado já existe no banco e já viajava
+ * até a tela; o que faltava era usá-lo — e usá-lo no lugar que sobrevive.
  *
  * ⛔ **Não desempatar por ordinal** (*"Receita (1)"*, *"Receita (2)"*): o número
  * diz que são dois, não QUAL é qual — e a pergunta que o médico faz na hora de
  * marcar a caixa é a segunda.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A HORA ESTAVA NO FIM, E O `truncate` COME O FIM PRIMEIRO
+ *
+ * A primeira versão desta função punha a hora no sufixo. O desempate existia na
+ * STRING e **não chegava à tela**: os dois painéis renderizam o rótulo dentro de
+ * `min-w-0 truncate`, e o que é cortado é justamente o sufixo.
+ *
+ * Medido pelo gate `conserta-design-ruim` de 29/08/2026, com a Inter real:
+ *
+ *   375px  → o rótulo cabe em **198px** e precisa de **310px**
+ *   320px  → cabe 143px
+ *   1280px → cabe **175px** — o DESKTOP é PIOR que o celular, porque o `aside`
+ *            é fixo em `20rem` e a 375px o grid colapsa e o painel toma a
+ *            largura inteira
+ *
+ * Não existe viewport em que ele coubesse. Na tela real: 6 rótulos, 4 deles
+ * exibidos idênticos. E `Pedido de exame de <qualquer nome>` nunca mostrava a
+ * hora a 375px — o tipo do documento consumia o orçamento sozinho.
+ *
+ * ✅ Com a hora na FRENTE o custo medido é **0px** de altura e 0 de layout, e o
+ * que sobra depois do corte já é distinto. A alternativa (tirar o `truncate` e
+ * deixar quebrar) custava até +32px no pior caso — decisão do dono: opção A.
+ *
+ * ☠️ E a lição que fica: **a trava afirmava sobre a string** (`textContent`), e
+ * por isso ficou verde sobre uma tela em que os dois itens apareciam iguais. A
+ * trava de hoje corta o rótulo no orçamento visível ANTES de comparar
+ * (`test/rotulo-de-artefato.test.tsx`).
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * ⚠️ POR QUE UMA FUNÇÃO, E NÃO A INTERPOLAÇÃO EM CADA PAINEL
@@ -47,5 +75,5 @@ import { formatClinicTime } from "@/lib/date-format";
  * errado, que é pior do que não desempatar.
  */
 export function rotuloDeArtefato(doc: { title: string; createdAtISO: string }): string {
-  return `${doc.title} · ${formatClinicTime(new Date(doc.createdAtISO))}`;
+  return `${formatClinicTime(new Date(doc.createdAtISO))} · ${doc.title}`;
 }

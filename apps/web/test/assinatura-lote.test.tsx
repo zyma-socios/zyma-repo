@@ -662,13 +662,15 @@ describe("o painel é operável por teclado", () => {
     await bancada({ quantidade: 4 });
     const caixas = screen.getAllByRole("checkbox");
     expect(caixas).toHaveLength(4);
-    /* ⚠️ Prefixo e não igualdade: o rótulo de um documento carrega a HORA DE
-       EMISSÃO depois do título, porque dois artefatos do mesmo tipo e paciente
-       têm `title` idêntico e a caixa errada custa uma assinatura real. Quem
-       cobra o desempate é `test/rotulo-de-artefato.test.tsx`; aqui o que se
-       afirma é a ASSOCIAÇÃO rótulo→controle. */
+    /* ⚠️ CONTÉM, e não prefixo nem igualdade: o rótulo de um documento carrega
+       a HORA DE EMISSÃO — e desde 29/08/2026 ela vai NA FRENTE do título,
+       porque o `truncate` come o fim e o desempate não chegava à tela. Um
+       matcher ancorado no começo trava a POSIÇÃO do desempate, que é forma de
+       conserto e não propriedade; o que este caso afirma é a ASSOCIAÇÃO
+       rótulo→controle. Quem cobra o desempate é
+       `test/rotulo-de-artefato.test.tsx`. */
     for (const nome of ["Prontuário", "Documento 1", "Documento 2", "Documento 3"]) {
-      expect(screen.getByRole("checkbox", { name: new RegExp(`^${nome}`) })).toBeTruthy();
+      expect(screen.getByRole("checkbox", { name: new RegExp(nome) })).toBeTruthy();
     }
   });
 
@@ -676,8 +678,8 @@ describe("o painel é operável por teclado", () => {
     /* O alvo de toque é o rótulo inteiro, não os 20px da caixa — é o que a
        associação compra, e é o que serve tanto ao teclado quanto ao dedo. */
     await bancada({ quantidade: 3 });
-    const rotulo = screen.getByText(/^Documento 1 /);
-    const caixa = screen.getByRole("checkbox", { name: /^Documento 1 / });
+    const rotulo = screen.getByText(/Documento 1(?!\d)/);
+    const caixa = screen.getByRole("checkbox", { name: /Documento 1(?!\d)/ });
     expect(caixa.getAttribute("aria-checked")).toBe("true");
 
     await act(async () => {

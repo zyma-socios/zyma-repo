@@ -420,9 +420,16 @@ const SUPERFICIES: Superficie[] = [
     recusa: { error: "O provedor recusou a assinatura deste documento (712)." },
     montar: montarPainelConectado,
     async clicar() {
-      /* O PRIMEIRO dos dois "Assinar" — o segundo é a outra metade da cruz e
-         tem de continuar destravado no mapa. */
-      const botao = screen.getAllByRole("button", { name: /^assinar$/i })[0]!;
+      /* O PRIMEIRO dos dois botões de assinar DOCUMENTO — o segundo é a outra
+         metade da cruz e tem de continuar destravado no mapa.
+         ⚠️ O nome acessível deixou de ser só `"Assinar"`: desde 29/08/2026 ele
+         carrega o rótulo do artefato, porque três botões chamados "Assinar" na
+         mesma lista são indistinguíveis por voz e cada um é uma assinatura
+         cobrada. O filtro exclui o botão do PRONTUÁRIO e o do LOTE, que é o que
+         ele sempre quis dizer. */
+      const botao = screen
+        .getAllByRole("button", { name: /^assinar /i })
+        .filter((b) => !/prontuário|selecionados/i.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))[0]!;
       fireEvent.click(botao);
       return botao;
     },

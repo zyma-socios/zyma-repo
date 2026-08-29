@@ -843,7 +843,23 @@ export function SignaturePanel({
                         quê, e o alvo de toque fica só na caixa de 20px. */}
                     <Label
                       htmlFor={pendentes.length >= 2 ? `assinar-${item.chave}` : undefined}
-                      className="min-w-0 truncate text-xs font-normal text-text-2"
+                      /* ☠️ `peer-disabled:opacity-100` NEUTRALIZA a variante
+                         herdada do DS, e é conserto de LEGIBILIDADE, não de
+                         estilo. Durante o lote o `<Checkbox>` fica `disabled`,
+                         e o `peer-disabled:opacity-40` do `label.tsx` levava
+                         TODO rótulo desta lista a **2,05:1** — medido a 375px
+                         pelo gate `conserta-design-ruim`. Os 20–60 s em que o
+                         médico mais quer conferir *o que está sendo assinado e
+                         cobrado* eram exatamente os segundos em que a lista
+                         ficava ilegível.
+                         ⚠️ O esmaecimento fica onde ele significa alguma coisa:
+                         na CAIXA, que é o controle inativo. O texto que
+                         IDENTIFICA o artefato não é controle — apagá-lo não
+                         comunica "desabilitado", comunica "não dá para ler".
+                         ⛔ Isto conserta a INSTÂNCIA. A variante do `Label` vale
+                         para os 13 call-sites do repo, e o DS manda decidir lá —
+                         está no relatório do gate com dono. */
+                      className="min-w-0 truncate text-xs font-normal text-text-2 peer-disabled:opacity-100"
                     >
                       {item.rotulo}
                     </Label>
@@ -883,6 +899,33 @@ export function SignaturePanel({
                       size={item.kind === "PRONTUARIO" ? "md" : "sm"}
                       loading={busy === (item.kind === "PRONTUARIO" ? "entry" : item.id)}
                       disabled={loteEmCurso}
+                      /*
+                       * ☠️ O NOME ACESSÍVEL CARREGA O RÓTULO — cada botão destes
+                       * é uma assinatura ICP-Brasil real e cobrada.
+                       *
+                       * Sem isto, uma consulta com três documentos oferece três
+                       * botões chamados `"Assinar"` e nada mais: quem navega por
+                       * voz ouve a mesma palavra três vezes e escolhe no escuro.
+                       * O desempate da hora tinha chegado ao checkbox e ao botão
+                       * de download, e parava aqui.
+                       *
+                       * ⚠️ O texto visível vem PRIMEIRO (WCAG 2.5.3, *Label in
+                       * Name*): quem usa comando de voz diz "Assinar" e o
+                       * comando tem de casar.
+                       *
+                       * ⛔ O prontuário fica de fora de propósito: ele é ÚNICO na
+                       * lista e o texto dele (`Assinar prontuário`) já o
+                       * identifica. Um `aria-label` ali só repetiria o visível.
+                       */
+                      aria-label={
+                        item.kind === "PRONTUARIO"
+                          ? undefined
+                          : `${
+                              estado === "erro" || doc?.status === "ERRO"
+                                ? "Tentar de novo"
+                                : "Assinar"
+                            } ${item.rotulo}`
+                      }
                       onClick={() =>
                         item.kind === "PRONTUARIO"
                           ? onSignProntuario()
