@@ -17,8 +17,25 @@ em **todo push para `dev`/`main`**:
    Client (`@repo/db db:generate`) → `pnpm --filter admin lint` →
    `pnpm --filter web lint` → `pnpm --filter admin check-types` →
    `pnpm --filter web check-types`.
-2. **`testes`**: mesma instalação, depois `pnpm --filter admin test` e
-   `pnpm --filter web test`.
+2. **`testes`**: mesma instalação, mais um **serviço Postgres 17** no runner,
+   `prisma migrate deploy`, o LOGIN do papel `zyma_app` e a conferência dele
+   (conecta, e não tem `SUPERUSER`/`BYPASSRLS`); depois
+   `pnpm --filter admin test` (sem `RUN_DB_TESTS`), `pnpm --filter web test`,
+   `@repo/core`, `@repo/contracts` e `@repo/db` — os três últimos com
+   `RUN_DB_TESTS=1` e `DATABASE_URL` apontando para o papel `zyma_app` do
+   contêiner.
+
+   ✅ **O banco de CI entrou em 29/08/2026**, por decisão do dono, e o motivo
+   está medido: o gate `testar-sistema:discriminacao` do sprint 4 da
+   `SPEC-ICP-CERTILLION` rodou a MESMA campanha de 51 mutações de dois jeitos e
+   achou **78,4% mortas** com o banco ligado contra **51,0%** medindo como o CI
+   rodava. Os **36 casos** da diferença são os que separam UMA assinatura
+   ICP-Brasil cobrada de DUAS.
+
+   ⚠️ `apps/admin` roda **sem** `RUN_DB_TESTS`, e isso é deliberado: os dois
+   `.db.test.ts` dele leem atravessando tenants, o que o papel `zyma_app` não
+   faz — em produção quem os serve é o `zyma_admin`, que este job não
+   provisiona. Ligá-los aqui acenderia o papel errado, não defeito de produto.
 
 **Por que só admin + web, não o monorepo inteiro com `turbo run
 build`/`test` de tudo**: os dois guards de fronteira de dado clínico —
@@ -36,11 +53,11 @@ ambiental pré-existente e não relacionado (**B371**, symlink pendurado do
 `@sentry/nextjs`) — incluir `site` no CI hoje faria o pipeline vermelho
 por um motivo que nada tem a ver com o que este CI fiscaliza.
 
-`packages/db` fica de fora porque seu `lint` roda
-`check-app-write-grants.mts` contra um banco real (com `--pular-sem-banco`
-como fallback) — trazer isso para o CI sem banco de CI dedicado é escopo
-maior do que esta tarefa, e o item já está registrado como follow-up 4 em
-`docs/BUGS.md` (linha do B37/DIV6) sem prazo.
+⚠️ **Este parágrafo dizia que `packages/db` ficava de fora, e deixou de valer
+em 29/08/2026.** A suite de TESTES dele entrou no job `testes`, com o Postgres
+do runner. O que continua fora é o **`lint`** do pacote, que roda
+`check-app-write-grants.mts` contra um banco real — são duas coisas diferentes,
+e só a primeira foi resolvida.
 
 ## O que NÃO existe (limitação clara: PR/push-time × deploy-time)
 
@@ -127,9 +144,17 @@ confirmado pelo dono em 20/08:
 ## Segredos que os apps precisam para RODAR (não para este CI)
 
 Este CI não builda com `next build` completo (só `check-types`, que é
-`next typegen && tsc --noEmit` — não instancia env em runtime) nem toca
-banco real, então não precisa de `DATABASE_URL`/`STRIPE_*`/etc. no
-GitHub Actions. O `vercel.json` acima, por outro lado, roda `next build`
+`next typegen && tsc --noEmit` — não instancia env em runtime).
+
+⚠️ **A frase seguinte dizia "nem toca banco real, então não precisa de
+`DATABASE_URL`", e deixou de valer em 29/08/2026**: o job `testes` sobe um
+Postgres 17 no runner e define `DATABASE_URL`/`DIRECT_URL` apontando para ele.
+⚠️ Isso **não** acrescenta segredo nenhum ao GitHub Actions: o banco é um
+contêiner efêmero que morre com o job, e a senha (`zyma_ci`) está no próprio
+`ci.yml` de propósito — esconder num secret daria a impressão errada de que
+há dado ali dentro. ⛔ **Nenhuma credencial de Neon entra neste pipeline**, e
+não deve entrar: o CI não fala com dev nem com produção.
+Continua sem precisar de `STRIPE_*`/etc. O `vercel.json` acima, por outro lado, roda `next build`
 de verdade — e o `apps/web/build` já embutia o guard antes desta tarefa
 (`"build": "node ../../scripts/check-clinical-access.mjs && next build"`,
 `apps/web/package.json:9`); o `turbo run build` já dependia das envs que

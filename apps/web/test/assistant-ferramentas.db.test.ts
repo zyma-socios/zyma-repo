@@ -179,12 +179,31 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await prisma.$disconnect();
     });
 
-    it("as 10 ferramentas do papel rodam contra o schema vivo sem estourar", async () => {
+    it("as ferramentas de LEITURA do papel rodam contra o schema vivo sem estourar", async () => {
       /*
        * ☠️ ESTE CASO É SOBRE OS `select`, e é o mais barato de todos: um dublê
        * concorda com qualquer campo que você escreva, então nenhum teste
        * anterior podia dizer se `patient.cpf` ou `draft.state` ainda existem com
        * esse nome. Aqui, um campo renomeado é erro na hora.
+       *
+       * ═══════════════════════════════════════════════════════════════════
+       * ⚠️ O `toHaveLength(10)` LITERAL ENVELHECEU, E NÃO ERA DEFEITO DE
+       * PRODUTO
+       *
+       * O sprint 5 da `SPEC-ASSISTENTE-IA` acrescentou ao catálogo as SETE
+       * propostas de escrita (`EXECUTORES_DE_PROPOSTA`, commit `4f0b99f`), e o
+       * `buildRegistry` de um MEDICO passou a devolver **17**. O número 10 aqui
+       * ficou mentindo desde então — e ninguém viu porque este arquivo está
+       * atrás de `RUN_DB_TESTS=1`, que o CI não ligava. Legítimo do lado do
+       * produto: o docblock de `EXECUTORES` já diz *"os dez executores de
+       * LEITURA e as sete PROPOSTAS de escrita"*.
+       *
+       * ✅ O conserto não é trocar 10 por 17: as sete de escrita têm argumentos
+       * próprios e GRAVAM `AssistantProposal` — exercitá-las aqui mudaria o que
+       * este caso mede. O conjunto passou a ser **derivado** do registry menos a
+       * lista fechada `WRITE_TOOLS`, e o mapa de argumentos tem de cobrir
+       * exatamente esse conjunto: ferramenta de leitura nova nasce VERMELHA,
+       * ferramenta de escrita nova entra sozinha e não polui este caso.
        */
       const argumentos: Record<string, unknown> = {
         buscar_ajuda: { pergunta: "como cadastro um paciente?" },
@@ -199,8 +218,24 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
         pendencias_de_revisao: {},
       };
 
-      const nomes = buildRegistry(ctx.memberRole).map((t) => t.name);
-      expect(nomes).toHaveLength(10);
+      const { WRITE_TOOLS } = await import("@repo/contracts");
+      const catalogo = buildRegistry(ctx.memberRole).map((t) => t.name);
+      const nomes = catalogo.filter(
+        (n) => !(WRITE_TOOLS as readonly string[]).includes(n),
+      );
+
+      /* ÂNCORA ANTI-VÁCUO: sem ela, um `buildRegistry` que devolvesse lista
+         vazia (papel sem permissão, filtro quebrado) faria o laço abaixo não
+         executar nada e o caso passaria "provando" os `select` de ninguém. */
+      expect(catalogo.length, "o registry não devolveu ferramenta nenhuma").toBeGreaterThan(
+        0,
+      );
+      /* 🔴 O conjunto é DERIVADO, e o mapa de argumentos tem de cobri-lo
+         exatamente: leitura nova sem argumento aqui nasce vermelha, e argumento
+         órfão (ferramenta removida) também. */
+      expect(nomes.slice().sort(), "o mapa de argumentos divergiu do registry").toEqual(
+        Object.keys(argumentos).sort(),
+      );
 
       for (const nome of nomes) {
         const resultado = await executarFerramenta(ctx, nome, argumentos[nome]);
