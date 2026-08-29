@@ -20,7 +20,7 @@
         "versao": {"type": "string"},
         "status": {"type": "string"},
         "atualizado_em": {"type": "string"},
-        "prd_ref": {"type": "string"}
+        "prd_ref": {"type": ["string", "null"]}
       }
     },
     "sprints": {"type": "array", "items": {"$ref": "#/$defs/sprint"}}
@@ -82,7 +82,7 @@
         "quando": {"type": "string"},
         "resultado": {
           "type": "string",
-          "pattern": "^(verde|ok|passou|vermelho|falhou|reprovou|🟢|🔴|🟡)",
+          "pattern": "(?i)^(verde|ok|passou|aprovou|aprovado|passa|vermelho|falhou|reprovou|reprova|🟢|🔴|🟡)",
           "description": "Começa pelo veredito, e só depois o detalhe. A convenção de emoji (🟢/🔴) veio de um projeto real e é aceita — o que não se aceita é o campo ABRIR com a narrativa, porque aí nenhuma ferramenta sabe se passou."
         },
         "evidencia": {"type": "string"},

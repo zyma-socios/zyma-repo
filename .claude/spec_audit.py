@@ -142,6 +142,34 @@ SCHEMA_CANDIDATOS = (
 )
 
 
+VERDE_PREFIXOS = ("verde", "ok", "passou", "aprovou", "aprovado", "passa", "🟢")
+
+
+def resultado_verde(valor):
+    """O veredito do gate, tolerante à convenção de emoji.
+
+    ⚠️ RÉGUA DUPLICADA — o gêmeo é `_resultado_verde()` no
+    `verificar_projeto.py`, e os dois TÊM que concordar. Não dá para
+    importar um do outro: os dois são standalone e são copiados
+    separadamente para os projetos. A divergência entre eles é o que o
+    caso `vocabulario_de_verde_bate_entre_as_ferramentas` (na suíte do
+    `verificar_projeto`) existe para pegar.
+
+    Por que a tolerância existe, e por que ela custou caro: os 54
+    registros reais de uma base escrevem `🟢 PASSOU na 4ª rodada (contra
+    698848e)`, `🟢 APROVOU — 0 achado 🔴, 1 🟡 novo`. Quando o
+    `verificar_projeto` aprendeu a convenção e este script NÃO, o
+    resultado foi pior que o problema original: **8 gates verdes lidos
+    como reprovados** numa SPEC viva, reportados a quem estava
+    trabalhando. Instrumento que dá falso vermelho gasta a confiança de
+    quem o lê — e quem lê passa a ignorar os vermelhos verdadeiros.
+
+    A regra que fica: o campo COMEÇA pelo veredito. Se abrir com
+    narrativa, nenhuma ferramenta sabe se passou, e aí não conta.
+    """
+    return str(valor or "").strip().lower().startswith(VERDE_PREFIXOS)
+
+
 def carregar_schema():
     """Devolve o schema, ou None se não achar. Falha ABERTO de propósito."""
     for c in SCHEMA_CANDIDATOS:
@@ -832,9 +860,9 @@ def auditar(spec, args, rep):
             if e is None:
                 rep.erro(f"sprint {sid} `done` sem registro do gate `{g}` em "
                          f"`gates_executados` — declarar gate não é rodar gate")
-            elif str(e.get("resultado", "")).lower() not in ("verde", "ok", "passou"):
+            elif not resultado_verde(e.get("resultado")):
                 rep.erro(f"sprint {sid}: gate `{g}` registrado como "
-                         f"`{e.get('resultado')}` e o sprint está `done`")
+                         f"`{str(e.get('resultado'))[:60]}` e o sprint está `done`")
             elif not str(e.get("evidencia", "")).strip():
                 rep.erro(f"sprint {sid}: gate `{g}` registrado sem `evidencia`")
         if declarados and not str(s.get("evaluator_relatorio", "")).strip():

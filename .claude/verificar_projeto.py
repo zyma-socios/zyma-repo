@@ -347,20 +347,31 @@ def bloco_harness(r, rep):
                 break
 
 
+VERDE_PREFIXOS = ("verde", "ok", "passou", "aprovou", "aprovado", "passa", "🟢")
+
+
 def _resultado_verde(valor):
     """O veredito do gate, tolerante à convenção de emoji.
 
     Medido num projeto real: 54 registros de gate e o campo `resultado`
-    escrito como `🟢`, `🟢 passou`, `🟢 — 18/18 criteria com it() taggeado`.
-    A convenção é boa (o emoji carrega o veredito e a prosa carrega a
-    nuance) e é mais antiga que esta função — quem tinha que aprender era
-    a checagem, não o projeto.
+    escrito como `🟢 PASSOU na 4ª rodada (contra 698848e)`, `🟢 APROVOU —
+    0 achado 🔴, 1 🟡 novo`. A convenção é boa (o emoji carrega o veredito
+    e a prosa carrega a nuance) e é mais antiga que esta função — quem
+    tinha que aprender era a checagem, não o projeto.
+
+    ⚠️ RÉGUA DUPLICADA — o gêmeo é `resultado_verde()` no `spec_audit.py`,
+    e os dois TÊM que concordar. Não dá para importar um do outro: são
+    standalone e vão para os projetos separadamente. A primeira versão
+    disto ensinou a convenção só a ESTE arquivo, e o `spec_audit` seguiu
+    com comparação exata — resultado: 8 gates verdes lidos como
+    reprovados numa SPEC viva. O caso
+    `vocabulario_de_verde_bate_entre_as_ferramentas` existe para que essa
+    divergência não volte em silêncio.
 
     A regra que fica: o campo COMEÇA pelo veredito. Se abrir com narrativa,
     nenhuma ferramenta sabe se passou, e aí não conta como verde.
     """
-    t = str(valor or "").strip().lower()
-    return t.startswith(("verde", "ok", "passou", "🟢"))
+    return str(valor or "").strip().lower().startswith(VERDE_PREFIXOS)
 
 
 def gates_sem_prova(spec, head=None):
