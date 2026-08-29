@@ -2,7 +2,7 @@
   "spec_id": "SPEC-ICP-CERTILLION",
   "nome": "Assinatura ICP-Brasil de verdade, via Certillion",
   "criada_em": "2026-08-20",
-  "revisada_em": "2026-08-20 — revisão cruzada contra o código real; 14 correções de fiação aplicadas, ver `correcoes_da_revisao`",
+  "revisada_em": "2026-08-28 — modo Revisar sobre o SPRINT 4: os 24 acceptance criteria em prosa viraram 28 numerados e taggeados `@spec:AC-4.x.y`, com superfície de teste nomeada por feature, `page_structure` na 4.3 e as Q4/Q5 respondidas. Era a pré-condição do prompt de execução. | 2026-08-20 — revisão cruzada contra o código real; 14 correções de fiação aplicadas, ver `correcoes_da_revisao`",
   "objetivo": "Tirar a assinatura digital do mock e colocar assinatura ICP-Brasil com validade jurídica em produção, usando a API Certillion (e-Sec). Fecha o bloqueio de go-live registrado no AGENTS.md e no CHECKLIST-LANCAMENTO.",
   "substitui": "O antigo sprint 7 da SPEC-WEB-SITE, escrito sobre a BRy. Aquele sprint JÁ FOI REMOVIDO de lá em 20/08/2026 por outra sessão, e o levantamento foi preservado em docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md (marcado como CONSUMIDO). L1, L2, L3, L6 e L7 estão mapeadas para sprints daqui. L4 virou a lista dinâmica de PSCs (1.3). L5 caducou: era um produto específico da BRy; o equivalente virou a pergunta de metadados CFM/CFF, ainda aberta com o fornecedor (gap G2). L8 caducou junto com o adapter; o equivalente está nos acceptance criteria da 1.2.",
   "meta": {
@@ -1893,6 +1893,7 @@
           "id": "4.1",
           "categoria": "database",
           "descricao": "SignatureAttempt: a tabela que torna a retentativa segura e o consumo auditável.",
+          "superficie_de_teste": "O repositório de `SignatureAttempt` — as funções exportadas que gravam e retomam a tentativa — mais `psql` sob o papel `zyma_app` para as asserções de schema e RLS. ⛔ Não afirmar sobre o client do Prisma por dentro.",
           "caso_positivo": [
             "1. Migration: o modelo SignatureAttempt, com o unique em (tenantId, targetKind, targetId, sourceSha256) e dentro da RLS, MAIS `signingStartedAt DateTime?` em ProntuarioEntry — é a coluna que a 4.2 usa como trava da corrida, e ela nasce aqui.",
             "2. Antes de qualquer chamada, calcular o SHA-256 do PDF que VAI ser enviado e fazer upsert da tentativa.",
@@ -1909,18 +1910,19 @@
             "E se errorDetail contiver dado de paciente: não pode. Só status.code, name, detail e HTTP."
           ],
           "acceptance_criteria": [
-            "`migrate` exit 0, rollback limpo, RLS cobrindo a tabela nova",
-            "Teste: falha no download NÃO dispara nova assinatura",
-            "Teste: falha na assinatura NÃO dispara novo upload",
-            "Teste: retry do mesmo conteúdo reaproveita a linha e não cria segunda tentativa",
-            "Teste: leitura cross-tenant devolve vazio",
-            "Teste: errorDetail nunca carrega conteúdo do documento"
+            "`pnpm --filter @repo/db exec prisma migrate deploy` exit 0; o rollback devolve o schema ao estado anterior (colunas conferidas antes → depois → antes); e `SELECT relrowsecurity FROM pg_class WHERE relname = 'SignatureAttempt'` devolve `t`. ⚠️ Rodar com `RUN_DB_TESTS=1` — B425: o comando padrão sai verde com 170 skipped — e sob o papel `zyma_app`. ⛔ NUNCA o `neondb_owner` da `DIRECT_URL` (B443). @spec:AC-4.1.1",
+            "Teste: com a linha já carregando `transactionId`, a retentativa NÃO dispara nova assinatura — só o download. Afirmar sobre o port dublê (zero chamadas ao passo de assinar), não sobre o valor de retorno. @spec:AC-4.1.2",
+            "Teste: com a linha já carregando `documentHash` e sem `transactionId`, a retentativa NÃO dispara novo upload — só a assinatura. Mesma forma de asserção: contagem de chamadas ao port. @spec:AC-4.1.3",
+            "Teste: retentar o MESMO `sourceSha256` reaproveita a linha — a contagem de `SignatureAttempt` para o alvo continua 1 depois de N tentativas. ⚠️ Varrer TODO o domínio de `targetKind` (prontuário e os 3 tipos de documento), não um só: fixture única prova o ponto, a SPEC cobra a função. @spec:AC-4.1.4",
+            "Teste: leitura de `SignatureAttempt` de outro tenant devolve vazio — nas DUAS portas, sem GUC nenhum e sob `withTenant` do tenant errado. ☠️ A policy sozinha não cobre checagem de FK: se a tabela referenciar alvo de outro tenant, a saída é FK composta. @spec:AC-4.1.5",
+            "Teste: `errorDetail` nunca carrega conteúdo do documento nem dado de paciente — afirmado sobre TODO o domínio de erros que o adapter produz (a lista de códigos do port, não uma fixture escolhida), verificando que o JSON gravado contém só `status.code`, `name`, `detail` e o HTTP. @spec:AC-4.1.6"
           ]
         },
         {
           "id": "4.2",
           "categoria": "api_endpoint",
           "descricao": "signDocument e signProntuario orquestrando os 3 passos, com a trava da corrida.",
+          "superficie_de_teste": "As actions exportadas `signDocument` e `signProntuario`. Toda asserção observa nessa fronteira, com o port da Certillion dublê — nunca nas funções internas de orquestração.",
           "caso_positivo": [
             "1. As actions chamam os 3 passos separados do port, com a retomada da 4.1 — nunca um método monolítico.",
             "2. 🔴 Trava da corrida (L1): `signingStartedAt` é gravado ANTES do upload. `editEntryWithinWindow` recusa enquanto estiver preenchido e dentro do timeout.",
@@ -1940,15 +1942,15 @@
             "E se vier 400 USER_CANCELED: não é erro de sistema. Mensagem serena, sem stack trace, tentativa fica ERRO sem alarme."
           ],
           "acceptance_criteria": [
-            "Documento e prontuário assinados em homologação (evidência do validador externo cobrada como passo humano)",
-            "Teste com adapter lento: editEntryWithinWindow recusa durante a assinatura",
-            "Teste: assinatura que falha destrava a entry",
-            "Teste: assinatura travada expira e destrava",
-            "`pnpm --filter web lint` exit 0 — o guard clínico não acusa a mudança na projeção",
-            "AuditLog registra o contentHash assinado",
-            "Teste: retry após erro não gera segunda cobrança",
-            "Teste: 212 produz mensagem em pt-BR e alerta",
-            "Rate limit por médico testado"
+            "Um documento e um prontuário assinados em homologação, com a evidência do validador externo anexada — passo humano: exige certificado real e olho humano. ⏳ DEPENDE DA D78 (o certificado de teste foi pedido ao fornecedor e o pedido está em voo); enquanto ela não fechar, este criterion NÃO é executável e o `done` que o ignorar é delimitado, não completo. @spec:AC-4.2.1:manual",
+            "Teste com adapter lento: `editEntryWithinWindow` recusa a edição enquanto a assinatura está em curso — a recusa é lida na action exportada, não na função interna. @spec:AC-4.2.2",
+            "Teste: assinatura que falha destrava a entry — `signingStartedAt` volta a nulo em TODA classe de falha (erro do provedor, erro de rede, exceção do nosso código), não só na primeira que veio à cabeça. @spec:AC-4.2.3",
+            "Teste: assinatura que trava e não volta expira por `SIGNATURE_TIMEOUT_MS`, destrava a entry e registra no AuditLog. ⛔ O valor de hoje — 120s em `packages/core/src/adapters/certillion-signature.ts:72` — é TETO DE SEGURANÇA CHUTADO, não medição: não escrever que foi medido enquanto a D78 não fechar (CHECKLIST-LANCAMENTO, A6). @spec:AC-4.2.4",
+            "`pnpm --filter web lint` exit 0 — o guard clínico não acusa a entrada de `signingStartedAt` na projeção `CLINICAL_ACCESS_METADATA_ONLY`, arquivo fiscalizado pelo build (invariante 3). @spec:AC-4.2.5",
+            "Teste: o AuditLog registra o `contentHash` EFETIVAMENTE assinado — e ele bate com o SHA-256 dos bytes que foram ao provedor, não com um hash recalculado depois. É a prova de qual versão o PDF atesta. @spec:AC-4.2.6",
+            "Teste: retentar após erro não gera segunda cobrança — a contagem de chamadas ao passo de assinar do port continua 1 depois da retentativa sobre linha que já tem `transactionId`. @spec:AC-4.2.7",
+            "Teste: o código 212 (sem crédito no PSC) produz mensagem em pt-BR ao médico E alerta ao dono. A frase vem de `packages/contracts/src/resposta-sem-confirmacao.ts` como LITERAL ÚNICA — ⚠️ concatenação colapsa a união de tipo para `string` e a trava evapora. @spec:AC-4.2.8",
+            "Teste: 20 assinaturas do mesmo médico dentro de 5 min passam; a 21ª é recusada com mensagem clara; expirada a janela, a seguinte passa. Conta o ATO COBRADO (assinatura), não a requisição HTTP — decidido na Q5. ⚠️ O teto tem de comportar um lote de 4 artefatos E a retentativa dele, sem o produto disparar a própria trava. @spec:AC-4.2.9"
           ]
         },
         {
@@ -1956,6 +1958,7 @@
           "categoria": "frontend",
           "tipo_ui": "formulario",
           "descricao": "Assinar os artefatos da consulta de uma vez: um clique, N assinaturas independentes, com progresso item a item.",
+          "superficie_de_teste": "O `SignaturePanel` renderizado (`apps/web/components/scribe/signature-panel.tsx`), com as actions dublê. As asserções leem o que o médico vê e o que a action recebe — não o estado interno do componente.",
           "contexto": "Uma consulta produz até 4 artefatos assináveis — prontuário, receita, atestado e pedido de exame. Hoje são 4 cliques. O `SignaturePanel` (components/scribe/signature-panel.tsx) JÁ recebe `entry` e `documents` juntos e renderiza um botão por item: a superfície existe, falta a ação.",
           "decisao_de_arquitetura": "🔴 É orquestração NO CLIENTE sobre as actions que já existem — NÃO é o lote da API. O endpoint /signature aceita vários `hashes` numa chamada, e foi deliberadamente recusado: (a) não economiza dinheiro, porque o preço é por assinatura e não por chamada — 4 documentos custam 4 assinaturas dos dois jeitos; (b) cada documento ainda exige upload e download próprios, então o lote pouparia 3 idas de rede em ~12; (c) introduz falha parcial dentro de uma transação, com retomada de lote parcial, contra o modelo de SignatureAttempt por alvo que a 4.1 constrói. O lote de API só se paga em volume alto — fica reservado para o job de re-carimbo do acervo, que é outra SPEC (gap G1).",
           "caso_positivo": [
@@ -1979,20 +1982,88 @@
             "E se o prontuário estiver com `signingStartedAt` preenchido por outra aba: o item é recusado com mensagem clara e o lote segue para os documentos."
           ],
           "acceptance_criteria": [
-            "— baseline `formulario` aplicado: validação inline, botão desabilitado enquanto processa, erro sem perder a seleção, sucesso com feedback, dirty state, navegação por teclado —",
-            "Teste: 4 artefatos pendentes, um clique, 4 assinaturas registradas em SignatureAttempt",
-            "Teste: erro de sessão (249) no 2º item ABORTA o 3º e o 4º; o 1º permanece assinado",
-            "Teste: cancelamento do médico (400) no 2º item ABORTA o restante",
-            "Teste: erro do documento (713) no 2º item NÃO impede o 3º e o 4º — depende do erro de domínio `SignatureDocumentRejectedError`, criado na 1.2",
-            "`podeAssinar(n)` existe como ponto de extensão e é chamado antes da primeira assinatura do lote (o comportamento real dela chega na 5.1)",
-            "Teste: retentar depois de falha parcial não reenvia o que já assinou",
-            "Com 1 artefato pendente, o botão de lote não é renderizado",
-            "375px verificado e passada de acessibilidade — checkbox com rótulo associado e navegação por teclado"
-          ]
+            "Teste: enquanto o lote roda, o botão de disparo não aceita um segundo acionamento — e a asserção vale INCLUSIVE se ele for `type=\"submit\"`. ⚠️ `packages/ui/src/button.tsx:97` neutraliza o `onClick` quando `loading` mas NÃO o submit; foram 13 botões achados assim (B446), então a trava pode ser PINTURA. Afirmar sobre o efeito (nenhuma segunda chamada à action), nunca sobre o atributo `disabled`. @spec:AC-4.3.1",
+            "Teste: erro em qualquer item do lote não perde a seleção dos checkboxes — o médico continua vendo o que escolheu e retenta sem remarcar. @spec:AC-4.3.2",
+            "Teste: ao terminar, o painel exibe um resumo com quantos assinaram e quantos falharam. 🔴 O número exibido é lido do que `SignatureAttempt` registrou, não de um contador do cliente — a frase \"4 de 4 assinados\" tem de ser VERDADEIRA no instante em que é escrita. É a lição da B432/D68, onde seis gates conferiram se a frase EXISTIA e nenhum se ela era verdadeira. @spec:AC-4.3.3",
+            "Teste: sair da página com o lote em andamento dispara aviso — o análogo de dirty state neste painel, porque o que se perde de vista não é texto não salvo, é assinatura paga em curso. @spec:AC-4.3.4",
+            "Teste: o painel é operável só por teclado — marcar, desmarcar e disparar o lote, com ordem de tabulação previsível. @spec:AC-4.3.5",
+            "Teste: 4 artefatos pendentes, um clique, 4 assinaturas registradas em `SignatureAttempt`. @spec:AC-4.3.6",
+            "Teste: erro de sessão (249) no 2º item ABORTA o 3º e o 4º; o 1º permanece assinado. ⚠️ Ver `nota_de_dominio_do_lote`: um caso com 4 artefatos idênticos prova um PONTO, e o domínio desta regra é {posição da falha} × {classe do erro} × {quantidade do lote}. @spec:AC-4.3.7",
+            "Teste: cancelamento do médico (400 USER_CANCELED) no 2º item ABORTA o restante — é a falha mais provável de um lote, e se ele cancelou não quer continuar. @spec:AC-4.3.8",
+            "Teste: erro do documento (713) no 2º item NÃO impede o 3º e o 4º — depende do erro de domínio `SignatureDocumentRejectedError`, criado na 1.2. @spec:AC-4.3.9",
+            "Teste: `podeAssinar(n)` é chamado ANTES da primeira assinatura do lote — a asserção é sobre a ORDEM (nenhuma chamada ao port antes dela), não sobre a existência da função. Na 4.3 ela devolve sempre `{ ok: true, restante: null }`; o corpo real chega na 5.1. ⛔ Não inventar teto aqui. @spec:AC-4.3.10",
+            "Teste: retentar depois de falha parcial não reenvia o que já assinou — o item assinado sai da seleção e o port não é chamado para ele. @spec:AC-4.3.11",
+            "Teste: com 1 artefato pendente, o botão de lote não é renderizado — um botão de lote para um item é ruído. @spec:AC-4.3.12",
+            "375px verificado e passada de acessibilidade em navegador real: checkbox com rótulo associado e navegação por teclado. Passo humano. @spec:AC-4.3.13:manual"
+          ],
+          "baseline_ui": {
+            "arquetipo_herdado": "formulario (criterios-ui.md)",
+            "traduzido_em": "AC-4.3.1 a AC-4.3.5",
+            "por_que_traduzir": "🔴 O painel de assinatura NÃO é um formulário de create/edit: não há campo para validar nem preenchimento a perder. Colar os 6 itens do baseline canônico produziria criteria que passam por VACUIDADE — a mesma classe de 'requisito literal vira crença compartilhada' que fez seis gates aprovarem o rodapé mentiroso (B432/D68). Decidido na Q4.",
+            "nao_repete_o_AC_3_2_6": "O defeito do AC-3.2.6 era critério de UI numa feature que NÃO é tela. A 4.3 é tela, então aquele defeito não se repete; o irmão dele, sim — arquétipo de UI errado para a tela que ela é. É o que esta tradução fecha.",
+            "itens_descartados": [
+              "Validação inline por campo — SEM OBJETO: o painel não tem campo de entrada, só checkboxes e um botão.",
+              "Máscaras/formatos locais (CPF, telefone, R$, datas) — SEM OBJETO pela mesma razão; já vinha ausente da linha original."
+            ],
+            "item_traduzido": "Dirty state deixou de ser 'aviso ao sair com alterações não salvas' e virou AC-4.3.4, 'aviso ao sair com o lote em andamento' — aqui o que se perde não é texto, é assinatura paga em curso."
+          },
+          "nota_de_dominio_do_lote": "⚠️ A regra de abortar/seguir (AC-4.3.7, AC-4.3.8, AC-4.3.9) é uma PROPRIEDADE, e a asserção tem de varrer o domínio dela: {posição da falha no lote} × {classe do erro: sessão/certificado, cancelamento, timeout, documento} × {quantidade de itens}. Um caso com 4 artefatos idênticos e falha sempre no 2º prova UM PONTO. Lastro: B442, quatro episódios num lote só em que a trava era honesta e o domínio era uma CRUZ em vez de uma GRADE.",
+          "page_structure": {
+            "rota": "Não é rota nova — é o `SignaturePanel` (`apps/web/components/scribe/signature-panel.tsx`, 603 linhas) dentro da tela de consulta. A superfície JÁ EXISTE e já recebe `entry` e `documents` juntos; falta a ação de lote.",
+            "tipo_ui": "formulario (arquétipo herdado — ver `baseline_ui`: os itens sem objeto foram descartados com razão escrita)",
+            "layout": "O painel hoje lista o prontuário e cada documento com um botão individual. A 4.3 acrescenta uma coluna de seleção e um botão único acima da lista. ⛔ Os botões individuais PERMANECEM — quem assina um por vez não perde nada.",
+            "regioes": [
+              {
+                "regiao": "Cabeçalho do lote",
+                "componentes": [
+                  "contador de selecionados",
+                  "botão 'Assinar selecionados (N)'"
+                ],
+                "dados": "N = artefatos pendentes marcados. Todos marcados por padrão.",
+                "⚠️": "Com 1 pendente, esta região inteira não é renderizada (AC-4.3.12). Se o botão for `type=\"submit\"`, a trava de `loading` do `button.tsx` NÃO o segura (AC-4.3.1)."
+              },
+              {
+                "regiao": "Lista de artefatos",
+                "componentes": [
+                  "checkbox com rótulo associado",
+                  "nome do artefato",
+                  "estado do item",
+                  "botão individual (preexistente)"
+                ],
+                "dados": "`entry` + `documents`, já recebidos pelo componente hoje.",
+                "estados_por_item": [
+                  "pendente",
+                  "assinando",
+                  "assinado",
+                  "erro"
+                ],
+                "⚠️": "Artefato já assinado não aparece com checkbox — aparece com selo e data."
+              },
+              {
+                "regiao": "Resumo do lote",
+                "componentes": [
+                  "quantos assinaram",
+                  "quantos falharam",
+                  "caminho de retentar só os que falharam"
+                ],
+                "dados": "🔴 Lido do que `SignatureAttempt` registrou, NÃO de contador do cliente (AC-4.3.3).",
+                "⚠️": "Aparece ao fim do lote, inclusive quando ele abortou no meio — abortado também é fim."
+              }
+            ],
+            "estados_da_pagina": [
+              "sem artefato pendente (nada a assinar)",
+              "com 1 pendente (sem botão de lote)",
+              "com 2+ pendentes",
+              "lote em curso",
+              "lote abortado no meio",
+              "lote concluído"
+            ]
+          }
         }
       ],
       "prompt_de_execucao": "docs/sessoes/prompt-sprint-4-icp-certillion.md (gerado em 28/08/2026)",
-      "pre_condicao_do_prompt": "🔴 Os 24 acceptance criteria deste sprint NAO estao numerados nem taggeados — medido em 28/08/2026: zero ocorrencias de @spec: nos criteria das features 4.1, 4.2 e 4.3. E a mesma lacuna que mantem o sprint 6 em rascunho e que o evaluator apontou em QUATRO avaliacoes seguidas sobre o AC-3.2.6: sem numero, nenhum teste carrega tag, o check-spec-tags nao tem o que conferir, e o evaluator nao consegue reprovar por criterion ausente. ⛔ Passar pela skill criar-specs em modo Revisar ANTES da primeira linha de codigo — e isso e trabalho do product-manager, nao do coder."
+      "pre_condicao_do_prompt": "✅ RESOLVIDA em 28/08/2026, pela `criar-specs` em modo Revisar, ANTES da primeira linha de código — ver `criteria_nota` e as Q4/Q5. O sprint 4 tem 28 acceptance criteria numerados e taggeados `@spec:AC-4.x.y`. ⛔ NÃO REABRIR. | TEXTO ORIGINAL, mantido porque a próxima sessão precisa saber o que era: 🔴 Os 24 acceptance criteria deste sprint NAO estao numerados nem taggeados — medido em 28/08/2026: zero ocorrencias de @spec: nos criteria das features 4.1, 4.2 e 4.3. E a mesma lacuna que mantem o sprint 6 em rascunho e que o evaluator apontou em QUATRO avaliacoes seguidas sobre o AC-3.2.6: sem numero, nenhum teste carrega tag, o check-spec-tags nao tem o que conferir, e o evaluator nao consegue reprovar por criterion ausente. ⛔ Passar pela skill criar-specs em modo Revisar ANTES da primeira linha de codigo — e isso e trabalho do product-manager, nao do coder.",
+      "criteria_nota": "Numerados e taggeados `@spec:AC-4.x.y` em 28/08/2026, pela `criar-specs` em modo Revisar, ANTES da primeira linha de código — era a pré-condição registrada em `pre_condicao_do_prompt`. São 28 (6 na 4.1, 9 na 4.2, 13 na 4.3), contra os 24 em prosa de antes: o baseline de UI da 4.3 era UMA linha com seis propriedades dentro e virou cinco criteria traduzidos para o que o painel é (Q4). DOIS são `:manual` — AC-4.2.1 (homologação com validador externo, ⏳ travado pela D78) e AC-4.3.13 (375px + acessibilidade)."
     },
     {
       "id": 5,
@@ -2240,6 +2311,32 @@
       "por_que_e_pergunta_e_nao_achado": "Ninguém neste gate leu o contrato. A proposta comercial da e-Sec pode já trazer a cláusula; afirmar qualquer coisa sobre isso sem ler seria inventar. O achado é que **a SPEC não registra** — busca por `LGPD`, `operador`, `DPA` e `base legal` no JSON devolvia ZERO ocorrências — e por isso a próxima sessão não tem como saber.",
       "formato": "É o mesmo formato da `P13` da SPEC-ASSISTENTE-IA (nome de paciente indo a provedor de LLM), que bloqueia o GO-LIVE e não o merge. A diferença é que a P13 está vista e registrada; esta não estava em lugar nenhum.",
       "acao_sugerida": "Conferir com o Dudu junto do que já está na mesa dele, e registrar a resposta AQUI — inclusive se a resposta for 'o contrato já cobre'."
+    },
+    {
+      "id": "Q4",
+      "sprint": 4,
+      "bloqueante": false,
+      "status": "✅ RESPONDIDA em 28/08/2026",
+      "pergunta": "O criterion de baseline da 4.3 era uma linha só, sem número, com as seis propriedades do arquétipo `formulario` dentro. Explodir literalmente, traduzir para o que o painel é, ou manter sem tag como marcador?",
+      "resposta": "TRADUZIR E NUMERAR (dono, 28/08/2026). Viraram AC-4.3.1 a AC-4.3.5. Os dois itens sem objeto neste painel — validação inline por campo e máscaras — saem COM a razão escrita em `features[4.3].baseline_ui`; o dirty state entra traduzido como aviso ao sair com o lote em andamento.",
+      "impacto": "Sem isso, cinco propriedades de UI ficavam sem número e sem tag — e duas delas passariam por vacuidade se coladas do baseline canônico. Uma é o botão preso da B446, que a trava do `button.tsx` não segura quando o botão é `type=\"submit\"`.",
+      "afeta": [
+        "4.3"
+      ]
+    },
+    {
+      "id": "Q5",
+      "sprint": 4,
+      "bloqueante": false,
+      "status": "✅ RESPONDIDA em 28/08/2026",
+      "pergunta": "Qual o teto do rate limit de assinatura por médico (AC-4.2.9), e ele conta assinaturas ou requisições HTTP? O item 8 da 4.2 fala em assinaturas; o item 4 da 4.3 dimensiona por 4 artefatos × 3 chamadas = 12 requisições.",
+      "resposta": "20 ASSINATURAS POR 5 MINUTOS, POR MÉDICO, contando o ATO COBRADO e não a requisição HTTP (dono, 28/08/2026). Cabem 5 lotes cheios de 4 artefatos antes de travar, então a retentativa não dispara a própria trava.",
+      "ancoras_da_decisao": "A ação de abertura de sessão já usa `max: 6` numa janela de 5 min (`apps/web/lib/actions/signature.ts:280`) — a janela é reuso, não conceito novo. O PSC limita ~80 chamadas/min por CPF (R7, teto deles). A Q2 estima ~174 assinaturas/mês por médico, e o `SIGNATURE_MONTHLY_HARD_CAP` do desenvolvimento é 200/mês (D57).",
+      "impacto": "Destrava o AC-4.2.9, que dizia só 'rate limit por médico testado' — sem número o coder chutaria e o evaluator não teria como reprovar, a mesma forma que deixou o sprint 5 bloqueado pela Q2.",
+      "afeta": [
+        "4.2",
+        "4.3"
+      ]
     }
   ],
   "perguntas_ao_fornecedor": [

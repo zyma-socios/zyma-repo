@@ -25,6 +25,14 @@
 > AC-3.3.2, risco aceito e **não** teste que passou) e os 2 criteria que seguem
 > abertos (AC-3.2.6, AC-3.3.6).
 >
+> ✅ **Atualizado em 28/08/2026 — o SPRINT 4 foi numerado ANTES de começar.** A
+> `criar-specs` rodou em **modo Revisar** sobre ele, cumprindo a pré-condição que
+> o próprio prompt de execução registrava: os **24 acceptance criteria em prosa
+> viraram 28 numerados e taggeados** `@spec:AC-4.x.y` — 6 na 4.1, 9 na 4.2, 13 na
+> 4.3. Entraram junto a **superfície de teste** nomeada por feature, o
+> `page_structure` da 4.3 e as **Q4 e Q5 respondidas**. ⛔ A pré-condição está
+> fechada no JSON e **não se reabre**.
+>
 > ⛔ **Não reescrevi o espelho inteiro de propósito**: ele tem 300+ linhas e
 > reescrevê-lo à mão no fechamento é a maneira mais rápida de introduzir
 > divergência nova. Quem precisar dos sprints 2 e 3 exatos **lê o JSON**, que é o
@@ -195,6 +203,20 @@ em serverless e rate limit em memória não vale entre instâncias — é dívid
 
 > São dois pré-requisitos: o **3** pelo PDF (o documento precisa nascer com QR antes de virar acervo
 > assinado) e o **2** pela sessão do certificado (sem ela não há token de assinatura).
+
+✅ **Os 28 acceptance criteria** estão numerados e taggeados `@spec:AC-4.x.y` no JSON — 6 na 4.1,
+9 na 4.2, 13 na 4.3, dos quais **2 são `:manual`** (`AC-4.2.1`, homologação com validador externo,
+⏳ travado pela **D78**; e `AC-4.3.13`, 375px + acessibilidade). Cada feature declara a
+**superfície** onde os criteria observam. Prompt de execução em
+`docs/sessoes/prompt-sprint-4-icp-certillion.md`.
+
+⚠️ **O baseline de UI da 4.3 foi TRADUZIDO, não colado** (Q4). O arquétipo herdado é `formulario`,
+mas o painel de assinatura não é um formulário de create/edit: não há campo para validar nem
+preenchimento a perder. Dos seis itens do baseline canônico, **cinco viraram `AC-4.3.1` a
+`AC-4.3.5`** — com o *dirty state* traduzido para "aviso ao sair com o lote em andamento", porque
+aqui o que se perde não é texto, é assinatura paga — e **dois saíram por falta de objeto**, com a
+razão escrita em `features[4.3].baseline_ui`. Colá-los produziria criteria que passam por
+**vacuidade**, que é a classe da **B432/D68**.
 
 - **4.1 `database`** — `SignatureAttempt`, com unique em `(tenantId, targetKind, targetId, sourceSha256)`,
   **mais `signingStartedAt` em `ProntuarioEntry`** — a coluna que a 4.2 usa como trava.
@@ -370,6 +392,27 @@ Estes números são para o **contrato de produção**, que é o cenário real de
 desenvolvimento o disjuntor global fica em 200 e corta antes de qualquer franquia de plano — é o
 comportamento esperado, não bug. **A resposta não precisa esperar o contrato:** decidir os números
 agora deixa o sprint 5 pronto para quando ele sair.
+
+---
+
+## Respondidas na revisão do sprint 4 (28/08/2026)
+
+**✅ Q4 — a forma do baseline de UI da 4.3.** Era uma linha só, sem número, com as seis
+propriedades do arquétipo `formulario` dentro. **Traduzir e numerar** (dono, 28/08): viraram
+`AC-4.3.1` a `AC-4.3.5`, com os dois itens sem objeto descartados **com a razão escrita**.
+Uma das cinco é o botão preso da **B446** — e a asserção tem de valer **inclusive** quando o botão
+é `type="submit"`, porque `packages/ui/src/button.tsx:97` neutraliza o `onClick` no `loading` mas
+**não** o submit (13 botões foram achados assim).
+
+**✅ Q5 — o teto do rate limit por médico (`AC-4.2.9`).** O criterion dizia só "rate limit por
+médico testado" — sem número, o coder chuta e o evaluator não tem como reprovar, a mesma forma que
+deixou o sprint 5 travado na Q2. **20 assinaturas por 5 minutos, por médico, contando o ATO
+COBRADO** e não a requisição HTTP (dono, 28/08). Cabem 5 lotes cheios de 4 artefatos antes de
+travar, então a retentativa não dispara a própria trava.
+
+Âncoras da decisão: a abertura de sessão já usa `max: 6` em 5 min (`apps/web/lib/actions/signature.ts:280`)
+· o PSC limita ~80 chamadas/min por CPF (R7, teto deles) · a Q2 estima ~174 assinaturas/mês por
+médico · o disjuntor de desenvolvimento é 200/mês (D57).
 
 ---
 
