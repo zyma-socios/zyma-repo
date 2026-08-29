@@ -173,9 +173,18 @@ Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, o
    separada — reprova a entrega se for 🔴, vira issue se não for.
 5. **`done` é escrito por VOCÊ, com o registro junto.** Ao aprovar,
    preencha `gates_executados` do sprint (um registro por gate declarado:
-   gate · quando · resultado · evidência com comando e saída) e
+   gate · quando · resultado · evidência com comando e saída · **`contra`**,
+   o commit que aquele gate mediu, de `git rev-parse HEAD`) e
    `evaluator_relatorio` apontando o seu relatório — só então mude
-   `progress` para `done`. Isso não é burocracia: numa sessão real o coder
+   `progress` para `done`.
+   **Antes do veredito, rode `python .claude/verificar_projeto.py
+   --pacote ~/dev/dev-pack --head`**: ele recusa gate que mediu uma árvore
+   que não é a atual. Numa leva real três gates mediram `39dbbf8` com o
+   HEAD já em `2847edf`, e dois deles reprovaram por um defeito que o
+   commit seguinte tinha consertado — veredito sobre código que não
+   existia mais. `resultado` começa pelo veredito (`verde`/`ok`/`passou`/
+   `aprovou` ou 🟢) e só depois traz a nuance; abrir com narrativa faz o
+   registro virar ilegível para as travas. Isso não é burocracia: numa sessão real o coder
    rodou a suíte de testes, tratou "os testes passaram" como o gate
    inteiro, escreveu `done` no JSON com a própria mão e emendou no sprint
    seguinte; o gate pulado era o `verificar-seguranca`, que depois achou
