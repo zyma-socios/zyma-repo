@@ -1879,9 +1879,10 @@
         "testar-sistema:falhas",
         "verificar-seguranca:full",
         "conserta-design-ruim",
-        "acessibilidade"
+        "acessibilidade",
+        "testar-sistema:discriminacao"
       ],
-      "gates_razao": "Toca prontuário, documento, upload e dinheiro — piso máximo. A feature 4.3 acrescenta frontend, o que injeta as duas gates de UI.",
+      "gates_razao": "Toca prontuário, documento, upload e dinheiro — piso máximo. A feature 4.3 acrescenta frontend, o que injeta as duas gates de UI. | ⚠️ `testar-sistema:discriminacao` ACRESCENTADO em 29/08/2026, no fechamento: o overlay de risco o exige e a lista original não o declarava. É a MESMA falta que o `evaluator` apontou nos sprints 2 e 3 — declarada aqui antes de rodar, não depois.",
       "evaluator": {
         "agente": "evaluator",
         "como": "Assinar documento e prontuário em homologação. Cobrar a evidência do validador externo (passo humano). Provar por teste com adapter lento que a edição é recusada durante a assinatura, e que retentativa não gera segunda cobrança. Para a 4.3: exercitar o lote com falha injetada no 2º item, nas duas naturezas (sessão × documento), e conferir que o abort e o segue-adiante acontecem como especificado. Checklist de criterios-ui.md no painel."
@@ -1949,7 +1950,7 @@
             "`pnpm --filter web lint` exit 0 — o guard clínico não acusa a entrada de `signingStartedAt` na projeção `CLINICAL_ACCESS_METADATA_ONLY`, arquivo fiscalizado pelo build (invariante 3). @spec:AC-4.2.5",
             "Teste: o AuditLog registra o `contentHash` EFETIVAMENTE assinado — e ele bate com o SHA-256 dos bytes que foram ao provedor, não com um hash recalculado depois. É a prova de qual versão o PDF atesta. @spec:AC-4.2.6",
             "Teste: retentar após erro não gera segunda cobrança — a contagem de chamadas ao passo de assinar do port continua 1 depois da retentativa sobre linha que já tem `transactionId`. @spec:AC-4.2.7",
-            "Teste: o código 212 (sem crédito no PSC) produz mensagem em pt-BR ao médico E alerta ao dono. A frase vem de `packages/contracts/src/resposta-sem-confirmacao.ts` como LITERAL ÚNICA — ⚠️ concatenação colapsa a união de tipo para `string` e a trava evapora. @spec:AC-4.2.8",
+            "Teste: o código 212 (sem crédito no PSC) produz mensagem em pt-BR ao médico E alerta ao dono. A frase vem de `packages/contracts/src/signature.ts` (`mensagemSemCreditoNoPsc`, a copy da 2.3/D58) como LITERAL ÚNICA — ⚠️ concatenação colapsa a união de tipo para `string` e a trava evapora. 📝 PONTEIRO CORRIGIDO em 29/08/2026 (Q8): a redação original apontava `resposta-sem-confirmacao.ts`, que é o arquivo da família B446 — a copy do clique que NÃO recebe resposta. O 212 É uma resposta, então nunca foi de lá. ⚠️ É correção de FATO sobre o arquivo, não afrouxamento do criterion: a propriedade cobrada (literal única, sem concatenação) é a mesma de antes e já estava provada quando o erro foi achado. @spec:AC-4.2.8",
             "Teste: 20 assinaturas do mesmo médico dentro de 5 min passam; a 21ª é recusada com mensagem clara; expirada a janela, a seguinte passa. Conta o ATO COBRADO (assinatura), não a requisição HTTP — decidido na Q5. ⚠️ O teto tem de comportar um lote de 4 artefatos E a retentativa dele, sem o produto disparar a própria trava. @spec:AC-4.2.9"
           ]
         },
