@@ -35,7 +35,7 @@ type Repositorio = Awaited<
  *
  * Carrega AC-4.1.2, AC-4.1.3, AC-4.1.4 e AC-4.1.6.
  *
- * 🔴 **B424 — CONFIRA POR ARQUIVO**: a tag `@spec:AC-4.x.y` não tem namespace.
+ * 🔴 **B424 — CONFIRA POR ARQUIVO**: a tag `@spec` (com o número do criterion) não tem namespace.
  * As deste arquivo são todas da `SPEC-ICP-CERTILLION`.
  *
  * ═══════════════════════════════════════════════════════════════════════════

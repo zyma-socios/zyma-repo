@@ -9,7 +9,7 @@ import type { SignaturePort } from "@repo/core";
  * Carrega AC-4.2.2, AC-4.2.3, AC-4.2.4, AC-4.2.6, AC-4.2.7, AC-4.2.8 e
  * AC-4.2.9.
  *
- * 🔴 **B424 — CONFIRA POR ARQUIVO**: a tag `@spec:AC-4.x.y` não tem namespace e
+ * 🔴 **B424 — CONFIRA POR ARQUIVO**: a tag `@spec` (com o número do criterion) não tem namespace e
  * colide com outras SPECs. As deste arquivo são todas da `SPEC-ICP-CERTILLION`.
  *
  * ═══════════════════════════════════════════════════════════════════════════

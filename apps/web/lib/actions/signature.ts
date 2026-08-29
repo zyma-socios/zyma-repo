@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma, prisma, withTenant } from "@repo/db";
 import {
   DEFAULT_TEMPLATES,
+  ResumoDoLoteSchema,
   SIGNATURE_PROFILE_BY_KIND,
   SignDocumentSchema,
   SignProntuarioSchema,
@@ -19,7 +20,7 @@ import {
   SignatureAuthExpiredError,
   SignatureNoCreditsError,
   classificarFalhaDeAssinatura,
-  type SignatureFailureCode,
+  type SignatureFailureCode as RaioDaFalhaDeAssinatura,
   type StoragePort,
 } from "@repo/core";
 import { SIGNATURE_TIMEOUT_MS, generatePKCE } from "@repo/core/adapters";
@@ -95,7 +96,18 @@ type ActionResult<T = undefined> =
  * `classificarFalhaDeAssinatura` (`@repo/core`), pela CLASSE do erro, e o
  * porquê está no docblock dela.
  */
-export type { SignatureFailureCode };
+export type SignatureFailureCode = RaioDaFalhaDeAssinatura;
+
+/*
+ * ⛔ ALIAS DECLARADO, e NÃO `export type { … }` a partir do `@repo/core`.
+ *
+ * A segunda forma REPROVA O BUILD: num arquivo `"use server"` o Turbopack
+ * enumera os exports para montar a tabela de server actions, e um re-export de
+ * tipo entra nessa lista como valor —
+ * *"Export SignatureFailureCode doesn't exist in target module"*, medido no
+ * `pnpm build` de 29/08/2026. O `tsc` e a suíte inteira passam: só o build vê.
+ * É a razão de o `build` ser o QUARTO comando do fechamento (B423/B448).
+ */
 
 /**
  * O que uma falha de assinatura acrescenta ao `ActionResult` — nada, ou o raio.
@@ -466,6 +478,94 @@ export async function startSignatureAuth(
     console.error("[signature] falha ao iniciar conexão:", error);
     return { ok: false, error: friendlySignatureError(error, parsed.data.pscName) };
   }
+}
+
+/* ── O resumo do lote (feature 4.3) ───────────────────────────────────── */
+
+export interface ResumoDoLote {
+  /** Assinados E guardados — o PDF assinado está no nosso storage. */
+  assinados: number;
+  /** Tentados e não concluídos. Retentar é o gesto, e ele não recobra. */
+  falharam: number;
+  /** Selecionados que nem chegaram a ser tentados (o lote abortou antes). */
+  naoTentados: number;
+}
+
+/**
+ * O RESUMO DO LOTE, LIDO DO QUE `SignatureAttempt` REGISTROU (AC-4.3.3).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 POR QUE O NÚMERO NÃO PODE VIR DE UM CONTADOR DO CLIENTE
+ *
+ * A tela vai escrever *"4 de 4 assinados"*. Um contador incrementado no laço
+ * do navegador conta **as vezes que a action respondeu `ok`**, e isso não é a
+ * mesma coisa que assinatura registrada: `withTenant` é transação INTERATIVA
+ * (o COMMIT sai depois do callback), a resposta pode se perder na volta, e uma
+ * aba aberta em paralelo muda o mundo por baixo.
+ *
+ * ☠️ É a lição da **B432/D68**, e ela custou SEIS gates: o rodapé do PDF
+ * afirmava *"Documento assinado digitalmente conforme ICP-Brasil"* na EMISSÃO,
+ * quando todo documento nasce `NAO_ASSINADO`. Todos conferiram se a frase
+ * EXISTIA; nenhum, se ela era VERDADEIRA. **A pergunta que falta em todo gate:
+ * isto é verdade no instante em que é escrito?**
+ *
+ * ⚠️ E vale em dobro aqui, porque o número informa a decisão seguinte do
+ * médico: ler "4 de 4" sobre 3 assinaturas o faz entregar a receita que não
+ * saiu; ler "3 de 4" sobre 4 o faz assinar de novo — e repetir CRIA cobrança.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * OS TRÊS BALDES, E POR QUE `ASSINADA` NÃO CONTA COMO ASSINADO
+ *
+ *   `BAIXADA`  → assinado E guardado. É o único que conta como assinado.
+ *   `ASSINADA` → **cobrado e não guardado**: a assinatura saiu, o download ou
+ *                a gravação falhou. Para o médico o artefato NÃO está assinado
+ *                no sistema, então conta como falha — e é honesto, porque
+ *                retentar resolve e não recobra (a 4.1 retoma pelo
+ *                `transactionId`).
+ *   sem linha  → nem tentado. É o resto do lote quando ele abortou no meio, e
+ *                misturá-lo com falha faria o resumo acusar erro em documento
+ *                que ninguém tocou.
+ */
+export async function lerResumoDoLote(input: unknown): Promise<ActionResult<ResumoDoLote>> {
+  const ctx = await requireAppContext();
+  const denied = assertCanSign(ctx);
+  if (denied) return { ok: false, error: denied };
+
+  const parsed = ResumoDoLoteSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Dados inválidos." };
+
+  const linhas = await withTenant(ctx.tenantId, (tx) =>
+    tx.signatureAttempt.findMany({
+      where: {
+        /* ⚠️ `userId` além do tenant: a franquia é do MÉDICO (D58), e o resumo
+           do lote dele não conta o que a colega assinou no mesmo minuto. */
+        userId: ctx.userId,
+        OR: parsed.data.alvos.map((a) => ({ targetKind: a.kind, targetId: a.id })),
+      },
+      select: { targetKind: true, targetId: true, status: true, createdAt: true },
+      /* A tentativa MAIS RECENTE por alvo é a que vale: conteúdo corrigido abre
+         linha nova, e a antiga fala de um PDF que não existe mais. */
+      orderBy: { createdAt: "desc" },
+    }),
+  );
+
+  const maisRecente = new Map<string, string>();
+  for (const l of linhas) {
+    const chave = `${l.targetKind}|${l.targetId}`;
+    if (!maisRecente.has(chave)) maisRecente.set(chave, l.status);
+  }
+
+  let assinados = 0;
+  let falharam = 0;
+  let naoTentados = 0;
+  for (const alvo of parsed.data.alvos) {
+    const status = maisRecente.get(`${alvo.kind}|${alvo.id}`);
+    if (status === "BAIXADA") assinados += 1;
+    else if (status === undefined) naoTentados += 1;
+    else falharam += 1;
+  }
+
+  return { ok: true, data: { assinados, falharam, naoTentados } };
 }
 
 /* ── Assinatura de Document ───────────────────────────────────────────── */

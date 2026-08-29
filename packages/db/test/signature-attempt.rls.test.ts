@@ -8,7 +8,7 @@ import { prisma, withTenant } from "../src/index";
  *
  * Carrega as tags AC-4.1.1, AC-4.1.4 e AC-4.1.5.
  *
- * 🔴 **B424 — CONFIRA POR ARQUIVO**: a tag `@spec:AC-4.x.y` não tem namespace e
+ * 🔴 **B424 — CONFIRA POR ARQUIVO**: a tag `@spec` (com o número do criterion) não tem namespace e
  * colide com outras SPECs. As deste arquivo são todas da `SPEC-ICP-CERTILLION`.
  *
  * ═══════════════════════════════════════════════════════════════════════════
