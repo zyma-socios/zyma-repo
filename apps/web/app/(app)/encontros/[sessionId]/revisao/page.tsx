@@ -186,6 +186,12 @@ export default async function RevisaoPage({
       id: d.id,
       kind: d.kind,
       title: d.title,
+      /* 🔴 A hora de emissão desempata dois artefatos do mesmo tipo e do mesmo
+         paciente na lista de assinatura — o `title` deles é idêntico, e marcar
+         a caixa errada custa uma assinatura ICP-Brasil real. Este `.map`
+         DESCARTAVA o campo, enquanto o vizinho (linha ~253) já o passava ao
+         `documents-panel`, que o recebia sem usar. */
+      createdAtISO: d.createdAt.toISOString(),
       status: d.signatureStatus,
       signedAtISO: d.signedAt?.toISOString() ?? null,
     }));

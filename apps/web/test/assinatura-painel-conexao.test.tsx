@@ -609,7 +609,14 @@ describe("sessão que morre no meio da lista de documentos", () => {
         sessionId="enc_1"
         entry={null}
         documents={[
-          { id: "d1", kind: "RECEITA", title: "Receita", status: "NAO_ASSINADO", signedAtISO: null },
+          {
+            id: "d1",
+            kind: "RECEITA",
+            title: "Receita",
+            createdAtISO: "2026-08-29T17:42:00.000Z",
+            status: "NAO_ASSINADO",
+            signedAtISO: null,
+          },
         ]}
         connected
         provider="BIRDID"

@@ -50,6 +50,7 @@ import {
   type ResumoDoLote,
 } from "@/lib/actions/signature";
 import { podeAssinar } from "@/lib/signature-quota";
+import { rotuloDeArtefato } from "@/lib/rotulo-de-artefato";
 import { chamarAction } from "@/lib/chamar-action";
 import { AvisoModoTeste } from "@/components/assinatura/aviso-modo-teste";
 // CRM agora mora no perfil (Épico 20); aqui é só um atalho para quem ainda
@@ -60,6 +61,14 @@ export interface SignableDocument {
   id: string;
   kind: DocumentKind;
   title: string;
+  /**
+   * Quando o documento foi EMITIDO — o que desempata dois artefatos do mesmo
+   * tipo e do mesmo paciente na lista (ver `lib/rotulo-de-artefato.ts`).
+   *
+   * ⚠️ Ele já viajava até o `documents-panel` da mesma tela e chegava aqui
+   * descartado em `revisao/page.tsx`. O dado nunca faltou; faltava usá-lo.
+   */
+  createdAtISO: string;
   status: "NAO_ASSINADO" | "ASSINADO" | "ERRO";
   signedAtISO: string | null;
 }
@@ -157,7 +166,10 @@ export function SignaturePanel({
         chave: `DOCUMENT|${doc.id}`,
         kind: "DOCUMENT",
         id: doc.id,
-        rotulo: doc.title,
+        /* 🔴 Rótulo com a hora de emissão: duas receitas do mesmo paciente na
+           mesma consulta têm `title` IDÊNTICO, e marcar a caixa errada custa
+           uma assinatura ICP-Brasil real sobre um PDF imutável. */
+        rotulo: rotuloDeArtefato(doc),
         assinadoEmISO: doc.status === "ASSINADO" ? doc.signedAtISO : null,
       });
     }

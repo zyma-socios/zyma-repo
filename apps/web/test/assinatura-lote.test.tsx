@@ -253,6 +253,10 @@ async function bancada(opts: OpcoesDaBancada) {
       id: `doc_${i + 1}`,
       kind: (["RECEITA", "ATESTADO", "PEDIDO_EXAME"] as const)[i % 3]!,
       title: `Documento ${i + 1}`,
+      /* Horas DISTINTAS por item: o rótulo desempata por elas, e uma fixture com
+         a mesma hora em todos esconderia justamente o defeito que o desempate
+         existe para fechar. */
+      createdAtISO: `2026-08-29T1${i % 3}:05:00.000Z`,
       status: "NAO_ASSINADO" as const,
       signedAtISO: null,
     }),
@@ -658,8 +662,13 @@ describe("o painel é operável por teclado", () => {
     await bancada({ quantidade: 4 });
     const caixas = screen.getAllByRole("checkbox");
     expect(caixas).toHaveLength(4);
+    /* ⚠️ Prefixo e não igualdade: o rótulo de um documento carrega a HORA DE
+       EMISSÃO depois do título, porque dois artefatos do mesmo tipo e paciente
+       têm `title` idêntico e a caixa errada custa uma assinatura real. Quem
+       cobra o desempate é `test/rotulo-de-artefato.test.tsx`; aqui o que se
+       afirma é a ASSOCIAÇÃO rótulo→controle. */
     for (const nome of ["Prontuário", "Documento 1", "Documento 2", "Documento 3"]) {
-      expect(screen.getByRole("checkbox", { name: nome })).toBeTruthy();
+      expect(screen.getByRole("checkbox", { name: new RegExp(`^${nome}`) })).toBeTruthy();
     }
   });
 
@@ -667,8 +676,8 @@ describe("o painel é operável por teclado", () => {
     /* O alvo de toque é o rótulo inteiro, não os 20px da caixa — é o que a
        associação compra, e é o que serve tanto ao teclado quanto ao dedo. */
     await bancada({ quantidade: 3 });
-    const rotulo = screen.getByText("Documento 1");
-    const caixa = screen.getByRole("checkbox", { name: "Documento 1" });
+    const rotulo = screen.getByText(/^Documento 1 /);
+    const caixa = screen.getByRole("checkbox", { name: /^Documento 1 / });
     expect(caixa.getAttribute("aria-checked")).toBe("true");
 
     await act(async () => {
