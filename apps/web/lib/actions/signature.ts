@@ -27,6 +27,7 @@ import { SIGNATURE_TIMEOUT_MS, generatePKCE } from "@repo/core/adapters";
 import {
   SignatureDeadlineError,
   assinarComRetomada,
+  assinaturaAindaPodePousar,
   repositorioDeTentativas,
   type AlvoDeAssinatura,
 } from "@/lib/signature-attempt";
@@ -48,6 +49,7 @@ import {
   type PscsDisponiveis,
 } from "@/lib/signature";
 import {
+  TRAVA_DA_EDICAO_MS,
   liberarTravaDaAssinatura,
   tomarTravaDaAssinatura,
 } from "@/lib/trava-da-assinatura";
@@ -873,11 +875,33 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
           tenantId: ctx.tenantId,
           userId: ctx.userId,
           action: "prontuario.signing_timeout",
-          metadata: { entryId: entry.id, timeoutMs: SIGNATURE_TIMEOUT_MS },
+          /* ⚠️ O teto que ESTA trava aplica, e não o do deadline: quem lê a
+             trilha precisa do número que decidiu o roubo. Eram diferentes até
+             29/08/2026, e a linha anunciava 120 s sobre um carimbo que a trava
+             só considerava vencido aos 600 s (achado N2). */
+          metadata: { entryId: entry.id, timeoutMs: TRAVA_DA_EDICAO_MS },
         },
       }),
     ).catch(() => undefined);
   }
+
+  /*
+   * 🔴 A ASSINATURA AINDA PODE POUSAR — e enquanto puder, a entry NÃO é
+   * destravada (achado N2, decisão do dono de 29/08/2026).
+   *
+   * `comDeadline` é um `Promise.race`: ele rejeita a ESPERA, não cancela a
+   * OPERAÇÃO. Destravar a entry aqui era o gesto que abria a janela — a
+   * `assinarComRetomada` seguia viva com a trava da COBRANÇA de pé, o médico
+   * corrigia a nota, e a assinatura pousava sobre um texto que não existe
+   * mais. Alinhar os tetos sem isto não fecharia nada: o `finally` apagava o
+   * carimbo antes de qualquer teto vencer.
+   *
+   * ⚠️ Quem destrava a entry nesse desfecho é a EXPIRAÇÃO do carimbo, pelo
+   * predicado de `tomarTravaDaAssinatura` — o mesmo instante em que a trava da
+   * cobrança também vence, porque o teto é um só. Entry presa para sempre
+   * continua impossível.
+   */
+  let assinaturaPodePousar = false;
 
   try {
     const storage = buildStorage();
@@ -1004,6 +1028,9 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
       });
     });
   } catch (error) {
+    /* Ver a declaração de `assinaturaPodePousar` acima: é aqui que o desfecho
+       é conhecido, e o `finally` lê a resposta. */
+    assinaturaPodePousar = assinaturaAindaPodePousar(error);
     log.assinatura.error("falha ao assinar prontuário", error, { entryId: entry.id });
     await alertarDonoSemCredito(error, ctx, session.provider);
     if (error instanceof SignatureAuthExpiredError) {
@@ -1060,8 +1087,16 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
      * do F3: sem ele, o destrave apaga o carimbo de quem tiver a trava agora,
      * inclusive o de quem nos substituiu. O `finally` continua incondicional;
      * o que ficou condicional é o ALVO da escrita.
+     *
+     * 🔴 E desde o N2 há UMA exceção, que não é um quarto caminho de saída: os
+     * desfechos em que a assinatura AINDA PODE POUSAR. Ali a operação não
+     * terminou — só a nossa espera terminou —, e liberar a entry seria afirmar
+     * "não há assinatura em voo" enquanto a trava da COBRANÇA afirma o
+     * contrário. Duas afirmações do mesmo sistema, incompatíveis.
      */
-    await liberarTravaDaAssinatura(ctx.tenantId, entry.id, agora);
+    if (!assinaturaPodePousar) {
+      await liberarTravaDaAssinatura(ctx.tenantId, entry.id, agora);
+    }
   }
 
   revalidatePath("/encontros");

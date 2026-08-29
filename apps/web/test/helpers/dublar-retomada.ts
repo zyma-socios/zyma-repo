@@ -1,3 +1,5 @@
+import { vi } from "vitest";
+
 /**
  * O dublê de `@/lib/signature-attempt` para as bancadas que exercitam as
  * ACTIONS de assinatura.
@@ -15,6 +17,26 @@
  * modo de falha é silencioso: o factory devolve um módulo INCOMPLETO, o import
  * da action estoura com `undefined is not a function`, e o veredito sai como
  * defeito de produto. É a razão de o dublê morar aqui — ponteiro, nunca cópia.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ E A LISTA ESCRITA À MÃO DIVERGIU MESMO — a previsão acima se cumpriu
+ *
+ * Em 29/08/2026 o conserto do N2 acrescentou dois exports ao módulo
+ * (`TRAVA_DO_ATO_COBRADO_MS`, lido por `@/lib/trava-da-assinatura`, e
+ * `assinaturaAindaPodePousar`, lido pela action) e **15 casos ficaram
+ * vermelhos** com *"No export is defined on the mock"* — em quatro arquivos que
+ * não tinham nada a ver com a mudança.
+ *
+ * ✅ O conserto não foi acrescentar dois nomes à lista: foi APAGAR a lista. O
+ * factory agora parte do módulo REAL (`vi.importActual`) e substitui só o que
+ * fala com o mundo — `assinarComRetomada`, `repositorioDeTentativas` e o hash.
+ * Export novo entra sozinho, e nunca mais há lista para divergir.
+ *
+ * ⚠️ E isso conserta um segundo defeito, que era pior por ser silencioso: as
+ * classes de erro eram RECRIADAS aqui (`class SignatureDeadlineError extends
+ * Error {}`), então um `instanceof` da action contra a classe real dava
+ * **false** e o caso caía no ramo default sem ninguém ver. Agora são as mesmas
+ * classes, e o `code` delas é o de verdade.
  *
  * ⚠️ Isto NÃO substitui teste do módulo real: `assinarComRetomada` tem trava
  * própria em `lib/actions/__tests__/signature-idempotencia.test.ts`, que
@@ -51,20 +73,24 @@ const PADRAO: RetomadaFalsa = {
 export function dublarRetomada(
   comportamento?: (input: unknown) => Promise<RetomadaFalsa>,
 ) {
-  return () => ({
-    assinarComRetomada: comportamento ?? (async () => ({ ...PADRAO })),
-    /* A action só o chama para passar adiante; o dublê da orquestração nunca
-       o usa. Um objeto vazio é honesto: nada aqui fala com banco. */
-    repositorioDeTentativas: () => ({}),
-    /* As classes de erro são construídas DENTRO da action (o deadline) ou
-       comparadas por `instanceof`. Precisam existir; não precisam fazer nada. */
-    SignatureDeadlineError: class SignatureDeadlineError extends Error {},
-    SignatureRateLimitedError: class SignatureRateLimitedError extends Error {},
-    sha256Hex: () => PADRAO.sourceSha256,
-    envelopeDoErro: () => ({ code: null, name: null, detail: null, http: null }),
-    codigoDoErro: () => "erro_desconhecido",
-    CHAVES_DO_ENVELOPE_DE_ERRO: ["code", "name", "detail", "http"] as const,
-  });
+  return async () => {
+    /* 🔴 O MÓDULO REAL é a base. Tudo que é puro — as classes de erro, os
+       códigos, os tetos, o envelope — vem de lá, com o valor de produção. */
+    const real =
+      await vi.importActual<typeof import("@/lib/signature-attempt")>(
+        "@/lib/signature-attempt",
+      );
+    return {
+      ...real,
+      assinarComRetomada: comportamento ?? (async () => ({ ...PADRAO })),
+      /* A action só o chama para passar adiante; o dublê da orquestração nunca
+         o usa. Um objeto vazio é honesto: nada aqui fala com banco. */
+      repositorioDeTentativas: () => ({}),
+      /* O hash fica estável para a bancada que assere sobre o `contentHash` do
+         AuditLog. É a única função pura substituída, e de propósito. */
+      sha256Hex: () => PADRAO.sourceSha256,
+    };
+  };
 }
 
 /** O `sourceSha256` que o dublê padrão devolve — o que vai ao AuditLog. */

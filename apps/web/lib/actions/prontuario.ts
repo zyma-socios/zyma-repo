@@ -21,13 +21,15 @@ import {
   prontuarioLock,
   travaDaAssinatura,
 } from "@repo/core";
-/* ⛔ A CONSTANTE, e não uma cópia dela: `SIGNATURE_TIMEOUT_MS` mora no adapter
-   (`certillion-signature.ts:72`) e é o mesmo número que decide quando a
-   assinatura desiste. Um segundo valor aqui abriria a janela em que a
-   assinatura ainda espera e a edição já liberou. ⚠️ Hoje ele é TETO DE
-   SEGURANÇA CHUTADO (120 s), não medição — CHECKLIST-LANCAMENTO, item A6, e a
-   D78 registra o pedido do certificado que permitiria medir. */
-import { SIGNATURE_TIMEOUT_MS } from "@repo/core/adapters";
+/* ⛔ A CONSTANTE, e não uma cópia dela — e desde 29/08/2026 ela é a da TRAVA,
+   não a do deadline (achado N2).
+   `TRAVA_DA_EDICAO_MS` é alias de `TRAVA_DO_ATO_COBRADO_MS`: enquanto a
+   assinatura puder pousar, o texto não se edita. O valor anterior aqui era o
+   `SIGNATURE_TIMEOUT_MS` (120 s), que é quanto o NOSSO lado espera antes de
+   devolver erro — e desistir de ESPERAR não é desistir da OPERAÇÃO. Os dois
+   números discordavam por 8 minutos, e nessa janela a edição era aceita com o
+   PDF ainda em voo. A razão longa mora no docblock de `TRAVA_DA_EDICAO_MS`. */
+import { TRAVA_DA_EDICAO_MS } from "@/lib/trava-da-assinatura";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -238,7 +240,7 @@ export async function editEntryWithinWindow(
   const assinatura = travaDaAssinatura({
     signingStartedAt: loaded.entry.signingStartedAt,
     now: new Date(),
-    timeoutMs: SIGNATURE_TIMEOUT_MS,
+    timeoutMs: TRAVA_DA_EDICAO_MS,
   });
   if (assinatura.travada) {
     return {

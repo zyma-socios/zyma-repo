@@ -1,6 +1,6 @@
 import "server-only";
 import { withTenant } from "@repo/db";
-import { SIGNATURE_TIMEOUT_MS } from "@repo/core/adapters";
+import { TRAVA_DO_ATO_COBRADO_MS } from "@/lib/signature-attempt";
 
 /**
  * A TRAVA DA CORRIDA DA `ProntuarioEntry` (lacuna L1, feature 4.2) — os dois
@@ -39,6 +39,56 @@ import { SIGNATURE_TIMEOUT_MS } from "@repo/core/adapters";
  * do texto, a outra recusa a segunda cobrança. Um documento passa só pela
  * segunda, porque não há texto vivo para proteger.
  */
+
+/**
+ * O TETO DA TRAVA DA EDIÇÃO — o MESMO número da trava da cobrança, por
+ * IDENTIDADE e não por coincidência.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 O DEFEITO QUE ISTO FECHA (achado N2 · decisão do dono, 29/08/2026)
+ *
+ * Até aqui esta trava usava `SIGNATURE_TIMEOUT_MS` (120 s) e a da cobrança
+ * usava `TRAVA_DO_ATO_COBRADO_MS` (600 s). Os dois números respondiam à MESMA
+ * pergunta — *"ainda há assinatura que pode pousar sobre este artefato?"* — e
+ * respondiam **diferente durante 8 minutos**. Medido pelo gate
+ * `testar-sistema:falhas`:
+ *
+ *   `SignatureAttempt.signingStartedAt`, teto 600 s → *"há assinatura em voo:
+ *      recuso a segunda cobrança."*
+ *   `ProntuarioEntry.signingStartedAt`,  teto 120 s → *"não há assinatura em
+ *      voo: aceito a edição."*
+ *
+ * As duas não podem estar certas. Nessa janela o médico corrige a nota, a
+ * assinatura pousa depois e passa a atestar **um texto que não existe mais** —
+ * e o PDF assinado não se reescreve (invariante 6), não se apaga (invariante
+ * 4) e não tem backfill (D56).
+ *
+ * ⛔ **A saída recusada foi o abort**: cancelar a chamada HTTP não desfaz a
+ * cobrança (se o POST chegou ao fornecedor, a assinatura foi paga) e apaga o
+ * NOSSO rastro dela, criando a ambiguidade *"foi cobrada?"* que a D76 existe
+ * para evitar.
+ *
+ * ✅ A saída escolhida: **enquanto a assinatura puder pousar, o texto não se
+ * edita.** Um número só, com um nome de cada lado.
+ *
+ * ⚠️ E é ALIAS, não cópia: `TRAVA_DA_EDICAO_MS = TRAVA_DO_ATO_COBRADO_MS` não
+ * pode divergir na próxima edição de um dos lados, que é como a janela nasceu.
+ * O nome próprio existe porque quem lê `editEntryWithinWindow` precisa saber
+ * QUE teto está sendo aplicado ali — "ato cobrado" no meio da trava de edição
+ * pareceria erro de copiar e colar.
+ *
+ * ⚠️ O CUSTO, declarado: um processo que morra sem liberar deixa o prontuário
+ * inassinável e inalterável por até esse tempo. É paciência contra assinatura
+ * ICP-Brasil real e irreversível — a mesma troca que já decidiu o valor de
+ * `TRAVA_DO_ATO_COBRADO_MS`, e o teto dela tem trava própria
+ * (`test/assinatura-tetos-das-travas.test.ts`).
+ *
+ * ⛔ **NÃO é o `SIGNATURE_TIMEOUT_MS`.** Aquele continua sendo outra coisa:
+ * quanto o NOSSO lado espera antes de devolver erro ao médico. Desistir de
+ * ESPERAR não é desistir da OPERAÇÃO — foi confundir os dois que abriu a
+ * janela.
+ */
+export const TRAVA_DA_EDICAO_MS = TRAVA_DO_ATO_COBRADO_MS;
 
 /**
  * TOMA a trava da corrida — atômico, num `UPDATE` condicional.
@@ -81,7 +131,7 @@ export async function tomarTravaDaAssinatura(
   carimboAnterior: Date | null,
   agora: Date,
 ): Promise<{ tomada: boolean; roubada: boolean }> {
-  const limite = new Date(agora.getTime() - SIGNATURE_TIMEOUT_MS);
+  const limite = new Date(agora.getTime() - TRAVA_DA_EDICAO_MS);
   const { count } = await withTenant(tenantId, (tx) =>
     tx.prontuarioEntry.updateMany({
       where: {
@@ -117,7 +167,7 @@ export async function tomarTravaDaAssinatura(
  *
  *   1. **A** toma a trava e carimba. Depois disso ainda gera o PDF, grava no S3
  *      e o relê — o carimbo envelhece nesse trecho todo.
- *   2. O carimbo de A passa do `SIGNATURE_TIMEOUT_MS`. **B** chega e rouba a
+ *   2. O carimbo de A passa do `TRAVA_DA_EDICAO_MS`. **B** chega e rouba a
  *      trava: comportamento CORRETO (entry abandonada).
  *   3. A desiste, o `finally` dele roda, e apaga **o carimbo de B**.
  *   4. B segue em voo com a entry DESTRAVADA — `editEntryWithinWindow` volta a

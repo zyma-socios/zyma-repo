@@ -125,6 +125,20 @@ interface OpcoesDoPort {
   /** O que `requestSignature` faz. Sem isso, sucesso. */
   aoAssinar?: (n: number) => void | Promise<void>;
   aoBaixar?: (n: number) => void | Promise<void>;
+  /**
+   * Encurta o `SIGNATURE_TIMEOUT_MS` — o deadline do NOSSO lado.
+   *
+   * ☠️ COMPRIME O RELÓGIO, NÃO A RELAÇÃO. Em produção o deadline (120 s) é
+   * MUITO menor que o teto das travas (10 min), e é dessa distância que nasce o
+   * N2. Aqui ele vira alguns milissegundos e o teto continua o de produção — a
+   * ordem entre os dois números é a mesma, só a escala muda. Esperar 120 s de
+   * verdade seria medir o `setTimeout` do Node, não o comportamento.
+   *
+   * ⛔ Só `comDeadline` lê esta constante depois do conserto do N2: a trava da
+   * EDIÇÃO passou a usar `TRAVA_DA_EDICAO_MS`. Encurtar aqui não mexe em teto
+   * de trava nenhum — se mexesse, o caso mediria a própria bancada.
+   */
+  deadlineMs?: number;
 }
 
 async function bancada(opts: OpcoesDoPort = {}) {
@@ -215,22 +229,40 @@ async function bancada(opts: OpcoesDoPort = {}) {
        * MESMA condição: livre = sem carimbo, ou carimbo <= limite. Um dublê que
        * gravasse sempre faria o caso "a segunda aba é recusada" passar por
        * construção.
+       *
+       * ☠️ E ELE PRECISA HONRAR AS **DUAS** CLÁUSULAS — o achado 🔵 do gate de
+       * discriminação. Até 29/08/2026 este dublê ignorava `where.signingStartedAt`
+       * (o destrave CONDICIONAL AO DONO, que É o conserto do F3): apagava o
+       * carimbo de quem quer que fosse, exatamente como o código DEFEITUOSO.
+       * Um dublê que reproduz o defeito não pode discordar dele — o irmão
+       * abaixo, o de `signatureAttempt`, já a honrava, e a assimetria era o
+       * sintoma.
        */
       updateMany: async ({
         where,
         data,
       }: {
-        where: { id: string; OR?: { signingStartedAt: null | { lte: Date } }[] };
+        where: {
+          id: string;
+          signingStartedAt?: Date;
+          OR?: { signingStartedAt: null | { lte: Date } }[];
+        };
         data: { signingStartedAt: Date | null };
       }) => {
         if (where.id !== mundo.entry.id) return { count: 0 };
+        const atual = mundo.entry.signingStartedAt;
         if (where.OR) {
-          const atual = mundo.entry.signingStartedAt;
           const limite = where.OR.find((o) => o.signingStartedAt !== null)?.signingStartedAt as
             | { lte: Date }
             | undefined;
           const livre = atual === null || (!!limite && atual.getTime() <= limite.lte.getTime());
           if (!livre) return { count: 0 };
+        }
+        if (where.signingStartedAt !== undefined) {
+          /* Destrave CONDICIONAL AO DONO (F3): carimbo alheio não é tocado. */
+          if (atual === null || atual.getTime() !== where.signingStartedAt.getTime()) {
+            return { count: 0 };
+          }
         }
         mundo.entry.signingStartedAt = data.signingStartedAt;
         return { count: 1 };
@@ -412,6 +444,18 @@ async function bancada(opts: OpcoesDoPort = {}) {
   }));
 
   vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
+
+  if (opts.deadlineMs !== undefined) {
+    /* Spread do módulo REAL: `generatePKCE` e o resto continuam os de
+       produção. Trocar o módulo inteiro faria a bancada provar a minha
+       crença sobre ele em vez do código. */
+    const adaptersReais =
+      await vi.importActual<typeof import("@repo/core/adapters")>("@repo/core/adapters");
+    vi.doMock("@repo/core/adapters", () => ({
+      ...adaptersReais,
+      SIGNATURE_TIMEOUT_MS: opts.deadlineMs,
+    }));
+  }
 
   vi.doMock("@/lib/pdf", () => ({
     renderProntuarioPdf: async () => BYTES_DO_PDF,
@@ -632,9 +676,25 @@ describe("o carimbo velho não prende o prontuário para sempre", () => {
      * para sempre — é a mesma classe do predicado do saneamento da sessão, que
      * errou duas vezes em direções opostas no sprint 2.
      */
-    const { SIGNATURE_TIMEOUT_MS } = await import("@repo/core/adapters");
+    const { TRAVA_DA_EDICAO_MS } = await import("@/lib/trava-da-assinatura");
     const b = await bancada();
-    b.mundo.entry.signingStartedAt = new Date(Date.now() - SIGNATURE_TIMEOUT_MS - 1_000);
+    /*
+     * ☠️ IDADE LITERAL, NUNCA DERIVADA DA CONSTANTE SOB TESTE.
+     *
+     * A forma antiga era `Date.now() - TETO - 1_000`: ela envelhece EM FUNÇÃO
+     * do teto, acompanha qualquer mutação dele e por isso nunca discorda — é a
+     * doença do sobrevivente **M07** e a semente da B442. Com 24 h literais, um
+     * teto inflado deixa este caso VERMELHO, que é o ponto.
+     *
+     * ⚠️ E 24 h só é seguro porque o teto tem trava de teto própria
+     * (`assinatura-tetos-das-travas.test.ts`, ≤ 30 min). As duas se sustentam:
+     * sem aquela, este literal seria um palpite.
+     *
+     * ⚠️ RELATIVO a `Date.now()`, nunca instante de parede absoluto — fixture
+     * com data fixa comparada ao relógio é bomba-relógio, e este arquivo já
+     * pagou por uma (ver o comentário de `signedAt`).
+     */
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 24 * 60 * 60_000);
 
     const r = await b.acoes.signProntuario({ entryId: ENTRY });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
@@ -642,7 +702,10 @@ describe("o carimbo velho não prende o prontuário para sempre", () => {
     /* O estouro é REGISTRADO — é o que transforma "sumiu" em "expirou". */
     const estouro = b.mundo.audits.find((a) => a.action === "prontuario.signing_timeout");
     expect(estouro, "o estouro do teto não foi registrado").toBeDefined();
-    expect(estouro?.metadata.timeoutMs).toBe(SIGNATURE_TIMEOUT_MS);
+    /* 🔴 O teto ANUNCIADO é o que a trava aplicou. Até o N2 a trilha dizia
+       120 s sobre um carimbo que só vencia aos 600 s — registro que aponta
+       para o lugar errado é pior que registro nenhum. */
+    expect(estouro?.metadata.timeoutMs).toBe(TRAVA_DA_EDICAO_MS);
   });
 
   it("carimbo DENTRO do teto NÃO é roubado — e nada é registrado como estouro @spec:AC-4.2.4", async () => {
@@ -657,6 +720,232 @@ describe("o carimbo velho não prende o prontuário para sempre", () => {
     expect(r.ok).toBe(false);
     expect(b.mundo.cobrancas()).toBe(0);
     expect(b.mundo.audits.some((a) => a.action === "prontuario.signing_timeout")).toBe(false);
+  });
+
+  it("🔴 carimbo de 2 minutos NÃO é roubado — o teto da entry é o da cobrança (N2) @spec:AC-4.2.4", async () => {
+    /*
+     * ☠️ A IDADE QUE SEPARA, e ela é LITERAL.
+     *
+     * 121 s é logo depois do `SIGNATURE_TIMEOUT_MS` (120 s), que era o teto
+     * desta trava até 29/08/2026. Com o teto antigo, uma segunda aba ROUBAVA a
+     * trava aqui — e a trava da COBRANÇA, com teto de 10 min, recusava a
+     * cobrança dela ao mesmo tempo. As duas afirmações do mesmo sistema eram
+     * incompatíveis por 8 minutos, e nessa janela o médico editava o texto com
+     * o PDF em voo.
+     *
+     * ⚠️ Literal e não `SIGNATURE_TIMEOUT_MS + 1_000`: derivar do número que se
+     * quer provar é a doença do M07 — a fixture acompanharia a mutação.
+     */
+    const b = await bancada();
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 121_000);
+
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r.ok, "🔴 a trava da entry venceu com a assinatura ainda em voo").toBe(false);
+    expect(b.mundo.cobrancas(), "🔴 SEGUNDA COBRANÇA sobre o mesmo prontuário").toBe(0);
+  });
+});
+
+describe("enquanto a assinatura puder pousar, o texto NÃO se edita (N2)", () => {
+  /*
+   * ═════════════════════════════════════════════════════════════════════════
+   * 🔴 O ACHADO N2, E O QUE ELE CUSTA
+   *
+   * `comDeadline` é um `Promise.race`: ele rejeita a ESPERA, e não cancela
+   * nada — não há `AbortController` em ponto nenhum do caminho, e o dono
+   * RECUSOU pôr um (se o POST chegou ao fornecedor, a cobrança aconteceu, e
+   * abortar apagaria o nosso rastro dela — a ambiguidade que a D76 existe para
+   * evitar).
+   *
+   * Medido pelo gate `testar-sistema:falhas`: aos 120 s o médico recebia erro,
+   * o `finally` destravava a entry, a `assinarComRetomada` seguia viva, cobrava
+   * e pousava — sobre um texto que o médico já tinha corrigido, porque a
+   * própria frase do erro manda CONFERIR nesta tela.
+   *
+   * A propriedade que estes casos guardam é a decisão do dono, palavra por
+   * palavra: **enquanto a assinatura puder pousar, o texto não se edita.**
+   *
+   * ⚠️ Eles observam pela fronteira das ACTIONS, nunca pela coluna: ler
+   * `signingStartedAt` diretamente aprovaria uma trava CEGA (projeção que
+   * deixasse de trazer o campo mantém a coluna certa e a trava sem enxergar).
+   * O que o médico sofre é o salvamento passar — e é isso que se mede.
+   */
+
+  const IDADES_EM_QUE_A_ASSINATURA_AINDA_PODE_POUSAR = [
+    /* ☠️ Literais, e a razão está no caso `121_000` acima: idade derivada da
+       constante sob teste acompanha a mutação e nunca discorda (M07). */
+    1_000, 119_000, 120_000, 121_000, 300_000, 599_000,
+  ];
+
+  it("ÂNCORA: sem carimbo nenhum, a correção na janela é aceita", async () => {
+    /* Sem ela, todo o bloco passaria por vácuo — uma bancada que recusasse a
+       edição por qualquer outro motivo (papel, autoria, janela de 30 min)
+       provaria a trava sem nunca tê-la exercido. */
+    const b = await bancada();
+    const r = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "dor torácica" },
+    });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+  });
+
+  it("🔴 a edição é recusada em TODA idade em que a cobrança ainda seria recusada @spec:AC-4.2.2", async () => {
+    /*
+     * ☠️ O DOMÍNIO É A FAIXA INTEIRA, não um ponto dela. Uma idade só provaria
+     * que existe ALGUM instante travado; a SPEC cobra que não exista instante
+     * NENHUM em que as duas travas discordem. `120_000` e `121_000` são as duas
+     * bordas do defeito antigo, e `599_000` é a última idade antes do teto.
+     */
+    const b = await bancada();
+    for (const idade of IDADES_EM_QUE_A_ASSINATURA_AINDA_PODE_POUSAR) {
+      b.mundo.entry.signingStartedAt = new Date(Date.now() - idade);
+      const r = await b.prontuario.editEntryWithinWindow({
+        entryId: ENTRY,
+        structured: { queixaPrincipal: `editado com ${idade} ms de carimbo` },
+      });
+      expect(r.ok, `🔴 a edição passou com carimbo de ${idade} ms`).toBe(false);
+      /* E o texto NÃO foi gravado: a recusa é real, não cosmética. */
+      expect(b.mundo.entry.content).toEqual({ queixaPrincipal: "dor" });
+    }
+  });
+
+  it("e volta a ser aceita quando o carimbo passa do teto — entry presa é o defeito oposto @spec:AC-4.2.3", async () => {
+    /*
+     * A metade oposta, obrigatória: uma trava que nunca solta transforma todo
+     * prontuário com carimbo abandonado em registro que o médico não corrige
+     * mais, e o sintoma não tem log. 24 h literais, pela mesma razão do caso do
+     * roubo.
+     */
+    const b = await bancada();
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 24 * 60 * 60_000);
+    const r = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "corrigido depois do carimbo abandonado" },
+    });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+  });
+
+  it("🔴 estourado o DEADLINE, a edição continua recusada — a assinatura ainda pode pousar @spec:AC-4.2.2", async () => {
+    /*
+     * 🔴 O CAMINHO EXATO DO N2, ponta a ponta pelas actions.
+     *
+     * `requestSignature` fica pendurado (é o que acontece de verdade: o médico
+     * demora no PIN, o PSC demora, a rede engasga). O nosso deadline estoura, a
+     * action devolve erro — e a orquestração CONTINUA VIVA lá dentro.
+     */
+    let liberar = () => {};
+    const preso = new Promise<void>((r) => {
+      liberar = r;
+    });
+    const b = await bancada({ deadlineMs: 30, aoAssinar: () => preso });
+
+    /* ÂNCORA: ANTES do deadline a edição já era recusada. Sem ela, um caso em
+       que a entry nunca esteve protegida "provaria" o conserto por vácuo. */
+    const emVoo = b.acoes.signProntuario({ entryId: ENTRY });
+    await ate(() => b.mundo.cobrancas() > 0, "a assinatura chegar ao passo que cobra");
+    const antes = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "antes do deadline" },
+    });
+    expect(antes.ok, "a bancada não protegia a entry nem antes do deadline").toBe(false);
+
+    /* O deadline estoura e a action responde ao médico. */
+    const r = await emVoo;
+    expect(r.ok).toBe(false);
+    /*
+     * ⚠️ E o que torna o estado PERIGOSO, medido: a tela não sabe de nada. A
+     * continuação depois do `await comDeadline(...)` nunca roda, então
+     * `icpSignedAt` e `signedPdfKey` ficam nulos — o médico lê "não assinado"
+     * e o gesto seguinte, induzido pela própria frase do erro ("confira nesta
+     * tela"), é corrigir a nota.
+     *
+     * ⛔ Nada é afirmado sobre o `code`: `signature.deadline` é classificado
+     * como raio GLOBAL de propósito (ele ABORTA o lote), e o teste disso mora
+     * em `packages/core/src/assinatura/falha.test.ts` — pacote dono.
+     */
+    expect(b.mundo.entry.icpSignedAt).toBeNull();
+    expect(b.mundo.entry.signedPdfKey).toBeNull();
+
+    /* 🔴 A PROPRIEDADE: com a assinatura ainda em voo, o texto não se edita. */
+    const depois = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "o médico corrigiu depois do erro" },
+    });
+    expect(
+      depois.ok,
+      "🔴 a EDIÇÃO passou a ser aceita com a assinatura ICP ainda em voo",
+    ).toBe(false);
+    expect(b.mundo.entry.content).toEqual({ queixaPrincipal: "dor" });
+
+    liberar();
+    await emVoo.catch(() => undefined);
+  });
+
+  it("🔴 o destrave de quem DESISTIU não apaga o carimbo de quem o substituiu (F3) @spec:AC-4.2.3", async () => {
+    /*
+     * ☠️ O COMPOSTO, e cada peça dele é correta sozinha.
+     *
+     * A carimba e demora. O carimbo de A envelhece além do teto. B chega e
+     * ROUBA a trava — comportamento certo, entry abandonada. A desiste, e o
+     * `finally` dele apaga o carimbo… de B. O resultado é a entry sem carimbo
+     * com a assinatura de B em voo, e um terceiro processo livre para entrar.
+     *
+     * ⚠️ Este caso só discrimina porque o dublê do banco honra a cláusula
+     * `where.signingStartedAt`. Até 29/08/2026 ele a IGNORAVA — reproduzindo o
+     * código defeituoso —, e por isso nada aqui podia discordar.
+     */
+    let liberarA = () => {};
+    const presoA = new Promise<void>((r) => {
+      liberarA = r;
+    });
+    let liberarB = () => {};
+    const presoB = new Promise<void>((r) => {
+      liberarB = r;
+    });
+    let volta = 0;
+    const b = await bancada({
+      aoAssinar: async () => {
+        if (volta++ === 0) {
+          /* ⚠️ A tem de FALHAR, não concluir. Se ela concluísse, a entry
+             ficaria `signedPdfKey` preenchida e a edição seria recusada pela
+             trava dos 30 min (`prontuarioLock`) — o caso ficaria verde sem
+             nunca tocar a trava da corrida. Medido: com A concluindo, a
+             sabotagem do destrave incondicional SOBREVIVIA. */
+          await presoA;
+          throw new Error("A desistiu depois de o carimbo dela envelhecer");
+        }
+        return presoB;
+      },
+    });
+
+    const a = b.acoes.signProntuario({ entryId: ENTRY });
+    await ate(() => b.mundo.cobrancas() > 0, "A chegar ao passo que cobra");
+
+    /* O carimbo de A envelhece além do teto (o processo dele "morreu"). */
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 24 * 60 * 60_000);
+    /* ⚠️ Conteúdo DIFERENTE para B: com os mesmos bytes, a idempotência da 4.1
+       devolveria a linha de A e B nem disputaria a trava da cobrança — o caso
+       mediria outra coisa. */
+    b.mundo.bytesDoPdf = new Uint8Array([...BYTES_DO_PDF, 77]);
+
+    const segunda = b.acoes.signProntuario({ entryId: ENTRY });
+    await ate(() => b.mundo.cobrancas() > 1, "B roubar a trava e chegar ao passo que cobra");
+    const carimboDeB = b.mundo.entry.signingStartedAt;
+    expect(carimboDeB, "B não chegou a tomar a trava: o caso não mediu nada").not.toBeNull();
+
+    /* A desiste. O `finally` dele roda com o carimbo DELE. */
+    liberarA();
+    await a;
+
+    /* 🔴 A PROPRIEDADE, medida pela action: com B em voo, a edição continua
+       recusada — o carimbo de B sobreviveu ao destrave de A. */
+    const r = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "editado enquanto B assina" },
+    });
+    expect(r.ok, "🔴 o destrave de A apagou o carimbo de B").toBe(false);
+
+    liberarB();
+    await segunda;
   });
 });
 

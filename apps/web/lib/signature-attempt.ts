@@ -516,6 +516,53 @@ export class SignatureProofLostError extends DomainError {
 }
 
 /**
+ * OS DESFECHOS EM QUE A ASSINATURA AINDA PODE POUSAR (ou já pousou).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 PARA QUE ISTO EXISTE (achado N2)
+ *
+ * `assinarComRetomada` mantém a trava do ato cobrado DE PÉ em dois desfechos —
+ * e quem tem uma trava de ARTEFATO ao lado (a da `ProntuarioEntry`) tem de
+ * mantê-la de pé nos mesmos dois, senão as duas passam a discordar e a edição
+ * é aceita com o PDF em voo.
+ *
+ *   `signature.deadline`      → o NOSSO lado desistiu de esperar. A chamada
+ *      continua viva no fornecedor; ela pode cobrar e pousar depois.
+ *   `signature.prova_perdida` → o fornecedor JÁ cobrou e nem a escrita
+ *      canônica nem a segunda conseguiram gravar o `transactionId`.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⛔ DECIDE PELO CÓDIGO, NUNCA PELA FRASE NEM POR `instanceof`
+ *
+ * Pela frase seria a B421/D158 de novo (copy é de produto e muda). Por
+ * `instanceof` seria pior aqui: `vi.resetModules()` produz DUAS cópias de cada
+ * classe, e o `instanceof` entre grafos diferentes é sempre falso — furo
+ * declarado deste repositório, que já reprovou código correto neste sprint.
+ * O código é estável por contrato.
+ *
+ * ⚠️ Esta lista tem trava de INVENTÁRIO: um `DomainError` novo exportado por
+ * este módulo nasce vermelho até alguém declarar de que lado ele está.
+ */
+export const CODIGOS_COM_ASSINATURA_QUE_PODE_POUSAR = [
+  "signature.deadline",
+  "signature.prova_perdida",
+] as const;
+
+/**
+ * A pergunta que o dono de uma trava de artefato faz antes de liberá-la:
+ * *a assinatura ainda pode pousar sobre isto?*
+ *
+ * @returns `true` quando liberar a trava abriria a janela do N2.
+ */
+export function assinaturaAindaPodePousar(error: unknown): boolean {
+  const codigo = (error as { code?: unknown } | null | undefined)?.code;
+  return (
+    typeof codigo === "string" &&
+    (CODIGOS_COM_ASSINATURA_QUE_PODE_POUSAR as readonly string[]).includes(codigo)
+  );
+}
+
+/**
  * O que a execução ATUAL sabe sobre a cobrança — mutável de propósito.
  *
  * ⚠️ É um objeto e não três variáveis soltas porque `tentarAssinar` precisa
