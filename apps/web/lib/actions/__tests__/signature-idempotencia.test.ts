@@ -441,6 +441,125 @@ describe("a retomada da assinatura não cobra duas vezes", () => {
     expect(d2.chamadas.assinar).toBe(0);
   });
 
+  describe("🔴 a linha NUNCA se contradiz: `transactionId` gravado e `status: ERRO` (M15)", () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ☠️ O CASO ACIMA PROVAVA UM PONTO — E O PONTO ERRADO DO DOMÍNIO
+     *
+     * Ele cobre UMA das duas maneiras de a assinatura já estar paga: a que
+     * cobrou NESTA execução. A outra — a **retomada pura**, linha que abriu
+     * já com `transactionId` porque uma execução ANTERIOR pagou — passava
+     * descoberta, e o gate `testar-sistema:discriminacao` mediu a consequência
+     * (sobrevivente **M15**): trocar o estado inicial da cobrança por `false`
+     * deixa a retomada pura gravar `status: ERRO` **sobre uma linha com
+     * `transactionId`**, e as 58 travas de unidade mais as 39 de banco
+     * continuam VERDES.
+     *
+     * ⚠️ O ESTRAGO NÃO É COBRANÇA DOBRADA — o gate corrigiu a própria suspeita
+     * para baixo, e está certo: `registrarErro` não apaga o `transactionId`, e
+     * a retentativa continua só baixando. O estrago é o que o MÉDICO LÊ: quem
+     * conta o lote conta por `status`, e o resumo diria **"falhou"** sobre um
+     * documento assinado e PAGO. É a B432/D68 outra vez — *isto é verdade no
+     * instante em que é escrito?* —, e a resposta neste estado seria não.
+     *
+     * ═══════════════════════════════════════════════════════════════════════
+     * 🔴 A PROPRIEDADE, e ela é sobre a LINHA, não sobre o `manterAssinada`
+     *
+     * *Crédito gasto não vira tentativa perdida*: se `transactionId` está
+     * gravado, o `status` não é `ERRO`. Nenhum caso aqui olha o argumento que
+     * a orquestração passa nem o nome dele — um conserto que chegue lá por
+     * outro caminho passa por este bloco inteiro, e deve passar.
+     *
+     * ⚠️ E o domínio são as DUAS origens do pagamento × os erros que chegam
+     * depois dele. Uma delas sozinha foi exatamente o que deixou o M15 vivo.
+     */
+    const ERROS_DEPOIS_DA_COBRANCA = [
+      { nome: "Error cru (o S3 recusou)", novo: () => new Error("o S3 recusou a gravação") },
+      { nome: "TypeError de rede", novo: () => new TypeError("fetch failed") },
+      {
+        nome: "erro de domínio do fornecedor (301 TIMEOUT)",
+        novo: async () => {
+          const { SignatureTimeoutError } = await import("@repo/core");
+          return new SignatureTimeoutError();
+        },
+      },
+    ];
+
+    for (const erro of ERROS_DEPOIS_DA_COBRANCA) {
+      it(`cobrou NESTA execução e ${erro.nome} no download: a linha continua ASSINADA`, async () => {
+        const r = repositorioEmMemoria(TENANT);
+        const lancado = await erro.novo();
+        const d = portDuble({
+          aoBaixar: () => {
+            throw lancado;
+          },
+        });
+        await expect(chamar(r.repo, d.port, { kind: "DOCUMENT", id: "d1" })).rejects.toThrow();
+
+        const linha = r.unica();
+        expect(linha.transactionId, "âncora: o passo caro ACONTECEU").not.toBeNull();
+        expect(linha.status, `${erro.nome}: linha contraditória`).not.toBe("ERRO");
+      });
+
+      it(`🔴 RETOMADA PURA e ${erro.nome} no download: a linha continua ASSINADA (M15)`, async () => {
+        const r = repositorioEmMemoria(TENANT);
+        const alvo = { kind: "DOCUMENT", id: "d1" } as const;
+
+        /*
+         * 1ª volta: cobra e falha no download. A linha fica paga e o
+         * `transactionId` de pé — é o pré-requisito da retomada PURA.
+         */
+        const primeira = portDuble({
+          aoBaixar: () => {
+            throw new Error("o S3 recusou na primeira volta");
+          },
+        });
+        await expect(chamar(r.repo, primeira.port, alvo)).rejects.toThrow();
+        expect(r.unica().transactionId, "âncora: a 1ª volta pagou").not.toBeNull();
+
+        /*
+         * 2ª volta: NADA é cobrado (a linha já tem `transactionId`), e o
+         * download falha de novo. É aqui que o M15 vivia — a execução que não
+         * cobrou nada rebaixava para `ERRO` a linha que a anterior pagou.
+         */
+        const lancado = await erro.novo();
+        const segunda = portDuble({
+          aoBaixar: () => {
+            throw lancado;
+          },
+        });
+        await expect(chamar(r.repo, segunda.port, alvo)).rejects.toThrow();
+
+        expect(segunda.chamadas.assinar, "âncora: a retomada é PURA, não cobrou").toBe(0);
+        const linha = r.unica();
+        expect(linha.transactionId, "a prova da cobrança não pode sumir").not.toBeNull();
+        expect(linha.status, `${erro.nome}: a retomada pura rebaixou uma linha PAGA`).not.toBe(
+          "ERRO",
+        );
+      });
+    }
+
+    it("ÂNCORA: falha ANTES de a cobrança voltar DEIXA a linha em ERRO", async () => {
+      /*
+       * ☠️ A metade oposta, e sem ela o bloco inteiro passaria com um
+       * `manterAssinada` cravado em `true` — que apagaria a diferença entre
+       * "gastou crédito" e "não gastou" e faria o resumo do lote contar como
+       * assinado o que nunca chegou ao provedor. `status: ERRO` sobre linha SEM
+       * `transactionId` é a linha honesta.
+       */
+      const r = repositorioEmMemoria(TENANT);
+      const d = portDuble();
+      d.port.requestSignature = async () => {
+        throw new Error("o PSC recusou antes de cobrar");
+      };
+      await expect(chamar(r.repo, d.port, { kind: "DOCUMENT", id: "d1" })).rejects.toThrow();
+
+      const linha = r.unica();
+      expect(linha.transactionId).toBeNull();
+      expect(linha.status).toBe("ERRO");
+    });
+  });
+
   it("documento expirado no servidor do fornecedor refaz SÓ o upload, e não cobra a mais", async () => {
     const { SignatureDocumentRejectedError } = await import("@repo/core");
     const r = repositorioEmMemoria(TENANT);
