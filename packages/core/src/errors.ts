@@ -131,6 +131,36 @@ export class SignatureDocumentRejectedError extends DomainError {
   }
 }
 
+/**
+ * OUTRA EXECUÇÃO já está no passo COBRADO deste mesmo (alvo × conteúdo).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 POR QUE ELA MORA AQUI, e não junto da orquestração que a lança
+ *
+ * Porque o RAIO dela é uma decisão do domínio, e `classificarFalhaDeAssinatura`
+ * decide por `instanceof` — uma classe declarada no `apps/web` seria invisível
+ * para o classificador, e o lote da 4.3 abortaria inteiro por causa de um item
+ * que outra aba está assinando neste segundo.
+ *
+ * ⚠️ O raio é `item_recusado` e isso é o conteúdo da regra, não um detalhe: a
+ * sessão está viva, o certificado está válido e os OUTROS artefatos da consulta
+ * continuam assináveis. É o mesmo desfecho que a trava da corrida do prontuário
+ * já produzia (caso alternativo da 4.3, *"o item é recusado com mensagem clara
+ * e o lote segue para os documentos"*).
+ *
+ * ⛔ A mensagem não manda "tente de novo" nem afirma que nada aconteceu: a
+ * outra execução pode estar cobrando AGORA. Ela manda CONFERIR — a classe da
+ * frase se decide pela consequência de repetir (regra permanente).
+ */
+export class SignatureInFlightError extends DomainError {
+  constructor(
+    message = "Este item já está sendo assinado agora (talvez em outra aba). " +
+      "Aguarde alguns instantes e confira nesta tela se ele já consta como assinado.",
+  ) {
+    super("signature.in_flight", message);
+  }
+}
+
 /** Falha genérica de assinatura (rede, payload, resposta inesperada...). */
 export class SignatureError extends DomainError {
   constructor(message: string, options?: { cause?: unknown }) {

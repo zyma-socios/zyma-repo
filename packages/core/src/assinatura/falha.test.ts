@@ -5,6 +5,7 @@ import {
   SignatureCertificateInvalidError,
   SignatureDocumentRejectedError,
   SignatureError,
+  SignatureInFlightError,
   SignatureNoCreditsError,
   SignatureRejectedError,
   SignatureTimeoutError,
@@ -42,21 +43,42 @@ describe("classificarFalhaDeAssinatura — o RAIO, não o erro", () => {
       new SignatureTimeoutError(),
       new SignatureCertificateInvalidError(),
       new SignatureDocumentRejectedError(),
+      new SignatureInFlightError(),
       new SignatureError("falha genérica"),
     ];
-    expect(dominio).toHaveLength(7);
+    expect(dominio).toHaveLength(8);
     /* Cada uma tem `code` próprio: classes que colapsassem num código só
        tornariam a classificação impossível de distinguir. */
-    expect(new Set(dominio.map((e) => e.code)).size).toBe(7);
+    expect(new Set(dominio.map((e) => e.code)).size).toBe(8);
   });
 
   it("a sessão morta é a ÚNICA que pede recarregar a tela", () => {
     expect(classificarFalhaDeAssinatura(new SignatureAuthExpiredError())).toBe("sessao_morta");
   });
 
-  it("o documento recusado é a ÚNICA falha de raio de ARTEFATO", () => {
+  it("o documento recusado tem raio de ARTEFATO", () => {
     expect(classificarFalhaDeAssinatura(new SignatureDocumentRejectedError())).toBe(
       "item_recusado",
+    );
+  });
+
+  it("o item JÁ EM ASSINATURA por outra execução também tem raio de ARTEFATO", () => {
+    /*
+     * 🔴 A trava do ato cobrado (conserto do F2, sprint 4) recusa o artefato que
+     * outra aba está assinando NESTE segundo. A sessão está viva e o certificado
+     * está válido — abortar o lote inteiro por causa disso tiraria do médico as
+     * outras três assinaturas da consulta por um motivo que não as alcança.
+     *
+     * ⚠️ Este ramo existia como comportamento do prontuário desde a 4.2, onde a
+     * action devolvia `item_recusado` À MÃO. Com a trava dentro de
+     * `assinarComRetomada`, quem produz o código passou a ser esta função — e a
+     * decisão precisa morar onde as outras moram, não em dois lugares.
+     */
+    expect(classificarFalhaDeAssinatura(new SignatureInFlightError())).toBe(
+      "item_recusado",
+    );
+    expect(loteSegueApos(classificarFalhaDeAssinatura(new SignatureInFlightError()))).toBe(
+      true,
     );
   });
 

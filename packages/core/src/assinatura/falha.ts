@@ -1,6 +1,7 @@
 import {
   SignatureAuthExpiredError,
   SignatureDocumentRejectedError,
+  SignatureInFlightError,
 } from "../errors";
 
 /**
@@ -28,7 +29,10 @@ import {
  *                      ser recarregada porque ela ainda anuncia "Conectado até".
  *   `item_recusado`  → a falha é DAQUELE artefato e de mais nada. A sessão está
  *                      viva, o certificado está válido, e o próximo item tem
- *                      chance real de passar.
+ *                      chance real de passar. Duas coisas caem aqui, e por
+ *                      razões diferentes: o DOCUMENTO recusado pelo provedor
+ *                      (711/712/713) e o item que **outra execução já está
+ *                      assinando** (a trava do ato cobrado, F2 do sprint 4).
  *   `undefined`      → não se sabe o raio. **Trata-se como global** (o lote
  *                      aborta), porque a assimetria manda: parar cedo custa
  *                      cliques; seguir custa assinaturas reais de estado
@@ -66,6 +70,10 @@ export function classificarFalhaDeAssinatura(
 ): SignatureFailureCode | undefined {
   if (error instanceof SignatureAuthExpiredError) return "sessao_morta";
   if (error instanceof SignatureDocumentRejectedError) return "item_recusado";
+  /* A trava do ato cobrado: aquele artefato está sendo assinado por outra
+     execução AGORA. Nada além dele foi afetado — os outros itens do lote
+     seguem, exatamente como já seguiam quando a trava do prontuário recusava. */
+  if (error instanceof SignatureInFlightError) return "item_recusado";
   return undefined;
 }
 
