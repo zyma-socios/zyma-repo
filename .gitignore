@@ -61,3 +61,7 @@ docs/topicos-validacao-juridica-advogado.md
 **/mensagens-dudu-jv.md
 .claude/.sessao-aberta.json
 .claude/*.bak-*
+
+# bytecode Python das ferramentas do dev-pack
+__pycache__/
+*.pyc
