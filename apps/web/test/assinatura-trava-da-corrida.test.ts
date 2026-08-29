@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SignaturePort } from "@repo/core";
+import { varrerClassesDeErro } from "@/test/helpers/classes-de-erro";
 
 /**
  * A ORQUESTRAÇÃO DA ASSINATURA, LIDA NA ACTION — feature 4.2 da
@@ -348,7 +349,8 @@ async function bancada(opts: OpcoesDoPort = {}) {
       },
       /*
        * 🔴 *"Existe assinatura JÁ PAGA esperando para pousar sobre este alvo?"*
-       * — a pergunta que deixa a RETOMADA passar pela trava da entry.
+       * — a pergunta que deixa a RETOMADA passar pela trava da entry depois do
+       * conserto do N4.
        *
        * ☠️ O dublê aplica o MESMO predicado do banco, e as três cláusulas
        * pesam: um dublê que ignorasse `transactionId: { not: null }` diria
@@ -662,84 +664,205 @@ describe("a assinatura trava a edição do prontuário enquanto está em curso",
   });
 });
 
-describe("a entry nunca fica presa", () => {
+describe("quem decide o destrave da entry é a COBRANÇA, não a classe do erro (N4)", () => {
   /*
-   * ☠️ O DOMÍNIO É A CLASSE DA FALHA, e não uma falha escolhida por mim (B442).
-   * Três origens diferentes, com mecanismos diferentes: o erro de DOMÍNIO que o
-   * adapter traduz, o erro CRU de rede, e a exceção do NOSSO código depois de a
-   * assinatura já ter voltado. Uma delas sozinha provaria um ponto.
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ ESTE BLOCO JÁ AFIRMOU O DEFEITO — E PASSAVA
+   *
+   * Até 29/08/2026 ele se chamava *"a entry nunca fica presa"* e varria TRÊS
+   * classes de falha escolhidas à mão, cobrando de todas a mesma coisa: que a
+   * entry fosse DESTRAVADA. A terceira era *"exceção depois de a assinatura ter
+   * voltado (o download)"*, e para ela a exigência era o defeito 🔴 **N4**:
+   * naquele desfecho a assinatura já foi PAGA (`cobranças=1`, `transactionId`
+   * na linha), o médico corrigia o texto e a retomada pousava uma assinatura
+   * ICP-Brasil atestando a versão anterior. Sem segunda cobrança, e
+   * irreversível — o PDF não se reescreve (invariante 6), não se apaga
+   * (invariante 4) e não tem backfill (D56).
+   *
+   * ⚠️ Os dois casos daquela classe passavam, e passavam CORRETAMENTE sobre o
+   * código de então: eles codificavam o defeito como comportamento esperado. É
+   * a família *trava invertida* — mudá-los PARECE afrouxar teste, e é o
+   * contrário: a exigência ficou mais forte em 2 posições de 23 classes, e mais
+   * fraca em zero.
+   *
+   * ═════════════════════════════════════════════════════════════════════════
+   * 🔴 A PROPRIEDADE, NAS DUAS METADES — e o eixo é a COBRANÇA
+   *
+   *   ANTES de a cobrança voltar  → a entry DESTRAVA (entry presa é prontuário
+   *      que o médico não consegue mais corrigir, e o sintoma não tem log).
+   *   DEPOIS de a cobrança voltar → a entry NÃO destrava (existe assinatura
+   *      paga que ainda pode pousar; soltar aqui é o N4).
+   *
+   * ⚠️ E o DOMÍNIO é o das classes de erro que o `catch` pode receber, varrido
+   * dos exports dos DOIS módulos — não três origens escolhidas por mim. O gate
+   * mediu a diferença: a varredura antiga enxergava 3 classes e o `@repo/core`
+   * publica 20, todas invisíveis, 7 alcançáveis já cobrado (N4b).
    */
-  const CLASSES: { nome: string; opcoes: OpcoesDoPort }[] = [
+
+  /** As duas posições, e o que separa uma da outra é UM fato: `requestSignature` voltou. */
+  const POSICOES = [
     {
-      nome: "erro do provedor (traduzido para domínio)",
-      opcoes: {
+      nome: "ANTES da cobrança (o passo que cobra falha)",
+      cobrou: false,
+      /* `aoAssinar` roda DENTRO de `requestSignature`, antes do `return`: o
+         provedor não devolveu `transactionId`, então nada foi pago. */
+      opcoes: (erro: Error): OpcoesDoPort => ({
         aoAssinar: () => {
-          throw Object.assign(new Error("sem crédito"), { code: "signature.no_credits" });
+          throw erro;
         },
-      },
+      }),
     },
     {
-      nome: "erro CRU de rede, sem código nenhum",
-      opcoes: {
-        aoAssinar: () => {
-          throw new TypeError("fetch failed");
-        },
-      },
-    },
-    {
-      nome: "exceção depois de a assinatura ter voltado (o download)",
-      opcoes: {
+      nome: "DEPOIS de a cobrança voltar (o download falha)",
+      cobrou: true,
+      /* `aoBaixar` roda depois de `requestSignature` ter retornado: o crédito
+         do médico já foi gasto e o `transactionId` está na linha. */
+      opcoes: (erro: Error): OpcoesDoPort => ({
         aoBaixar: () => {
-          throw new Error("o S3 recusou a gravação");
+          throw erro;
         },
-      },
+      }),
     },
+  ] as const;
+
+  /** Erros que NÃO são classes do domínio — a metade que nenhum inventário vê. */
+  const CRUS = [
+    { nome: "TypeError cru de rede", novo: () => new TypeError("fetch failed") },
+    { nome: "Error sem código nenhum", novo: () => new Error("o S3 recusou a gravação") },
   ];
 
-  for (const classe of CLASSES) {
-    it(`ÂNCORA: ${classe.nome} — a trava chegou a ser TOMADA`, async () => {
+  async function dominioDeErros(): Promise<{ nome: string; erro: Error }[]> {
+    const classes = await varrerClassesDeErro();
+    return [
+      ...classes.map((c) => ({ nome: `${c.nome} (${c.codigo})`, erro: c.instancia })),
+      ...CRUS.map((c) => ({ nome: c.nome, erro: c.novo() })),
+    ];
+  }
+
+  it("ÂNCORA: o domínio varrido não está vazio e cobre os dois módulos", async () => {
+    /*
+     * ☠️ Sem ela, uma varredura que parasse de casar devolveria lista vazia e
+     * os dois casos abaixo passariam por VÁCUO — um `for` sobre nada é verde.
+     */
+    const dominio = await dominioDeErros();
+    expect(dominio.length, "a varredura não achou classe nenhuma").toBeGreaterThanOrEqual(20);
+  });
+
+  for (const posicao of POSICOES) {
+    it(`ÂNCORA: ${posicao.nome} — a trava chegou a ser TOMADA e a cobrança é a esperada`, async () => {
       /*
-       * ☠️ Sem esta âncora o caso de baixo passa por vácuo: uma bancada em que
-       * a trava nunca fosse tomada leria `signingStartedAt === null` no fim e
-       * afirmaria "destravou" sobre um fluxo que nunca travou.
+       * ☠️ Duas âncoras num caso, e as duas são obrigatórias:
+       *
+       * 1. o carimbo EXISTIU em algum instante — senão uma bancada em que a
+       *    trava nunca fosse tomada leria `signingStartedAt === null` no fim e
+       *    afirmaria "destravou" sobre um fluxo que nunca travou;
+       * 2. a POSIÇÃO é a que eu digo que é — `cobranças` conta as chamadas ao
+       *    passo caro, e sem isto o caso "depois da cobrança" poderia estar
+       *    medindo uma falha barata (foi assim que a sonda do gate quase
+       *    escreveu um 🔴 sobre um fluxo que nem chegou a cobrar).
        */
-      const b = await bancada(classe.opcoes);
+      const b = await bancada(posicao.opcoes(new Error("falha da âncora")));
       const vista: (Date | null)[] = [];
       const original = b.mundo.entry;
       const espiao = setInterval(() => vista.push(original.signingStartedAt), 1);
       await b.acoes.signProntuario({ entryId: ENTRY });
       clearInterval(espiao);
-      /* Basta a evidência de que o carimbo existiu em algum instante — ou, se o
-         fluxo foi rápido demais para o espião, que a tentativa foi aberta. */
+
       expect(vista.some((v) => v !== null) || b.mundo.tentativas.size > 0).toBe(true);
+      expect(b.mundo.cobrancas()).toBe(1);
+      const linha = [...b.mundo.tentativas.values()][0] as { transactionId: string | null };
+      /* A prova de que a cobrança VOLTOU não é a chamada: é o identificador
+         gravado na linha. Só ele distingue as duas posições. */
+      expect(linha.transactionId !== null, "transactionId na linha").toBe(posicao.cobrou);
     });
 
-    it(`${classe.nome} — destrava a entry @spec:AC-4.2.3`, async () => {
-      const b = await bancada(classe.opcoes);
-      const r = await b.acoes.signProntuario({ entryId: ENTRY });
-
-      expect(r.ok).toBe(false);
-      /* 🔴 A propriedade: o carimbo voltou a nulo. Entry presa é prontuário que
-         o médico não consegue mais corrigir, e o sintoma não tem log. */
-      expect(b.mundo.entry.signingStartedAt).toBeNull();
+    it(`🔴 ${posicao.nome}: a entry ${posicao.cobrou ? "NÃO destrava" : "destrava"} — TODA classe do domínio @spec:AC-4.2.3`, async () => {
+      const dominio = await dominioDeErros();
+      for (const { nome, erro } of dominio) {
+        const b = await bancada(posicao.opcoes(erro));
+        const r = await b.acoes.signProntuario({ entryId: ENTRY });
+        expect(r.ok, `${nome}: a action devia ter falhado`).toBe(false);
+        /*
+         * 🔴 A propriedade, no carimbo. `posicao.cobrou` é o ÚNICO valor que
+         * muda a expectativa — nada aqui olha o código do erro, e é esse o
+         * conserto: o eixo é a cobrança, não a classe.
+         */
+        expect(
+          b.mundo.entry.signingStartedAt === null,
+          `${nome}: carimbo=${String(b.mundo.entry.signingStartedAt)}`,
+        ).toBe(!posicao.cobrou);
+      }
     });
 
-    it(`${classe.nome} — e a edição volta a ser aceita @spec:AC-4.2.3`, async () => {
+    it(`🔴 ${posicao.nome}: e a edição ${posicao.cobrou ? "continua recusada" : "volta a ser aceita"} — TODA classe do domínio @spec:AC-4.2.3`, async () => {
       /*
        * ⚠️ Ler a COLUNA não basta: se a projeção deixasse de trazer o campo, ou
-       * se a trava passasse a olhar outra coisa, a coluna nula continuaria nula
-       * e o caso acima aprovaria uma trava cega. O que o médico precisa é
-       * conseguir salvar — e é isso que este caso mede, pela action.
+       * se a trava passasse a olhar outra coisa, a coluna continuaria como está
+       * e o caso acima aprovaria uma trava cega. O que importa para o médico é
+       * conseguir (ou não) salvar — e é isso que este caso mede, pela action.
        */
-      const b = await bancada(classe.opcoes);
-      await b.acoes.signProntuario({ entryId: ENTRY });
-      const r = await b.prontuario.editEntryWithinWindow({
-        entryId: ENTRY,
-        structured: { queixaPrincipal: "corrigido depois da falha" },
-      });
-      expect(r.ok, r.ok ? "" : r.error).toBe(true);
+      const dominio = await dominioDeErros();
+      for (const { nome, erro } of dominio) {
+        const b = await bancada(posicao.opcoes(erro));
+        await b.acoes.signProntuario({ entryId: ENTRY });
+        const r = await b.prontuario.editEntryWithinWindow({
+          entryId: ENTRY,
+          structured: { queixaPrincipal: "corrigido depois da falha" },
+        });
+        expect(r.ok, `${nome}: ${r.ok ? "" : r.error}`).toBe(!posicao.cobrou);
+        if (posicao.cobrou) {
+          /* E a recusa é REAL, não cosmética: o texto não foi gravado. */
+          expect(b.mundo.entry.content, nome).toEqual({ queixaPrincipal: "dor" });
+        }
+      }
     });
   }
+
+  it("🔴 a assinatura paga NÃO pousa atestando um texto que mudou depois dela (N4) @spec:AC-4.2.3", async () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * A SEQUÊNCIA INTEIRA, que é onde o custo aparece — o `[R4b]` do gate.
+     *
+     * As duas asserções de cima falam do MECANISMO (carimbo, recusa). Esta fala
+     * do DESFECHO, e é o desfecho que é irreversível: um prontuário que consta
+     * assinado por ICP-Brasil enquanto o PDF assinado atesta o texto anterior.
+     * Ela continua verdadeira qualquer que seja a FORMA do conserto — inclusive
+     * uma que não use carimbo nenhum —, e é por isso que ela existe além das
+     * outras duas (regra permanente: a trava prova a propriedade, não a forma).
+     */
+    let falhas = 0;
+    const b = await bancada({
+      aoBaixar: () => {
+        if (falhas++ === 0) throw new Error("o S3 recusou a gravação");
+      },
+    });
+    const conteudoAssinado = { ...b.mundo.entry.content };
+
+    /* 1. O download falha DEPOIS da cobrança. */
+    const primeira = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(primeira.ok).toBe(false);
+    expect(b.mundo.cobrancas(), "a âncora do custo: o passo caro ACONTECEU").toBe(1);
+
+    /* 2. O médico lê "não assinado" na tela e corrige a nota. */
+    const correcao = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "texto CORRIGIDO pelo médico" },
+    });
+    expect(correcao.ok).toBe(false);
+
+    /* 3. Ele assina de novo — e a retomada POUSA, sem cobrar segunda vez. */
+    const segunda = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(segunda.ok, segunda.ok ? "" : segunda.error).toBe(true);
+    expect(b.mundo.cobrancas(), "retomar não cobra de novo").toBe(1);
+    expect(b.mundo.entry.icpSignedAt).not.toBeNull();
+
+    /*
+     * 🔴 O DESFECHO: o texto do registro é o MESMO que foi assinado. Era aqui
+     * que o N4 aparecia — `texto no registro AGORA` ≠ `texto que a assinatura
+     * ATESTA`, com o prontuário constando assinado.
+     */
+    expect(b.mundo.entry.content).toEqual(conteudoAssinado);
+  });
 });
 
 describe("o carimbo velho não prende o prontuário para sempre", () => {

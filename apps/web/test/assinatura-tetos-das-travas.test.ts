@@ -27,11 +27,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { SIGNATURE_TIMEOUT_MS } from "@repo/core/adapters";
-import {
-  TRAVA_DO_ATO_COBRADO_MS,
-  assinaturaAindaPodePousar,
-} from "@/lib/signature-attempt";
+import { TRAVA_DO_ATO_COBRADO_MS } from "@/lib/signature-attempt";
 import { TRAVA_DA_EDICAO_MS } from "@/lib/trava-da-assinatura";
+import {
+  MODULOS_COM_ERRO_DE_ASSINATURA,
+  varrerClassesDeErro,
+} from "@/test/helpers/classes-de-erro";
 
 /**
  * ☠️ O TETO DO TETO — literal, e literal É O PONTO.
@@ -119,81 +120,65 @@ describe("os dois tetos respondem à MESMA pergunta e não podem discordar (N2)"
   });
 });
 
-describe("quem decide se a trava do artefato pode ser liberada", () => {
+describe("o DOMÍNIO das classes de erro que a trava da entry atravessa (N4b)", () => {
   /*
    * ═════════════════════════════════════════════════════════════════════════
-   * ☠️ A VARREDURA É DERIVADA DOS EXPORTS, NUNCA ESCRITA À MÃO
+   * ☠️ A DERIVAÇÃO ESTAVA CERTA E O DOMÍNIO ESTAVA ERRADO
    *
-   * "Conjunto derivado de lista escrita à mão é lista de desejos fantasiada de
-   * trava" (regra permanente). Aqui a varredura pergunta ao MÓDULO quais classes
-   * de erro ele publica, e cobra que cada uma esteja classificada. Uma classe
-   * nova nasce VERMELHA — que é o comportamento que faz esta lista continuar
-   * verdadeira daqui a seis meses.
+   * Aqui morava uma trava de inventário que perguntava a **um** módulo
+   * (`@/lib/signature-attempt`) quais classes de erro ele publica e cobrava a
+   * classificação de cada uma. A forma era a certa — *"conjunto derivado, nunca
+   * lista escrita à mão"* —, e mesmo assim ela guardava **3 de 23**: o `catch`
+   * de `signProntuario` recebe o erro do caminho INTEIRO, e o adapter da
+   * Certillion lança as 20 classes do `@repo/core`, 7 delas alcançáveis DEPOIS
+   * da cobrança. Medido pelo gate `testar-sistema:falhas` (3ª rodada, N4b).
+   *
+   * ⛔ A CLASSIFICAÇÃO EM SI MORREU JUNTO, e não foi ampliada: classificar erro
+   * por erro era o eixo errado (N4). Quem decide o destrave hoje é o FATO — *a
+   * cobrança já voltou?* —, e a propriedade é varrida sobre este domínio, pela
+   * ACTION, em `assinatura-trava-da-corrida.test.ts`. O que ficou aqui é a
+   * ÂNCORA desse domínio: barato, roda em todo PR, e reprova no dia em que a
+   * varredura encolher — que é a única forma de o sweep de lá virar vácuo sem
+   * ninguém ver.
    */
-  const CLASSIFICACAO: Record<string, boolean> = {
-    /* A recusa acontece ANTES do passo cobrado: nada em voo, a trava sai. */
-    "signature.rate_limited": false,
-    /* O nosso relógio desistiu; a chamada segue viva e pode cobrar. */
-    "signature.deadline": true,
-    /* Já cobrou, e a prova não ficou em lugar nenhum. */
-    "signature.prova_perdida": true,
-  };
 
-  async function varrerClassesDeErro() {
-    const modulo = await import("@/lib/signature-attempt");
-    const achadas: { nome: string; codigo: string; instancia: unknown }[] = [];
-    for (const [nome, valor] of Object.entries(modulo)) {
-      if (typeof valor !== "function") continue;
-      if (!(valor.prototype instanceof Error)) continue;
-      /* O argumento extra é ignorado pelos construtores sem parâmetro; o que
-         interessa é o `code`, que toda classe de domínio fixa. */
-      const instancia = new (valor as new (m?: string) => Error)("mensagem qualquer");
-      const codigo = (instancia as { code?: unknown }).code;
-      if (typeof codigo !== "string") continue;
-      achadas.push({ nome, codigo, instancia });
-    }
-    return achadas;
-  }
-
-  it("ÂNCORA: a varredura enxerga as classes de erro do módulo", async () => {
+  it("ÂNCORA: a varredura enxerga classes de erro nos DOIS módulos", async () => {
     /*
-     * ☠️ Sem ela, um discriminador que parasse de casar devolveria lista vazia e
-     * o caso de baixo ficaria VERDE POR VÁCUO — aprovando um módulo que ninguém
-     * olhou. Foi assim que catorze medições desta casa quase viraram veredito
-     * falso.
+     * ☠️ Sem ela, um filtro que parasse de casar devolveria lista vazia e o
+     * sweep da action ficaria VERDE POR VÁCUO — aprovando um domínio que
+     * ninguém olhou. Por módulo e não no total: 20 classes do `@repo/core` e
+     * zero do nosso lado somariam 20 e passariam por um total.
      */
-    const achadas = await varrerClassesDeErro();
-    expect(achadas.length, "a varredura não achou classe nenhuma").toBeGreaterThanOrEqual(3);
+    for (const modulo of MODULOS_COM_ERRO_DE_ASSINATURA) {
+      const achadas = await varrerClassesDeErro([modulo]);
+      expect(achadas.length, `nenhuma classe achada em ${modulo}`).toBeGreaterThanOrEqual(3);
+    }
   });
 
-  it("🔴 TODA classe de erro do módulo está classificada — a nova nasce vermelha", async () => {
-    const achadas = await varrerClassesDeErro();
-    const semClassificacao = achadas
-      .filter((c) => !(c.codigo in CLASSIFICACAO))
-      .map((c) => `${c.nome} (${c.codigo})`);
-    expect(
-      semClassificacao,
-      "classe de erro nova: declare se a assinatura ainda pode pousar depois dela",
-    ).toEqual([]);
+  it("🔴 o domínio é o dos DOIS módulos, não o de um — era esse o N4b @spec:AC-4.2.3", async () => {
+    const soDoNossoLado = await varrerClassesDeErro(["@/lib/signature-attempt"]);
+    const dominioInteiro = await varrerClassesDeErro();
+    /*
+     * O número que o gate mediu: 3 contra 23. A asserção é sobre a RELAÇÃO
+     * (o domínio inteiro é estritamente maior), não sobre os literais — travar
+     * "23" faria a classe nova de amanhã reprovar por existir, que é o oposto
+     * do que uma trava de inventário serve para fazer.
+     */
+    expect(dominioInteiro.length).toBeGreaterThan(soDoNossoLado.length);
+    expect(dominioInteiro.length).toBeGreaterThanOrEqual(20);
   });
 
-  it("🔴 e o predicado concorda com a classificação, uma a uma @spec:AC-4.2.3", async () => {
+  it("ÂNCORA: toda classe do domínio tem `code` estável — é por ele que a linha é reconciliada", async () => {
+    /*
+     * A metade oposta da varredura: se ela passasse a devolver objetos sem
+     * `code` (ou com `code` que muda a cada construção), o sweep da action
+     * lançaria erros que o `registrarErro` grava como `erro_desconhecido` e
+     * ninguém notaria.
+     */
     const achadas = await varrerClassesDeErro();
     for (const c of achadas) {
-      expect(assinaturaAindaPodePousar(c.instancia), `${c.nome} (${c.codigo})`).toBe(
-        CLASSIFICACAO[c.codigo],
-      );
+      expect(typeof c.codigo, `${c.nome} (${c.modulo})`).toBe("string");
+      expect(c.codigo.length, `${c.nome} (${c.modulo})`).toBeGreaterThan(0);
     }
-  });
-
-  it("ÂNCORA: erro que não é nosso NÃO segura a trava", () => {
-    /*
-     * A metade oposta: um predicado que devolvesse `true` sempre prenderia a
-     * entry em toda falha — inclusive na queda de rede que não cobrou nada.
-     */
-    expect(assinaturaAindaPodePousar(new TypeError("fetch failed"))).toBe(false);
-    expect(assinaturaAindaPodePousar(null)).toBe(false);
-    expect(assinaturaAindaPodePousar({ code: 301 })).toBe(false);
-    expect(assinaturaAindaPodePousar({ code: "signature.no_credits" })).toBe(false);
   });
 });

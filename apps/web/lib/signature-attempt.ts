@@ -142,20 +142,19 @@ export interface RepositorioDeTentativas {
    * EXISTE ASSINATURA JÁ PAGA ESPERANDO PARA POUSAR SOBRE ESTE ALVO?
    *
    * ═════════════════════════════════════════════════════════════════════════
-   * 🔴 O DEGRAU QUE O CONSERTO DO N4 EXIGE
+   * 🔴 PARA QUE ISTO EXISTE (achado N4, e é o outro lado do conserto)
    *
-   * A trava da ENTRY (`ProntuarioEntry.signingStartedAt`) recusa uma segunda
-   * assinatura para impedir uma segunda COBRANÇA. Quando já existe
-   * `transactionId` gravado, essa razão não existe mais: a execução nova só
-   * pode RETOMAR, e retomar não cobra — é a mesma regra que `assinarComRetomada`
-   * já aplica à trava do ato cobrado (*"a retomada pura não disputa a trava"*).
+   * A trava da ENTRY recusa uma segunda assinatura para impedir uma segunda
+   * COBRANÇA. Quando já existe `transactionId` gravado, essa razão não existe
+   * mais: a execução nova só pode RETOMAR, e retomar não cobra — a mesma regra
+   * que `assinarComRetomada` já aplica à trava do ato cobrado (*"a retomada
+   * pura não disputa a trava"*).
    *
-   * ⚠️ Hoje isto quase nunca responde `true`, porque o carimbo da entry é
-   * solto em toda falha. Ele existe para o conserto do N4, em que o carimbo
-   * passa a FICAR de pé depois da cobrança: sem esta pergunta, o único caminho
-   * de recuperação — retentar o download — ficaria fechado por 10 minutos, e é
-   * o produto disparando a própria trava, que o AC-4.2.9 proíbe em tantas
-   * palavras.
+   * Sem esta pergunta, manter a entry travada depois da cobrança (que é o
+   * conserto do N4) tornaria o próprio caminho de recuperação inalcançável por
+   * 10 minutos — o produto disparando a própria trava, que é o que o AC-4.2.9
+   * proíbe em tantas palavras, e o AC-4.2.7 mediria "não cobrou porque nem
+   * chegou lá".
    *
    * ⚠️ Pergunta pelo ALVO e não por `(alvo × conteúdo)`: quem chama ainda não
    * tem os bytes do PDF, e a pergunta é sobre o artefato.
@@ -479,6 +478,41 @@ export interface AssinarComRetomadaInput {
    * Devolver `false` recusa antes de gastar.
    */
   antesDeCobrar?: () => boolean;
+  /**
+   * O FATO SOBE: uma assinatura PAGA passou a existir para este artefato.
+   *
+   * ═════════════════════════════════════════════════════════════════════════
+   * 🔴 PARA QUE ISTO EXISTE (achado N4) — E POR QUE É A TERCEIRA VOLTA
+   *
+   * Quem tem uma trava de ARTEFATO ao lado (a da `ProntuarioEntry`) precisa
+   * saber se pode soltá-la, e a pergunta certa é *"o passo cobrado já
+   * voltou?"*. Ela foi respondida errado duas vezes, cada uma mirando a FORMA
+   * do defeito anterior em vez da propriedade:
+   *
+   *   1ª — o `finally` da action destravava **incondicionalmente**. Com a
+   *        assinatura em voo, o médico corrigia o texto e ela pousava sobre
+   *        uma versão que não existe mais (N2).
+   *   2ª — passou a destravar pela **classe do erro**, por uma lista de dois
+   *        códigos. Lista de códigos é partição de um conjunto ABERTO: o
+   *        `catch` da action recebe as 20 classes do `@repo/core`, e QUALQUER
+   *        exceção depois de `requestSignature` voltar deixa uma assinatura
+   *        paga que ainda pode pousar — nenhuma delas na lista (N4).
+   *
+   * A propriedade nunca foi *"que erro foi?"*. É *"a cobrança já voltou?"*, e
+   * esta execução é a única que sabe a resposta — `EstadoDaCobranca.cobrada`.
+   * Em vez de o chamador deduzir o fato por um proxy dele, o fato sobe.
+   *
+   * ⚠️ DOIS instantes tornam isto verdade, não um: a linha que JÁ tinha
+   * `transactionId` nasce cobrada (retomada pura, paga numa execução
+   * anterior), e `tentarAssinar` cobra no meio do caminho. Quem garante que os
+   * dois avisam é o `set cobrada` de `criarEstadoDaCobranca` — não duas
+   * chamadas escritas à mão, que é como o próximo call-site nasceria mudo.
+   *
+   * ⛔ Chamado UMA vez por execução, no instante em que o fato vira verdade —
+   * e ele NUNCA volta atrás: uma assinatura paga não deixa de existir porque a
+   * nossa chamada terminou mal.
+   */
+  aoCobrar?: () => void;
 }
 
 export interface AssinaturaConcluida {
@@ -560,51 +594,19 @@ export class SignatureProofLostError extends DomainError {
 }
 
 /**
- * OS DESFECHOS EM QUE A ASSINATURA AINDA PODE POUSAR (ou já pousou).
+ * ⚰️ AQUI MORAVAM `CODIGOS_COM_ASSINATURA_QUE_PODE_POUSAR` E
+ * `assinaturaAindaPodePousar` — removidos em 29/08/2026 pelo achado 🔴 N4.
  *
- * ═══════════════════════════════════════════════════════════════════════════
- * 🔴 PARA QUE ISTO EXISTE (achado N2)
+ * Eles decidiam se a trava da entry podia ser solta perguntando *"que erro
+ * foi?"* a uma lista de dois códigos. A pergunta certa é *"o passo cobrado já
+ * voltou?"*, e a resposta já existia tipada logo abaixo (`EstadoDaCobranca`).
  *
- * `assinarComRetomada` mantém a trava do ato cobrado DE PÉ em dois desfechos —
- * e quem tem uma trava de ARTEFATO ao lado (a da `ProntuarioEntry`) tem de
- * mantê-la de pé nos mesmos dois, senão as duas passam a discordar e a edição
- * é aceita com o PDF em voo.
- *
- *   `signature.deadline`      → o NOSSO lado desistiu de esperar. A chamada
- *      continua viva no fornecedor; ela pode cobrar e pousar depois.
- *   `signature.prova_perdida` → o fornecedor JÁ cobrou e nem a escrita
- *      canônica nem a segunda conseguiram gravar o `transactionId`.
- *
- * ═══════════════════════════════════════════════════════════════════════════
- * ⛔ DECIDE PELO CÓDIGO, NUNCA PELA FRASE NEM POR `instanceof`
- *
- * Pela frase seria a B421/D158 de novo (copy é de produto e muda). Por
- * `instanceof` seria pior aqui: `vi.resetModules()` produz DUAS cópias de cada
- * classe, e o `instanceof` entre grafos diferentes é sempre falso — furo
- * declarado deste repositório, que já reprovou código correto neste sprint.
- * O código é estável por contrato.
- *
- * ⚠️ Esta lista tem trava de INVENTÁRIO: um `DomainError` novo exportado por
- * este módulo nasce vermelho até alguém declarar de que lado ele está.
+ * ⛔ NÃO RESSUSCITE A LISTA, nem acrescentando códigos a ela: uma lista de
+ * códigos é a partição de um conjunto ABERTO, e o conjunto aqui é o de todo
+ * erro que o caminho inteiro pode lançar depois da cobrança — 20 classes só no
+ * `@repo/core`, mais os erros crus. Quem decide agora é o FATO, que sobe por
+ * `AssinarComRetomadaInput.aoCobrar` e é lido em `signProntuario`.
  */
-export const CODIGOS_COM_ASSINATURA_QUE_PODE_POUSAR = [
-  "signature.deadline",
-  "signature.prova_perdida",
-] as const;
-
-/**
- * A pergunta que o dono de uma trava de artefato faz antes de liberá-la:
- * *a assinatura ainda pode pousar sobre isto?*
- *
- * @returns `true` quando liberar a trava abriria a janela do N2.
- */
-export function assinaturaAindaPodePousar(error: unknown): boolean {
-  const codigo = (error as { code?: unknown } | null | undefined)?.code;
-  return (
-    typeof codigo === "string" &&
-    (CODIGOS_COM_ASSINATURA_QUE_PODE_POUSAR as readonly string[]).includes(codigo)
-  );
-}
 
 /**
  * O que a execução ATUAL sabe sobre a cobrança — mutável de propósito.
@@ -620,6 +622,40 @@ interface EstadoDaCobranca {
   transactionId: string | null;
   /** O identificador está persistido na linha. */
   provaGravada: boolean;
+}
+
+/**
+ * O estado da cobrança que AVISA quando `cobrada` vira verdade.
+ *
+ * ☠️ O `set` existe para que o aviso não dependa de quem escreve (achado N4).
+ * Hoje há dois pontos que tornam `cobrada` verdadeiro — a retomada pura, na
+ * abertura, e `tentarAssinar`, depois de `requestSignature` voltar — e o
+ * terceiro que alguém acrescentar amanhã não vai lembrar de chamar o aviso à
+ * mão. Com o `set`, ele avisa sem saber que avisa; sem ele, o call-site novo
+ * nasce mudo e a trava da entry volta a soltar sobre assinatura paga.
+ *
+ * ⚠️ Avisa UMA vez e só na subida (`false → true`). Uma assinatura paga não
+ * deixa de existir porque a nossa execução terminou mal.
+ */
+function criarEstadoDaCobranca(
+  jaCobrada: boolean,
+  aoCobrar: (() => void) | undefined,
+): EstadoDaCobranca {
+  let cobrada = false;
+  const estado: EstadoDaCobranca = {
+    get cobrada() {
+      return cobrada;
+    },
+    set cobrada(valor: boolean) {
+      const subiu = valor && !cobrada;
+      cobrada = valor;
+      if (subiu) aoCobrar?.();
+    },
+    transactionId: null,
+    provaGravada: jaCobrada,
+  };
+  estado.cobrada = jaCobrada;
+  return estado;
 }
 
 /**
@@ -685,13 +721,11 @@ export async function assinarComRetomada(
     if (carimboDaTrava === null) throw new SignatureInFlightError();
   }
 
-  /* Depois deste ponto, a assinatura pode já ter sido cobrada — e o `catch`
-     precisa saber disso para não rebaixar o status da linha. */
-  const estado: EstadoDaCobranca = {
-    cobrada: tentativa.transactionId !== null,
-    transactionId: null,
-    provaGravada: tentativa.transactionId !== null,
-  };
+  /* Depois deste ponto, a assinatura pode já ter sido cobrada — e DOIS
+     interessados precisam saber disso: o `catch`, para não rebaixar o status da
+     linha, e QUEM CHAMOU (`aoCobrar`), que tem uma trava de artefato para
+     decidir soltar ou não. O segundo é o conserto do N4. */
+  const estado = criarEstadoDaCobranca(tentativa.transactionId !== null, input.aoCobrar);
   /*
    * 🔴 Fica `true` só no ramo em que a cobrança aconteceu E a prova dela não
    * ficou em lugar nenhum. É o único caso em que a trava NÃO é liberada: um

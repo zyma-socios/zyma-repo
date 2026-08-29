@@ -27,7 +27,6 @@ import { SIGNATURE_TIMEOUT_MS, generatePKCE } from "@repo/core/adapters";
 import {
   SignatureDeadlineError,
   assinarComRetomada,
-  assinaturaAindaPodePousar,
   repositorioDeTentativas,
   type AlvoDeAssinatura,
 } from "@/lib/signature-attempt";
@@ -773,12 +772,21 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
  *
  * ⚠️ `unref()` para o timer não segurar o processo — é o mesmo recurso que o
  * deadline do `/psc-info` usa em `lib/signature.ts`.
+ *
+ * 🔴 `aoEstourar` é o SEGUNDO fato que uma trava de artefato precisa (o
+ * primeiro é `aoCobrar`, de `assinarComRetomada`): estourar aqui rejeita a
+ * ESPERA, não a OPERAÇÃO — a chamada segue viva no fornecedor e ainda pode
+ * cobrar e pousar. Quem recebe este aviso sabe que o desfecho é indeterminado
+ * sem ter de perguntar "que erro foi?" a nenhuma lista.
  */
-function comDeadline<T>(promessa: Promise<T>): Promise<T> {
+function comDeadline<T>(promessa: Promise<T>, aoEstourar?: () => void): Promise<T> {
   return Promise.race([
     promessa,
     new Promise<never>((_, rejeitar) => {
-      setTimeout(() => rejeitar(new SignatureDeadlineError()), SIGNATURE_TIMEOUT_MS).unref?.();
+      setTimeout(() => {
+        aoEstourar?.();
+        rejeitar(new SignatureDeadlineError());
+      }, SIGNATURE_TIMEOUT_MS).unref?.();
     }),
   ]);
 }
@@ -854,12 +862,16 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
   );
   if (!trava.tomada) {
     /*
-     * 🔴 A RECUSA VALE ENQUANTO NADA FOI PAGO.
+     * 🔴 A RECUSA VALE ENQUANTO NADA FOI PAGO (achado N4).
      *
      * A razão desta recusa está escrita logo abaixo — duas assinaturas seriam
      * duas cobranças. Quando a cobrança JÁ aconteceu, a razão evapora: a
-     * execução nova não pode cobrar, só retomar, e recusá-la fecharia o único
-     * caminho de recuperação de um download que falhou (AC-4.2.7 · AC-4.2.9).
+     * execução nova não pode cobrar, só retomar. E desde o conserto do N4 o
+     * carimbo desta entry FICA de pé depois da cobrança, então sem esta
+     * pergunta o único caminho de recuperação — retentar o download — ficaria
+     * fechado por 10 minutos, com a tela dizendo "está sendo assinado agora"
+     * sobre um processo morto. É o produto disparando a própria trava, e o
+     * AC-4.2.9 proíbe isso em tantas palavras.
      *
      * ⚠️ Quem passa por aqui segue SEM carimbo próprio: o `finally` é
      * condicional ao carimbo desta execução (`agora`), então ele não apaga o
@@ -905,21 +917,44 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
 
   /*
    * 🔴 A ASSINATURA AINDA PODE POUSAR — e enquanto puder, a entry NÃO é
-   * destravada (achado N2, decisão do dono de 29/08/2026).
+   * destravada (achado N2, decisão do dono de 29/08/2026; eixo corrigido pelo
+   * achado N4 em 29/08/2026).
    *
-   * `comDeadline` é um `Promise.race`: ele rejeita a ESPERA, não cancela a
-   * OPERAÇÃO. Destravar a entry aqui era o gesto que abria a janela — a
-   * `assinarComRetomada` seguia viva com a trava da COBRANÇA de pé, o médico
-   * corrigia a nota, e a assinatura pousava sobre um texto que não existe
-   * mais. Alinhar os tetos sem isto não fecharia nada: o `finally` apagava o
-   * carimbo antes de qualquer teto vencer.
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ A PROPRIEDADE, E ELA NÃO É SOBRE ERRO NENHUM
    *
-   * ⚠️ Quem destrava a entry nesse desfecho é a EXPIRAÇÃO do carimbo, pelo
-   * predicado de `tomarTravaDaAssinatura` — o mesmo instante em que a trava da
-   * cobrança também vence, porque o teto é um só. Entry presa para sempre
-   * continua impossível.
+   * *A entry só é liberada quando NENHUMA assinatura paga pode mais pousar
+   * sobre ela.* Nesta action isso tem exatamente três instantes, e todos os
+   * três são FATOS que acontecem aqui — nunca deduções sobre a classe de uma
+   * exceção:
+   *
+   *   `aoCobrar`   → `requestSignature` voltou (ou a linha já tinha
+   *                  `transactionId`): existe uma assinatura PAGA sem registro
+   *                  na entry. A partir daqui, QUALQUER saída segura a trava —
+   *                  a exceção crua do download, o 301 do fornecedor, e a falha
+   *                  da NOSSA gravação logo abaixo.
+   *   `aoEstourar` → a nossa espera acabou; a operação não. A chamada segue
+   *                  viva no fornecedor e pode cobrar depois.
+   *   a gravação   → `icpSignedAt` e `signedPdfKey` na entry: a assinatura
+   *                  POUSOU e está registrada. Nada mais pode pousar, e daqui
+   *                  em diante quem recusa a edição é o ICP, não este carimbo.
+   *
+   * ⛔ NÃO volte a decidir isto pela CLASSE DO ERRO. Foi assim duas vezes: o
+   * `finally` destravava incondicionalmente (N2), depois passou a destravar por
+   * uma lista de dois códigos (N4) — e o `catch` abaixo recebe as 20 classes do
+   * `@repo/core` mais os erros crus, todas alcançáveis DEPOIS da cobrança.
+   * Lista de códigos é partição de conjunto ABERTO; acrescentar códigos a ela é
+   * a terceira volta no mesmo defeito.
+   *
+   * ⚠️ Quem destrava a entry no desfecho indeterminado é a EXPIRAÇÃO do
+   * carimbo, pelo predicado de `tomarTravaDaAssinatura` — o mesmo instante em
+   * que a trava da cobrança também vence, porque o teto é um só. Entry presa
+   * para sempre continua impossível.
    */
-  let assinaturaPodePousar = false;
+  let umaAssinaturaPagaPodePousar = false;
+  const podePousarAPartirDeAgora = () => {
+    umaAssinaturaPagaPodePousar = true;
+  };
 
   try {
     const storage = buildStorage();
@@ -1006,7 +1041,11 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
         adapter: adapterEmUso(),
         alias: "prontuario",
         antesDeCobrar: portaoDeAssinatura(ctx.userId),
+        /* O passo cobrado voltou — ver a declaração da variável. */
+        aoCobrar: podePousarAPartirDeAgora,
       }),
+      /* A nossa espera acabou, a operação não — mesma consequência. */
+      podePousarAPartirDeAgora,
     );
 
     const signedKey = `signed/${ctx.tenantId}/prontuario/${entry.id}.pdf`;
@@ -1044,10 +1083,19 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
         },
       });
     });
+    /*
+     * 🔴 A ASSINATURA PAGA POUSOU E ESTÁ REGISTRADA — e só AQUI o fato deixa de
+     * valer. Entre o `aoCobrar` lá em cima e esta linha existe uma assinatura
+     * paga sem registro na entry, e é essa a janela do N4: a gravação acima
+     * pode falhar (o `putObject` do PDF assinado, o `update`, o `auditLog`) e
+     * nesses desfechos a trava CONTINUA de pé, porque a assinatura paga
+     * continua podendo pousar.
+     *
+     * ⚠️ A ordem entre esta linha e o bloco acima é o contrato: soltar antes de
+     * gravar é exatamente o defeito que o N4 mediu.
+     */
+    umaAssinaturaPagaPodePousar = false;
   } catch (error) {
-    /* Ver a declaração de `assinaturaPodePousar` acima: é aqui que o desfecho
-       é conhecido, e o `finally` lê a resposta. */
-    assinaturaPodePousar = assinaturaAindaPodePousar(error);
     log.assinatura.error("falha ao assinar prontuário", error, { entryId: entry.id });
     await alertarDonoSemCredito(error, ctx, session.provider);
     if (error instanceof SignatureAuthExpiredError) {
@@ -1105,13 +1153,18 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
      * inclusive o de quem nos substituiu. O `finally` continua incondicional;
      * o que ficou condicional é o ALVO da escrita.
      *
-     * 🔴 E desde o N2 há UMA exceção, que não é um quarto caminho de saída: os
-     * desfechos em que a assinatura AINDA PODE POUSAR. Ali a operação não
-     * terminou — só a nossa espera terminou —, e liberar a entry seria afirmar
-     * "não há assinatura em voo" enquanto a trava da COBRANÇA afirma o
-     * contrário. Duas afirmações do mesmo sistema, incompatíveis.
+     * 🔴 E há UMA exceção, que não é um quarto caminho de saída: enquanto uma
+     * assinatura PAGA ainda puder pousar sobre esta entry. Ali a operação não
+     * terminou — a nossa espera terminou, ou a nossa gravação falhou —, e
+     * liberar a entry seria afirmar "não há assinatura em voo" enquanto a trava
+     * da COBRANÇA afirma o contrário. Duas afirmações do mesmo sistema,
+     * incompatíveis.
+     *
+     * ⛔ A condição lê um FATO acumulado no corpo (ver a declaração), nunca o
+     * `error` — o `catch` acima nem toca nela. Perguntar ao erro é o eixo
+     * errado, e foi o N4.
      */
-    if (!assinaturaPodePousar) {
+    if (!umaAssinaturaPagaPodePousar) {
       await liberarTravaDaAssinatura(ctx.tenantId, entry.id, agora);
     }
   }
