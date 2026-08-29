@@ -275,6 +275,46 @@ async function bancada(opts: OpcoesDoPort = {}) {
         }
         throw new Error(`tentativa ${where.id} não existe`);
       },
+      /*
+       * 🔴 A TRAVA DO ATO COBRADO — o mesmo `UPDATE` condicional da entry, na
+       * linha da tentativa. O dublê aplica a MESMA condição (livre = sem
+       * carimbo, ou carimbo <= limite) e a MESMA cláusula de dono no destrave:
+       * um dublê que gravasse sempre faria "a segunda execução é recusada"
+       * passar por construção, e um que nunca gravasse prenderia todo caso
+       * feliz deste arquivo.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: {
+          id: string;
+          signingStartedAt?: Date;
+          OR?: { signingStartedAt: null | { lte: Date } }[];
+        };
+        data: { signingStartedAt: Date | null };
+      }) => {
+        for (const l of mundo.tentativas.values()) {
+          if (l.id !== where.id) continue;
+          const atual = (l.signingStartedAt as Date | null | undefined) ?? null;
+          if (where.OR) {
+            const limite = where.OR.find((o) => o.signingStartedAt !== null)
+              ?.signingStartedAt as { lte: Date } | undefined;
+            const livre =
+              atual === null || (!!limite && atual.getTime() <= limite.lte.getTime());
+            if (!livre) return { count: 0 };
+          }
+          if (where.signingStartedAt !== undefined) {
+            /* Destrave CONDICIONAL AO DONO: carimbo alheio não é tocado. */
+            if (atual === null || atual.getTime() !== where.signingStartedAt.getTime()) {
+              return { count: 0 };
+            }
+          }
+          l.signingStartedAt = data.signingStartedAt;
+          return { count: 1 };
+        }
+        return { count: 0 };
+      },
     },
     signatureSession: {
       findFirst: async () => ({

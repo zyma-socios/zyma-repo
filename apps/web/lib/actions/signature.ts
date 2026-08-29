@@ -47,6 +47,10 @@ import {
   signatureRedirectUri,
   type PscsDisponiveis,
 } from "@/lib/signature";
+import {
+  liberarTravaDaAssinatura,
+  tomarTravaDaAssinatura,
+} from "@/lib/trava-da-assinatura";
 import { rateLimit } from "@/lib/rate-limit";
 import { safeInternalPath } from "@/lib/redirect";
 import { renderProntuarioPdf } from "@/lib/pdf";
@@ -758,86 +762,6 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
 /* ── Assinatura do PDF do prontuário ──────────────────────────────────── */
 
 /**
- * TOMA a trava da corrida — atômico, num `UPDATE` condicional.
- *
- * ═══════════════════════════════════════════════════════════════════════════
- * ☠️ POR QUE NÃO É "LER E DEPOIS ESCREVER"
- *
- * Ler `signingStartedAt`, decidir que está livre e então gravar são três
- * momentos, e sob READ COMMITTED cabem duas requisições inteiras entre o
- * primeiro e o terceiro — as duas leem nulo, as duas gravam, as duas assinam.
- * O caso alternativo da 4.2 (*"duas assinaturas concorrentes do mesmo
- * prontuário: a segunda encontra a trava e recusa"*) morreria justamente no
- * cenário para o qual foi escrito.
- *
- * É a MESMA lição que produziu o índice único parcial da `SignatureSession`
- * (migration 20260826120000, achado D1 do gate de segurança): sob READ
- * COMMITTED, duas reconexões simultâneas gravavam duas sessões `ATIVA`.
- *
- * O `updateMany` com o predicado dentro do `where` é uma operação só: o
- * Postgres resolve o conflito, e quem chega depois recebe `count: 0`.
- *
- * ⚠️ O predicado admite DOIS estados livres — nunca assinou, ou o carimbo
- * estourou o teto. Sem o segundo, um processo que morresse no meio (deploy,
- * lambda derrubada) deixaria o prontuário preso PARA SEMPRE, sem nada nos
- * logs. Carimbo velho é entry abandonada, não entry travada.
- *
- * ⛔ **`carimboAnterior` vem de quem chamou, e NÃO de um `findUnique` daqui.**
- * A primeira versão relia a entry para saber se a trava tinha sido roubada — e
- * `scripts/check-clinical-access.mjs` **reprovou** (invariante 3: leitura de
- * `ProntuarioEntry` só sai de `lib/clinical-access.ts`). O guard estava certo:
- * a entry JÁ foi lida por `readEntry`, e a segunda leitura era um caminho novo
- * para o mesmo dado — que é exatamente como a classe de bug do B37 nasce.
- *
- * @returns `roubada: true` quando a trava tomada estava VENCIDA — quem lê isso
- *   deve registrar o estouro no AuditLog (AC-4.2.4).
- */
-async function tomarTravaDaAssinatura(
-  ctx: AppContext,
-  entryId: string,
-  carimboAnterior: Date | null,
-  agora: Date,
-): Promise<{ tomada: boolean; roubada: boolean }> {
-  const limite = new Date(agora.getTime() - SIGNATURE_TIMEOUT_MS);
-  const { count } = await withTenant(ctx.tenantId, (tx) =>
-    tx.prontuarioEntry.updateMany({
-      where: {
-        id: entryId,
-        OR: [{ signingStartedAt: null }, { signingStartedAt: { lte: limite } }],
-      },
-      data: { signingStartedAt: agora },
-    }),
-  );
-  if (count === 0) return { tomada: false, roubada: false };
-
-  /*
-   * Tomamos a trava E havia carimbo antes: só há uma combinação que produz
-   * isso — o carimbo estava vencido. É o que distingue "primeira assinatura"
-   * de "a anterior travou e não voltou".
-   */
-  return { tomada: true, roubada: carimboAnterior !== null };
-}
-
-/**
- * LIBERA a trava — no sucesso, no erro e no estouro do teto.
- *
- * ⛔ Nunca condicional: entry que fica presa é prontuário que o médico não
- * consegue mais corrigir, e o sintoma não tem log. Roda em `finally`.
- *
- * ⚠️ `.catch(() => undefined)`: falhar ao destravar não pode substituir o erro
- * que estava subindo — quem chamou perderia a causa e ganharia uma falha de
- * escrita no lugar dela.
- */
-async function liberarTravaDaAssinatura(ctx: AppContext, entryId: string): Promise<void> {
-  await withTenant(ctx.tenantId, (tx) =>
-    tx.prontuarioEntry.updateMany({
-      where: { id: entryId },
-      data: { signingStartedAt: null },
-    }),
-  ).catch(() => undefined);
-}
-
-/**
  * O DEADLINE do nosso lado — `SIGNATURE_TIMEOUT_MS`.
  *
  * ⛔ O número é TETO DE SEGURANÇA CHUTADO (120 s), não medição: está no
@@ -917,7 +841,7 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
    */
   const agora = new Date();
   const trava = await tomarTravaDaAssinatura(
-    ctx,
+    ctx.tenantId,
     entry.id,
     /* O carimbo que a leitura de `readEntry` já trouxe — é o que faz o
        `roubada` existir sem uma segunda leitura da entry (invariante 3). */
@@ -1127,13 +1051,17 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
   } finally {
     /*
      * 🔴 SUCESSO, ERRO E ESTOURO DO TETO — os três destravam. É o item 6 do
-     * caso positivo da 4.2, e `finally` é o que o torna incondicional: entry
-     * presa é prontuário que o médico não consegue mais corrigir, e o sintoma
-     * não tem log nem erro. Um `await` no ramo de sucesso e outro no `catch`
-     * seriam duas cópias da mesma obrigação, e a terceira saída — o `throw`
-     * que ninguém previu — não teria nenhuma.
+     * caso positivo da 4.2, e `finally` é o que garante que TODA saída passe
+     * por aqui: um `await` no ramo de sucesso e outro no `catch` seriam duas
+     * cópias da mesma obrigação, e a terceira saída — o `throw` que ninguém
+     * previu — não teria nenhuma.
+     *
+     * ⚠️ `agora` é o carimbo QUE ESTA EXECUÇÃO GRAVOU, e passá-lo é o conserto
+     * do F3: sem ele, o destrave apaga o carimbo de quem tiver a trava agora,
+     * inclusive o de quem nos substituiu. O `finally` continua incondicional;
+     * o que ficou condicional é o ALVO da escrita.
      */
-    await liberarTravaDaAssinatura(ctx, entry.id);
+    await liberarTravaDaAssinatura(ctx.tenantId, entry.id, agora);
   }
 
   revalidatePath("/encontros");
