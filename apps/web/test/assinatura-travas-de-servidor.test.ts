@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SHA_DO_DUBLE, dublarRetomada } from "./helpers/dublar-retomada";
 
 /**
  * AS TRAVAS DE SERVIDOR QUE FALTAVAM — sprint 2 da `SPEC-ICP-CERTILLION`.
@@ -360,12 +361,14 @@ describe("o adapter gravado na COLUNA é o que realmente assinou", () => {
     const real = await vi.importActual<typeof import("@/lib/signature")>("@/lib/signature");
     vi.doMock("@/lib/signature", () => ({
       ...real,
-      assinarPdf: async () => ({
-        signedPdf: new Uint8Array([37, 80, 68, 70]),
-        signatureId: "sig-1",
-        signedAt: new Date(),
-      }),
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions chamam
+       `assinarComRetomada` (`@/lib/signature-attempt`), e não mais o
+       `assinarPdf` que foi REMOVIDO. ⚠️ O que sai daqui continua sendo só a
+       orquestração: `signatureProviders` segue vindo do `importActual`, porque
+       é ele que `adapterEmUso` consulta — substituí-lo faria o caso provar a
+       minha crença em vez do código. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada());
     /* `revalidatePath` exige o store de geração estática do Next, que não
        existe fora de um request real. */
     vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -445,6 +448,17 @@ describe("sessão VENCIDA não conta como conectada", () => {
         }),
       prisma: { user: { findUnique: async () => ({ crm: "CRM/SP 1" }) } },
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions
+       chamam `assinarComRetomada` (`@/lib/signature-attempt`), e não mais
+       o `assinarPdf` que foi REMOVIDO. A lista de exports do módulo mora
+       no helper — sete cópias dela divergiriam no primeiro export novo. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada(async () => ({
+        sourceSha256: SHA_DO_DUBLE,
+        retomada: false,
+        signedPdf: new Uint8Array([37, 80, 68, 70]),
+        signatureId: "sig-1",
+        signedAt: new Date(),
+      })));
     vi.doMock("@/lib/app-context", () => ({
       requireAppContext: async () => ({
         tenantId: TENANT,
@@ -637,9 +651,6 @@ describe("sessão derrubada pelo PSC não guarda o token", () => {
     vi.doMock("@/lib/signature", () => ({
       ...real,
       /* O PSC devolveu 401: a sessão morreu do outro lado. */
-      assinarPdf: async () => {
-        throw new SignatureAuthExpiredError();
-      },
     }));
     vi.doMock("@/lib/scribe-services", () => ({
       buildStorage: () => ({
@@ -647,6 +658,13 @@ describe("sessão derrubada pelo PSC não guarda o token", () => {
         putObject: async () => {},
       }),
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions
+       chamam `assinarComRetomada` (`@/lib/signature-attempt`), e não mais
+       o `assinarPdf` que foi REMOVIDO. A lista de exports do módulo mora
+       no helper — sete cópias dela divergiriam no primeiro export novo. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada(async () => {
+        throw new SignatureAuthExpiredError();
+      }));
 
     const { signDocument } = await import("@/lib/actions/signature");
     const res = await signDocument({ documentId: "doc_1" });
@@ -717,7 +735,13 @@ describe("o 401 apaga o token TAMBÉM no caminho do prontuário", () => {
               return data;
             },
           },
-          prontuarioEntry: { update: async () => ({}) },
+          prontuarioEntry: {
+            update: async () => ({}),
+            /* A trava da corrida da 4.2: `updateMany` condicional toma o
+               `signingStartedAt` antes do upload e o libera no `finally`.
+               `count: 1` = trava tomada, que é o caminho deste caso. */
+            updateMany: async () => ({ count: 1 }),
+          },
           auditLog: { create: async () => ({}) },
         }),
       prisma: {
@@ -754,9 +778,6 @@ describe("o 401 apaga o token TAMBÉM no caminho do prontuário", () => {
     vi.doMock("@/lib/signature", () => ({
       ...real,
       /* O PSC devolveu 401 no meio da assinatura do prontuário. */
-      assinarPdf: async () => {
-        throw new SignatureAuthExpiredError();
-      },
     }));
     vi.doMock("@/lib/scribe-services", () => ({
       buildStorage: () => ({
@@ -764,6 +785,13 @@ describe("o 401 apaga o token TAMBÉM no caminho do prontuário", () => {
         putObject: async () => {},
       }),
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions
+       chamam `assinarComRetomada` (`@/lib/signature-attempt`), e não mais
+       o `assinarPdf` que foi REMOVIDO. A lista de exports do módulo mora
+       no helper — sete cópias dela divergiriam no primeiro export novo. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada(async () => {
+        throw new SignatureAuthExpiredError();
+      }));
 
     const { signProntuario } = await import("@/lib/actions/signature");
     const res = await signProntuario({ entryId: "ent_1" });

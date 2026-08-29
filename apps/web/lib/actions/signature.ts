@@ -17,9 +17,19 @@ import {
 import {
   DomainError,
   SignatureAuthExpiredError,
+  SignatureNoCreditsError,
+  classificarFalhaDeAssinatura,
+  type SignatureFailureCode,
   type StoragePort,
 } from "@repo/core";
-import { generatePKCE } from "@repo/core/adapters";
+import { SIGNATURE_TIMEOUT_MS, generatePKCE } from "@repo/core/adapters";
+import {
+  SignatureDeadlineError,
+  assinarComRetomada,
+  repositorioDeTentativas,
+  type AlvoDeAssinatura,
+} from "@/lib/signature-attempt";
+import { captureIssue, log } from "@/lib/observability";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -29,7 +39,6 @@ import {
 } from "@/lib/clinical-access";
 import { buildStorage } from "@/lib/scribe-services";
 import {
-  assinarPdf,
   buildSignature,
   lerCredencialDaSessao,
   listarPscsDisponiveis,
@@ -72,9 +81,111 @@ type ActionResult<T = undefined> =
  * comportamento que depende dele quebra em silêncio no dia da reescrita.
  *
  * `sessao_morta` cobre as duas frases porque descreve o ESTADO, não o texto.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⬆️ SPRINT 4: O CÓDIGO GANHOU UM SEGUNDO VALOR, E ELE DESCREVE O **RAIO**
+ *
+ * `item_recusado` significa *"a falha é DAQUELE artefato e de mais nada"* — a
+ * sessão está viva, o certificado está válido, e o próximo item do lote tem
+ * chance real de passar. É o que a 4.3 lê para decidir seguir em vez de
+ * abortar.
+ *
+ * ⛔ **Ausência de código NÃO é "pode continuar"** — é o contrário: raio
+ * desconhecido se trata como global, e o lote para. Quem produz o código é
+ * `classificarFalhaDeAssinatura` (`@repo/core`), pela CLASSE do erro, e o
+ * porquê está no docblock dela.
  */
-export type SignatureFailureCode = "sessao_morta";
+export type { SignatureFailureCode };
 
+/**
+ * O que uma falha de assinatura acrescenta ao `ActionResult` — nada, ou o raio.
+ *
+ * ⚠️ Espalhamento condicional em vez de `code: classificar(...)`: o `undefined`
+ * explícito viaja pela serialização da server action e chega ao cliente como
+ * uma chave presente. `"code" in res` deixaria de separar as duas coisas.
+ */
+function raioDaFalha(error: unknown): { code?: SignatureFailureCode } {
+  const code = classificarFalhaDeAssinatura(error);
+  return code ? { code } : {};
+}
+
+/**
+ * 🔴 O TETO DE ASSINATURAS POR MÉDICO — contra sessão roubada, não contra o
+ * médico.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O QUE ELE CONTA, E POR QUE ISSO É A REGRA INTEIRA
+ *
+ * Conta **o ato COBRADO** (a chamada ao `/oauth/signature`), nunca a requisição
+ * HTTP. A diferença é o produto funcionar ou disparar a própria trava: um lote
+ * de 4 artefatos (4.3) faz **12 idas de rede** — upload, assinatura e download
+ * por artefato — e consome **4** unidades daqui. Contar requisição reprovaria o
+ * lote no terceiro documento.
+ *
+ * ⚠️ E a RETOMADA não consome: linha que já tem `transactionId` não chega ao
+ * portão, porque a assinatura dela já foi paga uma vez. Sem isso, retentar o
+ * download de um lote gastaria franquia sem cobrar assinatura nenhuma.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * DE ONDE SAI O NÚMERO (decidido na Q5)
+ *
+ * 20 em 5 min. A âncora é o teto de CONEXÃO ao lado (`max: 6`, mesma janela),
+ * que já provou ser folgado para uso humano. 20 comporta o pior caso previsto
+ * do produto — um lote de 4 **mais duas retentativas completas dele** — e ainda
+ * sobra. Acima disso não é médico assinando: é laço.
+ *
+ * ⛔ Isto NÃO é o teto de assinaturas por PLANO. Aquele é a feature 5.1, está
+ * bloqueado pela Q2 (decisão comercial do dono), e mora em
+ * `lib/signature-quota.ts`. São duas coisas com propósitos opostos: este é
+ * defesa contra abuso, aquele é franquia comercial.
+ *
+ * ⚠️ DÍVIDA CONHECIDA, já no `AGENTS.md`: `rateLimit` é em MEMÓRIA e a app roda
+ * em serverless — entre instâncias, ele não vale. É freio de laço acidental e
+ * de script ingênuo, não de atacante distribuído.
+ */
+const TETO_DE_ASSINATURAS = { max: 20, windowMs: 5 * 60_000 } as const;
+
+/**
+ * O portão do ato cobrado, para UM médico.
+ *
+ * Devolvido como thunk porque quem o chama é a orquestração, uma linha acima
+ * da única chamada que gasta crédito — e não a entrada da action.
+ */
+function portaoDeAssinatura(userId: string): () => boolean {
+  return () => rateLimit(`signature:sign:${userId}`, TETO_DE_ASSINATURAS);
+}
+
+/**
+ * 212/218 — a conta do médico no PSC ficou sem franquia.
+ *
+ * ☠️ POR QUE ISTO ALERTA O DONO, e não só o médico. O código 212 **bloqueia
+ * trabalho clínico**: o médico não emite receita assinada até resolver com o
+ * PSC dele. A frase na tela dele resolve o caso individual; o alerta é o que
+ * faz o dono do produto saber que existe um médico parado — sem ele, a
+ * primeira notícia é o chamado de suporte, e o suporte é sobre uma conta que
+ * não é nossa (D58).
+ *
+ * ⚠️ O canal é o `captureIssue` — o mesmo que este app já usa para o que "não
+ * gera reclamação imediata e por isso só se descobre tarde". ⛔ Nenhum dado do
+ * paciente entra: só o id do médico, o PSC e o código.
+ *
+ * 🙋 **Decisão minha, e ela é reversível**: alerta por Sentry, não por e-mail.
+ * E-mail exigiria template e destinatário decididos pelo dono, e o canal de
+ * alerta que EXISTE neste app é este.
+ */
+async function alertarDonoSemCredito(
+  error: unknown,
+  ctx: AppContext,
+  provider: string | null | undefined,
+): Promise<void> {
+  if (!(error instanceof SignatureNoCreditsError)) return;
+  await captureIssue(
+    log.assinatura,
+    "assinatura bloqueada: conta do médico no PSC sem crédito",
+    error,
+    { userId: ctx.userId, tenantId: ctx.tenantId, provider: provider ?? null },
+  );
+}
 
 function assertCanSign(ctx: AppContext): string | null {
   return can(ctx.memberRole, "signature", "create")
@@ -417,12 +528,25 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
      * desenhados na GERAÇÃO do PDF, antes do upload — a feature 3.1. Desenhar
      * depois da assinatura a invalidaria (regra R10).
      */
-    const { signedPdf, signatureId, signedAt } = await assinarPdf({
+    /*
+     * 🔴 `assinarComRetomada` e não mais `assinarPdf` — é a dívida que o
+     * docblock daquele nomeava e datava para morrer aqui (feature 4.1). Os três
+     * passos continuam separados (R2), mas agora cada identificador é
+     * persistido ANTES do passo seguinte: falhar no download deixou de custar
+     * uma assinatura nova.
+     */
+    const alvo: AlvoDeAssinatura = { kind: "DOCUMENT", id: doc.id };
+    const { signedPdf, signatureId, signedAt, sourceSha256 } = await assinarComRetomada({
       port: buildSignature(),
+      repositorio: repositorioDeTentativas(ctx.tenantId),
+      alvo,
+      userId: ctx.userId,
       pdf,
       credential,
       profile: SIGNATURE_PROFILE_BY_KIND[doc.kind],
+      adapter: adapterEmUso(),
       alias: doc.kind.toLowerCase(),
+      antesDeCobrar: portaoDeAssinatura(ctx.userId),
     });
 
     const signedKey = `signed/${ctx.tenantId}/${doc.patientId}/${doc.id}.pdf`;
@@ -449,12 +573,28 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
           tenantId: ctx.tenantId,
           userId: ctx.userId,
           action: "document.signed",
-          metadata: { documentId: doc.id, signatureId, provider: session.provider },
+          metadata: {
+            documentId: doc.id,
+            signatureId,
+            provider: session.provider,
+            /*
+             * 🔴 O HASH DO QUE FOI EFETIVAMENTE ASSINADO (AC-4.2.6) — os bytes
+             * que foram ao provedor, e não um hash recalculado depois. É a
+             * única prova de QUAL versão o PDF atesta.
+             *
+             * ⚠️ Vem de `assinarComRetomada`, que o calculou ANTES do upload e
+             * o usou como âncora da idempotência. Recalcular aqui a partir do
+             * arquivo leria o mesmo objeto por um segundo caminho — e um
+             * segundo caminho é onde a divergência mora.
+             */
+            contentHash: sourceSha256,
+          },
         },
       });
     });
   } catch (error) {
-    console.error("[signature] falha ao assinar documento:", error);
+    log.assinatura.error("falha ao assinar documento", error, { documentId: doc.id });
+    await alertarDonoSemCredito(error, ctx, session.provider);
     if (error instanceof SignatureAuthExpiredError) {
       await withTenant(ctx.tenantId, (tx) =>
         tx.signatureSession.update({
@@ -499,11 +639,9 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
     return {
       ok: false,
       error: friendlySignatureError(error, session?.provider),
-      /* Ver `SignatureFailureCode`: quem decide "a sessão morreu" é o CÓDIGO,
+      /* Ver `SignatureFailureCode`: quem decide o RAIO da falha é o CÓDIGO,
          nunca a frase — a frase é de produto e muda. */
-      ...(error instanceof SignatureAuthExpiredError
-        ? { code: "sessao_morta" as const }
-        : {}),
+      ...raioDaFalha(error),
     };
   }
 
@@ -518,6 +656,106 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
 }
 
 /* ── Assinatura do PDF do prontuário ──────────────────────────────────── */
+
+/**
+ * TOMA a trava da corrida — atômico, num `UPDATE` condicional.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE NÃO É "LER E DEPOIS ESCREVER"
+ *
+ * Ler `signingStartedAt`, decidir que está livre e então gravar são três
+ * momentos, e sob READ COMMITTED cabem duas requisições inteiras entre o
+ * primeiro e o terceiro — as duas leem nulo, as duas gravam, as duas assinam.
+ * O caso alternativo da 4.2 (*"duas assinaturas concorrentes do mesmo
+ * prontuário: a segunda encontra a trava e recusa"*) morreria justamente no
+ * cenário para o qual foi escrito.
+ *
+ * É a MESMA lição que produziu o índice único parcial da `SignatureSession`
+ * (migration 20260826120000, achado D1 do gate de segurança): sob READ
+ * COMMITTED, duas reconexões simultâneas gravavam duas sessões `ATIVA`.
+ *
+ * O `updateMany` com o predicado dentro do `where` é uma operação só: o
+ * Postgres resolve o conflito, e quem chega depois recebe `count: 0`.
+ *
+ * ⚠️ O predicado admite DOIS estados livres — nunca assinou, ou o carimbo
+ * estourou o teto. Sem o segundo, um processo que morresse no meio (deploy,
+ * lambda derrubada) deixaria o prontuário preso PARA SEMPRE, sem nada nos
+ * logs. Carimbo velho é entry abandonada, não entry travada.
+ *
+ * ⛔ **`carimboAnterior` vem de quem chamou, e NÃO de um `findUnique` daqui.**
+ * A primeira versão relia a entry para saber se a trava tinha sido roubada — e
+ * `scripts/check-clinical-access.mjs` **reprovou** (invariante 3: leitura de
+ * `ProntuarioEntry` só sai de `lib/clinical-access.ts`). O guard estava certo:
+ * a entry JÁ foi lida por `readEntry`, e a segunda leitura era um caminho novo
+ * para o mesmo dado — que é exatamente como a classe de bug do B37 nasce.
+ *
+ * @returns `roubada: true` quando a trava tomada estava VENCIDA — quem lê isso
+ *   deve registrar o estouro no AuditLog (AC-4.2.4).
+ */
+async function tomarTravaDaAssinatura(
+  ctx: AppContext,
+  entryId: string,
+  carimboAnterior: Date | null,
+  agora: Date,
+): Promise<{ tomada: boolean; roubada: boolean }> {
+  const limite = new Date(agora.getTime() - SIGNATURE_TIMEOUT_MS);
+  const { count } = await withTenant(ctx.tenantId, (tx) =>
+    tx.prontuarioEntry.updateMany({
+      where: {
+        id: entryId,
+        OR: [{ signingStartedAt: null }, { signingStartedAt: { lte: limite } }],
+      },
+      data: { signingStartedAt: agora },
+    }),
+  );
+  if (count === 0) return { tomada: false, roubada: false };
+
+  /*
+   * Tomamos a trava E havia carimbo antes: só há uma combinação que produz
+   * isso — o carimbo estava vencido. É o que distingue "primeira assinatura"
+   * de "a anterior travou e não voltou".
+   */
+  return { tomada: true, roubada: carimboAnterior !== null };
+}
+
+/**
+ * LIBERA a trava — no sucesso, no erro e no estouro do teto.
+ *
+ * ⛔ Nunca condicional: entry que fica presa é prontuário que o médico não
+ * consegue mais corrigir, e o sintoma não tem log. Roda em `finally`.
+ *
+ * ⚠️ `.catch(() => undefined)`: falhar ao destravar não pode substituir o erro
+ * que estava subindo — quem chamou perderia a causa e ganharia uma falha de
+ * escrita no lugar dela.
+ */
+async function liberarTravaDaAssinatura(ctx: AppContext, entryId: string): Promise<void> {
+  await withTenant(ctx.tenantId, (tx) =>
+    tx.prontuarioEntry.updateMany({
+      where: { id: entryId },
+      data: { signingStartedAt: null },
+    }),
+  ).catch(() => undefined);
+}
+
+/**
+ * O DEADLINE do nosso lado — `SIGNATURE_TIMEOUT_MS`.
+ *
+ * ⛔ O número é TETO DE SEGURANÇA CHUTADO (120 s), não medição: está no
+ * `CHECKLIST-LANCAMENTO`, item A6, e a D78 registra que o certificado de teste
+ * que permitiria medir foi pedido ao fornecedor e o pedido está EM VOO. Não
+ * escrever, em lugar nenhum, que este número foi medido.
+ *
+ * ⚠️ `unref()` para o timer não segurar o processo — é o mesmo recurso que o
+ * deadline do `/psc-info` usa em `lib/signature.ts`.
+ */
+function comDeadline<T>(promessa: Promise<T>): Promise<T> {
+  return Promise.race([
+    promessa,
+    new Promise<never>((_, rejeitar) => {
+      setTimeout(() => rejeitar(new SignatureDeadlineError()), SIGNATURE_TIMEOUT_MS).unref?.();
+    }),
+  ]);
+}
 
 export async function signProntuario(input: unknown): Promise<ActionResult> {
   const ctx = await requireAppContext();
@@ -567,6 +805,54 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     /* Formato antigo (ou corrompido). Acontece na janela entre o deploy e a
        migration, que aqui é manual — ver `lerCredencialDaSessao`. */
     return { ok: false, error: "Reconecte seu certificado digital para assinar." };
+  }
+
+  /*
+   * 🔴 A TRAVA DA CORRIDA (L1), TOMADA ANTES DE QUALQUER COISA CARA.
+   *
+   * A SPEC pede o carimbo "antes do upload"; ele é tomado antes até da GERAÇÃO
+   * do PDF, que é onde o conteúdo é lido. A janela fechada é maior e o custo é
+   * zero — a única diferença é que uma segunda aba recebe a recusa alguns
+   * milissegundos mais cedo.
+   */
+  const agora = new Date();
+  const trava = await tomarTravaDaAssinatura(
+    ctx,
+    entry.id,
+    /* O carimbo que a leitura de `readEntry` já trouxe — é o que faz o
+       `roubada` existir sem uma segunda leitura da entry (invariante 3). */
+    entry.signingStartedAt ?? null,
+    agora,
+  );
+  if (!trava.tomada) {
+    return {
+      ok: false,
+      /* Recusa e não fila: duas assinaturas do mesmo prontuário seriam duas
+         cobranças, e o médico não pediu duas. */
+      error:
+        "Este prontuário já está sendo assinado agora (talvez em outra aba). " +
+        "Aguarde alguns instantes e confira nesta tela se ele já consta como assinado.",
+      /* ⚠️ Raio do ARTEFATO: a sessão está viva e os documentos da consulta
+         continuam assináveis. É o caso alternativo da 4.3 — o lote SEGUE. */
+      code: "item_recusado" as const,
+    };
+  }
+  if (trava.roubada) {
+    /*
+     * AC-4.2.4 — a assinatura anterior travou e não voltou. Registrar é o que
+     * transforma "sumiu" em "estourou o teto": sem esta linha, o médico veria
+     * uma assinatura que não aconteceu e nada explicaria por quê.
+     */
+    await withTenant(ctx.tenantId, (tx) =>
+      tx.auditLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          action: "prontuario.signing_timeout",
+          metadata: { entryId: entry.id, timeoutMs: SIGNATURE_TIMEOUT_MS },
+        },
+      }),
+    ).catch(() => undefined);
   }
 
   try {
@@ -642,13 +928,21 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
      * na v1 a data da assinatura do prontuário é o relógio do NOSSO servidor,
      * auto-declarada. Aceitável para lançar; não é estado final para 20 anos.
      */
-    const { signedPdf, signatureId, signedAt } = await assinarPdf({
-      port: buildSignature(),
-      pdf,
-      credential,
-      profile: SIGNATURE_PROFILE_BY_KIND.PRONTUARIO,
-      alias: "prontuario",
-    });
+    const alvo: AlvoDeAssinatura = { kind: "PRONTUARIO", id: entry.id };
+    const { signedPdf, signatureId, signedAt, sourceSha256 } = await comDeadline(
+      assinarComRetomada({
+        port: buildSignature(),
+        repositorio: repositorioDeTentativas(ctx.tenantId),
+        alvo,
+        userId: ctx.userId,
+        pdf,
+        credential,
+        profile: SIGNATURE_PROFILE_BY_KIND.PRONTUARIO,
+        adapter: adapterEmUso(),
+        alias: "prontuario",
+        antesDeCobrar: portaoDeAssinatura(ctx.userId),
+      }),
+    );
 
     const signedKey = `signed/${ctx.tenantId}/prontuario/${entry.id}.pdf`;
     await storage.putObject({ key: signedKey, contentType: "application/pdf" }, signedPdf);
@@ -669,12 +963,25 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
           tenantId: ctx.tenantId,
           userId: ctx.userId,
           action: "prontuario.signed",
-          metadata: { entryId: entry.id, signatureId, provider: session.provider },
+          metadata: {
+            entryId: entry.id,
+            signatureId,
+            provider: session.provider,
+            /*
+             * 🔴 O HASH DO QUE FOI EFETIVAMENTE ASSINADO (AC-4.2.6) — o SHA-256
+             * dos bytes que foram ao provedor, calculado ANTES do upload e
+             * usado como âncora da idempotência. NÃO é o `entry.contentHash`,
+             * que é o hash do JSON do prontuário: são artefatos diferentes, e
+             * o que a assinatura atesta é o PDF.
+             */
+            contentHash: sourceSha256,
+          },
         },
       });
     });
   } catch (error) {
-    console.error("[signature] falha ao assinar prontuário:", error);
+    log.assinatura.error("falha ao assinar prontuário", error, { entryId: entry.id });
+    await alertarDonoSemCredito(error, ctx, session.provider);
     if (error instanceof SignatureAuthExpiredError) {
       await withTenant(ctx.tenantId, (tx) =>
         tx.signatureSession.update({
@@ -713,12 +1020,20 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     return {
       ok: false,
       error: friendlySignatureError(error, session?.provider),
-      /* Ver `SignatureFailureCode`: quem decide "a sessão morreu" é o CÓDIGO,
+      /* Ver `SignatureFailureCode`: quem decide o RAIO da falha é o CÓDIGO,
          nunca a frase — a frase é de produto e muda. */
-      ...(error instanceof SignatureAuthExpiredError
-        ? { code: "sessao_morta" as const }
-        : {}),
+      ...raioDaFalha(error),
     };
+  } finally {
+    /*
+     * 🔴 SUCESSO, ERRO E ESTOURO DO TETO — os três destravam. É o item 6 do
+     * caso positivo da 4.2, e `finally` é o que o torna incondicional: entry
+     * presa é prontuário que o médico não consegue mais corrigir, e o sintoma
+     * não tem log nem erro. Um `await` no ramo de sucesso e outro no `catch`
+     * seriam duas cópias da mesma obrigação, e a terceira saída — o `throw`
+     * que ninguém previu — não teria nenhuma.
+     */
+    await liberarTravaDaAssinatura(ctx, entry.id);
   }
 
   revalidatePath("/encontros");

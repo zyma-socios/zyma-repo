@@ -4,7 +4,6 @@ import {
   PscProviderSchema,
   SignatureCredentialSchema,
   type SignatureCredential,
-  type SignatureProfile,
 } from "@repo/contracts";
 import type { SignaturePort } from "@repo/core";
 import { CertillionSignatureAdapter, MockSignatureAdapter } from "@repo/core/adapters";
@@ -219,44 +218,24 @@ export function lerCredencialDaSessao(bruto: unknown): SignatureCredential | nul
 }
 
 /**
- * Encadeia os três passos de assinatura de UM documento.
+ * ☠️ `assinarPdf` FOI REMOVIDO NO SPRINT 4 — e a remoção é o conserto, não uma
+ * limpeza.
  *
- * 🔴 ISTO É PROVISÓRIO, E A DÍVIDA TEM NOME. A orquestração definitiva é a
- * feature 4.2, apoiada na tabela `SignatureAttempt` da 4.1 — que ainda não
- * existe. Sem ela não há idempotência: se o **download** falhar, quem
- * retentar do começo paga a assinatura DE NOVO, porque nada persiste o
- * `transactionId` entre as tentativas.
+ * Ele encadeava os três passos sem persistir nada no meio, e o próprio docblock
+ * dele declarava a dívida: *"se o download falhar, quem retentar do começo paga
+ * a assinatura DE NOVO, porque nada persiste o `transactionId` entre as
+ * tentativas"*. A feature 4.1 criou a `SignatureAttempt` e a 4.2 passou a
+ * orquestrar por `assinarComRetomada` (`lib/signature-attempt.ts`), que grava
+ * cada identificador ANTES do passo seguinte.
  *
- * ⚠️ Por que mesmo assim é aceitável agora: o comportamento é o MESMO que o
- * `signPdf` do adapter removido já tinha (uma chamada, retentativa = nova
- * cobrança). Isto não é uma regressão nova — é a dívida antiga, agora com
- * nome, lugar e data para morrer.
+ * ⛔ NÃO reintroduzir uma função que encadeie os três passos aqui. A regra R2 do
+ * fornecedor chama isso de causa nº 1 de cobrança dobrada, e o único motivo de
+ * ela ter existido — não havia onde persistir o meio do caminho — deixou de
+ * valer.
  *
- * A mitigação possível hoje é o log: o `transactionId` sai no console antes
- * do download, então uma falha ali é recuperável à mão sem re-assinar.
+ * ⚠️ O caso de teste que MEDIA a dívida (`assinatura-sabotagem.test.ts`, F2)
+ * trazia a instrução por escrito: *"quando a 4.1 entrar, ESTE CASO TEM DE FICAR
+ * VERMELHO. É o sinal de que a dívida morreu; inverta a asserção então, não
+ * antes."* Foi o que aconteceu — ele hoje afirma o contrário, e sobre a
+ * orquestração nova.
  */
-export async function assinarPdf(input: {
-  port: SignaturePort;
-  pdf: Uint8Array;
-  credential: SignatureCredential;
-  profile: SignatureProfile;
-  alias?: string;
-}): Promise<{ signedPdf: Uint8Array; signatureId: string; signedAt: Date }> {
-  const { documentHash } = await input.port.uploadDocument({
-    pdf: input.pdf,
-    alias: input.alias,
-  });
-  const { transactionId, signedAt } = await input.port.requestSignature({
-    credential: input.credential,
-    documentHash,
-    profile: input.profile,
-    alias: input.alias,
-  });
-  /* A partir daqui a assinatura JÁ FOI COBRADA. O id vai para o log antes do
-     download justamente para que uma falha no passo 3 não obrigue a pagar de
-     novo — a 4.1 troca este console por uma linha em SignatureAttempt. */
-  console.info("[signature] assinatura cobrada", { transactionId });
-
-  const { signedPdf } = await input.port.downloadDocument({ transactionId });
-  return { signedPdf, signatureId: transactionId, signedAt };
-}

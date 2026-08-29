@@ -119,6 +119,27 @@ const ENTRY_METADATA = {
   signedPdfKey: true,
   signatureId: true,
   icpSignedAt: true,
+  /*
+   * 🔴 A TRAVA DA CORRIDA (lacuna L1, feature 4.2) — e ela SÓ FUNCIONA se o
+   * campo estiver AQUI.
+   *
+   * `editEntryWithinWindow` lê a entry por esta projeção, e por nenhuma outra.
+   * Sem `signingStartedAt` no `select`, a trava não recebe o campo, o
+   * `travaDaAssinatura` vê `undefined` e responde "não travada" — a edição
+   * passa **no meio da assinatura**, e o PDF em voo passa a atestar um texto
+   * que não é mais o registro. O defeito não daria erro nenhum: daria uma
+   * assinatura válida sobre a versão errada, que é irreversível (invariantes 4
+   * e 6, D56).
+   *
+   * ⚠️ É METADADO, não conteúdo clínico: um carimbo de tempo de PROCESSO, que
+   * não revela nada sobre a saúde do paciente. Por isso pode viver na projeção
+   * que é servida justamente a quem NÃO pode ler conteúdo — a mesma régua que
+   * já vale para `signedAt`, `icpSignedAt` e `contentHash`.
+   *
+   * ⛔ Arquivo fiscalizado pelo build (invariante 3): `pnpm --filter web lint`
+   * roda `check-clinical-access.mjs` antes do ESLint.
+   */
+  signingStartedAt: true,
 } satisfies Prisma.ProntuarioEntrySelect;
 
 const ENTRY_CONTENT = { content: true } satisfies Prisma.ProntuarioEntrySelect;

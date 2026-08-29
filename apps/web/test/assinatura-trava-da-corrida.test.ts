@@ -1,0 +1,851 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SignaturePort } from "@repo/core";
+
+/**
+ * A ORQUESTRAÇÃO DA ASSINATURA, LIDA NA ACTION — feature 4.2 da
+ * `SPEC-ICP-CERTILLION`.
+ *
+ * Carrega AC-4.2.2, AC-4.2.3, AC-4.2.4, AC-4.2.6, AC-4.2.7, AC-4.2.8 e
+ * AC-4.2.9.
+ *
+ * 🔴 **B424 — CONFIRA POR ARQUIVO**: a tag `@spec:AC-4.x.y` não tem namespace e
+ * colide com outras SPECs. As deste arquivo são todas da `SPEC-ICP-CERTILLION`.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A SUPERFÍCIE É A ACTION EXPORTADA, E ISSO É A REGRA — NÃO UMA PREFERÊNCIA
+ *
+ * A `superficie_de_teste` da 4.2 diz, palavra por palavra: *"As actions
+ * exportadas `signDocument` e `signProntuario`. Toda asserção observa nessa
+ * fronteira, com o port da Certillion dublê — **nunca nas funções internas de
+ * orquestração**."*
+ *
+ * A razão é a regra permanente do `AGENTS.md`: *a trava vai onde a DECISÃO é
+ * tomada, nunca no consumidor* — e a decisão de travar a entry, de destravar no
+ * `finally`, de consultar o portão do ato cobrado e de carimbar o AuditLog é da
+ * ACTION. Provar `tomarTravaDaAssinatura` em isolado deixaria quem a CHAMA
+ * livre para não a chamar, e a sabotagem que APAGA a chamada sobreviveria.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O DUBLÊ DO BANCO HONRA O `select` — E É ISSO QUE FAZ A PROJEÇÃO PESAR
+ *
+ * `prontuarioEntry.findUnique` devolve **apenas as chaves pedidas**. Sem isso,
+ * a bancada entregaria `signingStartedAt` mesmo que o campo saísse da projeção
+ * `CLINICAL_ACCESS_METADATA_ONLY` — e o item 3 do caso positivo da 4.2 (*"sem
+ * isso a trava não enxerga nada"*) viraria um caso que passa por construção.
+ * Com o `select` honrado, tirar o campo da projeção deixa a trava CEGA e os
+ * casos daqui ficam VERMELHOS, que é o comportamento correto de uma trava.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ O `rateLimit` É O REAL, NÃO UM DUBLÊ
+ *
+ * Ele guarda estado num `Map` de módulo. `vi.resetModules()` em cada bancada dá
+ * um `Map` novo — é o que torna o AC-4.2.9 mensurável sem inventar um contador
+ * paralelo, e é também o que garante que um caso não envenene o seguinte.
+ */
+
+const TENANT = "org_1";
+const MEDICO = "user_1";
+const ENTRY = "entry_1";
+const DOC = "doc_1";
+
+/** O PDF que a bancada devolve do storage. É dele que sai o `sourceSha256`. */
+const BYTES_DO_PDF = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 1, 2, 3]);
+
+/**
+ * ☠️ HONRA O `select` — e é isto que faz a projeção clínica PESAR.
+ *
+ * Um dublê que devolvesse a linha inteira entregaria `signingStartedAt` mesmo
+ * que o campo saísse de `CLINICAL_ACCESS_METADATA_ONLY`, e o item 3 do caso
+ * positivo da 4.2 (*"sem isso a trava não enxerga nada"*) viraria um caso que
+ * passa por construção. Com a projeção honrada, tirar o campo de lá deixa a
+ * trava cega e estes casos ficam VERMELHOS.
+ */
+function projetar(
+  linha: Record<string, unknown>,
+  select?: Record<string, boolean>,
+): Record<string, unknown> {
+  if (!select) return { ...linha };
+  const saida: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(select)) if (v) saida[k] = linha[k];
+  return saida;
+}
+
+/* ═══════════════════════════ O MUNDO ═══════════════════════════ */
+
+interface Chamada {
+  passo: "subir" | "assinar" | "baixar";
+}
+
+interface Mundo {
+  entry: {
+    id: string;
+    tenantId: string;
+    draftId: string;
+    approvedBy: string;
+    signedAt: Date;
+    contentHash: string;
+    pdfKey: string | null;
+    signedPdfKey: string | null;
+    signatureId: string | null;
+    icpSignedAt: Date | null;
+    signingStartedAt: Date | null;
+    content: Record<string, unknown>;
+  };
+  tentativas: Map<string, Record<string, unknown>>;
+  audits: { action: string; metadata: Record<string, unknown> }[];
+  chamadas: Chamada[];
+  /** Só as chamadas ao passo que CUSTA DINHEIRO. */
+  cobrancas: () => number;
+  /**
+   * ☠️ OS BYTES DO PDF SÃO MUTÁVEIS, E ISSO É A DIFERENÇA ENTRE MEDIR O TETO E
+   * MEDIR A IDEMPOTÊNCIA.
+   *
+   * `sourceSha256` é o hash DESTES bytes. Repetir a assinatura com os mesmos
+   * bytes reaproveita a linha da 4.1 e **não cobra** — que é o comportamento
+   * certo, e foi o que fez a primeira versão do caso do teto medir 1 cobrança
+   * onde eu esperava 20. Para exercer o teto é preciso um ATO COBRADO por
+   * volta, ou seja, conteúdo diferente: é o médico corrigindo e reassinando.
+   */
+  bytesDoPdf: Uint8Array;
+  /**
+   * ⚠️ MUTÁVEIS, e não só parâmetros de construção. O erro lançado aqui é
+   * comparado por `instanceof` DENTRO da action, e `vi.resetModules()` produz
+   * DUAS cópias de cada classe: um erro construído antes da bancada cai no ramo
+   * default e o caso reprova código correto. É um furo declarado do repositório
+   * e ele já mordeu aqui — a primeira versão destes casos falhou exatamente
+   * assim. Com o hook mutável, o teste constrói o erro a partir do `nucleo` que
+   * a PRÓPRIA bancada importou.
+   */
+  aoAssinar?: (n: number) => void | Promise<void>;
+  aoBaixar?: (n: number) => void | Promise<void>;
+}
+
+interface OpcoesDoPort {
+  /** O que `requestSignature` faz. Sem isso, sucesso. */
+  aoAssinar?: (n: number) => void | Promise<void>;
+  aoBaixar?: (n: number) => void | Promise<void>;
+}
+
+async function bancada(opts: OpcoesDoPort = {}) {
+  vi.resetModules();
+
+  const mundo: Mundo = {
+    entry: {
+      id: ENTRY,
+      tenantId: TENANT,
+      draftId: "draft_1",
+      approvedBy: MEDICO,
+      signedAt: new Date("2026-08-29T11:50:00.000Z"),
+      contentHash: "hash-do-json-do-prontuario",
+      pdfKey: "documents/org_1/prontuario/entry_1.pdf",
+      signedPdfKey: null,
+      signatureId: null,
+      icpSignedAt: null,
+      signingStartedAt: null,
+      content: { queixaPrincipal: "dor" },
+    },
+    tentativas: new Map(),
+    audits: [],
+    chamadas: [],
+    cobrancas: () => mundo.chamadas.filter((c) => c.passo === "assinar").length,
+    bytesDoPdf: BYTES_DO_PDF,
+    aoAssinar: opts.aoAssinar,
+    aoBaixar: opts.aoBaixar,
+  };
+
+  /* ── O port dublê ────────────────────────────────────────────────── */
+  const port: SignaturePort = {
+    createAuthLink: async () => ({ url: "" }),
+    completeAuth: async () => ({ credential: {} as never }),
+    async uploadDocument() {
+      mundo.chamadas.push({ passo: "subir" });
+      return { documentHash: "dh-1" };
+    },
+    async requestSignature() {
+      mundo.chamadas.push({ passo: "assinar" });
+      await mundo.aoAssinar?.(mundo.cobrancas());
+      return { transactionId: `tx-${mundo.cobrancas()}`, signedAt: new Date() };
+    },
+    async downloadDocument() {
+      mundo.chamadas.push({ passo: "baixar" });
+      await mundo.aoBaixar?.(mundo.chamadas.filter((c) => c.passo === "baixar").length);
+      return { signedPdf: new Uint8Array([37, 80, 68, 70, 9, 9]) };
+    },
+  };
+
+  /* ── O banco ─────────────────────────────────────────────────────── */
+  const chaveDaTentativa = (d: Record<string, unknown>) =>
+    `${d.tenantId}|${d.targetKind}|${d.targetId}|${d.sourceSha256}`;
+
+  const tx = {
+    prontuarioEntry: {
+      /*
+       * ☠️ HONRA O `select`. É o que torna a projeção `CLINICAL_ACCESS_METADATA_ONLY`
+       * load-bearing: tirar `signingStartedAt` de lá deixa a trava cega, e
+       * estes casos ficam vermelhos.
+       */
+      findUnique: async ({ select }: { select?: Record<string, boolean> }) =>
+        projetar(mundo.entry as unknown as Record<string, unknown>, select),
+      /* `readEntry` entra por `findFirst` (recebe um `where`, não um id). Os
+         dois existem aqui porque a projeção é a mesma e o caminho é o que
+         muda. */
+      findFirst: async ({ select }: { select?: Record<string, boolean> }) =>
+        projetar(mundo.entry as unknown as Record<string, unknown>, select),
+      update: async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(mundo.entry, data);
+        return { ...mundo.entry };
+      },
+      /*
+       * A trava da corrida é um `UPDATE` condicional, e o dublê aplica a
+       * MESMA condição: livre = sem carimbo, ou carimbo <= limite. Um dublê que
+       * gravasse sempre faria o caso "a segunda aba é recusada" passar por
+       * construção.
+       */
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; OR?: { signingStartedAt: null | { lte: Date } }[] };
+        data: { signingStartedAt: Date | null };
+      }) => {
+        if (where.id !== mundo.entry.id) return { count: 0 };
+        if (where.OR) {
+          const atual = mundo.entry.signingStartedAt;
+          const limite = where.OR.find((o) => o.signingStartedAt !== null)?.signingStartedAt as
+            | { lte: Date }
+            | undefined;
+          const livre = atual === null || (!!limite && atual.getTime() <= limite.lte.getTime());
+          if (!livre) return { count: 0 };
+        }
+        mundo.entry.signingStartedAt = data.signingStartedAt;
+        return { count: 1 };
+      },
+    },
+    signatureAttempt: {
+      upsert: async ({
+        create,
+        update,
+        select,
+      }: {
+        create: Record<string, unknown>;
+        update: Record<string, unknown>;
+        select: Record<string, boolean>;
+      }) => {
+        const chave = chaveDaTentativa(create);
+        const existente = mundo.tentativas.get(chave);
+        const linha =
+          existente ??
+          ({
+            ...create,
+            id: `att_${mundo.tentativas.size + 1}`,
+            documentHash: null,
+            transactionId: null,
+            status: "INICIADA",
+            updatedAt: new Date("2026-08-29T12:00:00.000Z"),
+          } as Record<string, unknown>);
+        Object.assign(linha, update);
+        mundo.tentativas.set(chave, linha);
+        const saida: Record<string, unknown> = {};
+        for (const k of Object.keys(select)) saida[k] = linha[k];
+        return saida;
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Record<string, unknown>;
+      }) => {
+        for (const l of mundo.tentativas.values()) {
+          if (l.id === where.id) {
+            Object.assign(l, data);
+            return { ...l };
+          }
+        }
+        throw new Error(`tentativa ${where.id} não existe`);
+      },
+    },
+    signatureSession: {
+      findFirst: async () => ({
+        id: "sess_1",
+        userId: MEDICO,
+        provider: "BIRDID",
+        status: "ATIVA",
+        expiresAt: new Date(Date.now() + 3_600_000),
+        credential: { accessToken: "tok", expiresAt: new Date().toISOString() },
+      }),
+      update: async () => ({}),
+    },
+    consultationSession: {
+      findFirst: async () => ({ id: "enc_1", professionalId: MEDICO }),
+    },
+    prontuarioDraft: {
+      findUnique: async ({ select }: { select?: Record<string, boolean> }) => {
+        const linha: Record<string, unknown> = {
+          id: "draft_1",
+          tenantId: TENANT,
+          appointmentId: "ap_1",
+          state: "APROVADO",
+          templateId: null,
+          errorMessage: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        if (!select) return linha;
+        const saida: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(select)) if (v) saida[k] = linha[k];
+        return saida;
+      },
+    },
+    appointment: { findUnique: async () => ({ patientId: "pac_1" }) },
+    prontuarioTemplate: { findUnique: async () => null },
+    patient: { findUnique: async () => ({ id: "pac_1", name: "Maria Silva" }) },
+    document: {
+      findUnique: async () => ({
+        id: DOC,
+        tenantId: TENANT,
+        patientId: "pac_1",
+        kind: "RECEITA",
+        createdBy: MEDICO,
+        pdfKey: "documents/org_1/pac_1/doc_1.pdf",
+        signedPdfKey: null,
+        signatureStatus: "NAO_ASSINADO",
+        draftId: null,
+      }),
+      update: async () => ({}),
+    },
+    auditLog: {
+      create: async ({ data }: { data: { action: string; metadata: Record<string, unknown> } }) => {
+        mundo.audits.push({ action: data.action, metadata: data.metadata });
+        return {};
+      },
+    },
+  };
+
+  vi.doMock("@repo/db", () => ({
+    withTenant: async (_t: string, fn: (c: unknown) => unknown) => fn(tx),
+    prisma: { user: { findUnique: async () => ({ name: "Dra. Ana", crm: "CRM/SP 1" }) } },
+    Prisma: { DbNull: Symbol("DbNull") },
+  }));
+
+  vi.doMock("@/lib/app-context", () => ({
+    requireAppContext: async () => ({
+      tenantId: TENANT,
+      userId: MEDICO,
+      memberRole: "MEDICO",
+      userName: "Dra. Ana",
+      clinicName: "Clínica Zyma",
+    }),
+  }));
+
+  const realSignature =
+    await vi.importActual<typeof import("@/lib/signature")>("@/lib/signature");
+  vi.doMock("@/lib/signature", () => ({
+    ...realSignature,
+    /* 🔴 O ÚNICO ponto substituído: o port. `signatureProviders` e
+       `lerCredencialDaSessao` continuam vindo do módulo real, porque é deles
+       que `adapterEmUso` e a leitura da credencial dependem — trocá-los faria
+       a bancada provar a minha crença em vez do código. */
+    buildSignature: () => port,
+  }));
+
+  vi.doMock("@/lib/scribe-services", () => ({
+    buildStorage: () => ({
+      getDownloadUrl: async () => ({ url: "https://storage.exemplo/x.pdf" }),
+      putObject: async () => {},
+    }),
+  }));
+
+  vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
+
+  vi.doMock("@/lib/pdf", () => ({
+    renderProntuarioPdf: async () => BYTES_DO_PDF,
+  }));
+
+  /* A action baixa os bytes do PDF pela URL presigned antes de assinar. */
+  vi.stubGlobal("fetch", async () => ({
+    ok: true,
+    arrayBuffer: async () => mundo.bytesDoPdf.slice().buffer,
+  }));
+
+  const acoes = await import("@/lib/actions/signature");
+  const prontuario = await import("@/lib/actions/prontuario");
+  const { sha256Hex } = await import("@/lib/signature-attempt");
+  /* 🔴 O `@repo/core` DESTE grafo. As classes de erro construídas a partir dele
+     são as MESMAS que a action compara por `instanceof`. */
+  const nucleo = await import("@repo/core");
+
+  return { mundo, acoes, prontuario, nucleo, shaDoPdf: sha256Hex(BYTES_DO_PDF) };
+}
+
+/** Espera até a condição valer, sem `setTimeout` fixo (que mede o relógio). */
+async function ate(condicao: () => boolean, rotulo: string): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    if (condicao()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`a bancada nunca chegou em: ${rotulo}`);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/* ═══════════════════════════ OS CASOS ═══════════════════════════ */
+
+describe("a assinatura trava a edição do prontuário enquanto está em curso", () => {
+  it("ÂNCORA: com o prontuário PARADO, a correção na janela é aceita", async () => {
+    /*
+     * ☠️ Sem esta âncora, todo caso de recusa abaixo passaria por VÁCUO: uma
+     * bancada em que `editEntryWithinWindow` recusasse por QUALQUER outro
+     * motivo — papel, autoria, schema, janela de 30 min — provaria a trava da
+     * corrida sem nunca tê-la exercido.
+     */
+    const b = await bancada();
+    const r = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "dor torácica" },
+    });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+  });
+
+  it("com a assinatura EM VOO, a edição é recusada @spec:AC-4.2.2", async () => {
+    /*
+     * O "adapter lento" do criterion: `requestSignature` fica pendurado, que é
+     * exatamente o que acontece de verdade — ele espera o PIN no celular do
+     * médico.
+     */
+    let liberar = () => {};
+    const preso = new Promise<void>((r) => {
+      liberar = r;
+    });
+    const b = await bancada({ aoAssinar: () => preso });
+
+    const emVoo = b.acoes.signProntuario({ entryId: ENTRY });
+    await ate(() => b.mundo.cobrancas() > 0, "a assinatura chegar ao passo que cobra");
+
+    const r = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "outra coisa" },
+    });
+
+    expect(r.ok).toBe(false);
+    /* ⚠️ Não casa a frase inteira — copy é de produto e muda (B421/D158). O que
+       tem de ser verdade é que o médico saiba QUE está sendo assinado e que a
+       recusa não o mande repetir o salvamento às cegas. */
+    if (!r.ok) expect(r.error.toLowerCase()).toContain("assinad");
+
+    /* E o texto NÃO foi gravado — a recusa é real, não cosmética. */
+    expect(b.mundo.entry.content).toEqual({ queixaPrincipal: "dor" });
+
+    liberar();
+    await emVoo;
+  });
+
+  it("terminada a assinatura, a edição volta a ser possível @spec:AC-4.2.2", async () => {
+    /*
+     * A metade oposta, e ela é obrigatória: uma trava que NUNCA solta passaria
+     * no caso de cima e transformaria todo prontuário assinado em registro
+     * imutável cedo demais. Aqui a assinatura falha (para o prontuário não
+     * cair na trava dos 30 min por `icpSignedAt`) e a edição volta.
+     */
+    const b = await bancada({
+      aoAssinar: () => {
+        throw new Error("o PSC recusou");
+      },
+    });
+    await b.acoes.signProntuario({ entryId: ENTRY });
+
+    const r = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "corrigido" },
+    });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+  });
+
+  it("uma SEGUNDA assinatura concorrente é recusada, e com raio de ARTEFATO @spec:AC-4.2.2", async () => {
+    let liberar = () => {};
+    const preso = new Promise<void>((r) => {
+      liberar = r;
+    });
+    const b = await bancada({ aoAssinar: () => preso });
+
+    const primeira = b.acoes.signProntuario({ entryId: ENTRY });
+    await ate(() => b.mundo.cobrancas() > 0, "a primeira chegar ao passo que cobra");
+
+    const segunda = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(segunda.ok).toBe(false);
+    /* ⚠️ `item_recusado` e não ausência de código: a sessão está viva, e o
+       lote da 4.3 SEGUE para os documentos (caso alternativo da 4.3). */
+    if (!segunda.ok) expect(segunda.code).toBe("item_recusado");
+
+    /* E ela não cobrou: uma segunda assinatura seria uma segunda cobrança. */
+    expect(b.mundo.cobrancas()).toBe(1);
+
+    liberar();
+    await primeira;
+  });
+});
+
+describe("a entry nunca fica presa", () => {
+  /*
+   * ☠️ O DOMÍNIO É A CLASSE DA FALHA, e não uma falha escolhida por mim (B442).
+   * Três origens diferentes, com mecanismos diferentes: o erro de DOMÍNIO que o
+   * adapter traduz, o erro CRU de rede, e a exceção do NOSSO código depois de a
+   * assinatura já ter voltado. Uma delas sozinha provaria um ponto.
+   */
+  const CLASSES: { nome: string; opcoes: OpcoesDoPort }[] = [
+    {
+      nome: "erro do provedor (traduzido para domínio)",
+      opcoes: {
+        aoAssinar: () => {
+          throw Object.assign(new Error("sem crédito"), { code: "signature.no_credits" });
+        },
+      },
+    },
+    {
+      nome: "erro CRU de rede, sem código nenhum",
+      opcoes: {
+        aoAssinar: () => {
+          throw new TypeError("fetch failed");
+        },
+      },
+    },
+    {
+      nome: "exceção depois de a assinatura ter voltado (o download)",
+      opcoes: {
+        aoBaixar: () => {
+          throw new Error("o S3 recusou a gravação");
+        },
+      },
+    },
+  ];
+
+  for (const classe of CLASSES) {
+    it(`ÂNCORA: ${classe.nome} — a trava chegou a ser TOMADA`, async () => {
+      /*
+       * ☠️ Sem esta âncora o caso de baixo passa por vácuo: uma bancada em que
+       * a trava nunca fosse tomada leria `signingStartedAt === null` no fim e
+       * afirmaria "destravou" sobre um fluxo que nunca travou.
+       */
+      const b = await bancada(classe.opcoes);
+      const vista: (Date | null)[] = [];
+      const original = b.mundo.entry;
+      const espiao = setInterval(() => vista.push(original.signingStartedAt), 1);
+      await b.acoes.signProntuario({ entryId: ENTRY });
+      clearInterval(espiao);
+      /* Basta a evidência de que o carimbo existiu em algum instante — ou, se o
+         fluxo foi rápido demais para o espião, que a tentativa foi aberta. */
+      expect(vista.some((v) => v !== null) || b.mundo.tentativas.size > 0).toBe(true);
+    });
+
+    it(`${classe.nome} — destrava a entry @spec:AC-4.2.3`, async () => {
+      const b = await bancada(classe.opcoes);
+      const r = await b.acoes.signProntuario({ entryId: ENTRY });
+
+      expect(r.ok).toBe(false);
+      /* 🔴 A propriedade: o carimbo voltou a nulo. Entry presa é prontuário que
+         o médico não consegue mais corrigir, e o sintoma não tem log. */
+      expect(b.mundo.entry.signingStartedAt).toBeNull();
+    });
+
+    it(`${classe.nome} — e a edição volta a ser aceita @spec:AC-4.2.3`, async () => {
+      /*
+       * ⚠️ Ler a COLUNA não basta: se a projeção deixasse de trazer o campo, ou
+       * se a trava passasse a olhar outra coisa, a coluna nula continuaria nula
+       * e o caso acima aprovaria uma trava cega. O que o médico precisa é
+       * conseguir salvar — e é isso que este caso mede, pela action.
+       */
+      const b = await bancada(classe.opcoes);
+      await b.acoes.signProntuario({ entryId: ENTRY });
+      const r = await b.prontuario.editEntryWithinWindow({
+        entryId: ENTRY,
+        structured: { queixaPrincipal: "corrigido depois da falha" },
+      });
+      expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    });
+  }
+});
+
+describe("o carimbo velho não prende o prontuário para sempre", () => {
+  it("carimbo VENCIDO é roubado, a assinatura segue e o estouro vai ao AuditLog @spec:AC-4.2.4", async () => {
+    /*
+     * ☠️ O cenário que a trava existe para NÃO criar: o processo que gravou o
+     * carimbo morreu (deploy, lambda derrubada) e ninguém vai limpá-lo. Um
+     * predicado que só olhasse a presença do campo deixaria o prontuário preso
+     * para sempre — é a mesma classe do predicado do saneamento da sessão, que
+     * errou duas vezes em direções opostas no sprint 2.
+     */
+    const { SIGNATURE_TIMEOUT_MS } = await import("@repo/core/adapters");
+    const b = await bancada();
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - SIGNATURE_TIMEOUT_MS - 1_000);
+
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+
+    /* O estouro é REGISTRADO — é o que transforma "sumiu" em "expirou". */
+    const estouro = b.mundo.audits.find((a) => a.action === "prontuario.signing_timeout");
+    expect(estouro, "o estouro do teto não foi registrado").toBeDefined();
+    expect(estouro?.metadata.timeoutMs).toBe(SIGNATURE_TIMEOUT_MS);
+  });
+
+  it("carimbo DENTRO do teto NÃO é roubado — e nada é registrado como estouro @spec:AC-4.2.4", async () => {
+    /*
+     * A metade oposta, e sem ela o caso de cima aprovaria um código que
+     * roubasse SEMPRE — o que apagaria a trava da corrida inteira.
+     */
+    const b = await bancada();
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 1_000);
+
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r.ok).toBe(false);
+    expect(b.mundo.cobrancas()).toBe(0);
+    expect(b.mundo.audits.some((a) => a.action === "prontuario.signing_timeout")).toBe(false);
+  });
+});
+
+describe("o AuditLog guarda o hash do que foi EFETIVAMENTE assinado", () => {
+  it("prontuário: o `contentHash` da trilha é o SHA-256 dos bytes enviados @spec:AC-4.2.6", async () => {
+    const b = await bancada();
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+
+    const trilha = b.mundo.audits.find((a) => a.action === "prontuario.signed");
+    expect(trilha, "a assinatura não foi registrada").toBeDefined();
+
+    /*
+     * 🔴 O hash é comparado com o SHA-256 calculado NA BANCADA a partir dos
+     * mesmos bytes — fonte independente do código sob teste. Fixture escrita a
+     * partir da crença do código concorda com o defeito (regra permanente), e
+     * aqui a crença errada seria justamente gravar o hash do JSON.
+     */
+    expect(trilha?.metadata.contentHash).toBe(b.shaDoPdf);
+
+    /* ⚠️ E NÃO é o `contentHash` da entry: são artefatos diferentes. O que a
+       assinatura atesta é o PDF, não o JSON do prontuário. */
+    expect(trilha?.metadata.contentHash).not.toBe(b.mundo.entry.contentHash);
+  });
+
+  it("documento: mesma propriedade, mesmo hash de origem @spec:AC-4.2.6", async () => {
+    /*
+     * ☠️ Os DOIS caminhos, e não um. É a lição B433/B434/B435 e a do achado M56
+     * do gate de discriminação: cobrir `signProntuario` e deixar `signDocument`
+     * de fora já deixou uma sabotagem passar com a suíte inteira verde.
+     */
+    const b = await bancada();
+    const r = await b.acoes.signDocument({ documentId: DOC });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+
+    const trilha = b.mundo.audits.find((a) => a.action === "document.signed");
+    expect(trilha?.metadata.contentHash).toBe(b.shaDoPdf);
+  });
+});
+
+describe("retentar não cobra de novo", () => {
+  it("depois de o download falhar, a retentativa NÃO chama o passo que cobra @spec:AC-4.2.7", async () => {
+    /*
+     * 🔴 A propriedade é a CONTAGEM no port, não o valor de retorno: um
+     * conserto que devolvesse o PDF certo cobrando duas vezes passaria em
+     * qualquer asserção de retorno e custaria uma assinatura ICP real.
+     */
+    let falhas = 0;
+    const b = await bancada({
+      aoBaixar: () => {
+        /* Só a PRIMEIRA volta falha; a segunda precisa conseguir baixar, senão
+           o caso mediria "não cobrou porque nem chegou lá". */
+        if (falhas++ === 0) throw new Error("o S3 recusou a gravação");
+      },
+    });
+
+    const primeira = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(primeira.ok).toBe(false);
+    expect(b.mundo.cobrancas()).toBe(1);
+
+    const segunda = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(segunda.ok, segunda.ok ? "" : segunda.error).toBe(true);
+
+    /* Duas tentativas, UMA cobrança. */
+    expect(b.mundo.cobrancas()).toBe(1);
+    /* E dois downloads: a segunda volta fez trabalho, não passou reto. */
+    expect(b.mundo.chamadas.filter((c) => c.passo === "baixar").length).toBe(2);
+  });
+});
+
+describe("sem crédito no PSC: o médico é orientado e o dono é avisado", () => {
+  it("o médico lê a frase que aponta para o PROVEDOR dele, não para o nosso suporte @spec:AC-4.2.8", async () => {
+    const b = await bancada();
+    /*
+     * ☠️ O ERRO NASCE DO `nucleo` QUE A BANCADA IMPORTOU, e não de um import
+     * feito antes dela. `vi.resetModules()` produz DUAS cópias de cada classe, e
+     * `instanceof` entre grafos diferentes é sempre falso — a primeira versão
+     * deste caso reprovou código CORRETO por isso, com a frase genérica no
+     * lugar da copy da 2.3. É um furo declarado do repositório, e ele mordeu
+     * aqui.
+     */
+    b.mundo.aoAssinar = () => {
+      throw new b.nucleo.SignatureNoCreditsError();
+    };
+    const { mensagemSemCreditoNoPsc } = await import("@repo/contracts");
+
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+
+    /*
+     * ⚠️ A frase é comparada com a CONSTANTE do `@repo/contracts`, não com um
+     * literal digitado aqui. Copy é de produto e muda; o que não pode mudar é
+     * a action deixar de usar a copy da 2.3 e passar a inventar a própria.
+     */
+    expect(r.error).toBe(mensagemSemCreditoNoPsc("BIRDID"));
+    /* E ela NÃO manda falar com a Zyma: a conta é do médico (D58). */
+    expect(r.error.toLowerCase()).not.toContain("suporte da zyma");
+  });
+
+  it("o dono é alertado — a conta parada bloqueia trabalho clínico @spec:AC-4.2.8", async () => {
+    /*
+     * ☠️ O alerta é medido no CANAL, não na existência de uma chamada minha: o
+     * `captureIssue` deste app escreve no logger antes de tocar o Sentry, e é
+     * esse o rastro que existe em dev. Espionar `console.error` seria frágil;
+     * espionar o logger do subsistema é onde a decisão passa.
+     */
+    const b = await bancada();
+    /* Ver o caso acima: o erro tem de vir do grafo da bancada. */
+    b.mundo.aoAssinar = () => {
+      throw new b.nucleo.SignatureNoCreditsError();
+    };
+    const obs = await import("@/lib/observability");
+    const espiao = vi.spyOn(obs.log.assinatura, "error").mockImplementation(() => {});
+
+    try {
+      await b.acoes.signProntuario({ entryId: ENTRY });
+
+      const alertas = espiao.mock.calls.filter((c) =>
+        String(c[0]).includes("sem crédito"),
+      );
+      expect(alertas.length, "o dono não foi alertado").toBeGreaterThan(0);
+
+      /* ⛔ E o alerta não carrega dado do paciente — só ids e o PSC. */
+      const campos = JSON.stringify(alertas[0]?.[2] ?? {});
+      expect(campos).not.toContain("Maria Silva");
+      expect(campos).toContain("BIRDID");
+    } finally {
+      espiao.mockRestore();
+    }
+  });
+
+  it("ÂNCORA: sem o 212, NÃO há alerta ao dono @spec:AC-4.2.8", async () => {
+    /* Um alerta disparado em toda falha seria ruído, e um espião que casasse
+       qualquer chamada aprovaria isso. */
+    const b = await bancada({
+      aoAssinar: () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    const obs = await import("@/lib/observability");
+    const espiao = vi.spyOn(obs.log.assinatura, "error").mockImplementation(() => {});
+    try {
+      await b.acoes.signProntuario({ entryId: ENTRY });
+      expect(
+        espiao.mock.calls.filter((c) => String(c[0]).includes("sem crédito")).length,
+      ).toBe(0);
+    } finally {
+      espiao.mockRestore();
+    }
+  });
+});
+
+describe("o teto de assinaturas por médico conta o ATO COBRADO", () => {
+  it("20 assinaturas passam; a 21ª é recusada com mensagem clara @spec:AC-4.2.9", async () => {
+    const b = await bancada();
+
+    /* Cada volta assina um alvo DIFERENTE — senão a idempotência da 4.1
+       reaproveitaria a linha e as voltas 2..20 não cobrariam nada, e o caso
+       mediria o teto sem nunca o alcançar. */
+    for (let i = 0; i < 20; i++) {
+      b.mundo.entry.signedPdfKey = null;
+      b.mundo.entry.icpSignedAt = null;
+      /* 🔴 PDF diferente a cada volta = `sourceSha256` diferente = ato cobrado.
+         Com os MESMOS bytes, a idempotência da 4.1 reaproveitaria a linha e as
+         voltas 2..20 não cobrariam nada — o caso mediria o teto sem nunca o
+         alcançar. Foi assim que a primeira versão dele leu 1 onde esperava 20. */
+      b.mundo.bytesDoPdf = new Uint8Array([...BYTES_DO_PDF, i]);
+      const r = await b.acoes.signProntuario({ entryId: ENTRY });
+      expect(r.ok, `volta ${i + 1}: ${r.ok ? "" : r.error}`).toBe(true);
+    }
+    expect(b.mundo.cobrancas()).toBe(20);
+
+    b.mundo.entry.signedPdfKey = null;
+    b.mundo.entry.icpSignedAt = null;
+    /* ⚠️ Conteúdo NOVO também na 21ª. Repetir os bytes da 20ª faria a retomada
+       da 4.1 devolver sucesso sem cobrar — e o caso leria "passou" achando que
+       o teto falhou, quando o que falhou seria a bancada. */
+    b.mundo.bytesDoPdf = new Uint8Array([...BYTES_DO_PDF, 99]);
+    const vinteEUm = await b.acoes.signProntuario({ entryId: ENTRY });
+
+    expect(vinteEUm.ok).toBe(false);
+    if (!vinteEUm.ok) {
+      /* A frase diz o que houve e o que fazer — não é "erro inesperado". */
+      expect(vinteEUm.error.toLowerCase()).toContain("aguarde");
+    }
+    /* 🔴 E o 21º NÃO chegou a cobrar: o portão fica ANTES do passo que gasta. */
+    expect(b.mundo.cobrancas()).toBe(20);
+  });
+
+  it("um LOTE de 4 artefatos cabe folgado no teto — 12 idas de rede, 4 atos @spec:AC-4.2.9", async () => {
+    /*
+     * ⚠️ O criterion cobra isto explicitamente: *"o teto tem de comportar um
+     * lote de 4 artefatos E a retentativa dele, sem o produto disparar a
+     * própria trava"*. Contar requisição HTTP em vez de ato cobrado reprovaria
+     * o lote no terceiro documento.
+     */
+    const b = await bancada();
+    for (let i = 0; i < 4; i++) {
+      b.mundo.entry.signedPdfKey = null;
+      b.mundo.entry.icpSignedAt = null;
+      b.mundo.bytesDoPdf = new Uint8Array([...BYTES_DO_PDF, 100 + i]);
+      const r = await b.acoes.signProntuario({ entryId: ENTRY });
+      expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    }
+
+    /* 4 atos cobrados, 12 idas de rede. */
+    expect(b.mundo.cobrancas()).toBe(4);
+    expect(b.mundo.chamadas.length).toBe(12);
+
+    /* E ainda cabe a retentativa inteira do lote — 8 atos, longe dos 20. */
+    for (let i = 0; i < 4; i++) {
+      b.mundo.entry.signedPdfKey = null;
+      b.mundo.entry.icpSignedAt = null;
+      b.mundo.bytesDoPdf = new Uint8Array([...BYTES_DO_PDF, 200 + i]);
+      const r = await b.acoes.signProntuario({ entryId: ENTRY });
+      expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    }
+    expect(b.mundo.cobrancas()).toBe(8);
+  });
+
+  it("a RETOMADA não consome o teto — a assinatura dela já foi paga @spec:AC-4.2.9", async () => {
+    /*
+     * ☠️ Sem isto, o médico bateria no NOSSO limite tentando recuperar o que já
+     * pagou: 20 retentativas de download queimariam a janela inteira sem
+     * cobrar assinatura nenhuma.
+     */
+    let falhas = 0;
+    const b = await bancada({
+      aoBaixar: () => {
+        if (falhas++ === 0) throw new Error("o S3 recusou");
+      },
+    });
+    await b.acoes.signProntuario({ entryId: ENTRY });
+
+    /* 19 retomadas seguidas do MESMO conteúdo: se consumissem o teto, a
+       última seria recusada. */
+    for (let i = 0; i < 19; i++) {
+      b.mundo.entry.signedPdfKey = null;
+      b.mundo.entry.icpSignedAt = null;
+      const r = await b.acoes.signProntuario({ entryId: ENTRY });
+      expect(r.ok, `retomada ${i + 1}: ${r.ok ? "" : r.error}`).toBe(true);
+    }
+    expect(b.mundo.cobrancas()).toBe(1);
+  });
+});

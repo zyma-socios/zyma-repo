@@ -322,6 +322,35 @@ export class SignatureRateLimitedError extends DomainError {
 }
 
 /**
+ * A assinatura estourou o `SIGNATURE_TIMEOUT_MS` do NOSSO lado.
+ *
+ * ☠️ CLASSE PRÓPRIA, e não `SignatureTimeoutError`. O erro do core é o código
+ * **301 do fornecedor** — ele diz *"o médico não respondeu ao PIN"*, e a frase
+ * dele manda **tentar de novo**, o que é correto ali: 301 não cobrou.
+ *
+ * 🔴 Aqui é o contrário e a diferença é dinheiro. Quando o nosso relógio
+ * desiste, **não sabemos** se a assinatura aconteceu: a chamada pode estar em
+ * voo, e o `transactionId` pode chegar a ser gravado depois de já termos
+ * respondido. Mandar tentar de novo é o defeito da B432 com o preço da R2 — na
+ * Certillion não existe sandbox, toda assinatura é real e cobrada.
+ *
+ * ⚠️ A classe da frase se decide pela CONSEQUÊNCIA DE REPETIR, nunca pelo verbo
+ * (regra permanente): repetir aqui pode CRIAR assinatura, então a frase não
+ * afirma falha e manda **conferir** — com a tela recarregando junto, porque
+ * mandar conferir sem recarregar é conselho vazio.
+ */
+export class SignatureDeadlineError extends DomainError {
+  constructor() {
+    super(
+      "signature.deadline",
+      "A assinatura passou do tempo de espera e não confirmou. " +
+        "Antes de assinar de novo, confira nesta tela se o prontuário já consta como assinado — " +
+        "a assinatura pode ter sido concluída do lado do provedor.",
+    );
+  }
+}
+
+/**
  * Assina UM artefato, retomando do passo que já tem identificador gravado.
  *
  * ⚠️ Substitui o `assinarPdf` de `lib/signature.ts`, que encadeava os três

@@ -4,12 +4,7 @@ import {
   CERTILLION_STATUS,
   CertillionSignatureAdapter,
 } from "@repo/core/adapters";
-import type {
-  DownloadDocumentRequest,
-  RequestSignatureRequest,
-  SignaturePort,
-  UploadDocumentRequest,
-} from "@repo/core";
+import type { SignaturePort } from "@repo/core";
 import type { SignatureCredential } from "@repo/contracts";
 
 /*
@@ -179,16 +174,16 @@ function portDuble(
   const port = {
     createAuthLink: async () => ({ url: "" }),
     completeAuth: async () => ({ credential: CREDENCIAL }),
-    async uploadDocument(_r: UploadDocumentRequest) {
+    async uploadDocument() {
       chamadas.subir += 1;
       return { documentHash: `dh_${chamadas.subir}` };
     },
-    async requestSignature(_r: RequestSignatureRequest) {
+    async requestSignature() {
       chamadas.assinar += 1;
       opts.aoAssinar?.();
       return { transactionId: `tx_${chamadas.assinar}`, signedAt: new Date() };
     },
-    async downloadDocument(_r: DownloadDocumentRequest) {
+    async downloadDocument() {
       chamadas.baixar += 1;
       opts.aoBaixar?.();
       return { signedPdf: PDF_ASSINADO };

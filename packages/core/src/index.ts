@@ -38,6 +38,13 @@ export * from "./whatsapp/reminder";
 // Disponibilidade na agenda (checagem que não existia em nenhuma camada)
 export * from "./agenda/availability";
 
+/* Assinatura ICP-Brasil (SPEC-ICP-CERTILLION, sprint 4): o RAIO da falha — de
+   que o lote da 4.3 depende para decidir abortar × seguir — e a trava da
+   corrida do prontuário (lacuna L1). As duas são decisões PURAS e moram aqui
+   porque quem as toma não pode divergir entre a action e a tela. */
+export * from "./assinatura/falha";
+export * from "./assinatura/trava";
+
 // Domínio do prontuário
 export * from "./prontuario/state-machine";
 // Trava de 30 min (edição vs adendo) e política de cancelamento (Épico 30)
