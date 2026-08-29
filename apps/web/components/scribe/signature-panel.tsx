@@ -204,6 +204,44 @@ export function SignaturePanel({
   const [resumo, setResumo] = useState<ResumoDoLote | null>(null);
 
   /**
+   * 🔴 O FOCO PERDIDO NO FIM DO LOTE — gate `acessibilidade` do sprint 4.
+   *
+   * Quem dispara o lote pelo teclado fica com o foco NO botão de lote. Ao
+   * terminar, ele desaparece de baixo do foco por DOIS caminhos independentes,
+   * os dois medidos em Chrome (`document.activeElement` vira `<body>` nos dois):
+   *
+   *  • a seleção esvazia → `disabled={marcados.length === 0}` vira `disabled`
+   *    de verdade, e o navegador tira o foco de elemento desabilitado;
+   *  • o `router.refresh()` traz tudo assinado → `pendentes` cai abaixo de 2 e
+   *    a região inteira do lote sai da árvore.
+   *
+   * ⚠️ **O jsdom NÃO reproduz nenhum dos dois** — ele mantém o foco num
+   * elemento desabilitado, estado que navegador nenhum produz (regra
+   * permanente do `AGENTS.md`, lastro B401/B63). Por isso a medição que vale
+   * foi feita no navegador, e por isso a guarda abaixo também olha o atributo
+   * `disabled`: é o que torna o conserto verificável nos dois ambientes.
+   *
+   * ⛔ RESGATA, NÃO SEQUESTRA: só move o foco quando ele JÁ se perdeu. Puxar o
+   * foco de onde o médico o deixou seria trocar um defeito por outro — e o
+   * resumo é `role="status"`, então quem não perdeu o foco já vai ouvi-lo pela
+   * região viva.
+   *
+   * O destino é o resumo porque ele é a resposta à pergunta que a operação
+   * deixa: o que foi assinado, o que faltou, e onde clicar de novo.
+   */
+  const resumoRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!resumo) return;
+    const ativo = document.activeElement;
+    const perdido =
+      !ativo ||
+      ativo === document.body ||
+      !ativo.isConnected ||
+      (ativo instanceof HTMLElement && ativo.hasAttribute("disabled"));
+    if (perdido) resumoRef.current?.focus();
+  }, [resumo]);
+
+  /**
    * ☠️ A TRAVA DO SEGUNDO ACIONAMENTO É UM `ref`, NÃO O ESTADO — e a diferença
    * é a que o AC-4.3.1 cobra.
    *
@@ -771,6 +809,18 @@ export function SignaturePanel({
                     {pendentes.length >= 2 && (
                       <Checkbox
                         id={`assinar-${item.chave}`}
+                        /* `relative toque-44`: a caixa MEDE 20×20 (medido em
+                           Chrome), e o DS §4.1 regra 4 cobra 44 no toque. O
+                           utilitário do próprio DS (`theme.css`) cresce a área
+                           por pseudo-elemento centrado, sem mexer em um pixel
+                           do desenho — a alternativa (`size-11`) empurraria as
+                           quatro linhas do painel.
+                           ⛔ Isto conserta a INSTÂNCIA. A classe são os 13
+                           call-sites de `<Checkbox>` do repo, todos em 20px,
+                           porque `packages/ui/src/checkbox.tsx` é `size-5` — e
+                           o DS manda consertar LÁ. Está no relatório do gate
+                           com dono, não fechado por este remendo. */
+                        className="relative toque-44"
                         checked={selecionados.has(item.chave)}
                         onCheckedChange={() => alternar(item.chave)}
                         disabled={loteEmCurso}
@@ -791,8 +841,25 @@ export function SignaturePanel({
                     {estado && estado !== "pendente" && (
                       /* `aria-live` porque o estado muda SOZINHO, item a item,
                          enquanto o médico olha — sem ele, quem usa leitor de
-                         tela não sabe onde o lote está. */
-                      <span aria-live="polite" className="text-xs text-muted">
+                         tela não sabe onde o lote está.
+
+                         ☠️ `text-danger` no ERRO — mapa de status do DS §1.1
+                         (`Falhou → danger`), que este painel ignorava. Medido na
+                         bancada a 375px: "Falhou" e "Assinado" saíam no MESMO
+                         token (`--muted`), MESMO tamanho (12px) e MESMO peso
+                         (400) — 5,63:1 os dois no claro, 7,52:1 os dois no
+                         escuro. Numa lista em que cada linha é dinheiro
+                         irreversível, o estado que pede ação tinha o mesmo peso
+                         visual do que deu certo.
+                         ⛔ A cor é ACRÉSCIMO, nunca o portador: quem distingue
+                         continua sendo a PALAVRA ("Falhou" × "Assinado"), senão
+                         o conserto criaria dependência de cor (WCAG 1.4.1).
+                         Medido depois: 6,46:1 no claro e 10,07:1 no escuro
+                         sobre `--surface`. */
+                      <span
+                        aria-live="polite"
+                        className={`text-xs ${estado === "erro" ? "text-danger" : "text-muted"}`}
+                      >
                         {ROTULO_DO_ESTADO[estado]}
                       </span>
                     )}
@@ -831,11 +898,37 @@ export function SignaturePanel({
               continua acima com a seleção preservada.
             */}
             {resumo && (
-              <p role="status" className="text-xs text-text-2">
+              /* `tabIndex={-1}`: não entra na tabulação (a ordem de tabulação
+                 medida continua com 9 paradas, as mesmas de antes), mas pode
+                 RECEBER o foco quando o efeito acima resgata um foco perdido.
+                 O par `focus-visible:` é o do DS §4.1 (regra 3), e ele foi
+                 MEDIDO aqui: em Chrome, com o documento em foco,
+                 `st.matches(':focus-visible')` dá `true` depois de `.focus()`
+                 neste `<p>` — inclusive quando a última interação foi de mouse.
+                 ⚠️ A primeira medição disse `false` e era do INSTRUMENTO: a
+                 aba estava sem foco do sistema, e ali `:focus` também não casava
+                 num elemento que `document.activeElement` apontava. O sinal de
+                 que é o instrumento é a IMPOSSIBILIDADE — elemento focado que
+                 não casa `:focus`. Confira `document.hasFocus()` antes. */
+              <p
+                ref={resumoRef}
+                tabIndex={-1}
+                role="status"
+                className="text-xs text-text-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
                 {resumo.assinados} de {resumo.assinados + resumo.falharam + resumo.naoTentados}{" "}
                 assinados
-                {resumo.falharam > 0 && ` · ${resumo.falharam} falharam`}
-                {resumo.naoTentados > 0 && ` · ${resumo.naoTentados} não tentados`}
+                {/* ☠️ CONCORDÂNCIA: com UM item a frase saía *"1 falharam"* e
+                    *"1 não tentados"*. Não é hipótese — é a string que a bancada
+                    mediu na tela: `1 de 4 assinados · 1 falharam · 2 não
+                    tentados`. E o lote de 2 com uma falha é o caso MAIS comum,
+                    não o raro. Erro de concordância na única frase que diz ao
+                    médico quanto ele pagou é o descuido que faz duvidar do
+                    número — e o número aqui vem do `SignatureAttempt`. */}
+                {resumo.falharam > 0 &&
+                  ` · ${resumo.falharam} ${resumo.falharam === 1 ? "falhou" : "falharam"}`}
+                {resumo.naoTentados > 0 &&
+                  ` · ${resumo.naoTentados} não ${resumo.naoTentados === 1 ? "tentado" : "tentados"}`}
                 {resumo.falharam + resumo.naoTentados > 0 &&
                   " — os que faltam continuam selecionados; clique em assinar de novo."}
               </p>
