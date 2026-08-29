@@ -24,7 +24,9 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { Textarea } from "@repo/ui/textarea";
+import { CONTA_SEM_CONFIRMACAO } from "@repo/contracts";
 import { cancelSubscription } from "@/lib/actions/plan-change";
+import { chamarAction } from "@/lib/chamar-action";
 
 const MOTIVOS = [
   { value: "preco", label: "O preço não cabe agora" },
@@ -65,12 +67,40 @@ export function CancelDialog({
   const [comentario, setComentario] = useState("");
   const [pending, startTransition] = useTransition();
 
+  /**
+   * ☠️ **B446, fatia 8 — e o desfecho antigo era o pior tipo de silêncio.**
+   *
+   * A rejeição dentro do `startTransition(async …)` não deixava toast, mantinha
+   * o diálogo aberto e devolvia o botão vermelho *"Cancelar assinatura"* ao
+   * estado de repouso. Quem acabou de decidir cancelar e não recebeu resposta
+   * clica de novo — e sem saber se a primeira pegou.
+   *
+   * ✅ **Classe de LEITURA, e o verbo engana como em toda esta família.**
+   * `cancelSubscription` chama `cancelAtPeriodEnd`, que é
+   * `stripe.subscriptions.update({ cancel_at_period_end: true })` — uma FLAG. A
+   * segunda chamada escreve o mesmo `true` e o Stripe fica no mesmo estado.
+   * ⛔ E o que mais assusta aqui é o que ela **não** faz: agendar cancelamento
+   * **não emite fatura**, nem a primeira vez nem a segunda. Não há cobrança,
+   * não há devolução, não há segundo agendamento — só uma linha a mais de
+   * `AuditLog`, que é verdadeira (houve mesmo uma segunda tentativa) e que a
+   * régua deste repositório já classificou: trilha não é registro da conta.
+   *
+   * ⛔ **Não manda conferir, e a razão é a mesma da
+   * `CANCELAMENTO_SEM_CONFIRMACAO`**: no sucesso este diálogo se fecha e a
+   * página se recarrega. Mandar olhar uma tela que está saindo — ou que está
+   * atrás de um diálogo aberto — é o conselho vazio que a família combate.
+   */
   function cancelar() {
     startTransition(async () => {
-      const res = await cancelSubscription({
-        reason: motivo || undefined,
-        comment: comentario.trim() || undefined,
-      });
+      const res = await chamarAction(
+        () =>
+          cancelSubscription({
+            reason: motivo || undefined,
+            comment: comentario.trim() || undefined,
+          }),
+        { semResposta: CONTA_SEM_CONFIRMACAO, rotulo: "assinatura-cancelar" },
+      );
+      if (!res) return;
       if (!res.ok) return void toast.error(res.error);
       toast.success("Cancelamento agendado para o fim do ciclo.");
       onOpenChange(false);

@@ -461,6 +461,166 @@ export const EXCLUSAO_SEM_CONFIRMACAO =
   "Não recebemos a confirmação da exclusão. Tente de novo: se o paciente já tiver sido excluído, a resposta vai dizer isso.";
 
 /**
+ * A GENÉRICA DA CLASSE DE LEITURA **PARA CONTA, PLANO E EQUIPE** — a irmã da
+ * `ACAO_SEM_CONFIRMACAO` para as telas onde não existe registro clínico.
+ *
+ * ☠️ **Por que a `ACAO_SEM_CONFIRMACAO` não serve aqui, e a razão é a mesma que
+ * a `EXCLUSAO_SEM_CONFIRMACAO` já registrou.** A genérica de leitura promete
+ * *"repetir esta ação não cria um segundo registro clínico"* — o que, nas telas
+ * de conta e cobrança, é **verdade vazia**: não há registro clínico nenhum por
+ * perto para se criar. Ela responde uma pergunta que ninguém fez, e deixa em
+ * branco a única que essa tela produz — *"vou ser cobrado de novo?"*, *"vai
+ * nascer um segundo convite, um segundo assento?"*. A informação acionável é a
+ * outra, e é ela que esta frase carrega.
+ *
+ * 🔴 **A promessa foi escolhida para ser verdadeira nos DEZESSEIS, e cada um foi
+ * lido na action** (a pergunta da B432: *isto é verdade no instante em que é
+ * escrito?*). Nenhum deles gera cobrança nova nem empilha registro na conta:
+ *
+ *   • `cancelSubscription` — `cancel_at_period_end: true` no Stripe. A segunda
+ *     chamada escreve o mesmo valor. ⛔ Vale sublinhar porque assusta: **agendar
+ *     cancelamento não emite fatura**, nem a primeira vez nem a segunda.
+ *   • `resumeSubscription` — o espelho: `cancel_at_period_end: false`. Retomar
+ *     limpa uma flag; não cobra, não fatura, não antecipa ciclo.
+ *   • `cancelScheduledPlanChange` — guarda explícita **antes** do Stripe
+ *     (`findFirst({ status: "PENDENTE" })`); sem intenção pendente a action
+ *     recusa com *"Não há troca agendada."*.
+ *   • `reactivateSeat` — `if (member.seatState === "ACTIVE") return { ok: true }`
+ *     **antes** do `syncSeatQuantity`. Não nasce segundo assento e a quantity do
+ *     Stripe não é tocada de novo.
+ *   • `inviteMember` — o plugin de organização recusa e-mail já convidado
+ *     (`USER_IS_ALREADY_INVITED`), traduzido para *"Já existe um convite
+ *     pendente para esse e-mail. Use Reenviar."*. ⚠️ Conferido que a opção
+ *     `cancelPendingInvitationsOnReInvite` **não** está ligada em `lib/auth.ts`
+ *     — com ela o plugin cancelaria o pendente e criaria outro, e esta linha
+ *     viraria mentira. E convite **não consome assento**: o assento entra no
+ *     ACEITE (`afterAcceptInvitation → syncSeats`).
+ *   • `resendInvitation` — `resend: true` reaproveita o convite pendente
+ *     (renova expiração e reenvia); nenhuma linha nova.
+ *   • `cancelInvitation`, `acceptInvitation` — o plugin exige
+ *     `status === "pending"`; a segunda vez é recusada com frase de gente.
+ *   • `removeMember` — `findUnique` não acha e a action recusa **antes** do
+ *     `removeMember` do plugin.
+ *   • `updateMemberRole` — `if (member.role === role) return { ok: true }`.
+ *   • `updateMyName` — mesma guarda por igualdade. `updateMyCrm` — `update` com
+ *     o mesmo valor.
+ *   • `setClinicPricing` — `upsert`/`deleteMany` idempotentes por
+ *     `(tenantId, apptType)`.
+ *   • `setDefaultNoteTemplate` — `updateMany` + `update` para o MESMO id.
+ *   • `deleteNoteTemplate`, `deleteAnamneseTemplate` — `findUnique` vazio vira
+ *     *"Modelo não encontrado."* **antes** do `delete`.
+ *   • `planChangePreview` — leitura pura: não escreve linha nenhuma.
+ *
+ * ⚠️ **A segunda linha de `AuditLog` que vários deles escrevem NÃO desmente a
+ * frase**, e a régua já existe neste arquivo (ver `SALVAMENTO_SEM_CONFIRMACAO`):
+ * houve mesmo uma segunda tentativa, e **trilha não é registro da conta**. A
+ * frase fala do que a pessoa paga e do que ela vê na lista, de propósito.
+ *
+ * ⛔ **Ela não promete que "a resposta vai dizer isso"**, embora em nove dos
+ * dezesseis a recusa seja frase de gente. Nos outros sete a repetição
+ * simplesmente **dá certo de novo, calada** (`ok: true` silencioso em
+ * `reactivateSeat`, `updateMemberRole`, `updateMyName`; sucesso repetido em
+ * `cancelSubscription`, `resumeSubscription`, `setClinicPricing`,
+ * `setDefaultNoteTemplate`). Generalizar a promessa mais forte era o jeito
+ * barato de mentir em sete.
+ */
+export const CONTA_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação. Tente de novo: repetir não gera uma cobrança nova nem um segundo registro na sua conta.";
+
+/**
+ * O que a pessoa lê quando TROCAR A SENHA não chega a responder.
+ *
+ * ☠️ **Classe de LEITURA — `auth.api.changePassword` não empilha nada** —, mas a
+ * genérica de conta seria imprudente aqui, e por duas medições:
+ *
+ *  1. **As tentativas são contadas, e o teto é baixo.** `rateLimit("senha:…",
+ *     { max: 5, windowMs: 15 min })` roda **antes** do Better Auth. Mandar
+ *     "tente de novo" sem dizer isso empurra quem está assustado — trocar senha
+ *     é a reação a *"acho que alguém entrou na minha conta"* — para o teto, e o
+ *     tranca por quinze minutos justamente no momento em que ele quer agir. É a
+ *     lição da `ACESSO_DO_PACIENTE_SEM_RESPOSTA`: aqui o excesso de
+ *     encorajamento é que custa.
+ *  2. **Se a troca aconteceu, a segunda tentativa responde uma coisa
+ *     desconcertante**: a senha atual digitada já não é a atual, e a action
+ *     devolve *"A senha atual está incorreta."*. Sem aviso isso lê como defeito
+ *     — a pessoa conclui que digitou errado e tenta mais vezes, queimando o teto
+ *     do item 1. Com o aviso, a mesma resposta vira **a evidência de que deu
+ *     certo**.
+ *
+ * 🔴 A promessa do meio foi conferida como as outras três que a fazem: a recusa
+ * é frase de gente (`authErrorMessage`, ramo `"invalid password"`) e o call-site
+ * a põe na tela com `setError(res.error)`, num Alert que FICA — não num toast
+ * que passa. ⛔ Se um dia essa tradução sumir e a mensagem crua do Better Auth
+ * vazar, esta metade vira mentira e a frase muda junto.
+ */
+export const SENHA_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação da troca de senha. Tente de novo: se ela já tiver sido trocada, a resposta vai dizer que a senha atual está incorreta. Por segurança, são poucas tentativas por vez.";
+
+/**
+ * O que a pessoa lê quando PEDIR A TROCA DO E-MAIL não chega a responder.
+ *
+ * ✅ **Classe de LEITURA, e o dado é o desenho do fluxo**: esta action não troca
+ * e-mail nenhum. Ela pede ao Better Auth que envie um link de confirmação para o
+ * endereço **atual** — a troca só acontece no clique daquele link. Repetir
+ * manda um segundo e-mail e nada mais.
+ *
+ * ☠️ **Por que não a `CONTA_SEM_CONFIRMACAO`, embora a promessa dela seja
+ * verdadeira aqui.** A genérica diria *"não gera cobrança nem segundo
+ * registro"*, e quem acabou de pedir a troca não teme cobrança: teme ter mudado
+ * o próprio login sem saber. A informação acionável é **que ainda não mudou
+ * nada, e onde está o passo que falta** — e ela também explica por que não
+ * adianta procurar o e-mail novo na caixa de entrada dele.
+ *
+ * ⚠️ E a última metade existe pela mesma razão da `SENHA_SEM_CONFIRMACAO`:
+ * `rateLimit("email:…", { max: 3, windowMs: 1 h })`. Três pedidos por hora é
+ * pouco o bastante para que "tente de novo" sem aviso vire uma parede.
+ *
+ * 🔴 *"Para o endereço atual"* é verdade porque a action **trava** que seja: ela
+ * recusa quem não tem o e-mail atual verificado, exatamente para não cair no
+ * caminho do Better Auth que manda o link para o endereço NOVO. O porquê inteiro
+ * está no docblock de `requestEmailChange`. Se aquela trava cair, esta frase
+ * passa a mentir.
+ */
+export const EMAIL_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação do pedido. Tente de novo: o e-mail só muda quando você abrir o link que enviamos para o endereço atual. Por segurança, são poucos pedidos por hora.";
+
+/**
+ * O que a pessoa lê quando ACEITAR OS TERMOS não chega a responder.
+ *
+ * ☠️ **É o call-site mais preso desta fatia, e o defeito não era só o silêncio.**
+ * O `TermsGate` é um diálogo BLOQUEANTE de propósito — `onEscapeKeyDown`,
+ * `onPointerDownOutside` e `onInteractOutside` todos com `preventDefault()`, e o
+ * botão de fechar escondido por CSS. Com a promessa rejeitando, o
+ * `setLoading(false)` da linha seguinte nunca rodava: o botão ficava em
+ * `loading` para sempre, o `Button` do design system neutraliza o `onClick`
+ * enquanto `loading`, e **não havia mais nenhuma saída da tela**. Silêncio nas
+ * outras superfícies custa hesitação; aqui custava o app inteiro até recarregar.
+ *
+ * ✅ **Classe de LEITURA, e a action é idempotente por DESENHO, não por acaso**:
+ * `recordTermsAcceptance` faz `findFirst({ userId, version })` e só cria a linha
+ * de `TermsAcceptance` se não houver — o comentário dela chama isso de
+ * *"re-cliques não duplicam a evidência"*. O `AuditLog` também fica sob o mesmo
+ * `!existing`. Aceitar de novo não produz um segundo aceite.
+ *
+ * 🔴 **Por que a segunda metade da frase, e por que ela é a informação que a
+ * `CONTA_SEM_CONFIRMACAO` não carrega.** O aceite de termos é o que sustenta a
+ * base legal (evidência LGPD: usuário, versão, data, hora, IP), e a tela promete
+ * isso em voz alta — *"O aceite fica registrado com data, hora e versão"*. O
+ * risco caro aqui não é o registro duplicado: é a pessoa **acreditar que
+ * aceitou** e seguir usando o produto sobre um aceite que nunca existiu. A frase
+ * gasta a segunda metade matando essa crença.
+ *
+ * 🔴 E ela promete o que o código entrega: quem decide mostrar o gate é o
+ * SERVIDOR, em `app/(app)/layout.tsx` — `const accepted = await
+ * hasAcceptedCurrentTerms(ctx.userId)` e `{!accepted && <TermsGate …/>}`. Não há
+ * estado de cliente que faça o aviso sumir. ⛔ Se um dia o gate passar a se
+ * fechar por estado local otimista, esta metade vira mentira e a frase muda
+ * junto.
+ */
+export const ACEITE_SEM_CONFIRMACAO =
+  "Não recebemos a confirmação do aceite. Tente de novo: aceitar duas vezes não duplica o registro, e enquanto ele não for gravado este aviso continua aparecendo.";
+
+/**
  * Toda frase da classe ESCRITA. O helper exige `executarGesto` junto de
  * qualquer uma delas.
  */
@@ -486,6 +646,10 @@ export const FRASES_SEM_GESTO = [
   ACAO_SEM_CONFIRMACAO,
   ACESSO_DO_PACIENTE_SEM_RESPOSTA,
   EXCLUSAO_SEM_CONFIRMACAO,
+  CONTA_SEM_CONFIRMACAO,
+  SENHA_SEM_CONFIRMACAO,
+  EMAIL_SEM_CONFIRMACAO,
+  ACEITE_SEM_CONFIRMACAO,
 ] as const;
 
 /** Frase de escrita: não afirma falha, não manda repetir, manda CONFERIR. */

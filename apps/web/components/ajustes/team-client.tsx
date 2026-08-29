@@ -51,6 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@repo/ui/select";
+import { CONTA_SEM_CONFIRMACAO } from "@repo/contracts";
 import {
   cancelInvitation,
   inviteMember,
@@ -58,6 +59,7 @@ import {
   resendInvitation,
   updateMemberRole,
 } from "@/lib/actions/team";
+import { chamarAction } from "@/lib/chamar-action";
 import { PageHeader } from "@/components/dashboard/page-header";
 
 /**
@@ -120,19 +122,58 @@ export function TeamClient({
     setInviteOpen(true);
   }
 
+  /*
+   * ☠️ **B446, fatia 8 — os dois handlers da lista de convites.**
+   *
+   * Os dois estão pendurados em `onClick={() => onResend(inv)}` / `onCancel`:
+   * arrow **sem `async` e sem `await`**, a forma que descarta a promessa e faz
+   * a própria recusa sumir. E os dois têm `setBusyId(null)` DEPOIS do `await`,
+   * sem `finally`: na rejeição o botão daquela linha ficava travado para
+   * sempre. Com o `chamarAction`, que nunca rejeita, a linha de baixo roda
+   * sempre — e é por isso que ele não tem (nem precisa de) `destravar`.
+   *
+   * ⚠️ **UM handler, N botões**: um par por convite pendente.
+   */
+
+  /**
+   * Reenviar o convite.
+   *
+   * ✅ CONVERGE. A action exige `invitation.status === "pending"` e passa
+   * `resend: true` ao plugin, que **reaproveita** o convite pendente (renova a
+   * expiração e reenvia o e-mail) em vez de criar outro. Nenhuma linha nova,
+   * nenhum assento — assento só entra no ACEITE. O que a repetição produz é um
+   * segundo e-mail para o convidado.
+   */
   async function onResend(inv: TeamInvitationRow) {
     setBusyId(inv.id);
-    const res = await resendInvitation(inv.id);
+    const res = await chamarAction(() => resendInvitation(inv.id), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "convite-reenviar",
+    });
     setBusyId(null);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success(`Convite reenviado para ${inv.email}.`);
     router.refresh();
   }
 
+  /**
+   * Cancelar o convite.
+   *
+   * ✅ CONVERGE, e a guarda é do plugin de organização, lida no pacote
+   * instalado (`better-auth@1.6.25`): `cancelInvitation` exige
+   * `invitation.status === "pending"` e lança `INVITATION_NOT_FOUND` caso
+   * contrário — que a action traduz para *"Convite não encontrado."*. Não
+   * existe segundo cancelamento.
+   */
   async function onCancel(inv: TeamInvitationRow) {
     setBusyId(inv.id);
-    const res = await cancelInvitation(inv.id);
+    const res = await chamarAction(() => cancelInvitation(inv.id), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "convite-cancelar",
+    });
     setBusyId(null);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success("Convite cancelado.");
     router.refresh();
@@ -396,6 +437,30 @@ function InviteDialog({
     setRole(presetRole);
   }
 
+  /**
+   * ☠️ **B446, fatia 8 — UM handler, DOIS gestos.**
+   *
+   * `send()` é alcançado pelo `onSubmit` do formulário (botão `type="submit"`,
+   * ou Enter num campo) **e** pelo *"Confirmar e convidar"* da etapa de custo,
+   * via `onClick={() => void send(true)}`. Os dois descartavam a promessa, e o
+   * `setLoading(false)` depois do `await` deixava o botão preso na rejeição.
+   *
+   * ✅ **CONVERGE, e a guarda é do plugin — conferida no pacote instalado, não
+   * suposta.** `createInvitation` lança `USER_IS_ALREADY_INVITED` quando já há
+   * convite pendente para o e-mail, e a action traduz para *"Já existe um
+   * convite pendente para esse e-mail. Use Reenviar."*.
+   * ⚠️ Essa guarda tem uma condição: ela só vale porque
+   * `cancelPendingInvitationsOnReInvite` **não** está ligada em `lib/auth.ts`
+   * (foi conferido). Se alguém a ligar, o plugin passa a cancelar o pendente e
+   * criar outro — e a classe desta frase muda junto.
+   *
+   * 🔴 **E convite NÃO consome assento.** O assento — que é o que custa — entra
+   * no ACEITE, pelo hook `afterAcceptInvitation → syncSeats`. Repetir o convite
+   * não aumenta a mensalidade nem a `quantity` do Stripe.
+   *
+   * ⚠️ A repetição escreve uma segunda linha `team.extra_seat_accepted` (o
+   * consentimento de custo é auditado ANTES da criação). Trilha, não cobrança.
+   */
   async function send(acceptExtraCost: boolean) {
     const parsed = InviteMemberSchema.safeParse({ email, role, acceptExtraCost });
     if (!parsed.success) {
@@ -403,8 +468,12 @@ function InviteDialog({
       return;
     }
     setLoading(true);
-    const res = await inviteMember(parsed.data);
+    const res = await chamarAction(() => inviteMember(parsed.data), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "equipe-convidar",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) {
       // O servidor está pedindo consentimento de custo: mostra o preço.
       if (res.costConsent) return void setCost(res.costConsent);
@@ -417,8 +486,17 @@ function InviteDialog({
     router.refresh();
   }
 
+  /**
+   * ☠️ **A guarda `if (loading) return` conserta uma trava que era PINTURA**: o
+   * `Button` do DS neutraliza o `onClick` quando `loading`, mas o botão de
+   * enviar é `type="submit"` e o formulário submetia assim mesmo. O outro gesto
+   * que chega ao `send()` — *"Confirmar e convidar"* da etapa de custo — é
+   * `type="button"` e já era neutralizado; a guarda cobre os dois de qualquer
+   * forma, porque a decisão é do handler e não do botão.
+   */
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     void send(false);
   }
 
@@ -564,12 +642,33 @@ function ChangeRoleDialog({
     : "MEDICO";
   const value = role ?? current;
 
+  /**
+   * ☠️ **B446, fatia 8.**
+   *
+   * ✅ **CONVERGE por guarda explícita**: `if (member.role === role) return
+   * { ok: true }` roda antes do `auth.api.updateMemberRole`, então a segunda
+   * chamada não repete a troca **nem dispara o `afterUpdateMemberRole →
+   * syncSeats`** que mexe na cobrança. Promover a MEDICO custa assento; repetir
+   * a promoção que já valeu, não.
+   * ⛔ Essa recusa é `ok: true` calado — daí a frase não prometer que "a
+   * resposta vai dizer isso".
+   *
+   * ☠️ **A guarda `if (loading) return` conserta uma trava que era PINTURA**: o
+   * `Button` do DS neutraliza o `onClick` quando `loading`, mas este é
+   * `type="submit"` e o formulário submetia assim mesmo (Enter num campo
+   * inclusive). Mesmo defeito de classe que a fatia 5 mediu em seis botões.
+   */
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!member) return;
+    if (loading) return;
     setLoading(true);
-    const res = await updateMemberRole({ memberId: member.id, role: value });
+    const res = await chamarAction(
+      () => updateMemberRole({ memberId: member.id, role: value }),
+      { semResposta: CONTA_SEM_CONFIRMACAO, rotulo: "equipe-trocar-papel" },
+    );
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success(`Papel de ${member.name} atualizado.`);
     setRole(null);
@@ -645,11 +744,31 @@ function RemoveMemberDialog({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
+  /**
+   * ☠️ **B446, fatia 8 — e o botão fica em `AlertDialogAction`, fora do `Button`
+   * do DS.** Ele usa `disabled={loading}` de verdade, então a trava não é
+   * pintura; o defeito era o outro: `setLoading(false)` roda DEPOIS do `await`,
+   * sem `finally`, e a rejeição deixava o botão desabilitado para sempre com o
+   * diálogo aberto e nada escrito na tela.
+   *
+   * ✅ **CONVERGE**: `prisma.member.findUnique` não acha a linha na segunda vez e
+   * a action recusa com *"Membro não encontrado."* **antes** do
+   * `auth.api.removeMember` — então não há segunda remoção nem segundo
+   * `afterRemoveMember → syncSeats`.
+   * ⚠️ **Convergir não é ser reversível**, e as duas coisas são medidas
+   * separadas (a régua está na `EXCLUSAO_SEM_CONFIRMACAO`): a remoção que
+   * aconteceu não volta — quem sair precisa de convite novo. O que a classe
+   * pergunta é só a primeira.
+   */
   async function confirm() {
     if (!member) return;
     setLoading(true);
-    const res = await removeMember(member.id);
+    const res = await chamarAction(() => removeMember(member.id), {
+      semResposta: CONTA_SEM_CONFIRMACAO,
+      rotulo: "equipe-remover-membro",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) return void toast.error(res.error);
     toast.success(`${member.name} foi removido(a) da clínica.`);
     onOpenChange(false);

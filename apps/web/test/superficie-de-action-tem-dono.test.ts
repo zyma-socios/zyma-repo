@@ -246,6 +246,7 @@ const GRADES = [
   "nucleo-clinico-do-encontro-responde.test.tsx",
   "sessao-e-compartilhamento-responde.test.tsx",
   "paciente-e-acervo-responde.test.tsx",
+  "conta-plano-e-equipe-responde.test.tsx",
 ] as const;
 
 const escaparParaRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -326,17 +327,24 @@ const PENDENTES: Record<string, string> = {
   "components/financeiro/ledger-list.tsx": "fatia 7 — financeiro e estoque",
   "components/financeiro/transaction-dialogs.tsx": "fatia 7 — financeiro e estoque",
 
-  /* ── fatia 8 — CONTA, PLANO E EQUIPE (a família que cobra cartão) ── */
-  "components/ajustes/anamnese-templates.tsx": "fatia 8 — conta, plano e equipe",
-  "components/ajustes/cancel-dialog.tsx": "fatia 8 — conta, plano e equipe",
-  "components/ajustes/note-templates.tsx": "fatia 8 — conta, plano e equipe",
-  "components/ajustes/plan-change-dialog.tsx": "fatia 8 — conta, plano e equipe",
-  "components/ajustes/pricing-card.tsx": "fatia 8 — conta, plano e equipe",
-  "components/ajustes/profile-client.tsx": "fatia 8 — conta, plano e equipe",
-  "components/ajustes/subscription-manager.tsx": "fatia 8 — conta, plano e equipe",
-  "components/ajustes/team-client.tsx": "fatia 8 — conta, plano e equipe",
-  "components/auth/accept-invitation-actions.tsx": "fatia 8 — conta, plano e equipe",
-  "components/legal/terms-gate.tsx": "fatia 8 — conta, plano e equipe",
+  /* ── fatia 8 — CONTA, PLANO E EQUIPE (a que cobra cartão): ZERADA ──
+     ✅ As DEZ saíram daqui de uma vez, pela grade
+     `conta-plano-e-equipe-responde.test.tsx` (24 gestos sobre 23 call-sites), e
+     nenhuma foi apagada — passaram a vir de `COBERTAS`, e o caso da interseção
+     reprova se alguém as reescrever aqui:
+       • `anamnese-templates`, `cancel-dialog`, `note-templates`,
+         `plan-change-dialog`, `pricing-card`, `profile-client`,
+         `subscription-manager`, `team-client`, `accept-invitation-actions`,
+         `terms-gate`.
+     ⚠️ **Não há entrada de fatia 8 abaixo, e isso é o estado correto** — a
+     ausência é a dívida paga, e o cabeçalho dela saiu da fila do `docs/BUGS.md`
+     em vez de virar `· 0` (precedente das fatias 4c e 5). Quem reabrir a fatia
+     recria o bloco aqui E o cabeçalho lá, senão a comparação das duas listas
+     reprova no mesmo commit.
+     ⚠️ **As fatias 6, 7 e 9 continuam abaixo de propósito** — o dono escolheu
+     fazer só a 8 nesta leva, porque é a única em que repetir um clique mexe em
+     dinheiro. Ordem pulada é decisão, não esquecimento: o rótulo de fatia é
+     ROTEAMENTO, e nenhum caso deste arquivo afirma sobre a ordem. */
 
   /* ── fatia 9 — ENTRADA E APOIO (onboarding, shell, suporte, assistente) ── */
   "app/(onboarding)/onboarding/page.tsx": "fatia 9 — entrada e apoio",
