@@ -36,7 +36,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma, withTenant } from "@repo/db";
 import { travaDaAssinatura } from "@repo/core";
-import { SIGNATURE_TIMEOUT_MS } from "@repo/core/adapters";
+import { TRAVA_DA_EDICAO_MS } from "@/lib/trava-da-assinatura";
 import {
   liberarTravaDaAssinatura,
   tomarTravaDaAssinatura,
@@ -72,9 +72,19 @@ async function carimbarComo(quando: Date | null) {
  * Fixture com data fixa comparada contra `Date.now()` é bomba-relógio: este
  * sprint já perdeu 5 casos (e a âncora de um arquivo) meia hora depois de a
  * fixture ser escrita. `vencido()` continua vencido em qualquer dia e hora.
+ *
+ * ☠️ E a idade é LITERAL, não derivada do teto. A forma antiga era
+ * `Date.now() - TETO - 5_000`: ela envelhece EM FUNÇÃO da constante sob teste,
+ * acompanha qualquer mutação dela e por isso **nunca discorda** — é a doença
+ * do sobrevivente M07 do gate de discriminação e a semente da B442. Com 24 h
+ * literais, um teto inflado deixa estes casos VERMELHOS, que é o ponto.
+ *
+ * ⚠️ 24 h só é seguro porque o teto tem trava de teto própria (≤ 30 min, em
+ * `test/assinatura-tetos-das-travas.test.ts`). As duas se sustentam: sem
+ * aquela, este literal seria um palpite.
  */
 function vencido(): Date {
-  return new Date(Date.now() - SIGNATURE_TIMEOUT_MS - 5_000);
+  return new Date(Date.now() - 24 * 60 * 60_000);
 }
 
 describe.skipIf(!process.env.RUN_DB_TESTS)(
@@ -171,7 +181,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
         travaDaAssinatura({
           signingStartedAt: velho,
           now: new Date(),
-          timeoutMs: SIGNATURE_TIMEOUT_MS,
+          timeoutMs: TRAVA_DA_EDICAO_MS,
         }),
       ).toMatchObject({ travada: false, expirada: true });
     });
@@ -220,7 +230,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
           travaDaAssinatura({
             signingStartedAt: depois,
             now: new Date(),
-            timeoutMs: SIGNATURE_TIMEOUT_MS,
+            timeoutMs: TRAVA_DA_EDICAO_MS,
           }).travada,
           "🔴 a entry ficou EDITÁVEL com a assinatura de B em voo",
         ).toBe(true);

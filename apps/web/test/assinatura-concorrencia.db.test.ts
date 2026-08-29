@@ -49,11 +49,11 @@ import {
   classificarFalhaDeAssinatura,
   type SignaturePort,
 } from "@repo/core";
-import { SIGNATURE_TIMEOUT_MS } from "@repo/core/adapters";
 import {
   TRAVA_DO_ATO_COBRADO_MS,
   assinarComRetomada,
   repositorioDeTentativas,
+  sha256Hex,
   type AlvoDeAssinatura,
   type RepositorioDeTentativas,
 } from "@/lib/signature-attempt";
@@ -375,14 +375,183 @@ describe.skipIf(!process.env.RUN_DB_TESTS)("a corrida da assinatura, contra o Po
       expect(c.assinar).toBe(1);
     });
 
-    it("@spec:AC-4.2.4 o teto da trava é MAIOR que o deadline do nosso lado", () => {
+    /*
+     * ⚠️ A trava da RELAÇÃO entre os tetos MUDOU DE ARQUIVO em 29/08/2026.
+     *
+     * Ela era uma linha aqui — `expect(TRAVA_DO_ATO_COBRADO_MS)
+     * .toBeGreaterThan(SIGNATURE_TIMEOUT_MS)` —, e o gate de discriminação
+     * mediu a consequência: atrás de `RUN_DB_TESTS=1`, ela não rodava em PR
+     * nenhum. A relação não precisa de Postgres; precisa das constantes.
+     *
+     * Foi MOVIDA (não copiada) para `test/assinatura-tetos-das-travas.test.ts`,
+     * que é puro e roda no CI — e lá ela ganhou a segunda direção, o teto do
+     * teto, que faltava (M07).
+     */
+
+    /* ═════════ M03 — o destrave só apaga o carimbo PRÓPRIO ═════════ */
+
+    describe("o destrave de quem desistiu não apaga a trava de quem o substituiu", () => {
       /*
-       * ⛔ A relação, e não o número. Se o carimbo vencesse antes de o nosso
-       * lado desistir, outra aba roubaria a trava com a assinatura AINDA EM
-       * VOO — que é a F2 de volta, com atraso. Nenhum dos dois números foi
-       * medido (D78), mas a ordem entre eles é obrigatória.
+       * ═══════════════════════════════════════════════════════════════════
+       * ☠️ É O DEFEITO F3, NA TRAVA QUE PROTEGE A COBRANÇA
+       *
+       * O comentário do código chama a cláusula `signingStartedAt: carimbo` de
+       * *"CONDICIONAL AO DONO (F3)"*, e até 29/08/2026 **nada a provava**: a
+       * mutação que a apagava (`where: { id }`) sobrevivia à campanha inteira.
+       * A MESMA mutação na trava da ENTRY morria — uma das duas tinha o caso da
+       * sequência A/B/terceiro, a outra herdou só o docblock.
+       *
+       * A sequência é inteiramente normal, e cada peça dela é correta sozinha:
+       * A carimba e demora além do teto; B rouba a trava (comportamento certo,
+       * carimbo abandonado); A desiste e o `finally` dele apaga o carimbo… de B.
+       *
+       * ⚠️ A asserção é sobre a PROPRIEDADE — *um terceiro processo não
+       * consegue cobrar* —, nunca sobre a coluna. Ler `signingStartedAt`
+       * diretamente aprovaria qualquer conserto que mantivesse o campo e
+       * deixasse de barrar a cobrança.
        */
-      expect(TRAVA_DO_ATO_COBRADO_MS).toBeGreaterThan(SIGNATURE_TIMEOUT_MS);
+      const KINDS = ["DOCUMENT", "PRONTUARIO"] as const;
+
+      /*
+       * ☠️ O `sourceSha256` DO MESMO PDF que a terceira execução vai enviar.
+       *
+       * A tentativa é endereçada por `(tenant, alvo, CONTEÚDO)`. Com um sha
+       * inventado, a terceira execução abriria OUTRA linha — sem carimbo nenhum
+       * — e passaria alegremente: o caso ficaria verde sem nunca ter tocado a
+       * trava que veio medir. Medido: com `"c".repeat(64)`, a terceira
+       * concluiu.
+       */
+      const SHA_DO_PDF = sha256Hex(PDF);
+
+      /** Envelhece o carimbo da linha além do teto. Idade LITERAL (ver M07). */
+      async function envelhecerCarimbo(alvo: AlvoDeAssinatura) {
+        await withTenant(TENANT, (tx) =>
+          tx.signatureAttempt.updateMany({
+            where: { targetKind: alvo.kind, targetId: alvo.id },
+            /* ☠️ 24 h literais, e não `Date.now() - TETO - 1`: idade derivada da
+               constante sob teste acompanha a mutação e nunca discorda. O teto
+               tem trava de teto própria (≤ 30 min), e é ela que torna 24 h
+               seguro. */
+            data: { signingStartedAt: new Date(Date.now() - 24 * 60 * 60_000) },
+          }),
+        );
+      }
+
+      for (const kind of KINDS) {
+        it(`ÂNCORA: em ${kind}, liberada a trava do DONO, um terceiro assina normalmente`, async () => {
+          /*
+           * ☠️ Sem esta âncora o caso de baixo passa por vácuo: um conserto que
+           * NUNCA liberasse a trava barraria o terceiro sempre, e "o terceiro
+           * foi recusado" viraria verdade por prisão, não por proteção.
+           */
+          const alvo: AlvoDeAssinatura = { kind, id: `m03-anc-${randomUUID()}` };
+          const repo = repositorioDeTentativas(TENANT);
+          const linhaAberta = await repo.abrir({
+            alvo,
+            userId: MEDICO,
+            sourceSha256: SHA_DO_PDF,
+            profile: "AD_RB",
+            adapter: "mock",
+          });
+          const agora = new Date();
+          const carimbo = await repo.tomarTravaDaCobranca(linhaAberta.id, {
+            agora,
+            limite: new Date(agora.getTime() - TRAVA_DO_ATO_COBRADO_MS),
+          });
+          expect(carimbo, "a trava não chegou a ser tomada").not.toBeNull();
+          await repo.liberarTravaDaCobranca(linhaAberta.id, { carimbo: carimbo! });
+
+          const { port, c } = portContado({});
+          await chamada(port, alvo);
+          expect(c.assinar, "o artefato ficou preso depois de um destrave legítimo").toBe(1);
+        });
+
+        it(`🔴 em ${kind}, o destrave de A não libera a trava de B — e o terceiro é recusado @spec:AC-4.2.7`, async () => {
+          const alvo: AlvoDeAssinatura = { kind, id: `m03-${randomUUID()}` };
+          const repo = repositorioDeTentativas(TENANT);
+          const linhaAberta = await repo.abrir({
+            alvo,
+            userId: MEDICO,
+            sourceSha256: SHA_DO_PDF,
+            profile: "AD_RB",
+            adapter: "mock",
+          });
+
+          /* 1. A toma a trava. */
+          const tA = new Date();
+          const carimboDeA = await repo.tomarTravaDaCobranca(linhaAberta.id, {
+            agora: tA,
+            limite: new Date(tA.getTime() - TRAVA_DO_ATO_COBRADO_MS),
+          });
+          expect(carimboDeA, "A não tomou a trava").not.toBeNull();
+
+          /* 2. O processo de A trava; o carimbo dele envelhece além do teto. */
+          await envelhecerCarimbo(alvo);
+
+          /* 3. B chega e ROUBA a trava — comportamento CERTO. */
+          const tB = new Date();
+          const carimboDeB = await repo.tomarTravaDaCobranca(linhaAberta.id, {
+            agora: tB,
+            limite: new Date(tB.getTime() - TRAVA_DO_ATO_COBRADO_MS),
+          });
+          expect(carimboDeB, "B não conseguiu roubar o carimbo abandonado").not.toBeNull();
+
+          /* 4. A desiste, e o `finally` dele roda com o carimbo DELE. */
+          await repo.liberarTravaDaCobranca(linhaAberta.id, { carimbo: carimboDeA! });
+
+          /* 5. 🔴 A PROPRIEDADE: com B em voo, o terceiro não cobra. */
+          const { port, c } = portContado({});
+          await expect(chamada(port, alvo)).rejects.toBeInstanceOf(SignatureInFlightError);
+          expect(c.assinar, "🔴 SEGUNDA COBRANÇA sobre uma assinatura em voo").toBe(0);
+        });
+      }
+    });
+
+    /* ═════════ M08 — a prova perdida NÃO libera a trava ═════════ */
+
+    it("🔴 cobrou e perdeu a prova: a trava fica DE PÉ e a próxima não recobra @spec:AC-4.2.7", async () => {
+      /*
+       * ═══════════════════════════════════════════════════════════════════
+       * 🔴 O ESTADO MAIS CARO DO SISTEMA, e o que o segura
+       *
+       * O docblock do `finally` diz que este é *"o único caso em que a trava
+       * NÃO é liberada: um carimbo de pé é a última coisa que segura uma
+       * segunda cobrança sobre uma assinatura que já existe"*. Nenhum teste
+       * afirmava isso: o ramo era ALCANÇADO, mas ninguém verificava o ESTADO da
+       * trava depois — e a mutação que libera assim mesmo sobrevivia (M08).
+       *
+       * ⛔ Isto NÃO é o caso do "banco inteiro fora do ar" logo acima: lá o que
+       * impede a segunda cobrança é a retentativa não conseguir nem ABRIR a
+       * linha (residual declarada). Aqui o banco está DE PÉ e a retentativa
+       * abre a linha normalmente — quem a barra é o carimbo.
+       */
+      const alvo: AlvoDeAssinatura = { kind: "DOCUMENT", id: `m08-${randomUUID()}` };
+      const real = repositorioDeTentativas(TENANT);
+      const morto = async () => {
+        throw new Error("banco piscou na hora de gravar a prova");
+      };
+      const repoQuePerdeAProva: RepositorioDeTentativas = {
+        ...real,
+        registrarAssinatura: morto,
+        registrarErro: morto,
+      };
+
+      const { port, c } = portContado({});
+      await expect(chamada(port, alvo, repoQuePerdeAProva)).rejects.toMatchObject({
+        code: "signature.prova_perdida",
+      });
+      /* ÂNCORA: o provedor COBROU. Sem isto o caso passaria por vácuo. */
+      expect(c.assinar, "não chegou a cobrar: o caso não mediu nada").toBe(1);
+      /* ÂNCORA: e a prova NÃO ficou na linha — é o que torna a próxima
+         tentativa perigosa. Com `transactionId` gravado, ela só baixaria, e o
+         caso não estaria medindo a trava. */
+      expect((await linha(alvo))?.transactionId, "a prova não se perdeu").toBeNull();
+
+      /* 🔴 A PROPRIEDADE: com o banco de pé e a linha abrível, a retentativa é
+         barrada pelo carimbo — e não cobra. */
+      const { port: p2, c: c2 } = portContado({});
+      await expect(chamada(p2, alvo)).rejects.toBeInstanceOf(SignatureInFlightError);
+      expect(c2.assinar, "🔴 RECOBROU sobre uma assinatura que já existe").toBe(0);
     });
   });
 

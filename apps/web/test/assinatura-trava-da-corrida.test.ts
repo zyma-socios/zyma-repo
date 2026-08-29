@@ -75,6 +75,8 @@ function projetar(
 
 interface Chamada {
   passo: "subir" | "assinar" | "baixar";
+  /** O perfil ICP que a action mandou ao provedor. Só no passo que assina. */
+  profile?: string;
 }
 
 interface Mundo {
@@ -109,6 +111,14 @@ interface Mundo {
    */
   bytesDoPdf: Uint8Array;
   /**
+   * O tipo do documento que a bancada devolve.
+   *
+   * ⚠️ Mutável porque `kind` é uma DIMENSÃO do domínio, não um detalhe da
+   * fixture: ele decide o rótulo (coberto) e o PERFIL ICP que chega ao provedor
+   * — e a segunda estava descoberta (M47/M48 do gate de discriminação).
+   */
+  documentKind: "RECEITA" | "ATESTADO" | "PEDIDO_EXAME";
+  /**
    * ⚠️ MUTÁVEIS, e não só parâmetros de construção. O erro lançado aqui é
    * comparado por `instanceof` DENTRO da action, e `vi.resetModules()` produz
    * DUAS cópias de cada classe: um erro construído antes da bancada cai no ramo
@@ -139,6 +149,28 @@ interface OpcoesDoPort {
    * de trava nenhum — se mexesse, o caso mediria a própria bancada.
    */
   deadlineMs?: number;
+  /** O `kind` do documento que a bancada devolve. */
+  documentKind?: "RECEITA" | "ATESTADO" | "PEDIDO_EXAME";
+  /**
+   * Substitui o mapa `SIGNATURE_PROFILE_BY_KIND` do `@repo/contracts`.
+   *
+   * ☠️ POR QUE ISTO PRECISA EXISTIR, e a razão é o próprio defeito: hoje os
+   * QUATRO artefatos mapeiam para `AD_RB` (a D51 — é o único perfil que a
+   * Certillion precificou). Com todos os valores IGUAIS, trocar
+   * `SIGNATURE_PROFILE_BY_KIND[kind]` por `SIGNATURE_PROFILE_BY_KIND.PRONTUARIO`
+   * é IDENTIDADE, e nenhuma asserção sobre o VALOR pode discordar — foi assim
+   * que as mutações M47/M48 sobreviveram a 51 rodadas do gate.
+   *
+   * ✅ A saída é a regra da fixture, a mesma da B402: **escolha um valor em que
+   * o certo e o errado sejam DIFERENTES**. Com um mapa injetivo, assinar uma
+   * RECEITA com o perfil do PRONTUÁRIO fica visível na hora.
+   *
+   * ⚠️ Isto não afirma nada sobre QUAIS perfis o produto usa — essa é outra
+   * pergunta, e ela mora em `packages/contracts/src/signature.test.ts`. O que
+   * se afirma aqui é a LIGAÇÃO: o perfil que chega ao provedor é o do artefato
+   * que está sendo assinado.
+   */
+  perfilPorKind?: Record<string, string>;
 }
 
 async function bancada(opts: OpcoesDoPort = {}) {
@@ -178,6 +210,7 @@ async function bancada(opts: OpcoesDoPort = {}) {
     chamadas: [],
     cobrancas: () => mundo.chamadas.filter((c) => c.passo === "assinar").length,
     bytesDoPdf: BYTES_DO_PDF,
+    documentKind: opts.documentKind ?? "RECEITA",
     aoAssinar: opts.aoAssinar,
     aoBaixar: opts.aoBaixar,
   };
@@ -190,8 +223,10 @@ async function bancada(opts: OpcoesDoPort = {}) {
       mundo.chamadas.push({ passo: "subir" });
       return { documentHash: "dh-1" };
     },
-    async requestSignature() {
-      mundo.chamadas.push({ passo: "assinar" });
+    async requestSignature(req) {
+      /* 🔴 O `profile` é GRAVADO, e não descartado: ele é a única consequência
+         de `kind` que chega ao provedor, e era a dimensão descoberta. */
+      mundo.chamadas.push({ passo: "assinar", profile: req.profile });
       await mundo.aoAssinar?.(mundo.cobrancas());
       return { transactionId: `tx-${mundo.cobrancas()}`, signedAt: new Date() };
     },
@@ -392,7 +427,7 @@ async function bancada(opts: OpcoesDoPort = {}) {
         id: DOC,
         tenantId: TENANT,
         patientId: "pac_1",
-        kind: "RECEITA",
+        kind: mundo.documentKind,
         createdBy: MEDICO,
         pdfKey: "documents/org_1/pac_1/doc_1.pdf",
         signedPdfKey: null,
@@ -444,6 +479,17 @@ async function bancada(opts: OpcoesDoPort = {}) {
   }));
 
   vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
+
+  if (opts.perfilPorKind) {
+    /* Spread do módulo REAL: os schemas Zod, as copys e o resto continuam os de
+       produção. O porquê longo está em `perfilPorKind`. */
+    const contratosReais =
+      await vi.importActual<typeof import("@repo/contracts")>("@repo/contracts");
+    vi.doMock("@repo/contracts", () => ({
+      ...contratosReais,
+      SIGNATURE_PROFILE_BY_KIND: opts.perfilPorKind,
+    }));
+  }
 
   if (opts.deadlineMs !== undefined) {
     /* Spread do módulo REAL: `generatePKCE` e o resto continuam os de
@@ -946,6 +992,81 @@ describe("enquanto a assinatura puder pousar, o texto NÃO se edita (N2)", () =>
 
     liberarB();
     await segunda;
+  });
+});
+
+describe("o perfil ICP que chega ao provedor é o do ARTEFATO (M47/M48)", () => {
+  /*
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ TRAVA CEGA, E NÃO VÁCUO — a distinção decide o conserto
+   *
+   * O gate de discriminação mediu que as duas actions EXECUTAM (12 e 24 mortes
+   * nas âncoras). O que não existia era asserção sobre o perfil: trocar
+   * `SIGNATURE_PROFILE_BY_KIND[doc.kind]` por `SIGNATURE_PROFILE_BY_KIND
+   * .PRONTUARIO` fazia `RECEITA`, `ATESTADO` e `PEDIDO_EXAME` serem assinados
+   * com o perfil do prontuário e **nada acendia**.
+   *
+   * ⛔ E não é teste frouxo: é assinatura ICP-Brasil com o perfil ERRADO, sobre
+   * um PDF que não se reescreve (invariante 6) nem se apaga (invariante 4). O
+   * perfil decide o que a assinatura atesta — a diferença entre `AD_RB` e
+   * `AD_RT` é o carimbo do tempo, e é ela que a guarda de 20 anos cobra (gap
+   * G1).
+   *
+   * ⚠️ Hoje os quatro artefatos mapeiam para `AD_RB` (D51), então uma asserção
+   * sobre o VALOR não pode discordar da mutação. A bancada injeta um mapa
+   * INJETIVO — a razão longa está no docblock de `perfilPorKind`.
+   */
+  const PERFIL_INJETIVO = {
+    RECEITA: "AD_RB",
+    ATESTADO: "AD_RV",
+    PEDIDO_EXAME: "AD_RC",
+    PRONTUARIO: "AD_RA",
+  } as const;
+
+  it("ÂNCORA: o mapa de PRODUÇÃO hoje não separa os kinds — por isso a bancada injeta outro", async () => {
+    /*
+     * ☠️ Sem esta âncora, o mapa injetivo pareceria capricho de quem escreveu o
+     * teste, e a primeira pessoa a "simplificar" trocaria por
+     * `SIGNATURE_PROFILE_BY_KIND` e devolveria a trava à cegueira — com a suíte
+     * verde, porque o caso continuaria passando.
+     *
+     * ⚠️ Ela também é o alarme do dia em que a D51 mudar: quando o prontuário
+     * virar `AD_RT`, este caso fica VERMELHO e alguém relê o bloco inteiro.
+     */
+    const { SIGNATURE_PROFILE_BY_KIND } = await import("@repo/contracts");
+    const distintos = new Set(Object.values(SIGNATURE_PROFILE_BY_KIND));
+    expect(distintos.size, "a D51 mudou: releia este bloco").toBe(1);
+    /* E o mapa da bancada separa TODOS — senão ela não discrimina nada. */
+    expect(new Set(Object.values(PERFIL_INJETIVO)).size).toBe(4);
+  });
+
+  for (const kind of ["RECEITA", "ATESTADO", "PEDIDO_EXAME"] as const) {
+    it(`🔴 um ${kind} é assinado com o perfil DELE, não com o do prontuário @spec:AC-4.2.6`, async () => {
+      const b = await bancada({ documentKind: kind, perfilPorKind: PERFIL_INJETIVO });
+      const r = await b.acoes.signDocument({ documentId: DOC });
+      expect(r.ok, r.ok ? "" : r.error).toBe(true);
+
+      const assinatura = b.mundo.chamadas.find((c) => c.passo === "assinar");
+      /* ÂNCORA ANTI-VÁCUO: sem ela, um fluxo que nem chegasse a assinar deixaria
+         `profile` indefinido e a comparação passaria por ausência. */
+      expect(assinatura, "não chegou ao passo que cobra: nada foi medido").toBeDefined();
+      expect(assinatura?.profile, `🔴 ${kind} foi ao provedor com o perfil errado`).toBe(
+        PERFIL_INJETIVO[kind],
+      );
+    });
+  }
+
+  it("🔴 e o PRONTUÁRIO é assinado com o dele, não com o de um documento @spec:AC-4.2.6", async () => {
+    /* A metade oposta (M48): a mutação inversa, no `signProntuario`. Sem ela,
+       um código que devolvesse SEMPRE o perfil do documento passaria nos três
+       casos de cima. */
+    const b = await bancada({ perfilPorKind: PERFIL_INJETIVO });
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+
+    const assinatura = b.mundo.chamadas.find((c) => c.passo === "assinar");
+    expect(assinatura, "não chegou ao passo que cobra: nada foi medido").toBeDefined();
+    expect(assinatura?.profile).toBe(PERFIL_INJETIVO.PRONTUARIO);
   });
 });
 
