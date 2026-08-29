@@ -159,6 +159,60 @@ describe("scrubContext — allowlist, nega por padrão", () => {
     const fundo = { a: { b: { c: { d: { e: { tenantId: "x" } } } } } };
     expect(() => JSON.stringify(scrubContext(fundo))).not.toThrow();
   });
+
+  /* ── O fio de reconciliação da assinatura ICP-Brasil (N1) ──────────── */
+
+  it("o log de cobrança perdida chega COM o fio de reconciliação, não `[removido]`", () => {
+    /*
+     * ☠️ A PROPRIEDADE É "A LINHA RESPONDE A PRÓPRIA PERGUNTA", não "quatro
+     * nomes estão numa lista".
+     *
+     * Quando a Certillion cobra e nenhuma das duas escritas do `transactionId`
+     * consegue gravá-lo, este log é o ÚNICO fio para reconciliar contra a
+     * fatura — está escrito assim no docblock de `SignatureProofLostError`.
+     * Uma linha que diz "cobrou e não gravou" sem dizer QUAL cobrança é um
+     * registro que custa o mesmo que o silêncio.
+     *
+     * ⚠️ Os valores aqui são de FORMA REALISTA e escolhidos para que o certo e
+     * o errado sejam diferentes: um `[removido]` no lugar de qualquer um deles
+     * é visível na asserção.
+     */
+    const out = scrubContext({
+      transactionId: "9f3c1a70-4b21-4e8f-9a5d-2c7e11b0d4aa",
+      tentativaId: "clx8k2p9v0001a1b2c3d4e5f6",
+      targetKind: "PRONTUARIO",
+      targetId: "clx8k2p9v0002g7h8i9j0k1l2",
+    }) as Record<string, unknown>;
+
+    expect(out).toEqual({
+      transactionId: "9f3c1a70-4b21-4e8f-9a5d-2c7e11b0d4aa",
+      tentativaId: "clx8k2p9v0001a1b2c3d4e5f6",
+      targetKind: "PRONTUARIO",
+      targetId: "clx8k2p9v0002g7h8i9j0k1l2",
+    });
+  });
+
+  it("META: as quatro NÃO viraram passe livre — vizinho clínico continua caindo", () => {
+    /*
+     * ☠️ Abrir chave numa allowlist é o gesto que a torna inútil se ninguém
+     * confere o outro lado. Este caso usa as MESMAS chaves do caso acima, no
+     * MESMO objeto, ao lado de conteúdo que jamais pode sair — se alguém
+     * tivesse afrouxado o `scrubContext` (em vez de acrescentar quatro nomes),
+     * as duas metades passariam e só esta reprova.
+     */
+    const out = scrubContext({
+      transactionId: "tx-9",
+      targetKind: "DOCUMENT",
+      queixaPrincipal: "Cefaleia há três dias",
+      patientName: "José Antônio Gonçalves",
+    }) as Record<string, unknown>;
+
+    expect(out.transactionId).toBe("tx-9");
+    expect(out.targetKind).toBe("DOCUMENT");
+    expect(out.queixaPrincipal).toBe(REDACTED);
+    expect(JSON.stringify(out)).not.toContain("Cefaleia");
+    expect(JSON.stringify(out)).not.toContain("José");
+  });
 });
 
 describe("scrubError", () => {
