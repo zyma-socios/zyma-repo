@@ -347,6 +347,35 @@ async function bancada(opts: OpcoesDoPort = {}) {
         throw new Error(`tentativa ${where.id} não existe`);
       },
       /*
+       * 🔴 *"Existe assinatura JÁ PAGA esperando para pousar sobre este alvo?"*
+       * — a pergunta que deixa a RETOMADA passar pela trava da entry.
+       *
+       * ☠️ O dublê aplica o MESMO predicado do banco, e as três cláusulas
+       * pesam: um dublê que ignorasse `transactionId: { not: null }` diria
+       * "sim" para uma tentativa que nunca cobrou e abriria a porta que a trava
+       * fecha; um que ignorasse `targetId` responderia sobre o artefato do
+       * vizinho.
+       */
+      findFirst: async ({
+        where,
+      }: {
+        where: {
+          tenantId: string;
+          targetKind: string;
+          targetId: string;
+          transactionId?: { not: null };
+        };
+      }) => {
+        for (const l of mundo.tentativas.values()) {
+          if (l.tenantId !== where.tenantId) continue;
+          if (l.targetKind !== where.targetKind) continue;
+          if (l.targetId !== where.targetId) continue;
+          if (where.transactionId !== undefined && l.transactionId === null) continue;
+          return { id: l.id };
+        }
+        return null;
+      },
+      /*
        * 🔴 A TRAVA DO ATO COBRADO — o mesmo `UPDATE` condicional da entry, na
        * linha da tentativa. O dublê aplica a MESMA condição (livre = sem
        * carimbo, ou carimbo <= limite) e a MESMA cláusula de dono no destrave:

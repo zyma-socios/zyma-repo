@@ -139,6 +139,33 @@ export interface RepositorioDeTentativas {
   }): Promise<TentativaDeAssinatura>;
 
   /**
+   * EXISTE ASSINATURA JÁ PAGA ESPERANDO PARA POUSAR SOBRE ESTE ALVO?
+   *
+   * ═════════════════════════════════════════════════════════════════════════
+   * 🔴 O DEGRAU QUE O CONSERTO DO N4 EXIGE
+   *
+   * A trava da ENTRY (`ProntuarioEntry.signingStartedAt`) recusa uma segunda
+   * assinatura para impedir uma segunda COBRANÇA. Quando já existe
+   * `transactionId` gravado, essa razão não existe mais: a execução nova só
+   * pode RETOMAR, e retomar não cobra — é a mesma regra que `assinarComRetomada`
+   * já aplica à trava do ato cobrado (*"a retomada pura não disputa a trava"*).
+   *
+   * ⚠️ Hoje isto quase nunca responde `true`, porque o carimbo da entry é
+   * solto em toda falha. Ele existe para o conserto do N4, em que o carimbo
+   * passa a FICAR de pé depois da cobrança: sem esta pergunta, o único caminho
+   * de recuperação — retentar o download — ficaria fechado por 10 minutos, e é
+   * o produto disparando a própria trava, que o AC-4.2.9 proíbe em tantas
+   * palavras.
+   *
+   * ⚠️ Pergunta pelo ALVO e não por `(alvo × conteúdo)`: quem chama ainda não
+   * tem os bytes do PDF, e a pergunta é sobre o artefato.
+   *
+   * ⛔ Não afirma que a assinatura POUSOU — para isso quem responde é a entry
+   * (`signedPdfKey`), lida antes disto na action.
+   */
+  temAssinaturaPagaPendente(alvo: AlvoDeAssinatura): Promise<boolean>;
+
+  /**
    * TOMA a trava do ato cobrado — atômico, num `UPDATE` condicional.
    *
    * ☠️ **Nunca "ler e depois escrever".** Ler o carimbo, decidir que está livre
@@ -323,6 +350,23 @@ export function repositorioDeTentativas(tenantId: string): RepositorioDeTentativ
         }),
       );
       return linha;
+    },
+
+    async temAssinaturaPagaPendente(alvo) {
+      const linha = await withTenant(tenantId, (tx) =>
+        tx.signatureAttempt.findFirst({
+          where: {
+            tenantId,
+            targetKind: alvo.kind,
+            targetId: alvo.id,
+            /* `transactionId` gravado É a prova de que o crédito foi gasto —
+               a mesma coluna que faz `assinarComRetomada` pular o passo caro. */
+            transactionId: { not: null },
+          },
+          select: { id: true },
+        }),
+      );
+      return linha !== null;
     },
 
     async tomarTravaDaCobranca(id, { agora, limite }) {

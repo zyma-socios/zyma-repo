@@ -116,6 +116,17 @@ function repositorioEmMemoria(tenantId: string) {
       linhas.set(chave, nova);
       return { ...nova };
     },
+
+    /* A MESMA pergunta que o `findFirst` do banco faz: existe linha DESTE alvo
+       com `transactionId` gravado? Qualquer conteúdo — a pergunta é sobre o
+       artefato, e é ela que deixa a retomada passar pela trava da entry. */
+    async temAssinaturaPagaPendente(alvo) {
+      const prefixo = `${tenantId}|${alvo.kind}|${alvo.id}|`;
+      for (const l of linhas.values()) {
+        if (l.chave.startsWith(prefixo) && l.transactionId !== null) return true;
+      }
+      return false;
+    },
     /**
      * A TRAVA DO ATO COBRADO, com o MESMO predicado do banco.
      *

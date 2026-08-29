@@ -842,6 +842,8 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
    * milissegundos mais cedo.
    */
   const agora = new Date();
+  const alvo: AlvoDeAssinatura = { kind: "PRONTUARIO", id: entry.id };
+  const repositorio = repositorioDeTentativas(ctx.tenantId);
   const trava = await tomarTravaDaAssinatura(
     ctx.tenantId,
     entry.id,
@@ -851,17 +853,33 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     agora,
   );
   if (!trava.tomada) {
-    return {
-      ok: false,
-      /* Recusa e não fila: duas assinaturas do mesmo prontuário seriam duas
-         cobranças, e o médico não pediu duas. */
-      error:
-        "Este prontuário já está sendo assinado agora (talvez em outra aba). " +
-        "Aguarde alguns instantes e confira nesta tela se ele já consta como assinado.",
-      /* ⚠️ Raio do ARTEFATO: a sessão está viva e os documentos da consulta
-         continuam assináveis. É o caso alternativo da 4.3 — o lote SEGUE. */
-      code: "item_recusado" as const,
-    };
+    /*
+     * 🔴 A RECUSA VALE ENQUANTO NADA FOI PAGO.
+     *
+     * A razão desta recusa está escrita logo abaixo — duas assinaturas seriam
+     * duas cobranças. Quando a cobrança JÁ aconteceu, a razão evapora: a
+     * execução nova não pode cobrar, só retomar, e recusá-la fecharia o único
+     * caminho de recuperação de um download que falhou (AC-4.2.7 · AC-4.2.9).
+     *
+     * ⚠️ Quem passa por aqui segue SEM carimbo próprio: o `finally` é
+     * condicional ao carimbo desta execução (`agora`), então ele não apaga o
+     * carimbo alheio (conserto do F3). A entry continua recusando edição pelo
+     * carimbo que já estava lá.
+     */
+    const podeApenasRetomar = await repositorio.temAssinaturaPagaPendente(alvo);
+    if (!podeApenasRetomar) {
+      return {
+        ok: false,
+        /* Recusa e não fila: duas assinaturas do mesmo prontuário seriam duas
+           cobranças, e o médico não pediu duas. */
+        error:
+          "Este prontuário já está sendo assinado agora (talvez em outra aba). " +
+          "Aguarde alguns instantes e confira nesta tela se ele já consta como assinado.",
+        /* ⚠️ Raio do ARTEFATO: a sessão está viva e os documentos da consulta
+           continuam assináveis. É o caso alternativo da 4.3 — o lote SEGUE. */
+        code: "item_recusado" as const,
+      };
+    }
   }
   if (trava.roubada) {
     /*
@@ -976,11 +994,10 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
      * na v1 a data da assinatura do prontuário é o relógio do NOSSO servidor,
      * auto-declarada. Aceitável para lançar; não é estado final para 20 anos.
      */
-    const alvo: AlvoDeAssinatura = { kind: "PRONTUARIO", id: entry.id };
     const { signedPdf, signatureId, signedAt, sourceSha256 } = await comDeadline(
       assinarComRetomada({
         port: buildSignature(),
-        repositorio: repositorioDeTentativas(ctx.tenantId),
+        repositorio,
         alvo,
         userId: ctx.userId,
         pdf,
