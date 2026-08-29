@@ -77,6 +77,45 @@ import { rotuloDeArtefato } from "@/lib/rotulo-de-artefato";
  *
  * ⛔ Não é medição minha. Eu não medi pixel nenhum: converti o que o gate mediu
  * e apertei. Subir daqui exige medir de novo, na bancada com a folha compilada.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🙋 A FAIXA QUE ESTA TRAVA COBRE: **≥ 375px** — decisão do dono, 29/08/2026
+ *
+ * O gate mediu o orçamento REAL em três viewports, com a Inter e a folha
+ * compilada:
+ *
+ *   1280px → 27–28 caracteres
+ *    375px → 27–33 caracteres
+ *   ⚠️ 320px → **21–23 caracteres**
+ *
+ * A 320px o orçamento cai ABAIXO de 24, e a consequência é nominal: o
+ * `Pedido de exame` perde a última letra, e esta trava — que corta em 24 —
+ * **não vê**. O dono decidiu **manter o 24 e declarar a faixa** em vez de
+ * apertar para 21: apertar tornaria o caso *"o tipo ainda se IDENTIFICA"*
+ * impossível de satisfazer com o desempate atual, e 320px não é um viewport do
+ * público deste produto (o scribe grava por celular, e o piso real do parque é
+ * 375).
+ *
+ * ⛔ **Risco DECLARADO e NÃO COBERTO**, e é para isso que ele está escrito
+ * aqui: abaixo de 375px este arquivo não afirma nada. Quem for suportar 320px
+ * mede de novo e traz o número — não ajusta a constante por dedução.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ E O NÚMERO 24 **NÃO É O QUE PROTEGE O 🔴** — medido na própria trava
+ *
+ * O gate variou este orçamento de 14 a 34 e mediu qual caso morre em cada
+ * valor. O resultado desmente o que o número sugere:
+ *
+ *   • no caso do 🔴 (*"dois artefatos aparecem DIFERENTES na tela"*), o
+ *     desempate é a HORA e ela está no caractere 1 — **qualquer orçamento ≥ 6
+ *     aprova**. Este 24 não é o que segura o defeito que originou o arquivo.
+ *   • quem morde é o caso OPOSTO (*"o tipo ainda se IDENTIFICA"*), e o limiar
+ *     real dele é **23**: com `Pedido de exame` no orçamento, 22 já reprova.
+ *
+ * ⚠️ Ou seja: a trava passa por um motivo DIFERENTE do que o número sugere, e
+ * a margem que ela guarda é de **1 caractere**, não de cinco. Quem mexer aqui
+ * precisa saber os dois fatos — sem eles, "24 é folgado, dá para apertar"
+ * parece verdade e quebra o caso do tipo na primeira tentativa.
  */
 const ORCAMENTO_VISIVEL_EM_CARACTERES = 24;
 
