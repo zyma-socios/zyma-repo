@@ -664,6 +664,83 @@ model SignatureSession {
   /// access token e CPF, medido em 6 corridas de 6.
 }
 
+/// TENTATIVA DE ASSINATURA — a tabela que torna a retentativa segura e o
+/// consumo auditável (D52, feature 4.1 da SPEC-ICP-CERTILLION).
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// 🔴 POR QUE ELA EXISTE
+///
+/// A Certillion documenta que repetir requisição já processada gera cobrança
+/// adicional, e o OpenAPI dela NÃO expõe chave de idempotência nem webhook: a
+/// proteção é 100% do integrador (lacuna L7). Sem esta linha, uma falha no
+/// DOWNLOAD (passo 6) faz a retentativa refazer a ASSINATURA (passo 5), que já
+/// foi cobrada — e não existe sandbox: toda assinatura é real e cobrada (R2).
+///
+/// A âncora da idempotência é o `sourceSha256`: o hash do PDF EXATO que foi
+/// enviado. Conteúdo diferente é OUTRA tentativa, e deve ser — é outro
+/// documento. Conteúdo igual reaproveita a linha e retoma do passo que já tem
+/// identificador gravado.
+///
+/// ⚠️ NÃO HÁ RELAÇÃO (nem FK) para `Document`/`ProntuarioEntry`, e é
+/// deliberado: `targetId` é POLIMÓRFICO (`targetKind` decide de qual tabela
+/// ele fala). Uma FK exigiria duas colunas nulas e uma checagem que o Prisma
+/// não expressa. A consequência boa é que a armadilha da FK cross-tenant
+/// (checagem de integridade referencial NÃO passa por RLS — ver
+/// `AssistantProposal`) não tem por onde entrar aqui: `tenantId` é coluna
+/// própria e a policy se basta.
+///
+/// É também a fonte de verdade do CONSUMO do sprint 5 — não criar tabela de
+/// contagem separada.
+model SignatureAttempt {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  userId   String // → user.id (o médico que assina; a franquia é dele, D58)
+
+  /// `DOCUMENT` | `PRONTUARIO`. Com `targetId`, endereça o alvo.
+  targetKind String
+  targetId   String
+
+  /// SHA-256 (hex) do PDF exato que foi enviado. Âncora da idempotência (D52).
+  sourceSha256 String
+
+  /// Identificador OPACO devolvido pelo upload (passo 4). Apesar do nome, não
+  /// é hash criptográfico do arquivo. Expira no servidor deles em ~48 h — o
+  /// código 712 limpa este campo e refaz SÓ o upload.
+  documentHash String?
+
+  /// 🔴 A PROVA DE QUE A ASSINATURA FOI COBRADA (passo 5). Com ele gravado,
+  /// retentar NUNCA re-assina: só baixa.
+  transactionId String?
+
+  /// `INICIADA` | `ASSINADA` | `BAIXADA` | `ERRO`.
+  status  String @default("INICIADA")
+  profile String // AD_RB | AD_RT | ...
+  adapter String // certillion | mock
+
+  /// Código interno do fornecedor (R13). String porque `signature.timeout` e
+  /// `301` convivem: erro NOSSO também precisa de rótulo.
+  errorCode String?
+
+  /// ⛔ O ENVELOPE do erro, NUNCA o corpo. Só `status.code`, `name`, `detail`
+  /// e o HTTP — sem PHI e sem segredo. É a mesma regra permanente que a B373
+  /// pagou: corpo de provedor pode ecoar o payload enviado.
+  errorDetail Json?
+
+  /// Transferência medida, para enxergar o excedente ANTES da fatura.
+  bytesSent     Int?
+  bytesReceived Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// A idempotência, imposta pelo BANCO e não pela nossa disciplina: duas
+  /// requisições concorrentes pelo mesmo alvo e mesmo conteúdo colidem aqui, e
+  /// a segunda lê a linha existente e retoma.
+  @@unique([tenantId, targetKind, targetId, sourceSha256])
+  @@index([tenantId, createdAt])
+  @@index([transactionId])
+}
+
 /// Link seguro de compartilhamento com o paciente (analise-compartilhamento).
 /// SEM RLS de propósito: o lookup da rota pública /p/[token] é anônimo por
 /// HASH do token (128-bit); nenhum PHI mora aqui — o conteúdo do escopo é
@@ -731,9 +808,28 @@ model ProntuarioEntry {
   ///
   /// ⚠️ É METADADO de assinatura, não conteúdo clínico — pode entrar na
   /// projeção `CLINICAL_ACCESS_METADATA_ONLY` sem quebrar a invariante 3.
-  /// Não entra AINDA: nada no sprint 2 o lê por ali. Quem precisar (o
-  /// `signingStartedAt` da 4.2 é o caso conhecido) acrescenta junto.
+  /// Entrou junto com `signingStartedAt` no sprint 4 (feature 4.2), que é
+  /// exatamente o caso que este comentário previa.
   signatureAdapter String?
+
+  /// TRAVA DA CORRIDA (lacuna L1, feature 4.2).
+  ///
+  /// Preenchido ANTES do upload do PDF ao provedor e limpo no sucesso, no erro
+  /// e no timeout. Enquanto estiver preenchido e dentro de
+  /// `SIGNATURE_TIMEOUT_MS`, `editEntryWithinWindow` recusa a edição: um PDF
+  /// em voo para o provedor atesta o conteúdo daquele instante, e deixar o
+  /// texto mudar no meio produziria assinatura sobre versão que não existe
+  /// mais.
+  ///
+  /// 🔴 PRECISA estar na projeção `CLINICAL_ACCESS_METADATA_ONLY` — é por ela
+  /// que `editEntryWithinWindow` lê a entry. Sem o campo lá, a trava não
+  /// enxerga nada. É METADADO (um carimbo de tempo de processo), não conteúdo
+  /// clínico: não revela nada sobre a saúde do paciente.
+  ///
+  /// ⚠️ Nunca é lido sozinho: `signingStartedAt` velho é entry ABANDONADA, não
+  /// entry travada. Quem decide é `travaDaAssinatura` (@repo/core), que
+  /// compara com o timeout.
+  signingStartedAt DateTime?
 
   draft ProntuarioDraft @relation(fields: [draftId], references: [id])
 
