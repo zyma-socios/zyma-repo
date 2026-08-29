@@ -141,9 +141,13 @@ async function bancada(opts: OpcoesDoPort = {}) {
          de 30 min. Cravado em `new Date("2026-08-29T11:50:00.000Z")`, o arquivo
          passou a manhã inteira verde e virou 5 vermelhos às 12:20Z — para todo
          mundo, em qualquer máquina, permanentemente. Dois dos casos mortos
-         carregavam `@spec:AC-4.2.2` e `@spec:AC-4.2.3`, e um deles era a âncora
+         carregavam as tags dos criteria 4.2.2 e 4.2.3, e um deles era a âncora
          anti-vácuo do arquivo: o teste que prova que os outros medem alguma
          coisa morreu junto, então o arquivo rodava sem âncora e ninguém via.
+         ⚠️ As tags acima estão escritas SEM o prefixo de propósito: o
+         `check-spec-tags` (lint da raiz) casa a grafia em qualquer linha, e um
+         comentário que as citasse por extenso reprovaria o lint — foi o que
+         aconteceu entre 4135e18 e este commit.
          ⚠️ Nenhuma trava pega isso: o `check-fuso` procura aritmética de fuso à
          mão, não instante absoluto confrontado com `new Date()`. */
       signedAt: new Date(Date.now() - 60_000),
