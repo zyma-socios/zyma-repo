@@ -267,13 +267,15 @@ como distinguir "esse documento deu problema" de "pare tudo".
 
 🟢 **Desbloqueado** (Q2, 30/08/2026: SOLO 200 · CLINICA 700 · PRO 1.500/mês). Revisado pela
 `criar-specs` em modo Revisar no mesmo dia: os **17 acceptance criteria** estão numerados e
-taggeados `@spec:AC-5.x.y` no JSON — 8 na 5.1, 9 na 5.2 (o baseline `dashboard` virou
-AC-5.2.1 a 5.2.3; 'gráfico com tooltip' saiu SEM OBJETO — a tela não declara gráfico). UM é
+taggeados `@spec:icp-certillion:AC-5.x.y` no JSON — 8 na 5.1, 9 na 5.2 (o baseline `dashboard`
+virou AC-5.2.1 a 5.2.3; 'gráfico com tooltip' saiu SEM OBJETO — a tela não declara gráfico). UM é
 `:manual` (AC-5.2.9, 375px). **Quatro invariantes** aprovadas pelo dono precedem os criteria
 (INV-1 a INV-4 no JSON) — a 4ª: consumo é o ato cobrado, linhas de `SignatureAttempt` com
 `transactionId` no mês, no fuso da clínica, **nunca contagem por status** (B453/M15). Gates
-completados com `acessibilidade` e `testar-sistema:discriminacao`. ⚠️ **B424 viva**:
-`AC-5.1.1–3` e `AC-5.2.1–7` colidem com a SPEC-ASSISTENTE-IA — conferir tag **por arquivo**.
+completados com `acessibilidade` e `testar-sistema:discriminacao`. ✅ **B424 resolvida NESTE
+sprint** (dono, 30/08): a SPEC ganhou `meta.slug: icp-certillion` e as tags do sprint 5 levam o
+namespace — teste sem o slug NÃO prova criterion daqui; é a referência para sprints/SPECs novos.
+Nos sprints 1–4 a tag segue legada sem slug e a B424 continua viva — conferir **por arquivo**.
 
 > Além do teto por plano, um **teto global da instalação** (`SIGNATURE_MONTHLY_HARD_CAP`). É
 > **disjuntor, não regra de negócio**: o limite mensal é da *credencial*, então dois tenants
