@@ -411,7 +411,8 @@
         "apps/web/lib/actions/signature.ts (`chaveDoProntuarioAssinado`)",
         "o storage: chaves novas convivem com as antigas, sem migração",
         "B475 (N8) · B473 (N6, o gerador) · invariantes 4 e 6 · D75"
-      ]
+      ],
+      "fronteira_de_migracao": "⚠️ Medido pelo gate `testar-sistema:falhas` (r6): linha paga ANTERIOR ao render determinístico (B473) cuja `pdfKey` esteja deslocada recobraria o mesmo texto UMA vez — o SHA antigo não bate com o render novo. Com a `pdfKey` intacta, ZERO recobrança (retoma o transactionId antigo). População em produção: ZERO — o sprint nunca foi deployado (D60/A6), então a fronteira é teórica aqui e real apenas para quem instalar o código sobre dados pré-existentes de dev. Nada a consertar no código; fica declarado."
     }
   ],
   "stack": [
@@ -2031,7 +2032,7 @@
             "Um documento e um prontuário assinados em homologação, com a evidência do validador externo anexada — passo humano: exige certificado real e olho humano. ⏳ DEPENDE DA D78 (o certificado de teste foi pedido ao fornecedor e o pedido está em voo); enquanto ela não fechar, este criterion NÃO é executável e o `done` que o ignorar é delimitado, não completo. @spec:AC-4.2.1:manual",
             "Teste com adapter lento: `editEntryWithinWindow` recusa a edição enquanto a assinatura está em curso — a recusa é lida na action exportada, não na função interna. @spec:AC-4.2.2",
             "Teste: **quem decide o destrave da entry é o estado da COBRANÇA, não a classe do erro** — as duas metades, sobre TODO o domínio de erros alcançáveis (derivado dos exports de `@repo/core` e de `lib/signature-attempt`, não de lista escrita à mão): **antes** de o passo cobrado voltar, toda falha destrava e a edição volta a ser aceita; **depois** de ele voltar, nenhuma falha destrava e a edição continua recusada até o ICP pousar. ☠️ REDAÇÃO CORRIGIDA em 29/08/2026, e a anterior ENUNCIAVA O DEFEITO: ela dizia \"assinatura que falha destrava a entry em TODA classe de falha\", que é exatamente o que o achado N4 do gate `testar-sistema:falhas` mediu como errado — download que falha DEPOIS da cobrança destravava a entry, o médico corrigia o texto, reassinava, e a assinatura paga atestava a versão ANTIGA (irreversível, sem segunda cobrança). ⚠️ A prosa original da SPEC dizia apenas \"assinatura que falha destrava a entry\"; o \"em TODA classe de falha\" foi acrescentado na numeração de 29/08 — foi a regra \"varra o domínio\" aplicada a uma propriedade que estava errada, e fortalecer o domínio da propriedade errada é pior que não varrer nada, porque o critério passa a PARECER rigoroso. ✅ Isto NÃO é afrouxamento pós-implementação: a exigência ficou mais forte em 2 posições de 23 elementos do domínio e mais fraca em ZERO. @spec:AC-4.2.3",
-            "Teste: assinatura que trava e não volta expira por `SIGNATURE_TIMEOUT_MS`, destrava a entry e registra no AuditLog. ⛔ O valor de hoje — 120s em `packages/core/src/adapters/certillion-signature.ts:72` — é TETO DE SEGURANÇA CHUTADO, não medição: não escrever que foi medido enquanto a D78 não fechar (CHECKLIST-LANCAMENTO, A6). @spec:AC-4.2.4",
+            "Teste: **a ESPERA expira por `SIGNATURE_TIMEOUT_MS` e o médico recebe a resposta; a entry só destrava quando NENHUMA assinatura paga puder mais pousar** (o teto da cobrança); o estouro vai ao AuditLog. As duas direções do teto valem (`> SIGNATURE_TIMEOUT_MS` e `≤ 30 min`). ☠️ REDAÇÃO CORRIGIDA em 30/08/2026, proposta pelo gate `testar-sistema:features` (r3, §4): a anterior — *\"assinatura que trava e não volta expira, DESTRAVA A ENTRY e registra\"* — lida em sequência descrevia o destrave NO estouro do deadline, que é exatamente o defeito N2 (aos 120 s a espera acaba, mas a assinatura segue viva no fornecedor). As três cláusulas eram verdadeiras lidas separadas; a leitura sequencial enunciava o defeito — mesma doença do AC-4.2.3 original. ✅ Os testes já provavam o comportamento CONSERTADO antes da reescrita (o caso *\"estourado o deadline, a edição continua recusada\"* existe e a sabotagem SB7 o mata) — a redação é que corria atrás. ⛔ O valor de 120 s segue CHUTE até a D78 (não escrever que foi medido). @spec:AC-4.2.4",
             "`pnpm --filter web lint` exit 0 — o guard clínico não acusa a entrada de `signingStartedAt` na projeção `CLINICAL_ACCESS_METADATA_ONLY`, arquivo fiscalizado pelo build (invariante 3). @spec:AC-4.2.5",
             "Teste: o AuditLog registra o `contentHash` EFETIVAMENTE assinado — e ele bate com o SHA-256 dos bytes que foram ao provedor, não com um hash recalculado depois. É a prova de qual versão o PDF atesta. @spec:AC-4.2.6",
             "Teste: retentar após erro não gera segunda cobrança — a contagem de chamadas ao passo de assinar do port continua 1 depois da retentativa sobre linha que já tem `transactionId`. @spec:AC-4.2.7",
@@ -2326,6 +2327,69 @@
           "resultado": "🔴 REPROVOU pelo DOMÍNIO, não pela taxa — 20/25 = 80,0% de mortalidade",
           "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r4.md",
           "resumo": "63 vermelhos de ASSERÇÃO, ZERO de explosão · 7/7 âncoras anti-vácuo mortas · 109 rodadas de vitest. ☠️ O DIAGNÓSTICO QUE REPROVA: o conserto do N4 declara TRÊS instantes em que uma assinatura paga pode pousar sobre a entry; mutando os três, a malha guarda UM E MEIO. | As 4 lacunas, todas provadas por sonda que passa no pristino e reprova sob a mutação: 🔴 P10 — a retomada pura nasce muda (os 2116 casos do `apps/web` ficam IDÊNTICOS sob a mutação); a janela abre depois do vencimento do carimbo e a assinatura paga pousa sobre o texto corrigido. 🔴 P14 — a janela entre a cobrança e a gravação, que o próprio comentário chama de \"o contrato\": NÃO existe um único caso em que a gravação falhe (o dublê do `putObject` não tem gancho de falha). 🟡 P13 — ninguém olha a trava depois do caminho feliz. 🟡 P15 — `transactionId: { not: null }` não é afirmada. | ⚠️ A TRAVA DE INVENTÁRIO TEM MARGEM DE 2 CLASSES porque A ÂNCORA DELA ITERA A PRÓPRIA CONSTANTE QUE DEVERIA GUARDAR — é a \"semente\" da B442 pela TERCEIRA vez neste sprint. E o `set` de `criarEstadoDaCobranca` não tem trava nenhuma. | ✅ Confirmou EXATOS os dois números do coder (`aoCobrar` não subir mata 3; destrave incondicional mata 4) e o M15 da rodada 3. Reaproveitou da rodada 3 sem remedir, declarado: rótulo, resumo do lote, franquia e mapa de perfis. | ☠️ Dois erros do próprio instrumento declarados, incluindo uma sonda que casava trecho COMUM às duas frases e as aprovava como equivalentes."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 5,
+          "quando": "2026-08-29",
+          "contra": "985a5b6",
+          "resultado": "🔴 REPROVOU — N5 e N4-residual fechados; achados novos N6, N7, N8",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r5.md",
+          "resumo": "N6: `renderProntuarioPdf` não determinístico (CreationDate/ModDate do relógio) quebrava a âncora de idempotência da 4.1 — o mesmo texto renderizado em dois segundos abria duas linhas e cobrava duas vezes (caminho T1→T2→T1). N7: a trilha do órfão gravava o MESMO hash nos dois lados da divergência, e nenhum era o atestado. N8: `signedKey` endereçada pelo texto — duas assinaturas pagas distintas do mesmo texto colidiam e a segunda apagava a primeira. O gate jogou fora as próprias sondas da r4 (mediriam a cópia do código antigo) e declarou 4 erros de instrumento antes de virarem veredito."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 5,
+          "quando": "2026-08-29",
+          "contra": "985a5b6",
+          "resultado": "🔴 REPROVOU — 14/19 = 73,7%; as 4 lacunas da r4 FECHADAS, 5 novas (Q03/Q05/Q06/Q09/Q13)",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r5.md",
+          "resumo": "As 4 lacunas da r4 fecharam com os números do coder confirmados exatos. Novas: Q03 (chave do assinado de volta ao id e nada acende) · Q13 (o conserto da relação de inventário removeu o guarda do PREDICADO — estreitável de 21 para 11 classes sem piscar, e a relação nova tinha o MESMO vício com a MESMA margem de 2 por outro caminho) · Q05/Q06/Q09. N5 guardado nas DUAS metades (com e sem cast de resgate). P09 julgado ⚪ (o coder estava certo). 6/6 sondas de refatoração sobreviveram."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 6,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — N6, N7 e N8 fechados; 13/13 sondas próprias",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r6.md",
+          "resumo": "Instrumento próprio: render REAL com 1,23 s de parede → SHAs idênticos, com anti-tautologia nos dois eixos; o cenário T1→T2→T1 ponta a ponta dá 2 cobranças (nunca 3), e o dublê impuro de controle na mesma cena dá 3 — a cena ainda enxergaria a regressão. Trilha do órfão com lados DIFERENTES e ids casados pela linha da 4.1; ida-e-volta da chave devolve null para formato alheio; duas assinaturas pagas → duas chaves, a primeira intacta byte a byte. 🟡 novo de fronteira de migração com população ZERO (anotado na D84). O verde não afirma os 🟡 declarados (B465/B466/B468/B469)."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 3,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — nenhum 🔴 no delta de ~3.800 linhas; N1 fechado",
+          "evidencia": "docs/gates/icp-certillion-4-verificar-seguranca-full-r3.md",
+          "resumo": "A pergunta LGPD central (fronteira achatada do content): metadata-only devolve content: null, o select nem pede a coluna, e banco que desobedecesse o select não fura o splitClinical — sonda 4/4 com discriminação. Chaves S3 com transactionId não são capability; CAS do icpSignedAt sem vetor externo; trilha do órfão só com hashes e ids opacos (clinicalFieldsPresent = []). 🔵 novo R1: o furo do scrubText é MAIOR que o declarado — transactionId numérico de 10-11 dígitos sairia [digitos-pessoais]; direção segura (perde o fio, não vaza). B441/B430/B447/B373 não voltaram."
+        },
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 3,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU DELIMITADO — 24 🟢 · 0 🔴 · 3 🟡 · 2 ⏸️ de 29",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-features-r3.md",
+          "resumo": "Nada herdado da r2: 285 casos dos 14 arquivos do sprint, 285 verdes; 7 sabotagens, 17 mortes, todas por asserção nomeada. Resposta explícita ao evaluator sobre o AC-4.2.3 reescrito: os testes PROVAM a redação de hoje — 2 posições provadas pelo transactionId × domínio derivado por import() dinâmico (21 classes + 2 crus), e a redação antiga era INTESTÁVEL sem aprovar o defeito. Delimita: AC-4.1.1 (rollback com zero execuções em qualquer bancada — sem Docker local e o CI novo sem runs) · AC-4.2.9 (janela nunca desliza) · AC-4.3.5 (zero eventos de teclado, e com o 4.3.13 dispensado NINGUÉM mediu teclado no painel) · os 2 ⏸️. Dos 4 🟡 da r2, DOIS fecharam com prova experimental. Achou que o AC-4.2.4 precisava da mesma cirurgia do 4.2.3 — proposta aplicada."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 4,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — herança da r3 provada por identidade git",
+          "evidencia": "docs/gates/icp-certillion-4-conserta-design-ruim-r4.md",
+          "resumo": "git diff 866e54e..a4e8b1e sobre packages/ui, componentes e design system = VAZIO — o DOM que a r3 mediu é o mesmo, herança declarada e condicionada (morre no 1º commit de UI). O que mudou foi medido: N5 sem regressão na tela (tipo de 13 chaves torna .content.content incompilável; ReviewClient 57/57), copy nova só por toast com literal única 4/4. 🟡 novo (lente 1 de 2): a frase do órfão convida a assinar novamente SEM nomear que repete a cobrança (D58) — B476. B460-B464 reconferidos, nenhum piorou."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 4,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — mesma identidade git; jsdom só para montagem, nunca foco",
+          "evidencia": "docs/gates/icp-certillion-4-acessibilidade-r4.md",
+          "resumo": "Mesma prova de identidade da r3 (0-diff nas superfícies de UI). 🟡 novo (lente 2 do MESMO achado, um ID só): o toast do órfão vive ~8 s para 28 palavras e é a única explicação de uma assinatura paga-e-não-aplicada — alcançabilidade por teclado e anúncio por leitor de tela entram como sub-item do AC-4.3.13, que segue dispensado. O verde não afirma a veracidade do resumo no cenário F5/B465 nem nada sobre N6/N7/N8 — território do falhas."
         }
       ]
     },

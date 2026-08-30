@@ -1,14 +1,15 @@
 # Bugs abertos — gerado de `docs/BUGS.md`
 
-401 linhas no total · **58 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 341 fechadas.
+402 linhas no total · **59 abertas (com você)** · **2 bloqueadas (esperando terceiro)** · 341 fechadas.
 
 Snapshot manual — não acompanha o BUGS.md ao vivo. Regenere com `python bugs_abertos.py docs/BUGS.md -o docs/BUGS-ABERTOS.md` depois de qualquer rodada de gate ou triagem.
 
 
-## 🟡 (20)
+## 🟡 (21)
 
 | ID | Data | Tipo | Módulo | SPEC/US | Status |
 |----|------|------|--------|---------|--------|
+| B476 | 2026-08-30 | 📋 | `apps/web/lib/actions/signature.ts:1540-1543` (a frase do órfão) · o toast que a exibe | SPEC-ICP-CERTILLION sprint 4 — UM achado com DUAS lentes, medido pelos gates `conserta-design-ruim` r4 e `acessibilidade` r4 (um ID só, para a triagem não duplicar) | **aberto** — dono: `product-manager` (copy) |
 | B468 | 2026-08-29 | 🐛 | `apps/web/lib/trava-da-assinatura.ts:141` e `:203` — os ÚNICOS dois escritores de `ProntuarioEntry.signingStartedAt` em todo o `apps/web` | SPEC-ICP-CERTILLION sprint 4 — achados **N2-custo** e **N3** do `testar-sistema:falhas` (3ª rodada), **criados pelo conserto da B454** | **aberto** — dono: `product-manager` decide se existe gesto de destrave e o que a tela diz enquanto trava |
 | B467 | 2026-08-29 | 🐛 | `apps/web/lib/actions/signature.ts` (`rateLimit`) · `apps/web/lib/rate-limit.ts:6` (`const hits = new Map(...)`) · `:180` (`TETO_DE_ASSINATURAS`) | SPEC-ICP-CERTILLION sprint 4 (AC-4.2.9) — achado **S3** do `verificar-seguranca:full`, 🟡 nas duas rodadas | **aberto** — dono: `infra-developer` provisiona, `backend-developer` troca. O que o `Map` AINDA segura está declarado: laço acidental e script ingênuo (requisições sequenciais caem na mesma instância quente) |
 | B466 | 2026-08-29 | 🐛 | `apps/web/lib/actions/signature.ts:777` (`comDeadline`) e `:980` (o único uso) · `packages/core/src/adapters/certillion-signature.ts:72` | SPEC-ICP-CERTILLION sprint 4 (4.2) — achados **F6/S4** e **N1** do `testar-sistema:falhas` e do `verificar-seguranca:full`, 🟡 nas três rodadas e **AGRAVADO na 2ª** | **aberto** — ⏸️ **depende do bloqueio A6 de `docs/CHECKLIST-LANCAMENTO.md`** (certificado de teste, pedido EM VOO com o fornecedor). ⚠️ Triar **F6 e N1(falhas) como um item só** — o relatório diz isso explicitamente |
