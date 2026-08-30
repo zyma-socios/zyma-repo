@@ -103,11 +103,9 @@ projeto inteiro contra as 12 normas hoje.
 > `sprints[3].gates_executados` (16 registros, cada um com o commit em `contra`) e
 > nos 16 relatórios de `docs/gates/icp-certillion-4-*`.
 >
-> ⛳ **ESTA SEÇÃO ESTÁ INCOMPLETA DE PROPÓSITO.** Os itens marcados com ⛳ dependem
-> de vereditos que **ainda não existiam** quando ela foi escrita: a 4ª rodada de
-> `testar-sistema:falhas` e a de `testar-sistema:discriminacao` estavam **rodando**,
-> e o `evaluator` não tinha avaliado. Quem fechar o sprint preenche os ⛳ — e
-> **preencher por estimativa é pior que a lacuna** (é a D79 pelo avesso).
+> ✅ **OS ⛳ FORAM PREENCHIDOS em 30/08/2026, com os vereditos na mão** — a
+> rodada FINAL dos seis gates fechou toda 🟢 contra o HEAD congelado, e o que
+> resta em aberto é o veredito do `evaluator` (em curso na mesma madrugada).
 
 - 🔴 **A DATA ANUNCIADA PARA O DONO PERDER ACESSO A ESTA FERRAMENTA (25/08/2026)
   JÁ PASSOU, e ele seguiu operando** — dispensou criteria em 27/08 e em 29/08 e
@@ -115,29 +113,36 @@ projeto inteiro contra as 12 normas hoje.
   supor um.** O que NÃO depende da data e continua valendo: quem continuar terá
   **só estes arquivos** — nem ele ao lado, nem histórico de conversa. Consequência
   prática: **o que não estiver escrito aqui ou numa SPEC não existe.**
-- ⛳ **O SPRINT 4 ESTÁ COM `progress: pending` E O VEREDITO NÃO EXISTE AINDA.**
-  ⛔ Só o `evaluator` mexe no `progress`. São **28 criteria** (6 na 4.1, 9 na 4.2,
-  13 na 4.3); o que se sabe hoje: **AC-4.3.13 DISPENSADO pelo dono em 29/08 SEM
-  execução** (☠️ risco aceito, não teste que passou — o que ficou de fora está em
-  `sprints[3].dispensas_do_dono` e na A6.2 do `CHECKLIST-LANCAMENTO`) ·
-  **AC-4.2.1 travado pela D78** (certificado do fornecedor EM VOO desde 28/08,
-  sem resposta) · **AC-4.1.1 parcial** (o rollback nunca foi medido; o
-  `postgres:17` do CI é o banco descartável que faltava, e fecha na primeira
-  execução real do job).
-- ✅ **AS TRÊS FEATURES ESTÃO IMPLEMENTADAS**, em **26 commits locais** na branch
-  `feat/icp-s4-assinar-de-verdade` (HEAD `ab856aa`), **nada empurrado**, árvore
-  limpa: `SignatureAttempt` com RLS (4.1) · as actions orquestrando os 3 passos
-  com a trava da corrida (4.2) · o lote de assinaturas no painel (4.3). Medido
-  contra o HEAD: `lint` 0 · `check-types` 0 · `test` 0 (web **2163 passando, 1
-  skipped**, 140/140 arquivos) · `build` 0. ⚠️ **Autorização de push é por vez,
-  não permanente** — a de 28/08 valeu para o sprint 3.
-- ⛳ **SEIS GATES, 16 RODADAS REGISTRADAS — E DUAS AINDA RODAVAM.** Os registros
-  com o commit medido estão em `sprints[3].gates_executados`; os relatórios, em
-  `docs/gates/icp-certillion-4-*` (13 arquivos). A 3ª rodada de `discriminacao`
-  aprovou com **95,5% de mortalidade** (67 mutações), contra 51,0% na 2ª. ⛳ **A
-  4ª rodada de `falhas` e de `discriminacao` é quem verifica os últimos três
-  consertos** (B452/N4, B453/M15, B455/N1) — sem elas, esses três estão
-  `corrigido`, **nunca `verificado`**.
+- 🟢 **A RODADA FINAL DOS SEIS GATES FECHOU TODA VERDE em 30/08, contra o HEAD
+  congelado `a4e8b1e`** (a trava do N7-c entrou depois em `a9f0e17`, só teste,
+  e a discriminação remediu contra ele): `verificar-seguranca:full` r3 ·
+  `testar-sistema:falhas` r6 (**cinco reprovações antes, cada uma por achado
+  NOVO**) · `testar-sistema:features` r3 (delimitado: 24 🟢 · 0 🔴 · 3 🟡 · 2 ⏸️)
+  · `conserta-design-ruim` r4 e `acessibilidade` r4 (herança da r3 provada por
+  IDENTIDADE GIT) · `testar-sistema:discriminacao` r6 (**92,3%** de mortalidade,
+  sobrevivente único ⚪ equivalente). ⛔ Só o `evaluator` mexe no `progress` —
+  ele foi chamado com este placar. São **29 criteria** (6 na 4.1, 9 na 4.2, 14
+  na 4.3 — o AC-4.3.3 foi dividido e o AC-4.3.14 nasceu): **AC-4.3.13 DISPENSADO
+  pelo dono em 29/08 SEM execução** (☠️ risco aceito, não teste que passou —
+  `sprints[3].dispensas_do_dono` e A6.2 do `CHECKLIST`) · **AC-4.2.1 travado
+  pela D78** (certificado EM VOO desde 28/08, sem resposta) · **AC-4.1.1
+  parcial** (rollback com zero execuções em qualquer bancada — sem Postgres
+  local e o CI novo sem runs; fecha na primeira execução real do job).
+- ✅ **AS TRÊS FEATURES ESTÃO IMPLEMENTADAS**, em **44 commits locais** na branch
+  `feat/icp-s4-assinar-de-verdade` (HEAD `a9f0e17` + consolidação), **nada
+  empurrado**: `SignatureAttempt` com RLS (4.1) · as actions orquestrando os 3
+  passos com a trava da corrida (4.2) · o lote de assinaturas no painel (4.3).
+  Medido contra o HEAD final: `lint` 0 · `check-types` 0 · `test` 0 (web **2184
+  passando, 1 skipped**, 141 arquivos) · `build` 0. ⚠️ **Autorização de push é
+  por vez, não permanente** — a de 28/08 valeu para o sprint 3.
+- ✅ **SEIS GATES, 26 RODADAS REGISTRADAS, TODAS COM O COMMIT MEDIDO** em
+  `sprints[3].gates_executados`; os relatórios, em `docs/gates/icp-certillion-4-*`
+  (20 arquivos). O arco do `falhas` conta a história do sprint: **5 reprovações,
+  nenhuma pelo mesmo motivo** (F1–F4 → N2 → N4 → N5+resíduo → N6/N7/N8), aprovado
+  na 6ª com os três últimos consertos verificados por instrumento próprio.
+  ⚠️ **B452/N4, B453/M15 e B455/N1 foram VERIFICADOS pelas rodadas finais** —
+  mover essas linhas de `corrigido` para `verificado` no `BUGS.md` é trabalho
+  do fechamento seguinte, com o ponteiro para os relatórios r6/r3.
 - 🔴 **DUAS MIGRATIONS NESTE SPRINT, as duas SÓ EM DEV**:
   `20260828120000_signature_attempt_e_trava_da_corrida` e
   `20260829130000_signature_attempt_trava_do_ato_cobrado` (aditiva, `ADD COLUMN

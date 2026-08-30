@@ -2390,6 +2390,15 @@
           "resultado": "🟢 APROVOU — mesma identidade git; jsdom só para montagem, nunca foco",
           "evidencia": "docs/gates/icp-certillion-4-acessibilidade-r4.md",
           "resumo": "Mesma prova de identidade da r3 (0-diff nas superfícies de UI). 🟡 novo (lente 2 do MESMO achado, um ID só): o toast do órfão vive ~8 s para 28 palavras e é a única explicação de uma assinatura paga-e-não-aplicada — alcançabilidade por teclado e anúncio por leitor de tela entram como sub-item do AC-4.3.13, que segue dispensado. O verde não afirma a veracidade do resumo no cenário F5/B465 nem nada sobre N6/N7/N8 — território do falhas."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 6,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e + a9f0e17 (adendo)",
+          "resultado": "🟢 APROVOU — 12/13 = 92,3% como o CI roda; sobrevivente único ⚪ equivalente",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r6.md",
+          "resumo": "Reprovou primeiro contra a4e8b1e por UMA lacuna: o sobrevivente N7-c, aceito como \"declarado\" por duas campanhas, teve a razão estrutural PROVADA FALSA por execução — a cobrança não anda junto do render, e execução que morre entre os dois deixa a linha dos bytes atestados aberta e NÃO PAGA; a busca larga nomearia a transação de OUTRO episódio. A sonda [S6] virou trava permanente (a9f0e17, só teste, zero produção) e a M9 morreu nos DOIS instrumentos — no meu: arquivo 58/58 pristino, 1 vermelho de asserção sob a mutação, suíte inteira de 2138 casos MORTA NO CI com exatamente 1 vermelho. 19 asserções, 0 explosões, âncoras 4/4, sondas de refatoração 6/6 sobrevivem. Achado de produto §3.1 registrado como B477 (a trilha narra textoAtestado de texto que ninguém pagou — decisão de produto sobre o que a trilha promete)."
         }
       ]
     },
