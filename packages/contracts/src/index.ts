@@ -44,6 +44,12 @@ export * from "./signature";
  */
 export * from "./signature-quota";
 /*
+ * A tabela de preço da Certillion (feature 5.2) — vizinha da franquia acima:
+ * uma decide SE a assinatura sai, a outra estima QUANTO ela custa. A constante
+ * é única de propósito (caso alternativo da 5.2): proposta nova muda um arquivo.
+ */
+export * from "./certillion-preco";
+/*
  * A copy do clique que não recebe resposta (B446) — vem DEPOIS de `signature`
  * porque deriva duas frases de lá para dentro das uniões de tipo.
  */
