@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SignaturePort } from "@repo/core";
-import { varrerClassesDeErro } from "@/test/helpers/classes-de-erro";
+import {
+  MODULOS_COM_ERRO_DE_ASSINATURA,
+  varrerClassesDeErro,
+} from "@/test/helpers/classes-de-erro";
 
 /**
  * A ORQUESTRAÇÃO DA ASSINATURA, LIDA NA ACTION — feature 4.2 da
@@ -52,6 +55,18 @@ const DOC = "doc_1";
 
 /** O PDF que a bancada devolve do storage. É dele que sai o `sourceSha256`. */
 const BYTES_DO_PDF = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 1, 2, 3]);
+
+/**
+ * Os bytes que o PDF do prontuário tem PARA UM TEXTO — a única propriedade do
+ * renderizador de que esta bancada depende.
+ *
+ * ⚠️ Não imita o layout de nada: só preserva o que importa aqui, que é
+ * *textos diferentes produzem PDFs diferentes*. Quem prova que o renderizador
+ * de verdade tem essa propriedade (e que o texto clínico realmente entra no
+ * PDF) é `pdf-assinado-carrega-o-prontuario.test.ts`, pela action.
+ */
+const bytesDoPdfDoTexto = (contentHash: string | null): Uint8Array =>
+  new Uint8Array([...BYTES_DO_PDF, ...Buffer.from(String(contentHash)).subarray(0, 12)]);
 
 /**
  * ☠️ HONRA O `select` — e é isto que faz a projeção clínica PESAR.
@@ -130,12 +145,25 @@ interface Mundo {
    */
   aoAssinar?: (n: number) => void | Promise<void>;
   aoBaixar?: (n: number) => void | Promise<void>;
+  /**
+   * 🔴 A NOSSA GRAVAÇÃO — o único ponto de falha DEPOIS de `assinarComRetomada`.
+   *
+   * ☠️ Ele não existia, e a ausência era um buraco de trava medido (achado
+   * `P14` do gate `testar-sistema:discriminacao`, 4ª rodada): o comentário da
+   * action chama de *"o contrato"* a ordem entre gravar e soltar a trava, e
+   * **nenhum caso fazia a gravação falhar**. `aoAssinar`/`aoBaixar` injetam erro
+   * DENTRO de `assinarComRetomada`; este injeta DEPOIS, que é a janela em que
+   * existe assinatura paga sem registro na entry.
+   */
+  aoGravar?: (chave: string) => void | Promise<void>;
 }
 
 interface OpcoesDoPort {
   /** O que `requestSignature` faz. Sem isso, sucesso. */
   aoAssinar?: (n: number) => void | Promise<void>;
   aoBaixar?: (n: number) => void | Promise<void>;
+  /** O que `putObject` faz — a NOSSA gravação, depois da cobrança. */
+  aoGravar?: (chave: string) => void | Promise<void>;
   /**
    * Encurta o `SIGNATURE_TIMEOUT_MS` — o deadline do NOSSO lado.
    *
@@ -199,7 +227,13 @@ async function bancada(opts: OpcoesDoPort = {}) {
          mão, não instante absoluto confrontado com `new Date()`. */
       signedAt: new Date(Date.now() - 60_000),
       contentHash: "hash-do-json-do-prontuario",
-      pdfKey: "documents/org_1/prontuario/entry_1.pdf",
+      /* ⚠️ `null`, e não uma chave escrita à mão: desde o conserto do
+         N4-residual a chave do PDF carrega o `contentHash` do texto, e uma
+         chave literal aqui seria a fixture repetindo o formato da produção — a
+         primeira a envelhecer quando ele mudar. `null` é o estado real de uma
+         entry que nunca foi assinada, e é a própria action que estampa a chave
+         certa no primeiro render. */
+      pdfKey: null,
       signedPdfKey: null,
       signatureId: null,
       icpSignedAt: null,
@@ -214,6 +248,7 @@ async function bancada(opts: OpcoesDoPort = {}) {
     documentKind: opts.documentKind ?? "RECEITA",
     aoAssinar: opts.aoAssinar,
     aoBaixar: opts.aoBaixar,
+    aoGravar: opts.aoGravar,
   };
 
   /* ── O port dublê ────────────────────────────────────────────────── */
@@ -273,6 +308,13 @@ async function bancada(opts: OpcoesDoPort = {}) {
        * Um dublê que reproduz o defeito não pode discordar dele — o irmão
        * abaixo, o de `signatureAttempt`, já a honrava, e a assimetria era o
        * sintoma.
+       *
+       * ☠️ E ELE PRECISA HONRAR O `contentHash` PELO MESMO MOTIVO (conserto do
+       * N4-residual). A gravação do `icpSignedAt` passou a ser condicional ao
+       * texto que a assinatura atesta; um dublê que ignorasse essa cláusula
+       * gravaria sempre, e o caso *"a assinatura paga não pousa sobre um texto
+       * que mudou"* passaria por CONSTRUÇÃO — a asserção estaria sobre o dublê,
+       * não sobre o produto.
        */
       updateMany: async ({
         where,
@@ -280,10 +322,11 @@ async function bancada(opts: OpcoesDoPort = {}) {
       }: {
         where: {
           id: string;
+          contentHash?: string;
           signingStartedAt?: Date;
           OR?: { signingStartedAt: null | { lte: Date } }[];
         };
-        data: { signingStartedAt: Date | null };
+        data: Record<string, unknown>;
       }) => {
         if (where.id !== mundo.entry.id) return { count: 0 };
         const atual = mundo.entry.signingStartedAt;
@@ -300,7 +343,14 @@ async function bancada(opts: OpcoesDoPort = {}) {
             return { count: 0 };
           }
         }
-        mundo.entry.signingStartedAt = data.signingStartedAt;
+        /* A assinatura só pousa sobre o texto que ela atesta (N4-residual). */
+        if (where.contentHash !== undefined && where.contentHash !== mundo.entry.contentHash) {
+          return { count: 0 };
+        }
+        /* Aplica TODO o `data`, e não só o carimbo: o pouso do `icpSignedAt`
+           entra por aqui desde o N4-residual, e um dublê que gravasse só um
+           campo faria a entry nunca constar assinada. */
+        Object.assign(mundo.entry, data);
         return { count: 1 };
       },
     },
@@ -505,7 +555,9 @@ async function bancada(opts: OpcoesDoPort = {}) {
   vi.doMock("@/lib/scribe-services", () => ({
     buildStorage: () => ({
       getDownloadUrl: async () => ({ url: "https://storage.exemplo/x.pdf" }),
-      putObject: async () => {},
+      putObject: async ({ key }: { key: string }) => {
+        await mundo.aoGravar?.(key);
+      },
     }),
   }));
 
@@ -535,7 +587,25 @@ async function bancada(opts: OpcoesDoPort = {}) {
   }
 
   vi.doMock("@/lib/pdf", () => ({
-    renderProntuarioPdf: async () => BYTES_DO_PDF,
+    /*
+     * ☠️ O DUBLÊ DO RENDERIZADOR REAGE AO TEXTO — antes ele devolvia uma
+     * CONSTANTE, e uma constante apaga a propriedade inteira desta bancada.
+     *
+     * O renderizador de verdade desenha o `contentHash` no rodapé de toda
+     * página, então dois textos diferentes produzem PDFs diferentes e, por
+     * consequência, `sourceSha256` diferentes — que é o que faz a assinatura de
+     * uma versão do prontuário NÃO ser reaproveitável para outra. Um dublê
+     * constante afirma o oposto: que todo texto tem o mesmo PDF. Com ele, o
+     * caso do N4-residual passaria por construção, medindo a bancada.
+     *
+     * ⚠️ Ele também atualiza `mundo.bytesDoPdf`, que é o que a URL presigned
+     * serve — é o elo render → storage → provedor, e sem ele o dublê da leitura
+     * continuaria servindo os bytes antigos depois de uma regeração.
+     */
+    renderProntuarioPdf: async ({ contentHash }: { contentHash: string | null }) => {
+      mundo.bytesDoPdf = bytesDoPdfDoTexto(contentHash);
+      return mundo.bytesDoPdf;
+    },
   }));
 
   /* A action baixa os bytes do PDF pela URL presigned antes de assinar. */
@@ -551,7 +621,23 @@ async function bancada(opts: OpcoesDoPort = {}) {
      são as MESMAS que a action compara por `instanceof`. */
   const nucleo = await import("@repo/core");
 
-  return { mundo, acoes, prontuario, nucleo, shaDoPdf: sha256Hex(BYTES_DO_PDF) };
+  return {
+    mundo,
+    acoes,
+    prontuario,
+    nucleo,
+    /* A função pura de hash, do grafo desta bancada — quem compara "os bytes
+       que foram assinados" com "os bytes que o texto de agora produziria"
+       precisa dela sem passar pelo `shaDoPdf`, que é o que a bancada SERVIU. */
+    sha256Hex,
+    /* GETTER, e não valor congelado no início: desde que o dublê do
+       renderizador reage ao texto, "os bytes que foram ao provedor" mudam
+       durante o caso. Um valor fixo aqui compararia o hash da trilha com bytes
+       que ninguém enviou. */
+    get shaDoPdf() {
+      return sha256Hex(mundo.bytesDoPdf);
+    },
+  };
 }
 
 /** Espera até a condição valer, sem `setTimeout` fixo (que mede o relógio). */
@@ -745,7 +831,21 @@ describe("quem decide o destrave da entry é a COBRANÇA, não a classe do erro 
      * os dois casos abaixo passariam por VÁCUO — um `for` sobre nada é verde.
      */
     const dominio = await dominioDeErros();
-    expect(dominio.length, "a varredura não achou classe nenhuma").toBeGreaterThanOrEqual(20);
+    /*
+     * ⚠️ RELAÇÃO, e não limiar (mesma correção do irmão em
+     * `assinatura-tetos-das-travas.test.ts`): `>= 20` tinha contador
+     * regressivo, porque o `@repo/core` sozinho já devolve 18 e duas classes
+     * novas lá fariam uma derivação de UM módulo passar. A exigência que não
+     * envelhece é que o domínio varrido seja maior que o de qualquer módulo
+     * isolado — falsa exatamente quando a derivação encolhe.
+     */
+    for (const modulo of MODULOS_COM_ERRO_DE_ASSINATURA) {
+      const soDesteModulo = await varrerClassesDeErro([modulo]);
+      expect(dominio.length, `o domínio não é maior que o de ${modulo} sozinho`).toBeGreaterThan(
+        soDesteModulo.length,
+      );
+    }
+    expect(MODULOS_COM_ERRO_DE_ASSINATURA.length).toBeGreaterThan(1);
   });
 
   for (const posicao of POSICOES) {
@@ -862,6 +962,344 @@ describe("quem decide o destrave da entry é a COBRANÇA, não a classe do erro 
      * ATESTA`, com o prontuário constando assinado.
      */
     expect(b.mundo.entry.content).toEqual(conteudoAssinado);
+  });
+
+  it("🔴 passados os 10 minutos, a assinatura paga NÃO pousa sobre o texto corrigido (N4-residual) @spec:AC-4.2.3", async () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ☠️ A MESMA PROPRIEDADE DO CASO ACIMA, NA DIMENSÃO QUE FALTAVA: O TEMPO.
+     *
+     * O caso de cima roda com o relógio parado em t≈0, onde o carimbo da entry
+     * ainda está de pé. O gate `testar-sistema:falhas` (4ª rodada) mediu a faixa
+     * que sobrava: **de 601 s a 1799 s** — depois de o carimbo expirar e antes
+     * de a janela de edição dos 30 min fechar — a sequência inteira completava,
+     * *com uma cobrança só*, e a assinatura paga pousava atestando o texto
+     * anterior. Eram dois relógios respondendo à mesma pergunta: o carimbo tinha
+     * teto, a assinatura paga não tinha nenhum.
+     *
+     * ⚠️ ESTE CASO NÃO FALA DE RELÓGIO NENHUM, e é de propósito: o conserto não
+     * é um teto novo (seria o terceiro da família N2 → N4 → este). A propriedade
+     * é de identidade — *a assinatura só pousa sobre o texto que ela atesta* —, e
+     * ela continua verdadeira em qualquer idade do carimbo. Envelhecer 24 h
+     * literais aqui serve só para ABRIR a janela que o defeito precisava.
+     */
+    let falhas = 0;
+    const b = await bancada({
+      aoBaixar: () => {
+        if (falhas++ === 0) throw new Error("o S3 recusou a gravação");
+      },
+    });
+    const textoOriginal = { ...b.mundo.entry.content };
+
+    /* 1. O download falha DEPOIS da cobrança. */
+    const primeira = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(primeira.ok).toBe(false);
+    expect(b.mundo.cobrancas(), "âncora do custo: o passo caro ACONTECEU").toBe(1);
+
+    /*
+     * 2. O carimbo VENCE — o processo morreu e ninguém vai limpá-lo. Idade
+     *    LITERAL e relativa a `Date.now()`: derivá-la do teto sob teste faria a
+     *    fixture acompanhar qualquer mutação dele e nunca discordar (M07/B442).
+     */
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 24 * 60 * 60_000);
+
+    /* 3. ÂNCORA: agora a edição É aceita — sem ela, este caso passaria pelo
+          motivo errado (uma edição recusada nunca produziria a divergência). */
+    const correcao = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "texto CORRIGIDO pelo médico" },
+    });
+    expect(correcao.ok, correcao.ok ? "" : correcao.error).toBe(true);
+    expect(b.mundo.entry.content).not.toEqual(textoOriginal);
+
+    /* 4. E ele manda assinar de novo. */
+    const segunda = await b.acoes.signProntuario({ entryId: ENTRY });
+
+    /*
+     * 🔴 O DESFECHO, e ele é sobre o par (registro, assinatura) — nunca sobre a
+     * forma do conserto. Duas saídas são aceitáveis e as duas satisfazem a
+     * propriedade: ou a assinatura não pousa, ou ela pousa atestando o texto de
+     * agora. O que NÃO pode existir é a terceira: prontuário constando assinado
+     * enquanto o que foi assinado é outro texto.
+     */
+    if (b.mundo.entry.icpSignedAt !== null) {
+      const linhas = [...b.mundo.tentativas.values()] as { sourceSha256: string }[];
+      /* ⚠️ Derivado do TEXTO que está na entry agora — nunca de `b.shaDoPdf`,
+         que é o hash do que a bancada SERVIU. Se a action tivesse reaproveitado
+         o PDF velho, os dois seriam iguais e a asserção estaria sobre o objeto
+         errado, concordando com o defeito. */
+      const shaDoTextoDeAgora = b.sha256Hex(
+        bytesDoPdfDoTexto(b.mundo.entry.contentHash as string),
+      );
+      expect(
+        linhas.some((l) => l.sourceSha256 === shaDoTextoDeAgora),
+        "a entry consta assinada, e nenhuma assinatura atesta o texto que está nela",
+      ).toBe(true);
+    } else {
+      /* Não pousou: então o médico precisa saber, e a recusa é explícita. */
+      expect(segunda.ok).toBe(false);
+    }
+
+    /* E a correção do médico continua no registro, em qualquer dos desfechos —
+       assinatura recusada não pode desfazer o que ele escreveu. */
+    expect(b.mundo.entry.content).toEqual({ queixaPrincipal: "texto CORRIGIDO pelo médico" });
+  });
+
+  it("🔴 o texto mudar ENTRE a geração do PDF e o pouso impede o pouso (N4-residual) @spec:AC-4.2.3", async () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ☠️ A JANELA ATÔMICA — e é ela, e só ela, que a gravação condicional fecha.
+     *
+     * O caso anterior mede a sequência do médico (falha → carimbo vence →
+     * corrige → reassina), e ali quem protege é a chave do PDF ser endereçada
+     * pelo texto: a reassinatura gera um PDF NOVO. Sobra a janela de DENTRO de
+     * uma execução: o PDF já foi gerado e enviado, a assinatura está em voo, e o
+     * texto muda antes de o `icpSignedAt` ser gravado.
+     *
+     * Ela é alcançável de verdade: o carimbo da entry tem teto (10 min) e a
+     * assinatura em voo não tem nenhum — passado o teto, `editEntryWithinWindow`
+     * volta a aceitar enquanto o PDF já está com o provedor. Eram dois relógios
+     * respondendo à mesma pergunta, e a resposta certa não usa relógio: no
+     * instante de gravar, o texto que a assinatura atesta ainda tem de ser o
+     * texto do registro.
+     *
+     * ⚠️ Sem este caso, remover a condição da gravação passa VERDE — medido:
+     * `where: { id }` no lugar de `where: { id, contentHash }` deixava os 40
+     * casos deste arquivo verdes.
+     */
+    const holder: { b?: Awaited<ReturnType<typeof bancada>> } = {};
+    const b = await bancada({
+      /* `aoBaixar` roda DEPOIS de a cobrança voltar e ANTES de a action gravar
+         na entry — é exatamente a janela, e não uma aproximação dela. */
+      aoBaixar: async () => {
+        const bb = holder.b!;
+        /* O carimbo vence enquanto a assinatura está em voo (idade literal,
+           relativa a `Date.now()`). É o que reabre a edição. */
+        bb.mundo.entry.signingStartedAt = new Date(Date.now() - 24 * 60 * 60_000);
+        const correcao = await bb.prontuario.editEntryWithinWindow({
+          entryId: ENTRY,
+          structured: { queixaPrincipal: "texto CORRIGIDO com a assinatura em voo" },
+        });
+        /* ÂNCORA dentro do gancho: se a edição fosse recusada aqui, o caso
+           passaria pelo motivo errado — a janela nem teria sido aberta. */
+        expect(correcao.ok, correcao.ok ? "" : correcao.error).toBe(true);
+      },
+    });
+    holder.b = b;
+
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+
+    /* Âncora do custo: a cobrança ACONTECEU — é uma assinatura paga que está
+       sendo recusada, e é isso que dá peso à recusa. */
+    expect(b.mundo.cobrancas(), "âncora do custo").toBe(1);
+
+    /* 🔴 A propriedade: o prontuário NÃO consta assinado. */
+    expect(b.mundo.entry.icpSignedAt, "pousou sobre um texto que mudou").toBeNull();
+    expect(b.mundo.entry.signedPdfKey).toBeNull();
+    /* E o médico é avisado — recusa silenciosa aqui é pior que erro. */
+    expect(r.ok).toBe(false);
+
+    /* A correção dele continua no registro: a assinatura recusada não desfaz o
+       que ele escreveu. */
+    expect(b.mundo.entry.content).toEqual({
+      queixaPrincipal: "texto CORRIGIDO com a assinatura em voo",
+    });
+
+    /*
+     * 🔴 E A ASSINATURA PAGA APARECE NA TRILHA. Ela existe, foi cobrada da
+     * franquia do médico e não vale para o registro — silenciá-la seria fingir
+     * que não aconteceu, que é a metade que a D75 já custou uma vez.
+     */
+    const orfa = b.mundo.audits.find((a) => a.action === "prontuario.signature_orphaned");
+    expect(orfa, "a assinatura paga que não pousou não foi registrada").toBeDefined();
+    /* Os dois lados da divergência, que é o que permite reconstruir o episódio
+       sem adivinhar qual texto foi assinado. */
+    expect(orfa?.metadata.textoAtestado).toBe("hash-do-json-do-prontuario");
+    expect(orfa?.metadata.textoAgora).not.toBe(orfa?.metadata.textoAtestado);
+  });
+
+  it("🔴 a retomada PURA que falha de novo NÃO destrava a entry (P10) @spec:AC-4.2.3", async () => {
+    /*
+     * ☠️ O TERCEIRO INSTANTE DECLARADO PELO CÓDIGO, e o único que nenhuma trava
+     * olhava — achado `P10` do gate `testar-sistema:discriminacao` (4ª rodada).
+     *
+     * O docblock de `aoCobrar` enumera DOIS pontos em que o fato "existe
+     * assinatura paga sem registro na entry" sobe: o passo que cobra voltou
+     * AGORA, e **a linha já tinha `transactionId` (a retomada pura nasce
+     * cobrada)**. O segundo era mudo para a suíte inteira: deixá-lo sem avisar
+     * mantinha os 2116 casos do `apps/web` idênticos.
+     *
+     * ⚠️ E o passo 2 é o que torna o caso real. Na retomada que entra pelo ramo
+     * `!trava.tomada` o destrave já é no-op — o `finally` é condicional ao
+     * carimbo desta execução (conserto do F3). É DEPOIS de o carimbo vencer,
+     * quando a execução nova estampa carimbo PRÓPRIO, que a janela abre.
+     */
+    const b = await bancada({
+      aoBaixar: () => {
+        throw new Error("o S3 recusou a gravação");
+      },
+    });
+
+    /* 1. A cobra e o download falha. */
+    await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(b.mundo.cobrancas(), "âncora do custo").toBe(1);
+    expect(b.mundo.entry.signingStartedAt, "a entry ficou travada").not.toBeNull();
+
+    /* 2. O carimbo vence (idade literal, mesma razão do caso acima). */
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 24 * 60 * 60_000);
+
+    /* 3. B toma trava PRÓPRIA, é retomada pura, e o download falha de novo. */
+    const segunda = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(segunda.ok).toBe(false);
+    /* ☠️ A âncora que faz deste caso o da RETOMADA PURA e não outro: B não
+       cobrou. Sem ela, uma bancada em que B abrisse linha nova mediria o
+       caminho já coberto pelo sweep das 23 classes. */
+    expect(b.mundo.cobrancas(), "retomada pura NÃO cobra").toBe(1);
+
+    /* 🔴 A propriedade: a assinatura paga da linha ainda pode pousar, logo a
+       entry NÃO foi liberada. */
+    expect(b.mundo.entry.signingStartedAt, "a entry foi destravada com assinatura paga de pé")
+      .not.toBeNull();
+  });
+
+  it("🔴 …e a edição continua recusada depois dessa retomada pura (P10) @spec:AC-4.2.3", async () => {
+    /* A metade que o médico sente. Ler a coluna não basta: se a projeção
+       deixasse de trazer o campo, a coluna continuaria certa e a trava estaria
+       cega — é a mesma razão do par de casos do sweep. */
+    const b = await bancada({
+      aoBaixar: () => {
+        throw new Error("o S3 recusou a gravação");
+      },
+    });
+    await b.acoes.signProntuario({ entryId: ENTRY });
+    b.mundo.entry.signingStartedAt = new Date(Date.now() - 24 * 60 * 60_000);
+    await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(b.mundo.cobrancas(), "retomada pura NÃO cobra").toBe(1);
+
+    const r = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "corrigido depois da retomada" },
+    });
+    expect(r.ok, r.ok ? "" : r.error).toBe(false);
+    /* E a recusa é REAL, não cosmética. */
+    expect(b.mundo.entry.content).toEqual({ queixaPrincipal: "dor" });
+  });
+
+  it("🔴 a NOSSA gravação falhar depois da cobrança NÃO destrava a entry (P14) @spec:AC-4.2.3", async () => {
+    /*
+     * ☠️ A JANELA QUE O PRÓPRIO COMENTÁRIO DA ACTION CHAMA DE *"O CONTRATO"* —
+     * e que nenhum caso exercia (achado `P14`).
+     *
+     * `aoAssinar`/`aoBaixar` injetam erro DENTRO de `assinarComRetomada`; entre
+     * o retorno dele e a gravação na entry existe um trecho em que a assinatura
+     * está PAGA e não está registrada em lugar nenhum — o `putObject` do PDF
+     * assinado, o `update` e o `auditLog`. Soltar a trava aí é o N4 de novo, por
+     * uma porta que o sweep das classes de erro não alcança: aqui não há
+     * fornecedor nenhum falhando.
+     */
+    const b = await bancada({
+      aoGravar: (chave) => {
+        /* Só a gravação do ASSINADO: a do PDF de origem acontece ANTES da
+           cobrança e falhar ali mediria a outra metade da propriedade. */
+        if (chave.startsWith("signed/")) throw new Error("o S3 recusou a gravação");
+      },
+    });
+
+    const r = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r.ok).toBe(false);
+    /* Âncora da POSIÇÃO: a cobrança aconteceu e o download voltou — a falha é
+       depois dos dois, que é o que distingue este caso do sweep. */
+    expect(b.mundo.cobrancas(), "âncora do custo").toBe(1);
+    expect(
+      b.mundo.chamadas.filter((c) => c.passo === "baixar").length,
+      "âncora da posição: o download VOLTOU",
+    ).toBe(1);
+
+    expect(b.mundo.entry.icpSignedAt, "nada foi gravado na entry").toBeNull();
+    expect(b.mundo.entry.signingStartedAt, "a entry foi destravada com assinatura paga de pé")
+      .not.toBeNull();
+
+    const edicao = await b.prontuario.editEntryWithinWindow({
+      entryId: ENTRY,
+      structured: { queixaPrincipal: "corrigido depois da falha de gravação" },
+    });
+    expect(edicao.ok).toBe(false);
+  });
+
+  it("🔴 o caminho FELIZ solta a trava — entry presa é o defeito oposto (P13) @spec:AC-4.2.3", async () => {
+    /*
+     * ☠️ NENHUM CASO OLHAVA A TRAVA DEPOIS DE UMA ASSINATURA BEM-SUCEDIDA
+     * (achado `P13`). O caso que parecia cobrir — *"terminada a assinatura, a
+     * edição volta a ser possível"* — faz a assinatura FALHAR de propósito, para
+     * o prontuário não cair na trava dos 30 min do `icpSignedAt`. Ele nunca
+     * observa o caminho feliz.
+     *
+     * A consequência de não olhar: um carimbo pendurado numa entry já assinada
+     * é o que a PRÓXIMA execução lê em `!trava.tomada` — e a trava dos 30 min
+     * esconde o sintoma, porque quem recusa a edição a partir dali é o ICP.
+     */
+    let liberar = () => {};
+    const preso = new Promise<void>((r) => {
+      liberar = r;
+    });
+    const b = await bancada({ aoAssinar: () => preso });
+
+    const emVoo = b.acoes.signProntuario({ entryId: ENTRY });
+    await ate(() => b.mundo.cobrancas() > 0, "a assinatura chegar ao passo que cobra");
+    /* ÂNCORA: o carimbo EXISTIU. Sem ela, uma bancada em que a trava nunca fosse
+       tomada leria `null` no fim e afirmaria "soltou" sobre um fluxo que nunca
+       travou. */
+    expect(b.mundo.entry.signingStartedAt, "a trava chegou a ser tomada").not.toBeNull();
+
+    liberar();
+    const r = await emVoo;
+
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(b.mundo.entry.icpSignedAt, "a assinatura pousou").not.toBeNull();
+    /* 🔴 A propriedade: terminou bem, soltou. */
+    expect(b.mundo.entry.signingStartedAt, "carimbo pendurado depois do sucesso").toBeNull();
+  });
+
+  it("🔴 a recusa da segunda aba vem da trava da ENTRY, e ela nomeia o prontuário (P15) @spec:AC-4.2.2", async () => {
+    /*
+     * ☠️ QUAL TRAVA RECUSA IMPORTA, e é o que o achado `P15` mostrou: removendo
+     * `transactionId: { not: null }` de `temAssinaturaPagaPendente`, a pergunta
+     * passa a responder *"sim"* para QUALQUER tentativa aberta — inclusive uma
+     * que nunca pagou — e a recusa da entry deixa de acontecer. O dinheiro
+     * continua protegido pela trava do ato cobrado (defesa em profundidade), mas
+     * a suíte inteira fica idêntica.
+     *
+     * ⚠️ A ASSERÇÃO É SOBRE O SUJEITO DA FRASE, e não sobre a frase: existem
+     * duas quase idênticas, a da entry (*"Este PRONTUÁRIO já está sendo
+     * assinado…"*) e a do ato cobrado (*"Este ITEM já está sendo assinado…"*).
+     * O trecho COMUM passa sob a mutação — foi o erro de instrumento que o gate
+     * declarou. O que discrimina é quem é recusado, e é isso que o médico lê.
+     * Copy pode mudar; o sujeito é a propriedade.
+     */
+    let liberar = () => {};
+    const preso = new Promise<void>((r) => {
+      liberar = r;
+    });
+    const b = await bancada({ aoAssinar: () => preso });
+
+    const primeira = b.acoes.signProntuario({ entryId: ENTRY });
+    await ate(() => b.mundo.cobrancas() > 0, "a primeira chegar ao passo que cobra");
+
+    /* ÂNCORA da posição: a cobrança ainda NÃO voltou — `transactionId` é nulo na
+       linha, então quem tem de recusar é a trava da entry. Sem ela, o caso
+       poderia estar medindo uma retomada. */
+    const linha = [...b.mundo.tentativas.values()][0] as { transactionId: string | null };
+    expect(linha.transactionId, "a cobrança ainda não voltou").toBeNull();
+
+    const segunda = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(segunda.ok).toBe(false);
+    if (!segunda.ok) {
+      expect(segunda.error.toLowerCase()).toContain("prontuário");
+      expect(segunda.code).toBe("item_recusado");
+    }
+
+    liberar();
+    await primeira;
   });
 });
 

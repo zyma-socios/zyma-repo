@@ -159,7 +159,12 @@ describe("assinar um documento", () => {
     vi.stubEnv("SIGNATURE_ADAPTER", "mock");
     const escritas: string[] = [];
     const gravado: Record<string, unknown>[] = [];
-    const CHAVE_PRONTUARIO = "documents/org_1/prontuario/entry_1.pdf";
+    /* ⚠️ A chave carrega o `contentHash` da entry desde o conserto do
+       N4-residual: é assim que "o PDF guardado ainda serve para este texto?"
+       deixou de ser suposição. Com uma chave de outra versão do texto, o ramo
+       sob teste aqui — o de REAPROVEITAR o PDF — não seria o exercitado; esse
+       outro caminho tem caso próprio no fim deste arquivo. */
+    const CHAVE_PRONTUARIO = "documents/org_1/prontuario/entry_1-abc.pdf";
 
     vi.doMock("@repo/db", () => ({
       withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
@@ -179,12 +184,24 @@ describe("assinar um documento", () => {
               gravado.push(data);
               return data;
             },
-            /* A trava da corrida da 4.2 toma e libera `signingStartedAt` por
-               `updateMany` condicional. ⚠️ Ela NÃO entra em `gravado`: este
-               caso afirma sobre o que a ASSINATURA escreve na entry, e somar a
-               trava ali faria `gravado[0]` deixar de ser o update da
-               assinatura. `count: 1` = a trava foi tomada. */
-            updateMany: async () => ({ count: 1 }),
+            /*
+             * A trava da corrida da 4.2 toma e libera `signingStartedAt` por
+             * `updateMany` condicional. ⚠️ Ela NÃO entra em `gravado`: este
+             * caso afirma sobre o que a ASSINATURA escreve na entry, e somar a
+             * trava ali faria `gravado[0]` deixar de ser o update da
+             * assinatura. `count: 1` = a trava foi tomada.
+             *
+             * ☠️ MAS O POUSO TAMBÉM É `updateMany` desde o conserto do
+             * N4-residual (a gravação do `icpSignedAt` passou a ser condicional
+             * ao texto). Sem distinguir os dois, `gravado` ficaria VAZIO e a
+             * exigência *"o update não toca em `pdfKey`"* passaria por vácuo —
+             * um `for` sobre nada é verde. O que separa um do outro é o que se
+             * escreve: só o pouso grava `signedPdfKey`.
+             */
+            updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+              if ("signedPdfKey" in data) gravado.push(data);
+              return { count: 1 };
+            },
           },
           appointment: { findUnique: async () => ({ patientId: "pac_1" }) },
           prontuarioTemplate: { findUnique: async () => null },
@@ -258,6 +275,9 @@ describe("assinar um documento", () => {
     expect(res.ok, res.ok ? "" : res.error).toBe(true);
     expect(escritas).not.toContain(CHAVE_PRONTUARIO);
     expect(escritas.every((k) => k.startsWith("signed/"))).toBe(true);
+    /* ☠️ Âncora anti-vácuo: sem ela, um pouso que deixasse de ser observado
+       pelo dublê faria o `for` abaixo passar sobre lista vazia. */
+    expect(gravado.length, "o pouso da assinatura não foi observado").toBeGreaterThan(0);
     for (const d of gravado) expect(d).not.toHaveProperty("pdfKey");
   });
 

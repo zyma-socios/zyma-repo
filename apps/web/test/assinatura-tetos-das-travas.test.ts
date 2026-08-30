@@ -148,6 +148,12 @@ describe("o DOMÍNIO das classes de erro que a trava da entry atravessa (N4b)", 
      * sweep da action ficaria VERDE POR VÁCUO — aprovando um domínio que
      * ninguém olhou. Por módulo e não no total: 20 classes do `@repo/core` e
      * zero do nosso lado somariam 20 e passariam por um total.
+     *
+     * ⚠️ ELA SOZINHA NÃO GUARDA A LISTA, e é preciso dizê-lo: este `for` itera
+     * a PRÓPRIA constante que deveria proteger, então encolher a lista encolhe
+     * o laço e a exigência vira verdade trivial. Quem pega o encolhimento é o
+     * caso abaixo, pela relação. Os dois juntos cobrem as duas metades: aqui,
+     * *o filtro ainda casa*; lá, *a lista ainda tem os módulos todos*.
      */
     for (const modulo of MODULOS_COM_ERRO_DE_ASSINATURA) {
       const achadas = await varrerClassesDeErro([modulo]);
@@ -155,17 +161,43 @@ describe("o DOMÍNIO das classes de erro que a trava da entry atravessa (N4b)", 
     }
   });
 
-  it("🔴 o domínio é o dos DOIS módulos, não o de um — era esse o N4b @spec:AC-4.2.3", async () => {
-    const soDoNossoLado = await varrerClassesDeErro(["@/lib/signature-attempt"]);
+  it("🔴 o domínio é MAIOR que o de qualquer módulo sozinho — era esse o N4b @spec:AC-4.2.3", async () => {
     const dominioInteiro = await varrerClassesDeErro();
+
     /*
-     * O número que o gate mediu: 3 contra 23. A asserção é sobre a RELAÇÃO
-     * (o domínio inteiro é estritamente maior), não sobre os literais — travar
-     * "23" faria a classe nova de amanhã reprovar por existir, que é o oposto
-     * do que uma trava de inventário serve para fazer.
+     * ═══════════════════════════════════════════════════════════════════════
+     * ☠️ A RELAÇÃO, E NUNCA UM LIMIAR — a correção do achado do gate
+     * `testar-sistema:discriminacao` (4ª rodada, §4).
+     *
+     * A forma anterior era `dominioInteiro.length >= 20`, e ela tinha CONTADOR
+     * REGRESSIVO: o `@repo/core` sozinho já devolve 18 (medido, não lido de
+     * docblock), então bastavam mais DUAS classes de erro publicadas lá para
+     * que tirar `@/lib/signature-attempt` da derivação passasse em todas as
+     * asserções — `20 >= 20` ✅ — e o domínio do sweep voltasse a ser parcial
+     * sem nada acender. É o N4b renascendo por decurso de prazo, e é a mesma
+     * semente da B442 (fixture que envelhece em função do que deveria guardar).
+     *
+     * A relação não envelhece: *o domínio inteiro é ESTRITAMENTE MAIOR que o de
+     * cada módulo sozinho*. Ela continua verdadeira quando alguém acrescenta
+     * classe (os dois lados crescem juntos) e continua verdadeira quando alguém
+     * remove (idem) — e fica FALSA exatamente no caso que interessa: quando a
+     * derivação encolhe para um módulo só, porque aí o inteiro É a parte.
+     *
+     * ⚠️ Ela também não depende de eu saber quais são os módulos: se um terceiro
+     * entrar na lista amanhã, ele entra na varredura sem ninguém editar isto.
      */
-    expect(dominioInteiro.length).toBeGreaterThan(soDoNossoLado.length);
-    expect(dominioInteiro.length).toBeGreaterThanOrEqual(20);
+    for (const modulo of MODULOS_COM_ERRO_DE_ASSINATURA) {
+      const soDesteModulo = await varrerClassesDeErro([modulo]);
+      expect(
+        dominioInteiro.length,
+        `o domínio inteiro não é maior que o de ${modulo} sozinho — a derivação encolheu`,
+      ).toBeGreaterThan(soDesteModulo.length);
+    }
+
+    /* ☠️ Âncora anti-vácuo do laço acima: uma lista VAZIA faria o `for` não
+       executar e este caso passaria sem afirmar nada. Não é limiar — é a
+       exigência de que exista mais de um módulo, que é a premissa da relação. */
+    expect(MODULOS_COM_ERRO_DE_ASSINATURA.length).toBeGreaterThan(1);
   });
 
   it("ÂNCORA: toda classe do domínio tem `code` estável — é por ele que a linha é reconciliada", async () => {
