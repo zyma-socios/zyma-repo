@@ -631,6 +631,65 @@ def checar_estrutura(spec, rep, exigir):
             if not feat.get("casos_alternativos"):
                 sem_alt.append(fid)
 
+    # ── INVARIANTES ────────────────────────────────────────────────────
+    #
+    # ☠️ A doença que isto trata, medida num sprint real de 26 rodadas: os
+    # acceptance criteria descreviam MECANISMO — "o unique barra a segunda
+    # tentativa", "a entry destrava quando o erro é de download", "a edição
+    # expira em 120 s". Três mecanismos, UMA propriedade: *uma assinatura
+    # paga nunca atesta um texto que mudou depois dela*. Ela não estava
+    # escrita em lugar nenhum.
+    #
+    # Consequência mecânica: cada conserto acertou o alvo descrito e deixou
+    # a propriedade descoberta por OUTRO caminho. Três voltas na mesma
+    # invariante, ~4 rodadas de gate que uma frase teria evitado. E dois
+    # criteria chegaram a ENUNCIAR O PRÓPRIO DEFEITO — o texto descrevia o
+    # comportamento que o gate mediu como bug, e seis rodadas o leram sem
+    # questionar.
+    #
+    # É o irmão mais fundo do B306: aquele pega sprint sem critério nenhum;
+    # este pega critério que PARECE contrato e não é.
+    inv_sem_bloco, inv_mecanismo, inv_ref_quebrada, inv_sem_cobertura = [], [], [], []
+
+    # Palavras que denunciam mecanismo. Deliberadamente estreita: só o que
+    # é SEMPRE código. "pagamento", "sessão", "assinatura" são domínio e
+    # não entram — invariante fala do mundo, e o mundo tem substantivos.
+    MARCAS_DE_CODIGO = re.compile(
+        r"`[^`]+`|\b\w+\(\)|\b\w+\.(ts|tsx|js|py|json|sql|prisma)\b|"
+        r"@@\w+|\b(unique|index|schema|endpoint|coluna|tabela|função|funcao|"
+        r"variável|variavel|constante|classe|módulo|modulo)\b|\b\d+\s*(s|ms|min|seg)\b",
+        re.IGNORECASE)
+
+    for sprint in sprints:
+        sid = str(sprint.get("id"))
+        invs = sprint.get("invariantes") or []
+        feats = sprint.get("features") or []
+        criteria_do_sprint = list(sprint.get("acceptance_criteria") or [])
+        for f in feats:
+            criteria_do_sprint += list(f.get("acceptance_criteria") or [])
+
+        if feats and not invs:
+            inv_sem_bloco.append(sid)
+            continue
+
+        ids = {str(i.get("id")) for i in invs if isinstance(i, dict)}
+        for i in invs:
+            if not isinstance(i, dict):
+                continue
+            texto = str(i.get("texto", ""))
+            achado = MARCAS_DE_CODIGO.search(texto)
+            if achado:
+                inv_mecanismo.append(f"{sid}#{i.get('id')} (\"{achado.group()}\")")
+            # Invariante que nenhum criterion referencia é promessa que
+            # ninguém amostra — pior que não tê-la, porque parece coberta.
+            if not any(str(i.get("id")) in str(c) for c in criteria_do_sprint):
+                inv_sem_cobertura.append(f"{sid}#{i.get('id')}")
+
+        for c in criteria_do_sprint:
+            for ref in re.findall(r"\[(INV-\d+)\]", str(c)):
+                if ref not in ids:
+                    inv_ref_quebrada.append(f"{sid}: [{ref}]")
+
     # Fatiamento entre agentes paralelos: `depende_de` e `contrato`.
     #
     # Medido em 29/08/2026: 0 de 178 features declaravam qualquer forma de
@@ -736,6 +795,23 @@ def checar_estrutura(spec, rep, exigir):
                                 "(é a file_structure da tela)")
     reporta(sem_categoria, "feature(s) sem `categoria` — sem ela o autofill de "
                            "casos e gates não roda", rep.aviso)
+    reporta(inv_sem_bloco,
+            "sprint(s) sem bloco `invariantes` — as propriedades que têm de "
+            "ser verdade SEMPRE. Sem elas, os criteria descrevem MECANISMO, e "
+            "conserto de mecanismo deixa a propriedade descoberta por outro "
+            "caminho (custou 3 voltas na mesma invariante num sprint real)")
+    reporta(inv_mecanismo,
+            "invariante(s) que nomeiam CÓDIGO — isso é mecanismo disfarçado "
+            "de propriedade. Invariante fala do domínio e sobrevive a uma "
+            "reescrita da implementação: \"uma assinatura paga nunca atesta "
+            "um texto que mudou depois dela\", não \"o unique barra a "
+            "segunda tentativa\"")
+    reporta(inv_ref_quebrada,
+            "criterion referencia uma invariante que não existe no sprint")
+    reporta(inv_sem_cobertura,
+            "invariante(s) que nenhum criterion referencia — promessa que "
+            "ninguém amostra é pior que promessa nenhuma, porque parece "
+            "coberta", rep.aviso)
     reporta(dep_quebrada,
             "feature(s) com `depende_de` apontando para id que não existe na "
             "SPEC — dependência quebrada é ordem que ninguém consegue seguir")

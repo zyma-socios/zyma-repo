@@ -59,6 +59,11 @@
           "items": {"type": "string"},
           "description": "Critério de SPRINT é a exceção — a convenção é por feature. Existe para o sprint cujo entregável não se reparte em features."
         },
+        "invariantes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/invariante"},
+          "description": "As propriedades que têm de ser verdade SEMPRE neste sprint, escritas na linguagem do domínio. Vêm antes das features. Cada acceptance criterion referencia a invariante que serve, com [INV-n] no texto. Existe porque critério que descreve MECANISMO produz conserto que satisfaz o mecanismo e deixa a propriedade descoberta por outro caminho — num sprint real isso custou três voltas na mesma invariante."
+        },
         "gates": {"type": "array", "items": {"type": "string"}},
         "gates_razao": {
           "type": ["object", "string"],
@@ -70,6 +75,21 @@
           "type": "object",
           "description": "Escape hatch SANCIONADO para prosa específica do projeto (escopo, origem, armadilhas, o que já existe). Existe porque a alternativa medida foi pior: 153 nomes de campo distintos num projeto, 99 deles usados uma única vez. Nota é nota; campo de contrato é o que alguma ferramenta LÊ."
         }
+      }
+    },
+
+    "invariante": {
+      "type": "object",
+      "required": ["id", "texto"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^INV-[0-9]+$"},
+        "texto": {
+          "type": "string",
+          "minLength": 15,
+          "description": "A propriedade, em linguagem de domínio. Teste: nomeia função, arquivo, tabela ou número? Então é MECANISMO, não invariante. O dono do domínio entenderia? Sobrevive a uma reescrita da implementação? Então é invariante."
+        },
+        "razao": {"type": "string"}
       }
     },
 

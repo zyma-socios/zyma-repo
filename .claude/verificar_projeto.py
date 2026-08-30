@@ -8,7 +8,7 @@ sem a seção que a sessão seguinte lê, 14 de 43 sprints sem `gates`, e um
 `BUGS.md` com 12 estados de status inventados. Nada disso era invisível —
 só não havia nada que olhasse.
 
-Este script olha. Seis blocos, exit 1 se algum ficar vermelho:
+Este script olha. Sete blocos, exit 1 se algum ficar vermelho:
 
   1. Agentes    `.claude/agents/*.md` conferidos por HASH contra o pacote.
                 Responde "é o meu evaluator ou um que a IA inventou?" sem
@@ -20,6 +20,8 @@ Este script olha. Seis blocos, exit 1 se algum ficar vermelho:
                 tabela de pendências presente.
   5. BUGS.md    vocabulário de status + corrigido-que-nunca-virou-verificado.
   6. docs/      arquivos órfãos — os que ninguém cita e ninguém mantém.
+  7. CI         o gate de prova de execução está ligado (ou a ausência dele
+                está registrada como decisão, nunca como esquecimento).
 
 Detectar era metade do trabalho. A lista de divergências crescia a cada
 fechamento, alguém lia, e o conserto dependia de lembrar — até virar ruído
@@ -48,6 +50,7 @@ Uso:
   python .claude/verificar_projeto.py --estrito   (aviso também bloqueia)
   python .claude/verificar_projeto.py --json      (saída para agente)
   python .claude/verificar_projeto.py --reparar   (só o que é seguro)
+  python .claude/verificar_projeto.py --forcar    (reparo em repo hóspede)
 """
 import argparse
 import hashlib
@@ -142,6 +145,10 @@ class Relatorio:
         if not self.silencioso:
             print(f"  {VERD}{M_OK}{FIM} {m}")
 
+    def conta(self, severidade, m, reparo=None):
+        """Erro ou aviso conforme o REGIME do tipo de projeto."""
+        (self.erro if severidade == "erro" else self.aviso)(m, reparo)
+
     def titulo(self, bloco, texto):
         self.bloco = bloco
         if not self.silencioso:
@@ -163,6 +170,58 @@ def achar_pacote(informado):
     return None
 
 
+# ------------------------------------------------------------ tipo do projeto
+#
+# A linha `Tipo de projeto:` existe em todo AGENTS.md desde sempre, com cinco
+# valores e uma régua por tipo em prosa (`contexto-projeto/references/
+# tipos-de-projeto.md`). E NENHUM script a lia — medido em 30/08/2026:
+# `grep "Tipo de projeto" *.py` → zero. Os verificadores tratavam repo de
+# estágio igual a repo pessoal.
+#
+# Isso importa porque a conformidade não tem o mesmo peso nos dois. No seu
+# projeto, ferramenta divergente é ERRO: é a sua casa e a correção é sua.
+# Em repo de empresa, o pacote é HÓSPEDE — a mesma divergência é no máximo
+# uma pergunta, e escrever no repo sem combinar é atrito garantido no
+# primeiro mês. A régua já dizia isso ("restrições que não são suas");
+# faltava alguém executá-la.
+REGIMES = {
+    # tipo normalizado    severidade da conformidade   reparo automático?
+    "interno pessoal":   ("erro",  True),
+    "saas":              ("erro",  True),
+    "produto proprio":   ("erro",  True),
+    "cliente":           ("erro",  True),
+    "freelance":         ("erro",  True),
+    "landing":           ("aviso", True),
+    "institucional":     ("aviso", True),
+    "corporativo":       ("aviso", False),
+}
+REGIME_PADRAO = ("aviso", True)
+
+
+def tipo_de_projeto(r):
+    """Lê `Tipo de projeto:` do AGENTS.md. Devolve (rotulo, severidade, repara).
+
+    Casa por SUBSTRING e não por igualdade: a linha real é escrita à mão e
+    vem com modificadores e prosa junto ("corporativo 📱 mobile", "cliente /
+    freelance — site do Ademar"). Exigir valor exato faria a checagem falhar
+    justamente nos projetos que a preencheram com cuidado.
+    """
+    agents = r / "AGENTS.md"
+    if not agents.is_file():
+        return None, *REGIME_PADRAO
+    m = re.search(r"^\s*[-*]?\s*\**Tipo de projeto\**\s*:\s*(.+)$",
+                  agents.read_text(encoding="utf-8", errors="replace"),
+                  re.MULTILINE | re.IGNORECASE)
+    if not m:
+        return None, *REGIME_PADRAO
+    bruto = m.group(1).strip()
+    achatado = bruto.lower()
+    for chave, regime in REGIMES.items():
+        if chave in achatado:
+            return bruto[:60], *regime
+    return bruto[:60], *REGIME_PADRAO
+
+
 def _hash(caminho):
     """Hash do conteúdo, imune a fim de linha.
 
@@ -174,7 +233,7 @@ def _hash(caminho):
     return hashlib.sha256(bruto).hexdigest()
 
 
-def bloco_agentes(r, pacote, rep):
+def bloco_agentes(r, pacote, rep, sev="erro"):
     rep.titulo("agentes", "1. Agentes instalados (hash contra o pacote)")
     locais = sorted((r / ".claude" / "agents").glob("*.md")) if (r / ".claude" / "agents").is_dir() else []
     if not locais:
@@ -199,7 +258,8 @@ def bloco_agentes(r, pacote, rep):
     if iguais:
         rep.ok(f"{len(iguais)}/{len(locais)} agente(s) idênticos ao pacote")
     for nome in divergentes:
-        rep.erro(f"`{nome}` DIVERGE do pacote — a cópia local foi editada ou "
+        rep.conta(sev,
+                 f"`{nome}` DIVERGE do pacote — a cópia local foi editada ou "
                  f"ficou para trás. Recopie de {pacote}/agents/{nome}",
                  reparo={"tipo": "automatico", "acao": "copiar-do-pacote",
                          "alvo": str((r / ".claude" / "agents" / nome)),
@@ -215,7 +275,7 @@ def bloco_agentes(r, pacote, rep):
                   + (" …" if len(faltando) > 6 else ""))
 
 
-def bloco_ferramentas(r, pacote, rep):
+def bloco_ferramentas(r, pacote, rep, sev="erro"):
     """Os `.py` do projeto conferidos por hash contra o pacote.
 
     Gêmeo do `bloco_agentes`, e de propósito: mesma normalização de CRLF,
@@ -262,7 +322,8 @@ def bloco_ferramentas(r, pacote, rep):
         rep.ok(f"{len(iguais)}/{len(ARTEFATOS)} ferramenta(s) idênticas ao pacote: "
                f"{', '.join(sorted(iguais))}")
     for nome, fonte in divergentes:
-        rep.erro(f"`{nome}` DIVERGE do pacote — a cópia local foi editada ou "
+        rep.conta(sev,
+                 f"`{nome}` DIVERGE do pacote — a cópia local foi editada ou "
                  f"ficou para trás. É assim que uma correção do pacote nunca "
                  f"chega: recopie de {fonte}",
                  reparo={"tipo": "automatico", "acao": "copiar-do-pacote",
@@ -629,18 +690,154 @@ def bloco_docs(r, rep):
               f"(`sessoes/`, `reunioes/`, `anexos/`) ou apague")
 
 
+def bloco_ci(r, rep):
+    """O gate de prova de execução está ligado no CI?
+
+    ☠️ A classe que isto fecha custou uma noite inteira num projeto real
+    (B458/B425): o `setup.ts` não carregava o dotenv, então 39 casos de
+    banco viravam `skipped` — a rodada não ficava vermelha, ficava
+    SILENCIOSA. E o CI não ligava a flag que roda as 36 travas de
+    idempotência, então elas não rodavam em PR nenhum. "Faltam testes no
+    CI" e "na minha máquina passa" eram o mesmo silêncio, e cada um
+    justificava não olhar o outro. Mortalidade de mutação medida como o
+    CI realmente rodava: 51%, com a suíte aparecendo verde para todos.
+
+    O remédio já existia e ninguém ligou: o `spec_audit --results` trata
+    `skipped` como NÃO-prova desde sempre, e a skill `configurar-ci-cd`
+    manda rodá-lo no CI. A checagem aqui é sobre a ADOÇÃO — e usa a régua
+    que aquela skill já escreveu: quem não adota REGISTRA a escolha em
+    `docs/CI-CD.md`, para que a ausência seja deliberada e visível.
+    Ausência não registrada é a única que vira achado.
+    """
+    rep.titulo("ci", "7. Prova de execução no CI")
+    specs = sorted((r / "docs" / "specs").glob("*.json")) if (r / "docs" / "specs").is_dir() else []
+    if not specs:
+        rep.ok("sem SPEC — nada a cobrar do CI")
+        return
+
+    # Só cobra de quem já migrou para as tags: sem `@spec:` o auditor não
+    # tem o que cruzar, e cobrar aqui seria ruído em SPEC legada (ASM-203).
+    tem_tag = False
+    for p in specs:
+        try:
+            if "@spec:" in p.read_text(encoding="utf-8", errors="replace"):
+                tem_tag = True
+                break
+        except OSError:
+            continue
+    if not tem_tag:
+        rep.ok("SPECs ainda sem tag `@spec:` — o gate de prova não se aplica")
+        return
+
+    fluxos = []
+    for pasta in ((r / ".github" / "workflows"), (r / ".gitlab-ci.yml").parent):
+        if pasta.is_dir():
+            fluxos += [p for p in pasta.glob("*.y*ml")]
+    texto_ci = ""
+    for p in fluxos + [r / ".gitlab-ci.yml"]:
+        if p.is_file():
+            texto_ci += p.read_text(encoding="utf-8", errors="replace")
+
+    baixo = texto_ci.lower()
+    if "spec_audit" in baixo or "spec-audit" in baixo:
+        rep.ok("o CI roda o `spec_audit` — `skipped` não passa por prova")
+        return
+
+    # ⚠️ A distinção que faz esta checagem valer: guard de TAG confere que o
+    # teste EXISTE; gate de PROVA confere que ele PASSOU. Num projeto real o
+    # CI tinha o guard de tag e mesmo assim 39 casos ficaram `skipped` sem
+    # reprovar nada — a tag estava lá, o teste não rodava. Dizer "ok" para
+    # quem só tem o guard seria o próprio falso verde que este bloco combate.
+    guard_de_tag = "@spec" in texto_ci or "spec-tag" in baixo or "spec_tag" in baixo
+
+    doc = r / "docs" / "CI-CD.md"
+    texto_doc = doc.read_text(encoding="utf-8", errors="replace").lower() if doc.is_file() else ""
+    # A decisão precisa NOMEAR o gate que está sendo dispensado. Casar por
+    # "spec" solto acusava presença onde só havia o nome de um arquivo de
+    # SPEC no texto — falso ok medido em 30/08/2026.
+    registrado = "spec_audit" in texto_doc or "spec-audit" in texto_doc
+    if registrado:
+        rep.ok("gate de spec-audit fora do CI, mas a decisão está registrada "
+               "em `docs/CI-CD.md` — ausência deliberada, não esquecimento")
+        return
+
+    if guard_de_tag:
+        rep.aviso("o CI tem guard de TAG `@spec:` mas nenhum gate de PROVA DE "
+                  "EXECUÇÃO (`spec_audit --results`). Guard de tag confere que o "
+                  "teste EXISTE; ele não confere que o teste PASSOU — e foi por "
+                  "essa fresta que 39 casos ficaram `skipped` num projeto real "
+                  "sem a rodada ficar vermelha, com a mortalidade de mutação "
+                  "real em 51% e a suíte parecendo verde",
+                  reparo={"tipo": "manual",
+                          "acao": "somar `spec_audit … --results <saída do runner> "
+                                  "--ci` ao workflow, DEPOIS do passo de teste",
+                          "porque": "`skipped` não é prova, e só o gate que lê a "
+                                    "saída do runner sabe disso"})
+        return
+
+    rep.aviso("SPEC com tag `@spec:` e NENHUM gate `spec_audit` no CI, sem "
+              "decisão registrada em `docs/CI-CD.md`. É a classe do verde "
+              "silencioso: teste que não pode medir fica `skipped`, a rodada "
+              "não fica vermelha — fica muda. Ligue o gate (receita no Passo 6 "
+              "da skill `configurar-ci-cd`) ou registre por que não",
+              reparo={"tipo": "manual",
+                      "acao": "rodar a skill configurar-ci-cd (Passo 6), ou "
+                              "escrever a decisão em docs/CI-CD.md",
+                      "porque": "adoção é decisão, não silêncio — a régua é "
+                                "da própria skill de CI"})
+
+
+def conformidade_curta(r, pacote=None):
+    """O resumo que a ABERTURA de sessão precisa. Rápido e sem prosa.
+
+    Por que existe: o pacote conferia conformidade no FIM do sprint
+    (`verificar_projeto`, 7 blocos) e no começo conferia quatro coisas
+    (`sessao.py --contexto`). A abertura não sabia nada sobre ferramentas
+    instaladas, schema ou CI — então a sessão que ia EXECUTAR um sprint
+    herdava um projeto fora de forma em silêncio e descobria horas depois.
+    Foi assim que uma noite inteira rodou com 39 casos `skipped` e a
+    mortalidade de mutação real em 51%.
+
+    Devolve (rotulo_do_tipo, [linhas]). Só os BLOQUEADORES entram: parede
+    de aviso na abertura é o que ensina a ignorar aviso. Falha ABERTO —
+    exceção aqui nunca pode impedir a sessão de abrir.
+    """
+    linhas = []
+    try:
+        rotulo, sev, _ = tipo_de_projeto(r)
+        rep = Relatorio(silencioso=True)
+        pacote = pacote if pacote is not None else achar_pacote(None)
+        if pacote is not None:
+            bloco_ferramentas(r, pacote, rep, sev)
+        bloco_ci(r, rep)
+        for i in rep.itens:
+            if i["severidade"] in ("erro", "aviso"):
+                m = i["mensagem"]
+                linhas.append(m if len(m) <= 200 else m[:197] + "…")
+        return rotulo, linhas[:4]
+    except Exception:
+        return None, []
+
+
 def verifica(r, pacote, silencioso, head=None):
     rep = Relatorio(silencioso=silencioso)
-    bloco_agentes(r, pacote, rep)
-    bloco_ferramentas(r, pacote, rep)
+    rotulo, sev, _ = tipo_de_projeto(r)
+    if not silencioso and rotulo:
+        print(f"  {NEG}Tipo de projeto{FIM}: {rotulo}"
+              + (f"  {AMAR}(o pacote é HÓSPEDE aqui — conformidade sai como "
+                 f"aviso, e o reparo automático fica desligado){FIM}"
+                 if sev != "erro" else ""))
+    bloco_agentes(r, pacote, rep, sev)
+    bloco_ferramentas(r, pacote, rep, sev)
     bloco_harness(r, rep)
     bloco_specs(r, rep, head=head)
     bloco_bugs(r, rep)
     bloco_docs(r, rep)
+    bloco_ci(r, rep)
     return rep
 
 
-def repara(r, rep, silencioso):
+def repara(r, rep, silencioso, forcar=False):
     """Aplica só a classe automática. Devolve o que foi consertado.
 
     Um reparo entra aqui quando é idempotente E não inventa conteúdo:
@@ -652,6 +849,20 @@ def repara(r, rep, silencioso):
     volta com `git checkout --`. Fora de repo, o script se recusa.
     """
     feitos, recusados = [], []
+    _, _, pode_reparar = tipo_de_projeto(r)
+    if not pode_reparar and not forcar:
+        # Repo de empresa: o pacote é hóspede. Copiar arquivo para dentro do
+        # repositório de outra pessoa sem combinar é atrito garantido — e o
+        # `--reparar` instala CINCO arquivos de uma vez. Aqui ele avisa o que
+        # FARIA e para; quem decide é o dono do repo, item a item.
+        pendentes = [i for i in rep.itens
+                     if (i.get("reparo") or {}).get("tipo") == "automatico"]
+        if pendentes and not silencioso:
+            print(f"  {AMAR}[hóspede]{FIM} reparo automático DESLIGADO neste "
+                  f"tipo de projeto — {len(pendentes)} item(ns) que eu "
+                  f"aplicaria estão listados acima. Use `--forcar` se o dono "
+                  f"do repositório autorizou.")
+        return feitos, recusados
     alvos = []
     for i in rep.itens:
         rp = i.get("reparo") or {}
@@ -706,6 +917,10 @@ def main(argv):
                     help="saída como registros, para um agente consumir")
     ap.add_argument("--reparar", action="store_true",
                     help="aplica a classe automática e refaz a verificação")
+    ap.add_argument("--forcar", action="store_true",
+                    help="permite o reparo automático em tipo de projeto onde "
+                         "o pacote é hóspede (corporativo). Use só com "
+                         "autorização do dono do repositório")
     ap.add_argument("--head", nargs="?", const="auto", default=None,
                     help="exige que os gates dos sprints `done` tenham medido "
                          "este commit (sem valor: usa o HEAD do git). É a "
@@ -735,7 +950,7 @@ def main(argv):
     if args.reparar:
         if not args.json:
             print(f"{chr(10)}{NEG}Reparo (classe automática){FIM}")
-        reparados, _ = repara(r, rep, silencioso=args.json)
+        reparados, _ = repara(r, rep, silencioso=args.json, forcar=args.forcar)
         if reparados:
             # Refaz do zero: reparo que não some no segundo passe não era
             # reparo — era escrita que não mudou o que o sensor enxerga.

@@ -186,6 +186,20 @@ def diagnostico():
     else:
         linhas.append("**SPECs**: nenhuma em `docs/specs/`.")
 
+    # Conformidade da INSTALAÇÃO e do CI — o que só era conferido no
+    # fechamento. Falha ABERTO: qualquer problema aqui vira silêncio, nunca
+    # sessão travada. O import é tolerante porque o `verificar_projeto.py`
+    # é opcional no projeto.
+    try:
+        from verificar_projeto import conformidade_curta
+        rotulo, achados = conformidade_curta(r)
+        if rotulo:
+            linhas.append(f"**Tipo de projeto**: {rotulo}")
+        if achados:
+            faltando += achados
+    except Exception:
+        pass
+
     return linhas, faltando
 
 
