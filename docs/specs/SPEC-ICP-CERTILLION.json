@@ -2477,7 +2477,9 @@
           ],
           "item_promovido": "O alerta por tenant (item 6 do caso_positivo) não tinha criterion e virou AC-5.2.7 — comportamento declarado sem prova é a classe de gap que o modo Revisar existe para fechar."
         },
-        "orfas_no_consumo": "Decisão de produto (product-manager, 30/08/2026, pedida pela armadilha 5 do prompt): o painel CONTA as órfãs (linha com transactionId e sem aplicação, D84) porque foram cobradas e a fatura da Certillion as traz — contar por transactionId [INV-4] já as inclui e o número bate com a fatura. EXIBI-LAS em separado (rotular quantas do consumo são órfãs) fica FORA deste sprint: B477 (trilha signature_orphaned sem leitor) tem dono registrado; se o dono quiser o detalhe na tela, é aditivo."
+        "orfas_no_consumo": "Decisão de produto (product-manager, 30/08/2026, pedida pela armadilha 5 do prompt): o painel CONTA as órfãs (linha com transactionId e sem aplicação, D84) porque foram cobradas e a fatura da Certillion as traz — contar por transactionId [INV-4] já as inclui e o número bate com a fatura. EXIBI-LAS em separado (rotular quantas do consumo são órfãs) fica FORA deste sprint: B477 (trilha signature_orphaned sem leitor) tem dono registrado; se o dono quiser o detalhe na tela, é aditivo.",
+        "preco_sem_piso": "✅ CONFIRMADO PELO DONO em 30/08/2026: o modelo da proposta é volume × preço da faixa, SEM piso mensal — a 'franquia' impressa por faixa não se soma. Bate com a memória dele da negociação (R$0,33 caindo ~33% para R$0,22 na faixa de 1.000+). A constante única é packages/contracts/src/certillion-preco.ts; base 1024 e ceil por MB iniciado seguem como interpretação declarada no cabeçalho.",
+        "ponto_de_entrada_da_5_2": "🙋 DECIDIDO PELO DONO em 30/08/2026: o atalho para /financeiro/assinaturas na fileira do /financeiro entra SE o gate de design medir a fileira com TRÊS controles a 375px e ela couber (a trava ⛔ existente exige a medição antes). Até lá a página se alcança por URL/breadcrumb. Pendência do fechamento: o gate conserta-design-ruim faz a medição e, cabendo, adiciona o atalho."
       },
       "features": [
         {
