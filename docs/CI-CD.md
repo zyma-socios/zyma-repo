@@ -14,16 +14,28 @@
 em **todo push para `dev`/`main`**:
 
 1. **`guards-e-tipos`**: `pnpm install --frozen-lockfile` → gera o Prisma
-   Client (`@repo/db db:generate`) → `pnpm --filter admin lint` →
-   `pnpm --filter web lint` → `pnpm --filter admin check-types` →
-   `pnpm --filter web check-types`.
+   Client (`@repo/db db:generate`) → `lint` de **`admin`, `web` e `site`** →
+   `check-types` de **`admin`, `web`, `site`, `@repo/core`, `@repo/contracts`
+   e `@repo/db`** → os **guards da raiz** (`check-spec-tags.mjs` e
+   `check-provider-error-body.mjs`).
+
+   ⚠️ **Esta lista dizia `admin` + `web` e mais nada, e estava desatualizada em
+   três levas** (29/08/2026): o `site` entrou em 21/08 (quando a **B371**
+   fechou), os `check-types` de `core`/`contracts` entraram em 20/08, e o de
+   `db` junto com o banco de CI. Ver a conferência contra o `ci.yml` no
+   fechamento do sprint 4 da `SPEC-ICP-CERTILLION`.
 2. **`testes`**: mesma instalação, mais um **serviço Postgres 17** no runner,
-   `prisma migrate deploy`, o LOGIN do papel `zyma_app` e a conferência dele
-   (conecta, e não tem `SUPERUSER`/`BYPASSRLS`); depois
-   `pnpm --filter admin test` (sem `RUN_DB_TESTS`), `pnpm --filter web test`,
-   `@repo/core`, `@repo/contracts` e `@repo/db` — os três últimos com
-   `RUN_DB_TESTS=1` e `DATABASE_URL` apontando para o papel `zyma_app` do
-   contêiner.
+   `pnpm --filter @repo/db migrate:deploy`, o LOGIN do papel `zyma_app` e a
+   conferência dele (conecta, e não tem `SUPERUSER`/`BYPASSRLS`); depois
+   `pnpm --filter admin test` (**o único sem `RUN_DB_TESTS`**), e então
+   `web`, `@repo/core`, `@repo/contracts` e `@repo/db`.
+
+   🔴 **`RUN_DB_TESTS=1` e a `DATABASE_URL` do papel `zyma_app` estão no `env`
+   do JOB** — logo valem para **os quatro**, `apps/web` incluído. ⚠️ A frase
+   anterior dizia *"os três últimos"* e deixava o `web` de fora: era falsa e
+   escondia justamente o que este sprint fechou — **26 dos 36 casos** que não
+   rodavam em PR nenhum vivem em `apps/web/**.db.test.ts`. Quem lesse concluiria
+   que os testes de banco do web continuam invisíveis ao CI.
 
    ✅ **O banco de CI entrou em 29/08/2026**, por decisão do dono, e o motivo
    está medido: o gate `testar-sistema:discriminacao` do sprint 4 da
@@ -37,27 +49,28 @@ em **todo push para `dev`/`main`**:
    faz — em produção quem os serve é o `zyma_admin`, que este job não
    provisiona. Ligá-los aqui acenderia o papel errado, não defeito de produto.
 
-**Por que só admin + web, não o monorepo inteiro com `turbo run
-build`/`test` de tudo**: os dois guards de fronteira de dado clínico —
-`check-admin-access.mjs` (invariante 7 do AGENTS.md, dentro de
-`pnpm --filter admin lint`) e `check-clinical-access.mjs` (invariante 3,
-dentro de `pnpm --filter web lint` **e** dentro do próprio `build` do
-web) — são os dois não-negociáveis que este CI existe para fechar. Rodar
-`apps/site` e os `packages/*` neste pipeline é possível depois, mas não
-é o que a lacuna B37/DIV6 pedia; ver "Limitação" abaixo antes de decidir
-ampliar.
+**Por que este CI existe, e o que ele nunca deixou de cobrir**: os dois guards
+de fronteira de dado clínico — `check-admin-access.mjs` (invariante 7 do
+AGENTS.md, dentro de `pnpm --filter admin lint`) e `check-clinical-access.mjs`
+(invariante 3, dentro de `pnpm --filter web lint` **e** dentro do próprio
+`build` do web) — são os dois não-negociáveis que ele foi criado para fechar
+(lacuna B37/DIV6). Tudo que entrou depois é ampliação, não troca de objetivo;
+ver "Limitação" abaixo antes de ampliar mais.
 
-`apps/site` não entra porque não toca dado clínico nem billing (é
-vitrine) e porque o `check-types` da raiz reprova ali por um problema
-ambiental pré-existente e não relacionado (**B371**, symlink pendurado do
-`@sentry/nextjs`) — incluir `site` no CI hoje faria o pipeline vermelho
-por um motivo que nada tem a ver com o que este CI fiscaliza.
+⚠️ **Duas afirmações de exclusão morreram aqui e ficam registradas para ninguém
+as reintroduzir**:
 
-⚠️ **Este parágrafo dizia que `packages/db` ficava de fora, e deixou de valer
-em 29/08/2026.** A suite de TESTES dele entrou no job `testes`, com o Postgres
-do runner. O que continua fora é o **`lint`** do pacote, que roda
-`check-app-write-grants.mts` contra um banco real — são duas coisas diferentes,
-e só a primeira foi resolvida.
+- **`apps/site`** — este texto dizia que ele não entrava por causa da **B371**
+  (symlink pendurado do `@sentry/nextjs` derrubando o `check-types` da raiz).
+  A B371 **fechou**, e o `site` **entrou em 21/08/2026** por decisão do dono,
+  com `lint` e `check-types`. ⚠️ Ele segue sendo o **único app sem suíte de
+  testes** — não há um `*.test.*` nele —, então `lint` + `check-types` é o teto
+  do que existe para cobrar, não descuido.
+- **`packages/db`** — a suíte de TESTES dele entrou no job `testes` em
+  29/08/2026, com o Postgres do runner. 🙋 **O `lint` do pacote continua fora**,
+  porque roda `check-app-write-grants.mts` contra um banco real — são duas
+  coisas diferentes, e só a primeira foi resolvida. Esta é a **metade aberta da
+  B425**; ela pede uma `D*` e não tem (ver `docs/BUGS.md`).
 
 ## O que NÃO existe (limitação clara: PR/push-time × deploy-time)
 

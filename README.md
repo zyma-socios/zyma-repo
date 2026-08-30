@@ -90,17 +90,41 @@ pnpm dev                 # http://localhost:3000
 | `pnpm db:studio` | Prisma Studio |
 | `pnpm auth:generate` | Regenera o schema do Better Auth (ao mudar plugins/campos) |
 
-### Prova do isolamento (RLS)
+### Testes que falam com o banco (`RUN_DB_TESTS=1`)
 
-`packages/db/test/rls.isolation.test.ts` cria duas clínicas, insere um paciente
-em cada e confirma que A não vê B, B não vê A, e que sem tenant é fail-closed.
-Requer DB configurado + RLS aplicado. Roda só com `RUN_DB_TESTS=1` (senão é
-pulado, para `pnpm test` não falhar sem infra):
+Os testes que tocam Postgres de verdade ficam atrás da flag `RUN_DB_TESTS=1` —
+sem ela são pulados, para `pnpm test` não falhar em máquina sem infra. Eles não
+vivem só no `@repo/db`: o `apps/web` também tem arquivos `*.db.test.ts`.
 
 ```bash
 pnpm db:migrate && pnpm db:rls
 RUN_DB_TESTS=1 pnpm --filter @repo/db test
+RUN_DB_TESTS=1 pnpm --filter web test     # os *.db.test.ts do app
 ```
+
+🔴 **Ligar a flag sem exportar `DATABASE_URL` PARA A RODADA INTEIRA**, no
+`apps/web`. Isso é deliberado (D82 da `SPEC-ICP-CERTILLION`): antes, os arquivos
+de banco ficavam `skipped` e a rodada não ficava vermelha, ficava **muda** —
+`total=39 passed=0 failed=0`, com cara de verde. A mensagem diz o que fazer:
+
+```
+RUN_DB_TESTS=1 sem DATABASE_URL: os testes de banco ficariam `skipped` e a
+rodada pareceria verde. Exporte a DATABASE_URL do papel `zyma_app` …
+```
+
+⚠️ **Use a `DATABASE_URL` do papel `zyma_app`** (bloco de dev em
+`packages/db/.env`) — ⛔ **nunca** a `DIRECT_URL` do `neondb_owner`: papel com
+`BYPASSRLS` aprova tudo e transforma toda asserção de isolamento em cobertura
+imaginária (B425 · B443).
+
+⚠️ **`pnpm test` sem a flag continua devolvendo os casos de banco do `@repo/db`
+como `skipped`, em silêncio** — o conserto acima cobre o `apps/web` e só ele.
+Quem precisa de sinal confiável usa o CI, que roda tudo com um `postgres:17`
+próprio (`docs/CI-CD.md`).
+
+**Prova do isolamento (RLS)**: `packages/db/test/rls.isolation.test.ts` cria
+duas clínicas, insere um paciente em cada e confirma que A não vê B, B não vê A,
+e que sem tenant é fail-closed.
 
 ## Schema & máquina de estados
 

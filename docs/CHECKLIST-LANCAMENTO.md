@@ -170,11 +170,54 @@ sem depender de médico nem de PSC. O que precisa de certificado é o **A6 acima
 passada de acessibilidade).
 
 
+#### A6.2 A passada humana do painel de assinaturas — sprint 4 [Fabio, ~15 min]
+
+> Acrescentado em 29/08/2026, no fechamento do sprint 4 da `SPEC-ICP-CERTILLION`.
+> Registrado em `sprints[3].dispensas_do_dono` da SPEC.
+>
+> 🙋 **`AC-4.3.13` foi DISPENSADO PELO DONO em 29/08/2026, SEM EXECUÇÃO** —
+> aprovado por decisão dele, não por teste que passou.
+> ☠️ **Risco aceito, não teste que passou.** Mesma régua da A6.1: quem lê "done"
+> daqui a seis meses precisa distinguir o que foi medido do que foi aceito.
+
+✅ **O que os gates JÁ cobriram** (três rodadas de `acessibilidade` em Chrome
+real, não em jsdom): `axe` limpo em 6 estados, com defeito plantado e visto —
+o instrumento foi aferido · associação `for`/`id` provada por âncora · os três
+botões antes idênticos agora distintos, com WCAG 2.5.3 respeitado nos 6 ·
+resgate de foco em 4 cenários · 9 paradas de tabulação na ordem do DOM.
+
+🔴 **O que a dispensa deixa DE FORA — ninguém mediu, e nada disso sai de suíte:**
+
+- [ ] **Leitor de tela real** (NVDA no Windows ou VoiceOver no Mac/iPhone). O
+  gate declarou que **não afirmaria** como `14:42` é falado sem ter um na mão —
+  o desempate do rótulo depende disso ser inteligível em voz.
+- [ ] **Dedo em aparelho de verdade, a 375px.** O alvo de 44px foi medido por
+  `elementFromPoint`, não por toque. ⚠️ E o `Checkbox` do DS continua a 20px
+  fora deste painel (**B463**).
+- [ ] **`:focus-visible` com a aba em foco do sistema.** Na bancada
+  `document.hasFocus()` é `false`, e o anel de foco é justamente o que muda aí.
+- [ ] **`prefers-reduced-motion` ligado de verdade** no sistema operacional.
+
 ### A5. Deploy [Código + Fabio]
 
 - [ ] Dois projetos na Vercel: site no domínio raiz, app em `dashboard.`.
 - [ ] Envs de produção nos dois: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_URL`, Stripe, Resend, banco, e — para a IA — `ANTHROPIC_API_KEY` e `DEEPGRAM_API_KEY` (sem a Deepgram, a transcrição é falsa e o LLM estrutura texto inventado).
 - [ ] Migrations aplicadas em produção via `migrate deploy` (o baseline foi reconstruído no Épico 15; o `db push` acabou).
+
+  > 🔴 **BLOQUEIO DE DEPLOY DO ÉPICO ICP — três migrations estão em DEV e não em produção, e uma delas derruba TODA assinatura.** Escrito aqui em 29/08/2026, no fechamento do sprint 4 da `SPEC-ICP-CERTILLION`, porque a linha genérica acima nunca nomeou nenhuma — e migration que ninguém nomeia é migration que ninguém confere.
+  >
+  > | Migration | Sprint | O que quebra sem ela em produção |
+  > |---|---|---|
+  > | `20260826150000_document_verification_protocol` | 3 | O documento nasce sem protocolo de verificação; a rota pública `/verificar/[protocolo]` não tem o que ler. |
+  > | `20260828120000_signature_attempt_e_trava_da_corrida` | 4 | Não existe a tabela `SignatureAttempt` nem `ProntuarioEntry.signingStartedAt`: **toda chamada de assinatura falha na primeira escrita**, e a trava que impede editar o prontuário durante a assinatura não existe. |
+  > | `20260829130000_signature_attempt_trava_do_ato_cobrado` | 4 | Falta `SignatureAttempt.signingStartedAt` — a coluna da **trava do ato cobrado**. Sem ela, ou a assinatura falha na escrita, ou (se o código tolerasse) duas requisições concorrentes no mesmo documento **cobram duas assinaturas ICP-Brasil reais**, medido contra o Postgres: `linhas=1 · ASSINAR=2`. Na Certillion não há sandbox — toda assinatura é real e cobrada. |
+  >
+  > ⚠️ **As três são aditivas** (`ADD COLUMN`/`CREATE TABLE`, nenhum DROP, nenhum backfill), então a ordem é a natural do `migrate deploy` e o rollback de cada uma está escrito no cabeçalho do próprio `.sql`.
+  >
+  > 🙋 **As migrations do ICP anteriores a estas (`20260824160000`, `20260825120000`, `20260826120000`) não têm registro de aplicação em produção em documento nenhum.** Não estou afirmando que faltam — estou afirmando que **ninguém escreveu que foram**. Antes do deploy, rodar `migrate status` contra produção e decidir pelo que ele responder, nunca pela memória.
+  >
+  > **Como aplicar** (rotina completa no `AGENTS.md`, seção "Dois bancos Neon"): descomentar o bloco `#Prod` em `packages/db/.env` → `pnpm --filter @repo/db migrate:prod ep-solitary-paper-acgp34ew` → **comentar o bloco de volta na mesma hora**. Um `migrate deploy` aplica TUDO que está pendente de uma vez.
+
 - [ ] Confirmar `dev-storage` ausente do build de produção (Épico 15 provou; reconfirmar no deploy real).
 
 ---

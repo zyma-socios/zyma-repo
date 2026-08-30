@@ -82,10 +82,15 @@ assinatura; cada 1 MB extra equivale a 1 assinatura. Pós-pago, sem franquia mí
 
 ## Decisões
 
-> ⚠️ **Esta tabela é um extrato de D50–D59 e parou aí.** As decisões **D60–D74**
-> nasceram durante os sprints 1 a 3 e vivem **só no JSON**, que é o canônico —
+> ⚠️ **Esta tabela é um extrato de D50–D59 e parou aí.** As decisões **D60–D83**
+> nasceram durante os sprints 1 a 4 e vivem **só no JSON**, que é o canônico —
 > `decisoes` em `SPEC-ICP-CERTILLION.json`. Não copie nenhuma para cá: duas
 > listas com o mesmo item divergem na primeira vez que alguém edita só uma.
+>
+> ⚠️ **A numeração `D*` COLIDE com a `SPEC-ADMIN-OPERACAO`** (que também tem
+> D50 em diante, com conteúdos diferentes) e ninguém decidiu ainda qual das duas
+> renumera. **Sempre cite a SPEC junto do ID** — "D80 da `SPEC-ICP-CERTILLION`",
+> nunca "D80". É a mesma classe da B424 (tag `@spec:` sem namespace).
 
 | ID | Decisão | Razão curta |
 |---|---|---|
