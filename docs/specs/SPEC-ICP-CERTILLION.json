@@ -2293,6 +2293,24 @@
           "resultado": "🔴 REPROVOU — o N2 fechou, achado novo N4",
           "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r3.md",
           "resumo": "Jogou fora as próprias sondas da rodada 2 (elas simulavam o `finally` à mão e o conserto pôs a condição dentro da action — repeti-las mediria a cópia do código defeituoso). 🔴 N4: o predicado pergunta \"que erro foi?\" quando a pergunta é \"o passo cobrado já voltou?\". Download que falha DEPOIS da cobrança destrava a entry; o médico corrige e reassina, e a assinatura atesta a versão ANTIGA. ☠️ E dois casos tagueados AFIRMAM o defeito — o próximo conserto nasce vermelho por causa deles."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 4,
+          "quando": "2026-08-29",
+          "contra": "ab856aa",
+          "resultado": "🔴 REPROVOU — o N4 fechou no eixo mirado; achados novos N5 e resíduo do N4",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r4.md",
+          "resumo": "☠️ N5 — O PRONTUÁRIO É ASSINADO COM ICP-BRASIL E O PDF SAI VAZIO. Medido ponta a ponta: o que a action enviou = 1420 B, idêntico ao render VAZIO; com o texto da entry seriam 1547 B. Causa: `splitEntry` embrulha duas vezes (`splitClinical(meta, { content }, access)` devolve `content: { content: … }`) e `pdf.ts:724` lê `input.content[key]` um nível acima do dado — toda seção sai `undefined`. O `as StructuredProntuario` em `signature.ts:1005` é o que faz o `tsc` calar. PRÉ-EXISTENTE (`79b5f13` + `3752754`), mas é ESTE sprint que o transforma em assinatura real, paga e irreversível. ⚠️ Escapou porque das CINCO suítes que tocam o PDF, TRÊS dublam o gerador (uma devolve constante) e DUAS o alimentam com a forma crua que a action não usa — ninguém testou o caminho real. | RESÍDUO DO N4: o carimbo expira aos 600 s e a assinatura paga não expira nunca (o `pdfKey` é grudento). Entre 601 s e 1799 s a sequência completa de novo — o conserto removeu 600 s de uma janela de 1800 s. É a doença do N2 com sujeitos novos: dois relógios para a mesma pergunta, um com teto e outro sem. | ✅ O que FECHOU e ele remediu com instrumento próprio: o eixo do N4 (três origens, inclusive a falha da nossa própria gravação, seguram a entry; âncora oposta destrava antes da cobrança) · o M15 · a porta `temAssinaturaPagaPendente`, medida limpa em três cenários. | ☠️ TRÊS erros do próprio instrumento declarados antes de virarem veredito — e foi puxando o fio de um deles (comparou o objeto errado no [R4b]) que ele achou o N5."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 4,
+          "quando": "2026-08-29",
+          "contra": "ab856aa",
+          "resultado": "🔴 REPROVOU pelo DOMÍNIO, não pela taxa — 20/25 = 80,0% de mortalidade",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r4.md",
+          "resumo": "63 vermelhos de ASSERÇÃO, ZERO de explosão · 7/7 âncoras anti-vácuo mortas · 109 rodadas de vitest. ☠️ O DIAGNÓSTICO QUE REPROVA: o conserto do N4 declara TRÊS instantes em que uma assinatura paga pode pousar sobre a entry; mutando os três, a malha guarda UM E MEIO. | As 4 lacunas, todas provadas por sonda que passa no pristino e reprova sob a mutação: 🔴 P10 — a retomada pura nasce muda (os 2116 casos do `apps/web` ficam IDÊNTICOS sob a mutação); a janela abre depois do vencimento do carimbo e a assinatura paga pousa sobre o texto corrigido. 🔴 P14 — a janela entre a cobrança e a gravação, que o próprio comentário chama de \"o contrato\": NÃO existe um único caso em que a gravação falhe (o dublê do `putObject` não tem gancho de falha). 🟡 P13 — ninguém olha a trava depois do caminho feliz. 🟡 P15 — `transactionId: { not: null }` não é afirmada. | ⚠️ A TRAVA DE INVENTÁRIO TEM MARGEM DE 2 CLASSES porque A ÂNCORA DELA ITERA A PRÓPRIA CONSTANTE QUE DEVERIA GUARDAR — é a \"semente\" da B442 pela TERCEIRA vez neste sprint. E o `set` de `criarEstadoDaCobranca` não tem trava nenhuma. | ✅ Confirmou EXATOS os dois números do coder (`aoCobrar` não subir mata 3; destrave incondicional mata 4) e o M15 da rodada 3. Reaproveitou da rodada 3 sem remedir, declarado: rótulo, resumo do lote, franquia e mapa de perfis. | ☠️ Dois erros do próprio instrumento declarados, incluindo uma sonda que casava trecho COMUM às duas frases e as aprovava como equivalentes."
         }
       ]
     },
