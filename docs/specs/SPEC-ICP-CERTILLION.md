@@ -49,7 +49,8 @@ sprints em `done`, o sprint 8 aprovado na 2ª rodada do evaluator. A condição 
 caducou, foi respondida. A credencial de integração vale 90 dias a partir de 20/08/2026 (≈18/11) e é
 prorrogável por e-mail — o relógio corre, não é fatal.
 
-**🔴 Q2 — teto de assinaturas por plano (bloqueia o sprint 5).** Segue aberta. Ver o fim deste documento.
+**✅ Q2 — teto de assinaturas por plano.** Respondida em 30/08/2026: **SOLO 200 · CLINICA 700 ·
+PRO 1.500**/mês (dono). O sprint 5 saiu de `bloqueado` para `pending`. Ver o fim deste documento.
 
 Independente da ordem, o bloqueio de go-live continua: `AGENTS.md` e `CHECKLIST-LANCAMENTO` listam
 a assinatura em mock como impeditivo. E quando esta SPEC fechar, revisitar o **sprint 3 da
@@ -262,7 +263,17 @@ clique.
 Isso obriga a 1.2 a criar uma classe de erro própria para `711/712/713` — sem ela, o lote não tem
 como distinguir "esse documento deu problema" de "pare tudo".
 
-### Sprint 5 — Controle de custo · risco **médio** · 🔴 **bloqueado por Q2**
+### Sprint 5 — Controle de custo · risco **médio** · 🟢 **pending** (Q2 respondida em 30/08/2026)
+
+🟢 **Desbloqueado** (Q2, 30/08/2026: SOLO 200 · CLINICA 700 · PRO 1.500/mês). Revisado pela
+`criar-specs` em modo Revisar no mesmo dia: os **17 acceptance criteria** estão numerados e
+taggeados `@spec:AC-5.x.y` no JSON — 8 na 5.1, 9 na 5.2 (o baseline `dashboard` virou
+AC-5.2.1 a 5.2.3; 'gráfico com tooltip' saiu SEM OBJETO — a tela não declara gráfico). UM é
+`:manual` (AC-5.2.9, 375px). **Quatro invariantes** aprovadas pelo dono precedem os criteria
+(INV-1 a INV-4 no JSON) — a 4ª: consumo é o ato cobrado, linhas de `SignatureAttempt` com
+`transactionId` no mês, no fuso da clínica, **nunca contagem por status** (B453/M15). Gates
+completados com `acessibilidade` e `testar-sistema:discriminacao`. ⚠️ **B424 viva**:
+`AC-5.1.1–3` e `AC-5.2.1–7` colidem com a SPEC-ASSISTENTE-IA — conferir tag **por arquivo**.
 
 > Além do teto por plano, um **teto global da instalação** (`SIGNATURE_MONTHLY_HARD_CAP`). É
 > **disjuntor, não regra de negócio**: o limite mensal é da *credencial*, então dois tenants
@@ -289,7 +300,7 @@ como distinguir "esse documento deu problema" de "pare tudo".
    Exige certificado real e olho humano. O evaluator **cobra** a evidência (print anexado ao
    relatório do gate); não a produz.
 2. **Teste do fluxo em celular real** (gap G4). jsdom não escaneia QR.
-3. **Resposta do dono**: ✅ Q1 (ordem) respondida em 24/08/2026 — entra agora. Falta a **Q2** (tetos), antes do sprint 5.
+3. **Resposta do dono**: ✅ Q1 (ordem) respondida em 24/08/2026 — entra agora. ✅ Q2 (tetos) respondida em 30/08/2026 — sprint 5 `pending`.
 4. **Duas respostas do fornecedor que nenhum código resolve:**
    - **O preço do AD-RT e do AD-RA.** Destravam o contrato de produção e a decisão do perfil do
      prontuário (P19). Sem elas, contratar é contratar no escuro.
@@ -387,12 +398,15 @@ com QR e sem assinatura real. Consequência aceita do fatiamento (D56), não err
 
 ---
 
-## Pendente do dono — bloqueia o sprint 5
+## Q2 — respondida em 30/08/2026 (destravou o sprint 5)
 
 **Q2 — qual o teto de assinaturas mensais de cada plano?**
 
-Sem o número o sprint 5 não começa: o coder chutaria e o evaluator não teria como reprovar, porque
-o único critério possível ("não é unlimited") qualquer chute satisfaz.
+**✅ SOLO 200 · CLINICA 700 · PRO 1.500 assinaturas/mês (dono, 30/08/2026).** Aceita a sugestão
+registrada abaixo, com a conta na mesa. O sprint 5 saiu de `bloqueado` para `pending` no mesmo dia.
+
+Enquanto estava aberta, o sprint 5 não começava: o coder chutaria e o evaluator não teria como
+reprovar, porque o único critério possível ("não é unlimited") qualquer chute satisfaz.
 
 Contexto para decidir: a R$ 0,33 por assinatura, 2 assinaturas por consulta e ~87 consultas por
 médico ao mês dão **~174 assinaturas mensais por médico**.
