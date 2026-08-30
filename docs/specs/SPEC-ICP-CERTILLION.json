@@ -1973,8 +1973,19 @@
         "agente": "evaluator",
         "como": "Assinar documento e prontuário em homologação. Cobrar a evidência do validador externo (passo humano). Provar por teste com adapter lento que a edição é recusada durante a assinatura, e que retentativa não gera segunda cobrança. Para a 4.3: exercitar o lote com falha injetada no 2º item, nas duas naturezas (sessão × documento), e conferir que o abort e o segue-adiante acontecem como especificado. Checklist de criterios-ui.md no painel."
       },
-      "entregavel": "Um prontuário aprovado e uma receita emitida saem assinados com certificado real; o médico assina os quatro artefatos da consulta num clique; e nenhuma falha de rede cobra duas vezes.",
-      "progress": "pending",
+      "entregavel": "Um prontuário aprovado e uma receita emitida saem assinados com certificado real; o médico assina os quatro artefatos da consulta num clique; e nenhuma falha de rede cobra duas vezes. ⚠️ A PRIMEIRA cláusula (certificado real) NÃO está demonstrada — é o AC-4.2.1/D78/A6, e o `done` é delimitado exatamente nela.",
+      "progress": "done",
+      "evaluator_relatorio": {
+        "quando": "2026-08-30",
+        "rodada": "1ª",
+        "contra": "c495602 — HEAD da branch, produção IDÊNTICA a a4e8b1e/a9f0e17 (git diff sem test/docs = vazio, conferido)",
+        "veredito": "🟢 done DELIMITADO — 24 🟢 · 3 🟡 declarados (AC-4.1.1 rollback zero execuções · AC-4.2.9 janela nunca desliza · AC-4.3.5 zero eventos de teclado) · 2 ⏸️ (AC-4.2.1 travado pela D78 · AC-4.3.13 DISPENSADO pelo dono SEM execução — risco aceito, não teste que passou). Nenhum 🔴.",
+        "o_que_o_evaluator_rodou": "Suíte web inteira com banco sob zyma_app (RUN_DB_TESTS=1): 141/141 arquivos, 2185 passam, 1 skipped (o skipIf de desenho de outra SPEC), exit 0 — inclui a trava [S6] · pnpm lint 0 (7/7) · pnpm --filter web lint 0 (AC-4.2.5, sem cache) · check-types 0 · build 0 (web:build fresco) · spec_audit: 6 erros, TODOS dos sprints 1–3 (dívida D79, nenhum deste sprint) · cobertura de tag POR ARQUIVO (B424) · identidade git a4e8b1e..c495602. ⚠️ 1ª execução da suíte teve 3 arquivos (nenhum do sprint 4) caindo no beforeAll por fixture de banco, re-execução imediata 141/141 verde — registrado como evidência para a B407.",
+        "arbitragem_das_reescritas": "AC-4.2.3 e AC-4.2.4: LEGÍTIMAS. As redações antigas ENUNCIAVAM os defeitos N4 e N2 (intestáveis sem aprovar o bug); as novas são mais fortes em 2 posições de 23 e mais fracas em zero (provado por execução, features r3 §4); o código chegou primeiro ao comportamento certo (os testes do 4.2.4 consertado PRECEDEM a reescrita); documentação inline com data e texto antigo; lastro em D80/D81. Reescrita que enfraquece para acomodar código seria ilegítima — estas fortalecem.",
+        "gates": "6/6 com rodada final 🟢 contra a4e8b1e (produção = HEAD): features r3 · falhas r6 (5 reprovações antes, cada uma por achado novo) · verificar-seguranca:full r3 (zero 🔴) · conserta-design-ruim r4 e acessibilidade r4 (herança por identidade git 0-diff) · discriminacao r6 (92,3%, sobrevivente único ⚪; contra consolidado — ver o resumo do registro).",
+        "o_que_o_done_NAO_afirma": "1) que a assinatura ICP real funciona ponta a ponta — ninguém nunca viu (AC-4.2.1/D78/A6); 2) que o rollback da migration roda (zero execuções — fecha na 1ª rodada real do CI); 3) que a janela do rate limit expira nem que o painel opera por teclado (e com o 4.3.13 dispensado: leitor de tela, toque real, :focus-visible e prefers-reduced-motion SEM medição nenhuma); 4) que os 🟡 dos gates sumiram (B465, B466, B468, B460–B464, B476, B477 abertos); 5) que produção assina — as 3 migrations do ICP só existem em dev; 6) que os 120 s do SIGNATURE_TIMEOUT_MS foram medidos (chute declarado até a D78).",
+        "relatorio": "docs/gates/icp-certillion-4-evaluator.md"
+      },
       "features": [
         {
           "id": "4.1",
@@ -2395,10 +2406,10 @@
           "gate": "testar-sistema:discriminacao",
           "rodada": 6,
           "quando": "2026-08-30",
-          "contra": "a4e8b1e + a9f0e17 (adendo)",
-          "resultado": "🟢 APROVOU — 12/13 = 92,3% como o CI roda; sobrevivente único ⚪ equivalente",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — 12/13 = 92,3% como o CI roda; sobrevivente único ⚪ equivalente (campanha contra a4e8b1e; M9 morto em a9f0e17 — ver a consolidação no resumo)",
           "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r6.md",
-          "resumo": "Reprovou primeiro contra a4e8b1e por UMA lacuna: o sobrevivente N7-c, aceito como \"declarado\" por duas campanhas, teve a razão estrutural PROVADA FALSA por execução — a cobrança não anda junto do render, e execução que morre entre os dois deixa a linha dos bytes atestados aberta e NÃO PAGA; a busca larga nomearia a transação de OUTRO episódio. A sonda [S6] virou trava permanente (a9f0e17, só teste, zero produção) e a M9 morreu nos DOIS instrumentos — no meu: arquivo 58/58 pristino, 1 vermelho de asserção sob a mutação, suíte inteira de 2138 casos MORTA NO CI com exatamente 1 vermelho. 19 asserções, 0 explosões, âncoras 4/4, sondas de refatoração 6/6 sobrevivem. Achado de produto §3.1 registrado como B477 (a trilha narra textoAtestado de texto que ninguém pagou — decisão de produto sobre o que a trilha promete)."
+          "resumo": "Reprovou primeiro contra a4e8b1e por UMA lacuna: o sobrevivente N7-c, aceito como \"declarado\" por duas campanhas, teve a razão estrutural PROVADA FALSA por execução — a cobrança não anda junto do render, e execução que morre entre os dois deixa a linha dos bytes atestados aberta e NÃO PAGA; a busca larga nomearia a transação de OUTRO episódio. A sonda [S6] virou trava permanente (a9f0e17, só teste, zero produção) e a M9 morreu nos DOIS instrumentos — no meu: arquivo 58/58 pristino, 1 vermelho de asserção sob a mutação, suíte inteira de 2138 casos MORTA NO CI com exatamente 1 vermelho. ⚠️ CONSOLIDAÇÃO DO `contra` pelo evaluator no fechamento (30/08): o registro original dizia `a4e8b1e + a9f0e17 (adendo)` — dois commits num campo cujo contrato é um. Ficou `a4e8b1e`, o commit da CAMPANHA; a ponte para `a9f0e17` (o commit SÓ de teste onde a M9 morreu) é identidade de produção — `git diff a4e8b1e..a9f0e17 -- apps packages` sem test/docs = VAZIO, conferido pelo evaluator, que também rodou a suíte inteira do HEAD com a [S6] dentro (2185 verdes). Nenhuma medição alterada. 19 asserções, 0 explosões, âncoras 4/4, sondas de refatoração 6/6 sobrevivem. Achado de produto §3.1 registrado como B477 (a trilha narra textoAtestado de texto que ninguém pagou — decisão de produto sobre o que a trilha promete)."
         }
       ]
     },
