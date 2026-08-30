@@ -82,8 +82,8 @@ const P = "9999-07";
 const INICIO_UTC = "9999-07-01T03:00:00Z";
 const FIM_UTC = "9999-08-01T03:00:00Z";
 
-const T_A = randomUUID();
-const T_B = randomUUID();
+const T_A: string = randomUUID();
+const T_B: string = randomUUID();
 const alvo = (n: string) => `bancada9999_${n}_${T_A.slice(0, 8)}`;
 
 async function limpar() {
